@@ -71,7 +71,7 @@ func main() {
 	if err := keycheck.Startup(context.Background(), logger, bc.GetData().GetDatabase().GetSource(), false, keycheck.Key{Name: keycheck.Master, Secret: bc.GetNotify().GetMaster().GetKey()}); err != nil {
 		panic(err)
 	}
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Pipeline, bc.Notify, logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Pipeline, bc.Notify, bc.Plugin, logger)
 	if err != nil {
 		panic(err)
 	}

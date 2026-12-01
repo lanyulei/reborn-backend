@@ -12,6 +12,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -34,6 +35,7 @@ var channelTypeEnum = map[notifyv1.NotifyChannelType]string{
 	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_DINGTALK: biz.ChannelTypeDingtalk,
 	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_WECOM:    biz.ChannelTypeWecom,
 	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_FEISHU:   biz.ChannelTypeFeishu,
+	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_PLUGIN:   biz.ChannelTypePlugin,
 }
 
 // channelTypeString 是落库类型字符串 → proto 枚举映射（与 channelTypeEnum 互逆）。
@@ -43,6 +45,7 @@ var channelTypeString = map[string]notifyv1.NotifyChannelType{
 	biz.ChannelTypeDingtalk: notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_DINGTALK,
 	biz.ChannelTypeWecom:    notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_WECOM,
 	biz.ChannelTypeFeishu:   notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_FEISHU,
+	biz.ChannelTypePlugin:   notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_PLUGIN,
 }
 
 // emailFromProto 将 proto 邮件配置转为 DO。
@@ -129,31 +132,74 @@ func robotToProto(c *biz.RobotConfig) *notifyv1.RobotChannelConfig {
 	return out
 }
 
+// pluginFromProto 将 proto 渠道插件配置转为 DO：config Struct 序列化为原始 JSON（未提供留空，
+// biz 按空对象处理）。
+func pluginFromProto(p *notifyv1.PluginChannelConfig) (*biz.PluginChannelConfig, error) {
+	if p == nil {
+		return nil, nil
+	}
+	out := &biz.PluginChannelConfig{Plugin: p.GetPlugin()}
+	if cfg := p.GetConfig(); cfg != nil {
+		raw, err := protojson.Marshal(cfg)
+		if err != nil {
+			return nil, fmt.Errorf("%w: encode plugin config: %v", biz.ErrChannelConfigInvalid, err)
+		}
+		out.Config = raw
+	}
+	return out, nil
+}
+
+// pluginToProto 将 DO 渠道插件配置转为 proto（config 不含凭据，原样回显）。
+func pluginToProto(c *biz.PluginChannelConfig) (*notifyv1.PluginChannelConfig, error) {
+	if c == nil {
+		return nil, nil
+	}
+	cfg := &structpb.Struct{}
+	if len(c.Config) > 0 {
+		if err := protojson.Unmarshal(c.Config, cfg); err != nil {
+			return nil, fmt.Errorf("decode plugin channel config: %w", err)
+		}
+	}
+	return &notifyv1.PluginChannelConfig{Plugin: c.Plugin, Config: cfg}, nil
+}
+
 // configFromCreateDetail 将创建请求的类型化 oneof 转为 DO 配置；
 // 生成代码的 oneof 接口未导出，此处经 GetDetail 断言具体包装类型。
-func configFromCreateDetail(req *notifyv1.CreateChannelRequest) *biz.ChannelConfig {
+func configFromCreateDetail(req *notifyv1.CreateChannelRequest) (*biz.ChannelConfig, error) {
 	switch v := req.GetDetail().(type) {
 	case *notifyv1.CreateChannelRequest_Email:
-		return &biz.ChannelConfig{Email: emailFromProto(v.Email)}
+		return &biz.ChannelConfig{Email: emailFromProto(v.Email)}, nil
 	case *notifyv1.CreateChannelRequest_Webhook:
-		return &biz.ChannelConfig{Webhook: webhookFromProto(v.Webhook)}
+		return &biz.ChannelConfig{Webhook: webhookFromProto(v.Webhook)}, nil
 	case *notifyv1.CreateChannelRequest_Robot:
-		return &biz.ChannelConfig{Robot: robotFromProto(v.Robot)}
+		return &biz.ChannelConfig{Robot: robotFromProto(v.Robot)}, nil
+	case *notifyv1.CreateChannelRequest_Plugin:
+		plugin, err := pluginFromProto(v.Plugin)
+		if err != nil {
+			return nil, err
+		}
+		return &biz.ChannelConfig{Plugin: plugin}, nil
 	}
-	return nil
+	return nil, nil
 }
 
 // configFromUpdateDetail 将更新请求的类型化 oneof 转为 DO 配置。
-func configFromUpdateDetail(req *notifyv1.UpdateChannelRequest) *biz.ChannelConfig {
+func configFromUpdateDetail(req *notifyv1.UpdateChannelRequest) (*biz.ChannelConfig, error) {
 	switch v := req.GetDetail().(type) {
 	case *notifyv1.UpdateChannelRequest_Email:
-		return &biz.ChannelConfig{Email: emailFromProto(v.Email)}
+		return &biz.ChannelConfig{Email: emailFromProto(v.Email)}, nil
 	case *notifyv1.UpdateChannelRequest_Webhook:
-		return &biz.ChannelConfig{Webhook: webhookFromProto(v.Webhook)}
+		return &biz.ChannelConfig{Webhook: webhookFromProto(v.Webhook)}, nil
 	case *notifyv1.UpdateChannelRequest_Robot:
-		return &biz.ChannelConfig{Robot: robotFromProto(v.Robot)}
+		return &biz.ChannelConfig{Robot: robotFromProto(v.Robot)}, nil
+	case *notifyv1.UpdateChannelRequest_Plugin:
+		plugin, err := pluginFromProto(v.Plugin)
+		if err != nil {
+			return nil, err
+		}
+		return &biz.ChannelConfig{Plugin: plugin}, nil
 	}
-	return nil
+	return nil, nil
 }
 
 // rateLimitFromProto 将可选 proto 限流转为 DO 指针；nil 表示本次不更新/不限。
@@ -164,8 +210,9 @@ func rateLimitFromProto(p *notifyv1.NotifyRateLimit) *biz.RateLimit {
 	return &biz.RateLimit{QPS: p.GetQps(), Burst: p.GetBurst(), PerMinute: p.GetPerMinute()}
 }
 
-// toProtoChannel 将 DO 显式转换为 proto 实体（secret 不存在出参语义）。
-func toProtoChannel(ch *biz.Channel) *notifyv1.NotifyChannel {
+// toProtoChannel 将 DO 显式转换为 proto 实体（secret 不存在出参语义）。只有插件渠道可能出错
+// （落库的插件配置解不成 Struct）。
+func toProtoChannel(ch *biz.Channel) (*notifyv1.NotifyChannel, error) {
 	out := &notifyv1.NotifyChannel{
 		Id:         ch.ID,
 		BizId:      ch.BizID,
@@ -184,8 +231,14 @@ func toProtoChannel(ch *biz.Channel) *notifyv1.NotifyChannel {
 		out.Detail = &notifyv1.NotifyChannel_Webhook{Webhook: webhookToProto(ch.Config.Webhook)}
 	case ch.Config.Robot != nil:
 		out.Detail = &notifyv1.NotifyChannel_Robot{Robot: robotToProto(ch.Config.Robot)}
+	case ch.Config.Plugin != nil:
+		plugin, err := pluginToProto(ch.Config.Plugin)
+		if err != nil {
+			return nil, err
+		}
+		out.Detail = &notifyv1.NotifyChannel_Plugin{Plugin: plugin}
 	}
-	return out
+	return out, nil
 }
 
 // CreateChannel implements proto NotifyChannelService/CreateChannel。
@@ -197,11 +250,15 @@ func (s *NotifyChannelService) CreateChannel(ctx context.Context, req *notifyv1.
 	if err := s.guard.requireBiz(ctx, req.GetBizId()); err != nil {
 		return nil, err
 	}
+	cfg, err := configFromCreateDetail(req)
+	if err != nil {
+		return nil, err
+	}
 	ch, err := s.uc.Create(ctx, &biz.Channel{
 		BizID:      req.GetBizId(),
 		Type:       channelTypeEnum[req.GetType()],
 		Name:       req.GetName(),
-		Config:     configFromCreateDetail(req),
+		Config:     cfg,
 		Secret:     req.GetSecret(),
 		SignSecret: req.GetSignSecret(),
 		RateLimit:  derefRateLimit(rateLimitFromProto(req.GetRateLimit())),
@@ -210,7 +267,11 @@ func (s *NotifyChannelService) CreateChannel(ctx context.Context, req *notifyv1.
 	if err != nil {
 		return nil, err
 	}
-	return &notifyv1.CreateChannelResponse{Channel: toProtoChannel(ch)}, nil
+	item, err := toProtoChannel(ch)
+	if err != nil {
+		return nil, err
+	}
+	return &notifyv1.CreateChannelResponse{Channel: item}, nil
 }
 
 // UpdateChannel implements proto NotifyChannelService/UpdateChannel；
@@ -224,7 +285,11 @@ func (s *NotifyChannelService) UpdateChannel(ctx context.Context, req *notifyv1.
 		SignSecret: req.SignSecret,
 	}
 	if req.GetDetail() != nil {
-		upd.Config = configFromUpdateDetail(req)
+		cfg, err := configFromUpdateDetail(req)
+		if err != nil {
+			return nil, err
+		}
+		upd.Config = cfg
 	}
 	if err := s.guard.requireRow(ctx, s.bizOf(ctx, req.GetId())); err != nil {
 		return nil, err
@@ -236,7 +301,11 @@ func (s *NotifyChannelService) UpdateChannel(ctx context.Context, req *notifyv1.
 	if err != nil {
 		return nil, err
 	}
-	return &notifyv1.UpdateChannelResponse{Channel: toProtoChannel(ch)}, nil
+	item, err := toProtoChannel(ch)
+	if err != nil {
+		return nil, err
+	}
+	return &notifyv1.UpdateChannelResponse{Channel: item}, nil
 }
 
 // DeleteChannel implements proto NotifyChannelService/DeleteChannel。
@@ -259,7 +328,11 @@ func (s *NotifyChannelService) GetChannel(ctx context.Context, req *notifyv1.Get
 	if err := s.guard.requireBiz(ctx, ch.BizID); err != nil {
 		return nil, err
 	}
-	return &notifyv1.GetChannelResponse{Channel: toProtoChannel(ch)}, nil
+	item, err := toProtoChannel(ch)
+	if err != nil {
+		return nil, err
+	}
+	return &notifyv1.GetChannelResponse{Channel: item}, nil
 }
 
 // ListChannels implements proto NotifyChannelService/ListChannels；
@@ -283,7 +356,11 @@ func (s *NotifyChannelService) ListChannels(ctx context.Context, req *notifyv1.L
 		Total: total,
 	}
 	for _, ch := range channels {
-		resp.Items = append(resp.Items, toProtoChannel(ch))
+		item, err := toProtoChannel(ch)
+		if err != nil {
+			return nil, err
+		}
+		resp.Items = append(resp.Items, item)
 	}
 	return resp, nil
 }
@@ -358,6 +435,21 @@ func (s *NotifyChannelService) ListChannelHealth(ctx context.Context, req *notif
 			item.OpenUntil = timestamppb.New(*h.OpenUntil)
 		}
 		resp.Items = append(resp.Items, item)
+	}
+	return resp, nil
+}
+
+// ListChannelPlugins implements proto NotifyChannelService/ListChannelPlugins：可用的渠道插件
+// （notify 分组下已登记的全部插件，按插件名升序）；未接插件目录时为空列表。
+func (s *NotifyChannelService) ListChannelPlugins(ctx context.Context, _ *notifyv1.ListChannelPluginsRequest) (*notifyv1.ListChannelPluginsResponse, error) {
+	plugins, err := s.uc.ChannelPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp := &notifyv1.ListChannelPluginsResponse{Items: make([]*notifyv1.NotifyChannelPlugin, 0, len(plugins))}
+	for i := range plugins {
+		p := &plugins[i]
+		resp.Items = append(resp.Items, &notifyv1.NotifyChannelPlugin{Name: p.Name, Title: p.Title, Enabled: p.Enabled})
 	}
 	return resp, nil
 }

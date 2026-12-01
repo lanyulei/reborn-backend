@@ -73,7 +73,7 @@ message NotifyTemplate {
   string biz_id = 2;
   // event_type 事件类型精确匹配或 '*' 通配。
   string event_type = 3;
-  // channel_type 渠道类型（email/webhook/dingtalk/wecom/feishu）或 '*' 通配。
+  // channel_type 渠道类型（email/webhook/dingtalk/wecom/feishu/plugin）或 '*' 通配。
   string channel_type = 4;
   // subject 标题模板（邮件主题/机器人标题）。
   string subject = 5;
@@ -110,7 +110,7 @@ message CreateTemplateRequest {
   string channel_type = 3 [(buf.validate.field).string = {
     min_len: 1
     max_len: 32
-    pattern: "^(\\*|email|webhook|dingtalk|wecom|feishu)$"
+    pattern: "^(\\*|email|webhook|dingtalk|wecom|feishu|plugin)$"
   }];
   // subject 标题模板（Go template）。
   string subject = 4 [(buf.validate.field).string = {
@@ -155,7 +155,7 @@ message UpdateTemplateRequest {
   optional string channel_type = 3 [(buf.validate.field).string = {
     min_len: 1
     max_len: 32
-    pattern: "^(\\*|email|webhook|dingtalk|wecom|feishu)$"
+    pattern: "^(\\*|email|webhook|dingtalk|wecom|feishu|plugin)$"
   }];
   // subject 新标题模板。
   optional string subject = 4 [(buf.validate.field).string = {
@@ -221,7 +221,7 @@ message ListTemplatesRequest {
   optional string channel_type = 5 [(buf.validate.field).string = {
     min_len: 1
     max_len: 32
-    pattern: "^(\\*|email|webhook|dingtalk|wecom|feishu)$"
+    pattern: "^(\\*|email|webhook|dingtalk|wecom|feishu|plugin)$"
   }];
   // enabled 启用状态过滤，可选。
   optional bool enabled = 6;

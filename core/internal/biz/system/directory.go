@@ -28,7 +28,13 @@ type DirectoryRepo interface {
 	// ListDeptChainLeaders 部门及其全部上级部门的可用负责人：按「由近及远」返回每一级
 	// （chain[0] 为 deptID 自身），级内按负责人顺序。部门不存在返回空。
 	ListDeptChainLeaders(ctx context.Context, deptID string) ([][]string, error)
+	// ListDeptMemberIDs 部门的可用成员 ID（按 ID 排序，至多 limit 个）；includeSub 时连同全部下级部门的成员。
+	// 部门不存在或已删除返回空。
+	ListDeptMemberIDs(ctx context.Context, deptID string, includeSub bool, limit int) ([]string, error)
 }
+
+// deptMemberLimit 一次取回的部门成员上限：流程引擎一个任务至多 100 个处理人，多取的用不上。
+const deptMemberLimit = 200
 
 // UserBrief 用户展示信息的最小视图。
 type UserBrief struct {
@@ -104,6 +110,16 @@ func (uc *DirectoryUsecase) DeptLeaderIDs(ctx context.Context, deptID string, le
 		}
 	}
 	return nil, nil
+}
+
+// DeptMemberIDs 部门的可用成员（按 ID 排序，至多 deptMemberLimit 个）；includeSub 时连同全部下级部门的成员。
+// 部门不存在返回空。
+func (uc *DirectoryUsecase) DeptMemberIDs(ctx context.Context, deptID string, includeSub bool) ([]string, error) {
+	deptID = strings.ToLower(deptID)
+	if !idgen.IsUUID(deptID) {
+		return nil, nil
+	}
+	return uc.repo.ListDeptMemberIDs(ctx, deptID, includeSub, deptMemberLimit)
 }
 
 // UserNames 批量取用户显示名（昵称优先，其次登录名）；不存在或非可用的用户不在结果中

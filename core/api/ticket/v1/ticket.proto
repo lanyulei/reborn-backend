@@ -80,6 +80,13 @@ service TicketCatalogService {
     };
     option (system.v1.title) = "查询工单模板详情";
   }
+  // ListFieldSources 模板设计器用：平台数据字段可用的数据来源，以及可供资源字段限定的资源类型（编码与名称）。
+  rpc ListFieldSources(ListFieldSourcesRequest) returns (ListFieldSourcesResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/ticket/field-source"
+    };
+    option (system.v1.title) = "查询表单字段的数据来源";
+  }
 }
 
 // TicketService 工单：提单、查询与评论。工单的审批流转走流程引擎（workflow 域接口）。
@@ -138,6 +145,14 @@ service TicketService {
     };
     option (system.v1.title) = "修改工单表单";
   }
+  // ListFieldOptions 平台数据字段（type = ref）的候选项：提单时按模板的字段定义，处理人改表单时按工单上的表单
+  // 快照。候选项只带标识、名称与一行说明；能选什么由字段的可选范围决定。
+  rpc ListFieldOptions(ListFieldOptionsRequest) returns (ListFieldOptionsResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/ticket/field-option"
+    };
+    option (system.v1.title) = "查询表单字段的候选项";
+  }
   // RateTicket 提单人对已完成的工单做满意度评价（每张工单一次）。
   rpc RateTicket(RateTicketRequest) returns (RateTicketResponse) {
     option (google.api.http) = {
@@ -180,10 +195,11 @@ message FormField {
     min_len: 1
     max_len: 64
   }];
-  // type 类型：string / text / int / float / bool / enum / datetime / date / user / dept / file。
+  // type 类型：string / text / int / float / bool / enum / datetime / date / user / dept / file / ref。
   // file = 附件：取值为文件 ID 的列表（未开 multiple 至多 1 个，开了至多 10 个），一张表单至多 5 个附件字段。
+  // ref = 平台数据：取值为平台里某个对象的标识（数据来源见 source），提单人从候选项里选（ListFieldOptions）。
   string type = 3 [(buf.validate.field).string = {
-    in: ["string", "text", "int", "float", "bool", "enum", "datetime", "date", "user", "dept", "file"]
+    in: ["string", "text", "int", "float", "bool", "enum", "datetime", "date", "user", "dept", "file", "ref"]
   }];
   // required 是否必填。
   bool required = 4;
@@ -202,7 +218,7 @@ message FormField {
     max_pairs: 50
     values: { string: { max_len: 64 } }
   }];
-  // multiple 多选（仅 enum / user / dept / file）：取值为列表，至多 50 项；file 表示可带多个文件（至多 10 个）。
+  // multiple 多选（仅 enum / user / dept / file / ref）：取值为列表，至多 50 项（ref 至多 20 项）；file 表示可带多个文件（至多 10 个）。
   bool multiple = 9;
   // default_value 提单表单的初始值（仅 string / text / int / float / bool / enum）。
   google.protobuf.Value default_value = 10;
@@ -224,6 +240,25 @@ message FormField {
   // width 双列布局下所占的宽度：full = 独占一行 / half = 占半行；空 = 缺省（多行文本独占一行，
   // 其余占半行）。单列布局下不起作用。
   string width = 17 [(buf.validate.field).string = { in: ["", "full", "half"] }];
+  // source 平台数据字段（type = ref）的数据来源：ci = CMDB 资源 / role = 平台角色 / k8s_cluster = 容器集群 /
+  // oncall_schedule = 值班表 / job_template = 作业模板。其它类型不填。
+  string source = 18 [(buf.validate.field).string = { in: ["", "ci", "role", "k8s_cluster", "oncall_schedule", "job_template"] }];
+  // ref_scope 平台数据字段的可选范围：own = 只能选提单人有权查看的 / all = 可选全部（候选项只带名称）。
+  // 不传按来源取缺省：资源、作业模板为 own，集群为 all；角色、值班表恒为 all。
+  string ref_scope = 19 [(buf.validate.field).string = { in: ["", "own", "all"] }];
+  // ref_models 资源字段限定的资源类型编码，≤20 个；空 = 不限定，提单人自己选类型。可选全部（ref_scope = all）时必填。
+  repeated string ref_models = 20 [(buf.validate.field).repeated = {
+    unique: true
+    max_items: 20
+    items: { string: { min_len: 1, max_len: 64 } }
+  }];
+  // ref_items 角色字段限定的可选角色（角色 ID），≤50 个；空 = 不限定。配了「审批通过后自动绑定角色」的模板
+  // 启用时必须限定。
+  repeated string ref_items = 21 [(buf.validate.field).repeated = {
+    unique: true
+    max_items: 50
+    items: { string: { uuid: true } }
+  }];
 }
 
 // FormShowWhen 字段的显示条件：排在它前面的某个单选下拉 / 是否字段取到给定值之一时才显示。
@@ -315,6 +350,20 @@ message Template {
   int32 form_columns = 16;
   // builtin 是否内置模板（随版本预置）：可以修改、停用，不能删除。
   bool builtin = 17;
+  // handler_dept_id 处理部门；空 = 没有配置。仅详情接口对目录维护者返回（名称在 labels 里）。
+  string handler_dept_id = 18;
+  // complete_action 流程通过后的自动动作；没有配置时不返回。仅详情接口对目录维护者返回。
+  CompleteAction complete_action = 19;
+}
+
+// CompleteAction 流程通过后的自动动作：流程以「已完成」结束后由后台执行，结果以系统评论写在工单上。
+message CompleteAction {
+  // kind 动作类型：bind_role = 给人绑定平台角色；空 = 没有动作。
+  string kind = 1 [(buf.validate.field).string = { in: ["", "bind_role"] }];
+  // role_field 绑定角色：取哪个表单字段里选的角色（须是数据来源为角色的平台数据字段）。
+  string role_field = 2 [(buf.validate.field).string = { pattern: "^([a-zA-Z][a-zA-Z0-9_]{0,31})?$" }];
+  // user_field 绑定角色：给哪个表单字段里选的人绑定（须是人员字段）；空 = 给提单人。
+  string user_field = 3 [(buf.validate.field).string = { pattern: "^([a-zA-Z][a-zA-Z0-9_]{0,31})?$" }];
 }
 
 // ListCatalogRequest 查询服务目录请求。
@@ -425,6 +474,11 @@ message TemplateSpec {
   }];
   // form_columns 表单布局：1=单列（一行一个字段） 2=双列（一行两个字段）；不传（0）按单列。
   int32 form_columns = 13 [(buf.validate.field).int32 = { in: [0, 1, 2] }];
+  // handler_dept_id 处理部门：这类工单固定归哪个部门办理，提单时由系统带进流程，流程里用「处理部门的负责人」
+  // 规则找人。不传 = 不配置。启用的模板：绑定的流程用到该规则时必须配置，且该部门（或它的上级）要有负责人。
+  optional string handler_dept_id = 14 [(buf.validate.field).string.uuid = true];
+  // complete_action 流程通过后的自动动作；不传 = 没有。
+  CompleteAction complete_action = 15;
 }
 
 // CreateTemplateRequest 创建工单模板请求。
@@ -589,7 +643,7 @@ message GetTicketResponse {
   Ticket ticket = 1;
   // files 附件。
   repeated TicketFile files = 2;
-  // labels 表单里人员 / 部门字段取值的显示名（ID → 名称）。
+  // labels 表单里人员 / 部门 / 平台数据字段取值的显示名（ID → 名称）；平台数据的名称是提单或改表单时的快照。
   map<string, string> labels = 3;
   // resources 关联的 CMDB 资源。
   repeated TicketResource resources = 4;
@@ -600,6 +654,18 @@ message GetTicketResponse {
   bool can_edit_form = 6;
   // can_rate 当前用户此刻能否评价（提单人、工单已完成且尚未评价）。
   bool can_rate = 7;
+  // action 流程通过后的自动动作及其执行情况；工单没有自动动作、或流程尚未通过时不返回。
+  TicketAction action = 8;
+}
+
+// TicketAction 工单流程通过后的自动动作的执行情况。
+message TicketAction {
+  // kind 动作类型：bind_role = 给人绑定平台角色。
+  string kind = 1;
+  // status 状态：1=待执行 2=已完成 3=失败（需要人工处理）。
+  int32 status = 2;
+  // message 结果说明：成功时是做了什么，失败时是原因。
+  string message = 3;
 }
 
 // UpdateTicketFormRequest 修改工单表单请求。
@@ -779,4 +845,51 @@ message AddTicketCommentRequest {
 message AddTicketCommentResponse {
   // comment 已发表的评论。
   Comment comment = 1;
+}
+
+// FieldOption 平台数据字段的一个候选项。
+message FieldOption {
+  // value 对象标识（写进表单数据的值）；资源类型候选项里是类型编码。
+  string value = 1;
+  // label 显示名。
+  string label = 2;
+  // description 补充说明（资源：类型名与环境；角色：角色标识；集群：环境；值班表：所属值班组）。
+  string description = 3;
+}
+
+// ListFieldSourcesRequest 查询表单字段的数据来源请求。
+message ListFieldSourcesRequest {}
+
+// ListFieldSourcesResponse 查询表单字段的数据来源响应。
+message ListFieldSourcesResponse {
+  // sources 可用的数据来源编码。
+  repeated string sources = 1;
+  // models 可供资源字段限定的资源类型（value = 类型编码）。
+  repeated FieldOption models = 2;
+  // roles 可供角色字段限定的角色（value = 角色 ID，description = 角色标识）。
+  repeated FieldOption roles = 3;
+}
+
+// ListFieldOptionsRequest 查询表单字段的候选项请求。template_id 与 ticket_id 给其一。
+message ListFieldOptionsRequest {
+  // template_id 工单模板（提单时）。
+  optional string template_id = 1 [(buf.validate.field).string.uuid = true];
+  // ticket_id 工单（处理人改表单时）。
+  optional string ticket_id = 2 [(buf.validate.field).string.uuid = true];
+  // field 字段码。
+  string field = 3 [(buf.validate.field).string = {
+    pattern: "^[a-zA-Z][a-zA-Z0-9_]{0,31}$"
+  }];
+  // keyword 按名称搜索，≤64 位。
+  optional string keyword = 4 [(buf.validate.field).string.max_len = 64];
+  // model 只看这个资源类型（仅资源字段），≤64 位。
+  optional string model = 5 [(buf.validate.field).string.max_len = 64];
+}
+
+// ListFieldOptionsResponse 查询表单字段的候选项响应。
+message ListFieldOptionsResponse {
+  // items 候选项，至多 50 条（多于此数请用 keyword 搜索）。
+  repeated FieldOption items = 1;
+  // models 可供筛选的资源类型（仅资源字段）。
+  repeated FieldOption models = 2;
 }

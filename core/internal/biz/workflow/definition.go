@@ -490,6 +490,26 @@ func (uc *DefinitionUsecase) KeyStartable(ctx context.Context, key string) (exis
 	return true, d.Status == DefinitionEnabled && d.PublishedVersionID != "", nil
 }
 
+// HandlerDeptUse 标识为 key 的流程当前发布的版本对「处理部门」的用法——用到它的流程要求业务域在发起时
+// 给出处理部门。流程不存在或尚未发布返回零值。
+func (uc *DefinitionUsecase) HandlerDeptUse(ctx context.Context, key string) (HandlerDeptUse, error) {
+	d, err := uc.reader.GetDefinitionByKey(ctx, key)
+	if err != nil {
+		if errors.Is(err, ErrDefinitionNotFound) {
+			return HandlerDeptUse{}, nil
+		}
+		return HandlerDeptUse{}, err
+	}
+	if d.PublishedVersionID == "" {
+		return HandlerDeptUse{}, nil
+	}
+	g, err := uc.graph(ctx, d.PublishedVersionID)
+	if err != nil {
+		return HandlerDeptUse{}, err
+	}
+	return g.HandlerDeptUse(), nil
+}
+
 // published 按标识取可发起的定义：须存在、启用且已发布。
 func (uc *DefinitionUsecase) published(ctx context.Context, key string) (*Definition, error) {
 	d, err := uc.reader.GetDefinitionByKey(ctx, key)

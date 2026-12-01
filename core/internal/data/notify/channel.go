@@ -13,6 +13,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
@@ -69,6 +70,13 @@ func encodeChannelConfig(cfg *biz.ChannelConfig) ([]byte, error) {
 		target = cfg.Webhook
 	case cfg.Robot != nil:
 		target = cfg.Robot
+	case cfg.Plugin != nil:
+		// 插件自己定义的那部分恒落 JSON 对象（biz 已规整；这里兜住未经 biz 的调用）。
+		plugin := *cfg.Plugin
+		if len(plugin.Config) == 0 {
+			plugin.Config = json.RawMessage("{}")
+		}
+		target = plugin
 	default:
 		return nil, fmt.Errorf("encode channel config: no branch set")
 	}
@@ -97,6 +105,15 @@ func decodeChannelConfig(channelType string, raw []byte) (*biz.ChannelConfig, er
 	case biz.ChannelTypeDingtalk, biz.ChannelTypeWecom, biz.ChannelTypeFeishu:
 		cfg.Robot = &biz.RobotConfig{}
 		err = dec.Decode(cfg.Robot)
+	case biz.ChannelTypePlugin:
+		cfg.Plugin = &biz.PluginChannelConfig{}
+		if err = dec.Decode(cfg.Plugin); err == nil {
+			// jsonb 的文本输出带空白：还原成去掉多余空白的规范形式，与写入时一致。
+			var compact bytes.Buffer
+			if err = json.Compact(&compact, cfg.Plugin.Config); err == nil {
+				cfg.Plugin.Config = compact.Bytes()
+			}
+		}
 	default:
 		return nil, fmt.Errorf("decode channel config: unknown type %q", channelType)
 	}
@@ -141,7 +158,46 @@ func scanChannel(scan func(dest ...any) error) (*biz.Channel, error) {
 	}, nil
 }
 
-// CreateChannel implements biz.ChannelRepo：落库（secret 加密）并同事务 bump 版本。
+// pluginShareLockAttempts 对插件登记行加共享锁的尝试次数。替换插件清单是「删掉再插回」：
+// 等锁期间旧行被删、同名新行不在本语句的快照里，第一次会落空；换一条语句（新快照）再看一次，
+// 才能区分「被替换了」与「真的没了」（与 data/cmdb 的采集源创建同一做法）。
+const pluginShareLockAttempts = 2
+
+// lockChannelPlugin 在事务内对插件登记行加共享锁（FOR SHARE），登记行不在返回 biz.ChannelPluginGone。
+// 共享锁与插件包删除 / 替换插件清单时的排他锁互斥（见 data/plugin 的 lockBundle）：要么删除方等到
+// 本事务提交后在引用检查里看到这个渠道，要么本事务等到对方提交后发现插件已不在——不会留下
+// 「渠道在、插件没了」的悬挂引用。
+func lockChannelPlugin(ctx context.Context, tx pgx.Tx, name string) error {
+	for attempt := 0; attempt < pluginShareLockAttempts; attempt++ {
+		var one int
+		err := tx.QueryRow(ctx,
+			"SELECT 1 FROM plugin_item WHERE name = $1 AND group_code = $2 FOR SHARE", name, pluginhost.GroupNotify).Scan(&one)
+		switch {
+		case err == nil:
+			return nil
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("lock notify plugin %s: %w", name, err)
+		}
+	}
+	return biz.ChannelPluginGone(name)
+}
+
+// PluginsInUse implements biz.PluginUsageRepo：names 中仍被未删除的插件渠道引用的插件名（去重、升序）。
+func (r *channelRepo) PluginsInUse(ctx context.Context, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	rows, err := r.data.Pool.Query(ctx,
+		"SELECT DISTINCT config->>'plugin' AS plugin FROM notify_channel"+
+			" WHERE type = $2 AND config->>'plugin' = ANY($1) AND delete_time IS NULL ORDER BY plugin", names, biz.ChannelTypePlugin)
+	if err != nil {
+		return nil, fmt.Errorf("list notify plugins in use: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// CreateChannel implements biz.ChannelRepo：落库（secret 加密）并同事务 bump 版本。插件渠道在同一
+// 事务里先对插件登记行加共享锁复查（见 lockChannelPlugin）；其余类型不经过这一步。
 func (r *channelRepo) CreateChannel(ctx context.Context, ch *biz.Channel) error {
 	cfgJSON, err := encodeChannelConfig(ch.Config)
 	if err != nil {
@@ -160,6 +216,14 @@ func (r *channelRepo) CreateChannel(ctx context.Context, ch *biz.Channel) error 
 		return err
 	}
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		if ch.Type == biz.ChannelTypePlugin {
+			if ch.Config.Plugin == nil {
+				return fmt.Errorf("create plugin channel: config has no plugin branch")
+			}
+			if err := lockChannelPlugin(ctx, tx, ch.Config.Plugin.Plugin); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO notify_channel
 			     (id, biz_id, type, name, config, secret, sign_secret, rate_limit, enabled, create_time, update_time, create_user, update_user)

@@ -124,7 +124,7 @@ func TestRobotSender_Errors(t *testing.T) {
 	if got := truncateBytes(strings.Repeat("字", 5000), 2000); len(got) > 2000 || !strings.HasSuffix(got, "…") || !utf8.ValidString(got) {
 		t.Fatalf("truncateBytes = %d bytes valid=%v", len(got), utf8.ValidString(got))
 	}
-	if !NewMux().Supports(biz.ChannelTypeFeishu) {
+	if !NewMux(NewPluginSender(nil)).Supports(biz.ChannelTypeFeishu) {
 		t.Fatal("mux must support robot types")
 	}
 }

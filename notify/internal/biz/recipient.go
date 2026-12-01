@@ -128,7 +128,7 @@ func ResolveTargets(snap *Snapshot, route *Route, explicit *ExplicitRecipients, 
 				// 待路由队列最前，全局路由随之停摆——按列宽截断落库。
 				add(id, Truncate(ch.Webhook.URL, maxRecipientLen))
 			}
-		default: // 群机器人
+		default: // 群机器人；插件渠道同此（收件由路由固定收件 / 订阅者目标给出，否则是渠道配置决定的缺省目标）
 			if explicit != nil && len(explicit.Groups) > 0 {
 				for _, r := range explicit.Groups {
 					add(id, r)

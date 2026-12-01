@@ -1,5 +1,6 @@
 // Package channel 实现 biz.ChannelSender 渠道适配器（出站 I/O 唯一落位）：
-// email（SMTP）、webhook（HTTPS + HMAC 签名）、群机器人（dingtalk / wecom / feishu）。
+// email（SMTP）、webhook（HTTPS + HMAC 签名）、群机器人（dingtalk / wecom / feishu），
+// 以及交给渠道插件发送的插件渠道（plugin.go；出站 I/O 在插件进程里）。
 package channel
 
 import (
@@ -10,9 +11,10 @@ import (
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
 
-// NewMux 装配全部适配器为单一 ChannelSender（wire 入口）。
-func NewMux() biz.ChannelSender {
-	return biz.NewSenderMux(NewEmailSender(), NewWebhookSender(), NewRobotSender())
+// NewMux 装配全部适配器为单一 ChannelSender（wire 入口）。插件渠道的适配器恒在（没有启用插件运行时的
+// 实例上它只会报「本实例发不了」，任务留给别的实例），内置渠道的适配器不受它影响。
+func NewMux(plugin *PluginSender) biz.ChannelSender {
+	return biz.NewSenderMux(NewEmailSender(), NewWebhookSender(), NewRobotSender(), plugin)
 }
 
 // scrubURLError 去掉 *url.Error 里的完整 URL，只留操作与根因。net/http 的出站错误文本

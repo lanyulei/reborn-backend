@@ -17,6 +17,7 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -33,6 +34,9 @@ const (
 	ChannelTypeWecom = notifycontract.ChannelTypeWecom
 	// ChannelTypeFeishu 飞书群机器人。
 	ChannelTypeFeishu = notifycontract.ChannelTypeFeishu
+	// ChannelTypePlugin 渠道插件：由登记在插件管理 notify 分组下的插件发送。全部插件渠道的类型都是这个
+	// 字面量，具体是哪个插件记在配置里（PluginChannelConfig.Plugin）。
+	ChannelTypePlugin = notifycontract.ChannelTypePlugin
 )
 
 // DefaultBizID 默认业务租户标识。
@@ -52,12 +56,16 @@ const DefaultWebhookTimeoutS int32 = 5
 // RobotConfig 群机器人渠道配置（type=dingtalk/wecom/feishu）。
 type RobotConfig = notifycontract.RobotConfig
 
+// PluginChannelConfig 渠道插件配置（type=plugin）：插件名 + 插件自己定义的 JSON 对象。
+type PluginChannelConfig = notifycontract.PluginChannelConfig
+
 // ChannelConfig 类型化渠道配置：恰好一个分支非 nil，且须与渠道 type 匹配
-// （email→Email、webhook→Webhook、三类群机器人→Robot）。
+// （email→Email、webhook→Webhook、三类群机器人→Robot、plugin→Plugin）。
 type ChannelConfig struct {
 	Email   *EmailConfig
 	Webhook *WebhookConfig
 	Robot   *RobotConfig
+	Plugin  *PluginChannelConfig
 }
 
 // RateLimit 令牌桶限流参数；QPS=0 表示不限。
@@ -73,7 +81,7 @@ type Channel struct {
 	Name       string
 	Config     *ChannelConfig
 	Secret     string
-	SignSecret string // 机器人签名密钥（钉钉加签 / 飞书签名校验）；仅 dingtalk/feishu；只写不读
+	SignSecret string // 机器人签名密钥（钉钉加签 / 飞书签名校验；插件渠道原样交给插件）；仅 dingtalk/feishu/plugin；只写不读
 	RateLimit  RateLimit
 	Enabled    bool
 	CreateTime time.Time
@@ -140,9 +148,49 @@ type ChannelReferenceChecker interface {
 	FixedRecipientsOfChannel(ctx context.Context, channelID string) ([]string, error)
 }
 
+// PluginCatalog 跨域窄接口（插件登记域实现）：通知渠道插件的登记情况。
+type PluginCatalog interface {
+	// ChannelPluginRegistered 报告 name 是否是登记在 notify 分组下的插件名。
+	ChannelPluginRegistered(ctx context.Context, name string) (bool, error)
+	// ChannelPlugins 列出登记在 notify 分组下的全部渠道插件，按插件名升序。
+	ChannelPlugins(ctx context.Context) ([]ChannelPlugin, error)
+}
+
+// ChannelPlugin 一个已登记的渠道插件（notify 分组）。
+type ChannelPlugin struct {
+	// Name 插件名：插件渠道的 PluginChannelConfig.Plugin 取它。
+	Name string
+	// Title 展示名。
+	Title string
+	// Enabled 所属插件包是否启用。
+	Enabled bool
+}
+
+// PluginUsageRepo 渠道对插件的引用情况（渠道仓储实现；插件登记域删除插件前据此判定）。
+type PluginUsageRepo interface {
+	// PluginsInUse 返回 names 中仍被未删除渠道引用的那些插件名（去重、升序）。
+	PluginsInUse(ctx context.Context, names []string) ([]string, error)
+}
+
+// ReservedPluginName 报告 name 是否被渠道类型字面量占用：渠道插件不能叫这些名字（内置渠道类型与
+// "plugin" 本身），否则「渠道类型」与「插件名」在界面、日志里无法区分。
+func ReservedPluginName(name string) bool {
+	switch name {
+	case ChannelTypeEmail, ChannelTypeWebhook, ChannelTypeDingtalk, ChannelTypeWecom, ChannelTypeFeishu, ChannelTypePlugin:
+		return true
+	}
+	return false
+}
+
+// ChannelPluginGone 创建插件渠道时插件已不在登记表里（校验之后、落库之前被并发删除）。
+func ChannelPluginGone(name string) error {
+	return fmt.Errorf("%w: plugin %q is no longer registered", ErrChannelConfigInvalid, name)
+}
+
 // ChannelRepo 渠道仓储接口，由 data 层实现（依赖倒置）。
 type ChannelRepo interface {
-	// CreateChannel 创建渠道；同 biz 未删除行内重名返回 ErrChannelNameExists。
+	// CreateChannel 创建渠道；同 biz 未删除行内重名返回 ErrChannelNameExists；插件渠道落库时插件
+	// 已不在登记表里返回 ChannelPluginGone。
 	CreateChannel(ctx context.Context, ch *Channel) error
 	// UpdateChannel 按 ID 部分更新未删除渠道；不存在返回 ErrChannelNotFound；
 	// Secret 为 nil 时保留旧密文。
@@ -167,14 +215,27 @@ type ChannelUsecase struct {
 	repo   ChannelRepo
 	events EventWriter
 	refs   ChannelReferenceChecker
+	// plugins 渠道插件目录；nil = 不支持插件渠道（只认内置渠道类型）。
+	plugins PluginCatalog
 
 	// tests 连通性测试按渠道冷却。
 	tests *cooldown
 }
 
-// NewChannelUsecase new a ChannelUsecase.
+// NewChannelUsecase new a ChannelUsecase（不接插件目录：只认内置渠道类型；接入见 WithPluginCatalog）。
 func NewChannelUsecase(repo ChannelRepo, events EventWriter, refs ChannelReferenceChecker) *ChannelUsecase {
 	return &ChannelUsecase{repo: repo, events: events, refs: refs, tests: newCooldown(TestEventCooldown)}
+}
+
+// NewPluginChannelUsecase new a ChannelUsecase，并接上渠道插件目录（wire 装配用）。
+func NewPluginChannelUsecase(repo ChannelRepo, events EventWriter, refs ChannelReferenceChecker, plugins PluginCatalog) *ChannelUsecase {
+	return NewChannelUsecase(repo, events, refs).WithPluginCatalog(plugins)
+}
+
+// WithPluginCatalog 接上渠道插件目录（nil = 不支持插件渠道）。
+func (uc *ChannelUsecase) WithPluginCatalog(plugins PluginCatalog) *ChannelUsecase {
+	uc.plugins = plugins
+	return uc
 }
 
 // WithTestEventCooldown 覆盖连通性测试冷却（≤0 关闭；集成测试用）。
@@ -183,14 +244,65 @@ func (uc *ChannelUsecase) WithTestEventCooldown(d time.Duration) *ChannelUsecase
 	return uc
 }
 
-// secretRequired 报告渠道类型是否必须携带 secret（webhook 的 HMAC 签名密钥可选）。
+// secretRequired 报告渠道类型是否必须携带 secret（webhook 的 HMAC 签名密钥可选；插件渠道要不要凭据
+// 由插件自己决定）。
 func secretRequired(channelType string) bool {
-	return channelType != ChannelTypeWebhook
+	return channelType != ChannelTypeWebhook && channelType != ChannelTypePlugin
 }
 
-// signSecretAllowed 报告渠道类型是否支持签名密钥（钉钉加签、飞书签名校验）。
+// signSecretAllowed 报告渠道类型是否支持签名密钥（钉钉加签、飞书签名校验；插件渠道原样交给插件）。
 func signSecretAllowed(channelType string) bool {
-	return channelType == ChannelTypeDingtalk || channelType == ChannelTypeFeishu
+	return channelType == ChannelTypeDingtalk || channelType == ChannelTypeFeishu || channelType == ChannelTypePlugin
+}
+
+// validateConfig 校验 config 与渠道 type 匹配。插件渠道走 validatePluginConfig（要查插件登记）；
+// 内置渠道类型原样交给 validateConfigKind，只多拦一种情况：带了 Plugin 分支。
+func (uc *ChannelUsecase) validateConfig(ctx context.Context, channelType string, cfg *ChannelConfig) error {
+	if channelType == ChannelTypePlugin {
+		return uc.validatePluginConfig(ctx, cfg)
+	}
+	if cfg != nil && cfg.Plugin != nil {
+		return fmt.Errorf("%w: config kind mismatch for type %q", ErrChannelConfigInvalid, channelType)
+	}
+	return validateConfigKind(channelType, cfg)
+}
+
+// validatePluginConfig 校验插件渠道的配置：恰好 Plugin 分支；插件名合法且登记在 notify 分组下；
+// 插件自己定义的那部分是 JSON 对象（就地替换为去掉多余空白的规范形式）。目录出错原样上抛，
+// 不当作「未登记」。
+func (uc *ChannelUsecase) validatePluginConfig(ctx context.Context, cfg *ChannelConfig) error {
+	if cfg == nil || cfg.Plugin == nil || cfg.Email != nil || cfg.Webhook != nil || cfg.Robot != nil {
+		return fmt.Errorf("%w: config kind mismatch for type %q", ErrChannelConfigInvalid, ChannelTypePlugin)
+	}
+	if uc.plugins == nil {
+		return fmt.Errorf("%w: plugin channels are not available", ErrChannelConfigInvalid)
+	}
+	name := cfg.Plugin.Plugin
+	if !pluginhost.NamePattern.MatchString(name) {
+		return fmt.Errorf("%w: bad plugin name %q", ErrChannelConfigInvalid, name)
+	}
+	registered, err := uc.plugins.ChannelPluginRegistered(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !registered {
+		return fmt.Errorf("%w: plugin %q is not a registered notify plugin", ErrChannelConfigInvalid, name)
+	}
+	compact, err := notifycontract.ValidatePluginChannelConfig(cfg.Plugin.Config)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrChannelConfigInvalid, err)
+	}
+	cfg.Plugin.Config = compact
+	return nil
+}
+
+// ChannelPlugins 列出可用的渠道插件（notify 分组下已登记的全部插件，按插件名升序）；未接插件目录
+// 时为空。
+func (uc *ChannelUsecase) ChannelPlugins(ctx context.Context) ([]ChannelPlugin, error) {
+	if uc.plugins == nil {
+		return nil, nil
+	}
+	return uc.plugins.ChannelPlugins(ctx)
 }
 
 // validateConfigKind 校验 config 分支与渠道 type 匹配（恰好一个分支且种类正确）。
@@ -302,7 +414,7 @@ func MaskWebhookHeaders(headers map[string]string) map[string]string {
 // Create 创建渠道：校验 type/config/secret 匹配，生成 ID 与审计时间后落库；
 // BizID 缺省 default；出参不携带 secret 明文。
 func (uc *ChannelUsecase) Create(ctx context.Context, ch *Channel) (*Channel, error) {
-	if err := validateConfigKind(ch.Type, ch.Config); err != nil {
+	if err := uc.validateConfig(ctx, ch.Type, ch.Config); err != nil {
 		return nil, err
 	}
 	if secretRequired(ch.Type) && ch.Secret == "" {
@@ -329,7 +441,7 @@ func (uc *ChannelUsecase) Create(ctx context.Context, ch *Channel) (*Channel, er
 }
 
 // Update 部分更新渠道；config 替换 / 设置签名密钥前先按渠道现有 type 校验
-// （type 不可改；sign_secret 仅 dingtalk/feishu）。
+// （type 不可改；sign_secret 仅 dingtalk/feishu/plugin；插件渠道的插件名不可改）。
 func (uc *ChannelUsecase) Update(ctx context.Context, id string, upd ChannelUpdate) error {
 	if upd.Secret != nil && *upd.Secret == "" {
 		return fmt.Errorf("%w: secret must not be empty", ErrChannelConfigInvalid)
@@ -343,8 +455,12 @@ func (uc *ChannelUsecase) Update(ctx context.Context, id string, upd ChannelUpda
 			if upd.Config.Webhook != nil && ch.Config != nil {
 				mergeWebhookHeaders(upd.Config.Webhook, ch.Config.Webhook)
 			}
-			if err := validateConfigKind(ch.Type, upd.Config); err != nil {
+			if err := uc.validateConfig(ctx, ch.Type, upd.Config); err != nil {
 				return err
+			}
+			// 插件渠道的插件名不可改：换插件等于换适配器（与 type 不可改同理），须新建渠道。
+			if ch.Type == ChannelTypePlugin && (ch.Config == nil || ch.Config.Plugin == nil || ch.Config.Plugin.Plugin != upd.Config.Plugin.Plugin) {
+				return fmt.Errorf("%w: plugin of a plugin channel cannot be changed", ErrChannelConfigInvalid)
 			}
 		}
 		if upd.SignSecret != nil && *upd.SignSecret != "" && !signSecretAllowed(ch.Type) {
@@ -478,7 +594,7 @@ func (uc *ChannelUsecase) SendTestEvent(ctx context.Context, channelID string, s
 }
 
 // checkTestRecipients 测试事件的显式收件只允许：操作者本人（用户 ID，管道解析为其邮箱）、绑定该渠道的
-// 路由里的固定收件人、群机器人渠道的隐含目标群 $bot。任意邮箱 / 群标识都放行的话，有渠道测试权限的人
+// 路由里的固定收件人、群机器人 / 插件渠道的隐含目标 $bot。任意邮箱 / 群标识都放行的话，有渠道测试权限的人
 // 就能以平台名义给任何地址发信。留空仍交路由按收件策略解析。
 func (uc *ChannelUsecase) checkTestRecipients(ctx context.Context, channel *Channel, recipients []string) error {
 	if len(recipients) == 0 {
@@ -489,7 +605,9 @@ func (uc *ChannelUsecase) checkTestRecipients(ctx context.Context, channel *Chan
 		return err
 	}
 	self := strings.ToLower(operator.FromContext(ctx))
-	robot := channel.Type == ChannelTypeDingtalk || channel.Type == ChannelTypeWecom || channel.Type == ChannelTypeFeishu
+	// 插件渠道与群机器人同一类收件语义：没有指定收件时发到渠道配置决定的缺省目标（$bot）。
+	robot := channel.Type == ChannelTypeDingtalk || channel.Type == ChannelTypeWecom || channel.Type == ChannelTypeFeishu ||
+		channel.Type == ChannelTypePlugin
 	for _, raw := range recipients {
 		r := strings.TrimSpace(raw)
 		switch {

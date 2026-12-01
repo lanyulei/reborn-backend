@@ -415,6 +415,12 @@ type Directory interface {
 	DeptLeaderIDs(ctx context.Context, deptID string, level int, exclude string) ([]string, error)
 }
 
+// MemberDirectory Directory 的可选能力：部门的可用成员（includeSub 时连同全部下级部门的成员）。部门成员
+// 规则靠它；组织目录没有提供时这些规则解析为空（人工任务缺省拦住）。
+type MemberDirectory interface {
+	DeptMemberIDs(ctx context.Context, deptID string, includeSub bool) ([]string, error)
+}
+
 // Execution 对一个实例执行一条命令的上下文。非并发安全：调用方须持有实例行锁。
 type Execution struct {
 	g       *Graph
@@ -759,6 +765,31 @@ func (x *Execution) lookup(ctx context.Context, n *Node) ([]string, error) {
 				}
 				got = append(got, leaders...)
 			}
+		case RuleHandlerDeptLeader:
+			for _, deptID := range formIDs(in.Variables[VarHandlerDept]) {
+				leaders, lerr := x.dir.DeptLeaderIDs(ctx, deptID, 1, "")
+				if lerr != nil {
+					return nil, lerr
+				}
+				got = append(got, leaders...)
+			}
+		case RuleDeptMember:
+			got, err = x.deptMembers(ctx, []string{r.DeptID}, r)
+		case RuleFormDeptMember:
+			got, err = x.deptMembers(ctx, formIDs(in.Variables[r.Field]), r)
+		case RuleHandlerDeptMember:
+			got, err = x.deptMembers(ctx, formIDs(in.Variables[VarHandlerDept]), r)
+		case RuleFormOncall:
+			if x.duty != nil {
+				for _, scheduleID := range formIDs(in.Variables[r.Field]) {
+					onDuty, derr := x.duty.OnDuty(ctx, scheduleID, x.now)
+					if derr != nil {
+						return nil, derr
+					}
+					got = append(got, onDuty...)
+				}
+			}
+			got = slices.DeleteFunc(got, func(id string) bool { return strings.EqualFold(id, in.Initiator) })
 		case RuleOncall:
 			if x.duty != nil {
 				got, err = x.duty.OnDuty(ctx, r.ScheduleID, x.now)
@@ -787,6 +818,26 @@ func (x *Execution) lookup(ctx context.Context, n *Node) ([]string, error) {
 		users = users[:maxAssigneesPerTask]
 	}
 	return users, nil
+}
+
+// deptMembers 这些部门的可用成员（见 RuleHandlerDeptMember 的口径）。组织目录不提供成员查询时为空。
+func (x *Execution) deptMembers(ctx context.Context, deptIDs []string, r AssigneeRule) ([]string, error) {
+	members, ok := x.dir.(MemberDirectory)
+	if !ok {
+		return nil, nil
+	}
+	var out []string
+	for _, deptID := range deptIDs {
+		ids, err := members.DeptMemberIDs(ctx, deptID, r.IncludeSub)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ids...)
+	}
+	if r.ExcludeInitiator {
+		out = slices.DeleteFunc(out, func(id string) bool { return strings.EqualFold(id, x.s.Instance.Initiator) })
+	}
+	return out, nil
 }
 
 // blockIfEmpty 人工任务解析不出处理人（onEmpty = admin 时已经过了流程管理员兜底）时的处置：只有明确

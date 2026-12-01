@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 
@@ -25,6 +27,8 @@ type Set struct {
 	Sender          *Loop
 	Dlq             *Loop
 	Maintenance     *Loop
+	// Plugins 渠道插件登记表比对循环；未启用插件运行时为 nil。随 sender 角色启动。
+	Plugins *Loop
 }
 
 func dur(d *durationpb.Duration, def time.Duration) time.Duration {
@@ -46,6 +50,7 @@ func num(v int32, def int) int {
 func NewSet(c *conf.Pipeline, cfg *biz.ConfigCache, router *biz.RouterUsecase, sweeper *biz.SweeperUsecase,
 	sender *biz.SenderUsecase, dlq *biz.DlqUsecase, maintenance *biz.MaintenanceUsecase, relay *biz.RelayUsecase, locker biz.Locker,
 	health biz.ChannelHealthRepo, producerAuth *biz.ProducerAuth, ingress *biz.IngressUsecase, hooks *Hooks, logger *slog.Logger,
+	pc *kitconf.Plugin, plugins biz.PluginSyncer,
 ) (*Set, error) {
 	sender.WithHealth(health)
 	if err := cfg.Load(context.Background()); err != nil {
@@ -102,6 +107,10 @@ func NewSet(c *conf.Pipeline, cfg *biz.ConfigCache, router *biz.RouterUsecase, s
 		Dlq: NewLoop("dlq", dur(dc.GetPollInterval(), 5*time.Second), logger, hooks, func(ctx context.Context) (int, error) {
 			return dlq.ReplayOnce(ctx, dlqBatch)
 		}),
+	}
+	if plugins != nil {
+		// 每个实例各自比对（不选主）：插件进程是实例本地的。启动后立即跑第一轮。
+		s.Plugins = NewLoop("plugin-sync", pluginhost.SyncInterval(pc), logger, hooks, plugins.Sync)
 	}
 	sweepLeader := &leaderLoop{key: biz.LockSweeper, locker: locker, log: logger}
 	s.Sweeper = NewLoop("sweeper", dur(rc.GetSweepInterval(), time.Second), logger, hooks, func(ctx context.Context) (int, error) {

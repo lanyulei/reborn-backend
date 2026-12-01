@@ -33,7 +33,9 @@ type Bootstrap struct {
 	// pipeline 管道各组件参数。
 	Pipeline *Pipeline `protobuf:"bytes,3,opt,name=pipeline,proto3" json:"pipeline,omitempty"`
 	// notify 渠道凭据解密主密钥（与 core 同一密钥）。
-	Notify        *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
+	Notify *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
+	// plugin 渠道插件运行时（notify 分组）；缺省不启用。
+	Plugin        *kitconf.Plugin `protobuf:"bytes,5,opt,name=plugin,proto3" json:"plugin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -92,6 +94,13 @@ func (x *Bootstrap) GetPipeline() *Pipeline {
 func (x *Bootstrap) GetNotify() *Notify {
 	if x != nil {
 		return x.Notify
+	}
+	return nil
+}
+
+func (x *Bootstrap) GetPlugin() *kitconf.Plugin {
+	if x != nil {
+		return x.Plugin
 	}
 	return nil
 }
@@ -926,13 +935,14 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xa3\x01\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xcc\x01\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
 	".conf.DataR\x04data\x12*\n" +
 	"\bpipeline\x18\x03 \x01(\v2\x0e.conf.PipelineR\bpipeline\x12$\n" +
-	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\"+\n" +
+	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\x12'\n" +
+	"\x06plugin\x18\x05 \x01(\v2\x0f.kitconf.PluginR\x06plugin\"+\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\"5\n" +
 	"\x04Data\x12-\n" +
@@ -1025,52 +1035,54 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Pipeline_Maintenance)(nil), // 9: conf.Pipeline.Maintenance
 	(*Pipeline_Ingress)(nil),     // 10: conf.Pipeline.Ingress
 	(*Pipeline_Nats)(nil),        // 11: conf.Pipeline.Nats
-	(*kitconf.HTTP)(nil),         // 12: kitconf.HTTP
-	(*kitconf.Database)(nil),     // 13: kitconf.Database
-	(*kitconf.Master)(nil),       // 14: kitconf.Master
-	(*durationpb.Duration)(nil),  // 15: google.protobuf.Duration
+	(*kitconf.Plugin)(nil),       // 12: kitconf.Plugin
+	(*kitconf.HTTP)(nil),         // 13: kitconf.HTTP
+	(*kitconf.Database)(nil),     // 14: kitconf.Database
+	(*kitconf.Master)(nil),       // 15: kitconf.Master
+	(*durationpb.Duration)(nil),  // 16: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
 	2,  // 1: conf.Bootstrap.data:type_name -> conf.Data
 	3,  // 2: conf.Bootstrap.pipeline:type_name -> conf.Pipeline
 	4,  // 3: conf.Bootstrap.notify:type_name -> conf.Notify
-	12, // 4: conf.Server.http:type_name -> kitconf.HTTP
-	13, // 5: conf.Data.database:type_name -> kitconf.Database
-	5,  // 6: conf.Pipeline.router:type_name -> conf.Pipeline.Router
-	6,  // 7: conf.Pipeline.sender:type_name -> conf.Pipeline.Sender
-	7,  // 8: conf.Pipeline.dlq:type_name -> conf.Pipeline.Dlq
-	9,  // 9: conf.Pipeline.maintenance:type_name -> conf.Pipeline.Maintenance
-	10, // 10: conf.Pipeline.ingress:type_name -> conf.Pipeline.Ingress
-	11, // 11: conf.Pipeline.nats:type_name -> conf.Pipeline.Nats
-	14, // 12: conf.Notify.master:type_name -> kitconf.Master
-	15, // 13: conf.Pipeline.Router.poll_interval:type_name -> google.protobuf.Duration
-	15, // 14: conf.Pipeline.Router.config_poll:type_name -> google.protobuf.Duration
-	15, // 15: conf.Pipeline.Router.sweep_interval:type_name -> google.protobuf.Duration
-	15, // 16: conf.Pipeline.Router.max_aggregate_window:type_name -> google.protobuf.Duration
-	15, // 17: conf.Pipeline.Sender.poll_interval:type_name -> google.protobuf.Duration
-	15, // 18: conf.Pipeline.Sender.lease:type_name -> google.protobuf.Duration
-	15, // 19: conf.Pipeline.Sender.send_timeout:type_name -> google.protobuf.Duration
-	15, // 20: conf.Pipeline.Sender.render_timeout:type_name -> google.protobuf.Duration
-	15, // 21: conf.Pipeline.Sender.reap_interval:type_name -> google.protobuf.Duration
-	15, // 22: conf.Pipeline.Sender.max_send_timeout:type_name -> google.protobuf.Duration
-	15, // 23: conf.Pipeline.Dlq.poll_interval:type_name -> google.protobuf.Duration
-	15, // 24: conf.Pipeline.Retention.event:type_name -> google.protobuf.Duration
-	15, // 25: conf.Pipeline.Retention.dispatch:type_name -> google.protobuf.Duration
-	15, // 26: conf.Pipeline.Retention.delivery_log:type_name -> google.protobuf.Duration
-	15, // 27: conf.Pipeline.Retention.dlq:type_name -> google.protobuf.Duration
-	15, // 28: conf.Pipeline.Retention.dedup:type_name -> google.protobuf.Duration
-	15, // 29: conf.Pipeline.Retention.agg_group:type_name -> google.protobuf.Duration
-	15, // 30: conf.Pipeline.Maintenance.interval:type_name -> google.protobuf.Duration
-	8,  // 31: conf.Pipeline.Maintenance.retention:type_name -> conf.Pipeline.Retention
-	15, // 32: conf.Pipeline.Ingress.clock_skew:type_name -> google.protobuf.Duration
-	15, // 33: conf.Pipeline.Nats.ack_wait:type_name -> google.protobuf.Duration
-	15, // 34: conf.Pipeline.Nats.relay_poll:type_name -> google.protobuf.Duration
-	35, // [35:35] is the sub-list for method output_type
-	35, // [35:35] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	12, // 4: conf.Bootstrap.plugin:type_name -> kitconf.Plugin
+	13, // 5: conf.Server.http:type_name -> kitconf.HTTP
+	14, // 6: conf.Data.database:type_name -> kitconf.Database
+	5,  // 7: conf.Pipeline.router:type_name -> conf.Pipeline.Router
+	6,  // 8: conf.Pipeline.sender:type_name -> conf.Pipeline.Sender
+	7,  // 9: conf.Pipeline.dlq:type_name -> conf.Pipeline.Dlq
+	9,  // 10: conf.Pipeline.maintenance:type_name -> conf.Pipeline.Maintenance
+	10, // 11: conf.Pipeline.ingress:type_name -> conf.Pipeline.Ingress
+	11, // 12: conf.Pipeline.nats:type_name -> conf.Pipeline.Nats
+	15, // 13: conf.Notify.master:type_name -> kitconf.Master
+	16, // 14: conf.Pipeline.Router.poll_interval:type_name -> google.protobuf.Duration
+	16, // 15: conf.Pipeline.Router.config_poll:type_name -> google.protobuf.Duration
+	16, // 16: conf.Pipeline.Router.sweep_interval:type_name -> google.protobuf.Duration
+	16, // 17: conf.Pipeline.Router.max_aggregate_window:type_name -> google.protobuf.Duration
+	16, // 18: conf.Pipeline.Sender.poll_interval:type_name -> google.protobuf.Duration
+	16, // 19: conf.Pipeline.Sender.lease:type_name -> google.protobuf.Duration
+	16, // 20: conf.Pipeline.Sender.send_timeout:type_name -> google.protobuf.Duration
+	16, // 21: conf.Pipeline.Sender.render_timeout:type_name -> google.protobuf.Duration
+	16, // 22: conf.Pipeline.Sender.reap_interval:type_name -> google.protobuf.Duration
+	16, // 23: conf.Pipeline.Sender.max_send_timeout:type_name -> google.protobuf.Duration
+	16, // 24: conf.Pipeline.Dlq.poll_interval:type_name -> google.protobuf.Duration
+	16, // 25: conf.Pipeline.Retention.event:type_name -> google.protobuf.Duration
+	16, // 26: conf.Pipeline.Retention.dispatch:type_name -> google.protobuf.Duration
+	16, // 27: conf.Pipeline.Retention.delivery_log:type_name -> google.protobuf.Duration
+	16, // 28: conf.Pipeline.Retention.dlq:type_name -> google.protobuf.Duration
+	16, // 29: conf.Pipeline.Retention.dedup:type_name -> google.protobuf.Duration
+	16, // 30: conf.Pipeline.Retention.agg_group:type_name -> google.protobuf.Duration
+	16, // 31: conf.Pipeline.Maintenance.interval:type_name -> google.protobuf.Duration
+	8,  // 32: conf.Pipeline.Maintenance.retention:type_name -> conf.Pipeline.Retention
+	16, // 33: conf.Pipeline.Ingress.clock_skew:type_name -> google.protobuf.Duration
+	16, // 34: conf.Pipeline.Nats.ack_wait:type_name -> google.protobuf.Duration
+	16, // 35: conf.Pipeline.Nats.relay_poll:type_name -> google.protobuf.Duration
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

@@ -3,10 +3,12 @@ package biz
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
+	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
@@ -309,6 +311,9 @@ func (uc *CatalogUsecase) checkTemplate(ctx context.Context, t *Template) error 
 	if err := validateSLA(t); err != nil {
 		return err
 	}
+	if err := validateCompleteAction(t); err != nil {
+		return err
+	}
 	exists, startable, err := uc.workflows.KeyStartable(ctx, t.WorkflowKey)
 	if err != nil {
 		return err
@@ -318,6 +323,63 @@ func (uc *CatalogUsecase) checkTemplate(ctx context.Context, t *Template) error 
 	}
 	if t.Status == TemplateEnabled && !startable {
 		return detail(ErrTemplateInvalid, fmt.Sprintf("workflow %q is not published or is disabled", t.WorkflowKey))
+	}
+	return uc.checkHandlerDept(ctx, t)
+}
+
+// checkHandlerDept 处理部门的校验：配置了就必须存在；启用的模板还要求——绑定的流程用到了处理部门的规则
+// 时必须配置处理部门，并且按流程用到的规则此刻找得到人（负责人：该部门或它的上级有在职的负责人；成员：
+// 该部门有在职的成员）。否则目录里会出现一张提了单就被拦住的模板。流程没有用到处理部门时不检查人。
+func (uc *CatalogUsecase) checkHandlerDept(ctx context.Context, t *Template) error {
+	t.HandlerDept = strings.ToLower(clean(t.HandlerDept))
+	if t.HandlerDept != "" {
+		names, err := uc.dir.DeptNames(ctx, []string{t.HandlerDept})
+		if err != nil {
+			return err
+		}
+		if _, ok := names[t.HandlerDept]; !ok {
+			return detail(ErrTemplateInvalid, "the handler department does not exist")
+		}
+	}
+	if t.Status != TemplateEnabled {
+		return nil
+	}
+	// 流程域没有提供用法查询（不应发生）：配置了处理部门就按「要找负责人」检查。
+	use := bizworkflow.HandlerDeptUse{Leader: t.HandlerDept != ""}
+	if flows, ok := uc.workflows.(HandlerDeptFlows); ok {
+		var err error
+		if use, err = flows.HandlerDeptUse(ctx, t.WorkflowKey); err != nil {
+			return err
+		}
+	}
+	if !use.Any() {
+		return nil
+	}
+	if t.HandlerDept == "" {
+		return detail(ErrTemplateInvalid, fmt.Sprintf("workflow %q assigns work to the handler department; choose a handler department first", t.WorkflowKey))
+	}
+	people, ok := uc.dir.(LeaderDirectory)
+	if !ok {
+		return nil
+	}
+	if use.Leader {
+		ids, err := people.DeptLeaderIDs(ctx, t.HandlerDept, 1, "")
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return detail(ErrTemplateInvalid, "the handler department has no leader; assign one before enabling the template")
+		}
+	}
+	if use.Members || use.MembersWithSub {
+		// 流程里既有含下级、也有不含下级的成员规则时按不含下级的检查（更严）。
+		ids, err := people.DeptMemberIDs(ctx, t.HandlerDept, !use.Members)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return detail(ErrTemplateInvalid, "the handler department has no member; add members before enabling the template")
+		}
 	}
 	return nil
 }
@@ -369,9 +431,22 @@ func (uc *CatalogUsecase) GetTemplate(ctx context.Context, id, userID string) (*
 		// 提单人只需要填表所需的内容（名称、说明、表单、关联资源要求）。SLA 规则、升级通知
 		// 对象、绑定的流程与编号前缀是目录维护者的配置，不下发给提单人。
 		t.SLA, t.SLAEscalate, t.WorkflowKey, t.NumberPrefix = nil, nil, "", ""
+		// 处理部门与自动动作同样是维护者的配置。
+		t.HandlerDept, t.CompleteAction = "", CompleteAction{}
 		return t, nil, nil
 	}
-	// SLA 升级对象的显示名（模板编辑页回显用）。
+	// SLA 升级对象与处理部门的显示名（模板编辑页回显用）。
 	labels, err := uc.dir.UserNames(ctx, t.SLAEscalate)
-	return t, labels, err
+	if err != nil || t.HandlerDept == "" {
+		return t, labels, err
+	}
+	depts, err := uc.dir.DeptNames(ctx, []string{t.HandlerDept})
+	if err != nil {
+		return nil, nil, err
+	}
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	maps.Copy(labels, depts)
+	return t, labels, nil
 }

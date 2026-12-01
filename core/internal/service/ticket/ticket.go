@@ -39,6 +39,7 @@ func toProtoForm(form []biz.FormField) []*v1.FormField {
 			Description: f.Description,
 			EnumLabels:  f.EnumLabels, Multiple: f.Multiple, Placeholder: f.Placeholder, Group: f.Group,
 			Format: f.Format, Unit: f.Unit, Precision: f.Precision, Width: f.Width,
+			Source: f.Source, RefScope: f.RefScope, RefModels: f.RefModels, RefItems: f.RefItems,
 		}
 		if f.Default != nil {
 			// 初始值是保存时校验过的 JSON 取值；转换失败（不应发生）就当没有。
@@ -58,12 +59,17 @@ func fromProtoForm(form []*v1.FormField) []biz.FormField {
 	out := make([]biz.FormField, 0, len(form))
 	for _, f := range form {
 		r := f.GetRule()
+		if r == nil {
+			// 请求里没带 rule（不经界面直接调接口时可能如此）：按没有规则处理。
+			r = &v1.FormRule{}
+		}
 		bf := biz.FormField{
 			Code: f.GetCode(), Name: f.GetName(), Type: f.GetType(), Required: f.GetRequired(), EnumValues: f.GetEnumValues(),
 			Rule:        formschema.Rule{Pattern: r.Pattern, Min: r.Min, Max: r.Max, MinLen: r.MinLen, MaxLen: r.MaxLen},
 			Description: f.GetDescription(),
 			EnumLabels:  f.GetEnumLabels(), Multiple: f.GetMultiple(), Placeholder: f.GetPlaceholder(), Group: f.GetGroup(),
 			Format: f.GetFormat(), Unit: f.GetUnit(), Precision: f.Precision, Width: f.GetWidth(),
+			Source: f.GetSource(), RefScope: f.GetRefScope(), RefModels: f.GetRefModels(), RefItems: f.GetRefItems(),
 		}
 		if f.GetDefaultValue() != nil {
 			bf.Default = f.GetDefaultValue().AsInterface()
@@ -99,6 +105,10 @@ func toProtoTemplate(t *biz.Template, detail bool, labels map[string]string) *v1
 	}
 	if detail {
 		out.Form, out.SlaEscalateTo, out.Labels = toProtoForm(t.Form), t.SLAEscalate, labels
+		out.HandlerDeptId = t.HandlerDept
+		if a := t.CompleteAction; a.Kind != "" {
+			out.CompleteAction = &v1.CompleteAction{Kind: a.Kind, RoleField: a.RoleField, UserField: a.UserField}
+		}
 		for _, r := range t.SLA {
 			out.Sla = append(out.Sla, &v1.SlaRule{Priority: r.Priority, Response: toProtoDuration(r.Response), Resolve: toProtoDuration(r.Resolve)})
 		}
@@ -114,6 +124,10 @@ func specToTemplate(id string, spec *v1.TemplateSpec) *biz.Template {
 		Icon: spec.GetIcon(),
 		// 不传（0）按单列。
 		FormColumns: max(spec.GetFormColumns(), 1),
+		HandlerDept: strings.ToLower(spec.GetHandlerDeptId()),
+	}
+	if a := spec.GetCompleteAction(); a != nil {
+		t.CompleteAction = biz.CompleteAction{Kind: a.GetKind(), RoleField: a.GetRoleField(), UserField: a.GetUserField()}
 	}
 	for _, id := range spec.GetSlaEscalateTo() {
 		t.SLAEscalate = append(t.SLAEscalate, strings.ToLower(id))
@@ -229,6 +243,23 @@ func (s *CatalogService) GetTemplate(ctx context.Context, req *v1.GetTemplateReq
 	return &v1.GetTemplateResponse{Template: toProtoTemplate(t, true, labels)}, nil
 }
 
+func toProtoOptions(items []biz.RefOption) []*v1.FieldOption {
+	out := make([]*v1.FieldOption, 0, len(items))
+	for _, o := range items {
+		out = append(out, &v1.FieldOption{Value: o.Value, Label: o.Label, Description: o.Description})
+	}
+	return out
+}
+
+// ListFieldSources implements proto TicketCatalogService/ListFieldSources.
+func (s *CatalogService) ListFieldSources(ctx context.Context, _ *v1.ListFieldSourcesRequest) (*v1.ListFieldSourcesResponse, error) {
+	sources, models, roles, err := s.uc.FieldSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListFieldSourcesResponse{Sources: sources, Models: toProtoOptions(models), Roles: toProtoOptions(roles)}, nil
+}
+
 // TicketService 实现 api/ticket/v1 生成的 TicketServiceServer。
 type TicketService struct {
 	uc *biz.Usecase
@@ -287,6 +318,9 @@ func (s *TicketService) GetTicket(ctx context.Context, req *v1.GetTicketRequest)
 		Ticket: t, Labels: d.Labels, Files: make([]*v1.TicketFile, 0, len(d.Files)),
 		Resources:        make([]*v1.TicketResource, 0, len(d.Resources)),
 		FieldPermissions: d.Permissions, CanEditForm: d.CanEditForm, CanRate: d.CanRate,
+	}
+	if a := d.Action; a != nil {
+		resp.Action = &v1.TicketAction{Kind: a.Kind, Status: a.Status, Message: a.Message}
 	}
 	for _, f := range d.Files {
 		resp.Files = append(resp.Files, &v1.TicketFile{Id: f.ID, Filename: f.Filename, Size: f.Size})
@@ -378,6 +412,20 @@ func (s *TicketService) UpdateTicketForm(ctx context.Context, req *v1.UpdateTick
 		return nil, err
 	}
 	return &v1.UpdateTicketFormResponse{}, nil
+}
+
+// ListFieldOptions implements proto TicketService/ListFieldOptions：候选项按登录身份取。
+func (s *TicketService) ListFieldOptions(ctx context.Context, req *v1.ListFieldOptionsRequest) (*v1.ListFieldOptionsResponse, error) {
+	uid, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, models, err := s.uc.FieldOptions(ctx, uid, strings.ToLower(req.GetTemplateId()), strings.ToLower(req.GetTicketId()), req.GetField(),
+		biz.RefQuery{Keyword: req.GetKeyword(), Model: req.GetModel()})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListFieldOptionsResponse{Items: toProtoOptions(items), Models: toProtoOptions(models)}, nil
 }
 
 // RateTicket implements proto TicketService/RateTicket.

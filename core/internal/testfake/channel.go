@@ -16,7 +16,7 @@ type channelEntry struct {
 	deleted bool
 }
 
-// cloneChannel 深拷贝渠道 DO（Config 三分支指针、机器人 @ 名单、Webhook
+// cloneChannel 深拷贝渠道 DO（Config 各分支指针、机器人 @ 名单、Webhook
 // headers、限流值），杜绝内存仓储外泄内部引用。
 func cloneChannel(ch *biz.Channel) *biz.Channel {
 	cp := *ch
@@ -45,6 +45,9 @@ func cloneChannelConfig(cfg *biz.ChannelConfig) *biz.ChannelConfig {
 	}
 	if cfg.Robot != nil {
 		cp.Robot = &biz.RobotConfig{AtMobiles: slices.Clone(cfg.Robot.AtMobiles), CardURL: cfg.Robot.CardURL, CardButton: cfg.Robot.CardButton}
+	}
+	if cfg.Plugin != nil {
+		cp.Plugin = &biz.PluginChannelConfig{Plugin: cfg.Plugin.Plugin, Config: slices.Clone(cfg.Plugin.Config)}
 	}
 	return cp
 }

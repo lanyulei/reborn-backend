@@ -109,11 +109,31 @@ const (
 	// RuleOncall 值班表（scheduleId）在流程到达该节点那一刻的主、备值班人；其中的发起人本人
 	// 会被排除（不能自己审批自己）。groupId 是值班表所属的值班组，仅供设计器回显。
 	RuleOncall = "oncall"
+	// RuleFormOncall 表单中值班表字段（field）所选的值班表在流程到达该节点那一刻的主、备值班人；
+	// 与 RuleOncall 一样排除发起人本人。字段没填、值班表已停用或那一刻没有排班时解析为空。
+	RuleFormOncall = "formOncall"
+	// RuleHandlerDeptLeader 处理部门的负责人：处理部门由业务域在发起流程时给出（流程变量 VarHandlerDept；
+	// 工单 = 模板上配置的处理部门），发起人改不了。该部门没有负责人时向上找；业务域没有给出处理部门时解析为空。
+	RuleHandlerDeptLeader = "handlerDeptLeader"
+	// RuleDeptMember 指定部门（deptId）的全部可用成员。
+	RuleDeptMember = "deptMember"
+	// RuleFormDeptMember 表单中部门字段（field）所指部门的全部可用成员。
+	RuleFormDeptMember = "formDeptMember"
+	// RuleHandlerDeptMember 处理部门（见 RuleHandlerDeptLeader）的全部可用成员。
+	//
+	// 三条「部门成员」规则的共同口径：只取该部门自己的成员，includeSub 时连同全部下级部门的成员；
+	// excludeInitiator 时去掉发起人本人（用在审批环节，不让同部门的人自己批自己）。成员名单在流程到达
+	// 节点的那一刻确定；一个任务至多 maxAssigneesPerTask 个处理人，超出的被截掉。
+	RuleHandlerDeptMember = "handlerDeptMember"
 	// RuleSuperAdmin 系统管理员：当前全部可用的超级管理员。不依赖任何账号、角色或部门，新装机
 	// 也只有它一定找得到人——内置审批流程的审批人用它。不排除发起人：只有一名管理员的环境里，
 	// 他要能自己走通流程。
 	RuleSuperAdmin = "superAdmin"
 )
+
+// VarHandlerDept 流程变量里「处理部门」的键（部门 ID）。以下划线开头：表单字段码必须以字母开头，
+// 所以它不会与任何表单字段重名；业务域负责不让它被表单数据、信号或自动任务的返回改写。
+const VarHandlerDept = "_handler_dept"
 
 // 定义规模上限：发布校验与执行成本都必须有界。
 const (
@@ -156,6 +176,9 @@ type AssigneeRule struct {
 	// GroupID / ScheduleID 值班人规则：值班组与其下的值班表。
 	GroupID    string `json:"groupId,omitempty"`
 	ScheduleID string `json:"scheduleId,omitempty"`
+	// IncludeSub / ExcludeInitiator 部门成员规则：连同下级部门的成员；去掉发起人本人。
+	IncludeSub       bool `json:"includeSub,omitempty"`
+	ExcludeInitiator bool `json:"excludeInitiator,omitempty"`
 }
 
 // Assignee 节点的处理人配置：多条规则的结果取并集（去重）。
@@ -337,6 +360,42 @@ func (g *Graph) index() {
 		slices.SortStableFunc(edges, func(a, b *Edge) int {
 			return cmp.Or(cmp.Compare(a.Priority, b.Priority), strings.Compare(a.ID, b.ID))
 		})
+	}
+}
+
+// UsesRule 报告流程图里是否有节点（人工任务或抄送）用到了给定类型的处理人规则。
+func (g *Graph) UsesRule(kind string) bool {
+	return g.anyRule(func(r AssigneeRule) bool { return r.Kind == kind })
+}
+
+func (g *Graph) anyRule(match func(AssigneeRule) bool) bool {
+	for i := range g.Nodes {
+		if a := g.Nodes[i].Assignee; a != nil && slices.ContainsFunc(a.Rules, match) {
+			return true
+		}
+	}
+	return false
+}
+
+// HandlerDeptUse 一份流程图对「处理部门」的用法：用到了哪些规则。业务域据此在允许发起之前确认处理部门
+// 配置了、并且找得到人。
+type HandlerDeptUse struct {
+	// Leader 用到了「处理部门的负责人」。
+	Leader bool
+	// Members 用到了「处理部门的成员」且不含下级部门；MembersWithSub 用到了且含下级部门。
+	Members        bool
+	MembersWithSub bool
+}
+
+// Any 报告流程是否用到了处理部门。
+func (u HandlerDeptUse) Any() bool { return u.Leader || u.Members || u.MembersWithSub }
+
+// HandlerDeptUse 流程图对处理部门的用法。
+func (g *Graph) HandlerDeptUse() HandlerDeptUse {
+	return HandlerDeptUse{
+		Leader:         g.UsesRule(RuleHandlerDeptLeader),
+		Members:        g.anyRule(func(r AssigneeRule) bool { return r.Kind == RuleHandlerDeptMember && !r.IncludeSub }),
+		MembersWithSub: g.anyRule(func(r AssigneeRule) bool { return r.Kind == RuleHandlerDeptMember && r.IncludeSub }),
 	}
 }
 
@@ -590,12 +649,12 @@ func (v *validator) assignee(n *Node) {
 			ok = len(r.UserIDs) > 0 && len(r.UserIDs) <= maxRuleTargets
 		case RuleRole:
 			ok = len(r.RoleCodes) > 0 && len(r.RoleCodes) <= maxRuleTargets
-		case RuleInitiator, RuleSuperAdmin:
+		case RuleInitiator, RuleSuperAdmin, RuleHandlerDeptLeader, RuleHandlerDeptMember:
 		case RuleDeptLeader:
 			ok = r.Level >= 1 && r.Level <= maxDeptLevel
-		case RuleDeptLeaderOf:
+		case RuleDeptLeaderOf, RuleDeptMember:
 			ok = r.DeptID != "" && len(r.DeptID) <= 64
-		case RuleFormUser, RuleFormDeptLeader:
+		case RuleFormUser, RuleFormDeptLeader, RuleFormOncall, RuleFormDeptMember:
 			ok = r.Field != "" && len(r.Field) <= 64
 		case RuleOncall:
 			ok = r.ScheduleID != "" && len(r.ScheduleID) <= 64 && len(r.GroupID) <= 64

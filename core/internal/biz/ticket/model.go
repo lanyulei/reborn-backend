@@ -134,6 +134,9 @@ type FormField struct {
 	RefScope string `json:"refScope,omitempty"`
 	// RefModels 资源字段限定的资源类型编码（字典序、不重复）；空 = 不限定，提单人自己选类型。
 	RefModels []string `json:"refModels,omitempty"`
+	// RefItems 角色字段限定的可选角色（角色 ID，字典序、不重复）；空 = 不限定。配了「审批通过后自动绑定
+	// 角色」的模板启用时必须限定：能通过这张工单拿到哪些角色由模板维护者圈定，不是任何角色都能申请。
+	RefItems []string `json:"refItems,omitempty"`
 }
 
 // ShowWhen 字段的显示条件。
@@ -241,6 +244,11 @@ type Template struct {
 	CILink      int32
 	// Builtin 随版本预置的内置模板：可以修改、停用，不能删除。
 	Builtin bool
+	// HandlerDept 处理部门（部门 ID）：这类工单固定归哪个部门办理。提单时由系统带进流程（流程变量
+	// bizworkflow.VarHandlerDept），流程里用「处理部门的负责人」规则找人；空 = 没有配置。仅详情读路径填充。
+	HandlerDept string
+	// CompleteAction 流程通过后的自动动作；零值 = 没有。仅详情读路径填充。
+	CompleteAction CompleteAction
 }
 
 // Ticket 工单。Form / Data 仅详情读路径填充。
@@ -257,13 +265,15 @@ type Ticket struct {
 	FormColumns int32
 	Data        map[string]any
 	// RefLabels 平台数据字段取值的名称快照（对象标识 → 当时的名称）；仅详情读路径填充。
-	RefLabels   map[string]string
-	Status      int32
-	Creator     string
-	CreatorDept string
-	InstanceID  string
-	CreateTime  time.Time
-	EndTime     time.Time
+	RefLabels map[string]string
+	// CompleteAction 提单时模板的自动动作配置快照；仅详情读路径填充。
+	CompleteAction CompleteAction
+	Status         int32
+	Creator        string
+	CreatorDept    string
+	InstanceID     string
+	CreateTime     time.Time
+	EndTime        time.Time
 	// ResponseDue / ResolveDue SLA 时限（未配置为零值）；ResponseTime 首次响应时间。
 	ResponseDue  time.Time
 	ResolveDue   time.Time
@@ -362,6 +372,9 @@ type TicketOps interface {
 	AddRefLabelsTx(ctx context.Context, tx txrun.Tx, id string, labels map[string]string) error
 	// LinkedResourceIDsTx 工单已关联的 CMDB 资源 ID。
 	LinkedResourceIDsTx(ctx context.Context, tx txrun.Tx, id string) ([]string, error)
+	// EnqueueActionTx 工单配置了自动动作时登记一条待执行的动作（主键为 actionID）；没有配置、或已经登记过
+	// 则什么都不做。
+	EnqueueActionTx(ctx context.Context, tx txrun.Tx, id, actionID string) error
 	// MarkResponseTx 记下首次响应时间（已有则不改）。
 	MarkResponseTx(ctx context.Context, tx txrun.Tx, id string, at time.Time) error
 	// LinkResourcesTx 写入工单关联的资源。
@@ -505,6 +518,19 @@ type Directory interface {
 	UserNames(ctx context.Context, ids []string) (map[string]string, error)
 	// DeptNames 部门 ID → 名称；不存在的不在结果中。
 	DeptNames(ctx context.Context, ids []string) (map[string]string, error)
+}
+
+// LeaderDirectory Directory 的可选能力：部门的负责人（本级没有则向上找）与成员。模板启用时据此确认
+// 处理部门找得到人；组织目录没有提供时跳过这项检查。
+type LeaderDirectory interface {
+	DeptLeaderIDs(ctx context.Context, deptID string, level int, exclude string) ([]string, error)
+	DeptMemberIDs(ctx context.Context, deptID string, includeSub bool) ([]string, error)
+}
+
+// HandlerDeptFlows WorkflowCatalog 的可选能力：流程当前发布的版本对「处理部门」的用法（用到的流程要求
+// 模板配置处理部门，并且按用到的规则找得到负责人 / 成员）。
+type HandlerDeptFlows interface {
+	HandlerDeptUse(ctx context.Context, key string) (bizworkflow.HandlerDeptUse, error)
 }
 
 // CatalogManager 判定用户是否可查看完整的服务目录（含已停用的模板；由组合根以授权用例适配）。

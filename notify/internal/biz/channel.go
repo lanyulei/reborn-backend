@@ -45,6 +45,17 @@ type ChannelSender interface {
 // ErrChannelTypeUnsupported 渠道类型无适配器（P1 仅 email/webhook）→ 不可重试。
 var ErrChannelTypeUnsupported = errors.New("channel type not supported by this pipeline build")
 
+// ErrChannelNotReady 本实例眼下发不了这个渠道，但渠道本身没有问题（插件渠道：对应的插件在本实例上
+// 还没加载或已停用）。适配器返回它时，发送方把任务放回、不计尝试次数、不计入熔断，并让本实例暂时
+// 不再领这个渠道的任务——留给做得了的实例，或等本实例把插件加载好。
+var ErrChannelNotReady = errors.New("channel is not ready on this instance")
+
+// PluginSyncer 把本实例加载的渠道插件对齐到登记表一次，返回生效的变更数（data 层以 kit/pluginhost 实现）。
+// 未启用插件运行时的部署里没有它。
+type PluginSyncer interface {
+	Sync(ctx context.Context) (int, error)
+}
+
 // SenderMux 按类型分派到适配器集合。
 type SenderMux struct {
 	senders []ChannelSender

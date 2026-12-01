@@ -29,8 +29,10 @@ func TestIntegration_BuiltinMarker(t *testing.T) {
 	}
 	marked, err := e.catalog.CreateTemplate(ctx, &biz.Template{
 		CategoryID: cat.ID, Name: "K8s 变更审批", WorkflowKey: flowKey, NumberPrefix: "KCHANGE", Status: biz.TemplateEnabled,
-		Form: []biz.FormField{text("summary", "一句话说明"), text("cluster", "集群"), text("namespace", "命名空间"), text("target", "目标对象"),
-			text("detail", "详细内容"), text("link", "变更单链接"), text("reason", "申请理由")},
+		Form: []biz.FormField{
+			text("summary", "一句话说明"), text("cluster", "集群"), text("namespace", "命名空间"), text("target", "目标对象"),
+			text("detail", "详细内容"), text("link", "变更单链接"), text("reason", "申请理由"),
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateTemplate() error = %v", err)

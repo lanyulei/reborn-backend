@@ -135,9 +135,9 @@ func newA2Env(t *testing.T) *a2Env {
 	rt := bizworkflow.NewRuntimeUsecase(defs, instRepo, instRepo, instRepo, dir, topbiz.NewWorkflowUsers(dir), wfCfg, calendar, txs, notify,
 		bizworkflow.Listeners{bizticket.BusinessType: bizticket.NewStatusSyncer(ticketRepo, ticketRepo)},
 		bizworkflow.Viewers{bizticket.BusinessType: access}, nil, nil)
-	catalogs := bizticket.NewCatalogUsecase(catalogRepo, catalogRepo, catalogRepo, defs, a2Nobody{}, dir)
+	catalogs := bizticket.NewCatalogUsecase(catalogRepo, catalogRepo, catalogRepo, defs, a2Nobody{}, dir, nil)
 	tickets := bizticket.NewUsecase(catalogRepo, ticketRepo, ticketRepo, comments, rt, a2Files{}, dir, access, txs,
-		bizticket.NewExtensions(ticketRepo, ticketRepo, rt, topbiz.NewTicketDeadlines(calendar), a2Resources{}, notify, quietLogger()))
+		bizticket.NewExtensions(ticketRepo, ticketRepo, rt, topbiz.NewTicketDeadlines(calendar), a2Resources{}, notify, quietLogger(), nil, nil, nil))
 	for key, name := range map[string]string{a2TicketWF: "故障处理", a2HealWF: "告警自愈"} {
 		def, err := defs.Create(ctx, &bizworkflow.Definition{Key: key, Name: name})
 		if err != nil {

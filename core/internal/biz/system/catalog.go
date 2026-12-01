@@ -353,6 +353,8 @@ var permissionCatalog = []MenuSpec{
 			"/ticket.v1.TicketService/ListTicketComments",
 			"/ticket.v1.TicketService/AddTicketComment",
 			"/ticket.v1.TicketService/UpdateTicketForm",
+			// 表单里平台数据字段（资源 / 角色 / 集群 / 值班表）的候选项：提单与处理人改表单都要用。
+			"/ticket.v1.TicketService/ListFieldOptions",
 			"/ticket.v1.TicketService/RateTicket",
 			"/workflow.v1.WorkflowTaskService/ListTodoTasks",
 			"/workflow.v1.WorkflowTaskService/ListDoneTasks",
@@ -415,6 +417,8 @@ var permissionCatalog = []MenuSpec{
 					"/ticket.v1.TicketCatalogService/CreateTemplate",
 					"/ticket.v1.TicketCatalogService/UpdateTemplate",
 					"/ticket.v1.TicketCatalogService/DeleteTemplate",
+					// 平台数据字段的数据来源与可限定的资源类型（只有编码与名称）。
+					"/ticket.v1.TicketCatalogService/ListFieldSources",
 					"/workflow.v1.WorkflowDefinitionService/ListDefinitions",
 					// 改字段码 / 删字段前提醒「所绑定的流程里哪些节点引用了它」：需要读流程图。
 					"/workflow.v1.WorkflowDefinitionService/GetDefinition",
@@ -521,6 +525,7 @@ var permissionCatalog = []MenuSpec{
 		DefaultOps: []string{
 			"/notify.v1.NotifyChannelService/ListChannels",
 			"/notify.v1.NotifyChannelService/ListChannelHealth",
+			"/notify.v1.NotifyChannelService/ListChannelPlugins",
 		},
 		Elements: []ElementSpec{
 			{

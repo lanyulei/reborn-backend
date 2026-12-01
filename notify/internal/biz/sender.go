@@ -31,10 +31,13 @@ func Backoff(attempt int32) time.Duration {
 // 发送侧延后口径（不计尝试）：无令牌按桶缺口、熔断打开、渠道停用、secret 不可用、
 // 发送前瞬时错误（DB 抖动 / 渲染超时：放回而非烧掉 5 分钟租约 + 一次尝试）。
 const (
-	releaseMinDelay       = time.Second
-	releaseBreakerDelay   = 5 * time.Second
-	releaseDisabledDelay  = 60 * time.Second
-	releaseSecretDelay    = 60 * time.Second
+	releaseMinDelay      = time.Second
+	releaseBreakerDelay  = 5 * time.Second
+	releaseDisabledDelay = 60 * time.Second
+	releaseSecretDelay   = 60 * time.Second
+	// releaseNotReadyDelay 适配器报「本实例暂时发不了」（ErrChannelNotReady）时的放回延后：
+	// 比插件登记表的比对周期（缺省 10s）略长，本实例加载好之后很快就能接上。
+	releaseNotReadyDelay  = 15 * time.Second
 	releaseTransientDelay = 5 * time.Second
 )
 
@@ -391,6 +394,17 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 	start := time.Now()
 	res, sendErr := uc.sender.Send(sendCtx, ch, msg)
 	cancel()
+	if errors.Is(sendErr, ErrChannelNotReady) {
+		// 不是渠道的问题，是本实例做不了（插件没加载 / 已停用）：没有真正发出去——归还半开探测名额，
+		// 放回任务（不计尝试），并让本实例暂时跳过这个渠道，留给做得了的实例。
+		_ = writeback(func(c context.Context) error {
+			uc.breaker.CancelProbe(c, ch.ID)
+			return nil
+		})
+		uc.log.WarnContext(ctx, "channel not ready on this instance, dispatch deferred", "channel_id", ch.ID, "dispatch_id", d.ID, "error", sendErr)
+		uc.pause(ch.ID, releaseNotReadyDelay)
+		return release(releaseNotReadyDelay)
+	}
 	elapsed := time.Since(start)
 	uc.observer.ObserveSendLatency(ch.Type, elapsed)
 	latency := int32(elapsed.Milliseconds()) //nolint:gosec // 毫秒级时延不会溢出 int32

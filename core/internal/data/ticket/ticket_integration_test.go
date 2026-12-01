@@ -149,7 +149,7 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(cleanup)
 	ctx := context.Background()
-	if _, err := d.Pool.Exec(ctx, `TRUNCATE TABLE ticket_resource, ticket_comment, ticket_order, ticket_template, ticket_category, ticket_sequence,
+	if _, err := d.Pool.Exec(ctx, `TRUNCATE TABLE ticket_action, ticket_resource, ticket_comment, ticket_order, ticket_template, ticket_category, ticket_sequence,
 		file_object, workflow_job, workflow_delegation, workflow_webhook, workflow_client, workflow_history, workflow_task_assignee, workflow_task, workflow_token, workflow_instance,
 		workflow_definition_version, workflow_definition, notify_event, notify_dedup,
 		system_permission, system_grant, system_refresh_token, system_user_role, system_role,
@@ -194,9 +194,9 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{
 		t: t, d: d, defs: defs, rt: rt, files: files,
-		catalog: biz.NewCatalogUsecase(catalogRepo, catalogRepo, catalogRepo, defs, supervisors{uSuper: true}, dir),
+		catalog: biz.NewCatalogUsecase(catalogRepo, catalogRepo, catalogRepo, defs, supervisors{uSuper: true}, dir, testRefs),
 		uc: biz.NewUsecase(catalogRepo, ticketRepo, ticketRepo, comments, rt, files, dir, access, txs,
-			biz.NewExtensions(ticketRepo, ticketRepo, rt, deadlines{bizworkflow.NewCalendarUsecase(wfCfg)}, resources{}, notify, slog.New(slog.NewTextHandler(io.Discard, nil)))),
+			biz.NewExtensions(ticketRepo, ticketRepo, rt, deadlines{bizworkflow.NewCalendarUsecase(wfCfg)}, resources{}, notify, slog.New(slog.NewTextHandler(io.Discard, nil)), testRefs, ticketRepo, testRoles)),
 		jobs: bizworkflow.NewJobUsecase(rt, jobRepo, jobRepo, wfCfg, dataworkflow.NewWebhookCaller(), slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}
 	e.publish(flowKey, flowGraph)

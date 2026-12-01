@@ -130,13 +130,19 @@ type Extensions struct {
 	Log       *slog.Logger
 	// Refs 平台数据字段的数据来源；nil = 不支持这类字段。
 	Refs RefSources
+	// Actions / Roles 流程通过后的自动动作：动作仓储与角色绑定；nil = 不执行自动动作。
+	Actions ActionStore
+	Roles   RoleBinder
 }
 
 // NewExtensions 组装工单增强能力的依赖。
 func NewExtensions(ops TicketOps, insight TicketInsight, flows WorkflowForms, deadlines Deadlines, resources Resources,
-	notify biznotify.NotificationWriter, log *slog.Logger, refs RefSources,
+	notify biznotify.NotificationWriter, log *slog.Logger, refs RefSources, actions ActionStore, roles RoleBinder,
 ) Extensions {
-	return Extensions{Ops: ops, Insight: insight, Flows: flows, Deadlines: deadlines, Resources: resources, Notify: notify, Log: log, Refs: refs}
+	return Extensions{
+		Ops: ops, Insight: insight, Flows: flows, Deadlines: deadlines, Resources: resources, Notify: notify, Log: log, Refs: refs,
+		Actions: actions, Roles: roles,
+	}
 }
 
 // NewUsecase new a Usecase.
@@ -163,7 +169,7 @@ func schemaFields(form []FormField) []formschema.Field {
 
 // validateData 按表单定义校验并归一化表单数据。
 func validateData(form []FormField, data map[string]any) (map[string]any, error) {
-	data = normalizeRefData(form, data)
+	data = normalizeRefData(form, data, true)
 	if err := checkRaw(form, data); err != nil {
 		return nil, err
 	}
@@ -337,8 +343,8 @@ func (uc *Usecase) create(ctx context.Context, p CreateParams) (*Ticket, error) 
 			Number:     fmt.Sprintf("%s-%s-%04d", tpl.NumberPrefix, day, seq),
 			TemplateID: tpl.ID, TemplateName: tpl.Name, CategoryName: tpl.CategoryName,
 			Title: p.Title, Priority: p.Priority, Form: tpl.Form, FormColumns: tpl.FormColumns, Data: data,
-			RefLabels: refs.labels(tpl.Form, data),
-			Status:    StatusProcessing, Creator: p.Creator, CreateTime: sla.CreateTime,
+			RefLabels: refs.labels(tpl.Form, data), CompleteAction: tpl.CompleteAction,
+			Status: StatusProcessing, Creator: p.Creator, CreateTime: sla.CreateTime,
 			ResponseDue: sla.ResponseDue, ResolveDue: sla.ResolveDue, SLAEscalate: sla.SLAEscalate,
 		}
 		if err := uc.store.CreateTx(ctx, tx, ticket, p.RequestID); err != nil {
@@ -369,6 +375,10 @@ func (uc *Usecase) create(ctx context.Context, p CreateParams) (*Ticket, error) 
 		// 流程变量 = 表单数据 + 优先级（条件表达式以 form.<字段码> / form.priority 引用）。
 		vars := maps.Clone(data)
 		vars[priorityVar] = p.Priority
+		// 模板配置的处理部门：流程里「处理部门的负责人」规则据此找人。键以下划线开头，不会与表单字段重名。
+		if tpl.HandlerDept != "" {
+			vars[bizworkflow.VarHandlerDept] = tpl.HandlerDept
+		}
 		in, err := uc.workflow.StartTx(ctx, tx, bizworkflow.StartParams{
 			DefinitionKey: tpl.WorkflowKey, BusinessType: BusinessType, BusinessID: id,
 			// 流程节点上按模板区分的字段权限据此取用。
@@ -401,6 +411,8 @@ type Detail struct {
 	Labels map[string]string
 	// Resources 关联的 CMDB 资源。
 	Resources []Resource
+	// Action 流程通过后的自动动作及其执行情况；没有登记为 nil。
+	Action *Action
 	// Permissions 查看者作为当前处理人时各字段的权限；CanEditForm 他此刻能否修改表单；
 	// CanRate 他此刻能否评价。
 	Permissions map[string]string
@@ -429,6 +441,11 @@ func (uc *Usecase) Get(ctx context.Context, id, userID string) (*Detail, error) 
 		return nil, err
 	}
 	d.CanRate = t.Creator == userID && t.Rating == 0 && (t.Status == StatusCompleted || t.Status == StatusRejected)
+	if uc.ext.Actions != nil && t.CompleteAction.Kind != "" && t.Status == StatusCompleted {
+		if d.Action, err = uc.ext.Actions.Of(ctx, t.ID); err != nil {
+			return nil, err
+		}
+	}
 	users, depts, refs := []string{t.Creator}, []string(nil), []string(nil)
 	for _, f := range t.Form {
 		// 单选是一个 ID，多选是 ID 列表。
@@ -590,8 +607,9 @@ func (s *StatusSyncer) OwnedVariables(ctx context.Context, tx txrun.Tx, in *bizw
 	if err != nil {
 		return nil, err
 	}
-	owned := make([]string, 0, len(form)+1)
-	owned = append(owned, priorityVar)
+	owned := make([]string, 0, len(form)+2)
+	// 处理部门由模板决定：信号、自动任务的返回不得改写它（否则能把工单引到别的部门）。
+	owned = append(owned, priorityVar, bizworkflow.VarHandlerDept)
 	for _, f := range form {
 		owned = append(owned, f.Code)
 	}
@@ -617,5 +635,16 @@ func (s *StatusSyncer) CurrentVariables(ctx context.Context, tx txrun.Tx, in *bi
 
 // OnInstanceFinished implements bizworkflow.Listener.
 func (s *StatusSyncer) OnInstanceFinished(ctx context.Context, tx txrun.Tx, in *bizworkflow.Instance) error {
-	return s.store.SyncTx(ctx, tx, in.BusinessID, FlowSync{InstanceID: in.ID, Status: in.Status, EndTime: in.EndTime})
+	if err := s.store.SyncTx(ctx, tx, in.BusinessID, FlowSync{InstanceID: in.ID, Status: in.Status, EndTime: in.EndTime}); err != nil {
+		return err
+	}
+	// 根流程以「已完成」结束：登记模板配置的自动动作（没有配置则什么都不做）。只登记，执行在后台循环里。
+	if in.Status != StatusCompleted || in.ParentInstanceID != "" {
+		return nil
+	}
+	actionID, err := idgen.NewID()
+	if err != nil {
+		return err
+	}
+	return s.ops.EnqueueActionTx(ctx, tx, in.BusinessID, actionID)
 }

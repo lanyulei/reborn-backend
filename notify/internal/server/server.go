@@ -23,6 +23,9 @@ func NewServers(roles Roles, logger *slog.Logger, hs *khttp.Server, workers *wor
 	}
 	if roles.Has(RoleSender) {
 		servers = append(servers, workers.Sender)
+		if workers.Plugins != nil {
+			servers = append(servers, workers.Plugins)
+		}
 	}
 	if roles.Has(RoleDlqWorker) {
 		servers = append(servers, workers.Dlq)

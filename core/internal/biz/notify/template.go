@@ -29,7 +29,8 @@ const TemplateEventTypeAny = notifycontract.TemplateEventTypeAny
 // （如 monitor.alert.firing；与 api protovalidate 同式，入口双保险）。
 var templateEventTypePattern = notifycontract.TemplateEventTypePattern
 
-// templateChannelTypes 渠道类型维度合法取值：通配 + 五种渠道类型。
+// templateChannelTypes 渠道类型维度合法取值：通配 + 五种内置渠道类型 + 插件渠道（全部插件渠道
+// 共用 plugin 这一个类型）。
 var templateChannelTypes = map[string]struct{}{
 	TemplateChannelAny:  {},
 	ChannelTypeEmail:    {},
@@ -37,6 +38,7 @@ var templateChannelTypes = map[string]struct{}{
 	ChannelTypeDingtalk: {},
 	ChannelTypeWecom:    {},
 	ChannelTypeFeishu:   {},
+	ChannelTypePlugin:   {},
 }
 
 // templateVars 是渲染注入变量白名单（设计文档 §6.3；管道侧按同一集合注入，

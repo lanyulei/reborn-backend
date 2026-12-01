@@ -14,6 +14,9 @@ import (
 // 标记），多实例部署无需选主；有积压时连续处理直到取空。
 const ticketSLAInterval = time.Minute
 
+// ticketActionInterval 自动动作的领取周期：审批通过到动作生效最多等这么久。
+const ticketActionInterval = 10 * time.Second
+
 // TicketLoops 工单域后台循环。
 type TicketLoops struct {
 	loops []*loop.Loop
@@ -32,5 +35,7 @@ func (l *TicketLoops) Servers() []transport.Server {
 func NewTicketLoops(uc *bizticket.Usecase, logger *slog.Logger, rec loop.Recorder) *TicketLoops {
 	return &TicketLoops{loops: []*loop.Loop{
 		loop.New("ticket-sla", ticketSLAInterval, logger, rec, uc.NotifySLA),
+		// 流程通过后的自动动作：领取靠 SKIP LOCKED + 租约，多实例部署无需选主。
+		loop.New("ticket-action", ticketActionInterval, logger, rec, uc.RunActions),
 	}}
 }

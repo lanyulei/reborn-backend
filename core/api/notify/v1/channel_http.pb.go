@@ -21,6 +21,7 @@ const OperationNotifyChannelServiceCreateChannel = "/notify.v1.NotifyChannelServ
 const OperationNotifyChannelServiceDeleteChannel = "/notify.v1.NotifyChannelService/DeleteChannel"
 const OperationNotifyChannelServiceGetChannel = "/notify.v1.NotifyChannelService/GetChannel"
 const OperationNotifyChannelServiceListChannelHealth = "/notify.v1.NotifyChannelService/ListChannelHealth"
+const OperationNotifyChannelServiceListChannelPlugins = "/notify.v1.NotifyChannelService/ListChannelPlugins"
 const OperationNotifyChannelServiceListChannels = "/notify.v1.NotifyChannelService/ListChannels"
 const OperationNotifyChannelServiceSendTestEvent = "/notify.v1.NotifyChannelService/SendTestEvent"
 const OperationNotifyChannelServiceUpdateChannel = "/notify.v1.NotifyChannelService/UpdateChannel"
@@ -37,6 +38,9 @@ type NotifyChannelServiceHTTPServer interface {
 	// upsert）：打开/探测中/60s 滑窗样本与失败数；只读视图（迁移 0031 授予
 	// notify_core_role SELECT），受限用户须带 biz_id。
 	ListChannelHealth(context.Context, *ListChannelHealthRequest) (*ListChannelHealthResponse, error)
+	// ListChannelPlugins ListChannelPlugins 查询可用的渠道插件：登记在「插件管理」notify 分组下的全部插件（按插件名升序），
+	// 新建 type=PLUGIN 的渠道时从中选择。不分页。
+	ListChannelPlugins(context.Context, *ListChannelPluginsRequest) (*ListChannelPluginsResponse, error)
 	// ListChannels ListChannels 分页查询渠道，page_size 上限 100。
 	ListChannels(context.Context, *ListChannelsRequest) (*ListChannelsResponse, error)
 	// SendTestEvent SendTestEvent 按渠道实例发送测试事件（设计 §5.1.1 连通性测试）：向
@@ -60,6 +64,7 @@ func RegisterNotifyChannelServiceHTTPServer(s *http.Server, srv NotifyChannelSer
 	r.Handle("GET", "/api/v1/notify/channel", _NotifyChannelService_ListChannels0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/notify/channel/{id}:test", _NotifyChannelService_SendTestEvent0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/notify/channel-health", _NotifyChannelService_ListChannelHealth0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/notify/channel-plugin", _NotifyChannelService_ListChannelPlugins0_HTTP_Handler(srv))
 }
 
 func _NotifyChannelService_CreateChannel0_HTTP_Handler(srv NotifyChannelServiceHTTPServer) func(ctx http.Context) error {
@@ -207,6 +212,25 @@ func _NotifyChannelService_ListChannelHealth0_HTTP_Handler(srv NotifyChannelServ
 	}
 }
 
+func _NotifyChannelService_ListChannelPlugins0_HTTP_Handler(srv NotifyChannelServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListChannelPluginsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationNotifyChannelServiceListChannelPlugins)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListChannelPlugins(ctx, req.(*ListChannelPluginsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListChannelPluginsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type NotifyChannelServiceHTTPClient interface {
 	// CreateChannel CreateChannel 创建渠道；type 与 config 结构必须匹配，email/群机器人必须
 	// 携带 secret（SMTP 密码/机器人 token），webhook 的 HMAC 密钥可选。
@@ -219,6 +243,9 @@ type NotifyChannelServiceHTTPClient interface {
 	// upsert）：打开/探测中/60s 滑窗样本与失败数；只读视图（迁移 0031 授予
 	// notify_core_role SELECT），受限用户须带 biz_id。
 	ListChannelHealth(ctx context.Context, req *ListChannelHealthRequest, opts ...http.CallOption) (rsp *ListChannelHealthResponse, err error)
+	// ListChannelPlugins ListChannelPlugins 查询可用的渠道插件：登记在「插件管理」notify 分组下的全部插件（按插件名升序），
+	// 新建 type=PLUGIN 的渠道时从中选择。不分页。
+	ListChannelPlugins(ctx context.Context, req *ListChannelPluginsRequest, opts ...http.CallOption) (rsp *ListChannelPluginsResponse, err error)
 	// ListChannels ListChannels 分页查询渠道，page_size 上限 100。
 	ListChannels(ctx context.Context, req *ListChannelsRequest, opts ...http.CallOption) (rsp *ListChannelsResponse, err error)
 	// SendTestEvent SendTestEvent 按渠道实例发送测试事件（设计 §5.1.1 连通性测试）：向
@@ -304,6 +331,24 @@ func (c *NotifyChannelServiceHTTPClientImpl) ListChannelHealth(ctx context.Conte
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationNotifyChannelServiceListChannelHealth),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListChannelPlugins ListChannelPlugins 查询可用的渠道插件：登记在「插件管理」notify 分组下的全部插件（按插件名升序），
+// 新建 type=PLUGIN 的渠道时从中选择。不分页。
+func (c *NotifyChannelServiceHTTPClientImpl) ListChannelPlugins(ctx context.Context, in *ListChannelPluginsRequest, opts ...http.CallOption) (*ListChannelPluginsResponse, error) {
+	var out ListChannelPluginsResponse
+	pattern := "/api/v1/notify/channel-plugin"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationNotifyChannelServiceListChannelPlugins),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

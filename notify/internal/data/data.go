@@ -3,9 +3,12 @@
 package data
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 	"github.com/lanyulei/reborn/backend/notify/internal/data/channel"
@@ -31,8 +34,27 @@ var ProviderSet = wire.NewSet(
 	NewHealthRepo, wire.Bind(new(biz.ChannelHealthRepo), new(*healthRepo)),
 	wire.Bind(new(biz.BacklogRepo), new(*Data)),
 	wire.Bind(new(biz.Pinger), new(*Data)),
+	NewPluginHost, channel.NewPluginSender, NewPluginSyncer,
 	channel.NewMux,
 )
+
+// channelPluginDefaults 渠道插件的缺省上限（登记表里没有设置的项取这里的值）。调用超时要比管道的单次
+// 发送时限（pipeline.sender.send_timeout，缺省 3s）短：这样超时由插件运行库判定并计数，连续超时的进程
+// 才会被当作卡死杀掉重来；否则每次都是调用方先到时限，卡死的插件永远不会被处理。
+var channelPluginDefaults = pluginhost.Limits{CallTimeoutMS: 2500, MaxConcurrency: 32}
+
+// NewPluginHost 按配置构造渠道插件运行时（notify 分组）；未启用返回 nil。cleanup 停掉全部插件进程。
+func NewPluginHost(c *kitconf.Plugin, d *Data, logger *slog.Logger) (*pluginhost.Host, func(), error) {
+	return pluginhost.NewFromConf(c, pluginhost.GroupNotify, "notify", channelPluginDefaults, d.Pool, logger)
+}
+
+// NewPluginSyncer 插件登记表的比对入口；未启用插件运行时返回 nil（接口值为 nil，装配层据此不起比对循环）。
+func NewPluginSyncer(host *pluginhost.Host) biz.PluginSyncer {
+	if host == nil {
+		return nil
+	}
+	return host
+}
 
 // dataPingTimeout 启动连通性检查超时。
 const dataPingTimeout = 3 * time.Second

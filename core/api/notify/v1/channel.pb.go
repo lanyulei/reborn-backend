@@ -42,6 +42,9 @@ const (
 	NotifyChannelType_NOTIFY_CHANNEL_TYPE_WECOM NotifyChannelType = 4
 	// NOTIFY_CHANNEL_TYPE_FEISHU 飞书群机器人。
 	NotifyChannelType_NOTIFY_CHANNEL_TYPE_FEISHU NotifyChannelType = 5
+	// NOTIFY_CHANNEL_TYPE_PLUGIN 渠道插件：由登记在「插件管理」notify 分组下的插件发送，
+	// 具体是哪个插件记在配置里（PluginChannelConfig.plugin）。
+	NotifyChannelType_NOTIFY_CHANNEL_TYPE_PLUGIN NotifyChannelType = 6
 )
 
 // Enum value maps for NotifyChannelType.
@@ -53,6 +56,7 @@ var (
 		3: "NOTIFY_CHANNEL_TYPE_DINGTALK",
 		4: "NOTIFY_CHANNEL_TYPE_WECOM",
 		5: "NOTIFY_CHANNEL_TYPE_FEISHU",
+		6: "NOTIFY_CHANNEL_TYPE_PLUGIN",
 	}
 	NotifyChannelType_value = map[string]int32{
 		"NOTIFY_CHANNEL_TYPE_UNSPECIFIED": 0,
@@ -61,6 +65,7 @@ var (
 		"NOTIFY_CHANNEL_TYPE_DINGTALK":    3,
 		"NOTIFY_CHANNEL_TYPE_WECOM":       4,
 		"NOTIFY_CHANNEL_TYPE_FEISHU":      5,
+		"NOTIFY_CHANNEL_TYPE_PLUGIN":      6,
 	}
 )
 
@@ -382,6 +387,63 @@ func (x *RobotChannelConfig) GetCardButton() string {
 	return ""
 }
 
+// PluginChannelConfig 渠道插件配置（type=PLUGIN）。secret 与 sign_secret 对这一类型都是可选的，
+// 配置了的话每次发送都原样交给插件（含义由插件自己定义，例如访问令牌 / 签名密钥）。
+type PluginChannelConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// plugin 插件名：必须是登记在「插件管理」notify 分组下的插件；创建后不可改（换插件须新建渠道）。
+	Plugin string `protobuf:"bytes,1,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	// config 插件自己定义的渠道配置（JSON 对象，≤64KB；不含凭据——凭据走 secret / sign_secret）。
+	// 未提供按空对象处理。
+	Config        *structpb.Struct `protobuf:"bytes,2,opt,name=config,proto3" json:"config,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginChannelConfig) Reset() {
+	*x = PluginChannelConfig{}
+	mi := &file_notify_v1_channel_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginChannelConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginChannelConfig) ProtoMessage() {}
+
+func (x *PluginChannelConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_notify_v1_channel_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginChannelConfig.ProtoReflect.Descriptor instead.
+func (*PluginChannelConfig) Descriptor() ([]byte, []int) {
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *PluginChannelConfig) GetPlugin() string {
+	if x != nil {
+		return x.Plugin
+	}
+	return ""
+}
+
+func (x *PluginChannelConfig) GetConfig() *structpb.Struct {
+	if x != nil {
+		return x.Config
+	}
+	return nil
+}
+
 // NotifyChannel 渠道实体（出参；secret 永不返回）。
 type NotifyChannel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -400,6 +462,7 @@ type NotifyChannel struct {
 	//	*NotifyChannel_Email
 	//	*NotifyChannel_Webhook
 	//	*NotifyChannel_Robot
+	//	*NotifyChannel_Plugin
 	Detail isNotifyChannel_Detail `protobuf_oneof:"detail"`
 	// rate_limit 令牌桶限流参数。
 	RateLimit *NotifyRateLimit `protobuf:"bytes,8,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
@@ -415,7 +478,7 @@ type NotifyChannel struct {
 
 func (x *NotifyChannel) Reset() {
 	*x = NotifyChannel{}
-	mi := &file_notify_v1_channel_proto_msgTypes[4]
+	mi := &file_notify_v1_channel_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -427,7 +490,7 @@ func (x *NotifyChannel) String() string {
 func (*NotifyChannel) ProtoMessage() {}
 
 func (x *NotifyChannel) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[4]
+	mi := &file_notify_v1_channel_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -440,7 +503,7 @@ func (x *NotifyChannel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyChannel.ProtoReflect.Descriptor instead.
 func (*NotifyChannel) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{4}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *NotifyChannel) GetId() string {
@@ -505,6 +568,15 @@ func (x *NotifyChannel) GetRobot() *RobotChannelConfig {
 	return nil
 }
 
+func (x *NotifyChannel) GetPlugin() *PluginChannelConfig {
+	if x != nil {
+		if x, ok := x.Detail.(*NotifyChannel_Plugin); ok {
+			return x.Plugin
+		}
+	}
+	return nil
+}
+
 func (x *NotifyChannel) GetRateLimit() *NotifyRateLimit {
 	if x != nil {
 		return x.RateLimit
@@ -552,11 +624,18 @@ type NotifyChannel_Robot struct {
 	Robot *RobotChannelConfig `protobuf:"bytes,7,opt,name=robot,proto3,oneof"`
 }
 
+type NotifyChannel_Plugin struct {
+	// plugin 渠道插件配置（type=PLUGIN 时返回）。
+	Plugin *PluginChannelConfig `protobuf:"bytes,12,opt,name=plugin,proto3,oneof"`
+}
+
 func (*NotifyChannel_Email) isNotifyChannel_Detail() {}
 
 func (*NotifyChannel_Webhook) isNotifyChannel_Detail() {}
 
 func (*NotifyChannel_Robot) isNotifyChannel_Detail() {}
+
+func (*NotifyChannel_Plugin) isNotifyChannel_Detail() {}
 
 // CreateChannelRequest 创建渠道请求。
 type CreateChannelRequest struct {
@@ -574,16 +653,17 @@ type CreateChannelRequest struct {
 	//	*CreateChannelRequest_Email
 	//	*CreateChannelRequest_Webhook
 	//	*CreateChannelRequest_Robot
+	//	*CreateChannelRequest_Plugin
 	Detail isCreateChannelRequest_Detail `protobuf_oneof:"detail"`
 	// rate_limit 令牌桶限流，可选；未指定默认不限（qps=0/burst=0）。
 	RateLimit *NotifyRateLimit `protobuf:"bytes,7,opt,name=rate_limit,json=rateLimit,proto3,oneof" json:"rate_limit,omitempty"`
 	// enabled 初始启用状态，可选；未指定默认启用。
 	Enabled *bool `protobuf:"varint,8,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	// secret 渠道凭据明文（仅入参，AES-256-GCM 加密落库，任何响应不返回）；
-	// email/群机器人必传，webhook 可选；1-512 位。
+	// email/群机器人必传，webhook / 渠道插件可选；1-512 位。
 	Secret *string `protobuf:"bytes,9,opt,name=secret,proto3,oneof" json:"secret,omitempty"`
 	// sign_secret 机器人签名密钥（钉钉加签 / 飞书签名校验），可选、只写不读；
-	// 仅 dingtalk/feishu 类型接受。
+	// 仅 dingtalk/feishu/渠道插件类型接受。
 	SignSecret    *string `protobuf:"bytes,10,opt,name=sign_secret,json=signSecret,proto3,oneof" json:"sign_secret,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -591,7 +671,7 @@ type CreateChannelRequest struct {
 
 func (x *CreateChannelRequest) Reset() {
 	*x = CreateChannelRequest{}
-	mi := &file_notify_v1_channel_proto_msgTypes[5]
+	mi := &file_notify_v1_channel_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -603,7 +683,7 @@ func (x *CreateChannelRequest) String() string {
 func (*CreateChannelRequest) ProtoMessage() {}
 
 func (x *CreateChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[5]
+	mi := &file_notify_v1_channel_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -616,7 +696,7 @@ func (x *CreateChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChannelRequest.ProtoReflect.Descriptor instead.
 func (*CreateChannelRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{5}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateChannelRequest) GetBizId() string {
@@ -674,6 +754,15 @@ func (x *CreateChannelRequest) GetRobot() *RobotChannelConfig {
 	return nil
 }
 
+func (x *CreateChannelRequest) GetPlugin() *PluginChannelConfig {
+	if x != nil {
+		if x, ok := x.Detail.(*CreateChannelRequest_Plugin); ok {
+			return x.Plugin
+		}
+	}
+	return nil
+}
+
 func (x *CreateChannelRequest) GetRateLimit() *NotifyRateLimit {
 	if x != nil {
 		return x.RateLimit
@@ -721,11 +810,18 @@ type CreateChannelRequest_Robot struct {
 	Robot *RobotChannelConfig `protobuf:"bytes,6,opt,name=robot,proto3,oneof"`
 }
 
+type CreateChannelRequest_Plugin struct {
+	// plugin 渠道插件配置。
+	Plugin *PluginChannelConfig `protobuf:"bytes,11,opt,name=plugin,proto3,oneof"`
+}
+
 func (*CreateChannelRequest_Email) isCreateChannelRequest_Detail() {}
 
 func (*CreateChannelRequest_Webhook) isCreateChannelRequest_Detail() {}
 
 func (*CreateChannelRequest_Robot) isCreateChannelRequest_Detail() {}
+
+func (*CreateChannelRequest_Plugin) isCreateChannelRequest_Detail() {}
 
 // CreateChannelResponse 创建渠道响应。
 type CreateChannelResponse struct {
@@ -738,7 +834,7 @@ type CreateChannelResponse struct {
 
 func (x *CreateChannelResponse) Reset() {
 	*x = CreateChannelResponse{}
-	mi := &file_notify_v1_channel_proto_msgTypes[6]
+	mi := &file_notify_v1_channel_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -750,7 +846,7 @@ func (x *CreateChannelResponse) String() string {
 func (*CreateChannelResponse) ProtoMessage() {}
 
 func (x *CreateChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[6]
+	mi := &file_notify_v1_channel_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -763,7 +859,7 @@ func (x *CreateChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChannelResponse.ProtoReflect.Descriptor instead.
 func (*CreateChannelResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{6}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateChannelResponse) GetChannel() *NotifyChannel {
@@ -788,6 +884,7 @@ type UpdateChannelRequest struct {
 	//	*UpdateChannelRequest_Email
 	//	*UpdateChannelRequest_Webhook
 	//	*UpdateChannelRequest_Robot
+	//	*UpdateChannelRequest_Plugin
 	Detail isUpdateChannelRequest_Detail `protobuf_oneof:"detail"`
 	// rate_limit 新令牌桶限流参数。
 	RateLimit *NotifyRateLimit `protobuf:"bytes,6,opt,name=rate_limit,json=rateLimit,proto3,oneof" json:"rate_limit,omitempty"`
@@ -803,7 +900,7 @@ type UpdateChannelRequest struct {
 
 func (x *UpdateChannelRequest) Reset() {
 	*x = UpdateChannelRequest{}
-	mi := &file_notify_v1_channel_proto_msgTypes[7]
+	mi := &file_notify_v1_channel_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -815,7 +912,7 @@ func (x *UpdateChannelRequest) String() string {
 func (*UpdateChannelRequest) ProtoMessage() {}
 
 func (x *UpdateChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[7]
+	mi := &file_notify_v1_channel_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -828,7 +925,7 @@ func (x *UpdateChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChannelRequest.ProtoReflect.Descriptor instead.
 func (*UpdateChannelRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{7}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UpdateChannelRequest) GetId() string {
@@ -874,6 +971,15 @@ func (x *UpdateChannelRequest) GetRobot() *RobotChannelConfig {
 	if x != nil {
 		if x, ok := x.Detail.(*UpdateChannelRequest_Robot); ok {
 			return x.Robot
+		}
+	}
+	return nil
+}
+
+func (x *UpdateChannelRequest) GetPlugin() *PluginChannelConfig {
+	if x != nil {
+		if x, ok := x.Detail.(*UpdateChannelRequest_Plugin); ok {
+			return x.Plugin
 		}
 	}
 	return nil
@@ -926,11 +1032,18 @@ type UpdateChannelRequest_Robot struct {
 	Robot *RobotChannelConfig `protobuf:"bytes,5,opt,name=robot,proto3,oneof"`
 }
 
+type UpdateChannelRequest_Plugin struct {
+	// plugin 渠道插件配置（plugin 插件名不可改，config 整体替换）。
+	Plugin *PluginChannelConfig `protobuf:"bytes,10,opt,name=plugin,proto3,oneof"`
+}
+
 func (*UpdateChannelRequest_Email) isUpdateChannelRequest_Detail() {}
 
 func (*UpdateChannelRequest_Webhook) isUpdateChannelRequest_Detail() {}
 
 func (*UpdateChannelRequest_Robot) isUpdateChannelRequest_Detail() {}
+
+func (*UpdateChannelRequest_Plugin) isUpdateChannelRequest_Detail() {}
 
 // UpdateChannelResponse 更新渠道响应：返回更新后的渠道（不含 secret，免二次 GET）。
 type UpdateChannelResponse struct {
@@ -943,7 +1056,7 @@ type UpdateChannelResponse struct {
 
 func (x *UpdateChannelResponse) Reset() {
 	*x = UpdateChannelResponse{}
-	mi := &file_notify_v1_channel_proto_msgTypes[8]
+	mi := &file_notify_v1_channel_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -955,7 +1068,7 @@ func (x *UpdateChannelResponse) String() string {
 func (*UpdateChannelResponse) ProtoMessage() {}
 
 func (x *UpdateChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[8]
+	mi := &file_notify_v1_channel_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -968,7 +1081,7 @@ func (x *UpdateChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChannelResponse.ProtoReflect.Descriptor instead.
 func (*UpdateChannelResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{8}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UpdateChannelResponse) GetChannel() *NotifyChannel {
@@ -989,7 +1102,7 @@ type DeleteChannelRequest struct {
 
 func (x *DeleteChannelRequest) Reset() {
 	*x = DeleteChannelRequest{}
-	mi := &file_notify_v1_channel_proto_msgTypes[9]
+	mi := &file_notify_v1_channel_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1001,7 +1114,7 @@ func (x *DeleteChannelRequest) String() string {
 func (*DeleteChannelRequest) ProtoMessage() {}
 
 func (x *DeleteChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[9]
+	mi := &file_notify_v1_channel_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1014,7 +1127,7 @@ func (x *DeleteChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChannelRequest.ProtoReflect.Descriptor instead.
 func (*DeleteChannelRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{9}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteChannelRequest) GetId() string {
@@ -1033,7 +1146,7 @@ type DeleteChannelResponse struct {
 
 func (x *DeleteChannelResponse) Reset() {
 	*x = DeleteChannelResponse{}
-	mi := &file_notify_v1_channel_proto_msgTypes[10]
+	mi := &file_notify_v1_channel_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1045,7 +1158,7 @@ func (x *DeleteChannelResponse) String() string {
 func (*DeleteChannelResponse) ProtoMessage() {}
 
 func (x *DeleteChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[10]
+	mi := &file_notify_v1_channel_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1058,7 +1171,7 @@ func (x *DeleteChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChannelResponse.ProtoReflect.Descriptor instead.
 func (*DeleteChannelResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{10}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{11}
 }
 
 // GetChannelRequest 查询渠道请求。
@@ -1072,7 +1185,7 @@ type GetChannelRequest struct {
 
 func (x *GetChannelRequest) Reset() {
 	*x = GetChannelRequest{}
-	mi := &file_notify_v1_channel_proto_msgTypes[11]
+	mi := &file_notify_v1_channel_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1084,7 +1197,7 @@ func (x *GetChannelRequest) String() string {
 func (*GetChannelRequest) ProtoMessage() {}
 
 func (x *GetChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[11]
+	mi := &file_notify_v1_channel_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1097,7 +1210,7 @@ func (x *GetChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetChannelRequest.ProtoReflect.Descriptor instead.
 func (*GetChannelRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{11}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetChannelRequest) GetId() string {
@@ -1118,7 +1231,7 @@ type GetChannelResponse struct {
 
 func (x *GetChannelResponse) Reset() {
 	*x = GetChannelResponse{}
-	mi := &file_notify_v1_channel_proto_msgTypes[12]
+	mi := &file_notify_v1_channel_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1130,7 +1243,7 @@ func (x *GetChannelResponse) String() string {
 func (*GetChannelResponse) ProtoMessage() {}
 
 func (x *GetChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[12]
+	mi := &file_notify_v1_channel_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1143,7 +1256,7 @@ func (x *GetChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetChannelResponse.ProtoReflect.Descriptor instead.
 func (*GetChannelResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{12}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetChannelResponse) GetChannel() *NotifyChannel {
@@ -1174,7 +1287,7 @@ type ListChannelsRequest struct {
 
 func (x *ListChannelsRequest) Reset() {
 	*x = ListChannelsRequest{}
-	mi := &file_notify_v1_channel_proto_msgTypes[13]
+	mi := &file_notify_v1_channel_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1186,7 +1299,7 @@ func (x *ListChannelsRequest) String() string {
 func (*ListChannelsRequest) ProtoMessage() {}
 
 func (x *ListChannelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[13]
+	mi := &file_notify_v1_channel_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1199,7 +1312,7 @@ func (x *ListChannelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelsRequest.ProtoReflect.Descriptor instead.
 func (*ListChannelsRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{13}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListChannelsRequest) GetPage() int64 {
@@ -1257,7 +1370,7 @@ type ListChannelsResponse struct {
 
 func (x *ListChannelsResponse) Reset() {
 	*x = ListChannelsResponse{}
-	mi := &file_notify_v1_channel_proto_msgTypes[14]
+	mi := &file_notify_v1_channel_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1269,7 +1382,7 @@ func (x *ListChannelsResponse) String() string {
 func (*ListChannelsResponse) ProtoMessage() {}
 
 func (x *ListChannelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[14]
+	mi := &file_notify_v1_channel_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1282,7 +1395,7 @@ func (x *ListChannelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelsResponse.ProtoReflect.Descriptor instead.
 func (*ListChannelsResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{14}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListChannelsResponse) GetItems() []*NotifyChannel {
@@ -1321,7 +1434,7 @@ type SendTestEventRequest struct {
 
 func (x *SendTestEventRequest) Reset() {
 	*x = SendTestEventRequest{}
-	mi := &file_notify_v1_channel_proto_msgTypes[15]
+	mi := &file_notify_v1_channel_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1333,7 +1446,7 @@ func (x *SendTestEventRequest) String() string {
 func (*SendTestEventRequest) ProtoMessage() {}
 
 func (x *SendTestEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[15]
+	mi := &file_notify_v1_channel_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1346,7 +1459,7 @@ func (x *SendTestEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTestEventRequest.ProtoReflect.Descriptor instead.
 func (*SendTestEventRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{15}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SendTestEventRequest) GetId() string {
@@ -1396,7 +1509,7 @@ type SendTestEventResponse struct {
 
 func (x *SendTestEventResponse) Reset() {
 	*x = SendTestEventResponse{}
-	mi := &file_notify_v1_channel_proto_msgTypes[16]
+	mi := &file_notify_v1_channel_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1408,7 +1521,7 @@ func (x *SendTestEventResponse) String() string {
 func (*SendTestEventResponse) ProtoMessage() {}
 
 func (x *SendTestEventResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[16]
+	mi := &file_notify_v1_channel_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1421,7 +1534,7 @@ func (x *SendTestEventResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTestEventResponse.ProtoReflect.Descriptor instead.
 func (*SendTestEventResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{16}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SendTestEventResponse) GetEvent() *NotifyEvent {
@@ -1442,7 +1555,7 @@ type ListChannelHealthRequest struct {
 
 func (x *ListChannelHealthRequest) Reset() {
 	*x = ListChannelHealthRequest{}
-	mi := &file_notify_v1_channel_proto_msgTypes[17]
+	mi := &file_notify_v1_channel_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1454,7 +1567,7 @@ func (x *ListChannelHealthRequest) String() string {
 func (*ListChannelHealthRequest) ProtoMessage() {}
 
 func (x *ListChannelHealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[17]
+	mi := &file_notify_v1_channel_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1467,7 +1580,7 @@ func (x *ListChannelHealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelHealthRequest.ProtoReflect.Descriptor instead.
 func (*ListChannelHealthRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{17}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListChannelHealthRequest) GetBizId() string {
@@ -1506,7 +1619,7 @@ type NotifyChannelHealth struct {
 
 func (x *NotifyChannelHealth) Reset() {
 	*x = NotifyChannelHealth{}
-	mi := &file_notify_v1_channel_proto_msgTypes[18]
+	mi := &file_notify_v1_channel_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1518,7 +1631,7 @@ func (x *NotifyChannelHealth) String() string {
 func (*NotifyChannelHealth) ProtoMessage() {}
 
 func (x *NotifyChannelHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[18]
+	mi := &file_notify_v1_channel_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1531,7 +1644,7 @@ func (x *NotifyChannelHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyChannelHealth.ProtoReflect.Descriptor instead.
 func (*NotifyChannelHealth) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{18}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *NotifyChannelHealth) GetChannelId() string {
@@ -1615,7 +1728,7 @@ type ListChannelHealthResponse struct {
 
 func (x *ListChannelHealthResponse) Reset() {
 	*x = ListChannelHealthResponse{}
-	mi := &file_notify_v1_channel_proto_msgTypes[19]
+	mi := &file_notify_v1_channel_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1627,7 +1740,7 @@ func (x *ListChannelHealthResponse) String() string {
 func (*ListChannelHealthResponse) ProtoMessage() {}
 
 func (x *ListChannelHealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_channel_proto_msgTypes[19]
+	mi := &file_notify_v1_channel_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1640,10 +1753,157 @@ func (x *ListChannelHealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelHealthResponse.ProtoReflect.Descriptor instead.
 func (*ListChannelHealthResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_channel_proto_rawDescGZIP(), []int{19}
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListChannelHealthResponse) GetItems() []*NotifyChannelHealth {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// ListChannelPluginsRequest 查询可用渠道插件请求。
+type ListChannelPluginsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListChannelPluginsRequest) Reset() {
+	*x = ListChannelPluginsRequest{}
+	mi := &file_notify_v1_channel_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListChannelPluginsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListChannelPluginsRequest) ProtoMessage() {}
+
+func (x *ListChannelPluginsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_notify_v1_channel_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListChannelPluginsRequest.ProtoReflect.Descriptor instead.
+func (*ListChannelPluginsRequest) Descriptor() ([]byte, []int) {
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{21}
+}
+
+// NotifyChannelPlugin 一个可用的渠道插件（「插件管理」notify 分组下的一个登记项）。
+type NotifyChannelPlugin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// name 插件名：type=PLUGIN 的渠道的 plugin 取它。
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// title 展示名（登记时填写；可空）。
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// enabled 所属插件包是否启用；停用时渠道仍可创建，但发送会失败。
+	Enabled       bool `protobuf:"varint,3,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotifyChannelPlugin) Reset() {
+	*x = NotifyChannelPlugin{}
+	mi := &file_notify_v1_channel_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotifyChannelPlugin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotifyChannelPlugin) ProtoMessage() {}
+
+func (x *NotifyChannelPlugin) ProtoReflect() protoreflect.Message {
+	mi := &file_notify_v1_channel_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotifyChannelPlugin.ProtoReflect.Descriptor instead.
+func (*NotifyChannelPlugin) Descriptor() ([]byte, []int) {
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *NotifyChannelPlugin) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *NotifyChannelPlugin) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *NotifyChannelPlugin) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+// ListChannelPluginsResponse 查询可用渠道插件响应。
+type ListChannelPluginsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 可用的渠道插件，按插件名升序。
+	Items         []*NotifyChannelPlugin `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListChannelPluginsResponse) Reset() {
+	*x = ListChannelPluginsResponse{}
+	mi := &file_notify_v1_channel_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListChannelPluginsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListChannelPluginsResponse) ProtoMessage() {}
+
+func (x *ListChannelPluginsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_notify_v1_channel_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListChannelPluginsResponse.ProtoReflect.Descriptor instead.
+func (*ListChannelPluginsResponse) Descriptor() ([]byte, []int) {
+	return file_notify_v1_channel_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ListChannelPluginsResponse) GetItems() []*NotifyChannelPlugin {
 	if x != nil {
 		return x.Items
 	}
@@ -1686,7 +1946,10 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	"\vcard_button\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18 H\x01R\n" +
 	"cardButton\x88\x01\x01B\v\n" +
 	"\t_card_urlB\x0e\n" +
-	"\f_card_button\"\x80\x04\n" +
+	"\f_card_button\"}\n" +
+	"\x13PluginChannelConfig\x125\n" +
+	"\x06plugin\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,63}$R\x06plugin\x12/\n" +
+	"\x06config\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06config\"\xba\x04\n" +
 	"\rNotifyChannel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06biz_id\x18\x02 \x01(\tR\x05bizId\x120\n" +
@@ -1694,7 +1957,8 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x125\n" +
 	"\x05email\x18\x05 \x01(\v2\x1d.notify.v1.EmailChannelConfigH\x00R\x05email\x12;\n" +
 	"\awebhook\x18\x06 \x01(\v2\x1f.notify.v1.WebhookChannelConfigH\x00R\awebhook\x125\n" +
-	"\x05robot\x18\a \x01(\v2\x1d.notify.v1.RobotChannelConfigH\x00R\x05robot\x129\n" +
+	"\x05robot\x18\a \x01(\v2\x1d.notify.v1.RobotChannelConfigH\x00R\x05robot\x128\n" +
+	"\x06plugin\x18\f \x01(\v2\x1e.notify.v1.PluginChannelConfigH\x00R\x06plugin\x129\n" +
 	"\n" +
 	"rate_limit\x18\b \x01(\v2\x1a.notify.v1.NotifyRateLimitR\trateLimit\x12\x18\n" +
 	"\aenabled\x18\t \x01(\bR\aenabled\x12;\n" +
@@ -1703,16 +1967,16 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTimeB\b\n" +
-	"\x06detail\"\x84\x06\n" +
+	"\x06detail\"\xdb\x06\n" +
 	"\x14CreateChannelRequest\x129\n" +
-	"\x06biz_id\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x10\x01\x18@2\x12^[a-z0-9_-]{1,64}$H\x01R\x05bizId\x88\x01\x01\x12B\n" +
-	"\x04type\x18\x02 \x01(\x0e2\x1c.notify.v1.NotifyChannelTypeB\x10\xbaH\r\x82\x01\n" +
-	"\x18\x01\x18\x02\x18\x03\x18\x04\x18\x05R\x04type\x12\x1e\n" +
+	"\x06biz_id\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x10\x01\x18@2\x12^[a-z0-9_-]{1,64}$H\x01R\x05bizId\x88\x01\x01\x12D\n" +
+	"\x04type\x18\x02 \x01(\x0e2\x1c.notify.v1.NotifyChannelTypeB\x12\xbaH\x0f\x82\x01\f\x18\x01\x18\x02\x18\x03\x18\x04\x18\x05\x18\x06R\x04type\x12\x1e\n" +
 	"\x04name\x18\x03 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x04name\x125\n" +
 	"\x05email\x18\x04 \x01(\v2\x1d.notify.v1.EmailChannelConfigH\x00R\x05email\x12;\n" +
 	"\awebhook\x18\x05 \x01(\v2\x1f.notify.v1.WebhookChannelConfigH\x00R\awebhook\x125\n" +
-	"\x05robot\x18\x06 \x01(\v2\x1d.notify.v1.RobotChannelConfigH\x00R\x05robot\x12>\n" +
+	"\x05robot\x18\x06 \x01(\v2\x1d.notify.v1.RobotChannelConfigH\x00R\x05robot\x128\n" +
+	"\x06plugin\x18\v \x01(\v2\x1e.notify.v1.PluginChannelConfigH\x00R\x06plugin\x12>\n" +
 	"\n" +
 	"rate_limit\x18\a \x01(\v2\x1a.notify.v1.NotifyRateLimitH\x02R\trateLimit\x88\x01\x01\x12\x1d\n" +
 	"\aenabled\x18\b \x01(\bH\x03R\aenabled\x88\x01\x01\x12'\n" +
@@ -1721,8 +1985,8 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	"\vsign_secret\x18\n" +
 	" \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x04H\x05R\n" +
-	"signSecret\x88\x01\x01:\x9c\x01\xbaH\x98\x01\x1a\x95\x01\n" +
-	"\x1cnotify.channel.create.detail\x12<exactly one channel config (email/webhook/robot) is required\x1a7has(this.email) || has(this.webhook) || has(this.robot)B\b\n" +
+	"signSecret\x88\x01\x01:\xb7\x01\xbaH\xb3\x01\x1a\xb0\x01\n" +
+	"\x1cnotify.channel.create.detail\x12Cexactly one channel config (email/webhook/robot/plugin) is required\x1aKhas(this.email) || has(this.webhook) || has(this.robot) || has(this.plugin)B\b\n" +
 	"\x06detailB\t\n" +
 	"\a_biz_idB\r\n" +
 	"\v_rate_limitB\n" +
@@ -1731,22 +1995,24 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	"\a_secretB\x0e\n" +
 	"\f_sign_secret\"K\n" +
 	"\x15CreateChannelResponse\x122\n" +
-	"\achannel\x18\x01 \x01(\v2\x18.notify.v1.NotifyChannelR\achannel\"\x81\x06\n" +
+	"\achannel\x18\x01 \x01(\v2\x18.notify.v1.NotifyChannelR\achannel\"\xcf\x06\n" +
 	"\x14UpdateChannelRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12#\n" +
 	"\x04name\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01H\x01R\x04name\x88\x01\x01\x125\n" +
 	"\x05email\x18\x03 \x01(\v2\x1d.notify.v1.EmailChannelConfigH\x00R\x05email\x12;\n" +
 	"\awebhook\x18\x04 \x01(\v2\x1f.notify.v1.WebhookChannelConfigH\x00R\awebhook\x125\n" +
-	"\x05robot\x18\x05 \x01(\v2\x1d.notify.v1.RobotChannelConfigH\x00R\x05robot\x12>\n" +
+	"\x05robot\x18\x05 \x01(\v2\x1d.notify.v1.RobotChannelConfigH\x00R\x05robot\x128\n" +
+	"\x06plugin\x18\n" +
+	" \x01(\v2\x1e.notify.v1.PluginChannelConfigH\x00R\x06plugin\x12>\n" +
 	"\n" +
 	"rate_limit\x18\x06 \x01(\v2\x1a.notify.v1.NotifyRateLimitH\x02R\trateLimit\x88\x01\x01\x12\x1d\n" +
 	"\aenabled\x18\a \x01(\bH\x03R\aenabled\x88\x01\x01\x12'\n" +
 	"\x06secret\x18\b \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x04H\x04R\x06secret\x88\x01\x01\x12.\n" +
 	"\vsign_secret\x18\t \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04H\x05R\n" +
-	"signSecret\x88\x01\x01:\xfd\x01\xbaH\xf9\x01\x1a\xf6\x01\n" +
-	"\x1fnotify.channel.update.non_empty\x12-at least one updatable field must be provided\x1a\xa3\x01has(this.name) || has(this.email) || has(this.webhook) || has(this.robot) || has(this.rate_limit) || has(this.enabled) || has(this.secret) || has(this.sign_secret)B\b\n" +
+	"signSecret\x88\x01\x01:\x91\x02\xbaH\x8d\x02\x1a\x8a\x02\n" +
+	"\x1fnotify.channel.update.non_empty\x12-at least one updatable field must be provided\x1a\xb7\x01has(this.name) || has(this.email) || has(this.webhook) || has(this.robot) || has(this.plugin) || has(this.rate_limit) || has(this.enabled) || has(this.secret) || has(this.sign_secret)B\b\n" +
 	"\x06detailB\a\n" +
 	"\x05_nameB\r\n" +
 	"\v_rate_limitB\n" +
@@ -1762,13 +2028,12 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	"\x11GetChannelRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"H\n" +
 	"\x12GetChannelResponse\x122\n" +
-	"\achannel\x18\x01 \x01(\v2\x18.notify.v1.NotifyChannelR\achannel\"\xcd\x02\n" +
+	"\achannel\x18\x01 \x01(\v2\x18.notify.v1.NotifyChannelR\achannel\"\xcf\x02\n" +
 	"\x13ListChannelsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +
-	"\akeyword\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01\x12G\n" +
-	"\x04type\x18\x04 \x01(\x0e2\x1c.notify.v1.NotifyChannelTypeB\x10\xbaH\r\x82\x01\n" +
-	"\x18\x01\x18\x02\x18\x03\x18\x04\x18\x05H\x01R\x04type\x88\x01\x01\x12\x1d\n" +
+	"\akeyword\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01\x12I\n" +
+	"\x04type\x18\x04 \x01(\x0e2\x1c.notify.v1.NotifyChannelTypeB\x12\xbaH\x0f\x82\x01\f\x18\x01\x18\x02\x18\x03\x18\x04\x18\x05\x18\x06H\x01R\x04type\x88\x01\x01\x12\x1d\n" +
 	"\aenabled\x18\x05 \x01(\bH\x02R\aenabled\x88\x01\x01\x125\n" +
 	"\x06biz_id\x18\x06 \x01(\tB\x19\xbaH\x16r\x142\x12^[a-z0-9_-]{1,64}$H\x03R\x05bizId\x88\x01\x01B\n" +
 	"\n" +
@@ -1813,14 +2078,22 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\"Q\n" +
 	"\x19ListChannelHealthResponse\x124\n" +
-	"\x05items\x18\x01 \x03(\v2\x1e.notify.v1.NotifyChannelHealthR\x05items*\xd9\x01\n" +
+	"\x05items\x18\x01 \x03(\v2\x1e.notify.v1.NotifyChannelHealthR\x05items\"\x1b\n" +
+	"\x19ListChannelPluginsRequest\"Y\n" +
+	"\x13NotifyChannelPlugin\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
+	"\aenabled\x18\x03 \x01(\bR\aenabled\"R\n" +
+	"\x1aListChannelPluginsResponse\x124\n" +
+	"\x05items\x18\x01 \x03(\v2\x1e.notify.v1.NotifyChannelPluginR\x05items*\xf9\x01\n" +
 	"\x11NotifyChannelType\x12#\n" +
 	"\x1fNOTIFY_CHANNEL_TYPE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19NOTIFY_CHANNEL_TYPE_EMAIL\x10\x01\x12\x1f\n" +
 	"\x1bNOTIFY_CHANNEL_TYPE_WEBHOOK\x10\x02\x12 \n" +
 	"\x1cNOTIFY_CHANNEL_TYPE_DINGTALK\x10\x03\x12\x1d\n" +
 	"\x19NOTIFY_CHANNEL_TYPE_WECOM\x10\x04\x12\x1e\n" +
-	"\x1aNOTIFY_CHANNEL_TYPE_FEISHU\x10\x052\x98\b\n" +
+	"\x1aNOTIFY_CHANNEL_TYPE_FEISHU\x10\x05\x12\x1e\n" +
+	"\x1aNOTIFY_CHANNEL_TYPE_PLUGIN\x10\x062\xc2\t\n" +
 	"\x14NotifyChannelService\x12\x8b\x01\n" +
 	"\rCreateChannel\x12\x1f.notify.v1.CreateChannelRequest\x1a .notify.v1.CreateChannelResponse\"7\xc2\xf3\x18\x12创建通知渠道\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/notify/channel\x12\x90\x01\n" +
 	"\rUpdateChannel\x12\x1f.notify.v1.UpdateChannelRequest\x1a .notify.v1.UpdateChannelResponse\"<\xc2\xf3\x18\x12更新通知渠道\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/notify/channel/{id}\x12\x8d\x01\n" +
@@ -1829,7 +2102,8 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	"GetChannel\x12\x1c.notify.v1.GetChannelRequest\x1a\x1d.notify.v1.GetChannelResponse\"9\xc2\xf3\x18\x12查询通知渠道\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/channel/{id}\x12\x8b\x01\n" +
 	"\fListChannels\x12\x1e.notify.v1.ListChannelsRequest\x1a\x1f.notify.v1.ListChannelsResponse\":\xc2\xf3\x18\x18查询通知渠道列表\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/notify/channel\x12\x9b\x01\n" +
 	"\rSendTestEvent\x12\x1f.notify.v1.SendTestEventRequest\x1a .notify.v1.SendTestEventResponse\"G\xc2\xf3\x18\x18发送渠道测试事件\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/notify/channel/{id}:test\x12\x9b\x01\n" +
-	"\x11ListChannelHealth\x12#.notify.v1.ListChannelHealthRequest\x1a$.notify.v1.ListChannelHealthResponse\";\xc2\xf3\x18\x12查询渠道健康\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/notify/channel-healthB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"\x11ListChannelHealth\x12#.notify.v1.ListChannelHealthRequest\x1a$.notify.v1.ListChannelHealthResponse\";\xc2\xf3\x18\x12查询渠道健康\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/notify/channel-health\x12\xa7\x01\n" +
+	"\x12ListChannelPlugins\x12$.notify.v1.ListChannelPluginsRequest\x1a%.notify.v1.ListChannelPluginsResponse\"D\xc2\xf3\x18\x1b查询可用的渠道插件\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/notify/channel-pluginB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_channel_proto_rawDescOnce sync.Once
@@ -1844,81 +2118,92 @@ func file_notify_v1_channel_proto_rawDescGZIP() []byte {
 }
 
 var file_notify_v1_channel_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_notify_v1_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_notify_v1_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_notify_v1_channel_proto_goTypes = []any{
-	(NotifyChannelType)(0),            // 0: notify.v1.NotifyChannelType
-	(*NotifyRateLimit)(nil),           // 1: notify.v1.NotifyRateLimit
-	(*EmailChannelConfig)(nil),        // 2: notify.v1.EmailChannelConfig
-	(*WebhookChannelConfig)(nil),      // 3: notify.v1.WebhookChannelConfig
-	(*RobotChannelConfig)(nil),        // 4: notify.v1.RobotChannelConfig
-	(*NotifyChannel)(nil),             // 5: notify.v1.NotifyChannel
-	(*CreateChannelRequest)(nil),      // 6: notify.v1.CreateChannelRequest
-	(*CreateChannelResponse)(nil),     // 7: notify.v1.CreateChannelResponse
-	(*UpdateChannelRequest)(nil),      // 8: notify.v1.UpdateChannelRequest
-	(*UpdateChannelResponse)(nil),     // 9: notify.v1.UpdateChannelResponse
-	(*DeleteChannelRequest)(nil),      // 10: notify.v1.DeleteChannelRequest
-	(*DeleteChannelResponse)(nil),     // 11: notify.v1.DeleteChannelResponse
-	(*GetChannelRequest)(nil),         // 12: notify.v1.GetChannelRequest
-	(*GetChannelResponse)(nil),        // 13: notify.v1.GetChannelResponse
-	(*ListChannelsRequest)(nil),       // 14: notify.v1.ListChannelsRequest
-	(*ListChannelsResponse)(nil),      // 15: notify.v1.ListChannelsResponse
-	(*SendTestEventRequest)(nil),      // 16: notify.v1.SendTestEventRequest
-	(*SendTestEventResponse)(nil),     // 17: notify.v1.SendTestEventResponse
-	(*ListChannelHealthRequest)(nil),  // 18: notify.v1.ListChannelHealthRequest
-	(*NotifyChannelHealth)(nil),       // 19: notify.v1.NotifyChannelHealth
-	(*ListChannelHealthResponse)(nil), // 20: notify.v1.ListChannelHealthResponse
-	nil,                               // 21: notify.v1.WebhookChannelConfig.HeadersEntry
-	(*timestamppb.Timestamp)(nil),     // 22: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),           // 23: google.protobuf.Struct
-	(*NotifyEvent)(nil),               // 24: notify.v1.NotifyEvent
+	(NotifyChannelType)(0),             // 0: notify.v1.NotifyChannelType
+	(*NotifyRateLimit)(nil),            // 1: notify.v1.NotifyRateLimit
+	(*EmailChannelConfig)(nil),         // 2: notify.v1.EmailChannelConfig
+	(*WebhookChannelConfig)(nil),       // 3: notify.v1.WebhookChannelConfig
+	(*RobotChannelConfig)(nil),         // 4: notify.v1.RobotChannelConfig
+	(*PluginChannelConfig)(nil),        // 5: notify.v1.PluginChannelConfig
+	(*NotifyChannel)(nil),              // 6: notify.v1.NotifyChannel
+	(*CreateChannelRequest)(nil),       // 7: notify.v1.CreateChannelRequest
+	(*CreateChannelResponse)(nil),      // 8: notify.v1.CreateChannelResponse
+	(*UpdateChannelRequest)(nil),       // 9: notify.v1.UpdateChannelRequest
+	(*UpdateChannelResponse)(nil),      // 10: notify.v1.UpdateChannelResponse
+	(*DeleteChannelRequest)(nil),       // 11: notify.v1.DeleteChannelRequest
+	(*DeleteChannelResponse)(nil),      // 12: notify.v1.DeleteChannelResponse
+	(*GetChannelRequest)(nil),          // 13: notify.v1.GetChannelRequest
+	(*GetChannelResponse)(nil),         // 14: notify.v1.GetChannelResponse
+	(*ListChannelsRequest)(nil),        // 15: notify.v1.ListChannelsRequest
+	(*ListChannelsResponse)(nil),       // 16: notify.v1.ListChannelsResponse
+	(*SendTestEventRequest)(nil),       // 17: notify.v1.SendTestEventRequest
+	(*SendTestEventResponse)(nil),      // 18: notify.v1.SendTestEventResponse
+	(*ListChannelHealthRequest)(nil),   // 19: notify.v1.ListChannelHealthRequest
+	(*NotifyChannelHealth)(nil),        // 20: notify.v1.NotifyChannelHealth
+	(*ListChannelHealthResponse)(nil),  // 21: notify.v1.ListChannelHealthResponse
+	(*ListChannelPluginsRequest)(nil),  // 22: notify.v1.ListChannelPluginsRequest
+	(*NotifyChannelPlugin)(nil),        // 23: notify.v1.NotifyChannelPlugin
+	(*ListChannelPluginsResponse)(nil), // 24: notify.v1.ListChannelPluginsResponse
+	nil,                                // 25: notify.v1.WebhookChannelConfig.HeadersEntry
+	(*structpb.Struct)(nil),            // 26: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),      // 27: google.protobuf.Timestamp
+	(*NotifyEvent)(nil),                // 28: notify.v1.NotifyEvent
 }
 var file_notify_v1_channel_proto_depIdxs = []int32{
-	21, // 0: notify.v1.WebhookChannelConfig.headers:type_name -> notify.v1.WebhookChannelConfig.HeadersEntry
-	0,  // 1: notify.v1.NotifyChannel.type:type_name -> notify.v1.NotifyChannelType
-	2,  // 2: notify.v1.NotifyChannel.email:type_name -> notify.v1.EmailChannelConfig
-	3,  // 3: notify.v1.NotifyChannel.webhook:type_name -> notify.v1.WebhookChannelConfig
-	4,  // 4: notify.v1.NotifyChannel.robot:type_name -> notify.v1.RobotChannelConfig
-	1,  // 5: notify.v1.NotifyChannel.rate_limit:type_name -> notify.v1.NotifyRateLimit
-	22, // 6: notify.v1.NotifyChannel.create_time:type_name -> google.protobuf.Timestamp
-	22, // 7: notify.v1.NotifyChannel.update_time:type_name -> google.protobuf.Timestamp
-	0,  // 8: notify.v1.CreateChannelRequest.type:type_name -> notify.v1.NotifyChannelType
-	2,  // 9: notify.v1.CreateChannelRequest.email:type_name -> notify.v1.EmailChannelConfig
-	3,  // 10: notify.v1.CreateChannelRequest.webhook:type_name -> notify.v1.WebhookChannelConfig
-	4,  // 11: notify.v1.CreateChannelRequest.robot:type_name -> notify.v1.RobotChannelConfig
-	1,  // 12: notify.v1.CreateChannelRequest.rate_limit:type_name -> notify.v1.NotifyRateLimit
-	5,  // 13: notify.v1.CreateChannelResponse.channel:type_name -> notify.v1.NotifyChannel
-	2,  // 14: notify.v1.UpdateChannelRequest.email:type_name -> notify.v1.EmailChannelConfig
-	3,  // 15: notify.v1.UpdateChannelRequest.webhook:type_name -> notify.v1.WebhookChannelConfig
-	4,  // 16: notify.v1.UpdateChannelRequest.robot:type_name -> notify.v1.RobotChannelConfig
-	1,  // 17: notify.v1.UpdateChannelRequest.rate_limit:type_name -> notify.v1.NotifyRateLimit
-	5,  // 18: notify.v1.UpdateChannelResponse.channel:type_name -> notify.v1.NotifyChannel
-	5,  // 19: notify.v1.GetChannelResponse.channel:type_name -> notify.v1.NotifyChannel
-	0,  // 20: notify.v1.ListChannelsRequest.type:type_name -> notify.v1.NotifyChannelType
-	5,  // 21: notify.v1.ListChannelsResponse.items:type_name -> notify.v1.NotifyChannel
-	23, // 22: notify.v1.SendTestEventRequest.payload:type_name -> google.protobuf.Struct
-	24, // 23: notify.v1.SendTestEventResponse.event:type_name -> notify.v1.NotifyEvent
-	22, // 24: notify.v1.NotifyChannelHealth.open_until:type_name -> google.protobuf.Timestamp
-	22, // 25: notify.v1.NotifyChannelHealth.update_time:type_name -> google.protobuf.Timestamp
-	19, // 26: notify.v1.ListChannelHealthResponse.items:type_name -> notify.v1.NotifyChannelHealth
-	6,  // 27: notify.v1.NotifyChannelService.CreateChannel:input_type -> notify.v1.CreateChannelRequest
-	8,  // 28: notify.v1.NotifyChannelService.UpdateChannel:input_type -> notify.v1.UpdateChannelRequest
-	10, // 29: notify.v1.NotifyChannelService.DeleteChannel:input_type -> notify.v1.DeleteChannelRequest
-	12, // 30: notify.v1.NotifyChannelService.GetChannel:input_type -> notify.v1.GetChannelRequest
-	14, // 31: notify.v1.NotifyChannelService.ListChannels:input_type -> notify.v1.ListChannelsRequest
-	16, // 32: notify.v1.NotifyChannelService.SendTestEvent:input_type -> notify.v1.SendTestEventRequest
-	18, // 33: notify.v1.NotifyChannelService.ListChannelHealth:input_type -> notify.v1.ListChannelHealthRequest
-	7,  // 34: notify.v1.NotifyChannelService.CreateChannel:output_type -> notify.v1.CreateChannelResponse
-	9,  // 35: notify.v1.NotifyChannelService.UpdateChannel:output_type -> notify.v1.UpdateChannelResponse
-	11, // 36: notify.v1.NotifyChannelService.DeleteChannel:output_type -> notify.v1.DeleteChannelResponse
-	13, // 37: notify.v1.NotifyChannelService.GetChannel:output_type -> notify.v1.GetChannelResponse
-	15, // 38: notify.v1.NotifyChannelService.ListChannels:output_type -> notify.v1.ListChannelsResponse
-	17, // 39: notify.v1.NotifyChannelService.SendTestEvent:output_type -> notify.v1.SendTestEventResponse
-	20, // 40: notify.v1.NotifyChannelService.ListChannelHealth:output_type -> notify.v1.ListChannelHealthResponse
-	34, // [34:41] is the sub-list for method output_type
-	27, // [27:34] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	25, // 0: notify.v1.WebhookChannelConfig.headers:type_name -> notify.v1.WebhookChannelConfig.HeadersEntry
+	26, // 1: notify.v1.PluginChannelConfig.config:type_name -> google.protobuf.Struct
+	0,  // 2: notify.v1.NotifyChannel.type:type_name -> notify.v1.NotifyChannelType
+	2,  // 3: notify.v1.NotifyChannel.email:type_name -> notify.v1.EmailChannelConfig
+	3,  // 4: notify.v1.NotifyChannel.webhook:type_name -> notify.v1.WebhookChannelConfig
+	4,  // 5: notify.v1.NotifyChannel.robot:type_name -> notify.v1.RobotChannelConfig
+	5,  // 6: notify.v1.NotifyChannel.plugin:type_name -> notify.v1.PluginChannelConfig
+	1,  // 7: notify.v1.NotifyChannel.rate_limit:type_name -> notify.v1.NotifyRateLimit
+	27, // 8: notify.v1.NotifyChannel.create_time:type_name -> google.protobuf.Timestamp
+	27, // 9: notify.v1.NotifyChannel.update_time:type_name -> google.protobuf.Timestamp
+	0,  // 10: notify.v1.CreateChannelRequest.type:type_name -> notify.v1.NotifyChannelType
+	2,  // 11: notify.v1.CreateChannelRequest.email:type_name -> notify.v1.EmailChannelConfig
+	3,  // 12: notify.v1.CreateChannelRequest.webhook:type_name -> notify.v1.WebhookChannelConfig
+	4,  // 13: notify.v1.CreateChannelRequest.robot:type_name -> notify.v1.RobotChannelConfig
+	5,  // 14: notify.v1.CreateChannelRequest.plugin:type_name -> notify.v1.PluginChannelConfig
+	1,  // 15: notify.v1.CreateChannelRequest.rate_limit:type_name -> notify.v1.NotifyRateLimit
+	6,  // 16: notify.v1.CreateChannelResponse.channel:type_name -> notify.v1.NotifyChannel
+	2,  // 17: notify.v1.UpdateChannelRequest.email:type_name -> notify.v1.EmailChannelConfig
+	3,  // 18: notify.v1.UpdateChannelRequest.webhook:type_name -> notify.v1.WebhookChannelConfig
+	4,  // 19: notify.v1.UpdateChannelRequest.robot:type_name -> notify.v1.RobotChannelConfig
+	5,  // 20: notify.v1.UpdateChannelRequest.plugin:type_name -> notify.v1.PluginChannelConfig
+	1,  // 21: notify.v1.UpdateChannelRequest.rate_limit:type_name -> notify.v1.NotifyRateLimit
+	6,  // 22: notify.v1.UpdateChannelResponse.channel:type_name -> notify.v1.NotifyChannel
+	6,  // 23: notify.v1.GetChannelResponse.channel:type_name -> notify.v1.NotifyChannel
+	0,  // 24: notify.v1.ListChannelsRequest.type:type_name -> notify.v1.NotifyChannelType
+	6,  // 25: notify.v1.ListChannelsResponse.items:type_name -> notify.v1.NotifyChannel
+	26, // 26: notify.v1.SendTestEventRequest.payload:type_name -> google.protobuf.Struct
+	28, // 27: notify.v1.SendTestEventResponse.event:type_name -> notify.v1.NotifyEvent
+	27, // 28: notify.v1.NotifyChannelHealth.open_until:type_name -> google.protobuf.Timestamp
+	27, // 29: notify.v1.NotifyChannelHealth.update_time:type_name -> google.protobuf.Timestamp
+	20, // 30: notify.v1.ListChannelHealthResponse.items:type_name -> notify.v1.NotifyChannelHealth
+	23, // 31: notify.v1.ListChannelPluginsResponse.items:type_name -> notify.v1.NotifyChannelPlugin
+	7,  // 32: notify.v1.NotifyChannelService.CreateChannel:input_type -> notify.v1.CreateChannelRequest
+	9,  // 33: notify.v1.NotifyChannelService.UpdateChannel:input_type -> notify.v1.UpdateChannelRequest
+	11, // 34: notify.v1.NotifyChannelService.DeleteChannel:input_type -> notify.v1.DeleteChannelRequest
+	13, // 35: notify.v1.NotifyChannelService.GetChannel:input_type -> notify.v1.GetChannelRequest
+	15, // 36: notify.v1.NotifyChannelService.ListChannels:input_type -> notify.v1.ListChannelsRequest
+	17, // 37: notify.v1.NotifyChannelService.SendTestEvent:input_type -> notify.v1.SendTestEventRequest
+	19, // 38: notify.v1.NotifyChannelService.ListChannelHealth:input_type -> notify.v1.ListChannelHealthRequest
+	22, // 39: notify.v1.NotifyChannelService.ListChannelPlugins:input_type -> notify.v1.ListChannelPluginsRequest
+	8,  // 40: notify.v1.NotifyChannelService.CreateChannel:output_type -> notify.v1.CreateChannelResponse
+	10, // 41: notify.v1.NotifyChannelService.UpdateChannel:output_type -> notify.v1.UpdateChannelResponse
+	12, // 42: notify.v1.NotifyChannelService.DeleteChannel:output_type -> notify.v1.DeleteChannelResponse
+	14, // 43: notify.v1.NotifyChannelService.GetChannel:output_type -> notify.v1.GetChannelResponse
+	16, // 44: notify.v1.NotifyChannelService.ListChannels:output_type -> notify.v1.ListChannelsResponse
+	18, // 45: notify.v1.NotifyChannelService.SendTestEvent:output_type -> notify.v1.SendTestEventResponse
+	21, // 46: notify.v1.NotifyChannelService.ListChannelHealth:output_type -> notify.v1.ListChannelHealthResponse
+	24, // 47: notify.v1.NotifyChannelService.ListChannelPlugins:output_type -> notify.v1.ListChannelPluginsResponse
+	40, // [40:48] is the sub-list for method output_type
+	32, // [32:40] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_notify_v1_channel_proto_init() }
@@ -1929,31 +2214,34 @@ func file_notify_v1_channel_proto_init() {
 	file_notify_v1_event_proto_init()
 	file_notify_v1_channel_proto_msgTypes[2].OneofWrappers = []any{}
 	file_notify_v1_channel_proto_msgTypes[3].OneofWrappers = []any{}
-	file_notify_v1_channel_proto_msgTypes[4].OneofWrappers = []any{
+	file_notify_v1_channel_proto_msgTypes[5].OneofWrappers = []any{
 		(*NotifyChannel_Email)(nil),
 		(*NotifyChannel_Webhook)(nil),
 		(*NotifyChannel_Robot)(nil),
+		(*NotifyChannel_Plugin)(nil),
 	}
-	file_notify_v1_channel_proto_msgTypes[5].OneofWrappers = []any{
+	file_notify_v1_channel_proto_msgTypes[6].OneofWrappers = []any{
 		(*CreateChannelRequest_Email)(nil),
 		(*CreateChannelRequest_Webhook)(nil),
 		(*CreateChannelRequest_Robot)(nil),
+		(*CreateChannelRequest_Plugin)(nil),
 	}
-	file_notify_v1_channel_proto_msgTypes[7].OneofWrappers = []any{
+	file_notify_v1_channel_proto_msgTypes[8].OneofWrappers = []any{
 		(*UpdateChannelRequest_Email)(nil),
 		(*UpdateChannelRequest_Webhook)(nil),
 		(*UpdateChannelRequest_Robot)(nil),
+		(*UpdateChannelRequest_Plugin)(nil),
 	}
-	file_notify_v1_channel_proto_msgTypes[13].OneofWrappers = []any{}
-	file_notify_v1_channel_proto_msgTypes[15].OneofWrappers = []any{}
-	file_notify_v1_channel_proto_msgTypes[17].OneofWrappers = []any{}
+	file_notify_v1_channel_proto_msgTypes[14].OneofWrappers = []any{}
+	file_notify_v1_channel_proto_msgTypes[16].OneofWrappers = []any{}
+	file_notify_v1_channel_proto_msgTypes[18].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_notify_v1_channel_proto_rawDesc), len(file_notify_v1_channel_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   21,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

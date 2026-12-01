@@ -17,6 +17,8 @@ message Bootstrap {
   Pipeline pipeline = 3;
   // notify 渠道凭据解密主密钥（与 core 同一密钥）。
   Notify notify = 4;
+  // plugin 渠道插件运行时（notify 分组）；缺省不启用。
+  kitconf.Plugin plugin = 5;
 }
 
 // Server 是 HTTP 服务器配置（数据面只暴露 HTTP：HMAC 签名绑定请求体；

@@ -115,8 +115,9 @@ type FormField struct {
 	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	// name 字段名称，1-64 位。
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// type 类型：string / text / int / float / bool / enum / datetime / date / user / dept / file。
+	// type 类型：string / text / int / float / bool / enum / datetime / date / user / dept / file / ref。
 	// file = 附件：取值为文件 ID 的列表（未开 multiple 至多 1 个，开了至多 10 个），一张表单至多 5 个附件字段。
+	// ref = 平台数据：取值为平台里某个对象的标识（数据来源见 source），提单人从候选项里选（ListFieldOptions）。
 	Type string `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
 	// required 是否必填。
 	Required bool `protobuf:"varint,4,opt,name=required,proto3" json:"required,omitempty"`
@@ -128,7 +129,7 @@ type FormField struct {
 	Description string `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
 	// enum_labels 下拉选项的展示值（实际值 → 展示值，≤64 位）；未配置的项显示实际值。
 	EnumLabels map[string]string `protobuf:"bytes,8,rep,name=enum_labels,json=enumLabels,proto3" json:"enum_labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// multiple 多选（仅 enum / user / dept / file）：取值为列表，至多 50 项；file 表示可带多个文件（至多 10 个）。
+	// multiple 多选（仅 enum / user / dept / file / ref）：取值为列表，至多 50 项（ref 至多 20 项）；file 表示可带多个文件（至多 10 个）。
 	Multiple bool `protobuf:"varint,9,opt,name=multiple,proto3" json:"multiple,omitempty"`
 	// default_value 提单表单的初始值（仅 string / text / int / float / bool / enum）。
 	DefaultValue *structpb.Value `protobuf:"bytes,10,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
@@ -146,7 +147,18 @@ type FormField struct {
 	ShowWhen *FormShowWhen `protobuf:"bytes,16,opt,name=show_when,json=showWhen,proto3" json:"show_when,omitempty"`
 	// width 双列布局下所占的宽度：full = 独占一行 / half = 占半行；空 = 缺省（多行文本独占一行，
 	// 其余占半行）。单列布局下不起作用。
-	Width         string `protobuf:"bytes,17,opt,name=width,proto3" json:"width,omitempty"`
+	Width string `protobuf:"bytes,17,opt,name=width,proto3" json:"width,omitempty"`
+	// source 平台数据字段（type = ref）的数据来源：ci = CMDB 资源 / role = 平台角色 / k8s_cluster = 容器集群 /
+	// oncall_schedule = 值班表 / job_template = 作业模板。其它类型不填。
+	Source string `protobuf:"bytes,18,opt,name=source,proto3" json:"source,omitempty"`
+	// ref_scope 平台数据字段的可选范围：own = 只能选提单人有权查看的 / all = 可选全部（候选项只带名称）。
+	// 不传按来源取缺省：资源、作业模板为 own，集群为 all；角色、值班表恒为 all。
+	RefScope string `protobuf:"bytes,19,opt,name=ref_scope,json=refScope,proto3" json:"ref_scope,omitempty"`
+	// ref_models 资源字段限定的资源类型编码，≤20 个；空 = 不限定，提单人自己选类型。可选全部（ref_scope = all）时必填。
+	RefModels []string `protobuf:"bytes,20,rep,name=ref_models,json=refModels,proto3" json:"ref_models,omitempty"`
+	// ref_items 角色字段限定的可选角色（角色 ID），≤50 个；空 = 不限定。配了「审批通过后自动绑定角色」的模板
+	// 启用时必须限定。
+	RefItems      []string `protobuf:"bytes,21,rep,name=ref_items,json=refItems,proto3" json:"ref_items,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -298,6 +310,34 @@ func (x *FormField) GetWidth() string {
 		return x.Width
 	}
 	return ""
+}
+
+func (x *FormField) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *FormField) GetRefScope() string {
+	if x != nil {
+		return x.RefScope
+	}
+	return ""
+}
+
+func (x *FormField) GetRefModels() []string {
+	if x != nil {
+		return x.RefModels
+	}
+	return nil
+}
+
+func (x *FormField) GetRefItems() []string {
+	if x != nil {
+		return x.RefItems
+	}
+	return nil
 }
 
 // FormShowWhen 字段的显示条件：排在它前面的某个单选下拉 / 是否字段取到给定值之一时才显示。
@@ -610,9 +650,13 @@ type Template struct {
 	// form_columns 表单布局：1=单列（一行一个字段） 2=双列（一行两个字段，多行文本仍独占一行）。
 	FormColumns int32 `protobuf:"varint,16,opt,name=form_columns,json=formColumns,proto3" json:"form_columns,omitempty"`
 	// builtin 是否内置模板（随版本预置）：可以修改、停用，不能删除。
-	Builtin       bool `protobuf:"varint,17,opt,name=builtin,proto3" json:"builtin,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Builtin bool `protobuf:"varint,17,opt,name=builtin,proto3" json:"builtin,omitempty"`
+	// handler_dept_id 处理部门；空 = 没有配置。仅详情接口对目录维护者返回（名称在 labels 里）。
+	HandlerDeptId string `protobuf:"bytes,18,opt,name=handler_dept_id,json=handlerDeptId,proto3" json:"handler_dept_id,omitempty"`
+	// complete_action 流程通过后的自动动作；没有配置时不返回。仅详情接口对目录维护者返回。
+	CompleteAction *CompleteAction `protobuf:"bytes,19,opt,name=complete_action,json=completeAction,proto3" json:"complete_action,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Template) Reset() {
@@ -764,6 +808,84 @@ func (x *Template) GetBuiltin() bool {
 	return false
 }
 
+func (x *Template) GetHandlerDeptId() string {
+	if x != nil {
+		return x.HandlerDeptId
+	}
+	return ""
+}
+
+func (x *Template) GetCompleteAction() *CompleteAction {
+	if x != nil {
+		return x.CompleteAction
+	}
+	return nil
+}
+
+// CompleteAction 流程通过后的自动动作：流程以「已完成」结束后由后台执行，结果以系统评论写在工单上。
+type CompleteAction struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind 动作类型：bind_role = 给人绑定平台角色；空 = 没有动作。
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// role_field 绑定角色：取哪个表单字段里选的角色（须是数据来源为角色的平台数据字段）。
+	RoleField string `protobuf:"bytes,2,opt,name=role_field,json=roleField,proto3" json:"role_field,omitempty"`
+	// user_field 绑定角色：给哪个表单字段里选的人绑定（须是人员字段）；空 = 给提单人。
+	UserField     string `protobuf:"bytes,3,opt,name=user_field,json=userField,proto3" json:"user_field,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteAction) Reset() {
+	*x = CompleteAction{}
+	mi := &file_ticket_v1_ticket_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteAction) ProtoMessage() {}
+
+func (x *CompleteAction) ProtoReflect() protoreflect.Message {
+	mi := &file_ticket_v1_ticket_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteAction.ProtoReflect.Descriptor instead.
+func (*CompleteAction) Descriptor() ([]byte, []int) {
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CompleteAction) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *CompleteAction) GetRoleField() string {
+	if x != nil {
+		return x.RoleField
+	}
+	return ""
+}
+
+func (x *CompleteAction) GetUserField() string {
+	if x != nil {
+		return x.UserField
+	}
+	return ""
+}
+
 // ListCatalogRequest 查询服务目录请求。
 type ListCatalogRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -773,7 +895,7 @@ type ListCatalogRequest struct {
 
 func (x *ListCatalogRequest) Reset() {
 	*x = ListCatalogRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[7]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -785,7 +907,7 @@ func (x *ListCatalogRequest) String() string {
 func (*ListCatalogRequest) ProtoMessage() {}
 
 func (x *ListCatalogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[7]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -798,7 +920,7 @@ func (x *ListCatalogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCatalogRequest.ProtoReflect.Descriptor instead.
 func (*ListCatalogRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{7}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{8}
 }
 
 // ListManagedCatalogRequest 查询完整服务目录请求。
@@ -810,7 +932,7 @@ type ListManagedCatalogRequest struct {
 
 func (x *ListManagedCatalogRequest) Reset() {
 	*x = ListManagedCatalogRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[8]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -822,7 +944,7 @@ func (x *ListManagedCatalogRequest) String() string {
 func (*ListManagedCatalogRequest) ProtoMessage() {}
 
 func (x *ListManagedCatalogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[8]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -835,7 +957,7 @@ func (x *ListManagedCatalogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListManagedCatalogRequest.ProtoReflect.Descriptor instead.
 func (*ListManagedCatalogRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{8}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{9}
 }
 
 // ListCatalogResponse 查询服务目录响应。
@@ -849,7 +971,7 @@ type ListCatalogResponse struct {
 
 func (x *ListCatalogResponse) Reset() {
 	*x = ListCatalogResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[9]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -861,7 +983,7 @@ func (x *ListCatalogResponse) String() string {
 func (*ListCatalogResponse) ProtoMessage() {}
 
 func (x *ListCatalogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[9]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -874,7 +996,7 @@ func (x *ListCatalogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCatalogResponse.ProtoReflect.Descriptor instead.
 func (*ListCatalogResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{9}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListCatalogResponse) GetItems() []*Category {
@@ -899,7 +1021,7 @@ type CreateCategoryRequest struct {
 
 func (x *CreateCategoryRequest) Reset() {
 	*x = CreateCategoryRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[10]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -911,7 +1033,7 @@ func (x *CreateCategoryRequest) String() string {
 func (*CreateCategoryRequest) ProtoMessage() {}
 
 func (x *CreateCategoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[10]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -924,7 +1046,7 @@ func (x *CreateCategoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCategoryRequest.ProtoReflect.Descriptor instead.
 func (*CreateCategoryRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{10}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CreateCategoryRequest) GetName() string {
@@ -959,7 +1081,7 @@ type CreateCategoryResponse struct {
 
 func (x *CreateCategoryResponse) Reset() {
 	*x = CreateCategoryResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[11]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -971,7 +1093,7 @@ func (x *CreateCategoryResponse) String() string {
 func (*CreateCategoryResponse) ProtoMessage() {}
 
 func (x *CreateCategoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[11]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -984,7 +1106,7 @@ func (x *CreateCategoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCategoryResponse.ProtoReflect.Descriptor instead.
 func (*CreateCategoryResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{11}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CreateCategoryResponse) GetCategory() *Category {
@@ -1011,7 +1133,7 @@ type UpdateCategoryRequest struct {
 
 func (x *UpdateCategoryRequest) Reset() {
 	*x = UpdateCategoryRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[12]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1023,7 +1145,7 @@ func (x *UpdateCategoryRequest) String() string {
 func (*UpdateCategoryRequest) ProtoMessage() {}
 
 func (x *UpdateCategoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[12]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1036,7 +1158,7 @@ func (x *UpdateCategoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCategoryRequest.ProtoReflect.Descriptor instead.
 func (*UpdateCategoryRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{12}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UpdateCategoryRequest) GetId() string {
@@ -1076,7 +1198,7 @@ type UpdateCategoryResponse struct {
 
 func (x *UpdateCategoryResponse) Reset() {
 	*x = UpdateCategoryResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[13]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1088,7 +1210,7 @@ func (x *UpdateCategoryResponse) String() string {
 func (*UpdateCategoryResponse) ProtoMessage() {}
 
 func (x *UpdateCategoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[13]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1101,7 +1223,7 @@ func (x *UpdateCategoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCategoryResponse.ProtoReflect.Descriptor instead.
 func (*UpdateCategoryResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{13}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{14}
 }
 
 // DeleteCategoryRequest 删除工单分类请求。
@@ -1115,7 +1237,7 @@ type DeleteCategoryRequest struct {
 
 func (x *DeleteCategoryRequest) Reset() {
 	*x = DeleteCategoryRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[14]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1127,7 +1249,7 @@ func (x *DeleteCategoryRequest) String() string {
 func (*DeleteCategoryRequest) ProtoMessage() {}
 
 func (x *DeleteCategoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[14]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1140,7 +1262,7 @@ func (x *DeleteCategoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCategoryRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCategoryRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{14}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DeleteCategoryRequest) GetId() string {
@@ -1159,7 +1281,7 @@ type DeleteCategoryResponse struct {
 
 func (x *DeleteCategoryResponse) Reset() {
 	*x = DeleteCategoryResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[15]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1171,7 +1293,7 @@ func (x *DeleteCategoryResponse) String() string {
 func (*DeleteCategoryResponse) ProtoMessage() {}
 
 func (x *DeleteCategoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[15]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1184,7 +1306,7 @@ func (x *DeleteCategoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCategoryResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCategoryResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{15}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{16}
 }
 
 // TemplateSpec 工单模板的可编辑内容（创建 / 更新共用，整组替换）。
@@ -1215,14 +1337,19 @@ type TemplateSpec struct {
 	// icon 图标标识（前端图标集的键），可空；小写字母、数字、下划线与中划线，≤64 位。
 	Icon string `protobuf:"bytes,12,opt,name=icon,proto3" json:"icon,omitempty"`
 	// form_columns 表单布局：1=单列（一行一个字段） 2=双列（一行两个字段）；不传（0）按单列。
-	FormColumns   int32 `protobuf:"varint,13,opt,name=form_columns,json=formColumns,proto3" json:"form_columns,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	FormColumns int32 `protobuf:"varint,13,opt,name=form_columns,json=formColumns,proto3" json:"form_columns,omitempty"`
+	// handler_dept_id 处理部门：这类工单固定归哪个部门办理，提单时由系统带进流程，流程里用「处理部门的负责人」
+	// 规则找人。不传 = 不配置。启用的模板：绑定的流程用到该规则时必须配置，且该部门（或它的上级）要有负责人。
+	HandlerDeptId *string `protobuf:"bytes,14,opt,name=handler_dept_id,json=handlerDeptId,proto3,oneof" json:"handler_dept_id,omitempty"`
+	// complete_action 流程通过后的自动动作；不传 = 没有。
+	CompleteAction *CompleteAction `protobuf:"bytes,15,opt,name=complete_action,json=completeAction,proto3" json:"complete_action,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *TemplateSpec) Reset() {
 	*x = TemplateSpec{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[16]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1234,7 +1361,7 @@ func (x *TemplateSpec) String() string {
 func (*TemplateSpec) ProtoMessage() {}
 
 func (x *TemplateSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[16]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1247,7 +1374,7 @@ func (x *TemplateSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TemplateSpec.ProtoReflect.Descriptor instead.
 func (*TemplateSpec) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{16}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TemplateSpec) GetCategoryId() string {
@@ -1341,6 +1468,20 @@ func (x *TemplateSpec) GetFormColumns() int32 {
 	return 0
 }
 
+func (x *TemplateSpec) GetHandlerDeptId() string {
+	if x != nil && x.HandlerDeptId != nil {
+		return *x.HandlerDeptId
+	}
+	return ""
+}
+
+func (x *TemplateSpec) GetCompleteAction() *CompleteAction {
+	if x != nil {
+		return x.CompleteAction
+	}
+	return nil
+}
+
 // CreateTemplateRequest 创建工单模板请求。
 type CreateTemplateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1352,7 +1493,7 @@ type CreateTemplateRequest struct {
 
 func (x *CreateTemplateRequest) Reset() {
 	*x = CreateTemplateRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[17]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1364,7 +1505,7 @@ func (x *CreateTemplateRequest) String() string {
 func (*CreateTemplateRequest) ProtoMessage() {}
 
 func (x *CreateTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[17]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1377,7 +1518,7 @@ func (x *CreateTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTemplateRequest.ProtoReflect.Descriptor instead.
 func (*CreateTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{17}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CreateTemplateRequest) GetSpec() *TemplateSpec {
@@ -1398,7 +1539,7 @@ type CreateTemplateResponse struct {
 
 func (x *CreateTemplateResponse) Reset() {
 	*x = CreateTemplateResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[18]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1410,7 +1551,7 @@ func (x *CreateTemplateResponse) String() string {
 func (*CreateTemplateResponse) ProtoMessage() {}
 
 func (x *CreateTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[18]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1423,7 +1564,7 @@ func (x *CreateTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTemplateResponse.ProtoReflect.Descriptor instead.
 func (*CreateTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{18}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateTemplateResponse) GetTemplate() *Template {
@@ -1446,7 +1587,7 @@ type UpdateTemplateRequest struct {
 
 func (x *UpdateTemplateRequest) Reset() {
 	*x = UpdateTemplateRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[19]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1458,7 +1599,7 @@ func (x *UpdateTemplateRequest) String() string {
 func (*UpdateTemplateRequest) ProtoMessage() {}
 
 func (x *UpdateTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[19]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1471,7 +1612,7 @@ func (x *UpdateTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTemplateRequest.ProtoReflect.Descriptor instead.
 func (*UpdateTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{19}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UpdateTemplateRequest) GetId() string {
@@ -1497,7 +1638,7 @@ type UpdateTemplateResponse struct {
 
 func (x *UpdateTemplateResponse) Reset() {
 	*x = UpdateTemplateResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[20]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1509,7 +1650,7 @@ func (x *UpdateTemplateResponse) String() string {
 func (*UpdateTemplateResponse) ProtoMessage() {}
 
 func (x *UpdateTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[20]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1522,7 +1663,7 @@ func (x *UpdateTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTemplateResponse.ProtoReflect.Descriptor instead.
 func (*UpdateTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{20}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{21}
 }
 
 // DeleteTemplateRequest 删除工单模板请求。
@@ -1536,7 +1677,7 @@ type DeleteTemplateRequest struct {
 
 func (x *DeleteTemplateRequest) Reset() {
 	*x = DeleteTemplateRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[21]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1548,7 +1689,7 @@ func (x *DeleteTemplateRequest) String() string {
 func (*DeleteTemplateRequest) ProtoMessage() {}
 
 func (x *DeleteTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[21]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1561,7 +1702,7 @@ func (x *DeleteTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTemplateRequest.ProtoReflect.Descriptor instead.
 func (*DeleteTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{21}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *DeleteTemplateRequest) GetId() string {
@@ -1580,7 +1721,7 @@ type DeleteTemplateResponse struct {
 
 func (x *DeleteTemplateResponse) Reset() {
 	*x = DeleteTemplateResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[22]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1592,7 +1733,7 @@ func (x *DeleteTemplateResponse) String() string {
 func (*DeleteTemplateResponse) ProtoMessage() {}
 
 func (x *DeleteTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[22]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1605,7 +1746,7 @@ func (x *DeleteTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTemplateResponse.ProtoReflect.Descriptor instead.
 func (*DeleteTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{22}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{23}
 }
 
 // GetTemplateRequest 查询工单模板请求。
@@ -1619,7 +1760,7 @@ type GetTemplateRequest struct {
 
 func (x *GetTemplateRequest) Reset() {
 	*x = GetTemplateRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[23]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1631,7 +1772,7 @@ func (x *GetTemplateRequest) String() string {
 func (*GetTemplateRequest) ProtoMessage() {}
 
 func (x *GetTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[23]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1644,7 +1785,7 @@ func (x *GetTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTemplateRequest.ProtoReflect.Descriptor instead.
 func (*GetTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{23}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetTemplateRequest) GetId() string {
@@ -1665,7 +1806,7 @@ type GetTemplateResponse struct {
 
 func (x *GetTemplateResponse) Reset() {
 	*x = GetTemplateResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[24]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1677,7 +1818,7 @@ func (x *GetTemplateResponse) String() string {
 func (*GetTemplateResponse) ProtoMessage() {}
 
 func (x *GetTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[24]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1690,7 +1831,7 @@ func (x *GetTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTemplateResponse.ProtoReflect.Descriptor instead.
 func (*GetTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{24}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GetTemplateResponse) GetTemplate() *Template {
@@ -1753,7 +1894,7 @@ type Ticket struct {
 
 func (x *Ticket) Reset() {
 	*x = Ticket{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[25]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1765,7 +1906,7 @@ func (x *Ticket) String() string {
 func (*Ticket) ProtoMessage() {}
 
 func (x *Ticket) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[25]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1778,7 +1919,7 @@ func (x *Ticket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ticket.ProtoReflect.Descriptor instead.
 func (*Ticket) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{25}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Ticket) GetId() string {
@@ -1950,7 +2091,7 @@ type TicketResource struct {
 
 func (x *TicketResource) Reset() {
 	*x = TicketResource{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[26]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1962,7 +2103,7 @@ func (x *TicketResource) String() string {
 func (*TicketResource) ProtoMessage() {}
 
 func (x *TicketResource) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[26]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1975,7 +2116,7 @@ func (x *TicketResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TicketResource.ProtoReflect.Descriptor instead.
 func (*TicketResource) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{26}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *TicketResource) GetId() string {
@@ -2025,7 +2166,7 @@ type CreateTicketRequest struct {
 
 func (x *CreateTicketRequest) Reset() {
 	*x = CreateTicketRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[27]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2037,7 +2178,7 @@ func (x *CreateTicketRequest) String() string {
 func (*CreateTicketRequest) ProtoMessage() {}
 
 func (x *CreateTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[27]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2050,7 +2191,7 @@ func (x *CreateTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTicketRequest.ProtoReflect.Descriptor instead.
 func (*CreateTicketRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{27}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CreateTicketRequest) GetTemplateId() string {
@@ -2120,7 +2261,7 @@ type CreateTicketResponse struct {
 
 func (x *CreateTicketResponse) Reset() {
 	*x = CreateTicketResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[28]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2132,7 +2273,7 @@ func (x *CreateTicketResponse) String() string {
 func (*CreateTicketResponse) ProtoMessage() {}
 
 func (x *CreateTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[28]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2145,7 +2286,7 @@ func (x *CreateTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTicketResponse.ProtoReflect.Descriptor instead.
 func (*CreateTicketResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{28}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *CreateTicketResponse) GetTicket() *Ticket {
@@ -2166,7 +2307,7 @@ type GetTicketRequest struct {
 
 func (x *GetTicketRequest) Reset() {
 	*x = GetTicketRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[29]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2178,7 +2319,7 @@ func (x *GetTicketRequest) String() string {
 func (*GetTicketRequest) ProtoMessage() {}
 
 func (x *GetTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[29]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2191,7 +2332,7 @@ func (x *GetTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTicketRequest.ProtoReflect.Descriptor instead.
 func (*GetTicketRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{29}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *GetTicketRequest) GetId() string {
@@ -2216,7 +2357,7 @@ type TicketFile struct {
 
 func (x *TicketFile) Reset() {
 	*x = TicketFile{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[30]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2228,7 +2369,7 @@ func (x *TicketFile) String() string {
 func (*TicketFile) ProtoMessage() {}
 
 func (x *TicketFile) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[30]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2241,7 +2382,7 @@ func (x *TicketFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TicketFile.ProtoReflect.Descriptor instead.
 func (*TicketFile) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{30}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *TicketFile) GetId() string {
@@ -2272,7 +2413,7 @@ type GetTicketResponse struct {
 	Ticket *Ticket `protobuf:"bytes,1,opt,name=ticket,proto3" json:"ticket,omitempty"`
 	// files 附件。
 	Files []*TicketFile `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
-	// labels 表单里人员 / 部门字段取值的显示名（ID → 名称）。
+	// labels 表单里人员 / 部门 / 平台数据字段取值的显示名（ID → 名称）；平台数据的名称是提单或改表单时的快照。
 	Labels map[string]string `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// resources 关联的 CMDB 资源。
 	Resources []*TicketResource `protobuf:"bytes,4,rep,name=resources,proto3" json:"resources,omitempty"`
@@ -2282,14 +2423,16 @@ type GetTicketResponse struct {
 	// can_edit_form 当前用户此刻能否修改表单（有待处理的任务，且该环节至少有一个可编辑的字段）。
 	CanEditForm bool `protobuf:"varint,6,opt,name=can_edit_form,json=canEditForm,proto3" json:"can_edit_form,omitempty"`
 	// can_rate 当前用户此刻能否评价（提单人、工单已完成且尚未评价）。
-	CanRate       bool `protobuf:"varint,7,opt,name=can_rate,json=canRate,proto3" json:"can_rate,omitempty"`
+	CanRate bool `protobuf:"varint,7,opt,name=can_rate,json=canRate,proto3" json:"can_rate,omitempty"`
+	// action 流程通过后的自动动作及其执行情况；工单没有自动动作、或流程尚未通过时不返回。
+	Action        *TicketAction `protobuf:"bytes,8,opt,name=action,proto3" json:"action,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetTicketResponse) Reset() {
 	*x = GetTicketResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[31]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2301,7 +2444,7 @@ func (x *GetTicketResponse) String() string {
 func (*GetTicketResponse) ProtoMessage() {}
 
 func (x *GetTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[31]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2314,7 +2457,7 @@ func (x *GetTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTicketResponse.ProtoReflect.Descriptor instead.
 func (*GetTicketResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{31}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GetTicketResponse) GetTicket() *Ticket {
@@ -2366,6 +2509,77 @@ func (x *GetTicketResponse) GetCanRate() bool {
 	return false
 }
 
+func (x *GetTicketResponse) GetAction() *TicketAction {
+	if x != nil {
+		return x.Action
+	}
+	return nil
+}
+
+// TicketAction 工单流程通过后的自动动作的执行情况。
+type TicketAction struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind 动作类型：bind_role = 给人绑定平台角色。
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// status 状态：1=待执行 2=已完成 3=失败（需要人工处理）。
+	Status int32 `protobuf:"varint,2,opt,name=status,proto3" json:"status,omitempty"`
+	// message 结果说明：成功时是做了什么，失败时是原因。
+	Message       string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TicketAction) Reset() {
+	*x = TicketAction{}
+	mi := &file_ticket_v1_ticket_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TicketAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TicketAction) ProtoMessage() {}
+
+func (x *TicketAction) ProtoReflect() protoreflect.Message {
+	mi := &file_ticket_v1_ticket_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TicketAction.ProtoReflect.Descriptor instead.
+func (*TicketAction) Descriptor() ([]byte, []int) {
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *TicketAction) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *TicketAction) GetStatus() int32 {
+	if x != nil {
+		return x.Status
+	}
+	return 0
+}
+
+func (x *TicketAction) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 // UpdateTicketFormRequest 修改工单表单请求。
 type UpdateTicketFormRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2379,7 +2593,7 @@ type UpdateTicketFormRequest struct {
 
 func (x *UpdateTicketFormRequest) Reset() {
 	*x = UpdateTicketFormRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[32]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2391,7 +2605,7 @@ func (x *UpdateTicketFormRequest) String() string {
 func (*UpdateTicketFormRequest) ProtoMessage() {}
 
 func (x *UpdateTicketFormRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[32]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2404,7 +2618,7 @@ func (x *UpdateTicketFormRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTicketFormRequest.ProtoReflect.Descriptor instead.
 func (*UpdateTicketFormRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{32}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *UpdateTicketFormRequest) GetId() string {
@@ -2430,7 +2644,7 @@ type UpdateTicketFormResponse struct {
 
 func (x *UpdateTicketFormResponse) Reset() {
 	*x = UpdateTicketFormResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[33]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2442,7 +2656,7 @@ func (x *UpdateTicketFormResponse) String() string {
 func (*UpdateTicketFormResponse) ProtoMessage() {}
 
 func (x *UpdateTicketFormResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[33]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2455,7 +2669,7 @@ func (x *UpdateTicketFormResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTicketFormResponse.ProtoReflect.Descriptor instead.
 func (*UpdateTicketFormResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{33}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{35}
 }
 
 // RateTicketRequest 评价工单请求。
@@ -2473,7 +2687,7 @@ type RateTicketRequest struct {
 
 func (x *RateTicketRequest) Reset() {
 	*x = RateTicketRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[34]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2485,7 +2699,7 @@ func (x *RateTicketRequest) String() string {
 func (*RateTicketRequest) ProtoMessage() {}
 
 func (x *RateTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[34]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2498,7 +2712,7 @@ func (x *RateTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RateTicketRequest.ProtoReflect.Descriptor instead.
 func (*RateTicketRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{34}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RateTicketRequest) GetId() string {
@@ -2531,7 +2745,7 @@ type RateTicketResponse struct {
 
 func (x *RateTicketResponse) Reset() {
 	*x = RateTicketResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[35]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2543,7 +2757,7 @@ func (x *RateTicketResponse) String() string {
 func (*RateTicketResponse) ProtoMessage() {}
 
 func (x *RateTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[35]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2556,7 +2770,7 @@ func (x *RateTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RateTicketResponse.ProtoReflect.Descriptor instead.
 func (*RateTicketResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{35}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{37}
 }
 
 // GetTicketStatsRequest 查询工单统计请求。
@@ -2574,7 +2788,7 @@ type GetTicketStatsRequest struct {
 
 func (x *GetTicketStatsRequest) Reset() {
 	*x = GetTicketStatsRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[36]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2586,7 +2800,7 @@ func (x *GetTicketStatsRequest) String() string {
 func (*GetTicketStatsRequest) ProtoMessage() {}
 
 func (x *GetTicketStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[36]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2599,7 +2813,7 @@ func (x *GetTicketStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTicketStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetTicketStatsRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{36}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetTicketStatsRequest) GetDays() int32 {
@@ -2629,7 +2843,7 @@ type TicketCount struct {
 
 func (x *TicketCount) Reset() {
 	*x = TicketCount{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[37]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2641,7 +2855,7 @@ func (x *TicketCount) String() string {
 func (*TicketCount) ProtoMessage() {}
 
 func (x *TicketCount) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[37]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2654,7 +2868,7 @@ func (x *TicketCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TicketCount.ProtoReflect.Descriptor instead.
 func (*TicketCount) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{37}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *TicketCount) GetKey() string {
@@ -2686,7 +2900,7 @@ type TicketTrendPoint struct {
 
 func (x *TicketTrendPoint) Reset() {
 	*x = TicketTrendPoint{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[38]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2698,7 +2912,7 @@ func (x *TicketTrendPoint) String() string {
 func (*TicketTrendPoint) ProtoMessage() {}
 
 func (x *TicketTrendPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[38]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2711,7 +2925,7 @@ func (x *TicketTrendPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TicketTrendPoint.ProtoReflect.Descriptor instead.
 func (*TicketTrendPoint) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{38}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *TicketTrendPoint) GetDay() string {
@@ -2768,7 +2982,7 @@ type GetTicketStatsResponse struct {
 
 func (x *GetTicketStatsResponse) Reset() {
 	*x = GetTicketStatsResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[39]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2780,7 +2994,7 @@ func (x *GetTicketStatsResponse) String() string {
 func (*GetTicketStatsResponse) ProtoMessage() {}
 
 func (x *GetTicketStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[39]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2793,7 +3007,7 @@ func (x *GetTicketStatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTicketStatsResponse.ProtoReflect.Descriptor instead.
 func (*GetTicketStatsResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{39}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *GetTicketStatsResponse) GetTotal() int64 {
@@ -2904,7 +3118,7 @@ type ListMyTicketsRequest struct {
 
 func (x *ListMyTicketsRequest) Reset() {
 	*x = ListMyTicketsRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[40]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2916,7 +3130,7 @@ func (x *ListMyTicketsRequest) String() string {
 func (*ListMyTicketsRequest) ProtoMessage() {}
 
 func (x *ListMyTicketsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[40]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2929,7 +3143,7 @@ func (x *ListMyTicketsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyTicketsRequest.ProtoReflect.Descriptor instead.
 func (*ListMyTicketsRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{40}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ListMyTicketsRequest) GetPage() int64 {
@@ -2985,7 +3199,7 @@ type ListTicketsRequest struct {
 
 func (x *ListTicketsRequest) Reset() {
 	*x = ListTicketsRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[41]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2997,7 +3211,7 @@ func (x *ListTicketsRequest) String() string {
 func (*ListTicketsRequest) ProtoMessage() {}
 
 func (x *ListTicketsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[41]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3010,7 +3224,7 @@ func (x *ListTicketsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTicketsRequest.ProtoReflect.Descriptor instead.
 func (*ListTicketsRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{41}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ListTicketsRequest) GetPage() int64 {
@@ -3082,7 +3296,7 @@ type ListTicketsResponse struct {
 
 func (x *ListTicketsResponse) Reset() {
 	*x = ListTicketsResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[42]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3094,7 +3308,7 @@ func (x *ListTicketsResponse) String() string {
 func (*ListTicketsResponse) ProtoMessage() {}
 
 func (x *ListTicketsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[42]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3107,7 +3321,7 @@ func (x *ListTicketsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTicketsResponse.ProtoReflect.Descriptor instead.
 func (*ListTicketsResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{42}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ListTicketsResponse) GetItems() []*Ticket {
@@ -3145,7 +3359,7 @@ type Comment struct {
 
 func (x *Comment) Reset() {
 	*x = Comment{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[43]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3157,7 +3371,7 @@ func (x *Comment) String() string {
 func (*Comment) ProtoMessage() {}
 
 func (x *Comment) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[43]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3170,7 +3384,7 @@ func (x *Comment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Comment.ProtoReflect.Descriptor instead.
 func (*Comment) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{43}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *Comment) GetId() string {
@@ -3226,7 +3440,7 @@ type ListTicketCommentsRequest struct {
 
 func (x *ListTicketCommentsRequest) Reset() {
 	*x = ListTicketCommentsRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[44]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3238,7 +3452,7 @@ func (x *ListTicketCommentsRequest) String() string {
 func (*ListTicketCommentsRequest) ProtoMessage() {}
 
 func (x *ListTicketCommentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[44]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3251,7 +3465,7 @@ func (x *ListTicketCommentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTicketCommentsRequest.ProtoReflect.Descriptor instead.
 func (*ListTicketCommentsRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{44}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListTicketCommentsRequest) GetId() string {
@@ -3272,7 +3486,7 @@ type ListTicketCommentsResponse struct {
 
 func (x *ListTicketCommentsResponse) Reset() {
 	*x = ListTicketCommentsResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[45]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3284,7 +3498,7 @@ func (x *ListTicketCommentsResponse) String() string {
 func (*ListTicketCommentsResponse) ProtoMessage() {}
 
 func (x *ListTicketCommentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[45]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3297,7 +3511,7 @@ func (x *ListTicketCommentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTicketCommentsResponse.ProtoReflect.Descriptor instead.
 func (*ListTicketCommentsResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{45}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ListTicketCommentsResponse) GetItems() []*Comment {
@@ -3322,7 +3536,7 @@ type AddTicketCommentRequest struct {
 
 func (x *AddTicketCommentRequest) Reset() {
 	*x = AddTicketCommentRequest{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[46]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3334,7 +3548,7 @@ func (x *AddTicketCommentRequest) String() string {
 func (*AddTicketCommentRequest) ProtoMessage() {}
 
 func (x *AddTicketCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[46]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3347,7 +3561,7 @@ func (x *AddTicketCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddTicketCommentRequest.ProtoReflect.Descriptor instead.
 func (*AddTicketCommentRequest) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{46}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *AddTicketCommentRequest) GetId() string {
@@ -3382,7 +3596,7 @@ type AddTicketCommentResponse struct {
 
 func (x *AddTicketCommentResponse) Reset() {
 	*x = AddTicketCommentResponse{}
-	mi := &file_ticket_v1_ticket_proto_msgTypes[47]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3394,7 +3608,7 @@ func (x *AddTicketCommentResponse) String() string {
 func (*AddTicketCommentResponse) ProtoMessage() {}
 
 func (x *AddTicketCommentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ticket_v1_ticket_proto_msgTypes[47]
+	mi := &file_ticket_v1_ticket_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3407,12 +3621,314 @@ func (x *AddTicketCommentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddTicketCommentResponse.ProtoReflect.Descriptor instead.
 func (*AddTicketCommentResponse) Descriptor() ([]byte, []int) {
-	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{47}
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *AddTicketCommentResponse) GetComment() *Comment {
 	if x != nil {
 		return x.Comment
+	}
+	return nil
+}
+
+// FieldOption 平台数据字段的一个候选项。
+type FieldOption struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// value 对象标识（写进表单数据的值）；资源类型候选项里是类型编码。
+	Value string `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
+	// label 显示名。
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// description 补充说明（资源：类型名与环境；角色：角色标识；集群：环境；值班表：所属值班组）。
+	Description   string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FieldOption) Reset() {
+	*x = FieldOption{}
+	mi := &file_ticket_v1_ticket_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FieldOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FieldOption) ProtoMessage() {}
+
+func (x *FieldOption) ProtoReflect() protoreflect.Message {
+	mi := &file_ticket_v1_ticket_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FieldOption.ProtoReflect.Descriptor instead.
+func (*FieldOption) Descriptor() ([]byte, []int) {
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *FieldOption) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *FieldOption) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *FieldOption) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+// ListFieldSourcesRequest 查询表单字段的数据来源请求。
+type ListFieldSourcesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFieldSourcesRequest) Reset() {
+	*x = ListFieldSourcesRequest{}
+	mi := &file_ticket_v1_ticket_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFieldSourcesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFieldSourcesRequest) ProtoMessage() {}
+
+func (x *ListFieldSourcesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ticket_v1_ticket_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFieldSourcesRequest.ProtoReflect.Descriptor instead.
+func (*ListFieldSourcesRequest) Descriptor() ([]byte, []int) {
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{51}
+}
+
+// ListFieldSourcesResponse 查询表单字段的数据来源响应。
+type ListFieldSourcesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// sources 可用的数据来源编码。
+	Sources []string `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
+	// models 可供资源字段限定的资源类型（value = 类型编码）。
+	Models []*FieldOption `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
+	// roles 可供角色字段限定的角色（value = 角色 ID，description = 角色标识）。
+	Roles         []*FieldOption `protobuf:"bytes,3,rep,name=roles,proto3" json:"roles,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFieldSourcesResponse) Reset() {
+	*x = ListFieldSourcesResponse{}
+	mi := &file_ticket_v1_ticket_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFieldSourcesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFieldSourcesResponse) ProtoMessage() {}
+
+func (x *ListFieldSourcesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ticket_v1_ticket_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFieldSourcesResponse.ProtoReflect.Descriptor instead.
+func (*ListFieldSourcesResponse) Descriptor() ([]byte, []int) {
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *ListFieldSourcesResponse) GetSources() []string {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *ListFieldSourcesResponse) GetModels() []*FieldOption {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *ListFieldSourcesResponse) GetRoles() []*FieldOption {
+	if x != nil {
+		return x.Roles
+	}
+	return nil
+}
+
+// ListFieldOptionsRequest 查询表单字段的候选项请求。template_id 与 ticket_id 给其一。
+type ListFieldOptionsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// template_id 工单模板（提单时）。
+	TemplateId *string `protobuf:"bytes,1,opt,name=template_id,json=templateId,proto3,oneof" json:"template_id,omitempty"`
+	// ticket_id 工单（处理人改表单时）。
+	TicketId *string `protobuf:"bytes,2,opt,name=ticket_id,json=ticketId,proto3,oneof" json:"ticket_id,omitempty"`
+	// field 字段码。
+	Field string `protobuf:"bytes,3,opt,name=field,proto3" json:"field,omitempty"`
+	// keyword 按名称搜索，≤64 位。
+	Keyword *string `protobuf:"bytes,4,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
+	// model 只看这个资源类型（仅资源字段），≤64 位。
+	Model         *string `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFieldOptionsRequest) Reset() {
+	*x = ListFieldOptionsRequest{}
+	mi := &file_ticket_v1_ticket_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFieldOptionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFieldOptionsRequest) ProtoMessage() {}
+
+func (x *ListFieldOptionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ticket_v1_ticket_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFieldOptionsRequest.ProtoReflect.Descriptor instead.
+func (*ListFieldOptionsRequest) Descriptor() ([]byte, []int) {
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *ListFieldOptionsRequest) GetTemplateId() string {
+	if x != nil && x.TemplateId != nil {
+		return *x.TemplateId
+	}
+	return ""
+}
+
+func (x *ListFieldOptionsRequest) GetTicketId() string {
+	if x != nil && x.TicketId != nil {
+		return *x.TicketId
+	}
+	return ""
+}
+
+func (x *ListFieldOptionsRequest) GetField() string {
+	if x != nil {
+		return x.Field
+	}
+	return ""
+}
+
+func (x *ListFieldOptionsRequest) GetKeyword() string {
+	if x != nil && x.Keyword != nil {
+		return *x.Keyword
+	}
+	return ""
+}
+
+func (x *ListFieldOptionsRequest) GetModel() string {
+	if x != nil && x.Model != nil {
+		return *x.Model
+	}
+	return ""
+}
+
+// ListFieldOptionsResponse 查询表单字段的候选项响应。
+type ListFieldOptionsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 候选项，至多 50 条（多于此数请用 keyword 搜索）。
+	Items []*FieldOption `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// models 可供筛选的资源类型（仅资源字段）。
+	Models        []*FieldOption `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFieldOptionsResponse) Reset() {
+	*x = ListFieldOptionsResponse{}
+	mi := &file_ticket_v1_ticket_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFieldOptionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFieldOptionsResponse) ProtoMessage() {}
+
+func (x *ListFieldOptionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ticket_v1_ticket_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFieldOptionsResponse.ProtoReflect.Descriptor instead.
+func (*ListFieldOptionsResponse) Descriptor() ([]byte, []int) {
+	return file_ticket_v1_ticket_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *ListFieldOptionsResponse) GetItems() []*FieldOption {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListFieldOptionsResponse) GetModels() []*FieldOption {
+	if x != nil {
+		return x.Models
 	}
 	return nil
 }
@@ -3435,11 +3951,11 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\n" +
 	"\b_min_lenB\n" +
 	"\n" +
-	"\b_max_len\"\x93\a\n" +
+	"\b_max_len\"\x82\t\n" +
 	"\tFormField\x127\n" +
 	"\x04code\x18\x01 \x01(\tB#\xbaH r\x1e2\x1c^[a-zA-Z][a-zA-Z0-9_]{0,31}$R\x04code\x12\x1d\n" +
-	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12a\n" +
-	"\x04type\x18\x03 \x01(\tBM\xbaHJrHR\x06stringR\x04textR\x03intR\x05floatR\x04boolR\x04enumR\bdatetimeR\x04dateR\x04userR\x04deptR\x04fileR\x04type\x12\x1a\n" +
+	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12f\n" +
+	"\x04type\x18\x03 \x01(\tBR\xbaHOrMR\x06stringR\x04textR\x03intR\x05floatR\x04boolR\x04enumR\bdatetimeR\x04dateR\x04userR\x04deptR\x04fileR\x03refR\x04type\x12\x1a\n" +
 	"\brequired\x18\x04 \x01(\bR\brequired\x123\n" +
 	"\venum_values\x18\x05 \x03(\tB\x12\xbaH\x0f\x92\x01\f\x102\x18\x01\"\x06r\x04\x10\x01\x18@R\n" +
 	"enumValues\x12'\n" +
@@ -3456,7 +3972,12 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x04unit\x18\x0e \x01(\tB\a\xbaH\x04r\x02\x18\x10R\x04unit\x12,\n" +
 	"\tprecision\x18\x0f \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x06(\x00H\x00R\tprecision\x88\x01\x01\x124\n" +
 	"\tshow_when\x18\x10 \x01(\v2\x17.ticket.v1.FormShowWhenR\bshowWhen\x12)\n" +
-	"\x05width\x18\x11 \x01(\tB\x13\xbaH\x10r\x0eR\x00R\x04fullR\x04halfR\x05width\x1a=\n" +
+	"\x05width\x18\x11 \x01(\tB\x13\xbaH\x10r\x0eR\x00R\x04fullR\x04halfR\x05width\x12U\n" +
+	"\x06source\x18\x12 \x01(\tB=\xbaH:r8R\x00R\x02ciR\x04roleR\vk8s_clusterR\x0foncall_scheduleR\fjob_templateR\x06source\x12.\n" +
+	"\tref_scope\x18\x13 \x01(\tB\x11\xbaH\x0er\fR\x00R\x03ownR\x03allR\brefScope\x121\n" +
+	"\n" +
+	"ref_models\x18\x14 \x03(\tB\x12\xbaH\x0f\x92\x01\f\x10\x14\x18\x01\"\x06r\x04\x10\x01\x18@R\trefModels\x12.\n" +
+	"\tref_items\x18\x15 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x102\x18\x01\"\x05r\x03\xb0\x01\x01R\brefItems\x1a=\n" +
 	"\x0fEnumLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\f\n" +
@@ -3481,7 +4002,7 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\bpriority\x18\x01 \x01(\x05B\r\xbaH\n" +
 	"\x1a\b0\x010\x020\x030\x04R\bpriority\x122\n" +
 	"\bresponse\x18\x02 \x01(\v2\x16.ticket.v1.SlaDurationR\bresponse\x120\n" +
-	"\aresolve\x18\x03 \x01(\v2\x16.ticket.v1.SlaDurationR\aresolve\"\xf8\x04\n" +
+	"\aresolve\x18\x03 \x01(\v2\x16.ticket.v1.SlaDurationR\aresolve\"\xe4\x05\n" +
 	"\bTemplate\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vcategory_id\x18\x02 \x01(\tR\n" +
@@ -3502,10 +4023,18 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x06labels\x18\x0e \x03(\v2\x1f.ticket.v1.Template.LabelsEntryR\x06labels\x12\x12\n" +
 	"\x04icon\x18\x0f \x01(\tR\x04icon\x12!\n" +
 	"\fform_columns\x18\x10 \x01(\x05R\vformColumns\x12\x18\n" +
-	"\abuiltin\x18\x11 \x01(\bR\abuiltin\x1a9\n" +
+	"\abuiltin\x18\x11 \x01(\bR\abuiltin\x12&\n" +
+	"\x0fhandler_dept_id\x18\x12 \x01(\tR\rhandlerDeptId\x12B\n" +
+	"\x0fcomplete_action\x18\x13 \x01(\v2\x19.ticket.v1.CompleteActionR\x0ecompleteAction\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc6\x01\n" +
+	"\x0eCompleteAction\x12&\n" +
+	"\x04kind\x18\x01 \x01(\tB\x12\xbaH\x0fr\rR\x00R\tbind_roleR\x04kind\x12E\n" +
+	"\n" +
+	"role_field\x18\x02 \x01(\tB&\xbaH#r!2\x1f^([a-zA-Z][a-zA-Z0-9_]{0,31})?$R\troleField\x12E\n" +
+	"\n" +
+	"user_field\x18\x03 \x01(\tB&\xbaH#r!2\x1f^([a-zA-Z][a-zA-Z0-9_]{0,31})?$R\tuserField\"\x14\n" +
 	"\x12ListCatalogRequest\"\x1b\n" +
 	"\x19ListManagedCatalogRequest\"@\n" +
 	"\x13ListCatalogResponse\x12)\n" +
@@ -3526,7 +4055,7 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x16UpdateCategoryResponse\"1\n" +
 	"\x15DeleteCategoryRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x18\n" +
-	"\x16DeleteCategoryResponse\"\xe8\x04\n" +
+	"\x16DeleteCategoryResponse\"\xf7\x05\n" +
 	"\fTemplateSpec\x12)\n" +
 	"\vcategory_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\n" +
 	"categoryId\x12\x1d\n" +
@@ -3544,7 +4073,10 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x18\x01\"\x05r\x03\xb0\x01\x01R\rslaEscalateTo\x12$\n" +
 	"\aci_link\x18\v \x01(\x05B\v\xbaH\b\x1a\x060\x000\x010\x02R\x06ciLink\x12-\n" +
 	"\x04icon\x18\f \x01(\tB\x19\xbaH\x16r\x142\x12^[a-z0-9_-]{0,64}$R\x04icon\x12.\n" +
-	"\fform_columns\x18\r \x01(\x05B\v\xbaH\b\x1a\x060\x000\x010\x02R\vformColumns\"L\n" +
+	"\fform_columns\x18\r \x01(\x05B\v\xbaH\b\x1a\x060\x000\x010\x02R\vformColumns\x125\n" +
+	"\x0fhandler_dept_id\x18\x0e \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\rhandlerDeptId\x88\x01\x01\x12B\n" +
+	"\x0fcomplete_action\x18\x0f \x01(\v2\x19.ticket.v1.CompleteActionR\x0ecompleteActionB\x12\n" +
+	"\x10_handler_dept_id\"L\n" +
 	"\x15CreateTemplateRequest\x123\n" +
 	"\x04spec\x18\x01 \x01(\v2\x17.ticket.v1.TemplateSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\"I\n" +
 	"\x16CreateTemplateResponse\x12/\n" +
@@ -3617,7 +4149,7 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"TicketFile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bfilename\x18\x02 \x01(\tR\bfilename\x12\x12\n" +
-	"\x04size\x18\x03 \x01(\x03R\x04size\"\x86\x04\n" +
+	"\x04size\x18\x03 \x01(\x03R\x04size\"\xb7\x04\n" +
 	"\x11GetTicketResponse\x12)\n" +
 	"\x06ticket\x18\x01 \x01(\v2\x11.ticket.v1.TicketR\x06ticket\x12+\n" +
 	"\x05files\x18\x02 \x03(\v2\x15.ticket.v1.TicketFileR\x05files\x12@\n" +
@@ -3625,13 +4157,18 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\tresources\x18\x04 \x03(\v2\x19.ticket.v1.TicketResourceR\tresources\x12_\n" +
 	"\x11field_permissions\x18\x05 \x03(\v22.ticket.v1.GetTicketResponse.FieldPermissionsEntryR\x10fieldPermissions\x12\"\n" +
 	"\rcan_edit_form\x18\x06 \x01(\bR\vcanEditForm\x12\x19\n" +
-	"\bcan_rate\x18\a \x01(\bR\acanRate\x1a9\n" +
+	"\bcan_rate\x18\a \x01(\bR\acanRate\x12/\n" +
+	"\x06action\x18\b \x01(\v2\x17.ticket.v1.TicketActionR\x06action\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aC\n" +
 	"\x15FieldPermissionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"h\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"T\n" +
+	"\fTicketAction\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\x05R\x06status\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\"h\n" +
 	"\x17UpdateTicketFormRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x123\n" +
 	"\x04data\x18\x02 \x01(\v2\x17.google.protobuf.StructB\x06\xbaH\x03\xc8\x01\x01R\x04data\"\x1a\n" +
@@ -3723,8 +4260,32 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\n" +
 	"_parent_id\"H\n" +
 	"\x18AddTicketCommentResponse\x12,\n" +
-	"\acomment\x18\x01 \x01(\v2\x12.ticket.v1.CommentR\acomment2\xc7\n" +
+	"\acomment\x18\x01 \x01(\v2\x12.ticket.v1.CommentR\acomment\"[\n" +
+	"\vFieldOption\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\x19\n" +
+	"\x17ListFieldSourcesRequest\"\x92\x01\n" +
+	"\x18ListFieldSourcesResponse\x12\x18\n" +
+	"\asources\x18\x01 \x03(\tR\asources\x12.\n" +
+	"\x06models\x18\x02 \x03(\v2\x16.ticket.v1.FieldOptionR\x06models\x12,\n" +
+	"\x05roles\x18\x03 \x03(\v2\x16.ticket.v1.FieldOptionR\x05roles\"\xb0\x02\n" +
+	"\x17ListFieldOptionsRequest\x12.\n" +
+	"\vtemplate_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\n" +
+	"templateId\x88\x01\x01\x12*\n" +
+	"\tticket_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x01R\bticketId\x88\x01\x01\x129\n" +
+	"\x05field\x18\x03 \x01(\tB#\xbaH r\x1e2\x1c^[a-zA-Z][a-zA-Z0-9_]{0,31}$R\x05field\x12&\n" +
+	"\akeyword\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@H\x02R\akeyword\x88\x01\x01\x12\"\n" +
+	"\x05model\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18@H\x03R\x05model\x88\x01\x01B\x0e\n" +
+	"\f_template_idB\f\n" +
 	"\n" +
+	"_ticket_idB\n" +
+	"\n" +
+	"\b_keywordB\b\n" +
+	"\x06_model\"x\n" +
+	"\x18ListFieldOptionsResponse\x12,\n" +
+	"\x05items\x18\x01 \x03(\v2\x16.ticket.v1.FieldOptionR\x05items\x12.\n" +
+	"\x06models\x18\x02 \x03(\v2\x16.ticket.v1.FieldOptionR\x06models2\xef\v\n" +
 	"\x14TicketCatalogService\x12\x82\x01\n" +
 	"\vListCatalog\x12\x1d.ticket.v1.ListCatalogRequest\x1a\x1e.ticket.v1.ListCatalogResponse\"4\xc2\xf3\x18\x12查询服务目录\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/ticket/catalog\x12\x9e\x01\n" +
 	"\x12ListManagedCatalog\x12$.ticket.v1.ListManagedCatalogRequest\x1a\x1e.ticket.v1.ListCatalogResponse\"B\xc2\xf3\x18\x18查询完整服务目录\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/ticket/managed-catalog\x12\x8f\x01\n" +
@@ -3734,8 +4295,8 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x0eCreateTemplate\x12 .ticket.v1.CreateTemplateRequest\x1a!.ticket.v1.CreateTemplateResponse\"8\xc2\xf3\x18\x12创建工单模板\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/ticket/template\x12\x94\x01\n" +
 	"\x0eUpdateTemplate\x12 .ticket.v1.UpdateTemplateRequest\x1a!.ticket.v1.UpdateTemplateResponse\"=\xc2\xf3\x18\x12更新工单模板\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/ticket/template/{id}\x12\x91\x01\n" +
 	"\x0eDeleteTemplate\x12 .ticket.v1.DeleteTemplateRequest\x1a!.ticket.v1.DeleteTemplateResponse\":\xc2\xf3\x18\x12删除工单模板\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/ticket/template/{id}\x12\x8e\x01\n" +
-	"\vGetTemplate\x12\x1d.ticket.v1.GetTemplateRequest\x1a\x1e.ticket.v1.GetTemplateResponse\"@\xc2\xf3\x18\x18查询工单模板详情\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/ticket/template/{id}2\x9b\n" +
-	"\n" +
+	"\vGetTemplate\x12\x1d.ticket.v1.GetTemplateRequest\x1a\x1e.ticket.v1.GetTemplateResponse\"@\xc2\xf3\x18\x18查询工单模板详情\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/ticket/template/{id}\x12\xa5\x01\n" +
+	"\x10ListFieldSources\x12\".ticket.v1.ListFieldSourcesRequest\x1a#.ticket.v1.ListFieldSourcesResponse\"H\xc2\xf3\x18!查询表单字段的数据来源\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/ticket/field-source2\xc0\v\n" +
 	"\rTicketService\x12\x80\x01\n" +
 	"\fCreateTicket\x12\x1e.ticket.v1.CreateTicketRequest\x1a\x1f.ticket.v1.CreateTicketResponse\"/\xc2\xf3\x18\f提交工单\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/ticket/order\x12\x7f\n" +
 	"\tGetTicket\x12\x1b.ticket.v1.GetTicketRequest\x1a\x1c.ticket.v1.GetTicketResponse\"7\xc2\xf3\x18\x12查询工单详情\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/ticket/order/{id}\x12\x87\x01\n" +
@@ -3743,7 +4304,8 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\vListTickets\x12\x1d.ticket.v1.ListTicketsRequest\x1a\x1e.ticket.v1.ListTicketsResponse\"2\xc2\xf3\x18\x12查询全部工单\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/ticket/order\x12\xa2\x01\n" +
 	"\x12ListTicketComments\x12$.ticket.v1.ListTicketCommentsRequest\x1a%.ticket.v1.ListTicketCommentsResponse\"?\xc2\xf3\x18\x12查询工单评论\x82\xd3\xe4\x93\x02#\x12!/api/v1/ticket/order/{id}/comment\x12\x9f\x01\n" +
 	"\x10AddTicketComment\x12\".ticket.v1.AddTicketCommentRequest\x1a#.ticket.v1.AddTicketCommentResponse\"B\xc2\xf3\x18\x12发表工单评论\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/ticket/order/{id}/comment\x12\x9c\x01\n" +
-	"\x10UpdateTicketForm\x12\".ticket.v1.UpdateTicketFormRequest\x1a#.ticket.v1.UpdateTicketFormResponse\"?\xc2\xf3\x18\x12修改工单表单\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/ticket/order/{id}/form\x12\x86\x01\n" +
+	"\x10UpdateTicketForm\x12\".ticket.v1.UpdateTicketFormRequest\x1a#.ticket.v1.UpdateTicketFormResponse\"?\xc2\xf3\x18\x12修改工单表单\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/ticket/order/{id}/form\x12\xa2\x01\n" +
+	"\x10ListFieldOptions\x12\".ticket.v1.ListFieldOptionsRequest\x1a#.ticket.v1.ListFieldOptionsResponse\"E\xc2\xf3\x18\x1e查询表单字段的候选项\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/ticket/field-option\x12\x86\x01\n" +
 	"\n" +
 	"RateTicket\x12\x1c.ticket.v1.RateTicketRequest\x1a\x1d.ticket.v1.RateTicketResponse\";\xc2\xf3\x18\f评价工单\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/ticket/order/{id}/rating\x12\x89\x01\n" +
 	"\x0eGetTicketStats\x12 .ticket.v1.GetTicketStatsRequest\x1a!.ticket.v1.GetTicketStatsResponse\"2\xc2\xf3\x18\x12查询工单统计\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/ticket/statsB:Z8github.com/lanyulei/reborn/backend/core/api/ticket/v1;v1b\x06proto3"
@@ -3760,7 +4322,7 @@ func file_ticket_v1_ticket_proto_rawDescGZIP() []byte {
 	return file_ticket_v1_ticket_proto_rawDescData
 }
 
-var file_ticket_v1_ticket_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
+var file_ticket_v1_ticket_proto_msgTypes = make([]protoimpl.MessageInfo, 59)
 var file_ticket_v1_ticket_proto_goTypes = []any{
 	(*FormRule)(nil),                   // 0: ticket.v1.FormRule
 	(*FormField)(nil),                  // 1: ticket.v1.FormField
@@ -3769,140 +4331,158 @@ var file_ticket_v1_ticket_proto_goTypes = []any{
 	(*SlaDuration)(nil),                // 4: ticket.v1.SlaDuration
 	(*SlaRule)(nil),                    // 5: ticket.v1.SlaRule
 	(*Template)(nil),                   // 6: ticket.v1.Template
-	(*ListCatalogRequest)(nil),         // 7: ticket.v1.ListCatalogRequest
-	(*ListManagedCatalogRequest)(nil),  // 8: ticket.v1.ListManagedCatalogRequest
-	(*ListCatalogResponse)(nil),        // 9: ticket.v1.ListCatalogResponse
-	(*CreateCategoryRequest)(nil),      // 10: ticket.v1.CreateCategoryRequest
-	(*CreateCategoryResponse)(nil),     // 11: ticket.v1.CreateCategoryResponse
-	(*UpdateCategoryRequest)(nil),      // 12: ticket.v1.UpdateCategoryRequest
-	(*UpdateCategoryResponse)(nil),     // 13: ticket.v1.UpdateCategoryResponse
-	(*DeleteCategoryRequest)(nil),      // 14: ticket.v1.DeleteCategoryRequest
-	(*DeleteCategoryResponse)(nil),     // 15: ticket.v1.DeleteCategoryResponse
-	(*TemplateSpec)(nil),               // 16: ticket.v1.TemplateSpec
-	(*CreateTemplateRequest)(nil),      // 17: ticket.v1.CreateTemplateRequest
-	(*CreateTemplateResponse)(nil),     // 18: ticket.v1.CreateTemplateResponse
-	(*UpdateTemplateRequest)(nil),      // 19: ticket.v1.UpdateTemplateRequest
-	(*UpdateTemplateResponse)(nil),     // 20: ticket.v1.UpdateTemplateResponse
-	(*DeleteTemplateRequest)(nil),      // 21: ticket.v1.DeleteTemplateRequest
-	(*DeleteTemplateResponse)(nil),     // 22: ticket.v1.DeleteTemplateResponse
-	(*GetTemplateRequest)(nil),         // 23: ticket.v1.GetTemplateRequest
-	(*GetTemplateResponse)(nil),        // 24: ticket.v1.GetTemplateResponse
-	(*Ticket)(nil),                     // 25: ticket.v1.Ticket
-	(*TicketResource)(nil),             // 26: ticket.v1.TicketResource
-	(*CreateTicketRequest)(nil),        // 27: ticket.v1.CreateTicketRequest
-	(*CreateTicketResponse)(nil),       // 28: ticket.v1.CreateTicketResponse
-	(*GetTicketRequest)(nil),           // 29: ticket.v1.GetTicketRequest
-	(*TicketFile)(nil),                 // 30: ticket.v1.TicketFile
-	(*GetTicketResponse)(nil),          // 31: ticket.v1.GetTicketResponse
-	(*UpdateTicketFormRequest)(nil),    // 32: ticket.v1.UpdateTicketFormRequest
-	(*UpdateTicketFormResponse)(nil),   // 33: ticket.v1.UpdateTicketFormResponse
-	(*RateTicketRequest)(nil),          // 34: ticket.v1.RateTicketRequest
-	(*RateTicketResponse)(nil),         // 35: ticket.v1.RateTicketResponse
-	(*GetTicketStatsRequest)(nil),      // 36: ticket.v1.GetTicketStatsRequest
-	(*TicketCount)(nil),                // 37: ticket.v1.TicketCount
-	(*TicketTrendPoint)(nil),           // 38: ticket.v1.TicketTrendPoint
-	(*GetTicketStatsResponse)(nil),     // 39: ticket.v1.GetTicketStatsResponse
-	(*ListMyTicketsRequest)(nil),       // 40: ticket.v1.ListMyTicketsRequest
-	(*ListTicketsRequest)(nil),         // 41: ticket.v1.ListTicketsRequest
-	(*ListTicketsResponse)(nil),        // 42: ticket.v1.ListTicketsResponse
-	(*Comment)(nil),                    // 43: ticket.v1.Comment
-	(*ListTicketCommentsRequest)(nil),  // 44: ticket.v1.ListTicketCommentsRequest
-	(*ListTicketCommentsResponse)(nil), // 45: ticket.v1.ListTicketCommentsResponse
-	(*AddTicketCommentRequest)(nil),    // 46: ticket.v1.AddTicketCommentRequest
-	(*AddTicketCommentResponse)(nil),   // 47: ticket.v1.AddTicketCommentResponse
-	nil,                                // 48: ticket.v1.FormField.EnumLabelsEntry
-	nil,                                // 49: ticket.v1.Template.LabelsEntry
-	nil,                                // 50: ticket.v1.GetTicketResponse.LabelsEntry
-	nil,                                // 51: ticket.v1.GetTicketResponse.FieldPermissionsEntry
-	(*structpb.Value)(nil),             // 52: google.protobuf.Value
-	(*timestamppb.Timestamp)(nil),      // 53: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),            // 54: google.protobuf.Struct
+	(*CompleteAction)(nil),             // 7: ticket.v1.CompleteAction
+	(*ListCatalogRequest)(nil),         // 8: ticket.v1.ListCatalogRequest
+	(*ListManagedCatalogRequest)(nil),  // 9: ticket.v1.ListManagedCatalogRequest
+	(*ListCatalogResponse)(nil),        // 10: ticket.v1.ListCatalogResponse
+	(*CreateCategoryRequest)(nil),      // 11: ticket.v1.CreateCategoryRequest
+	(*CreateCategoryResponse)(nil),     // 12: ticket.v1.CreateCategoryResponse
+	(*UpdateCategoryRequest)(nil),      // 13: ticket.v1.UpdateCategoryRequest
+	(*UpdateCategoryResponse)(nil),     // 14: ticket.v1.UpdateCategoryResponse
+	(*DeleteCategoryRequest)(nil),      // 15: ticket.v1.DeleteCategoryRequest
+	(*DeleteCategoryResponse)(nil),     // 16: ticket.v1.DeleteCategoryResponse
+	(*TemplateSpec)(nil),               // 17: ticket.v1.TemplateSpec
+	(*CreateTemplateRequest)(nil),      // 18: ticket.v1.CreateTemplateRequest
+	(*CreateTemplateResponse)(nil),     // 19: ticket.v1.CreateTemplateResponse
+	(*UpdateTemplateRequest)(nil),      // 20: ticket.v1.UpdateTemplateRequest
+	(*UpdateTemplateResponse)(nil),     // 21: ticket.v1.UpdateTemplateResponse
+	(*DeleteTemplateRequest)(nil),      // 22: ticket.v1.DeleteTemplateRequest
+	(*DeleteTemplateResponse)(nil),     // 23: ticket.v1.DeleteTemplateResponse
+	(*GetTemplateRequest)(nil),         // 24: ticket.v1.GetTemplateRequest
+	(*GetTemplateResponse)(nil),        // 25: ticket.v1.GetTemplateResponse
+	(*Ticket)(nil),                     // 26: ticket.v1.Ticket
+	(*TicketResource)(nil),             // 27: ticket.v1.TicketResource
+	(*CreateTicketRequest)(nil),        // 28: ticket.v1.CreateTicketRequest
+	(*CreateTicketResponse)(nil),       // 29: ticket.v1.CreateTicketResponse
+	(*GetTicketRequest)(nil),           // 30: ticket.v1.GetTicketRequest
+	(*TicketFile)(nil),                 // 31: ticket.v1.TicketFile
+	(*GetTicketResponse)(nil),          // 32: ticket.v1.GetTicketResponse
+	(*TicketAction)(nil),               // 33: ticket.v1.TicketAction
+	(*UpdateTicketFormRequest)(nil),    // 34: ticket.v1.UpdateTicketFormRequest
+	(*UpdateTicketFormResponse)(nil),   // 35: ticket.v1.UpdateTicketFormResponse
+	(*RateTicketRequest)(nil),          // 36: ticket.v1.RateTicketRequest
+	(*RateTicketResponse)(nil),         // 37: ticket.v1.RateTicketResponse
+	(*GetTicketStatsRequest)(nil),      // 38: ticket.v1.GetTicketStatsRequest
+	(*TicketCount)(nil),                // 39: ticket.v1.TicketCount
+	(*TicketTrendPoint)(nil),           // 40: ticket.v1.TicketTrendPoint
+	(*GetTicketStatsResponse)(nil),     // 41: ticket.v1.GetTicketStatsResponse
+	(*ListMyTicketsRequest)(nil),       // 42: ticket.v1.ListMyTicketsRequest
+	(*ListTicketsRequest)(nil),         // 43: ticket.v1.ListTicketsRequest
+	(*ListTicketsResponse)(nil),        // 44: ticket.v1.ListTicketsResponse
+	(*Comment)(nil),                    // 45: ticket.v1.Comment
+	(*ListTicketCommentsRequest)(nil),  // 46: ticket.v1.ListTicketCommentsRequest
+	(*ListTicketCommentsResponse)(nil), // 47: ticket.v1.ListTicketCommentsResponse
+	(*AddTicketCommentRequest)(nil),    // 48: ticket.v1.AddTicketCommentRequest
+	(*AddTicketCommentResponse)(nil),   // 49: ticket.v1.AddTicketCommentResponse
+	(*FieldOption)(nil),                // 50: ticket.v1.FieldOption
+	(*ListFieldSourcesRequest)(nil),    // 51: ticket.v1.ListFieldSourcesRequest
+	(*ListFieldSourcesResponse)(nil),   // 52: ticket.v1.ListFieldSourcesResponse
+	(*ListFieldOptionsRequest)(nil),    // 53: ticket.v1.ListFieldOptionsRequest
+	(*ListFieldOptionsResponse)(nil),   // 54: ticket.v1.ListFieldOptionsResponse
+	nil,                                // 55: ticket.v1.FormField.EnumLabelsEntry
+	nil,                                // 56: ticket.v1.Template.LabelsEntry
+	nil,                                // 57: ticket.v1.GetTicketResponse.LabelsEntry
+	nil,                                // 58: ticket.v1.GetTicketResponse.FieldPermissionsEntry
+	(*structpb.Value)(nil),             // 59: google.protobuf.Value
+	(*timestamppb.Timestamp)(nil),      // 60: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),            // 61: google.protobuf.Struct
 }
 var file_ticket_v1_ticket_proto_depIdxs = []int32{
 	0,  // 0: ticket.v1.FormField.rule:type_name -> ticket.v1.FormRule
-	48, // 1: ticket.v1.FormField.enum_labels:type_name -> ticket.v1.FormField.EnumLabelsEntry
-	52, // 2: ticket.v1.FormField.default_value:type_name -> google.protobuf.Value
+	55, // 1: ticket.v1.FormField.enum_labels:type_name -> ticket.v1.FormField.EnumLabelsEntry
+	59, // 2: ticket.v1.FormField.default_value:type_name -> google.protobuf.Value
 	2,  // 3: ticket.v1.FormField.show_when:type_name -> ticket.v1.FormShowWhen
 	6,  // 4: ticket.v1.Category.templates:type_name -> ticket.v1.Template
 	4,  // 5: ticket.v1.SlaRule.response:type_name -> ticket.v1.SlaDuration
 	4,  // 6: ticket.v1.SlaRule.resolve:type_name -> ticket.v1.SlaDuration
 	1,  // 7: ticket.v1.Template.form:type_name -> ticket.v1.FormField
-	53, // 8: ticket.v1.Template.update_time:type_name -> google.protobuf.Timestamp
+	60, // 8: ticket.v1.Template.update_time:type_name -> google.protobuf.Timestamp
 	5,  // 9: ticket.v1.Template.sla:type_name -> ticket.v1.SlaRule
-	49, // 10: ticket.v1.Template.labels:type_name -> ticket.v1.Template.LabelsEntry
-	3,  // 11: ticket.v1.ListCatalogResponse.items:type_name -> ticket.v1.Category
-	3,  // 12: ticket.v1.CreateCategoryResponse.category:type_name -> ticket.v1.Category
-	1,  // 13: ticket.v1.TemplateSpec.form:type_name -> ticket.v1.FormField
-	5,  // 14: ticket.v1.TemplateSpec.sla:type_name -> ticket.v1.SlaRule
-	16, // 15: ticket.v1.CreateTemplateRequest.spec:type_name -> ticket.v1.TemplateSpec
-	6,  // 16: ticket.v1.CreateTemplateResponse.template:type_name -> ticket.v1.Template
-	16, // 17: ticket.v1.UpdateTemplateRequest.spec:type_name -> ticket.v1.TemplateSpec
-	6,  // 18: ticket.v1.GetTemplateResponse.template:type_name -> ticket.v1.Template
-	53, // 19: ticket.v1.Ticket.create_time:type_name -> google.protobuf.Timestamp
-	53, // 20: ticket.v1.Ticket.end_time:type_name -> google.protobuf.Timestamp
-	1,  // 21: ticket.v1.Ticket.form:type_name -> ticket.v1.FormField
-	54, // 22: ticket.v1.Ticket.data:type_name -> google.protobuf.Struct
-	53, // 23: ticket.v1.Ticket.response_due:type_name -> google.protobuf.Timestamp
-	53, // 24: ticket.v1.Ticket.resolve_due:type_name -> google.protobuf.Timestamp
-	53, // 25: ticket.v1.Ticket.response_time:type_name -> google.protobuf.Timestamp
-	53, // 26: ticket.v1.Ticket.rating_time:type_name -> google.protobuf.Timestamp
-	54, // 27: ticket.v1.CreateTicketRequest.data:type_name -> google.protobuf.Struct
-	25, // 28: ticket.v1.CreateTicketResponse.ticket:type_name -> ticket.v1.Ticket
-	25, // 29: ticket.v1.GetTicketResponse.ticket:type_name -> ticket.v1.Ticket
-	30, // 30: ticket.v1.GetTicketResponse.files:type_name -> ticket.v1.TicketFile
-	50, // 31: ticket.v1.GetTicketResponse.labels:type_name -> ticket.v1.GetTicketResponse.LabelsEntry
-	26, // 32: ticket.v1.GetTicketResponse.resources:type_name -> ticket.v1.TicketResource
-	51, // 33: ticket.v1.GetTicketResponse.field_permissions:type_name -> ticket.v1.GetTicketResponse.FieldPermissionsEntry
-	54, // 34: ticket.v1.UpdateTicketFormRequest.data:type_name -> google.protobuf.Struct
-	37, // 35: ticket.v1.GetTicketStatsResponse.by_status:type_name -> ticket.v1.TicketCount
-	37, // 36: ticket.v1.GetTicketStatsResponse.by_priority:type_name -> ticket.v1.TicketCount
-	37, // 37: ticket.v1.GetTicketStatsResponse.by_template:type_name -> ticket.v1.TicketCount
-	38, // 38: ticket.v1.GetTicketStatsResponse.trend:type_name -> ticket.v1.TicketTrendPoint
-	25, // 39: ticket.v1.ListTicketsResponse.items:type_name -> ticket.v1.Ticket
-	53, // 40: ticket.v1.Comment.create_time:type_name -> google.protobuf.Timestamp
-	43, // 41: ticket.v1.ListTicketCommentsResponse.items:type_name -> ticket.v1.Comment
-	43, // 42: ticket.v1.AddTicketCommentResponse.comment:type_name -> ticket.v1.Comment
-	7,  // 43: ticket.v1.TicketCatalogService.ListCatalog:input_type -> ticket.v1.ListCatalogRequest
-	8,  // 44: ticket.v1.TicketCatalogService.ListManagedCatalog:input_type -> ticket.v1.ListManagedCatalogRequest
-	10, // 45: ticket.v1.TicketCatalogService.CreateCategory:input_type -> ticket.v1.CreateCategoryRequest
-	12, // 46: ticket.v1.TicketCatalogService.UpdateCategory:input_type -> ticket.v1.UpdateCategoryRequest
-	14, // 47: ticket.v1.TicketCatalogService.DeleteCategory:input_type -> ticket.v1.DeleteCategoryRequest
-	17, // 48: ticket.v1.TicketCatalogService.CreateTemplate:input_type -> ticket.v1.CreateTemplateRequest
-	19, // 49: ticket.v1.TicketCatalogService.UpdateTemplate:input_type -> ticket.v1.UpdateTemplateRequest
-	21, // 50: ticket.v1.TicketCatalogService.DeleteTemplate:input_type -> ticket.v1.DeleteTemplateRequest
-	23, // 51: ticket.v1.TicketCatalogService.GetTemplate:input_type -> ticket.v1.GetTemplateRequest
-	27, // 52: ticket.v1.TicketService.CreateTicket:input_type -> ticket.v1.CreateTicketRequest
-	29, // 53: ticket.v1.TicketService.GetTicket:input_type -> ticket.v1.GetTicketRequest
-	40, // 54: ticket.v1.TicketService.ListMyTickets:input_type -> ticket.v1.ListMyTicketsRequest
-	41, // 55: ticket.v1.TicketService.ListTickets:input_type -> ticket.v1.ListTicketsRequest
-	44, // 56: ticket.v1.TicketService.ListTicketComments:input_type -> ticket.v1.ListTicketCommentsRequest
-	46, // 57: ticket.v1.TicketService.AddTicketComment:input_type -> ticket.v1.AddTicketCommentRequest
-	32, // 58: ticket.v1.TicketService.UpdateTicketForm:input_type -> ticket.v1.UpdateTicketFormRequest
-	34, // 59: ticket.v1.TicketService.RateTicket:input_type -> ticket.v1.RateTicketRequest
-	36, // 60: ticket.v1.TicketService.GetTicketStats:input_type -> ticket.v1.GetTicketStatsRequest
-	9,  // 61: ticket.v1.TicketCatalogService.ListCatalog:output_type -> ticket.v1.ListCatalogResponse
-	9,  // 62: ticket.v1.TicketCatalogService.ListManagedCatalog:output_type -> ticket.v1.ListCatalogResponse
-	11, // 63: ticket.v1.TicketCatalogService.CreateCategory:output_type -> ticket.v1.CreateCategoryResponse
-	13, // 64: ticket.v1.TicketCatalogService.UpdateCategory:output_type -> ticket.v1.UpdateCategoryResponse
-	15, // 65: ticket.v1.TicketCatalogService.DeleteCategory:output_type -> ticket.v1.DeleteCategoryResponse
-	18, // 66: ticket.v1.TicketCatalogService.CreateTemplate:output_type -> ticket.v1.CreateTemplateResponse
-	20, // 67: ticket.v1.TicketCatalogService.UpdateTemplate:output_type -> ticket.v1.UpdateTemplateResponse
-	22, // 68: ticket.v1.TicketCatalogService.DeleteTemplate:output_type -> ticket.v1.DeleteTemplateResponse
-	24, // 69: ticket.v1.TicketCatalogService.GetTemplate:output_type -> ticket.v1.GetTemplateResponse
-	28, // 70: ticket.v1.TicketService.CreateTicket:output_type -> ticket.v1.CreateTicketResponse
-	31, // 71: ticket.v1.TicketService.GetTicket:output_type -> ticket.v1.GetTicketResponse
-	42, // 72: ticket.v1.TicketService.ListMyTickets:output_type -> ticket.v1.ListTicketsResponse
-	42, // 73: ticket.v1.TicketService.ListTickets:output_type -> ticket.v1.ListTicketsResponse
-	45, // 74: ticket.v1.TicketService.ListTicketComments:output_type -> ticket.v1.ListTicketCommentsResponse
-	47, // 75: ticket.v1.TicketService.AddTicketComment:output_type -> ticket.v1.AddTicketCommentResponse
-	33, // 76: ticket.v1.TicketService.UpdateTicketForm:output_type -> ticket.v1.UpdateTicketFormResponse
-	35, // 77: ticket.v1.TicketService.RateTicket:output_type -> ticket.v1.RateTicketResponse
-	39, // 78: ticket.v1.TicketService.GetTicketStats:output_type -> ticket.v1.GetTicketStatsResponse
-	61, // [61:79] is the sub-list for method output_type
-	43, // [43:61] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	56, // 10: ticket.v1.Template.labels:type_name -> ticket.v1.Template.LabelsEntry
+	7,  // 11: ticket.v1.Template.complete_action:type_name -> ticket.v1.CompleteAction
+	3,  // 12: ticket.v1.ListCatalogResponse.items:type_name -> ticket.v1.Category
+	3,  // 13: ticket.v1.CreateCategoryResponse.category:type_name -> ticket.v1.Category
+	1,  // 14: ticket.v1.TemplateSpec.form:type_name -> ticket.v1.FormField
+	5,  // 15: ticket.v1.TemplateSpec.sla:type_name -> ticket.v1.SlaRule
+	7,  // 16: ticket.v1.TemplateSpec.complete_action:type_name -> ticket.v1.CompleteAction
+	17, // 17: ticket.v1.CreateTemplateRequest.spec:type_name -> ticket.v1.TemplateSpec
+	6,  // 18: ticket.v1.CreateTemplateResponse.template:type_name -> ticket.v1.Template
+	17, // 19: ticket.v1.UpdateTemplateRequest.spec:type_name -> ticket.v1.TemplateSpec
+	6,  // 20: ticket.v1.GetTemplateResponse.template:type_name -> ticket.v1.Template
+	60, // 21: ticket.v1.Ticket.create_time:type_name -> google.protobuf.Timestamp
+	60, // 22: ticket.v1.Ticket.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 23: ticket.v1.Ticket.form:type_name -> ticket.v1.FormField
+	61, // 24: ticket.v1.Ticket.data:type_name -> google.protobuf.Struct
+	60, // 25: ticket.v1.Ticket.response_due:type_name -> google.protobuf.Timestamp
+	60, // 26: ticket.v1.Ticket.resolve_due:type_name -> google.protobuf.Timestamp
+	60, // 27: ticket.v1.Ticket.response_time:type_name -> google.protobuf.Timestamp
+	60, // 28: ticket.v1.Ticket.rating_time:type_name -> google.protobuf.Timestamp
+	61, // 29: ticket.v1.CreateTicketRequest.data:type_name -> google.protobuf.Struct
+	26, // 30: ticket.v1.CreateTicketResponse.ticket:type_name -> ticket.v1.Ticket
+	26, // 31: ticket.v1.GetTicketResponse.ticket:type_name -> ticket.v1.Ticket
+	31, // 32: ticket.v1.GetTicketResponse.files:type_name -> ticket.v1.TicketFile
+	57, // 33: ticket.v1.GetTicketResponse.labels:type_name -> ticket.v1.GetTicketResponse.LabelsEntry
+	27, // 34: ticket.v1.GetTicketResponse.resources:type_name -> ticket.v1.TicketResource
+	58, // 35: ticket.v1.GetTicketResponse.field_permissions:type_name -> ticket.v1.GetTicketResponse.FieldPermissionsEntry
+	33, // 36: ticket.v1.GetTicketResponse.action:type_name -> ticket.v1.TicketAction
+	61, // 37: ticket.v1.UpdateTicketFormRequest.data:type_name -> google.protobuf.Struct
+	39, // 38: ticket.v1.GetTicketStatsResponse.by_status:type_name -> ticket.v1.TicketCount
+	39, // 39: ticket.v1.GetTicketStatsResponse.by_priority:type_name -> ticket.v1.TicketCount
+	39, // 40: ticket.v1.GetTicketStatsResponse.by_template:type_name -> ticket.v1.TicketCount
+	40, // 41: ticket.v1.GetTicketStatsResponse.trend:type_name -> ticket.v1.TicketTrendPoint
+	26, // 42: ticket.v1.ListTicketsResponse.items:type_name -> ticket.v1.Ticket
+	60, // 43: ticket.v1.Comment.create_time:type_name -> google.protobuf.Timestamp
+	45, // 44: ticket.v1.ListTicketCommentsResponse.items:type_name -> ticket.v1.Comment
+	45, // 45: ticket.v1.AddTicketCommentResponse.comment:type_name -> ticket.v1.Comment
+	50, // 46: ticket.v1.ListFieldSourcesResponse.models:type_name -> ticket.v1.FieldOption
+	50, // 47: ticket.v1.ListFieldSourcesResponse.roles:type_name -> ticket.v1.FieldOption
+	50, // 48: ticket.v1.ListFieldOptionsResponse.items:type_name -> ticket.v1.FieldOption
+	50, // 49: ticket.v1.ListFieldOptionsResponse.models:type_name -> ticket.v1.FieldOption
+	8,  // 50: ticket.v1.TicketCatalogService.ListCatalog:input_type -> ticket.v1.ListCatalogRequest
+	9,  // 51: ticket.v1.TicketCatalogService.ListManagedCatalog:input_type -> ticket.v1.ListManagedCatalogRequest
+	11, // 52: ticket.v1.TicketCatalogService.CreateCategory:input_type -> ticket.v1.CreateCategoryRequest
+	13, // 53: ticket.v1.TicketCatalogService.UpdateCategory:input_type -> ticket.v1.UpdateCategoryRequest
+	15, // 54: ticket.v1.TicketCatalogService.DeleteCategory:input_type -> ticket.v1.DeleteCategoryRequest
+	18, // 55: ticket.v1.TicketCatalogService.CreateTemplate:input_type -> ticket.v1.CreateTemplateRequest
+	20, // 56: ticket.v1.TicketCatalogService.UpdateTemplate:input_type -> ticket.v1.UpdateTemplateRequest
+	22, // 57: ticket.v1.TicketCatalogService.DeleteTemplate:input_type -> ticket.v1.DeleteTemplateRequest
+	24, // 58: ticket.v1.TicketCatalogService.GetTemplate:input_type -> ticket.v1.GetTemplateRequest
+	51, // 59: ticket.v1.TicketCatalogService.ListFieldSources:input_type -> ticket.v1.ListFieldSourcesRequest
+	28, // 60: ticket.v1.TicketService.CreateTicket:input_type -> ticket.v1.CreateTicketRequest
+	30, // 61: ticket.v1.TicketService.GetTicket:input_type -> ticket.v1.GetTicketRequest
+	42, // 62: ticket.v1.TicketService.ListMyTickets:input_type -> ticket.v1.ListMyTicketsRequest
+	43, // 63: ticket.v1.TicketService.ListTickets:input_type -> ticket.v1.ListTicketsRequest
+	46, // 64: ticket.v1.TicketService.ListTicketComments:input_type -> ticket.v1.ListTicketCommentsRequest
+	48, // 65: ticket.v1.TicketService.AddTicketComment:input_type -> ticket.v1.AddTicketCommentRequest
+	34, // 66: ticket.v1.TicketService.UpdateTicketForm:input_type -> ticket.v1.UpdateTicketFormRequest
+	53, // 67: ticket.v1.TicketService.ListFieldOptions:input_type -> ticket.v1.ListFieldOptionsRequest
+	36, // 68: ticket.v1.TicketService.RateTicket:input_type -> ticket.v1.RateTicketRequest
+	38, // 69: ticket.v1.TicketService.GetTicketStats:input_type -> ticket.v1.GetTicketStatsRequest
+	10, // 70: ticket.v1.TicketCatalogService.ListCatalog:output_type -> ticket.v1.ListCatalogResponse
+	10, // 71: ticket.v1.TicketCatalogService.ListManagedCatalog:output_type -> ticket.v1.ListCatalogResponse
+	12, // 72: ticket.v1.TicketCatalogService.CreateCategory:output_type -> ticket.v1.CreateCategoryResponse
+	14, // 73: ticket.v1.TicketCatalogService.UpdateCategory:output_type -> ticket.v1.UpdateCategoryResponse
+	16, // 74: ticket.v1.TicketCatalogService.DeleteCategory:output_type -> ticket.v1.DeleteCategoryResponse
+	19, // 75: ticket.v1.TicketCatalogService.CreateTemplate:output_type -> ticket.v1.CreateTemplateResponse
+	21, // 76: ticket.v1.TicketCatalogService.UpdateTemplate:output_type -> ticket.v1.UpdateTemplateResponse
+	23, // 77: ticket.v1.TicketCatalogService.DeleteTemplate:output_type -> ticket.v1.DeleteTemplateResponse
+	25, // 78: ticket.v1.TicketCatalogService.GetTemplate:output_type -> ticket.v1.GetTemplateResponse
+	52, // 79: ticket.v1.TicketCatalogService.ListFieldSources:output_type -> ticket.v1.ListFieldSourcesResponse
+	29, // 80: ticket.v1.TicketService.CreateTicket:output_type -> ticket.v1.CreateTicketResponse
+	32, // 81: ticket.v1.TicketService.GetTicket:output_type -> ticket.v1.GetTicketResponse
+	44, // 82: ticket.v1.TicketService.ListMyTickets:output_type -> ticket.v1.ListTicketsResponse
+	44, // 83: ticket.v1.TicketService.ListTickets:output_type -> ticket.v1.ListTicketsResponse
+	47, // 84: ticket.v1.TicketService.ListTicketComments:output_type -> ticket.v1.ListTicketCommentsResponse
+	49, // 85: ticket.v1.TicketService.AddTicketComment:output_type -> ticket.v1.AddTicketCommentResponse
+	35, // 86: ticket.v1.TicketService.UpdateTicketForm:output_type -> ticket.v1.UpdateTicketFormResponse
+	54, // 87: ticket.v1.TicketService.ListFieldOptions:output_type -> ticket.v1.ListFieldOptionsResponse
+	37, // 88: ticket.v1.TicketService.RateTicket:output_type -> ticket.v1.RateTicketResponse
+	41, // 89: ticket.v1.TicketService.GetTicketStats:output_type -> ticket.v1.GetTicketStatsResponse
+	70, // [70:90] is the sub-list for method output_type
+	50, // [50:70] is the sub-list for method input_type
+	50, // [50:50] is the sub-list for extension type_name
+	50, // [50:50] is the sub-list for extension extendee
+	0,  // [0:50] is the sub-list for field type_name
 }
 
 func init() { file_ticket_v1_ticket_proto_init() }
@@ -3912,18 +4492,20 @@ func file_ticket_v1_ticket_proto_init() {
 	}
 	file_ticket_v1_ticket_proto_msgTypes[0].OneofWrappers = []any{}
 	file_ticket_v1_ticket_proto_msgTypes[1].OneofWrappers = []any{}
-	file_ticket_v1_ticket_proto_msgTypes[27].OneofWrappers = []any{}
-	file_ticket_v1_ticket_proto_msgTypes[36].OneofWrappers = []any{}
-	file_ticket_v1_ticket_proto_msgTypes[40].OneofWrappers = []any{}
-	file_ticket_v1_ticket_proto_msgTypes[41].OneofWrappers = []any{}
-	file_ticket_v1_ticket_proto_msgTypes[46].OneofWrappers = []any{}
+	file_ticket_v1_ticket_proto_msgTypes[17].OneofWrappers = []any{}
+	file_ticket_v1_ticket_proto_msgTypes[28].OneofWrappers = []any{}
+	file_ticket_v1_ticket_proto_msgTypes[38].OneofWrappers = []any{}
+	file_ticket_v1_ticket_proto_msgTypes[42].OneofWrappers = []any{}
+	file_ticket_v1_ticket_proto_msgTypes[43].OneofWrappers = []any{}
+	file_ticket_v1_ticket_proto_msgTypes[48].OneofWrappers = []any{}
+	file_ticket_v1_ticket_proto_msgTypes[53].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ticket_v1_ticket_proto_rawDesc), len(file_ticket_v1_ticket_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   52,
+			NumMessages:   59,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

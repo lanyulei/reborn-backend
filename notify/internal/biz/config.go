@@ -18,7 +18,12 @@ const (
 	ChannelTypeDingtalk = notifycontract.ChannelTypeDingtalk
 	ChannelTypeWecom    = notifycontract.ChannelTypeWecom
 	ChannelTypeFeishu   = notifycontract.ChannelTypeFeishu
+	// ChannelTypePlugin 由渠道插件发送的渠道（具体是哪个插件见 Channel.Plugin）。
+	ChannelTypePlugin = notifycontract.ChannelTypePlugin
 )
+
+// PluginChannelConfig notify_channel.config（type=plugin）的 jsonb 结构（契约类型）。
+type PluginChannelConfig = notifycontract.PluginChannelConfig
 
 // EmailConfig / WebhookConfig / RobotConfig / RateLimit：notify_channel.config /
 // rate_limit 的 jsonb 结构，与 core 共用 kit/notifycontract 同一类型（json 标签即落库 schema）。
@@ -32,13 +37,15 @@ type (
 // Channel 渠道实例快照（含已解密 secret；SecretErr 非 nil = 解密失败，
 // 该实例不健康：发送侧延后不计尝试并告警）。
 type Channel struct {
-	ID         string
-	BizID      string
-	Type       string
-	Name       string
-	Email      *EmailConfig
-	Webhook    *WebhookConfig
-	Robot      *RobotConfig
+	ID      string
+	BizID   string
+	Type    string
+	Name    string
+	Email   *EmailConfig
+	Webhook *WebhookConfig
+	Robot   *RobotConfig
+	// Plugin 插件渠道的配置（type=plugin）：插件名 + 插件自己定义的配置。
+	Plugin     *PluginChannelConfig
 	Secret     string
 	SignSecret string // 机器人签名密钥（钉钉加签 / 飞书签名校验）；空 = 不签名
 	SecretErr  error

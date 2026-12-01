@@ -23,6 +23,7 @@ const OperationTicketCatalogServiceDeleteCategory = "/ticket.v1.TicketCatalogSer
 const OperationTicketCatalogServiceDeleteTemplate = "/ticket.v1.TicketCatalogService/DeleteTemplate"
 const OperationTicketCatalogServiceGetTemplate = "/ticket.v1.TicketCatalogService/GetTemplate"
 const OperationTicketCatalogServiceListCatalog = "/ticket.v1.TicketCatalogService/ListCatalog"
+const OperationTicketCatalogServiceListFieldSources = "/ticket.v1.TicketCatalogService/ListFieldSources"
 const OperationTicketCatalogServiceListManagedCatalog = "/ticket.v1.TicketCatalogService/ListManagedCatalog"
 const OperationTicketCatalogServiceUpdateCategory = "/ticket.v1.TicketCatalogService/UpdateCategory"
 const OperationTicketCatalogServiceUpdateTemplate = "/ticket.v1.TicketCatalogService/UpdateTemplate"
@@ -40,6 +41,8 @@ type TicketCatalogServiceHTTPServer interface {
 	GetTemplate(context.Context, *GetTemplateRequest) (*GetTemplateResponse, error)
 	// ListCatalog ListCatalog 查询可提单的服务目录：只含启用的模板，以及有启用模板的分类（不含表单；提单页用）。
 	ListCatalog(context.Context, *ListCatalogRequest) (*ListCatalogResponse, error)
+	// ListFieldSources ListFieldSources 模板设计器用：平台数据字段可用的数据来源，以及可供资源字段限定的资源类型（编码与名称）。
+	ListFieldSources(context.Context, *ListFieldSourcesRequest) (*ListFieldSourcesResponse, error)
 	// ListManagedCatalog ListManagedCatalog 查询完整的服务目录：全部分类及其下的全部模板，含已停用的（管理页用）。
 	// 持有本接口权限者才能读取已停用模板的内容（见 GetTemplate）。
 	ListManagedCatalog(context.Context, *ListManagedCatalogRequest) (*ListCatalogResponse, error)
@@ -60,6 +63,7 @@ func RegisterTicketCatalogServiceHTTPServer(s *http.Server, srv TicketCatalogSer
 	r.Handle("PUT", "/api/v1/ticket/template/{id}", _TicketCatalogService_UpdateTemplate0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/v1/ticket/template/{id}", _TicketCatalogService_DeleteTemplate0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/ticket/template/{id}", _TicketCatalogService_GetTemplate0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/ticket/field-source", _TicketCatalogService_ListFieldSources0_HTTP_Handler(srv))
 }
 
 func _TicketCatalogService_ListCatalog0_HTTP_Handler(srv TicketCatalogServiceHTTPServer) func(ctx http.Context) error {
@@ -248,6 +252,25 @@ func _TicketCatalogService_GetTemplate0_HTTP_Handler(srv TicketCatalogServiceHTT
 	}
 }
 
+func _TicketCatalogService_ListFieldSources0_HTTP_Handler(srv TicketCatalogServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListFieldSourcesRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationTicketCatalogServiceListFieldSources)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListFieldSources(ctx, req.(*ListFieldSourcesRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListFieldSourcesResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type TicketCatalogServiceHTTPClient interface {
 	// CreateCategory CreateCategory 创建工单分类。
 	CreateCategory(ctx context.Context, req *CreateCategoryRequest, opts ...http.CallOption) (rsp *CreateCategoryResponse, err error)
@@ -261,6 +284,8 @@ type TicketCatalogServiceHTTPClient interface {
 	GetTemplate(ctx context.Context, req *GetTemplateRequest, opts ...http.CallOption) (rsp *GetTemplateResponse, err error)
 	// ListCatalog ListCatalog 查询可提单的服务目录：只含启用的模板，以及有启用模板的分类（不含表单；提单页用）。
 	ListCatalog(ctx context.Context, req *ListCatalogRequest, opts ...http.CallOption) (rsp *ListCatalogResponse, err error)
+	// ListFieldSources ListFieldSources 模板设计器用：平台数据字段可用的数据来源，以及可供资源字段限定的资源类型（编码与名称）。
+	ListFieldSources(ctx context.Context, req *ListFieldSourcesRequest, opts ...http.CallOption) (rsp *ListFieldSourcesResponse, err error)
 	// ListManagedCatalog ListManagedCatalog 查询完整的服务目录：全部分类及其下的全部模板，含已停用的（管理页用）。
 	// 持有本接口权限者才能读取已停用模板的内容（见 GetTemplate）。
 	ListManagedCatalog(ctx context.Context, req *ListManagedCatalogRequest, opts ...http.CallOption) (rsp *ListCatalogResponse, err error)
@@ -382,6 +407,23 @@ func (c *TicketCatalogServiceHTTPClientImpl) ListCatalog(ctx context.Context, in
 	return &out, nil
 }
 
+// ListFieldSources ListFieldSources 模板设计器用：平台数据字段可用的数据来源，以及可供资源字段限定的资源类型（编码与名称）。
+func (c *TicketCatalogServiceHTTPClientImpl) ListFieldSources(ctx context.Context, in *ListFieldSourcesRequest, opts ...http.CallOption) (*ListFieldSourcesResponse, error) {
+	var out ListFieldSourcesResponse
+	pattern := "/api/v1/ticket/field-source"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationTicketCatalogServiceListFieldSources),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListManagedCatalog ListManagedCatalog 查询完整的服务目录：全部分类及其下的全部模板，含已停用的（管理页用）。
 // 持有本接口权限者才能读取已停用模板的内容（见 GetTemplate）。
 func (c *TicketCatalogServiceHTTPClientImpl) ListManagedCatalog(ctx context.Context, in *ListManagedCatalogRequest, opts ...http.CallOption) (*ListCatalogResponse, error) {
@@ -440,6 +482,7 @@ const OperationTicketServiceAddTicketComment = "/ticket.v1.TicketService/AddTick
 const OperationTicketServiceCreateTicket = "/ticket.v1.TicketService/CreateTicket"
 const OperationTicketServiceGetTicket = "/ticket.v1.TicketService/GetTicket"
 const OperationTicketServiceGetTicketStats = "/ticket.v1.TicketService/GetTicketStats"
+const OperationTicketServiceListFieldOptions = "/ticket.v1.TicketService/ListFieldOptions"
 const OperationTicketServiceListMyTickets = "/ticket.v1.TicketService/ListMyTickets"
 const OperationTicketServiceListTicketComments = "/ticket.v1.TicketService/ListTicketComments"
 const OperationTicketServiceListTickets = "/ticket.v1.TicketService/ListTickets"
@@ -455,6 +498,9 @@ type TicketServiceHTTPServer interface {
 	GetTicket(context.Context, *GetTicketRequest) (*GetTicketResponse, error)
 	// GetTicketStats GetTicketStats 工单统计：数量与状态分布、每日趋势、各服务的工单量、平均处理时长、SLA 达成率、满意度。
 	GetTicketStats(context.Context, *GetTicketStatsRequest) (*GetTicketStatsResponse, error)
+	// ListFieldOptions ListFieldOptions 平台数据字段（type = ref）的候选项：提单时按模板的字段定义，处理人改表单时按工单上的表单
+	// 快照。候选项只带标识、名称与一行说明；能选什么由字段的可选范围决定。
+	ListFieldOptions(context.Context, *ListFieldOptionsRequest) (*ListFieldOptionsResponse, error)
 	// ListMyTickets ListMyTickets 分页查询我提交的工单。
 	ListMyTickets(context.Context, *ListMyTicketsRequest) (*ListTicketsResponse, error)
 	// ListTicketComments ListTicketComments 查询工单评论（时间升序，最多 500 条）。
@@ -477,6 +523,7 @@ func RegisterTicketServiceHTTPServer(s *http.Server, srv TicketServiceHTTPServer
 	r.Handle("GET", "/api/v1/ticket/order/{id}/comment", _TicketService_ListTicketComments0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/ticket/order/{id}/comment", _TicketService_AddTicketComment0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/ticket/order/{id}/form", _TicketService_UpdateTicketForm0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/ticket/field-option", _TicketService_ListFieldOptions0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/ticket/order/{id}/rating", _TicketService_RateTicket0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/ticket/stats", _TicketService_GetTicketStats0_HTTP_Handler(srv))
 }
@@ -626,6 +673,25 @@ func _TicketService_UpdateTicketForm0_HTTP_Handler(srv TicketServiceHTTPServer) 
 	}
 }
 
+func _TicketService_ListFieldOptions0_HTTP_Handler(srv TicketServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListFieldOptionsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationTicketServiceListFieldOptions)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListFieldOptions(ctx, req.(*ListFieldOptionsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListFieldOptionsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _TicketService_RateTicket0_HTTP_Handler(srv TicketServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in RateTicketRequest
@@ -676,6 +742,9 @@ type TicketServiceHTTPClient interface {
 	GetTicket(ctx context.Context, req *GetTicketRequest, opts ...http.CallOption) (rsp *GetTicketResponse, err error)
 	// GetTicketStats GetTicketStats 工单统计：数量与状态分布、每日趋势、各服务的工单量、平均处理时长、SLA 达成率、满意度。
 	GetTicketStats(ctx context.Context, req *GetTicketStatsRequest, opts ...http.CallOption) (rsp *GetTicketStatsResponse, err error)
+	// ListFieldOptions ListFieldOptions 平台数据字段（type = ref）的候选项：提单时按模板的字段定义，处理人改表单时按工单上的表单
+	// 快照。候选项只带标识、名称与一行说明；能选什么由字段的可选范围决定。
+	ListFieldOptions(ctx context.Context, req *ListFieldOptionsRequest, opts ...http.CallOption) (rsp *ListFieldOptionsResponse, err error)
 	// ListMyTickets ListMyTickets 分页查询我提交的工单。
 	ListMyTickets(ctx context.Context, req *ListMyTicketsRequest, opts ...http.CallOption) (rsp *ListTicketsResponse, err error)
 	// ListTicketComments ListTicketComments 查询工单评论（时间升序，最多 500 条）。
@@ -758,6 +827,24 @@ func (c *TicketServiceHTTPClientImpl) GetTicketStats(ctx context.Context, in *Ge
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationTicketServiceGetTicketStats),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListFieldOptions ListFieldOptions 平台数据字段（type = ref）的候选项：提单时按模板的字段定义，处理人改表单时按工单上的表单
+// 快照。候选项只带标识、名称与一行说明；能选什么由字段的可选范围决定。
+func (c *TicketServiceHTTPClientImpl) ListFieldOptions(ctx context.Context, in *ListFieldOptionsRequest, opts ...http.CallOption) (*ListFieldOptionsResponse, error) {
+	var out ListFieldOptionsResponse
+	pattern := "/api/v1/ticket/field-option"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationTicketServiceListFieldOptions),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

@@ -20,4 +20,5 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.CommentRepo), new(*commentRepo)),
 	wire.Bind(new(biz.TicketOps), new(*ticketRepo)),
 	wire.Bind(new(biz.TicketInsight), new(*ticketRepo)),
+	wire.Bind(new(biz.ActionStore), new(*ticketRepo)),
 )

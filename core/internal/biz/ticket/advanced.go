@@ -85,6 +85,10 @@ func checkResourceLink(tpl *Template, ids []string) error {
 // prepareRefs 在提单事务之外校验表单里平台数据字段的取值（见 checkRefs）。模板不存在 / 已停用留给事务内
 // 统一报出。
 func (uc *Usecase) prepareRefs(ctx context.Context, p CreateParams) (*refCheck, error) {
+	// 没有表单数据（告警转工单等）或没有登记任何来源：不可能有平台数据字段的取值，省掉这次模板读取。
+	if len(p.Data) == 0 || len(uc.ext.Refs) == 0 {
+		return nil, nil
+	}
 	tpl, err := uc.catalog.GetTemplate(ctx, p.TemplateID)
 	if err != nil {
 		if errors.Is(err, ErrTemplateNotFound) {
@@ -95,7 +99,7 @@ func (uc *Usecase) prepareRefs(ctx context.Context, p CreateParams) (*refCheck, 
 	if tpl.Status != TemplateEnabled || !slices.ContainsFunc(tpl.Form, func(f FormField) bool { return f.Type == formschema.TypeRef }) {
 		return nil, nil
 	}
-	return uc.checkRefs(ctx, p.Creator, tpl.Form, normalizeRefData(tpl.Form, p.Data), nil)
+	return uc.checkRefs(ctx, p.Creator, tpl.Form, normalizeRefData(tpl.Form, p.Data, true), nil)
 }
 
 // refKeep 表单数据里平台数据字段现有的取值（字段码 → 标识）：改表单时它们不重新校验。
@@ -193,7 +197,7 @@ func (uc *Usecase) UpdateForm(ctx context.Context, id, userID string, data map[s
 		return err
 	}
 	// 平台数据字段：新选的对象在事务之外校验（原来就有的不重新校验）；事务内按锁住的数据复核。
-	data = normalizeRefData(t.Form, data)
+	data = normalizeRefData(t.Form, data, false)
 	refs, err := uc.checkRefs(ctx, userID, t.Form, data, refKeep(t.Form, t.Data))
 	if err != nil {
 		return err

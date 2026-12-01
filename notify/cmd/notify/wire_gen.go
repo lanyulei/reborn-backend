@@ -8,6 +8,7 @@ package main
 
 import (
 	"github.com/go-kratos/kratos/v3"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 	"github.com/lanyulei/reborn/backend/notify/internal/data"
@@ -26,7 +27,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeline, notify *conf.Notify, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeline, notify *conf.Notify, plugin *kitconf.Plugin, logger *slog.Logger) (*kratos.App, func(), error) {
 	roles, err := server.NewRoles(pipeline)
 	if err != nil {
 		return nil, nil, err
@@ -70,7 +71,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 	sweeperUsecase := biz.NewSweeperUsecase(aggRepo, configCache, logger)
 	dispatchRepo := data.NewDispatchRepo(dataData)
 	bizDispatchRepo := data.NewDispatchSource(pipeline, dispatchRepo, natsBackbone)
-	channelSender := channel.NewMux()
+	host, cleanup4, err := data.NewPluginHost(plugin, dataData, logger)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	pluginSender := channel.NewPluginSender(host)
+	channelSender := channel.NewMux(pluginSender)
 	renderer := biz.NewRenderer()
 	senderUsecase := biz.NewSenderUsecase(bizDispatchRepo, configCache, rateBucketRepo, channelSender, renderer, logger)
 	dlqRepo := data.NewDlqRepo(dataData)
@@ -82,8 +91,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 	locker := data.NewLocker(dataData)
 	healthRepo := data.NewHealthRepo(dataData)
 	hooks := server.NewHooks(metrics)
-	set, err := worker.NewSet(pipeline, configCache, routerUsecase, sweeperUsecase, senderUsecase, dlqUsecase, maintenanceUsecase, relayUsecase, locker, healthRepo, producerAuth, ingressUsecase, hooks, logger)
+	pluginSyncer := data.NewPluginSyncer(host)
+	set, err := worker.NewSet(pipeline, configCache, routerUsecase, sweeperUsecase, senderUsecase, dlqUsecase, maintenanceUsecase, relayUsecase, locker, healthRepo, producerAuth, ingressUsecase, hooks, logger, plugin, pluginSyncer)
 	if err != nil {
+		cleanup4()
 		cleanup3()
 		cleanup2()
 		cleanup()
@@ -92,6 +103,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 	v2 := server.NewServers(roles, logger, httpServer, set)
 	app := newApp(logger, v2)
 	return app, func() {
+		cleanup4()
 		cleanup3()
 		cleanup2()
 		cleanup()

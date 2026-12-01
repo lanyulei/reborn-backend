@@ -55,6 +55,7 @@ var ProviderSet = wire.NewSet(
 	bizplugin.ProviderSet,
 	NewPluginUsageCheckers,
 	NewCmdbPluginCatalog,
+	NewNotifyPluginCatalog,
 	bizworkflow.ProviderSet,
 	NewWorkflowListeners,
 	NewWorkflowViewers,
@@ -74,10 +75,14 @@ var ProviderSet = wire.NewSet(
 	// 系统 logo / 用户头像：内容经 file 域落在对象存储驱动里（单向依赖 system → file）。
 	wire.Bind(new(bizsystem.SingletonFiles), new(*bizfile.Usecase)),
 	wire.Bind(new(bizticket.Directory), new(*bizsystem.DirectoryUsecase)),
+	// 工单流程通过后自动绑定角色：由 system 域的用户用例追加绑定（幂等，单向依赖 ticket → system）。
+	wire.Bind(new(bizticket.RoleBinder), new(*bizsystem.UserUsecase)),
 	NewTicketSupervisor,
 	NewTicketCatalogManager,
 	NewTicketDeadlines,
 	NewTicketResources,
+	// 工单表单的平台数据字段：候选项与校验由 cmdb / system / k8s / oncall 的只读查询实现（见 ticket_refs.go）。
+	NewTicketRefSources,
 	wire.Bind(new(bizticket.WorkflowForms), new(*bizworkflow.RuntimeUsecase)),
 	// 智能助手工具按用户授权过滤：有效操作集由 system 域 AuthzUsecase 解析；
 	// 操作者展示信息由 system 域 UserUsecase 提供（单向依赖 assistant → system）。
@@ -180,10 +185,56 @@ func NewFileAccessCheckers(tickets *bizticket.FileAccess, knowledge *bizknowledg
 
 // NewPluginUsageCheckers 装配插件引用检查器（每个分组一个）：引用插件名的业务域在此登记自己的
 // 实现——报告哪些插件名仍被业务数据引用、哪些名字被内置实现占用。未登记的分组不做这两项检查。
-func NewPluginUsageCheckers(cmdbProviders bizcmdb.ProviderUsageRepo) []bizplugin.UsageChecker {
+func NewPluginUsageCheckers(cmdbProviders bizcmdb.ProviderUsageRepo, notifyChannels biznotify.PluginUsageRepo) []bizplugin.UsageChecker {
 	return []bizplugin.UsageChecker{
 		cmdbPluginUsage{providers: cmdbProviders},
+		notifyPluginUsage{channels: notifyChannels},
 	}
+}
+
+// notifyPluginUsage notify 分组的引用检查器：插件渠道的配置里记着插件名。
+type notifyPluginUsage struct {
+	channels biznotify.PluginUsageRepo
+}
+
+// Group implements bizplugin.UsageChecker.
+func (notifyPluginUsage) Group() string { return pluginhost.GroupNotify }
+
+// Reserved implements bizplugin.UsageChecker：插件不能与渠道类型字面量重名（内置渠道类型与 plugin 本身）。
+func (notifyPluginUsage) Reserved(name string) bool { return biznotify.ReservedPluginName(name) }
+
+// InUse implements bizplugin.UsageChecker：仍被未删除渠道引用的插件名。
+func (u notifyPluginUsage) InUse(ctx context.Context, names []string) ([]string, error) {
+	return u.channels.PluginsInUse(ctx, names)
+}
+
+// notifyPluginCatalog 以插件登记域实现 biznotify.PluginCatalog（单向依赖 notify → plugin 的只读查询）。
+type notifyPluginCatalog struct {
+	bundles *bizplugin.BundleUsecase
+}
+
+// NewNotifyPluginCatalog 渠道校验「是不是已登记的渠道插件」、列出可用的渠道插件时用。
+func NewNotifyPluginCatalog(bundles *bizplugin.BundleUsecase) biznotify.PluginCatalog {
+	return notifyPluginCatalog{bundles: bundles}
+}
+
+// ChannelPluginRegistered implements biznotify.PluginCatalog.
+func (c notifyPluginCatalog) ChannelPluginRegistered(ctx context.Context, name string) (bool, error) {
+	item, err := c.bundles.FindItem(ctx, pluginhost.GroupNotify, name)
+	return item != nil, err
+}
+
+// ChannelPlugins implements biznotify.PluginCatalog：notify 分组下已登记的全部插件（按插件名升序）。
+func (c notifyPluginCatalog) ChannelPlugins(ctx context.Context) ([]biznotify.ChannelPlugin, error) {
+	items, err := c.bundles.ListItems(ctx, pluginhost.GroupNotify)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]biznotify.ChannelPlugin, 0, len(items))
+	for _, item := range items {
+		out = append(out, biznotify.ChannelPlugin{Name: item.Name, Title: item.Title, Enabled: item.BundleEnabled})
+	}
+	return out, nil
 }
 
 // cmdbPluginUsage cmdb 分组的引用检查器：采集源的 provider 就是插件名。

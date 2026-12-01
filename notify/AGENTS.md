@@ -378,3 +378,56 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 - Msg-Id 带代际；去重窗口 ≤ AckWait；超期回拨阈值 ≥ 2×AckWait。
 - 新骨干实现只能替换 `biz.EventSource` / `biz.DispatchRepo` / `biz.Relayer` 三个接口，不改 router/sender 用例。
 
+
+## 14. 插件（kit/plugin + kit/pluginhost）接入契约
+
+本机插件：把可替换的出站适配器（采集器、通知渠道）放进独立的子进程，宿主服务经本机 unix socket 调用。
+通用设施在 `kit/plugin`（进程隔离、限额、热替换）、`kit/pluginhost`（登记表对接、自动发现、清单与签名核对）、
+`kit/cmd/pluginctl`（发布工具）；管理面在 core 的 `plugin` 域。发布与运维约定见 `kit/README.md`。
+
+### 14.1 什么可以做成插件
+
+- 只有「纯出站 I/O、失败时宿主已有重试 / 降级兜底」的适配器接缝可以：目前是资源采集器（`cmdb` 分组）与
+  通知渠道（`notify` 分组）。
+- 禁止做成插件：鉴权 / 权限 / 会话、事务与状态流转（工作流、工单、事件）、管道的路由 / 聚合 / 去重 / 死信、
+  租约与选主。插件调用**不得出现在数据库事务内或持锁期间**。
+- 内置实现留在宿主进程里，插件只做增量：加入插件路径的改动不得改变任何内置实现的行为、存储格式与接口形状。
+- 插件没有沙箱（与宿主同一系统用户）：只接入自研或受信的插件；安全靠「强制签名 + cgroup + 部署隔离」，
+  不靠对插件代码的信任之外的任何假设。
+
+### 14.2 分层
+
+- 插件宿主（`pluginhost.Host`、`plugin.Manager`）只出现在 **data 层与 cmd 装配**；biz 只定义窄接口
+  （如 `PluginProvider` / `ChannelSender` / `PluginSyncer`），由 data 实现。`kit/pluginhost/contract.go` 与各域的
+  `kit/*contract/plugin.go` 不依赖驱动，biz 可用。
+- 宿主装配走 wire；未启用插件运行时（`plugin.enabled: false`）时接口值为 nil 或适配器报「本实例做不了」，
+  **缺省关闭且关闭时行为与接入前完全一致**。
+- 登记信息（版本、文件、摘要、签名、插件清单）只来自宿主发现的文件（`RegisterDiscovery`），任何接口不得
+  接受手工录入；宿主对登记表只读，只写自己的心跳、发现结果与实例状态。
+
+### 14.3 新增一个分组要改的地方（缺一不可）
+
+1. `kit/pluginhost/contract.go` 的分组清单 + 迁移里 `ck_plugin_bundle_group`（新迁移）+ 给该服务的数据库角色授权。
+2. `kit/<域>contract/plugin.go`：调用契约（方法名、请求 / 响应结构、上限），附契约测试。
+3. 宿主服务：`kitconf.Plugin` 配置段、`pluginhost.NewFromConf`（给出本分组的缺省上限）、比对循环（随执行
+   该工作的角色启动）、data 层适配器、`configs/config.yaml` 里带注释的示例。
+4. core：引用插件名的业务域实现 `bizplugin.UsageChecker`（保留名、仍被引用的插件名），在
+   `core/internal/biz/biz.go` 的 `NewPluginUsageCheckers` 登记；业务数据引用插件名的写入路径要在同一事务里
+   对 `plugin_item` 加共享锁复核（与删除插件互斥）。
+5. 一个可编译的示例插件（`<服务>/examples/`）与端到端测试（测试二进制自身充当插件，走真实进程）。
+
+### 14.4 宿主侧必须遵守
+
+- 每次调用带超时；调用超时要短于调用方自己的时限（否则卡死的插件永远不会被判定并重启）。
+- 凭据只随调用传入并用 `plugin.WithSecrets` 声明；插件拿不到 DSN、主密钥、JWT 密钥。
+- 插件的输出一律当作不可信：结构、大小、取值范围逐项校验，任何一项不合格整次操作按失败处理。
+- 多实例：各实例的插件可以不同。领取工作前先判断本实例做不做得了（采集任务按 `ClaimScope` 过滤；通知任务
+  由适配器报 `ErrChannelNotReady` 放回、不计尝试、不计入熔断），不得把「本实例没有这个插件」记成业务失败。
+- 插件操作必须幂等或可重入：进程崩溃后在途调用会重来。
+
+### 14.5 测试与评审
+
+- 第 10 节的清单之外，涉及插件的改动另须：`kit/plugin`、`kit/pluginhost` 在 Linux + cgroup 下跑一遍
+  （macOS 上是降级的采样隔离）；端到端测试覆盖「未加载 / 停用 / 崩溃后恢复 / 不合规输出」四种情形；
+  回归确认内置实现的既有测试未改且通过。
+- 评审时逐项确认 14.1 的「禁止」与 14.2 的「缺省关闭」。

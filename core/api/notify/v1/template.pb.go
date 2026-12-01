@@ -35,7 +35,7 @@ type NotifyTemplate struct {
 	BizId string `protobuf:"bytes,2,opt,name=biz_id,json=bizId,proto3" json:"biz_id,omitempty"`
 	// event_type 事件类型精确匹配或 '*' 通配。
 	EventType string `protobuf:"bytes,3,opt,name=event_type,json=eventType,proto3" json:"event_type,omitempty"`
-	// channel_type 渠道类型（email/webhook/dingtalk/wecom/feishu）或 '*' 通配。
+	// channel_type 渠道类型（email/webhook/dingtalk/wecom/feishu/plugin）或 '*' 通配。
 	ChannelType string `protobuf:"bytes,4,opt,name=channel_type,json=channelType,proto3" json:"channel_type,omitempty"`
 	// subject 标题模板（邮件主题/机器人标题）。
 	Subject string `protobuf:"bytes,5,opt,name=subject,proto3" json:"subject,omitempty"`
@@ -1017,12 +1017,12 @@ const file_notify_v1_template_proto_rawDesc = "" +
 	"\vupdate_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12\x16\n" +
-	"\x06format\x18\v \x01(\tR\x06format\"\xc2\x03\n" +
+	"\x06format\x18\v \x01(\tR\x06format\"\xc9\x03\n" +
 	"\x15CreateTemplateRequest\x129\n" +
 	"\x06biz_id\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x10\x01\x18@2\x12^[a-z0-9_-]{1,64}$H\x00R\x05bizId\x88\x01\x01\x12L\n" +
 	"\n" +
-	"event_type\x18\x02 \x01(\tB-\xbaH*r(\x10\x01\x18\x80\x012!^(\\*|[a-z0-9][a-z0-9._-]{0,127})$R\teventType\x12X\n" +
-	"\fchannel_type\x18\x03 \x01(\tB5\xbaH2r0\x10\x01\x18 2*^(\\*|email|webhook|dingtalk|wecom|feishu)$R\vchannelType\x12$\n" +
+	"event_type\x18\x02 \x01(\tB-\xbaH*r(\x10\x01\x18\x80\x012!^(\\*|[a-z0-9][a-z0-9._-]{0,127})$R\teventType\x12_\n" +
+	"\fchannel_type\x18\x03 \x01(\tB<\xbaH9r7\x10\x01\x18 21^(\\*|email|webhook|dingtalk|wecom|feishu|plugin)$R\vchannelType\x12$\n" +
 	"\asubject\x18\x04 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\asubject\x12\x1f\n" +
 	"\x04body\x18\x05 \x01(\tB\v\xbaH\br\x06\x10\x01\x18\x80\x80\x02R\x04body\x12\x1d\n" +
@@ -1033,12 +1033,12 @@ const file_notify_v1_template_proto_rawDesc = "" +
 	"\b_enabledB\t\n" +
 	"\a_format\"O\n" +
 	"\x16CreateTemplateResponse\x125\n" +
-	"\btemplate\x18\x01 \x01(\v2\x19.notify.v1.NotifyTemplateR\btemplate\"\xba\x05\n" +
+	"\btemplate\x18\x01 \x01(\v2\x19.notify.v1.NotifyTemplateR\btemplate\"\xc1\x05\n" +
 	"\x15UpdateTemplateRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12Q\n" +
 	"\n" +
-	"event_type\x18\x02 \x01(\tB-\xbaH*r(\x10\x01\x18\x80\x012!^(\\*|[a-z0-9][a-z0-9._-]{0,127})$H\x00R\teventType\x88\x01\x01\x12]\n" +
-	"\fchannel_type\x18\x03 \x01(\tB5\xbaH2r0\x10\x01\x18 2*^(\\*|email|webhook|dingtalk|wecom|feishu)$H\x01R\vchannelType\x88\x01\x01\x12)\n" +
+	"event_type\x18\x02 \x01(\tB-\xbaH*r(\x10\x01\x18\x80\x012!^(\\*|[a-z0-9][a-z0-9._-]{0,127})$H\x00R\teventType\x88\x01\x01\x12d\n" +
+	"\fchannel_type\x18\x03 \x01(\tB<\xbaH9r7\x10\x01\x18 21^(\\*|email|webhook|dingtalk|wecom|feishu|plugin)$H\x01R\vchannelType\x88\x01\x01\x12)\n" +
 	"\asubject\x18\x04 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xff\x01H\x02R\asubject\x88\x01\x01\x12$\n" +
 	"\x04body\x18\x05 \x01(\tB\v\xbaH\br\x06\x10\x01\x18\x80\x80\x02H\x03R\x04body\x88\x01\x01\x12\x1d\n" +
@@ -1061,14 +1061,14 @@ const file_notify_v1_template_proto_rawDesc = "" +
 	"\x12GetTemplateRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"L\n" +
 	"\x13GetTemplateResponse\x125\n" +
-	"\btemplate\x18\x01 \x01(\v2\x19.notify.v1.NotifyTemplateR\btemplate\"\xce\x03\n" +
+	"\btemplate\x18\x01 \x01(\v2\x19.notify.v1.NotifyTemplateR\btemplate\"\xd5\x03\n" +
 	"\x14ListTemplatesRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +
 	"\akeyword\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01\x12Q\n" +
 	"\n" +
-	"event_type\x18\x04 \x01(\tB-\xbaH*r(\x10\x01\x18\x80\x012!^(\\*|[a-z0-9][a-z0-9._-]{0,127})$H\x01R\teventType\x88\x01\x01\x12]\n" +
-	"\fchannel_type\x18\x05 \x01(\tB5\xbaH2r0\x10\x01\x18 2*^(\\*|email|webhook|dingtalk|wecom|feishu)$H\x02R\vchannelType\x88\x01\x01\x12\x1d\n" +
+	"event_type\x18\x04 \x01(\tB-\xbaH*r(\x10\x01\x18\x80\x012!^(\\*|[a-z0-9][a-z0-9._-]{0,127})$H\x01R\teventType\x88\x01\x01\x12d\n" +
+	"\fchannel_type\x18\x05 \x01(\tB<\xbaH9r7\x10\x01\x18 21^(\\*|email|webhook|dingtalk|wecom|feishu|plugin)$H\x02R\vchannelType\x88\x01\x01\x12\x1d\n" +
 	"\aenabled\x18\x06 \x01(\bH\x03R\aenabled\x88\x01\x01\x125\n" +
 	"\x06biz_id\x18\a \x01(\tB\x19\xbaH\x16r\x142\x12^[a-z0-9_-]{1,64}$H\x04R\x05bizId\x88\x01\x01B\n" +
 	"\n" +

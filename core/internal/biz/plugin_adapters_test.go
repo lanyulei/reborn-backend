@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
+	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
@@ -29,6 +31,28 @@ func (p providerUsageStub) ProvidersInUse(_ context.Context, providers []string)
 	return out, nil
 }
 
+// channelPluginUsageStub 通知渠道对插件的引用情况桩。
+type channelPluginUsageStub struct{ inUse []string }
+
+func (c channelPluginUsageStub) PluginsInUse(_ context.Context, names []string) ([]string, error) {
+	var out []string
+	for _, name := range names {
+		if slices.Contains(c.inUse, name) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+func notifyBundle(name string, items ...string) *bizplugin.Bundle {
+	digest := sha256.Sum256([]byte("notify/" + name))
+	b := &bizplugin.Bundle{Group: pluginhost.GroupNotify, Name: name, Version: "1", FileName: name, SHA256: hex.EncodeToString(digest[:]), Enabled: true}
+	for _, item := range items {
+		b.Items = append(b.Items, bizplugin.Item{Name: item})
+	}
+	return b
+}
+
 func cmdbBundle(name string, items ...string) *bizplugin.Bundle {
 	digest := sha256.Sum256([]byte(name)) // 同一摘要只能登记在一个插件包下
 	b := &bizplugin.Bundle{Group: pluginhost.GroupCMDB, Name: name, Version: "1", FileName: name, SHA256: hex.EncodeToString(digest[:]), Enabled: true}
@@ -43,8 +67,8 @@ func cmdbBundle(name string, items ...string) *bizplugin.Bundle {
 func TestPluginAndCmdbWiring(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	checkers := NewPluginUsageCheckers(providerUsageStub{inUse: []string{"huawei_ecs"}})
-	if len(checkers) != 1 || checkers[0].Group() != pluginhost.GroupCMDB {
+	checkers := NewPluginUsageCheckers(providerUsageStub{inUse: []string{"huawei_ecs"}}, channelPluginUsageStub{})
+	if len(checkers) != 2 || checkers[0].Group() != pluginhost.GroupCMDB || checkers[1].Group() != pluginhost.GroupNotify {
 		t.Fatalf("checkers = %+v", checkers)
 	}
 	uc := bizplugin.NewBundleUsecase(testfake.NewPluginStore(), checkers)
@@ -108,5 +132,72 @@ func TestPluginAndCmdbWiring(t *testing.T) {
 	}
 	if c := collectors[1]; c.Name != "ucloud_host" || c.Title != "UCloud 主机" || c.Enabled || len(c.Models) != 1 || c.Models[0] != cmdbcontract.ModelCloudHost {
 		t.Errorf("Collectors()[1] = %+v", c)
+	}
+}
+
+// 插件登记域与通知域之间的两条接线：渠道插件不能叫渠道类型的名字、仍被渠道引用的插件删不掉；
+// 渠道校验插件名时只认 notify 分组的插件。
+func TestPluginAndNotifyWiring(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	// cmdb 的引用桩故意报告同名引用：分组之间互不相干。
+	checkers := NewPluginUsageCheckers(providerUsageStub{inUse: []string{"idle_sms"}}, channelPluginUsageStub{inUse: []string{"sms_acme"}})
+	uc := bizplugin.NewBundleUsecase(testfake.NewPluginStore(), checkers)
+
+	for _, reserved := range []string{"email", "webhook", "dingtalk", "wecom", "feishu", "plugin"} {
+		if _, err := uc.Create(ctx, notifyBundle("clash_"+reserved, reserved)); !errors.Is(err, bizplugin.ErrBundleInvalid) {
+			t.Errorf("notify plugin named after channel type %s: %v", reserved, err)
+		}
+	}
+	// 这些名字只在 notify 分组保留：cmdb 分组不受这条约束。
+	if _, err := uc.Create(ctx, cmdbBundle("cmdb_webhook_pack", "webhook")); err != nil {
+		t.Fatalf("cmdb plugin named webhook: %v", err)
+	}
+
+	used, err := uc.Create(ctx, notifyBundle("acme_pack", "sms_acme", "voice_acme"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idle, err := uc.Create(ctx, notifyBundle("idle_pack", "idle_sms"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := uc.Delete(ctx, used.ID); !errors.Is(err, bizplugin.ErrBundleInUse) || !strings.Contains(err.Error(), "sms_acme") {
+		t.Fatalf("delete a bundle referenced by channels: %v", err)
+	}
+	// 升级时去掉仍被引用的插件同样拒绝；只去掉没被引用的可以。
+	keepUnused := []bizplugin.Item{{Name: "voice_acme"}}
+	if _, err := uc.Update(ctx, used.ID, bizplugin.BundleUpdate{Items: &keepUnused}); !errors.Is(err, bizplugin.ErrBundleInUse) {
+		t.Fatalf("drop a referenced plugin from its bundle: %v", err)
+	}
+	keepUsed := []bizplugin.Item{{Name: "sms_acme"}}
+	if _, err := uc.Update(ctx, used.ID, bizplugin.BundleUpdate{Items: &keepUsed}); err != nil {
+		t.Fatalf("drop an unreferenced plugin from its bundle: %v", err)
+	}
+	if err := uc.Delete(ctx, idle.ID); err != nil {
+		t.Fatalf("delete an unreferenced bundle: %v", err)
+	}
+
+	catalog := NewNotifyPluginCatalog(uc)
+	for name, want := range map[string]bool{"sms_acme": true, "voice_acme": false, "idle_sms": false, "webhook": false, "nope": false} {
+		if got, err := catalog.ChannelPluginRegistered(ctx, name); err != nil || got != want {
+			t.Errorf("ChannelPluginRegistered(%s) = %v, %v; want %v", name, got, err, want)
+		}
+	}
+
+	// 可用的渠道插件：只列 notify 分组，按插件名升序；所属包停用 → Enabled = false。
+	disabled := notifyBundle("call_pack", "call_acme")
+	disabled.Enabled = false
+	disabled.Items[0].Title = "ACME 电话"
+	if _, err := uc.Create(ctx, disabled); err != nil {
+		t.Fatal(err)
+	}
+	plugins, err := catalog.ChannelPlugins(ctx)
+	if err != nil || len(plugins) != 2 {
+		t.Fatalf("ChannelPlugins() = %+v, %v; want 2 notify plugins", plugins, err)
+	}
+	if plugins[0] != (biznotify.ChannelPlugin{Name: "call_acme", Title: "ACME 电话"}) || plugins[1] != (biznotify.ChannelPlugin{Name: "sms_acme", Enabled: true}) {
+		t.Errorf("ChannelPlugins() = %+v", plugins)
 	}
 }

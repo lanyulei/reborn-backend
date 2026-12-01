@@ -139,3 +139,23 @@ func (r *directoryRepo) ListDeptChainLeaders(ctx context.Context, deptID string)
 	}
 	return chain, nil
 }
+
+// ListDeptMemberIDs implements biz.DirectoryRepo：成员关系在 system_user_dept（一个人可以属于多个部门）；
+// 含下级时按物化路径前缀取整棵子树。只算未删除部门里的可用用户。
+func (r *directoryRepo) ListDeptMemberIDs(ctx context.Context, deptID string, includeSub bool, limit int) ([]string, error) {
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
+		`SELECT DISTINCT ud.user_id::text FROM system_user_dept ud
+		 JOIN system_dept d ON d.id = ud.dept_id AND d.delete_time IS NULL
+		 JOIN "system_user" u ON u.id = ud.user_id AND u.status = $2 AND u.delete_time IS NULL
+		 WHERE ud.dept_id = $1::uuid
+		    OR ($3 AND d.path LIKE (SELECT path FROM system_dept WHERE id = $1::uuid AND delete_time IS NULL) || '%')
+		 ORDER BY 1 LIMIT $4`, deptID, biz.StatusEnabled, includeSub, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list dept members: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("scan dept member: %w", err)
+	}
+	return ids, nil
+}

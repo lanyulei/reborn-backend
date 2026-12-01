@@ -10,6 +10,7 @@ import (
 	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
 	incidentservice "github.com/lanyulei/reborn/backend/core/internal/service/incident"
 
+	corebiz "github.com/lanyulei/reborn/backend/core/internal/biz"
 	bizassistant "github.com/lanyulei/reborn/backend/core/internal/biz/assistant"
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
@@ -112,7 +113,9 @@ func newTestServices(t *testing.T) testServices {
 		t.Fatalf("testfake.NewFileUsecase() error = %v", err)
 	}
 	authzUC := biz.NewAuthzUsecase(store, store, store, authorizer)
-	channelUC := biznotify.NewChannelUsecase(store, store, store).WithTestEventCooldown(0)
+	// 插件登记：独立的内存仓储，未登记引用检查器；通知渠道经它校验渠道插件（与生产装配同一个适配器）。
+	pluginBundleUC := bizplugin.NewBundleUsecase(pluginStore, nil)
+	channelUC := biznotify.NewPluginChannelUsecase(store, store, store, corebiz.NewNotifyPluginCatalog(pluginBundleUC)).WithTestEventCooldown(0)
 	// 智能助手：脚本模型桩 + 真实 HTTP 回环（地址在 httptest 启动后注入），
 	// 工具调用真实经过 auth/authz 中间件链。
 	chatModel := testfake.NewChatModel()
@@ -172,9 +175,8 @@ func newTestServices(t *testing.T) testServices {
 			biznotify.NewDeliveryLogUsecase(store), channelUC, authzUC),
 		deadLetter: notifyservice.NewNotifyDeadLetterService(
 			biznotify.NewDeadLetterUsecase(store), channelUC, authzUC),
-		store: store, // 事件/任务/明细/死信等运行数据用例经 Seed* 预置
-		// 插件登记：独立的内存仓储，未登记引用检查器。
-		pluginBundle: pluginservice.NewPluginBundleService(bizplugin.NewBundleUsecase(pluginStore, nil)),
+		store:        store, // 事件/任务/明细/死信等运行数据用例经 Seed* 预置
+		pluginBundle: pluginservice.NewPluginBundleService(pluginBundleUC),
 		pluginStore:  pluginStore,
 		authz:        authzUC,
 		signer:       signer,

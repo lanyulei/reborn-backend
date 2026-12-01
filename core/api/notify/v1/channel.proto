@@ -12,7 +12,7 @@ import "system/v1/annotations.proto";
 option go_package = "github.com/lanyulei/reborn/backend/core/api/notify/v1;v1";
 
 // NotifyChannelService 通知渠道管理服务：一行渠道 = 一个可独立发送/限流/启停的
-// 端点实例（邮件服务器 / webhook 目标 / 群机器人），type 只决定管道侧适配器；
+// 端点实例（邮件服务器 / webhook 目标 / 群机器人 / 渠道插件），type 只决定管道侧适配器；
 // 多套邮件、多个 webhook 即多行记录。secret 只写不读：任何响应恒不返回。
 service NotifyChannelService {
   // CreateChannel 创建渠道；type 与 config 结构必须匹配，email/群机器人必须
@@ -76,6 +76,14 @@ service NotifyChannelService {
     };
     option (system.v1.title) = "查询渠道健康";
   }
+  // ListChannelPlugins 查询可用的渠道插件：登记在「插件管理」notify 分组下的全部插件（按插件名升序），
+  // 新建 type=PLUGIN 的渠道时从中选择。不分页。
+  rpc ListChannelPlugins(ListChannelPluginsRequest) returns (ListChannelPluginsResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/notify/channel-plugin"
+    };
+    option (system.v1.title) = "查询可用的渠道插件";
+  }
 }
 
 // NotifyChannelType 渠道类型，决定管道侧适配器与 config 结构。
@@ -92,6 +100,9 @@ enum NotifyChannelType {
   NOTIFY_CHANNEL_TYPE_WECOM = 4;
   // NOTIFY_CHANNEL_TYPE_FEISHU 飞书群机器人。
   NOTIFY_CHANNEL_TYPE_FEISHU = 5;
+  // NOTIFY_CHANNEL_TYPE_PLUGIN 渠道插件：由登记在「插件管理」notify 分组下的插件发送，
+  // 具体是哪个插件记在配置里（PluginChannelConfig.plugin）。
+  NOTIFY_CHANNEL_TYPE_PLUGIN = 6;
 }
 
 // NotifyRateLimit 令牌桶限流参数；qps=0 表示不限（适配器层仍受通道默认配额约束，
@@ -176,6 +187,16 @@ message RobotChannelConfig {
   optional string card_button = 3 [(buf.validate.field).string.max_len = 32];
 }
 
+// PluginChannelConfig 渠道插件配置（type=PLUGIN）。secret 与 sign_secret 对这一类型都是可选的，
+// 配置了的话每次发送都原样交给插件（含义由插件自己定义，例如访问令牌 / 签名密钥）。
+message PluginChannelConfig {
+  // plugin 插件名：必须是登记在「插件管理」notify 分组下的插件；创建后不可改（换插件须新建渠道）。
+  string plugin = 1 [(buf.validate.field).string = {pattern: "^[a-z][a-z0-9_]{0,63}$"}];
+  // config 插件自己定义的渠道配置（JSON 对象，≤64KB；不含凭据——凭据走 secret / sign_secret）。
+  // 未提供按空对象处理。
+  google.protobuf.Struct config = 2;
+}
+
 // NotifyChannel 渠道实体（出参；secret 永不返回）。
 message NotifyChannel {
   // id 渠道唯一标识（UUIDv7）。
@@ -194,6 +215,8 @@ message NotifyChannel {
     WebhookChannelConfig webhook = 6;
     // robot 群机器人配置（type=DINGTALK/WECOM/FEISHU 时返回）。
     RobotChannelConfig robot = 7;
+    // plugin 渠道插件配置（type=PLUGIN 时返回）。
+    PluginChannelConfig plugin = 12;
   }
   // rate_limit 令牌桶限流参数。
   NotifyRateLimit rate_limit = 8;
@@ -209,8 +232,8 @@ message NotifyChannel {
 message CreateChannelRequest {
   option (buf.validate.message).cel = {
     id: "notify.channel.create.detail"
-    message: "exactly one channel config (email/webhook/robot) is required"
-    expression: "has(this.email) || has(this.webhook) || has(this.robot)"
+    message: "exactly one channel config (email/webhook/robot/plugin) is required"
+    expression: "has(this.email) || has(this.webhook) || has(this.robot) || has(this.plugin)"
   };
 
   // biz_id 业务租户标识，可选；未指定默认 default。
@@ -221,7 +244,7 @@ message CreateChannelRequest {
   }];
   // type 渠道类型，创建后不可改。
   NotifyChannelType type = 2 [(buf.validate.field).enum = {
-    in: [1, 2, 3, 4, 5]
+    in: [1, 2, 3, 4, 5, 6]
   }];
   // name 渠道展示名，1-128 位。
   string name = 3 [(buf.validate.field).string = {
@@ -236,19 +259,21 @@ message CreateChannelRequest {
     WebhookChannelConfig webhook = 5;
     // robot 群机器人配置。
     RobotChannelConfig robot = 6;
+    // plugin 渠道插件配置。
+    PluginChannelConfig plugin = 11;
   }
   // rate_limit 令牌桶限流，可选；未指定默认不限（qps=0/burst=0）。
   optional NotifyRateLimit rate_limit = 7;
   // enabled 初始启用状态，可选；未指定默认启用。
   optional bool enabled = 8;
   // secret 渠道凭据明文（仅入参，AES-256-GCM 加密落库，任何响应不返回）；
-  // email/群机器人必传，webhook 可选；1-512 位。
+  // email/群机器人必传，webhook / 渠道插件可选；1-512 位。
   optional string secret = 9 [(buf.validate.field).string = {
     min_len: 1
     max_len: 512
   }];
   // sign_secret 机器人签名密钥（钉钉加签 / 飞书签名校验），可选、只写不读；
-  // 仅 dingtalk/feishu 类型接受。
+  // 仅 dingtalk/feishu/渠道插件类型接受。
   optional string sign_secret = 10 [(buf.validate.field).string = {
     min_len: 1
     max_len: 512
@@ -267,7 +292,7 @@ message UpdateChannelRequest {
   option (buf.validate.message).cel = {
     id: "notify.channel.update.non_empty"
     message: "at least one updatable field must be provided"
-    expression: "has(this.name) || has(this.email) || has(this.webhook) || has(this.robot) || has(this.rate_limit) || has(this.enabled) || has(this.secret) || has(this.sign_secret)"
+    expression: "has(this.name) || has(this.email) || has(this.webhook) || has(this.robot) || has(this.plugin) || has(this.rate_limit) || has(this.enabled) || has(this.secret) || has(this.sign_secret)"
   };
 
   // id 渠道唯一标识，取自路径参数。
@@ -285,6 +310,8 @@ message UpdateChannelRequest {
     WebhookChannelConfig webhook = 4;
     // robot 群机器人配置。
     RobotChannelConfig robot = 5;
+    // plugin 渠道插件配置（plugin 插件名不可改，config 整体替换）。
+    PluginChannelConfig plugin = 10;
   }
   // rate_limit 新令牌桶限流参数。
   optional NotifyRateLimit rate_limit = 6;
@@ -339,7 +366,7 @@ message ListChannelsRequest {
   optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
   // type 渠道类型过滤，可选。
   optional NotifyChannelType type = 4 [(buf.validate.field).enum = {
-    in: [1, 2, 3, 4, 5]
+    in: [1, 2, 3, 4, 5, 6]
   }];
   // enabled 启用状态过滤，可选。
   optional bool enabled = 5;
@@ -427,4 +454,23 @@ message NotifyChannelHealth {
 message ListChannelHealthResponse {
   // items 健康行（无发送记录的渠道无条目）。
   repeated NotifyChannelHealth items = 1;
+}
+
+// ListChannelPluginsRequest 查询可用渠道插件请求。
+message ListChannelPluginsRequest {}
+
+// NotifyChannelPlugin 一个可用的渠道插件（「插件管理」notify 分组下的一个登记项）。
+message NotifyChannelPlugin {
+  // name 插件名：type=PLUGIN 的渠道的 plugin 取它。
+  string name = 1;
+  // title 展示名（登记时填写；可空）。
+  string title = 2;
+  // enabled 所属插件包是否启用；停用时渠道仍可创建，但发送会失败。
+  bool enabled = 3;
+}
+
+// ListChannelPluginsResponse 查询可用渠道插件响应。
+message ListChannelPluginsResponse {
+  // items 可用的渠道插件，按插件名升序。
+  repeated NotifyChannelPlugin items = 1;
 }

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -158,6 +159,16 @@ func decodeChannelConfig(ch *biz.Channel, raw []byte) error {
 	case biz.ChannelTypeDingtalk, biz.ChannelTypeWecom, biz.ChannelTypeFeishu:
 		ch.Robot = &biz.RobotConfig{}
 		return dec(ch.Robot)
+	case biz.ChannelTypePlugin:
+		cfg := &biz.PluginChannelConfig{}
+		if err := dec(cfg); err != nil {
+			return err
+		}
+		if cfg.Plugin == "" {
+			return errors.New("plugin channel config has no plugin name")
+		}
+		ch.Plugin = cfg
+		return nil
 	default:
 		return fmt.Errorf("unknown channel type %q", ch.Type)
 	}

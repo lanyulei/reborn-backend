@@ -25,6 +25,8 @@ const (
 	SourceCluster = "k8s_cluster"
 	// SourceSchedule 值班表。
 	SourceSchedule = "oncall_schedule"
+	// SourceJobTemplate 作业中心的作业模板。
+	SourceJobTemplate = "job_template"
 )
 
 // 可选范围（FormField.RefScope）。
@@ -40,6 +42,8 @@ const (
 	maxRefItems = 20
 	// maxRefModels 资源字段限定的资源类型个数上限。
 	maxRefModels = 20
+	// maxRefLimit 角色字段限定的可选角色个数上限。
+	maxRefLimit = 50
 	// maxRefOptions 一次返回的候选项上限。
 	maxRefOptions = 50
 	// maxRefLabel 名称快照的长度上限（字符）。
@@ -80,6 +84,12 @@ type RefSource interface {
 	Resolve(ctx context.Context, userID string, f *FormField, ids []string) ([]RefOption, error)
 }
 
+// RefItemLister 来源的可选能力：全部可选的对象（模板设计器里限定可选范围用，只有标识与名称）。目前只有
+// 角色来源提供。
+type RefItemLister interface {
+	Items(ctx context.Context) ([]RefOption, error)
+}
+
 // RefModelLister 资源来源的可选能力：全部资源类型（模板设计器里限定资源类型用，只有编码与名称）。
 type RefModelLister interface {
 	Models(ctx context.Context) ([]RefOption, error)
@@ -91,7 +101,7 @@ type RefSources map[string]RefSource
 // refFieldKey 字段里决定「谁能选什么」的配置：提单事务内模板被重新读取，配置与预校验时不同就不能
 // 沿用预校验的结果。
 func refFieldKey(f *FormField) string {
-	return f.Source + "|" + f.RefScope + "|" + strings.Join(f.RefModels, ",")
+	return f.Source + "|" + f.RefScope + "|" + strings.Join(f.RefModels, ",") + "|" + strings.Join(f.RefItems, ",")
 }
 
 // refValues 字段取值里的对象标识：单选是一个字符串，多选是字符串列表；其余形态返回 ok = false。
@@ -128,9 +138,10 @@ func refValues(v any) (ids []string, ok bool) {
 	return nil, false
 }
 
-// normalizeRefData 把表单数据里平台数据字段的取值规整为小写标识（单选空串视为没填，去掉该键）。
+// normalizeRefData 把表单数据里平台数据字段的取值规整为小写标识。单选的空白值：dropEmpty 为真（提单）时
+// 视为没填、去掉该键；为假（改表单）时规整为空串——与文本字段一样表示清空，必填字段由表单校验拒绝。
 // 形态不对的原样留给 formschema 报错。不改入参。
-func normalizeRefData(form []FormField, data map[string]any) map[string]any {
+func normalizeRefData(form []FormField, data map[string]any, dropEmpty bool) map[string]any {
 	var out map[string]any
 	for i := range form {
 		f := &form[i]
@@ -145,18 +156,23 @@ func normalizeRefData(form []FormField, data map[string]any) map[string]any {
 		if out == nil {
 			out = maps.Clone(data)
 		}
+		_, single := raw.(string)
 		switch {
+		case f.Multiple && single:
+			// 多选字段传了单个字符串：原样留给表单校验报错。
 		case f.Multiple:
 			list := make([]any, len(ids))
 			for j, id := range ids {
 				list[j] = id
 			}
 			out[f.Code] = list
-		case len(ids) == 0:
+		case len(ids) == 0 && dropEmpty:
 			delete(out, f.Code)
+		case len(ids) == 0:
+			out[f.Code] = ""
 		default:
 			// 单选字段传了列表：原样留给表单校验报错。
-			if _, single := raw.(string); single {
+			if single {
 				out[f.Code] = ids[0]
 			}
 		}
@@ -336,10 +352,27 @@ func (uc *Usecase) FieldOptions(ctx context.Context, userID, templateID, ticketI
 // validateRefField 平台数据字段的定义校验（与来源无关的部分）并归一化限定的资源类型。
 func validateRefField(f *FormField) error {
 	if f.Type != formschema.TypeRef {
-		if f.Source != "" || f.RefScope != "" || len(f.RefModels) > 0 {
+		if f.Source != "" || f.RefScope != "" || len(f.RefModels) > 0 || len(f.RefItems) > 0 {
 			return fmt.Errorf("cannot have a data source for its type")
 		}
 		return nil
+	}
+	if f.Source != SourceRole && len(f.RefItems) > 0 {
+		return fmt.Errorf("can only be limited to specific items when its data source is roles")
+	}
+	items := make([]string, 0, len(f.RefItems))
+	for _, id := range f.RefItems {
+		if id = strings.ToLower(clean(id)); id != "" && !slices.Contains(items, id) {
+			items = append(items, id)
+		}
+	}
+	if len(items) > maxRefLimit {
+		return fmt.Errorf("can be limited to at most %d roles", maxRefLimit)
+	}
+	slices.Sort(items)
+	f.RefItems = items
+	if len(items) == 0 {
+		f.RefItems = nil
 	}
 	if f.RefScope != "" && f.RefScope != RefScopeOwn && f.RefScope != RefScopeAll {
 		return fmt.Errorf("has an unknown selection scope")
@@ -386,8 +419,8 @@ func (uc *CatalogUsecase) checkRefFields(ctx context.Context, form []FormField) 
 	return nil
 }
 
-// FieldSources 模板设计器用：已登记的数据来源编码，以及可供资源字段限定的资源类型。
-func (uc *CatalogUsecase) FieldSources(ctx context.Context) (sources []string, models []RefOption, err error) {
+// FieldSources 模板设计器用：已登记的数据来源编码，可供资源字段限定的资源类型，以及可供角色字段限定的角色。
+func (uc *CatalogUsecase) FieldSources(ctx context.Context) (sources []string, models, roles []RefOption, err error) {
 	for code := range uc.refs {
 		sources = append(sources, code)
 	}
@@ -395,8 +428,13 @@ func (uc *CatalogUsecase) FieldSources(ctx context.Context) (sources []string, m
 	// 设计器要的是全部资源类型（不按设计者自己的资源数据范围裁剪：这里只有类型的编码与名称）。
 	if lister, ok := uc.refs[SourceCI].(RefModelLister); ok {
 		if models, err = lister.Models(ctx); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
-	return sources, models, nil
+	if lister, ok := uc.refs[SourceRole].(RefItemLister); ok {
+		if roles, err = lister.Items(ctx); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	return sources, models, roles, nil
 }
