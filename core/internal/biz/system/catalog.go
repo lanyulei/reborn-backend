@@ -469,6 +469,53 @@ var permissionCatalog = []MenuSpec{
 		},
 	},
 	{
+		Code: "system.plugin",
+		Name: "插件管理",
+		// 插件包登记页（kit/plugin 的管理面）：列表带在线实例汇总，详情带各宿主实例的状态；
+		// 同页还展示各宿主实例发现的文件、宿主心跳与操作记录（都是只读）。
+		// 启停与重启直接影响宿主上的插件进程，各自单独成元素，可独立授予。
+		// 「登记已发现的文件」既可能新建也可能升级已有的包，新建与编辑两个元素都带它。
+		DefaultOps: []string{
+			"/plugin.v1.PluginBundleService/ListBundles",
+			"/plugin.v1.PluginBundleService/GetBundle",
+			"/plugin.v1.PluginBundleService/ListDiscoveries",
+			"/plugin.v1.PluginBundleService/ListHosts",
+			"/plugin.v1.PluginBundleService/ListAudits",
+		},
+		Elements: []ElementSpec{
+			{
+				Code: "system.plugin.create",
+				Name: "新建插件包",
+				Ops: []string{
+					"/plugin.v1.PluginBundleService/RegisterDiscovery",
+				},
+			},
+			{
+				Code: "system.plugin.edit",
+				Name: "编辑插件包",
+				Ops: []string{
+					"/plugin.v1.PluginBundleService/UpdateBundle",
+					"/plugin.v1.PluginBundleService/RegisterDiscovery",
+				},
+			},
+			{
+				Code: "system.plugin.toggle",
+				Name: "启停插件包",
+				Ops:  []string{"/plugin.v1.PluginBundleService/SetBundleEnabled"},
+			},
+			{
+				Code: "system.plugin.restart",
+				Name: "重启插件包",
+				Ops:  []string{"/plugin.v1.PluginBundleService/RestartBundle"},
+			},
+			{
+				Code: "system.plugin.delete",
+				Name: "删除插件包",
+				Ops:  []string{"/plugin.v1.PluginBundleService/DeleteBundle"},
+			},
+		},
+	},
+	{
 		Code: "notify.channel",
 		Name: "通知渠道",
 		DefaultOps: []string{
@@ -886,6 +933,7 @@ var permissionCatalog = []MenuSpec{
 			"/cmdb.v1.CmdbSyncService/GetSource",
 			"/cmdb.v1.CmdbSyncService/ListRuns",
 			"/cmdb.v1.CmdbSyncService/ListConflicts",
+			"/cmdb.v1.CmdbSyncService/ListSyncProviders",
 			"/cmdb.v1.CmdbModelService/ListModels",
 		},
 		Elements: []ElementSpec{

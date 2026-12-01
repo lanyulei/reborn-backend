@@ -27,6 +27,7 @@ type fakeStore struct {
 	renewErr  error
 	renewFail int             // 前 N 次续约返回瞬时错误
 	active    map[string]bool // 类型 → 该来源下仍有未退役资源
+	scopes    []ClaimScope    // 每次领取时带的范围
 	finished  []finishCall
 	staging   map[string][]*Resource
 	// statsRefreshed 对账前刷新暂存表统计的次数。
@@ -64,9 +65,10 @@ func (f *fakeStore) Get(_ context.Context, id string) (*Source, error) {
 	return f.source, nil
 }
 
-func (f *fakeStore) Claim(_ context.Context, token string, _ time.Duration) (*Task, error) {
+func (f *fakeStore) Claim(_ context.Context, token string, _ time.Duration, scope ClaimScope) (*Task, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.scopes = append(f.scopes, scope)
 	if f.task == nil || f.claimed {
 		return nil, nil
 	}

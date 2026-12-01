@@ -201,6 +201,139 @@ func (x *Master) GetKey() string {
 	return ""
 }
 
+// Plugin 是本机插件运行时（kit/plugin + kit/pluginhost）的配置。各宿主服务共用同一结构，
+// 加载哪个分组的插件由服务自己决定。
+type Plugin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// enabled 是否启用插件运行时，缺省 false：不启用时不创建任何目录与进程，引用插件的业务数据按「提供方未知」处理。
+	Enabled bool `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// work_dir 插件管理器独占的工作目录（启用时必填）：存放校验过的可执行文件副本与各进程的运行目录，
+	// 启动时会被清空。路径要短（unix socket 路径有长度上限）；同机的多个实例不能共用。
+	WorkDir string `protobuf:"bytes,2,opt,name=work_dir,json=workDir,proto3" json:"work_dir,omitempty"`
+	// source_dir 本机的插件文件目录（启用时必填）：登记表里的文件名相对于它。只读即可。
+	SourceDir string `protobuf:"bytes,3,opt,name=source_dir,json=sourceDir,proto3" json:"source_dir,omitempty"`
+	// cgroup_parent 已委派给本进程的 cgroup v2 目录（仅 Linux），需启用 memory / cpu / pids 控制器。
+	// 缺省必须配置：拿不到 cgroup 就启动失败。只有显式设置 allow_no_cgroup 才允许不配。
+	CgroupParent string `protobuf:"bytes,4,opt,name=cgroup_parent,json=cgroupParent,proto3" json:"cgroup_parent,omitempty"`
+	// allow_no_cgroup 允许在没有 cgroup 的情况下运行（资源隔离降级为周期采样：内存可短暂超限、不计子进程，
+	// CPU 只是软约束）。仅用于开发环境或不支持 cgroup 的系统；生产环境不要设置。
+	AllowNoCgroup bool `protobuf:"varint,5,opt,name=allow_no_cgroup,json=allowNoCgroup,proto3" json:"allow_no_cgroup,omitempty"`
+	// trusted_keys 受信的 ed25519 公钥（标准 base64，32 字节）。缺省必须配置：只加载带有效签名的插件包，
+	// 签名私钥应当只存在于构建流水线里。只有显式设置 allow_unsigned 才允许留空。
+	TrustedKeys []string `protobuf:"bytes,6,rep,name=trusted_keys,json=trustedKeys,proto3" json:"trusted_keys,omitempty"`
+	// instance_id 本实例上报状态用的标识；空 = <服务名>@<主机名>。
+	InstanceId string `protobuf:"bytes,7,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// sync_interval 与登记表比对的周期，缺省 10s。
+	SyncInterval *durationpb.Duration `protobuf:"bytes,8,opt,name=sync_interval,json=syncInterval,proto3" json:"sync_interval,omitempty"`
+	// max_processes 同时存活的插件进程数上限，缺省 32。
+	MaxProcesses int32 `protobuf:"varint,9,opt,name=max_processes,json=maxProcesses,proto3" json:"max_processes,omitempty"`
+	// allow_unsigned 允许加载没有签名的插件包（只核对登记的 SHA-256）。这时能登记插件、又能往插件目录放文件的人
+	// 就能以本服务的身份执行任意代码。仅用于开发环境；生产环境不要设置。
+	AllowUnsigned bool `protobuf:"varint,10,opt,name=allow_unsigned,json=allowUnsigned,proto3" json:"allow_unsigned,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Plugin) Reset() {
+	*x = Plugin{}
+	mi := &file_kitconf_common_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Plugin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Plugin) ProtoMessage() {}
+
+func (x *Plugin) ProtoReflect() protoreflect.Message {
+	mi := &file_kitconf_common_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Plugin.ProtoReflect.Descriptor instead.
+func (*Plugin) Descriptor() ([]byte, []int) {
+	return file_kitconf_common_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Plugin) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *Plugin) GetWorkDir() string {
+	if x != nil {
+		return x.WorkDir
+	}
+	return ""
+}
+
+func (x *Plugin) GetSourceDir() string {
+	if x != nil {
+		return x.SourceDir
+	}
+	return ""
+}
+
+func (x *Plugin) GetCgroupParent() string {
+	if x != nil {
+		return x.CgroupParent
+	}
+	return ""
+}
+
+func (x *Plugin) GetAllowNoCgroup() bool {
+	if x != nil {
+		return x.AllowNoCgroup
+	}
+	return false
+}
+
+func (x *Plugin) GetTrustedKeys() []string {
+	if x != nil {
+		return x.TrustedKeys
+	}
+	return nil
+}
+
+func (x *Plugin) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *Plugin) GetSyncInterval() *durationpb.Duration {
+	if x != nil {
+		return x.SyncInterval
+	}
+	return nil
+}
+
+func (x *Plugin) GetMaxProcesses() int32 {
+	if x != nil {
+		return x.MaxProcesses
+	}
+	return 0
+}
+
+func (x *Plugin) GetAllowUnsigned() bool {
+	if x != nil {
+		return x.AllowUnsigned
+	}
+	return false
+}
+
 var File_kitconf_common_proto protoreflect.FileDescriptor
 
 const file_kitconf_common_proto_rawDesc = "" +
@@ -216,7 +349,21 @@ const file_kitconf_common_proto_rawDesc = "" +
 	"\tmin_conns\x18\x03 \x01(\x05R\bminConns\x12F\n" +
 	"\x12max_conn_idle_time\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x0fmaxConnIdleTime\"\x1a\n" +
 	"\x06Master\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03keyB8Z6github.com/lanyulei/reborn/backend/kit/kitconf;kitconfb\x06proto3"
+	"\x03key\x18\x01 \x01(\tR\x03key\"\xf9\x02\n" +
+	"\x06Plugin\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x19\n" +
+	"\bwork_dir\x18\x02 \x01(\tR\aworkDir\x12\x1d\n" +
+	"\n" +
+	"source_dir\x18\x03 \x01(\tR\tsourceDir\x12#\n" +
+	"\rcgroup_parent\x18\x04 \x01(\tR\fcgroupParent\x12&\n" +
+	"\x0fallow_no_cgroup\x18\x05 \x01(\bR\rallowNoCgroup\x12!\n" +
+	"\ftrusted_keys\x18\x06 \x03(\tR\vtrustedKeys\x12\x1f\n" +
+	"\vinstance_id\x18\a \x01(\tR\n" +
+	"instanceId\x12>\n" +
+	"\rsync_interval\x18\b \x01(\v2\x19.google.protobuf.DurationR\fsyncInterval\x12#\n" +
+	"\rmax_processes\x18\t \x01(\x05R\fmaxProcesses\x12%\n" +
+	"\x0eallow_unsigned\x18\n" +
+	" \x01(\bR\rallowUnsignedB8Z6github.com/lanyulei/reborn/backend/kit/kitconf;kitconfb\x06proto3"
 
 var (
 	file_kitconf_common_proto_rawDescOnce sync.Once
@@ -230,21 +377,23 @@ func file_kitconf_common_proto_rawDescGZIP() []byte {
 	return file_kitconf_common_proto_rawDescData
 }
 
-var file_kitconf_common_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_kitconf_common_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_kitconf_common_proto_goTypes = []any{
 	(*HTTP)(nil),                // 0: kitconf.HTTP
 	(*Database)(nil),            // 1: kitconf.Database
 	(*Master)(nil),              // 2: kitconf.Master
-	(*durationpb.Duration)(nil), // 3: google.protobuf.Duration
+	(*Plugin)(nil),              // 3: kitconf.Plugin
+	(*durationpb.Duration)(nil), // 4: google.protobuf.Duration
 }
 var file_kitconf_common_proto_depIdxs = []int32{
-	3, // 0: kitconf.HTTP.timeout:type_name -> google.protobuf.Duration
-	3, // 1: kitconf.Database.max_conn_idle_time:type_name -> google.protobuf.Duration
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	4, // 0: kitconf.HTTP.timeout:type_name -> google.protobuf.Duration
+	4, // 1: kitconf.Database.max_conn_idle_time:type_name -> google.protobuf.Duration
+	4, // 2: kitconf.Plugin.sync_interval:type_name -> google.protobuf.Duration
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_kitconf_common_proto_init() }
@@ -258,7 +407,7 @@ func file_kitconf_common_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kitconf_common_proto_rawDesc), len(file_kitconf_common_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

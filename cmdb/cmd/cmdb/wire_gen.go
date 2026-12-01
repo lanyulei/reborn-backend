@@ -15,6 +15,7 @@ import (
 	"github.com/lanyulei/reborn/backend/cmdb/internal/server"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/service"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/worker"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"log/slog"
 )
 
@@ -25,7 +26,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, notify *conf.Notify, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, notify *conf.Notify, plugin *kitconf.Plugin, logger *slog.Logger) (*kratos.App, func(), error) {
 	roles, err := server.NewRoles(sync)
 	if err != nil {
 		return nil, nil, err
@@ -62,8 +63,16 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 		cleanup()
 		return nil, nil, err
 	}
-	set, err := worker.NewSet(sync, schedulerUsecase, workerUsecase, maintenanceUsecase, locker, metrics, logger)
+	host, cleanup3, err := data.NewPluginHost(plugin, dataData, logger)
 	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	pluginProvider := data.NewPluginProvider(host, dataData)
+	set, err := worker.NewSet(sync, schedulerUsecase, workerUsecase, maintenanceUsecase, locker, metrics, logger, plugin, pluginProvider)
+	if err != nil {
+		cleanup3()
 		cleanup2()
 		cleanup()
 		return nil, nil, err
@@ -71,6 +80,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 	v2 := server.NewServers(roles, logger, httpServer, set)
 	app := newApp(logger, v2)
 	return app, func() {
+		cleanup3()
 		cleanup2()
 		cleanup()
 	}, nil

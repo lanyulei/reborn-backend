@@ -29,3 +29,25 @@ sync:
     history_retention: 31536000s  # 365d；0 = 不删除
     # 同步任务与运行记录的保留期；每个采集源最近一次运行始终保留。
     run_retention: 15552000s  # 180d；0 = 不清理
+
+# 采集器插件（kit/plugin，cmdb 分组）：缺省不启用。启用后本服务定期扫描 source_dir，把发现的插件文件上报给
+# core（「插件管理」里确认登记），并加载登记在 cmdb 分组下的插件包；采集源的提供方填插件名即由对应插件采集。
+# 只在 worker 角色下生效。
+#
+# 安全基线是缺省要求，不满足就启动失败：
+#   - trusted_keys：只加载带有效签名的插件包（公钥用 pluginctl keygen 生成，私钥只放在构建流水线里）；
+#   - cgroup_parent：每个插件进程一个 cgroup，内存 / CPU / 进程数由内核强制。
+# 开发环境可以用 allow_unsigned / allow_no_cgroup 放行，生产环境不要设置。
+# 部署上还应当：让本服务以独立的低权限用户运行、插件目录只对发布账号可写、用网络策略限制出口——
+# 插件与本服务同一系统用户运行，文件与网络的访问权限相同，这一层平台代码管不了。
+plugin:
+  enabled: false
+  # work_dir: /var/lib/reborn/cmdb-plugin       # 本实例独占，启动时清空；路径要短
+  # source_dir: /opt/reborn/plugins/cmdb        # 插件文件所在目录：<文件>、<文件>.manifest.json、<文件>.sig
+  # trusted_keys: ["<base64 公钥>"]
+  # cgroup_parent: /sys/fs/cgroup/reborn-cmdb-plugins   # 已委派并开放 memory / cpu / pids 的 cgroup v2 目录
+  # instance_id: ""                              # 缺省 cmdb@<主机名>；每个实例必须不同（冲突会被检测并告警）
+  # sync_interval: 10s
+  # max_processes: 32
+  # allow_unsigned: false                        # 仅开发：不要求签名
+  # allow_no_cgroup: false                       # 仅开发：没有 cgroup 时降级为周期采样

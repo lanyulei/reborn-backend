@@ -17,6 +17,7 @@ import (
 	monitorv1 "github.com/lanyulei/reborn/backend/core/api/monitor/v1"
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
 	oncallv1 "github.com/lanyulei/reborn/backend/core/api/oncall/v1"
+	pluginv1 "github.com/lanyulei/reborn/backend/core/api/plugin/v1"
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	ticketv1 "github.com/lanyulei/reborn/backend/core/api/ticket/v1"
 	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
@@ -108,6 +109,7 @@ var operationFiles = []protoreflect.FileDescriptor{
 	agentv1.File_agent_v1_profile_proto,
 	agentv1.File_agent_v1_task_proto,
 	agentv1.File_agent_v1_stats_proto,
+	pluginv1.File_plugin_v1_bundle_proto,
 }
 
 // authzExemptOperations 是免授权检查的操作集合（proto full method），为鉴权

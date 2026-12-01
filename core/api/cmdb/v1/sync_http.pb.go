@@ -25,6 +25,7 @@ const OperationCmdbSyncServiceGetSource = "/cmdb.v1.CmdbSyncService/GetSource"
 const OperationCmdbSyncServiceListConflicts = "/cmdb.v1.CmdbSyncService/ListConflicts"
 const OperationCmdbSyncServiceListRuns = "/cmdb.v1.CmdbSyncService/ListRuns"
 const OperationCmdbSyncServiceListSources = "/cmdb.v1.CmdbSyncService/ListSources"
+const OperationCmdbSyncServiceListSyncProviders = "/cmdb.v1.CmdbSyncService/ListSyncProviders"
 const OperationCmdbSyncServiceRotateWebhook = "/cmdb.v1.CmdbSyncService/RotateWebhook"
 const OperationCmdbSyncServiceTriggerSync = "/cmdb.v1.CmdbSyncService/TriggerSync"
 const OperationCmdbSyncServiceUpdateSource = "/cmdb.v1.CmdbSyncService/UpdateSource"
@@ -47,6 +48,9 @@ type CmdbSyncServiceHTTPServer interface {
 	ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error)
 	// ListSources ListSources 分页查询采集源。
 	ListSources(context.Context, *ListSourcesRequest) (*ListSourcesResponse, error)
+	// ListSyncProviders ListSyncProviders 查询采集源可用的提供方：内置提供方在前（固定顺序），随后是登记在
+	// cmdb 分组下的采集器插件（按插件名升序）。不分页。
+	ListSyncProviders(context.Context, *ListSyncProvidersRequest) (*ListSyncProvidersResponse, error)
 	// RotateWebhook RotateWebhook 生成/轮换回调令牌：明文只在本响应返回一次，库中只存哈希。
 	RotateWebhook(context.Context, *RotateWebhookRequest) (*RotateWebhookResponse, error)
 	// TriggerSync TriggerSync 手动触发一次同步（同一采集源已有未完成任务时返回 409）。
@@ -68,6 +72,7 @@ func RegisterCmdbSyncServiceHTTPServer(s *http.Server, srv CmdbSyncServiceHTTPSe
 	r.Handle("POST", "/api/v1/cmdb/sync/source/{id}/conflict:claim", _CmdbSyncService_ClaimConflict0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cmdb/sync/source/{id}/webhook", _CmdbSyncService_RotateWebhook0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/v1/cmdb/sync/source/{id}/webhook", _CmdbSyncService_DisableWebhook0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/cmdb/sync/provider", _CmdbSyncService_ListSyncProviders0_HTTP_Handler(srv))
 }
 
 func _CmdbSyncService_ListSources0_HTTP_Handler(srv CmdbSyncServiceHTTPServer) func(ctx http.Context) error {
@@ -306,6 +311,25 @@ func _CmdbSyncService_DisableWebhook0_HTTP_Handler(srv CmdbSyncServiceHTTPServer
 	}
 }
 
+func _CmdbSyncService_ListSyncProviders0_HTTP_Handler(srv CmdbSyncServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListSyncProvidersRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbSyncServiceListSyncProviders)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListSyncProviders(ctx, req.(*ListSyncProvidersRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListSyncProvidersResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type CmdbSyncServiceHTTPClient interface {
 	// ClaimConflict ClaimConflict 认领：把一条同步冲突绑定到已有的人工资源（该资源改由本采集源同步维护），
 	// 用于"同一台设备既被人工录入、又被同步发现"的情况；之后的同步直接更新这条资源。
@@ -324,6 +348,9 @@ type CmdbSyncServiceHTTPClient interface {
 	ListRuns(ctx context.Context, req *ListRunsRequest, opts ...http.CallOption) (rsp *ListRunsResponse, err error)
 	// ListSources ListSources 分页查询采集源。
 	ListSources(ctx context.Context, req *ListSourcesRequest, opts ...http.CallOption) (rsp *ListSourcesResponse, err error)
+	// ListSyncProviders ListSyncProviders 查询采集源可用的提供方：内置提供方在前（固定顺序），随后是登记在
+	// cmdb 分组下的采集器插件（按插件名升序）。不分页。
+	ListSyncProviders(ctx context.Context, req *ListSyncProvidersRequest, opts ...http.CallOption) (rsp *ListSyncProvidersResponse, err error)
 	// RotateWebhook RotateWebhook 生成/轮换回调令牌：明文只在本响应返回一次，库中只存哈希。
 	RotateWebhook(ctx context.Context, req *RotateWebhookRequest, opts ...http.CallOption) (rsp *RotateWebhookResponse, err error)
 	// TriggerSync TriggerSync 手动触发一次同步（同一采集源已有未完成任务时返回 409）。
@@ -470,6 +497,24 @@ func (c *CmdbSyncServiceHTTPClientImpl) ListSources(ctx context.Context, in *Lis
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationCmdbSyncServiceListSources),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSyncProviders ListSyncProviders 查询采集源可用的提供方：内置提供方在前（固定顺序），随后是登记在
+// cmdb 分组下的采集器插件（按插件名升序）。不分页。
+func (c *CmdbSyncServiceHTTPClientImpl) ListSyncProviders(ctx context.Context, in *ListSyncProvidersRequest, opts ...http.CallOption) (*ListSyncProvidersResponse, error) {
+	var out ListSyncProvidersResponse
+	pattern := "/api/v1/cmdb/sync/provider"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationCmdbSyncServiceListSyncProviders),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

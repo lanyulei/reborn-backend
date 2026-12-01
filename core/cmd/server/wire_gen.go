@@ -9,7 +9,7 @@ package main
 import (
 	"github.com/go-kratos/kratos/v3"
 	biz3 "github.com/lanyulei/reborn/backend/core/internal/biz"
-	biz15 "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
+	biz16 "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
 	biz12 "github.com/lanyulei/reborn/backend/core/internal/biz/assistant"
 	biz14 "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	biz11 "github.com/lanyulei/reborn/backend/core/internal/biz/file"
@@ -20,6 +20,7 @@ import (
 	biz13 "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	biz2 "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	biz8 "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
+	biz15 "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	biz4 "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
 	biz5 "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
@@ -36,6 +37,7 @@ import (
 	data13 "github.com/lanyulei/reborn/backend/core/internal/data/monitor"
 	data3 "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	data9 "github.com/lanyulei/reborn/backend/core/internal/data/oncall"
+	data16 "github.com/lanyulei/reborn/backend/core/internal/data/plugin"
 	data2 "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	data5 "github.com/lanyulei/reborn/backend/core/internal/data/ticket"
 	data6 "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
@@ -52,6 +54,7 @@ import (
 	service9 "github.com/lanyulei/reborn/backend/core/internal/service/monitor"
 	service2 "github.com/lanyulei/reborn/backend/core/internal/service/notify"
 	service5 "github.com/lanyulei/reborn/backend/core/internal/service/oncall"
+	service15 "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/service/system"
 	service8 "github.com/lanyulei/reborn/backend/core/internal/service/ticket"
 	service7 "github.com/lanyulei/reborn/backend/core/internal/service/workflow"
@@ -405,7 +408,11 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	syncUsecase := biz14.NewSyncUsecase(syncSourceRepo, syncTaskRepo, syncRunRepo, syncSecretBox)
+	bundleRepo := data16.NewBundleRepo(dataData)
+	v := biz3.NewPluginUsageCheckers(syncSourceRepo)
+	bundleUsecase := biz15.NewBundleUsecase(bundleRepo, v)
+	pluginCatalog := biz3.NewCmdbPluginCatalog(bundleUsecase)
+	syncUsecase := biz14.NewSyncUsecase(syncSourceRepo, syncTaskRepo, syncRunRepo, syncSecretBox, pluginCatalog)
 	cmdbSyncService := service4.NewCmdbSyncService(syncUsecase, ciUsecase, bizScopeUsecase)
 	favoriteRepo := data14.NewFavoriteRepo(dataData)
 	overviewRepo := data14.NewOverviewRepo(dataData)
@@ -672,8 +679,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	bizConfig := biz15.NewConfig(agent)
-	bizDeps := &biz15.Deps{
+	bizConfig := biz16.NewConfig(agent)
+	bizDeps := &biz16.Deps{
 		Profiles:      profileRepo,
 		Tasks:         taskRepo,
 		Runs:          runRepo,
@@ -689,18 +696,19 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Config:        bizConfig,
 		Logger:        logger,
 	}
-	profileUsecase := biz15.NewProfileUsecase(bizDeps)
-	taskUsecase := biz15.NewTaskUsecase(bizDeps)
+	profileUsecase := biz16.NewProfileUsecase(bizDeps)
+	taskUsecase := biz16.NewTaskUsecase(bizDeps)
 	profileService := service14.NewProfileService(profileUsecase, taskUsecase)
 	serviceTaskService := service14.NewTaskService(taskUsecase)
-	statsUsecase2 := biz15.NewStatsUsecase(bizDeps)
+	statsUsecase2 := biz16.NewStatsUsecase(bizDeps)
 	statsService2 := service14.NewStatsService(statsUsecase2)
 	serviceServices := service14.Services{
 		Profile: profileService,
 		Task:    serviceTaskService,
 		Stats:   statsService2,
 	}
-	httpServer := server.NewHTTPServer(confServer, logger, userService, roleService, deptService, authService, systemConfigService, loginLogService, notifyChannelService, notifyTemplateService, notifyRouteService, notifySilenceService, notifySubscriptionService, notifyProducerService, notifyEventService, notifyDispatchService, notifyDeliveryLogService, notifyDeadLetterService, assistantService, assistantChatService, cmdbModelService, cmdbCIService, cmdbRelationService, cmdbScopeService, cmdbSyncService, cmdbInsightService, oncallGroupService, oncallScheduleService, oncallShareService, fileService, definitionService, instanceService, taskService, configService, openService, catalogService, ticketService, datasourceService, ruleGroupService, ruleService, alertService, muteService, subscriptionService, p2Services, credentialService, projectService, templateService, executionService, runnerService, scriptService, policyService, scheduleService, triggerService, clusterService, scopeService, auditService, resourceService, workloadService, streamService, helmRepoService, helmReleaseService, insightService, governanceService, changeService, k8S, spaceService, knowledgeService, ingestService, adminService, services, serviceServices, tokenSigner, authzUsecase, roles, dataData, metrics)
+	pluginBundleService := service15.NewPluginBundleService(bundleUsecase)
+	httpServer := server.NewHTTPServer(confServer, logger, userService, roleService, deptService, authService, systemConfigService, loginLogService, notifyChannelService, notifyTemplateService, notifyRouteService, notifySilenceService, notifySubscriptionService, notifyProducerService, notifyEventService, notifyDispatchService, notifyDeliveryLogService, notifyDeadLetterService, assistantService, assistantChatService, cmdbModelService, cmdbCIService, cmdbRelationService, cmdbScopeService, cmdbSyncService, cmdbInsightService, oncallGroupService, oncallScheduleService, oncallShareService, fileService, definitionService, instanceService, taskService, configService, openService, catalogService, ticketService, datasourceService, ruleGroupService, ruleService, alertService, muteService, subscriptionService, p2Services, credentialService, projectService, templateService, executionService, runnerService, scriptService, policyService, scheduleService, triggerService, clusterService, scopeService, auditService, resourceService, workloadService, streamService, helmRepoService, helmReleaseService, insightService, governanceService, changeService, k8S, spaceService, knowledgeService, ingestService, adminService, services, serviceServices, pluginBundleService, tokenSigner, authzUsecase, roles, dataData, metrics)
 	workerUsecase := biz8.NewWorkerUsecase(store, groupRepo, scheduleRepo, shiftRepo, notifier)
 	config2 := biz8.NewConfig(oncall)
 	oncallLoops := worker.NewOncallLoops(workerUsecase, config2, logger, metrics)
@@ -770,7 +778,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	inspectorUsecase := biz10.NewInspectorUsecase(deps, incidentUsecase, proposalUsecase, postmortemUsecase, settingsUsecase)
 	locker := data11.NewLocker(dataData)
 	incidentLoops := worker.NewIncidentLoops(correlatorUsecase, bizActionUsecase, inspectorUsecase, bizWebhookUsecase, locker, logger, metrics)
-	bizRunnerUsecase := biz15.NewRunnerUsecase(bizDeps)
+	bizRunnerUsecase := biz16.NewRunnerUsecase(bizDeps)
 	agentLoops := worker.NewAgentLoops(bizRunnerUsecase, bizConfig, logger, metrics)
 	app := newApp(logger, roles, httpServer, oncallLoops, fileLoops, workflowLoops, ticketLoops, monitorLoops, k8sLoops, jobLoops, knowledgeLoops, incidentLoops, agentLoops)
 	return app, func() {

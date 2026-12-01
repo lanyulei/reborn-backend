@@ -166,6 +166,9 @@ func NewServers(roles Roles, logger *slog.Logger, hs *khttp.Server, workers *wor
 		for _, w := range workers.Workers {
 			servers = append(servers, w)
 		}
+		if workers.Plugins != nil {
+			servers = append(servers, workers.Plugins)
+		}
 	}
 	logger.Info("cmdb sync roles enabled", "roles", roles.List(), "workers", len(workers.Workers))
 	return servers

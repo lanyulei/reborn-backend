@@ -317,7 +317,7 @@ func TestListConflicts_Scope(t *testing.T) {
 	}
 	scoped := func(env string) (*SyncUsecase, *conflictRunRepo) {
 		runs := newRuns()
-		return NewSyncUsecase(conflictSourceRepo{env: env}, nil, scopedConflictRunRepo{runs}, nil), runs
+		return NewSyncUsecase(conflictSourceRepo{env: env}, nil, scopedConflictRunRepo{runs}, nil, nil), runs
 	}
 
 	uc, runs := scoped("prod")
@@ -344,7 +344,7 @@ func TestListConflicts_Scope(t *testing.T) {
 		}
 	}
 	// 仓储不具备按类型过滤的能力：受限调用者得到空清单，而不是全量。
-	uc = NewSyncUsecase(conflictSourceRepo{env: "prod"}, nil, newRuns(), nil)
+	uc = NewSyncUsecase(conflictSourceRepo{env: "prod"}, nil, newRuns(), nil, nil)
 	if got := run(t, uc, scopeHostProd()); got.total != 0 || len(got.names) != 0 || got.capped {
 		t.Fatalf("repo without the scoped capability must not leak: %+v", got)
 	}

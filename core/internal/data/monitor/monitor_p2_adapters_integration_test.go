@@ -57,6 +57,14 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	exec(`TRUNCATE TABLE oncall_change_log, oncall_share_link, oncall_shift, oncall_schedule_member, oncall_schedule,
 		oncall_group_member, oncall_group, system_refresh_token, system_user_role, "system_user" CASCADE`)
 
+	// 用到的模型与关系类型由夹具自己补齐（已存在则不动）：别的用例可能已经清空了模型表。
+	exec(`INSERT INTO cmdb_model (code, name, category) VALUES
+		('physical_server', '物理机', 'compute'), ('virtual_machine', '虚拟机', 'compute'), ('network_device', '网络设备', 'network'),
+		('cloud_host', '云主机', 'cloud'), ('component', '配件', 'component') ON CONFLICT (code) DO NOTHING`)
+	exec(`INSERT INTO cmdb_relation_type (code, name, forward_name, backward_name, src_model, dst_model, cardinality, on_delete) VALUES
+		('host_runs_vm', '物理机运行虚拟机', '运行的虚拟机', '所在物理机', 'physical_server', 'virtual_machine', 'one_to_many', 'restrict'),
+		('uplink', '上联网络设备', '上联网络设备', '下联设备', '*', 'network_device', 'many_to_many', 'restrict') ON CONFLICT (code) DO NOTHING`)
+
 	// --- CMDB：物理机 → 两台虚拟机（host_runs_vm，上游 = src）；虚拟机 vm1 上联交换机（uplink，上游 = dst）；
 	// 交换机再上联核心交换机。另有一台已退役、一台在回收站。
 	t0 := time.Now().Add(-time.Hour).Truncate(time.Microsecond)

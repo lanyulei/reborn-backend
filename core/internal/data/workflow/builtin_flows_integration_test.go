@@ -3,7 +3,6 @@
 package data
 
 import (
-	"bytes"
 	"context"
 	"slices"
 	"testing"
@@ -17,92 +16,55 @@ import (
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
-	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
 
-// 迁移 0095 预置的流程标识，以及新装机默认接线引用的两个容器平台模板。
-var (
-	builtinFlowKeys = []string{
-		"builtin_approval_admin", "builtin_approval_leader", "builtin_request_admin",
-		"builtin_request_leader", "builtin_task_handle", "builtin_event_handle",
-	}
-	builtinNamespaceTemplateID  = "018f3e1a-0ce4-7000-8000-000000000011"
-	builtinPermissionTemplateID = "018f3e1a-0ce4-7000-8000-000000000012"
-)
-
-// 迁移 0095 预置的内置流程在当前代码下合法、可发起、能在设计器里编辑，并且不能删除。
-func TestIntegration_BuiltinFlows(t *testing.T) {
+// 「系统管理员」审批人规则与内置标记（本版本不预置任何内置流程，标记由测试自己打上）：审批落到超管，
+// 没有可用的超管时拦住而不是自动通过；带内置标记的流程可以修改、停用，不能删除。
+func TestIntegration_SuperAdminRuleAndBuiltinMarker(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	if _, err := e.d.Pool.Exec(ctx, testfake.BuiltinSeedSQL(t)); err != nil {
-		t.Fatalf("seed the built-in flows: %v", err)
-	}
-	// uBoss 是超管：内置流程的审批人都是「系统管理员」规则。
 	if _, err := e.d.Pool.Exec(ctx, `UPDATE "system_user" SET is_admin = true WHERE id = $1`, uBoss); err != nil {
 		t.Fatal(err)
 	}
 	admins := bizsystem.NewAdminDirectory(datasystem.NewDirectoryRepo(e.d))
-
-	for _, key := range builtinFlowKeys {
-		items, _, err := e.defs.List(ctx, biz.DefinitionFilter{Keyword: key}, 1, 10)
-		if err != nil {
-			t.Fatalf("List(%s) error = %v", key, err)
+	d := e.publish("admin_approval", line(`{"id":"approve","type":"userTask","name":"系统管理员审批","assignee":{"mode":"any","onEmpty":"block","rules":[{"kind":"superAdmin"}]}}`))
+	if _, err := e.d.Pool.Exec(ctx, `UPDATE workflow_definition SET builtin = true WHERE id = $1`, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.defs.GetVersion(ctx, d.ID, 1)
+	if err != nil {
+		t.Fatalf("GetVersion() error = %v", err)
+	}
+	// 模拟运行：审批节点落到超管，没有被跳过、也没有被拦住。
+	res, err := e.defs.Simulate(ctx, d.ID, v.Graph, biz.Instance{Initiator: uInit}, e.dir, usersAdapter{e.dir}, nil, admins)
+	if err != nil {
+		t.Fatalf("Simulate() error = %v", err)
+	}
+	if res.Status != biz.InstanceCompleted {
+		t.Fatalf("simulated status = %d, steps %+v; want completed", res.Status, res.Steps)
+	}
+	for _, st := range res.Steps {
+		if st.Type != "userTask" {
+			continue
 		}
-		var d *biz.Definition
-		for _, it := range items {
-			if it.Key == key {
-				d = it
-			}
+		if st.Blocked || st.Skipped || !slices.Contains(st.Assignees, uBoss) {
+			t.Fatalf("step %s = %+v; want the super admin among the assignees", st.NodeID, st)
 		}
-		if d == nil || !d.Builtin || d.Status != biz.DefinitionEnabled || d.PublishedVersion != 1 {
-			t.Fatalf("%s: definition = %+v; want built-in, enabled and published", key, d)
-		}
-		v, err := e.defs.GetVersion(ctx, d.ID, 1)
-		if err != nil {
-			t.Fatalf("%s: GetVersion() error = %v", key, err)
-		}
-		g, err := biz.ParseGraph(v.Graph)
-		if err != nil {
-			t.Fatalf("%s: the published graph is not valid JSON: %v", key, err)
-		}
-		if issues := g.Validate(); len(issues) > 0 {
-			t.Fatalf("%s: the published graph fails validation: %+v", key, issues)
-		}
-		// 随图保存的设计器结构：没有它，内置流程就不能可视化编辑。
-		if !bytes.Contains(v.Graph, []byte(`"design":`)) {
-			t.Fatalf("%s: the published graph carries no designer structure", key)
-		}
-		// 模拟运行：每个审批 / 办理节点都落到超管，没有被跳过、也没有被拦住。
-		res, err := e.defs.Simulate(ctx, d.ID, v.Graph, biz.Instance{Initiator: uInit}, e.dir, usersAdapter{e.dir}, nil, admins)
-		if err != nil {
-			t.Fatalf("%s: Simulate() error = %v", key, err)
-		}
-		if res.Status != biz.InstanceCompleted {
-			t.Fatalf("%s: simulated status = %d, steps %+v; want completed", key, res.Status, res.Steps)
-		}
-		for _, st := range res.Steps {
-			if st.Type != "userTask" {
-				continue
-			}
-			if st.Blocked || st.Skipped || !slices.Contains(st.Assignees, uBoss) {
-				t.Fatalf("%s: step %s = %+v; want the super admin among the assignees", key, st.NodeID, st)
-			}
-		}
-		// 内置流程可以修改、停用，不能删除。
-		if err := e.defs.Delete(ctx, d.ID); !errors.Is(err, biz.ErrDefinitionBuiltin) {
-			t.Fatalf("%s: Delete() error = %v, want ErrDefinitionBuiltin", key, err)
-		}
+	}
+	// 带内置标记的流程不能删除。
+	if err := e.defs.Delete(ctx, d.ID); !errors.Is(err, biz.ErrDefinitionBuiltin) {
+		t.Fatalf("Delete() error = %v, want ErrDefinitionBuiltin", err)
 	}
 
 	// 真实发起：审批落在超管的待办里，同意后结束。夹具的运行时没有接系统管理员查询，这里按组合根另建一个。
 	instRepo := NewInstanceRepo(e.d)
 	rt := biz.NewRuntimeUsecase(e.defs, instRepo, instRepo, instRepo, e.dir, usersAdapter{e.dir}, e.cfg, biz.NewCalendarUsecase(e.cfg),
 		basedata.NewTxManager(e.d), biznotify.NewNotificationUsecase(datanotify.NewEventRepo(e.d), nil), nil, nil, nil, admins)
-	in, err := rt.Start(ctx, biz.StartParams{DefinitionKey: "builtin_approval_admin", Title: "开通账号", Initiator: uInit})
+	in, err := rt.Start(ctx, biz.StartParams{DefinitionKey: "admin_approval", Title: "开通账号", Initiator: uInit})
 	if err != nil {
-		t.Fatalf("Start(builtin_approval_admin) error = %v", err)
+		t.Fatalf("Start(admin_approval) error = %v", err)
 	}
 	todo := e.todo(uBoss)
 	if len(todo) != 1 || todo[0].InstanceID != in.ID {
@@ -118,7 +80,7 @@ func TestIntegration_BuiltinFlows(t *testing.T) {
 	if _, err := e.d.Pool.Exec(ctx, `UPDATE "system_user" SET is_admin = false WHERE id = $1`, uBoss); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt.Start(ctx, biz.StartParams{DefinitionKey: "builtin_approval_admin", Title: "再开一个", Initiator: uInit}); !errors.Is(err, biz.ErrNoAssignee) {
+	if _, err := rt.Start(ctx, biz.StartParams{DefinitionKey: "admin_approval", Title: "再开一个", Initiator: uInit}); !errors.Is(err, biz.ErrNoAssignee) {
 		t.Fatalf("Start() without a super admin error = %v, want ErrNoAssignee", err)
 	}
 }
@@ -197,98 +159,6 @@ func TestIntegration_JobApprovalNeedsAHumanApproval(t *testing.T) {
 	}
 	if rec.why[0] != bizjob.MsgApprovalUnreviewed || rec.why[1] != "" {
 		t.Fatalf("reasons = %q; want the unreviewed reason first and the default elsewhere", rec.why)
-	}
-}
-
-// 迁移 0095 的默认接线只对「库里只有预置的超管一个用户」的新装机生效：存量库不动，管理员自己的选择不被覆盖，
-// 重复执行不重复改。
-func TestIntegration_BuiltinWiringOnlyOnFreshInstall(t *testing.T) {
-	e := newEnv(t)
-	ctx := context.Background()
-	seed := testfake.BuiltinSeedSQL(t)
-	t.Cleanup(func() {
-		_, _ = e.d.Pool.Exec(ctx, `UPDATE job_policy SET approval_workflow_key = '' WHERE approval_workflow_key = 'builtin_approval_admin'`)
-		_, _ = e.d.Pool.Exec(ctx, `DELETE FROM k8s_setting WHERE name IN ('namespace_request_template_id', 'permission_request_template_id')`)
-	})
-	apply := func() {
-		t.Helper()
-		if _, err := e.d.Pool.Exec(ctx, seed); err != nil {
-			t.Fatalf("apply the built-in seed migration: %v", err)
-		}
-	}
-	keepUsers := func(n int) {
-		t.Helper()
-		if _, err := e.d.Pool.Exec(ctx, `TRUNCATE TABLE system_user_role, system_dept_leader, system_user_dept CASCADE`); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := e.d.Pool.Exec(ctx, `DELETE FROM "system_user" WHERE id NOT IN (SELECT id FROM "system_user" ORDER BY id LIMIT $1)`, n); err != nil {
-			t.Fatal(err)
-		}
-	}
-	reset := func() {
-		t.Helper()
-		if _, err := e.d.Pool.Exec(ctx, `UPDATE job_policy SET approval_workflow_key = ''`); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := e.d.Pool.Exec(ctx, `DELETE FROM k8s_setting WHERE name IN ('namespace_request_template_id', 'permission_request_template_id')`); err != nil {
-			t.Fatal(err)
-		}
-	}
-	state := func() (key, namespace, permission string, version int) {
-		t.Helper()
-		if err := e.d.Pool.QueryRow(ctx, `SELECT approval_workflow_key, version FROM job_policy WHERE id = 1`).Scan(&key, &version); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := e.d.Pool.Query(ctx, `SELECT name, value FROM k8s_setting WHERE name IN ('namespace_request_template_id', 'permission_request_template_id')`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for rows.Next() {
-			var name, value string
-			if err := rows.Scan(&name, &value); err != nil {
-				t.Fatal(err)
-			}
-			if name == "namespace_request_template_id" {
-				namespace = value
-			} else {
-				permission = value
-			}
-		}
-		return key, namespace, permission, version
-	}
-
-	// 存量库（已经有别的用户）：什么都不动。
-	reset()
-	keepUsers(6)
-	apply()
-	if key, ns, pe, _ := state(); key != "" || ns != "" || pe != "" {
-		t.Fatalf("an existing installation was rewired: job approval %q, namespace %q, permission %q", key, ns, pe)
-	}
-
-	// 新装机：作业审批与 K8s 自助申请指向内置的流程 / 模板。
-	reset()
-	keepUsers(0)
-	apply()
-	key, ns, pe, version := state()
-	if key != "builtin_approval_admin" || ns != builtinNamespaceTemplateID || pe != builtinPermissionTemplateID {
-		t.Fatalf("a fresh installation was not wired: job approval %q, namespace %q, permission %q", key, ns, pe)
-	}
-	apply()
-	if key2, _, _, version2 := state(); key2 != key || version2 != version {
-		t.Fatalf("re-applying changed the wiring: job approval %q (version %d → %d)", key2, version, version2)
-	}
-
-	// 管理员已经选了别的流程 / 模板：不覆盖。
-	reset()
-	if _, err := e.d.Pool.Exec(ctx, `UPDATE job_policy SET approval_workflow_key = 'my_approval'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.d.Pool.Exec(ctx, `INSERT INTO k8s_setting (name, value) VALUES ('namespace_request_template_id', '00000000-0000-7000-8000-000000000000')`); err != nil {
-		t.Fatal(err)
-	}
-	apply()
-	if key, ns, _, _ := state(); key != "my_approval" || ns != "00000000-0000-7000-8000-000000000000" {
-		t.Fatalf("the administrator's own choice was overwritten: job approval %q, namespace %q", key, ns)
 	}
 }
 

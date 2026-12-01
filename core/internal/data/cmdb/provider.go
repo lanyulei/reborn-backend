@@ -20,6 +20,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.ViewRepo), new(*viewRepo)),
 	wire.Bind(new(biz.ScopeRepo), new(*scopeRepo)),
 	wire.Bind(new(biz.SyncSourceRepo), new(*syncSourceRepo)),
+	wire.Bind(new(biz.ProviderUsageRepo), new(*syncSourceRepo)),
 	wire.Bind(new(biz.SyncTaskRepo), new(*syncTaskRepo)),
 	wire.Bind(new(biz.SyncRunRepo), new(*syncRunRepo)),
 	wire.Bind(new(biz.CredentialSealer), new(*SyncSecretBox)),

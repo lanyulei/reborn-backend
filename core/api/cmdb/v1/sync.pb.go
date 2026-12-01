@@ -26,6 +26,171 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// SyncProvider 采集源可用的一个提供方。
+type SyncProvider struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// name 提供方标识：内置的 aliyun / tencent / aws / vmware，或 cmdb 分组的插件名。
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// title 展示名：插件取登记的展示名；内置提供方为空（由前端给出）。
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// builtin 是否内置提供方。
+	Builtin bool `protobuf:"varint,3,opt,name=builtin,proto3" json:"builtin,omitempty"`
+	// models 该提供方写入的资源类型编码。
+	Models []string `protobuf:"bytes,4,rep,name=models,proto3" json:"models,omitempty"`
+	// enabled 是否可用：内置提供方恒为 true；插件取其所属插件包的启用状态。
+	Enabled       bool `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncProvider) Reset() {
+	*x = SyncProvider{}
+	mi := &file_cmdb_v1_sync_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncProvider) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncProvider) ProtoMessage() {}
+
+func (x *SyncProvider) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_sync_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncProvider.ProtoReflect.Descriptor instead.
+func (*SyncProvider) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *SyncProvider) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SyncProvider) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SyncProvider) GetBuiltin() bool {
+	if x != nil {
+		return x.Builtin
+	}
+	return false
+}
+
+func (x *SyncProvider) GetModels() []string {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *SyncProvider) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+// ListSyncProvidersRequest 查询可用提供方请求。
+type ListSyncProvidersRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSyncProvidersRequest) Reset() {
+	*x = ListSyncProvidersRequest{}
+	mi := &file_cmdb_v1_sync_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSyncProvidersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSyncProvidersRequest) ProtoMessage() {}
+
+func (x *ListSyncProvidersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_sync_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSyncProvidersRequest.ProtoReflect.Descriptor instead.
+func (*ListSyncProvidersRequest) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{1}
+}
+
+// ListSyncProvidersResponse 查询可用提供方响应。
+type ListSyncProvidersResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 可用的提供方：内置在前，插件按名称升序。
+	Items         []*SyncProvider `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSyncProvidersResponse) Reset() {
+	*x = ListSyncProvidersResponse{}
+	mi := &file_cmdb_v1_sync_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSyncProvidersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSyncProvidersResponse) ProtoMessage() {}
+
+func (x *ListSyncProvidersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_sync_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSyncProvidersResponse.ProtoReflect.Descriptor instead.
+func (*ListSyncProvidersResponse) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ListSyncProvidersResponse) GetItems() []*SyncProvider {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 // SyncSource 采集源（出参；凭据永不返回）。
 type SyncSource struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -33,7 +198,7 @@ type SyncSource struct {
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// name 名称。
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// provider 提供方：aliyun / vmware。
+	// provider 提供方：内置的 aliyun / tencent / aws / vmware，或 cmdb 分组的插件名。
 	Provider string `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
 	// config 提供方配置（不含凭据）。
 	Config *structpb.Struct `protobuf:"bytes,4,opt,name=config,proto3" json:"config,omitempty"`
@@ -71,7 +236,7 @@ type SyncSource struct {
 
 func (x *SyncSource) Reset() {
 	*x = SyncSource{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[0]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83,7 +248,7 @@ func (x *SyncSource) String() string {
 func (*SyncSource) ProtoMessage() {}
 
 func (x *SyncSource) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[0]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -96,7 +261,7 @@ func (x *SyncSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncSource.ProtoReflect.Descriptor instead.
 func (*SyncSource) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{0}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SyncSource) GetId() string {
@@ -264,7 +429,7 @@ type SyncRun struct {
 
 func (x *SyncRun) Reset() {
 	*x = SyncRun{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[1]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -276,7 +441,7 @@ func (x *SyncRun) String() string {
 func (*SyncRun) ProtoMessage() {}
 
 func (x *SyncRun) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[1]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -289,7 +454,7 @@ func (x *SyncRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncRun.ProtoReflect.Descriptor instead.
 func (*SyncRun) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{1}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SyncRun) GetId() string {
@@ -414,7 +579,7 @@ type ListSourcesRequest struct {
 
 func (x *ListSourcesRequest) Reset() {
 	*x = ListSourcesRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[2]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -426,7 +591,7 @@ func (x *ListSourcesRequest) String() string {
 func (*ListSourcesRequest) ProtoMessage() {}
 
 func (x *ListSourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[2]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -439,7 +604,7 @@ func (x *ListSourcesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSourcesRequest.ProtoReflect.Descriptor instead.
 func (*ListSourcesRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{2}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListSourcesRequest) GetPage() int64 {
@@ -483,7 +648,7 @@ type ListSourcesResponse struct {
 
 func (x *ListSourcesResponse) Reset() {
 	*x = ListSourcesResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[3]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -495,7 +660,7 @@ func (x *ListSourcesResponse) String() string {
 func (*ListSourcesResponse) ProtoMessage() {}
 
 func (x *ListSourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[3]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -508,7 +673,7 @@ func (x *ListSourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSourcesResponse.ProtoReflect.Descriptor instead.
 func (*ListSourcesResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{3}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListSourcesResponse) GetItems() []*SyncSource {
@@ -536,7 +701,7 @@ type GetSourceRequest struct {
 
 func (x *GetSourceRequest) Reset() {
 	*x = GetSourceRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[4]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -548,7 +713,7 @@ func (x *GetSourceRequest) String() string {
 func (*GetSourceRequest) ProtoMessage() {}
 
 func (x *GetSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[4]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -561,7 +726,7 @@ func (x *GetSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSourceRequest.ProtoReflect.Descriptor instead.
 func (*GetSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{4}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetSourceRequest) GetId() string {
@@ -582,7 +747,7 @@ type GetSourceResponse struct {
 
 func (x *GetSourceResponse) Reset() {
 	*x = GetSourceResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[5]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -594,7 +759,7 @@ func (x *GetSourceResponse) String() string {
 func (*GetSourceResponse) ProtoMessage() {}
 
 func (x *GetSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[5]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -607,7 +772,7 @@ func (x *GetSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSourceResponse.ProtoReflect.Descriptor instead.
 func (*GetSourceResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{5}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetSourceResponse) GetSource() *SyncSource {
@@ -622,10 +787,10 @@ type CreateSourceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// name 名称，1-64。
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// provider 提供方：aliyun / tencent / aws / vmware（与 kit/cmdbcontract.Providers 一致；
-	// 此前只放行 aliyun / vmware，腾讯云与 AWS 的采集器永远跑不到）。
+	// provider 提供方：内置的 aliyun / tencent / aws / vmware（kit/cmdbcontract.Providers），
+	// 或「插件管理」里登记在 cmdb 分组下的插件名。是否存在由业务层校验。
 	Provider string `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
-	// config 提供方配置（结构随 provider，见 kit/cmdbcontract；不含凭据）。
+	// config 提供方配置（内置提供方的结构见 kit/cmdbcontract；插件提供方是插件自己定义的 JSON 对象，≤64KB；不含凭据）。
 	Config *structpb.Struct `protobuf:"bytes,3,opt,name=config,proto3" json:"config,omitempty"`
 	// credential 凭据明文（阿里云 AccessKeySecret / vCenter 密码），≤512；加密落库，任何响应不返回。
 	Credential string `protobuf:"bytes,4,opt,name=credential,proto3" json:"credential,omitempty"`
@@ -643,7 +808,7 @@ type CreateSourceRequest struct {
 
 func (x *CreateSourceRequest) Reset() {
 	*x = CreateSourceRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[6]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -655,7 +820,7 @@ func (x *CreateSourceRequest) String() string {
 func (*CreateSourceRequest) ProtoMessage() {}
 
 func (x *CreateSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[6]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -668,7 +833,7 @@ func (x *CreateSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSourceRequest.ProtoReflect.Descriptor instead.
 func (*CreateSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{6}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CreateSourceRequest) GetName() string {
@@ -738,7 +903,7 @@ type CreateSourceResponse struct {
 
 func (x *CreateSourceResponse) Reset() {
 	*x = CreateSourceResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[7]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -750,7 +915,7 @@ func (x *CreateSourceResponse) String() string {
 func (*CreateSourceResponse) ProtoMessage() {}
 
 func (x *CreateSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[7]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -763,7 +928,7 @@ func (x *CreateSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSourceResponse.ProtoReflect.Descriptor instead.
 func (*CreateSourceResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{7}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateSourceResponse) GetSource() *SyncSource {
@@ -800,7 +965,7 @@ type UpdateSourceRequest struct {
 
 func (x *UpdateSourceRequest) Reset() {
 	*x = UpdateSourceRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[8]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +977,7 @@ func (x *UpdateSourceRequest) String() string {
 func (*UpdateSourceRequest) ProtoMessage() {}
 
 func (x *UpdateSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[8]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +990,7 @@ func (x *UpdateSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSourceRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{8}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UpdateSourceRequest) GetId() string {
@@ -902,7 +1067,7 @@ type UpdateSourceResponse struct {
 
 func (x *UpdateSourceResponse) Reset() {
 	*x = UpdateSourceResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[9]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -914,7 +1079,7 @@ func (x *UpdateSourceResponse) String() string {
 func (*UpdateSourceResponse) ProtoMessage() {}
 
 func (x *UpdateSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[9]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -927,7 +1092,7 @@ func (x *UpdateSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSourceResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSourceResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{9}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UpdateSourceResponse) GetSource() *SyncSource {
@@ -948,7 +1113,7 @@ type DeleteSourceRequest struct {
 
 func (x *DeleteSourceRequest) Reset() {
 	*x = DeleteSourceRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[10]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -960,7 +1125,7 @@ func (x *DeleteSourceRequest) String() string {
 func (*DeleteSourceRequest) ProtoMessage() {}
 
 func (x *DeleteSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[10]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -973,7 +1138,7 @@ func (x *DeleteSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSourceRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{10}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DeleteSourceRequest) GetId() string {
@@ -992,7 +1157,7 @@ type DeleteSourceResponse struct {
 
 func (x *DeleteSourceResponse) Reset() {
 	*x = DeleteSourceResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[11]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +1169,7 @@ func (x *DeleteSourceResponse) String() string {
 func (*DeleteSourceResponse) ProtoMessage() {}
 
 func (x *DeleteSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[11]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,7 +1182,7 @@ func (x *DeleteSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSourceResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSourceResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{11}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{14}
 }
 
 // TriggerSyncRequest 触发同步请求。
@@ -1031,7 +1196,7 @@ type TriggerSyncRequest struct {
 
 func (x *TriggerSyncRequest) Reset() {
 	*x = TriggerSyncRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[12]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1043,7 +1208,7 @@ func (x *TriggerSyncRequest) String() string {
 func (*TriggerSyncRequest) ProtoMessage() {}
 
 func (x *TriggerSyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[12]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1056,7 +1221,7 @@ func (x *TriggerSyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerSyncRequest.ProtoReflect.Descriptor instead.
 func (*TriggerSyncRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{12}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TriggerSyncRequest) GetId() string {
@@ -1077,7 +1242,7 @@ type TriggerSyncResponse struct {
 
 func (x *TriggerSyncResponse) Reset() {
 	*x = TriggerSyncResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[13]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1089,7 +1254,7 @@ func (x *TriggerSyncResponse) String() string {
 func (*TriggerSyncResponse) ProtoMessage() {}
 
 func (x *TriggerSyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[13]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1102,7 +1267,7 @@ func (x *TriggerSyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerSyncResponse.ProtoReflect.Descriptor instead.
 func (*TriggerSyncResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{13}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TriggerSyncResponse) GetTaskId() string {
@@ -1127,7 +1292,7 @@ type ListRunsRequest struct {
 
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[14]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1139,7 +1304,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[14]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1152,7 +1317,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{14}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListRunsRequest) GetId() string {
@@ -1189,7 +1354,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[15]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +1366,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[15]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +1379,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{15}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListRunsResponse) GetItems() []*SyncRun {
@@ -1246,7 +1411,7 @@ type ListConflictsRequest struct {
 
 func (x *ListConflictsRequest) Reset() {
 	*x = ListConflictsRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[16]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1258,7 +1423,7 @@ func (x *ListConflictsRequest) String() string {
 func (*ListConflictsRequest) ProtoMessage() {}
 
 func (x *ListConflictsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[16]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1271,7 +1436,7 @@ func (x *ListConflictsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConflictsRequest.ProtoReflect.Descriptor instead.
 func (*ListConflictsRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{16}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListConflictsRequest) GetId() string {
@@ -1318,7 +1483,7 @@ type SyncConflict struct {
 
 func (x *SyncConflict) Reset() {
 	*x = SyncConflict{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[17]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1330,7 +1495,7 @@ func (x *SyncConflict) String() string {
 func (*SyncConflict) ProtoMessage() {}
 
 func (x *SyncConflict) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[17]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1343,7 +1508,7 @@ func (x *SyncConflict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncConflict.ProtoReflect.Descriptor instead.
 func (*SyncConflict) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{17}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SyncConflict) GetModelCode() string {
@@ -1410,7 +1575,7 @@ type ListConflictsResponse struct {
 
 func (x *ListConflictsResponse) Reset() {
 	*x = ListConflictsResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[18]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1422,7 +1587,7 @@ func (x *ListConflictsResponse) String() string {
 func (*ListConflictsResponse) ProtoMessage() {}
 
 func (x *ListConflictsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[18]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1435,7 +1600,7 @@ func (x *ListConflictsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConflictsResponse.ProtoReflect.Descriptor instead.
 func (*ListConflictsResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{18}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListConflictsResponse) GetItems() []*SyncConflict {
@@ -1476,7 +1641,7 @@ type ClaimConflictRequest struct {
 
 func (x *ClaimConflictRequest) Reset() {
 	*x = ClaimConflictRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[19]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1488,7 +1653,7 @@ func (x *ClaimConflictRequest) String() string {
 func (*ClaimConflictRequest) ProtoMessage() {}
 
 func (x *ClaimConflictRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[19]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1501,7 +1666,7 @@ func (x *ClaimConflictRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimConflictRequest.ProtoReflect.Descriptor instead.
 func (*ClaimConflictRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{19}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ClaimConflictRequest) GetId() string {
@@ -1541,7 +1706,7 @@ type ClaimConflictResponse struct {
 
 func (x *ClaimConflictResponse) Reset() {
 	*x = ClaimConflictResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[20]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1553,7 +1718,7 @@ func (x *ClaimConflictResponse) String() string {
 func (*ClaimConflictResponse) ProtoMessage() {}
 
 func (x *ClaimConflictResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[20]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1566,7 +1731,7 @@ func (x *ClaimConflictResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimConflictResponse.ProtoReflect.Descriptor instead.
 func (*ClaimConflictResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{20}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{23}
 }
 
 // RotateWebhookRequest 轮换回调令牌请求。
@@ -1580,7 +1745,7 @@ type RotateWebhookRequest struct {
 
 func (x *RotateWebhookRequest) Reset() {
 	*x = RotateWebhookRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[21]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1592,7 +1757,7 @@ func (x *RotateWebhookRequest) String() string {
 func (*RotateWebhookRequest) ProtoMessage() {}
 
 func (x *RotateWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[21]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1605,7 +1770,7 @@ func (x *RotateWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateWebhookRequest.ProtoReflect.Descriptor instead.
 func (*RotateWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{21}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *RotateWebhookRequest) GetId() string {
@@ -1630,7 +1795,7 @@ type RotateWebhookResponse struct {
 
 func (x *RotateWebhookResponse) Reset() {
 	*x = RotateWebhookResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[22]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1642,7 +1807,7 @@ func (x *RotateWebhookResponse) String() string {
 func (*RotateWebhookResponse) ProtoMessage() {}
 
 func (x *RotateWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[22]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1655,7 +1820,7 @@ func (x *RotateWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateWebhookResponse.ProtoReflect.Descriptor instead.
 func (*RotateWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{22}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RotateWebhookResponse) GetToken() string {
@@ -1690,7 +1855,7 @@ type DisableWebhookRequest struct {
 
 func (x *DisableWebhookRequest) Reset() {
 	*x = DisableWebhookRequest{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[23]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1702,7 +1867,7 @@ func (x *DisableWebhookRequest) String() string {
 func (*DisableWebhookRequest) ProtoMessage() {}
 
 func (x *DisableWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[23]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1715,7 +1880,7 @@ func (x *DisableWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisableWebhookRequest.ProtoReflect.Descriptor instead.
 func (*DisableWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{23}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DisableWebhookRequest) GetId() string {
@@ -1734,7 +1899,7 @@ type DisableWebhookResponse struct {
 
 func (x *DisableWebhookResponse) Reset() {
 	*x = DisableWebhookResponse{}
-	mi := &file_cmdb_v1_sync_proto_msgTypes[24]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1746,7 +1911,7 @@ func (x *DisableWebhookResponse) String() string {
 func (*DisableWebhookResponse) ProtoMessage() {}
 
 func (x *DisableWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_sync_proto_msgTypes[24]
+	mi := &file_cmdb_v1_sync_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1759,14 +1924,23 @@ func (x *DisableWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisableWebhookResponse.ProtoReflect.Descriptor instead.
 func (*DisableWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{24}
+	return file_cmdb_v1_sync_proto_rawDescGZIP(), []int{27}
 }
 
 var File_cmdb_v1_sync_proto protoreflect.FileDescriptor
 
 const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\n" +
-	"\x12cmdb/v1/sync.proto\x12\acmdb.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\"\xcf\x05\n" +
+	"\x12cmdb/v1/sync.proto\x12\acmdb.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\"\x84\x01\n" +
+	"\fSyncProvider\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
+	"\abuiltin\x18\x03 \x01(\bR\abuiltin\x12\x16\n" +
+	"\x06models\x18\x04 \x03(\tR\x06models\x12\x18\n" +
+	"\aenabled\x18\x05 \x01(\bR\aenabled\"\x1a\n" +
+	"\x18ListSyncProvidersRequest\"H\n" +
+	"\x19ListSyncProvidersResponse\x12+\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.cmdb.v1.SyncProviderR\x05items\"\xcf\x05\n" +
 	"\n" +
 	"SyncSource\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -1817,7 +1991,7 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +
 	"\akeyword\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01\x12(\n" +
-	"\bprovider\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18\x10H\x01R\bprovider\x88\x01\x01B\n" +
+	"\bprovider\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@H\x01R\bprovider\x88\x01\x01B\n" +
 	"\n" +
 	"\b_keywordB\v\n" +
 	"\t_provider\"V\n" +
@@ -1827,10 +2001,10 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\x10GetSourceRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"@\n" +
 	"\x11GetSourceResponse\x12+\n" +
-	"\x06source\x18\x01 \x01(\v2\x13.cmdb.v1.SyncSourceR\x06source\"\xde\x03\n" +
+	"\x06source\x18\x01 \x01(\v2\x13.cmdb.v1.SyncSourceR\x06source\"\xd8\x03\n" +
 	"\x13CreateSourceRequest\x12\x1d\n" +
-	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12?\n" +
-	"\bprovider\x18\x02 \x01(\tB#\xbaH r\x1eR\x06aliyunR\atencentR\x03awsR\x06vmwareR\bprovider\x127\n" +
+	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x129\n" +
+	"\bprovider\x18\x02 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,63}$R\bprovider\x127\n" +
 	"\x06config\x18\x03 \x01(\v2\x17.google.protobuf.StructB\x06\xbaH\x03\xc8\x01\x01R\x06config\x12*\n" +
 	"\n" +
 	"credential\x18\x04 \x01(\tB\n" +
@@ -1914,7 +2088,7 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\x06header\x18\x03 \x01(\tR\x06header\"1\n" +
 	"\x15DisableWebhookRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x18\n" +
-	"\x16DisableWebhookResponse2\xae\f\n" +
+	"\x16DisableWebhookResponse2\xd4\r\n" +
 	"\x0fCmdbSyncService\x12\x83\x01\n" +
 	"\vListSources\x12\x1b.cmdb.v1.ListSourcesRequest\x1a\x1c.cmdb.v1.ListSourcesResponse\"9\xc2\xf3\x18\x15查询采集源列表\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/cmdb/sync/source\x12\x82\x01\n" +
 	"\tGetSource\x12\x19.cmdb.v1.GetSourceRequest\x1a\x1a.cmdb.v1.GetSourceResponse\">\xc2\xf3\x18\x15查询采集源详情\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/cmdb/sync/source/{id}\x12\x83\x01\n" +
@@ -1926,7 +2100,8 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\rListConflicts\x12\x1d.cmdb.v1.ListConflictsRequest\x1a\x1e.cmdb.v1.ListConflictsResponse\"D\xc2\xf3\x18\x12查询同步冲突\x82\xd3\xe4\x93\x02(\x12&/api/v1/cmdb/sync/source/{id}/conflict\x12\x9d\x01\n" +
 	"\rClaimConflict\x12\x1d.cmdb.v1.ClaimConflictRequest\x1a\x1e.cmdb.v1.ClaimConflictResponse\"M\xc2\xf3\x18\x12认领同步冲突\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/cmdb/sync/source/{id}/conflict:claim\x12\x96\x01\n" +
 	"\rRotateWebhook\x12\x1d.cmdb.v1.RotateWebhookRequest\x1a\x1e.cmdb.v1.RotateWebhookResponse\"F\xc2\xf3\x18\x12轮换回调令牌\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/sync/source/{id}/webhook\x12\x90\x01\n" +
-	"\x0eDisableWebhook\x12\x1e.cmdb.v1.DisableWebhookRequest\x1a\x1f.cmdb.v1.DisableWebhookResponse\"=\xc2\xf3\x18\f停用回调\x82\xd3\xe4\x93\x02'*%/api/v1/cmdb/sync/source/{id}/webhookB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
+	"\x0eDisableWebhook\x12\x1e.cmdb.v1.DisableWebhookRequest\x1a\x1f.cmdb.v1.DisableWebhookResponse\"=\xc2\xf3\x18\f停用回调\x82\xd3\xe4\x93\x02'*%/api/v1/cmdb/sync/source/{id}/webhook\x12\xa3\x01\n" +
+	"\x11ListSyncProviders\x12!.cmdb.v1.ListSyncProvidersRequest\x1a\".cmdb.v1.ListSyncProvidersResponse\"G\xc2\xf3\x18!查询采集源可用的提供方\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/cmdb/sync/providerB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
 
 var (
 	file_cmdb_v1_sync_proto_rawDescOnce sync.Once
@@ -1940,82 +2115,88 @@ func file_cmdb_v1_sync_proto_rawDescGZIP() []byte {
 	return file_cmdb_v1_sync_proto_rawDescData
 }
 
-var file_cmdb_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_cmdb_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_cmdb_v1_sync_proto_goTypes = []any{
-	(*SyncSource)(nil),             // 0: cmdb.v1.SyncSource
-	(*SyncRun)(nil),                // 1: cmdb.v1.SyncRun
-	(*ListSourcesRequest)(nil),     // 2: cmdb.v1.ListSourcesRequest
-	(*ListSourcesResponse)(nil),    // 3: cmdb.v1.ListSourcesResponse
-	(*GetSourceRequest)(nil),       // 4: cmdb.v1.GetSourceRequest
-	(*GetSourceResponse)(nil),      // 5: cmdb.v1.GetSourceResponse
-	(*CreateSourceRequest)(nil),    // 6: cmdb.v1.CreateSourceRequest
-	(*CreateSourceResponse)(nil),   // 7: cmdb.v1.CreateSourceResponse
-	(*UpdateSourceRequest)(nil),    // 8: cmdb.v1.UpdateSourceRequest
-	(*UpdateSourceResponse)(nil),   // 9: cmdb.v1.UpdateSourceResponse
-	(*DeleteSourceRequest)(nil),    // 10: cmdb.v1.DeleteSourceRequest
-	(*DeleteSourceResponse)(nil),   // 11: cmdb.v1.DeleteSourceResponse
-	(*TriggerSyncRequest)(nil),     // 12: cmdb.v1.TriggerSyncRequest
-	(*TriggerSyncResponse)(nil),    // 13: cmdb.v1.TriggerSyncResponse
-	(*ListRunsRequest)(nil),        // 14: cmdb.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),       // 15: cmdb.v1.ListRunsResponse
-	(*ListConflictsRequest)(nil),   // 16: cmdb.v1.ListConflictsRequest
-	(*SyncConflict)(nil),           // 17: cmdb.v1.SyncConflict
-	(*ListConflictsResponse)(nil),  // 18: cmdb.v1.ListConflictsResponse
-	(*ClaimConflictRequest)(nil),   // 19: cmdb.v1.ClaimConflictRequest
-	(*ClaimConflictResponse)(nil),  // 20: cmdb.v1.ClaimConflictResponse
-	(*RotateWebhookRequest)(nil),   // 21: cmdb.v1.RotateWebhookRequest
-	(*RotateWebhookResponse)(nil),  // 22: cmdb.v1.RotateWebhookResponse
-	(*DisableWebhookRequest)(nil),  // 23: cmdb.v1.DisableWebhookRequest
-	(*DisableWebhookResponse)(nil), // 24: cmdb.v1.DisableWebhookResponse
-	(*structpb.Struct)(nil),        // 25: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),  // 26: google.protobuf.Timestamp
+	(*SyncProvider)(nil),              // 0: cmdb.v1.SyncProvider
+	(*ListSyncProvidersRequest)(nil),  // 1: cmdb.v1.ListSyncProvidersRequest
+	(*ListSyncProvidersResponse)(nil), // 2: cmdb.v1.ListSyncProvidersResponse
+	(*SyncSource)(nil),                // 3: cmdb.v1.SyncSource
+	(*SyncRun)(nil),                   // 4: cmdb.v1.SyncRun
+	(*ListSourcesRequest)(nil),        // 5: cmdb.v1.ListSourcesRequest
+	(*ListSourcesResponse)(nil),       // 6: cmdb.v1.ListSourcesResponse
+	(*GetSourceRequest)(nil),          // 7: cmdb.v1.GetSourceRequest
+	(*GetSourceResponse)(nil),         // 8: cmdb.v1.GetSourceResponse
+	(*CreateSourceRequest)(nil),       // 9: cmdb.v1.CreateSourceRequest
+	(*CreateSourceResponse)(nil),      // 10: cmdb.v1.CreateSourceResponse
+	(*UpdateSourceRequest)(nil),       // 11: cmdb.v1.UpdateSourceRequest
+	(*UpdateSourceResponse)(nil),      // 12: cmdb.v1.UpdateSourceResponse
+	(*DeleteSourceRequest)(nil),       // 13: cmdb.v1.DeleteSourceRequest
+	(*DeleteSourceResponse)(nil),      // 14: cmdb.v1.DeleteSourceResponse
+	(*TriggerSyncRequest)(nil),        // 15: cmdb.v1.TriggerSyncRequest
+	(*TriggerSyncResponse)(nil),       // 16: cmdb.v1.TriggerSyncResponse
+	(*ListRunsRequest)(nil),           // 17: cmdb.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),          // 18: cmdb.v1.ListRunsResponse
+	(*ListConflictsRequest)(nil),      // 19: cmdb.v1.ListConflictsRequest
+	(*SyncConflict)(nil),              // 20: cmdb.v1.SyncConflict
+	(*ListConflictsResponse)(nil),     // 21: cmdb.v1.ListConflictsResponse
+	(*ClaimConflictRequest)(nil),      // 22: cmdb.v1.ClaimConflictRequest
+	(*ClaimConflictResponse)(nil),     // 23: cmdb.v1.ClaimConflictResponse
+	(*RotateWebhookRequest)(nil),      // 24: cmdb.v1.RotateWebhookRequest
+	(*RotateWebhookResponse)(nil),     // 25: cmdb.v1.RotateWebhookResponse
+	(*DisableWebhookRequest)(nil),     // 26: cmdb.v1.DisableWebhookRequest
+	(*DisableWebhookResponse)(nil),    // 27: cmdb.v1.DisableWebhookResponse
+	(*structpb.Struct)(nil),           // 28: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),     // 29: google.protobuf.Timestamp
 }
 var file_cmdb_v1_sync_proto_depIdxs = []int32{
-	25, // 0: cmdb.v1.SyncSource.config:type_name -> google.protobuf.Struct
-	26, // 1: cmdb.v1.SyncSource.next_run_time:type_name -> google.protobuf.Timestamp
-	26, // 2: cmdb.v1.SyncSource.last_run_time:type_name -> google.protobuf.Timestamp
-	26, // 3: cmdb.v1.SyncSource.create_time:type_name -> google.protobuf.Timestamp
-	26, // 4: cmdb.v1.SyncSource.update_time:type_name -> google.protobuf.Timestamp
-	25, // 5: cmdb.v1.SyncRun.errors:type_name -> google.protobuf.Struct
-	26, // 6: cmdb.v1.SyncRun.start_time:type_name -> google.protobuf.Timestamp
-	26, // 7: cmdb.v1.SyncRun.finish_time:type_name -> google.protobuf.Timestamp
-	0,  // 8: cmdb.v1.ListSourcesResponse.items:type_name -> cmdb.v1.SyncSource
-	0,  // 9: cmdb.v1.GetSourceResponse.source:type_name -> cmdb.v1.SyncSource
-	25, // 10: cmdb.v1.CreateSourceRequest.config:type_name -> google.protobuf.Struct
-	0,  // 11: cmdb.v1.CreateSourceResponse.source:type_name -> cmdb.v1.SyncSource
-	25, // 12: cmdb.v1.UpdateSourceRequest.config:type_name -> google.protobuf.Struct
-	0,  // 13: cmdb.v1.UpdateSourceResponse.source:type_name -> cmdb.v1.SyncSource
-	1,  // 14: cmdb.v1.ListRunsResponse.items:type_name -> cmdb.v1.SyncRun
-	26, // 15: cmdb.v1.SyncConflict.first_seen:type_name -> google.protobuf.Timestamp
-	26, // 16: cmdb.v1.SyncConflict.last_seen:type_name -> google.protobuf.Timestamp
-	17, // 17: cmdb.v1.ListConflictsResponse.items:type_name -> cmdb.v1.SyncConflict
-	2,  // 18: cmdb.v1.CmdbSyncService.ListSources:input_type -> cmdb.v1.ListSourcesRequest
-	4,  // 19: cmdb.v1.CmdbSyncService.GetSource:input_type -> cmdb.v1.GetSourceRequest
-	6,  // 20: cmdb.v1.CmdbSyncService.CreateSource:input_type -> cmdb.v1.CreateSourceRequest
-	8,  // 21: cmdb.v1.CmdbSyncService.UpdateSource:input_type -> cmdb.v1.UpdateSourceRequest
-	10, // 22: cmdb.v1.CmdbSyncService.DeleteSource:input_type -> cmdb.v1.DeleteSourceRequest
-	12, // 23: cmdb.v1.CmdbSyncService.TriggerSync:input_type -> cmdb.v1.TriggerSyncRequest
-	14, // 24: cmdb.v1.CmdbSyncService.ListRuns:input_type -> cmdb.v1.ListRunsRequest
-	16, // 25: cmdb.v1.CmdbSyncService.ListConflicts:input_type -> cmdb.v1.ListConflictsRequest
-	19, // 26: cmdb.v1.CmdbSyncService.ClaimConflict:input_type -> cmdb.v1.ClaimConflictRequest
-	21, // 27: cmdb.v1.CmdbSyncService.RotateWebhook:input_type -> cmdb.v1.RotateWebhookRequest
-	23, // 28: cmdb.v1.CmdbSyncService.DisableWebhook:input_type -> cmdb.v1.DisableWebhookRequest
-	3,  // 29: cmdb.v1.CmdbSyncService.ListSources:output_type -> cmdb.v1.ListSourcesResponse
-	5,  // 30: cmdb.v1.CmdbSyncService.GetSource:output_type -> cmdb.v1.GetSourceResponse
-	7,  // 31: cmdb.v1.CmdbSyncService.CreateSource:output_type -> cmdb.v1.CreateSourceResponse
-	9,  // 32: cmdb.v1.CmdbSyncService.UpdateSource:output_type -> cmdb.v1.UpdateSourceResponse
-	11, // 33: cmdb.v1.CmdbSyncService.DeleteSource:output_type -> cmdb.v1.DeleteSourceResponse
-	13, // 34: cmdb.v1.CmdbSyncService.TriggerSync:output_type -> cmdb.v1.TriggerSyncResponse
-	15, // 35: cmdb.v1.CmdbSyncService.ListRuns:output_type -> cmdb.v1.ListRunsResponse
-	18, // 36: cmdb.v1.CmdbSyncService.ListConflicts:output_type -> cmdb.v1.ListConflictsResponse
-	20, // 37: cmdb.v1.CmdbSyncService.ClaimConflict:output_type -> cmdb.v1.ClaimConflictResponse
-	22, // 38: cmdb.v1.CmdbSyncService.RotateWebhook:output_type -> cmdb.v1.RotateWebhookResponse
-	24, // 39: cmdb.v1.CmdbSyncService.DisableWebhook:output_type -> cmdb.v1.DisableWebhookResponse
-	29, // [29:40] is the sub-list for method output_type
-	18, // [18:29] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	0,  // 0: cmdb.v1.ListSyncProvidersResponse.items:type_name -> cmdb.v1.SyncProvider
+	28, // 1: cmdb.v1.SyncSource.config:type_name -> google.protobuf.Struct
+	29, // 2: cmdb.v1.SyncSource.next_run_time:type_name -> google.protobuf.Timestamp
+	29, // 3: cmdb.v1.SyncSource.last_run_time:type_name -> google.protobuf.Timestamp
+	29, // 4: cmdb.v1.SyncSource.create_time:type_name -> google.protobuf.Timestamp
+	29, // 5: cmdb.v1.SyncSource.update_time:type_name -> google.protobuf.Timestamp
+	28, // 6: cmdb.v1.SyncRun.errors:type_name -> google.protobuf.Struct
+	29, // 7: cmdb.v1.SyncRun.start_time:type_name -> google.protobuf.Timestamp
+	29, // 8: cmdb.v1.SyncRun.finish_time:type_name -> google.protobuf.Timestamp
+	3,  // 9: cmdb.v1.ListSourcesResponse.items:type_name -> cmdb.v1.SyncSource
+	3,  // 10: cmdb.v1.GetSourceResponse.source:type_name -> cmdb.v1.SyncSource
+	28, // 11: cmdb.v1.CreateSourceRequest.config:type_name -> google.protobuf.Struct
+	3,  // 12: cmdb.v1.CreateSourceResponse.source:type_name -> cmdb.v1.SyncSource
+	28, // 13: cmdb.v1.UpdateSourceRequest.config:type_name -> google.protobuf.Struct
+	3,  // 14: cmdb.v1.UpdateSourceResponse.source:type_name -> cmdb.v1.SyncSource
+	4,  // 15: cmdb.v1.ListRunsResponse.items:type_name -> cmdb.v1.SyncRun
+	29, // 16: cmdb.v1.SyncConflict.first_seen:type_name -> google.protobuf.Timestamp
+	29, // 17: cmdb.v1.SyncConflict.last_seen:type_name -> google.protobuf.Timestamp
+	20, // 18: cmdb.v1.ListConflictsResponse.items:type_name -> cmdb.v1.SyncConflict
+	5,  // 19: cmdb.v1.CmdbSyncService.ListSources:input_type -> cmdb.v1.ListSourcesRequest
+	7,  // 20: cmdb.v1.CmdbSyncService.GetSource:input_type -> cmdb.v1.GetSourceRequest
+	9,  // 21: cmdb.v1.CmdbSyncService.CreateSource:input_type -> cmdb.v1.CreateSourceRequest
+	11, // 22: cmdb.v1.CmdbSyncService.UpdateSource:input_type -> cmdb.v1.UpdateSourceRequest
+	13, // 23: cmdb.v1.CmdbSyncService.DeleteSource:input_type -> cmdb.v1.DeleteSourceRequest
+	15, // 24: cmdb.v1.CmdbSyncService.TriggerSync:input_type -> cmdb.v1.TriggerSyncRequest
+	17, // 25: cmdb.v1.CmdbSyncService.ListRuns:input_type -> cmdb.v1.ListRunsRequest
+	19, // 26: cmdb.v1.CmdbSyncService.ListConflicts:input_type -> cmdb.v1.ListConflictsRequest
+	22, // 27: cmdb.v1.CmdbSyncService.ClaimConflict:input_type -> cmdb.v1.ClaimConflictRequest
+	24, // 28: cmdb.v1.CmdbSyncService.RotateWebhook:input_type -> cmdb.v1.RotateWebhookRequest
+	26, // 29: cmdb.v1.CmdbSyncService.DisableWebhook:input_type -> cmdb.v1.DisableWebhookRequest
+	1,  // 30: cmdb.v1.CmdbSyncService.ListSyncProviders:input_type -> cmdb.v1.ListSyncProvidersRequest
+	6,  // 31: cmdb.v1.CmdbSyncService.ListSources:output_type -> cmdb.v1.ListSourcesResponse
+	8,  // 32: cmdb.v1.CmdbSyncService.GetSource:output_type -> cmdb.v1.GetSourceResponse
+	10, // 33: cmdb.v1.CmdbSyncService.CreateSource:output_type -> cmdb.v1.CreateSourceResponse
+	12, // 34: cmdb.v1.CmdbSyncService.UpdateSource:output_type -> cmdb.v1.UpdateSourceResponse
+	14, // 35: cmdb.v1.CmdbSyncService.DeleteSource:output_type -> cmdb.v1.DeleteSourceResponse
+	16, // 36: cmdb.v1.CmdbSyncService.TriggerSync:output_type -> cmdb.v1.TriggerSyncResponse
+	18, // 37: cmdb.v1.CmdbSyncService.ListRuns:output_type -> cmdb.v1.ListRunsResponse
+	21, // 38: cmdb.v1.CmdbSyncService.ListConflicts:output_type -> cmdb.v1.ListConflictsResponse
+	23, // 39: cmdb.v1.CmdbSyncService.ClaimConflict:output_type -> cmdb.v1.ClaimConflictResponse
+	25, // 40: cmdb.v1.CmdbSyncService.RotateWebhook:output_type -> cmdb.v1.RotateWebhookResponse
+	27, // 41: cmdb.v1.CmdbSyncService.DisableWebhook:output_type -> cmdb.v1.DisableWebhookResponse
+	2,  // 42: cmdb.v1.CmdbSyncService.ListSyncProviders:output_type -> cmdb.v1.ListSyncProvidersResponse
+	31, // [31:43] is the sub-list for method output_type
+	19, // [19:31] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_cmdb_v1_sync_proto_init() }
@@ -2023,16 +2204,16 @@ func file_cmdb_v1_sync_proto_init() {
 	if File_cmdb_v1_sync_proto != nil {
 		return
 	}
-	file_cmdb_v1_sync_proto_msgTypes[2].OneofWrappers = []any{}
-	file_cmdb_v1_sync_proto_msgTypes[6].OneofWrappers = []any{}
-	file_cmdb_v1_sync_proto_msgTypes[8].OneofWrappers = []any{}
+	file_cmdb_v1_sync_proto_msgTypes[5].OneofWrappers = []any{}
+	file_cmdb_v1_sync_proto_msgTypes[9].OneofWrappers = []any{}
+	file_cmdb_v1_sync_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cmdb_v1_sync_proto_rawDesc), len(file_cmdb_v1_sync_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

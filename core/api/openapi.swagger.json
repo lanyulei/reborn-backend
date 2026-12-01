@@ -283,6 +283,10 @@
       "description": "OncallShareService 公共值班日历地址：免登录的只读日历。\n令牌为 32 字节随机数（base64url）。库内存两份：SHA-256（匿名访问按它查找）与\nAES-256-GCM 密文（供有管理权的人再次查看地址），明文不落库。\n分组、值班表范围由分组管理员管理；个人范围只能由本人管理。"
     },
     {
+      "name": "PluginBundleService",
+      "description": "PluginBundleService 插件包登记服务（kit/plugin 的管理面）：一行 = 一个可执行文件，\n承载一个或多个插件，在每个宿主实例上对应至多一个进程。core 只维护「期望状态」，\n各宿主服务（按分组：notify = 通知管道，cmdb = 资源管理数据面）定期比对并把本实例的\n「实际状态」写回。\n可执行文件不经接口上传：它由运维放在各宿主实例本机的插件目录里，这里只登记文件名与\nSHA-256（以及可选的 ed25519 签名）——接口能做的只是批准磁盘上已有的某一份文件。\n登记信息不接受手工录入：宿主每轮比对都会扫描本机插件目录并上报（ListDiscoveries），\n管理员挑一份文件点「登记」（RegisterDiscovery），包名 / 版本 / 文件名 / 摘要 / 签名 /\n插件清单都取自宿主发现的那份文件及其自带的清单；接口能改的只有限额与备注（UpdateBundle）。\n每次变更都留一条操作记录（ListAudits）。\n三个互相独立的变更计数：revision（规格变了 → 重新加载）、enabled（启停）、\nrestart_seq（请求重启 → 换一个新进程）。"
+    },
+    {
       "name": "RoleService",
       "description": "RoleService 角色管理服务。"
     },
@@ -3476,6 +3480,29 @@
         ],
         "tags": [
           "CmdbScopeService"
+        ]
+      }
+    },
+    "/api/v1/cmdb/sync/provider": {
+      "get": {
+        "summary": "ListSyncProviders 查询采集源可用的提供方：内置提供方在前（固定顺序），随后是登记在\ncmdb 分组下的采集器插件（按插件名升序）。不分页。",
+        "operationId": "CmdbSyncService_ListSyncProviders",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListSyncProvidersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CmdbSyncService"
         ]
       }
     },
@@ -9632,7 +9659,7 @@
           "200": {
             "description": "A successful response.",
             "schema": {
-              "$ref": "#/definitions/ListAuditsResponse"
+              "$ref": "#/definitions/k8s.v1.ListAuditsResponse"
             }
           },
           "default": {
@@ -22058,6 +22085,386 @@
         ]
       }
     },
+    "/api/v1/plugin/audit": {
+      "get": {
+        "summary": "ListAudits 分页查询插件包操作记录（登记 / 升级 / 修改 / 启停 / 重启 / 删除），\n按发生时间倒序；page_size 上限 100。",
+        "operationId": "PluginBundleService_ListAudits",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/plugin.v1.ListAuditsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "bundleId",
+            "description": "bundle_id 只看某个插件包的记录，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      }
+    },
+    "/api/v1/plugin/bundle": {
+      "get": {
+        "summary": "ListBundles 分页查询插件包（带插件清单与在线实例汇总），page_size 上限 100。",
+        "operationId": "PluginBundleService_ListBundles",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListBundlesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "group",
+            "description": "group 分组过滤，可选：notify / cmdb。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "keyword",
+            "description": "keyword 关键字，可选；模糊匹配包名与备注。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      }
+    },
+    "/api/v1/plugin/bundle/{id}": {
+      "get": {
+        "summary": "GetBundle 查询插件包详情：包 + 插件清单 + 各宿主实例上报的实际状态。",
+        "operationId": "PluginBundleService_GetBundle",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetBundleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 插件包唯一标识，取自路径参数。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      },
+      "delete": {
+        "summary": "DeleteBundle 删除插件包（连同其插件与实例状态）；插件仍被业务数据引用时拒绝。",
+        "operationId": "PluginBundleService_DeleteBundle",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteBundleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 插件包唯一标识，取自路径参数。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateBundle 更新插件包的限额与备注：只改传入的字段；限额实际变化时 revision +1。\n版本 / 文件名 / 摘要 / 签名 / 插件清单不能经接口手工修改——它们只取自宿主发现的文件\n（RegisterDiscovery）。",
+        "operationId": "PluginBundleService_UpdateBundle",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateBundleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 插件包唯一标识，取自路径参数。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateBundleBody"
+            }
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      }
+    },
+    "/api/v1/plugin/bundle/{id}/enabled": {
+      "put": {
+        "summary": "SetBundleEnabled 启停插件包（不改 revision）；停用后宿主停掉进程并拒绝调用。",
+        "operationId": "PluginBundleService_SetBundleEnabled",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SetBundleEnabledResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 插件包唯一标识，取自路径参数。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetBundleEnabledBody"
+            }
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      }
+    },
+    "/api/v1/plugin/bundle/{id}:restart": {
+      "post": {
+        "summary": "RestartBundle 请求重启：restart_seq +1，各宿主实例据此换一个新进程；已停用的包拒绝。",
+        "operationId": "PluginBundleService_RestartBundle",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RestartBundleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 插件包唯一标识，取自路径参数。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RestartBundleBody"
+            }
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      }
+    },
+    "/api/v1/plugin/discovery": {
+      "get": {
+        "summary": "ListDiscoveries 查询各宿主实例在本机插件目录里发现的文件：按（分组、文件名、摘要）\n聚合最近 2 分钟内上报的结果，并标出它与登记表的关系（未登记 / 已登记 / 可升级 / 不可登记）。\n不分页，至多 500 条，按分组、文件名、摘要升序。",
+        "operationId": "PluginBundleService_ListDiscoveries",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListDiscoveriesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "group",
+            "description": "group 分组过滤，可选：notify / cmdb。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      }
+    },
+    "/api/v1/plugin/discovery:register": {
+      "post": {
+        "summary": "RegisterDiscovery 登记一份已发现的文件：包名 / 分组 / 版本 / 插件清单取自它的清单。\n同名插件包不存在则新建；已存在（同一分组）则升级为这份文件（版本、文件名、摘要、签名、\n插件清单整组替换，限额 / 备注 / 启停不动），已是这份文件则原样返回。",
+        "operationId": "PluginBundleService_RegisterDiscovery",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RegisterDiscoveryResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RegisterDiscoveryRequest"
+            }
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      }
+    },
+    "/api/v1/plugin/host": {
+      "get": {
+        "summary": "ListHosts 查询插件宿主实例的心跳（含已下线的）；不分页，至多 500 条，按分组、实例标识升序。",
+        "operationId": "PluginBundleService_ListHosts",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListHostsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "group",
+            "description": "group 分组过滤，可选：notify / cmdb。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "PluginBundleService"
+        ]
+      }
+    },
     "/api/v1/public/incident/{token}": {
       "get": {
         "summary": "GetPublicIncident 匿名访问：凭令牌读取故障的标题 / 等级 / 状态 / 公告列表（免登录、免授权）。",
@@ -31789,6 +32196,10 @@
       "type": "object",
       "title": "DeleteAlertViewResponse 删除告警聚合视图响应。"
     },
+    "DeleteBundleResponse": {
+      "type": "object",
+      "title": "DeleteBundleResponse 删除插件包响应。"
+    },
     "DeleteCIResponse": {
       "type": "object",
       "title": "DeleteCIResponse 删除资源响应。"
@@ -33825,6 +34236,24 @@
         }
       },
       "title": "GetAuditResponse 审计详情响应。"
+    },
+    "GetBundleResponse": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "$ref": "#/definitions/PluginBundle",
+          "title": "bundle 插件包（含插件清单与在线实例汇总）。"
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/PluginInstance"
+          },
+          "title": "instances 各宿主实例上报的实际状态（按 instance_id 升序，含已下线的）。"
+        }
+      },
+      "title": "GetBundleResponse 查询插件包响应。"
     },
     "GetCIAtResponse": {
       "type": "object",
@@ -38765,16 +39194,16 @@
       },
       "title": "ListAlertsResponse 分页查询告警事件响应。"
     },
-    "ListAuditsResponse": {
+    "ListBundlesResponse": {
       "type": "object",
       "properties": {
         "items": {
           "type": "array",
           "items": {
             "type": "object",
-            "$ref": "#/definitions/Audit"
+            "$ref": "#/definitions/PluginBundle"
           },
-          "title": "items 当前页数据（不含对象内容）。"
+          "title": "items 当前页数据。"
         },
         "total": {
           "type": "string",
@@ -38782,7 +39211,7 @@
           "title": "total 总数。"
         }
       },
-      "title": "ListAuditsResponse 分页查询审计记录响应。"
+      "title": "ListBundlesResponse 分页查询插件包响应。"
     },
     "ListBusinessesResponse": {
       "type": "object",
@@ -39169,6 +39598,20 @@
       },
       "title": "ListDeptsResponse 查询部门列表响应。"
     },
+    "ListDiscoveriesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/PluginDiscovery"
+          },
+          "title": "items 已发现的文件（至多 500 条，按分组、文件名、摘要升序）。"
+        }
+      },
+      "title": "ListDiscoveriesResponse 查询已发现文件响应。"
+    },
     "ListDispatchesResponse": {
       "type": "object",
       "properties": {
@@ -39397,6 +39840,20 @@
         }
       },
       "title": "ListHistoryResponse 全局变更审计查询响应。"
+    },
+    "ListHostsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/PluginHost"
+          },
+          "title": "items 宿主实例（至多 500 条，按分组、实例标识升序）。"
+        }
+      },
+      "title": "ListHostsResponse 查询宿主实例响应。"
     },
     "ListIncidentAlertsResponse": {
       "type": "object",
@@ -40645,6 +41102,20 @@
         }
       },
       "title": "ListSubscriptionsResponse 分页查询订阅响应。"
+    },
+    "ListSyncProvidersResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/SyncProvider"
+          },
+          "title": "items 可用的提供方：内置在前，插件按名称升序。"
+        }
+      },
+      "title": "ListSyncProvidersResponse 查询可用提供方响应。"
     },
     "ListTemplatesResponse": {
       "type": "object",
@@ -42720,6 +43191,402 @@
       },
       "title": "PlaybookTarget 可引用对象。"
     },
+    "PluginAudit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 记录标识（UUIDv7）。"
+        },
+        "bundleId": {
+          "type": "string",
+          "title": "bundle_id 插件包标识。"
+        },
+        "group": {
+          "type": "string",
+          "title": "group 分组。"
+        },
+        "bundleName": {
+          "type": "string",
+          "title": "bundle_name 包名。"
+        },
+        "action": {
+          "type": "string",
+          "title": "action 动作：create = 登记，upgrade = 换了可执行文件，update = 改了其余信息，\nenable / disable = 启停，restart = 重启，delete = 删除。"
+        },
+        "detail": {
+          "type": "object",
+          "title": "detail 变更摘要：create = {version, sha256, file_name, plugins}；\nupgrade 另带 from_version / from_sha256 / from_file_name；update = {changed: [字段名]}；其余为空对象。"
+        },
+        "operatorId": {
+          "type": "string",
+          "title": "operator_id 操作者（用户 ID）；内部任务为空。"
+        },
+        "operatorName": {
+          "type": "string",
+          "title": "operator_name 操作者的显示名（昵称，未设置则为登录名）；查不到为空。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 发生时间。"
+        }
+      },
+      "title": "PluginAudit 一条插件包操作记录（只增不改；插件包删除后仍保留）。"
+    },
+    "PluginBundle": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 插件包唯一标识（UUIDv7）。"
+        },
+        "group": {
+          "type": "string",
+          "title": "group 分组：notify = 通知渠道插件，cmdb = 资源管理采集器插件；创建后不可改。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 包名；全局唯一，创建后不可改。"
+        },
+        "version": {
+          "type": "string",
+          "title": "version 版本号，仅展示用。"
+        },
+        "fileName": {
+          "type": "string",
+          "title": "file_name 可执行文件在各宿主实例插件目录下的文件名（不含路径）。"
+        },
+        "sha256": {
+          "type": "string",
+          "title": "sha256 可执行文件内容的 SHA-256（小写十六进制）；宿主加载前核对，不符拒绝。"
+        },
+        "signature": {
+          "type": "string",
+          "format": "byte",
+          "title": "signature ed25519 签名（64 字节），同时覆盖可执行文件与清单（kit/plugin.SignedMessage）；未设置为空。"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/PluginItem"
+          },
+          "title": "items 该包提供的插件（按插件名升序）。"
+        },
+        "limits": {
+          "$ref": "#/definitions/PluginLimits",
+          "title": "limits 资源与调用上限。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        },
+        "revision": {
+          "type": "string",
+          "format": "int64",
+          "title": "revision 规格版本：规格字段每次变更 +1，宿主据此重新加载。"
+        },
+        "restartSeq": {
+          "type": "string",
+          "format": "int64",
+          "title": "restart_seq 重启序号：每请求一次重启 +1，宿主据此换新进程。"
+        },
+        "remark": {
+          "type": "string",
+          "title": "remark 备注。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 创建时间。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 更新时间。"
+        },
+        "instanceTotal": {
+          "type": "string",
+          "format": "int64",
+          "title": "instance_total 在线实例数：最近 2 分钟内上报过该包状态的宿主实例。"
+        },
+        "instanceFailed": {
+          "type": "string",
+          "format": "int64",
+          "title": "instance_failed 在线实例中异常的个数：状态为 failed / quarantined，\n或已加载的规格版本与 revision 不一致（状态为 disabled 的除外：停用的包宿主不加载，\n规格版本落后属正常）。"
+        }
+      },
+      "title": "PluginBundle 插件包实体（期望状态）。"
+    },
+    "PluginDiscovery": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "title": "group 分组。"
+        },
+        "fileName": {
+          "type": "string",
+          "title": "file_name 文件名（不含路径）。"
+        },
+        "sha256": {
+          "type": "string",
+          "title": "sha256 文件内容的 SHA-256（小写十六进制），由宿主计算。"
+        },
+        "sizeBytes": {
+          "type": "string",
+          "format": "int64",
+          "title": "size_bytes 文件大小（字节）。"
+        },
+        "manifest": {
+          "$ref": "#/definitions/PluginManifest",
+          "title": "manifest 清单；仅当每个实例都读到了清单且内容一致、并且清单合法时才有。"
+        },
+        "problem": {
+          "type": "string",
+          "title": "problem 不可登记的原因；可登记时为空。"
+        },
+        "signed": {
+          "type": "boolean",
+          "title": "signed 每个实例都读到了签名文件且内容一致。"
+        },
+        "signatureVerified": {
+          "type": "boolean",
+          "title": "signature_verified 每个实例都用自己的受信公钥验过了签名。"
+        },
+        "instanceIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "instance_ids 持有这份文件（文件名与摘要都相同）的在线宿主实例，升序。"
+        },
+        "hostTotal": {
+          "type": "string",
+          "format": "int64",
+          "title": "host_total 该分组在线的宿主实例总数（用于展示「3 / 4 个实例有这份文件」）。"
+        },
+        "status": {
+          "$ref": "#/definitions/PluginDiscoveryStatus",
+          "title": "status 与登记表的关系。"
+        },
+        "bundleId": {
+          "type": "string",
+          "title": "bundle_id 对应的插件包（仅 REGISTERED / UPGRADE）。"
+        },
+        "currentVersion": {
+          "type": "string",
+          "title": "current_version 该插件包当前登记的版本号（仅 REGISTERED / UPGRADE）。"
+        },
+        "currentSha256": {
+          "type": "string",
+          "title": "current_sha256 该插件包当前登记的摘要（仅 REGISTERED / UPGRADE）。"
+        }
+      },
+      "title": "PluginDiscovery 一份已发现的文件：同一分组下文件名与摘要都相同的上报聚合成一条。"
+    },
+    "PluginDiscoveryStatus": {
+      "type": "string",
+      "enum": [
+        "PLUGIN_DISCOVERY_STATUS_UNSPECIFIED",
+        "PLUGIN_DISCOVERY_STATUS_NEW",
+        "PLUGIN_DISCOVERY_STATUS_REGISTERED",
+        "PLUGIN_DISCOVERY_STATUS_UPGRADE",
+        "PLUGIN_DISCOVERY_STATUS_INVALID",
+        "PLUGIN_DISCOVERY_STATUS_PREVIOUS"
+      ],
+      "default": "PLUGIN_DISCOVERY_STATUS_UNSPECIFIED",
+      "description": "- PLUGIN_DISCOVERY_STATUS_UNSPECIFIED: PLUGIN_DISCOVERY_STATUS_UNSPECIFIED 未指定。\n - PLUGIN_DISCOVERY_STATUS_NEW: PLUGIN_DISCOVERY_STATUS_NEW 未登记：没有插件包用这份文件，也没有同名插件包。\n - PLUGIN_DISCOVERY_STATUS_REGISTERED: PLUGIN_DISCOVERY_STATUS_REGISTERED 已登记：有插件包登记的正是这份文件（摘要相同）。\n - PLUGIN_DISCOVERY_STATUS_UPGRADE: PLUGIN_DISCOVERY_STATUS_UPGRADE 可升级：同一分组下有同名插件包，但登记的是另一份文件。\n - PLUGIN_DISCOVERY_STATUS_INVALID: PLUGIN_DISCOVERY_STATUS_INVALID 不可登记：清单缺失 / 不合法 / 各实例不一致 / 分组不符，原因见 problem。\n - PLUGIN_DISCOVERY_STATUS_PREVIOUS: PLUGIN_DISCOVERY_STATUS_PREVIOUS 旧版本：同一分组下有同名插件包，登记的是另一份文件，而这份文件是它此前用过的\n（升级之前的版本还留在插件目录里）。登记它就是回退。",
+      "title": "PluginDiscoveryStatus 已发现的文件与登记表的关系。"
+    },
+    "PluginHost": {
+      "type": "object",
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "title": "instance_id 宿主实例标识：\u003c服务名\u003e@\u003c主机名\u003e。"
+        },
+        "group": {
+          "type": "string",
+          "title": "group 该实例加载哪个分组的插件。"
+        },
+        "isolation": {
+          "type": "string",
+          "title": "isolation 资源隔离强度：cgroup / watchdog。"
+        },
+        "signatureRequired": {
+          "type": "boolean",
+          "title": "signature_required 该实例是否只加载带有效签名的插件包（配置了受信公钥）。"
+        },
+        "conflict": {
+          "type": "boolean",
+          "title": "conflict 该实例发现有另一个在线进程在用同一个实例标识。"
+        },
+        "startTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "start_time 进程启动时间。"
+        },
+        "reportTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "report_time 最近一次上报时间（数据库时钟）。"
+        },
+        "stale": {
+          "type": "boolean",
+          "title": "stale 是否已超过 2 分钟未上报（该实例多半已下线）。"
+        }
+      },
+      "title": "PluginHost 插件宿主实例的心跳（宿主每轮比对时上报）。"
+    },
+    "PluginInstance": {
+      "type": "object",
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "title": "instance_id 宿主实例标识：\u003c服务名\u003e@\u003c主机名\u003e。"
+        },
+        "revision": {
+          "type": "string",
+          "format": "int64",
+          "title": "revision 该实例已成功加载的规格版本；0 = 尚未成功加载过。"
+        },
+        "version": {
+          "type": "string",
+          "title": "version 该实例已加载的版本号。"
+        },
+        "state": {
+          "type": "string",
+          "title": "state 状态：running / stopped / backoff / quarantined / disabled，或 failed = 加载失败。"
+        },
+        "isolation": {
+          "type": "string",
+          "title": "isolation 该实例的资源隔离强度：cgroup / watchdog。"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "int32",
+          "title": "pid 进程号；未运行为 0。"
+        },
+        "starts": {
+          "type": "integer",
+          "format": "int32",
+          "title": "starts 累计拉起次数。"
+        },
+        "memoryBytes": {
+          "type": "string",
+          "format": "int64",
+          "title": "memory_bytes 最近一次采样的常驻内存（字节）。"
+        },
+        "lastError": {
+          "type": "string",
+          "title": "last_error 最近一次失败的原因（加载失败或进程故障）。"
+        },
+        "reportTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "report_time 上报时间（数据库时钟）。"
+        },
+        "stale": {
+          "type": "boolean",
+          "title": "stale 是否已超过 2 分钟未上报（该实例多半已下线）。"
+        },
+        "inSync": {
+          "type": "boolean",
+          "title": "in_sync 该实例已加载的规格版本是否与插件包当前的 revision 一致。"
+        }
+      },
+      "title": "PluginInstance 插件包在某个宿主实例上的实际状态（宿主每轮比对后上报）。"
+    },
+    "PluginItem": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 插件名：小写字母开头，只含小写字母 / 数字 / 下划线；全局唯一，\n且不得与该分组的内置实现重名。"
+        },
+        "title": {
+          "type": "string",
+          "title": "title 展示名。"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "models 仅 cmdb 分组：该采集器写入的资源类型编码，至少一个；其余分组须为空。"
+        }
+      },
+      "title": "PluginItem 插件包提供的一个插件：业务侧按插件名引用（如采集源的提供方）。"
+    },
+    "PluginLimits": {
+      "type": "object",
+      "properties": {
+        "memoryMb": {
+          "type": "string",
+          "format": "int64",
+          "title": "memory_mb 内存上限（MiB），16–65536；缺省 256。"
+        },
+        "cpus": {
+          "type": "number",
+          "format": "double",
+          "title": "cpus 可用 CPU 核数，0.05–64；缺省 1。"
+        },
+        "pids": {
+          "type": "integer",
+          "format": "int32",
+          "title": "pids 进程与线程总数上限，16–4096；缺省 128。仅 cgroup 隔离下生效。"
+        },
+        "maxConcurrency": {
+          "type": "integer",
+          "format": "int32",
+          "title": "max_concurrency 同时在途的调用数上限，1–1024；缺省 16。"
+        },
+        "callTimeoutMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "call_timeout_ms 单次调用的时长上限（毫秒），100–600000；缺省 10000。"
+        },
+        "idleTimeoutS": {
+          "type": "string",
+          "format": "int64",
+          "title": "idle_timeout_s 空闲多久后停掉进程（秒），0–86400；0 = 不因空闲而停。"
+        },
+        "maxResponseMb": {
+          "type": "string",
+          "format": "int64",
+          "title": "max_response_mb 单次响应体上限（MiB），1–64；缺省 4。"
+        }
+      },
+      "title": "PluginLimits 资源与调用上限（结构同 kit/pluginhost.Limits）；零值 = 取 kit/plugin 的\n缺省值。取值范围由服务端校验（越界返回 PLUGIN_BUNDLE_INVALID）。"
+    },
+    "PluginManifest": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "type": "string",
+          "title": "bundle 包名。"
+        },
+        "group": {
+          "type": "string",
+          "title": "group 分组。"
+        },
+        "version": {
+          "type": "string",
+          "title": "version 版本号。"
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/PluginItem"
+          },
+          "title": "plugins 这个包提供的全部插件。"
+        }
+      },
+      "title": "PluginManifest 插件包的自描述（清单，结构同 kit/pluginhost.Manifest）：登记信息的唯一来源。"
+    },
     "Postmortem": {
       "type": "object",
       "properties": {
@@ -44318,6 +45185,50 @@
       "type": "object",
       "title": "RegenerateSummaryRequest 重新生成 AI 摘要。"
     },
+    "RegisterDiscoveryRequest": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "title": "group 分组：notify / cmdb。"
+        },
+        "fileName": {
+          "type": "string",
+          "title": "file_name 文件名（不含路径）。"
+        },
+        "sha256": {
+          "type": "string",
+          "title": "sha256 文件内容的 SHA-256（十六进制，64 个字符；大小写均可）。"
+        },
+        "limits": {
+          "$ref": "#/definitions/PluginLimits",
+          "title": "limits 资源与调用上限，可选；仅新建时生效（升级不改限额）。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 初始启用状态，可选；仅新建时生效，未指定默认启用。"
+        },
+        "remark": {
+          "type": "string",
+          "title": "remark 备注；仅新建时生效。"
+        }
+      },
+      "title": "RegisterDiscoveryRequest 登记已发现文件请求：三个字段共同指定一份文件。"
+    },
+    "RegisterDiscoveryResponse": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "$ref": "#/definitions/PluginBundle",
+          "title": "bundle 登记 / 升级后的插件包。"
+        },
+        "created": {
+          "type": "boolean",
+          "title": "created 是否新建了插件包；false = 升级了已有的包，或它已是这份文件。"
+        }
+      },
+      "title": "RegisterDiscoveryResponse 登记已发现文件响应。"
+    },
     "RejectTaskBody": {
       "type": "object",
       "properties": {
@@ -44780,6 +45691,20 @@
         }
       },
       "title": "ResourceRef 定位一个资源对象。"
+    },
+    "RestartBundleBody": {
+      "type": "object",
+      "title": "RestartBundleRequest 重启插件包请求。"
+    },
+    "RestartBundleResponse": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "$ref": "#/definitions/PluginBundle",
+          "title": "bundle 重启序号已 +1 的插件包。"
+        }
+      },
+      "title": "RestartBundleResponse 重启插件包响应。"
     },
     "RestartWorkloadBody": {
       "type": "object",
@@ -46702,6 +47627,26 @@
       },
       "title": "SendTestEventResponse 发送渠道测试事件响应：返回已落库的事件（异步\n链路结果经事件/任务/明细查询接口跟踪）。"
     },
+    "SetBundleEnabledBody": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 目标启用状态。"
+        }
+      },
+      "title": "SetBundleEnabledRequest 启停插件包请求。"
+    },
+    "SetBundleEnabledResponse": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "$ref": "#/definitions/PluginBundle",
+          "title": "bundle 启停后的插件包。"
+        }
+      },
+      "title": "SetBundleEnabledResponse 启停插件包响应。"
+    },
     "SetFavoriteBody": {
       "type": "object",
       "properties": {
@@ -48291,6 +49236,35 @@
       },
       "title": "SyncConflict 一条未解决的同步冲突。"
     },
+    "SyncProvider": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 提供方标识：内置的 aliyun / tencent / aws / vmware，或 cmdb 分组的插件名。"
+        },
+        "title": {
+          "type": "string",
+          "title": "title 展示名：插件取登记的展示名；内置提供方为空（由前端给出）。"
+        },
+        "builtin": {
+          "type": "boolean",
+          "title": "builtin 是否内置提供方。"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "models 该提供方写入的资源类型编码。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否可用：内置提供方恒为 true；插件取其所属插件包的启用状态。"
+        }
+      },
+      "title": "SyncProvider 采集源可用的一个提供方。"
+    },
     "SyncRun": {
       "type": "object",
       "properties": {
@@ -48382,7 +49356,7 @@
         },
         "provider": {
           "type": "string",
-          "title": "provider 提供方：aliyun / vmware。"
+          "title": "provider 提供方：内置的 aliyun / tencent / aws / vmware，或 cmdb 分组的插件名。"
         },
         "config": {
           "type": "object",
@@ -49759,6 +50733,30 @@
         }
       },
       "title": "UpdateAlertViewResponse 修改告警聚合视图响应。"
+    },
+    "UpdateBundleBody": {
+      "type": "object",
+      "properties": {
+        "limits": {
+          "$ref": "#/definitions/PluginLimits",
+          "title": "limits 新限额，整组替换；不传 = 不改。"
+        },
+        "remark": {
+          "type": "string",
+          "title": "remark 新备注。"
+        }
+      },
+      "title": "UpdateBundleRequest 更新插件包请求：只能改限额与备注，只改传入的字段，至少传一个。\n版本 / 文件名 / 摘要 / 签名 / 插件清单只取自宿主发现的文件（RegisterDiscovery），不在此修改。"
+    },
+    "UpdateBundleResponse": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "$ref": "#/definitions/PluginBundle",
+          "title": "bundle 更新后的插件包。"
+        }
+      },
+      "title": "UpdateBundleResponse 更新插件包响应。"
     },
     "UpdateBusinessBody": {
       "type": "object",
@@ -51837,11 +52835,11 @@
         },
         "provider": {
           "type": "string",
-          "title": "provider 提供方：aliyun / tencent / aws / vmware（与 kit/cmdbcontract.Providers 一致；\n此前只放行 aliyun / vmware，腾讯云与 AWS 的采集器永远跑不到）。"
+          "title": "provider 提供方：内置的 aliyun / tencent / aws / vmware（kit/cmdbcontract.Providers），\n或「插件管理」里登记在 cmdb 分组下的插件名。是否存在由业务层校验。"
         },
         "config": {
           "type": "object",
-          "title": "config 提供方配置（结构随 provider，见 kit/cmdbcontract；不含凭据）。"
+          "title": "config 提供方配置（内置提供方的结构见 kit/cmdbcontract；插件提供方是插件自己定义的 JSON 对象，≤64KB；不含凭据）。"
         },
         "credential": {
           "type": "string",
@@ -52446,6 +53444,25 @@
         }
       },
       "title": "WebhookSpec 订阅的可编辑内容。"
+    },
+    "k8s.v1.ListAuditsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/Audit"
+          },
+          "title": "items 当前页数据（不含对象内容）。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListAuditsResponse 分页查询审计记录响应。"
     },
     "k8s.v1.ListChangesResponse": {
       "type": "object",
@@ -53108,6 +54125,25 @@
         }
       },
       "title": "ShareLink 公共地址（不含令牌）。"
+    },
+    "plugin.v1.ListAuditsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/PluginAudit"
+          },
+          "title": "items 当前页数据（按发生时间倒序）。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListAuditsResponse 分页查询操作记录响应。"
     },
     "system.v1.ListUserCandidatesResponse": {
       "type": "object",

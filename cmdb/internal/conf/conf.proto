@@ -17,6 +17,8 @@ message Bootstrap {
   Sync sync = 3;
   // notify 凭据解密主密钥（与 core notify.master.key 同一密钥）。
   Notify notify = 4;
+  // plugin 采集器插件运行时（cmdb 分组）；缺省不启用。
+  kitconf.Plugin plugin = 5;
 }
 
 // Server 是 HTTP 服务器配置。

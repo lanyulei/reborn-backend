@@ -15,6 +15,7 @@ import (
 	monitorv1 "github.com/lanyulei/reborn/backend/core/api/monitor/v1"
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
 	oncallv1 "github.com/lanyulei/reborn/backend/core/api/oncall/v1"
+	pluginv1 "github.com/lanyulei/reborn/backend/core/api/plugin/v1"
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	ticketv1 "github.com/lanyulei/reborn/backend/core/api/ticket/v1"
 	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
@@ -31,6 +32,7 @@ import (
 	monitorservice "github.com/lanyulei/reborn/backend/core/internal/service/monitor"
 	notifyservice "github.com/lanyulei/reborn/backend/core/internal/service/notify"
 	oncallservice "github.com/lanyulei/reborn/backend/core/internal/service/oncall"
+	pluginservice "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
 	ticketservice "github.com/lanyulei/reborn/backend/core/internal/service/ticket"
 	workflowservice "github.com/lanyulei/reborn/backend/core/internal/service/workflow"
@@ -88,6 +90,7 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, user *service.UserServic
 	kbSpace *knowledgeservice.SpaceService, kbDoc *knowledgeservice.KnowledgeService, kbIngest *knowledgeservice.IngestService, kbAdmin *knowledgeservice.AdminService,
 	incident incidentservice.Services,
 	agent agentservice.Services,
+	pluginBundle *pluginservice.PluginBundleService,
 	signer *biz.TokenSigner, authzUC *biz.AuthzUsecase,
 	roles Roles, pinger Pinger, metrics *Metrics,
 ) *http.Server {
@@ -215,5 +218,6 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, user *service.UserServic
 	agentv1.RegisterAgentProfileServiceHTTPServer(srv, agent.Profile)
 	agentv1.RegisterAgentTaskServiceHTTPServer(srv, agent.Task)
 	agentv1.RegisterAgentStatsServiceHTTPServer(srv, agent.Stats)
+	pluginv1.RegisterPluginBundleServiceHTTPServer(srv, pluginBundle)
 	return srv
 }

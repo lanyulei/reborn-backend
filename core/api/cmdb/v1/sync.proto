@@ -96,6 +96,37 @@ service CmdbSyncService {
     };
     option (system.v1.title) = "停用回调";
   }
+  // ListSyncProviders 查询采集源可用的提供方：内置提供方在前（固定顺序），随后是登记在
+  // cmdb 分组下的采集器插件（按插件名升序）。不分页。
+  rpc ListSyncProviders(ListSyncProvidersRequest) returns (ListSyncProvidersResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/cmdb/sync/provider"
+    };
+    option (system.v1.title) = "查询采集源可用的提供方";
+  }
+}
+
+// SyncProvider 采集源可用的一个提供方。
+message SyncProvider {
+  // name 提供方标识：内置的 aliyun / tencent / aws / vmware，或 cmdb 分组的插件名。
+  string name = 1;
+  // title 展示名：插件取登记的展示名；内置提供方为空（由前端给出）。
+  string title = 2;
+  // builtin 是否内置提供方。
+  bool builtin = 3;
+  // models 该提供方写入的资源类型编码。
+  repeated string models = 4;
+  // enabled 是否可用：内置提供方恒为 true；插件取其所属插件包的启用状态。
+  bool enabled = 5;
+}
+
+// ListSyncProvidersRequest 查询可用提供方请求。
+message ListSyncProvidersRequest {}
+
+// ListSyncProvidersResponse 查询可用提供方响应。
+message ListSyncProvidersResponse {
+  // items 可用的提供方：内置在前，插件按名称升序。
+  repeated SyncProvider items = 1;
 }
 
 // SyncSource 采集源（出参；凭据永不返回）。
@@ -104,7 +135,7 @@ message SyncSource {
   string id = 1;
   // name 名称。
   string name = 2;
-  // provider 提供方：aliyun / vmware。
+  // provider 提供方：内置的 aliyun / tencent / aws / vmware，或 cmdb 分组的插件名。
   string provider = 3;
   // config 提供方配置（不含凭据）。
   google.protobuf.Struct config = 4;
@@ -184,7 +215,7 @@ message ListSourcesRequest {
   // keyword 名称模糊匹配，可选。
   optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
   // provider 提供方过滤，可选。
-  optional string provider = 4 [(buf.validate.field).string.max_len = 16];
+  optional string provider = 4 [(buf.validate.field).string.max_len = 64];
 }
 
 // ListSourcesResponse 查询采集源列表响应。
@@ -214,12 +245,10 @@ message CreateSourceRequest {
     min_len: 1
     max_len: 64
   }];
-  // provider 提供方：aliyun / tencent / aws / vmware（与 kit/cmdbcontract.Providers 一致；
-  // 此前只放行 aliyun / vmware，腾讯云与 AWS 的采集器永远跑不到）。
-  string provider = 2 [(buf.validate.field).string = {
-    in: ["aliyun", "tencent", "aws", "vmware"]
-  }];
-  // config 提供方配置（结构随 provider，见 kit/cmdbcontract；不含凭据）。
+  // provider 提供方：内置的 aliyun / tencent / aws / vmware（kit/cmdbcontract.Providers），
+  // 或「插件管理」里登记在 cmdb 分组下的插件名。是否存在由业务层校验。
+  string provider = 2 [(buf.validate.field).string = {pattern: "^[a-z][a-z0-9_]{0,63}$"}];
+  // config 提供方配置（内置提供方的结构见 kit/cmdbcontract；插件提供方是插件自己定义的 JSON 对象，≤64KB；不含凭据）。
   google.protobuf.Struct config = 3 [(buf.validate.field).required = true];
   // credential 凭据明文（阿里云 AccessKeySecret / vCenter 密码），≤512；加密落库，任何响应不返回。
   string credential = 4 [(buf.validate.field).string = {

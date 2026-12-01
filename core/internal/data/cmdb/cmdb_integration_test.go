@@ -22,6 +22,17 @@ import (
 // newIntegrationCmdbData 连接 TEST_DATABASE_SOURCE（库名须含 test）并清空 cmdb 表。
 func newIntegrationCmdbData(tb testing.TB) *basedata.Data {
 	tb.Helper()
+	d := openIntegrationCmdbData(tb)
+	if _, err := d.Pool.Exec(context.Background(), "TRUNCATE TABLE cmdb_ci_view, cmdb_sync_conflict_stat, cmdb_sync_conflict, cmdb_sync_staging, cmdb_sync_run, cmdb_sync_task, cmdb_sync_source, cmdb_relation, cmdb_ci_history, cmdb_ci, cmdb_ci_unique, cmdb_model_unique_rule, cmdb_model_field, cmdb_relation_type, cmdb_model_view, cmdb_role_scope, cmdb_model CASCADE"); err != nil {
+		tb.Fatalf("truncate cmdb tables: %v", err)
+	}
+	return d
+}
+
+// openIntegrationCmdbData 连接 TEST_DATABASE_SOURCE（库名须含 test），不清任何表：
+// 只碰少数几张表的测试自己清，不必依赖整套 cmdb 表都在。
+func openIntegrationCmdbData(tb testing.TB) *basedata.Data {
+	tb.Helper()
 	dsn := os.Getenv("TEST_DATABASE_SOURCE")
 	if dsn == "" {
 		tb.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
@@ -38,10 +49,6 @@ func newIntegrationCmdbData(tb testing.TB) *basedata.Data {
 		tb.Fatalf("NewData() error = %v", err)
 	}
 	tb.Cleanup(cleanup)
-	ctx := context.Background()
-	if _, err := d.Pool.Exec(ctx, "TRUNCATE TABLE cmdb_ci_view, cmdb_sync_conflict_stat, cmdb_sync_conflict, cmdb_sync_staging, cmdb_sync_run, cmdb_sync_task, cmdb_sync_source, cmdb_relation, cmdb_ci_history, cmdb_ci, cmdb_ci_unique, cmdb_model_unique_rule, cmdb_model_field, cmdb_relation_type, cmdb_model_view, cmdb_role_scope, cmdb_model CASCADE"); err != nil {
-		tb.Fatalf("truncate cmdb tables: %v", err)
-	}
 	return d
 }
 

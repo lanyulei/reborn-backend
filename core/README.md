@@ -266,8 +266,8 @@ go test ./...               -race -shuffle=on
   被拦住之后：处理人规则能解析出人了（如补上了部门负责人）就重试作业或重新发起；因为没填流程管理员而被拦住的存量流程，
   要补上流程管理员发布新版本后再发起。模拟运行把被拦住的节点标为 blocked。
   审批人规则 superAdmin（系统管理员）：当前全部可用的超管，不依赖账号 / 角色 / 部门，新装机也能找到审批人；
-  不排除发起人（只有一名管理员的环境里要能自己走通流程）。内置流程的审批人都是它。
-  内置流程（builtin = true，迁移预置，标识以 builtin_ 开头）：可以修改、停用，不能删除
+  不排除发起人（只有一名管理员的环境里要能自己走通流程）。
+  内置流程（builtin = true，标识以 builtin_ 开头；当前版本不预置任何内置流程）：可以修改、停用，不能删除
   （WORKFLOW_DEFINITION_BUILTIN，409）；用户自建流程的标识不得以 builtin_ 开头（WORKFLOW_DEFINITION_INVALID）。
   作业队列 workflow_job：定时到期、任务超时、自动任务、父子流程衔接都排成作业，由后台执行器领取
   （SKIP LOCKED + 租约，多实例安全；每条作业只锁自己所属的实例；作业天然幂等）。两个循环分开领取：
@@ -325,19 +325,35 @@ go test ./...               -race -shuffle=on
   满意度：工单结束后提单人评价一次（POST /api/v1/ticket/order/{id}/rating）。
   统计：GET /api/v1/ticket/stats?days=30（数量与分布、每日趋势、平均处理时长、SLA 达成率、满意度）。
 
-内置流程与工单模板（迁移 0094 / 0095；开箱即用）：
-  流程 6 个：builtin_approval_admin（管理员审批）、builtin_approval_leader（部门负责人审批）、builtin_request_admin
-  （管理员审批并办理）、builtin_request_leader（部门负责人审批并办理）、builtin_task_handle（任务处理）、
-  builtin_event_handle（事件处置）。流程图与随图保存的设计器结构由前端设计器的数据模型生成，打开即可可视化编辑。
-  工单分类 4 个、模板 12 个：运维申请（通用审批申请、账号开通申请、权限申请、资源开通申请、咨询 / 服务请求、
-  值班调整申请）、变更管理（生产变更申请、K8s 变更审批）、故障管理（事件工单、任务 / 改进项）、容器平台
-  （申请命名空间与配额、申请集群权限）。三张容器平台模板的字段码是容器平台模块自动填单的约定
-  （summary / cluster / namespace / target / detail / link / reason），一律不必填。
-  内置的分类 / 模板同样可以修改（模板还可以停用），不能删除（TICKET_CATEGORY_BUILTIN / TICKET_TEMPLATE_BUILTIN，409）。
-  预置按固定 UUIDv7 写入、可重复执行：标识 / 名称已被用户占用的不建、不覆盖；模板绑定的内置流程不可用时不建；
-  分类名被占用时内置模板改挂到同名分类下。
-  默认接线只对「库里只有预置的超管一个用户」的新装机生效，存量库不动：作业审批流程指向 builtin_approval_admin，
-  K8s 自助申请（命名空间 / 权限）指向内置模板；管理员已经选了别的流程 / 模板时不覆盖。
+插件包登记（plugin 域，迁移 0096；kit/plugin 的管理面。可执行文件不经接口上传：由运维放在各宿主实例本机的
+  插件目录里，这里只登记文件名与 SHA-256（及可选的 ed25519 签名）。core 维护期望状态，宿主服务按分组
+  （notify = 通知管道，cmdb = 资源管理数据面）比对并把实际状态写回。三个互相独立的变更计数：revision
+  （规格变了 → 重新加载）、enabled（启停）、restart_seq（请求重启 → 换新进程））：
+  POST   /api/v1/plugin/bundle                   登记（group / name 创建后不可改；items 1–64 个，插件名全局唯一；cmdb 插件须带 models）
+  PUT    /api/v1/plugin/bundle/{id}              更新（只改传入的字段；items / limits 传则整组替换；版本 / 文件名 / 摘要 / 签名 /
+                                                 插件名集合 / 限额实际变化才 revision +1，只改备注、展示名、models 不动）
+  PUT    /api/v1/plugin/bundle/{id}/enabled      启停（不动 revision）
+  POST   /api/v1/plugin/bundle/{id}:restart      请求重启（restart_seq +1；已停用 409 PLUGIN_BUNDLE_DISABLED）
+  DELETE /api/v1/plugin/bundle/{id}              删除（硬删，插件与实例状态级联；插件仍被引用 409 PLUGIN_BUNDLE_IN_USE）
+  GET    /api/v1/plugin/bundle/{id}              详情（包 + 插件清单 + 各宿主实例的状态，带 stale / in_sync）
+  GET    /api/v1/plugin/bundle                   分页列表（group / keyword 过滤；带在线实例汇总 instance_total / instance_failed）
+  插件名与分组内置实现重名 400 PLUGIN_BUNDLE_INVALID；包名 / 插件名冲突 409 PLUGIN_BUNDLE_NAME_EXISTS / PLUGIN_ITEM_NAME_EXISTS。
+  「是否仍被引用 / 是否与内置重名」由引用插件名的业务域实现 biz/plugin.UsageChecker，在 internal/biz/biz.go 的
+  NewPluginUsageCheckers 登记（plugin 域不 import 其他业务域）；其他域按名查插件用 BundleUsecase.FindItem。
+
+内置标记（迁移 0094；迁移 0095 原为内置流程与工单模板的预置数据，已移除，现为空操作）：
+  当前版本不预置任何流程、工单分类或工单模板，也不做任何默认接线；workflow_definition / ticket_category /
+  ticket_template 的 builtin 列与对应的保护逻辑保留，供以后预置内置内容时使用。
+  带内置标记的分类 / 模板可以修改（模板还可以停用），不能删除（TICKET_CATEGORY_BUILTIN / TICKET_TEMPLATE_BUILTIN，409）。
+资源管理的内置模型（迁移 0098；迁移 0032 / 0040 / 0087 里旧的预置内容已移除）：
+  5 个分组、27 个模型，连同字段、唯一规则、关系类型与详情页布局：计算（物理机、虚拟机）、网络（交换机、路由器、防火墙、
+  负载均衡）、云资源（云账号、云主机、云数据库、云负载均衡、云硬盘、对象存储桶、专有网络、子网、弹性公网 IP、安全组、
+  CDN 加速域名）、配件（CPU、内存、硬盘、GPU、网卡、RAID 卡、电源）、域名与证书（域名、解析记录、证书）。
+  内置模型可以改、可以加字段，不能删除。
+  与代码的约定：采集器固定写 cloud_host / physical_server / virtual_machine 与关系 host_runs_vm（kit/cmdbcontract），监控拓扑
+  缺省配置引用 host_runs_vm / uplink（上联交换机），所以编码不带内置前缀；告警关联资源缺省只匹配名为 ip 的属性，只有设备类模型用这个字段编码。
+  预置只增不改、可重复执行：同编码的分组 / 模型 / 关系类型已存在就不建；旧版本留下的同编码内置模型只补缺少的字段
+  （非必填、不进列表），用户自建的同编码模型整个不动。不预置任何资源或采集源。
   作业审批的通过判定：流程「走完」不等于有人审批过——审批环节被自动跳过、又没有人（提交人以外）点过同意时
   不批准，作业不执行（与 K8s 变更审批同一口径；流程本来没有审批环节时维持原行为）。
 

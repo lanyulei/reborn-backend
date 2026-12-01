@@ -13,9 +13,11 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -84,9 +86,47 @@ func scanSyncSource(scan func(dest ...any) error) (*biz.SyncSource, error) {
 	return &src, nil
 }
 
-// Create implements biz.SyncSourceRepo.
+// execer 是连接池与事务共有的执行面。
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// pluginShareLockAttempts 对插件登记行加共享锁的尝试次数。替换插件清单是「删掉再插回」：
+// 等锁期间旧行被删、同名新行不在本语句的快照里，第一次会落空；换一条语句（新快照）再看一次，
+// 才能区分「被替换了」与「真的没了」。
+const pluginShareLockAttempts = 2
+
+// Create implements biz.SyncSourceRepo：内置提供方单条语句插入；提供方是插件时在一个事务内
+// 先对插件登记行加共享锁（FOR SHARE）再插入，登记行不在返回 biz.SourceProviderGone。
+// 共享锁与插件包删除 / 替换插件清单时的排他锁互斥（见 data/plugin 的 lockBundle）：
+// 要么删除方等到本事务提交后在引用检查里看到这个采集源，要么本事务等到对方提交后发现插件已不在。
 func (r *syncSourceRepo) Create(ctx context.Context, src *biz.SyncSource, credential []byte) error {
-	_, err := r.data.Pool.Exec(ctx,
+	if cmdbcontract.IsBuiltinProvider(src.Provider) {
+		return insertSyncSource(ctx, r.data.Pool, src, credential)
+	}
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		registered := false
+		for attempt := 0; attempt < pluginShareLockAttempts && !registered; attempt++ {
+			var one int
+			err := tx.QueryRow(ctx,
+				"SELECT 1 FROM plugin_item WHERE name = $1 AND group_code = $2 FOR SHARE", src.Provider, pluginhost.GroupCMDB).Scan(&one)
+			switch {
+			case err == nil:
+				registered = true
+			case !errors.Is(err, pgx.ErrNoRows):
+				return fmt.Errorf("lock cmdb plugin %s: %w", src.Provider, err)
+			}
+		}
+		if !registered {
+			return biz.SourceProviderGone(src.Provider)
+		}
+		return insertSyncSource(ctx, tx, src, credential)
+	})
+}
+
+// insertSyncSource 插入采集源；名称冲突返回 ErrSourceNameExists。
+func insertSyncSource(ctx context.Context, q execer, src *biz.SyncSource, credential []byte) error {
+	_, err := q.Exec(ctx,
 		`INSERT INTO cmdb_sync_source (id, name, provider, config, credential, env, interval_seconds, grace_period_seconds, enabled,
 		   next_run_time, last_status, version, create_user, update_user, create_time, update_time)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
@@ -99,6 +139,19 @@ func (r *syncSourceRepo) Create(ctx context.Context, src *biz.SyncSource, creden
 		return fmt.Errorf("insert cmdb sync source: %w", err)
 	}
 	return nil
+}
+
+// ProvidersInUse implements biz.ProviderUsageRepo.
+func (r *syncSourceRepo) ProvidersInUse(ctx context.Context, providers []string) ([]string, error) {
+	if len(providers) == 0 {
+		return nil, nil
+	}
+	rows, err := r.data.Pool.Query(ctx,
+		"SELECT DISTINCT s.provider FROM cmdb_sync_source s WHERE s.provider = ANY($1) AND s.delete_time IS NULL ORDER BY s.provider", providers)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // Get implements biz.SyncSourceRepo.

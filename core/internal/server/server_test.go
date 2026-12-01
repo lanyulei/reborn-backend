@@ -13,12 +13,14 @@ import (
 	bizassistant "github.com/lanyulei/reborn/backend/core/internal/biz/assistant"
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	assistantservice "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
 	cmdbservice "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
 	fileservice "github.com/lanyulei/reborn/backend/core/internal/service/file"
 	notifyservice "github.com/lanyulei/reborn/backend/core/internal/service/notify"
+	pluginservice "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
@@ -42,6 +44,8 @@ type testServices struct {
 	silence       *notifyservice.NotifySilenceService
 	subscription  *notifyservice.NotifySubscriptionService
 	producer      *notifyservice.NotifyProducerService
+	pluginBundle  *pluginservice.PluginBundleService
+	pluginStore   *testfake.PluginStore // 插件登记的内存仓储：e2e 经 SetDiscoveries 预置宿主发现的文件
 	event         *notifyservice.NotifyEventService
 	dispatch      *notifyservice.NotifyDispatchService
 	deliveryLog   *notifyservice.NotifyDeliveryLogService
@@ -73,6 +77,7 @@ type testServices struct {
 func newTestServices(t *testing.T) testServices {
 	t.Helper()
 	store := testfake.NewStore()
+	pluginStore := testfake.NewPluginStore()
 	hasher, err := testfake.NewHasher()
 	if err != nil {
 		t.Fatalf("testfake.NewHasher() error = %v", err)
@@ -130,7 +135,7 @@ func newTestServices(t *testing.T) testServices {
 	cmdbCIUC := bizcmdb.NewCIUsecase(cmdbData.Models(), cmdbData.Fields(), cmdbData.RelationTypes(), cmdbData.CIs(), cmdbData.Relations(), cmdbData.Histories(), cmdbRelationUC, cmdbData.Owners())
 	cmdbScopeUC := bizcmdb.NewScopeUsecase(cmdbData.Scopes(), authzUC, roleUC, cmdbData.Models())
 	syncData := testfake.NewSyncStore()
-	cmdbSyncUC := bizcmdb.NewSyncUsecase(syncData.Sources(), syncData.Tasks(), syncData.Runs(), &testfake.FakeSealer{Enabled: true})
+	cmdbSyncUC := bizcmdb.NewSyncUsecase(syncData.Sources(), syncData.Tasks(), syncData.Runs(), &testfake.FakeSealer{Enabled: true}, nil)
 	cmdbInsightUC := bizcmdb.NewInsightUsecase(cmdbData.Groups(), cmdbData.Favorites(), cmdbData.Overviews(), cmdbData.SchemaAudits(), cmdbData.Models(), cmdbData.CIViews())
 	return testServices{
 		cmdbModel:     cmdbservice.NewCmdbModelService(cmdbModelUC, cmdbScopeUC),
@@ -167,9 +172,12 @@ func newTestServices(t *testing.T) testServices {
 			biznotify.NewDeliveryLogUsecase(store), channelUC, authzUC),
 		deadLetter: notifyservice.NewNotifyDeadLetterService(
 			biznotify.NewDeadLetterUsecase(store), channelUC, authzUC),
-		store:  store, // 事件/任务/明细/死信等运行数据用例经 Seed* 预置
-		authz:  authzUC,
-		signer: signer,
+		store: store, // 事件/任务/明细/死信等运行数据用例经 Seed* 预置
+		// 插件登记：独立的内存仓储，未登记引用检查器。
+		pluginBundle: pluginservice.NewPluginBundleService(bizplugin.NewBundleUsecase(pluginStore, nil)),
+		pluginStore:  pluginStore,
+		authz:        authzUC,
+		signer:       signer,
 
 		// 监控告警域：内存仓储 + 真实的角色解析（数据范围随 system 域的角色绑定变化）。
 		monitor: newMonitorServices(store, authzUC, roleUC),
@@ -233,6 +241,7 @@ func TestNewHTTPServerWithOptions(t *testing.T) {
 		nil, nil, nil, nil, // 知识库：检索与索引依赖 PostgreSQL，由 data 集成测试覆盖
 		incidentservice.Services{}, // 故障管理：数据依赖 PostgreSQL，由 data 集成测试覆盖
 		agentservice.Services{},    // 运维 Agent：同上
+		svc.pluginBundle,
 		svc.signer,
 		svc.authz,
 		AllRoles(), nil, nil, // 全部角色；探活不接数据库、不带指标

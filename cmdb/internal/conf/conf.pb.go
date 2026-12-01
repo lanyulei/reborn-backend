@@ -33,7 +33,9 @@ type Bootstrap struct {
 	// sync 采集与对账参数。
 	Sync *Sync `protobuf:"bytes,3,opt,name=sync,proto3" json:"sync,omitempty"`
 	// notify 凭据解密主密钥（与 core notify.master.key 同一密钥）。
-	Notify        *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
+	Notify *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
+	// plugin 采集器插件运行时（cmdb 分组）；缺省不启用。
+	Plugin        *kitconf.Plugin `protobuf:"bytes,5,opt,name=plugin,proto3" json:"plugin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -92,6 +94,13 @@ func (x *Bootstrap) GetSync() *Sync {
 func (x *Bootstrap) GetNotify() *Notify {
 	if x != nil {
 		return x.Notify
+	}
+	return nil
+}
+
+func (x *Bootstrap) GetPlugin() *kitconf.Plugin {
+	if x != nil {
+		return x.Plugin
 	}
 	return nil
 }
@@ -541,14 +550,15 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\x97\x01\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xc0\x01\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
 	".conf.DataR\x04data\x12\x1e\n" +
 	"\x04sync\x18\x03 \x01(\v2\n" +
 	".conf.SyncR\x04sync\x12$\n" +
-	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\"+\n" +
+	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\x12'\n" +
+	"\x06plugin\x18\x05 \x01(\v2\x0f.kitconf.PluginR\x06plugin\"+\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\"5\n" +
 	"\x04Data\x12-\n" +
@@ -599,36 +609,38 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Sync_Scheduler)(nil),      // 5: conf.Sync.Scheduler
 	(*Sync_Worker)(nil),         // 6: conf.Sync.Worker
 	(*Sync_Maintenance)(nil),    // 7: conf.Sync.Maintenance
-	(*kitconf.HTTP)(nil),        // 8: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 9: kitconf.Database
-	(*kitconf.Master)(nil),      // 10: kitconf.Master
-	(*durationpb.Duration)(nil), // 11: google.protobuf.Duration
+	(*kitconf.Plugin)(nil),      // 8: kitconf.Plugin
+	(*kitconf.HTTP)(nil),        // 9: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 10: kitconf.Database
+	(*kitconf.Master)(nil),      // 11: kitconf.Master
+	(*durationpb.Duration)(nil), // 12: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
 	2,  // 1: conf.Bootstrap.data:type_name -> conf.Data
 	3,  // 2: conf.Bootstrap.sync:type_name -> conf.Sync
 	4,  // 3: conf.Bootstrap.notify:type_name -> conf.Notify
-	8,  // 4: conf.Server.http:type_name -> kitconf.HTTP
-	9,  // 5: conf.Data.database:type_name -> kitconf.Database
-	5,  // 6: conf.Sync.scheduler:type_name -> conf.Sync.Scheduler
-	6,  // 7: conf.Sync.worker:type_name -> conf.Sync.Worker
-	7,  // 8: conf.Sync.maintenance:type_name -> conf.Sync.Maintenance
-	10, // 9: conf.Notify.master:type_name -> kitconf.Master
-	11, // 10: conf.Sync.Scheduler.poll_interval:type_name -> google.protobuf.Duration
-	11, // 11: conf.Sync.Scheduler.staging_retention:type_name -> google.protobuf.Duration
-	11, // 12: conf.Sync.Worker.poll_interval:type_name -> google.protobuf.Duration
-	11, // 13: conf.Sync.Worker.lease:type_name -> google.protobuf.Duration
-	11, // 14: conf.Sync.Worker.collect_timeout:type_name -> google.protobuf.Duration
-	11, // 15: conf.Sync.Worker.request_timeout:type_name -> google.protobuf.Duration
-	11, // 16: conf.Sync.Maintenance.interval:type_name -> google.protobuf.Duration
-	11, // 17: conf.Sync.Maintenance.history_retention:type_name -> google.protobuf.Duration
-	11, // 18: conf.Sync.Maintenance.run_retention:type_name -> google.protobuf.Duration
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	8,  // 4: conf.Bootstrap.plugin:type_name -> kitconf.Plugin
+	9,  // 5: conf.Server.http:type_name -> kitconf.HTTP
+	10, // 6: conf.Data.database:type_name -> kitconf.Database
+	5,  // 7: conf.Sync.scheduler:type_name -> conf.Sync.Scheduler
+	6,  // 8: conf.Sync.worker:type_name -> conf.Sync.Worker
+	7,  // 9: conf.Sync.maintenance:type_name -> conf.Sync.Maintenance
+	11, // 10: conf.Notify.master:type_name -> kitconf.Master
+	12, // 11: conf.Sync.Scheduler.poll_interval:type_name -> google.protobuf.Duration
+	12, // 12: conf.Sync.Scheduler.staging_retention:type_name -> google.protobuf.Duration
+	12, // 13: conf.Sync.Worker.poll_interval:type_name -> google.protobuf.Duration
+	12, // 14: conf.Sync.Worker.lease:type_name -> google.protobuf.Duration
+	12, // 15: conf.Sync.Worker.collect_timeout:type_name -> google.protobuf.Duration
+	12, // 16: conf.Sync.Worker.request_timeout:type_name -> google.protobuf.Duration
+	12, // 17: conf.Sync.Maintenance.interval:type_name -> google.protobuf.Duration
+	12, // 18: conf.Sync.Maintenance.history_retention:type_name -> google.protobuf.Duration
+	12, // 19: conf.Sync.Maintenance.run_retention:type_name -> google.protobuf.Duration
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

@@ -125,13 +125,21 @@ func (r *ticketRepo) CreateTx(ctx context.Context, tx txrun.Tx, t *biz.Ticket, r
 	if err != nil {
 		return fmt.Errorf("encode ticket escalation: %w", err)
 	}
+	labels := t.RefLabels
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	refLabels, err := json.Marshal(labels)
+	if err != nil {
+		return fmt.Errorf("encode ticket ref labels: %w", err)
+	}
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO ticket_order (id, number, template_id, template_name, category_name, title, priority, form, data, status,
-			creator, request_id, create_time, update_time, response_due, resolve_due, sla_escalate, form_columns)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, $16, $17)`,
+			creator, request_id, create_time, update_time, response_due, resolve_due, sla_escalate, form_columns, ref_labels)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, $16, $17, $18)`,
 		t.ID, t.Number, t.TemplateID, t.TemplateName, t.CategoryName, t.Title, t.Priority, form, raw, t.Status,
 		t.Creator, dbx.NilIfEmpty(requestID), t.CreateTime, nullTime(t.ResponseDue), nullTime(t.ResolveDue), escalate,
-		max(t.FormColumns, 1)); err != nil {
+		max(t.FormColumns, 1), refLabels); err != nil {
 		if uniqueViolation(err, "uk_ticket_order_request") {
 			return biz.ErrDuplicateRequest // 同一幂等键被并发提交抢先：用例回读首张工单
 		}
@@ -154,9 +162,9 @@ func (r *ticketRepo) SyncTx(ctx context.Context, tx txrun.Tx, id string, sync bi
 
 // Get implements biz.TicketReader.
 func (r *ticketRepo) Get(ctx context.Context, id string) (*biz.Ticket, error) {
-	var form, data []byte
+	var form, data, refLabels []byte
 	t, err := scanTicket(r.data.Pool.QueryRow(ctx,
-		"SELECT "+ticketColumns+", form, data FROM ticket_order WHERE id = $1", id).Scan, &form, &data)
+		"SELECT "+ticketColumns+", form, data, ref_labels FROM ticket_order WHERE id = $1", id).Scan, &form, &data, &refLabels)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, biz.ErrTicketNotFound
@@ -168,6 +176,9 @@ func (r *ticketRepo) Get(ctx context.Context, id string) (*biz.Ticket, error) {
 	}
 	if err := json.Unmarshal(data, &t.Data); err != nil {
 		return nil, fmt.Errorf("decode ticket data: %w", err)
+	}
+	if err := json.Unmarshal(refLabels, &t.RefLabels); err != nil {
+		return nil, fmt.Errorf("decode ticket ref labels: %w", err)
 	}
 	return t, nil
 }

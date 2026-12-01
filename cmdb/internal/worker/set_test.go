@@ -84,7 +84,7 @@ func TestNewSet_InjectsRetention(t *testing.T) {
 		maintenance := biz.NewMaintenanceUsecase(repo, repo, testLogger())
 		if _, err := NewSet(&conf.Sync{Maintenance: &conf.Sync_Maintenance{HistoryRetention: tc.history, RunRetention: tc.run}},
 			biz.NewSchedulerUsecase(nil, nil, testLogger()), biz.NewWorkerUsecase(nil, nil, nil, nil, nil, nil, nil, nil, testLogger()),
-			maintenance, nil, nil, testLogger()); err != nil {
+			maintenance, nil, nil, testLogger(), nil, nil); err != nil {
 			t.Fatalf("%s: NewSet() error = %v", tc.name, err)
 		}
 		if err := maintenance.RunOnce(ctx, now); err != nil {
@@ -100,3 +100,33 @@ func TestNewSet_InjectsRetention(t *testing.T) {
 }
 
 func ptrOf(t time.Time) *time.Time { return &t }
+
+type setPlugins struct{ synced int }
+
+func (p *setPlugins) Discover(context.Context, *biz.Source, string, biz.Sink) error { return nil }
+
+func (p *setPlugins) Models(context.Context, string) ([]string, error) { return nil, nil }
+
+func (p *setPlugins) Sync(context.Context) (int, error) { p.synced++; return 0, nil }
+
+func (p *setPlugins) Loaded() []string { return nil }
+
+// 插件登记表比对循环只在接入了插件运行时的部署里存在。
+func TestNewSetPluginLoop(t *testing.T) {
+	build := func(plugins biz.PluginProvider) *Set {
+		repo := &setMaintenanceRepo{}
+		s, err := NewSet(&conf.Sync{}, biz.NewSchedulerUsecase(nil, nil, testLogger()),
+			biz.NewWorkerUsecase(nil, nil, nil, nil, nil, nil, nil, nil, testLogger()),
+			biz.NewMaintenanceUsecase(repo, repo, testLogger()), nil, nil, testLogger(), nil, plugins)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := build(nil); s.Plugins != nil {
+		t.Fatal("plugin loop must be absent when the runtime is disabled")
+	}
+	if s := build(&setPlugins{}); s.Plugins == nil || s.Plugins.Name() != "plugin-sync" {
+		t.Fatalf("plugin loop = %+v", s.Plugins)
+	}
+}

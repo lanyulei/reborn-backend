@@ -144,40 +144,4 @@ CREATE TABLE cmdb_ci_history_2027_01 PARTITION OF cmdb_ci_history
     FOR VALUES FROM ('2027-01-01') TO ('2027-02-01');
 CREATE TABLE cmdb_ci_history_default PARTITION OF cmdb_ci_history DEFAULT;
 
--- 内置类型与字段（可在界面继续扩展字段；内置类型不可删除）。
-INSERT INTO cmdb_model (code, name, category, icon, description, builtin) VALUES
-    ('physical_server', '物理机', 'compute', 'hdd', '机房物理服务器', true),
-    ('virtual_machine', '虚拟机', 'compute', 'cloud-server', '运行于物理机/虚拟化平台的虚拟机', true),
-    ('network_device', '网络设备', 'network', 'apartment', '交换机 / 路由器 / 防火墙', true),
-    ('cloud_host', '云主机', 'cloud', 'cloud', '云厂商弹性计算实例', true),
-    ('component', '配件', 'component', 'appstore', '安装在主机或网络设备上的配件（内存/硬盘/网卡等）', true);
-
-INSERT INTO cmdb_model_field (id, model_code, code, name, type, required, "unique", enum_values, rule, list_visible, sort) VALUES
-    (gen_random_uuid(), 'physical_server', 'ip', '管理 IP', 'ip', true, true, NULL, NULL, true, 10),
-    (gen_random_uuid(), 'physical_server', 'serial_number', '序列号', 'string', false, true, NULL, '{"maxLen":64}', true, 20),
-    (gen_random_uuid(), 'physical_server', 'vendor', '厂商', 'string', false, false, NULL, '{"maxLen":64}', true, 30),
-    (gen_random_uuid(), 'physical_server', 'cpu_cores', 'CPU 核数', 'int', false, false, NULL, '{"min":1,"max":1024}', true, 40),
-    (gen_random_uuid(), 'physical_server', 'memory_gb', '内存（GB）', 'int', false, false, NULL, '{"min":1}', true, 50),
-    (gen_random_uuid(), 'physical_server', 'rack', '机柜', 'string', false, false, NULL, '{"maxLen":64}', false, 60),
-    (gen_random_uuid(), 'virtual_machine', 'ip', 'IP', 'ip', true, true, NULL, NULL, true, 10),
-    (gen_random_uuid(), 'virtual_machine', 'os', '操作系统', 'string', false, false, NULL, '{"maxLen":64}', true, 20),
-    (gen_random_uuid(), 'virtual_machine', 'vcpu', 'vCPU', 'int', false, false, NULL, '{"min":1}', true, 30),
-    (gen_random_uuid(), 'virtual_machine', 'memory_gb', '内存（GB）', 'int', false, false, NULL, '{"min":1}', true, 40),
-    (gen_random_uuid(), 'network_device', 'ip', '管理 IP', 'ip', true, true, NULL, NULL, true, 10),
-    (gen_random_uuid(), 'network_device', 'device_type', '设备类型', 'enum', true, false, '["switch","router","firewall","load_balancer"]', NULL, true, 20),
-    (gen_random_uuid(), 'network_device', 'vendor', '厂商', 'string', false, false, NULL, '{"maxLen":64}', true, 30),
-    (gen_random_uuid(), 'network_device', 'serial_number', '序列号', 'string', false, true, NULL, '{"maxLen":64}', false, 40),
-    (gen_random_uuid(), 'cloud_host', 'provider', '云厂商', 'enum', true, false, '["aliyun","tencent","aws","huawei","other"]', NULL, true, 10),
-    (gen_random_uuid(), 'cloud_host', 'instance_id', '实例 ID', 'string', true, true, NULL, '{"maxLen":128}', true, 20),
-    (gen_random_uuid(), 'cloud_host', 'region', '地域', 'string', false, false, NULL, '{"maxLen":64}', true, 30),
-    (gen_random_uuid(), 'cloud_host', 'private_ip', '内网 IP', 'ip', false, false, NULL, NULL, true, 40),
-    (gen_random_uuid(), 'cloud_host', 'public_ip', '公网 IP', 'ip', false, false, NULL, NULL, false, 50),
-    (gen_random_uuid(), 'component', 'component_type', '配件类型', 'enum', true, false, '["memory","disk","nic","cpu","power","other"]', NULL, true, 10),
-    (gen_random_uuid(), 'component', 'model', '型号', 'string', false, false, NULL, '{"maxLen":128}', true, 20),
-    (gen_random_uuid(), 'component', 'serial_number', '序列号', 'string', false, true, NULL, '{"maxLen":64}', true, 30),
-    (gen_random_uuid(), 'component', 'capacity', '容量/规格', 'string', false, false, NULL, '{"maxLen":64}', true, 40);
-
-INSERT INTO cmdb_relation_type (code, name, forward_name, backward_name, src_model, dst_model, cardinality, on_delete, description) VALUES
-    ('host_runs_vm', '物理机运行虚拟机', '运行的虚拟机', '所在物理机', 'physical_server', 'virtual_machine', 'one_to_many', 'restrict', '一台物理机运行多台虚拟机'),
-    ('installed_component', '安装配件', '安装的配件', '安装于', '*', 'component', 'one_to_many', 'cascade_retire', '配件安装在主机或网络设备上；主机退役时配件随之退役'),
-    ('uplink', '上联网络设备', '上联网络设备', '下联设备', '*', 'network_device', 'many_to_many', 'restrict', '主机/设备接入的网络设备');
+-- 不预置任何模型、字段或关系类型：模型由管理员在界面上自行创建。

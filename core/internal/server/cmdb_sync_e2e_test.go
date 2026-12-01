@@ -89,6 +89,34 @@ func TestCmdb_SyncControlPlane(t *testing.T) {
 	if code, _ := doRequestWithToken(t, http.MethodGet, base+"?page=1&pageSize=10", reader, ""); code != http.StatusOK {
 		t.Fatalf("reader list: %d", code)
 	}
+	// 可用的提供方：路由已注册；e2e 装配未接插件目录，只有内置提供方（固定顺序、恒可用）。
+	// 它是单独的接口权限：匿名 401，没被授予的用户 403。
+	providers := ts.URL + "/api/v1/cmdb/sync/provider"
+	if code, _ := doRequest(t, http.MethodGet, providers, ""); code != http.StatusUnauthorized {
+		t.Fatalf("anonymous list providers: %d, want 401", code)
+	}
+	code, body = doRequestWithToken(t, http.MethodGet, providers, admin, "")
+	var listed struct {
+		Items []struct {
+			Name    string   `json:"name"`
+			Title   string   `json:"title"`
+			Builtin bool     `json:"builtin"`
+			Models  []string `json:"models"`
+			Enabled bool     `json:"enabled"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &listed); code != http.StatusOK || err != nil || len(listed.Items) != len(cmdbcontract.Providers()) {
+		t.Fatalf("list providers: %d %s (%v)", code, body, err)
+	}
+	for i, want := range cmdbcontract.Providers() {
+		got := listed.Items[i]
+		if got.Name != want || got.Title != "" || !got.Builtin || !got.Enabled || strings.Join(got.Models, ",") != strings.Join(cmdbcontract.ProviderModels(want), ",") {
+			t.Fatalf("list providers item %d = %+v, want builtin %s", i, got, want)
+		}
+	}
+	if code, _ := doRequestWithToken(t, http.MethodGet, providers, reader, ""); code != http.StatusForbidden {
+		t.Fatalf("reader list providers must be forbidden without the op: %d", code)
+	}
 	if code, _ := doRequestWithToken(t, http.MethodPost, base+"/"+id+":trigger", reader, `{}`); code != http.StatusForbidden {
 		t.Fatalf("reader trigger must be forbidden: %d", code)
 	}

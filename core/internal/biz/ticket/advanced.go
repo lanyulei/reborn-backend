@@ -82,6 +82,40 @@ func checkResourceLink(tpl *Template, ids []string) error {
 	return nil
 }
 
+// prepareRefs 在提单事务之外校验表单里平台数据字段的取值（见 checkRefs）。模板不存在 / 已停用留给事务内
+// 统一报出。
+func (uc *Usecase) prepareRefs(ctx context.Context, p CreateParams) (*refCheck, error) {
+	tpl, err := uc.catalog.GetTemplate(ctx, p.TemplateID)
+	if err != nil {
+		if errors.Is(err, ErrTemplateNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if tpl.Status != TemplateEnabled || !slices.ContainsFunc(tpl.Form, func(f FormField) bool { return f.Type == formschema.TypeRef }) {
+		return nil, nil
+	}
+	return uc.checkRefs(ctx, p.Creator, tpl.Form, normalizeRefData(tpl.Form, p.Data), nil)
+}
+
+// refKeep 表单数据里平台数据字段现有的取值（字段码 → 标识）：改表单时它们不重新校验。
+func refKeep(form []FormField, data map[string]any) map[string][]string {
+	var keep map[string][]string
+	for i := range form {
+		f := &form[i]
+		if f.Type != formschema.TypeRef {
+			continue
+		}
+		if ids, _ := refValues(data[f.Code]); len(ids) > 0 {
+			if keep == nil {
+				keep = map[string][]string{}
+			}
+			keep[f.Code] = ids
+		}
+	}
+	return keep
+}
+
 // prepareResources 在提单事务之外校验并解析关联的 CMDB 资源：每一个都须是提单人有权查看的
 // 资源。必须在事务外调用（见 create 的说明）；模板不存在 / 已停用留给事务内统一报出。
 func (uc *Usecase) prepareResources(ctx context.Context, p CreateParams) ([]Resource, error) {
@@ -158,6 +192,12 @@ func (uc *Usecase) UpdateForm(ctx context.Context, id, userID string, data map[s
 	if err != nil {
 		return err
 	}
+	// 平台数据字段：新选的对象在事务之外校验（原来就有的不重新校验）；事务内按锁住的数据复核。
+	data = normalizeRefData(t.Form, data)
+	refs, err := uc.checkRefs(ctx, userID, t.Form, data, refKeep(t.Form, t.Data))
+	if err != nil {
+		return err
+	}
 	err = uc.ext.Flows.Amend(ctx, t.InstanceID, userID, func(ctx context.Context, tx txrun.Tx, perms map[string]string) (map[string]any, error) {
 		form, current, err := uc.ext.Ops.LockFormTx(ctx, tx, id)
 		if err != nil {
@@ -190,6 +230,10 @@ func (uc *Usecase) UpdateForm(ctx context.Context, id, userID string, data map[s
 				return nil, detail(ErrFormInvalid, fe.Error())
 			}
 			return nil, err
+		}
+		// 平台数据字段：新选的对象须都在事务外的预校验里通过（原来就有的值除外，按锁住的数据算）。
+		if name, ok := refs.covers(editable, changed, refKeep(form, current)); !ok {
+			return nil, detail(ErrFormInvalid, fmt.Sprintf("field %q could not be verified, please try again", name))
 		}
 		// 模板里必填的字段可以改，但不能清空（提单时就必须有值）。
 		for _, f := range editable {
@@ -227,6 +271,20 @@ func (uc *Usecase) UpdateForm(ctx context.Context, id, userID string, data map[s
 		}
 		if err := uc.ext.Ops.SetDataTx(ctx, tx, id, merged); err != nil {
 			return nil, err
+		}
+		if err := uc.ext.Ops.AddRefLabelsTx(ctx, tx, id, refs.labels(editable, changed)); err != nil {
+			return nil, err
+		}
+		// 资源字段里新选的资源补登记为关联资源（已关联的不重复写；改掉的不解除——它可能是提单时单独关联的）。
+		if added := refs.resources(editable, changed); len(added) > 0 {
+			linked, err := uc.ext.Ops.LinkedResourceIDsTx(ctx, tx, id)
+			if err != nil {
+				return nil, err
+			}
+			added = slices.DeleteFunc(added, func(r Resource) bool { return slices.Contains(linked, r.ID) })
+			if err := uc.ext.Ops.LinkResourcesTx(ctx, tx, id, added); err != nil {
+				return nil, err
+			}
 		}
 		return vars, nil
 	})

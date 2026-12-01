@@ -56,6 +56,20 @@ func configBytes(s *structpb.Struct) ([]byte, error) {
 	return protojson.Marshal(s)
 }
 
+// ListSyncProviders implements proto CmdbSyncService/ListSyncProviders.
+func (s *CmdbSyncService) ListSyncProviders(ctx context.Context, _ *v1.ListSyncProvidersRequest) (*v1.ListSyncProvidersResponse, error) {
+	providers, err := s.uc.ListProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp := &v1.ListSyncProvidersResponse{Items: make([]*v1.SyncProvider, 0, len(providers))}
+	for i := range providers {
+		p := &providers[i]
+		resp.Items = append(resp.Items, &v1.SyncProvider{Name: p.Name, Title: p.Title, Builtin: p.Builtin, Models: p.Models, Enabled: p.Enabled})
+	}
+	return resp, nil
+}
+
 // ListSources implements proto CmdbSyncService/ListSources.
 func (s *CmdbSyncService) ListSources(ctx context.Context, req *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error) {
 	items, total, err := s.uc.List(ctx, biz.SyncSourceFilter{Keyword: req.GetKeyword(), Provider: req.GetProvider()}, req.GetPage(), int64(req.GetPageSize()))

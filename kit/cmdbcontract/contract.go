@@ -129,7 +129,7 @@ const (
 	MaxGraceSeconds    = 30 * 24 * 3600
 )
 
-// 内置类型编码（迁移 0032 预置）；采集器输出固定映射到这些类型。
+// 内置类型编码（迁移 0098 预置）；采集器输出固定映射到这些类型。
 const (
 	ModelPhysicalServer = "physical_server"
 	ModelVirtualMachine = "virtual_machine"

@@ -62,6 +62,30 @@ func (r *ticketRepo) SetDataTx(ctx context.Context, tx txrun.Tx, id string, data
 	return nil
 }
 
+// AddRefLabelsTx implements biz.TicketOps：jsonb 合并，同一标识以新值为准。
+func (r *ticketRepo) AddRefLabelsTx(ctx context.Context, tx txrun.Tx, id string, labels map[string]string) error {
+	if len(labels) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(labels)
+	if err != nil {
+		return fmt.Errorf("encode ticket ref labels: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE ticket_order SET ref_labels = ref_labels || $2::jsonb, update_time = now() WHERE id = $1", id, raw); err != nil {
+		return fmt.Errorf("update ticket ref labels: %w", err)
+	}
+	return nil
+}
+
+// LinkedResourceIDsTx implements biz.TicketOps.
+func (r *ticketRepo) LinkedResourceIDsTx(ctx context.Context, tx txrun.Tx, id string) ([]string, error) {
+	var ids []string
+	if err := tx.QueryRow(ctx, "SELECT COALESCE(array_agg(ci_id::text), '{}') FROM ticket_resource WHERE ticket_id = $1", id).Scan(&ids); err != nil {
+		return nil, fmt.Errorf("list linked ticket resources: %w", err)
+	}
+	return ids, nil
+}
+
 // MarkResponseTx implements biz.TicketOps：只在尚未响应时写入（首次响应时间不被后续动作覆盖）。
 func (r *ticketRepo) MarkResponseTx(ctx context.Context, tx txrun.Tx, id string, at time.Time) error {
 	if _, err := tx.Exec(ctx,

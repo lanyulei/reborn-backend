@@ -5,13 +5,17 @@ package data
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/conf"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/data/collector"
+	"github.com/lanyulei/reborn/backend/cmdb/internal/data/collector/plugincollector"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/loop"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/google/wire"
@@ -35,6 +39,7 @@ var ProviderSet = wire.NewSet(
 	NewWebhookRepo, wire.Bind(new(biz.WebhookRepo), new(*webhookRepo)),
 	NewTableStatsRepo, wire.Bind(new(biz.TableStats), new(*tableStatsRepo)),
 	collector.NewRegistry,
+	NewPluginHost, NewPluginProvider,
 )
 
 // dataPingTimeout 启动连通性检查超时。
@@ -52,6 +57,23 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 		return nil, nil, err
 	}
 	return &Data{Pool: pool}, func() { pool.Close() }, nil
+}
+
+// collectorPluginDefaults 采集器插件的缺省上限（登记表里没有设置的项取这里的值）：一次调用要翻一页外部
+// 系统的接口，比插件库的通用缺省值（10 秒、4MiB）宽——云接口慢一点、一页资源属性多一点都不该让整次采集失败。
+var collectorPluginDefaults = pluginhost.Limits{CallTimeoutMS: 60_000, MaxResponseMB: 16}
+
+// NewPluginHost 按配置构造采集器插件运行时（cmdb 分组）；未启用返回 nil。cleanup 停掉全部插件进程。
+func NewPluginHost(c *kitconf.Plugin, d *Data, logger *slog.Logger) (*pluginhost.Host, func(), error) {
+	return pluginhost.NewFromConf(c, pluginhost.GroupCMDB, "cmdb", collectorPluginDefaults, d.Pool, logger)
+}
+
+// NewPluginProvider 插件采集器；未启用插件运行时返回 nil（接口值为 nil，biz 据此不接入）。
+func NewPluginProvider(host *pluginhost.Host, d *Data) biz.PluginProvider {
+	if host == nil {
+		return nil
+	}
+	return plugincollector.New(host, d.Pool)
 }
 
 // Ping 健康检查（1s 超时）。

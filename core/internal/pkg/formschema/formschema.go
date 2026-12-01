@@ -108,7 +108,7 @@ type Field struct {
 	Rule Rule
 	// Deprecated 已废弃：不再接受写入，也不再要求必填。
 	Deprecated bool
-	// Multiple 多选（仅 TypeEnum / TypeUser / TypeDept）：取值为字符串列表，去重、至多 MaxMultiple 项。
+	// Multiple 多选（仅 TypeEnum / TypeUser / TypeDept / TypeRef）：取值为字符串列表，去重、至多 MaxMultiple 项。
 	// 对 TypeFile 表示可以带多个文件（取值本来就是列表）。
 	Multiple bool
 	// Format 单行文本的内置格式（Format* 常量）；空 = 不限。
@@ -244,7 +244,7 @@ func normalizeValue(f *Field, raw any) (any, error) {
 		}
 		return out, nil
 	}
-	if f.Multiple && (f.Type == TypeEnum || f.Type == TypeUser || f.Type == TypeDept) {
+	if f.Multiple && (f.Type == TypeEnum || f.Type == TypeUser || f.Type == TypeDept || f.Type == TypeRef) {
 		items, ok := raw.([]any)
 		if !ok {
 			return nil, bad("must be a list")

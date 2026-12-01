@@ -23,6 +23,7 @@ import (
 	datamonitor "github.com/lanyulei/reborn/backend/core/internal/data/monitor"
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	dataoncall "github.com/lanyulei/reborn/backend/core/internal/data/oncall"
+	dataplugin "github.com/lanyulei/reborn/backend/core/internal/data/plugin"
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	dataticket "github.com/lanyulei/reborn/backend/core/internal/data/ticket"
 	dataworkflow "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
@@ -43,7 +44,7 @@ import (
 // service 层消费的 biz 窄接口（AdminResolver ← UserUsecase）在组合根绑定，避免 biz 反向依赖 service。
 // server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats）同在此绑定：两层互不 import。
 func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.Assistant, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Agent, *conf.Oncall, *slog.Logger) (*kratos.App, func(), error) {
-	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, dataassistant.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataagent.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
+	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, dataassistant.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataagent.ProviderSet, dataplugin.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
 		wire.Bind(new(servicesystem.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceoncall.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceworkflow.PermissionChecker), new(*bizsystem.AuthzUsecase)),

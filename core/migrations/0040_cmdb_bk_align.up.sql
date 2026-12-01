@@ -1,6 +1,6 @@
 -- 0040 CMDB 对标配置平台的管理能力补齐：模型分组可自定义、模型收藏、模型变更审计。
--- cmdb_model.category 语义由"写死的 6 值枚举"变为"分组编码"：现有 6 个分类原样
--- 预置为内置分组，存量模型零迁移；分组存在性由应用层校验（不加外键，保持旧数据面兼容）。
+-- cmdb_model.category 语义由"写死的 6 值枚举"变为"分组编码"；分组存在性由应用层校验
+-- （不加外键，保持旧数据面兼容）。
 
 CREATE TABLE cmdb_model_group (
     code        varchar(64) PRIMARY KEY,
@@ -14,14 +14,7 @@ COMMENT ON TABLE cmdb_model_group IS 'CMDB 模型分组：cmdb_model.category �
 COMMENT ON COLUMN cmdb_model_group.sort IS '展示顺序（升序，其次按编码）';
 COMMENT ON COLUMN cmdb_model_group.builtin IS '内置分组：随迁移预置，可改名/调序，不可删除';
 
-INSERT INTO cmdb_model_group (code, name, sort, builtin) VALUES
-    ('compute', '计算', 10, true),
-    ('network', '网络', 20, true),
-    ('storage', '存储', 30, true),
-    ('cloud', '云资源', 40, true),
-    ('component', '配件', 50, true),
-    ('other', '其他', 900, true)
-ON CONFLICT (code) DO NOTHING;
+-- 不预置任何分组：分组由管理员在界面上自行创建（新建模型之前须先有分组）。
 
 CREATE TABLE cmdb_model_favorite (
     user_id     uuid        NOT NULL,

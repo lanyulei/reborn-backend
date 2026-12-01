@@ -19,13 +19,15 @@ type CatalogUsecase struct {
 	workflows  WorkflowCatalog
 	managers   CatalogManager
 	dir        Directory
+	// refs 平台数据字段的数据来源；nil = 不支持这类字段。
+	refs RefSources
 }
 
 // NewCatalogUsecase new a CatalogUsecase.
 func NewCatalogUsecase(reader CatalogReader, categories CategoryWriter, templates TemplateWriter, workflows WorkflowCatalog,
-	managers CatalogManager, dir Directory,
+	managers CatalogManager, dir Directory, refs RefSources,
 ) *CatalogUsecase {
-	return &CatalogUsecase{reader: reader, categories: categories, templates: templates, workflows: workflows, managers: managers, dir: dir}
+	return &CatalogUsecase{reader: reader, categories: categories, templates: templates, workflows: workflows, managers: managers, dir: dir, refs: refs}
 }
 
 // List 服务目录：全部分类，各含其下的模板（不含表单）。enabledOnly 时只含启用的模板，
@@ -103,6 +105,7 @@ var formTypes = map[string]struct{}{
 	formschema.TypeString: {}, formschema.TypeText: {}, formschema.TypeInt: {}, formschema.TypeFloat: {},
 	formschema.TypeBool: {}, formschema.TypeEnum: {}, formschema.TypeDatetime: {},
 	formschema.TypeUser: {}, formschema.TypeDept: {}, formschema.TypeDate: {}, formschema.TypeFile: {},
+	formschema.TypeRef: {},
 }
 
 // defaultTypes 可以设初始值的字段类型。
@@ -170,9 +173,12 @@ func validateForm(form []FormField) error {
 // 初始值。earlier 是排在它前面的字段。返回的错误只是说明文字，由调用方包成业务错误。
 func validateFieldExtras(f *FormField, earlier map[string]*FormField) error {
 	multi := f.Type == formschema.TypeEnum || f.Type == formschema.TypeUser || f.Type == formschema.TypeDept ||
-		f.Type == formschema.TypeFile
+		f.Type == formschema.TypeFile || f.Type == formschema.TypeRef
 	if f.Multiple && !multi {
 		return fmt.Errorf("cannot be multiple for its type")
+	}
+	if err := validateRefField(f); err != nil {
+		return err
 	}
 	for value := range f.EnumLabels {
 		if f.Type != formschema.TypeEnum || !slices.Contains(f.EnumValues, value) {
@@ -295,6 +301,9 @@ func (uc *CatalogUsecase) checkTemplate(ctx context.Context, t *Template) error 
 		}
 	}
 	if err := validateForm(t.Form); err != nil {
+		return err
+	}
+	if err := uc.checkRefFields(ctx, t.Form); err != nil {
 		return err
 	}
 	if err := validateSLA(t); err != nil {

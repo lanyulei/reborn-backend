@@ -41,8 +41,10 @@ type WorkerUsecase struct {
 	opener     CredentialOpener
 	notifier   Notifier
 	collectors map[string]Collector
-	opts       WorkerOptions
-	log        *slog.Logger
+	// plugins 插件采集器；nil = 未启用插件运行时。
+	plugins PluginProvider
+	opts    WorkerOptions
+	log     *slog.Logger
 }
 
 // NewWorkerUsecase new a WorkerUsecase（collectors 由 data 层注册表提供）。
@@ -73,10 +75,64 @@ func (uc *WorkerUsecase) WithOptions(o WorkerOptions) *WorkerUsecase {
 	return uc
 }
 
+// WithPlugins 接入插件采集器（nil = 不接入：内置提供方之外的 provider 一律按未知处理）。
+func (uc *WorkerUsecase) WithPlugins(p PluginProvider) *WorkerUsecase {
+	uc.plugins = p
+	return uc
+}
+
+// pluginCollector 把 PluginProvider 适配成 Collector（provider 由采集源决定）。
+type pluginCollector struct {
+	plugins PluginProvider
+}
+
+// Provider implements Collector；插件采集器不按固定提供方注册。
+func (pluginCollector) Provider() string { return "" }
+
+// Discover implements Collector.
+func (c pluginCollector) Discover(ctx context.Context, src *Source, credential string, sink Sink) error {
+	return c.plugins.Discover(ctx, src, credential, sink)
+}
+
+// DefaultClaimGrace 做不了的任务等多久之后任何实例都可以领（见 ClaimScope.Grace）。插件登记后各实例
+// 最多一个比对周期（缺省 10 秒）就加载好，两分钟还没有实例做得了，多半是文件根本没发布到任何实例。
+const DefaultClaimGrace = 2 * time.Minute
+
+// claimScope 本实例做得了的提供方：注册表里的内置采集器，加上已加载并启用的插件。
+func (uc *WorkerUsecase) claimScope() ClaimScope {
+	providers := make([]string, 0, len(uc.collectors)+4)
+	for name := range uc.collectors {
+		providers = append(providers, name)
+	}
+	if uc.plugins != nil {
+		providers = append(providers, uc.plugins.Loaded()...)
+	}
+	return ClaimScope{Providers: providers, Grace: DefaultClaimGrace}
+}
+
+// collectorFor 采集源的采集器：内置提供方取注册表，其余交给插件。
+func (uc *WorkerUsecase) collectorFor(provider string) (Collector, bool) {
+	if c, ok := uc.collectors[provider]; ok {
+		return c, true
+	}
+	if uc.plugins == nil || cmdbcontract.IsBuiltinProvider(provider) {
+		return nil, false
+	}
+	return pluginCollector{plugins: uc.plugins}, true
+}
+
+// providerModels 提供方可写的资源类型：内置提供方取契约里的固定清单，插件取登记表。
+func (uc *WorkerUsecase) providerModels(ctx context.Context, provider string) ([]string, error) {
+	if uc.plugins == nil || cmdbcontract.IsBuiltinProvider(provider) {
+		return cmdbcontract.ProviderModels(provider), nil
+	}
+	return uc.plugins.Models(ctx, provider)
+}
+
 // RunOnce 领取并执行一个任务；无任务返回 0。任务级失败写入任务/运行终态后返回 nil
 // （不是循环错误）；只有领取本身失败（DB 不可达）才返回 error。
 func (uc *WorkerUsecase) RunOnce(ctx context.Context, token string) (int, error) {
-	task, err := uc.tasks.Claim(ctx, token, uc.opts.Lease)
+	task, err := uc.tasks.Claim(ctx, token, uc.opts.Lease, uc.claimScope())
 	if err != nil {
 		return 0, err
 	}
@@ -175,7 +231,7 @@ func (uc *WorkerUsecase) execute(ctx context.Context, task *Task, log *slog.Logg
 }
 
 func (uc *WorkerUsecase) run(ctx context.Context, task *Task, src *Source, log *slog.Logger) (Counts, []cmdbcontract.RunError, error) {
-	collector, ok := uc.collectors[src.Provider]
+	collector, ok := uc.collectorFor(src.Provider)
 	if !ok {
 		return Counts{}, nil, fmt.Errorf("%w: %s", ErrProviderUnknown, src.Provider)
 	}
@@ -275,7 +331,11 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 	}
 	staged := len(models) // models[:staged] 本次有暂存行；其后为补入的、本次 0 行的类型
 	// 本提供方可写但本次未出现的类型也要参与消失判定（如 VMware 全部虚拟机被删）。
-	for _, m := range cmdbcontract.ProviderModels(src.Provider) {
+	writable, err := uc.providerModels(ctx, src.Provider)
+	if err != nil {
+		return counts, nil, err
+	}
+	for _, m := range writable {
 		if !contains(models, m) {
 			models = append(models, m)
 		}

@@ -29,7 +29,10 @@ func NewTaskRepo(data *Data) *taskRepo { return &taskRepo{data: data} }
 
 // Claim implements biz.TaskRepo：单事务内 SKIP LOCKED 选取 → 围栏更新为 running → 建运行记录 →
 // 采集源 last_status=running。超过尝试上限的过期任务直接置 failed（含其运行记录）。
-func (r *taskRepo) Claim(ctx context.Context, token string, lease time.Duration) (*biz.Task, error) {
+//
+// 只选 scope 里本实例做得了的提供方的任务；等了超过 scope.Grace 仍无人领的任务不再挑实例
+// （采集源行已不存在的任务同样不挑：领回来之后如实判失败）。
+func (r *taskRepo) Claim(ctx context.Context, token string, lease time.Duration, scope biz.ClaimScope) (*biz.Task, error) {
 	var task *biz.Task
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		// 先把尝试耗尽的过期任务收尾（幂等）：任务、运行记录与采集源 last_status 同一语句——
@@ -49,10 +52,13 @@ func (r *taskRepo) Claim(ctx context.Context, token string, lease time.Duration)
 		var t biz.Task
 		var prevRun *string
 		err := tx.QueryRow(ctx,
-			`SELECT id, source_id, trigger, attempts, run_id FROM cmdb_sync_task
-			 WHERE status = $1 OR (status = $2 AND lease_until < now() AND attempts < $3)
-			 ORDER BY create_time LIMIT 1 FOR UPDATE SKIP LOCKED`,
-			cmdbcontract.TaskPending, cmdbcontract.TaskRunning, cmdbcontract.TaskMaxAttempts).
+			`SELECT t.id, t.source_id, t.trigger, t.attempts, t.run_id
+			 FROM cmdb_sync_task t LEFT JOIN cmdb_sync_source s ON s.id = t.source_id
+			 WHERE (t.status = $1 OR (t.status = $2 AND t.lease_until < now() AND t.attempts < $3))
+			   AND (s.id IS NULL OR s.provider = ANY($4) OR t.create_time <= now() - $5::interval)
+			 ORDER BY t.create_time LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,
+			cmdbcontract.TaskPending, cmdbcontract.TaskRunning, cmdbcontract.TaskMaxAttempts,
+			dbx.TextArray(scope.Providers), max(scope.Grace, 0)).
 			Scan(&t.ID, &t.SourceID, &t.Trigger, &t.Attempts, &prevRun)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil

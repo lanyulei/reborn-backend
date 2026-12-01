@@ -92,7 +92,10 @@ type SyncRun struct {
 
 // SyncSourceRepo 采集源仓储接口。
 type SyncSourceRepo interface {
-	// Create 落库；名称冲突返回 ErrSourceNameExists。
+	// Create 落库；名称冲突返回 ErrSourceNameExists。提供方是插件（非内置）时，仓储在同一事务
+	// 内先对该插件的登记行加共享锁再插入，登记行已不在返回 ErrSourceInvalid（SourceProviderGone）：
+	// 与插件包的删除 / 移除插件（对登记行加排他锁后才做引用检查）互斥，用例层的
+	// 「提供方已登记」检查与落库之间不会漏掉并发的删除。
 	Create(ctx context.Context, src *SyncSource, credential []byte) error
 	Get(ctx context.Context, id string) (*SyncSource, error)
 	List(ctx context.Context, filter SyncSourceFilter, page, pageSize int64) ([]*SyncSource, int64, error)
@@ -165,21 +168,101 @@ type CredentialSealer interface {
 	Seal(plaintext string) ([]byte, error)
 }
 
+// PluginCatalog 跨域窄接口（插件登记域实现）：采集器插件的登记情况。
+type PluginCatalog interface {
+	// CollectorRegistered 报告 name 是否是登记在 cmdb 分组下的插件名。
+	CollectorRegistered(ctx context.Context, name string) (bool, error)
+	// Collectors 列出登记在 cmdb 分组下的全部采集器插件，按插件名升序。
+	Collectors(ctx context.Context) ([]CollectorPlugin, error)
+}
+
+// CollectorPlugin 一个已登记的采集器插件（cmdb 分组）。
+type CollectorPlugin struct {
+	// Name 插件名：采集源的 provider 取它。
+	Name string
+	// Title 展示名。
+	Title string
+	// Models 该采集器写入的资源类型编码。
+	Models []string
+	// Enabled 所属插件包是否启用。
+	Enabled bool
+}
+
+// SyncProvider 采集源可用的一个提供方：内置提供方，或登记在 cmdb 分组下的采集器插件。
+type SyncProvider struct {
+	Name string
+	// Title 展示名；内置提供方为空（由前端给出）。
+	Title   string
+	Builtin bool
+	// Models 该提供方写入的资源类型编码。
+	Models []string
+	// Enabled 是否可用：内置恒为 true；插件取其所属插件包的启用状态。
+	Enabled bool
+}
+
+// ProviderUsageRepo 采集源对提供方的引用情况（采集源仓储实现；插件登记域删除插件前据此判定）。
+type ProviderUsageRepo interface {
+	// ProvidersInUse 返回 providers 中仍被未删除采集源引用的那些（去重、升序）。
+	ProvidersInUse(ctx context.Context, providers []string) ([]string, error)
+}
+
 // SyncUsecase 同步控制面用例：采集源 CRUD、手动触发、运行记录。
 type SyncUsecase struct {
 	sources SyncSourceRepo
 	tasks   SyncTaskRepo
 	runs    SyncRunRepo
 	sealer  CredentialSealer
+	// plugins 采集器插件目录；nil = 不支持插件提供方（只认内置提供方）。
+	plugins PluginCatalog
 }
 
 // NewSyncUsecase new a SyncUsecase.
-func NewSyncUsecase(sources SyncSourceRepo, tasks SyncTaskRepo, runs SyncRunRepo, sealer CredentialSealer) *SyncUsecase {
-	return &SyncUsecase{sources: sources, tasks: tasks, runs: runs, sealer: sealer}
+func NewSyncUsecase(sources SyncSourceRepo, tasks SyncTaskRepo, runs SyncRunRepo, sealer CredentialSealer, plugins PluginCatalog) *SyncUsecase {
+	return &SyncUsecase{sources: sources, tasks: tasks, runs: runs, sealer: sealer, plugins: plugins}
 }
 
-// validateConfig 按提供方解码校验配置，返回规范化后的 JSON（拒绝未知键，避免凭据误入配置）。
-func validateConfig(provider string, raw []byte) ([]byte, error) {
+// ListProviders 列出采集源可用的提供方：内置提供方在前（cmdbcontract.Providers 的顺序），
+// 随后是登记在 cmdb 分组下的采集器插件（按插件名升序）；未接插件目录时只有内置提供方。
+func (uc *SyncUsecase) ListProviders(ctx context.Context) ([]SyncProvider, error) {
+	builtins := cmdbcontract.Providers()
+	out := make([]SyncProvider, 0, len(builtins))
+	for _, name := range builtins {
+		out = append(out, SyncProvider{Name: name, Builtin: true, Models: cmdbcontract.ProviderModels(name), Enabled: true})
+	}
+	if uc.plugins == nil {
+		return out, nil
+	}
+	collectors, err := uc.plugins.Collectors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range collectors {
+		c := &collectors[i]
+		out = append(out, SyncProvider{Name: c.Name, Title: c.Title, Models: c.Models, Enabled: c.Enabled})
+	}
+	return out, nil
+}
+
+// validateConfig 按提供方校验配置，返回规范化后的 JSON。内置提供方按契约解码（拒绝未知键，避免凭据
+// 误入配置）；其余的 provider 必须是登记在 cmdb 分组下的插件名，配置是插件自己定义的 JSON 对象。
+func (uc *SyncUsecase) validateConfig(ctx context.Context, provider string, raw []byte) ([]byte, error) {
+	if !cmdbcontract.IsBuiltinProvider(provider) {
+		registered := false
+		if uc.plugins != nil {
+			var err error
+			if registered, err = uc.plugins.CollectorRegistered(ctx, provider); err != nil {
+				return nil, err
+			}
+		}
+		if !registered {
+			return nil, detail(ErrSourceInvalid, "unknown provider %q: neither a builtin provider nor a registered cmdb plugin", provider)
+		}
+		cfg, err := cmdbcontract.ValidatePluginConfig(raw)
+		if err != nil {
+			return nil, detail(ErrSourceInvalid, "%v", err)
+		}
+		return cfg, nil
+	}
 	cfg, err := cmdbcontract.DecodeConfig(provider, raw)
 	if err != nil {
 		if errors.Is(err, cmdbcontract.ErrConfigInvalid) {
@@ -192,7 +275,7 @@ func validateConfig(provider string, raw []byte) ([]byte, error) {
 
 // Create 创建采集源：配置按提供方校验，凭据加密后落库，首个计划时间 = 现在（启用时立即可被调度）。
 func (uc *SyncUsecase) Create(ctx context.Context, actor Actor, src *SyncSource, credential string) (*SyncSource, error) {
-	cfg, err := validateConfig(src.Provider, src.Config)
+	cfg, err := uc.validateConfig(ctx, src.Provider, src.Config)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +330,7 @@ func (uc *SyncUsecase) Update(ctx context.Context, actor Actor, id string, expec
 	if cur.Version != expectedVersion {
 		return nil, ErrSourceVersionConflict
 	}
-	cfg, err := validateConfig(cur.Provider, upd.Config)
+	cfg, err := uc.validateConfig(ctx, cur.Provider, upd.Config)
 	if err != nil {
 		return nil, err
 	}

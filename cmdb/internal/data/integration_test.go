@@ -378,11 +378,11 @@ func TestIntegration_TaskLeaseAndScheduler(t *testing.T) {
 		t.Fatalf("next_run_time not advanced: %v", next)
 	}
 	// 领取：两个执行器只有一个拿到。
-	a, err := tasks.Claim(ctx, "worker-a", time.Minute)
+	a, err := tasks.Claim(ctx, "worker-a", time.Minute, anyProvider)
 	if err != nil || a == nil || a.Attempts != 1 || a.RunID == "" {
 		t.Fatalf("claim a = %+v err=%v", a, err)
 	}
-	if b, err := tasks.Claim(ctx, "worker-b", time.Minute); err != nil || b != nil {
+	if b, err := tasks.Claim(ctx, "worker-b", time.Minute, anyProvider); err != nil || b != nil {
 		t.Fatalf("claim b must get nothing: %+v err=%v", b, err)
 	}
 	var status, lastStatus string
@@ -402,7 +402,7 @@ func TestIntegration_TaskLeaseAndScheduler(t *testing.T) {
 	if _, err := d.Pool.Exec(ctx, "UPDATE cmdb_sync_task SET lease_until = now() - interval '1 second' WHERE id = $1", a.ID); err != nil {
 		t.Fatal(err)
 	}
-	b, err := tasks.Claim(ctx, "worker-b", time.Minute)
+	b, err := tasks.Claim(ctx, "worker-b", time.Minute, anyProvider)
 	if err != nil || b == nil || b.ID != a.ID || b.Attempts != 2 || b.RunID == a.RunID {
 		t.Fatalf("reclaim = %+v err=%v", b, err)
 	}
@@ -429,7 +429,7 @@ func TestIntegration_TaskLeaseAndScheduler(t *testing.T) {
 		VALUES ($1, $2, 'manual', 'running', 3, 'gone', now() - interval '1 minute', $3)`, dead, srcID, mustID(t)); err != nil {
 		t.Fatal(err)
 	}
-	if x, err := tasks.Claim(ctx, "worker-c", time.Minute); err != nil || x != nil {
+	if x, err := tasks.Claim(ctx, "worker-c", time.Minute, anyProvider); err != nil || x != nil {
 		t.Fatalf("exhausted task must not be claimable: %+v err=%v", x, err)
 	}
 	_ = d.Pool.QueryRow(ctx, "SELECT status FROM cmdb_sync_task WHERE id = $1", dead).Scan(&status)
@@ -552,5 +552,76 @@ func TestIntegration_MaintenanceAndWebhook(t *testing.T) {
 	id2, queued, err := hooks.EnqueueTask(ctx, srcID, "webhook")
 	if err != nil || queued || id2 != id1 {
 		t.Fatalf("second enqueue must return the active task: %s %v %v", id2, queued, err)
+	}
+}
+
+// anyProvider 不挑提供方的领取范围（内置提供方齐全、等待期为 0）。
+var anyProvider = biz.ClaimScope{Providers: cmdbcontract.Providers()}
+
+// 领取范围：各实例的采集能力可以不同，任务留给做得了的实例；等太久没人做得了才放开，由领到的实例如实判失败。
+func TestIntegration_ClaimScope(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	tasks := NewTaskRepo(d)
+	source := func(provider string) string {
+		t.Helper()
+		id := mustID(t)
+		if _, err := d.Pool.Exec(ctx,
+			`INSERT INTO cmdb_sync_source (id, name, provider, config, credential, last_status) VALUES ($1, $2, $3, '{}', '\x01', 'never')`,
+			id, "src-"+id[len(id)-12:], provider); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	task := func(sourceID, age string) string {
+		t.Helper()
+		id := mustID(t)
+		if _, err := d.Pool.Exec(ctx,
+			`INSERT INTO cmdb_sync_task (id, source_id, trigger, status, create_time) VALUES ($1, $2, 'manual', 'pending', now() - $3::interval)`,
+			id, sourceID, age); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	pluginTask := task(source("huawei_ecs"), "10 seconds")
+	builtinTask := task(source("vmware"), "5 seconds")
+
+	withoutPlugin := biz.ClaimScope{Providers: []string{"aliyun", "vmware"}, Grace: 2 * time.Minute}
+	withPlugin := biz.ClaimScope{Providers: []string{"aliyun", "vmware", "huawei_ecs"}, Grace: 2 * time.Minute}
+
+	// 没有这个插件的实例：跳过更早的插件任务，领到自己做得了的内置任务。
+	got, err := tasks.Claim(ctx, "no-plugin", time.Minute, withoutPlugin)
+	if err != nil || got == nil || got.ID != builtinTask {
+		t.Fatalf("instance without the plugin claimed %+v, %v; want the builtin task", got, err)
+	}
+	// 再领：只剩它做不了的，什么都不领（任务留着）。
+	if got, err := tasks.Claim(ctx, "no-plugin", time.Minute, withoutPlugin); err != nil || got != nil {
+		t.Fatalf("instance without the plugin claimed %+v, %v; want nothing", got, err)
+	}
+	// 有这个插件的实例领到它。
+	if got, err := tasks.Claim(ctx, "has-plugin", time.Minute, withPlugin); err != nil || got == nil || got.ID != pluginTask {
+		t.Fatalf("instance with the plugin claimed %+v, %v", got, err)
+	}
+
+	// 没有任何实例有的插件：等待期内没人领，过了等待期任何实例都可以领（随后判失败）。
+	fresh := task(source("nobody_has_it"), "30 seconds")
+	if got, err := tasks.Claim(ctx, "no-plugin", time.Minute, withoutPlugin); err != nil || got != nil {
+		t.Fatalf("within the grace period: %+v, %v", got, err)
+	}
+	if _, err := d.Pool.Exec(ctx, `UPDATE cmdb_sync_task SET create_time = now() - interval '3 minutes' WHERE id = $1`, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tasks.Claim(ctx, "no-plugin", time.Minute, withoutPlugin); err != nil || got == nil || got.ID != fresh {
+		t.Fatalf("after the grace period: %+v, %v", got, err)
+	}
+
+	// 等待期为 0：不挑。采集源行已经不在的任务也不挑（领回来如实判失败）。
+	orphanSource := source("whatever")
+	orphan := task(orphanSource, "1 second")
+	if _, err := d.Pool.Exec(ctx, `DELETE FROM cmdb_sync_source WHERE id = $1`, orphanSource); err != nil {
+		t.Skipf("cannot orphan a task (foreign key): %v", err)
+	}
+	if got, err := tasks.Claim(ctx, "no-plugin", time.Minute, withoutPlugin); err != nil || got == nil || got.ID != orphan {
+		t.Fatalf("orphaned task: %+v, %v", got, err)
 	}
 }

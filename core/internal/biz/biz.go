@@ -31,11 +31,14 @@ import (
 	bizmonitor "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizoncall "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
+	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	bizticket "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
+	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/jobcontract"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 )
 
 // ProviderSet 聚合各业务域的 biz providers；跨域窄接口在聚合处绑定
@@ -48,6 +51,10 @@ var ProviderSet = wire.NewSet(
 	bizoncall.ProviderSet,
 	bizfile.ProviderSet,
 	NewFileAccessCheckers,
+	// 插件登记：各分组的引用检查器由持有引用的业务域实现（单向依赖 plugin ← 各域）。
+	bizplugin.ProviderSet,
+	NewPluginUsageCheckers,
+	NewCmdbPluginCatalog,
 	bizworkflow.ProviderSet,
 	NewWorkflowListeners,
 	NewWorkflowViewers,
@@ -169,6 +176,59 @@ func (p assistantContexts) DescribeContext(ctx context.Context, userID, typ, id 
 // 在此登记自己的检查器；未登记的业务类型其附件一律不可读（deny-by-default）。
 func NewFileAccessCheckers(tickets *bizticket.FileAccess, knowledge *bizknowledge.FileAccess, incidents *bizincident.FileAccess) bizfile.AccessCheckers {
 	return bizfile.AccessCheckers{bizticket.BusinessType: tickets, bizknowledge.BusinessType: knowledge, bizincident.BusinessType: incidents}
+}
+
+// NewPluginUsageCheckers 装配插件引用检查器（每个分组一个）：引用插件名的业务域在此登记自己的
+// 实现——报告哪些插件名仍被业务数据引用、哪些名字被内置实现占用。未登记的分组不做这两项检查。
+func NewPluginUsageCheckers(cmdbProviders bizcmdb.ProviderUsageRepo) []bizplugin.UsageChecker {
+	return []bizplugin.UsageChecker{
+		cmdbPluginUsage{providers: cmdbProviders},
+	}
+}
+
+// cmdbPluginUsage cmdb 分组的引用检查器：采集源的 provider 就是插件名。
+type cmdbPluginUsage struct {
+	providers bizcmdb.ProviderUsageRepo
+}
+
+// Group implements bizplugin.UsageChecker.
+func (cmdbPluginUsage) Group() string { return pluginhost.GroupCMDB }
+
+// Reserved implements bizplugin.UsageChecker：插件不能与内置提供方重名（数据面永远优先走内置采集器）。
+func (cmdbPluginUsage) Reserved(name string) bool { return cmdbcontract.IsBuiltinProvider(name) }
+
+// InUse implements bizplugin.UsageChecker：仍被未删除采集源引用的插件名。
+func (u cmdbPluginUsage) InUse(ctx context.Context, names []string) ([]string, error) {
+	return u.providers.ProvidersInUse(ctx, names)
+}
+
+// cmdbPluginCatalog 以插件登记域实现 bizcmdb.PluginCatalog（单向依赖 cmdb → plugin 的只读查询）。
+type cmdbPluginCatalog struct {
+	bundles *bizplugin.BundleUsecase
+}
+
+// NewCmdbPluginCatalog 采集源校验「提供方是不是已登记的采集器插件」、列出可用的提供方时用。
+func NewCmdbPluginCatalog(bundles *bizplugin.BundleUsecase) bizcmdb.PluginCatalog {
+	return cmdbPluginCatalog{bundles: bundles}
+}
+
+// CollectorRegistered implements bizcmdb.PluginCatalog.
+func (c cmdbPluginCatalog) CollectorRegistered(ctx context.Context, name string) (bool, error) {
+	item, err := c.bundles.FindItem(ctx, pluginhost.GroupCMDB, name)
+	return item != nil, err
+}
+
+// Collectors implements bizcmdb.PluginCatalog：cmdb 分组下已登记的全部插件（按插件名升序）。
+func (c cmdbPluginCatalog) Collectors(ctx context.Context) ([]bizcmdb.CollectorPlugin, error) {
+	items, err := c.bundles.ListItems(ctx, pluginhost.GroupCMDB)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]bizcmdb.CollectorPlugin, 0, len(items))
+	for _, item := range items {
+		out = append(out, bizcmdb.CollectorPlugin{Name: item.Name, Title: item.Title, Models: item.Meta.Models, Enabled: item.BundleEnabled})
+	}
+	return out, nil
 }
 
 // NewWorkflowListeners 装配流程事件监听器（业务类型 → 监听器）：基于流程引擎的业务域

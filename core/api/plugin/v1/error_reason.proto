@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package plugin.v1;
+
+import "errors/errors.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/plugin/v1;v1";
+
+// ErrorReason 是插件域（plugin）的业务错误码枚举，由 protoc-gen-go-errors
+// 生成带 code 的错误构造器。枚举值沿用 Kratos 错误码惯例（域前缀而非枚举名
+// 前缀），故豁免 ENUM_VALUE_PREFIX（见 buf.yaml ignore_only）。
+enum ErrorReason {
+  option (errors.default_code) = 500;
+  // PLUGIN_UNSPECIFIED 未指定的插件错误。
+  PLUGIN_UNSPECIFIED = 0;
+  // PLUGIN_BUNDLE_NOT_FOUND 目标插件包不存在，映射 HTTP 404。
+  PLUGIN_BUNDLE_NOT_FOUND = 1 [(errors.code) = 404];
+  // PLUGIN_BUNDLE_NAME_EXISTS 包名已被占用（全局唯一），映射 HTTP 409。
+  PLUGIN_BUNDLE_NAME_EXISTS = 2 [(errors.code) = 409];
+  // PLUGIN_ITEM_NAME_EXISTS 插件名已被另一个插件包占用（全局唯一），映射 HTTP 409。
+  PLUGIN_ITEM_NAME_EXISTS = 3 [(errors.code) = 409];
+  // PLUGIN_BUNDLE_INVALID 插件包不合法（未知分组、命名 / 文件名 / 摘要 / 签名格式错误、
+  // 插件清单为空或重名、插件名与该分组的内置实现重名、cmdb 插件未声明资源类型、
+  // 限额越界），映射 HTTP 400。
+  PLUGIN_BUNDLE_INVALID = 4 [(errors.code) = 400];
+  // PLUGIN_BUNDLE_IN_USE 插件仍被业务数据引用（如采集源的提供方），拒绝删除插件包
+  // 或从包里移除该插件，映射 HTTP 409；错误信息里带仍被引用的插件名。
+  PLUGIN_BUNDLE_IN_USE = 5 [(errors.code) = 409];
+  // PLUGIN_BUNDLE_DISABLED 插件包已停用，无法重启（先启用），映射 HTTP 409。
+  PLUGIN_BUNDLE_DISABLED = 6 [(errors.code) = 409];
+  // PLUGIN_DISCOVERY_NOT_FOUND 没有在线的宿主实例上报过这份文件（分组 + 文件名 + 摘要），映射 HTTP 404。
+  PLUGIN_DISCOVERY_NOT_FOUND = 7 [(errors.code) = 404];
+  // PLUGIN_BUNDLE_DIGEST_EXISTS 这份可执行文件（同一摘要）已登记在另一个插件包下，映射 HTTP 409。
+  PLUGIN_BUNDLE_DIGEST_EXISTS = 8 [(errors.code) = 409];
+}

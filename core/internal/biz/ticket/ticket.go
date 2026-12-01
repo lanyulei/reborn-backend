@@ -128,13 +128,15 @@ type Extensions struct {
 	Resources Resources
 	Notify    biznotify.NotificationWriter
 	Log       *slog.Logger
+	// Refs 平台数据字段的数据来源；nil = 不支持这类字段。
+	Refs RefSources
 }
 
 // NewExtensions 组装工单增强能力的依赖。
 func NewExtensions(ops TicketOps, insight TicketInsight, flows WorkflowForms, deadlines Deadlines, resources Resources,
-	notify biznotify.NotificationWriter, log *slog.Logger,
+	notify biznotify.NotificationWriter, log *slog.Logger, refs RefSources,
 ) Extensions {
-	return Extensions{Ops: ops, Insight: insight, Flows: flows, Deadlines: deadlines, Resources: resources, Notify: notify, Log: log}
+	return Extensions{Ops: ops, Insight: insight, Flows: flows, Deadlines: deadlines, Resources: resources, Notify: notify, Log: log, Refs: refs}
 }
 
 // NewUsecase new a Usecase.
@@ -161,6 +163,7 @@ func schemaFields(form []FormField) []formschema.Field {
 
 // validateData 按表单定义校验并归一化表单数据。
 func validateData(form []FormField, data map[string]any) (map[string]any, error) {
+	data = normalizeRefData(form, data)
 	if err := checkRaw(form, data); err != nil {
 		return nil, err
 	}
@@ -267,6 +270,20 @@ func (uc *Usecase) create(ctx context.Context, p CreateParams) (*Ticket, error) 
 	if err != nil {
 		return nil, err
 	}
+	refs, err := uc.prepareRefs(ctx, p)
+	if err != nil {
+		// 与上面同理：首次提单已成功、重试时所选对象已失效，应拿回原来那张工单。只在校验失败时多查这一次。
+		if p.RequestID != "" {
+			var existing *Ticket
+			if ferr := uc.txs.WithinTx(ctx, func(tx txrun.Tx) (ferr error) {
+				existing, ferr = uc.store.FindByRequestTx(ctx, tx, p.Creator, p.RequestID)
+				return ferr
+			}); ferr == nil && existing != nil {
+				return existing, nil
+			}
+		}
+		return nil, err
+	}
 	var ticket *Ticket
 	err = uc.txs.WithinTx(ctx, func(tx txrun.Tx) error {
 		// 事务内的只读查询（模板等）复用事务连接。
@@ -292,6 +309,10 @@ func (uc *Usecase) create(ctx context.Context, p CreateParams) (*Ticket, error) 
 		if err := checkResourceLink(tpl, p.ResourceIDs); err != nil {
 			return err
 		}
+		// 平台数据字段：取值须都在事务外的预校验里通过（模板在两次读取之间被改过则要求重新提交）。
+		if name, ok := refs.covers(tpl.Form, data, nil); !ok {
+			return detail(ErrFormInvalid, fmt.Sprintf("field %q could not be verified, please submit again", name))
+		}
 		// 附件字段引用的文件（显示条件不满足的字段已被 validateData 去掉，它们的文件不绑定，
 		// 留作临时文件到期清理）。
 		fieldFiles, dup := fileOwners(tpl.Form, data)
@@ -316,13 +337,21 @@ func (uc *Usecase) create(ctx context.Context, p CreateParams) (*Ticket, error) 
 			Number:     fmt.Sprintf("%s-%s-%04d", tpl.NumberPrefix, day, seq),
 			TemplateID: tpl.ID, TemplateName: tpl.Name, CategoryName: tpl.CategoryName,
 			Title: p.Title, Priority: p.Priority, Form: tpl.Form, FormColumns: tpl.FormColumns, Data: data,
-			Status: StatusProcessing, Creator: p.Creator, CreateTime: sla.CreateTime,
+			RefLabels: refs.labels(tpl.Form, data),
+			Status:    StatusProcessing, Creator: p.Creator, CreateTime: sla.CreateTime,
 			ResponseDue: sla.ResponseDue, ResolveDue: sla.ResolveDue, SLAEscalate: sla.SLAEscalate,
 		}
 		if err := uc.store.CreateTx(ctx, tx, ticket, p.RequestID); err != nil {
 			return err
 		}
-		if err := uc.ext.Ops.LinkResourcesTx(ctx, tx, id, resources); err != nil {
+		// 资源字段里选的资源一并登记为关联资源（按资源查工单、故障的变更关联都能查到这张工单）。
+		linked := slices.Clone(resources)
+		for _, rs := range refs.resources(tpl.Form, data) {
+			if !slices.ContainsFunc(linked, func(r Resource) bool { return r.ID == rs.ID }) {
+				linked = append(linked, rs)
+			}
+		}
+		if err := uc.ext.Ops.LinkResourcesTx(ctx, tx, id, linked); err != nil {
 			return err
 		}
 		// 工单级附件（不挂在字段上，旧客户端的提交方式）与附件字段的文件分两批绑定：各自不超过
@@ -400,7 +429,7 @@ func (uc *Usecase) Get(ctx context.Context, id, userID string) (*Detail, error) 
 		return nil, err
 	}
 	d.CanRate = t.Creator == userID && t.Rating == 0 && (t.Status == StatusCompleted || t.Status == StatusRejected)
-	users, depts := []string{t.Creator}, []string(nil)
+	users, depts, refs := []string{t.Creator}, []string(nil), []string(nil)
 	for _, f := range t.Form {
 		// 单选是一个 ID，多选是 ID 列表。
 		var ids []string
@@ -420,6 +449,8 @@ func (uc *Usecase) Get(ctx context.Context, id, userID string) (*Detail, error) 
 			users = append(users, ids...)
 		case formschema.TypeDept:
 			depts = append(depts, ids...)
+		case formschema.TypeRef:
+			refs = append(refs, ids...)
 		}
 	}
 	labels, err := uc.dir.UserNames(ctx, users)
@@ -432,6 +463,12 @@ func (uc *Usecase) Get(ctx context.Context, id, userID string) (*Detail, error) 
 			return nil, err
 		}
 		maps.Copy(labels, names)
+	}
+	// 平台数据字段：名称取提单 / 改表单时的快照（只给查看者看得到的字段的取值）。
+	for _, id := range refs {
+		if name, ok := t.RefLabels[id]; ok {
+			labels[id] = name
+		}
 	}
 	d.Labels = labels
 	return d, nil

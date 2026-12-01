@@ -14,7 +14,9 @@ import (
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/conf"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/loop"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
 	"github.com/google/wire"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -28,6 +30,8 @@ type Set struct {
 	Scheduler   *loop.Loop
 	Maintenance *loop.Loop
 	Workers     []*loop.Loop
+	// Plugins 插件登记表比对循环；未启用插件运行时为 nil。随 worker 角色启动。
+	Plugins *loop.Loop
 }
 
 func dur(d *durationpb.Duration, def time.Duration) time.Duration {
@@ -55,7 +59,7 @@ func retentionDur(d *durationpb.Duration, def time.Duration) time.Duration {
 
 // NewSet 构造循环并注入 conf 参数到各用例。属主令牌 = 主机名 + 随机串 + 循环序号。
 func NewSet(c *conf.Sync, scheduler *biz.SchedulerUsecase, worker *biz.WorkerUsecase, maintenance *biz.MaintenanceUsecase,
-	locker loop.Locker, rec loop.Recorder, logger *slog.Logger,
+	locker loop.Locker, rec loop.Recorder, logger *slog.Logger, pc *kitconf.Plugin, plugins biz.PluginProvider,
 ) (*Set, error) {
 	sc, wc, mc := c.GetScheduler(), c.GetWorker(), c.GetMaintenance()
 	maintenance.WithOptions(biz.MaintenanceOptions{
@@ -67,6 +71,7 @@ func NewSet(c *conf.Sync, scheduler *biz.SchedulerUsecase, worker *biz.WorkerUse
 	worker.WithOptions(biz.WorkerOptions{
 		Lease: dur(wc.GetLease(), 5*time.Minute), CollectTimeout: dur(wc.GetCollectTimeout(), 10*time.Minute), StagingBatch: num(wc.GetStagingBatch(), 500),
 	})
+	worker.WithPlugins(plugins)
 	nonce := make([]byte, 6)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
@@ -90,6 +95,10 @@ func NewSet(c *conf.Sync, scheduler *biz.SchedulerUsecase, worker *biz.WorkerUse
 		s.Workers = append(s.Workers, loop.New(fmt.Sprintf("worker-%d", i), dur(wc.GetPollInterval(), 2*time.Second), logger, rec, func(ctx context.Context) (int, error) {
 			return worker.RunOnce(ctx, token)
 		}))
+	}
+	if plugins != nil {
+		// 每个实例各自比对（不选主）：插件进程是实例本地的。启动后立即跑第一轮。
+		s.Plugins = loop.New("plugin-sync", pluginhost.SyncInterval(pc), logger, rec, plugins.Sync)
 	}
 	return s, nil
 }

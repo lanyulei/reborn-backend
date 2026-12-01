@@ -82,6 +82,12 @@ func detail(base *errors.Error, format string, args ...any) error {
 	return errors.New(int(base.Code), base.Reason, fmt.Sprintf(format, args...))
 }
 
+// SourceProviderGone 采集源的提供方是插件、但该插件已不在登记表里（errors.Is 仍匹配
+// ErrSourceInvalid）；仓储在创建事务内对插件行加共享锁后判定。
+func SourceProviderGone(provider string) error {
+	return detail(ErrSourceInvalid, "provider %q: the cmdb plugin is no longer registered", provider)
+}
+
 // CIInUse 资源仍有关系、不能删除的错误（errors.Is 仍匹配 ErrCIInUse）；仓储在删除事务内判定后返回。
 func CIInUse(relations int64) error {
 	return detail(ErrCIInUse, "%d relations", relations)

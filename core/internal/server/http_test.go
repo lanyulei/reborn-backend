@@ -82,6 +82,7 @@ func newTestHTTPServerWithServices(t *testing.T) (*httptest.Server, testServices
 		nil, nil, nil, nil, // 知识库：检索与索引依赖 PostgreSQL（tsvector / pgvector），由 data 集成测试覆盖
 		incidentservice.Services{}, // 故障管理：数据依赖 PostgreSQL，由 data 集成测试覆盖
 		agentservice.Services{},    // 运维 Agent：同上
+		svc.pluginBundle,
 		svc.signer,
 		svc.authz,
 		AllRoles(), nil, nil, // 全部角色；探活不接数据库、不带指标

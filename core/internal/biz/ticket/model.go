@@ -128,6 +128,12 @@ type FormField struct {
 	// Width 双列布局下所占的宽度：full = 独占一行 / half = 占半行；空 = 缺省（多行文本独占
 	// 一行，其余占半行）。只影响界面排版。
 	Width string `json:"width,omitempty"`
+	// Source 平台数据字段（type = ref）的数据来源（Source* 常量）。
+	Source string `json:"source,omitempty"`
+	// RefScope 平台数据字段的可选范围（RefScope* 常量）。
+	RefScope string `json:"refScope,omitempty"`
+	// RefModels 资源字段限定的资源类型编码（字典序、不重复）；空 = 不限定，提单人自己选类型。
+	RefModels []string `json:"refModels,omitempty"`
 }
 
 // ShowWhen 字段的显示条件。
@@ -250,6 +256,8 @@ type Ticket struct {
 	// FormColumns 提单时模板的表单布局快照：1=单列 2=双列。
 	FormColumns int32
 	Data        map[string]any
+	// RefLabels 平台数据字段取值的名称快照（对象标识 → 当时的名称）；仅详情读路径填充。
+	RefLabels   map[string]string
 	Status      int32
 	Creator     string
 	CreatorDept string
@@ -350,6 +358,10 @@ type TicketOps interface {
 	LockFormTx(ctx context.Context, tx txrun.Tx, id string) (form []FormField, data map[string]any, err error)
 	// SetDataTx 整体改写表单数据。
 	SetDataTx(ctx context.Context, tx txrun.Tx, id string, data map[string]any) error
+	// AddRefLabelsTx 追加平台数据字段取值的名称快照（同一标识以新值为准）；labels 为空时不做任何事。
+	AddRefLabelsTx(ctx context.Context, tx txrun.Tx, id string, labels map[string]string) error
+	// LinkedResourceIDsTx 工单已关联的 CMDB 资源 ID。
+	LinkedResourceIDsTx(ctx context.Context, tx txrun.Tx, id string) ([]string, error)
 	// MarkResponseTx 记下首次响应时间（已有则不改）。
 	MarkResponseTx(ctx context.Context, tx txrun.Tx, id string, at time.Time) error
 	// LinkResourcesTx 写入工单关联的资源。

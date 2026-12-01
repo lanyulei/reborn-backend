@@ -87,6 +87,19 @@ type Collector interface {
 	Discover(ctx context.Context, src *Source, credential string, sink Sink) error
 }
 
+// PluginProvider 插件采集器的入口（data 层以 kit/pluginhost 实现）：采集源的 provider 不是内置提供方时，
+// 把它当作 cmdb 分组的插件名交给这里。未启用插件运行时的部署里它是 nil。
+type PluginProvider interface {
+	// Discover 语义同 Collector.Discover，由名为 src.Provider 的插件完成；没有这个插件返回 ErrProviderUnknown。
+	Discover(ctx context.Context, src *Source, credential string, sink Sink) error
+	// Models 插件 provider 登记的可写资源类型；未登记返回空切片。
+	Models(ctx context.Context, provider string) ([]string, error)
+	// Sync 把本实例加载的插件对齐到登记表一次，返回生效的变更数（后台循环周期调用）。
+	Sync(ctx context.Context) (int, error)
+	// Loaded 本实例当前可调用的插件名（已加载且启用的）。
+	Loaded() []string
+}
+
 // ModelField 类型字段元数据（对账所需子集）。
 type ModelField struct {
 	Code  string
@@ -109,11 +122,22 @@ type SchedulerRepo interface {
 	PurgeStaging(ctx context.Context, olderThan time.Duration) (int, error)
 }
 
+// ClaimScope 本实例能做哪些任务。各实例的采集能力可以不同（插件文件只发布到了一部分实例、有的实例
+// 没有启用插件运行时），任务应当留给做得了的实例，而不是谁先抢到谁做、做不了就判失败。
+type ClaimScope struct {
+	// Providers 本实例做得了的提供方：内置采集器，加上本实例已加载并启用的插件。
+	Providers []string
+	// Grace 一个任务等了这么久还没有做得了的实例来领，任何实例都可以领（随后按「提供方未知」如实判失败）：
+	// 不让任务在没有任何实例有这个插件时无限期挂着。≤0 表示不等（任何任务都领）。
+	Grace time.Duration
+}
+
 // TaskRepo 任务仓储：领取 / 续约 / 完成，全部为围栏条件更新。
 type TaskRepo interface {
 	// Claim 领取一个 pending 或租约过期的 running 任务（FOR UPDATE SKIP LOCKED），同事务创建 running 运行记录；
 	// 无任务返回 (nil, nil)。超过最大尝试次数的任务被直接置 failed（不返回）。
-	Claim(ctx context.Context, token string, lease time.Duration) (*Task, error)
+	// 只领 scope 范围内的任务（见 ClaimScope）。
+	Claim(ctx context.Context, token string, lease time.Duration, scope ClaimScope) (*Task, error)
 	// Renew 续约；属主不符或任务已非 running 返回 ErrLeaseLost。
 	Renew(ctx context.Context, task *Task, lease time.Duration) error
 	// Finish 以属主围栏写任务终态、运行统计与采集源 last_*；属主不符返回 ErrLeaseLost。

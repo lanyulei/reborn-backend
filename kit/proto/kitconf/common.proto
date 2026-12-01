@@ -28,3 +28,33 @@ message Master {
   // key 由环境变量 KRATOS_NOTIFY_MASTER_KEY 注入。
   string key = 1;
 }
+
+// Plugin 是本机插件运行时（kit/plugin + kit/pluginhost）的配置。各宿主服务共用同一结构，
+// 加载哪个分组的插件由服务自己决定。
+message Plugin {
+  // enabled 是否启用插件运行时，缺省 false：不启用时不创建任何目录与进程，引用插件的业务数据按「提供方未知」处理。
+  bool enabled = 1;
+  // work_dir 插件管理器独占的工作目录（启用时必填）：存放校验过的可执行文件副本与各进程的运行目录，
+  // 启动时会被清空。路径要短（unix socket 路径有长度上限）；同机的多个实例不能共用。
+  string work_dir = 2;
+  // source_dir 本机的插件文件目录（启用时必填）：登记表里的文件名相对于它。只读即可。
+  string source_dir = 3;
+  // cgroup_parent 已委派给本进程的 cgroup v2 目录（仅 Linux），需启用 memory / cpu / pids 控制器。
+  // 缺省必须配置：拿不到 cgroup 就启动失败。只有显式设置 allow_no_cgroup 才允许不配。
+  string cgroup_parent = 4;
+  // allow_no_cgroup 允许在没有 cgroup 的情况下运行（资源隔离降级为周期采样：内存可短暂超限、不计子进程，
+  // CPU 只是软约束）。仅用于开发环境或不支持 cgroup 的系统；生产环境不要设置。
+  bool allow_no_cgroup = 5;
+  // trusted_keys 受信的 ed25519 公钥（标准 base64，32 字节）。缺省必须配置：只加载带有效签名的插件包，
+  // 签名私钥应当只存在于构建流水线里。只有显式设置 allow_unsigned 才允许留空。
+  repeated string trusted_keys = 6;
+  // instance_id 本实例上报状态用的标识；空 = <服务名>@<主机名>。
+  string instance_id = 7;
+  // sync_interval 与登记表比对的周期，缺省 10s。
+  google.protobuf.Duration sync_interval = 8;
+  // max_processes 同时存活的插件进程数上限，缺省 32。
+  int32 max_processes = 9;
+  // allow_unsigned 允许加载没有签名的插件包（只核对登记的 SHA-256）。这时能登记插件、又能往插件目录放文件的人
+  // 就能以本服务的身份执行任意代码。仅用于开发环境；生产环境不要设置。
+  bool allow_unsigned = 10;
+}
