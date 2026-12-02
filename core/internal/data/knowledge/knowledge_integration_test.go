@@ -6,10 +6,11 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/knowledge"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -20,7 +21,6 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 
 	"github.com/go-kratos/kratos/v3/errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -46,15 +46,7 @@ type itRepos struct {
 // newIT 构造真实连接池并清空知识库表；库名须含 "test"。
 func newIT(t *testing.T) *itRepos {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	if cfg, err := pgxpool.ParseConfig(dsn); err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	} else if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := basedata.NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}, Upload: &conf.Data_Upload{Dir: t.TempDir()}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
@@ -414,7 +406,14 @@ func TestIngestRepo(t *testing.T) {
 	if again, err := r.ingest.Claim(ctx, time.Minute, 5); err != nil || len(again) != 0 {
 		t.Fatalf("claim leased = %v, %v", again, err)
 	}
-	if err := r.ingest.Finish(ctx, job.ID, biz.JobFailed, nil, 0, "boom"); err != nil {
+	// 围栏：尝试次数与领取时不同（任务已被别的实例重新领取）的结果不落。
+	if err := r.ingest.Finish(ctx, job.ID, 7, biz.JobSucceeded, nil, 9, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.ingest.Get(ctx, job.ID); err != nil || got.Status != biz.JobRunning || got.ChunkCount != 0 {
+		t.Fatalf("a stale result must not be written: %+v, %v", got, err)
+	}
+	if err := r.ingest.Finish(ctx, job.ID, 1, biz.JobFailed, nil, 0, "boom"); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := r.ingest.Requeue(ctx, job.ID); err != nil || !ok {
@@ -424,7 +423,11 @@ func TestIngestRepo(t *testing.T) {
 		t.Fatalf("requeue queued job = %v, %v", ok, err)
 	}
 	docID := mustID(t)
-	if err := r.ingest.Finish(ctx, job.ID, biz.JobSucceeded, &docID, 3, ""); err != nil {
+	// 重新排队后尝试次数清零，再领取一次才能落结果。
+	if claimed, err = r.ingest.Claim(ctx, time.Minute, 5); err != nil || len(claimed) != 1 || claimed[0].Attempts != 1 {
+		t.Fatalf("claim after requeue = %+v, %v", claimed, err)
+	}
+	if err := r.ingest.Finish(ctx, job.ID, claimed[0].Attempts, biz.JobSucceeded, &docID, 3, ""); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.ingest.Get(ctx, job.ID)

@@ -7,29 +7,18 @@ import (
 	"database/sql"
 	"io"
 	"log/slog"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
+
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 // newTestDB 连接 TEST_DATABASE_SOURCE（库名须含 test）。本测试只调用咨询锁函数，不读写任何业务表。
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping integration tests")
-	}
-	cfg, err := pgx.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dsn := dbtest.DSN(t)
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatalf("open: %v", err)

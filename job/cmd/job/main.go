@@ -69,7 +69,7 @@ func main() {
 			panic(err)
 		}
 	}
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Engine, bc.Runner, bc.Notify, runner.AgentVersion(Version), logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Engine, bc.Runner, bc.Notify, runner.AgentVersion(Version), bc.Bus, logger)
 	if err != nil {
 		panic(err)
 	}

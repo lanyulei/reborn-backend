@@ -75,7 +75,7 @@ func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard
 
 // jobUC 只装配作业执行器走到的那几个依赖（运行时用例的事务管理与实例查询）。
 func jobUC(q *queueFake, txs *txManagerFake, lookup InstanceLookup, hooks WebhookResolver, caller ServiceCaller) *JobUsecase {
-	rt := NewRuntimeUsecase(nil, nil, nil, lookup, nil, nil, nil, nil, txs, nil, nil, nil, nil, nil)
+	rt := NewRuntimeUsecase(RuntimeDeps{Lookup: lookup, Txs: txs})
 	return NewJobUsecase(rt, q, nil, hooks, caller, quietLogger())
 }
 
@@ -89,30 +89,30 @@ func TestRunDueReleasesInFlightJobOnShutdown(t *testing.T) {
 	defer cancel()
 	q := &queueFake{claimed: slices.Clone(engineJobs), retried: map[string]string{}}
 	q.onRenew = func(_ context.Context, j *Job) (bool, error) {
-		if j.ID == "j1" {
-			cancel() // 处理第一条时执行器开始停机
+		if j.ID == "j2" {
+			cancel() // 处理第二条之前执行器开始停机（第一条刚领取，不续租）
 		}
 		return true, nil
 	}
 	txs := &txManagerFake{}
 
 	n, err := jobUC(q, txs, nil, nil, nil).RunDue(ctx)
-	if err != nil || n != 3 {
-		t.Fatalf("RunDue() = %d, %v", n, err)
+	if !errors.Is(err, context.Canceled) || n != 1 {
+		t.Fatalf("RunDue() = %d, %v; want 1 and the cancellation", n, err)
 	}
-	// 在途的 j1 被放回；同批还没轮到的 j2、j3 同样放回；没有任何一条被登记为失败重试。
-	if !slices.Equal(q.released, []string{"j1", "j2", "j3"}) {
-		t.Errorf("released = %v, want all three jobs back in the queue", q.released)
+	// 在途的 j2 被放回；同批还没轮到的 j3 同样放回；没有任何一条被登记为失败重试。
+	if !slices.Equal(q.released, []string{"j2", "j3"}) {
+		t.Errorf("released = %v, want the interrupted job and the rest back in the queue", q.released)
 	}
 	if len(q.retried) != 0 {
 		t.Errorf("no job may be recorded as failed on shutdown, got %v", q.retried)
 	}
-	if txs.calls != 1 {
-		t.Errorf("only the in-flight job may have tried to open a transaction, got %d", txs.calls)
+	if txs.calls != 2 {
+		t.Errorf("only j1 and the in-flight j2 may have tried to open a transaction, got %d", txs.calls)
 	}
 }
 
-// 续租失败（恰逢停机）：放回作业的落账不随停机取消。
+// 续租失败（恰逢停机）：这一批停下，还没执行的作业放回，放回的落账不随停机取消。
 func TestRunDueReleasesAfterFailedRenewOnShutdown(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -123,11 +123,11 @@ func TestRunDueReleasesAfterFailedRenewOnShutdown(t *testing.T) {
 		return false, errors.New("context canceled")
 	}
 
-	if _, err := jobUC(q, txsOf(nil), nil, nil, nil).RunDue(ctx); err != nil {
-		t.Fatalf("RunDue() error = %v", err)
+	if _, err := jobUC(q, txsOf(nil), nil, nil, nil).RunDue(ctx); err == nil {
+		t.Fatal("RunDue() must report that the batch stopped on a failed renewal")
 	}
-	if !slices.Equal(q.released, []string{"j1", "j2", "j3"}) {
-		t.Errorf("released = %v, want all three jobs back in the queue", q.released)
+	if !slices.Equal(q.released, []string{"j2", "j3"}) {
+		t.Errorf("released = %v, want the jobs after the first back in the queue", q.released)
 	}
 }
 

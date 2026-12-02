@@ -93,6 +93,11 @@ func CIInUse(relations int64) error {
 	return detail(ErrCIInUse, "%d relations", relations)
 }
 
+// ModelInUse 类型仍有资源、不能删除的错误（errors.Is 仍匹配 ErrModelInUse）；仓储在删除事务内加锁复核后返回。
+func ModelInUse(reason string) error {
+	return detail(ErrModelInUse, "%s", reason)
+}
+
 // InvalidAttrFilter 属性过滤条件非法（errors.Is 仍匹配 ErrCIInvalid）：请求里的键不合法，
 // 属客户端错误（400），不是仓储 / 基础设施故障。
 func InvalidAttrFilter(format string, args ...any) error {

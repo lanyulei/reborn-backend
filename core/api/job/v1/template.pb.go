@@ -373,7 +373,7 @@ type JobTemplateSpec struct {
 	Exclusive bool `protobuf:"varint,10,opt,name=exclusive,proto3" json:"exclusive,omitempty"`
 	// enabled 是否启用；停用后不可执行。
 	Enabled bool `protobuf:"varint,11,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// require_approval 是否每次执行都须审批（预检模式除外）。
+	// require_approval 是否每次执行都须审批（预检模式也一样）。
 	RequireApproval bool `protobuf:"varint,12,opt,name=require_approval,json=requireApproval,proto3" json:"require_approval,omitempty"`
 	// slice_size 作业切片的每片主机数，1-500；0 表示不切片。切片后一次提交拆成多条执行（至多 10 片，
 	// 即至多 5000 台主机），可由多个执行节点并行执行。不能与「禁止并发」同时开启。
@@ -1392,7 +1392,7 @@ type ListJobTemplateHostsResponse struct {
 	Truncated bool `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// out_of_scope 模板指定、但不在当前用户数据范围内（或已不存在 / 已退役）的主机数；仅「指定资源」方式会大于 0。
 	OutOfScope int32 `protobuf:"varint,3,opt,name=out_of_scope,json=outOfScope,proto3" json:"out_of_scope,omitempty"`
-	// approval_reasons 实际执行（非预检）时需要审批的原因；空表示无需审批。
+	// approval_reasons 执行（预检同样）时需要审批的原因；空表示无需审批。
 	ApprovalReasons []string `protobuf:"bytes,4,rep,name=approval_reasons,json=approvalReasons,proto3" json:"approval_reasons,omitempty"`
 	// approval_ready 审批流程当前是否可发起；需要审批而它为 false 时提交会被拒绝。
 	ApprovalReady bool `protobuf:"varint,5,opt,name=approval_ready,json=approvalReady,proto3" json:"approval_ready,omitempty"`

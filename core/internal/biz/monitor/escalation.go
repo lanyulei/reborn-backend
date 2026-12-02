@@ -16,9 +16,8 @@ import (
 	"github.com/google/wire"
 )
 
-// escalationProviders 升级策略、带第二期协作者的通知派发、自监控事件派发的 biz providers。
-// ProvideDispatchUsecase 取代 ProviderSet 里的 NewDispatchUsecase。
-var escalationProviders = wire.NewSet(NewEscalationUsecase, NewDispatchExt, ProvideDispatchUsecase, NewEngineEventUsecase)
+// escalationProviders 升级策略、通知派发（第二、三期协作者经 DispatchDeps.Ext 由 NewDispatchExt 提供）、自监控事件派发的 biz providers。
+var escalationProviders = wire.NewSet(wire.Struct(new(EscalationDeps), "*"), NewEscalationUsecase, NewDispatchExt, wire.Struct(new(DispatchDeps), "*"), NewDispatchUsecase, NewEngineEventUsecase)
 
 // maxEscalationOptions 规则表单里升级策略候选项、值班分组候选项的条数上限。
 const maxEscalationOptions = 500
@@ -88,13 +87,22 @@ type EscalationUsecase struct {
 	now    func() time.Time
 }
 
+// EscalationDeps 升级策略用例的依赖。
+type EscalationDeps struct {
+	Scopes    *ScopeUsecase
+	Reader    EscalationReader
+	Writer    EscalationWriter
+	Usage     EscalationUsage
+	Groups    OncallGroups
+	Dir       Directory
+	Schedules Schedules
+}
+
 // NewEscalationUsecase new an EscalationUsecase.
-func NewEscalationUsecase(scopes *ScopeUsecase, reader EscalationReader, writer EscalationWriter, usage EscalationUsage,
-	groups OncallGroups, dir Directory, schedules Schedules,
-) *EscalationUsecase {
+func NewEscalationUsecase(d EscalationDeps) *EscalationUsecase {
 	return &EscalationUsecase{
-		scopes: scopes, reader: reader, writer: writer, usage: usage, groups: groups, dir: dir,
-		names: names{dir: dir, schedules: schedules}, now: time.Now,
+		scopes: d.Scopes, reader: d.Reader, writer: d.Writer, usage: d.Usage, groups: d.Groups, dir: d.Dir,
+		names: names{dir: d.Dir, schedules: d.Schedules}, now: time.Now,
 	}
 }
 

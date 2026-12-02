@@ -1,7 +1,6 @@
 package biz
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/eventbus"
+
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
@@ -66,7 +69,9 @@ type ActionRepo interface {
 	// lease 之后（租约）。单条语句，不占用事务。同一事件的自动建单还没有结论（待执行）时，不领取它的
 	// 「工单追加恢复记录」：引擎在告警恢复时只要规则开了自动建单就会入队这条动作，工单可能还没建出来——
 	// 等建单有了结论再执行（有工单则追加，没有则记为无需执行）。
-	Claim(ctx context.Context, limit int, lease time.Duration) ([]*AlertAction, error)
+	//
+	// slow 选车道：false 只领快的动作（建单、发起流程、工单追加记录），true 只领 AI 摘要。
+	Claim(ctx context.Context, slow bool, limit int, lease time.Duration) ([]*AlertAction, error)
 	// Renew 续租：把 next_time 再推到 lease 之后，同样以「仍是待执行且尝试次数未变」围栏；围栏未命中
 	// （租约已过期并被别的实例重新领取，或已终结）返回 false。
 	Renew(ctx context.Context, a *AlertAction, lease time.Duration) (bool, error)
@@ -96,17 +101,6 @@ type ActionDeps struct {
 	Summary  Summarizer
 	Logger   *slog.Logger
 	Settings *conf.Monitor
-}
-
-// NewActionDeps 组装事件动作用例的依赖。
-func NewActionDeps(txm TxManager, actions ActionRepo, alerts AlertReader, events AlertEventRepo, links AlertTicketLinks,
-	linker AlertLinkWriter, cis CIIndexReader, scopes *ScopeUsecase, dir Directory, catalog TicketCatalog, desk TicketDesk,
-	flows Workflows, cmdb CMDBViewer, summary Summarizer, logger *slog.Logger, c *conf.Monitor,
-) ActionDeps {
-	return ActionDeps{
-		Txm: txm, Actions: actions, Alerts: alerts, Events: events, Links: links, Linker: linker, CIs: cis, Scopes: scopes, Dir: dir,
-		Catalog: catalog, Desk: desk, Flows: flows, CMDB: cmdb, Summary: summary, Logger: logger, Settings: c,
-	}
 }
 
 // ActionUsecase 执行评估引擎按规则配置入队的事件动作（后台循环 monitor-action）：自动建单、触发流程、
@@ -158,68 +152,60 @@ func actionPermanent(format string, args ...any) error {
 	return &actionPermanentError{msg: fmt.Sprintf(format, args...)}
 }
 
-// errFenceLost 落账时围栏未命中：这一行已被别的实例重新领取或已终结（内部控制流，整笔事务回滚）。
-var errFenceLost = errors.New("monitor: alert action is no longer held by this worker")
+// errFenceLost 落账时围栏未命中：这一行已被别的实例重新领取或已终结（内部控制流，整笔事务回滚；
+// Runner 据此按已处置对待）。
+var errFenceLost = workq.ErrFenceLost
 
-// Run 处理一批到期的动作，返回已落账的个数（已完成 / 已放弃 / 无需执行）。单个动作的失败只记在它自己身上
-// （退避重试 / 放弃），不作为 error 返回；error 代表领取不了，或这一批中途停下（数据库故障、正在停机）。
+// Run 处理一批到期的动作，返回已落账的个数（已完成 / 已放弃 / 无需执行）。领取、续租围栏、失败分类、退避
+// 重试、放弃、停机放回由 kit/workq.Runner 统一处理；这里只给出落账方式（actionQueue）与「执行一条」（handle）。
+// 单个动作的失败只记在它自己身上（退避重试 / 放弃），不作为 error 返回；error 代表领取不了，或这一批中途停下
+// （数据库故障、正在停机）。
 //
-// 领取时整批的下次可领取时间都已推后一个租约。中途停下时，本批里还没有落账的动作——没轮到的、续租或落账
-// 出错的、停机时执行被取消的——由 release 收回租约：不必等租约到期，别的实例或下一轮可以立刻重领。进程被
-// 强杀时没有这一步，这些动作仍要等租约到期。
-func (uc *ActionUsecase) Run(ctx context.Context) (int, error) {
-	actions, err := uc.d.Actions.Claim(ctx, actionBatch, actionLease)
+// 只处理快的动作（建单、发起流程、工单追加记录）；AI 摘要走 RunSlow。两条车道各自一个循环：一次 AI 摘要
+// 最长 120 秒，与建单排同一条队时，告警风暴里建单会被排在前面的摘要拖到小时级。
+func (uc *ActionUsecase) Run(ctx context.Context) (int, error) { return uc.run(ctx, false) }
+
+// RunSlow 处理一批到期的 AI 摘要（约定同 Run）。
+func (uc *ActionUsecase) RunSlow(ctx context.Context) (int, error) { return uc.run(ctx, true) }
+
+// ActionWakeConsumerName 事件总线上「引擎入队了新动作」唤醒事件的消费者名。
+const ActionWakeConsumerName = "core-monitor-action-wake"
+
+// Wake implements eventbus.Handler：监控引擎入队了新动作时立即跑一轮（两条车道各一轮），不等轮询周期。
+// 唤醒事件没有载荷、不需要门闩：多跑一轮是空操作（领取按租约与围栏）；错误只记日志，由轮询兜底。
+func (uc *ActionUsecase) Wake(ctx context.Context, _ *eventbus.Event) error {
+	if _, err := uc.Run(ctx); err != nil {
+		uc.d.Logger.WarnContext(ctx, "monitor action wake-up round failed; the polling loop will retry", "error", err)
+	}
+	if _, err := uc.RunSlow(ctx); err != nil {
+		uc.d.Logger.WarnContext(ctx, "monitor action (ai lane) wake-up round failed; the polling loop will retry", "error", err)
+	}
+	return nil
+}
+
+func (uc *ActionUsecase) run(ctx context.Context, slow bool) (int, error) {
+	name := "monitor-action"
+	if slow {
+		name = "monitor-action-ai"
+	}
+	runner, err := workq.New[*AlertAction](actionQueue{uc: uc, slow: slow}, uc.handle, workq.Policy[*AlertAction]{
+		Name: name, Batch: actionBatch, Lease: actionLease,
+		// 同批靠后的动作开始前先续租：前面的动作（AI 摘要最长 120 秒）可能已耗掉大半租约。
+		Renew:             true,
+		Attempts:          func(a *AlertAction) int32 { return a.Attempts },
+		MaxAttempts:       func(a *AlertAction) int32 { return actionMaxAttempts(a.Kind) },
+		Permanent:         func(err error) bool { var p *actionPermanentError; return errors.As(err, &p) },
+		Backoff:           actionBackoff,
+		Reason:            func(a *AlertAction, err error) string { return actionReason(a.Kind, err) },
+		OverClaimedReason: "执行多次均未完成，已放弃",
+		FinishTimeout:     actionFinishTimeout,
+		Logger:            uc.d.Logger,
+		Attrs:             func(a *AlertAction) []any { return []any{"action_id", a.ID, "alert_id", a.AlertID, "kind", a.Kind} },
+	})
 	if err != nil {
 		return 0, err
 	}
-	// held 本批里仍由本实例持有租约、却还没有落账的动作：循环结束后收回租约。
-	var held []*AlertAction
-	var stopErr error
-	for i, a := range actions {
-		if i > 0 {
-			// 同批靠后的动作开始前先续租：前面的动作（AI 摘要最长 120 秒）可能已耗掉大半租约，不续租的话
-			// 执行中途租约到期，别的实例会重新领取并与本实例同时执行同一个动作。续租失败（已被领走）就
-			// 不再碰它。
-			ok, err := uc.d.Actions.Renew(ctx, a, actionLease)
-			if err != nil {
-				// 续租出错（数据库故障或正在停机）：这一条没有执行。同批后面的动作也不再执行——数据库不可用
-				// 时继续执行只会留下更多「已执行而落不了账」的动作——连同它们一起收回租约。
-				stopErr = err
-				held = append(held, actions[i:]...)
-				break
-			}
-			if !ok {
-				uc.d.Logger.WarnContext(ctx, "monitor alert action lease lost before execution, skipping", "action_id", a.ID, "alert_id", a.AlertID, "kind", a.Kind)
-				continue
-			}
-		}
-		if err := uc.handle(ctx, a); err != nil || ctx.Err() != nil {
-			// 落不了账（数据库故障），或正在停机（执行被取消后不记失败）：这一条连同后面还没轮到的都还持有租约。
-			stopErr = cmp.Or(err, ctx.Err())
-			held = append(held, actions[i:]...)
-			break
-		}
-	}
-	if len(held) > 0 {
-		uc.release(ctx, held)
-		return len(actions) - len(held), stopErr
-	}
-	return len(actions), nil
-}
-
-// release 收回一批动作的租约：把下次可领取时间拉回现在，别的实例或下一轮可以立刻重领。这些动作这一轮并没有
-// 失败——尝试次数不动，也不记失败原因（last_error 清空）。以「仍是待执行且尝试次数未变」围栏：已落账或已被
-// 别的实例领走的行不受影响。不受停机取消影响，整批共用一个落账超时；收回失败的行保持原租约，到期后自然
-// 可以被重领。
-func (uc *ActionUsecase) release(ctx context.Context, actions []*AlertAction) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actionFinishTimeout)
-	defer cancel()
-	for _, a := range actions {
-		if err := uc.d.Actions.Retry(ctx, a, 0, ""); err != nil {
-			uc.d.Logger.WarnContext(ctx, "monitor alert action lease not released, it will expire",
-				"action_id", a.ID, "alert_id", a.AlertID, "kind", a.Kind, "error", err)
-		}
-	}
+	return runner.Run(ctx)
 }
 
 // maxAttempts 该类动作的尝试次数上限。
@@ -230,47 +216,41 @@ func actionMaxAttempts(kind int32) int32 {
 	return mc.ActionMaxAttempts
 }
 
-// handle 执行一个动作并落账。
-func (uc *ActionUsecase) handle(ctx context.Context, a *AlertAction) error {
-	var out *actionOutcome
-	var err error
-	if a.Attempts > actionMaxAttempts(a.Kind) {
-		// 领取次数已超过上限：此前每次都没走到落账（进程反复在执行中途退出）。不再执行，直接放弃。
-		err = actionPermanent("执行多次均未完成，已放弃")
-	} else {
-		out, err = uc.execute(ctx, a)
+// handle 执行一个动作的外部调用部分；成功的落账（随终态一起提交的写入 + 围栏置终态）随返回的函数交给 Runner。
+func (uc *ActionUsecase) handle(ctx context.Context, a *AlertAction) (workq.Finisher, error) {
+	out, err := uc.execute(ctx, a)
+	if err != nil {
+		return nil, err
 	}
-	// 落账不受停机取消影响：外部调用已经发生，结果要记下来。
-	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actionFinishTimeout)
-	defer cancel()
-	if err == nil {
-		err = uc.finish(fctx, a, out)
-		if err == nil || errors.Is(err, errFenceLost) {
-			return nil
-		}
-		// 落账失败（数据库不可用等）：按一次失败处理，租约 / 退避到期后重做（外部调用幂等）。
-		uc.d.Logger.WarnContext(ctx, "monitor alert action could not be recorded", "action_id", a.ID, "alert_id", a.AlertID, "kind", a.Kind, "error", err)
-	}
-	if ctx.Err() != nil {
-		// 正在停机：不记失败；Run 随即收回租约，别的实例（或重启后的本实例）可以立刻重做。
-		return nil
-	}
-	reason := actionReason(a.Kind, err)
-	var perm *actionPermanentError
-	if !errors.As(err, &perm) && a.Attempts < actionMaxAttempts(a.Kind) {
-		uc.d.Logger.WarnContext(ctx, "monitor alert action failed, will retry after backoff",
-			"action_id", a.ID, "alert_id", a.AlertID, "kind", a.Kind, "attempts", a.Attempts, "error", err)
-		return uc.d.Actions.Retry(fctx, a, actionBackoff(a.Attempts), reason)
-	}
-	uc.d.Logger.ErrorContext(ctx, "monitor alert action given up",
-		"action_id", a.ID, "alert_id", a.AlertID, "kind", a.Kind, "attempts", a.Attempts, "error", err)
-	failed := &actionOutcome{status: mc.ActionFailed, note: reason, commit: func(ctx context.Context, tx txrun.Tx) (int32, string, error) {
-		return mc.ActionFailed, reason, uc.appendTx(ctx, tx, a.AlertID, mc.AlertEventActionFailed, "", mc.AlertEventDetail{ActionKind: a.Kind, Error: reason})
-	}}
-	if err := uc.finish(fctx, a, failed); err != nil && !errors.Is(err, errFenceLost) {
-		return err
-	}
-	return nil
+	return func(ctx context.Context) error { return uc.finish(ctx, a, out) }, nil
+}
+
+// actionQueue 把动作仓储接成 workq.Store（slow 选车道）。放弃时把失败记入时间线并与终态一起提交。
+type actionQueue struct {
+	uc   *ActionUsecase
+	slow bool
+}
+
+func (q actionQueue) Claim(ctx context.Context, limit int, lease time.Duration) ([]*AlertAction, error) {
+	return q.uc.d.Actions.Claim(ctx, q.slow, limit, lease)
+}
+
+func (q actionQueue) Renew(ctx context.Context, a *AlertAction, lease time.Duration) (bool, error) {
+	return q.uc.d.Actions.Renew(ctx, a, lease)
+}
+
+func (q actionQueue) Done(ctx context.Context, a *AlertAction) error {
+	return q.uc.finish(ctx, a, &actionOutcome{status: mc.ActionDone})
+}
+
+func (q actionQueue) Drop(ctx context.Context, a *AlertAction, reason string) error {
+	return q.uc.finish(ctx, a, &actionOutcome{status: mc.ActionFailed, note: reason, commit: func(ctx context.Context, tx txrun.Tx) (int32, string, error) {
+		return mc.ActionFailed, reason, q.uc.appendTx(ctx, tx, a.AlertID, mc.AlertEventActionFailed, "", mc.AlertEventDetail{ActionKind: a.Kind, Error: reason})
+	}})
+}
+
+func (q actionQueue) Retry(ctx context.Context, a *AlertAction, backoff time.Duration, reason string) error {
+	return q.uc.d.Actions.Retry(ctx, a, backoff, reason)
 }
 
 // actionBackoff 第 attempts 次失败后的退避时长。

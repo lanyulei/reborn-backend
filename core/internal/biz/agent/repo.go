@@ -41,6 +41,8 @@ type TaskRepo interface {
 	List(ctx context.Context, filter TaskFilter, page, pageSize int64) ([]*Task, int64, error)
 	// ActiveByIncident 该故障当前排队 / 进行中的指定类型非干跑任务；没有返回 nil。
 	ActiveByIncident(ctx context.Context, incidentID, kind string) (*Task, error)
+	// CountActiveDryRuns 某人发起的、当前排队 / 进行中的干跑数。
+	CountActiveDryRuns(ctx context.Context, requesterID string) (int, error)
 	// Claim 领取到期的排队任务（按等级与入队时间，SKIP LOCKED）：置 running、写领取令牌与租约、attempts+1。
 	Claim(ctx context.Context, limit int, lease time.Duration) ([]*Task, error)
 	// Renew 续租（持有者）。

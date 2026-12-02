@@ -81,7 +81,9 @@ const (
 	loginLogRetention     = 180 * 24 * time.Hour
 	loginLogPurgeInterval = time.Hour
 	loginLogPurgeBatch    = 5000
-	loginLogPurgeTimeout  = 10 * time.Second
+	// loginLogPurgeMaxBatches 一次触发至多删的批数（每小时每实例至多 20 万行）。
+	loginLogPurgeMaxBatches = 40
+	loginLogPurgeTimeout    = 30 * time.Second
 )
 
 // NewLoginLogRepo new a loginLogRepo.
@@ -118,12 +120,21 @@ func (r *loginLogRepo) maybePurge() {
 		return
 	}
 	go func() {
+		// 一次触发连删若干批，直到没有可删的、或到了批数 / 时间上限：此前每次只删一批（每实例每小时
+		// 5000 行），持续的失败登录（匿名可写）写入得比清理快，表只增不减。各批之间不持锁，单批仍是
+		// 走 create_time 索引的小事务。
 		ctx, cancel := context.WithTimeout(context.Background(), loginLogPurgeTimeout)
 		defer cancel()
-		_, _ = r.data.Pool.Exec(ctx,
-			`DELETE FROM system_login_log WHERE id IN (
-			   SELECT id FROM system_login_log WHERE create_time < $1 ORDER BY create_time LIMIT $2)`,
-			time.Now().Add(-loginLogRetention), loginLogPurgeBatch)
+		before := time.Now().Add(-loginLogRetention)
+		for range loginLogPurgeMaxBatches {
+			tag, err := r.data.Pool.Exec(ctx,
+				`DELETE FROM system_login_log WHERE id IN (
+				   SELECT id FROM system_login_log WHERE create_time < $1 ORDER BY create_time LIMIT $2)`,
+				before, loginLogPurgeBatch)
+			if err != nil || tag.RowsAffected() < loginLogPurgeBatch {
+				return
+			}
+		}
 	}()
 }
 

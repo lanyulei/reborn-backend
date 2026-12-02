@@ -77,7 +77,16 @@ func TestClusterUpdateProxyPlaceholder(t *testing.T) {
 			ID: "c1", Name: "prod-1", AccessMode: kc.AccessDirect, APIServer: "https://10.0.0.1:6443", ProxyURL: stored, HasCredential: true, Enabled: true,
 		}}
 		plane := &capturingPlane{fakeChangePlane: fakeChangePlane{f}}
-		return NewClusterUsecase(store, store, store, f, f, f, NewPlaneUsecase(plane, f, f, f, store, nil), &conf.K8S{}), store, plane
+		return NewClusterUsecase(ClusterDeps{
+			Reader: store,
+			Writer: store,
+			Tokens: store,
+			Sealer: f,
+			Roles:  f,
+			Dir:    f,
+			Planes: NewPlaneUsecase(plane, f, f, f, store, nil),
+			Conf:   &conf.K8S{},
+		}), store, plane
 	}
 	in := ClusterInput{Name: "prod-1", AccessMode: kc.AccessDirect, APIServer: "https://10.0.0.1:6443", ProxyURL: placeholder}
 	cred := &CredentialInput{Token: "new-token"}

@@ -334,6 +334,107 @@ func (x *Plugin) GetAllowUnsigned() bool {
 	return false
 }
 
+// Bus 事件总线（NATS JetStream）连接参数：全部接入总线的服务共用 url / replicas（共享基线），凭据按服务分开
+// （每个服务一个 NATS 用户，发布权限限定自己的主题前缀）。url 为空 = 本服务未接入总线：发布方不写发件箱以外的
+// 东西也不起 relay，消费方不起订阅，依赖总线的链路退回表轮询（过渡期）。
+type Bus struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// url NATS 地址（nats://host:4222，多个用逗号分隔）。
+	Url string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	// user / password 本服务的 NATS 用户；与 token 二选一。
+	User     string `protobuf:"bytes,2,opt,name=user,proto3" json:"user,omitempty"`
+	Password string `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
+	// token 简单令牌认证（开发环境）。
+	Token string `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	// replicas 流副本数：生产 3，开发 1；缺省 1。
+	Replicas int32 `protobuf:"varint,5,opt,name=replicas,proto3" json:"replicas,omitempty"`
+	// ack_wait 消费者单条处理时限缺省值（订阅时可覆盖），缺省 60s。
+	AckWait *durationpb.Duration `protobuf:"bytes,6,opt,name=ack_wait,json=ackWait,proto3" json:"ack_wait,omitempty"`
+	// max_deliver 投递上限缺省值（到达后进死信），缺省 10。
+	MaxDeliver    int32 `protobuf:"varint,7,opt,name=max_deliver,json=maxDeliver,proto3" json:"max_deliver,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Bus) Reset() {
+	*x = Bus{}
+	mi := &file_kitconf_common_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Bus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Bus) ProtoMessage() {}
+
+func (x *Bus) ProtoReflect() protoreflect.Message {
+	mi := &file_kitconf_common_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Bus.ProtoReflect.Descriptor instead.
+func (*Bus) Descriptor() ([]byte, []int) {
+	return file_kitconf_common_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Bus) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *Bus) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *Bus) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *Bus) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *Bus) GetReplicas() int32 {
+	if x != nil {
+		return x.Replicas
+	}
+	return 0
+}
+
+func (x *Bus) GetAckWait() *durationpb.Duration {
+	if x != nil {
+		return x.AckWait
+	}
+	return nil
+}
+
+func (x *Bus) GetMaxDeliver() int32 {
+	if x != nil {
+		return x.MaxDeliver
+	}
+	return 0
+}
+
 var File_kitconf_common_proto protoreflect.FileDescriptor
 
 const file_kitconf_common_proto_rawDesc = "" +
@@ -363,7 +464,16 @@ const file_kitconf_common_proto_rawDesc = "" +
 	"\rsync_interval\x18\b \x01(\v2\x19.google.protobuf.DurationR\fsyncInterval\x12#\n" +
 	"\rmax_processes\x18\t \x01(\x05R\fmaxProcesses\x12%\n" +
 	"\x0eallow_unsigned\x18\n" +
-	" \x01(\bR\rallowUnsignedB8Z6github.com/lanyulei/reborn/backend/kit/kitconf;kitconfb\x06proto3"
+	" \x01(\bR\rallowUnsigned\"\xd0\x01\n" +
+	"\x03Bus\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
+	"\x04user\x18\x02 \x01(\tR\x04user\x12\x1a\n" +
+	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\x14\n" +
+	"\x05token\x18\x04 \x01(\tR\x05token\x12\x1a\n" +
+	"\breplicas\x18\x05 \x01(\x05R\breplicas\x124\n" +
+	"\back_wait\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\aackWait\x12\x1f\n" +
+	"\vmax_deliver\x18\a \x01(\x05R\n" +
+	"maxDeliverB8Z6github.com/lanyulei/reborn/backend/kit/kitconf;kitconfb\x06proto3"
 
 var (
 	file_kitconf_common_proto_rawDescOnce sync.Once
@@ -377,23 +487,25 @@ func file_kitconf_common_proto_rawDescGZIP() []byte {
 	return file_kitconf_common_proto_rawDescData
 }
 
-var file_kitconf_common_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_kitconf_common_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_kitconf_common_proto_goTypes = []any{
 	(*HTTP)(nil),                // 0: kitconf.HTTP
 	(*Database)(nil),            // 1: kitconf.Database
 	(*Master)(nil),              // 2: kitconf.Master
 	(*Plugin)(nil),              // 3: kitconf.Plugin
-	(*durationpb.Duration)(nil), // 4: google.protobuf.Duration
+	(*Bus)(nil),                 // 4: kitconf.Bus
+	(*durationpb.Duration)(nil), // 5: google.protobuf.Duration
 }
 var file_kitconf_common_proto_depIdxs = []int32{
-	4, // 0: kitconf.HTTP.timeout:type_name -> google.protobuf.Duration
-	4, // 1: kitconf.Database.max_conn_idle_time:type_name -> google.protobuf.Duration
-	4, // 2: kitconf.Plugin.sync_interval:type_name -> google.protobuf.Duration
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	5, // 0: kitconf.HTTP.timeout:type_name -> google.protobuf.Duration
+	5, // 1: kitconf.Database.max_conn_idle_time:type_name -> google.protobuf.Duration
+	5, // 2: kitconf.Plugin.sync_interval:type_name -> google.protobuf.Duration
+	5, // 3: kitconf.Bus.ack_wait:type_name -> google.protobuf.Duration
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_kitconf_common_proto_init() }
@@ -407,7 +519,7 @@ func file_kitconf_common_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kitconf_common_proto_rawDesc), len(file_kitconf_common_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

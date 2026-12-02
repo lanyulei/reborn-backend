@@ -311,7 +311,7 @@ func (uc *CIUsecase) importRow(ctx context.Context, actor Actor, scope Scope, m 
 	}
 	// 数据范围（与单条创建 / 更新口径一致）：已存在资源须在范围内，写入的环境也须在范围内。
 	if existing != nil {
-		if !scope.Allows(existing.ModelCode, existing.Env) || (row.Env != nil && !scope.AllowsEnv(*row.Env)) {
+		if !scope.Allows(existing.ModelCode, existing.Env) || (row.Env != nil && !scope.Allows(existing.ModelCode, *row.Env)) {
 			return ImportActionError, "", ErrScopeForbidden
 		}
 	} else {
@@ -453,23 +453,24 @@ func (uc *CIUsecase) applyUpdate(ctx context.Context, actor Actor, scope Scope, 
 	return &next, len(after) > 0, nil
 }
 
-// Export 拉取某类型资源（最多 ExportMaxRows）与其字段定义，供 service 编码为 CSV。
-func (uc *CIUsecase) Export(ctx context.Context, filter CIFilter) ([]*CI, []*Field, error) {
+// Export 拉取某类型资源（最多 ExportMaxRows）与其字段定义，供 service 编码为 CSV。truncated 表示符合条件的
+// 资源多于上限、结果只是前一部分。
+func (uc *CIUsecase) Export(ctx context.Context, filter CIFilter) ([]*CI, []*Field, bool, error) {
 	if filter.ModelCode == "" {
-		return nil, nil, detail(ErrCIInvalid, "model_code is required")
+		return nil, nil, false, detail(ErrCIInvalid, "model_code is required")
 	}
 	if _, err := uc.models.Get(ctx, filter.ModelCode); err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	fields, err := uc.fields.ListByModel(ctx, filter.ModelCode)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	sortFields(fields)
 	// 敏感字段不可作为过滤条件（与 List 同一口径）
 	for _, code := range sensitiveCodes(fields) {
 		if _, ok := filter.Attrs[code]; ok {
-			return nil, nil, detail(ErrCIInvalid, "field %q is sensitive and cannot be used as a filter", code)
+			return nil, nil, false, detail(ErrCIInvalid, "field %q is sensitive and cannot be used as a filter", code)
 		}
 	}
 	// 键集游标遍历、不逐页计数：OFFSET 翻页在大表上越翻越慢，且每页各跑一次 count(*)
@@ -479,7 +480,7 @@ func (uc *CIUsecase) Export(ctx context.Context, filter CIFilter) ([]*CI, []*Fie
 	for len(all) < ExportMaxRows {
 		items, _, err := uc.cis.List(ctx, filter, 1, paging.MaxPageSize)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		all = append(all, items...)
 		if int64(len(items)) < paging.MaxPageSize {
@@ -487,13 +488,22 @@ func (uc *CIUsecase) Export(ctx context.Context, filter CIFilter) ([]*CI, []*Fie
 		}
 		filter.Cursor = EncodeCursor(items[len(items)-1])
 	}
+	// 读满上限后再探一条：还有就是被截断了（调用方要让使用者知道拿到的不是全部）。
+	truncated := len(all) > ExportMaxRows
+	if !truncated && len(all) == ExportMaxRows && filter.Cursor != "" {
+		more, _, err := uc.cis.List(ctx, filter, 1, 1)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		truncated = len(more) > 0
+	}
 	if len(all) > ExportMaxRows {
 		all = all[:ExportMaxRows]
 	}
 	if err := uc.maskAll(ctx, all); err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
-	return all, fields, nil
+	return all, fields, truncated, nil
 }
 
 // relationSides 以 direction 为当前资源的视角，拆出关系类型的两端：当前资源所在端的类型与对端的类型。

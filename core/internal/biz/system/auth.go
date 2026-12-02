@@ -112,26 +112,34 @@ type AuthUsecase struct {
 	limiter        *loginLimiter
 }
 
+// AuthDeps 登录认证用例的依赖。
+type AuthDeps struct {
+	UserReader     UserReader
+	Roles          UserRoleRepo
+	RefreshReader  RefreshTokenReader
+	RefreshWriter  RefreshTokenWriter
+	Hasher         *PasswordHasher
+	Signer         *TokenSigner
+	LoginLogWriter LoginLogWriter
+	Logger         *slog.Logger
+}
+
 // NewAuthUsecase new an AuthUsecase. 构造时预生成占位哈希（一次 Argon2id 开销），
 // 避免「用户不存在」路径与真实校验路径的时序差异泄漏账号存在性。
-func NewAuthUsecase(userReader UserReader, roles UserRoleRepo,
-	refreshReader RefreshTokenReader, refreshWriter RefreshTokenWriter,
-	hasher *PasswordHasher, signer *TokenSigner,
-	loginLogWriter LoginLogWriter, logger *slog.Logger,
-) (*AuthUsecase, error) {
-	dummyHash, err := hasher.Hash(dummyPasswordSeed)
+func NewAuthUsecase(d AuthDeps) (*AuthUsecase, error) {
+	dummyHash, err := d.Hasher.Hash(dummyPasswordSeed)
 	if err != nil {
 		return nil, fmt.Errorf("build dummy password hash: %w", err)
 	}
 	return &AuthUsecase{
-		userReader:     userReader,
-		roles:          roles,
-		refreshReader:  refreshReader,
-		refreshWriter:  refreshWriter,
-		hasher:         hasher,
-		signer:         signer,
-		loginLogWriter: loginLogWriter,
-		log:            logger,
+		userReader:     d.UserReader,
+		roles:          d.Roles,
+		refreshReader:  d.RefreshReader,
+		refreshWriter:  d.RefreshWriter,
+		hasher:         d.Hasher,
+		signer:         d.Signer,
+		loginLogWriter: d.LoginLogWriter,
+		log:            d.Logger,
 		dummyHash:      dummyHash,
 		limiter:        newLoginLimiter(),
 	}, nil
@@ -158,17 +166,32 @@ func (uc *AuthUsecase) Login(ctx context.Context, username, password, ip, userAg
 		uc.log.WarnContext(ctx, "login throttled after repeated failures", "username", username, "ip", ip)
 		return nil, nil, ErrLoginThrottled
 	}
+	// 同一来源同时在校验口令的登录数有上限（见 loginLimiter.enter）：超出的先等，等的也满了才拒绝。
+	leave, err := uc.limiter.enter(ctx, ip)
+	if err != nil {
+		if errors.Is(err, ErrLoginThrottled) {
+			uc.log.WarnContext(ctx, "login throttled: too many concurrent attempts from one source", "username", username, "ip", ip)
+		}
+		return nil, nil, err
+	}
+	defer leave()
 	u, err := uc.userReader.GetUserByUsername(ctx, username)
 	if err != nil {
 		if !errors.Is(err, ErrUserNotFound) {
 			return nil, nil, fmt.Errorf("get user by username: %w", err)
 		}
-		uc.hasher.Verify(password, uc.dummyHash)
+		if _, err := uc.hasher.VerifyContext(ctx, password, uc.dummyHash); err != nil {
+			return nil, nil, err // 请求已被放弃：没有做校验，不计失败
+		}
 		uc.limiter.fail(username, ip)
 		uc.recordLogin(ctx, &LoginLog{Username: username, Result: LoginResultUserNotFound, IP: ip, UserAgent: userAgent})
 		return nil, nil, ErrInvalidCredentials
 	}
-	if !uc.hasher.Verify(password, u.Password) {
+	matched, err := uc.hasher.VerifyContext(ctx, password, u.Password)
+	if err != nil {
+		return nil, nil, err // 请求已被放弃：没有做校验，不计失败
+	}
+	if !matched {
 		uc.limiter.fail(username, ip)
 		uc.recordLogin(ctx, &LoginLog{UserID: u.ID, Username: username, Result: LoginResultWrongPassword, IP: ip, UserAgent: userAgent})
 		return nil, nil, ErrInvalidCredentials

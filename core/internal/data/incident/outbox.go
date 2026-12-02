@@ -138,42 +138,38 @@ func (r *outboxRepo) EnqueueTx(ctx context.Context, tx txrun.Tx, items []*biz.Ou
 	return nil
 }
 
+// outboxQueue / actionQueue 两张表的租约队列 SQL（kit/dbx.LeaseQueue：领取 / 落账 / 重试的语句与围栏只写一份）。
+var (
+	outboxQueue = dbx.LeaseQueue{Table: "incident_outbox", Pending: biz.OutboxPending}
+	actionQueue = dbx.LeaseQueue{Table: "incident_action", Pending: biz.OutboxPending}
+)
+
 // Claim implements biz.OutboxRepo。单条语句：行锁 + SKIP LOCKED 选出到期的待投递行，尝试次数 +1 并把 next_time 推到租约之后。
 func (r *outboxRepo) Claim(ctx context.Context, limit int, lease time.Duration) ([]*biz.OutboxItem, error) {
-	rows, err := r.data.Pool.Query(ctx,
-		`UPDATE incident_outbox o SET attempts = o.attempts + 1, next_time = now() + make_interval(secs => $2::float8)
-		 WHERE o.id IN (SELECT p.id FROM incident_outbox p WHERE p.status = 1 AND p.next_time <= now() ORDER BY p.next_time, p.id LIMIT $1 FOR UPDATE SKIP LOCKED)
-		 RETURNING o.id::text, o.webhook_id::text, o.incident_id::text, o.event_type, o.payload, o.attempts`, limit, lease.Seconds())
+	rows, err := outboxQueue.Claim(ctx, r.data.Pool, limit, lease, "t.id::text, t.webhook_id::text, t.incident_id::text, t.event_type, t.payload, t.attempts", "")
 	if err != nil {
 		return nil, fmt.Errorf("claim incident outbox: %w", err)
 	}
-	defer rows.Close()
-	var out []*biz.OutboxItem
-	for rows.Next() {
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*biz.OutboxItem, error) {
 		var it biz.OutboxItem
-		if err := rows.Scan(&it.ID, &it.WebhookID, &it.IncidentID, &it.EventType, &it.Payload, &it.Attempts); err != nil {
-			return nil, fmt.Errorf("scan incident outbox: %w", err)
-		}
-		out = append(out, &it)
+		err := row.Scan(&it.ID, &it.WebhookID, &it.IncidentID, &it.EventType, &it.Payload, &it.Attempts)
+		return &it, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan incident outbox: %w", err)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-// Finish implements biz.OutboxRepo。围栏：仍待投递且尝试次数等于领取时的值。
+// Finish implements biz.OutboxRepo。围栏：仍待投递且尝试次数等于领取时的值（未命中是空操作）。
 func (r *outboxRepo) Finish(ctx context.Context, it *biz.OutboxItem, status int32, note string) error {
-	if _, err := r.data.Pool.Exec(ctx, "UPDATE incident_outbox SET status = $3, last_error = $4, done_time = now() WHERE id = $1 AND status = 1 AND attempts = $2", it.ID, it.Attempts, status, note); err != nil {
-		return fmt.Errorf("finish incident outbox: %w", err)
-	}
-	return nil
+	_, err := outboxQueue.Finish(ctx, r.data.Pool, it.ID, it.Attempts, status, note)
+	return err
 }
 
 // Retry implements biz.OutboxRepo.
 func (r *outboxRepo) Retry(ctx context.Context, it *biz.OutboxItem, backoff time.Duration, reason string) error {
-	if _, err := r.data.Pool.Exec(ctx, "UPDATE incident_outbox SET last_error = $3, next_time = now() + make_interval(secs => $4::float8) WHERE id = $1 AND status = 1 AND attempts = $2",
-		it.ID, it.Attempts, reason, backoff.Seconds()); err != nil {
-		return fmt.Errorf("retry incident outbox: %w", err)
-	}
-	return nil
+	return outboxQueue.Retry(ctx, r.data.Pool, it.ID, it.Attempts, backoff, reason)
 }
 
 // Counts implements biz.OutboxRepo.
@@ -227,41 +223,33 @@ func (r *actionRepo) EnqueueTx(ctx context.Context, tx txrun.Tx, a *biz.Action) 
 
 // Claim implements biz.ActionRepo.
 func (r *actionRepo) Claim(ctx context.Context, limit int, lease time.Duration) ([]*biz.Action, error) {
-	rows, err := r.data.Pool.Query(ctx,
-		`UPDATE incident_action a SET attempts = a.attempts + 1, next_time = now() + make_interval(secs => $2::float8)
-		 WHERE a.id IN (SELECT p.id FROM incident_action p WHERE p.status = 1 AND p.next_time <= now() ORDER BY p.next_time, p.id LIMIT $1 FOR UPDATE SKIP LOCKED)
-		 RETURNING a.id::text, a.incident_id::text, a.kind, COALESCE(a.ref_id::text, ''), a.payload, a.attempts`, limit, lease.Seconds())
+	rows, err := actionQueue.Claim(ctx, r.data.Pool, limit, lease, "t.id::text, t.incident_id::text, t.kind, COALESCE(t.ref_id::text, ''), t.payload, t.attempts", "")
 	if err != nil {
 		return nil, fmt.Errorf("claim incident actions: %w", err)
 	}
-	defer rows.Close()
-	var out []*biz.Action
-	for rows.Next() {
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*biz.Action, error) {
 		var a biz.Action
-		if err := rows.Scan(&a.ID, &a.IncidentID, &a.Kind, &a.RefID, &a.Payload, &a.Attempts); err != nil {
-			return nil, fmt.Errorf("scan incident action: %w", err)
-		}
-		out = append(out, &a)
+		err := row.Scan(&a.ID, &a.IncidentID, &a.Kind, &a.RefID, &a.Payload, &a.Attempts)
+		return &a, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan incident action: %w", err)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-// FinishTx implements biz.ActionRepo.
+// FinishTx implements biz.ActionRepo（围栏未命中返回 false）。
 func (r *actionRepo) FinishTx(ctx context.Context, tx txrun.Tx, a *biz.Action, status int32, note string) (bool, error) {
-	n, err := tx.Exec(ctx, "UPDATE incident_action SET status = $3, last_error = $4, done_time = now() WHERE id = $1 AND status = 1 AND attempts = $2", a.ID, a.Attempts, status, note)
-	if err != nil {
-		return false, fmt.Errorf("finish incident action: %w", err)
+	ptx, ok := basedata.PgxTx(tx)
+	if !ok {
+		return false, errors.New("finish incident action: transaction handle is not a pgx transaction")
 	}
-	return n == 1, nil
+	return actionQueue.Finish(ctx, ptx, a.ID, a.Attempts, status, note)
 }
 
 // Retry implements biz.ActionRepo.
 func (r *actionRepo) Retry(ctx context.Context, a *biz.Action, backoff time.Duration, reason string) error {
-	if _, err := r.data.Pool.Exec(ctx, "UPDATE incident_action SET last_error = $3, next_time = now() + make_interval(secs => $4::float8) WHERE id = $1 AND status = 1 AND attempts = $2",
-		a.ID, a.Attempts, reason, backoff.Seconds()); err != nil {
-		return fmt.Errorf("retry incident action: %w", err)
-	}
-	return nil
+	return actionQueue.Retry(ctx, r.data.Pool, a.ID, a.Attempts, backoff, reason)
 }
 
 // Purge implements biz.ActionRepo.

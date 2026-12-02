@@ -57,6 +57,7 @@ func (v viewProfiles) ListByIDs(_ context.Context, ids []string) ([]*Profile, er
 func (v viewRuns) ListByIncident(context.Context, string, int) ([]*Run, error) { return v.d.runs, nil }
 
 func (viewTasks) ActiveByIncident(context.Context, string, string) (*Task, error) { return nil, nil }
+func (viewTasks) CountActiveDryRuns(context.Context, string) (int, error)         { return 0, nil }
 
 func (v viewAccounts) Names(_ context.Context, ids []string) (map[string]string, error) {
 	v.d.nameCalls++

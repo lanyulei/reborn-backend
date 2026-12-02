@@ -22,7 +22,7 @@ func TestFireResumeRestoresPendingSignal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	trg := &Trigger{ID: "g", Type: jc.TriggerTypeAPI, TemplateID: "t", Owner: "u", Signal: "job.done"}
-	broken := NewExecutionUsecase(nil, nil, nil, brokenTemplates{}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	broken := NewExecutionUsecase(ExecutionCoreDeps{Templates: brokenTemplates{}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 
 	// 续做时提交仍是瞬时失败：不写回（下次重试再续做）；记录在内存里已恢复为待发送，提交成功后 Complete 会照此落库。
 	stuck := &TriggerFire{
@@ -54,7 +54,7 @@ func TestFireResumeRestoresPendingSignal(t *testing.T) {
 
 	// 续做时提交被业务规则拒绝：落为失败、信号作废（与此前一致）。
 	tpl := &Template{ID: "t", Name: "x", Enabled: false}
-	rejecting := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	rejecting := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 	stuck.SignalState = jc.SignalNone
 	fires.existing, fires.completed = stuck, nil
 	uc = &TriggerUsecase{fires: fires, execs: rejecting}

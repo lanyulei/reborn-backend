@@ -603,7 +603,7 @@ func TestIntegration_UniqueRuleLegacy(t *testing.T) {
 	}
 	fx.assertKeysConsistent()
 
-	uc := biz.NewModelUsecase(NewModelRepo(fx.d), fx.fields, nil, nil, nil, nil, nil, nil, fx.rules)
+	uc := biz.NewModelUsecase(biz.ModelDeps{Models: NewModelRepo(fx.d), Fields: fx.fields, UniqueRules: fx.rules})
 	name, same := "比率（旧）", []string{"ratio"}
 	got, err := uc.UpdateUniqueRule(ctx, fx.model, legacyID, biz.UniqueRuleUpdate{Name: &name, FieldCodes: &same})
 	if err != nil || got.Name != name {

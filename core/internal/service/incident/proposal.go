@@ -57,7 +57,7 @@ func (s *ProposalService) CreateProposal(ctx context.Context, req *v1.CreateProp
 	if err != nil {
 		return nil, err
 	}
-	in := biz.ProposalInput{PlaybookID: req.GetPlaybookId(), StepIndex: req.GetStepIndex(), Title: req.GetTitle(), Reason: req.GetReason(), Evidence: req.GetEvidence(), Approve: req.GetApprove(), AutoEligible: req.GetAutoEligible(), AutoMaxTargets: req.GetAutoMaxTargets()}
+	in := biz.ProposalInput{PlaybookID: req.GetPlaybookId(), StepIndex: req.GetStepIndex(), Title: req.GetTitle(), Reason: req.GetReason(), Evidence: req.GetEvidence(), Approve: req.GetApprove(), AutoEligible: req.GetAutoEligible(), AutoMaxTargets: req.GetAutoMaxTargets(), AutoEnvs: req.GetAutoEnvs()}
 	if a := req.GetAction(); a != nil && a.GetRef() != "" {
 		in.Action = &biz.ProposalAction{Kind: a.GetKind(), Ref: a.GetRef(), Params: a.GetParams(), CIIDs: a.GetCiIds()}
 	}

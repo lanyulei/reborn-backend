@@ -306,13 +306,14 @@ func TestIntegration_RegisterDiscovery(t *testing.T) {
 	uc := biz.NewBundleUsecase(repo, []biz.UsageChecker{usageStub{used: []string{"huawei"}}})
 	ctx := operator.WithID(context.Background(), testOperatorID)
 
-	sig := bytes.Repeat([]byte{4}, 64)
-	sha1, sha2, sha3 := digestOf("v1"), digestOf("v2"), digestOf("v3")
+	sig, sig2 := bytes.Repeat([]byte{4}, 64), bytes.Repeat([]byte{5}, 64)
+	sha1, sha2, sha2u, sha3 := digestOf("v1"), digestOf("v2"), digestOf("v2-unsigned"), digestOf("v3")
 	for _, row := range []discoveryRow{
 		{instance: "cmdb@a", file: "collector-v1", sha: sha1, manifest: cmdbManifest("collector", "1.0.0", "huawei", "ucloud"), signature: sig, signatureOK: true},
 		{instance: "cmdb@b", file: "collector-v1", sha: sha1, manifest: cmdbManifest("collector", "1.0.0", "huawei", "ucloud"), signature: sig, signatureOK: true},
-		{instance: "cmdb@a", file: "collector-v2", sha: sha2, manifest: cmdbManifest("collector", "2.0.0", "huawei", "qiniu")},
-		{instance: "cmdb@a", file: "collector-v3", sha: sha3, manifest: cmdbManifest("collector", "3.0.0", "qiniu")},
+		{instance: "cmdb@a", file: "collector-v2", sha: sha2, manifest: cmdbManifest("collector", "2.0.0", "huawei", "qiniu"), signature: sig2, signatureOK: true},
+		{instance: "cmdb@a", file: "collector-v2-unsigned", sha: sha2u, manifest: cmdbManifest("collector", "2.0.0", "huawei", "qiniu")},
+		{instance: "cmdb@a", file: "collector-v3", sha: sha3, manifest: cmdbManifest("collector", "3.0.0", "qiniu"), signature: sig2, signatureOK: true},
 		{instance: "cmdb@a", file: "broken", sha: digestOf("broken"), manifestError: "manifest file is not valid JSON"},
 		{instance: "cmdb@a", file: "gone", sha: digestOf("gone"), manifest: cmdbManifest("gone", "1", "g"), age: "5 minutes"},
 		// 清单自称 notify 分组、且与下面的 notify 包同名：分别用来验「分组不符」与「同名包在别的分组」。
@@ -376,13 +377,17 @@ func TestIntegration_RegisterDiscovery(t *testing.T) {
 		t.Fatalf("RegisterDiscovery(no-op) = %+v, created %v, %v", same, isNew, err)
 	}
 
-	// 升级到 v2（去掉未被引用的 ucloud、加上 qiniu、未签名）：revision +1、签名清除、限额与备注不动。
+	// 已登记的包带签名：没有签名的升级文件不接受（不能悄悄把签名清掉）。
+	if _, _, err := uc.RegisterDiscovery(ctx, reg("collector-v2-unsigned", sha2u)); !errors.Is(err, biz.ErrBundleInvalid) || !strings.Contains(err.Error(), "no signature") {
+		t.Fatalf("RegisterDiscovery(unsigned upgrade of a signed bundle) error = %v, want ErrBundleInvalid", err)
+	}
+	// 升级到 v2（去掉未被引用的 ucloud、加上 qiniu）：revision +1、签名换新、限额与备注不动。
 	upgraded, isNew, err := uc.RegisterDiscovery(ctx, reg("collector-v2", sha2))
 	if err != nil || isNew {
 		t.Fatalf("RegisterDiscovery(upgrade) = created %v, %v", isNew, err)
 	}
 	if upgraded.ID != created.ID || upgraded.Version != "2.0.0" || upgraded.FileName != "collector-v2" || upgraded.SHA256 != sha2 ||
-		len(upgraded.Signature) != 0 || upgraded.Revision != 2 || upgraded.Limits.MemoryMB != 128 || upgraded.Remark != "首次登记" ||
+		!bytes.Equal(upgraded.Signature, sig2) || upgraded.Revision != 2 || upgraded.Limits.MemoryMB != 128 || upgraded.Remark != "首次登记" ||
 		len(upgraded.Items) != 2 || upgraded.Items[0].Name != "huawei" || upgraded.Items[1].Name != "qiniu" {
 		t.Fatalf("RegisterDiscovery(upgrade) bundle = %+v", upgraded)
 	}

@@ -256,7 +256,7 @@ func TestFencing(t *testing.T) {
 	ruleID := e.rule(ruleSpec{})
 	e.engine("").materialize()
 	e.due()
-	tasks, rounds := NewTaskRepo(e.d), NewRoundRepo(e.d)
+	tasks, rounds := NewTaskRepo(e.d), NewRoundRepo(e.d, nil)
 	ctx := context.Background()
 	claim := func(token string) *biz.Task {
 		t.Helper()

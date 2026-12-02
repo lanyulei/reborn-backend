@@ -13,7 +13,7 @@ import (
 // 内置模板接口不依赖任何仓储：以最小装配验证 proto 映射与 404。
 func TestRuleService_TemplatePacks(t *testing.T) {
 	t.Parallel()
-	svc := NewRuleService(biz.NewRuleUsecase(nil, nil, nil, nil, nil, nil, nil, nil, nil), nil)
+	svc := NewRuleService(biz.NewRuleUsecase(biz.RuleDeps{}), nil)
 	ctx := context.Background()
 	list, err := svc.ListRuleTemplatePacks(ctx, &v1.ListRuleTemplatePacksRequest{})
 	if err != nil || len(list.GetItems()) < 6 {

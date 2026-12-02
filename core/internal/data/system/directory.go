@@ -144,11 +144,14 @@ func (r *directoryRepo) ListDeptChainLeaders(ctx context.Context, deptID string)
 // 含下级时按物化路径前缀取整棵子树。只算未删除部门里的可用用户。
 func (r *directoryRepo) ListDeptMemberIDs(ctx context.Context, deptID string, includeSub bool, limit int) ([]string, error) {
 	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
+		// 先定出部门集合（部门表很小），再按 dept_id 走成员表的索引。此前写成「本部门 OR 路径前缀」的
+		// 连接条件，OR 跨了两张表，成员表只能整表扫。
 		`SELECT DISTINCT ud.user_id::text FROM system_user_dept ud
-		 JOIN system_dept d ON d.id = ud.dept_id AND d.delete_time IS NULL
 		 JOIN "system_user" u ON u.id = ud.user_id AND u.status = $2 AND u.delete_time IS NULL
-		 WHERE ud.dept_id = $1::uuid
-		    OR ($3 AND d.path LIKE (SELECT path FROM system_dept WHERE id = $1::uuid AND delete_time IS NULL) || '%')
+		 WHERE ud.dept_id IN (
+		   SELECT d.id FROM system_dept d
+		   WHERE d.delete_time IS NULL AND (d.id = $1::uuid
+		      OR ($3 AND d.path LIKE (SELECT path FROM system_dept WHERE id = $1::uuid AND delete_time IS NULL) || '%')))
 		 ORDER BY 1 LIMIT $4`, deptID, biz.StatusEnabled, includeSub, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list dept members: %w", err)

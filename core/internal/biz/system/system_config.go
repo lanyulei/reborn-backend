@@ -58,11 +58,13 @@ const logoURLPath = "/api/v1/system/config/logo"
 type SystemConfigUsecase struct {
 	repo  SystemConfigRepo
 	files SingletonFiles
+	// cache logo 匿名读取的短缓存（见 singletonCache）。
+	cache *singletonCache
 }
 
 // NewSystemConfigUsecase new a SystemConfigUsecase.
 func NewSystemConfigUsecase(repo SystemConfigRepo, files SingletonFiles) *SystemConfigUsecase {
-	return &SystemConfigUsecase{repo: repo, files: files}
+	return &SystemConfigUsecase{repo: repo, files: files, cache: newSingletonCache()}
 }
 
 // Get 读取系统配置；未配置过时返回零值配置（各字段空串，前端兜底默认值）。
@@ -94,6 +96,7 @@ func (uc *SystemConfigUsecase) UploadLogo(ctx context.Context, uploader string, 
 	if _, err := uc.files.PutSingleton(ctx, uploader, FileBizLogo, logoBizID, "logo"+ext, mime, data, false); err != nil {
 		return "", err
 	}
+	uc.cache.drop(logoBizID)
 	return fmt.Sprintf("%s?v=%s", logoURLPath, LogoVersion(data)), nil
 }
 
@@ -101,9 +104,16 @@ func (uc *SystemConfigUsecase) UploadLogo(ctx context.Context, uploader string, 
 // 退回旧位置，读到即顺手导入（仅在仍然没有时写入，不会盖掉并发的新上传；导入失败不影响
 // 这次读取）。
 func (uc *SystemConfigUsecase) GetLogo(ctx context.Context) ([]byte, string, error) {
+	if data, mime, ok := uc.cache.get(logoBizID); ok {
+		return data, mime, nil
+	}
 	data, mime, found, err := uc.files.ReadSingleton(ctx, FileBizLogo, logoBizID)
-	if err != nil || found {
-		return data, mime, err
+	if err != nil {
+		return nil, "", err
+	}
+	if found {
+		uc.cache.put(logoBizID, data, mime)
+		return data, mime, nil
 	}
 	data, mime, err = uc.repo.ReadLogoFile(ctx)
 	if err != nil {

@@ -51,26 +51,24 @@ func TestApprovalReasons(t *testing.T) {
 		name     string
 		kind     int32
 		tpl      bool
-		check    bool
 		adhocAll bool
 		hits     []jc.RiskHit
 		want     []string
 	}{
-		{"protected env", jc.KindPlaybook, false, false, false, nil, []string{"目标主机含受保护环境（prod）"}},
-		{"check mode skips approval", jc.KindPlaybook, true, true, false, nil, nil},
-		{"template + env", jc.KindPlaybook, true, false, false, nil, []string{reasonTemplate, "目标主机含受保护环境（prod）"}},
-		{"adhoc risk + policy + env", jc.KindCommand, false, false, true, approve, []string{reasonAdhoc, "命中高危命令规则（重启）", "目标主机含受保护环境（prod）"}},
-		{"adhoc ignores check flag", jc.KindScript, false, true, false, approve, []string{"命中高危命令规则（重启）", "目标主机含受保护环境（prod）"}},
+		{"protected env", jc.KindPlaybook, false, false, nil, []string{"目标主机含受保护环境（prod）"}},
+		{"template + env", jc.KindPlaybook, true, false, nil, []string{reasonTemplate, "目标主机含受保护环境（prod）"}},
+		{"adhoc risk + policy + env", jc.KindCommand, false, true, approve, []string{reasonAdhoc, "命中高危命令规则（重启）", "目标主机含受保护环境（prod）"}},
+		{"adhoc risk without the policy", jc.KindScript, false, false, approve, []string{"命中高危命令规则（重启）", "目标主机含受保护环境（prod）"}},
 	}
 	for _, c := range cases {
 		p := *policy
 		p.AdhocApproval = c.adhocAll
-		got := approvalReasons(&p, c.kind, c.tpl, c.check, hosts, c.hits)
+		got := approvalReasons(&p, c.kind, c.tpl, hosts, c.hits)
 		if strings.Join(got, "|") != strings.Join(c.want, "|") {
 			t.Errorf("%s: reasons = %v, want %v", c.name, got, c.want)
 		}
 	}
-	if got := approvalReasons(&Policy{}, jc.KindPlaybook, false, false, hosts, nil); got != nil {
+	if got := approvalReasons(&Policy{}, jc.KindPlaybook, false, hosts, nil); got != nil {
 		t.Errorf("no policy, no reasons expected: %v", got)
 	}
 	if (&Policy{MaxHosts: 20}).HostLimit() != 20 || (&Policy{}).HostLimit() != jc.MaxHosts || hostCap(&Policy{MaxHosts: 50}, 100) != 50*jc.MaxSlices {
@@ -141,7 +139,7 @@ func TestScheduleRun(t *testing.T) {
 	stale := time.Date(2026, 11, 18, 7, 0, 0, 0, loc)
 	late := time.Date(2026, 11, 18, 9, 0, 0, 0, loc)
 	tpl := &Template{ID: "t", Name: "x", Enabled: false}
-	execs := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	execs := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 	q := &fakeQueue{now: now, due: []*Schedule{
 		{ID: "018f3e1a-0000-7000-8000-000000000001", TemplateID: "t", Cron: "0 * * * *", Timezone: "UTC", Misfire: jc.MisfireSkip, NextTime: &onTime, Owner: "u"},
 		{ID: "018f3e1a-0000-7000-8000-000000000002", TemplateID: "t", Cron: "0 * * * *", Timezone: "UTC", Misfire: jc.MisfireSkip, NextTime: &stale, Owner: "u"},
@@ -191,7 +189,7 @@ func TestOwnerNeedsRunPermission(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tpl := &Template{ID: "t", Name: "x", Enabled: true}
-	execs := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: denyRuns{}})
+	execs := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: denyRuns{}}})
 	if _, err := execs.Submit(ctx, "u", SubmitInput{TemplateID: "t", Trigger: jc.TriggerSchedule}); !errorsIs(err, ErrRunForbidden) {
 		t.Fatalf("scheduled submit without run permission: %v", err)
 	}
@@ -244,7 +242,7 @@ func TestFireResumesInterruptedRecord(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tpl := &Template{ID: "t", Name: "x", Enabled: false} // 停用：提交会被业务规则拒绝
-	execs := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	execs := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 	stuck := &TriggerFire{ID: "018f3e1a-0000-7000-8000-0000000000f1", TriggerID: "g", Ref: "a1", Result: jc.FireSubmitted}
 	fires := &resumeFires{existing: stuck}
 	uc := &TriggerUsecase{fires: fires, execs: execs}
@@ -398,7 +396,7 @@ func TestHardening(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tpl := &Template{ID: "t", Name: "x", Enabled: true, Version: 5}
-	execs := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	execs := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 	// 负责人确认的是 v4，模板已被改到 v5：拒绝，且属于「业务拒绝」（记为失败而不是无限重试）。
 	_, err := execs.Submit(ctx, "u", SubmitInput{TemplateID: "t", TemplateVersion: 4, Trigger: jc.TriggerSchedule})
 	if !errorsIs(err, ErrTemplateInvalid) || !strings.Contains(err.Error(), "v4") || !Rejected(err) {
@@ -425,15 +423,38 @@ func TestExecutionVisibility(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := &fakeExecutions{exec: &Execution{ID: "e", Creator: "alice"}}
-	own := NewExecutionUsecase(f, f, nil, nil, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: denyRuns{}})
+	own := NewExecutionUsecase(ExecutionCoreDeps{Reader: f, Logs: f, Dir: noNames{}, Ext: ExecutionDeps{Runs: denyRuns{}}})
 	if err := own.RequireVisible(ctx, "alice", "e"); err != nil {
 		t.Fatalf("creator cannot see own execution: %v", err)
 	}
 	if err := own.RequireVisible(ctx, "bob", "e"); !errorsIs(err, ErrExecutionNotFound) {
 		t.Fatalf("someone else's execution visible: %v", err)
 	}
-	all := NewExecutionUsecase(f, f, nil, nil, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	all := NewExecutionUsecase(ExecutionCoreDeps{Reader: f, Logs: f, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 	if err := all.RequireVisible(ctx, "bob", "e"); err != nil {
 		t.Fatalf("view-all holder blocked: %v", err)
+	}
+}
+
+// 参数取值里的文本拼成一段供高危规则匹配：只取字符串（含列表、嵌套里的），顺序稳定。
+func TestParamRiskText(t *testing.T) {
+	t.Parallel()
+	got := paramRiskText(map[string]any{
+		"b_cmd": "rm -rf /data", "a_note": "  ", "count": 3, "flag": true,
+		"c_list": []any{"reboot", 1, []any{"shutdown -h now"}}, "d_map": map[string]any{"z": "mkfs /dev/sda", "a": "ok"},
+	})
+	if want := "rm -rf /data\nreboot\nshutdown -h now\nok\nmkfs /dev/sda\n"; got != want {
+		t.Fatalf("paramRiskText() = %q, want %q", got, want)
+	}
+	if paramRiskText(nil) != "" || paramRiskText(map[string]any{"n": 1}) != "" {
+		t.Fatal("params without text must yield nothing to match")
+	}
+	rules := []*RiskRule{
+		{ID: "r1", Name: "删库", Pattern: `rm\s+-rf`, Action: jc.RiskBlock, Enabled: true},
+		{ID: "r2", Name: "重启", Pattern: `reboot`, Action: jc.RiskApprove, Enabled: true},
+	}
+	hits := matchRisk(rules, got)
+	if len(hits) != 2 || hits[0].Action != jc.RiskBlock || hits[1].Name != "重启" {
+		t.Fatalf("matchRisk(param text) = %+v", hits)
 	}
 }

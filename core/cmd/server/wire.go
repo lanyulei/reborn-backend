@@ -8,6 +8,10 @@ package main
 import (
 	"log/slog"
 
+	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
+	bizmonitor "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
+
 	"github.com/lanyulei/reborn/backend/core/internal/biz"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -42,13 +46,20 @@ import (
 // data 层因共享 Data 类型不能在顶层聚合各域（避免 import 环），
 // 各域 data ProviderSet 在此显式列出；biz/service 顶层已聚合。
 // service 层消费的 biz 窄接口（AdminResolver ← UserUsecase）在组合根绑定，避免 biz 反向依赖 service。
-// server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats）同在此绑定：两层互不 import。
-func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.Assistant, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Agent, *conf.Oncall, *slog.Logger) (*kratos.App, func(), error) {
+// server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats、循环积压 BacklogStats）同在此绑定：两层互不 import。
+func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.Assistant, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Agent, *conf.Oncall, *kitconf.Bus, *slog.Logger) (*kratos.App, func(), error) {
 	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, dataassistant.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataagent.ProviderSet, dataplugin.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
 		wire.Bind(new(servicesystem.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceoncall.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceworkflow.PermissionChecker), new(*bizsystem.AuthzUsecase)),
-		wire.Bind(new(server.Pinger), new(*data.Data)),
+		data.NewHealthProbe, wire.Bind(new(server.Pinger), new(*data.HealthProbe)),
+		// 事件总线：连接（未配置为 nil）、core 发件箱的 relay 存储、消费门闩与清理、各域消费者。
+		data.NewBus, data.NewBusEnabled, data.NewCoreOutbox,
+		wire.Bind(new(bizmonitor.EventGate), new(*data.Data)), wire.Bind(new(bizjob.EventGate), new(*data.Data)),
+		wire.Bind(new(worker.ConsumedPruner), new(*data.Data)),
+		bizmonitor.NewEngineEventConsumer, bizjob.NewFinishedConsumer,
+		wire.Struct(new(worker.MonitorBus), "*"), wire.Struct(new(worker.JobBus), "*"), worker.NewBusLoops,
 		data.NewTableStatsRepo, wire.Bind(new(server.TableStats), new(*data.TableStatsRepo)),
+		data.NewBacklogStatsRepo, wire.Bind(new(server.BacklogStats), new(*data.BacklogStatsRepo)),
 		newApp))
 }

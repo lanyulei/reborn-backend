@@ -55,3 +55,22 @@ func TestHandlerDeptLeaderRule(t *testing.T) {
 		t.Fatalf("UsesRule() = %v / %v; want true / false", g.UsesRule(RuleHandlerDeptLeader), g.UsesRule(RuleFormOncall))
 	}
 }
+
+// 来自外部请求的变量里不能带保留变量：处理部门只能由业务域在进程内给出。
+func TestPublicVariables(t *testing.T) {
+	in := map[string]any{"reason": "x", VarHandlerDept: "d1", "_other": 1}
+	out := PublicVariables(in)
+	if len(out) != 1 || out["reason"] != "x" {
+		t.Fatalf("PublicVariables() = %v, want only the public variable", out)
+	}
+	if len(in) != 3 {
+		t.Fatal("PublicVariables() must not modify its argument")
+	}
+	plain := map[string]any{"a": 1}
+	if got := PublicVariables(plain); len(got) != 1 || got["a"] != 1 {
+		t.Fatalf("PublicVariables(no reserved keys) = %v", got)
+	}
+	if PublicVariables(nil) != nil {
+		t.Fatal("PublicVariables(nil) must stay nil")
+	}
+}

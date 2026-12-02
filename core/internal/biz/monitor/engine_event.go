@@ -10,7 +10,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/eventbus"
+	"github.com/lanyulei/reborn/backend/kit/eventbus/events"
+
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -64,6 +70,13 @@ type EngineEventRepo interface {
 	FinishTx(ctx context.Context, tx txrun.Tx, id string, status int32, reason string) error
 	// Fail 独立语句记一次失败；失败次数达到 monitorcontract.OutboxMaxAttempts 时置为已丢弃并返回 true。
 	Fail(ctx context.Context, id, reason string) (dropped bool, err error)
+	// SettleRelayedTx 总线消费者处理完一条已发布（OutboxRelayed）的行后置终态；行已不在是空操作。
+	SettleRelayedTx(ctx context.Context, tx txrun.Tx, id string, status int32, reason string) error
+}
+
+// EventGate 事件总线的消费门闩（由 data 层实现）：处理器在业务事务里先过门闩，重复投递直接按成功处理。
+type EventGate interface {
+	Consume(ctx context.Context, tx txrun.Tx, consumer, eventID string) (bool, error)
 }
 
 // EngineEventUsecase 把自监控事件派发为通知事件（后台循环 monitor-engine-notify）。多实例安全：每行在
@@ -92,49 +105,44 @@ func NewEngineEventUsecase(txm TxManager, repo EngineEventRepo, audience EngineA
 func (uc *EngineEventUsecase) Run(ctx context.Context) (int, error) {
 	// 收件人一轮只解析一次（按配置的角色取可用用户）；没有待派发的行时不解析。
 	var recipients [][]string
-	return drain(ctx, uc.txm, "monitor engine event dispatch", rowHandler[EngineEvent]{
-		claim: uc.repo.ClaimTx,
-		id:    func(ev *EngineEvent) string { return ev.ID },
-		process: func(ctx context.Context, tx txrun.Tx, ev *EngineEvent) error {
+	return workq.Drain(ctx, uc.txm.WithinTx, dispatchDrain("monitor engine event dispatch"), workq.RowHandler[EngineEvent, txrun.Tx]{
+		Claim: uc.repo.ClaimTx,
+		ID:    func(ev *EngineEvent) string { return ev.ID },
+		Process: func(ctx context.Context, tx txrun.Tx, ev *EngineEvent) error {
 			if recipients == nil {
-				users, err := uc.audience.UserIDs(ctx)
-				if err != nil {
-					return fmt.Errorf("resolve engine event audience: %w", err)
-				}
-				// 没有配置收件角色：不带收件人写一条，交由通知路由的固定收件人与订阅者。
-				recipients = [][]string{nil}
-				if users = uniq(users); len(users) > 0 {
-					recipients = slices.Collect(slices.Chunk(users, maxEventRecipients))
+				var err error
+				if recipients, err = uc.resolveAudience(ctx); err != nil {
+					return err
 				}
 			}
 			return uc.process(ctx, tx, ev, recipients)
 		},
-		fail: uc.fail,
+		Fail: uc.fail,
 	})
 }
 
 func (uc *EngineEventUsecase) fail(ctx context.Context, ev *EngineEvent, cause error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	dropped, err := uc.repo.Fail(ctx, ev.ID, truncate(cause.Error(), 500))
-	if err != nil {
-		return fmt.Errorf("dispatch engine event %s: %w (record failure: %w)", ev.ID, cause, err)
-	}
-	if dropped {
-		uc.log.ErrorContext(ctx, "monitor engine event dropped after too many failures",
-			"event_id", ev.ID, "type", ev.Type, "object_id", ev.ObjectID, "attempts", mc.OutboxMaxAttempts, "error", cause)
-		return nil
-	}
-	uc.log.WarnContext(ctx, "monitor engine event failed, will retry after backoff",
-		"event_id", ev.ID, "type", ev.Type, "object_id", ev.ObjectID, "attempts", ev.Attempts+1, "error", cause)
-	return nil
+	return workq.RecordFailure(ctx, uc.log, "monitor engine event",
+		[]any{"event_id", ev.ID, "type", ev.Type, "object_id", ev.ObjectID, "attempts", ev.Attempts + 1},
+		cause, func(ctx context.Context, reason string) (bool, error) { return uc.repo.Fail(ctx, ev.ID, reason) })
 }
 
 // process 在事务内派发一行；recipients 为按 maxEventRecipients 分好片的收件人（单个 nil 片 = 不指定）。
+// process 轮询循环的一行：写通知事件后置为已派发；不可恢复的行置为已丢弃。
 func (uc *EngineEventUsecase) process(ctx context.Context, tx txrun.Tx, ev *EngineEvent, recipients [][]string) error {
-	drop := func(reason string) error {
+	status, reason, err := uc.notify(ctx, tx, ev, recipients)
+	if err != nil {
+		return err
+	}
+	return uc.repo.FinishTx(ctx, tx, ev.ID, status, reason)
+}
+
+// notify 把一条自监控事件写成通知事件（每个收件人分片一条）。返回该行应置的终态：已派发，或已丢弃及原因
+// （不认识的类型、内容不合法——不可恢复，逐条留痕）。
+func (uc *EngineEventUsecase) notify(ctx context.Context, tx txrun.Tx, ev *EngineEvent, recipients [][]string) (int32, string, error) {
+	drop := func(reason string) (int32, string, error) {
 		uc.log.WarnContext(ctx, "monitor engine event dropped", "event_id", ev.ID, "type", ev.Type, "object_id", ev.ObjectID, "reason", reason)
-		return uc.repo.FinishTx(ctx, tx, ev.ID, mc.OutboxDropped, reason)
+		return mc.OutboxDropped, reason, nil
 	}
 	meta, ok := engineEventMeta[ev.Type]
 	if !ok {
@@ -159,7 +167,7 @@ func (uc *EngineEventUsecase) process(ctx context.Context, tx txrun.Tx, ev *Engi
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
-		return fmt.Errorf("encode %s payload: %w", ev.Type, err)
+		return 0, "", fmt.Errorf("encode %s payload: %w", ev.Type, err)
 	}
 	title := meta.title
 	if p.ObjectName != "" {
@@ -178,8 +186,87 @@ func (uc *EngineEventUsecase) process(ctx context.Context, tx txrun.Tx, ev *Engi
 			BizID: mc.NotifyBizID, EventType: ev.Type, Severity: meta.severity, Title: title, Payload: raw,
 			GroupKey: engineGroupPrefix + strings.ReplaceAll(ev.ObjectID, "-", ""), DedupKey: key, Recipients: chunk,
 		}); err != nil {
-			return err
+			return 0, "", err
 		}
 	}
-	return uc.repo.FinishTx(ctx, tx, ev.ID, mc.OutboxDone, "")
+	return mc.OutboxDone, "", nil
+}
+
+// resolveAudience 按配置的角色取可用用户并分片；没有配置收件角色时返回一个空分片（不带收件人写一条，交由
+// 通知路由的固定收件人与订阅者）。
+func (uc *EngineEventUsecase) resolveAudience(ctx context.Context) ([][]string, error) {
+	users, err := uc.audience.UserIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolve engine event audience: %w", err)
+	}
+	recipients := [][]string{nil}
+	if users = uniq(users); len(users) > 0 {
+		recipients = slices.Collect(slices.Chunk(users, maxEventRecipients))
+	}
+	return recipients, nil
+}
+
+// EngineEventConsumer 事件总线上 reborn.monitor.engine.event 的消费者（消费者名 core-monitor-engine-event）：
+// 监控引擎的 relay 把自监控事件发到总线后，这里在一个事务里过消费门闩、写通知事件、把引擎表上的行置终态。
+// 与轮询循环（EngineEventUsecase.Run）互斥靠行状态：relay 发布过的行是 OutboxRelayed，轮询循环只领
+// OutboxPending（core 未接入总线时才连带领取 OutboxRelayed）。
+type EngineEventConsumer struct {
+	uc   *EngineEventUsecase
+	gate EventGate
+
+	mu         sync.Mutex
+	recipients [][]string
+	resolvedAt time.Time
+}
+
+// EngineEventConsumerName 消费者（durable）名。
+const EngineEventConsumerName = "core-monitor-engine-event"
+
+// audienceTTL 消费者缓存收件人的时长（轮询循环是每轮解析一次；这里按时间）。
+const audienceTTL = time.Minute
+
+// NewEngineEventConsumer new an EngineEventConsumer.
+func NewEngineEventConsumer(uc *EngineEventUsecase, gate EventGate) *EngineEventConsumer {
+	return &EngineEventConsumer{uc: uc, gate: gate}
+}
+
+// Handle implements eventbus.Handler。载荷解不出来是永久失败（进死信）；写通知失败按暂时性失败重投。
+func (c *EngineEventConsumer) Handle(ctx context.Context, ev *eventbus.Event) error {
+	var p events.MonitorEngineEvent
+	if err := json.Unmarshal(ev.Payload, &p); err != nil || p.ID == "" || p.Type == "" {
+		return fmt.Errorf("%w: monitor engine event payload: %v", eventbus.ErrDrop, err)
+	}
+	recipients, err := c.audience(ctx)
+	if err != nil {
+		return err
+	}
+	row := &EngineEvent{ID: p.ID, Type: p.Type, ObjectID: p.ObjectID, DedupKey: p.DedupKey, Detail: p.Detail}
+	return c.uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
+		fresh, err := c.gate.Consume(ctx, tx, EngineEventConsumerName, ev.ID)
+		if err != nil {
+			return err
+		}
+		if !fresh {
+			return nil
+		}
+		status, reason, err := c.uc.notify(ctx, tx, row, recipients)
+		if err != nil {
+			return err
+		}
+		return c.uc.repo.SettleRelayedTx(ctx, tx, row.ID, status, reason)
+	})
+}
+
+func (c *EngineEventConsumer) audience(ctx context.Context) ([][]string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.recipients != nil && time.Since(c.resolvedAt) < audienceTTL {
+		return c.recipients, nil
+	}
+	recipients, err := c.uc.resolveAudience(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.recipients, c.resolvedAt = recipients, time.Now()
+	return recipients, nil
 }

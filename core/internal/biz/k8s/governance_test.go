@@ -106,7 +106,18 @@ func newGov(t *testing.T) (*GovernanceUsecase, *govFakes, *time.Time) {
 		clusters: map[string]*Cluster{govCluster: {ID: govCluster, Name: "prod-1", Enabled: true}, govOther: {ID: govOther, Name: "prod-2", Enabled: true}},
 	}
 	planes := NewPlaneUsecase(nil, f, f, f, f, nil)
-	uc := NewGovernanceUsecase(govTokenRepo{f}, f, nil, nil, f, f, f, f, f, planes, f, GovOptions{ServerURL: "https://ops.example.com/"})
+	uc := NewGovernanceUsecase(GovDeps{
+		Tokens:   govTokenRepo{f},
+		Auths:    f,
+		Grants:   f,
+		Clusters: f,
+		Roles:    f,
+		Accounts: f,
+		Dir:      f,
+		Planes:   planes,
+		Router:   f,
+		Opts:     GovOptions{ServerURL: "https://ops.example.com/"},
+	})
 	now := time.Unix(1_800_000_000, 0)
 	uc.now = func() time.Time { return now }
 	planes.now = uc.now

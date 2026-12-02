@@ -196,7 +196,12 @@ func (s *CmdbSyncService) DisableWebhook(ctx context.Context, req *v1.DisableWeb
 
 // ListRuns implements proto CmdbSyncService/ListRuns.
 func (s *CmdbSyncService) ListRuns(ctx context.Context, req *v1.ListRunsRequest) (*v1.ListRunsResponse, error) {
-	items, total, err := s.uc.ListRuns(ctx, req.GetId(), req.GetPage(), int64(req.GetPageSize()))
+	// 失败明细带着采集到的资源的名称与外部标识：按调用者数据范围裁剪（与冲突清单同一口径）。
+	scope, err := s.guard.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := s.uc.ListRunsScoped(ctx, scope, req.GetId(), req.GetPage(), int64(req.GetPageSize()))
 	if err != nil {
 		return nil, err
 	}
@@ -256,8 +261,16 @@ func (s *CmdbSyncService) ClaimConflict(ctx context.Context, req *v1.ClaimConfli
 	if err := s.guard.requireOperation(ctx, v1.OperationCmdbCIServiceUpdateCI); err != nil {
 		return nil, err
 	}
-	if _, err := s.guard.requireCI(ctx, s.cis.GetByID, req.GetCiId()); err != nil {
+	_, scope, err := s.guard.requireCIScope(ctx, s.cis.GetByID, req.GetCiId())
+	if err != nil {
 		return nil, err
+	}
+	// 冲突行本身也须在范围内：它是采集源环境里的资源，认领等于把那边的资源并进来。清单里本来就看不到
+	// 的冲突不能靠猜外部标识来认领。
+	if ok, err := s.uc.ConflictVisible(ctx, scope, req.GetId(), req.GetModelCode()); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, biz.ErrScopeForbidden
 	}
 	if err := s.uc.ClaimConflict(ctx, actor, req.GetId(), req.GetModelCode(), req.GetExternalId(), req.GetCiId()); err != nil {
 		return nil, err

@@ -58,12 +58,24 @@ type AlertActionUsecase struct {
 	cmdb    CMDBViewer
 }
 
+// AlertActionDeps 告警操作用例的依赖。
+type AlertActionDeps struct {
+	Alerts  *AlertUsecase
+	Detail  *AlertDetailUsecase
+	Txm     TxManager
+	Refs    AlertRefReader
+	Acks    AlertAckWriter
+	Cmds    AlertCmdWriter
+	Events  AlertEventRepo
+	Links   AlertLinkWriter
+	Tickets TicketDesk
+	Cmdb    CMDBViewer
+}
+
 // NewAlertActionUsecase new an AlertActionUsecase.
-func NewAlertActionUsecase(alerts *AlertUsecase, detail *AlertDetailUsecase, txm TxManager, refs AlertRefReader, acks AlertAckWriter,
-	cmds AlertCmdWriter, events AlertEventRepo, links AlertLinkWriter, tickets TicketDesk, cmdb CMDBViewer,
-) *AlertActionUsecase {
+func NewAlertActionUsecase(d AlertActionDeps) *AlertActionUsecase {
 	return &AlertActionUsecase{
-		alerts: alerts, detail: detail, txm: txm, refs: refs, acks: acks, cmds: cmds, events: events, links: links, tickets: tickets, cmdb: cmdb,
+		alerts: d.Alerts, detail: d.Detail, txm: d.Txm, refs: d.Refs, acks: d.Acks, cmds: d.Cmds, events: d.Events, links: d.Links, tickets: d.Tickets, cmdb: d.Cmdb,
 	}
 }
 

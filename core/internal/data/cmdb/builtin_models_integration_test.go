@@ -56,9 +56,27 @@ func newBuiltinEnv(t *testing.T) *builtinEnv {
 	relationUC := biz.NewRelationUsecase(relTypes, cis, relations, fields)
 	return &builtinEnv{
 		t: t, d: d,
-		models: biz.NewModelUsecase(models, fields, relTypes, relations, NewViewRepo(d), NewAttrIndexer(d), NewGroupRepo(d),
-			NewSchemaAuditRepo(d), NewUniqueRuleRepo(fields)),
-		cis:       biz.NewCIUsecase(models, fields, relTypes, cis, relations, NewHistoryRepo(d), relationUC, cis),
+		models: biz.NewModelUsecase(biz.ModelDeps{
+			Models:      models,
+			Fields:      fields,
+			RelTypes:    relTypes,
+			Relations:   relations,
+			Views:       NewViewRepo(d),
+			Indexer:     NewAttrIndexer(d),
+			Groups:      NewGroupRepo(d),
+			Audits:      NewSchemaAuditRepo(d),
+			UniqueRules: NewUniqueRuleRepo(fields),
+		}),
+		cis: biz.NewCIUsecase(biz.CIDeps{
+			Models:     models,
+			Fields:     fields,
+			RelTypes:   relTypes,
+			Cis:        cis,
+			Relations:  relations,
+			History:    NewHistoryRepo(d),
+			RelationUC: relationUC,
+			Owners:     cis,
+		}),
 		relations: relationUC,
 	}
 }

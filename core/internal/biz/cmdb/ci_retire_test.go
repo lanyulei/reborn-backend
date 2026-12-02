@@ -778,7 +778,13 @@ func TestTransition_RetireAgreesAcrossPaths(t *testing.T) {
 					cis.seed(ci)
 				}
 			}
-			uc := NewCIUsecase(nil, &memFieldRepo{}, &retireRelTypeRepo{g: g}, cis, &retireRelationRepo{g: g, batch: batched}, &memHistoryRepo{store: cis}, nil, nil)
+			uc := NewCIUsecase(CIDeps{
+				Fields:    &memFieldRepo{},
+				RelTypes:  &retireRelTypeRepo{g: g},
+				Cis:       cis,
+				Relations: &retireRelationRepo{g: g, batch: batched},
+				History:   &memHistoryRepo{store: cis},
+			})
 			_, err := uc.Transition(ctx, actor, Scope{Unrestricted: true}, root.ID, root.Version, CIStatusRetired)
 			out := outcome{err: err, statuses: map[string]string{}, versions: map[string]int64{}}
 			for _, ci := range cis.updated {

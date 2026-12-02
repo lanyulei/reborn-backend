@@ -83,11 +83,42 @@ func (e *alertP2Env) usecases(d *basedata.Data) (*biz.AlertUsecase, *biz.AlertAc
 	r := reposOf(e.t, d)
 	ops := NewAlertOpsRepo(d)
 	scopes := biz.NewScopeUsecase(r.org, r.scopes, r.groups)
-	detail := biz.NewAlertDetailUsecase(ops, ops, ops, stubCIs{}, stubCMDB{}, &stubDesk{}, r.org, r.mutes, stubInhibits{})
+	detail := biz.NewAlertDetailUsecase(biz.AlertDetailDeps{
+		Events:   ops,
+		Links:    ops,
+		Stats:    ops,
+		Cis:      stubCIs{},
+		Cmdb:     stubCMDB{},
+		Tickets:  &stubDesk{},
+		Dir:      r.org,
+		Mutes:    r.mutes,
+		Inhibits: stubInhibits{},
+	})
 	r.org.AlertReaders = []string{uAlice, uBob}
-	alerts := biz.ProvideAlertUsecase(scopes, r.alerts, r.alerts, r.logs, r.rules, r.mutes, r.org, r.org,
-		biz.NewAlertDecorator(r.org, stubInhibits{}, stubCIs{}, ops, ops), detail)
-	actions := biz.NewAlertActionUsecase(alerts, detail, basedata.NewTxManager(d), ops, ops, ops, ops, ops, &stubDesk{}, stubCMDB{})
+	alerts := biz.NewAlertUsecase(biz.AlertDeps{
+		Scopes:    scopes,
+		Alerts:    r.alerts,
+		Stats:     r.alerts,
+		Logs:      r.logs,
+		Rules:     r.rules,
+		Mutes:     r.mutes,
+		Dir:       r.org,
+		Perms:     r.org,
+		Decorator: biz.NewAlertDecorator(r.org, stubInhibits{}, stubCIs{}, ops, ops),
+		Detail:    detail,
+	})
+	actions := biz.NewAlertActionUsecase(biz.AlertActionDeps{
+		Alerts:  alerts,
+		Detail:  detail,
+		Txm:     basedata.NewTxManager(d),
+		Refs:    ops,
+		Acks:    ops,
+		Cmds:    ops,
+		Events:  ops,
+		Links:   ops,
+		Tickets: &stubDesk{},
+		Cmdb:    stubCMDB{},
+	})
 	return alerts, actions, ops
 }
 

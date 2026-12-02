@@ -12,10 +12,11 @@ import (
 	"log/slog"
 	"os"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
@@ -69,16 +70,10 @@ func dropLoginRole(ctx context.Context, admin *pgxpool.Pool) error {
 // 未配置 TEST_DATABASE_SOURCE 时跳过；库名须含 "test"。
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
+	dsn := dbtest.DSN(t)
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
 	}
 	ctx := context.Background()
 	cfg.MaxConns = 8
@@ -126,6 +121,8 @@ func newEnv(t *testing.T) *env {
 	}
 
 	e := &env{t: t, admin: admin, d: &Data{Pool: engine}}
+	// 预置的根分组 / 工作日历 / 配置版本在用例结束时放回去（超级用户连接：引擎角色没有 TRUNCATE 权限）。
+	dbtest.Keep(t, admin, "monitor_rule_group", "monitor_calendar", "monitor_cfg_version")
 	e.exec(`TRUNCATE TABLE monitor_notify_log, monitor_notify_outbox, monitor_eval_record, monitor_alert, monitor_eval_state,
 		monitor_eval_task, monitor_mute, monitor_subscription, monitor_role_scope, monitor_rule_version, monitor_rule, monitor_datasource,
 		monitor_escalation, monitor_inhibit, monitor_record_rule, monitor_record_task, monitor_ci_index, monitor_alert_event,
@@ -275,9 +272,9 @@ func (e *env) engine(masterKey string) *engine {
 	stats := biz.NewInstanceStats()
 	return &engine{
 		e: e, cache: cache, token: "it-" + e.id()[24:], obs: obs, inhibits: inhibits, stats: stats,
-		evaluator: biz.NewEvaluatorUsecase(NewTaskRepo(e.d), cfg, NewRoundRepo(e.d), cache, inhibits, stats, obs, testLogger()),
+		evaluator: biz.NewEvaluatorUsecase(NewTaskRepo(e.d), cfg, NewRoundRepo(e.d, nil), cache, inhibits, stats, obs, testLogger()),
 		planner:   biz.NewPlannerUsecase(NewPlannerRepo(e.d), cache, obs, testLogger()),
-		commands:  biz.NewCommandUsecase(NewCommandRepo(e.d), NewCommandRepo(e.d), obs, testLogger()),
+		commands:  biz.NewCommandUsecase(NewCommandRepo(e.d, nil), NewCommandRepo(e.d, nil), obs, testLogger()),
 		records:   biz.NewRecordUsecase(NewRecordRepo(e.d), cache, stats, obs, testLogger()),
 		watch:     biz.NewWatchUsecase(NewSelfmonRepo(e.d), obs, testLogger()),
 	}

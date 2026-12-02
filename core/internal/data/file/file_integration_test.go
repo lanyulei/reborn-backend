@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
@@ -21,7 +23,6 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 
 	"github.com/go-kratos/kratos/v3/errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -34,15 +35,7 @@ var pngData = append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0}, 32)...
 // newIntegration 构造真实连接池 + 本地磁盘驱动（临时目录）；库名须含 "test"。
 func newIntegration(t *testing.T) (*biz.Usecase, *fileRepo, *basedata.TxManager, *basedata.Data, string) {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	if cfg, err := pgxpool.ParseConfig(dsn); err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	} else if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"（集成测试会 TRUNCATE 业务表）", db)
-	}
+	dsn := dbtest.DSN(t)
 	root := t.TempDir()
 	c := &conf.Data{Database: &kitconf.Database{Source: dsn}, Upload: &conf.Data_Upload{Dir: root}}
 	d, cleanup, err := basedata.NewData(c)

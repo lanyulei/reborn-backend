@@ -181,11 +181,23 @@ type InsightUsecase struct {
 	now      func() time.Time
 }
 
+// InsightDeps 容器平台洞察用例的依赖。
+type InsightDeps struct {
+	Repo     InsightRepo
+	Briefs   ClusterBriefs
+	Clusters ClusterReader
+	Roles    RoleSource
+	Metrics  MetricsSource
+	Hosts    HostFinder
+	Planes   *PlaneUsecase
+	Cluster  *ClusterUsecase
+}
+
 // NewInsightUsecase new an InsightUsecase.
-func NewInsightUsecase(repo InsightRepo, briefs ClusterBriefs, clusters ClusterReader, roles RoleSource, metrics MetricsSource, hosts HostFinder, planes *PlaneUsecase, cluster *ClusterUsecase) *InsightUsecase {
+func NewInsightUsecase(d InsightDeps) *InsightUsecase {
 	// 集群登记用例校验「关联的数据源」也用同一个监控数据源访问，在此注入（避免改动其构造签名）。
-	cluster.datasources = metrics
-	return &InsightUsecase{repo: repo, briefs: briefs, clusters: clusters, roles: roles, metrics: metrics, hosts: hosts, planes: planes, now: time.Now}
+	d.Cluster.datasources = d.Metrics
+	return &InsightUsecase{repo: d.Repo, briefs: d.Briefs, clusters: d.Clusters, roles: d.Roles, metrics: d.Metrics, hosts: d.Hosts, planes: d.Planes, now: time.Now}
 }
 
 // access 解析调用者的数据范围。

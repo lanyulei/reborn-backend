@@ -32,17 +32,27 @@ var (
 	_ bizticket.HandlerDeptFlows  = (*bizworkflow.DefinitionUsecase)(nil)
 )
 
+// TicketRefDeps 工单平台数据字段各来源的依赖。
+type TicketRefDeps struct {
+	Models        *bizcmdb.ModelUsecase
+	Cis           *bizcmdb.CIUsecase
+	Scopes        *bizcmdb.ScopeUsecase
+	Authz         *bizsystem.AuthzUsecase
+	Roles         *bizsystem.RoleUsecase
+	Clusters      *bizk8s.ClusterUsecase
+	ClusterReader bizk8s.ClusterReader
+	Schedules     *bizoncall.ScheduleUsecase
+	JobTemplates  *bizjob.TemplateUsecase
+}
+
 // NewTicketRefSources 登记平台数据字段的全部数据来源。
-func NewTicketRefSources(models *bizcmdb.ModelUsecase, cis *bizcmdb.CIUsecase, scopes *bizcmdb.ScopeUsecase, authz *bizsystem.AuthzUsecase,
-	roles *bizsystem.RoleUsecase, clusters *bizk8s.ClusterUsecase, clusterReader bizk8s.ClusterReader, schedules *bizoncall.ScheduleUsecase,
-	jobTemplates *bizjob.TemplateUsecase,
-) bizticket.RefSources {
+func NewTicketRefSources(d TicketRefDeps) bizticket.RefSources {
 	return bizticket.RefSources{
-		bizticket.SourceJobTemplate: ticketJobTemplateRefs{templates: jobTemplates, authz: authz},
-		bizticket.SourceCI:          ticketCIRefs{models: models, cis: cis, scopes: scopes, authz: authz},
-		bizticket.SourceRole:        ticketRoleRefs{roles: roles},
-		bizticket.SourceCluster:     ticketClusterRefs{clusters: clusters, reader: clusterReader},
-		bizticket.SourceSchedule:    ticketScheduleRefs{schedules: schedules},
+		bizticket.SourceJobTemplate: ticketJobTemplateRefs{templates: d.JobTemplates, authz: d.Authz},
+		bizticket.SourceCI:          ticketCIRefs{models: d.Models, cis: d.Cis, scopes: d.Scopes, authz: d.Authz},
+		bizticket.SourceRole:        ticketRoleRefs{roles: d.Roles},
+		bizticket.SourceCluster:     ticketClusterRefs{clusters: d.Clusters, reader: d.ClusterReader},
+		bizticket.SourceSchedule:    ticketScheduleRefs{schedules: d.Schedules},
 	}
 }
 
@@ -175,7 +185,8 @@ func (r ticketCIRefs) Options(ctx context.Context, userID string, f *bizticket.F
 		return nil, nil, err
 	}
 	names := make(map[string]string, len(models))
-	filter := bizcmdb.CIFilter{Keyword: q.Keyword, NoCount: true}
+	// 逐角色的授权交给仓储判定（类型与环境须落在同一个角色的范围里）；下面的类型 / 环境集合只是粗筛。
+	filter := bizcmdb.CIFilter{Keyword: q.Keyword, NoCount: true, Grants: scope.GrantFilter()}
 	for _, m := range models {
 		names[m.Value] = m.Label
 		filter.ModelCodes = append(filter.ModelCodes, m.Value)

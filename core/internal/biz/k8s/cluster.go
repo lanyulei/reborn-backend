@@ -51,13 +51,23 @@ func (uc *ClusterUsecase) checkApprovalTemplate(ctx context.Context, id, cur str
 	return uc.templates.CheckTemplate(ctx, id)
 }
 
+// ClusterDeps 集群用例的依赖。
+type ClusterDeps struct {
+	Reader ClusterReader
+	Writer ClusterWriter
+	Tokens AgentTokenRepo
+	Sealer SecretSealer
+	Roles  RoleSource
+	Dir    Directory
+	Planes *PlaneUsecase
+	Conf   *conf.K8S
+}
+
 // NewClusterUsecase new a ClusterUsecase.
-func NewClusterUsecase(reader ClusterReader, writer ClusterWriter, tokens AgentTokenRepo, sealer SecretSealer,
-	roles RoleSource, dir Directory, planes *PlaneUsecase, c *conf.K8S,
-) *ClusterUsecase {
+func NewClusterUsecase(d ClusterDeps) *ClusterUsecase {
 	return &ClusterUsecase{
-		reader: reader, writer: writer, tokens: tokens, sealer: sealer, roles: roles, dir: dir, planes: planes,
-		agent: agentConfig{ServerURL: strings.TrimSpace(c.GetAgent().GetServerUrl()), Image: strings.TrimSpace(c.GetAgent().GetImage())},
+		reader: d.Reader, writer: d.Writer, tokens: d.Tokens, sealer: d.Sealer, roles: d.Roles, dir: d.Dir, planes: d.Planes,
+		agent: agentConfig{ServerURL: strings.TrimSpace(d.Conf.GetAgent().GetServerUrl()), Image: strings.TrimSpace(d.Conf.GetAgent().GetImage())},
 	}
 }
 

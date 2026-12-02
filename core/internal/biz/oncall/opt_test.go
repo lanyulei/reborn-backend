@@ -176,7 +176,7 @@ func TestPublicCalendarTouchIsBounded(t *testing.T) {
 	t.Parallel()
 	shares := &touchShares{link: &ShareLink{ID: "l1", ScopeType: ScopeGroup, ScopeID: "g1"}}
 	shifts := &scopedShifts{shifts: []*Shift{{ScheduleID: "s1", UserPhone: "138"}}}
-	uc := NewShareUsecase(nil, touchGroups{}, nil, shifts, shares, nil, nil)
+	uc := NewShareUsecase(ShareDeps{Groups: touchGroups{}, Shifts: shifts, Shares: shares})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // 请求方已断开

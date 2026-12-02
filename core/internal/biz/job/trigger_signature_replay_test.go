@@ -42,7 +42,7 @@ func TestFireSignatureReplayIsDeduplicated(t *testing.T) {
 	}
 	newUsecase := func() (*TriggerUsecase, *alertFires) {
 		tpl := &Template{ID: "t", Name: "x", Enabled: false} // 停用：提交被业务规则拒绝 → 记为失败，但登记成立
-		execs := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+		execs := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 		fires := &alertFires{}
 		trg := &Trigger{ID: triggerID, Type: jc.TriggerTypeAPI, TemplateID: "t", Owner: "u", Enabled: true}
 		uc := NewTriggerUsecase(TriggerDeps{

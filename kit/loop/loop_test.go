@@ -154,3 +154,30 @@ func TestLeader_DropsLeadershipWhenLockConnLost(t *testing.T) {
 		t.Fatalf("leader must re-acquire: n=%d err=%v ran=%d", n, err, ran)
 	}
 }
+
+// 迭代里的 panic 被兜住并当作一次失败：循环继续跑，不会带着进程退出。
+func TestLoop_RecoversFromPanic(t *testing.T) {
+	var calls atomic.Int32
+	done := make(chan struct{})
+	l := New("panicky", time.Millisecond, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, func(context.Context) (int, error) {
+		switch calls.Add(1) {
+		case 1:
+			panic("boom")
+		case 2:
+			var m map[string]int
+			m["x"] = 1 //nolint:staticcheck // 故意触发运行时 panic（nil map 写入），验证循环兜得住。
+		case 3:
+			close(done)
+		}
+		return 0, nil
+	})
+	go func() { _ = l.Start(context.Background()) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the loop did not keep running after a panic (calls = %d)", calls.Load())
+	}
+	if err := l.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop() error = %v", err)
+	}
+}

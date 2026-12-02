@@ -2,6 +2,8 @@ module github.com/lanyulei/reborn/backend/k8s
 
 go 1.27.0
 
+toolchain go1.27.4
+
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/coder/websocket v1.8.15

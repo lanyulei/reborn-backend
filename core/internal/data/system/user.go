@@ -349,6 +349,9 @@ func (r *userRepo) DeleteUser(ctx context.Context, id string) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM system_user_role WHERE user_id = $1", id); err != nil {
 		return fmt.Errorf("delete user role bindings: %w", err)
 	}
+	if err := lockUserSessions(ctx, tx, id, true); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM system_refresh_token WHERE user_id = $1", id); err != nil {
 		return fmt.Errorf("delete user refresh tokens: %w", err)
 	}

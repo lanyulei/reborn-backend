@@ -140,10 +140,31 @@ func newP2Env(t *testing.T) *p2env {
 	}
 	inhibits := fakeInhibitNames{"inh-1": "主机失联抑制"}
 	decorator := biz.NewAlertDecorator(e.org, inhibits, cis, ops, ops)
-	detail := biz.NewAlertDetailUsecase(ops, ops, ops, cis, cmdb, desk, e.org, e.store.Mutes(), inhibits)
+	detail := biz.NewAlertDetailUsecase(biz.AlertDetailDeps{
+		Events:   ops,
+		Links:    ops,
+		Stats:    ops,
+		Cis:      cis,
+		Cmdb:     cmdb,
+		Tickets:  desk,
+		Dir:      e.org,
+		Mutes:    e.store.Mutes(),
+		Inhibits: inhibits,
+	})
 	e.alerts.WithP2(decorator, detail)
 	p := &p2env{env: e, ops: ops, desk: desk, cmdb: cmdb, ids: seedAlerts(e)}
-	p.actions = biz.NewAlertActionUsecase(e.alerts, detail, testfake.NewTxManager(), ops, ops, ops, ops, ops, desk, cmdb)
+	p.actions = biz.NewAlertActionUsecase(biz.AlertActionDeps{
+		Alerts:  e.alerts,
+		Detail:  detail,
+		Txm:     testfake.NewTxManager(),
+		Refs:    ops,
+		Acks:    ops,
+		Cmds:    ops,
+		Events:  ops,
+		Links:   ops,
+		Tickets: desk,
+		Cmdb:    cmdb,
+	})
 	return p
 }
 
@@ -476,8 +497,29 @@ func TestAlertAction_TicketLinkRace(t *testing.T) {
 	p := newP2Env(t)
 	host := p.ids["host"]
 	racing := &racingDesk{fakeDesk: p.desk, onCreate: func() { p.store.SetAlert(host, func(a *biz.Alert) { a.TicketID = "tk-other" }) }}
-	detail := biz.NewAlertDetailUsecase(p.ops, p.ops, p.ops, fakeCIIndex{}, p.cmdb, racing, p.org, p.store.Mutes(), fakeInhibitNames{})
-	actions := biz.NewAlertActionUsecase(p.alerts, detail, testfake.NewTxManager(), p.ops, p.ops, p.ops, p.ops, p.ops, racing, p.cmdb)
+	detail := biz.NewAlertDetailUsecase(biz.AlertDetailDeps{
+		Events:   p.ops,
+		Links:    p.ops,
+		Stats:    p.ops,
+		Cis:      fakeCIIndex{},
+		Cmdb:     p.cmdb,
+		Tickets:  racing,
+		Dir:      p.org,
+		Mutes:    p.store.Mutes(),
+		Inhibits: fakeInhibitNames{},
+	})
+	actions := biz.NewAlertActionUsecase(biz.AlertActionDeps{
+		Alerts:  p.alerts,
+		Detail:  detail,
+		Txm:     testfake.NewTxManager(),
+		Refs:    p.ops,
+		Acks:    p.ops,
+		Cmds:    p.ops,
+		Events:  p.ops,
+		Links:   p.ops,
+		Tickets: racing,
+		Cmdb:    p.cmdb,
+	})
 	_, _, err := actions.CreateTicket(ctx, uAlice, host, biz.AlertTicketInput{TemplateID: "tpl"})
 	wantErr(t, "lost link race", err, biz.ErrAlertTicketExists)
 	if kerrors.FromError(err).Metadata["ticket_id"] != "tk-other" || p.store.Alert(host).TicketID != "tk-other" || len(p.ops.Events()) != 0 {

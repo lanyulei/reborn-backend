@@ -117,13 +117,23 @@ func (uc *TaskUsecase) RunForIncident(ctx context.Context, userID, incidentID, p
 	return v, false, err
 }
 
-// DryRun 对指定历史故障发起一次干跑（阶段 4 只捕获不写入）；不受按故障唯一限制，不计配额。
+// maxActiveDryRuns 一个人同时排队 / 进行中的干跑数上限：干跑不受按故障唯一限制、也不计 Profile 的配额，
+// 没有这道闸可以反复干跑占满运行槽位、无限消耗模型用量。
+const maxActiveDryRuns = 3
+
+// DryRun 对指定历史故障发起一次干跑（阶段 4 只捕获不写入）；不受按故障唯一限制，不计 Profile 的配额，
+// 但每人同时在跑的干跑数有上限。
 func (uc *TaskUsecase) DryRun(ctx context.Context, userID, profileID, incidentID string) (*TaskView, error) {
 	if !uc.d.Config.Enabled {
 		return nil, ErrDisabled
 	}
 	if err := uc.requireReader(ctx, userID); err != nil {
 		return nil, err
+	}
+	if n, err := uc.d.Tasks.CountActiveDryRuns(ctx, userID); err != nil {
+		return nil, err
+	} else if n >= maxActiveDryRuns {
+		return nil, detail(ErrTaskExists, "you already have %d dry runs queued or running; wait for them to finish", n)
 	}
 	p, err := uc.d.Profiles.Get(ctx, profileID)
 	if err != nil {

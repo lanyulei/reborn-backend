@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -92,7 +93,7 @@ func alertEventsAt(start time.Time, n int, ruleID string) []*AlertEvent {
 
 func newAlertTriggerUsecase(secrets *alertSecrets, feed *alertFeedFake, fires *alertFires, now time.Time) *TriggerUsecase {
 	tpl := &Template{ID: "t", Name: "x", Enabled: false} // 停用：提交被业务规则拒绝 → 记为失败，但登记成立
-	execs := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	execs := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 	uc := NewTriggerUsecase(TriggerDeps{Secrets: secrets, Fires: fires, Alerts: feed}, fakeTemplates{tpl}, nil, execs, noNames{})
 	uc.now = func() time.Time { return now }
 	return uc
@@ -231,9 +232,12 @@ type signalQueueFake struct {
 	marks map[string]int32
 }
 
-func (q *signalQueueFake) Due(context.Context, int) ([]*PendingSignal, error) { return q.due, nil }
-func (q *signalQueueFake) Mark(_ context.Context, fireID string, state int32, _ time.Duration) error {
-	q.marks[fireID] = state
+func (q *signalQueueFake) Claim(context.Context, int, time.Duration) ([]*PendingSignal, error) {
+	return q.due, nil
+}
+
+func (q *signalQueueFake) Mark(_ context.Context, s *PendingSignal, state int32, _ time.Duration) error {
+	q.marks[s.FireID] = state
 	return nil
 }
 
@@ -247,7 +251,7 @@ func (s signalsFake) Signal(_ context.Context, instanceID, _ string, _ map[strin
 }
 
 // 流程信号：「还没有节点在等」与数据库故障不消耗放弃额度（无论试了多少次都继续等），自登记起超过
-// signalMaxAge 才放弃；送达 / 实例已结束 / 被流程拒绝立即终结。
+// signalMaxAge 才放弃；送达 / 实例已结束 / 被流程拒绝立即终结。单条的基础设施故障已按退避重排，不是循环级错误。
 func TestRunSignalsGivesUpByAgeNotAttempts(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
@@ -263,9 +267,9 @@ func TestRunSignalsGivesUpByAgeNotAttempts(t *testing.T) {
 	uc := &TriggerUsecase{signals: q, workflow: signalsFake{
 		delivered: map[string]bool{"i3": true}, gone: map[string]bool{"i4": true},
 		err: map[string]error{"i5": detail(ErrTriggerInvalid, "variable clash"), "i6": errors.New("db down")},
-	}, now: func() time.Time { return now }}
-	if _, err := uc.RunSignals(context.Background()); err == nil {
-		t.Fatal("RunSignals() must surface the infrastructure error")
+	}, now: func() time.Time { return now }, log: slog.New(slog.DiscardHandler)}
+	if n, err := uc.RunSignals(context.Background()); err != nil || n != 6 {
+		t.Fatalf("RunSignals() = %d, %v; want all six settled", n, err)
 	}
 	want := map[string]int32{
 		"waiting-many": jc.SignalPending, "waiting-old": jc.SignalGaveUp, "delivered": jc.SignalSent,

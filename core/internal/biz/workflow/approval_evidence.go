@@ -35,10 +35,34 @@ var errNoApprovalEvidence = stderrors.New("workflow: approval evidence is not av
 // 「由人同意」的用户（通常是发起人），空 = 不排除。tx 须是调用方当前的事务：实例结束的那条命令里新产生
 // 的历史（如刚被跳过的审批环节）此时尚未提交，另开连接读不到，调用方会据此得出错误的结论。
 // 只读，不加锁；业务对象没有流程实例时各项为 0。
+// ApprovalEvidenceFor 同 ApprovalEvidenceOf，但自己开事务：流程已经结束、历史已提交之后，在引擎之外补查
+// （如业务对象挂上得晚、错过了监听器那一次）。
+func (uc *RuntimeUsecase) ApprovalEvidenceFor(ctx context.Context, businessType, businessID, except string) (ev ApprovalEvidence, err error) {
+	err = uc.txs.WithinTx(ctx, func(tx txrun.Tx) error {
+		ev, err = uc.ApprovalEvidenceOf(ctx, tx, businessType, businessID, except)
+		return err
+	})
+	return ev, err
+}
+
 func (uc *RuntimeUsecase) ApprovalEvidenceOf(ctx context.Context, tx txrun.Tx, businessType, businessID, except string) (ApprovalEvidence, error) {
 	r, ok := uc.lookup.(ApprovalEvidenceReader)
 	if !ok {
 		return ApprovalEvidence{}, errNoApprovalEvidence
 	}
 	return r.ApprovalEvidenceTx(ctx, tx, businessType, businessID, except)
+}
+
+// Reviewed 报告以「已完成」结束的流程能不能算「有人审批过」：
+//   - strict = false（宽松）：有发起人以外的人点过同意，或流程里本来就没有审批环节被跳过（没有安排审批
+//     环节、或这次走的分支上没有）。作业审批、普通的容器变更用它。
+//   - strict = true（严格）：必须有发起人以外的人点过同意。「审批即授权」的自助申请用它——所用模板的流程里
+//     没有审批环节时，不能让申请自己给自己放行。
+//
+// 各业务域对「通过算不算数」的判定只在这里：此前作业与容器平台各写一份，一处改了另一处没跟上。
+func (e ApprovalEvidence) Reviewed(strict bool) bool {
+	if strict {
+		return e.HumanApprovals > 0
+	}
+	return e.HumanApprovals > 0 || e.SkippedApprovals == 0
 }

@@ -93,7 +93,7 @@ type RelationRepo interface {
 	ListRelated(ctx context.Context, ciID, typeCode, direction, keyword string, page, pageSize int64) ([]*RelatedCI, int64, error)
 	// ListRelatedIn 同 ListRelated，但只取对端类型在 modelCodes 内、环境在 envs 内的（nil = 该维度不限，
 	// 空集合 = 什么都不取）：受限用户的关联列表在 SQL 里过滤，分页与总数都按可见的算。
-	ListRelatedIn(ctx context.Context, ciID, typeCode, direction, keyword string, modelCodes, envs []string, page, pageSize int64) ([]*RelatedCI, int64, error)
+	ListRelatedIn(ctx context.Context, ciID, typeCode, direction, keyword string, peers ScopeFilter, page, pageSize int64) ([]*RelatedCI, int64, error)
 	// Neighbors 以 ciID 为中心按层展开，节点数达 maxNodes 即停止并报告截断。
 	// flow："" 两个方向；FlowDownstream 只沿 src→dst；FlowUpstream 只沿 dst→src。
 	Neighbors(ctx context.Context, ciID, flow string, depth, maxNodes int32) (nodes []*TopologyNode, edges []*TopologyEdge, truncated bool, err error)
@@ -110,9 +110,9 @@ type RelationRepo interface {
 type ScopedRelationRepo interface {
 	// CountByCIIn 同 CountByCI，但只计对端类型在 modelCodes 内、环境在 envs 内的关系
 	// （nil = 该维度不限，空集合 = 什么都不计）。
-	CountByCIIn(ctx context.Context, ciID string, modelCodes, envs []string) (map[RelationKey]int64, error)
+	CountByCIIn(ctx context.Context, ciID string, peers ScopeFilter) (map[RelationKey]int64, error)
 	// NeighborsIn 同 Neighbors，但范围外的对端不展开、不占节点预算；根节点不受限。
-	NeighborsIn(ctx context.Context, ciID, flow string, depth, maxNodes int32, modelCodes, envs []string) (nodes []*TopologyNode, edges []*TopologyEdge, truncated bool, err error)
+	NeighborsIn(ctx context.Context, ciID, flow string, depth, maxNodes int32, peers ScopeFilter) (nodes []*TopologyNode, edges []*TopologyEdge, truncated bool, err error)
 }
 
 // RelationPrecheckRepo 仓储的可选能力：Link 预检的批量版本。一次关联多个目标时，逐个目标的
@@ -338,8 +338,7 @@ func (uc *RelationUsecase) ListRelatedScoped(ctx context.Context, scope Scope, c
 		return nil, 0, err
 	}
 	page, pageSize = paging.Normalize(page, pageSize)
-	modelCodes, envs := scopeLists(scope)
-	items, total, err := uc.relations.ListRelatedIn(ctx, ciID, typeCode, direction, keyword, modelCodes, envs, page, pageSize)
+	items, total, err := uc.relations.ListRelatedIn(ctx, ciID, typeCode, direction, keyword, scope.Filter(), page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -373,18 +372,6 @@ func scopeKeyList(set map[string]struct{}) []string {
 	return out
 }
 
-// scopeLists 数据范围的类型 / 环境集合，供仓储在 SQL 里过滤对端：nil = 该维度不限，
-// 非 nil 的空集合 = 什么都看不到。调用方须先判 scope.Unrestricted。
-func scopeLists(scope Scope) (modelCodes, envs []string) {
-	if !scope.ModelUnrestricted {
-		modelCodes = scopeKeyList(scope.Models)
-	}
-	if !scope.EnvUnrestricted {
-		envs = scopeKeyList(scope.Envs)
-	}
-	return modelCodes, envs
-}
-
 // 拓扑展开方向（影响分析）。
 const (
 	FlowDownstream = "downstream"
@@ -393,7 +380,7 @@ const (
 
 // Neighbors 资源拓扑：depth/maxNodes 非法值回退缺省（2 / 200）并封顶。
 func (uc *RelationUsecase) Neighbors(ctx context.Context, ciID, flow string, depth, maxNodes int32) ([]*TopologyNode, []*TopologyEdge, bool, error) {
-	return uc.neighbors(ctx, ciID, flow, depth, maxNodes, nil, nil)
+	return uc.neighbors(ctx, ciID, flow, depth, maxNodes, ScopeFilter{})
 }
 
 // NeighborsScoped 按调用者数据范围展开拓扑：范围外的对端在 SQL 里就不展开，不占 maxNodes 预算
@@ -404,15 +391,14 @@ func (uc *RelationUsecase) NeighborsScoped(ctx context.Context, scope Scope, ciI
 	if scope.Unrestricted {
 		return uc.Neighbors(ctx, ciID, flow, depth, maxNodes)
 	}
-	modelCodes, envs := scopeLists(scope)
 	if _, ok := uc.relations.(ScopedRelationRepo); !ok {
 		return uc.Neighbors(ctx, ciID, flow, depth, maxNodes)
 	}
-	return uc.neighbors(ctx, ciID, flow, depth, maxNodes, modelCodes, envs)
+	return uc.neighbors(ctx, ciID, flow, depth, maxNodes, scope.Filter())
 }
 
-// neighbors 拓扑展开的公共部分：根资源须存在；depth/maxNodes 规整；modelCodes / envs 皆 nil 时不叠加范围。
-func (uc *RelationUsecase) neighbors(ctx context.Context, ciID, flow string, depth, maxNodes int32, modelCodes, envs []string) ([]*TopologyNode, []*TopologyEdge, bool, error) {
+// neighbors 拓扑展开的公共部分：根资源须存在；depth/maxNodes 规整；peers 为零值时不叠加范围。
+func (uc *RelationUsecase) neighbors(ctx context.Context, ciID, flow string, depth, maxNodes int32, peers ScopeFilter) ([]*TopologyNode, []*TopologyEdge, bool, error) {
 	if _, err := uc.cis.Get(ctx, ciID); err != nil {
 		return nil, nil, false, err
 	}
@@ -423,10 +409,10 @@ func (uc *RelationUsecase) neighbors(ctx context.Context, ciID, flow string, dep
 		maxNodes = 200
 	}
 	depth, maxNodes = min(depth, TopologyMaxDepth), min(maxNodes, TopologyMaxNodes)
-	if modelCodes == nil && envs == nil {
+	if peers.IsZero() {
 		return uc.relations.Neighbors(ctx, ciID, flow, depth, maxNodes)
 	}
-	return uc.relations.(ScopedRelationRepo).NeighborsIn(ctx, ciID, flow, depth, maxNodes, modelCodes, envs)
+	return uc.relations.(ScopedRelationRepo).NeighborsIn(ctx, ciID, flow, depth, maxNodes, peers)
 }
 
 func (uc *RelationUsecase) load(ctx context.Context, ciID, typeCode string) (*RelationType, *CI, error) {

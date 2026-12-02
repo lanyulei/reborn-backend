@@ -6,9 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -23,6 +24,8 @@ import (
 func newIntegrationCmdbData(tb testing.TB) *basedata.Data {
 	tb.Helper()
 	d := openIntegrationCmdbData(tb)
+	// 迁移预置的内置模型在用例结束时放回去。
+	dbtest.Keep(tb, d.Pool, "cmdb_model_group", "cmdb_model", "cmdb_model_field", "cmdb_model_unique_rule", "cmdb_relation_type", "cmdb_model_view")
 	if _, err := d.Pool.Exec(context.Background(), "TRUNCATE TABLE cmdb_ci_view, cmdb_sync_conflict_stat, cmdb_sync_conflict, cmdb_sync_staging, cmdb_sync_run, cmdb_sync_task, cmdb_sync_source, cmdb_relation, cmdb_ci_history, cmdb_ci, cmdb_ci_unique, cmdb_model_unique_rule, cmdb_model_field, cmdb_relation_type, cmdb_model_view, cmdb_role_scope, cmdb_model CASCADE"); err != nil {
 		tb.Fatalf("truncate cmdb tables: %v", err)
 	}
@@ -33,10 +36,7 @@ func newIntegrationCmdbData(tb testing.TB) *basedata.Data {
 // 只碰少数几张表的测试自己清，不必依赖整套 cmdb 表都在。
 func openIntegrationCmdbData(tb testing.TB) *basedata.Data {
 	tb.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		tb.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
+	dsn := dbtest.DSN(tb)
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		tb.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
@@ -236,6 +236,15 @@ func TestIntegration_CmdbRepos(t *testing.T) {
 	if err := models.Update(ctx, "it_part", biz.ModelUpdate{Status: ptr(int32(2))}); err != nil {
 		t.Fatalf("update model: %v", err)
 	}
+	// 仓储在锁内复核：类型下还有资源时不删（用例层的检查之外再挡一道，与并发新建互斥）。
+	if err := models.SoftDelete(ctx, "it_part", time.Now()); !errors.Is(err, biz.ErrModelInUse) {
+		t.Fatalf("soft delete model with resources error = %v, want ErrModelInUse", err)
+	}
+	for _, q := range []string{"DELETE FROM cmdb_relation WHERE dst_id = $1", "DELETE FROM cmdb_ci WHERE id = $1"} {
+		if _, err := d.Pool.Exec(ctx, q, part.ID); err != nil {
+			t.Fatalf("remove part resource: %v", err)
+		}
+	}
 	if err := models.SoftDelete(ctx, "it_part", time.Now()); err != nil {
 		t.Fatalf("soft delete model: %v", err)
 	}
@@ -390,8 +399,19 @@ func TestIntegration_CmdbSearchAndTopology(t *testing.T) {
 	if hits, _ = cis.Search(ctx, biz.SearchFilter{Query: "alpha-team", Limit: 10}); len(hits) != 1 || hits[0].Field != "tags" {
 		t.Fatalf("search tag = %+v", hits)
 	}
-	if hits, _ = cis.Search(ctx, biz.SearchFilter{Query: "1", ModelCodes: []string{"it_host"}, Envs: []string{"prod"}, Limit: 10}); len(hits) != 1 || hits[0].CI.ID != h1 {
+	if hits, _ = cis.Search(ctx, biz.SearchFilter{Query: "10.", ModelCodes: []string{"it_host"}, Envs: []string{"prod"}, Limit: 10}); len(hits) != 1 || hits[0].CI.ID != h1 {
 		t.Fatalf("scoped search = %+v", hits)
+	}
+	// 不足 3 个字符的关键字只匹配名称 / 外部标识 / 标签，不展开属性值（三元组索引用不上，逐行展开属性会
+	// 拖垮查询）："1" 命中名称里带 1 的两条，不会因为 ip 里有 1 而命中 web-alpha。
+	hits, err = cis.Search(ctx, biz.SearchFilter{Query: "1", Limit: 10})
+	if err != nil || len(hits) != 2 {
+		t.Fatalf("short keyword search = %+v err=%v, want the two resources named *-1", hits, err)
+	}
+	for _, h := range hits {
+		if h.CI.ID == h1 || h.Field != "name" || h.Attr {
+			t.Fatalf("a short keyword must not match attribute values: %+v", h)
+		}
 	}
 	if hits, _ = cis.Search(ctx, biz.SearchFilter{Query: "%", Limit: 10}); len(hits) != 0 {
 		t.Fatalf("LIKE metachar must be escaped, got %d", len(hits))

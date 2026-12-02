@@ -7,10 +7,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lanyulei/reborn/backend/kit/throttle"
+
 	"google.golang.org/genproto/googleapis/api/httpbody"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/clientip"
 
 	jwtx "github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
 	"github.com/go-kratos/kratos/v3/transport"
@@ -23,12 +26,18 @@ type AuthService struct {
 	authz  *biz.AuthzUsecase
 	avatar *biz.AvatarUsecase
 	users  *biz.UserUsecase
+	// refreshLimit 刷新令牌接口按来源 IP 的失败窗口：一分钟内无效 / 过期令牌达到上限即拒绝该来源（令牌熵够大，
+	// 这里只挡探测与重放脚本；不限请求数）。登录有自己的失败锁定与并发闸（biz 层）。
+	refreshLimit *throttle.Window
 }
 
 // NewAuthService new an AuthService.
 func NewAuthService(uc *biz.AuthUsecase, authz *biz.AuthzUsecase, avatar *biz.AvatarUsecase, users *biz.UserUsecase) *AuthService {
-	return &AuthService{uc: uc, authz: authz, avatar: avatar, users: users}
+	return &AuthService{uc: uc, authz: authz, avatar: avatar, users: users, refreshLimit: throttle.NewWindow(throttle.WindowOptions{MaxFailures: refreshMaxFailuresPerMinute})}
 }
+
+// refreshMaxFailuresPerMinute 一个来源一分钟内允许的刷新失败次数。
+const refreshMaxFailuresPerMinute = 20
 
 // Login implements proto AuthService/Login：委托认证用例校验凭据并签发双令牌。
 // 客户端 IP/User-Agent 在本层从传输上下文提取（biz 层不触 transport），
@@ -50,7 +59,7 @@ func (s *AuthService) Login(ctx context.Context, req *v1.LoginRequest) (*v1.Logi
 
 // RefreshToken implements proto AuthService/RefreshToken：旧刷新令牌原子轮换。
 func (s *AuthService) RefreshToken(ctx context.Context, req *v1.RefreshTokenRequest) (*v1.RefreshTokenResponse, error) {
-	pair, err := s.uc.Refresh(ctx, req.GetRefreshToken())
+	pair, err := s.refresh(clientIP(ctx), func() (*biz.TokenPair, error) { return s.uc.Refresh(ctx, req.GetRefreshToken()) })
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +68,18 @@ func (s *AuthService) RefreshToken(ctx context.Context, req *v1.RefreshTokenRequ
 		ExpiresIn:    pair.ExpiresIn,
 		RefreshToken: pair.RefreshToken,
 	}, nil
+}
+
+// refresh 刷新令牌的入口限量：先过来源窗口，再把「令牌无效 / 过期」记为该来源的一次失败。
+func (s *AuthService) refresh(ip string, call func() (*biz.TokenPair, error)) (*biz.TokenPair, error) {
+	if !s.refreshLimit.Allow(ip) {
+		return nil, biz.ErrLoginThrottled
+	}
+	pair, err := call()
+	if err != nil && (errors.Is(err, biz.ErrTokenInvalid) || errors.Is(err, biz.ErrTokenExpired)) {
+		s.refreshLimit.Fail(ip)
+	}
+	return pair, err
 }
 
 // Logout implements proto AuthService/Logout：用户身份取自鉴权中间件注入的 claims。
@@ -135,41 +156,21 @@ func ClientIP(ctx context.Context) string { return clientIP(ctx) }
 // maxUserAgentBytes 是落库 User-Agent 的截断上限（varchar(255)，实际均为 ASCII）。
 const maxUserAgentBytes = 255
 
-// clientIP 从传输上下文提取客户端 IP（登录审计与登录失败限速的来源键）：
-// 缺省取 RemoteAddr 的 host 部分；仅当直连对端是回环/内网地址（即前置
-// 反向代理）时才采信 X-Forwarded-For，且只取最右一段——那是最近一跳代理
-// 追加的对端地址，客户端无法伪造；最左段由客户端任意填写，采信它等于允许
-// 伪造审计 IP 并绕过按 IP 限速。公网直连时 XFF 整体不可信，忽略。
-// 多级代理（CDN → LB → 本服务）下取到的是上一级代理地址：无可信代理名单
-// 配置，宁可保守。非 HTTP 传输取不到返回空串（DO 约定：空串=未取到，落库
-// 为 NULL）。
-//
-// 两路取值均须经 net.ParseIP 解析成功并规范化：不校验则任意串直达 ip
-// varchar(45)——超长触发 22001 让 best-effort 的登录审计行静默丢失。解析
-// 失败按未取到处理，不回退使用原始串。
+// clientIP 从传输上下文提取客户端 IP（登录审计与登录失败限速的来源键），判定口径见 clientip 包：
+// 配置了可信代理清单（KRATOS_TRUSTED_PROXIES）时从 X-Forwarded-For 里取最外层可信代理看到的对端，
+// 否则只在对端是回环 / 内网地址时取最右一段。非 HTTP 传输取不到返回空串（DO 约定：空串 = 未取到，
+// 落库为 NULL）。取值都经解析并规范化：任意串直达 ip varchar(45) 会让尽力而为的登录审计行静默丢失。
 func clientIP(ctx context.Context) string {
 	r, ok := khttp.RequestFromServerContext(ctx)
 	if !ok || r == nil {
 		return ""
 	}
-	return resolveClientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
+	return clientip.Default().ClientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
 }
 
-// resolveClientIP 是 clientIP 的纯判定部分（remoteAddr 为 host:port 或裸 host）。
+// resolveClientIP 未配置可信代理时的判定（remoteAddr 为 host:port 或裸 host）。
 func resolveClientIP(remoteAddr string, forwardedFor []string) string {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		host = remoteAddr
-	}
-	peer := parseIP(host)
-	if p := net.ParseIP(peer); p != nil && (p.IsLoopback() || p.IsPrivate()) {
-		// 多个 XFF 头按出现顺序拼接，最右段恒为最近一跳代理追加。
-		hops := strings.Split(strings.Join(forwardedFor, ","), ",")
-		if ip := parseIP(hops[len(hops)-1]); ip != "" {
-			return ip
-		}
-	}
-	return peer
+	return clientip.Legacy(remoteAddr, forwardedFor)
 }
 
 // parseIP 解析并规范化 IP 字面量（去空白；兼容 "[v6]" 方括号形态）；非法

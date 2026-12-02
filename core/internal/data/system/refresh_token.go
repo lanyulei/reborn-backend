@@ -123,6 +123,9 @@ func (r *refreshTokenRepo) Save(ctx context.Context, token *biz.RefreshToken) er
 // 已过期的行（含过期墓碑），长期只刷新不登录的会话也不会无界累积。
 func (r *refreshTokenRepo) Rotate(ctx context.Context, oldHash string, next *biz.RefreshToken) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		if err := lockUserSessions(ctx, tx, next.UserID, false); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx,
 			"UPDATE system_refresh_token SET rotated_at = $2 WHERE token_hash = $1 AND rotated_at IS NULL",
 			oldHash, next.CreateTime)
@@ -140,22 +143,57 @@ func (r *refreshTokenRepo) Rotate(ctx context.Context, oldHash string, next *biz
 	})
 }
 
-// DeleteByFamily implements biz.RefreshTokenWriter：删除整族令牌（含墓碑）；
-// 幂等。family_id 为 NULL 的行族即自身 id，故同时匹配 id。
-func (r *refreshTokenRepo) DeleteByFamily(ctx context.Context, familyID string) error {
-	if _, err := r.data.Pool.Exec(ctx,
-		"DELETE FROM system_refresh_token WHERE family_id = $1 OR id = $1", familyID); err != nil {
-		return fmt.Errorf("delete refresh tokens by family: %w", err)
+// lockUserSessions 串行化「轮换」与「吊销」：轮换取共享锁（同一用户的多个会话可以同时轮换），吊销取排它锁。
+//
+// 没有这把锁时，吊销的 DELETE 与一次进行中的轮换并发：DELETE 的快照里没有轮换事务刚插入、尚未提交的
+// 新令牌，它等旧行的行锁释放后只删掉旧行，新令牌活了下来并能继续续期——「吊销全部会话」「重置口令」
+// 之后那个会话仍然有效。事务级 advisory lock，事务结束自动释放；须在碰令牌行之前取。
+func lockUserSessions(ctx context.Context, tx pgx.Tx, userID string, exclusive bool) error {
+	fn := "pg_advisory_xact_lock_shared"
+	if exclusive {
+		fn = "pg_advisory_xact_lock"
+	}
+	if _, err := tx.Exec(ctx, "SELECT "+fn+"(hashtextextended('system:refresh-token:' || $1::text, 0))", userID); err != nil {
+		return fmt.Errorf("lock user sessions: %w", err)
 	}
 	return nil
 }
 
+// DeleteByFamily implements biz.RefreshTokenWriter：删除整族令牌（含墓碑）；
+// 幂等。family_id 为 NULL 的行族即自身 id，故同时匹配 id。与进行中的轮换串行（见 lockUserSessions）。
+func (r *refreshTokenRepo) DeleteByFamily(ctx context.Context, familyID string) error {
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		var userID string
+		err := tx.QueryRow(ctx,
+			"SELECT user_id::text FROM system_refresh_token WHERE family_id = $1 OR id = $1 LIMIT 1", familyID).Scan(&userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("find refresh token family: %w", err)
+		}
+		if err := lockUserSessions(ctx, tx, userID, true); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			"DELETE FROM system_refresh_token WHERE family_id = $1 OR id = $1", familyID); err != nil {
+			return fmt.Errorf("delete refresh tokens by family: %w", err)
+		}
+		return nil
+	})
+}
+
 // DeleteByUser implements biz.RefreshTokenWriter：删除该用户全部刷新令牌（含墓碑）；幂等，
-// 删除 0 行不是错误。
+// 删除 0 行不是错误。与进行中的轮换串行（见 lockUserSessions）。
 func (r *refreshTokenRepo) DeleteByUser(ctx context.Context, userID string) error {
-	if _, err := r.data.Pool.Exec(ctx,
-		"DELETE FROM system_refresh_token WHERE user_id = $1", userID); err != nil {
-		return fmt.Errorf("delete refresh tokens by user: %w", err)
-	}
-	return nil
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		if err := lockUserSessions(ctx, tx, userID, true); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			"DELETE FROM system_refresh_token WHERE user_id = $1", userID); err != nil {
+			return fmt.Errorf("delete refresh tokens by user: %w", err)
+		}
+		return nil
+	})
 }

@@ -339,7 +339,7 @@ type monitorActionView struct{ s *MonitorSyncStore }
 func (s *MonitorSyncStore) Actions() biz.ActionRepo { return monitorActionView{s} }
 
 // Claim implements biz.ActionRepo.
-func (v monitorActionView) Claim(_ context.Context, limit int, lease time.Duration) ([]*biz.AlertAction, error) {
+func (v monitorActionView) Claim(_ context.Context, slow bool, limit int, lease time.Duration) ([]*biz.AlertAction, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
 	now := v.s.Now()
@@ -348,7 +348,7 @@ func (v monitorActionView) Claim(_ context.Context, limit int, lease time.Durati
 		if len(out) >= limit {
 			break
 		}
-		if a.Status != mc.ActionPending || a.NextTime.After(now) {
+		if a.Status != mc.ActionPending || a.NextTime.After(now) || (a.Kind == mc.ActionAISummary) != slow {
 			continue
 		}
 		// 同一事件的自动建单还没有结论时，不领取它的「工单追加恢复记录」（与仓储同一口径）。

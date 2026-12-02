@@ -26,7 +26,7 @@ func (s *CmdbScopeService) ListRoleScopes(ctx context.Context, _ *v1.ListRoleSco
 	for i, id := range ids {
 		item := &v1.RoleScope{RoleId: id, RoleName: names[i], RoleCode: codes[i], ModelCodes: []string{}, Envs: []string{}}
 		if rs, ok := scopes[id]; ok {
-			item.ModelCodes, item.Envs = rs.ModelCodes, rs.Envs
+			item.ModelCodes, item.Envs, item.Configured = rs.ModelCodes, rs.Envs, true
 		}
 		resp.Items = append(resp.Items, item)
 	}
@@ -39,11 +39,17 @@ func (s *CmdbScopeService) SetRoleScope(ctx context.Context, req *v1.SetRoleScop
 	if err != nil {
 		return nil, err
 	}
+	if req.GetRemove() {
+		if err := s.uc.RemoveRoleScope(ctx, req.GetRoleId()); err != nil {
+			return nil, err
+		}
+		return &v1.SetRoleScopeResponse{Scope: &v1.RoleScope{RoleId: req.GetRoleId(), ModelCodes: []string{}, Envs: []string{}}}, nil
+	}
 	rs, err := s.uc.SetRoleScope(ctx, actor, req.GetRoleId(), req.GetModelCodes(), req.GetEnvs())
 	if err != nil {
 		return nil, err
 	}
-	return &v1.SetRoleScopeResponse{Scope: &v1.RoleScope{RoleId: rs.RoleID, ModelCodes: rs.ModelCodes, Envs: rs.Envs}}, nil
+	return &v1.SetRoleScopeResponse{Scope: &v1.RoleScope{RoleId: rs.RoleID, ModelCodes: rs.ModelCodes, Envs: rs.Envs, Configured: true}}, nil
 }
 
 // GetMyScope implements proto CmdbScopeService/GetMyScope.

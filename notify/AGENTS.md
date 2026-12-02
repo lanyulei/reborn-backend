@@ -262,6 +262,16 @@ type ruleCache[T any] struct{ v T }
 14. 封装规范逐项自查（第 4 节）：最小导出面、内部状态无泄漏、泛型与接口取舍符合约束。
 15. 多实例部署逐项自查（第 8 节）：无进程内跨实例状态、互斥用分布式锁/DB 原子约束、后台任务多副本安全、写路径幂等、变更说明含"多实例影响说明"。
 16. 复用与去重逐项自查（第 4.5 节）：新增代码未复制既有实现；不存在未标注 `// dup:` 豁免的第 2 份相同逻辑。
+17. 后台处理与并发的四个复发模式逐项自查（2026-12 全量审计里反复出现，每一条都出过真问题；对每个新加 / 改动的
+    循环、查询、写路径逐一回答，答案写进最终答复）：
+    - **分页只取前 N 条会不会轮不到后面的**：一轮只处理 `LIMIT N` 的循环，积压超过 N 时后面的条目是否永远排不上
+      （要么按游标 / 时间推进，要么 n>0 立即续跑，要么把已处理的标掉）。
+    - **游标 / 水位线在积压时怎么走**：按时间或 ID 推进的读取，一批里同一时刻的多条、处理失败的那条、跨批重复的那条
+      分别怎么处理；水位线是否只在成功落账后推进。
+    - **并发写是不是用事务外的快照在判定**：「先查后写」的唯一性 / 配额 / 状态机判定必须在同一事务里用行锁 /
+      唯一约束 / 条件 UPDATE 收口；两个实例同时跑这段代码得到的结果要与串行一致。
+    - **匿名或机器账号入口有没有限量**：登录、回调、Webhook 入口、Agent 工具调用这类不经人工的入口，
+      有没有并发闸 / 配额 / 范围约束（读工具只能读本次运行里出现过的对象），不能靠调用方自觉。
 
 ### 循环终止条件
 
@@ -350,7 +360,11 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 - 集成（`-tags=integration`，`TEST_DATABASE_SOURCE` 库名须含 `test`，会 TRUNCATE）：
   真实 PG 验证声明/围栏/回滚/聚合/门闩/重放/分区维护，以及端到端
   「事件 → router → sender → webhook 收到签名请求」与 1 万事件对账。
-- 与 core 的集成测试共用 `reborn_test`，两个模块的集成测试不要并行运行。
+- 夹具一律用 `kit/dbx/dbtest`：`DSN(t)` 取连接串（未设置跳过、库名不含 test 失败，不要再各写一遍护栏）；
+  会清到迁移预置数据（通知模板 / 路由、系统账号 / 角色 / 权限、内置流程 / 工单模板、CMDB 内置模型、监控根分组 /
+  日历、作业策略 / 高危规则）的夹具在 TRUNCATE 之前调用 `Keep(t, pool, 表…)`，用例结束时整表放回——各包、各模块的
+  集成测试之间由此没有顺序依赖，可以任意交错。只读（不清表）的用例不要进会清表的夹具，`scripts/integration-test.sh`
+  把它们直接并行跑在模板库上。
 
 ### 13.6 共享库 kit（backend/kit）
 
@@ -358,6 +372,27 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 - 分层边界随包走：`kit/dbx`（含 pgx）仅 data 层；`kit/httpx` 仅 server/cmd；`idgen`/`paging`/`notifycontract` biz 可用（depguard 强制）。
 - 与 core 对齐的任何契约（jsonb json 标签、状态/来源字面量、事件正则、`InsertEventSQL`/`DedupGateSQL`）只改 `kit/notifycontract`，禁止在本模块复制字面量；biz 侧用类型别名/常量再导出保持包内名称不变。
 - `SilenceWindow` 以契约结构为底层类型（非别名）以挂 `Contains` 方法，json 标签随契约。
+- 后台处理与入口限量的公共构件（2026-12 起，biz 可用）：
+  - `kit/workq.Runner`：租约批处理（一条语句 SKIP LOCKED 领取并推后下次可领取时间 → 逐条处理 → 围栏落账）。
+    领取次数超限不执行直接放弃、永久失败放弃、暂时失败退避重试、落账失败按一次失败处理、停机不计尝试并放回、
+    同批续租、并发批内处理、处理器 panic 兜住——这些规则只在这里写一份。各域只提供 `Store`（Claim / Done /
+    Drop / Retry，可选 Renew / Release）与「处理一条」的 `Handler`，策略以 `Policy` 给出。
+  - `kit/workq.Drain`：逐行事务处理（事务内行锁领取一行、处理、同事务提交；失败回滚后用 `RecordFailure`
+    独立记一次失败；连续失败收手）。给「处理 = 几条写入」的发件箱用；含外部调用的用 Runner。
+  - `kit/workq.Rotation`：「看一批、下一轮接着看、看到头从头来」的轮转游标（全量巡检用，不再只取最早 N 条）。
+  - `kit/workq.Walk`：水位线读取（按键严格升序分页；只在处理成功后越过；失败停在那条之前；读满页数报积压）。
+    回看 / 去重由调用方按需在水位线之前一段距离重读并自行去重。
+  - `kit/throttle.Window` / `Gate`：按来源键的固定窗口计数（请求数 + 失败数）与并发闸。匿名与机器入口
+    （登录、分享链接、开放接口、Web 终端票据、回调）一律接上，不自己写限速器。
+  - `kit/dbx.LeaseQueue`（仅 data 层）：租约队列表的领取 / 续租 / 落账 / 重试 SQL 与围栏只写一份；新的队列表按
+    `status / attempts / next_time / last_error / done_time` 建列（部分索引 `(next_time) WHERE status = 待处理`），
+    仓储只写 RETURNING 的列与 Scan。列名不同的表用 `ErrorCol / DoneCol / TouchCol` 映射，不要再手写这四条语句。
+  - `kit/eventbus`（信封 / 主题 / 门闩 SQL，biz 可用）、`kit/eventbus/natsbus`（NATS 连接、发布、订阅、死信；data / worker 层）、
+    `kit/eventbus/pgoutbox`（发件箱 relay；data / worker 层）、`kit/eventbus/events`（各主题的载荷结构，两端引用）：
+    跨服务的「发生了什么」走总线，不再加「表 + 对方轮询」。规矩：发布只在业务事务里写发件箱（`PublishTx` / `OutboxInsertSQL`），
+    每服务一张发件箱表（core 的按命名护栏叫 `system_event_outbox`）、一条 relay；消费处理器在业务事务里先过 `Consume` 门闩再写业务，重复投递按成功返回；不可能成功的
+    返回 `ErrDrop` 进死信；有先后关系的主题订阅时 `Ordered: true`；消费者随所属域的循环分组登记（`SERVER_LOOPS`）；
+    命令类工作队列（要租约 / 围栏 / 按条件领取）不上总线。每个服务一个 NATS 用户，发布权限限定自己的主题前缀。
 
 ### 13.7 停机与落账
 
@@ -431,3 +466,33 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
   （macOS 上是降级的采样隔离）；端到端测试覆盖「未加载 / 停用 / 崩溃后恢复 / 不合规输出」四种情形；
   回归确认内置实现的既有测试未改且通过。
 - 评审时逐项确认 14.1 的「禁止」与 14.2 的「缺省关闭」。
+
+## 15. core 代码结构约束（2026-12 整理后生效；由 `core/internal/arch_test.go` 把关）
+
+- 单个手写源文件不超过 1200 行（生成的 .pb.go / wire_gen 不算）。超过的按功能块拆到同包的别的文件（纯移动，
+  不改逻辑），不要调高上限。
+- `internal/biz/<域>` 之间不得互相 import；只有 `notify`、`file` 这两个基础设施性质的域可以被任何域直接依赖，
+  既有的 `agent → assistant`、`ticket → workflow` 在白名单里（只减不增）。新的跨域需求走顶层 `internal/biz`
+  （组合根）的窄接口 + 适配器。
+- 组合根的适配器按「消费域_adapters_提供域.go」分文件（如 `incident_adapters_cmdb.go`）；适配器只做类型与
+  签名的对接，不写业务规则。提供方用例能直接满足窄接口时用 `wire.Bind`，不写适配器。
+- 构造函数的参数超过六个就改收依赖结构体（`Deps` / `XxxDeps`），wire 用 `wire.Struct(new(Deps), "*")` 填充；
+  必填项用 `internal/pkg/deps.Require` 在启动时校验（工单域是样板），可选能力的字段 nil = 功能关闭。
+- 后台循环按域分组（`internal/worker/groups.go`），新加的循环挂到所属域的 `XxxLoops`，不要另起分组；
+  进程以 `server.roles` / `server.loops` 决定跑哪些。
+- 「流程结束后业务侧要做什么」只有两种写法：表单驱动的动作登记为工单的 `ActionHandler`（`biz.NewTicketActionHandlers`），
+  已经准备好、只等放行的操作用流程监听器 `OnInstanceFinished` 并按引擎给出的 `Instance.Approval` 判定
+  （`ApprovalEvidence.Reviewed`，规则只在 workflow 域）。不要再各自查审批证据或各自实现动作队列。
+- 新加一个「出队处理」的循环（表里有待处理状态、循环领取执行）时，把它的队列加进
+  `core/internal/data/backlog_stats.go` 的积压查询（指标 `core_loop_backlog{loop}`，loop 名与循环名一致），
+  并给待处理状态建部分索引；`TestIntegration_LoopBacklogs` 会核对清单里的每个队列都查得出来。
+- 整体结构与各域边界的说明在 `backend/docs/architecture.md`；改了域的职责、跨域依赖或循环分组时同步更新。
+- 新的出队循环一律用 `kit/workq.Runner`（租约批处理）或 `kit/workq.Drain`（逐行事务），不要再手写领取 /
+  重试 / 放弃 / 放回；按位置扫表的用 `Rotation`（轮转）或 `Walk`（水位线）；匿名 / 机器入口的限量用
+  `kit/throttle`。评审清单第 17 条的四个复发模式，用这些构件就是答案。
+- 新的跨服务链路一律上事件总线（`kit/eventbus`）：主题与载荷先定在 `kit/eventbus/events`，发布方在业务事务里写
+  发件箱，消费者在 `worker/<域>.go` 里随分组登记并在业务事务里过门闩。不要再新建「对方轮询的表」。
+- AI 域（`biz/agent`、`biz/assistant`）的对抗性回归在 `adversarial_test.go`：模型读到的文字里夹带指令时，
+  故障域工具的 id 恒为当前故障、写工具只认结构化来源里的对象、注入的放行 / 自动执行 / 发布参数被剥掉、范围外的
+  写工具一律拒绝、交互式写工具没有确认不执行、目录外工具不执行、403 如实记为无权限、工具输出只是数据。
+  改提示词、工具目录或裁决规则时这些用例必须过；新加一类工具先补对应的注入场景。

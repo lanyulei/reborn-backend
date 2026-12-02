@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/lanyulei/reborn/backend/kit/jobcontract"
+
 	topbiz "github.com/lanyulei/reborn/backend/core/internal/biz"
 	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
@@ -60,8 +62,19 @@ func TestIntegration_SuperAdminRuleAndBuiltinMarker(t *testing.T) {
 
 	// 真实发起：审批落在超管的待办里，同意后结束。夹具的运行时没有接系统管理员查询，这里按组合根另建一个。
 	instRepo := NewInstanceRepo(e.d)
-	rt := biz.NewRuntimeUsecase(e.defs, instRepo, instRepo, instRepo, e.dir, usersAdapter{e.dir}, e.cfg, biz.NewCalendarUsecase(e.cfg),
-		basedata.NewTxManager(e.d), biznotify.NewNotificationUsecase(datanotify.NewEventRepo(e.d), nil), nil, nil, nil, admins)
+	rt := biz.NewRuntimeUsecase(biz.RuntimeDeps{
+		Defs:     e.defs,
+		Store:    instRepo,
+		Reader:   instRepo,
+		Lookup:   instRepo,
+		Dir:      e.dir,
+		Users:    usersAdapter{e.dir},
+		Proxies:  e.cfg,
+		Calendar: biz.NewCalendarUsecase(e.cfg),
+		Txs:      basedata.NewTxManager(e.d),
+		Notify:   biznotify.NewNotificationUsecase(datanotify.NewEventRepo(e.d), nil),
+		Admins:   admins,
+	})
 	in, err := rt.Start(ctx, biz.StartParams{DefinitionKey: "admin_approval", Title: "开通账号", Initiator: uInit})
 	if err != nil {
 		t.Fatalf("Start(admin_approval) error = %v", err)
@@ -103,8 +116,7 @@ func TestIntegration_JobApprovalNeedsAHumanApproval(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	txs := basedata.NewTxManager(e.d)
-	evidence := topbiz.NewJobApprovalEvidence(NewInstanceRepo(e.d))
-	approvals := topbiz.NewJobApprovals(e.rt, e.defs, evidence)
+	approvals := topbiz.NewJobApprovals(e.rt, e.defs)
 	e.publish("job_skip", line(`{"id":"approve","type":"userTask","name":"审批","assignee":{"rules":[{"kind":"user","userIds":["`+uGone+`"]}],"onEmpty":"skip"}}`))
 	e.publish("job_auto", line())
 	e.publish("job_review", line(task("approve", uBoss)))
@@ -140,16 +152,21 @@ func TestIntegration_JobApprovalNeedsAHumanApproval(t *testing.T) {
 	}
 	e.approveTodo(uBoss)
 
-	// 流程结束时作业侧落结果走的同一口径。
+	// 流程结束时作业侧落结果走的同一口径：审批证据由引擎按业务对象统计（这里用引擎对外的同一查询补读），
+	// 作业侧只按结论落账。
 	rec := &approvalRecorder{}
-	syncer := bizjob.NewApprovalSyncer(rec, evidence)
+	syncer := bizjob.NewApprovalSyncer(rec)
 	for _, c := range []struct {
 		id, submitter string
 	}{
 		{"exec-skip", uInit}, {"exec-auto", uInit}, {"exec-others", uInit}, {"exec-self", uBoss},
 	} {
+		ev, err := e.rt.ApprovalEvidenceFor(ctx, jobcontract.ApprovalBusinessType, c.id, c.submitter)
+		if err != nil {
+			t.Fatalf("ApprovalEvidenceFor(%s) error = %v", c.id, err)
+		}
 		if err := txs.WithinTx(ctx, func(tx txrun.Tx) error {
-			return syncer.Resolve(ctx, tx, c.id, true, c.submitter, "")
+			return syncer.Resolve(ctx, tx, c.id, true, ev.Reviewed(false), "")
 		}); err != nil {
 			t.Fatalf("Resolve(%s) error = %v", c.id, err)
 		}

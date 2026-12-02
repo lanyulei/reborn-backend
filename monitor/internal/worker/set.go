@@ -9,6 +9,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/eventbus/natsbus"
+	"github.com/lanyulei/reborn/backend/kit/eventbus/pgoutbox"
+
 	"github.com/lanyulei/reborn/backend/kit/loop"
 	"github.com/lanyulei/reborn/backend/kit/monitorcontract"
 	"github.com/lanyulei/reborn/backend/monitor/internal/biz"
@@ -19,7 +22,7 @@ import (
 )
 
 // ProviderSet is worker providers.
-var ProviderSet = wire.NewSet(NewUsecases, NewSet)
+var ProviderSet = wire.NewSet(NewUsecases, NewSet, wire.Struct(new(BusRelay), "*"))
 
 // Set 全部后台循环，按角色分组；server.NewServers 据此门控。
 type Set struct {
@@ -105,7 +108,7 @@ func NewUsecases(cache *biz.ConfigCache, inhibits *biz.InhibitCache, stats *biz.
 
 // NewSet 构造循环并把 conf 参数（未设置或 ≤0 取缺省值）注入各用例。
 // 属主令牌 = 实例 ID（主机名 + 启动时的随机串）+ 循环序号：进程重启后令牌必不相同，旧进程的写回被围栏拒绝。
-func NewSet(c *conf.Engine, info biz.InstanceInfo, uc *Usecases, locker loop.Locker, rec loop.Recorder, logger *slog.Logger) *Set {
+func NewSet(c *conf.Engine, info biz.InstanceInfo, uc *Usecases, locker loop.Locker, bus BusRelay, rec loop.Recorder, logger *slog.Logger) (*Set, error) {
 	cache, planner, evaluator, maintenance := uc.Cache, uc.Planner, uc.Evaluator, uc.Maintenance
 	pc, ec, mc, rc := c.GetPlanner(), c.GetEvaluator(), c.GetMaintenance(), c.GetRecorder()
 	queryTimeoutMax := dur(ec.GetQueryTimeoutMax(), defaultQueryTimeoutMax)
@@ -199,5 +202,29 @@ func NewSet(c *conf.Engine, info biz.InstanceInfo, uc *Usecases, locker loop.Loc
 	// 事件指令不选主：每个评估器实例一条循环，指令行以 SKIP LOCKED 互斥。
 	s.Evaluators = append(s.Evaluators, loop.New("command", dur(ec.GetCommandInterval(), defaultCommandInterval), logger, rec,
 		uc.Commands.RunOnce))
-	return s
+	// 事件总线 relay：自监控事件表 → NATS。选主单实例执行：同一对象的「不可用」「已恢复」按入箱顺序发出。
+	if bus.Bus != nil {
+		relay, err := pgoutbox.NewRelay("event-relay", bus.Outbox, bus.Bus, logger)
+		if err != nil {
+			return nil, err
+		}
+		relayLeader := loop.NewLeader(lockEventRelay, locker, logger)
+		s.Planner = append(s.Planner, loop.New("event-relay", busRelayInterval, logger, rec, func(ctx context.Context) (int, error) {
+			return relayLeader.Run(ctx, relay)
+		}))
+	}
+	return s, nil
 }
+
+// BusRelay 事件总线的 relay 依赖（未接入总线时 Bus 为 nil）。
+type BusRelay struct {
+	Bus    *natsbus.Bus
+	Outbox *pgoutbox.Store
+}
+
+const (
+	// lockEventRelay relay 的选主锁键。
+	lockEventRelay = "monitor:event-relay"
+	// busRelayInterval relay 的轮询周期：有积压时连续发布。
+	busRelayInterval = time.Second
+)

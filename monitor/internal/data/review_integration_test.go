@@ -107,7 +107,7 @@ func TestRearmOnlyRevivesDroppedRows(t *testing.T) {
 	g.evalDue()
 	a := e.oneAlert(ruleID)
 	first := e.outboxRow(a.ID, monitorcontract.NotifyKindFiring, 1)
-	rounds, tasks := NewRoundRepo(e.d), NewTaskRepo(e.d)
+	rounds, tasks := NewRoundRepo(e.d, nil), NewTaskRepo(e.d)
 	rearm := func() {
 		t.Helper()
 		task := claimAfter(t, e, tasks, "rearm-"+e.id()[30:])

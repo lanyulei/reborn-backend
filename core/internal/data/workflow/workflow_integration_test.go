@@ -5,12 +5,13 @@ package data
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
@@ -23,7 +24,6 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 
 	"github.com/go-kratos/kratos/v3/errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // 固定的测试主体。
@@ -90,21 +90,15 @@ type env struct {
 
 func newEnv(t testing.TB) *env {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	if cfg, err := pgxpool.ParseConfig(dsn); err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	} else if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"（集成测试会 TRUNCATE 业务表）", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := basedata.NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
 	}
 	t.Cleanup(cleanup)
 	ctx := context.Background()
+	// 预置的系统账号 / 权限与内置流程 / 工单模板在用例结束时放回去。
+	dbtest.Keep(t, d.Pool, `"system_user"`, "system_role", "system_permission", "system_user_role", "system_grant", "workflow_definition", "workflow_definition_version", "ticket_category", "ticket_template")
 	if _, err := d.Pool.Exec(ctx, `TRUNCATE TABLE workflow_job, workflow_delegation, workflow_webhook, workflow_client, workflow_history, workflow_task_assignee, workflow_task, workflow_token,
 		workflow_instance, workflow_definition_version, workflow_definition, notify_event, notify_dedup,
 		system_permission, system_grant, system_refresh_token, system_user_role, system_role,
@@ -139,8 +133,19 @@ func newEnv(t testing.TB) *env {
 	defs := biz.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, cfg, nil)
 	listener := &listenerStub{}
 	txs := basedata.NewTxManager(d)
-	rt := biz.NewRuntimeUsecase(defs, instRepo, instRepo, instRepo, dir, usersAdapter{dir}, cfg, biz.NewCalendarUsecase(cfg), txs,
-		biznotify.NewNotificationUsecase(datanotify.NewEventRepo(d), nil), biz.Listeners{"ticket": listener}, nil, nil, nil)
+	rt := biz.NewRuntimeUsecase(biz.RuntimeDeps{
+		Defs:      defs,
+		Store:     instRepo,
+		Reader:    instRepo,
+		Lookup:    instRepo,
+		Dir:       dir,
+		Users:     usersAdapter{dir},
+		Proxies:   cfg,
+		Calendar:  biz.NewCalendarUsecase(cfg),
+		Txs:       txs,
+		Notify:    biznotify.NewNotificationUsecase(datanotify.NewEventRepo(d), nil),
+		Listeners: biz.Listeners{"ticket": listener},
+	})
 	return &env{t: t, d: d, defs: defs, rt: rt, listener: listener, cfg: cfg, jobs: NewJobRepo(d), dir: dir}
 }
 
@@ -544,7 +549,7 @@ func TestIntegration_IdempotencyAndPoolUsage(t *testing.T) {
 	}
 
 	// 连接池只有 3 条连接：24 条并发命令各自只占用事务那一条连接，全部能完成。
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
+	dsn := dbtest.DSN(t)
 	small, cleanup, err := basedata.NewData(&conf.Data{Database: &kitconf.Database{Source: dsn, MaxConns: 3}})
 	if err != nil {
 		t.Fatalf("NewData(small pool) error = %v", err)
@@ -556,9 +561,18 @@ func TestIntegration_IdempotencyAndPoolUsage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConfigRepo(small pool) error = %v", err)
 	}
-	rt := biz.NewRuntimeUsecase(biz.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, cfg, nil), instRepo, instRepo, instRepo, dir,
-		usersAdapter{dir}, cfg, biz.NewCalendarUsecase(cfg), basedata.NewTxManager(small),
-		biznotify.NewNotificationUsecase(datanotify.NewEventRepo(small), nil), nil, nil, nil, nil)
+	rt := biz.NewRuntimeUsecase(biz.RuntimeDeps{
+		Defs:     biz.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, cfg, nil),
+		Store:    instRepo,
+		Reader:   instRepo,
+		Lookup:   instRepo,
+		Dir:      dir,
+		Users:    usersAdapter{dir},
+		Proxies:  cfg,
+		Calendar: biz.NewCalendarUsecase(cfg),
+		Txs:      basedata.NewTxManager(small),
+		Notify:   biznotify.NewNotificationUsecase(datanotify.NewEventRepo(small), nil),
+	})
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup

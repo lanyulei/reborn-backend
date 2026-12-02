@@ -125,14 +125,14 @@ type scopedMemRelationRepo struct {
 	*memRelationRepo
 }
 
-func (r *scopedMemRelationRepo) CountByCIIn(_ context.Context, _ string, modelCodes, envs []string) (map[RelationKey]int64, error) {
-	r.gotCountModels, r.gotCountEnvs = modelCodes, envs
+func (r *scopedMemRelationRepo) CountByCIIn(_ context.Context, _ string, peers ScopeFilter) (map[RelationKey]int64, error) {
+	r.gotCountModels, r.gotCountEnvs = peers.ModelCodes, peers.Envs
 	return r.rels, nil
 }
 
-func (r *scopedMemRelationRepo) NeighborsIn(_ context.Context, ciID, _ string, _, _ int32, modelCodes, envs []string) ([]*TopologyNode, []*TopologyEdge, bool, error) {
-	r.gotNodesModels, r.gotNodesEnvs = modelCodes, envs
-	return r.expand(ciID, modelCodes, envs)
+func (r *scopedMemRelationRepo) NeighborsIn(_ context.Context, ciID, _ string, _, _ int32, peers ScopeFilter) ([]*TopologyNode, []*TopologyEdge, bool, error) {
+	r.gotNodesModels, r.gotNodesEnvs = peers.ModelCodes, peers.Envs
+	return r.expand(ciID, peers.ModelCodes, peers.Envs)
 }
 
 func (r *memRelationRepo) scopedRepo() RelationRepo {
@@ -374,7 +374,15 @@ func (f *ciFixture) usecase() *CIUsecase {
 		"host": {Code: "host", Status: ModelStatusEnabled}, "app": {Code: "app", Status: ModelStatusEnabled}, "switch": {Code: "switch", Status: ModelStatusEnabled},
 	}}
 	relationUC := NewRelationUsecase(f.repoTypes, f.cis, f.rels.scopedRepo(), f.fields)
-	return NewCIUsecase(models, f.fields, f.types, f.cis, f.rels.scopedRepo(), &memHistoryRepo{store: f.cis}, relationUC, nil)
+	return NewCIUsecase(CIDeps{
+		Models:     models,
+		Fields:     f.fields,
+		RelTypes:   f.types,
+		Cis:        f.cis,
+		Relations:  f.rels.scopedRepo(),
+		History:    &memHistoryRepo{store: f.cis},
+		RelationUC: relationUC,
+	})
 }
 
 // seedHost 一台同步托管的 prod 主机（采集源存活）。

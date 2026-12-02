@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
+	"github.com/go-kratos/kratos/v3/transport"
 	"google.golang.org/genproto/googleapis/api/httpbody"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -37,7 +39,7 @@ func (s *CmdbCIService) ImportCIs(ctx context.Context, req *v1.ImportCIsRequest)
 		return nil, biz.ErrScopeForbidden
 	}
 	for _, r := range req.GetRows() {
-		if r.Env != nil && !scope.AllowsEnv(r.GetEnv()) {
+		if r.Env != nil && !scope.Allows(req.GetModelCode(), r.GetEnv()) {
 			return nil, biz.ErrScopeForbidden
 		}
 	}
@@ -88,9 +90,23 @@ func (s *CmdbCIService) ExportCIs(ctx context.Context, req *v1.ExportCIsRequest)
 	if !narrowByScope(scope, &filter) {
 		return nil, biz.ErrScopeForbidden
 	}
-	items, fields, err := s.uc.Export(ctx, filter)
+	// 与列表同一口径：按「关联到某资源」筛选时目标资源须在范围内。
+	if ok, err := s.guard.relTargetVisible(ctx, s.uc.GetByID, filter.RelTargetID); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, biz.ErrScopeForbidden
+	}
+	items, fields, truncated, err := s.uc.Export(ctx, filter)
 	if err != nil {
 		return nil, err
+	}
+	if truncated {
+		// 结果超过导出上限、只给了前一部分：在响应头里标出来（客户端据此提示「请缩小筛选范围分批导出」），
+		// 并记一条日志——此前是不声不响地截断，拿到文件的人以为那就是全部。
+		if tr, ok := transport.FromServerContext(ctx); ok {
+			tr.ReplyHeader().Set("X-Export-Truncated", strconv.Itoa(biz.ExportMaxRows))
+		}
+		slog.WarnContext(ctx, "cmdb export truncated", "model_code", filter.ModelCode, "limit", biz.ExportMaxRows)
 	}
 	format := req.GetFormat()
 	if format == "" {
@@ -359,7 +375,7 @@ func (s *CmdbCIService) SearchCIs(ctx context.Context, req *v1.SearchCIsRequest)
 	if !visible {
 		return resp, nil
 	}
-	hits, err := s.uc.Search(ctx, biz.SearchFilter{Query: req.GetQ(), ModelCodes: narrow.ModelCodes, Envs: narrow.Envs, Limit: req.GetLimit()})
+	hits, err := s.uc.Search(ctx, biz.SearchFilter{Query: req.GetQ(), ModelCodes: narrow.ModelCodes, Envs: narrow.Envs, Grants: narrow.Grants, Limit: req.GetLimit()})
 	if err != nil {
 		return nil, err
 	}
@@ -387,6 +403,12 @@ func (s *CmdbCIService) ListCIs(ctx context.Context, req *v1.ListCIsRequest) (*v
 	visible, err := s.guard.narrowFilter(ctx, &filter)
 	if err != nil {
 		return nil, err
+	}
+	// 「关联到某资源」的筛选：目标资源本身须在范围内（见 relTargetVisible）。
+	if visible {
+		if visible, err = s.guard.relTargetVisible(ctx, s.uc.GetByID, filter.RelTargetID); err != nil {
+			return nil, err
+		}
 	}
 	if !visible {
 		return &v1.ListCIsResponse{Items: []*v1.CmdbCI{}}, nil
@@ -771,7 +793,7 @@ func (s *CmdbCIService) ListHistory(ctx context.Context, req *v1.ListHistoryRequ
 		return resp, nil
 	}
 	filter := biz.HistoryFilter{
-		ModelCodes: narrow.ModelCodes, Envs: narrow.Envs, ModelCode: req.GetModelCode(), Action: req.GetAction(),
+		ModelCodes: narrow.ModelCodes, Envs: narrow.Envs, Grants: narrow.Grants, ModelCode: req.GetModelCode(), Action: req.GetAction(),
 		Operator: req.GetOperator(), Keyword: req.GetKeyword(),
 	}
 	if req.From != nil {

@@ -327,12 +327,45 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 	events := biznotify.NewNotificationUsecase(in.store, nil)
 	cis := h.sync.CIIndex()
 
-	sources := bizmonitor.ProvideDatasourceUsecase(ms.Datasources(), ms.Datasources(), ms.Datasources(),
-		&testfake.MonitorCipher{Enabled: true}, in.query, users, in.perms, cross)
-	ruleUC := bizmonitor.ProvideRuleUsecase(in.scopes, ms.Rules(), ms.Rules(), ms.Rules(), ms.Versions(), ms.Evals(), ms.Datasources(), users, org,
-		h.escalations, cross, cross, nil)
-	dispatch, err := bizmonitor.ProvideDispatchUsecase(txm, ms.Outbox(), ms.Outbox(), ms.Alerts(), ms.Rules(), ms.Subscriptions(),
-		in.scopes, users, org, org, events, testLogger(), nil, bizmonitor.NewDispatchExt(h.escalations, h.escalations, cis, cross, cross))
+	sources := bizmonitor.NewDatasourceUsecase(bizmonitor.DatasourceDeps{
+		Reader:    ms.Datasources(),
+		Lookup:    ms.Datasources(),
+		Writer:    ms.Datasources(),
+		Cipher:    &testfake.MonitorCipher{Enabled: true},
+		Client:    in.query,
+		Dir:       users,
+		Perms:     in.perms,
+		WriteURLs: cross,
+	})
+	ruleUC := bizmonitor.NewRuleUsecase(bizmonitor.RuleDeps{
+		Scopes:      in.scopes,
+		Reader:      ms.Rules(),
+		Lookup:      ms.Rules(),
+		Writer:      ms.Rules(),
+		Versions:    ms.Versions(),
+		Evals:       ms.Evals(),
+		Datasources: ms.Datasources(),
+		Dir:         users,
+		Schedules:   org,
+		Escalations: h.escalations,
+		Tickets:     cross,
+		Workflows:   cross,
+	})
+	dispatch, err := bizmonitor.NewDispatchUsecase(bizmonitor.DispatchDeps{
+		Txm:     txm,
+		Outbox:  ms.Outbox(),
+		Writer:  ms.Outbox(),
+		Alerts:  ms.Alerts(),
+		Rules:   ms.Rules(),
+		Subs:    ms.Subscriptions(),
+		Scopes:  in.scopes,
+		Dir:     users,
+		Leaders: org,
+		Duty:    org,
+		Events:  events,
+		Logger:  testLogger(),
+		Ext:     bizmonitor.NewDispatchExt(h.escalations, h.escalations, cis, cross, cross),
+	})
 	if err != nil {
 		panic(err) // 未给配置，不会失败
 	}
@@ -347,9 +380,41 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 	options := bizmonitor.NewRuleOptionUsecase(cross, cross, cross, h.envs, cross, nil)
 
 	decorator := bizmonitor.NewAlertDecorator(users, h.inhibits, cis, h.ops, h.ops)
-	detail := bizmonitor.NewAlertDetailUsecase(h.ops, h.ops, h.ops, cis, cross, cross, users, ms.Mutes(), h.inhibits)
-	alertUC := bizmonitor.ProvideAlertUsecase(in.scopes, ms.Alerts(), ms.Alerts(), ms.Logs(), ms.Rules(), ms.Mutes(), users, in.perms, decorator, detail)
-	actions := bizmonitor.NewAlertActionUsecase(alertUC, detail, txm, h.ops, h.ops, h.ops, h.ops, h.ops, cross, cross)
+	detail := bizmonitor.NewAlertDetailUsecase(bizmonitor.AlertDetailDeps{
+		Events:   h.ops,
+		Links:    h.ops,
+		Stats:    h.ops,
+		Cis:      cis,
+		Cmdb:     cross,
+		Tickets:  cross,
+		Dir:      users,
+		Mutes:    ms.Mutes(),
+		Inhibits: h.inhibits,
+	})
+	alertUC := bizmonitor.NewAlertUsecase(bizmonitor.AlertDeps{
+		Scopes:    in.scopes,
+		Alerts:    ms.Alerts(),
+		Stats:     ms.Alerts(),
+		Logs:      ms.Logs(),
+		Rules:     ms.Rules(),
+		Mutes:     ms.Mutes(),
+		Dir:       users,
+		Perms:     in.perms,
+		Decorator: decorator,
+		Detail:    detail,
+	})
+	actions := bizmonitor.NewAlertActionUsecase(bizmonitor.AlertActionDeps{
+		Alerts:  alertUC,
+		Detail:  detail,
+		Txm:     txm,
+		Refs:    h.ops,
+		Acks:    h.ops,
+		Cmds:    h.ops,
+		Events:  h.ops,
+		Links:   h.ops,
+		Tickets: cross,
+		Cmdb:    cross,
+	})
 	shiftCounts := bizmonitor.NewShiftCountUsecase(in.perms, topbiz.NewMonitorOncallAccess(in.authz), users, cross, ms.ShiftCounter())
 
 	stats := ms.Stats()
@@ -359,9 +424,27 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 		alert:      monitorservice.ProvideAlertService(alertUC, actions, shiftCounts),
 		dispatch:   dispatch,
 		p2: monitorservice.P2Services{
-			Escalation: monitorservice.NewEscalationService(bizmonitor.NewEscalationUsecase(in.scopes, h.escalations, h.escalations, h.escalations, cross, users, org)),
-			Inhibit: monitorservice.NewInhibitService(bizmonitor.ProvideInhibitUsecase(
-				in.scopes, h.inhibits, h.inhibits, h.inhibits, ms.Alerts(), ms.Rules(), ms.Rules(), ms.Mutes(), users, decorator)),
+			Escalation: monitorservice.NewEscalationService(bizmonitor.NewEscalationUsecase(bizmonitor.EscalationDeps{
+				Scopes:    in.scopes,
+				Reader:    h.escalations,
+				Writer:    h.escalations,
+				Usage:     h.escalations,
+				Groups:    cross,
+				Dir:       users,
+				Schedules: org,
+			})),
+			Inhibit: monitorservice.NewInhibitService(bizmonitor.NewInhibitUsecase(bizmonitor.InhibitDeps{
+				Scopes:     in.scopes,
+				Reader:     h.inhibits,
+				Writer:     h.inhibits,
+				Stats:      h.inhibits,
+				Alerts:     ms.Alerts(),
+				Rules:      ms.Rules(),
+				RuleLookup: ms.Rules(),
+				Mutes:      ms.Mutes(),
+				Dir:        users,
+				Decorator:  decorator,
+			})),
 			RecordRule: monitorservice.NewRecordRuleService(bizmonitor.NewRecordRuleUsecase(
 				in.scopes, h.inhibits.RecordRules(), h.inhibits.RecordRules(), monitorWriteTargets{sources: ms.Datasources()}, users)),
 			AlertView: monitorservice.NewAlertViewService(bizmonitor.NewAlertViewUsecase(in.scopes, h.views, h.views, users)),

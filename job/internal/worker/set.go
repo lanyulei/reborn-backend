@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/eventbus/natsbus"
+	"github.com/lanyulei/reborn/backend/kit/eventbus/pgoutbox"
+
 	"github.com/lanyulei/reborn/backend/job/internal/biz"
 	"github.com/lanyulei/reborn/backend/job/internal/conf"
 	"github.com/lanyulei/reborn/backend/kit/loop"
@@ -16,7 +19,7 @@ import (
 )
 
 // ProviderSet is worker providers.
-var ProviderSet = wire.NewSet(NewSet)
+var ProviderSet = wire.NewSet(NewSet, wire.Struct(new(BusRelay), "*"))
 
 // Set engine 角色的全部后台循环。
 type Set struct {
@@ -44,8 +47,8 @@ func dur(d *durationpb.Duration, def time.Duration) time.Duration {
 // 租约清扫不选主：单语句条件更新 + SKIP LOCKED，多实例并发执行结果一致，且任一实例存活即可
 // 及时判定失联。日志清理是成批删除，选主只为省重复劳动（语句同样幂等）。
 func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, housekeep *biz.HousekeepUsecase, locker loop.Locker,
-	rec loop.Recorder, logger *slog.Logger,
-) *Set {
+	bus BusRelay, rec loop.Recorder, logger *slog.Logger,
+) (*Set, error) {
 	runners.WithOptions(biz.RunnerOptions{Lease: c.GetLease().AsDuration()})
 	// log_retention：未设置取缺省，显式 0s = 永久保留。
 	retention := biz.DefaultLogRetention
@@ -56,10 +59,28 @@ func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, housekeep *biz.Housekeep
 	housekeep.WithOptions(biz.HousekeepOptions{LogRetention: retention, SweepGrace: runners.Lease()})
 
 	purgeLeader := loop.NewLeader(lockLogPurge, locker, logger)
-	return &Set{Engine: []*loop.Loop{
+	s := &Set{Engine: []*loop.Loop{
 		loop.New("lease-sweep", dur(c.GetSweepInterval(), defaultSweepInterval), logger, rec, housekeep.SweepLeases),
 		loop.New("log-purge", dur(c.GetLogPurgeInterval(), defaultLogPurgeInterval), logger, rec, func(ctx context.Context) (int, error) {
 			return purgeLeader.Run(ctx, housekeep.PurgeLogs)
 		}),
 	}}
+	// 事件总线 relay：发件箱 → NATS（接入总线时才有；多实例安全，不选主）。
+	if bus.Bus != nil && bus.Outbox != nil {
+		relay, err := pgoutbox.NewRelay("event-relay", bus.Outbox, bus.Bus, logger)
+		if err != nil {
+			return nil, err
+		}
+		s.Engine = append(s.Engine, loop.New("event-relay", busRelayInterval, logger, rec, relay))
+	}
+	return s, nil
 }
+
+// BusRelay 事件总线的 relay 依赖（未接入总线时两者为 nil）。
+type BusRelay struct {
+	Bus    *natsbus.Bus
+	Outbox *pgoutbox.Store
+}
+
+// busRelayInterval relay 的轮询周期：有积压时连续发布。
+const busRelayInterval = time.Second

@@ -473,8 +473,17 @@ func TestRule_ImportOverwriteRechecksTargetGroup(t *testing.T) {
 			t.Errorf("move rule: %v", err)
 		}
 	}
-	rules := biz.NewRuleUsecase(e.scopes, hookedRules{RuleReader: e.store.Rules(), hook: hook}, e.store.Rules(), e.store.Rules(),
-		e.store.Versions(), e.store.Evals(), e.store.Datasources(), e.org, e.org)
+	rules := biz.NewRuleUsecase(biz.RuleDeps{
+		Scopes:      e.scopes,
+		Reader:      hookedRules{RuleReader: e.store.Rules(), hook: hook},
+		Lookup:      e.store.Rules(),
+		Writer:      e.store.Rules(),
+		Versions:    e.store.Versions(),
+		Evals:       e.store.Evals(),
+		Datasources: e.store.Datasources(),
+		Dir:         e.org,
+		Schedules:   e.org,
+	})
 	opts := biz.ImportOptions{
 		Content: "groups:\n- name: g\n  rules:\n  - alert: existing\n    expr: up == 1\n    labels: {severity: critical}\n",
 		GroupID: gHost, DatasourceScope: mc.DatasourceScopeAll, DefaultSeverity: mc.SeverityInfo,
@@ -1136,8 +1145,18 @@ func TestDispatch_SiteURL(t *testing.T) {
 	// 写错的配置在启动时就暴露。
 	e := newEnv(t)
 	for _, bad := range []string{"ops.example.com", "ftp://ops.example.com", "https://user:pw@ops.example.com", "https://ops.example.com/?x=1", "https://ops.example.com/#/", "https://"} {
-		if _, err := biz.NewDispatchUsecase(nil, e.store.Outbox(), e.store.Outbox(), e.store.Alerts(), e.store.Rules(), e.store.Subscriptions(),
-			e.scopes, e.org, e.org, e.org, nil, nil, &conf.Monitor{SiteUrl: bad}); err == nil {
+		if _, err := biz.NewDispatchUsecase(biz.DispatchDeps{
+			Outbox:  e.store.Outbox(),
+			Writer:  e.store.Outbox(),
+			Alerts:  e.store.Alerts(),
+			Rules:   e.store.Rules(),
+			Subs:    e.store.Subscriptions(),
+			Scopes:  e.scopes,
+			Dir:     e.org,
+			Leaders: e.org,
+			Duty:    e.org,
+			Conf:    &conf.Monitor{SiteUrl: bad},
+		}); err == nil {
 			t.Errorf("site_url %q must be rejected", bad)
 		}
 	}

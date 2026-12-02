@@ -7,10 +7,11 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/sha256"
-	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -19,7 +20,6 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 
 	"github.com/go-kratos/kratos/v3/errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // missingChannelID 是不存在于库中的合法 UUID。
@@ -29,15 +29,7 @@ const missingChannelID = "018f3e1a-ffff-7000-8000-000000000001"
 // 相同：库名不含 "test" 直接失败（集成测试 TRUNCATE 业务表，禁止指向开发库）。
 func newIntegrationNotifyData(t *testing.T) *basedata.Data {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	if cfg, err := pgxpool.ParseConfig(dsn); err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	} else if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"（集成测试会 TRUNCATE 业务表，禁止指向开发/生产库；请用 reborn_test）", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := basedata.NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
@@ -46,6 +38,8 @@ func newIntegrationNotifyData(t *testing.T) *basedata.Data {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	// 预置的通知模板 / 路由 / 配置版本在用例结束时放回去（kit/dbx/dbtest.Keep）：别的包的用例依赖它们。
+	dbtest.Keep(t, d.Pool, "notify_template", "notify_route", "notify_cfg_version")
 	if _, err := d.Pool.Exec(ctx, "TRUNCATE TABLE notify_channel, notify_template, notify_route, notify_silence, notify_subscription, notify_producer, notify_event, notify_dispatch, notify_delivery_log, notify_dlq, notify_cfg_version"); err != nil {
 		t.Fatalf("truncate tables: %v", err)
 	}

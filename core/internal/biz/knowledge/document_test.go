@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 )
 
@@ -154,7 +156,12 @@ func (f *fakeVersionRepo) CreateTx(_ context.Context, _ txrun.Tx, v *Version) er
 
 func (f *fakeVersionRepo) List(context.Context, string) ([]*Version, error) { return f.versions, nil }
 
-func (f *fakeVersionRepo) Get(context.Context, string, int32) (*Version, error) {
+func (f *fakeVersionRepo) Get(_ context.Context, id string, version int32) (*Version, error) {
+	for _, v := range f.versions {
+		if v.DocumentID == id && v.Version == version {
+			return v, nil
+		}
+	}
 	return nil, ErrVersionNotFound
 }
 
@@ -225,7 +232,16 @@ func (e fakeEmbedder) Embed(ctx context.Context, _ []string) ([][]float32, error
 func newDocumentUsecaseForTest() (*DocumentUsecase, *fakeDocumentRepo) {
 	spaces, _ := newSpaceUsecaseForTest()
 	docs := newFakeDocumentRepo()
-	uc := NewDocumentUsecase(spaces, nil, docs, &fakeVersionRepo{}, fakeChunkRepo{}, fakeLinkRepo{}, fakeIndexRepo{}, nil, fakeTxm{}, nil, fakeDirectory{})
+	uc := NewDocumentUsecase(DocumentDeps{
+		Spaces:   spaces,
+		Docs:     docs,
+		Versions: &fakeVersionRepo{},
+		Chunks:   fakeChunkRepo{},
+		Links:    fakeLinkRepo{},
+		Index:    fakeIndexRepo{},
+		Txm:      fakeTxm{},
+		Dir:      fakeDirectory{},
+	})
 	return uc, docs
 }
 
@@ -407,13 +423,88 @@ func TestIndexDoneFencedOnDocumentVersion(t *testing.T) {
 	}
 	// Get 之后、回写之前又发布了 v2（新任务已排队）。
 	repo.beforeSetIndex = func() { repo.docs["d1"].Version = 2 }
-	index.process(ctx, &IndexJob{DocumentID: "d1", Version: 1, Status: JobRunning})
+	runIndex(ctx, index, &IndexJob{DocumentID: "d1", Version: 1, Status: JobRunning})
 	if repo.indexStatus["d1"] != IndexPending {
 		t.Fatalf("index status = %d after stale job, want pending kept", repo.indexStatus["d1"])
 	}
 	repo.beforeSetIndex = nil
-	index.process(ctx, &IndexJob{DocumentID: "d1", Version: 2, Status: JobRunning})
+	runIndex(ctx, index, &IndexJob{DocumentID: "d1", Version: 2, Status: JobRunning})
 	if repo.indexStatus["d1"] != IndexDone {
 		t.Fatalf("index status = %d after current job, want done", repo.indexStatus["d1"])
+	}
+}
+
+// 回滚也是一次发布：空间要求发布审核时，非管理者的回滚改为「把历史版本提交审核」，不直接发布；
+// 有待审核的草稿时任何人都不能回滚（回滚会盖掉那份草稿）。管理者照旧直接发布。
+func TestRollbackGoesThroughReview(t *testing.T) {
+	t.Parallel()
+	spaces, spaceRepo := newSpaceUsecaseForTest()
+	docs := newFakeDocumentRepo()
+	notified := &reviewNotices{}
+	uc := NewDocumentUsecase(DocumentDeps{
+		Spaces:   spaces,
+		Docs:     docs,
+		Versions: &fakeVersionRepo{},
+		Chunks:   fakeChunkRepo{},
+		Links:    fakeLinkRepo{},
+		Index:    fakeIndexRepo{},
+		Txm:      fakeTxm{},
+		Notify:   notified,
+		Dir:      fakeDirectory{},
+	})
+	ctx := context.Background()
+	doc, err := uc.Create(ctx, tOwner, CreateDocumentInput{SpaceID: tPriv, Title: "手册", Content: "第一版", Publish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := "第二版"
+	if _, err := uc.Update(ctx, tOwner, doc.ID, DocumentPatch{Content: &second}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := uc.Publish(ctx, tOwner, doc.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	spaceRepo.spaces[tPriv].ReviewRequired = true
+
+	// 有写权限、不是管理者：回滚进审核，线上内容不变。
+	if _, err := uc.Rollback(ctx, tReader, doc.ID, 1); err != nil {
+		t.Fatalf("Rollback() by a writer error = %v", err)
+	}
+	stored := docs.docs[doc.ID]
+	if stored.Version != 2 || stored.Content != second {
+		t.Fatalf("a writer's rollback must not publish: v%d %q", stored.Version, stored.Content)
+	}
+	if stored.ReviewState != ReviewPending || stored.DraftContent == nil || *stored.DraftContent != "第一版" {
+		t.Fatalf("a writer's rollback must be submitted for review with the old content as the draft: state %d draft %v", stored.ReviewState, stored.DraftContent)
+	}
+	if notified.n != 1 {
+		t.Fatalf("the space owner must be told about the pending review once, got %d notices", notified.n)
+	}
+	// 有待审核的草稿：管理者也不能回滚。
+	if _, err := uc.Rollback(ctx, tOwner, doc.ID, 1); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("Rollback() over a pending draft error = %v, want ErrInvalidState", err)
+	}
+	// 审核处理完之后，管理者的回滚直接发布。
+	stored.ReviewState, stored.DraftTitle, stored.DraftContent = 0, nil, nil
+	if _, err := uc.Rollback(ctx, tOwner, doc.ID, 1); err != nil {
+		t.Fatalf("Rollback() by a manager error = %v", err)
+	}
+	if stored = docs.docs[doc.ID]; stored.Version != 3 || stored.Content != "第一版" {
+		t.Fatalf("a manager's rollback must publish a new version: v%d %q", stored.Version, stored.Content)
+	}
+}
+
+// reviewNotices 记下发出的通知条数。
+type reviewNotices struct{ n int }
+
+func (r *reviewNotices) NotifyEvent(context.Context, txrun.Tx, biznotify.Event) (*biznotify.Event, error) {
+	r.n++
+	return nil, nil
+}
+
+// runIndex 经 Runner 处理一条已领取的索引任务。
+func runIndex(ctx context.Context, uc *IndexUsecase, job *IndexJob) {
+	if _, err := uc.runner().RunClaimed(ctx, []*IndexJob{job}); err != nil {
+		panic(err)
 	}
 }

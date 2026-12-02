@@ -15,7 +15,7 @@ import (
 )
 
 // InhibitProviderSet 抑制规则与记录规则的 biz providers（由组合根并入 ProviderSet）。
-var InhibitProviderSet = wire.NewSet(ProvideInhibitUsecase, NewRecordRuleUsecase)
+var InhibitProviderSet = wire.NewSet(wire.Struct(new(InhibitDeps), "*"), NewInhibitUsecase, NewRecordRuleUsecase)
 
 // InhibitWriter 抑制规则写仓储。每个方法一个事务，同事务 bump monitor_cfg_version 的 monitor_inhibit 行。
 type InhibitWriter interface {
@@ -71,22 +71,28 @@ type InhibitUsecase struct {
 	now       func() time.Time
 }
 
-// NewInhibitUsecase new an InhibitUsecase（预览的事件视图不带第二、三期的展示名）。
-func NewInhibitUsecase(scopes *ScopeUsecase, reader InhibitReader, writer InhibitWriter, stats InhibitStats, alerts AlertReader,
-	rules RuleReader, ruleLookup RuleLookup, mutes MuteReader, dir Directory,
-) *InhibitUsecase {
-	return &InhibitUsecase{
-		scopes: scopes, reader: reader, writer: writer, stats: stats, alerts: alerts, rules: rules, mutes: mutes,
-		names: names{dir: dir, rules: ruleLookup}, now: time.Now,
-	}
+// InhibitDeps 抑制规则用例的依赖。
+type InhibitDeps struct {
+	Scopes     *ScopeUsecase
+	Reader     InhibitReader
+	Writer     InhibitWriter
+	Stats      InhibitStats
+	Alerts     AlertReader
+	Rules      RuleReader
+	RuleLookup RuleLookup
+	Mutes      MuteReader
+	Dir        Directory
+	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
+	Decorator AlertViewDecorator
 }
 
-// ProvideInhibitUsecase 装配用：在 NewInhibitUsecase 之上接入事件视图的装饰器。
-func ProvideInhibitUsecase(scopes *ScopeUsecase, reader InhibitReader, writer InhibitWriter, stats InhibitStats, alerts AlertReader,
-	rules RuleReader, ruleLookup RuleLookup, mutes MuteReader, dir Directory, decorator AlertViewDecorator,
-) *InhibitUsecase {
-	uc := NewInhibitUsecase(scopes, reader, writer, stats, alerts, rules, ruleLookup, mutes, dir)
-	uc.decorator = decorator
+// NewInhibitUsecase new an InhibitUsecase（预览的事件视图不带第二、三期的展示名）。
+func NewInhibitUsecase(d InhibitDeps) *InhibitUsecase {
+	uc := &InhibitUsecase{
+		scopes: d.Scopes, reader: d.Reader, writer: d.Writer, stats: d.Stats, alerts: d.Alerts, rules: d.Rules, mutes: d.Mutes,
+		names: names{dir: d.Dir, rules: d.RuleLookup}, now: time.Now,
+	}
+	uc.decorator = d.Decorator
 	return uc
 }
 

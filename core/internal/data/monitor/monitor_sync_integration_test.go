@@ -419,10 +419,16 @@ func TestActionRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := r.Claim(ctx, 10, time.Minute)
-	if err != nil || len(got) != 2 {
-		t.Fatalf("Claim() = %d, %v; want 2", len(got), err)
+	// 两条车道各领各的：快车道只有建单，慢车道只有 AI 摘要。
+	got, err := r.Claim(ctx, false, 10, time.Minute)
+	if err != nil || len(got) != 1 || got[0].ID != id1 {
+		t.Fatalf("Claim(fast lane) = %+v, %v; want only the ticket action", got, err)
 	}
+	slow, err := r.Claim(ctx, true, 10, time.Minute)
+	if err != nil || len(slow) != 1 || slow[0].ID != id2 || slow[0].Kind != mc.ActionAISummary {
+		t.Fatalf("Claim(slow lane) = %+v, %v; want only the AI summary", slow, err)
+	}
+	got = append(got, slow...)
 	byID := map[string]*biz.AlertAction{}
 	for _, a := range got {
 		byID[a.ID] = a
@@ -434,8 +440,10 @@ func TestActionRepo(t *testing.T) {
 		t.Fatalf("leased row = %+v, want pending, attempts 1, not due", s)
 	}
 	// 租约期内别的实例领不到。
-	if again, err := r.Claim(ctx, 10, time.Minute); err != nil || len(again) != 0 {
-		t.Fatalf("second Claim() = %d, %v; want 0", len(again), err)
+	for _, lane := range []bool{false, true} {
+		if again, err := r.Claim(ctx, lane, 10, time.Minute); err != nil || len(again) != 0 {
+			t.Fatalf("second Claim(slow = %v) = %d, %v; want 0", lane, len(again), err)
+		}
 	}
 
 	// 退避重试：围栏命中才写。
@@ -483,7 +491,7 @@ func TestActionRepo(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, "UPDATE monitor_alert_action SET next_time = now() - interval '1 second' WHERE id = $1", id1); err != nil {
 		t.Fatal(err)
 	}
-	re, err := r.Claim(ctx, 10, time.Minute)
+	re, err := r.Claim(ctx, false, 10, time.Minute)
 	if err != nil || len(re) != 1 || re[0].ID != id1 || re[0].Attempts != 2 {
 		t.Fatalf("re-Claim() = %+v, %v", re, err)
 	}
@@ -512,7 +520,7 @@ func TestActionRepo_ConcurrentClaim(t *testing.T) {
 			defer wg.Done()
 			r := NewActionRepo(e.d)
 			for {
-				got, err := r.Claim(ctx, 7, time.Minute)
+				got, err := r.Claim(ctx, true, 7, time.Minute)
 				if err != nil {
 					t.Errorf("Claim() error = %v", err)
 					return
@@ -637,10 +645,15 @@ func TestSyncReposAsCoreLoginRole(t *testing.T) {
 	id1 := e.seedAction(alertID, mc.ActionAISummary, `{}`)
 	id2 := e.seedAction(alertID, mc.ActionTicket, `{}`)
 	actions := NewActionRepo(d)
-	got, err := actions.Claim(ctx, 10, time.Minute)
-	if err != nil || len(got) != 2 {
-		t.Fatalf("Claim() as login role = %d, %v", len(got), err)
+	got, err := actions.Claim(ctx, false, 10, time.Minute)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Claim(fast lane) as login role = %d, %v", len(got), err)
 	}
+	slow, err := actions.Claim(ctx, true, 10, time.Minute)
+	if err != nil || len(slow) != 1 {
+		t.Fatalf("Claim(slow lane) as login role = %d, %v", len(slow), err)
+	}
+	got = append(got, slow...)
 	for _, act := range got {
 		if act.ID == id1 {
 			if err := actions.Retry(ctx, act, time.Minute, "retry"); err != nil {

@@ -21,11 +21,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
@@ -61,17 +62,7 @@ type env struct {
 // newEnv 连接测试库并清空 k8s_* 表。未配置 TEST_DATABASE_SOURCE 时跳过；库名须含 "test"。
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dbtest.DSN(t) // 护栏：未设置跳过、库名须含 test（两个连接池各自再取一次连接串）
 	ctx := context.Background()
 	admin := newPoolAs(t, "", func(cfg *pgxpool.Config) { cfg.MaxConns = 8 })
 	t.Cleanup(admin.Close)
@@ -115,7 +106,7 @@ func ctxb() context.Context { return context.Background() }
 // 落进测试输出之前去掉口令。
 func newPoolAs(t *testing.T, role string, adjust func(*pgxpool.Config)) *pgxpool.Pool {
 	t.Helper()
-	cfg, err := pgxpool.ParseConfig(os.Getenv("TEST_DATABASE_SOURCE"))
+	cfg, err := pgxpool.ParseConfig(dbtest.DSN(t))
 	if err != nil {
 		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
 	}

@@ -338,6 +338,34 @@ func NewSubscriptionMatcher(subs SubscriptionReader, scopes *ScopeUsecase, logge
 type matchState struct {
 	tree   *groupTree
 	scopes map[string]Scope
+	// rules 本轮读过的规则（规则 ID → 规则；nil 值 = 已删除）：一轮里同一条规则的告警常有几十行，
+	// 不必每行都读一次。
+	rules map[string]*Rule
+}
+
+// rule 本轮内按 ID 取规则（只读一次）。
+func (rs *matchState) rule(ctx context.Context, repo interface {
+	Get(ctx context.Context, id string) (*Rule, error)
+}, id string,
+) (*Rule, error) {
+	if r, ok := rs.rules[id]; ok {
+		if r == nil {
+			return nil, ErrRuleNotFound
+		}
+		return r, nil
+	}
+	r, err := repo.Get(ctx, id)
+	if err != nil && !isNotFound(err) {
+		return nil, err
+	}
+	if rs.rules == nil {
+		rs.rules = map[string]*Rule{}
+	}
+	rs.rules[id] = r
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // load 取分组树（一批只读一次）。

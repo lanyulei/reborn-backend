@@ -9,10 +9,10 @@ var ProviderSet = wire.NewSet(
 	NewEmbedGuard,
 	NewSpaceUsecase,
 	NewSearchUsecase,
-	NewDocumentUsecase,
+	wire.Struct(new(DocumentDeps), "*"), NewDocumentUsecase,
 	NewIngestUsecase,
-	NewIndexUsecase,
-	NewGovernanceUsecase,
+	wire.Struct(new(IndexDeps), "*"), NewIndexUsecase,
+	wire.Struct(new(GovernanceDeps), "*"), NewGovernanceUsecase,
 	NewFileAccess,
 	wire.Bind(new(Retriever), new(*SearchUsecase)),
 )

@@ -29,13 +29,14 @@ func (r *ticketRepo) EnqueueActionTx(ctx context.Context, tx txrun.Tx, id, actio
 	return nil
 }
 
+// actionQueue 动作表的租约队列 SQL（kit/dbx.LeaseQueue）：失败原因列叫 message，没有完成时间列，每次写入顺带
+// 刷新 update_time。
+var actionQueue = dbx.LeaseQueue{Table: "ticket_action", Pending: biz.ActionPending, ErrorCol: "message", DoneCol: "-", TouchCol: "update_time"}
+
 // Claim implements biz.ActionStore：一条语句领取并把下一次可领取的时刻推后一个租约（SKIP LOCKED，
 // 各实例领到不同的行）。时间一律取数据库时钟。
 func (r *ticketRepo) Claim(ctx context.Context, limit int, lease time.Duration) ([]*biz.Action, error) {
-	rows, err := r.data.Pool.Query(ctx,
-		`UPDATE ticket_action a SET attempts = a.attempts + 1, next_time = now() + make_interval(secs => $2), update_time = now()
-		 WHERE a.id IN (SELECT id FROM ticket_action WHERE status = 1 AND next_time <= now() ORDER BY next_time LIMIT $1 FOR UPDATE SKIP LOCKED)
-		 RETURNING a.id, a.ticket_id, a.kind, a.status, a.attempts, a.message`, limit, lease.Seconds())
+	rows, err := actionQueue.Claim(ctx, r.data.Pool, limit, lease, "t.id, t.ticket_id, t.kind, t.status, t.attempts, t.message", "")
 	if err != nil {
 		return nil, fmt.Errorf("claim ticket actions: %w", err)
 	}
@@ -56,16 +57,21 @@ func scanAction(row pgx.CollectableRow) (*biz.Action, error) {
 	return &a, err
 }
 
-// Finish implements biz.ActionStore：只改仍是待执行的动作；动作结束时同事务写一条系统评论（不计入
-// 评论的条数与频率上限：它不是用户发的）。
+// Retry implements biz.ActionStore：记下原因并把下次可领取时间推到退避之后；围栏：仍是待执行且尝试次数等于
+// 领取时的值（租约到期被别的实例重新领取后，晚到的结果不落）。
+func (r *ticketRepo) Retry(ctx context.Context, a *biz.Action, backoff time.Duration, message string) error {
+	return actionQueue.Retry(ctx, r.data.Pool, a.ID, a.Attempts, backoff, message)
+}
+
+// Finish implements biz.ActionStore：只改仍由本次领取持有的动作（围栏同 Retry）；动作结束时同事务写一条
+// 系统评论（不计入评论的条数与频率上限：它不是用户发的）。
 func (r *ticketRepo) Finish(ctx context.Context, a *biz.Action, status int32, message, userID, comment string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx,
-			`UPDATE ticket_action SET status = $2, message = $3, update_time = now() WHERE id = $1 AND status = 1`, a.ID, status, message)
+		ok, err := actionQueue.Finish(ctx, tx, a.ID, a.Attempts, status, message)
 		if err != nil {
 			return fmt.Errorf("finish ticket action: %w", err)
 		}
-		if tag.RowsAffected() == 0 || status == biz.ActionPending || comment == "" || userID == "" {
+		if !ok || comment == "" || userID == "" {
 			return nil
 		}
 		id, err := idgen.NewID()

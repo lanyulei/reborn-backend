@@ -4,29 +4,19 @@ package data
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // newCatalogIntegrationData 真实连接池，只读系统目录（本文件的用例不写任何表）。
 // 未配置 TEST_DATABASE_SOURCE 时跳过；沿用全仓护栏：库名须含 "test"（请用 reborn_test）。
 func newCatalogIntegrationData(t *testing.T) *Data {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	if cfg, err := pgxpool.ParseConfig(dsn); err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	} else if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"（禁止指向开发/生产库；请用 reborn_test）", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)

@@ -5,33 +5,22 @@ package data
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // newIntegrationIncidentData 连接 TEST_DATABASE_SOURCE（库名须含 test）并清空故障域表。
 func newIntegrationIncidentData(t *testing.T) *basedata.Data {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := basedata.NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
@@ -232,5 +221,90 @@ func TestLinkRepo_AttachTxReleasesStaleLink(t *testing.T) {
 	// 现在归属是活跃故障：再被别的故障关联必须被拒。
 	if _, err := attach(incC, alertTwo, 2); !errors.Is(err, biz.ErrAlertLinked) {
 		t.Fatalf("attach to an alert held by an active incident: error = %v, want ErrAlertLinked", err)
+	}
+}
+
+// 关联一条已属于别的活跃故障的告警：返回 ErrAlertLinked，但不能把事务弄成中止状态——调用方忽略这个
+// 错误后，同一事务里之后的关联与其它写入照常生效（风暴归并一次关联多条告警）。
+func TestLinkRepo_AttachTx_LinkedElsewhereKeepsTheTxUsable(t *testing.T) {
+	d := newIntegrationIncidentData(t)
+	repo, tm := NewLinkRepo(d), basedata.NewTxManager(d)
+	ctx := context.Background()
+	seedIncident(t, d, incA, biz.StatusOpen)
+	seedIncident(t, d, incB, biz.StatusOpen)
+	attach := func(tx txrun.Tx, incident, alert string) (bool, error) {
+		return repo.AttachTx(ctx, tx, &biz.AlertLink{IncidentID: incident, AlertID: alert, Method: 1, RuleName: "r"})
+	}
+	if err := tm.WithinTx(ctx, func(tx txrun.Tx) error {
+		_, err := attach(tx, incA, alertOne)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := tm.WithinTx(ctx, func(tx txrun.Tx) error {
+		if ok, err := attach(tx, incB, alertOne); ok || !errors.Is(err, biz.ErrAlertLinked) {
+			t.Errorf("attach of an alert owned by another active incident = %v, %v; want ErrAlertLinked", ok, err)
+		}
+		// 忽略上面的错误继续：事务必须还能用。
+		if ok, err := attach(tx, incB, alertTwo); err != nil || !ok {
+			return errors.Join(errors.New("the transaction is no longer usable after ErrAlertLinked"), err)
+		}
+		// 已在本故障里：幂等。
+		if ok, err := attach(tx, incB, alertTwo); err != nil || ok {
+			t.Errorf("re-attach to the same incident = %v, %v; want false, nil", ok, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := linkRows(t, d, alertTwo); len(got) != 1 || got[0].incident != incB || got[0].released {
+		t.Fatalf("alert two must be linked to the second incident, got %+v", got)
+	}
+	if got := linkRows(t, d, alertOne); len(got) != 1 || got[0].incident != incA {
+		t.Fatalf("alert one must stay with the first incident, got %+v", got)
+	}
+}
+
+// 合并时源故障的某条告警已经属于第三个活跃故障（源已关闭、关联已释放后被别的故障关联走）：迁入目标的
+// 那条保持已释放，合并照常完成——此前一律迁成未释放，撞唯一索引后合并恒失败。
+func TestLinkRepo_MoveAllTx_AlertOwnedByAThirdIncident(t *testing.T) {
+	d := newIntegrationIncidentData(t)
+	repo, tm := NewLinkRepo(d), basedata.NewTxManager(d)
+	ctx := context.Background()
+	seedIncident(t, d, incA, biz.StatusClosed)
+	seedIncident(t, d, incB, biz.StatusOpen)
+	seedIncident(t, d, incC, biz.StatusOpen)
+	for _, q := range []struct {
+		incident, alert string
+		released        bool
+	}{{incA, alertOne, true}, {incA, alertTwo, true}, {incC, alertOne, false}} {
+		if _, err := d.Pool.Exec(ctx,
+			`INSERT INTO incident_alert (incident_id, alert_id, method, released) VALUES ($1, $2, 1, $3)`, q.incident, q.alert, q.released); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tm.WithinTx(ctx, func(tx txrun.Tx) error {
+		_, err := repo.MoveAllTx(ctx, tx, incA, incB)
+		return err
+	}); err != nil {
+		t.Fatalf("MoveAllTx() error = %v", err)
+	}
+	for _, r := range linkRows(t, d, alertOne) {
+		switch r.incident {
+		case incB:
+			if !r.released {
+				t.Errorf("the link moved to the target must stay released while a third incident owns the alert: %+v", r)
+			}
+		case incC:
+			if r.released {
+				t.Errorf("the third incident must keep its active link: %+v", r)
+			}
+		default:
+			t.Errorf("unexpected link %+v", r)
+		}
+	}
+	if got := linkRows(t, d, alertTwo); len(got) != 1 || got[0].incident != incB || got[0].released {
+		t.Fatalf("an alert nobody else owns must move as an active link, got %+v", got)
 	}
 }

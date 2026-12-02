@@ -53,18 +53,36 @@ func newK8sServices(store *testfake.Store, authz *biz.AuthzUsecase) k8sServices 
 	}
 	plane := k8splane.New(ks.Resolver(), c, testLogger())
 	planes := bizk8s.NewPlaneUsecase(plane, authz, authz, users, ks, ks.Tickets())
-	clusterUC := bizk8s.NewClusterUsecase(ks, ks, ks, &testfake.K8sSealer{}, authz, users, planes, c)
+	clusterUC := bizk8s.NewClusterUsecase(bizk8s.ClusterDeps{
+		Reader: ks,
+		Writer: ks,
+		Tokens: ks,
+		Sealer: &testfake.K8sSealer{},
+		Roles:  authz,
+		Dir:    users,
+		Planes: planes,
+		Conf:   c,
+	})
 	insights := testfake.NewK8sInsight(ks)
 	access := bizk8s.NewAccessResolver(authz, insights, planes)
 	return k8sServices{
-		insight:  k8sservice.NewInsightService(bizk8s.NewInsightUsecase(insights, insights, ks, authz, insights, insights, planes, clusterUC), planes),
+		insight: k8sservice.NewInsightService(bizk8s.NewInsightUsecase(bizk8s.InsightDeps{
+			Repo:     insights,
+			Briefs:   insights,
+			Clusters: ks,
+			Roles:    authz,
+			Metrics:  insights,
+			Hosts:    insights,
+			Planes:   planes,
+			Cluster:  clusterUC,
+		}), planes),
 		insights: insights,
 		cluster:  k8sservice.NewClusterService(clusterUC),
 		scope:    k8sservice.NewScopeService(bizk8s.NewScopeUsecase(ks.Scopes(), users)),
 		audit:    k8sservice.NewAuditService(bizk8s.NewAuditUsecase(ks.AuditReader(), access)),
 		resource: k8sservice.NewResourceService(planes),
 		workload: k8sservice.NewWorkloadService(planes),
-		stream:   k8sservice.NewStreamService(planes),
+		stream:   k8sservice.NewStreamService(planes, authz),
 		conf:     c,
 		store:    ks,
 	}

@@ -1,10 +1,12 @@
 package biz
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"math"
 	"net"
@@ -13,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	jc "github.com/lanyulei/reborn/backend/kit/jobcontract"
@@ -38,6 +42,8 @@ const (
 	signalMaxAge = 3 * 24 * time.Hour
 	// signalRetry 信号重试间隔的基数（按次数线性增长，封顶 5 分钟）。
 	signalRetry = 5 * time.Second
+	// signalLease 领取后的租约：投递只是一次数据库内的调用，一分钟足够；实例中途退出的到期后由别的实例重领。
+	signalLease = time.Minute
 )
 
 // SecretOpener 解密触发器令牌（校验流程 Webhook 的 HMAC 签名需要明文密钥）。与作业凭据不同：
@@ -92,16 +98,6 @@ type TriggerDeps struct {
 	Sealer   SecretSealer
 	Opener   SecretOpener
 	Workflow Signals
-}
-
-// NewTriggerDeps 聚合依赖。
-func NewTriggerDeps(repo TriggerRepo, secrets TriggerSecrets, fires FireRepo, signals SignalQueue, alerts AlertFeed,
-	rules AlertRules, sealer SecretSealer, opener SecretOpener, workflow Signals,
-) TriggerDeps {
-	return TriggerDeps{
-		Repo: repo, Secrets: secrets, Fires: fires, Signals: signals, Alerts: alerts,
-		Rules: rules, Sealer: sealer, Opener: opener, Workflow: workflow,
-	}
 }
 
 // NewTriggerUsecase new a TriggerUsecase.
@@ -530,62 +526,58 @@ func (uc *TriggerUsecase) RunAlerts(ctx context.Context) (int, error) {
 	if high.FirstFireTime.Before(floor) {
 		high = AlertCursor{FirstFireTime: floor}
 	}
-	cursor := high
+	start := high
 	if back := high.FirstFireTime.Add(-alertCommitLag); back.After(floor) {
-		cursor = AlertCursor{FirstFireTime: back}
+		start = AlertCursor{FirstFireTime: back}
 	}
 	round := &alertRound{hosts: map[string]HostSet{}}
-	var first error
-	var stuck *AlertCursor // 第一条有触发器处理失败的事件之前的位置：水位线停在这里，下一轮从它重读
-	for page := 1; ; page++ {
-		events, err := uc.alerts.FiringAfter(ctx, cursor, alertBatch)
-		if err != nil {
-			uc.alertMark = uc.settleMark(high, stuck)
-			return 0, err
-		}
-		for _, a := range events {
-			before := cursor
-			at := AlertCursor{FirstFireTime: a.FirstFireTime, ID: a.ID}
-			cursor = at
-			if at.FirstFireTime.After(high.FirstFireTime) || (at.FirstFireTime.Equal(high.FirstFireTime) && at.ID > high.ID) {
-				high = at
-			}
+	// 读取与水位线推进的规则在 kit/workq.Walk：按 (首次触发时间, ID) 顺序翻页；一条事件上有触发器处理失败时
+	// 水位线停在它之前（下一轮从它重读），本轮继续处理后面的事件（一个触发器出故障不挡住其余的）；
+	// 读满页数上限、后面还有时报告积压。
+	walk := workq.Walk[*AlertEvent, AlertCursor]{
+		Read:  uc.alerts.FiringAfter,
+		Key:   func(a *AlertEvent) AlertCursor { return AlertCursor{FirstFireTime: a.FirstFireTime, ID: a.ID} },
+		Less:  alertCursorLess,
+		Batch: alertBatch, MaxPages: alertMaxPages, ContinueAfterFailure: true,
+		Handle: func(ctx context.Context, a *AlertEvent) error {
+			var failed error
 			for _, t := range triggers {
 				if !alertMatches(t.Alert, a) || a.FirstFireTime.Before(since[t.ID]) || uc.alreadySeen(t.ID, a.ID) {
 					continue
 				}
 				if _, err := uc.fireAlert(ctx, round, t, a); err != nil {
-					// 一个触发器出故障不挡住其余的：没记为已处理，水位线停在这条之前，下一轮重试。
-					if first == nil {
-						first = err
-					}
-					if stuck == nil {
-						stuck = &before
-					}
+					failed = cmp.Or(failed, err)
 					continue
 				}
 				uc.markSeen(t.ID, a.ID, now)
 			}
-		}
-		if len(events) < alertBatch {
-			break
-		}
-		if page >= alertMaxPages {
-			uc.log.WarnContext(ctx, "job alert triggers: alert backlog exceeds one round, continuing next round",
-				"pages", page, "batch", alertBatch, "mark_time", high.FirstFireTime, "mark_id", high.ID)
-			break
+			return failed
+		},
+	}
+	res, err := walk.Run(ctx, start)
+	// 本轮没有失败时水位线不回退：从 lag 之前重读却没有读到新事件，位置仍是此前的 high。
+	if res.Failed == nil && alertCursorLess(res.Mark, high) {
+		res.Mark = high
+	}
+	uc.alertMark = res.Mark
+	if err != nil {
+		return 0, err
+	}
+	if res.Backlog {
+		if res.Failed == nil {
+			// 一轮读满了页数上限、后面还有：返回非零让循环立即续跑（否则每 2000 条就要白等一个周期，告警风暴
+			// 时积压越拖越久，直到越过回看窗口被丢掉）。有失败时照常退避。
+			uc.log.WarnContext(ctx, "job alert triggers: alert backlog exceeds one round, continuing immediately",
+				"pages", alertMaxPages, "batch", alertBatch, "mark_time", res.Mark.FirstFireTime, "mark_id", res.Mark.ID)
+			return 1, nil
 		}
 	}
-	uc.alertMark = uc.settleMark(high, stuck)
-	return 0, first
+	return 0, res.Failed
 }
 
-// settleMark 本轮结束后的水位线：有失败就停在失败事件之前，否则是读到的最后一条。
-func (uc *TriggerUsecase) settleMark(end AlertCursor, stuck *AlertCursor) AlertCursor {
-	if stuck != nil {
-		return *stuck
-	}
-	return end
+// alertCursorLess (首次触发时间, 事件 ID) 的全序。
+func alertCursorLess(a, b AlertCursor) bool {
+	return a.FirstFireTime.Before(b.FirstFireTime) || (a.FirstFireTime.Equal(b.FirstFireTime) && a.ID < b.ID)
 }
 
 // refreshTriggerSince 更新各触发器的起算时刻（见 triggerSince），返回本轮用的快照。
@@ -706,40 +698,65 @@ func (uc *TriggerUsecase) hostByAddress(ctx context.Context, round *alertRound, 
 	return "", nil
 }
 
-// RunSignals 回发流程信号（后台循环；多实例并发安全——重复发送同一信号由流程引擎判为「没有节点在等」）。
-// 作业（含全部切片）结束后向发起调用的流程实例发送信号；流程还没走到等待节点时稍后重试，自触发登记起
-// 超过 signalMaxAge 仍没送达才放弃（实例已结束 / 信号被流程拒绝则立即放弃）。
+// RunSignals 回发流程信号（后台循环；多实例并发安全：租约领取，重复发送同一信号由流程引擎判为「没有节点在等」）。
+// 作业（含全部切片）结束后向发起调用的流程实例发送信号；流程还没走到等待节点时稍后重试（线性退避，封顶
+// 5 分钟），自触发登记起超过 signalMaxAge 仍没送达才放弃（实例已结束 / 信号被流程拒绝则立即放弃）。
+// 领取、退避、放弃、停机放回由 kit/workq.Runner 统一处理；按次数不放弃，所以次数上限给的是「永不」。
 func (uc *TriggerUsecase) RunSignals(ctx context.Context) (int, error) {
-	items, err := uc.signals.Due(ctx, signalBatch)
+	runner, err := workq.New[*PendingSignal](signalQueue{repo: uc.signals}, uc.deliverSignal, workq.Policy[*PendingSignal]{
+		Name: "job-signal", Batch: signalBatch, Lease: signalLease,
+		Attempts:    func(s *PendingSignal) int32 { return s.Attempts },
+		MaxAttempts: func(*PendingSignal) int32 { return math.MaxInt32 },
+		Backoff:     func(attempts int32) time.Duration { return min(time.Duration(attempts)*signalRetry, 5*time.Minute) },
+		Logger:      uc.log,
+		Attrs: func(s *PendingSignal) []any {
+			return []any{"fire", s.FireID, "instance", s.InstanceID, "signal", s.Signal}
+		},
+	})
 	if err != nil {
 		return 0, err
 	}
-	now := uc.now()
-	var first error
-	for _, s := range items {
-		delivered, gone, err := uc.workflow.Signal(ctx, s.InstanceID, s.Signal, map[string]any{
-			"jobExecutionId": s.ExecutionID, "jobStatus": s.Status, "jobSuccess": s.Success,
-		})
-		state, retry := jc.SignalPending, min(time.Duration(s.Attempts+1)*signalRetry, 5*time.Minute)
-		switch {
-		case err != nil && !Rejected(err):
-			// 故障（非流程拒绝）：推后重试、不计入放弃，也不挡住队列里其余的信号。
-			if first == nil {
-				first = err
-			}
-			if err := uc.signals.Mark(ctx, s.FireID, jc.SignalPending, retry); err != nil {
-				return 0, err
-			}
-			continue
-		case delivered:
-			state = jc.SignalSent
-		case gone || err != nil || now.Sub(s.FiredAt) > signalMaxAge:
-			// 实例已结束 / 信号被流程拒绝（变量名与业务字段冲突等）/ 存活期已过：放弃。
-			state = jc.SignalGaveUp
-		}
-		if err := uc.signals.Mark(ctx, s.FireID, state, retry); err != nil {
-			return 0, err
-		}
+	return runner.Run(ctx)
+}
+
+// errSignalNotAwaited 流程还没有节点在等这个信号：暂时性失败，退避后再试（不消耗放弃额度，按存活期放弃）。
+var errSignalNotAwaited = errors.New("job: no workflow node is waiting for the signal yet")
+
+// deliverSignal 向流程实例投递一条信号。实例已结束 / 被流程拒绝（变量名与业务字段冲突等）/ 存活期已过是永久失败。
+func (uc *TriggerUsecase) deliverSignal(ctx context.Context, s *PendingSignal) (workq.Finisher, error) {
+	delivered, gone, err := uc.workflow.Signal(ctx, s.InstanceID, s.Signal, map[string]any{
+		"jobExecutionId": s.ExecutionID, "jobStatus": s.Status, "jobSuccess": s.Success,
+	})
+	switch {
+	case err != nil && !Rejected(err):
+		return nil, err
+	case delivered:
+		return nil, nil
+	case gone:
+		return nil, workq.Permanent("workflow instance has ended")
+	case err != nil:
+		return nil, &workq.PermanentError{Msg: "signal rejected by the workflow", Err: err}
+	case uc.now().Sub(s.FiredAt) > signalMaxAge:
+		return nil, workq.Permanent("no node awaited the signal within %s", signalMaxAge)
 	}
-	return 0, first
+	return nil, errSignalNotAwaited
+}
+
+// signalQueue 把信号队列接成 workq.Store（没有原因列：原因只进日志）。
+type signalQueue struct{ repo SignalQueue }
+
+func (q signalQueue) Claim(ctx context.Context, limit int, lease time.Duration) ([]*PendingSignal, error) {
+	return q.repo.Claim(ctx, limit, lease)
+}
+
+func (q signalQueue) Done(ctx context.Context, s *PendingSignal) error {
+	return q.repo.Mark(ctx, s, jc.SignalSent, 0)
+}
+
+func (q signalQueue) Drop(ctx context.Context, s *PendingSignal, _ string) error {
+	return q.repo.Mark(ctx, s, jc.SignalGaveUp, 0)
+}
+
+func (q signalQueue) Retry(ctx context.Context, s *PendingSignal, backoff time.Duration, _ string) error {
+	return q.repo.Mark(ctx, s, jc.SignalPending, backoff)
 }

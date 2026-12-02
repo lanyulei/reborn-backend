@@ -115,15 +115,7 @@ func (s *CmdbInsightService) GetOverview(ctx context.Context, req *v1.GetOvervie
 	if err != nil {
 		return nil, err
 	}
-	filter := biz.OverviewFilter{}
-	if !scope.Unrestricted {
-		if !scope.ModelUnrestricted {
-			filter.ModelCodes = keys(scope.Models) // 非 nil：空集合即"什么都看不到"
-		}
-		if !scope.EnvUnrestricted {
-			filter.Envs = keys(scope.Envs)
-		}
-	}
+	filter := overviewFilter(scope)
 	ov, err := s.uc.Overview(ctx, filter, req.GetDays())
 	if err != nil {
 		return nil, err
@@ -146,15 +138,7 @@ func (s *CmdbInsightService) GetQuality(ctx context.Context, _ *v1.GetQualityReq
 	if err != nil {
 		return nil, err
 	}
-	filter := biz.OverviewFilter{}
-	if !scope.Unrestricted {
-		if !scope.ModelUnrestricted {
-			filter.ModelCodes = keys(scope.Models)
-		}
-		if !scope.EnvUnrestricted {
-			filter.Envs = keys(scope.Envs)
-		}
-	}
+	filter := overviewFilter(scope)
 	rows, err := s.uc.Quality(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -272,4 +256,10 @@ func (s *CmdbInsightService) DeleteCIView(ctx context.Context, req *v1.DeleteCIV
 		return nil, err
 	}
 	return &v1.DeleteCIViewResponse{}, nil
+}
+
+// overviewFilter 把数据范围转成概览 / 质量看板的过滤条件（nil 的维度不限，非 nil 的空集合即什么都看不到）。
+func overviewFilter(scope biz.Scope) biz.OverviewFilter {
+	f := scope.Filter()
+	return biz.OverviewFilter{ModelCodes: f.ModelCodes, Envs: f.Envs, Grants: f.Grants}
 }

@@ -19,6 +19,8 @@ message Bootstrap {
   Runner runner = 4;
   // notify 凭据解密主密钥（仅 engine 角色；与 core notify.master.key 同一密钥）。
   Notify notify = 5;
+  // bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
+  kitconf.Bus bus = 6;
 }
 
 // Server 是监听与角色配置。

@@ -80,7 +80,7 @@ func TestCommandFailureRecordingTracksTheStreak(t *testing.T) {
 	ruleID := e.rule(ruleSpec{})
 	alert := e.seedAlert(ruleID, ds, "fp-streak", monitorcontract.AlertFiring, 0)
 	cmd := e.closeCmd(alert, e.id(), "r")
-	repo, ctx := NewCommandRepo(e.d), context.Background()
+	repo, ctx := NewCommandRepo(e.d, nil), context.Background()
 	record := func(want bool) {
 		t.Helper()
 		exhausted, err := repo.RecordCommandFailure(ctx, cmd, itFailureGap, itGiveUpAfter)
@@ -140,7 +140,7 @@ func TestAbandonCommandIsFencedAndWritesOneEvent(t *testing.T) {
 	ruleID := e.rule(ruleSpec{})
 	alert := e.seedAlert(ruleID, ds, "fp-abandon", monitorcontract.AlertFiring, 0)
 	cmd := e.closeCmd(alert, e.id(), "r")
-	repo, ctx := NewCommandRepo(e.d), context.Background()
+	repo, ctx := NewCommandRepo(e.d, nil), context.Background()
 	command := biz.AlertCommand{ID: cmd, AlertID: alert, Kind: monitorcontract.AlertCmdClose}
 	const why = "手动关闭未执行：引擎连续 5 分钟执行失败：boom"
 	newID := func() (string, error) { return e.id(), nil }
@@ -269,7 +269,7 @@ func TestCommandGiveUpEndToEndUnderTwoInstances(t *testing.T) {
 	})
 	obs := &commandObserver{}
 	instance := func() *biz.CommandUsecase {
-		return biz.NewCommandUsecase(NewCommandRepo(e.d), NewCommandRepo(e.d), obs, testLogger())
+		return biz.NewCommandUsecase(NewCommandRepo(e.d, nil), NewCommandRepo(e.d, nil), obs, testLogger())
 	}
 	ctx := context.Background()
 	// 第一次失败：每条记一笔，不满 5 分钟，仍是待处理；整批失败向循环返回错误（退避后重试）。

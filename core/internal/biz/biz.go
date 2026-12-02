@@ -75,14 +75,15 @@ var ProviderSet = wire.NewSet(
 	// 系统 logo / 用户头像：内容经 file 域落在对象存储驱动里（单向依赖 system → file）。
 	wire.Bind(new(bizsystem.SingletonFiles), new(*bizfile.Usecase)),
 	wire.Bind(new(bizticket.Directory), new(*bizsystem.DirectoryUsecase)),
-	// 工单流程通过后自动绑定角色：由 system 域的用户用例追加绑定（幂等，单向依赖 ticket → system）。
-	wire.Bind(new(bizticket.RoleBinder), new(*bizsystem.UserUsecase)),
+	// 工单流程通过后的自动动作：这里登记各种处理器（内置的「绑定角色」由 system 域的用户用例追加绑定，
+	// 幂等，单向依赖 ticket → system）。别的域要让工单通过后替它做事，在 NewTicketActionHandlers 里加一项。
+	NewTicketActionHandlers,
 	NewTicketSupervisor,
 	NewTicketCatalogManager,
 	NewTicketDeadlines,
 	NewTicketResources,
 	// 工单表单的平台数据字段：候选项与校验由 cmdb / system / k8s / oncall 的只读查询实现（见 ticket_refs.go）。
-	NewTicketRefSources,
+	wire.Struct(new(TicketRefDeps), "*"), NewTicketRefSources,
 	wire.Bind(new(bizticket.WorkflowForms), new(*bizworkflow.RuntimeUsecase)),
 	// 智能助手工具按用户授权过滤：有效操作集由 system 域 AuthzUsecase 解析；
 	// 操作者展示信息由 system 域 UserUsecase 提供（单向依赖 assistant → system）。
@@ -120,7 +121,7 @@ var ProviderSet = wire.NewSet(
 	NewJobHostSource,
 	// 作业中心二期 / 三期：审批与信号经流程引擎，结束通知经通知域，待分发的文件经文件域，
 	// 告警自愈读监控域的告警事件（适配器见 job_integrations.go；单向依赖 job → 各域）。
-	NewJobApprovals, NewJobApprovalEvidence, NewJobSignals, NewJobRunPermission, NewJobNotifier, NewJobSiteURL, NewJobFiles, NewJobAlertFeed, NewJobAlertRules,
+	NewJobApprovals, NewJobSignals, NewJobRunPermission, NewJobNotifier, NewJobSiteURL, NewJobFiles, NewJobAlertFeed, NewJobAlertRules,
 	// 容器平台域：启用角色与账号状态、用户显示名由 system 域提供，通知事件经 notify 的
 	// NotificationWriter 写入（单向依赖 k8s → system / notify）。
 	bizk8s.ProviderSet,
@@ -572,4 +573,11 @@ func (p monitorPermissions) CanReadAlerts(ctx context.Context, userID string) (b
 // CanEditDatasource implements bizmonitor.Permissions：持有「编辑监控数据源」接口权限。
 func (p monitorPermissions) CanEditDatasource(ctx context.Context, userID string) (bool, error) {
 	return p.authz.Allowed(ctx, userID, bizsystem.OperationCode(monitorv1.OperationMonitorDatasourceServiceUpdateDatasource))
+}
+
+// NewTicketActionHandlers 装配工单「流程通过后的自动动作」的处理器（动作类型 → 实现）。
+func NewTicketActionHandlers(users *bizsystem.UserUsecase, refs bizticket.RefSources, dir *bizsystem.DirectoryUsecase) bizticket.ActionHandlers {
+	return bizticket.ActionHandlers{
+		bizticket.ActionBindRole: bizticket.NewBindRoleHandler(users, refs, dir),
+	}
 }

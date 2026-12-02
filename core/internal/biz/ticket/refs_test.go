@@ -1,6 +1,8 @@
 package biz
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -148,5 +150,44 @@ func TestValidateForm_RefFields(t *testing.T) {
 		if err := validateForm([]FormField{f}); err == nil {
 			t.Errorf("%s: validateForm() accepted %+v", name, f)
 		}
+	}
+}
+
+type countingSource struct {
+	RefSource
+	resolved int
+}
+
+func (s *countingSource) Resolve(_ context.Context, _ string, _ *FormField, ids []string) ([]RefOption, error) {
+	s.resolved++
+	out := make([]RefOption, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, RefOption{Value: id, Label: "n-" + id})
+	}
+	return out, nil
+}
+
+// 标识格式不对的取值按「不存在」拒绝，不会被拿去查库（uuid 列上的非法字面量会让查询报错 → 500）。
+func TestCheckRefs_RejectsMalformedIDs(t *testing.T) {
+	src := &countingSource{}
+	uc := &Usecase{ext: Extensions{Refs: RefSources{SourceRole: src}}}
+	form := []FormField{{Code: "role", Name: "角色", Type: formschema.TypeRef, Source: SourceRole, Multiple: true}}
+	good := "0190a000-0000-7000-8000-000000000001"
+	for _, bad := range []any{"abc", "' or 1=1 --", []any{good, "0190a000"}, good + "x"} {
+		_, err := uc.checkRefs(context.Background(), "u1", form, map[string]any{"role": bad}, nil)
+		if !errors.Is(err, ErrFormInvalid) {
+			t.Errorf("checkRefs(%v) error = %v, want ErrFormInvalid", bad, err)
+		}
+	}
+	if src.resolved != 0 {
+		t.Fatalf("malformed ids reached the data source %d times", src.resolved)
+	}
+	check, err := uc.checkRefs(context.Background(), "u1", form, map[string]any{"role": []any{good}}, nil)
+	if err != nil || check == nil || src.resolved != 1 {
+		t.Fatalf("checkRefs(valid) = %v, %v (resolved %d)", check, err, src.resolved)
+	}
+	// 原来就有的值（keep）不重新校验，格式也不看。
+	if _, err := uc.checkRefs(context.Background(), "u1", form, map[string]any{"role": []any{"legacy"}}, map[string][]string{"role": {"legacy"}}); err != nil {
+		t.Fatalf("checkRefs(kept value) error = %v", err)
 	}
 }

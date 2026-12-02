@@ -31,7 +31,8 @@ func NewTaskRepo(data *Data) *taskRepo { return &taskRepo{data: data} }
 // 采集源 last_status=running。超过尝试上限的过期任务直接置 failed（含其运行记录）。
 //
 // 只选 scope 里本实例做得了的提供方的任务；等了超过 scope.Grace 仍无人领的任务不再挑实例
-// （采集源行已不存在的任务同样不挑：领回来之后如实判失败）。
+// （采集源行已不存在的任务同样不挑：领回来之后如实判失败）——除非同一提供方此刻有任务正在跑：那说明
+// 有做得了的实例、只是在忙（一次同步可以远长于 Grace），排队的任务留给它，不能被做不了的实例领走判失败。
 func (r *taskRepo) Claim(ctx context.Context, token string, lease time.Duration, scope biz.ClaimScope) (*biz.Task, error) {
 	var task *biz.Task
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
@@ -55,7 +56,10 @@ func (r *taskRepo) Claim(ctx context.Context, token string, lease time.Duration,
 			`SELECT t.id, t.source_id, t.trigger, t.attempts, t.run_id
 			 FROM cmdb_sync_task t LEFT JOIN cmdb_sync_source s ON s.id = t.source_id
 			 WHERE (t.status = $1 OR (t.status = $2 AND t.lease_until < now() AND t.attempts < $3))
-			   AND (s.id IS NULL OR s.provider = ANY($4) OR t.create_time <= now() - $5::interval)
+			   AND (s.id IS NULL OR s.provider = ANY($4) OR (t.create_time <= now() - $5::interval
+			     -- 同一提供方此刻有任务正在跑：说明有做得了的实例，只是在忙。排队的这个留给它，不由做不了的实例领走判失败。
+			     AND NOT EXISTS (SELECT 1 FROM cmdb_sync_task b JOIN cmdb_sync_source bs ON bs.id = b.source_id
+			                     WHERE b.status = $2 AND b.lease_until >= now() AND bs.provider = s.provider)))
 			 ORDER BY t.create_time LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,
 			cmdbcontract.TaskPending, cmdbcontract.TaskRunning, cmdbcontract.TaskMaxAttempts,
 			dbx.TextArray(scope.Providers), max(scope.Grace, 0)).

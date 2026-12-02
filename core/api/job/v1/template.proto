@@ -207,7 +207,7 @@ message JobTemplateSpec {
   bool exclusive = 10;
   // enabled 是否启用；停用后不可执行。
   bool enabled = 11;
-  // require_approval 是否每次执行都须审批（预检模式除外）。
+  // require_approval 是否每次执行都须审批（预检模式也一样）。
   bool require_approval = 12;
   // slice_size 作业切片的每片主机数，1-500；0 表示不切片。切片后一次提交拆成多条执行（至多 10 片，
   // 即至多 5000 台主机），可由多个执行节点并行执行。不能与「禁止并发」同时开启。
@@ -360,7 +360,7 @@ message ListJobTemplateHostsResponse {
   bool truncated = 2;
   // out_of_scope 模板指定、但不在当前用户数据范围内（或已不存在 / 已退役）的主机数；仅「指定资源」方式会大于 0。
   int32 out_of_scope = 3;
-  // approval_reasons 实际执行（非预检）时需要审批的原因；空表示无需审批。
+  // approval_reasons 执行（预检同样）时需要审批的原因；空表示无需审批。
   repeated string approval_reasons = 4;
   // approval_ready 审批流程当前是否可发起；需要审批而它为 false 时提交会被拒绝。
   bool approval_ready = 5;

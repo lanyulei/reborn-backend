@@ -18,6 +18,15 @@ func (uc *IncidentUsecase) DescribeContext(ctx context.Context, userID, typ, id 
 	if typ != ContextType {
 		return "", "", ErrInvalid
 	}
+	// 助手对话不经过故障接口的授权中间件：这里按详情页同一口径补上（没有读权限与故障不存在同样回 404，
+	// 不泄露存在性）。
+	ok, err := uc.d.Perms.CanReadIncidents(ctx, userID)
+	if err != nil {
+		return "", "", err
+	}
+	if !ok {
+		return "", "", ErrNotFound
+	}
 	c, err := uc.GetContext(ctx, userID, id)
 	if err != nil {
 		return "", "", err

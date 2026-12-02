@@ -76,11 +76,13 @@ type AvatarUsecase struct {
 	writer UserWriter
 	files  SingletonFiles
 	legacy AvatarStore
+	// cache 匿名读取的短缓存（见 singletonCache）。
+	cache *singletonCache
 }
 
 // NewAvatarUsecase new an AvatarUsecase.
 func NewAvatarUsecase(reader UserReader, writer UserWriter, files SingletonFiles, legacy AvatarStore) *AvatarUsecase {
-	return &AvatarUsecase{reader: reader, writer: writer, files: files, legacy: legacy}
+	return &AvatarUsecase{reader: reader, writer: writer, files: files, legacy: legacy, cache: newSingletonCache()}
 }
 
 // Upload 保存头像并把带指纹的访问地址写入用户 avatar 字段，返回该地址。类型按内容判定。
@@ -99,6 +101,7 @@ func (uc *AvatarUsecase) Upload(ctx context.Context, userID string, data []byte)
 	if _, err := uc.files.PutSingleton(ctx, userID, FileBizAvatar, userID, "avatar"+ext, mime, data, false); err != nil {
 		return "", err
 	}
+	uc.cache.drop(userID)
 	url := AvatarURL(userID, LogoVersion(data))
 	if err := uc.writer.UpdateUser(ctx, userID, UserUpdate{Avatar: &url}); err != nil {
 		return "", err
@@ -109,9 +112,16 @@ func (uc *AvatarUsecase) Upload(ctx context.Context, userID string, data []byte)
 // Get 读取用户头像二进制与 MIME；未设置返回 ErrAvatarNotFound。对象存储里没有时退回旧位置，
 // 读到即顺手导入（仅在仍然没有时写入，不会盖掉并发的新上传；导入失败不影响这次读取）。
 func (uc *AvatarUsecase) Get(ctx context.Context, userID string) ([]byte, string, error) {
+	if data, mime, ok := uc.cache.get(userID); ok {
+		return data, mime, nil
+	}
 	data, mime, found, err := uc.files.ReadSingleton(ctx, FileBizAvatar, userID)
-	if err != nil || found {
-		return data, mime, err
+	if err != nil {
+		return nil, "", err
+	}
+	if found {
+		uc.cache.put(userID, data, mime)
+		return data, mime, nil
 	}
 	data, mime, err = uc.legacy.ReadAvatarFile(ctx, userID)
 	if err != nil {

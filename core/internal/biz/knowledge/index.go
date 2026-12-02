@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/workq"
+
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
-
-	"golang.org/x/sync/errgroup"
 )
 
 // 索引任务参数。
@@ -107,72 +107,107 @@ type IndexUsecase struct {
 	now        func() time.Time
 }
 
+// IndexDeps 索引用例的依赖。
+type IndexDeps struct {
+	Docs       DocumentRepo
+	Spaces     SpaceRepo
+	Chunks     ChunkRepo
+	Index      IndexRepo
+	Embedder   Embedder
+	Guard      *EmbedGuard
+	Summarizer Summarizer
+	Txm        txrun.Manager
+	Cfg        Config
+	Logger     *slog.Logger
+}
+
 // NewIndexUsecase new an IndexUsecase.
-func NewIndexUsecase(docs DocumentRepo, spaces SpaceRepo, chunks ChunkRepo, index IndexRepo, embedder Embedder, guard *EmbedGuard,
-	summarizer Summarizer, txm txrun.Manager, cfg Config, logger *slog.Logger,
-) *IndexUsecase {
+func NewIndexUsecase(d IndexDeps) *IndexUsecase {
 	return &IndexUsecase{
-		docs: docs, spaces: spaces, chunks: chunks, index: index, embedder: embedder, guard: guard, summarizer: summarizer,
-		txm: txm, cfg: cfg, logger: logger, now: time.Now,
+		docs: d.Docs, spaces: d.Spaces, chunks: d.Chunks, index: d.Index, embedder: d.Embedder, guard: d.Guard, summarizer: d.Summarizer,
+		txm: d.Txm, cfg: d.Cfg, logger: d.Logger, now: time.Now,
 	}
 }
 
-// Run 领取一批到期的索引任务并发处理（kit/loop 约定：返回处理条数，>0 立即进入下一轮）。
-func (uc *IndexUsecase) Run(ctx context.Context) (int, error) {
-	jobs, err := uc.index.Claim(ctx, indexLease, uc.cfg.IndexConcurrency*2)
-	if err != nil || len(jobs) == 0 {
-		return 0, err
-	}
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(uc.cfg.IndexConcurrency)
-	for _, job := range jobs {
-		g.Go(func() error {
-			uc.process(gctx, job)
-			return nil
-		})
-	}
-	_ = g.Wait()
-	return len(jobs), nil
+// Run 领取一批到期的索引任务并发处理（kit/loop 约定：返回处理条数，>0 立即进入下一轮）。领取、失败分类、
+// 指数退避、次数耗尽置失败由 kit/workq.Runner 统一处理。
+func (uc *IndexUsecase) Run(ctx context.Context) (int, error) { return uc.runner().Run(ctx) }
+
+func (uc *IndexUsecase) runner() *workq.Runner[*IndexJob] {
+	return workq.MustNew[*IndexJob](indexQueue{uc: uc}, uc.process, workq.Policy[*IndexJob]{
+		Name: "knowledge-index", Batch: uc.cfg.IndexConcurrency * 2, Lease: indexLease, Concurrency: uc.cfg.IndexConcurrency,
+		Attempts:    func(j *IndexJob) int32 { return j.Attempts },
+		MaxAttempts: func(*IndexJob) int32 { return indexMaxAttempts },
+		Backoff: func(attempts int32) time.Duration {
+			return min(indexBackoffBase<<uint(attempts), indexBackoffMax) //nolint:gosec // attempts ≤ indexMaxAttempts，移位不会溢出。
+		},
+		Reason: func(_ *IndexJob, err error) string { return err.Error() },
+		Logger: uc.logger,
+		Attrs:  func(j *IndexJob) []any { return []any{"document", j.DocumentID, "version", j.Version} },
+	})
 }
 
-// process 处理一条任务：向量化未向量化的分块 → 更新文档索引状态 → 需要时生成摘要。
-func (uc *IndexUsecase) process(ctx context.Context, job *IndexJob) {
+// process 处理一条任务：向量化未向量化的分块 → 更新文档索引状态；成功后（随落账）需要时生成摘要。
+// 文档已不在 / 任务已过期（文档已归档或又发布了新版本并重新排队）按成功处理。
+func (uc *IndexUsecase) process(ctx context.Context, job *IndexJob) (workq.Finisher, error) {
 	doc, err := uc.docs.Get(ctx, job.DocumentID)
 	if err != nil {
 		if errors.Is(err, ErrDocumentNotFound) {
-			uc.finish(ctx, job, JobSucceeded, "")
-			return
+			return nil, nil
 		}
-		uc.retry(ctx, job, err)
-		return
+		return nil, err
 	}
 	if doc.Status != DocStatusPublished || doc.Version != job.Version {
-		// 过期任务（文档已归档 / 又发布了新版本并重新排队）。
-		uc.finish(ctx, job, JobSucceeded, "")
-		return
+		return nil, nil
 	}
 	space, err := uc.spaces.Get(ctx, doc.SpaceID)
 	if err != nil {
-		uc.retry(ctx, job, err)
-		return
+		return nil, err
 	}
 	if uc.embedder.Enabled() && uc.chunks.VectorAvailable() && space.EmbeddingEnabled {
 		if !uc.guard.Allow() {
-			uc.retry(ctx, job, errors.New("embedding service circuit open"))
-			return
+			return nil, errors.New("embedding service circuit open")
 		}
 		if err := uc.embed(ctx, doc); err != nil {
-			uc.retry(ctx, job, err)
-			return
+			return nil, err
 		}
 	}
 	// 围栏在任务的版本上：向量化期间文档又发布了新版本（新任务已排队）时不把新版本的「排队中」改写成已完成。
 	if err := uc.docs.SetIndexStatusIfVersion(ctx, doc.ID, IndexDone, job.Version); err != nil {
-		uc.retry(ctx, job, err)
-		return
+		return nil, err
 	}
-	uc.finish(ctx, job, JobSucceeded, "")
-	uc.summarize(ctx, doc)
+	return func(ctx context.Context) error {
+		if err := uc.index.Finish(ctx, job, JobSucceeded, "", uc.now()); err != nil {
+			return err
+		}
+		uc.summarize(ctx, doc)
+		return nil
+	}, nil
+}
+
+// indexQueue 把索引任务仓储接成 workq.Store：放弃时同时把文档的索引状态置为失败。
+type indexQueue struct{ uc *IndexUsecase }
+
+func (q indexQueue) Claim(ctx context.Context, limit int, lease time.Duration) ([]*IndexJob, error) {
+	return q.uc.index.Claim(ctx, lease, limit)
+}
+
+func (q indexQueue) Done(ctx context.Context, j *IndexJob) error {
+	return q.uc.index.Finish(ctx, j, JobSucceeded, "", q.uc.now())
+}
+
+func (q indexQueue) Drop(ctx context.Context, j *IndexJob, reason string) error {
+	if err := q.uc.index.Finish(ctx, j, JobFailed, reason, q.uc.now()); err != nil {
+		return err
+	}
+	if err := q.uc.docs.SetIndexStatusIfVersion(ctx, j.DocumentID, IndexFailed, j.Version); err != nil {
+		q.uc.logger.ErrorContext(ctx, "knowledge: mark index failed", "document", j.DocumentID, "error", err)
+	}
+	return nil
+}
+
+func (q indexQueue) Retry(ctx context.Context, j *IndexJob, backoff time.Duration, reason string) error {
+	return q.uc.index.Finish(ctx, j, JobQueued, reason, q.uc.now().Add(backoff))
 }
 
 // embed 把文档尚未向量化的分块分批送 embedding 服务并写回。
@@ -263,31 +298,6 @@ func parseSummary(out string) (string, []string) {
 		}
 	}
 	return truncateRunes(out, summaryMaxRunes), nil
-}
-
-// retry 失败重排：指数退避；超过上限置失败并把文档索引状态记为失败。
-func (uc *IndexUsecase) retry(ctx context.Context, job *IndexJob, cause error) {
-	uc.logger.WarnContext(ctx, "knowledge: index job failed", "document", job.DocumentID, "attempt", job.Attempts, "error", cause)
-	if job.Attempts >= indexMaxAttempts {
-		uc.finish(ctx, job, JobFailed, cause.Error())
-		if err := uc.docs.SetIndexStatusIfVersion(context.WithoutCancel(ctx), job.DocumentID, IndexFailed, job.Version); err != nil {
-			uc.logger.ErrorContext(ctx, "knowledge: mark index failed", "document", job.DocumentID, "error", err)
-		}
-		return
-	}
-	delay := indexBackoffBase << uint(job.Attempts) //nolint:gosec // attempts ≤ indexMaxAttempts，移位不会溢出。
-	if delay > indexBackoffMax {
-		delay = indexBackoffMax
-	}
-	if err := uc.index.Finish(context.WithoutCancel(ctx), job, JobQueued, cause.Error(), uc.now().Add(delay)); err != nil {
-		uc.logger.ErrorContext(ctx, "knowledge: requeue index job", "document", job.DocumentID, "error", err)
-	}
-}
-
-func (uc *IndexUsecase) finish(ctx context.Context, job *IndexJob, status int32, errMsg string) {
-	if err := uc.index.Finish(context.WithoutCancel(ctx), job, status, errMsg, uc.now()); err != nil {
-		uc.logger.ErrorContext(ctx, "knowledge: finish index job", "document", job.DocumentID, "error", err)
-	}
 }
 
 // Rebuild 重建索引：按空间或单篇文档，把已发布版本重新分块并排队向量化。返回排队的文档数。

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
@@ -97,6 +98,10 @@ func (r *ciRepo) Create(ctx context.Context, ci *biz.CI, h *biz.History) error {
 		return fmt.Errorf("marshal attrs: %w", err)
 	}
 	err = dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		// 与删除类型互斥（见 modelRepo.SoftDelete）。
+		if _, err := tx.Exec(ctx, modelLockShared, ci.ModelCode); err != nil {
+			return fmt.Errorf("lock cmdb model: %w", err)
+		}
 		// 唯一键由 cmdb_ci 的触发器按当前唯一规则写入 cmdb_ci_unique（migrations 0049）。
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO cmdb_ci (id, model_code, name, status, env, owner, tags, source, external_id, attrs,
@@ -231,6 +236,9 @@ func (r *ciRepo) List(ctx context.Context, filter biz.CIFilter, page, pageSize i
 	}
 	if len(filter.Envs) > 0 {
 		add("c.env = ANY(?)", dbx.TextArray(filter.Envs))
+	}
+	if len(filter.Grants) > 0 {
+		add(grantsPredicate("c", "?"), grantsArg(filter.Grants))
 	}
 	if filter.Keyword != "" {
 		add("(c.name ILIKE ? OR c.external_id ILIKE ?)", dbx.LikeContains(filter.Keyword))
@@ -566,6 +574,18 @@ func (r *ciRepo) ListOwnerCandidates(ctx context.Context, keyword string, limit 
 	return items, rows.Err()
 }
 
+// CountReferencing implements biz.ReferenceGuard：引用字段的取值是资源 ID 文本，按 jsonb 包含查（走属性 GIN 索引）。
+// 引用字段的取值在写入时已统一为小写 ID（biz 的 checkRefs / refValue），这里按小写匹配。
+func (r *ciRepo) CountReferencing(ctx context.Context, fieldModel, fieldCode, targetID string) (int64, error) {
+	var n int64
+	if err := r.data.Pool.QueryRow(ctx,
+		"SELECT count(*) FROM cmdb_ci WHERE model_code = $1 AND delete_time IS NULL AND attrs @> jsonb_build_object($2::text, $3::text)",
+		fieldModel, fieldCode, targetID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count cmdb references: %w", err)
+	}
+	return n, nil
+}
+
 // ExistsInModel implements biz.CIRepo.
 func (r *ciRepo) ExistsInModel(ctx context.Context, modelCode, id string) (bool, error) {
 	var exists bool
@@ -577,11 +597,26 @@ func (r *ciRepo) ExistsInModel(ctx context.Context, modelCode, id string) (bool,
 	return exists, nil
 }
 
+// searchAttrMinRunes 关键字至少这么多个字符才匹配属性值（三元组索引的下限）。
+const searchAttrMinRunes = 3
+
 // Search implements biz.CIRepo：名称 / 外部标识 / 标签 / 属性值子串匹配（全部参数绑定；敏感字段的值不参与匹配）；
 // 命中字段按 name → externalId → tags → 属性键 的优先级给出，属性键经 LATERAL 取第一个命中。
 func (r *ciRepo) Search(ctx context.Context, filter biz.SearchFilter) ([]*biz.SearchHit, error) {
 	like := dbx.LikeContains(filter.Query)
-	args := []any{like, dbx.TextArray(filter.ModelCodes), dbx.TextArray(filter.Envs), filter.Limit}
+	// 属性值的匹配要对每一行展开 attrs（jsonb_each_text），靠三元组索引预筛才撑得住——而三元组索引对不足
+	// 3 个字符的关键字用不上，这时等于全表逐行展开属性，资源一多就超过请求时限。短关键字只匹配名称、
+	// 外部标识与标签（仍是全表扫，但每行只做几次字符串比较）；要按属性值找，多输几个字符即可。
+	attrMatch := `LEFT JOIN LATERAL (SELECT kv.key, kv.value FROM jsonb_each_text(c.attrs) kv WHERE kv.value ILIKE $1
+		     AND NOT EXISTS (SELECT 1 FROM cmdb_model_field sf WHERE sf.model_code = c.model_code AND sf.code = kv.key AND sf.sensitive)
+		     ORDER BY kv.key LIMIT 1) a ON true`
+	// 索引预筛（0047 的三元组表达式索引）：候选行再由后面的条件做精确命中判定与敏感值排除。
+	prefilter := `
+		   AND cmdb_ci_search_text(c.name, c.external_id, c.tags, c.attrs) ILIKE $1`
+	if utf8.RuneCountInString(filter.Query) < searchAttrMinRunes {
+		attrMatch, prefilter = `CROSS JOIN (SELECT NULL::text AS key, NULL::text AS value) a`, ""
+	}
+	args := []any{like, dbx.TextArray(filter.ModelCodes), dbx.TextArray(filter.Envs), filter.Limit, grantsArg(filter.Grants)}
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT `+ciSelectColumns+`,
 		   CASE WHEN c.name ILIKE $1 THEN 'name' WHEN c.external_id ILIKE $1 THEN 'externalId'
@@ -591,15 +626,12 @@ func (r *ciRepo) Search(ctx context.Context, filter biz.SearchFilter) ([]*biz.Se
 		   NOT (c.name ILIKE $1 OR c.external_id ILIKE $1 OR tg.tag IS NOT NULL) AS attr
 		 FROM cmdb_ci c JOIN cmdb_model m ON m.code = c.model_code`+ciJoinSource+`
 		 LEFT JOIN LATERAL (SELECT t AS tag FROM unnest(c.tags) AS t WHERE t ILIKE $1 LIMIT 1) tg ON true
-		 LEFT JOIN LATERAL (SELECT kv.key, kv.value FROM jsonb_each_text(c.attrs) kv WHERE kv.value ILIKE $1
-		     AND NOT EXISTS (SELECT 1 FROM cmdb_model_field sf WHERE sf.model_code = c.model_code AND sf.code = kv.key AND sf.sensitive)
-		     ORDER BY kv.key LIMIT 1) a ON true
-		 WHERE c.delete_time IS NULL
-		   -- 索引预筛（0047 的三元组表达式索引）：候选行再由下一行做精确命中判定与敏感值排除
-		   AND cmdb_ci_search_text(c.name, c.external_id, c.tags, c.attrs) ILIKE $1
+		 `+attrMatch+`
+		 WHERE c.delete_time IS NULL`+prefilter+`
 		   AND (c.name ILIKE $1 OR c.external_id ILIKE $1 OR tg.tag IS NOT NULL OR a.key IS NOT NULL)
 		   AND (cardinality($2::text[]) = 0 OR c.model_code = ANY($2::text[]))
 		   AND (cardinality($3::text[]) = 0 OR c.env = ANY($3::text[]))
+		   AND ($5::jsonb IS NULL OR `+grantsPredicate("c", "$5")+`)
 		 ORDER BY (c.name ILIKE $1) DESC, c.update_time DESC, c.id DESC LIMIT $4`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search cmdb ci: %w", err)

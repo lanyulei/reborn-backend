@@ -86,8 +86,10 @@ func TestApps(t *testing.T) {
 	})
 	nsRef := func(name string) k8scontract.Ref { return ref(k8scontract.GVRNamespace, "", name) }
 	for _, ns := range []string{nsA, nsB} {
-		e.ok(e.admin, k8scontract.OpApply, k8scontract.ApplyRequest{Ref: k8scontract.Ref{Version: "v1", Resource: "namespaces"},
-			YAML: "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: " + ns + "\n"}, nil)
+		e.ok(e.admin, k8scontract.OpApply, k8scontract.ApplyRequest{
+			Ref:  k8scontract.Ref{Version: "v1", Resource: "namespaces"},
+			YAML: "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: " + ns + "\n",
+		}, nil)
 	}
 	t.Cleanup(func() {
 		for _, ns := range []string{nsA, nsB} {
@@ -232,7 +234,8 @@ func TestApps(t *testing.T) {
 
 	t.Run("quota", func(t *testing.T) {
 		e.ok(e.admin, k8scontract.OpManifestApply, k8scontract.ManifestRequest{
-			YAML: "apiVersion: v1\nkind: ResourceQuota\nmetadata: {name: default, namespace: " + nsA + "}\nspec:\n  hard: {pods: '10'}\n"}, nil)
+			YAML: "apiVersion: v1\nkind: ResourceQuota\nmetadata: {name: default, namespace: " + nsA + "}\nspec:\n  hard: {pods: '10'}\n",
+		}, nil)
 		var out k8scontract.NamespaceQuotaResponse
 		e.eventually(t, "quota status", 20*time.Second, func() bool {
 			e.ok(e.user, k8scontract.OpNamespaceQuota, k8scontract.NamespaceQuotaRequest{Namespace: nsA}, &out)

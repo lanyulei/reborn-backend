@@ -378,8 +378,9 @@ func (r *actionItemRepo) DeleteTx(ctx context.Context, tx txrun.Tx, incidentID, 
 }
 
 // ListTicketed implements biz.ActionItemRepo.
-func (r *actionItemRepo) ListTicketed(ctx context.Context, limit int) ([]*biz.ActionItem, error) {
-	return r.query(ctx, "list ticketed action items", "a.status = 1 AND a.ticket_id IS NOT NULL ORDER BY a.update_time LIMIT $1", []any{limit})
+func (r *actionItemRepo) ListTicketed(ctx context.Context, afterID string, limit int) ([]*biz.ActionItem, error) {
+	return r.query(ctx, "list ticketed action items",
+		"a.status = 1 AND a.ticket_id IS NOT NULL AND ($2::uuid IS NULL OR a.id > $2::uuid) ORDER BY a.id LIMIT $1", []any{limit, nilIfEmpty(afterID)})
 }
 
 // Counts implements biz.ActionItemRepo.

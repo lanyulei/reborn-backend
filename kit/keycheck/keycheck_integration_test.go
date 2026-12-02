@@ -6,10 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -17,16 +18,10 @@ import (
 // TestRunAgainstDatabase 在测试库的临时 schema 里走完登记 / 比对 / 不一致 / 表缺失四条路径。
 // 未配置 TEST_DATABASE_SOURCE 时跳过；库名须含 "test"。
 func TestRunAgainstDatabase(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping integration test")
-	}
+	dsn := dbtest.DSN(t)
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if !strings.Contains(cfg.Database, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", cfg.Database)
 	}
 	ctx := context.Background()
 	admin, err := pgx.ConnectConfig(ctx, cfg)

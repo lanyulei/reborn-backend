@@ -4,9 +4,10 @@ package data
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
@@ -163,7 +164,7 @@ func TestIntegration_PartitionMaintenance(t *testing.T) {
 // 相邻分区重叠 8 小时、ATTACH 永久失败。
 func TestIntegration_PartitionBoundsIgnoreSessionTimeZone(t *testing.T) {
 	newIntegrationData(t)
-	dsn := os.Getenv("TEST_DATABASE_SOURCE") + " TimeZone=Asia/Shanghai"
+	dsn := dbtest.DSN(t) + " TimeZone=Asia/Shanghai"
 	d, cleanup, err := NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatal(err)

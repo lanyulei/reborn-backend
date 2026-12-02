@@ -8,11 +8,12 @@ import (
 	"maps"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/workq"
+
 	v1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
-	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -141,116 +142,77 @@ func NewJobUsecase(rt *RuntimeUsecase, queue JobQueue, jobs JobTx, hooks Webhook
 }
 
 // RunDue 领取并逐条执行一批到期的引擎内部作业（定时、超时、提醒、子流程衔接），返回处理的
-// 条数（后台循环据此决定是否立即再跑一轮）。单条作业失败只登记重试，不影响同批其他作业。
-// 自动任务（外部调用）不在这里执行，见 RunServices。
-func (uc *JobUsecase) RunDue(ctx context.Context) (int, error) {
-	jobs, err := uc.queue.ClaimDue(ctx, false, jobBatch, jobLease)
-	if err != nil {
-		return 0, err
-	}
-	for i, j := range jobs {
-		if ctx.Err() != nil {
-			// 执行器正在停机（Loop.Stop 取消了 ctx）：本批还没轮到的作业同样放回队列，否则它们要
-			// 等租约过期（2 分钟）才会被再次领取，并且白白多计一次尝试。
-			uc.releaseOnStop(ctx, jobs[i:]...)
-			break
-		}
-		// 同批靠后的作业开始前先续租：前面的作业若耗时很长（数据库抖动、锁等待），租约可能已
-		// 过期并被别的执行器领走——续租未命中（ok=false）就不再碰它，避免同一条作业被两边同时执行。
-		// 续租本身出错（数据库故障）时不知道租约还在不在：记日志并放回队列（本次领取不计入尝试
-		// 次数），而不是悄悄跳过让它一直占着租约等到过期。
-		ok, err := uc.queue.Renew(ctx, j, jobLease)
-		if err != nil {
-			uc.log.WarnContext(ctx, "workflow job lease renewal failed; releasing the job", "job", j.ID, "kind", j.Kind, "instance", j.InstanceID, "error", err)
-			uc.releaseOnStop(ctx, j)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		uc.process(ctx, j)
-	}
-	return len(jobs), nil
-}
+// 条数（后台循环据此决定是否立即再跑一轮）。领取、续租、失败分类、退避、死信、停机放回由 kit/workq.Runner
+// 统一处理（见 runner）。自动任务（外部调用）不在这里执行，见 RunServices。
+func (uc *JobUsecase) RunDue(ctx context.Context) (int, error) { return uc.runner(false).Run(ctx) }
 
 // RunServices 领取并并发执行一批到期的自动任务（Webhook 调用），返回处理的条数。与引擎内部
 // 作业分开领取、分开执行：一个迟迟不响应的端点只占用这里的并发名额，不会让排在它后面的
 // 定时节点、任务超时与子流程衔接一起停摆。领到的每一条立刻开始执行（见 serviceConcurrency）。
-func (uc *JobUsecase) RunServices(ctx context.Context) (int, error) {
-	jobs, err := uc.queue.ClaimDue(ctx, true, serviceConcurrency, jobLease)
-	if err != nil {
-		return 0, err
+func (uc *JobUsecase) RunServices(ctx context.Context) (int, error) { return uc.runner(true).Run(ctx) }
+
+// runner 两条车道的处理器。引擎内部作业顺序执行、第二条起先续租（前面的作业若耗时很长，租约可能已过期并被
+// 别的执行器领走——续租未命中就不再碰它）；自动任务并发执行。确定性的业务错误（引擎 4xx）直接转死信，
+// 暂时性故障退避重试，重试耗尽同样转死信；停机打断的放回队列、不计尝试。
+func (uc *JobUsecase) runner(service bool) *workq.Runner[*Job] {
+	p := workq.Policy[*Job]{
+		Name: "workflow-job", Batch: jobBatch, Lease: jobLease, Renew: true,
+		Attempts:          func(j *Job) int32 { return j.Attempts },
+		MaxAttempts:       func(*Job) int32 { return maxJobAttempts },
+		CrashLimit:        func(*Job) int32 { return crashLimit },
+		Permanent:         permanent,
+		Backoff:           backoff,
+		Reason:            func(_ *Job, err error) string { return reasonOf(err) },
+		OverClaimedReason: "abandoned: the job never finished after repeated attempts",
+		FinishTimeout:     writeTimeout,
+		Logger:            uc.log,
+		Attrs:             func(j *Job) []any { return []any{"job", j.ID, "kind", j.Kind, "instance", j.InstanceID} },
 	}
-	var g errgroup.Group
-	for _, j := range jobs {
-		g.Go(func() error {
-			// 单条作业的 panic 不应带垮整个进程（errgroup 不兜 panic）：记日志，作业留给租约
-			// 过期后重试（尝试次数已计，反复如此会按 crashLimit 转死信）。
-			defer func() {
-				if r := recover(); r != nil {
-					uc.log.ErrorContext(ctx, "workflow service job panicked", "job", j.ID, "instance", j.InstanceID, "panic", r)
-				}
-			}()
-			uc.process(ctx, j)
-			return nil
-		})
+	if service {
+		p.Name, p.Batch, p.Concurrency, p.Renew = "workflow-service", serviceConcurrency, serviceConcurrency, false
 	}
-	_ = g.Wait() // 各协程自行处置失败，恒返回 nil
-	return len(jobs), nil
+	return workq.MustNew[*Job](jobQueue{uc: uc, service: service}, uc.handle, p)
 }
 
-// releaseOnStop 把被停机打断的作业放回队列：本次领取不计入尝试次数，租约立即释放，别的执行器
-// （或重启后的自己）马上就能接手，不必等租约过期。落账不随停机取消（带独立超时）；Release 只对
-// 仍由本执行器持有租约的作业生效，失败只记日志——作业最坏也就是等租约过期后被再次领取。
-func (uc *JobUsecase) releaseOnStop(ctx context.Context, jobs ...*Job) {
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
-	defer cancel()
-	for _, j := range jobs {
-		if err := uc.queue.Release(wctx, j); err != nil {
-			uc.log.ErrorContext(ctx, "workflow job could not be released", "job", j.ID, "instance", j.InstanceID, "error", err)
-		}
-	}
-}
-
-// process 执行一条已领取的作业；反复领取仍无结果的直接转死信。
-func (uc *JobUsecase) process(ctx context.Context, j *Job) {
-	if j.Attempts > crashLimit {
-		uc.log.ErrorContext(ctx, "workflow job abandoned after repeated attempts", "job", j.ID, "kind", j.Kind, "instance", j.InstanceID)
-		if err := uc.dead(ctx, j, "abandoned: the job never finished after repeated attempts"); err != nil && !stderrors.Is(err, errJobGone) {
-			uc.log.ErrorContext(ctx, "dead-letter workflow job", "job", j.ID, "error", err)
-		}
-		return
-	}
-	uc.handle(ctx, j)
-}
-
-// handle 执行一条作业并处置其失败：确定性的业务错误直接转死信（记历史、通知管理员），
-// 暂时性故障退避重试，重试耗尽同样转死信。
-func (uc *JobUsecase) handle(ctx context.Context, j *Job) {
+// handle 执行一条作业。作业的了结在引擎事务里随执行一起提交（run），所以成功与「作业已不在」都报告为已自行
+// 处置；自动任务的调用失败也在 run 里自行处置（它有自己的重试上限，且失败原因来自外部端点而非引擎）。
+func (uc *JobUsecase) handle(ctx context.Context, j *Job) (workq.Finisher, error) {
 	err := uc.run(ctx, j)
 	if err == nil || stderrors.Is(err, errJobGone) {
-		return
+		return nil, workq.ErrSettled
 	}
-	if ctx.Err() != nil {
-		// 执行器正在停机（Loop.Stop 取消了 ctx），作业是被我们自己打断的：不算它的一次失败——
-		// 否则赶上最后一次尝试时，一次发布就能把它送进死信；也不按退避重试，而是放回队列
-		// 立即让别的执行器或重启后的自己接手（自动任务在外部调用之后被打断的回写同样走这里，
-		// 调用阶段被打断的由 run 自行放回）。
-		uc.log.InfoContext(ctx, "workflow job interrupted by shutdown; released", "job", j.ID, "kind", j.Kind, "instance", j.InstanceID, "error", err)
-		uc.releaseOnStop(ctx, j)
-		return
-	}
-	uc.log.WarnContext(ctx, "workflow job failed", "job", j.ID, "kind", j.Kind, "instance", j.InstanceID, "attempts", j.Attempts, "error", err)
-	if !permanent(err) && j.Attempts < maxJobAttempts {
-		if rerr := uc.queue.Retry(ctx, j, backoff(j.Attempts), reasonOf(err)); rerr != nil {
-			uc.log.ErrorContext(ctx, "record workflow job failure", "job", j.ID, "error", rerr)
-		}
-		return
-	}
-	if derr := uc.dead(ctx, j, reasonOf(err)); derr != nil && !stderrors.Is(derr, errJobGone) {
-		uc.log.ErrorContext(ctx, "dead-letter workflow job", "job", j.ID, "error", derr)
-	}
+	return nil, err
 }
+
+// jobQueue 把作业队列接成 workq.Store：放弃 = 转死信（记历史、通知流程管理员），放回 = Release（不计尝试）。
+type jobQueue struct {
+	uc      *JobUsecase
+	service bool
+}
+
+func (q jobQueue) Claim(ctx context.Context, limit int, lease time.Duration) ([]*Job, error) {
+	return q.uc.queue.ClaimDue(ctx, q.service, limit, lease)
+}
+
+func (q jobQueue) Renew(ctx context.Context, j *Job, lease time.Duration) (bool, error) {
+	return q.uc.queue.Renew(ctx, j, lease)
+}
+
+// Done 不会被调用：作业在 run 里随引擎事务了结（handle 报告 ErrSettled）。
+func (q jobQueue) Done(context.Context, *Job) error { return nil }
+
+func (q jobQueue) Drop(ctx context.Context, j *Job, reason string) error {
+	if err := q.uc.dead(ctx, j, reason); err != nil && !stderrors.Is(err, errJobGone) {
+		return err
+	}
+	return nil
+}
+
+func (q jobQueue) Retry(ctx context.Context, j *Job, delay time.Duration, reason string) error {
+	return q.uc.queue.Retry(ctx, j, delay, reason)
+}
+
+func (q jobQueue) Release(ctx context.Context, j *Job) error { return q.uc.queue.Release(ctx, j) }
 
 // dead 把作业转为死信：在实例上记历史并通知流程管理员（与作业状态同一事务）。
 func (uc *JobUsecase) dead(ctx context.Context, j *Job, reason string) error {

@@ -184,7 +184,7 @@ func (f fakeTemplates) Get(context.Context, string) (*Template, error) { return 
 func TestSubmitRejectsStaleParamDefinitions(t *testing.T) {
 	t.Parallel()
 	tpl := &Template{ID: "t", Name: "deploy", Enabled: true, Params: []jc.Param{{Code: "strategy", Name: "策略", Type: jc.ParamString}}}
-	uc := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{})
+	uc := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{}})
 	_, err := uc.Submit(context.Background(), "u", SubmitInput{TemplateID: "t", Params: map[string]any{"strategy": "rolling"}})
 	if !errorsIs(err, ErrTemplateInvalid) || !strings.Contains(err.Error(), "strategy") {
 		t.Fatalf("Submit() error = %v, want ErrTemplateInvalid naming the param", err)
@@ -206,7 +206,7 @@ func TestExecutionLogCursor(t *testing.T) {
 	t.Parallel()
 	big := strings.Repeat("x", logPageBytes/2+1)
 	f := &fakeExecutions{exec: &Execution{ID: "e", Status: jc.StatusRunning, LogSeq: 5, LogTruncated: true}, chunks: []string{big, big, big, "", ""}}
-	uc := NewExecutionUsecase(f, f, nil, nil, nil, nil, nil, nil, noNames{}, ExecutionDeps{})
+	uc := NewExecutionUsecase(ExecutionCoreDeps{Reader: f, Logs: f, Dir: noNames{}, Ext: ExecutionDeps{}})
 	ctx := context.Background()
 
 	page, err := uc.Log(ctx, "e", 0)

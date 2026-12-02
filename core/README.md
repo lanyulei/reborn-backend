@@ -130,6 +130,10 @@ export TEST_DATABASE_SOURCE="host=127.0.0.1 user=postgres password=<你的密码
 go test ./internal/biz/...  -race -count=1
 go test ./internal/data/... -race -count=1 -tags=integration -p 1   # -p 1：system/notify 两包共用同一测试库且都会 TRUNCATE，须串行
 go test ./...               -race -shuffle=on
+
+# 6b. 全仓集成测试并行跑（约 3 倍提速）：以上面已迁移好的测试库为模板克隆出 N 个分片库，各包分到不同分片、
+#     分片内串行、分片间并行，跑完删除分片库；只需 psql 在 PATH 里。详见脚本头部注释。
+../scripts/integration-test.sh            # 默认 3 个分片；INTEGRATION_SHARDS=4 调并行度（别把本机 PG 打满）
 ```
 
 ## 配置与密钥
@@ -243,13 +247,25 @@ go test ./...               -race -shuffle=on
   - 只承担 worker 角色的进程不注册任何业务接口，只保留 /healthz 与 /metrics；
   - 数据库连接总数 = 各进程数 × data.database.max_conns，须小于 PostgreSQL 的 max_connections；
   - 发布时两种角色一起升级（共用表结构）；停机宽限期应大于 15 秒（自动任务单次调用的上限）。
+  worker 角色还可以只跑一部分后台循环分组（把 AI Agent、知识库入库这类重活放到单独的进程 / 机器上）：配置
+  server.loops，或环境变量 SERVER_LOOPS=agent,knowledge（分组：oncall / file / workflow / ticket / monitor / k8s /
+  job / knowledge / incident / agent / bus；留空 = 全部；名字写错则启动失败）。bus 分组是事件总线的 relay
+  （core 发件箱 → NATS）与消费门闩清理，未配置总线时为空；各域的总线消费者随各自的分组一起启停。循环都是多实例安全的，同一分组可以在
+  多个进程里同时跑；分开部署时每个分组都要有进程在跑，少了一个分组那个域的后台工作就不发生且不报错。
   探活与指标（任何角色都有；只应对集群内的探针 / 采集器开放，不要经网关暴露到公网）：
   GET /healthz   数据库连通返回 200 ok，否则 503
   GET /metrics   Prometheus 指标：core_loop_runs_total{loop,result} / core_loop_items_total{loop}（各后台循环的
                  迭代次数与处理条数）、core_workflow_jobs_overdue（到期超过一分钟仍待执行的流程作业数）、
-                 core_workflow_jobs_overdue_seconds（其中最早一条拖了多久）、core_workflow_jobs_dead（死信数）
+                 core_workflow_jobs_overdue_seconds（其中最早一条拖了多久）、core_workflow_jobs_dead（死信数）、
+                 core_loop_backlog{loop} / core_loop_backlog_oldest_seconds{loop}（各出队循环还有多少待处理、最早一条
+                 已等了多久；loop 取值同 core_loop_runs_total，覆盖 ticket-action / incident-action / incident-webhook /
+                 monitor-action / monitor-action-ai / monitor-notify / monitor-engine-notify / agent-runner /
+                 knowledge-ingest / knowledge-index / job-signal）、core_queue_outcomes_total{queue,outcome}（各队列每条的
+                 处置结果：done / retried / dropped / released / skipped）、core_table_rows_estimate{table}（只增表的估算行数）
   建议告警：core_workflow_jobs_overdue > 0 持续 5 分钟（worker 没起来或处理不过来）；
-  core_loop_runs_total{result="error"} 持续增长；core_workflow_jobs_dead > 0（有作业等人工处理）。
+  core_loop_runs_total{result="error"} 持续增长；core_workflow_jobs_dead > 0（有作业等人工处理）；
+  core_loop_backlog_oldest_seconds > 300 持续 5 分钟（对应 SERVER_LOOPS 分组没进程在跑，或处理不过来）；
+  rate(core_queue_outcomes_total{outcome="dropped"}[10m]) > 0（有条目被放弃，去看对应队列的日志）。
 
 流程引擎增强（迁移 0060 / 0062）：
   节点：inclusiveGateway（包容网关：走全部条件成立的分支，都不成立走默认分支；须与汇聚成对）、timer（定时 / 等待：
@@ -570,3 +586,24 @@ api/openapi.swagger.json   # 62 个接口（auth 4 + system 23 + notify 35），
   - **契约变更**（jsonb 字段、状态字面量、事件正则、共享 SQL）只改 `kit/notifycontract`，两模块同时发布；proto 里重复的正则字面量由 `internal/biz/notify/contract_guard_test.go` 与契约常量比对。
 - 身份提取统一走 system 域 `service.UserIDFromContext`（平台域能力，禁止复制副本）；传输上下文提取（clientIP/userAgent 等）目前为 system 域私有，域 #2 需要时一并提取。
 - 分层与分域 import 边界由 `.golangci.yml` 的 depguard 在构建期强制（biz 禁 transport/驱动/下层，service 禁 data/驱动，data 禁 service/server，api 禁 internal）。
+
+## 事件总线（NATS JetStream）
+
+跨服务的「发生了什么」走 `kit/eventbus`：发布方在业务事务里写自己的发件箱表（`system_event_outbox` /
+`job_event_outbox`；监控引擎的 `monitor_engine_event` 兼作发件箱），relay 循环发到 JetStream 的 `REBORN_EVENTS`
+流；消费方以 durable consumer 订阅，处理器在业务事务里先过消费门闩（`system_event_consumed`）再写业务。
+设计与迁移清单见 `docs/ai-plane-and-event-bus-design.md` 第二部分。
+
+- 配置：`bus.url` / `bus.replicas` 在共享基线（`KRATOS_BUS_URL`），每个服务的 NATS 用户在自己的 config
+  （core：`KRATOS_BUS_USER_CORE` / `KRATOS_BUS_PASSWORD_CORE`；monitor / job 同理）。`bus.url` 为空 = 未接入：
+  依赖总线的链路退回表轮询（监控自监控事件、监控动作唤醒、作业结束通知），功能不变只是慢一点。
+- 开发：`docker run --rm -p 4222:4222 -v $PWD/../deploy/nats/nats.dev.conf:/nats.conf nats:2.11 -c /nats.conf`，
+  然后 `export KRATOS_BUS_URL=nats://127.0.0.1:4222 KRATOS_BUS_USER_CORE=core KRATOS_BUS_PASSWORD_CORE=core-dev`
+  （monitor / job 用各自的用户）。接入与不接入要同时切：监控引擎接了总线而 core 没接时，引擎发布过的
+  自监控事件由 core 的轮询循环连带领取（状态 4），不会丢。
+- 运维：`go run ../kit/cmd/busctl -url … dlq [-consumer x]` 看死信，`replay -consumer x` 重放到原主题，
+  `pending -consumer x` 看积压；指标 `core_bus_published_total{producer,topic,result}`、
+  `core_bus_consumed_total{consumer,outcome}`；`/healthz` 在总线断开时在正文里多一行 `bus: unavailable`
+  （不打成 503：总线断了管理台还能用）。
+- 新加一条跨服务链路：在 `kit/eventbus/events` 里定主题与载荷结构 → 发布方在业务事务里 `PublishTx` →
+  消费方在所属域的 `worker/<域>.go` 里登记订阅（随 `SERVER_LOOPS` 分组启停），处理器先过门闩。

@@ -7,11 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/lanyulei/reborn/backend/job/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -41,16 +42,10 @@ type env struct {
 // newEnv 连接测试库并清空 job_* 表。未配置 TEST_DATABASE_SOURCE 时跳过；库名须含 "test"。
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
+	dsn := dbtest.DSN(t)
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
 	}
 	ctx := context.Background()
 	cfg.MaxConns = 8
@@ -88,7 +83,7 @@ func newEnv(t *testing.T) *env {
 	}
 
 	e := &env{t: t, admin: admin, d: &Data{Pool: engine}}
-	e.repo = NewExecutionRepo(e.d)
+	e.repo = NewExecutionRepo(e.d, false)
 	e.exec(`TRUNCATE TABLE job_execution_payload, job_execution_log, job_execution_host, job_execution, job_template, job_runner, job_project, job_credential CASCADE`)
 	return e
 }

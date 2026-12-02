@@ -52,7 +52,21 @@ var (
 	// sensitiveEntryPattern 匹配 map<string,string> 条目里键名敏感的 value（webhook 的 headers、CMDB 的
 	// attrs 这类键值对：`{key:"X-Token" value:"…"}`）。键名同样按 sensitiveName 判定（原先是 6 个
 	// 键名的黑名单，X-Token、Private-Token 这类鉴权头会漏），另加 Cookie；非凭据类的请求头保留取值。
-	sensitiveEntryPattern = regexp.MustCompile(`(?i)(\bkey\s*:\s*"(?:` + sensitiveName + `|cookie)"\s+value\s*:\s*)"(?:[^"\\]|\\.)*"`)
+	//
+	// 取值也可以包在 google.protobuf.Struct 里（`{key:"api_token" value:{string_value:"…"}}`）：插件渠道的
+	// 配置、测试事件的载荷是自由结构，凭据就在这种条目里。
+	sensitiveEntryPattern = regexp.MustCompile(`(?i)(\bkey\s*:\s*"(?:` + sensitiveName + `|cookie)"\s+value\s*:\s*` + structValueOpen + `)"(?:[^"\\]|\\.)*"`)
+	// sensitiveJSONPattern 匹配内嵌在字符串字段里的 JSON 文本中键名敏感的字符串值（载荷以 JSON 文本
+	// 提交时，引号在 proto text 里是转义的：`payload:"{\"token\":\"…\"}"`）。
+	sensitiveJSONPattern = regexp.MustCompile(`(?i)(\\"` + sensitiveName + `\\"\s*:\s*)\\"` + embeddedJSONChars + `\\"`)
+)
+
+const (
+	// structValueOpen Struct 条目里字符串取值的可选外壳。
+	structValueOpen = `(?:\{\s*string_value\s*:\s*)?`
+	// embeddedJSONChars 内嵌 JSON 字符串值的内容：普通字符，或 JSON 转义在 proto text 里的形态
+	// （`\\\\` 是转义的反斜杠、`\\\"` 是转义的引号、`\\x` 是其它转义）。
+	embeddedJSONChars = `(?:[^\\"]|\\\\\\\\|\\\\\\"|\\\\[^\\])*`
 )
 
 // MaskSensitiveAttr slog.HandlerOptions.ReplaceAttr：args 属性内敏感字段统一替换为 ***。
@@ -60,16 +74,42 @@ func MaskSensitiveAttr(groups []string, a slog.Attr) slog.Attr {
 	if len(groups) != 0 || a.Key != "args" || a.Value.Kind() != slog.KindString {
 		return a
 	}
-	masked := sensitiveFieldPattern.ReplaceAllString(a.Value.String(), `$1:"***"`)
+	raw := a.Value.String()
+	total := len(raw)
+	// 先截到扫描窗口再打码：访问日志排在限流与鉴权之前，对整份请求体（上传类请求可达数 MiB）跑正则，
+	// 等于让任何人不带令牌就能按请求体大小消耗 CPU。窗口远大于最终保留的长度，打码结果与此前一致。
+	cut := total > maskScanWindow
+	if cut {
+		raw = raw[:maskScanWindow]
+	}
+	masked := sensitiveFieldPattern.ReplaceAllString(raw, `$1:"***"`)
 	masked = sensitiveEntryPattern.ReplaceAllString(masked, `$1"***"`)
+	masked = sensitiveJSONPattern.ReplaceAllString(masked, `$1\"***\"`)
+	if cut {
+		// 窗口末尾可能把一个凭据字段的值拦腰截断（没有收尾的引号，上面两条规则匹配不到）：整段抹掉。
+		masked = sensitiveTailPattern.ReplaceAllString(masked, `$1:"***`)
+		masked = sensitiveEntryTailPattern.ReplaceAllString(masked, `$1"***`)
+		masked = sensitiveJSONTailPattern.ReplaceAllString(masked, `$1\"***`)
+	}
 	// 上传类请求（头像 / logo 的 bytes 字段）会把整份文件内容写进 args：
 	// 超长的直接截断，保留头部便于排查，并标注原长度。
-	if len(masked) > maxLoggedArgs {
-		masked = masked[:maxLoggedArgs] + fmt.Sprintf("…(truncated, %d bytes total)", len(masked))
+	if cut || len(masked) > maxLoggedArgs {
+		masked = masked[:min(len(masked), maxLoggedArgs)] + fmt.Sprintf("…(truncated, %d bytes total)", total)
 	}
 	a.Value = slog.StringValue(masked)
 	return a
 }
+
+// maskScanWindow 打码前保留的长度（字节）：只对这一段跑正则。取最终保留长度的 16 倍——打码只会让文本
+// 变短（值被换成 ***），窗口里即使有几个很长的凭据值，打码后剩下的也足够填满 maxLoggedArgs。
+const maskScanWindow = 16 * maxLoggedArgs
+
+var (
+	// sensitiveTailPattern / sensitiveEntryTailPattern 窗口末尾被截断、没有收尾引号的凭据值。
+	sensitiveTailPattern      = regexp.MustCompile(`(?i)(\b` + sensitiveName + `):"(?:[^"\\]|\\.)*\\?$`)
+	sensitiveEntryTailPattern = regexp.MustCompile(`(?i)(\bkey\s*:\s*"(?:` + sensitiveName + `|cookie)"\s+value\s*:\s*` + structValueOpen + `)"(?:[^"\\]|\\.)*\\?$`)
+	sensitiveJSONTailPattern  = regexp.MustCompile(`(?i)(\\"` + sensitiveName + `\\"\s*:\s*)\\"` + embeddedJSONChars + `\\{0,3}$`)
+)
 
 // maxLoggedArgs 单条访问日志里 args 的最大长度（字节）。
 const maxLoggedArgs = 4096

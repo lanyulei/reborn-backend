@@ -85,8 +85,24 @@ func TestActionUsecase_EndToEndOnPostgres(t *testing.T) {
 	r := e.rule(g.ID, "磁盘告警")
 	alertID := e.alert(alertRow{ruleID: r.ID, ruleName: "磁盘告警", groupID: g.ID, severity: 3, status: mc.AlertFiring})
 	ops, desk, flows := NewAlertOpsRepo(e.d), &mergeDesk{t: t, byReq: map[string]*biz.TicketInfo{}}, mergeFlows{instance: newID(t)}
-	uc, err := biz.NewActionUsecase(biz.NewActionDeps(basedata.NewTxManager(e.d), NewActionRepo(e.d), e.alerts, ops, ops, ops, NewCIIndexRepo(e.d),
-		biz.NewScopeUsecase(e.org, e.scopes, e.groups), e.org, mergeCatalog{}, desk, flows, mergeCMDB{}, mergeSummary{}, quietLogger(), &conf.Monitor{}))
+	uc, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:      basedata.NewTxManager(e.d),
+		Actions:  NewActionRepo(e.d),
+		Alerts:   e.alerts,
+		Events:   ops,
+		Links:    ops,
+		Linker:   ops,
+		CIs:      NewCIIndexRepo(e.d),
+		Scopes:   biz.NewScopeUsecase(e.org, e.scopes, e.groups),
+		Dir:      e.org,
+		Catalog:  mergeCatalog{},
+		Desk:     desk,
+		Flows:    flows,
+		CMDB:     mergeCMDB{},
+		Summary:  mergeSummary{},
+		Logger:   quietLogger(),
+		Settings: &conf.Monitor{},
+	})
 	if err != nil {
 		t.Fatalf("NewActionUsecase() error = %v", err)
 	}
@@ -94,8 +110,12 @@ func TestActionUsecase_EndToEndOnPostgres(t *testing.T) {
 	ticket := e.seedAction(alertID, mc.ActionTicket, agent)
 	flow := e.seedAction(alertID, mc.ActionWorkflow, agent)
 	ai := e.seedAction(alertID, mc.ActionAISummary, "{}")
-	if n, err := uc.Run(ctx); err != nil || n != 3 {
-		t.Fatalf("Run() = %d, %v; want 3 actions executed", n, err)
+	// 建单与发起流程走快车道，AI 摘要走慢车道（生产里各自一个循环）。
+	if n, err := uc.Run(ctx); err != nil || n != 2 {
+		t.Fatalf("Run() = %d, %v; want the ticket and the workflow executed", n, err)
+	}
+	if n, err := uc.RunSlow(ctx); err != nil || n != 1 {
+		t.Fatalf("RunSlow() = %d, %v; want the AI summary executed", n, err)
 	}
 	for name, id := range map[string]string{"ticket": ticket, "workflow": flow, "ai": ai} {
 		if s := e.actionState(id); s.status != mc.ActionDone || !s.done {
@@ -208,15 +228,30 @@ func TestActionRepo_TicketNoteWaitsForTicket(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, "UPDATE monitor_alert_action SET next_time = now() - interval '1 minute' WHERE id = $1", note); err != nil {
 		t.Fatal(err)
 	}
-	got, err := repo.Claim(ctx, 10, time.Minute)
+	got, err := repo.Claim(ctx, false, 10, time.Minute)
 	if err != nil || len(got) != 1 || got[0].ID != ticket {
 		t.Fatalf("Claim() = %+v, %v; want only the ticket action", got, err)
 	}
 	// 建单以失败告终（没有工单）：恢复记录随后可领取，执行结论是「无需执行」。
 	ops := NewAlertOpsRepo(e.d)
-	uc, err := biz.NewActionUsecase(biz.NewActionDeps(basedata.NewTxManager(e.d), repo, e.alerts, ops, ops, ops, NewCIIndexRepo(e.d),
-		biz.NewScopeUsecase(e.org, e.scopes, e.groups), e.org, mergeCatalog{}, &mergeDesk{t: t, byReq: map[string]*biz.TicketInfo{}}, mergeFlows{},
-		mergeCMDB{}, mergeSummary{}, quietLogger(), &conf.Monitor{}))
+	uc, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:      basedata.NewTxManager(e.d),
+		Actions:  repo,
+		Alerts:   e.alerts,
+		Events:   ops,
+		Links:    ops,
+		Linker:   ops,
+		CIs:      NewCIIndexRepo(e.d),
+		Scopes:   biz.NewScopeUsecase(e.org, e.scopes, e.groups),
+		Dir:      e.org,
+		Catalog:  mergeCatalog{},
+		Desk:     &mergeDesk{t: t, byReq: map[string]*biz.TicketInfo{}},
+		Flows:    mergeFlows{},
+		CMDB:     mergeCMDB{},
+		Summary:  mergeSummary{},
+		Logger:   quietLogger(),
+		Settings: &conf.Monitor{},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

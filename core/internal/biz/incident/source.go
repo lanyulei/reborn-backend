@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/throttle"
+
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
@@ -198,30 +200,30 @@ type OpenUsecase struct {
 	d        *Deps
 	inc      *IncidentUsecase
 	settings *SettingsUsecase
-	limiter  *publicLimiter
+	limiter  *throttle.Window
 	now      func() time.Time
 }
 
 // NewOpenUsecase new an OpenUsecase.
 func NewOpenUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *OpenUsecase {
-	return &OpenUsecase{d: d, inc: inc, settings: settings, limiter: newPublicLimiter(time.Now), now: time.Now}
+	return &OpenUsecase{d: d, inc: inc, settings: settings, limiter: newPublicWindow(), now: time.Now}
 }
 
 // authenticate 校验令牌与来源 IP，返回接入源。
 func (uc *OpenUsecase) authenticate(ctx context.Context, token, ip string) (*Source, error) {
-	if !uc.limiter.allow(ip) {
+	if !uc.limiter.Allow(ip) {
 		return nil, ErrRateLimited
 	}
 	token = strings.TrimSpace(token)
 	if token == "" || !strings.HasPrefix(token, sourceTokenPrefix) {
-		uc.limiter.fail(ip)
+		uc.limiter.Fail(ip)
 		return nil, ErrSourceUnauthorized
 	}
 	sum := sha256.Sum256([]byte(token))
 	s, err := uc.d.Sources.FindByHash(ctx, sum[:])
 	if err != nil {
 		if kratosCodeIs(err, 401) || isNotFound(err) {
-			uc.limiter.fail(ip)
+			uc.limiter.Fail(ip)
 			return nil, ErrSourceUnauthorized
 		}
 		return nil, err

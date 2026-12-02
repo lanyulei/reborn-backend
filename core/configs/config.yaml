@@ -10,6 +10,9 @@ server:
   # 本进程启用的角色：api（对外提供业务接口）/ worker（运行后台循环）。留空 = 全部（单进程部署）。
   # 环境变量 SERVER_ROLES（逗号分隔）优先。分开部署时须保证至少有一个进程承担 worker 角色。
   roles: []
+  # worker 角色要跑的后台循环分组（留空 = 全部）：oncall / file / workflow / ticket / monitor / k8s / job /
+  # knowledge / incident / agent。环境变量 SERVER_LOOPS 优先。分开部署时每个分组都要有进程在跑。
+  loops: []
 data:
   upload:
     # 本地驱动的落盘目录（系统 logo / 头像 / 附件都在 <dir>/files 下）；需随部署持久化，用本地
@@ -147,3 +150,8 @@ k8s:
     server_url: ""
     # 限时 kubeconfig 的最长有效期（上限 7 天）
     max_ttl: 604800s
+bus:
+  # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，KRATOS_BUS_URL）；这里只放本服务的 NATS 用户。
+  # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。
+  user: ${BUS_USER_CORE:}
+  password: ${BUS_PASSWORD_CORE:}

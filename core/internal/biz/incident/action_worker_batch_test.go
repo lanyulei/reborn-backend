@@ -26,8 +26,9 @@ func verifyActions(ids ...string) []*Action {
 	return items
 }
 
-// 一条动作落不了账（数据库错误）不再丢掉同批其余已领取的动作：后面的照常执行并落账，落不了账的那条租约立即
-// 收回（下次可领取时间拉回现在，而不是等 5 分钟），首个错误返回给循环。
+// 一条动作落不了账（数据库错误）不丢掉同批其余已领取的动作：外部效果已经发生，这一条按一次暂时性失败处理
+// （带原因、按退避推后重做，而不是立刻重领），后面的照常执行并落账；落账失败不是循环级错误（Retry 落下去了，
+// 说明数据库还在）。
 func TestActionRunContinuesAfterOneFailedRecord(t *testing.T) {
 	t.Parallel()
 	actions := &claimActions{items: verifyActions("a1", "a2", "a3"), failDone: map[string]error{"a1": errBoom}}
@@ -36,14 +37,29 @@ func TestActionRunContinuesAfterOneFailedRecord(t *testing.T) {
 	uc := NewActionUsecase(d, nil, nil)
 
 	n, err := uc.Run(context.Background())
-	if !errors.Is(err, errBoom) {
-		t.Fatalf("Run() error = %v, want the first failure errBoom", err)
+	if err != nil {
+		t.Fatalf("Run() error = %v, want none (the failure was recorded as a retry)", err)
 	}
-	if n != 2 || !slices.Equal(actions.finished, []string{"a2", "a3"}) {
-		t.Fatalf("Run() = %d, finished %v; want 2 with a2 and a3 recorded", n, actions.finished)
+	if n != 3 || !slices.Equal(actions.finished, []string{"a2", "a3"}) {
+		t.Fatalf("Run() = %d, finished %v; want 3 settled with a2 and a3 recorded", n, actions.finished)
 	}
-	if !slices.Equal(actions.retries["a1"], []time.Duration{0}) {
-		t.Fatalf("retries of a1 = %v, want its lease released immediately", actions.retries["a1"])
+	if got := actions.retries["a1"]; len(got) != 1 || got[0] <= 0 {
+		t.Fatalf("retries of a1 = %v, want one retry with a backoff", got)
+	}
+}
+
+// 落账彻底失败（连重试都记不下来 = 数据库不可用）：这一批停下，剩下的放回（下次可领取时间拉回现在），
+// 错误返回给循环退避。
+func TestActionRunStopsWhenNothingCanBeRecorded(t *testing.T) {
+	t.Parallel()
+	actions := &claimActions{items: verifyActions("a1", "a2", "a3"), failDone: map[string]error{"a2": errBoom}, retryErr: errBoom}
+	proposals := &fakeProposals{get: &Proposal{ID: "p1", Status: ProposalSucceeded, VerifyResult: &VerifyResult{}}}
+	d := &Deps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
+	uc := NewActionUsecase(d, nil, nil)
+
+	n, err := uc.Run(context.Background())
+	if !errors.Is(err, errBoom) || n != 1 || !slices.Equal(actions.finished, []string{"a1"}) {
+		t.Fatalf("Run() = %d, %v, finished %v; want 1 and the database error", n, err, actions.finished)
 	}
 }
 

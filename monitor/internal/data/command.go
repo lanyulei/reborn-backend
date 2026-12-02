@@ -23,10 +23,13 @@ var (
 // status、result、done_time、first_failed_at、last_failed_at 五列的 UPDATE。
 type commandRepo struct {
 	data *Data
+	wake *ActionWaker
 }
 
 // NewCommandRepo new a commandRepo.
-func NewCommandRepo(data *Data) *commandRepo { return &commandRepo{data: data} }
+func NewCommandRepo(data *Data, wake *ActionWaker) *commandRepo {
+	return &commandRepo{data: data, wake: wake}
+}
 
 // PendingCommands implements biz.CommandRepo：只取本版本会执行的指令（手动关闭）。将来新增的指令类型由认识
 // 它的版本处理，不会占住这里的批次。
@@ -53,6 +56,7 @@ func (r *commandRepo) PendingCommands(ctx context.Context, limit int) ([]biz.Ale
 // 事件已不在告警中（已恢复、已被关闭、已被清理，含等任务行锁期间被一轮评估判了恢复）→ 指令置未执行。
 func (r *commandRepo) CloseAlert(ctx context.Context, cmd biz.AlertCommand, newID func() (string, error)) (bool, error) {
 	closed := false
+	var ticketed bool
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		closed = false
 		var (
@@ -96,7 +100,7 @@ func (r *commandRepo) CloseAlert(ctx context.Context, cmd biz.AlertCommand, newI
 			ruleID, datasourceID); err != nil {
 			return fmt.Errorf("lock eval task: %w", err)
 		}
-		var ticketed bool
+		ticketed = false
 		err = tx.QueryRow(ctx,
 			`UPDATE monitor_alert SET status = $2, resolve_time = now(), closed_by = $4::uuid, close_reason = $5
 			 WHERE id = $1 AND status = $3 RETURNING ticket_id IS NOT NULL`,
@@ -142,6 +146,9 @@ func (r *commandRepo) CloseAlert(ctx context.Context, cmd biz.AlertCommand, newI
 		closed = true
 		return nil
 	})
+	if err == nil && ticketed {
+		r.wake.Wake(ctx)
+	}
 	return closed, err
 }
 

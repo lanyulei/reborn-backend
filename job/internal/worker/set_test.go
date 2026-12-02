@@ -72,10 +72,13 @@ func TestNewSet(t *testing.T) {
 	store.Advance(2 * time.Hour)
 
 	// 保留期 1h（显式配置）；周期取配置值。
-	set := NewSet(&conf.Engine{
+	set, err := NewSet(&conf.Engine{
 		SweepInterval: durationpb.New(10 * time.Millisecond), LogPurgeInterval: durationpb.New(10 * time.Millisecond),
 		LogRetention: durationpb.New(time.Hour),
-	}, uc, house, locker, rec, logger)
+	}, uc, house, locker, BusRelay{}, rec, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(set.Engine) != 2 || set.Engine[0].Name() != "lease-sweep" || set.Engine[1].Name() != "log-purge" {
 		t.Fatalf("loops: %+v", set.Engine)
 	}
@@ -127,11 +130,11 @@ func TestNewSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.Advance(89 * 24 * time.Hour)
-	NewSet(&conf.Engine{LogRetention: durationpb.New(0)}, uc, house, locker, rec, logger)
+	_, _ = NewSet(&conf.Engine{LogRetention: durationpb.New(0)}, uc, house, locker, BusRelay{}, rec, logger)
 	if n, err := house.PurgeLogs(context.Background()); err != nil || n != 0 {
 		t.Fatalf("retention 0s purged %d, %v", n, err)
 	}
-	NewSet(&conf.Engine{}, uc, house, locker, rec, logger)
+	_, _ = NewSet(&conf.Engine{}, uc, house, locker, BusRelay{}, rec, logger)
 	if n, _ := house.PurgeLogs(context.Background()); n != 0 {
 		t.Fatalf("default retention purged %d chunks after 89 days", n)
 	}

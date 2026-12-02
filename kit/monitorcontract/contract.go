@@ -81,6 +81,8 @@ const (
 	OutboxPending int32 = 1 // 待派发
 	OutboxDone    int32 = 2 // 已派发
 	OutboxDropped int32 = 3 // 已丢弃
+	// OutboxRelayed 已发布到事件总线（仅 monitor_engine_event：引擎的 relay 置，core 的消费者处理后再置 2 / 3）。
+	OutboxRelayed int32 = 4
 )
 
 // OutboxMaxAttempts 发件箱派发失败次数上限，超过即丢弃。

@@ -33,8 +33,16 @@ func newAuthService(t *testing.T) (*AuthService, *biz.AuthUsecase, *testfake.Sto
 	if err != nil {
 		t.Fatalf("testfake.NewSigner() error = %v", err)
 	}
-	uc, err := biz.NewAuthUsecase(store, store, store, store, hasher, signer,
-		store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	uc, err := biz.NewAuthUsecase(biz.AuthDeps{
+		UserReader:     store,
+		Roles:          store,
+		RefreshReader:  store,
+		RefreshWriter:  store,
+		Hasher:         hasher,
+		Signer:         signer,
+		LoginLogWriter: store,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
 	if err != nil {
 		t.Fatalf("biz.NewAuthUsecase() error = %v", err)
 	}

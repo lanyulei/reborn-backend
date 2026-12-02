@@ -177,7 +177,7 @@ func TestDeleteModel_Guards(t *testing.T) {
 	}
 	relTypes := &memRelTypeRepo{types: []*RelationType{{Code: "host_runs_app", SrcModel: "host", DstModel: "app"}}}
 	usecase := func(models ModelRepo) *ModelUsecase {
-		return NewModelUsecase(models, nil, relTypes, nil, nil, nil, nil, nil, nil)
+		return NewModelUsecase(ModelDeps{Models: models, RelTypes: relTypes})
 	}
 	message := func(err error) string { return kerrors.FromError(err).Message }
 

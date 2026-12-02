@@ -132,7 +132,7 @@ func (r *bundleRepo) FindBundles(ctx context.Context, sha256s, names []string) (
 		names = []string{}
 	}
 	return r.queryBundles(ctx,
-		"SELECT "+bundleSelectColumns+" FROM plugin_bundle WHERE sha256::text = ANY($1::text[]) OR name = ANY($2::text[]) ORDER BY name",
+		"SELECT "+bundleSelectColumns+" FROM plugin_bundle WHERE sha256 = ANY($1::bpchar[]) OR name = ANY($2::text[]) ORDER BY name",
 		sha256s, names)
 }
 
@@ -141,7 +141,7 @@ func (r *bundleRepo) PreviousDigests(ctx context.Context, bundleIDs []string) (m
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT DISTINCT a.bundle_id::text, a.detail->>'from_sha256'
 		 FROM plugin_audit a
-		 WHERE a.action = 'upgrade' AND a.bundle_id::text = ANY($1) AND a.detail->>'from_sha256' IS NOT NULL`, bundleIDs)
+		 WHERE a.action = 'upgrade' AND a.bundle_id = ANY($1::uuid[]) AND a.detail->>'from_sha256' IS NOT NULL`, bundleIDs)
 	if err != nil {
 		return nil, err
 	}

@@ -132,12 +132,31 @@ func newA2Env(t *testing.T) *a2Env {
 	}
 	calendar := bizworkflow.NewCalendarUsecase(wfCfg)
 	defs := bizworkflow.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, wfCfg, bizworkflow.DefinitionReferrers{catalogRepo})
-	rt := bizworkflow.NewRuntimeUsecase(defs, instRepo, instRepo, instRepo, dir, topbiz.NewWorkflowUsers(dir), wfCfg, calendar, txs, notify,
-		bizworkflow.Listeners{bizticket.BusinessType: bizticket.NewStatusSyncer(ticketRepo, ticketRepo)},
-		bizworkflow.Viewers{bizticket.BusinessType: access}, nil, nil)
-	catalogs := bizticket.NewCatalogUsecase(catalogRepo, catalogRepo, catalogRepo, defs, a2Nobody{}, dir, nil)
-	tickets := bizticket.NewUsecase(catalogRepo, ticketRepo, ticketRepo, comments, rt, a2Files{}, dir, access, txs,
-		bizticket.NewExtensions(ticketRepo, ticketRepo, rt, topbiz.NewTicketDeadlines(calendar), a2Resources{}, notify, quietLogger(), nil, nil, nil))
+	rt := bizworkflow.NewRuntimeUsecase(bizworkflow.RuntimeDeps{
+		Defs:      defs,
+		Store:     instRepo,
+		Reader:    instRepo,
+		Lookup:    instRepo,
+		Dir:       dir,
+		Users:     topbiz.NewWorkflowUsers(dir),
+		Proxies:   wfCfg,
+		Calendar:  calendar,
+		Txs:       txs,
+		Notify:    notify,
+		Listeners: bizworkflow.Listeners{bizticket.BusinessType: bizticket.NewStatusSyncer(ticketRepo, ticketRepo)},
+		Viewers:   bizworkflow.Viewers{bizticket.BusinessType: access},
+	})
+	catalogs, err := bizticket.NewCatalogUsecase(bizticket.CatalogDeps{Reader: catalogRepo, Categories: catalogRepo, Templates: catalogRepo, Workflows: defs, Managers: a2Nobody{}, Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickets, err := bizticket.NewUsecase(bizticket.Deps{
+		Catalog: catalogRepo, Store: ticketRepo, Reader: ticketRepo, Comments: comments, Workflow: rt, Files: a2Files{}, Dir: dir, Access: access, Txs: txs,
+		Ext: bizticket.Extensions{Ops: ticketRepo, Insight: ticketRepo, Flows: rt, Deadlines: topbiz.NewTicketDeadlines(calendar), Resources: a2Resources{}, Notify: notify, Log: quietLogger()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for key, name := range map[string]string{a2TicketWF: "故障处理", a2HealWF: "告警自愈"} {
 		def, err := defs.Create(ctx, &bizworkflow.Definition{Key: key, Name: name})
 		if err != nil {
@@ -182,8 +201,24 @@ func (e *a2Env) firing() string {
 func (e *a2Env) actions() *biz.ActionUsecase {
 	e.t.Helper()
 	ops := NewAlertOpsRepo(e.d)
-	uc, err := biz.NewActionUsecase(biz.NewActionDeps(basedata.NewTxManager(e.d), NewActionRepo(e.d), e.alerts, ops, ops, ops, NewCIIndexRepo(e.d),
-		biz.NewScopeUsecase(e.org, e.scopes, e.groups), e.dir, e.catalog, e.desk, e.flows, mergeCMDB{}, mergeSummary{}, quietLogger(), &conf.Monitor{}))
+	uc, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:      basedata.NewTxManager(e.d),
+		Actions:  NewActionRepo(e.d),
+		Alerts:   e.alerts,
+		Events:   ops,
+		Links:    ops,
+		Linker:   ops,
+		CIs:      NewCIIndexRepo(e.d),
+		Scopes:   biz.NewScopeUsecase(e.org, e.scopes, e.groups),
+		Dir:      e.dir,
+		Catalog:  e.catalog,
+		Desk:     e.desk,
+		Flows:    e.flows,
+		CMDB:     mergeCMDB{},
+		Summary:  mergeSummary{},
+		Logger:   quietLogger(),
+		Settings: &conf.Monitor{},
+	})
 	if err != nil {
 		e.t.Fatalf("NewActionUsecase() error = %v", err)
 	}
@@ -277,10 +312,41 @@ func TestAlertCreateTicket_OnRealTicketTables(t *testing.T) {
 	ctx := context.Background()
 	ops := NewAlertOpsRepo(e.d)
 	e.org.AlertReaders = []string{uAlice, uBob}
-	detail := biz.NewAlertDetailUsecase(ops, ops, ops, stubCIs{}, stubCMDB{}, e.desk, e.org, e.mutes, stubInhibits{})
-	alerts := biz.ProvideAlertUsecase(biz.NewScopeUsecase(e.org, e.scopes, e.groups), e.alerts, e.alerts, e.logs, e.rules, e.mutes, e.org, e.org,
-		biz.NewAlertDecorator(e.org, stubInhibits{}, stubCIs{}, ops, ops), detail)
-	uc := biz.NewAlertActionUsecase(alerts, detail, basedata.NewTxManager(e.d), ops, ops, ops, ops, ops, e.desk, stubCMDB{})
+	detail := biz.NewAlertDetailUsecase(biz.AlertDetailDeps{
+		Events:   ops,
+		Links:    ops,
+		Stats:    ops,
+		Cis:      stubCIs{},
+		Cmdb:     stubCMDB{},
+		Tickets:  e.desk,
+		Dir:      e.org,
+		Mutes:    e.mutes,
+		Inhibits: stubInhibits{},
+	})
+	alerts := biz.NewAlertUsecase(biz.AlertDeps{
+		Scopes:    biz.NewScopeUsecase(e.org, e.scopes, e.groups),
+		Alerts:    e.alerts,
+		Stats:     e.alerts,
+		Logs:      e.logs,
+		Rules:     e.rules,
+		Mutes:     e.mutes,
+		Dir:       e.org,
+		Perms:     e.org,
+		Decorator: biz.NewAlertDecorator(e.org, stubInhibits{}, stubCIs{}, ops, ops),
+		Detail:    detail,
+	})
+	uc := biz.NewAlertActionUsecase(biz.AlertActionDeps{
+		Alerts:  alerts,
+		Detail:  detail,
+		Txm:     basedata.NewTxManager(e.d),
+		Refs:    ops,
+		Acks:    ops,
+		Cmds:    ops,
+		Events:  ops,
+		Links:   ops,
+		Tickets: e.desk,
+		Cmdb:    stubCMDB{},
+	})
 	alertID := e.firing()
 	in := biz.AlertTicketInput{TemplateID: e.tpl.ID, RequestID: newID(t)}
 

@@ -87,12 +87,23 @@ type AlertDetailUsecase struct {
 	inhibits InhibitNames
 }
 
+// AlertDetailDeps 告警详情用例的依赖。
+type AlertDetailDeps struct {
+	Events   AlertEventRepo
+	Links    AlertTicketLinks
+	Stats    AlertCIStats
+	Cis      CIIndexReader
+	Cmdb     CMDBViewer
+	Tickets  TicketDesk
+	Dir      Directory
+	Mutes    MuteReader
+	Inhibits InhibitNames
+}
+
 // NewAlertDetailUsecase new an AlertDetailUsecase.
-func NewAlertDetailUsecase(events AlertEventRepo, links AlertTicketLinks, stats AlertCIStats, cis CIIndexReader, cmdb CMDBViewer,
-	tickets TicketDesk, dir Directory, mutes MuteReader, inhibits InhibitNames,
-) *AlertDetailUsecase {
+func NewAlertDetailUsecase(d AlertDetailDeps) *AlertDetailUsecase {
 	return &AlertDetailUsecase{
-		events: events, links: links, stats: stats, cis: cis, cmdb: cmdb, tickets: tickets, dir: dir, mutes: mutes, inhibits: inhibits,
+		events: d.Events, links: d.Links, stats: d.Stats, cis: d.Cis, cmdb: d.Cmdb, tickets: d.Tickets, dir: d.Dir, mutes: d.Mutes, inhibits: d.Inhibits,
 	}
 }
 

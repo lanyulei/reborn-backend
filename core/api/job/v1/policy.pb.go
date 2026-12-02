@@ -744,7 +744,7 @@ func (x *TestJobRiskRulesResponse) GetHits() []*JobRiskHit {
 type JobPolicy struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// protected_envs 受保护环境（CMDB 资源的环境取值，如 prod），至多 20 个：目标主机里有这些环境的主机时
-	// 须审批（预检模式除外）。
+	// 须审批（预检模式也一样）。
 	ProtectedEnvs []string `protobuf:"bytes,1,rep,name=protected_envs,json=protectedEnvs,proto3" json:"protected_envs,omitempty"`
 	// approval_workflow_key 审批所用的流程定义标识；空表示未配置，此时需要审批的提交一律被拒绝
 	// （409 JOB_APPROVAL_UNAVAILABLE）。流程里可用的变量：kind（作业类型 1-4）、name、host_count、

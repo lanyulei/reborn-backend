@@ -7,12 +7,13 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
@@ -30,7 +31,6 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 
 	"github.com/go-kratos/kratos/v3/errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // 固定的测试主体。
@@ -133,15 +133,7 @@ func (resources) Resolve(ctx context.Context, _ string, ids []string) ([]biz.Res
 // newEnv 以真实仓储按组合根的同一方式装配工单 / 流程 / 附件三域。
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	if cfg, err := pgxpool.ParseConfig(dsn); err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	} else if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"（集成测试会 TRUNCATE 业务表）", db)
-	}
+	dsn := dbtest.DSN(t)
 	c := &conf.Data{Database: &kitconf.Database{Source: dsn}, Upload: &conf.Data_Upload{Dir: t.TempDir()}}
 	d, cleanup, err := basedata.NewData(c)
 	if err != nil {
@@ -149,6 +141,8 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(cleanup)
 	ctx := context.Background()
+	// 预置的系统账号 / 权限与内置流程 / 工单模板在用例结束时放回去。
+	dbtest.Keep(t, d.Pool, `"system_user"`, "system_role", "system_permission", "system_user_role", "system_grant", "workflow_definition", "workflow_definition_version", "ticket_category", "ticket_template")
 	if _, err := d.Pool.Exec(ctx, `TRUNCATE TABLE ticket_action, ticket_resource, ticket_comment, ticket_order, ticket_template, ticket_category, ticket_sequence,
 		file_object, workflow_job, workflow_delegation, workflow_webhook, workflow_client, workflow_history, workflow_task_assignee, workflow_task, workflow_token, workflow_instance,
 		workflow_definition_version, workflow_definition, notify_event, notify_dedup,
@@ -179,10 +173,21 @@ func newEnv(t *testing.T) *env {
 		t.Fatalf("NewConfigRepo() error = %v", err)
 	}
 	defs := bizworkflow.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, wfCfg, bizworkflow.DefinitionReferrers{catalogRepo})
-	rt := bizworkflow.NewRuntimeUsecase(defs, instRepo, instRepo, instRepo, dir, usersAdapter{dir}, wfCfg,
-		bizworkflow.NewCalendarUsecase(wfCfg), txs,
-		notify, bizworkflow.Listeners{biz.BusinessType: biz.NewStatusSyncer(ticketRepo, ticketRepo)},
-		bizworkflow.Viewers{biz.BusinessType: access}, nil, bizsystem.NewAdminDirectory(datasystem.NewDirectoryRepo(d)))
+	rt := bizworkflow.NewRuntimeUsecase(bizworkflow.RuntimeDeps{
+		Defs:      defs,
+		Store:     instRepo,
+		Reader:    instRepo,
+		Lookup:    instRepo,
+		Dir:       dir,
+		Users:     usersAdapter{dir},
+		Proxies:   wfCfg,
+		Calendar:  bizworkflow.NewCalendarUsecase(wfCfg),
+		Txs:       txs,
+		Notify:    notify,
+		Listeners: bizworkflow.Listeners{biz.BusinessType: biz.NewStatusSyncer(ticketRepo, ticketRepo)},
+		Viewers:   bizworkflow.Viewers{biz.BusinessType: access},
+		Admins:    bizsystem.NewAdminDirectory(datasystem.NewDirectoryRepo(d)),
+	})
 	stores, err := datafile.NewStores(c, d)
 	if err != nil {
 		t.Fatalf("NewStores() error = %v", err)
@@ -192,11 +197,23 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatalf("NewUsecase(file) error = %v", err)
 	}
+	handlers := biz.ActionHandlers{biz.ActionBindRole: biz.NewBindRoleHandler(testRoles, testRefs, dir)}
+	catalog, err := biz.NewCatalogUsecase(biz.CatalogDeps{Reader: catalogRepo, Categories: catalogRepo, Templates: catalogRepo, Workflows: defs, Managers: supervisors{uSuper: true}, Dir: dir, Refs: testRefs, Actions: handlers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uc, err := biz.NewUsecase(biz.Deps{
+		Catalog: catalogRepo, Store: ticketRepo, Reader: ticketRepo, Comments: comments, Workflow: rt, Files: files, Dir: dir, Access: access, Txs: txs,
+		Ext: biz.Extensions{
+			Ops: ticketRepo, Insight: ticketRepo, Flows: rt, Deadlines: deadlines{bizworkflow.NewCalendarUsecase(wfCfg)}, Resources: resources{},
+			Notify: notify, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Refs: testRefs, Actions: ticketRepo, Handlers: handlers,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	e := &env{
-		t: t, d: d, defs: defs, rt: rt, files: files,
-		catalog: biz.NewCatalogUsecase(catalogRepo, catalogRepo, catalogRepo, defs, supervisors{uSuper: true}, dir, testRefs),
-		uc: biz.NewUsecase(catalogRepo, ticketRepo, ticketRepo, comments, rt, files, dir, access, txs,
-			biz.NewExtensions(ticketRepo, ticketRepo, rt, deadlines{bizworkflow.NewCalendarUsecase(wfCfg)}, resources{}, notify, slog.New(slog.NewTextHandler(io.Discard, nil)), testRefs, ticketRepo, testRoles)),
+		t: t, d: d, defs: defs, rt: rt, files: files, catalog: catalog, uc: uc,
 		jobs: bizworkflow.NewJobUsecase(rt, jobRepo, jobRepo, wfCfg, dataworkflow.NewWebhookCaller(), slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}
 	e.publish(flowKey, flowGraph)

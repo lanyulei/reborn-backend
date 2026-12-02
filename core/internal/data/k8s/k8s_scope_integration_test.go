@@ -81,9 +81,13 @@ func TestScopedListsAndRequesterRefresh(t *testing.T) {
 		requester = '{"userId":"u","username":"bob","roleIds":["r1"],"isAdmin":true}' WHERE id = $1`, own, kc.ChangeApproved); err != nil {
 		t.Fatal(err)
 	}
-	items, err := changes.Approved(ctx, 10)
+	items, err := changes.Approved(ctx, "", 10)
 	if err != nil || len(items) != 1 || items[0].ID != own || items[0].RequesterID != bob {
 		t.Fatalf("approved = %+v, %v", items, err)
+	}
+	// 游标：从上一轮最后一张之后往下取，没有了就是空（下一轮回到开头）。
+	if rest, err := changes.Approved(ctx, own, 10); err != nil || len(rest) != 0 {
+		t.Fatalf("approved after the cursor = %+v, %v; want none", rest, err)
 	}
 	if err := changes.RefreshRequester(ctx, own, &kc.ChangeRequester{RoleIDs: []string{"r2"}, IsAdmin: false}); err != nil {
 		t.Fatal(err)

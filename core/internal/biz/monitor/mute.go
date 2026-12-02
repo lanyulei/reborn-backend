@@ -51,13 +51,25 @@ type MuteUsecase struct {
 	now    func() time.Time
 }
 
+// MuteDeps 屏蔽规则用例的依赖。
+type MuteDeps struct {
+	Scopes      *ScopeUsecase
+	Reader      MuteReader
+	Writer      MuteWriter
+	Alerts      AlertReader
+	Stats       AlertStats
+	Rules       RuleReader
+	RuleLookup  RuleLookup
+	Datasources DatasourceLookup
+	Dir         Directory
+	Schedules   Schedules
+}
+
 // NewMuteUsecase new a MuteUsecase.
-func NewMuteUsecase(scopes *ScopeUsecase, reader MuteReader, writer MuteWriter, alerts AlertReader, stats AlertStats,
-	rules RuleReader, ruleLookup RuleLookup, datasources DatasourceLookup, dir Directory, schedules Schedules,
-) *MuteUsecase {
+func NewMuteUsecase(d MuteDeps) *MuteUsecase {
 	return &MuteUsecase{
-		scopes: scopes, reader: reader, writer: writer, alerts: alerts, stats: stats, rules: rules,
-		names: names{dir: dir, schedules: schedules, datasources: datasources, rules: ruleLookup}, now: time.Now,
+		scopes: d.Scopes, reader: d.Reader, writer: d.Writer, alerts: d.Alerts, stats: d.Stats, rules: d.Rules,
+		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.RuleLookup}, now: time.Now,
 	}
 }
 

@@ -101,8 +101,16 @@ func newTestServices(t *testing.T) testServices {
 	if err := store.CreateUser(context.Background(), actor); err != nil {
 		t.Fatalf("seed e2e actor: %v", err)
 	}
-	authUC, err := biz.NewAuthUsecase(store, store, store, store, hasher, signer,
-		store, testLogger())
+	authUC, err := biz.NewAuthUsecase(biz.AuthDeps{
+		UserReader:     store,
+		Roles:          store,
+		RefreshReader:  store,
+		RefreshWriter:  store,
+		Hasher:         hasher,
+		Signer:         signer,
+		LoginLogWriter: store,
+		Logger:         testLogger(),
+	})
 	if err != nil {
 		t.Fatalf("biz.NewAuthUsecase() error = %v", err)
 	}
@@ -125,17 +133,44 @@ func newTestServices(t *testing.T) testServices {
 	if err != nil {
 		t.Fatalf("assistantservice.NewToolCatalog() error = %v", err)
 	}
-	agentUC := bizassistant.NewAgentUsecase(assistantData.Conversations(), assistantData.Messages(), assistantData.ToolCalls(),
-		chatModel, loopback, authzUC, userUC, catalog, nil,
-		bizassistant.AgentConfig{Enabled: true, Timeout: 30 * time.Second, MaxSteps: 6, MaxConcurrentRuns: 4},
-		testLogger())
+	agentUC := bizassistant.NewAgentUsecase(bizassistant.AgentDeps{
+		Convs:   assistantData.Conversations(),
+		Msgs:    assistantData.Messages(),
+		Calls:   assistantData.ToolCalls(),
+		Model:   chatModel,
+		Invoker: loopback,
+		Perms:   authzUC,
+		Actors:  userUC,
+		Catalog: catalog,
+		Cfg:     bizassistant.AgentConfig{Enabled: true, Timeout: 30 * time.Second, MaxSteps: 6, MaxConcurrentRuns: 4},
+		Logger:  testLogger(),
+	})
 	conversationUC := bizassistant.NewConversationUsecase(assistantData.Conversations(), assistantData.Messages(), assistantData.ToolCalls())
 	// CMDB：内存仓储，模型/资源/关系/历史语义对齐 data 层。
 	cmdbData := testfake.NewCmdbStore()
 	roleUC := biz.NewRoleUsecase(store, store, authorizer)
-	cmdbModelUC := bizcmdb.NewModelUsecase(cmdbData.Models(), cmdbData.Fields(), cmdbData.RelationTypes(), cmdbData.Relations(), cmdbData.Views(), &testfake.FakeIndexer{}, cmdbData.Groups(), cmdbData.SchemaAudits(), cmdbData.UniqueRules())
+	cmdbModelUC := bizcmdb.NewModelUsecase(bizcmdb.ModelDeps{
+		Models:      cmdbData.Models(),
+		Fields:      cmdbData.Fields(),
+		RelTypes:    cmdbData.RelationTypes(),
+		Relations:   cmdbData.Relations(),
+		Views:       cmdbData.Views(),
+		Indexer:     &testfake.FakeIndexer{},
+		Groups:      cmdbData.Groups(),
+		Audits:      cmdbData.SchemaAudits(),
+		UniqueRules: cmdbData.UniqueRules(),
+	})
 	cmdbRelationUC := bizcmdb.NewRelationUsecase(cmdbData.RelationTypes(), cmdbData.CIs(), cmdbData.Relations(), cmdbData.Fields())
-	cmdbCIUC := bizcmdb.NewCIUsecase(cmdbData.Models(), cmdbData.Fields(), cmdbData.RelationTypes(), cmdbData.CIs(), cmdbData.Relations(), cmdbData.Histories(), cmdbRelationUC, cmdbData.Owners())
+	cmdbCIUC := bizcmdb.NewCIUsecase(bizcmdb.CIDeps{
+		Models:     cmdbData.Models(),
+		Fields:     cmdbData.Fields(),
+		RelTypes:   cmdbData.RelationTypes(),
+		Cis:        cmdbData.CIs(),
+		Relations:  cmdbData.Relations(),
+		History:    cmdbData.Histories(),
+		RelationUC: cmdbRelationUC,
+		Owners:     cmdbData.Owners(),
+	})
 	cmdbScopeUC := bizcmdb.NewScopeUsecase(cmdbData.Scopes(), authzUC, roleUC, cmdbData.Models())
 	syncData := testfake.NewSyncStore()
 	cmdbSyncUC := bizcmdb.NewSyncUsecase(syncData.Sources(), syncData.Tasks(), syncData.Runs(), &testfake.FakeSealer{Enabled: true}, nil)

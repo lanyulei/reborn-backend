@@ -61,3 +61,7 @@ runner:
   cancel_grace: 30s
   drain_timeout: 600s
   git_allow_protocols: ""       # 空 = http:https:ssh
+bus:
+  # 事件总线：url 与副本数在共享基线（KRATOS_BUS_URL）；这里只放本服务的 NATS 用户（发布权限限定 reborn.job.>）。
+  user: ${BUS_USER_JOB:}
+  password: ${BUS_PASSWORD_JOB:}

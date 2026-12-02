@@ -22,7 +22,92 @@ func CheckRangeNesting(trees []*parse.Tree) error {
 			return ErrNestedRange
 		}
 	}
+	for _, t := range trees {
+		if t != nil && hasUnboundedCount(t.Root) {
+			return ErrRangeCount
+		}
+	}
 	return nil
+}
+
+// ErrRangeCount 模板里出现了可以被 range 当作迭代次数的大数字面量。
+var ErrRangeCount = errors.New("a number this large cannot be used where a template may iterate over it")
+
+// maxRangeLiteral 可以流进 range 的数字字面量上限。
+const maxRangeLiteral = 1000
+
+// hasUnboundedCount 报告模板里是否有「可能被 range 当作迭代次数」的大数字面量。
+//
+// range 可以对整数迭代（`{{range 9000000000000000000}}{{end}}`）：不嵌套、没有输出、不响应取消，一次渲染
+// 就能长期占满一个核。模板里整数的来源只有三种：上下文的整型字段（聚合条数等，以数据为界）、len（以载荷
+// 大小为界）、字面量——只有字面量没有上界。字面量能流进 range 的路径是：直接写在 range 的管道里，或者先
+// 绑定到变量 / 当前对象（变量声明与赋值、with、template 调用的实参）再 range。这几处的数字字面量不得超过
+// maxRangeLiteral；比较、截断长度这类普通实参不受限。
+func hasUnboundedCount(n parse.Node) bool {
+	switch x := n.(type) {
+	case *parse.ListNode:
+		if x == nil {
+			return false
+		}
+		for _, child := range x.Nodes {
+			if hasUnboundedCount(child) {
+				return true
+			}
+		}
+	case *parse.ActionNode:
+		return x.Pipe != nil && len(x.Pipe.Decl) > 0 && pipeHasBigNumber(x.Pipe)
+	case *parse.IfNode:
+		return branchHasUnboundedCount(&x.BranchNode, false)
+	case *parse.WithNode:
+		return branchHasUnboundedCount(&x.BranchNode, true)
+	case *parse.RangeNode:
+		return branchHasUnboundedCount(&x.BranchNode, true)
+	case *parse.TemplateNode:
+		return pipeHasBigNumber(x.Pipe)
+	}
+	return false
+}
+
+// branchHasUnboundedCount 检查分支节点：binds 为真时（range / with）它的管道本身就受限。
+func branchHasUnboundedCount(b *parse.BranchNode, binds bool) bool {
+	if b.Pipe != nil && (binds || len(b.Pipe.Decl) > 0) && pipeHasBigNumber(b.Pipe) {
+		return true
+	}
+	return hasUnboundedCount(b.List) || hasUnboundedCount(b.ElseList)
+}
+
+// pipeHasBigNumber 报告管道（含括号里的子管道）里是否有超过 maxRangeLiteral 的数字字面量。
+func pipeHasBigNumber(p *parse.PipeNode) bool {
+	if p == nil {
+		return false
+	}
+	for _, cmd := range p.Cmds {
+		for _, arg := range cmd.Args {
+			switch a := arg.(type) {
+			case *parse.NumberNode:
+				if bigNumber(a) {
+					return true
+				}
+			case *parse.PipeNode:
+				if pipeHasBigNumber(a) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func bigNumber(n *parse.NumberNode) bool {
+	switch {
+	case n.IsInt && (n.Int64 > maxRangeLiteral || n.Int64 < -maxRangeLiteral):
+		return true
+	case n.IsUint && n.Uint64 > maxRangeLiteral:
+		return true
+	case n.IsFloat && (n.Float64 > maxRangeLiteral || n.Float64 < -maxRangeLiteral):
+		return true
+	}
+	return false
 }
 
 // TextTrees 返回 text 模板及其全部关联模板的解析树。

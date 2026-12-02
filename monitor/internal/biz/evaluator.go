@@ -87,6 +87,8 @@ type EvaluatorUsecase struct {
 	incomplete failureLog
 	busy       failureLog
 	upstream   failureLog
+	// breaker 不回话的数据源暂停查询（见 dsBreaker）。
+	breaker dsBreaker
 }
 
 // NewEvaluatorUsecase new an EvaluatorUsecase.
@@ -299,7 +301,16 @@ func (uc *EvaluatorUsecase) evaluate(ctx context.Context, task *Task, start time
 	}
 
 	// 网络 I/O 全部在事务之前。任一查询出错：整轮记为查询错误，不改任何状态、绝不判恢复。
+	if until, paused := uc.breaker.paused(task.DatasourceID, time.Now()); paused {
+		return skip(monitorcontract.EvalError, ResultError,
+			"datasource is not responding: queries to it are paused until "+until.Format(time.TimeOnly), true)
+	}
+	queried := time.Now()
 	q := uc.runQueries(ctx, h, rule)
+	if !q.busy && uc.breaker.observe(task.DatasourceID, q.err != "" && q.upstream, time.Since(queried), time.Now()) {
+		uc.log.WarnContext(ctx, "datasource keeps timing out: queries to it are paused and retried periodically",
+			"datasource_id", task.DatasourceID, "datasource_name", h.Info.Name, "retry_after", dsBreakerCooldown.String())
+	}
 	if uc.busy.observe(task.DatasourceID, q.busy, time.Now()) && q.busy {
 		uc.log.WarnContext(ctx, "datasource query slots are saturated: evaluations are being postponed",
 			"datasource_id", task.DatasourceID, "datasource_name", h.Info.Name, "slots", datasourceConcurrency)

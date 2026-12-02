@@ -55,6 +55,8 @@ type ProposalInput struct {
 	AutoEligible bool
 	// AutoMaxTargets Agent 申请自动通过时允许的靶标资源数上限（0 = 不限）。
 	AutoMaxTargets int32
+	// AutoEnvs Agent 申请自动通过时允许的资源环境（空 = 不限）：作业靶标的真实环境不在其中即转人工。
+	AutoEnvs []string
 }
 
 // idemKey 幂等键：动作种类 + 对象 + 参数 + 靶标。
@@ -349,6 +351,12 @@ func (uc *ProposalUsecase) applyAgentAuto(ctx context.Context, tx Tx, inc *Incid
 		manual(fmt.Sprintf("靶标资源 %d 个，超过 Agent 允许自动执行的上限 %d", len(p.Action.CIIDs), in.AutoMaxTargets))
 		return nil
 	}
+	if reason, err := uc.autoEnvMismatch(ctx, p, in.AutoEnvs); err != nil {
+		return err
+	} else if reason != "" {
+		manual(reason)
+		return nil
+	}
 	if p.PlaybookID != "" && settings.AgentAutoCooldownMinutes > 0 {
 		last, err := uc.d.Proposals.LastAutoExec(ctx, p.Action.CIIDs, p.PlaybookID, p.StepIndex)
 		if err != nil {
@@ -375,6 +383,41 @@ func (uc *ProposalUsecase) applyAgentAuto(ctx context.Context, tx Tx, inc *Incid
 		manual(fmt.Sprintf("同一业务自动执行中的建议已达 %d 条", settings.AgentAutoMaxRunningPerBusiness))
 	}
 	return nil
+}
+
+// autoEnvMismatch 核对作业靶标的真实环境是否都在 Agent 允许自动执行的环境之内；不满足时返回转人工的原因。
+//
+// Agent 侧的环境限制是按它读到的工具输出里出现过的环境判定的——那是模型看到的文字，可以被告警标签、
+// 资源名称之类的外部内容带偏。这里以资源管理里的记录为准再核一遍：靶标查不到、或靶标由作业模板自己
+// 决定（核对不了）时同样转人工。
+func (uc *ProposalUsecase) autoEnvMismatch(ctx context.Context, p *Proposal, envs []string) (string, error) {
+	if len(envs) == 0 || p.Action.Kind != "job" {
+		return "", nil
+	}
+	if len(p.Action.CIIDs) == 0 {
+		return "靶标由作业模板决定，无法核对其环境是否在 Agent 允许自动执行的范围内", nil
+	}
+	found := 0
+	for batch := range slices.Chunk(p.Action.CIIDs, MaxCardsPerLookup) {
+		cards, err := uc.d.CMDB.Cards(ctx, batch)
+		if err != nil {
+			return "", err
+		}
+		for _, c := range cards {
+			found++
+			if !slices.ContainsFunc(envs, func(e string) bool { return strings.EqualFold(e, c.Env) }) {
+				env := c.Env
+				if env == "" {
+					env = "未分环境"
+				}
+				return fmt.Sprintf("靶标资源 %s 的环境（%s）不在 Agent 允许自动执行的环境之内", truncate(c.Name, 60), env), nil
+			}
+		}
+	}
+	if found != len(p.Action.CIIDs) {
+		return "部分靶标资源在资源管理里查不到，无法核对其环境", nil
+	}
+	return "", nil
 }
 
 // actionName 动作对象是否可用（以执行人身份）。

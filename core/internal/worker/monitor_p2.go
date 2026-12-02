@@ -17,15 +17,19 @@ const (
 	monitorCISyncInterval   = 30 * time.Second
 	monitorCalendarInterval = time.Minute
 	monitorActionInterval   = 5 * time.Second
+	// monitorActionWokenInterval 接入事件总线后事件动作的兜底轮询周期（新动作由引擎的唤醒事件即时触发）。
+	monitorActionWokenInterval = 30 * time.Second
 )
 
-// MonitorP2Loops 构造第二、三期的后台循环：CMDB 资源索引同步、工作日历快照、事件动作执行。
+// MonitorP2Loops 构造第二、三期的后台循环：CMDB 资源索引同步、工作日历快照、事件动作执行（快慢两条车道）。
 func MonitorP2Loops(ciSync *bizmonitor.CISyncUsecase, calendar *bizmonitor.CalendarSyncUsecase, actions *bizmonitor.ActionUsecase,
-	logger *slog.Logger, rec loop.Recorder,
+	actionInterval time.Duration, logger *slog.Logger, rec loop.Recorder,
 ) []*loop.Loop {
 	return []*loop.Loop{
 		loop.New("monitor-ci-sync", monitorCISyncInterval, logger, rec, ciSync.Run),
 		loop.New("monitor-calendar", monitorCalendarInterval, logger, rec, calendar.Run),
-		loop.New("monitor-action", monitorActionInterval, logger, rec, actions.Run),
+		loop.New("monitor-action", actionInterval, logger, rec, actions.Run),
+		// AI 摘要单独一条循环：一次最长 120 秒，不能挡在建单前面。
+		loop.New("monitor-action-ai", actionInterval, logger, rec, actions.RunSlow),
 	}
 }

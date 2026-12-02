@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/throttle"
+
 	k8sv1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
 	bizk8s "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	k8sservice "github.com/lanyulei/reborn/backend/core/internal/service/k8s"
@@ -56,21 +58,53 @@ func registerK8sStreams(srv *khttp.Server, streams *k8sservice.StreamService, al
 
 	r := srv.Route("/api/v1/k8s")
 	r.POST("/cluster/{cluster_id}/watch", k8sStreamHandler(base, k8sv1.OperationK8SStreamServiceWatchResources,
-		func() *k8sv1.WatchResourcesRequest { return &k8sv1.WatchResourcesRequest{} }, streams.WatchResources))
+		func() *k8sv1.WatchResourcesRequest { return &k8sv1.WatchResourcesRequest{} }, streams.WatchResources, streams.Revalidate, logger))
 	r.POST("/cluster/{cluster_id}/pod/log", k8sStreamHandler(base, k8sv1.OperationK8SStreamServiceStreamPodLog,
-		func() *k8sv1.StreamPodLogRequest { return &k8sv1.StreamPodLogRequest{} }, streams.StreamPodLog))
+		func() *k8sv1.StreamPodLogRequest { return &k8sv1.StreamPodLogRequest{} }, streams.StreamPodLog, streams.Revalidate, logger))
 	r.POST("/cluster/{cluster_id}/workload/log", k8sStreamHandler(base, k8sv1.OperationK8SStreamServiceStreamWorkloadLog,
-		func() *k8sv1.StreamWorkloadLogRequest { return &k8sv1.StreamWorkloadLogRequest{} }, streams.StreamWorkloadLog))
+		func() *k8sv1.StreamWorkloadLogRequest { return &k8sv1.StreamWorkloadLogRequest{} }, streams.StreamWorkloadLog, streams.Revalidate, logger))
 	r.POST("/cluster/{cluster_id}/node:drain", k8sStreamHandler(base, k8sv1.OperationK8SStreamServiceDrainNode,
-		func() *k8sv1.DrainNodeRequest { return &k8sv1.DrainNodeRequest{} }, streams.DrainNode))
-	r.GET("/exec", k8sExecHandler(base, streams, allowedOrigins, logger))
+		func() *k8sv1.DrainNodeRequest { return &k8sv1.DrainNodeRequest{} }, streams.DrainNode, streams.Revalidate, logger))
+	r.GET("/exec", k8sExecHandler(base, streams, allowedOrigins, logger, throttle.NewWindow(throttle.WindowOptions{MaxFailures: k8sExecMaxFailuresPerMinute})))
+}
+
+// k8sRevalidateInterval 长连接期间复核调用者身份的间隔。
+const k8sRevalidateInterval = time.Minute
+
+// watchIdentity 长连接期间每隔 k8sRevalidateInterval 复核一次调用者（账号仍可用）：不通过就取消连接。
+// 没有这一步，停用账号之后已经建立的日志跟随 / 监听 / 终端最长还能用到硬上限。复核出错（库暂时不可用）
+// 只记日志，不断开——断开的代价是用户正在看的终端没了，下一分钟再查。ctx 结束时退出。
+func watchIdentity(ctx context.Context, cancel context.CancelFunc, authed context.Context, revalidate func(context.Context) error, logger *slog.Logger) {
+	go func() {
+		ticker := time.NewTicker(k8sRevalidateInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				checkCtx, done := context.WithTimeout(authed, 10*time.Second)
+				err := revalidate(checkCtx)
+				done()
+				if err == nil {
+					continue
+				}
+				if ke := kerrors.FromError(err); ke != nil && ke.Code >= 400 && ke.Code < 500 {
+					logger.InfoContext(ctx, "k8s stream closed: caller is no longer allowed", "reason", ke.Reason)
+					cancel()
+					return
+				}
+				logger.WarnContext(ctx, "k8s stream identity recheck failed, keeping the connection", "error", err)
+			}
+		}
+	}()
 }
 
 // k8sStreamHandler 构造 SSE 转发处理函数：预检（鉴权 / 授权 / 校验）→ 向数据面建立流 → 转发。
 // 数据面的流建立之前的失败（无权限、集群不可达、并发超限等）以标准 JSON 错误与 HTTP 状态码返回；
 // 响应头在流建立成功后才写出。
 func k8sStreamHandler[T proto.Message](base context.Context, operation string, newReq func() T,
-	open func(ctx context.Context, req T) (io.ReadCloser, error),
+	open func(ctx context.Context, req T) (io.ReadCloser, error), revalidate func(context.Context) error, logger *slog.Logger,
 ) khttp.HandlerFunc {
 	return func(ctx khttp.Context) error {
 		in := newReq()
@@ -101,6 +135,7 @@ func k8sStreamHandler[T proto.Message](base context.Context, operation string, n
 		defer cancel()
 		stopOnShutdown := context.AfterFunc(base, cancel)
 		defer stopOnShutdown()
+		watchIdentity(runCtx, cancel, authed, revalidate, logger)
 
 		body, err := open(runCtx, in)
 		if err != nil {
@@ -123,15 +158,25 @@ func k8sStreamHandler[T proto.Message](base context.Context, operation string, n
 		w.WriteHeader(http.StatusOK)
 		flusher.Flush()
 		relaySSE(runCtx, cancel, body, w, flusher)
+		// 本服务不设全局 WriteTimeout：流结束后清掉连接上的写截止时间，免得连接复用时误伤后续响应。
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 		return nil
 	}
 }
 
 // relaySSE 把数据面的 SSE 逐事件转给浏览器：按行读，遇到空行（事件边界）立即刷出。在事件边界之间
 // 定时插入注释行心跳——既防代理空闲断连，也借写失败发现浏览器已断开（请求 ctx 不可用于此）。
+// 每次写出前都设一次写截止时间：浏览器连着却不读（接收窗口写满）时 Write 会一直阻塞，没有时限的话这条
+// 协程与上游的流会被占到硬上限为止。
 func relaySSE(ctx context.Context, cancel context.CancelFunc, body io.Reader, w http.ResponseWriter, flusher http.Flusher) {
 	var mu sync.Mutex // 串行化写出；boundary 只在持锁时读写
 	boundary := true
+	rc := http.NewResponseController(w)
+	write := func(b []byte) error {
+		_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
+		_, err := w.Write(b)
+		return err
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -145,7 +190,7 @@ func relaySSE(ctx context.Context, cancel context.CancelFunc, body io.Reader, w 
 				mu.Lock()
 				var err error
 				if boundary {
-					if _, err = w.Write([]byte(": ping\n\n")); err == nil {
+					if err = write([]byte(": ping\n\n")); err == nil {
 						flusher.Flush()
 					}
 				}
@@ -162,7 +207,7 @@ func relaySSE(ctx context.Context, cancel context.CancelFunc, body io.Reader, w 
 		line, err := readLine(reader, k8sStreamMaxLine)
 		if len(line) > 0 {
 			mu.Lock()
-			_, werr := w.Write(line)
+			werr := write(line)
 			boundary = len(bytes.TrimRight(line, "\r\n")) == 0
 			if werr == nil && boundary {
 				flusher.Flush()
@@ -209,7 +254,14 @@ func readLine(r *bufio.Reader, limit int) ([]byte, error) {
 // recovery / tracing / logging / ratelimit。握手时校验 Origin（同源，或配置里列出的主机），
 // 防止别的站点借用户浏览器发起连接。升级成功后才核销票据：失败原因以状态帧告知后关闭。
 // 之后在浏览器与数据面之间逐帧转发（二进制帧，格式见 kit/k8scontract 的 Frame*），任一端结束即两端都关闭。
-func k8sExecHandler(base context.Context, streams *k8sservice.StreamService, allowedOrigins []string, logger *slog.Logger) khttp.HandlerFunc {
+// k8sExecMaxFailuresPerMinute 一个来源一分钟内允许的无效票据次数：票据一次性、30 秒有效、256 bit 熵，
+// 限量只为挡住猜票据与探测（机器入口不限请求数；整体过载由全局限流中间件兜）。
+const k8sExecMaxFailuresPerMinute = 20
+
+// errK8sExecThrottled 来源无效票据过多（429）；reason 与全局限流中间件同口径。
+var errK8sExecThrottled = kerrors.New(429, "RATELIMIT", "too many failed requests from this source, please try again later")
+
+func k8sExecHandler(base context.Context, streams *k8sservice.StreamService, allowedOrigins []string, logger *slog.Logger, limit *throttle.Window) khttp.HandlerFunc {
 	return func(ctx khttp.Context) error {
 		khttp.SetOperation(ctx, systemservice.OperationK8sExecConnect)
 		var authed context.Context
@@ -229,6 +281,9 @@ func k8sExecHandler(base context.Context, streams *k8sservice.StreamService, all
 			return bizk8s.ErrTicketInvalid
 		}
 		clientIP := systemservice.ClientIP(authed)
+		if !limit.Allow(clientIP) {
+			return errK8sExecThrottled
+		}
 		_ = http.NewResponseController(ctx.Response()).SetReadDeadline(time.Time{})
 		client, err := websocket.Accept(ctx.Response(), ctx.Request(), &websocket.AcceptOptions{
 			OriginPatterns:  allowedOrigins,
@@ -246,11 +301,16 @@ func k8sExecHandler(base context.Context, streams *k8sservice.StreamService, all
 		stopOnShutdown := context.AfterFunc(base, cancel)
 		defer stopOnShutdown()
 
+		watchIdentity(runCtx, cancel, authed, streams.Revalidate, logger)
+
 		connectCtx, connectCancel := context.WithTimeout(runCtx, k8sExecConnectTimeout)
 		plane, err := streams.ConnectExec(connectCtx, ticket, clientIP)
 		connectCancel()
 		if err != nil {
 			ke := kerrors.FromError(err)
+			if ke.Code == http.StatusUnauthorized {
+				limit.Fail(clientIP)
+			}
 			if ke.Code >= 500 {
 				logger.WarnContext(runCtx, "k8s exec connect failed", "reason", ke.Reason, "error", err)
 			}

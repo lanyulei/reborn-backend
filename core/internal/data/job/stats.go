@@ -145,6 +145,35 @@ func (r *statsRepo) ClaimTx(ctx context.Context, btx biz.Tx) (*biz.FinishedExecu
 	return &e, nil
 }
 
+// ClaimByIDTx implements biz.NotifyQueue：按 ID 领取并标记已通知；条件与 ClaimTx 相同（仍未通知、已到终态、
+// 结果未知的过了 5 分钟宽限期）。FOR UPDATE 不跳过：轮询循环正持有该行时等它提交，再按 notify_time 判定。
+func (r *statsRepo) ClaimByIDTx(ctx context.Context, btx biz.Tx, executionID string) (*biz.FinishedExecution, error) {
+	tx, err := pgxTx(btx)
+	if err != nil {
+		return nil, err
+	}
+	var e biz.FinishedExecution
+	err = tx.QueryRow(ctx,
+		`WITH picked AS MATERIALIZED (
+		   SELECT id FROM job_execution
+		   WHERE id = $1 AND notify_time IS NULL AND status NOT IN (1, 2, 9)
+		     AND (status <> 8 OR finish_time < now() - interval '5 minutes')
+		   FOR UPDATE
+		 )
+		 UPDATE job_execution e SET notify_time = now() FROM picked WHERE e.id = picked.id
+		 RETURNING e.id::text, e.template_name, e.kind, e.trigger, e.creator::text, e.status, e.error,
+		           e.host_total, e.host_ok, e.host_failed, e.host_unreachable, e.start_time, e.finish_time`, executionID).
+		Scan(&e.ID, &e.Name, &e.Kind, &e.Trigger, &e.Creator, &e.Status, &e.Error,
+			&e.HostTotal, &e.HostOK, &e.HostFailed, &e.HostUnreachable, &e.StartTime, &e.FinishTime)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("claim finished job execution by id: %w", err)
+	}
+	return &e, nil
+}
+
 // Purge implements biz.Retention。
 func (r *statsRepo) Purge(ctx context.Context, payloadAge, fireAge time.Duration, limit int) (int, error) {
 	tag, err := r.data.Pool.Exec(ctx,

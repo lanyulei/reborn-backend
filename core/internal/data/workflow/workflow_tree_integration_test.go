@@ -60,8 +60,20 @@ func (f viewerFunc) CanViewInstance(ctx context.Context, userID, businessID stri
 // runtime 用给定的监听器 / 查看权限另起一个运行时用例（与 e.rt 共用同一个库）。
 func (e *env) runtime(listeners biz.Listeners, viewers biz.Viewers) *biz.RuntimeUsecase {
 	inst := NewInstanceRepo(e.d)
-	return biz.NewRuntimeUsecase(e.defs, inst, inst, inst, e.dir, usersAdapter{e.dir}, e.cfg, biz.NewCalendarUsecase(e.cfg),
-		basedata.NewTxManager(e.d), biznotify.NewNotificationUsecase(datanotify.NewEventRepo(e.d), nil), listeners, viewers, nil, nil)
+	return biz.NewRuntimeUsecase(biz.RuntimeDeps{
+		Defs:      e.defs,
+		Store:     inst,
+		Reader:    inst,
+		Lookup:    inst,
+		Dir:       e.dir,
+		Users:     usersAdapter{e.dir},
+		Proxies:   e.cfg,
+		Calendar:  biz.NewCalendarUsecase(e.cfg),
+		Txs:       basedata.NewTxManager(e.d),
+		Notify:    biznotify.NewNotificationUsecase(datanotify.NewEventRepo(e.d), nil),
+		Listeners: listeners,
+		Viewers:   viewers,
+	})
 }
 
 // 工单流程里的子流程：子流程自己不挂业务对象，但它的处理人面对的仍是根流程的那个业务对象——

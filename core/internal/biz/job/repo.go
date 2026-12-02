@@ -217,10 +217,12 @@ type FireRepo interface {
 
 // SignalQueue 待发送的流程信号。
 type SignalQueue interface {
-	// Due 作业已结束、信号到了该发时间的触发记录，至多 limit 条。
-	Due(ctx context.Context, limit int) ([]*PendingSignal, error)
-	// Mark 写回发送结果：state 为 jobcontract.Signal*；仍待发送时 retryIn 后再试。
-	Mark(ctx context.Context, fireID string, state int32, retryIn time.Duration) error
+	// Claim 领取作业已结束、信号到了该发时间的触发记录（至多 limit 条）：尝试次数 +1、下次时间推后 lease
+	// （行锁 SKIP LOCKED，多实例各领各的，同一信号不会被两边同时投递）。
+	Claim(ctx context.Context, limit int, lease time.Duration) ([]*PendingSignal, error)
+	// Mark 写回发送结果：state 为 jobcontract.Signal*；仍待发送时 retryIn 后再试。围栏：仍待发送且尝试次数
+	// 等于领取时的值（租约到期被别的实例重新领取后，晚到的结果不落）。
+	Mark(ctx context.Context, s *PendingSignal, state int32, retryIn time.Duration) error
 }
 
 // AlertCursor 告警事件的读取位置：(首次触发时间, 事件 ID)；ID 为空表示该时刻之后的全部。
@@ -239,6 +241,14 @@ type AlertFeed interface {
 type NotifyQueue interface {
 	// ClaimTx 在事务内领取一条（行锁，SKIP LOCKED）并标记为已通知；没有返回 nil。
 	ClaimTx(ctx context.Context, tx Tx) (*FinishedExecution, error)
+	// ClaimByIDTx 按 ID 领取（事件总线消费者用）：仍是「已结束、尚未通知」才领到并标记已通知，否则返回 nil
+	// （已由轮询循环通知过、或已不是终态）。
+	ClaimByIDTx(ctx context.Context, tx Tx, executionID string) (*FinishedExecution, error)
+}
+
+// EventGate 事件总线的消费门闩（由 data 层实现）。
+type EventGate interface {
+	Consume(ctx context.Context, tx Tx, consumer, eventID string) (bool, error)
 }
 
 // StatsReader 执行统计。

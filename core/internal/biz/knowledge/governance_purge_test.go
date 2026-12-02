@@ -129,8 +129,17 @@ func TestGovernancePurge_IngestJobs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	newGov := func(jobs IngestRepo, retention time.Duration) *GovernanceUsecase {
-		return NewGovernanceUsecase(&purgeDocs{}, &fakeSpaceRepo{}, &purgeLogs{n: 2}, jobs, fakeChunkRepo{}, fakeTxm{}, nil, fakeDirectory{},
-			Config{LogRetention: defaultLogRetention, IngestJobRetention: retention}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		return NewGovernanceUsecase(GovernanceDeps{
+			Docs:   &purgeDocs{},
+			Spaces: &fakeSpaceRepo{},
+			Logs:   &purgeLogs{n: 2},
+			Jobs:   jobs,
+			Chunks: fakeChunkRepo{},
+			Txm:    fakeTxm{},
+			Dir:    fakeDirectory{},
+			Cfg:    Config{LogRetention: defaultLogRetention, IngestJobRetention: retention},
+			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		})
 	}
 
 	jobs := &purgeIngestRepo{script: []int{3}}

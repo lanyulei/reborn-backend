@@ -6,6 +6,8 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
+
+	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
 
 // scopeGuard 数据范围守卫（service 层：身份来自传输层 claims）：接口权限之外按
@@ -67,6 +69,21 @@ func (g scopeGuard) requireCIScope(ctx context.Context, get func(ctx context.Con
 	return ci, scope, nil
 }
 
+// relTargetVisible 「关联到某资源」这类筛选的目标资源是否在调用者范围内。拿一个范围外资源的 ID 来筛，
+// 就能确认它存在、并看出自己范围内哪些资源与它有关系；不存在与无权同样返回 false（调用方按空结果处理）。
+func (g scopeGuard) relTargetVisible(ctx context.Context, get func(ctx context.Context, id string) (*biz.CI, error), id string) (bool, error) {
+	if id == "" {
+		return true, nil
+	}
+	if _, err := g.requireCI(ctx, get, id); err != nil {
+		if kerrors.Is(err, biz.ErrScopeForbidden) || kerrors.Is(err, biz.ErrCINotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // narrowFilter 列表过滤叠加范围：指定了范围外类型直接判为空结果（返回 false）；
 // 未指定类型时返回可见类型集合由仓储按 IN 过滤。
 func (g scopeGuard) narrowFilter(ctx context.Context, filter *biz.CIFilter) (bool, error) {
@@ -83,6 +100,11 @@ func (g scopeGuard) narrowFilter(ctx context.Context, filter *biz.CIFilter) (boo
 func narrowByScope(scope biz.Scope, filter *biz.CIFilter) bool {
 	if scope.Unrestricted {
 		return true
+	}
+	// 并集粗筛之外，逐角色的授权交给仓储在 SQL 里判定（类型与环境须落在同一个角色的范围里）。
+	filter.Grants = scope.GrantFilter()
+	if filter.ModelCode != "" && filter.Env != "" && !scope.Allows(filter.ModelCode, filter.Env) {
+		return false
 	}
 	if filter.ModelCode != "" {
 		if !scope.AllowsModel(filter.ModelCode) {

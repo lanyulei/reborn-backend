@@ -5,9 +5,10 @@ package pluginhost
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,17 +19,7 @@ import (
 // newIntegrationPool 真实连接池；未配置 TEST_DATABASE_SOURCE 时跳过；库名须含 "test"（会清空插件登记表）。
 func newIntegrationPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping integration test")
-	}
-	cfg, err := pgx.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if !strings.Contains(cfg.Database, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", cfg.Database)
-	}
+	dsn := dbtest.DSN(t)
 	pool, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)

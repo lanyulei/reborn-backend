@@ -45,7 +45,9 @@ type Bootstrap struct {
 	// agent 运维 Agent 域配置（任务预算、并发、保留期）；整段可省略 = 停用。
 	Agent *Agent `protobuf:"bytes,9,opt,name=agent,proto3" json:"agent,omitempty"`
 	// oncall 值班域配置（历史数据的保留期）；整段可省略。
-	Oncall        *Oncall `protobuf:"bytes,10,opt,name=oncall,proto3" json:"oncall,omitempty"`
+	Oncall *Oncall `protobuf:"bytes,10,opt,name=oncall,proto3" json:"oncall,omitempty"`
+	// bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
+	Bus           *kitconf.Bus `protobuf:"bytes,11,opt,name=bus,proto3" json:"bus,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -150,6 +152,13 @@ func (x *Bootstrap) GetOncall() *Oncall {
 	return nil
 }
 
+func (x *Bootstrap) GetBus() *kitconf.Bus {
+	if x != nil {
+		return x.Bus
+	}
+	return nil
+}
+
 // Server 是 HTTP 服务器配置（仅 HTTP 协议；gRPC 已停用）。
 type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -158,7 +167,11 @@ type Server struct {
 	// roles 本进程启用的角色：api（对外提供业务接口）/ worker（运行后台循环：值班、附件清理、
 	// 流程作业、工单 SLA 巡检）。环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色
 	//（单进程部署）。分开部署时须保证至少有一个进程承担 worker 角色。
-	Roles         []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
+	Roles []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
+	// loops worker 角色要跑的后台循环分组（oncall / file / workflow / ticket / monitor / k8s / job / knowledge /
+	// incident / agent）。环境变量 SERVER_LOOPS（逗号分隔）优先；两者皆空 = 全部分组。把 AI Agent、知识库
+	// 入库这类重活放到单独的 worker 进程时用；分开部署时须保证每个分组都有进程在跑。
+	Loops         []string `protobuf:"bytes,3,rep,name=loops,proto3" json:"loops,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -203,6 +216,13 @@ func (x *Server) GetHttp() *kitconf.HTTP {
 func (x *Server) GetRoles() []string {
 	if x != nil {
 		return x.Roles
+	}
+	return nil
+}
+
+func (x *Server) GetLoops() []string {
+	if x != nil {
+		return x.Loops
 	}
 	return nil
 }
@@ -1486,7 +1506,7 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\x90\x03\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xb0\x03\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
@@ -1499,10 +1519,12 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\tknowledge\x18\b \x01(\v2\x0f.conf.KnowledgeR\tknowledge\x12!\n" +
 	"\x05agent\x18\t \x01(\v2\v.conf.AgentR\x05agent\x12$\n" +
 	"\x06oncall\x18\n" +
-	" \x01(\v2\f.conf.OncallR\x06oncall\"A\n" +
+	" \x01(\v2\f.conf.OncallR\x06oncall\x12\x1e\n" +
+	"\x03bus\x18\v \x01(\v2\f.kitconf.BusR\x03bus\"W\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
-	"\x05roles\x18\x02 \x03(\tR\x05roles\"\x83\x03\n" +
+	"\x05roles\x18\x02 \x03(\tR\x05roles\x12\x14\n" +
+	"\x05loops\x18\x03 \x03(\tR\x05loops\"\x83\x03\n" +
 	"\x04Data\x12-\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\x12)\n" +
 	"\x06upload\x18\x02 \x01(\v2\x11.conf.Data.UploadR\x06upload\x1a\xa0\x02\n" +
@@ -1642,10 +1664,11 @@ var file_conf_conf_proto_goTypes = []any{
 	(*K8S_Agent)(nil),           // 17: conf.K8s.Agent
 	(*K8S_Kubeconfig)(nil),      // 18: conf.K8s.Kubeconfig
 	(*Knowledge_Embedding)(nil), // 19: conf.Knowledge.Embedding
-	(*kitconf.HTTP)(nil),        // 20: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 21: kitconf.Database
-	(*kitconf.Master)(nil),      // 22: kitconf.Master
-	(*durationpb.Duration)(nil), // 23: google.protobuf.Duration
+	(*kitconf.Bus)(nil),         // 20: kitconf.Bus
+	(*kitconf.HTTP)(nil),        // 21: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 22: kitconf.Database
+	(*kitconf.Master)(nil),      // 23: kitconf.Master
+	(*durationpb.Duration)(nil), // 24: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
@@ -1658,42 +1681,43 @@ var file_conf_conf_proto_depIdxs = []int32{
 	9,  // 7: conf.Bootstrap.knowledge:type_name -> conf.Knowledge
 	6,  // 8: conf.Bootstrap.agent:type_name -> conf.Agent
 	10, // 9: conf.Bootstrap.oncall:type_name -> conf.Oncall
-	20, // 10: conf.Server.http:type_name -> kitconf.HTTP
-	21, // 11: conf.Data.database:type_name -> kitconf.Database
-	11, // 12: conf.Data.upload:type_name -> conf.Data.Upload
-	14, // 13: conf.Security.password:type_name -> conf.Security.Password
-	15, // 14: conf.Security.jwt:type_name -> conf.Security.Jwt
-	13, // 15: conf.Security.authz:type_name -> conf.Security.Authz
-	22, // 16: conf.Notify.master:type_name -> kitconf.Master
-	23, // 17: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
-	23, // 18: conf.Assistant.timeout:type_name -> google.protobuf.Duration
-	23, // 19: conf.Assistant.llm_connect_timeout:type_name -> google.protobuf.Duration
-	23, // 20: conf.Assistant.tool_timeout:type_name -> google.protobuf.Duration
-	23, // 21: conf.Agent.task_timeout:type_name -> google.protobuf.Duration
-	16, // 22: conf.Agent.tool_timeout_overrides:type_name -> conf.Agent.ToolTimeoutOverridesEntry
-	23, // 23: conf.Agent.retention:type_name -> google.protobuf.Duration
-	23, // 24: conf.Agent.queue_ttl:type_name -> google.protobuf.Duration
-	23, // 25: conf.Agent.retry_backoff:type_name -> google.protobuf.Duration
-	23, // 26: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
-	17, // 27: conf.K8s.agent:type_name -> conf.K8s.Agent
-	23, // 28: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
-	18, // 29: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
-	19, // 30: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
-	23, // 31: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
-	23, // 32: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
-	23, // 33: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
-	12, // 34: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
-	23, // 35: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
-	23, // 36: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
-	23, // 37: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
-	23, // 38: conf.Agent.ToolTimeoutOverridesEntry.value:type_name -> google.protobuf.Duration
-	23, // 39: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
-	23, // 40: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
-	41, // [41:41] is the sub-list for method output_type
-	41, // [41:41] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	20, // 10: conf.Bootstrap.bus:type_name -> kitconf.Bus
+	21, // 11: conf.Server.http:type_name -> kitconf.HTTP
+	22, // 12: conf.Data.database:type_name -> kitconf.Database
+	11, // 13: conf.Data.upload:type_name -> conf.Data.Upload
+	14, // 14: conf.Security.password:type_name -> conf.Security.Password
+	15, // 15: conf.Security.jwt:type_name -> conf.Security.Jwt
+	13, // 16: conf.Security.authz:type_name -> conf.Security.Authz
+	23, // 17: conf.Notify.master:type_name -> kitconf.Master
+	24, // 18: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
+	24, // 19: conf.Assistant.timeout:type_name -> google.protobuf.Duration
+	24, // 20: conf.Assistant.llm_connect_timeout:type_name -> google.protobuf.Duration
+	24, // 21: conf.Assistant.tool_timeout:type_name -> google.protobuf.Duration
+	24, // 22: conf.Agent.task_timeout:type_name -> google.protobuf.Duration
+	16, // 23: conf.Agent.tool_timeout_overrides:type_name -> conf.Agent.ToolTimeoutOverridesEntry
+	24, // 24: conf.Agent.retention:type_name -> google.protobuf.Duration
+	24, // 25: conf.Agent.queue_ttl:type_name -> google.protobuf.Duration
+	24, // 26: conf.Agent.retry_backoff:type_name -> google.protobuf.Duration
+	24, // 27: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
+	17, // 28: conf.K8s.agent:type_name -> conf.K8s.Agent
+	24, // 29: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
+	18, // 30: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
+	19, // 31: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
+	24, // 32: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
+	24, // 33: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
+	24, // 34: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
+	12, // 35: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
+	24, // 36: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
+	24, // 37: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
+	24, // 38: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
+	24, // 39: conf.Agent.ToolTimeoutOverridesEntry.value:type_name -> google.protobuf.Duration
+	24, // 40: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
+	24, // 41: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
+	42, // [42:42] is the sub-list for method output_type
+	42, // [42:42] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

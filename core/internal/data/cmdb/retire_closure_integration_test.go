@@ -6,12 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
@@ -51,10 +52,7 @@ func (c *stmtCounter) snapshot() (total, edgeStmts int) {
 // newCountingCmdbData 同一测试库上另建一个带语句计数的连接池（连接串不落日志、不进错误信息）。
 func newCountingCmdbData(tb testing.TB) (*basedata.Data, *stmtCounter) {
 	tb.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		tb.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
+	dsn := dbtest.DSN(tb)
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		tb.Fatalf("parse TEST_DATABASE_SOURCE failed (%T)", err)
@@ -295,7 +293,14 @@ type perTypeRelations struct{ biz.RelationRepo }
 func retireOnly(ctx context.Context, d *basedata.Data, relations biz.RelationRepo, actor biz.Actor, rootID string, scope biz.Scope) ([]string, error) {
 	cis := NewCIRepo(d)
 	rec := &recordingCIs{CIRepo: cis}
-	uc := biz.NewCIUsecase(NewModelRepo(d), NewFieldRepo(d), NewRelationTypeRepo(d), rec, relations, NewHistoryRepo(d), nil, nil)
+	uc := biz.NewCIUsecase(biz.CIDeps{
+		Models:    NewModelRepo(d),
+		Fields:    NewFieldRepo(d),
+		RelTypes:  NewRelationTypeRepo(d),
+		Cis:       rec,
+		Relations: relations,
+		History:   NewHistoryRepo(d),
+	})
 	cur, err := cis.Get(ctx, rootID)
 	if err != nil {
 		return nil, err
@@ -470,7 +475,14 @@ func TestIntegration_CmdbRetireClosureMatchesPerTypeWalk(t *testing.T) {
 			// 正式退役（真实仓储：一条语句取边 → 同事务批量更新 + 历史）。
 			before := snapshotCIs(ctx, t, d, allIDs)
 			cis, rels := NewCIRepo(d), NewRelationRepo(d)
-			uc := biz.NewCIUsecase(NewModelRepo(d), NewFieldRepo(d), NewRelationTypeRepo(d), cis, rels, NewHistoryRepo(d), nil, nil)
+			uc := biz.NewCIUsecase(biz.CIDeps{
+				Models:    NewModelRepo(d),
+				Fields:    NewFieldRepo(d),
+				RelTypes:  NewRelationTypeRepo(d),
+				Cis:       cis,
+				Relations: rels,
+				History:   NewHistoryRepo(d),
+			})
 			cur, err := cis.Get(ctx, rootID)
 			if err != nil {
 				t.Fatal(err)
@@ -546,7 +558,14 @@ func BenchmarkIntegration_CmdbRetireClosure(b *testing.B) {
 				}
 				cis := NewCIRepo(d)
 				rec := &recordingCIs{CIRepo: cis}
-				uc := biz.NewCIUsecase(NewModelRepo(d), NewFieldRepo(d), NewRelationTypeRepo(d), rec, rels, NewHistoryRepo(d), nil, nil)
+				uc := biz.NewCIUsecase(biz.CIDeps{
+					Models:    NewModelRepo(d),
+					Fields:    NewFieldRepo(d),
+					RelTypes:  NewRelationTypeRepo(d),
+					Cis:       rec,
+					Relations: rels,
+					History:   NewHistoryRepo(d),
+				})
 				cur, err := cis.Get(ctx, rootID)
 				if err != nil {
 					b.Fatal(err)

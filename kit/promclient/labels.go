@@ -12,6 +12,7 @@ package promclient
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -75,13 +76,8 @@ func (c *Client) getStrings(ctx context.Context, endpoint string, limit int) ([]
 		return nil, c.statusError(ctx, resp.StatusCode, body)
 	}
 
-	var payload struct {
-		Status    string   `json:"status"`
-		ErrorType string   `json:"errorType"`
-		Error     string   `json:"error"`
-		Data      []string `json:"data"`
-	}
-	if err := json.NewDecoder(body).Decode(&payload); err != nil {
+	payload, err := decodeStrings(body, limit)
+	if err != nil {
 		return nil, c.decodeError(ctx, err, resp.StatusCode)
 	}
 	switch payload.Status {
@@ -91,9 +87,92 @@ func (c *Client) getStrings(ctx context.Context, endpoint string, limit int) ([]
 	default:
 		return nil, &Error{ErrorType: ErrTypeBadResponse, Status: resp.StatusCode, Message: "unexpected response: missing status"}
 	}
-	names := payload.Data
-	if limit > 0 && len(names) > limit {
-		names = names[:limit]
+	return payload.Data, nil
+}
+
+// stringsPayload 标签 / 指标名接口的响应。
+type stringsPayload struct {
+	Status    string
+	ErrorType string
+	Error     string
+	Data      []string
+}
+
+// decodeStrings 流式解码 `{status, errorType, error, data: [string...]}`：data 只收前 limit 个（limit ≤ 0 不限），
+// 收够后若 status 已读到就停止读取——上游不支持 limit 参数时会把全部标签值（可达数万个）整包发来，
+// 不必为了取前几十个把它全部解码进内存。字段顺序不定：status 在 data 之后时照常读完。
+func decodeStrings(r io.Reader, limit int) (*stringsPayload, error) {
+	dec := json.NewDecoder(r)
+	out := &stringsPayload{}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, badJSON(err)
 	}
-	return names, nil
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, _ := keyTok.(string)
+		switch key {
+		case "status":
+			if err := dec.Decode(&out.Status); err != nil {
+				return nil, err
+			}
+		case "errorType":
+			if err := dec.Decode(&out.ErrorType); err != nil {
+				return nil, err
+			}
+		case "error":
+			if err := dec.Decode(&out.Error); err != nil {
+				return nil, err
+			}
+		case "data":
+			if tok, err := dec.Token(); err != nil || tok == nil {
+				if err != nil {
+					return nil, err
+				}
+				continue // data: null
+			} else if tok != json.Delim('[') {
+				return nil, badJSON(nil)
+			}
+			out.Data = make([]string, 0, min(max(limit, 0), 1024))
+			for dec.More() {
+				if limit > 0 && len(out.Data) >= limit {
+					if out.Status != "" {
+						return out, nil // 已经够了，剩下的不读
+					}
+					var skip json.RawMessage
+					if err := dec.Decode(&skip); err != nil {
+						return nil, err
+					}
+					continue
+				}
+				var s string
+				if err := dec.Decode(&s); err != nil {
+					return nil, err
+				}
+				out.Data = append(out.Data, s)
+			}
+			if _, err := dec.Token(); err != nil { // ]
+				return nil, err
+			}
+		default:
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if _, err := dec.Token(); err != nil { // }
+		return nil, err
+	}
+	return out, nil
+}
+
+// badJSON 响应不是预期形状的解码错误。
+func badJSON(err error) error {
+	if err != nil {
+		return err
+	}
+	return &json.SyntaxError{Offset: 0}
 }

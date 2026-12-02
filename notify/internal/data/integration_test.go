@@ -7,18 +7,16 @@ import (
 	"encoding/hex"
 	"io"
 	"log/slog"
-	"os"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // newIntegrationData 构造真实连接池；未配置 TEST_DATABASE_SOURCE 时跳过。护栏与
@@ -26,17 +24,7 @@ import (
 // 接收 testing.TB：集成基准（bench_integration_test.go）复用同一份护栏与清库。
 func newIntegrationData(t testing.TB) *Data {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"（集成测试会 TRUNCATE 业务表，禁止指向开发库）", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
@@ -44,6 +32,8 @@ func newIntegrationData(t testing.TB) *Data {
 	t.Cleanup(cleanup)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// 预置的通知模板 / 路由与系统账号、权限在用例结束时放回去：别的包（core 的监控、值班……）的用例依赖它们。
+	dbtest.Keep(t, d.Pool, "notify_template", "notify_route", "notify_cfg_version", `"system_user"`, "system_role", "system_permission", "system_user_role", "system_grant")
 	if _, err := d.Pool.Exec(ctx, `TRUNCATE TABLE notify_channel, notify_template, notify_route, notify_silence, notify_subscription,
 		notify_producer, notify_event, notify_dispatch, notify_delivery_log, notify_dlq, notify_dedup, notify_agg_group,
 		notify_rate_bucket, notify_quota_counter, notify_channel_health, notify_cfg_version, notify_ingress_replay,

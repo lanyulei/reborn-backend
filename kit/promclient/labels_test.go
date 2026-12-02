@@ -2,6 +2,7 @@ package promclient
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -118,4 +119,43 @@ func TestLabelsUpstreamErrors(t *testing.T) {
 	if e.ErrorType != ErrTypeBadResponse || strings.Contains(e.Message, "top-secret") {
 		t.Fatalf("err = %+v", e)
 	}
+}
+
+// 流式解码：收够 limit 个且 status 已读到就不再往下读；status 在 data 之后时照常读完；error 形态照常识别。
+func TestDecodeStrings(t *testing.T) {
+	t.Parallel()
+	big := `{"status":"success","data":["a","b","c"` + strings.Repeat(`,"x"`, 100000) + `]}`
+	counting := &countingReader{Reader: strings.NewReader(big)}
+	got, err := decodeStrings(counting, 2)
+	if err != nil || got.Status != "success" || len(got.Data) != 2 || got.Data[1] != "b" {
+		t.Fatalf("decodeStrings(limit 2) = %+v, %v", got, err)
+	}
+	if counting.n > 4096 {
+		t.Fatalf("read %d bytes for 2 values; the rest of the array must not be consumed", counting.n)
+	}
+	got, err = decodeStrings(strings.NewReader(`{"data":["a","b","c"],"status":"success"}`), 2)
+	if err != nil || got.Status != "success" || len(got.Data) != 2 {
+		t.Fatalf("decodeStrings(status after data) = %+v, %v", got, err)
+	}
+	got, err = decodeStrings(strings.NewReader(`{"status":"error","errorType":"bad_data","error":"nope","data":null}`), 0)
+	if err != nil || got.Status != "error" || got.ErrorType != "bad_data" || got.Data != nil {
+		t.Fatalf("decodeStrings(error) = %+v, %v", got, err)
+	}
+	if got, err := decodeStrings(strings.NewReader(`{"status":"success","data":["a","b"]}`), 0); err != nil || len(got.Data) != 2 {
+		t.Fatalf("decodeStrings(no limit) = %+v, %v", got, err)
+	}
+	if _, err := decodeStrings(strings.NewReader(`["a"]`), 0); err == nil {
+		t.Fatal("a non-object body must be an error")
+	}
+}
+
+type countingReader struct {
+	io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.n += n
+	return n, err
 }

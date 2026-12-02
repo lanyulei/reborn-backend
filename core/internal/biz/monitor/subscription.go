@@ -38,13 +38,26 @@ type SubscriptionUsecase struct {
 	now    func() time.Time
 }
 
+// SubscriptionDeps 订阅用例的依赖。
+type SubscriptionDeps struct {
+	Scopes      *ScopeUsecase
+	Reader      SubscriptionReader
+	Writer      SubscriptionWriter
+	Logs        NotifyLogReader
+	Alerts      AlertReader
+	Mutes       MuteReader
+	Rules       RuleReader
+	RuleLookup  RuleLookup
+	Datasources DatasourceLookup
+	Dir         Directory
+	Schedules   Schedules
+}
+
 // NewSubscriptionUsecase new a SubscriptionUsecase.
-func NewSubscriptionUsecase(scopes *ScopeUsecase, reader SubscriptionReader, writer SubscriptionWriter, logs NotifyLogReader,
-	alerts AlertReader, mutes MuteReader, rules RuleReader, ruleLookup RuleLookup, datasources DatasourceLookup, dir Directory, schedules Schedules,
-) *SubscriptionUsecase {
+func NewSubscriptionUsecase(d SubscriptionDeps) *SubscriptionUsecase {
 	return &SubscriptionUsecase{
-		scopes: scopes, reader: reader, writer: writer, logs: logs, alerts: alerts, mutes: mutes, rules: rules,
-		names: names{dir: dir, schedules: schedules, datasources: datasources, rules: ruleLookup}, now: time.Now,
+		scopes: d.Scopes, reader: d.Reader, writer: d.Writer, logs: d.Logs, alerts: d.Alerts, mutes: d.Mutes, rules: d.Rules,
+		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.RuleLookup}, now: time.Now,
 	}
 }
 

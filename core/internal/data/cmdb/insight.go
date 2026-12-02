@@ -274,18 +274,9 @@ type overviewRepo struct {
 // NewOverviewRepo new an overviewRepo.
 func NewOverviewRepo(data *basedata.Data) *overviewRepo { return &overviewRepo{data: data} }
 
-// scopeConds 以资源表别名 alias 生成数据范围条件（nil = 该维度不限），占位符从 len(args)+1 起。
+// scopeConds 以资源表别名 alias 生成概览的数据范围条件（写法见 appendScope）。
 func scopeConds(filter biz.OverviewFilter, alias string, args []any) (string, []any) {
-	conds := ""
-	if filter.ModelCodes != nil {
-		args = append(args, dbx.TextArray(filter.ModelCodes))
-		conds += " AND " + alias + ".model_code = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
-	if filter.Envs != nil {
-		args = append(args, dbx.TextArray(filter.Envs))
-		conds += " AND " + alias + ".env = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
-	return conds, args
+	return appendScope(biz.ScopeFilter{ModelCodes: filter.ModelCodes, Envs: filter.Envs, Grants: filter.Grants}, alias, args)
 }
 
 // 数据质量各问题的判定条件（c = cmdb_ci）。看板计数与列表筛选共用，保证口径一致。
@@ -368,7 +359,7 @@ func (r *overviewRepo) Stats(ctx context.Context, filter biz.OverviewFilter) (*b
 	// 资源的边也被计入，与关联列表、拓扑的可见边不一致（差额即指向范围外的边数）。
 	// 不限时不加 dst 端的连接（关联的两端必然都未删除），保持原查询。
 	relations, relArgs := "SELECT count(*) FROM cmdb_relation r JOIN cmdb_ci c ON c.id = r.src_id WHERE c.delete_time IS NULL"+scope, args
-	if filter.ModelCodes != nil || filter.Envs != nil {
+	if scope != "" {
 		var peerScope string
 		peerScope, relArgs = scopeConds(filter, "d", slices.Clone(args))
 		relations = "SELECT count(*) FROM cmdb_relation r JOIN cmdb_ci c ON c.id = r.src_id JOIN cmdb_ci d ON d.id = r.dst_id" +

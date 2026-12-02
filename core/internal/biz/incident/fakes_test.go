@@ -398,16 +398,25 @@ type stubItems struct {
 	item     *ActionItem
 	row      *ActionItem
 	ticketed []*ActionItem
-	saves    int
-	tickets  []string
-	marked   []string
+	// afters 每次 ListTicketed 收到的起点。
+	afters  []string
+	saves   int
+	tickets []string
+	marked  []string
 	// markOK 为 false 时 MarkDoneTx 围栏未命中（期间已被手动完成）。
 	markOK bool
 }
 
 func (s *stubItems) Get(context.Context, string) (*ActionItem, error) { return s.item, nil }
-func (s *stubItems) ListTicketed(context.Context, int) ([]*ActionItem, error) {
-	return s.ticketed, nil
+func (s *stubItems) ListTicketed(_ context.Context, afterID string, limit int) ([]*ActionItem, error) {
+	s.afters = append(s.afters, afterID)
+	var out []*ActionItem
+	for _, it := range s.ticketed {
+		if it.ID > afterID && len(out) < limit {
+			out = append(out, it)
+		}
+	}
+	return out, nil
 }
 
 func (s *stubItems) SaveTx(_ context.Context, _ Tx, it *ActionItem) error {
@@ -465,6 +474,7 @@ type claimActions struct {
 	ActionRepo
 	items    []*Action
 	failDone map[string]error
+	retryErr error
 	finished []string
 	retries  map[string][]time.Duration
 }
@@ -482,6 +492,9 @@ func (a *claimActions) FinishTx(_ context.Context, _ Tx, act *Action, _ int32, _
 }
 
 func (a *claimActions) Retry(_ context.Context, act *Action, backoff time.Duration, _ string) error {
+	if a.retryErr != nil {
+		return a.retryErr
+	}
 	if a.retries == nil {
 		a.retries = map[string][]time.Duration{}
 	}

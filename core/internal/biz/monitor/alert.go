@@ -64,13 +64,6 @@ func (uc *AlertUsecase) WithP2(decorator AlertViewDecorator, detail *AlertDetail
 	return uc
 }
 
-// ProvideAlertUsecase 装配用：NewAlertUsecase + WithP2。
-func ProvideAlertUsecase(scopes *ScopeUsecase, alerts AlertReader, stats AlertStats, logs NotifyLogReader, rules RuleLookup, mutes MuteReader,
-	dir Directory, perms Permissions, decorator AlertViewDecorator, detail *AlertDetailUsecase,
-) *AlertUsecase {
-	return NewAlertUsecase(scopes, alerts, stats, logs, rules, mutes, dir, perms).WithP2(decorator, detail)
-}
-
 // decorate 补齐第二、三期的展示名（未接上补齐器时原样返回）。
 func (uc *AlertUsecase) decorate(ctx context.Context, views []*AlertView) error {
 	if uc.decorator == nil || len(views) == 0 {
@@ -79,13 +72,26 @@ func (uc *AlertUsecase) decorate(ctx context.Context, views []*AlertView) error 
 	return uc.decorator.Decorate(ctx, views)
 }
 
+// AlertDeps 告警查询用例的依赖。
+type AlertDeps struct {
+	Scopes *ScopeUsecase
+	Alerts AlertReader
+	Stats  AlertStats
+	Logs   NotifyLogReader
+	Rules  RuleLookup
+	Mutes  MuteReader
+	Dir    Directory
+	Perms  Permissions
+	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
+	Decorator AlertViewDecorator
+	Detail    *AlertDetailUsecase
+}
+
 // NewAlertUsecase new an AlertUsecase.
-func NewAlertUsecase(scopes *ScopeUsecase, alerts AlertReader, stats AlertStats, logs NotifyLogReader, rules RuleLookup, mutes MuteReader,
-	dir Directory, perms Permissions,
-) *AlertUsecase {
-	return &AlertUsecase{
-		scopes: scopes, alerts: alerts, stats: stats, logs: logs, rules: rules, mutes: mutes, dir: dir, perms: perms, now: time.Now,
-	}
+func NewAlertUsecase(d AlertDeps) *AlertUsecase {
+	return (&AlertUsecase{
+		scopes: d.Scopes, alerts: d.Alerts, stats: d.Stats, logs: d.Logs, rules: d.Rules, mutes: d.Mutes, dir: d.Dir, perms: d.Perms, now: time.Now,
+	}).WithP2(d.Decorator, d.Detail)
 }
 
 // AlertListQuery 告警列表查询入参。

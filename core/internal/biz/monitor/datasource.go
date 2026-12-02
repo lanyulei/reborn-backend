@@ -60,23 +60,27 @@ type WriteURLValidator interface {
 	ValidateWriteURL(raw string) error
 }
 
-// ProvideDatasourceUsecase 装配用：在 NewDatasourceUsecase 之上接入 Remote Write 地址的校验。
-func ProvideDatasourceUsecase(reader DatasourceReader, lookup DatasourceLookup, writer DatasourceWriter, cipher SecretCipher, client QueryClient,
-	dir Directory, perms Permissions, writeURLs WriteURLValidator,
-) *DatasourceUsecase {
-	uc := NewDatasourceUsecase(reader, lookup, writer, cipher, client, dir, perms)
-	uc.writeURLs = writeURLs
-	return uc
+// DatasourceDeps 数据源用例的依赖。
+type DatasourceDeps struct {
+	Reader DatasourceReader
+	Lookup DatasourceLookup
+	Writer DatasourceWriter
+	Cipher SecretCipher
+	Client QueryClient
+	Dir    Directory
+	Perms  Permissions
+	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
+	WriteURLs WriteURLValidator
 }
 
 // NewDatasourceUsecase new a DatasourceUsecase.
-func NewDatasourceUsecase(reader DatasourceReader, lookup DatasourceLookup, writer DatasourceWriter, cipher SecretCipher, client QueryClient,
-	dir Directory, perms Permissions,
-) *DatasourceUsecase {
-	return &DatasourceUsecase{
-		reader: reader, lookup: lookup, writer: writer, cipher: cipher, client: client, dir: dir, perms: perms,
+func NewDatasourceUsecase(d DatasourceDeps) *DatasourceUsecase {
+	uc := &DatasourceUsecase{
+		reader: d.Reader, lookup: d.Lookup, writer: d.Writer, cipher: d.Cipher, client: d.Client, dir: d.Dir, perms: d.Perms,
 		slots: make(chan struct{}, maxConcurrentQueries),
 	}
+	uc.writeURLs = d.WriteURLs
+	return uc
 }
 
 // List 分页查询数据源。

@@ -162,6 +162,13 @@ func TestIntegration_UserRoleBinding(t *testing.T) {
 	if len(bound) != 1 || bound[0].Code != "viewer" {
 		t.Fatalf("ListUserRoles(rebind) = %+v, want [viewer]", bound)
 	}
+	// 同一个角色出现两次：不撞唯一索引，落一行。
+	if err := bindings.BindUserRoles(ctx, user.ID, []string{viewer.ID, viewer.ID}); err != nil {
+		t.Fatalf("BindUserRoles(duplicate ids) error = %v", err)
+	}
+	if bound, err = bindings.ListUserRoles(ctx, user.ID); err != nil || len(bound) != 1 {
+		t.Fatalf("ListUserRoles(after duplicates) = %+v, %v; want one binding", bound, err)
+	}
 
 	// 空集合清空绑定。
 	if err := bindings.BindUserRoles(ctx, user.ID, nil); err != nil {

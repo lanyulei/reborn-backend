@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -56,5 +57,74 @@ func TestMaskSensitiveAttr_StillTruncates(t *testing.T) {
 	got := MaskSensitiveAttr(nil, slog.String("args", in)).Value.String()
 	if len(got) > 4200 || !strings.Contains(got, "truncated") {
 		t.Fatalf("masked args length = %d, want a truncated line", len(got))
+	}
+}
+
+// 超长请求体只对开头一段打码（不再对整份内容跑正则），窗口内的凭据照常打码；窗口末尾被拦腰截断的
+// 凭据值整段抹掉，不会带着半截明文进日志。
+func TestMaskSensitiveAttr_BoundedScan(t *testing.T) {
+	huge := `password:"hunter2" data:"` + strings.Repeat("A", 4<<20) + `" token:"late"`
+	got := MaskSensitiveAttr(nil, slog.String("args", huge)).Value.String()
+	if !strings.HasPrefix(got, `password:"***" data:"AAAA`) || !strings.Contains(got, fmt.Sprintf("truncated, %d bytes total", len(huge))) || len(got) > 4200 {
+		t.Fatalf("masked huge args = %.80s… (len %d)", got, len(got))
+	}
+	// 凭据值跨过扫描窗口的边界：前面全是很长的凭据（打码后变短），截断的那一段会落进保留的头部。
+	in := strings.Repeat(`secret:"`+strings.Repeat("x", 2000)+`" `, 32) + `password:"` + strings.Repeat("p", 4<<10) + `"`
+	if len(in) <= maskScanWindow {
+		t.Fatalf("test input (%d bytes) does not exceed the scan window", len(in))
+	}
+	got = MaskSensitiveAttr(nil, slog.String("args", in)).Value.String()
+	if strings.Contains(got, "xxxx") || strings.Contains(got, "pppp") {
+		t.Fatalf("a credential cut at the scan window leaked: %.200s", got)
+	}
+	entry := strings.Repeat("a", maskScanWindow-40) + ` {key:"X-Token" value:"` + strings.Repeat("s", 4<<10) + `"}`
+	if got := MaskSensitiveAttr(nil, slog.String("args", entry)).Value.String(); strings.Contains(got, "ssss") {
+		t.Fatalf("a map entry value cut at the scan window leaked")
+	}
+}
+
+// 打码的开销以扫描窗口为界，不随请求体增长。
+func BenchmarkMaskSensitiveAttr_Huge(b *testing.B) {
+	attr := slog.String("args", `data:"`+strings.Repeat("A", 5<<20)+`"`)
+	for b.Loop() {
+		MaskSensitiveAttr(nil, attr)
+	}
+}
+
+// 自由结构里的凭据：google.protobuf.Struct 的条目（插件渠道的配置、测试事件的载荷），以及以 JSON 文本
+// 提交、内嵌在字符串字段里的载荷。键名不敏感的取值保留。
+func TestMaskSensitiveAttr_StructAndEmbeddedJSON(t *testing.T) {
+	mask := func(s string) string { return MaskSensitiveAttr(nil, slog.String("args", s)).Value.String() }
+	for _, c := range []struct{ in, want string }{
+		{
+			`config:{fields:{key:"api_token" value:{string_value:"s3cr3t"}} fields:{key:"endpoint" value:{string_value:"https://x"}}}`,
+			`config:{fields:{key:"api_token" value:{string_value:"***"}} fields:{key:"endpoint" value:{string_value:"https://x"}}}`,
+		},
+		{
+			`payload:{fields:{key:"auth" value:{struct_value:{fields:{key:"client_secret" value:{string_value:"a\"b"}}}}}}`,
+			`payload:{fields:{key:"auth" value:{struct_value:{fields:{key:"client_secret" value:{string_value:"***"}}}}}}`,
+		},
+		{
+			`payload:"{\"title\":\"disk full\",\"webhook_token\":\"abc123\",\"n\":1}"`,
+			`payload:"{\"title\":\"disk full\",\"webhook_token\":\"***\",\"n\":1}"`,
+		},
+		{ // 值里带转义的引号与反斜杠：整段打码，不在中途截断
+			`payload:"{\"password\": \"a\\\"b\\\\c\\nd\",\"ok\":\"y\"}"`,
+			`payload:"{\"password\": \"***\",\"ok\":\"y\"}"`,
+		},
+		{`headers:{key:"X-Token" value:"abc"}`, `headers:{key:"X-Token" value:"***"}`},
+	} {
+		if got := mask(c.in); got != c.want {
+			t.Errorf("mask(%s)\n got  %s\n want %s", c.in, got, c.want)
+		}
+	}
+	// 截断在内嵌 JSON 的凭据值中间：不留半截明文。
+	cutJSON := strings.Repeat("a", maskScanWindow-30) + `{\"api_key\":\"` + strings.Repeat("k", 4<<10) + `\"}`
+	if got := mask(cutJSON); strings.Contains(got, "kkkk") {
+		t.Fatal("an embedded JSON credential cut at the scan window leaked")
+	}
+	cutStruct := strings.Repeat("a", maskScanWindow-60) + ` {key:"sign_secret" value:{string_value:"` + strings.Repeat("z", 4<<10) + `"}}`
+	if got := mask(cutStruct); strings.Contains(got, "zzzz") {
+		t.Fatal("a struct credential cut at the scan window leaked")
 	}
 }

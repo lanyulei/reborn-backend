@@ -17,6 +17,7 @@ import (
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/deps"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -130,29 +131,39 @@ type Extensions struct {
 	Log       *slog.Logger
 	// Refs 平台数据字段的数据来源；nil = 不支持这类字段。
 	Refs RefSources
-	// Actions / Roles 流程通过后的自动动作：动作仓储与角色绑定；nil = 不执行自动动作。
-	Actions ActionStore
-	Roles   RoleBinder
+	// Actions / Handlers 流程通过后的自动动作：动作仓储与已登记的处理器；nil = 不执行自动动作。
+	Actions  ActionStore
+	Handlers ActionHandlers
 }
 
-// NewExtensions 组装工单增强能力的依赖。
-func NewExtensions(ops TicketOps, insight TicketInsight, flows WorkflowForms, deadlines Deadlines, resources Resources,
-	notify biznotify.NotificationWriter, log *slog.Logger, refs RefSources, actions ActionStore, roles RoleBinder,
-) Extensions {
-	return Extensions{
-		Ops: ops, Insight: insight, Flows: flows, Deadlines: deadlines, Resources: resources, Notify: notify, Log: log, Refs: refs,
-		Actions: actions, Roles: roles,
+// Deps 工单用例的依赖。前九项必填（缺了启动即失败，不等到用到那一步才空指针）；Ext 里的是可选能力。
+// 以结构体而不是一长串参数传入：加依赖只加字段，构造函数签名与各处调用不动（wire 用 wire.Struct 填充，
+// 测试只填用到的字段）。
+type Deps struct {
+	Catalog  CatalogReader
+	Store    TicketStore
+	Reader   TicketReader
+	Comments CommentRepo
+	Workflow Workflow
+	Files    Attachments
+	Dir      Directory
+	Access   *Access
+	Txs      txrun.Manager
+	Ext      Extensions
+}
+
+// NewUsecase new a Usecase；必填依赖缺失时返回错误。
+func NewUsecase(d Deps) (*Usecase, error) {
+	if err := deps.Require("ticket usecase", map[string]any{
+		"Catalog": d.Catalog, "Store": d.Store, "Reader": d.Reader, "Comments": d.Comments, "Workflow": d.Workflow,
+		"Files": d.Files, "Dir": d.Dir, "Access": d.Access, "Txs": d.Txs,
+	}); err != nil {
+		return nil, err
 	}
-}
-
-// NewUsecase new a Usecase.
-func NewUsecase(catalog CatalogReader, store TicketStore, reader TicketReader, comments CommentRepo, workflow Workflow,
-	files Attachments, dir Directory, access *Access, txs txrun.Manager, ext Extensions,
-) *Usecase {
 	return &Usecase{
-		catalog: catalog, store: store, reader: reader, comments: comments, workflow: workflow,
-		files: files, dir: dir, access: access, txs: txs, ext: ext,
-	}
+		catalog: d.Catalog, store: d.Store, reader: d.Reader, comments: d.Comments, workflow: d.Workflow,
+		files: d.Files, dir: d.Dir, access: d.Access, txs: d.Txs, ext: d.Ext,
+	}, nil
 }
 
 // schemaFields 表单字段定义 → 通用字段校验定义。

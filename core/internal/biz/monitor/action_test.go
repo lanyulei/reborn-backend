@@ -248,8 +248,24 @@ func newActionEnv(t *testing.T, c *conf.Monitor) *actionEnv {
 		Annotations: map[string]string{"summary": "磁盘 97.5%"}, Expr: "disk_used_percent > 90", Value: &value,
 		FirstFireTime: a.now.Add(-10 * time.Minute), LastFireTime: a.now, CIID: ciWebC,
 	})
-	uc, err := biz.NewActionUsecase(biz.NewActionDeps(testfake.NewTxManager(), a.sync.Actions(), e.store.Alerts(), a.world, a.world, a.world,
-		a.sync.CIIndex(), e.scopes, e.org, a.world, a.world, a.world, a.world, a.world, quietLog(), c))
+	uc, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:      testfake.NewTxManager(),
+		Actions:  a.sync.Actions(),
+		Alerts:   e.store.Alerts(),
+		Events:   a.world,
+		Links:    a.world,
+		Linker:   a.world,
+		CIs:      a.sync.CIIndex(),
+		Scopes:   e.scopes,
+		Dir:      e.org,
+		Catalog:  a.world,
+		Desk:     a.world,
+		Flows:    a.world,
+		CMDB:     a.world,
+		Summary:  a.world,
+		Logger:   quietLog(),
+		Settings: c,
+	})
 	if err != nil {
 		t.Fatalf("NewActionUsecase() error = %v", err)
 	}
@@ -260,7 +276,7 @@ func newActionEnv(t *testing.T, c *conf.Monitor) *actionEnv {
 
 func (a *actionEnv) run(want int) {
 	a.t.Helper()
-	n, err := a.uc.Run(context.Background())
+	n, err := a.uc.RunAnyLane(context.Background())
 	if err != nil || n != want {
 		a.t.Fatalf("Run() = %d, %v; want %d", n, err, want)
 	}
@@ -403,12 +419,27 @@ func TestAction_TicketLosesTheLinkRaceToAManualTicket(t *testing.T) {
 	a.seed("ac-1", mc.ActionTicket, mc.ActionPayload{TemplateID: tplOK, AgentUserID: uAlice})
 	// 外部调用之后、落账之前，有人手动转了工单。
 	hooked := &linkRace{actionWorld: a.world}
-	uc, err := biz.NewActionUsecase(biz.NewActionDeps(testfake.NewTxManager(), a.sync.Actions(), a.env.store.Alerts(), a.world, a.world, hooked,
-		a.sync.CIIndex(), a.env.scopes, a.env.org, a.world, a.world, a.world, a.world, a.world, quietLog(), nil))
+	uc, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:     testfake.NewTxManager(),
+		Actions: a.sync.Actions(),
+		Alerts:  a.env.store.Alerts(),
+		Events:  a.world,
+		Links:   a.world,
+		Linker:  hooked,
+		CIs:     a.sync.CIIndex(),
+		Scopes:  a.env.scopes,
+		Dir:     a.env.org,
+		Catalog: a.world,
+		Desk:    a.world,
+		Flows:   a.world,
+		CMDB:    a.world,
+		Summary: a.world,
+		Logger:  quietLog(),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := uc.Run(context.Background()); err != nil || n != 1 {
+	if n, err := uc.RunAnyLane(context.Background()); err != nil || n != 1 {
 		t.Fatalf("Run() = %d, %v", n, err)
 	}
 	row := a.status("ac-1")
@@ -432,12 +463,27 @@ func TestAction_FenceLostRollsBackAndLeavesTheRowAlone(t *testing.T) {
 	a := newActionEnv(t, nil)
 	a.seed("ac-1", mc.ActionAISummary, mc.ActionPayload{})
 	stolen := &stealingActions{ActionRepo: a.sync.Actions(), store: a.sync}
-	uc, err := biz.NewActionUsecase(biz.NewActionDeps(testfake.NewTxManager(), stolen, a.env.store.Alerts(), a.world, a.world, a.world,
-		a.sync.CIIndex(), a.env.scopes, a.env.org, a.world, a.world, a.world, a.world, a.world, quietLog(), nil))
+	uc, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:     testfake.NewTxManager(),
+		Actions: stolen,
+		Alerts:  a.env.store.Alerts(),
+		Events:  a.world,
+		Links:   a.world,
+		Linker:  a.world,
+		CIs:     a.sync.CIIndex(),
+		Scopes:  a.env.scopes,
+		Dir:     a.env.org,
+		Catalog: a.world,
+		Desk:    a.world,
+		Flows:   a.world,
+		CMDB:    a.world,
+		Summary: a.world,
+		Logger:  quietLog(),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := uc.Run(context.Background()); err != nil || n != 1 {
+	if n, err := uc.RunAnyLane(context.Background()); err != nil || n != 1 {
 		t.Fatalf("Run() = %d, %v", n, err)
 	}
 	// 另一个实例已重新领取（尝试次数变了）：本实例既不终结它，也不给它记失败。
@@ -452,8 +498,8 @@ type stealingActions struct {
 	store *testfake.MonitorSyncStore
 }
 
-func (s *stealingActions) Claim(ctx context.Context, limit int, lease time.Duration) ([]*biz.AlertAction, error) {
-	items, err := s.ActionRepo.Claim(ctx, limit, lease)
+func (s *stealingActions) Claim(ctx context.Context, slow bool, limit int, lease time.Duration) ([]*biz.AlertAction, error) {
+	items, err := s.ActionRepo.Claim(ctx, slow, limit, lease)
 	for _, it := range items {
 		s.store.SetAction(it.ID, func(r *testfake.MonitorActionRow) { r.Attempts++ })
 	}
@@ -714,7 +760,7 @@ func TestAction_AlertGoneUnknownKindAndBatchBound(t *testing.T) {
 	for i := range 25 {
 		a.sync.SeedAction("ac-b"+string(rune('a'+i)), "al-missing", mc.ActionAISummary, mc.ActionPayload{})
 	}
-	if n, err := a.uc.Run(context.Background()); err != nil || n != 10 {
+	if n, err := a.uc.RunAnyLane(context.Background()); err != nil || n != 10 {
 		t.Fatalf("Run() = %d, %v; want a bounded batch of 10", n, err)
 	}
 }
@@ -726,13 +772,29 @@ func TestAction_LeaseRenewedBeforeEachActionAndLostLeaseSkips(t *testing.T) {
 	a.seed("ac-2", mc.ActionAISummary, mc.ActionPayload{})
 	a.seed("ac-3", mc.ActionAISummary, mc.ActionPayload{})
 	renews := &renewSpy{ActionRepo: a.sync.Actions(), store: a.sync, steal: "ac-2"}
-	uc, err := biz.NewActionUsecase(biz.NewActionDeps(testfake.NewTxManager(), renews, a.env.store.Alerts(), a.world, a.world, a.world,
-		a.sync.CIIndex(), a.env.scopes, a.env.org, a.world, a.world, a.world, a.world, a.world, quietLog(), nil))
+	uc, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:     testfake.NewTxManager(),
+		Actions: renews,
+		Alerts:  a.env.store.Alerts(),
+		Events:  a.world,
+		Links:   a.world,
+		Linker:  a.world,
+		CIs:     a.sync.CIIndex(),
+		Scopes:  a.env.scopes,
+		Dir:     a.env.org,
+		Catalog: a.world,
+		Desk:    a.world,
+		Flows:   a.world,
+		CMDB:    a.world,
+		Summary: a.world,
+		Logger:  quietLog(),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	uc.SetNow(func() time.Time { return a.now })
-	if n, err := uc.Run(context.Background()); err != nil || n != 3 {
+	// 被领走的那条不算处置：返回 2。
+	if n, err := uc.RunAnyLane(context.Background()); err != nil || n != 2 {
 		t.Fatalf("Run() = %d, %v", n, err)
 	}
 	// 第一个不续租（刚领取），后两个各续一次。
@@ -804,8 +866,48 @@ func TestNewActionUsecase_RejectsBadSiteURL(t *testing.T) {
 	e := newEnv(t)
 	w := &actionWorld{store: e.store}
 	s := testfake.NewMonitorSyncStore()
-	if _, err := biz.NewActionUsecase(biz.NewActionDeps(testfake.NewTxManager(), s.Actions(), e.store.Alerts(), w, w, w, s.CIIndex(), e.scopes,
-		e.org, w, w, w, w, w, quietLog(), &conf.Monitor{SiteUrl: "ftp://x"})); err == nil {
+	if _, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:      testfake.NewTxManager(),
+		Actions:  s.Actions(),
+		Alerts:   e.store.Alerts(),
+		Events:   w,
+		Links:    w,
+		Linker:   w,
+		CIs:      s.CIIndex(),
+		Scopes:   e.scopes,
+		Dir:      e.org,
+		Catalog:  w,
+		Desk:     w,
+		Flows:    w,
+		CMDB:     w,
+		Summary:  w,
+		Logger:   quietLog(),
+		Settings: &conf.Monitor{SiteUrl: "ftp://x"},
+	}); err == nil {
 		t.Fatal("a bad site url must fail at construction")
+	}
+}
+
+// 快慢两条车道：建单 / 发起流程与 AI 摘要各领各的。告警风暴里一长串 AI 摘要（一次最长 120 秒）不会挡住
+// 排在它们后面的建单。
+func TestAction_LanesKeepSummariesFromBlockingTickets(t *testing.T) {
+	a := newActionEnv(t, nil)
+	for i := range 5 {
+		a.seed("ai-"+string(rune('a'+i)), mc.ActionAISummary, mc.ActionPayload{})
+	}
+	a.seed("wf-1", mc.ActionWorkflow, mc.ActionPayload{DefinitionKey: flowHeal, AgentUserID: uBob})
+	// 快车道：只做了发起流程，一条摘要都没有碰。
+	if n, err := a.uc.Run(context.Background()); err != nil || n != 1 {
+		t.Fatalf("Run() = %d, %v; want only the workflow action", n, err)
+	}
+	if len(a.world.starts) != 1 || len(a.world.prompts) != 0 {
+		t.Fatalf("fast lane: workflows started = %d, summaries = %d; want 1 and 0", len(a.world.starts), len(a.world.prompts))
+	}
+	// 慢车道：只做摘要。
+	if n, err := a.uc.RunSlow(context.Background()); err != nil || n != 5 {
+		t.Fatalf("RunSlow() = %d, %v; want the five summaries", n, err)
+	}
+	if len(a.world.starts) != 1 || len(a.world.prompts) != 5 {
+		t.Fatalf("slow lane: workflows started = %d, summaries = %d; want 1 and 5", len(a.world.starts), len(a.world.prompts))
 	}
 }

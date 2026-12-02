@@ -78,8 +78,9 @@ func (s *PluginSender) Send(ctx context.Context, ch *biz.Channel, msg biz.Render
 			reason = "plugin reported a failure without a reason"
 		}
 		return biz.SendResult{
-			Retryable:  resp.Retryable,
-			RetryAfter: time.Duration(max(resp.RetryAfterMS, 0)) * time.Millisecond,
+			Retryable: resp.Retryable,
+			// 插件给的重试间隔夹在 [0, 一天]：负数与大到溢出的值都不往下传（发送器另按自己的退避上限封顶）。
+			RetryAfter: time.Duration(min(max(resp.RetryAfterMS, 0), 24*60*60*1000)) * time.Millisecond,
 		}, fmt.Errorf("plugin %s: %s", name, reason)
 	}
 	return biz.SendResult{ProviderMsgID: resp.ProviderMsgID}, nil

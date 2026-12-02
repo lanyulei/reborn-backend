@@ -358,8 +358,8 @@ message Template {
 
 // CompleteAction 流程通过后的自动动作：流程以「已完成」结束后由后台执行，结果以系统评论写在工单上。
 message CompleteAction {
-  // kind 动作类型：bind_role = 给人绑定平台角色；空 = 没有动作。
-  string kind = 1 [(buf.validate.field).string = { in: ["", "bind_role"] }];
+  // kind 动作类型（ListFieldSources.action_kinds 之一；bind_role = 给人绑定平台角色）；空 = 没有动作。
+  string kind = 1 [(buf.validate.field).string = { pattern: "^([a-z][a-z0-9_]{0,31})?$" }];
   // role_field 绑定角色：取哪个表单字段里选的角色（须是数据来源为角色的平台数据字段）。
   string role_field = 2 [(buf.validate.field).string = { pattern: "^([a-zA-Z][a-zA-Z0-9_]{0,31})?$" }];
   // user_field 绑定角色：给哪个表单字段里选的人绑定（须是人员字段）；空 = 给提单人。
@@ -868,6 +868,8 @@ message ListFieldSourcesResponse {
   repeated FieldOption models = 2;
   // roles 可供角色字段限定的角色（value = 角色 ID，description = 角色标识）。
   repeated FieldOption roles = 3;
+  // action_kinds 可配置的「流程通过后的自动动作」类型（已登记的处理器；bind_role = 绑定角色）。
+  repeated string action_kinds = 4;
 }
 
 // ListFieldOptionsRequest 查询表单字段的候选项请求。template_id 与 ticket_id 给其一。

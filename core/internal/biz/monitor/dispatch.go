@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/workq"
+
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
@@ -100,20 +102,40 @@ type DispatchUsecase struct {
 	cis         CIIndexReader
 }
 
+// DispatchDeps 通知派发用例的依赖。
+type DispatchDeps struct {
+	Txm     TxManager
+	Outbox  OutboxRepo
+	Writer  DispatchWriter
+	Alerts  AlertReader
+	Rules   RuleReader
+	Subs    SubscriptionReader
+	Scopes  *ScopeUsecase
+	Dir     Directory
+	Leaders DeptLeaders
+	Duty    Duty
+	Events  EventWriter
+	Logger  *slog.Logger
+	Conf    *conf.Monitor
+	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
+	Ext DispatchExt
+}
+
 // NewDispatchUsecase new a DispatchUsecase.
-func NewDispatchUsecase(txm TxManager, outbox OutboxRepo, writer DispatchWriter, alerts AlertReader, rules RuleReader,
-	subs SubscriptionReader, scopes *ScopeUsecase, dir Directory, leaders DeptLeaders, duty Duty, events EventWriter, logger *slog.Logger,
-	c *conf.Monitor,
-) (*DispatchUsecase, error) {
-	siteURL, err := normalizeSiteURL(c.GetSiteUrl())
+func NewDispatchUsecase(d DispatchDeps) (*DispatchUsecase, error) {
+	siteURL, err := normalizeSiteURL(d.Conf.GetSiteUrl())
 	if err != nil {
 		return nil, err
 	}
-	return &DispatchUsecase{
-		txm: txm, outbox: outbox, writer: writer, alerts: alerts, rules: rules,
-		matcher: NewSubscriptionMatcher(subs, scopes, logger), resolver: NewRecipientResolver(dir, leaders, duty, nil, nil),
-		events: events, log: logger, now: time.Now, siteURL: siteURL,
-	}, nil
+	uc := &DispatchUsecase{
+		txm: d.Txm, outbox: d.Outbox, writer: d.Writer, alerts: d.Alerts, rules: d.Rules,
+		matcher: NewSubscriptionMatcher(d.Subs, d.Scopes, d.Logger), resolver: NewRecipientResolver(d.Dir, d.Leaders, d.Duty, nil, nil),
+		events: d.Events, log: d.Logger, now: time.Now, siteURL: siteURL,
+	}
+	if d.Ext != (DispatchExt{}) {
+		uc.WithP2(d.Ext)
+	}
+	return uc, nil
 }
 
 // normalizeSiteURL 校验并规整 monitor.site_url：空串原样返回；否则须是不带 query / fragment / 凭据的
@@ -130,95 +152,33 @@ func normalizeSiteURL(raw string) (string, error) {
 	return strings.TrimRight(raw, "/"), nil
 }
 
-// errOutboxEmpty 没有可领取的发件箱行（内部控制流）。
-var errOutboxEmpty = errors.New("monitor: notify outbox is empty")
-
 // Run 处理一批发件箱行，返回处理（派发或丢弃）的行数。单行失败不影响其余行；失败的行本轮不再重试。
 //
-// 返回的 error 只代表系统性失败——领取不了、失败记不了账、或连续 maxConsecutiveFailures 行都失败
-// （多半是某个依赖整体不可用）。后台循环收到 error 会退避，所以单独一行的失败（它自己有按行的退避）
-// 只记日志、不作为 error 返回：否则一条坏行会让整个循环变慢，拖累其他告警的通知。
+// 逐行事务的骨架是 kit/workq.Drain：领取与处理一起提交，处理失败整行回滚后另记一次失败。返回的 error 只代表
+// 系统性失败——领取不了、失败记不了账、或连续 maxConsecutiveFailures 行都失败（多半是某个依赖整体不可用）。
+// 后台循环收到 error 会退避，所以单独一行的失败（它自己有按行的退避）只记日志、不作为 error 返回：否则一条
+// 坏行会让整个循环变慢，拖累其他告警的通知。
 func (uc *DispatchUsecase) Run(ctx context.Context) (int, error) {
 	rs := &matchState{}
-	return drain(ctx, uc.txm, "monitor notify dispatch", rowHandler[OutboxItem]{
-		claim:   uc.outbox.ClaimTx,
-		id:      func(item *OutboxItem) string { return item.ID },
-		process: func(ctx context.Context, tx txrun.Tx, item *OutboxItem) error { return uc.process(ctx, tx, item, rs) },
-		fail:    uc.fail,
+	return workq.Drain(ctx, uc.txm.WithinTx, dispatchDrain("monitor notify dispatch"), workq.RowHandler[OutboxItem, txrun.Tx]{
+		Claim:   uc.outbox.ClaimTx,
+		ID:      func(item *OutboxItem) string { return item.ID },
+		Process: func(ctx context.Context, tx txrun.Tx, item *OutboxItem) error { return uc.process(ctx, tx, item, rs) },
+		Fail:    uc.fail,
 	})
 }
 
-// rowHandler 逐行事务处理一张发件箱表所需的四个动作。
-type rowHandler[T any] struct {
-	// claim 在事务内行锁领取一行（exclude 为本轮已失败的行）；没有可领取的返回 nil。
-	claim func(ctx context.Context, tx txrun.Tx, exclude []string) (*T, error)
-	id    func(row *T) string
-	// process 在同一事务内处理这一行；返回 nil 表示该行已终结。
-	process func(ctx context.Context, tx txrun.Tx, row *T) error
-	// fail 事务回滚后独立记一次失败；只有记账本身失败才返回 error。
-	fail func(ctx context.Context, row *T, cause error) error
-}
-
-// drain 逐行事务处理一批（至多 dispatchBatch 行）：通知发件箱与自监控事件发件箱共用。每行一个事务
-// ——领取与处理一起提交，处理失败整行回滚后另记一次失败、本轮不再碰它；连续 maxConsecutiveFailures 行
-// 失败即收手并返回 error。
-func drain[T any](ctx context.Context, txm TxManager, what string, h rowHandler[T]) (int, error) {
-	var failed []string
-	var last error
-	done, streak := 0, 0
-	for done+len(failed) < dispatchBatch && streak < maxConsecutiveFailures {
-		var row *T
-		err := txm.WithinTx(ctx, func(tx txrun.Tx) error {
-			var err error
-			if row, err = h.claim(ctx, tx, failed); err != nil {
-				return err
-			}
-			if row == nil {
-				return errOutboxEmpty
-			}
-			return h.process(ctx, tx, row)
-		})
-		switch {
-		case errors.Is(err, errOutboxEmpty):
-			return done, nil
-		case err == nil:
-			done++
-			streak = 0
-		case row == nil || ctx.Err() != nil:
-			// 领取本身失败（数据库不可用）或正在停机：不记失败次数，留给下一轮。
-			return done, err
-		default:
-			failed = append(failed, h.id(row))
-			streak++
-			last = err
-			if err := h.fail(ctx, row, err); err != nil {
-				return done, err
-			}
-		}
-	}
-	if streak >= maxConsecutiveFailures {
-		return done, fmt.Errorf("%s: %d consecutive rows failed, last: %w", what, streak, last)
-	}
-	return done, nil
+// dispatchDrain 通知发件箱与自监控事件发件箱共用的一轮边界。
+func dispatchDrain(name string) workq.DrainOptions {
+	return workq.DrainOptions{Name: name, Batch: dispatchBatch, MaxConsecutiveFailures: maxConsecutiveFailures}
 }
 
 // fail 事务已回滚后，独立记一次失败并留日志。记账用不受取消影响的 ctx：停机中途失败的行也要留下次数。
 // 只有记账本身失败才返回 error。
 func (uc *DispatchUsecase) fail(ctx context.Context, item *OutboxItem, cause error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	dropped, err := uc.outbox.Fail(ctx, item.ID, truncate(cause.Error(), 500))
-	if err != nil {
-		return fmt.Errorf("dispatch outbox %s: %w (record failure: %w)", item.ID, cause, err)
-	}
-	if dropped {
-		uc.log.ErrorContext(ctx, "monitor notify outbox row dropped after too many failures",
-			"outbox_id", item.ID, "alert_id", item.AlertID, "kind", item.Kind, "seq", item.Seq, "attempts", mc.OutboxMaxAttempts, "error", cause)
-		return nil
-	}
-	uc.log.WarnContext(ctx, "monitor notify outbox row failed, will retry after backoff",
-		"outbox_id", item.ID, "alert_id", item.AlertID, "kind", item.Kind, "seq", item.Seq, "attempts", item.Attempts+1, "error", cause)
-	return nil
+	return workq.RecordFailure(ctx, uc.log, "monitor notify outbox row",
+		[]any{"outbox_id", item.ID, "alert_id", item.AlertID, "kind", item.Kind, "seq", item.Seq, "attempts", item.Attempts + 1},
+		cause, func(ctx context.Context, reason string) (bool, error) { return uc.outbox.Fail(ctx, item.ID, reason) })
 }
 
 // process 在事务内派发一行。返回 nil 表示该行已终结（已派发或已丢弃）。
@@ -263,7 +223,7 @@ func (uc *DispatchUsecase) process(ctx context.Context, tx txrun.Tx, item *Outbo
 	if item.Kind == mc.NotifyKindRepeat && alert.Status != mc.AlertFiring {
 		return drop(dropStaleRepeat)
 	}
-	rule, err := uc.rules.Get(ctx, alert.RuleID)
+	rule, err := rs.rule(ctx, uc.rules, alert.RuleID)
 	if isNotFound(err) {
 		return drop(dropRuleDeleted)
 	}

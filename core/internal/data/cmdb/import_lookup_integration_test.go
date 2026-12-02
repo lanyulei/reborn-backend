@@ -6,12 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
@@ -75,10 +76,7 @@ const (
 // newRecordingCmdbData 带语句记录的连接池（连接串不落日志、不进错误信息）。
 func newRecordingCmdbData(tb testing.TB) (*basedata.Data, *stmtRecorder) {
 	tb.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		tb.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
+	dsn := dbtest.DSN(tb)
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		tb.Fatalf("parse TEST_DATABASE_SOURCE failed (%T)", err)
@@ -248,8 +246,15 @@ func newImportFX(t *testing.T) *importFX {
 // usecase 组装导入用例；ciRepo 可换成隐藏了批量能力的包装。
 func (f *importFX) usecase(ciRepo biz.CIRepo) *biz.CIUsecase {
 	fieldRepo := NewFieldRepo(f.d)
-	return biz.NewCIUsecase(NewModelRepo(f.d), fieldRepo, NewRelationTypeRepo(f.d), ciRepo, NewRelationRepo(f.d), NewHistoryRepo(f.d),
-		biz.NewRelationUsecase(NewRelationTypeRepo(f.d), ciRepo, NewRelationRepo(f.d), fieldRepo), nil)
+	return biz.NewCIUsecase(biz.CIDeps{
+		Models:     NewModelRepo(f.d),
+		Fields:     fieldRepo,
+		RelTypes:   NewRelationTypeRepo(f.d),
+		Cis:        ciRepo,
+		Relations:  NewRelationRepo(f.d),
+		History:    NewHistoryRepo(f.d),
+		RelationUC: biz.NewRelationUsecase(NewRelationTypeRepo(f.d), ciRepo, NewRelationRepo(f.d), fieldRepo),
+	})
 }
 
 // importFXActor 导入的操作者（资源的 create_user / update_user 是 uuid 列）。

@@ -8,6 +8,7 @@ package main
 
 import (
 	"github.com/go-kratos/kratos/v3"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/monitor/internal/biz"
 	"github.com/lanyulei/reborn/backend/monitor/internal/conf"
 	"github.com/lanyulei/reborn/backend/monitor/internal/data"
@@ -24,7 +25,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, notify *conf.Notify, appVersion server.AppVersion, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, notify *conf.Notify, appVersion server.AppVersion, bus *kitconf.Bus, logger *slog.Logger) (*kratos.App, func(), error) {
 	roles, err := server.NewRoles(engine)
 	if err != nil {
 		return nil, nil, err
@@ -56,23 +57,45 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	plannerRepo := data.NewPlannerRepo(dataData)
 	plannerUsecase := biz.NewPlannerUsecase(plannerRepo, configCache, metrics, logger)
 	taskRepo := data.NewTaskRepo(dataData)
-	roundRepo := data.NewRoundRepo(dataData)
+	natsbusBus, cleanup4, err := data.NewBus(bus, logger)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	actionWaker := data.NewActionWaker(natsbusBus, logger)
+	roundRepo := data.NewRoundRepo(dataData, actionWaker)
 	evaluatorUsecase := biz.NewEvaluatorUsecase(taskRepo, configRepo, roundRepo, configCache, inhibitCache, instanceStats, metrics, logger)
 	maintenanceRepo := data.NewMaintenanceRepo(dataData)
 	maintenanceUsecase := biz.NewMaintenanceUsecase(maintenanceRepo, maintenanceRepo, logger)
-	commandRepo := data.NewCommandRepo(dataData)
+	commandRepo := data.NewCommandRepo(dataData, actionWaker)
 	commandUsecase := biz.NewCommandUsecase(commandRepo, commandRepo, metrics, logger)
 	recordRepo := data.NewRecordRepo(dataData)
 	recordUsecase := biz.NewRecordUsecase(recordRepo, configCache, instanceStats, metrics, logger)
 	selfmonRepo := data.NewSelfmonRepo(dataData)
 	watchUsecase := biz.NewWatchUsecase(selfmonRepo, metrics, logger)
-	heartbeatUsecase, cleanup4 := biz.NewHeartbeatUsecase(selfmonRepo, instanceInfo, instanceStats, logger)
+	heartbeatUsecase, cleanup5 := biz.NewHeartbeatUsecase(selfmonRepo, instanceInfo, instanceStats, logger)
 	usecases := worker.NewUsecases(configCache, inhibitCache, instanceStats, plannerUsecase, evaluatorUsecase, maintenanceUsecase, commandUsecase, recordUsecase, watchUsecase, heartbeatUsecase)
 	locker := data.NewLocker(dataData)
-	set := worker.NewSet(engine, instanceInfo, usecases, locker, metrics, logger)
+	store := data.NewEngineEventOutbox(dataData)
+	busRelay := worker.BusRelay{
+		Bus:    natsbusBus,
+		Outbox: store,
+	}
+	set, err := worker.NewSet(engine, instanceInfo, usecases, locker, busRelay, metrics, logger)
+	if err != nil {
+		cleanup5()
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
 	v := server.NewServers(roles, logger, httpServer, set)
 	app := newApp(logger, v)
 	return app, func() {
+		cleanup5()
 		cleanup4()
 		cleanup3()
 		cleanup2()

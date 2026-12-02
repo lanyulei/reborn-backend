@@ -6,40 +6,31 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/conf"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // newIntegrationData 真实连接池；未配置 TEST_DATABASE_SOURCE 时跳过；库名须含 "test"（会 TRUNCATE cmdb 表）。
 func newIntegrationData(t *testing.T) *Data {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
 	}
 	t.Cleanup(cleanup)
 	ctx := context.Background()
+	// 迁移预置的内置模型在用例结束时放回去：core 的 CMDB 用例依赖它们。
+	dbtest.Keep(t, d.Pool, "cmdb_model_group", "cmdb_model", "cmdb_model_field", "cmdb_model_unique_rule", "cmdb_relation_type", "cmdb_model_view")
 	if _, err := d.Pool.Exec(ctx, `TRUNCATE TABLE cmdb_sync_conflict_stat, cmdb_sync_conflict, cmdb_sync_staging, cmdb_sync_run, cmdb_sync_task, cmdb_sync_source, cmdb_relation, cmdb_ci_history, cmdb_ci,
 		cmdb_ci_unique, cmdb_model_unique_rule, cmdb_model_field, cmdb_relation_type, cmdb_model_view, cmdb_role_scope, cmdb_model CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
@@ -613,6 +604,25 @@ func TestIntegration_ClaimScope(t *testing.T) {
 	}
 	if got, err := tasks.Claim(ctx, "no-plugin", time.Minute, withoutPlugin); err != nil || got == nil || got.ID != fresh {
 		t.Fatalf("after the grace period: %+v, %v", got, err)
+	}
+
+	// 有做得了的实例、只是在忙（它那个提供方的任务正在跑）：排队超过等待期的同提供方任务留给它，
+	// 做不了的实例不领（领了只会判失败）。那个任务跑完之后，仍没人领的才放开。
+	busySource, queuedSource := source("busy_plugin"), source("busy_plugin")
+	running := task(busySource, "10 minutes")
+	queued := task(queuedSource, "5 minutes")
+	busyScope := biz.ClaimScope{Providers: []string{"busy_plugin"}, Grace: 2 * time.Minute}
+	if got, err := tasks.Claim(ctx, "has-busy-plugin", time.Hour, busyScope); err != nil || got == nil || got.ID != running {
+		t.Fatalf("the capable instance claimed %+v, %v; want its first task", got, err)
+	}
+	if got, err := tasks.Claim(ctx, "no-plugin", time.Minute, withoutPlugin); err != nil || got != nil {
+		t.Fatalf("a task queued behind a busy capable instance was claimed by an instance that cannot run it: %+v, %v", got, err)
+	}
+	if _, err := d.Pool.Exec(ctx, `UPDATE cmdb_sync_task SET status = 'succeeded', finish_time = now() WHERE id = $1`, running); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tasks.Claim(ctx, "no-plugin", time.Minute, withoutPlugin); err != nil || got == nil || got.ID != queued {
+		t.Fatalf("once nothing of that provider is running the queued task is up for grabs: %+v, %v", got, err)
 	}
 
 	// 等待期为 0：不挑。采集源行已经不在的任务也不挑（领回来如实判失败）。

@@ -4,10 +4,10 @@ package data
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -15,25 +15,13 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // newIntegrationAgentData 连接 TEST_DATABASE_SOURCE（库名须含 test）并清空 agent 表。
 // 接收 testing.TB：集成基准（bench_integration_test.go）复用同一份护栏与清库。
 func newIntegrationAgentData(t testing.TB) *basedata.Data {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := basedata.NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
@@ -305,5 +293,31 @@ func TestRunAndBudgetRepo(t *testing.T) {
 	purged, err := runs.PurgeBefore(ctx, time.Now().Add(time.Minute), 10)
 	if err != nil || purged != 1 {
 		t.Fatalf("PurgeBefore: %v %v", purged, err)
+	}
+}
+
+// 某人在途的干跑数：只数他自己发起、仍在排队 / 进行中的干跑。
+func TestTaskRepo_CountActiveDryRuns(t *testing.T) {
+	d := newIntegrationAgentData(t)
+	ctx := context.Background()
+	repo := NewTaskRepo(d)
+	now := time.Now()
+	alice, bob := mustID(t), mustID(t)
+	task := func(requester string, dry bool) *biz.Task {
+		return &biz.Task{
+			ID: mustID(t), Kind: biz.KindDiagnose, Source: biz.SourceDryRun, DryRun: dry, IncidentID: mustID(t), IncidentNumber: "INC-1", IncidentTitle: "t",
+			Severity: 2, Reason: biz.ReasonDryRun, Status: biz.TaskQueued, NextTime: now, RequesterID: requester, QueuedTime: now, UpdateTime: now,
+		}
+	}
+	for _, tk := range []*biz.Task{task(alice, true), task(alice, true), task(alice, false), task(bob, true)} {
+		if err := repo.Create(ctx, tk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := repo.CountActiveDryRuns(ctx, alice); err != nil || n != 2 {
+		t.Fatalf("CountActiveDryRuns(alice) = %d, %v; want 2", n, err)
+	}
+	if n, err := repo.CountActiveDryRuns(ctx, bob); err != nil || n != 1 {
+		t.Fatalf("CountActiveDryRuns(bob) = %d, %v; want 1", n, err)
 	}
 }

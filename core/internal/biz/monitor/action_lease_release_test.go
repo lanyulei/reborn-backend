@@ -53,8 +53,23 @@ func (s *leaseSpy) Retry(ctx context.Context, a *biz.AlertAction, backoff time.D
 // withActions 以给定的动作仓储另建用例（其余依赖不变）。
 func (a *actionEnv) withActions(repo biz.ActionRepo, linker biz.AlertLinkWriter, summary biz.Summarizer) *biz.ActionUsecase {
 	a.t.Helper()
-	uc, err := biz.NewActionUsecase(biz.NewActionDeps(testfake.NewTxManager(), repo, a.env.store.Alerts(), a.world, a.world, linker,
-		a.sync.CIIndex(), a.env.scopes, a.env.org, a.world, a.world, a.world, a.world, summary, quietLog(), nil))
+	uc, err := biz.NewActionUsecase(biz.ActionDeps{
+		Txm:     testfake.NewTxManager(),
+		Actions: repo,
+		Alerts:  a.env.store.Alerts(),
+		Events:  a.world,
+		Links:   a.world,
+		Linker:  linker,
+		CIs:     a.sync.CIIndex(),
+		Scopes:  a.env.scopes,
+		Dir:     a.env.org,
+		Catalog: a.world,
+		Desk:    a.world,
+		Flows:   a.world,
+		CMDB:    a.world,
+		Summary: summary,
+		Logger:  quietLog(),
+	})
 	if err != nil {
 		a.t.Fatalf("NewActionUsecase() error = %v", err)
 	}
@@ -79,7 +94,7 @@ func TestAction_RunRenewErrorStopsTheBatchAndReleasesLeases(t *testing.T) {
 	spy := &leaseSpy{ActionRepo: a.sync.Actions(), renewErr: map[string]error{"ac-2": errBoom}}
 	uc := a.withActions(spy, a.world, a.world)
 
-	n, err := uc.Run(context.Background())
+	n, err := uc.RunAnyLane(context.Background())
 	if err == nil || n != 1 {
 		t.Fatalf("Run() = %d, %v; want 1 recorded and the renew error returned", n, err)
 	}
@@ -101,7 +116,7 @@ func TestAction_RunRenewErrorStopsTheBatchAndReleasesLeases(t *testing.T) {
 
 	// 下一轮（数据库恢复）：两条立刻被重领并执行，不必等领取时推后的租约到期。
 	delete(spy.renewErr, "ac-2")
-	if n, err := uc.Run(context.Background()); err != nil || n != 2 {
+	if n, err := uc.RunAnyLane(context.Background()); err != nil || n != 2 {
 		t.Fatalf("Run() after recovery = %d, %v; want 2", n, err)
 	}
 	for _, id := range []string{"ac-2", "ac-3"} {
@@ -132,7 +147,7 @@ func TestAction_RunShutdownReleasesUnfinishedLeases(t *testing.T) {
 	defer cancel()
 	uc := a.withActions(a.sync.Actions(), a.world, stoppingSummarizer{actionWorld: a.world, cancel: cancel})
 
-	n, err := uc.Run(ctx)
+	n, err := uc.RunAnyLane(ctx)
 	if err == nil || n != 0 {
 		t.Fatalf("Run() = %d, %v; want nothing recorded and the shutdown returned", n, err)
 	}
@@ -149,7 +164,7 @@ func TestAction_RunShutdownReleasesUnfinishedLeases(t *testing.T) {
 	}
 
 	a.world.aiBlock = false
-	if n, err := uc.Run(context.Background()); err != nil || n != 3 {
+	if n, err := uc.RunAnyLane(context.Background()); err != nil || n != 3 {
 		t.Fatalf("Run() after restart = %d, %v; want 3", n, err)
 	}
 	for _, id := range []string{"ac-1", "ac-2", "ac-3"} {
@@ -163,12 +178,13 @@ func TestAction_RunRecordingErrorReleasesTheLease(t *testing.T) {
 	a := newActionEnv(t, nil)
 	a.world.appendErr = errors.New("db down") // 落账（追加时间线）失败
 	a.seed("ac-1", mc.ActionWorkflow, mc.ActionPayload{DefinitionKey: flowHeal, AgentUserID: uBob})
-	a.seed("ac-2", mc.ActionAISummary, mc.ActionPayload{})
+	// 同一条车道里排在后面的动作（AI 摘要走另一条车道，不会和它同批）。
+	a.seed("ac-2", mc.ActionWorkflow, mc.ActionPayload{DefinitionKey: flowHeal, AgentUserID: uBob})
 	// 记失败（带退避）也写不进去：这一轮对 ac-1 既没有落账、也没有排期。
 	spy := &leaseSpy{ActionRepo: a.sync.Actions(), recordErr: errors.New("db still down")}
 	uc := a.withActions(spy, a.world, a.world)
 
-	n, err := uc.Run(context.Background())
+	n, err := uc.RunAnyLane(context.Background())
 	if err == nil || n != 0 {
 		t.Fatalf("Run() = %d, %v; want nothing recorded and the error returned", n, err)
 	}
@@ -177,9 +193,7 @@ func TestAction_RunRecordingErrorReleasesTheLease(t *testing.T) {
 	}
 	// 执行了却落不了账的那一条：租约收回后可以立即重做（外部调用以事件 ID 幂等），不必等 5 分钟。
 	a.wantReleased("ac-1", 1)
-	if len(a.world.prompts) != 0 {
-		t.Fatal("the action behind a failing commit must not run in this batch")
-	}
+	// 排在落账失败那一条后面的动作这一批不执行（上面已核对只发起了一次流程），租约同样收回。
 	a.wantReleased("ac-2", 1)
 }
 
@@ -190,7 +204,7 @@ func TestAction_RunReleaseFailureKeepsTheOriginalLease(t *testing.T) {
 	spy := &leaseSpy{ActionRepo: a.sync.Actions(), renewErr: map[string]error{"ac-2": errBoom}, releaseErr: errors.New("db down")}
 	uc := a.withActions(spy, a.world, a.world)
 
-	if n, err := uc.Run(context.Background()); err == nil || n != 1 {
+	if n, err := uc.RunAnyLane(context.Background()); err == nil || n != 1 {
 		t.Fatalf("Run() = %d, %v; want 1 recorded and the renew error returned", n, err)
 	}
 	// 收回租约也失败（数据库仍不可用）：这一行保持领取时推后的租约，到期后照常可以被重领。
@@ -222,8 +236,8 @@ func TestAction_RunShutdownAfterRecordingLeavesTheRecordedRowAlone(t *testing.T)
 	defer cancel()
 	uc := a.withActions(a.sync.Actions(), stoppingLinker{actionWorld: a.world, cancel: cancel}, a.world)
 
-	if n, err := uc.Run(ctx); err == nil || n != 0 {
-		t.Fatalf("Run() = %d, %v; want the shutdown returned", n, err)
+	if n, err := uc.RunAnyLane(ctx); !errors.Is(err, context.Canceled) || n != 1 {
+		t.Fatalf("Run() = %d, %v; want the recorded one counted and the shutdown returned", n, err)
 	}
 	// 已经落账的那一条不受收回租约影响（围栏：仍是待执行且尝试次数未变）；没轮到的那一条被收回。
 	if row := a.status("ac-1"); row.Status != mc.ActionDone || !row.Done || row.Attempts != 1 || row.LastError != "" {

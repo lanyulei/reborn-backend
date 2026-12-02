@@ -311,10 +311,11 @@ func (r *settingRepo) Set(ctx context.Context, values map[string]string, userID 
 }
 
 // Approved implements biz.ChangeRefresher.
-func (r *changeRepo) Approved(ctx context.Context, limit int) ([]biz.ApprovedChange, error) {
+func (r *changeRepo) Approved(ctx context.Context, afterID string, limit int) ([]biz.ApprovedChange, error) {
 	rows, err := r.data.Pool.Query(ctx,
-		"SELECT id::text, requester_id::text FROM k8s_change WHERE status = $1 AND expire_time > now() ORDER BY approve_time, id LIMIT $2",
-		kc.ChangeApproved, limit)
+		`SELECT id::text, requester_id::text FROM k8s_change
+		 WHERE status = $1 AND expire_time > now() AND ($3::uuid IS NULL OR id > $3::uuid) ORDER BY id LIMIT $2`,
+		kc.ChangeApproved, limit, dbx.NilIfEmpty(afterID))
 	if err != nil {
 		return nil, fmt.Errorf("list approved k8s changes: %w", err)
 	}

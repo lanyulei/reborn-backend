@@ -6,7 +6,9 @@ package loop
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -67,7 +69,7 @@ func (l *Loop) Start(ctx context.Context) error {
 	l.log.Info("worker loop started", "loop", l.name, "interval", l.interval)
 	failures := 0
 	for {
-		n, err := l.fn(ctx)
+		n, err := l.run(ctx)
 		if l.rec != nil {
 			l.rec.Record(ctx, l.name, n, err)
 		}
@@ -101,6 +103,18 @@ func (l *Loop) Start(ctx context.Context) error {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// run 执行一次迭代。迭代里的 panic 在这里兜住并转成错误（带调用栈记日志），与普通失败一样进入退避重试：
+// 一条让用例 panic 的数据不应该带着整个进程——以及同进程的全部接口与其它循环——一起退出。
+func (l *Loop) run(ctx context.Context) (n int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			l.log.ErrorContext(ctx, "worker loop iteration panicked", "loop", l.name, "panic", r, "stack", string(debug.Stack()))
+			n, err = 0, fmt.Errorf("loop %s panicked: %v", l.name, r)
+		}
+	}()
+	return l.fn(ctx)
 }
 
 // Stop implements transport.Server：取消并等待在途迭代完成（受 ctx 限时）。

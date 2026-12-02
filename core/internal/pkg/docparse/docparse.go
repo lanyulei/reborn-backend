@@ -445,6 +445,10 @@ func writeDocxTable(b *strings.Builder, tbl *docxTable) {
 	b.WriteString("\n")
 }
 
+// maxDocxXML docx 正文 XML 解压后的上限。整份 XML 要读进内存再解析成段落 / 表格结构，占用是它的好几倍：
+// 此前的 64 MiB 让一个 5 MB 的文件吃掉几百兆内存。16 MiB 的正文 XML 已是上千万字，远超单篇文档的长度上限。
+const maxDocxXML = 16 << 20
+
 // parseDocx 解压 docx，解析 word/document.xml：标题样式转 Markdown 标题，列表段落转列表项，表格按行拼接；
 // 段落与表格按正文里的出现顺序输出。
 func parseDocx(data []byte) (string, error) {
@@ -467,12 +471,12 @@ func parseDocx(data []byte) (string, error) {
 		return "", fmt.Errorf("parse docx: %w", err)
 	}
 	defer func() { _ = rc.Close() }()
-	// 解压炸弹防御：正文 XML 不超过 64 MiB。
-	raw, err := io.ReadAll(io.LimitReader(rc, 64<<20+1))
+	// 解压炸弹防御：正文 XML 不超过 maxDocxXML。
+	raw, err := io.ReadAll(io.LimitReader(rc, maxDocxXML+1))
 	if err != nil {
 		return "", fmt.Errorf("parse docx: %w", err)
 	}
-	if len(raw) > 64<<20 {
+	if len(raw) > maxDocxXML {
 		return "", errors.New("parse docx: document.xml too large")
 	}
 	blocks, err := readDocxBody(raw)

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
 // 平台数据字段（type = ref）：取值是平台里某个对象的标识（多选时是标识列表），提单人从候选项里选。
@@ -290,6 +291,11 @@ func (uc *Usecase) checkRefs(ctx context.Context, userID string, form []FormFiel
 		if src == nil {
 			return nil, detail(ErrFormInvalid, fmt.Sprintf("field %q cannot be filled in: its data source is not available", f.Name))
 		}
+		// 各来源的标识都是 UUID：格式不对的不可能存在，不必（也不能）拿去查库——uuid 列上的非法字面量
+		// 会让查询报错。
+		if slices.ContainsFunc(ids, func(id string) bool { return !idgen.IsUUID(id) }) {
+			return nil, refUnavailable(f)
+		}
 		found, err := src.Resolve(ctx, userID, f, ids)
 		if err != nil {
 			return nil, err
@@ -303,12 +309,17 @@ func (uc *Usecase) checkRefs(ctx context.Context, userID string, form []FormFiel
 		}
 		for _, id := range ids {
 			if _, ok := byID[id]; !ok {
-				return nil, detail(ErrFormInvalid, fmt.Sprintf("field %q: a selected item does not exist or is not available to you", f.Name))
+				return nil, refUnavailable(f)
 			}
 		}
 		check.keys[f.Code], check.items[f.Code] = refFieldKey(f), byID
 	}
 	return check, nil
+}
+
+// refUnavailable 字段里选了不存在、或提单人无权选的对象（两种情况不作区分，不泄露对象是否存在）。
+func refUnavailable(f *FormField) error {
+	return detail(ErrFormInvalid, fmt.Sprintf("field %q: a selected item does not exist or is not available to you", f.Name))
 }
 
 // FieldOptions 平台数据字段的候选项。templateID 与 ticketID 给其一：提单时按模板（须启用）的字段
@@ -365,6 +376,9 @@ func validateRefField(f *FormField) error {
 		if id = strings.ToLower(clean(id)); id != "" && !slices.Contains(items, id) {
 			items = append(items, id)
 		}
+	}
+	if slices.ContainsFunc(items, func(id string) bool { return !idgen.IsUUID(id) }) {
+		return fmt.Errorf("is limited to a role that does not exist")
 	}
 	if len(items) > maxRefLimit {
 		return fmt.Errorf("can be limited to at most %d roles", maxRefLimit)

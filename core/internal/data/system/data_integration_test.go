@@ -4,10 +4,10 @@ package data
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -15,7 +15,6 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 
 	"github.com/go-kratos/kratos/v3/errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // missingID 是不存在于库中的合法 UUID。
@@ -28,15 +27,7 @@ const missingID = "018f3e1a-ffff-7000-8000-000000000000"
 // 接收 testing.TB：集成基准（bench_integration_test.go）复用同一份护栏与清库。
 func newIntegrationData(t testing.TB) *basedata.Data {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	if cfg, err := pgxpool.ParseConfig(dsn); err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	} else if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"（集成测试会 TRUNCATE 业务表，禁止指向开发/生产库；请用 reborn_test）", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := basedata.NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
@@ -47,6 +38,8 @@ func newIntegrationData(t testing.TB) *basedata.Data {
 	defer cancel()
 	// 单条语句同时截断全部系统域表（存在外键依赖，逐表 TRUNCATE 会被拒绝；
 	// system_login_log 无外键但同截断保证测试隔离）。
+	// 预置的内置账号 / 角色 / 权限在用例结束时放回去。
+	dbtest.Keep(t, d.Pool, `"system_user"`, "system_role", "system_permission", "system_user_role", "system_grant")
 	if _, err := d.Pool.Exec(ctx, "TRUNCATE TABLE system_permission, system_grant, system_refresh_token, system_user_role, system_role, system_dept_leader, system_user_dept, system_dept, \"system_user\", system_login_log"); err != nil {
 		t.Fatalf("truncate tables: %v", err)
 	}

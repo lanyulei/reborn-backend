@@ -44,7 +44,9 @@ func TestPluginBundleService_Discoveries(t *testing.T) {
 	signed.Signed, signed.Signature, signed.SignatureVerified = true, bytes.Repeat([]byte{3}, 64), true
 	broken := discovered(t, "broken", "x", "1", "x")
 	broken.Manifest, broken.ManifestError = nil, "manifest file not found"
-	store.SetDiscoveries(signed, broken, discovered(t, "collector-v2", "collector", "2.0.0", "huawei", "ucloud"))
+	v2signed := discovered(t, "collector-v2s", "collector", "2.0.0", "huawei", "ucloud")
+	v2signed.Signed, v2signed.Signature, v2signed.SignatureVerified = true, bytes.Repeat([]byte{4}, 64), true
+	store.SetDiscoveries(signed, broken, discovered(t, "collector-v2", "collector", "2.0.0", "huawei", "ucloud"), v2signed)
 	started := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	store.SetHosts(
 		&biz.Host{InstanceID: "cmdb@a", Group: pluginhost.GroupCMDB, Isolation: "cgroup", SignatureRequired: true, StartTime: started, ReportTime: started.Add(time.Hour)},
@@ -54,7 +56,7 @@ func TestPluginBundleService_Discoveries(t *testing.T) {
 
 	// 登记前：两份可登记的是 NEW，坏的是 INVALID 且不带清单。
 	list, err := svc.ListDiscoveries(ctx, &pluginv1.ListDiscoveriesRequest{})
-	if err != nil || len(list.GetItems()) != 3 {
+	if err != nil || len(list.GetItems()) != 4 {
 		t.Fatalf("ListDiscoveries() = %d items, %v", len(list.GetItems()), err)
 	}
 	bad, v1, v2 := list.GetItems()[0], list.GetItems()[1], list.GetItems()[2]
@@ -108,16 +110,22 @@ func TestPluginBundleService_Discoveries(t *testing.T) {
 		}
 	}
 
-	// 升级：created = false，显式停用被忽略（只在新建时生效）。
+	// 已登记的包带签名：没有签名的升级文件不接受。
 	off := false
-	reg, err = svc.RegisterDiscovery(ctx, &pluginv1.RegisterDiscoveryRequest{
+	if _, err := svc.RegisterDiscovery(ctx, &pluginv1.RegisterDiscoveryRequest{
 		Group: pluginhost.GroupCMDB, FileName: "collector-v2", Sha256: digestOf("collector-v2"), Enabled: &off,
+	}); err == nil || !strings.Contains(err.Error(), "no signature") {
+		t.Fatalf("RegisterDiscovery(unsigned upgrade) error = %v, want it refused", err)
+	}
+	// 升级：created = false，显式停用被忽略（只在新建时生效）。
+	reg, err = svc.RegisterDiscovery(ctx, &pluginv1.RegisterDiscoveryRequest{
+		Group: pluginhost.GroupCMDB, FileName: "collector-v2s", Sha256: digestOf("collector-v2s"), Enabled: &off,
 	})
 	if err != nil || reg.GetCreated() {
 		t.Fatalf("RegisterDiscovery(upgrade) = %+v, %v", reg, err)
 	}
 	if u := reg.GetBundle(); u.GetId() != b.GetId() || u.GetVersion() != "2.0.0" || u.GetRevision() != 2 || !u.GetEnabled() ||
-		len(u.GetSignature()) != 0 || len(u.GetItems()) != 2 || u.GetLimits().GetMemoryMb() != 128 {
+		len(u.GetSignature()) != 64 || len(u.GetItems()) != 2 || u.GetLimits().GetMemoryMb() != 128 {
 		t.Fatalf("RegisterDiscovery(upgrade) bundle = %+v", u)
 	}
 

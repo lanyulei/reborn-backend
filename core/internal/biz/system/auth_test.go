@@ -109,8 +109,16 @@ func newAuthUsecase(t *testing.T) (*AuthUsecase, *userStoreStub, *refreshStoreSt
 	refresh := newRefreshStoreStub()
 	loginLogs := &loginLogStub{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	uc, err := NewAuthUsecase(stub, stub, refresh, refresh, testHasher(t), newDefaultSigner(t),
-		loginLogs, logger)
+	uc, err := NewAuthUsecase(AuthDeps{
+		UserReader:     stub,
+		Roles:          stub,
+		RefreshReader:  refresh,
+		RefreshWriter:  refresh,
+		Hasher:         testHasher(t),
+		Signer:         newDefaultSigner(t),
+		LoginLogWriter: loginLogs,
+		Logger:         logger,
+	})
 	if err != nil {
 		t.Fatalf("NewAuthUsecase() error = %v", err)
 	}

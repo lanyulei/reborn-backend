@@ -41,7 +41,7 @@ func (j jobHosts) check(ctx context.Context, userID string, target jobcontract.T
 	if !scope.AllowsModel(target.ModelCode) {
 		return bizcmdb.Scope{}, bizjob.ErrTargetForbidden
 	}
-	if target.Mode == jobcontract.TargetModeFilter && target.Env != "" && !scope.AllowsEnv(target.Env) {
+	if target.Mode == jobcontract.TargetModeFilter && target.Env != "" && !scope.Allows(target.ModelCode, target.Env) {
 		return bizcmdb.Scope{}, bizjob.ErrTargetForbidden
 	}
 	_, fields, _, err := j.models.GetModel(ctx, target.ModelCode)
@@ -117,6 +117,8 @@ func (j jobHosts) resolveFilter(ctx context.Context, scope bizcmdb.Scope, target
 	filter := bizcmdb.CIFilter{
 		ModelCode: target.ModelCode, Env: target.Env, Tag: target.Tag, Keyword: target.Keyword, NoCount: true,
 	}
+	// 逐角色的授权交给仓储判定（类型与环境须落在同一个角色的范围里）。
+	filter.Grants = scope.GrantFilter()
 	set := bizjob.ResourceSet{Items: make([]bizjob.Resource, 0, 64)}
 	// 与 CMDB 资源列表同一口径（service/cmdb scopeGuard.narrowFilter）：环境受限且未指定环境时按可见环境集合过滤。
 	if !scope.Unrestricted && !scope.EnvUnrestricted && filter.Env == "" {

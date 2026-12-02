@@ -51,11 +51,9 @@ type submission struct {
 }
 
 // approvalReasons 判定一次提交是否需要审批，返回原因（空 = 无需审批）。
-// 预检模式（--check 不做实际变更）不需要审批；快速执行没有预检模式。
-func approvalReasons(policy *Policy, kind int32, templateRequires, check bool, hosts []Host, hits []jc.RiskHit) []string {
-	if check && kind == jc.KindPlaybook {
-		return nil
-	}
+// 预检模式与实际执行同一口径：--check 并不保证只读（剧本里 check_mode: false 的任务、command / shell
+// 之外按自己方式实现预检的模块都会真实执行），所以不能因为是预检就免审批。
+func approvalReasons(policy *Policy, kind int32, templateRequires bool, hosts []Host, hits []jc.RiskHit) []string {
 	var reasons []string
 	if templateRequires {
 		reasons = append(reasons, reasonTemplate)
@@ -323,7 +321,7 @@ func (uc *ExecutionUsecase) adhocPreflight(ctx context.Context, userID string, i
 		pf.RiskHits = matchRisk(rules, riskText)
 		pf.Blocked = slices.ContainsFunc(pf.RiskHits, func(h jc.RiskHit) bool { return h.Action == jc.RiskBlock })
 	}
-	pf.ApprovalReasons = approvalReasons(policy, in.Kind, false, false, set.Hosts, pf.RiskHits)
+	pf.ApprovalReasons = approvalReasons(policy, in.Kind, false, set.Hosts, pf.RiskHits)
 	if pf.ApprovalReady, err = uc.approvalReady(ctx, policy); err != nil {
 		return nil, nil, "", nil, err
 	}
@@ -385,33 +383,23 @@ func (uc *ExecutionUsecase) SubmitAdhoc(ctx context.Context, userID string, in A
 	})
 }
 
-// ApprovalSyncer 审批流程结束时把结果落到执行上。独立于 ExecutionUsecase：它被登记为流程引擎的监听器，
-// 而 ExecutionUsecase 经 Approvals 依赖流程引擎——合在一起会成环。
+// ApprovalSyncer 审批流程结束时把结果落到执行上（流程引擎的监听器在引擎的事务内调用；见组合根的
+// jobApprovalListener）。独立于 ExecutionUsecase：后者经 Approvals 依赖流程用例，合在一起会成环。
 type ApprovalSyncer struct {
-	writer   ExecutionWriter
-	evidence ApprovalEvidenceReader
+	writer ExecutionWriter
 }
 
-// NewApprovalSyncer new an ApprovalSyncer。
-func NewApprovalSyncer(writer ExecutionWriter, evidence ApprovalEvidenceReader) *ApprovalSyncer {
-	return &ApprovalSyncer{writer: writer, evidence: evidence}
+// NewApprovalSyncer new an ApprovalSyncer.
+func NewApprovalSyncer(writer ExecutionWriter) *ApprovalSyncer {
+	return &ApprovalSyncer{writer: writer}
 }
 
-// Resolve 在流程引擎的事务内落审批结果：通过 → 排队中；驳回 / 撤回 / 终止 → 审批未通过。
-// 只动仍是待审批的执行（已被取消的不受影响）。submitter 是执行的提交人（审批流程的发起人）。
-//
-// 「通过」不等于有人审批过：流程里的审批节点可以设置成处理人为空时自动跳过，流程会以通过结束。
-// 所以落批准之前先看审批证据（ApprovalReviewed）：确有审批环节被跳过、又没有任何人点过同意 →
-// 按未通过处理，作业不执行。没有证据来源、证据读不出来时同样不批准。
-func (s *ApprovalSyncer) Resolve(ctx context.Context, tx Tx, businessID string, approved bool, submitter, reason string) error {
-	if approved {
-		reviewed, err := s.reviewed(ctx, tx, businessID, submitter)
-		if err != nil {
-			return err
-		}
-		if !reviewed {
-			approved, reason = false, MsgApprovalUnreviewed
-		}
+// Resolve 落审批结果。approved 为流程是否以「已完成」结束；reviewed 为流程引擎按审批证据给出的结论——
+// 「通过」不等于有人审批过（审批节点解析不出处理人时引擎会自动跳过，流程照样以通过结束），通过而没有人
+// 审批过的按未通过落账、不执行。判定规则在 workflow 域（ApprovalEvidence.Reviewed），与容器平台同一份。
+func (s *ApprovalSyncer) Resolve(ctx context.Context, tx Tx, businessID string, approved, reviewed bool, reason string) error {
+	if approved && !reviewed {
+		approved, reason = false, MsgApprovalUnreviewed
 	}
 	if reason == "" {
 		reason = rejectedReason(approved)
@@ -420,16 +408,4 @@ func (s *ApprovalSyncer) Resolve(ctx context.Context, tx Tx, businessID string, 
 		return fmt.Errorf("resolve job approval: %w", err)
 	}
 	return nil
-}
-
-// reviewed 这一次「通过」能否落为批准（见 ApprovalReviewed）。
-func (s *ApprovalSyncer) reviewed(ctx context.Context, tx Tx, businessID, submitter string) (bool, error) {
-	if s.evidence == nil {
-		return false, nil
-	}
-	ev, err := s.evidence.ApprovalEvidenceTx(ctx, tx, businessID, submitter)
-	if err != nil {
-		return false, fmt.Errorf("read job approval evidence: %w", err)
-	}
-	return ApprovalReviewed(ev), nil
 }

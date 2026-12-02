@@ -856,7 +856,7 @@ type CmdbScopeServiceHTTPServer interface {
 	GetMyScope(context.Context, *GetMyScopeRequest) (*GetMyScopeResponse, error)
 	// ListRoleScopes ListRoleScopes 列出全部角色及其 CMDB 数据范围（未配置 = 不限）。
 	ListRoleScopes(context.Context, *ListRoleScopesRequest) (*ListRoleScopesResponse, error)
-	// SetRoleScope SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限）。
+	// SetRoleScope SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限；remove = 收回，角色不再贡献任何范围）。
 	SetRoleScope(context.Context, *SetRoleScopeRequest) (*SetRoleScopeResponse, error)
 }
 
@@ -932,7 +932,7 @@ type CmdbScopeServiceHTTPClient interface {
 	GetMyScope(ctx context.Context, req *GetMyScopeRequest, opts ...http.CallOption) (rsp *GetMyScopeResponse, err error)
 	// ListRoleScopes ListRoleScopes 列出全部角色及其 CMDB 数据范围（未配置 = 不限）。
 	ListRoleScopes(ctx context.Context, req *ListRoleScopesRequest, opts ...http.CallOption) (rsp *ListRoleScopesResponse, err error)
-	// SetRoleScope SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限）。
+	// SetRoleScope SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限；remove = 收回，角色不再贡献任何范围）。
 	SetRoleScope(ctx context.Context, req *SetRoleScopeRequest, opts ...http.CallOption) (rsp *SetRoleScopeResponse, err error)
 }
 
@@ -978,7 +978,7 @@ func (c *CmdbScopeServiceHTTPClientImpl) ListRoleScopes(ctx context.Context, in 
 	return &out, nil
 }
 
-// SetRoleScope SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限）。
+// SetRoleScope SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限；remove = 收回，角色不再贡献任何范围）。
 func (c *CmdbScopeServiceHTTPClientImpl) SetRoleScope(ctx context.Context, in *SetRoleScopeRequest, opts ...http.CallOption) (*SetRoleScopeResponse, error) {
 	var out SetRoleScopeResponse
 	pattern := "/api/v1/cmdb/scope/role/{role_id}"

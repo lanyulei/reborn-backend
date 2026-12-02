@@ -8,6 +8,8 @@ package main
 import (
 	"log/slog"
 
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
+
 	"github.com/lanyulei/reborn/backend/monitor/internal/biz"
 	"github.com/lanyulei/reborn/backend/monitor/internal/conf"
 	"github.com/lanyulei/reborn/backend/monitor/internal/data"
@@ -19,6 +21,6 @@ import (
 )
 
 // wireApp init kratos application.
-func wireApp(*conf.Server, *conf.Data, *conf.Engine, *conf.Notify, server.AppVersion, *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(*conf.Server, *conf.Data, *conf.Engine, *conf.Notify, server.AppVersion, *kitconf.Bus, *slog.Logger) (*kratos.App, func(), error) {
 	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, worker.ProviderSet, newApp))
 }

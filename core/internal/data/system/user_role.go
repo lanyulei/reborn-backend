@@ -30,6 +30,11 @@ func NewUserRoleRepo(data *basedata.Data) *userRoleRepo {
 // 再批量插入新绑定）；批量插入经 pgx.Batch 单次往返，无逐行 N+1。
 func (r *userRoleRepo) BindUserRoles(ctx context.Context, userID string, roleIDs []string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		// 同一用户的整组替换串行执行：两个替换并发时，后者的 DELETE 等前者提交后删不到任何行、随后的 INSERT
+		// 撞唯一索引回 500；加锁后后到的那个整体覆盖先到的，结果是其中一个完整的集合。
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('system:user-role:' || $1::text, 0))", userID); err != nil {
+			return fmt.Errorf("lock user role bindings: %w", err)
+		}
 		if _, err := tx.Exec(ctx, "DELETE FROM system_user_role WHERE user_id = $1", userID); err != nil {
 			return fmt.Errorf("clear user role bindings: %w", err)
 		}
@@ -41,7 +46,7 @@ func (r *userRoleRepo) BindUserRoles(ctx context.Context, userID string, roleIDs
 					return fmt.Errorf("generate binding id: %w", err)
 				}
 				batch.Queue(
-					"INSERT INTO system_user_role (id, user_id, role_id) VALUES ($1, $2, $3)",
+					"INSERT INTO system_user_role (id, user_id, role_id) VALUES ($1, $2, $3) ON CONFLICT (user_id, role_id) DO NOTHING",
 					id, userID, roleID)
 			}
 			results := tx.SendBatch(ctx, batch)

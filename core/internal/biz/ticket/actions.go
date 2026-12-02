@@ -2,12 +2,15 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
+	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -17,6 +20,10 @@ import (
 // 做法：流程以「已完成」结束的那个事务里只登记一条待执行的动作（ticket_action，每张工单至多一条）；
 // 后台循环领取后在事务之外执行、把结果落回动作并以系统评论写在工单上。这样动作的执行不占流程事务的
 // 连接，执行失败也不影响流程已经给出的结论——工单详情里单独标出动作的状态。
+//
+// 动作能做什么由登记的处理器（ActionHandler）决定：工单域只负责登记、领取、重试、落结果与评论；
+// 每种动作的校验与执行在处理器里。内置的「绑定角色」是第一个处理器（action_bind_role.go），别的业务域
+// 要让工单通过后替它做事，在组合根登记一个处理器即可，不必改工单域。
 //
 // 动作必须幂等：领取靠租约，执行到一半实例退出后会被另一台重新领取再做一遍。
 const (
@@ -43,8 +50,9 @@ const (
 )
 
 // CompleteAction 流程通过后的自动动作配置（jsonb 持久化，json 标签即契约）；零值 = 不做任何事。
+// Kind 之外的字段是各处理器自己的配置（绑定角色用 RoleField / UserField）。
 type CompleteAction struct {
-	// Kind 动作类型（Action* 常量）；空 = 没有动作。
+	// Kind 动作类型（处理器登记时的键，如 ActionBindRole）；空 = 没有动作。
 	Kind string `json:"kind,omitempty"`
 	// RoleField 绑定角色：取哪个表单字段里选的角色（平台数据字段，来源为角色）。
 	RoleField string `json:"roleField,omitempty"`
@@ -67,144 +75,207 @@ type Action struct {
 type ActionStore interface {
 	// Claim 领取至多 limit 条到期的待执行动作并续上租约（多实例并发安全：各自领到不同的行）。
 	Claim(ctx context.Context, limit int, lease time.Duration) ([]*Action, error)
-	// Finish 落结果：status 为 ActionDone / ActionFailed 时动作结束，并以 userID 的名义在工单上写一条
-	// 系统评论（comment 为空则不写）；为 ActionPending 时只记下这次失败的原因，等租约到期后重试。
-	// 只有仍是待执行状态的动作才会被改写。
+	// Finish 落结果：动作结束（ActionDone / ActionFailed），并以 userID 的名义在工单上写一条系统评论
+	// （comment 为空则不写）。只有仍是待执行状态的动作才会被改写。
 	Finish(ctx context.Context, a *Action, status int32, message, userID, comment string) error
+	// Retry 暂时性失败：记下原因，下次可领取时间推到 backoff 之后（0 = 立刻可被重领）。围栏：仍是待执行且
+	// 尝试次数等于领取时的值。
+	Retry(ctx context.Context, a *Action, backoff time.Duration, message string) error
 	// Of 工单上登记的动作；没有返回 (nil, nil)。
 	Of(ctx context.Context, ticketID string) (*Action, error)
 }
 
-// RoleBinder 给用户追加一个角色（system 域实现）：已绑定则不动（幂等）；用户或角色不存在返回 404 类错误。
-type RoleBinder interface {
-	AddRole(ctx context.Context, userID, roleID string) error
+// ActionHandler 一种自动动作的实现。
+type ActionHandler interface {
+	// Validate 模板保存时校验并归一化动作配置（引用的表单字段是否齐、类型对不对、启用时的额外要求）。
+	// 配置不合法返回 problem（说明文字）；err 只表示校验本身没能完成。
+	Validate(t *Template) (problem string, err error)
+	// Execute 按工单上的动作快照执行，返回做了什么的说明（写进系统评论）。须幂等；对象已不存在、配置不对
+	// 这类不可能成功的失败返回 4xx 类错误（不重试，落为失败等人处理），其余错误重试到上限。
+	Execute(ctx context.Context, t *Ticket) (summary string, err error)
 }
 
-// validateCompleteAction 校验并归一化模板的自动动作配置：引用的表单字段须存在且类型相符。
-func validateCompleteAction(t *Template) error {
+// ActionHandlers 已登记的自动动作（动作类型 → 处理器）。nil / 空 = 不支持自动动作。
+type ActionHandlers map[string]ActionHandler
+
+// Kinds 已登记的动作类型（排序；模板设计器的下拉项）。
+func (h ActionHandlers) Kinds() []string {
+	out := make([]string, 0, len(h))
+	for kind := range h {
+		out = append(out, kind)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// validateCompleteAction 校验并归一化模板的自动动作配置：动作类型须已登记，其余交给处理器。
+func validateCompleteAction(handlers ActionHandlers, t *Template) error {
 	a := &t.CompleteAction
 	a.Kind, a.RoleField, a.UserField = clean(a.Kind), clean(a.RoleField), clean(a.UserField)
-	switch a.Kind {
-	case "":
+	if a.Kind == "" {
 		*a = CompleteAction{}
 		return nil
-	case ActionBindRole:
-	default:
+	}
+	h := handlers[a.Kind]
+	if h == nil {
 		return detail(ErrTemplateInvalid, "unknown action after approval")
 	}
-	field := func(code string) *FormField {
-		i := slices.IndexFunc(t.Form, func(f FormField) bool { return f.Code == code })
-		if i < 0 {
-			return nil
-		}
-		return &t.Form[i]
+	problem, err := h.Validate(t)
+	if err != nil {
+		return err
 	}
-	if f := field(a.RoleField); f == nil || f.Type != formschema.TypeRef || f.Source != SourceRole {
-		return detail(ErrTemplateInvalid, "binding roles after approval needs a form field whose data source is roles")
-	}
-	if a.UserField != "" {
-		if f := field(a.UserField); f == nil || f.Type != formschema.TypeUser {
-			return detail(ErrTemplateInvalid, "the field that says who gets the roles must be a user field")
-		}
-	}
-	// 启用的模板：能自动绑定哪些角色必须圈定（否则任何启用的角色都能通过这张工单申请到）。
-	if t.Status == TemplateEnabled && len(field(a.RoleField).RefItems) == 0 {
-		return detail(ErrTemplateInvalid, "binding roles after approval requires the role field to be limited to specific roles; choose them before enabling the template")
+	if problem != "" {
+		return detail(ErrTemplateInvalid, problem)
 	}
 	return nil
 }
 
 // RunActions 领取并执行一批到期的自动动作，返回处理的条数。多实例并发安全；单条失败不影响其它。
+// 领取、失败分类、退避重试、放弃、停机放回由 kit/workq.Runner 统一处理，这里只给出落账方式（actionQueue）
+// 与「执行一条」（runAction）。
 func (uc *Usecase) RunActions(ctx context.Context) (int, error) {
 	if uc.ext.Actions == nil {
 		return 0, nil
 	}
-	actions, err := uc.ext.Actions.Claim(ctx, actionBatch, actionLease)
+	runner, err := workq.New[*Action](actionQueue{uc: uc}, uc.runAction, workq.Policy[*Action]{
+		Name: "ticket-action", Batch: actionBatch, Lease: actionLease,
+		Attempts:    func(a *Action) int32 { return a.Attempts },
+		MaxAttempts: func(*Action) int32 { return actionMaxAttempts },
+		// 业务上不可能成功的（对象已不存在、配置不对）不重试；其余的重试到上限。
+		Permanent:         func(err error) bool { e := errors.FromError(err); return e != nil && e.Code >= 400 && e.Code < 500 },
+		OverClaimedReason: fmt.Sprintf("gave up after %d attempts that never finished", actionMaxAttempts),
+		Logger:            uc.ext.Log,
+		Attrs:             func(a *Action) []any { return []any{"ticket_id", a.TicketID, "kind", a.Kind} },
+	})
 	if err != nil {
 		return 0, err
 	}
-	for _, a := range actions {
-		uc.runAction(ctx, a)
-	}
-	return len(actions), nil
+	return runner.Run(ctx)
 }
 
-// runAction 执行一条动作并落结果。落结果失败只记日志：租约到期后会被重新领取，动作是幂等的。
-func (uc *Usecase) runAction(ctx context.Context, a *Action) {
+// runAction 执行一条动作；成功的落账（结果 + 以提单人名义的系统评论）随返回的函数一起交给 Runner。
+func (uc *Usecase) runAction(ctx context.Context, a *Action) (workq.Finisher, error) {
 	t, err := uc.reader.Get(ctx, a.TicketID)
-	var done string
-	if err == nil {
-		done, err = uc.execAction(ctx, t)
+	if err != nil {
+		return nil, err
 	}
-	status, message, comment := ActionDone, done, "【系统】"+done
+	done, err := uc.execAction(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error {
+		return uc.ext.Actions.Finish(ctx, a, ActionDone, truncate(done, actionMessageMax), t.Creator, truncate("【系统】"+done, 1900))
+	}, nil
+}
+
+// actionQueue 把动作仓储接成 workq.Store：放弃时以提单人名义写一条系统评论并通知该管的人；暂时性失败只记
+// 原因并按退避推后下次领取。成功的落账由 runAction 返回的函数完成（Done 不会被调用）。
+type actionQueue struct{ uc *Usecase }
+
+func (q actionQueue) Claim(ctx context.Context, limit int, lease time.Duration) ([]*Action, error) {
+	return q.uc.ext.Actions.Claim(ctx, limit, lease)
+}
+
+func (q actionQueue) Done(ctx context.Context, a *Action) error {
+	return q.uc.ext.Actions.Finish(ctx, a, ActionDone, "", "", "")
+}
+
+func (q actionQueue) Drop(ctx context.Context, a *Action, reason string) error {
+	// 工单可能已经没了：那就只落动作本身，不写评论也不通知。
+	t, _ := q.uc.reader.Get(ctx, a.TicketID)
 	userID := ""
 	if t != nil {
 		userID = t.Creator
 	}
-	if err != nil {
-		message = truncate(err.Error(), actionMessageMax)
-		// 业务上不可能成功的（对象已不存在、配置不对）不重试；其余的重试到上限。
-		permanent := false
-		if e := errors.FromError(err); e != nil && e.Code >= 400 && e.Code < 500 {
-			permanent = true
-		}
-		if permanent || a.Attempts >= actionMaxAttempts {
-			status, comment = ActionFailed, "【系统】审批通过后的自动操作没有完成，请手动处理："+message
-		} else {
-			status, comment = ActionPending, ""
-		}
-		uc.ext.Log.WarnContext(ctx, "ticket action failed", "ticket_id", a.TicketID, "kind", a.Kind, "attempt", a.Attempts, "final", status == ActionFailed, "error", err)
+	reason = truncate(reason, actionMessageMax)
+	if err := q.uc.ext.Actions.Finish(ctx, a, ActionFailed, reason, userID, truncate("【系统】审批通过后的自动操作没有完成，请手动处理："+reason, 1900)); err != nil {
+		return err
 	}
-	if ferr := uc.ext.Actions.Finish(ctx, a, status, truncate(message, actionMessageMax), userID, truncate(comment, 1900)); ferr != nil {
-		uc.ext.Log.ErrorContext(ctx, "save ticket action result failed", "ticket_id", a.TicketID, "kind", a.Kind, "error", ferr)
+	if t != nil {
+		q.uc.notifyActionFailed(ctx, t, a.Kind, reason)
+	}
+	return nil
+}
+
+func (q actionQueue) Retry(ctx context.Context, a *Action, backoff time.Duration, reason string) error {
+	return q.uc.ext.Actions.Retry(ctx, a, backoff, truncate(reason, actionMessageMax))
+}
+
+// EventActionFailed 流程通过后的自动动作最终失败时的通知事件类型（通知域按它匹配路由与模板；
+// 内置模板与路由见迁移 0103）。
+const EventActionFailed = "ticket.action.failed"
+
+// notifyActionFailed 自动动作落为失败后通知该管的人：提单人，以及模板配置的处理部门的负责人（有的话）。
+// 评论与详情页的标记只有打开工单才看得见，没人打开就没人知道审批通过的事其实没做成。通知写在独立
+// 事务里、尽力而为：发不出去只记日志（评论与标记已经在），不影响动作本身的结果。
+func (uc *Usecase) notifyActionFailed(ctx context.Context, t *Ticket, kind, message string) {
+	if uc.ext.Notify == nil || uc.txs == nil {
+		return
+	}
+	recipients := []string{t.Creator}
+	if tpl, err := uc.getTemplate(ctx, t.TemplateID); err == nil && tpl != nil && tpl.HandlerDept != "" {
+		if leaders, ok := uc.dir.(LeaderDirectory); ok {
+			ids, err := leaders.DeptLeaderIDs(ctx, tpl.HandlerDept, 1, "")
+			if err != nil {
+				uc.ext.Log.WarnContext(ctx, "ticket action failure: resolve handler dept leaders", "ticket_id", t.ID, "error", err)
+			}
+			recipients = append(recipients, ids...)
+		}
+	}
+	slices.Sort(recipients)
+	recipients = slices.DeleteFunc(slices.Compact(recipients), func(id string) bool { return id == "" })
+	if len(recipients) == 0 {
+		return
+	}
+	payload, err := json.Marshal(map[string]any{
+		"ticketId": t.ID, "number": t.Number, "title": t.Title, "kind": kind, "message": message, "creator": t.Creator,
+	})
+	if err != nil {
+		return
+	}
+	err = uc.txs.WithinTx(ctx, func(tx txrun.Tx) error {
+		for chunk := range slices.Chunk(recipients, notifyChunk) {
+			// 不设 GroupKey：事件带着明确的收件人，被通知域按分组聚合的话这些收件人就收不到了。
+			if _, err := uc.ext.Notify.NotifyEvent(ctx, tx, biznotify.Event{
+				BizID: biznotify.DefaultBizID, EventType: EventActionFailed, Severity: slaSeverity,
+				Title: truncate(fmt.Sprintf("%s %s", t.Number, t.Title), maxNoticeTitle), Payload: payload, Recipients: chunk,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		uc.ext.Log.WarnContext(ctx, "ticket action failure notification not sent", "ticket_id", t.ID, "error", err)
 	}
 }
 
-// execAction 按工单上的动作快照执行，返回做了什么的说明。
+// getTemplate 模板目录可选（测试装配可不带）：没有目录就当没有模板。
+func (uc *Usecase) getTemplate(ctx context.Context, id string) (*Template, error) {
+	if uc.catalog == nil || id == "" {
+		return nil, nil
+	}
+	return uc.catalog.GetTemplate(ctx, id)
+}
+
+// execAction 按工单上的动作快照找到处理器执行。处理器已不再登记（升级后撤掉了某种动作）按配置不对处理。
 func (uc *Usecase) execAction(ctx context.Context, t *Ticket) (string, error) {
-	switch t.CompleteAction.Kind {
-	case ActionBindRole:
-		return uc.bindRoles(ctx, t)
+	h := uc.ext.Handlers[t.CompleteAction.Kind]
+	if h == nil {
+		return "", detail(ErrFormInvalid, fmt.Sprintf("action %q is not available", t.CompleteAction.Kind))
 	}
-	return "", detail(ErrFormInvalid, fmt.Sprintf("unknown action %q", t.CompleteAction.Kind))
+	return h.Execute(ctx, t)
 }
 
-// bindRoles 给表单里选的人（没有配置人员字段则是提单人）绑定表单里选的角色。逐个追加，已绑定的不动。
-func (uc *Usecase) bindRoles(ctx context.Context, t *Ticket) (string, error) {
-	if uc.ext.Roles == nil {
-		return "", detail(ErrFormInvalid, "binding roles is not available")
-	}
-	a := t.CompleteAction
-	roles, _ := refValues(t.Data[a.RoleField])
-	users := []string{t.Creator}
-	if a.UserField != "" {
-		users, _ = refValues(t.Data[a.UserField])
-	}
-	if len(roles) == 0 || len(users) == 0 {
-		return "", detail(ErrFormInvalid, "the ticket names no role or no user to bind")
-	}
-	for _, userID := range users {
-		for _, roleID := range roles {
-			if err := uc.ext.Roles.AddRole(ctx, userID, roleID); err != nil {
-				return "", err
-			}
+// labelOf 用名称表显示一组标识（取不到名称就用标识本身）。
+func labelOf(ids []string, names map[string]string) string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if name := names[id]; name != "" {
+			out = append(out, name)
+		} else {
+			out = append(out, id)
 		}
 	}
-	// 说明里用名称：角色取提单时的快照，人取当前的显示名（取不到就用标识）。
-	names, err := uc.dir.UserNames(ctx, users)
-	if err != nil {
-		return "", err
-	}
-	label := func(ids []string, of map[string]string) string {
-		out := make([]string, 0, len(ids))
-		for _, id := range ids {
-			if name := of[id]; name != "" {
-				out = append(out, name)
-			} else {
-				out = append(out, id)
-			}
-		}
-		return strings.Join(out, "、")
-	}
-	return fmt.Sprintf("审批通过，已为 %s 绑定角色：%s", label(users, names), label(roles, t.RefLabels)), nil
+	return strings.Join(out, "、")
 }

@@ -386,3 +386,8 @@ func validateHTTPURL(raw string) error {
 	}
 	return nil
 }
+
+// ModelLockPrefix 资源类型级咨询锁的键前缀（事务级；键 = 前缀 + 类型编码，经 hashtextextended 取整数）：
+// core 删除类型时持排它锁，core 与采集服务在该类型下新建资源时持共享锁——类型的占用检查与并发新建之间
+// 因此互斥，不会留下挂在已删除类型下的资源。
+const ModelLockPrefix = "cmdb:model:"

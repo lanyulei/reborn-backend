@@ -84,6 +84,8 @@ type CIViewRepo interface {
 type OverviewFilter struct {
 	ModelCodes []string
 	Envs       []string
+	// Grants 逐角色的数据范围授权（数据范围守卫叠加）：非空时资源须落在其中某一条里。
+	Grants []ScopeGrant
 	// Since 变更趋势起点。
 	Since time.Time
 }
@@ -353,7 +355,7 @@ func qualityCacheKey(f OverviewFilter) string {
 		// 空集合须保持为非 nil（slices.Sorted 对空输入返回 nil，会与"不限"混同）。
 		return append([]string{}, slices.Sorted(slices.Values(set))...)
 	}
-	raw, _ := json.Marshal([2][]string{norm(f.ModelCodes), norm(f.Envs)})
+	raw, _ := json.Marshal([]any{norm(f.ModelCodes), norm(f.Envs), f.Grants})
 	return string(raw)
 }
 

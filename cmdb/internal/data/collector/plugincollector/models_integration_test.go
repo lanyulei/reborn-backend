@@ -4,27 +4,17 @@ package plugincollector
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // registeredModels 对真实登记表（迁移 0096）的查询。未配置 TEST_DATABASE_SOURCE 时跳过；库名须含 "test"。
 func TestRegisteredModelsAgainstDatabase(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping integration test")
-	}
-	cfg, err := pgx.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if !strings.Contains(cfg.Database, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", cfg.Database)
-	}
+	dsn := dbtest.DSN(t)
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {

@@ -2,6 +2,8 @@ package biz
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,24 +49,25 @@ type ExecutionDeps struct {
 	Runs      RunPermission
 }
 
-// NewExecutionDeps 聚合 ExecutionUsecase 的扩展依赖。
-func NewExecutionDeps(txs TxManager, policies PolicyRepo, rules RiskRuleRepo, scripts ScriptRepo, files Files,
-	approvals Approvals, sources TriggerNames, stats StatsReader, runs RunPermission,
-) ExecutionDeps {
-	return ExecutionDeps{
-		Txs: txs, Policies: policies, Rules: rules, Scripts: scripts, Files: files,
-		Approvals: approvals, Sources: sources, Stats: stats, Runs: runs,
-	}
+// ExecutionCoreDeps 作业执行用例的核心依赖（扩展依赖见 ExecutionDeps）。
+type ExecutionCoreDeps struct {
+	Reader      ExecutionReader
+	Logs        ExecutionLogReader
+	Writer      ExecutionWriter
+	Templates   TemplateReader
+	Projects    ProjectReader
+	Credentials CredentialReader
+	Runners     RunnerTokens
+	Targets     *TargetUsecase
+	Dir         Directory
+	Ext         ExecutionDeps
 }
 
 // NewExecutionUsecase new an ExecutionUsecase.
-func NewExecutionUsecase(reader ExecutionReader, logs ExecutionLogReader, writer ExecutionWriter, templates TemplateReader,
-	projects ProjectReader, credentials CredentialReader, runners RunnerTokens, targets *TargetUsecase, dir Directory,
-	ext ExecutionDeps,
-) *ExecutionUsecase {
+func NewExecutionUsecase(d ExecutionCoreDeps) *ExecutionUsecase {
 	return &ExecutionUsecase{
-		reader: reader, logs: logs, writer: writer, templates: templates, projects: projects,
-		credentials: credentials, runners: runners, targets: targets, dir: dir, ext: ext,
+		reader: d.Reader, logs: d.Logs, writer: d.Writer, templates: d.Templates, projects: d.Projects,
+		credentials: d.Credentials, runners: d.Runners, targets: d.Targets, dir: d.Dir, ext: d.Ext,
 	}
 }
 
@@ -75,7 +78,7 @@ func NewExecutionUsecase(reader ExecutionReader, logs ExecutionLogReader, writer
 // 入参点名的主机（in.CIIDs）必须全部在解析结果内，否则整体拒绝——绝不悄悄缩小或扩大范围。
 // 有任何一台选中的主机地址不可用同样整体拒绝。
 //
-// 模板要求审批、或目标主机含受保护环境时（预检模式除外），执行进入「待审批」并同事务发起审批流程。
+// 模板要求审批、或目标主机含受保护环境时（预检模式同样），执行进入「待审批」并同事务发起审批流程。
 // 模板开启切片时，一次提交按每片主机数拆成多条执行，返回第一条。
 func (uc *ExecutionUsecase) Submit(ctx context.Context, userID string, in SubmitInput) (*Execution, error) {
 	// 非手动的提交（定时作业 / 触发器）没有经过接口授权中间件：以负责人身份执行，就按负责人此刻的权限判定。
@@ -117,6 +120,12 @@ func (uc *ExecutionUsecase) Submit(ctx context.Context, userID string, in Submit
 	if err != nil {
 		return nil, err
 	}
+	// 高危命令规则同样作用于调用方给的参数取值：模板里常有「要执行的命令」「要传的参数」这类自由文本
+	// 参数，被规则拦截的命令不能换个入口经参数下发。只看这次调用给的值（模板自带的默认值是管理员定的）。
+	hits, err := uc.paramRiskHits(ctx, in.Params)
+	if err != nil {
+		return nil, err
+	}
 	policy, err := uc.ext.Policies.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -148,9 +157,64 @@ func (uc *ExecutionUsecase) Submit(ctx context.Context, userID string, in Submit
 			ExtraVars: vars, Options: options,
 		},
 		runnerZone: tpl.RunnerZone, exclusive: tpl.Exclusive, sliceSize: int(tpl.SliceSize), hosts: hosts,
-		trigger: trigger, triggerRef: in.TriggerRef, requestID: in.RequestID,
-		reasons: approvalReasons(policy, jc.KindPlaybook, tpl.RequireApproval, options.Check, hosts, nil),
+		trigger: trigger, triggerRef: in.TriggerRef, requestID: in.RequestID, riskHits: hits,
+		reasons: approvalReasons(policy, jc.KindPlaybook, tpl.RequireApproval, hosts, hits),
 	})
+}
+
+// paramRiskHits 用高危命令规则匹配调用方给的参数取值；命中拦截类规则直接返回 ErrRiskBlocked。
+func (uc *ExecutionUsecase) paramRiskHits(ctx context.Context, values map[string]any) ([]jc.RiskHit, error) {
+	text := paramRiskText(values)
+	if text == "" {
+		return nil, nil
+	}
+	rules, err := uc.ext.Rules.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hits := matchRisk(rules, text)
+	var blocked []string
+	for _, h := range hits {
+		if h.Action == jc.RiskBlock {
+			blocked = append(blocked, h.Name)
+		}
+	}
+	if len(blocked) > 0 {
+		return nil, detail(ErrRiskBlocked, "a param value is blocked by high-risk command rule(s): %s", strings.Join(blocked, ", "))
+	}
+	return hits, nil
+}
+
+// paramRiskText 把参数取值里的文本拼成一段（每个值一行，键按字典序，结果稳定）；数字、布尔不参与。
+func paramRiskText(values map[string]any) string {
+	var b strings.Builder
+	var walk func(v any, depth int)
+	walk = func(v any, depth int) {
+		if depth > 4 {
+			return
+		}
+		switch t := v.(type) {
+		case string:
+			if strings.TrimSpace(t) != "" {
+				b.WriteString(t)
+				b.WriteByte('\n')
+			}
+		case []any:
+			for _, item := range t {
+				walk(item, depth+1)
+			}
+		case []string:
+			for _, item := range t {
+				walk(item, depth+1)
+			}
+		case map[string]any:
+			for _, k := range slices.Sorted(maps.Keys(t)) {
+				walk(t[k], depth+1)
+			}
+		}
+	}
+	walk(values, 0)
+	return b.String()
 }
 
 // RequireRun 用户须持有「执行作业」的接口权限，否则返回 ErrRunForbidden。
@@ -205,7 +269,7 @@ func (uc *ExecutionUsecase) TemplatePreflight(ctx context.Context, userID, templ
 		return nil, err
 	}
 	pf := &Preflight{HostSet: set, MaxHosts: limit}
-	pf.ApprovalReasons = approvalReasons(policy, jc.KindPlaybook, tpl.RequireApproval, false, set.Hosts, nil)
+	pf.ApprovalReasons = approvalReasons(policy, jc.KindPlaybook, tpl.RequireApproval, set.Hosts, nil)
 	pf.ApprovalReady, err = uc.approvalReady(ctx, policy)
 	return pf, err
 }

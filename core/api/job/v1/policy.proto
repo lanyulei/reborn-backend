@@ -187,7 +187,7 @@ message TestJobRiskRulesResponse {
 // JobPolicy 作业中心全局策略。
 message JobPolicy {
   // protected_envs 受保护环境（CMDB 资源的环境取值，如 prod），至多 20 个：目标主机里有这些环境的主机时
-  // 须审批（预检模式除外）。
+  // 须审批（预检模式也一样）。
   repeated string protected_envs = 1 [(buf.validate.field).repeated = {
     max_items: 20
     unique: true

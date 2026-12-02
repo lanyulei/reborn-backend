@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
@@ -172,16 +174,36 @@ func (r *modelRepo) Update(ctx context.Context, code string, upd biz.ModelUpdate
 
 // SoftDelete implements biz.ModelRepo.
 func (r *modelRepo) SoftDelete(ctx context.Context, code string, at time.Time) error {
-	tag, err := r.data.Pool.Exec(ctx,
-		"UPDATE cmdb_model SET delete_time = $2 WHERE code = $1 AND delete_time IS NULL", code, at)
-	if err != nil {
-		return fmt.Errorf("soft delete cmdb model: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return biz.ErrModelNotFound
-	}
-	return nil
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		// 与「在这个类型下新建资源」互斥（新建方持共享锁，见 ciRepo.Create 与采集服务的对账写入）：用例层的
+		// 占用检查是在事务外做的，这里拿到排它锁之后再数一次，锁住期间不会有新资源插进来。
+		if _, err := tx.Exec(ctx, modelLockExclusive, code); err != nil {
+			return fmt.Errorf("lock cmdb model: %w", err)
+		}
+		var n int64
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM cmdb_ci WHERE model_code = $1::text", code).Scan(&n); err != nil {
+			return fmt.Errorf("count cmdb cis before deleting model: %w", err)
+		}
+		if n > 0 {
+			return biz.ModelInUse(fmt.Sprintf("%d resources", n))
+		}
+		tag, err := tx.Exec(ctx, "UPDATE cmdb_model SET delete_time = $2 WHERE code = $1 AND delete_time IS NULL", code, at)
+		if err != nil {
+			return fmt.Errorf("soft delete cmdb model: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return biz.ErrModelNotFound
+		}
+		return nil
+	})
 }
+
+// 类型级的咨询锁（事务级，键为类型编码）：新建资源持共享锁、删除类型持排它锁。采集服务（backend/cmdb）
+// 的对账写入用同一个键（kit/cmdbcontract.ModelLockKey），两个进程之间同样互斥。
+const (
+	modelLockExclusive = "SELECT pg_advisory_xact_lock(hashtextextended('" + cmdbcontract.ModelLockPrefix + "' || $1::text, 0))"
+	modelLockShared    = "SELECT pg_advisory_xact_lock_shared(hashtextextended('" + cmdbcontract.ModelLockPrefix + "' || $1::text, 0))"
+)
 
 // DeletedCICount implements biz.ModelDeleteGuard：回收站里该类型的资源数（走 idx_cmdb_ci_deleted）。
 func (r *modelRepo) DeletedCICount(ctx context.Context, modelCode string) (int64, error) {

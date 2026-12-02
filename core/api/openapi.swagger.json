@@ -3445,7 +3445,7 @@
     },
     "/api/v1/cmdb/scope/role/{roleId}": {
       "put": {
-        "summary": "SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限）。",
+        "summary": "SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限；remove = 收回，角色不再贡献任何范围）。",
         "operationId": "CmdbScopeService_SetRoleScope",
         "responses": {
           "200": {
@@ -30174,7 +30174,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "title": "kind 动作类型：bind_role = 给人绑定平台角色；空 = 没有动作。"
+          "title": "kind 动作类型（ListFieldSources.action_kinds 之一；bind_role = 给人绑定平台角色）；空 = 没有动作。"
         },
         "roleField": {
           "type": "string",
@@ -31513,6 +31513,13 @@
           "type": "integer",
           "format": "int32",
           "title": "auto_max_targets Agent 申请自动通过时允许的靶标资源数上限（0 = 不限）；靶标按预案步骤解析后超出即转人工。"
+        },
+        "autoEnvs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "auto_envs Agent 申请自动通过时允许的资源环境（空 = 不限）；作业靶标的真实环境（取自资源管理）不在其中即转人工。"
         }
       }
     },
@@ -38330,7 +38337,7 @@
           "items": {
             "type": "string"
           },
-          "title": "protected_envs 受保护环境（CMDB 资源的环境取值，如 prod），至多 20 个：目标主机里有这些环境的主机时\n须审批（预检模式除外）。"
+          "title": "protected_envs 受保护环境（CMDB 资源的环境取值，如 prod），至多 20 个：目标主机里有这些环境的主机时\n须审批（预检模式也一样）。"
         },
         "approvalWorkflowKey": {
           "type": "string",
@@ -39015,7 +39022,7 @@
         },
         "requireApproval": {
           "type": "boolean",
-          "title": "require_approval 是否每次执行都须审批（预检模式除外）。"
+          "title": "require_approval 是否每次执行都须审批（预检模式也一样）。"
         },
         "sliceSize": {
           "type": "integer",
@@ -39968,6 +39975,13 @@
             "$ref": "#/definitions/FieldOption"
           },
           "title": "roles 可供角色字段限定的角色（value = 角色 ID，description = 角色标识）。"
+        },
+        "actionKinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "action_kinds 可配置的「流程通过后的自动动作」类型（已登记的处理器；bind_role = 绑定角色）。"
         }
       },
       "title": "ListFieldSourcesResponse 查询表单字段的数据来源响应。"
@@ -40498,7 +40512,7 @@
           "items": {
             "type": "string"
           },
-          "title": "approval_reasons 实际执行（非预检）时需要审批的原因；空表示无需审批。"
+          "title": "approval_reasons 执行（预检同样）时需要审批的原因；空表示无需审批。"
         },
         "approvalReady": {
           "type": "boolean",
@@ -46244,6 +46258,10 @@
             "type": "string"
           },
           "title": "envs 可见环境；空 = 不限。"
+        },
+        "configured": {
+          "type": "boolean",
+          "title": "configured 是否配置过范围。没有配置过的角色不贡献任何可见范围（与「配置为不限」不同：后者两个列表也都是空的）。"
         }
       },
       "title": "RoleScope 角色数据范围。"
@@ -48015,6 +48033,10 @@
             "type": "string"
           },
           "title": "envs 可见环境，≤100；空 = 不限。"
+        },
+        "remove": {
+          "type": "boolean",
+          "title": "remove 收回这个角色的数据范围（删除配置；之后该角色不贡献任何可见范围）。为真时忽略 model_codes 与 envs。"
         }
       },
       "title": "SetRoleScopeRequest 设置角色数据范围请求。"

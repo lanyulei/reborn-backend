@@ -65,15 +65,27 @@ func TestScheduleLoopDrainsBacklogWithoutWaiting(t *testing.T) {
 	t.Parallel()
 	js := testfake.NewJobStore()
 	org := &testfake.MonitorOrg{}
-	execs := bizjob.NewExecutionUsecase(js.Executions(), js.Executions(), js.Executions(), js.Templates(), js.Projects(), js.Credentials(), js.Runners(), nil,
-		org, bizjob.NewExecutionDeps(testfake.NewTxManager(), js.Policies(), js.RiskRules(), js.Scripts(), &testfake.JobFiles{},
-			&testfake.JobApprovals{}, testfake.JobSources{}, nil, testfake.JobRuns{}))
+	execs := bizjob.NewExecutionUsecase(bizjob.ExecutionCoreDeps{
+		Reader:      js.Executions(),
+		Logs:        js.Executions(),
+		Writer:      js.Executions(),
+		Templates:   js.Templates(),
+		Projects:    js.Projects(),
+		Credentials: js.Credentials(),
+		Runners:     js.Runners(),
+		Dir:         org,
+		Ext:         bizjob.ExecutionDeps{Txs: testfake.NewTxManager(), Policies: js.Policies(), Rules: js.RiskRules(), Scripts: js.Scripts(), Files: &testfake.JobFiles{}, Approvals: &testfake.JobApprovals{}, Sources: testfake.JobSources{}, Runs: testfake.JobRuns{}},
+	})
 	// 三批到期计划。模板不存在：每次触发都被业务规则拒绝、记为失败并照常推进，没有别的副作用。
 	q := &dueQueue{left: 3 * scheduleBatchSize}
 	schedules := bizjob.NewScheduleUsecase(nil, q, js.Templates(), execs, org)
 
+	jobLoops, err := NewJobLoops(schedules, nil, nil, nil, JobBus{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var schedule *loop.Loop
-	for _, s := range NewJobLoops(schedules, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil).Servers() {
+	for _, s := range jobLoops.Servers() {
 		if lp, ok := s.(*loop.Loop); ok && lp.Name() == "job-schedule" {
 			schedule = lp
 		}

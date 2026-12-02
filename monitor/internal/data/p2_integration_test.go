@@ -416,7 +416,7 @@ func TestP2TimelineIsCappedPerAlert(t *testing.T) {
 	ruleID := e.rule(ruleSpec{})
 	e.engine("").materialize()
 	alertID := e.seedAlert(ruleID, ds, "fp-flap", monitorcontract.AlertFiring, 0)
-	rounds := NewRoundRepo(e.d)
+	rounds := NewRoundRepo(e.d, nil)
 	tasks := NewTaskRepo(e.d)
 	ctx := context.Background()
 	write := func(events []biz.AlertEventInsert) {
@@ -696,7 +696,7 @@ func TestP2CloseCommandSerialisesWithTheEvaluation(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := NewCommandRepo(e.d).CloseAlert(ctx, biz.AlertCommand{ID: cmd, AlertID: alert.ID, Kind: monitorcontract.AlertCmdClose}, func() (string, error) { return e.id(), nil })
+		_, err := NewCommandRepo(e.d, nil).CloseAlert(ctx, biz.AlertCommand{ID: cmd, AlertID: alert.ID, Kind: monitorcontract.AlertCmdClose}, func() (string, error) { return e.id(), nil })
 		done <- err
 	}()
 	select {
@@ -705,7 +705,7 @@ func TestP2CloseCommandSerialisesWithTheEvaluation(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	// 持锁期间别的实例看这条指令：SKIP LOCKED，立即返回「已被处理」，不排队。
-	if _, err := NewCommandRepo(e.d).CloseAlert(ctx, biz.AlertCommand{ID: cmd, AlertID: alert.ID}, func() (string, error) { return e.id(), nil }); !errors.Is(err, biz.ErrCommandGone) {
+	if _, err := NewCommandRepo(e.d, nil).CloseAlert(ctx, biz.AlertCommand{ID: cmd, AlertID: alert.ID}, func() (string, error) { return e.id(), nil }); !errors.Is(err, biz.ErrCommandGone) {
 		t.Fatalf("a second consumer must skip the locked command, got %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -1232,7 +1232,7 @@ func TestP2EngineRoleGrants(t *testing.T) {
 		"insert escalation progress": "INSERT INTO monitor_alert_escalation (alert_id, level) VALUES (gen_random_uuid(), 1)",
 		"update an action":           "UPDATE monitor_alert_action SET status = 2",
 		"update a timeline row":      "UPDATE monitor_alert_event SET type = 'ack'",
-		"update an engine event":     "UPDATE monitor_engine_event SET status = 2",
+		"rewrite an engine event":    "UPDATE monitor_engine_event SET detail = '{}'",
 		"write datasource write url": "UPDATE monitor_datasource SET remote_write_url = 'http://x'",
 	} {
 		_, err := e.d.Pool.Exec(ctx, stmt)
@@ -1242,13 +1242,15 @@ func TestP2EngineRoleGrants(t *testing.T) {
 		}
 	}
 	for name, stmt := range map[string]string{
-		"health_since":             "UPDATE monitor_datasource SET health_since = now()",
-		"command status":           "UPDATE monitor_alert_cmd SET status = 3, result = 'x', done_time = now()",
-		"delete commands":          "DELETE FROM monitor_alert_cmd",
-		"delete escalation rows":   "DELETE FROM monitor_alert_escalation",
-		"engine alert columns":     "UPDATE monitor_alert SET inhibited = true, inhibit_kind = 2, inhibit_alert_id = gen_random_uuid(), ci_id = gen_random_uuid(), escalation_level = 2, closed_by = gen_random_uuid(), close_reason = 'x'",
-		"task error streak":        "UPDATE monitor_eval_task SET error_since = now(), error_count = 1",
-		"delete timeline / action": "WITH a AS (DELETE FROM monitor_alert_event) DELETE FROM monitor_alert_action",
+		// relay（迁移 0104）：引擎可以改自监控事件的派发列，不能改内容。
+		"engine event relay columns": "UPDATE monitor_engine_event SET status = 4, attempts = 1, next_time = now(), last_error = '', done_time = now()",
+		"health_since":               "UPDATE monitor_datasource SET health_since = now()",
+		"command status":             "UPDATE monitor_alert_cmd SET status = 3, result = 'x', done_time = now()",
+		"delete commands":            "DELETE FROM monitor_alert_cmd",
+		"delete escalation rows":     "DELETE FROM monitor_alert_escalation",
+		"engine alert columns":       "UPDATE monitor_alert SET inhibited = true, inhibit_kind = 2, inhibit_alert_id = gen_random_uuid(), ci_id = gen_random_uuid(), escalation_level = 2, closed_by = gen_random_uuid(), close_reason = 'x'",
+		"task error streak":          "UPDATE monitor_eval_task SET error_since = now(), error_count = 1",
+		"delete timeline / action":   "WITH a AS (DELETE FROM monitor_alert_event) DELETE FROM monitor_alert_action",
 	} {
 		if _, err := e.d.Pool.Exec(ctx, stmt); err != nil {
 			t.Errorf("%s: %v", name, err)

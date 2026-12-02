@@ -124,28 +124,6 @@ func TestDetectIssues(t *testing.T) {
 	})
 }
 
-func TestPublicLimiter(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
-	l := newPublicLimiter(func() time.Time { return now })
-	for range publicFailurePerMinute {
-		if !l.allow("1.1.1.1") {
-			t.Fatal("blocked too early")
-		}
-		l.fail("1.1.1.1")
-	}
-	if l.allow("1.1.1.1") {
-		t.Error("should be blocked after too many invalid tokens")
-	}
-	if !l.allow("2.2.2.2") {
-		t.Error("other IPs must not be affected")
-	}
-	now = now.Add(time.Minute)
-	if !l.allow("1.1.1.1") {
-		t.Error("should recover in the next window")
-	}
-}
-
 // 已排班范围在此刻之前就耗尽（补排持续失败、停机超过提前天数）：截断终点会让 to 早于 from，整张表
 // 什么都不报；此刻起本就无人值班，必须报出来。范围没耗尽时，查看范围之后的时间不算空档。
 func TestDetectIssuesGapAfterScheduleExhausted(t *testing.T) {

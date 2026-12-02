@@ -541,8 +541,12 @@ type IngestRepo interface {
 	Requeue(ctx context.Context, id string) (bool, error)
 	// Claim 领取一批可执行任务（排队的，或处理中但租约已过期的），置处理中并续租；SKIP LOCKED。
 	Claim(ctx context.Context, lease time.Duration, limit int) ([]*IngestJob, error)
+	// Retry 暂时性失败：记下原因，租约改为 backoff 之后到期（到期才会被 Claim 重新领取，即退避）。围栏同 Finish。
+	Retry(ctx context.Context, id string, attempts int32, backoff time.Duration, errMsg string) error
 	// Finish 写入结果：终态清空租约；status 为处理中（可重试失败）时保留租约，到期后才会被 Claim 重新领取。
-	Finish(ctx context.Context, id string, status int32, documentID *string, chunkCount int32, errMsg string) error
+	// Finish 落任务结果。attempts 是领取时的尝试次数，作围栏：任务期间租约到期、已被别的实例重新领取
+	// （次数变了）时不写——晚到的旧结果不能盖掉新一次处理的状态。
+	Finish(ctx context.Context, id string, attempts, status int32, documentID *string, chunkCount int32, errMsg string) error
 	// SetDocumentTx 在建档事务内把任务指向新建的文档：任务重领时据此续作而不是再建一篇。
 	SetDocumentTx(ctx context.Context, tx txrun.Tx, id, documentID string) error
 	// PurgeFinished 物理清理已结束（成功 / 失败）且 update_time 早于 now() - olderThan 的任务，至多 limit 条；

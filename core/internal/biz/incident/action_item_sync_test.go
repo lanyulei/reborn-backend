@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -117,5 +118,25 @@ func TestCreateItemTicketUpdatesTicketOnly(t *testing.T) {
 	}
 	if len(tickets.created) != 1 || len(events.appended) != 1 || events.appended[0].Type != EventTicket {
 		t.Fatalf("created tickets = %d, timeline events = %+v; want one ticket and one ticket event", len(tickets.created), events.appended)
+	}
+}
+
+// 积压超过一批时，每轮接着上一轮往后看、看到头再从头来：排在后面的改进项也轮得到。
+func TestSyncItemTickets_RotatesThroughBacklog(t *testing.T) {
+	items := &stubItems{}
+	for i := range itemSyncBatch + 50 {
+		items.ticketed = append(items.ticketed, &ActionItem{ID: fmt.Sprintf("it-%04d", i), IncidentID: "i1", Status: ItemOpen, TicketID: "t"})
+	}
+	// 工单都还没结束：只看、不改。
+	d := &Deps{Txm: fakeTxm{}, Items: items, Tickets: &stubTickets{view: &TicketInfo{ID: "t"}}, Logger: testLogger()}
+	uc := NewPostmortemUsecase(d, &IncidentUsecase{d: d, now: time.Now}, nil)
+	for range 3 {
+		if _, err := uc.syncItemTickets(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"", fmt.Sprintf("it-%04d", itemSyncBatch-1), ""}
+	if !slices.Equal(items.afters, want) {
+		t.Fatalf("batches started after %q, want %q", items.afters, want)
 	}
 }

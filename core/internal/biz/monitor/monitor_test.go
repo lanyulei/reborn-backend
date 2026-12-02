@@ -73,9 +73,21 @@ func (w *syncWriter) Write(p []byte) (int, error) {
 // newDispatch 以给定配置装配派发用例。
 func (e *env) newDispatch(t *testing.T, c *conf.Monitor) *biz.DispatchUsecase {
 	t.Helper()
-	uc, err := biz.NewDispatchUsecase(testfake.NewTxManager(), e.store.Outbox(), e.store.Outbox(), e.store.Alerts(), e.store.Rules(),
-		e.store.Subscriptions(), e.scopes, e.org, e.org, e.org, biznotify.NewNotificationUsecase(e.events, nil),
-		slog.New(slog.NewTextHandler(&syncWriter{buf: e.logs}, nil)), c)
+	uc, err := biz.NewDispatchUsecase(biz.DispatchDeps{
+		Txm:     testfake.NewTxManager(),
+		Outbox:  e.store.Outbox(),
+		Writer:  e.store.Outbox(),
+		Alerts:  e.store.Alerts(),
+		Rules:   e.store.Rules(),
+		Subs:    e.store.Subscriptions(),
+		Scopes:  e.scopes,
+		Dir:     e.org,
+		Leaders: e.org,
+		Duty:    e.org,
+		Events:  biznotify.NewNotificationUsecase(e.events, nil),
+		Logger:  slog.New(slog.NewTextHandler(&syncWriter{buf: e.logs}, nil)),
+		Conf:    c,
+	})
 	if err != nil {
 		t.Fatalf("NewDispatchUsecase() error = %v", err)
 	}
@@ -121,13 +133,62 @@ func newEnv(t *testing.T) *env {
 	scopes := biz.NewScopeUsecase(org, ms.RoleScopes(), ms.Groups())
 	e := &env{
 		store: ms, org: org, events: events, query: query, cipher: cipher, scopes: scopes, logs: &bytes.Buffer{},
-		groups:  biz.NewGroupUsecase(scopes, ms.Groups(), ms.Groups(), ms.RoleScopes(), org, org),
-		sources: biz.NewDatasourceUsecase(ms.Datasources(), ms.Datasources(), ms.Datasources(), cipher, query, org, org),
-		rules:   biz.NewRuleUsecase(scopes, ms.Rules(), ms.Rules(), ms.Rules(), ms.Versions(), ms.Evals(), ms.Datasources(), org, org),
-		alerts:  biz.NewAlertUsecase(scopes, ms.Alerts(), ms.Alerts(), ms.Logs(), ms.Rules(), ms.Mutes(), org, org),
-		mutes:   biz.NewMuteUsecase(scopes, ms.Mutes(), ms.Mutes(), ms.Alerts(), ms.Alerts(), ms.Rules(), ms.Rules(), ms.Datasources(), org, org),
-		subs: biz.NewSubscriptionUsecase(scopes, ms.Subscriptions(), ms.Subscriptions(), ms.Logs(), ms.Alerts(), ms.Mutes(),
-			ms.Rules(), ms.Rules(), ms.Datasources(), org, org),
+		groups: biz.NewGroupUsecase(scopes, ms.Groups(), ms.Groups(), ms.RoleScopes(), org, org),
+		sources: biz.NewDatasourceUsecase(biz.DatasourceDeps{
+			Reader: ms.Datasources(),
+			Lookup: ms.Datasources(),
+			Writer: ms.Datasources(),
+			Cipher: cipher,
+			Client: query,
+			Dir:    org,
+			Perms:  org,
+		}),
+		rules: biz.NewRuleUsecase(biz.RuleDeps{
+			Scopes:      scopes,
+			Reader:      ms.Rules(),
+			Lookup:      ms.Rules(),
+			Writer:      ms.Rules(),
+			Versions:    ms.Versions(),
+			Evals:       ms.Evals(),
+			Datasources: ms.Datasources(),
+			Dir:         org,
+			Schedules:   org,
+		}),
+		alerts: biz.NewAlertUsecase(biz.AlertDeps{
+			Scopes: scopes,
+			Alerts: ms.Alerts(),
+			Stats:  ms.Alerts(),
+			Logs:   ms.Logs(),
+			Rules:  ms.Rules(),
+			Mutes:  ms.Mutes(),
+			Dir:    org,
+			Perms:  org,
+		}),
+		mutes: biz.NewMuteUsecase(biz.MuteDeps{
+			Scopes:      scopes,
+			Reader:      ms.Mutes(),
+			Writer:      ms.Mutes(),
+			Alerts:      ms.Alerts(),
+			Stats:       ms.Alerts(),
+			Rules:       ms.Rules(),
+			RuleLookup:  ms.Rules(),
+			Datasources: ms.Datasources(),
+			Dir:         org,
+			Schedules:   org,
+		}),
+		subs: biz.NewSubscriptionUsecase(biz.SubscriptionDeps{
+			Scopes:      scopes,
+			Reader:      ms.Subscriptions(),
+			Writer:      ms.Subscriptions(),
+			Logs:        ms.Logs(),
+			Alerts:      ms.Alerts(),
+			Mutes:       ms.Mutes(),
+			Rules:       ms.Rules(),
+			RuleLookup:  ms.Rules(),
+			Datasources: ms.Datasources(),
+			Dir:         org,
+			Schedules:   org,
+		}),
 		targets: biz.NewTargetUsecase(&testfake.MonitorTargets{
 			ScheduleItems: []biz.TargetSchedule{{ID: schedOps, Name: "运维值班", GroupName: "运维组"}},
 			DeptItems:     []biz.TargetDept{{ID: "dept-tech", Name: "技术部"}, {ID: deptOps, Name: "运维部", ParentID: "dept-tech"}},

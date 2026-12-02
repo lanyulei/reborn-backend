@@ -172,14 +172,14 @@ func TestJob_RiskRulesAndApproval(t *testing.T) {
 		t.Fatalf("idempotent submit started %d approvals", n)
 	}
 	// 审批通过 → 排队。
-	if err := f.svc.job.syncer.Resolve(context.Background(), testfake.Tx{}, pending, true, "submitter", ""); err != nil {
+	if err := f.svc.job.syncer.Resolve(context.Background(), testfake.Tx{}, pending, true, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	expectStatus(t, "approved", ts, http.MethodGet, "/api/v1/job/execution/"+pending, admin, "", http.StatusOK, `"status":1`)
 
 	// 审批驳回 → 审批未通过，不可再取消。
 	rejected := executionID(t, expectStatus(t, "pending 2", ts, http.MethodPost, submit, admin, f.adhocBody(2, `{"command":"reboot now"}`, ""), http.StatusOK, `"status":9`))
-	if err := f.svc.job.syncer.Resolve(context.Background(), testfake.Tx{}, rejected, false, "submitter", "审批被驳回"); err != nil {
+	if err := f.svc.job.syncer.Resolve(context.Background(), testfake.Tx{}, rejected, false, false, "审批被驳回"); err != nil {
 		t.Fatal(err)
 	}
 	expectStatus(t, "rejected", ts, http.MethodGet, "/api/v1/job/execution/"+rejected, admin, "", http.StatusOK, `"status":10`, `"error":"审批被驳回"`, `"finishTime"`)
@@ -191,13 +191,13 @@ func TestJob_RiskRulesAndApproval(t *testing.T) {
 	if n := len(f.svc.job.approvals.Cancelled); n != 1 {
 		t.Fatalf("withdraw cancelled %d approval instances", n)
 	}
-	if err := f.svc.job.syncer.Resolve(context.Background(), testfake.Tx{}, withdrawn, true, "submitter", ""); err != nil {
+	if err := f.svc.job.syncer.Resolve(context.Background(), testfake.Tx{}, withdrawn, true, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	expectStatus(t, "late approval ignored", ts, http.MethodGet, "/api/v1/job/execution/"+withdrawn, admin, "", http.StatusOK, `"status":6`)
 }
 
-// 全局策略与模板的审批：受保护环境、模板须审批、预检免审批、快速执行一律审批、主机数上限、互斥位含待审批。
+// 全局策略与模板的审批：受保护环境、模板须审批、预检同样须审批、快速执行一律审批、主机数上限、互斥位含待审批。
 func TestJob_PolicyApprovalAndLimits(t *testing.T) {
 	t.Parallel()
 	f := newJobFixture(t)
@@ -207,8 +207,9 @@ func TestJob_PolicyApprovalAndLimits(t *testing.T) {
 	tplID := monitorID(t, ts, http.MethodPost, "/api/v1/job/template", admin, f.templateBody("deploy", jobFilterProd, `,"exclusive":true`), "template")
 	expectStatus(t, "hosts show approval", ts, http.MethodGet, "/api/v1/job/template/"+tplID+"/host", admin, "", http.StatusOK,
 		`目标主机含受保护环境（prod）`, `"approvalReady":true`, `"maxHosts":2`)
-	// 预检不审批；实际执行进待审批并占住互斥位。
-	check := executionID(t, expectStatus(t, "check mode", ts, http.MethodPost, "/api/v1/job/execution", admin, `{"templateId":"`+tplID+`","check":true}`, http.StatusOK, `"status":1`))
+	// 预检与实际执行同一口径（--check 不保证只读）：同样进待审批。撤掉后实际执行进待审批并占住互斥位。
+	check := executionID(t, expectStatus(t, "check mode", ts, http.MethodPost, "/api/v1/job/execution", admin, `{"templateId":"`+tplID+`","check":true}`, http.StatusOK,
+		`"status":9`, `目标主机含受保护环境（prod）`))
 	expectStatus(t, "cancel check", ts, http.MethodPost, "/api/v1/job/execution/"+check+":cancel", admin, "{}", http.StatusOK)
 	pending := executionID(t, expectStatus(t, "real run", ts, http.MethodPost, "/api/v1/job/execution", admin, `{"templateId":"`+tplID+`"}`, http.StatusOK,
 		`"status":9`, `目标主机含受保护环境（prod）`))
@@ -270,7 +271,7 @@ func TestJob_Slicing(t *testing.T) {
 	if len(f.svc.job.approvals.Started) != 1 || start.BusinessID != group || start.Variables["host_count"] != 5 {
 		t.Fatalf("approval start = %+v (count %d)", start, len(f.svc.job.approvals.Started))
 	}
-	if err := f.svc.job.syncer.Resolve(context.Background(), testfake.Tx{}, group, true, "submitter", ""); err != nil {
+	if err := f.svc.job.syncer.Resolve(context.Background(), testfake.Tx{}, group, true, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	list = expectStatus(t, "approved group", ts, http.MethodGet, "/api/v1/job/execution?page=1&pageSize=10&groupId="+group, admin, "", http.StatusOK)

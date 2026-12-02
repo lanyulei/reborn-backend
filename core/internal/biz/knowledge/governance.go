@@ -49,12 +49,24 @@ type GovernanceUsecase struct {
 	now    func() time.Time
 }
 
+// GovernanceDeps 知识库治理用例的依赖。
+type GovernanceDeps struct {
+	Docs   DocumentRepo
+	Spaces SpaceRepo
+	Logs   SearchLogRepo
+	Jobs   IngestRepo
+	Chunks ChunkRepo
+	Txm    txrun.Manager
+	Notify biznotify.NotificationWriter
+	Dir    Directory
+	Cfg    Config
+	Logger *slog.Logger
+}
+
 // NewGovernanceUsecase new a GovernanceUsecase.
-func NewGovernanceUsecase(docs DocumentRepo, spaces SpaceRepo, logs SearchLogRepo, jobs IngestRepo, chunks ChunkRepo, txm txrun.Manager,
-	notify biznotify.NotificationWriter, dir Directory, cfg Config, logger *slog.Logger,
-) *GovernanceUsecase {
+func NewGovernanceUsecase(d GovernanceDeps) *GovernanceUsecase {
 	return &GovernanceUsecase{
-		docs: docs, spaces: spaces, logs: logs, jobs: jobs, chunks: chunks, txm: txm, notify: notify, dir: dir, cfg: cfg, logger: logger,
+		docs: d.Docs, spaces: d.Spaces, logs: d.Logs, jobs: d.Jobs, chunks: d.Chunks, txm: d.Txm, notify: d.Notify, dir: d.Dir, cfg: d.Cfg, logger: d.Logger,
 		now: time.Now,
 	}
 }

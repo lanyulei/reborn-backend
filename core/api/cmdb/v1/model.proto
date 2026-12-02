@@ -160,7 +160,7 @@ service CmdbScopeService {
     };
     option (system.v1.title) = "查询角色数据范围";
   }
-  // SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限）。
+  // SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限；remove = 收回，角色不再贡献任何范围）。
   rpc SetRoleScope(SetRoleScopeRequest) returns (SetRoleScopeResponse) {
     option (google.api.http) = {
       put: "/api/v1/cmdb/scope/role/{role_id}"
@@ -253,6 +253,8 @@ message RoleScope {
   repeated string model_codes = 4;
   // envs 可见环境；空 = 不限。
   repeated string envs = 5;
+  // configured 是否配置过范围。没有配置过的角色不贡献任何可见范围（与「配置为不限」不同：后者两个列表也都是空的）。
+  bool configured = 6;
 }
 
 // ListRoleScopesRequest 查询角色数据范围请求。
@@ -290,6 +292,8 @@ message SetRoleScopeRequest {
       }
     }
   }];
+  // remove 收回这个角色的数据范围（删除配置；之后该角色不贡献任何可见范围）。为真时忽略 model_codes 与 envs。
+  bool remove = 4;
 }
 
 // SetRoleScopeResponse 设置角色数据范围响应。

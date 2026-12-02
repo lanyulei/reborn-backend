@@ -190,6 +190,15 @@ func classify(d *Discovery, bundles []*Bundle) {
 	if match != nil {
 		d.BundleID, d.CurrentVersion, d.CurrentSHA256 = match.ID, match.Version, match.SHA256
 	}
+	// 同名插件包已经登记在别的分组：不是「未登记」——登记必然冲突（包名全局唯一），列表里就说清楚。
+	if d.Status == DiscoveryNew {
+		for _, b := range bundles {
+			if b.Name == d.Manifest.Bundle && b.Group != d.Group {
+				d.Status, d.Problem = DiscoveryInvalid, fmt.Sprintf("bundle name %q is already registered in group %s", b.Name, b.Group)
+				return
+			}
+		}
+	}
 }
 
 // sameVersionProblem 「版本号相同、内容不同」的说明。
@@ -321,12 +330,9 @@ func (uc *BundleUsecase) RegisterDiscovery(ctx context.Context, in DiscoveryRegi
 		return nil, false, errors.Conflict(ErrBundleNameExists.Reason,
 			fmt.Sprintf("bundle name %q is already registered in group %s", existing.Name, existing.Group))
 	}
-	if existing.SHA256 != in.SHA256 && existing.Version == manifest.Version {
-		return nil, false, invalidf("file %s cannot be registered: %s", in.FileName, sameVersionProblem(existing))
-	}
 	signature := d.Signature
 	if signature == nil {
-		signature = []byte{} // 未签名：清除已登记的签名
+		signature = []byte{}
 	}
 	upd := BundleUpdate{
 		Version:   &manifest.Version,
@@ -335,7 +341,23 @@ func (uc *BundleUsecase) RegisterDiscovery(ctx context.Context, in DiscoveryRegi
 		Signature: &signature,
 		Items:     &items,
 	}
-	if err := uc.mutateUpdate(ctx, existing.ID, upd, true); err != nil {
+	// 「同版本号、内容不同」「登记过签名的包换成没签名的文件」这两项要对着锁住的当前行判（上面读到的
+	// existing 是没加锁的快照：两台宿主同时登记两份不同内容、同一个版本号的文件时，各自都看不到对方）。
+	guard := func(current *Bundle) error {
+		if current.Group != in.Group {
+			return errors.Conflict(ErrBundleNameExists.Reason, fmt.Sprintf("bundle name %q is already registered in group %s", current.Name, current.Group))
+		}
+		if current.SHA256 != in.SHA256 && current.Version == manifest.Version {
+			return invalidf("file %s cannot be registered: %s", in.FileName, sameVersionProblem(current))
+		}
+		// 升级时若某台宿主漏放了签名文件，发现记录里就没有签名：不能就此把已登记的签名清掉——要求签名
+		// 的实例会从此全部拒绝加载这个包。要么补上签名文件再登记，要么由维护者明确地编辑签名。
+		if len(current.Signature) > 0 && len(signature) == 0 && current.SHA256 != in.SHA256 {
+			return invalidf("file %s cannot be registered: the registered bundle is signed but this file has no signature; add the signature file (or edit the bundle's signature explicitly)", in.FileName)
+		}
+		return nil
+	}
+	if err := uc.mutateUpdateGuarded(ctx, existing.ID, upd, true, guard); err != nil {
 		return nil, false, err
 	}
 	out, _, err := uc.load(ctx, existing.ID)

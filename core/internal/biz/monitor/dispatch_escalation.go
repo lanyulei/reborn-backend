@@ -2,9 +2,7 @@ package biz
 
 import (
 	"context"
-	"log/slog"
 
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 )
@@ -46,18 +44,6 @@ func (uc *DispatchUsecase) WithP2(ext DispatchExt) *DispatchUsecase {
 	r := uc.resolver
 	uc.resolver = NewRecipientResolver(r.dir, r.leaders, r.duty, ext.Roster, ext.Groups)
 	return uc
-}
-
-// ProvideDispatchUsecase 装配带第二、三期协作者的派发用例（wire 用它代替 NewDispatchUsecase）。
-func ProvideDispatchUsecase(txm TxManager, outbox OutboxRepo, writer DispatchWriter, alerts AlertReader, rules RuleReader,
-	subs SubscriptionReader, scopes *ScopeUsecase, dir Directory, leaders DeptLeaders, duty Duty, events EventWriter, logger *slog.Logger,
-	c *conf.Monitor, ext DispatchExt,
-) (*DispatchUsecase, error) {
-	uc, err := NewDispatchUsecase(txm, outbox, writer, alerts, rules, subs, scopes, dir, leaders, duty, events, logger, c)
-	if err != nil {
-		return nil, err
-	}
-	return uc.WithP2(ext), nil
 }
 
 // NewDispatchExt 组装 DispatchExt（wire provider）。

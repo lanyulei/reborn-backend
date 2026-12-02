@@ -28,7 +28,15 @@ func newEscUC(t *testing.T) *escUC {
 	e := newEnv(t)
 	p := testfake.NewMonitorEscalations()
 	groups := &fakeOncallGroups{groups: []biz.OncallGroup{{ID: "og-z", Name: "网络组"}, {ID: ogOps, Name: "运维组"}}}
-	return &escUC{env: e, policies: p, uc: biz.NewEscalationUsecase(e.scopes, p, p, p, groups, e.org, e.org)}
+	return &escUC{env: e, policies: p, uc: biz.NewEscalationUsecase(biz.EscalationDeps{
+		Scopes:    e.scopes,
+		Reader:    p,
+		Writer:    p,
+		Usage:     p,
+		Groups:    groups,
+		Dir:       e.org,
+		Schedules: e.org,
+	})}
 }
 
 func escSpec(groupID, name string) biz.EscalationSpec {

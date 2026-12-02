@@ -262,6 +262,13 @@ func (s *MonitorEngineEvents) Seed(ev biz.EngineEvent) {
 	s.rows = append(s.rows, &MonitorEngineEventRow{EngineEvent: ev, Status: mc.OutboxPending})
 }
 
+// SeedRelayed 预置一条已发布到总线（待 core 消费者处理）的行。
+func (s *MonitorEngineEvents) SeedRelayed(ev biz.EngineEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rows = append(s.rows, &MonitorEngineEventRow{EngineEvent: ev, Status: mc.OutboxRelayed})
+}
+
 // Row 取一行的副本；不存在返回 nil。
 func (s *MonitorEngineEvents) Row(id string) *MonitorEngineEventRow {
 	s.mu.Lock()
@@ -305,6 +312,16 @@ func (s *MonitorEngineEvents) FinishTx(_ context.Context, _ txrun.Tx, id string,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r := s.row(id); r != nil && r.Status == mc.OutboxPending {
+		r.Status, r.LastError = status, reason
+	}
+	return nil
+}
+
+// SettleRelayedTx implements biz.EngineEventRepo.
+func (s *MonitorEngineEvents) SettleRelayedTx(_ context.Context, _ txrun.Tx, id string, status int32, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.row(id); r != nil && r.Status == mc.OutboxRelayed {
 		r.Status, r.LastError = status, reason
 	}
 	return nil

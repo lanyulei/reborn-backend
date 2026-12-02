@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 	"github.com/lanyulei/reborn/backend/kit/monitorpipeline"
 
@@ -31,15 +30,6 @@ func (uc *RuleUsecase) WithP2(ext RuleExt) *RuleUsecase {
 	ext.MatchAttrs = ruleMatchAttrs(ext.MatchAttrs)
 	uc.ext = ext
 	return uc
-}
-
-// ProvideRuleUsecase 装配带第二、三期协作者的规则用例（wire 用它代替 NewRuleUsecase）。
-func ProvideRuleUsecase(scopes *ScopeUsecase, reader RuleReader, lookup RuleLookup, writer RuleWriter, versions RuleVersionReader,
-	evals EvalReader, datasources DatasourceLookup, dir Directory, schedules Schedules,
-	escalations EscalationReader, tickets TicketCatalog, workflows Workflows, c *conf.Monitor,
-) *RuleUsecase {
-	return NewRuleUsecase(scopes, reader, lookup, writer, versions, evals, datasources, dir, schedules).
-		WithP2(RuleExt{Escalations: escalations, Tickets: tickets, Workflows: workflows, MatchAttrs: c.GetCiMatchAttrs()})
 }
 
 // ruleMatchAttrs 规整可关联属性清单：去空白、去重；为空时取缺省（ip）。

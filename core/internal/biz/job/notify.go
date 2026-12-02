@@ -2,16 +2,26 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/lanyulei/reborn/backend/kit/eventbus"
+	"github.com/lanyulei/reborn/backend/kit/eventbus/events"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
+
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	jc "github.com/lanyulei/reborn/backend/kit/jobcontract"
 )
 
 // executionPath 通知里执行详情链接的路径（前端路由）。
 const executionPath = "/job/execution/"
+
+// notifyBatch 一轮至多通知的执行数。
+const notifyBatch = 50
 
 // noticeTitleMaxBytes 通知标题的字节上限：通知域按字节限长（标题列 varchar(255)，超限的事件被拒绝后
 // 这条通知就丢了）。标题先按字符截到 80 个——名称里有 4 字节字符（emoji、扩展区汉字）时仍可达 320 字节，
@@ -60,30 +70,59 @@ func noticeSeverity(status int32) int32 {
 // Run 发出执行结束通知（后台循环；多实例并发安全）。每条执行一个事务：行锁领取并标记已通知、
 // 写通知事件，同事务提交——不会漏发，也不会重复发。返回本轮处理的条数。
 func (uc *NotifyUsecase) Run(ctx context.Context) (int, error) {
-	done := 0
-	for done < 50 {
-		var found bool
-		err := uc.txs.WithinTx(ctx, func(tx Tx) error {
-			e, err := uc.queue.ClaimTx(ctx, tx)
-			if err != nil || e == nil {
-				return err
-			}
-			found = true
-			// 被执行人自己取消的执行不通知：他已经知道了。
-			if e.Status == jc.StatusCanceled && e.Trigger == jc.TriggerManual {
-				return nil
-			}
-			return uc.notifier.NotifyTx(ctx, tx, uc.notice(e))
+	// 没有失败次数列：任何一行失败（写通知事件出错）都停下本轮，整批留给下一轮（事务已回滚、行未被标记）。
+	return workq.Drain(ctx, uc.txs.WithinTx, workq.DrainOptions{Name: "job execution notify", Batch: notifyBatch},
+		workq.RowHandler[FinishedExecution, Tx]{
+			Claim: func(ctx context.Context, tx Tx, _ []string) (*FinishedExecution, error) {
+				return uc.queue.ClaimTx(ctx, tx)
+			},
+			ID: func(e *FinishedExecution) string { return e.ID },
+			Process: func(ctx context.Context, tx Tx, e *FinishedExecution) error {
+				// 被执行人自己取消的执行不通知：他已经知道了。
+				if e.Status == jc.StatusCanceled && e.Trigger == jc.TriggerManual {
+					return nil
+				}
+				return uc.notifier.NotifyTx(ctx, tx, uc.notice(e))
+			},
 		})
-		if err != nil {
-			return done, err
-		}
-		if !found {
-			break
-		}
-		done++
+}
+
+// FinishedConsumerName 事件总线上 reborn.job.execution.finished 的消费者名。
+const FinishedConsumerName = "core-job-execution-finished"
+
+// FinishedConsumer 作业结束事件的消费者：作业引擎在执行到达终态的事务里发事件（结果未知延后 5 分钟），这里
+// 按 ID 领取并通知。与轮询循环（Run）互斥靠 job_execution.notify_time：谁先把它置上谁通知，另一方领到 nil。
+type FinishedConsumer struct {
+	uc   *NotifyUsecase
+	gate EventGate
+}
+
+// NewFinishedConsumer new a FinishedConsumer.
+func NewFinishedConsumer(uc *NotifyUsecase, gate EventGate) *FinishedConsumer {
+	return &FinishedConsumer{uc: uc, gate: gate}
+}
+
+// Handle implements eventbus.Handler。
+func (c *FinishedConsumer) Handle(ctx context.Context, ev *eventbus.Event) error {
+	var p events.JobExecutionFinished
+	if err := json.Unmarshal(ev.Payload, &p); err != nil || !idgen.IsUUID(p.ExecutionID) {
+		return fmt.Errorf("%w: job execution finished payload: %v", eventbus.ErrDrop, err)
 	}
-	return done, nil
+	return c.uc.txs.WithinTx(ctx, func(tx Tx) error {
+		fresh, err := c.gate.Consume(ctx, tx, FinishedConsumerName, ev.ID)
+		if err != nil || !fresh {
+			return err
+		}
+		e, err := c.uc.queue.ClaimByIDTx(ctx, tx, p.ExecutionID)
+		if err != nil || e == nil {
+			return err
+		}
+		// 被执行人自己取消的执行不通知：他已经知道了。
+		if e.Status == jc.StatusCanceled && e.Trigger == jc.TriggerManual {
+			return nil
+		}
+		return c.uc.notifier.NotifyTx(ctx, tx, c.uc.notice(e))
+	})
 }
 
 func (uc *NotifyUsecase) notice(e *FinishedExecution) Notice {

@@ -62,3 +62,21 @@ func TestRuntimeApprovalEvidenceOf(t *testing.T) {
 		t.Fatal("a store without the capability must be reported, not answered with zero evidence")
 	}
 }
+
+// 「通过算不算数」的规则只在这里：宽松口径看有没有人同意或有没有环节被跳过，严格口径只看有没有人同意。
+func TestApprovalEvidenceReviewed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		ev              ApprovalEvidence
+		lenient, strict bool
+	}{
+		{ApprovalEvidence{}, true, false},
+		{ApprovalEvidence{SkippedApprovals: 1}, false, false},
+		{ApprovalEvidence{SkippedApprovals: 1, HumanApprovals: 1}, true, true},
+		{ApprovalEvidence{HumanApprovals: 2}, true, true},
+	} {
+		if c.ev.Reviewed(false) != c.lenient || c.ev.Reviewed(true) != c.strict {
+			t.Errorf("%+v: Reviewed = %v/%v, want %v/%v", c.ev, c.ev.Reviewed(false), c.ev.Reviewed(true), c.lenient, c.strict)
+		}
+	}
+}

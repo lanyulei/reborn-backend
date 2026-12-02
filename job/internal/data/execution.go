@@ -25,10 +25,14 @@ var (
 // 状态字面量与 kit/jobcontract 一致：1 排队中 2 执行中 4 失败 6 已取消 8 结果未知 9 待审批（引擎不领取、不清扫）。
 type executionRepo struct {
 	data *Data
+	// publish 接入了事件总线：执行到达终态时在同一事务写结束事件（见 bus.go）。
+	publish bool
 }
 
 // NewExecutionRepo new an executionRepo.
-func NewExecutionRepo(data *Data) *executionRepo { return &executionRepo{data: data} }
+func NewExecutionRepo(data *Data, publishing Publishing) *executionRepo {
+	return &executionRepo{data: data, publish: bool(publishing)}
+}
 
 // uniqueViolation PostgreSQL 的唯一约束冲突错误码（SQLSTATE 23505）。
 const uniqueViolation = "23505"
@@ -195,7 +199,7 @@ func (r *executionRepo) Report(ctx context.Context, executionID string, decide f
 			return err
 		}
 		if m.Revive {
-			if revived, err = reviveExecution(ctx, tx, executionID); err != nil {
+			if revived, err = reviveExecution(ctx, tx, executionID, r.publish); err != nil {
 				return err
 			}
 		}
@@ -277,6 +281,11 @@ func (r *executionRepo) Finish(ctx context.Context, executionID string, decide f
 			executionID, m.Status, m.Error, m.CommitID); err != nil {
 			return fmt.Errorf("finish execution: %w", err)
 		}
+		if r.publish {
+			if err := publishFinished(ctx, tx, executionID, m.Status, 0); err != nil {
+				return fmt.Errorf("publish execution finished: %w", err)
+			}
+		}
 		return nil
 	})
 }
@@ -294,7 +303,7 @@ func (r *executionRepo) Finish(ctx context.Context, executionID string, decide f
 // 两道防线：语句自带「没有别的行占着互斥位」的条件（常见情形，不产生错误）；语句放在保存点里执行，
 // 条件判定与对方提交之间的竞态最终由唯一索引裁决——撞上唯一约束即回滚到保存点，按「未恢复」处理，
 // 外层事务照常提交。
-func reviveExecution(ctx context.Context, tx pgx.Tx, executionID string) (bool, error) {
+func reviveExecution(ctx context.Context, tx pgx.Tx, executionID string, publish bool) (bool, error) {
 	sp, err := tx.Begin(ctx) // 嵌套事务 = SAVEPOINT
 	if err != nil {
 		return false, fmt.Errorf("revive execution: savepoint: %w", err)
@@ -318,7 +327,14 @@ func reviveExecution(ctx context.Context, tx pgx.Tx, executionID string) (bool, 
 	if err := sp.Commit(ctx); err != nil {
 		return false, fmt.Errorf("revive execution: release savepoint: %w", err)
 	}
-	return tag.RowsAffected() > 0, nil
+	revived := tag.RowsAffected() > 0
+	if revived && publish {
+		// 恢复为执行中：撤回延后发布、尚未发出的「结果未知」事件（真正结束时再发真实结果）。
+		if err := cancelPendingFinished(ctx, tx, executionID); err != nil {
+			return false, fmt.Errorf("revive execution: cancel pending finished event: %w", err)
+		}
+	}
+	return revived, nil
 }
 
 // ExpireLeases implements biz.HousekeepRepo：到期判定与落库时间都取数据库时钟；SKIP LOCKED 让
@@ -326,7 +342,7 @@ func reviveExecution(ctx context.Context, tx pgx.Tx, executionID string) (bool, 
 // 已是结果未知的执行（包括节点仍在上报、但因互斥位被占而未能恢复的）不会被再次处理。
 // 选行放在 MATERIALIZED 的 CTE 里，理由同 ClaimNext。
 func (r *executionRepo) ExpireLeases(ctx context.Context, reason string, limit int) (int, error) {
-	tag, err := r.data.Pool.Exec(ctx, `
+	const expire = `
 		WITH expired AS MATERIALIZED (
 			SELECT id FROM job_execution
 			WHERE status = 2 AND lease_until < now()
@@ -336,12 +352,35 @@ func (r *executionRepo) ExpireLeases(ctx context.Context, reason string, limit i
 		)
 		UPDATE job_execution e SET status = 8, finish_time = now(), error = $1
 		FROM expired
-		WHERE e.id = expired.id`,
-		reason, limit)
-	if err != nil {
-		return 0, fmt.Errorf("expire execution leases: %w", err)
+		WHERE e.id = expired.id
+		RETURNING e.id::text`
+	if !r.publish {
+		tag, err := r.data.Pool.Exec(ctx, expire, reason, limit)
+		if err != nil {
+			return 0, fmt.Errorf("expire execution leases: %w", err)
+		}
+		return int(tag.RowsAffected()), nil
 	}
-	return int(tag.RowsAffected()), nil
+	// 接入总线：置为结果未知与「延后 unknownGrace 发布的结束事件」同一事务；节点在宽限期内恢复的，事件被撤回。
+	n := 0
+	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, expire, reason, limit)
+		if err != nil {
+			return fmt.Errorf("expire execution leases: %w", err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("expire execution leases: %w", err)
+		}
+		for _, id := range ids {
+			if err := publishFinished(ctx, tx, id, 8, unknownGrace); err != nil {
+				return fmt.Errorf("publish execution unknown: %w", err)
+			}
+		}
+		n = len(ids)
+		return nil
+	})
+	return n, err
 }
 
 // PurgeLogs implements biz.HousekeepRepo：只删已结束（非排队中 / 执行中）的执行的日志块。

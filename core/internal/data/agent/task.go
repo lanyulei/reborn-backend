@@ -166,6 +166,16 @@ func (r *taskRepo) List(ctx context.Context, f biz.TaskFilter, page, pageSize in
 }
 
 // ActiveByIncident implements biz.TaskRepo.
+// CountActiveDryRuns implements biz.TaskRepo.
+func (r *taskRepo) CountActiveDryRuns(ctx context.Context, requesterID string) (int, error) {
+	var n int
+	if err := r.data.Pool.QueryRow(ctx,
+		"SELECT count(*) FROM agent_task WHERE requester_id = $1 AND dry_run AND status IN ('queued', 'running')", requesterID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count active agent dry runs: %w", err)
+	}
+	return n, nil
+}
+
 func (r *taskRepo) ActiveByIncident(ctx context.Context, incidentID, kind string) (*biz.Task, error) {
 	if kind == "" {
 		kind = biz.KindDiagnose

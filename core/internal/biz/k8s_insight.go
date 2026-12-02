@@ -74,7 +74,7 @@ func (h k8sHosts) FindByIP(ctx context.Context, userID, ip string) ([]bizk8s.Hos
 	if err != nil {
 		return nil, err
 	}
-	filter := bizcmdb.SearchFilter{Query: ip, Limit: bizcmdb.SearchMaxLimit}
+	filter := bizcmdb.SearchFilter{Query: ip, Limit: bizcmdb.SearchMaxLimit, Grants: scope.GrantFilter()}
 	if !scope.Unrestricted {
 		if !scope.ModelUnrestricted {
 			if len(scope.Models) == 0 {

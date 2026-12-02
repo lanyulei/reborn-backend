@@ -54,6 +54,14 @@ func (r *scopeRepo) ListAll(ctx context.Context) ([]*biz.RoleScope, error) {
 	return r.query(ctx, "")
 }
 
+// Delete implements biz.ScopeRepo.
+func (r *scopeRepo) Delete(ctx context.Context, roleID string) error {
+	if _, err := r.data.Pool.Exec(ctx, "DELETE FROM cmdb_role_scope WHERE role_id = $1", roleID); err != nil {
+		return fmt.Errorf("delete cmdb role scope: %w", err)
+	}
+	return nil
+}
+
 // Upsert implements biz.ScopeRepo.
 func (r *scopeRepo) Upsert(ctx context.Context, rs *biz.RoleScope) error {
 	_, err := r.data.Pool.Exec(ctx,

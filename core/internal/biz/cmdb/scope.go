@@ -19,22 +19,43 @@ type RoleScope struct {
 	UpdateTime time.Time
 }
 
-// Scope 用户有效数据范围（启用角色范围的并集）。类型与环境是两个独立维度，各有自己的「不限」标记：
-// 只有两者都不限才是 Unrestricted——此前「类型不限」的范围行会被直接判成完全不限，同一行（以及
-// 其它角色行）的环境限制随之丢失，配成「全部类型 + 仅生产」的角色能看到并修改所有环境的资源。
+// ScopeGrant 一个角色授予的范围：类型与环境要同时落在同一条里才算可见。
+type ScopeGrant struct {
+	// Models 可见类型；nil = 类型不限。
+	Models []string `json:"m"`
+	// Envs 可见环境；nil = 环境不限。
+	Envs []string `json:"e"`
+}
+
+// allows 报告资源是否落在这一条授权里。
+func (g ScopeGrant) allows(modelCode, env string) bool {
+	return (g.Models == nil || slices.Contains(g.Models, modelCode)) && (g.Envs == nil || slices.Contains(g.Envs, env))
+}
+
+// Scope 用户有效数据范围：各启用角色的范围逐条保留（Grants），资源要落在其中某一个角色的
+// 「类型 × 环境」里才可见。
+//
+// 此前各角色的类型、环境分别取并集再组合：角色 A（主机 × 测试）加角色 B（数据库 × 生产）的人能看到并
+// 修改「主机 × 生产」——哪个角色都没授过的组合。
+//
+// Models / Envs / ModelUnrestricted / EnvUnrestricted 是各条授权在单个维度上的并集，只回答「这个类型
+// （或环境）有没有可能可见」：用来给前端回显、提前拒绝整个维度都不可见的请求、在 SQL 里做能走索引的
+// 粗筛。单凭它们不能判定一个资源可见——判定用 Allows，查询另叠 GrantFilter。
 type Scope struct {
-	// Unrestricted 完全不限：超管，或已配置角色的范围为「类型不限且环境不限」。
+	// Unrestricted 完全不限：超管，或某个角色的范围为「类型不限且环境不限」。
 	Unrestricted bool
-	// ModelUnrestricted 类型不限（任一已配置角色的 ModelCodes 为空）；为真时忽略 Models。
+	// Grants 逐角色的授权。nil 表示调用方手工构造了只有并集的范围（仅测试），此时按并集判定。
+	Grants []ScopeGrant
+	// ModelUnrestricted 存在类型不限的授权；为真时忽略 Models。
 	ModelUnrestricted bool
-	// Models 可见类型集合；ModelUnrestricted=true 时忽略。
+	// Models 各授权可见类型的并集；ModelUnrestricted=true 时忽略。
 	Models map[string]struct{}
-	// Envs 可见环境集合；EnvUnrestricted=true 时忽略。
+	// Envs 各授权可见环境的并集；EnvUnrestricted=true 时忽略。
 	Envs            map[string]struct{}
 	EnvUnrestricted bool
 }
 
-// AllowsModel 报告类型是否可见。
+// AllowsModel 报告类型是否可能可见（在某条授权里；不看环境）。
 func (s Scope) AllowsModel(code string) bool {
 	if s.Unrestricted || s.ModelUnrestricted {
 		return true
@@ -43,7 +64,7 @@ func (s Scope) AllowsModel(code string) bool {
 	return ok
 }
 
-// AllowsEnv 报告环境是否可见（空环境视为"未分环境"，仅环境不限时可见）。
+// AllowsEnv 报告环境是否可能可见（在某条授权里；不看类型。空环境视为"未分环境"，仅环境不限时可见）。
 func (s Scope) AllowsEnv(env string) bool {
 	if s.Unrestricted || s.EnvUnrestricted {
 		return true
@@ -52,9 +73,117 @@ func (s Scope) AllowsEnv(env string) bool {
 	return ok
 }
 
-// Allows 报告资源是否在范围内。
+// Allows 报告资源是否在范围内：类型与环境须落在同一条授权里。
 func (s Scope) Allows(modelCode, env string) bool {
-	return s.AllowsModel(modelCode) && s.AllowsEnv(env)
+	if s.Unrestricted {
+		return true
+	}
+	if s.Grants == nil {
+		return s.AllowsModel(modelCode) && s.AllowsEnv(env)
+	}
+	return slices.ContainsFunc(s.Grants, func(g ScopeGrant) bool { return g.allows(modelCode, env) })
+}
+
+// ModelsIn 在某个环境里可见的类型：all = 该环境下类型不限；否则是类型列表（空 = 该环境下什么都看不到）。
+func (s Scope) ModelsIn(env string) (models []string, all bool) {
+	if s.Unrestricted {
+		return nil, true
+	}
+	if s.Grants == nil {
+		if !s.AllowsEnv(env) {
+			return []string{}, false
+		}
+		if s.ModelUnrestricted {
+			return nil, true
+		}
+		return scopeKeyList(s.Models), false
+	}
+	models = []string{}
+	for _, g := range s.Grants {
+		if g.Envs != nil && !slices.Contains(g.Envs, env) {
+			continue
+		}
+		if g.Models == nil {
+			return nil, true
+		}
+		for _, m := range g.Models {
+			if !slices.Contains(models, m) {
+				models = append(models, m)
+			}
+		}
+	}
+	return models, false
+}
+
+// GrantFilter 查询时除并集粗筛之外还要叠加的逐条授权；nil = 不必叠加（并集已经精确：不限、只有一条
+// 授权、或各条授权在某个维度上完全相同）。
+func (s Scope) GrantFilter() []ScopeGrant {
+	if s.Unrestricted || len(s.Grants) < 2 {
+		return nil
+	}
+	sameModels, sameEnvs := true, true
+	for _, g := range s.Grants[1:] {
+		sameModels = sameModels && sameSet(g.Models, s.Grants[0].Models)
+		sameEnvs = sameEnvs && sameSet(g.Envs, s.Grants[0].Envs)
+	}
+	if sameModels || sameEnvs {
+		return nil
+	}
+	return s.Grants
+}
+
+// ScopeFilter 数据范围落到查询里的形态：ModelCodes / Envs 是能走索引的并集粗筛（nil = 该维度不限，
+// 非 nil 的空集合 = 什么都看不到），Grants 非空时资源还须落在其中某一条授权里。零值 = 不叠加任何范围。
+type ScopeFilter struct {
+	ModelCodes []string
+	Envs       []string
+	Grants     []ScopeGrant
+}
+
+// IsZero 报告是否不叠加任何范围。
+func (f ScopeFilter) IsZero() bool {
+	return f.ModelCodes == nil && f.Envs == nil && len(f.Grants) == 0
+}
+
+// Matches 报告资源是否通过这组过滤（仓储 SQL 的参照语义；内存桩用它保持同一口径）。
+func (f ScopeFilter) Matches(modelCode, env string) bool {
+	if (f.ModelCodes != nil && !slices.Contains(f.ModelCodes, modelCode)) || (f.Envs != nil && !slices.Contains(f.Envs, env)) {
+		return false
+	}
+	return GrantsAllow(f.Grants, modelCode, env)
+}
+
+// GrantsAllow 报告资源是否落在某一条授权里；没有授权（不叠加）恒为真。
+func GrantsAllow(grants []ScopeGrant, modelCode, env string) bool {
+	return len(grants) == 0 || slices.ContainsFunc(grants, func(g ScopeGrant) bool { return g.allows(modelCode, env) })
+}
+
+// Filter 数据范围的查询形态；完全不限时是零值。
+func (s Scope) Filter() ScopeFilter {
+	if s.Unrestricted {
+		return ScopeFilter{}
+	}
+	f := ScopeFilter{Grants: s.GrantFilter()}
+	if !s.ModelUnrestricted {
+		f.ModelCodes = scopeKeyList(s.Models)
+	}
+	if !s.EnvUnrestricted {
+		f.Envs = scopeKeyList(s.Envs)
+	}
+	return f
+}
+
+// sameSet 两个集合是否相同（nil 表示不限，只与 nil 相同）。
+func sameSet(a, b []string) bool {
+	if (a == nil) != (b == nil) || len(a) != len(b) {
+		return false
+	}
+	for _, x := range a {
+		if !slices.Contains(b, x) {
+			return false
+		}
+	}
+	return true
 }
 
 // ScopeRepo 角色范围仓储接口。
@@ -63,6 +192,8 @@ type ScopeRepo interface {
 	ListByRoles(ctx context.Context, roleIDs []string) ([]*RoleScope, error)
 	ListAll(ctx context.Context) ([]*RoleScope, error)
 	Upsert(ctx context.Context, scope *RoleScope) error
+	// Delete 删除角色的范围配置（幂等）。
+	Delete(ctx context.Context, roleID string) error
 }
 
 // RoleSource 跨域窄接口：用户启用角色（system 域 AuthzUsecase 实现）。
@@ -97,8 +228,8 @@ const SelfRolePrefix = "k8s_self_"
 
 // Resolve 解析用户有效范围（fail-closed）：超管不限；否则只看启用角色里配置了范围行的那些——
 // 没有范围行的角色不贡献任何范围；范围行存在且类型为空 → 类型不限（见 RoleScope）；
-// 否则类型为各角色并集，环境同理（任一已配置角色环境为空 → 环境不限）。类型与环境各自判定，
-// 两者都不限才是完全不限。k8s_self_ 前缀的专属角色一律跳过。非可用用户 / 无启用角色 / 全部角色
+// 环境同理。各角色的范围逐条保留，资源须落在某一个角色的「类型 × 环境」里；某个角色类型与环境都不限
+// 才是完全不限。k8s_self_ 前缀的专属角色一律跳过。非可用用户 / 无启用角色 / 全部角色
 // 未配置 → 受限且为空（什么都看不到；接口权限层通常已拒绝）。
 func (uc *ScopeUsecase) Resolve(ctx context.Context, userID string) (Scope, error) {
 	isAdmin, roleIDs, err := uc.roles.EnabledRoleIDs(ctx, userID)
@@ -108,7 +239,7 @@ func (uc *ScopeUsecase) Resolve(ctx context.Context, userID string) (Scope, erro
 	if isAdmin {
 		return Scope{Unrestricted: true}, nil
 	}
-	scope := Scope{Models: map[string]struct{}{}, Envs: map[string]struct{}{}}
+	scope := Scope{Grants: []ScopeGrant{}, Models: map[string]struct{}{}, Envs: map[string]struct{}{}}
 	if len(roleIDs) == 0 {
 		return scope, nil
 	}
@@ -127,23 +258,36 @@ func (uc *ScopeUsecase) Resolve(ctx context.Context, userID string) (Scope, erro
 		if _, skip := selfRoles[rs.RoleID]; skip {
 			continue
 		}
+		grant := ScopeGrant{}
 		if len(rs.ModelCodes) == 0 {
 			scope.ModelUnrestricted = true // 显式配置的「类型不限」
+		} else {
+			grant.Models = dedupe(rs.ModelCodes)
 		}
 		for _, code := range rs.ModelCodes {
 			scope.Models[code] = struct{}{}
 		}
 		if len(rs.Envs) == 0 {
 			scope.EnvUnrestricted = true
+		} else {
+			grant.Envs = dedupe(rs.Envs)
 		}
 		for _, env := range rs.Envs {
 			scope.Envs[env] = struct{}{}
 		}
-	}
-	if scope.ModelUnrestricted && scope.EnvUnrestricted {
-		return Scope{Unrestricted: true}, nil
+		if grant.Models == nil && grant.Envs == nil {
+			return Scope{Unrestricted: true}, nil // 这个角色类型与环境都不限
+		}
+		scope.Grants = append(scope.Grants, grant)
 	}
 	return scope, nil
+}
+
+// dedupe 去重并排序（不改入参）。
+func dedupe(items []string) []string {
+	out := slices.Clone(items)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // AllModelCodes 全部类型的编码（类型不限时回显给前端：前端按 modelCodes 过滤可见类型）。
@@ -223,6 +367,21 @@ func (uc *ScopeUsecase) SetRoleScope(ctx context.Context, actor Actor, roleID st
 		return nil, err
 	}
 	return rs, nil
+}
+
+// RemoveRoleScope 收回角色的数据范围：删除配置，之后该角色不贡献任何可见范围。
+//
+// 「把类型全部取消勾选再保存」得到的是「类型不限」而不是收回（空列表就是不限的标记，见 RoleScope）；
+// 要收回只能删掉这一行。角色须存在；本来就没有配置时是空操作。
+func (uc *ScopeUsecase) RemoveRoleScope(ctx context.Context, roleID string) error {
+	ids, _, _, err := uc.dir.ListRoleRefs(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(ids, roleID) {
+		return ErrRoleNotFound
+	}
+	return uc.scopes.Delete(ctx, roleID)
 }
 
 // Allowed 用户是否持有某接口操作的权限（一个接口的行为需要以另一个接口的权限为前提时用）。

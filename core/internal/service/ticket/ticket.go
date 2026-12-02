@@ -257,7 +257,7 @@ func (s *CatalogService) ListFieldSources(ctx context.Context, _ *v1.ListFieldSo
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListFieldSourcesResponse{Sources: sources, Models: toProtoOptions(models), Roles: toProtoOptions(roles)}, nil
+	return &v1.ListFieldSourcesResponse{Sources: sources, Models: toProtoOptions(models), Roles: toProtoOptions(roles), ActionKinds: s.uc.ActionKinds()}, nil
 }
 
 // TicketService 实现 api/ticket/v1 生成的 TicketServiceServer。

@@ -205,16 +205,16 @@ func (r *relationRepo) Move(ctx context.Context, typeCode string, old, next *biz
 
 // ListRelated implements biz.RelationRepo：按方向连接对端资源，对端名称关键字过滤。
 func (r *relationRepo) ListRelated(ctx context.Context, ciID, typeCode, direction, keyword string, page, pageSize int64) ([]*biz.RelatedCI, int64, error) {
-	return r.listRelated(ctx, ciID, typeCode, direction, keyword, nil, nil, page, pageSize)
+	return r.listRelated(ctx, ciID, typeCode, direction, keyword, biz.ScopeFilter{}, page, pageSize)
 }
 
 // ListRelatedIn implements biz.RelationRepo.
-func (r *relationRepo) ListRelatedIn(ctx context.Context, ciID, typeCode, direction, keyword string, modelCodes, envs []string, page, pageSize int64) ([]*biz.RelatedCI, int64, error) {
-	return r.listRelated(ctx, ciID, typeCode, direction, keyword, modelCodes, envs, page, pageSize)
+func (r *relationRepo) ListRelatedIn(ctx context.Context, ciID, typeCode, direction, keyword string, peers biz.ScopeFilter, page, pageSize int64) ([]*biz.RelatedCI, int64, error) {
+	return r.listRelated(ctx, ciID, typeCode, direction, keyword, peers, page, pageSize)
 }
 
-// listRelated 关联列表；modelCodes / envs 非 nil 时对端按其过滤（空集合即无结果）。
-func (r *relationRepo) listRelated(ctx context.Context, ciID, typeCode, direction, keyword string, modelCodes, envs []string, page, pageSize int64) ([]*biz.RelatedCI, int64, error) {
+// listRelated 关联列表；peers 非零值时对端按其过滤（写法见 appendScope）。
+func (r *relationRepo) listRelated(ctx context.Context, ciID, typeCode, direction, keyword string, peers biz.ScopeFilter, page, pageSize int64) ([]*biz.RelatedCI, int64, error) {
 	self, other := "r.src_id", "r.dst_id"
 	if direction == biz.DirectionIncoming {
 		self, other = "r.dst_id", "r.src_id"
@@ -225,14 +225,9 @@ func (r *relationRepo) listRelated(ctx context.Context, ciID, typeCode, directio
 		args = append(args, dbx.LikeContains(keyword))
 		where += " AND c.name ILIKE $" + strconv.Itoa(len(args))
 	}
-	if modelCodes != nil {
-		args = append(args, dbx.TextArray(modelCodes))
-		where += " AND c.model_code = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
-	if envs != nil {
-		args = append(args, dbx.TextArray(envs))
-		where += " AND c.env = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
+	var scope string
+	scope, args = appendScope(peers, "c", args)
+	where += scope
 	from := " FROM cmdb_relation r JOIN cmdb_ci c ON c.id = " + other + " JOIN cmdb_model m ON m.code = c.model_code" + ciJoinSource + "WHERE "
 	var total int64
 	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*)"+from+where, args...).Scan(&total); err != nil {
@@ -276,18 +271,11 @@ func (r *relationRepo) CountByCI(ctx context.Context, ciID string) (map[biz.Rela
 }
 
 // CountByCIIn implements biz.ScopedRelationRepo：连接对端资源并按类型 / 环境过滤（口径同 listRelated：
-// 对端未删除；modelCodes / envs 为 nil 的维度不限，空集合即无结果）。两个分支共用同一组参数。
-func (r *relationRepo) CountByCIIn(ctx context.Context, ciID string, modelCodes, envs []string) (map[biz.RelationKey]int64, error) {
+// 对端未删除，范围写法见 appendScope）。两个分支共用同一组参数。
+func (r *relationRepo) CountByCIIn(ctx context.Context, ciID string, peers biz.ScopeFilter) (map[biz.RelationKey]int64, error) {
 	args := []any{ciID}
-	peer := " AND c.delete_time IS NULL"
-	if modelCodes != nil {
-		args = append(args, dbx.TextArray(modelCodes))
-		peer += " AND c.model_code = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
-	if envs != nil {
-		args = append(args, dbx.TextArray(envs))
-		peer += " AND c.env = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
+	scope, args := appendScope(peers, "c", args)
+	peer := " AND c.delete_time IS NULL" + scope
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT r.type_code, 'outgoing', count(*) FROM cmdb_relation r JOIN cmdb_ci c ON c.id = r.dst_id
 		 WHERE r.src_id = $1`+peer+` GROUP BY r.type_code
@@ -437,16 +425,16 @@ const neighborsRowsPerNode = 4
 // Neighbors implements biz.RelationRepo：逐层 BFS（每层一条 SQL，层数 ≤3），两个方向同时展开；
 // 边按关系 ID 去重，节点达上限或单层行数达上限即停止并报告截断。
 func (r *relationRepo) Neighbors(ctx context.Context, ciID, flow string, depth, maxNodes int32) ([]*biz.TopologyNode, []*biz.TopologyEdge, bool, error) {
-	return r.neighbors(ctx, ciID, flow, depth, maxNodes, nil, nil)
+	return r.neighbors(ctx, ciID, flow, depth, maxNodes, biz.ScopeFilter{})
 }
 
 // NeighborsIn implements biz.ScopedRelationRepo：范围外的对端在每层 SQL 里就排除，不占 maxNodes 预算
 // （根节点不受限：调用方已按范围校验过根资源）。
-func (r *relationRepo) NeighborsIn(ctx context.Context, ciID, flow string, depth, maxNodes int32, modelCodes, envs []string) ([]*biz.TopologyNode, []*biz.TopologyEdge, bool, error) {
-	return r.neighbors(ctx, ciID, flow, depth, maxNodes, modelCodes, envs)
+func (r *relationRepo) NeighborsIn(ctx context.Context, ciID, flow string, depth, maxNodes int32, peers biz.ScopeFilter) ([]*biz.TopologyNode, []*biz.TopologyEdge, bool, error) {
+	return r.neighbors(ctx, ciID, flow, depth, maxNodes, peers)
 }
 
-func (r *relationRepo) neighbors(ctx context.Context, ciID, flow string, depth, maxNodes int32, modelCodes, envs []string) ([]*biz.TopologyNode, []*biz.TopologyEdge, bool, error) {
+func (r *relationRepo) neighbors(ctx context.Context, ciID, flow string, depth, maxNodes int32, peers biz.ScopeFilter) ([]*biz.TopologyNode, []*biz.TopologyEdge, bool, error) {
 	var root biz.TopologyNode
 	if err := r.data.Pool.QueryRow(ctx,
 		`SELECT c.id, c.name, c.model_code, m.name, c.status, c.env FROM cmdb_ci c JOIN cmdb_model m ON m.code = c.model_code
@@ -474,16 +462,7 @@ func (r *relationRepo) neighbors(ctx context.Context, ciID, flow string, depth, 
 	}
 	// 对端的范围过滤（nil 的维度不限）：拼在每层 SQL 里，范围外的邻居不占 maxNodes 预算。
 	// $1 = 当前层节点、$2 = 行数上限，其后依次是范围参数；args[0] 每层随 frontier 更新。
-	args := []any{nil, rowLimit + 1}
-	peerScope := ""
-	if modelCodes != nil {
-		args = append(args, dbx.TextArray(modelCodes))
-		peerScope += " AND c.model_code = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
-	if envs != nil {
-		args = append(args, dbx.TextArray(envs))
-		peerScope += " AND c.env = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
+	peerScope, args := appendScope(peers, "c", []any{nil, rowLimit + 1})
 	for level := int32(1); level <= depth && len(frontier) > 0 && !truncated; level++ {
 		args[0] = dbx.TextArray(frontier)
 		rows, err := r.data.Pool.Query(ctx,

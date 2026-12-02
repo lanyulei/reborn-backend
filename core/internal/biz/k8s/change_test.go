@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,11 +37,9 @@ type changeFakes struct {
 	ticketStatus int32 // 非 0：流程在发起时即结束
 	cancelled    []string
 	templateErr  error
-	// evidence 审批工单的流程上的审批证据（缺省：既没有被跳过的审批环节，也没有人同意）；
-	// proofErr 非空时读取失败；noProof 时不提供证据来源。
-	evidence ApprovalEvidence
-	proofErr error
-	noProof  bool
+	// evidence 流程引擎对审批工单给出的审批结论（缺省：没有审批环节被跳过、也没有人同意 → 普通变更算
+	// 通过，自助申请不算）；nil = 无法证明有人审批过。
+	evidence *ApprovalOutcome
 	// listPage / listSize 最近一次列表查询收到的分页参数。
 	listPage, listSize int64
 
@@ -58,6 +58,7 @@ type changeFakes struct {
 
 func newChangeFakes() *changeFakes {
 	return &changeFakes{
+		evidence: &ApprovalOutcome{Reviewed: true},
 		approval: ClusterApproval{Name: "prod-1", Enabled: true, TemplateID: "tpl"}, settings: map[string]string{},
 		changes: map[string]*Change{}, execs: map[string][]byte{}, requester: map[string]*kc.ChangeRequester{}, ttl: map[string]time.Duration{},
 		roleIDs: []string{"r1"}, scopes: map[string][]*RoleScope{},
@@ -222,30 +223,12 @@ func (t fakeChangeTickets) Cancel(_ context.Context, ticketID, userID string) er
 	return cancelTicket(t.f, ticketID, userID)
 }
 
-// Proof implements ApprovalProof：给出夹具里的审批证据。
-func (t fakeChangeTickets) Proof(context.Context, txrun.Tx, string, string) (ApprovalEvidence, error) {
-	return t.f.evidence, t.f.proofErr
-}
-
 func createTicket(f *changeFakes, in ChangeTicket) (string, string, bool, int32, error) {
 	if f.ticketErr != nil {
 		return "", "", false, 0, f.ticketErr
 	}
 	f.tickets = append(f.tickets, in)
 	return "ticket-1", "CHG-1", f.ticketStatus != 0, f.ticketStatus, nil
-}
-
-// ticketsWithoutProof 只实现 ChangeTickets 的工单适配器：没有审批证据来源（装配缺陷的模拟）。
-type ticketsWithoutProof struct{ f *changeFakes }
-
-func (t ticketsWithoutProof) CheckTemplate(context.Context, string) error { return t.f.templateErr }
-
-func (t ticketsWithoutProof) Create(_ context.Context, in ChangeTicket) (string, string, bool, int32, error) {
-	return createTicket(t.f, in)
-}
-
-func (t ticketsWithoutProof) Cancel(_ context.Context, ticketID, userID string) error {
-	return cancelTicket(t.f, ticketID, userID)
 }
 
 func cancelTicket(f *changeFakes, ticketID, userID string) error {
@@ -257,7 +240,7 @@ func (f *changeFakes) CanBypass(context.Context, string) (bool, error) { return 
 func (f *changeFakes) CanDebug(context.Context, string) (bool, error)  { return !f.noDebug, nil }
 
 // Approved implements ChangeRefresher.
-func (f *changeFakes) Approved(context.Context, int) ([]ApprovedChange, error) {
+func (f *changeFakes) Approved(context.Context, string, int) ([]ApprovedChange, error) {
 	var out []ApprovedChange
 	for _, c := range f.changes {
 		if c.Status == kc.ChangeApproved {
@@ -360,10 +343,19 @@ func newChangeUC(f *changeFakes) (*ChangeUsecase, *PlaneUsecase, *ChangeSyncer) 
 	clusterUC := &ClusterUsecase{}
 	syncer := NewChangeSyncer(f, f)
 	var tickets ChangeTickets = fakeChangeTickets{f}
-	if f.noProof {
-		tickets = ticketsWithoutProof{f}
-	}
-	uc := NewChangeUsecase(NewChangeDeps(f, f, f, fakeSettings{f}, fakeChangeClusters{f}, plane, f, tickets, f, f, nil, fakeTxm{}),
+	uc := NewChangeUsecase(ChangeDeps{
+		Store:    f,
+		Reader:   f,
+		Flow:     f,
+		Settings: fakeSettings{f},
+		Clusters: fakeChangeClusters{f},
+		Plane:    plane,
+		Sealer:   f,
+		Tickets:  tickets,
+		Bypass:   f,
+		Roles:    f,
+		Txm:      fakeTxm{},
+	},
 		planes, clusterUC, syncer, "https://ops.example.com/", log)
 	return uc, planes, syncer
 }
@@ -400,14 +392,14 @@ func TestChangeGateSubmitsInsteadOfExecuting(t *testing.T) {
 	}
 
 	// 审批通过：记下发起人此刻的角色；有效期为缺省值。
-	if err := syncer.Resolve(context.Background(), nil, "ticket-1", TicketApproved); err != nil {
+	if err := syncer.Resolve(context.Background(), nil, "ticket-1", TicketApproved, f.evidence); err != nil {
 		t.Fatal(err)
 	}
 	if c.Status != kc.ChangeApproved || f.requester[changeID].RoleIDs[0] != "r1" || f.requester[changeID].IsAdmin || f.ttl[changeID] != kc.DefaultChangeTTL {
 		t.Fatalf("approved change = %+v requester = %+v ttl = %v", c, f.requester[changeID], f.ttl[changeID])
 	}
 	// 同一张工单再来一次结果：变更单已不是待审批，不再变化。
-	_ = syncer.Resolve(context.Background(), nil, "ticket-1", TicketRejected)
+	_ = syncer.Resolve(context.Background(), nil, "ticket-1", TicketRejected, f.evidence)
 	if c.Status != kc.ChangeApproved {
 		t.Fatal("a resolved change must not be resolved again")
 	}
@@ -516,7 +508,7 @@ func TestChangeStateMachine(t *testing.T) {
 		uc, planes, syncer := newChangeUC(f)
 		_, err := planes.Call(ctx, alice, "c1", kc.OpScale, kc.Empty{})
 		id, _, _, _ := Submitted(err)
-		if err := syncer.Resolve(ctx, nil, "ticket-1", ticketStatus); err != nil {
+		if err := syncer.Resolve(ctx, nil, "ticket-1", ticketStatus, f.evidence); err != nil {
 			t.Fatal(err)
 		}
 		if f.changes[id].Status != changeStatus {
@@ -533,7 +525,7 @@ func TestChangeStateMachine(t *testing.T) {
 	// 没有对应变更单的工单：什么都不做。
 	f := newChangeFakes()
 	_, _, syncer := newChangeUC(f)
-	if err := syncer.Resolve(ctx, nil, "some-other-ticket", TicketApproved); err != nil {
+	if err := syncer.Resolve(ctx, nil, "some-other-ticket", TicketApproved, f.evidence); err != nil {
 		t.Fatal(err)
 	}
 	if !kc.ChangeFinal(kc.ChangeExpired) || kc.ChangeFinal(kc.ChangeExecuting) || kc.ChangeFinal(kc.ChangeApproved) {
@@ -659,13 +651,25 @@ func TestSelfServiceRequests(t *testing.T) {
 	if !ok || f.execs[pid] != nil {
 		t.Fatalf("permission request: %v", err)
 	}
-	f.changes[id].Status = kc.ChangeRejected // 只留权限申请待审批
-	if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved); err != nil {
+	f.changes[id].Status = kc.ChangeRejected                      // 只留权限申请待审批
+	f.evidence = &ApprovalOutcome{Reviewed: true, Approved: true} // 自助申请须有发起人以外的人点过同意
+	if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved, f.evidence); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	events := &fakeEvents{}
-	w := NewChangeWorker(f, f, fakeScopeRepo{f}, fakeSelfRoles{}, fakeNotes{f}, events, nil, f, f, fakeTxm{}, "", log)
+	w := NewChangeWorker(ChangeWorkerDeps{
+		Queue:      f,
+		Flow:       f,
+		Scopes:     fakeScopeRepo{f},
+		Roles:      fakeSelfRoles{},
+		Notes:      fakeNotes{f},
+		Events:     events,
+		Identities: f,
+		Accounts:   f,
+		Txm:        fakeTxm{},
+		Logger:     log,
+	})
 	if _, err := w.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -850,11 +854,23 @@ func TestChangeWorkerRefreshesRequester(t *testing.T) {
 	_, planes, syncer := newChangeUC(f)
 	_, err := planes.Call(ctx, alice, "c1", kc.OpScale, kc.Empty{})
 	id, _, _, _ := Submitted(err)
-	if err := syncer.Resolve(ctx, nil, f.changes[id].TicketID, TicketApproved); err != nil {
+	if err := syncer.Resolve(ctx, nil, f.changes[id].TicketID, TicketApproved, f.evidence); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	w := NewChangeWorker(f, f, fakeScopeRepo{f}, fakeSelfRoles{}, fakeNotes{f}, &fakeEvents{}, f, f, f, fakeTxm{}, "", log)
+	w := NewChangeWorker(ChangeWorkerDeps{
+		Queue:      f,
+		Flow:       f,
+		Scopes:     fakeScopeRepo{f},
+		Roles:      fakeSelfRoles{},
+		Notes:      fakeNotes{f},
+		Events:     &fakeEvents{},
+		Refresh:    f,
+		Identities: f,
+		Accounts:   f,
+		Txm:        fakeTxm{},
+		Logger:     log,
+	})
 	// 角色在批准之后被换掉：快照跟着换。
 	f.roleIDs = []string{"r9"}
 	if err := w.refreshRequesters(ctx); err != nil {
@@ -882,5 +898,43 @@ func TestDebugTicketNeedsPermission(t *testing.T) {
 	_, planes, _ := newChangeUC(f)
 	if _, err := planes.OpenExecTicket(ctx, alice, "c1", kc.ExecParams{Namespace: "default", Pod: "p", Kind: kc.ExecKindDebug}); !errors.Is(err, ErrDebugForbidden) {
 		t.Fatalf("debug ticket without the permission: %v", err)
+	}
+}
+
+// pagedRefresher 按游标分页返回已批准变更单的桩。
+type pagedRefresher struct {
+	*changeFakes
+	pages map[string][]ApprovedChange // afterID → 这一页
+	seen  []string
+}
+
+func (p *pagedRefresher) Approved(_ context.Context, afterID string, _ int) ([]ApprovedChange, error) {
+	p.seen = append(p.seen, afterID)
+	return p.pages[afterID], nil
+}
+
+// 身份刷新轮转着看全部已批准的变更单：一轮取满一批就从这批的最后一张之后接着取，取不满回到开头。
+func TestChangeWorkerRefreshRotates(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newChangeFakes()
+	f.refreshed = map[string]*kc.ChangeRequester{}
+	full := make([]ApprovedChange, 0, maxRefreshChanges)
+	for i := range maxRefreshChanges {
+		full = append(full, ApprovedChange{ID: fmt.Sprintf("c-%04d", i), RequesterID: alice.UserID})
+	}
+	last := full[len(full)-1].ID
+	refresher := &pagedRefresher{changeFakes: f, pages: map[string][]ApprovedChange{"": full, last: {{ID: "c-tail", RequesterID: alice.UserID}}}}
+	w := NewChangeWorker(ChangeWorkerDeps{
+		Queue: f, Flow: f, Scopes: fakeScopeRepo{f}, Roles: fakeSelfRoles{}, Notes: fakeNotes{f}, Events: &fakeEvents{},
+		Refresh: refresher, Identities: f, Accounts: f, Txm: fakeTxm{}, Logger: discardLog(),
+	})
+	for range 3 {
+		if err := w.refreshRequesters(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"", last, ""}; !slices.Equal(refresher.seen, want) {
+		t.Fatalf("refresh batches started after %q, want %q", refresher.seen, want)
 	}
 }

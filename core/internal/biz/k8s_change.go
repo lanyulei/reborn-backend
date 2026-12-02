@@ -30,10 +30,6 @@ type k8sTickets struct {
 	runtime *bizworkflow.RuntimeUsecase
 }
 
-// 编译期断言：工单适配器必须同时提供审批证据（bizk8s.NewChangeUsecase 按类型断言取用；缺了这项能力，
-// 所有通过的审批都会被当成未经审批）。
-var _ bizk8s.ApprovalProof = k8sTickets{}
-
 // NewK8sChangeTickets 构造变更审批的工单适配器。
 func NewK8sChangeTickets(catalog bizticket.CatalogReader, tickets *bizticket.Usecase, runtime *bizworkflow.RuntimeUsecase) bizk8s.ChangeTickets {
 	return k8sTickets{catalog: catalog, tickets: tickets, runtime: runtime}
@@ -43,11 +39,12 @@ func NewK8sChangeTickets(catalog bizticket.CatalogReader, tickets *bizticket.Use
 type k8sTicketViewers struct {
 	access  *bizticket.Access
 	tickets *bizticket.Usecase
+	runtime *bizworkflow.RuntimeUsecase
 }
 
 // NewK8sTicketViewers 构造变更单详情所用的工单查看权限适配器。
-func NewK8sTicketViewers(access *bizticket.Access, tickets *bizticket.Usecase) bizk8s.TicketViewers {
-	return k8sTicketViewers{access: access, tickets: tickets}
+func NewK8sTicketViewers(access *bizticket.Access, tickets *bizticket.Usecase, runtime *bizworkflow.RuntimeUsecase) bizk8s.TicketViewers {
+	return k8sTicketViewers{access: access, tickets: tickets, runtime: runtime}
 }
 
 // CanViewTicket implements bizk8s.TicketViewers：提单人、流程参与者，或持有工单管理视图的人。
@@ -59,13 +56,31 @@ func (v k8sTicketViewers) CanViewTicket(ctx context.Context, userID, ticketID st
 	return ok, err
 }
 
-// TicketFinished implements bizk8s.TicketViewers.
-func (v k8sTicketViewers) TicketFinished(ctx context.Context, ticketID, creator string) (int32, bool, error) {
+// TicketFinished implements bizk8s.TicketViewers：流程以「已完成」结束的还补查一次审批证据（这条路是变更单
+// 挂上得晚、错过了监听器那一次时走的，流程与历史都已提交）。
+func (v k8sTicketViewers) TicketFinished(ctx context.Context, ticketID, creator string) (int32, *bizk8s.ApprovalOutcome, bool, error) {
 	d, err := v.tickets.Get(ctx, ticketID, creator)
 	if err != nil {
-		return 0, false, err
+		return 0, nil, false, err
 	}
-	return k8sTicketStatus(d.Ticket.Status), d.Ticket.Status != bizticket.StatusProcessing, nil
+	status := k8sTicketStatus(d.Ticket.Status)
+	var outcome *bizk8s.ApprovalOutcome
+	if status == bizk8s.TicketApproved {
+		ev, err := v.runtime.ApprovalEvidenceFor(ctx, bizticket.BusinessType, ticketID, creator)
+		if err != nil {
+			return 0, nil, false, err
+		}
+		outcome = k8sApprovalOutcome(&ev)
+	}
+	return status, outcome, d.Ticket.Status != bizticket.StatusProcessing, nil
+}
+
+// k8sApprovalOutcome 把流程引擎的审批证据换算成容器平台要的两个结论（规则只在 workflow 域）；nil 原样传递。
+func k8sApprovalOutcome(ev *bizworkflow.ApprovalEvidence) *bizk8s.ApprovalOutcome {
+	if ev == nil {
+		return nil
+	}
+	return &bizk8s.ApprovalOutcome{Reviewed: ev.Reviewed(false), Approved: ev.Reviewed(true)}
 }
 
 // NewK8sTicketNotes 构造把执行结果写回工单的适配器。
@@ -177,19 +192,6 @@ func (n k8sTicketNotes) Comment(ctx context.Context, ticketID, userID, content s
 	return err
 }
 
-// Proof implements bizk8s.ApprovalProof：审批工单的流程（含各级子流程）上有没有人真的审批过。在流程引擎的
-// 事务内读出——实例结束的那条命令里刚被跳过的审批环节此时尚未提交，另开连接看不到。
-func (t k8sTickets) Proof(ctx context.Context, tx txrun.Tx, ticketID, except string) (bizk8s.ApprovalEvidence, error) {
-	if t.runtime == nil {
-		return bizk8s.ApprovalEvidence{}, errors.New("the workflow runtime is not available for change approvals")
-	}
-	ev, err := t.runtime.ApprovalEvidenceOf(ctx, tx, bizticket.BusinessType, ticketID, except)
-	if err != nil {
-		return bizk8s.ApprovalEvidence{}, err
-	}
-	return bizk8s.ApprovalEvidence{Skipped: ev.SkippedApprovals, Approved: ev.HumanApprovals}, nil
-}
-
 // k8sBypass 免审批权限 = 持有「免审批执行变更」接口权限（与授权中间件同一口径；超管恒为 true）。
 type k8sBypass struct {
 	authz *bizsystem.AuthzUsecase
@@ -293,7 +295,7 @@ func (l ticketWithK8sChange) OnInstanceFinished(ctx context.Context, tx txrun.Tx
 	if err := l.StatusSyncer.OnInstanceFinished(ctx, tx, in); err != nil {
 		return err
 	}
-	return l.changes.Resolve(ctx, tx, in.BusinessID, k8sTicketStatus(in.Status))
+	return l.changes.Resolve(ctx, tx, in.BusinessID, k8sTicketStatus(in.Status), k8sApprovalOutcome(in.Approval))
 }
 
 // BeforeApprove implements bizworkflow.Guard：工单自己的检查之外，挂着容器平台变更单的工单不允许发起人

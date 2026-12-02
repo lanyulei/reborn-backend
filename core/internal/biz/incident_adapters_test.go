@@ -267,7 +267,7 @@ func TestIncidentCMDBCardsMatchesPerIDLookup(t *testing.T) {
 		}
 		many = append(many, id)
 	}
-	cis := bizcmdb.NewCIUsecase(nil, nil, nil, repo, nil, nil, nil, nil)
+	cis := bizcmdb.NewCIUsecase(bizcmdb.CIDeps{Cis: repo})
 	m := incidentCMDB{cis: cis}
 	for _, tc := range []struct {
 		name string

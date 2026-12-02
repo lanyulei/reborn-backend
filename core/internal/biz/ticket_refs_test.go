@@ -93,10 +93,28 @@ func newRefEnv(t *testing.T) *refEnv {
 	authz := bizsystem.NewAuthzUsecase(store, store, store, authorizer)
 	roles := bizsystem.NewRoleUsecase(store, store, authorizer)
 	cmdb := testfake.NewCmdbStore()
-	models := bizcmdb.NewModelUsecase(cmdb.Models(), cmdb.Fields(), cmdb.RelationTypes(), cmdb.Relations(), cmdb.Views(), &testfake.FakeIndexer{},
-		cmdb.Groups(), cmdb.SchemaAudits(), cmdb.UniqueRules())
+	models := bizcmdb.NewModelUsecase(bizcmdb.ModelDeps{
+		Models:      cmdb.Models(),
+		Fields:      cmdb.Fields(),
+		RelTypes:    cmdb.RelationTypes(),
+		Relations:   cmdb.Relations(),
+		Views:       cmdb.Views(),
+		Indexer:     &testfake.FakeIndexer{},
+		Groups:      cmdb.Groups(),
+		Audits:      cmdb.SchemaAudits(),
+		UniqueRules: cmdb.UniqueRules(),
+	})
 	relations := bizcmdb.NewRelationUsecase(cmdb.RelationTypes(), cmdb.CIs(), cmdb.Relations(), cmdb.Fields())
-	cis := bizcmdb.NewCIUsecase(cmdb.Models(), cmdb.Fields(), cmdb.RelationTypes(), cmdb.CIs(), cmdb.Relations(), cmdb.Histories(), relations, cmdb.Owners())
+	cis := bizcmdb.NewCIUsecase(bizcmdb.CIDeps{
+		Models:     cmdb.Models(),
+		Fields:     cmdb.Fields(),
+		RelTypes:   cmdb.RelationTypes(),
+		Cis:        cmdb.CIs(),
+		Relations:  cmdb.Relations(),
+		History:    cmdb.Histories(),
+		RelationUC: relations,
+		Owners:     cmdb.Owners(),
+	})
 	scopes := bizcmdb.NewScopeUsecase(cmdb.Scopes(), authz, roles, cmdb.Models())
 	// 内存仓储自带内置分组（cloud 等）。
 	for _, m := range []*bizcmdb.Model{{Code: "cloud_host", Name: "云主机", Category: "cloud"}, {Code: "domain", Name: "域名", Category: "cloud"}} {
@@ -105,7 +123,14 @@ func newRefEnv(t *testing.T) *refEnv {
 		}
 	}
 	ks := testfake.NewK8sStore()
-	clusters := bizk8s.NewClusterUsecase(ks, ks, ks, &testfake.K8sSealer{}, authz, nil, nil, &conf.K8S{})
+	clusters := bizk8s.NewClusterUsecase(bizk8s.ClusterDeps{
+		Reader: ks,
+		Writer: ks,
+		Tokens: ks,
+		Sealer: &testfake.K8sSealer{},
+		Roles:  authz,
+		Conf:   &conf.K8S{},
+	})
 	schedules := bizoncall.NewScheduleUsecase(nil, nil, scheduleRepoStub{items: []*bizoncall.Schedule{
 		{ID: "018f3e1a-0f30-7000-8000-000000000001", Name: "一线值班", GroupName: "运维组", Status: bizoncall.StatusEnabled},
 		{ID: "018f3e1a-0f30-7000-8000-000000000002", Name: "已停用", GroupName: "运维组", Status: bizoncall.StatusDisabled},
@@ -115,8 +140,18 @@ func newRefEnv(t *testing.T) *refEnv {
 		{ID: "018f3e1a-0f40-7000-8000-000000000002", Name: "已停用的作业", Enabled: false},
 	}}, nil, nil, jobNames{}, jobNames{})
 	return &refEnv{
-		refs: topbiz.NewTicketRefSources(models, cis, scopes, authz, roles, clusters, ks, schedules, jobTemplates),
-		cis:  cis, roles: roles, ks: ks,
+		refs: topbiz.NewTicketRefSources(topbiz.TicketRefDeps{
+			Models:        models,
+			Cis:           cis,
+			Scopes:        scopes,
+			Authz:         authz,
+			Roles:         roles,
+			Clusters:      clusters,
+			ClusterReader: ks,
+			Schedules:     schedules,
+			JobTemplates:  jobTemplates,
+		}),
+		cis: cis, roles: roles, ks: ks,
 	}
 }
 

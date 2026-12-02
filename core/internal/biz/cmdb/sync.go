@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
@@ -416,6 +417,42 @@ func (uc *SyncUsecase) ListRuns(ctx context.Context, sourceID string, page, page
 	return uc.runs.ListBySource(ctx, sourceID, page, pageSize)
 }
 
+// ListRunsScoped 同 ListRuns，但受限调用者只看得到自己可见类型的失败明细（明细里是采集到的资源的名称与
+// 外部标识）；采集源的环境对其不可见时明细全部隐去。计数（发现 / 新建 / 失败数）是采集源自己的运行情况，
+// 照常返回。
+func (uc *SyncUsecase) ListRunsScoped(ctx context.Context, scope Scope, sourceID string, page, pageSize int64) ([]*SyncRun, int64, error) {
+	src, err := uc.sources.Get(ctx, sourceID)
+	if err != nil {
+		return nil, 0, err
+	}
+	page, pageSize = paging.Normalize(page, pageSize)
+	runs, total, err := uc.runs.ListBySource(ctx, sourceID, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	modelCodes, visible := conflictScope(scope, src.Env)
+	if visible && modelCodes == nil {
+		return runs, total, nil
+	}
+	for _, run := range runs {
+		run.Errors = slices.DeleteFunc(run.Errors, func(e cmdbcontract.RunError) bool {
+			return !visible || !slices.Contains(modelCodes, e.ModelCode)
+		})
+	}
+	return runs, total, nil
+}
+
+// ConflictVisible 报告调用者能否看到（从而认领）采集源上某个类型的冲突：采集到的资源落在采集源的环境
+// 里，类型与那个环境须同在调用者某个角色的范围内。
+func (uc *SyncUsecase) ConflictVisible(ctx context.Context, scope Scope, sourceID, modelCode string) (bool, error) {
+	src, err := uc.sources.Get(ctx, sourceID)
+	if err != nil {
+		return false, err
+	}
+	modelCodes, visible := conflictScope(scope, src.Env)
+	return visible && (modelCodes == nil || slices.Contains(modelCodes, modelCode)), nil
+}
+
 // ListConflicts 分页查询采集源当前未解决的同步冲突。受限调用者（scope）只看得到自己可见类型的
 // 冲突；采集源发现的资源会写进它的 env，调用者看不到该环境时整份清单不可见（见 conflictScope）。
 func (uc *SyncUsecase) ListConflicts(ctx context.Context, scope Scope, sourceID string, page, pageSize int64) ([]*SyncConflict, int64, error) {
@@ -441,16 +478,11 @@ func (uc *SyncUsecase) ListConflicts(ctx context.Context, scope Scope, sourceID 
 // conflictScope 调用者在某采集源冲突清单上的可见类型集合：nil = 类型不限；ok = false 表示清单
 // 对其不可见——冲突行是采集到却没能写入的资源，采集源发现 的资源都落在它的 env 里。
 func conflictScope(scope Scope, sourceEnv string) (modelCodes []string, ok bool) {
-	if scope.Unrestricted {
+	models, all := scope.ModelsIn(sourceEnv)
+	if all {
 		return nil, true
 	}
-	if !scope.AllowsEnv(sourceEnv) {
-		return nil, false
-	}
-	if scope.ModelUnrestricted {
-		return nil, true
-	}
-	return scopeKeyList(scope.Models), true
+	return models, len(models) > 0
 }
 
 // ClaimConflict 认领同步冲突：把冲突行绑定到已有的人工资源。

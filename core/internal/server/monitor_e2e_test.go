@@ -97,10 +97,31 @@ func newMonitorServices(store *testfake.Store, authz *biz.AuthzUsecase, roles *b
 		group:      monitorservice.NewRuleGroupService(bizmonitor.NewGroupUsecase(scopes, ms.Groups(), ms.Groups(), ms.RoleScopes(), topbiz.NewMonitorRoles(roles), users)),
 		rule:       p2.rule,
 		alert:      p2.alert,
-		mute: monitorservice.NewMuteService(bizmonitor.NewMuteUsecase(
-			scopes, ms.Mutes(), ms.Mutes(), ms.Alerts(), ms.Alerts(), ms.Rules(), ms.Rules(), ms.Datasources(), users, org)),
-		subscription: monitorservice.NewSubscriptionService(bizmonitor.NewSubscriptionUsecase(
-			scopes, ms.Subscriptions(), ms.Subscriptions(), ms.Logs(), ms.Alerts(), ms.Mutes(), ms.Rules(), ms.Rules(), ms.Datasources(), users, org)),
+		mute: monitorservice.NewMuteService(bizmonitor.NewMuteUsecase(bizmonitor.MuteDeps{
+			Scopes:      scopes,
+			Reader:      ms.Mutes(),
+			Writer:      ms.Mutes(),
+			Alerts:      ms.Alerts(),
+			Stats:       ms.Alerts(),
+			Rules:       ms.Rules(),
+			RuleLookup:  ms.Rules(),
+			Datasources: ms.Datasources(),
+			Dir:         users,
+			Schedules:   org,
+		})),
+		subscription: monitorservice.NewSubscriptionService(bizmonitor.NewSubscriptionUsecase(bizmonitor.SubscriptionDeps{
+			Scopes:      scopes,
+			Reader:      ms.Subscriptions(),
+			Writer:      ms.Subscriptions(),
+			Logs:        ms.Logs(),
+			Alerts:      ms.Alerts(),
+			Mutes:       ms.Mutes(),
+			Rules:       ms.Rules(),
+			RuleLookup:  ms.Rules(),
+			Datasources: ms.Datasources(),
+			Dir:         users,
+			Schedules:   org,
+		})),
 		p2: p2.p2, store: ms, query: query, dispatch: p2.dispatch,
 	}
 }

@@ -331,17 +331,31 @@ type GovernanceUsecase struct {
 	authFails map[string]*kubeAuthFail
 }
 
+// GovDeps 容器平台治理用例的依赖。
+type GovDeps struct {
+	Tokens   KubeTokenRepo
+	Auths    KubeTokenAuthRepo
+	Inspects InspectionRepo
+	Records  ExecRecordRepo
+	Grants   GrantSource
+	Clusters ClusterReader
+	Roles    RoleSource
+	Accounts Accounts
+	Dir      Directory
+	Planes   *PlaneUsecase
+	Router   PlaneRouter
+	Opts     GovOptions
+}
+
 // NewGovernanceUsecase new a GovernanceUsecase.
-func NewGovernanceUsecase(tokens KubeTokenRepo, auths KubeTokenAuthRepo, inspects InspectionRepo, records ExecRecordRepo, grants GrantSource,
-	clusters ClusterReader, roles RoleSource, accounts Accounts, dir Directory, planes *PlaneUsecase, router PlaneRouter, opts GovOptions,
-) *GovernanceUsecase {
-	if opts.MaxTTL <= 0 || opts.MaxTTL > kc.DefaultMaxKubeToken {
-		opts.MaxTTL = kc.DefaultMaxKubeToken
+func NewGovernanceUsecase(d GovDeps) *GovernanceUsecase {
+	if d.Opts.MaxTTL <= 0 || d.Opts.MaxTTL > kc.DefaultMaxKubeToken {
+		d.Opts.MaxTTL = kc.DefaultMaxKubeToken
 	}
-	opts.ServerURL = strings.TrimRight(strings.TrimSpace(opts.ServerURL), "/")
+	d.Opts.ServerURL = strings.TrimRight(strings.TrimSpace(d.Opts.ServerURL), "/")
 	return &GovernanceUsecase{
-		tokens: tokens, auths: auths, inspects: inspects, records: records, grants: grants, clusters: clusters, roles: roles,
-		accounts: accounts, dir: dir, planes: planes, router: router, opts: opts, now: time.Now, sessions: map[string]*kubeSession{},
+		tokens: d.Tokens, auths: d.Auths, inspects: d.Inspects, records: d.Records, grants: d.Grants, clusters: d.Clusters, roles: d.Roles,
+		accounts: d.Accounts, dir: d.Dir, planes: d.Planes, router: d.Router, opts: d.Opts, now: time.Now, sessions: map[string]*kubeSession{},
 	}
 }
 

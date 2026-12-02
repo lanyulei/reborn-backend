@@ -76,7 +76,7 @@ func TestAlertHostRejectedRecordsReason(t *testing.T) {
 		}}}, wantSkipped: true, wantReason: "告警标签 instance 的主机不在作业模板的目标主机之内"},
 	}
 	for _, tc := range cases {
-		execs := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+		execs := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 		fires := &recordingFires{}
 		uc := NewTriggerUsecase(
 			TriggerDeps{Secrets: &alertSecrets{triggers: []*Trigger{trg}}, Fires: fires, Alerts: &alertFeedFake{events: []*AlertEvent{event}}},

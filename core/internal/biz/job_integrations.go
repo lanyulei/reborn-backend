@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	jobv1 "github.com/lanyulei/reborn/backend/core/api/job/v1"
@@ -33,39 +34,11 @@ import (
 type jobApprovals struct {
 	runtime     *bizworkflow.RuntimeUsecase
 	definitions *bizworkflow.DefinitionUsecase
-	evidence    bizjob.ApprovalEvidenceReader
 }
 
 // NewJobApprovals 构造作业审批的流程引擎适配器。
-func NewJobApprovals(runtime *bizworkflow.RuntimeUsecase, definitions *bizworkflow.DefinitionUsecase, evidence bizjob.ApprovalEvidenceReader) bizjob.Approvals {
-	return jobApprovals{runtime: runtime, definitions: definitions, evidence: evidence}
-}
-
-// jobApprovalEvidence 作业审批的审批证据查询：取自流程引擎的实例仓储。直接依赖仓储而不是运行时用例——
-// 运行时用例的构造需要监听器，而作业审批的监听器又要用它查证据，经运行时取会成环。
-type jobApprovalEvidence struct {
-	lookup bizworkflow.InstanceLookup
-}
-
-// NewJobApprovalEvidence 构造作业审批的审批证据查询。
-func NewJobApprovalEvidence(lookup bizworkflow.InstanceLookup) bizjob.ApprovalEvidenceReader {
-	return jobApprovalEvidence{lookup: lookup}
-}
-
-// errNoApprovalEvidence 仓储没有提供审批证据（装配缺陷，不应发生）。
-var errNoApprovalEvidence = errors.New("job: approval evidence is not available")
-
-// ApprovalEvidenceTx implements bizjob.ApprovalEvidenceReader：只看这条执行名下的审批流程树。
-func (e jobApprovalEvidence) ApprovalEvidenceTx(ctx context.Context, tx bizjob.Tx, businessID, except string) (bizjob.ApprovalEvidence, error) {
-	r, ok := e.lookup.(bizworkflow.ApprovalEvidenceReader)
-	if !ok {
-		return bizjob.ApprovalEvidence{}, errNoApprovalEvidence
-	}
-	ev, err := r.ApprovalEvidenceTx(ctx, tx, jobcontract.ApprovalBusinessType, businessID, except)
-	if err != nil {
-		return bizjob.ApprovalEvidence{}, err
-	}
-	return bizjob.ApprovalEvidence{Skipped: ev.SkippedApprovals, Approved: ev.HumanApprovals}, nil
+func NewJobApprovals(runtime *bizworkflow.RuntimeUsecase, definitions *bizworkflow.DefinitionUsecase) bizjob.Approvals {
+	return jobApprovals{runtime: runtime, definitions: definitions}
 }
 
 // Startable implements bizjob.Approvals.
@@ -115,26 +88,12 @@ func (a jobApprovals) StartTx(ctx context.Context, tx bizjob.Tx, p bizjob.Approv
 	outcome := bizjob.ApprovalOutcome{
 		InstanceID: in.ID, Finished: in.Status != bizworkflow.InstanceRunning, Approved: in.Status == bizworkflow.InstanceCompleted,
 	}
-	// 发起即结束且「通过」（审批节点被自动跳过时会这样）：与监听器同一口径看审批证据，没有人真的
-	// 审批过就不算通过（见 ApprovalSyncer.Resolve）。
-	if outcome.Finished && outcome.Approved {
-		ev, err := a.evidenceOf(ctx, tx, in.BusinessID, in.Initiator)
-		if err != nil {
-			return bizjob.ApprovalOutcome{}, err
-		}
-		if !bizjob.ApprovalReviewed(ev) {
-			outcome.Approved, outcome.Reason = false, bizjob.MsgApprovalUnreviewed
-		}
+	// 发起即结束且「通过」（审批节点被自动跳过时会这样）：引擎已在同一事务里统计了审批证据，没有人真的
+	// 审批过就不算通过（与监听器同一口径）。
+	if outcome.Finished && outcome.Approved && (in.Approval == nil || !in.Approval.Reviewed(false)) {
+		outcome.Approved, outcome.Reason = false, bizjob.MsgApprovalUnreviewed
 	}
 	return outcome, nil
-}
-
-// evidenceOf 读取这条执行的审批证据；没有证据来源时返回错误（无法证明有人审批过就不批准）。
-func (a jobApprovals) evidenceOf(ctx context.Context, tx bizjob.Tx, businessID, submitter string) (bizjob.ApprovalEvidence, error) {
-	if a.evidence == nil {
-		return bizjob.ApprovalEvidence{}, errNoApprovalEvidence
-	}
-	return a.evidence.ApprovalEvidenceTx(ctx, tx, businessID, submitter)
 }
 
 // Cancel implements bizjob.Approvals.
@@ -159,7 +118,8 @@ func (l jobApprovalListener) OnInstanceFinished(ctx context.Context, tx txrun.Tx
 	default:
 		reason = "审批流程被终止"
 	}
-	return l.syncer.Resolve(ctx, tx, in.BusinessID, in.Status == bizworkflow.InstanceCompleted, in.Initiator, reason)
+	approved := in.Status == bizworkflow.InstanceCompleted
+	return l.syncer.Resolve(ctx, tx, in.BusinessID, approved, approved && in.Approval != nil && in.Approval.Reviewed(false), reason)
 }
 
 // jobApprovalViewer 谁能查看作业审批的流程实例（参与者之外）：能看全部执行记录的人——与执行详情同一口径
@@ -262,13 +222,24 @@ type jobFiles struct {
 func NewJobFiles(files *bizfile.Usecase) bizjob.Files { return jobFiles{files: files} }
 
 // Read implements bizjob.Files：经文件域的 Download（带访问控制——临时文件只有上传者本人可读）。
+// 先看元数据里的大小再下载：超过分发上限的文件不读进内存（「边填边检查」接口会被反复调用）。
 func (f jobFiles) Read(ctx context.Context, userID, fileID string) (*bizjob.UploadedFile, error) {
+	notFound := func(err error) error {
+		if e := kerrors.FromError(err); e != nil && e.Code >= 400 && e.Code < 500 {
+			return kerrors.BadRequest(bizjob.ErrAdhocInvalid.Reason, "the file to distribute does not exist or was not uploaded by you")
+		}
+		return err
+	}
+	meta, err := f.files.Get(ctx, userID, fileID)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	if meta.Size > jobcontract.MaxFileBytes {
+		return nil, kerrors.BadRequest(bizjob.ErrAdhocInvalid.Reason, fmt.Sprintf("file is larger than %dMB", jobcontract.MaxFileBytes>>20))
+	}
 	meta, data, err := f.files.Download(ctx, userID, fileID)
 	if err != nil {
-		if e := kerrors.FromError(err); e != nil && e.Code >= 400 && e.Code < 500 {
-			return nil, kerrors.BadRequest(bizjob.ErrAdhocInvalid.Reason, "the file to distribute does not exist or was not uploaded by you")
-		}
-		return nil, err
+		return nil, notFound(err)
 	}
 	return &bizjob.UploadedFile{Name: meta.Filename, Data: data}, nil
 }

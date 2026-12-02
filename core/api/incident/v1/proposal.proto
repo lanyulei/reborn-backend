@@ -212,6 +212,13 @@ message CreateProposalRequest {
     gte: 0
     lte: 100
   }];
+  // auto_envs Agent 申请自动通过时允许的资源环境（空 = 不限）；作业靶标的真实环境（取自资源管理）不在其中即转人工。
+  repeated string auto_envs = 11 [(buf.validate.field).repeated = {
+    max_items: 20
+    items: {
+      string: {max_len: 64}
+    }
+  }];
 }
 
 message ProposalResponse {

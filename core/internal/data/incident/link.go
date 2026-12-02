@@ -72,17 +72,30 @@ func (r *linkRepo) AttachTx(ctx context.Context, tx txrun.Tx, l *biz.AlertLink) 
 		l.IncidentID, l.AlertID, int32Array(activeStatuses)); err != nil {
 		return false, fmt.Errorf("release stale alert links: %w", err)
 	}
+	// 不指定冲突目标的 ON CONFLICT DO NOTHING：主键（已在本故障）与 uk_incident_alert_active（已属于别的
+	// 活跃故障）两种冲突都不报错。报错会让整个事务进入中止状态——调用方即便忽略这个错误，同一事务里
+	// 之后的语句也全部失败（风暴归并一次关联多条告警，其中一条已被别的故障关联，整批归并就丢了）。
 	n, err := tx.Exec(ctx,
 		`INSERT INTO incident_alert (incident_id, alert_id, method, rule_name, severity, ci_id, first_fire_time, attach_user)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (incident_id, alert_id) DO NOTHING`,
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`,
 		l.IncidentID, l.AlertID, l.Method, l.RuleName, l.Severity, nilIfEmpty(l.CIID), nilTime(l.FirstFireTime), nilIfEmpty(l.AttachUser))
 	if err != nil {
-		if isUniqueViolation(err, "uk_incident_alert_active") {
-			return false, biz.ErrAlertLinked
-		}
 		return false, fmt.Errorf("attach alert: %w", err)
 	}
-	return n == 1, nil
+	if n == 1 {
+		return true, nil
+	}
+	// 没插进去：要么已在本故障里（幂等），要么告警属于别的活跃故障。
+	var elsewhere bool
+	if err := tx.QueryRow(ctx,
+		"SELECT EXISTS (SELECT 1 FROM incident_alert WHERE alert_id = $2 AND NOT released AND incident_id <> $1)",
+		l.IncidentID, l.AlertID).Scan(&elsewhere); err != nil {
+		return false, fmt.Errorf("check alert link: %w", err)
+	}
+	if elsewhere {
+		return false, biz.ErrAlertLinked
+	}
+	return false, nil
 }
 
 // DetachTx implements biz.AlertLinkRepo.
@@ -97,6 +110,10 @@ func (r *linkRepo) DetachTx(ctx context.Context, tx txrun.Tx, incidentID, alertI
 // MoveAllTx implements biz.AlertLinkRepo：目标已有同一告警时丢弃源的那条。
 // PostgreSQL 的数据修改语句只能出现在 WITH 子句里（不能作 FROM 子查询）——此前写成
 // `FROM (DELETE … RETURNING *)` 是语法错误，「合并故障」因此整体不可用。
+//
+// 迁入的关联一般是未释放的（目标故障接手这些告警）。例外：告警此刻已经属于第三个活跃故障——源故障
+// 已恢复 / 关闭后它的关联是已释放的，告警可以被别的故障关联走；这时迁入的那条保持已释放，否则会撞
+// uk_incident_alert_active，合并恒失败。
 func (r *linkRepo) MoveAllTx(ctx context.Context, tx txrun.Tx, from, to string) (int, error) {
 	n, err := tx.Exec(ctx,
 		`WITH moved AS (
@@ -104,7 +121,11 @@ func (r *linkRepo) MoveAllTx(ctx context.Context, tx txrun.Tx, from, to string) 
 			RETURNING alert_id, rule_name, severity, ci_id, first_fire_time, attach_time, attach_user
 		 )
 		 INSERT INTO incident_alert (incident_id, alert_id, method, released, rule_name, severity, ci_id, first_fire_time, attach_time, attach_user)
-		 SELECT $2, alert_id, 4, false, rule_name, severity, ci_id, first_fire_time, attach_time, attach_user FROM moved
+		 SELECT $2, m.alert_id, 4,
+		        EXISTS (SELECT 1 FROM incident_alert o
+		                WHERE o.alert_id = m.alert_id AND NOT o.released AND o.incident_id <> $1 AND o.incident_id <> $2),
+		        m.rule_name, m.severity, m.ci_id, m.first_fire_time, m.attach_time, m.attach_user
+		 FROM moved m
 		 ON CONFLICT (incident_id, alert_id) DO NOTHING`, from, to)
 	if err != nil {
 		return 0, fmt.Errorf("move alerts: %w", err)

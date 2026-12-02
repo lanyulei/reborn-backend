@@ -33,7 +33,9 @@ type Bootstrap struct {
 	// engine 评估引擎参数（角色、任务物化与探活、评估、维护）。
 	Engine *Engine `protobuf:"bytes,3,opt,name=engine,proto3" json:"engine,omitempty"`
 	// notify 数据源凭据解密主密钥（与 core notify.master.key 同一密钥）。
-	Notify        *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
+	Notify *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
+	// bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
+	Bus           *kitconf.Bus `protobuf:"bytes,5,opt,name=bus,proto3" json:"bus,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -92,6 +94,13 @@ func (x *Bootstrap) GetEngine() *Engine {
 func (x *Bootstrap) GetNotify() *Notify {
 	if x != nil {
 		return x.Notify
+	}
+	return nil
+}
+
+func (x *Bootstrap) GetBus() *kitconf.Bus {
+	if x != nil {
+		return x.Bus
 	}
 	return nil
 }
@@ -711,13 +720,14 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\x9d\x01\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xbd\x01\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
 	".conf.DataR\x04data\x12$\n" +
 	"\x06engine\x18\x03 \x01(\v2\f.conf.EngineR\x06engine\x12$\n" +
-	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\"+\n" +
+	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\x12\x1e\n" +
+	"\x03bus\x18\x05 \x01(\v2\f.kitconf.BusR\x03bus\"+\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\"5\n" +
 	"\x04Data\x12-\n" +
@@ -786,44 +796,46 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Engine_Evaluator)(nil),    // 6: conf.Engine.Evaluator
 	(*Engine_Recorder)(nil),     // 7: conf.Engine.Recorder
 	(*Engine_Maintenance)(nil),  // 8: conf.Engine.Maintenance
-	(*kitconf.HTTP)(nil),        // 9: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 10: kitconf.Database
-	(*durationpb.Duration)(nil), // 11: google.protobuf.Duration
-	(*kitconf.Master)(nil),      // 12: kitconf.Master
+	(*kitconf.Bus)(nil),         // 9: kitconf.Bus
+	(*kitconf.HTTP)(nil),        // 10: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 11: kitconf.Database
+	(*durationpb.Duration)(nil), // 12: google.protobuf.Duration
+	(*kitconf.Master)(nil),      // 13: kitconf.Master
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
 	2,  // 1: conf.Bootstrap.data:type_name -> conf.Data
 	3,  // 2: conf.Bootstrap.engine:type_name -> conf.Engine
 	4,  // 3: conf.Bootstrap.notify:type_name -> conf.Notify
-	9,  // 4: conf.Server.http:type_name -> kitconf.HTTP
-	10, // 5: conf.Data.database:type_name -> kitconf.Database
-	5,  // 6: conf.Engine.planner:type_name -> conf.Engine.Planner
-	6,  // 7: conf.Engine.evaluator:type_name -> conf.Engine.Evaluator
-	8,  // 8: conf.Engine.maintenance:type_name -> conf.Engine.Maintenance
-	7,  // 9: conf.Engine.recorder:type_name -> conf.Engine.Recorder
-	11, // 10: conf.Engine.heartbeat_interval:type_name -> google.protobuf.Duration
-	12, // 11: conf.Notify.master:type_name -> kitconf.Master
-	11, // 12: conf.Engine.Planner.materialize_interval:type_name -> google.protobuf.Duration
-	11, // 13: conf.Engine.Planner.probe_interval:type_name -> google.protobuf.Duration
-	11, // 14: conf.Engine.Planner.probe_timeout:type_name -> google.protobuf.Duration
-	11, // 15: conf.Engine.Planner.watch_interval:type_name -> google.protobuf.Duration
-	11, // 16: conf.Engine.Planner.datasource_down_after:type_name -> google.protobuf.Duration
-	11, // 17: conf.Engine.Planner.rule_failing_after:type_name -> google.protobuf.Duration
-	11, // 18: conf.Engine.Planner.instance_stale_after:type_name -> google.protobuf.Duration
-	11, // 19: conf.Engine.Evaluator.poll_interval:type_name -> google.protobuf.Duration
-	11, // 20: conf.Engine.Evaluator.lease:type_name -> google.protobuf.Duration
-	11, // 21: conf.Engine.Evaluator.query_timeout_max:type_name -> google.protobuf.Duration
-	11, // 22: conf.Engine.Evaluator.inhibit_refresh_interval:type_name -> google.protobuf.Duration
-	11, // 23: conf.Engine.Evaluator.command_interval:type_name -> google.protobuf.Duration
-	11, // 24: conf.Engine.Maintenance.interval:type_name -> google.protobuf.Duration
-	11, // 25: conf.Engine.Maintenance.eval_record_retention:type_name -> google.protobuf.Duration
-	11, // 26: conf.Engine.Maintenance.alert_retention:type_name -> google.protobuf.Duration
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	9,  // 4: conf.Bootstrap.bus:type_name -> kitconf.Bus
+	10, // 5: conf.Server.http:type_name -> kitconf.HTTP
+	11, // 6: conf.Data.database:type_name -> kitconf.Database
+	5,  // 7: conf.Engine.planner:type_name -> conf.Engine.Planner
+	6,  // 8: conf.Engine.evaluator:type_name -> conf.Engine.Evaluator
+	8,  // 9: conf.Engine.maintenance:type_name -> conf.Engine.Maintenance
+	7,  // 10: conf.Engine.recorder:type_name -> conf.Engine.Recorder
+	12, // 11: conf.Engine.heartbeat_interval:type_name -> google.protobuf.Duration
+	13, // 12: conf.Notify.master:type_name -> kitconf.Master
+	12, // 13: conf.Engine.Planner.materialize_interval:type_name -> google.protobuf.Duration
+	12, // 14: conf.Engine.Planner.probe_interval:type_name -> google.protobuf.Duration
+	12, // 15: conf.Engine.Planner.probe_timeout:type_name -> google.protobuf.Duration
+	12, // 16: conf.Engine.Planner.watch_interval:type_name -> google.protobuf.Duration
+	12, // 17: conf.Engine.Planner.datasource_down_after:type_name -> google.protobuf.Duration
+	12, // 18: conf.Engine.Planner.rule_failing_after:type_name -> google.protobuf.Duration
+	12, // 19: conf.Engine.Planner.instance_stale_after:type_name -> google.protobuf.Duration
+	12, // 20: conf.Engine.Evaluator.poll_interval:type_name -> google.protobuf.Duration
+	12, // 21: conf.Engine.Evaluator.lease:type_name -> google.protobuf.Duration
+	12, // 22: conf.Engine.Evaluator.query_timeout_max:type_name -> google.protobuf.Duration
+	12, // 23: conf.Engine.Evaluator.inhibit_refresh_interval:type_name -> google.protobuf.Duration
+	12, // 24: conf.Engine.Evaluator.command_interval:type_name -> google.protobuf.Duration
+	12, // 25: conf.Engine.Maintenance.interval:type_name -> google.protobuf.Duration
+	12, // 26: conf.Engine.Maintenance.eval_record_retention:type_name -> google.protobuf.Duration
+	12, // 27: conf.Engine.Maintenance.alert_retention:type_name -> google.protobuf.Duration
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

@@ -26,6 +26,8 @@ var ProviderSet = wire.NewSet(
 	NewLocker, wire.Bind(new(loop.Locker), new(*locker)),
 	NewSecretBox, wire.Bind(new(biz.SecretOpener), new(*SecretBox)),
 	NewRunnerRepo, wire.Bind(new(biz.RunnerRepo), new(*runnerRepo)),
+	// 事件总线：连接（未配置为 nil）、发件箱、是否发布。
+	NewBus, NewOutbox, NewPublishing,
 	NewExecutionRepo,
 	wire.Bind(new(biz.QueueRepo), new(*executionRepo)),
 	wire.Bind(new(biz.MaterialRepo), new(*executionRepo)),

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/core/internal/conf"
+
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 	"github.com/lanyulei/reborn/backend/kit/paging"
@@ -30,14 +32,34 @@ type RuleUsecase struct {
 	ext RuleExt
 }
 
+// RuleDeps 告警规则用例的依赖。
+type RuleDeps struct {
+	Scopes      *ScopeUsecase
+	Reader      RuleReader
+	Lookup      RuleLookup
+	Writer      RuleWriter
+	Versions    RuleVersionReader
+	Evals       EvalReader
+	Datasources DatasourceLookup
+	Dir         Directory
+	Schedules   Schedules
+	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
+	Escalations EscalationReader
+	Tickets     TicketCatalog
+	Workflows   Workflows
+	Conf        *conf.Monitor
+}
+
 // NewRuleUsecase new a RuleUsecase.
-func NewRuleUsecase(scopes *ScopeUsecase, reader RuleReader, lookup RuleLookup, writer RuleWriter, versions RuleVersionReader,
-	evals EvalReader, datasources DatasourceLookup, dir Directory, schedules Schedules,
-) *RuleUsecase {
-	return &RuleUsecase{
-		scopes: scopes, reader: reader, lookup: lookup, writer: writer, versions: versions, evals: evals, dir: dir,
-		names: names{dir: dir, schedules: schedules, datasources: datasources, rules: lookup}, now: time.Now,
+func NewRuleUsecase(d RuleDeps) *RuleUsecase {
+	uc := &RuleUsecase{
+		scopes: d.Scopes, reader: d.Reader, lookup: d.Lookup, writer: d.Writer, versions: d.Versions, evals: d.Evals, dir: d.Dir,
+		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.Lookup}, now: time.Now,
 	}
+	if d.Escalations != nil || d.Tickets != nil || d.Workflows != nil || d.Conf != nil {
+		uc.WithP2(RuleExt{Escalations: d.Escalations, Tickets: d.Tickets, Workflows: d.Workflows, MatchAttrs: d.Conf.GetCiMatchAttrs()})
+	}
+	return uc
 }
 
 // RuleListQuery 规则列表查询入参。

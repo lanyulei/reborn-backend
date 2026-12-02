@@ -231,8 +231,9 @@ type ActionItemRepo interface {
 	// MarkDoneTx 待完成 → 已完成，只写状态与更新时间；已不是待完成（被手动完成 / 已删除）返回 false。
 	MarkDoneTx(ctx context.Context, tx Tx, id string) (bool, error)
 	DeleteTx(ctx context.Context, tx Tx, incidentID, id string) error
-	// ListTicketed 待完成且已建单的（巡检同步工单状态）。
-	ListTicketed(ctx context.Context, limit int) ([]*ActionItem, error)
+	// ListTicketed 待完成且已建单的（巡检同步工单状态）：按 ID 升序、从 afterID 之后起取至多 limit 条
+	// （afterID 为空从头取）。
+	ListTicketed(ctx context.Context, afterID string, limit int) ([]*ActionItem, error)
 	// Counts 统计：范围内故障的改进项总数与已完成数。
 	Counts(ctx context.Context, r StatsRange) (total, done int, err error)
 }

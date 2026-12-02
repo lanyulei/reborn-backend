@@ -7,8 +7,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
@@ -22,7 +23,6 @@ const (
 	// 匿名访问限速：每个来源 IP 每分钟的请求数与无效令牌次数（纯内存、单实例口径）。
 	publicRatePerMinute    = 120
 	publicFailurePerMinute = 20
-	publicLimiterEntries   = 10000
 )
 
 // ShareUsecase 公共值班日历地址用例。
@@ -34,16 +34,27 @@ type ShareUsecase struct {
 	shares    ShareRepo
 	users     UserDirectory
 	cipher    TokenCipher
-	limiter   *publicLimiter
+	limiter   *throttle.Window
 	now       func() time.Time
 }
 
+// ShareDeps 值班表分享用例的依赖。
+type ShareDeps struct {
+	Store     Store
+	Groups    GroupRepo
+	Schedules ScheduleRepo
+	Shifts    ShiftRepo
+	Shares    ShareRepo
+	Users     UserDirectory
+	Cipher    TokenCipher
+}
+
 // NewShareUsecase new a ShareUsecase.
-func NewShareUsecase(store Store, groups GroupRepo, schedules ScheduleRepo, shifts ShiftRepo, shares ShareRepo, users UserDirectory, cipher TokenCipher) *ShareUsecase {
+func NewShareUsecase(d ShareDeps) *ShareUsecase {
 	return &ShareUsecase{
-		store: store, groups: groups, schedules: schedules, shifts: shifts, shares: shares, users: users, cipher: cipher,
+		store: d.Store, groups: d.Groups, schedules: d.Schedules, shifts: d.Shifts, shares: d.Shares, users: d.Users, cipher: d.Cipher,
 		// 过期判定用未截断的时间：截断到秒会让地址最多晚 1 秒才失效。
-		limiter: newPublicLimiter(time.Now), now: time.Now,
+		limiter: newPublicWindow(), now: time.Now,
 	}
 }
 
@@ -289,13 +300,13 @@ func (uc *ShareUsecase) Public(ctx context.Context, token, ip string, from, to t
 }
 
 func (uc *ShareUsecase) public(ctx context.Context, token, ip string, from, to time.Time) (*PublicCalendar, error) {
-	if !uc.limiter.allow(ip) {
+	if !uc.limiter.Allow(ip) {
 		return nil, ErrPublicThrottled
 	}
 	cal, err := uc.resolve(ctx, token, from, to)
 	if err != nil {
 		if errIsNotFound(err) {
-			uc.limiter.fail(ip)
+			uc.limiter.Fail(ip)
 			return nil, ErrShareLinkNotFound
 		}
 		return nil, err
@@ -368,58 +379,8 @@ func (uc *ShareUsecase) resolve(ctx context.Context, token string, from, to time
 	return cal, nil
 }
 
-// publicLimiter 匿名访问限速器：按来源 IP 的一分钟固定窗口计数（请求数与无效令牌次数
-// 分别计），有界 map + 惰性过期。令牌有 256 bit 熵，限速主要用于抑制滥用与探测流量。
-type publicLimiter struct {
-	mu      sync.Mutex
-	entries map[string]*publicWindow
-	now     func() time.Time
-}
-
-type publicWindow struct {
-	start    time.Time
-	requests int
-	failures int
-}
-
-func newPublicLimiter(now func() time.Time) *publicLimiter {
-	return &publicLimiter{entries: make(map[string]*publicWindow, 64), now: now}
-}
-
-// window 取（或新开）ip 的当前窗口；调用方须持锁。
-func (l *publicLimiter) window(ip string) *publicWindow {
-	now := l.now()
-	w, ok := l.entries[ip]
-	if ok && now.Sub(w.start) < time.Minute {
-		return w
-	}
-	if !ok && len(l.entries) >= publicLimiterEntries {
-		for k, v := range l.entries {
-			if now.Sub(v.start) >= time.Minute {
-				delete(l.entries, k)
-			}
-		}
-		if len(l.entries) >= publicLimiterEntries {
-			clear(l.entries) // 仍然满：整体重置，宁可放过也不让内存无界增长
-		}
-	}
-	w = &publicWindow{start: now}
-	l.entries[ip] = w
-	return w
-}
-
-// allow 记一次请求并报告是否放行。
-func (l *publicLimiter) allow(ip string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	w := l.window(ip)
-	w.requests++
-	return w.requests <= publicRatePerMinute && w.failures < publicFailurePerMinute
-}
-
-// fail 记一次无效令牌。
-func (l *publicLimiter) fail(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.window(ip).failures++
+// newPublicWindow 公共地址按来源 IP 的一分钟窗口限速（请求数与无效令牌次数分别计；kit/throttle）。
+// 令牌有 256 bit 熵，限速主要用于抑制滥用与探测流量。
+func newPublicWindow() *throttle.Window {
+	return throttle.NewWindow(throttle.WindowOptions{MaxRequests: publicRatePerMinute, MaxFailures: publicFailurePerMinute})
 }

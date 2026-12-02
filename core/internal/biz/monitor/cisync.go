@@ -19,7 +19,7 @@ import (
 
 // SyncProviderSet 后台同步与事件动作的用例（monitor-ci-sync / monitor-calendar / monitor-action 三个循环）。
 // 它们依赖的跨域窄接口由组合根（internal/biz 的 monitor_p2.go）提供。
-var SyncProviderSet = wire.NewSet(NewCISyncUsecase, NewCalendarSyncUsecase, NewActionDeps, NewActionUsecase)
+var SyncProviderSet = wire.NewSet(NewCISyncUsecase, NewCalendarSyncUsecase, wire.Struct(new(ActionDeps), "*"), NewActionUsecase)
 
 // CMDB 资源索引同步（后台循环 monitor-ci-sync）：把 CMDB 资源经窄接口物化到 monitor_ci_index，评估引擎
 // 只读这张表（不读 cmdb_* 表）。两种轮次：
@@ -41,6 +41,8 @@ const (
 	ciReconcilePages = 2000
 	// ciWriteBatch 一次写入的行数。
 	ciWriteBatch = 200
+	// ciCatchUpPasses 对账全量走完后补读的遍数（见 reconcile）。
+	ciCatchUpPasses = 2
 	// ciOverlap 增量水位向前回看的时长：容忍 CMDB 写入方与数据库之间的时钟偏差与在途事务。
 	ciOverlap = 2 * time.Minute
 	// ciReconcileInterval 对账周期。
@@ -282,12 +284,25 @@ func (uc *CISyncUsecase) incremental(ctx context.Context, w CIIndexWriter) (chan
 func (uc *CISyncUsecase) reconcile(ctx context.Context, w CIIndexWriter, r CIIndexReconciler) (int, error) {
 	seen := make([]string, 0, 1024)
 	ups := &ciBatcher[*CIEntry]{flush: func(items []*CIEntry) (int, error) { return w.Upsert(ctx, items) }}
-	complete, err := uc.walk(ctx, false, nil, ciReconcilePages, func(ci *SourceCI) error {
+	visit := func(ci *SourceCI) error {
 		seen = append(seen, ci.ID)
 		return ups.add(uc.entry(ci))
-	})
+	}
+	started := uc.now()
+	complete, err := uc.walk(ctx, false, nil, ciReconcilePages, visit)
 	if err != nil {
 		return 0, err
+	}
+	// 补读：列表是按更新时间自新到旧翻页的，翻页期间被更新的资源会跳到已经翻过的最前面——这一轮就读不到
+	// 它，接着被当成「已从 CMDB 消失」置为失效（告警误恢复、屏蔽被解除），要等下一次对账才恢复。全量走完
+	// 后把开始之后变化过的再读一遍（它们都排在最前面）；补读期间又变化的由下一遍接住。补读被页数上限
+	// 截断（变化太多）时按没读全处理：这一轮不做失效。
+	for pass := 0; complete && pass < ciCatchUpPasses; pass++ {
+		floor := started.Add(-ciOverlap)
+		started = uc.now()
+		if complete, err = uc.walk(ctx, false, &floor, ciIncrementalPages, visit); err != nil {
+			return 0, err
+		}
 	}
 	if err := ups.done(); err != nil {
 		return 0, err

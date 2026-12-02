@@ -281,6 +281,9 @@ func (r *fieldRepo) Deprecate(ctx context.Context, modelCode, id string) error {
 // （AGENTS §8：进程内只允许带 TTL 的只读缓存，正确性不依赖各实例一致——校验口径最多晚 5s）。
 const fieldCacheTTL = 5 * time.Second
 
+// fieldCacheMaxEntries 字段缓存的条目数上限（远多于实际的资源类型数）。
+const fieldCacheMaxEntries = 2048
+
 type fieldCacheEntry struct {
 	items   []*biz.Field
 	expires time.Time
@@ -308,7 +311,20 @@ func (c *fieldCache) put(modelCode string, items []*biz.Field) {
 	if c.entries == nil {
 		c.entries = map[string]fieldCacheEntry{}
 	}
-	c.entries[modelCode] = fieldCacheEntry{items: cloneFields(items), expires: time.Now().Add(fieldCacheTTL)}
+	now := time.Now()
+	// 键是调用方给的类型编码（不存在的编码也会落一条空列表）：条目数到了上限先清掉过期的，仍然满就不缓存
+	// 这一条——否则拿随机编码反复请求，这张表只增不减。
+	if _, exists := c.entries[modelCode]; !exists && len(c.entries) >= fieldCacheMaxEntries {
+		for k, e := range c.entries {
+			if now.After(e.expires) {
+				delete(c.entries, k)
+			}
+		}
+		if len(c.entries) >= fieldCacheMaxEntries {
+			return
+		}
+	}
+	c.entries[modelCode] = fieldCacheEntry{items: cloneFields(items), expires: now.Add(fieldCacheTTL)}
 }
 
 func (c *fieldCache) invalidate(modelCode string) {

@@ -19,8 +19,13 @@ type Set map[string]struct{}
 // 未知角色名报错——拼错一个字母就悄悄少跑一类职责，比启动失败危险得多。explicit 报告是否
 // 显式指定了角色；未指定时返回 known 全集。
 func Resolve(confRoles []string, known ...string) (set Set, explicit bool, err error) {
+	return ResolveFrom(Env, confRoles, known...)
+}
+
+// ResolveFrom 同 Resolve，但环境变量名由调用方给（同一规则也用来选别的集合，如进程要跑哪些后台循环分组）。
+func ResolveFrom(env string, confRoles []string, known ...string) (set Set, explicit bool, err error) {
 	list := confRoles
-	if v := strings.TrimSpace(os.Getenv(Env)); v != "" {
+	if v := strings.TrimSpace(os.Getenv(env)); v != "" {
 		list = strings.Split(v, ",")
 	}
 	set = Set{}

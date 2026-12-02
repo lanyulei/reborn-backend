@@ -100,6 +100,9 @@ func (r *historyRepo) ListByCI(ctx context.Context, ciID string, page, pageSize 
 	return items, total, rows.Err()
 }
 
+// historyCountCap 全局审计总数的计数上限（超过按 historyCountCap+1 返回：前端据此显示「10000+」）。
+const historyCountCap = 10000
+
 // List implements biz.HistoryRepo：全局审计，join 资源取名称/类型/环境（已删除资源仍可见）。
 func (r *historyRepo) List(ctx context.Context, filter biz.HistoryFilter, page, pageSize int64) ([]*biz.History, int64, error) {
 	where := []string{"true"}
@@ -116,6 +119,9 @@ func (r *historyRepo) List(ctx context.Context, filter biz.HistoryFilter, page, 
 	}
 	if len(filter.Envs) > 0 {
 		add("c.env = ANY(?)", dbx.TextArray(filter.Envs))
+	}
+	if len(filter.Grants) > 0 {
+		add(grantsPredicate("c", "?"), grantsArg(filter.Grants))
 	}
 	if filter.ModelCode != "" {
 		add("c.model_code = ?", filter.ModelCode)
@@ -136,8 +142,10 @@ func (r *historyRepo) List(ctx context.Context, filter biz.HistoryFilter, page, 
 		add("h.create_time <= ?", *filter.To)
 	}
 	from := " FROM cmdb_ci_history h JOIN cmdb_ci c ON c.id = h.ci_id WHERE " + strings.Join(where, " AND ")
+	// 总数只数到上限：全局审计不带时间条件时是对整张历史表的计数，每翻一页数一次、越积越慢；超过上限的
+	// 分页显示「historyCountCap+」即可，翻到那之后的页没有意义。
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*)"+from, args...).Scan(&total); err != nil {
+	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM (SELECT 1"+from+" LIMIT "+strconv.Itoa(historyCountCap+1)+") capped", args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count cmdb history: %w", err)
 	}
 	if total == 0 {

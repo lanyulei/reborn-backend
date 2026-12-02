@@ -348,7 +348,9 @@ type RoleScope struct {
 	// model_codes 可见资源类型；空 = 不限。
 	ModelCodes []string `protobuf:"bytes,4,rep,name=model_codes,json=modelCodes,proto3" json:"model_codes,omitempty"`
 	// envs 可见环境；空 = 不限。
-	Envs          []string `protobuf:"bytes,5,rep,name=envs,proto3" json:"envs,omitempty"`
+	Envs []string `protobuf:"bytes,5,rep,name=envs,proto3" json:"envs,omitempty"`
+	// configured 是否配置过范围。没有配置过的角色不贡献任何可见范围（与「配置为不限」不同：后者两个列表也都是空的）。
+	Configured    bool `protobuf:"varint,6,opt,name=configured,proto3" json:"configured,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -416,6 +418,13 @@ func (x *RoleScope) GetEnvs() []string {
 		return x.Envs
 	}
 	return nil
+}
+
+func (x *RoleScope) GetConfigured() bool {
+	if x != nil {
+		return x.Configured
+	}
+	return false
 }
 
 // ListRoleScopesRequest 查询角色数据范围请求。
@@ -509,7 +518,9 @@ type SetRoleScopeRequest struct {
 	// model_codes 可见资源类型，≤200；空 = 不限。
 	ModelCodes []string `protobuf:"bytes,2,rep,name=model_codes,json=modelCodes,proto3" json:"model_codes,omitempty"`
 	// envs 可见环境，≤100；空 = 不限。
-	Envs          []string `protobuf:"bytes,3,rep,name=envs,proto3" json:"envs,omitempty"`
+	Envs []string `protobuf:"bytes,3,rep,name=envs,proto3" json:"envs,omitempty"`
+	// remove 收回这个角色的数据范围（删除配置；之后该角色不贡献任何可见范围）。为真时忽略 model_codes 与 envs。
+	Remove        bool `protobuf:"varint,4,opt,name=remove,proto3" json:"remove,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -563,6 +574,13 @@ func (x *SetRoleScopeRequest) GetEnvs() []string {
 		return x.Envs
 	}
 	return nil
+}
+
+func (x *SetRoleScopeRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
 }
 
 // SetRoleScopeResponse 设置角色数据范围响应。
@@ -3466,22 +3484,26 @@ const file_cmdb_v1_model_proto_rawDesc = "" +
 	"model_code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\tmodelCode\x12:\n" +
 	"\bsections\x18\x02 \x03(\v2\x14.cmdb.v1.ViewSectionB\b\xbaH\x05\x92\x01\x02\x102R\bsections\"K\n" +
 	"\x17UpdateModelViewResponse\x120\n" +
-	"\bsections\x18\x01 \x03(\v2\x14.cmdb.v1.ViewSectionR\bsections\"\x93\x01\n" +
+	"\bsections\x18\x01 \x03(\v2\x14.cmdb.v1.ViewSectionR\bsections\"\xb3\x01\n" +
 	"\tRoleScope\x12\x17\n" +
 	"\arole_id\x18\x01 \x01(\tR\x06roleId\x12\x1b\n" +
 	"\trole_name\x18\x02 \x01(\tR\broleName\x12\x1b\n" +
 	"\trole_code\x18\x03 \x01(\tR\broleCode\x12\x1f\n" +
 	"\vmodel_codes\x18\x04 \x03(\tR\n" +
 	"modelCodes\x12\x12\n" +
-	"\x04envs\x18\x05 \x03(\tR\x04envs\"\x17\n" +
+	"\x04envs\x18\x05 \x03(\tR\x04envs\x12\x1e\n" +
+	"\n" +
+	"configured\x18\x06 \x01(\bR\n" +
+	"configured\"\x17\n" +
 	"\x15ListRoleScopesRequest\"B\n" +
 	"\x16ListRoleScopesResponse\x12(\n" +
-	"\x05items\x18\x01 \x03(\v2\x12.cmdb.v1.RoleScopeR\x05items\"\x96\x01\n" +
+	"\x05items\x18\x01 \x03(\v2\x12.cmdb.v1.RoleScopeR\x05items\"\xae\x01\n" +
 	"\x13SetRoleScopeRequest\x12!\n" +
 	"\arole_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06roleId\x124\n" +
 	"\vmodel_codes\x18\x02 \x03(\tB\x13\xbaH\x10\x92\x01\r\x10\xc8\x01\x18\x01\"\x06r\x04\x10\x01\x18@R\n" +
 	"modelCodes\x12&\n" +
-	"\x04envs\x18\x03 \x03(\tB\x12\xbaH\x0f\x92\x01\f\x10d\x18\x01\"\x06r\x04\x10\x01\x18 R\x04envs\"@\n" +
+	"\x04envs\x18\x03 \x03(\tB\x12\xbaH\x0f\x92\x01\f\x10d\x18\x01\"\x06r\x04\x10\x01\x18 R\x04envs\x12\x16\n" +
+	"\x06remove\x18\x04 \x01(\bR\x06remove\"@\n" +
 	"\x14SetRoleScopeResponse\x12(\n" +
 	"\x05scope\x18\x01 \x01(\v2\x12.cmdb.v1.RoleScopeR\x05scope\"\x13\n" +
 	"\x11GetMyScopeRequest\"m\n" +

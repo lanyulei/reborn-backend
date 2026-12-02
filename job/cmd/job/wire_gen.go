@@ -15,6 +15,7 @@ import (
 	"github.com/lanyulei/reborn/backend/job/internal/server"
 	"github.com/lanyulei/reborn/backend/job/internal/service"
 	"github.com/lanyulei/reborn/backend/job/internal/worker"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"log/slog"
 )
 
@@ -25,7 +26,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, confRunner *conf.Runner, notify *conf.Notify, agentVersion runner.AgentVersion, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, confRunner *conf.Runner, notify *conf.Notify, agentVersion runner.AgentVersion, bus *kitconf.Bus, logger *slog.Logger) (*kratos.App, func(), error) {
 	roles, err := conf.NewRoles(confServer)
 	if err != nil {
 		return nil, nil, err
@@ -36,14 +37,22 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	}
 	httpServer := server.NewHTTPServer(confServer, logger, dataData)
 	runnerRepo := data.NewRunnerRepo(dataData)
-	executionRepo := data.NewExecutionRepo(dataData)
-	secretBox, err := data.NewSecretBox(notify)
+	natsbusBus, cleanup2, err := data.NewBus(roles, bus, logger)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
-	metrics, cleanup2, err := server.NewMetrics()
+	publishing := data.NewPublishing(natsbusBus)
+	executionRepo := data.NewExecutionRepo(dataData, publishing)
+	secretBox, err := data.NewSecretBox(notify)
 	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	metrics, cleanup3, err := server.NewMetrics()
+	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -51,15 +60,28 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	runnerService := service.NewRunnerService(runnerUsecase, logger)
 	runnerAPIServer, err := server.NewRunnerAPIServer(roles, confServer, runnerService, logger)
 	if err != nil {
+		cleanup3()
 		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	housekeepUsecase := biz.NewHousekeepUsecase(executionRepo, metrics, logger)
 	locker := data.NewLocker(dataData)
-	set := worker.NewSet(engine, runnerUsecase, housekeepUsecase, locker, metrics, logger)
+	store := data.NewOutbox(dataData)
+	busRelay := worker.BusRelay{
+		Bus:    natsbusBus,
+		Outbox: store,
+	}
+	set, err := worker.NewSet(engine, runnerUsecase, housekeepUsecase, locker, busRelay, metrics, logger)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
 	runnerRunner, err := server.NewRunner(roles, confRunner, agentVersion, logger)
 	if err != nil {
+		cleanup3()
 		cleanup2()
 		cleanup()
 		return nil, nil, err
@@ -67,6 +89,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	v := server.NewServers(roles, logger, httpServer, runnerAPIServer, set, runnerRunner)
 	app := newApp(logger, v)
 	return app, func() {
+		cleanup3()
 		cleanup2()
 		cleanup()
 	}, nil

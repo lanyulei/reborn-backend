@@ -34,7 +34,13 @@ type CorrelatorUsecase struct {
 	rules   []*compiledRule
 	// lagNotified 上次发出「关联器落后」自监控通知的时间（进程内）。
 	lagNotified time.Time
+	// idleRounds 连续没有新事件的轮数（进程内）：空闲时回看段每 lookbackIdleEvery 轮才读一次。
+	idleRounds int
 }
+
+// lookbackIdleEvery 空闲时隔多少轮读一次回看段。回看是为了接住「取号早、提交晚」的事件，这种事件本来就
+// 迟到了，再晚几秒处理没有区别；此前空闲时每 2 秒都把回看窗口里的上千条事件读一遍。
+const lookbackIdleEvery = 10
 
 // NewCorrelatorUsecase new a CorrelatorUsecase.
 func NewCorrelatorUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *CorrelatorUsecase {
@@ -75,21 +81,33 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	lookbackFrom := max(cursor-feedLookback, 0)
-	lookback, err := uc.d.Alerts.FeedRange(ctx, lookbackFrom, cursor, feedLookback)
-	if err != nil {
-		return 0, err
-	}
 	forward, err := uc.d.Alerts.Feed(ctx, cursor, feedBatch)
 	if err != nil {
 		return 0, err
 	}
+	// 有新事件、或空闲满 lookbackIdleEvery 轮，才读回看段。
+	var lookback []*AlertSignal
+	lookbackFrom := max(cursor-feedLookback, 0)
+	readLookback := len(forward) > 0 || uc.idleRounds >= lookbackIdleEvery-1
+	if readLookback {
+		if lookback, err = uc.d.Alerts.FeedRange(ctx, lookbackFrom, cursor, feedLookback); err != nil {
+			return 0, err
+		}
+	}
 	if len(lookback) == 0 && len(forward) == 0 {
+		if readLookback {
+			uc.idleRounds = 0
+		} else {
+			uc.idleRounds++
+		}
 		return 0, nil
 	}
-	seen, err := uc.d.Cursor.Seen(ctx, lookbackFrom, cursor)
-	if err != nil {
-		return 0, err
+	uc.idleRounds = 0
+	var seen map[int64]struct{}
+	if len(lookback) > 0 {
+		if seen, err = uc.d.Cursor.Seen(ctx, lookbackFrom, cursor); err != nil {
+			return 0, err
+		}
 	}
 	rules, err := uc.loadRules(ctx)
 	if err != nil {

@@ -58,3 +58,22 @@ message Plugin {
   // 就能以本服务的身份执行任意代码。仅用于开发环境；生产环境不要设置。
   bool allow_unsigned = 10;
 }
+
+// Bus 事件总线（NATS JetStream）连接参数：全部接入总线的服务共用 url / replicas（共享基线），凭据按服务分开
+// （每个服务一个 NATS 用户，发布权限限定自己的主题前缀）。url 为空 = 本服务未接入总线：发布方不写发件箱以外的
+// 东西也不起 relay，消费方不起订阅，依赖总线的链路退回表轮询（过渡期）。
+message Bus {
+  // url NATS 地址（nats://host:4222，多个用逗号分隔）。
+  string url = 1;
+  // user / password 本服务的 NATS 用户；与 token 二选一。
+  string user = 2;
+  string password = 3;
+  // token 简单令牌认证（开发环境）。
+  string token = 4;
+  // replicas 流副本数：生产 3，开发 1；缺省 1。
+  int32 replicas = 5;
+  // ack_wait 消费者单条处理时限缺省值（订阅时可覆盖），缺省 60s。
+  google.protobuf.Duration ack_wait = 6;
+  // max_deliver 投递上限缺省值（到达后进死信），缺省 10。
+  int32 max_deliver = 7;
+}

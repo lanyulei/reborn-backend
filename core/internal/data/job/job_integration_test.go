@@ -5,10 +5,11 @@ package data
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -49,17 +50,7 @@ type env struct {
 // testDSN 取连接串并做护栏（库名须含 test）；接收 testing.TB，集成基准（bench_integration_test.go）共用。
 func testDSN(t testing.TB) string {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dsn := dbtest.DSN(t)
 	return dsn
 }
 
@@ -81,6 +72,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatalf("NewData() error = %v", err)
 	}
 	t.Cleanup(cleanup)
+	// 预置的执行策略与高危规则在用例结束时放回去。
+	dbtest.Keep(t, d.Pool, "job_policy", "job_risk_rule")
 	if _, err := d.Pool.Exec(context.Background(),
 		`TRUNCATE TABLE job_trigger_fire, job_trigger, job_schedule, job_script, job_risk_rule, job_execution_payload,
 		 job_execution_log, job_execution_host, job_execution, job_template, job_runner, job_project, job_credential`); err != nil {

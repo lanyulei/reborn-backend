@@ -120,7 +120,7 @@ func TestBundleUsecase_ListDiscoveriesClassification(t *testing.T) {
 		{"collector-copy", biz.DiscoveryRegistered, "", collector.ID},
 		{"collector-v2", biz.DiscoveryUpgrade, "", collector.ID},
 		{"fresh", biz.DiscoveryNew, "", ""},
-		{"sms-cmdb", biz.DiscoveryNew, "", ""},
+		{"sms-cmdb", biz.DiscoveryInvalid, "already registered in group notify", ""},
 		{"bad-host-error", biz.DiscoveryInvalid, "manifest file is not valid JSON", ""},
 		{"bad-differs", biz.DiscoveryInvalid, "manifest differs between instances", ""},
 		{"bad-missing", biz.DiscoveryInvalid, "manifest is missing", ""},
@@ -187,12 +187,17 @@ func TestBundleUsecase_RegisterDiscovery(t *testing.T) {
 	signature := bytes.Repeat([]byte{5}, 64)
 	v1 := found(t, "collector-v1", "collector", "1.0.0", "huawei", "ucloud")
 	v1.Signed, v1.Signature = true, signature
-	v2 := found(t, "collector-v2", "collector", "2.0.0", "huawei", "qiniu") // 去掉 ucloud、加上 qiniu，未签名
-	v3 := found(t, "collector-v3", "collector", "3.0.0", "qiniu")           // 去掉仍被引用的 huawei
+	v2 := found(t, "collector-v2", "collector", "2.0.0", "huawei", "qiniu") // 去掉 ucloud、加上 qiniu
+	signature2 := bytes.Repeat([]byte{6}, 64)
+	v2.Signed, v2.Signature = true, signature2
+	v2u := found(t, "collector-v2-unsigned", "collector", "2.0.0", "huawei", "qiniu") // 同样内容的另一份文件，没有签名
+	v2u.SHA256 = strings.Repeat("e", 64)
+	v3 := found(t, "collector-v3", "collector", "3.0.0", "qiniu") // 去掉仍被引用的 huawei
+	v3.Signed, v3.Signature = true, bytes.Repeat([]byte{7}, 64)
 	reserved := found(t, "reserved", "clash", "1", "aliyun")
 	invalid := found(t, "invalid", "x", "1", "x")
 	invalid.Manifest, invalid.ManifestDiffers = nil, true
-	store.SetDiscoveries(v1, v2, v3, reserved, invalid)
+	store.SetDiscoveries(v1, v2, v2u, v3, reserved, invalid)
 	reg := func(rec *biz.DiscoveryRecord) biz.DiscoveryRegistration {
 		return biz.DiscoveryRegistration{Group: rec.Group, FileName: rec.FileName, SHA256: rec.SHA256, Enabled: true}
 	}
@@ -256,14 +261,19 @@ func TestBundleUsecase_RegisterDiscovery(t *testing.T) {
 		t.Fatalf("RegisterDiscovery(no-op) bundle = %+v", same)
 	}
 
-	// 升级：版本 / 文件 / 摘要 / 插件清单换成新的，未签名则清除签名；限额、备注、启停不动；revision +1。
+	// 已登记的包带签名：换成没有签名的文件不接受（某台宿主漏放签名文件时，不能悄悄把签名清掉，让要求签名的
+	// 实例全部拒绝加载）。
+	if _, _, err := uc.RegisterDiscovery(ctx, reg(v2u)); !errors.Is(err, biz.ErrBundleInvalid) || !strings.Contains(err.Error(), "no signature") {
+		t.Fatalf("RegisterDiscovery(unsigned upgrade of a signed bundle) error = %v, want ErrBundleInvalid", err)
+	}
+	// 升级：版本 / 文件 / 摘要 / 签名 / 插件清单换成新的；限额、备注、启停不动；revision +1。
 	usage.asked = nil
 	upgraded, isNew, err := uc.RegisterDiscovery(ctx, reg(v2))
 	if err != nil || isNew {
 		t.Fatalf("RegisterDiscovery(upgrade) = created %v, error %v", isNew, err)
 	}
 	if upgraded.ID != created.ID || upgraded.Version != "2.0.0" || upgraded.FileName != "collector-v2" ||
-		upgraded.SHA256 != v2.SHA256 || len(upgraded.Signature) != 0 || upgraded.Revision != 2 ||
+		upgraded.SHA256 != v2.SHA256 || !bytes.Equal(upgraded.Signature, signature2) || upgraded.Revision != 2 ||
 		upgraded.Limits.MemoryMB != 128 || upgraded.Enabled || upgraded.Remark != "首次登记" {
 		t.Fatalf("RegisterDiscovery(upgrade) bundle = %+v", upgraded)
 	}

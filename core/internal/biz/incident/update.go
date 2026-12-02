@@ -7,8 +7,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
@@ -22,7 +23,6 @@ const (
 	// 匿名访问限速（按来源 IP、每分钟）。
 	publicRatePerMinute    = 120
 	publicFailurePerMinute = 20
-	publicLimiterEntries   = 10000
 )
 
 // UpdateUsecase 公告、AI 草稿、分享链接与匿名访问。
@@ -30,13 +30,13 @@ type UpdateUsecase struct {
 	d        *Deps
 	inc      *IncidentUsecase
 	settings *SettingsUsecase
-	limiter  *publicLimiter
+	limiter  *throttle.Window
 	now      func() time.Time
 }
 
 // NewUpdateUsecase new an UpdateUsecase.
 func NewUpdateUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *UpdateUsecase {
-	return &UpdateUsecase{d: d, inc: inc, settings: settings, limiter: newPublicLimiter(time.Now), now: time.Now}
+	return &UpdateUsecase{d: d, inc: inc, settings: settings, limiter: newPublicWindow(), now: time.Now}
 }
 
 // UpdateView 公告及作者显示名。
@@ -378,19 +378,19 @@ type PublicView struct {
 
 // Public 凭令牌匿名读取（限速、无效令牌计失败）。
 func (uc *UpdateUsecase) Public(ctx context.Context, token, ip string) (*PublicView, error) {
-	if !uc.limiter.allow(ip) {
+	if !uc.limiter.Allow(ip) {
 		return nil, ErrRateLimited
 	}
 	l, err := uc.d.Shares.FindByHash(ctx, hashToken(token))
 	if err != nil {
 		if isNotFound(err) {
-			uc.limiter.fail(ip)
+			uc.limiter.Fail(ip)
 			return nil, ErrShareNotFound
 		}
 		return nil, err
 	}
 	if l.ExpireTime != nil && !l.ExpireTime.After(uc.now()) {
-		uc.limiter.fail(ip)
+		uc.limiter.Fail(ip)
 		return nil, ErrShareNotFound
 	}
 	inc, err := uc.d.Incidents.Get(ctx, l.IncidentID)
@@ -420,55 +420,7 @@ func (uc *UpdateUsecase) Public(ctx context.Context, token, ip string) (*PublicV
 	return &PublicView{Incident: inc, BusinessName: business, Updates: views}, nil
 }
 
-// publicLimiter 匿名访问限速器：按来源 IP 的一分钟固定窗口计数（请求数与无效令牌次数分别计），
-// 有界 map + 惰性过期。
-type publicLimiter struct {
-	mu      sync.Mutex
-	entries map[string]*publicWindow
-	now     func() time.Time
-}
-
-type publicWindow struct {
-	start    time.Time
-	requests int
-	failures int
-}
-
-func newPublicLimiter(now func() time.Time) *publicLimiter {
-	return &publicLimiter{entries: make(map[string]*publicWindow, 64), now: now}
-}
-
-func (l *publicLimiter) window(ip string) *publicWindow {
-	now := l.now()
-	w, ok := l.entries[ip]
-	if ok && now.Sub(w.start) < time.Minute {
-		return w
-	}
-	if !ok && len(l.entries) >= publicLimiterEntries {
-		for k, v := range l.entries {
-			if now.Sub(v.start) >= time.Minute {
-				delete(l.entries, k)
-			}
-		}
-		if len(l.entries) >= publicLimiterEntries {
-			clear(l.entries)
-		}
-	}
-	w = &publicWindow{start: now}
-	l.entries[ip] = w
-	return w
-}
-
-func (l *publicLimiter) allow(ip string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	w := l.window(ip)
-	w.requests++
-	return w.requests <= publicRatePerMinute && w.failures < publicFailurePerMinute
-}
-
-func (l *publicLimiter) fail(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.window(ip).failures++
+// newPublicWindow 匿名 / 开放入口按来源 IP 的一分钟窗口限速（请求数与无效令牌次数分别计；kit/throttle）。
+func newPublicWindow() *throttle.Window {
+	return throttle.NewWindow(throttle.WindowOptions{MaxRequests: publicRatePerMinute, MaxFailures: publicFailurePerMinute})
 }

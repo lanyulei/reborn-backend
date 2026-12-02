@@ -825,7 +825,7 @@ func (x *Template) GetCompleteAction() *CompleteAction {
 // CompleteAction 流程通过后的自动动作：流程以「已完成」结束后由后台执行，结果以系统评论写在工单上。
 type CompleteAction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// kind 动作类型：bind_role = 给人绑定平台角色；空 = 没有动作。
+	// kind 动作类型（ListFieldSources.action_kinds 之一；bind_role = 给人绑定平台角色）；空 = 没有动作。
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// role_field 绑定角色：取哪个表单字段里选的角色（须是数据来源为角色的平台数据字段）。
 	RoleField string `protobuf:"bytes,2,opt,name=role_field,json=roleField,proto3" json:"role_field,omitempty"`
@@ -3740,7 +3740,9 @@ type ListFieldSourcesResponse struct {
 	// models 可供资源字段限定的资源类型（value = 类型编码）。
 	Models []*FieldOption `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
 	// roles 可供角色字段限定的角色（value = 角色 ID，description = 角色标识）。
-	Roles         []*FieldOption `protobuf:"bytes,3,rep,name=roles,proto3" json:"roles,omitempty"`
+	Roles []*FieldOption `protobuf:"bytes,3,rep,name=roles,proto3" json:"roles,omitempty"`
+	// action_kinds 可配置的「流程通过后的自动动作」类型（已登记的处理器；bind_role = 绑定角色）。
+	ActionKinds   []string `protobuf:"bytes,4,rep,name=action_kinds,json=actionKinds,proto3" json:"action_kinds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3792,6 +3794,13 @@ func (x *ListFieldSourcesResponse) GetModels() []*FieldOption {
 func (x *ListFieldSourcesResponse) GetRoles() []*FieldOption {
 	if x != nil {
 		return x.Roles
+	}
+	return nil
+}
+
+func (x *ListFieldSourcesResponse) GetActionKinds() []string {
+	if x != nil {
+		return x.ActionKinds
 	}
 	return nil
 }
@@ -4028,9 +4037,9 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x0fcomplete_action\x18\x13 \x01(\v2\x19.ticket.v1.CompleteActionR\x0ecompleteAction\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc6\x01\n" +
-	"\x0eCompleteAction\x12&\n" +
-	"\x04kind\x18\x01 \x01(\tB\x12\xbaH\x0fr\rR\x00R\tbind_roleR\x04kind\x12E\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd4\x01\n" +
+	"\x0eCompleteAction\x124\n" +
+	"\x04kind\x18\x01 \x01(\tB \xbaH\x1dr\x1b2\x19^([a-z][a-z0-9_]{0,31})?$R\x04kind\x12E\n" +
 	"\n" +
 	"role_field\x18\x02 \x01(\tB&\xbaH#r!2\x1f^([a-zA-Z][a-zA-Z0-9_]{0,31})?$R\troleField\x12E\n" +
 	"\n" +
@@ -4265,11 +4274,12 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\"\x19\n" +
-	"\x17ListFieldSourcesRequest\"\x92\x01\n" +
+	"\x17ListFieldSourcesRequest\"\xb5\x01\n" +
 	"\x18ListFieldSourcesResponse\x12\x18\n" +
 	"\asources\x18\x01 \x03(\tR\asources\x12.\n" +
 	"\x06models\x18\x02 \x03(\v2\x16.ticket.v1.FieldOptionR\x06models\x12,\n" +
-	"\x05roles\x18\x03 \x03(\v2\x16.ticket.v1.FieldOptionR\x05roles\"\xb0\x02\n" +
+	"\x05roles\x18\x03 \x03(\v2\x16.ticket.v1.FieldOptionR\x05roles\x12!\n" +
+	"\faction_kinds\x18\x04 \x03(\tR\vactionKinds\"\xb0\x02\n" +
 	"\x17ListFieldOptionsRequest\x12.\n" +
 	"\vtemplate_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\n" +
 	"templateId\x88\x01\x01\x12*\n" +

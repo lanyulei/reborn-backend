@@ -85,7 +85,17 @@ func newOptEnv() *optEnv {
 	}
 	spaces := NewSpaceUsecase(e.spaces, e.roles, e.dir, fakeRoleDir{})
 	search := NewSearchUsecase(spaces, e.chunks, e.logs, fakeEmbedder{}, NewEmbedGuard(), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	e.docs = NewDocumentUsecase(spaces, search, e.repo, &fakeVersionRepo{}, e.chunks, fakeLinkRepo{}, fakeIndexRepo{}, nil, fakeTxm{}, nil, e.dir)
+	e.docs = NewDocumentUsecase(DocumentDeps{
+		Spaces:   spaces,
+		Search:   search,
+		Docs:     e.repo,
+		Versions: &fakeVersionRepo{},
+		Chunks:   e.chunks,
+		Links:    fakeLinkRepo{},
+		Index:    fakeIndexRepo{},
+		Txm:      fakeTxm{},
+		Dir:      e.dir,
+	})
 	return e
 }
 

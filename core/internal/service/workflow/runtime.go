@@ -27,7 +27,7 @@ func (s *InstanceService) StartInstance(ctx context.Context, req *v1.StartInstan
 	}
 	in, err := s.uc.Start(ctx, biz.StartParams{
 		DefinitionKey: req.GetDefinitionKey(), Title: req.GetTitle(), Initiator: uid,
-		InitiatorDept: req.GetInitiatorDept(), Variables: req.GetVariables().AsMap(), RequestID: req.GetRequestId(),
+		InitiatorDept: req.GetInitiatorDept(), Variables: biz.PublicVariables(req.GetVariables().AsMap()), RequestID: req.GetRequestId(),
 	})
 	if err != nil {
 		return nil, err
@@ -178,7 +178,7 @@ func (s *InstanceService) TerminateInstance(ctx context.Context, req *v1.Termina
 
 // SignalInstance implements proto WorkflowInstanceService/SignalInstance（管理动作，由接口授权把关）。
 func (s *InstanceService) SignalInstance(ctx context.Context, req *v1.SignalInstanceRequest) (*v1.TaskActionResponse, error) {
-	status, err := s.uc.Signal(ctx, req.GetId(), req.GetName(), req.GetVariables().AsMap())
+	status, err := s.uc.Signal(ctx, req.GetId(), req.GetName(), biz.PublicVariables(req.GetVariables().AsMap()))
 	if err != nil {
 		return nil, err
 	}

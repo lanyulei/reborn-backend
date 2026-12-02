@@ -2,7 +2,6 @@ package biz
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"math"
@@ -27,14 +26,14 @@ func submit(t *testing.T, f *changeFakes, planes *PlaneUsecase) string {
 func discardLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 // finishedTickets 提单后复查时报告「流程已通过」的工单查看适配器。
-type finishedTickets struct{}
+type finishedTickets struct{ f *changeFakes }
 
 func (finishedTickets) CanViewTicket(context.Context, string, string) (bool, error) {
 	return false, nil
 }
 
-func (finishedTickets) TicketFinished(context.Context, string, string) (int32, bool, error) {
-	return TicketApproved, true, nil
+func (t finishedTickets) TicketFinished(context.Context, string, string) (int32, *ApprovalOutcome, bool, error) {
+	return TicketApproved, t.f.evidence, true, nil
 }
 
 type notesRecorder struct{ comments *[]string }
@@ -54,10 +53,10 @@ func TestChangeResolveNeedsHumanApproval(t *testing.T) {
 		t.Parallel()
 		f := newChangeFakes()
 		// 另一个审批环节被跳过也无妨：只要有人点过同意。
-		f.evidence = ApprovalEvidence{Skipped: 1, Approved: 1}
+		f.evidence = &ApprovalOutcome{Reviewed: true, Approved: true}
 		_, planes, syncer := newChangeUC(f)
 		id := submit(t, f, planes)
-		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved); err != nil {
+		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved, f.evidence); err != nil {
 			t.Fatal(err)
 		}
 		if c := f.changes[id]; c.Status != kc.ChangeApproved || c.Message != "" || f.requester[id] == nil || f.requester[id].RoleIDs[0] != "r1" {
@@ -68,10 +67,10 @@ func TestChangeResolveNeedsHumanApproval(t *testing.T) {
 	t.Run("审批环节全部被跳过：不批准、不执行", func(t *testing.T) {
 		t.Parallel()
 		f := newChangeFakes()
-		f.evidence = ApprovalEvidence{Skipped: 2}
+		f.evidence = &ApprovalOutcome{} // 审批环节全部被跳过
 		_, planes, syncer := newChangeUC(f)
 		id := submit(t, f, planes)
-		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved); err != nil {
+		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved, f.evidence); err != nil {
 			t.Fatal(err)
 		}
 		c := f.changes[id]
@@ -83,7 +82,19 @@ func TestChangeResolveNeedsHumanApproval(t *testing.T) {
 		}
 		// 没有任何东西可执行：后台循环领不到它，也不会发「已执行」的通知或评论。
 		events, comments := &fakeEvents{}, &[]string{}
-		w := NewChangeWorker(f, f, fakeScopeRepo{f}, fakeSelfRoles{}, notesRecorder{comments}, events, f, f, f, fakeTxm{}, "", discardLog())
+		w := NewChangeWorker(ChangeWorkerDeps{
+			Queue:      f,
+			Flow:       f,
+			Scopes:     fakeScopeRepo{f},
+			Roles:      fakeSelfRoles{},
+			Notes:      notesRecorder{comments},
+			Events:     events,
+			Refresh:    f,
+			Identities: f,
+			Accounts:   f,
+			Txm:        fakeTxm{},
+			Logger:     discardLog(),
+		})
 		if n, err := w.Run(ctx); err != nil || n != 0 {
 			t.Fatalf("Run() = %d, %v", n, err)
 		}
@@ -98,7 +109,7 @@ func TestChangeResolveNeedsHumanApproval(t *testing.T) {
 		f := newChangeFakes()
 		_, planes, syncer := newChangeUC(f)
 		id := submit(t, f, planes)
-		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved); err != nil {
+		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved, f.evidence); err != nil {
 			t.Fatal(err)
 		}
 		if f.changes[id].Status != kc.ChangeApproved {
@@ -106,13 +117,13 @@ func TestChangeResolveNeedsHumanApproval(t *testing.T) {
 		}
 	})
 
-	t.Run("没有证据来源：无法证明有人审批过，不批准", func(t *testing.T) {
+	t.Run("没有审批结论：无法证明有人审批过，不批准", func(t *testing.T) {
 		t.Parallel()
 		f := newChangeFakes()
-		f.noProof = true
+		f.evidence = nil
 		_, planes, syncer := newChangeUC(f)
 		id := submit(t, f, planes)
-		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved); err != nil {
+		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved, f.evidence); err != nil {
 			t.Fatal(err)
 		}
 		if f.changes[id].Status != kc.ChangeRejected {
@@ -120,25 +131,11 @@ func TestChangeResolveNeedsHumanApproval(t *testing.T) {
 		}
 	})
 
-	t.Run("证据读不出来：整个命令失败，变更单原地不动", func(t *testing.T) {
-		t.Parallel()
-		f := newChangeFakes()
-		f.proofErr = errors.New("database is down")
-		_, planes, syncer := newChangeUC(f)
-		id := submit(t, f, planes)
-		if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved); err == nil || !strings.Contains(err.Error(), "database is down") {
-			t.Fatalf("Resolve() error = %v, want the evidence error", err)
-		}
-		if c := f.changes[id]; c.Status != kc.ChangePending {
-			t.Fatalf("change = %+v, want still pending (the engine command rolls back)", c)
-		}
-	})
-
 	t.Run("发起时即结束的分支不受影响", func(t *testing.T) {
 		t.Parallel()
 		f := newChangeFakes()
 		// 发起时不可能有人审批：不论证据如何，一律按未通过处理（原有行为）。
-		f.ticketStatus, f.evidence = TicketApproved, ApprovalEvidence{Approved: 3}
+		f.ticketStatus, f.evidence = TicketApproved, &ApprovalOutcome{Reviewed: true, Approved: true}
 		_, planes, _ := newChangeUC(f)
 		id := submit(t, f, planes)
 		if c := f.changes[id]; c.Status != kc.ChangeRejected || !strings.Contains(c.Message, "未经任何人审批") {
@@ -150,10 +147,23 @@ func TestChangeResolveNeedsHumanApproval(t *testing.T) {
 		t.Parallel()
 		f := newChangeFakes()
 		f.settings[SettingNamespaceTemplate] = "tpl"
-		f.evidence = ApprovalEvidence{Skipped: 1}
+		f.evidence = &ApprovalOutcome{} // 审批环节被跳过、没有人同意
 		planes := NewPlaneUsecase(fakeChangePlane{f}, f, f, f, fakeChangeClusters{f}, nil)
 		syncer := NewChangeSyncer(f, f)
-		uc := NewChangeUsecase(NewChangeDeps(f, f, f, fakeSettings{f}, fakeChangeClusters{f}, fakeChangePlane{f}, f, fakeChangeTickets{f}, f, f, finishedTickets{}, fakeTxm{}),
+		uc := NewChangeUsecase(ChangeDeps{
+			Store:    f,
+			Reader:   f,
+			Flow:     f,
+			Settings: fakeSettings{f},
+			Clusters: fakeChangeClusters{f},
+			Plane:    fakeChangePlane{f},
+			Sealer:   f,
+			Tickets:  fakeChangeTickets{f},
+			Bypass:   f,
+			Roles:    f,
+			Viewers:  finishedTickets{f},
+			Txm:      fakeTxm{},
+		},
 			planes, &ClusterUsecase{}, syncer, "https://ops.example.com/", discardLog())
 		err := uc.RequestNamespace(ctx, alice, "c1", kc.NamespaceRequest{Name: "team-a"}, "")
 		id, _, _, ok := Submitted(err)
@@ -184,5 +194,43 @@ func TestChangeListNormalizesPaging(t *testing.T) {
 	}
 	if f.listPage != 1 || f.listSize != paging.DefaultPageSize {
 		t.Fatalf("page, pageSize = %d, %d; want 1, %d", f.listPage, f.listSize, paging.DefaultPageSize)
+	}
+}
+
+// 自助申请（命名空间 / 集群权限）批下来就是授权：所用模板的流程里没有审批环节时，「没有环节被跳过」
+// 不能算数——必须有发起人以外的人点过同意。普通写操作维持原口径。
+func TestChangeResolveSelfServiceNeedsApprover(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, c := range []struct {
+		name     string
+		kind     int32
+		evidence *ApprovalOutcome
+		want     int32
+	}{
+		{"权限申请，流程没有审批环节", kc.ChangeKindPermission, &ApprovalOutcome{Reviewed: true}, kc.ChangeRejected},
+		{"命名空间申请，流程没有审批环节", kc.ChangeKindNamespace, &ApprovalOutcome{Reviewed: true}, kc.ChangeRejected},
+		{"权限申请，有人同意", kc.ChangeKindPermission, &ApprovalOutcome{Reviewed: true, Approved: true}, kc.ChangeApproved},
+		{"命名空间申请，有人同意且有环节被跳过", kc.ChangeKindNamespace, &ApprovalOutcome{Reviewed: true, Approved: true}, kc.ChangeApproved},
+		{"普通写操作，流程没有审批环节", kc.ChangeKindOp, &ApprovalOutcome{Reviewed: true}, kc.ChangeApproved},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newChangeFakes()
+			f.evidence = c.evidence
+			_, planes, syncer := newChangeUC(f)
+			id := submit(t, f, planes)
+			f.changes[id].Kind = c.kind
+			if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved, f.evidence); err != nil {
+				t.Fatal(err)
+			}
+			got := f.changes[id]
+			if got.Status != c.want {
+				t.Fatalf("status = %d (%s), want %d", got.Status, got.Message, c.want)
+			}
+			if c.want == kc.ChangeRejected && (got.Message != msgUnreviewed || f.requester[id] != nil) {
+				t.Fatalf("a rejected request must carry the reason and no execution identity: %+v", got)
+			}
+		})
 	}
 }

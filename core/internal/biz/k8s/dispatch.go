@@ -8,7 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
@@ -48,68 +49,24 @@ func NewDispatchUsecase(txm txrun.Manager, outbox OutboxRepo, events EventWriter
 	return &DispatchUsecase{txm: txm, outbox: outbox, events: events, log: logger}
 }
 
-var errOutboxEmpty = errors.New("k8s: notify outbox is empty")
-
 // Run 处理一批发件箱行，返回处理（派发或丢弃）的行数。单行失败只记账与日志，不拖慢其余行；
-// 返回 error 只代表系统性失败（领取不了、记不了账、连续多行失败）。
+// 返回 error 只代表系统性失败（领取不了、记不了账、连续多行失败）。逐行事务的骨架是 kit/workq.Drain。
 func (uc *DispatchUsecase) Run(ctx context.Context) (int, error) {
-	var failed []string
-	var last error
-	done, streak := 0, 0
-	for done+len(failed) < dispatchBatch && streak < maxConsecutiveFailures {
-		var item *OutboxItem
-		err := uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
-			var err error
-			if item, err = uc.outbox.ClaimTx(ctx, tx, failed); err != nil {
-				return err
-			}
-			if item == nil {
-				return errOutboxEmpty
-			}
-			return uc.process(ctx, tx, item)
+	return workq.Drain(ctx, uc.txm.WithinTx, workq.DrainOptions{Name: "k8s notify dispatch", Batch: dispatchBatch, MaxConsecutiveFailures: maxConsecutiveFailures},
+		workq.RowHandler[OutboxItem, txrun.Tx]{
+			Claim:   uc.outbox.ClaimTx,
+			ID:      func(item *OutboxItem) string { return item.ID },
+			Process: uc.process,
+			Fail:    uc.fail,
 		})
-		switch {
-		case errors.Is(err, errOutboxEmpty):
-			return done, nil
-		case err == nil:
-			done++
-			streak = 0
-		case item == nil || ctx.Err() != nil:
-			return done, err
-		default:
-			failed = append(failed, item.ID)
-			streak++
-			last = err
-			if err := uc.fail(ctx, item, err); err != nil {
-				return done, err
-			}
-		}
-	}
-	if streak >= maxConsecutiveFailures {
-		return done, fmt.Errorf("k8s notify dispatch: %d consecutive rows failed, last: %w", streak, last)
-	}
-	return done, nil
 }
 
 // fail 事务已回滚后独立记一次失败（不受取消影响：停机中途失败的行也要留下次数）。
 func (uc *DispatchUsecase) fail(ctx context.Context, item *OutboxItem, cause error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	reason := cause.Error()
-	if len(reason) > 500 {
-		reason = reason[:500]
-	}
-	dropped, err := uc.outbox.Fail(ctx, item.ID, reason, OutboxMaxAttempts)
-	if err != nil {
-		return fmt.Errorf("dispatch k8s outbox %s: %w (record failure: %w)", item.ID, cause, err)
-	}
-	if dropped {
-		uc.log.ErrorContext(ctx, "k8s notify outbox row dropped after too many failures",
-			"outbox_id", item.ID, "event_type", item.EventType, "error", cause)
-		return nil
-	}
-	uc.log.WarnContext(ctx, "k8s notify outbox row failed, will retry", "outbox_id", item.ID, "event_type", item.EventType, "error", cause)
-	return nil
+	return workq.RecordFailure(ctx, uc.log, "k8s notify outbox row", []any{"outbox_id", item.ID, "event_type", item.EventType},
+		cause, func(ctx context.Context, reason string) (bool, error) {
+			return uc.outbox.Fail(ctx, item.ID, reason, OutboxMaxAttempts)
+		})
 }
 
 // notifyKey 把键收进 notify 的长度上限：超长时保留前缀并接上摘要，仍然稳定且不易碰撞。

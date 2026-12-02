@@ -285,6 +285,13 @@ func recordIssue(base *kerrors.Error, field, format string, args ...any) RecordR
 func (uc *RecordRuleUsecase) issues(ctx context.Context, scope Scope, spec *RecordRuleSpec, old *RecordRuleSpec, selfID string) ([]RecordRuleIssue, error) {
 	normalizeRecordSpec(spec)
 	out := staticIssues(spec)
+	// 新起的（或改了的）指标名必须带冒号——Prometheus 给记录规则留的命名形态（level:metric:operations），
+	// 采集来的原始指标名里不会有冒号。没有这条约束，任何能管理一个分组的人都可以向共享的时序库写入
+	// 任意名字的序列（比如 up、别的团队的指标），污染别人的查询与告警。存量规则不改名时照旧可以保存。
+	if (old == nil || old.Name != spec.Name) && spec.Name != "" && mc.ValidMetricName(spec.Name) && !strings.Contains(spec.Name, ":") {
+		out = append(out, recordIssue(ErrRecordRuleInvalid, RecordFieldName,
+			"name must contain a colon, as in level:metric:operations (for example job:http_requests:rate5m), so that it cannot collide with a scraped metric"))
+	}
 	if !scope.GroupExists(spec.GroupID) {
 		out = append(out, recordIssue(ErrGroupNotFound, RecordFieldGroup, "rule group not found"))
 	}

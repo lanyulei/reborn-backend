@@ -129,3 +129,18 @@ func TestCorrelatorRunIdle(t *testing.T) {
 		t.Fatalf("cursor must not move on an idle run, got sets %v", cursor.sets)
 	}
 }
+
+// 空闲时回看段不是每轮都读：连续没有新事件的轮次里，每 lookbackIdleEvery 轮才读一次回看段；前向读照常每轮。
+func TestCorrelatorRunIdleReadsLookbackSparingly(t *testing.T) {
+	t.Parallel()
+	alerts := &fakeAlerts{}
+	uc := newTestCorrelator(&fakeCursor{seq: 42}, alerts, fakeLinks{})
+	for range lookbackIdleEvery * 2 {
+		if _, err := uc.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(alerts.feedCalls) != lookbackIdleEvery*2 || len(alerts.rangeCalls) != 2 {
+		t.Fatalf("forward reads = %d, lookback reads = %d; want %d and 2", len(alerts.feedCalls), len(alerts.rangeCalls), lookbackIdleEvery*2)
+	}
+}

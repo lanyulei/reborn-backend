@@ -94,7 +94,16 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	models, fields, relTypes := datacmdb.NewModelRepo(e.d), datacmdb.NewFieldRepo(e.d), datacmdb.NewRelationTypeRepo(e.d)
 	cis, relations := datacmdb.NewCIRepo(e.d), datacmdb.NewRelationRepo(e.d)
 	relationUC := bizcmdb.NewRelationUsecase(relTypes, cis, relations, fields)
-	ciUC := bizcmdb.NewCIUsecase(models, fields, relTypes, cis, relations, datacmdb.NewHistoryRepo(e.d), relationUC, cis)
+	ciUC := bizcmdb.NewCIUsecase(bizcmdb.CIDeps{
+		Models:     models,
+		Fields:     fields,
+		RelTypes:   relTypes,
+		Cis:        cis,
+		Relations:  relations,
+		History:    datacmdb.NewHistoryRepo(e.d),
+		RelationUC: relationUC,
+		Owners:     cis,
+	})
 
 	// 同步来源：在册 / 回收站分开，按更新时间自新到旧，带游标。
 	src, err := topbiz.NewMonitorCISource(ciUC, relationUC, nil)
@@ -235,7 +244,7 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	}
 
 	// 模型候选项：启用的模型，按名称排序。
-	modelUC := bizcmdb.NewModelUsecase(models, fields, relTypes, relations, nil, nil, nil, nil, nil)
+	modelUC := bizcmdb.NewModelUsecase(bizcmdb.ModelDeps{Models: models, Fields: fields, RelTypes: relTypes, Relations: relations})
 	got, err := topbiz.NewMonitorCMDBCatalog(modelUC).Models(ctx)
 	if err != nil || len(got) < 5 || !slices.ContainsFunc(got, func(m biz.CIModel) bool { return m.Code == "physical_server" && m.Name != "" }) {
 		t.Fatalf("Models() = %+v, %v", got, err)

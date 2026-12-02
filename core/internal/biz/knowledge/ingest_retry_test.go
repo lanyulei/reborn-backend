@@ -39,7 +39,13 @@ func (f *fakeIngestRepo) Claim(context.Context, time.Duration, int) ([]*IngestJo
 	return nil, nil
 }
 
-func (f *fakeIngestRepo) Finish(_ context.Context, _ string, status int32, _ *string, _ int32, errMsg string) error {
+// Retry 记为「仍处理中」（与旧断言同口径：暂时性失败保留租约等待重试）。
+func (f *fakeIngestRepo) Retry(_ context.Context, _ string, _ int32, _ time.Duration, errMsg string) error {
+	f.finished = append(f.finished, fakeIngestFinish{status: JobRunning, errMsg: errMsg})
+	return nil
+}
+
+func (f *fakeIngestRepo) Finish(_ context.Context, _ string, _, status int32, _ *string, _ int32, errMsg string) error {
 	f.finished = append(f.finished, fakeIngestFinish{status: status, errMsg: errMsg})
 	return nil
 }
@@ -52,8 +58,9 @@ func (f *fakeIngestRepo) PurgeFinished(context.Context, time.Duration, int) (int
 
 // fakeIngestFiles 导入源文件桩：Download 返回预置内容或错误。
 type fakeIngestFiles struct {
-	data []byte
-	err  error
+	data      []byte
+	err       error
+	downloads int
 }
 
 func (f *fakeIngestFiles) Get(context.Context, string, string) (*bizfile.File, error) {
@@ -61,6 +68,7 @@ func (f *fakeIngestFiles) Get(context.Context, string, string) (*bizfile.File, e
 }
 
 func (f *fakeIngestFiles) Download(context.Context, string, string) (*bizfile.File, []byte, error) {
+	f.downloads++
 	if f.err != nil {
 		return nil, nil, f.err
 	}
@@ -76,7 +84,17 @@ func (f *fakeIngestFiles) Release(context.Context, txrun.Tx, string, string) err
 // newIngestUsecaseForTest 导入用例：空间与文档仓储复用既有内存实现，文件与任务仓储用桩。
 func newIngestUsecaseForTest(files *fakeIngestFiles, docRepo *fakeDocumentRepo) (*IngestUsecase, *fakeIngestRepo) {
 	spaces, _ := newSpaceUsecaseForTest()
-	docs := NewDocumentUsecase(spaces, nil, docRepo, &fakeVersionRepo{}, fakeChunkRepo{}, fakeLinkRepo{}, fakeIndexRepo{}, files, fakeTxm{}, nil, fakeDirectory{})
+	docs := NewDocumentUsecase(DocumentDeps{
+		Spaces:   spaces,
+		Docs:     docRepo,
+		Versions: &fakeVersionRepo{},
+		Chunks:   fakeChunkRepo{},
+		Links:    fakeLinkRepo{},
+		Index:    fakeIndexRepo{},
+		Files:    files,
+		Txm:      fakeTxm{},
+		Dir:      fakeDirectory{},
+	})
 	jobs := &fakeIngestRepo{}
 	return NewIngestUsecase(spaces, docs, jobs, files, slog.Default()), jobs
 }
@@ -112,7 +130,7 @@ func TestIngestProcess_FatalErrorsFailImmediately(t *testing.T) {
 		}
 		uc, jobs := newIngestUsecaseForTest(tc.file, docRepo)
 		// 第 1 次尝试（未到 ingestMaxAttempts）：此前这些失败都被当成可重试而保留租约。
-		uc.process(ctx, &IngestJob{ID: "j1", SpaceID: tc.space, DocumentID: tc.docID, FileID: "f1", Title: "告警处理笔记", CreateUser: tOwner, Attempts: 1})
+		runIngest(ctx, uc, &IngestJob{ID: "j1", SpaceID: tc.space, DocumentID: tc.docID, FileID: "f1", Title: "告警处理笔记", CreateUser: tOwner, Attempts: 1})
 		if len(jobs.finished) != 1 {
 			t.Fatalf("%s: Finish called %d times, want 1", tc.name, len(jobs.finished))
 		}
@@ -135,7 +153,7 @@ func TestIngestProcess_EncodingErrorIsUserFacing(t *testing.T) {
 	ctx := context.Background()
 	gbk := []byte{0xd6, 0xd0, 0xce, 0xc4} // 「中文」的 GBK 编码
 	uc, jobs := newIngestUsecaseForTest(&fakeIngestFiles{data: gbk}, newFakeDocumentRepo())
-	uc.process(ctx, &IngestJob{ID: "j1", SpaceID: tPub, FileID: "f1", Title: "笔记", CreateUser: tOwner, Attempts: 1})
+	runIngest(ctx, uc, &IngestJob{ID: "j1", SpaceID: tPub, FileID: "f1", Title: "笔记", CreateUser: tOwner, Attempts: 1})
 	if len(jobs.finished) != 1 || jobs.finished[0].status != JobFailed {
 		t.Fatalf("finished = %+v, want one JobFailed", jobs.finished)
 	}
@@ -150,7 +168,7 @@ func TestIngestProcess_EncodingErrorIsUserFacing(t *testing.T) {
 	}
 	docRepo := newFakeDocumentRepo()
 	uc, jobs = newIngestUsecaseForTest(&fakeIngestFiles{data: utf16le}, docRepo)
-	uc.process(ctx, &IngestJob{ID: "j2", SpaceID: tPub, FileID: "f1", Title: "笔记", CreateUser: tOwner, Attempts: 1})
+	runIngest(ctx, uc, &IngestJob{ID: "j2", SpaceID: tPub, FileID: "f1", Title: "笔记", CreateUser: tOwner, Attempts: 1})
 	if len(jobs.finished) != 1 || jobs.finished[0].status != JobSucceeded {
 		t.Fatalf("finished = %+v, want one JobSucceeded", jobs.finished)
 	}
@@ -161,5 +179,57 @@ func TestIngestProcess_EncodingErrorIsUserFacing(t *testing.T) {
 		if d.Content != "中文正文\n" || d.Source != SourceImport || d.SourceRef != "f1" {
 			t.Fatalf("imported document = %+v", d)
 		}
+	}
+}
+
+// 领取次数已超过上限却还没有结果的任务（每次都是处理到一半进程退出）：不再处理，直接置失败。
+func TestIngestProcess_GivesUpOnInterruptedJobs(t *testing.T) {
+	t.Parallel()
+	files := &fakeIngestFiles{data: []byte("正文")}
+	uc, jobs := newIngestUsecaseForTest(files, newFakeDocumentRepo())
+	runIngest(context.Background(), uc, &IngestJob{ID: "j1", SpaceID: tPub, FileID: "f1", Title: "t", CreateUser: tOwner, Attempts: ingestMaxAttempts + 1})
+	if len(jobs.finished) != 1 || jobs.finished[0].status != JobFailed || jobs.finished[0].errMsg == "" {
+		t.Fatalf("finish = %+v, want one failure with a reason", jobs.finished)
+	}
+	if files.downloads != 0 {
+		t.Fatalf("an abandoned job must not be processed again (downloads = %d)", files.downloads)
+	}
+}
+
+// 解析槽位由解析协程自己归还：解析结束后槽位回到空闲，并发的解析数不超过槽位数。
+func TestParseWithTimeout_ReleasesItsSlot(t *testing.T) {
+	for range cap(parseSlots) * 3 {
+		if _, err := parseWithTimeout(context.Background(), "markdown", []byte("# 标题\n\n正文")); err != nil {
+			t.Fatalf("parseWithTimeout() error = %v", err)
+		}
+	}
+	// 结果送回之后协程才归还槽位：稍等片刻再看。
+	deadline := time.Now().Add(2 * time.Second)
+	for len(parseSlots) != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if n := len(parseSlots); n != 0 {
+		t.Fatalf("%d parse slots still held after every parse finished", n)
+	}
+	// 槽位占满时，被取消的请求不排队。
+	for range cap(parseSlots) {
+		parseSlots <- struct{}{}
+	}
+	defer func() {
+		for range cap(parseSlots) {
+			<-parseSlots
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := parseWithTimeout(ctx, "markdown", []byte("x")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("parseWithTimeout(no free slot, cancelled) error = %v", err)
+	}
+}
+
+// runIngest 经 Runner 处理一条已领取的任务（落账走仓储桩）。
+func runIngest(ctx context.Context, uc *IngestUsecase, job *IngestJob) {
+	if _, err := uc.runner().RunClaimed(ctx, []*IngestJob{job}); err != nil {
+		panic(err)
 	}
 }

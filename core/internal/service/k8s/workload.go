@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 
+	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
+
 	v1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
@@ -120,11 +122,31 @@ func (s *WorkloadService) OpenExecTicket(ctx context.Context, req *v1.OpenExecTi
 // StreamService K8sStreamService 的流式接口与终端：不实现生成的 Server 接口，由 server 层的原生路由调用
 // （预检走完整的中间件链之后才进到这里）。返回的流由调用方负责关闭。
 type StreamService struct {
-	planes *biz.PlaneUsecase
+	planes   *biz.PlaneUsecase
+	accounts biz.Accounts
 }
 
 // NewStreamService new a StreamService.
-func NewStreamService(planes *biz.PlaneUsecase) *StreamService { return &StreamService{planes: planes} }
+func NewStreamService(planes *biz.PlaneUsecase, accounts biz.Accounts) *StreamService {
+	return &StreamService{planes: planes, accounts: accounts}
+}
+
+// Revalidate 长连接（日志跟随、资源监听、网页终端）期间定期复核调用者仍然可用：账号被停用 / 删除后连接
+// 不能再撑到硬上限（最长数小时）。ctx 须是预检后带身份的上下文。
+func (s *StreamService) Revalidate(ctx context.Context) error {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	active, err := s.accounts.Active(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return biz.ErrForbidden
+	}
+	return nil
+}
 
 func (s *StreamService) open(ctx context.Context, clusterID, stream string, req any) (io.ReadCloser, error) {
 	caller, err := callerFrom(ctx)

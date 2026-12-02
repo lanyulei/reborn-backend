@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/workq"
+
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 )
@@ -19,11 +21,13 @@ type PostmortemUsecase struct {
 	inc      *IncidentUsecase
 	settings *SettingsUsecase
 	now      func() time.Time
+	// itemRotation 改进项工单同步的轮转游标（见 syncItemTickets）；进程内状态。
+	itemRotation *workq.Rotation[*ActionItem]
 }
 
 // NewPostmortemUsecase new a PostmortemUsecase.
 func NewPostmortemUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *PostmortemUsecase {
-	return &PostmortemUsecase{d: d, inc: inc, settings: settings, now: time.Now}
+	return &PostmortemUsecase{d: d, inc: inc, settings: settings, now: time.Now, itemRotation: workq.NewRotation(func(it *ActionItem) string { return it.ID })}
 }
 
 // PostmortemView 复盘及其展示信息。
@@ -683,9 +687,15 @@ func itemKindLabel(k int32) string {
 // ticketPriority 等级 → 工单优先级（1-4，与故障等级同向：S1 → 4 最高）。
 func ticketPriority(severity int32) int32 { return max(5-severity, 1) }
 
+// itemSyncBatch 改进项工单同步一轮看的条数。
+const itemSyncBatch = 200
+
 // syncItemTickets 巡检：已建单的待完成改进项，工单结束即置为已完成。
+//
+// 每轮看一批，下一轮接着往后看，看到头再从头来——此前每轮都只取最早的 200 条：这 200 条的工单迟迟不
+// 结束时，排在后面的改进项永远轮不到，工单结束了也不会自动完成。
 func (uc *PostmortemUsecase) syncItemTickets(ctx context.Context) (int, error) {
-	items, err := uc.d.Items.ListTicketed(ctx, 200)
+	items, err := uc.itemRotation.Read(ctx, itemSyncBatch, uc.d.Items.ListTicketed)
 	if err != nil {
 		return 0, err
 	}

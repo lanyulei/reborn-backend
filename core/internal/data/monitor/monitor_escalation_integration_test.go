@@ -48,7 +48,7 @@ func newEscEnv(t *testing.T) *escEnv {
 	truncateEscalationTables(t, pre.Pool)
 	d := newDispatchEnv(t)
 	t.Cleanup(func() { truncateEscalationTables(t, pre.Pool) })
-	return &escEnv{dispatchEnv: d, esc: NewEscalationRepo(d.d), engine: NewEngineEventRepo(d.d)}
+	return &escEnv{dispatchEnv: d, esc: NewEscalationRepo(d.d), engine: NewEngineEventRepo(d.d, false)}
 }
 
 func escalation(groupID, name string) *biz.Escalation {
@@ -619,7 +619,7 @@ func TestEscalationAsCoreLoginRole(t *testing.T) {
 	ctx := context.Background()
 	d := monp2Login(t, admin.pool)
 	limited := reposOf(t, d)
-	esc, engine := NewEscalationRepo(d), NewEngineEventRepo(d)
+	esc, engine := NewEscalationRepo(d), NewEngineEventRepo(d, false)
 
 	p := escalation(admin.group.ID, "受限账号建的")
 	p.ID = newID(t)

@@ -421,37 +421,51 @@ func TestTriggerFiresAndSignals(t *testing.T) {
 	if err := e.fires.Complete(ctx, f1); err != nil {
 		t.Fatal(err)
 	}
-	if due, err := e.fires.Due(ctx, 10); err != nil || len(due) != 0 {
+	if due, err := e.fires.Claim(ctx, 10, time.Hour); err != nil || len(due) != 0 {
 		t.Fatalf("signal due while running: %+v, %v", due, err)
 	}
 	e.setStatus(x1, jc.StatusSuccess)
-	if due, _ := e.fires.Due(ctx, 10); len(due) != 0 {
+	if due, _ := e.fires.Claim(ctx, 10, time.Hour); len(due) != 0 {
 		t.Fatalf("signal due while a slice is still queued: %+v", due)
 	}
 	e.setStatus(x2, jc.StatusPartial)
-	due, err := e.fires.Due(ctx, 10)
+	due, err := e.fires.Claim(ctx, 10, time.Hour)
 	if err != nil || len(due) != 1 || due[0].FireID != f1.ID || due[0].InstanceID != instance || due[0].Signal != "job.done" ||
-		due[0].Status != jc.StatusPartial || due[0].Success || due[0].ExecutionID != x1 {
-		t.Fatalf("Due() = %+v, %v", due[0], err)
+		due[0].Status != jc.StatusPartial || due[0].Success || due[0].ExecutionID != x1 || due[0].Attempts != 1 {
+		t.Fatalf("Claim() = %+v, %v", due[0], err)
+	}
+	// 领取即持有租约：到期前别的实例领不到。
+	if again, _ := e.fires.Claim(ctx, 10, time.Hour); len(again) != 0 {
+		t.Fatalf("signal claimed twice within its lease: %+v", again)
 	}
 	// 还没人等：稍后重试；再次到期前不出现。
-	if err := e.fires.Mark(ctx, f1.ID, jc.SignalPending, time.Hour); err != nil {
+	if err := e.fires.Mark(ctx, due[0], jc.SignalPending, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if due, _ := e.fires.Due(ctx, 10); len(due) != 0 {
-		t.Fatalf("signal due before its retry time: %+v", due)
+	if again, _ := e.fires.Claim(ctx, 10, time.Hour); len(again) != 0 {
+		t.Fatalf("signal due before its retry time: %+v", again)
 	}
 	if _, err := e.pool.Exec(ctx, "UPDATE job_trigger_fire SET signal_next_time = now() WHERE id = $1", f1.ID); err != nil {
 		t.Fatal(err)
 	}
-	if due, _ := e.fires.Due(ctx, 10); len(due) != 1 || due[0].Attempts != 1 {
+	due, _ = e.fires.Claim(ctx, 10, time.Hour)
+	if len(due) != 1 || due[0].Attempts != 2 {
 		t.Fatalf("retry not due: %+v", due)
 	}
-	if err := e.fires.Mark(ctx, f1.ID, jc.SignalSent, 0); err != nil {
+	// 围栏：以过期的领取（尝试次数已变）落账不生效。
+	stale := *due[0]
+	stale.Attempts = 1
+	if err := e.fires.Mark(ctx, &stale, jc.SignalSent, 0); err != nil {
 		t.Fatal(err)
 	}
-	if due, _ := e.fires.Due(ctx, 10); len(due) != 0 {
-		t.Fatalf("sent signal still due: %+v", due)
+	if err := e.fires.Mark(ctx, due[0], jc.SignalSent, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, "UPDATE job_trigger_fire SET signal_next_time = now() WHERE id = $1", f1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := e.fires.Claim(ctx, 10, time.Hour); len(again) != 0 {
+		t.Fatalf("sent signal still due: %+v", again)
 	}
 	res := jc.FireSkipped
 	fires, total, err := e.fires.List(ctx, biz.FireFilter{TriggerID: alert.ID, Result: &res}, 1, 20)
@@ -789,13 +803,13 @@ func TestUnknownStatusIsHeldBack(t *testing.T) {
 	if got := claim(); got != nil {
 		t.Fatalf("fresh unknown execution was notified: %+v", got)
 	}
-	if due, err := e.fires.Due(ctx, 10); err != nil || len(due) != 0 {
+	if due, err := e.fires.Claim(ctx, 10, time.Hour); err != nil || len(due) != 0 {
 		t.Fatalf("signal due for a fresh unknown execution: %+v, %v", due, err)
 	}
 	if _, err := e.pool.Exec(ctx, "UPDATE job_execution SET finish_time = now() - interval '6 minutes' WHERE id = $1", id); err != nil {
 		t.Fatal(err)
 	}
-	if due, _ := e.fires.Due(ctx, 10); len(due) != 1 || due[0].Status != jc.StatusUnknown || due[0].Success {
+	if due, _ := e.fires.Claim(ctx, 10, time.Hour); len(due) != 1 || due[0].Status != jc.StatusUnknown || due[0].Success {
 		t.Fatalf("signal not due after the grace period: %+v", due)
 	}
 	if got := claim(); got == nil || got.ID != id || got.Status != jc.StatusUnknown {

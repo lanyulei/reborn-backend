@@ -140,9 +140,19 @@ func writeStateLegacy(ctx context.Context, tx pgx.Tx, s *biz.State) error {
 // dup: 依赖装配与 newEnv 里的那一行相同（测试文件；newEnv 的 env 没有暴露运行时的各依赖）。
 func legacyRuntime(e *env) *biz.RuntimeUsecase {
 	instRepo := NewInstanceRepo(e.d)
-	return biz.NewRuntimeUsecase(e.defs, legacySaveStore{instRepo}, instRepo, instRepo, e.dir, usersAdapter{e.dir}, e.cfg,
-		biz.NewCalendarUsecase(e.cfg), basedata.NewTxManager(e.d), biznotify.NewNotificationUsecase(datanotify.NewEventRepo(e.d), nil),
-		biz.Listeners{"ticket": e.listener}, nil, nil, nil)
+	return biz.NewRuntimeUsecase(biz.RuntimeDeps{
+		Defs:      e.defs,
+		Store:     legacySaveStore{instRepo},
+		Reader:    instRepo,
+		Lookup:    instRepo,
+		Dir:       e.dir,
+		Users:     usersAdapter{e.dir},
+		Proxies:   e.cfg,
+		Calendar:  biz.NewCalendarUsecase(e.cfg),
+		Txs:       basedata.NewTxManager(e.d),
+		Notify:    biznotify.NewNotificationUsecase(datanotify.NewEventRepo(e.d), nil),
+		Listeners: biz.Listeners{"ticket": e.listener},
+	})
 }
 
 // seedBenchUsers 插入 n 个启用用户（会签席位），返回其 ID。

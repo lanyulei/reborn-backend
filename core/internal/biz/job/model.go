@@ -93,7 +93,7 @@ type Template struct {
 	RunnerZone   string
 	Exclusive    bool
 	Enabled      bool
-	// RequireApproval 每次执行都须审批（预检模式除外）。
+	// RequireApproval 每次执行都须审批（预检模式也一样）。
 	RequireApproval bool
 	// SliceSize 作业切片的每片主机数；0 = 不切片。
 	SliceSize int32

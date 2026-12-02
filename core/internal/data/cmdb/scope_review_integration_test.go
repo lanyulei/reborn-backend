@@ -63,7 +63,7 @@ func TestIntegration_CmdbScopedRelationQueries(t *testing.T) {
 		{"incoming side", swProd, []string{"sr_host"}, []string{"prod"}, in, 1},
 		{"incoming, peer env out of scope", swProd, nil, []string{"dev"}, in, 0},
 	} {
-		counts, err := rels.CountByCIIn(ctx, c.ciID, c.models, c.envs)
+		counts, err := rels.CountByCIIn(ctx, c.ciID, biz.ScopeFilter{ModelCodes: c.models, Envs: c.envs})
 		if err != nil || counts[c.key] != c.want {
 			t.Errorf("%s: CountByCIIn = %v err=%v, want %d", c.name, counts, err, c.want)
 		}
@@ -75,12 +75,12 @@ func TestIntegration_CmdbScopedRelationQueries(t *testing.T) {
 	if err != nil || len(nodes) != 2 || nodes[1].ID != swDev || !truncated {
 		t.Fatalf("unscoped neighbors = %+v trunc=%v err=%v", nodes, truncated, err)
 	}
-	nodes, edges, truncated, err := rels.NeighborsIn(ctx, host, "", 1, 2, nil, []string{"prod"})
+	nodes, edges, truncated, err := rels.NeighborsIn(ctx, host, "", 1, 2, biz.ScopeFilter{Envs: []string{"prod"}})
 	if err != nil || len(nodes) != 2 || nodes[0].ID != host || nodes[1].ID != swProd || len(edges) != 1 || truncated {
 		t.Fatalf("scoped neighbors = %+v edges=%d trunc=%v err=%v", nodes, len(edges), truncated, err)
 	}
 	// 根节点不受范围限制（调用方已校验）；范围内没有邻居时只剩根。
-	nodes, edges, truncated, err = rels.NeighborsIn(ctx, host, "", 2, 10, []string{"sr_host"}, []string{"dev"})
+	nodes, edges, truncated, err = rels.NeighborsIn(ctx, host, "", 2, 10, biz.ScopeFilter{ModelCodes: []string{"sr_host"}, Envs: []string{"dev"}})
 	if err != nil || len(nodes) != 1 || len(edges) != 0 || truncated {
 		t.Fatalf("no in-scope neighbors = %+v edges=%d trunc=%v err=%v", nodes, len(edges), truncated, err)
 	}

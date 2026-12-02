@@ -17,3 +17,8 @@ data:
 notify:
   master:
     key: ${NOTIFY_MASTER_KEY:}
+# 事件总线（NATS JetStream）：url 与副本数全部服务一致；凭据按服务分开，由各服务的 config.yaml 以自己的
+# 环境变量注入（KRATOS_BUS_USER_<SERVICE> / KRATOS_BUS_PASSWORD_<SERVICE>）。url 为空 = 未接入总线。
+bus:
+  url: ${BUS_URL:}
+  replicas: 1

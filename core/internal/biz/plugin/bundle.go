@@ -470,7 +470,18 @@ func (uc *BundleUsecase) Update(ctx context.Context, id string, upd BundleUpdate
 // 检查、revision 递增判定、操作记录都在锁定的当前行上算。skipUnchanged 为 true 且什么都
 // 没变时不落库（登记一份已经登记过的文件）；否则即使没变也刷新 update_time，只是不记操作记录。
 func (uc *BundleUsecase) mutateUpdate(ctx context.Context, id string, upd BundleUpdate, skipUnchanged bool) error {
+	return uc.mutateUpdateGuarded(ctx, id, upd, skipUnchanged, nil)
+}
+
+// mutateUpdateGuarded 同 mutateUpdate，但先用 guard 对着锁住的当前行做一次校验（guard 可为 nil）：依赖
+// 当前内容的前置条件（如「同版本号不能换内容」）放在这里判，而不是对着事务外读到的快照判。
+func (uc *BundleUsecase) mutateUpdateGuarded(ctx context.Context, id string, upd BundleUpdate, skipUnchanged bool, guard func(current *Bundle) error) error {
 	return uc.repo.MutateBundle(ctx, id, func(ctx context.Context, current *Bundle) (*BundleMutation, error) {
+		if guard != nil {
+			if err := guard(current); err != nil {
+				return nil, err
+			}
+		}
 		next, replaceItems := applyUpdate(current, upd)
 		if err := validateBundle(next); err != nil {
 			return nil, err

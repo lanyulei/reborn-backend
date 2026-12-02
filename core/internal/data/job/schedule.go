@@ -535,22 +535,30 @@ func (r *fireRepo) Complete(ctx context.Context, f *biz.TriggerFire) error {
 	return nil
 }
 
-// Due implements biz.SignalQueue：作业的全部切片都已结束（没有待审批 / 排队中 / 执行中的）才发信号；
-// 状态取各片里最差的一个（数值最大的非成功状态优先，全部成功才是成功）。
-func (r *fireRepo) Due(ctx context.Context, limit int) ([]*biz.PendingSignal, error) {
+// Claim implements biz.SignalQueue：作业的全部切片都已结束（没有待审批 / 排队中 / 执行中的）才发信号；
+// 状态取各片里最差的一个（数值最大的非成功状态优先，全部成功才是成功）。单条语句：行锁 + SKIP LOCKED 选出
+// 到期的待发送行，尝试次数 +1 并把下次时间推到租约之后——同一信号不会被两个实例同时投递。
+// 走 idx_job_trigger_fire_signal (signal_next_time) WHERE signal_state = 1。
+func (r *fireRepo) Claim(ctx context.Context, limit int, lease time.Duration) ([]*biz.PendingSignal, error) {
 	rows, err := r.data.Pool.Query(ctx,
-		`SELECT f.id::text, f.workflow_instance_id::text, f.signal, f.execution_id::text, f.signal_attempts, s.worst, s.all_ok, f.create_time
-		 FROM job_trigger_fire f
-		 JOIN job_execution e ON e.id = f.execution_id
-		 CROSS JOIN LATERAL (
-		   SELECT bool_and(x.status NOT IN (1, 2, 9) AND (x.status <> 8 OR x.finish_time < now() - interval '5 minutes')) AS finished, bool_and(x.status = 3) AS all_ok,
-		          COALESCE(max(x.status) FILTER (WHERE x.status <> 3), 3) AS worst
-		   FROM job_execution x WHERE x.id = e.id OR (e.group_id IS NOT NULL AND x.group_id = e.group_id)
-		 ) s
-		 WHERE f.signal_state = 1 AND f.signal_next_time <= now() AND s.finished
-		 ORDER BY f.signal_next_time LIMIT $1`, limit)
+		`UPDATE job_trigger_fire f SET signal_attempts = f.signal_attempts + 1, signal_next_time = now() + make_interval(secs => $2::float8)
+		 FROM (
+		   SELECT p.id, s.worst, s.all_ok
+		   FROM job_trigger_fire p
+		   JOIN job_execution e ON e.id = p.execution_id
+		   CROSS JOIN LATERAL (
+		     SELECT bool_and(x.status NOT IN (1, 2, 9) AND (x.status <> 8 OR x.finish_time < now() - interval '5 minutes')) AS finished, bool_and(x.status = 3) AS all_ok,
+		            COALESCE(max(x.status) FILTER (WHERE x.status <> 3), 3) AS worst
+		     FROM job_execution x WHERE x.id = e.id OR (e.group_id IS NOT NULL AND x.group_id = e.group_id)
+		   ) s
+		   WHERE p.signal_state = 1 AND p.signal_next_time <= now() AND s.finished
+		   ORDER BY p.signal_next_time LIMIT $1 FOR UPDATE OF p SKIP LOCKED
+		 ) picked
+		 WHERE f.id = picked.id
+		 RETURNING f.id::text, f.workflow_instance_id::text, f.signal, f.execution_id::text, f.signal_attempts, picked.worst, picked.all_ok, f.create_time`,
+		limit, lease.Seconds())
 	if err != nil {
-		return nil, fmt.Errorf("list due job signals: %w", err)
+		return nil, fmt.Errorf("claim due job signals: %w", err)
 	}
 	defer rows.Close()
 	var items []*biz.PendingSignal
@@ -564,12 +572,12 @@ func (r *fireRepo) Due(ctx context.Context, limit int) ([]*biz.PendingSignal, er
 	return items, rows.Err()
 }
 
-// Mark implements biz.SignalQueue。
-func (r *fireRepo) Mark(ctx context.Context, fireID string, state int32, retryIn time.Duration) error {
+// Mark implements biz.SignalQueue。围栏：仍待发送且尝试次数等于领取时的值。
+func (r *fireRepo) Mark(ctx context.Context, s *biz.PendingSignal, state int32, retryIn time.Duration) error {
 	if _, err := r.data.Pool.Exec(ctx,
-		`UPDATE job_trigger_fire SET signal_state = $2::smallint, signal_attempts = signal_attempts + 1,
+		`UPDATE job_trigger_fire SET signal_state = $2::smallint,
 		   signal_next_time = CASE WHEN $2::smallint = 1 THEN now() + make_interval(secs => $3) END
-		 WHERE id = $1 AND signal_state = 1`, fireID, state, retryIn.Seconds()); err != nil {
+		 WHERE id = $1 AND signal_state = 1 AND signal_attempts = $4`, s.FireID, state, retryIn.Seconds(), s.Attempts); err != nil {
 		return fmt.Errorf("mark job signal: %w", err)
 	}
 	return nil

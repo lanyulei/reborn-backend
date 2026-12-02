@@ -8,12 +8,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
@@ -61,17 +62,7 @@ type env struct {
 // testDSN / openData 接收 testing.TB：集成基准（bench_integration_test.go）共用同一份护栏与建池。
 func testDSN(t testing.TB) string {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	}
-	if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dsn := dbtest.DSN(t)
 	return dsn
 }
 
@@ -1325,8 +1316,20 @@ func newDispatchEnv(t *testing.T) *dispatchEnv {
 // newUsecase 以给定仓储（可以来自另一个连接池 / 另一个数据库角色）与通知事件写入方装配派发用例。
 func (d *dispatchEnv) newUsecase(e *env, events biz.EventWriter) *biz.DispatchUsecase {
 	d.t.Helper()
-	uc, err := biz.NewDispatchUsecase(basedata.NewTxManager(e.d), e.outbox, e.outbox, e.alerts, e.rules, e.subs,
-		biz.NewScopeUsecase(d.org, e.scopes, e.groups), d.org, d.org, d.org, events, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	uc, err := biz.NewDispatchUsecase(biz.DispatchDeps{
+		Txm:     basedata.NewTxManager(e.d),
+		Outbox:  e.outbox,
+		Writer:  e.outbox,
+		Alerts:  e.alerts,
+		Rules:   e.rules,
+		Subs:    e.subs,
+		Scopes:  biz.NewScopeUsecase(d.org, e.scopes, e.groups),
+		Dir:     d.org,
+		Leaders: d.org,
+		Duty:    d.org,
+		Events:  events,
+		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
 	if err != nil {
 		d.t.Fatalf("NewDispatchUsecase() error = %v", err)
 	}

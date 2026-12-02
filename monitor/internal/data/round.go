@@ -24,10 +24,13 @@ var _ biz.RoundRepo = (*roundRepo)(nil)
 // 多行写一律 unnest 单语句，除新建告警（需要读回实际 ID）外全部并入一个 pgx.Batch。
 type roundRepo struct {
 	data *Data
+	wake *ActionWaker
 }
 
-// NewRoundRepo new a roundRepo.
-func NewRoundRepo(data *Data) *roundRepo { return &roundRepo{data: data} }
+// NewRoundRepo new a roundRepo（wake：事件动作入队后唤醒 core，未接入总线时为空操作）。
+func NewRoundRepo(data *Data, wake *ActionWaker) *roundRepo {
+	return &roundRepo{data: data, wake: wake}
+}
 
 // stateQuery 读取任务的判定状态及其活跃告警的通知进度。告警已不再活跃（被关闭 / 清理）时
 // 告警列为 NULL，状态机据此按「没有事件」处理。「待派发」只看规则自身的触发 / 重复通知（升级通知的进度
@@ -247,7 +250,8 @@ func (r *roundRepo) Snapshot(ctx context.Context, task *biz.Task) ([]biz.SeriesS
 // 任务行先加锁并校验属主（围栏）：租约已被他人重领或任务已被规划器删除 → ErrLeaseLost，整轮回滚。
 // 锁序固定为「任务行 → 状态行 → 告警行」，与规划器的清理事务一致。
 func (r *roundRepo) Commit(ctx context.Context, task *biz.Task, escalation bool, decide func(prev []biz.SeriesState) (*biz.Round, error)) error {
-	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+	queued := false
+	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		var locked int
 		err := tx.QueryRow(ctx,
 			"SELECT 1 FROM monitor_eval_task WHERE rule_id = $1 AND datasource_id = $2 AND lease_owner = $3 FOR UPDATE",
@@ -272,12 +276,17 @@ func (r *roundRepo) Commit(ctx context.Context, task *biz.Task, escalation bool,
 			return err
 		}
 		if round.Transition != nil {
+			queued = len(round.Transition.Actions) > 0
 			if err := insertAlerts(ctx, tx, task, round); err != nil {
 				return err
 			}
 		}
 		return writeRound(ctx, tx, task, round)
 	})
+	if err == nil && queued {
+		r.wake.Wake(ctx)
+	}
+	return err
 }
 
 // Record implements biz.RoundRepo：围栏在任务写回语句上（影响 0 行即回滚）。
@@ -323,6 +332,7 @@ func insertAlerts(ctx context.Context, tx pgx.Tx, task *biz.Task, round *biz.Rou
 		           inhibited, inhibit_kind, inhibit_id, inhibit_alert_id, ci_id)
 		 ON CONFLICT (fingerprint) WHERE status = 1 DO UPDATE
 		   SET severity = EXCLUDED.severity, value = EXCLUDED.value, expr = EXCLUDED.expr, last_fire_time = EXCLUDED.last_fire_time,
+		       group_id = EXCLUDED.group_id, rule_name = EXCLUDED.rule_name,
 		       muted = EXCLUDED.muted, mute_id = EXCLUDED.mute_id, inhibited = EXCLUDED.inhibited, inhibit_kind = EXCLUDED.inhibit_kind,
 		       inhibit_id = EXCLUDED.inhibit_id, inhibit_alert_id = EXCLUDED.inhibit_alert_id, ci_id = EXCLUDED.ci_id
 		 RETURNING id, fingerprint`,
@@ -559,14 +569,19 @@ func queueAlerts(batch *pgx.Batch, round *biz.Round, tr *biz.Transition) {
 			 SET severity = v.severity, value = v.value, expr = COALESCE(($1::text[])[v.query_index + 1], a.expr), last_fire_time = $2,
 			     muted = v.muted, mute_id = NULLIF(v.mute_id, '')::uuid, inhibited = v.inhibited, inhibit_kind = v.inhibit_kind,
 			     inhibit_id = NULLIF(v.inhibit_id, '')::uuid, inhibit_alert_id = NULLIF(v.inhibit_alert_id, '')::uuid,
-			     ci_id = NULLIF(v.ci_id, '')::uuid, escalation_level = v.escalation_level
+			     ci_id = NULLIF(v.ci_id, '')::uuid, escalation_level = v.escalation_level,
+			     group_id = $16, rule_name = $17
 			 FROM unnest($4::uuid[], $5::int4[], $6::int4[], $7::float8[], $8::bool[], $9::text[], $10::bool[], $11::int4[],
 			             $12::text[], $13::text[], $14::text[], $15::int4[])
 			      AS v(id, severity, query_index, value, muted, mute_id, inhibited, inhibit_kind, inhibit_id, inhibit_alert_id,
 			           ci_id, escalation_level)
 			 WHERE a.id = v.id AND a.status = $3`,
 			round.Exprs, round.Now, monitorcontract.AlertFiring, ids, sevs, qis, values, muted, muteIDs,
-			inh.inhibited, inh.kinds, inh.ids, inh.alertIDs, inh.ciIDs, levels)
+			inh.inhibited, inh.kinds, inh.ids, inh.alertIDs, inh.ciIDs, levels,
+			// 规则的分组与名称随告警行的每次写入（内容变化或心跳，至多约一分钟一次）带上：规则被移到别的分组
+			// （或改名）后，已有的活跃告警要跟过去，
+			// 否则旧分组的人仍能操作它、新分组的人看不到。
+			round.Alert.GroupID, round.Alert.RuleName)
 	}
 	if n := len(tr.AlertResolves); n > 0 {
 		ids, muteIDs := make([]string, n), make([]string, n)

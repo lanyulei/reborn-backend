@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/workq"
+
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/docparse"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -146,36 +148,53 @@ func (uc *IngestUsecase) Retry(ctx context.Context, userID, id string) (*IngestJ
 	return job, nil
 }
 
-// Run 领取并处理一批导入任务（kit/loop 约定）。
-func (uc *IngestUsecase) Run(ctx context.Context) (int, error) {
-	jobs, err := uc.jobs.Claim(ctx, ingestLease, ingestBatch)
-	if err != nil || len(jobs) == 0 {
-		return 0, err
-	}
-	for _, job := range jobs {
-		uc.process(ctx, job)
-	}
-	return len(jobs), nil
+// Run 领取并处理一批导入任务（kit/loop 约定）。领取、失败分类、放弃由 kit/workq.Runner 统一处理：
+// 确定性失败（ingestFatal）直接置失败；其余保留租约、到期后重试（租约即退避）到次数上限；领取次数已超过
+// 上限却还在处理中的（前几次都处理到一半进程就没了，最可能是解析把内存吃光被杀）不再碰、直接置失败。
+func (uc *IngestUsecase) Run(ctx context.Context) (int, error) { return uc.runner().Run(ctx) }
+
+func (uc *IngestUsecase) runner() *workq.Runner[*IngestJob] {
+	return workq.MustNew[*IngestJob](ingestQueue{repo: uc.jobs}, uc.process, workq.Policy[*IngestJob]{
+		Name: "knowledge-ingest", Batch: ingestBatch, Lease: ingestLease,
+		Attempts:          func(j *IngestJob) int32 { return j.Attempts },
+		MaxAttempts:       func(*IngestJob) int32 { return ingestMaxAttempts },
+		Permanent:         ingestFatal,
+		Reason:            func(_ *IngestJob, err error) string { return truncateRunes(err.Error(), 1000) },
+		OverClaimedReason: fmt.Sprintf("gave up after %d attempts that never finished (the file may be too expensive to parse)", ingestMaxAttempts),
+		Logger:            uc.logger,
+		Attrs:             func(j *IngestJob) []any { return []any{"job", j.ID} },
+	})
 }
 
-// process 处理一条任务：下载 → 解析 → 建文档 / 覆盖 → 终态。
-func (uc *IngestUsecase) process(ctx context.Context, job *IngestJob) {
+// process 处理一条任务：下载 → 解析 → 建文档 / 覆盖；成功的落账随返回的函数交给 Runner。
+func (uc *IngestUsecase) process(ctx context.Context, job *IngestJob) (workq.Finisher, error) {
 	doc, n, err := uc.run(ctx, job)
 	if err != nil {
-		uc.logger.WarnContext(ctx, "knowledge: ingest failed", "job", job.ID, "attempt", job.Attempts, "error", err)
-		status := JobFailed
-		// 解析超时不重试：解析库不接受 ctx，超时的 goroutine 仍在后台跑完；重试只会为同一个坏文件再起一个。
-		if job.Attempts < ingestMaxAttempts && !ingestFatal(err) {
-			status = JobRunning // 保持处理中并保留租约：租约（ingestLease）到期后才会被重新领取，充当重试退避
-		}
-		if ferr := uc.jobs.Finish(context.WithoutCancel(ctx), job.ID, status, job.DocumentID, 0, truncateRunes(err.Error(), 1000)); ferr != nil {
-			uc.logger.ErrorContext(ctx, "knowledge: finish ingest job", "job", job.ID, "error", ferr)
-		}
-		return
+		return nil, err
 	}
-	if ferr := uc.jobs.Finish(context.WithoutCancel(ctx), job.ID, JobSucceeded, &doc.ID, clampInt32(n), ""); ferr != nil {
-		uc.logger.ErrorContext(ctx, "knowledge: finish ingest job", "job", job.ID, "error", ferr)
-	}
+	return func(ctx context.Context) error {
+		return uc.jobs.Finish(ctx, job.ID, job.Attempts, JobSucceeded, &doc.ID, clampInt32(n), "")
+	}, nil
+}
+
+// ingestQueue 把导入任务仓储接成 workq.Store。暂时性失败保持处理中、租约改为退避之后到期（到期才会被再次领取）；
+// 放回（停机）即退避为 0，立刻可被重领。
+type ingestQueue struct{ repo IngestRepo }
+
+func (q ingestQueue) Claim(ctx context.Context, limit int, lease time.Duration) ([]*IngestJob, error) {
+	return q.repo.Claim(ctx, lease, limit)
+}
+
+func (q ingestQueue) Done(ctx context.Context, j *IngestJob) error {
+	return q.repo.Finish(ctx, j.ID, j.Attempts, JobSucceeded, j.DocumentID, 0, "")
+}
+
+func (q ingestQueue) Drop(ctx context.Context, j *IngestJob, reason string) error {
+	return q.repo.Finish(ctx, j.ID, j.Attempts, JobFailed, j.DocumentID, 0, reason)
+}
+
+func (q ingestQueue) Retry(ctx context.Context, j *IngestJob, backoff time.Duration, reason string) error {
+	return q.repo.Retry(ctx, j.ID, j.Attempts, backoff, reason)
 }
 
 // ingestFatal 报告导入失败是否为确定性失败：同一个文件、同一个目标再试结果不变，直接置失败，不必每次空等
@@ -240,14 +259,31 @@ func (uc *IngestUsecase) run(ctx context.Context, job *IngestJob) (*Document, in
 // errParseTimeout 解析超时（终态失败，不自动重试）。
 var errParseTimeout = errors.New("parse timeout")
 
+// parseSlots 同时在跑的解析数上限。解析库不接受 ctx：超时后那次解析的协程仍在后台跑完，占着的内存也
+// 还在。槽位由解析协程自己在结束时归还——被放弃的解析照样占着槽位，后台堆积的解析数因此有界。
+var parseSlots = make(chan struct{}, 2)
+
 // parseWithTimeout 解析在独立 goroutine 执行并受 parseTimeout 约束：解析库本身不接受 ctx，超时后结果被丢弃。
+// 等槽位的时间不算进解析超时（等不到返回 ctx 的错误，任务按可重试处理）。
 func parseWithTimeout(ctx context.Context, kind string, data []byte) (string, error) {
 	type result struct {
 		md  string
 		err error
 	}
+	select {
+	case parseSlots <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 	ch := make(chan result, 1)
 	go func() {
+		defer func() { <-parseSlots }()
+		// 解析第三方格式的代码跑在自己的协程里：这里不兜住的话，一份畸形文件引发的 panic 会带着整个进程退出。
+		defer func() {
+			if r := recover(); r != nil {
+				ch <- result{err: fmt.Errorf("parse %s document panicked: %v", kind, r)}
+			}
+		}()
 		md, err := docparse.Parse(kind, data)
 		ch <- result{md, err}
 	}()

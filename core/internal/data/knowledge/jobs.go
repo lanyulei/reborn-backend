@@ -202,12 +202,25 @@ func (r *ingestRepo) Claim(ctx context.Context, lease time.Duration, limit int) 
 	return items, nil
 }
 
+// Retry implements biz.IngestRepo：保持处理中，租约改为退避之后到期；围栏同 Finish。
+func (r *ingestRepo) Retry(ctx context.Context, id string, attempts int32, backoff time.Duration, errMsg string) error {
+	_, err := r.data.Pool.Exec(ctx,
+		`UPDATE knowledge_ingest_job SET error=$3, lease_until=now() + make_interval(secs => $4), update_time=now()
+		 WHERE id=$1 AND status = 2 AND attempts = $2`, id, attempts, errMsg, backoff.Seconds())
+	if err != nil {
+		return wrap("retry knowledge ingest job", err)
+	}
+	return nil
+}
+
 // Finish implements biz.IngestRepo。status 为处理中时保留领取时的租约（租约到期才会被再次领取，充当重试退避），其余状态清空。
-func (r *ingestRepo) Finish(ctx context.Context, id string, status int32, documentID *string, chunkCount int32, errMsg string) error {
+// 只写仍由这次领取持有的任务（处理中、尝试次数与领取时相同）：租约到期被别的实例重新领取后，晚到的结果不落。
+func (r *ingestRepo) Finish(ctx context.Context, id string, attempts, status int32, documentID *string, chunkCount int32, errMsg string) error {
 	_, err := r.data.Pool.Exec(ctx,
 		`UPDATE knowledge_ingest_job SET status=$2::int, document_id=COALESCE($3, document_id), chunk_count=$4, error=$5,
-		   lease_until=CASE WHEN $2::int = 2 THEN lease_until ELSE NULL END, update_time=now() WHERE id=$1`,
-		id, status, nullStr(documentID), chunkCount, errMsg)
+		   lease_until=CASE WHEN $2::int = 2 THEN lease_until ELSE NULL END, update_time=now()
+		 WHERE id=$1 AND status = 2 AND attempts = $6`,
+		id, status, nullStr(documentID), chunkCount, errMsg, attempts)
 	if err != nil {
 		return wrap("finish knowledge ingest job", err)
 	}

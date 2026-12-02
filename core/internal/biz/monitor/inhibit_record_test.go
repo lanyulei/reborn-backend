@@ -45,8 +45,19 @@ func newP2EnvF(t *testing.T, dec biz.AlertViewDecorator) *p2envF {
 	ms := e.store
 	return &p2envF{
 		env: e, st: st,
-		inhibits: biz.ProvideInhibitUsecase(e.scopes, st, st, st, ms.Alerts(), ms.Rules(), ms.Rules(), ms.Mutes(), e.org, dec),
-		records:  biz.NewRecordRuleUsecase(e.scopes, st.RecordRules(), st.RecordRules(), st, e.org),
+		inhibits: biz.NewInhibitUsecase(biz.InhibitDeps{
+			Scopes:     e.scopes,
+			Reader:     st,
+			Writer:     st,
+			Stats:      st,
+			Alerts:     ms.Alerts(),
+			Rules:      ms.Rules(),
+			RuleLookup: ms.Rules(),
+			Mutes:      ms.Mutes(),
+			Dir:        e.org,
+			Decorator:  dec,
+		}),
+		records: biz.NewRecordRuleUsecase(e.scopes, st.RecordRules(), st.RecordRules(), st, e.org),
 	}
 }
 
@@ -474,6 +485,9 @@ func TestRecordRule_Validation(t *testing.T) {
 		{"dash", func(s *biz.RecordRuleSpec) { s.Name = "a-b" }, biz.RecordFieldName, biz.ErrRecordRuleInvalid},
 		{"empty name", func(s *biz.RecordRuleSpec) { s.Name = " " }, biz.RecordFieldName, biz.ErrRecordRuleInvalid},
 		{"long name", func(s *biz.RecordRuleSpec) { s.Name = strings.Repeat("a", 129) }, biz.RecordFieldName, biz.ErrRecordRuleInvalid},
+		// 新起的指标名必须带冒号：不能与采集来的原始指标（up、别的团队的指标）同名。
+		{"raw metric name", func(s *biz.RecordRuleSpec) { s.Name = "up" }, biz.RecordFieldName, biz.ErrRecordRuleInvalid},
+		{"raw metric name with underscores", func(s *biz.RecordRuleSpec) { s.Name = "node_load1" }, biz.RecordFieldName, biz.ErrRecordRuleInvalid},
 		{"long description", func(s *biz.RecordRuleSpec) { s.Description = strings.Repeat("d", 513) }, biz.RecordFieldDesc, biz.ErrRecordRuleInvalid},
 		{"empty expr", func(s *biz.RecordRuleSpec) { s.Expr = "" }, biz.RecordFieldExpr, biz.ErrRecordRuleInvalid},
 		{"bad expr", func(s *biz.RecordRuleSpec) { s.Expr = "sum(rate(" }, biz.RecordFieldExpr, biz.ErrRecordRuleInvalid},
@@ -574,7 +588,16 @@ func TestDatasource_RemoteWriteOrigin(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	ms := e.store
-	uc := biz.ProvideDatasourceUsecase(ms.Datasources(), ms.Datasources(), ms.Datasources(), e.cipher, e.query, e.org, e.org, writeURLs{blocked: "169.254."})
+	uc := biz.NewDatasourceUsecase(biz.DatasourceDeps{
+		Reader:    ms.Datasources(),
+		Lookup:    ms.Datasources(),
+		Writer:    ms.Datasources(),
+		Cipher:    e.cipher,
+		Client:    e.query,
+		Dir:       e.org,
+		Perms:     e.org,
+		WriteURLs: writeURLs{blocked: "169.254."},
+	})
 	token := "tok-secret"
 	const query, insert = "http://vmselect:8481/select/0/prometheus", "http://vminsert:8480/insert/0/prometheus/api/v1/write"
 	in := func(write string, secret *string, headers map[string]string) biz.DatasourceInput {

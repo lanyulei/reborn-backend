@@ -1,9 +1,13 @@
 package biz
 
 import (
+	"context"
+	stderrors "errors"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -28,6 +32,16 @@ const (
 	loginLimiterMaxEntries = 10000
 )
 
+// 同一来源同时在校验口令的登录数有上限：口令派生并发槽位的一半（至少 1）。失败是在口令校验之后才计数
+// 的——没有这道闸，一个来源一次并发发出几百个登录，全部通过「是否已锁定」的检查后排进口令派生的队列，
+// 别的来源的登录要等它们逐个算完。超出上限的在自己来源的闸前等（不占全局槽位），等的也有上限，再多的
+// 直接回 429。
+var loginMaxInflightPerIP = max(1, cap(argon2Slots)/2)
+
+// loginMaxQueuedPerIP 同一来源在闸前等待的登录数上限（办公网出口后的一批人同时登录属于正常情况，
+// 应该排队而不是被拒）。
+const loginMaxQueuedPerIP = 32
+
 // loginAttempt 是单个键（用户名或 IP）的失败计数状态。
 type loginAttempt struct {
 	failures    int
@@ -40,11 +54,28 @@ type loginAttempt struct {
 type loginLimiter struct {
 	mu      sync.Mutex
 	entries map[string]*loginAttempt
-	now     func() time.Time
+	// gate 按来源 IP 的并发闸（kit/throttle）。
+	gate *throttle.Gate
+	now  func() time.Time
 }
 
 func newLoginLimiter() *loginLimiter {
-	return &loginLimiter{entries: make(map[string]*loginAttempt, 64), now: time.Now}
+	return &loginLimiter{
+		entries: make(map[string]*loginAttempt, 64),
+		gate:    throttle.NewGate(throttle.GateOptions{MaxInflight: loginMaxInflightPerIP, MaxQueued: loginMaxQueuedPerIP}),
+		now:     time.Now,
+	}
+}
+
+// enter 在开始口令校验前过来源的并发闸：在途的已满就等，等的也满了返回 ErrLoginThrottled；等待期间
+// 请求被放弃返回 ctx 的错误。来源取不到（非 HTTP 传输）时不设限。err 为 nil 时调用方须在校验结束后
+// 调用 leave。
+func (l *loginLimiter) enter(ctx context.Context, ip string) (leave func(), err error) {
+	leave, err = l.gate.Enter(ctx, ip)
+	if stderrors.Is(err, throttle.ErrGateFull) {
+		return nil, ErrLoginThrottled
+	}
+	return leave, err
 }
 
 // loginLimiterKeys 返回（用户名, IP）对键、用户名全局键与 IP 键（IP 取不到时无 IP 键，

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -441,6 +442,8 @@ func (uc *UserUsecase) BindRoles(ctx context.Context, userID string, roleIDs []s
 	if _, err := uc.reader.GetUser(ctx, userID); err != nil {
 		return err
 	}
+	// 角色 ID 统一小写去重：同一个角色以大小写不同的写法出现两次，落库会撞唯一索引、回 500。
+	roleIDs = mergeRoleIDs(lowerAll(roleIDs), nil)
 	if len(roleIDs) > 0 {
 		found, err := uc.roleReader.ListRolesByIDs(ctx, roleIDs)
 		if err != nil {
@@ -478,4 +481,13 @@ func (uc *UserUsecase) ListRoles(ctx context.Context, userID string) ([]*Role, e
 		return nil, err
 	}
 	return uc.roles.ListUserRoles(ctx, userID)
+}
+
+// lowerAll 全部小写（不改入参）。
+func lowerAll(ids []string) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = strings.ToLower(id)
+	}
+	return out
 }

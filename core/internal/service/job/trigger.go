@@ -3,12 +3,16 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/job/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
 	jc "github.com/lanyulei/reborn/backend/kit/jobcontract"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
+
+	kerrors "github.com/go-kratos/kratos/v3/errors"
 
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -17,10 +21,21 @@ import (
 // TriggerService 实现 JobTriggerServiceHTTPServer，并承载开放触发接口（原生路由，见 server/job.go）。
 type TriggerService struct {
 	uc *biz.TriggerUsecase
+	// openLimit 开放触发接口按来源 IP 的失败窗口：一分钟内认证失败的次数达到上限即拒绝该来源
+	// （只挡暴力猜令牌 / 签名，不限请求数；整体过载由全局限流中间件兜）。
+	openLimit *throttle.Window
 }
 
 // NewTriggerService new a TriggerService.
-func NewTriggerService(uc *biz.TriggerUsecase) *TriggerService { return &TriggerService{uc: uc} }
+func NewTriggerService(uc *biz.TriggerUsecase) *TriggerService {
+	return &TriggerService{uc: uc, openLimit: throttle.NewWindow(throttle.WindowOptions{MaxFailures: openFireMaxFailuresPerMinute})}
+}
+
+// openFireMaxFailuresPerMinute 一个来源一分钟内允许的认证失败次数。
+const openFireMaxFailuresPerMinute = 20
+
+// ErrOpenFireThrottled 来源认证失败过多（429）；reason 与全局限流中间件同口径。
+var ErrOpenFireThrottled = kerrors.New(429, "RATELIMIT", "too many failed requests from this source, please try again later")
 
 func toTrigger(id string, spec *v1.JobTriggerSpec) *biz.Trigger {
 	a := spec.GetAlert()
@@ -155,6 +170,18 @@ type OpenFireHeaders struct {
 	WorkflowJobID string
 }
 
+// limitOpenFire 开放触发的入口限量：先过来源窗口，再把用例的「未认证」记为该来源的一次失败。
+func (s *TriggerService) limitOpenFire(ip string, call func() (*biz.TriggerFire, error)) (*biz.TriggerFire, error) {
+	if !s.openLimit.Allow(ip) {
+		return nil, ErrOpenFireThrottled
+	}
+	fire, err := call()
+	if errors.Is(err, biz.ErrTriggerUnauthorized) {
+		s.openLimit.Fail(ip)
+	}
+	return fire, err
+}
+
 // OpenFireResult 开放触发接口的应答。variables 供流程服务节点合并进流程变量。
 type OpenFireResult struct {
 	ExecutionID string         `json:"executionId"`
@@ -176,6 +203,10 @@ type openFireBody struct {
 
 // OpenFire 处理一次开放触发调用。body 为原始请求体（签名对它计算）。
 func (s *TriggerService) OpenFire(ctx context.Context, triggerID string, h OpenFireHeaders, body []byte) (*OpenFireResult, error) {
+	return s.openFireFrom(ctx, systemservice.ClientIP(ctx), triggerID, h, body)
+}
+
+func (s *TriggerService) openFireFrom(ctx context.Context, ip, triggerID string, h OpenFireHeaders, body []byte) (*OpenFireResult, error) {
 	var in openFireBody
 	if len(strings.TrimSpace(string(body))) > 0 {
 		if err := json.Unmarshal(body, &in); err != nil {
@@ -194,8 +225,10 @@ func (s *TriggerService) OpenFire(ctx context.Context, triggerID string, h OpenF
 	if ref == "" && auth.Bearer != "" {
 		ref = h.WorkflowJobID
 	}
-	fire, err := s.uc.Fire(ctx, triggerID, auth, biz.FireRequest{
-		Ref: ref, Params: in.Params, Variables: in.Variables, InstanceID: in.InstanceID, Summary: in.Title,
+	fire, err := s.limitOpenFire(ip, func() (*biz.TriggerFire, error) {
+		return s.uc.Fire(ctx, triggerID, auth, biz.FireRequest{
+			Ref: ref, Params: in.Params, Variables: in.Variables, InstanceID: in.InstanceID, Summary: in.Title,
+		})
 	})
 	if err != nil {
 		return nil, err

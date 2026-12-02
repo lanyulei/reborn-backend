@@ -1,6 +1,7 @@
 package biz
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -85,6 +86,22 @@ func deriveKey(password string, salt []byte, time, memoryKB uint32, parallelism 
 	return argon2.IDKey([]byte(password), salt, time, memoryKB, parallelism, keyLen)
 }
 
+// deriveKeyContext 同 deriveKey，但排队等槽位时响应取消：请求已经被客户端放弃（或超时）就不再排队，
+// 也不再做这次派生——否则一阵被放弃的并发请求仍会逐个占住槽位，后面真正在等的登录全被拖住。
+// 派生本身一旦开始不可中断。
+func deriveKeyContext(ctx context.Context, password string, salt []byte, time, memoryKB uint32, parallelism uint8, keyLen uint32) ([]byte, error) {
+	select {
+	case argon2Slots <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-argon2Slots }()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return argon2.IDKey([]byte(password), salt, time, memoryKB, parallelism, keyLen), nil
+}
+
 // PasswordHasher 是 Argon2id 密码哈希器；输出与校验均使用 PHC 标准格式串
 // （$argon2id$v=19$m=...,t=...,p=...$<salt>$<hash>），盐为每次随机的 16 字节。
 // 哈希串自带参数，Verify 按串内参数重新派生，天然支持参数在线升级后的旧串校验。
@@ -145,6 +162,20 @@ func (h *PasswordHasher) Verify(password, phc string) bool {
 	}
 	key := deriveKey(password, p.salt, p.time, p.memoryKB, p.parallelism, p.keyLen)
 	return subtle.ConstantTimeCompare(key, p.key) == 1
+}
+
+// VerifyContext 同 Verify，但排队等待期间响应取消：取消时返回 (false, ctx 的错误)，调用方不应把它
+// 当成「口令错误」。
+func (h *PasswordHasher) VerifyContext(ctx context.Context, password, phc string) (bool, error) {
+	p, err := parsePHC(phc)
+	if err != nil {
+		return false, nil
+	}
+	key, err := deriveKeyContext(ctx, password, p.salt, p.time, p.memoryKB, p.parallelism, p.keyLen)
+	if err != nil {
+		return false, err
+	}
+	return subtle.ConstantTimeCompare(key, p.key) == 1, nil
 }
 
 // phcParams 是解析后的 PHC 串参数。

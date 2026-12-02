@@ -6,13 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"text/template"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
@@ -53,15 +54,7 @@ type env struct {
 // 接收 testing.TB：集成基准（bench_integration_test.go）复用同一份夹具。
 func newEnv(t testing.TB) *env {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_SOURCE")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_SOURCE not set, skipping data integration tests")
-	}
-	if cfg, err := pgxpool.ParseConfig(dsn); err != nil {
-		t.Fatalf("parse TEST_DATABASE_SOURCE: %v", err)
-	} else if db := cfg.ConnConfig.Database; !strings.Contains(db, "test") {
-		t.Fatalf("TEST_DATABASE_SOURCE 指向库 %q：库名须含 \"test\"", db)
-	}
+	dsn := dbtest.DSN(t)
 	d, cleanup, err := basedata.NewData(&conf.Data{Database: &kitconf.Database{Source: dsn}})
 	if err != nil {
 		t.Fatalf("NewData() error = %v", err)
@@ -74,6 +67,8 @@ func newEnv(t testing.TB) *env {
 		system_dept_leader, system_user_dept, "system_user"`); err != nil {
 		t.Fatalf("truncate tables: %v", err)
 	}
+	// 预置的值班通知路由 / 模板在用例结束时放回去（kit/dbx/dbtest.Keep）：这些用例靠预置模板渲染、靠预置路由判定去向。
+	dbtest.Keep(t, d.Pool, "notify_template", "notify_route", "notify_cfg_version")
 	for i, u := range []struct {
 		id, name string
 		status   int
@@ -94,7 +89,15 @@ func newEnv(t testing.TB) *env {
 		pool:      d.Pool,
 		groups:    biz.NewGroupUsecase(store, groups, groups),
 		schedules: biz.NewScheduleUsecase(store, groups, schedules, shifts, notifier),
-		shares:    biz.NewShareUsecase(store, groups, schedules, shifts, shares, groups, tokenBox),
+		shares: biz.NewShareUsecase(biz.ShareDeps{
+			Store:     store,
+			Groups:    groups,
+			Schedules: schedules,
+			Shifts:    shifts,
+			Shares:    shares,
+			Users:     groups,
+			Cipher:    tokenBox,
+		}),
 		worker:    biz.NewWorkerUsecase(store, groups, schedules, shifts, notifier),
 		shiftRepo: shifts,
 		schedRepo: schedules,

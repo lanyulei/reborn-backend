@@ -29,12 +29,17 @@ func TestCancelJobExecutionHidesDetailWhenNotVisible(t *testing.T) {
 	)
 	approvals := &testfake.JobApprovals{Approvers: map[string][]string{"inst-1": {bob}}}
 	js := testfake.NewJobStore()
-	svc := NewExecutionService(bizjob.NewExecutionUsecase(
-		js.Executions(), js.Executions(), js.Executions(), js.Templates(), js.Projects(), js.Credentials(), js.Runners(), nil,
-		&testfake.MonitorOrg{},
-		bizjob.NewExecutionDeps(testfake.NewTxManager(), js.Policies(), js.RiskRules(), js.Scripts(), &testfake.JobFiles{}, approvals,
-			testfake.JobSources{}, nil, testfake.JobRuns{OwnOnly: map[string]bool{alice: true, bob: true}}),
-	))
+	svc := NewExecutionService(bizjob.NewExecutionUsecase(bizjob.ExecutionCoreDeps{
+		Reader:      js.Executions(),
+		Logs:        js.Executions(),
+		Writer:      js.Executions(),
+		Templates:   js.Templates(),
+		Projects:    js.Projects(),
+		Credentials: js.Credentials(),
+		Runners:     js.Runners(),
+		Dir:         &testfake.MonitorOrg{},
+		Ext:         bizjob.ExecutionDeps{Txs: testfake.NewTxManager(), Policies: js.Policies(), Rules: js.RiskRules(), Scripts: js.Scripts(), Files: &testfake.JobFiles{}, Approvals: approvals, Sources: testfake.JobSources{}, Runs: testfake.JobRuns{OwnOnly: map[string]bool{alice: true, bob: true}}},
+	}))
 	queued := seedExecution(t, js, alice, jc.StatusQueued, "")
 	queued2 := seedExecution(t, js, alice, jc.StatusQueued, "")
 	queued3 := seedExecution(t, js, alice, jc.StatusQueued, "")

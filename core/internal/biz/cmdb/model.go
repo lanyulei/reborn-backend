@@ -226,9 +226,22 @@ type ModelUsecase struct {
 	uniqueRules UniqueRuleRepo
 }
 
+// ModelDeps 资源类型用例的依赖。
+type ModelDeps struct {
+	Models      ModelRepo
+	Fields      FieldRepo
+	RelTypes    RelationTypeRepo
+	Relations   RelationRepo
+	Views       ViewRepo
+	Indexer     AttrIndexer
+	Groups      GroupRepo
+	Audits      SchemaAuditRepo
+	UniqueRules UniqueRuleRepo
+}
+
 // NewModelUsecase new a ModelUsecase.
-func NewModelUsecase(models ModelRepo, fields FieldRepo, relTypes RelationTypeRepo, relations RelationRepo, views ViewRepo, indexer AttrIndexer, groups GroupRepo, audits SchemaAuditRepo, uniqueRules UniqueRuleRepo) *ModelUsecase {
-	return &ModelUsecase{models: models, fields: fields, relTypes: relTypes, relations: relations, views: views, indexer: indexer, groups: groups, audits: audits, uniqueRules: uniqueRules}
+func NewModelUsecase(d ModelDeps) *ModelUsecase {
+	return &ModelUsecase{models: d.Models, fields: d.Fields, relTypes: d.RelTypes, relations: d.Relations, views: d.Views, indexer: d.Indexer, groups: d.Groups, audits: d.Audits, uniqueRules: d.UniqueRules}
 }
 
 // CreateModel 创建资源类型（缺省启用）；所属分组须存在。

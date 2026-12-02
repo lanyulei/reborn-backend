@@ -328,6 +328,18 @@ func TestIntegration_CompleteAction_Failure(t *testing.T) {
 		if want := map[bool]int{true: int(biz.ActionFailed), false: int(biz.ActionPending)}[attempt == 5]; status != want {
 			t.Fatalf("status after attempt %d = %d, want %d", attempt, status, want)
 		}
+		if attempt < 5 {
+			// 暂时性失败：原因已记下，下次领取按退避（30s × 2^(n-1)）推后——第一次比领取时推后的 2 分钟租约早，
+			// 之后逐次拉长。
+			var message string
+			var early, future bool
+			if err := e.d.Pool.QueryRow(ctx, "SELECT message, next_time < now() + interval '2 minutes', next_time > now() FROM ticket_action WHERE ticket_id = $1", tk.ID).Scan(&message, &early, &future); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(message, "connection refused") || !future || (attempt == 1 && !early) {
+				t.Fatalf("attempt %d: message = %q, early = %v, future = %v; want the reason recorded and a backoff (shorter than the lease on the first try)", attempt, message, early, future)
+			}
+		}
 		if _, err := e.d.Pool.Exec(ctx, "UPDATE ticket_action SET next_time = now() - interval '1 second' WHERE ticket_id = $1", tk.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -391,9 +403,16 @@ func TestIntegration_HandlerDeptAction_Service(t *testing.T) {
 		got.GetTemplate().GetCompleteAction().GetKind() != "bind_role" || got.GetTemplate().GetCompleteAction().GetRoleField() != "roles" {
 		t.Fatalf("GetTemplate() = %v, err %v", got.GetTemplate(), err)
 	}
+	// 动作类型由已登记的处理器决定（不在 proto 里枚举）：未登记的类型由用例拒绝，proto 只管形状。
+	unknown := &ticketv1.CreateTemplateRequest{Spec: &ticketv1.TemplateSpec{
+		CategoryId: c.ID, Name: "x", WorkflowKey: flowKey, NumberPrefix: "XX", CompleteAction: &ticketv1.CompleteAction{Kind: "run_job"},
+	}}
+	if _, err := catalog.CreateTemplate(asUser(uSuper), unknown); err == nil || !strings.Contains(err.Error(), "unknown action") {
+		t.Fatalf("CreateTemplate(unknown action) error = %v, want it rejected by the registry", err)
+	}
 	for name, mutate := range map[string]func(*ticketv1.TemplateSpec){
-		"unknown action": func(s *ticketv1.TemplateSpec) { s.CompleteAction = &ticketv1.CompleteAction{Kind: "run_job"} },
-		"bad dept id":    func(s *ticketv1.TemplateSpec) { bad := "not-a-uuid"; s.HandlerDeptId = &bad },
+		"malformed action kind": func(s *ticketv1.TemplateSpec) { s.CompleteAction = &ticketv1.CompleteAction{Kind: "Run Job"} },
+		"bad dept id":           func(s *ticketv1.TemplateSpec) { bad := "not-a-uuid"; s.HandlerDeptId = &bad },
 		"bad field code": func(s *ticketv1.TemplateSpec) {
 			s.CompleteAction = &ticketv1.CompleteAction{Kind: "bind_role", RoleField: "1 x"}
 		},

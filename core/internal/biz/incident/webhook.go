@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/workq"
+
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
@@ -194,64 +196,81 @@ func (uc *WebhookUsecase) Delete(ctx context.Context, userID, id string) error {
 	return nil
 }
 
-// Run 投递一批出站箱行（后台循环 incident-webhook）：租约领取、失败退避、次数用尽丢弃。
+// Run 投递一批出站箱行（后台循环 incident-webhook）：租约领取、失败退避、次数用尽丢弃由 kit/workq.Runner
+// 统一处理。订阅已删除 / 停用、密钥无法解密、接收端明确拒绝（不可重试）是永久失败，直接丢弃。
 func (uc *WebhookUsecase) Run(ctx context.Context) (int, error) {
 	items, err := uc.d.Outbox.Claim(ctx, outboxBatch, outboxLease)
 	if err != nil || len(items) == 0 {
 		return 0, err
 	}
+	// 同一轮里同一订阅只查一次。
 	webhooks := map[string]*Webhook{}
-	for _, it := range items {
-		if _, ok := webhooks[it.WebhookID]; ok {
-			continue
+	lookup := func(ctx context.Context, id string) (*Webhook, error) {
+		if w, ok := webhooks[id]; ok {
+			return w, nil
 		}
-		w, err := uc.d.Webhooks.Get(ctx, it.WebhookID)
+		w, err := uc.d.Webhooks.Get(ctx, id)
 		if err != nil {
 			if isNotFound(err) {
-				webhooks[it.WebhookID] = nil
-				continue
+				webhooks[id] = nil
+				return nil, nil
 			}
-			return 0, err
+			return nil, err
 		}
-		webhooks[it.WebhookID] = w
+		webhooks[id] = w
+		return w, nil
 	}
-	done := 0
-	for _, it := range items {
-		w := webhooks[it.WebhookID]
+	runner, err := workq.New[*OutboxItem](outboxQueue{repo: uc.d.Outbox}, func(ctx context.Context, it *OutboxItem) (workq.Finisher, error) {
+		w, err := lookup(ctx, it.WebhookID)
+		if err != nil {
+			return nil, err
+		}
 		if w == nil || !w.Enabled {
-			if err := uc.d.Outbox.Finish(ctx, it, OutboxDropped, "订阅已删除或停用"); err != nil {
-				return done, err
-			}
-			done++
-			continue
+			return nil, workq.Permanent("订阅已删除或停用")
 		}
 		secret := ""
 		if len(w.Secret) > 0 {
 			if secret, err = uc.d.Cipher.Open(w.Secret); err != nil {
 				uc.d.Logger.ErrorContext(ctx, "incident webhook: open secret", "webhook", w.ID, "error", err)
-				if err := uc.d.Outbox.Finish(ctx, it, OutboxDropped, "密钥无法解密"); err != nil {
-					return done, err
-				}
-				done++
-				continue
+				return nil, workq.Permanent("密钥无法解密")
 			}
 		}
 		retryable, serr := uc.d.Sender.Send(ctx, WebhookDelivery{URL: w.URL, Secret: secret, EventID: it.ID, Body: it.Payload})
-		switch {
-		case serr == nil:
-			err = uc.d.Outbox.Finish(ctx, it, OutboxDone, "")
-		case !retryable || it.Attempts >= outboxMaxAttempts:
-			uc.d.Logger.WarnContext(ctx, "incident webhook dropped", "webhook", w.ID, "outbox", it.ID, "attempts", it.Attempts, "error", serr)
-			err = uc.d.Outbox.Finish(ctx, it, OutboxDropped, truncate(serr.Error(), 500))
-		default:
-			err = uc.d.Outbox.Retry(ctx, it, backoff(it.Attempts, outboxBackoffBase, outboxBackoffMax), truncate(serr.Error(), 500))
+		if serr != nil && !retryable {
+			return nil, &workq.PermanentError{Msg: truncate(serr.Error(), 500)}
 		}
-		if err != nil {
-			return done, err
-		}
-		done++
+		return nil, serr
+	}, workq.Policy[*OutboxItem]{
+		Name: "incident-webhook", Batch: outboxBatch, Lease: outboxLease,
+		Attempts:    func(it *OutboxItem) int32 { return it.Attempts },
+		MaxAttempts: func(*OutboxItem) int32 { return outboxMaxAttempts },
+		Backoff:     func(attempts int32) time.Duration { return backoff(attempts, outboxBackoffBase, outboxBackoffMax) },
+		Logger:      uc.d.Logger,
+		Attrs:       func(it *OutboxItem) []any { return []any{"outbox", it.ID, "webhook", it.WebhookID} },
+	})
+	if err != nil {
+		return 0, err
 	}
-	return done, nil
+	return runner.RunClaimed(ctx, items)
+}
+
+// outboxQueue 把出站箱仓储接成 workq.Store。
+type outboxQueue struct{ repo OutboxRepo }
+
+func (q outboxQueue) Claim(ctx context.Context, limit int, lease time.Duration) ([]*OutboxItem, error) {
+	return q.repo.Claim(ctx, limit, lease)
+}
+
+func (q outboxQueue) Done(ctx context.Context, it *OutboxItem) error {
+	return q.repo.Finish(ctx, it, OutboxDone, "")
+}
+
+func (q outboxQueue) Drop(ctx context.Context, it *OutboxItem, reason string) error {
+	return q.repo.Finish(ctx, it, OutboxDropped, reason)
+}
+
+func (q outboxQueue) Retry(ctx context.Context, it *OutboxItem, backoff time.Duration, reason string) error {
+	return q.repo.Retry(ctx, it, backoff, reason)
 }
 
 // Purge 清理已终结的出站箱行。

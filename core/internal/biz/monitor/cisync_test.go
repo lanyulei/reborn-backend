@@ -31,6 +31,9 @@ type fakeCISource struct {
 	blockOn  chan struct{}
 	entered  chan struct{}
 	pageSeen []int
+	// onPage 每次读页之前调用（参数是第几次读页，从 1 起）：模拟翻页期间资源被更新。
+	onPage func(call int)
+	calls  int
 }
 
 func newFakeCMDB() *fakeCISource {
@@ -61,6 +64,13 @@ func (f *fakeCISource) purge(id string) {
 }
 
 func (f *fakeCISource) Page(ctx context.Context, deleted bool, cursor string, limit int) ([]biz.SourceCI, string, error) {
+	f.mu.Lock()
+	f.calls++
+	call, hook := f.calls, f.onPage
+	f.mu.Unlock()
+	if hook != nil {
+		hook(call)
+	}
 	if f.entered != nil {
 		select {
 		case f.entered <- struct{}{}:
@@ -520,5 +530,43 @@ func TestCalendarSync(t *testing.T) {
 	src.err = errors.New("workflow down")
 	if _, err := uc.Run(ctx); err == nil {
 		t.Fatal("Run() must report the source failure")
+	}
+}
+
+// 对账翻页期间被更新的资源会跳到已经翻过的最前面：全量那一遍读不到它，但不能因此把它置为失效——
+// 补读会接住它（连同它的新内容）。
+func TestCISync_ReconcileKeepsResourcesUpdatedMidWalk(t *testing.T) {
+	e := newSyncEnv(t, nil)
+	t0 := e.now.Add(-time.Hour)
+	for i := range 250 {
+		e.cmdb.put(host(fmt.Sprintf("ci-%03d", i), fmt.Sprintf("h-%03d", i), t0.Add(time.Duration(i)*time.Second)))
+	}
+	e.run() // 首轮对账：全部建索引
+	if !e.store.CI("ci-000").Valid {
+		t.Fatal("setup: ci-000 must be indexed")
+	}
+	// 下一次对账：读第二页之前，排在最后一页的 ci-000 被改名（更新时间变成现在 → 跳到最前面）。
+	e.now = e.now.Add(biz.CIReconcileInterval)
+	first := e.cmdb.calls
+	e.cmdb.onPage = func(call int) {
+		if call == first+2 {
+			e.cmdb.put(host("ci-000", "renamed", e.now))
+		}
+	}
+	e.run()
+	got := e.store.CI("ci-000")
+	if !got.Valid {
+		t.Fatal("a resource updated while the reconcile was paging must not be invalidated")
+	}
+	if got.Name != "renamed" {
+		t.Fatalf("ci-000 name = %q, want the updated one", got.Name)
+	}
+	// 真正消失的照旧置失效。
+	e.cmdb.onPage = nil
+	e.cmdb.purge("ci-001")
+	e.now = e.now.Add(biz.CIReconcileInterval)
+	e.run()
+	if e.store.CI("ci-001").Valid {
+		t.Fatal("reconcile must still invalidate a vanished resource")
 	}
 }

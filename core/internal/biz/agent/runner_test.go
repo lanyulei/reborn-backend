@@ -308,3 +308,28 @@ func TestStageOrderForKind(t *testing.T) {
 		t.Fatalf("default order: %v", got)
 	}
 }
+
+// 读工具只能读本次运行里出现过的对象：参数里（含嵌套与数组）出现没见过的 UUID 就拒绝；故障自身、
+// 业务与此前工具输出里出现过的对象放行；没有对象 ID 的读调用照常放行；写工具不走这道闸（各自校验）。
+func TestDecide_ReadToolsOnlyTouchSeenObjects(t *testing.T) {
+	const stranger, business = "33333333-3333-7333-8333-333333333333", "44444444-4444-7444-8444-444444444444"
+	s := newState(false, DefaultAuto())
+	s.inc.BusinessID = business
+	read := &bizassistant.ToolCall{ToolName: "CmdbCIService_GetCI"}
+	if d := s.decide(context.Background(), read, json.RawMessage(`{"id":"`+stranger+`"}`)); d.Approve || !strings.Contains(d.Reason, stranger) {
+		t.Fatalf("unknown object must be rejected: %+v", d)
+	}
+	if d := s.decide(context.Background(), read, json.RawMessage(`{"filter":{"ids":["`+s.inc.ID+`","`+stranger+`"]}}`)); d.Approve {
+		t.Fatalf("unknown object nested in an array must be rejected: %+v", d)
+	}
+	if d := s.decide(context.Background(), read, json.RawMessage(`{"id":"`+strings.ToUpper(business)+`"}`)); !d.Approve {
+		t.Fatalf("the incident's business must be readable: %+v", d)
+	}
+	if d := s.decide(context.Background(), read, json.RawMessage(`{"page_size":10,"keyword":"nginx"}`)); !d.Approve {
+		t.Fatalf("a read without object ids must pass: %+v", d)
+	}
+	s.observe(&bizassistant.ToolCall{ToolName: "CmdbCIService_ListCIs"}, json.RawMessage(`{"items":[{"id":"`+stranger+`"}]}`))
+	if d := s.decide(context.Background(), read, json.RawMessage(`{"id":"`+stranger+`"}`)); !d.Approve {
+		t.Fatalf("an object seen in a previous tool output must be readable: %+v", d)
+	}
+}

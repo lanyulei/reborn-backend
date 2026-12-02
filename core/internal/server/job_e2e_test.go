@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -38,13 +37,6 @@ type jobServices struct {
 }
 
 // newJobServices 组装作业中心域：内存仓储 + 真实的 CMDB 适配器（topbiz.NewJobHostSource）。
-// reviewedEvidence 作业审批证据桩：没有任何审批环节被跳过——流程走完即算审批通过（与真实仓储在「没人被跳过」时的结果一致）。
-type reviewedEvidence struct{}
-
-// ApprovalEvidenceTx implements bizjob.ApprovalEvidenceReader。
-func (reviewedEvidence) ApprovalEvidenceTx(context.Context, bizjob.Tx, string, string) (bizjob.ApprovalEvidence, error) {
-	return bizjob.ApprovalEvidence{}, nil
-}
 
 func newJobServices(store *testfake.Store, scopes *bizcmdb.ScopeUsecase, models *bizcmdb.ModelUsecase, cis *bizcmdb.CIUsecase) jobServices {
 	js := testfake.NewJobStore()
@@ -54,13 +46,22 @@ func newJobServices(store *testfake.Store, scopes *bizcmdb.ScopeUsecase, models 
 	targets := bizjob.NewTargetUsecase(source)
 	approvals := &testfake.JobApprovals{Keys: map[string]string{}}
 	files := &testfake.JobFiles{}
-	execUC := bizjob.NewExecutionUsecase(
-		js.Executions(), js.Executions(), js.Executions(), js.Templates(), js.Projects(), js.Credentials(), js.Runners(), targets, users,
-		bizjob.NewExecutionDeps(testfake.NewTxManager(), js.Policies(), js.RiskRules(), js.Scripts(), files, approvals, testfake.JobSources{}, nil, testfake.JobRuns{}))
+	execUC := bizjob.NewExecutionUsecase(bizjob.ExecutionCoreDeps{
+		Reader:      js.Executions(),
+		Logs:        js.Executions(),
+		Writer:      js.Executions(),
+		Templates:   js.Templates(),
+		Projects:    js.Projects(),
+		Credentials: js.Credentials(),
+		Runners:     js.Runners(),
+		Targets:     targets,
+		Dir:         users,
+		Ext:         bizjob.ExecutionDeps{Txs: testfake.NewTxManager(), Policies: js.Policies(), Rules: js.RiskRules(), Scripts: js.Scripts(), Files: files, Approvals: approvals, Sources: testfake.JobSources{}, Runs: testfake.JobRuns{}},
+	})
 	return jobServices{
 		script:    jobservice.NewScriptService(bizjob.NewScriptUsecase(js.Scripts(), users)),
 		policy:    jobservice.NewPolicyService(bizjob.NewPolicyUsecase(js.RiskRules(), js.Policies(), approvals, users)),
-		approvals: approvals, files: files, syncer: bizjob.NewApprovalSyncer(js.Executions(), reviewedEvidence{}),
+		approvals: approvals, files: files, syncer: bizjob.NewApprovalSyncer(js.Executions()),
 		credential: jobservice.NewCredentialService(bizjob.NewCredentialUsecase(js.Credentials(), js.Credentials(), sealer, users)),
 		project:    jobservice.NewProjectService(bizjob.NewProjectUsecase(js.Projects(), js.Projects(), sealer, users)),
 		template:   jobservice.NewTemplateService(bizjob.NewTemplateUsecase(js.Templates(), js.Templates(), targets, source, users), execUC),

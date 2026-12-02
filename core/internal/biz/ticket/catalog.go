@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/deps"
+
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -23,13 +25,31 @@ type CatalogUsecase struct {
 	dir        Directory
 	// refs 平台数据字段的数据来源；nil = 不支持这类字段。
 	refs RefSources
+	// actions 已登记的自动动作；nil = 不支持。
+	actions ActionHandlers
 }
 
-// NewCatalogUsecase new a CatalogUsecase.
-func NewCatalogUsecase(reader CatalogReader, categories CategoryWriter, templates TemplateWriter, workflows WorkflowCatalog,
-	managers CatalogManager, dir Directory, refs RefSources,
-) *CatalogUsecase {
-	return &CatalogUsecase{reader: reader, categories: categories, templates: templates, workflows: workflows, managers: managers, dir: dir, refs: refs}
+// CatalogDeps 分类 / 模板用例的依赖（Refs 可选：nil = 不支持平台数据字段）。
+type CatalogDeps struct {
+	Reader     CatalogReader
+	Categories CategoryWriter
+	Templates  TemplateWriter
+	Workflows  WorkflowCatalog
+	Managers   CatalogManager
+	Dir        Directory
+	Refs       RefSources
+	// Actions 已登记的「流程通过后的自动动作」（可选）。
+	Actions ActionHandlers
+}
+
+// NewCatalogUsecase new a CatalogUsecase；必填依赖缺失时返回错误。
+func NewCatalogUsecase(d CatalogDeps) (*CatalogUsecase, error) {
+	if err := deps.Require("ticket catalog usecase", map[string]any{
+		"Reader": d.Reader, "Categories": d.Categories, "Templates": d.Templates, "Workflows": d.Workflows, "Managers": d.Managers, "Dir": d.Dir,
+	}); err != nil {
+		return nil, err
+	}
+	return &CatalogUsecase{reader: d.Reader, categories: d.Categories, templates: d.Templates, workflows: d.Workflows, managers: d.Managers, dir: d.Dir, refs: d.Refs, actions: d.Actions}, nil
 }
 
 // List 服务目录：全部分类，各含其下的模板（不含表单）。enabledOnly 时只含启用的模板，
@@ -311,7 +331,7 @@ func (uc *CatalogUsecase) checkTemplate(ctx context.Context, t *Template) error 
 	if err := validateSLA(t); err != nil {
 		return err
 	}
-	if err := validateCompleteAction(t); err != nil {
+	if err := validateCompleteAction(uc.actions, t); err != nil {
 		return err
 	}
 	exists, startable, err := uc.workflows.KeyStartable(ctx, t.WorkflowKey)
@@ -450,3 +470,6 @@ func (uc *CatalogUsecase) GetTemplate(ctx context.Context, id, userID string) (*
 	maps.Copy(labels, depts)
 	return t, labels, nil
 }
+
+// ActionKinds 模板设计器用：已登记的自动动作类型。
+func (uc *CatalogUsecase) ActionKinds() []string { return uc.actions.Kinds() }

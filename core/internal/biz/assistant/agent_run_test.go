@@ -58,8 +58,18 @@ type runHarness struct {
 
 func newRunHarness() *runHarness {
 	h := &runHarness{store: testfake.NewAssistantStore(), model: testfake.NewChatModel(), invoker: &stubInvoker{result: &biz.InvokeResult{StatusCode: 200, Body: json.RawMessage(`{}`)}}}
-	h.uc = biz.NewAgentUsecase(h.store.Conversations(), h.store.Messages(), h.store.ToolCalls(), h.model, h.invoker,
-		stubActor{}, stubActor{}, runCatalog, nil, biz.AgentConfig{Enabled: true, Timeout: time.Minute, MaxSteps: 5, MaxConcurrentRuns: 2}, slog.Default())
+	h.uc = biz.NewAgentUsecase(biz.AgentDeps{
+		Convs:   h.store.Conversations(),
+		Msgs:    h.store.Messages(),
+		Calls:   h.store.ToolCalls(),
+		Model:   h.model,
+		Invoker: h.invoker,
+		Perms:   stubActor{},
+		Actors:  stubActor{},
+		Catalog: runCatalog,
+		Cfg:     biz.AgentConfig{Enabled: true, Timeout: time.Minute, MaxSteps: 5, MaxConcurrentRuns: 2},
+		Logger:  slog.Default(),
+	})
 	return h
 }
 

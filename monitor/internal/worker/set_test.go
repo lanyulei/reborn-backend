@@ -52,11 +52,15 @@ func buildWith(t *testing.T, c *conf.Engine, beats biz.InstanceRepo) *Set {
 	inhibits, stats := biz.NewInhibitCache(nil, cache, obs, logger), biz.NewInstanceStats()
 	info := biz.InstanceInfo{ID: "host-abc", Roles: "planner,evaluator"}
 	heartbeat, _ := biz.NewHeartbeatUsecase(beats, info, stats, logger)
-	return NewSet(c, info, NewUsecases(cache, inhibits, stats, biz.NewPlannerUsecase(nil, cache, obs, logger),
+	set, err := NewSet(c, info, NewUsecases(cache, inhibits, stats, biz.NewPlannerUsecase(nil, cache, obs, logger),
 		biz.NewEvaluatorUsecase(nil, nil, nil, cache, inhibits, stats, obs, logger),
 		biz.NewMaintenanceUsecase(nil, nil, logger), biz.NewCommandUsecase(nil, nil, obs, logger),
 		biz.NewRecordUsecase(nil, cache, stats, obs, logger), biz.NewWatchUsecase(nil, obs, logger), heartbeat),
-		nopLocker{}, nil, logger)
+		nopLocker{}, BusRelay{}, nil, logger)
+	if err != nil {
+		panic(err)
+	}
+	return set
 }
 
 func names(set *Set) string {

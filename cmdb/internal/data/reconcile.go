@@ -335,6 +335,10 @@ func (r *reconcileRepo) ReconcileModel(ctx context.Context, p biz.ReconcileParam
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		manual, syncOwned := dbx.TextArray(p.ManualKeys), dbx.TextArray(p.SyncKeys)
 		// 与唯一规则变更互斥：事务内规则集不变（冲突预判与触发器实际写入同口径）。
+		// 与 core 删除这个类型互斥（kit/cmdbcontract.ModelLockPrefix）：对账会在该类型下新建资源。
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended('"+cmdbcontract.ModelLockPrefix+"' || $1::text, 0))", p.ModelCode); err != nil {
+			return fmt.Errorf("lock cmdb model: %w", err)
+		}
 		if _, err := tx.Exec(ctx, uniqueRuleLockShared, p.ModelCode); err != nil {
 			return fmt.Errorf("lock unique rules: %w", err)
 		}

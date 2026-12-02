@@ -7,7 +7,6 @@ import (
 	"flag"
 	"log/slog"
 	"os"
-	"slices"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/server"
@@ -43,16 +42,23 @@ func init() {
 	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf config.yaml")
 }
 
-// newApp 组装 kratos.App；只做装配（HTTP 服务器 + 值班 / 文件清理 / 流程作业 / 工单 SLA 后台循环）。
-// 后台循环只在 worker 角色下启动；HTTP 服务器恒有（非 api 角色时只剩探活与指标端点）。
-func newApp(logger *slog.Logger, roles server.Roles, hs *http.Server, oncall *worker.OncallLoops, files *worker.FileLoops,
+// newApp 组装 kratos.App；只做装配（HTTP 服务器 + 各域的后台循环）。
+// 后台循环只在 worker 角色下启动，且只起 server.loops / SERVER_LOOPS 选中的分组（缺省全部）；
+// HTTP 服务器恒有（非 api 角色时只剩探活与指标端点）。
+func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *http.Server, oncall *worker.OncallLoops, files *worker.FileLoops,
 	workflows *worker.WorkflowLoops, tickets *worker.TicketLoops, monitors *worker.MonitorLoops, k8s *worker.K8sLoops, jobs *worker.JobLoops,
-	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, agents *worker.AgentLoops,
+	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, agents *worker.AgentLoops, bus *worker.BusLoops,
 ) *kratos.App {
 	servers := []transport.Server{hs}
 	if roles.Has(server.RoleWorker) {
-		servers = slices.Concat(servers, oncall.Servers(), files.Servers(), workflows.Servers(), tickets.Servers(), monitors.Servers(), k8s.Servers(), jobs.Servers(),
-			knowledge.Servers(), incidents.Servers(), agents.Servers())
+		servers = append(servers, groups.Servers(
+			worker.Named{Group: worker.GroupOncall, Loops: oncall}, worker.Named{Group: worker.GroupFile, Loops: files},
+			worker.Named{Group: worker.GroupWorkflow, Loops: workflows}, worker.Named{Group: worker.GroupTicket, Loops: tickets},
+			worker.Named{Group: worker.GroupMonitor, Loops: monitors}, worker.Named{Group: worker.GroupK8s, Loops: k8s},
+			worker.Named{Group: worker.GroupJob, Loops: jobs}, worker.Named{Group: worker.GroupKnowledge, Loops: knowledge},
+			worker.Named{Group: worker.GroupIncident, Loops: incidents}, worker.Named{Group: worker.GroupAgent, Loops: agents},
+			worker.Named{Group: worker.GroupBus, Loops: bus},
+		)...)
 	}
 	return kratos.New(
 		kratos.ID(id),
@@ -86,7 +92,7 @@ func main() {
 		panic(err)
 	}
 
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Assistant, bc.Monitor, bc.K8S, bc.Knowledge, bc.Agent, bc.Oncall, logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Assistant, bc.Monitor, bc.K8S, bc.Knowledge, bc.Agent, bc.Oncall, bc.Bus, logger)
 	if err != nil {
 		panic(err)
 	}

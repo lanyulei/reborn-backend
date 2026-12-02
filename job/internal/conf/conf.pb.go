@@ -35,7 +35,9 @@ type Bootstrap struct {
 	// runner 执行节点参数（仅 runner 角色）。
 	Runner *Runner `protobuf:"bytes,4,opt,name=runner,proto3" json:"runner,omitempty"`
 	// notify 凭据解密主密钥（仅 engine 角色；与 core notify.master.key 同一密钥）。
-	Notify        *Notify `protobuf:"bytes,5,opt,name=notify,proto3" json:"notify,omitempty"`
+	Notify *Notify `protobuf:"bytes,5,opt,name=notify,proto3" json:"notify,omitempty"`
+	// bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
+	Bus           *kitconf.Bus `protobuf:"bytes,6,opt,name=bus,proto3" json:"bus,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -101,6 +103,13 @@ func (x *Bootstrap) GetRunner() *Runner {
 func (x *Bootstrap) GetNotify() *Notify {
 	if x != nil {
 		return x.Notify
+	}
+	return nil
+}
+
+func (x *Bootstrap) GetBus() *kitconf.Bus {
+	if x != nil {
+		return x.Bus
 	}
 	return nil
 }
@@ -601,14 +610,15 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xc3\x01\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xe3\x01\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
 	".conf.DataR\x04data\x12$\n" +
 	"\x06engine\x18\x03 \x01(\v2\f.conf.EngineR\x06engine\x12$\n" +
 	"\x06runner\x18\x04 \x01(\v2\f.conf.RunnerR\x06runner\x12$\n" +
-	"\x06notify\x18\x05 \x01(\v2\f.conf.NotifyR\x06notify\"\x9a\x02\n" +
+	"\x06notify\x18\x05 \x01(\v2\f.conf.NotifyR\x06notify\x12\x1e\n" +
+	"\x03bus\x18\x06 \x01(\v2\f.kitconf.BusR\x03bus\"\x9a\x02\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12.\n" +
 	"\x06runner\x18\x02 \x01(\v2\x16.conf.Server.RunnerAPIR\x06runner\x12\x14\n" +
@@ -670,10 +680,11 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Runner)(nil),              // 4: conf.Runner
 	(*Notify)(nil),              // 5: conf.Notify
 	(*Server_RunnerAPI)(nil),    // 6: conf.Server.RunnerAPI
-	(*kitconf.HTTP)(nil),        // 7: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 8: kitconf.Database
-	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
-	(*kitconf.Master)(nil),      // 10: kitconf.Master
+	(*kitconf.Bus)(nil),         // 7: kitconf.Bus
+	(*kitconf.HTTP)(nil),        // 8: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 9: kitconf.Database
+	(*durationpb.Duration)(nil), // 10: google.protobuf.Duration
+	(*kitconf.Master)(nil),      // 11: kitconf.Master
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
@@ -681,24 +692,25 @@ var file_conf_conf_proto_depIdxs = []int32{
 	3,  // 2: conf.Bootstrap.engine:type_name -> conf.Engine
 	4,  // 3: conf.Bootstrap.runner:type_name -> conf.Runner
 	5,  // 4: conf.Bootstrap.notify:type_name -> conf.Notify
-	7,  // 5: conf.Server.http:type_name -> kitconf.HTTP
-	6,  // 6: conf.Server.runner:type_name -> conf.Server.RunnerAPI
-	8,  // 7: conf.Data.database:type_name -> kitconf.Database
-	9,  // 8: conf.Engine.lease:type_name -> google.protobuf.Duration
-	9,  // 9: conf.Engine.sweep_interval:type_name -> google.protobuf.Duration
-	9,  // 10: conf.Engine.log_retention:type_name -> google.protobuf.Duration
-	9,  // 11: conf.Engine.log_purge_interval:type_name -> google.protobuf.Duration
-	9,  // 12: conf.Runner.poll_interval:type_name -> google.protobuf.Duration
-	9,  // 13: conf.Runner.heartbeat_interval:type_name -> google.protobuf.Duration
-	9,  // 14: conf.Runner.cancel_grace:type_name -> google.protobuf.Duration
-	9,  // 15: conf.Runner.drain_timeout:type_name -> google.protobuf.Duration
-	10, // 16: conf.Notify.master:type_name -> kitconf.Master
-	9,  // 17: conf.Server.RunnerAPI.timeout:type_name -> google.protobuf.Duration
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	7,  // 5: conf.Bootstrap.bus:type_name -> kitconf.Bus
+	8,  // 6: conf.Server.http:type_name -> kitconf.HTTP
+	6,  // 7: conf.Server.runner:type_name -> conf.Server.RunnerAPI
+	9,  // 8: conf.Data.database:type_name -> kitconf.Database
+	10, // 9: conf.Engine.lease:type_name -> google.protobuf.Duration
+	10, // 10: conf.Engine.sweep_interval:type_name -> google.protobuf.Duration
+	10, // 11: conf.Engine.log_retention:type_name -> google.protobuf.Duration
+	10, // 12: conf.Engine.log_purge_interval:type_name -> google.protobuf.Duration
+	10, // 13: conf.Runner.poll_interval:type_name -> google.protobuf.Duration
+	10, // 14: conf.Runner.heartbeat_interval:type_name -> google.protobuf.Duration
+	10, // 15: conf.Runner.cancel_grace:type_name -> google.protobuf.Duration
+	10, // 16: conf.Runner.drain_timeout:type_name -> google.protobuf.Duration
+	11, // 17: conf.Notify.master:type_name -> kitconf.Master
+	10, // 18: conf.Server.RunnerAPI.timeout:type_name -> google.protobuf.Duration
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

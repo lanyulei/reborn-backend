@@ -258,7 +258,15 @@ func (h *importHarness) usecase(batched bool) *CIUsecase {
 		cis = ciOnly{CIRepo: h.cis}
 	}
 	relationUC := NewRelationUsecase(h.types, cis, h.rels, fields)
-	return NewCIUsecase(models, fields, h.types, cis, h.rels, &memHistoryRepo{store: h.cis.memCIRepo}, relationUC, nil)
+	return NewCIUsecase(CIDeps{
+		Models:     models,
+		Fields:     fields,
+		RelTypes:   h.types,
+		Cis:        cis,
+		Relations:  h.rels,
+		History:    &memHistoryRepo{store: h.cis.memCIRepo},
+		RelationUC: relationUC,
+	})
 }
 
 // ---- 参照实现：改写前 Import / importRow / importRelations 的原样拷贝（冻结） ----

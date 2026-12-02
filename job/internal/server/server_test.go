@@ -191,7 +191,10 @@ func TestNewServersAndRunnerByRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set := worker.NewSet(&conf.Engine{}, uc, house, nil, nil, testLogger())
+	set, err := worker.NewSet(&conf.Engine{}, uc, house, nil, worker.BusRelay{}, nil, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(set.Engine) != 2 {
 		t.Fatalf("engine loops = %d", len(set.Engine))
 	}

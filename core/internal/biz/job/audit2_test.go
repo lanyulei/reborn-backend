@@ -27,7 +27,7 @@ func TestDisableAlwaysWorks(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tpl := &Template{ID: "t", Name: "x", Enabled: true, Version: 7, Params: []jc.Param{{Code: "v", Name: "v", Type: jc.ParamInt}}}
-	deny := NewExecutionUsecase(nil, nil, nil, fakeTemplates{tpl}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: denyRuns{}})
+	deny := NewExecutionUsecase(ExecutionCoreDeps{Templates: fakeTemplates{tpl}, Dir: noNames{}, Ext: ExecutionDeps{Runs: denyRuns{}}})
 	off := func() *Schedule {
 		return &Schedule{ID: "s", Name: "s", TemplateID: "t", Cron: "* * * * *", Timezone: "UTC", Misfire: 1, TemplateVersion: 5, Params: map[string]any{"v": "not-int"}}
 	}
@@ -51,7 +51,7 @@ func TestDisableAlwaysWorks(t *testing.T) {
 		}
 	}
 	// 启用仍然严格。
-	allow := NewExecutionUsecase(nil, nil, nil, goneTemplates{}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	allow := NewExecutionUsecase(ExecutionCoreDeps{Templates: goneTemplates{}, Dir: noNames{}, Ext: ExecutionDeps{Runs: testAllow{}}})
 	on := off()
 	on.Enabled = true
 	if _, err := NewScheduleUsecase(&memSchedules{}, nil, goneTemplates{}, allow, noNames{}).Update(ctx, "u", on, 1); !errorsIs(err, ErrScheduleInvalid) {
@@ -78,7 +78,11 @@ func TestConfirmTemplate(t *testing.T) {
 		}
 	}
 	// 手动执行同样由后端把关版本。
-	execs := NewExecutionUsecase(nil, nil, nil, fakeTemplates{&Template{ID: "t", Enabled: true, Version: 7}}, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: testAllow{}})
+	execs := NewExecutionUsecase(ExecutionCoreDeps{
+		Templates: fakeTemplates{&Template{ID: "t", Enabled: true, Version: 7}},
+		Dir:       noNames{},
+		Ext:       ExecutionDeps{Runs: testAllow{}},
+	})
 	if _, err := execs.Submit(context.Background(), "u", SubmitInput{TemplateID: "t", TemplateVersion: 6}); !errorsIs(err, ErrTemplateInvalid) {
 		t.Fatalf("manual submit with a stale version: %v", err)
 	}
@@ -93,7 +97,7 @@ func (f oneFile) Read(context.Context, string, string) (*UploadedFile, error) {
 // 文件里塞一个非法 UTF-8 字节不能绕过高危规则检查。
 func TestFileRiskTextSurvivesInvalidBytes(t *testing.T) {
 	t.Parallel()
-	uc := NewExecutionUsecase(nil, nil, nil, nil, nil, nil, nil, nil, noNames{}, ExecutionDeps{Files: oneFile{[]byte("# \xff\nrm -rf /\n")}})
+	uc := NewExecutionUsecase(ExecutionCoreDeps{Dir: noNames{}, Ext: ExecutionDeps{Files: oneFile{[]byte("# \xff\nrm -rf /\n")}}})
 	in := &AdhocInput{Kind: jc.KindFile, FileID: "f", Adhoc: jc.Adhoc{Dest: "/tmp"}}
 	_, text, _, err := uc.prepareAdhoc(context.Background(), "u", in, true)
 	if err != nil {
@@ -119,7 +123,12 @@ func TestApproverSeesExecution(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := &fakeExecutions{exec: &Execution{ID: "e", Creator: "alice", ApprovalInstanceID: "i"}}
-	uc := NewExecutionUsecase(f, f, nil, nil, nil, nil, nil, nil, noNames{}, ExecutionDeps{Runs: denyRuns{}, Approvals: oneApprover{user: "carol"}})
+	uc := NewExecutionUsecase(ExecutionCoreDeps{
+		Reader: f,
+		Logs:   f,
+		Dir:    noNames{},
+		Ext:    ExecutionDeps{Runs: denyRuns{}, Approvals: oneApprover{user: "carol"}},
+	})
 	if err := uc.RequireVisible(ctx, "carol", "e"); err != nil {
 		t.Fatalf("approver blocked: %v", err)
 	}

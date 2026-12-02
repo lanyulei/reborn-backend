@@ -31,6 +31,8 @@ var ProviderSet = wire.NewSet(
 	NewCommandRepo, wire.Bind(new(biz.CommandRepo), new(*commandRepo)), wire.Bind(new(biz.CommandFailureRepo), new(*commandRepo)),
 	NewRecordRepo, wire.Bind(new(biz.RecordRepo), new(*recordRepo)),
 	NewSelfmonRepo, wire.Bind(new(biz.WatchRepo), new(*selfmonRepo)), wire.Bind(new(biz.InstanceRepo), new(*selfmonRepo)),
+	// 事件总线：连接（未配置为 nil）、自监控事件表作为 relay 的发件箱、事件动作的唤醒。
+	NewBus, NewEngineEventOutbox, NewActionWaker,
 )
 
 // dataPingTimeout 启动连通性检查超时。

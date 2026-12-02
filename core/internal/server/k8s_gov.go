@@ -13,6 +13,7 @@ import (
 	"time"
 
 	k8sv1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/clientip"
 	k8sservice "github.com/lanyulei/reborn/backend/core/internal/service/k8s"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
@@ -140,7 +141,7 @@ func registerK8sGovernance(srv *khttp.Server, gov *k8sservice.GovernanceService,
 	tr := k8sRawTransport()
 	srv.RegisterOnShutdown(tr.CloseIdleConnections)
 	// 可信代理清单（KRATOS_TRUSTED_PROXIES）：未配置时取来源地址的口径与此前完全一致。
-	proxies := trustedProxiesFromEnv(logger)
+	proxies := clientip.Default()
 
 	srv.HandlePrefix(k8sProxyPrefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(r.URL.Path, k8sProxyPrefix)
@@ -156,7 +157,7 @@ func registerK8sGovernance(srv *khttp.Server, gov *k8sservice.GovernanceService,
 			writeKubeStatus(w, http.StatusForbidden, "this path is not accessible through the cluster proxy")
 			return
 		}
-		ip := proxies.clientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
+		ip := proxies.ClientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
 		route, err := gov.AuthorizeKube(r.Context(), bearer, clusterID, r.Method, kubePath, ip)
 		if err != nil {
 			ke := kerrors.FromError(err)
