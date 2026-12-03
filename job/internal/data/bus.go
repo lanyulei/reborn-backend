@@ -31,7 +31,7 @@ const (
 func NewBus(roles conf.Roles, c *kitconf.Bus, logger *slog.Logger) (*natsbus.Bus, func(), error) {
 	if !roles.Has(conf.RoleEngine) || c.GetUrl() == "" {
 		if roles.Has(conf.RoleEngine) {
-			logger.Info("event bus not configured; execution finish notifications stay on table polling")
+			logger.Warn("event bus not configured: execution finish notifications stay on table polling; the outbox is not written")
 		}
 		return nil, func() {}, nil
 	}
@@ -82,4 +82,15 @@ func publishFinished(ctx context.Context, tx pgx.Tx, executionID string, status 
 func cancelPendingFinished(ctx context.Context, tx pgx.Tx, executionID string) error {
 	_, err := tx.Exec(ctx, eventbus.OutboxCancelPendingSQL(outboxTable), events.TopicJobExecutionFinished, executionID)
 	return err
+}
+
+// HousekeepOutbox 发件箱的保留期维护（kit/eventbus.HousekeepOutbox）；未连接数据库时无事可做。
+func (d *Data) HousekeepOutbox(ctx context.Context, pendingTTL, retention time.Duration, limit int) (expired, pruned int, err error) {
+	if d.Pool == nil {
+		return 0, 0, nil
+	}
+	return eventbus.HousekeepOutbox(ctx, func(ctx context.Context, sql string, args ...any) (int64, error) {
+		tag, err := d.Pool.Exec(ctx, sql, args...)
+		return tag.RowsAffected(), err
+	}, outboxTable, pendingTTL, retention, limit)
 }

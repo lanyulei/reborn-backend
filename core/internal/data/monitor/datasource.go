@@ -365,7 +365,7 @@ func lockDatasources(ctx context.Context, tx pgx.Tx, ids []string) error {
 }
 
 // SecretBox 数据源凭据加解密：kit/secretbox（AES-256-GCM），主密钥与通知渠道凭据相同
-// （KRATOS_NOTIFY_MASTER_KEY）。core 需要解密：测试连接与即时查询由 core 直接访问数据源。
+// （REBORN_NOTIFY_MASTER_KEY）。core 需要解密：测试连接与即时查询由 core 直接访问数据源。
 type SecretBox struct {
 	box *secretbox.Box
 }

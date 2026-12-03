@@ -64,7 +64,7 @@ const maxOptions = 500
 const inUseListed = 5
 
 // SecretSealer 作业凭据加密：kit/secretbox（AES-256-GCM），主密钥与通知渠道凭据相同
-// （KRATOS_NOTIFY_MASTER_KEY）。只暴露 Seal——core 不解密作业凭据，解密只发生在执行引擎。
+// （REBORN_NOTIFY_MASTER_KEY）。只暴露 Seal——core 不解密作业凭据，解密只发生在执行引擎。
 type SecretSealer struct {
 	box *secretbox.Box
 }

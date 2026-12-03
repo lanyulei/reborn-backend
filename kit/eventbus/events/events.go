@@ -20,8 +20,10 @@ const (
 	TopicMonitorAlertAction = "alert.action"
 	// TopicJobExecutionFinished 作业执行到达终态（含「结果未知」：延后一段宽限期发布）。
 	TopicJobExecutionFinished = "execution.finished"
-	// TopicIncidentOpened 故障开出来了（AI 服务据此按 Profile 起诊断任务）。
-	TopicIncidentOpened = "incident.opened"
+	// TopicIncidentOpened 故障开出来了 / 等级上调（AI 服务据此按 Profile 起诊断任务）；
+	// TopicIncidentPostmortem 复盘完成（AI 服务起「经验沉淀」任务，每个版本一次）。载荷都是 IncidentOpened。
+	TopicIncidentOpened     = "incident.opened"
+	TopicIncidentPostmortem = "incident.postmortem"
 	// TopicAIRunnerAlert AI 服务的平台自监控（熔断 / 预算耗尽 / 运行器暂停）。
 	TopicAIRunnerAlert = "runner.alert"
 )
@@ -42,13 +44,20 @@ type JobExecutionFinished struct {
 	Status      int32  `json:"status"`
 }
 
-// IncidentOpened reborn.core.incident.opened 的载荷。
+// IncidentOpened reborn.core.incident.opened / incident.postmortem 的载荷。
 type IncidentOpened struct {
 	IncidentID string `json:"incidentId"`
 	Number     string `json:"number"`
+	Title      string `json:"title,omitempty"`
 	Severity   int32  `json:"severity"`
 	BusinessID string `json:"businessId,omitempty"`
+	RuleID     string `json:"ruleId,omitempty"`
 	IsDrill    bool   `json:"isDrill,omitempty"`
+	// Reason 入队原因：opened 故障开启 / escalated 等级上调 / postmortem 复盘完成。
+	Reason string `json:"reason,omitempty"`
+	// Kind 任务类型：diagnose（缺省）/ postmortem；Version 复盘版本（postmortem）。
+	Kind    string `json:"kind,omitempty"`
+	Version int32  `json:"version,omitempty"`
 }
 
 // AIRunnerAlert reborn.ai.runner.alert 的载荷。

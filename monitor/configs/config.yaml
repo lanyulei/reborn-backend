@@ -3,13 +3,13 @@
 #
 # 本地运行（在 backend/monitor 目录）：
 #   1. 数据库先迁移到 0076 及以后（backend/core: make migrate）；发布顺序：迁移 → core → 引擎。
-#   2. backend/.env 里配好 KRATOS_DATA_DATABASE_SOURCE（见 backend/.env.example；全部服务共用一份）。
+#   2. backend/.env 里配好 REBORN_DATA_DATABASE_SOURCE（见 backend/.env.example；全部服务共用一份）。
 #      未设置时启动即失败："database source is required"。
-#   3. 可选：KRATOS_NOTIFY_MASTER_KEY（与 core 相同，启动时按指纹核对；数据源带 Basic / Bearer 凭据时需要）。
+#   3. 可选：REBORN_NOTIFY_MASTER_KEY（与 core 相同，启动时按指纹核对；数据源带 Basic / Bearer 凭据时需要）。
 #   4. make run（kratos run），或 go run ./cmd/monitor -conf configs
 #   5. curl http://127.0.0.1:8040/healthz
 # 数据库连接（data.database）与凭据加密主密钥（notify.master.key）全部服务一致，定义在共享基线
-# kit/bootstrap/shared.yaml，取值由环境变量注入（KRATOS_DATA_DATABASE_SOURCE / KRATOS_NOTIFY_MASTER_KEY，
+# kit/bootstrap/shared.yaml，取值由环境变量注入（REBORN_DATA_DATABASE_SOURCE / REBORN_NOTIFY_MASTER_KEY，
 # 本地见 backend/.env.example）；这里只写本服务特有的段，以及要偏离基线的值。
 server:
   http:
@@ -53,6 +53,6 @@ engine:
     eval_record_retention: 604800s  # 7d
     alert_retention: 15552000s      # 180d；0s = 不删除
 bus:
-  # 事件总线：url 与副本数在共享基线（KRATOS_BUS_URL）；这里只放本服务的 NATS 用户（发布权限限定 reborn.monitor.>）。
+  # 事件总线：url 与副本数在共享基线（REBORN_BUS_URL）；这里只放本服务的 NATS 用户（发布权限限定 reborn.monitor.>）。
   user: ${BUS_USER_MONITOR:}
   password: ${BUS_PASSWORD_MONITOR:}

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/eventbus"
 	"github.com/lanyulei/reborn/backend/kit/eventbus/natsbus"
 	"github.com/lanyulei/reborn/backend/kit/eventbus/pgoutbox"
 	"github.com/lanyulei/reborn/backend/kit/loop"
@@ -12,7 +13,7 @@ import (
 	"github.com/go-kratos/kratos/v3/transport"
 )
 
-// GroupBus 事件总线分组：core 发件箱 → NATS 的 relay，以及消费门闩的保留期清理。未接入总线时分组为空。
+// GroupBus 事件总线分组：core 发件箱 → NATS 的 relay（接入时），以及发件箱与消费门闩的保留期维护（恒有）。
 const GroupBus = "bus"
 
 const (
@@ -23,9 +24,10 @@ const (
 	consumedPruneBatch = 5000
 )
 
-// ConsumedPruner 消费门闩的保留期清理（data 层实现）。
+// ConsumedPruner 消费门闩与发件箱的保留期维护（data 层实现）。
 type ConsumedPruner interface {
 	PruneConsumed(ctx context.Context, retentionSeconds float64, limit int) (int, error)
+	HousekeepOutbox(ctx context.Context, pendingTTL, retention time.Duration, limit int) (expired, pruned int, err error)
 }
 
 // BusLoops 事件总线分组的循环。
@@ -42,21 +44,30 @@ func (l *BusLoops) Servers() []transport.Server {
 	return out
 }
 
-// NewBusLoops 构造事件总线分组：bus 为 nil（未接入）时没有循环。
+// NewBusLoops 构造事件总线分组。保留期维护（发件箱 + 门闩）接没接总线都跑：没接总线时业务仍往发件箱写
+// （故障事件等总线接入后补发），全靠它封顶——超过 7 天没发出的放弃并告警；relay 只在接入时有。
 func NewBusLoops(bus *natsbus.Bus, outbox *pgoutbox.Store, pruner ConsumedPruner, logger *slog.Logger, rec loop.Recorder) (*BusLoops, error) {
+	l := &BusLoops{loops: []*loop.Loop{
+		loop.New("event-outbox-housekeep", time.Hour, logger, rec, func(ctx context.Context) (int, error) {
+			expired, pruned, err := pruner.HousekeepOutbox(ctx, eventbus.OutboxPendingTTL, eventbus.OutboxRetention, consumedPruneBatch)
+			if expired > 0 {
+				logger.WarnContext(ctx, "events expired in the outbox before they could be published: is the event bus configured?", "expired", expired)
+			}
+			return expired + pruned, err
+		}),
+		loop.New("event-consumed-prune", time.Hour, logger, rec, func(ctx context.Context) (int, error) {
+			return pruner.PruneConsumed(ctx, consumedRetention.Seconds(), consumedPruneBatch)
+		}),
+	}}
 	if bus == nil {
-		return &BusLoops{}, nil
+		return l, nil
 	}
 	relay, err := pgoutbox.NewRelay("event-relay", outbox, bus, logger)
 	if err != nil {
 		return nil, err
 	}
-	return &BusLoops{loops: []*loop.Loop{
-		loop.New("event-relay", busRelayInterval, logger, rec, relay),
-		loop.New("event-consumed-prune", time.Hour, logger, rec, func(ctx context.Context) (int, error) {
-			return pruner.PruneConsumed(ctx, consumedRetention.Seconds(), consumedPruneBatch)
-		}),
-	}}, nil
+	l.loops = append([]*loop.Loop{loop.New("event-relay", busRelayInterval, logger, rec, relay)}, l.loops...)
+	return l, nil
 }
 
 // subscribe 在总线上登记一个消费者并作为 transport.Server 返回；bus 为 nil 返回 nil（未接入总线，退回轮询）。

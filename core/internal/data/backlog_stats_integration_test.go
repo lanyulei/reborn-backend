@@ -17,7 +17,7 @@ func TestIntegration_LoopBacklogs(t *testing.T) {
 	}
 	for _, q := range []string{
 		"ticket-action", "incident-action", "incident-webhook", "monitor-action", "monitor-action-ai", "monitor-notify",
-		"monitor-engine-notify", "agent-runner", "knowledge-ingest", "knowledge-index", "job-signal",
+		"monitor-engine-notify", "knowledge-ingest", "knowledge-index", "job-signal", "event-relay",
 	} {
 		if _, ok := counts[q]; !ok {
 			t.Errorf("queue %s missing from the result", q)

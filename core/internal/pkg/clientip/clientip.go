@@ -17,18 +17,25 @@ import (
 //
 // 部署在两级代理（CDN → 负载均衡 → 本服务）或公网负载均衡后面时必须配置：否则取到的是上一级代理的地址，
 // 全部用户并成同一个限速键，少量错误登录就会让全站登录被限。
-const TrustedProxiesEnv = "KRATOS_TRUSTED_PROXIES"
+const TrustedProxiesEnv = "REBORN_TRUSTED_PROXIES"
+
+// legacyTrustedProxiesEnv 旧名（过渡期仍读取，新名优先）。
+const legacyTrustedProxiesEnv = "KRATOS_TRUSTED_PROXIES"
 
 // Proxies 可信代理清单；nil / 空清单表示未启用严格模式。构造后只读，可并发使用。
 type Proxies struct {
 	nets []netip.Prefix
 }
 
-// FromEnv 读取并解析 KRATOS_TRUSTED_PROXIES。解析不了的条目记 WARN 后忽略；没有任何有效条目
+// FromEnv 读取并解析 REBORN_TRUSTED_PROXIES（没有设置时退回旧名 KRATOS_TRUSTED_PROXIES）。解析不了的条目记 WARN 后忽略；没有任何有效条目
 // 时返回 nil（不启用严格模式）——严格模式下清单为空等于谁的 X-Forwarded-For 都不信，反向代理后面的全部
 // 用户会并成同一个限速键、一人打满全员被拒，宁可退回既有口径并在日志里说明。
 func FromEnv(logger *slog.Logger) *Proxies {
-	return Parse(os.Getenv(TrustedProxiesEnv), logger)
+	raw, ok := os.LookupEnv(TrustedProxiesEnv)
+	if !ok {
+		raw = os.Getenv(legacyTrustedProxiesEnv)
+	}
+	return Parse(raw, logger)
 }
 
 // Parse 是 FromEnv 的纯解析部分。

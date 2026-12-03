@@ -22,6 +22,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
+	aiplaneservice "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	assistantservice "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
 	cmdbservice "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
 	fileservice "github.com/lanyulei/reborn/backend/core/internal/service/file"
@@ -44,54 +45,160 @@ import (
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/middleware/validate"
 	"github.com/go-kratos/kratos/v3/transport/http"
+	"github.com/google/wire"
 )
 
 // readTimeout 单个请求（头 + 体）的读取总时限。
 const readTimeout = 60 * time.Second
+
+// Services 注册到 HTTP 服务器的全部业务接口实现，按域分组（wire.Struct 装配；测试按需填一部分，其余留零值即可）。
+// 加一个域只加一个字段，NewHTTPServer 的签名与各处测试不动。
+type Services struct {
+	System    SystemServices
+	Notify    NotifyServices
+	Assistant AssistantServices
+	Cmdb      CmdbServices
+	Oncall    OncallServices
+	File      *fileservice.FileService
+	Workflow  WorkflowServices
+	Ticket    TicketServices
+	Monitor   MonitorServices
+	Job       JobServices
+	K8s       K8sServices
+	Knowledge KnowledgeServices
+	Incident  incidentservice.Services
+	Agent     agentservice.Services
+	Plugin    *pluginservice.PluginBundleService
+	// AIPlane core 对 AI 数据面开放的内部接口（nil = 不挂）；Tools 委托令牌可调用的操作集合（工具目录）。
+	AIPlane *aiplaneservice.PlaneService
+	Tools   DelegationScope
+}
+
+// SystemServices 系统域。
+type SystemServices struct {
+	User     *service.UserService
+	Role     *service.RoleService
+	Dept     *service.DeptService
+	Auth     *service.AuthService
+	Config   *service.SystemConfigService
+	LoginLog *service.LoginLogService
+}
+
+// NotifyServices 通知域。
+type NotifyServices struct {
+	Channel      *notifyservice.NotifyChannelService
+	Template     *notifyservice.NotifyTemplateService
+	Route        *notifyservice.NotifyRouteService
+	Silence      *notifyservice.NotifySilenceService
+	Subscription *notifyservice.NotifySubscriptionService
+	Producer     *notifyservice.NotifyProducerService
+	Event        *notifyservice.NotifyEventService
+	Dispatch     *notifyservice.NotifyDispatchService
+	DeliveryLog  *notifyservice.NotifyDeliveryLogService
+	DeadLetter   *notifyservice.NotifyDeadLetterService
+}
+
+// AssistantServices 智能助手（转发到 AI 数据面）。
+type AssistantServices struct {
+	Assistant *assistantservice.AssistantService
+	Chat      *assistantservice.AssistantChatService
+}
+
+// CmdbServices CMDB 域。
+type CmdbServices struct {
+	Model    *cmdbservice.CmdbModelService
+	CI       *cmdbservice.CmdbCIService
+	Relation *cmdbservice.CmdbRelationService
+	Scope    *cmdbservice.CmdbScopeService
+	Sync     *cmdbservice.CmdbSyncService
+	Insight  *cmdbservice.CmdbInsightService
+}
+
+// OncallServices 值班域。
+type OncallServices struct {
+	Group    *oncallservice.OncallGroupService
+	Schedule *oncallservice.OncallScheduleService
+	Share    *oncallservice.OncallShareService
+}
+
+// WorkflowServices 流程引擎域。
+type WorkflowServices struct {
+	Definition *workflowservice.DefinitionService
+	Instance   *workflowservice.InstanceService
+	Task       *workflowservice.TaskService
+	Config     *workflowservice.ConfigService
+	Open       *workflowservice.OpenService
+}
+
+// TicketServices 工单域。
+type TicketServices struct {
+	Catalog *ticketservice.CatalogService
+	Ticket  *ticketservice.TicketService
+}
+
+// MonitorServices 监控域。
+type MonitorServices struct {
+	Datasource   *monitorservice.DatasourceService
+	RuleGroup    *monitorservice.RuleGroupService
+	Rule         *monitorservice.RuleService
+	Alert        *monitorservice.AlertService
+	Mute         *monitorservice.MuteService
+	Subscription *monitorservice.SubscriptionService
+	P2           monitorservice.P2Services
+}
+
+// JobServices 作业中心域。
+type JobServices struct {
+	Credential *jobservice.CredentialService
+	Project    *jobservice.ProjectService
+	Template   *jobservice.TemplateService
+	Execution  *jobservice.ExecutionService
+	Runner     *jobservice.RunnerService
+	Script     *jobservice.ScriptService
+	Policy     *jobservice.PolicyService
+	Schedule   *jobservice.ScheduleService
+	Trigger    *jobservice.TriggerService
+}
+
+// K8sServices 容器平台域（Conf 给流式与代理入口用：允许的 Origin 等）。
+type K8sServices struct {
+	Cluster     *k8sservice.ClusterService
+	Scope       *k8sservice.ScopeService
+	Audit       *k8sservice.AuditService
+	Resource    *k8sservice.ResourceService
+	Workload    *k8sservice.WorkloadService
+	Stream      *k8sservice.StreamService
+	HelmRepo    *k8sservice.HelmRepoService
+	HelmRelease *k8sservice.HelmReleaseService
+	Insight     *k8sservice.InsightService
+	Governance  *k8sservice.GovernanceService
+	Change      *k8sservice.ChangeService
+	Conf        *conf.K8S
+}
+
+// KnowledgeServices 知识库域。
+type KnowledgeServices struct {
+	Space    *knowledgeservice.SpaceService
+	Document *knowledgeservice.KnowledgeService
+	Ingest   *knowledgeservice.IngestService
+	Admin    *knowledgeservice.AdminService
+}
+
+// ServicesProviderSet 按域装配 Services（每个分组一个 wire.Struct）。
+var ServicesProviderSet = wire.NewSet(
+	wire.Struct(new(Services), "*"),
+	wire.Struct(new(SystemServices), "*"), wire.Struct(new(NotifyServices), "*"), wire.Struct(new(AssistantServices), "*"),
+	wire.Struct(new(CmdbServices), "*"), wire.Struct(new(OncallServices), "*"), wire.Struct(new(WorkflowServices), "*"),
+	wire.Struct(new(TicketServices), "*"), wire.Struct(new(MonitorServices), "*"), wire.Struct(new(JobServices), "*"),
+	wire.Struct(new(K8sServices), "*"), wire.Struct(new(KnowledgeServices), "*"),
+)
 
 // NewHTTPServer new an HTTP server.
 // 中间件顺序固定：recovery → tracing → logging → validate →
 // rate-limit → auth → authz → 业务。auth 在 rate-limit 之后：登录含 Argon2id
 // （单次几十毫秒的显著 CPU 成本），限流必须先于认证与密码校验执行以防 DoS；
 // authz 在 auth 之后：授权判定依赖鉴权注入的 claims（deny-by-default）。
-func NewHTTPServer(c *conf.Server, logger *slog.Logger, user *service.UserService,
-	role *service.RoleService, dept *service.DeptService, auth *service.AuthService, syscfg *service.SystemConfigService,
-	loginLog *service.LoginLogService, notify *notifyservice.NotifyChannelService,
-	tmpl *notifyservice.NotifyTemplateService, route *notifyservice.NotifyRouteService,
-	silence *notifyservice.NotifySilenceService,
-	subscription *notifyservice.NotifySubscriptionService,
-	producer *notifyservice.NotifyProducerService,
-	event *notifyservice.NotifyEventService,
-	dispatch *notifyservice.NotifyDispatchService,
-	deliveryLog *notifyservice.NotifyDeliveryLogService,
-	deadLetter *notifyservice.NotifyDeadLetterService,
-	assistant *assistantservice.AssistantService, assistantChat *assistantservice.AssistantChatService,
-	cmdbModel *cmdbservice.CmdbModelService, cmdbCI *cmdbservice.CmdbCIService, cmdbRelation *cmdbservice.CmdbRelationService,
-	cmdbScope *cmdbservice.CmdbScopeService, cmdbSync *cmdbservice.CmdbSyncService, cmdbInsight *cmdbservice.CmdbInsightService,
-	oncallGroup *oncallservice.OncallGroupService, oncallSchedule *oncallservice.OncallScheduleService, oncallShare *oncallservice.OncallShareService,
-	file *fileservice.FileService,
-	wfDefinition *workflowservice.DefinitionService, wfInstance *workflowservice.InstanceService, wfTask *workflowservice.TaskService,
-	wfConfig *workflowservice.ConfigService, wfOpen *workflowservice.OpenService,
-	ticketCatalog *ticketservice.CatalogService, ticket *ticketservice.TicketService,
-	monDatasource *monitorservice.DatasourceService, monGroup *monitorservice.RuleGroupService, monRule *monitorservice.RuleService,
-	monAlert *monitorservice.AlertService, monMute *monitorservice.MuteService, monSubscription *monitorservice.SubscriptionService,
-	monP2 monitorservice.P2Services,
-	jobCredential *jobservice.CredentialService, jobProject *jobservice.ProjectService, jobTemplate *jobservice.TemplateService,
-	jobExecution *jobservice.ExecutionService, jobRunner *jobservice.RunnerService,
-	jobScript *jobservice.ScriptService, jobPolicy *jobservice.PolicyService, jobSchedule *jobservice.ScheduleService,
-	jobTrigger *jobservice.TriggerService,
-	k8sCluster *k8sservice.ClusterService, k8sScope *k8sservice.ScopeService, k8sAudit *k8sservice.AuditService,
-	k8sResource *k8sservice.ResourceService, k8sWorkload *k8sservice.WorkloadService, k8sStream *k8sservice.StreamService,
-	k8sHelmRepo *k8sservice.HelmRepoService, k8sHelmRelease *k8sservice.HelmReleaseService,
-	k8sInsight *k8sservice.InsightService,
-	k8sGov *k8sservice.GovernanceService,
-	k8sChange *k8sservice.ChangeService,
-	k8sConf *conf.K8S,
-	kbSpace *knowledgeservice.SpaceService, kbDoc *knowledgeservice.KnowledgeService, kbIngest *knowledgeservice.IngestService, kbAdmin *knowledgeservice.AdminService,
-	incident incidentservice.Services,
-	agent agentservice.Services,
-	pluginBundle *pluginservice.PluginBundleService,
-	signer *biz.TokenSigner, authzUC *biz.AuthzUsecase,
+func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *biz.TokenSigner, authzUC *biz.AuthzUsecase,
 	roles Roles, pinger Pinger, metrics *Metrics,
 ) *http.Server {
 	opts := []http.ServerOption{
@@ -103,7 +210,7 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, user *service.UserServic
 			ratelimit.Server(),
 			authMiddleware(signer),
 			operatorMiddleware(),
-			authzMiddleware(authzUC, logger),
+			authzMiddleware(authzUC, svc.Tools, logger),
 		),
 		// body 8MiB 上限在路由前包裹；proto.Message 的 JSON 请求/响应统一走 protojson（kit/httpx）。
 		http.Filter(k8sBodyLimit), // 通用 8MiB；容器文件上传除外（见 k8s_gov.go）
@@ -131,93 +238,97 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, user *service.UserServic
 	if !roles.Has(RoleAPI) {
 		return srv
 	}
-	v1.RegisterUserServiceHTTPServer(srv, user)
-	v1.RegisterRoleServiceHTTPServer(srv, role)
-	v1.RegisterDeptServiceHTTPServer(srv, dept)
-	v1.RegisterAuthServiceHTTPServer(srv, auth)
-	v1.RegisterSystemConfigServiceHTTPServer(srv, syscfg)
-	v1.RegisterLoginLogServiceHTTPServer(srv, loginLog)
-	notifyv1.RegisterNotifyChannelServiceHTTPServer(srv, notify)
-	notifyv1.RegisterNotifyTemplateServiceHTTPServer(srv, tmpl)
-	notifyv1.RegisterNotifyRouteServiceHTTPServer(srv, route)
-	notifyv1.RegisterNotifySilenceServiceHTTPServer(srv, silence)
-	notifyv1.RegisterNotifySubscriptionServiceHTTPServer(srv, subscription)
-	notifyv1.RegisterNotifyProducerServiceHTTPServer(srv, producer)
-	notifyv1.RegisterNotifyEventServiceHTTPServer(srv, event)
-	notifyv1.RegisterNotifyDispatchServiceHTTPServer(srv, dispatch)
-	notifyv1.RegisterNotifyDeliveryLogServiceHTTPServer(srv, deliveryLog)
-	notifyv1.RegisterNotifyDeadLetterServiceHTTPServer(srv, deadLetter)
-	assistantv1.RegisterAssistantServiceHTTPServer(srv, assistant)
+	v1.RegisterUserServiceHTTPServer(srv, svc.System.User)
+	v1.RegisterRoleServiceHTTPServer(srv, svc.System.Role)
+	v1.RegisterDeptServiceHTTPServer(srv, svc.System.Dept)
+	v1.RegisterAuthServiceHTTPServer(srv, svc.System.Auth)
+	v1.RegisterSystemConfigServiceHTTPServer(srv, svc.System.Config)
+	v1.RegisterLoginLogServiceHTTPServer(srv, svc.System.LoginLog)
+	notifyv1.RegisterNotifyChannelServiceHTTPServer(srv, svc.Notify.Channel)
+	notifyv1.RegisterNotifyTemplateServiceHTTPServer(srv, svc.Notify.Template)
+	notifyv1.RegisterNotifyRouteServiceHTTPServer(srv, svc.Notify.Route)
+	notifyv1.RegisterNotifySilenceServiceHTTPServer(srv, svc.Notify.Silence)
+	notifyv1.RegisterNotifySubscriptionServiceHTTPServer(srv, svc.Notify.Subscription)
+	notifyv1.RegisterNotifyProducerServiceHTTPServer(srv, svc.Notify.Producer)
+	notifyv1.RegisterNotifyEventServiceHTTPServer(srv, svc.Notify.Event)
+	notifyv1.RegisterNotifyDispatchServiceHTTPServer(srv, svc.Notify.Dispatch)
+	notifyv1.RegisterNotifyDeliveryLogServiceHTTPServer(srv, svc.Notify.DeliveryLog)
+	notifyv1.RegisterNotifyDeadLetterServiceHTTPServer(srv, svc.Notify.DeadLetter)
+	assistantv1.RegisterAssistantServiceHTTPServer(srv, svc.Assistant.Assistant)
 	// AssistantChatService 的 Chat/Confirm 为 SSE 流式，不走生成注册（见 assistant.go）。
-	registerAssistantStream(srv, assistantChat)
-	cmdbv1.RegisterCmdbModelServiceHTTPServer(srv, cmdbModel)
-	cmdbv1.RegisterCmdbCIServiceHTTPServer(srv, cmdbCI)
-	cmdbv1.RegisterCmdbRelationServiceHTTPServer(srv, cmdbRelation)
-	cmdbv1.RegisterCmdbScopeServiceHTTPServer(srv, cmdbScope)
-	cmdbv1.RegisterCmdbSyncServiceHTTPServer(srv, cmdbSync)
-	cmdbv1.RegisterCmdbInsightServiceHTTPServer(srv, cmdbInsight)
-	oncallv1.RegisterOncallGroupServiceHTTPServer(srv, oncallGroup)
-	oncallv1.RegisterOncallScheduleServiceHTTPServer(srv, oncallSchedule)
-	oncallv1.RegisterOncallShareServiceHTTPServer(srv, oncallShare)
-	filev1.RegisterFileServiceHTTPServer(srv, file)
-	workflowv1.RegisterWorkflowDefinitionServiceHTTPServer(srv, wfDefinition)
-	workflowv1.RegisterWorkflowInstanceServiceHTTPServer(srv, wfInstance)
-	workflowv1.RegisterWorkflowTaskServiceHTTPServer(srv, wfTask)
-	workflowv1.RegisterWorkflowConfigServiceHTTPServer(srv, wfConfig)
-	workflowv1.RegisterWorkflowOpenServiceHTTPServer(srv, wfOpen)
-	ticketv1.RegisterTicketCatalogServiceHTTPServer(srv, ticketCatalog)
-	ticketv1.RegisterTicketServiceHTTPServer(srv, ticket)
-	monitorv1.RegisterMonitorDatasourceServiceHTTPServer(srv, monDatasource)
-	monitorv1.RegisterMonitorRuleGroupServiceHTTPServer(srv, monGroup)
-	monitorv1.RegisterMonitorRuleServiceHTTPServer(srv, monRule)
-	monitorv1.RegisterMonitorAlertServiceHTTPServer(srv, monAlert)
-	monitorv1.RegisterMonitorMuteServiceHTTPServer(srv, monMute)
-	monitorv1.RegisterMonitorSubscriptionServiceHTTPServer(srv, monSubscription)
-	monitorv1.RegisterMonitorEscalationServiceHTTPServer(srv, monP2.Escalation)
-	monitorv1.RegisterMonitorInhibitServiceHTTPServer(srv, monP2.Inhibit)
-	monitorv1.RegisterMonitorRecordRuleServiceHTTPServer(srv, monP2.RecordRule)
-	monitorv1.RegisterMonitorAlertViewServiceHTTPServer(srv, monP2.AlertView)
-	monitorv1.RegisterMonitorStatsServiceHTTPServer(srv, monP2.Stats)
-	monitorv1.RegisterMonitorEngineServiceHTTPServer(srv, monP2.Engine)
-	jobv1.RegisterJobCredentialServiceHTTPServer(srv, jobCredential)
-	jobv1.RegisterJobProjectServiceHTTPServer(srv, jobProject)
-	jobv1.RegisterJobTemplateServiceHTTPServer(srv, jobTemplate)
-	jobv1.RegisterJobExecutionServiceHTTPServer(srv, jobExecution)
-	jobv1.RegisterJobRunnerServiceHTTPServer(srv, jobRunner)
-	jobv1.RegisterJobScriptServiceHTTPServer(srv, jobScript)
-	jobv1.RegisterJobPolicyServiceHTTPServer(srv, jobPolicy)
-	jobv1.RegisterJobScheduleServiceHTTPServer(srv, jobSchedule)
-	jobv1.RegisterJobTriggerServiceHTTPServer(srv, jobTrigger)
+	registerAssistantStream(srv, svc.Assistant.Chat)
+	cmdbv1.RegisterCmdbModelServiceHTTPServer(srv, svc.Cmdb.Model)
+	cmdbv1.RegisterCmdbCIServiceHTTPServer(srv, svc.Cmdb.CI)
+	cmdbv1.RegisterCmdbRelationServiceHTTPServer(srv, svc.Cmdb.Relation)
+	cmdbv1.RegisterCmdbScopeServiceHTTPServer(srv, svc.Cmdb.Scope)
+	cmdbv1.RegisterCmdbSyncServiceHTTPServer(srv, svc.Cmdb.Sync)
+	cmdbv1.RegisterCmdbInsightServiceHTTPServer(srv, svc.Cmdb.Insight)
+	oncallv1.RegisterOncallGroupServiceHTTPServer(srv, svc.Oncall.Group)
+	oncallv1.RegisterOncallScheduleServiceHTTPServer(srv, svc.Oncall.Schedule)
+	oncallv1.RegisterOncallShareServiceHTTPServer(srv, svc.Oncall.Share)
+	filev1.RegisterFileServiceHTTPServer(srv, svc.File)
+	workflowv1.RegisterWorkflowDefinitionServiceHTTPServer(srv, svc.Workflow.Definition)
+	workflowv1.RegisterWorkflowInstanceServiceHTTPServer(srv, svc.Workflow.Instance)
+	workflowv1.RegisterWorkflowTaskServiceHTTPServer(srv, svc.Workflow.Task)
+	workflowv1.RegisterWorkflowConfigServiceHTTPServer(srv, svc.Workflow.Config)
+	workflowv1.RegisterWorkflowOpenServiceHTTPServer(srv, svc.Workflow.Open)
+	ticketv1.RegisterTicketCatalogServiceHTTPServer(srv, svc.Ticket.Catalog)
+	ticketv1.RegisterTicketServiceHTTPServer(srv, svc.Ticket.Ticket)
+	monitorv1.RegisterMonitorDatasourceServiceHTTPServer(srv, svc.Monitor.Datasource)
+	monitorv1.RegisterMonitorRuleGroupServiceHTTPServer(srv, svc.Monitor.RuleGroup)
+	monitorv1.RegisterMonitorRuleServiceHTTPServer(srv, svc.Monitor.Rule)
+	monitorv1.RegisterMonitorAlertServiceHTTPServer(srv, svc.Monitor.Alert)
+	monitorv1.RegisterMonitorMuteServiceHTTPServer(srv, svc.Monitor.Mute)
+	monitorv1.RegisterMonitorSubscriptionServiceHTTPServer(srv, svc.Monitor.Subscription)
+	monitorv1.RegisterMonitorEscalationServiceHTTPServer(srv, svc.Monitor.P2.Escalation)
+	monitorv1.RegisterMonitorInhibitServiceHTTPServer(srv, svc.Monitor.P2.Inhibit)
+	monitorv1.RegisterMonitorRecordRuleServiceHTTPServer(srv, svc.Monitor.P2.RecordRule)
+	monitorv1.RegisterMonitorAlertViewServiceHTTPServer(srv, svc.Monitor.P2.AlertView)
+	monitorv1.RegisterMonitorStatsServiceHTTPServer(srv, svc.Monitor.P2.Stats)
+	monitorv1.RegisterMonitorEngineServiceHTTPServer(srv, svc.Monitor.P2.Engine)
+	jobv1.RegisterJobCredentialServiceHTTPServer(srv, svc.Job.Credential)
+	jobv1.RegisterJobProjectServiceHTTPServer(srv, svc.Job.Project)
+	jobv1.RegisterJobTemplateServiceHTTPServer(srv, svc.Job.Template)
+	jobv1.RegisterJobExecutionServiceHTTPServer(srv, svc.Job.Execution)
+	jobv1.RegisterJobRunnerServiceHTTPServer(srv, svc.Job.Runner)
+	jobv1.RegisterJobScriptServiceHTTPServer(srv, svc.Job.Script)
+	jobv1.RegisterJobPolicyServiceHTTPServer(srv, svc.Job.Policy)
+	jobv1.RegisterJobScheduleServiceHTTPServer(srv, svc.Job.Schedule)
+	jobv1.RegisterJobTriggerServiceHTTPServer(srv, svc.Job.Trigger)
 	// 开放触发接口要对原始请求体验签，不走生成注册（见 job.go）。
-	registerJobOpen(srv, jobTrigger)
-	k8sv1.RegisterK8SClusterServiceHTTPServer(srv, k8sCluster)
-	k8sv1.RegisterK8SScopeServiceHTTPServer(srv, k8sScope)
-	k8sv1.RegisterK8SAuditServiceHTTPServer(srv, k8sAudit)
-	k8sv1.RegisterK8SResourceServiceHTTPServer(srv, k8sResource)
-	k8sv1.RegisterK8SWorkloadServiceHTTPServer(srv, k8sWorkload)
-	k8sv1.RegisterK8SHelmRepoServiceHTTPServer(srv, k8sHelmRepo)
-	k8sv1.RegisterK8SHelmReleaseServiceHTTPServer(srv, k8sHelmRelease)
-	k8sv1.RegisterK8SInsightServiceHTTPServer(srv, k8sInsight)
-	k8sv1.RegisterK8SGovernanceServiceHTTPServer(srv, k8sGov)
-	k8sv1.RegisterK8SChangeServiceHTTPServer(srv, k8sChange)
+	registerJobOpen(srv, svc.Job.Trigger)
+	k8sv1.RegisterK8SClusterServiceHTTPServer(srv, svc.K8s.Cluster)
+	k8sv1.RegisterK8SScopeServiceHTTPServer(srv, svc.K8s.Scope)
+	k8sv1.RegisterK8SAuditServiceHTTPServer(srv, svc.K8s.Audit)
+	k8sv1.RegisterK8SResourceServiceHTTPServer(srv, svc.K8s.Resource)
+	k8sv1.RegisterK8SWorkloadServiceHTTPServer(srv, svc.K8s.Workload)
+	k8sv1.RegisterK8SHelmRepoServiceHTTPServer(srv, svc.K8s.HelmRepo)
+	k8sv1.RegisterK8SHelmReleaseServiceHTTPServer(srv, svc.K8s.HelmRelease)
+	k8sv1.RegisterK8SInsightServiceHTTPServer(srv, svc.K8s.Insight)
+	k8sv1.RegisterK8SGovernanceServiceHTTPServer(srv, svc.K8s.Governance)
+	k8sv1.RegisterK8SChangeServiceHTTPServer(srv, svc.K8s.Change)
 	// 集群代理入口（限时 kubeconfig）与容器文件传输不经生成代码绑定，见 k8s_gov.go。
-	registerK8sGovernance(srv, k8sGov, logger)
+	registerK8sGovernance(srv, svc.K8s.Governance, logger)
 	// K8sStreamService（SSE）与 Web 终端（WebSocket）不经生成代码绑定，见 k8s.go。
-	registerK8sStreams(srv, k8sStream, k8sConf.GetAllowedOrigins(), logger)
-	knowledgev1.RegisterKnowledgeSpaceServiceHTTPServer(srv, kbSpace)
-	knowledgev1.RegisterKnowledgeServiceHTTPServer(srv, kbDoc)
-	knowledgev1.RegisterKnowledgeIngestServiceHTTPServer(srv, kbIngest)
-	knowledgev1.RegisterKnowledgeAdminServiceHTTPServer(srv, kbAdmin)
-	incidentv1.RegisterIncidentServiceHTTPServer(srv, incident.Incident)
-	incidentv1.RegisterIncidentConfigServiceHTTPServer(srv, incident.Config)
-	incidentv1.RegisterIncidentProposalServiceHTTPServer(srv, incident.Proposal)
-	incidentv1.RegisterIncidentUpdateServiceHTTPServer(srv, incident.Update)
-	incidentv1.RegisterIncidentPostmortemServiceHTTPServer(srv, incident.Postmortem)
-	incidentv1.RegisterIncidentStatsServiceHTTPServer(srv, incident.Stats)
-	incidentv1.RegisterIncidentOpenServiceHTTPServer(srv, incident.Open)
-	agentv1.RegisterAgentProfileServiceHTTPServer(srv, agent.Profile)
-	agentv1.RegisterAgentTaskServiceHTTPServer(srv, agent.Task)
-	agentv1.RegisterAgentStatsServiceHTTPServer(srv, agent.Stats)
-	pluginv1.RegisterPluginBundleServiceHTTPServer(srv, pluginBundle)
+	registerK8sStreams(srv, svc.K8s.Stream, svc.K8s.Conf.GetAllowedOrigins(), logger)
+	knowledgev1.RegisterKnowledgeSpaceServiceHTTPServer(srv, svc.Knowledge.Space)
+	knowledgev1.RegisterKnowledgeServiceHTTPServer(srv, svc.Knowledge.Document)
+	knowledgev1.RegisterKnowledgeIngestServiceHTTPServer(srv, svc.Knowledge.Ingest)
+	knowledgev1.RegisterKnowledgeAdminServiceHTTPServer(srv, svc.Knowledge.Admin)
+	incidentv1.RegisterIncidentServiceHTTPServer(srv, svc.Incident.Incident)
+	incidentv1.RegisterIncidentConfigServiceHTTPServer(srv, svc.Incident.Config)
+	incidentv1.RegisterIncidentProposalServiceHTTPServer(srv, svc.Incident.Proposal)
+	incidentv1.RegisterIncidentUpdateServiceHTTPServer(srv, svc.Incident.Update)
+	incidentv1.RegisterIncidentPostmortemServiceHTTPServer(srv, svc.Incident.Postmortem)
+	incidentv1.RegisterIncidentStatsServiceHTTPServer(srv, svc.Incident.Stats)
+	incidentv1.RegisterIncidentOpenServiceHTTPServer(srv, svc.Incident.Open)
+	agentv1.RegisterAgentProfileServiceHTTPServer(srv, svc.Agent.Profile)
+	agentv1.RegisterAgentTaskServiceHTTPServer(srv, svc.Agent.Task)
+	agentv1.RegisterAgentStatsServiceHTTPServer(srv, svc.Agent.Stats)
+	pluginv1.RegisterPluginBundleServiceHTTPServer(srv, svc.Plugin)
+	// core 对 AI 数据面开放的内部接口（/internal/v1/plane/*）：只认签名身份头，不经 JWT 与授权中间件（见 service/aiplane）。
+	if svc.AIPlane != nil {
+		svc.AIPlane.Register(srv.Handle)
+	}
 	return srv
 }

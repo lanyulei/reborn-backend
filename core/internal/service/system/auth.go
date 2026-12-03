@@ -150,6 +150,26 @@ func UserIDFromContext(ctx context.Context) (string, error) {
 	return ac.Subject, nil
 }
 
+// UsernameFromContext 当前请求的登录名（claims 里的展示字段；没有 claims 返回空）。
+func UsernameFromContext(ctx context.Context) string {
+	if claims, ok := jwtx.FromContext(ctx); ok {
+		if ac, ok := claims.(*biz.AccessClaims); ok {
+			return ac.Username
+		}
+	}
+	return ""
+}
+
+// DelegationFromContext 当前请求是否以委托令牌（AI 数据面回环）发起，以及所属会话 ID。
+func DelegationFromContext(ctx context.Context) (conversationID string, delegated bool) {
+	if claims, ok := jwtx.FromContext(ctx); ok {
+		if ac, ok := claims.(*biz.AccessClaims); ok && ac.Delegated() {
+			return ac.ConversationID, true
+		}
+	}
+	return "", false
+}
+
 // ClientIP 导出 clientIP 供其它域的匿名接口按来源限速（判定口径见 clientIP）。
 func ClientIP(ctx context.Context) string { return clientIP(ctx) }
 
@@ -157,7 +177,7 @@ func ClientIP(ctx context.Context) string { return clientIP(ctx) }
 const maxUserAgentBytes = 255
 
 // clientIP 从传输上下文提取客户端 IP（登录审计与登录失败限速的来源键），判定口径见 clientip 包：
-// 配置了可信代理清单（KRATOS_TRUSTED_PROXIES）时从 X-Forwarded-For 里取最外层可信代理看到的对端，
+// 配置了可信代理清单（REBORN_TRUSTED_PROXIES）时从 X-Forwarded-For 里取最外层可信代理看到的对端，
 // 否则只在对端是回环 / 内网地址时取最右一段。非 HTTP 传输取不到返回空串（DO 约定：空串 = 未取到，
 // 落库为 NULL）。取值都经解析并规范化：任意串直达 ip varchar(45) 会让尽力而为的登录审计行静默丢失。
 func clientIP(ctx context.Context) string {

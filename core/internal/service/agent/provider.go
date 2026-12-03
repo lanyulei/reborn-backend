@@ -1,16 +1,15 @@
-// Package service 实现运维 Agent 域的 proto 服务接口：参数编排、模型转换与错误透传，业务规则全部在 biz。
+// Package service 实现运维 Agent 域的 proto 服务接口（core 侧）：全部一元接口在 core 完成鉴权 / 授权 / 校验后由
+// AI 网关域转给 AI 数据面执行（Profile、任务、运行、统计的业务与数据都在数据面）。
 package service
 
 import (
 	"context"
-	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/agent/v1"
-	biz "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
-	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
+	biz "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
+	aiplaneservice "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 
 	"github.com/google/wire"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // ProviderSet is 运维 Agent 域 service providers。
@@ -26,113 +25,105 @@ type Services struct {
 	Stats   *StatsService
 }
 
-func userID(ctx context.Context) (string, error) { return systemservice.UserIDFromContext(ctx) }
-
-func protoTime(t *time.Time) *timestamppb.Timestamp {
-	if t == nil || t.IsZero() {
-		return nil
-	}
-	return timestamppb.New(*t)
+// NewServices 由网关用例构造全部服务（测试与手工装配用；生产装配经 wire.Struct）。
+func NewServices(uc *biz.PlaneUsecase) Services {
+	return Services{Profile: NewProfileService(uc), Task: NewTaskService(uc), Stats: NewStatsService(uc)}
 }
 
-func optTime(ts *timestamppb.Timestamp) time.Time {
-	if ts == nil {
-		return time.Time{}
-	}
-	return ts.AsTime()
+// ProfileService 实现 AgentProfileServiceHTTPServer（转发）。
+type ProfileService struct{ uc *biz.PlaneUsecase }
+
+// NewProfileService new a ProfileService.
+func NewProfileService(uc *biz.PlaneUsecase) *ProfileService { return &ProfileService{uc: uc} }
+
+// ListProfiles implements proto AgentProfileService/ListProfiles.
+func (s *ProfileService) ListProfiles(ctx context.Context, req *v1.ListProfilesRequest) (*v1.ListProfilesResponse, error) {
+	return aiplaneservice.Forward[*v1.ListProfilesRequest, *v1.ListProfilesResponse](ctx, s.uc, v1.OperationAgentProfileServiceListProfiles, req)
 }
 
-func named(id, name string) *v1.AgentNamedRef {
-	if id == "" {
-		return nil
-	}
-	return &v1.AgentNamedRef{Id: id, Name: name, Missing: name == ""}
+// GetProfile implements proto AgentProfileService/GetProfile.
+func (s *ProfileService) GetProfile(ctx context.Context, req *v1.GetProfileRequest) (*v1.GetProfileResponse, error) {
+	return aiplaneservice.Forward[*v1.GetProfileRequest, *v1.GetProfileResponse](ctx, s.uc, v1.OperationAgentProfileServiceGetProfile, req)
 }
 
-func toProtoSpec(s *biz.ProfileSpec) *v1.ProfileSpec {
-	out := &v1.ProfileSpec{
-		Name: s.Name, Description: s.Description, Kind: s.Kind, AgentUserId: s.AgentUserID, Priority: s.Priority, Enabled: s.Enabled,
-		Severities: s.Severities, BusinessIds: s.BusinessIDs, HourlyLimit: s.HourlyLimit, KnowledgeSpaceId: s.KnowledgeSpaceID,
-		Budget: &v1.BudgetSpec{MaxSteps: s.Budget.MaxSteps, TimeoutS: s.Budget.TimeoutS, PromptTokens: s.Budget.PromptTokens, CompletionTokens: s.Budget.CompletionTokens},
-		Auto:   &v1.AutoSpec{Enabled: s.Auto.Enabled, MinConfidence: s.Auto.MinConfidence, RequireMetricEvidence: s.Auto.RequireMetricEvidence, MaxTargets: s.Auto.MaxTargets, Envs: s.Auto.Envs},
-	}
-	for _, st := range s.Stages {
-		out.Stages = append(out.Stages, &v1.StageSpec{Key: st.Key, MaxSteps: st.MaxSteps, Tools: st.Tools})
-	}
-	return out
+// CreateProfile implements proto AgentProfileService/CreateProfile.
+func (s *ProfileService) CreateProfile(ctx context.Context, req *v1.CreateProfileRequest) (*v1.CreateProfileResponse, error) {
+	return aiplaneservice.Forward[*v1.CreateProfileRequest, *v1.CreateProfileResponse](ctx, s.uc, v1.OperationAgentProfileServiceCreateProfile, req)
 }
 
-func toSpec(in *v1.ProfileSpec) biz.ProfileSpec {
-	s := biz.ProfileSpec{
-		Name: in.GetName(), Description: in.GetDescription(), Kind: in.GetKind(), AgentUserID: in.GetAgentUserId(), Priority: in.GetPriority(), Enabled: in.GetEnabled(),
-		Severities: in.GetSeverities(), BusinessIDs: in.GetBusinessIds(), HourlyLimit: in.GetHourlyLimit(), KnowledgeSpaceID: in.GetKnowledgeSpaceId(),
-	}
-	if b := in.GetBudget(); b != nil {
-		s.Budget = biz.BudgetSpec{MaxSteps: b.GetMaxSteps(), TimeoutS: b.GetTimeoutS(), PromptTokens: b.GetPromptTokens(), CompletionTokens: b.GetCompletionTokens()}
-	}
-	if a := in.GetAuto(); a != nil {
-		s.Auto = biz.AutoSpec{Enabled: a.GetEnabled(), MinConfidence: a.GetMinConfidence(), RequireMetricEvidence: a.GetRequireMetricEvidence(), MaxTargets: a.GetMaxTargets(), Envs: a.GetEnvs()}
-	}
-	for _, st := range in.GetStages() {
-		s.Stages = append(s.Stages, biz.StageSpec{Key: st.GetKey(), MaxSteps: st.GetMaxSteps(), Tools: st.GetTools()})
-	}
-	return s
+// UpdateProfile implements proto AgentProfileService/UpdateProfile.
+func (s *ProfileService) UpdateProfile(ctx context.Context, req *v1.UpdateProfileRequest) (*v1.UpdateProfileResponse, error) {
+	return aiplaneservice.Forward[*v1.UpdateProfileRequest, *v1.UpdateProfileResponse](ctx, s.uc, v1.OperationAgentProfileServiceUpdateProfile, req)
 }
 
-func toProtoProfile(v *biz.ProfileView) *v1.Profile {
-	p := v.Profile
-	out := &v1.Profile{
-		Id: p.ID, Spec: toProtoSpec(&p.Spec), BreakerOpen: p.BreakerOpen, BreakerReason: p.BreakerReason, Version: p.Version,
-		CreateTime: timestamppb.New(p.CreateTime), UpdateTime: timestamppb.New(p.UpdateTime), UpdateUser: named(p.UpdateUser, v.UpdateUserName),
-	}
-	out.AgentUser = &v1.AgentNamedRef{Id: p.Spec.AgentUserID, Name: v.AgentUserName, Missing: v.AgentUserGone}
-	return out
+// DeleteProfile implements proto AgentProfileService/DeleteProfile.
+func (s *ProfileService) DeleteProfile(ctx context.Context, req *v1.DeleteProfileRequest) (*v1.DeleteProfileResponse, error) {
+	return aiplaneservice.Forward[*v1.DeleteProfileRequest, *v1.DeleteProfileResponse](ctx, s.uc, v1.OperationAgentProfileServiceDeleteProfile, req)
 }
 
-func toProtoTask(v *biz.TaskView) *v1.Task {
-	t := v.Task
-	return &v1.Task{
-		Id: t.ID, Profile: named(t.ProfileID, v.ProfileName), Kind: t.Kind, Source: t.Source, DryRun: t.DryRun,
-		Incident: &v1.AgentNamedRef{Id: t.IncidentID, Name: t.IncidentNumber}, IncidentTitle: t.IncidentTitle, Severity: t.Severity, Status: t.Status,
-		Attempts: t.Attempts, Reason: t.Result, RunId: t.RunID, Requester: named(t.RequesterID, v.RequesterName), Input: t.Input,
-		QueuedTime: timestamppb.New(t.QueuedTime), StartTime: protoTime(t.StartTime), EndTime: protoTime(t.EndTime), NextTime: queuedNext(t), UpdateTime: timestamppb.New(t.UpdateTime),
-	}
+// TestProfile implements proto AgentProfileService/TestProfile.
+func (s *ProfileService) TestProfile(ctx context.Context, req *v1.TestProfileRequest) (*v1.TestProfileResponse, error) {
+	return aiplaneservice.Forward[*v1.TestProfileRequest, *v1.TestProfileResponse](ctx, s.uc, v1.OperationAgentProfileServiceTestProfile, req)
 }
 
-// queuedNext 排队中的任务才返回下次执行时间。
-func queuedNext(t *biz.Task) *timestamppb.Timestamp {
-	if t.Status != biz.TaskQueued {
-		return nil
-	}
-	return timestamppb.New(t.NextTime)
+// ListProfileHistory implements proto AgentProfileService/ListProfileHistory.
+func (s *ProfileService) ListProfileHistory(ctx context.Context, req *v1.ListProfileHistoryRequest) (*v1.ListProfileHistoryResponse, error) {
+	return aiplaneservice.Forward[*v1.ListProfileHistoryRequest, *v1.ListProfileHistoryResponse](ctx, s.uc, v1.OperationAgentProfileServiceListProfileHistory, req)
 }
 
-func toProtoRun(v *biz.RunView) *v1.Run {
-	r := v.Run
-	out := &v1.Run{
-		Id: r.ID, TaskId: r.TaskID, Profile: named(r.ProfileID, v.ProfileName), Incident: &v1.AgentNamedRef{Id: r.IncidentID, Name: v.IncidentNumber},
-		AgentUser: named(r.AgentUserID, v.AgentUserName), ConversationId: r.ConversationID, Status: r.Status, DryRun: r.DryRun,
-		PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens, TokensEstimated: r.TokensEstimated, FindingEventId: r.FindingEventID, EndReason: r.EndReason,
-		Feedback: r.Feedback, FeedbackUser: named(r.FeedbackUser, v.FeedbackUserName), FeedbackNote: r.FeedbackNote, FeedbackTime: protoTime(r.FeedbackTime),
-		StartTime: timestamppb.New(r.StartTime), EndTime: protoTime(r.EndTime), CanRate: v.CanRate,
-	}
-	for _, st := range r.Stages {
-		out.Stages = append(out.Stages, &v1.RunStage{
-			Key: st.Key, Status: st.Status, Steps: st.Steps, PromptTokens: st.PromptTokens, CompletionTokens: st.CompletionTokens,
-			DurationMs: st.DurationMS, Summary: st.Summary, EndReason: st.EndReason, LastMessageId: st.LastMessageID,
-		})
-	}
-	if f := r.Finding; f != nil {
-		out.Finding = &v1.RunFinding{Title: f.Title, Conclusion: f.Conclusion, Confidence: f.Confidence, Evidence: f.Evidence, NextStep: f.NextStep}
-	}
-	for _, p := range r.Proposals {
-		out.Proposals = append(out.Proposals, &v1.AgentNamedRef{Id: p.ID, Name: p.Name})
-	}
-	for _, d := range r.Denied {
-		out.Denied = append(out.Denied, &v1.DeniedCall{Tool: d.Tool, Reason: d.Reason, Message: d.Message})
-	}
-	for _, c := range r.Captured {
-		out.Captured = append(out.Captured, &v1.CapturedCall{Tool: c.Tool, Input: c.Input})
-	}
-	return out
+// ListProfileTools implements proto AgentProfileService/ListProfileTools.
+func (s *ProfileService) ListProfileTools(ctx context.Context, req *v1.ListProfileToolsRequest) (*v1.ListProfileToolsResponse, error) {
+	return aiplaneservice.Forward[*v1.ListProfileToolsRequest, *v1.ListProfileToolsResponse](ctx, s.uc, v1.OperationAgentProfileServiceListProfileTools, req)
+}
+
+// TaskService 实现 AgentTaskServiceHTTPServer（转发）。
+type TaskService struct{ uc *biz.PlaneUsecase }
+
+// NewTaskService new a TaskService.
+func NewTaskService(uc *biz.PlaneUsecase) *TaskService { return &TaskService{uc: uc} }
+
+// ListTasks implements proto AgentTaskService/ListTasks.
+func (s *TaskService) ListTasks(ctx context.Context, req *v1.ListTasksRequest) (*v1.ListTasksResponse, error) {
+	return aiplaneservice.Forward[*v1.ListTasksRequest, *v1.ListTasksResponse](ctx, s.uc, v1.OperationAgentTaskServiceListTasks, req)
+}
+
+// GetTask implements proto AgentTaskService/GetTask.
+func (s *TaskService) GetTask(ctx context.Context, req *v1.GetTaskRequest) (*v1.GetTaskResponse, error) {
+	return aiplaneservice.Forward[*v1.GetTaskRequest, *v1.GetTaskResponse](ctx, s.uc, v1.OperationAgentTaskServiceGetTask, req)
+}
+
+// RunForIncident implements proto AgentTaskService/RunForIncident.
+func (s *TaskService) RunForIncident(ctx context.Context, req *v1.RunForIncidentRequest) (*v1.RunForIncidentResponse, error) {
+	return aiplaneservice.Forward[*v1.RunForIncidentRequest, *v1.RunForIncidentResponse](ctx, s.uc, v1.OperationAgentTaskServiceRunForIncident, req)
+}
+
+// CancelTask implements proto AgentTaskService/CancelTask.
+func (s *TaskService) CancelTask(ctx context.Context, req *v1.CancelTaskRequest) (*v1.CancelTaskResponse, error) {
+	return aiplaneservice.Forward[*v1.CancelTaskRequest, *v1.CancelTaskResponse](ctx, s.uc, v1.OperationAgentTaskServiceCancelTask, req)
+}
+
+// GetRun implements proto AgentTaskService/GetRun.
+func (s *TaskService) GetRun(ctx context.Context, req *v1.GetRunRequest) (*v1.GetRunResponse, error) {
+	return aiplaneservice.Forward[*v1.GetRunRequest, *v1.GetRunResponse](ctx, s.uc, v1.OperationAgentTaskServiceGetRun, req)
+}
+
+// ListIncidentRuns implements proto AgentTaskService/ListIncidentRuns.
+func (s *TaskService) ListIncidentRuns(ctx context.Context, req *v1.ListIncidentRunsRequest) (*v1.ListIncidentRunsResponse, error) {
+	return aiplaneservice.Forward[*v1.ListIncidentRunsRequest, *v1.ListIncidentRunsResponse](ctx, s.uc, v1.OperationAgentTaskServiceListIncidentRuns, req)
+}
+
+// RateRun implements proto AgentTaskService/RateRun.
+func (s *TaskService) RateRun(ctx context.Context, req *v1.RateRunRequest) (*v1.RateRunResponse, error) {
+	return aiplaneservice.Forward[*v1.RateRunRequest, *v1.RateRunResponse](ctx, s.uc, v1.OperationAgentTaskServiceRateRun, req)
+}
+
+// StatsService 实现 AgentStatsServiceHTTPServer（转发）。
+type StatsService struct{ uc *biz.PlaneUsecase }
+
+// NewStatsService new a StatsService.
+func NewStatsService(uc *biz.PlaneUsecase) *StatsService { return &StatsService{uc: uc} }
+
+// GetAgentOverview implements proto AgentStatsService/GetAgentOverview.
+func (s *StatsService) GetAgentOverview(ctx context.Context, req *v1.GetAgentOverviewRequest) (*v1.GetAgentOverviewResponse, error) {
+	return aiplaneservice.Forward[*v1.GetAgentOverviewRequest, *v1.GetAgentOverviewResponse](ctx, s.uc, v1.OperationAgentStatsServiceGetAgentOverview, req)
 }

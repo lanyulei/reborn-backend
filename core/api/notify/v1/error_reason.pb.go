@@ -37,7 +37,7 @@ const (
 	// NOTIFY_CHANNEL_CONFIG_INVALID 渠道配置不合法（type 与 config 结构不匹配、
 	// 该类型必需的 secret 缺失），映射 HTTP 400。
 	ErrorReason_NOTIFY_CHANNEL_CONFIG_INVALID ErrorReason = 3
-	// NOTIFY_SECRET_UNAVAILABLE 渠道凭据加密主密钥未配置（KRATOS_NOTIFY_MASTER_KEY），
+	// NOTIFY_SECRET_UNAVAILABLE 渠道凭据加密主密钥未配置（REBORN_NOTIFY_MASTER_KEY），
 	// 无法安全落库带 secret 的渠道，映射 HTTP 500。
 	ErrorReason_NOTIFY_SECRET_UNAVAILABLE ErrorReason = 4
 	// NOTIFY_TEMPLATE_NOT_FOUND 目标模板不存在，映射 HTTP 404。

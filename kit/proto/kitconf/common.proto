@@ -16,7 +16,7 @@ message HTTP {
 
 // Database PostgreSQL 连接（全部服务同库）。
 message Database {
-  // source DSN；由环境变量 KRATOS_DATA_DATABASE_SOURCE 注入。
+  // source DSN；由环境变量 REBORN_DATA_DATABASE_SOURCE 注入。
   string source = 1;
   int32 max_conns = 2;
   int32 min_conns = 3;
@@ -25,7 +25,7 @@ message Database {
 
 // Master 凭据加密主密钥（全部服务必须相同）。
 message Master {
-  // key 由环境变量 KRATOS_NOTIFY_MASTER_KEY 注入。
+  // key 由环境变量 REBORN_NOTIFY_MASTER_KEY 注入。
   string key = 1;
 }
 

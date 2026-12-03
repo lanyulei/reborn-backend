@@ -310,7 +310,7 @@ Go `text/template`，前置注入 `$labels` / `$value`，兼容 `{{ $labels.inst
 | 键 | 缺省 | 说明 |
 |---|---|---|
 | `server.http.addr` | `0.0.0.0:8040` | |
-| `data.database.source` | — | 必填，`KRATOS_DATA_DATABASE_SOURCE` |
+| `data.database.source` | — | 必填，`REBORN_DATA_DATABASE_SOURCE` |
 | `data.database.max_conns` | 16 | 须大于 `evaluator.concurrency + 3` |
 | `engine.roles` | 全部 | `planner` / `evaluator`；`SERVER_ROLES` 优先 |
 | `engine.planner.materialize_interval` | 5s | |
@@ -335,7 +335,7 @@ Go `text/template`，前置注入 `$labels` / `$value`，兼容 `{{ $labels.inst
 | `engine.maintenance.partitions_ahead` | 2 | 预建未来分区天数 |
 | `engine.maintenance.eval_record_retention` | 7d | |
 | `engine.maintenance.alert_retention` | 180d | 显式 `0s` = 不删除。也是时间线 / 事件动作 / 事件指令 / 升级进度（随告警）与自监控事件的保留期 |
-| `notify.master.key` | 空 | `KRATOS_NOTIFY_MASTER_KEY`，与 core 同一主密钥，用于解密数据源的 Basic 密码 / Bearer 令牌 |
+| `notify.master.key` | 空 | `REBORN_NOTIFY_MASTER_KEY`，与 core 同一主密钥，用于解密数据源的 Basic 密码 / Bearer 令牌 |
 
 主密钥未配置（或与 core 不一致）时进程照常启动：需要凭据的数据源每轮记为查询错误
 （`datasource credential unavailable: master key missing or mismatched`）、探活记为异常，其余数据源不受影响。
@@ -363,9 +363,9 @@ Prometheus 错误结构（`"status":"error"`）时取其中的 `errorType` / `er
 ```bash
 # 1. 数据库迁移到 0076 及以后（在 backend/core：go run ./cmd/migrate -conf configs up），并先发布 core
 # 2. DSN 与 core 相同（本地写在 backend/.env，make run 自动读取；模板见 backend/.env.example）
-export KRATOS_DATA_DATABASE_SOURCE='<DSN>'
+export REBORN_DATA_DATABASE_SOURCE='<DSN>'
 # 3. 可选：数据源带凭据时
-export KRATOS_NOTIFY_MASTER_KEY=<与 core 相同的主密钥>
+export REBORN_NOTIFY_MASTER_KEY=<与 core 相同的主密钥>
 # 4. 运行（在 backend/monitor）
 make run                                   # kratos run
 go run ./cmd/monitor -conf configs         # 或直接运行

@@ -393,6 +393,15 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
     每服务一张发件箱表（core 的按命名护栏叫 `system_event_outbox`）、一条 relay；消费处理器在业务事务里先过 `Consume` 门闩再写业务，重复投递按成功返回；不可能成功的
     返回 `ErrDrop` 进死信；有先后关系的主题订阅时 `Ordered: true`；消费者随所属域的循环分组登记（`SERVER_LOOPS`）；
     命令类工作队列（要租约 / 围栏 / 按条件领取）不上总线。每个服务一个 NATS 用户，发布权限限定自己的主题前缀。
+    每个发布服务都要有一条 `HousekeepOutbox` 循环（接没接总线都跑：待发布超过 7 天放弃并告警、落定超过 7 天删除），
+    发件箱的待发布数进积压指标。
+  - 环境变量前缀是项目名 `REBORN_`（`kit/bootstrap.EnvPrefix`），不是框架名；旧前缀 `KRATOS_` 只在过渡期被读取（新名优先、
+  启动 WARN），新代码、文档、脚本一律用新名。项目级的命名（流名、主题、请求头、指标 meter、进程名）也都用 `reborn`。
+- `kit/txrun`（biz 可用）：事务句柄的窄视图与 `Manager`，各服务的 data 层以 pgx 适配；core 的 `internal/pkg/txrun` 是它的别名。
+  - `kit/planeid`（server / service / data）：core 与各数据面之间的签名身份头（用户身份或服务身份，60 秒有效，每请求现签）；
+    `k8scontract` 的身份校验已改为经它实现。新的数据面不要再写一份签名 / 校验。
+  - `kit/aicontract`（两端引用）：core ↔ AI 数据面的路由、信封、错误体、工具目录与内部接口的请求 / 响应结构。
+    助手 / 智能体接口的消息类型沿用 core 的 `api/assistant/v1`、`api/agent/v1`（ai 模块只引用 core 的 api 包，depguard 禁止其 internal）。
 
 ### 13.7 停机与落账
 
@@ -472,7 +481,7 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 - 单个手写源文件不超过 1200 行（生成的 .pb.go / wire_gen 不算）。超过的按功能块拆到同包的别的文件（纯移动，
   不改逻辑），不要调高上限。
 - `internal/biz/<域>` 之间不得互相 import；只有 `notify`、`file` 这两个基础设施性质的域可以被任何域直接依赖，
-  既有的 `agent → assistant`、`ticket → workflow` 在白名单里（只减不增）。新的跨域需求走顶层 `internal/biz`
+  既有的 `aiplane → system`、`ticket → workflow` 在白名单里（只减不增）。新的跨域需求走顶层 `internal/biz`
   （组合根）的窄接口 + 适配器。
 - 组合根的适配器按「消费域_adapters_提供域.go」分文件（如 `incident_adapters_cmdb.go`）；适配器只做类型与
   签名的对接，不写业务规则。提供方用例能直接满足窄接口时用 `wire.Bind`，不写适配器。
@@ -492,7 +501,10 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
   `kit/throttle`。评审清单第 17 条的四个复发模式，用这些构件就是答案。
 - 新的跨服务链路一律上事件总线（`kit/eventbus`）：主题与载荷先定在 `kit/eventbus/events`，发布方在业务事务里写
   发件箱，消费者在 `worker/<域>.go` 里随分组登记并在业务事务里过门闩。不要再新建「对方轮询的表」。
-- AI 域（`biz/agent`、`biz/assistant`）的对抗性回归在 `adversarial_test.go`：模型读到的文字里夹带指令时，
+- 面向用户的接口只在 core：新的重活（模型、集群、作业执行）做成数据面服务，core 保留 proto、路由、鉴权、授权、校验、
+  限流，service 层只做转发（样板 `biz/aiplane` + `service/aiplane.Forward`，身份头 `kit/planeid`，流式用 `relaySSE`）。
+  数据面主动调 core 只有两类：以委托 / 机器令牌回环公开接口，带身份头调 `/internal/v1/plane/*`。用户的访问令牌不出 core。
+- AI 域（`backend/ai` 的 `biz/agent`、`biz/assistant`）的对抗性回归在 `adversarial_test.go`：模型读到的文字里夹带指令时，
   故障域工具的 id 恒为当前故障、写工具只认结构化来源里的对象、注入的放行 / 自动执行 / 发布参数被剥掉、范围外的
   写工具一律拒绝、交互式写工具没有确认不执行、目录外工具不执行、403 如实记为无权限、工具输出只是数据。
   改提示词、工具目录或裁决规则时这些用例必须过；新加一类工具先补对应的注入场景。

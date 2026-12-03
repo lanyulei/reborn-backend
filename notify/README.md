@@ -71,7 +71,7 @@ NATS JetStream 为可切换骨干（`pipeline.backbone: nats`，见「NATS 骨�
 - **流/消费者**：`<prefix>_EVENTS`（`notify.event.>`）与 `<prefix>_DISPATCHES`（`notify.dispatch.>`），WorkQueue、文件存储、
   `replicas` 配置（生产 3）、保留 7 天；durable pull 消费者 `router` / `sender`（AckWait=`ack_wait`，MaxDeliver=`max_deliver`）。
   启动时 CreateOrUpdate 幂等。`/healthz` 追加 NATS 连接与流探测。
-- **切换**：改 `backbone: nats` + `nats.url`（token 走 `KRATOS_NATS_TOKEN`）滚动重启即可；切回 pg 时未消费消息无害
+- **切换**：改 `backbone: nats` + `nats.url`（token 走 `REBORN_NATS_TOKEN`）滚动重启即可；切回 pg 时未消费消息无害
   （pg 路径不看 publish_state，直接按 PG 行流转）。集成测试用内嵌 nats-server（`-tags=integration`）。
 
 ## 快速开始
@@ -80,7 +80,7 @@ NATS JetStream 为可切换骨干（`pipeline.backbone: nats`，见「NATS 骨�
 # 1. 数据库：在 core 仓库应用全部迁移（含 0021 管道表 + 角色矩阵）
 cd ../core && for f in migrations/*.up.sql; do psql -h 127.0.0.1 -U postgres -d reborn -f "$f"; done
 # 2. 主密钥与 core 相同（渠道 secret 解密）
-export KRATOS_NOTIFY_MASTER_KEY=...
+export REBORN_NOTIFY_MASTER_KEY=...
 # 3. 运行
 cd ../notify && make init && make gen && SERVER_ROLES=api,router,sender,dlqworker,maintenance go run ./cmd/notify -conf ./configs
 # 4. 自检

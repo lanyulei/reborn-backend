@@ -23,4 +23,6 @@ enum ErrorReason {
   ASSISTANT_CONFIRMATION_NOT_PENDING = 4 [(errors.code) = 409];
   // ASSISTANT_LLM_UNAVAILABLE 模型服务不可用或返回错误，映射 HTTP 503。
   ASSISTANT_LLM_UNAVAILABLE = 5 [(errors.code) = 503];
+  // AI_PLANE_UNAVAILABLE AI 数据面未部署（ai.addr 为空）或不可达，映射 HTTP 503；前端据此提示「服务未部署」。
+  AI_PLANE_UNAVAILABLE = 6 [(errors.code) = 503];
 }

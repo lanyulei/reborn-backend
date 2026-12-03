@@ -113,7 +113,7 @@ message Pipeline {
   message Nats {
     // url 连接地址，缺省 nats://127.0.0.1:4222。
     string url = 1;
-    // token 连接令牌（yaml 用 ${KRATOS_NATS_TOKEN} 占位，不落文件）。
+    // token 连接令牌（yaml 用 ${REBORN_NATS_TOKEN} 占位，不落文件）。
     string token = 2;
     // stream_prefix 流名前缀（<prefix>_EVENTS / <prefix>_DISPATCHES），缺省 NOTIFY。
     string stream_prefix = 3;

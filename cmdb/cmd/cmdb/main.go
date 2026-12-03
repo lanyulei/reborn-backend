@@ -53,7 +53,7 @@ func main() {
 	logger := httpx.NewLogger(httpx.JSONHandler(os.Stdout), id, Name, Version)
 	log.SetDefault(logger)
 
-	// 配置：kit 内嵌的共享基线 → 本服务 configs → KRATOS_ 环境变量（后者覆盖前者）。
+	// 配置：kit 内嵌的共享基线 → 本服务 configs → REBORN_ 环境变量（后者覆盖前者）。
 	var bc conf.Bootstrap
 	if err := bootstrap.Load(flagconf, &bc); err != nil {
 		panic(err)

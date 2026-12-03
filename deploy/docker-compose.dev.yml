@@ -1,0 +1,43 @@
+# 本地开发的基础设施：PostgreSQL（带 pgvector）+ NATS JetStream。各 Go 服务在宿主机上用 go run 起（见 ../Makefile）。
+#   make dev-up        # 起 PG + NATS，等就绪，跑迁移
+#   make dev-run       # 前台起全部服务（或 SERVICES="core ai" make dev-run）
+#   make dev-down      # 停掉并保留数据；make dev-clean 连数据一起删
+# 口令与端口可用环境变量覆盖（DEV_PG_PASSWORD / DEV_PG_PORT / DEV_NATS_PORT）；默认值与 ../.env.example 一致。
+name: reborn-dev
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DEV_PG_PASSWORD:-postgres}
+      POSTGRES_DB: reborn
+      TZ: Asia/Shanghai
+    command: ["postgres", "-c", "max_connections=300", "-c", "shared_buffers=256MB"]
+    ports:
+      - "${DEV_PG_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # 开发库之外再建一个集成测试库（库名须含 test，与 kit/dbx/dbtest 的护栏一致）。
+      - ./postgres/init-test-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d reborn"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  nats:
+    image: nats:2.11-alpine
+    command: ["-c", "/etc/nats/nats.conf"]
+    ports:
+      - "${DEV_NATS_PORT:-4222}:4222"
+      - "${DEV_NATS_HTTP_PORT:-8222}:8222"
+    volumes:
+      - ./nats/nats.dev.conf:/etc/nats/nats.conf:ro
+      - natsdata:/data/jetstream
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8222/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  pgdata:
+  natsdata:

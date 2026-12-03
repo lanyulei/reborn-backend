@@ -10,9 +10,6 @@ import (
 	"testing"
 	"time"
 
-	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
-	incidentservice "github.com/lanyulei/reborn/backend/core/internal/service/incident"
-
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
@@ -43,53 +40,10 @@ func newTestHTTPServerWithStore(t *testing.T) (*httptest.Server, *biz.TokenSigne
 func newTestHTTPServerWithServices(t *testing.T) (*httptest.Server, testServices) {
 	t.Helper()
 	svc := newTestServices(t)
-	srv := NewHTTPServer(
-		&conf.Server{Http: &kitconf.HTTP{}},
-		testLogger(),
-		svc.user,
-		svc.role,
-		svc.dept,
-		svc.auth,
-		svc.syscfg,
-		svc.loginLog,
-		svc.notify,
-		svc.template,
-		svc.route,
-		svc.silence,
-		svc.subscription,
-		svc.producer,
-		svc.event,
-		svc.dispatch,
-		svc.deliveryLog,
-		svc.deadLetter,
-		svc.assistant,
-		svc.assistantChat,
-		svc.cmdbModel,
-		svc.cmdbCI,
-		svc.cmdbRelation,
-		svc.cmdbScope,
-		svc.cmdbSync,
-		svc.cmdbInsight,
-		nil, nil, nil, // 值班域服务：需要 PostgreSQL，由 data 集成测试覆盖
-		svc.file,
-		nil, nil, nil, nil, nil, // 流程引擎域服务：执行状态存取需要 PostgreSQL，由 data 集成测试覆盖
-		nil, nil, // 工单域服务：依赖流程引擎，同样由 data 集成测试覆盖
-		svc.monitor.datasource, svc.monitor.group, svc.monitor.rule, svc.monitor.alert, svc.monitor.mute, svc.monitor.subscription,
-		svc.monitor.p2,
-		svc.job.credential, svc.job.project, svc.job.template, svc.job.execution, svc.job.runner,
-		svc.job.script, svc.job.policy, nil, nil, // 定时作业 / 触发器：触发队列与去重依赖 PostgreSQL，由 data 集成测试覆盖
-		svc.k8s.cluster, svc.k8s.scope, svc.k8s.audit, svc.k8s.resource, svc.k8s.workload, svc.k8s.stream, nil, nil, svc.k8s.insight, nil, nil, svc.k8s.conf,
-		nil, nil, nil, nil, // 知识库：检索与索引依赖 PostgreSQL（tsvector / pgvector），由 data 集成测试覆盖
-		incidentservice.Services{}, // 故障管理：数据依赖 PostgreSQL，由 data 集成测试覆盖
-		agentservice.Services{},    // 运维 Agent：同上
-		svc.pluginBundle,
-		svc.signer,
-		svc.authz,
-		AllRoles(), nil, nil, // 全部角色；探活不接数据库、不带指标
-	)
+	srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, testLogger(), svc.services(), svc.signer, svc.authz,
+		AllRoles(), nil, nil) // 全部角色；探活不接数据库、不带指标
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	svc.loopback.SetURL(ts.URL)
 	return ts, svc
 }
 

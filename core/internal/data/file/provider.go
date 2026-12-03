@@ -45,7 +45,7 @@ func NewStores(c *conf.Data, d *basedata.Data) (biz.Stores, error) {
 			PathStyle: s3.GetPathStyle(), Prefix: s3.GetPrefix(),
 		}, biz.MaxFileSize)
 		if err != nil {
-			return biz.Stores{}, fmt.Errorf("upload.s3 (set KRATOS_DATA_UPLOAD_S3_ACCESS_KEY / _SECRET_KEY): %w", err)
+			return biz.Stores{}, fmt.Errorf("upload.s3 (set REBORN_DATA_UPLOAD_S3_ACCESS_KEY / _SECRET_KEY): %w", err)
 		}
 		drivers[DriverS3] = store
 	}

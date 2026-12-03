@@ -22,12 +22,12 @@ func TestGroups(t *testing.T) {
 	if err != nil || !slices.Equal(g.List(), GroupNames) {
 		t.Fatalf("NewGroups(empty) = %v, %v; want every group", g.List(), err)
 	}
-	g, err = NewGroups(&conf.Server{Loops: []string{"Agent", " knowledge "}}, logger)
-	if err != nil || !slices.Equal(g.List(), []string{GroupKnowledge, GroupAgent}) {
+	g, err = NewGroups(&conf.Server{Loops: []string{"AI", " knowledge "}}, logger)
+	if err != nil || !slices.Equal(g.List(), []string{GroupKnowledge, GroupAI}) {
 		t.Fatalf("NewGroups(conf) = %v, %v", g.List(), err)
 	}
 	t.Setenv(LoopsEnv, "monitor")
-	if g, err = NewGroups(&conf.Server{Loops: []string{"agent"}}, logger); err != nil || !slices.Equal(g.List(), []string{GroupMonitor}) {
+	if g, err = NewGroups(&conf.Server{Loops: []string{"ai"}}, logger); err != nil || !slices.Equal(g.List(), []string{GroupMonitor}) {
 		t.Fatalf("NewGroups(env over conf) = %v, %v", g.List(), err)
 	}
 	t.Setenv(LoopsEnv, "monitr")
@@ -35,8 +35,8 @@ func TestGroups(t *testing.T) {
 		t.Fatal("an unknown group name must fail the startup")
 	}
 	t.Setenv(LoopsEnv, "")
-	sel := Groups{GroupAgent: {}}
-	if n := len(sel.Servers(Named{GroupAgent, fakeSet{2}}, Named{GroupMonitor, fakeSet{5}})); n != 2 {
+	sel := Groups{GroupAI: {}}
+	if n := len(sel.Servers(Named{GroupAI, fakeSet{2}}, Named{GroupMonitor, fakeSet{5}})); n != 2 {
 		t.Fatalf("Servers() started %d loops, want only the enabled group's 2", n)
 	}
 }

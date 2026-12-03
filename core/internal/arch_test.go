@@ -50,8 +50,9 @@ var sharedDomains = map[string]bool{"notify": true, "file": true}
 // allowedDomainImports 既有的域间直接依赖（消费域 → 提供域）。只减不增：新的跨域需求走顶层 biz
 // 组合根里的窄接口与适配器（见 AGENTS.md），不要让两个域直接 import。
 var allowedDomainImports = map[string][]string{
-	"agent":  {"assistant"},
-	"ticket": {"workflow"},
+	// AI 网关域只依赖 system（操作码换算；令牌 / 授权 / 账号经窄接口由组合根适配）。
+	"aiplane": {"system"},
+	"ticket":  {"workflow"},
 }
 
 // TestBizDomainsStayIndependent internal/biz/<域> 之间不得互相 import（共享域与白名单除外）。

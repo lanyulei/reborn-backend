@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
+	"github.com/lanyulei/reborn/backend/kit/aicontract"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -29,6 +31,14 @@ type AccessClaims struct {
 	jwt.RegisteredClaims
 	// Username 登录名，仅作展示/日志关联，鉴权身份一律以 Subject（用户 ID）为准。
 	Username string `json:"username"`
+	// ConversationID 委托令牌（aud=ai-loopback）所属的助手会话：AI 数据面以它回环调 core 的工具接口，审计据此
+	// 关联到会话。普通访问令牌没有。
+	ConversationID string `json:"cid,omitempty"`
+}
+
+// Delegated 是否委托令牌（aud 含 ai-loopback）：只放行工具目录内的操作，不能登出、刷新或走自助接口。
+func (c *AccessClaims) Delegated() bool {
+	return c != nil && slices.Contains(c.Audience, aicontract.DelegatedAudience)
 }
 
 // TokenSigner 是访问令牌（JWT/HS256）签发与校验器；签名密钥与有效期参数从
@@ -49,7 +59,7 @@ func NewTokenSigner(c *conf.Security) (*TokenSigner, error) {
 	}
 	secret := j.GetSecret()
 	if len(secret) < minJWTSecretLen {
-		return nil, fmt.Errorf("jwt secret must be %d-%d bytes (set KRATOS_SECURITY_JWT_SECRET)", minJWTSecretLen, maxJWTSecretLen)
+		return nil, fmt.Errorf("jwt secret must be %d-%d bytes (set REBORN_SECURITY_JWT_SECRET)", minJWTSecretLen, maxJWTSecretLen)
 	}
 	if len(secret) > maxJWTSecretLen {
 		return nil, fmt.Errorf("jwt secret must be %d-%d bytes", minJWTSecretLen, maxJWTSecretLen)
@@ -105,6 +115,28 @@ func (s *TokenSigner) SignAccessWithTTL(userID, username string, now time.Time, 
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 	if err != nil {
 		return "", fmt.Errorf("sign access token: %w", err)
+	}
+	return token, nil
+}
+
+// SignDelegated 为助手的一轮对话签发委托令牌（实现 aiplane.Delegator）：同密钥同 claims 结构，aud=ai-loopback、
+// cid=会话 ID；AI 数据面以它回环调 core 的工具接口。有效期由调用方给出（流式一轮 5 分钟）。
+func (s *TokenSigner) SignDelegated(userID, username, conversationID string, now time.Time, ttl time.Duration) (string, error) {
+	claims := AccessClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    s.issuer,
+			Subject:   userID,
+			Audience:  jwt.ClaimStrings{aicontract.DelegatedAudience},
+			ID:        uuid.NewString(),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
+		},
+		Username:       username,
+		ConversationID: conversationID,
+	}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+	if err != nil {
+		return "", fmt.Errorf("sign delegated token: %w", err)
 	}
 	return token, nil
 }

@@ -11,10 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
-	incidentservice "github.com/lanyulei/reborn/backend/core/internal/service/incident"
-
-	monitorservice "github.com/lanyulei/reborn/backend/core/internal/service/monitor"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -62,11 +58,7 @@ func (p pingStub) Ping(context.Context) error { return p.err }
 func TestWorkerOnlyServerExposesNoBusinessRoutes(t *testing.T) {
 	svc := newTestServices(t)
 	build := func(roles Roles, pinger Pinger) *httptest.Server {
-		srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, slog.New(slog.NewTextHandler(io.Discard, nil)),
-			svc.user, svc.role, svc.dept, svc.auth, svc.syscfg, svc.loginLog, svc.notify, svc.template, svc.route, svc.silence,
-			svc.subscription, svc.producer, svc.event, svc.dispatch, svc.deliveryLog, svc.deadLetter, svc.assistant, svc.assistantChat,
-			svc.cmdbModel, svc.cmdbCI, svc.cmdbRelation, svc.cmdbScope, svc.cmdbSync, svc.cmdbInsight, nil, nil, nil, svc.file,
-			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, monitorservice.P2Services{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, incidentservice.Services{}, agentservice.Services{}, nil, svc.signer, svc.authz, roles, pinger, nil)
+		srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, slog.New(slog.NewTextHandler(io.Discard, nil)), svc.services(), svc.signer, svc.authz, roles, pinger, nil)
 		ts := httptest.NewServer(srv)
 		t.Cleanup(ts.Close)
 		return ts

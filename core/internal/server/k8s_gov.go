@@ -140,7 +140,7 @@ func registerK8sGovernance(srv *khttp.Server, gov *k8sservice.GovernanceService,
 	srv.RegisterOnShutdown(stop)
 	tr := k8sRawTransport()
 	srv.RegisterOnShutdown(tr.CloseIdleConnections)
-	// 可信代理清单（KRATOS_TRUSTED_PROXIES）：未配置时取来源地址的口径与此前完全一致。
+	// 可信代理清单（REBORN_TRUSTED_PROXIES）：未配置时取来源地址的口径与此前完全一致。
 	proxies := clientip.Default()
 
 	srv.HandlePrefix(k8sProxyPrefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

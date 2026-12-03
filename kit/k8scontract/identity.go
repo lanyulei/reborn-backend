@@ -1,13 +1,11 @@
 package k8scontract
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/planeid"
 )
 
 // 身份头：core 向数据面的每个请求都带。数据面只信任签名正确且在时效内的身份，不校验用户令牌。
@@ -47,51 +45,45 @@ var (
 	ErrInternalKey     = errors.New("internal key must be at least 32 bytes")
 )
 
-// SignIdentity 把身份写入请求头并签名。
-func SignIdentity(h http.Header, key []byte, id Identity) error {
-	if len(key) < MinInternalKeyBytes {
-		return ErrInternalKey
+// Issued implements planeid.Payload.
+func (id Identity) Issued() int64 { return id.IssuedAt }
+
+// Validate implements planeid.Payload：用户 ID 必填。
+func (id Identity) Validate() error {
+	if id.UserID == "" {
+		return errors.New("k8scontract: identity user id is required")
 	}
-	raw, err := json.Marshal(id)
-	if err != nil {
-		return err
-	}
-	enc := base64.RawURLEncoding.EncodeToString(raw)
-	h.Set(IdentityHeader, enc)
-	h.Set(SignatureHeader, base64.RawURLEncoding.EncodeToString(sign(key, enc)))
 	return nil
 }
 
-// VerifyIdentity 校验请求头里的身份：签名正确、未过期（允许 5 秒的时钟超前）、带用户 ID。
+// SignIdentity 把身份写入请求头并签名（签名与校验的实现在 kit/planeid，各数据面共用）。
+func SignIdentity(h http.Header, key []byte, id Identity) error {
+	if err := planeid.Sign(h, key, id); err != nil {
+		return translate(err)
+	}
+	return nil
+}
+
+// VerifyIdentity 校验请求头里的身份：签名正确、结构合法、在时效内。任何失败都应以同一个 401 应答，细节只进日志。
 func VerifyIdentity(h http.Header, key []byte, now time.Time) (Identity, error) {
 	var id Identity
-	if len(key) < MinInternalKeyBytes {
-		return id, ErrInternalKey
-	}
-	enc, sig := h.Get(IdentityHeader), h.Get(SignatureHeader)
-	if enc == "" || sig == "" {
-		return id, ErrIdentityMissing
-	}
-	got, err := base64.RawURLEncoding.DecodeString(sig)
-	if err != nil || !hmac.Equal(got, sign(key, enc)) {
-		return id, ErrIdentityInvalid
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(enc)
-	if err != nil {
-		return id, ErrIdentityInvalid
-	}
-	if err := json.Unmarshal(raw, &id); err != nil || id.UserID == "" {
-		return Identity{}, ErrIdentityInvalid
-	}
-	issued := time.Unix(id.IssuedAt, 0)
-	if now.Sub(issued) > IdentityTTL || issued.Sub(now) > 5*time.Second {
-		return Identity{}, ErrIdentityExpired
+	if err := planeid.Verify(h, key, now, &id); err != nil {
+		return Identity{}, translate(err)
 	}
 	return id, nil
 }
 
-func sign(key []byte, payload string) []byte {
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(payload))
-	return mac.Sum(nil)
+// translate 把 planeid 的哨兵错误映射为本包的哨兵（调用方按本包哨兵判别）。
+func translate(err error) error {
+	switch {
+	case errors.Is(err, planeid.ErrMissing):
+		return ErrIdentityMissing
+	case errors.Is(err, planeid.ErrInvalid):
+		return ErrIdentityInvalid
+	case errors.Is(err, planeid.ErrExpired):
+		return ErrIdentityExpired
+	case errors.Is(err, planeid.ErrInternalKey):
+		return ErrInternalKey
+	}
+	return err
 }

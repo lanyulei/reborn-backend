@@ -34,16 +34,14 @@ type Bootstrap struct {
 	Security *Security `protobuf:"bytes,3,opt,name=security,proto3" json:"security,omitempty"`
 	// notify 通知域配置（渠道凭据加密等）。
 	Notify *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
-	// assistant 智能助手域配置（模型接入与 Agent 运行参数）。
-	Assistant *Assistant `protobuf:"bytes,5,opt,name=assistant,proto3" json:"assistant,omitempty"`
+	// ai AI 数据面（backend/ai）的接入：地址与内部密钥；addr 为空 = 未部署（助手 / 智能体接口返回 503）。
+	Ai *AI `protobuf:"bytes,5,opt,name=ai,proto3" json:"ai,omitempty"`
 	// monitor 监控告警域配置（通知链接的站点地址、出站地址限制）。
 	Monitor *Monitor `protobuf:"bytes,6,opt,name=monitor,proto3" json:"monitor,omitempty"`
 	// k8s 容器平台域配置（与数据面之间的内部密钥、Agent 安装参数）。
 	K8S *K8S `protobuf:"bytes,7,opt,name=k8s,proto3" json:"k8s,omitempty"`
 	// knowledge 知识库域配置（embedding 服务接入、索引与检索参数）。
 	Knowledge *Knowledge `protobuf:"bytes,8,opt,name=knowledge,proto3" json:"knowledge,omitempty"`
-	// agent 运维 Agent 域配置（任务预算、并发、保留期）；整段可省略 = 停用。
-	Agent *Agent `protobuf:"bytes,9,opt,name=agent,proto3" json:"agent,omitempty"`
 	// oncall 值班域配置（历史数据的保留期）；整段可省略。
 	Oncall *Oncall `protobuf:"bytes,10,opt,name=oncall,proto3" json:"oncall,omitempty"`
 	// bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
@@ -110,9 +108,9 @@ func (x *Bootstrap) GetNotify() *Notify {
 	return nil
 }
 
-func (x *Bootstrap) GetAssistant() *Assistant {
+func (x *Bootstrap) GetAi() *AI {
 	if x != nil {
-		return x.Assistant
+		return x.Ai
 	}
 	return nil
 }
@@ -134,13 +132,6 @@ func (x *Bootstrap) GetK8S() *K8S {
 func (x *Bootstrap) GetKnowledge() *Knowledge {
 	if x != nil {
 		return x.Knowledge
-	}
-	return nil
-}
-
-func (x *Bootstrap) GetAgent() *Agent {
-	if x != nil {
-		return x.Agent
 	}
 	return nil
 }
@@ -402,169 +393,36 @@ func (x *Notify) GetDedupTtl() *durationpb.Duration {
 	return nil
 }
 
-// Assistant 是智能助手域配置：OpenAI 兼容模型接入 + Agent 运行参数。
-// api_key 为空表示助手停用（Chat 返回 ASSISTANT_DISABLED），其余功能不受影响。
-type Assistant struct {
+// AI 是 AI 数据面（backend/ai）的接入参数。助手对话、智能体与一次性补全（监控 / 故障 AI 摘要）都由数据面执行，
+// core 只做鉴权、授权、转发与 SSE 中继；模型密钥不再出现在 core 的配置里。
+type AI struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// base_url OpenAI 兼容接口根地址（如 https://open.bigmodel.cn/api/paas/v4）。
-	BaseUrl string `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
-	// api_key 模型 API Key；一律经 KRATOS_ASSISTANT_API_KEY 环境变量注入
-	//（占位符 ${ASSISTANT_API_KEY}），禁止写入配置文件；为空即停用助手。
-	ApiKey string `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
-	// model 模型名（如 glm-4.5-flash）。
-	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
-	// loopback_addr 工具执行回环地址（本服务 HTTP 根，如 http://127.0.0.1:8010）。
-	LoopbackAddr string `protobuf:"bytes,4,opt,name=loopback_addr,json=loopbackAddr,proto3" json:"loopback_addr,omitempty"`
-	// timeout 单轮 Agent 运行上限（含模型生成与工具调用），也是会话租约 TTL；缺省 5m。
-	Timeout *durationpb.Duration `protobuf:"bytes,5,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	// llm_connect_timeout 模型连接建立超时；缺省 3s。
-	LlmConnectTimeout *durationpb.Duration `protobuf:"bytes,6,opt,name=llm_connect_timeout,json=llmConnectTimeout,proto3" json:"llm_connect_timeout,omitempty"`
-	// tool_timeout 单次工具（回环接口）调用超时；缺省 5s。
-	ToolTimeout *durationpb.Duration `protobuf:"bytes,7,opt,name=tool_timeout,json=toolTimeout,proto3" json:"tool_timeout,omitempty"`
-	// max_steps 单轮最多模型调用次数（防循环）；缺省 20。
-	MaxSteps int32 `protobuf:"varint,8,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
-	// max_concurrent_runs 单实例并发轮次上限（自我保护）；缺省 8。
-	MaxConcurrentRuns int32 `protobuf:"varint,9,opt,name=max_concurrent_runs,json=maxConcurrentRuns,proto3" json:"max_concurrent_runs,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
-}
-
-func (x *Assistant) Reset() {
-	*x = Assistant{}
-	mi := &file_conf_conf_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Assistant) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Assistant) ProtoMessage() {}
-
-func (x *Assistant) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Assistant.ProtoReflect.Descriptor instead.
-func (*Assistant) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *Assistant) GetBaseUrl() string {
-	if x != nil {
-		return x.BaseUrl
-	}
-	return ""
-}
-
-func (x *Assistant) GetApiKey() string {
-	if x != nil {
-		return x.ApiKey
-	}
-	return ""
-}
-
-func (x *Assistant) GetModel() string {
-	if x != nil {
-		return x.Model
-	}
-	return ""
-}
-
-func (x *Assistant) GetLoopbackAddr() string {
-	if x != nil {
-		return x.LoopbackAddr
-	}
-	return ""
-}
-
-func (x *Assistant) GetTimeout() *durationpb.Duration {
-	if x != nil {
-		return x.Timeout
-	}
-	return nil
-}
-
-func (x *Assistant) GetLlmConnectTimeout() *durationpb.Duration {
-	if x != nil {
-		return x.LlmConnectTimeout
-	}
-	return nil
-}
-
-func (x *Assistant) GetToolTimeout() *durationpb.Duration {
-	if x != nil {
-		return x.ToolTimeout
-	}
-	return nil
-}
-
-func (x *Assistant) GetMaxSteps() int32 {
-	if x != nil {
-		return x.MaxSteps
-	}
-	return 0
-}
-
-func (x *Assistant) GetMaxConcurrentRuns() int32 {
-	if x != nil {
-		return x.MaxConcurrentRuns
-	}
-	return 0
-}
-
-// Agent 是运维 Agent 域配置；整段可省略（省略时 Agent 停用：不领取任务，接口返回 AGENT_DISABLED）。
-// 模型接入、API Key 与工具执行回环地址沿用 assistant 段（Agent 复用助手的模型客户端与回环执行器）。
-type Agent struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// enabled 是否启用；assistant.api_key 为空时即使 enabled 也不可用。
-	Enabled bool `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// task_timeout 单任务时限（Profile 预算未设置时的缺省），缺省 8m。
-	TaskTimeout *durationpb.Duration `protobuf:"bytes,2,opt,name=task_timeout,json=taskTimeout,proto3" json:"task_timeout,omitempty"`
-	// max_steps 单任务最多模型调用次数（Profile 预算未设置时的缺省），缺省 20。
-	MaxSteps int32 `protobuf:"varint,3,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
-	// max_concurrent_tasks 单实例并发任务数，缺省 3。
-	MaxConcurrentTasks int32 `protobuf:"varint,4,opt,name=max_concurrent_tasks,json=maxConcurrentTasks,proto3" json:"max_concurrent_tasks,omitempty"`
-	// daily_prompt_token_budget 全局日 prompt token 预算，缺省 2000000；耗尽后新任务直接 expired。
-	DailyPromptTokenBudget int64 `protobuf:"varint,5,opt,name=daily_prompt_token_budget,json=dailyPromptTokenBudget,proto3" json:"daily_prompt_token_budget,omitempty"`
-	// daily_completion_token_budget 全局日 completion token 预算，缺省 300000。
-	DailyCompletionTokenBudget int64 `protobuf:"varint,6,opt,name=daily_completion_token_budget,json=dailyCompletionTokenBudget,proto3" json:"daily_completion_token_budget,omitempty"`
-	// tool_timeout_overrides 按工具（proto full method）的回环调用超时覆盖（日志 / 诊断类接口用），其余沿用 assistant.tool_timeout。
-	ToolTimeoutOverrides map[string]*durationpb.Duration `protobuf:"bytes,7,rep,name=tool_timeout_overrides,json=toolTimeoutOverrides,proto3" json:"tool_timeout_overrides,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// retention 运行记录与其助手会话的保留期，缺省 2160h（90 天）。
-	Retention *durationpb.Duration `protobuf:"bytes,8,opt,name=retention,proto3" json:"retention,omitempty"`
-	// queue_ttl 排队超时：超过未执行的任务直接 expired，缺省 10m。
-	QueueTtl *durationpb.Duration `protobuf:"bytes,9,opt,name=queue_ttl,json=queueTtl,proto3" json:"queue_ttl,omitempty"`
-	// retry_backoff 失败重试退避序列，缺省 [30s, 2m, 10m]；长度即最多重试次数。
-	RetryBackoff  []*durationpb.Duration `protobuf:"bytes,10,rep,name=retry_backoff,json=retryBackoff,proto3" json:"retry_backoff,omitempty"`
+	// addr 数据面的地址（Kubernetes 里是 Service 名，裸机是负载均衡地址），如 http://127.0.0.1:8070；
+	// 为空 = 未部署：助手 / 智能体接口返回 503 AI_PLANE_UNAVAILABLE，监控 / 故障 AI 摘要退避，其余功能不受影响。
+	Addr string `protobuf:"bytes,1,opt,name=addr,proto3" json:"addr,omitempty"`
+	// internal_key core 与数据面之间的身份头签名密钥，至少 32 字节；两边必须一致（REBORN_AI_INTERNAL_KEY）。
+	InternalKey string `protobuf:"bytes,2,opt,name=internal_key,json=internalKey,proto3" json:"internal_key,omitempty"`
+	// timeout 一元转发的超时，缺省 30s；流式接口只受建立超时与硬上限约束。
+	Timeout       *durationpb.Duration `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *Agent) Reset() {
-	*x = Agent{}
-	mi := &file_conf_conf_proto_msgTypes[6]
+func (x *AI) Reset() {
+	*x = AI{}
+	mi := &file_conf_conf_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *Agent) String() string {
+func (x *AI) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*Agent) ProtoMessage() {}
+func (*AI) ProtoMessage() {}
 
-func (x *Agent) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[6]
+func (x *AI) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -575,77 +433,28 @@ func (x *Agent) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use Agent.ProtoReflect.Descriptor instead.
-func (*Agent) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{6}
+// Deprecated: Use AI.ProtoReflect.Descriptor instead.
+func (*AI) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *Agent) GetEnabled() bool {
+func (x *AI) GetAddr() string {
 	if x != nil {
-		return x.Enabled
+		return x.Addr
 	}
-	return false
+	return ""
 }
 
-func (x *Agent) GetTaskTimeout() *durationpb.Duration {
+func (x *AI) GetInternalKey() string {
 	if x != nil {
-		return x.TaskTimeout
+		return x.InternalKey
 	}
-	return nil
+	return ""
 }
 
-func (x *Agent) GetMaxSteps() int32 {
+func (x *AI) GetTimeout() *durationpb.Duration {
 	if x != nil {
-		return x.MaxSteps
-	}
-	return 0
-}
-
-func (x *Agent) GetMaxConcurrentTasks() int32 {
-	if x != nil {
-		return x.MaxConcurrentTasks
-	}
-	return 0
-}
-
-func (x *Agent) GetDailyPromptTokenBudget() int64 {
-	if x != nil {
-		return x.DailyPromptTokenBudget
-	}
-	return 0
-}
-
-func (x *Agent) GetDailyCompletionTokenBudget() int64 {
-	if x != nil {
-		return x.DailyCompletionTokenBudget
-	}
-	return 0
-}
-
-func (x *Agent) GetToolTimeoutOverrides() map[string]*durationpb.Duration {
-	if x != nil {
-		return x.ToolTimeoutOverrides
-	}
-	return nil
-}
-
-func (x *Agent) GetRetention() *durationpb.Duration {
-	if x != nil {
-		return x.Retention
-	}
-	return nil
-}
-
-func (x *Agent) GetQueueTtl() *durationpb.Duration {
-	if x != nil {
-		return x.QueueTtl
-	}
-	return nil
-}
-
-func (x *Agent) GetRetryBackoff() []*durationpb.Duration {
-	if x != nil {
-		return x.RetryBackoff
+		return x.Timeout
 	}
 	return nil
 }
@@ -677,7 +486,7 @@ type Monitor struct {
 
 func (x *Monitor) Reset() {
 	*x = Monitor{}
-	mi := &file_conf_conf_proto_msgTypes[7]
+	mi := &file_conf_conf_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -689,7 +498,7 @@ func (x *Monitor) String() string {
 func (*Monitor) ProtoMessage() {}
 
 func (x *Monitor) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[7]
+	mi := &file_conf_conf_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -702,7 +511,7 @@ func (x *Monitor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Monitor.ProtoReflect.Descriptor instead.
 func (*Monitor) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{7}
+	return file_conf_conf_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Monitor) GetSiteUrl() string {
@@ -750,7 +559,7 @@ func (x *Monitor) GetAiSummaryTimeout() *durationpb.Duration {
 // K8s 是容器平台域配置；整段可省略（省略时集群登记可用，资源类接口返回 503）。
 type K8S struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// internal_key core 与数据面之间的身份头签名密钥，至少 32 字节；一律经 KRATOS_K8S_INTERNAL_KEY
+	// internal_key core 与数据面之间的身份头签名密钥，至少 32 字节；一律经 REBORN_K8S_INTERNAL_KEY
 	// 环境变量注入，须与数据面的 plane.internal_key 相同。为空时资源类接口返回 503 K8S_PLANE_UNAVAILABLE。
 	InternalKey string `protobuf:"bytes,1,opt,name=internal_key,json=internalKey,proto3" json:"internal_key,omitempty"`
 	// agent Agent 安装参数；未配置时「生成 Agent 安装命令」返回 503 K8S_AGENT_UNCONFIGURED。
@@ -768,7 +577,7 @@ type K8S struct {
 
 func (x *K8S) Reset() {
 	*x = K8S{}
-	mi := &file_conf_conf_proto_msgTypes[8]
+	mi := &file_conf_conf_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -780,7 +589,7 @@ func (x *K8S) String() string {
 func (*K8S) ProtoMessage() {}
 
 func (x *K8S) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[8]
+	mi := &file_conf_conf_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -793,7 +602,7 @@ func (x *K8S) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use K8S.ProtoReflect.Descriptor instead.
 func (*K8S) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{8}
+	return file_conf_conf_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *K8S) GetInternalKey() string {
@@ -849,7 +658,7 @@ type Knowledge struct {
 
 func (x *Knowledge) Reset() {
 	*x = Knowledge{}
-	mi := &file_conf_conf_proto_msgTypes[9]
+	mi := &file_conf_conf_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -861,7 +670,7 @@ func (x *Knowledge) String() string {
 func (*Knowledge) ProtoMessage() {}
 
 func (x *Knowledge) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[9]
+	mi := &file_conf_conf_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -874,7 +683,7 @@ func (x *Knowledge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Knowledge.ProtoReflect.Descriptor instead.
 func (*Knowledge) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{9}
+	return file_conf_conf_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Knowledge) GetEmbedding() *Knowledge_Embedding {
@@ -917,7 +726,7 @@ type Oncall struct {
 
 func (x *Oncall) Reset() {
 	*x = Oncall{}
-	mi := &file_conf_conf_proto_msgTypes[10]
+	mi := &file_conf_conf_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -929,7 +738,7 @@ func (x *Oncall) String() string {
 func (*Oncall) ProtoMessage() {}
 
 func (x *Oncall) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[10]
+	mi := &file_conf_conf_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -942,7 +751,7 @@ func (x *Oncall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Oncall.ProtoReflect.Descriptor instead.
 func (*Oncall) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{10}
+	return file_conf_conf_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Oncall) GetDeletedScheduleShiftRetention() *durationpb.Duration {
@@ -970,7 +779,7 @@ type Data_Upload struct {
 
 func (x *Data_Upload) Reset() {
 	*x = Data_Upload{}
-	mi := &file_conf_conf_proto_msgTypes[11]
+	mi := &file_conf_conf_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -982,7 +791,7 @@ func (x *Data_Upload) String() string {
 func (*Data_Upload) ProtoMessage() {}
 
 func (x *Data_Upload) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[11]
+	mi := &file_conf_conf_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1029,9 +838,9 @@ type Data_Upload_S3 struct {
 	Region string `protobuf:"bytes,2,opt,name=region,proto3" json:"region,omitempty"`
 	// bucket 桶名（须已存在）。
 	Bucket string `protobuf:"bytes,3,opt,name=bucket,proto3" json:"bucket,omitempty"`
-	// access_key 访问密钥 ID；经 KRATOS_DATA_UPLOAD_S3_ACCESS_KEY 环境变量注入。
+	// access_key 访问密钥 ID；经 REBORN_DATA_UPLOAD_S3_ACCESS_KEY 环境变量注入。
 	AccessKey string `protobuf:"bytes,4,opt,name=access_key,json=accessKey,proto3" json:"access_key,omitempty"`
-	// secret_key 访问密钥；一律经 KRATOS_DATA_UPLOAD_S3_SECRET_KEY 环境变量注入，不落配置文件。
+	// secret_key 访问密钥；一律经 REBORN_DATA_UPLOAD_S3_SECRET_KEY 环境变量注入，不落配置文件。
 	SecretKey string `protobuf:"bytes,5,opt,name=secret_key,json=secretKey,proto3" json:"secret_key,omitempty"`
 	// path_style 路径式寻址（<endpoint>/<bucket>/<key>，MinIO 常用）；
 	// false 为虚拟主机式（<bucket>.<endpoint>/<key>）。
@@ -1044,7 +853,7 @@ type Data_Upload_S3 struct {
 
 func (x *Data_Upload_S3) Reset() {
 	*x = Data_Upload_S3{}
-	mi := &file_conf_conf_proto_msgTypes[12]
+	mi := &file_conf_conf_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1056,7 +865,7 @@ func (x *Data_Upload_S3) String() string {
 func (*Data_Upload_S3) ProtoMessage() {}
 
 func (x *Data_Upload_S3) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[12]
+	mi := &file_conf_conf_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1133,7 +942,7 @@ type Security_Authz struct {
 
 func (x *Security_Authz) Reset() {
 	*x = Security_Authz{}
-	mi := &file_conf_conf_proto_msgTypes[13]
+	mi := &file_conf_conf_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1145,7 +954,7 @@ func (x *Security_Authz) String() string {
 func (*Security_Authz) ProtoMessage() {}
 
 func (x *Security_Authz) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[13]
+	mi := &file_conf_conf_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1183,7 +992,7 @@ type Security_Password struct {
 
 func (x *Security_Password) Reset() {
 	*x = Security_Password{}
-	mi := &file_conf_conf_proto_msgTypes[14]
+	mi := &file_conf_conf_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1195,7 +1004,7 @@ func (x *Security_Password) String() string {
 func (*Security_Password) ProtoMessage() {}
 
 func (x *Security_Password) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[14]
+	mi := &file_conf_conf_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1235,7 +1044,7 @@ func (x *Security_Password) GetParallelism() uint32 {
 // Jwt 是访问令牌（JWT/HS256）签发与校验参数；构造 NewTokenSigner 时校验。
 type Security_Jwt struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// secret HS256 签名密钥，32-512 字节；一律经 KRATOS_SECURITY_JWT_SECRET
+	// secret HS256 签名密钥，32-512 字节；一律经 REBORN_SECURITY_JWT_SECRET
 	// 环境变量注入，禁止写入配置文件（缺失时装配阶段快速失败）。
 	Secret string `protobuf:"bytes,1,opt,name=secret,proto3" json:"secret,omitempty"`
 	// access_ttl 访问令牌有效期，不低于 1m；典型 15m（短 TTL 缓解登出后的残留窗口）。
@@ -1250,7 +1059,7 @@ type Security_Jwt struct {
 
 func (x *Security_Jwt) Reset() {
 	*x = Security_Jwt{}
-	mi := &file_conf_conf_proto_msgTypes[15]
+	mi := &file_conf_conf_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1262,7 +1071,7 @@ func (x *Security_Jwt) String() string {
 func (*Security_Jwt) ProtoMessage() {}
 
 func (x *Security_Jwt) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[15]
+	mi := &file_conf_conf_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1319,7 +1128,7 @@ type K8S_Agent struct {
 
 func (x *K8S_Agent) Reset() {
 	*x = K8S_Agent{}
-	mi := &file_conf_conf_proto_msgTypes[17]
+	mi := &file_conf_conf_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1331,7 +1140,7 @@ func (x *K8S_Agent) String() string {
 func (*K8S_Agent) ProtoMessage() {}
 
 func (x *K8S_Agent) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[17]
+	mi := &file_conf_conf_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1344,7 +1153,7 @@ func (x *K8S_Agent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use K8S_Agent.ProtoReflect.Descriptor instead.
 func (*K8S_Agent) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{8, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{7, 0}
 }
 
 func (x *K8S_Agent) GetServerUrl() string {
@@ -1375,7 +1184,7 @@ type K8S_Kubeconfig struct {
 
 func (x *K8S_Kubeconfig) Reset() {
 	*x = K8S_Kubeconfig{}
-	mi := &file_conf_conf_proto_msgTypes[18]
+	mi := &file_conf_conf_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1387,7 +1196,7 @@ func (x *K8S_Kubeconfig) String() string {
 func (*K8S_Kubeconfig) ProtoMessage() {}
 
 func (x *K8S_Kubeconfig) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[18]
+	mi := &file_conf_conf_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1400,7 +1209,7 @@ func (x *K8S_Kubeconfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use K8S_Kubeconfig.ProtoReflect.Descriptor instead.
 func (*K8S_Kubeconfig) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{8, 1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{7, 1}
 }
 
 func (x *K8S_Kubeconfig) GetServerUrl() string {
@@ -1423,7 +1232,7 @@ type Knowledge_Embedding struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// base_url OpenAI 兼容接口根地址（如 https://api.siliconflow.cn/v1）。
 	BaseUrl string `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
-	// api_key 一律经 KRATOS_KNOWLEDGE_EMBEDDING_API_KEY 环境变量注入（占位符 ${KNOWLEDGE_EMBEDDING_API_KEY}）；
+	// api_key 一律经 REBORN_KNOWLEDGE_EMBEDDING_API_KEY 环境变量注入（占位符 ${KNOWLEDGE_EMBEDDING_API_KEY}）；
 	// 为空即停用向量化，检索只走全文。
 	ApiKey string `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
 	// model 模型名（如 BAAI/bge-m3）。向量维度固定 1024：支持 dimensions 参数的模型按 1024 请求，
@@ -1439,7 +1248,7 @@ type Knowledge_Embedding struct {
 
 func (x *Knowledge_Embedding) Reset() {
 	*x = Knowledge_Embedding{}
-	mi := &file_conf_conf_proto_msgTypes[19]
+	mi := &file_conf_conf_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1451,7 +1260,7 @@ func (x *Knowledge_Embedding) String() string {
 func (*Knowledge_Embedding) ProtoMessage() {}
 
 func (x *Knowledge_Embedding) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[19]
+	mi := &file_conf_conf_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1464,7 +1273,7 @@ func (x *Knowledge_Embedding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Knowledge_Embedding.ProtoReflect.Descriptor instead.
 func (*Knowledge_Embedding) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{9, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{8, 0}
 }
 
 func (x *Knowledge_Embedding) GetBaseUrl() string {
@@ -1506,18 +1315,17 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xb0\x03\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xf8\x02\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
 	".conf.DataR\x04data\x12*\n" +
 	"\bsecurity\x18\x03 \x01(\v2\x0e.conf.SecurityR\bsecurity\x12$\n" +
-	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\x12-\n" +
-	"\tassistant\x18\x05 \x01(\v2\x0f.conf.AssistantR\tassistant\x12'\n" +
+	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\x12\x18\n" +
+	"\x02ai\x18\x05 \x01(\v2\b.conf.AIR\x02ai\x12'\n" +
 	"\amonitor\x18\x06 \x01(\v2\r.conf.MonitorR\amonitor\x12\x1b\n" +
 	"\x03k8s\x18\a \x01(\v2\t.conf.K8sR\x03k8s\x12-\n" +
-	"\tknowledge\x18\b \x01(\v2\x0f.conf.KnowledgeR\tknowledge\x12!\n" +
-	"\x05agent\x18\t \x01(\v2\v.conf.AgentR\x05agent\x12$\n" +
+	"\tknowledge\x18\b \x01(\v2\x0f.conf.KnowledgeR\tknowledge\x12$\n" +
 	"\x06oncall\x18\n" +
 	" \x01(\v2\f.conf.OncallR\x06oncall\x12\x1e\n" +
 	"\x03bus\x18\v \x01(\v2\f.kitconf.BusR\x03bus\"W\n" +
@@ -1565,32 +1373,11 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x06issuer\x18\x04 \x01(\tR\x06issuer\"i\n" +
 	"\x06Notify\x12'\n" +
 	"\x06master\x18\x01 \x01(\v2\x0f.kitconf.MasterR\x06master\x126\n" +
-	"\tdedup_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\bdedupTtl\"\x85\x03\n" +
-	"\tAssistant\x12\x19\n" +
-	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
-	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x14\n" +
-	"\x05model\x18\x03 \x01(\tR\x05model\x12#\n" +
-	"\rloopback_addr\x18\x04 \x01(\tR\floopbackAddr\x123\n" +
-	"\atimeout\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12I\n" +
-	"\x13llm_connect_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x11llmConnectTimeout\x12<\n" +
-	"\ftool_timeout\x18\a \x01(\v2\x19.google.protobuf.DurationR\vtoolTimeout\x12\x1b\n" +
-	"\tmax_steps\x18\b \x01(\x05R\bmaxSteps\x12.\n" +
-	"\x13max_concurrent_runs\x18\t \x01(\x05R\x11maxConcurrentRuns\"\x9e\x05\n" +
-	"\x05Agent\x12\x18\n" +
-	"\aenabled\x18\x01 \x01(\bR\aenabled\x12<\n" +
-	"\ftask_timeout\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\vtaskTimeout\x12\x1b\n" +
-	"\tmax_steps\x18\x03 \x01(\x05R\bmaxSteps\x120\n" +
-	"\x14max_concurrent_tasks\x18\x04 \x01(\x05R\x12maxConcurrentTasks\x129\n" +
-	"\x19daily_prompt_token_budget\x18\x05 \x01(\x03R\x16dailyPromptTokenBudget\x12A\n" +
-	"\x1ddaily_completion_token_budget\x18\x06 \x01(\x03R\x1adailyCompletionTokenBudget\x12[\n" +
-	"\x16tool_timeout_overrides\x18\a \x03(\v2%.conf.Agent.ToolTimeoutOverridesEntryR\x14toolTimeoutOverrides\x127\n" +
-	"\tretention\x18\b \x01(\v2\x19.google.protobuf.DurationR\tretention\x126\n" +
-	"\tqueue_ttl\x18\t \x01(\v2\x19.google.protobuf.DurationR\bqueueTtl\x12>\n" +
-	"\rretry_backoff\x18\n" +
-	" \x03(\v2\x19.google.protobuf.DurationR\fretryBackoff\x1ab\n" +
-	"\x19ToolTimeoutOverridesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12/\n" +
-	"\x05value\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x05value:\x028\x01\"\x99\x02\n" +
+	"\tdedup_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\bdedupTtl\"p\n" +
+	"\x02AI\x12\x12\n" +
+	"\x04addr\x18\x01 \x01(\tR\x04addr\x12!\n" +
+	"\finternal_key\x18\x02 \x01(\tR\vinternalKey\x123\n" +
+	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\x99\x02\n" +
 	"\aMonitor\x12\x19\n" +
 	"\bsite_url\x18\x01 \x01(\tR\asiteUrl\x12%\n" +
 	"\x0eblock_loopback\x18\x02 \x01(\bR\rblockLoopback\x12$\n" +
@@ -1642,82 +1429,71 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: conf.Bootstrap
 	(*Server)(nil),              // 1: conf.Server
 	(*Data)(nil),                // 2: conf.Data
 	(*Security)(nil),            // 3: conf.Security
 	(*Notify)(nil),              // 4: conf.Notify
-	(*Assistant)(nil),           // 5: conf.Assistant
-	(*Agent)(nil),               // 6: conf.Agent
-	(*Monitor)(nil),             // 7: conf.Monitor
-	(*K8S)(nil),                 // 8: conf.K8s
-	(*Knowledge)(nil),           // 9: conf.Knowledge
-	(*Oncall)(nil),              // 10: conf.Oncall
-	(*Data_Upload)(nil),         // 11: conf.Data.Upload
-	(*Data_Upload_S3)(nil),      // 12: conf.Data.Upload.S3
-	(*Security_Authz)(nil),      // 13: conf.Security.Authz
-	(*Security_Password)(nil),   // 14: conf.Security.Password
-	(*Security_Jwt)(nil),        // 15: conf.Security.Jwt
-	nil,                         // 16: conf.Agent.ToolTimeoutOverridesEntry
-	(*K8S_Agent)(nil),           // 17: conf.K8s.Agent
-	(*K8S_Kubeconfig)(nil),      // 18: conf.K8s.Kubeconfig
-	(*Knowledge_Embedding)(nil), // 19: conf.Knowledge.Embedding
-	(*kitconf.Bus)(nil),         // 20: kitconf.Bus
-	(*kitconf.HTTP)(nil),        // 21: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 22: kitconf.Database
-	(*kitconf.Master)(nil),      // 23: kitconf.Master
-	(*durationpb.Duration)(nil), // 24: google.protobuf.Duration
+	(*AI)(nil),                  // 5: conf.AI
+	(*Monitor)(nil),             // 6: conf.Monitor
+	(*K8S)(nil),                 // 7: conf.K8s
+	(*Knowledge)(nil),           // 8: conf.Knowledge
+	(*Oncall)(nil),              // 9: conf.Oncall
+	(*Data_Upload)(nil),         // 10: conf.Data.Upload
+	(*Data_Upload_S3)(nil),      // 11: conf.Data.Upload.S3
+	(*Security_Authz)(nil),      // 12: conf.Security.Authz
+	(*Security_Password)(nil),   // 13: conf.Security.Password
+	(*Security_Jwt)(nil),        // 14: conf.Security.Jwt
+	(*K8S_Agent)(nil),           // 15: conf.K8s.Agent
+	(*K8S_Kubeconfig)(nil),      // 16: conf.K8s.Kubeconfig
+	(*Knowledge_Embedding)(nil), // 17: conf.Knowledge.Embedding
+	(*kitconf.Bus)(nil),         // 18: kitconf.Bus
+	(*kitconf.HTTP)(nil),        // 19: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 20: kitconf.Database
+	(*kitconf.Master)(nil),      // 21: kitconf.Master
+	(*durationpb.Duration)(nil), // 22: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
 	2,  // 1: conf.Bootstrap.data:type_name -> conf.Data
 	3,  // 2: conf.Bootstrap.security:type_name -> conf.Security
 	4,  // 3: conf.Bootstrap.notify:type_name -> conf.Notify
-	5,  // 4: conf.Bootstrap.assistant:type_name -> conf.Assistant
-	7,  // 5: conf.Bootstrap.monitor:type_name -> conf.Monitor
-	8,  // 6: conf.Bootstrap.k8s:type_name -> conf.K8s
-	9,  // 7: conf.Bootstrap.knowledge:type_name -> conf.Knowledge
-	6,  // 8: conf.Bootstrap.agent:type_name -> conf.Agent
-	10, // 9: conf.Bootstrap.oncall:type_name -> conf.Oncall
-	20, // 10: conf.Bootstrap.bus:type_name -> kitconf.Bus
-	21, // 11: conf.Server.http:type_name -> kitconf.HTTP
-	22, // 12: conf.Data.database:type_name -> kitconf.Database
-	11, // 13: conf.Data.upload:type_name -> conf.Data.Upload
-	14, // 14: conf.Security.password:type_name -> conf.Security.Password
-	15, // 15: conf.Security.jwt:type_name -> conf.Security.Jwt
-	13, // 16: conf.Security.authz:type_name -> conf.Security.Authz
-	23, // 17: conf.Notify.master:type_name -> kitconf.Master
-	24, // 18: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
-	24, // 19: conf.Assistant.timeout:type_name -> google.protobuf.Duration
-	24, // 20: conf.Assistant.llm_connect_timeout:type_name -> google.protobuf.Duration
-	24, // 21: conf.Assistant.tool_timeout:type_name -> google.protobuf.Duration
-	24, // 22: conf.Agent.task_timeout:type_name -> google.protobuf.Duration
-	16, // 23: conf.Agent.tool_timeout_overrides:type_name -> conf.Agent.ToolTimeoutOverridesEntry
-	24, // 24: conf.Agent.retention:type_name -> google.protobuf.Duration
-	24, // 25: conf.Agent.queue_ttl:type_name -> google.protobuf.Duration
-	24, // 26: conf.Agent.retry_backoff:type_name -> google.protobuf.Duration
-	24, // 27: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
-	17, // 28: conf.K8s.agent:type_name -> conf.K8s.Agent
-	24, // 29: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
-	18, // 30: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
-	19, // 31: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
-	24, // 32: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
-	24, // 33: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
-	24, // 34: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
-	12, // 35: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
-	24, // 36: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
-	24, // 37: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
-	24, // 38: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
-	24, // 39: conf.Agent.ToolTimeoutOverridesEntry.value:type_name -> google.protobuf.Duration
-	24, // 40: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
-	24, // 41: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
-	42, // [42:42] is the sub-list for method output_type
-	42, // [42:42] is the sub-list for method input_type
-	42, // [42:42] is the sub-list for extension type_name
-	42, // [42:42] is the sub-list for extension extendee
-	0,  // [0:42] is the sub-list for field type_name
+	5,  // 4: conf.Bootstrap.ai:type_name -> conf.AI
+	6,  // 5: conf.Bootstrap.monitor:type_name -> conf.Monitor
+	7,  // 6: conf.Bootstrap.k8s:type_name -> conf.K8s
+	8,  // 7: conf.Bootstrap.knowledge:type_name -> conf.Knowledge
+	9,  // 8: conf.Bootstrap.oncall:type_name -> conf.Oncall
+	18, // 9: conf.Bootstrap.bus:type_name -> kitconf.Bus
+	19, // 10: conf.Server.http:type_name -> kitconf.HTTP
+	20, // 11: conf.Data.database:type_name -> kitconf.Database
+	10, // 12: conf.Data.upload:type_name -> conf.Data.Upload
+	13, // 13: conf.Security.password:type_name -> conf.Security.Password
+	14, // 14: conf.Security.jwt:type_name -> conf.Security.Jwt
+	12, // 15: conf.Security.authz:type_name -> conf.Security.Authz
+	21, // 16: conf.Notify.master:type_name -> kitconf.Master
+	22, // 17: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
+	22, // 18: conf.AI.timeout:type_name -> google.protobuf.Duration
+	22, // 19: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
+	15, // 20: conf.K8s.agent:type_name -> conf.K8s.Agent
+	22, // 21: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
+	16, // 22: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
+	17, // 23: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
+	22, // 24: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
+	22, // 25: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
+	22, // 26: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
+	11, // 27: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
+	22, // 28: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
+	22, // 29: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
+	22, // 30: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
+	22, // 31: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
+	22, // 32: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -1731,7 +1507,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

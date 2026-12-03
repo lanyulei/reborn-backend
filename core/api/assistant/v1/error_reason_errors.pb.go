@@ -94,3 +94,17 @@ func IsAssistantLlmUnavailable(err error) bool {
 func ErrorAssistantLlmUnavailable(format string, args ...interface{}) *errors.Error {
 	return errors.New(503, ErrorReason_ASSISTANT_LLM_UNAVAILABLE.String(), fmt.Sprintf(format, args...))
 }
+
+// AI_PLANE_UNAVAILABLE AI 数据面未部署（ai.addr 为空）或不可达，映射 HTTP 503；前端据此提示「服务未部署」。
+func IsAiPlaneUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_AI_PLANE_UNAVAILABLE.String() && e.Code == 503
+}
+
+// AI_PLANE_UNAVAILABLE AI 数据面未部署（ai.addr 为空）或不可达，映射 HTTP 503；前端据此提示「服务未部署」。
+func ErrorAiPlaneUnavailable(format string, args ...interface{}) *errors.Error {
+	return errors.New(503, ErrorReason_AI_PLANE_UNAVAILABLE.String(), fmt.Sprintf(format, args...))
+}

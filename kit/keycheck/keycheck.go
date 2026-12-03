@@ -28,6 +28,8 @@ const (
 	Master = "master"
 	// K8sInternal core 与容器平台数据面之间的身份头签名密钥。
 	K8sInternal = "k8s_internal"
+	// AIInternal core 与 AI 数据面之间的身份头签名密钥。
+	AIInternal = "ai_internal"
 )
 
 // timeout 整个核对过程的时间上限。

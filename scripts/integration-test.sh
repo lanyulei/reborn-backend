@@ -52,7 +52,7 @@ UNITS=(
   "core|./internal/data/knowledge"
   "core|./internal/data/plugin"
   "core|./internal/data/file"
-  "core|./internal/data/agent"
+  "ai|./internal/data/..."
   "job|./internal/data/..."
   "core|./internal/data"
 )

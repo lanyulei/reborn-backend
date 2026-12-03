@@ -1,5 +1,5 @@
 // Package main 数据库迁移命令：golang-migrate 驱动，脚本经 go:embed 打包，
-// DSN 读取与服务同一份配置（configs/config.yaml + KRATOS_* 环境变量）。
+// DSN 读取与服务同一份配置（configs/config.yaml + REBORN_* 环境变量）。
 // 只做装配与子命令分发，不含业务逻辑（AGENTS.md §1）。
 //
 //	go run ./cmd/migrate -conf configs up            # 应用全部未执行版本（可重复执行）
@@ -203,7 +203,7 @@ func printVersion(logger *slog.Logger, m *migrate.Migrate) error {
 	return nil
 }
 
-// loadDSN 读取 data.database.source（与 cmd/server 同一配置源：共享基线 + configs + KRATOS_ 环境变量）。
+// loadDSN 读取 data.database.source（与 cmd/server 同一配置源：共享基线 + configs + REBORN_ 环境变量）。
 func loadDSN() (string, error) {
 	var bc conf.Bootstrap
 	if err := bootstrap.Load(flagconf, &bc); err != nil {

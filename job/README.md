@@ -215,16 +215,16 @@ HTTP + JSON，全部 POST，`Authorization: Bearer <节点 ID>.<密钥>`；结�
 | `server.runner.addr` | `0.0.0.0:8051` | 执行节点协议监听（engine） |
 | `server.runner.timeout` | 15s | 单个请求的处理超时 |
 | `server.runner.cert_file` / `key_file` | 空 | TLS 证书与私钥（PEM），须成对；皆空 = 明文 HTTP |
-| `data.database.source` | — | engine 必填，`KRATOS_DATA_DATABASE_SOURCE`；runner 不使用 |
+| `data.database.source` | — | engine 必填，`REBORN_DATA_DATABASE_SOURCE`；runner 不使用 |
 | `data.database.max_conns` | 16 | |
-| `notify.master.key` | 空 | engine，`KRATOS_NOTIFY_MASTER_KEY`，与 core 同一主密钥 |
+| `notify.master.key` | 空 | engine，`REBORN_NOTIFY_MASTER_KEY`，与 core 同一主密钥 |
 | `engine.lease` | 60s | 执行租约，下限 10s |
 | `engine.sweep_interval` | 5s | 租约清扫周期 |
 | `engine.log_retention` | 90d | 显式 `0s` = 永久保留 |
 | `engine.log_purge_interval` | 1h | |
-| `runner.engine_url` | — | runner 必填，`KRATOS_RUNNER_ENGINE_URL` |
-| `runner.token` | — | runner 必填，`KRATOS_RUNNER_TOKEN` |
-| `runner.work_dir` | — | runner 必填，`KRATOS_RUNNER_WORK_DIR`；至多 52 字节，不含空白、引号、反斜杠与 `%`；一个目录只给一个节点进程用 |
+| `runner.engine_url` | — | runner 必填，`REBORN_RUNNER_ENGINE_URL` |
+| `runner.token` | — | runner 必填，`REBORN_RUNNER_TOKEN` |
+| `runner.work_dir` | — | runner 必填，`REBORN_RUNNER_WORK_DIR`；至多 52 字节，不含空白、引号、反斜杠与 `%`；一个目录只给一个节点进程用 |
 | `runner.capacity` | 2 | 可同时执行的作业数 |
 | `runner.ansible_playbook` / `git` / `ssh_agent` / `ssh_add` | 按名称在 `PATH` 中查找 | |
 | `runner.known_hosts` | `<work_dir>/known_hosts` | |
@@ -244,16 +244,16 @@ HTTP + JSON，全部 POST，`Authorization: Bearer <节点 ID>.<密钥>`；结�
 ```bash
 # —— 引擎（在 backend/job）——
 # 1. 数据库迁移到 0070 及以后（在 backend/core：go run ./cmd/migrate -conf configs up）
-export KRATOS_DATA_DATABASE_SOURCE='<DSN>'            # 本地与 core 相同
-export KRATOS_NOTIFY_MASTER_KEY=<与 core 相同的主密钥>
+export REBORN_DATA_DATABASE_SOURCE='<DSN>'            # 本地与 core 相同
+export REBORN_NOTIFY_MASTER_KEY=<与 core 相同的主密钥>
 SERVER_ROLES=engine go run ./cmd/job -conf configs
 curl http://127.0.0.1:8050/healthz
 curl -s http://127.0.0.1:8050/metrics | grep '^job_'
 
 # —— 执行节点 ——
-export KRATOS_RUNNER_TOKEN='<在管理面创建节点时得到的令牌>'
-export KRATOS_RUNNER_ENGINE_URL=http://127.0.0.1:8051
-export KRATOS_RUNNER_WORK_DIR=/dev/shm/reborn-job
+export REBORN_RUNNER_TOKEN='<在管理面创建节点时得到的令牌>'
+export REBORN_RUNNER_ENGINE_URL=http://127.0.0.1:8051
+export REBORN_RUNNER_WORK_DIR=/dev/shm/reborn-job
 SERVER_ROLES=runner go run ./cmd/job -conf configs
 ```
 

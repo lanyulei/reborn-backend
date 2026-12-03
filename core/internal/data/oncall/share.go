@@ -107,7 +107,7 @@ func (r *shareRepo) Touch(ctx context.Context, id string) error {
 var _ biz.TokenCipher = (*TokenBox)(nil)
 
 // TokenBox 公共地址令牌加解密：kit/secretbox（AES-256-GCM），主密钥与通知渠道凭据相同
-// （KRATOS_NOTIFY_MASTER_KEY）。与渠道凭据的"只写不读"不同，这里 core 自己要解密——
+// （REBORN_NOTIFY_MASTER_KEY）。与渠道凭据的"只写不读"不同，这里 core 自己要解密——
 // 令牌本就是要给管理者看的地址，加密只为数据库泄露时不直接暴露可用地址。
 type TokenBox struct {
 	box *secretbox.Box

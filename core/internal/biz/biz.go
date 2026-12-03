@@ -20,8 +20,7 @@ import (
 	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/wire"
 
-	bizagent "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
-	bizassistant "github.com/lanyulei/reborn/backend/core/internal/biz/assistant"
+	bizaiplane "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	bizincident "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
@@ -46,7 +45,6 @@ import (
 var ProviderSet = wire.NewSet(
 	bizsystem.ProviderSet,
 	biznotify.ProviderSet,
-	bizassistant.ProviderSet,
 	bizcmdb.ProviderSet,
 	bizoncall.ProviderSet,
 	bizfile.ProviderSet,
@@ -85,10 +83,13 @@ var ProviderSet = wire.NewSet(
 	// 工单表单的平台数据字段：候选项与校验由 cmdb / system / k8s / oncall 的只读查询实现（见 ticket_refs.go）。
 	wire.Struct(new(TicketRefDeps), "*"), NewTicketRefSources,
 	wire.Bind(new(bizticket.WorkflowForms), new(*bizworkflow.RuntimeUsecase)),
-	// 智能助手工具按用户授权过滤：有效操作集由 system 域 AuthzUsecase 解析；
-	// 操作者展示信息由 system 域 UserUsecase 提供（单向依赖 assistant → system）。
-	wire.Bind(new(bizassistant.PermissionSource), new(*bizsystem.AuthzUsecase)),
-	wire.Bind(new(bizassistant.ActorDescriber), new(*bizsystem.UserUsecase)),
+	// AI 网关域：助手 / 智能体的用户接口在 core 鉴权授权后转给 AI 数据面；委托令牌与机器令牌由 system 的签发器
+	// 与认证用例签，可用工具按 system 的有效授权算；账号 / 故障 / 页内上下文经窄接口适配（见 aiplane_adapters.go）。
+	bizaiplane.ProviderSet,
+	AIPlaneProviderSet,
+	wire.Bind(new(bizaiplane.Delegator), new(*bizsystem.TokenSigner)),
+	wire.Bind(new(bizaiplane.MachineTokens), new(*bizsystem.AuthUsecase)),
+	wire.Bind(new(bizaiplane.Authz), new(*bizsystem.AuthzUsecase)),
 	// CMDB 数据范围：启用角色由 system 域 AuthzUsecase 解析，角色目录由 RoleUsecase 提供。
 	wire.Bind(new(bizcmdb.RoleSource), new(*bizsystem.AuthzUsecase)),
 	wire.Bind(new(bizcmdb.RoleDirectory), new(*bizsystem.RoleUsecase)),
@@ -136,8 +137,8 @@ var ProviderSet = wire.NewSet(
 	// （单向依赖 k8s → ticket / workflow / system；适配器见 k8s_change.go）。
 	NewK8sChangeTickets, NewK8sTicketViewers, NewK8sTicketNotes, NewK8sBypassChecker, NewK8sSelfRoles, NewK8sChangeSiteURL,
 	// 知识库域：启用角色 / 组织目录 / 角色目录由 system 域提供，附件经 file 域，AI 摘要复用监控域的摘要适配器，
-	// 通知事件经 notify 的 NotificationWriter 写入；助手的页内上下文由知识库的文档用例提供
-	// （单向依赖 knowledge → system / file / notify；assistant → knowledge 只经窄接口）。
+	// 通知事件经 notify 的 NotificationWriter 写入；助手的页内上下文由知识库的文档用例提供（经 AI 网关域的窄接口）
+	// （单向依赖 knowledge → system / file / notify）。
 	bizknowledge.ProviderSet,
 	wire.Bind(new(bizknowledge.RoleSource), new(*bizsystem.AuthzUsecase)),
 	wire.Bind(new(bizknowledge.Directory), new(*bizsystem.DirectoryUsecase)),
@@ -151,32 +152,7 @@ var ProviderSet = wire.NewSet(
 	bizincident.ProviderSet,
 	IncidentProviderSet,
 	wire.Bind(new(bizincident.DeptLeaders), new(*bizsystem.DirectoryUsecase)),
-	// 助手页内上下文：知识库文档与故障各自实现，按对象类型分发（assistant → knowledge / incident 只经窄接口）。
-	NewAssistantContextProviders,
-	// 运维 Agent 域：无人值守运行 / 会话 / 工具目录 / 回环执行器复用 assistant，机器账号与权限由 system 提供，故障快照与成员
-	// 判定由 incident 提供，自监控事件经 notify 写入；incident → agent 的入队窄接口只依赖任务仓储（适配器见 agent_adapters.go）。
-	bizagent.ProviderSet,
-	AgentProviderSet,
 )
-
-// assistantContexts 按对象类型把助手的页内上下文请求分发到持有该对象的业务域。
-type assistantContexts struct {
-	knowledge *bizknowledge.DocumentUsecase
-	incidents *bizincident.IncidentUsecase
-}
-
-// NewAssistantContextProviders 装配助手页内上下文提供者（对象类型 → 业务域）。
-func NewAssistantContextProviders(knowledge *bizknowledge.DocumentUsecase, incidents *bizincident.IncidentUsecase) bizassistant.ContextProvider {
-	return assistantContexts{knowledge: knowledge, incidents: incidents}
-}
-
-// DescribeContext implements bizassistant.ContextProvider.
-func (p assistantContexts) DescribeContext(ctx context.Context, userID, typ, id string) (module, text string, err error) {
-	if typ == bizincident.ContextType {
-		return p.incidents.DescribeContext(ctx, userID, typ, id)
-	}
-	return p.knowledge.DescribeContext(ctx, userID, typ, id)
-}
 
 // NewFileAccessCheckers 装配附件访问检查器（业务类型 → 检查器）：持有附件的业务域
 // 在此登记自己的检查器；未登记的业务类型其附件一律不可读（deny-by-default）。

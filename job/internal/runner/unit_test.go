@@ -823,8 +823,8 @@ func TestAnsibleArgsAndEnv(t *testing.T) {
 	}
 
 	// 环境从零构造：节点自己的环境变量（接入令牌等）不会传给子进程。
-	t.Setenv("KRATOS_RUNNER_TOKEN", "runner-token-value")
-	t.Setenv("KRATOS_DATA_DATABASE_SOURCE", "dsn-value")
+	t.Setenv("REBORN_RUNNER_TOKEN", "runner-token-value")
+	t.Setenv("REBORN_DATA_DATABASE_SOURCE", "dsn-value")
 	t.Setenv("PATH", "/opt/ansible/bin:/usr/bin")
 	t.Setenv("LANG", "en_US.UTF-8")
 	env := ansibleEnv("/work/job", "/work/job/agent.sock")
@@ -853,7 +853,7 @@ func TestAnsibleArgsAndEnv(t *testing.T) {
 }
 
 func TestGitArgsAndEnv(t *testing.T) {
-	t.Setenv("KRATOS_RUNNER_TOKEN", "runner-token-value")
+	t.Setenv("REBORN_RUNNER_TOKEN", "runner-token-value")
 	t.Setenv("PATH", "/usr/bin")
 	cfg := &Config{GitAllowProtocols: defaultGitProtocols, KnownHosts: "/var/lib/runner/known_hosts"}
 	task := sampleTask()

@@ -305,7 +305,7 @@ type Runner struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// engine_url 引擎的执行节点协议地址，如 https://job-engine.internal:8051。runner 角色必填。
 	EngineUrl string `protobuf:"bytes,1,opt,name=engine_url,json=engineUrl,proto3" json:"engine_url,omitempty"`
-	// token 接入令牌（<节点 ID>.<密钥>，在管理面创建 / 重置节点时得到）；经 KRATOS_RUNNER_TOKEN 注入。
+	// token 接入令牌（<节点 ID>.<密钥>，在管理面创建 / 重置节点时得到）；经 REBORN_RUNNER_TOKEN 注入。
 	Token string `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
 	// capacity 可同时执行的作业数。缺省 2。
 	Capacity int32 `protobuf:"varint,3,opt,name=capacity,proto3" json:"capacity,omitempty"`

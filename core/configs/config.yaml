@@ -1,6 +1,6 @@
 # 服务启动配置；密钥类字段从环境变量注入，禁止在本文件写入明文口令。
 # 数据库连接（data.database）与凭据加密主密钥（notify.master.key）全部服务一致，定义在共享基线
-# kit/bootstrap/shared.yaml，取值由环境变量注入（KRATOS_DATA_DATABASE_SOURCE / KRATOS_NOTIFY_MASTER_KEY，
+# kit/bootstrap/shared.yaml，取值由环境变量注入（REBORN_DATA_DATABASE_SOURCE / REBORN_NOTIFY_MASTER_KEY，
 # 本地见 backend/.env.example）；这里只写本服务特有的段，以及要偏离基线的值。
 server:
   http:
@@ -25,8 +25,8 @@ data:
     driver: local
     # S3 兼容对象存储（AWS S3 / MinIO / 阿里云 OSS 的 S3 兼容端点等）；endpoint 留空 = 不启用。
     # 凭据不落配置文件，由环境变量注入：
-    #   export KRATOS_DATA_UPLOAD_S3_ACCESS_KEY=...
-    #   export KRATOS_DATA_UPLOAD_S3_SECRET_KEY=...
+    #   export REBORN_DATA_UPLOAD_S3_ACCESS_KEY=...
+    #   export REBORN_DATA_UPLOAD_S3_SECRET_KEY=...
     s3:
       # 服务端点：http(s)://host[:port]，不含桶名与路径。
       endpoint: ""
@@ -48,37 +48,31 @@ security:
     parallelism: 4
   jwt:
     # secret 不落配置文件：占位符由 config resolver 从环境变量填充
-    # （env.NewSource("KRATOS") 去掉 KRATOS_ 前缀后注入为 SECURITY_JWT_SECRET 键）：
-    #   export KRATOS_SECURITY_JWT_SECRET=$(openssl rand -hex 32)
+    # （env.NewSource("KRATOS") 去掉 REBORN_ 前缀后注入为 SECURITY_JWT_SECRET 键）：
+    #   export REBORN_SECURITY_JWT_SECRET=$(openssl rand -hex 32)
     # 未设置时解析为空串，装配阶段快速失败，不放占位默认值。
     secret: ${SECURITY_JWT_SECRET}
     # Duration 采用 protojson 秒格式（如 900s/604800s），不支持 15m 等简写。
     access_ttl: 900s
     refresh_ttl: 604800s
-    issuer: monitor
+    # issuer 令牌签发方标识（iss 声明），解析侧强制比对：改它会让已签发的全部令牌立即失效（用户重新登录）。
+    issuer: reborn
   authz:
     # 策略快照惰性刷新 TTL：超出后首个请求触发重载（stale-serve 兜底），
     # 取值过小会放大数据库读放大，过大则跨实例生效延迟变长；界 1s~10m。
     policy_ttl: 30s
-assistant:
-  # OpenAI 兼容模型接入；api_key 由环境变量注入（env.NewSource("KRATOS") 去掉
-  # KRATOS_ 前缀后注入为 ASSISTANT_API_KEY 键）：
-  #   export KRATOS_ASSISTANT_API_KEY=...
-  # 未设置时解析为空串：助手停用（Chat 返回 ASSISTANT_DISABLED），其余功能照常。
-  base_url: https://api.deepseek.com
-  api_key: ${ASSISTANT_API_KEY}
-  model: deepseek-flash
-  # 工具执行回环：以用户身份调用本服务现有接口（权限由既有中间件判定）。
-  loopback_addr: http://127.0.0.1:8010
-  timeout: 300s
-  llm_connect_timeout: 3s
-  tool_timeout: 5s
-  max_steps: 20
-  max_concurrent_runs: 8
+ai:
+  # AI 数据面（backend/ai）：助手对话、智能体、监控 / 故障 AI 摘要都由它执行，core 只做鉴权、授权、转发与 SSE 中继。
+  # addr 为空 = 未部署：助手 / 智能体接口返回 503 AI_PLANE_UNAVAILABLE，AI 摘要跳过，其余功能不受影响。
+  #   export REBORN_AI_ADDR=http://127.0.0.1:8070
+  #   export REBORN_AI_INTERNAL_KEY='<openssl rand -hex 32>'   # 与数据面读同一个变量；启动时按指纹核对
+  addr: ${AI_ADDR:}
+  internal_key: ${AI_INTERNAL_KEY:}
+  timeout: 30s
 knowledge:
-  # 知识库：向量化服务（OpenAI 兼容 /v1/embeddings）。与 assistant 的对话模型分离（通常不是同一供应商）。
-  # api_key 由环境变量注入（env.NewSource("KRATOS") 去掉 KRATOS_ 前缀后注入为 KNOWLEDGE_EMBEDDING_API_KEY 键）：
-  #   export KRATOS_KNOWLEDGE_EMBEDDING_API_KEY=...
+  # 知识库：向量化服务（OpenAI 兼容 /v1/embeddings）。与 AI 数据面的对话模型分离（通常不是同一供应商），留在 core。
+  # api_key 由环境变量注入（env.NewSource("KRATOS") 去掉 REBORN_ 前缀后注入为 KNOWLEDGE_EMBEDDING_API_KEY 键）：
+  #   export REBORN_KNOWLEDGE_EMBEDDING_API_KEY=...
   # 未设置时不向量化，检索只走全文；数据库未安装 pgvector 时同样只走全文（启动日志会提示）。
   # 向量维度固定 1024（bge-m3 / text-embedding-v3 的缺省维度）；换模型后在「知识库管理」里重建索引。
   embedding:
@@ -93,26 +87,6 @@ knowledge:
   index_concurrency: 2
   # 已结束（成功 / 失败）的文件导入任务保留期；缺省 30 天，0s = 不清理。
   ingest_job_retention: 2592000s
-agent:
-  # 运维 Agent：以机器账号对故障做无人值守诊断，并按预案提出处置建议（设计见 backend/docs/ops-agent-functional-design.md）。
-  # 模型接入与工具执行回环沿用 assistant 段；assistant.api_key 为空时即使 enabled 也不可用。
-  enabled: true
-  # 单任务时限（Profile 预算未设置时的缺省；protojson 秒格式）、最多模型调用次数、单实例并发任务数。
-  task_timeout: 480s
-  max_steps: 20
-  max_concurrent_tasks: 3
-  # 全局日 token 预算：耗尽后新任务直接过期并通知管理员角色；上线前的保守值，回放评估后按用量重设。
-  daily_prompt_token_budget: 2000000
-  daily_completion_token_budget: 300000
-  # 按工具（proto full method）的回环调用超时覆盖：日志 / 诊断类接口更长，其余沿用 assistant.tool_timeout。
-  tool_timeout_overrides:
-    "/job.v1.JobExecutionService/GetJobExecutionLog": 15s
-    "/k8s.v1.K8sInsightService/DiagnosePod": 15s
-    "/k8s.v1.K8sInsightService/DiagnoseWorkload": 15s
-  # 运行记录及其助手会话的保留期（90 天）；排队超时；失败重试退避序列（长度即最多重试次数）。
-  retention: 7776000s
-  queue_ttl: 600s
-  retry_backoff: [30s, 120s, 600s]
 oncall:
   # 已删除值班表的班次保留期；缺省 30 天，0s = 不清理（在用值班表的班次不受影响）。
   deleted_schedule_shift_retention: 2592000s
@@ -129,12 +103,12 @@ monitor:
   topology_relations: ["host_runs_vm:src", "uplink:dst"]
   # 平台自监控通知（数据源持续不可用、规则持续评估失败）的收件角色编码；留空 = 交由通知路由的固定收件人与订阅者。
   engine_notify_roles: []
-  # 生成一条 AI 摘要的时间上限（智能助手未配置模型密钥时不生成摘要）。
+  # 生成一条 AI 摘要的时间上限（AI 数据面未部署时不生成摘要）。
   ai_summary_timeout: 30s
 k8s:
   # core 与容器平台数据面（backend/k8s）之间的身份头签名密钥，至少 32 字节；两边读同一个环境变量，
   # 启动时按指纹核对是否一致：
-  #   export KRATOS_K8S_INTERNAL_KEY='<openssl rand -hex 32>'
+  #   export REBORN_K8S_INTERNAL_KEY='<openssl rand -hex 32>'
   # 为空时集群登记仍可用，资源类接口返回 503。
   internal_key: ${K8S_INTERNAL_KEY:}
   agent:
@@ -151,7 +125,7 @@ k8s:
     # 限时 kubeconfig 的最长有效期（上限 7 天）
     max_ttl: 604800s
 bus:
-  # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，KRATOS_BUS_URL）；这里只放本服务的 NATS 用户。
+  # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，REBORN_BUS_URL）；这里只放本服务的 NATS 用户。
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。
   user: ${BUS_USER_CORE:}
   password: ${BUS_PASSWORD_CORE:}

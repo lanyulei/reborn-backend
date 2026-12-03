@@ -150,7 +150,7 @@ func NewConfig(c *conf.Runner, version AgentVersion) (*Config, error) {
 		return nil, errors.New("runner.engine_url must be an http(s) URL like https://job-engine.internal:8051")
 	}
 	if _, _, ok := jobcontract.ParseRunnerToken(cfg.Token); !ok {
-		return nil, errors.New("runner.token is missing or malformed (export KRATOS_RUNNER_TOKEN=<runner id>.<secret>)")
+		return nil, errors.New("runner.token is missing or malformed (export REBORN_RUNNER_TOKEN=<runner id>.<secret>)")
 	}
 	if cfg.WorkDir == "" {
 		return nil, errors.New("runner.work_dir is required")

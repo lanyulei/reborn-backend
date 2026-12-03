@@ -30,8 +30,9 @@ func (p *fakePub) Publish(_ context.Context, ev *eventbus.Event) error {
 	return nil
 }
 
-// relay：发布成功置已发布；NATS 不可用时按退避重试、不放弃；信封不合法才放弃。
-func TestIntegration_RelayLifecycle(t *testing.T) {
+// newOutboxTable 建一张标准结构的临时发件箱表（用例结束时删除）。
+func newOutboxTable(t *testing.T) (*pgxpool.Pool, string) {
+	t.Helper()
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, dbtest.DSN(t))
 	if err != nil {
@@ -47,6 +48,13 @@ func TestIntegration_RelayLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+table) })
+	return pool, table
+}
+
+// relay：发布成功置已发布；NATS 不可用时按退避重试、不放弃；信封不合法才放弃。
+func TestIntegration_RelayLifecycle(t *testing.T) {
+	ctx := context.Background()
+	pool, table := newOutboxTable(t)
 	insert := func(ev *eventbus.Event) {
 		if _, err := pool.Exec(ctx, eventbus.OutboxInsertSQL(table), eventbus.OutboxInsertArgs(ev)...); err != nil {
 			t.Fatal(err)
@@ -98,5 +106,43 @@ func TestIntegration_RelayLifecycle(t *testing.T) {
 	}
 	if len(pub.calls) != 4 {
 		t.Fatalf("publish calls = %v", pub.calls)
+	}
+}
+
+// 保留期维护：陈旧的待发布行被放弃（带说明），落定已久的行被删除，新鲜的行不动。
+func TestIntegration_HousekeepOutbox(t *testing.T) {
+	pool, table := newOutboxTable(t)
+	ctx := context.Background()
+	exec := func(ctx context.Context, sql string, args ...any) (int64, error) {
+		tag, err := pool.Exec(ctx, sql, args...)
+		return tag.RowsAffected(), err
+	}
+	insert := func(id string, status int32, eventAge, doneAge string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, "INSERT INTO "+table+" (id, producer, topic, status, event_time, publish_time) VALUES ($1, 'core', 'a.b', $2, now() - $3::interval, CASE WHEN $4 = '' THEN NULL ELSE now() - $4::interval END)",
+			id, status, eventAge, doneAge); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("018f3e1a-0000-7000-8000-0000000000a1", eventbus.OutboxPending, "8 days", "")
+	insert("018f3e1a-0000-7000-8000-0000000000a2", eventbus.OutboxPending, "1 hour", "")
+	insert("018f3e1a-0000-7000-8000-0000000000a3", eventbus.OutboxPublished, "9 days", "8 days")
+	insert("018f3e1a-0000-7000-8000-0000000000a4", eventbus.OutboxPublished, "2 days", "1 day")
+	expired, pruned, err := eventbus.HousekeepOutbox(ctx, exec, table, eventbus.OutboxPendingTTL, eventbus.OutboxRetention, 100)
+	if err != nil || expired != 1 || pruned != 1 {
+		t.Fatalf("housekeep = %d expired, %d pruned, %v", expired, pruned, err)
+	}
+	var status int32
+	var reason string
+	if err := pool.QueryRow(ctx, "SELECT status, last_error FROM "+table+" WHERE id = $1", "018f3e1a-0000-7000-8000-0000000000a1").Scan(&status, &reason); err != nil || status != eventbus.OutboxGivenUp || reason != eventbus.OutboxExpiredReason {
+		t.Fatalf("stale pending row = %d %q %v", status, reason, err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("rows after housekeeping = %d, %v", n, err)
+	}
+	// 第二轮：刚放弃的行还在保留期内，什么都不做。
+	if expired, pruned, err := eventbus.HousekeepOutbox(ctx, exec, table, eventbus.OutboxPendingTTL, eventbus.OutboxRetention, 100); err != nil || expired != 0 || pruned != 0 {
+		t.Fatalf("second housekeep = %d, %d, %v", expired, pruned, err)
 	}
 }

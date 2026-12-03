@@ -18,10 +18,10 @@ UNION ALL SELECT 'monitor-action', count(*), COALESCE(EXTRACT(EPOCH FROM now() -
 UNION ALL SELECT 'monitor-action-ai', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(create_time)), 0) FROM monitor_alert_action WHERE status = 1 AND kind = 3
 UNION ALL SELECT 'monitor-notify', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(create_time)), 0) FROM monitor_notify_outbox WHERE status = 1
 UNION ALL SELECT 'monitor-engine-notify', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(create_time)), 0) FROM monitor_engine_event WHERE status = 1
-UNION ALL SELECT 'agent-runner', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(queued_time)), 0) FROM agent_task WHERE status = 'queued'
 UNION ALL SELECT 'knowledge-ingest', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(create_time)), 0) FROM knowledge_ingest_job WHERE status = 1
 UNION ALL SELECT 'knowledge-index', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(create_time)), 0) FROM knowledge_index_job WHERE status = 1
-UNION ALL SELECT 'job-signal', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(create_time)), 0) FROM job_trigger_fire WHERE signal_state = 1`
+UNION ALL SELECT 'job-signal', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(create_time)), 0) FROM job_trigger_fire WHERE signal_state = 1
+UNION ALL SELECT 'event-relay', count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(event_time)), 0) FROM system_event_outbox WHERE status = 1`
 
 // BacklogStatsRepo 后台循环积压的数据源。它是 server.BacklogStats 的实现，在组合根 wire.Bind；本包不得
 // import server（depguard），接口是否满足由 wire 生成时校验。

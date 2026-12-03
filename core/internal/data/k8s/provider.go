@@ -53,7 +53,7 @@ var ProviderSet = wire.NewSet(
 )
 
 // SecretSealer 集群凭据加密：kit/secretbox（AES-256-GCM），主密钥与通知渠道凭据相同
-// （KRATOS_NOTIFY_MASTER_KEY）。只暴露 Seal——core 不解密集群凭据，解密只发生在数据面。
+// （REBORN_NOTIFY_MASTER_KEY）。只暴露 Seal——core 不解密集群凭据，解密只发生在数据面。
 type SecretSealer struct {
 	box *secretbox.Box
 }

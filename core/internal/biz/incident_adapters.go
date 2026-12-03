@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	bizassistant "github.com/lanyulei/reborn/backend/core/internal/biz/assistant"
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	bizincident "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
@@ -18,7 +17,7 @@ import (
 )
 
 // 故障管理域的跨域适配器（组合根）：incident 域定义的窄接口（biz/incident/deps.go）在这里用 system / oncall /
-// monitor / cmdb / ticket / workflow / job / assistant / file 各域**已有的公开用例方法**实现。依赖单向
+// monitor / cmdb / ticket / workflow / job / file 各域**已有的公开用例方法**实现（AI 摘要见 aiplane_adapters.go）。依赖单向
 // （incident → 各域）：各域不感知故障域；对它们的改动只有几处可选过滤字段（cmdb 历史按资源集合、job 执行按
 // 资源集合、k8s 变更按时间窗、workflow 实例按业务对象与时间窗）与监控域新增的只读告警事件视图。
 
@@ -26,27 +25,12 @@ import (
 var IncidentProviderSet = wire.NewSet(
 	NewIncidentDirectory, NewIncidentAdmins, NewIncidentAccounts, NewIncidentPermissions, NewIncidentDuty, NewIncidentOncallGroups, NewIncidentSchedules,
 	NewIncidentAlerts, NewIncidentMatchers, NewIncidentCMDB, NewIncidentChangeSources, NewIncidentTickets, NewIncidentWorkflows,
-	NewIncidentJobs, NewIncidentSummarizer, NewIncidentFiles, NewIncidentWorkdays, NewIncidentSiteURL,
+	NewIncidentJobs, NewIncidentFiles, NewIncidentWorkdays, NewIncidentSiteURL,
 )
 
 // ---------------------------------------------------------------------------
-// assistant / file / workflow calendar / 配置
+// file / workflow calendar / 配置
 // ---------------------------------------------------------------------------
-
-// NewIncidentSummarizer 构造故障域的文本摘要适配器（与监控域同一模型客户端、同一并发上限）。
-// 不复用监控域的 Summarizer 实例：它依赖助手的 AgentUsecase，而 AgentUsecase 又经页内上下文提供者依赖故障用例，
-// 直接复用会成环；这里只取模型客户端与启用开关，摘要逻辑与并发名额和监控域同一实现。
-func NewIncidentSummarizer(cfg bizassistant.AgentConfig, model bizassistant.ChatModel) bizincident.Summarizer {
-	return incidentSummarizer{monitorSummarizer: monitorSummarizer{model: model, sem: make(chan struct{}, monitorSummaryConcurrency)}, enabled: cfg.Enabled}
-}
-
-type incidentSummarizer struct {
-	monitorSummarizer
-	enabled bool
-}
-
-// Available implements bizincident.Summarizer.
-func (s incidentSummarizer) Available() bool { return s.enabled }
 
 type incidentFiles struct {
 	files *bizfile.Usecase

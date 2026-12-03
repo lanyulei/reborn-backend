@@ -2,21 +2,22 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
 	"time"
 
 	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
-	incidentservice "github.com/lanyulei/reborn/backend/core/internal/service/incident"
 
 	corebiz "github.com/lanyulei/reborn/backend/core/internal/biz"
-	bizassistant "github.com/lanyulei/reborn/backend/core/internal/biz/assistant"
+	bizaiplane "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
+	aiplaneservice "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	assistantservice "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
 	cmdbservice "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
 	fileservice "github.com/lanyulei/reborn/backend/core/internal/service/file"
@@ -28,6 +29,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/durationpb"
 )
+
+// testAIInternalKey core 与 AI 数据面之间的身份头密钥（测试值，32 字节）。
+const testAIInternalKey = "0123456789abcdef0123456789abcdef"
 
 // testServices 是 e2e 测试装配产物：十一个 service、授权用例与测试签发器
 // （authSvc 供路由注册，signer 供测试直接签发访问令牌）。
@@ -53,23 +57,24 @@ type testServices struct {
 	deadLetter    *notifyservice.NotifyDeadLetterService
 	assistant     *assistantservice.AssistantService
 	assistantChat *assistantservice.AssistantChatService
-	chatModel     *testfake.ChatModel
-	loopback      *testfake.Loopback
-	assistantData *testfake.AssistantStore
-	cmdbModel     *cmdbservice.CmdbModelService
-	cmdbCI        *cmdbservice.CmdbCIService
-	cmdbRelation  *cmdbservice.CmdbRelationService
-	cmdbScope     *cmdbservice.CmdbScopeService
-	cmdbSync      *cmdbservice.CmdbSyncService
-	cmdbInsight   *cmdbservice.CmdbInsightService
-	syncData      *testfake.SyncStore
-	cmdbData      *testfake.CmdbStore
-	store         *testfake.Store
-	monitor       monitorServices
-	job           jobServices
-	k8s           k8sServices
-	authz         *biz.AuthzUsecase
-	signer        *biz.TokenSigner
+	// aiPlane AI 数据面的桩（未配置：助手 / 智能体接口返回 503）；planeUC 网关用例（内部接口与委托令牌的 e2e 用）。
+	aiPlane      *testfake.AIPlane
+	planeUC      *bizaiplane.PlaneUsecase
+	aiPlaneSvc   *aiplaneservice.PlaneService
+	cmdbModel    *cmdbservice.CmdbModelService
+	cmdbCI       *cmdbservice.CmdbCIService
+	cmdbRelation *cmdbservice.CmdbRelationService
+	cmdbScope    *cmdbservice.CmdbScopeService
+	cmdbSync     *cmdbservice.CmdbSyncService
+	cmdbInsight  *cmdbservice.CmdbInsightService
+	syncData     *testfake.SyncStore
+	cmdbData     *testfake.CmdbStore
+	store        *testfake.Store
+	monitor      monitorServices
+	job          jobServices
+	k8s          k8sServices
+	authz        *biz.AuthzUsecase
+	signer       *biz.TokenSigner
 }
 
 // newTestServices 组装真实依赖链（biz 用例 + 内存仓储）下的 service 与签发器。
@@ -124,28 +129,18 @@ func newTestServices(t *testing.T) testServices {
 	// 插件登记：独立的内存仓储，未登记引用检查器；通知渠道经它校验渠道插件（与生产装配同一个适配器）。
 	pluginBundleUC := bizplugin.NewBundleUsecase(pluginStore, nil)
 	channelUC := biznotify.NewPluginChannelUsecase(store, store, store, corebiz.NewNotifyPluginCatalog(pluginBundleUC)).WithTestEventCooldown(0)
-	// 智能助手：脚本模型桩 + 真实 HTTP 回环（地址在 httptest 启动后注入），
-	// 工具调用真实经过 auth/authz 中间件链。
-	chatModel := testfake.NewChatModel()
-	loopback := testfake.NewLoopback()
-	assistantData := testfake.NewAssistantStore()
-	catalog, err := assistantservice.NewToolCatalog()
+	// 智能助手 / 智能体：core 只做转发，数据面以桩代替（缺省未配置 → 503 AI_PLANE_UNAVAILABLE）；
+	// 工具目录从真实的接口枚举生成，委托令牌经真实的签发器。
+	catalog, err := aiplaneservice.NewToolCatalog()
 	if err != nil {
-		t.Fatalf("assistantservice.NewToolCatalog() error = %v", err)
+		t.Fatalf("aiplaneservice.NewToolCatalog() error = %v", err)
 	}
-	agentUC := bizassistant.NewAgentUsecase(bizassistant.AgentDeps{
-		Convs:   assistantData.Conversations(),
-		Msgs:    assistantData.Messages(),
-		Calls:   assistantData.ToolCalls(),
-		Model:   chatModel,
-		Invoker: loopback,
-		Perms:   authzUC,
-		Actors:  userUC,
-		Catalog: catalog,
-		Cfg:     bizassistant.AgentConfig{Enabled: true, Timeout: 30 * time.Second, MaxSteps: 6, MaxConcurrentRuns: 4},
-		Logger:  testLogger(),
+	aiPlane := testfake.NewAIPlane()
+	planeUC := bizaiplane.NewPlaneUsecase(&bizaiplane.Deps{
+		Plane: aiPlane, Delegator: signer, Machine: authUC, Authz: authzUC,
+		Accounts: testAIAccounts{users: userUC, store: store},
+		Profiles: aiPlane, Catalog: catalog, Logger: testLogger(),
 	})
-	conversationUC := bizassistant.NewConversationUsecase(assistantData.Conversations(), assistantData.Messages(), assistantData.ToolCalls())
 	// CMDB：内存仓储，模型/资源/关系/历史语义对齐 data 层。
 	cmdbData := testfake.NewCmdbStore()
 	roleUC := biz.NewRoleUsecase(store, store, authorizer)
@@ -184,11 +179,11 @@ func newTestServices(t *testing.T) testServices {
 		cmdbInsight:   cmdbservice.NewCmdbInsightService(cmdbInsightUC, cmdbScopeUC),
 		syncData:      syncData,
 		cmdbData:      cmdbData,
-		assistant:     assistantservice.NewAssistantService(conversationUC),
-		assistantChat: assistantservice.NewAssistantChatService(agentUC),
-		chatModel:     chatModel,
-		loopback:      loopback,
-		assistantData: assistantData,
+		assistant:     assistantservice.NewAssistantService(planeUC),
+		assistantChat: assistantservice.NewAssistantChatService(planeUC),
+		aiPlane:       aiPlane,
+		planeUC:       planeUC,
+		aiPlaneSvc:    aiplaneservice.NewPlaneService(&conf.AI{InternalKey: testAIInternalKey}, planeUC, testLogger()),
 		user:          service.NewUserService(userUC, deptUC),
 		dept:          service.NewDeptService(deptUC),
 		file:          fileservice.NewFileService(fileUC),
@@ -241,46 +236,7 @@ func TestNewHTTPServerWithOptions(t *testing.T) {
 			Addr:    "127.0.0.1:0",
 			Timeout: durationpb.New(time.Second),
 		}},
-		testLogger(),
-		svc.user,
-		svc.role,
-		svc.dept,
-		svc.auth,
-		svc.syscfg,
-		svc.loginLog,
-		svc.notify,
-		svc.template,
-		svc.route,
-		svc.silence,
-		svc.subscription,
-		svc.producer,
-		svc.event,
-		svc.dispatch,
-		svc.deliveryLog,
-		svc.deadLetter,
-		svc.assistant,
-		svc.assistantChat,
-		svc.cmdbModel,
-		svc.cmdbCI,
-		svc.cmdbRelation,
-		svc.cmdbScope,
-		svc.cmdbSync,
-		svc.cmdbInsight,
-		nil, nil, nil, // 值班域服务：需要 PostgreSQL，由 data 集成测试覆盖
-		svc.file,
-		nil, nil, nil, nil, nil, // 流程引擎域服务：执行状态存取需要 PostgreSQL，由 data 集成测试覆盖
-		nil, nil, // 工单域服务：依赖流程引擎，同样由 data 集成测试覆盖
-		svc.monitor.datasource, svc.monitor.group, svc.monitor.rule, svc.monitor.alert, svc.monitor.mute, svc.monitor.subscription,
-		svc.monitor.p2,
-		svc.job.credential, svc.job.project, svc.job.template, svc.job.execution, svc.job.runner,
-		svc.job.script, svc.job.policy, nil, nil, // 定时作业 / 触发器：触发队列与去重依赖 PostgreSQL，由 data 集成测试覆盖
-		svc.k8s.cluster, svc.k8s.scope, svc.k8s.audit, svc.k8s.resource, svc.k8s.workload, svc.k8s.stream, nil, nil, svc.k8s.insight, nil, nil, svc.k8s.conf,
-		nil, nil, nil, nil, // 知识库：检索与索引依赖 PostgreSQL，由 data 集成测试覆盖
-		incidentservice.Services{}, // 故障管理：数据依赖 PostgreSQL，由 data 集成测试覆盖
-		agentservice.Services{},    // 运维 Agent：同上
-		svc.pluginBundle,
-		svc.signer,
-		svc.authz,
+		testLogger(), svc.services(), svc.signer, svc.authz,
 		AllRoles(), nil, nil, // 全部角色；探活不接数据库、不带指标
 	)
 	if srv == nil {
@@ -289,4 +245,48 @@ func TestNewHTTPServerWithOptions(t *testing.T) {
 	if ep, err := srv.Endpoint(); err != nil || ep == nil {
 		t.Fatalf("http server endpoint = %v, err = %v", ep, err)
 	}
+}
+
+// services 把测试装配产物按域填进 Services（没装配的域留零值：那些接口由 data 集成测试覆盖）。
+func (svc testServices) services() *Services {
+	return &Services{
+		System:    SystemServices{User: svc.user, Role: svc.role, Dept: svc.dept, Auth: svc.auth, Config: svc.syscfg, LoginLog: svc.loginLog},
+		Notify:    NotifyServices{Channel: svc.notify, Template: svc.template, Route: svc.route, Silence: svc.silence, Subscription: svc.subscription, Producer: svc.producer, Event: svc.event, Dispatch: svc.dispatch, DeliveryLog: svc.deliveryLog, DeadLetter: svc.deadLetter},
+		Assistant: AssistantServices{Assistant: svc.assistant, Chat: svc.assistantChat},
+		Cmdb:      CmdbServices{Model: svc.cmdbModel, CI: svc.cmdbCI, Relation: svc.cmdbRelation, Scope: svc.cmdbScope, Sync: svc.cmdbSync, Insight: svc.cmdbInsight},
+		File:      svc.file,
+		Monitor:   MonitorServices{Datasource: svc.monitor.datasource, RuleGroup: svc.monitor.group, Rule: svc.monitor.rule, Alert: svc.monitor.alert, Mute: svc.monitor.mute, Subscription: svc.monitor.subscription, P2: svc.monitor.p2},
+		Job:       JobServices{Credential: svc.job.credential, Project: svc.job.project, Template: svc.job.template, Execution: svc.job.execution, Runner: svc.job.runner, Script: svc.job.script, Policy: svc.job.policy},
+		K8s:       K8sServices{Cluster: svc.k8s.cluster, Scope: svc.k8s.scope, Audit: svc.k8s.audit, Resource: svc.k8s.resource, Workload: svc.k8s.workload, Stream: svc.k8s.stream, Insight: svc.k8s.insight, Conf: svc.k8s.conf},
+		Agent:     agentservice.NewServices(svc.planeUC), // 运维 Agent：转发器，数据面由桩代替
+		Plugin:    svc.pluginBundle,
+		AIPlane:   svc.aiPlaneSvc, Tools: svc.planeUC.Catalog(), // core 对数据面的内部接口；委托令牌只能调工具目录内的接口
+	}
+}
+
+// testAIAccounts AI 网关的账号窄接口（内存仓储没有组织目录仓储的全部方法，显示名直接按 ID 读用户）。
+type testAIAccounts struct {
+	users *biz.UserUsecase
+	store *testfake.Store
+}
+
+func (a testAIAccounts) Describe(ctx context.Context, id string) (*bizaiplane.Account, error) {
+	u, err := a.users.Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, biz.ErrUserNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &bizaiplane.Account{ID: u.ID, Username: u.Username, Nickname: u.Nickname, IsAdmin: u.IsAdmin, Machine: u.IsMachine(), Enabled: u.Status == biz.StatusEnabled}, nil
+}
+
+func (a testAIAccounts) Names(ctx context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range ids {
+		if u, err := a.store.GetUser(ctx, id); err == nil {
+			out[id] = u.Nickname
+		}
+	}
+	return out, nil
 }

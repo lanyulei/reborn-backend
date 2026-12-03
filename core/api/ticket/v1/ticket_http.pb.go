@@ -924,7 +924,7 @@ func (c *TicketServiceHTTPClientImpl) RateTicket(ctx context.Context, in *RateTi
 }
 
 // UpdateTicketForm UpdateTicketForm 当前处理人补充 / 修改表单：只能改流程当前环节允许编辑的字段，改动同步到流程变量
-// （后续的分支条件、处理人规则按新值计算）。
+//（后续的分支条件、处理人规则按新值计算）。
 func (c *TicketServiceHTTPClientImpl) UpdateTicketForm(ctx context.Context, in *UpdateTicketFormRequest, opts ...http.CallOption) (*UpdateTicketFormResponse, error) {
 	var out UpdateTicketFormResponse
 	pattern := "/api/v1/ticket/order/{id}/form"

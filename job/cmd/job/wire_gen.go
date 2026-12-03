@@ -71,6 +71,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	busRelay := worker.BusRelay{
 		Bus:    natsbusBus,
 		Outbox: store,
+		Keeper: dataData,
 	}
 	set, err := worker.NewSet(engine, runnerUsecase, housekeepUsecase, locker, busRelay, metrics, logger)
 	if err != nil {

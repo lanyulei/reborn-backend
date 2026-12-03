@@ -45,7 +45,7 @@ func TestNewTokenSigner(t *testing.T) {
 			Secret:     strings.Repeat("k", 32),
 			AccessTtl:  durationpb.New(15 * time.Minute),
 			RefreshTtl: durationpb.New(24 * time.Hour),
-			Issuer:     "monitor",
+			Issuer:     "reborn",
 		},
 	}
 	cases := []struct {

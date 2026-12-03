@@ -1,0 +1,18 @@
+version: v2
+# AI 数据面不暴露 proto 接口（core → ai 的 HTTP 协议定义在 kit/aicontract；助手 / 智能体接口的消息类型沿用
+# core 的 api/assistant/v1、api/agent/v1 生成包）：只有内部配置结构（internal/conf），无远程依赖、无 buf.lock。
+modules:
+  - path: internal
+  # 各服务共用的配置结构：符号链接到 ../kit/proto（buf 不接受工作区目录之外的模块路径）。
+  - path: kitproto
+lint:
+  use:
+    - STANDARD
+  ignore:
+    - kitproto
+  ignore_only:
+    PACKAGE_VERSION_SUFFIX:
+      - internal/conf/conf.proto
+breaking:
+  use:
+    - FILE

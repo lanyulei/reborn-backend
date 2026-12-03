@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/eventbus"
 	"github.com/lanyulei/reborn/backend/kit/eventbus/natsbus"
 	"github.com/lanyulei/reborn/backend/kit/eventbus/pgoutbox"
 
@@ -65,7 +66,7 @@ func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, housekeep *biz.Housekeep
 			return purgeLeader.Run(ctx, housekeep.PurgeLogs)
 		}),
 	}}
-	// 事件总线 relay：发件箱 → NATS（接入总线时才有；多实例安全，不选主）。
+	// 事件总线 relay：发件箱 → NATS（接入总线时才有；多实例安全，不选主）。发件箱的保留期维护选主跑（恒有）。
 	if bus.Bus != nil && bus.Outbox != nil {
 		relay, err := pgoutbox.NewRelay("event-relay", bus.Outbox, bus.Bus, logger)
 		if err != nil {
@@ -73,13 +74,30 @@ func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, housekeep *biz.Housekeep
 		}
 		s.Engine = append(s.Engine, loop.New("event-relay", busRelayInterval, logger, rec, relay))
 	}
+	if bus.Keeper != nil {
+		s.Engine = append(s.Engine, loop.New("event-outbox-housekeep", time.Hour, logger, rec, func(ctx context.Context) (int, error) {
+			return purgeLeader.Run(ctx, func(ctx context.Context) (int, error) {
+				expired, pruned, err := bus.Keeper.HousekeepOutbox(ctx, eventbus.OutboxPendingTTL, eventbus.OutboxRetention, outboxHousekeepBatch)
+				return expired + pruned, err
+			})
+		}))
+	}
 	return s, nil
 }
+
+// OutboxKeeper 发件箱的保留期维护（data 实现）。
+type OutboxKeeper interface {
+	HousekeepOutbox(ctx context.Context, pendingTTL, retention time.Duration, limit int) (expired, pruned int, err error)
+}
+
+// outboxHousekeepBatch 每轮维护的条数上限。
+const outboxHousekeepBatch = 5000
 
 // BusRelay 事件总线的 relay 依赖（未接入总线时两者为 nil）。
 type BusRelay struct {
 	Bus    *natsbus.Bus
 	Outbox *pgoutbox.Store
+	Keeper OutboxKeeper
 }
 
 // busRelayInterval relay 的轮询周期：有积压时连续发布。

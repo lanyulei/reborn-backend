@@ -1,7 +1,7 @@
 GOFLAGS?=
-# 本地环境变量：backend/.env（不入库，模板见 ../.env.example），全部服务共用一份；只导出 KRATOS_* 与 SERVER_ROLES。
+# 本地环境变量：backend/.env（不入库，模板见 ../.env.example），全部服务共用一份；只导出 REBORN_*（过渡期连同旧前缀 KRATOS_*）与 SERVER_ROLES。
 -include ../.env
-export $(filter KRATOS_% SERVER_ROLES,$(.VARIABLES))
+export $(filter REBORN_% KRATOS_% SERVER_ROLES,$(.VARIABLES))
 
 # 工具版本锁定：禁止 @latest（依赖治理，契约见 ../notify/AGENTS.md）。
 GOLANGCI_LINT_VERSION:=v2.15.0
@@ -23,7 +23,7 @@ gen:
 	@buf dep update || echo "warn: buf dep update 失败（buf.build 不可达），改用本地缓存继续"
 	buf generate
 	buf generate --template buf.gen.config.yaml
-	buf build --exclude-imports -o - | go run ./internal/service/assistant/gendoc > internal/service/assistant/fielddoc.json
+	buf build --exclude-imports -o - | go run ./internal/service/aiplane/gendoc > internal/service/aiplane/fielddoc.json
 	go tool wire gen ./cmd/server
 
 .PHONY: dep
@@ -60,7 +60,7 @@ test:
 	go test ./... -race -shuffle=on
 
 .PHONY: migrate
-# migrate 应用全部未执行的 migrations/*.up.sql（golang-migrate；DSN 取 KRATOS_DATA_DATABASE_SOURCE（../.env），可重复执行）。
+# migrate 应用全部未执行的 migrations/*.up.sql（golang-migrate；DSN 取 REBORN_DATA_DATABASE_SOURCE（../.env），可重复执行）。
 migrate:
 	go run ./cmd/migrate -conf configs up
 

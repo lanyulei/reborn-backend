@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
@@ -27,7 +28,7 @@ type BusEnabled bool
 // 不应该在总线不可用时悄悄退回轮询——那会让两种投递路径同时存在。
 func NewBus(c *kitconf.Bus, logger *slog.Logger) (*natsbus.Bus, func(), error) {
 	if c.GetUrl() == "" {
-		logger.Info("event bus not configured; cross-service links fall back to table polling")
+		logger.Warn("event bus not configured: monitor / job links fall back to table polling; incidents will NOT start AI agent tasks and AI runner alerts will not arrive (events stay in system_event_outbox and expire after 7 days)")
 		return nil, func() {}, nil
 	}
 	return natsbus.Connect(context.Background(), natsbus.Options{
@@ -69,6 +70,14 @@ func (d *Data) PruneConsumed(ctx context.Context, retentionSeconds float64, limi
 	return int(tag.RowsAffected()), nil
 }
 
+// HousekeepOutbox 发件箱的保留期维护（kit/eventbus.HousekeepOutbox）：陈旧的待发布行放弃、落定已久的行删除。
+func (d *Data) HousekeepOutbox(ctx context.Context, pendingTTL, retention time.Duration, limit int) (expired, pruned int, err error) {
+	return eventbus.HousekeepOutbox(ctx, func(ctx context.Context, sql string, args ...any) (int64, error) {
+		tag, err := d.Pool.Exec(ctx, sql, args...)
+		return tag.RowsAffected(), err
+	}, coreOutboxTable, pendingTTL, retention, limit)
+}
+
 // HealthProbe 探活：数据库连通（Ping）与事件总线连接（BusHealth）。server 的 /healthz 用它。
 type HealthProbe struct {
 	data *Data
@@ -83,3 +92,6 @@ func (p *HealthProbe) Ping(ctx context.Context) error { return p.data.Ping(ctx) 
 
 // BusHealthy 事件总线连接是否可用；未接入恒为 nil。
 func (p *HealthProbe) BusHealthy() error { return p.bus.Healthy() }
+
+// BusConfigured 是否接入了事件总线（/healthz 据此标注「未配置」，与「断了」区分）。
+func (p *HealthProbe) BusConfigured() bool { return p.bus != nil }

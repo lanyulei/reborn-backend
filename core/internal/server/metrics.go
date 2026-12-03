@@ -33,6 +33,11 @@ type BusHealth interface {
 	BusHealthy() error
 }
 
+// BusConfig 探活对象还能报告是否接入了总线（未接入时 /healthz 标注「not configured」：故障不会自动起 AI 任务）。
+type BusConfig interface {
+	BusConfigured() bool
+}
+
 // TableStats 增长观测数据源（只读）：返回增长观测清单内各表的估算行数（表名 → 估算行数）。
 // 清单与查询都在 data 层（core/internal/data/table_stats.go），由 data 层实现、在组合根 wire.Bind
 // （同 Pinger）。返回值只用内建类型：server 与 data 互不 import（depguard），实现侧不必引用本包。
@@ -65,11 +70,6 @@ type Metrics struct {
 	// 事件总线：relay 发布与消费端处置。
 	busPublished metric.Int64Counter
 	busConsumed  metric.Int64Counter
-	// 运维 Agent：任务终态、阶段耗时、模型失败、token 用量（bizagent.Metrics）。
-	agentTasks  metric.Int64Counter
-	agentStage  metric.Float64Histogram
-	agentModel  metric.Int64Counter
-	agentTokens metric.Int64Counter
 }
 
 // NewMetrics 构造指标与导出器。积压指标与表增长观测指标在每次抓取时现查（前者一条走部分索引的聚合，
@@ -99,18 +99,6 @@ func NewMetrics(stats bizworkflow.JobStats, tables TableStats, backlogs BacklogS
 		return nil, nil, err
 	}
 	eventbus.SetRecorder(m)
-	if m.agentTasks, err = meter.Int64Counter("core_agent_tasks_total", metric.WithDescription("ops agent tasks reaching a terminal status, by status")); err != nil {
-		return nil, nil, err
-	}
-	if m.agentStage, err = meter.Float64Histogram("core_agent_stage_seconds", metric.WithDescription("ops agent stage duration by stage and status"), metric.WithUnit("s")); err != nil {
-		return nil, nil, err
-	}
-	if m.agentModel, err = meter.Int64Counter("core_agent_model_failures_total", metric.WithDescription("ops agent model-side failures by kind")); err != nil {
-		return nil, nil, err
-	}
-	if m.agentTokens, err = meter.Int64Counter("core_agent_tokens_total", metric.WithDescription("ops agent token usage by kind (prompt / completion)")); err != nil {
-		return nil, nil, err
-	}
 	overdue, err := meter.Int64ObservableGauge("core_workflow_jobs_overdue",
 		metric.WithDescription("workflow jobs pending for more than a minute past their due time"))
 	if err != nil {
@@ -256,43 +244,6 @@ func (m *Metrics) Record(ctx context.Context, name string, items int, err error)
 	}
 }
 
-// TaskFinished implements bizagent.Metrics.
-func (m *Metrics) TaskFinished(ctx context.Context, status string) {
-	if m == nil {
-		return
-	}
-	m.agentTasks.Add(ctx, 1, metric.WithAttributes(attribute.String("status", status)))
-}
-
-// StageFinished implements bizagent.Metrics.
-func (m *Metrics) StageFinished(ctx context.Context, stage, status string, d time.Duration) {
-	if m == nil {
-		return
-	}
-	m.agentStage.Record(ctx, d.Seconds(), metric.WithAttributes(attribute.String("stage", stage), attribute.String("status", status)))
-}
-
-// ModelFailure implements bizagent.Metrics.
-func (m *Metrics) ModelFailure(ctx context.Context, kind string) {
-	if m == nil {
-		return
-	}
-	m.agentModel.Add(ctx, 1, metric.WithAttributes(attribute.String("kind", kind)))
-}
-
-// Tokens implements bizagent.Metrics.
-func (m *Metrics) Tokens(ctx context.Context, prompt, completion int64) {
-	if m == nil {
-		return
-	}
-	if prompt > 0 {
-		m.agentTokens.Add(ctx, prompt, metric.WithAttributes(attribute.String("kind", "prompt")))
-	}
-	if completion > 0 {
-		m.agentTokens.Add(ctx, completion, metric.WithAttributes(attribute.String("kind", "completion")))
-	}
-}
-
 // probes 注册探活与指标端点（任何角色都有；不经鉴权中间件，不带业务数据）。
 // 这两个端点只应对集群内的探针 / 采集器开放，不要经网关暴露到公网。
 func probes(srv interface {
@@ -312,6 +263,10 @@ func probes(srv interface {
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		// 事件总线断了管理台还能用：单独一个字段报出来，不把探活整体打成 503（设计稿 2.5）。
+		if bc, ok := pinger.(BusConfig); ok && !bc.BusConfigured() {
+			_, _ = w.Write([]byte("ok\nbus: not configured"))
+			return
+		}
 		if bh, ok := pinger.(BusHealth); ok && bh.BusHealthy() != nil {
 			_, _ = w.Write([]byte("ok\nbus: unavailable"))
 			return

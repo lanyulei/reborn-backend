@@ -47,7 +47,7 @@ func init() {
 // HTTP 服务器恒有（非 api 角色时只剩探活与指标端点）。
 func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *http.Server, oncall *worker.OncallLoops, files *worker.FileLoops,
 	workflows *worker.WorkflowLoops, tickets *worker.TicketLoops, monitors *worker.MonitorLoops, k8s *worker.K8sLoops, jobs *worker.JobLoops,
-	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, agents *worker.AgentLoops, bus *worker.BusLoops,
+	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, ai *worker.AILoops, bus *worker.BusLoops,
 ) *kratos.App {
 	servers := []transport.Server{hs}
 	if roles.Has(server.RoleWorker) {
@@ -56,7 +56,7 @@ func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *h
 			worker.Named{Group: worker.GroupWorkflow, Loops: workflows}, worker.Named{Group: worker.GroupTicket, Loops: tickets},
 			worker.Named{Group: worker.GroupMonitor, Loops: monitors}, worker.Named{Group: worker.GroupK8s, Loops: k8s},
 			worker.Named{Group: worker.GroupJob, Loops: jobs}, worker.Named{Group: worker.GroupKnowledge, Loops: knowledge},
-			worker.Named{Group: worker.GroupIncident, Loops: incidents}, worker.Named{Group: worker.GroupAgent, Loops: agents},
+			worker.Named{Group: worker.GroupIncident, Loops: incidents}, worker.Named{Group: worker.GroupAI, Loops: ai},
 			worker.Named{Group: worker.GroupBus, Loops: bus},
 		)...)
 	}
@@ -79,7 +79,7 @@ func main() {
 	logger := httpx.NewLogger(httpx.JSONHandler(os.Stdout), id, Name, Version)
 	log.SetDefault(logger)
 
-	// 配置：kit 内嵌的共享基线 → 本服务 configs → KRATOS_ 环境变量（后者覆盖前者）。
+	// 配置：kit 内嵌的共享基线 → 本服务 configs → REBORN_ 环境变量（后者覆盖前者）。
 	var bc conf.Bootstrap
 	if err := bootstrap.Load(flagconf, &bc); err != nil {
 		panic(err)
@@ -88,11 +88,17 @@ func main() {
 	if err := keycheck.Startup(context.Background(), logger, bc.GetData().GetDatabase().GetSource(), true,
 		keycheck.Key{Name: keycheck.Master, Secret: bc.GetNotify().GetMaster().GetKey()},
 		keycheck.Key{Name: keycheck.K8sInternal, Secret: bc.GetK8S().GetInternalKey()},
+		keycheck.Key{Name: keycheck.AIInternal, Secret: bc.GetAi().GetInternalKey()},
 	); err != nil {
 		panic(err)
 	}
 
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Assistant, bc.Monitor, bc.K8S, bc.Knowledge, bc.Agent, bc.Oncall, bc.Bus, logger)
+	// AI 数据面配了地址却没接事件总线：故障不会自动起诊断、数据面的自监控通知到不了。这不是配置错误（助手对话与
+	// 人工召唤照常），但大概率是漏配，用 ERROR 级别提醒。
+	if bc.GetAi().GetAddr() != "" && bc.GetBus().GetUrl() == "" {
+		logger.Error("ai.addr is configured but bus.url is empty: incident-driven agent tasks and AI runner alerts need the event bus (set REBORN_BUS_URL)")
+	}
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, logger)
 	if err != nil {
 		panic(err)
 	}

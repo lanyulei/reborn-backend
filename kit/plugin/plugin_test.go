@@ -301,7 +301,7 @@ func TestHandlerPanicDoesNotKillProcess(t *testing.T) {
 }
 
 func TestPluginDoesNotInheritHostEnvironment(t *testing.T) {
-	t.Setenv("KRATOS_DATA_DATABASE_SOURCE", "postgres://secret")
+	t.Setenv("REBORN_DATA_DATABASE_SOURCE", "postgres://secret")
 	m := newTestManager(t, Options{})
 	mustLoad(t, m, selfSpec("env", "REGION=cn"))
 	env := call(t, m, "alpha", "env", "")

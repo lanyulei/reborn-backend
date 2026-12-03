@@ -40,6 +40,8 @@ const (
 	ErrorReason_ASSISTANT_CONFIRMATION_NOT_PENDING ErrorReason = 4
 	// ASSISTANT_LLM_UNAVAILABLE 模型服务不可用或返回错误，映射 HTTP 503。
 	ErrorReason_ASSISTANT_LLM_UNAVAILABLE ErrorReason = 5
+	// AI_PLANE_UNAVAILABLE AI 数据面未部署（ai.addr 为空）或不可达，映射 HTTP 503；前端据此提示「服务未部署」。
+	ErrorReason_AI_PLANE_UNAVAILABLE ErrorReason = 6
 )
 
 // Enum value maps for ErrorReason.
@@ -51,6 +53,7 @@ var (
 		3: "ASSISTANT_RUN_BUSY",
 		4: "ASSISTANT_CONFIRMATION_NOT_PENDING",
 		5: "ASSISTANT_LLM_UNAVAILABLE",
+		6: "AI_PLANE_UNAVAILABLE",
 	}
 	ErrorReason_value = map[string]int32{
 		"ASSISTANT_UNSPECIFIED":              0,
@@ -59,6 +62,7 @@ var (
 		"ASSISTANT_RUN_BUSY":                 3,
 		"ASSISTANT_CONFIRMATION_NOT_PENDING": 4,
 		"ASSISTANT_LLM_UNAVAILABLE":          5,
+		"AI_PLANE_UNAVAILABLE":               6,
 	}
 )
 
@@ -93,14 +97,15 @@ var File_assistant_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_assistant_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1fassistant/v1/error_reason.proto\x12\fassistant.v1\x1a\x13errors/errors.proto*\xe9\x01\n" +
+	"\x1fassistant/v1/error_reason.proto\x12\fassistant.v1\x1a\x13errors/errors.proto*\x89\x02\n" +
 	"\vErrorReason\x12\x19\n" +
 	"\x15ASSISTANT_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x12ASSISTANT_DISABLED\x10\x01\x1a\x04\xa8E\xf7\x03\x12*\n" +
 	" ASSISTANT_CONVERSATION_NOT_FOUND\x10\x02\x1a\x04\xa8E\x94\x03\x12\x1c\n" +
 	"\x12ASSISTANT_RUN_BUSY\x10\x03\x1a\x04\xa8E\x99\x03\x12,\n" +
 	"\"ASSISTANT_CONFIRMATION_NOT_PENDING\x10\x04\x1a\x04\xa8E\x99\x03\x12#\n" +
-	"\x19ASSISTANT_LLM_UNAVAILABLE\x10\x05\x1a\x04\xa8E\xf7\x03\x1a\x04\xa0E\xf4\x03B=Z;github.com/lanyulei/reborn/backend/core/api/assistant/v1;v1b\x06proto3"
+	"\x19ASSISTANT_LLM_UNAVAILABLE\x10\x05\x1a\x04\xa8E\xf7\x03\x12\x1e\n" +
+	"\x14AI_PLANE_UNAVAILABLE\x10\x06\x1a\x04\xa8E\xf7\x03\x1a\x04\xa0E\xf4\x03B=Z;github.com/lanyulei/reborn/backend/core/api/assistant/v1;v1b\x06proto3"
 
 var (
 	file_assistant_v1_error_reason_proto_rawDescOnce sync.Once

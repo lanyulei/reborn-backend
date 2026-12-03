@@ -405,7 +405,7 @@ type CreateJobRunnerResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// runner 新登记的节点。
 	Runner *JobRunner `protobuf:"bytes,1,opt,name=runner,proto3" json:"runner,omitempty"`
-	// token 接入令牌明文，只返回这一次；写入节点的配置（环境变量 KRATOS_RUNNER_TOKEN）。
+	// token 接入令牌明文，只返回这一次；写入节点的配置（环境变量 REBORN_RUNNER_TOKEN）。
 	Token         string `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -827,7 +827,7 @@ type Pipeline_Nats struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// url 连接地址，缺省 nats://127.0.0.1:4222。
 	Url string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
-	// token 连接令牌（yaml 用 ${KRATOS_NATS_TOKEN} 占位，不落文件）。
+	// token 连接令牌（yaml 用 ${REBORN_NATS_TOKEN} 占位，不落文件）。
 	Token string `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
 	// stream_prefix 流名前缀（<prefix>_EVENTS / <prefix>_DISPATCHES），缺省 NOTIFY。
 	StreamPrefix string `protobuf:"bytes,3,opt,name=stream_prefix,json=streamPrefix,proto3" json:"stream_prefix,omitempty"`

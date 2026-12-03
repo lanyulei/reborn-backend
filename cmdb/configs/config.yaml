@@ -1,6 +1,6 @@
 # CMDB 数据面（采集 / 对账）启动配置；密钥类字段从环境变量注入，禁止在本文件写入明文口令。
 # 数据库连接（data.database）与凭据加密主密钥（notify.master.key）全部服务一致，定义在共享基线
-# kit/bootstrap/shared.yaml，取值由环境变量注入（KRATOS_DATA_DATABASE_SOURCE / KRATOS_NOTIFY_MASTER_KEY，
+# kit/bootstrap/shared.yaml，取值由环境变量注入（REBORN_DATA_DATABASE_SOURCE / REBORN_NOTIFY_MASTER_KEY，
 # 本地见 backend/.env.example）；这里只写本服务特有的段，以及要偏离基线的值。
 # 生产环境的数据库账号用 cmdb_sync_role 成员（见 core/migrations/0034）。
 server:

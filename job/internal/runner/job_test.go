@@ -138,7 +138,7 @@ func TestRunShort(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestJobSuccess(t *testing.T) {
-	t.Setenv("KRATOS_RUNNER_TOKEN", "runner-token-must-not-leak")
+	t.Setenv("REBORN_RUNNER_TOKEN", "runner-token-must-not-leak")
 	g := newGitFixture(t, "")
 	cfg := testConfig(t)
 	eng := newFakeEngine()
@@ -184,7 +184,7 @@ func TestJobSuccess(t *testing.T) {
 		}
 	}
 	// 凭据与节点自己的环境都不在输出里；密码凭据不需要 agent。
-	for _, leak := range []string{"login-PASSWORD-1", "become-PASSWORD-2", "runner-token-must-not-leak", "KRATOS_", "SSH_AUTH_SOCK", cfg.Token} {
+	for _, leak := range []string{"login-PASSWORD-1", "become-PASSWORD-2", "runner-token-must-not-leak", "REBORN_", "KRATOS_", "SSH_AUTH_SOCK", cfg.Token} {
 		if strings.Contains(out, leak) || strings.Contains(logs.String(), leak) {
 			t.Fatalf("%q leaked:\n%s", leak, out)
 		}
@@ -895,7 +895,7 @@ func (e *e2e) log(x *biztest.Execution) string {
 }
 
 func TestEndToEnd(t *testing.T) {
-	t.Setenv("KRATOS_RUNNER_TOKEN", "env-token-must-not-leak")
+	t.Setenv("REBORN_RUNNER_TOKEN", "env-token-must-not-leak")
 	e := newE2E(t)
 	okID := e.submit("site.yml")
 	failID := e.submit("fail.yml")

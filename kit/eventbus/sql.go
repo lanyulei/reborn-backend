@@ -3,6 +3,7 @@ package eventbus
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // 发件箱表与消费门闩表的标准结构（迁移在 core/migrations，每个发布 / 消费服务各一张，归各自的数据库角色）：
@@ -62,6 +63,43 @@ func OutboxInsertDelayedSQL(table string) string {
 // 参数：$1 主题，$2 业务键。只删待发布的行：已发布的撤不回，由消费方按最新状态判定。
 func OutboxCancelPendingSQL(table string) string {
 	return fmt.Sprintf(`DELETE FROM %s WHERE topic = $1 AND key = $2 AND status = %d`, table, OutboxPending)
+}
+
+// 发件箱的保留期（各服务共用同一口径）：已发布 / 已放弃的行保留 OutboxRetention 后删除；待发布的行超过
+// OutboxPendingTTL 仍未发出（服务一直没接总线，或总线长期不可用）置为已放弃——它早已超过流的保留期，消费方不该再
+// 按一条陈旧的事件行动；放弃的条数进指标与日志，便于发现「一直没接总线」的部署。
+const (
+	OutboxRetention  = 7 * 24 * time.Hour
+	OutboxPendingTTL = 7 * 24 * time.Hour
+	// OutboxExpiredReason 过期放弃的行写进 last_error 的说明。
+	OutboxExpiredReason = "expired before publish"
+)
+
+// OutboxExpirePendingSQL 把入箱超过 $1 秒仍待发布的行置为已放弃（至多 $2 条）。
+func OutboxExpirePendingSQL(table string) string {
+	return fmt.Sprintf(`UPDATE %[1]s SET status = %[2]d, last_error = '%[3]s', publish_time = now()
+ WHERE id IN (SELECT id FROM %[1]s WHERE status = %[4]d AND event_time < now() - make_interval(secs => $1::float8) LIMIT $2)`,
+		table, OutboxGivenUp, OutboxExpiredReason, OutboxPending)
+}
+
+// OutboxPruneSQL 删除已发布 / 已放弃且落定超过 $1 秒的行（至多 $2 条）。
+func OutboxPruneSQL(table string) string {
+	return fmt.Sprintf(`DELETE FROM %[1]s WHERE id IN (SELECT id FROM %[1]s WHERE status <> %[2]d AND publish_time < now() - make_interval(secs => $1::float8) LIMIT $2)`,
+		table, OutboxPending)
+}
+
+// HousekeepOutbox 发件箱的保留期维护：先把陈旧的待发布行放弃（返回 expired），再删落定已久的行（返回 pruned）。
+// 每个发布服务一条小时级循环调用它；接没接总线都要跑（没接总线时发件箱只进不出，全靠它封顶）。
+func HousekeepOutbox(ctx context.Context, exec ExecFunc, table string, pendingTTL, retention time.Duration, limit int) (expired, pruned int, err error) {
+	n, err := exec(ctx, OutboxExpirePendingSQL(table), pendingTTL.Seconds(), limit)
+	if err != nil {
+		return 0, 0, fmt.Errorf("eventbus: expire pending %s: %w", table, err)
+	}
+	m, err := exec(ctx, OutboxPruneSQL(table), retention.Seconds(), limit)
+	if err != nil {
+		return int(n), 0, fmt.Errorf("eventbus: prune %s: %w", table, err)
+	}
+	return int(n), int(m), nil
 }
 
 // ExecFunc 处理器所在事务的执行面（core 的 txrun.Tx.Exec、pgx.Tx 的包装都满足）。

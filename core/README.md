@@ -78,6 +78,12 @@
 
 ## 快速开始
 
+一键本地环境（在 `backend/`，需要 Docker）：`make dev-up` 起 PostgreSQL（pgvector）+ NATS 并把开发库与集成测试库
+迁到最新，`make dev-run` 前台起全部服务（`SERVICES="core ai" make dev-run` 只起一部分），`make check-all` 跑七个模块的
+build / vet / lint / 单测，`make integration` 跑全仓集成测试。没有 `backend/.env` 时用一组固定的开发密钥（见
+`scripts/dev-env.sh`）；有 `.env` 则以它为准——注意它里面的 `REBORN_DATA_DATABASE_SOURCE` 指向哪个库，迁移就打到哪个库。
+以下是手工步骤。
+
 ```bash
 # 1. 安装依赖与锁定版本的工具链
 go mod download
@@ -139,22 +145,25 @@ go test ./...               -race -shuffle=on
 ## 配置与密钥
 
 - 配置按三层合并，后者覆盖前者：`../kit/bootstrap/shared.yaml`（全部服务共用的基线：数据库连接、
-  凭据加密主密钥，编译进二进制）→ `configs/config.yaml`（本服务特有的段）→ `KRATOS_` 前缀环境变量
-  （占位符 `${FOO_BAR}` 的取值，如 `KRATOS_DATA_DATABASE_SOURCE`）。
+  凭据加密主密钥，编译进二进制）→ `configs/config.yaml`（本服务特有的段）→ `REBORN_` 前缀环境变量
+  （占位符 `${FOO_BAR}` 的取值，如 `REBORN_DATA_DATABASE_SOURCE`）。
 - 口令与密钥只走环境变量，**禁止提交进仓库**：本地写在 `backend/.env`（不入库，模板
   `backend/.env.example`，各服务 Makefile 自动读取），部署时对应一份共享的 Secret。
-- 必须与其它服务一致的密钥（主密钥、与容器平台数据面的内部签名密钥）在启动时核对：core 把指纹登记进
+- AI 能力（助手对话、运维 Agent、监控 / 故障 AI 摘要）由独立的数据面服务 `backend/ai` 执行：core 只配 `ai.addr`
+  （`REBORN_AI_ADDR`，空 = 未部署，助手 / 智能体接口返回 503 `AI_PLANE_UNAVAILABLE`）与 `ai.internal_key`
+  （`REBORN_AI_INTERNAL_KEY`，与数据面同一把，至少 32 字节）；模型 API Key 只在数据面的配置里。
+- 必须与其它服务一致的密钥（主密钥、与容器平台 / AI 数据面的内部签名密钥）在启动时核对：core 把指纹登记进
   `system_key_check`（迁移 0079，首次写入为准），其余服务比对，不一致直接启动失败。轮换密钥时先停服务、
   删除对应行，再用新密钥启动 core。
 - 日志侧由 `log.WithFilter(log.FilterKey("password", "token", "secret", "authorization"))`
   在 handler 构建处统一脱敏。
-- 通知渠道凭据主密钥经 `KRATOS_NOTIFY_MASTER_KEY` 注入（config.yaml 占位
+- 通知渠道凭据主密钥经 `REBORN_NOTIFY_MASTER_KEY` 注入（config.yaml 占位
   `${NOTIFY_MASTER_KEY}`；`openssl rand -hex 32` 生成）。AES-256-GCM 加密落库；
   **留空时服务照常启动**，仅在写入带 secret 的渠道处报 `NOTIFY_SECRET_UNAVAILABLE`
   （不阻断未启用通知能力的部署），webhook 等 secret 渠道不受影响。
-- 容器平台 kube 代理入口的认证失败限速以来源地址为键。缺省（及 `KRATOS_TRUSTED_PROXIES` 未设置时）对端是
+- 容器平台 kube 代理入口的认证失败限速以来源地址为键。缺省（及 `REBORN_TRUSTED_PROXIES` 未设置时）对端是
   回环 / 私网地址就采信 `X-Forwarded-For`——部署在会改写该头的反向代理后面时，直连的调用方可以伪造它换限速键。
-  经环境变量 `KRATOS_TRUSTED_PROXIES` 配置可信代理清单（逗号分隔的 CIDR 或 IP，如 `10.0.0.0/8,192.168.1.10`）
+  经环境变量 `REBORN_TRUSTED_PROXIES` 配置可信代理清单（逗号分隔的 CIDR 或 IP，如 `10.0.0.0/8,192.168.1.10`）
   后，只有 TCP 对端属于清单时才采信该头，其余一律用对端地址。只在启动时读取；清单里没有有效条目时按未配置
   处理并打 WARN。
 
@@ -193,7 +202,7 @@ go test ./...               -race -shuffle=on
   或 s3（S3 兼容对象存储：AWS S3 / MinIO / 阿里云 OSS 的 S3 兼容端点；手写 SigV4，无第三方 SDK）。
   `internal/pkg/storage.ObjectStore` 为驱动接口，新增驱动只需在 data/file.NewStores 登记。
   切换：upload.driver 置为 s3 并填 upload.s3（endpoint / region / bucket / path_style / prefix），凭据经
-  KRATOS_DATA_UPLOAD_S3_ACCESS_KEY / KRATOS_DATA_UPLOAD_S3_SECRET_KEY 注入；配置不全装配阶段快速失败。桶须事先建好。
+  REBORN_DATA_UPLOAD_S3_ACCESS_KEY / REBORN_DATA_UPLOAD_S3_SECRET_KEY 注入；配置不全装配阶段快速失败。桶须事先建好。
   每个文件记录自己的驱动，切换只影响新上传的文件，旧文件仍按原驱动读取（不迁移存量，两边的存储都要保留）：
   POST   /api/v1/file                            上传（JSON：filename + Base64 data，≤5MiB；类型按内容嗅探并校验白名单，不含 HTML/SVG；
                                                单用户未绑定的临时文件 ≤100 个，超出 429 FILE_QUOTA_EXCEEDED）
@@ -247,20 +256,21 @@ go test ./...               -race -shuffle=on
   - 只承担 worker 角色的进程不注册任何业务接口，只保留 /healthz 与 /metrics；
   - 数据库连接总数 = 各进程数 × data.database.max_conns，须小于 PostgreSQL 的 max_connections；
   - 发布时两种角色一起升级（共用表结构）；停机宽限期应大于 15 秒（自动任务单次调用的上限）。
-  worker 角色还可以只跑一部分后台循环分组（把 AI Agent、知识库入库这类重活放到单独的进程 / 机器上）：配置
-  server.loops，或环境变量 SERVER_LOOPS=agent,knowledge（分组：oncall / file / workflow / ticket / monitor / k8s /
-  job / knowledge / incident / agent / bus；留空 = 全部；名字写错则启动失败）。bus 分组是事件总线的 relay
+  worker 角色还可以只跑一部分后台循环分组（把知识库入库这类重活放到单独的进程 / 机器上）：配置
+  server.loops，或环境变量 SERVER_LOOPS=incident,knowledge（分组：oncall / file / workflow / ticket / monitor / k8s /
+  job / knowledge / incident / ai / bus；留空 = 全部；名字写错则启动失败）。ai 分组只有 AI 数据面自监控事件的消费者
+  （运维 Agent 的运行器与清理循环在独立服务 backend/ai 里）。bus 分组是事件总线的 relay
   （core 发件箱 → NATS）与消费门闩清理，未配置总线时为空；各域的总线消费者随各自的分组一起启停。循环都是多实例安全的，同一分组可以在
   多个进程里同时跑；分开部署时每个分组都要有进程在跑，少了一个分组那个域的后台工作就不发生且不报错。
   探活与指标（任何角色都有；只应对集群内的探针 / 采集器开放，不要经网关暴露到公网）：
-  GET /healthz   数据库连通返回 200 ok，否则 503
+  GET /healthz   数据库连通返回 200 ok，否则 503；接入事件总线后第二行报 bus 状态（not configured / unavailable）
   GET /metrics   Prometheus 指标：core_loop_runs_total{loop,result} / core_loop_items_total{loop}（各后台循环的
                  迭代次数与处理条数）、core_workflow_jobs_overdue（到期超过一分钟仍待执行的流程作业数）、
                  core_workflow_jobs_overdue_seconds（其中最早一条拖了多久）、core_workflow_jobs_dead（死信数）、
                  core_loop_backlog{loop} / core_loop_backlog_oldest_seconds{loop}（各出队循环还有多少待处理、最早一条
                  已等了多久；loop 取值同 core_loop_runs_total，覆盖 ticket-action / incident-action / incident-webhook /
-                 monitor-action / monitor-action-ai / monitor-notify / monitor-engine-notify / agent-runner /
-                 knowledge-ingest / knowledge-index / job-signal）、core_queue_outcomes_total{queue,outcome}（各队列每条的
+                 monitor-action / monitor-action-ai / monitor-notify / monitor-engine-notify /
+                 knowledge-ingest / knowledge-index / job-signal / event-relay；agent-runner 在 backend/ai 的 ai_loop_backlog 里）、core_queue_outcomes_total{queue,outcome}（各队列每条的
                  处置结果：done / retried / dropped / released / skipped）、core_table_rows_estimate{table}（只增表的估算行数）
   建议告警：core_workflow_jobs_overdue > 0 持续 5 分钟（worker 没起来或处理不过来）；
   core_loop_runs_total{result="error"} 持续增长；core_workflow_jobs_dead > 0（有作业等人工处理）；
@@ -594,11 +604,13 @@ api/openapi.swagger.json   # 62 个接口（auth 4 + system 23 + notify 35），
 流；消费方以 durable consumer 订阅，处理器在业务事务里先过消费门闩（`system_event_consumed`）再写业务。
 设计与迁移清单见 `docs/ai-plane-and-event-bus-design.md` 第二部分。
 
-- 配置：`bus.url` / `bus.replicas` 在共享基线（`KRATOS_BUS_URL`），每个服务的 NATS 用户在自己的 config
-  （core：`KRATOS_BUS_USER_CORE` / `KRATOS_BUS_PASSWORD_CORE`；monitor / job 同理）。`bus.url` 为空 = 未接入：
-  依赖总线的链路退回表轮询（监控自监控事件、监控动作唤醒、作业结束通知），功能不变只是慢一点。
+- 配置：`bus.url` / `bus.replicas` 在共享基线（`REBORN_BUS_URL`），每个服务的 NATS 用户在自己的 config
+  （core：`REBORN_BUS_USER_CORE` / `REBORN_BUS_PASSWORD_CORE`；monitor / job / ai 同理）。`bus.url` 为空 = 未接入：
+  监控自监控事件、监控动作唤醒、作业结束通知退回表轮询（功能不变只是慢一点）；**但 AI 数据面的两条链路没有退路**——
+  故障开启 / 升级 / 复盘后自动起诊断任务、数据面的自监控通知都只走总线，所以部署了 AI 数据面（`ai.addr` 非空）的环境
+  必须接 NATS，core 启动时会以 ERROR 提醒，`/healthz` 第二行报 `bus: not configured`。发件箱里发不出去的事件 7 天后放弃。
 - 开发：`docker run --rm -p 4222:4222 -v $PWD/../deploy/nats/nats.dev.conf:/nats.conf nats:2.11 -c /nats.conf`，
-  然后 `export KRATOS_BUS_URL=nats://127.0.0.1:4222 KRATOS_BUS_USER_CORE=core KRATOS_BUS_PASSWORD_CORE=core-dev`
+  然后 `export REBORN_BUS_URL=nats://127.0.0.1:4222 REBORN_BUS_USER_CORE=core REBORN_BUS_PASSWORD_CORE=core-dev`
   （monitor / job 用各自的用户）。接入与不接入要同时切：监控引擎接了总线而 core 没接时，引擎发布过的
   自监控事件由 core 的轮询循环连带领取（状态 4），不会丢。
 - 运维：`go run ../kit/cmd/busctl -url … dlq [-consumer x]` 看死信，`replay -consumer x` 重放到原主题，

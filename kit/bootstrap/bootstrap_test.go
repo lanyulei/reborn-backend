@@ -15,8 +15,8 @@ func TestLoadMergesSharedServiceEnv(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(svc), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KRATOS_DATA_DATABASE_SOURCE", "host=db user=svc")
-	t.Setenv("KRATOS_NOTIFY_MASTER_KEY", "k")
+	t.Setenv("REBORN_DATA_DATABASE_SOURCE", "host=db user=svc")
+	t.Setenv("REBORN_NOTIFY_MASTER_KEY", "k")
 
 	out := &structpb.Struct{}
 	if err := Load(dir, out); err != nil {
@@ -48,8 +48,8 @@ func TestLoadUnsetSecretsResolveEmpty(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("server: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KRATOS_DATA_DATABASE_SOURCE", "")
-	t.Setenv("KRATOS_NOTIFY_MASTER_KEY", "")
+	t.Setenv("REBORN_DATA_DATABASE_SOURCE", "")
+	t.Setenv("REBORN_NOTIFY_MASTER_KEY", "")
 	out := &structpb.Struct{}
 	if err := Load(dir, out); err != nil {
 		t.Fatalf("Load() error = %v", err)
@@ -57,5 +57,34 @@ func TestLoadUnsetSecretsResolveEmpty(t *testing.T) {
 	db := out.GetFields()["data"].GetStructValue().GetFields()["database"].GetStructValue().GetFields()
 	if got, ok := db["source"]; !ok || got.GetStringValue() != "" {
 		t.Errorf("source = %v, want an empty string", got)
+	}
+}
+
+// TestLoadLegacyPrefix 旧前缀 KRATOS_ 过渡期仍生效；新旧同时设置时新前缀优先。
+func TestLoadLegacyPrefix(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("server: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 新名未设置（不是设为空串：设为空串也是一个值，会覆盖旧名）时退回旧名。
+	t.Setenv("REBORN_DATA_DATABASE_SOURCE", "placeholder-restored-by-cleanup")
+	_ = os.Unsetenv("REBORN_DATA_DATABASE_SOURCE")
+	t.Setenv("KRATOS_DATA_DATABASE_SOURCE", "host=legacy")
+	t.Setenv("KRATOS_NOTIFY_MASTER_KEY", "legacy-key")
+	t.Setenv("REBORN_NOTIFY_MASTER_KEY", "new-key")
+	out := &structpb.Struct{}
+	if err := Load(dir, out); err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	db := out.GetFields()["data"].GetStructValue().GetFields()["database"].GetStructValue().GetFields()
+	if got := db["source"].GetStringValue(); got != "host=legacy" {
+		t.Errorf("source = %q, want the legacy-prefixed value", got)
+	}
+	key := out.GetFields()["notify"].GetStructValue().GetFields()["master"].GetStructValue().GetFields()["key"]
+	if key.GetStringValue() != "new-key" {
+		t.Errorf("master key = %q, want the new prefix to win", key.GetStringValue())
+	}
+	if legacy := LegacyEnv(); len(legacy) != 2 || legacy[0] != "KRATOS_DATA_DATABASE_SOURCE" {
+		t.Errorf("LegacyEnv() = %v", legacy)
 	}
 }

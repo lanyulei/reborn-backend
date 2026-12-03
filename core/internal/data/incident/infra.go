@@ -23,7 +23,7 @@ import (
 var _ biz.TokenCipher = (*TokenBox)(nil)
 
 // TokenBox 分享链接令牌与 Webhook 密钥的加解密：kit/secretbox（AES-256-GCM），主密钥与通知渠道凭据相同
-// （KRATOS_NOTIFY_MASTER_KEY）。
+// （REBORN_NOTIFY_MASTER_KEY）。
 type TokenBox struct {
 	box *secretbox.Box
 }

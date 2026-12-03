@@ -11,7 +11,7 @@ import (
 	"github.com/go-kratos/kratos/v3/transport"
 )
 
-// 后台循环分组：worker 角色的进程可以只跑其中一部分（把 AI Agent、知识库入库这类重活放到单独的
+// 后台循环分组：worker 角色的进程可以只跑其中一部分（把知识库入库这类重活放到单独的
 // 进程 / 机器上），每个分组对应一个业务域的全部循环。循环本身都是多实例安全的（SKIP LOCKED 或租约），
 // 同一分组可以在多个进程里同时跑。
 const (
@@ -24,12 +24,13 @@ const (
 	GroupJob       = "job"
 	GroupKnowledge = "knowledge"
 	GroupIncident  = "incident"
-	GroupAgent     = "agent"
+	// GroupAI AI 网关：数据面自监控事件的消费者（运维 Agent 的循环已迁到 backend/ai）。
+	GroupAI = "ai"
 	// 事件总线分组的名字在 bus.go（GroupBus）。
 )
 
 // GroupNames 全部分组（按固定顺序）。
-var GroupNames = []string{GroupOncall, GroupFile, GroupWorkflow, GroupTicket, GroupMonitor, GroupK8s, GroupJob, GroupKnowledge, GroupIncident, GroupAgent, GroupBus}
+var GroupNames = []string{GroupOncall, GroupFile, GroupWorkflow, GroupTicket, GroupMonitor, GroupK8s, GroupJob, GroupKnowledge, GroupIncident, GroupAI, GroupBus}
 
 // LoopsEnv 选分组的环境变量（逗号分隔），优先于 conf.server.loops。
 const LoopsEnv = "SERVER_LOOPS"

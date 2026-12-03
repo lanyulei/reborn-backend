@@ -69,7 +69,7 @@ func ErrorNotifyChannelConfigInvalid(format string, args ...interface{}) *errors
 	return errors.New(400, ErrorReason_NOTIFY_CHANNEL_CONFIG_INVALID.String(), fmt.Sprintf(format, args...))
 }
 
-// NOTIFY_SECRET_UNAVAILABLE 渠道凭据加密主密钥未配置（KRATOS_NOTIFY_MASTER_KEY），
+// NOTIFY_SECRET_UNAVAILABLE 渠道凭据加密主密钥未配置（REBORN_NOTIFY_MASTER_KEY），
 // 无法安全落库带 secret 的渠道，映射 HTTP 500。
 func IsNotifySecretUnavailable(err error) bool {
 	if err == nil {
@@ -79,7 +79,7 @@ func IsNotifySecretUnavailable(err error) bool {
 	return e.Reason == ErrorReason_NOTIFY_SECRET_UNAVAILABLE.String() && e.Code == 500
 }
 
-// NOTIFY_SECRET_UNAVAILABLE 渠道凭据加密主密钥未配置（KRATOS_NOTIFY_MASTER_KEY），
+// NOTIFY_SECRET_UNAVAILABLE 渠道凭据加密主密钥未配置（REBORN_NOTIFY_MASTER_KEY），
 // 无法安全落库带 secret 的渠道，映射 HTTP 500。
 func ErrorNotifySecretUnavailable(format string, args ...interface{}) *errors.Error {
 	return errors.New(500, ErrorReason_NOTIFY_SECRET_UNAVAILABLE.String(), fmt.Sprintf(format, args...))

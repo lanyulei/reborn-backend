@@ -88,7 +88,7 @@ func (x *HTTP) GetTimeout() *durationpb.Duration {
 // Database PostgreSQL 连接（全部服务同库）。
 type Database struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// source DSN；由环境变量 KRATOS_DATA_DATABASE_SOURCE 注入。
+	// source DSN；由环境变量 REBORN_DATA_DATABASE_SOURCE 注入。
 	Source          string               `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
 	MaxConns        int32                `protobuf:"varint,2,opt,name=max_conns,json=maxConns,proto3" json:"max_conns,omitempty"`
 	MinConns        int32                `protobuf:"varint,3,opt,name=min_conns,json=minConns,proto3" json:"min_conns,omitempty"`
@@ -158,7 +158,7 @@ func (x *Database) GetMaxConnIdleTime() *durationpb.Duration {
 // Master 凭据加密主密钥（全部服务必须相同）。
 type Master struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// key 由环境变量 KRATOS_NOTIFY_MASTER_KEY 注入。
+	// key 由环境变量 REBORN_NOTIFY_MASTER_KEY 注入。
 	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
