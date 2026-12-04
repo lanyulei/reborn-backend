@@ -117,7 +117,7 @@ k8s:
     # Agent 镜像
     image: ""
   # Web 终端 WebSocket 额外允许的 Origin 主机（同源恒允许）；本地开发时加上前端开发服务器。
-  allowed_origins: []
+  allowed_origins: ["localhost:8000"]
   plane_timeout: 30s
   kubeconfig:
     # 平台的对外地址（kubectl 须能访问到），写进签发的限时 kubeconfig；留空由前端按当前站点地址拼接。
