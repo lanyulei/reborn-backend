@@ -26,10 +26,13 @@ const (
 
 // HTTP 监听。
 type HTTP struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Network       string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
-	Addr          string                 `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
-	Timeout       *durationpb.Duration   `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Network string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
+	Addr    string                 `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
+	Timeout *durationpb.Duration   `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	// pprof 为 true 时在同一监听上挂出 /debug/pprof/*（规模验证与线上排查用）。缺省关闭，且只应答来自本机回环地址
+	// 的请求：堆转储里有凭据与内部密钥，不能让能连到监听的任何一方读走。排查时在服务所在主机上访问（或经 SSH 端口转发）。
+	Pprof         bool `protobuf:"varint,4,opt,name=pprof,proto3" json:"pprof,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -83,6 +86,13 @@ func (x *HTTP) GetTimeout() *durationpb.Duration {
 		return x.Timeout
 	}
 	return nil
+}
+
+func (x *HTTP) GetPprof() bool {
+	if x != nil {
+		return x.Pprof
+	}
+	return false
 }
 
 // Database PostgreSQL 连接（全部服务同库）。
@@ -334,6 +344,83 @@ func (x *Plugin) GetAllowUnsigned() bool {
 	return false
 }
 
+// Outbound 出站地址策略（kit/netguard.FromConf）：服务按用户 / 管理员配置的地址发起请求时（Webhook、群机器人、
+// Helm 仓库、监控数据源、云采集 endpoint、vCenter、模型 / embedding 接口、S3 endpoint），缺省拒绝私网、回环与
+// 链路本地（含云元数据）地址——保存配置时先查字面量，每次建连时再对解析出的真实地址判定（免疫 DNS 重绑定）。
+// 平台内部地址（core ↔ 数据面、执行节点 → 引擎）不受这一段约束。本机 docker / 内网部署按需放行：这是部署方的
+// 显式决定，放行后对应地址段上的任何服务（指标、pprof、旁路进程）都可能被配置成出站目标。
+type Outbound struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// allow_private 放行私网地址（10/8、172.16/12、192.168/16、100.64/10、fc00::/7）。
+	AllowPrivate bool `protobuf:"varint,1,opt,name=allow_private,json=allowPrivate,proto3" json:"allow_private,omitempty"`
+	// allow_cidrs 额外放行的地址段（CIDR），优先于全部拒绝规则（含链路本地）。
+	AllowCidrs []string `protobuf:"bytes,2,rep,name=allow_cidrs,json=allowCidrs,proto3" json:"allow_cidrs,omitempty"`
+	// allow_loopback 放行回环地址（127/8、::1、localhost）。
+	AllowLoopback bool `protobuf:"varint,3,opt,name=allow_loopback,json=allowLoopback,proto3" json:"allow_loopback,omitempty"`
+	// allow_hosts 按主机名放行（不区分大小写，解析结果不再判定）。
+	AllowHosts    []string `protobuf:"bytes,4,rep,name=allow_hosts,json=allowHosts,proto3" json:"allow_hosts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Outbound) Reset() {
+	*x = Outbound{}
+	mi := &file_kitconf_common_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Outbound) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Outbound) ProtoMessage() {}
+
+func (x *Outbound) ProtoReflect() protoreflect.Message {
+	mi := &file_kitconf_common_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Outbound.ProtoReflect.Descriptor instead.
+func (*Outbound) Descriptor() ([]byte, []int) {
+	return file_kitconf_common_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Outbound) GetAllowPrivate() bool {
+	if x != nil {
+		return x.AllowPrivate
+	}
+	return false
+}
+
+func (x *Outbound) GetAllowCidrs() []string {
+	if x != nil {
+		return x.AllowCidrs
+	}
+	return nil
+}
+
+func (x *Outbound) GetAllowLoopback() bool {
+	if x != nil {
+		return x.AllowLoopback
+	}
+	return false
+}
+
+func (x *Outbound) GetAllowHosts() []string {
+	if x != nil {
+		return x.AllowHosts
+	}
+	return nil
+}
+
 // Bus 事件总线（NATS JetStream）连接参数：全部接入总线的服务共用 url / replicas（共享基线），凭据按服务分开
 // （每个服务一个 NATS 用户，发布权限限定自己的主题前缀）。url 为空 = 本服务未接入总线：发布方不写发件箱以外的
 // 东西也不起 relay，消费方不起订阅，依赖总线的链路退回表轮询（过渡期）。
@@ -358,7 +445,7 @@ type Bus struct {
 
 func (x *Bus) Reset() {
 	*x = Bus{}
-	mi := &file_kitconf_common_proto_msgTypes[4]
+	mi := &file_kitconf_common_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -370,7 +457,7 @@ func (x *Bus) String() string {
 func (*Bus) ProtoMessage() {}
 
 func (x *Bus) ProtoReflect() protoreflect.Message {
-	mi := &file_kitconf_common_proto_msgTypes[4]
+	mi := &file_kitconf_common_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -383,7 +470,7 @@ func (x *Bus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Bus.ProtoReflect.Descriptor instead.
 func (*Bus) Descriptor() ([]byte, []int) {
-	return file_kitconf_common_proto_rawDescGZIP(), []int{4}
+	return file_kitconf_common_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Bus) GetUrl() string {
@@ -439,11 +526,12 @@ var File_kitconf_common_proto protoreflect.FileDescriptor
 
 const file_kitconf_common_proto_rawDesc = "" +
 	"\n" +
-	"\x14kitconf/common.proto\x12\akitconf\x1a\x1egoogle/protobuf/duration.proto\"i\n" +
+	"\x14kitconf/common.proto\x12\akitconf\x1a\x1egoogle/protobuf/duration.proto\"\x7f\n" +
 	"\x04HTTP\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
-	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\xa4\x01\n" +
+	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12\x14\n" +
+	"\x05pprof\x18\x04 \x01(\bR\x05pprof\"\xa4\x01\n" +
 	"\bDatabase\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x1b\n" +
 	"\tmax_conns\x18\x02 \x01(\x05R\bmaxConns\x12\x1b\n" +
@@ -464,7 +552,14 @@ const file_kitconf_common_proto_rawDesc = "" +
 	"\rsync_interval\x18\b \x01(\v2\x19.google.protobuf.DurationR\fsyncInterval\x12#\n" +
 	"\rmax_processes\x18\t \x01(\x05R\fmaxProcesses\x12%\n" +
 	"\x0eallow_unsigned\x18\n" +
-	" \x01(\bR\rallowUnsigned\"\xd0\x01\n" +
+	" \x01(\bR\rallowUnsigned\"\x98\x01\n" +
+	"\bOutbound\x12#\n" +
+	"\rallow_private\x18\x01 \x01(\bR\fallowPrivate\x12\x1f\n" +
+	"\vallow_cidrs\x18\x02 \x03(\tR\n" +
+	"allowCidrs\x12%\n" +
+	"\x0eallow_loopback\x18\x03 \x01(\bR\rallowLoopback\x12\x1f\n" +
+	"\vallow_hosts\x18\x04 \x03(\tR\n" +
+	"allowHosts\"\xd0\x01\n" +
 	"\x03Bus\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
 	"\x04user\x18\x02 \x01(\tR\x04user\x12\x1a\n" +
@@ -487,20 +582,21 @@ func file_kitconf_common_proto_rawDescGZIP() []byte {
 	return file_kitconf_common_proto_rawDescData
 }
 
-var file_kitconf_common_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_kitconf_common_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_kitconf_common_proto_goTypes = []any{
 	(*HTTP)(nil),                // 0: kitconf.HTTP
 	(*Database)(nil),            // 1: kitconf.Database
 	(*Master)(nil),              // 2: kitconf.Master
 	(*Plugin)(nil),              // 3: kitconf.Plugin
-	(*Bus)(nil),                 // 4: kitconf.Bus
-	(*durationpb.Duration)(nil), // 5: google.protobuf.Duration
+	(*Outbound)(nil),            // 4: kitconf.Outbound
+	(*Bus)(nil),                 // 5: kitconf.Bus
+	(*durationpb.Duration)(nil), // 6: google.protobuf.Duration
 }
 var file_kitconf_common_proto_depIdxs = []int32{
-	5, // 0: kitconf.HTTP.timeout:type_name -> google.protobuf.Duration
-	5, // 1: kitconf.Database.max_conn_idle_time:type_name -> google.protobuf.Duration
-	5, // 2: kitconf.Plugin.sync_interval:type_name -> google.protobuf.Duration
-	5, // 3: kitconf.Bus.ack_wait:type_name -> google.protobuf.Duration
+	6, // 0: kitconf.HTTP.timeout:type_name -> google.protobuf.Duration
+	6, // 1: kitconf.Database.max_conn_idle_time:type_name -> google.protobuf.Duration
+	6, // 2: kitconf.Plugin.sync_interval:type_name -> google.protobuf.Duration
+	6, // 3: kitconf.Bus.ack_wait:type_name -> google.protobuf.Duration
 	4, // [4:4] is the sub-list for method output_type
 	4, // [4:4] is the sub-list for method input_type
 	4, // [4:4] is the sub-list for extension type_name
@@ -519,7 +615,7 @@ func file_kitconf_common_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kitconf_common_proto_rawDesc), len(file_kitconf_common_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

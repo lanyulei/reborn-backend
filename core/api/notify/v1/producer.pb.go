@@ -956,14 +956,14 @@ const file_notify_v1_producer_proto_rawDesc = "" +
 	"\a_biz_id\"^\n" +
 	"\x15ListProducersResponse\x12/\n" +
 	"\x05items\x18\x01 \x03(\v2\x19.notify.v1.NotifyProducerR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\xb6\a\n" +
-	"\x15NotifyProducerService\x12\x92\x01\n" +
-	"\x0eCreateProducer\x12 .notify.v1.CreateProducerRequest\x1a!.notify.v1.CreateProducerResponse\";\xc2\xf3\x18\x15创建通知生产者\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/notify/producer\x12\x97\x01\n" +
-	"\x0eUpdateProducer\x12 .notify.v1.UpdateProducerRequest\x1a!.notify.v1.UpdateProducerResponse\"@\xc2\xf3\x18\x15更新通知生产者\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/notify/producer/{id}\x12\xb3\x01\n" +
-	"\x13RotateProducerToken\x12%.notify.v1.RotateProducerTokenRequest\x1a&.notify.v1.RotateProducerTokenResponse\"M\xc2\xf3\x18\x15轮换生产者令牌\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/notify/producer/{id}/token:rotate\x12\x94\x01\n" +
-	"\x0eDeleteProducer\x12 .notify.v1.DeleteProducerRequest\x1a!.notify.v1.DeleteProducerResponse\"=\xc2\xf3\x18\x15删除通知生产者\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/notify/producer/{id}\x12\x8b\x01\n" +
-	"\vGetProducer\x12\x1d.notify.v1.GetProducerRequest\x1a\x1e.notify.v1.GetProducerResponse\"=\xc2\xf3\x18\x15查询通知生产者\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/notify/producer/{id}\x12\x92\x01\n" +
-	"\rListProducers\x12\x1f.notify.v1.ListProducersRequest\x1a .notify.v1.ListProducersResponse\">\xc2\xf3\x18\x1b查询通知生产者列表\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/notify/producerB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"\x05total\x18\x02 \x01(\x03R\x05total2\x92\t\n" +
+	"\x15NotifyProducerService\x12\xb9\x01\n" +
+	"\x0eCreateProducer\x12 .notify.v1.CreateProducerRequest\x1a!.notify.v1.CreateProducerResponse\"b\xc2\xf3\x18\x15创建通知生产者\xca\xf3\x18\x1fnotify.producer.create_producer\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/notify/producer\x12\xba\x01\n" +
+	"\x0eUpdateProducer\x12 .notify.v1.UpdateProducerRequest\x1a!.notify.v1.UpdateProducerResponse\"c\xc2\xf3\x18\x15更新通知生产者\xca\xf3\x18\x1fnotify.producer.update_producer\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/notify/producer/{id}\x12\xe0\x01\n" +
+	"\x13RotateProducerToken\x12%.notify.v1.RotateProducerTokenRequest\x1a&.notify.v1.RotateProducerTokenResponse\"z\xc2\xf3\x18\x15轮换生产者令牌\xca\xf3\x18%notify.producer.rotate_producer_token\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/notify/producer/{id}/token:rotate\x12\xb7\x01\n" +
+	"\x0eDeleteProducer\x12 .notify.v1.DeleteProducerRequest\x1a!.notify.v1.DeleteProducerResponse\"`\xc2\xf3\x18\x15删除通知生产者\xca\xf3\x18\x1fnotify.producer.delete_producer\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/notify/producer/{id}\x12\xab\x01\n" +
+	"\vGetProducer\x12\x1d.notify.v1.GetProducerRequest\x1a\x1e.notify.v1.GetProducerResponse\"]\xc2\xf3\x18\x15查询通知生产者\xca\xf3\x18\x1cnotify.producer.get_producer\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/notify/producer/{id}\x12\xb4\x01\n" +
+	"\rListProducers\x12\x1f.notify.v1.ListProducersRequest\x1a .notify.v1.ListProducersResponse\"`\xc2\xf3\x18\x1b查询通知生产者列表\xca\xf3\x18\x1enotify.producer.list_producers\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/notify/producerB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_producer_proto_rawDescOnce sync.Once

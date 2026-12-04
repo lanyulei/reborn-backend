@@ -19,7 +19,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -115,12 +115,12 @@ func (noGroups) Groups(context.Context) ([]biz.OncallGroup, error) { return nil,
 
 func (noGroups) AdminIDs(context.Context, string) ([]string, error) { return nil, nil }
 
-func (noGroups) Briefs(context.Context, []string) (map[string]*biz.CIEntry, error) { return nil, nil }
-
 // p2Usecase 带第二期协作者的派发用例（仓储可以来自另一个数据库角色的连接池）。
 func (e *escEnv) p2Usecase(env *env, esc *escalationRepo, events biz.EventWriter) *biz.DispatchUsecase {
 	e.t.Helper()
-	return e.newUsecase(env, events).WithP2(biz.NewDispatchExt(esc, esc, nil, fixedRoster{backup: []string{uCarol}}, noGroups{}))
+	return e.newUsecaseWith(env, events, func(d *biz.DispatchDeps) {
+		d.Escalations, d.Roster, d.Groups = esc, fixedRoster{backup: []string{uCarol}}, noGroups{}
+	})
 }
 
 func TestEscalationRepo(t *testing.T) {

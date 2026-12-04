@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 )
 
 // TestProtoPatternsMatchContract proto 文件里的命名 / 文件名正则字面量必须与 kit/pluginhost
 // 的正则一致（proto 无法引用 Go 常量，靠本测试守护）。SHA-256 在 proto 里只限长度：
-// 接口接受大写十六进制，由用例层转小写后再按 pluginhost.SHA256Pattern 校验。
+// 接口接受大写十六进制，由用例层转小写后再按 contract.SHA256Pattern 校验。
 func TestProtoPatternsMatchContract(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join("..", "..", "..", "api", "plugin", "v1")
@@ -22,8 +22,8 @@ func TestProtoPatternsMatchContract(t *testing.T) {
 	// proto 文本里反斜杠写两次。
 	esc := func(s string) string { return strings.ReplaceAll(s, `\`, `\\`) }
 	want := map[string]int{
-		esc(pluginhost.NamePattern.String()):     0,
-		esc(pluginhost.FileNamePattern.String()): 0,
+		esc(contract.NamePattern.String()):     0,
+		esc(contract.FileNamePattern.String()): 0,
 	}
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".proto") {
@@ -50,10 +50,10 @@ func TestProtoPatternsMatchContract(t *testing.T) {
 	// 接口不接受手工录入的登记信息（包名 / 版本 / 文件名 / 摘要 / 插件清单只取自宿主发现的文件），
 	// proto 里剩下：插件名 + 资源类型编码 2 处命名规则（PluginItem，出参与清单共用），
 	// 登记已发现的文件 1 处文件名规则。
-	if n := want[esc(pluginhost.NamePattern.String())]; n != 2 {
+	if n := want[esc(contract.NamePattern.String())]; n != 2 {
 		t.Errorf("name pattern appears %d times in protos, want 2", n)
 	}
-	if n := want[esc(pluginhost.FileNamePattern.String())]; n != 1 {
+	if n := want[esc(contract.FileNamePattern.String())]; n != 1 {
 		t.Errorf("file name pattern appears %d times in protos, want 1", n)
 	}
 }

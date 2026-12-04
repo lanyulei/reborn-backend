@@ -11,8 +11,8 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
@@ -33,10 +33,7 @@ func (r *ticketRepo) LockFormTx(ctx context.Context, tx txrun.Tx, id string) ([]
 		data             map[string]any
 	)
 	if err := tx.QueryRow(ctx, "SELECT form, data FROM ticket_order WHERE id = $1 FOR NO KEY UPDATE", id).Scan(&rawForm, &rawData); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil, biz.ErrTicketNotFound
-		}
-		return nil, nil, fmt.Errorf("lock ticket form: %w", err)
+		return nil, nil, dbx.OrNotFoundf(err, biz.ErrTicketNotFound, "lock ticket form")
 	}
 	if err := json.Unmarshal(rawForm, &form); err != nil {
 		return nil, nil, fmt.Errorf("decode ticket form: %w", err)
@@ -304,10 +301,11 @@ func (r *ticketRepo) ClaimBreachesTx(ctx context.Context, tx txrun.Tx, limit int
 		if len(out) >= limit {
 			break
 		}
-		// 单语句完成「挑选 + 打标记 + 返回」；逐行返回，标量扫描。
+		// 单语句完成「挑选 + 打标记 + 返回」；逐行返回，标量扫描。暂缓重试中的（sla_next_time 未到）不领。
 		sql := fmt.Sprintf(`WITH due AS (
 				SELECT id FROM ticket_order
 				WHERE status = 1 AND %s AND (sla_notified & %d) = 0 AND NOT (id = ANY($2::uuid[]))
+				  AND (sla_next_time IS NULL OR sla_next_time <= now())
 				ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
 			UPDATE ticket_order t SET sla_notified = t.sla_notified | %d FROM due WHERE t.id = due.id
 			RETURNING t.id::text AS id, t.number, t.title, COALESCE(t.instance_id::text, '') AS instance, t.creator::text AS creator, t.sla_escalate`,
@@ -319,6 +317,34 @@ func (r *ticketRepo) ClaimBreachesTx(ctx context.Context, tx txrun.Tx, limit int
 		out = append(out, breaches...)
 	}
 	return out, nil
+}
+
+// slaKindBits SLA 超时类别 → sla_notified 的位。
+var slaKindBits = map[string]int16{"response": 1, "resolve": 2}
+
+// ParkBreach implements biz.TicketInsight。单语句：失败次数 +1、第 n 次失败后 n × retryIn 再领、记原因；次数达到
+// maxAttempts 即放弃——该类通知位标为已通知、次数清零、下次时间清空（原因保留供排查）。SET 右侧读到的都是旧值。
+func (r *ticketRepo) ParkBreach(ctx context.Context, b *biz.SLABreach, retryIn time.Duration, maxAttempts int32, reason string) (bool, error) {
+	bit, ok := slaKindBits[b.Kind]
+	if !ok {
+		return false, fmt.Errorf("park sla breach: unknown kind %q", b.Kind)
+	}
+	var dropped bool
+	err := r.data.Pool.QueryRow(ctx,
+		`UPDATE ticket_order SET
+		   sla_attempts  = CASE WHEN sla_attempts + 1 >= $3 THEN 0 ELSE sla_attempts + 1 END,
+		   sla_next_time = CASE WHEN sla_attempts + 1 >= $3 THEN NULL ELSE now() + make_interval(secs => $4::float8 * (sla_attempts + 1)) END,
+		   sla_notified  = CASE WHEN sla_attempts + 1 >= $3 THEN sla_notified | $2::smallint ELSE sla_notified END,
+		   sla_error     = $5
+		 WHERE id = $1
+		 RETURNING sla_next_time IS NULL`, b.TicketID, bit, maxAttempts, retryIn.Seconds(), reason).Scan(&dropped)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // 工单已不在：没什么可暂缓的
+	}
+	if err != nil {
+		return false, fmt.Errorf("park sla breach: %w", err)
+	}
+	return dropped, nil
 }
 
 // claim 执行一条领取语句。txrun.Tx 只暴露单行查询，这里把结果聚合成一行 JSON 取回。

@@ -339,9 +339,9 @@ const file_notify_v1_delivery_log_proto_rawDesc = "" +
 	"\x10_create_time_end\"d\n" +
 	"\x18ListDeliveryLogsResponse\x122\n" +
 	"\x05items\x18\x01 \x03(\v2\x1c.notify.v1.NotifyDeliveryLogR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\xbf\x01\n" +
-	"\x18NotifyDeliveryLogService\x12\xa2\x01\n" +
-	"\x10ListDeliveryLogs\x12\".notify.v1.ListDeliveryLogsRequest\x1a#.notify.v1.ListDeliveryLogsResponse\"E\xc2\xf3\x18\x1e查询通知投递明细列表\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/delivery-logB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"\x05total\x18\x02 \x01(\x03R\x05total2\xe9\x01\n" +
+	"\x18NotifyDeliveryLogService\x12\xcc\x01\n" +
+	"\x10ListDeliveryLogs\x12\".notify.v1.ListDeliveryLogsRequest\x1a#.notify.v1.ListDeliveryLogsResponse\"o\xc2\xf3\x18\x1e查询通知投递明细列表\xca\xf3\x18&notify.delivery_log.list_delivery_logs\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/delivery-logB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_delivery_log_proto_rawDescOnce sync.Once

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/plugin"
+	"github.com/lanyulei/reborn/backend/kit/plugin/host"
 )
 
 // Bundle 登记表里一个插件包的期望状态（plugin_bundle 一行加上它的 plugin_item）。
@@ -51,7 +52,7 @@ type HostInfo struct {
 	Group      string
 	// BootID 进程启动时生成的随机串。
 	BootID            string
-	Isolation         plugin.Isolation
+	Isolation         host.Isolation
 	SignatureRequired bool
 	// Seen 本进程此前是否已经成功上报过心跳。为 true 时若发现这一行被别的 BootID 改写过，
 	// 说明另有一个在线进程在用同一个实例标识。
@@ -63,7 +64,7 @@ type Store interface {
 	// Desired 返回分组 group 下全部插件包的期望状态（含停用的）。
 	Desired(ctx context.Context, group string) ([]Bundle, error)
 	// Report 以 states 整体覆盖实例 instanceID 在分组 group 下的状态行。
-	Report(ctx context.Context, instanceID, group string, isolation plugin.Isolation, states []InstanceState) error
+	Report(ctx context.Context, instanceID, group string, isolation host.Isolation, states []InstanceState) error
 	// Heartbeat 上报心跳，返回是否检测到实例标识冲突（见 HostInfo.Seen）。
 	Heartbeat(ctx context.Context, info HostInfo) (conflict bool, err error)
 	// ReportDiscoveries 以 found 整体覆盖实例 instanceID 发现的文件。
@@ -79,10 +80,10 @@ type Options struct {
 	// SourceDir 本机的插件文件目录（必填）：登记表里的 file_name 相对于它。
 	SourceDir string
 	// Manager 插件管理器（必填）。Host 不负责关闭它。
-	Manager *plugin.Manager
+	Manager *host.Manager
 	// Store 登记表（必填）。
 	Store Store
-	// Defaults 本分组的缺省上限：登记表里没有设置的项取这里的值，这里也没有设置的取 kit/plugin 的缺省值。
+	// Defaults 本分组的缺省上限：登记表里没有设置的项取这里的值，这里也没有设置的取 kit/plugin/host 的缺省值。
 	// 各分组的调用形态不同（采集器一次调用要翻一页云接口，比通知渠道慢得多），缺省值由宿主服务给。
 	Defaults Limits
 	// TrustedKeys 受信的 ed25519 公钥（与 Manager 用的是同一组）：用来给发现的文件验签。
@@ -119,13 +120,13 @@ type applied struct {
 	lastErr        string
 }
 
-// Host 让一个 plugin.Manager 跟随登记表：Sync 做一轮比对，由调用方放进周期循环（kit/loop）里。
+// Host 让一个 host.Manager 跟随登记表：Sync 做一轮比对，由调用方放进周期循环（kit/loop）里。
 // 登记表读不到时保持现状——已加载的插件照常服务，正确性不依赖数据库在线。
 type Host struct {
 	group     string
 	instance  string
 	sourceDir string
-	m         *plugin.Manager
+	m         *host.Manager
 	store     Store
 	log       *slog.Logger
 	now       func() time.Time
@@ -198,7 +199,7 @@ func (h *Host) Conflict() bool {
 	return h.conflict
 }
 
-// Call 调用本宿主加载的插件（plugin.Manager.Call 的直通）。
+// Call 调用本宿主加载的插件（host.Manager.Call 的直通）。
 func (h *Host) Call(ctx context.Context, name, method string, req []byte) ([]byte, error) {
 	return h.m.Call(ctx, name, method, req)
 }
@@ -375,13 +376,13 @@ func (h *Host) load(ctx context.Context, d *Bundle) ([]string, error) {
 	if err := d.Limits.Validate(); err != nil {
 		return nil, err
 	}
-	limits := d.Limits.withDefaults(h.defaults)
+	limits := d.Limits.WithDefaults(h.defaults)
 	names := make([]string, len(d.Items))
 	for i, item := range d.Items {
 		names[i] = item.Name
 	}
 	slices.Sort(names)
-	return names, h.m.Load(ctx, plugin.Spec{
+	return names, h.m.Load(ctx, host.Spec{
 		Name: d.Name, Version: d.Version,
 		Path: filepath.Join(h.sourceDir, d.FileName), SHA256: d.SHA256,
 		// 签名覆盖可执行文件与清单：这里用登记信息重建清单，登记表里的版本、插件、展示名、资源类型
@@ -391,7 +392,7 @@ func (h *Host) load(ctx context.Context, d *Bundle) ([]string, error) {
 		// 加载时就拉起进程核对：登记信息与程序不符的版本根本不会生效，已有的版本原样保留。
 		Probe:  true,
 		Verify: func(hs plugin.Handshake) error { return verifyHandshake(want, names, hs) },
-		Limits: plugin.Limits{
+		Limits: host.Limits{
 			MemoryBytes: limits.MemoryMB << 20,
 			CPUs:        limits.CPUs,
 			PIDs:        limits.PIDs,
@@ -447,7 +448,7 @@ const reportRefresh = 45 * time.Second
 
 // report 上报本实例的实际状态（内容有变化，或距上次写入超过 reportRefresh 时才写）。失败只记日志：下一轮重试。
 func (h *Host) report(ctx context.Context) {
-	status := make(map[string]plugin.Status)
+	status := make(map[string]host.Status)
 	for _, s := range h.m.Status() {
 		status[s.Name] = s
 	}
@@ -461,7 +462,7 @@ func (h *Host) report(ctx context.Context) {
 				st.LastError = s.LastError
 			}
 		case a.disabled:
-			st.State = plugin.StateDisabled // 登记表里停用、从没加载过的包：不是失败
+			st.State = host.StateDisabled // 登记表里停用、从没加载过的包：不是失败
 		}
 		states = append(states, st)
 	}

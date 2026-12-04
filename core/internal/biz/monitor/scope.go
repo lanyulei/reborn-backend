@@ -189,11 +189,11 @@ func (s Scope) requireManage(groupID string) error {
 type ScopeUsecase struct {
 	roles  RoleSource
 	grants RoleScopeRepo
-	groups GroupReader
+	groups GroupRepo
 }
 
 // NewScopeUsecase new a ScopeUsecase.
-func NewScopeUsecase(roles RoleSource, grants RoleScopeRepo, groups GroupReader) *ScopeUsecase {
+func NewScopeUsecase(roles RoleSource, grants RoleScopeRepo, groups GroupRepo) *ScopeUsecase {
 	return &ScopeUsecase{roles: roles, grants: grants, groups: groups}
 }
 

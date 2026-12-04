@@ -158,7 +158,7 @@ type GrantSource interface {
 // PlaneRouter 数据面的原始通道地址（k8splane.Client 实现）：返回负责该集群的实例地址与已签名的身份头，
 // 由 server 层做不缓冲的反向代理（集群代理、文件传输）。
 type PlaneRouter interface {
-	Route(ctx context.Context, id kc.Identity, clusterID string) (base string, header http.Header, err error)
+	Route(ctx context.Context, id kc.Identity, clusterID string) (base string, sign HeaderSigner, err error)
 	// Invalidate 丢弃集群归属缓存（数据面应答「不是我负责」时调用）。
 	Invalidate(clusterID string)
 }
@@ -521,13 +521,17 @@ func (uc *GovernanceUsecase) forget(tokenID string) {
 	uc.mu.Unlock()
 }
 
+// HeaderSigner 为一次转发签身份头：按出站请求的方法与请求 URI（路径 + 查询串）现签，签名不绑定请求体
+// （不缓冲的反向代理 / WebSocket）。返回的头含集群头。
+type HeaderSigner func(method, requestURI string) (http.Header, error)
+
 // KubeRoute 一个已通过校验的集群代理请求该去的地方。
 type KubeRoute struct {
 	TokenID   string
 	ClusterID string
-	// Base 数据面实例地址；Header 已签名的身份头（含集群头与令牌头）。
-	Base   string
-	Header http.Header
+	// Base 数据面实例地址；Sign 按出站请求签身份头（含集群头与令牌头）。
+	Base string
+	Sign HeaderSigner
 	// Release 请求结束时调用一次：归还该令牌与该用户的并发连接名额。
 	Release func()
 }
@@ -658,20 +662,27 @@ func (uc *GovernanceUsecase) AuthorizeKube(ctx context.Context, bearer, clusterI
 	if rid, err := idgen.NewID(); err == nil {
 		id.RequestID = rid
 	}
-	base, header, err := uc.router.Route(ctx, id, clusterID)
+	base, sign, err := uc.router.Route(ctx, id, clusterID)
 	if err != nil {
 		release()
 		return nil, err
 	}
-	header.Set(kc.KubeTokenHeader, tokenID)
-	return &KubeRoute{TokenID: tokenID, ClusterID: clusterID, Base: base, Header: header, Release: release}, nil
+	withToken := func(method, requestURI string) (http.Header, error) {
+		header, err := sign(method, requestURI)
+		if err != nil {
+			return nil, err
+		}
+		header.Set(kc.KubeTokenHeader, tokenID)
+		return header, nil
+	}
+	return &KubeRoute{TokenID: tokenID, ClusterID: clusterID, Base: base, Sign: withToken, Release: release}, nil
 }
 
 // InvalidateRoute 数据面应答「不是我负责」时丢弃归属缓存。
 func (uc *GovernanceUsecase) InvalidateRoute(clusterID string) { uc.router.Invalidate(clusterID) }
 
 // PlaneRoute 以调用者的身份取数据面的原始通道（文件传输）。
-func (uc *GovernanceUsecase) PlaneRoute(ctx context.Context, caller Caller, clusterID string) (string, http.Header, error) {
+func (uc *GovernanceUsecase) PlaneRoute(ctx context.Context, caller Caller, clusterID string) (string, HeaderSigner, error) {
 	id, err := uc.planes.identity(ctx, caller, clusterID)
 	if err != nil {
 		return "", nil, err

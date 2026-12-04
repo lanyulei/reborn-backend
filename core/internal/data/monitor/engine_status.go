@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	_ biz.EngineReader = (*engineRepo)(nil)
-	_ biz.EngineIssues = (*engineRepo)(nil)
+	_ biz.EngineRepo = (*engineRepo)(nil)
+	_ biz.EngineRepo = (*engineRepo)(nil)
 )
 
 // engineRepo 引擎运行状态的只读查询（心跳、任务、发件箱都由评估引擎写；时间比较一律用数据库时钟）。
@@ -26,7 +26,7 @@ func NewEngineRepo(data *basedata.Data) *engineRepo { return &engineRepo{data: d
 // maxEngineInstances 返回的引擎实例数上限。
 const maxEngineInstances = 200
 
-// Instances implements biz.EngineReader.
+// Instances implements biz.EngineRepo.
 func (r *engineRepo) Instances(ctx context.Context, alive, stale time.Duration) ([]*biz.EngineInstance, error) {
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT i.instance, i.roles, i.version, i.leader, i.last_seen >= now() - make_interval(secs => $1::float8) AS alive,
@@ -53,7 +53,7 @@ func (r *engineRepo) Instances(ctx context.Context, alive, stale time.Duration) 
 	return out, rows.Err()
 }
 
-// Summary implements biz.EngineReader。评估任务只计启用且未删除的规则（停用规则的任务行由引擎稍后清理，
+// Summary implements biz.EngineRepo。评估任务只计启用且未删除的规则（停用规则的任务行由引擎稍后清理，
 // 不算积压）；逾期 = 应评估时刻已过去两个评估周期；最大延迟 = 最久未被评估的到期任务已逾期多久。
 func (r *engineRepo) Summary(ctx context.Context) (*biz.EngineSummary, error) {
 	var s biz.EngineSummary
@@ -75,7 +75,7 @@ func (r *engineRepo) Summary(ctx context.Context) (*biz.EngineSummary, error) {
 	return &s, nil
 }
 
-// Datasources implements biz.EngineIssues。受影响的规则数 = 在该数据源上有评估任务的规则数（逐行子查询，
+// Datasources implements biz.EngineRepo。受影响的规则数 = 在该数据源上有评估任务的规则数（逐行子查询，
 // 行数以 limit 为界，走 idx_monitor_eval_task_datasource）。
 func (r *engineRepo) Datasources(ctx context.Context, limit int) ([]*biz.EngineDatasourceIssue, error) {
 	rows, err := r.data.Pool.Query(ctx,
@@ -99,7 +99,7 @@ func (r *engineRepo) Datasources(ctx context.Context, limit int) ([]*biz.EngineD
 	return out, rows.Err()
 }
 
-// Rules implements biz.EngineIssues.
+// Rules implements biz.EngineRepo.
 func (r *engineRepo) Rules(ctx context.Context, groups biz.GroupFilter, threshold, limit int) ([]*biz.EngineRuleIssue, error) {
 	if groups.Empty() {
 		return []*biz.EngineRuleIssue{}, nil

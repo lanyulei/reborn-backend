@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
@@ -284,18 +285,19 @@ func (r *shiftRepo) ListRange(ctx context.Context, from, to time.Time) ([]*biz.S
 
 // ListRangeScoped implements biz.ShiftRepo：范围谓词下推（schedule_id / group_id / user_id 列均有索引可用）。
 func (r *shiftRepo) ListRangeScoped(ctx context.Context, from, to time.Time, scope biz.ShiftScope) ([]*biz.Shift, error) {
-	where, args := " WHERE sh.start_time < $2 AND sh.end_time > $1", []any{from, to}
-	add := func(cond string, v string) {
-		if v != "" {
-			args = append(args, v)
-			where += " AND " + cond + "$" + strconv.Itoa(len(args))
-		}
+	cond := dbx.Where().And("sh.start_time < ? AND sh.end_time > ?", to, from)
+	if scope.GroupID != "" {
+		cond.And("sc.group_id = ?", scope.GroupID)
 	}
-	add("sc.group_id = ", scope.GroupID)
-	add("sh.schedule_id = ", scope.ScheduleID)
-	add("sh.user_id = ", scope.UserID)
+	if scope.ScheduleID != "" {
+		cond.And("sh.schedule_id = ?", scope.ScheduleID)
+	}
+	if scope.UserID != "" {
+		cond.And("sh.user_id = ?", scope.UserID)
+	}
+	where, args := cond.Build()
 	rows, err := r.data.Pool.Query(ctx,
-		"SELECT "+shiftSelectColumns+shiftJoins+where+" ORDER BY sh.start_time, sh.schedule_id, sh.role", args...)
+		"SELECT "+shiftSelectColumns+shiftJoins+" WHERE "+where+" ORDER BY sh.start_time, sh.schedule_id, sh.role", args...)
 	if err != nil {
 		return nil, fmt.Errorf("list oncall shifts in scope: %w", err)
 	}
@@ -307,13 +309,30 @@ func (r *shiftRepo) Get(ctx context.Context, id string) (*biz.Shift, error) {
 	return getShift(ctx, r.data.Pool, id)
 }
 
+// ParkReminder implements biz.ShiftRepo。单语句：失败次数 +1、第 n 次失败后 n × retryIn 再领；次数达到 maxAttempts
+// 即放弃——到点的提醒位（mask）标为已发、次数清零、下次时间清空。SET 右侧读到的都是旧值。
+func (r *shiftRepo) ParkReminder(ctx context.Context, shiftID string, mask int32, retryIn time.Duration, maxAttempts int32) (bool, error) {
+	var dropped bool
+	err := r.data.Pool.QueryRow(ctx,
+		`UPDATE oncall_shift SET
+		   remind_attempts  = CASE WHEN remind_attempts + 1 >= $4 THEN 0 ELSE remind_attempts + 1 END,
+		   remind_next_time = CASE WHEN remind_attempts + 1 >= $4 THEN NULL ELSE now() + make_interval(secs => $3::float8 * (remind_attempts + 1)) END,
+		   reminded_mask    = CASE WHEN remind_attempts + 1 >= $4 THEN $2::smallint ELSE reminded_mask END
+		 WHERE id = $1
+		 RETURNING remind_next_time IS NULL`, shiftID, mask, retryIn.Seconds(), maxAttempts).Scan(&dropped)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // 班次已不在（替班被撤销等）：没什么可暂缓的
+	}
+	if err != nil {
+		return false, fmt.Errorf("park oncall reminder: %w", err)
+	}
+	return dropped, nil
+}
+
 func getShift(ctx context.Context, q querier, id string) (*biz.Shift, error) {
 	s, err := scanShift(q.QueryRow(ctx, "SELECT "+shiftSelectColumns+shiftJoins+" WHERE sh.id = $1", id).Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrShiftNotFound
-		}
-		return nil, fmt.Errorf("get oncall shift: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrShiftNotFound, "get oncall shift")
 	}
 	return s, nil
 }

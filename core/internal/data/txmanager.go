@@ -2,11 +2,13 @@ package data
 
 import (
 	"context"
+	"strconv"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -56,6 +58,9 @@ var (
 
 // PgxTx 在 data 层内取回事务句柄背后的 pgx.Tx：biz 只见窄视图（Exec / QueryRow），
 // 域仓储需要结果集查询或批量写时经此还原。句柄不是本包签发的（如测试桩）返回 false。
+//
+// 只给确实需要多行结果集（Query / FOR UPDATE 多行）、pgx.Batch、CopyFrom 的仓储方法用，并在调用处注明原因
+// （AGENTS.md 第 15 节）；只要 Exec / QueryRow 就能完成的直接用 txrun.Tx，执行面要 dbx.Execer 的用 Execer。
 func PgxTx(tx txrun.Tx) (pgx.Tx, bool) {
 	if tx == nil {
 		return nil, false
@@ -65,6 +70,26 @@ func PgxTx(tx txrun.Tx) (pgx.Tx, bool) {
 		return nil, false
 	}
 	return h.tx, true
+}
+
+// Execer 把事务句柄适配成 dbx.Execer（kit/dbx 的租约队列等只认它）：本包签发的句柄直接给出 pgx.Tx 的执行面，
+// 别的实现（测试桩）以窄视图的 Exec 适配——dbx 只读 RowsAffected，命令标签按 UPDATE 口径合成。
+func Execer(tx txrun.Tx) dbx.Execer {
+	if ptx, ok := PgxTx(tx); ok {
+		return ptx
+	}
+	return narrowExecer{tx: tx}
+}
+
+type narrowExecer struct{ tx txrun.Tx }
+
+// Exec implements dbx.Execer。
+func (e narrowExecer) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	n, err := e.tx.Exec(ctx, sql, args...)
+	if err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	return pgconn.NewCommandTag("UPDATE " + strconv.FormatInt(n, 10)), nil
 }
 
 // Queryer 是 Pool 与 Tx 共有的查询面。

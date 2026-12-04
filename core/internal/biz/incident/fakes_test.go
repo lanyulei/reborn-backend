@@ -7,7 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 本文件是故障域用例单元测试共用的内存桩：只实现被测路径会碰到的方法，其余靠内嵌接口（调用即空指针 panic，
@@ -100,12 +101,17 @@ var errBoom = errors.New("boom")
 
 type fakeLinks struct {
 	AlertLinkRepo
-	// failAlert 查询该告警的活跃故障时报错（模拟单条处理失败）。
+	// failAlert 查询该告警的活跃故障时报错（模拟单条处理失败）；cancel 非 nil 时先取消 ctx 再报 ctx 的错（模拟停机）。
 	failAlert string
+	cancel    context.CancelFunc
 }
 
-func (l fakeLinks) ActiveIncident(_ context.Context, alertID string) (string, error) {
+func (l fakeLinks) ActiveIncident(ctx context.Context, alertID string) (string, error) {
 	if alertID != "" && alertID == l.failAlert {
+		if l.cancel != nil {
+			l.cancel()
+			return "", ctx.Err()
+		}
 		return "", errBoom
 	}
 	return "", nil
@@ -234,7 +240,11 @@ func (d fakeDirectory) UserNames(context.Context, []string) (map[string]string, 
 // fakeNotify 记下写出的通知事件。
 type fakeNotify struct{ events []NotifyEvent }
 
-func (n *fakeNotify) NotifyEvent(_ context.Context, _ Tx, ev NotifyEvent) (*NotifyEvent, error) {
+func (n *fakeNotify) NotifyEvent(_ context.Context, _ Tx, notice biznotify.Notice) (*NotifyEvent, error) {
+	ev, err := notice.Event()
+	if err != nil {
+		return nil, err
+	}
 	n.events = append(n.events, ev)
 	return &ev, nil
 }
@@ -556,4 +566,93 @@ type fakeWorkdays struct{}
 
 func (fakeWorkdays) AddWorkdays(_ context.Context, from time.Time, days int) (time.Time, error) {
 	return from.Add(time.Duration(days) * 24 * time.Hour), nil
+}
+
+// testDeps 单测的扁平桩清单：一处填完，按 CoreDeps / IntegrationDeps / ReviewDeps 的分组拆给被测用例
+// （生产装配由 wire 直接填三个结构体）。只填被测路径会碰到的字段；test* 构造函数不做必填校验。
+type testDeps struct {
+	Txm         TxManager
+	Incidents   IncidentReader
+	Writer      IncidentWriter
+	Members     MemberRepo
+	Events      EventRepo
+	Links       AlertLinkRepo
+	Changes     ChangeRefRepo
+	Candidates  CandidateRepo
+	Rules       RuleRepo
+	Businesses  BusinessRepo
+	Playbooks   PlaybookRepo
+	Proposals   ProposalRepo
+	Updates     UpdateRepo
+	Shares      ShareRepo
+	Postmortems PostmortemRepo
+	Items       ActionItemRepo
+	Sources     SourceRepo
+	Webhooks    WebhookRepo
+	Outbox      OutboxRepo
+	Actions     ActionRepo
+	Cursor      CursorRepo
+	Stats       StatsRepo
+	Notify      EventWriter
+	Dir         Directory
+	Leaders     DeptLeaders
+	Admins      Admins
+	Perms       Permissions
+	Duty        Duty
+	Groups      OncallGroups
+	Schedules   Schedules
+	Alerts      Alerts
+	Matchers    MatcherCompiler
+	CMDB        CMDB
+	Sources2    ChangeSources
+	Tickets     Tickets
+	Flows       Workflows
+	Jobs        Jobs
+	AI          Summarizer
+	Files       Files
+	Workdays    Workdays
+	Cipher      TokenCipher
+	Sender      WebhookSender
+	Site        SiteURL
+	Logger      *slog.Logger
+}
+
+func (d *testDeps) core() *CoreDeps {
+	return &CoreDeps{
+		Txm: d.Txm, Incidents: d.Incidents, Writer: d.Writer, Members: d.Members, Events: d.Events, Links: d.Links, Changes: d.Changes,
+		Candidates: d.Candidates, Cursor: d.Cursor, Rules: d.Rules, Businesses: d.Businesses, Playbooks: d.Playbooks, Proposals: d.Proposals,
+		Updates: d.Updates, Sources: d.Sources, Actions: d.Actions, Webhooks: d.Webhooks, Outbox: d.Outbox, Notify: d.Notify, Dir: d.Dir,
+		Admins: d.Admins, Perms: d.Perms, Cipher: d.Cipher, Sender: d.Sender, Site: d.Site, Logger: d.Logger,
+	}
+}
+
+func (d *testDeps) integ() *IntegrationDeps {
+	return &IntegrationDeps{
+		Alerts: d.Alerts, Matchers: d.Matchers, CMDB: d.CMDB, ChangeSources: d.Sources2, Tickets: d.Tickets, Flows: d.Flows, Jobs: d.Jobs,
+		AI: d.AI, Files: d.Files, Workdays: d.Workdays, Duty: d.Duty, Groups: d.Groups, Leaders: d.Leaders, Schedules: d.Schedules,
+	}
+}
+
+func (d *testDeps) review() *ReviewDeps {
+	return &ReviewDeps{Postmortems: d.Postmortems, Items: d.Items, Shares: d.Shares, Stats: d.Stats}
+}
+
+func testIncidentUsecase(d *testDeps, settings *SettingsUsecase) *IncidentUsecase {
+	return newIncidentUsecase(d.core(), d.integ(), settings)
+}
+
+func testPostmortemUsecase(d *testDeps, inc *IncidentUsecase, settings *SettingsUsecase) *PostmortemUsecase {
+	return newPostmortemUsecase(d.core(), d.integ(), d.review(), inc, settings)
+}
+
+func testProposalUsecase(d *testDeps, inc *IncidentUsecase, settings *SettingsUsecase) *ProposalUsecase {
+	return newProposalUsecase(d.core(), d.integ(), inc, settings)
+}
+
+func testActionUsecase(d *testDeps, inc *IncidentUsecase, proposals *ProposalUsecase) *ActionUsecase {
+	return newActionUsecase(d.core(), d.integ(), inc, proposals)
+}
+
+func testCorrelatorUsecase(d *testDeps, inc *IncidentUsecase, settings *SettingsUsecase) *CorrelatorUsecase {
+	return newCorrelatorUsecase(d.core(), d.integ(), inc, settings)
 }

@@ -92,7 +92,7 @@ func TestFetchLimitsAndCredentials(t *testing.T) {
 	defer other.Close()
 
 	a := repoAccess{typ: k8scontract.HelmRepoHTTP, url: srv.URL, username: "u", password: "p"}
-	// 测试服务器在回环地址：本包的测试打开了回环开关（见 review_test.go 的 init）；生产缺省拒绝回环。
+	// 测试服务器在回环地址：repoAccess 的零值策略放行回环；生产缺省拒绝（见 TestHelmRepoDialAndRedirect）。
 	c, err := repoHTTPClient(a)
 	if err != nil {
 		t.Fatal(err)
@@ -118,20 +118,6 @@ func TestFetchLimitsAndCredentials(t *testing.T) {
 	}
 	if _, err := fetch(ctx, c, a, "file:///etc/passwd", 1000); err == nil {
 		t.Fatal("non-http scheme must fail")
-	}
-}
-
-func TestGuardDial(t *testing.T) {
-	t.Parallel()
-	for _, addr := range []string{"169.254.169.254:80", "[fe80::1]:443", "0.0.0.0:80", "224.0.0.1:80", "nothost:80"} {
-		if guardDial("tcp", addr, nil) == nil {
-			t.Errorf("guardDial(%s) must refuse", addr)
-		}
-	}
-	for _, addr := range []string{"10.0.0.8:443", "127.0.0.1:8080", "93.184.216.34:443", "[2001:db8::1]:443"} {
-		if err := guardDial("tcp", addr, nil); err != nil {
-			t.Errorf("guardDial(%s) = %v", addr, err)
-		}
 	}
 }
 

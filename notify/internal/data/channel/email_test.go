@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
 
@@ -138,7 +139,7 @@ func TestEmailSender_Send(t *testing.T) {
 		Email: &biz.EmailConfig{Host: host, Port: port, Username: "user", FromAddr: "noreply@example.com"},
 	}
 	msg := biz.RenderedMessage{EventID: "e1", Subject: "告警 ☃", Body: "line1\nline2", Recipient: "Ops <ops@example.com>", SendKey: "key-1"}
-	res, err := NewEmailSender().Send(context.Background(), ch, msg)
+	res, err := NewEmailSender(netguard.Policy{}).Send(context.Background(), ch, msg)
 	if err != nil || res.ProviderMsgID != "key-1" {
 		t.Fatalf("Send() = %+v, %v", res, err)
 	}
@@ -161,7 +162,7 @@ func TestEmailSender_Failures(t *testing.T) {
 	t.Parallel()
 	srv := newFakeSMTP(t)
 	host, port := srv.hostPort()
-	s := NewEmailSender()
+	s := NewEmailSender(netguard.Policy{})
 	ch := &biz.Channel{Type: biz.ChannelTypeEmail, Email: &biz.EmailConfig{Host: host, Port: port, FromAddr: "noreply@example.com"}}
 	// 收件人被拒：不可重试。
 	res, err := s.Send(context.Background(), ch, biz.RenderedMessage{Recipient: "reject@example.com", SendKey: "k"})
@@ -196,7 +197,7 @@ func TestEmailSender_LoginAuthAndGreylist(t *testing.T) {
 	host, port := f.hostPort()
 	ch := &biz.Channel{Type: biz.ChannelTypeEmail, Secret: "pw", Email: &biz.EmailConfig{Host: host, Port: port, Username: "u", FromAddr: "noreply@corp.example"}}
 	msg := biz.RenderedMessage{Subject: "S", Body: "B", Recipient: "ops@example.com", SendKey: "k", EventID: "e"}
-	if res, err := NewEmailSender().Send(context.Background(), ch, msg); err != nil || res.ProviderMsgID != "k" {
+	if res, err := NewEmailSender(netguard.Policy{}).Send(context.Background(), ch, msg); err != nil || res.ProviderMsgID != "k" {
 		t.Fatalf("Send(LOGIN) = %+v, %v", res, err)
 	}
 	f.mu.Lock()
@@ -209,12 +210,12 @@ func TestEmailSender_LoginAuthAndGreylist(t *testing.T) {
 		t.Fatalf("Message-ID domain must follow from_addr: %q", data)
 	}
 	f.greylist = true
-	res, err := NewEmailSender().Send(context.Background(), ch, msg)
+	res, err := NewEmailSender(netguard.Policy{}).Send(context.Background(), ch, msg)
 	if err == nil || !res.Retryable {
 		t.Fatalf("450 greylist must be retryable: %+v %v", res, err)
 	}
 	f.greylist = false
-	res, err = NewEmailSender().Send(context.Background(), ch, biz.RenderedMessage{Subject: "S", Body: "B", Recipient: "reject@example.com"})
+	res, err = NewEmailSender(netguard.Policy{}).Send(context.Background(), ch, biz.RenderedMessage{Subject: "S", Body: "B", Recipient: "reject@example.com"})
 	if err == nil || res.Retryable {
 		t.Fatalf("550 must stay non-retryable: %+v %v", res, err)
 	}
@@ -228,7 +229,7 @@ func TestEmailSender_HTML(t *testing.T) {
 	host, port := srv.hostPort()
 	ch := &biz.Channel{Type: biz.ChannelTypeEmail, Secret: "pw", Email: &biz.EmailConfig{Host: host, Port: port, Username: "u", FromAddr: "noreply@example.com"}}
 	msg := biz.RenderedMessage{EventID: "e1", Subject: "S", Body: "<h1>告警</h1><p>主机 &amp; 失联</p><style>x{}</style>", Format: "html", Recipient: "ops@example.com", SendKey: "k-html"}
-	if _, err := NewEmailSender().Send(context.Background(), ch, msg); err != nil {
+	if _, err := NewEmailSender(netguard.Policy{}).Send(context.Background(), ch, msg); err != nil {
 		t.Fatal(err)
 	}
 	srv.mu.Lock()
@@ -247,7 +248,7 @@ func TestEmailSender_HTML(t *testing.T) {
 	}
 	// text 路径不变。
 	plain := biz.RenderedMessage{EventID: "e2", Subject: "S", Body: "line", Recipient: "ops@example.com", SendKey: "k-text"}
-	if _, err := NewEmailSender().Send(context.Background(), ch, plain); err != nil {
+	if _, err := NewEmailSender(netguard.Policy{}).Send(context.Background(), ch, plain); err != nil {
 		t.Fatal(err)
 	}
 	srv.mu.Lock()

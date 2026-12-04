@@ -663,12 +663,12 @@ const file_notify_v1_event_proto_rawDesc = "" +
 	"\x12ReplayEventRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"C\n" +
 	"\x13ReplayEventResponse\x12,\n" +
-	"\x05event\x18\x01 \x01(\v2\x16.notify.v1.NotifyEventR\x05event2\xb1\x03\n" +
-	"\x12NotifyEventService\x12\x83\x01\n" +
+	"\x05event\x18\x01 \x01(\v2\x16.notify.v1.NotifyEventR\x05event2\x84\x04\n" +
+	"\x12NotifyEventService\x12\x9f\x01\n" +
 	"\n" +
-	"ListEvents\x12\x1c.notify.v1.ListEventsRequest\x1a\x1d.notify.v1.ListEventsResponse\"8\xc2\xf3\x18\x18查询通知事件列表\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/notify/event\x12\x82\x01\n" +
-	"\bGetEvent\x12\x1a.notify.v1.GetEventRequest\x1a\x1b.notify.v1.GetEventResponse\"=\xc2\xf3\x18\x18查询通知事件详情\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/notify/event/{id}\x12\x8f\x01\n" +
-	"\vReplayEvent\x12\x1d.notify.v1.ReplayEventRequest\x1a\x1e.notify.v1.ReplayEventResponse\"A\xc2\xf3\x18\x12重发通知事件\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/notify/event/{id}:replayB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"ListEvents\x12\x1c.notify.v1.ListEventsRequest\x1a\x1d.notify.v1.ListEventsResponse\"T\xc2\xf3\x18\x18查询通知事件列表\xca\xf3\x18\x18notify.event.list_events\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/notify/event\x12\x9c\x01\n" +
+	"\bGetEvent\x12\x1a.notify.v1.GetEventRequest\x1a\x1b.notify.v1.GetEventResponse\"W\xc2\xf3\x18\x18查询通知事件详情\xca\xf3\x18\x16notify.event.get_event\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/notify/event/{id}\x12\xac\x01\n" +
+	"\vReplayEvent\x12\x1d.notify.v1.ReplayEventRequest\x1a\x1e.notify.v1.ReplayEventResponse\"^\xc2\xf3\x18\x12重发通知事件\xca\xf3\x18\x19notify.event.replay_event\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/notify/event/{id}:replayB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_event_proto_rawDescOnce sync.Once

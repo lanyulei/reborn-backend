@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 字面量口径（与 DDL CHECK 约束、proto 注释一致）。
@@ -239,6 +239,9 @@ type ShiftRepo interface {
 	ListRangeScoped(ctx context.Context, from, to time.Time, scope ShiftScope) ([]*Shift, error)
 	// Get 不存在返回 ErrShiftNotFound。
 	Get(ctx context.Context, id string) (*Shift, error)
+	// ParkReminder 一个班次的上班提醒处理失败（事务已回滚、提醒位未置）：失败次数 +1、第 n 次失败后 n × retryIn 再领；
+	// 次数达到 maxAttempts 即放弃——把本应置上的提醒位（mask）标为已发、次数清零，报告 dropped。
+	ParkReminder(ctx context.Context, shiftID string, mask int32, retryIn time.Duration, maxAttempts int32) (dropped bool, err error)
 }
 
 // ShareRepo 公共地址读仓储。
@@ -328,8 +331,9 @@ type Tx interface {
 
 	InsertChangeLog(ctx context.Context, log *ChangeLog) error
 
-	// ListDueReminders 行锁（SKIP LOCKED）取出进入提醒窗口且尚有提醒未发的班次。
-	ListDueReminders(ctx context.Context, now time.Time, limit int) ([]*DueReminder, error)
+	// ListDueReminders 行锁（SKIP LOCKED）取出进入提醒窗口且尚有提醒未发的班次；exclude 中的、以及暂缓重试中
+	//（remind_next_time 未到）的不取。
+	ListDueReminders(ctx context.Context, now time.Time, limit int, exclude []string) ([]*DueReminder, error)
 	SetRemindedMask(ctx context.Context, shiftID string, mask int32) error
 	// UpdateRemindedMasks 批量覆盖班次的已提醒标记（修改提醒提前量时按值重映射，见 remapRemindedMasks）。
 	UpdateRemindedMasks(ctx context.Context, masks []ShiftMask) error

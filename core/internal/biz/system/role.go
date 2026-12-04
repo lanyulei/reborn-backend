@@ -139,22 +139,53 @@ func (uc *RoleUsecase) Get(ctx context.Context, id string) (*Role, error) {
 	return uc.reader.GetRole(ctx, id)
 }
 
+// GetByCode 按标识（code）查询未删除的角色；不存在返回 ErrRoleNotFound。标识有唯一约束，所以至多一个。
+// 仓储只提供关键字检索（名称 / 标识的子串匹配）：这里按标识检索后精确比对，翻页直到取到或取尽——
+// 上层业务域要按标识找角色时用它，不要各自「搜一页再比对」（关键字命中多时只翻一页会漏）。
+func (uc *RoleUsecase) GetByCode(ctx context.Context, code string) (*Role, error) {
+	for page := int64(1); ; page++ {
+		roles, total, err := uc.reader.ListRoles(ctx, RoleFilter{Keyword: code}, page, paging.MaxPageSize)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range roles {
+			if r.Code == code {
+				return r, nil
+			}
+		}
+		if len(roles) == 0 || page*paging.MaxPageSize >= total {
+			return nil, ErrRoleNotFound
+		}
+	}
+}
+
+// All 全部未删除角色（角色为小集合，按页上限循环取全）：跨域的角色目录（监控 / 知识库的分组授权页）用。
+func (uc *RoleUsecase) All(ctx context.Context) ([]*Role, error) {
+	var out []*Role
+	for page := int64(1); ; page++ {
+		roles, total, err := uc.reader.ListRoles(ctx, RoleFilter{}, page, paging.MaxPageSize)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, roles...)
+		if int64(len(out)) >= total || len(roles) == 0 {
+			return out, nil
+		}
+	}
+}
+
 // List 分页查询角色；分页参数先规整再委托仓储。
 // ListRoleRefs 返回全部未删除角色的 ID / 名称 / 编码（跨域窄接口 cmdb.RoleDirectory
 // 的实现；角色为小集合，按页上限循环取全）。
 func (uc *RoleUsecase) ListRoleRefs(ctx context.Context) (ids, names, codes []string, err error) {
-	for page := int64(1); ; page++ {
-		roles, total, err := uc.reader.ListRoles(ctx, RoleFilter{}, page, paging.MaxPageSize)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		for _, r := range roles {
-			ids, names, codes = append(ids, r.ID), append(names, r.Name), append(codes, r.Code)
-		}
-		if int64(len(ids)) >= total || len(roles) == 0 {
-			return ids, names, codes, nil
-		}
+	roles, err := uc.All(ctx)
+	if err != nil {
+		return nil, nil, nil, err
 	}
+	for _, r := range roles {
+		ids, names, codes = append(ids, r.ID), append(names, r.Name), append(codes, r.Code)
+	}
+	return ids, names, codes, nil
 }
 
 func (uc *RoleUsecase) List(ctx context.Context, filter RoleFilter, page, pageSize int64) ([]*Role, int64, error) {

@@ -14,6 +14,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1";
 service CmdbRelationService {
   // LinkCIs 把当前资源与若干目标资源建立关系（批量）；任一目标不合规整体失败。
   rpc LinkCIs(LinkCIsRequest) returns (LinkCIsResponse) {
+    option (system.v1.perm) = "cmdb.relation.link_cis";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci/{ci_id}/relation"
       body: "*"
@@ -22,6 +23,7 @@ service CmdbRelationService {
   }
   // UnlinkCI 解除当前资源与目标资源的关系（只解关系，不删资源）。
   rpc UnlinkCI(UnlinkCIRequest) returns (UnlinkCIResponse) {
+    option (system.v1.perm) = "cmdb.relation.unlink_ci";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci/{ci_id}/relation:unlink"
       body: "*"
@@ -30,6 +32,7 @@ service CmdbRelationService {
   }
   // MoveCI 关系迁移：解除与 from 的关系并与 to 建立关系，同一事务，一条历史。
   rpc MoveCI(MoveCIRequest) returns (MoveCIResponse) {
+    option (system.v1.perm) = "cmdb.relation.move_ci";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci/{ci_id}/relation:move"
       body: "*"
@@ -38,6 +41,7 @@ service CmdbRelationService {
   }
   // ListRelated 分页查询当前资源在某关系类型某方向上的关联资源（含对端资源属性）。
   rpc ListRelated(ListRelatedRequest) returns (ListRelatedResponse) {
+    option (system.v1.perm) = "cmdb.relation.list_related";
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci/{ci_id}/related"
     };
@@ -45,6 +49,7 @@ service CmdbRelationService {
   }
   // Neighbors 资源拓扑：以当前资源为中心按层展开关联（层数 ≤3、节点 ≤500）。
   rpc Neighbors(NeighborsRequest) returns (NeighborsResponse) {
+    option (system.v1.perm) = "cmdb.relation.neighbors";
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci/{ci_id}/neighbors"
     };

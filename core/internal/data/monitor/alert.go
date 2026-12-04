@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -12,15 +11,13 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
-
-	"github.com/jackc/pgx/v5"
 )
 
 var (
-	_ biz.EvalReader      = (*evalRepo)(nil)
-	_ biz.AlertReader     = (*alertRepo)(nil)
-	_ biz.AlertStats      = (*alertRepo)(nil)
-	_ biz.NotifyLogReader = (*notifyLogRepo)(nil)
+	_ biz.EvalReader    = (*evalRepo)(nil)
+	_ biz.AlertRepo     = (*alertRepo)(nil)
+	_ biz.AlertRepo     = (*alertRepo)(nil)
+	_ biz.NotifyLogRepo = (*notifyLogRepo)(nil)
 )
 
 // 本文件全部是运行表（评估引擎写）的只读查询，以及 core 自己写的通知记录的读取。
@@ -91,7 +88,7 @@ func (r *evalRepo) ListRecords(ctx context.Context, filter biz.EvalRecordFilter,
 			&rec.Series, &rec.Anomalies, &rec.Recovered, &detail); err != nil {
 			return nil, 0, fmt.Errorf("scan monitor eval record: %w", err)
 		}
-		if err := decodeJSON(detail, &rec.Detail, "eval record detail"); err != nil {
+		if err := dbx.DecodeJSON(detail, &rec.Detail, "eval record detail"); err != nil {
 			return nil, 0, err
 		}
 		items = append(items, &rec)
@@ -118,10 +115,10 @@ func scanAlert(scan func(dest ...any) error) (*biz.Alert, error) {
 		&al.TicketID, &al.WorkflowInstanceID, &al.AISummary); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(labels, &al.Labels, "alert labels"); err != nil {
+	if err := dbx.DecodeJSON(labels, &al.Labels, "alert labels"); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(annotations, &al.Annotations, "alert annotations"); err != nil {
+	if err := dbx.DecodeJSON(annotations, &al.Annotations, "alert annotations"); err != nil {
 		return nil, err
 	}
 	return &al, nil
@@ -242,7 +239,7 @@ func (r *alertRepo) query(ctx context.Context, tail string, args []any, capHint 
 	return items, rows.Err()
 }
 
-// List implements biz.AlertReader.
+// List implements biz.AlertRepo.
 func (r *alertRepo) List(ctx context.Context, filter biz.AlertFilter, page, pageSize int64) ([]*biz.Alert, int64, error) {
 	var a sqlArgs
 	where, err := alertWhere(&a, filter)
@@ -258,7 +255,7 @@ func (r *alertRepo) List(ctx context.Context, filter biz.AlertFilter, page, page
 	return items, total, err
 }
 
-// Scan implements biz.AlertReader。带键集游标（FireAfter）时按 (first_fire_time, id) 升序——消费者据此翻页。
+// Scan implements biz.AlertRepo。带键集游标（FireAfter）时按 (first_fire_time, id) 升序——消费者据此翻页。
 func (r *alertRepo) Scan(ctx context.Context, filter biz.AlertFilter, limit int) ([]*biz.Alert, error) {
 	var a sqlArgs
 	where, err := alertWhere(&a, filter)
@@ -272,14 +269,11 @@ func (r *alertRepo) Scan(ctx context.Context, filter biz.AlertFilter, limit int)
 	return r.query(ctx, where+order+" LIMIT "+a.add(limit), a.args, int64(limit))
 }
 
-// Get implements biz.AlertReader.
+// Get implements biz.AlertRepo.
 func (r *alertRepo) Get(ctx context.Context, id string) (*biz.Alert, error) {
 	al, err := scanAlert(r.data.Pool.QueryRow(ctx, "SELECT "+alertColumns+" FROM monitor_alert a WHERE a.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrAlertNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor alert: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrAlertNotFound, "get monitor alert")
 	}
 	return al, nil
 }
@@ -291,7 +285,7 @@ var aggregateKeys = map[string]string{
 	biz.AggregateByGroup:    "a.group_id::text",
 }
 
-// Aggregate implements biz.AlertStats.
+// Aggregate implements biz.AlertRepo.
 func (r *alertRepo) Aggregate(ctx context.Context, by biz.AggregateBy, filter biz.AlertFilter, limit int) ([]*biz.AlertAggregate, int64, error) {
 	var a sqlArgs
 	where, err := alertWhere(&a, filter)
@@ -331,7 +325,7 @@ func (r *alertRepo) Aggregate(ctx context.Context, by biz.AggregateBy, filter bi
 	return items, total, rows.Err()
 }
 
-// MutedCounts implements biz.AlertStats.
+// MutedCounts implements biz.AlertRepo.
 func (r *alertRepo) MutedCounts(ctx context.Context, muteIDs []string) (map[string]int32, error) {
 	out := make(map[string]int32, len(muteIDs))
 	if len(muteIDs) == 0 {
@@ -362,7 +356,7 @@ type notifyLogRepo struct {
 // NewNotifyLogRepo new a notifyLogRepo.
 func NewNotifyLogRepo(data *basedata.Data) *notifyLogRepo { return &notifyLogRepo{data: data} }
 
-// ListByAlert implements biz.NotifyLogReader。订阅名取自本域的订阅表（含已删除的订阅）。条数超过 limit 时
+// ListByAlert implements biz.NotifyLogRepo。订阅名取自本域的订阅表（含已删除的订阅）。条数超过 limit 时
 // 保留的是最新的 limit 条（持续告警的事件每轮重复提醒都会追加记录，最新的才是用户要看的），仍按时间升序返回。
 func (r *notifyLogRepo) ListByAlert(ctx context.Context, alertID string, limit int) ([]*biz.NotifyLog, error) {
 	rows, err := r.data.Pool.Query(ctx,
@@ -382,10 +376,10 @@ func (r *notifyLogRepo) ListByAlert(ctx context.Context, alertID string, limit i
 			&recipients, &events, &l.Note, &l.CreateTime, &l.Level); err != nil {
 			return nil, fmt.Errorf("scan monitor notify log: %w", err)
 		}
-		if err := decodeJSON(recipients, &l.Recipients, "notify log recipients"); err != nil {
+		if err := dbx.DecodeJSON(recipients, &l.Recipients, "notify log recipients"); err != nil {
 			return nil, err
 		}
-		if err := decodeJSON(events, &l.NotifyEventIDs, "notify log events"); err != nil {
+		if err := dbx.DecodeJSON(events, &l.NotifyEventIDs, "notify log events"); err != nil {
 			return nil, err
 		}
 		items = append(items, &l)
@@ -394,7 +388,7 @@ func (r *notifyLogRepo) ListByAlert(ctx context.Context, alertID string, limit i
 	return items, rows.Err()
 }
 
-// IsRecipient implements biz.NotifyLogReader.
+// IsRecipient implements biz.NotifyLogRepo.
 func (r *notifyLogRepo) IsRecipient(ctx context.Context, alertID, userID string) (bool, error) {
 	raw, err := json.Marshal([]string{userID})
 	if err != nil {
@@ -408,7 +402,7 @@ func (r *notifyLogRepo) IsRecipient(ctx context.Context, alertID, userID string)
 	return ok, nil
 }
 
-// SubscriptionHits implements biz.NotifyLogReader。逐订阅走 (subscription_id, create_time DESC) 索引：
+// SubscriptionHits implements biz.NotifyLogRepo。逐订阅走 (subscription_id, create_time DESC) 索引：
 // 最近一次命中取索引首行，次数只统计 since 之后的。
 func (r *notifyLogRepo) SubscriptionHits(ctx context.Context, subscriptionIDs []string, since time.Time) (map[string]biz.SubscriptionHit, error) {
 	out := make(map[string]biz.SubscriptionHit, len(subscriptionIDs))

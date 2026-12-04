@@ -13,7 +13,7 @@ import (
 
 func newViews(e *env) *biz.AlertViewUsecase {
 	repo := testfake.NewMonitorViews()
-	return biz.NewAlertViewUsecase(e.scopes, repo, repo, e.org)
+	return biz.NewAlertViewUsecase(e.scopes, repo, e.org)
 }
 
 func TestAlertView_OwnershipMatrix(t *testing.T) {
@@ -147,6 +147,16 @@ func (f *fakeShifts) CanViewOncallCalendar(_ context.Context, userID string) (bo
 	return false, nil
 }
 
+// shiftPerms 告警权限取自组织桩，值班日历权限取自班次桩（接口权限判定已合并为一个 Permissions）。
+type shiftPerms struct {
+	*testfake.MonitorOrg
+	calendar *fakeShifts
+}
+
+func (p shiftPerms) CanViewOncallCalendar(ctx context.Context, userID string) (bool, error) {
+	return p.calendar.CanViewOncallCalendar(ctx, userID)
+}
+
 func TestShiftCount(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -163,7 +173,7 @@ func TestShiftCount(t *testing.T) {
 	}
 	// alice 没有任何一项权限；bob 有告警权限；dave 只有值班日历权限；uGone 已停用。
 	e.org.AlertReaders = []string{uBob, uGone}
-	uc := biz.NewShiftCountUsecase(e.org, shifts, e.org, shifts, e.store.ShiftCounter())
+	uc := biz.NewShiftCountUsecase(shiftPerms{MonitorOrg: e.org, calendar: shifts}, e.org, shifts, e.store.Logs())
 	log := func(id, alertID string, at time.Time, recipients ...string) {
 		e.store.SeedNotifyLog(&biz.NotifyLog{ID: id, AlertID: alertID, Source: mc.NotifySourceRule, Recipients: recipients, CreateTime: at})
 	}

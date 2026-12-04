@@ -15,16 +15,20 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorDatasourceService {
   // ListDatasources 分页查询数据源。
   rpc ListDatasources(ListDatasourcesRequest) returns (ListDatasourcesResponse) {
+    option (system.v1.perm) = "monitor.datasource.list_datasources";
     option (google.api.http) = {get: "/api/v1/monitor/datasource"};
     option (system.v1.title) = "查询监控数据源";
   }
   // GetDatasource 查询数据源详情。
   rpc GetDatasource(GetDatasourceRequest) returns (GetDatasourceResponse) {
+    option (system.v1.perm) = "monitor.datasource.get_datasource";
     option (google.api.http) = {get: "/api/v1/monitor/datasource/{id}"};
     option (system.v1.title) = "查询监控数据源详情";
   }
   // CreateDatasource 新建数据源；名称重复返回 409 MONITOR_DATASOURCE_NAME_EXISTS。
   rpc CreateDatasource(CreateDatasourceRequest) returns (CreateDatasourceResponse) {
+    option (system.v1.perm) = "monitor.datasource.create_datasource";
+    option (system.v1.no_tool) = true;  // 数据源凭据（Basic 密码 / Bearer 令牌）明文不经过模型
     option (google.api.http) = {
       post: "/api/v1/monitor/datasource"
       body: "*"
@@ -33,6 +37,8 @@ service MonitorDatasourceService {
   }
   // UpdateDatasource 编辑数据源（整体替换；凭据不传则保留原值）。version 不一致返回 409 MONITOR_VERSION_CONFLICT。
   rpc UpdateDatasource(UpdateDatasourceRequest) returns (UpdateDatasourceResponse) {
+    option (system.v1.perm) = "monitor.datasource.update_datasource";
+    option (system.v1.no_tool) = true;  // 数据源凭据（Basic 密码 / Bearer 令牌）明文不经过模型
     option (google.api.http) = {
       put: "/api/v1/monitor/datasource/{id}"
       body: "*"
@@ -41,6 +47,7 @@ service MonitorDatasourceService {
   }
   // DeleteDatasource 删除数据源；仍被规则指定使用时拒绝（409 MONITOR_DATASOURCE_IN_USE）。
   rpc DeleteDatasource(DeleteDatasourceRequest) returns (DeleteDatasourceResponse) {
+    option (system.v1.perm) = "monitor.datasource.delete_datasource";
     option (google.api.http) = {delete: "/api/v1/monitor/datasource/{id}"};
     option (system.v1.title) = "删除监控数据源";
   }
@@ -48,6 +55,8 @@ service MonitorDatasourceService {
   // 查询 `1`。连接失败不报错，结果在响应的 ok / error 里。地址指向链路本地 / 云元数据地址
   // （169.254.0.0/16 等）时返回 400 MONITOR_DATASOURCE_ADDRESS_BLOCKED。
   rpc TestDatasourceConfig(TestDatasourceConfigRequest) returns (TestDatasourceConfigResponse) {
+    option (system.v1.perm) = "monitor.datasource.test_datasource_config";
+    option (system.v1.no_tool) = true;  // 数据源凭据（Basic 密码 / Bearer 令牌）明文不经过模型
     option (google.api.http) = {
       post: "/api/v1/monitor/datasource:test"
       body: "*"
@@ -56,6 +65,7 @@ service MonitorDatasourceService {
   }
   // TestDatasource 测试已保存的数据源能否连通，并把结果写入其健康状态。
   rpc TestDatasource(TestDatasourceRequest) returns (TestDatasourceResponse) {
+    option (system.v1.perm) = "monitor.datasource.test_datasource";
     option (google.api.http) = {
       post: "/api/v1/monitor/datasource/{id}:test"
       body: "*"
@@ -65,12 +75,15 @@ service MonitorDatasourceService {
   // ListDatasourceOptions 数据源下拉选项（仅 ID、名称与状态，不含地址与认证信息）；供建规则、
   // 即时查询、筛选条件使用。
   rpc ListDatasourceOptions(ListDatasourceOptionsRequest) returns (ListDatasourceOptionsResponse) {
+    option (system.v1.perm) = "monitor.datasource.list_datasource_options";
     option (google.api.http) = {get: "/api/v1/monitor/datasource-option"};
     option (system.v1.title) = "查询数据源选项";
   }
   // QueryDatasource 即时查询：在指定数据源上执行 PromQL，取某一时刻的值。返回至多 500 条序列。
   // PromQL 有误返回 400 MONITOR_QUERY_INVALID；数据源不可达返回 502 MONITOR_DATASOURCE_UNREACHABLE。
   rpc QueryDatasource(QueryDatasourceRequest) returns (QueryDatasourceResponse) {
+    option (system.v1.perm) = "monitor.datasource.query_datasource";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/monitor/query"
       body: "*"
@@ -80,6 +93,8 @@ service MonitorDatasourceService {
   // QueryDatasourceRange 区间查询（数据预览、趋势图）：在指定数据源上执行 PromQL，取一段时间内的值。
   // 返回至多 500 条序列；(end - start) / step 不得超过 11000 个点。
   rpc QueryDatasourceRange(QueryDatasourceRangeRequest) returns (QueryDatasourceRangeResponse) {
+    option (system.v1.perm) = "monitor.datasource.query_datasource_range";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/monitor/query-range"
       body: "*"
@@ -89,16 +104,19 @@ service MonitorDatasourceService {
   // ListMetricNames 指标名补全：返回数据源的指标名列表（字典序）。只读元数据、不执行查询，
   // 供 PromQL 编辑器自动补全使用；补全失败静默降级，不影响输入。
   rpc ListMetricNames(ListMetricNamesRequest) returns (ListMetricNamesResponse) {
+    option (system.v1.perm) = "monitor.datasource.list_metric_names";
     option (google.api.http) = {get: "/api/v1/monitor/datasource/{datasource_id}/metric-names"};
     option (system.v1.title) = "指标名补全";
   }
   // ListLabelNames 标签名补全：返回数据源的全部标签名（字典序）。
   rpc ListLabelNames(ListLabelNamesRequest) returns (ListLabelNamesResponse) {
+    option (system.v1.perm) = "monitor.datasource.list_label_names";
     option (google.api.http) = {get: "/api/v1/monitor/datasource/{datasource_id}/label-names"};
     option (system.v1.title) = "标签名补全";
   }
   // ListLabelValues 标签值补全：返回指定标签的值列表（字典序）。
   rpc ListLabelValues(ListLabelValuesRequest) returns (ListLabelValuesResponse) {
+    option (system.v1.perm) = "monitor.datasource.list_label_values";
     option (google.api.http) = {get: "/api/v1/monitor/datasource/{datasource_id}/label-values"};
     option (system.v1.title) = "标签值补全";
   }

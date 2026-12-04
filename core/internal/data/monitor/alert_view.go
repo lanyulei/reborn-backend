@@ -14,8 +14,8 @@ import (
 )
 
 var (
-	_ biz.SavedViewReader = (*alertViewRepo)(nil)
-	_ biz.SavedViewWriter = (*alertViewRepo)(nil)
+	_ biz.SavedViewRepo = (*alertViewRepo)(nil)
+	_ biz.SavedViewRepo = (*alertViewRepo)(nil)
 )
 
 // alertViewRepo 活跃告警聚合视图（monitor_alert_view，仅 core 读写，物理删除）。
@@ -35,13 +35,13 @@ func scanAlertView(scan func(dest ...any) error) (*biz.SavedView, error) {
 	if err := scan(&v.ID, &v.OwnerID, &v.Spec.Name, &v.Spec.By, &filters, &v.Spec.IsPublic, &v.CreateTime, &v.UpdateTime); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(filters, &v.Spec.Filters, "alert view filters"); err != nil {
+	if err := dbx.DecodeJSON(filters, &v.Spec.Filters, "alert view filters"); err != nil {
 		return nil, err
 	}
 	return &v, nil
 }
 
-// ListVisible implements biz.SavedViewReader.
+// ListVisible implements biz.SavedViewRepo.
 func (r *alertViewRepo) ListVisible(ctx context.Context, ownerID string, limit int) ([]*biz.SavedView, error) {
 	rows, err := r.data.Pool.Query(ctx,
 		"SELECT "+alertViewColumns+` FROM monitor_alert_view v WHERE v.is_public OR v.owner_id = $1
@@ -61,26 +61,23 @@ func (r *alertViewRepo) ListVisible(ctx context.Context, ownerID string, limit i
 	return out, rows.Err()
 }
 
-// Get implements biz.SavedViewReader.
+// Get implements biz.SavedViewRepo.
 func (r *alertViewRepo) Get(ctx context.Context, id string) (*biz.SavedView, error) {
 	v, err := scanAlertView(r.data.Pool.QueryRow(ctx, "SELECT "+alertViewColumns+" FROM monitor_alert_view v WHERE v.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrAlertViewNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor alert view: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrAlertViewNotFound, "get monitor alert view")
 	}
 	return v, nil
 }
 
 func alertViewWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_monitor_alert_view_name") {
+	if dbx.IsUniqueViolation(err, "uk_monitor_alert_view_name") {
 		return biz.ErrAlertViewNameExists
 	}
 	return fmt.Errorf("%s monitor alert view: %w", what, err)
 }
 
-// Create implements biz.SavedViewWriter。个人视图的数量上限是「先数后写」：同一所有者的新建以事务级
+// Create implements biz.SavedViewRepo。个人视图的数量上限是「先数后写」：同一所有者的新建以事务级
 // advisory lock 串行化（跨实例有效，事务结束自动释放）。
 func (r *alertViewRepo) Create(ctx context.Context, v *biz.SavedView, maxPersonal int) error {
 	filters, err := json.Marshal(v.Spec.Filters)
@@ -111,7 +108,7 @@ func (r *alertViewRepo) Create(ctx context.Context, v *biz.SavedView, maxPersona
 	})
 }
 
-// Update implements biz.SavedViewWriter。以所有者与原先的公共标记围栏。
+// Update implements biz.SavedViewRepo。以所有者与原先的公共标记围栏。
 func (r *alertViewRepo) Update(ctx context.Context, v *biz.SavedView, wasPublic bool) error {
 	filters, err := json.Marshal(v.Spec.Filters)
 	if err != nil {
@@ -130,7 +127,7 @@ func (r *alertViewRepo) Update(ctx context.Context, v *biz.SavedView, wasPublic 
 	return nil
 }
 
-// Delete implements biz.SavedViewWriter.
+// Delete implements biz.SavedViewRepo.
 func (r *alertViewRepo) Delete(ctx context.Context, id, ownerID string, wasPublic bool) error {
 	tag, err := r.data.Pool.Exec(ctx, "DELETE FROM monitor_alert_view WHERE id = $1 AND owner_id = $2 AND is_public = $3", id, ownerID, wasPublic)
 	if err != nil {

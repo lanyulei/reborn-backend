@@ -101,7 +101,7 @@ func TestResolveSessionCachesDirectoryLookupsWithoutChangingResults(t *testing.T
 
 	for _, prefetch := range []bool{true, false} {
 		dir := &countingDir{active: active}
-		sess := NewRecipientResolver(dir, nil, duty, nil, nil).Session(time.Now())
+		sess := NewRecipientResolver(dir, duty, nil, nil).Session(time.Now())
 		if prefetch {
 			if err := sess.Prefetch(context.Background(), subs); err != nil {
 				t.Fatal(err)
@@ -148,7 +148,7 @@ func TestResolveSessionCachesDirectoryLookupsWithoutChangingResults(t *testing.T
 // 同一批用户不再问目录。
 func TestResolveSessionRuleNotesSurviveTheCache(t *testing.T) {
 	dir := &countingDir{active: map[string]bool{cacheUser(1): true, cacheUser(2): false, cacheUser(3): false}}
-	sess := NewRecipientResolver(dir, nil, fixedDuty{}, nil, nil).Session(time.Now())
+	sess := NewRecipientResolver(dir, fixedDuty{}, nil, nil).Session(time.Now())
 	targets := mc.NotifyTargets{UserIDs: []string{cacheUser(1), cacheUser(2)}, CIOwner: true}
 	ci := &CIEntry{ID: "ci-1", Owner: strings.ToUpper(cacheUser(3))}
 	for round := range 2 {

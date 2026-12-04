@@ -1316,15 +1316,15 @@ const file_notify_v1_route_proto_rawDesc = "" +
 	"candidates\x18\x04 \x03(\v2\x16.notify.v1.NotifyRouteR\n" +
 	"candidates\x125\n" +
 	"\bchannels\x18\x05 \x03(\v2\x19.notify.v1.PreviewChannelR\bchannels\x12\x1c\n" +
-	"\taggregate\x18\x06 \x01(\bR\taggregate2\xc2\x06\n" +
-	"\x12NotifyRouteService\x12\x83\x01\n" +
-	"\vCreateRoute\x12\x1d.notify.v1.CreateRouteRequest\x1a\x1e.notify.v1.CreateRouteResponse\"5\xc2\xf3\x18\x12创建通知路由\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/notify/route\x12\x88\x01\n" +
-	"\vUpdateRoute\x12\x1d.notify.v1.UpdateRouteRequest\x1a\x1e.notify.v1.UpdateRouteResponse\":\xc2\xf3\x18\x12更新通知路由\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/notify/route/{id}\x12\x85\x01\n" +
-	"\vDeleteRoute\x12\x1d.notify.v1.DeleteRouteRequest\x1a\x1e.notify.v1.DeleteRouteResponse\"7\xc2\xf3\x18\x12删除通知路由\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/notify/route/{id}\x12|\n" +
-	"\bGetRoute\x12\x1a.notify.v1.GetRouteRequest\x1a\x1b.notify.v1.GetRouteResponse\"7\xc2\xf3\x18\x12查询通知路由\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/notify/route/{id}\x12\x83\x01\n" +
+	"\taggregate\x18\x06 \x01(\bR\taggregate2\xf0\a\n" +
+	"\x12NotifyRouteService\x12\xa0\x01\n" +
+	"\vCreateRoute\x12\x1d.notify.v1.CreateRouteRequest\x1a\x1e.notify.v1.CreateRouteResponse\"R\xc2\xf3\x18\x12创建通知路由\xca\xf3\x18\x19notify.route.create_route\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/notify/route\x12\xa5\x01\n" +
+	"\vUpdateRoute\x12\x1d.notify.v1.UpdateRouteRequest\x1a\x1e.notify.v1.UpdateRouteResponse\"W\xc2\xf3\x18\x12更新通知路由\xca\xf3\x18\x19notify.route.update_route\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/notify/route/{id}\x12\xa2\x01\n" +
+	"\vDeleteRoute\x12\x1d.notify.v1.DeleteRouteRequest\x1a\x1e.notify.v1.DeleteRouteResponse\"T\xc2\xf3\x18\x12删除通知路由\xca\xf3\x18\x19notify.route.delete_route\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/notify/route/{id}\x12\x96\x01\n" +
+	"\bGetRoute\x12\x1a.notify.v1.GetRouteRequest\x1a\x1b.notify.v1.GetRouteResponse\"Q\xc2\xf3\x18\x12查询通知路由\xca\xf3\x18\x16notify.route.get_route\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/notify/route/{id}\x12\x9f\x01\n" +
 	"\n" +
-	"ListRoutes\x12\x1c.notify.v1.ListRoutesRequest\x1a\x1d.notify.v1.ListRoutesResponse\"8\xc2\xf3\x18\x18查询通知路由列表\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/notify/route\x12\x8e\x01\n" +
-	"\x0ePreviewRouting\x12 .notify.v1.PreviewRoutingRequest\x1a!.notify.v1.PreviewRoutingResponse\"7\xc2\xf3\x18\f路由试算\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/notify/route:previewB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"ListRoutes\x12\x1c.notify.v1.ListRoutesRequest\x1a\x1d.notify.v1.ListRoutesResponse\"T\xc2\xf3\x18\x18查询通知路由列表\xca\xf3\x18\x18notify.route.list_routes\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/notify/route\x12\xae\x01\n" +
+	"\x0ePreviewRouting\x12 .notify.v1.PreviewRoutingRequest\x1a!.notify.v1.PreviewRoutingResponse\"W\xc2\xf3\x18\f路由试算\xca\xf3\x18\x1cnotify.route.preview_routing\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/notify/route:previewB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_route_proto_rawDescOnce sync.Once

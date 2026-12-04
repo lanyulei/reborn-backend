@@ -49,12 +49,12 @@ func alertTitle(ruleName string, labels map[string]string) string {
 	return title
 }
 
-// encodePayload 把内容体编码为 JSON 并保证不超过 payloadBudget：超出时先逐级截短附加信息、再截短
-// 标签，最后才整体舍弃——通知发得出去比内容完整重要。
-func encodePayload(p mc.NotifyPayload) ([]byte, error) {
+// fitPayload 把内容体收进 payloadBudget（按编码后的 JSON 字节计）：超出时先逐级截短附加信息、再截短
+// 标签，最后才整体舍弃——通知发得出去比内容完整重要。返回收好的内容体（原值的映射不被改动）。
+func fitPayload(p mc.NotifyPayload) (mc.NotifyPayload, error) {
 	raw, err := json.Marshal(p)
 	if err != nil || len(raw) <= payloadBudget {
-		return raw, err
+		return p, err
 	}
 	p.Labels, p.Annotations = maps.Clone(p.Labels), maps.Clone(p.Annotations)
 	for _, target := range []map[string]string{p.Annotations, p.Labels} {
@@ -67,12 +67,12 @@ func encodePayload(p mc.NotifyPayload) ([]byte, error) {
 				}
 			}
 			if raw, err = json.Marshal(p); err != nil || len(raw) <= payloadBudget {
-				return raw, err
+				return p, err
 			}
 		}
 	}
 	p.Expr = truncate(p.Expr, 1024)
-	return json.Marshal(p)
+	return p, nil
 }
 
 // payloadInput 构造通知内容体所需的输入。

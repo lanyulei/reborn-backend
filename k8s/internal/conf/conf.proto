@@ -13,34 +13,40 @@ message Bootstrap {
   Data data = 2;
   Plane plane = 3;
   Notify notify = 4;
+  // outbound 出站地址策略（Helm 仓库地址、索引里的下载地址与重定向目标）：缺省拒绝私网、回环与链路本地地址。
+  // 原环境变量 K8S_HELM_ALLOW_LOOPBACK 由 outbound.allow_loopback 取代。纳管集群的 API Server 地址不受这一段约束
+  // （字面量由 core 保存时判定）。
+  kitconf.Outbound outbound = 5;
 }
 
 // Server 监听配置。
 message Server {
-  // HTTP 内部接口监听（仅 core 可达）：/internal/v1/*、/healthz、/metrics。
-  message HTTP {
-    string network = 1;
-    // addr 监听地址，缺省 0.0.0.0:8060（8010 core / 8020 通知 / 8030 CMDB / 8040 监控 / 8050 作业）。
-    string addr = 2;
-    // timeout 普通请求的处理超时，缺省 30s；流式接口不受它限制。
-    google.protobuf.Duration timeout = 3;
-    // advertise_addr core 访问本实例内部接口的地址（http://host:port）；空 = 由主机名与监听端口推出。
-    string advertise_addr = 4;
-  }
   // Tunnel Agent 隧道入口监听（所有集群可达）：只有注册与连接两个路径。
   message Tunnel {
     string network = 1;
     // addr 监听地址，缺省 0.0.0.0:8061。
     string addr = 2;
-    // cert_file / key_file TLS 证书；都为空 = 明文（仅限开发或已有外层 TLS 终结）。
+    // cert_file / key_file TLS 证书与私钥文件（PEM），须成对。
     string cert_file = 3;
     string key_file = 4;
     // trusted_proxies 可信的前置代理网段（CIDR）。隧道入口前面有负载均衡 / TLS 终结时必须设置：
     // 对端地址落在其中时，按来源限速取 X-Forwarded-For 的最后一跳；否则所有 Agent 共用代理的限额。
     repeated string trusted_proxies = 5;
+    // allow_plaintext 没有证书时允许明文监听（仅限开发，或已有外层 TLS 终结）。缺省 false：没有证书又没有显式
+    // 放行即启动失败——该端口上传输 Agent 令牌与集群流量。
+    bool allow_plaintext = 6;
   }
-  HTTP http = 1;
+  // http 内部接口监听（仅 core 可达）：/internal/v1/*、/healthz、/livez、/metrics。addr 缺省 0.0.0.0:8060
+  // （8010 core / 8020 通知 / 8030 CMDB / 8040 监控 / 8050 作业）；timeout 缺省 30s，流式接口不受它限制。
+  kitconf.HTTP http = 1;
   Tunnel tunnel = 2;
+  // advertise_addr core 访问本实例内部接口的地址（http://host:port）；空 = 由主机名与监听端口推出。
+  // 2026-12 起从 server.http.advertise_addr 移到这里（http 段改用共享的 kitconf.HTTP）；环境变量仍是
+  // REBORN_SERVER_HTTP_ADVERTISE_ADDR（configs/config.yaml 里的占位符不变）。
+  string advertise_addr = 3;
+  // roles 进程角色：api = 内部接口与 Agent 隧道入口；worker = 后台循环。环境变量 SERVER_ROLES（逗号分隔）优先；
+  // 两者皆空 = 全部。集群归属与按归属应答共用进程内缓存，缺省两者都跑，只在确有需要时拆分。
+  repeated string roles = 4;
 }
 
 // Data 数据源配置。

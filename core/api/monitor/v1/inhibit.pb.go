@@ -1066,15 +1066,15 @@ const file_monitor_v1_inhibit_proto_rawDesc = "" +
 	"\asources\x18\x01 \x03(\v2\x11.monitor.v1.AlertR\asources\x12!\n" +
 	"\fsource_total\x18\x02 \x01(\x05R\vsourceTotal\x12+\n" +
 	"\atargets\x18\x03 \x03(\v2\x11.monitor.v1.AlertR\atargets\x12!\n" +
-	"\ftarget_total\x18\x04 \x01(\x05R\vtargetTotal2\x88\a\n" +
-	"\x15MonitorInhibitService\x12\x88\x01\n" +
-	"\fListInhibits\x12\x1f.monitor.v1.ListInhibitsRequest\x1a .monitor.v1.ListInhibitsResponse\"5\xc2\xf3\x18\x12查询抑制规则\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/monitor/inhibit\x12\x8d\x01\n" +
+	"\ftarget_total\x18\x04 \x01(\x05R\vtargetTotal2\xd1\b\n" +
+	"\x15MonitorInhibitService\x12\xa9\x01\n" +
+	"\fListInhibits\x12\x1f.monitor.v1.ListInhibitsRequest\x1a .monitor.v1.ListInhibitsResponse\"V\xc2\xf3\x18\x12查询抑制规则\xca\xf3\x18\x1dmonitor.inhibit.list_inhibits\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/monitor/inhibit\x12\xac\x01\n" +
 	"\n" +
-	"GetInhibit\x12\x1d.monitor.v1.GetInhibitRequest\x1a\x1e.monitor.v1.GetInhibitResponse\"@\xc2\xf3\x18\x18查询抑制规则详情\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/monitor/inhibit/{id}\x12\x8e\x01\n" +
-	"\rCreateInhibit\x12 .monitor.v1.CreateInhibitRequest\x1a!.monitor.v1.CreateInhibitResponse\"8\xc2\xf3\x18\x12新建抑制规则\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/monitor/inhibit\x12\x93\x01\n" +
-	"\rUpdateInhibit\x12 .monitor.v1.UpdateInhibitRequest\x1a!.monitor.v1.UpdateInhibitResponse\"=\xc2\xf3\x18\x12编辑抑制规则\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/monitor/inhibit/{id}\x12\x90\x01\n" +
-	"\rDeleteInhibit\x12 .monitor.v1.DeleteInhibitRequest\x1a!.monitor.v1.DeleteInhibitResponse\":\xc2\xf3\x18\x12删除抑制规则\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/monitor/inhibit/{id}\x12\x99\x01\n" +
-	"\x0ePreviewInhibit\x12!.monitor.v1.PreviewInhibitRequest\x1a\".monitor.v1.PreviewInhibitResponse\"@\xc2\xf3\x18\x12预览抑制规则\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/monitor/inhibit:previewB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"GetInhibit\x12\x1d.monitor.v1.GetInhibitRequest\x1a\x1e.monitor.v1.GetInhibitResponse\"_\xc2\xf3\x18\x18查询抑制规则详情\xca\xf3\x18\x1bmonitor.inhibit.get_inhibit\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/monitor/inhibit/{id}\x12\xb0\x01\n" +
+	"\rCreateInhibit\x12 .monitor.v1.CreateInhibitRequest\x1a!.monitor.v1.CreateInhibitResponse\"Z\xc2\xf3\x18\x12新建抑制规则\xca\xf3\x18\x1emonitor.inhibit.create_inhibit\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/monitor/inhibit\x12\xb5\x01\n" +
+	"\rUpdateInhibit\x12 .monitor.v1.UpdateInhibitRequest\x1a!.monitor.v1.UpdateInhibitResponse\"_\xc2\xf3\x18\x12编辑抑制规则\xca\xf3\x18\x1emonitor.inhibit.update_inhibit\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/monitor/inhibit/{id}\x12\xb2\x01\n" +
+	"\rDeleteInhibit\x12 .monitor.v1.DeleteInhibitRequest\x1a!.monitor.v1.DeleteInhibitResponse\"\\\xc2\xf3\x18\x12删除抑制规则\xca\xf3\x18\x1emonitor.inhibit.delete_inhibit\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/monitor/inhibit/{id}\x12\xbc\x01\n" +
+	"\x0ePreviewInhibit\x12!.monitor.v1.PreviewInhibitRequest\x1a\".monitor.v1.PreviewInhibitResponse\"c\xc2\xf3\x18\x12预览抑制规则\xca\xf3\x18\x1fmonitor.inhibit.preview_inhibit\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/monitor/inhibit:previewB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_inhibit_proto_rawDescOnce sync.Once

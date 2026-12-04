@@ -66,7 +66,7 @@ func TestMonitorAdapters_OnRealTables(t *testing.T) {
 	schedules := bizoncall.NewScheduleUsecase(dataoncall.NewStore(e.d), dataoncall.NewGroupRepo(e.d), dataoncall.NewScheduleRepo(e.d), dataoncall.NewShiftRepo(e.d), nil)
 	users, depts := datasystem.NewUserRepo(e.d), datasystem.NewDeptRepo(e.d)
 	dir := bizsystem.NewDirectoryUsecase(datasystem.NewDirectoryRepo(e.d), users, depts)
-	targets := biz.NewTargetUsecase(topbiz.NewMonitorTargets(schedules, bizsystem.NewDeptUsecase(depts, depts, depts, depts, users), dir))
+	targets := biz.NewTargetUsecase(topbiz.NewMonitorTargets(&topbiz.OncallPort{Schedules: schedules}, bizsystem.NewDeptUsecase(depts, depts, depts, depts, users), dir))
 
 	all, err := targets.Options(ctx, "", nil)
 	if err != nil {
@@ -119,7 +119,7 @@ func TestMonitorAdapters_OnRealTables(t *testing.T) {
 	}
 
 	// 值班表名称：少量 ID 逐个读取、多个 ID 一次读全部，两条路结果一致——停用、已删除、不存在的都不在其中。
-	names := topbiz.NewMonitorSchedules(schedules)
+	names := &topbiz.OncallPort{Schedules: schedules}
 	few, err := names.ScheduleNames(ctx, []string{enabled[5], disabled, deleted, newID(t)})
 	if err != nil || len(few) != 1 || few[enabled[5]] != "数据库值班" {
 		t.Fatalf("ScheduleNames (per-ID path) = %v err=%v", few, err)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 type memSink struct{ items []*biz.Resource }
@@ -79,7 +80,7 @@ func TestCollector_Discover(t *testing.T) {
 		_, _ = w.Write([]byte(page1))
 	}))
 	defer srv.Close()
-	c := New(2 * time.Second)
+	c := New(2*time.Second, netguard.Policy{})
 	src := &biz.Source{Provider: cmdbcontract.ProviderAWS, Config: []byte(fmt.Sprintf(`{"region":"us-east-1","access_key_id":"AKID","endpoint":%q}`, srv.URL))}
 	sink := &memSink{}
 	if err := c.Discover(context.Background(), src, secret, sink); err != nil {

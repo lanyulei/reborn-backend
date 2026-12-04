@@ -13,10 +13,11 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/ai/internal/biz/assistant"
 	"github.com/lanyulei/reborn/backend/ai/internal/conf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 func newTestChatModel(url string) *ChatModelClient {
-	return NewChatModel(&conf.LLM{BaseUrl: url, ApiKey: "k", Model: "m"})
+	return NewChatModel(&conf.LLM{BaseUrl: url, ApiKey: "k", Model: "m"}, netguard.Policy{})
 }
 
 func userRequest() biz.ChatRequest {

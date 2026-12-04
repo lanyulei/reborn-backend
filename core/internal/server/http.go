@@ -20,6 +20,7 @@ import (
 	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/clientip"
 	aiplaneservice "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	assistantservice "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
 	cmdbservice "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
@@ -79,6 +80,8 @@ type SystemServices struct {
 	Auth     *service.AuthService
 	Config   *service.SystemConfigService
 	LoginLog *service.LoginLogService
+	// OperationLog 操作日志（接口写操作审计）的检索。
+	OperationLog *service.OperationLogService
 }
 
 // NotifyServices 通知域。
@@ -196,7 +199,7 @@ var ServicesProviderSet = wire.NewSet(
 // （单次几十毫秒的显著 CPU 成本），限流必须先于认证与密码校验执行以防 DoS；
 // authz 在 auth 之后：授权判定依赖鉴权注入的 claims（deny-by-default）。
 func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *biz.TokenSigner, authzUC *biz.AuthzUsecase,
-	roles Roles, pinger Pinger, metrics *Metrics,
+	roles Roles, pinger Pinger, metrics *Metrics, audit *biz.OperationLogRecorder, proxies *clientip.Proxies,
 ) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(
@@ -207,10 +210,12 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 			ratelimit.Server(),
 			authMiddleware(signer),
 			operatorMiddleware(),
+			auditMiddleware(audit, logger), // 写操作审计：在 authz 之前，被拒绝的调用也留痕
 			authzMiddleware(authzUC, svc.Tools, logger),
 		),
 		// body 8MiB 上限在路由前包裹；proto.Message 的 JSON 请求/响应统一走 protojson（kit/httpx）。
-		http.Filter(k8sBodyLimit), // 通用 8MiB；容器文件上传除外（见 k8s_gov.go）
+		http.Filter(bodyLimitFilter),         // 通用 8MiB；接口专用上限 / 流式透传由 proto 的 body_limit_bytes 声明（见 bodylimit.go）
+		http.Filter(clientIPFilter(proxies)), // 来源地址判定一次、放进 ctx（可信代理清单 server.trusted_proxies）
 		http.RequestDecoder(httpx.DecodeRequest),
 		http.ResponseEncoder(httpx.EncodeResponse),
 	}
@@ -241,6 +246,7 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	v1.RegisterAuthServiceHTTPServer(srv, svc.System.Auth)
 	v1.RegisterSystemConfigServiceHTTPServer(srv, svc.System.Config)
 	v1.RegisterLoginLogServiceHTTPServer(srv, svc.System.LoginLog)
+	v1.RegisterOperationLogServiceHTTPServer(srv, svc.System.OperationLog)
 	notifyv1.RegisterNotifyChannelServiceHTTPServer(srv, svc.Notify.Channel)
 	notifyv1.RegisterNotifyTemplateServiceHTTPServer(srv, svc.Notify.Template)
 	notifyv1.RegisterNotifyRouteServiceHTTPServer(srv, svc.Notify.Route)
@@ -305,7 +311,7 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	k8sv1.RegisterK8SGovernanceServiceHTTPServer(srv, svc.K8s.Governance)
 	k8sv1.RegisterK8SChangeServiceHTTPServer(srv, svc.K8s.Change)
 	// 集群代理入口（限时 kubeconfig）与容器文件传输不经生成代码绑定，见 k8s_gov.go。
-	registerK8sGovernance(srv, svc.K8s.Governance, logger)
+	registerK8sGovernance(srv, svc.K8s.Governance, proxies, logger)
 	// K8sStreamService（SSE）与 Web 终端（WebSocket）不经生成代码绑定，见 k8s.go。
 	registerK8sStreams(srv, svc.K8s.Stream, svc.K8s.Conf.GetAllowedOrigins(), logger)
 	knowledgev1.RegisterKnowledgeSpaceServiceHTTPServer(srv, svc.Knowledge.Space)

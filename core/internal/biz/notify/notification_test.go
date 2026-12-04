@@ -2,11 +2,13 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -28,6 +30,14 @@ func (s *notificationTxStub) InsertEventTx(_ context.Context, _ txrun.Tx, event 
 	cp.Recipients = append([]string(nil), event.Recipients...)
 	s.inserted = append(s.inserted, &cp)
 	return nil
+}
+
+// raw 任意事件名 + 任意 JSON 载荷（空串 = 无载荷）：写入用例自身的校验 / 去重用例不关心载荷结构。
+func raw(eventType, payload string) events.Payload {
+	if payload == "" {
+		return events.RawJSON(eventType, nil)
+	}
+	return events.RawJSON(eventType, json.RawMessage(payload))
 }
 
 // notifyTx 事务句柄桩（仅满足签名）。
@@ -55,11 +65,10 @@ func TestNotificationUsecase_NotifyEventEnrich(t *testing.T) {
 	uc := NewNotificationUsecase(stub, nil)
 	ctx := context.Background()
 
-	event, err := uc.NotifyEvent(ctx, notifyTx{}, Event{
-		EventType: "permission.change",
-		Title:     "角色权限变更",
-		Payload:   []byte(`{"role_id":"r1"}`),
-		GroupKey:  "permission.change.r1",
+	event, err := uc.NotifyEvent(ctx, notifyTx{}, Notice{
+		Title:    "角色权限变更",
+		Payload:  raw("permission.change", `{"role_id":"r1"}`),
+		GroupKey: "permission.change.r1",
 	})
 	if err != nil {
 		t.Fatalf("NotifyEvent() error = %v", err)
@@ -91,9 +100,9 @@ func TestNotificationUsecase_NotifyEventExplicitFields(t *testing.T) {
 	stub := &notificationTxStub{}
 	uc := NewNotificationUsecase(stub, nil)
 
-	event, err := uc.NotifyEvent(context.Background(), notifyTx{}, Event{
+	event, err := uc.NotifyEvent(context.Background(), notifyTx{}, Notice{
 		BizID:      "core",
-		EventType:  "resource.change",
+		Payload:    raw("resource.change", ""),
 		Severity:   3,
 		Title:      "资源变更",
 		DedupKey:   "rc-1",
@@ -117,20 +126,22 @@ func TestNotificationUsecase_NotifyEventInvalid(t *testing.T) {
 
 	cases := []struct {
 		name  string
-		event Event
+		event Notice
 	}{
-		{"empty event type", Event{Title: "t"}},
-		{"wildcard event type", Event{EventType: "monitor.*", Title: "t"}},
-		{"uppercase event type", Event{EventType: "Monitor.Alert", Title: "t"}},
-		{"severity below range", Event{EventType: "a.b", Severity: -1, Title: "t"}},
-		{"severity above range", Event{EventType: "a.b", Severity: 5, Title: "t"}},
-		{"empty title", Event{EventType: "a.b"}},
-		{"title too long", Event{EventType: "a.b", Title: strings.Repeat("标", 128)}},
-		{"payload too large", Event{EventType: "a.b", Title: "t", Payload: make([]byte, 32*1024+1)}},
-		{"group key too long", Event{EventType: "a.b", Title: "t", GroupKey: strings.Repeat("g", 129)}},
-		{"dedup key too long", Event{EventType: "a.b", Title: "t", DedupKey: strings.Repeat("d", 129)}},
-		{"payload not json", Event{EventType: "a.b", Title: "t", Payload: []byte(`{oops`)}},
-		{"too many recipients", Event{EventType: "a.b", Title: "t", Recipients: make([]string, 21)}},
+		{"nil payload", Notice{Title: "t"}},
+		{"empty event type", Notice{Title: "t", Payload: raw("", "")}},
+		{"wildcard event type", Notice{Payload: raw("monitor.*", ""), Title: "t"}},
+		{"uppercase event type", Notice{Payload: raw("Monitor.Alert", ""), Title: "t"}},
+		{"severity below range", Notice{Payload: raw("a.b", ""), Severity: -1, Title: "t"}},
+		{"severity above range", Notice{Payload: raw("a.b", ""), Severity: 5, Title: "t"}},
+		{"empty title", Notice{Payload: raw("a.b", "")}},
+		{"title too long", Notice{Payload: raw("a.b", ""), Title: strings.Repeat("标", 128)}},
+		{"payload too large", Notice{Payload: events.RawJSON("a.b", make([]byte, 32*1024+1)), Title: "t"}},
+		{"group key too long", Notice{Payload: raw("a.b", ""), Title: "t", GroupKey: strings.Repeat("g", 129)}},
+		{"dedup key too long", Notice{Payload: raw("a.b", ""), Title: "t", DedupKey: strings.Repeat("d", 129)}},
+		{"payload not json", Notice{Payload: raw("a.b", `{oops`), Title: "t"}},
+		{"payload fails its own validation", Notice{Payload: events.MonitorAlert{Event: "monitor.alert.firing.extra"}, Title: "t"}},
+		{"too many recipients", Notice{Payload: raw("a.b", ""), Title: "t", Recipients: make([]string, 21)}},
 	}
 	for _, tc := range cases {
 		if _, err := uc.NotifyEvent(ctx, notifyTx{}, tc.event); !errors.Is(err, ErrNotificationInvalid) {
@@ -143,7 +154,7 @@ func TestNotificationUsecase_NotifyEventInvalid(t *testing.T) {
 
 	// 直插原语失败原样透传（事务由调用方回滚）。
 	stub.fail = true
-	if _, err := uc.NotifyEvent(ctx, notifyTx{}, Event{EventType: "a.b", Title: "t"}); err == nil ||
+	if _, err := uc.NotifyEvent(ctx, notifyTx{}, Notice{Payload: raw("a.b", ""), Title: "t"}); err == nil ||
 		errors.Is(err, ErrNotificationInvalid) {
 		t.Fatalf("NotifyEvent(insert failure) error = %v, want raw insert error", err)
 	}
@@ -156,27 +167,27 @@ func TestNotificationUsecase_DedupGate(t *testing.T) {
 	stub := &notificationTxStub{}
 	uc := NewNotificationUsecase(stub, nil)
 	ctx := context.Background()
-	first, err := uc.NotifyEvent(ctx, notifyTx{}, Event{EventType: "user.status", Title: "t", DedupKey: "u-1"})
+	first, err := uc.NotifyEvent(ctx, notifyTx{}, Notice{Payload: raw("user.status", ""), Title: "t", DedupKey: "u-1"})
 	if err != nil || first.Deduplicated || len(stub.inserted) != 1 {
 		t.Fatalf("first insert = %+v, %v, inserted %d", first, err, len(stub.inserted))
 	}
-	second, err := uc.NotifyEvent(ctx, notifyTx{}, Event{EventType: "user.status", Title: "t", DedupKey: "u-1"})
+	second, err := uc.NotifyEvent(ctx, notifyTx{}, Notice{Payload: raw("user.status", ""), Title: "t", DedupKey: "u-1"})
 	if err != nil || !second.Deduplicated || second.ID != first.ID || len(stub.inserted) != 1 {
 		t.Fatalf("duplicate = %+v, %v, inserted %d; want dedup to first", second, err, len(stub.inserted))
 	}
 	// 不同 biz 同键互不影响。
-	other, err := uc.NotifyEvent(ctx, notifyTx{}, Event{BizID: "monitor", EventType: "user.status", Title: "t", DedupKey: "u-1"})
+	other, err := uc.NotifyEvent(ctx, notifyTx{}, Notice{BizID: "monitor", Payload: raw("user.status", ""), Title: "t", DedupKey: "u-1"})
 	if err != nil || other.Deduplicated || len(stub.inserted) != 2 {
 		t.Fatalf("other biz = %+v, %v", other, err)
 	}
 	stub.expired = true
-	third, err := uc.NotifyEvent(ctx, notifyTx{}, Event{EventType: "user.status", Title: "t", DedupKey: "u-1"})
+	third, err := uc.NotifyEvent(ctx, notifyTx{}, Notice{Payload: raw("user.status", ""), Title: "t", DedupKey: "u-1"})
 	if err != nil || third.Deduplicated || third.ID == first.ID || len(stub.inserted) != 3 {
 		t.Fatalf("after expiry = %+v, %v", third, err)
 	}
 	// 无 dedup_key：每次都插入。
 	for i := 0; i < 2; i++ {
-		if ev, err := uc.NotifyEvent(ctx, notifyTx{}, Event{EventType: "user.status", Title: "t"}); err != nil || ev.Deduplicated {
+		if ev, err := uc.NotifyEvent(ctx, notifyTx{}, Notice{Payload: raw("user.status", ""), Title: "t"}); err != nil || ev.Deduplicated {
 			t.Fatal(err)
 		}
 	}

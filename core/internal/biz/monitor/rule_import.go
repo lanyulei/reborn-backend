@@ -408,7 +408,7 @@ func (uc *RuleUsecase) prepareImport(ctx context.Context, userID string, opts *I
 	}
 	existing := map[string]string{}
 	if candidates = uniq(candidates); len(candidates) > 0 {
-		if existing, err = uc.lookup.FindByNames(ctx, opts.GroupID, candidates); err != nil {
+		if existing, err = uc.rules.FindByNames(ctx, opts.GroupID, candidates); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -499,7 +499,7 @@ func (uc *RuleUsecase) importOne(ctx context.Context, userID string, item *Impor
 			return rule, ImportCreated, err
 		}
 		// 预览之后有人建了同名规则：按重名策略继续处理。
-		existing, err := uc.lookup.FindByNames(ctx, item.Spec.GroupID, []string{item.Name})
+		existing, err := uc.rules.FindByNames(ctx, item.Spec.GroupID, []string{item.Name})
 		if err != nil {
 			return nil, "", err
 		}
@@ -509,7 +509,7 @@ func (uc *RuleUsecase) importOne(ctx context.Context, userID string, item *Impor
 	case onConflict == ConflictSkip:
 		return nil, "", nil
 	case onConflict == ConflictOverwrite && !item.duplicate && item.ExistingRuleID != "":
-		rule, err := uc.reader.Get(ctx, item.ExistingRuleID)
+		rule, err := uc.rules.Get(ctx, item.ExistingRuleID)
 		switch {
 		case kerrors.Is(err, ErrRuleNotFound):
 		case err != nil:
@@ -559,7 +559,7 @@ func (uc *RuleUsecase) Export(ctx context.Context, userID string, ids []string, 
 	}
 	var rules []*Rule
 	if len(ids) > 0 {
-		if rules, err = uc.reader.ListByIDs(ctx, ids); err != nil {
+		if rules, err = uc.rules.ListByIDs(ctx, ids); err != nil {
 			return "", 0, err
 		}
 		inGroup := func(string) bool { return true }
@@ -568,7 +568,7 @@ func (uc *RuleUsecase) Export(ctx context.Context, userID string, ids []string, 
 			inGroup = func(id string) bool { return slices.Contains(within, id) }
 		}
 		rules = slices.DeleteFunc(rules, func(r *Rule) bool { return !scope.CanRead(r.Spec.GroupID) || !inGroup(r.Spec.GroupID) })
-	} else if rules, err = uc.lookup.ListByGroups(ctx, scope.Filter(groupID), MaxExportRules+1); err != nil {
+	} else if rules, err = uc.rules.ListByGroups(ctx, scope.Filter(groupID), MaxExportRules+1); err != nil {
 		return "", 0, err
 	}
 	if len(rules) > MaxExportRules {

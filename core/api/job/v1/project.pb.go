@@ -950,14 +950,14 @@ const file_job_v1_project_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x10\n" +
 	"\x03ref\x18\x03 \x01(\tR\x03ref\"O\n" +
 	"\x1dListJobProjectOptionsResponse\x12.\n" +
-	"\x05items\x18\x01 \x03(\v2\x18.job.v1.JobProjectOptionR\x05items2\x80\a\n" +
-	"\x11JobProjectService\x12\x85\x01\n" +
-	"\x0fListJobProjects\x12\x1e.job.v1.ListJobProjectsRequest\x1a\x1f.job.v1.ListJobProjectsResponse\"1\xc2\xf3\x18\x12查询作业项目\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/job/project\x12\x8a\x01\n" +
-	"\rGetJobProject\x12\x1c.job.v1.GetJobProjectRequest\x1a\x1d.job.v1.GetJobProjectResponse\"<\xc2\xf3\x18\x18查询作业项目详情\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/job/project/{id}\x12\x8b\x01\n" +
-	"\x10CreateJobProject\x12\x1f.job.v1.CreateJobProjectRequest\x1a .job.v1.CreateJobProjectResponse\"4\xc2\xf3\x18\x12新建作业项目\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/job/project\x12\x90\x01\n" +
-	"\x10UpdateJobProject\x12\x1f.job.v1.UpdateJobProjectRequest\x1a .job.v1.UpdateJobProjectResponse\"9\xc2\xf3\x18\x12编辑作业项目\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/job/project/{id}\x12\x8d\x01\n" +
-	"\x10DeleteJobProject\x12\x1f.job.v1.DeleteJobProjectRequest\x1a .job.v1.DeleteJobProjectResponse\"6\xc2\xf3\x18\x12删除作业项目\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/job/project/{id}\x12\xa4\x01\n" +
-	"\x15ListJobProjectOptions\x12$.job.v1.ListJobProjectOptionsRequest\x1a%.job.v1.ListJobProjectOptionsResponse\">\xc2\xf3\x18\x18查询作业项目选项\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/job/project-optionB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"\x05items\x18\x01 \x03(\v2\x18.job.v1.JobProjectOptionR\x05items2\xd6\b\n" +
+	"\x11JobProjectService\x12\xa6\x01\n" +
+	"\x0fListJobProjects\x12\x1e.job.v1.ListJobProjectsRequest\x1a\x1f.job.v1.ListJobProjectsResponse\"R\xc2\xf3\x18\x12查询作业项目\xca\xf3\x18\x1djob.project.list_job_projects\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/job/project\x12\xa9\x01\n" +
+	"\rGetJobProject\x12\x1c.job.v1.GetJobProjectRequest\x1a\x1d.job.v1.GetJobProjectResponse\"[\xc2\xf3\x18\x18查询作业项目详情\xca\xf3\x18\x1bjob.project.get_job_project\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/job/project/{id}\x12\xb1\x01\n" +
+	"\x10CreateJobProject\x12\x1f.job.v1.CreateJobProjectRequest\x1a .job.v1.CreateJobProjectResponse\"Z\xc2\xf3\x18\x12新建作业项目\xca\xf3\x18\x1ejob.project.create_job_project\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/job/project\x12\xb6\x01\n" +
+	"\x10UpdateJobProject\x12\x1f.job.v1.UpdateJobProjectRequest\x1a .job.v1.UpdateJobProjectResponse\"_\xc2\xf3\x18\x12编辑作业项目\xca\xf3\x18\x1ejob.project.update_job_project\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/job/project/{id}\x12\xaf\x01\n" +
+	"\x10DeleteJobProject\x12\x1f.job.v1.DeleteJobProjectRequest\x1a .job.v1.DeleteJobProjectResponse\"X\xc2\xf3\x18\x12删除作业项目\xca\xf3\x18\x1ejob.project.delete_job_project\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/job/project/{id}\x12\xcc\x01\n" +
+	"\x15ListJobProjectOptions\x12$.job.v1.ListJobProjectOptionsRequest\x1a%.job.v1.ListJobProjectOptionsResponse\"f\xc2\xf3\x18\x18查询作业项目选项\xca\xf3\x18$job.project.list_job_project_options\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/job/project-optionB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_project_proto_rawDescOnce sync.Once

@@ -11,39 +11,63 @@ import (
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
 
-// txStub 直接执行回调的事务管理器；rollbacks 记下回滚（回调返回错误）的次数。
-type txStub struct{ rollbacks int }
+// txStub 直接执行回调的事务管理器（回调返回错误即「回滚」，由桩自己撤销写入）。
+type txStub struct{}
 
 func (m *txStub) WithinTx(_ context.Context, fn func(tx txrun.Tx) error) error {
-	err := fn(nil)
-	if err != nil {
-		m.rollbacks++
-	}
-	return err
+	return fn(nil)
 }
 
-// insightStub 待通知的 SLA 超时（按 skip 过滤）与统计的调用计数。
+// insightStub 待通知的 SLA 超时与统计的调用计数。复刻表里的暂缓状态：领取时打标记（done），处理失败回滚后
+// ParkBreach 撤掉标记、记一次失败；暂缓中的（parked > 0 且 retryDue 为假）不领取；次数到上限即按已通知放弃。
 type insightStub struct {
 	TicketInsight
 	breaches   []*SLABreach
 	claims     [][]string
+	done       map[string]bool
+	parked     map[string]int32
+	dropped    []string
+	failures   int
+	retryDue   bool
 	statsCalls int
 }
 
-func (s *insightStub) ClaimBreachesTx(_ context.Context, _ txrun.Tx, _ int, skip []string) ([]*SLABreach, error) {
+func newInsightStub(breaches ...*SLABreach) *insightStub {
+	return &insightStub{breaches: breaches, done: map[string]bool{}, parked: map[string]int32{}}
+}
+
+func (s *insightStub) ClaimBreachesTx(_ context.Context, _ txrun.Tx, limit int, skip []string) ([]*SLABreach, error) {
 	s.claims = append(s.claims, slices.Clone(skip))
 	var out []*SLABreach
 	for _, b := range s.breaches {
-		if !slices.Contains(skip, b.TicketID) {
-			out = append(out, b)
+		if len(out) >= limit {
+			break
 		}
+		if s.done[b.TicketID] || slices.Contains(skip, b.TicketID) || (s.parked[b.TicketID] > 0 && !s.retryDue) {
+			continue
+		}
+		s.done[b.TicketID] = true
+		out = append(out, b)
 	}
 	return out, nil
+}
+
+func (s *insightStub) ParkBreach(_ context.Context, b *SLABreach, _ time.Duration, maxAttempts int32, _ string) (bool, error) {
+	delete(s.done, b.TicketID) // 标记随事务回滚
+	s.failures++
+	s.parked[b.TicketID]++
+	if s.parked[b.TicketID] >= maxAttempts {
+		s.dropped = append(s.dropped, b.TicketID)
+		s.done[b.TicketID] = true
+		delete(s.parked, b.TicketID)
+		return true, nil
+	}
+	return false, nil
 }
 
 func (s *insightStub) Stats(_ context.Context, since time.Time, zone string) (*Stats, error) {
@@ -72,9 +96,13 @@ func (f flowsStub) Admins(_ context.Context, instanceID string) ([]string, error
 // notifyStub 记录写入的通知事件；标题为 reject 的按业务错误拒收。
 type notifyStub struct{ events []biznotify.Event }
 
-func (n *notifyStub) NotifyEvent(_ context.Context, _ txrun.Tx, ev biznotify.Event) (*biznotify.Event, error) {
-	if ev.Title == "N4 reject" {
+func (n *notifyStub) NotifyEvent(_ context.Context, _ txrun.Tx, notice biznotify.Notice) (*biznotify.Event, error) {
+	if notice.Title == "N4 reject" {
 		return nil, errors.BadRequest("NOTIFY_INVALID", "rejected")
+	}
+	ev, err := notice.Event()
+	if err != nil {
+		return nil, err
 	}
 	n.events = append(n.events, ev)
 	return &ev, nil
@@ -86,16 +114,16 @@ func newSLAUsecase(insight *insightStub, flows flowsStub, notify *notifyStub, tx
 	}}
 }
 
-// 一张工单处理失败不拖住整批：它被排除后其余照常通知；无人待处理时落到流程管理员；
+// 逐行事务：一张工单处理失败只回滚它自己并记一次失败，其余照常通知；无人待处理时落到流程管理员；
 // 实在无人可通知的不报错；事件带明确收件人、不设分组键（否则会被通知域聚合掉收件人）。
 func TestNotifySLA(t *testing.T) {
-	insight := &insightStub{breaches: []*SLABreach{
-		{TicketID: "t1", Number: "N1", Title: "a", InstanceID: "i1", Kind: "response", Escalate: []string{"boss"}},
-		{TicketID: "t2", Number: "N2", Title: "b", InstanceID: "broken", Kind: "resolve"},
-		{TicketID: "t3", Number: "N3", Title: "c", InstanceID: "i3", Kind: "resolve"},
-		{TicketID: "t4", Number: "N4", Title: "reject", InstanceID: "i1", Kind: "resolve"},
-		{TicketID: "t5", Number: "N5", Title: "e", InstanceID: "i5", Kind: "resolve"},
-	}}
+	insight := newInsightStub(
+		&SLABreach{TicketID: "t1", Number: "N1", Title: "a", InstanceID: "i1", Kind: "response", Escalate: []string{"boss"}},
+		&SLABreach{TicketID: "t2", Number: "N2", Title: "b", InstanceID: "broken", Kind: "resolve"},
+		&SLABreach{TicketID: "t3", Number: "N3", Title: "c", InstanceID: "i3", Kind: "resolve"},
+		&SLABreach{TicketID: "t4", Number: "N4", Title: "reject", InstanceID: "i1", Kind: "resolve"},
+		&SLABreach{TicketID: "t5", Number: "N5", Title: "e", InstanceID: "i5", Kind: "resolve"},
+	)
 	flows := flowsStub{
 		pending: map[string][]string{"i1": {"handler", "boss"}},
 		admins:  map[string][]string{"i3": {"admin"}},
@@ -107,54 +135,62 @@ func TestNotifySLA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NotifySLA() error = %v", err)
 	}
-	// 第一批因 t2 回滚（事件随之作废，这里的桩不模拟回滚，故只看第二批）；第二批排除 t2。
-	if txs.rollbacks != 1 || len(insight.claims) != 2 || !slices.Equal(insight.claims[1], []string{"t2"}) {
-		t.Fatalf("rollbacks = %d, claims = %v; want one rollback and a retry that skips t2", txs.rollbacks, insight.claims)
+	// t2 的事务回滚、记一次失败；本轮余下的领取都绕开它。
+	if insight.failures != 1 || insight.parked["t2"] != 1 || len(insight.claims) != 6 || !slices.Equal(insight.claims[5], []string{"t2"}) {
+		t.Fatalf("failures = %d, parked = %v, claims = %v; want one failure, t2 parked once and skipped afterwards", insight.failures, insight.parked, insight.claims)
 	}
 	if n != 4 {
-		t.Fatalf("NotifySLA() = %d, want 4 (the batch without the broken ticket)", n)
+		t.Fatalf("NotifySLA() = %d, want 4 (everything but the broken ticket)", n)
 	}
-	second := notify.events[1:] // 第一批在 t2 之前只写了 t1 的一条
 	want := map[string][]string{"N1 a": {"boss", "handler"}, "N3 c": {"admin"}}
-	if len(second) != len(want) {
-		t.Fatalf("events = %+v, want %d", second, len(want))
+	if len(notify.events) != len(want) {
+		t.Fatalf("events = %+v, want %d", notify.events, len(want))
 	}
-	for _, ev := range second {
+	for _, ev := range notify.events {
 		if !slices.Equal(ev.Recipients, want[ev.Title]) || ev.GroupKey != "" || ev.EventType != EventSLABreached {
 			t.Errorf("event %q: recipients %v group %q", ev.Title, ev.Recipients, ev.GroupKey)
 		}
 	}
 }
 
-// 处理失败的工单再多也不拖住其余的：单轮新暂缓到上限即报错，暂缓名单跨轮保留，
-// 下一轮直接绕开已知有问题的，最终把正常的那张通知出去。
+// 处理失败的工单再多也不拖住其余的：连续失败到上限即收手报错（系统性故障）；暂缓状态在表里，下一轮直接绕开
+// 已知有问题的，最终把正常的那张通知出去；暂缓到期再试、次数用尽即按已通知放弃。
 func TestNotifySLAParksFailures(t *testing.T) {
-	insight := &insightStub{}
+	insight := newInsightStub()
 	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
-		insight.breaches = append(insight.breaches, &SLABreach{TicketID: id, InstanceID: "broken"})
+		insight.breaches = append(insight.breaches, &SLABreach{TicketID: id, InstanceID: "broken", Kind: "resolve"})
 	}
 	insight.breaches = append(insight.breaches, &SLABreach{TicketID: "z", Number: "N9", Title: "ok", InstanceID: "i1", Kind: "resolve"})
 	txs, notify := &txStub{}, &notifyStub{}
 	flows := flowsStub{broken: map[string]bool{"broken": true}, pending: map[string][]string{"i1": {"handler"}}}
 	uc := newSLAUsecase(insight, flows, notify, txs)
-	if _, err := uc.NotifySLA(context.Background()); err == nil || txs.rollbacks != slaMaxSkips {
-		t.Fatalf("round 1: error = %v after %d rollbacks, want an error after %d", err, txs.rollbacks, slaMaxSkips)
+	if _, err := uc.NotifySLA(context.Background()); err == nil || insight.failures != slaMaxSkips {
+		t.Fatalf("round 1: error = %v after %d failures, want an error after %d consecutive failures", err, insight.failures, slaMaxSkips)
 	}
-	if _, err := uc.NotifySLA(context.Background()); err != nil {
-		t.Fatalf("round 2: error = %v, want the remaining failures parked and the healthy ticket notified", err)
+	if n, err := uc.NotifySLA(context.Background()); err != nil || n != 1 {
+		t.Fatalf("round 2: = %d, %v; want the remaining failures parked and the healthy ticket notified", n, err)
 	}
-	if len(notify.events) == 0 || notify.events[len(notify.events)-1].Title != "N9 ok" {
-		t.Fatalf("events = %+v, want the healthy ticket notified", notify.events)
+	if len(notify.events) != 1 || notify.events[0].Title != "N9 ok" {
+		t.Fatalf("events = %+v, want the healthy ticket notified once", notify.events)
 	}
-	before := txs.rollbacks
-	if _, err := uc.NotifySLA(context.Background()); err != nil || txs.rollbacks != before {
-		t.Fatalf("round 3: error = %v, rollbacks %d -> %d; parked tickets must be skipped up front", err, before, txs.rollbacks)
+	before := insight.failures
+	if n, err := uc.NotifySLA(context.Background()); err != nil || n != 0 || insight.failures != before {
+		t.Fatalf("round 3: = %d, %v, failures %d -> %d; parked tickets must not be claimed", n, err, before, insight.failures)
+	}
+	// 暂缓到期：再试；次数用尽的那张按已通知放弃（原因留在表里），不再领取。
+	insight.retryDue = true
+	insight.parked["a"] = slaMaxAttempts - 1
+	if _, err := uc.NotifySLA(context.Background()); err == nil {
+		t.Fatal("round 4: want an error again (the broken tickets still fail)")
+	}
+	if !slices.Equal(insight.dropped, []string{"a"}) || insight.parked["b"] != 2 {
+		t.Fatalf("dropped = %v, parked = %v; want a given up after %d attempts and b retried", insight.dropped, insight.parked, slaMaxAttempts)
 	}
 }
 
 // 统计结果短时缓存：同一窗口与时区的重复查询不再落到数据库；时区不同各算各的；未知时区拒绝。
 func TestStatsCache(t *testing.T) {
-	insight := &insightStub{}
+	insight := newInsightStub()
 	uc := &Usecase{ext: Extensions{Insight: insight}}
 	ctx := context.Background()
 	first, err := uc.Stats(ctx, 7, "Asia/Shanghai")

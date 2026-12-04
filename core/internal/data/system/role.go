@@ -2,19 +2,16 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
-
-	"github.com/jackc/pgerrcode"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -72,15 +69,9 @@ func NewRoleRepo(data *basedata.Data) *roleRepo {
 	return &roleRepo{data: data}
 }
 
-// mapRoleUniqueViolation 将唯一约束冲突（23505）映射为业务哨兵错误。
-func mapRoleUniqueViolation(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-		if pgErr.ConstraintName == "uk_system_role_code" {
-			return biz.ErrRoleCodeExists
-		}
-	}
-	return err
+// roleUniqueErrors 唯一约束名 → 业务哨兵（dbx.MapUniqueViolation）。
+var roleUniqueErrors = map[string]error{
+	"uk_system_role_code": biz.ErrRoleCodeExists,
 }
 
 // GetRole implements biz.RoleReader.
@@ -89,57 +80,34 @@ func (r *roleRepo) GetRole(ctx context.Context, id string) (*biz.Role, error) {
 		"SELECT "+roleSelectColumns+" FROM system_role WHERE id = $1 AND delete_time IS NULL", id)
 	role, err := scanRole(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrRoleNotFound
-		}
-		return nil, fmt.Errorf("get role: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRoleNotFound, "get role")
 	}
 	return role, nil
 }
 
-// ListRoles implements biz.RoleReader：条件过滤 + 分页，两条参数化查询。
+// ListRoles implements biz.RoleReader：条件过滤 + 分页（dbx.Page）。
 func (r *roleRepo) ListRoles(ctx context.Context, filter biz.RoleFilter, page, pageSize int64) ([]*biz.Role, int64, error) {
-	where := []string{"delete_time IS NULL"}
-	args := make([]any, 0, 4)
-	if filter.Keyword != "" {
-		args = append(args, dbx.LikeContains(filter.Keyword))
-		n := strconv.Itoa(len(args))
-		where = append(where, "(name ILIKE $"+n+" OR code ILIKE $"+n+")")
-	}
+	cond := dbx.Where().Alive().Keyword([]string{"name", "code"}, filter.Keyword)
 	if filter.Status != nil {
-		args = append(args, *filter.Status)
-		where = append(where, "status = $"+strconv.Itoa(len(args)))
+		cond.And("status = ?", *filter.Status)
 	}
-	whereClause := strings.Join(where, " AND ")
-
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM system_role WHERE "+whereClause, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count roles: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-
-	args = append(args, pageSize, (page-1)*pageSize)
-	query := "SELECT " + roleSelectColumns + " FROM system_role WHERE " + whereClause +
-		" ORDER BY create_time DESC, id DESC LIMIT $" + strconv.Itoa(len(args)-1) +
-		" OFFSET $" + strconv.Itoa(len(args))
-	rows, err := r.data.Pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list roles: %w", err)
-	}
-	defer rows.Close()
-
 	roles := make([]*biz.Role, 0, pageSize)
-	for rows.Next() {
-		role, err := scanRole(rows.Scan)
-		if err != nil {
-			return nil, 0, fmt.Errorf("scan role: %w", err)
-		}
-		roles = append(roles, role)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "roles", Select: roleSelectColumns, From: "system_role", Where: cond,
+		Sort: dbx.NewestFirst, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			role, err := scanRole(rows.Scan)
+			if err != nil {
+				return err
+			}
+			roles = append(roles, role)
+			return nil
+		},
+	})
+	if err != nil || total == 0 {
+		return nil, 0, err
 	}
-	return roles, total, rows.Err()
+	return roles, total, nil
 }
 
 // ListRolesByIDs implements biz.RoleReader：先对输入去重再查询；
@@ -211,7 +179,7 @@ func (r *roleRepo) CreateRole(ctx context.Context, role *biz.Role) error {
 		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		role.ID, role.Name, role.Code, role.Status, dbx.TextArray(role.BizScope), role.CreateTime, role.UpdateTime)
 	if err != nil {
-		return mapRoleUniqueViolation(err)
+		return dbx.MapUniqueViolation(err, roleUniqueErrors)
 	}
 	return nil
 }

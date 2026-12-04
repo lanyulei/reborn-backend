@@ -2,6 +2,7 @@ package clientip
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -95,15 +96,34 @@ func TestTrustedProxiesInvalidEntriesAreWarned(t *testing.T) {
 	}
 }
 
-// 环境变量经 trustedProxiesFromEnv 读入。
-func TestTrustedProxiesFromEnv(t *testing.T) {
-	t.Setenv(TrustedProxiesEnv, "10.0.0.0/24")
-	tp := FromEnv(slog.New(slog.DiscardHandler))
+// 配置项 server.trusted_proxies 经 New 读入：一项一个网段，或一项里逗号分隔多个（环境变量的写法）；
+// 只有空项（占位符 ${TRUSTED_PROXIES:} 未设置时的 [""]）等于未配置。
+func TestNewFromConfigEntries(t *testing.T) {
+	t.Parallel()
+	tp := New([]string{"10.0.0.0/24", " 192.168.1.10,fd00::/8 "}, slog.New(slog.DiscardHandler))
+	if tp == nil || len(tp.nets) != 3 {
+		t.Fatalf("New() = %+v, want three entries", tp)
+	}
 	if got := tp.ClientIP("127.0.0.1:1", []string{"1.2.3.4"}); got != "127.0.0.1" {
 		t.Fatalf("clientIP() = %q, want the peer (loopback is not in the list)", got)
 	}
-	t.Setenv(TrustedProxiesEnv, "")
-	if tp := FromEnv(slog.New(slog.DiscardHandler)); tp != nil {
-		t.Fatalf("FromEnv() = %+v, want nil when unset", tp)
+	for _, entries := range [][]string{nil, {}, {""}, {" ", ","}} {
+		if tp := New(entries, slog.New(slog.DiscardHandler)); tp != nil {
+			t.Fatalf("New(%q) = %+v, want nil when unset", entries, tp)
+		}
+	}
+}
+
+// 传输层判定的结果经 ctx 传给 service 层；没判定过的 ctx 能区分出来。
+func TestContextRoundTrip(t *testing.T) {
+	t.Parallel()
+	if ip, ok := FromContext(context.Background()); ok || ip != "" {
+		t.Fatalf("FromContext(empty) = %q, %v", ip, ok)
+	}
+	if ip, ok := FromContext(WithIP(context.Background(), "198.51.100.7")); !ok || ip != "198.51.100.7" {
+		t.Fatalf("FromContext = %q, %v", ip, ok)
+	}
+	if ip, ok := FromContext(WithIP(context.Background(), "")); !ok || ip != "" {
+		t.Fatalf("an empty verdict must still count as decided: %q, %v", ip, ok)
 	}
 }

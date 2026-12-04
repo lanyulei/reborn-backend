@@ -477,6 +477,17 @@ func (uc *DefinitionUsecase) GetVersion(ctx context.Context, id string, version 
 	return uc.versions.GetVersionByNumber(ctx, id, version)
 }
 
+// GetByKey 按标识查询未删除的流程定义（不含草稿内容）；不存在返回 ErrDefinitionNotFound。
+// 上层业务域展示所绑定流程的名称、判断能否发起时用它，不要再「按关键字搜一页再精确匹配」。
+func (uc *DefinitionUsecase) GetByKey(ctx context.Context, key string) (*Definition, error) {
+	return uc.reader.GetDefinitionByKey(ctx, key)
+}
+
+// Startable 报告流程定义当前能否发起：启用且已发布。
+func (d *Definition) Startable() bool {
+	return d.Status == DefinitionEnabled && d.PublishedVersionID != ""
+}
+
 // KeyStartable 报告给定标识的流程定义是否存在，以及当前能否发起（启用且已发布）。
 // 跨域窄接口：上层业务域绑定流程前校验。
 func (uc *DefinitionUsecase) KeyStartable(ctx context.Context, key string) (exists, startable bool, err error) {
@@ -487,7 +498,7 @@ func (uc *DefinitionUsecase) KeyStartable(ctx context.Context, key string) (exis
 		}
 		return false, false, err
 	}
-	return true, d.Status == DefinitionEnabled && d.PublishedVersionID != "", nil
+	return true, d.Startable(), nil
 }
 
 // HandlerDeptUse 标识为 key 的流程当前发布的版本对「处理部门」的用法——用到它的流程要求业务域在发起时
@@ -516,7 +527,7 @@ func (uc *DefinitionUsecase) published(ctx context.Context, key string) (*Defini
 	if err != nil {
 		return nil, err
 	}
-	if d.Status != DefinitionEnabled || d.PublishedVersionID == "" {
+	if !d.Startable() {
 		return nil, ErrDefinitionUnavailable
 	}
 	return d, nil

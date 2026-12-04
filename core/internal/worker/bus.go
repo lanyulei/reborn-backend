@@ -62,7 +62,9 @@ func NewBusLoops(bus *natsbus.Bus, outbox *pgoutbox.Store, pruner ConsumedPruner
 	if bus == nil {
 		return l, nil
 	}
-	relay, err := pgoutbox.NewRelay("event-relay", outbox, bus, logger)
+	// 不保序：core 发出的事件（故障、工单、审批……）每条都自含完整状态且带各自的对象 id，消费者以门闩去重、按事件
+	// 内容处理，不依赖同一对象多条事件的先后；多实例并发 relay、失败条目单独退避。
+	relay, err := pgoutbox.NewRelay("event-relay", outbox, bus, logger, pgoutbox.RelayOptions{Ordered: false})
 	if err != nil {
 		return nil, err
 	}

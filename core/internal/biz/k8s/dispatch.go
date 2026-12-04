@@ -12,8 +12,9 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 发件箱状态（k8s_notify_outbox.status）与派发参数。
@@ -125,8 +126,10 @@ func (uc *DispatchUsecase) process(ctx context.Context, tx txrun.Tx, item *Outbo
 		if i > 0 {
 			dedup = fmt.Sprintf("%s:%d", dedup, i)
 		}
-		if _, err := uc.events.NotifyEvent(ctx, tx, biznotify.Event{
-			EventType: item.EventType, Severity: item.Severity, Title: title, Payload: payload,
+		// 发件箱里的内容体由数据面按 kit/k8scontract 的结构写入（events.K8sClusterUnreachable / K8sEvent /
+		// K8sInspectionReport 同形），这里原样转发，不解码再编码。
+		if _, err := uc.events.NotifyEvent(ctx, tx, biznotify.Notice{
+			Severity: item.Severity, Title: title, Payload: events.RawJSON(item.EventType, payload),
 			DedupKey: notifyKey(dedup), GroupKey: notifyKey(item.GroupKey), Recipients: recipients,
 		}); err != nil {
 			if errors.Is(err, biznotify.ErrNotificationInvalid) {

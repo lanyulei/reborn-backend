@@ -85,17 +85,20 @@ func (d *Data) Ping() error {
 
 // SecretBox 采集源凭据解密器 = kit/secretbox.Box（与 core 写路径同一实现）；数据面只 Open。
 type SecretBox struct {
-	box *secretbox.Box
+	box secretbox.Opener // 只读面：数据面只解密
 }
 
 // ErrMasterKeyUnavailable 主密钥未配置。
 var ErrMasterKeyUnavailable = errors.New("credential master key unavailable")
 
-// NewSecretBox 由配置构造（主密钥为空 → 带凭据的任务失败，不阻断启动）。
-func NewSecretBox(c *conf.Notify) (*SecretBox, error) {
+// NewSecretBox 由配置构造（主密钥为空 → 带凭据的任务失败，不阻断启动）；进程内唯一构造点，未配置主密钥只在这里告警一次。
+func NewSecretBox(c *conf.Notify, logger *slog.Logger) (*SecretBox, error) {
 	box, err := secretbox.New(c.GetMaster().GetKey())
 	if err != nil {
 		return nil, err
+	}
+	if !box.Enabled() {
+		logger.Warn("master key not configured; credential features disabled")
 	}
 	return &SecretBox{box: box}, nil
 }

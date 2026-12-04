@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )

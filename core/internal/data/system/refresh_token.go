@@ -95,10 +95,7 @@ func (r *refreshTokenRepo) FindByHash(ctx context.Context, tokenHash string) (*b
 		tokenHash).
 		Scan(&p.id, &p.userID, &p.familyID, &p.tokenHash, &p.expireTime, &p.createTime, &p.rotatedAt)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrTokenInvalid
-		}
-		return nil, fmt.Errorf("find refresh token: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrTokenInvalid, "find refresh token")
 	}
 	t := p.toEntity()
 	return &t, nil

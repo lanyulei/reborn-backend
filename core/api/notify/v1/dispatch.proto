@@ -17,6 +17,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/notify/v1;v1";
 service NotifyDispatchService {
   // ListDispatches 分页查询发送任务，page_size 上限 100；按生成时间倒序。
   rpc ListDispatches(ListDispatchesRequest) returns (ListDispatchesResponse) {
+    option (system.v1.perm) = "notify.dispatch.list_dispatches";
     option (google.api.http) = {
       get: "/api/v1/notify/dispatch"
     };
@@ -24,6 +25,7 @@ service NotifyDispatchService {
   }
   // GetDispatch 发送任务详情（含渲染快照）。
   rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
+    option (system.v1.perm) = "notify.dispatch.get_dispatch";
     option (google.api.http) = {
       get: "/api/v1/notify/dispatch/{id}"
     };

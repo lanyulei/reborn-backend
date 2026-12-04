@@ -5,7 +5,7 @@ import (
 	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 本文件收拢故障域对其他域的全部依赖：只读 / 单向，一律是在此定义的窄接口，由组合根
@@ -181,20 +181,25 @@ type ChangeItem struct {
 // 否则把「没读到」误判成「不存在」。
 const MaxCardsPerLookup = 200
 
-// CMDB 资源目录（cmdb 域）。
+// SystemActor 以系统身份读 CMDB 的调用方标识（不是任何用户的 ID）：组合根的端口对它不做接口权限与数据范围
+// 过滤。只用于没有「当前用户」的处理路径——告警关联器按资源归并、开放接口按名称找资源、规则按资源类型匹配、
+// 开故障时找资源负责人、通知文案里的资源名、配置页校验资源存在；这些都是平台自己的处理，不向调用方披露
+// 范围外的资源。凡是替某个用户组装视图（故障详情、影响面、变更、助手的页内上下文）的路径一律传真实 userID。
+const SystemActor = "system"
+
+// CMDB 资源目录（cmdb 域）。每个查询都以 userID 的身份进行：只返回他持有「查询资源详情」接口权限且在他 CMDB
+// 数据范围内的资源（范围外的既不返回名称也不计入「存在」）；userID 为 SystemActor 时不过滤（见其说明）。
 type CMDB interface {
-	// Cards 批量取资源卡片（不存在的不在结果中）；一次至多读 MaxCardsPerLookup 个。
-	Cards(ctx context.Context, ids []string) ([]*CICard, error)
-	// Downstream 资源的下游（按部署配置的拓扑关系，上游影响下游）至多 depth 层、limit 个。
-	Downstream(ctx context.Context, ciID string, depth, limit int) ([]*CINode, bool, error)
-	// Upstream 资源的上游 ID（深度 ≤ 3）。
-	Upstream(ctx context.Context, ciID string) ([]string, error)
+	// Cards 批量取资源卡片（不存在或不可见的不在结果中）；一次至多读 MaxCardsPerLookup 个。
+	Cards(ctx context.Context, userID string, ids []string) ([]*CICard, error)
+	// Downstream 资源的下游（按部署配置的拓扑关系，上游影响下游）至多 depth 层、limit 个，只含可见的。
+	Downstream(ctx context.Context, userID, ciID string, depth, limit int) ([]*CINode, bool, error)
+	// Upstream 资源的上游 ID（深度 ≤ 3），只含可见的。
+	Upstream(ctx context.Context, userID, ciID string) ([]string, error)
 	// FindByNames 按名称精确匹配资源。
-	FindByNames(ctx context.Context, names []string) ([]*CICard, error)
-	// Viewer userID 在资源管理里的可见性判定（按模型 / 环境）。
-	Viewer(ctx context.Context, userID string) (func(modelCode, env string) bool, error)
-	// History 资源在时间窗内的变更历史。
-	History(ctx context.Context, ciIDs []string, from, to time.Time, limit int) ([]*ChangeItem, error)
+	FindByNames(ctx context.Context, userID string, names []string) ([]*CICard, error)
+	// History 资源在时间窗内的变更历史（只含可见资源的）。
+	History(ctx context.Context, userID string, ciIDs []string, from, to time.Time, limit int) ([]*ChangeItem, error)
 }
 
 // ChangeQuery 变更关联查询。

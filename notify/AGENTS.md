@@ -397,8 +397,8 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
     发件箱的待发布数进积压指标。
   - 环境变量前缀是项目名 `REBORN_`（`kit/bootstrap.EnvPrefix`），不是框架名；旧前缀 `KRATOS_` 只在过渡期被读取（新名优先、
   启动 WARN），新代码、文档、脚本一律用新名。项目级的命名（流名、主题、请求头、指标 meter、进程名）也都用 `reborn`。
-- `kit/txrun`（biz 可用）：事务句柄的窄视图与 `Manager`，各服务的 data 层以 pgx 适配；core 的 `internal/pkg/txrun` 是它的别名。
-  - `kit/planeid`（server / service / data）：core 与各数据面之间的签名身份头（用户身份或服务身份，60 秒有效，每请求现签）；
+- `kit/txrun`（biz 可用）：事务句柄的窄视图与 `Manager`，各服务的 data 层以 pgx 适配（core 直接 import 它，别名包已删除）。
+  - `kit/planeid`（server / service / data）：core 与各数据面之间的签名身份头（用户身份或服务身份，每请求现签：签名绑定方法 + URI + 请求体摘要 + nonce，60 秒有效，校验方拒绝重放；密钥环支持 `新,旧` 轮换）；
     `k8scontract` 的身份校验已改为经它实现。新的数据面不要再写一份签名 / 校验。
   - `kit/aicontract`（两端引用）：core ↔ AI 数据面的路由、信封、错误体、工具目录与内部接口的请求 / 响应结构。
     助手 / 智能体接口的消息类型沿用 core 的 `api/assistant/v1`、`api/agent/v1`（ai 模块只引用 core 的 api 包，depguard 禁止其 internal）。
@@ -423,10 +423,10 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 - 新骨干实现只能替换 `biz.EventSource` / `biz.DispatchRepo` / `biz.Relayer` 三个接口，不改 router/sender 用例。
 
 
-## 14. 插件（kit/plugin + kit/pluginhost）接入契约
+## 14. 插件（kit/plugin + kit/plugin/host + kit/pluginhost）接入契约
 
 本机插件：把可替换的出站适配器（采集器、通知渠道）放进独立的子进程，宿主服务经本机 unix socket 调用。
-通用设施在 `kit/plugin`（进程隔离、限额、热替换）、`kit/pluginhost`（登记表对接、自动发现、清单与签名核对）、
+通用设施在 `kit/plugin`（插件侧 + 协议）、`kit/plugin/host`（进程隔离、限额、热替换）、`kit/pluginhost`（登记表对接、自动发现、清单与签名核对；纯数据契约在子包 `pluginhost/contract`）、
 `kit/cmd/pluginctl`（发布工具）；管理面在 core 的 `plugin` 域。发布与运维约定见 `kit/README.md`。
 
 ### 14.1 什么可以做成插件
@@ -441,9 +441,10 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 
 ### 14.2 分层
 
-- 插件宿主（`pluginhost.Host`、`plugin.Manager`）只出现在 **data 层与 cmd 装配**；biz 只定义窄接口
-  （如 `PluginProvider` / `ChannelSender` / `PluginSyncer`），由 data 实现。`kit/pluginhost/contract.go` 与各域的
-  `kit/*contract/plugin.go` 不依赖驱动，biz 可用。
+- 插件宿主（`pluginhost.Host`、`host.Manager`）只出现在 **data 层与 cmd 装配**；biz 只定义窄接口
+  （如 `PluginProvider` / `ChannelSender` / `PluginSyncer`），由 data 实现。`kit/pluginhost/contract` 与各域的
+  `kit/*contract/plugin.go` 不依赖驱动，biz 可用；core 的 depguard 禁止 biz import `kit/plugin`、`kit/plugin/host`
+  与 `kit/pluginhost` 根包。
 - 宿主装配走 wire；未启用插件运行时（`plugin.enabled: false`）时接口值为 nil 或适配器报「本实例做不了」，
   **缺省关闭且关闭时行为与接入前完全一致**。
 - 登记信息（版本、文件、摘要、签名、插件清单）只来自宿主发现的文件（`RegisterDiscovery`），任何接口不得
@@ -451,7 +452,7 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 
 ### 14.3 新增一个分组要改的地方（缺一不可）
 
-1. `kit/pluginhost/contract.go` 的分组清单 + 迁移里 `ck_plugin_bundle_group`（新迁移）+ 给该服务的数据库角色授权。
+1. `kit/pluginhost/contract` 的分组清单 + 迁移里 `ck_plugin_bundle_group`（新迁移）+ 给该服务的数据库角色授权。
 2. `kit/<域>contract/plugin.go`：调用契约（方法名、请求 / 响应结构、上限），附契约测试。
 3. 宿主服务：`kitconf.Plugin` 配置段、`pluginhost.NewFromConf`（给出本分组的缺省上限）、比对循环（随执行
    该工作的角色启动）、data 层适配器、`configs/config.yaml` 里带注释的示例。
@@ -483,15 +484,24 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 - `internal/biz/<域>` 之间不得互相 import；只有 `notify`、`file` 这两个基础设施性质的域可以被任何域直接依赖，
   既有的 `aiplane → system`、`ticket → workflow` 在白名单里（只减不增）。新的跨域需求走顶层 `internal/biz`
   （组合根）的窄接口 + 适配器。
-- 组合根的适配器按「消费域_adapters_提供域.go」分文件（如 `incident_adapters_cmdb.go`）；适配器只做类型与
-  签名的对接，不写业务规则。提供方用例能直接满足窄接口时用 `wire.Bind`，不写适配器。
+- 组合根里每个提供域一份端口 `ports_<提供域>.go`（`CIPort` / `OncallPort` / `TicketPort` / `WorkflowPort` /
+  `PermissionGates`）：带身份的查询一律收 userID、权限与数据范围在端口里解析一次；适配器按「消费域_adapters_提供域.go」
+  分文件（如 `incident_adapters_cmdb.go`），只做类型与签名的对接（一行转发端口），不写业务规则——业务规则放回
+  提供域（如 `bizticket.FillTextFields`）或消费域。提供方用例 / 端口能直接满足窄接口时用 `wire.Bind`，不写适配器；
+  接口权限判定用 `AuthzUsecase.Gate(rpc)` 构造，不要再写只有一行 `Allowed` 的适配器类型。
 - 构造函数的参数超过六个就改收依赖结构体（`Deps` / `XxxDeps`），wire 用 `wire.Struct(new(Deps), "*")` 填充；
-  必填项用 `internal/pkg/deps.Require` 在启动时校验（工单域是样板），可选能力的字段 nil = 功能关闭。
+  必填项用 `kit/deps.Require` 在启动时校验（工单域是样板；`internal/pkg/deps` 只是转发），可选能力的字段 nil = 功能关闭。
+- 分层由 `core/.golangci.yml` 的 depguard 把关：biz 禁止 import data / service / server / `kratos/transport` / pgx /
+  `kit/dbx` / `kit/httpx`，以及 `kit/plugin`、`kit/plugin/host`、`kit/pluginhost` 根包（插件只认纯数据契约
+  `kit/pluginhost/contract`）。数据面也用得上、与 core 无关的小工具放 kit（`kit/operator` / `kit/deps` / `kit/storage`），
+  core 的 `internal/pkg` 同名包只保留转发。配置一律经 `kit/bootstrap` 进 `conf.Bootstrap`（如可信代理清单
+  `server.trusted_proxies` 由 wire 注入 `*clientip.Proxies`），业务包里不读环境变量、不留进程级单例。
 - 后台循环按域分组（`internal/worker/groups.go`），新加的循环挂到所属域的 `XxxLoops`，不要另起分组；
   进程以 `server.roles` / `server.loops` 决定跑哪些。
-- 「流程结束后业务侧要做什么」只有两种写法：表单驱动的动作登记为工单的 `ActionHandler`（`biz.NewTicketActionHandlers`），
-  已经准备好、只等放行的操作用流程监听器 `OnInstanceFinished` 并按引擎给出的 `Instance.Approval` 判定
-  （`ApprovalEvidence.Reviewed`，规则只在 workflow 域）。不要再各自查审批证据或各自实现动作队列。
+- 「流程结束后业务侧要做什么」只有两种写法：表单驱动的动作登记为工单的 `ActionHandler`（`biz.NewTicketActionHandlers`，
+  `Strict()` 声明是否「审批即授权」），已经准备好、只等放行的操作用流程监听器 `OnInstanceFinished`；放行与否只调
+  `bizworkflow.OutcomeOf(in).Granted(strict)`（规则只在 workflow 域）。不要再各自读 `Instance.Approval`、补查审批证据
+  或各自实现动作队列。
 - 新加一个「出队处理」的循环（表里有待处理状态、循环领取执行）时，把它的队列加进
   `core/internal/data/backlog_stats.go` 的积压查询（指标 `core_loop_backlog{loop}`，loop 名与循环名一致），
   并给待处理状态建部分索引；`TestIntegration_LoopBacklogs` 会核对清单里的每个队列都查得出来。
@@ -501,6 +511,10 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
   `kit/throttle`。评审清单第 17 条的四个复发模式，用这些构件就是答案。
 - 新的跨服务链路一律上事件总线（`kit/eventbus`）：主题与载荷先定在 `kit/eventbus/events`，发布方在业务事务里写
   发件箱，消费者在 `worker/<域>.go` 里随分组登记并在业务事务里过门闩。不要再新建「对方轮询的表」。
+- 通知事件：新事件先在 `core/internal/biz/notify/events` 定义事件名常量与载荷 struct（json tag 就是模板里
+  `{{ .Payload.xxx }}` 的键，发布后不改；一个 struct 对应多个事件名时带 `Event` 字段并实现 `Validate`），各域经
+  `NotificationWriter.NotifyEvent(ctx, tx, biznotify.Notice{Payload: 该 struct})` 写入，不再传裸 map / 字节；模板只引用
+  struct 里有的键，`events` 包的守护测试核对迁移预置模板的键与事件名、以及 `events.Raw / RawJSON` 只出现在白名单入口。
 - 面向用户的接口只在 core：新的重活（模型、集群、作业执行）做成数据面服务，core 保留 proto、路由、鉴权、授权、校验、
   限流，service 层只做转发（样板 `biz/aiplane` + `service/aiplane.Forward`，身份头 `kit/planeid`，流式用 `relaySSE`）。
   数据面主动调 core 只有两类：以委托 / 机器令牌回环公开接口，带身份头调 `/internal/v1/plane/*`。用户的访问令牌不出 core。
@@ -508,3 +522,22 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
   故障域工具的 id 恒为当前故障、写工具只认结构化来源里的对象、注入的放行 / 自动执行 / 发布参数被剥掉、范围外的
   写工具一律拒绝、交互式写工具没有确认不执行、目录外工具不执行、403 如实记为无权限、工具输出只是数据。
   改提示词、工具目录或裁决规则时这些用例必须过；新加一类工具先补对应的注入场景。
+- 接口的「元数据」全部写在 rpc 的方法选项上（`api/system/v1/annotations.proto`），Go 里不再维护任何接口清单：
+  `perm`（稳定权限码 `<域>.<服务>.<动作>`，授权存储 / 判定 / 登录档案 / 工具目录只认它；码一经发布不可改，改码 =
+  新权限要配迁移；rpc 名字可以改）、`anonymous`（免登录）、`self_service`（需登录免接口授权）、`no_tool` /
+  `secret_response` / `tool_allowed` / `read_only` / `resident`（助手工具目录）、`body_limit_bytes`（请求体上限 /
+  流式透传）。注册表 `core/internal/pkg/opcode` 在包 init 核对每个 rpc 都有唯一的 perm，新加 api 文件要追加进
+  `opcode.Files`（`TestRegistryCoversAllServices` 把关）；`service/aiplane` 的守护测试按响应字段名核对 `secret_response`
+  没有漏标。core 启动时把注册表对齐到 `system_operation`，并把角色上已无 rpc 对应的孤儿码写进日志。
+- 写操作审计：所有非 GET、未标 `read_only` 的接口调用（含被授权拒绝的、匿名入口）由 `server/audit.go` 自动记进
+  `system_operation_log`（`kit/audit` 异步缓冲，凭据字段打码），不要在各域再各写一份"操作记录"；需要与业务同事务的
+  变更留痕仍写各自的表。
+- core 与数据面之间的身份头（`kit/planeid`）签名绑定方法 + URI + 请求体摘要 + nonce，校验方拒绝重放；新的内部接口
+  用 `Signer.SignRequest` / `Verifier.Verify`，不要自己拼头。凭据密文（`kit/secretbox`）带版本与 kid，主密钥与内部密钥
+  都支持 `新,旧` 轮换；只做加密的仓储注入 `secretbox.Sealer`、只做解密的注入 `Opener`。
+- 数据面服务没有证书时必须显式 `allow_plaintext: true` 才能明文监听（job runner API、k8s 隧道），与插件的
+  `allow_unsigned` 同口径：危险的缺省一律关闭。
+- 事务边界：事务由用例层 `txrun.Manager.WithinTx` 开启，经 ctx（`txrun.NewContext`）或 `txrun.Tx` 参数传给仓储；biz 永远只见
+  `txrun.Tx` 窄视图（Exec / QueryRow）。data 仓储只在**单个仓储方法内部的多语句原子性**（如写配置行 + bump 版本号）时自开
+  `dbx.WithTx`，不得在自开事务里调用别的仓储对象；`basedata.PgxTx` 只给确实需要多行结果集（Query / `FOR UPDATE` 多行）、
+  `pgx.Batch`、`CopyFrom` 的仓储方法用，并在调用处上一行注明原因（`// PgxTx：……`）；只要执行面的用 `basedata.Execer(tx)`。

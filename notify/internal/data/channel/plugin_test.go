@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/kit/plugin"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
@@ -149,7 +150,7 @@ func TestPluginSender_WithoutRuntimeOrConfig(t *testing.T) {
 
 // 汇总适配器：插件渠道有适配器，内置渠道的分派不受影响。
 func TestMuxIncludesPluginSender(t *testing.T) {
-	mux := NewMux(NewPluginSender(nil))
+	mux := NewMux(NewPluginSender(nil), netguard.Policy{})
 	for _, typ := range []string{biz.ChannelTypeEmail, biz.ChannelTypeWebhook, biz.ChannelTypeDingtalk, biz.ChannelTypeWecom, biz.ChannelTypeFeishu, biz.ChannelTypePlugin} {
 		if !mux.Supports(typ) {
 			t.Errorf("mux does not support %s", typ)

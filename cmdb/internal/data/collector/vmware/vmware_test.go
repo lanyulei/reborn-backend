@@ -9,6 +9,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"github.com/vmware/govmomi/simulator"
 	"github.com/vmware/govmomi/vim25/soap"
@@ -36,7 +37,7 @@ func TestCollector_Discover(t *testing.T) {
 	cfg := fmt.Sprintf(`{"url":%q,"username":%q,"insecure":true}`, srv.URL.String(), user.Username())
 	password, _ := user.Password()
 
-	c := New(5 * time.Second)
+	c := New(5*time.Second, netguard.Policy{})
 	sink := &memSink{}
 	if err := c.Discover(context.Background(), &biz.Source{Provider: cmdbcontract.ProviderVMware, Config: []byte(cfg)}, password, sink); err != nil {
 		t.Fatalf("Discover() error = %v", err)

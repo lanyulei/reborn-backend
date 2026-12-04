@@ -65,10 +65,7 @@ func (r *definitionRepo) GetDefinition(ctx context.Context, id string) (*biz.Def
 	d, err := scanDefinition(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
 		"SELECT "+definitionColumns+", draft FROM workflow_definition WHERE id = $1 AND delete_time IS NULL", id).Scan, &draft)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrDefinitionNotFound
-		}
-		return nil, fmt.Errorf("get workflow definition: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrDefinitionNotFound, "get workflow definition")
 	}
 	d.Draft = draft
 	return d, nil
@@ -79,10 +76,7 @@ func (r *definitionRepo) GetDefinitionByKey(ctx context.Context, key string) (*b
 	d, err := scanDefinition(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
 		"SELECT "+definitionColumns+" FROM workflow_definition WHERE key = $1 AND delete_time IS NULL", key).Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrDefinitionNotFound
-		}
-		return nil, fmt.Errorf("get workflow definition by key: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrDefinitionNotFound, "get workflow definition by key")
 	}
 	return d, nil
 }
@@ -241,10 +235,7 @@ func (r *definitionRepo) Publish(ctx context.Context, id string, revision int32,
 			"SELECT revision, published_version FROM workflow_definition WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).
 			Scan(&current, &published)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrDefinitionNotFound
-			}
-			return fmt.Errorf("lock workflow definition: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrDefinitionNotFound, "lock workflow definition")
 		}
 		if current != revision {
 			return biz.ErrDefinitionConflict
@@ -278,10 +269,7 @@ func (r *definitionRepo) DeleteDefinition(ctx context.Context, id string) error 
 		err := tx.QueryRow(ctx,
 			"SELECT true, builtin FROM workflow_definition WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&locked, &builtin)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrDefinitionNotFound
-			}
-			return fmt.Errorf("lock workflow definition: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrDefinitionNotFound, "lock workflow definition")
 		}
 		if builtin {
 			return biz.ErrDefinitionBuiltin
@@ -328,10 +316,7 @@ func (r *definitionRepo) getVersion(ctx context.Context, where string, args ...a
 	v, err := scanVersion(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
 		"SELECT "+versionColumns+", graph FROM workflow_definition_version WHERE "+where, args...).Scan, true)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrDefinitionNotFound
-		}
-		return nil, fmt.Errorf("get workflow version: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrDefinitionNotFound, "get workflow version")
 	}
 	return v, nil
 }

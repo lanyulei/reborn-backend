@@ -7,9 +7,9 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -31,7 +31,7 @@ func (r *ticketRepo) EnqueueActionTx(ctx context.Context, tx txrun.Tx, id, actio
 
 // actionQueue 动作表的租约队列 SQL（kit/dbx.LeaseQueue）：失败原因列叫 message，没有完成时间列，每次写入顺带
 // 刷新 update_time。
-var actionQueue = dbx.LeaseQueue{Table: "ticket_action", Pending: biz.ActionPending, ErrorCol: "message", DoneCol: "-", TouchCol: "update_time"}
+var actionQueue = dbx.NewLeaseQueue(dbx.LeaseQueue{Table: "ticket_action", Pending: biz.ActionPending, ErrorCol: "message", DoneCol: "-", TouchCol: "update_time"})
 
 // Claim implements biz.ActionStore：一条语句领取并把下一次可领取的时刻推后一个租约（SKIP LOCKED，
 // 各实例领到不同的行）。时间一律取数据库时钟。

@@ -273,6 +273,7 @@ func TestRunAction_FailureNotifies(t *testing.T) {
 type failingHandler struct{}
 
 func (failingHandler) Validate(*Template) (string, error) { return "", nil }
+func (failingHandler) Strict() bool                       { return true }
 func (failingHandler) Execute(context.Context, *Ticket) (string, error) {
 	return "", context.DeadlineExceeded
 }

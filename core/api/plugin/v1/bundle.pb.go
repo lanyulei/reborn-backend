@@ -2305,19 +2305,19 @@ const file_plugin_v1_bundle_proto_rawDesc = "" +
 	"\"PLUGIN_DISCOVERY_STATUS_REGISTERED\x10\x02\x12#\n" +
 	"\x1fPLUGIN_DISCOVERY_STATUS_UPGRADE\x10\x03\x12#\n" +
 	"\x1fPLUGIN_DISCOVERY_STATUS_INVALID\x10\x04\x12$\n" +
-	" PLUGIN_DISCOVERY_STATUS_PREVIOUS\x10\x052\xbe\v\n" +
-	"\x13PluginBundleService\x12\x89\x01\n" +
-	"\fUpdateBundle\x12\x1e.plugin.v1.UpdateBundleRequest\x1a\x1f.plugin.v1.UpdateBundleResponse\"8\xc2\xf3\x18\x0f更新插件包\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/plugin/bundle/{id}\x12\x9d\x01\n" +
-	"\x10SetBundleEnabled\x12\".plugin.v1.SetBundleEnabledRequest\x1a#.plugin.v1.SetBundleEnabledResponse\"@\xc2\xf3\x18\x0f启停插件包\x82\xd3\xe4\x93\x02':\x01*\x1a\"/api/v1/plugin/bundle/{id}/enabled\x12\x94\x01\n" +
-	"\rRestartBundle\x12\x1f.plugin.v1.RestartBundleRequest\x1a .plugin.v1.RestartBundleResponse\"@\xc2\xf3\x18\x0f重启插件包\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/plugin/bundle/{id}:restart\x12\x86\x01\n" +
-	"\fDeleteBundle\x12\x1e.plugin.v1.DeleteBundleRequest\x1a\x1f.plugin.v1.DeleteBundleResponse\"5\xc2\xf3\x18\x0f删除插件包\x82\xd3\xe4\x93\x02\x1c*\x1a/api/v1/plugin/bundle/{id}\x12}\n" +
-	"\tGetBundle\x12\x1b.plugin.v1.GetBundleRequest\x1a\x1c.plugin.v1.GetBundleResponse\"5\xc2\xf3\x18\x0f查询插件包\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/plugin/bundle/{id}\x12\x84\x01\n" +
-	"\vListBundles\x12\x1d.plugin.v1.ListBundlesRequest\x1a\x1e.plugin.v1.ListBundlesResponse\"6\xc2\xf3\x18\x15查询插件包列表\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/plugin/bundle\x12\x9c\x01\n" +
-	"\x0fListDiscoveries\x12!.plugin.v1.ListDiscoveriesRequest\x1a\".plugin.v1.ListDiscoveriesResponse\"B\xc2\xf3\x18\x1e查询已发现的插件文件\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/plugin/discovery\x12\xae\x01\n" +
-	"\x11RegisterDiscovery\x12#.plugin.v1.RegisterDiscoveryRequest\x1a$.plugin.v1.RegisterDiscoveryResponse\"N\xc2\xf3\x18\x1e登记已发现的插件文件\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/plugin/discovery:register\x12\x7f\n" +
-	"\tListHosts\x12\x1b.plugin.v1.ListHostsRequest\x1a\x1c.plugin.v1.ListHostsResponse\"7\xc2\xf3\x18\x18查询插件宿主实例\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/plugin/host\x12\x83\x01\n" +
+	" PLUGIN_DISCOVERY_STATUS_PREVIOUS\x10\x052\xfb\r\n" +
+	"\x13PluginBundleService\x12\xa8\x01\n" +
+	"\fUpdateBundle\x12\x1e.plugin.v1.UpdateBundleRequest\x1a\x1f.plugin.v1.UpdateBundleResponse\"W\xc2\xf3\x18\x0f更新插件包\xca\xf3\x18\x1bplugin.bundle.update_bundle\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/plugin/bundle/{id}\x12\xc1\x01\n" +
+	"\x10SetBundleEnabled\x12\".plugin.v1.SetBundleEnabledRequest\x1a#.plugin.v1.SetBundleEnabledResponse\"d\xc2\xf3\x18\x0f启停插件包\xca\xf3\x18 plugin.bundle.set_bundle_enabled\x82\xd3\xe4\x93\x02':\x01*\x1a\"/api/v1/plugin/bundle/{id}/enabled\x12\xb4\x01\n" +
+	"\rRestartBundle\x12\x1f.plugin.v1.RestartBundleRequest\x1a .plugin.v1.RestartBundleResponse\"`\xc2\xf3\x18\x0f重启插件包\xca\xf3\x18\x1cplugin.bundle.restart_bundle\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/plugin/bundle/{id}:restart\x12\xa5\x01\n" +
+	"\fDeleteBundle\x12\x1e.plugin.v1.DeleteBundleRequest\x1a\x1f.plugin.v1.DeleteBundleResponse\"T\xc2\xf3\x18\x0f删除插件包\xca\xf3\x18\x1bplugin.bundle.delete_bundle\x82\xd3\xe4\x93\x02\x1c*\x1a/api/v1/plugin/bundle/{id}\x12\x99\x01\n" +
+	"\tGetBundle\x12\x1b.plugin.v1.GetBundleRequest\x1a\x1c.plugin.v1.GetBundleResponse\"Q\xc2\xf3\x18\x0f查询插件包\xca\xf3\x18\x18plugin.bundle.get_bundle\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/plugin/bundle/{id}\x12\xa2\x01\n" +
+	"\vListBundles\x12\x1d.plugin.v1.ListBundlesRequest\x1a\x1e.plugin.v1.ListBundlesResponse\"T\xc2\xf3\x18\x15查询插件包列表\xca\xf3\x18\x1aplugin.bundle.list_bundles\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/plugin/bundle\x12\xbe\x01\n" +
+	"\x0fListDiscoveries\x12!.plugin.v1.ListDiscoveriesRequest\x1a\".plugin.v1.ListDiscoveriesResponse\"d\xc2\xf3\x18\x1e查询已发现的插件文件\xca\xf3\x18\x1eplugin.bundle.list_discoveries\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/plugin/discovery\x12\xd2\x01\n" +
+	"\x11RegisterDiscovery\x12#.plugin.v1.RegisterDiscoveryRequest\x1a$.plugin.v1.RegisterDiscoveryResponse\"r\xc2\xf3\x18\x1e登记已发现的插件文件\xca\xf3\x18 plugin.bundle.register_discovery\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/plugin/discovery:register\x12\x9b\x01\n" +
+	"\tListHosts\x12\x1b.plugin.v1.ListHostsRequest\x1a\x1c.plugin.v1.ListHostsResponse\"S\xc2\xf3\x18\x18查询插件宿主实例\xca\xf3\x18\x18plugin.bundle.list_hosts\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/plugin/host\x12\xa0\x01\n" +
 	"\n" +
-	"ListAudits\x12\x1c.plugin.v1.ListAuditsRequest\x1a\x1d.plugin.v1.ListAuditsResponse\"8\xc2\xf3\x18\x18查询插件操作记录\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/plugin/auditB:Z8github.com/lanyulei/reborn/backend/core/api/plugin/v1;v1b\x06proto3"
+	"ListAudits\x12\x1c.plugin.v1.ListAuditsRequest\x1a\x1d.plugin.v1.ListAuditsResponse\"U\xc2\xf3\x18\x18查询插件操作记录\xca\xf3\x18\x19plugin.bundle.list_audits\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/plugin/auditB:Z8github.com/lanyulei/reborn/backend/core/api/plugin/v1;v1b\x06proto3"
 
 var (
 	file_plugin_v1_bundle_proto_rawDescOnce sync.Once

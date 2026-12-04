@@ -4944,37 +4944,37 @@ const file_incident_v1_incident_proto_rawDesc = "" +
 	"\vroot_causes\x18\x04 \x03(\v2\x16.incident.v1.RootCauseR\n" +
 	"rootCauses\x12@\n" +
 	"\x10ticket_templates\x18\x05 \x03(\v2\x15.incident.v1.NamedRefR\x0fticketTemplates\x128\n" +
-	"\tplaybooks\x18\x06 \x03(\v2\x1a.incident.v1.PlaybookBriefR\tplaybooks2\xc6 \n" +
-	"\x0fIncidentService\x12\x80\x01\n" +
-	"\rListIncidents\x12!.incident.v1.ListIncidentsRequest\x1a\".incident.v1.ListIncidentsResponse\"(\xc2\xf3\x18\f查询故障\x82\xd3\xe4\x93\x02\x12\x12\x10/api/v1/incident\x12\x85\x01\n" +
-	"\vGetIncident\x12\x1f.incident.v1.GetIncidentRequest\x1a .incident.v1.GetIncidentResponse\"3\xc2\xf3\x18\x12查询故障详情\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/incident/{id}\x12\x86\x01\n" +
-	"\x0eCreateIncident\x12\".incident.v1.CreateIncidentRequest\x1a#.incident.v1.CreateIncidentResponse\"+\xc2\xf3\x18\f新建故障\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/api/v1/incident\x12\x8b\x01\n" +
-	"\x0eUpdateIncident\x12\".incident.v1.UpdateIncidentRequest\x1a#.incident.v1.UpdateIncidentResponse\"0\xc2\xf3\x18\f编辑故障\x82\xd3\xe4\x93\x02\x1a:\x01*\x1a\x15/api/v1/incident/{id}\x12\x94\x01\n" +
-	"\x0eChangeSeverity\x12\".incident.v1.ChangeSeverityRequest\x1a\x1d.incident.v1.IncidentResponse\"?\xc2\xf3\x18\x12调整故障等级\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/incident/{id}:severity\x12\x9e\x01\n" +
-	"\x12TransitionIncident\x12&.incident.v1.TransitionIncidentRequest\x1a\x1d.incident.v1.IncidentResponse\"A\xc2\xf3\x18\x12故障状态流转\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/incident/{id}:transition\x12\x89\x01\n" +
-	"\rMergeIncident\x12!.incident.v1.MergeIncidentRequest\x1a\x1d.incident.v1.IncidentResponse\"6\xc2\xf3\x18\f合并故障\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/incident/{id}:merge\x12\x97\x01\n" +
-	"\x0fAssignCommander\x12#.incident.v1.AssignCommanderRequest\x1a\x1d.incident.v1.IncidentResponse\"@\xc2\xf3\x18\x12指派故障指挥\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/incident/{id}:commander\x12\x91\x01\n" +
-	"\rUpdateMembers\x12!.incident.v1.UpdateMembersRequest\x1a\x1d.incident.v1.IncidentResponse\">\xc2\xf3\x18\x12维护故障成员\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/incident/{id}:members\x12\x89\x01\n" +
+	"\tplaybooks\x18\x06 \x03(\v2\x1a.incident.v1.PlaybookBriefR\tplaybooks2\xce'\n" +
+	"\x0fIncidentService\x12\xa0\x01\n" +
+	"\rListIncidents\x12!.incident.v1.ListIncidentsRequest\x1a\".incident.v1.ListIncidentsResponse\"H\xc2\xf3\x18\f查询故障\xca\xf3\x18\x1cincident.main.list_incidents\x82\xd3\xe4\x93\x02\x12\x12\x10/api/v1/incident\x12\xa3\x01\n" +
+	"\vGetIncident\x12\x1f.incident.v1.GetIncidentRequest\x1a .incident.v1.GetIncidentResponse\"Q\xc2\xf3\x18\x12查询故障详情\xca\xf3\x18\x1aincident.main.get_incident\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/incident/{id}\x12\xa7\x01\n" +
+	"\x0eCreateIncident\x12\".incident.v1.CreateIncidentRequest\x1a#.incident.v1.CreateIncidentResponse\"L\xc2\xf3\x18\f新建故障\xca\xf3\x18\x1dincident.main.create_incident\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/api/v1/incident\x12\xac\x01\n" +
+	"\x0eUpdateIncident\x12\".incident.v1.UpdateIncidentRequest\x1a#.incident.v1.UpdateIncidentResponse\"Q\xc2\xf3\x18\f编辑故障\xca\xf3\x18\x1dincident.main.update_incident\x82\xd3\xe4\x93\x02\x1a:\x01*\x1a\x15/api/v1/incident/{id}\x12\xb5\x01\n" +
+	"\x0eChangeSeverity\x12\".incident.v1.ChangeSeverityRequest\x1a\x1d.incident.v1.IncidentResponse\"`\xc2\xf3\x18\x12调整故障等级\xca\xf3\x18\x1dincident.main.change_severity\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/incident/{id}:severity\x12\xc3\x01\n" +
+	"\x12TransitionIncident\x12&.incident.v1.TransitionIncidentRequest\x1a\x1d.incident.v1.IncidentResponse\"f\xc2\xf3\x18\x12故障状态流转\xca\xf3\x18!incident.main.transition_incident\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/incident/{id}:transition\x12\xa9\x01\n" +
+	"\rMergeIncident\x12!.incident.v1.MergeIncidentRequest\x1a\x1d.incident.v1.IncidentResponse\"V\xc2\xf3\x18\f合并故障\xca\xf3\x18\x1cincident.main.merge_incident\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/incident/{id}:merge\x12\xb9\x01\n" +
+	"\x0fAssignCommander\x12#.incident.v1.AssignCommanderRequest\x1a\x1d.incident.v1.IncidentResponse\"b\xc2\xf3\x18\x12指派故障指挥\xca\xf3\x18\x1eincident.main.assign_commander\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/incident/{id}:commander\x12\xb1\x01\n" +
+	"\rUpdateMembers\x12!.incident.v1.UpdateMembersRequest\x1a\x1d.incident.v1.IncidentResponse\"^\xc2\xf3\x18\x12维护故障成员\xca\xf3\x18\x1cincident.main.update_members\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/incident/{id}:members\x12\xa6\x01\n" +
 	"\n" +
-	"AddComment\x12\x1e.incident.v1.AddCommentRequest\x1a!.incident.v1.TimelineItemResponse\"8\xc2\xf3\x18\f故障备注\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/incident/{id}/comment\x12\x9b\x01\n" +
-	"\bPinEvent\x12\x1c.incident.v1.PinEventRequest\x1a!.incident.v1.TimelineItemResponse\"N\xc2\xf3\x18\x15钉住故障时间线\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/incident/{id}/event/{event_id}:pin\x12\x94\x01\n" +
-	"\fListTimeline\x12 .incident.v1.ListTimelineRequest\x1a!.incident.v1.ListTimelineResponse\"?\xc2\xf3\x18\x15查询故障时间线\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/incident/{id}/timeline\x12\x94\x01\n" +
-	"\fAttachAlerts\x12 .incident.v1.AttachAlertsRequest\x1a!.incident.v1.AttachAlertsResponse\"?\xc2\xf3\x18\x15关联告警到故障\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/incident/{id}/alert\x12\x96\x01\n" +
-	"\vDetachAlert\x12\x1f.incident.v1.DetachAlertRequest\x1a\x1d.incident.v1.IncidentResponse\"G\xc2\xf3\x18\x15从故障移出告警\x82\xd3\xe4\x93\x02(*&/api/v1/incident/{id}/alert/{alert_id}\x12\xa6\x01\n" +
-	"\x12ListIncidentAlerts\x12&.incident.v1.ListIncidentAlertsRequest\x1a'.incident.v1.ListIncidentAlertsResponse\"?\xc2\xf3\x18\x18查询故障关联告警\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/incident/{id}/alert\x12\xb5\x01\n" +
-	"\x14ListIncidentsByAlert\x12(.incident.v1.ListIncidentsByAlertRequest\x1a).incident.v1.ListIncidentsByAlertResponse\"H\xc2\xf3\x18\x18查询告警所属故障\x82\xd3\xe4\x93\x02&\x12$/api/v1/incident-by-alert/{alert_id}\x12\x89\x01\n" +
-	"\tGetImpact\x12\x1d.incident.v1.GetImpactRequest\x1a\x1e.incident.v1.GetImpactResponse\"=\xc2\xf3\x18\x15查询故障影响面\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident/{id}/impact\x12\x92\x01\n" +
-	"\vListChanges\x12\x1f.incident.v1.ListChangesRequest\x1a .incident.v1.ListChangesResponse\"@\xc2\xf3\x18\x18查询故障关联变更\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident/{id}/change\x12\x92\x01\n" +
+	"AddComment\x12\x1e.incident.v1.AddCommentRequest\x1a!.incident.v1.TimelineItemResponse\"U\xc2\xf3\x18\f故障备注\xca\xf3\x18\x19incident.main.add_comment\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/incident/{id}/comment\x12\xb6\x01\n" +
+	"\bPinEvent\x12\x1c.incident.v1.PinEventRequest\x1a!.incident.v1.TimelineItemResponse\"i\xc2\xf3\x18\x15钉住故障时间线\xca\xf3\x18\x17incident.main.pin_event\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/incident/{id}/event/{event_id}:pin\x12\xb3\x01\n" +
+	"\fListTimeline\x12 .incident.v1.ListTimelineRequest\x1a!.incident.v1.ListTimelineResponse\"^\xc2\xf3\x18\x15查询故障时间线\xca\xf3\x18\x1bincident.main.list_timeline\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/incident/{id}/timeline\x12\xb3\x01\n" +
+	"\fAttachAlerts\x12 .incident.v1.AttachAlertsRequest\x1a!.incident.v1.AttachAlertsResponse\"^\xc2\xf3\x18\x15关联告警到故障\xca\xf3\x18\x1bincident.main.attach_alerts\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/incident/{id}/alert\x12\xb4\x01\n" +
+	"\vDetachAlert\x12\x1f.incident.v1.DetachAlertRequest\x1a\x1d.incident.v1.IncidentResponse\"e\xc2\xf3\x18\x15从故障移出告警\xca\xf3\x18\x1aincident.main.detach_alert\x82\xd3\xe4\x93\x02(*&/api/v1/incident/{id}/alert/{alert_id}\x12\xcc\x01\n" +
+	"\x12ListIncidentAlerts\x12&.incident.v1.ListIncidentAlertsRequest\x1a'.incident.v1.ListIncidentAlertsResponse\"e\xc2\xf3\x18\x18查询故障关联告警\xca\xf3\x18\"incident.main.list_incident_alerts\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/incident/{id}/alert\x12\xe2\x01\n" +
+	"\x14ListIncidentsByAlert\x12(.incident.v1.ListIncidentsByAlertRequest\x1a).incident.v1.ListIncidentsByAlertResponse\"u\xc2\xf3\x18\x18查询告警所属故障\xca\xf3\x18%incident.main.list_incidents_by_alert\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02&\x12$/api/v1/incident-by-alert/{alert_id}\x12\xa5\x01\n" +
+	"\tGetImpact\x12\x1d.incident.v1.GetImpactRequest\x1a\x1e.incident.v1.GetImpactResponse\"Y\xc2\xf3\x18\x15查询故障影响面\xca\xf3\x18\x18incident.main.get_impact\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident/{id}/impact\x12\xb0\x01\n" +
+	"\vListChanges\x12\x1f.incident.v1.ListChangesRequest\x1a .incident.v1.ListChangesResponse\"^\xc2\xf3\x18\x18查询故障关联变更\xca\xf3\x18\x1aincident.main.list_changes\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident/{id}/change\x12\xaf\x01\n" +
 	"\n" +
-	"MarkChange\x12\x1e.incident.v1.MarkChangeRequest\x1a\x1f.incident.v1.MarkChangeResponse\"C\xc2\xf3\x18\x18标注故障关联变更\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/incident/{id}/change\x12\xa7\x01\n" +
-	"\x14CreateIncidentTicket\x12(.incident.v1.CreateIncidentTicketRequest\x1a).incident.v1.CreateIncidentTicketResponse\":\xc2\xf3\x18\x0f故障转工单\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/incident/{id}/ticket\x12\xa5\x01\n" +
-	"\x12GetIncidentContext\x12&.incident.v1.GetIncidentContextRequest\x1a'.incident.v1.GetIncidentContextResponse\">\xc2\xf3\x18\x15查询故障上下文\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/incident/{id}/context\x12\x8d\x01\n" +
-	"\x0fSearchIncidents\x12#.incident.v1.SearchIncidentsRequest\x1a$.incident.v1.SearchIncidentsResponse\"/\xc2\xf3\x18\f检索故障\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/incident:search\x12\xa3\x01\n" +
-	"\x11RegenerateSummary\x12%.incident.v1.RegenerateSummaryRequest\x1a\x1d.incident.v1.IncidentResponse\"H\xc2\xf3\x18\x1c重新生成故障 AI 摘要\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/incident/{id}:summary\x12\x93\x01\n" +
-	"\x0eListCandidates\x12\".incident.v1.ListCandidatesRequest\x1a#.incident.v1.ListCandidatesResponse\"8\xc2\xf3\x18\x12查询候选故障\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/incident-candidate\x12\xa1\x01\n" +
-	"\x10PromoteCandidate\x12$.incident.v1.PromoteCandidateRequest\x1a\x1d.incident.v1.IncidentResponse\"H\xc2\xf3\x18\x12候选故障转正\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident-candidate/{id}:promote\x12\xa9\x01\n" +
-	"\x10DismissCandidate\x12$.incident.v1.DismissCandidateRequest\x1a%.incident.v1.DismissCandidateResponse\"H\xc2\xf3\x18\x12忽略候选故障\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident-candidate/{id}:dismiss\x12\xa8\x01\n" +
-	"\x13ListIncidentOptions\x12'.incident.v1.ListIncidentOptionsRequest\x1a(.incident.v1.ListIncidentOptionsResponse\">\xc2\xf3\x18\x1b查询故障表单候选项\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/incident-optionB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
+	"MarkChange\x12\x1e.incident.v1.MarkChangeRequest\x1a\x1f.incident.v1.MarkChangeResponse\"`\xc2\xf3\x18\x18标注故障关联变更\xca\xf3\x18\x19incident.main.mark_change\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/incident/{id}/change\x12\xcf\x01\n" +
+	"\x14CreateIncidentTicket\x12(.incident.v1.CreateIncidentTicketRequest\x1a).incident.v1.CreateIncidentTicketResponse\"b\xc2\xf3\x18\x0f故障转工单\xca\xf3\x18$incident.main.create_incident_ticket\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/incident/{id}/ticket\x12\xcb\x01\n" +
+	"\x12GetIncidentContext\x12&.incident.v1.GetIncidentContextRequest\x1a'.incident.v1.GetIncidentContextResponse\"d\xc2\xf3\x18\x15查询故障上下文\xca\xf3\x18\"incident.main.get_incident_context\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/incident/{id}/context\x12\xaf\x01\n" +
+	"\x0fSearchIncidents\x12#.incident.v1.SearchIncidentsRequest\x1a$.incident.v1.SearchIncidentsResponse\"Q\xc2\xf3\x18\f检索故障\xca\xf3\x18\x1eincident.main.search_incidents\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/incident:search\x12\xc7\x01\n" +
+	"\x11RegenerateSummary\x12%.incident.v1.RegenerateSummaryRequest\x1a\x1d.incident.v1.IncidentResponse\"l\xc2\xf3\x18\x1c重新生成故障 AI 摘要\xca\xf3\x18 incident.main.regenerate_summary\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/incident/{id}:summary\x12\xb4\x01\n" +
+	"\x0eListCandidates\x12\".incident.v1.ListCandidatesRequest\x1a#.incident.v1.ListCandidatesResponse\"Y\xc2\xf3\x18\x12查询候选故障\xca\xf3\x18\x1dincident.main.list_candidates\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/incident-candidate\x12\xc4\x01\n" +
+	"\x10PromoteCandidate\x12$.incident.v1.PromoteCandidateRequest\x1a\x1d.incident.v1.IncidentResponse\"k\xc2\xf3\x18\x12候选故障转正\xca\xf3\x18\x1fincident.main.promote_candidate\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident-candidate/{id}:promote\x12\xcc\x01\n" +
+	"\x10DismissCandidate\x12$.incident.v1.DismissCandidateRequest\x1a%.incident.v1.DismissCandidateResponse\"k\xc2\xf3\x18\x12忽略候选故障\xca\xf3\x18\x1fincident.main.dismiss_candidate\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident-candidate/{id}:dismiss\x12\xcf\x01\n" +
+	"\x13ListIncidentOptions\x12'.incident.v1.ListIncidentOptionsRequest\x1a(.incident.v1.ListIncidentOptionsResponse\"e\xc2\xf3\x18\x1b查询故障表单候选项\xca\xf3\x18#incident.main.list_incident_options\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/incident-optionB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
 
 var (
 	file_incident_v1_incident_proto_rawDescOnce sync.Once

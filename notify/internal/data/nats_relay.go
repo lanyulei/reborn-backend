@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 
@@ -231,7 +232,7 @@ func (r *natsRelay) publishDispatches(ctx context.Context, batch int) (int, erro
 		items, err := r.claimRows(ctx,
 			`WITH c AS (
 			   SELECT id, create_time FROM notify_dispatch
-			   WHERE publish_state = 0 AND status IN (1, 4) AND next_retry_time <= now()
+			   WHERE publish_state = 0 AND status IN (`+notifycontract.SQLDispatchClaimable+`) AND next_retry_time <= now()
 			     AND (relay_claim_until IS NULL OR relay_claim_until <= now())
 			   ORDER BY next_retry_time LIMIT $1 FOR UPDATE SKIP LOCKED)
 			 UPDATE notify_dispatch d SET relay_claim_until = now() + $2::interval
@@ -280,14 +281,17 @@ func (r *natsRelay) publishDispatches(ctx context.Context, batch int) (int, erro
 // requeueStale 已发布但超期仍未被处理的行回拨为未发布（消息丢失 / MaxDeliver 耗尽 /
 // 消费者长期离线后恢复）；下一轮按正常路径重新发布。超期从到期列起算——发布成功时
 // 该列被盖成发布时刻，router/sender 延后时为其退避时刻。事件侧谓词用字面量
-// status = 1（received）以命中部分索引 idx_notify_event_published（迁移 0044）；
-// 任务侧由 idx_notify_dispatch_retry（next_retry_time WHERE status IN (1,4)）覆盖。
+// status = received（拼进语句、不作参数）以命中部分索引 idx_notify_event_published（迁移 0044）；
+// 任务侧由 idx_notify_dispatch_retry（next_retry_time WHERE status IN (pending, failed)）覆盖。
+// sqlEventReceived 事件「已接收」状态的字面量（拼进语句，命中部分索引）。
+var sqlEventReceived = strconv.Itoa(int(biz.EventStatusReceived))
+
 func (r *natsRelay) requeueStale(ctx context.Context, batch int) (int, error) {
 	total := 0
 	tag, err := r.data.Pool.Exec(ctx,
 		`UPDATE notify_event SET publish_state = 0, relay_claim_until = NULL WHERE (id, create_time) IN (
 		   SELECT id, create_time FROM notify_event
-		   WHERE publish_state = 1 AND status = 1 AND next_publish_time < now() - $1::interval
+		   WHERE publish_state = 1 AND status = `+sqlEventReceived+` AND next_publish_time < now() - $1::interval
 		   ORDER BY next_publish_time LIMIT $2 FOR UPDATE SKIP LOCKED)`,
 		r.staleAfter, batch)
 	if err != nil {
@@ -297,7 +301,7 @@ func (r *natsRelay) requeueStale(ctx context.Context, batch int) (int, error) {
 	tag, err = r.data.Pool.Exec(ctx,
 		`UPDATE notify_dispatch SET publish_state = 0, relay_claim_until = NULL WHERE (id, create_time) IN (
 		   SELECT id, create_time FROM notify_dispatch
-		   WHERE publish_state = 1 AND status IN (1, 4) AND next_retry_time < now() - $1::interval
+		   WHERE publish_state = 1 AND status IN (`+notifycontract.SQLDispatchClaimable+`) AND next_retry_time < now() - $1::interval
 		   ORDER BY next_retry_time LIMIT $2 FOR UPDATE SKIP LOCKED)`,
 		r.staleAfter, batch)
 	if err != nil {

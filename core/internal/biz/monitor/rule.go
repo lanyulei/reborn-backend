@@ -20,46 +20,40 @@ import (
 // 查看类操作要求对规则所在分组只读以上，变更类要求可管理；范围判定全部经 ScopeUsecase。
 type RuleUsecase struct {
 	scopes   *ScopeUsecase
-	reader   RuleReader
-	lookup   RuleLookup
-	writer   RuleWriter
+	rules    RuleRepo
 	versions RuleVersionReader
 	evals    EvalReader
 	names    names
 	dir      Directory
 	now      func() time.Time
-	// ext 第二、三期的协作者（WithP2 挂上；零值时相应的引用一律拒绝）。
+	// ext 第二、三期的协作者（零值时相应的引用一律拒绝）。
 	ext RuleExt
 }
 
 // RuleDeps 告警规则用例的依赖。
 type RuleDeps struct {
 	Scopes      *ScopeUsecase
-	Reader      RuleReader
-	Lookup      RuleLookup
-	Writer      RuleWriter
+	Rules       RuleRepo
 	Versions    RuleVersionReader
 	Evals       EvalReader
-	Datasources DatasourceLookup
+	Datasources DatasourceRepo
 	Dir         Directory
 	Schedules   Schedules
-	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
-	Escalations EscalationReader
-	Tickets     TicketCatalog
+	// 以下为第二、三期的可选协作者（nil = 不启用对应能力：相应的引用一律按「不可用」拒绝）。
+	Escalations EscalationRepo
+	Tickets     Tickets
 	Workflows   Workflows
-	Conf        *conf.Monitor
+	// Conf 部署配置（可关联属性 monitor.ci_match_attrs）；nil 时只有缺省属性 ip。
+	Conf *conf.Monitor
 }
 
 // NewRuleUsecase new a RuleUsecase.
 func NewRuleUsecase(d RuleDeps) *RuleUsecase {
-	uc := &RuleUsecase{
-		scopes: d.Scopes, reader: d.Reader, lookup: d.Lookup, writer: d.Writer, versions: d.Versions, evals: d.Evals, dir: d.Dir,
-		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.Lookup}, now: time.Now,
+	return &RuleUsecase{
+		scopes: d.Scopes, rules: d.Rules, versions: d.Versions, evals: d.Evals, dir: d.Dir,
+		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.Rules}, now: time.Now,
+		ext: RuleExt{Escalations: d.Escalations, Tickets: d.Tickets, Workflows: d.Workflows, MatchAttrs: ruleMatchAttrs(d.Conf.GetCiMatchAttrs())},
 	}
-	if d.Escalations != nil || d.Tickets != nil || d.Workflows != nil || d.Conf != nil {
-		uc.WithP2(RuleExt{Escalations: d.Escalations, Tickets: d.Tickets, Workflows: d.Workflows, MatchAttrs: d.Conf.GetCiMatchAttrs()})
-	}
-	return uc
 }
 
 // RuleListQuery 规则列表查询入参。
@@ -80,7 +74,7 @@ func (uc *RuleUsecase) List(ctx context.Context, userID string, q RuleListQuery,
 	if filter.Groups = scope.Filter(q.GroupID); filter.Groups.Empty() {
 		return []*RuleView{}, 0, nil
 	}
-	rules, total, err := uc.reader.List(ctx, filter, page, pageSize)
+	rules, total, err := uc.rules.List(ctx, filter, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -103,7 +97,7 @@ func (uc *RuleUsecase) readable(ctx context.Context, userID, id string) (Scope, 
 	if err != nil {
 		return Scope{}, nil, err
 	}
-	rule, err := uc.reader.Get(ctx, id)
+	rule, err := uc.rules.Get(ctx, id)
 	if err != nil {
 		return Scope{}, nil, err
 	}
@@ -116,7 +110,7 @@ func (uc *RuleUsecase) manageable(ctx context.Context, userID, id string) (Scope
 	if err != nil {
 		return Scope{}, nil, err
 	}
-	rule, err := uc.reader.Get(ctx, id)
+	rule, err := uc.rules.Get(ctx, id)
 	if err != nil {
 		return Scope{}, nil, err
 	}
@@ -280,7 +274,7 @@ func (uc *RuleUsecase) insert(ctx context.Context, spec RuleSpec, change RuleCha
 	}
 	rule := &Rule{ID: id, Spec: spec, UpdateUser: change.Operator}
 	change.Summary = truncate(change.Summary, 255)
-	if err := uc.writer.Create(ctx, rule, change); err != nil {
+	if err := uc.rules.Create(ctx, rule, change); err != nil {
 		return nil, err
 	}
 	return rule, nil
@@ -291,7 +285,7 @@ func (uc *RuleUsecase) save(ctx context.Context, rule *Rule, old RuleSpec, expec
 	change.BumpSpecTime = evalRelevantChanged(&old, &rule.Spec)
 	change.Summary = truncate(change.Summary, 255)
 	rule.UpdateUser = change.Operator
-	return uc.writer.Update(ctx, rule, expectVersion, change)
+	return uc.rules.Update(ctx, rule, expectVersion, change)
 }
 
 // evalRelevantChanged 判定相关的配置是否变化：查询、级别抑制、时间参数、数据源范围、附加标签，以及事件
@@ -380,7 +374,7 @@ func (uc *RuleUsecase) Delete(ctx context.Context, userID, id string) error {
 	if err != nil {
 		return err
 	}
-	return uc.writer.Delete(ctx, rule, RuleChange{Action: mc.RuleActionDelete, Summary: "删除规则", Operator: userID})
+	return uc.rules.Delete(ctx, rule, RuleChange{Action: mc.RuleActionDelete, Summary: "删除规则", Operator: userID})
 }
 
 // Toggle 启用或停用规则；已是目标状态时不产生新版本。
@@ -502,7 +496,7 @@ func (uc *RuleUsecase) versionScope(ctx context.Context, userID, id string) (Sco
 	if err != nil {
 		return Scope{}, err
 	}
-	rule, err := uc.reader.Get(ctx, id)
+	rule, err := uc.rules.Get(ctx, id)
 	if kerrors.Is(err, ErrRuleNotFound) && scope.IsAdmin() {
 		return scope, nil
 	}

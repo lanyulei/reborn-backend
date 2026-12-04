@@ -6,9 +6,9 @@ import (
 	"github.com/lanyulei/reborn/backend/notify/internal/worker"
 )
 
-// NewHooks 把指标计数器交给 worker 循环；sender 装配后回注熔断视图。
+// NewHooks 把指标钩子交给 worker 循环；sender 装配后回注熔断视图。
 func NewHooks(m *Metrics) *worker.Hooks {
-	return &worker.Hooks{Runs: m.LoopRuns, Items: m.LoopItems, Observer: m, OnBreaker: m.RegisterBreaker}
+	return &worker.Hooks{Recorder: m, Observer: m, OnBreaker: m.RegisterBreaker}
 }
 
 // NewIngressObserver 接入事件计数器（service 层经 biz 接口消费，避免依赖 server）。

@@ -38,7 +38,7 @@ func TestIntegration_EngineEventRelay(t *testing.T) {
 	e.exec("INSERT INTO monitor_engine_event (id, type, object_id, dedup_key, detail, status) VALUES ($1, $2, $3, 'k-2', '{}', $4)",
 		done, mc.EventEngineDatasourceUp, "018f3e1a-0000-7000-8000-00000000d101", mc.OutboxDone)
 	pub := &fakePublisher{fail: true}
-	relay, err := pgoutbox.NewRelay("test-relay", NewEngineEventOutbox(e.d), pub, testLogger())
+	relay, err := pgoutbox.NewRelay("test-relay", NewEngineEventOutbox(e.d), pub, testLogger(), pgoutbox.RelayOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

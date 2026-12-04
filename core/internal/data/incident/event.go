@@ -2,14 +2,13 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
-
-	"github.com/jackc/pgx/v5"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 var _ biz.EventRepo = (*eventRepo)(nil)
@@ -29,7 +28,7 @@ func scanEvent(scan func(dest ...any) error) (*biz.Event, error) {
 	if err := scan(&ev.ID, &ev.IncidentID, &ev.Type, &ev.ActorType, &ev.ActorID, &detail, &ev.Pinned, &ev.CreateTime); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(detail, &ev.Detail, "incident event detail"); err != nil {
+	if err := dbx.DecodeJSON(detail, &ev.Detail, "incident event detail"); err != nil {
 		return nil, err
 	}
 	return &ev, nil
@@ -87,11 +86,8 @@ func (r *eventRepo) List(ctx context.Context, incidentID string, f biz.TimelineF
 // Get implements biz.EventRepo.
 func (r *eventRepo) Get(ctx context.Context, incidentID, eventID string) (*biz.Event, error) {
 	ev, err := scanEvent(r.data.Pool.QueryRow(ctx, "SELECT "+eventColumns+" FROM incident_event e WHERE e.incident_id = $1 AND e.id = $2", incidentID, eventID).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident event: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrNotFound, "get incident event")
 	}
 	return ev, nil
 }

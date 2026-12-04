@@ -12,7 +12,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -44,7 +44,11 @@ func (e *alertP2Env) firing() string {
 	return e.alert(alertRow{ruleID: e.rule.ID, ruleName: "cpu", groupID: e.grp.ID})
 }
 
-type stubDesk struct{ n int }
+// stubDesk 工单桩：只实现用例用到的方法（嵌入的接口为 nil）。
+type stubDesk struct {
+	biz.Tickets
+	n int
+}
 
 func (d *stubDesk) Create(_ context.Context, p biz.TicketCreate) (*biz.TicketInfo, error) {
 	d.n++
@@ -54,7 +58,8 @@ func (d *stubDesk) Create(_ context.Context, p biz.TicketCreate) (*biz.TicketInf
 func (d *stubDesk) View(context.Context, string, string) (*biz.TicketInfo, error) { return nil, nil }
 func (d *stubDesk) Comment(context.Context, string, string, string) error         { return nil }
 
-type stubCMDB struct{}
+// stubCMDB CMDB 桩：只实现资源卡片与影响面（嵌入的接口为 nil）。
+type stubCMDB struct{ biz.CMDB }
 
 func (stubCMDB) Card(context.Context, string, string) (*biz.CICard, bool, error) {
 	return nil, false, nil
@@ -64,7 +69,8 @@ func (stubCMDB) Impact(context.Context, string, string, int, int) ([]biz.CIImpac
 	return nil, false, nil
 }
 
-type stubCIs struct{}
+// stubCIs 资源索引桩：只实现读方法（嵌入的接口为 nil）。
+type stubCIs struct{ biz.CIIndexRepo }
 
 func (stubCIs) Briefs(context.Context, []string) (map[string]*biz.CIEntry, error) { return nil, nil }
 
@@ -72,7 +78,8 @@ func (stubCIs) ListValid(context.Context, int) ([]*biz.CIEntry, error) { return 
 
 func (stubCIs) Summary(context.Context) (int32, *time.Time, error) { return 0, nil, nil }
 
-type stubInhibits struct{}
+// stubInhibits 抑制规则桩：只实现名称查询（嵌入的接口为 nil）。
+type stubInhibits struct{ biz.InhibitRepo }
 
 func (stubInhibits) InhibitNames(context.Context, []string) (map[string]string, error) {
 	return map[string]string{}, nil
@@ -85,8 +92,7 @@ func (e *alertP2Env) usecases(d *basedata.Data) (*biz.AlertUsecase, *biz.AlertAc
 	scopes := biz.NewScopeUsecase(r.org, r.scopes, r.groups)
 	detail := biz.NewAlertDetailUsecase(biz.AlertDetailDeps{
 		Events:   ops,
-		Links:    ops,
-		Stats:    ops,
+		Ops:      ops,
 		Cis:      stubCIs{},
 		Cmdb:     stubCMDB{},
 		Tickets:  &stubDesk{},
@@ -98,24 +104,20 @@ func (e *alertP2Env) usecases(d *basedata.Data) (*biz.AlertUsecase, *biz.AlertAc
 	alerts := biz.NewAlertUsecase(biz.AlertDeps{
 		Scopes:    scopes,
 		Alerts:    r.alerts,
-		Stats:     r.alerts,
 		Logs:      r.logs,
 		Rules:     r.rules,
 		Mutes:     r.mutes,
 		Dir:       r.org,
 		Perms:     r.org,
-		Decorator: biz.NewAlertDecorator(r.org, stubInhibits{}, stubCIs{}, ops, ops),
+		Decorator: biz.NewAlertDecorator(r.org, stubInhibits{}, stubCIs{}, ops),
 		Detail:    detail,
 	})
 	actions := biz.NewAlertActionUsecase(biz.AlertActionDeps{
 		Alerts:  alerts,
 		Detail:  detail,
 		Txm:     basedata.NewTxManager(d),
-		Refs:    ops,
-		Acks:    ops,
-		Cmds:    ops,
+		Ops:     ops,
 		Events:  ops,
-		Links:   ops,
 		Tickets: &stubDesk{},
 		Cmdb:    stubCMDB{},
 	})

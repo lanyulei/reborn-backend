@@ -13,21 +13,25 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1"
 service IncidentStatsService {
   // GetOverview 概览：当前活跃数（按等级）、待复盘 / 超期、待审批建议、今日新开 / 恢复。
   rpc GetOverview(StatsRangeRequest) returns (GetOverviewResponse) {
+    option (system.v1.perm) = "incident.stats.get_overview";
     option (google.api.http) = {get: "/api/v1/incident-stats/overview"};
     option (system.v1.title) = "查询故障统计概览";
   }
   // GetTrend 趋势：按天 / 周 / 月的故障数（按等级拆分）与累计时长。
   rpc GetTrend(StatsRangeRequest) returns (GetTrendResponse) {
+    option (system.v1.perm) = "incident.stats.get_trend";
     option (google.api.http) = {get: "/api/v1/incident-stats/trend"};
     option (system.v1.title) = "查询故障趋势";
   }
   // GetEfficiency MTTD / MTTA / MTTM / MTTR（按等级）、重开率、复盘超期率、改进项完成率。
   rpc GetEfficiency(StatsRangeRequest) returns (GetEfficiencyResponse) {
+    option (system.v1.perm) = "incident.stats.get_efficiency";
     option (google.api.http) = {get: "/api/v1/incident-stats/efficiency"};
     option (system.v1.title) = "查询故障效率指标";
   }
   // GetDistribution 根因分布、来源分布、按业务的故障数与累计时长、告警 → 故障转化率。
   rpc GetDistribution(StatsRangeRequest) returns (GetDistributionResponse) {
+    option (system.v1.perm) = "incident.stats.get_distribution";
     option (google.api.http) = {get: "/api/v1/incident-stats/distribution"};
     option (system.v1.title) = "查询故障分布";
   }

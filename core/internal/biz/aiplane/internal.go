@@ -7,7 +7,6 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/planeid"
 
-	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 )
 
@@ -56,20 +55,8 @@ func (uc *PlaneUsecase) Actor(ctx context.Context, id planeid.Identity, req aico
 	return out, nil
 }
 
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}
-
 // validID 内部接口里的对象 ID 必须是 UUID（数据层以 ::uuid 比较，畸形值会变成 500）。
 func validID(id string) bool {
 	_, err := uuid.Parse(id)
 	return err == nil
-}
-
-func isNotFound(err error) bool {
-	e := kerrors.FromError(err)
-	return e != nil && e.Code == 404
 }

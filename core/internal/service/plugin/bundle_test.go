@@ -15,7 +15,6 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
-	"github.com/lanyulei/reborn/backend/kit/plugin"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
 	"github.com/go-kratos/kratos/v3/errors"
@@ -242,7 +241,7 @@ func TestPluginBundleService_LifecycleAndRead(t *testing.T) {
 	store.SetInstances(id,
 		&biz.Instance{InstanceID: "cmdb@b", Revision: 0, Version: "", State: pluginhost.StateFailed, Isolation: "watchdog", LastError: "digest mismatch", ReportTime: reported},
 		&biz.Instance{InstanceID: "cmdb@a", Revision: 1, Version: "1.0.0", State: "running", Isolation: "cgroup", PID: 4242, Starts: 3, MemoryBytes: 1 << 20, ReportTime: reported},
-		&biz.Instance{InstanceID: "cmdb@d", Revision: 0, State: plugin.StateDisabled, ReportTime: reported},
+		&biz.Instance{InstanceID: "cmdb@d", Revision: 0, State: pluginhost.StateDisabled, ReportTime: reported},
 		&biz.Instance{InstanceID: "cmdb@z", Revision: 1, State: "running", ReportTime: reported.Add(-time.Hour), Stale: true},
 	)
 	got, err := svc.GetBundle(ctx, &pluginv1.GetBundleRequest{Id: id})
@@ -261,7 +260,7 @@ func TestPluginBundleService_LifecycleAndRead(t *testing.T) {
 	if b.GetState() != pluginhost.StateFailed || b.GetLastError() != "digest mismatch" || b.GetInSync() || b.GetStale() {
 		t.Fatalf("GetBundle() instance b = %+v", b)
 	}
-	if d.GetInstanceId() != "cmdb@d" || d.GetState() != plugin.StateDisabled || d.GetRevision() != 0 || d.GetInSync() || d.GetStale() {
+	if d.GetInstanceId() != "cmdb@d" || d.GetState() != pluginhost.StateDisabled || d.GetRevision() != 0 || d.GetInSync() || d.GetStale() {
 		t.Fatalf("GetBundle() instance d = %+v", d)
 	}
 	if !z.GetStale() || !z.GetInSync() {

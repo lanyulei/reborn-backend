@@ -17,7 +17,7 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -116,7 +116,7 @@ func TestIntegration_JobApprovalNeedsAHumanApproval(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	txs := basedata.NewTxManager(e.d)
-	approvals := topbiz.NewJobApprovals(e.rt, e.defs)
+	approvals := topbiz.NewJobApprovals(e.rt, &topbiz.WorkflowPort{Defs: e.defs, Runtime: e.rt})
 	e.publish("job_skip", line(`{"id":"approve","type":"userTask","name":"审批","assignee":{"rules":[{"kind":"user","userIds":["`+uGone+`"]}],"onEmpty":"skip"}}`))
 	e.publish("job_auto", line())
 	e.publish("job_review", line(task("approve", uBoss)))

@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 合并、角色、成员
@@ -110,7 +111,7 @@ func (uc *IncidentUsecase) Merge(ctx context.Context, userID, id, targetID, note
 		}
 		ms.event(EventMerged, EventDetail{IncidentID: dst.ID, IncidentNumber: dst.Number, AlertCount: i32(moved), Text: note})
 		md.event(EventMergedFrom, EventDetail{IncidentID: src.ID, IncidentNumber: src.Number, AlertCount: i32(moved), Text: note})
-		n := notice{action: NotifyMerged, dedup: dst.ID, extra: map[string]any{"target_number": dst.Number, "text": note}}
+		n := notice{body: &events.IncidentMerged{TargetNumber: dst.Number, Text: note}, dedup: dst.ID}
 		if settings.Personal(NotifyMerged) {
 			n.users = uc.roleUsers(ms)
 		}
@@ -176,8 +177,8 @@ func (uc *IncidentUsecase) AssignCommander(ctx context.Context, userID, id, toUs
 		}
 		if settings.Personal(NotifyAssigned) {
 			m.notify(notice{
-				action: NotifyAssigned, dedup: toUser + fmt.Sprint(m.inc.Version+1), users: []string{toUser}, noGroups: true,
-				extra: map[string]any{"role_label": "指挥"},
+				body: &events.IncidentAssigned{RoleLabel: "指挥"}, dedup: toUser + fmt.Sprint(m.inc.Version+1),
+				users: []string{toUser}, noGroups: true,
 			})
 		}
 		return nil
@@ -241,7 +242,7 @@ func (uc *IncidentUsecase) UpdateMembers(ctx context.Context, userID, id string,
 			}
 		}
 		if len(assigned) > 0 && settings.Personal(NotifyAssigned) {
-			m.notify(notice{action: NotifyAssigned, dedup: fmt.Sprint(m.inc.Version + 1), users: assigned, noGroups: true, extra: map[string]any{"role_label": "处理人"}})
+			m.notify(notice{body: &events.IncidentAssigned{RoleLabel: "处理人"}, dedup: fmt.Sprint(m.inc.Version + 1), users: assigned, noGroups: true})
 		}
 		return nil
 	})

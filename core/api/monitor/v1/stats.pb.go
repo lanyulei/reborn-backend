@@ -1151,13 +1151,13 @@ const file_monitor_v1_stats_proto_rawDesc = "" +
 	"\rnotifications\x18\x06 \x01(\x05R\rnotifications\x12-\n" +
 	"\x12rule_notifications\x18\a \x01(\x05R\x11ruleNotifications\x12=\n" +
 	"\x1asubscription_notifications\x18\b \x01(\x05R\x19subscriptionNotifications\x129\n" +
-	"\x18escalation_notifications\x18\t \x01(\x05R\x17escalationNotifications2\x93\x06\n" +
-	"\x13MonitorStatsService\x12\x9b\x01\n" +
-	"\x10GetAlertOverview\x12#.monitor.v1.GetAlertOverviewRequest\x1a$.monitor.v1.GetAlertOverviewResponse\"<\xc2\xf3\x18\x12查询告警概览\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/monitor/stats/overview\x12\x8f\x01\n" +
-	"\rGetAlertTrend\x12 .monitor.v1.GetAlertTrendRequest\x1a!.monitor.v1.GetAlertTrendResponse\"9\xc2\xf3\x18\x12查询告警趋势\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/stats/trend\x12\x87\x01\n" +
-	"\vGetAlertTop\x12\x1e.monitor.v1.GetAlertTopRequest\x1a\x1f.monitor.v1.GetAlertTopResponse\"7\xc2\xf3\x18\x12查询告警排行\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/monitor/stats/top\x12\xa9\x01\n" +
-	"\x12GetAlertEfficiency\x12%.monitor.v1.GetAlertEfficiencyRequest\x1a&.monitor.v1.GetAlertEfficiencyResponse\"D\xc2\xf3\x18\x18查询告警处理效率\x82\xd3\xe4\x93\x02\"\x12 /api/v1/monitor/stats/efficiency\x12\x95\x01\n" +
-	"\rGetAlertNoise\x12 .monitor.v1.GetAlertNoiseRequest\x1a!.monitor.v1.GetAlertNoiseResponse\"?\xc2\xf3\x18\x18查询告警降噪效果\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/stats/noiseB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\x18escalation_notifications\x18\t \x01(\x05R\x17escalationNotifications2\xbe\a\n" +
+	"\x13MonitorStatsService\x12\xbf\x01\n" +
+	"\x10GetAlertOverview\x12#.monitor.v1.GetAlertOverviewRequest\x1a$.monitor.v1.GetAlertOverviewResponse\"`\xc2\xf3\x18\x12查询告警概览\xca\xf3\x18 monitor.stats.get_alert_overview\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/monitor/stats/overview\x12\xb0\x01\n" +
+	"\rGetAlertTrend\x12 .monitor.v1.GetAlertTrendRequest\x1a!.monitor.v1.GetAlertTrendResponse\"Z\xc2\xf3\x18\x12查询告警趋势\xca\xf3\x18\x1dmonitor.stats.get_alert_trend\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/stats/trend\x12\xa6\x01\n" +
+	"\vGetAlertTop\x12\x1e.monitor.v1.GetAlertTopRequest\x1a\x1f.monitor.v1.GetAlertTopResponse\"V\xc2\xf3\x18\x12查询告警排行\xca\xf3\x18\x1bmonitor.stats.get_alert_top\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/monitor/stats/top\x12\xcf\x01\n" +
+	"\x12GetAlertEfficiency\x12%.monitor.v1.GetAlertEfficiencyRequest\x1a&.monitor.v1.GetAlertEfficiencyResponse\"j\xc2\xf3\x18\x18查询告警处理效率\xca\xf3\x18\"monitor.stats.get_alert_efficiency\x82\xd3\xe4\x93\x02\"\x12 /api/v1/monitor/stats/efficiency\x12\xb6\x01\n" +
+	"\rGetAlertNoise\x12 .monitor.v1.GetAlertNoiseRequest\x1a!.monitor.v1.GetAlertNoiseResponse\"`\xc2\xf3\x18\x18查询告警降噪效果\xca\xf3\x18\x1dmonitor.stats.get_alert_noise\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/stats/noiseB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_stats_proto_rawDescOnce sync.Once

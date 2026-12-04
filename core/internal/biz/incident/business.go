@@ -16,11 +16,21 @@ var businessCodeRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
 // BusinessUsecase 业务字典。
 type BusinessUsecase struct {
-	d *Deps
+	d *CoreDeps
+	x *IntegrationDeps
 }
 
-// NewBusinessUsecase new a BusinessUsecase.
-func NewBusinessUsecase(d *Deps) *BusinessUsecase { return &BusinessUsecase{d: d} }
+// NewBusinessUsecase new a BusinessUsecase；必填依赖缺失时返回错误。
+func NewBusinessUsecase(d *CoreDeps, x *IntegrationDeps) (*BusinessUsecase, error) {
+	const what = "incident business usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	return &BusinessUsecase{d: d, x: x}, nil
+}
 
 // BusinessView 业务及其展示信息。
 type BusinessView struct {
@@ -57,7 +67,7 @@ func (uc *BusinessUsecase) validate(ctx context.Context, b *Business) error {
 		}
 	}
 	if b.ScheduleID != "" {
-		names, err := uc.d.Schedules.ScheduleNames(ctx, []string{b.ScheduleID})
+		names, err := uc.x.Schedules.ScheduleNames(ctx, []string{b.ScheduleID})
 		if err != nil {
 			return err
 		}
@@ -66,7 +76,7 @@ func (uc *BusinessUsecase) validate(ctx context.Context, b *Business) error {
 		}
 	}
 	if b.CIID != "" {
-		cards, err := uc.d.CMDB.Cards(ctx, []string{b.CIID})
+		cards, err := uc.x.CMDB.Cards(ctx, SystemActor, []string{b.CIID}) // 配置校验：只看资源存在与否
 		if err != nil {
 			return err
 		}
@@ -88,13 +98,13 @@ func (uc *BusinessUsecase) views(ctx context.Context, items []*Business) ([]*Bus
 	if err != nil {
 		return nil, err
 	}
-	scheduleNames, err := uc.d.Schedules.ScheduleNames(ctx, uniq(schedules))
+	scheduleNames, err := uc.x.Schedules.ScheduleNames(ctx, uniq(schedules))
 	if err != nil {
 		return nil, err
 	}
 	ciNames := map[string]string{}
 	if ids := uniq(cis); len(ids) > 0 {
-		cards, err := uc.d.CMDB.Cards(ctx, ids)
+		cards, err := uc.x.CMDB.Cards(ctx, SystemActor, ids) // 业务线配置里的资源名（配置页由接口权限把关）
 		if err != nil {
 			return nil, err
 		}

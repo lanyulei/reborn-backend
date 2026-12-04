@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
-	"github.com/lanyulei/reborn/backend/kit/loop"
+	"github.com/lanyulei/reborn/backend/kit/probe"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -140,6 +140,11 @@ func LikeContains(keyword string) string {
 	return "%" + likeEscaper.Replace(keyword) + "%"
 }
 
+// LikePrefix 构造 LIKE 前缀匹配实参（keyword%），转义规则同 LikeContains。
+func LikePrefix(keyword string) string {
+	return likeEscaper.Replace(keyword) + "%"
+}
+
 // NilIfEmpty 空串落 NULL。
 func NilIfEmpty(s string) any {
 	if s == "" {
@@ -169,7 +174,7 @@ const advisoryReleaseTimeout = 5 * time.Second
 
 // TryAdvisoryLock 非阻塞获取会话级 advisory lock：锁绑定专用连接（Acquire 后 Hijack
 // 脱离连接池），release 解锁并关闭连接；连接断即锁释放（PG 会话结束自动释放，无需 TTL）。
-// ok=false 表示他人持有。持锁连接不在池内、无人探活：ctx 携带 loop.LockProbe
+// ok=false 表示他人持有。持锁连接不在池内、无人探活：ctx 携带 probe.LockProbe
 // 时填入对该连接的 Ping，供 loop.Leader 每轮探测——连接已断而持有方不知情
 // 会与接任者同时执行（脑裂）。
 func TryAdvisoryLock(ctx context.Context, pool *pgxpool.Pool, key string) (release func(), ok bool, err error) {
@@ -188,8 +193,8 @@ func TryAdvisoryLock(ctx context.Context, pool *pgxpool.Pool, key string) (relea
 		return nil, false, nil
 	}
 	raw := conn.Hijack()
-	if probe := loop.LockProbeFromContext(ctx); probe != nil {
-		probe.Check = raw.Ping
+	if p := probe.LockFromContext(ctx); p != nil {
+		p.Check = raw.Ping
 	}
 	release = func() {
 		// 解锁与关连接带上限：连接已半死时 Exec 可能一直挂着，而连接关闭本身就会释放会话级锁。

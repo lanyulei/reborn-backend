@@ -44,7 +44,7 @@ const (
 // Client implements biz.Plane.
 type Client struct {
 	base   *url.URL
-	key    []byte
+	signer *planeid.Signer
 	call   *http.Client
 	stream *http.Client
 	log    *slog.Logger
@@ -65,8 +65,8 @@ func New(c *conf.AI, logger *slog.Logger) (*Client, error) {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 		return nil, fmt.Errorf("ai.addr %q is not a valid http(s) address", raw)
 	}
-	key := []byte(c.GetInternalKey())
-	if len(key) < planeid.MinInternalKeyBytes {
+	keys, err := planeid.ParseKeyring(c.GetInternalKey())
+	if err != nil || keys.Empty() {
 		logger.Error("ai.internal_key is missing or shorter than 32 bytes: AI data plane calls are disabled")
 		return cl, nil
 	}
@@ -86,14 +86,14 @@ func New(c *conf.AI, logger *slog.Logger) (*Client, error) {
 	}
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	cl.base = &url.URL{Scheme: u.Scheme, Host: u.Host}
-	cl.key = key
+	cl.signer = planeid.NewSigner(keys)
 	cl.call = &http.Client{Transport: transport(timeout), Timeout: timeout, CheckRedirect: noRedirect}
 	cl.stream = &http.Client{Transport: transport(streamHeaderTimeout), CheckRedirect: noRedirect}
 	return cl, nil
 }
 
 // Configured implements biz.Plane.
-func (c *Client) Configured() bool { return c.base != nil && c.key != nil }
+func (c *Client) Configured() bool { return c.base != nil && c.signer != nil }
 
 // post 发起一次请求；返回未读的响应。连接失败视为数据面不可用。
 func (c *Client) post(ctx context.Context, hc *http.Client, id planeid.Identity, path string, body []byte) (*http.Response, error) {
@@ -106,7 +106,7 @@ func (c *Client) post(ctx context.Context, hc *http.Client, id planeid.Identity,
 	if err != nil {
 		return nil, err
 	}
-	if err := planeid.Sign(req.Header, c.key, id); err != nil {
+	if err := c.signer.SignRequest(req, id, body); err != nil {
 		return nil, biz.PlaneUnavailable("sign identity: " + err.Error())
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -215,7 +215,7 @@ func (c *Client) Status(ctx context.Context, id planeid.Identity) (*aicontract.P
 	if err != nil {
 		return nil, err
 	}
-	if err := planeid.Sign(req.Header, c.key, id); err != nil {
+	if err := c.signer.SignRequest(req, id, []byte{}); err != nil {
 		return nil, biz.PlaneUnavailable("sign identity: " + err.Error())
 	}
 	resp, err := c.call.Do(req)

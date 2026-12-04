@@ -40,6 +40,6 @@ func NewServers(roles Roles, logger *slog.Logger, hs *khttp.Server, workers *wor
 			logger.Warn("role relay is a no-op under the pg backbone")
 		}
 	}
-	logger.Info("pipeline roles enabled", "roles", roles.List())
+	logger.Info("pipeline roles enabled", "roles", roles.List(allRoles...))
 	return servers
 }

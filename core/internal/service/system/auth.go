@@ -176,16 +176,19 @@ func ClientIP(ctx context.Context) string { return clientIP(ctx) }
 // maxUserAgentBytes 是落库 User-Agent 的截断上限（varchar(255)，实际均为 ASCII）。
 const maxUserAgentBytes = 255
 
-// clientIP 从传输上下文提取客户端 IP（登录审计与登录失败限速的来源键），判定口径见 clientip 包：
-// 配置了可信代理清单（REBORN_TRUSTED_PROXIES）时从 X-Forwarded-For 里取最外层可信代理看到的对端，
-// 否则只在对端是回环 / 内网地址时取最右一段。非 HTTP 传输取不到返回空串（DO 约定：空串 = 未取到，
-// 落库为 NULL）。取值都经解析并规范化：任意串直达 ip varchar(45) 会让尽力而为的登录审计行静默丢失。
+// clientIP 当前请求的客户端 IP（登录审计与登录失败限速的来源键）：传输层的过滤器已按可信代理清单
+// （配置 server.trusted_proxies，判定口径见 clientip 包）判定过一次并放进 ctx，这里直接读。没经过过滤器的 ctx
+// （非 HTTP 传输、单元测试）退回未配置可信代理时的口径；取不到返回空串（DO 约定：空串 = 未取到，落库为 NULL）。
+// 取值都经解析并规范化：任意串直达 ip varchar(45) 会让尽力而为的登录审计行静默丢失。
 func clientIP(ctx context.Context) string {
+	if ip, ok := clientip.FromContext(ctx); ok {
+		return ip
+	}
 	r, ok := khttp.RequestFromServerContext(ctx)
 	if !ok || r == nil {
 		return ""
 	}
-	return clientip.Default().ClientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
+	return clientip.Legacy(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
 }
 
 // resolveClientIP 未配置可信代理时的判定（remoteAddr 为 host:port 或裸 host）。

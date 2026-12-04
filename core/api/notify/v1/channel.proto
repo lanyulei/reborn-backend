@@ -18,6 +18,7 @@ service NotifyChannelService {
   // CreateChannel 创建渠道；type 与 config 结构必须匹配，email/群机器人必须
   // 携带 secret（SMTP 密码/机器人 token），webhook 的 HMAC 密钥可选。
   rpc CreateChannel(CreateChannelRequest) returns (CreateChannelResponse) {
+    option (system.v1.perm) = "notify.channel.create_channel";
     option (google.api.http) = {
       post: "/api/v1/notify/channel"
       body: "*"
@@ -27,6 +28,7 @@ service NotifyChannelService {
   // UpdateChannel 部分更新渠道；secret 不传=保留旧密文，传新值=轮换；
   // type 创建后不可改（换适配器须新建渠道）。
   rpc UpdateChannel(UpdateChannelRequest) returns (UpdateChannelResponse) {
+    option (system.v1.perm) = "notify.channel.update_channel";
     option (google.api.http) = {
       put: "/api/v1/notify/channel/{id}"
       body: "*"
@@ -35,6 +37,7 @@ service NotifyChannelService {
   }
   // DeleteChannel 删除渠道（软删，名称可复用）；历史投递记录不受影响。
   rpc DeleteChannel(DeleteChannelRequest) returns (DeleteChannelResponse) {
+    option (system.v1.perm) = "notify.channel.delete_channel";
     option (google.api.http) = {
       delete: "/api/v1/notify/channel/{id}"
     };
@@ -42,6 +45,7 @@ service NotifyChannelService {
   }
   // GetChannel 查询渠道详情（不含 secret）。
   rpc GetChannel(GetChannelRequest) returns (GetChannelResponse) {
+    option (system.v1.perm) = "notify.channel.get_channel";
     option (google.api.http) = {
       get: "/api/v1/notify/channel/{id}"
     };
@@ -49,6 +53,7 @@ service NotifyChannelService {
   }
   // ListChannels 分页查询渠道，page_size 上限 100。
   rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse) {
+    option (system.v1.perm) = "notify.channel.list_channels";
     option (google.api.http) = {
       get: "/api/v1/notify/channel"
     };
@@ -61,6 +66,7 @@ service NotifyChannelService {
   // ListEvents / ListDispatches / ListDeliveryLogs 按返回的 event_id 跟踪。
   // 渠道须存在且启用；停用实例被路由跳过，测试无意义，直接拒绝。
   rpc SendTestEvent(SendTestEventRequest) returns (SendTestEventResponse) {
+    option (system.v1.perm) = "notify.channel.send_test_event";
     option (google.api.http) = {
       post: "/api/v1/notify/channel/{id}:test"
       body: "*"
@@ -71,6 +77,7 @@ service NotifyChannelService {
   // upsert）：打开/探测中/60s 滑窗样本与失败数；只读视图（迁移 0031 授予
   // notify_core_role SELECT），受限用户须带 biz_id。
   rpc ListChannelHealth(ListChannelHealthRequest) returns (ListChannelHealthResponse) {
+    option (system.v1.perm) = "notify.channel.list_channel_health";
     option (google.api.http) = {
       get: "/api/v1/notify/channel-health"
     };
@@ -79,6 +86,7 @@ service NotifyChannelService {
   // ListChannelPlugins 查询可用的渠道插件：登记在「插件管理」notify 分组下的全部插件（按插件名升序），
   // 新建 type=PLUGIN 的渠道时从中选择。不分页。
   rpc ListChannelPlugins(ListChannelPluginsRequest) returns (ListChannelPluginsResponse) {
+    option (system.v1.perm) = "notify.channel.list_channel_plugins";
     option (google.api.http) = {
       get: "/api/v1/notify/channel-plugin"
     };

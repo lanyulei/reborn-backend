@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
@@ -15,10 +14,10 @@ import (
 )
 
 var (
-	_ biz.MuteReader         = (*muteRepo)(nil)
-	_ biz.MuteWriter         = (*muteRepo)(nil)
-	_ biz.SubscriptionReader = (*subscriptionRepo)(nil)
-	_ biz.SubscriptionWriter = (*subscriptionRepo)(nil)
+	_ biz.MuteRepo         = (*muteRepo)(nil)
+	_ biz.MuteRepo         = (*muteRepo)(nil)
+	_ biz.SubscriptionRepo = (*subscriptionRepo)(nil)
+	_ biz.SubscriptionRepo = (*subscriptionRepo)(nil)
 )
 
 // muteColumns 屏蔽规则查询列序（表别名 m）。smallint[] 读成 int[]，与领域模型的 []int32 对齐。
@@ -34,12 +33,12 @@ func scanMute(scan func(dest ...any) error) (*biz.Mute, error) {
 		&s.TimeType, &s.StartTime, &s.EndTime, &periodic, &s.Enabled, &m.Version, &m.CreateTime, &m.UpdateTime, &m.CreateUser, &m.UpdateUser); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(matchers, &s.Matchers, "mute matchers"); err != nil {
+	if err := dbx.DecodeJSON(matchers, &s.Matchers, "mute matchers"); err != nil {
 		return nil, err
 	}
 	if len(periodic) > 0 {
 		s.Periodic = &mc.Effective{}
-		if err := decodeJSON(periodic, s.Periodic, "mute periodic"); err != nil {
+		if err := dbx.DecodeJSON(periodic, s.Periodic, "mute periodic"); err != nil {
 			return nil, err
 		}
 	}
@@ -53,7 +52,7 @@ type muteRepo struct {
 // NewMuteRepo new a muteRepo.
 func NewMuteRepo(data *basedata.Data) *muteRepo { return &muteRepo{data: data} }
 
-// List implements biz.MuteReader.
+// List implements biz.MuteRepo.
 func (r *muteRepo) List(ctx context.Context, filter biz.MuteFilter, page, pageSize int64) ([]*biz.Mute, int64, error) {
 	var a sqlArgs
 	where := "m.delete_time IS NULL"
@@ -106,19 +105,16 @@ func (r *muteRepo) List(ctx context.Context, filter biz.MuteFilter, page, pageSi
 	return items, total, rows.Err()
 }
 
-// Get implements biz.MuteReader.
+// Get implements biz.MuteRepo.
 func (r *muteRepo) Get(ctx context.Context, id string) (*biz.Mute, error) {
 	m, err := scanMute(r.data.Pool.QueryRow(ctx, "SELECT "+muteColumns+" FROM monitor_mute m WHERE m.id = $1 AND m.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrMuteNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor mute: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrMuteNotFound, "get monitor mute")
 	}
 	return m, nil
 }
 
-// Names implements biz.MuteReader（含已删除的：历史事件仍要展示命中的屏蔽规则）。
+// Names implements biz.MuteRepo（含已删除的：历史事件仍要展示命中的屏蔽规则）。
 func (r *muteRepo) Names(ctx context.Context, ids []string) (map[string]string, error) {
 	if len(ids) == 0 {
 		return map[string]string{}, nil
@@ -155,7 +151,7 @@ func muteArgs(s *biz.MuteSpec) ([]any, error) {
 	}, nil
 }
 
-// Create implements biz.MuteWriter.
+// Create implements biz.MuteRepo.
 func (r *muteRepo) Create(ctx context.Context, m *biz.Mute, actor string) error {
 	args, err := muteArgs(&m.Spec)
 	if err != nil {
@@ -178,7 +174,7 @@ func (r *muteRepo) Create(ctx context.Context, m *biz.Mute, actor string) error 
 	})
 }
 
-// Update implements biz.MuteWriter.
+// Update implements biz.MuteRepo.
 func (r *muteRepo) Update(ctx context.Context, m *biz.Mute, expectVersion int32, actor string) error {
 	args, err := muteArgs(&m.Spec)
 	if err != nil {
@@ -200,7 +196,7 @@ func (r *muteRepo) Update(ctx context.Context, m *biz.Mute, expectVersion int32,
 			return fmt.Errorf("update monitor mute: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
-			return missingOrConflict(ctx, tx, tableMute, m.ID, biz.ErrMuteNotFound)
+			return dbx.MissingOrConflict(ctx, tx, tableMute, m.ID, biz.ErrMuteNotFound, biz.ErrVersionConflict)
 		}
 		return bumpCfg(ctx, tx, mc.CfgMute)
 	})
@@ -215,12 +211,12 @@ func softDelete(ctx context.Context, tx pgx.Tx, table, id string, expectVersion 
 		return fmt.Errorf("delete %s: %w", table, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return missingOrConflict(ctx, tx, table, id, notFound)
+		return dbx.MissingOrConflict(ctx, tx, table, id, notFound, biz.ErrVersionConflict)
 	}
 	return nil
 }
 
-// Delete implements biz.MuteWriter.
+// Delete implements biz.MuteRepo.
 func (r *muteRepo) Delete(ctx context.Context, id string, expectVersion int32, actor string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if err := softDelete(ctx, tx, tableMute, id, expectVersion, actor, biz.ErrMuteNotFound); err != nil {
@@ -243,10 +239,10 @@ func scanSubscription(scan func(dest ...any) error) (*biz.Subscription, error) {
 		&matchers, &receivers, &s.FollowRepeat, &s.Enabled, &sub.Version, &sub.CreateTime, &sub.UpdateTime); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(matchers, &s.Matchers, "subscription matchers"); err != nil {
+	if err := dbx.DecodeJSON(matchers, &s.Matchers, "subscription matchers"); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(receivers, &s.Receivers, "subscription receivers"); err != nil {
+	if err := dbx.DecodeJSON(receivers, &s.Receivers, "subscription receivers"); err != nil {
 		return nil, err
 	}
 	return &sub, nil
@@ -276,7 +272,7 @@ func (r *subscriptionRepo) query(ctx context.Context, what, tail string, args []
 	return items, rows.Err()
 }
 
-// List implements biz.SubscriptionReader.
+// List implements biz.SubscriptionRepo.
 func (r *subscriptionRepo) List(ctx context.Context, filter biz.SubscriptionFilter, page, pageSize int64) ([]*biz.Subscription, int64, error) {
 	var a sqlArgs
 	where := ""
@@ -305,15 +301,12 @@ func (r *subscriptionRepo) List(ctx context.Context, filter biz.SubscriptionFilt
 	return items, total, err
 }
 
-// Get implements biz.SubscriptionReader.
+// Get implements biz.SubscriptionRepo.
 func (r *subscriptionRepo) Get(ctx context.Context, id string) (*biz.Subscription, error) {
 	sub, err := scanSubscription(r.data.Pool.QueryRow(ctx,
 		"SELECT "+subscriptionColumns+" FROM monitor_subscription s WHERE s.id = $1 AND s.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrSubscriptionNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor subscription: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrSubscriptionNotFound, "get monitor subscription")
 	}
 	return sub, nil
 }
@@ -333,7 +326,7 @@ func candidateWhere(c biz.SubscriptionCandidate) (string, []any) {
 		[]any{dbx.TextArray(c.GroupIDs), c.RuleID, c.DatasourceID, c.Severity, c.RepeatOnly}
 }
 
-// ListCandidates implements biz.SubscriptionReader。标签匹配不在 SQL 里做（正则 / in 语义由
+// ListCandidates implements biz.SubscriptionRepo。标签匹配不在 SQL 里做（正则 / in 语义由
 // monitorcontract 的匹配器统一实现）。命中数达到 limit 时再数一次总数——只在可能被截断时才付这次计数。
 func (r *subscriptionRepo) ListCandidates(ctx context.Context, c biz.SubscriptionCandidate, limit int) ([]*biz.Subscription, int, error) {
 	where, args := candidateWhere(c)
@@ -369,7 +362,7 @@ func subscriptionArgs(s *biz.SubscriptionSpec) ([]any, error) {
 	}, nil
 }
 
-// Create implements biz.SubscriptionWriter。订阅只有 core 读，不 bump 配置版本。订阅的分组加共享锁：
+// Create implements biz.SubscriptionRepo。订阅只有 core 读，不 bump 配置版本。订阅的分组加共享锁：
 // 与分组删除（删除前检查是否仍被订阅引用）互斥。
 func (r *subscriptionRepo) Create(ctx context.Context, s *biz.Subscription) error {
 	args, err := subscriptionArgs(&s.Spec)
@@ -391,7 +384,7 @@ func (r *subscriptionRepo) Create(ctx context.Context, s *biz.Subscription) erro
 	})
 }
 
-// Update implements biz.SubscriptionWriter。
+// Update implements biz.SubscriptionRepo。
 func (r *subscriptionRepo) Update(ctx context.Context, s *biz.Subscription, expectVersion int32, actor string) error {
 	args, err := subscriptionArgs(&s.Spec)
 	if err != nil {
@@ -411,13 +404,13 @@ func (r *subscriptionRepo) Update(ctx context.Context, s *biz.Subscription, expe
 			return fmt.Errorf("update monitor subscription: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
-			return missingOrConflict(ctx, tx, tableSubscription, s.ID, biz.ErrSubscriptionNotFound)
+			return dbx.MissingOrConflict(ctx, tx, tableSubscription, s.ID, biz.ErrSubscriptionNotFound, biz.ErrVersionConflict)
 		}
 		return nil
 	})
 }
 
-// Delete implements biz.SubscriptionWriter.
+// Delete implements biz.SubscriptionRepo.
 func (r *subscriptionRepo) Delete(ctx context.Context, id string, expectVersion int32, actor string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		return softDelete(ctx, tx, tableSubscription, id, expectVersion, actor, biz.ErrSubscriptionNotFound)

@@ -12,17 +12,18 @@ import (
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
 
-// jobHosts 把 cmdb 域的数据范围、资源类型与资源查询适配为作业中心的目标主机来源。
-// 只读、单向（job → cmdb）：cmdb 域不感知作业中心，也没有为它新增任何接口。
+// jobHosts 把 cmdb 端口（数据范围、范围内的资源）、资源类型与资源查询适配为作业中心的目标主机来源。
+// 只读、单向（job → cmdb）：cmdb 域不感知作业中心，也没有为它新增任何接口。数据范围不叠加 CMDB 的接口权限：
+// 能否按主机执行作业由作业中心自己的接口授权把关。
 type jobHosts struct {
-	scopes *bizcmdb.ScopeUsecase
+	port   *CIPort
 	models *bizcmdb.ModelUsecase
 	cis    *bizcmdb.CIUsecase
 }
 
 // NewJobHostSource 构造作业中心的目标主机来源。
-func NewJobHostSource(scopes *bizcmdb.ScopeUsecase, models *bizcmdb.ModelUsecase, cis *bizcmdb.CIUsecase) bizjob.HostSource {
-	return jobHosts{scopes: scopes, models: models, cis: cis}
+func NewJobHostSource(port *CIPort, models *bizcmdb.ModelUsecase, cis *bizcmdb.CIUsecase) bizjob.HostSource {
+	return jobHosts{port: port, models: models, cis: cis}
 }
 
 // Check implements bizjob.HostSource.
@@ -34,7 +35,7 @@ func (j jobHosts) Check(ctx context.Context, userID string, target jobcontract.T
 // check 校验目标配置并返回用户的数据范围。判定顺序：先数据范围、再类型与字段——范围外的类型
 // 一律 403，不透露它是否存在。
 func (j jobHosts) check(ctx context.Context, userID string, target jobcontract.Target) (bizcmdb.Scope, error) {
-	scope, err := j.scopes.Resolve(ctx, userID)
+	scope, err := j.port.Scope(ctx, userID)
 	if err != nil {
 		return bizcmdb.Scope{}, err
 	}
@@ -84,11 +85,11 @@ func (j jobHosts) Resolve(ctx context.Context, userID string, target jobcontract
 	return j.resolveFilter(ctx, scope, target, limit)
 }
 
-// resolveIDs 一次取齐指定的资源（CMDB 批量读取，不再逐个 GetByID）；已不存在、不属于该类型、已退役或不在
-// 数据范围内的计入 Skipped。顺序保持用户选择的顺序，个数受 limit 约束（上限 jobcontract.MaxHosts）。
+// resolveIDs 一次取齐指定的资源（端口按数据范围批量读取）；已不存在、不属于该类型、已退役或不在数据范围内的
+// 计入 Skipped。顺序保持用户选择的顺序，个数受 limit 约束（上限 jobcontract.MaxHosts）。
 func (j jobHosts) resolveIDs(ctx context.Context, scope bizcmdb.Scope, target jobcontract.Target, limit int) (bizjob.ResourceSet, error) {
 	set := bizjob.ResourceSet{Items: make([]bizjob.Resource, 0, min(len(target.CIIDs), limit))}
-	found, err := j.cis.GetByIDs(ctx, target.CIIDs)
+	found, err := j.port.Visible(ctx, scope, target.CIIDs)
 	if err != nil {
 		return bizjob.ResourceSet{}, err
 	}
@@ -102,7 +103,7 @@ func (j jobHosts) resolveIDs(ctx context.Context, scope bizcmdb.Scope, target jo
 			break
 		}
 		ci, ok := byID[id]
-		if !ok || ci.ModelCode != target.ModelCode || ci.Status == bizcmdb.CIStatusRetired || !scope.Allows(ci.ModelCode, ci.Env) {
+		if !ok || ci.ModelCode != target.ModelCode || ci.Status == bizcmdb.CIStatusRetired {
 			set.Skipped++
 			continue
 		}
@@ -121,13 +122,11 @@ func (j jobHosts) resolveFilter(ctx context.Context, scope bizcmdb.Scope, target
 	filter.Grants = scope.GrantFilter()
 	set := bizjob.ResourceSet{Items: make([]bizjob.Resource, 0, 64)}
 	// 与 CMDB 资源列表同一口径（service/cmdb scopeGuard.narrowFilter）：环境受限且未指定环境时按可见环境集合过滤。
-	if !scope.Unrestricted && !scope.EnvUnrestricted && filter.Env == "" {
-		for env := range scope.Envs {
-			filter.Envs = append(filter.Envs, env)
-		}
-		if len(filter.Envs) == 0 {
+	if envs, restricted := scopeEnvs(scope); restricted && filter.Env == "" {
+		if len(envs) == 0 {
 			return set, nil
 		}
+		filter.Envs = envs
 	}
 	for {
 		items, _, err := j.cis.List(ctx, filter, 1, paging.MaxPageSize)
@@ -175,7 +174,7 @@ func (j jobHosts) ModelNames(ctx context.Context, userID string, codes []string)
 	if len(codes) == 0 {
 		return out, nil
 	}
-	scope, err := j.scopes.Resolve(ctx, userID)
+	scope, err := j.port.Scope(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

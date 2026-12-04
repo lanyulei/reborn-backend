@@ -3,17 +3,14 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -145,60 +142,36 @@ func (r *subscriptionRepo) GetSubscription(ctx context.Context, id string) (*biz
 		"SELECT "+subscriptionSelectColumns+" FROM notify_subscription WHERE id = $1 AND delete_time IS NULL", id)
 	sub, err := scanSubscription(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrSubscriptionNotFound
-		}
-		return nil, fmt.Errorf("get subscription: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrSubscriptionNotFound, "get subscription")
 	}
 	return sub, nil
 }
 
-// ListSubscriptions implements biz.SubscriptionRepo：按目标用户过滤 + 分页，
-// 两条参数化查询。
+// ListSubscriptions implements biz.SubscriptionRepo：按目标用户过滤 + 分页（dbx.Page）。
 func (r *subscriptionRepo) ListSubscriptions(ctx context.Context, filter biz.SubscriptionFilter, page, pageSize int64) ([]*biz.Subscription, int64, error) {
-	where := []string{"delete_time IS NULL", "user_id = $1"}
-	args := make([]any, 0, 5)
-	args = append(args, filter.UserID)
+	cond := dbx.Where().Alive().And("user_id = ?", filter.UserID)
 	if filter.BizID != "" {
-		args = append(args, filter.BizID)
-		where = append(where, "biz_id = $"+strconv.Itoa(len(args)))
+		cond.And("biz_id = ?", filter.BizID)
 	}
-	if filter.Keyword != "" {
-		args = append(args, dbx.LikeContains(filter.Keyword))
-		where = append(where, "event_pattern ILIKE $"+strconv.Itoa(len(args)))
-	}
+	cond.Keyword([]string{"event_pattern"}, filter.Keyword)
 	if filter.Enabled != nil {
-		args = append(args, *filter.Enabled)
-		where = append(where, "enabled = $"+strconv.Itoa(len(args)))
+		cond.And("enabled = ?", *filter.Enabled)
 	}
-	whereClause := strings.Join(where, " AND ")
-
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM notify_subscription WHERE "+whereClause, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count subscriptions: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-
-	args = append(args, pageSize, (page-1)*pageSize)
-	query := "SELECT " + subscriptionSelectColumns + " FROM notify_subscription WHERE " + whereClause +
-		" ORDER BY create_time DESC, id DESC LIMIT $" + strconv.Itoa(len(args)-1) +
-		" OFFSET $" + strconv.Itoa(len(args))
-	rows, err := r.data.Pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list subscriptions: %w", err)
-	}
-	defer rows.Close()
-
 	subs := make([]*biz.Subscription, 0, pageSize)
-	for rows.Next() {
-		sub, err := scanSubscription(rows.Scan)
-		if err != nil {
-			return nil, 0, fmt.Errorf("scan subscription: %w", err)
-		}
-		subs = append(subs, sub)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "subscriptions", Select: subscriptionSelectColumns, From: "notify_subscription", Where: cond,
+		Sort: dbx.NewestFirst, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			item, err := scanSubscription(rows.Scan)
+			if err != nil {
+				return err
+			}
+			subs = append(subs, item)
+			return nil
+		},
+	})
+	if err != nil || total == 0 {
+		return nil, 0, err
 	}
-	return subs, total, rows.Err()
+	return subs, total, nil
 }

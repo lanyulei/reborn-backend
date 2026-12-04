@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/data/channel"
 
@@ -98,7 +99,7 @@ func TestIntegration_NatsEndToEnd(t *testing.T) {
 	hook := newHookServer(t)
 	seedConfig(t, d, hook.URL+"/hook")
 	ctx := context.Background()
-	p := newNatsPipeline(t, d, nb, channel.NewWebhookSender().WithInsecure())
+	p := newNatsPipeline(t, d, nb, channel.NewWebhookSender(netguard.Strict()).WithInsecure())
 
 	const ev = "018f3e1a-2201-7000-8000-000000000001"
 	seedEvent(t, d, ev, "monitor.alert.firing", 2, "", nil)
@@ -158,7 +159,7 @@ func TestIntegration_NatsRetryAndCrashRecovery(t *testing.T) {
 	hook := newHookServer(t)
 	seedConfig(t, d, hook.URL+"/hook")
 	ctx := context.Background()
-	p := newNatsPipeline(t, d, nb, channel.NewWebhookSender().WithInsecure())
+	p := newNatsPipeline(t, d, nb, channel.NewWebhookSender(netguard.Strict()).WithInsecure())
 
 	// 可重试失败：503 → status 4 + Nak(退避)；退避表最小 30s，这里把 next_retry_time 拨回并
 	// 让消息立即重投（AckWait 2s 内 Nak 的延迟由 PG 的到期时间决定，提前到达会被 settleMissed 延后）。

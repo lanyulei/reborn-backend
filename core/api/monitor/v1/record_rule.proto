@@ -16,16 +16,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorRecordRuleService {
   // ListRecordRules 分页查询记录规则（只返回当前用户数据范围内的），带最近一次执行的状态。
   rpc ListRecordRules(ListRecordRulesRequest) returns (ListRecordRulesResponse) {
+    option (system.v1.perm) = "monitor.record_rule.list_record_rules";
     option (google.api.http) = {get: "/api/v1/monitor/record-rule"};
     option (system.v1.title) = "查询记录规则";
   }
   // GetRecordRule 查询记录规则详情。
   rpc GetRecordRule(GetRecordRuleRequest) returns (GetRecordRuleResponse) {
+    option (system.v1.perm) = "monitor.record_rule.get_record_rule";
     option (google.api.http) = {get: "/api/v1/monitor/record-rule/{id}"};
     option (system.v1.title) = "查询记录规则详情";
   }
   // CreateRecordRule 新建记录规则；同一分组、同一数据源下指标名重复返回 409 MONITOR_RECORD_RULE_NAME_EXISTS。
   rpc CreateRecordRule(CreateRecordRuleRequest) returns (CreateRecordRuleResponse) {
+    option (system.v1.perm) = "monitor.record_rule.create_record_rule";
     option (google.api.http) = {
       post: "/api/v1/monitor/record-rule"
       body: "*"
@@ -34,6 +37,7 @@ service MonitorRecordRuleService {
   }
   // UpdateRecordRule 编辑记录规则（整体替换）。version 不一致返回 409 MONITOR_VERSION_CONFLICT。
   rpc UpdateRecordRule(UpdateRecordRuleRequest) returns (UpdateRecordRuleResponse) {
+    option (system.v1.perm) = "monitor.record_rule.update_record_rule";
     option (google.api.http) = {
       put: "/api/v1/monitor/record-rule/{id}"
       body: "*"
@@ -42,11 +46,13 @@ service MonitorRecordRuleService {
   }
   // DeleteRecordRule 删除记录规则；已写回的指标数据不受影响。
   rpc DeleteRecordRule(DeleteRecordRuleRequest) returns (DeleteRecordRuleResponse) {
+    option (system.v1.perm) = "monitor.record_rule.delete_record_rule";
     option (google.api.http) = {delete: "/api/v1/monitor/record-rule/{id}"};
     option (system.v1.title) = "删除记录规则";
   }
   // ToggleRecordRule 启用或停用记录规则。
   rpc ToggleRecordRule(ToggleRecordRuleRequest) returns (ToggleRecordRuleResponse) {
+    option (system.v1.perm) = "monitor.record_rule.toggle_record_rule";
     option (google.api.http) = {
       post: "/api/v1/monitor/record-rule/{id}:toggle"
       body: "*"
@@ -56,6 +62,7 @@ service MonitorRecordRuleService {
   // ValidateRecordRule 校验记录规则（不保存）：逐项返回问题——表达式语法、指标名、附加标签、数据源是否
   // 存在并已启用、是否配置了 Remote Write 地址、是否与已有记录规则重名。
   rpc ValidateRecordRule(ValidateRecordRuleRequest) returns (ValidateRecordRuleResponse) {
+    option (system.v1.perm) = "monitor.record_rule.validate_record_rule";
     option (google.api.http) = {
       post: "/api/v1/monitor/record-rule:validate"
       body: "*"

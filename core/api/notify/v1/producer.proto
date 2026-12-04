@@ -18,6 +18,8 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/notify/v1;v1";
 service NotifyProducerService {
   // CreateProducer 创建生产者并签发 token；token 明文仅本次响应返回一次。
   rpc CreateProducer(CreateProducerRequest) returns (CreateProducerResponse) {
+    option (system.v1.perm) = "notify.producer.create_producer";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/notify/producer"
       body: "*"
@@ -27,6 +29,7 @@ service NotifyProducerService {
   // UpdateProducer 更新生产者：spec 整组替换（不传 expire_time 即清除），
   // enabled 独立启停，至少传其一。
   rpc UpdateProducer(UpdateProducerRequest) returns (UpdateProducerResponse) {
+    option (system.v1.perm) = "notify.producer.update_producer";
     option (google.api.http) = {
       put: "/api/v1/notify/producer/{id}"
       body: "*"
@@ -36,6 +39,8 @@ service NotifyProducerService {
   // RotateProducerToken 轮换 token：旧 token 立即失效（≤10s 生效），
   // 新 token 明文仅本次响应返回一次。
   rpc RotateProducerToken(RotateProducerTokenRequest) returns (RotateProducerTokenResponse) {
+    option (system.v1.perm) = "notify.producer.rotate_producer_token";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/notify/producer/{id}/token:rotate"
       body: "*"
@@ -44,6 +49,7 @@ service NotifyProducerService {
   }
   // DeleteProducer 删除生产者（软删，token 随之作废；名称可复用）。
   rpc DeleteProducer(DeleteProducerRequest) returns (DeleteProducerResponse) {
+    option (system.v1.perm) = "notify.producer.delete_producer";
     option (google.api.http) = {
       delete: "/api/v1/notify/producer/{id}"
     };
@@ -51,6 +57,7 @@ service NotifyProducerService {
   }
   // GetProducer 查询生产者详情（不含 token 与哈希）。
   rpc GetProducer(GetProducerRequest) returns (GetProducerResponse) {
+    option (system.v1.perm) = "notify.producer.get_producer";
     option (google.api.http) = {
       get: "/api/v1/notify/producer/{id}"
     };
@@ -58,6 +65,7 @@ service NotifyProducerService {
   }
   // ListProducers 分页查询生产者，page_size 上限 100。
   rpc ListProducers(ListProducersRequest) returns (ListProducersResponse) {
+    option (system.v1.perm) = "notify.producer.list_producers";
     option (google.api.http) = {
       get: "/api/v1/notify/producer"
     };

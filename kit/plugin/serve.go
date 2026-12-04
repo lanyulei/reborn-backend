@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/plugin/internal/protocol"
 )
 
 // Handler 一个插件的处理函数：method 是方法名，req 是调用方给的原始字节（编码由双方约定，通常是 JSON）。
@@ -26,12 +28,8 @@ type Handler func(ctx context.Context, method string, req []byte) ([]byte, error
 // ErrNotLaunchedByHost 可执行文件不是由宿主拉起的（被手工执行了）。
 var ErrNotLaunchedByHost = errors.New("plugin: this binary is a plugin and must be launched by its host")
 
-const (
-	// shutdownGrace 收到停止信号后等待在途请求结束的时长。
-	shutdownGrace = 5 * time.Second
-	// defaultMaxMessage 请求 / 响应体的缺省上限。
-	defaultMaxMessage = 4 << 20
-)
+// shutdownGrace 收到停止信号后等待在途请求结束的时长。
+const shutdownGrace = 5 * time.Second
 
 // ServeOption Serve 的可选项。
 type ServeOption func(*serveOptions)
@@ -61,8 +59,8 @@ func Serve(plugins map[string]Handler, opts ...ServeOption) error {
 		if err != nil {
 			return fmt.Errorf("plugin: encode meta: %w", err)
 		}
-		if len(raw) > maxMetaBytes {
-			return fmt.Errorf("plugin: meta is larger than %d bytes", maxMetaBytes)
+		if len(raw) > protocol.MaxMetaBytes {
+			return fmt.Errorf("plugin: meta is larger than %d bytes", protocol.MaxMetaBytes)
 		}
 		meta = raw
 	}
@@ -78,10 +76,10 @@ func Serve(plugins map[string]Handler, opts ...ServeOption) error {
 		_, err := os.Stdout.Write(out.Bytes())
 		return err
 	}
-	if os.Getenv(envMagic) != magicValue {
+	if os.Getenv(protocol.EnvMagic) != protocol.MagicValue {
 		return ErrNotLaunchedByHost
 	}
-	if v := os.Getenv(envProtocol); v != strconv.Itoa(ProtocolVersion) {
+	if v := os.Getenv(protocol.EnvProtocol); v != strconv.Itoa(ProtocolVersion) {
 		return fmt.Errorf("plugin: host protocol %q, this plugin speaks %d", v, ProtocolVersion)
 	}
 	if len(plugins) == 0 {
@@ -89,18 +87,18 @@ func Serve(plugins map[string]Handler, opts ...ServeOption) error {
 	}
 	names := make([]string, 0, len(plugins))
 	for name, h := range plugins {
-		if !namePattern.MatchString(name) || h == nil {
+		if !protocol.NamePattern.MatchString(name) || h == nil {
 			return fmt.Errorf("plugin: invalid plugin %q", name)
 		}
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	maxReq := int64(defaultMaxMessage)
-	if n, err := strconv.ParseInt(os.Getenv(envMaxRequest), 10, 64); err == nil && n > 0 {
+	maxReq := int64(protocol.DefaultMaxMessage)
+	if n, err := strconv.ParseInt(os.Getenv(protocol.EnvMaxRequest), 10, 64); err == nil && n > 0 {
 		maxReq = n
 	}
 
-	lf := os.NewFile(listenerFD, "plugin-listener")
+	lf := os.NewFile(protocol.ListenerFD, "plugin-listener")
 	ln, err := net.FileListener(lf)
 	_ = lf.Close()
 	if err != nil {
@@ -113,7 +111,7 @@ func Serve(plugins map[string]Handler, opts ...ServeOption) error {
 	}
 
 	// 握手：标准输出的第一行。之后的标准输出与标准错误都只是日志。
-	line, err := json.Marshal(handshake{Protocol: ProtocolVersion, Plugins: names, Meta: meta})
+	line, err := json.Marshal(protocol.Handshake{Protocol: ProtocolVersion, Plugins: names, Meta: meta})
 	if err != nil {
 		return err
 	}
@@ -157,7 +155,7 @@ type server struct {
 
 // ServeHTTP implements http.Handler.
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rest, ok := strings.CutPrefix(r.URL.Path, callPath)
+	rest, ok := strings.CutPrefix(r.URL.Path, protocol.CallPath)
 	name, method, ok2 := strings.Cut(rest, "/")
 	h := s.plugins[name]
 	if !ok || !ok2 || h == nil || r.Method != http.MethodPost {
@@ -194,7 +192,7 @@ func invoke(ctx context.Context, h Handler, method string, req []byte) (resp []b
 }
 
 func writeError(w http.ResponseWriter, status int, e *Error) {
-	w.Header().Set(headerError, "1")
+	w.Header().Set(protocol.HeaderError, "1")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(e)

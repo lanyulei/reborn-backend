@@ -1035,13 +1035,13 @@ const file_incident_v1_proposal_proto_rawDesc = "" +
 	"proposalId\"3\n" +
 	"\x17ResetAutoApproveRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x1a\n" +
-	"\x18ResetAutoApproveResponse2\xe4\x06\n" +
-	"\x17IncidentProposalService\x12\x9a\x01\n" +
-	"\rListProposals\x12!.incident.v1.ListProposalsRequest\x1a\".incident.v1.ListProposalsResponse\"B\xc2\xf3\x18\x18查询故障动作建议\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/incident/{id}/proposal\x12\x9a\x01\n" +
-	"\x0eCreateProposal\x12\".incident.v1.CreateProposalRequest\x1a\x1d.incident.v1.ProposalResponse\"E\xc2\xf3\x18\x18提出故障动作建议\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/incident/{id}/proposal\x12\xaf\x01\n" +
-	"\x0eDecideProposal\x12\".incident.v1.DecideProposalRequest\x1a\x1d.incident.v1.ProposalResponse\"Z\xc2\xf3\x18\x18审批故障动作建议\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/incident/{id}/proposal/{proposal_id}:decide\x12\xaf\x01\n" +
-	"\x0eCancelProposal\x12\".incident.v1.CancelProposalRequest\x1a\x1d.incident.v1.ProposalResponse\"Z\xc2\xf3\x18\x18撤回故障动作建议\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/incident/{id}/proposal/{proposal_id}:cancel\x12\xaa\x01\n" +
-	"\x10ResetAutoApprove\x12$.incident.v1.ResetAutoApproveRequest\x1a%.incident.v1.ResetAutoApproveResponse\"I\xc2\xf3\x18\x18恢复故障自动批准\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/incident/{id}:auto-approveB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
+	"\x18ResetAutoApproveResponse2\x9f\b\n" +
+	"\x17IncidentProposalService\x12\xbe\x01\n" +
+	"\rListProposals\x12!.incident.v1.ListProposalsRequest\x1a\".incident.v1.ListProposalsResponse\"f\xc2\xf3\x18\x18查询故障动作建议\xca\xf3\x18 incident.proposal.list_proposals\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/incident/{id}/proposal\x12\xbf\x01\n" +
+	"\x0eCreateProposal\x12\".incident.v1.CreateProposalRequest\x1a\x1d.incident.v1.ProposalResponse\"j\xc2\xf3\x18\x18提出故障动作建议\xca\xf3\x18!incident.proposal.create_proposal\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/incident/{id}/proposal\x12\xd4\x01\n" +
+	"\x0eDecideProposal\x12\".incident.v1.DecideProposalRequest\x1a\x1d.incident.v1.ProposalResponse\"\x7f\xc2\xf3\x18\x18审批故障动作建议\xca\xf3\x18!incident.proposal.decide_proposal\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/incident/{id}/proposal/{proposal_id}:decide\x12\xd4\x01\n" +
+	"\x0eCancelProposal\x12\".incident.v1.CancelProposalRequest\x1a\x1d.incident.v1.ProposalResponse\"\x7f\xc2\xf3\x18\x18撤回故障动作建议\xca\xf3\x18!incident.proposal.cancel_proposal\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/incident/{id}/proposal/{proposal_id}:cancel\x12\xd2\x01\n" +
+	"\x10ResetAutoApprove\x12$.incident.v1.ResetAutoApproveRequest\x1a%.incident.v1.ResetAutoApproveResponse\"q\xc2\xf3\x18\x18恢复故障自动批准\xca\xf3\x18$incident.proposal.reset_auto_approve\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/incident/{id}:auto-approveB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
 
 var (
 	file_incident_v1_proposal_proto_rawDescOnce sync.Once

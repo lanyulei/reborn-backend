@@ -1,11 +1,11 @@
 // Package data 故障管理域仓储实现（pgx + PostgreSQL，手写参数化 SQL）。本域所有表（incident_*）只有 core 读写；
-// 写路径一律在 biz 用例的事务（txrun）内执行，仓储把句柄经 basedata.PgxTx 还原为 pgx.Tx。
+// 写路径一律在 biz 用例的事务（txrun）内执行，仓储直接用句柄的窄视图（Exec / QueryRow）；只有要读回多行结果集的
+// 方法经 basedata.PgxTx 还原为 pgx.Tx 并在调用处注明。
 package data
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -15,8 +15,6 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 
 	"github.com/google/wire"
-	"github.com/jackc/pgerrcode"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ProviderSet is 故障管理域 data providers。
@@ -61,17 +59,6 @@ func (a *sqlArgs) add(v any) string {
 	return fmt.Sprintf("$%d", len(a.args))
 }
 
-// decodeJSON 解码 jsonb 列（空值跳过）。
-func decodeJSON(raw []byte, dst any, what string) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	if err := json.Unmarshal(raw, dst); err != nil {
-		return fmt.Errorf("decode %s: %w", what, err)
-	}
-	return nil
-}
-
 // encodeJSON 编码 jsonb 列。
 func encodeJSON(v any, what string) ([]byte, error) {
 	raw, err := json.Marshal(v)
@@ -79,14 +66,6 @@ func encodeJSON(v any, what string) ([]byte, error) {
 		return nil, fmt.Errorf("encode %s: %w", what, err)
 	}
 	return raw, nil
-}
-
-// isUniqueViolation 报告是否唯一约束冲突（constraint 为空不区分约束）。
-// dup: 与 data/monitor 等域各有一份相同的实现（各域 data 包不能互相 import）。
-func isUniqueViolation(err error, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation &&
-		(constraint == "" || pgErr.ConstraintName == constraint)
 }
 
 // textArray nil 切片落空数组（pgx 会把 nil 编码为 NULL）。

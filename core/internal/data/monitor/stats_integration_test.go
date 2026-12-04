@@ -357,7 +357,7 @@ func TestAlertViewRepo_ConcurrentCap(t *testing.T) {
 func TestShiftCountRepo(t *testing.T) {
 	e := newStatsEnv(t)
 	ctx := context.Background()
-	repo := NewShiftCountRepo(e.d)
+	repo := NewNotifyLogRepo(e.d)
 	g := e.group("", "主机")
 	base := time.Now().Add(-48 * time.Hour).Truncate(time.Hour)
 	a1 := e.alert(alertRow{ruleID: newID(t), ruleName: "r", groupID: g.ID})
@@ -418,7 +418,7 @@ func TestStatsAsCoreLoginRole(t *testing.T) {
 	if err := d.Pool.QueryRow(ctx, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user").Scan(&super); err != nil || super {
 		t.Fatalf("login role must not be a superuser (super=%v, err=%v)", super, err)
 	}
-	st, eng, views, shifts := NewStatsRepo(d), NewEngineRepo(d), NewAlertViewRepo(d), NewShiftCountRepo(d)
+	st, eng, views, shifts := NewStatsRepo(d), NewEngineRepo(d), NewAlertViewRepo(d), NewNotifyLogRepo(d)
 	r := biz.StatsRange{Groups: biz.GroupFilter{IDs: []string{g.ID}}, Start: time.Now().Add(-time.Hour), End: time.Now().Add(time.Hour)}
 	steps := map[string]func() error{
 		"overview":   func() error { _, err := st.Overview(ctx, r.Groups, r.Start, r.End); return err },

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 
@@ -146,10 +148,7 @@ func (r *configRepo) FindClientByToken(ctx context.Context, tokenHash []byte, to
 	}
 	c, err := pgx.CollectExactlyOneRow(rows, scanClient)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrClientUnauthorized
-		}
-		return nil, fmt.Errorf("scan workflow client: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrClientUnauthorized, "scan workflow client")
 	}
 	if c.LastUsedTime.IsZero() || time.Since(c.LastUsedTime) > touch {
 		if _, err := r.data.Pool.Exec(ctx,

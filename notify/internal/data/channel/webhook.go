@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/netguard"
-	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/pkg/webhooksig"
 )
@@ -55,15 +54,12 @@ type WebhookSender struct {
 	dialer *netguard.Dialer
 }
 
-// NewWebhookSender new a WebhookSender（连接复用、禁跳转、安全拨号）。
-func NewWebhookSender() *WebhookSender {
-	s := &WebhookSender{dialer: netguard.NewDialer(3 * time.Second)}
+// NewWebhookSender new a WebhookSender（连接复用、禁跳转、按 policy 安全拨号）。
+func NewWebhookSender(policy netguard.Policy) *WebhookSender {
+	s := &WebhookSender{dialer: netguard.NewDialer(policy, 3*time.Second)}
 	s.client = &http.Client{
-		Transport: &http.Transport{
-			MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second,
-			// 先解析再逐地址校验拨号（kit/netguard，与流程回调共用一份规则）。
-			DialContext: s.dialer.DialContext,
-		},
+		// 先解析再逐地址按策略校验拨号（kit/netguard，与流程回调共用一份规则）。
+		Transport:     s.dialer.Transport(&http.Transport{MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second}),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return s
@@ -89,7 +85,7 @@ func (s *WebhookSender) Send(ctx context.Context, ch *biz.Channel, msg biz.Rende
 	if !strings.HasPrefix(cfg.URL, "https://") && !s.dialer.AllowInsecure {
 		return biz.SendResult{Retryable: false}, errors.New("webhook url must be https")
 	}
-	if u, err := url.Parse(cfg.URL); err != nil || (!s.dialer.AllowInsecure && notifycontract.UnsafeWebhookHost(u.Hostname())) {
+	if u, err := url.Parse(cfg.URL); err != nil || (!s.dialer.AllowInsecure && s.dialer.Policy.UnsafeHost(u.Hostname())) {
 		host := "unparseable url" // 只报主机：路径/查询串可能带密钥
 		if err == nil {
 			host = u.Host

@@ -1683,18 +1683,17 @@ const file_k8s_v1_change_proto_rawDesc = "" +
 	"\x19RequestPermissionResponse\x12\x1b\n" +
 	"\tchange_id\x18\x01 \x01(\tR\bchangeId\x12\x1b\n" +
 	"\tticket_id\x18\x02 \x01(\tR\bticketId\x12#\n" +
-	"\rticket_number\x18\x03 \x01(\tR\fticketNumber2\xfa\n" +
-	"\n" +
-	"\x10K8sChangeService\x12u\n" +
-	"\vListChanges\x12\x1a.k8s.v1.ListChangesRequest\x1a\x1b.k8s.v1.ListChangesResponse\"-\xc2\xf3\x18\x0f查询变更单\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/k8s/change\x12t\n" +
-	"\tGetChange\x12\x18.k8s.v1.GetChangeRequest\x1a\x19.k8s.v1.GetChangeResponse\"2\xc2\xf3\x18\x0f查看变更单\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/k8s/change/{id}\x12\x87\x01\n" +
-	"\fCancelChange\x12\x1b.k8s.v1.CancelChangeRequest\x1a\x1c.k8s.v1.CancelChangeResponse\"<\xc2\xf3\x18\x0f撤回变更单\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/k8s/change/{id}:cancel\x12\xa6\x01\n" +
-	"\x11CheckChangeBypass\x12 .k8s.v1.CheckChangeBypassRequest\x1a!.k8s.v1.CheckChangeBypassResponse\"L\xc2\xf3\x18'免审批执行变更（紧急变更）\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/k8s/change-bypass\x12\x98\x01\n" +
-	"\x11GetChangeSettings\x12 .k8s.v1.GetChangeSettingsRequest\x1a!.k8s.v1.GetChangeSettingsResponse\">\xc2\xf3\x18\x18查看变更审批设置\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/k8s/change-setting\x12\xa4\x01\n" +
-	"\x14UpdateChangeSettings\x12#.k8s.v1.UpdateChangeSettingsRequest\x1a$.k8s.v1.UpdateChangeSettingsResponse\"A\xc2\xf3\x18\x18配置变更审批设置\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/k8s/change-setting\x12\xa5\x01\n" +
-	"\x13ListRequestClusters\x12\".k8s.v1.ListRequestClustersRequest\x1a#.k8s.v1.ListRequestClustersResponse\"E\xc2\xf3\x18\x1e查询可申请权限的集群\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/k8s/request-cluster\x12\xaa\x01\n" +
-	"\x10RequestNamespace\x12\x1f.k8s.v1.RequestNamespaceRequest\x1a .k8s.v1.RequestNamespaceResponse\"S\xc2\xf3\x18\x12申请命名空间\x82\xd3\xe4\x93\x027:\x01*\"2/api/v1/k8s/cluster/{cluster_id}/namespace-request\x12\xae\x01\n" +
-	"\x11RequestPermission\x12 .k8s.v1.RequestPermissionRequest\x1a!.k8s.v1.RequestPermissionResponse\"T\xc2\xf3\x18\x12申请集群权限\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/k8s/cluster/{cluster_id}/permission-requestB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
+	"\rticket_number\x18\x03 \x01(\tR\fticketNumber2\x9a\r\n" +
+	"\x10K8sChangeService\x12\x90\x01\n" +
+	"\vListChanges\x12\x1a.k8s.v1.ListChangesRequest\x1a\x1b.k8s.v1.ListChangesResponse\"H\xc2\xf3\x18\x0f查询变更单\xca\xf3\x18\x17k8s.change.list_changes\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/k8s/change\x12\x8d\x01\n" +
+	"\tGetChange\x12\x18.k8s.v1.GetChangeRequest\x1a\x19.k8s.v1.GetChangeResponse\"K\xc2\xf3\x18\x0f查看变更单\xca\xf3\x18\x15k8s.change.get_change\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/k8s/change/{id}\x12\xa3\x01\n" +
+	"\fCancelChange\x12\x1b.k8s.v1.CancelChangeRequest\x1a\x1c.k8s.v1.CancelChangeResponse\"X\xc2\xf3\x18\x0f撤回变更单\xca\xf3\x18\x18k8s.change.cancel_change\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/k8s/change/{id}:cancel\x12\xc8\x01\n" +
+	"\x11CheckChangeBypass\x12 .k8s.v1.CheckChangeBypassRequest\x1a!.k8s.v1.CheckChangeBypassResponse\"n\xc2\xf3\x18'免审批执行变更（紧急变更）\xca\xf3\x18\x1ek8s.change.check_change_bypass\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/k8s/change-bypass\x12\xba\x01\n" +
+	"\x11GetChangeSettings\x12 .k8s.v1.GetChangeSettingsRequest\x1a!.k8s.v1.GetChangeSettingsResponse\"`\xc2\xf3\x18\x18查看变更审批设置\xca\xf3\x18\x1ek8s.change.get_change_settings\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/k8s/change-setting\x12\xc9\x01\n" +
+	"\x14UpdateChangeSettings\x12#.k8s.v1.UpdateChangeSettingsRequest\x1a$.k8s.v1.UpdateChangeSettingsResponse\"f\xc2\xf3\x18\x18配置变更审批设置\xca\xf3\x18!k8s.change.update_change_settings\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/k8s/change-setting\x12\xc9\x01\n" +
+	"\x13ListRequestClusters\x12\".k8s.v1.ListRequestClustersRequest\x1a#.k8s.v1.ListRequestClustersResponse\"i\xc2\xf3\x18\x1e查询可申请权限的集群\xca\xf3\x18 k8s.change.list_request_clusters\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/k8s/request-cluster\x12\xca\x01\n" +
+	"\x10RequestNamespace\x12\x1f.k8s.v1.RequestNamespaceRequest\x1a .k8s.v1.RequestNamespaceResponse\"s\xc2\xf3\x18\x12申请命名空间\xca\xf3\x18\x1ck8s.change.request_namespace\x82\xd3\xe4\x93\x027:\x01*\"2/api/v1/k8s/cluster/{cluster_id}/namespace-request\x12\xcf\x01\n" +
+	"\x11RequestPermission\x12 .k8s.v1.RequestPermissionRequest\x1a!.k8s.v1.RequestPermissionResponse\"u\xc2\xf3\x18\x12申请集群权限\xca\xf3\x18\x1dk8s.change.request_permission\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/k8s/cluster/{cluster_id}/permission-requestB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
 
 var (
 	file_k8s_v1_change_proto_rawDescOnce sync.Once

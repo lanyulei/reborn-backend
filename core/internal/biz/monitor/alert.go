@@ -44,24 +44,16 @@ func SeverityLabel(severity int32) string {
 type AlertUsecase struct {
 	perms  Permissions
 	scopes *ScopeUsecase
-	alerts AlertReader
-	stats  AlertStats
-	logs   NotifyLogReader
-	rules  RuleLookup
-	mutes  MuteReader
+	alerts AlertRepo
+	logs   NotifyLogRepo
+	rules  RuleRepo
+	mutes  MuteRepo
 	dir    Directory
 	now    func() time.Time
 	// decorator 第二、三期的展示名（认领人、抑制规则、资源、工单编号等）；未接上时不补。
 	decorator AlertViewDecorator
 	// detail 事件详情的时间线 / 资源卡片 / 工单卡片；未接上时 GetDetail 不带这些内容。
 	detail *AlertDetailUsecase
-}
-
-// WithP2 接上第二、三期的协作者：List / Get 返回的事件带上认领人、资源、工单编号等展示名，GetDetail
-// 带上时间线、资源卡片、影响面与工单卡片。
-func (uc *AlertUsecase) WithP2(decorator AlertViewDecorator, detail *AlertDetailUsecase) *AlertUsecase {
-	uc.decorator, uc.detail = decorator, detail
-	return uc
 }
 
 // decorate 补齐第二、三期的展示名（未接上补齐器时原样返回）。
@@ -75,23 +67,25 @@ func (uc *AlertUsecase) decorate(ctx context.Context, views []*AlertView) error 
 // AlertDeps 告警查询用例的依赖。
 type AlertDeps struct {
 	Scopes *ScopeUsecase
-	Alerts AlertReader
-	Stats  AlertStats
-	Logs   NotifyLogReader
-	Rules  RuleLookup
-	Mutes  MuteReader
+	Alerts AlertRepo
+	Logs   NotifyLogRepo
+	Rules  RuleRepo
+	Mutes  MuteRepo
 	Dir    Directory
 	Perms  Permissions
 	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
+	// Decorator 补齐 List / Get 返回的事件里认领人、资源、工单编号等展示名；nil 时不补。
 	Decorator AlertViewDecorator
-	Detail    *AlertDetailUsecase
+	// Detail 事件详情的时间线 / 资源卡片 / 影响面 / 工单卡片；nil 时 GetDetail 不带这些内容。
+	Detail *AlertDetailUsecase
 }
 
 // NewAlertUsecase new an AlertUsecase.
 func NewAlertUsecase(d AlertDeps) *AlertUsecase {
-	return (&AlertUsecase{
-		scopes: d.Scopes, alerts: d.Alerts, stats: d.Stats, logs: d.Logs, rules: d.Rules, mutes: d.Mutes, dir: d.Dir, perms: d.Perms, now: time.Now,
-	}).WithP2(d.Decorator, d.Detail)
+	return &AlertUsecase{
+		scopes: d.Scopes, alerts: d.Alerts, logs: d.Logs, rules: d.Rules, mutes: d.Mutes, dir: d.Dir, perms: d.Perms, now: time.Now,
+		decorator: d.Decorator, detail: d.Detail,
+	}
 }
 
 // AlertListQuery 告警列表查询入参。
@@ -180,7 +174,7 @@ func (uc *AlertUsecase) views(ctx context.Context, scope Scope, alerts []*Alert)
 }
 
 // alertViews 供告警、屏蔽预览、订阅预览共用。
-func alertViews(ctx context.Context, scope Scope, rules RuleLookup, mutes MuteReader, now time.Time, alerts []*Alert) ([]*AlertView, error) {
+func alertViews(ctx context.Context, scope Scope, rules RuleRepo, mutes MuteRepo, now time.Time, alerts []*Alert) ([]*AlertView, error) {
 	var ruleIDs, muteIDs []string
 	for _, a := range alerts {
 		ruleIDs = append(ruleIDs, a.RuleID)
@@ -380,7 +374,7 @@ func (uc *AlertUsecase) Aggregate(ctx context.Context, userID string, q Aggregat
 	if filter.Groups = scope.Filter(q.GroupID); filter.Groups.Empty() {
 		return []*AlertAggregate{}, 0, nil
 	}
-	items, total, err := uc.stats.Aggregate(ctx, by, filter, maxAggregates)
+	items, total, err := uc.alerts.Aggregate(ctx, by, filter, maxAggregates)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -9,7 +9,7 @@ import (
 func newAlertsResolvedUsecase(inc *Incident, firing int, rule *Rule) (*IncidentUsecase, *mapWriter, *recordingEvents) {
 	writer := &mapWriter{byID: map[string]*Incident{inc.ID: inc}}
 	events := &recordingEvents{}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Events: events, Dir: fakeDirectory{},
 		Proposals: &fakeProposals{}, Actions: &claimActions{},
 		Links:  &stubLinks{links: []*AlertLink{{IncidentID: inc.ID, AlertID: "a1"}}},
@@ -17,7 +17,7 @@ func newAlertsResolvedUsecase(inc *Incident, firing int, rule *Rule) (*IncidentU
 		Rules:  stubRules{rule: rule},
 		Notify: &fakeNotify{}, Webhooks: fakeWebhookRepo{}, Logger: testLogger(),
 	}
-	return NewIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{})), writer, events
+	return testIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{})), writer, events
 }
 
 func eventTypes(events []*Event) []string {
@@ -160,7 +160,7 @@ func TestOnAlertsResolvedTreatsMutedFiringAlertsAsUnresolved(t *testing.T) {
 	inc := &Incident{ID: "i1", Status: StatusResponding, Severity: SeverityS3, RuleID: "r1"}
 	rule := &Rule{ID: "r1", Spec: RuleSpec{Action: RuleAction{AutoResolve: AutoResolveResolve}}}
 	uc, writer, events := newAlertsResolvedUsecase(inc, 0, rule)
-	alerts, _ := uc.d.Alerts.(*stubAlerts)
+	alerts, _ := uc.x.Alerts.(*stubAlerts)
 	alerts.mutedFiring = 1
 
 	if err := uc.onAlertsResolved(context.Background(), "i1", DefaultSettings()); err != nil {

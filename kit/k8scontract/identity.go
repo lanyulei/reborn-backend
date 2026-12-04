@@ -39,10 +39,12 @@ type Identity struct {
 
 // 身份校验错误。
 var (
-	ErrIdentityMissing = errors.New("identity header missing")
-	ErrIdentityInvalid = errors.New("identity signature invalid")
-	ErrIdentityExpired = errors.New("identity expired")
-	ErrInternalKey     = errors.New("internal key must be at least 32 bytes")
+	ErrIdentityMissing      = errors.New("identity header missing")
+	ErrIdentityInvalid      = errors.New("identity signature invalid")
+	ErrIdentityExpired      = errors.New("identity expired")
+	ErrIdentityReplayed     = errors.New("identity signature replayed")
+	ErrIdentityBodyTooLarge = errors.New("request body too large to verify identity")
+	ErrInternalKey          = errors.New("internal key must be at least 32 bytes")
 )
 
 // Issued implements planeid.Payload.
@@ -56,18 +58,28 @@ func (id Identity) Validate() error {
 	return nil
 }
 
-// SignIdentity 把身份写入请求头并签名（签名与校验的实现在 kit/planeid，各数据面共用）。
-func SignIdentity(h http.Header, key []byte, id Identity) error {
-	if err := planeid.Sign(h, key, id); err != nil {
+// SignIdentity 把身份写入请求头并签名（签名与校验的实现在 kit/planeid，各数据面共用）：签名绑定请求方法、
+// 请求 URI（路径 + 查询串）与请求体摘要（planeid.NoBody = 不绑定请求体，只用于不缓冲的反向代理与 WebSocket）。
+func SignIdentity(h http.Header, signer *planeid.Signer, id Identity, method, requestURI string, body planeid.BodyHash) error {
+	if err := signer.Sign(h, id, method, requestURI, body); err != nil {
 		return translate(err)
 	}
 	return nil
 }
 
-// VerifyIdentity 校验请求头里的身份：签名正确、结构合法、在时效内。任何失败都应以同一个 401 应答，细节只进日志。
-func VerifyIdentity(h http.Header, key []byte, now time.Time) (Identity, error) {
+// SignRequest 给已构造好的请求签名：body 是将要发送的请求体（nil = 不绑定请求体）。
+func SignRequest(req *http.Request, signer *planeid.Signer, id Identity, body []byte) error {
+	if err := signer.SignRequest(req, id, body); err != nil {
+		return translate(err)
+	}
+	return nil
+}
+
+// VerifyIdentity 校验请求里的身份：签名正确（含方法、URI、请求体）、结构合法、在时效内、未重放。任何失败都应以
+// 同一个 401 应答，细节只进日志。绑定了请求体时请求体会被读入内存核对后放回 r.Body。
+func VerifyIdentity(r *http.Request, v *planeid.Verifier) (Identity, error) {
 	var id Identity
-	if err := planeid.Verify(h, key, now, &id); err != nil {
+	if err := v.Verify(r, &id); err != nil {
 		return Identity{}, translate(err)
 	}
 	return id, nil
@@ -82,6 +94,10 @@ func translate(err error) error {
 		return ErrIdentityInvalid
 	case errors.Is(err, planeid.ErrExpired):
 		return ErrIdentityExpired
+	case errors.Is(err, planeid.ErrReplay):
+		return ErrIdentityReplayed
+	case errors.Is(err, planeid.ErrBodyTooLarge):
+		return ErrIdentityBodyTooLarge
 	case errors.Is(err, planeid.ErrInternalKey):
 		return ErrInternalKey
 	}

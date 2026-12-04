@@ -455,12 +455,12 @@ const file_system_v1_system_config_proto_rawDesc = "" +
 	"image/webpR\fimage/x-iconR\x04mime\",\n" +
 	"\x18UploadSystemLogoResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\"\x16\n" +
-	"\x14GetSystemLogoRequest2\xdc\x04\n" +
-	"\x13SystemConfigService\x12\x8d\x01\n" +
-	"\x0fGetSystemConfig\x12!.system.v1.GetSystemConfigRequest\x1a\".system.v1.GetSystemConfigResponse\"3\xc2\xf3\x18\x12查询系统配置\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/system/config\x12\x99\x01\n" +
-	"\x12UpdateSystemConfig\x12$.system.v1.UpdateSystemConfigRequest\x1a%.system.v1.UpdateSystemConfigResponse\"6\xc2\xf3\x18\x12更新系统配置\x82\xd3\xe4\x93\x02\x1a:\x01*\x1a\x15/api/v1/system/config\x12\x97\x01\n" +
-	"\x10UploadSystemLogo\x12\".system.v1.UploadSystemLogoRequest\x1a#.system.v1.UploadSystemLogoResponse\":\xc2\xf3\x18\x11上传系统 Logo\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/system/config/logo\x12\x7f\n" +
-	"\rGetSystemLogo\x12\x1f.system.v1.GetSystemLogoRequest\x1a\x14.google.api.HttpBody\"7\xc2\xf3\x18\x11查看系统 Logo\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/system/config/logoB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"\x14GetSystemLogoRequest2\xfb\x05\n" +
+	"\x13SystemConfigService\x12\xb4\x01\n" +
+	"\x0fGetSystemConfig\x12!.system.v1.GetSystemConfigRequest\x1a\".system.v1.GetSystemConfigResponse\"Z\xc2\xf3\x18\x12查询系统配置\xca\xf3\x18\x1fsystem.config.get_system_config\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/system/config\x12\xbf\x01\n" +
+	"\x12UpdateSystemConfig\x12$.system.v1.UpdateSystemConfigRequest\x1a%.system.v1.UpdateSystemConfigResponse\"\\\xc2\xf3\x18\x12更新系统配置\xca\xf3\x18\"system.config.update_system_config\x82\xd3\xe4\x93\x02\x1a:\x01*\x1a\x15/api/v1/system/config\x12\xbf\x01\n" +
+	"\x10UploadSystemLogo\x12\".system.v1.UploadSystemLogoRequest\x1a#.system.v1.UploadSystemLogoResponse\"b\xc2\xf3\x18\x11上传系统 Logo\xca\xf3\x18 system.config.upload_system_logo\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/system/config/logo\x12\xa8\x01\n" +
+	"\rGetSystemLogo\x12\x1f.system.v1.GetSystemLogoRequest\x1a\x14.google.api.HttpBody\"`\xc2\xf3\x18\x11查看系统 Logo\xca\xf3\x18\x1dsystem.config.get_system_logo\xd0\xf3\x18\x01\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/system/config/logoB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_system_config_proto_rawDescOnce sync.Once

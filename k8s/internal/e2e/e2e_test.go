@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/planeid"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/coder/websocket"
@@ -38,7 +39,7 @@ const (
 type env struct {
 	t     *testing.T
 	url   string
-	key   []byte
+	key   planeid.Keyring
 	db    *pgx.Conn
 	admin k8scontract.Identity
 	user  k8scontract.Identity
@@ -57,7 +58,7 @@ func (e *env) request(ctx context.Context, id k8scontract.Identity, path string,
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, e.url+path, bytes.NewReader(raw))
 	id.IssuedAt = time.Now().Unix()
-	if err := k8scontract.SignIdentity(req.Header, e.key, id); err != nil {
+	if err := k8scontract.SignRequest(req, planeid.NewSigner(e.key), id, raw); err != nil {
 		return nil, err
 	}
 	req.Header.Set(k8scontract.ClusterHeader, clusterID)
@@ -218,7 +219,7 @@ spec:
 
 func TestPlane(t *testing.T) {
 	ctx := context.Background()
-	e := &env{t: t, url: strings.TrimRight(must(t, "E2E_PLANE_URL"), "/"), key: []byte(must(t, "E2E_INTERNAL_KEY"))}
+	e := &env{t: t, url: strings.TrimRight(must(t, "E2E_PLANE_URL"), "/"), key: planeid.KeyringOf([]byte(must(t, "E2E_INTERNAL_KEY")))}
 	db, err := pgx.Connect(ctx, must(t, "E2E_DSN"))
 	if err != nil {
 		t.Fatal(err)
@@ -316,8 +317,8 @@ func TestPlane(t *testing.T) {
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("unsigned request: %d", resp.StatusCode)
 		}
-		_ = k8scontract.SignIdentity(req.Header, []byte(strings.Repeat("x", 32)), e.admin)
 		req.Body = io.NopCloser(strings.NewReader("{}"))
+		_ = k8scontract.SignRequest(req, planeid.NewSigner(planeid.KeyringOf([]byte(strings.Repeat("x", 32)))), e.admin, []byte("{}"))
 		resp, _ = http.DefaultClient.Do(req)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
@@ -840,9 +841,10 @@ spec:
 			raw, _ := json.Marshal(p)
 			h := http.Header{}
 			id.IssuedAt = time.Now().Unix()
-			_ = k8scontract.SignIdentity(h, e.key, id)
+			uri := k8scontract.InternalExecPath + "?params=" + base64.RawURLEncoding.EncodeToString(raw)
+			_ = k8scontract.SignIdentity(h, planeid.NewSigner(e.key), id, http.MethodGet, uri, planeid.NoBody)
 			h.Set(k8scontract.ClusterHeader, clusterID)
-			u := "ws" + strings.TrimPrefix(e.url, "http") + k8scontract.InternalExecPath + "?params=" + base64.RawURLEncoding.EncodeToString(raw)
+			u := "ws" + strings.TrimPrefix(e.url, "http") + uri
 			ws, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: h})
 			return ws, err
 		}

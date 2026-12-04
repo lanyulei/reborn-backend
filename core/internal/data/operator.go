@@ -3,7 +3,7 @@ package data
 import (
 	"context"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 )

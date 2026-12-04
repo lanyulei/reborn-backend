@@ -7,14 +7,13 @@
 package conf
 
 import (
-	reflect "reflect"
-	sync "sync"
-	unsafe "unsafe"
-
 	kitconf "github.com/lanyulei/reborn/backend/kit/kitconf"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
+	reflect "reflect"
+	sync "sync"
+	unsafe "unsafe"
 )
 
 const (
@@ -26,11 +25,15 @@ const (
 
 // Bootstrap 容器平台数据面配置根。
 type Bootstrap struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Server        *Server                `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
-	Data          *Data                  `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
-	Plane         *Plane                 `protobuf:"bytes,3,opt,name=plane,proto3" json:"plane,omitempty"`
-	Notify        *Notify                `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Server *Server                `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
+	Data   *Data                  `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	Plane  *Plane                 `protobuf:"bytes,3,opt,name=plane,proto3" json:"plane,omitempty"`
+	Notify *Notify                `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
+	// outbound 出站地址策略（Helm 仓库地址、索引里的下载地址与重定向目标）：缺省拒绝私网、回环与链路本地地址。
+	// 原环境变量 K8S_HELM_ALLOW_LOOPBACK 由 outbound.allow_loopback 取代。纳管集群的 API Server 地址不受这一段约束
+	// （字面量由 core 保存时判定）。
+	Outbound      *kitconf.Outbound `protobuf:"bytes,5,opt,name=outbound,proto3" json:"outbound,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -93,11 +96,27 @@ func (x *Bootstrap) GetNotify() *Notify {
 	return nil
 }
 
+func (x *Bootstrap) GetOutbound() *kitconf.Outbound {
+	if x != nil {
+		return x.Outbound
+	}
+	return nil
+}
+
 // Server 监听配置。
 type Server struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Http          *Server_HTTP           `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
-	Tunnel        *Server_Tunnel         `protobuf:"bytes,2,opt,name=tunnel,proto3" json:"tunnel,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// http 内部接口监听（仅 core 可达）：/internal/v1/*、/healthz、/livez、/metrics。addr 缺省 0.0.0.0:8060
+	// （8010 core / 8020 通知 / 8030 CMDB / 8040 监控 / 8050 作业）；timeout 缺省 30s，流式接口不受它限制。
+	Http   *kitconf.HTTP  `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
+	Tunnel *Server_Tunnel `protobuf:"bytes,2,opt,name=tunnel,proto3" json:"tunnel,omitempty"`
+	// advertise_addr core 访问本实例内部接口的地址（http://host:port）；空 = 由主机名与监听端口推出。
+	// 2026-12 起从 server.http.advertise_addr 移到这里（http 段改用共享的 kitconf.HTTP）；环境变量仍是
+	// REBORN_SERVER_HTTP_ADVERTISE_ADDR（configs/config.yaml 里的占位符不变）。
+	AdvertiseAddr string `protobuf:"bytes,3,opt,name=advertise_addr,json=advertiseAddr,proto3" json:"advertise_addr,omitempty"`
+	// roles 进程角色：api = 内部接口与 Agent 隧道入口；worker = 后台循环。环境变量 SERVER_ROLES（逗号分隔）优先；
+	// 两者皆空 = 全部。集群归属与按归属应答共用进程内缓存，缺省两者都跑，只在确有需要时拆分。
+	Roles         []string `protobuf:"bytes,4,rep,name=roles,proto3" json:"roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -132,7 +151,7 @@ func (*Server) Descriptor() ([]byte, []int) {
 	return file_conf_conf_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *Server) GetHttp() *Server_HTTP {
+func (x *Server) GetHttp() *kitconf.HTTP {
 	if x != nil {
 		return x.Http
 	}
@@ -142,6 +161,20 @@ func (x *Server) GetHttp() *Server_HTTP {
 func (x *Server) GetTunnel() *Server_Tunnel {
 	if x != nil {
 		return x.Tunnel
+	}
+	return nil
+}
+
+func (x *Server) GetAdvertiseAddr() string {
+	if x != nil {
+		return x.AdvertiseAddr
+	}
+	return ""
+}
+
+func (x *Server) GetRoles() []string {
+	if x != nil {
+		return x.Roles
 	}
 	return nil
 }
@@ -418,97 +451,28 @@ func (x *Notify) GetMaster() *kitconf.Master {
 	return nil
 }
 
-// HTTP 内部接口监听（仅 core 可达）：/internal/v1/*、/healthz、/metrics。
-type Server_HTTP struct {
-	state   protoimpl.MessageState `protogen:"open.v1"`
-	Network string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
-	// addr 监听地址，缺省 0.0.0.0:8060（8010 core / 8020 通知 / 8030 CMDB / 8040 监控 / 8050 作业）。
-	Addr string `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
-	// timeout 普通请求的处理超时，缺省 30s；流式接口不受它限制。
-	Timeout *durationpb.Duration `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	// advertise_addr core 访问本实例内部接口的地址（http://host:port）；空 = 由主机名与监听端口推出。
-	AdvertiseAddr string `protobuf:"bytes,4,opt,name=advertise_addr,json=advertiseAddr,proto3" json:"advertise_addr,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Server_HTTP) Reset() {
-	*x = Server_HTTP{}
-	mi := &file_conf_conf_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Server_HTTP) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Server_HTTP) ProtoMessage() {}
-
-func (x *Server_HTTP) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Server_HTTP.ProtoReflect.Descriptor instead.
-func (*Server_HTTP) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{1, 0}
-}
-
-func (x *Server_HTTP) GetNetwork() string {
-	if x != nil {
-		return x.Network
-	}
-	return ""
-}
-
-func (x *Server_HTTP) GetAddr() string {
-	if x != nil {
-		return x.Addr
-	}
-	return ""
-}
-
-func (x *Server_HTTP) GetTimeout() *durationpb.Duration {
-	if x != nil {
-		return x.Timeout
-	}
-	return nil
-}
-
-func (x *Server_HTTP) GetAdvertiseAddr() string {
-	if x != nil {
-		return x.AdvertiseAddr
-	}
-	return ""
-}
-
 // Tunnel Agent 隧道入口监听（所有集群可达）：只有注册与连接两个路径。
 type Server_Tunnel struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Network string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
 	// addr 监听地址，缺省 0.0.0.0:8061。
 	Addr string `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
-	// cert_file / key_file TLS 证书；都为空 = 明文（仅限开发或已有外层 TLS 终结）。
+	// cert_file / key_file TLS 证书与私钥文件（PEM），须成对。
 	CertFile string `protobuf:"bytes,3,opt,name=cert_file,json=certFile,proto3" json:"cert_file,omitempty"`
 	KeyFile  string `protobuf:"bytes,4,opt,name=key_file,json=keyFile,proto3" json:"key_file,omitempty"`
 	// trusted_proxies 可信的前置代理网段（CIDR）。隧道入口前面有负载均衡 / TLS 终结时必须设置：
 	// 对端地址落在其中时，按来源限速取 X-Forwarded-For 的最后一跳；否则所有 Agent 共用代理的限额。
 	TrustedProxies []string `protobuf:"bytes,5,rep,name=trusted_proxies,json=trustedProxies,proto3" json:"trusted_proxies,omitempty"`
+	// allow_plaintext 没有证书时允许明文监听（仅限开发，或已有外层 TLS 终结）。缺省 false：没有证书又没有显式
+	// 放行即启动失败——该端口上传输 Agent 令牌与集群流量。
+	AllowPlaintext bool `protobuf:"varint,6,opt,name=allow_plaintext,json=allowPlaintext,proto3" json:"allow_plaintext,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Server_Tunnel) Reset() {
 	*x = Server_Tunnel{}
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -520,7 +484,7 @@ func (x *Server_Tunnel) String() string {
 func (*Server_Tunnel) ProtoMessage() {}
 
 func (x *Server_Tunnel) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -533,7 +497,7 @@ func (x *Server_Tunnel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server_Tunnel.ProtoReflect.Descriptor instead.
 func (*Server_Tunnel) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{1, 1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{1, 0}
 }
 
 func (x *Server_Tunnel) GetNetwork() string {
@@ -571,31 +535,37 @@ func (x *Server_Tunnel) GetTrustedProxies() []string {
 	return nil
 }
 
+func (x *Server_Tunnel) GetAllowPlaintext() bool {
+	if x != nil {
+		return x.AllowPlaintext
+	}
+	return false
+}
+
 var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\x9a\x01\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xc9\x01\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
 	".conf.DataR\x04data\x12!\n" +
 	"\x05plane\x18\x03 \x01(\v2\v.conf.PlaneR\x05plane\x12$\n" +
-	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\"\x89\x03\n" +
-	"\x06Server\x12%\n" +
-	"\x04http\x18\x01 \x01(\v2\x11.conf.Server.HTTPR\x04http\x12+\n" +
-	"\x06tunnel\x18\x02 \x01(\v2\x13.conf.Server.TunnelR\x06tunnel\x1a\x90\x01\n" +
-	"\x04HTTP\x12\x18\n" +
-	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
-	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
-	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12%\n" +
-	"\x0eadvertise_addr\x18\x04 \x01(\tR\radvertiseAddr\x1a\x97\x01\n" +
+	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\x12-\n" +
+	"\boutbound\x18\x05 \x01(\v2\x11.kitconf.OutboundR\boutbound\"\xd8\x02\n" +
+	"\x06Server\x12!\n" +
+	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12+\n" +
+	"\x06tunnel\x18\x02 \x01(\v2\x13.conf.Server.TunnelR\x06tunnel\x12%\n" +
+	"\x0eadvertise_addr\x18\x03 \x01(\tR\radvertiseAddr\x12\x14\n" +
+	"\x05roles\x18\x04 \x03(\tR\x05roles\x1a\xc0\x01\n" +
 	"\x06Tunnel\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x12\x1b\n" +
 	"\tcert_file\x18\x03 \x01(\tR\bcertFile\x12\x19\n" +
 	"\bkey_file\x18\x04 \x01(\tR\akeyFile\x12'\n" +
-	"\x0ftrusted_proxies\x18\x05 \x03(\tR\x0etrustedProxies\"5\n" +
+	"\x0ftrusted_proxies\x18\x05 \x03(\tR\x0etrustedProxies\x12'\n" +
+	"\x0fallow_plaintext\x18\x06 \x01(\bR\x0eallowPlaintext\"5\n" +
 	"\x04Data\x12-\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\xf6\x05\n" +
 	"\x05Plane\x12!\n" +
@@ -632,38 +602,36 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var (
-	file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
-	file_conf_conf_proto_goTypes  = []any{
-		(*Bootstrap)(nil),           // 0: conf.Bootstrap
-		(*Server)(nil),              // 1: conf.Server
-		(*Data)(nil),                // 2: conf.Data
-		(*Plane)(nil),               // 3: conf.Plane
-		(*Notify)(nil),              // 4: conf.Notify
-		(*Server_HTTP)(nil),         // 5: conf.Server.HTTP
-		(*Server_Tunnel)(nil),       // 6: conf.Server.Tunnel
-		(*kitconf.Database)(nil),    // 7: kitconf.Database
-		(*durationpb.Duration)(nil), // 8: google.protobuf.Duration
-		(*kitconf.Master)(nil),      // 9: kitconf.Master
-	}
-)
-
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_conf_conf_proto_goTypes = []any{
+	(*Bootstrap)(nil),           // 0: conf.Bootstrap
+	(*Server)(nil),              // 1: conf.Server
+	(*Data)(nil),                // 2: conf.Data
+	(*Plane)(nil),               // 3: conf.Plane
+	(*Notify)(nil),              // 4: conf.Notify
+	(*Server_Tunnel)(nil),       // 5: conf.Server.Tunnel
+	(*kitconf.Outbound)(nil),    // 6: kitconf.Outbound
+	(*kitconf.HTTP)(nil),        // 7: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 8: kitconf.Database
+	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
+	(*kitconf.Master)(nil),      // 10: kitconf.Master
+}
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
 	2,  // 1: conf.Bootstrap.data:type_name -> conf.Data
 	3,  // 2: conf.Bootstrap.plane:type_name -> conf.Plane
 	4,  // 3: conf.Bootstrap.notify:type_name -> conf.Notify
-	5,  // 4: conf.Server.http:type_name -> conf.Server.HTTP
-	6,  // 5: conf.Server.tunnel:type_name -> conf.Server.Tunnel
-	7,  // 6: conf.Data.database:type_name -> kitconf.Database
-	8,  // 7: conf.Plane.lease:type_name -> google.protobuf.Duration
-	8,  // 8: conf.Plane.probe_interval:type_name -> google.protobuf.Duration
-	8,  // 9: conf.Plane.cache_idle:type_name -> google.protobuf.Duration
-	8,  // 10: conf.Plane.cache_sync_timeout:type_name -> google.protobuf.Duration
-	8,  // 11: conf.Plane.audit_retention:type_name -> google.protobuf.Duration
-	8,  // 12: conf.Plane.inspection_interval:type_name -> google.protobuf.Duration
-	9,  // 13: conf.Notify.master:type_name -> kitconf.Master
-	8,  // 14: conf.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	6,  // 4: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
+	7,  // 5: conf.Server.http:type_name -> kitconf.HTTP
+	5,  // 6: conf.Server.tunnel:type_name -> conf.Server.Tunnel
+	8,  // 7: conf.Data.database:type_name -> kitconf.Database
+	9,  // 8: conf.Plane.lease:type_name -> google.protobuf.Duration
+	9,  // 9: conf.Plane.probe_interval:type_name -> google.protobuf.Duration
+	9,  // 10: conf.Plane.cache_idle:type_name -> google.protobuf.Duration
+	9,  // 11: conf.Plane.cache_sync_timeout:type_name -> google.protobuf.Duration
+	9,  // 12: conf.Plane.audit_retention:type_name -> google.protobuf.Duration
+	9,  // 13: conf.Plane.inspection_interval:type_name -> google.protobuf.Duration
+	10, // 14: conf.Notify.master:type_name -> kitconf.Master
 	15, // [15:15] is the sub-list for method output_type
 	15, // [15:15] is the sub-list for method input_type
 	15, // [15:15] is the sub-list for extension type_name
@@ -682,7 +650,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

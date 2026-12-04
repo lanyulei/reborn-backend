@@ -15,6 +15,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1";
 service OncallGroupService {
   // ListGroups 分页查询值班分组（含成员数、值班表数与当前用户在组内的身份）。
   rpc ListGroups(ListGroupsRequest) returns (ListGroupsResponse) {
+    option (system.v1.perm) = "oncall.group.list_groups";
     option (google.api.http) = {
       get: "/api/v1/oncall/group"
     };
@@ -22,6 +23,7 @@ service OncallGroupService {
   }
   // CreateGroup 新建分组；创建人自动成为管理员。
   rpc CreateGroup(CreateGroupRequest) returns (CreateGroupResponse) {
+    option (system.v1.perm) = "oncall.group.create_group";
     option (google.api.http) = {
       post: "/api/v1/oncall/group"
       body: "*"
@@ -30,6 +32,7 @@ service OncallGroupService {
   }
   // GetGroup 查询分组详情。
   rpc GetGroup(GetGroupRequest) returns (GetGroupResponse) {
+    option (system.v1.perm) = "oncall.group.get_group";
     option (google.api.http) = {
       get: "/api/v1/oncall/group/{id}"
     };
@@ -37,6 +40,7 @@ service OncallGroupService {
   }
   // UpdateGroup 修改分组名称与说明。
   rpc UpdateGroup(UpdateGroupRequest) returns (UpdateGroupResponse) {
+    option (system.v1.perm) = "oncall.group.update_group";
     option (google.api.http) = {
       put: "/api/v1/oncall/group/{id}"
       body: "*"
@@ -45,6 +49,7 @@ service OncallGroupService {
   }
   // DeleteGroup 删除分组；分组下仍有值班表时拒绝（409 ONCALL_GROUP_IN_USE）。
   rpc DeleteGroup(DeleteGroupRequest) returns (DeleteGroupResponse) {
+    option (system.v1.perm) = "oncall.group.delete_group";
     option (google.api.http) = {
       delete: "/api/v1/oncall/group/{id}"
     };
@@ -52,6 +57,7 @@ service OncallGroupService {
   }
   // ListGroupMembers 查询分组全部成员（管理员在前，其次按加入时间）。
   rpc ListGroupMembers(ListGroupMembersRequest) returns (ListGroupMembersResponse) {
+    option (system.v1.perm) = "oncall.group.list_group_members";
     option (google.api.http) = {
       get: "/api/v1/oncall/group/{group_id}/member"
     };
@@ -59,6 +65,7 @@ service OncallGroupService {
   }
   // AddGroupMembers 批量添加成员（已在组内的跳过）；用户须存在且可用。
   rpc AddGroupMembers(AddGroupMembersRequest) returns (AddGroupMembersResponse) {
+    option (system.v1.perm) = "oncall.group.add_group_members";
     option (google.api.http) = {
       post: "/api/v1/oncall/group/{group_id}/member"
       body: "*"
@@ -67,6 +74,7 @@ service OncallGroupService {
   }
   // UpdateGroupMember 修改成员身份；不能把最后一名管理员降级。
   rpc UpdateGroupMember(UpdateGroupMemberRequest) returns (UpdateGroupMemberResponse) {
+    option (system.v1.perm) = "oncall.group.update_group_member";
     option (google.api.http) = {
       put: "/api/v1/oncall/group/{group_id}/member/{user_id}"
       body: "*"
@@ -75,6 +83,7 @@ service OncallGroupService {
   }
   // RemoveGroupMember 移出成员；仍在轮转名单内或为最后一名管理员时拒绝。
   rpc RemoveGroupMember(RemoveGroupMemberRequest) returns (RemoveGroupMemberResponse) {
+    option (system.v1.perm) = "oncall.group.remove_group_member";
     option (google.api.http) = {
       delete: "/api/v1/oncall/group/{group_id}/member/{user_id}"
     };
@@ -82,6 +91,7 @@ service OncallGroupService {
   }
   // ListUserCandidates 可选成员（可用的系统用户，仅 ID 与显示名）；供添加成员使用。
   rpc ListUserCandidates(ListUserCandidatesRequest) returns (ListUserCandidatesResponse) {
+    option (system.v1.perm) = "oncall.group.list_user_candidates";
     option (google.api.http) = {
       get: "/api/v1/oncall/user-candidate"
     };
@@ -89,6 +99,7 @@ service OncallGroupService {
   }
   // ListChangeLogs 分页查询分组的变更记录（按时间倒序）。
   rpc ListChangeLogs(ListChangeLogsRequest) returns (ListChangeLogsResponse) {
+    option (system.v1.perm) = "oncall.group.list_change_logs";
     option (google.api.http) = {
       get: "/api/v1/oncall/change-log"
     };

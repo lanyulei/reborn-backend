@@ -18,6 +18,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/kit/plugin"
+	"github.com/lanyulei/reborn/backend/kit/plugin/host"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
@@ -85,7 +86,7 @@ func (r *memRegistry) Desired(context.Context, string) ([]pluginhost.Bundle, err
 	return append([]pluginhost.Bundle(nil), r.bundles...), nil
 }
 
-func (r *memRegistry) Report(context.Context, string, string, plugin.Isolation, []pluginhost.InstanceState) error {
+func (r *memRegistry) Report(context.Context, string, string, host.Isolation, []pluginhost.InstanceState) error {
 	return nil
 }
 
@@ -143,7 +144,7 @@ func newPluginE2E(t *testing.T) (*PluginSender, *pluginhost.Host, *memRegistry, 
 
 	sink := &logSink{}
 	log := slog.New(slog.NewTextHandler(sink, nil))
-	m, err := plugin.NewManager(plugin.Options{Dir: filepath.Join(root, "work"), Logger: log})
+	m, err := host.NewManager(host.Options{Dir: filepath.Join(root, "work"), Logger: log})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package system.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
+
+// OperationLogService 操作日志（接口写操作审计）：所有非 GET、非只读的接口调用（含被拒绝的）都由授权
+// 中间件自动记一行——谁、何时、从哪里、调了哪个接口、针对哪个对象、带了什么参数（凭据字段已打码）、
+// 结果如何。append-only，本服务只供管理端检索。
+service OperationLogService {
+  // ListOperationLogs 分页查询操作日志，page_size 上限 100。
+  rpc ListOperationLogs(ListOperationLogsRequest) returns (ListOperationLogsResponse) {
+    option (system.v1.perm) = "system.operation_log.list_operation_logs";
+    option (google.api.http) = {
+      get: "/api/v1/system/operation-log"
+    };
+    option (system.v1.title) = "查询操作日志";
+  }
+}
+
+// OperationLog 操作日志实体。
+message OperationLog {
+  // id 日志唯一标识（UUIDv7，应用侧生成）。
+  string id = 1;
+  // user_id 操作者用户 ID；匿名入口（开放接口）为空。
+  string user_id = 2;
+  // username 操作者登录名；匿名为空。
+  string username = 3;
+  // operation 接口的 proto full method。
+  string operation = 4;
+  // code 接口的稳定权限码。
+  string code = 5;
+  // title 接口的中文名。
+  string title = 6;
+  // target 操作对象标识（请求里的 id 字段），没有为空。
+  string target = 7;
+  // ip 客户端 IP。
+  string ip = 8;
+  // conversation_id 以助手委托令牌发起时所属的会话 ID。
+  string conversation_id = 9;
+  // status 结果：0=成功，否则为错误状态码（如 403 / 404 / 409 / 500）。
+  int32 status = 10;
+  // reason 失败时的业务错误码（reason），成功为空。
+  string reason = 11;
+  // latency_ms 处理耗时（毫秒）。
+  int32 latency_ms = 12;
+  // request 请求参数的 JSON（凭据字段已打码，超长截断）。
+  string request = 13;
+  // create_time 操作时间。
+  google.protobuf.Timestamp create_time = 14;
+}
+
+// ListOperationLogsRequest 分页查询操作日志请求。
+message ListOperationLogsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // username 操作者登录名，可选；模糊匹配。
+  optional string username = 3 [(buf.validate.field).string.max_len = 64];
+  // user_id 操作者用户 ID，可选；精确匹配。
+  optional string user_id = 4 [(buf.validate.field).string.max_len = 36];
+  // operation 接口 proto full method 前缀，可选（如 /system.v1.UserService）。
+  optional string operation = 5 [(buf.validate.field).string.max_len = 256];
+  // target 操作对象标识，可选；精确匹配。
+  optional string target = 6 [(buf.validate.field).string.max_len = 128];
+  // failed 只看失败（status<>0）或只看成功，可选。
+  optional bool failed = 7;
+  // start_time 起始时间（含），可选；RFC3339 格式。
+  optional google.protobuf.Timestamp start_time = 8;
+  // end_time 截止时间（含），可选；RFC3339 格式。
+  optional google.protobuf.Timestamp end_time = 9;
+}
+
+// ListOperationLogsResponse 分页查询操作日志响应。
+message ListOperationLogsResponse {
+  // items 当前页数据。
+  repeated OperationLog items = 1;
+  // total 总数。
+  int64 total = 2;
+}

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
@@ -21,11 +23,14 @@ const (
 	stormWindow      = time.Minute
 	feedLagThreshold = 10 * time.Minute
 	engineLagDedup   = 30 * time.Minute
+	// cursorCommitTimeout 游标 / 已处理序号提交的独立超时（不随停机取消，见 markSeen）。
+	cursorCommitTimeout = 10 * time.Second
 )
 
 // CorrelatorUsecase 关联器后台用例。
 type CorrelatorUsecase struct {
-	d        *Deps
+	d        *CoreDeps
+	x        *IntegrationDeps
 	inc      *IncidentUsecase
 	settings *SettingsUsecase
 	now      func() time.Time
@@ -42,9 +47,21 @@ type CorrelatorUsecase struct {
 // 迟到了，再晚几秒处理没有区别；此前空闲时每 2 秒都把回看窗口里的上千条事件读一遍。
 const lookbackIdleEvery = 10
 
-// NewCorrelatorUsecase new a CorrelatorUsecase.
-func NewCorrelatorUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *CorrelatorUsecase {
-	return &CorrelatorUsecase{d: d, inc: inc, settings: settings, now: time.Now}
+// NewCorrelatorUsecase new a CorrelatorUsecase；必填依赖缺失时返回错误。
+func NewCorrelatorUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, settings *SettingsUsecase) (*CorrelatorUsecase, error) {
+	const what = "incident correlator usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	return newCorrelatorUsecase(d, x, inc, settings), nil
+}
+
+// newCorrelatorUsecase 不做必填校验的装配（单元测试用）。
+func newCorrelatorUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, settings *SettingsUsecase) *CorrelatorUsecase {
+	return &CorrelatorUsecase{d: d, x: x, inc: inc, settings: settings, now: time.Now}
 }
 
 // loadRules 启用的规则（带短缓存），编译匹配器。
@@ -58,7 +75,7 @@ func (uc *CorrelatorUsecase) loadRules(ctx context.Context) ([]*compiledRule, er
 	}
 	out := make([]*compiledRule, 0, len(rules))
 	for _, r := range rules {
-		set, err := uc.d.Matchers.Compile(r.Spec.Match.Matchers)
+		set, err := uc.x.Matchers.Compile(r.Spec.Match.Matchers)
 		if err != nil {
 			uc.d.Logger.WarnContext(ctx, "incident correlator: skip rule with invalid matchers", "rule", r.ID, "error", err)
 			continue
@@ -81,7 +98,7 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	forward, err := uc.d.Alerts.Feed(ctx, cursor, feedBatch)
+	forward, err := uc.x.Alerts.Feed(ctx, cursor, feedBatch)
 	if err != nil {
 		return 0, err
 	}
@@ -90,7 +107,7 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 	lookbackFrom := max(cursor-feedLookback, 0)
 	readLookback := len(forward) > 0 || uc.idleRounds >= lookbackIdleEvery-1
 	if readLookback {
-		if lookback, err = uc.d.Alerts.FeedRange(ctx, lookbackFrom, cursor, feedLookback); err != nil {
+		if lookback, err = uc.x.Alerts.FeedRange(ctx, lookbackFrom, cursor, feedLookback); err != nil {
 			return 0, err
 		}
 	}
@@ -126,7 +143,7 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 			uc.d.Logger.ErrorContext(ctx, "incident correlator: handle signal", "seq", s.Seq, "alert", s.Alert.ID, "kind", s.Kind, "error", err)
 			return processed, err
 		}
-		if err := uc.d.Txm.WithinTx(ctx, func(tx Tx) error { return uc.d.Cursor.MarkSeenTx(ctx, tx, []int64{s.Seq}) }); err != nil {
+		if err := uc.markSeen(ctx, []int64{s.Seq}, 0); err != nil {
 			return processed, err
 		}
 		processed++
@@ -145,13 +162,9 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 		processed++
 	}
 	if maxSeq > cursor {
-		err := uc.d.Txm.WithinTx(ctx, func(tx Tx) error {
-			if err := uc.d.Cursor.MarkSeenTx(ctx, tx, done); err != nil {
-				return err
-			}
-			return uc.d.Cursor.SetTx(ctx, tx, feedCursor, maxSeq)
-		})
-		if err != nil {
+		// 停机打断在这里最常见（handle 带着取消的 ctx 返回错误、跳出循环）：已处理的位置照样提交，否则重启后从旧
+		// 游标把这些事件再处理一遍。
+		if err := uc.markSeen(ctx, done, maxSeq); err != nil {
 			return processed, err
 		}
 	}
@@ -169,6 +182,23 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 		}
 	}
 	return processed, nil
+}
+
+// markSeen 把已处理的序号记入 incident_feed_seen，cursor > 0 时同一事务推进游标。处理已经发生（故障已开 / 已归并），
+// 位置必须记下，所以不随停机取消（独立超时）：否则停机时游标停在旧位置，重启后这些事件会被当成新事件再处理一遍
+// ——回看段靠 incident_feed_seen 去重，前向段只认游标。
+func (uc *CorrelatorUsecase) markSeen(ctx context.Context, seqs []int64, cursor int64) error {
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cursorCommitTimeout)
+	defer cancel()
+	return uc.d.Txm.WithinTx(cctx, func(tx Tx) error {
+		if err := uc.d.Cursor.MarkSeenTx(cctx, tx, seqs); err != nil {
+			return err
+		}
+		if cursor <= 0 {
+			return nil
+		}
+		return uc.d.Cursor.SetTx(cctx, tx, feedCursor, cursor)
+	})
 }
 
 // handle 处理一条信号。
@@ -201,7 +231,7 @@ func (uc *CorrelatorUsecase) onFire(ctx context.Context, a *AlertRef, rules []*c
 	mc := matchContext{ciModel: map[string]string{}}
 	needModel := slices.ContainsFunc(rules, func(r *compiledRule) bool { return len(r.rule.Spec.Match.ModelCodes) > 0 })
 	if needModel && a.CIID != "" {
-		if cards, err := uc.d.CMDB.Cards(ctx, []string{a.CIID}); err == nil && len(cards) == 1 {
+		if cards, err := uc.x.CMDB.Cards(ctx, SystemActor, []string{a.CIID}); err == nil && len(cards) == 1 {
 			mc.ciModel[a.CIID] = cards[0].ModelCode
 		}
 	}
@@ -227,7 +257,7 @@ func (uc *CorrelatorUsecase) correlate(ctx context.Context, rule *Rule, a *Alert
 	}
 	var upstream []string
 	if a.CIID != "" && slices.Contains(spec.Correlation.Keys, "ci") {
-		ups, err := uc.d.CMDB.Upstream(ctx, a.CIID)
+		ups, err := uc.x.CMDB.Upstream(ctx, SystemActor, a.CIID)
 		if err != nil {
 			return err
 		}
@@ -396,7 +426,7 @@ func (uc *CorrelatorUsecase) storm(ctx context.Context, rule *Rule, a *AlertRef,
 		}
 		linked := 0
 		for _, id := range c.AlertIDs {
-			ref, err := uc.d.Alerts.Get(ctx, id)
+			ref, err := uc.x.Alerts.Get(ctx, id)
 			if err != nil {
 				if isNotFound(err) {
 					continue
@@ -414,8 +444,8 @@ func (uc *CorrelatorUsecase) storm(ctx context.Context, rule *Rule, a *AlertRef,
 		m.alerts = existing + linked
 		m.event(EventStorm, EventDetail{AlertCount: i32(len(c.AlertIDs)), Text: fmt.Sprintf("规则「%s」1 分钟内开出的故障超过 %d 条，后续告警归并到本故障", rule.Spec.Name, settings.StormThreshold)})
 		m.notify(notice{
-			action: NotifyStorm, dedup: fmt.Sprint(uc.now().Truncate(10 * time.Minute).Unix()), noGroups: true,
-			extra: map[string]any{"rule_name": rule.Spec.Name}, users: uniq([]string{m.inc.CommanderID}),
+			body: &events.IncidentStorm{RuleName: rule.Spec.Name}, dedup: fmt.Sprint(uc.now().Truncate(10 * time.Minute).Unix()),
+			noGroups: true, users: uniq([]string{m.inc.CommanderID}),
 		})
 		return nil
 	})
@@ -432,9 +462,9 @@ func (uc *CorrelatorUsecase) reportLag(ctx context.Context, last time.Time) {
 	text := fmt.Sprintf("故障关联器落后告警事件 %s，请检查 core worker 负载", humanDuration(uc.now().Sub(last)))
 	uc.d.Logger.WarnContext(ctx, "incident correlator lagging", "last_event_time", last)
 	err := uc.d.Txm.WithinTx(ctx, func(tx Tx) error {
-		_, err := uc.d.Notify.NotifyEvent(ctx, tx, NotifyEvent{
-			BizID: notifyBizID, EventType: EventType(SeverityS3, NotifyEngine), Severity: 3, Title: "【故障关联器】落后告警事件",
-			Payload:  jsonRaw(map[string]any{"text": text, "url": string(uc.d.Site) + "/incident"}),
+		_, err := uc.d.Notify.NotifyEvent(ctx, tx, biznotify.Notice{
+			BizID: notifyBizID, Severity: events.IncidentEngineSeverity, Title: "【故障关联器】落后告警事件",
+			Payload:  &events.IncidentEngine{Text: text, URL: string(uc.d.Site) + "/incident"},
 			DedupKey: "incident:engine:lag:" + uc.now().Truncate(engineLagDedup).Format(time.RFC3339), GroupKey: "incident:engine",
 		})
 		return err

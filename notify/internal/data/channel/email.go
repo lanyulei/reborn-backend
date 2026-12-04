@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
@@ -27,14 +28,14 @@ import (
 // 国产 SMTP 常只开 LOGIN）。错误按 SMTP 应答码分级：4xx（灰名单/临时拒绝/454 临时
 // 认证失败）可重试，5xx（无此用户/认证失败）死信；连接/超时类可重试。
 type EmailSender struct {
-	dialer *net.Dialer
+	dialer *netguard.Dialer
 	// tlsConfig 测试注入（自签名）；nil 用 ServerName=host 的默认配置。
 	tlsConfig *tls.Config
 }
 
-// NewEmailSender new an EmailSender.
-func NewEmailSender() *EmailSender {
-	return &EmailSender{dialer: &net.Dialer{Timeout: 3 * time.Second}}
+// NewEmailSender new an EmailSender；policy 是 SMTP 服务器地址的出站策略（内网邮件网关要在配置 outbound 里放行）。
+func NewEmailSender(policy netguard.Policy) *EmailSender {
+	return &EmailSender{dialer: netguard.NewDialer(policy, 3*time.Second)}
 }
 
 // WithTLSConfig 注入 TLS 配置（测试用）。
@@ -65,14 +66,18 @@ func (s *EmailSender) Send(ctx context.Context, ch *biz.Channel, msg biz.Rendere
 	if tlsCfg == nil {
 		tlsCfg = &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}
 	}
-	var conn net.Conn
-	if port == 465 {
-		conn, err = (&tls.Dialer{NetDialer: s.dialer, Config: tlsCfg}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = s.dialer.DialContext(ctx, "tcp", addr)
-	}
+	// 拨号经出站策略（kit/netguard）：解析后的地址不允许即确定性失败。
+	conn, err := s.dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return biz.SendResult{Retryable: true}, fmt.Errorf("smtp dial %s: %w", addr, err)
+		return biz.SendResult{Retryable: !errors.Is(err, netguard.ErrHostBlocked)}, fmt.Errorf("smtp dial %s: %w", addr, err)
+	}
+	if port == 465 {
+		tc := tls.Client(conn, tlsCfg)
+		if err := tc.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			return biz.SendResult{Retryable: true}, fmt.Errorf("smtp tls handshake %s: %w", addr, err)
+		}
+		conn = tc
 	}
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)

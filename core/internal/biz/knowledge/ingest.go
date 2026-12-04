@@ -11,8 +11,8 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/docparse"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 导入任务参数。

@@ -910,14 +910,14 @@ const file_notify_v1_silence_proto_rawDesc = "" +
 	"\a_biz_id\"\\\n" +
 	"\x14ListSilencesResponse\x12.\n" +
 	"\x05items\x18\x01 \x03(\v2\x18.notify.v1.NotifySilenceR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\xdc\x05\n" +
-	"\x14NotifySilenceService\x12\x8b\x01\n" +
-	"\rCreateSilence\x12\x1f.notify.v1.CreateSilenceRequest\x1a .notify.v1.CreateSilenceResponse\"7\xc2\xf3\x18\x12创建静默规则\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/notify/silence\x12\x90\x01\n" +
-	"\rUpdateSilence\x12\x1f.notify.v1.UpdateSilenceRequest\x1a .notify.v1.UpdateSilenceResponse\"<\xc2\xf3\x18\x12更新静默规则\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/notify/silence/{id}\x12\x8d\x01\n" +
-	"\rDeleteSilence\x12\x1f.notify.v1.DeleteSilenceRequest\x1a .notify.v1.DeleteSilenceResponse\"9\xc2\xf3\x18\x12删除静默规则\x82\xd3\xe4\x93\x02\x1d*\x1b/api/v1/notify/silence/{id}\x12\x84\x01\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total2\xfd\x06\n" +
+	"\x14NotifySilenceService\x12\xac\x01\n" +
+	"\rCreateSilence\x12\x1f.notify.v1.CreateSilenceRequest\x1a .notify.v1.CreateSilenceResponse\"X\xc2\xf3\x18\x12创建静默规则\xca\xf3\x18\x1dnotify.silence.create_silence\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/notify/silence\x12\xb1\x01\n" +
+	"\rUpdateSilence\x12\x1f.notify.v1.UpdateSilenceRequest\x1a .notify.v1.UpdateSilenceResponse\"]\xc2\xf3\x18\x12更新静默规则\xca\xf3\x18\x1dnotify.silence.update_silence\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/notify/silence/{id}\x12\xae\x01\n" +
+	"\rDeleteSilence\x12\x1f.notify.v1.DeleteSilenceRequest\x1a .notify.v1.DeleteSilenceResponse\"Z\xc2\xf3\x18\x12删除静默规则\xca\xf3\x18\x1dnotify.silence.delete_silence\x82\xd3\xe4\x93\x02\x1d*\x1b/api/v1/notify/silence/{id}\x12\xa2\x01\n" +
 	"\n" +
-	"GetSilence\x12\x1c.notify.v1.GetSilenceRequest\x1a\x1d.notify.v1.GetSilenceResponse\"9\xc2\xf3\x18\x12查询静默规则\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/silence/{id}\x12\x8b\x01\n" +
-	"\fListSilences\x12\x1e.notify.v1.ListSilencesRequest\x1a\x1f.notify.v1.ListSilencesResponse\":\xc2\xf3\x18\x18查询静默规则列表\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/notify/silenceB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"GetSilence\x12\x1c.notify.v1.GetSilenceRequest\x1a\x1d.notify.v1.GetSilenceResponse\"W\xc2\xf3\x18\x12查询静默规则\xca\xf3\x18\x1anotify.silence.get_silence\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/silence/{id}\x12\xab\x01\n" +
+	"\fListSilences\x12\x1e.notify.v1.ListSilencesRequest\x1a\x1f.notify.v1.ListSilencesResponse\"Z\xc2\xf3\x18\x18查询静默规则列表\xca\xf3\x18\x1cnotify.silence.list_silences\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/notify/silenceB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_silence_proto_rawDescOnce sync.Once

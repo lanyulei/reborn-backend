@@ -4295,30 +4295,30 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x06_model\"x\n" +
 	"\x18ListFieldOptionsResponse\x12,\n" +
 	"\x05items\x18\x01 \x03(\v2\x16.ticket.v1.FieldOptionR\x05items\x12.\n" +
-	"\x06models\x18\x02 \x03(\v2\x16.ticket.v1.FieldOptionR\x06models2\xef\v\n" +
-	"\x14TicketCatalogService\x12\x82\x01\n" +
-	"\vListCatalog\x12\x1d.ticket.v1.ListCatalogRequest\x1a\x1e.ticket.v1.ListCatalogResponse\"4\xc2\xf3\x18\x12查询服务目录\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/ticket/catalog\x12\x9e\x01\n" +
-	"\x12ListManagedCatalog\x12$.ticket.v1.ListManagedCatalogRequest\x1a\x1e.ticket.v1.ListCatalogResponse\"B\xc2\xf3\x18\x18查询完整服务目录\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/ticket/managed-catalog\x12\x8f\x01\n" +
-	"\x0eCreateCategory\x12 .ticket.v1.CreateCategoryRequest\x1a!.ticket.v1.CreateCategoryResponse\"8\xc2\xf3\x18\x12创建工单分类\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/ticket/category\x12\x94\x01\n" +
-	"\x0eUpdateCategory\x12 .ticket.v1.UpdateCategoryRequest\x1a!.ticket.v1.UpdateCategoryResponse\"=\xc2\xf3\x18\x12更新工单分类\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/ticket/category/{id}\x12\x91\x01\n" +
-	"\x0eDeleteCategory\x12 .ticket.v1.DeleteCategoryRequest\x1a!.ticket.v1.DeleteCategoryResponse\":\xc2\xf3\x18\x12删除工单分类\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/ticket/category/{id}\x12\x8f\x01\n" +
-	"\x0eCreateTemplate\x12 .ticket.v1.CreateTemplateRequest\x1a!.ticket.v1.CreateTemplateResponse\"8\xc2\xf3\x18\x12创建工单模板\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/ticket/template\x12\x94\x01\n" +
-	"\x0eUpdateTemplate\x12 .ticket.v1.UpdateTemplateRequest\x1a!.ticket.v1.UpdateTemplateResponse\"=\xc2\xf3\x18\x12更新工单模板\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/ticket/template/{id}\x12\x91\x01\n" +
-	"\x0eDeleteTemplate\x12 .ticket.v1.DeleteTemplateRequest\x1a!.ticket.v1.DeleteTemplateResponse\":\xc2\xf3\x18\x12删除工单模板\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/ticket/template/{id}\x12\x8e\x01\n" +
-	"\vGetTemplate\x12\x1d.ticket.v1.GetTemplateRequest\x1a\x1e.ticket.v1.GetTemplateResponse\"@\xc2\xf3\x18\x18查询工单模板详情\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/ticket/template/{id}\x12\xa5\x01\n" +
-	"\x10ListFieldSources\x12\".ticket.v1.ListFieldSourcesRequest\x1a#.ticket.v1.ListFieldSourcesResponse\"H\xc2\xf3\x18!查询表单字段的数据来源\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/ticket/field-source2\xc0\v\n" +
-	"\rTicketService\x12\x80\x01\n" +
-	"\fCreateTicket\x12\x1e.ticket.v1.CreateTicketRequest\x1a\x1f.ticket.v1.CreateTicketResponse\"/\xc2\xf3\x18\f提交工单\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/ticket/order\x12\x7f\n" +
-	"\tGetTicket\x12\x1b.ticket.v1.GetTicketRequest\x1a\x1c.ticket.v1.GetTicketResponse\"7\xc2\xf3\x18\x12查询工单详情\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/ticket/order/{id}\x12\x87\x01\n" +
-	"\rListMyTickets\x12\x1f.ticket.v1.ListMyTicketsRequest\x1a\x1e.ticket.v1.ListTicketsResponse\"5\xc2\xf3\x18\x12查询我的工单\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/ticket/my-order\x12\x80\x01\n" +
-	"\vListTickets\x12\x1d.ticket.v1.ListTicketsRequest\x1a\x1e.ticket.v1.ListTicketsResponse\"2\xc2\xf3\x18\x12查询全部工单\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/ticket/order\x12\xa2\x01\n" +
-	"\x12ListTicketComments\x12$.ticket.v1.ListTicketCommentsRequest\x1a%.ticket.v1.ListTicketCommentsResponse\"?\xc2\xf3\x18\x12查询工单评论\x82\xd3\xe4\x93\x02#\x12!/api/v1/ticket/order/{id}/comment\x12\x9f\x01\n" +
-	"\x10AddTicketComment\x12\".ticket.v1.AddTicketCommentRequest\x1a#.ticket.v1.AddTicketCommentResponse\"B\xc2\xf3\x18\x12发表工单评论\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/ticket/order/{id}/comment\x12\x9c\x01\n" +
-	"\x10UpdateTicketForm\x12\".ticket.v1.UpdateTicketFormRequest\x1a#.ticket.v1.UpdateTicketFormResponse\"?\xc2\xf3\x18\x12修改工单表单\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/ticket/order/{id}/form\x12\xa2\x01\n" +
-	"\x10ListFieldOptions\x12\".ticket.v1.ListFieldOptionsRequest\x1a#.ticket.v1.ListFieldOptionsResponse\"E\xc2\xf3\x18\x1e查询表单字段的候选项\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/ticket/field-option\x12\x86\x01\n" +
+	"\x06models\x18\x02 \x03(\v2\x16.ticket.v1.FieldOptionR\x06models2\xc5\x0e\n" +
+	"\x14TicketCatalogService\x12\xa1\x01\n" +
+	"\vListCatalog\x12\x1d.ticket.v1.ListCatalogRequest\x1a\x1e.ticket.v1.ListCatalogResponse\"S\xc2\xf3\x18\x12查询服务目录\xca\xf3\x18\x1bticket.catalog.list_catalog\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/ticket/catalog\x12\xc5\x01\n" +
+	"\x12ListManagedCatalog\x12$.ticket.v1.ListManagedCatalogRequest\x1a\x1e.ticket.v1.ListCatalogResponse\"i\xc2\xf3\x18\x18查询完整服务目录\xca\xf3\x18#ticket.catalog.list_managed_catalog\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/ticket/managed-catalog\x12\xb1\x01\n" +
+	"\x0eCreateCategory\x12 .ticket.v1.CreateCategoryRequest\x1a!.ticket.v1.CreateCategoryResponse\"Z\xc2\xf3\x18\x12创建工单分类\xca\xf3\x18\x1eticket.catalog.create_category\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/ticket/category\x12\xb6\x01\n" +
+	"\x0eUpdateCategory\x12 .ticket.v1.UpdateCategoryRequest\x1a!.ticket.v1.UpdateCategoryResponse\"_\xc2\xf3\x18\x12更新工单分类\xca\xf3\x18\x1eticket.catalog.update_category\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/ticket/category/{id}\x12\xb3\x01\n" +
+	"\x0eDeleteCategory\x12 .ticket.v1.DeleteCategoryRequest\x1a!.ticket.v1.DeleteCategoryResponse\"\\\xc2\xf3\x18\x12删除工单分类\xca\xf3\x18\x1eticket.catalog.delete_category\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/ticket/category/{id}\x12\xb1\x01\n" +
+	"\x0eCreateTemplate\x12 .ticket.v1.CreateTemplateRequest\x1a!.ticket.v1.CreateTemplateResponse\"Z\xc2\xf3\x18\x12创建工单模板\xca\xf3\x18\x1eticket.catalog.create_template\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/ticket/template\x12\xb6\x01\n" +
+	"\x0eUpdateTemplate\x12 .ticket.v1.UpdateTemplateRequest\x1a!.ticket.v1.UpdateTemplateResponse\"_\xc2\xf3\x18\x12更新工单模板\xca\xf3\x18\x1eticket.catalog.update_template\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/ticket/template/{id}\x12\xb3\x01\n" +
+	"\x0eDeleteTemplate\x12 .ticket.v1.DeleteTemplateRequest\x1a!.ticket.v1.DeleteTemplateResponse\"\\\xc2\xf3\x18\x12删除工单模板\xca\xf3\x18\x1eticket.catalog.delete_template\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/ticket/template/{id}\x12\xad\x01\n" +
+	"\vGetTemplate\x12\x1d.ticket.v1.GetTemplateRequest\x1a\x1e.ticket.v1.GetTemplateResponse\"_\xc2\xf3\x18\x18查询工单模板详情\xca\xf3\x18\x1bticket.catalog.get_template\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/ticket/template/{id}\x12\xca\x01\n" +
+	"\x10ListFieldSources\x12\".ticket.v1.ListFieldSourcesRequest\x1a#.ticket.v1.ListFieldSourcesResponse\"m\xc2\xf3\x18!查询表单字段的数据来源\xca\xf3\x18!ticket.catalog.list_field_sources\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/ticket/field-source2\xf8\r\n" +
+	"\rTicketService\x12\x9d\x01\n" +
+	"\fCreateTicket\x12\x1e.ticket.v1.CreateTicketRequest\x1a\x1f.ticket.v1.CreateTicketResponse\"L\xc2\xf3\x18\f提交工单\xca\xf3\x18\x19ticket.main.create_ticket\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/ticket/order\x12\x99\x01\n" +
+	"\tGetTicket\x12\x1b.ticket.v1.GetTicketRequest\x1a\x1c.ticket.v1.GetTicketResponse\"Q\xc2\xf3\x18\x12查询工单详情\xca\xf3\x18\x16ticket.main.get_ticket\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/ticket/order/{id}\x12\xa6\x01\n" +
+	"\rListMyTickets\x12\x1f.ticket.v1.ListMyTicketsRequest\x1a\x1e.ticket.v1.ListTicketsResponse\"T\xc2\xf3\x18\x12查询我的工单\xca\xf3\x18\x1bticket.main.list_my_tickets\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/ticket/my-order\x12\x9c\x01\n" +
+	"\vListTickets\x12\x1d.ticket.v1.ListTicketsRequest\x1a\x1e.ticket.v1.ListTicketsResponse\"N\xc2\xf3\x18\x12查询全部工单\xca\xf3\x18\x18ticket.main.list_tickets\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/ticket/order\x12\xc6\x01\n" +
+	"\x12ListTicketComments\x12$.ticket.v1.ListTicketCommentsRequest\x1a%.ticket.v1.ListTicketCommentsResponse\"c\xc2\xf3\x18\x12查询工单评论\xca\xf3\x18 ticket.main.list_ticket_comments\x82\xd3\xe4\x93\x02#\x12!/api/v1/ticket/order/{id}/comment\x12\xc1\x01\n" +
+	"\x10AddTicketComment\x12\".ticket.v1.AddTicketCommentRequest\x1a#.ticket.v1.AddTicketCommentResponse\"d\xc2\xf3\x18\x12发表工单评论\xca\xf3\x18\x1eticket.main.add_ticket_comment\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/ticket/order/{id}/comment\x12\xbe\x01\n" +
+	"\x10UpdateTicketForm\x12\".ticket.v1.UpdateTicketFormRequest\x1a#.ticket.v1.UpdateTicketFormResponse\"a\xc2\xf3\x18\x12修改工单表单\xca\xf3\x18\x1eticket.main.update_ticket_form\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/ticket/order/{id}/form\x12\xc4\x01\n" +
+	"\x10ListFieldOptions\x12\".ticket.v1.ListFieldOptionsRequest\x1a#.ticket.v1.ListFieldOptionsResponse\"g\xc2\xf3\x18\x1e查询表单字段的候选项\xca\xf3\x18\x1eticket.main.list_field_options\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/ticket/field-option\x12\xa1\x01\n" +
 	"\n" +
-	"RateTicket\x12\x1c.ticket.v1.RateTicketRequest\x1a\x1d.ticket.v1.RateTicketResponse\";\xc2\xf3\x18\f评价工单\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/ticket/order/{id}/rating\x12\x89\x01\n" +
-	"\x0eGetTicketStats\x12 .ticket.v1.GetTicketStatsRequest\x1a!.ticket.v1.GetTicketStatsResponse\"2\xc2\xf3\x18\x12查询工单统计\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/ticket/statsB:Z8github.com/lanyulei/reborn/backend/core/api/ticket/v1;v1b\x06proto3"
+	"RateTicket\x12\x1c.ticket.v1.RateTicketRequest\x1a\x1d.ticket.v1.RateTicketResponse\"V\xc2\xf3\x18\f评价工单\xca\xf3\x18\x17ticket.main.rate_ticket\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/ticket/order/{id}/rating\x12\xa9\x01\n" +
+	"\x0eGetTicketStats\x12 .ticket.v1.GetTicketStatsRequest\x1a!.ticket.v1.GetTicketStatsResponse\"R\xc2\xf3\x18\x12查询工单统计\xca\xf3\x18\x1cticket.main.get_ticket_stats\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/ticket/statsB:Z8github.com/lanyulei/reborn/backend/core/api/ticket/v1;v1b\x06proto3"
 
 var (
 	file_ticket_v1_ticket_proto_rawDescOnce sync.Once

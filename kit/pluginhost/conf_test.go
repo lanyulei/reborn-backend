@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
-	"github.com/lanyulei/reborn/backend/kit/plugin"
+	"github.com/lanyulei/reborn/backend/kit/plugin/host"
 )
 
 // 安全基线是缺省要求：没有签名公钥、没有 cgroup 都启动失败，各有一个显式的开发环境放行开关。
@@ -79,7 +79,7 @@ func TestNewFromConfEnforcesSecurityBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.m.Isolation() != plugin.IsolationWatchdog || h.signatureRequired || h.instance == "" {
+	if h.m.Isolation() != host.IsolationWatchdog || h.signatureRequired || h.instance == "" {
 		t.Fatalf("dev host = isolation %s, signature required %v, instance %q", h.m.Isolation(), h.signatureRequired, h.instance)
 	}
 	cleanup()

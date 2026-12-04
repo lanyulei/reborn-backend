@@ -2,16 +2,15 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-
-	"github.com/jackc/pgx/v5"
 )
 
 var _ biz.RelationTypeRepo = (*relationTypeRepo)(nil)
@@ -42,7 +41,7 @@ func (r *relationTypeRepo) Create(ctx context.Context, t *biz.RelationType) erro
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		t.Code, t.Name, t.ForwardName, t.BackwardName, t.SrcModel, t.DstModel, t.Cardinality, t.OnDelete, t.Description, t.CreateTime, t.UpdateTime)
 	if err != nil {
-		if isUniqueViolation(err, "cmdb_relation_type_pkey") {
+		if dbx.IsUniqueViolation(err, "cmdb_relation_type_pkey") {
 			return biz.ErrRelationTypeCodeExists
 		}
 		return fmt.Errorf("insert cmdb relation type: %w", err)
@@ -56,10 +55,7 @@ func (r *relationTypeRepo) Get(ctx context.Context, code string) (*biz.RelationT
 		"SELECT "+relationTypeSelectColumns+" FROM cmdb_relation_type t WHERE t.code = $1 AND t.delete_time IS NULL", code)
 	t, err := scanRelationType(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrRelationTypeNotFound
-		}
-		return nil, fmt.Errorf("get cmdb relation type: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRelationTypeNotFound, "get cmdb relation type")
 	}
 	return t, nil
 }

@@ -14,29 +14,18 @@ var AlertP2ProviderSet = wire.NewSet(
 	wire.Struct(new(AlertDetailDeps), "*"), NewAlertDetailUsecase, wire.Struct(new(AlertActionDeps), "*"), NewAlertActionUsecase, wire.Struct(new(AlertDeps), "*"), NewAlertUsecase,
 )
 
-// AlertRefReader 事件操作与展示用到的批量只读查询（运行表）。
-type AlertRefReader interface {
-	// ListByIDs 批量取事件；不存在的不在结果中。
-	ListByIDs(ctx context.Context, ids []string) ([]*Alert, error)
-	// RuleNames 这些事件各自的规则名称（事件 ID → 触发时的规则名）；不存在的不在结果中。
-	RuleNames(ctx context.Context, alertIDs []string) (map[string]string, error)
-	// PendingClose 这些事件里已下达手动关闭、引擎尚未执行的。
-	PendingClose(ctx context.Context, alertIDs []string) (map[string]bool, error)
-}
-
 // AlertDecorator 批量补齐事件视图里第二、三期的展示名（implements AlertViewDecorator）：每类名称
 // 一次查询，不逐行查。
 type AlertDecorator struct {
 	dir      Directory
-	inhibits InhibitNames
-	cis      CIIndexReader
-	links    AlertTicketLinks
-	refs     AlertRefReader
+	inhibits InhibitRepo
+	cis      CIIndexRepo
+	ops      AlertOpsRepo
 }
 
 // NewAlertDecorator new an AlertDecorator.
-func NewAlertDecorator(dir Directory, inhibits InhibitNames, cis CIIndexReader, links AlertTicketLinks, refs AlertRefReader) *AlertDecorator {
-	return &AlertDecorator{dir: dir, inhibits: inhibits, cis: cis, links: links, refs: refs}
+func NewAlertDecorator(dir Directory, inhibits InhibitRepo, cis CIIndexRepo, ops AlertOpsRepo) *AlertDecorator {
+	return &AlertDecorator{dir: dir, inhibits: inhibits, cis: cis, ops: ops}
 }
 
 // Decorate implements AlertViewDecorator.
@@ -76,7 +65,7 @@ func (d *AlertDecorator) Decorate(ctx context.Context, views []*AlertView) error
 		}
 	}
 	if sources = uniq(sources); len(sources) > 0 {
-		if sourceNames, err = d.refs.RuleNames(ctx, sources); err != nil {
+		if sourceNames, err = d.ops.RuleNames(ctx, sources); err != nil {
 			return err
 		}
 	}
@@ -86,12 +75,12 @@ func (d *AlertDecorator) Decorate(ctx context.Context, views []*AlertView) error
 		}
 	}
 	if len(ticketed) > 0 {
-		if links, err = d.links.TicketLinks(ctx, ticketed); err != nil {
+		if links, err = d.ops.TicketLinks(ctx, ticketed); err != nil {
 			return err
 		}
 	}
 	if len(firing) > 0 {
-		if closing, err = d.refs.PendingClose(ctx, firing); err != nil {
+		if closing, err = d.ops.PendingClose(ctx, firing); err != nil {
 			return err
 		}
 	}

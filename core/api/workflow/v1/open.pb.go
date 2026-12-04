@@ -442,12 +442,12 @@ const file_workflow_v1_open_proto_rawDesc = "" +
 	"\tvariables\x18\x03 \x01(\v2\x17.google.protobuf.StructR\tvariables\"Y\n" +
 	"\x19OpenCancelInstanceRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\"\n" +
-	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xe8\aR\acomment2\xd7\x05\n" +
-	"\x13WorkflowOpenService\x12\xa7\x01\n" +
-	"\x11OpenStartInstance\x12%.workflow.v1.OpenStartInstanceRequest\x1a!.workflow.v1.OpenInstanceResponse\"H\xc2\xf3\x18\x1b开放接口：发起流程\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/open/workflow/instance\x12\xa5\x01\n" +
-	"\x0fOpenGetInstance\x12#.workflow.v1.OpenGetInstanceRequest\x1a!.workflow.v1.OpenInstanceResponse\"J\xc2\xf3\x18\x1b开放接口：查询流程\x82\xd3\xe4\x93\x02%\x12#/api/v1/open/workflow/instance/{id}\x12\xb5\x01\n" +
-	"\x12OpenSignalInstance\x12&.workflow.v1.OpenSignalInstanceRequest\x1a!.workflow.v1.OpenInstanceResponse\"T\xc2\xf3\x18\x1b开放接口：投递信号\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/open/workflow/instance/{id}/signal\x12\xb5\x01\n" +
-	"\x12OpenCancelInstance\x12&.workflow.v1.OpenCancelInstanceRequest\x1a!.workflow.v1.OpenInstanceResponse\"T\xc2\xf3\x18\x1b开放接口：撤回流程\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/open/workflow/instance/{id}/cancelB<Z:github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1b\x06proto3"
+	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xe8\aR\acomment2\xfb\x06\n" +
+	"\x13WorkflowOpenService\x12\xd0\x01\n" +
+	"\x11OpenStartInstance\x12%.workflow.v1.OpenStartInstanceRequest\x1a!.workflow.v1.OpenInstanceResponse\"q\xc2\xf3\x18\x1b开放接口：发起流程\xca\xf3\x18!workflow.open.open_start_instance\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/open/workflow/instance\x12\xcc\x01\n" +
+	"\x0fOpenGetInstance\x12#.workflow.v1.OpenGetInstanceRequest\x1a!.workflow.v1.OpenInstanceResponse\"q\xc2\xf3\x18\x1b开放接口：查询流程\xca\xf3\x18\x1fworkflow.open.open_get_instance\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02%\x12#/api/v1/open/workflow/instance/{id}\x12\xdf\x01\n" +
+	"\x12OpenSignalInstance\x12&.workflow.v1.OpenSignalInstanceRequest\x1a!.workflow.v1.OpenInstanceResponse\"~\xc2\xf3\x18\x1b开放接口：投递信号\xca\xf3\x18\"workflow.open.open_signal_instance\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/open/workflow/instance/{id}/signal\x12\xdf\x01\n" +
+	"\x12OpenCancelInstance\x12&.workflow.v1.OpenCancelInstanceRequest\x1a!.workflow.v1.OpenInstanceResponse\"~\xc2\xf3\x18\x1b开放接口：撤回流程\xca\xf3\x18\"workflow.open.open_cancel_instance\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/open/workflow/instance/{id}/cancelB<Z:github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1b\x06proto3"
 
 var (
 	file_workflow_v1_open_proto_rawDescOnce sync.Once

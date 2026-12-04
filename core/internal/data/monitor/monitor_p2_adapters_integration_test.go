@@ -13,13 +13,13 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	bizoncall "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	datacmdb "github.com/lanyulei/reborn/backend/core/internal/data/cmdb"
 	dataoncall "github.com/lanyulei/reborn/backend/core/internal/data/oncall"
 	dataworkflow "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 )
 
 // cmdbRoles cmdb 域 RoleSource 的桩：谁是超管、谁有哪些角色、谁持有「查询资源详情」接口权限。
@@ -180,10 +180,12 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	exec("INSERT INTO cmdb_role_scope (role_id, model_codes, envs) VALUES ($1, ARRAY['physical_server','network_device'], ARRAY['prod'])", roleB)
 	roles := cmdbRoles{admins: []string{uAdmin}, roles: map[string][]string{uBob: {roleB}, uCarol: {roleB}}, viewers: []string{uBob}}
 	scopes := bizcmdb.NewScopeUsecase(datacmdb.NewScopeRepo(e.d), roles, nil, models)
-	viewer, err := topbiz.NewMonitorCMDBViewer(scopes, ciUC, relationUC, nil)
+	ciPort, err := topbiz.NewCIPort(ciUC, relationUC, scopes, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	modelUC := bizcmdb.NewModelUsecase(bizcmdb.ModelDeps{Models: models, Fields: fields, RelTypes: relTypes, Relations: relations})
+	viewer := topbiz.NewMonitorCMDB(ciPort, modelUC)
 	card, exists, err := viewer.Card(ctx, uAdmin, vm1)
 	if err != nil || !exists || card == nil || card.Name != "vm-01" || card.ModelCode != "virtual_machine" || card.ModelName == "" ||
 		card.Env != "prod" || card.Status != "maintenance" || card.Owner != uAlice || !slices.Equal(card.Tags, []string{"core"}) {
@@ -244,8 +246,7 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	}
 
 	// 模型候选项：启用的模型，按名称排序。
-	modelUC := bizcmdb.NewModelUsecase(bizcmdb.ModelDeps{Models: models, Fields: fields, RelTypes: relTypes, Relations: relations})
-	got, err := topbiz.NewMonitorCMDBCatalog(modelUC).Models(ctx)
+	got, err := viewer.Models(ctx)
 	if err != nil || len(got) < 5 || !slices.ContainsFunc(got, func(m biz.CIModel) bool { return m.Code == "physical_server" && m.Name != "" }) {
 		t.Fatalf("Models() = %+v, %v", got, err)
 	}
@@ -285,7 +286,7 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	store, groupRepo := dataoncall.NewStore(e.d), dataoncall.NewGroupRepo(e.d)
 	groupUC := bizoncall.NewGroupUsecase(store, groupRepo, nil)
 	scheduleUC := bizoncall.NewScheduleUsecase(store, groupRepo, dataoncall.NewScheduleRepo(e.d), dataoncall.NewShiftRepo(e.d), nil)
-	oncallGroups := topbiz.NewMonitorOncallGroups(groupUC)
+	oncallGroups := topbiz.NewMonitorOncallGroups(&topbiz.OncallPort{Groups: groupUC, Schedules: scheduleUC})
 	groups, err := oncallGroups.Groups(ctx)
 	if err != nil || len(groups) != 2 || groups[0] != (biz.OncallGroup{ID: groupDB, Name: "DBA 组"}) || groups[1] != (biz.OncallGroup{ID: groupOps, Name: "运维组"}) {
 		t.Fatalf("Groups() = %+v, %v", groups, err)
@@ -296,7 +297,7 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	if admins, err := oncallGroups.AdminIDs(ctx, newID(t)); err != nil || len(admins) != 0 {
 		t.Fatalf("AdminIDs(missing group) = %v, %v", admins, err)
 	}
-	roster := topbiz.NewMonitorDutyRoster(scheduleUC)
+	roster := &topbiz.OncallPort{Schedules: scheduleUC}
 	if primary, backup, err := roster.OnDutyByRole(ctx, sched); err != nil || !slices.Equal(primary, []string{uAlice}) || !slices.Equal(backup, []string{uBob}) {
 		t.Fatalf("OnDutyByRole() = %v / %v, %v", primary, backup, err)
 	}
@@ -322,10 +323,7 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	}
 
 	// --- 工作日历来源 → 快照循环 → monitor_calendar。
-	cfgRepo, err := dataworkflow.NewConfigRepo(e.d, &conf.Notify{})
-	if err != nil {
-		t.Fatalf("NewConfigRepo() error = %v", err)
-	}
+	cfgRepo := dataworkflow.NewConfigRepo(e.d, &secretbox.Box{})
 	calUC := bizworkflow.NewCalendarUsecase(cfgRepo)
 	calSrc := topbiz.NewMonitorCalendarSource(calUC)
 	want := bizworkflow.CalendarConfig{

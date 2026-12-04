@@ -7,8 +7,8 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // MonitorAlertOps 告警事件操作相关仓储的内存实现（时间线、关闭指令、认领 / 关联列的条件更新、按资源
@@ -96,7 +96,7 @@ func (o *MonitorAlertOps) ListByAlert(_ context.Context, alertID string, limit i
 	return out[:min(len(out), limit)], nil
 }
 
-// TicketLinks implements biz.AlertTicketLinks.
+// TicketLinks implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) TicketLinks(_ context.Context, alertIDs []string) (map[string]biz.TicketLink, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -112,7 +112,7 @@ func (o *MonitorAlertOps) TicketLinks(_ context.Context, alertIDs []string) (map
 	return out, nil
 }
 
-// LinkTicketTx implements biz.AlertLinkWriter.
+// LinkTicketTx implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) LinkTicketTx(_ context.Context, _ txrun.Tx, alertID, ticketID string) (bool, string, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -127,7 +127,7 @@ func (o *MonitorAlertOps) LinkTicketTx(_ context.Context, _ txrun.Tx, alertID, t
 	return true, "", nil
 }
 
-// SetWorkflowInstanceTx implements biz.AlertLinkWriter.
+// SetWorkflowInstanceTx implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) SetWorkflowInstanceTx(_ context.Context, _ txrun.Tx, alertID, instanceID string) error {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -137,7 +137,7 @@ func (o *MonitorAlertOps) SetWorkflowInstanceTx(_ context.Context, _ txrun.Tx, a
 	return nil
 }
 
-// SetAISummaryTx implements biz.AlertLinkWriter.
+// SetAISummaryTx implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) SetAISummaryTx(_ context.Context, _ txrun.Tx, alertID, summary string) error {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -147,7 +147,7 @@ func (o *MonitorAlertOps) SetAISummaryTx(_ context.Context, _ txrun.Tx, alertID,
 	return nil
 }
 
-// FiringByCI implements biz.AlertCIStats.
+// FiringByCI implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) FiringByCI(_ context.Context, ciIDs []string, groups biz.GroupFilter) (map[string]int32, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -160,7 +160,7 @@ func (o *MonitorAlertOps) FiringByCI(_ context.Context, ciIDs []string, groups b
 	return out, nil
 }
 
-// ListByIDs implements biz.AlertRefReader.
+// ListByIDs implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) ListByIDs(_ context.Context, ids []string) ([]*biz.Alert, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -174,7 +174,7 @@ func (o *MonitorAlertOps) ListByIDs(_ context.Context, ids []string) ([]*biz.Ale
 	return out, nil
 }
 
-// RuleNames implements biz.AlertRefReader.
+// RuleNames implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) RuleNames(_ context.Context, alertIDs []string) (map[string]string, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -187,7 +187,7 @@ func (o *MonitorAlertOps) RuleNames(_ context.Context, alertIDs []string) (map[s
 	return out, nil
 }
 
-// PendingClose implements biz.AlertRefReader.
+// PendingClose implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) PendingClose(_ context.Context, alertIDs []string) (map[string]bool, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -213,19 +213,19 @@ func (o *MonitorAlertOps) update(alertID string, cond func(a *biz.Alert) bool, a
 	return true, nil
 }
 
-// AckTx implements biz.AlertAckWriter.
+// AckTx implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) AckTx(_ context.Context, _ txrun.Tx, alertID, userID string) (bool, error) {
 	return o.update(alertID, func(a *biz.Alert) bool { return a.AckUser == "" },
 		func(a *biz.Alert, now time.Time) { a.AckUser, a.AckTime = userID, &now })
 }
 
-// UnackTx implements biz.AlertAckWriter.
+// UnackTx implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) UnackTx(_ context.Context, _ txrun.Tx, alertID, expect string) (bool, error) {
 	return o.update(alertID, func(a *biz.Alert) bool { return a.AckUser == expect },
 		func(a *biz.Alert, _ time.Time) { a.AckUser, a.AckTime = "", nil })
 }
 
-// TransferTx implements biz.AlertAckWriter.
+// TransferTx implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) TransferTx(_ context.Context, _ txrun.Tx, alertID, expect, to string) (bool, error) {
 	return o.update(alertID, func(a *biz.Alert) bool { return a.AckUser == expect },
 		func(a *biz.Alert, now time.Time) {
@@ -236,7 +236,7 @@ func (o *MonitorAlertOps) TransferTx(_ context.Context, _ txrun.Tx, alertID, exp
 		})
 }
 
-// RequestClose implements biz.AlertCmdWriter.
+// RequestClose implements biz.AlertOpsRepo.
 func (o *MonitorAlertOps) RequestClose(_ context.Context, alertID, operator, reason string) (bool, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()

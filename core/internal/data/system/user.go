@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -13,9 +12,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 编译期断言锁住 biz 契约：接口签名漂移时在此处立即暴露（AGENTS.md §4.1）。
@@ -89,21 +86,11 @@ func NewUserRepo(data *basedata.Data) *userRepo {
 	return r
 }
 
-// mapUserUniqueViolation 将唯一约束冲突（23505）映射为业务哨兵错误；
-// 未知冲突原样返回，保留错误链。
-func mapUserUniqueViolation(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-		switch pgErr.ConstraintName {
-		case "uk_system_user_username":
-			return biz.ErrUserExists
-		case "uk_system_user_email":
-			return biz.ErrUserEmailExists
-		case "uk_system_user_phone":
-			return biz.ErrUserPhoneExists
-		}
-	}
-	return err
+// userUniqueErrors 唯一约束名 → 业务哨兵（dbx.MapUniqueViolation）。
+var userUniqueErrors = map[string]error{
+	"uk_system_user_username": biz.ErrUserExists,
+	"uk_system_user_email":    biz.ErrUserEmailExists,
+	"uk_system_user_phone":    biz.ErrUserPhoneExists,
 }
 
 // GetUser implements biz.UserReader.
@@ -112,10 +99,7 @@ func (r *userRepo) GetUser(ctx context.Context, id string) (*biz.User, error) {
 		"SELECT "+userSelectColumns+" FROM \"system_user\" WHERE id = $1 AND delete_time IS NULL", id)
 	u, err := scanUser(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrUserNotFound
-		}
-		return nil, fmt.Errorf("get user: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrUserNotFound, "get user")
 	}
 	return u, nil
 }
@@ -134,78 +118,55 @@ func (r *userRepo) GetUserByUsername(ctx context.Context, username string) (*biz
 		Scan(&p.id, &p.username, &password, &p.nickname, &p.email, &p.phone,
 			&p.gender, &p.isAdmin, &p.status, &p.createTime, &p.updateTime)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrUserNotFound
-		}
-		return nil, fmt.Errorf("get user by username: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrUserNotFound, "get user by username")
 	}
 	u := p.toEntity()
 	u.Password = password
 	return &u, nil
 }
 
-// ListUsers implements biz.UserReader：条件过滤 + 分页，两条参数化查询（count + 页数据）。
+// ListUsers implements biz.UserReader：条件过滤 + 分页（dbx.Page：count + 页数据两条参数化查询）。
 func (r *userRepo) ListUsers(ctx context.Context, filter biz.UserFilter, page, pageSize int64) ([]*biz.User, int64, error) {
-	where := []string{"delete_time IS NULL"}
-	args := make([]any, 0, 4)
-	if filter.Keyword != "" {
-		args = append(args, dbx.LikeContains(filter.Keyword))
-		n := strconv.Itoa(len(args))
-		if filter.NameOnly {
-			where = append(where, "(username ILIKE $"+n+" OR nickname ILIKE $"+n+")")
-		} else {
-			where = append(where, "(username ILIKE $"+n+" OR nickname ILIKE $"+n+" OR email ILIKE $"+n+" OR phone ILIKE $"+n+")")
-		}
+	cond := dbx.Where().Alive()
+	if filter.NameOnly {
+		cond.Keyword([]string{"username", "nickname"}, filter.Keyword)
+	} else {
+		cond.Keyword([]string{"username", "nickname", "email", "phone"}, filter.Keyword)
 	}
 	if filter.Status != nil {
-		args = append(args, *filter.Status)
-		where = append(where, "status = $"+strconv.Itoa(len(args)))
+		cond.And("status = ?", *filter.Status)
 	}
 	if filter.DeptID != "" {
-		args = append(args, filter.DeptID)
-		where = append(where, userDeptFilter(strconv.Itoa(len(args)), filter.IncludeSubDepts))
+		cond.Raw(userDeptFilter(cond.Add(filter.DeptID), filter.IncludeSubDepts))
 	}
-	whereClause := strings.Join(where, " AND ")
-
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM \"system_user\" WHERE "+whereClause, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count users: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-
-	args = append(args, pageSize, (page-1)*pageSize)
-	query := "SELECT " + userSelectColumns + " FROM \"system_user\" WHERE " + whereClause +
-		" ORDER BY create_time DESC, id DESC LIMIT $" + strconv.Itoa(len(args)-1) +
-		" OFFSET $" + strconv.Itoa(len(args))
-	rows, err := r.data.Pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list users: %w", err)
-	}
-	defer rows.Close()
-
 	users := make([]*biz.User, 0, pageSize)
-	for rows.Next() {
-		u, err := scanUser(rows.Scan)
-		if err != nil {
-			return nil, 0, fmt.Errorf("scan user: %w", err)
-		}
-		users = append(users, u)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "users", Select: userSelectColumns, From: `"system_user"`, Where: cond,
+		Sort: dbx.NewestFirst, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			u, err := scanUser(rows.Scan)
+			if err != nil {
+				return err
+			}
+			users = append(users, u)
+			return nil
+		},
+	})
+	if err != nil || total == 0 {
+		return nil, 0, err
 	}
-	return users, total, rows.Err()
+	return users, total, nil
 }
 
-// userDeptFilter 构造「属于某部门」的过滤子句（n 为部门 ID 实参序号）：
+// userDeptFilter 构造「属于某部门」的过滤子句（p 为部门 ID 的占位符，如 $3）：
 // includeSub 时按物化路径前缀匹配整棵子树，否则只匹配直属。子树匹配由用户侧
 // 驱动（经归属表按 user_id 取其部门，再按主键取路径比对前缀），不扫部门表。
-func userDeptFilter(n string, includeSub bool) string {
+func userDeptFilter(p string, includeSub bool) string {
 	if !includeSub {
-		return `EXISTS (SELECT 1 FROM system_user_dept ud WHERE ud.user_id = "system_user".id AND ud.dept_id = $` + n + `)`
+		return `EXISTS (SELECT 1 FROM system_user_dept ud WHERE ud.user_id = "system_user".id AND ud.dept_id = ` + p + `)`
 	}
 	return `EXISTS (SELECT 1 FROM system_user_dept ud JOIN system_dept d ON d.id = ud.dept_id AND d.delete_time IS NULL` +
-		` WHERE ud.user_id = "system_user".id AND d.path LIKE (SELECT path FROM system_dept WHERE id = $` + n + ` AND delete_time IS NULL) || '%')`
+		` WHERE ud.user_id = "system_user".id AND d.path LIKE (SELECT path FROM system_dept WHERE id = ` + p + ` AND delete_time IS NULL) || '%')`
 }
 
 // CreateUser implements biz.UserWriter：审计时间由用例统一生成并显式落库（保证出参一致），
@@ -213,11 +174,11 @@ func userDeptFilter(n string, includeSub bool) string {
 func (r *userRepo) CreateUser(ctx context.Context, user *biz.User) error {
 	_, err := r.data.Pool.Exec(ctx,
 		`INSERT INTO "system_user" (id, username, password, nickname, email, phone, gender, is_admin, status, create_time, update_time)
-		 VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9, $10, $11, $12)`,
+		 VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9, $10, $11)`,
 		user.ID, user.Username, user.Password, user.Nickname, user.Email, user.Phone,
 		user.Gender, user.IsAdmin, user.Status, user.CreateTime, user.UpdateTime)
 	if err != nil {
-		return mapUserUniqueViolation(err)
+		return dbx.MapUniqueViolation(err, userUniqueErrors)
 	}
 	return nil
 }
@@ -228,10 +189,10 @@ func (r *userRepo) CreateUserWithRoles(ctx context.Context, user *biz.User, role
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO "system_user" (id, username, password, nickname, email, phone, gender, is_admin, status, create_time, update_time)
-			 VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9, $10, $11, $12)`,
+			 VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9, $10, $11)`,
 			user.ID, user.Username, user.Password, user.Nickname, user.Email, user.Phone,
 			user.Gender, user.IsAdmin, user.Status, user.CreateTime, user.UpdateTime); err != nil {
-			return mapUserUniqueViolation(err)
+			return dbx.MapUniqueViolation(err, userUniqueErrors)
 		}
 		for _, roleID := range roleIDs {
 			id, err := idgen.NewID()
@@ -296,7 +257,7 @@ func (r *userRepo) UpdateUser(ctx context.Context, id string, upd biz.UserUpdate
 	if upd.Depts == nil {
 		tag, err := r.data.Pool.Exec(ctx, query, args...)
 		if err != nil {
-			return mapUserUniqueViolation(err)
+			return dbx.MapUniqueViolation(err, userUniqueErrors)
 		}
 		if tag.RowsAffected() == 0 {
 			return biz.ErrUserNotFound
@@ -306,7 +267,7 @@ func (r *userRepo) UpdateUser(ctx context.Context, id string, upd biz.UserUpdate
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, query, args...)
 		if err != nil {
-			return mapUserUniqueViolation(err)
+			return dbx.MapUniqueViolation(err, userUniqueErrors)
 		}
 		if tag.RowsAffected() == 0 {
 			return biz.ErrUserNotFound

@@ -14,6 +14,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
 service LoginLogService {
   // ListLoginLogs 分页查询登录日志，page_size 上限 100。
   rpc ListLoginLogs(ListLoginLogsRequest) returns (ListLoginLogsResponse) {
+    option (system.v1.perm) = "system.login_log.list_login_logs";
     option (google.api.http) = {
       get: "/api/v1/system/login-log"
     };

@@ -10,7 +10,7 @@ import (
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // fakeDocumentRepo 内存文档仓储：复刻 data 层的乐观锁（version 不等于期望值即冲突）与列表过滤口径。
@@ -99,7 +99,19 @@ func (f *fakeDocumentRepo) SoftDelete(_ context.Context, id string, _ time.Time)
 	return nil
 }
 
-func (f *fakeDocumentRepo) MarkReviewNotified(context.Context, string, time.Time) error { return nil }
+// ClaimReviewNotice 复刻 data 层的条件更新：仍是已发布、设了复审时间、本阶段尚未提醒才领到。
+func (f *fakeDocumentRepo) ClaimReviewNotice(_ context.Context, id string, at time.Time) (bool, error) {
+	d, ok := f.docs[id]
+	if !ok || d.Status != DocStatusPublished || d.ReviewAt == nil {
+		return false, nil
+	}
+	if d.ReviewNotifyTime != nil && (d.ReviewAt.After(at) || !d.ReviewNotifyTime.Before(*d.ReviewAt)) {
+		return false, nil
+	}
+	t := at
+	d.ReviewNotifyTime = &t
+	return true, nil
+}
 
 func (f *fakeDocumentRepo) SetAISummary(context.Context, string, string, []string) error { return nil }
 
@@ -497,7 +509,7 @@ func TestRollbackGoesThroughReview(t *testing.T) {
 // reviewNotices 记下发出的通知条数。
 type reviewNotices struct{ n int }
 
-func (r *reviewNotices) NotifyEvent(context.Context, txrun.Tx, biznotify.Event) (*biznotify.Event, error) {
+func (r *reviewNotices) NotifyEvent(context.Context, txrun.Tx, biznotify.Notice) (*biznotify.Event, error) {
 	r.n++
 	return nil, nil
 }

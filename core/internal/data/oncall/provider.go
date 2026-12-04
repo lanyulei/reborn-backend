@@ -4,12 +4,9 @@ package data
 
 import (
 	"context"
-	"errors"
 
 	"github.com/google/wire"
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 )
@@ -31,19 +28,6 @@ var ProviderSet = wire.NewSet(
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-// isUniqueViolation 报告是否唯一约束冲突（constraint 为空不区分约束）。
-func isUniqueViolation(err error, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation &&
-		(constraint == "" || pgErr.ConstraintName == constraint)
-}
-
-// isExclusionViolation 报告是否排他约束冲突（班次时间重叠）。
-func isExclusionViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.ExclusionViolation
 }
 
 // userAvailableExpr 用户可用判定（别名 u）：存在、未删除且状态为可用。

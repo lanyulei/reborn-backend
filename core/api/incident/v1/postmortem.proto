@@ -13,11 +13,13 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1"
 // IncidentPostmortemService 复盘：结构化文档（草稿 → 完成生成不可变版本 → 修订）、AI 初稿、改进项与建单。
 service IncidentPostmortemService {
   rpc GetPostmortem(GetPostmortemRequest) returns (PostmortemResponse) {
+    option (system.v1.perm) = "incident.postmortem.get_postmortem";
     option (google.api.http) = {get: "/api/v1/incident/{id}/postmortem"};
     option (system.v1.title) = "查询故障复盘";
   }
   // SavePostmortem 保存草稿（未完成时）或修订稿（完成后须先 Revise）。
   rpc SavePostmortem(SavePostmortemRequest) returns (PostmortemResponse) {
+    option (system.v1.perm) = "incident.postmortem.save_postmortem";
     option (google.api.http) = {
       put: "/api/v1/incident/{id}/postmortem"
       body: "*"
@@ -26,6 +28,7 @@ service IncidentPostmortemService {
   }
   // CompletePostmortem 标记完成：生成版本 vN+1 并锁定。
   rpc CompletePostmortem(CompletePostmortemRequest) returns (PostmortemResponse) {
+    option (system.v1.perm) = "incident.postmortem.complete_postmortem";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/postmortem:complete"
       body: "*"
@@ -34,6 +37,7 @@ service IncidentPostmortemService {
   }
   // RevisePostmortem 进入修订：解锁为「复盘中」，再次完成生成新版本。
   rpc RevisePostmortem(RevisePostmortemRequest) returns (PostmortemResponse) {
+    option (system.v1.perm) = "incident.postmortem.revise_postmortem";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/postmortem:revise"
       body: "*"
@@ -41,11 +45,13 @@ service IncidentPostmortemService {
     option (system.v1.title) = "修订故障复盘";
   }
   rpc ListPostmortemVersions(ListPostmortemVersionsRequest) returns (ListPostmortemVersionsResponse) {
+    option (system.v1.perm) = "incident.postmortem.list_postmortem_versions";
     option (google.api.http) = {get: "/api/v1/incident/{id}/postmortem/version"};
     option (system.v1.title) = "查询故障复盘版本";
   }
   // DraftPostmortem AI 生成复盘初稿（不落库）。
   rpc DraftPostmortem(DraftPostmortemRequest) returns (PostmortemDocResponse) {
+    option (system.v1.perm) = "incident.postmortem.draft_postmortem";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/postmortem:draft"
       body: "*"
@@ -54,14 +60,17 @@ service IncidentPostmortemService {
   }
   // GenerateTimeline 系统生成时间线初稿（关键事件，去掉通知与系统噪声）。
   rpc GenerateTimeline(GenerateTimelineRequest) returns (GenerateTimelineResponse) {
+    option (system.v1.perm) = "incident.postmortem.generate_timeline";
     option (google.api.http) = {get: "/api/v1/incident/{id}/postmortem:timeline"};
     option (system.v1.title) = "生成故障复盘时间线";
   }
   rpc ListActionItems(ListActionItemsRequest) returns (ListActionItemsResponse) {
+    option (system.v1.perm) = "incident.postmortem.list_action_items";
     option (google.api.http) = {get: "/api/v1/incident-action-item"};
     option (system.v1.title) = "查询故障改进项";
   }
   rpc SaveActionItem(SaveActionItemRequest) returns (ActionItemResponse) {
+    option (system.v1.perm) = "incident.postmortem.save_action_item";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/action-item"
       body: "*"
@@ -69,11 +78,13 @@ service IncidentPostmortemService {
     option (system.v1.title) = "保存故障改进项";
   }
   rpc DeleteActionItem(DeleteActionItemRequest) returns (EmptyPostmortemResponse) {
+    option (system.v1.perm) = "incident.postmortem.delete_action_item";
     option (google.api.http) = {delete: "/api/v1/incident/{id}/action-item/{item_id}"};
     option (system.v1.title) = "删除故障改进项";
   }
   // CreateActionItemTicket 改进项建单（幂等）。
   rpc CreateActionItemTicket(CreateActionItemTicketRequest) returns (ActionItemResponse) {
+    option (system.v1.perm) = "incident.postmortem.create_action_item_ticket";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/action-item/{item_id}:ticket"
       body: "*"

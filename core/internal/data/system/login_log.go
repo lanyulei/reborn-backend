@@ -3,10 +3,10 @@ package data
 import (
 	"context"
 	"fmt"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
@@ -138,55 +138,34 @@ func (r *loginLogRepo) maybePurge() {
 	}()
 }
 
-// ListLoginLogs implements biz.LoginLogReader：条件过滤 + 分页，两条参数化查询
-// （count + 页数据）。动态 WHERE 仅拼接静态条件片段，值全部参数化。
+// ListLoginLogs implements biz.LoginLogReader：条件过滤 + 分页（dbx.Page）。动态 WHERE 只拼静态片段，
+// 值全部参数化（dbx.Cond）。
 func (r *loginLogRepo) ListLoginLogs(ctx context.Context, filter biz.LoginLogFilter, page, pageSize int64) ([]*biz.LoginLog, int64, error) {
-	where := []string{"true"}
-	args := make([]any, 0, 4)
-	if filter.Username != "" {
-		args = append(args, dbx.LikeContains(filter.Username))
-		where = append(where, "username ILIKE $"+strconv.Itoa(len(args)))
-	}
+	cond := dbx.Where().Keyword([]string{"username"}, filter.Username)
 	if filter.Result != nil {
-		args = append(args, *filter.Result)
-		where = append(where, "result = $"+strconv.Itoa(len(args)))
+		cond.And("result = ?", *filter.Result)
 	}
 	if filter.StartTime != nil {
-		args = append(args, *filter.StartTime)
-		where = append(where, "create_time >= $"+strconv.Itoa(len(args)))
+		cond.And("create_time >= ?", *filter.StartTime)
 	}
 	if filter.EndTime != nil {
-		args = append(args, *filter.EndTime)
-		where = append(where, "create_time <= $"+strconv.Itoa(len(args)))
+		cond.And("create_time <= ?", *filter.EndTime)
 	}
-	whereClause := strings.Join(where, " AND ")
-
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM system_login_log WHERE "+whereClause, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count login logs: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-
-	args = append(args, pageSize, (page-1)*pageSize)
-	query := "SELECT " + loginLogSelectColumns + " FROM system_login_log WHERE " + whereClause +
-		" ORDER BY create_time DESC, id DESC LIMIT $" + strconv.Itoa(len(args)-1) +
-		" OFFSET $" + strconv.Itoa(len(args))
-	rows, err := r.data.Pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list login logs: %w", err)
-	}
-	defer rows.Close()
-
 	logs := make([]*biz.LoginLog, 0, pageSize)
-	for rows.Next() {
-		l, err := scanLoginLog(rows.Scan)
-		if err != nil {
-			return nil, 0, fmt.Errorf("scan login log: %w", err)
-		}
-		logs = append(logs, l)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "login logs", Select: loginLogSelectColumns, From: "system_login_log", Where: cond,
+		Sort: dbx.NewestFirst, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			l, err := scanLoginLog(rows.Scan)
+			if err != nil {
+				return err
+			}
+			logs = append(logs, l)
+			return nil
+		},
+	})
+	if err != nil || total == 0 {
+		return nil, 0, err
 	}
-	return logs, total, rows.Err()
+	return logs, total, nil
 }

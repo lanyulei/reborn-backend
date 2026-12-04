@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	topbiz "github.com/lanyulei/reborn/backend/core/internal/biz"
@@ -54,6 +55,20 @@ func builtinSeed(t *testing.T, direction string) string {
 		t.Fatalf("read the built-in seed migration: %v", err)
 	}
 	return string(raw)
+}
+
+// permissionCodeRemap 迁移 0109 里把 system_permission.operation 从 md5 改写成稳定权限码的那条 UPDATE。
+func permissionCodeRemap(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "0109_system_operation_codes.up.sql"))
+	if err != nil {
+		t.Fatalf("read the permission code migration: %v", err)
+	}
+	i := strings.Index(string(raw), "UPDATE system_permission")
+	if i < 0 {
+		t.Fatal("0109 has no permission remap statement")
+	}
+	return string(raw[i:])
 }
 
 func (e *env) exec(sql string, args ...any) {
@@ -363,7 +378,7 @@ func TestIntegration_BuiltinSeedWorks(t *testing.T) {
 		t.Fatalf("%d event tickets carry SLA deadlines, want 1", n)
 	}
 	// 容器平台的三张模板：能用于审批，并且能由平台代提（只填它认识的字段），到处理部门负责人那里等审批。
-	changes := topbiz.NewK8sChangeTickets(NewCatalogRepo(e.d), e.uc, e.rt)
+	changes := topbiz.NewK8sChangeTickets(&topbiz.TicketPort{Reader: NewCatalogRepo(e.d), Tickets: e.uc, Runtime: e.rt})
 	for _, name := range []string{"K8s 变更审批", "申请命名空间与配额", "申请集群权限"} {
 		id := ""
 		if err := e.d.Pool.QueryRow(ctx, `SELECT id::text FROM ticket_template WHERE name = $1`, name).Scan(&id); err != nil {
@@ -423,8 +438,11 @@ func TestIntegration_BuiltinSeedFreshInstallDefaults(t *testing.T) {
 	}
 
 	// 新装机：作业审批指向内置流程；默认角色得到「我的工单」「提交工单」及其接口。
+	// 0101 写入的是当时的 md5 权限码，真实装机时随后的 0109 会把它们改写成稳定权限码；这里重放 0101 后也要重放
+	// 0109 的改写，才能与今天的 OperationCode 比对。
 	reset(true)
 	e.exec(seed)
+	e.exec(permissionCodeRemap(t))
 	key, version, grants, permissions := state()
 	if key != "builtin_leader_approval" || permissions == 0 || grants != permissions+2 {
 		t.Fatalf("a fresh installation: job approval %q, %d grants, %d permissions; want the flow wired and menu + element + apis granted", key, grants, permissions)

@@ -1656,20 +1656,20 @@ const file_oncall_v1_group_proto_rawDesc = "" +
 	"\f_schedule_id\"Z\n" +
 	"\x16ListChangeLogsResponse\x12*\n" +
 	"\x05items\x18\x01 \x03(\v2\x14.oncall.v1.ChangeLogR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\xa2\r\n" +
-	"\x12OncallGroupService\x12}\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total2\x83\x10\n" +
+	"\x12OncallGroupService\x12\x99\x01\n" +
 	"\n" +
-	"ListGroups\x12\x1c.oncall.v1.ListGroupsRequest\x1a\x1d.oncall.v1.ListGroupsResponse\"2\xc2\xf3\x18\x12查询值班分组\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/oncall/group\x12\x83\x01\n" +
-	"\vCreateGroup\x12\x1d.oncall.v1.CreateGroupRequest\x1a\x1e.oncall.v1.CreateGroupResponse\"5\xc2\xf3\x18\x12新建值班分组\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/oncall/group\x12\x82\x01\n" +
-	"\bGetGroup\x12\x1a.oncall.v1.GetGroupRequest\x1a\x1b.oncall.v1.GetGroupResponse\"=\xc2\xf3\x18\x18查询值班分组详情\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/oncall/group/{id}\x12\x88\x01\n" +
-	"\vUpdateGroup\x12\x1d.oncall.v1.UpdateGroupRequest\x1a\x1e.oncall.v1.UpdateGroupResponse\":\xc2\xf3\x18\x12编辑值班分组\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/oncall/group/{id}\x12\x85\x01\n" +
-	"\vDeleteGroup\x12\x1d.oncall.v1.DeleteGroupRequest\x1a\x1e.oncall.v1.DeleteGroupResponse\"7\xc2\xf3\x18\x12删除值班分组\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/oncall/group/{id}\x12\xa1\x01\n" +
-	"\x10ListGroupMembers\x12\".oncall.v1.ListGroupMembersRequest\x1a#.oncall.v1.ListGroupMembersResponse\"D\xc2\xf3\x18\x12查询分组成员\x82\xd3\xe4\x93\x02(\x12&/api/v1/oncall/group/{group_id}/member\x12\xa1\x01\n" +
-	"\x0fAddGroupMembers\x12!.oncall.v1.AddGroupMembersRequest\x1a\".oncall.v1.AddGroupMembersResponse\"G\xc2\xf3\x18\x12添加分组成员\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/oncall/group/{group_id}/member\x12\xb7\x01\n" +
-	"\x11UpdateGroupMember\x12#.oncall.v1.UpdateGroupMemberRequest\x1a$.oncall.v1.UpdateGroupMemberResponse\"W\xc2\xf3\x18\x18修改分组成员身份\x82\xd3\xe4\x93\x025:\x01*\x1a0/api/v1/oncall/group/{group_id}/member/{user_id}\x12\xae\x01\n" +
-	"\x11RemoveGroupMember\x12#.oncall.v1.RemoveGroupMemberRequest\x1a$.oncall.v1.RemoveGroupMemberResponse\"N\xc2\xf3\x18\x12移出分组成员\x82\xd3\xe4\x93\x022*0/api/v1/oncall/group/{group_id}/member/{user_id}\x12\xa4\x01\n" +
-	"\x12ListUserCandidates\x12$.oncall.v1.ListUserCandidatesRequest\x1a%.oncall.v1.ListUserCandidatesResponse\"A\xc2\xf3\x18\x18查询可选值班成员\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/oncall/user-candidate\x12\x94\x01\n" +
-	"\x0eListChangeLogs\x12 .oncall.v1.ListChangeLogsRequest\x1a!.oncall.v1.ListChangeLogsResponse\"=\xc2\xf3\x18\x18查询值班变更记录\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/oncall/change-logB:Z8github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1b\x06proto3"
+	"ListGroups\x12\x1c.oncall.v1.ListGroupsRequest\x1a\x1d.oncall.v1.ListGroupsResponse\"N\xc2\xf3\x18\x12查询值班分组\xca\xf3\x18\x18oncall.group.list_groups\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/oncall/group\x12\xa0\x01\n" +
+	"\vCreateGroup\x12\x1d.oncall.v1.CreateGroupRequest\x1a\x1e.oncall.v1.CreateGroupResponse\"R\xc2\xf3\x18\x12新建值班分组\xca\xf3\x18\x19oncall.group.create_group\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/oncall/group\x12\x9c\x01\n" +
+	"\bGetGroup\x12\x1a.oncall.v1.GetGroupRequest\x1a\x1b.oncall.v1.GetGroupResponse\"W\xc2\xf3\x18\x18查询值班分组详情\xca\xf3\x18\x16oncall.group.get_group\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/oncall/group/{id}\x12\xa5\x01\n" +
+	"\vUpdateGroup\x12\x1d.oncall.v1.UpdateGroupRequest\x1a\x1e.oncall.v1.UpdateGroupResponse\"W\xc2\xf3\x18\x12编辑值班分组\xca\xf3\x18\x19oncall.group.update_group\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/oncall/group/{id}\x12\xa2\x01\n" +
+	"\vDeleteGroup\x12\x1d.oncall.v1.DeleteGroupRequest\x1a\x1e.oncall.v1.DeleteGroupResponse\"T\xc2\xf3\x18\x12删除值班分组\xca\xf3\x18\x19oncall.group.delete_group\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/oncall/group/{id}\x12\xc4\x01\n" +
+	"\x10ListGroupMembers\x12\".oncall.v1.ListGroupMembersRequest\x1a#.oncall.v1.ListGroupMembersResponse\"g\xc2\xf3\x18\x12查询分组成员\xca\xf3\x18\x1foncall.group.list_group_members\x82\xd3\xe4\x93\x02(\x12&/api/v1/oncall/group/{group_id}/member\x12\xc3\x01\n" +
+	"\x0fAddGroupMembers\x12!.oncall.v1.AddGroupMembersRequest\x1a\".oncall.v1.AddGroupMembersResponse\"i\xc2\xf3\x18\x12添加分组成员\xca\xf3\x18\x1eoncall.group.add_group_members\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/oncall/group/{group_id}/member\x12\xdb\x01\n" +
+	"\x11UpdateGroupMember\x12#.oncall.v1.UpdateGroupMemberRequest\x1a$.oncall.v1.UpdateGroupMemberResponse\"{\xc2\xf3\x18\x18修改分组成员身份\xca\xf3\x18 oncall.group.update_group_member\x82\xd3\xe4\x93\x025:\x01*\x1a0/api/v1/oncall/group/{group_id}/member/{user_id}\x12\xd2\x01\n" +
+	"\x11RemoveGroupMember\x12#.oncall.v1.RemoveGroupMemberRequest\x1a$.oncall.v1.RemoveGroupMemberResponse\"r\xc2\xf3\x18\x12移出分组成员\xca\xf3\x18 oncall.group.remove_group_member\x82\xd3\xe4\x93\x022*0/api/v1/oncall/group/{group_id}/member/{user_id}\x12\xc9\x01\n" +
+	"\x12ListUserCandidates\x12$.oncall.v1.ListUserCandidatesRequest\x1a%.oncall.v1.ListUserCandidatesResponse\"f\xc2\xf3\x18\x18查询可选值班成员\xca\xf3\x18!oncall.group.list_user_candidates\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/oncall/user-candidate\x12\xb5\x01\n" +
+	"\x0eListChangeLogs\x12 .oncall.v1.ListChangeLogsRequest\x1a!.oncall.v1.ListChangeLogsResponse\"^\xc2\xf3\x18\x18查询值班变更记录\xca\xf3\x18\x1doncall.group.list_change_logs\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/oncall/change-logB:Z8github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1b\x06proto3"
 
 var (
 	file_oncall_v1_group_proto_rawDescOnce sync.Once

@@ -44,17 +44,13 @@ type SavedViewItem struct {
 	CanEdit   bool
 }
 
-// SavedViewReader 聚合视图读仓储。
-type SavedViewReader interface {
+// SavedViewRepo 聚合视图仓储。Update / Delete 以读取时的所有者与公共标记围栏：判定权限所依据的
+// 内容若被并发修改，写入不命中并返回 ErrAlertViewNotFound。
+type SavedViewRepo interface {
 	// ListVisible 全部公共视图 + ownerID 的个人视图：公共在前，各自按名称排序，至多 limit 个。
 	ListVisible(ctx context.Context, ownerID string, limit int) ([]*SavedView, error)
 	// Get 不存在返回 ErrAlertViewNotFound。
 	Get(ctx context.Context, id string) (*SavedView, error)
-}
-
-// SavedViewWriter 聚合视图写仓储。Update / Delete 以读取时的所有者与公共标记围栏：判定权限所依据的
-// 内容若被并发修改，写入不命中并返回 ErrAlertViewNotFound。
-type SavedViewWriter interface {
 	// Create 同一所有者下重名返回 ErrAlertViewNameExists；新建的是个人视图且该所有者的个人视图数已达
 	// maxPersonal 时返回 ErrAlertViewInvalid（事务内判定，并发下不会超限）。回填时间。
 	Create(ctx context.Context, v *SavedView, maxPersonal int) error
@@ -67,14 +63,13 @@ type SavedViewWriter interface {
 // 可以创建、修改与删除。视图只保存展示方式：打开视图时聚合接口照常按调用方自己的数据范围取数。
 type AlertViewUsecase struct {
 	scopes *ScopeUsecase
-	reader SavedViewReader
-	writer SavedViewWriter
+	views  SavedViewRepo
 	dir    Directory
 }
 
 // NewAlertViewUsecase new an AlertViewUsecase.
-func NewAlertViewUsecase(scopes *ScopeUsecase, reader SavedViewReader, writer SavedViewWriter, dir Directory) *AlertViewUsecase {
-	return &AlertViewUsecase{scopes: scopes, reader: reader, writer: writer, dir: dir}
+func NewAlertViewUsecase(scopes *ScopeUsecase, views SavedViewRepo, dir Directory) *AlertViewUsecase {
+	return &AlertViewUsecase{scopes: scopes, views: views, dir: dir}
 }
 
 func viewInvalid(format string, args ...any) error {
@@ -130,7 +125,7 @@ func (uc *AlertViewUsecase) List(ctx context.Context, userID string) ([]*SavedVi
 	if err != nil {
 		return nil, err
 	}
-	views, err := uc.reader.ListVisible(ctx, userID, maxListedViews)
+	views, err := uc.views.ListVisible(ctx, userID, maxListedViews)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +177,7 @@ func (uc *AlertViewUsecase) Create(ctx context.Context, userID string, spec Save
 		return nil, err
 	}
 	v := &SavedView{ID: id, Spec: spec, OwnerID: userID}
-	if err := uc.writer.Create(ctx, v, MaxPersonalViews); err != nil {
+	if err := uc.views.Create(ctx, v, MaxPersonalViews); err != nil {
 		return nil, err
 	}
 	return uc.item(ctx, scope, userID, v)
@@ -194,7 +189,7 @@ func (uc *AlertViewUsecase) editable(ctx context.Context, userID, id string) (Sc
 	if err != nil {
 		return Scope{}, nil, err
 	}
-	v, err := uc.reader.Get(ctx, id)
+	v, err := uc.views.Get(ctx, id)
 	if err != nil {
 		return Scope{}, nil, err
 	}
@@ -217,7 +212,7 @@ func (uc *AlertViewUsecase) Update(ctx context.Context, userID, id string, spec 
 		return nil, err
 	}
 	next := &SavedView{ID: cur.ID, Spec: spec, OwnerID: cur.OwnerID, CreateTime: cur.CreateTime}
-	if err := uc.writer.Update(ctx, next, cur.Spec.IsPublic); err != nil {
+	if err := uc.views.Update(ctx, next, cur.Spec.IsPublic); err != nil {
 		return nil, err
 	}
 	return uc.item(ctx, scope, userID, next)
@@ -229,5 +224,5 @@ func (uc *AlertViewUsecase) Delete(ctx context.Context, userID, id string) error
 	if err != nil {
 		return err
 	}
-	return uc.writer.Delete(ctx, id, cur.OwnerID, cur.Spec.IsPublic)
+	return uc.views.Delete(ctx, id, cur.OwnerID, cur.Spec.IsPublic)
 }

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 )
 
 // 编辑、等级、状态
@@ -124,7 +126,7 @@ func (uc *IncidentUsecase) ChangeSeverity(ctx context.Context, userID, id string
 			}
 		}
 		m.event(EventSeverity, EventDetail{From: from, To: severity, Text: cleanText(note)})
-		n := notice{action: NotifySeverityChanged, dedup: fmt.Sprint(inc.Version + 1), extra: map[string]any{"from_label": SeverityLabel(from), "text": cleanText(note)}}
+		n := notice{body: &events.IncidentSeverityChanged{FromLabel: SeverityLabel(from), Text: cleanText(note)}, dedup: fmt.Sprint(inc.Version + 1)}
 		if settings.Personal(NotifySeverityChanged) {
 			n.users = uc.roleUsers(m)
 		}
@@ -163,7 +165,7 @@ func (uc *IncidentUsecase) applyReview(ctx context.Context, inc *Incident, setti
 	if inc.ResolveTime != nil {
 		base = *inc.ResolveTime
 	}
-	due, err := uc.d.Workdays.AddWorkdays(ctx, base, int(days))
+	due, err := uc.x.Workdays.AddWorkdays(ctx, base, int(days))
 	if err != nil {
 		return err
 	}
@@ -330,7 +332,7 @@ func (uc *IncidentUsecase) transition(ctx context.Context, m *mutation, a access
 		return invalid("unknown action %q", in.Action)
 	}
 	m.event(EventStatus, EventDetail{From: from, To: inc.Status, Text: in.Note})
-	n := notice{action: NotifyStatusChanged, dedup: fmt.Sprintf("%d-%d", inc.Status, inc.Version+1), extra: map[string]any{"text": in.Note}}
+	n := notice{body: &events.IncidentStatusChanged{Text: in.Note}, dedup: fmt.Sprintf("%d-%d", inc.Status, inc.Version+1)}
 	if settings.Personal(NotifyStatusChanged) {
 		n.users = uc.roleUsers(m)
 	}

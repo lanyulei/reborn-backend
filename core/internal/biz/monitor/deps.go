@@ -5,7 +5,7 @@ import (
 	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 本文件收拢 monitor 域对其他域的全部依赖：只读、单向，一律是在此定义的窄接口，由组合根
@@ -37,22 +37,20 @@ type Directory interface {
 	UserNames(ctx context.Context, ids []string) (map[string]string, error)
 	// DeptNames 批量取部门名称；不存在的部门不在结果中。
 	DeptNames(ctx context.Context, ids []string) (map[string]string, error)
+	// DeptLeaderIDs 从 deptID 向上第 level 级部门（1 = 自身）取可用的负责人；该级为空则继续向上。
+	DeptLeaderIDs(ctx context.Context, deptID string, level int, exclude string) ([]string, error)
 }
 
 // Permissions 接口权限判定（组合根以 system 域 AuthzUsecase 适配，操作码与授权中间件同一口径）。
-// 超级管理员恒为 true，非可用用户恒为 false。只用于两处接口授权中间件覆盖不到的判定：免接口授权的
-// 告警详情，以及「测试连接时沿用已保存凭据」这条需要编辑权限的支路。
+// 超级管理员恒为 true，非可用用户恒为 false。只用于接口授权中间件覆盖不到的判定：免接口授权的
+// 告警详情与值班日历的班次告警数，以及「测试连接时沿用已保存凭据」这条需要编辑权限的支路。
 type Permissions interface {
 	// CanReadAlerts 是否持有「查询告警事件」接口权限。
 	CanReadAlerts(ctx context.Context, userID string) (bool, error)
 	// CanEditDatasource 是否持有「编辑监控数据源」接口权限。
 	CanEditDatasource(ctx context.Context, userID string) (bool, error)
-}
-
-// DeptLeaders 部门负责人查询（system 域 DirectoryUsecase 实现）。
-type DeptLeaders interface {
-	// DeptLeaderIDs 从 deptID 向上第 level 级部门（1 = 自身）取可用的负责人；该级为空则继续向上。
-	DeptLeaderIDs(ctx context.Context, deptID string, level int, exclude string) ([]string, error)
+	// CanViewOncallCalendar 是否持有「查询值班班次」接口权限（值班日历页）。
+	CanViewOncallCalendar(ctx context.Context, userID string) (bool, error)
 }
 
 // Duty 值班表当前值班人（oncall 域 DutyUsecase 实现）。

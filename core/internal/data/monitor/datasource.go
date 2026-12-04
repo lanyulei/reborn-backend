@@ -15,6 +15,7 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/promclient"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
@@ -22,11 +23,11 @@ import (
 )
 
 var (
-	_ biz.DatasourceReader = (*datasourceRepo)(nil)
-	_ biz.DatasourceLookup = (*datasourceRepo)(nil)
-	_ biz.DatasourceWriter = (*datasourceRepo)(nil)
-	_ biz.SecretCipher     = (*SecretBox)(nil)
-	_ biz.QueryClient      = (*QueryClient)(nil)
+	_ biz.DatasourceRepo = (*datasourceRepo)(nil)
+	_ biz.DatasourceRepo = (*datasourceRepo)(nil)
+	_ biz.DatasourceRepo = (*datasourceRepo)(nil)
+	_ biz.SecretCipher   = (*SecretBox)(nil)
+	_ biz.QueryClient    = (*QueryClient)(nil)
 )
 
 // partialWarning 数据源声明结果不完整（VictoriaMetrics 集群版部分存储节点不可用）时附加的警告。
@@ -67,7 +68,7 @@ type datasourceRepo struct {
 // NewDatasourceRepo new a datasourceRepo.
 func NewDatasourceRepo(data *basedata.Data) *datasourceRepo { return &datasourceRepo{data: data} }
 
-// List implements biz.DatasourceReader.
+// List implements biz.DatasourceRepo.
 func (r *datasourceRepo) List(ctx context.Context, filter biz.DatasourceFilter, page, pageSize int64) ([]*biz.Datasource, int64, error) {
 	var a sqlArgs
 	where := "d.delete_time IS NULL"
@@ -103,20 +104,17 @@ func (r *datasourceRepo) List(ctx context.Context, filter biz.DatasourceFilter, 
 	return items, total, rows.Err()
 }
 
-// Get implements biz.DatasourceReader.
+// Get implements biz.DatasourceRepo.
 func (r *datasourceRepo) Get(ctx context.Context, id string) (*biz.Datasource, error) {
 	d, err := scanDatasource(r.data.Pool.QueryRow(ctx,
 		"SELECT "+datasourceColumns+" FROM monitor_datasource d WHERE d.id = $1 AND d.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrDatasourceNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor datasource: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrDatasourceNotFound, "get monitor datasource")
 	}
 	return d, nil
 }
 
-// ListOptions implements biz.DatasourceReader.
+// ListOptions implements biz.DatasourceRepo.
 func (r *datasourceRepo) ListOptions(ctx context.Context, enabledOnly bool) ([]*biz.Datasource, error) {
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT id::text, name, is_default, enabled, health_status FROM monitor_datasource
@@ -136,7 +134,7 @@ func (r *datasourceRepo) ListOptions(ctx context.Context, enabledOnly bool) ([]*
 	return items, rows.Err()
 }
 
-// Briefs implements biz.DatasourceLookup.
+// Briefs implements biz.DatasourceRepo.
 func (r *datasourceRepo) Briefs(ctx context.Context, ids []string) (map[string]biz.DatasourceBrief, error) {
 	out := make(map[string]biz.DatasourceBrief, len(ids))
 	if len(ids) == 0 {
@@ -159,15 +157,12 @@ func (r *datasourceRepo) Briefs(ctx context.Context, ids []string) (map[string]b
 	return out, rows.Err()
 }
 
-// GetSecret implements biz.DatasourceLookup.
+// GetSecret implements biz.DatasourceRepo.
 func (r *datasourceRepo) GetSecret(ctx context.Context, id string) ([]byte, error) {
 	var sealed []byte
 	err := r.data.Pool.QueryRow(ctx, "SELECT secret FROM monitor_datasource WHERE id = $1 AND delete_time IS NULL", id).Scan(&sealed)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrDatasourceNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor datasource secret: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrDatasourceNotFound, "get monitor datasource secret")
 	}
 	return sealed, nil
 }
@@ -196,13 +191,13 @@ func encodeHeaders(headers map[string]string) ([]byte, error) {
 }
 
 func datasourceWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_monitor_datasource_name") {
+	if dbx.IsUniqueViolation(err, "uk_monitor_datasource_name") {
 		return biz.ErrDatasourceNameExists
 	}
 	return fmt.Errorf("%s monitor datasource: %w", what, err)
 }
 
-// Create implements biz.DatasourceWriter.
+// Create implements biz.DatasourceRepo.
 func (r *datasourceRepo) Create(ctx context.Context, d *biz.Datasource, sealed []byte, actor string) error {
 	headers, err := encodeHeaders(d.Headers)
 	if err != nil {
@@ -230,7 +225,7 @@ func (r *datasourceRepo) Create(ctx context.Context, d *biz.Datasource, sealed [
 	})
 }
 
-// Update implements biz.DatasourceWriter。type 不可改；健康状态三列归评估引擎，不在此写。
+// Update implements biz.DatasourceRepo。type 不可改；健康状态三列归评估引擎，不在此写。
 func (r *datasourceRepo) Update(ctx context.Context, d *biz.Datasource, secret biz.SecretChange, expectVersion int32, actor string) error {
 	headers, err := encodeHeaders(d.Headers)
 	if err != nil {
@@ -244,11 +239,8 @@ func (r *datasourceRepo) Update(ctx context.Context, d *biz.Datasource, secret b
 		// 也会把别人的缺省标记清掉。
 		var version int32
 		err := tx.QueryRow(ctx, "SELECT version FROM monitor_datasource WHERE id = $1 AND delete_time IS NULL FOR UPDATE", d.ID).Scan(&version)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrDatasourceNotFound
-		}
 		if err != nil {
-			return fmt.Errorf("lock monitor datasource: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrDatasourceNotFound, "lock monitor datasource")
 		}
 		if version != expectVersion {
 			return biz.ErrVersionConflict
@@ -283,7 +275,7 @@ func (r *datasourceRepo) Update(ctx context.Context, d *biz.Datasource, secret b
 	})
 }
 
-// Delete implements biz.DatasourceWriter。先行锁数据源行再查引用：规则 / 记录规则保存时对其指定的数据源行加
+// Delete implements biz.DatasourceRepo。先行锁数据源行再查引用：规则 / 记录规则保存时对其指定的数据源行加
 // 共享锁（lockDatasources / lockRecordRefs），与这里互斥。与 Create / Update 一样先锁配置版本行：加锁顺序不一致时，
 // 并发的 Delete（数据源行 → 版本行）与 Update / 设为缺省的 Create（版本行 → 数据源行）会死锁。
 func (r *datasourceRepo) Delete(ctx context.Context, id, actor string) error {
@@ -293,11 +285,8 @@ func (r *datasourceRepo) Delete(ctx context.Context, id, actor string) error {
 		}
 		var locked string
 		err := tx.QueryRow(ctx, "SELECT id::text FROM monitor_datasource WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&locked)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrDatasourceNotFound
-		}
 		if err != nil {
-			return fmt.Errorf("lock monitor datasource: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrDatasourceNotFound, "lock monitor datasource")
 		}
 		rows, err := tx.Query(ctx,
 			`SELECT name, count(*) OVER () FROM monitor_rule
@@ -370,14 +359,8 @@ type SecretBox struct {
 	box *secretbox.Box
 }
 
-// NewSecretBox 由启动配置构造；主密钥未配置时构造成功，Seal / Open 返回 ErrSecretUnavailable。
-func NewSecretBox(c *conf.Notify) (*SecretBox, error) {
-	box, err := secretbox.New(c.GetMaster().GetKey())
-	if err != nil {
-		return nil, err
-	}
-	return &SecretBox{box: box}, nil
-}
+// NewSecretBox 由顶层 data 包构造的加密器包装（Seal 与 Open 都要）；主密钥未配置时 Seal / Open 返回 ErrSecretUnavailable。
+func NewSecretBox(box *secretbox.Box) *SecretBox { return &SecretBox{box: box} }
 
 // Seal implements biz.SecretCipher.
 func (b *SecretBox) Seal(plaintext string) ([]byte, error) {
@@ -405,32 +388,24 @@ func (b *SecretBox) Open(sealed []byte) (string, error) {
 // promclient 保证。每次调用新建客户端并在返回前释放连接——只用于人工触发的测试连接与即时查询，
 // 并发由用例层限制。
 //
-// 出站地址限制（数据源指向内网是常态，不拦私网）：链路本地 / 云元数据地址恒拒绝，回环地址按配置
-// monitor.block_loopback 拒绝。判定在每次建立连接时对解析出的真实地址进行（promclient 的
-// DialGuard，免疫 DNS 重绑定）；地址字面量另在 Validate 里先查一遍，保存配置时就给出明确错误。
-// 地址清单只有 promclient.GuardLinkLocal 一份，评估引擎用的是同一个。
+// 出站地址限制：按配置 outbound 的策略（kit/netguard，缺省拒绝私网 / 回环 / 链路本地；内网数据源要在
+// outbound 里放行），monitor.block_loopback 为 true 时另外恒拒绝回环地址。判定在每次建立连接时对解析出的
+// 真实地址进行（promclient 的 Policy，免疫 DNS 重绑定）；地址字面量另在 Validate 里先查一遍，保存配置时
+// 就给出明确错误。评估引擎用它自己配置里的同一段 outbound。
 type QueryClient struct {
-	blockLoopback bool
+	policy netguard.Policy
 }
 
-// NewQueryClient new a QueryClient.
-func NewQueryClient(c *conf.Monitor) *QueryClient {
-	return &QueryClient{blockLoopback: c.GetBlockLoopback()}
-}
-
-// errLoopback 回环地址被配置禁止。
-var errLoopback = errors.New("loopback address is not allowed by configuration (monitor.block_loopback)")
-
-// guard 连接前的地址检查（promclient.Config.DialGuard）。
-func (q *QueryClient) guard(ip net.IP) error {
-	if err := promclient.GuardLinkLocal(ip); err != nil {
-		return err
+// NewQueryClient new a QueryClient：outbound 来自配置 outbound；c.block_loopback 在其上收紧回环。
+func NewQueryClient(c *conf.Monitor, outbound netguard.Policy) *QueryClient {
+	if c.GetBlockLoopback() {
+		outbound.BlockLoopback = true
 	}
-	if q.blockLoopback && ip.IsLoopback() {
-		return errLoopback
-	}
-	return nil
+	return &QueryClient{policy: outbound}
 }
+
+// guard 连接前的地址检查（与 promclient 用的是同一份策略；测试与字面量预检用）。
+func (q *QueryClient) guard(ip net.IP) error { return q.policy.Check(ip) }
 
 // checkLiteralHost 地址里的主机是字面 IP（或 localhost）时直接判定，不等到连接时。主机名不在这里解析。
 func (q *QueryClient) checkLiteralHost(rawURL string) error {
@@ -439,13 +414,14 @@ func (q *QueryClient) checkLiteralHost(rawURL string) error {
 		return nil // 地址格式由 promclient.New 判定
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if q.blockLoopback && (host == "localhost" || strings.HasSuffix(host, ".localhost")) {
-		return biz.DatasourceAddressBlocked(errLoopback.Error())
+	if host == "" {
+		return nil
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		if err := q.guard(ip); err != nil {
-			return biz.DatasourceAddressBlocked(err.Error())
+	if q.policy.UnsafeHost(host) {
+		if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+			return biz.DatasourceAddressBlocked(q.policy.Check(ip).Error())
 		}
+		return biz.DatasourceAddressBlocked("loopback address is not allowed by the outbound policy (outbound.allow_loopback / monitor.block_loopback)")
 	}
 	return nil
 }
@@ -454,7 +430,7 @@ func (q *QueryClient) newPromClient(conn biz.Connection, maxSeries int) (*promcl
 	c, err := promclient.New(promclient.Config{
 		BaseURL: conn.URL, AuthType: conn.AuthType, Username: conn.Username, Secret: conn.Secret, Headers: conn.Headers,
 		Timeout: time.Duration(conn.TimeoutMS) * time.Millisecond, TLSSkipVerify: conn.TLSSkipVerify, MaxSeries: maxSeries,
-		DialGuard: q.guard,
+		Policy: q.policy,
 	})
 	if err != nil {
 		// promclient 的配置错误说明是固定文案（不回显地址与凭据）。

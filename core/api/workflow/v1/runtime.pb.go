@@ -3196,33 +3196,33 @@ const file_workflow_v1_runtime_proto_rawDesc = "" +
 	"\n" +
 	"\b_keyword\"^\n" +
 	"\"ListWorkflowUserCandidatesResponse\x128\n" +
-	"\x05items\x18\x01 \x03(\v2\".workflow.v1.WorkflowUserCandidateR\x05items2\xd0\f\n" +
-	"\x17WorkflowInstanceService\x12\x8c\x01\n" +
-	"\rStartInstance\x12!.workflow.v1.StartInstanceRequest\x1a\".workflow.v1.StartInstanceResponse\"4\xc2\xf3\x18\f发起流程\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/workflow/instance\x12\x94\x01\n" +
-	"\vGetInstance\x12\x1f.workflow.v1.GetInstanceRequest\x1a .workflow.v1.GetInstanceResponse\"B\xc2\xf3\x18\x18查询流程实例详情\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/workflow/instance/{id}\x12\x9c\x01\n" +
-	"\x0fListMyInstances\x12#.workflow.v1.ListMyInstancesRequest\x1a\".workflow.v1.ListInstancesResponse\"@\xc2\xf3\x18\x18查询我发起的流程\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/workflow/my-instance\x12\x95\x01\n" +
-	"\rListInstances\x12!.workflow.v1.ListInstancesRequest\x1a\".workflow.v1.ListInstancesResponse\"=\xc2\xf3\x18\x18查询全部流程实例\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/workflow/instance\x12\x9b\x01\n" +
-	"\x0eCancelInstance\x12\".workflow.v1.CancelInstanceRequest\x1a#.workflow.v1.CancelInstanceResponse\"@\xc2\xf3\x18\f撤回流程\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/workflow/instance/{id}/cancel\x12\xa7\x01\n" +
-	"\x11TerminateInstance\x12%.workflow.v1.TerminateInstanceRequest\x1a&.workflow.v1.TerminateInstanceResponse\"C\xc2\xf3\x18\f终止流程\x82\xd3\xe4\x93\x02-:\x01*\"(/api/v1/workflow/instance/{id}/terminate\x12\x9d\x01\n" +
-	"\x0eSignalInstance\x12\".workflow.v1.SignalInstanceRequest\x1a\x1f.workflow.v1.TaskActionResponse\"F\xc2\xf3\x18\x12投递流程信号\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/workflow/instance/{id}/signal\x12\xb3\x01\n" +
-	"\x10RetryInstanceJob\x12$.workflow.v1.RetryInstanceJobRequest\x1a%.workflow.v1.RetryInstanceJobResponse\"R\xc2\xf3\x18\x12重试自动任务\x82\xd3\xe4\x93\x026:\x01*\"1/api/v1/workflow/instance/{id}/job/{job_id}/retry\x12\xaa\x01\n" +
-	"\x0fSkipInstanceJob\x12#.workflow.v1.SkipInstanceJobRequest\x1a\x1f.workflow.v1.TaskActionResponse\"Q\xc2\xf3\x18\x12跳过等待节点\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/workflow/instance/{id}/job/{job_id}/skip\x12\x8c\x01\n" +
-	"\rHandoverTasks\x12!.workflow.v1.HandoverTasksRequest\x1a\".workflow.v1.HandoverTasksResponse\"4\xc2\xf3\x18\f交接待办\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/workflow/handover2\x94\x0e\n" +
-	"\x13WorkflowTaskService\x12\x88\x01\n" +
-	"\rListTodoTasks\x12\x1d.workflow.v1.ListTasksRequest\x1a\x1e.workflow.v1.ListTasksResponse\"8\xc2\xf3\x18\x12查询我的待办\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/workflow/task/todo\x12\x88\x01\n" +
-	"\rListDoneTasks\x12\x1d.workflow.v1.ListTasksRequest\x1a\x1e.workflow.v1.ListTasksResponse\"8\xc2\xf3\x18\x12查询我的已办\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/workflow/task/done\x12\x84\x01\n" +
-	"\vListCcTasks\x12\x1d.workflow.v1.ListTasksRequest\x1a\x1e.workflow.v1.ListTasksResponse\"6\xc2\xf3\x18\x12查询抄送我的\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/workflow/task/cc\x12\x8e\x01\n" +
-	"\vApproveTask\x12\x1f.workflow.v1.ApproveTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"=\xc2\xf3\x18\f同意任务\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/workflow/task/{id}/approve\x12\x8b\x01\n" +
+	"\x05items\x18\x01 \x03(\v2\".workflow.v1.WorkflowUserCandidateR\x05items2\xc6\x0f\n" +
+	"\x17WorkflowInstanceService\x12\xb0\x01\n" +
+	"\rStartInstance\x12!.workflow.v1.StartInstanceRequest\x1a\".workflow.v1.StartInstanceResponse\"X\xc2\xf3\x18\f发起流程\xca\xf3\x18 workflow.instance.start_instance\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/workflow/instance\x12\xb6\x01\n" +
+	"\vGetInstance\x12\x1f.workflow.v1.GetInstanceRequest\x1a .workflow.v1.GetInstanceResponse\"d\xc2\xf3\x18\x18查询流程实例详情\xca\xf3\x18\x1eworkflow.instance.get_instance\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/workflow/instance/{id}\x12\xc3\x01\n" +
+	"\x0fListMyInstances\x12#.workflow.v1.ListMyInstancesRequest\x1a\".workflow.v1.ListInstancesResponse\"g\xc2\xf3\x18\x18查询我发起的流程\xca\xf3\x18#workflow.instance.list_my_instances\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/workflow/my-instance\x12\xb9\x01\n" +
+	"\rListInstances\x12!.workflow.v1.ListInstancesRequest\x1a\".workflow.v1.ListInstancesResponse\"a\xc2\xf3\x18\x18查询全部流程实例\xca\xf3\x18 workflow.instance.list_instances\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/workflow/instance\x12\xc0\x01\n" +
+	"\x0eCancelInstance\x12\".workflow.v1.CancelInstanceRequest\x1a#.workflow.v1.CancelInstanceResponse\"e\xc2\xf3\x18\f撤回流程\xca\xf3\x18!workflow.instance.cancel_instance\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/workflow/instance/{id}/cancel\x12\xcf\x01\n" +
+	"\x11TerminateInstance\x12%.workflow.v1.TerminateInstanceRequest\x1a&.workflow.v1.TerminateInstanceResponse\"k\xc2\xf3\x18\f终止流程\xca\xf3\x18$workflow.instance.terminate_instance\x82\xd3\xe4\x93\x02-:\x01*\"(/api/v1/workflow/instance/{id}/terminate\x12\xc2\x01\n" +
+	"\x0eSignalInstance\x12\".workflow.v1.SignalInstanceRequest\x1a\x1f.workflow.v1.TaskActionResponse\"k\xc2\xf3\x18\x12投递流程信号\xca\xf3\x18!workflow.instance.signal_instance\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/workflow/instance/{id}/signal\x12\xdb\x01\n" +
+	"\x10RetryInstanceJob\x12$.workflow.v1.RetryInstanceJobRequest\x1a%.workflow.v1.RetryInstanceJobResponse\"z\xc2\xf3\x18\x12重试自动任务\xca\xf3\x18$workflow.instance.retry_instance_job\x82\xd3\xe4\x93\x026:\x01*\"1/api/v1/workflow/instance/{id}/job/{job_id}/retry\x12\xd1\x01\n" +
+	"\x0fSkipInstanceJob\x12#.workflow.v1.SkipInstanceJobRequest\x1a\x1f.workflow.v1.TaskActionResponse\"x\xc2\xf3\x18\x12跳过等待节点\xca\xf3\x18#workflow.instance.skip_instance_job\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/workflow/instance/{id}/job/{job_id}/skip\x12\xb0\x01\n" +
+	"\rHandoverTasks\x12!.workflow.v1.HandoverTasksRequest\x1a\".workflow.v1.HandoverTasksResponse\"X\xc2\xf3\x18\f交接待办\xca\xf3\x18 workflow.instance.handover_tasks\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/workflow/handover2\x94\x11\n" +
+	"\x13WorkflowTaskService\x12\xa9\x01\n" +
+	"\rListTodoTasks\x12\x1d.workflow.v1.ListTasksRequest\x1a\x1e.workflow.v1.ListTasksResponse\"Y\xc2\xf3\x18\x12查询我的待办\xca\xf3\x18\x1dworkflow.task.list_todo_tasks\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/workflow/task/todo\x12\xa9\x01\n" +
+	"\rListDoneTasks\x12\x1d.workflow.v1.ListTasksRequest\x1a\x1e.workflow.v1.ListTasksResponse\"Y\xc2\xf3\x18\x12查询我的已办\xca\xf3\x18\x1dworkflow.task.list_done_tasks\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/workflow/task/done\x12\xa3\x01\n" +
+	"\vListCcTasks\x12\x1d.workflow.v1.ListTasksRequest\x1a\x1e.workflow.v1.ListTasksResponse\"U\xc2\xf3\x18\x12查询抄送我的\xca\xf3\x18\x1bworkflow.task.list_cc_tasks\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/workflow/task/cc\x12\xac\x01\n" +
+	"\vApproveTask\x12\x1f.workflow.v1.ApproveTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"[\xc2\xf3\x18\f同意任务\xca\xf3\x18\x1aworkflow.task.approve_task\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/workflow/task/{id}/approve\x12\xa8\x01\n" +
 	"\n" +
-	"RejectTask\x12\x1e.workflow.v1.RejectTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"<\xc2\xf3\x18\f拒绝任务\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/workflow/task/{id}/reject\x12\x8b\x01\n" +
+	"RejectTask\x12\x1e.workflow.v1.RejectTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"Y\xc2\xf3\x18\f拒绝任务\xca\xf3\x18\x19workflow.task.reject_task\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/workflow/task/{id}/reject\x12\xa8\x01\n" +
 	"\n" +
-	"ReturnTask\x12\x1e.workflow.v1.ReturnTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"<\xc2\xf3\x18\f退回任务\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/workflow/task/{id}/return\x12\xad\x01\n" +
-	"\x11ListReturnTargets\x12%.workflow.v1.ListReturnTargetsRequest\x1a&.workflow.v1.ListReturnTargetsResponse\"I\xc2\xf3\x18\x15查询可退回节点\x82\xd3\xe4\x93\x02*\x12(/api/v1/workflow/task/{id}/return-target\x12\x91\x01\n" +
-	"\fTransferTask\x12 .workflow.v1.TransferTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\">\xc2\xf3\x18\f转办任务\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/workflow/task/{id}/transfer\x12\x91\x01\n" +
-	"\fReassignTask\x12 .workflow.v1.ReassignTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\">\xc2\xf3\x18\f改派任务\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/workflow/task/{id}/reassign\x12\x89\x01\n" +
-	"\vAddSignTask\x12\x1f.workflow.v1.AddSignTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"8\xc2\xf3\x18\x06加签\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/workflow/task/{id}/add-sign\x12\x91\x01\n" +
-	"\fDelegateTask\x12 .workflow.v1.DelegateTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\">\xc2\xf3\x18\f委派任务\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/workflow/task/{id}/delegate\x12\xba\x01\n" +
-	"\x12ListUserCandidates\x12..workflow.v1.ListWorkflowUserCandidatesRequest\x1a/.workflow.v1.ListWorkflowUserCandidatesResponse\"C\xc2\xf3\x18\x18查询流程可选用户\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/workflow/user-candidateB<Z:github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1b\x06proto3"
+	"ReturnTask\x12\x1e.workflow.v1.ReturnTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"Y\xc2\xf3\x18\f退回任务\xca\xf3\x18\x19workflow.task.return_task\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/workflow/task/{id}/return\x12\xd2\x01\n" +
+	"\x11ListReturnTargets\x12%.workflow.v1.ListReturnTargetsRequest\x1a&.workflow.v1.ListReturnTargetsResponse\"n\xc2\xf3\x18\x15查询可退回节点\xca\xf3\x18!workflow.task.list_return_targets\x82\xd3\xe4\x93\x02*\x12(/api/v1/workflow/task/{id}/return-target\x12\xb0\x01\n" +
+	"\fTransferTask\x12 .workflow.v1.TransferTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"]\xc2\xf3\x18\f转办任务\xca\xf3\x18\x1bworkflow.task.transfer_task\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/workflow/task/{id}/transfer\x12\xb0\x01\n" +
+	"\fReassignTask\x12 .workflow.v1.ReassignTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"]\xc2\xf3\x18\f改派任务\xca\xf3\x18\x1bworkflow.task.reassign_task\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/workflow/task/{id}/reassign\x12\xa8\x01\n" +
+	"\vAddSignTask\x12\x1f.workflow.v1.AddSignTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"W\xc2\xf3\x18\x06加签\xca\xf3\x18\x1bworkflow.task.add_sign_task\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/workflow/task/{id}/add-sign\x12\xb0\x01\n" +
+	"\fDelegateTask\x12 .workflow.v1.DelegateTaskRequest\x1a\x1f.workflow.v1.TaskActionResponse\"]\xc2\xf3\x18\f委派任务\xca\xf3\x18\x1bworkflow.task.delegate_task\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/workflow/task/{id}/delegate\x12\xe0\x01\n" +
+	"\x12ListUserCandidates\x12..workflow.v1.ListWorkflowUserCandidatesRequest\x1a/.workflow.v1.ListWorkflowUserCandidatesResponse\"i\xc2\xf3\x18\x18查询流程可选用户\xca\xf3\x18\"workflow.task.list_user_candidates\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/workflow/user-candidateB<Z:github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1b\x06proto3"
 
 var (
 	file_workflow_v1_runtime_proto_rawDescOnce sync.Once

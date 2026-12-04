@@ -97,7 +97,7 @@ func NewEvaluatorUsecase(tasks TaskRepo, rules RuleRepo, rounds RoundRepo, cache
 ) *EvaluatorUsecase {
 	return &EvaluatorUsecase{
 		tasks: tasks, rules: rules, rounds: rounds, cache: cache, inhibits: inhibits, stats: stats, obs: obs, log: log,
-		newID: idgen.NewID, render: renderAnnotations,
+		newID: idgen.NewID, render: renderAnnotations, breaker: newDSBreaker(nil),
 		opts: EvaluatorOptions{Batch: 10, Lease: time.Minute, QueryTimeoutMax: promclient.MaxTimeout},
 	}
 }
@@ -301,13 +301,13 @@ func (uc *EvaluatorUsecase) evaluate(ctx context.Context, task *Task, start time
 	}
 
 	// 网络 I/O 全部在事务之前。任一查询出错：整轮记为查询错误，不改任何状态、绝不判恢复。
-	if until, paused := uc.breaker.paused(task.DatasourceID, time.Now()); paused {
+	if until, paused := uc.breaker.paused(task.DatasourceID); paused {
 		return skip(monitorcontract.EvalError, ResultError,
 			"datasource is not responding: queries to it are paused until "+until.Format(time.TimeOnly), true)
 	}
 	queried := time.Now()
 	q := uc.runQueries(ctx, h, rule)
-	if !q.busy && uc.breaker.observe(task.DatasourceID, q.err != "" && q.upstream, time.Since(queried), time.Now()) {
+	if !q.busy && uc.breaker.observe(task.DatasourceID, q.err != "" && q.upstream, time.Since(queried)) {
 		uc.log.WarnContext(ctx, "datasource keeps timing out: queries to it are paused and retried periodically",
 			"datasource_id", task.DatasourceID, "datasource_name", h.Info.Name, "retry_after", dsBreakerCooldown.String())
 	}

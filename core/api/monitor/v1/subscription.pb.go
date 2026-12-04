@@ -1129,14 +1129,14 @@ const file_monitor_v1_subscription_proto_rawDesc = "" +
 	"\x04spec\x18\x01 \x01(\v2!.monitor.v1.AlertSubscriptionSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\"c\n" +
 	" PreviewAlertSubscriptionResponse\x12)\n" +
 	"\x06alerts\x18\x01 \x03(\v2\x11.monitor.v1.AlertR\x06alerts\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total2\xe5\b\n" +
-	"\x1aMonitorSubscriptionService\x12\xab\x01\n" +
-	"\x16ListAlertSubscriptions\x12).monitor.v1.ListAlertSubscriptionsRequest\x1a*.monitor.v1.ListAlertSubscriptionsResponse\":\xc2\xf3\x18\x12查询告警订阅\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/monitor/subscription\x12\xb0\x01\n" +
-	"\x14GetAlertSubscription\x12'.monitor.v1.GetAlertSubscriptionRequest\x1a(.monitor.v1.GetAlertSubscriptionResponse\"E\xc2\xf3\x18\x18查询告警订阅详情\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/subscription/{id}\x12\xb1\x01\n" +
-	"\x17CreateAlertSubscription\x12*.monitor.v1.CreateAlertSubscriptionRequest\x1a+.monitor.v1.CreateAlertSubscriptionResponse\"=\xc2\xf3\x18\x12新建告警订阅\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/monitor/subscription\x12\xb6\x01\n" +
-	"\x17UpdateAlertSubscription\x12*.monitor.v1.UpdateAlertSubscriptionRequest\x1a+.monitor.v1.UpdateAlertSubscriptionResponse\"B\xc2\xf3\x18\x12编辑告警订阅\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/monitor/subscription/{id}\x12\xb3\x01\n" +
-	"\x17DeleteAlertSubscription\x12*.monitor.v1.DeleteAlertSubscriptionRequest\x1a+.monitor.v1.DeleteAlertSubscriptionResponse\"?\xc2\xf3\x18\x12删除告警订阅\x82\xd3\xe4\x93\x02#*!/api/v1/monitor/subscription/{id}\x12\xc2\x01\n" +
-	"\x18PreviewAlertSubscription\x12+.monitor.v1.PreviewAlertSubscriptionRequest\x1a,.monitor.v1.PreviewAlertSubscriptionResponse\"K\xc2\xf3\x18\x18预览告警订阅命中\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/monitor/subscription:previewB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\x05total\x18\x02 \x01(\x05R\x05total2\x8e\v\n" +
+	"\x1aMonitorSubscriptionService\x12\xdc\x01\n" +
+	"\x16ListAlertSubscriptions\x12).monitor.v1.ListAlertSubscriptionsRequest\x1a*.monitor.v1.ListAlertSubscriptionsResponse\"k\xc2\xf3\x18\x12查询告警订阅\xca\xf3\x18-monitor.subscription.list_alert_subscriptions\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/monitor/subscription\x12\xdf\x01\n" +
+	"\x14GetAlertSubscription\x12'.monitor.v1.GetAlertSubscriptionRequest\x1a(.monitor.v1.GetAlertSubscriptionResponse\"t\xc2\xf3\x18\x18查询告警订阅详情\xca\xf3\x18+monitor.subscription.get_alert_subscription\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/subscription/{id}\x12\xe3\x01\n" +
+	"\x17CreateAlertSubscription\x12*.monitor.v1.CreateAlertSubscriptionRequest\x1a+.monitor.v1.CreateAlertSubscriptionResponse\"o\xc2\xf3\x18\x12新建告警订阅\xca\xf3\x18.monitor.subscription.create_alert_subscription\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/monitor/subscription\x12\xe8\x01\n" +
+	"\x17UpdateAlertSubscription\x12*.monitor.v1.UpdateAlertSubscriptionRequest\x1a+.monitor.v1.UpdateAlertSubscriptionResponse\"t\xc2\xf3\x18\x12编辑告警订阅\xca\xf3\x18.monitor.subscription.update_alert_subscription\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/monitor/subscription/{id}\x12\xe5\x01\n" +
+	"\x17DeleteAlertSubscription\x12*.monitor.v1.DeleteAlertSubscriptionRequest\x1a+.monitor.v1.DeleteAlertSubscriptionResponse\"q\xc2\xf3\x18\x12删除告警订阅\xca\xf3\x18.monitor.subscription.delete_alert_subscription\x82\xd3\xe4\x93\x02#*!/api/v1/monitor/subscription/{id}\x12\xf5\x01\n" +
+	"\x18PreviewAlertSubscription\x12+.monitor.v1.PreviewAlertSubscriptionRequest\x1a,.monitor.v1.PreviewAlertSubscriptionResponse\"~\xc2\xf3\x18\x18预览告警订阅命中\xca\xf3\x18/monitor.subscription.preview_alert_subscription\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/monitor/subscription:previewB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_subscription_proto_rawDescOnce sync.Once

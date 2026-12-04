@@ -67,8 +67,10 @@ func NewTunnelServer(c *conf.Server, agents *service.AgentService, logger *slog.
 		t.tls = true
 	case cert != "" || key != "":
 		return nil, errors.New("server.tunnel.cert_file and server.tunnel.key_file must be set together")
+	case !tc.GetAllowPlaintext():
+		return nil, errors.New("server.tunnel: no TLS certificate configured; set server.tunnel.cert_file/key_file, or set server.tunnel.allow_plaintext=true only when TLS is terminated in front of it (agent tokens and cluster traffic travel on this port)")
 	default:
-		logger.Warn("agent tunnel serves plain HTTP: agent tokens and cluster traffic travel unencrypted; configure server.tunnel.cert_file/key_file or terminate TLS in front of it")
+		logger.Warn("agent tunnel serves plain HTTP (server.tunnel.allow_plaintext=true): agent tokens and cluster traffic travel unencrypted; make sure TLS is terminated in front of it")
 	}
 	return t, nil
 }

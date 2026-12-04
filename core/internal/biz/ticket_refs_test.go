@@ -139,11 +139,15 @@ func newRefEnv(t *testing.T) *refEnv {
 		{ID: "018f3e1a-0f40-7000-8000-000000000001", Name: "重启服务", ProjectName: "运维脚本", Enabled: true},
 		{ID: "018f3e1a-0f40-7000-8000-000000000002", Name: "已停用的作业", Enabled: false},
 	}}, nil, nil, jobNames{}, jobNames{})
+	port, err := topbiz.NewCIPort(cis, relations, scopes, &conf.Monitor{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &refEnv{
 		refs: topbiz.NewTicketRefSources(topbiz.TicketRefDeps{
 			Models:        models,
 			Cis:           cis,
-			Scopes:        scopes,
+			CIPort:        port,
 			Authz:         authz,
 			Roles:         roles,
 			Clusters:      clusters,

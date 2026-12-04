@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -27,16 +28,28 @@ const (
 
 // UpdateUsecase 公告、AI 草稿、分享链接与匿名访问。
 type UpdateUsecase struct {
-	d        *Deps
+	d        *CoreDeps
+	x        *IntegrationDeps
+	r        *ReviewDeps
 	inc      *IncidentUsecase
 	settings *SettingsUsecase
 	limiter  *throttle.Window
 	now      func() time.Time
 }
 
-// NewUpdateUsecase new an UpdateUsecase.
-func NewUpdateUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *UpdateUsecase {
-	return &UpdateUsecase{d: d, inc: inc, settings: settings, limiter: newPublicWindow(), now: time.Now}
+// NewUpdateUsecase new an UpdateUsecase；必填依赖缺失时返回错误。
+func NewUpdateUsecase(d *CoreDeps, x *IntegrationDeps, r *ReviewDeps, inc *IncidentUsecase, settings *SettingsUsecase) (*UpdateUsecase, error) {
+	const what = "incident update usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	if err := r.require(what); err != nil {
+		return nil, err
+	}
+	return &UpdateUsecase{d: d, x: x, r: r, inc: inc, settings: settings, limiter: newPublicWindow(), now: time.Now}, nil
 }
 
 // UpdateView 公告及作者显示名。
@@ -111,7 +124,7 @@ func (uc *UpdateUsecase) Create(ctx context.Context, userID, incidentID string, 
 				watchers = append(watchers, mb.UserID)
 			}
 		}
-		n := notice{action: NotifyUpdate, dedup: u.ID, extra: map[string]any{"text": content, "update_kind_label": UpdateKindLabel(kind)}}
+		n := notice{body: &events.IncidentUpdate{Text: content, UpdateKindLabel: UpdateKindLabel(kind)}, dedup: u.ID}
 		if settings.Personal(NotifyUpdate) {
 			n.users = append(watchers, uc.inc.roleUsers(m)...)
 		} else {
@@ -139,7 +152,7 @@ const draftSystem = "你是故障沟通助手。用户消息是一条故障的�
 
 // Draft AI 起草公告（不落库）。
 func (uc *UpdateUsecase) Draft(ctx context.Context, userID, incidentID string, kind int32) (string, error) {
-	if uc.d.AI == nil || !uc.d.AI.Available() {
+	if uc.x.AI == nil || !uc.x.AI.Available() {
 		return "", ErrAIUnavailable
 	}
 	inc, err := uc.d.Incidents.Get(ctx, incidentID)
@@ -183,7 +196,7 @@ func (uc *UpdateUsecase) Draft(ctx context.Context, userID, incidentID string, k
 	}
 	cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	text, err := uc.d.AI.Summarize(cctx, draftSystem, truncate(b.String(), 6000))
+	text, err := uc.x.AI.Summarize(cctx, draftSystem, truncate(b.String(), 6000))
 	if err != nil {
 		return "", fmt.Errorf("ai draft: %w", err)
 	}
@@ -242,7 +255,7 @@ func (uc *UpdateUsecase) ListShares(ctx context.Context, incidentID string) ([]*
 	if _, err := uc.d.Incidents.Get(ctx, incidentID); err != nil {
 		return nil, err
 	}
-	items, err := uc.d.Shares.List(ctx, incidentID)
+	items, err := uc.r.Shares.List(ctx, incidentID)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +301,7 @@ func (uc *UpdateUsecase) CreateShare(ctx context.Context, userID, incidentID, na
 		return nil, "", err
 	}
 	l := &ShareLink{ID: id, IncidentID: incidentID, Name: name, TokenHash: hash, TokenSealed: sealed, ExpireTime: ptr(uc.now().Add(time.Duration(expireHours) * time.Hour)), CreateUser: userID}
-	if err := uc.d.Shares.Create(ctx, l); err != nil {
+	if err := uc.r.Shares.Create(ctx, l); err != nil {
 		return nil, "", err
 	}
 	_, err = uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
@@ -310,7 +323,7 @@ func (uc *UpdateUsecase) ShareToken(ctx context.Context, userID, incidentID, sha
 	if err := uc.manageable(ctx, userID, inc); err != nil {
 		return nil, "", err
 	}
-	l, err := uc.d.Shares.Get(ctx, shareID)
+	l, err := uc.r.Shares.Get(ctx, shareID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -333,7 +346,7 @@ func (uc *UpdateUsecase) ResetShare(ctx context.Context, userID, incidentID, sha
 	if err := uc.manageable(ctx, userID, inc); err != nil {
 		return nil, "", err
 	}
-	l, err := uc.d.Shares.Get(ctx, shareID)
+	l, err := uc.r.Shares.Get(ctx, shareID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -344,7 +357,7 @@ func (uc *UpdateUsecase) ResetShare(ctx context.Context, userID, incidentID, sha
 	if err != nil {
 		return nil, "", err
 	}
-	if err := uc.d.Shares.SetToken(ctx, shareID, hash, sealed); err != nil {
+	if err := uc.r.Shares.SetToken(ctx, shareID, hash, sealed); err != nil {
 		return nil, "", err
 	}
 	return l, token, nil
@@ -359,14 +372,14 @@ func (uc *UpdateUsecase) DeleteShare(ctx context.Context, userID, incidentID, sh
 	if err := uc.manageable(ctx, userID, inc); err != nil {
 		return err
 	}
-	l, err := uc.d.Shares.Get(ctx, shareID)
+	l, err := uc.r.Shares.Get(ctx, shareID)
 	if err != nil {
 		return err
 	}
 	if l.IncidentID != incidentID {
 		return ErrShareNotFound
 	}
-	return uc.d.Shares.Delete(ctx, shareID)
+	return uc.r.Shares.Delete(ctx, shareID)
 }
 
 // PublicView 匿名访问的公开视图。
@@ -381,7 +394,7 @@ func (uc *UpdateUsecase) Public(ctx context.Context, token, ip string) (*PublicV
 	if !uc.limiter.Allow(ip) {
 		return nil, ErrRateLimited
 	}
-	l, err := uc.d.Shares.FindByHash(ctx, hashToken(token))
+	l, err := uc.r.Shares.FindByHash(ctx, hashToken(token))
 	if err != nil {
 		if isNotFound(err) {
 			uc.limiter.Fail(ip)
@@ -414,7 +427,7 @@ func (uc *UpdateUsecase) Public(ctx context.Context, token, ip string) (*PublicV
 			business = b.Name
 		}
 	}
-	if err := uc.d.Shares.Touch(ctx, l.ID); err != nil {
+	if err := uc.r.Shares.Touch(ctx, l.ID); err != nil {
 		uc.d.Logger.WarnContext(ctx, "incident share: touch", "share", l.ID, "error", err)
 	}
 	return &PublicView{Incident: inc, BusinessName: business, Updates: views}, nil

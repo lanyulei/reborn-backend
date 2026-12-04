@@ -13,11 +13,13 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1";
 service K8sScopeService {
   // GetRoleScope 读取某个角色的数据范围。
   rpc GetRoleScope(GetRoleScopeRequest) returns (GetRoleScopeResponse) {
+    option (system.v1.perm) = "k8s.scope.get_role_scope";
     option (google.api.http) = {get: "/api/v1/k8s/role-scope"};
     option (system.v1.title) = "查看容器平台数据范围";
   }
   // ReplaceRoleScope 整组替换某个角色的数据范围。
   rpc ReplaceRoleScope(ReplaceRoleScopeRequest) returns (ReplaceRoleScopeResponse) {
+    option (system.v1.perm) = "k8s.scope.replace_role_scope";
     option (google.api.http) = {
       put: "/api/v1/k8s/role-scope"
       body: "*"

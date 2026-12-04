@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/jobcontract"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 
@@ -27,8 +29,8 @@ type statsRepo struct {
 // NewStatsRepo new a statsRepo.
 func NewStatsRepo(data *basedata.Data) *statsRepo { return &statsRepo{data: data} }
 
-// 失败口径：失败 / 部分失败 / 超时 / 结果未知。
-const failedStatuses = "(4, 5, 7, 8)"
+// 失败口径：失败 / 部分失败 / 超时 / 结果未知（取值只来自 kit/jobcontract）。
+const failedStatuses = "(" + jobcontract.SQLFailedStatuses + ")"
 
 // grouping(status, kind, trigger) 的取值：三位依次对应三列，没参与分组的列记 1。
 const (
@@ -42,7 +44,7 @@ func (r *statsRepo) Stats(ctx context.Context, since time.Time, timezone string)
 	out := &biz.Stats{Timezone: timezone}
 	pool := r.data.Pool
 	if err := pool.QueryRow(ctx,
-		`SELECT count(*), count(*) FILTER (WHERE status NOT IN (1, 2, 9)), count(*) FILTER (WHERE status = 3),
+		`SELECT count(*), count(*) FILTER (WHERE status NOT IN (`+sqlActiveStatuses+`)), count(*) FILTER (WHERE status = `+sqlStatusSuccess+`),
 		        COALESCE(avg(extract(epoch FROM finish_time - start_time)) FILTER (WHERE start_time IS NOT NULL AND finish_time IS NOT NULL), 0)::bigint,
 		        COALESCE(sum(host_total), 0)
 		 FROM job_execution WHERE create_time >= $1`, since).
@@ -50,7 +52,7 @@ func (r *statsRepo) Stats(ctx context.Context, since time.Time, timezone string)
 		return nil, fmt.Errorf("job stats totals: %w", err)
 	}
 	if err := pool.QueryRow(ctx,
-		`SELECT (SELECT count(*) FROM job_execution WHERE status IN (1, 2, 9)),
+		`SELECT (SELECT count(*) FROM job_execution WHERE status IN (`+sqlActiveStatuses+`)),
 		        (SELECT count(*) FROM job_runner WHERE delete_time IS NULL AND enabled AND last_seen > now() - make_interval(secs => $1)),
 		        (SELECT count(*) FROM job_runner WHERE delete_time IS NULL AND enabled)`, biz.RunnerOnlineWindow.Seconds()).
 		Scan(&out.Active, &out.RunnersOnline, &out.RunnersTotal); err != nil {
@@ -100,7 +102,7 @@ func (r *statsRepo) Stats(ctx context.Context, since time.Time, timezone string)
 		return nil, fmt.Errorf("job stats top templates: %w", err)
 	}
 	rows, err = pool.Query(ctx,
-		`SELECT to_char(create_time AT TIME ZONE $2, 'YYYY-MM-DD'), count(*), count(*) FILTER (WHERE status = 3),
+		`SELECT to_char(create_time AT TIME ZONE $2, 'YYYY-MM-DD'), count(*), count(*) FILTER (WHERE status = `+sqlStatusSuccess+`),
 		        count(*) FILTER (WHERE status IN `+failedStatuses+`)
 		 FROM job_execution WHERE create_time >= $1 GROUP BY 1 ORDER BY 1`, since, timezone)
 	if err != nil {
@@ -118,17 +120,13 @@ func (r *statsRepo) Stats(ctx context.Context, since time.Time, timezone string)
 
 // ClaimTx implements biz.NotifyQueue：行锁领取一条已结束、未通知的执行并标记已通知（SKIP LOCKED，
 // 多实例互不阻塞）。标记与通知事件的写入同事务提交。
-func (r *statsRepo) ClaimTx(ctx context.Context, btx biz.Tx) (*biz.FinishedExecution, error) {
-	tx, err := pgxTx(btx)
-	if err != nil {
-		return nil, err
-	}
+func (r *statsRepo) ClaimTx(ctx context.Context, tx biz.Tx) (*biz.FinishedExecution, error) {
 	var e biz.FinishedExecution
-	err = tx.QueryRow(ctx,
+	err := tx.QueryRow(ctx,
 		`WITH picked AS MATERIALIZED (
 		   SELECT id FROM job_execution
-		   WHERE notify_time IS NULL AND status NOT IN (1, 2, 9)
-		     AND (status <> 8 OR finish_time < now() - interval '5 minutes')
+		   WHERE notify_time IS NULL AND status NOT IN (`+sqlActiveStatuses+`)
+		     AND (status <> `+sqlStatusUnknown+` OR finish_time < now() - interval '5 minutes')
 		   ORDER BY finish_time FOR UPDATE SKIP LOCKED LIMIT 1
 		 )
 		 UPDATE job_execution e SET notify_time = now() FROM picked WHERE e.id = picked.id
@@ -147,17 +145,13 @@ func (r *statsRepo) ClaimTx(ctx context.Context, btx biz.Tx) (*biz.FinishedExecu
 
 // ClaimByIDTx implements biz.NotifyQueue：按 ID 领取并标记已通知；条件与 ClaimTx 相同（仍未通知、已到终态、
 // 结果未知的过了 5 分钟宽限期）。FOR UPDATE 不跳过：轮询循环正持有该行时等它提交，再按 notify_time 判定。
-func (r *statsRepo) ClaimByIDTx(ctx context.Context, btx biz.Tx, executionID string) (*biz.FinishedExecution, error) {
-	tx, err := pgxTx(btx)
-	if err != nil {
-		return nil, err
-	}
+func (r *statsRepo) ClaimByIDTx(ctx context.Context, tx biz.Tx, executionID string) (*biz.FinishedExecution, error) {
 	var e biz.FinishedExecution
-	err = tx.QueryRow(ctx,
+	err := tx.QueryRow(ctx,
 		`WITH picked AS MATERIALIZED (
 		   SELECT id FROM job_execution
-		   WHERE id = $1 AND notify_time IS NULL AND status NOT IN (1, 2, 9)
-		     AND (status <> 8 OR finish_time < now() - interval '5 minutes')
+		   WHERE id = $1 AND notify_time IS NULL AND status NOT IN (`+sqlActiveStatuses+`)
+		     AND (status <> `+sqlStatusUnknown+` OR finish_time < now() - interval '5 minutes')
 		   FOR UPDATE
 		 )
 		 UPDATE job_execution e SET notify_time = now() FROM picked WHERE e.id = picked.id
@@ -179,7 +173,7 @@ func (r *statsRepo) Purge(ctx context.Context, payloadAge, fireAge time.Duration
 	tag, err := r.data.Pool.Exec(ctx,
 		`DELETE FROM job_execution_payload p USING (
 		   SELECT q.execution_id FROM job_execution_payload q JOIN job_execution e ON e.id = q.execution_id
-		   WHERE e.status NOT IN (1, 2, 9) AND e.finish_time < now() - make_interval(secs => $1) LIMIT $2
+		   WHERE e.status NOT IN (`+sqlActiveStatuses+`) AND e.finish_time < now() - make_interval(secs => $1) LIMIT $2
 		 ) d WHERE p.execution_id = d.execution_id`, payloadAge.Seconds(), limit)
 	if err != nil {
 		return 0, fmt.Errorf("purge job execution payloads: %w", err)

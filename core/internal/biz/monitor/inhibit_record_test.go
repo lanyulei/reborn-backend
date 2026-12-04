@@ -46,18 +46,15 @@ func newP2EnvF(t *testing.T, dec biz.AlertViewDecorator) *p2envF {
 	return &p2envF{
 		env: e, st: st,
 		inhibits: biz.NewInhibitUsecase(biz.InhibitDeps{
-			Scopes:     e.scopes,
-			Reader:     st,
-			Writer:     st,
-			Stats:      st,
-			Alerts:     ms.Alerts(),
-			Rules:      ms.Rules(),
-			RuleLookup: ms.Rules(),
-			Mutes:      ms.Mutes(),
-			Dir:        e.org,
-			Decorator:  dec,
+			Scopes:    e.scopes,
+			Repo:      st,
+			Alerts:    ms.Alerts(),
+			Rules:     ms.Rules(),
+			Mutes:     ms.Mutes(),
+			Dir:       e.org,
+			Decorator: dec,
 		}),
-		records: biz.NewRecordRuleUsecase(e.scopes, st.RecordRules(), st.RecordRules(), st, e.org),
+		records: biz.NewRecordRuleUsecase(e.scopes, st.RecordRules(), writeTargets{st: st}, e.org),
 	}
 }
 
@@ -573,7 +570,21 @@ func TestRecordRule_Validation(t *testing.T) {
 	wantErr(t, "kept datasource lost its write url", err, biz.ErrRecordRuleNoWriteURL)
 }
 
-type writeURLs struct{ blocked string }
+// writeTargets 以抑制 / 记录规则仓储里预置的写入目标回答 DatasourceRepo.WriteTargets（其它方法未实现）。
+type writeTargets struct {
+	biz.DatasourceRepo
+	st *testfake.MonitorInhibitStore
+}
+
+func (w writeTargets) WriteTargets(ctx context.Context, ids []string) (map[string]biz.DatasourceWriteTarget, error) {
+	return w.st.WriteTargets(ctx, ids)
+}
+
+// writeURLs 在查询客户端之上加一条出站地址策略（QueryClient.ValidateWriteURL）。
+type writeURLs struct {
+	biz.QueryClient
+	blocked string
+}
 
 func (w writeURLs) ValidateWriteURL(raw string) error {
 	if w.blocked != "" && strings.Contains(raw, w.blocked) {
@@ -589,14 +600,11 @@ func TestDatasource_RemoteWriteOrigin(t *testing.T) {
 	ctx := context.Background()
 	ms := e.store
 	uc := biz.NewDatasourceUsecase(biz.DatasourceDeps{
-		Reader:    ms.Datasources(),
-		Lookup:    ms.Datasources(),
-		Writer:    ms.Datasources(),
-		Cipher:    e.cipher,
-		Client:    e.query,
-		Dir:       e.org,
-		Perms:     e.org,
-		WriteURLs: writeURLs{blocked: "169.254."},
+		Repo:   ms.Datasources(),
+		Cipher: e.cipher,
+		Client: writeURLs{QueryClient: e.query, blocked: "169.254."},
+		Dir:    e.org,
+		Perms:  e.org,
 	})
 	token := "tok-secret"
 	const query, insert = "http://vmselect:8481/select/0/prometheus", "http://vminsert:8480/insert/0/prometheus/api/v1/write"

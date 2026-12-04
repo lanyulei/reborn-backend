@@ -37,7 +37,7 @@ func (r *changeRepo) Claim(ctx context.Context, instance string, clusterIDs []st
 		`UPDATE k8s_change SET status = $1, lease_owner = $2, lease_until = now() + make_interval(secs => $3), attempts = attempts + 1
 		 WHERE id = (
 		     SELECT id FROM k8s_change
-		     WHERE cluster_id = ANY($4::uuid[]) AND kind IN (1, 2) AND exec IS NOT NULL AND requester IS NOT NULL
+		     WHERE cluster_id = ANY($4::uuid[]) AND kind IN (`+k8scontract.SQLChangeKindsExecutable+`) AND exec IS NOT NULL AND requester IS NOT NULL
 		       AND expire_time > now()
 		       AND (status = $5 OR (status = $1 AND lease_until < now() AND COALESCE(result->>'started', '') <> 'true'))
 		     ORDER BY approve_time, id LIMIT 1 FOR UPDATE SKIP LOCKED)

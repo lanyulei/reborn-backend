@@ -17,7 +17,8 @@ import (
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/storage"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
+	"github.com/lanyulei/reborn/backend/kit/storage"
 )
 
 const (
@@ -380,7 +381,7 @@ func TestNewStores(t *testing.T) {
 		"unknown driver":           {&conf.Data_Upload{Driver: "oss"}, "", 0, true},
 	}
 	for name, c := range cases {
-		stores, err := NewStores(&conf.Data{Upload: c.upload}, d)
+		stores, err := NewStores(&conf.Data{Upload: c.upload}, d, netguard.Policy{})
 		if (err != nil) != c.fail {
 			t.Errorf("NewStores(%s) error = %v, want failure = %v", name, err, c.fail)
 			continue

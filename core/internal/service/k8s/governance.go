@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
@@ -190,7 +189,7 @@ func (s *GovernanceService) AuthorizeKube(ctx context.Context, bearer, clusterID
 func (s *GovernanceService) InvalidateRoute(clusterID string) { s.uc.InvalidateRoute(clusterID) }
 
 // FileRoute 文件传输的转发目标：以鉴权后的调用者身份（server 层调用，ctx 须已过中间件链）。
-func (s *GovernanceService) FileRoute(ctx context.Context, clusterID string) (string, http.Header, error) {
+func (s *GovernanceService) FileRoute(ctx context.Context, clusterID string) (string, biz.HeaderSigner, error) {
 	caller, err := callerFrom(ctx)
 	if err != nil {
 		return "", nil, err

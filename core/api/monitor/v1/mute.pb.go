@@ -1078,17 +1078,17 @@ const file_monitor_v1_mute_proto_rawDesc = "" +
 	"\x04spec\x18\x01 \x01(\v2\x14.monitor.v1.MuteSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\"V\n" +
 	"\x13PreviewMuteResponse\x12)\n" +
 	"\x06alerts\x18\x01 \x03(\v2\x11.monitor.v1.AlertR\x06alerts\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total2\xc2\x06\n" +
-	"\x12MonitorMuteService\x12|\n" +
-	"\tListMutes\x12\x1c.monitor.v1.ListMutesRequest\x1a\x1d.monitor.v1.ListMutesResponse\"2\xc2\xf3\x18\x12查询屏蔽规则\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/monitor/mute\x12\x81\x01\n" +
-	"\aGetMute\x12\x1a.monitor.v1.GetMuteRequest\x1a\x1b.monitor.v1.GetMuteResponse\"=\xc2\xf3\x18\x18查询屏蔽规则详情\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/monitor/mute/{id}\x12\x82\x01\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total2\xe8\a\n" +
+	"\x12MonitorMuteService\x12\x97\x01\n" +
+	"\tListMutes\x12\x1c.monitor.v1.ListMutesRequest\x1a\x1d.monitor.v1.ListMutesResponse\"M\xc2\xf3\x18\x12查询屏蔽规则\xca\xf3\x18\x17monitor.mute.list_mutes\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/monitor/mute\x12\x9a\x01\n" +
+	"\aGetMute\x12\x1a.monitor.v1.GetMuteRequest\x1a\x1b.monitor.v1.GetMuteResponse\"V\xc2\xf3\x18\x18查询屏蔽规则详情\xca\xf3\x18\x15monitor.mute.get_mute\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/monitor/mute/{id}\x12\x9e\x01\n" +
 	"\n" +
-	"CreateMute\x12\x1d.monitor.v1.CreateMuteRequest\x1a\x1e.monitor.v1.CreateMuteResponse\"5\xc2\xf3\x18\x12新建屏蔽规则\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/monitor/mute\x12\x87\x01\n" +
+	"CreateMute\x12\x1d.monitor.v1.CreateMuteRequest\x1a\x1e.monitor.v1.CreateMuteResponse\"Q\xc2\xf3\x18\x12新建屏蔽规则\xca\xf3\x18\x18monitor.mute.create_mute\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/monitor/mute\x12\xa3\x01\n" +
 	"\n" +
-	"UpdateMute\x12\x1d.monitor.v1.UpdateMuteRequest\x1a\x1e.monitor.v1.UpdateMuteResponse\":\xc2\xf3\x18\x12编辑屏蔽规则\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/monitor/mute/{id}\x12\x84\x01\n" +
+	"UpdateMute\x12\x1d.monitor.v1.UpdateMuteRequest\x1a\x1e.monitor.v1.UpdateMuteResponse\"V\xc2\xf3\x18\x12编辑屏蔽规则\xca\xf3\x18\x18monitor.mute.update_mute\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/monitor/mute/{id}\x12\xa0\x01\n" +
 	"\n" +
-	"DeleteMute\x12\x1d.monitor.v1.DeleteMuteRequest\x1a\x1e.monitor.v1.DeleteMuteResponse\"7\xc2\xf3\x18\x12删除屏蔽规则\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/monitor/mute/{id}\x12\x93\x01\n" +
-	"\vPreviewMute\x12\x1e.monitor.v1.PreviewMuteRequest\x1a\x1f.monitor.v1.PreviewMuteResponse\"C\xc2\xf3\x18\x18预览屏蔽规则命中\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/monitor/mute:previewB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"DeleteMute\x12\x1d.monitor.v1.DeleteMuteRequest\x1a\x1e.monitor.v1.DeleteMuteResponse\"S\xc2\xf3\x18\x12删除屏蔽规则\xca\xf3\x18\x18monitor.mute.delete_mute\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/monitor/mute/{id}\x12\xb0\x01\n" +
+	"\vPreviewMute\x12\x1e.monitor.v1.PreviewMuteRequest\x1a\x1f.monitor.v1.PreviewMuteResponse\"`\xc2\xf3\x18\x18预览屏蔽规则命中\xca\xf3\x18\x19monitor.mute.preview_mute\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/monitor/mute:previewB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_mute_proto_rawDescOnce sync.Once

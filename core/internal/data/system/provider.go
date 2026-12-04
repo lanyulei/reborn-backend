@@ -21,6 +21,11 @@ var ProviderSet = wire.NewSet(
 	NewSystemConfigRepo,
 	NewAvatarStore,
 	NewLoginLogRepo,
+	NewOperationRepo,
+	NewOperationLogRepo,
+	wire.Bind(new(biz.OperationLogWriter), new(*operationLogRepo)),
+	wire.Bind(new(biz.OperationLogReader), new(*operationLogRepo)),
+	wire.Bind(new(biz.OperationDictionary), new(*operationRepo)),
 	// 接口在消费侧（biz）定义，实现在本包绑定。
 	wire.Bind(new(biz.UserReader), new(*userRepo)),
 	wire.Bind(new(biz.UserWriter), new(*userRepo)),

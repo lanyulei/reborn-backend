@@ -15,6 +15,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
 service UserService {
   // CreateUser 创建用户；username/email/phone 在未删除行内唯一。
   rpc CreateUser(CreateUserRequest) returns (CreateUserResponse) {
+    option (system.v1.perm) = "system.user.create_user";
     option (google.api.http) = {
       post: "/api/v1/system/user"
       body: "*"
@@ -23,6 +24,7 @@ service UserService {
   }
   // UpdateUser 更新用户资料（可选字段，传哪个改哪个）；username 不可改。
   rpc UpdateUser(UpdateUserRequest) returns (UpdateUserResponse) {
+    option (system.v1.perm) = "system.user.update_user";
     option (google.api.http) = {
       put: "/api/v1/system/user/{id}"
       body: "*"
@@ -31,6 +33,7 @@ service UserService {
   }
   // UpdateUserStatus 变更用户状态（可用/停用/暂停/离职）。
   rpc UpdateUserStatus(UpdateUserStatusRequest) returns (UpdateUserStatusResponse) {
+    option (system.v1.perm) = "system.user.update_user_status";
     option (google.api.http) = {
       post: "/api/v1/system/user/{id}/status"
       body: "*"
@@ -39,6 +42,7 @@ service UserService {
   }
   // ResetUserPassword 管理员重置用户密码。
   rpc ResetUserPassword(ResetUserPasswordRequest) returns (ResetUserPasswordResponse) {
+    option (system.v1.perm) = "system.user.reset_user_password";
     option (google.api.http) = {
       post: "/api/v1/system/user/{id}/password"
       body: "*"
@@ -47,6 +51,7 @@ service UserService {
   }
   // DeleteUser 删除用户（软删），并物理删除其全部角色绑定。
   rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse) {
+    option (system.v1.perm) = "system.user.delete_user";
     option (google.api.http) = {
       delete: "/api/v1/system/user/{id}"
     };
@@ -54,6 +59,7 @@ service UserService {
   }
   // GetUser 查询用户详情，绝不返回密码。
   rpc GetUser(GetUserRequest) returns (GetUserResponse) {
+    option (system.v1.perm) = "system.user.get_user";
     option (google.api.http) = {
       get: "/api/v1/system/user/{id}"
     };
@@ -61,6 +67,7 @@ service UserService {
   }
   // ListUsers 分页查询用户，page_size 上限 100。
   rpc ListUsers(ListUsersRequest) returns (ListUsersResponse) {
+    option (system.v1.perm) = "system.user.list_users";
     option (google.api.http) = {
       get: "/api/v1/system/user"
     };
@@ -68,6 +75,7 @@ service UserService {
   }
   // BindUserRoles 全量覆盖用户的角色绑定（先清空再写入，一个用户可绑多个角色）。
   rpc BindUserRoles(BindUserRolesRequest) returns (BindUserRolesResponse) {
+    option (system.v1.perm) = "system.user.bind_user_roles";
     option (google.api.http) = {
       put: "/api/v1/system/user/{id}/role"
       body: "*"
@@ -76,6 +84,7 @@ service UserService {
   }
   // ListUserRoles 查询用户已绑定的角色列表。
   rpc ListUserRoles(ListUserRolesRequest) returns (ListUserRolesResponse) {
+    option (system.v1.perm) = "system.user.list_user_roles";
     option (google.api.http) = {
       get: "/api/v1/system/user/{id}/role"
     };

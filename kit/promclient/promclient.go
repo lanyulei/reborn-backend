@@ -4,8 +4,8 @@
 // 只依赖标准库与 protobuf 的线格式编码（protowire），无包级可变状态；每个 Client 持有一份独立的连接池。
 //
 // 出站安全口径（monitor 技术设计 §5.4）：仅 http / https、不跟随跳转、超时 ≤30s、
-// 响应体 ≤16MiB、错误原文截断 512 字节、凭据不进错误信息。数据源地址天然指向内网，
-// 本包不做私网拦截。
+// 响应体 ≤16MiB、错误原文截断 512 字节、凭据不进错误信息。目标地址按 Config.Policy（kit/netguard）
+// 在每次建连时对解析出的真实地址判定；允许哪些地址段由调用方的配置决定。
 package promclient
 
 import (
@@ -24,9 +24,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 // 认证方式（数值与 monitor_datasource.auth_type 一致）。
@@ -108,10 +109,13 @@ type Config struct {
 	// 可带 query。写入请求沿用同一套认证、自定义请求头、超时与 DialGuard——凭据会发往该地址的主机，
 	// 它与 BaseURL 不同源时是否允许沿用已保存的凭据由调用方把关。
 	WriteURL string
-	// DialGuard 可选的连接前检查：每次建立连接之前，以 DNS 解析后实际要连接的 IP 调用；返回非 nil
-	// 即否决这次连接，查询以 ErrTypeBlocked 失败（错误信息取自返回的 error，同样会去除凭据并截断）。
-	// 检查的是真正要连接的地址，而不是配置里的主机名，因此不受 DNS 重绑定影响。nil = 不检查。
-	// 可能被并发调用。
+	// Policy 出站地址策略（kit/netguard）：每次建立连接之前，对 DNS 解析后实际要连接的每个地址判定，任一不允许
+	// 即否决这次连接（不去连别的记录），查询以 ErrTypeBlocked 失败。检查的是真正要连接的地址，而不是配置里的
+	// 主机名，因此不受 DNS 重绑定影响。零值只拒绝任何策略下都不允许的地址（未指定、组播、保留段）；
+	// 调用方按自己的配置给出（core / 评估引擎用 kitconf.Outbound 经 netguard.FromConf 得到的策略）。
+	Policy netguard.Policy
+	// DialGuard 可选的额外检查：Policy 放行之后再以同一个地址调用；返回非 nil 同样否决（错误信息取自
+	// 返回的 error，同样会去除凭据并截断）。nil = 没有额外检查。可能被并发调用。
 	DialGuard func(ip net.IP) error
 }
 
@@ -329,27 +333,9 @@ func New(cfg Config) (*Client, error) {
 	u.Path = base + "/api/v1/query_range"
 	rangeURL := u.String()
 
-	dialer := &net.Dialer{Timeout: min(timeout, 5*time.Second), KeepAlive: 30 * time.Second}
-	if guard := cfg.DialGuard; guard != nil {
-		// Control 在解析之后、connect 之前对每个候选地址调用：address 恒为「IP:端口」。
-		dialer.Control = func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return &blockedError{reason: "unrecognized remote address"}
-			}
-			if i := strings.IndexByte(host, '%'); i >= 0 {
-				host = host[:i] // IPv6 zone
-			}
-			ip := net.ParseIP(host)
-			if ip == nil {
-				return &blockedError{reason: "unrecognized remote address"}
-			}
-			if err := guard(ip); err != nil {
-				return &blockedError{reason: err.Error()}
-			}
-			return nil
-		}
-	}
+	// 先解析再逐地址按策略判定（kit/netguard）；DialGuard 作为策略之上的额外检查。
+	dialer := netguard.NewDialer(cfg.Policy, min(timeout, 5*time.Second))
+	dialer.Check = cfg.DialGuard
 	transport := &http.Transport{
 		// 数据源在内网直连：不读取环境变量代理，行为不随部署环境漂移。
 		Proxy:                  nil,
@@ -580,58 +566,22 @@ func (c *Client) apiError(status int, api *apiResponse) error {
 	return &Error{ErrorType: c.clean(typ), Status: status, Message: c.clean(msg)}
 }
 
-// 不在链路本地段里的云元数据服务地址：AWS IMDS 的 IPv6 地址、阿里云、Oracle Cloud。
-var metadataAddrs = []net.IP{
-	net.ParseIP("fd00:ec2::254"),
-	net.ParseIP("100.100.100.200"),
-	net.ParseIP("192.0.0.192"),
-}
-
-// nat64Prefix NAT64 的知名前缀 64:ff9b::/96（RFC 6052）：末 4 字节是被映射的 IPv4 地址。
-var nat64Prefix = net.IPNet{IP: net.ParseIP("64:ff9b::"), Mask: net.CIDRMask(96, 128)}
-
-// GuardLinkLocal 可直接用作 Config.DialGuard：拒绝数据源绝不该落到的地址——链路本地单播
-// （169.254.0.0/16，含云元数据 169.254.169.254；fe80::/10）、不在链路本地段里的云元数据地址
-// （fd00:ec2::254、100.100.100.200、192.0.0.192）、未指定地址（0.0.0.0、::）与组播；IPv4 映射的
-// IPv6 地址、以及经 NAT64 知名前缀 64:ff9b::/96 映射的地址，按其内含的 IPv4 地址判定。私网与回环
-// 地址放行：数据源天然部署在内网，回环是否允许由调用方在此之上自行决定。
+// GuardLinkLocal 旧的链路本地守卫（兼容入口）：等价于 netguard.Policy{BlockLinkLocal: true}.Check——拒绝链路本地
+// 单播（含云元数据 169.254.169.254）、不在链路本地段里的云元数据地址、未指定地址与组播，IPv4 映射 / NAT64 地址
+// 按内含的 IPv4 地址判定；私网与回环放行。新代码直接给 Config.Policy。
 func GuardLinkLocal(ip net.IP) error {
-	if len(ip) != net.IPv4len && len(ip) != net.IPv6len {
-		return errors.New("invalid address")
-	}
-	if len(ip) == net.IPv6len && nat64Prefix.Contains(ip) {
-		if err := guardAddr(ip[12:16]); err != nil {
-			return fmt.Errorf("NAT64 address %s: %w", ip, err)
-		}
-		return nil
-	}
-	return guardAddr(ip)
+	return netguard.Policy{BlockLinkLocal: true}.Check(ip)
 }
-
-func guardAddr(ip net.IP) error {
-	switch {
-	case ip.IsUnspecified():
-		return fmt.Errorf("unspecified address %s is not allowed", ip)
-	case ip.IsMulticast():
-		return fmt.Errorf("multicast address %s is not allowed", ip)
-	case ip.IsLinkLocalUnicast() || slices.ContainsFunc(metadataAddrs, ip.Equal):
-		return fmt.Errorf("link-local or metadata address %s is not allowed", ip)
-	}
-	return nil
-}
-
-// blockedError DialGuard 否决了一次连接。
-type blockedError struct {
-	reason string
-}
-
-func (e *blockedError) Error() string { return e.reason }
 
 // transportError 把请求阶段的错误归类；*url.Error 只取内层原因，不回显请求地址。
 func (c *Client) transportError(ctx context.Context, err error, status int) error {
-	var blocked *blockedError
-	if errors.As(err, &blocked) {
-		return &Error{ErrorType: ErrTypeBlocked, Status: status, Message: c.clean("connection refused by address policy: " + blocked.reason)}
+	if errors.Is(err, netguard.ErrHostBlocked) {
+		reason := err
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			reason = ue.Err // 不回显请求地址
+		}
+		return &Error{ErrorType: ErrTypeBlocked, Status: status, Message: c.clean("connection refused by address policy: " + reason.Error())}
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):

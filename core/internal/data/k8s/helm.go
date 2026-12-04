@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
@@ -72,11 +71,8 @@ func (r *helmRepo) List(ctx context.Context, keyword string, enabledOnly bool, p
 // Get implements biz.HelmRepoStore.
 func (r *helmRepo) Get(ctx context.Context, id string) (*biz.HelmRepo, error) {
 	item, err := scanHelmRepo(r.data.Pool.QueryRow(ctx, helmSelect+" WHERE id = $1 AND delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrHelmRepoNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get k8s helm repo: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrHelmRepoNotFound, "get k8s helm repo")
 	}
 	return item, nil
 }
@@ -102,11 +98,8 @@ func (r *helmRepo) Save(ctx context.Context, h *biz.HelmRepo, secret *[]byte, ex
 		} else {
 			var version int32
 			err = tx.QueryRow(ctx, "SELECT version FROM k8s_helm_repo WHERE id = $1 AND delete_time IS NULL FOR UPDATE", h.ID).Scan(&version)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrHelmRepoNotFound
-			}
 			if err != nil {
-				return fmt.Errorf("lock k8s helm repo: %w", err)
+				return dbx.OrNotFoundf(err, biz.ErrHelmRepoNotFound, "lock k8s helm repo")
 			}
 			if version != expectVersion {
 				return biz.ErrVersionConflict
@@ -119,7 +112,7 @@ func (r *helmRepo) Save(ctx context.Context, h *biz.HelmRepo, secret *[]byte, ex
 				h.ID, h.Name, h.URL, h.Username, keep, dbx.NilIfEmptyBytes(value), h.CACert, h.Insecure, h.Description, h.Enabled, dbx.NilIfEmpty(actor))
 		}
 		if err != nil {
-			if isUniqueViolation(err, "uk_k8s_helm_repo_name") {
+			if dbx.IsUniqueViolation(err, "uk_k8s_helm_repo_name") {
 				return biz.ErrHelmRepoNameExists
 			}
 			return fmt.Errorf("save k8s helm repo: %w", err)
@@ -139,11 +132,8 @@ func (r *helmRepo) Delete(ctx context.Context, id string, audit *biz.AuditEntry)
 		err := tx.QueryRow(ctx,
 			`UPDATE k8s_helm_repo SET delete_time = now(), delete_user = $2, secret = NULL
 			 WHERE id = $1 AND delete_time IS NULL RETURNING name`, id, dbx.NilIfEmpty(actor)).Scan(&name)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrHelmRepoNotFound
-		}
 		if err != nil {
-			return fmt.Errorf("delete k8s helm repo: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrHelmRepoNotFound, "delete k8s helm repo")
 		}
 		return insertAudit(ctx, tx, audit, "", "", name)
 	})

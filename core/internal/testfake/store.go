@@ -14,7 +14,7 @@ import (
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"google.golang.org/protobuf/types/known/durationpb"
 )

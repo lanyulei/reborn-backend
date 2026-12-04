@@ -22,7 +22,7 @@ func (uc *IncidentUsecase) AddComment(ctx context.Context, userID, id, text stri
 		}
 		fileIDs = uniq(fileIDs)
 		if len(fileIDs) > 0 {
-			if err := uc.d.Files.BindTx(ctx, m.tx, userID, m.inc.ID, fileIDs); err != nil {
+			if err := uc.x.Files.BindTx(ctx, m.tx, userID, m.inc.ID, fileIDs); err != nil {
 				return err
 			}
 		}
@@ -80,7 +80,7 @@ func (uc *IncidentUsecase) ListTimeline(ctx context.Context, id string, filter T
 
 // timelineItems 补齐显示名。
 func (uc *IncidentUsecase) timelineItems(ctx context.Context, events []*Event) ([]*TimelineItem, error) {
-	ns := &nameSet{}
+	ns := &nameSet{viewer: SystemActor} // 时间线只解析人与故障编号，不读资源
 	for _, ev := range events {
 		ns.user(ev.ActorID, ev.Detail.UserID)
 		ns.incident(ev.Detail.IncidentID)

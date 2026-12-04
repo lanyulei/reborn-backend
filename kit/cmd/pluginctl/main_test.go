@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/lanyulei/reborn/backend/kit/plugin"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 )
 
 func TestKeygenSignVerify(t *testing.T) {
@@ -43,11 +43,11 @@ func TestKeygenSignVerify(t *testing.T) {
 	if err := run([]string{"sign", "-key", keyFile, bin}, &out); err == nil || !strings.Contains(err.Error(), "-plugin-meta") {
 		t.Fatalf("sign without manifest: %v", err)
 	}
-	if _, err := os.Stat(bin + pluginhost.SignatureSuffix); err == nil {
+	if _, err := os.Stat(bin + contract.SignatureSuffix); err == nil {
 		t.Fatal("a signature file was written although signing failed")
 	}
 	manifest := `{"bundle":"demo_pack","group":"cmdb","version":"1.0.0","plugins":[{"name":"demo_hosts","models":["cloud_host"]}]}`
-	if err := os.WriteFile(bin+pluginhost.ManifestSuffix, []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(bin+contract.ManifestSuffix, []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
@@ -62,7 +62,7 @@ func TestKeygenSignVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 写出的签名与宿主的验证方式一致：ed25519 对「摘要 + 清单的规范字节」。
-	raw, err := os.ReadFile(bin + pluginhost.SignatureSuffix) //nolint:gosec // 测试自己的临时目录
+	raw, err := os.ReadFile(bin + contract.SignatureSuffix) //nolint:gosec // 测试自己的临时目录
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestKeygenSignVerify(t *testing.T) {
 	}
 	key, _ := base64.StdEncoding.DecodeString(pub)
 	sum := sha256.Sum256(content)
-	parsed, err := pluginhost.DecodeManifest([]byte(manifest))
+	parsed, err := contract.DecodeManifest([]byte(manifest))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,13 +89,13 @@ func TestKeygenSignVerify(t *testing.T) {
 
 	// 签名之后清单被改动（哪怕只改展示名）：验不过；改回去又能过。
 	relabelled := strings.Replace(manifest, `"name":"demo_hosts"`, `"name":"demo_hosts","title":"改过的展示名"`, 1)
-	if err := os.WriteFile(bin+pluginhost.ManifestSuffix, []byte(relabelled), 0o600); err != nil {
+	if err := os.WriteFile(bin+contract.ManifestSuffix, []byte(relabelled), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := run([]string{"verify", "-pub", pub, bin}, &out); err == nil || !strings.Contains(err.Error(), "does NOT verify") {
 		t.Fatalf("verify after the manifest changed: %v", err)
 	}
-	if err := os.WriteFile(bin+pluginhost.ManifestSuffix, []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(bin+contract.ManifestSuffix, []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := run([]string{"verify", "-pub", pub, bin}, &out); err != nil {

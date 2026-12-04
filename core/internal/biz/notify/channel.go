@@ -11,13 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 	"github.com/lanyulei/reborn/backend/kit/paging"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -220,16 +221,26 @@ type ChannelUsecase struct {
 
 	// tests 连通性测试按渠道冷却。
 	tests *cooldown
+	// outbound webhook / 卡片地址的出站策略（配置 outbound，kit/netguard）：保存时按它校验字面量，与管道连接时的
+	// 校验同一份规则。缺省 Strict。
+	outbound netguard.Policy
 }
 
-// NewChannelUsecase new a ChannelUsecase（不接插件目录：只认内置渠道类型；接入见 WithPluginCatalog）。
+// NewChannelUsecase new a ChannelUsecase（不接插件目录：只认内置渠道类型；接入见 WithPluginCatalog；出站策略
+// 缺省 Strict，接入见 WithOutboundPolicy）。
 func NewChannelUsecase(repo ChannelRepo, events EventWriter, refs ChannelReferenceChecker) *ChannelUsecase {
-	return &ChannelUsecase{repo: repo, events: events, refs: refs, tests: newCooldown(TestEventCooldown)}
+	return &ChannelUsecase{repo: repo, events: events, refs: refs, tests: newCooldown(TestEventCooldown), outbound: netguard.Strict()}
 }
 
-// NewPluginChannelUsecase new a ChannelUsecase，并接上渠道插件目录（wire 装配用）。
-func NewPluginChannelUsecase(repo ChannelRepo, events EventWriter, refs ChannelReferenceChecker, plugins PluginCatalog) *ChannelUsecase {
-	return NewChannelUsecase(repo, events, refs).WithPluginCatalog(plugins)
+// NewPluginChannelUsecase new a ChannelUsecase，并接上渠道插件目录与出站策略（wire 装配用）。
+func NewPluginChannelUsecase(repo ChannelRepo, events EventWriter, refs ChannelReferenceChecker, plugins PluginCatalog, outbound netguard.Policy) *ChannelUsecase {
+	return NewChannelUsecase(repo, events, refs).WithPluginCatalog(plugins).WithOutboundPolicy(outbound)
+}
+
+// WithOutboundPolicy 设置 webhook / 卡片地址保存时的字面量校验策略（与管道的 outbound 配置一致）。
+func (uc *ChannelUsecase) WithOutboundPolicy(p netguard.Policy) *ChannelUsecase {
+	uc.outbound = p
+	return uc
 }
 
 // WithPluginCatalog 接上渠道插件目录（nil = 不支持插件渠道）。
@@ -264,7 +275,7 @@ func (uc *ChannelUsecase) validateConfig(ctx context.Context, channelType string
 	if cfg != nil && cfg.Plugin != nil {
 		return fmt.Errorf("%w: config kind mismatch for type %q", ErrChannelConfigInvalid, channelType)
 	}
-	return validateConfigKind(channelType, cfg)
+	return validateConfigKind(channelType, cfg, uc.outbound)
 }
 
 // validatePluginConfig 校验插件渠道的配置：恰好 Plugin 分支；插件名合法且登记在 notify 分组下；
@@ -278,7 +289,7 @@ func (uc *ChannelUsecase) validatePluginConfig(ctx context.Context, cfg *Channel
 		return fmt.Errorf("%w: plugin channels are not available", ErrChannelConfigInvalid)
 	}
 	name := cfg.Plugin.Plugin
-	if !pluginhost.NamePattern.MatchString(name) {
+	if !contract.NamePattern.MatchString(name) {
 		return fmt.Errorf("%w: bad plugin name %q", ErrChannelConfigInvalid, name)
 	}
 	registered, err := uc.plugins.ChannelPluginRegistered(ctx, name)
@@ -305,8 +316,8 @@ func (uc *ChannelUsecase) ChannelPlugins(ctx context.Context) ([]ChannelPlugin, 
 	return uc.plugins.ChannelPlugins(ctx)
 }
 
-// validateConfigKind 校验 config 分支与渠道 type 匹配（恰好一个分支且种类正确）。
-func validateConfigKind(channelType string, cfg *ChannelConfig) error {
+// validateConfigKind 校验 config 分支与渠道 type 匹配（恰好一个分支且种类正确）；webhook / 卡片地址按 outbound 校验字面量。
+func validateConfigKind(channelType string, cfg *ChannelConfig, outbound netguard.Policy) error {
 	var matched bool
 	switch channelType {
 	case ChannelTypeEmail:
@@ -322,7 +333,7 @@ func validateConfigKind(channelType string, cfg *ChannelConfig) error {
 		return fmt.Errorf("%w: config kind mismatch for type %q", ErrChannelConfigInvalid, channelType)
 	}
 	if cfg.Webhook != nil {
-		if err := validateWebhookURL(cfg.Webhook.URL); err != nil {
+		if err := validateWebhookURL(cfg.Webhook.URL, outbound); err != nil {
 			return err
 		}
 		// 管道发送时只接受 https：保存时就拒绝，而不是存进去之后每次发送都失败。
@@ -333,7 +344,7 @@ func validateConfigKind(channelType string, cfg *ChannelConfig) error {
 	}
 	if cfg.Robot != nil {
 		if cfg.Robot.CardURL != "" {
-			if err := validateWebhookURL(cfg.Robot.CardURL); err != nil {
+			if err := validateWebhookURL(cfg.Robot.CardURL, outbound); err != nil {
 				return err
 			}
 		} else if cfg.Robot.CardButton != "" {
@@ -343,14 +354,14 @@ func validateConfigKind(channelType string, cfg *ChannelConfig) error {
 	return nil
 }
 
-// validateWebhookURL 拒绝指向本机/私网的字面量目标（SSRF 第一道门，与管道连接时
-// 对解析地址的校验同一规则 kit/notifycontract.UnsafeWebhookHost）。
-func validateWebhookURL(raw string) error {
+// validateWebhookURL 拒绝出站策略不允许的字面量目标（SSRF 第一道门，与管道连接时对解析地址的校验同一份
+// 规则 kit/netguard.Policy；管道按它自己配置里的 outbound 段判定，两边应一致）。
+func validateWebhookURL(raw string, outbound netguard.Policy) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
 		return fmt.Errorf("%w: invalid webhook url %q", ErrChannelConfigInvalid, raw)
 	}
-	if notifycontract.UnsafeWebhookHost(u.Hostname()) {
+	if outbound.UnsafeHost(u.Hostname()) {
 		return fmt.Errorf("%w: webhook host %q is local/private (SSRF)", ErrChannelConfigInvalid, u.Hostname())
 	}
 	return nil

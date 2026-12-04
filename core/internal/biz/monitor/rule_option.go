@@ -10,12 +10,6 @@ import (
 // maxOptionEnvs 候选环境取值的个数上限。
 const maxOptionEnvs = 200
 
-// CIEnvLister 资源索引里出现过的环境取值（monitor_ci_index，本域自己的表）。
-type CIEnvLister interface {
-	// ListEnvs 有效资源上不同的非空环境取值，按字典序，至多 limit 个。
-	ListEnvs(ctx context.Context, limit int) ([]string, error)
-}
-
 // RuleOptions 规则表单里第二、三期配置项的候选项（最小披露）。
 type RuleOptions struct {
 	TicketTemplates []TicketTemplate
@@ -30,16 +24,16 @@ type RuleOptions struct {
 // 页面的权限下；监控域只需要「可选项」这一最小视图，所以自带一个只读接口，随规则的新建 / 编辑权限开放
 // （与 TargetUsecase 同一理由）。
 type RuleOptionUsecase struct {
-	tickets    TicketCatalog
+	tickets    Tickets
 	workflows  Workflows
-	cmdb       CMDBCatalog
-	envs       CIEnvLister
+	cmdb       CMDB
+	envs       CIIndexRepo
 	summarizer Summarizer
 	attrs      []string
 }
 
 // NewRuleOptionUsecase new a RuleOptionUsecase.
-func NewRuleOptionUsecase(tickets TicketCatalog, workflows Workflows, cmdb CMDBCatalog, envs CIEnvLister, summarizer Summarizer,
+func NewRuleOptionUsecase(tickets Tickets, workflows Workflows, cmdb CMDB, envs CIIndexRepo, summarizer Summarizer,
 	c *conf.Monitor,
 ) *RuleOptionUsecase {
 	return &RuleOptionUsecase{

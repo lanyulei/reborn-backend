@@ -67,7 +67,7 @@ func (l *syncLogs) String() string {
 
 func startOncallPurgeLoop(t *testing.T, store *oncallPurgeStore, retention time.Duration, logs *syncLogs) {
 	t.Helper()
-	uc := bizoncall.NewWorkerUsecase(store, nil, nil, nil, nil)
+	uc := bizoncall.NewWorkerUsecase(store, nil, nil, nil, nil, nil)
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	var purge *loop.Loop
 	for _, s := range NewOncallLoops(uc, bizoncall.Config{DeletedShiftRetention: retention}, logger, nil).Servers() {

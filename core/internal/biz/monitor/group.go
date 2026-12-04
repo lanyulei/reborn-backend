@@ -38,19 +38,18 @@ type InheritedRoleScope struct {
 // GroupUsecase 规则分组与角色数据范围用例。
 type GroupUsecase struct {
 	scopes *ScopeUsecase
-	reader GroupReader
-	groups GroupWriter
+	groups GroupRepo
 	grants RoleScopeRepo
 	roles  RoleDirectory
 	dir    Directory
 }
 
 // NewGroupUsecase new a GroupUsecase.
-func NewGroupUsecase(scopes *ScopeUsecase, reader GroupReader, groups GroupWriter, grants RoleScopeRepo, roles RoleDirectory, dir Directory) *GroupUsecase {
-	return &GroupUsecase{scopes: scopes, reader: reader, groups: groups, grants: grants, roles: roles, dir: dir}
+func NewGroupUsecase(scopes *ScopeUsecase, groups GroupRepo, grants RoleScopeRepo, roles RoleDirectory, dir Directory) *GroupUsecase {
+	return &GroupUsecase{scopes: scopes, groups: groups, grants: grants, roles: roles, dir: dir}
 }
 
-// groupView 生成分组视图。分组树本身不带计数（见 GroupReader.ListAll）：直属规则数取自 ruleCounts，
+// groupView 生成分组视图。分组树本身不带计数（见 GroupRepo.ListAll）：直属规则数取自 ruleCounts，
 // 下级数由树算出。范围外的上级分组只为保持树连通，不透出说明与计数。
 func groupView(scope Scope, g RuleGroup, ruleCounts map[string]int32) *GroupView {
 	level := scope.Level(g.ID)
@@ -84,7 +83,7 @@ func (uc *GroupUsecase) List(ctx context.Context, userID string) ([]*GroupView, 
 	if len(visible) == 0 {
 		return []*GroupView{}, scope.IsAdmin(), nil
 	}
-	counts, err := uc.reader.RuleCounts(ctx)
+	counts, err := uc.groups.RuleCounts(ctx)
 	if err != nil {
 		return nil, false, err
 	}
@@ -181,7 +180,7 @@ func (uc *GroupUsecase) reload(ctx context.Context, userID, id string) (*GroupVi
 	if !ok {
 		return nil, ErrGroupNotFound
 	}
-	counts, err := uc.reader.RuleCounts(ctx)
+	counts, err := uc.groups.RuleCounts(ctx)
 	if err != nil {
 		return nil, err
 	}

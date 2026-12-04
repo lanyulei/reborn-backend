@@ -413,7 +413,7 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 	// 把健康渠道熔断；此时只归还 Allow 可能放出的半开探测名额。
 	_ = writeback(func(c context.Context) error {
 		if sendErr == nil || res.Retryable {
-			uc.breaker.Record(c, ch.ID, sendErr == nil)
+			uc.breaker.Report(c, ch.ID, sendErr == nil)
 		} else {
 			uc.breaker.CancelProbe(c, ch.ID)
 		}

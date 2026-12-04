@@ -9,9 +9,9 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -73,10 +73,7 @@ func (t *txn) LockGroup(ctx context.Context, id string) (*biz.Group, error) {
 		"SELECT id::text, name, description, create_time, update_time FROM oncall_group WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).
 		Scan(&g.ID, &g.Name, &g.Description, &g.CreateTime, &g.UpdateTime)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrGroupNotFound
-		}
-		return nil, fmt.Errorf("lock oncall group: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrGroupNotFound, "lock oncall group")
 	}
 	return &g, nil
 }
@@ -100,7 +97,7 @@ func (t *txn) InsertGroup(ctx context.Context, g *biz.Group, actor string) error
 		"INSERT INTO oncall_group (id, name, description, create_user, update_user) VALUES ($1, $2, $3, $4, $4)",
 		g.ID, g.Name, g.Description, dbx.NilIfEmpty(actor))
 	if err != nil {
-		if isUniqueViolation(err, "uk_oncall_group_name") {
+		if dbx.IsUniqueViolation(err, "uk_oncall_group_name") {
 			return biz.ErrGroupNameExists
 		}
 		return fmt.Errorf("insert oncall group: %w", err)
@@ -114,7 +111,7 @@ func (t *txn) UpdateGroup(ctx context.Context, id, name, description, actor stri
 		"UPDATE oncall_group SET name = $2, description = $3, update_user = $4, update_time = now() WHERE id = $1 AND delete_time IS NULL",
 		id, name, description, dbx.NilIfEmpty(actor))
 	if err != nil {
-		if isUniqueViolation(err, "uk_oncall_group_name") {
+		if dbx.IsUniqueViolation(err, "uk_oncall_group_name") {
 			return biz.ErrGroupNameExists
 		}
 		return fmt.Errorf("update oncall group: %w", err)
@@ -195,10 +192,7 @@ func (t *txn) LockSchedule(ctx context.Context, id string) (*biz.Schedule, error
 	s, err := scanSchedule(t.tx.QueryRow(ctx,
 		"SELECT "+scheduleSelectColumns+" FROM oncall_schedule sc WHERE sc.id = $1 AND sc.delete_time IS NULL FOR UPDATE OF sc", id).Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrScheduleNotFound
-		}
-		return nil, fmt.Errorf("lock oncall schedule: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrScheduleNotFound, "lock oncall schedule")
 	}
 	return s, nil
 }
@@ -243,7 +237,7 @@ func (t *txn) InsertSchedule(ctx context.Context, s *biz.Schedule, actor string)
 		s.ID, s.GroupID, s.Name, s.Description, s.Timezone, s.RotationUnit, s.RotationInterval, s.AnchorTime,
 		s.AnchorOffset, s.BackupEnabled, s.HorizonDays, remindMinutes(s.RemindMinutes), s.DigestTime, s.Status, dbx.NilIfEmpty(actor))
 	if err != nil {
-		if isUniqueViolation(err, "uk_oncall_schedule_name") {
+		if dbx.IsUniqueViolation(err, "uk_oncall_schedule_name") {
 			return biz.ErrScheduleNameExists
 		}
 		return fmt.Errorf("insert oncall schedule: %w", err)
@@ -262,7 +256,7 @@ func (t *txn) UpdateSchedule(ctx context.Context, s *biz.Schedule, actor string)
 		s.ID, s.Name, s.Description, s.Timezone, s.RotationUnit, s.RotationInterval, s.AnchorTime, s.AnchorOffset,
 		s.BackupEnabled, s.HorizonDays, remindMinutes(s.RemindMinutes), s.DigestTime, dbx.NilIfEmpty(actor))
 	if err != nil {
-		if isUniqueViolation(err, "uk_oncall_schedule_name") {
+		if dbx.IsUniqueViolation(err, "uk_oncall_schedule_name") {
 			return biz.ErrScheduleNameExists
 		}
 		return fmt.Errorf("update oncall schedule: %w", err)
@@ -389,7 +383,7 @@ func (t *txn) InsertShifts(ctx context.Context, shifts []*biz.Shift, actor strin
 		      AS x(id, role, user_id, start_time, end_time, source, origin_user_id, remark, mask)`,
 		shifts[0].ScheduleID, shifts[0].GroupID, ids, roles, users, starts, ends, sources, origins, remarks, masks, dbx.NilIfEmpty(actor))
 	if err != nil {
-		if isExclusionViolation(err) {
+		if dbx.IsExclusionViolation(err) {
 			return biz.ErrShiftConflict
 		}
 		return fmt.Errorf("insert oncall shifts: %w", err)
@@ -403,7 +397,7 @@ func (t *txn) UpdateShiftRange(ctx context.Context, id string, start, end time.T
 		"UPDATE oncall_shift SET start_time = $2, end_time = $3, update_user = $4, update_time = now() WHERE id = $1",
 		id, start, end, dbx.NilIfEmpty(actor))
 	if err != nil {
-		if isExclusionViolation(err) {
+		if dbx.IsExclusionViolation(err) {
 			return biz.ErrShiftConflict
 		}
 		return fmt.Errorf("update oncall shift range: %w", err)
@@ -484,18 +478,23 @@ func (t *txn) InsertChangeLog(ctx context.Context, l *biz.ChangeLog) error {
 
 // ListDueReminders implements biz.Tx：start_time 落在 (now-宽限, now+7 天] 且至少有一个
 // 提醒已到点而未发送的班次；行锁 SKIP LOCKED 让多实例各取各的。
-func (t *txn) ListDueReminders(ctx context.Context, now time.Time, limit int) ([]*biz.DueReminder, error) {
+func (t *txn) ListDueReminders(ctx context.Context, now time.Time, limit int, exclude []string) ([]*biz.DueReminder, error) {
+	if exclude == nil {
+		exclude = []string{}
+	}
 	rows, err := t.tx.Query(ctx,
 		"SELECT "+shiftSelectColumns+`, sc.timezone, sc.remind_minutes,
 		        EXISTS (SELECT 1 FROM oncall_shift p WHERE p.schedule_id = sh.schedule_id AND p.role = sh.role
 		                AND p.user_id = sh.user_id AND p.end_time = sh.start_time)`+shiftJoins+`
 		 WHERE sc.status = $3 AND cardinality(sc.remind_minutes) > 0
 		   AND sh.start_time > $1::timestamptz - $4::interval AND sh.start_time <= $1::timestamptz + interval '7 days'
+		   AND (sh.remind_next_time IS NULL OR sh.remind_next_time <= $1::timestamptz)
+		   AND NOT (sh.id = ANY($5::uuid[]))
 		   AND EXISTS (SELECT 1 FROM unnest(sc.remind_minutes) WITH ORDINALITY AS r(m, i)
 		               WHERE sh.reminded_mask & (1 << (r.i - 1)::int) = 0
 		                 AND sh.start_time <= $1::timestamptz + r.m * interval '1 minute')
 		 ORDER BY sh.start_time LIMIT $2 FOR UPDATE OF sh SKIP LOCKED`,
-		now, limit, biz.StatusEnabled, reminderGrace)
+		now, limit, biz.StatusEnabled, reminderGrace, exclude)
 	if err != nil {
 		return nil, fmt.Errorf("list due oncall reminders: %w", err)
 	}

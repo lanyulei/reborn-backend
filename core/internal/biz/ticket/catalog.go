@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/deps"
+	"github.com/lanyulei/reborn/backend/kit/deps"
 
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"

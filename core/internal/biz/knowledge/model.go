@@ -11,7 +11,7 @@ import (
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/knowledge/v1"
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -464,8 +464,10 @@ type DocumentRepo interface {
 	List(ctx context.Context, f DocumentFilter, page, pageSize int64) ([]*Document, int64, error)
 	// SoftDelete 软删。
 	SoftDelete(ctx context.Context, id string, at time.Time) error
-	// MarkReviewNotified 记录复审提醒时间。
-	MarkReviewNotified(ctx context.Context, id string, at time.Time) error
+	// ClaimReviewNotice 领取一次复审提醒：仍是已发布、设了复审时间、且本阶段尚未提醒（从未提醒过，或已到期且上次
+	// 提醒早于到期时刻）才把提醒时间置为 at，返回是否领到（条件更新：多实例同时巡检只有一个领到）。ctx 带事务时在
+	// 事务内执行，与通知事件一起提交 / 回滚。
+	ClaimReviewNotice(ctx context.Context, id string, at time.Time) (bool, error)
 	// SetAISummary 写入 AI 摘要与（标签为空时的）AI 标签。
 	SetAISummary(ctx context.Context, id, summary string, tags []string) error
 	// SetIndexStatus 更新索引状态。

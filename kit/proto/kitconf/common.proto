@@ -12,6 +12,9 @@ message HTTP {
   string network = 1;
   string addr = 2;
   google.protobuf.Duration timeout = 3;
+  // pprof 为 true 时在同一监听上挂出 /debug/pprof/*（规模验证与线上排查用）。缺省关闭，且只应答来自本机回环地址
+  // 的请求：堆转储里有凭据与内部密钥，不能让能连到监听的任何一方读走。排查时在服务所在主机上访问（或经 SSH 端口转发）。
+  bool pprof = 4;
 }
 
 // Database PostgreSQL 连接（全部服务同库）。
@@ -57,6 +60,22 @@ message Plugin {
   // allow_unsigned 允许加载没有签名的插件包（只核对登记的 SHA-256）。这时能登记插件、又能往插件目录放文件的人
   // 就能以本服务的身份执行任意代码。仅用于开发环境；生产环境不要设置。
   bool allow_unsigned = 10;
+}
+
+// Outbound 出站地址策略（kit/netguard.FromConf）：服务按用户 / 管理员配置的地址发起请求时（Webhook、群机器人、
+// Helm 仓库、监控数据源、云采集 endpoint、vCenter、模型 / embedding 接口、S3 endpoint），缺省拒绝私网、回环与
+// 链路本地（含云元数据）地址——保存配置时先查字面量，每次建连时再对解析出的真实地址判定（免疫 DNS 重绑定）。
+// 平台内部地址（core ↔ 数据面、执行节点 → 引擎）不受这一段约束。本机 docker / 内网部署按需放行：这是部署方的
+// 显式决定，放行后对应地址段上的任何服务（指标、pprof、旁路进程）都可能被配置成出站目标。
+message Outbound {
+  // allow_private 放行私网地址（10/8、172.16/12、192.168/16、100.64/10、fc00::/7）。
+  bool allow_private = 1;
+  // allow_cidrs 额外放行的地址段（CIDR），优先于全部拒绝规则（含链路本地）。
+  repeated string allow_cidrs = 2;
+  // allow_loopback 放行回环地址（127/8、::1、localhost）。
+  bool allow_loopback = 3;
+  // allow_hosts 按主机名放行（不区分大小写，解析结果不再判定）。
+  repeated string allow_hosts = 4;
 }
 
 // Bus 事件总线（NATS JetStream）连接参数：全部接入总线的服务共用 url / replicas（共享基线），凭据按服务分开

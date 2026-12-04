@@ -602,9 +602,9 @@ const file_monitor_v1_engine_proto_rawDesc = "" +
 	"\x0enotify_pending\x18\v \x01(\x05R\rnotifyPending\x12<\n" +
 	"\fci_sync_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"ciSyncTime\x12\x19\n" +
-	"\bci_count\x18\r \x01(\x05R\aciCount2\xb6\x01\n" +
-	"\x14MonitorEngineService\x12\x9d\x01\n" +
-	"\x0fGetEngineStatus\x12\".monitor.v1.GetEngineStatusRequest\x1a#.monitor.v1.GetEngineStatusResponse\"A\xc2\xf3\x18\x18查询评估引擎状态\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/monitor/engine/statusB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\bci_count\x18\r \x01(\x05R\aciCount2\xda\x01\n" +
+	"\x14MonitorEngineService\x12\xc1\x01\n" +
+	"\x0fGetEngineStatus\x12\".monitor.v1.GetEngineStatusRequest\x1a#.monitor.v1.GetEngineStatusResponse\"e\xc2\xf3\x18\x18查询评估引擎状态\xca\xf3\x18 monitor.engine.get_engine_status\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/monitor/engine/statusB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_engine_proto_rawDescOnce sync.Once

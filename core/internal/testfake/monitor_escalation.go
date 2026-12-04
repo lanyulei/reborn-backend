@@ -9,8 +9,8 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // MonitorEscalations 升级策略、各级通知进度的内存仓储：语义对齐 internal/data/monitor/escalation.go
@@ -79,7 +79,7 @@ func cloneEscalation(e *biz.Escalation) *biz.Escalation {
 	return &cp
 }
 
-// Get implements biz.EscalationReader.
+// Get implements biz.EscalationRepo.
 func (s *MonitorEscalations) Get(_ context.Context, id string) (*biz.Escalation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -90,7 +90,7 @@ func (s *MonitorEscalations) Get(_ context.Context, id string) (*biz.Escalation,
 	return cloneEscalation(e), nil
 }
 
-// ListByIDs implements biz.EscalationReader.
+// ListByIDs implements biz.EscalationRepo.
 func (s *MonitorEscalations) ListByIDs(_ context.Context, ids []string) ([]*biz.Escalation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -103,7 +103,7 @@ func (s *MonitorEscalations) ListByIDs(_ context.Context, ids []string) ([]*biz.
 	return out, nil
 }
 
-// List implements biz.EscalationReader：全局策略在前，其余按名称排序。
+// List implements biz.EscalationRepo：全局策略在前，其余按名称排序。
 func (s *MonitorEscalations) List(_ context.Context, f biz.EscalationFilter, page, pageSize int64) ([]*biz.Escalation, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -147,7 +147,7 @@ func (s *MonitorEscalations) refs(id string) int32 {
 	return n
 }
 
-// RuleCounts implements biz.EscalationUsage.
+// RuleCounts implements biz.EscalationRepo.
 func (s *MonitorEscalations) RuleCounts(_ context.Context, ids []string) (map[string]int32, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,7 +169,7 @@ func (s *MonitorEscalations) nameTaken(groupID, name, exceptID string) bool {
 	return false
 }
 
-// Create implements biz.EscalationWriter.
+// Create implements biz.EscalationRepo.
 func (s *MonitorEscalations) Create(_ context.Context, e *biz.Escalation, actor string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,7 +187,7 @@ func (s *MonitorEscalations) Create(_ context.Context, e *biz.Escalation, actor 
 	return nil
 }
 
-// Update implements biz.EscalationWriter：不改归属分组。
+// Update implements biz.EscalationRepo：不改归属分组。
 func (s *MonitorEscalations) Update(_ context.Context, e *biz.Escalation, expectVersion int32, actor string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -208,7 +208,7 @@ func (s *MonitorEscalations) Update(_ context.Context, e *biz.Escalation, expect
 	return nil
 }
 
-// Delete implements biz.EscalationWriter.
+// Delete implements biz.EscalationRepo.
 func (s *MonitorEscalations) Delete(_ context.Context, id string, expectVersion int32, _ string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -227,7 +227,7 @@ func (s *MonitorEscalations) Delete(_ context.Context, id string, expectVersion 
 	return nil
 }
 
-// TouchLevelTx implements biz.EscalationProgress：已通知次数只增不减。
+// TouchLevelTx implements biz.EscalationRepo：已通知次数只增不减。
 func (s *MonitorEscalations) TouchLevelTx(_ context.Context, _ txrun.Tx, alertID string, level, seq int32) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

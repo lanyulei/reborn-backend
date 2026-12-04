@@ -33,8 +33,8 @@ func TestActionRunContinuesAfterOneFailedRecord(t *testing.T) {
 	t.Parallel()
 	actions := &claimActions{items: verifyActions("a1", "a2", "a3"), failDone: map[string]error{"a1": errBoom}}
 	proposals := &fakeProposals{get: &Proposal{ID: "p1", Status: ProposalSucceeded, VerifyResult: &VerifyResult{}}} // 无需验证：执行即完成
-	d := &Deps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
-	uc := NewActionUsecase(d, nil, nil)
+	d := &testDeps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
+	uc := testActionUsecase(d, nil, nil)
 
 	n, err := uc.Run(context.Background())
 	if err != nil {
@@ -54,8 +54,8 @@ func TestActionRunStopsWhenNothingCanBeRecorded(t *testing.T) {
 	t.Parallel()
 	actions := &claimActions{items: verifyActions("a1", "a2", "a3"), failDone: map[string]error{"a2": errBoom}, retryErr: errBoom}
 	proposals := &fakeProposals{get: &Proposal{ID: "p1", Status: ProposalSucceeded, VerifyResult: &VerifyResult{}}}
-	d := &Deps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
-	uc := NewActionUsecase(d, nil, nil)
+	d := &testDeps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
+	uc := testActionUsecase(d, nil, nil)
 
 	n, err := uc.Run(context.Background())
 	if !errors.Is(err, errBoom) || n != 1 || !slices.Equal(actions.finished, []string{"a1"}) {
@@ -69,8 +69,8 @@ func TestActionRunReleasesLeaseOnShutdown(t *testing.T) {
 	t.Parallel()
 	actions := &claimActions{items: verifyActions("a1", "a2", "a3")}
 	proposals := &ctxProposals{fakeProposals: &fakeProposals{get: &Proposal{ID: "p1", Status: ProposalSucceeded}}}
-	d := &Deps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
-	uc := NewActionUsecase(d, nil, nil)
+	d := &testDeps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
+	uc := testActionUsecase(d, nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -93,8 +93,8 @@ func TestActionRunAllSucceed(t *testing.T) {
 	t.Parallel()
 	actions := &claimActions{items: verifyActions("a1", "a2")}
 	proposals := &fakeProposals{get: &Proposal{ID: "p1", Status: ProposalSucceeded, VerifyResult: &VerifyResult{}}}
-	d := &Deps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
-	uc := NewActionUsecase(d, nil, nil)
+	d := &testDeps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
+	uc := testActionUsecase(d, nil, nil)
 
 	n, err := uc.Run(context.Background())
 	if err != nil || n != 2 || len(actions.finished) != 2 || len(actions.retries) != 0 {

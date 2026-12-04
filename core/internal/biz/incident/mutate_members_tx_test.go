@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // txAwareMembers 记下每次 List 时 ctx 是否带着事务句柄。
@@ -24,8 +24,8 @@ func TestMutateReadsMembersOnTheTransaction(t *testing.T) {
 	t.Parallel()
 	inc := &Incident{ID: "i1", Status: StatusResponding}
 	members := &txAwareMembers{}
-	d := &Deps{Txm: fakeTxm{}, Writer: &mapWriter{byID: map[string]*Incident{inc.ID: inc}}, Members: members, Logger: testLogger()}
-	uc := NewIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
+	d := &testDeps{Txm: fakeTxm{}, Writer: &mapWriter{byID: map[string]*Incident{inc.ID: inc}}, Members: members, Logger: testLogger()}
+	uc := testIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
 
 	ctx := context.Background()
 	var seen []*Member

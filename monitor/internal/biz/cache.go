@@ -12,6 +12,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/kit/monitorcontract"
 	"github.com/lanyulei/reborn/backend/kit/monitorpipeline"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/promclient"
 )
 
@@ -63,6 +64,8 @@ type CacheOptions struct {
 	QueryTimeoutMax time.Duration
 	// MaxCI 资源索引最多加载的有效资源数。
 	MaxCI int
+	// Outbound 数据源地址的出站策略（配置 outbound，kit/netguard）；经 WithOutbound 注入（装配层恒注入；零值只在测试里出现）。
+	Outbound netguard.Policy
 }
 
 // DatasourceHandle 一个数据源及其查询客户端。创建后只读，可并发使用；数据源配置变更后
@@ -190,7 +193,8 @@ type ConfigCache struct {
 func NewConfigCache(repo ConfigRepo, opener SecretOpener, obs Observer, log *slog.Logger) (*ConfigCache, func()) {
 	c := &ConfigCache{
 		repo: repo, opener: opener, obs: obs, log: log, loaded: make(chan struct{}),
-		opts: CacheOptions{MaxSeries: 2000, QueryTimeoutMax: promclient.MaxTimeout, MaxCI: defaultMaxCI},
+		// Outbound 的底线：链路本地 / 云元数据地址绝不是数据源（装配层经 WithOutbound 注入配置里的完整策略）。
+		opts: CacheOptions{MaxSeries: 2000, QueryTimeoutMax: promclient.MaxTimeout, MaxCI: defaultMaxCI, Outbound: netguard.Policy{BlockLinkLocal: true}},
 	}
 	return c, c.close
 }
@@ -206,6 +210,12 @@ func (c *ConfigCache) WithOptions(o CacheOptions) *ConfigCache {
 	if o.MaxCI > 0 {
 		c.opts.MaxCI = o.MaxCI
 	}
+	return c
+}
+
+// WithOutbound 注入数据源地址的出站策略（每次建连对解析出的地址判定）；须在首次 Refresh 之前调用。
+func (c *ConfigCache) WithOutbound(p netguard.Policy) *ConfigCache {
+	c.opts.Outbound = p
 	return c
 }
 
@@ -455,9 +465,9 @@ func (c *ConfigCache) newHandle(ds *Datasource) *DatasourceHandle {
 	client, err := promclient.New(promclient.Config{
 		BaseURL: ds.URL, AuthType: ds.AuthType, Username: ds.Username, Secret: secret, Headers: ds.Headers,
 		Timeout: h.timeout, TLSSkipVerify: ds.TLSSkipVerify, MaxSeries: c.opts.MaxSeries, WriteURL: writeURL,
-		// 数据源在内网是常态，私网与回环放行；但链路本地 / 云元数据地址绝不是数据源：按解析后的
-		// 实际地址在连接前拒绝（评估查询、恢复取值查询、探活走同一个客户端）。
-		DialGuard: promclient.GuardLinkLocal,
+		// 出站策略（配置 outbound，kit/netguard）：按解析后的实际地址在连接前判定（评估查询、恢复取值查询、
+		// 探活走同一个客户端）；内网数据源要在配置里放行。
+		Policy: c.opts.Outbound,
 	})
 	if err != nil {
 		// promclient.New 的错误是固定文案，不回显地址与凭据。

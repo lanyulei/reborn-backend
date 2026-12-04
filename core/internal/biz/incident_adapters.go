@@ -11,7 +11,7 @@ import (
 	bizincident "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/google/wire"
 )
@@ -23,9 +23,10 @@ import (
 
 // IncidentProviderSet 上述适配器的构造函数，由 ProviderSet 聚合。
 var IncidentProviderSet = wire.NewSet(
-	NewIncidentDirectory, NewIncidentAdmins, NewIncidentPermissions, NewIncidentDuty, NewIncidentOncallGroups, NewIncidentSchedules,
+	NewIncidentDirectory, NewIncidentSchedules,
 	NewIncidentAlerts, NewIncidentMatchers, NewIncidentCMDB, NewIncidentChangeSources, NewIncidentTickets, NewIncidentWorkflows,
 	NewIncidentJobs, NewIncidentFiles, NewIncidentWorkdays, NewIncidentSiteURL,
+	// 超管判定、接口权限、值班人、分组管理员由 system / oncall 的端口直接满足（biz.go / ports_oncall.go）。
 )
 
 // ---------------------------------------------------------------------------

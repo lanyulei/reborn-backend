@@ -16,6 +16,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 type memSink struct{ items []*biz.Resource }
@@ -96,7 +97,7 @@ func TestCollector_Discover(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := New(2 * time.Second)
+	c := New(2*time.Second, netguard.Policy{})
 	src := &biz.Source{Provider: cmdbcontract.ProviderAliyun, Config: []byte(fmt.Sprintf(`{"region_id":"cn-hangzhou","access_key_id":"ak","endpoint":%q}`, srv.URL))}
 	sink := &memSink{}
 	if err := c.Discover(context.Background(), src, secret, sink); err != nil {
@@ -129,7 +130,7 @@ func TestCollector_RequestErrorRedactsSignedQuery(t *testing.T) {
 	endpoint := srv.URL
 	srv.Close()
 
-	c := New(time.Second)
+	c := New(time.Second, netguard.Policy{})
 	src := &biz.Source{Provider: cmdbcontract.ProviderAliyun, Config: []byte(fmt.Sprintf(`{"region_id":"cn-hangzhou","access_key_id":"AKIDEXAMPLE","endpoint":%q}`, endpoint))}
 	err := c.Discover(context.Background(), src, "sk", &memSink{})
 	if err == nil {

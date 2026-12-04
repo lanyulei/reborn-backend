@@ -189,9 +189,9 @@ HTTP + JSON，全部 POST，`Authorization: Bearer <节点 ID>.<密钥>`；结�
 
 | 项 | 做法 |
 |---|---|
-| 节点接入 | 令牌 = `<节点 ID>.<随机密钥>`，库里只存密钥的 SHA-256，常数时间比较；未知节点与密钥不对的应答相同。令牌不进日志 |
+| 节点接入 | 令牌 = `<节点 ID>.<随机密钥>`，库里只存密钥的 SHA-256，常数时间比较；未知节点与密钥不对的应答相同。令牌不进日志。协议监听按来源计认证失败（`kit/httpx.AuthFailureFilter`）：同一来源一分钟内 20 次 401 之后一分钟内 429 `RATELIMIT`（节点停用的 403 不算，节点据此停止领取） |
 | 凭据密文 | 只有引擎解密（`kit/secretbox`，主密钥与 core 相同）；明文只存在于领取应答与节点内存里，不落库、不进日志 |
-| 传输 | 协议监听可配 TLS（1.2+）；未配置时启动会告警——该端口上传输令牌与凭据明文，生产环境必须加密 |
+| 传输 | 协议监听可配 TLS（1.2+）；没有证书时必须显式 `server.runner.allow_plaintext: true`（只用于开发或前面已终结 TLS），否则启动失败——该端口上传输令牌与凭据明文 |
 | 快速执行的落盘 | 生成的 Playbook（含命令原文）、脚本（`script`，0700）、待分发的文件（`payload/<文件名>`，0600）、滚动执行的限定文件都在作业目录里，随作业目录删除 |
 | 作业目录的清理 | `ansible-playbook` 一结束就删除作业目录，不等日志交完与结束上报（引擎不可达时那两步会一直重试）。只删本作业自己建的目录；执行 ID 不是 UUID 的任务在拼任何路径之前就被丢弃 |
 | 节点崩溃 / 被强杀 | Linux 上子进程带 `PR_SET_PDEATHSIG`：节点进程一死，`ansible-playbook`、`git`、`ssh-agent` 即被内核杀死。各作业子进程的进程组记在作业目录的 `pgids` 文件里，节点下次启动时先杀掉残留的进程组（Linux 逐个进程核对进程组号与环境里的 `HOME=<作业目录>`；其它系统只能核对组长的启动时刻，尽力而为）再删目录。`ssh-agent` 里的私钥带寿命（`-t`，作业时限 + 5 分钟） |
@@ -211,10 +211,12 @@ HTTP + JSON，全部 POST，`Authorization: Bearer <节点 ID>.<密钥>`；结�
 | 键 | 缺省 | 说明 |
 |---|---|---|
 | `server.roles` | 全部 | `engine` / `runner`；`SERVER_ROLES` 优先 |
-| `server.http.addr` | `0.0.0.0:8050` | `/healthz`、`/metrics` |
+| `server.http.addr` | `0.0.0.0:8050` | `/healthz`、`/livez`、`/metrics` |
+| `server.http.pprof` | false | 在同一监听上挂出 `/debug/pprof/*`（只应答本机回环地址） |
 | `server.runner.addr` | `0.0.0.0:8051` | 执行节点协议监听（engine） |
 | `server.runner.timeout` | 15s | 单个请求的处理超时 |
-| `server.runner.cert_file` / `key_file` | 空 | TLS 证书与私钥（PEM），须成对；皆空 = 明文 HTTP |
+| `server.runner.cert_file` / `key_file` | 空 | TLS 证书与私钥（PEM），须成对 |
+| `server.runner.allow_plaintext` | false | 没有证书时允许明文监听（仅开发 / 前面已终结 TLS）；没有证书又没有它则启动失败 |
 | `data.database.source` | — | engine 必填，`REBORN_DATA_DATABASE_SOURCE`；runner 不使用 |
 | `data.database.max_conns` | 16 | |
 | `notify.master.key` | 空 | engine，`REBORN_NOTIFY_MASTER_KEY`，与 core 同一主密钥 |

@@ -295,6 +295,10 @@
       "description": "LoginLogService 登录日志服务：审计查询，append-only 无写接口。\n日志由登录链路（AuthService/Login）自动落库，本服务仅供管理端检索。"
     },
     {
+      "name": "OperationLogService",
+      "description": "OperationLogService 操作日志（接口写操作审计）：所有非 GET、非只读的接口调用（含被拒绝的）都由授权\n中间件自动记一行——谁、何时、从哪里、调了哪个接口、针对哪个对象、带了什么参数（凭据字段已打码）、\n结果如何。append-only，本服务只供管理端检索。"
+    },
+    {
       "name": "SystemConfigService",
       "description": "SystemConfigService 系统配置服务：全局展示配置（系统标题/子标题/logo/\n页脚文案）的单例读写。GetSystemConfig 匿名可读（登录页需在登录前拉取\n标题与 logo），UpdateSystemConfig 需登录且按接口授权判定（仅 admin 或\n被授权角色可调）。"
     },
@@ -22302,6 +22306,98 @@
         ]
       }
     },
+    "/api/v1/system/operation-log": {
+      "get": {
+        "summary": "ListOperationLogs 分页查询操作日志，page_size 上限 100。",
+        "operationId": "OperationLogService_ListOperationLogs",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListOperationLogsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "username",
+            "description": "username 操作者登录名，可选；模糊匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "userId",
+            "description": "user_id 操作者用户 ID，可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "operation",
+            "description": "operation 接口 proto full method 前缀，可选（如 /system.v1.UserService）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "target",
+            "description": "target 操作对象标识，可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "failed",
+            "description": "failed 只看失败（status\u003c\u003e0）或只看成功，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "startTime",
+            "description": "start_time 起始时间（含），可选；RFC3339 格式。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "endTime",
+            "description": "end_time 截止时间（含），可选；RFC3339 格式。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date-time"
+          }
+        ],
+        "tags": [
+          "OperationLogService"
+        ]
+      }
+    },
     "/api/v1/system/operations": {
       "get": {
         "summary": "ListOperations 枚举全部可授权的接口操作（proto full method），供前端勾选树；\n路由避开 /role/{id} 参数段歧义，独立挂在 /api/v1/system/operations。",
@@ -39598,6 +39694,25 @@
       },
       "title": "ListOncallGroupOptionsResponse 查询值班分组候选项响应。"
     },
+    "ListOperationLogsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/OperationLog"
+          },
+          "title": "items 当前页数据。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListOperationLogsResponse 分页查询操作日志响应。"
+    },
     "ListOperationsResponse": {
       "type": "object",
       "properties": {
@@ -41853,6 +41968,71 @@
         }
       },
       "title": "OpenStartInstanceRequest 发起流程请求。"
+    },
+    "OperationLog": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 日志唯一标识（UUIDv7，应用侧生成）。"
+        },
+        "userId": {
+          "type": "string",
+          "title": "user_id 操作者用户 ID；匿名入口（开放接口）为空。"
+        },
+        "username": {
+          "type": "string",
+          "title": "username 操作者登录名；匿名为空。"
+        },
+        "operation": {
+          "type": "string",
+          "title": "operation 接口的 proto full method。"
+        },
+        "code": {
+          "type": "string",
+          "title": "code 接口的稳定权限码。"
+        },
+        "title": {
+          "type": "string",
+          "title": "title 接口的中文名。"
+        },
+        "target": {
+          "type": "string",
+          "title": "target 操作对象标识（请求里的 id 字段），没有为空。"
+        },
+        "ip": {
+          "type": "string",
+          "title": "ip 客户端 IP。"
+        },
+        "conversationId": {
+          "type": "string",
+          "title": "conversation_id 以助手委托令牌发起时所属的会话 ID。"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32",
+          "title": "status 结果：0=成功，否则为错误状态码（如 403 / 404 / 409 / 500）。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 失败时的业务错误码（reason），成功为空。"
+        },
+        "latencyMs": {
+          "type": "integer",
+          "format": "int32",
+          "title": "latency_ms 处理耗时（毫秒）。"
+        },
+        "request": {
+          "type": "string",
+          "title": "request 请求参数的 JSON（凭据字段已打码，超长截断）。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 操作时间。"
+        }
+      },
+      "title": "OperationLog 操作日志实体。"
     },
     "OverviewCount": {
       "type": "object",

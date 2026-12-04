@@ -2207,21 +2207,21 @@ const file_monitor_v1_datasource_proto_rawDesc = "" +
 	"\xbaH\a\x1a\x05\x18\xe8\a(\x01H\x00R\x05limit\x88\x01\x01B\b\n" +
 	"\x06_limit\"1\n" +
 	"\x17ListLabelValuesResponse\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values2\x8a\x11\n" +
-	"\x18MonitorDatasourceService\x12\x97\x01\n" +
-	"\x0fListDatasources\x12\".monitor.v1.ListDatasourcesRequest\x1a#.monitor.v1.ListDatasourcesResponse\";\xc2\xf3\x18\x15查询监控数据源\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/datasource\x12\x9c\x01\n" +
-	"\rGetDatasource\x12 .monitor.v1.GetDatasourceRequest\x1a!.monitor.v1.GetDatasourceResponse\"F\xc2\xf3\x18\x1b查询监控数据源详情\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/monitor/datasource/{id}\x12\x9d\x01\n" +
-	"\x10CreateDatasource\x12#.monitor.v1.CreateDatasourceRequest\x1a$.monitor.v1.CreateDatasourceResponse\">\xc2\xf3\x18\x15新建监控数据源\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/datasource\x12\xa2\x01\n" +
-	"\x10UpdateDatasource\x12#.monitor.v1.UpdateDatasourceRequest\x1a$.monitor.v1.UpdateDatasourceResponse\"C\xc2\xf3\x18\x15编辑监控数据源\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/datasource/{id}\x12\x9f\x01\n" +
-	"\x10DeleteDatasource\x12#.monitor.v1.DeleteDatasourceRequest\x1a$.monitor.v1.DeleteDatasourceResponse\"@\xc2\xf3\x18\x15删除监控数据源\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/datasource/{id}\x12\xb4\x01\n" +
-	"\x14TestDatasourceConfig\x12'.monitor.v1.TestDatasourceConfigRequest\x1a(.monitor.v1.TestDatasourceConfigResponse\"I\xc2\xf3\x18\x1b测试数据源连接配置\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/monitor/datasource:test\x12\xa1\x01\n" +
-	"\x0eTestDatasource\x12!.monitor.v1.TestDatasourceRequest\x1a\".monitor.v1.TestDatasourceResponse\"H\xc2\xf3\x18\x15测试数据源连接\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/monitor/datasource/{id}:test\x12\xb0\x01\n" +
-	"\x15ListDatasourceOptions\x12(.monitor.v1.ListDatasourceOptionsRequest\x1a).monitor.v1.ListDatasourceOptionsResponse\"B\xc2\xf3\x18\x15查询数据源选项\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/datasource-option\x12\x8c\x01\n" +
-	"\x0fQueryDatasource\x12\".monitor.v1.QueryDatasourceRequest\x1a#.monitor.v1.QueryDatasourceResponse\"0\xc2\xf3\x18\f即时查询\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/monitor/query\x12\xa1\x01\n" +
-	"\x14QueryDatasourceRange\x12'.monitor.v1.QueryDatasourceRangeRequest\x1a(.monitor.v1.QueryDatasourceRangeResponse\"6\xc2\xf3\x18\f区间查询\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/monitor/query-range\x12\xae\x01\n" +
-	"\x0fListMetricNames\x12\".monitor.v1.ListMetricNamesRequest\x1a#.monitor.v1.ListMetricNamesResponse\"R\xc2\xf3\x18\x0f指标名补全\x82\xd3\xe4\x93\x029\x127/api/v1/monitor/datasource/{datasource_id}/metric-names\x12\xaa\x01\n" +
-	"\x0eListLabelNames\x12!.monitor.v1.ListLabelNamesRequest\x1a\".monitor.v1.ListLabelNamesResponse\"Q\xc2\xf3\x18\x0f标签名补全\x82\xd3\xe4\x93\x028\x126/api/v1/monitor/datasource/{datasource_id}/label-names\x12\xae\x01\n" +
-	"\x0fListLabelValues\x12\".monitor.v1.ListLabelValuesRequest\x1a#.monitor.v1.ListLabelValuesResponse\"R\xc2\xf3\x18\x0f标签值补全\x82\xd3\xe4\x93\x029\x127/api/v1/monitor/datasource/{datasource_id}/label-valuesB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\x06values\x18\x01 \x03(\tR\x06values2\xae\x15\n" +
+	"\x18MonitorDatasourceService\x12\xbe\x01\n" +
+	"\x0fListDatasources\x12\".monitor.v1.ListDatasourcesRequest\x1a#.monitor.v1.ListDatasourcesResponse\"b\xc2\xf3\x18\x15查询监控数据源\xca\xf3\x18#monitor.datasource.list_datasources\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/datasource\x12\xc1\x01\n" +
+	"\rGetDatasource\x12 .monitor.v1.GetDatasourceRequest\x1a!.monitor.v1.GetDatasourceResponse\"k\xc2\xf3\x18\x1b查询监控数据源详情\xca\xf3\x18!monitor.datasource.get_datasource\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/monitor/datasource/{id}\x12\xc9\x01\n" +
+	"\x10CreateDatasource\x12#.monitor.v1.CreateDatasourceRequest\x1a$.monitor.v1.CreateDatasourceResponse\"j\xc2\xf3\x18\x15新建监控数据源\xca\xf3\x18$monitor.datasource.create_datasource\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/datasource\x12\xce\x01\n" +
+	"\x10UpdateDatasource\x12#.monitor.v1.UpdateDatasourceRequest\x1a$.monitor.v1.UpdateDatasourceResponse\"o\xc2\xf3\x18\x15编辑监控数据源\xca\xf3\x18$monitor.datasource.update_datasource\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/datasource/{id}\x12\xc7\x01\n" +
+	"\x10DeleteDatasource\x12#.monitor.v1.DeleteDatasourceRequest\x1a$.monitor.v1.DeleteDatasourceResponse\"h\xc2\xf3\x18\x15删除监控数据源\xca\xf3\x18$monitor.datasource.delete_datasource\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/datasource/{id}\x12\xe5\x01\n" +
+	"\x14TestDatasourceConfig\x12'.monitor.v1.TestDatasourceConfigRequest\x1a(.monitor.v1.TestDatasourceConfigResponse\"z\xc2\xf3\x18\x1b测试数据源连接配置\xca\xf3\x18)monitor.datasource.test_datasource_config\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/monitor/datasource:test\x12\xc7\x01\n" +
+	"\x0eTestDatasource\x12!.monitor.v1.TestDatasourceRequest\x1a\".monitor.v1.TestDatasourceResponse\"n\xc2\xf3\x18\x15测试数据源连接\xca\xf3\x18\"monitor.datasource.test_datasource\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/monitor/datasource/{id}:test\x12\xde\x01\n" +
+	"\x15ListDatasourceOptions\x12(.monitor.v1.ListDatasourceOptionsRequest\x1a).monitor.v1.ListDatasourceOptionsResponse\"p\xc2\xf3\x18\x15查询数据源选项\xca\xf3\x18*monitor.datasource.list_datasource_options\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/datasource-option\x12\xb7\x01\n" +
+	"\x0fQueryDatasource\x12\".monitor.v1.QueryDatasourceRequest\x1a#.monitor.v1.QueryDatasourceResponse\"[\xc2\xf3\x18\f即时查询\xca\xf3\x18#monitor.datasource.query_datasource\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/monitor/query\x12\xd2\x01\n" +
+	"\x14QueryDatasourceRange\x12'.monitor.v1.QueryDatasourceRangeRequest\x1a(.monitor.v1.QueryDatasourceRangeResponse\"g\xc2\xf3\x18\f区间查询\xca\xf3\x18)monitor.datasource.query_datasource_range\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/monitor/query-range\x12\xd6\x01\n" +
+	"\x0fListMetricNames\x12\".monitor.v1.ListMetricNamesRequest\x1a#.monitor.v1.ListMetricNamesResponse\"z\xc2\xf3\x18\x0f指标名补全\xca\xf3\x18$monitor.datasource.list_metric_names\x82\xd3\xe4\x93\x029\x127/api/v1/monitor/datasource/{datasource_id}/metric-names\x12\xd1\x01\n" +
+	"\x0eListLabelNames\x12!.monitor.v1.ListLabelNamesRequest\x1a\".monitor.v1.ListLabelNamesResponse\"x\xc2\xf3\x18\x0f标签名补全\xca\xf3\x18#monitor.datasource.list_label_names\x82\xd3\xe4\x93\x028\x126/api/v1/monitor/datasource/{datasource_id}/label-names\x12\xd6\x01\n" +
+	"\x0fListLabelValues\x12\".monitor.v1.ListLabelValuesRequest\x1a#.monitor.v1.ListLabelValuesResponse\"z\xc2\xf3\x18\x0f标签值补全\xca\xf3\x18$monitor.datasource.list_label_values\x82\xd3\xe4\x93\x029\x127/api/v1/monitor/datasource/{datasource_id}/label-valuesB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_datasource_proto_rawDescOnce sync.Once

@@ -1395,12 +1395,12 @@ const file_system_v1_role_proto_rawDesc = "" +
 	"\x1aGetRolePermissionsResponse\x12\x14\n" +
 	"\x05menus\x18\x01 \x03(\tR\x05menus\x12\x1a\n" +
 	"\belements\x18\x02 \x03(\tR\belements\x12\x12\n" +
-	"\x04apis\x18\x03 \x03(\tR\x04apis\"\xec\x01\n" +
+	"\x04apis\x18\x03 \x03(\tR\x04apis\"\x80\x02\n" +
 	"\x19SetRolePermissionsRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12;\n" +
 	"\x05menus\x18\x02 \x03(\tB%\xbaH\"\x92\x01\x1f\x10\x80\x02\"\x1ar\x18\x10\x02\x18@2\x12^[a-z0-9_.]{2,64}$R\x05menus\x12A\n" +
-	"\belements\x18\x03 \x03(\tB%\xbaH\"\x92\x01\x1f\x10\x80\b\"\x1ar\x18\x10\x02\x18@2\x12^[a-z0-9_.]{2,64}$R\belements\x125\n" +
-	"\x04apis\x18\x04 \x03(\tB!\xbaH\x1e\x92\x01\x1b\x10\x80\x10\"\x16r\x14\x10 \x18 2\x0e^[a-f0-9]{32}$R\x04apis\"\x1c\n" +
+	"\belements\x18\x03 \x03(\tB%\xbaH\"\x92\x01\x1f\x10\x80\b\"\x1ar\x18\x10\x02\x18@2\x12^[a-z0-9_.]{2,64}$R\belements\x12I\n" +
+	"\x04apis\x18\x04 \x03(\tB5\xbaH2\x92\x01/\x10\x80\x10\"*r(\x10\x05\x18\x80\x012!^[a-z][a-z0-9]*(\\.[a-z0-9_]+){2}$R\x04apis\"\x1c\n" +
 	"\x1aSetRolePermissionsResponse\"\x17\n" +
 	"\x15ListOperationsRequest\"u\n" +
 	"\tOperation\x12\x12\n" +
@@ -1426,21 +1426,20 @@ const file_system_v1_role_proto_rawDesc = "" +
 	"\x12default_operations\x18\x03 \x03(\v2\x14.system.v1.OperationR\x11defaultOperations\x125\n" +
 	"\belements\x18\x04 \x03(\v2\x19.system.v1.CatalogElementR\belements\"M\n" +
 	"\x1dListPermissionCatalogResponse\x12,\n" +
-	"\x05menus\x18\x01 \x03(\v2\x16.system.v1.CatalogMenuR\x05menus2\x8d\n" +
+	"\x05menus\x18\x01 \x03(\v2\x16.system.v1.CatalogMenuR\x05menus2\xab\f\n" +
+	"\vRoleService\x12\x94\x01\n" +
 	"\n" +
-	"\vRoleService\x12y\n" +
+	"CreateRole\x12\x1c.system.v1.CreateRoleRequest\x1a\x1d.system.v1.CreateRoleResponse\"I\xc2\xf3\x18\f创建角色\xca\xf3\x18\x17system.role.create_role\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/system/role\x12\x99\x01\n" +
 	"\n" +
-	"CreateRole\x12\x1c.system.v1.CreateRoleRequest\x1a\x1d.system.v1.CreateRoleResponse\".\xc2\xf3\x18\f创建角色\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/system/role\x12~\n" +
+	"UpdateRole\x12\x1c.system.v1.UpdateRoleRequest\x1a\x1d.system.v1.UpdateRoleResponse\"N\xc2\xf3\x18\f更新角色\xca\xf3\x18\x17system.role.update_role\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/system/role/{id}\x12\x96\x01\n" +
 	"\n" +
-	"UpdateRole\x12\x1c.system.v1.UpdateRoleRequest\x1a\x1d.system.v1.UpdateRoleResponse\"3\xc2\xf3\x18\f更新角色\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/system/role/{id}\x12{\n" +
-	"\n" +
-	"DeleteRole\x12\x1c.system.v1.DeleteRoleRequest\x1a\x1d.system.v1.DeleteRoleResponse\"0\xc2\xf3\x18\f删除角色\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/system/role/{id}\x12x\n" +
-	"\aGetRole\x12\x19.system.v1.GetRoleRequest\x1a\x1a.system.v1.GetRoleResponse\"6\xc2\xf3\x18\x12查询角色详情\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/role/{id}\x12y\n" +
-	"\tListRoles\x12\x1b.system.v1.ListRolesRequest\x1a\x1c.system.v1.ListRolesResponse\"1\xc2\xf3\x18\x12查询角色列表\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/system/role\x12\xa4\x01\n" +
-	"\x12GetRolePermissions\x12$.system.v1.GetRolePermissionsRequest\x1a%.system.v1.GetRolePermissionsResponse\"A\xc2\xf3\x18\x12查询角色权限\x82\xd3\xe4\x93\x02%\x12#/api/v1/system/role/{id}/permission\x12\xa7\x01\n" +
-	"\x12SetRolePermissions\x12$.system.v1.SetRolePermissionsRequest\x1a%.system.v1.SetRolePermissionsResponse\"D\xc2\xf3\x18\x12设置角色权限\x82\xd3\xe4\x93\x02(:\x01*\x1a#/api/v1/system/role/{id}/permission\x12\x91\x01\n" +
-	"\x0eListOperations\x12 .system.v1.ListOperationsRequest\x1a!.system.v1.ListOperationsResponse\":\xc2\xf3\x18\x15查询可授权操作\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/system/operations\x12\xab\x01\n" +
-	"\x15ListPermissionCatalog\x12'.system.v1.ListPermissionCatalogRequest\x1a(.system.v1.ListPermissionCatalogResponse\"?\xc2\xf3\x18\x12查询权限目录\x82\xd3\xe4\x93\x02#\x12!/api/v1/system/permission-catalogB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"DeleteRole\x12\x1c.system.v1.DeleteRoleRequest\x1a\x1d.system.v1.DeleteRoleResponse\"K\xc2\xf3\x18\f删除角色\xca\xf3\x18\x17system.role.delete_role\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/system/role/{id}\x12\x90\x01\n" +
+	"\aGetRole\x12\x19.system.v1.GetRoleRequest\x1a\x1a.system.v1.GetRoleResponse\"N\xc2\xf3\x18\x12查询角色详情\xca\xf3\x18\x14system.role.get_role\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/role/{id}\x12\x93\x01\n" +
+	"\tListRoles\x12\x1b.system.v1.ListRolesRequest\x1a\x1c.system.v1.ListRolesResponse\"K\xc2\xf3\x18\x12查询角色列表\xca\xf3\x18\x16system.role.list_roles\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/system/role\x12\xc8\x01\n" +
+	"\x12GetRolePermissions\x12$.system.v1.GetRolePermissionsRequest\x1a%.system.v1.GetRolePermissionsResponse\"e\xc2\xf3\x18\x12查询角色权限\xca\xf3\x18 system.role.get_role_permissions\x82\xd3\xe4\x93\x02%\x12#/api/v1/system/role/{id}/permission\x12\xcb\x01\n" +
+	"\x12SetRolePermissions\x12$.system.v1.SetRolePermissionsRequest\x1a%.system.v1.SetRolePermissionsResponse\"h\xc2\xf3\x18\x12设置角色权限\xca\xf3\x18 system.role.set_role_permissions\x82\xd3\xe4\x93\x02(:\x01*\x1a#/api/v1/system/role/{id}/permission\x12\xb4\x01\n" +
+	"\x0eListOperations\x12 .system.v1.ListOperationsRequest\x1a!.system.v1.ListOperationsResponse\"]\xc2\xf3\x18\x15查询可授权操作\xca\xf3\x18\x1bsystem.role.list_operations\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/system/operations\x12\xd6\x01\n" +
+	"\x15ListPermissionCatalog\x12'.system.v1.ListPermissionCatalogRequest\x1a(.system.v1.ListPermissionCatalogResponse\"j\xc2\xf3\x18\x12查询权限目录\xca\xf3\x18#system.role.list_permission_catalog\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02#\x12!/api/v1/system/permission-catalogB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_role_proto_rawDescOnce sync.Once

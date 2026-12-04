@@ -19,6 +19,6 @@ type GovLoops struct {
 // NewGovLoops 构造治理类循环。
 func NewGovLoops(inspect *biz.InspectionUsecase, rec loop.Recorder, logger *slog.Logger) *GovLoops {
 	return &GovLoops{Loops: []*loop.Loop{
-		guarded("inspection", inspectionInterval, logger, rec, inspect.Run),
+		loop.New("inspection", inspectionInterval, logger, rec, inspect.Run),
 	}}
 }

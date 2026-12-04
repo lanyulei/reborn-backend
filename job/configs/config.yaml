@@ -29,13 +29,15 @@ server:
     # 8010 core / 8020 通知管道 / 8030 CMDB 数据面 / 8040 评估引擎；作业走 8050，只暴露 /healthz 与 /metrics。
     addr: 0.0.0.0:8050
     timeout: 5s
+    # pprof: true     # 在同一监听上挂出 /debug/pprof/*（只应答本机回环地址）；缺省关闭
   runner:
-    # 引擎面向执行节点的协议监听（仅 engine 角色）。生产环境务必配置证书或在前面终结 TLS：
-    # 该端口上传输节点接入令牌与凭据明文。
+    # 引擎面向执行节点的协议监听（仅 engine 角色）。该端口上传输节点接入令牌与凭据明文：
+    # 生产环境配置证书，或在前面终结 TLS 并显式写 allow_plaintext: true；两者都没有则启动失败。
     addr: 0.0.0.0:8051
     timeout: 15s
     cert_file: ""
     key_file: ""
+    allow_plaintext: true   # 开发配置：本机明文；生产去掉这一行并配证书
 engine:
   lease: 60s                    # 执行租约：节点失联超过它即判为结果未知
   sweep_interval: 5s

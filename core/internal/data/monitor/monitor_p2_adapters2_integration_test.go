@@ -20,10 +20,11 @@ import (
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	dataticket "github.com/lanyulei/reborn/backend/core/internal/data/ticket"
 	dataworkflow "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 )
 
 // 工单 / 流程两个域的组合根适配器（internal/biz/monitor_p2.go 的 TicketCatalog、TicketDesk、Workflows、
@@ -77,8 +78,7 @@ type a2Env struct {
 	dir      *bizsystem.DirectoryUsecase
 	tickets  *bizticket.Usecase
 	catalogs *bizticket.CatalogUsecase
-	catalog  biz.TicketCatalog
-	desk     biz.TicketDesk
+	desk     biz.Tickets
 	flows    biz.Workflows
 	tpl      *bizticket.Template
 }
@@ -126,10 +126,7 @@ func newA2Env(t *testing.T) *a2Env {
 	txs := basedata.NewTxManager(d)
 	access := bizticket.NewAccess(ticketRepo, instRepo, a2Nobody{})
 	notify := biznotify.NewNotificationUsecase(datanotify.NewEventRepo(d), nil)
-	wfCfg, err := dataworkflow.NewConfigRepo(d, &conf.Notify{})
-	if err != nil {
-		t.Fatalf("NewConfigRepo() error = %v", err)
-	}
+	wfCfg := dataworkflow.NewConfigRepo(d, &secretbox.Box{})
 	calendar := bizworkflow.NewCalendarUsecase(wfCfg)
 	defs := bizworkflow.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, wfCfg, bizworkflow.DefinitionReferrers{catalogRepo})
 	rt := bizworkflow.NewRuntimeUsecase(bizworkflow.RuntimeDeps{
@@ -143,7 +140,7 @@ func newA2Env(t *testing.T) *a2Env {
 		Calendar:  calendar,
 		Txs:       txs,
 		Notify:    notify,
-		Listeners: bizworkflow.Listeners{bizticket.BusinessType: bizticket.NewStatusSyncer(ticketRepo, ticketRepo)},
+		Listeners: bizworkflow.Listeners{bizticket.BusinessType: bizticket.NewStatusSyncer(ticketRepo, ticketRepo, ticketRepo, nil)},
 		Viewers:   bizworkflow.Viewers{bizticket.BusinessType: access},
 	})
 	catalogs, err := bizticket.NewCatalogUsecase(bizticket.CatalogDeps{Reader: catalogRepo, Categories: catalogRepo, Templates: catalogRepo, Workflows: defs, Managers: a2Nobody{}, Dir: dir})
@@ -187,9 +184,10 @@ func newA2Env(t *testing.T) *a2Env {
 	}, uAdmin); err != nil {
 		t.Fatalf("grant scopes: %v", err)
 	}
+	ticketPort := &topbiz.TicketPort{Catalog: catalogs, Tickets: tickets, Runtime: rt}
 	return &a2Env{
 		env: e, grp: g, rule: e.rule(g.ID, "磁盘告警"), dir: dir, tickets: tickets, catalogs: catalogs, tpl: tpl,
-		catalog: topbiz.NewMonitorTicketCatalog(catalogs), desk: topbiz.NewMonitorTicketDesk(tickets), flows: topbiz.NewMonitorWorkflows(defs, rt),
+		desk: topbiz.NewMonitorTickets(ticketPort), flows: topbiz.NewMonitorWorkflows(&topbiz.WorkflowPort{Defs: defs, Runtime: rt}),
 	}
 }
 
@@ -206,13 +204,11 @@ func (e *a2Env) actions() *biz.ActionUsecase {
 		Actions:  NewActionRepo(e.d),
 		Alerts:   e.alerts,
 		Events:   ops,
-		Links:    ops,
-		Linker:   ops,
+		Ops:      ops,
 		CIs:      NewCIIndexRepo(e.d),
 		Scopes:   biz.NewScopeUsecase(e.org, e.scopes, e.groups),
 		Dir:      e.dir,
-		Catalog:  e.catalog,
-		Desk:     e.desk,
+		Tickets:  e.desk,
 		Flows:    e.flows,
 		CMDB:     mergeCMDB{},
 		Summary:  mergeSummary{},
@@ -242,14 +238,14 @@ func TestMonitorTicketAdapters_OnRealTables(t *testing.T) {
 	ctx := context.Background()
 
 	// 模板目录：启用的模板可见；提单人视角下停用的模板等于不存在。
-	list, err := e.catalog.Templates(ctx)
+	list, err := e.desk.Templates(ctx)
 	if err != nil || len(list) != 1 || list[0].ID != e.tpl.ID || list[0].Name != "故障单" || list[0].CategoryName != "故障" {
 		t.Fatalf("Templates() = %+v, %v", list, err)
 	}
-	if got, err := e.catalog.Template(ctx, e.tpl.ID, uAlice); err != nil || got == nil || got.ID != e.tpl.ID {
+	if got, err := e.desk.Template(ctx, e.tpl.ID, uAlice); err != nil || got == nil || got.ID != e.tpl.ID {
 		t.Fatalf("Template(enabled) = %+v, %v", got, err)
 	}
-	if got, err := e.catalog.Template(ctx, newID(t), uAlice); err != nil || got != nil {
+	if got, err := e.desk.Template(ctx, newID(t), uAlice); err != nil || got != nil {
 		t.Fatalf("Template(missing) = %+v, %v; want nil", got, err)
 	}
 	// 流程目录：已发布的两个流程；不存在的标识返回 nil。
@@ -314,8 +310,7 @@ func TestAlertCreateTicket_OnRealTicketTables(t *testing.T) {
 	e.org.AlertReaders = []string{uAlice, uBob}
 	detail := biz.NewAlertDetailUsecase(biz.AlertDetailDeps{
 		Events:   ops,
-		Links:    ops,
-		Stats:    ops,
+		Ops:      ops,
 		Cis:      stubCIs{},
 		Cmdb:     stubCMDB{},
 		Tickets:  e.desk,
@@ -326,24 +321,20 @@ func TestAlertCreateTicket_OnRealTicketTables(t *testing.T) {
 	alerts := biz.NewAlertUsecase(biz.AlertDeps{
 		Scopes:    biz.NewScopeUsecase(e.org, e.scopes, e.groups),
 		Alerts:    e.alerts,
-		Stats:     e.alerts,
 		Logs:      e.logs,
 		Rules:     e.rules,
 		Mutes:     e.mutes,
 		Dir:       e.org,
 		Perms:     e.org,
-		Decorator: biz.NewAlertDecorator(e.org, stubInhibits{}, stubCIs{}, ops, ops),
+		Decorator: biz.NewAlertDecorator(e.org, stubInhibits{}, stubCIs{}, ops),
 		Detail:    detail,
 	})
 	uc := biz.NewAlertActionUsecase(biz.AlertActionDeps{
 		Alerts:  alerts,
 		Detail:  detail,
 		Txm:     basedata.NewTxManager(e.d),
-		Refs:    ops,
-		Acks:    ops,
-		Cmds:    ops,
+		Ops:     ops,
 		Events:  ops,
-		Links:   ops,
 		Tickets: e.desk,
 		Cmdb:    stubCMDB{},
 	})

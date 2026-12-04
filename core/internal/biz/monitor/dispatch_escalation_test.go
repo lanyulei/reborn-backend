@@ -43,7 +43,7 @@ func (f *fakeOncallGroups) AdminIDs(_ context.Context, id string) ([]string, err
 }
 
 type fakeCIIndexB struct {
-	biz.CIIndexReader
+	biz.CIIndexRepo
 	entries map[string]*biz.CIEntry
 	reads   int
 }
@@ -88,9 +88,16 @@ func newEscEnv(t *testing.T) *escEnv {
 		},
 	}})
 	d.store.SetRule(d.rule.ID, func(r *biz.Rule) { r.Spec.EscalationID = escID })
-	d.dispatch.WithP2(biz.NewDispatchExt(e.policies, e.policies, e.cis, e.roster,
-		&fakeOncallGroups{admins: map[string][]string{ogOps: {uAlice, uCarol}}}))
+	e.withP2(t, &fakeOncallGroups{admins: map[string][]string{ogOps: {uAlice, uCarol}}})
 	return e
+}
+
+// withP2 以升级策略、资源索引、值班表与值班分组重新装配派发用例（第二、三期的协作者是 DispatchDeps 的可选字段）。
+func (e *escEnv) withP2(t *testing.T, groups biz.OncallGroups) {
+	t.Helper()
+	e.dispatch = e.newDispatchWith(t, nil, func(d *biz.DispatchDeps) {
+		d.Escalations, d.CIs, d.Roster, d.Groups = e.policies, e.cis, e.roster, groups
+	})
 }
 
 func (e *escEnv) seedEsc(id string, level, n int32) {
@@ -208,7 +215,7 @@ func TestDispatchEscalation_NoRecipientsEmitsWithoutThem(t *testing.T) {
 	t.Parallel()
 	e := newEscEnv(t)
 	e.roster.backup = nil
-	e.dispatch.WithP2(biz.NewDispatchExt(e.policies, e.policies, e.cis, e.roster, &fakeOncallGroups{}))
+	e.withP2(t, &fakeOncallGroups{})
 	e.seedEsc("ob-1", 1, 1)
 	e.run(t)
 	events := e.notifyEvents(t)

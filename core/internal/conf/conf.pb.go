@@ -45,7 +45,11 @@ type Bootstrap struct {
 	// oncall 值班域配置（历史数据的保留期）；整段可省略。
 	Oncall *Oncall `protobuf:"bytes,10,opt,name=oncall,proto3" json:"oncall,omitempty"`
 	// bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
-	Bus           *kitconf.Bus `protobuf:"bytes,11,opt,name=bus,proto3" json:"bus,omitempty"`
+	Bus *kitconf.Bus `protobuf:"bytes,11,opt,name=bus,proto3" json:"bus,omitempty"`
+	// outbound 出站地址策略：流程 Webhook、故障 Webhook、知识库 embedding 接口、S3 endpoint、监控数据源（测试连接 /
+	// 即时查询）以及通知渠道 / 流程 Webhook 保存时的字面量校验共用；缺省拒绝私网、回环与链路本地地址。
+	// 数据面（notify / monitor / cmdb / k8s / ai）各有自己的 outbound 段，部署时应保持一致。
+	Outbound      *kitconf.Outbound `protobuf:"bytes,12,opt,name=outbound,proto3" json:"outbound,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -150,6 +154,13 @@ func (x *Bootstrap) GetBus() *kitconf.Bus {
 	return nil
 }
 
+func (x *Bootstrap) GetOutbound() *kitconf.Outbound {
+	if x != nil {
+		return x.Outbound
+	}
+	return nil
+}
+
 // Server 是 HTTP 服务器配置（仅 HTTP 协议；gRPC 已停用）。
 type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -162,9 +173,14 @@ type Server struct {
 	// loops worker 角色要跑的后台循环分组（oncall / file / workflow / ticket / monitor / k8s / job / knowledge /
 	// incident）。环境变量 SERVER_LOOPS（逗号分隔）优先；两者皆空 = 全部分组。把知识库
 	// 入库这类重活放到单独的 worker 进程时用；分开部署时须保证每个分组都有进程在跑。
-	Loops         []string `protobuf:"bytes,3,rep,name=loops,proto3" json:"loops,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Loops []string `protobuf:"bytes,3,rep,name=loops,proto3" json:"loops,omitempty"`
+	// trusted_proxies 可信反向代理清单（CIDR 或单个 IP；一项里也可以写逗号分隔的多个，便于用环境变量
+	// REBORN_TRUSTED_PROXIES 一次给出）。配置后只在 TCP 对端属于清单时才采信 X-Forwarded-For，取最右的非可信跳；
+	// 未配置时沿用既有口径（对端是回环 / 私网地址时取 X-Forwarded-For 最右一段）。部署在两级代理或公网负载均衡
+	// 后面时必须配置，否则全部用户会并成同一个限速键。登录限速、匿名接口限速、审计来源、集群代理入口共用。
+	TrustedProxies []string `protobuf:"bytes,4,rep,name=trusted_proxies,json=trustedProxies,proto3" json:"trusted_proxies,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Server) Reset() {
@@ -214,6 +230,13 @@ func (x *Server) GetRoles() []string {
 func (x *Server) GetLoops() []string {
 	if x != nil {
 		return x.Loops
+	}
+	return nil
+}
+
+func (x *Server) GetTrustedProxies() []string {
+	if x != nil {
+		return x.TrustedProxies
 	}
 	return nil
 }
@@ -1315,7 +1338,7 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xf8\x02\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xa7\x03\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
@@ -1328,11 +1351,13 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\tknowledge\x18\b \x01(\v2\x0f.conf.KnowledgeR\tknowledge\x12$\n" +
 	"\x06oncall\x18\n" +
 	" \x01(\v2\f.conf.OncallR\x06oncall\x12\x1e\n" +
-	"\x03bus\x18\v \x01(\v2\f.kitconf.BusR\x03bus\"W\n" +
+	"\x03bus\x18\v \x01(\v2\f.kitconf.BusR\x03bus\x12-\n" +
+	"\boutbound\x18\f \x01(\v2\x11.kitconf.OutboundR\boutbound\"\x80\x01\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\x12\x14\n" +
-	"\x05loops\x18\x03 \x03(\tR\x05loops\"\x83\x03\n" +
+	"\x05loops\x18\x03 \x03(\tR\x05loops\x12'\n" +
+	"\x0ftrusted_proxies\x18\x04 \x03(\tR\x0etrustedProxies\"\x83\x03\n" +
 	"\x04Data\x12-\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\x12)\n" +
 	"\x06upload\x18\x02 \x01(\v2\x11.conf.Data.UploadR\x06upload\x1a\xa0\x02\n" +
@@ -1450,10 +1475,11 @@ var file_conf_conf_proto_goTypes = []any{
 	(*K8S_Kubeconfig)(nil),      // 16: conf.K8s.Kubeconfig
 	(*Knowledge_Embedding)(nil), // 17: conf.Knowledge.Embedding
 	(*kitconf.Bus)(nil),         // 18: kitconf.Bus
-	(*kitconf.HTTP)(nil),        // 19: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 20: kitconf.Database
-	(*kitconf.Master)(nil),      // 21: kitconf.Master
-	(*durationpb.Duration)(nil), // 22: google.protobuf.Duration
+	(*kitconf.Outbound)(nil),    // 19: kitconf.Outbound
+	(*kitconf.HTTP)(nil),        // 20: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 21: kitconf.Database
+	(*kitconf.Master)(nil),      // 22: kitconf.Master
+	(*durationpb.Duration)(nil), // 23: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
@@ -1466,34 +1492,35 @@ var file_conf_conf_proto_depIdxs = []int32{
 	8,  // 7: conf.Bootstrap.knowledge:type_name -> conf.Knowledge
 	9,  // 8: conf.Bootstrap.oncall:type_name -> conf.Oncall
 	18, // 9: conf.Bootstrap.bus:type_name -> kitconf.Bus
-	19, // 10: conf.Server.http:type_name -> kitconf.HTTP
-	20, // 11: conf.Data.database:type_name -> kitconf.Database
-	10, // 12: conf.Data.upload:type_name -> conf.Data.Upload
-	13, // 13: conf.Security.password:type_name -> conf.Security.Password
-	14, // 14: conf.Security.jwt:type_name -> conf.Security.Jwt
-	12, // 15: conf.Security.authz:type_name -> conf.Security.Authz
-	21, // 16: conf.Notify.master:type_name -> kitconf.Master
-	22, // 17: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
-	22, // 18: conf.AI.timeout:type_name -> google.protobuf.Duration
-	22, // 19: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
-	15, // 20: conf.K8s.agent:type_name -> conf.K8s.Agent
-	22, // 21: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
-	16, // 22: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
-	17, // 23: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
-	22, // 24: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
-	22, // 25: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
-	22, // 26: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
-	11, // 27: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
-	22, // 28: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
-	22, // 29: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
-	22, // 30: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
-	22, // 31: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
-	22, // 32: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	19, // 10: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
+	20, // 11: conf.Server.http:type_name -> kitconf.HTTP
+	21, // 12: conf.Data.database:type_name -> kitconf.Database
+	10, // 13: conf.Data.upload:type_name -> conf.Data.Upload
+	13, // 14: conf.Security.password:type_name -> conf.Security.Password
+	14, // 15: conf.Security.jwt:type_name -> conf.Security.Jwt
+	12, // 16: conf.Security.authz:type_name -> conf.Security.Authz
+	22, // 17: conf.Notify.master:type_name -> kitconf.Master
+	23, // 18: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
+	23, // 19: conf.AI.timeout:type_name -> google.protobuf.Duration
+	23, // 20: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
+	15, // 21: conf.K8s.agent:type_name -> conf.K8s.Agent
+	23, // 22: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
+	16, // 23: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
+	17, // 24: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
+	23, // 25: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
+	23, // 26: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
+	23, // 27: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
+	11, // 28: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
+	23, // 29: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
+	23, // 30: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
+	23, // 31: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
+	23, // 32: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
+	23, // 33: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

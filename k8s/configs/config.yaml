@@ -9,12 +9,19 @@ server:
   http:
     addr: 0.0.0.0:8060
     timeout: 30s
-    # core 访问本实例的地址；多实例部署时每个实例填自己的可达地址。空 = http://<主机名>:<监听端口>
-    advertise_addr: ${SERVER_HTTP_ADVERTISE_ADDR:}
+    # pprof: true     # 在内部接口监听上挂出 /debug/pprof/*（只应答本机回环地址；堆里有集群令牌与内部密钥）；缺省关闭
+  # core 访问本实例的地址；多实例部署时每个实例填自己的可达地址。空 = http://<主机名>:<监听端口>
+  # （键从 server.http.advertise_addr 移到 server.advertise_addr；环境变量 REBORN_SERVER_HTTP_ADVERTISE_ADDR 不变）
+  advertise_addr: ${SERVER_HTTP_ADVERTISE_ADDR:}
+  # 进程角色：api = 内部接口与 Agent 隧道入口；worker = 后台循环。空 = 全部（缺省两者都跑）。
+  roles: []
   tunnel:
     addr: 0.0.0.0:8061
+    # 该端口上传输 Agent 令牌与集群流量：生产环境配置证书，或在前面终结 TLS 并显式写 allow_plaintext: true；
+    # 两者都没有则启动失败。
     cert_file: ""
     key_file: ""
+    allow_plaintext: true   # 开发配置：本机明文；生产去掉这一行并配证书
     # 隧道入口前面有负载均衡 / TLS 终结时，填它们的网段（CIDR），按 X-Forwarded-For 的最后一跳识别来源
     trusted_proxies: []
 plane:
@@ -39,3 +46,12 @@ plane:
   exec_record_max_mb: 8         # 单个会话录制的输出上限
   inspection_interval: 86400s   # 定时巡检间隔
   inspection_disabled: false    # true = 只保留手动触发
+# 出站地址策略（kit/netguard）：Helm 仓库（地址、索引里的下载地址、重定向目标）缺省只允许公网地址——私网、回环与
+# 链路本地（云元数据）在每次建连时按解析结果拒绝。内网的 Chart 仓库是常态：生产按实际部署打开 allow_private，
+# 或用 allow_cidrs 收窄到具体网段。开发配置放行私网与回环（本机仓库；原 K8S_HELM_ALLOW_LOOPBACK=1）。
+# 纳管集群的 API Server 地址不受这一段约束。
+outbound:
+  allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
+  allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
+  # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
+  # allow_hosts: ["charts.internal"]  # 按主机名放行

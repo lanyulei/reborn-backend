@@ -4,7 +4,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -12,9 +11,7 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -33,12 +30,6 @@ type catalogRepo struct {
 // NewCatalogRepo new a catalogRepo.
 func NewCatalogRepo(data *basedata.Data) *catalogRepo {
 	return &catalogRepo{data: data}
-}
-
-// uniqueViolation 报告 err 是否为指定约束上的唯一冲突。
-func uniqueViolation(err error, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation && pgErr.ConstraintName == constraint
 }
 
 // ListCategories implements biz.CatalogReader.
@@ -101,10 +92,7 @@ func (r *catalogRepo) GetTemplate(ctx context.Context, id string) (*biz.Template
 		Scan(&t.ID, &t.CategoryID, &t.CategoryName, &t.Name, &t.Description, &t.WorkflowKey, &t.NumberPrefix, &status, &t.Sort, &form, &t.UpdateTime,
 			&sla, &escalate, &ciLink, &t.Icon, &columns, &t.Builtin, &t.HandlerDept, &action)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrTemplateNotFound
-		}
-		return nil, fmt.Errorf("get ticket template: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrTemplateNotFound, "get ticket template")
 	}
 	t.Status, t.CILink, t.FormColumns = int32(status), int32(ciLink), int32(columns)
 	if err := json.Unmarshal(form, &t.Form); err != nil {
@@ -151,7 +139,7 @@ func (r *catalogRepo) CreateCategory(ctx context.Context, c *biz.Category, limit
 		 WHERE (SELECT count(*) FROM ticket_category WHERE delete_time IS NULL) < $6`,
 		c.ID, c.Name, c.Description, c.Sort, basedata.OperatorArg(ctx), limit)
 	if err != nil {
-		if uniqueViolation(err, "uk_ticket_category_name") {
+		if dbx.IsUniqueViolation(err, "uk_ticket_category_name") {
 			return biz.ErrCategoryNameExists
 		}
 		return fmt.Errorf("insert ticket category: %w", err)
@@ -168,7 +156,7 @@ func (r *catalogRepo) UpdateCategory(ctx context.Context, c *biz.Category) error
 		`UPDATE ticket_category SET name = $2, description = $3, sort = $4, update_time = now(), update_user = $5
 		 WHERE id = $1 AND delete_time IS NULL`, c.ID, c.Name, c.Description, c.Sort, basedata.OperatorArg(ctx))
 	if err != nil {
-		if uniqueViolation(err, "uk_ticket_category_name") {
+		if dbx.IsUniqueViolation(err, "uk_ticket_category_name") {
 			return biz.ErrCategoryNameExists
 		}
 		return fmt.Errorf("update ticket category: %w", err)
@@ -190,10 +178,7 @@ func (r *catalogRepo) DeleteCategory(ctx context.Context, id string) error {
 		// 内置分类不能删除：先于「分类下仍有模板」判定，报错才是它的原因。
 		err := tx.QueryRow(ctx, "SELECT true, builtin FROM ticket_category WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&locked, &builtin)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrCategoryNotFound
-			}
-			return fmt.Errorf("lock ticket category: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrCategoryNotFound, "lock ticket category")
 		}
 		if builtin {
 			return biz.ErrCategoryBuiltin
@@ -219,10 +204,7 @@ func lockCategory(ctx context.Context, tx pgx.Tx, id string) error {
 	var ok bool
 	err := tx.QueryRow(ctx, "SELECT true FROM ticket_category WHERE id = $1 AND delete_time IS NULL FOR KEY SHARE", id).Scan(&ok)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrCategoryNotFound
-		}
-		return fmt.Errorf("lock ticket category: %w", err)
+		return dbx.OrNotFoundf(err, biz.ErrCategoryNotFound, "lock ticket category")
 	}
 	return nil
 }
@@ -249,7 +231,7 @@ func (r *catalogRepo) CreateTemplate(ctx context.Context, t *biz.Template, limit
 			t.ID, t.CategoryID, t.Name, t.Description, t.WorkflowKey, t.NumberPrefix, form, t.Status, t.Sort, t.UpdateTime,
 			basedata.OperatorArg(ctx), limit, sla, escalate, t.CILink, t.Icon, t.FormColumns, dbx.NilIfEmpty(t.HandlerDept), action)
 		if err != nil {
-			if uniqueViolation(err, "uk_ticket_template_name") {
+			if dbx.IsUniqueViolation(err, "uk_ticket_template_name") {
 				return biz.ErrTemplateNameExists
 			}
 			return fmt.Errorf("insert ticket template: %w", err)
@@ -283,7 +265,7 @@ func (r *catalogRepo) UpdateTemplate(ctx context.Context, t *biz.Template) error
 			t.ID, t.CategoryID, t.Name, t.Description, t.WorkflowKey, t.NumberPrefix, form, t.Status, t.Sort, basedata.OperatorArg(ctx),
 			sla, escalate, t.CILink, t.Icon, t.FormColumns, dbx.NilIfEmpty(t.HandlerDept), action)
 		if err != nil {
-			if uniqueViolation(err, "uk_ticket_template_name") {
+			if dbx.IsUniqueViolation(err, "uk_ticket_template_name") {
 				return biz.ErrTemplateNameExists
 			}
 			return fmt.Errorf("update ticket template: %w", err)
@@ -305,10 +287,7 @@ func (r *catalogRepo) DeleteTemplate(ctx context.Context, id string) error {
 		)
 		err := tx.QueryRow(ctx, "SELECT true, builtin FROM ticket_template WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&locked, &builtin)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrTemplateNotFound
-			}
-			return fmt.Errorf("lock ticket template: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrTemplateNotFound, "lock ticket template")
 		}
 		if builtin {
 			return biz.ErrTemplateBuiltin

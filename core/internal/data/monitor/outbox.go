@@ -8,16 +8,16 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
 
 var (
-	_ biz.OutboxRepo     = (*outboxRepo)(nil)
-	_ biz.DispatchWriter = (*outboxRepo)(nil)
+	_ biz.OutboxRepo = (*outboxRepo)(nil)
+	_ biz.OutboxRepo = (*outboxRepo)(nil)
 )
 
 // 失败退避：第 n 次失败后要等 min(15s × 2^(n-1), 30 分钟) 才会被再次领取，十次失败前后约一个半小时
@@ -121,7 +121,7 @@ func (r *outboxRepo) Fail(ctx context.Context, id, reason string) (bool, error) 
 	return failRow(ctx, r.data, tableNotifyOutbox, id, reason)
 }
 
-// InsertLogTx implements biz.DispatchWriter.
+// InsertLogTx implements biz.OutboxRepo.
 func (r *outboxRepo) InsertLogTx(ctx context.Context, tx txrun.Tx, l *biz.NotifyLog) error {
 	recipients, err := json.Marshal(dbx.TextArray(l.Recipients))
 	if err != nil {
@@ -140,7 +140,7 @@ func (r *outboxRepo) InsertLogTx(ctx context.Context, tx txrun.Tx, l *biz.Notify
 	return nil
 }
 
-// TouchAlertTx implements biz.DispatchWriter。core 对 monitor_alert 只有这两列的写权限。
+// TouchAlertTx implements biz.OutboxRepo。core 对 monitor_alert 只有这两列的写权限。
 // notify_count 抬到本次的通知序号（幂等，重复执行不会多加）。
 func (r *outboxRepo) TouchAlertTx(ctx context.Context, tx txrun.Tx, alertID string, seq int32) error {
 	if _, err := tx.Exec(ctx,

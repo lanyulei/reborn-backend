@@ -18,18 +18,17 @@ import (
 // ---------------------------------------------------------------------------
 
 type incidentAlerts struct {
-	feed   bizmonitor.AlertFeedReader
-	lookup bizmonitor.AlertLookup
-	alerts bizmonitor.AlertReader
+	feed   bizmonitor.AlertFeedRepo
+	alerts bizmonitor.AlertRepo
 	events bizmonitor.AlertEventRepo
 	scopes *bizmonitor.ScopeUsecase
 }
 
 // NewIncidentAlerts 构造告警事件适配器（监控域只读 + 一条「关联故障」说明的回写）。
-func NewIncidentAlerts(feed bizmonitor.AlertFeedReader, lookup bizmonitor.AlertLookup, alerts bizmonitor.AlertReader,
-	events bizmonitor.AlertEventRepo, scopes *bizmonitor.ScopeUsecase,
+func NewIncidentAlerts(feed bizmonitor.AlertFeedRepo, alerts bizmonitor.AlertRepo, events bizmonitor.AlertEventRepo,
+	scopes *bizmonitor.ScopeUsecase,
 ) bizincident.Alerts {
-	return incidentAlerts{feed: feed, lookup: lookup, alerts: alerts, events: events, scopes: scopes}
+	return incidentAlerts{feed: feed, alerts: alerts, events: events, scopes: scopes}
 }
 
 func alertRefOf(a *bizmonitor.Alert) *bizincident.AlertRef {
@@ -68,7 +67,7 @@ func signalsOf(items []*bizmonitor.AlertFeedItem) []*bizincident.AlertSignal {
 }
 
 func (m incidentAlerts) CountFiring(ctx context.Context, ids []string) (int, error) {
-	return m.lookup.CountFiring(ctx, ids)
+	return m.feed.CountFiring(ctx, ids)
 }
 
 // unresolvedChunk AnyUnresolved 逐批读取告警的批大小。
@@ -79,12 +78,12 @@ const unresolvedChunk = 500
 // 两个批量读：先用 CountFiring 走一条轻量计数——有未屏蔽的告警中事件就已经能下结论（绝大多数调用止步于此）；
 // 为 0 时再分批读出告警看状态，遇到第一条告警中的即返回。
 func (m incidentAlerts) AnyUnresolved(ctx context.Context, ids []string) (bool, error) {
-	n, err := m.lookup.CountFiring(ctx, ids)
+	n, err := m.feed.CountFiring(ctx, ids)
 	if err != nil || n > 0 {
 		return n > 0, err
 	}
 	for chunk := range slices.Chunk(ids, unresolvedChunk) {
-		items, err := m.lookup.ListByIDs(ctx, chunk)
+		items, err := m.feed.ListByIDs(ctx, chunk)
 		if err != nil {
 			return false, err
 		}
@@ -107,7 +106,7 @@ func (m incidentAlerts) Get(ctx context.Context, id string) (*bizincident.AlertR
 }
 
 func (m incidentAlerts) ListByIDs(ctx context.Context, ids []string) ([]*bizincident.AlertRef, error) {
-	items, err := m.lookup.ListByIDs(ctx, ids)
+	items, err := m.feed.ListByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}

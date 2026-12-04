@@ -2,14 +2,13 @@ package data
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/knowledge"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -36,7 +35,7 @@ func (r *linkRepo) Create(ctx context.Context, l *biz.Link) error {
 	_, err := r.data.Pool.Exec(ctx,
 		`INSERT INTO knowledge_link (id, document_id, target_type, target_id, target_name, create_user, create_time) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
 		l.ID, l.DocumentID, l.TargetType, l.TargetID, l.TargetName, l.CreateUser, l.CreateTime)
-	if isUniqueViolation(err, "uq_knowledge_link") {
+	if dbx.IsUniqueViolation(err, "uq_knowledge_link") {
 		return biz.ErrLinkExists
 	}
 	if err != nil {
@@ -137,11 +136,8 @@ func (r *ingestRepo) Create(ctx context.Context, j *biz.IngestJob) error {
 // Get implements biz.IngestRepo.
 func (r *ingestRepo) Get(ctx context.Context, id string) (*biz.IngestJob, error) {
 	j, err := scanIngest(r.data.Pool.QueryRow(ctx, `SELECT `+ingestColumns+` FROM knowledge_ingest_job WHERE id=$1`, id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrIngestNotFound
-	}
 	if err != nil {
-		return nil, wrap("get knowledge ingest job", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrIngestNotFound, "get knowledge ingest job")
 	}
 	return j, nil
 }

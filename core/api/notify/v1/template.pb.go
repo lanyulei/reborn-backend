@@ -1099,14 +1099,14 @@ const file_notify_v1_template_proto_rawDesc = "" +
 	"\a_format\"F\n" +
 	"\x16RenderTemplateResponse\x12\x18\n" +
 	"\asubject\x18\x01 \x01(\tR\asubject\x12\x12\n" +
-	"\x04body\x18\x02 \x01(\tR\x04body2\x84\a\n" +
-	"\x15NotifyTemplateService\x12\x8f\x01\n" +
-	"\x0eCreateTemplate\x12 .notify.v1.CreateTemplateRequest\x1a!.notify.v1.CreateTemplateResponse\"8\xc2\xf3\x18\x12创建通知模板\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/notify/template\x12\x94\x01\n" +
-	"\x0eUpdateTemplate\x12 .notify.v1.UpdateTemplateRequest\x1a!.notify.v1.UpdateTemplateResponse\"=\xc2\xf3\x18\x12更新通知模板\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/notify/template/{id}\x12\x91\x01\n" +
-	"\x0eDeleteTemplate\x12 .notify.v1.DeleteTemplateRequest\x1a!.notify.v1.DeleteTemplateResponse\":\xc2\xf3\x18\x12删除通知模板\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/notify/template/{id}\x12\x88\x01\n" +
-	"\vGetTemplate\x12\x1d.notify.v1.GetTemplateRequest\x1a\x1e.notify.v1.GetTemplateResponse\":\xc2\xf3\x18\x12查询通知模板\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/notify/template/{id}\x12\x8f\x01\n" +
-	"\rListTemplates\x12\x1f.notify.v1.ListTemplatesRequest\x1a .notify.v1.ListTemplatesResponse\";\xc2\xf3\x18\x18查询通知模板列表\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/notify/template\x12\x90\x01\n" +
-	"\x0eRenderTemplate\x12 .notify.v1.RenderTemplateRequest\x1a!.notify.v1.RenderTemplateResponse\"9\xc2\xf3\x18\f模板预览\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/notify/template:renderB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"\x04body\x18\x02 \x01(\tR\x04body2\xd6\b\n" +
+	"\x15NotifyTemplateService\x12\xb2\x01\n" +
+	"\x0eCreateTemplate\x12 .notify.v1.CreateTemplateRequest\x1a!.notify.v1.CreateTemplateResponse\"[\xc2\xf3\x18\x12创建通知模板\xca\xf3\x18\x1fnotify.template.create_template\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/notify/template\x12\xb7\x01\n" +
+	"\x0eUpdateTemplate\x12 .notify.v1.UpdateTemplateRequest\x1a!.notify.v1.UpdateTemplateResponse\"`\xc2\xf3\x18\x12更新通知模板\xca\xf3\x18\x1fnotify.template.update_template\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/notify/template/{id}\x12\xb4\x01\n" +
+	"\x0eDeleteTemplate\x12 .notify.v1.DeleteTemplateRequest\x1a!.notify.v1.DeleteTemplateResponse\"]\xc2\xf3\x18\x12删除通知模板\xca\xf3\x18\x1fnotify.template.delete_template\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/notify/template/{id}\x12\xa8\x01\n" +
+	"\vGetTemplate\x12\x1d.notify.v1.GetTemplateRequest\x1a\x1e.notify.v1.GetTemplateResponse\"Z\xc2\xf3\x18\x12查询通知模板\xca\xf3\x18\x1cnotify.template.get_template\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/notify/template/{id}\x12\xb1\x01\n" +
+	"\rListTemplates\x12\x1f.notify.v1.ListTemplatesRequest\x1a .notify.v1.ListTemplatesResponse\"]\xc2\xf3\x18\x18查询通知模板列表\xca\xf3\x18\x1enotify.template.list_templates\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/notify/template\x12\xb7\x01\n" +
+	"\x0eRenderTemplate\x12 .notify.v1.RenderTemplateRequest\x1a!.notify.v1.RenderTemplateResponse\"`\xc2\xf3\x18\f模板预览\xca\xf3\x18\x1fnotify.template.render_template\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/notify/template:renderB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_template_proto_rawDescOnce sync.Once

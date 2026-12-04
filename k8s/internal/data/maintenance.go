@@ -2,9 +2,7 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"time"
 
@@ -13,23 +11,29 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var _ biz.MaintenanceRepo = (*maintenanceRepo)(nil)
 
 // 审计表及其分区命名（与迁移 0072 一致：k8s_audit_YYYY_MM，UTC 月界）。
-const (
-	auditTable   = "k8s_audit"
-	auditDefault = "k8s_audit_default"
-	// partitionBoundLayout 分区边界字面量带显式 UTC 偏移：边界是绝对时刻，不随会话 TimeZone 漂移。
-	partitionBoundLayout = "2006-01-02 15:04:05+00"
-	// partitionLockTimeout 分区 DDL 等锁上限：拿不到锁就放弃，下一轮重试，不长时间阻塞审计写入。
-	partitionLockTimeout = "SET LOCAL lock_timeout = '2s'"
-)
+const auditTable = "k8s_audit"
 
-// partitionPattern 只认本服务命名的月分区；也是拼进 DDL 的标识符白名单。
-var partitionPattern = regexp.MustCompile(`^k8s_audit_(\d{4})_(\d{2})$`)
+// auditPartitions 审计表的月分区维护（kit/dbx.Partitioner：独立建表 + CHECK、属主对齐父表、短事务锁 DEFAULT →
+// 迁出 → ATTACH，lock_timeout 2s；DROP 每个分区一个短事务）。OnCreate 收回属主的写权限（见 revokeAuditWrites）。
+var auditPartitions = dbx.Partitioner{Table: auditTable, Column: "create_time", Granularity: dbx.Monthly, OnCreate: revokeAuditWrites}
+
+// revokeAuditWrites 权限对齐父表——审计只增不改（迁移 0092）。迁移只处理了它执行时已存在的分区；默认权限规则帮不上忙：
+// 它只按「建表时的角色」匹配，而这里通常是服务的登录账号建表、上面再把属主对齐到父表的属主。所以在建出
+// 每个分区时显式收回属主的 UPDATE / DELETE / TRUNCATE（属主权利，重复执行是空操作）。新分区此时是空表，
+// 没有读者；之后经父表写入照常。
+func revokeAuditWrites(ctx context.Context, pool *pgxpool.Pool, partition, owner string) error {
+	if _, err := pool.Exec(ctx, fmt.Sprintf("REVOKE UPDATE, DELETE, TRUNCATE ON %s FROM %s",
+		partition, pgx.Identifier{owner}.Sanitize())); err != nil {
+		return fmt.Errorf("revoke write access on %s: %w", partition, err)
+	}
+	return nil
+}
 
 // 行级过期清理的分批参数。
 const (
@@ -112,15 +116,6 @@ func (r *maintenanceRepo) deleteExpired(ctx context.Context, what, existsSQL, de
 	}
 }
 
-func partitionName(month time.Time) string {
-	return fmt.Sprintf("%s_%04d_%02d", auditTable, month.Year(), int(month.Month()))
-}
-
-func isDuplicateObject(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "42710"
-}
-
 // PurgeInstances implements biz.MaintenanceRepo。归属行不在这里清：租约到期后自然可被领取，
 // 提前清空会让「数据库抖动导致心跳短暂中断」的实例丢掉仍在有效期内的租约。
 func (r *maintenanceRepo) PurgeInstances(ctx context.Context, deadAfter time.Duration) (int, error) {
@@ -132,96 +127,13 @@ func (r *maintenanceRepo) PurgeInstances(ctx context.Context, deadAfter time.Dur
 	return int(tag.RowsAffected()), nil
 }
 
-// thisMonth 数据库时钟下当前 UTC 月的第一天。
-func (r *maintenanceRepo) thisMonth(ctx context.Context) (time.Time, error) {
-	var now time.Time
-	if err := r.data.Pool.QueryRow(ctx, "SELECT now()").Scan(&now); err != nil {
-		return time.Time{}, fmt.Errorf("read database clock: %w", err)
-	}
-	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC), nil
-}
-
-// EnsureAuditPartitions implements biz.MaintenanceRepo.
+// EnsureAuditPartitions implements biz.MaintenanceRepo：当月（数据库时钟）与未来 ahead 个月。
 func (r *maintenanceRepo) EnsureAuditPartitions(ctx context.Context, ahead int) error {
-	month, err := r.thisMonth(ctx)
+	month, err := auditPartitions.Current(ctx, r.data.Pool)
 	if err != nil {
 		return err
 	}
-	var first error
-	for i := 0; i <= ahead; i++ {
-		if err := r.ensurePartition(ctx, month.AddDate(0, i, 0)); err != nil && first == nil {
-			first = err
-		}
-	}
-	return first
-}
-
-// ensurePartition 确保某个月的分区存在（做法同 monitor 的判定记录表）：
-//  1. 独立建表（LIKE 父表含默认值 / 约束）并加区间 CHECK（ATTACH 时免扫描），属主与权限对齐父表；
-//  2. 单短事务（lock_timeout 2s）：锁 DEFAULT 分区 → 迁出其中落在该区间的行 → ATTACH。
-//
-// 不用 CREATE TABLE … PARTITION OF：它对父表取 ACCESS EXCLUSIVE 并扫描 DEFAULT，会阻塞审计写入。
-// 标识符来自固定表名 + 格式化日期，SQL 文本不含任何外部输入。
-func (r *maintenanceRepo) ensurePartition(ctx context.Context, month time.Time) error {
-	name := partitionName(month)
-	var attached bool
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT EXISTS (SELECT 1 FROM pg_inherits WHERE inhparent = $1::regclass AND inhrelid = to_regclass($2))",
-		auditTable, name).Scan(&attached); err != nil {
-		return fmt.Errorf("check partition %s: %w", name, err)
-	}
-	if attached {
-		return nil
-	}
-	lo, hi := month.Format(partitionBoundLayout), month.AddDate(0, 1, 0).Format(partitionBoundLayout)
-	if _, err := r.data.Pool.Exec(ctx, fmt.Sprintf(
-		"CREATE TABLE IF NOT EXISTS %s (LIKE %s INCLUDING DEFAULTS INCLUDING CONSTRAINTS)", name, auditTable)); err != nil {
-		return fmt.Errorf("create partition table %s: %w", name, err)
-	}
-	var owner, parentOwner string
-	if err := r.data.Pool.QueryRow(ctx,
-		`SELECT pg_get_userbyid(c.relowner), pg_get_userbyid(p.relowner)
-		 FROM pg_class c, pg_class p WHERE c.oid = to_regclass($1) AND p.oid = $2::regclass`, name, auditTable).
-		Scan(&owner, &parentOwner); err != nil {
-		return fmt.Errorf("read owner of %s: %w", name, err)
-	}
-	if owner != parentOwner {
-		if _, err := r.data.Pool.Exec(ctx, fmt.Sprintf("ALTER TABLE %s OWNER TO %s", name, pgx.Identifier{parentOwner}.Sanitize())); err != nil {
-			return fmt.Errorf("align owner of %s: %w", name, err)
-		}
-	}
-	// 权限对齐父表——审计只增不改（迁移 0092）。迁移只处理了它执行时已存在的分区；默认权限规则帮不上忙：
-	// 它只按「建表时的角色」匹配，而这里通常是服务的登录账号建表、上面再把属主对齐到父表的属主。所以在建出
-	// 每个分区时显式收回属主的 UPDATE / DELETE / TRUNCATE（属主权利，重复执行是空操作）。新分区此时是空表，
-	// 没有读者；之后经父表写入照常。
-	if _, err := r.data.Pool.Exec(ctx, fmt.Sprintf("REVOKE UPDATE, DELETE, TRUNCATE ON %s FROM %s",
-		name, pgx.Identifier{parentOwner}.Sanitize())); err != nil {
-		return fmt.Errorf("revoke write access on %s: %w", name, err)
-	}
-	if _, err := r.data.Pool.Exec(ctx, fmt.Sprintf(
-		"ALTER TABLE %s ADD CONSTRAINT %s_range CHECK (create_time >= '%s' AND create_time < '%s')", name, name, lo, hi)); err != nil &&
-		!isDuplicateObject(err) {
-		return fmt.Errorf("add range check %s: %w", name, err)
-	}
-	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, partitionLockTimeout); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "LOCK TABLE "+auditDefault+" IN ACCESS EXCLUSIVE MODE"); err != nil {
-			return fmt.Errorf("lock default partition: %w", err)
-		}
-		if _, err := tx.Exec(ctx, fmt.Sprintf(
-			"WITH moved AS (DELETE FROM %s WHERE create_time >= '%s' AND create_time < '%s' RETURNING *) INSERT INTO %s SELECT * FROM moved",
-			auditDefault, lo, hi, name)); err != nil {
-			return fmt.Errorf("move rows out of default partition: %w", err)
-		}
-		if _, err := tx.Exec(ctx, fmt.Sprintf(
-			"ALTER TABLE %s ATTACH PARTITION %s FOR VALUES FROM ('%s') TO ('%s')", auditTable, name, lo, hi)); err != nil {
-			return fmt.Errorf("attach partition %s: %w", name, err)
-		}
-		return nil
-	})
+	return auditPartitions.EnsureAhead(ctx, r.data.Pool, month, ahead)
 }
 
 // PurgeExpired implements biz.MaintenanceRepo：过期的 Agent 注册令牌恒清理；retention > 0 时再清理
@@ -269,44 +181,10 @@ func (r *maintenanceRepo) PurgeExpired(ctx context.Context, retention time.Durat
 	if err := r.data.Pool.QueryRow(ctx, "SELECT now() - make_interval(secs => $1)", secs).Scan(&cutoff); err != nil {
 		return total, fmt.Errorf("read database clock: %w", err)
 	}
-	// 取模式名与表名两列：regclass 的文本形式在表不在 search_path 上时带模式前缀（或带引号），
-	// 按名字匹配就会漏掉，过期分区永远删不掉。
-	rows, err := r.data.Pool.Query(ctx,
-		`SELECT n.nspname, c.relname FROM pg_inherits i
-		 JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-		 WHERE i.inhparent = $1::regclass`, auditTable)
+	dropped, err := auditPartitions.DropBefore(ctx, r.data.Pool, cutoff)
+	total += dropped
 	if err != nil {
-		return total, fmt.Errorf("list partitions: %w", err)
-	}
-	type part struct{ schema, rel string }
-	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (part, error) {
-		var p part
-		return p, row.Scan(&p.schema, &p.rel)
-	})
-	if err != nil {
-		return total, fmt.Errorf("list partitions: %w", err)
-	}
-	for _, pt := range parts {
-		name := pgx.Identifier{pt.schema, pt.rel}.Sanitize()
-		m := partitionPattern.FindStringSubmatch(pt.rel)
-		if m == nil {
-			continue
-		}
-		month, err := time.Parse("2006_01", m[1]+"_"+m[2])
-		if err != nil || month.AddDate(0, 1, 0).After(cutoff) {
-			continue
-		}
-		err = dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, partitionLockTimeout); err != nil {
-				return err
-			}
-			_, err := tx.Exec(ctx, "DROP TABLE IF EXISTS "+name)
-			return err
-		})
-		if err != nil {
-			return total, fmt.Errorf("drop partition %s: %w", name, err)
-		}
-		total++
+		return total, err
 	}
 	return total, nil
 }

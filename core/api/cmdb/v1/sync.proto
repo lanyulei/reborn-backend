@@ -15,6 +15,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1";
 service CmdbSyncService {
   // ListSources 分页查询采集源。
   rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse) {
+    option (system.v1.perm) = "cmdb.sync.list_sources";
     option (google.api.http) = {
       get: "/api/v1/cmdb/sync/source"
     };
@@ -22,6 +23,7 @@ service CmdbSyncService {
   }
   // GetSource 查询采集源详情（不含凭据）。
   rpc GetSource(GetSourceRequest) returns (GetSourceResponse) {
+    option (system.v1.perm) = "cmdb.sync.get_source";
     option (google.api.http) = {
       get: "/api/v1/cmdb/sync/source/{id}"
     };
@@ -29,6 +31,8 @@ service CmdbSyncService {
   }
   // CreateSource 创建采集源；凭据 AES-256-GCM 加密落库，任何响应不返回。
   rpc CreateSource(CreateSourceRequest) returns (CreateSourceResponse) {
+    option (system.v1.perm) = "cmdb.sync.create_source";
+    option (system.v1.no_tool) = true;  // 采集源凭据明文不经过模型
     option (google.api.http) = {
       post: "/api/v1/cmdb/sync/source"
       body: "*"
@@ -37,6 +41,8 @@ service CmdbSyncService {
   }
   // UpdateSource 更新采集源（provider 不可改）；credential 不传 = 保留旧密文。
   rpc UpdateSource(UpdateSourceRequest) returns (UpdateSourceResponse) {
+    option (system.v1.perm) = "cmdb.sync.update_source";
+    option (system.v1.no_tool) = true;  // 采集源凭据明文不经过模型
     option (google.api.http) = {
       put: "/api/v1/cmdb/sync/source/{id}"
       body: "*"
@@ -45,6 +51,7 @@ service CmdbSyncService {
   }
   // DeleteSource 删除采集源（软删；已同步的资源保留，来源标记不变）。
   rpc DeleteSource(DeleteSourceRequest) returns (DeleteSourceResponse) {
+    option (system.v1.perm) = "cmdb.sync.delete_source";
     option (google.api.http) = {
       delete: "/api/v1/cmdb/sync/source/{id}"
     };
@@ -52,6 +59,7 @@ service CmdbSyncService {
   }
   // TriggerSync 手动触发一次同步（同一采集源已有未完成任务时返回 409）。
   rpc TriggerSync(TriggerSyncRequest) returns (TriggerSyncResponse) {
+    option (system.v1.perm) = "cmdb.sync.trigger_sync";
     option (google.api.http) = {
       post: "/api/v1/cmdb/sync/source/{id}:trigger"
       body: "*"
@@ -60,6 +68,7 @@ service CmdbSyncService {
   }
   // ListRuns 分页查询采集源的运行记录（时间倒序）。
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
+    option (system.v1.perm) = "cmdb.sync.list_runs";
     option (google.api.http) = {
       get: "/api/v1/cmdb/sync/source/{id}/run"
     };
@@ -67,6 +76,7 @@ service CmdbSyncService {
   }
   // ListConflicts 分页查询采集源当前未解决的同步冲突（因名称 / 唯一规则冲突而未能写入的采集行）。
   rpc ListConflicts(ListConflictsRequest) returns (ListConflictsResponse) {
+    option (system.v1.perm) = "cmdb.sync.list_conflicts";
     option (google.api.http) = {
       get: "/api/v1/cmdb/sync/source/{id}/conflict"
     };
@@ -75,6 +85,7 @@ service CmdbSyncService {
   // ClaimConflict 认领：把一条同步冲突绑定到已有的人工资源（该资源改由本采集源同步维护），
   // 用于"同一台设备既被人工录入、又被同步发现"的情况；之后的同步直接更新这条资源。
   rpc ClaimConflict(ClaimConflictRequest) returns (ClaimConflictResponse) {
+    option (system.v1.perm) = "cmdb.sync.claim_conflict";
     option (google.api.http) = {
       post: "/api/v1/cmdb/sync/source/{id}/conflict:claim"
       body: "*"
@@ -83,6 +94,8 @@ service CmdbSyncService {
   }
   // RotateWebhook 生成/轮换回调令牌：明文只在本响应返回一次，库中只存哈希。
   rpc RotateWebhook(RotateWebhookRequest) returns (RotateWebhookResponse) {
+    option (system.v1.perm) = "cmdb.sync.rotate_webhook";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/cmdb/sync/source/{id}/webhook"
       body: "*"
@@ -91,6 +104,7 @@ service CmdbSyncService {
   }
   // DisableWebhook 停用回调（清除令牌）。
   rpc DisableWebhook(DisableWebhookRequest) returns (DisableWebhookResponse) {
+    option (system.v1.perm) = "cmdb.sync.disable_webhook";
     option (google.api.http) = {
       delete: "/api/v1/cmdb/sync/source/{id}/webhook"
     };
@@ -99,6 +113,7 @@ service CmdbSyncService {
   // ListSyncProviders 查询采集源可用的提供方：内置提供方在前（固定顺序），随后是登记在
   // cmdb 分组下的采集器插件（按插件名升序）。不分页。
   rpc ListSyncProviders(ListSyncProvidersRequest) returns (ListSyncProvidersResponse) {
+    option (system.v1.perm) = "cmdb.sync.list_sync_providers";
     option (google.api.http) = {
       get: "/api/v1/cmdb/sync/provider"
     };

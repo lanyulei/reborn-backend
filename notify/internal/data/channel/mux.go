@@ -8,13 +8,15 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
 
 // NewMux 装配全部适配器为单一 ChannelSender（wire 入口）。插件渠道的适配器恒在（没有启用插件运行时的
-// 实例上它只会报「本实例发不了」，任务留给别的实例），内置渠道的适配器不受它影响。
-func NewMux(plugin *PluginSender) biz.ChannelSender {
-	return biz.NewSenderMux(NewEmailSender(), NewWebhookSender(), NewRobotSender(), plugin)
+// 实例上它只会报「本实例发不了」，任务留给别的实例），内置渠道的适配器不受它影响。policy 是内置渠道出站
+// 目标的地址策略（配置 outbound，kit/netguard）；插件渠道的出站在插件进程里，不经它。
+func NewMux(plugin *PluginSender, policy netguard.Policy) biz.ChannelSender {
+	return biz.NewSenderMux(NewEmailSender(policy), NewWebhookSender(policy), NewRobotSender(policy), plugin)
 }
 
 // scrubURLError 去掉 *url.Error 里的完整 URL，只留操作与根因。net/http 的出站错误文本

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -306,11 +308,8 @@ func (r *candidateRepo) SetStatusTx(ctx context.Context, tx txrun.Tx, id string,
 // Get implements biz.CandidateRepo.
 func (r *candidateRepo) Get(ctx context.Context, id string) (*biz.Candidate, error) {
 	c, err := scanCandidate(r.data.Pool.QueryRow(ctx, "SELECT "+candidateColumns+" FROM incident_candidate c WHERE c.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrCandidateMissing
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident candidate: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrCandidateMissing, "get incident candidate")
 	}
 	return c, nil
 }

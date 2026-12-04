@@ -2,17 +2,14 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
-
-	"github.com/jackc/pgx/v5"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 var (
@@ -70,11 +67,8 @@ func (r *incidentRepo) query(ctx context.Context, q basedata.Queryer, what, tail
 // Get implements biz.IncidentReader.
 func (r *incidentRepo) Get(ctx context.Context, id string) (*biz.Incident, error) {
 	in, err := scanIncident(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+incidentColumns+" FROM incident_record i WHERE i.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrNotFound, "get incident")
 	}
 	return in, nil
 }
@@ -299,7 +293,7 @@ func (r *incidentRepo) CreateTx(ctx context.Context, tx txrun.Tx, in *biz.Incide
 	}
 	_, err := tx.Exec(ctx, "INSERT INTO incident_record ("+strings.Join(cols, ", ")+") VALUES ("+strings.Join(ph, ", ")+")", args...)
 	if err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrVersionConflict
 		}
 		return fmt.Errorf("insert incident: %w", err)
@@ -311,11 +305,8 @@ func (r *incidentRepo) CreateTx(ctx context.Context, tx txrun.Tx, in *biz.Incide
 // LockTx implements biz.IncidentWriter.
 func (r *incidentRepo) LockTx(ctx context.Context, tx txrun.Tx, id string) (*biz.Incident, error) {
 	in, err := scanIncident(tx.QueryRow(ctx, "SELECT "+incidentColumns+" FROM incident_record i WHERE i.id = $1 FOR UPDATE OF i", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("lock incident: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrNotFound, "lock incident")
 	}
 	return in, nil
 }
@@ -336,7 +327,7 @@ func (r *incidentRepo) SaveTx(ctx context.Context, tx txrun.Tx, in *biz.Incident
 	args := append([]any{in.ID, in.Version}, mutableArgs(in)...)
 	n, err := tx.Exec(ctx, "UPDATE incident_record SET "+strings.Join(sets, ", ")+", version = version + 1, update_time = now() WHERE id = $1 AND version = $2", args...)
 	if err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrVersionConflict
 		}
 		return fmt.Errorf("save incident: %w", err)

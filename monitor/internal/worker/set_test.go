@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/monitor/internal/biz"
 	"github.com/lanyulei/reborn/backend/monitor/internal/conf"
 
@@ -56,7 +57,7 @@ func buildWith(t *testing.T, c *conf.Engine, beats biz.InstanceRepo) *Set {
 		biz.NewEvaluatorUsecase(nil, nil, nil, cache, inhibits, stats, obs, logger),
 		biz.NewMaintenanceUsecase(nil, nil, logger), biz.NewCommandUsecase(nil, nil, obs, logger),
 		biz.NewRecordUsecase(nil, cache, stats, obs, logger), biz.NewWatchUsecase(nil, obs, logger), heartbeat),
-		nopLocker{}, BusRelay{}, nil, logger)
+		nopLocker{}, BusRelay{}, nil, netguard.Policy{}, logger)
 	if err != nil {
 		panic(err)
 	}
@@ -115,15 +116,5 @@ func TestHeartbeatBackoffIsCappedAtItsInterval(t *testing.T) {
 	}
 	if got := beats.calls.Load(); got < 10 {
 		t.Fatalf("heartbeat attempts in 700ms = %d: the failure backoff is not capped at the 20ms interval", got)
-	}
-}
-
-func TestDefaultHelpers(t *testing.T) {
-	if dur(nil, time.Second) != time.Second || dur(durationpb.New(0), time.Second) != time.Second ||
-		dur(durationpb.New(-time.Minute), time.Second) != time.Second || dur(durationpb.New(time.Minute), time.Second) != time.Minute {
-		t.Fatal("dur() must fall back to the default for unset or non-positive values")
-	}
-	if num(0, 7) != 7 || num(-3, 7) != 7 || num(2, 7) != 2 {
-		t.Fatal("num() must fall back to the default for non-positive values")
 	}
 }

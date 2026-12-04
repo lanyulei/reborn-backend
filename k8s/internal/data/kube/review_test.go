@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/k8s/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,9 +23,6 @@ import (
 	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 )
-
-// 测试用的仓库服务器都在回环地址上：打开开发开关（生产缺省拒绝，见 TestHelmRepoDialAndRedirect）。
-func init() { helmAllowLoopback = true }
 
 // reborn:ns-admin 的规则：没有 RBAC 的写权限，也没有 escalate / bind / impersonate。
 func TestNsAdminRules(t *testing.T) {
@@ -208,19 +205,25 @@ func TestCappedTransport(t *testing.T) {
 	}
 }
 
-// Helm 仓库的拨号与重定向：回环 / 链路本地被拒；https 不得降级；主机一变去掉认证头。
+// Helm 仓库的拨号与重定向：缺省策略下回环 / 私网 / 链路本地被拒，配置放行后回环可用；https 不得降级；
+// 主机一变去掉认证头。
 func TestHelmRepoDialAndRedirect(t *testing.T) {
 	t.Parallel()
-	for _, ip := range []string{"127.0.0.1", "::1", "169.254.169.254", "0.0.0.0", "fe80::1"} {
-		if guardIP(net.ParseIP(ip), false) == nil {
-			t.Errorf("%s must be refused", ip)
-		}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	defer srv.Close()
+	strict, err := repoHTTPClient(repoAccess{typ: k8scontract.HelmRepoHTTP, url: srv.URL, policy: netguard.Strict()})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if guardIP(net.ParseIP("10.1.2.3"), false) != nil {
-		t.Fatal("private addresses are allowed by design")
+	if _, err := fetch(context.Background(), strict, repoAccess{url: srv.URL}, srv.URL+"/index.yaml", 100); err == nil || !strings.Contains(err.Error(), "loopback") {
+		t.Fatalf("strict policy must refuse the loopback repository: %v", err)
 	}
-	if guardIP(net.ParseIP("127.0.0.1"), true) != nil {
-		t.Fatal("loopback is allowed only with the explicit development switch")
+	relaxed, err := repoHTTPClient(repoAccess{typ: k8scontract.HelmRepoHTTP, url: srv.URL, policy: netguard.Policy{BlockPrivate: true, BlockLinkLocal: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := fetch(context.Background(), relaxed, repoAccess{url: srv.URL}, srv.URL+"/index.yaml", 100); err != nil || string(data) != "ok" {
+		t.Fatalf("allow_loopback must let the local repository through: %q, %v", data, err)
 	}
 	mk := func(raw string) *http.Request {
 		u, _ := url.Parse(raw)

@@ -2,13 +2,13 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 值班通知事件：经 NotificationWriter 在业务事务内直插 notify_event（业务提交 = 事件
@@ -19,10 +19,12 @@ const (
 	// NotifyBiz 值班事件的业务命名空间：缺省命名空间，与迁移 0055 预置的路由、模板一致。
 	NotifyBiz = biznotify.DefaultBizID
 
-	EventShiftRemind   = "oncall.shift.remind"
-	EventShiftChanged  = "oncall.shift.changed"
-	EventDailyDigest   = "oncall.daily.digest"
-	EventIssueDetected = "oncall.issue.detected"
+	// 事件类型（载荷 struct 见 biz/notify/events：OncallShiftRemind / OncallShiftChanged / OncallDailyDigest /
+	// OncallIssueDetected）。
+	EventShiftRemind   = events.OncallShiftRemindEvent
+	EventShiftChanged  = events.OncallShiftChangedEvent
+	EventDailyDigest   = events.OncallDailyDigestEvent
+	EventIssueDetected = events.OncallIssueDetectedEvent
 
 	// maxRecipients 单个事件的显式收件上限（与 notify 入参约束一致），超出则拆成多个事件。
 	maxRecipients = 20
@@ -31,8 +33,6 @@ const (
 	// severityInfo / severityWarning 事件级别。
 	severityInfo    int32 = 1
 	severityWarning int32 = 2
-	// payloadManual 载荷标记：分组管理员手动发送（数据层据此做发送间隔限制）。
-	payloadManual = "manual"
 	// localTimeLayout 通知正文里的本地时间格式。
 	localTimeLayout = "2006-01-02 15:04"
 )
@@ -47,21 +47,17 @@ func NewNotifier(writer biznotify.NotificationWriter) *Notifier {
 	return &Notifier{writer: writer}
 }
 
-// emit 直插一个事件；收件人超过上限时拆分（dedupKey 非空时各分片带序号）。
+// emit 直插一个事件（事件类型由载荷决定）；收件人超过上限时拆分（dedupKey 非空时各分片带序号）。
 // recipients 为 nil 表示交由路由策略决定收件人；为空切片表示无人可通知，直接跳过。
-func (n *Notifier) emit(ctx context.Context, tx txrun.Tx, eventType string, severity int32, title, groupKey, dedupKey string, payload map[string]any, recipients []string) error {
-	_, err := n.emitIDs(ctx, tx, eventType, severity, title, groupKey, dedupKey, payload, recipients)
+func (n *Notifier) emit(ctx context.Context, tx txrun.Tx, severity int32, title, groupKey, dedupKey string, payload events.Payload, recipients []string) error {
+	_, err := n.emitIDs(ctx, tx, severity, title, groupKey, dedupKey, payload, recipients)
 	return err
 }
 
 // emitIDs 同 emit，并返回落库事件的 ID（手动发送后据此查询投递结果）。
-func (n *Notifier) emitIDs(ctx context.Context, tx txrun.Tx, eventType string, severity int32, title, groupKey, dedupKey string, payload map[string]any, recipients []string) ([]string, error) {
+func (n *Notifier) emitIDs(ctx context.Context, tx txrun.Tx, severity int32, title, groupKey, dedupKey string, payload events.Payload, recipients []string) ([]string, error) {
 	if recipients != nil && len(recipients) == 0 {
 		return nil, nil
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("encode %s payload: %w", eventType, err)
 	}
 	title = truncateBytes(title, maxEventTitleBytes) // 通知域按字节限长（title ≤ 255 字节），按字节截且不切开字符
 	chunks := [][]string{nil}
@@ -74,9 +70,9 @@ func (n *Notifier) emitIDs(ctx context.Context, tx txrun.Tx, eventType string, s
 		if key != "" && i > 0 {
 			key = fmt.Sprintf("%s.%d", dedupKey, i)
 		}
-		ev, err := n.writer.NotifyEvent(ctx, tx, biznotify.Event{
-			BizID: NotifyBiz, EventType: eventType, Severity: severity, Title: title,
-			Payload: raw, GroupKey: groupKey, DedupKey: key, Recipients: chunk,
+		ev, err := n.writer.NotifyEvent(ctx, tx, biznotify.Notice{
+			BizID: NotifyBiz, Severity: severity, Title: title,
+			Payload: payload, GroupKey: groupKey, DedupKey: key, Recipients: chunk,
 		})
 		if err != nil {
 			return nil, err
@@ -121,11 +117,11 @@ func (n *Notifier) shiftChanged(ctx context.Context, tx txrun.Tx, s *Schedule, c
 			recipients = append(recipients, id)
 		}
 	}
-	return n.emit(ctx, tx, EventShiftChanged, severityInfo, title, "oncall.schedule."+s.ID, "", map[string]any{
-		"schedule_id": s.ID, "schedule_name": s.Name, "group_id": s.GroupID, "role": RoleLabel(c.Role),
-		"user_id": c.UserID, "origin_user_ids": c.Origins, "displaced_user_ids": c.Displaced,
-		"revoked": c.Revoked, "remark": c.Remark,
-		"start_time": localTime(s.Timezone, c.Start), "end_time": localTime(s.Timezone, c.End), "timezone": s.Timezone,
+	return n.emit(ctx, tx, severityInfo, title, "oncall.schedule."+s.ID, "", events.OncallShiftChanged{
+		ScheduleID: s.ID, ScheduleName: s.Name, GroupID: s.GroupID, Role: RoleLabel(c.Role),
+		UserID: c.UserID, OriginUserIDs: c.Origins, DisplacedUserIDs: c.Displaced,
+		Revoked: c.Revoked, Remark: c.Remark,
+		StartTime: localTime(s.Timezone, c.Start), EndTime: localTime(s.Timezone, c.End), Timezone: s.Timezone,
 	}, recipients)
 }
 
@@ -134,15 +130,13 @@ func (n *Notifier) shiftChanged(ctx context.Context, tx txrun.Tx, s *Schedule, c
 // （内容与自动提醒一致，仅在载荷里留痕）。返回落库事件的 ID。
 func (n *Notifier) shiftRemind(ctx context.Context, tx txrun.Tx, d *DueReminder, leadMinutes int32, now time.Time, manual bool) ([]string, error) {
 	sh := d.Shift
-	payload := map[string]any{
-		"schedule_id": sh.ScheduleID, "schedule_name": sh.ScheduleName, "group_id": sh.GroupID, "role": RoleLabel(sh.Role),
-		"user_id": sh.UserID, "lead_minutes": leadMinutes, "started": !now.Before(sh.Start),
-		"start_time": localTime(d.Timezone, sh.Start), "end_time": localTime(d.Timezone, sh.End), "timezone": d.Timezone,
+	payload := events.OncallShiftRemind{
+		ScheduleID: sh.ScheduleID, ScheduleName: sh.ScheduleName, GroupID: sh.GroupID, Role: RoleLabel(sh.Role),
+		UserID: sh.UserID, LeadMinutes: leadMinutes, Started: !now.Before(sh.Start),
+		StartTime: localTime(d.Timezone, sh.Start), EndTime: localTime(d.Timezone, sh.End), Timezone: d.Timezone,
+		Manual: manual,
 	}
-	if manual {
-		payload[payloadManual] = true
-	}
-	return n.emitIDs(ctx, tx, EventShiftRemind, severityInfo, "值班提醒："+sh.ScheduleName+"（"+RoleLabel(sh.Role)+"）", "oncall.schedule."+sh.ScheduleID, "", payload, []string{sh.UserID})
+	return n.emitIDs(ctx, tx, severityInfo, "值班提醒："+sh.ScheduleName+"（"+RoleLabel(sh.Role)+"）", "oncall.schedule."+sh.ScheduleID, "", payload, []string{sh.UserID})
 }
 
 // dailyDigest 每日播报：收件人交由路由决定（通常是群机器人渠道）。manual 同 shiftRemind。
@@ -157,39 +151,37 @@ func (n *Notifier) dailyDigest(ctx context.Context, tx txrun.Tx, s *Schedule, pr
 	if primary == nil {
 		title = "今日值班：" + s.Name + " · 无人值班"
 	}
-	payload := map[string]any{
-		"schedule_id": s.ID, "schedule_name": s.Name, "group_id": s.GroupID, "group_name": s.GroupName,
-		"date": localTime(s.Timezone, now)[:10], "primary": name(primary), "backup": name(backup), "timezone": s.Timezone,
+	payload := events.OncallDailyDigest{
+		ScheduleID: s.ID, ScheduleName: s.Name, GroupID: s.GroupID, GroupName: s.GroupName,
+		Date: localTime(s.Timezone, now)[:10], Primary: name(primary), Backup: name(backup), Timezone: s.Timezone,
+		Manual: manual,
 	}
 	if primary != nil {
-		payload["handover_time"] = localTime(s.Timezone, primary.End)
+		payload.HandoverTime = localTime(s.Timezone, primary.End)
 	}
-	if manual {
-		payload[payloadManual] = true
-	}
-	return n.emitIDs(ctx, tx, EventDailyDigest, severityInfo, title, "", "", payload, nil)
+	return n.emitIDs(ctx, tx, severityInfo, title, "", "", payload, nil)
 }
 
 // issueDetected 巡检发现排班异常：通知分组管理员；同一分组每天只通知一次（去重键含日期）。
 // timezones 为 值班表 ID → 时区：异常时间按所属值班表的时区展示。
 func (n *Notifier) issueDetected(ctx context.Context, tx txrun.Tx, groupID string, issues []*Issue, timezones map[string]string, admins []string, now time.Time) error {
 	const maxListed = 20
-	list := make([]map[string]any, 0, min(len(issues), maxListed))
+	list := make([]events.OncallIssue, 0, min(len(issues), maxListed)) // 非 nil：没有也是空数组
 	for _, is := range issues[:min(len(issues), maxListed)] {
 		tz := timezones[is.ScheduleID]
-		list = append(list, map[string]any{
-			"type": IssueLabel(is.Type), "schedule_name": is.ScheduleName, "user_name": is.UserName,
-			"start_time": localTime(tz, is.Start), "end_time": localTime(tz, is.End), "timezone": tz,
-			"other_schedule_name": is.OtherScheduleName, "other_schedule_count": is.OtherScheduleCount,
+		list = append(list, events.OncallIssue{
+			Type: IssueLabel(is.Type), ScheduleName: is.ScheduleName, UserName: is.UserName,
+			StartTime: localTime(tz, is.Start), EndTime: localTime(tz, is.End), Timezone: tz,
+			OtherScheduleName: is.OtherScheduleName, OtherScheduleCount: is.OtherScheduleCount,
 		})
 	}
 	var recipients []string
 	if len(admins) > 0 {
 		recipients = admins
 	}
-	return n.emit(ctx, tx, EventIssueDetected, severityWarning, fmt.Sprintf("值班排班异常：未来 7 天发现 %d 项", len(issues)),
+	return n.emit(ctx, tx, severityWarning, fmt.Sprintf("值班排班异常：未来 7 天发现 %d 项", len(issues)),
 		"oncall.issue."+groupID, "oncall.issue."+groupID+"."+now.UTC().Format("20060102"),
-		map[string]any{"group_id": groupID, "count": len(issues), "issues": list}, recipients)
+		events.OncallIssueDetected{GroupID: groupID, Count: len(issues), Issues: list}, recipients)
 }
 
 // IssueLabel 异常类型中文名。

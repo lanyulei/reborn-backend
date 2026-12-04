@@ -13,6 +13,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
 service RoleService {
   // CreateRole 创建角色；code 在未删除行内唯一且创建后不可改。
   rpc CreateRole(CreateRoleRequest) returns (CreateRoleResponse) {
+    option (system.v1.perm) = "system.role.create_role";
     option (google.api.http) = {
       post: "/api/v1/system/role"
       body: "*"
@@ -21,6 +22,7 @@ service RoleService {
   }
   // UpdateRole 更新角色（name / status）；code 不可改。
   rpc UpdateRole(UpdateRoleRequest) returns (UpdateRoleResponse) {
+    option (system.v1.perm) = "system.role.update_role";
     option (google.api.http) = {
       put: "/api/v1/system/role/{id}"
       body: "*"
@@ -29,6 +31,7 @@ service RoleService {
   }
   // DeleteRole 删除角色（软删），并物理删除其全部用户绑定。
   rpc DeleteRole(DeleteRoleRequest) returns (DeleteRoleResponse) {
+    option (system.v1.perm) = "system.role.delete_role";
     option (google.api.http) = {
       delete: "/api/v1/system/role/{id}"
     };
@@ -36,6 +39,7 @@ service RoleService {
   }
   // GetRole 查询角色详情。
   rpc GetRole(GetRoleRequest) returns (GetRoleResponse) {
+    option (system.v1.perm) = "system.role.get_role";
     option (google.api.http) = {
       get: "/api/v1/system/role/{id}"
     };
@@ -43,6 +47,7 @@ service RoleService {
   }
   // ListRoles 分页查询角色，page_size 上限 100。
   rpc ListRoles(ListRolesRequest) returns (ListRolesResponse) {
+    option (system.v1.perm) = "system.role.list_roles";
     option (google.api.http) = {
       get: "/api/v1/system/role"
     };
@@ -50,6 +55,7 @@ service RoleService {
   }
   // GetRolePermissions 查询角色被授权的菜单/页面元素/接口三类直接授权。
   rpc GetRolePermissions(GetRolePermissionsRequest) returns (GetRolePermissionsResponse) {
+    option (system.v1.perm) = "system.role.get_role_permissions";
     option (google.api.http) = {
       get: "/api/v1/system/role/{id}/permission"
     };
@@ -59,6 +65,7 @@ service RoleService {
   // 菜单/页面元素仅控制前端可见性，不产生接口授权；接口权限只来自 apis
   // 直接授权（物化为判定策略）。全空表示清空。
   rpc SetRolePermissions(SetRolePermissionsRequest) returns (SetRolePermissionsResponse) {
+    option (system.v1.perm) = "system.role.set_role_permissions";
     option (google.api.http) = {
       put: "/api/v1/system/role/{id}/permission"
       body: "*"
@@ -68,6 +75,8 @@ service RoleService {
   // ListOperations 枚举全部可授权的接口操作（proto full method），供前端勾选树；
   // 路由避开 /role/{id} 参数段歧义，独立挂在 /api/v1/system/operations。
   rpc ListOperations(ListOperationsRequest) returns (ListOperationsResponse) {
+    option (system.v1.perm) = "system.role.list_operations";
+    option (system.v1.no_tool) = true;  // 权限目录是配置面元数据，不作为对话工具
     option (google.api.http) = {
       get: "/api/v1/system/operations"
     };
@@ -76,6 +85,8 @@ service RoleService {
   // ListPermissionCatalog 查询权限目录（菜单→页面元素→接口的级联结构），
   // 供授权页渲染；目录为后端内置注册表，随代码版本演进。
   rpc ListPermissionCatalog(ListPermissionCatalogRequest) returns (ListPermissionCatalogResponse) {
+    option (system.v1.perm) = "system.role.list_permission_catalog";
+    option (system.v1.no_tool) = true;  // 权限目录是配置面元数据，不作为对话工具
     option (google.api.http) = {
       get: "/api/v1/system/permission-catalog"
     };
@@ -265,9 +276,9 @@ message SetRolePermissionsRequest {
     max_items: 2048
     items: {
       string: {
-        min_len: 32
-        max_len: 32
-        pattern: "^[a-f0-9]{32}$"
+        min_len: 5
+        max_len: 128
+        pattern: "^[a-z][a-z0-9]*(\\.[a-z0-9_]+){2}$"
       }
     }
   }];

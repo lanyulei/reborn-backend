@@ -24,6 +24,7 @@ import (
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -41,6 +42,8 @@ type testServices struct {
 	auth          *service.AuthService
 	syscfg        *service.SystemConfigService
 	loginLog      *service.LoginLogService
+	operationLog  *service.OperationLogService
+	opLogs        *opLogMem
 	notify        *notifyservice.NotifyChannelService
 	template      *notifyservice.NotifyTemplateService
 	route         *notifyservice.NotifyRouteService
@@ -81,6 +84,7 @@ type testServices struct {
 func newTestServices(t *testing.T) testServices {
 	t.Helper()
 	store := testfake.NewStore()
+	opLogs := &opLogMem{}
 	pluginStore := testfake.NewPluginStore()
 	hasher, err := testfake.NewHasher()
 	if err != nil {
@@ -126,7 +130,7 @@ func newTestServices(t *testing.T) testServices {
 	authzUC := biz.NewAuthzUsecase(store, store, store, authorizer)
 	// 插件登记：独立的内存仓储，未登记引用检查器；通知渠道经它校验渠道插件（与生产装配同一个适配器）。
 	pluginBundleUC := bizplugin.NewBundleUsecase(pluginStore, nil)
-	channelUC := biznotify.NewPluginChannelUsecase(store, store, store, corebiz.NewNotifyPluginCatalog(pluginBundleUC)).WithTestEventCooldown(0)
+	channelUC := biznotify.NewPluginChannelUsecase(store, store, store, corebiz.NewNotifyPluginCatalog(pluginBundleUC), netguard.Strict()).WithTestEventCooldown(0)
 	// 智能助手：core 只做转发，数据面以桩代替（缺省未配置 → 503 AI_PLANE_UNAVAILABLE）；
 	// 工具目录从真实的接口枚举生成，委托令牌经真实的签发器。
 	catalog, err := aiplaneservice.NewToolCatalog()
@@ -165,6 +169,10 @@ func newTestServices(t *testing.T) testServices {
 		Owners:     cmdbData.Owners(),
 	})
 	cmdbScopeUC := bizcmdb.NewScopeUsecase(cmdbData.Scopes(), authzUC, roleUC, cmdbData.Models())
+	cmdbPort, err := corebiz.NewCIPort(cmdbCIUC, cmdbRelationUC, cmdbScopeUC, &conf.Monitor{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	syncData := testfake.NewSyncStore()
 	cmdbSyncUC := bizcmdb.NewSyncUsecase(syncData.Sources(), syncData.Tasks(), syncData.Runs(), &testfake.FakeSealer{Enabled: true}, nil)
 	cmdbInsightUC := bizcmdb.NewInsightUsecase(cmdbData.Groups(), cmdbData.Favorites(), cmdbData.Overviews(), cmdbData.SchemaAudits(), cmdbData.Models(), cmdbData.CIViews())
@@ -189,6 +197,8 @@ func newTestServices(t *testing.T) testServices {
 		auth:          service.NewAuthService(authUC, authzUC, biz.NewAvatarUsecase(store, store, fileUC, testfake.NewAvatarStore()), userUC),
 		syscfg:        service.NewSystemConfigService(biz.NewSystemConfigUsecase(store, fileUC)),
 		loginLog:      service.NewLoginLogService(biz.NewLoginLogUsecase(store)),
+		operationLog:  service.NewOperationLogService(biz.NewOperationLogUsecase(opLogs)),
+		opLogs:        opLogs,
 		notify:        notifyservice.NewNotifyChannelService(channelUC, biznotify.NewChannelHealthUsecase(store), authzUC),
 		template:      notifyservice.NewNotifyTemplateService(biznotify.NewTemplateUsecase(store), authzUC),
 		route:         notifyservice.NewNotifyRouteService(biznotify.NewRouteUsecase(store, store), biznotify.NewPreviewUsecase(store, store, store, store), authzUC),
@@ -213,7 +223,7 @@ func newTestServices(t *testing.T) testServices {
 		monitor: newMonitorServices(store, authzUC, roleUC),
 
 		// 作业中心域：内存仓储 + 真实的 CMDB 目标主机适配器（数据范围随 CMDB 的角色范围变化）。
-		job: newJobServices(store, cmdbScopeUC, cmdbModelUC, cmdbCIUC),
+		job: newJobServices(store, cmdbPort, cmdbModelUC, cmdbCIUC),
 
 		// 容器平台域：内存仓储 + 真实的数据面客户端（指向测试里的假数据面）。
 		k8s: newK8sServices(store, authzUC),
@@ -235,7 +245,7 @@ func TestNewHTTPServerWithOptions(t *testing.T) {
 			Timeout: durationpb.New(time.Second),
 		}},
 		testLogger(), svc.services(), svc.signer, svc.authz,
-		AllRoles(), nil, nil, // 全部角色；探活不接数据库、不带指标
+		AllRoles(), nil, nil, nil, nil, // 全部角色；探活不接数据库、不带指标；无可信代理
 	)
 	if srv == nil {
 		t.Fatal("NewHTTPServer() = nil")
@@ -248,7 +258,7 @@ func TestNewHTTPServerWithOptions(t *testing.T) {
 // services 把测试装配产物按域填进 Services（没装配的域留零值：那些接口由 data 集成测试覆盖）。
 func (svc testServices) services() *Services {
 	return &Services{
-		System:    SystemServices{User: svc.user, Role: svc.role, Dept: svc.dept, Auth: svc.auth, Config: svc.syscfg, LoginLog: svc.loginLog},
+		System:    SystemServices{User: svc.user, Role: svc.role, Dept: svc.dept, Auth: svc.auth, Config: svc.syscfg, LoginLog: svc.loginLog, OperationLog: svc.operationLog},
 		Notify:    NotifyServices{Channel: svc.notify, Template: svc.template, Route: svc.route, Silence: svc.silence, Subscription: svc.subscription, Producer: svc.producer, Event: svc.event, Dispatch: svc.dispatch, DeliveryLog: svc.deliveryLog, DeadLetter: svc.deadLetter},
 		Assistant: AssistantServices{Assistant: svc.assistant, Chat: svc.assistantChat},
 		Cmdb:      CmdbServices{Model: svc.cmdbModel, CI: svc.cmdbCI, Relation: svc.cmdbRelation, Scope: svc.cmdbScope, Sync: svc.cmdbSync, Insight: svc.cmdbInsight},

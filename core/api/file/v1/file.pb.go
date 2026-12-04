@@ -381,12 +381,12 @@ const file_file_v1_file_proto_rawDesc = "" +
 	"\x0fGetFileResponse\x12!\n" +
 	"\x04file\x18\x01 \x01(\v2\r.file.v1.FileR\x04file\"/\n" +
 	"\x13DownloadFileRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id2\xe3\x02\n" +
-	"\vFileService\x12n\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id2\xbc\x03\n" +
+	"\vFileService\x12\x8b\x01\n" +
 	"\n" +
-	"UploadFile\x12\x1a.file.v1.UploadFileRequest\x1a\x1b.file.v1.UploadFileResponse\"'\xc2\xf3\x18\f上传文件\x82\xd3\xe4\x93\x02\x11:\x01*\"\f/api/v1/file\x12m\n" +
-	"\aGetFile\x12\x17.file.v1.GetFileRequest\x1a\x18.file.v1.GetFileResponse\"/\xc2\xf3\x18\x12查询文件信息\x82\xd3\xe4\x93\x02\x13\x12\x11/api/v1/file/{id}\x12u\n" +
-	"\fDownloadFile\x12\x1c.file.v1.DownloadFileRequest\x1a\x14.google.api.HttpBody\"1\xc2\xf3\x18\f下载文件\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/file/{id}/contentB8Z6github.com/lanyulei/reborn/backend/core/api/file/v1;v1b\x06proto3"
+	"UploadFile\x12\x1a.file.v1.UploadFileRequest\x1a\x1b.file.v1.UploadFileResponse\"D\xc2\xf3\x18\f上传文件\xca\xf3\x18\x15file.main.upload_file\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x11:\x01*\"\f/api/v1/file\x12\x87\x01\n" +
+	"\aGetFile\x12\x17.file.v1.GetFileRequest\x1a\x18.file.v1.GetFileResponse\"I\xc2\xf3\x18\x12查询文件信息\xca\xf3\x18\x12file.main.get_file\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x13\x12\x11/api/v1/file/{id}\x12\x94\x01\n" +
+	"\fDownloadFile\x12\x1c.file.v1.DownloadFileRequest\x1a\x14.google.api.HttpBody\"P\xc2\xf3\x18\f下载文件\xca\xf3\x18\x17file.main.download_file\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/file/{id}/contentB8Z6github.com/lanyulei/reborn/backend/core/api/file/v1;v1b\x06proto3"
 
 var (
 	file_file_v1_file_proto_rawDescOnce sync.Once

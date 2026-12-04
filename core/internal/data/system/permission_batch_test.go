@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // recordingTx 记录执行过的语句与实参（txrun.Tx 的窄桩）。

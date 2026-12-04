@@ -16,6 +16,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1";
 service OncallShareService {
   // ListShareLinks 查询某个范围下的公共地址（不含令牌）。
   rpc ListShareLinks(ListShareLinksRequest) returns (ListShareLinksResponse) {
+    option (system.v1.perm) = "oncall.share.list_share_links";
     option (google.api.http) = {
       get: "/api/v1/oncall/share-link"
     };
@@ -23,6 +24,8 @@ service OncallShareService {
   }
   // CreateShareLink 新建公共地址，返回访问令牌。
   rpc CreateShareLink(CreateShareLinkRequest) returns (CreateShareLinkResponse) {
+    option (system.v1.perm) = "oncall.share.create_share_link";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/oncall/share-link"
       body: "*"
@@ -31,6 +34,8 @@ service OncallShareService {
   }
   // GetShareLinkToken 再次查看访问令牌（须有该地址的管理权）。
   rpc GetShareLinkToken(GetShareLinkTokenRequest) returns (GetShareLinkTokenResponse) {
+    option (system.v1.perm) = "oncall.share.get_share_link_token";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       get: "/api/v1/oncall/share-link/{id}/token"
     };
@@ -38,6 +43,8 @@ service OncallShareService {
   }
   // ResetShareLink 重置令牌：旧地址立即失效，返回新令牌。
   rpc ResetShareLink(ResetShareLinkRequest) returns (ResetShareLinkResponse) {
+    option (system.v1.perm) = "oncall.share.reset_share_link";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/oncall/share-link/{id}/reset"
       body: "*"
@@ -46,6 +53,7 @@ service OncallShareService {
   }
   // DeleteShareLink 作废公共地址。
   rpc DeleteShareLink(DeleteShareLinkRequest) returns (DeleteShareLinkResponse) {
+    option (system.v1.perm) = "oncall.share.delete_share_link";
     option (google.api.http) = {
       delete: "/api/v1/oncall/share-link/{id}"
     };
@@ -53,6 +61,8 @@ service OncallShareService {
   }
   // GetPublicCalendar 免登录读取日历数据；无效、过期、作废统一 404。
   rpc GetPublicCalendar(GetPublicCalendarRequest) returns (GetPublicCalendarResponse) {
+    option (system.v1.perm) = "oncall.share.get_public_calendar";
+    option (system.v1.anonymous) = true;
     option (google.api.http) = {
       get: "/api/v1/oncall/public/{token}"
     };

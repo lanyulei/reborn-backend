@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
-	"github.com/lanyulei/reborn/backend/kit/plugin"
+	"github.com/lanyulei/reborn/backend/kit/plugin/host"
 )
 
 // maxLastError plugin_instance.last_error 的截断长度（字节）。
@@ -75,7 +75,7 @@ ON CONFLICT (instance_id, bundle_id) DO UPDATE SET
     last_error = EXCLUDED.last_error, report_time = EXCLUDED.report_time`
 
 // Report implements Store：一个事务里覆盖本实例的状态行，并清掉同分组里早已下线的实例留下的行。
-func (s *PGStore) Report(ctx context.Context, instanceID, group string, isolation plugin.Isolation, states []InstanceState) error {
+func (s *PGStore) Report(ctx context.Context, instanceID, group string, isolation host.Isolation, states []InstanceState) error {
 	return dbx.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		ids := make([]string, 0, len(states))
 		batch := &pgx.Batch{}

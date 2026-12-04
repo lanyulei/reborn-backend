@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
@@ -12,27 +11,7 @@ import (
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 	"github.com/lanyulei/reborn/backend/kit/promclient"
 
-	"github.com/google/wire"
 	"github.com/jackc/pgx/v5"
-)
-
-// InhibitProviderSet 抑制规则、记录规则与 Remote Write 地址校验的 data providers（由组合根并入 ProviderSet）。
-var InhibitProviderSet = wire.NewSet(
-	NewInhibitRepo, NewRecordRuleRepo,
-	wire.Bind(new(biz.InhibitReader), new(*inhibitRepo)),
-	wire.Bind(new(biz.InhibitNames), new(*inhibitRepo)),
-	wire.Bind(new(biz.InhibitWriter), new(*inhibitRepo)),
-	wire.Bind(new(biz.InhibitStats), new(*inhibitRepo)),
-	wire.Bind(new(biz.RecordRuleReader), new(*recordRuleRepo)),
-	wire.Bind(new(biz.RecordRuleWriter), new(*recordRuleRepo)),
-)
-
-var (
-	_ biz.InhibitReader     = (*inhibitRepo)(nil)
-	_ biz.InhibitNames      = (*inhibitRepo)(nil)
-	_ biz.InhibitWriter     = (*inhibitRepo)(nil)
-	_ biz.InhibitStats      = (*inhibitRepo)(nil)
-	_ biz.WriteURLValidator = (*QueryClient)(nil)
 )
 
 // 第二期带乐观锁的表（表名为代码内常量，不接受外部输入）。
@@ -41,9 +20,9 @@ const (
 	tableRecordRule = "monitor_record_rule"
 )
 
-// ValidateWriteURL implements biz.WriteURLValidator：格式按 promclient.ValidateWriteURL，地址字面量按与查询
-// 地址同一份出站策略（链路本地 / 云元数据恒拒绝，回环按 monitor.block_loopback）。不发起网络请求；主机名
-// 解析出的真实地址由评估引擎在每次建立连接时检查（promclient 的 DialGuard）。
+// ValidateWriteURL implements biz.QueryClient：格式按 promclient.ValidateWriteURL，地址字面量按与查询
+// 地址同一份出站策略（配置 outbound；回环另按 monitor.block_loopback）。不发起网络请求；主机名
+// 解析出的真实地址由评估引擎在每次建立连接时检查（promclient 的 Policy）。
 func (q *QueryClient) ValidateWriteURL(raw string) error {
 	if err := promclient.ValidateWriteURL(raw); err != nil {
 		// promclient 的配置错误说明是固定文案（不回显地址）。
@@ -64,10 +43,10 @@ func scanInhibit(scan func(dest ...any) error) (*biz.Inhibit, error) {
 		&s.Enabled, &in.Version, &in.CreateTime, &in.UpdateTime, &in.CreateUser, &in.UpdateUser); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(source, &s.Source, "inhibit source"); err != nil {
+	if err := dbx.DecodeJSON(source, &s.Source, "inhibit source"); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(target, &s.Target, "inhibit target"); err != nil {
+	if err := dbx.DecodeJSON(target, &s.Target, "inhibit target"); err != nil {
 		return nil, err
 	}
 	return &in, nil
@@ -97,20 +76,17 @@ func (r *inhibitRepo) query(ctx context.Context, what, tail string, args ...any)
 	return items, rows.Err()
 }
 
-// Get implements biz.InhibitReader.
+// Get implements biz.InhibitRepo.
 func (r *inhibitRepo) Get(ctx context.Context, id string) (*biz.Inhibit, error) {
 	in, err := scanInhibit(r.data.Pool.QueryRow(ctx,
 		"SELECT "+inhibitColumns+" FROM monitor_inhibit i WHERE i.id = $1 AND i.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrInhibitNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor inhibit: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrInhibitNotFound, "get monitor inhibit")
 	}
 	return in, nil
 }
 
-// List implements biz.InhibitReader。分组条件走 idx_monitor_inhibit_group（部分索引，未删除的行）。
+// List implements biz.InhibitRepo。分组条件走 idx_monitor_inhibit_group（部分索引，未删除的行）。
 func (r *inhibitRepo) List(ctx context.Context, filter biz.InhibitFilter, page, pageSize int64) ([]*biz.Inhibit, int64, error) {
 	var a sqlArgs
 	where := ""
@@ -139,12 +115,12 @@ func (r *inhibitRepo) List(ctx context.Context, filter biz.InhibitFilter, page, 
 	return items, total, err
 }
 
-// ListEnabled implements biz.InhibitReader.
+// ListEnabled implements biz.InhibitRepo.
 func (r *inhibitRepo) ListEnabled(ctx context.Context, limit int) ([]*biz.Inhibit, error) {
 	return r.query(ctx, "list enabled monitor inhibits", " AND i.enabled ORDER BY i.id LIMIT $1", limit)
 }
 
-// InhibitNames implements biz.InhibitNames（含已删除的：历史事件仍要展示命中的抑制规则）。
+// InhibitNames implements biz.InhibitRepo（含已删除的：历史事件仍要展示命中的抑制规则）。
 func (r *inhibitRepo) InhibitNames(ctx context.Context, ids []string) (map[string]string, error) {
 	if len(ids) == 0 {
 		return map[string]string{}, nil
@@ -156,7 +132,7 @@ func (r *inhibitRepo) InhibitNames(ctx context.Context, ids []string) (map[strin
 	return collectNames(rows, "monitor inhibit name")
 }
 
-// InhibitedCounts implements biz.InhibitStats。只看告警中的事件（(status, last_fire_time) 索引），与
+// InhibitedCounts implements biz.InhibitRepo。只看告警中的事件（(status, last_fire_time) 索引），与
 // MutedCounts 同一做法。
 func (r *inhibitRepo) InhibitedCounts(ctx context.Context, inhibitIDs []string) (map[string]int32, error) {
 	out := make(map[string]int32, len(inhibitIDs))
@@ -202,7 +178,7 @@ func lockInhibitGroup(ctx context.Context, tx pgx.Tx, groupID string) error {
 	return lockGroup(ctx, tx, groupID)
 }
 
-// Create implements biz.InhibitWriter.
+// Create implements biz.InhibitRepo.
 func (r *inhibitRepo) Create(ctx context.Context, in *biz.Inhibit, actor string) error {
 	args, err := inhibitArgs(&in.Spec)
 	if err != nil {
@@ -222,7 +198,7 @@ func (r *inhibitRepo) Create(ctx context.Context, in *biz.Inhibit, actor string)
 	})
 }
 
-// Update implements biz.InhibitWriter.
+// Update implements biz.InhibitRepo.
 func (r *inhibitRepo) Update(ctx context.Context, in *biz.Inhibit, expectVersion int32, actor string) error {
 	args, err := inhibitArgs(&in.Spec)
 	if err != nil {
@@ -241,13 +217,13 @@ func (r *inhibitRepo) Update(ctx context.Context, in *biz.Inhibit, expectVersion
 			return fmt.Errorf("update monitor inhibit: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
-			return missingOrConflict(ctx, tx, tableInhibit, in.ID, biz.ErrInhibitNotFound)
+			return dbx.MissingOrConflict(ctx, tx, tableInhibit, in.ID, biz.ErrInhibitNotFound, biz.ErrVersionConflict)
 		}
 		return bumpCfg(ctx, tx, mc.CfgInhibit)
 	})
 }
 
-// Delete implements biz.InhibitWriter.
+// Delete implements biz.InhibitRepo.
 func (r *inhibitRepo) Delete(ctx context.Context, id string, expectVersion int32, actor string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if err := softDelete(ctx, tx, tableInhibit, id, expectVersion, actor, biz.ErrInhibitNotFound); err != nil {

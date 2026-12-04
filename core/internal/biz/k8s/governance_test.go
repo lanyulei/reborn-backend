@@ -68,9 +68,9 @@ func (f *govFakes) Options(context.Context, bool, []string) ([]*ClusterOption, e
 	return nil, nil
 }
 
-func (f *govFakes) Route(_ context.Context, id kc.Identity, _ string) (string, http.Header, error) {
+func (f *govFakes) Route(_ context.Context, id kc.Identity, _ string) (string, HeaderSigner, error) {
 	f.routed = append(f.routed, id)
-	return "http://plane:8060", http.Header{}, nil
+	return "http://plane:8060", func(string, string) (http.Header, error) { return http.Header{}, nil }, nil
 }
 func (f *govFakes) Invalidate(string) {}
 

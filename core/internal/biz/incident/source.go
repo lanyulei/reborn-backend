@@ -26,11 +26,16 @@ const (
 
 // SourceUsecase 接入源维护。
 type SourceUsecase struct {
-	d *Deps
+	d *CoreDeps
 }
 
-// NewSourceUsecase new a SourceUsecase.
-func NewSourceUsecase(d *Deps) *SourceUsecase { return &SourceUsecase{d: d} }
+// NewSourceUsecase new a SourceUsecase；必填依赖缺失时返回错误。
+func NewSourceUsecase(d *CoreDeps) (*SourceUsecase, error) {
+	if err := d.require("incident source usecase"); err != nil {
+		return nil, err
+	}
+	return &SourceUsecase{d: d}, nil
+}
 
 // SourceView 接入源及其展示信息。
 type SourceView struct {
@@ -197,16 +202,24 @@ func (uc *SourceUsecase) get(ctx context.Context, id string) (*SourceView, error
 
 // OpenUsecase 开放接口：令牌认证、来源校验、以接入源身份操作故障。
 type OpenUsecase struct {
-	d        *Deps
+	d        *CoreDeps
+	x        *IntegrationDeps
 	inc      *IncidentUsecase
 	settings *SettingsUsecase
 	limiter  *throttle.Window
 	now      func() time.Time
 }
 
-// NewOpenUsecase new an OpenUsecase.
-func NewOpenUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *OpenUsecase {
-	return &OpenUsecase{d: d, inc: inc, settings: settings, limiter: newPublicWindow(), now: time.Now}
+// NewOpenUsecase new an OpenUsecase；必填依赖缺失时返回错误。
+func NewOpenUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, settings *SettingsUsecase) (*OpenUsecase, error) {
+	const what = "incident open usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	return &OpenUsecase{d: d, x: x, inc: inc, settings: settings, limiter: newPublicWindow(), now: time.Now}, nil
 }
 
 // authenticate 校验令牌与来源 IP，返回接入源。
@@ -312,7 +325,7 @@ func (uc *OpenUsecase) Create(ctx context.Context, token, ip string, in OpenCrea
 	}
 	var cis []string
 	if names := uniq(in.CINames); len(names) > 0 {
-		cards, err := uc.d.CMDB.FindByNames(ctx, names)
+		cards, err := uc.x.CMDB.FindByNames(ctx, SystemActor, names) // 开放接口替外部系统开故障：没有当前用户
 		if err != nil {
 			return nil, err
 		}

@@ -2,14 +2,11 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
-
-	"github.com/jackc/pgx/v5"
 )
 
 var _ biz.AuditReader = (*auditRepo)(nil)
@@ -92,11 +89,8 @@ func (r *auditRepo) Get(ctx context.Context, id string) (*biz.Audit, error) {
 	dest := append(auditDest(&item), &before, &after, &patch)
 	err := r.data.Pool.QueryRow(ctx,
 		"SELECT "+auditColumns+", before_obj, after_obj, patch FROM k8s_audit WHERE id = $1 LIMIT 1", id).Scan(dest...)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrAuditNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get k8s audit: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrAuditNotFound, "get k8s audit")
 	}
 	item.BeforeObj, item.AfterObj, item.Patch = before, after, patch
 	return &item, nil

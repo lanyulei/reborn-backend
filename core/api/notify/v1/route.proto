@@ -19,6 +19,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/notify/v1;v1";
 service NotifyRouteService {
   // CreateRoute 创建路由；channel_ids 须为同 biz 未删除渠道。
   rpc CreateRoute(CreateRouteRequest) returns (CreateRouteResponse) {
+    option (system.v1.perm) = "notify.route.create_route";
     option (google.api.http) = {
       post: "/api/v1/notify/route"
       body: "*"
@@ -28,6 +29,7 @@ service NotifyRouteService {
   // UpdateRoute 更新路由：spec 整组替换规则字段，enabled 独立启停，至少传其一；
   // biz_id 不可改，channel_ids 仍须同 biz 存在。
   rpc UpdateRoute(UpdateRouteRequest) returns (UpdateRouteResponse) {
+    option (system.v1.perm) = "notify.route.update_route";
     option (google.api.http) = {
       put: "/api/v1/notify/route/{id}"
       body: "*"
@@ -36,6 +38,7 @@ service NotifyRouteService {
   }
   // DeleteRoute 删除路由（软删）；在途 dispatch 照常完成。
   rpc DeleteRoute(DeleteRouteRequest) returns (DeleteRouteResponse) {
+    option (system.v1.perm) = "notify.route.delete_route";
     option (google.api.http) = {
       delete: "/api/v1/notify/route/{id}"
     };
@@ -43,6 +46,7 @@ service NotifyRouteService {
   }
   // GetRoute 查询路由详情。
   rpc GetRoute(GetRouteRequest) returns (GetRouteResponse) {
+    option (system.v1.perm) = "notify.route.get_route";
     option (google.api.http) = {
       get: "/api/v1/notify/route/{id}"
     };
@@ -50,6 +54,7 @@ service NotifyRouteService {
   }
   // ListRoutes 分页查询路由，page_size 上限 100。
   rpc ListRoutes(ListRoutesRequest) returns (ListRoutesResponse) {
+    option (system.v1.perm) = "notify.route.list_routes";
     option (google.api.http) = {
       get: "/api/v1/notify/route"
     };
@@ -60,6 +65,7 @@ service NotifyRouteService {
   // 被哪条路由接住、发到哪些渠道、用哪个模板、会不会被静默/聚合"，供配好路由后
   // 先验证再上线。
   rpc PreviewRouting(PreviewRoutingRequest) returns (PreviewRoutingResponse) {
+    option (system.v1.perm) = "notify.route.preview_routing";
     option (google.api.http) = {
       post: "/api/v1/notify/route:preview"
       body: "*"

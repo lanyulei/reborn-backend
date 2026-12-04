@@ -16,6 +16,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1"
 service WorkflowInstanceService {
   // StartInstance 按流程标识发起一个独立的流程实例（不挂业务对象）。
   rpc StartInstance(StartInstanceRequest) returns (StartInstanceResponse) {
+    option (system.v1.perm) = "workflow.instance.start_instance";
     option (google.api.http) = {
       post: "/api/v1/workflow/instance"
       body: "*"
@@ -24,6 +25,7 @@ service WorkflowInstanceService {
   }
   // GetInstance 查询流程实例详情：实例、流程图、任务与流转历史。
   rpc GetInstance(GetInstanceRequest) returns (GetInstanceResponse) {
+    option (system.v1.perm) = "workflow.instance.get_instance";
     option (google.api.http) = {
       get: "/api/v1/workflow/instance/{id}"
     };
@@ -31,6 +33,7 @@ service WorkflowInstanceService {
   }
   // ListMyInstances 分页查询我发起的流程实例。
   rpc ListMyInstances(ListMyInstancesRequest) returns (ListInstancesResponse) {
+    option (system.v1.perm) = "workflow.instance.list_my_instances";
     option (google.api.http) = {
       get: "/api/v1/workflow/my-instance"
     };
@@ -38,6 +41,7 @@ service WorkflowInstanceService {
   }
   // ListInstances 分页查询全部流程实例（管理视图）。
   rpc ListInstances(ListInstancesRequest) returns (ListInstancesResponse) {
+    option (system.v1.perm) = "workflow.instance.list_instances";
     option (google.api.http) = {
       get: "/api/v1/workflow/instance"
     };
@@ -45,6 +49,7 @@ service WorkflowInstanceService {
   }
   // CancelInstance 发起人撤回进行中的流程。
   rpc CancelInstance(CancelInstanceRequest) returns (CancelInstanceResponse) {
+    option (system.v1.perm) = "workflow.instance.cancel_instance";
     option (google.api.http) = {
       post: "/api/v1/workflow/instance/{id}/cancel"
       body: "*"
@@ -53,6 +58,7 @@ service WorkflowInstanceService {
   }
   // TerminateInstance 管理员终止进行中的流程（必须填写原因）。
   rpc TerminateInstance(TerminateInstanceRequest) returns (TerminateInstanceResponse) {
+    option (system.v1.perm) = "workflow.instance.terminate_instance";
     option (google.api.http) = {
       post: "/api/v1/workflow/instance/{id}/terminate"
       body: "*"
@@ -61,6 +67,7 @@ service WorkflowInstanceService {
   }
   // SignalInstance 向实例投递一个外部信号：正在等待该信号的定时节点继续；可附带数据并入流程变量。
   rpc SignalInstance(SignalInstanceRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.instance.signal_instance";
     option (google.api.http) = {
       post: "/api/v1/workflow/instance/{id}/signal"
       body: "*"
@@ -69,6 +76,7 @@ service WorkflowInstanceService {
   }
   // RetryInstanceJob 重试一条进入死信的自动任务（重新调用它的 Webhook 端点）。
   rpc RetryInstanceJob(RetryInstanceJobRequest) returns (RetryInstanceJobResponse) {
+    option (system.v1.perm) = "workflow.instance.retry_instance_job";
     option (google.api.http) = {
       post: "/api/v1/workflow/instance/{id}/job/{job_id}/retry"
       body: "*"
@@ -77,6 +85,7 @@ service WorkflowInstanceService {
   }
   // SkipInstanceJob 跳过一个等待节点（死信的自动任务、未到期的定时节点），流程从它之后继续（必须填写原因）。
   rpc SkipInstanceJob(SkipInstanceJobRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.instance.skip_instance_job";
     option (google.api.http) = {
       post: "/api/v1/workflow/instance/{id}/job/{job_id}/skip"
       body: "*"
@@ -86,6 +95,7 @@ service WorkflowInstanceService {
   // HandoverTasks 把某个用户名下全部未了结的待办交接给另一个用户（离职 / 调岗）。一次至多处理
   // 100 个流程实例，响应的 more 为 true 时应再次调用。
   rpc HandoverTasks(HandoverTasksRequest) returns (HandoverTasksResponse) {
+    option (system.v1.perm) = "workflow.instance.handover_tasks";
     option (google.api.http) = {
       post: "/api/v1/workflow/handover"
       body: "*"
@@ -98,6 +108,7 @@ service WorkflowInstanceService {
 service WorkflowTaskService {
   // ListTodoTasks 分页查询我的待办。
   rpc ListTodoTasks(ListTasksRequest) returns (ListTasksResponse) {
+    option (system.v1.perm) = "workflow.task.list_todo_tasks";
     option (google.api.http) = {
       get: "/api/v1/workflow/task/todo"
     };
@@ -105,6 +116,7 @@ service WorkflowTaskService {
   }
   // ListDoneTasks 分页查询我的已办。
   rpc ListDoneTasks(ListTasksRequest) returns (ListTasksResponse) {
+    option (system.v1.perm) = "workflow.task.list_done_tasks";
     option (google.api.http) = {
       get: "/api/v1/workflow/task/done"
     };
@@ -112,6 +124,7 @@ service WorkflowTaskService {
   }
   // ListCcTasks 分页查询抄送我的。
   rpc ListCcTasks(ListTasksRequest) returns (ListTasksResponse) {
+    option (system.v1.perm) = "workflow.task.list_cc_tasks";
     option (google.api.http) = {
       get: "/api/v1/workflow/task/cc"
     };
@@ -119,6 +132,7 @@ service WorkflowTaskService {
   }
   // ApproveTask 同意。
   rpc ApproveTask(ApproveTaskRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.task.approve_task";
     option (google.api.http) = {
       post: "/api/v1/workflow/task/{id}/approve"
       body: "*"
@@ -127,6 +141,7 @@ service WorkflowTaskService {
   }
   // RejectTask 拒绝：节点配置了拒绝去向则退回该节点，否则流程以「已拒绝」结束。
   rpc RejectTask(RejectTaskRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.task.reject_task";
     option (google.api.http) = {
       post: "/api/v1/workflow/task/{id}/reject"
       body: "*"
@@ -135,6 +150,7 @@ service WorkflowTaskService {
   }
   // ReturnTask 退回到此前走过的某个节点。
   rpc ReturnTask(ReturnTaskRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.task.return_task";
     option (google.api.http) = {
       post: "/api/v1/workflow/task/{id}/return"
       body: "*"
@@ -143,6 +159,7 @@ service WorkflowTaskService {
   }
   // ListReturnTargets 查询当前任务可退回到的节点。
   rpc ListReturnTargets(ListReturnTargetsRequest) returns (ListReturnTargetsResponse) {
+    option (system.v1.perm) = "workflow.task.list_return_targets";
     option (google.api.http) = {
       get: "/api/v1/workflow/task/{id}/return-target"
     };
@@ -150,6 +167,7 @@ service WorkflowTaskService {
   }
   // TransferTask 转办给其他人。
   rpc TransferTask(TransferTaskRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.task.transfer_task";
     option (google.api.http) = {
       post: "/api/v1/workflow/task/{id}/transfer"
       body: "*"
@@ -158,6 +176,7 @@ service WorkflowTaskService {
   }
   // ReassignTask 管理员改派任务的处理人（必须填写原因）。
   rpc ReassignTask(ReassignTaskRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.task.reassign_task";
     option (google.api.http) = {
       post: "/api/v1/workflow/task/{id}/reassign"
       body: "*"
@@ -167,6 +186,7 @@ service WorkflowTaskService {
   // AddSignTask 加签：请另外几个人也来处理。before = 他们全部同意后任务回到自己手上；
   // after = 自己现在同意，他们全部同意后这份同意才生效。
   rpc AddSignTask(AddSignTaskRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.task.add_sign_task";
     option (google.api.http) = {
       post: "/api/v1/workflow/task/{id}/add-sign"
       body: "*"
@@ -175,6 +195,7 @@ service WorkflowTaskService {
   }
   // DelegateTask 委派：请另一个人先给出意见，之后任务回到自己手上由自己决定。
   rpc DelegateTask(DelegateTaskRequest) returns (TaskActionResponse) {
+    option (system.v1.perm) = "workflow.task.delegate_task";
     option (google.api.http) = {
       post: "/api/v1/workflow/task/{id}/delegate"
       body: "*"
@@ -183,6 +204,7 @@ service WorkflowTaskService {
   }
   // ListUserCandidates 可选用户（可用的系统用户，仅 ID 与显示名）；供转办 / 改派 / 设计器选人使用。
   rpc ListUserCandidates(ListWorkflowUserCandidatesRequest) returns (ListWorkflowUserCandidatesResponse) {
+    option (system.v1.perm) = "workflow.task.list_user_candidates";
     option (google.api.http) = {
       get: "/api/v1/workflow/user-candidate"
     };

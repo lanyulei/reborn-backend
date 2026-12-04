@@ -27,6 +27,7 @@ service PluginBundleService {
   // 版本 / 文件名 / 摘要 / 签名 / 插件清单不能经接口手工修改——它们只取自宿主发现的文件
   // （RegisterDiscovery）。
   rpc UpdateBundle(UpdateBundleRequest) returns (UpdateBundleResponse) {
+    option (system.v1.perm) = "plugin.bundle.update_bundle";
     option (google.api.http) = {
       put: "/api/v1/plugin/bundle/{id}"
       body: "*"
@@ -35,6 +36,7 @@ service PluginBundleService {
   }
   // SetBundleEnabled 启停插件包（不改 revision）；停用后宿主停掉进程并拒绝调用。
   rpc SetBundleEnabled(SetBundleEnabledRequest) returns (SetBundleEnabledResponse) {
+    option (system.v1.perm) = "plugin.bundle.set_bundle_enabled";
     option (google.api.http) = {
       put: "/api/v1/plugin/bundle/{id}/enabled"
       body: "*"
@@ -43,6 +45,7 @@ service PluginBundleService {
   }
   // RestartBundle 请求重启：restart_seq +1，各宿主实例据此换一个新进程；已停用的包拒绝。
   rpc RestartBundle(RestartBundleRequest) returns (RestartBundleResponse) {
+    option (system.v1.perm) = "plugin.bundle.restart_bundle";
     option (google.api.http) = {
       post: "/api/v1/plugin/bundle/{id}:restart"
       body: "*"
@@ -51,6 +54,7 @@ service PluginBundleService {
   }
   // DeleteBundle 删除插件包（连同其插件与实例状态）；插件仍被业务数据引用时拒绝。
   rpc DeleteBundle(DeleteBundleRequest) returns (DeleteBundleResponse) {
+    option (system.v1.perm) = "plugin.bundle.delete_bundle";
     option (google.api.http) = {
       delete: "/api/v1/plugin/bundle/{id}"
     };
@@ -58,6 +62,7 @@ service PluginBundleService {
   }
   // GetBundle 查询插件包详情：包 + 插件清单 + 各宿主实例上报的实际状态。
   rpc GetBundle(GetBundleRequest) returns (GetBundleResponse) {
+    option (system.v1.perm) = "plugin.bundle.get_bundle";
     option (google.api.http) = {
       get: "/api/v1/plugin/bundle/{id}"
     };
@@ -65,6 +70,7 @@ service PluginBundleService {
   }
   // ListBundles 分页查询插件包（带插件清单与在线实例汇总），page_size 上限 100。
   rpc ListBundles(ListBundlesRequest) returns (ListBundlesResponse) {
+    option (system.v1.perm) = "plugin.bundle.list_bundles";
     option (google.api.http) = {
       get: "/api/v1/plugin/bundle"
     };
@@ -74,6 +80,7 @@ service PluginBundleService {
   // 聚合最近 2 分钟内上报的结果，并标出它与登记表的关系（未登记 / 已登记 / 可升级 / 不可登记）。
   // 不分页，至多 500 条，按分组、文件名、摘要升序。
   rpc ListDiscoveries(ListDiscoveriesRequest) returns (ListDiscoveriesResponse) {
+    option (system.v1.perm) = "plugin.bundle.list_discoveries";
     option (google.api.http) = {
       get: "/api/v1/plugin/discovery"
     };
@@ -83,6 +90,7 @@ service PluginBundleService {
   // 同名插件包不存在则新建；已存在（同一分组）则升级为这份文件（版本、文件名、摘要、签名、
   // 插件清单整组替换，限额 / 备注 / 启停不动），已是这份文件则原样返回。
   rpc RegisterDiscovery(RegisterDiscoveryRequest) returns (RegisterDiscoveryResponse) {
+    option (system.v1.perm) = "plugin.bundle.register_discovery";
     option (google.api.http) = {
       post: "/api/v1/plugin/discovery:register"
       body: "*"
@@ -91,6 +99,7 @@ service PluginBundleService {
   }
   // ListHosts 查询插件宿主实例的心跳（含已下线的）；不分页，至多 500 条，按分组、实例标识升序。
   rpc ListHosts(ListHostsRequest) returns (ListHostsResponse) {
+    option (system.v1.perm) = "plugin.bundle.list_hosts";
     option (google.api.http) = {
       get: "/api/v1/plugin/host"
     };
@@ -99,6 +108,7 @@ service PluginBundleService {
   // ListAudits 分页查询插件包操作记录（登记 / 升级 / 修改 / 启停 / 重启 / 删除），
   // 按发生时间倒序；page_size 上限 100。
   rpc ListAudits(ListAuditsRequest) returns (ListAuditsResponse) {
+    option (system.v1.perm) = "plugin.bundle.list_audits";
     option (google.api.http) = {
       get: "/api/v1/plugin/audit"
     };

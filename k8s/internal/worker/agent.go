@@ -22,7 +22,7 @@ type AgentLoops struct {
 // NewAgentLoops 构造 Agent 相关循环。
 func NewAgentLoops(keeper *biz.AgentKeeper, rec loop.Recorder, logger *slog.Logger) *AgentLoops {
 	return &AgentLoops{Loops: []*loop.Loop{
-		guarded("agent-follow", agentFollowInterval, logger, rec, keeper.Follow),
-		guarded("agent-sweep", agentSweepInterval, logger, rec, keeper.Sweep),
+		loop.New("agent-follow", agentFollowInterval, logger, rec, keeper.Follow),
+		loop.New("agent-sweep", agentSweepInterval, logger, rec, keeper.Sweep),
 	}}
 }

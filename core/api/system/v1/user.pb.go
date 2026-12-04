@@ -1316,20 +1316,20 @@ const file_system_v1_user_proto_rawDesc = "" +
 	"\x14ListUserRolesRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\">\n" +
 	"\x15ListUserRolesResponse\x12%\n" +
-	"\x05items\x18\x01 \x03(\v2\x0f.system.v1.RoleR\x05items2\xed\t\n" +
-	"\vUserService\x12y\n" +
+	"\x05items\x18\x01 \x03(\v2\x0f.system.v1.RoleR\x05items2\xf7\v\n" +
+	"\vUserService\x12\x94\x01\n" +
 	"\n" +
-	"CreateUser\x12\x1c.system.v1.CreateUserRequest\x1a\x1d.system.v1.CreateUserResponse\".\xc2\xf3\x18\f创建用户\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/system/user\x12\x84\x01\n" +
+	"CreateUser\x12\x1c.system.v1.CreateUserRequest\x1a\x1d.system.v1.CreateUserResponse\"I\xc2\xf3\x18\f创建用户\xca\xf3\x18\x17system.user.create_user\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/system/user\x12\x9f\x01\n" +
 	"\n" +
-	"UpdateUser\x12\x1c.system.v1.UpdateUserRequest\x1a\x1d.system.v1.UpdateUserResponse\"9\xc2\xf3\x18\x12更新用户资料\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/system/user/{id}\x12\x9d\x01\n" +
-	"\x10UpdateUserStatus\x12\".system.v1.UpdateUserStatusRequest\x1a#.system.v1.UpdateUserStatusResponse\"@\xc2\xf3\x18\x12变更用户状态\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/system/user/{id}/status\x12\xa2\x01\n" +
-	"\x11ResetUserPassword\x12#.system.v1.ResetUserPasswordRequest\x1a$.system.v1.ResetUserPasswordResponse\"B\xc2\xf3\x18\x12重置用户密码\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/system/user/{id}/password\x12{\n" +
+	"UpdateUser\x12\x1c.system.v1.UpdateUserRequest\x1a\x1d.system.v1.UpdateUserResponse\"T\xc2\xf3\x18\x12更新用户资料\xca\xf3\x18\x17system.user.update_user\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/system/user/{id}\x12\xbf\x01\n" +
+	"\x10UpdateUserStatus\x12\".system.v1.UpdateUserStatusRequest\x1a#.system.v1.UpdateUserStatusResponse\"b\xc2\xf3\x18\x12变更用户状态\xca\xf3\x18\x1esystem.user.update_user_status\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/system/user/{id}/status\x12\xc5\x01\n" +
+	"\x11ResetUserPassword\x12#.system.v1.ResetUserPasswordRequest\x1a$.system.v1.ResetUserPasswordResponse\"e\xc2\xf3\x18\x12重置用户密码\xca\xf3\x18\x1fsystem.user.reset_user_password\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/system/user/{id}/password\x12\x96\x01\n" +
 	"\n" +
-	"DeleteUser\x12\x1c.system.v1.DeleteUserRequest\x1a\x1d.system.v1.DeleteUserResponse\"0\xc2\xf3\x18\f删除用户\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/system/user/{id}\x12x\n" +
-	"\aGetUser\x12\x19.system.v1.GetUserRequest\x1a\x1a.system.v1.GetUserResponse\"6\xc2\xf3\x18\x12查询用户详情\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/user/{id}\x12y\n" +
-	"\tListUsers\x12\x1b.system.v1.ListUsersRequest\x1a\x1c.system.v1.ListUsersResponse\"1\xc2\xf3\x18\x12查询用户列表\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/system/user\x12\x92\x01\n" +
-	"\rBindUserRoles\x12\x1f.system.v1.BindUserRolesRequest\x1a .system.v1.BindUserRolesResponse\">\xc2\xf3\x18\x12设置用户角色\x82\xd3\xe4\x93\x02\":\x01*\x1a\x1d/api/v1/system/user/{id}/role\x12\x8f\x01\n" +
-	"\rListUserRoles\x12\x1f.system.v1.ListUserRolesRequest\x1a .system.v1.ListUserRolesResponse\";\xc2\xf3\x18\x12查询用户角色\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/system/user/{id}/roleB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"DeleteUser\x12\x1c.system.v1.DeleteUserRequest\x1a\x1d.system.v1.DeleteUserResponse\"K\xc2\xf3\x18\f删除用户\xca\xf3\x18\x17system.user.delete_user\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/system/user/{id}\x12\x90\x01\n" +
+	"\aGetUser\x12\x19.system.v1.GetUserRequest\x1a\x1a.system.v1.GetUserResponse\"N\xc2\xf3\x18\x12查询用户详情\xca\xf3\x18\x14system.user.get_user\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/user/{id}\x12\x93\x01\n" +
+	"\tListUsers\x12\x1b.system.v1.ListUsersRequest\x1a\x1c.system.v1.ListUsersResponse\"K\xc2\xf3\x18\x12查询用户列表\xca\xf3\x18\x16system.user.list_users\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/system/user\x12\xb1\x01\n" +
+	"\rBindUserRoles\x12\x1f.system.v1.BindUserRolesRequest\x1a .system.v1.BindUserRolesResponse\"]\xc2\xf3\x18\x12设置用户角色\xca\xf3\x18\x1bsystem.user.bind_user_roles\x82\xd3\xe4\x93\x02\":\x01*\x1a\x1d/api/v1/system/user/{id}/role\x12\xae\x01\n" +
+	"\rListUserRoles\x12\x1f.system.v1.ListUserRolesRequest\x1a .system.v1.ListUserRolesResponse\"Z\xc2\xf3\x18\x12查询用户角色\xca\xf3\x18\x1bsystem.user.list_user_roles\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/system/user/{id}/roleB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_user_proto_rawDescOnce sync.Once

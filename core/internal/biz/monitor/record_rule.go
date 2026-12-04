@@ -54,19 +54,14 @@ type RecordRuleFilter struct {
 	LastStatus   *int32
 }
 
-// RecordRuleReader 记录规则读仓储。
-type RecordRuleReader interface {
+// RecordRuleRepo 记录规则仓储（monitor_record_rule）。写方法每个一个事务，同事务 bump monitor_cfg_version。
+type RecordRuleRepo interface {
 	// List 按更新时间倒序，带执行状态。
 	List(ctx context.Context, filter RecordRuleFilter, page, pageSize int64) ([]*RecordRule, int64, error)
 	// Get 不存在（含已删除）返回 ErrRecordRuleNotFound。
 	Get(ctx context.Context, id string) (*RecordRule, error)
 	// FindByName 同一分组、同一数据源下叫这个名字的未删除记录规则的 ID；没有返回空串。
 	FindByName(ctx context.Context, groupID, datasourceID, name string) (string, error)
-}
-
-// RecordRuleWriter 记录规则写仓储。每个方法一个事务：事务内确认分组与数据源仍然存在（与它们的删除互斥），
-// 启用的规则还要求数据源此刻配置了 Remote Write 地址（与数据源清除该地址互斥）。成功后回填 Version。
-type RecordRuleWriter interface {
 	// Create 重名返回 ErrRecordRuleNameExists。
 	Create(ctx context.Context, r *RecordRule, actor string) error
 	Update(ctx context.Context, r *RecordRule, expectVersion int32, actor string) error
@@ -83,11 +78,6 @@ type DatasourceWriteTarget struct {
 
 // Writable 数据源当前是否可写：已启用且配置了 Remote Write 地址。
 func (t DatasourceWriteTarget) Writable() bool { return t.Enabled && t.HasWriteURL }
-
-// DatasourceWriteTargets 数据源的写入状态（批量；不存在的不在结果中）。
-type DatasourceWriteTargets interface {
-	WriteTargets(ctx context.Context, ids []string) (map[string]DatasourceWriteTarget, error)
-}
 
 // RecordRuleView 记录规则及其展示信息。
 type RecordRuleView struct {
@@ -126,17 +116,14 @@ func (i RecordRuleIssue) err() error { return detail(i.base, "%s", i.Message) }
 // 删除 / 启停要求可管理；换分组要求对原分组与目标分组都可管理。范围判定全部经 ScopeUsecase。
 type RecordRuleUsecase struct {
 	scopes  *ScopeUsecase
-	reader  RecordRuleReader
-	writer  RecordRuleWriter
-	targets DatasourceWriteTargets
+	repo    RecordRuleRepo
+	targets DatasourceRepo
 	dir     Directory
 }
 
 // NewRecordRuleUsecase new a RecordRuleUsecase.
-func NewRecordRuleUsecase(scopes *ScopeUsecase, reader RecordRuleReader, writer RecordRuleWriter, targets DatasourceWriteTargets,
-	dir Directory,
-) *RecordRuleUsecase {
-	return &RecordRuleUsecase{scopes: scopes, reader: reader, writer: writer, targets: targets, dir: dir}
+func NewRecordRuleUsecase(scopes *ScopeUsecase, repo RecordRuleRepo, targets DatasourceRepo, dir Directory) *RecordRuleUsecase {
+	return &RecordRuleUsecase{scopes: scopes, repo: repo, targets: targets, dir: dir}
 }
 
 // RecordRuleListQuery 记录规则列表查询入参。
@@ -157,7 +144,7 @@ func (uc *RecordRuleUsecase) List(ctx context.Context, userID string, q RecordRu
 	if filter.Groups = scope.Filter(q.GroupID); filter.Groups.Empty() {
 		return []*RecordRuleView{}, 0, nil
 	}
-	items, total, err := uc.reader.List(ctx, filter, page, pageSize)
+	items, total, err := uc.repo.List(ctx, filter, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -182,7 +169,7 @@ func (uc *RecordRuleUsecase) load(ctx context.Context, userID, id string) (Scope
 	if err != nil {
 		return Scope{}, nil, err
 	}
-	rule, err := uc.reader.Get(ctx, id)
+	rule, err := uc.repo.Get(ctx, id)
 	return scope, rule, err
 }
 
@@ -310,7 +297,7 @@ func (uc *RecordRuleUsecase) issues(ctx context.Context, scope Scope, spec *Reco
 		out = append(out, recordIssue(ErrRecordRuleNoWriteURL, RecordFieldDatasource, "datasource %q has no remote write url", t.Name))
 	}
 	if spec.Name != "" && ok && scope.GroupExists(spec.GroupID) {
-		dup, err := uc.reader.FindByName(ctx, spec.GroupID, spec.DatasourceID, spec.Name)
+		dup, err := uc.repo.FindByName(ctx, spec.GroupID, spec.DatasourceID, spec.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -347,7 +334,7 @@ func (uc *RecordRuleUsecase) Validate(ctx context.Context, userID string, spec R
 	}
 	var old *RecordRuleSpec
 	if selfID != "" {
-		cur, err := uc.reader.Get(ctx, selfID)
+		cur, err := uc.repo.Get(ctx, selfID)
 		switch {
 		case err == nil && scope.CanRead(cur.Spec.GroupID):
 			old = &cur.Spec
@@ -376,7 +363,7 @@ func (uc *RecordRuleUsecase) Create(ctx context.Context, userID string, spec Rec
 	if err != nil {
 		return nil, err
 	}
-	if err := uc.writer.Create(ctx, &RecordRule{ID: id, Spec: spec}, userID); err != nil {
+	if err := uc.repo.Create(ctx, &RecordRule{ID: id, Spec: spec}, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
@@ -397,7 +384,7 @@ func (uc *RecordRuleUsecase) Update(ctx context.Context, userID, id string, spec
 		return nil, err
 	}
 	// 乐观锁同时守住范围判定：判定所依据的分组若被并发修改，version 必然不同。
-	if err := uc.writer.Update(ctx, &RecordRule{ID: id, Spec: spec}, version, userID); err != nil {
+	if err := uc.repo.Update(ctx, &RecordRule{ID: id, Spec: spec}, version, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
@@ -409,7 +396,7 @@ func (uc *RecordRuleUsecase) Delete(ctx context.Context, userID, id string) erro
 	if err != nil {
 		return err
 	}
-	return uc.writer.Delete(ctx, id, rule.Version, userID)
+	return uc.repo.Delete(ctx, id, rule.Version, userID)
 }
 
 // Toggle 启用或停用记录规则；已是目标状态时不写入。启用时数据源须仍然存在、已启用并配置了 Remote Write 地址。
@@ -429,14 +416,14 @@ func (uc *RecordRuleUsecase) Toggle(ctx context.Context, userID, id string, enab
 			return nil, err
 		}
 	}
-	if err := uc.writer.Update(ctx, &RecordRule{ID: id, Spec: spec}, rule.Version, userID); err != nil {
+	if err := uc.repo.Update(ctx, &RecordRule{ID: id, Spec: spec}, rule.Version, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
 }
 
 func (uc *RecordRuleUsecase) reload(ctx context.Context, scope Scope, id string) (*RecordRuleView, error) {
-	rule, err := uc.reader.Get(ctx, id)
+	rule, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}

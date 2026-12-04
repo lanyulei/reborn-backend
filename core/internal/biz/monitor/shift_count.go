@@ -25,13 +25,6 @@ type ShiftWindow struct {
 	End    time.Time
 }
 
-// ShiftAlertCounter 班次告警数读仓储。
-type ShiftAlertCounter interface {
-	// CountNotified 各窗口内通知到该用户的告警事件数（monitor_notify_log 的接收方含该用户、通知时间在窗口
-	// 内；同一事件只计一次），返回值与 windows 逐项对应。一条语句完成。
-	CountNotified(ctx context.Context, windows []ShiftWindow) ([]int32, error)
-}
-
 // ShiftCountUsecase 值班日历上的班次告警数（只读）。
 //
 // 本接口免接口授权（值班日历页的用户不一定有监控的菜单），访问控制在这里：调用方须是可用用户，并持有
@@ -42,15 +35,14 @@ type ShiftAlertCounter interface {
 // （负责方的取定）。
 type ShiftCountUsecase struct {
 	perms   Permissions
-	oncall  OncallAccess
 	dir     Directory
 	shifts  Shifts
-	counter ShiftAlertCounter
+	counter NotifyLogRepo
 }
 
 // NewShiftCountUsecase new a ShiftCountUsecase.
-func NewShiftCountUsecase(perms Permissions, oncall OncallAccess, dir Directory, shifts Shifts, counter ShiftAlertCounter) *ShiftCountUsecase {
-	return &ShiftCountUsecase{perms: perms, oncall: oncall, dir: dir, shifts: shifts, counter: counter}
+func NewShiftCountUsecase(perms Permissions, dir Directory, shifts Shifts, counter NotifyLogRepo) *ShiftCountUsecase {
+	return &ShiftCountUsecase{perms: perms, dir: dir, shifts: shifts, counter: counter}
 }
 
 // allowed 调用方是否可用用户且持有两项接口权限之一。
@@ -63,7 +55,7 @@ func (uc *ShiftCountUsecase) allowed(ctx context.Context, userID string) (bool, 
 	if err != nil || ok {
 		return ok, err
 	}
-	return uc.oncall.CanViewOncallCalendar(ctx, userID)
+	return uc.perms.CanViewOncallCalendar(ctx, userID)
 }
 
 // List 值班表在 [start, end) 内各班次的告警数：班次与范围的交集内通知到当班人的告警事件数。值班表

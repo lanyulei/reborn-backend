@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/file"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/storage"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
+	"github.com/lanyulei/reborn/backend/kit/storage"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )

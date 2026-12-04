@@ -16,8 +16,7 @@ import (
 	pluginv1 "github.com/lanyulei/reborn/backend/core/api/plugin/v1"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
-	"github.com/lanyulei/reborn/backend/kit/plugin"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -40,7 +39,7 @@ type Item struct {
 	Group    string
 	Title    string
 	// Meta 随分组而定的元数据（cmdb = 该采集器写入的资源类型编码）。
-	Meta pluginhost.ItemMeta
+	Meta contract.ItemMeta
 }
 
 // ItemInfo 一个已登记的插件连同其所属插件包的启用状态（供业务域列出可选的插件）。
@@ -61,7 +60,7 @@ type Bundle struct {
 	SHA256    string
 	Signature []byte // 空 = 未签名
 	Items     []Item // 按插件名升序
-	Limits    pluginhost.Limits
+	Limits    contract.Limits
 	Enabled   bool
 	// Revision 规格版本：规格字段每次变更 +1。
 	Revision int64
@@ -98,10 +97,10 @@ type Instance struct {
 // Failed 报告该实例是否异常：加载失败、被隔离，或规格版本落后。状态为 disabled 的实例
 // 规格版本落后不算异常：停用的插件包宿主不再加载，它已加载的版本自然停在旧值（或 0）。
 func (i *Instance) Failed() bool {
-	if i.State == pluginhost.StateFailed || i.State == plugin.StateQuarantined {
+	if i.State == contract.StateFailed || i.State == contract.StateQuarantined {
 		return true
 	}
-	return !i.InSync && i.State != plugin.StateDisabled
+	return !i.InSync && i.State != contract.StateDisabled
 }
 
 // BundleFilter 插件包列表过滤条件；空串表示不过滤。
@@ -121,7 +120,7 @@ type BundleUpdate struct {
 	Signature *[]byte
 	// Items 非 nil 时整组替换插件清单。
 	Items  *[]Item
-	Limits *pluginhost.Limits
+	Limits *contract.Limits
 	Remark *string
 }
 
@@ -266,7 +265,7 @@ func validateItems(group string, items []Item) error {
 	seen := make(map[string]struct{}, len(items))
 	for i := range items {
 		item := &items[i]
-		if !pluginhost.NamePattern.MatchString(item.Name) {
+		if !contract.NamePattern.MatchString(item.Name) {
 			return invalidf("bad plugin name %q", item.Name)
 		}
 		if _, dup := seen[item.Name]; dup {
@@ -277,9 +276,9 @@ func validateItems(group string, items []Item) error {
 			return invalidf("title of plugin %q exceeds %d chars", item.Name, maxTitleLen)
 		}
 		models := item.Meta.Models
-		if group != pluginhost.GroupCMDB {
+		if group != contract.GroupCMDB {
 			if len(models) > 0 {
-				return invalidf("plugin %q: models is only allowed in group %s", item.Name, pluginhost.GroupCMDB)
+				return invalidf("plugin %q: models is only allowed in group %s", item.Name, contract.GroupCMDB)
 			}
 			continue
 		}
@@ -288,7 +287,7 @@ func validateItems(group string, items []Item) error {
 		}
 		for _, model := range models {
 			// 资源类型编码与包名 / 插件名同一命名规则。
-			if !pluginhost.NamePattern.MatchString(model) {
+			if !contract.NamePattern.MatchString(model) {
 				return invalidf("plugin %q: bad model code %q", item.Name, model)
 			}
 		}
@@ -298,19 +297,19 @@ func validateItems(group string, items []Item) error {
 
 // validateBundle 校验插件包整体（创建与更新后的结果共用）。SHA256 须已转小写。
 func validateBundle(b *Bundle) error {
-	if !pluginhost.ValidGroup(b.Group) {
+	if !contract.ValidGroup(b.Group) {
 		return invalidf("unknown group %q", b.Group)
 	}
-	if !pluginhost.NamePattern.MatchString(b.Name) {
+	if !contract.NamePattern.MatchString(b.Name) {
 		return invalidf("bad bundle name %q", b.Name)
 	}
 	if n := utf8.RuneCountInString(b.Version); n == 0 || n > maxVersionLen {
 		return invalidf("version must be 1-%d chars", maxVersionLen)
 	}
-	if !pluginhost.FileNamePattern.MatchString(b.FileName) {
+	if !contract.FileNamePattern.MatchString(b.FileName) {
 		return invalidf("bad file_name %q", b.FileName)
 	}
-	if !pluginhost.SHA256Pattern.MatchString(b.SHA256) {
+	if !contract.SHA256Pattern.MatchString(b.SHA256) {
 		return invalidf("sha256 must be 64 hex chars")
 	}
 	if n := len(b.Signature); n != 0 && n != ed25519.SignatureSize {
@@ -554,7 +553,7 @@ func (uc *BundleUsecase) Get(ctx context.Context, id string) (*Bundle, []*Instan
 
 // List 分页查询插件包；分组过滤须是已知分组，分页参数先规整再委托仓储。
 func (uc *BundleUsecase) List(ctx context.Context, filter BundleFilter, page, pageSize int64) ([]*Bundle, int64, error) {
-	if filter.Group != "" && !pluginhost.ValidGroup(filter.Group) {
+	if filter.Group != "" && !contract.ValidGroup(filter.Group) {
 		return nil, 0, invalidf("unknown group %q", filter.Group)
 	}
 	page, pageSize = paging.Normalize(page, pageSize)
@@ -569,7 +568,7 @@ func (uc *BundleUsecase) FindItem(ctx context.Context, group, name string) (*Ite
 // ListItems 列出某分组下已登记的全部插件及其所属插件包的启用状态（按插件名升序）；
 // 分组须是已知分组。
 func (uc *BundleUsecase) ListItems(ctx context.Context, group string) ([]*ItemInfo, error) {
-	if !pluginhost.ValidGroup(group) {
+	if !contract.ValidGroup(group) {
 		return nil, invalidf("unknown group %q", group)
 	}
 	return uc.repo.ListItems(ctx, group)

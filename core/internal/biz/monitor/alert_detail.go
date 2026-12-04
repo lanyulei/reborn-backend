@@ -77,33 +77,31 @@ type AlertExtras struct {
 // 完成：这里只按「完整视图 / 收件人视图」决定给多少，CMDB 与工单的内容一律按调用方自己的权限读取。
 type AlertDetailUsecase struct {
 	events   AlertEventRepo
-	links    AlertTicketLinks
-	stats    AlertCIStats
-	cis      CIIndexReader
-	cmdb     CMDBViewer
-	tickets  TicketDesk
+	ops      AlertOpsRepo
+	cis      CIIndexRepo
+	cmdb     CMDB
+	tickets  Tickets
 	dir      Directory
-	mutes    MuteReader
-	inhibits InhibitNames
+	mutes    MuteRepo
+	inhibits InhibitRepo
 }
 
 // AlertDetailDeps 告警详情用例的依赖。
 type AlertDetailDeps struct {
 	Events   AlertEventRepo
-	Links    AlertTicketLinks
-	Stats    AlertCIStats
-	Cis      CIIndexReader
-	Cmdb     CMDBViewer
-	Tickets  TicketDesk
+	Ops      AlertOpsRepo
+	Cis      CIIndexRepo
+	Cmdb     CMDB
+	Tickets  Tickets
 	Dir      Directory
-	Mutes    MuteReader
-	Inhibits InhibitNames
+	Mutes    MuteRepo
+	Inhibits InhibitRepo
 }
 
 // NewAlertDetailUsecase new an AlertDetailUsecase.
 func NewAlertDetailUsecase(d AlertDetailDeps) *AlertDetailUsecase {
 	return &AlertDetailUsecase{
-		events: d.Events, links: d.Links, stats: d.Stats, cis: d.Cis, cmdb: d.Cmdb, tickets: d.Tickets, dir: d.Dir, mutes: d.Mutes, inhibits: d.Inhibits,
+		events: d.Events, ops: d.Ops, cis: d.Cis, cmdb: d.Cmdb, tickets: d.Tickets, dir: d.Dir, mutes: d.Mutes, inhibits: d.Inhibits,
 	}
 }
 
@@ -249,7 +247,7 @@ func (uc *AlertDetailUsecase) fillCI(ctx context.Context, userID string, scope S
 	counts := map[string]int32{}
 	if !groups.Empty() {
 		// 活跃告警数只统计调用方监控数据范围内的事件。
-		if counts, err = uc.stats.FiringByCI(ctx, ids, groups); err != nil {
+		if counts, err = uc.ops.FiringByCI(ctx, ids, groups); err != nil {
 			return err
 		}
 	}
@@ -266,7 +264,7 @@ func (uc *AlertDetailUsecase) fillCI(ctx context.Context, userID string, scope S
 
 // ticket 工单卡片：编号与是否自动建单取自事件时间线；标题与状态只有调用方能查看该工单时才给。
 func (uc *AlertDetailUsecase) ticket(ctx context.Context, userID string, a *Alert) (*AlertTicketView, error) {
-	links, err := uc.links.TicketLinks(ctx, []string{a.ID})
+	links, err := uc.ops.TicketLinks(ctx, []string{a.ID})
 	if err != nil {
 		return nil, err
 	}

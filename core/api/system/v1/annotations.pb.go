@@ -31,6 +31,78 @@ var file_system_v1_annotations_proto_extTypes = []protoimpl.ExtensionInfo{
 		Tag:           "bytes,51000,opt,name=title",
 		Filename:      "system/v1/annotations.proto",
 	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*string)(nil),
+		Field:         51001,
+		Name:          "system.v1.perm",
+		Tag:           "bytes,51001,opt,name=perm",
+		Filename:      "system/v1/annotations.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51007,
+		Name:          "system.v1.anonymous",
+		Tag:           "varint,51007,opt,name=anonymous",
+		Filename:      "system/v1/annotations.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51008,
+		Name:          "system.v1.self_service",
+		Tag:           "varint,51008,opt,name=self_service",
+		Filename:      "system/v1/annotations.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*int64)(nil),
+		Field:         51009,
+		Name:          "system.v1.body_limit_bytes",
+		Tag:           "varint,51009,opt,name=body_limit_bytes",
+		Filename:      "system/v1/annotations.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51002,
+		Name:          "system.v1.no_tool",
+		Tag:           "varint,51002,opt,name=no_tool",
+		Filename:      "system/v1/annotations.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51003,
+		Name:          "system.v1.secret_response",
+		Tag:           "varint,51003,opt,name=secret_response",
+		Filename:      "system/v1/annotations.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51004,
+		Name:          "system.v1.tool_allowed",
+		Tag:           "varint,51004,opt,name=tool_allowed",
+		Filename:      "system/v1/annotations.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51005,
+		Name:          "system.v1.read_only",
+		Tag:           "varint,51005,opt,name=read_only",
+		Filename:      "system/v1/annotations.proto",
+	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51006,
+		Name:          "system.v1.resident",
+		Tag:           "varint,51006,opt,name=resident",
+		Filename:      "system/v1/annotations.proto",
+	},
 }
 
 // Extension fields to descriptorpb.MethodOptions.
@@ -39,6 +111,51 @@ var (
 	//
 	// optional string title = 51000;
 	E_Title = &file_system_v1_annotations_proto_extTypes[0]
+	// perm 接口权限的稳定标识：授权存储（system_permission.operation）、登录档案里的权限并集、授权判定与
+	// 助手工具目录都只认它。与 rpc 名字解耦：rpc 改名不影响已授权数据；改 perm 等于新建一个权限（要配迁移）。
+	// 形如 <域>.<服务>.<动作>（snake_case），全局唯一，启动期与测试都会核对。免鉴权 / 自助接口也要有值
+	//（用于字典表与审计），只是不可授权。
+	//
+	// optional string perm = 51001;
+	E_Perm = &file_system_v1_annotations_proto_extTypes[1]
+	// anonymous 免登录（不要求 Authorization）：登录、刷新、登录页静态资源、凭令牌自带凭据的开放接口与公开页。
+	// 这类接口自然也免接口授权，且不进入可授权操作的枚举。
+	//
+	// optional bool anonymous = 51007;
+	E_Anonymous = &file_system_v1_annotations_proto_extTypes[2]
+	// self_service 需登录但免接口授权的自助接口（登出、本人档案 / 头像 / 密码、通用附件、通知收件人要能打开的
+	// 详情等）：访问控制在用例层。不进入可授权操作的枚举。
+	//
+	// optional bool self_service = 51008;
+	E_SelfService = &file_system_v1_annotations_proto_extTypes[3]
+	// body_limit_bytes 请求体上限：0 = 通用上限（8 MiB）；>0 = 该接口专用上限；-1 = 不在 core 限制（请求体不缓冲地
+	// 流向数据面，由数据面按自己的上限截断，如向容器上传文件）。传输层按 HTTP 路由模板匹配。
+	//
+	// optional int64 body_limit_bytes = 51009;
+	E_BodyLimitBytes = &file_system_v1_annotations_proto_extTypes[4]
+	// no_tool 不作为助手的对话工具：助手自身接口（递归无意义）、二进制 HttpBody、要先上传文件、直接改动目标主机
+	// 这类必须由人在界面上操作的入口。原因写在 rpc 的注释里。
+	//
+	// optional bool no_tool = 51002;
+	E_NoTool = &file_system_v1_annotations_proto_extTypes[5]
+	// secret_response 响应里带明文凭据（接入令牌 / 签名密钥 / kubeconfig）：永不进入工具目录，前端以外的任何
+	// 转发（含 AI 数据面）都不该拿到它。service/aiplane 的守护测试会按响应字段名核对标注是否齐全。
+	//
+	// optional bool secret_response = 51003;
+	E_SecretResponse = &file_system_v1_annotations_proto_extTypes[6]
+	// tool_allowed 对缺省不开放给助手的域（容器平台：助手只诊断、不动手）逐个放行；其它域不需要。
+	//
+	// optional bool tool_allowed = 51004;
+	E_ToolAllowed = &file_system_v1_annotations_proto_extTypes[7]
+	// read_only 用 POST 承载但不写任何数据（预览 / 预检 / 查询时序库）：按读工具处理，执行前不需要用户确认。
+	// 只标确认过无副作用的接口；没标的非 GET 一律按写处理。
+	//
+	// optional bool read_only = 51005;
+	E_ReadOnly = &file_system_v1_annotations_proto_extTypes[8]
+	// resident 常驻工具：工具按模块懒加载时也始终下发（跨模块的通用能力，如知识库检索）。
+	//
+	// optional bool resident = 51006;
+	E_Resident = &file_system_v1_annotations_proto_extTypes[9]
 )
 
 var File_system_v1_annotations_proto protoreflect.FileDescriptor
@@ -46,19 +163,37 @@ var File_system_v1_annotations_proto protoreflect.FileDescriptor
 const file_system_v1_annotations_proto_rawDesc = "" +
 	"\n" +
 	"\x1bsystem/v1/annotations.proto\x12\tsystem.v1\x1a google/protobuf/descriptor.proto\x1a.protoc-gen-openapiv2/options/annotations.proto:6\n" +
-	"\x05title\x12\x1e.google.protobuf.MethodOptions\x18\xb8\x8e\x03 \x01(\tR\x05titleB\xe4\x01\x92A\xa6\x01\x12\xa3\x01\n" +
+	"\x05title\x12\x1e.google.protobuf.MethodOptions\x18\xb8\x8e\x03 \x01(\tR\x05title:4\n" +
+	"\x04perm\x12\x1e.google.protobuf.MethodOptions\x18\xb9\x8e\x03 \x01(\tR\x04perm:>\n" +
+	"\tanonymous\x12\x1e.google.protobuf.MethodOptions\x18\xbf\x8e\x03 \x01(\bR\tanonymous:C\n" +
+	"\fself_service\x12\x1e.google.protobuf.MethodOptions\x18\xc0\x8e\x03 \x01(\bR\vselfService:J\n" +
+	"\x10body_limit_bytes\x12\x1e.google.protobuf.MethodOptions\x18\xc1\x8e\x03 \x01(\x03R\x0ebodyLimitBytes:9\n" +
+	"\ano_tool\x12\x1e.google.protobuf.MethodOptions\x18\xba\x8e\x03 \x01(\bR\x06noTool:I\n" +
+	"\x0fsecret_response\x12\x1e.google.protobuf.MethodOptions\x18\xbb\x8e\x03 \x01(\bR\x0esecretResponse:C\n" +
+	"\ftool_allowed\x12\x1e.google.protobuf.MethodOptions\x18\xbc\x8e\x03 \x01(\bR\vtoolAllowed:=\n" +
+	"\tread_only\x12\x1e.google.protobuf.MethodOptions\x18\xbd\x8e\x03 \x01(\bR\breadOnly:<\n" +
+	"\bresident\x12\x1e.google.protobuf.MethodOptions\x18\xbe\x8e\x03 \x01(\bR\bresidentB\xe4\x01\x92A\xa6\x01\x12\xa3\x01\n" +
 	"\x10monitor core API\x12\x8a\x01system 域用户/角色管理 + 认证接口。由 proto + google.api.http 注解自动生成，proto 为唯一事实来源，勿手改。2\x02v1Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var file_system_v1_annotations_proto_goTypes = []any{
 	(*descriptorpb.MethodOptions)(nil), // 0: google.protobuf.MethodOptions
 }
 var file_system_v1_annotations_proto_depIdxs = []int32{
-	0, // 0: system.v1.title:extendee -> google.protobuf.MethodOptions
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	0, // [0:1] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0,  // 0: system.v1.title:extendee -> google.protobuf.MethodOptions
+	0,  // 1: system.v1.perm:extendee -> google.protobuf.MethodOptions
+	0,  // 2: system.v1.anonymous:extendee -> google.protobuf.MethodOptions
+	0,  // 3: system.v1.self_service:extendee -> google.protobuf.MethodOptions
+	0,  // 4: system.v1.body_limit_bytes:extendee -> google.protobuf.MethodOptions
+	0,  // 5: system.v1.no_tool:extendee -> google.protobuf.MethodOptions
+	0,  // 6: system.v1.secret_response:extendee -> google.protobuf.MethodOptions
+	0,  // 7: system.v1.tool_allowed:extendee -> google.protobuf.MethodOptions
+	0,  // 8: system.v1.read_only:extendee -> google.protobuf.MethodOptions
+	0,  // 9: system.v1.resident:extendee -> google.protobuf.MethodOptions
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	0,  // [0:10] is the sub-list for extension extendee
+	0,  // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_system_v1_annotations_proto_init() }
@@ -73,7 +208,7 @@ func file_system_v1_annotations_proto_init() {
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_system_v1_annotations_proto_rawDesc), len(file_system_v1_annotations_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   0,
-			NumExtensions: 1,
+			NumExtensions: 10,
 			NumServices:   0,
 		},
 		GoTypes:           file_system_v1_annotations_proto_goTypes,

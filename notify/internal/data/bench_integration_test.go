@@ -132,7 +132,7 @@ func runVariants(b *testing.B, trips *tripCounter, reset func(tb testing.TB, ctx
 // upsertAggGroupsLegacy HEAD:notify/internal/data/agg.go 的 upsertAggGroups：循环内逐键
 // tx.QueryRow，一键一次往返。SQL 与当前实现一字未动。
 func upsertAggGroupsLegacy(ctx context.Context, tx pgx.Tx, incs []biz.AggIncrement) (map[string]biz.AggVerdict, error) {
-	const q = `INSERT INTO notify_agg_group
+	q := `INSERT INTO notify_agg_group
 		(group_key, biz_id, event_type, route_id, first_event_id, first_event_time, count, samples, window_until, suppressed_until, status, create_time, update_time)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, now() + make_interval(secs => $9), NULL, 1, now(), now())
 		ON CONFLICT (group_key) DO UPDATE SET

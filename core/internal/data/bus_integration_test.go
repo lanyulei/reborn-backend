@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )

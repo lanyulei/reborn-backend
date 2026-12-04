@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 )
 

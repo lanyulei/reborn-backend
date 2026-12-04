@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
 
@@ -20,9 +21,9 @@ func (d *Data) Backlog(ctx context.Context) (biz.Backlog, error) {
 	var oldestPending, oldestDue *time.Time
 	if err := d.Pool.QueryRow(ctx,
 		"SELECT (SELECT count(*) FROM (SELECT 1 FROM notify_event WHERE publish_state = 0 LIMIT $1) p),"+
-			" (SELECT count(*) FROM (SELECT 1 FROM notify_dispatch WHERE status IN (1, 4) AND next_retry_time <= now() LIMIT $1) q),"+
+			" (SELECT count(*) FROM (SELECT 1 FROM notify_dispatch WHERE status IN ("+notifycontract.SQLDispatchClaimable+") AND next_retry_time <= now() LIMIT $1) q),"+
 			" (SELECT min(next_publish_time) FROM notify_event WHERE publish_state = 0),"+
-			" (SELECT min(next_retry_time) FROM notify_dispatch WHERE status IN (1, 4) AND next_retry_time <= now())",
+			" (SELECT min(next_retry_time) FROM notify_dispatch WHERE status IN ("+notifycontract.SQLDispatchClaimable+") AND next_retry_time <= now())",
 		biz.BacklogCap).Scan(&b.PendingEvents, &b.DueDispatches, &oldestPending, &oldestDue); err != nil {
 		return b, fmt.Errorf("query backlog: %w", err)
 	}

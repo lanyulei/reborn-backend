@@ -18,6 +18,7 @@ import (
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/plugin"
+	phost "github.com/lanyulei/reborn/backend/kit/plugin/host"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 )
 
@@ -97,7 +98,7 @@ func (r *registry) Desired(context.Context, string) ([]pluginhost.Bundle, error)
 	return r.bundles, nil
 }
 
-func (r *registry) Report(_ context.Context, _, _ string, _ plugin.Isolation, states []pluginhost.InstanceState) error {
+func (r *registry) Report(_ context.Context, _, _ string, _ phost.Isolation, states []pluginhost.InstanceState) error {
 	r.states = states
 	return nil
 }
@@ -136,7 +137,7 @@ func newE2E(t *testing.T) (*Provider, *registry) {
 	_ = bin.Close()
 
 	log := slog.New(slog.DiscardHandler)
-	m, err := plugin.NewManager(plugin.Options{Dir: filepath.Join(root, "work"), Logger: log})
+	m, err := phost.NewManager(phost.Options{Dir: filepath.Join(root, "work"), Logger: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +182,7 @@ func TestE2EDiscoverThroughRealPluginProcess(t *testing.T) {
 	if _, err := p.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(reg.states) != 1 || reg.states[0].State != plugin.StateRunning || reg.states[0].Revision != 1 || reg.states[0].PID == 0 {
+	if len(reg.states) != 1 || reg.states[0].State != phost.StateRunning || reg.states[0].Revision != 1 || reg.states[0].PID == 0 {
 		t.Fatalf("reported states = %+v", reg.states)
 	}
 

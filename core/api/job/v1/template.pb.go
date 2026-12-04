@@ -1598,15 +1598,16 @@ const file_job_v1_template_proto_rawDesc = "" +
 	"outOfScope\x12)\n" +
 	"\x10approval_reasons\x18\x04 \x03(\tR\x0fapprovalReasons\x12%\n" +
 	"\x0eapproval_ready\x18\x05 \x01(\bR\rapprovalReady\x12\x1b\n" +
-	"\tmax_hosts\x18\x06 \x01(\x05R\bmaxHosts2\xb4\b\n" +
-	"\x12JobTemplateService\x12\x89\x01\n" +
-	"\x10ListJobTemplates\x12\x1f.job.v1.ListJobTemplatesRequest\x1a .job.v1.ListJobTemplatesResponse\"2\xc2\xf3\x18\x12查询作业模板\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/job/template\x12\x8e\x01\n" +
-	"\x0eGetJobTemplate\x12\x1d.job.v1.GetJobTemplateRequest\x1a\x1e.job.v1.GetJobTemplateResponse\"=\xc2\xf3\x18\x18查询作业模板详情\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/job/template/{id}\x12\x8f\x01\n" +
-	"\x11CreateJobTemplate\x12 .job.v1.CreateJobTemplateRequest\x1a!.job.v1.CreateJobTemplateResponse\"5\xc2\xf3\x18\x12新建作业模板\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/job/template\x12\x94\x01\n" +
-	"\x11UpdateJobTemplate\x12 .job.v1.UpdateJobTemplateRequest\x1a!.job.v1.UpdateJobTemplateResponse\":\xc2\xf3\x18\x12编辑作业模板\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/job/template/{id}\x12\x91\x01\n" +
-	"\x11DeleteJobTemplate\x12 .job.v1.DeleteJobTemplateRequest\x1a!.job.v1.DeleteJobTemplateResponse\"7\xc2\xf3\x18\x12删除作业模板\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/job/template/{id}\x12\x92\x01\n" +
-	"\x10PreviewJobTarget\x12\x1f.job.v1.PreviewJobTargetRequest\x1a .job.v1.PreviewJobTargetResponse\";\xc2\xf3\x18\x12预览目标主机\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/job/target:preview\x12\xae\x01\n" +
-	"\x14ListJobTemplateHosts\x12#.job.v1.ListJobTemplateHostsRequest\x1a$.job.v1.ListJobTemplateHostsResponse\"K\xc2\xf3\x18!查询作业模板的目标主机\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/job/template/{id}/hostB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"\tmax_hosts\x18\x06 \x01(\x05R\bmaxHosts2\xb3\n" +
+	"\n" +
+	"\x12JobTemplateService\x12\xac\x01\n" +
+	"\x10ListJobTemplates\x12\x1f.job.v1.ListJobTemplatesRequest\x1a .job.v1.ListJobTemplatesResponse\"U\xc2\xf3\x18\x12查询作业模板\xca\xf3\x18\x1fjob.template.list_job_templates\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/job/template\x12\xaf\x01\n" +
+	"\x0eGetJobTemplate\x12\x1d.job.v1.GetJobTemplateRequest\x1a\x1e.job.v1.GetJobTemplateResponse\"^\xc2\xf3\x18\x18查询作业模板详情\xca\xf3\x18\x1djob.template.get_job_template\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/job/template/{id}\x12\xb3\x01\n" +
+	"\x11CreateJobTemplate\x12 .job.v1.CreateJobTemplateRequest\x1a!.job.v1.CreateJobTemplateResponse\"Y\xc2\xf3\x18\x12新建作业模板\xca\xf3\x18 job.template.create_job_template\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/job/template\x12\xb8\x01\n" +
+	"\x11UpdateJobTemplate\x12 .job.v1.UpdateJobTemplateRequest\x1a!.job.v1.UpdateJobTemplateResponse\"^\xc2\xf3\x18\x12编辑作业模板\xca\xf3\x18 job.template.update_job_template\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/job/template/{id}\x12\xb5\x01\n" +
+	"\x11DeleteJobTemplate\x12 .job.v1.DeleteJobTemplateRequest\x1a!.job.v1.DeleteJobTemplateResponse\"[\xc2\xf3\x18\x12删除作业模板\xca\xf3\x18 job.template.delete_job_template\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/job/template/{id}\x12\xb9\x01\n" +
+	"\x10PreviewJobTarget\x12\x1f.job.v1.PreviewJobTargetRequest\x1a .job.v1.PreviewJobTargetResponse\"b\xc2\xf3\x18\x12预览目标主机\xca\xf3\x18\x1fjob.template.preview_job_target\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/job/target:preview\x12\xd6\x01\n" +
+	"\x14ListJobTemplateHosts\x12#.job.v1.ListJobTemplateHostsRequest\x1a$.job.v1.ListJobTemplateHostsResponse\"s\xc2\xf3\x18!查询作业模板的目标主机\xca\xf3\x18$job.template.list_job_template_hosts\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/job/template/{id}/hostB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_template_proto_rawDescOnce sync.Once

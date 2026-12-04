@@ -180,16 +180,14 @@ type SimulateDeps struct {
 	Scopes      *ScopeUsecase
 	Rules       *RuleUsecase
 	Sources     *DatasourceUsecase
-	Mutes       MuteReader
-	Alerts      AlertReader
-	Inhibits    InhibitReader
-	CIs         CIIndexReader
-	Cfg         CfgVersionReader
-	Calendar    CalendarReader
-	Escalations EscalationReader
-	Subs        SubscriptionReader
+	Mutes       MuteRepo
+	Alerts      AlertRepo
+	Inhibits    InhibitRepo
+	CIs         CIIndexRepo
+	Calendar    CalendarRepo
+	Escalations EscalationRepo
+	Subs        SubscriptionRepo
 	Dir         Directory
-	Leaders     DeptLeaders
 	Duty        Duty
 	Roster      DutyRoster
 	Groups      OncallGroups
@@ -222,7 +220,7 @@ func NewSimulateUsecase(d SimulateDeps, logger *slog.Logger, c *conf.Monitor) (*
 		return nil, err
 	}
 	return &SimulateUsecase{
-		d: d, resolver: NewRecipientResolver(d.Dir, d.Leaders, d.Duty, d.Roster, d.Groups),
+		d: d, resolver: NewRecipientResolver(d.Dir, d.Duty, d.Roster, d.Groups),
 		matcher: NewSubscriptionMatcher(d.Subs, d.Scopes, logger), siteURL: siteURL, now: time.Now,
 	}, nil
 }
@@ -246,7 +244,7 @@ func (uc *SimulateUsecase) Simulate(ctx context.Context, userID string, in Simul
 	var old *RuleSpec
 	ruleID := unsavedRuleID
 	if in.RuleID != "" {
-		saved, err := rules.reader.Get(ctx, in.RuleID)
+		saved, err := rules.rules.Get(ctx, in.RuleID)
 		switch {
 		case kerrors.Is(err, ErrRuleNotFound):
 		case err != nil:
@@ -269,7 +267,7 @@ func (uc *SimulateUsecase) Simulate(ctx context.Context, userID string, in Simul
 	if spec.DatasourceScope == mc.DatasourceScopeSpecified && !slices.Contains(spec.DatasourceIDs, in.DatasourceID) {
 		return nil, simulateInvalid("the datasource is not one of the rule's datasources")
 	}
-	ds, err := uc.d.Sources.reader.Get(ctx, in.DatasourceID)
+	ds, err := uc.d.Sources.repo.Get(ctx, in.DatasourceID)
 	if kerrors.Is(err, ErrDatasourceNotFound) {
 		return nil, simulateInvalid("the datasource does not exist")
 	}
@@ -424,7 +422,7 @@ func (s *simulation) effective(ctx context.Context) error {
 // ciIndexFor 取资源索引：按 monitor_cfg_version 的版本号缓存，版本不变不重读。从未同步过返回 nil
 // （与引擎「索引尚未加载」同一语义）。
 func (uc *SimulateUsecase) ciIndexFor(ctx context.Context) (*monitorpipeline.CIIndex, error) {
-	version, err := uc.d.Cfg.CfgVersion(ctx, mc.CfgCIIndex)
+	version, err := uc.d.CIs.CfgVersion(ctx, mc.CfgCIIndex)
 	if err != nil {
 		return nil, err
 	}

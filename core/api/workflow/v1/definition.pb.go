@@ -1729,18 +1729,18 @@ const file_workflow_v1_definition_proto_rawDesc = "" +
 	"\ablocked\x18\a \x01(\bR\ablocked\"f\n" +
 	"\x1aSimulateDefinitionResponse\x120\n" +
 	"\x05steps\x18\x01 \x03(\v2\x1a.workflow.v1.SimulatedStepR\x05steps\x12\x16\n" +
-	"\x06status\x18\x02 \x01(\x05R\x06status2\xe1\r\n" +
-	"\x19WorkflowDefinitionService\x12\x9d\x01\n" +
-	"\x10CreateDefinition\x12$.workflow.v1.CreateDefinitionRequest\x1a%.workflow.v1.CreateDefinitionResponse\"<\xc2\xf3\x18\x12创建流程定义\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/workflow/definition\x12\xa2\x01\n" +
-	"\x10UpdateDefinition\x12$.workflow.v1.UpdateDefinitionRequest\x1a%.workflow.v1.UpdateDefinitionResponse\"A\xc2\xf3\x18\x12更新流程定义\x82\xd3\xe4\x93\x02%:\x01*\x1a /api/v1/workflow/definition/{id}\x12\xb1\x01\n" +
-	"\x13SaveDefinitionDraft\x12'.workflow.v1.SaveDefinitionDraftRequest\x1a(.workflow.v1.SaveDefinitionDraftResponse\"G\xc2\xf3\x18\x12保存流程草稿\x82\xd3\xe4\x93\x02+:\x01*\x1a&/api/v1/workflow/definition/{id}/draft\x12\xad\x01\n" +
-	"\x11PublishDefinition\x12%.workflow.v1.PublishDefinitionRequest\x1a&.workflow.v1.PublishDefinitionResponse\"I\xc2\xf3\x18\x12发布流程定义\x82\xd3\xe4\x93\x02-:\x01*\"(/api/v1/workflow/definition/{id}/publish\x12\x9f\x01\n" +
-	"\x10DeleteDefinition\x12$.workflow.v1.DeleteDefinitionRequest\x1a%.workflow.v1.DeleteDefinitionResponse\">\xc2\xf3\x18\x12删除流程定义\x82\xd3\xe4\x93\x02\"* /api/v1/workflow/definition/{id}\x12\x9c\x01\n" +
-	"\rGetDefinition\x12!.workflow.v1.GetDefinitionRequest\x1a\".workflow.v1.GetDefinitionResponse\"D\xc2\xf3\x18\x18查询流程定义详情\x82\xd3\xe4\x93\x02\"\x12 /api/v1/workflow/definition/{id}\x12\x9d\x01\n" +
-	"\x0fListDefinitions\x12#.workflow.v1.ListDefinitionsRequest\x1a$.workflow.v1.ListDefinitionsResponse\"?\xc2\xf3\x18\x18查询流程定义列表\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/workflow/definition\x12\xbf\x01\n" +
-	"\x16ListDefinitionVersions\x12*.workflow.v1.ListDefinitionVersionsRequest\x1a+.workflow.v1.ListDefinitionVersionsResponse\"L\xc2\xf3\x18\x18查询流程版本列表\x82\xd3\xe4\x93\x02*\x12(/api/v1/workflow/definition/{id}/version\x12\xb1\x01\n" +
-	"\x12SimulateDefinition\x12&.workflow.v1.SimulateDefinitionRequest\x1a'.workflow.v1.SimulateDefinitionResponse\"J\xc2\xf3\x18\x12模拟运行流程\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/workflow/definition/{id}/simulate\x12\xc3\x01\n" +
-	"\x14GetDefinitionVersion\x12(.workflow.v1.GetDefinitionVersionRequest\x1a).workflow.v1.GetDefinitionVersionResponse\"V\xc2\xf3\x18\x18查询流程版本详情\x82\xd3\xe4\x93\x024\x122/api/v1/workflow/definition/{id}/version/{version}B<Z:github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1b\x06proto3"
+	"\x06status\x18\x02 \x01(\x05R\x06status2\x8f\x11\n" +
+	"\x19WorkflowDefinitionService\x12\xc6\x01\n" +
+	"\x10CreateDefinition\x12$.workflow.v1.CreateDefinitionRequest\x1a%.workflow.v1.CreateDefinitionResponse\"e\xc2\xf3\x18\x12创建流程定义\xca\xf3\x18%workflow.definition.create_definition\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/workflow/definition\x12\xcb\x01\n" +
+	"\x10UpdateDefinition\x12$.workflow.v1.UpdateDefinitionRequest\x1a%.workflow.v1.UpdateDefinitionResponse\"j\xc2\xf3\x18\x12更新流程定义\xca\xf3\x18%workflow.definition.update_definition\x82\xd3\xe4\x93\x02%:\x01*\x1a /api/v1/workflow/definition/{id}\x12\xde\x01\n" +
+	"\x13SaveDefinitionDraft\x12'.workflow.v1.SaveDefinitionDraftRequest\x1a(.workflow.v1.SaveDefinitionDraftResponse\"t\xc2\xf3\x18\x12保存流程草稿\xca\xf3\x18)workflow.definition.save_definition_draft\x82\xd3\xe4\x93\x02+:\x01*\x1a&/api/v1/workflow/definition/{id}/draft\x12\xd7\x01\n" +
+	"\x11PublishDefinition\x12%.workflow.v1.PublishDefinitionRequest\x1a&.workflow.v1.PublishDefinitionResponse\"s\xc2\xf3\x18\x12发布流程定义\xca\xf3\x18&workflow.definition.publish_definition\x82\xd3\xe4\x93\x02-:\x01*\"(/api/v1/workflow/definition/{id}/publish\x12\xc8\x01\n" +
+	"\x10DeleteDefinition\x12$.workflow.v1.DeleteDefinitionRequest\x1a%.workflow.v1.DeleteDefinitionResponse\"g\xc2\xf3\x18\x12删除流程定义\xca\xf3\x18%workflow.definition.delete_definition\x82\xd3\xe4\x93\x02\"* /api/v1/workflow/definition/{id}\x12\xc2\x01\n" +
+	"\rGetDefinition\x12!.workflow.v1.GetDefinitionRequest\x1a\".workflow.v1.GetDefinitionResponse\"j\xc2\xf3\x18\x18查询流程定义详情\xca\xf3\x18\"workflow.definition.get_definition\x82\xd3\xe4\x93\x02\"\x12 /api/v1/workflow/definition/{id}\x12\xc5\x01\n" +
+	"\x0fListDefinitions\x12#.workflow.v1.ListDefinitionsRequest\x1a$.workflow.v1.ListDefinitionsResponse\"g\xc2\xf3\x18\x18查询流程定义列表\xca\xf3\x18$workflow.definition.list_definitions\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/workflow/definition\x12\xef\x01\n" +
+	"\x16ListDefinitionVersions\x12*.workflow.v1.ListDefinitionVersionsRequest\x1a+.workflow.v1.ListDefinitionVersionsResponse\"|\xc2\xf3\x18\x18查询流程版本列表\xca\xf3\x18,workflow.definition.list_definition_versions\x82\xd3\xe4\x93\x02*\x12(/api/v1/workflow/definition/{id}/version\x12\xe0\x01\n" +
+	"\x12SimulateDefinition\x12&.workflow.v1.SimulateDefinitionRequest\x1a'.workflow.v1.SimulateDefinitionResponse\"y\xc2\xf3\x18\x12模拟运行流程\xca\xf3\x18'workflow.definition.simulate_definition\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/workflow/definition/{id}/simulate\x12\xf2\x01\n" +
+	"\x14GetDefinitionVersion\x12(.workflow.v1.GetDefinitionVersionRequest\x1a).workflow.v1.GetDefinitionVersionResponse\"\x84\x01\xc2\xf3\x18\x18查询流程版本详情\xca\xf3\x18*workflow.definition.get_definition_version\x82\xd3\xe4\x93\x024\x122/api/v1/workflow/definition/{id}/version/{version}B<Z:github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1b\x06proto3"
 
 var (
 	file_workflow_v1_definition_proto_rawDescOnce sync.Once

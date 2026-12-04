@@ -9,9 +9,10 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -89,11 +90,8 @@ func (r *changeRepo) Approval(ctx context.Context, clusterID string) (*biz.Clust
 		`SELECT name, display_name, env, enabled, COALESCE(approval_template_id::text, '')
 		 FROM k8s_cluster WHERE id = $1 AND delete_time IS NULL`, clusterID).
 		Scan(&a.Name, &a.DisplayName, &a.Env, &a.Enabled, &a.TemplateID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrClusterNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get k8s cluster approval: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrClusterNotFound, "get k8s cluster approval")
 	}
 	return &a, nil
 }
@@ -155,11 +153,8 @@ func (r *changeRepo) Get(ctx context.Context, id string) (*biz.Change, error) {
 	var result, display, params []byte
 	dest := append(changeDest(&c, &result), &display, &params)
 	err := r.data.Pool.QueryRow(ctx, "SELECT "+changeCols+", display, params FROM k8s_change WHERE id = $1", id).Scan(dest...)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrChangeNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get k8s change: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrChangeNotFound, "get k8s change")
 	}
 	_ = json.Unmarshal(result, &c.Result)
 	c.Display = &kc.ChangeDisplay{}
@@ -204,38 +199,83 @@ func (r *changeRepo) ResolveTx(ctx context.Context, tx txrun.Tx, id string, stat
 	return nil
 }
 
-// Finish implements biz.ChangeFlow.
-func (r *changeRepo) Finish(ctx context.Context, id string, status int32, message string) error {
-	if _, err := r.data.Pool.Exec(ctx,
-		`UPDATE k8s_change SET status = $2, message = $3, finish_time = now(), lease_owner = '', lease_until = NULL
-		 WHERE id = $1 AND status IN ($4, $5)`, id, status, message, kc.ChangeApproved, kc.ChangeExecuting); err != nil {
-		return fmt.Errorf("finish k8s change: %w", err)
+// ClaimPermission（旧的单条领取）已由 Claim / Done / Drop / Retry / Release 取代：执行队列跑在 kit/workq.Runner 上。
+
+// permissionClaimReturning Claim 返回的列（领取的变更单只用到执行授权与通知所需的字段）。
+const permissionClaimReturning = `t.id::text, t.cluster_id::text, t.cluster_name, t.requester_id::text, t.requester_name, t.client_ip, t.params, t.attempts`
+
+// Claim implements biz.ChangeQueue（workq.Store）。单条语句：行锁 + SKIP LOCKED 选出到期的「申请权限」变更单——
+// 已批准的，或执行中但租约已到期的（执行器崩溃后重领）——置为执行中、尝试次数 +1、租约推后；语句结束即释放行锁，
+// 执行期间靠租约挡住别的实例。走 idx_k8s_change_permission_due。
+func (r *changeRepo) Claim(ctx context.Context, limit int, lease time.Duration) ([]*biz.Change, error) {
+	rows, err := r.data.Pool.Query(ctx,
+		`UPDATE k8s_change t SET status = $3, lease_owner = 'core', lease_until = now() + make_interval(secs => $2::float8), attempts = t.attempts + 1
+		 WHERE t.id IN (
+		     SELECT p.id FROM k8s_change p
+		     WHERE p.kind = $4 AND p.expire_time > now() AND (p.status = $5 OR (p.status = $3 AND p.lease_until <= now()))
+		     ORDER BY p.approve_time, p.id LIMIT $1 FOR UPDATE SKIP LOCKED)
+		 RETURNING `+permissionClaimReturning,
+		limit, lease.Seconds(), kc.ChangeExecuting, kc.ChangeKindPermission, kc.ChangeApproved)
+	if err != nil {
+		return nil, fmt.Errorf("claim k8s permission changes: %w", err)
+	}
+	defer rows.Close()
+	items := make([]*biz.Change, 0, limit)
+	for rows.Next() {
+		var c biz.Change
+		var params []byte
+		if err := rows.Scan(&c.ID, &c.ClusterID, &c.ClusterName, &c.RequesterID, &c.RequesterName, &c.ClientIP, &params, &c.Attempts); err != nil {
+			return nil, fmt.Errorf("scan k8s permission change: %w", err)
+		}
+		c.Kind, c.Params, c.Status = kc.ChangeKindPermission, params, kc.ChangeExecuting
+		items = append(items, &c)
+	}
+	return items, rows.Err()
+}
+
+// settle 以「仍是执行中且尝试次数等于领取时的值」为围栏写一条语句（$1 = id、$2 = 领取时的尝试次数由 args 给出）；
+// 未命中返回 workq.ErrFenceLost（租约到期已被别的实例重领，或已被作废）。
+func (r *changeRepo) settle(ctx context.Context, what, sql string, args ...any) error {
+	tag, err := r.data.Pool.Exec(ctx, sql, args...)
+	if err != nil {
+		return fmt.Errorf("%s k8s change: %w", what, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return workq.ErrFenceLost
 	}
 	return nil
 }
 
-// ClaimPermission implements biz.ChangeQueue。置为执行中并写一段租约：执行器崩溃后租约过期可被重领
-// （授权写入是幂等的整组替换）。
-func (r *changeRepo) ClaimPermission(ctx context.Context) (*biz.Change, error) {
-	var c biz.Change
-	var params []byte
-	err := r.data.Pool.QueryRow(ctx,
-		`UPDATE k8s_change SET status = $1, lease_owner = 'core', lease_until = now() + interval '2 minutes', attempts = attempts + 1
-		 WHERE id = (
-		     SELECT id FROM k8s_change
-		     WHERE kind = $2 AND expire_time > now() AND (status = $3 OR (status = $1 AND lease_until < now()))
-		     ORDER BY approve_time, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		 RETURNING id::text, cluster_id::text, cluster_name, requester_id::text, requester_name, client_ip, params`,
-		kc.ChangeExecuting, kc.ChangeKindPermission, kc.ChangeApproved).
-		Scan(&c.ID, &c.ClusterID, &c.ClusterName, &c.RequesterID, &c.RequesterName, &c.ClientIP, &params)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+// Done implements biz.ChangeQueue：执行成功，清掉上次重试留下的说明。
+func (r *changeRepo) Done(ctx context.Context, c *biz.Change) error {
+	return r.settle(ctx, "finish",
+		`UPDATE k8s_change SET status = $3, message = '', finish_time = now(), lease_owner = '', lease_until = NULL
+		 WHERE id = $1 AND status = $4 AND attempts = $2`, c.ID, c.Attempts, kc.ChangeSucceeded, kc.ChangeExecuting)
+}
+
+// Drop implements biz.ChangeQueue：放弃（明确的失败或次数用尽），原因写入结果说明。
+func (r *changeRepo) Drop(ctx context.Context, c *biz.Change, reason string) error {
+	return r.settle(ctx, "fail",
+		`UPDATE k8s_change SET status = $3, message = $5, finish_time = now(), lease_owner = '', lease_until = NULL
+		 WHERE id = $1 AND status = $4 AND attempts = $2`, c.ID, c.Attempts, kc.ChangeFailed, kc.ChangeExecuting, reason)
+}
+
+// Retry implements biz.ChangeQueue：暂时性失败，记下原因、租约推到退避之后（到期即可被重领）；围栏未命中是空操作。
+func (r *changeRepo) Retry(ctx context.Context, c *biz.Change, backoff time.Duration, reason string) error {
+	err := r.settle(ctx, "retry",
+		`UPDATE k8s_change SET message = $4, lease_until = now() + make_interval(secs => $5::float8)
+		 WHERE id = $1 AND status = $3 AND attempts = $2`, c.ID, c.Attempts, kc.ChangeExecuting, reason, backoff.Seconds())
+	if errors.Is(err, workq.ErrFenceLost) {
+		return nil
 	}
-	if err != nil {
-		return nil, fmt.Errorf("claim k8s permission change: %w", err)
-	}
-	c.Kind, c.Params = kc.ChangeKindPermission, params
-	return &c, nil
+	return err
+}
+
+// Release implements biz.ChangeQueue（workq.Releaser）：停机打断，退回已批准、本次尝试不计。
+func (r *changeRepo) Release(ctx context.Context, c *biz.Change) error {
+	return r.settle(ctx, "release",
+		`UPDATE k8s_change SET status = $3, attempts = attempts - 1, lease_owner = '', lease_until = NULL
+		 WHERE id = $1 AND status = $4 AND attempts = $2`, c.ID, c.Attempts, kc.ChangeApproved, kc.ChangeExecuting)
 }
 
 // Expire implements biz.ChangeQueue。已批准、或执行中但租约已过期（执行器失联）的变更单，过了失效时间即作废。

@@ -366,8 +366,8 @@ func TestNoticeAndPartialParams(t *testing.T) {
 		ID: "018f3e1a-0000-7000-8000-000000000001", Name: "发布", Status: jc.StatusPartial, Trigger: jc.TriggerSchedule,
 		Creator: "u1", HostTotal: 3, HostOK: 2, HostFailed: 1, StartTime: &start, FinishTime: time.Unix(165, 0),
 	})
-	if n.Severity != 2 || n.Title != "作业部分失败：发布" || n.Payload["duration"] != "1m5s" || n.Payload["trigger_text"] != "定时作业" ||
-		n.Payload["url"] != "https://ops.example.com/job/execution/018f3e1a-0000-7000-8000-000000000001" || n.Recipients[0] != "u1" ||
+	if n.Severity != 2 || n.Title != "作业部分失败：发布" || n.Payload.Duration != "1m5s" || n.Payload.TriggerText != "定时作业" ||
+		n.Payload.URL != "https://ops.example.com/job/execution/018f3e1a-0000-7000-8000-000000000001" || n.Recipients[0] != "u1" ||
 		n.DedupKey != "job:exec:018f3e1a000070008000000000000001:5:165" {
 		t.Fatalf("notice = %+v", n)
 	}

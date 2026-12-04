@@ -75,7 +75,7 @@ func TestAIPlane_ForwardStreamAndDelegatedToken(t *testing.T) {
 	grantAssistantRole(t, ts, admin, user.Id, "ai_role", "/system.v1.UserService/ListUsers")
 	bearer := testBearer(t, svc.signer, user.Id)
 
-	stubKey := []byte(strings.Repeat("k", planeid.MinInternalKeyBytes))
+	stubVerifier := planeid.NewVerifier(planeid.KeyringOf([]byte(strings.Repeat("k", planeid.MinInternalKeyBytes))))
 	var seen struct {
 		identity planeid.Identity
 		envelope aicontract.Envelope
@@ -83,7 +83,7 @@ func TestAIPlane_ForwardStreamAndDelegatedToken(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc(aicontract.InternalOpPath+"assistant.v1.AssistantService/ListConversations", func(w http.ResponseWriter, r *http.Request) {
-		if err := planeid.Verify(r.Header, stubKey, time.Now(), &seen.identity); err != nil {
+		if err := stubVerifier.Verify(r, &seen.identity); err != nil {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
@@ -93,7 +93,7 @@ func TestAIPlane_ForwardStreamAndDelegatedToken(t *testing.T) {
 		_, _ = w.Write(raw)
 	})
 	mux.HandleFunc(aicontract.InternalStreamPath+"assistant.v1.AssistantChatService/Chat", func(w http.ResponseWriter, r *http.Request) {
-		if err := planeid.Verify(r.Header, stubKey, time.Now(), &seen.identity); err != nil {
+		if err := stubVerifier.Verify(r, &seen.identity); err != nil {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
@@ -202,7 +202,7 @@ func TestAIPlane_InternalEndpoints(t *testing.T) {
 		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
 		if id != nil {
 			id.IssuedAt = time.Now().Unix()
-			if err := planeid.Sign(req.Header, []byte(testAIInternalKey), *id); err != nil {
+			if err := planeid.NewSigner(planeid.KeyringOf([]byte(testAIInternalKey))).SignRequest(req, *id, []byte(body)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -231,7 +231,7 @@ func TestAIPlane_InternalEndpoints(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+aicontract.PlaneToolCatalogPath, nil)
 	req.Header.Set("If-None-Match", h.Get("ETag"))
 	ai.IssuedAt = time.Now().Unix()
-	_ = planeid.Sign(req.Header, []byte(testAIInternalKey), *ai)
+	_ = planeid.NewSigner(planeid.KeyringOf([]byte(testAIInternalKey))).SignRequest(req, *ai, []byte{})
 	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusNotModified {
 		t.Fatalf("conditional catalog = %v %v", resp, err)
 	}

@@ -19,11 +19,13 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/job/v1;v1";
 service JobPolicyService {
   // ListJobRiskRules 查询全部高危命令规则。
   rpc ListJobRiskRules(ListJobRiskRulesRequest) returns (ListJobRiskRulesResponse) {
+    option (system.v1.perm) = "job.policy.list_job_risk_rules";
     option (google.api.http) = {get: "/api/v1/job/risk-rule"};
     option (system.v1.title) = "查询高危命令规则";
   }
   // CreateJobRiskRule 新建高危命令规则；正则无法编译返回 400 JOB_RISK_RULE_INVALID。
   rpc CreateJobRiskRule(CreateJobRiskRuleRequest) returns (CreateJobRiskRuleResponse) {
+    option (system.v1.perm) = "job.policy.create_job_risk_rule";
     option (google.api.http) = {
       post: "/api/v1/job/risk-rule"
       body: "*"
@@ -32,6 +34,7 @@ service JobPolicyService {
   }
   // UpdateJobRiskRule 编辑高危命令规则（整体替换）。version 不一致返回 409 JOB_VERSION_CONFLICT。
   rpc UpdateJobRiskRule(UpdateJobRiskRuleRequest) returns (UpdateJobRiskRuleResponse) {
+    option (system.v1.perm) = "job.policy.update_job_risk_rule";
     option (google.api.http) = {
       put: "/api/v1/job/risk-rule/{id}"
       body: "*"
@@ -40,12 +43,15 @@ service JobPolicyService {
   }
   // DeleteJobRiskRule 删除高危命令规则。
   rpc DeleteJobRiskRule(DeleteJobRiskRuleRequest) returns (DeleteJobRiskRuleResponse) {
+    option (system.v1.perm) = "job.policy.delete_job_risk_rule";
     option (google.api.http) = {delete: "/api/v1/job/risk-rule/{id}"};
     option (system.v1.title) = "删除高危命令规则";
   }
   // TestJobRiskRules 用一段命令 / 脚本内容试匹配全部启用的规则（可附带一条尚未保存的规则），
   // 返回命中的规则；不落库。
   rpc TestJobRiskRules(TestJobRiskRulesRequest) returns (TestJobRiskRulesResponse) {
+    option (system.v1.perm) = "job.policy.test_job_risk_rules";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/job/risk-rule:test"
       body: "*"
@@ -54,11 +60,13 @@ service JobPolicyService {
   }
   // GetJobPolicy 查询全局策略。
   rpc GetJobPolicy(GetJobPolicyRequest) returns (GetJobPolicyResponse) {
+    option (system.v1.perm) = "job.policy.get_job_policy";
     option (google.api.http) = {get: "/api/v1/job/policy"};
     option (system.v1.title) = "查询作业全局策略";
   }
   // UpdateJobPolicy 更新全局策略。审批流程标识不存在或当前不可发起返回 400 JOB_POLICY_INVALID。
   rpc UpdateJobPolicy(UpdateJobPolicyRequest) returns (UpdateJobPolicyResponse) {
+    option (system.v1.perm) = "job.policy.update_job_policy";
     option (google.api.http) = {
       put: "/api/v1/job/policy"
       body: "*"

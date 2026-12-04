@@ -56,6 +56,25 @@ func (uc *AuthzUsecase) Allowed(ctx context.Context, userID, operationCode strin
 	return false, nil
 }
 
+// PermissionGate 一项接口权限的判定：userID 是否持有它（超管恒为 true，用户不存在 / 非可用恒为 false；
+// error 只表示仓储或求值器故障，调用方 fail closed）。由 AuthzUsecase.Gate 构造。
+type PermissionGate func(ctx context.Context, userID string) (bool, error)
+
+// Gate 构造某个接口操作（proto 的 rpc 全名，如 ticketv1.OperationTicketServiceListTickets）的权限判定器：
+// 操作码在这里换算一次，之后每次判定与授权中间件同一口径（Allowed）。各业务域「能否查看全部 / 能否免审批」
+// 这类窄接口由组合根用它一行构造，不再各写一个只有一行的适配器类型。
+func (uc *AuthzUsecase) Gate(operation string) PermissionGate {
+	code := OperationCode(operation)
+	return func(ctx context.Context, userID string) (bool, error) { return uc.Allowed(ctx, userID, code) }
+}
+
+// IsAdmin 报告用户是不是可用状态的超级管理员（跨域窄接口的实现，如 incident.Admins）：用户不存在 /
+// 非可用返回 false。各域的「超管判定」统一走这里，不要再从 EnabledRoleIDs 的第一个返回值各自推导。
+func (uc *AuthzUsecase) IsAdmin(ctx context.Context, userID string) (bool, error) {
+	isAdmin, _, err := uc.EnabledRoleIDs(ctx, userID)
+	return isAdmin, err
+}
+
 // EnabledRoleIDs 返回用户启用角色 ID（跨域窄接口 cmdb.RoleSource 的实现）：
 // 超管 (true, nil)；非可用用户 (false, 空)。
 func (uc *AuthzUsecase) EnabledRoleIDs(ctx context.Context, userID string) (bool, []string, error) {

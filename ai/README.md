@@ -19,9 +19,19 @@ Kratos v3 单二进制。承载智能助手（对话、工具回环、写操作�
 
 角色：`server.roles` / `SERVER_ROLES`（`api` 内部接口；`worker` 以上循环；空 = 全部）。
 
+模型熔断（`kit/breaker`，按模型名）：模型接口连续 5 次「不可用」（网络、5xx、限流、流式空闲超时）后 30 秒内不再向它发请求，
+对话与补全直接得到 `ASSISTANT_LLM_UNAVAILABLE`（不占并发名额与会话租约去等上游）；到期放一个请求探测，成了即恢复。
+模型拒绝请求（4xx）是那条请求的问题，不计；调用方取消不计。进程内状态，各实例各自判定。
+`server.http.pprof: true`（原 `AI_PPROF=1`）在内部接口监听上挂出 `/debug/pprof/*`，只应答本机回环地址。
+出站地址策略 `outbound`（`kit/netguard`）约束模型接口 `llm.base_url`：缺省拒绝私网、回环与链路本地地址，每次建连对解析结果判定
+（经 `HTTPS_PROXY` 出站时判定的是代理地址）；自建的内网模型服务要打开 `allow_private`（或用 `allow_cidrs` 收窄）。仓库里的 config.yaml
+是开发配置，`allow_private` / `allow_loopback` 已打开。core 的地址（`plane.core_addr`）不受它约束。
+内部接口监听另有按来源的身份校验失败窗口（`kit/httpx.AuthFailureFilter`：一分钟内 20 次 401 之后一分钟内 429 `RATELIMIT`）。
+
 ## 身份与权限
 
-- 每个来自 core 的请求都带签名身份头（`X-Reborn-Identity` / `X-Reborn-Signature`，60 秒有效）；本服务只信任签名，
+- 每个来自 core 的请求都带签名身份头（`X-Reborn-Identity` / `X-Reborn-Signature`，`kit/planeid`：签名覆盖身份、方法、
+  URI、请求体摘要与一次性 nonce，60 秒有效，重放即拒；密钥可配 `新,旧` 轮换）；本服务只信任签名，
   不解析 JWT。信封里还有：委托令牌（对话流）、本次可用的工具名清单、操作者展示信息、页内上下文描述文本。
 - 工具回环调 core 的公开接口时只带**委托令牌**（`aud=ai-loopback`、`cid=会话`）。用户的访问令牌从不到本服务。
 - 信封里没有带来的账号信息经 core 的内部接口（`/internal/v1/plane/{tool-catalog,actor}`）取得；权限判定仍在 core。

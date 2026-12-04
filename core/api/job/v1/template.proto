@@ -15,16 +15,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/job/v1;v1";
 service JobTemplateService {
   // ListJobTemplates 分页查询作业模板。
   rpc ListJobTemplates(ListJobTemplatesRequest) returns (ListJobTemplatesResponse) {
+    option (system.v1.perm) = "job.template.list_job_templates";
     option (google.api.http) = {get: "/api/v1/job/template"};
     option (system.v1.title) = "查询作业模板";
   }
   // GetJobTemplate 查询作业模板详情。
   rpc GetJobTemplate(GetJobTemplateRequest) returns (GetJobTemplateResponse) {
+    option (system.v1.perm) = "job.template.get_job_template";
     option (google.api.http) = {get: "/api/v1/job/template/{id}"};
     option (system.v1.title) = "查询作业模板详情";
   }
   // CreateJobTemplate 新建作业模板；名称重复返回 409 JOB_TEMPLATE_NAME_EXISTS。
   rpc CreateJobTemplate(CreateJobTemplateRequest) returns (CreateJobTemplateResponse) {
+    option (system.v1.perm) = "job.template.create_job_template";
     option (google.api.http) = {
       post: "/api/v1/job/template"
       body: "*"
@@ -34,6 +37,7 @@ service JobTemplateService {
   // UpdateJobTemplate 编辑作业模板（整体替换）。version 不一致返回 409 JOB_VERSION_CONFLICT。
   // 已提交的执行不受影响（执行内容在提交时已固化）。
   rpc UpdateJobTemplate(UpdateJobTemplateRequest) returns (UpdateJobTemplateResponse) {
+    option (system.v1.perm) = "job.template.update_job_template";
     option (google.api.http) = {
       put: "/api/v1/job/template/{id}"
       body: "*"
@@ -42,12 +46,15 @@ service JobTemplateService {
   }
   // DeleteJobTemplate 删除作业模板；已有的执行记录保留。
   rpc DeleteJobTemplate(DeleteJobTemplateRequest) returns (DeleteJobTemplateResponse) {
+    option (system.v1.perm) = "job.template.delete_job_template";
     option (google.api.http) = {delete: "/api/v1/job/template/{id}"};
     option (system.v1.title) = "删除作业模板";
   }
   // PreviewJobTarget 预览一份尚未保存的目标主机配置会选中哪些主机（编辑模板时用），按当前用户的
   // CMDB 数据范围解析。资源类型不在数据范围内返回 403 JOB_TARGET_FORBIDDEN。
   rpc PreviewJobTarget(PreviewJobTargetRequest) returns (PreviewJobTargetResponse) {
+    option (system.v1.perm) = "job.template.preview_job_target";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/job/target:preview"
       body: "*"
@@ -56,6 +63,7 @@ service JobTemplateService {
   }
   // ListJobTemplateHosts 模板当前会选中的主机（执行前确认用），按当前用户的 CMDB 数据范围解析。
   rpc ListJobTemplateHosts(ListJobTemplateHostsRequest) returns (ListJobTemplateHostsResponse) {
+    option (system.v1.perm) = "job.template.list_job_template_hosts";
     option (google.api.http) = {get: "/api/v1/job/template/{id}/host"};
     option (system.v1.title) = "查询作业模板的目标主机";
   }

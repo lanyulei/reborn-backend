@@ -11,8 +11,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -144,7 +144,7 @@ func (r *ticketRepo) CreateTx(ctx context.Context, tx txrun.Tx, t *biz.Ticket, r
 		t.ID, t.Number, t.TemplateID, t.TemplateName, t.CategoryName, t.Title, t.Priority, form, raw, t.Status,
 		t.Creator, dbx.NilIfEmpty(requestID), t.CreateTime, nullTime(t.ResponseDue), nullTime(t.ResolveDue), escalate,
 		max(t.FormColumns, 1), refLabels, action); err != nil {
-		if uniqueViolation(err, "uk_ticket_order_request") {
+		if dbx.IsUniqueViolation(err, "uk_ticket_order_request") {
 			return biz.ErrDuplicateRequest // 同一幂等键被并发提交抢先：用例回读首张工单
 		}
 		return fmt.Errorf("insert ticket: %w", err)
@@ -170,10 +170,7 @@ func (r *ticketRepo) Get(ctx context.Context, id string) (*biz.Ticket, error) {
 	t, err := scanTicket(r.data.Pool.QueryRow(ctx,
 		"SELECT "+ticketColumns+", form, data, ref_labels, complete_action FROM ticket_order WHERE id = $1", id).Scan, &form, &data, &refLabels, &action)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrTicketNotFound
-		}
-		return nil, fmt.Errorf("get ticket: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrTicketNotFound, "get ticket")
 	}
 	if err := json.Unmarshal(form, &t.Form); err != nil {
 		return nil, fmt.Errorf("decode ticket form: %w", err)
@@ -289,10 +286,7 @@ func (r *commentRepo) Add(ctx context.Context, c *biz.Comment, limit, perMinute 
 			return biz.ErrCommentRateLimited
 		}
 		if err := tx.QueryRow(ctx, "SELECT true FROM ticket_order WHERE id = $1 FOR NO KEY UPDATE", c.TicketID).Scan(new(bool)); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrTicketNotFound
-			}
-			return fmt.Errorf("lock ticket: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrTicketNotFound, "lock ticket")
 		}
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM ticket_comment WHERE ticket_id = $1", c.TicketID).Scan(&count); err != nil {
 			return fmt.Errorf("count ticket comments: %w", err)

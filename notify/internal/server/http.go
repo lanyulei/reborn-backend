@@ -2,22 +2,21 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/httpx"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 	ingressv1 "github.com/lanyulei/reborn/backend/notify/api/ingress/v1"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 	"github.com/lanyulei/reborn/backend/notify/internal/service"
 
-	"github.com/go-kratos/kratos/contrib/otel/v3/tracing"
+	"github.com/go-kratos/kratos/v3/middleware"
 	"github.com/go-kratos/kratos/v3/middleware/logging"
-	"github.com/go-kratos/kratos/v3/middleware/ratelimit"
-	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/middleware/selector"
-	"github.com/go-kratos/kratos/v3/middleware/validate"
 	khttp "github.com/go-kratos/kratos/v3/transport/http"
 )
 
@@ -27,61 +26,48 @@ var ingressOperations = map[string]struct{}{
 	ingressv1.OperationNotifyIngressServiceBatchSend: {},
 }
 
-// NewHTTPServer HTTP 服务器：恒注册 /healthz 与 /metrics；ingress 接口仅 api 角色。
-// 中间件：recovery → tracing → logging（ingress 操作走采样日志）→ validate →
-// rate-limit → hmac（仅 ingress 操作）。
+// ingressAuthFailureFilter 来源 = 连接对端地址（ingress 监听前没有可信代理的配置；经代理部署时限量落在代理地址上，
+// 等于只限总量）。
+func ingressAuthFailureFilter(window *throttle.Window) khttp.FilterFunc {
+	return httpx.AuthFailureFilter(window, httpx.SourceKey(nil), http.StatusUnauthorized)
+}
+
+// NewHTTPServer HTTP 服务器（kit/httpx.NewPlaneServer：/healthz /livez /metrics、限体、超时加固、pprof 开关）；
+// ingress 接口仅 api 角色。中间件：recovery → tracing → logging（ingress 操作走采样日志）→ validate →
+// rate-limit → hmac（仅 ingress 操作）；过滤器：按来源的认证失败窗口 → 限体。
 func NewHTTPServer(c *conf.Server, roles Roles, logger *slog.Logger, auth *biz.ProducerAuth,
 	ingress *service.IngressService, metrics *Metrics, health *Health,
 ) *khttp.Server {
-	opts := []khttp.ServerOption{
-		khttp.Middleware(
-			recovery.Recovery(),
-			tracing.Server(),
-			selector.Server(logging.Server(logger)).Match(func(_ context.Context, operation string) bool {
-				_, ingress := ingressOperations[operation]
-				return !ingress
-			}).Build(),
-			selector.Server(ingressLogging(logger, ingressLogSampleEvery, metrics.ObserveIngressRequest)).Match(func(_ context.Context, operation string) bool {
-				_, ingress := ingressOperations[operation]
-				return ingress
-			}).Build(),
-			validate.Validator(httpx.ProtoValidate),
-			ratelimit.Server(),
-			selector.Server(hmacMiddleware(auth)).Match(func(_ context.Context, operation string) bool {
-				_, ok := ingressOperations[operation]
-				return ok
-			}).Build(),
+	isIngress := func(_ context.Context, operation string) bool {
+		_, ok := ingressOperations[operation]
+		return ok
+	}
+	srv := httpx.NewPlaneServer(c.GetHttp(), httpx.PlaneOptions{
+		Logger: logger,
+		AccessLog: middleware.Chain(
+			selector.Server(logging.Server(logger)).Match(func(ctx context.Context, operation string) bool { return !isIngress(ctx, operation) }).Build(),
+			selector.Server(ingressLogging(logger, ingressLogSampleEvery, metrics.ObserveIngressRequest)).Match(isIngress).Build(),
 		),
-		khttp.Filter(httpx.LimitRequestBody),
-		khttp.RequestDecoder(httpx.DecodeRequest),
-		khttp.ResponseEncoder(httpx.EncodeResponse),
-	}
-	if c.GetHttp().GetNetwork() != "" {
-		opts = append(opts, khttp.Network(c.GetHttp().GetNetwork()))
-	}
-	if c.GetHttp().GetAddr() != "" {
-		opts = append(opts, khttp.Address(c.GetHttp().GetAddr()))
-	}
-	if c.GetHttp().GetTimeout() != nil {
-		opts = append(opts, khttp.Timeout(c.GetHttp().GetTimeout().AsDuration()))
-	}
-	srv := khttp.NewServer(opts...)
-	httpx.HardenServer(srv)
-	srv.HandleFunc("/healthz", health.ServeHTTP)
-	srv.Handle("/metrics", metrics.Handler())
+		Middleware: []middleware.Middleware{selector.Server(hmacMiddleware(auth)).Match(isIngress).Build()},
+		// 按来源的认证失败窗口（kit/httpx：20 次 / 分钟 / 来源，之后一分钟内 429）：只计 401（验签失败、重放）；
+		// 403 是验签通过但事件不在生产者 scope 内，不算。
+		Filters: []khttp.FilterFunc{ingressAuthFailureFilter(httpx.NewAuthFailureWindow())},
+		Probes:  health.Probes(),
+	})
 	if roles.Has(RoleAPI) {
 		ingressv1.RegisterNotifyIngressServiceHTTPServer(srv, ingress)
 	}
 	return srv
 }
 
-// Health /healthz：配置快照已加载、刷新未长期失败、数据库可达即 200。
+// Health /healthz 的就绪探针：配置快照已加载、刷新未长期失败、数据库可达、骨干可达即 200。
 type Health struct {
 	cfg        *biz.ConfigCache
 	ping       func() error
 	backbone   biz.Backbone
 	staleAfter time.Duration
 	now        func() time.Time
+	log        *slog.Logger
 }
 
 // configStaleAfter 配置刷新连续失败超过此时长视为不健康（10s 轮询 × 12）：
@@ -89,30 +75,34 @@ type Health struct {
 const configStaleAfter = 2 * time.Minute
 
 // NewHealth new a Health.
-func NewHealth(cfg *biz.ConfigCache, pinger biz.Pinger, backbone biz.Backbone) *Health {
-	return &Health{cfg: cfg, ping: pinger.Ping, backbone: backbone, staleAfter: configStaleAfter, now: time.Now}
+func NewHealth(cfg *biz.ConfigCache, pinger biz.Pinger, backbone biz.Backbone, logger *slog.Logger) *Health {
+	return &Health{cfg: cfg, ping: pinger.Ping, backbone: backbone, staleAfter: configStaleAfter, now: time.Now, log: logger}
 }
 
-// ServeHTTP implements http.Handler.
-func (h *Health) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.cfg.Current() == nil {
-		http.Error(w, "config snapshot not loaded", http.StatusServiceUnavailable)
-		return
-	}
-	if st := h.cfg.Status(); !st.LastOK.IsZero() && h.now().Sub(st.LastOK) > h.staleAfter {
-		http.Error(w, "config refresh stale since "+st.LastOK.UTC().Format(time.RFC3339), http.StatusServiceUnavailable)
-		return
-	}
-	if err := h.ping(); err != nil {
-		http.Error(w, "database unreachable: "+err.Error(), http.StatusServiceUnavailable)
-		return
+// Probes 按序返回探针（任一失败即 503，应答只有固定文案，细节进日志）。
+func (h *Health) Probes() []httpx.Probe {
+	probes := []httpx.Probe{
+		{Name: "config", Failure: "config snapshot not loaded", Check: func(context.Context) error {
+			if h.cfg.Current() == nil {
+				return errors.New("config snapshot not loaded")
+			}
+			return nil
+		}},
+		{Name: "config", Failure: "config refresh stale", Check: func(context.Context) error {
+			if st := h.cfg.Status(); !st.LastOK.IsZero() && h.now().Sub(st.LastOK) > h.staleAfter {
+				return errors.New("config refresh stale since " + st.LastOK.UTC().Format(time.RFC3339))
+			}
+			return nil
+		}},
+		{Name: "database", Check: func(context.Context) error { return h.ping() }},
 	}
 	if h.backbone != nil {
-		if err := h.backbone.Ping(r.Context()); err != nil {
-			http.Error(w, h.backbone.Name()+" backbone unreachable: "+err.Error(), http.StatusServiceUnavailable)
-			return
-		}
+		probes = append(probes, httpx.Probe{Name: h.backbone.Name() + " backbone", Check: h.backbone.Ping})
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = w.Write([]byte("ok"))
+	return probes
+}
+
+// ServeHTTP implements http.Handler（= httpx.Healthz 跑 Probes；测试用）。
+func (h *Health) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	httpx.Healthz(h.log, h.Probes()...).ServeHTTP(w, r)
 }

@@ -15,7 +15,7 @@ import (
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -375,6 +375,8 @@ type TicketOps interface {
 	// EnqueueActionTx 工单配置了自动动作时登记一条待执行的动作（主键为 actionID）；没有配置、或已经登记过
 	// 则什么都不做。
 	EnqueueActionTx(ctx context.Context, tx txrun.Tx, id, actionID string) error
+	// NoteTx 以 userID 的名义在工单上写一条系统评论（不计入评论的条数与频率上限）。
+	NoteTx(ctx context.Context, tx txrun.Tx, id, userID, content string) error
 	// MarkResponseTx 记下首次响应时间（已有则不改）。
 	MarkResponseTx(ctx context.Context, tx txrun.Tx, id string, at time.Time) error
 	// LinkResourcesTx 写入工单关联的资源。
@@ -435,8 +437,11 @@ type TicketInsight interface {
 	// Stats 统计 since 之后提交的工单；趋势按 zone（IANA 时区名）的自然日分组，空 = 数据库会话时区。
 	Stats(ctx context.Context, since time.Time, zone string) (*Stats, error)
 	// ClaimBreachesTx 领取至多 limit 条尚未通知的 SLA 超时并打上「已通知」标记（SKIP LOCKED，
-	// 多实例不重复通知；同事务回滚则标记一并回滚）。skip 中的工单不领取。
+	// 多实例不重复通知；同事务回滚则标记一并回滚）。skip 中的工单、以及暂缓重试中（sla_next_time 未到）的工单不领取。
 	ClaimBreachesTx(ctx context.Context, tx txrun.Tx, limit int, skip []string) ([]*SLABreach, error)
+	// ParkBreach 一条 SLA 超时的通知处理失败（事务已回滚、标记未落）：失败次数 +1、记下原因、第 n 次失败后 n × retryIn
+	// 再领取；次数达到 maxAttempts 即放弃——把这一类（响应 / 解决）的通知位标为已通知、次数清零、原因保留，报告 dropped。
+	ParkBreach(ctx context.Context, b *SLABreach, retryIn time.Duration, maxAttempts int32, reason string) (dropped bool, err error)
 }
 
 // FlowSync 由流程同步到工单的信息。

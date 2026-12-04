@@ -6,23 +6,12 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
-	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 )
 
-var _ biz.ShiftAlertCounter = (*shiftCountRepo)(nil)
-
-// shiftCountRepo 值班班次内通知到当班人的告警数（读 core 自己写的 monitor_notify_log）。
-type shiftCountRepo struct {
-	data *basedata.Data
-}
-
-// NewShiftCountRepo new a shiftCountRepo.
-func NewShiftCountRepo(data *basedata.Data) *shiftCountRepo { return &shiftCountRepo{data: data} }
-
-// CountNotified implements biz.ShiftAlertCounter。一条语句：窗口以三个等长数组传入，逐窗口用 LATERAL 子查询
+// CountNotified implements biz.NotifyLogRepo（值班班次内通知到当班人的告警数）。一条语句：窗口以三个等长数组传入，逐窗口用 LATERAL 子查询
 // 统计——通知时间走 idx_monitor_notify_log_time，接收方用 @>（recipients 的 GIN 索引是 jsonb_path_ops）。
 // 窗口数由调用方限制（至多 500）。
-func (r *shiftCountRepo) CountNotified(ctx context.Context, windows []biz.ShiftWindow) ([]int32, error) {
+func (r *notifyLogRepo) CountNotified(ctx context.Context, windows []biz.ShiftWindow) ([]int32, error) {
 	out := make([]int32, len(windows))
 	if len(windows) == 0 {
 		return out, nil

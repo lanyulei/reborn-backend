@@ -15,8 +15,8 @@ func TestDismissCandidateLogsOperatorAndNote(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
 	candidates := &stubCandidates{c: &Candidate{ID: "c1", RuleID: "r1", CorrelationKey: "k", Status: CandidateOpen, AlertIDs: []string{"a1", "a2"}}}
-	d := &Deps{Txm: fakeTxm{}, Candidates: candidates, Logger: slog.New(slog.NewTextHandler(&buf, nil))}
-	uc := &IncidentUsecase{d: d, now: time.Now}
+	d := &testDeps{Txm: fakeTxm{}, Candidates: candidates, Logger: slog.New(slog.NewTextHandler(&buf, nil))}
+	uc := &IncidentUsecase{d: d.core(), x: d.integ(), now: time.Now}
 
 	if err := uc.DismissCandidate(context.Background(), "u1", "c1", "  重复告警，已人工确认  "); err != nil {
 		t.Fatalf("DismissCandidate() error = %v", err)
@@ -37,8 +37,8 @@ func TestDismissCandidateRejectsHandledCandidate(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
 	candidates := &stubCandidates{c: &Candidate{ID: "c1", Status: CandidatePromoted}}
-	d := &Deps{Txm: fakeTxm{}, Candidates: candidates, Logger: slog.New(slog.NewTextHandler(&buf, nil))}
-	uc := &IncidentUsecase{d: d, now: time.Now}
+	d := &testDeps{Txm: fakeTxm{}, Candidates: candidates, Logger: slog.New(slog.NewTextHandler(&buf, nil))}
+	uc := &IncidentUsecase{d: d.core(), x: d.integ(), now: time.Now}
 
 	if err := uc.DismissCandidate(context.Background(), "u1", "c1", "note"); !ErrCandidateMissing.Is(err) {
 		t.Fatalf("DismissCandidate() error = %v, want ErrCandidateMissing", err)

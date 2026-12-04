@@ -35,10 +35,10 @@ func insertRelation(ctx context.Context, tx pgx.Tx, rel *biz.Relation) error {
 		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		rel.ID, rel.TypeCode, rel.SrcID, rel.DstID, rel.Source, dbx.NilIfEmpty(rel.CreateUser), rel.CreateTime)
 	if err != nil {
-		if isUniqueViolation(err, "uq_cmdb_relation") {
+		if dbx.IsUniqueViolation(err, "uq_cmdb_relation") {
 			return biz.ErrRelationExists
 		}
-		if isForeignKeyViolation(err) {
+		if dbx.IsForeignKeyViolation(err) {
 			return biz.ErrCINotFound
 		}
 		return fmt.Errorf("insert cmdb relation: %w", err)

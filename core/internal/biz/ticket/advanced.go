@@ -12,9 +12,11 @@ import (
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
+	"github.com/lanyulei/reborn/backend/kit/workq"
 )
 
 // 字段权限取值（流程节点的 formPermissions）；hidden 的判定在流程引擎一侧（FormAccess.Hidden）。
@@ -24,8 +26,8 @@ const (
 )
 
 const (
-	// EventSLABreached SLA 超时通知的事件类型（通知域按它匹配路由与模板）。
-	EventSLABreached = "ticket.sla.breached"
+	// EventSLABreached SLA 超时通知的事件类型（通知域按它匹配路由与模板；载荷 events.TicketSLABreached）。
+	EventSLABreached = events.TicketSLABreachedEvent
 	// slaBatch 单轮巡检处理的超时条数。
 	slaBatch = 50
 	// slaSeverity SLA 超时通知的事件级别（warning）。
@@ -40,12 +42,12 @@ const (
 	// statsTTL / statsCacheSize 统计结果的进程内缓存时长与条数上限。
 	statsTTL       = 30 * time.Second
 	statsCacheSize = 64
-	// slaMaxSkips 单轮巡检至多新发现几张处理失败的工单；到数即整轮报错等下一轮（已发现的
-	// 记在 slaParked 里，下一轮直接绕开，所以失败的工单再多也只是多花几轮，不会卡住其余的）。
+	// slaMaxSkips 单轮巡检连续失败这么多张即收手、整轮报错等下一轮（系统性故障，不是个别工单的问题）。
 	slaMaxSkips = 5
-	// slaParkFor 处理失败的工单暂缓多久再试；slaParkedMax 暂缓名单的容量上限。
-	slaParkFor   = 10 * time.Minute
-	slaParkedMax = 1000
+	// slaRetryBase 处理失败的工单第 n 次失败后暂缓 n × slaRetryBase 再试；slaMaxAttempts 次仍失败即按已通知放弃
+	//（原因留在 sla_error）。状态记在表里（sla_attempts / sla_next_time），多实例共享、重启不丢。
+	slaRetryBase         = 10 * time.Minute
+	slaMaxAttempts int32 = 6
 )
 
 // applySLA 按模板里与工单优先级匹配的 SLA 规则算出响应 / 解决时限，并记下升级通知对象。
@@ -378,87 +380,34 @@ func (uc *Usecase) Stats(ctx context.Context, days int32, zone string) (*Stats, 
 	return st, nil
 }
 
-// breachError 处理某一条 SLA 超时失败：带上工单 ID，巡检据此跳过它重试其余的。
-type breachError struct {
-	ticketID string
-	err      error
-}
-
-func (e *breachError) Error() string { return e.err.Error() }
-func (e *breachError) Unwrap() error { return e.err }
-
 // NotifySLA 巡检 SLA：为已超时且尚未通知的工单各发一条通知（当前处理人 + 升级对象；都没有
-// 时发给流程管理员）。返回处理的条数（后台循环据此决定是否立即再跑一轮）。领取、打标记与
-// 通知事件的写入在同一事务里：要么都生效，要么都不生效，多实例并发也不会重复通知。
+// 时发给流程管理员）。返回处理的条数（后台循环据此决定是否立即再跑一轮）。逐行事务（kit/workq.Drain）：
+// 领取一张、打标记、写通知事件在同一事务里提交——要么都生效，要么都不生效，多实例并发也不会重复通知。
 //
-// 某一条处理失败（如它的流程数据读不出来）会让整批回滚：这时记日志、把它暂缓（本进程内
-// 记住，slaParkFor 之后再试）并排除在外再领一批。暂缓名单跨轮次保留，所以有问题的工单
-// 无论多少张，都不会把其余工单的通知卡住——每轮至多新暂缓 slaMaxSkips 张，几轮之后即绕开。
+// 某一张处理失败（如它的流程数据读不出来）只回滚它自己，并在表里独立记一次失败（ParkBreach：第 n 次失败后
+// n × slaRetryBase 再领，到 slaMaxAttempts 次即按已通知放弃、原因留在 sla_error），其余工单照常；暂缓状态在表里，
+// 多实例共享、重启不丢。连续失败 slaMaxSkips 张视为系统性故障，本轮收手交给循环退避。
 func (uc *Usecase) NotifySLA(ctx context.Context) (int, error) {
-	skip := uc.slaSkips(time.Now())
-	for found := 0; ; found++ {
-		n, err := uc.notifySLABatch(ctx, skip)
-		if err == nil {
-			return n, nil
-		}
-		var be *breachError
-		if ctx.Err() != nil || !errors.As(err, &be) {
-			return 0, err
-		}
-		uc.ext.Log.ErrorContext(ctx, "ticket SLA notification failed; parking the ticket",
-			"ticket", be.ticketID, "retry_after", slaParkFor.String(), "error", be.err)
-		uc.slaPark(be.ticketID, time.Now())
-		if found+1 >= slaMaxSkips {
-			return 0, err
-		}
-		skip = append(skip, be.ticketID)
-	}
-}
-
-// slaSkips 当前仍在暂缓期内的工单（到期的顺带清掉）。
-func (uc *Usecase) slaSkips(now time.Time) []string {
-	uc.slaMu.Lock()
-	defer uc.slaMu.Unlock()
-	skip := make([]string, 0, len(uc.slaParked))
-	for id, until := range uc.slaParked {
-		if now.Before(until) {
-			skip = append(skip, id)
-		} else {
-			delete(uc.slaParked, id)
-		}
-	}
-	slices.Sort(skip)
-	return skip
-}
-
-// slaPark 暂缓一张处理失败的工单。名单已满时清空重来（宁可多试几次，不无限占内存）。
-func (uc *Usecase) slaPark(id string, now time.Time) {
-	uc.slaMu.Lock()
-	defer uc.slaMu.Unlock()
-	if uc.slaParked == nil || len(uc.slaParked) >= slaParkedMax {
-		uc.slaParked = map[string]time.Time{}
-	}
-	uc.slaParked[id] = now.Add(slaParkFor)
-}
-
-// notifySLABatch 在一个事务里领取并通知一批 SLA 超时（skip 中的工单不领取）。
-func (uc *Usecase) notifySLABatch(ctx context.Context, skip []string) (int, error) {
-	n := 0
-	err := uc.txs.WithinTx(ctx, func(tx txrun.Tx) error {
-		ctx := txrun.NewContext(ctx, tx)
-		breaches, err := uc.ext.Insight.ClaimBreachesTx(ctx, tx, slaBatch, skip)
-		if err != nil {
-			return err
-		}
-		n = len(breaches)
-		for _, b := range breaches {
-			if err := uc.notifyBreach(ctx, tx, b); err != nil {
-				return &breachError{ticketID: b.TicketID, err: err}
-			}
-		}
-		return nil
-	})
-	return n, err
+	return workq.Drain(ctx, uc.txs.WithinTx, workq.DrainOptions{Name: "ticket-sla", Batch: slaBatch, MaxConsecutiveFailures: slaMaxSkips},
+		workq.RowHandler[SLABreach, txrun.Tx]{
+			Claim: func(ctx context.Context, tx txrun.Tx, exclude []string) (*SLABreach, error) {
+				breaches, err := uc.ext.Insight.ClaimBreachesTx(txrun.NewContext(ctx, tx), tx, 1, exclude)
+				if err != nil || len(breaches) == 0 {
+					return nil, err
+				}
+				return breaches[0], nil
+			},
+			ID: func(b *SLABreach) string { return b.TicketID },
+			Process: func(ctx context.Context, tx txrun.Tx, b *SLABreach) error {
+				return uc.notifyBreach(txrun.NewContext(ctx, tx), tx, b)
+			},
+			Fail: func(ctx context.Context, b *SLABreach, cause error) error {
+				return workq.RecordFailure(ctx, uc.ext.Log, "ticket SLA notification", []any{"ticket", b.TicketID, "number", b.Number, "kind", b.Kind}, cause,
+					func(ctx context.Context, reason string) (bool, error) {
+						return uc.ext.Insight.ParkBreach(ctx, b, slaRetryBase, slaMaxAttempts, reason)
+					})
+			},
+		})
 }
 
 // notifyBreach 为一条 SLA 超时写入通知事件。
@@ -485,17 +434,12 @@ func (uc *Usecase) notifyBreach(ctx context.Context, tx txrun.Tx, b *SLABreach) 
 		uc.ext.Log.WarnContext(ctx, "ticket SLA breached but nobody to notify", "ticket", b.TicketID, "number", b.Number, "kind", b.Kind)
 		return nil
 	}
-	payload, err := json.Marshal(map[string]any{
-		"ticketId": b.TicketID, "number": b.Number, "title": b.Title, "kind": b.Kind, "creator": b.Creator,
-	})
-	if err != nil {
-		return err
-	}
+	payload := events.TicketSLABreached{TicketID: b.TicketID, Number: b.Number, Title: b.Title, Kind: b.Kind, Creator: b.Creator}
 	// 不设 GroupKey：事件带着明确的收件人，被通知域按分组聚合的话，摘要只发给路由自己的对象，
 	// 这些收件人就收不到了。
 	for chunk := range slices.Chunk(recipients, notifyChunk) {
-		if _, err := uc.ext.Notify.NotifyEvent(ctx, tx, biznotify.Event{
-			BizID: biznotify.DefaultBizID, EventType: EventSLABreached, Severity: slaSeverity,
+		if _, err := uc.ext.Notify.NotifyEvent(ctx, tx, biznotify.Notice{
+			BizID: biznotify.DefaultBizID, Severity: slaSeverity,
 			Title: truncate(fmt.Sprintf("%s %s", b.Number, b.Title), maxNoticeTitle), Payload: payload,
 			Recipients: chunk,
 		}); err != nil {

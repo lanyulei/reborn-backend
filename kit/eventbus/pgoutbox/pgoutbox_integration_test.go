@@ -67,7 +67,7 @@ func TestIntegration_RelayLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	pub := &fakePub{fail: true}
-	relay, err := NewRelay("test-relay", Standard(pool, table), pub, slog.New(slog.DiscardHandler))
+	relay, err := NewRelay("test-relay", Standard(pool, table), pub, slog.New(slog.DiscardHandler), RelayOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

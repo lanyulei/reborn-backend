@@ -2,12 +2,13 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -267,7 +268,8 @@ func TestPermissionUsecase_SetGrantsNotifies(t *testing.T) {
 	if event.GroupKey != "permission.change.r1" {
 		t.Fatalf("event groupKey = %q, want permission.change.r1", event.GroupKey)
 	}
-	if string(event.Payload) != `{"operator":"u-9","role_id":"r1"}` {
+	// 载荷按 JSON 对象比对（jsonb 不保序；键名是模板引用的契约，见 biz/notify/events.PermissionChange）。
+	if got := payloadKeys(t, event.Payload); got["role_id"] != "r1" || got["operator"] != "u-9" || len(got) != 2 {
 		t.Fatalf("event payload = %s", event.Payload)
 	}
 	if event.Source != biznotify.EventSourceInternal || event.Status != biznotify.EventStatusReceived {
@@ -281,15 +283,25 @@ func TestPermissionUsecase_SetGrantsNotifies(t *testing.T) {
 	if err := uc.SetGrants(ctx, "r1", GrantSet{}, ""); err != nil {
 		t.Fatalf("SetGrants(no operator) error = %v", err)
 	}
-	if got := string(events.events[1].Payload); got != `{"role_id":"r1"}` {
-		t.Fatalf("event payload(no operator) = %s", got)
+	if got := payloadKeys(t, events.events[1].Payload); got["role_id"] != "r1" || len(got) != 1 {
+		t.Fatalf("event payload(no operator) = %s", events.events[1].Payload)
 	}
+}
+
+// payloadKeys 解码事件载荷为键值表。
+func payloadKeys(t *testing.T, raw []byte) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("payload %s: %v", raw, err)
+	}
+	return m
 }
 
 // failingNotifyWriter 通知直插失败桩：验证错误透传（任一失败整体失败）。
 type failingNotifyWriter struct{}
 
-func (failingNotifyWriter) NotifyEvent(context.Context, txrun.Tx, biznotify.Event) (*biznotify.Event, error) {
+func (failingNotifyWriter) NotifyEvent(context.Context, txrun.Tx, biznotify.Notice) (*biznotify.Event, error) {
 	return nil, biznotify.ErrNotificationInvalid
 }
 

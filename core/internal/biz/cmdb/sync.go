@@ -3,7 +3,6 @@ package biz
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 )
 
 // 采集源缺省参数（秒）。
@@ -393,8 +393,7 @@ func (uc *SyncUsecase) RotateWebhook(ctx context.Context, id string) (token, pat
 		return "", "", "", err
 	}
 	token = hex.EncodeToString(raw)
-	sum := sha256.Sum256([]byte(token))
-	if err := uc.sources.SetWebhookHash(ctx, id, sum[:]); err != nil {
+	if err := uc.sources.SetWebhookHash(ctx, id, secretbox.HashToken(token)); err != nil {
 		return "", "", "", err
 	}
 	return token, cmdbcontract.WebhookPath(id), cmdbcontract.WebhookTokenHeader, nil

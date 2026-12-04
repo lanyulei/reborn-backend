@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/job"
@@ -77,11 +76,8 @@ func (r *runnerRepo) List(ctx context.Context, keyword string, page, pageSize in
 func (r *runnerRepo) Get(ctx context.Context, id string) (*biz.Runner, error) {
 	item, err := scanRunner(r.data.Pool.QueryRow(ctx,
 		"SELECT "+runnerColumns+" FROM job_runner WHERE id = $2 AND delete_time IS NULL", biz.RunnerOnlineWindow.Seconds(), id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrRunnerNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job runner: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRunnerNotFound, "get job runner")
 	}
 	return item, nil
 }
@@ -106,7 +102,7 @@ func (r *runnerRepo) Zones(ctx context.Context) ([]string, error) {
 }
 
 func runnerWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_job_runner_name") {
+	if dbx.IsUniqueViolation(err, "uk_job_runner_name") {
 		return biz.ErrRunnerNameExists
 	}
 	return fmt.Errorf("%s job runner: %w", what, err)

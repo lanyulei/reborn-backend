@@ -8,8 +8,8 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // ---- 告警事件与通知记录 ----
@@ -17,12 +17,7 @@ import (
 type monitorAlertView struct{ s *MonitorStore }
 
 // Alerts 返回告警事件仓储视图。
-func (s *MonitorStore) Alerts() interface {
-	biz.AlertReader
-	biz.AlertStats
-} {
-	return monitorAlertView{s}
-}
+func (s *MonitorStore) Alerts() biz.AlertRepo { return monitorAlertView{s} }
 
 func (v monitorAlertView) match(a *biz.Alert, f biz.AlertFilter) bool {
 	switch {
@@ -159,7 +154,7 @@ func (v monitorAlertView) MutedCounts(_ context.Context, muteIDs []string) (map[
 type monitorLogView struct{ s *MonitorStore }
 
 // Logs 返回通知记录读仓储视图。
-func (s *MonitorStore) Logs() biz.NotifyLogReader { return monitorLogView{s} }
+func (s *MonitorStore) Logs() biz.NotifyLogRepo { return monitorLogView{s} }
 
 func (v monitorLogView) ListByAlert(_ context.Context, alertID string, limit int) ([]*biz.NotifyLog, error) {
 	v.s.mu.Lock()
@@ -210,12 +205,7 @@ func (v monitorLogView) SubscriptionHits(_ context.Context, ids []string, since 
 type monitorMuteView struct{ s *MonitorStore }
 
 // Mutes 返回屏蔽规则仓储视图。
-func (s *MonitorStore) Mutes() interface {
-	biz.MuteReader
-	biz.MuteWriter
-} {
-	return monitorMuteView{s}
-}
+func (s *MonitorStore) Mutes() biz.MuteRepo { return monitorMuteView{s} }
 
 func (v monitorMuteView) List(_ context.Context, f biz.MuteFilter, page, pageSize int64) ([]*biz.Mute, int64, error) {
 	v.s.mu.Lock()
@@ -312,12 +302,7 @@ func (v monitorMuteView) Delete(_ context.Context, id string, expectVersion int3
 type monitorSubscriptionView struct{ s *MonitorStore }
 
 // Subscriptions 返回订阅规则仓储视图。
-func (s *MonitorStore) Subscriptions() interface {
-	biz.SubscriptionReader
-	biz.SubscriptionWriter
-} {
-	return monitorSubscriptionView{s}
-}
+func (s *MonitorStore) Subscriptions() biz.SubscriptionRepo { return monitorSubscriptionView{s} }
 
 func intersects(a, b []string) bool {
 	return slices.ContainsFunc(a, func(x string) bool { return slices.Contains(b, x) })
@@ -427,12 +412,7 @@ func (v monitorSubscriptionView) Delete(_ context.Context, id string, expectVers
 type monitorOutboxView struct{ s *MonitorStore }
 
 // Outbox 返回发件箱与派发写入仓储视图。
-func (s *MonitorStore) Outbox() interface {
-	biz.OutboxRepo
-	biz.DispatchWriter
-} {
-	return monitorOutboxView{s}
-}
+func (s *MonitorStore) Outbox() biz.OutboxRepo { return monitorOutboxView{s} }
 
 // ClaimTx 取最早的待派发行；同一事件更早的待派发行存在时不领取后面的（失败退避不模拟）。
 func (v monitorOutboxView) ClaimTx(_ context.Context, _ txrun.Tx, exclude []string) (*biz.OutboxItem, error) {

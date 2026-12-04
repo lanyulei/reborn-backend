@@ -28,15 +28,28 @@ const (
 
 // ActionUsecase 动作 worker。
 type ActionUsecase struct {
-	d         *Deps
+	d         *CoreDeps
+	x         *IntegrationDeps
 	inc       *IncidentUsecase
 	proposals *ProposalUsecase
 	now       func() time.Time
 }
 
-// NewActionUsecase new an ActionUsecase.
-func NewActionUsecase(d *Deps, inc *IncidentUsecase, proposals *ProposalUsecase) *ActionUsecase {
-	return &ActionUsecase{d: d, inc: inc, proposals: proposals, now: time.Now}
+// NewActionUsecase new an ActionUsecase；必填依赖缺失时返回错误。
+func NewActionUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, proposals *ProposalUsecase) (*ActionUsecase, error) {
+	const what = "incident action usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	return newActionUsecase(d, x, inc, proposals), nil
+}
+
+// newActionUsecase 不做必填校验的装配（单元测试用）。
+func newActionUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, proposals *ProposalUsecase) *ActionUsecase {
+	return &ActionUsecase{d: d, x: x, inc: inc, proposals: proposals, now: time.Now}
 }
 
 // actionPermanent 不可重试的失败。
@@ -124,7 +137,7 @@ func (uc *ActionUsecase) finish(ctx context.Context, a *Action, status int32, no
 func (uc *ActionUsecase) execute(ctx context.Context, a *Action) error {
 	switch a.Kind {
 	case ActionAISummary:
-		if uc.d.AI == nil || !uc.d.AI.Available() {
+		if uc.x.AI == nil || !uc.x.AI.Available() {
 			return permanent("智能助手未配置模型密钥")
 		}
 		_, err := uc.inc.summarize(ctx, a.IncidentID)
@@ -199,7 +212,7 @@ func (uc *ActionUsecase) ticketNote(ctx context.Context, a *Action) error {
 			continue
 		}
 		text := fmt.Sprintf("故障 %s 已于 %s 恢复（持续 %s）。%s", inc.Number, formatOptTime(inc.ResolveTime), humanDuration(timeOf(inc.ResolveTime).Sub(inc.OccurTime)), inc.ResolveNote)
-		if err := uc.d.Tickets.Comment(ctx, ev.Detail.TicketID, creator, truncate(text, 2000)); err != nil {
+		if err := uc.x.Tickets.Comment(ctx, ev.Detail.TicketID, creator, truncate(text, 2000)); err != nil {
 			if kratosCodeIs(err, 400) || kratosCodeIs(err, 403) || isNotFound(err) {
 				uc.d.Logger.WarnContext(ctx, "incident: ticket note skipped", "ticket", ev.Detail.TicketID, "error", err)
 				continue

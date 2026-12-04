@@ -14,10 +14,11 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 通知派发参数。
@@ -85,9 +86,8 @@ func checkItem(item *OutboxItem) (reason string, levelSeq int32) {
 type DispatchUsecase struct {
 	txm    TxManager
 	outbox OutboxRepo
-	writer DispatchWriter
-	alerts AlertReader
-	rules  RuleReader
+	alerts AlertRepo
+	rules  RuleRepo
 	// matcher 订阅匹配；resolver 通知对象解析。两者与模拟触发共用同一份实现。
 	matcher  *SubscriptionMatcher
 	resolver *RecipientResolver
@@ -96,29 +96,32 @@ type DispatchUsecase struct {
 	now      func() time.Time
 	// siteURL 前端站点地址（无结尾斜杠）；空 = 通知里的链接用相对路径。
 	siteURL string
-	// 第二、三期的协作者（WithP2 注入；未注入时升级通知按失败重试，事件不带关联资源）。
-	escalations EscalationReader
-	progress    EscalationProgress
-	cis         CIIndexReader
+	// 第二、三期的可选协作者（未注入时升级通知按失败重试，事件不带关联资源）。
+	escalations EscalationRepo
+	cis         CIIndexRepo
 }
 
 // DispatchDeps 通知派发用例的依赖。
 type DispatchDeps struct {
-	Txm     TxManager
-	Outbox  OutboxRepo
-	Writer  DispatchWriter
-	Alerts  AlertReader
-	Rules   RuleReader
-	Subs    SubscriptionReader
-	Scopes  *ScopeUsecase
-	Dir     Directory
-	Leaders DeptLeaders
-	Duty    Duty
-	Events  EventWriter
-	Logger  *slog.Logger
-	Conf    *conf.Monitor
+	Txm    TxManager
+	Outbox OutboxRepo
+	Alerts AlertRepo
+	Rules  RuleRepo
+	Subs   SubscriptionRepo
+	Scopes *ScopeUsecase
+	Dir    Directory
+	Duty   Duty
+	Events EventWriter
+	Logger *slog.Logger
+	Conf   *conf.Monitor
 	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
-	Ext DispatchExt
+	// Escalations 升级策略与各级通知进度的回写；nil 时升级通知按失败重试（errEscalationUnwired）。
+	Escalations EscalationRepo
+	// CIs 资源索引：事件关联的资源（通知内容体里的 ci_id / ci_name、规则的「资源负责人」）；nil 时事件不带关联资源。
+	CIs CIIndexRepo
+	// Roster / Groups 升级策略通知对象里的「仅备班」与值班分组管理员；nil 时解析不出任何人。
+	Roster DutyRoster
+	Groups OncallGroups
 }
 
 // NewDispatchUsecase new a DispatchUsecase.
@@ -127,15 +130,12 @@ func NewDispatchUsecase(d DispatchDeps) (*DispatchUsecase, error) {
 	if err != nil {
 		return nil, err
 	}
-	uc := &DispatchUsecase{
-		txm: d.Txm, outbox: d.Outbox, writer: d.Writer, alerts: d.Alerts, rules: d.Rules,
-		matcher: NewSubscriptionMatcher(d.Subs, d.Scopes, d.Logger), resolver: NewRecipientResolver(d.Dir, d.Leaders, d.Duty, nil, nil),
+	return &DispatchUsecase{
+		txm: d.Txm, outbox: d.Outbox, alerts: d.Alerts, rules: d.Rules,
+		matcher: NewSubscriptionMatcher(d.Subs, d.Scopes, d.Logger), resolver: NewRecipientResolver(d.Dir, d.Duty, d.Roster, d.Groups),
 		events: d.Events, log: d.Logger, now: time.Now, siteURL: siteURL,
-	}
-	if d.Ext != (DispatchExt{}) {
-		uc.WithP2(d.Ext)
-	}
-	return uc, nil
+		escalations: d.Escalations, cis: d.CIs,
+	}, nil
 }
 
 // normalizeSiteURL 校验并规整 monitor.site_url：空串原样返回；否则须是不带 query / fragment / 凭据的
@@ -261,7 +261,7 @@ func (uc *DispatchUsecase) process(ctx context.Context, tx txrun.Tx, item *Outbo
 	// 引擎不写通知计数：重复通知的节奏与次数上限完全取决于这里的回写——只在触发 / 重复通知确实
 	// 派发时回写（与通知事件同事务），恢复通知与被丢弃的行不计。
 	if item.Kind != mc.NotifyKindResolved {
-		if err := uc.writer.TouchAlertTx(ctx, tx, alert.ID, item.Seq); err != nil {
+		if err := uc.outbox.TouchAlertTx(ctx, tx, alert.ID, item.Seq); err != nil {
 			return err
 		}
 	}
@@ -355,7 +355,7 @@ func (d *dispatch) writeLog(ctx context.Context, source int32, subscriptionID st
 	if recipients == nil {
 		recipients = []string{}
 	}
-	return d.uc.writer.InsertLogTx(ctx, d.tx, &NotifyLog{
+	return d.uc.outbox.InsertLogTx(ctx, d.tx, &NotifyLog{
 		ID: id, AlertID: d.alert.ID, Kind: d.item.Kind, Seq: d.seq, Level: d.item.Level, Source: source, SubscriptionID: subscriptionID,
 		Recipients: recipients, NotifyEventIDs: eventIDs, Note: note,
 	})
@@ -384,19 +384,20 @@ func (d *dispatch) dedupKey(subscriptionID string, chunk int) string {
 // emit 写通知事件：recipients 为 nil 时不带收件人写一条；否则每 maxEventRecipients 人一条。
 // 返回落库事件的 ID（去重命中时为首次事件的 ID）。
 func (d *dispatch) emit(ctx context.Context, eventType, subscriptionID string, payload mc.NotifyPayload, recipients []string) ([]string, error) {
-	raw, err := encodePayload(payload)
+	fitted, err := fitPayload(payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode %s payload: %w", eventType, err)
 	}
+	body := events.MonitorAlert{Event: eventType, NotifyPayload: fitted}
 	chunks := [][]string{nil}
 	if len(recipients) > 0 {
 		chunks = slices.Collect(slices.Chunk(recipients, maxEventRecipients))
 	}
 	ids := make([]string, 0, len(chunks))
 	for i, chunk := range chunks {
-		ev, err := d.uc.events.NotifyEvent(ctx, d.tx, biznotify.Event{
-			BizID: mc.NotifyBizID, EventType: eventType, Severity: d.alert.Severity, Title: d.title(),
-			Payload: raw, GroupKey: d.alert.GroupKey, DedupKey: d.dedupKey(subscriptionID, i), Recipients: chunk,
+		ev, err := d.uc.events.NotifyEvent(ctx, d.tx, biznotify.Notice{
+			BizID: mc.NotifyBizID, Severity: d.alert.Severity, Title: d.title(),
+			Payload: body, GroupKey: d.alert.GroupKey, DedupKey: d.dedupKey(subscriptionID, i), Recipients: chunk,
 		})
 		if err != nil {
 			return nil, err

@@ -11,7 +11,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 
 	"github.com/jackc/pgx/v5/pgconn"

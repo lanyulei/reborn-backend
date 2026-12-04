@@ -14,16 +14,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1";
 service K8sClusterService {
   // ListClusters 分页查询集群（含运行状态）。
   rpc ListClusters(ListClustersRequest) returns (ListClustersResponse) {
+    option (system.v1.perm) = "k8s.cluster.list_clusters";
     option (google.api.http) = {get: "/api/v1/k8s/cluster"};
     option (system.v1.title) = "查询集群";
   }
   // GetCluster 集群详情。
   rpc GetCluster(GetClusterRequest) returns (GetClusterResponse) {
+    option (system.v1.perm) = "k8s.cluster.get_cluster";
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{id}"};
     option (system.v1.title) = "查看集群";
   }
   // CreateCluster 登记集群。名称重复返回 409 K8S_CLUSTER_NAME_EXISTS。
   rpc CreateCluster(CreateClusterRequest) returns (CreateClusterResponse) {
+    option (system.v1.perm) = "k8s.cluster.create_cluster";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster"
       body: "*"
@@ -32,6 +35,7 @@ service K8sClusterService {
   }
   // UpdateCluster 编辑集群（整体替换；名称与接入方式不可改）。version 不一致返回 409 K8S_VERSION_CONFLICT。
   rpc UpdateCluster(UpdateClusterRequest) returns (UpdateClusterResponse) {
+    option (system.v1.perm) = "k8s.cluster.update_cluster";
     option (google.api.http) = {
       put: "/api/v1/k8s/cluster/{id}"
       body: "*"
@@ -40,11 +44,13 @@ service K8sClusterService {
   }
   // DeleteCluster 移除集群：只删除平台侧的登记、授权与令牌，不动集群内的任何资源；审计记录保留。
   rpc DeleteCluster(DeleteClusterRequest) returns (DeleteClusterResponse) {
+    option (system.v1.perm) = "k8s.cluster.delete_cluster";
     option (google.api.http) = {delete: "/api/v1/k8s/cluster/{id}"};
     option (system.v1.title) = "移除集群";
   }
   // ParseKubeconfig 解析 kubeconfig，返回可填入表单的连接信息；依赖外部命令取凭据的 kubeconfig 不支持。
   rpc ParseKubeconfig(ParseKubeconfigRequest) returns (ParseKubeconfigResponse) {
+    option (system.v1.perm) = "k8s.cluster.parse_kubeconfig";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster:parse-kubeconfig"
       body: "*"
@@ -53,6 +59,7 @@ service K8sClusterService {
   }
   // TestCluster 测试直连配置：实际连接一次并执行接入自检，返回版本、耗时与错误原文。
   rpc TestCluster(TestClusterRequest) returns (TestClusterResponse) {
+    option (system.v1.perm) = "k8s.cluster.test_cluster";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster:test"
       body: "*"
@@ -61,6 +68,7 @@ service K8sClusterService {
   }
   // InstallAgent 签发一次性的注册令牌并返回安装清单或命令；重复调用会作废之前未使用的注册令牌。
   rpc InstallAgent(InstallAgentRequest) returns (InstallAgentResponse) {
+    option (system.v1.perm) = "k8s.cluster.install_agent";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{id}:agent-install"
       body: "*"
@@ -69,6 +77,7 @@ service K8sClusterService {
   }
   // RevokeAgent 吊销该集群的全部 Agent 令牌：已连接的 Agent 立即断开，需重新安装才能接入。
   rpc RevokeAgent(RevokeAgentRequest) returns (RevokeAgentResponse) {
+    option (system.v1.perm) = "k8s.cluster.revoke_agent";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{id}:agent-revoke"
       body: "*"
@@ -77,6 +86,8 @@ service K8sClusterService {
   }
   // ListClusterOptions 当前用户数据范围内的已启用集群（集群切换器用）；超管返回全部。
   rpc ListClusterOptions(ListClusterOptionsRequest) returns (ListClusterOptionsResponse) {
+    option (system.v1.perm) = "k8s.cluster.list_cluster_options";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster-option"};
     option (system.v1.title) = "查询可用集群";
   }

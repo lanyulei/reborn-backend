@@ -14,6 +14,9 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1"
 // external_key 为幂等键：同一接入源重复提交返回同一故障。接入源不能开 S1。
 service IncidentOpenService {
   rpc OpenCreateIncident(OpenCreateIncidentRequest) returns (OpenIncidentResponse) {
+    option (system.v1.perm) = "incident.open.open_create_incident";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 开放接口，给外部系统用
     option (google.api.http) = {
       post: "/api/v1/open/incident"
       body: "*"
@@ -21,11 +24,17 @@ service IncidentOpenService {
     option (system.v1.title) = "开放接口：开启故障";
   }
   rpc OpenGetIncident(OpenGetIncidentRequest) returns (OpenIncidentResponse) {
+    option (system.v1.perm) = "incident.open.open_get_incident";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 开放接口，给外部系统用
     option (google.api.http) = {get: "/api/v1/open/incident/{id}"};
     option (system.v1.title) = "开放接口：查询故障";
   }
   // OpenAppendNote 追加一条备注（来源标记为接入源）。
   rpc OpenAppendNote(OpenAppendNoteRequest) returns (OpenIncidentResponse) {
+    option (system.v1.perm) = "incident.open.open_append_note";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 开放接口，给外部系统用
     option (google.api.http) = {
       post: "/api/v1/open/incident/{id}/note"
       body: "*"
@@ -34,6 +43,9 @@ service IncidentOpenService {
   }
   // OpenResolveIncident 置已恢复（只能恢复本接入源开出的故障）。
   rpc OpenResolveIncident(OpenResolveIncidentRequest) returns (OpenIncidentResponse) {
+    option (system.v1.perm) = "incident.open.open_resolve_incident";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 开放接口，给外部系统用
     option (google.api.http) = {
       post: "/api/v1/open/incident/{id}:resolve"
       body: "*"

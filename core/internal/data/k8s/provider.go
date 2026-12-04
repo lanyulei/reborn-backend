@@ -14,7 +14,6 @@ import (
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/k8splane"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -22,9 +21,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/google/wire"
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ProviderSet is 容器平台域 data providers。
@@ -55,19 +52,13 @@ var ProviderSet = wire.NewSet(
 // SecretSealer 集群凭据加密：kit/secretbox（AES-256-GCM），主密钥与通知渠道凭据相同
 // （REBORN_NOTIFY_MASTER_KEY）。只暴露 Seal——core 不解密集群凭据，解密只发生在数据面。
 type SecretSealer struct {
-	box *secretbox.Box
+	box secretbox.Sealer
 }
 
 var _ biz.SecretSealer = (*SecretSealer)(nil)
 
-// NewSecretSealer 由启动配置构造；主密钥未配置时构造成功，Seal 返回 ErrSecretUnavailable。
-func NewSecretSealer(c *conf.Notify) (*SecretSealer, error) {
-	box, err := secretbox.New(c.GetMaster().GetKey())
-	if err != nil {
-		return nil, err
-	}
-	return &SecretSealer{box: box}, nil
-}
+// NewSecretSealer 由顶层 data 包构造的加密器（只写面）包装；主密钥未配置时 Seal 返回 ErrSecretUnavailable。
+func NewSecretSealer(box secretbox.Sealer) *SecretSealer { return &SecretSealer{box: box} }
 
 // Seal implements biz.SecretSealer.
 func (s *SecretSealer) Seal(plaintext string) ([]byte, error) {
@@ -76,12 +67,6 @@ func (s *SecretSealer) Seal(plaintext string) ([]byte, error) {
 		return nil, biz.ErrSecretUnavailable
 	}
 	return out, err
-}
-
-// isUniqueViolation 报告是否为指定唯一约束的冲突。
-func isUniqueViolation(err error, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation && pgErr.ConstraintName == constraint
 }
 
 // sqlArgs 动态条件的实参收集器：add 追加一个实参并返回其占位符（$n）。

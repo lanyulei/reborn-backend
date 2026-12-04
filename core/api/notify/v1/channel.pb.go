@@ -2093,17 +2093,17 @@ const file_notify_v1_channel_proto_rawDesc = "" +
 	"\x1cNOTIFY_CHANNEL_TYPE_DINGTALK\x10\x03\x12\x1d\n" +
 	"\x19NOTIFY_CHANNEL_TYPE_WECOM\x10\x04\x12\x1e\n" +
 	"\x1aNOTIFY_CHANNEL_TYPE_FEISHU\x10\x05\x12\x1e\n" +
-	"\x1aNOTIFY_CHANNEL_TYPE_PLUGIN\x10\x062\xc2\t\n" +
-	"\x14NotifyChannelService\x12\x8b\x01\n" +
-	"\rCreateChannel\x12\x1f.notify.v1.CreateChannelRequest\x1a .notify.v1.CreateChannelResponse\"7\xc2\xf3\x18\x12创建通知渠道\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/notify/channel\x12\x90\x01\n" +
-	"\rUpdateChannel\x12\x1f.notify.v1.UpdateChannelRequest\x1a .notify.v1.UpdateChannelResponse\"<\xc2\xf3\x18\x12更新通知渠道\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/notify/channel/{id}\x12\x8d\x01\n" +
-	"\rDeleteChannel\x12\x1f.notify.v1.DeleteChannelRequest\x1a .notify.v1.DeleteChannelResponse\"9\xc2\xf3\x18\x12删除通知渠道\x82\xd3\xe4\x93\x02\x1d*\x1b/api/v1/notify/channel/{id}\x12\x84\x01\n" +
+	"\x1aNOTIFY_CHANNEL_TYPE_PLUGIN\x10\x062\xd2\v\n" +
+	"\x14NotifyChannelService\x12\xac\x01\n" +
+	"\rCreateChannel\x12\x1f.notify.v1.CreateChannelRequest\x1a .notify.v1.CreateChannelResponse\"X\xc2\xf3\x18\x12创建通知渠道\xca\xf3\x18\x1dnotify.channel.create_channel\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/notify/channel\x12\xb1\x01\n" +
+	"\rUpdateChannel\x12\x1f.notify.v1.UpdateChannelRequest\x1a .notify.v1.UpdateChannelResponse\"]\xc2\xf3\x18\x12更新通知渠道\xca\xf3\x18\x1dnotify.channel.update_channel\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/notify/channel/{id}\x12\xae\x01\n" +
+	"\rDeleteChannel\x12\x1f.notify.v1.DeleteChannelRequest\x1a .notify.v1.DeleteChannelResponse\"Z\xc2\xf3\x18\x12删除通知渠道\xca\xf3\x18\x1dnotify.channel.delete_channel\x82\xd3\xe4\x93\x02\x1d*\x1b/api/v1/notify/channel/{id}\x12\xa2\x01\n" +
 	"\n" +
-	"GetChannel\x12\x1c.notify.v1.GetChannelRequest\x1a\x1d.notify.v1.GetChannelResponse\"9\xc2\xf3\x18\x12查询通知渠道\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/channel/{id}\x12\x8b\x01\n" +
-	"\fListChannels\x12\x1e.notify.v1.ListChannelsRequest\x1a\x1f.notify.v1.ListChannelsResponse\":\xc2\xf3\x18\x18查询通知渠道列表\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/notify/channel\x12\x9b\x01\n" +
-	"\rSendTestEvent\x12\x1f.notify.v1.SendTestEventRequest\x1a .notify.v1.SendTestEventResponse\"G\xc2\xf3\x18\x18发送渠道测试事件\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/notify/channel/{id}:test\x12\x9b\x01\n" +
-	"\x11ListChannelHealth\x12#.notify.v1.ListChannelHealthRequest\x1a$.notify.v1.ListChannelHealthResponse\";\xc2\xf3\x18\x12查询渠道健康\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/notify/channel-health\x12\xa7\x01\n" +
-	"\x12ListChannelPlugins\x12$.notify.v1.ListChannelPluginsRequest\x1a%.notify.v1.ListChannelPluginsResponse\"D\xc2\xf3\x18\x1b查询可用的渠道插件\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/notify/channel-pluginB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"GetChannel\x12\x1c.notify.v1.GetChannelRequest\x1a\x1d.notify.v1.GetChannelResponse\"W\xc2\xf3\x18\x12查询通知渠道\xca\xf3\x18\x1anotify.channel.get_channel\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/channel/{id}\x12\xab\x01\n" +
+	"\fListChannels\x12\x1e.notify.v1.ListChannelsRequest\x1a\x1f.notify.v1.ListChannelsResponse\"Z\xc2\xf3\x18\x18查询通知渠道列表\xca\xf3\x18\x1cnotify.channel.list_channels\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/notify/channel\x12\xbd\x01\n" +
+	"\rSendTestEvent\x12\x1f.notify.v1.SendTestEventRequest\x1a .notify.v1.SendTestEventResponse\"i\xc2\xf3\x18\x18发送渠道测试事件\xca\xf3\x18\x1enotify.channel.send_test_event\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/notify/channel/{id}:test\x12\xc1\x01\n" +
+	"\x11ListChannelHealth\x12#.notify.v1.ListChannelHealthRequest\x1a$.notify.v1.ListChannelHealthResponse\"a\xc2\xf3\x18\x12查询渠道健康\xca\xf3\x18\"notify.channel.list_channel_health\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/notify/channel-health\x12\xce\x01\n" +
+	"\x12ListChannelPlugins\x12$.notify.v1.ListChannelPluginsRequest\x1a%.notify.v1.ListChannelPluginsResponse\"k\xc2\xf3\x18\x1b查询可用的渠道插件\xca\xf3\x18#notify.channel.list_channel_plugins\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/notify/channel-pluginB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_channel_proto_rawDescOnce sync.Once

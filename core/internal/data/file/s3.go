@@ -15,8 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/storage"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/sigv4"
+	"github.com/lanyulei/reborn/backend/kit/storage"
 )
 
 // DriverS3 S3 兼容对象存储驱动名（file_object.driver）：AWS S3 / MinIO / 阿里云 OSS 的
@@ -61,6 +62,9 @@ type S3Config struct {
 	PathStyle bool
 	// Prefix 对象键前缀，可空（多个环境共用一个桶时区分）。
 	Prefix string
+	// Policy endpoint 的出站策略（配置 outbound，kit/netguard）：每次建连对解析出的地址判定。零值 = 只拒绝任何策略下
+	// 都不允许的地址（测试用）。
+	Policy netguard.Policy
 }
 
 // S3Store S3 兼容对象存储：手写的最小 SigV4 客户端（PUT / GET / DELETE Object），
@@ -109,7 +113,8 @@ func NewS3Store(cfg S3Config, maxSize int64) (*S3Store, error) {
 		s.base += "/" + cfg.Prefix
 	}
 	s.client = &http.Client{
-		Timeout: s3RequestTimeout,
+		Timeout:   s3RequestTimeout,
+		Transport: netguard.Transport(cfg.Policy, nil),
 		// 已签名的请求不跟随重定向：换了主机签名即失效，也不把凭据派生的签名带去别处。
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}

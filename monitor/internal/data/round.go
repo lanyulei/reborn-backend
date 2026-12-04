@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -17,6 +18,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 )
+
+// sqlAlertFiring 活跃告警状态的字面量：拼进 ON CONFLICT 的谓词（须与部分唯一索引的谓词一致，不能作参数），取值只来自契约。
+var sqlAlertFiring = strconv.Itoa(int(monitorcontract.AlertFiring))
 
 var _ biz.RoundRepo = (*roundRepo)(nil)
 
@@ -330,7 +334,7 @@ func insertAlerts(ctx context.Context, tx pgx.Tx, task *biz.Task, round *biz.Rou
 		             $17::text[], $18::text[], $19::bool[], $20::int4[], $21::text[], $22::text[], $23::text[])
 		      AS v(id, fingerprint, severity, query_index, value, labels, annotations, muted, mute_id, group_key,
 		           inhibited, inhibit_kind, inhibit_id, inhibit_alert_id, ci_id)
-		 ON CONFLICT (fingerprint) WHERE status = 1 DO UPDATE
+		 ON CONFLICT (fingerprint) WHERE status = `+sqlAlertFiring+` DO UPDATE
 		   SET severity = EXCLUDED.severity, value = EXCLUDED.value, expr = EXCLUDED.expr, last_fire_time = EXCLUDED.last_fire_time,
 		       group_id = EXCLUDED.group_id, rule_name = EXCLUDED.rule_name,
 		       muted = EXCLUDED.muted, mute_id = EXCLUDED.mute_id, inhibited = EXCLUDED.inhibited, inhibit_kind = EXCLUDED.inhibit_kind,

@@ -15,12 +15,12 @@ func TestMergeClearsReviewStateOfMergedIncident(t *testing.T) {
 	src := &Incident{ID: "i1", Number: "INC-1", Status: StatusResolved, ReviewStatus: ReviewPending, ReviewDue: &due, ReviewRemind: reviewRemindDue}
 	dst := &Incident{ID: "i2", Number: "INC-2", Status: StatusOpen, ReviewStatus: ReviewDrafting}
 	writer := &mapWriter{byID: map[string]*Incident{"i1": src, "i2": dst}}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Admins: fakeAdmins{}, Events: &recordingEvents{}, Links: &stubLinks{},
 		Incidents: &inspectIncidents{inc: src, listed: []*Incident{dst}},
 		Dir:       fakeDirectory{}, Rules: stubRules{}, Proposals: &fakeProposals{}, Notify: &fakeNotify{}, Webhooks: fakeWebhookRepo{}, Logger: testLogger(),
 	}
-	uc := NewIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
+	uc := testIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
 	uc.now = func() time.Time { return now }
 
 	v, err := uc.Merge(context.Background(), "u1", "i1", "i2", "重复故障")

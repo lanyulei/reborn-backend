@@ -2,15 +2,14 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 var _ biz.ActionRepo = (*actionRepo)(nil)
@@ -25,7 +24,7 @@ type actionRepo struct {
 func NewActionRepo(data *basedata.Data) *actionRepo { return &actionRepo{data: data} }
 
 // actionQueue 动作表的租约队列 SQL（kit/dbx.LeaseQueue）。
-var actionQueue = dbx.LeaseQueue{Table: "monitor_alert_action", Pending: mc.ActionPending}
+var actionQueue = dbx.NewLeaseQueue(dbx.LeaseQueue{Table: "monitor_alert_action", Pending: mc.ActionPending})
 
 // Claim implements biz.ActionRepo。单条语句：行锁 + SKIP LOCKED 选出到期的待执行动作，尝试次数 +1 并把
 // next_time 推到租约之后——语句结束即释放行锁，执行期间靠 next_time 挡住别的实例。走
@@ -47,7 +46,7 @@ func (r *actionRepo) Claim(ctx context.Context, slow bool, limit int, lease time
 		if err := rows.Scan(&a.ID, &a.AlertID, &a.Kind, &payload, &a.Attempts); err != nil {
 			return nil, fmt.Errorf("scan monitor alert action: %w", err)
 		}
-		if err := decodeJSON(payload, &a.Payload, "alert action payload"); err != nil {
+		if err := dbx.DecodeJSON(payload, &a.Payload, "alert action payload"); err != nil {
 			return nil, err
 		}
 		items = append(items, &a)
@@ -62,11 +61,7 @@ func (r *actionRepo) Renew(ctx context.Context, a *biz.AlertAction, lease time.D
 
 // FinishTx implements biz.ActionRepo。同样的围栏；未命中返回 false。
 func (r *actionRepo) FinishTx(ctx context.Context, tx txrun.Tx, a *biz.AlertAction, status int32, note string) (bool, error) {
-	ptx, ok := basedata.PgxTx(tx)
-	if !ok {
-		return false, errors.New("finish monitor alert action: transaction handle is not a pgx transaction")
-	}
-	return actionQueue.Finish(ctx, ptx, a.ID, a.Attempts, status, note)
+	return actionQueue.Finish(ctx, basedata.Execer(tx), a.ID, a.Attempts, status, note)
 }
 
 // Retry implements biz.ActionRepo。同样的围栏；未命中（已被重新领取或已终结）是空操作。

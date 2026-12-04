@@ -3,7 +3,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -11,11 +10,10 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/knowledge"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/google/wire"
-	"github.com/jackc/pgerrcode"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ProviderSet is knowledge 域 data providers.
@@ -50,24 +48,29 @@ func (a *sqlArgs) add(v any) string {
 	return "$" + strconv.Itoa(len(a.args))
 }
 
-// isUniqueViolation 报告是否为指定唯一约束 / 索引的冲突（constraint 为空不区分）。
-func isUniqueViolation(err error, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation &&
-		(constraint == "" || pgErr.ConstraintName == constraint)
-}
-
-// execer Pool 与 Tx 共有的执行面。
+// execer 写入面：只要 Exec 与受影响行数（与 txrun.Tx 的 Exec 同形）。
 type execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Exec(ctx context.Context, sql string, args ...any) (int64, error)
 }
 
-// execFrom 返回本次写入应使用的连接：ctx 携带事务句柄时用事务，否则用连接池。
+// execFrom 返回本次写入应使用的连接：ctx 携带事务句柄（txrun.NewContext）时用事务的窄视图，否则用连接池。
 func execFrom(ctx context.Context, data *basedata.Data) execer {
-	if tx, ok := basedata.PgxTx(txrun.FromContext(ctx)); ok {
+	if tx := txrun.FromContext(ctx); tx != nil {
 		return tx
 	}
-	return data.Pool
+	return poolExecer{pool: data.Pool}
+}
+
+// poolExecer 把连接池的 Exec 收成受影响行数。
+type poolExecer struct{ pool *pgxpool.Pool }
+
+// Exec implements execer。
+func (p poolExecer) Exec(ctx context.Context, sql string, args ...any) (int64, error) {
+	tag, err := p.pool.Exec(ctx, sql, args...)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 // nullTime 把 *time.Time 规整为可直接作为实参的值。

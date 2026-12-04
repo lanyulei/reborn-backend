@@ -955,14 +955,14 @@ const file_oncall_v1_share_proto_rawDesc = "" +
 	"\n" +
 	"scope_type\x18\x02 \x01(\x05R\tscopeType\x12,\n" +
 	"\x05items\x18\x03 \x03(\v2\x16.oncall.v1.PublicShiftR\x05items\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription2\xbf\a\n" +
-	"\x12OncallShareService\x12\x94\x01\n" +
-	"\x0eListShareLinks\x12 .oncall.v1.ListShareLinksRequest\x1a!.oncall.v1.ListShareLinksResponse\"=\xc2\xf3\x18\x18查询公共值班地址\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/oncall/share-link\x12\x9a\x01\n" +
-	"\x0fCreateShareLink\x12!.oncall.v1.CreateShareLinkRequest\x1a\".oncall.v1.CreateShareLinkResponse\"@\xc2\xf3\x18\x18新建公共值班地址\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/oncall/share-link\x12\xa8\x01\n" +
-	"\x11GetShareLinkToken\x12#.oncall.v1.GetShareLinkTokenRequest\x1a$.oncall.v1.GetShareLinkTokenResponse\"H\xc2\xf3\x18\x18查看公共值班地址\x82\xd3\xe4\x93\x02&\x12$/api/v1/oncall/share-link/{id}/token\x12\xa2\x01\n" +
-	"\x0eResetShareLink\x12 .oncall.v1.ResetShareLinkRequest\x1a!.oncall.v1.ResetShareLinkResponse\"K\xc2\xf3\x18\x18重置公共值班地址\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/oncall/share-link/{id}/reset\x12\x9c\x01\n" +
-	"\x0fDeleteShareLink\x12!.oncall.v1.DeleteShareLinkRequest\x1a\".oncall.v1.DeleteShareLinkResponse\"B\xc2\xf3\x18\x18作废公共值班地址\x82\xd3\xe4\x93\x02 *\x1e/api/v1/oncall/share-link/{id}\x12\x85\x01\n" +
-	"\x11GetPublicCalendar\x12#.oncall.v1.GetPublicCalendarRequest\x1a$.oncall.v1.GetPublicCalendarResponse\"%\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/oncall/public/{token}B:Z8github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1b\x06proto3"
+	"\vdescription\x18\x04 \x01(\tR\vdescription2\x9e\t\n" +
+	"\x12OncallShareService\x12\xb5\x01\n" +
+	"\x0eListShareLinks\x12 .oncall.v1.ListShareLinksRequest\x1a!.oncall.v1.ListShareLinksResponse\"^\xc2\xf3\x18\x18查询公共值班地址\xca\xf3\x18\x1doncall.share.list_share_links\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/oncall/share-link\x12\xc0\x01\n" +
+	"\x0fCreateShareLink\x12!.oncall.v1.CreateShareLinkRequest\x1a\".oncall.v1.CreateShareLinkResponse\"f\xc2\xf3\x18\x18新建公共值班地址\xca\xf3\x18\x1eoncall.share.create_share_link\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/oncall/share-link\x12\xd1\x01\n" +
+	"\x11GetShareLinkToken\x12#.oncall.v1.GetShareLinkTokenRequest\x1a$.oncall.v1.GetShareLinkTokenResponse\"q\xc2\xf3\x18\x18查看公共值班地址\xca\xf3\x18!oncall.share.get_share_link_token\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02&\x12$/api/v1/oncall/share-link/{id}/token\x12\xc7\x01\n" +
+	"\x0eResetShareLink\x12 .oncall.v1.ResetShareLinkRequest\x1a!.oncall.v1.ResetShareLinkResponse\"p\xc2\xf3\x18\x18重置公共值班地址\xca\xf3\x18\x1doncall.share.reset_share_link\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/oncall/share-link/{id}/reset\x12\xbe\x01\n" +
+	"\x0fDeleteShareLink\x12!.oncall.v1.DeleteShareLinkRequest\x1a\".oncall.v1.DeleteShareLinkResponse\"d\xc2\xf3\x18\x18作废公共值班地址\xca\xf3\x18\x1eoncall.share.delete_share_link\x82\xd3\xe4\x93\x02 *\x1e/api/v1/oncall/share-link/{id}\x12\xad\x01\n" +
+	"\x11GetPublicCalendar\x12#.oncall.v1.GetPublicCalendarRequest\x1a$.oncall.v1.GetPublicCalendarResponse\"M\xca\xf3\x18 oncall.share.get_public_calendar\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/oncall/public/{token}B:Z8github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1b\x06proto3"
 
 var (
 	file_oncall_v1_share_proto_rawDescOnce sync.Once

@@ -89,7 +89,7 @@ func TestWebhookRun_OutcomesPerRow(t *testing.T) {
 		"https://flap.example": {true, errors.New("timeout")},
 		"https://nope.example": {false, errors.New("410 gone")},
 	}}
-	uc := &WebhookUsecase{d: &Deps{Outbox: outbox, Webhooks: hooks, Cipher: plainCipher{}, Sender: sender, Logger: testLogger()}, now: time.Now}
+	uc := &WebhookUsecase{d: &CoreDeps{Outbox: outbox, Webhooks: hooks, Cipher: plainCipher{}, Sender: sender, Logger: testLogger()}, now: time.Now}
 
 	n, err := uc.Run(context.Background())
 	if err != nil || n != 7 {

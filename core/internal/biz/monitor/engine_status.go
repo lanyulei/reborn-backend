@@ -82,17 +82,13 @@ type EngineStatus struct {
 	CICount     int32
 }
 
-// EngineReader 引擎运行状态读仓储（运行表，引擎写；core 只读）。
-type EngineReader interface {
+// EngineRepo 引擎运行状态读仓储（运行表，引擎写；core 只读）：实例、任务汇总与当前的问题对象。
+type EngineRepo interface {
 	// Instances 最近 stale 内有心跳的实例（至多 200 个），存活的在前、按实例标识排序；alive 内有心跳的
 	// 标为存活（以数据库时钟判定）。已不存活的实例 Leader 恒为 false。
 	Instances(ctx context.Context, alive, stale time.Duration) ([]*EngineInstance, error)
 	// Summary 评估任务（只计启用且未删除的规则）、记录规则任务与通知发件箱的汇总。
 	Summary(ctx context.Context) (*EngineSummary, error)
-}
-
-// EngineIssues 引擎当前的问题对象读仓储。
-type EngineIssues interface {
 	// Datasources 启用且探活失败的数据源，按开始时间升序，至多 limit 个。
 	Datasources(ctx context.Context, limit int) ([]*EngineDatasourceIssue, error)
 	// Rules 连续失败不少于 threshold 次的规则（只在 groups 范围内），按开始时间升序，至多 limit 条。
@@ -103,14 +99,13 @@ type EngineIssues interface {
 // 全局资源）；持续失败的规则只返回调用方数据范围内的。
 type EngineUsecase struct {
 	scopes *ScopeUsecase
-	reader EngineReader
-	issues EngineIssues
-	cis    CIIndexReader
+	engine EngineRepo
+	cis    CIIndexRepo
 }
 
 // NewEngineUsecase new an EngineUsecase.
-func NewEngineUsecase(scopes *ScopeUsecase, reader EngineReader, issues EngineIssues, cis CIIndexReader) *EngineUsecase {
-	return &EngineUsecase{scopes: scopes, reader: reader, issues: issues, cis: cis}
+func NewEngineUsecase(scopes *ScopeUsecase, engine EngineRepo, cis CIIndexRepo) *EngineUsecase {
+	return &EngineUsecase{scopes: scopes, engine: engine, cis: cis}
 }
 
 // engineHealthy 引擎整体是否正常：至少一个存活的评估实例、有存活的选主实例，且逾期任务不超过任务总数的
@@ -141,19 +136,19 @@ func (uc *EngineUsecase) Status(ctx context.Context, userID string) (*EngineStat
 		return nil, err
 	}
 	out := &EngineStatus{Rules: []*EngineRuleIssue{}}
-	if out.Instances, err = uc.reader.Instances(ctx, EngineAliveWindow, EngineStaleWindow); err != nil {
+	if out.Instances, err = uc.engine.Instances(ctx, EngineAliveWindow, EngineStaleWindow); err != nil {
 		return nil, err
 	}
-	summary, err := uc.reader.Summary(ctx)
+	summary, err := uc.engine.Summary(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out.Summary, out.Healthy = *summary, engineHealthy(out.Instances, summary)
-	if out.Datasources, err = uc.issues.Datasources(ctx, engineMaxIssues); err != nil {
+	if out.Datasources, err = uc.engine.Datasources(ctx, engineMaxIssues); err != nil {
 		return nil, err
 	}
 	if groups := scope.Filter(""); !groups.Empty() {
-		if out.Rules, err = uc.issues.Rules(ctx, groups, EngineFailingThreshold, engineMaxIssues); err != nil {
+		if out.Rules, err = uc.engine.Rules(ctx, groups, EngineFailingThreshold, engineMaxIssues); err != nil {
 			return nil, err
 		}
 		for _, r := range out.Rules {

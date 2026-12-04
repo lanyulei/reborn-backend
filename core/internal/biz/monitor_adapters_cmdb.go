@@ -5,13 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
-
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	bizmonitor "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
-	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 )
@@ -20,57 +17,22 @@ import (
 // CMDB
 // ---------------------------------------------------------------------------
 
-// monitorImpactScan 展开影响面时向 CMDB 读取的拓扑节点数上限（cmdb 域自身的上限）。
-const monitorImpactScan = bizcmdb.TopologyMaxNodes
-
-type monitorCMDBViewer struct {
-	scopes    *bizcmdb.ScopeUsecase
-	cis       *bizcmdb.CIUsecase
-	relations *bizcmdb.RelationUsecase
-	topology  []bizmonitor.TopologyRelation
+type monitorCMDB struct {
+	port   *CIPort
+	models *bizcmdb.ModelUsecase
 }
 
-// NewMonitorCMDBViewer 构造监控域的 CMDB 资源查看适配器。
-func NewMonitorCMDBViewer(scopes *bizcmdb.ScopeUsecase, cis *bizcmdb.CIUsecase, relations *bizcmdb.RelationUsecase, c *conf.Monitor) (bizmonitor.CMDBViewer, error) {
-	topology, err := bizmonitor.TopologyRelations(c)
-	if err != nil {
-		return nil, err
-	}
-	return monitorCMDBViewer{scopes: scopes, cis: cis, relations: relations, topology: topology}, nil
+// NewMonitorCMDB 构造监控域的 CMDB 适配器：资源查看一行转发到 CIPort（权限、数据范围、拓扑展开都在端口里），
+// 模型候选项取自 cmdb 域的模型用例。
+func NewMonitorCMDB(port *CIPort, models *bizcmdb.ModelUsecase) bizmonitor.CMDB {
+	return monitorCMDB{port: port, models: models}
 }
 
-// access 调用方在资源管理里的可见性判定：须持有「查询资源详情」接口权限，再按他的 CMDB 数据范围逐个判断。
-// 没有接口权限时返回恒假的判定。
-func (m monitorCMDBViewer) access(ctx context.Context, userID string) (func(modelCode, env string) bool, error) {
-	ok, err := m.scopes.Allowed(ctx, userID, bizsystem.OperationCode(cmdbv1.OperationCmdbCIServiceGetCI))
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return func(string, string) bool { return false }, nil
-	}
-	scope, err := m.scopes.Resolve(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	return scope.Allows, nil
-}
-
-// Card implements bizmonitor.CMDBViewer.
-func (m monitorCMDBViewer) Card(ctx context.Context, userID, ciID string) (*bizmonitor.CICard, bool, error) {
-	ci, err := m.cis.GetByID(ctx, ciID)
-	if kerrors.Is(err, bizcmdb.ErrCINotFound) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	allows, err := m.access(ctx, userID)
-	if err != nil {
-		return nil, false, err
-	}
-	if !allows(ci.ModelCode, ci.Env) {
-		return nil, true, nil
+// Card implements bizmonitor.CMDB.
+func (m monitorCMDB) Card(ctx context.Context, userID, ciID string) (*bizmonitor.CICard, bool, error) {
+	ci, exists, err := m.port.Card(ctx, userID, ciID)
+	if err != nil || ci == nil {
+		return nil, exists, err
 	}
 	return &bizmonitor.CICard{
 		ID: ci.ID, Name: ci.Name, ModelCode: ci.ModelCode, ModelName: ci.ModelName, Env: ci.Env, Status: ci.Status,
@@ -78,80 +40,25 @@ func (m monitorCMDBViewer) Card(ctx context.Context, userID, ciID string) (*bizm
 	}, true, nil
 }
 
-// Impact implements bizmonitor.CMDBViewer。先向 CMDB 读出资源周围的拓扑（不分方向、至多三层），再只沿
-// 配置的拓扑关系、按「上游 → 下游」的方向在内存里展开——CMDB 的拓扑接口只能按 src → dst 一个方向过滤，
-// 而拓扑关系里上游可能在任一侧（如 uplink 的上游是 dst）。
-func (m monitorCMDBViewer) Impact(ctx context.Context, userID, ciID string, depth, limit int) ([]bizmonitor.CIImpact, bool, error) {
-	nodes, edges, truncated, err := m.relations.Neighbors(ctx, ciID, "", bizcmdb.TopologyMaxDepth, monitorImpactScan)
-	if kerrors.Is(err, bizcmdb.ErrCINotFound) {
-		return nil, false, nil
-	}
+// Impact implements bizmonitor.CMDB：不可查看的下游只给 ID、名称、层级。
+func (m monitorCMDB) Impact(ctx context.Context, userID, ciID string, depth, limit int) ([]bizmonitor.CIImpact, bool, error) {
+	hits, truncated, err := m.port.Downstream(ctx, userID, ciID, depth, limit)
 	if err != nil {
 		return nil, false, err
 	}
-	allows, err := m.access(ctx, userID)
-	if err != nil {
-		return nil, false, err
-	}
-	byID := make(map[string]*bizcmdb.TopologyNode, len(nodes))
-	for _, n := range nodes {
-		byID[n.ID] = n
-	}
-	down := make(map[string][]string, len(edges))
-	for _, e := range edges {
-		i := slices.IndexFunc(m.topology, func(r bizmonitor.TopologyRelation) bool { return r.TypeCode == e.TypeCode })
-		if i < 0 {
-			continue
+	out := make([]bizmonitor.CIImpact, 0, len(hits))
+	for _, h := range hits {
+		item := bizmonitor.CIImpact{ID: h.ID, Name: h.Name, Depth: h.Depth}
+		if h.CanView {
+			item.ModelCode, item.ModelName, item.CanView = h.ModelCode, h.ModelName, true
 		}
-		up, lower := e.SrcID, e.DstID
-		if !m.topology[i].UpstreamSrc {
-			up, lower = e.DstID, e.SrcID
-		}
-		down[up] = append(down[up], lower)
-	}
-	seen := map[string]struct{}{ciID: {}}
-	frontier := []string{ciID}
-	out := make([]bizmonitor.CIImpact, 0, 16)
-	for level := 1; level <= depth && len(frontier) > 0; level++ {
-		var layer []bizmonitor.CIImpact
-		for _, cur := range frontier {
-			for _, id := range down[cur] {
-				n := byID[id]
-				if _, dup := seen[id]; dup || n == nil {
-					continue
-				}
-				seen[id] = struct{}{}
-				item := bizmonitor.CIImpact{ID: n.ID, Name: n.Name, Depth: int32(level)} // #nosec G115 -- 层数至多 3
-				if allows(n.ModelCode, n.Env) {
-					item.ModelCode, item.ModelName, item.CanView = n.ModelCode, n.ModelName, true
-				}
-				layer = append(layer, item)
-			}
-		}
-		slices.SortStableFunc(layer, func(a, b bizmonitor.CIImpact) int { return strings.Compare(a.Name, b.Name) })
-		frontier = frontier[:0]
-		for _, item := range layer {
-			frontier = append(frontier, item.ID)
-		}
-		out = append(out, layer...)
-	}
-	if len(out) > limit {
-		return out[:limit], true, nil
+		out = append(out, item)
 	}
 	return out, truncated, nil
 }
 
-type monitorCMDBCatalog struct {
-	models *bizcmdb.ModelUsecase
-}
-
-// NewMonitorCMDBCatalog 构造监控域的 CMDB 模型候选项适配器。
-func NewMonitorCMDBCatalog(models *bizcmdb.ModelUsecase) bizmonitor.CMDBCatalog {
-	return monitorCMDBCatalog{models: models}
-}
-
-// Models implements bizmonitor.CMDBCatalog：启用的模型，按名称排序。
-func (m monitorCMDBCatalog) Models(ctx context.Context) ([]bizmonitor.CIModel, error) {
+// Models implements bizmonitor.CMDB：启用的模型，按名称排序。
+func (m monitorCMDB) Models(ctx context.Context) ([]bizmonitor.CIModel, error) {
 	enabled := bizcmdb.ModelStatusEnabled
 	models, err := monitorPages(func(page, pageSize int64) ([]*bizcmdb.Model, int64, error) {
 		return m.models.ListModels(ctx, bizcmdb.ModelFilter{Status: &enabled}, page, pageSize)

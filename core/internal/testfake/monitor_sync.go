@@ -8,8 +8,8 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // MonitorSyncStore 监控域资源索引、工作日历快照与事件动作仓储的内存实现（monitor-ci-sync /
@@ -118,16 +118,24 @@ func (s *MonitorSyncStore) SetAction(id string, mutate func(a *MonitorActionRow)
 // monitorCIIndexView 资源索引的读写视图。
 type monitorCIIndexView struct{ s *MonitorSyncStore }
 
-// CIIndex 资源索引仓储（读、配置版本、同步入口）。
-func (s *MonitorSyncStore) CIIndex() interface {
-	biz.CIIndexReader
-	biz.CfgVersionReader
-	biz.CIIndexStore
-} {
-	return monitorCIIndexView{s}
+// CIIndex 资源索引仓储（读、环境取值、配置版本、同步入口）。
+func (s *MonitorSyncStore) CIIndex() biz.CIIndexRepo { return monitorCIIndexView{s} }
+
+// ListEnvs implements biz.CIIndexRepo：有效资源上不同的非空环境取值，按字典序。
+func (v monitorCIIndexView) ListEnvs(_ context.Context, limit int) ([]string, error) {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	var out []string
+	for _, e := range v.s.cis {
+		if e.Valid && e.Env != "" && !slices.Contains(out, e.Env) {
+			out = append(out, e.Env)
+		}
+	}
+	slices.Sort(out)
+	return out[:min(len(out), limit)], nil
 }
 
-// Briefs implements biz.CIIndexReader.
+// Briefs implements biz.CIIndexRepo.
 func (v monitorCIIndexView) Briefs(_ context.Context, ids []string) (map[string]*biz.CIEntry, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -140,7 +148,7 @@ func (v monitorCIIndexView) Briefs(_ context.Context, ids []string) (map[string]
 	return out, nil
 }
 
-// ListValid implements biz.CIIndexReader.
+// ListValid implements biz.CIIndexRepo.
 func (v monitorCIIndexView) ListValid(_ context.Context, limit int) ([]*biz.CIEntry, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -153,7 +161,7 @@ func (v monitorCIIndexView) ListValid(_ context.Context, limit int) ([]*biz.CIEn
 	return out, nil
 }
 
-// Summary implements biz.CIIndexReader.
+// Summary implements biz.CIIndexRepo.
 func (v monitorCIIndexView) Summary(context.Context) (int32, *time.Time, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -170,13 +178,13 @@ func (v monitorCIIndexView) Summary(context.Context) (int32, *time.Time, error) 
 	return valid, last, nil
 }
 
-// CfgVersion implements biz.CfgVersionReader.
+// CfgVersion implements biz.CIIndexRepo.
 func (v monitorCIIndexView) CfgVersion(_ context.Context, name string) (int64, error) {
 	return v.s.CfgVersionOf(name), nil
 }
 
-// Sync implements biz.CIIndexStore：同步锁被占用时不执行；fn 出错时本轮的写入全部回滚。
-func (v monitorCIIndexView) Sync(ctx context.Context, fn func(ctx context.Context, w biz.CIIndexWriter, r biz.CIIndexReconciler) (int, error)) (bool, error) {
+// Sync implements biz.CIIndexRepo：同步锁被占用时不执行；fn 出错时本轮的写入全部回滚。
+func (v monitorCIIndexView) Sync(ctx context.Context, fn func(ctx context.Context, tx biz.CIIndexTx) (int, error)) (bool, error) {
 	v.s.mu.Lock()
 	if v.s.syncing {
 		v.s.mu.Unlock()
@@ -189,7 +197,7 @@ func (v monitorCIIndexView) Sync(ctx context.Context, fn func(ctx context.Contex
 	}
 	v.s.mu.Unlock()
 
-	changed, err := fn(ctx, tx, tx)
+	changed, err := fn(ctx, tx)
 
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -214,7 +222,7 @@ type monitorCIIndexTx struct {
 	touched map[string]struct{}
 }
 
-// HighWater implements biz.CIIndexWriter.
+// HighWater implements biz.CIIndexTx.
 func (t *monitorCIIndexTx) HighWater(context.Context) (*time.Time, error) {
 	var hw *time.Time
 	for _, e := range t.cis {
@@ -231,7 +239,7 @@ func sameCIEntry(a, b *biz.CIEntry) bool {
 		a.Valid == b.Valid && slices.Equal(a.Tags, b.Tags) && maps.EqualFunc(a.Attrs, b.Attrs, slices.Equal[[]string])
 }
 
-// Upsert implements biz.CIIndexWriter：内容没变的行不算写入；上游资源不动；更新时间只进不退。
+// Upsert implements biz.CIIndexTx：内容没变的行不算写入；上游资源不动；更新时间只进不退。
 func (t *monitorCIIndexTx) Upsert(_ context.Context, entries []*biz.CIEntry) (int, error) {
 	changed := 0
 	for _, in := range entries {
@@ -257,7 +265,7 @@ func (t *monitorCIIndexTx) Upsert(_ context.Context, entries []*biz.CIEntry) (in
 	return changed, nil
 }
 
-// InvalidateExcept implements biz.CIIndexReconciler.
+// InvalidateExcept implements biz.CIIndexTx.
 func (t *monitorCIIndexTx) InvalidateExcept(_ context.Context, keep []string) (int, error) {
 	kept := make(map[string]struct{}, len(keep))
 	for _, id := range keep {
@@ -274,7 +282,7 @@ func (t *monitorCIIndexTx) InvalidateExcept(_ context.Context, keep []string) (i
 	return changed, nil
 }
 
-// SetUpstreams implements biz.CIIndexReconciler.
+// SetUpstreams implements biz.CIIndexTx.
 func (t *monitorCIIndexTx) SetUpstreams(_ context.Context, upstreams map[string][]string) (int, error) {
 	changed := 0
 	for id, e := range t.cis {
@@ -291,12 +299,7 @@ func (t *monitorCIIndexTx) SetUpstreams(_ context.Context, upstreams map[string]
 type monitorCalendarView struct{ s *MonitorSyncStore }
 
 // Calendar 工作日历快照仓储。
-func (s *MonitorSyncStore) Calendar() interface {
-	biz.CalendarReader
-	biz.CalendarStore
-} {
-	return monitorCalendarView{s}
-}
+func (s *MonitorSyncStore) Calendar() biz.CalendarRepo { return monitorCalendarView{s} }
 
 func sameCalendar(a, b *mc.CalendarSnapshot) bool {
 	if a == nil || b == nil {
@@ -306,7 +309,7 @@ func sameCalendar(a, b *mc.CalendarSnapshot) bool {
 		slices.Equal(a.Holidays, b.Holidays) && slices.Equal(a.Workdays, b.Workdays)
 }
 
-// Snapshot implements biz.CalendarReader.
+// Snapshot implements biz.CalendarRepo.
 func (v monitorCalendarView) Snapshot(context.Context) (mc.CalendarSnapshot, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -316,7 +319,7 @@ func (v monitorCalendarView) Snapshot(context.Context) (mc.CalendarSnapshot, err
 	return *v.s.calendar, nil
 }
 
-// Save implements biz.CalendarStore.
+// Save implements biz.CalendarRepo.
 func (v monitorCalendarView) Save(_ context.Context, snap *mc.CalendarSnapshot) (bool, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()

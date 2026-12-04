@@ -11,6 +11,7 @@ import (
 	"github.com/lanyulei/reborn/backend/cmdb/internal/data/collector/aws"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/data/collector/tencent"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/data/collector/vmware"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 // defaultRequestTimeout 单次出站请求超时缺省值（AGENTS §7：≤3s）。
@@ -22,16 +23,17 @@ const defaultRequestTimeout = 3 * time.Second
 // collect_timeout（任务 ctx）约束，这里只是不让单次请求先于它超时。request_timeout 配得更大时以配置为准。
 const vmwareRequestTimeout = 2 * time.Minute
 
-// NewRegistry 按配置构造全部采集器。
-func NewRegistry(c *conf.Sync) []biz.Collector {
+// NewRegistry 按配置构造全部采集器；policy 是采集源目标地址（云厂商 endpoint、vCenter）的出站策略
+// （配置 outbound，kit/netguard）。
+func NewRegistry(c *conf.Sync, policy netguard.Policy) []biz.Collector {
 	timeout := c.GetWorker().GetRequestTimeout().AsDuration()
 	if timeout <= 0 {
 		timeout = defaultRequestTimeout
 	}
 	return []biz.Collector{
-		aliyun.New(timeout),
-		tencent.New(timeout),
-		aws.New(timeout),
-		vmware.New(max(timeout, vmwareRequestTimeout)),
+		aliyun.New(timeout, policy),
+		tencent.New(timeout, policy),
+		aws.New(timeout, policy),
+		vmware.New(max(timeout, vmwareRequestTimeout), policy),
 	}
 }

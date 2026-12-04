@@ -15,6 +15,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1";
 service OncallScheduleService {
   // ListSchedules 查询值班表（可按分组过滤），不分页。
   rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse) {
+    option (system.v1.perm) = "oncall.schedule.list_schedules";
     option (google.api.http) = {
       get: "/api/v1/oncall/schedule"
     };
@@ -22,6 +23,7 @@ service OncallScheduleService {
   }
   // CreateSchedule 新建值班表并生成班次。
   rpc CreateSchedule(CreateScheduleRequest) returns (CreateScheduleResponse) {
+    option (system.v1.perm) = "oncall.schedule.create_schedule";
     option (google.api.http) = {
       post: "/api/v1/oncall/schedule"
       body: "*"
@@ -30,6 +32,7 @@ service OncallScheduleService {
   }
   // GetSchedule 查询值班表详情。
   rpc GetSchedule(GetScheduleRequest) returns (GetScheduleResponse) {
+    option (system.v1.perm) = "oncall.schedule.get_schedule";
     option (google.api.http) = {
       get: "/api/v1/oncall/schedule/{id}"
     };
@@ -37,6 +40,7 @@ service OncallScheduleService {
   }
   // UpdateSchedule 修改值班表配置并重排尚未开始的自动班次。
   rpc UpdateSchedule(UpdateScheduleRequest) returns (UpdateScheduleResponse) {
+    option (system.v1.perm) = "oncall.schedule.update_schedule";
     option (google.api.http) = {
       put: "/api/v1/oncall/schedule/{id}"
       body: "*"
@@ -45,6 +49,7 @@ service OncallScheduleService {
   }
   // UpdateScheduleStatus 启用/停用值班表；停用即结束进行中的班次并清除未开始的班次。
   rpc UpdateScheduleStatus(UpdateScheduleStatusRequest) returns (UpdateScheduleStatusResponse) {
+    option (system.v1.perm) = "oncall.schedule.update_schedule_status";
     option (google.api.http) = {
       put: "/api/v1/oncall/schedule/{id}/status"
       body: "*"
@@ -53,6 +58,7 @@ service OncallScheduleService {
   }
   // DeleteSchedule 删除值班表（班次一并清除，公共地址随之失效）。
   rpc DeleteSchedule(DeleteScheduleRequest) returns (DeleteScheduleResponse) {
+    option (system.v1.perm) = "oncall.schedule.delete_schedule";
     option (google.api.http) = {
       delete: "/api/v1/oncall/schedule/{id}"
     };
@@ -60,6 +66,8 @@ service OncallScheduleService {
   }
   // PreviewSchedule 用草稿配置预览排班与异常，不写库。
   rpc PreviewSchedule(PreviewScheduleRequest) returns (PreviewScheduleResponse) {
+    option (system.v1.perm) = "oncall.schedule.preview_schedule";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/oncall/schedule:preview"
       body: "*"
@@ -68,6 +76,7 @@ service OncallScheduleService {
   }
   // ListShifts 按时间范围查询班次，并返回范围内的排班异常；范围上限 100 天。
   rpc ListShifts(ListShiftsRequest) returns (ListShiftsResponse) {
+    option (system.v1.perm) = "oncall.schedule.list_shifts";
     option (google.api.http) = {
       get: "/api/v1/oncall/shift"
     };
@@ -75,6 +84,7 @@ service OncallScheduleService {
   }
   // CreateOverride 替班：把某段时间的值班人换成另一名分组成员。
   rpc CreateOverride(CreateOverrideRequest) returns (CreateOverrideResponse) {
+    option (system.v1.perm) = "oncall.schedule.create_override";
     option (google.api.http) = {
       post: "/api/v1/oncall/shift/override"
       body: "*"
@@ -83,6 +93,7 @@ service OncallScheduleService {
   }
   // RevokeOverride 撤销替班：恢复为自动排班结果（已结束的替班不可撤销）。
   rpc RevokeOverride(RevokeOverrideRequest) returns (RevokeOverrideResponse) {
+    option (system.v1.perm) = "oncall.schedule.revoke_override";
     option (google.api.http) = {
       delete: "/api/v1/oncall/shift/override/{id}"
     };
@@ -91,6 +102,7 @@ service OncallScheduleService {
   // SendScheduleNotification 手动发送值班通知：自动通知没有发出时由分组管理员补发。
   // 上班提醒发给所选班次的主、备值班人；每日播报按路由投递。与自动通知互不影响。
   rpc SendScheduleNotification(SendScheduleNotificationRequest) returns (SendScheduleNotificationResponse) {
+    option (system.v1.perm) = "oncall.schedule.send_schedule_notification";
     option (google.api.http) = {
       post: "/api/v1/oncall/schedule/{id}/notification"
       body: "*"
@@ -99,6 +111,7 @@ service OncallScheduleService {
   }
   // ListScheduleNotificationResults 查询手动发送的值班通知的投递结果。
   rpc ListScheduleNotificationResults(ListScheduleNotificationResultsRequest) returns (ListScheduleNotificationResultsResponse) {
+    option (system.v1.perm) = "oncall.schedule.list_schedule_notification_results";
     option (google.api.http) = {
       get: "/api/v1/oncall/schedule/{id}/notification"
     };
@@ -106,6 +119,7 @@ service OncallScheduleService {
   }
   // GetCurrentDuty 查询此刻的值班人与下一次交接时间。
   rpc GetCurrentDuty(GetCurrentDutyRequest) returns (GetCurrentDutyResponse) {
+    option (system.v1.perm) = "oncall.schedule.get_current_duty";
     option (google.api.http) = {
       get: "/api/v1/oncall/current"
     };
@@ -114,6 +128,7 @@ service OncallScheduleService {
   // GetNotificationStatus 值班通知是否配通：按事件类型看通知规则里有没有可用的渠道。
   // 只读检查，用于在值班表页面提示「通知发不出去」并引导去配置。
   rpc GetNotificationStatus(GetNotificationStatusRequest) returns (GetNotificationStatusResponse) {
+    option (system.v1.perm) = "oncall.schedule.get_notification_status";
     option (google.api.http) = {
       get: "/api/v1/oncall/notification-status"
     };

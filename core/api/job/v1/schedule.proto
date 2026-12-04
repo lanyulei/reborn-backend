@@ -18,11 +18,13 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/job/v1;v1";
 service JobScheduleService {
   // ListJobSchedules 分页查询定时作业。
   rpc ListJobSchedules(ListJobSchedulesRequest) returns (ListJobSchedulesResponse) {
+    option (system.v1.perm) = "job.schedule.list_job_schedules";
     option (google.api.http) = {get: "/api/v1/job/schedule"};
     option (system.v1.title) = "查询定时作业";
   }
   // CreateJobSchedule 新建定时作业；Cron 表达式或参数不合法返回 400 JOB_SCHEDULE_INVALID。
   rpc CreateJobSchedule(CreateJobScheduleRequest) returns (CreateJobScheduleResponse) {
+    option (system.v1.perm) = "job.schedule.create_job_schedule";
     option (google.api.http) = {
       post: "/api/v1/job/schedule"
       body: "*"
@@ -32,6 +34,7 @@ service JobScheduleService {
   // UpdateJobSchedule 编辑定时作业（整体替换；启停也经此接口）。version 不一致返回 409 JOB_VERSION_CONFLICT。
   // 负责人变更为当前操作人。
   rpc UpdateJobSchedule(UpdateJobScheduleRequest) returns (UpdateJobScheduleResponse) {
+    option (system.v1.perm) = "job.schedule.update_job_schedule";
     option (google.api.http) = {
       put: "/api/v1/job/schedule/{id}"
       body: "*"
@@ -40,11 +43,14 @@ service JobScheduleService {
   }
   // DeleteJobSchedule 删除定时作业；已提交的执行不受影响。
   rpc DeleteJobSchedule(DeleteJobScheduleRequest) returns (DeleteJobScheduleResponse) {
+    option (system.v1.perm) = "job.schedule.delete_job_schedule";
     option (google.api.http) = {delete: "/api/v1/job/schedule/{id}"};
     option (system.v1.title) = "删除定时作业";
   }
   // PreviewJobSchedule 校验 Cron 表达式并返回接下来的 5 个触发时间。
   rpc PreviewJobSchedule(PreviewJobScheduleRequest) returns (PreviewJobScheduleResponse) {
+    option (system.v1.perm) = "job.schedule.preview_job_schedule";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/job/schedule:preview"
       body: "*"

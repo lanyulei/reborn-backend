@@ -16,6 +16,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1";
 service CmdbCIService {
   // ListCIs 分页查询资源：按类型、关键字、状态、环境、标签与属性等值过滤。
   rpc ListCIs(ListCIsRequest) returns (ListCIsResponse) {
+    option (system.v1.perm) = "cmdb.ci.list_cis";
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci"
     };
@@ -23,6 +24,7 @@ service CmdbCIService {
   }
   // GetCI 查询资源详情（含各关系类型的关联统计）。
   rpc GetCI(GetCIRequest) returns (GetCIResponse) {
+    option (system.v1.perm) = "cmdb.ci.get_ci";
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci/{id}"
     };
@@ -30,6 +32,7 @@ service CmdbCIService {
   }
   // CreateCI 创建资源；attrs 按类型字段定义校验。
   rpc CreateCI(CreateCIRequest) returns (CreateCIResponse) {
+    option (system.v1.perm) = "cmdb.ci.create_ci";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci"
       body: "*"
@@ -38,6 +41,7 @@ service CmdbCIService {
   }
   // UpdateCI 更新资源（携带 version 乐观锁；attrs 按键合并，显式 null 清空）。
   rpc UpdateCI(UpdateCIRequest) returns (UpdateCIResponse) {
+    option (system.v1.perm) = "cmdb.ci.update_ci";
     option (google.api.http) = {
       put: "/api/v1/cmdb/ci/{id}"
       body: "*"
@@ -46,6 +50,7 @@ service CmdbCIService {
   }
   // TransitionCI 资源状态流转（planning → active → maintenance ⇄ active → retired）。
   rpc TransitionCI(TransitionCIRequest) returns (TransitionCIResponse) {
+    option (system.v1.perm) = "cmdb.ci.transition_ci";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci/{id}:transition"
       body: "*"
@@ -54,6 +59,7 @@ service CmdbCIService {
   }
   // DeleteCI 删除资源（软删；仍有关系时 409）。
   rpc DeleteCI(DeleteCIRequest) returns (DeleteCIResponse) {
+    option (system.v1.perm) = "cmdb.ci.delete_ci";
     option (google.api.http) = {
       delete: "/api/v1/cmdb/ci/{id}"
     };
@@ -61,6 +67,7 @@ service CmdbCIService {
   }
   // RestoreCI 从回收站恢复已删除的资源；名称或唯一规则已被其它资源占用时 409。
   rpc RestoreCI(RestoreCIRequest) returns (RestoreCIResponse) {
+    option (system.v1.perm) = "cmdb.ci.restore_ci";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci/{id}:restore"
       body: "*"
@@ -69,6 +76,7 @@ service CmdbCIService {
   }
   // BatchUpdateCIs 批量修改资源的负责人 / 环境 / 标签 / 属性；逐条执行、逐条返回结果（互不影响）。
   rpc BatchUpdateCIs(BatchUpdateCIsRequest) returns (BatchCIsResponse) {
+    option (system.v1.perm) = "cmdb.ci.batch_update_cis";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci:batchUpdate"
       body: "*"
@@ -77,6 +85,7 @@ service CmdbCIService {
   }
   // BatchTransitionCIs 批量变更资源状态；逐条执行、逐条返回结果。
   rpc BatchTransitionCIs(BatchTransitionCIsRequest) returns (BatchCIsResponse) {
+    option (system.v1.perm) = "cmdb.ci.batch_transition_cis";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci:batchTransition"
       body: "*"
@@ -85,6 +94,7 @@ service CmdbCIService {
   }
   // BatchDeleteCIs 批量删除资源（软删，进回收站）；逐条执行、逐条返回结果。
   rpc BatchDeleteCIs(BatchDeleteCIsRequest) returns (BatchCIsResponse) {
+    option (system.v1.perm) = "cmdb.ci.batch_delete_cis";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci:batchDelete"
       body: "*"
@@ -93,6 +103,7 @@ service CmdbCIService {
   }
   // ListOwnerCandidates 可选负责人（启用的系统用户，仅 ID 与显示名）；供资源表单与筛选使用。
   rpc ListOwnerCandidates(ListOwnerCandidatesRequest) returns (ListOwnerCandidatesResponse) {
+    option (system.v1.perm) = "cmdb.ci.list_owner_candidates";
     option (google.api.http) = {
       get: "/api/v1/cmdb/owner-candidate"
     };
@@ -100,6 +111,7 @@ service CmdbCIService {
   }
   // ListCIHistory 分页查询资源变更历史（倒序）。
   rpc ListCIHistory(ListCIHistoryRequest) returns (ListCIHistoryResponse) {
+    option (system.v1.perm) = "cmdb.ci.list_ci_history";
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci/{id}/history"
     };
@@ -108,6 +120,7 @@ service CmdbCIService {
   // UnclaimCI 解除同步托管：把由采集源维护的资源改回人工维护（来源置为 manual、清空外部标识），
   // 之后同步不再更新或退役它。认领错了、或想自行接管某条同步资源时使用。
   rpc UnclaimCI(UnclaimCIRequest) returns (UnclaimCIResponse) {
+    option (system.v1.perm) = "cmdb.ci.unclaim_ci";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci/{id}:unclaim"
       body: "*"
@@ -116,6 +129,7 @@ service CmdbCIService {
   }
   // GetCIAt 时间点回溯：按变更历史倒推资源在指定时刻的状态（基本信息与属性；不含关联）。
   rpc GetCIAt(GetCIAtRequest) returns (GetCIAtResponse) {
+    option (system.v1.perm) = "cmdb.ci.get_ci_at";
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci/{id}/at"
     };
@@ -124,6 +138,8 @@ service CmdbCIService {
   // ImportCIs 批量导入（按名称 upsert）：dry_run=true 只校验并给出每行将执行的动作，
   // 不落库；正式导入逐行独立提交，失败行不影响其它行。
   rpc ImportCIs(ImportCIsRequest) returns (ImportCIsResponse) {
+    option (system.v1.perm) = "cmdb.ci.import_cis";
+    option (system.v1.no_tool) = true;  // HttpBody 与大批量载荷不适合作为对话工具
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci:import"
       body: "*"
@@ -132,6 +148,8 @@ service CmdbCIService {
   }
   // ExportCIs 导出某类型资源为 CSV（固定列 + 全部未废弃字段），最多 10000 行。
   rpc ExportCIs(ExportCIsRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "cmdb.ci.export_cis";
+    option (system.v1.no_tool) = true;  // HttpBody 与大批量载荷不适合作为对话工具
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci:export"
     };
@@ -139,6 +157,7 @@ service CmdbCIService {
   }
   // SearchCIs 全局搜索：名称 / 外部标识 / 标签 / 任意属性值模糊匹配，跨类型返回前 N 条。
   rpc SearchCIs(SearchCIsRequest) returns (SearchCIsResponse) {
+    option (system.v1.perm) = "cmdb.ci.search_cis";
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci:search"
     };
@@ -146,6 +165,7 @@ service CmdbCIService {
   }
   // ListHistory 全局变更审计：跨资源按类型 / 动作 / 操作者 / 时间检索。
   rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse) {
+    option (system.v1.perm) = "cmdb.ci.list_history";
     option (google.api.http) = {
       get: "/api/v1/cmdb/history"
     };

@@ -41,16 +41,15 @@ type ResolveNote struct {
 // RecipientResolver 把通知对象解析为可用用户。roster / groups 只有升级策略用得到，可以为 nil
 // （此时升级策略里的「仅备班」与值班分组解析不出任何人）。
 type RecipientResolver struct {
-	dir     Directory
-	leaders DeptLeaders
-	duty    Duty
-	roster  DutyRoster
-	groups  OncallGroups
+	dir    Directory
+	duty   Duty
+	roster DutyRoster
+	groups OncallGroups
 }
 
 // NewRecipientResolver new a RecipientResolver.
-func NewRecipientResolver(dir Directory, leaders DeptLeaders, duty Duty, roster DutyRoster, groups OncallGroups) *RecipientResolver {
-	return &RecipientResolver{dir: dir, leaders: leaders, duty: duty, roster: roster, groups: groups}
+func NewRecipientResolver(dir Directory, duty Duty, roster DutyRoster, groups OncallGroups) *RecipientResolver {
+	return &RecipientResolver{dir: dir, duty: duty, roster: roster, groups: groups}
 }
 
 // ResolveSession 一次派发（或一次模拟）内的解析会话：同一张值班表只查一次。非并发安全。
@@ -92,7 +91,7 @@ func (s *ResolveSession) usersOnDuty(ctx context.Context, scheduleIDs []string, 
 // （上级链不够长）时退回到能找到的最高一级。
 func (s *ResolveSession) deptLeaders(ctx context.Context, deptID string, up int32) ([]string, error) {
 	for level := int(up) + 1; level >= 1; level-- {
-		leaders, err := s.r.leaders.DeptLeaderIDs(ctx, deptID, level, "")
+		leaders, err := s.r.dir.DeptLeaderIDs(ctx, deptID, level, "")
 		if err != nil {
 			return nil, fmt.Errorf("resolve leaders of dept %s: %w", deptID, err)
 		}
@@ -320,7 +319,7 @@ type compiledSubscription struct {
 // 再做标签匹配与所有者数据范围判定。进程内只有「已编译匹配器」缓存，按 (订阅 ID, 版本) 取用，不承载
 // 正确性；可并发使用。
 type SubscriptionMatcher struct {
-	subs   SubscriptionReader
+	subs   SubscriptionRepo
 	scopes *ScopeUsecase
 	log    *slog.Logger
 
@@ -330,7 +329,7 @@ type SubscriptionMatcher struct {
 }
 
 // NewSubscriptionMatcher new a SubscriptionMatcher.
-func NewSubscriptionMatcher(subs SubscriptionReader, scopes *ScopeUsecase, logger *slog.Logger) *SubscriptionMatcher {
+func NewSubscriptionMatcher(subs SubscriptionRepo, scopes *ScopeUsecase, logger *slog.Logger) *SubscriptionMatcher {
 	return &SubscriptionMatcher{subs: subs, scopes: scopes, log: logger, compiled: map[string]compiledSubscription{}}
 }
 

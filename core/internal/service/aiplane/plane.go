@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
@@ -28,19 +27,24 @@ const maxPlaneBodyBytes = 256 << 10
 // PlaneService core 对数据面开放的内部接口（/internal/v1/plane/*）：只做身份校验、编解码；策略在 biz。
 // 这些路由不经过 JWT 中间件（数据面没有用户令牌），身份只认 kit/planeid 的签名头。
 type PlaneService struct {
-	key []byte
-	uc  *biz.PlaneUsecase
-	log *slog.Logger
-	now func() time.Time
+	verifier *planeid.Verifier
+	uc       *biz.PlaneUsecase
+	log      *slog.Logger
 }
 
-// NewPlaneService new a PlaneService。密钥不足 32 字节时每个请求都被拒绝（401）：数据面没部署时这些接口本就没人调。
+// NewPlaneService new a PlaneService。密钥未配置或不足 32 字节时每个请求都被拒绝（401）：数据面没部署时这些接口
+// 本就没人调。
 func NewPlaneService(c *conf.AI, uc *biz.PlaneUsecase, logger *slog.Logger) *PlaneService {
-	key := []byte(c.GetInternalKey())
-	if len(key) < planeid.MinInternalKeyBytes {
-		key = nil
+	keys, err := planeid.ParseKeyring(c.GetInternalKey())
+	if err != nil {
+		keys = planeid.Keyring{}
 	}
-	return &PlaneService{key: key, uc: uc, log: logger, now: time.Now}
+	s := &PlaneService{uc: uc, log: logger}
+	if !keys.Empty() {
+		s.verifier = planeid.NewVerifier(keys)
+		s.verifier.MaxBody = maxPlaneBodyBytes
+	}
+	return s
 }
 
 // Register 把内部接口挂到路由上（原生 net/http 处理器：不走生成代码与中间件链）。
@@ -58,10 +62,10 @@ func (s *PlaneService) Register(handle func(path string, h http.Handler)) {
 // identify 校验身份头。任何失败都以同一个 401 应答，细节只进日志。
 func (s *PlaneService) identify(r *http.Request) (planeid.Identity, error) {
 	var id planeid.Identity
-	if s.key == nil {
+	if s.verifier == nil {
 		return id, kerrors.Unauthorized(aicontract.ReasonIdentity, "ai.internal_key is not configured")
 	}
-	if err := planeid.Verify(r.Header, s.key, s.now(), &id); err != nil {
+	if err := s.verifier.Verify(r, &id); err != nil {
 		s.log.Warn("ai plane identity rejected", "error", err, "remote", r.RemoteAddr, "path", r.URL.Path)
 		return id, kerrors.Unauthorized(aicontract.ReasonIdentity, "internal identity is missing, invalid or expired")
 	}

@@ -12,7 +12,7 @@ import (
 
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/docparse"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // fakeIngestRepo 内存导入任务仓储：只记录 process 的落账结果（状态与错误）。

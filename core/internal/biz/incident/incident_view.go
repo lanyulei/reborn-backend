@@ -61,6 +61,8 @@ type View struct {
 type nameSet struct {
 	users, businesses, cis, rules, incidents []string
 	names                                    map[string]string
+	// viewer 以谁的身份读资源名（CMDB 按他的数据范围过滤）；系统自己的处理（通知文案）用 SystemActor。
+	viewer string
 }
 
 func (n *nameSet) user(ids ...string)     { n.users = append(n.users, ids...) }
@@ -106,7 +108,7 @@ func (uc *IncidentUsecase) resolve(ctx context.Context, n *nameSet) error {
 		}
 	}
 	if ids := uniq(n.cis); len(ids) > 0 {
-		cards, err := uc.d.CMDB.Cards(ctx, ids)
+		cards, err := uc.x.CMDB.Cards(ctx, n.viewer, ids)
 		if err != nil {
 			return err
 		}
@@ -152,7 +154,7 @@ func (uc *IncidentUsecase) views(ctx context.Context, userID string, items []*In
 	if err != nil {
 		return nil, err
 	}
-	ns := &nameSet{}
+	ns := &nameSet{viewer: userID}
 	for _, it := range items {
 		ns.user(it.CommanderID)
 		ns.business(it.BusinessID)
@@ -213,7 +215,7 @@ func (uc *IncidentUsecase) activeAlerts(ctx context.Context, incidentID string) 
 	for _, l := range links {
 		ids = append(ids, l.AlertID)
 	}
-	n, err := uc.d.Alerts.CountFiring(ctx, ids)
+	n, err := uc.x.Alerts.CountFiring(ctx, ids)
 	if err != nil {
 		return 0, err
 	}

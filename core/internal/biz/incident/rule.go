@@ -25,11 +25,21 @@ const (
 
 // RuleUsecase 触发规则。
 type RuleUsecase struct {
-	d *Deps
+	d *CoreDeps
+	x *IntegrationDeps
 }
 
-// NewRuleUsecase new a RuleUsecase.
-func NewRuleUsecase(d *Deps) *RuleUsecase { return &RuleUsecase{d: d} }
+// NewRuleUsecase new a RuleUsecase；必填依赖缺失时返回错误。
+func NewRuleUsecase(d *CoreDeps, x *IntegrationDeps) (*RuleUsecase, error) {
+	const what = "incident rule usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	return &RuleUsecase{d: d, x: x}, nil
+}
 
 // RuleView 规则及其展示信息。
 type RuleView struct {
@@ -58,7 +68,7 @@ func (uc *RuleUsecase) validateRule(ctx context.Context, s *RuleSpec) (MatcherSe
 		return nil, detail(ErrRuleInvalid, "match.min_severity must be 0-4")
 	}
 	s.Match.GroupIDs, s.Match.RuleIDs, s.Match.ModelCodes = uniq(s.Match.GroupIDs), uniq(s.Match.RuleIDs), uniq(s.Match.ModelCodes)
-	matchers, err := uc.d.Matchers.Compile(s.Match.Matchers)
+	matchers, err := uc.x.Matchers.Compile(s.Match.Matchers)
 	if err != nil {
 		return nil, detail(ErrRuleInvalid, "matchers: %v", err)
 	}
@@ -108,7 +118,7 @@ func (uc *RuleUsecase) validateRule(ctx context.Context, s *RuleSpec) (MatcherSe
 		}
 	}
 	if s.Response.CommanderScheduleID != "" {
-		names, err := uc.d.Schedules.ScheduleNames(ctx, []string{s.Response.CommanderScheduleID})
+		names, err := uc.x.Schedules.ScheduleNames(ctx, []string{s.Response.CommanderScheduleID})
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +155,7 @@ func (uc *RuleUsecase) views(ctx context.Context, items []*Rule) ([]*RuleView, e
 	if err != nil {
 		return nil, err
 	}
-	scheduleNames, err := uc.d.Schedules.ScheduleNames(ctx, uniq(schedules))
+	scheduleNames, err := uc.x.Schedules.ScheduleNames(ctx, uniq(schedules))
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +425,7 @@ func (uc *RuleUsecase) Test(ctx context.Context, spec RuleSpec, hours int) (*Tes
 	if hours <= 0 {
 		hours = 24
 	}
-	alerts, err := uc.d.Alerts.RecentFiring(ctx, time.Now().Add(-time.Duration(hours)*time.Hour), testScanLimit)
+	alerts, err := uc.x.Alerts.RecentFiring(ctx, time.Now().Add(-time.Duration(hours)*time.Hour), testScanLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -484,7 +494,7 @@ func (uc *RuleUsecase) matchContextFor(ctx context.Context, alerts []*AlertRef) 
 	if ids = uniq(ids); len(ids) == 0 {
 		return mc, nil
 	}
-	cards, err := uc.d.CMDB.Cards(ctx, ids)
+	cards, err := uc.x.CMDB.Cards(ctx, SystemActor, ids) // 规则按资源类型匹配：平台自己的处理
 	if err != nil {
 		return mc, err
 	}

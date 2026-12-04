@@ -9,6 +9,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 
 	"github.com/jackc/pgx/v5"
@@ -21,11 +22,11 @@ var _ biz.ConfigRepo = (*configRepo)(nil)
 // jsonb 解码结构与 core biz 的 json 标签一致（契约）。
 type configRepo struct {
 	data *Data
-	box  *SecretBox
+	box  secretbox.Opener // 只读面：管道只解密
 }
 
 // NewConfigRepo new a configRepo.
-func NewConfigRepo(data *Data, box *SecretBox) *configRepo {
+func NewConfigRepo(data *Data, box secretbox.Opener) *configRepo {
 	return &configRepo{data: data, box: box}
 }
 

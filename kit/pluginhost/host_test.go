@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/plugin"
+	"github.com/lanyulei/reborn/backend/kit/plugin/host"
 )
 
 // testManifest 测试插件自报的清单。
@@ -54,7 +55,7 @@ type fakeStore struct {
 	desired []Bundle
 	err     error
 	reports map[string]InstanceState // 包 ID → 最近一次上报
-	iso     plugin.Isolation
+	iso     host.Isolation
 
 	stateWrites  int
 	foundWrites  int
@@ -70,7 +71,7 @@ func (s *fakeStore) Desired(context.Context, string) ([]Bundle, error) {
 	return append([]Bundle(nil), s.desired...), s.err
 }
 
-func (s *fakeStore) Report(_ context.Context, _, _ string, iso plugin.Isolation, states []InstanceState) error {
+func (s *fakeStore) Report(_ context.Context, _, _ string, iso host.Isolation, states []InstanceState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stateWrites++
@@ -131,7 +132,7 @@ type fixture struct {
 	t      *testing.T
 	host   *Host
 	store  *fakeStore
-	m      *plugin.Manager
+	m      *host.Manager
 	srcDir string
 	sum    string
 	clock  time.Time
@@ -149,7 +150,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
-	m, err := plugin.NewManager(plugin.Options{Dir: filepath.Join(root, "work"), Logger: log})
+	m, err := host.NewManager(host.Options{Dir: filepath.Join(root, "work"), Logger: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,15 +220,15 @@ func TestSyncLoadsAndReports(t *testing.T) {
 	f.store.set(f.bundle())
 	f.sync(1)
 	// 加载时拉起进程核对清单，通过之后预检进程即停掉：进程在首次调用时才常驻。
-	if st := f.store.report(t, "id-1"); st.State != plugin.StateStopped || st.Starts != 0 || st.Revision != 1 || st.Version != "1" || st.LastError != "" {
+	if st := f.store.report(t, "id-1"); st.State != host.StateStopped || st.Starts != 0 || st.Revision != 1 || st.Version != "1" || st.LastError != "" {
 		t.Fatalf("report after load = %+v", st)
 	}
-	if f.store.iso != plugin.IsolationWatchdog {
+	if f.store.iso != host.IsolationWatchdog {
 		t.Fatalf("reported isolation = %q", f.store.iso)
 	}
 	_ = f.pid()
 	f.sync(0) // 没有变化：不重复加载
-	if st := f.store.report(t, "id-1"); st.State != plugin.StateRunning || st.PID == 0 || st.Starts != 1 {
+	if st := f.store.report(t, "id-1"); st.State != host.StateRunning || st.PID == 0 || st.Starts != 1 {
 		t.Fatalf("report while running = %+v", st)
 	}
 }
@@ -254,7 +255,7 @@ func TestLoadFailureIsRetriedWithBackoff(t *testing.T) {
 	}
 	f.clock = f.clock.Add(loadRetryBase)
 	f.sync(1)
-	if st := f.store.report(t, "id-1"); st.State != plugin.StateStopped || st.Revision != 1 || st.LastError != "" {
+	if st := f.store.report(t, "id-1"); st.State != host.StateStopped || st.Revision != 1 || st.LastError != "" {
 		t.Fatalf("report after retry = %+v", st)
 	}
 }
@@ -285,7 +286,7 @@ func TestBadUpgradeKeepsRunningRevision(t *testing.T) {
 	f.store.set(bad)
 	f.sync(0)
 	st := f.store.report(t, "id-1")
-	if st.State != plugin.StateRunning || st.Revision != 1 || st.Version != "1" || !strings.Contains(st.LastError, "sha256 mismatch") {
+	if st.State != host.StateRunning || st.Revision != 1 || st.Version != "1" || !strings.Contains(st.LastError, "sha256 mismatch") {
 		t.Fatalf("report after a bad upgrade = %+v", st)
 	}
 	if got := f.pid(); got != before {
@@ -324,7 +325,7 @@ func TestEnableDisableAndRestart(t *testing.T) {
 	if _, err := f.host.Call(context.Background(), "alpha", "echo", nil); !errors.Is(err, plugin.ErrDisabled) {
 		t.Fatalf("call to a disabled bundle: %v", err)
 	}
-	if st := f.store.report(t, "id-1"); st.State != plugin.StateDisabled {
+	if st := f.store.report(t, "id-1"); st.State != host.StateDisabled {
 		t.Fatalf("report while disabled = %+v", st)
 	}
 	// 停用期间的重启请求不执行，也不留到启用之后。
@@ -473,7 +474,7 @@ func TestRegistryMustMatchTheBinary(t *testing.T) {
 		}
 		st := f.store.report(t, "id-1")
 		if tc.want == "" {
-			if st.State != plugin.StateStopped || st.Revision != 1 || st.LastError != "" {
+			if st.State != host.StateStopped || st.Revision != 1 || st.LastError != "" {
 				t.Errorf("%s: must load, got %+v", name, st)
 			}
 			continue
@@ -495,7 +496,7 @@ func TestRegistryMustMatchTheBinary(t *testing.T) {
 	bad.Version, bad.Revision = "2", 2
 	f.store.set(bad)
 	f.sync(0)
-	if st := f.store.report(t, "id-1"); st.State != plugin.StateRunning || st.Revision != 1 || !strings.Contains(st.LastError, "registry does not match the binary") {
+	if st := f.store.report(t, "id-1"); st.State != host.StateRunning || st.Revision != 1 || !strings.Contains(st.LastError, "registry does not match the binary") {
 		t.Fatalf("report after a mismatching upgrade = %+v", st)
 	}
 	if got := f.pid(); got != before {
@@ -548,7 +549,7 @@ func TestHeartbeatAndConflict(t *testing.T) {
 	_ = f.pid() // 插件照常工作
 	hb := f.store.heartbeats
 	if len(hb) != 2 || hb[0].Seen || !hb[1].Seen || hb[0].BootID == "" || hb[0].BootID != hb[1].BootID ||
-		hb[0].InstanceID != "test@host" || hb[0].Group != GroupCMDB || hb[0].Isolation != plugin.IsolationWatchdog || hb[0].SignatureRequired {
+		hb[0].InstanceID != "test@host" || hb[0].Group != GroupCMDB || hb[0].Isolation != host.IsolationWatchdog || hb[0].SignatureRequired {
 		t.Fatalf("heartbeats = %+v", hb)
 	}
 	// 心跳失败不算「写过」：恢复后的第一次仍按首次处理，不误报冲突。
@@ -594,7 +595,7 @@ func TestDisabledBundlesAreNeverExecuted(t *testing.T) {
 	f.store.set(b)
 	f.sync(0)
 	st := f.store.report(t, "id-1")
-	if st.State != plugin.StateDisabled || st.Revision != 0 || st.Starts != 0 || st.LastError != "" {
+	if st.State != host.StateDisabled || st.Revision != 0 || st.Starts != 0 || st.LastError != "" {
 		t.Fatalf("report for a bundle that is disabled from the start = %+v", st)
 	}
 	if len(f.m.Status()) != 0 || len(f.host.Loaded()) != 0 {
@@ -607,7 +608,7 @@ func TestDisabledBundlesAreNeverExecuted(t *testing.T) {
 	b.SHA256 = strings.Repeat("0", 64)
 	f.store.set(b)
 	f.sync(0)
-	if st := f.store.report(t, "id-1"); st.State != plugin.StateDisabled || st.LastError != "" {
+	if st := f.store.report(t, "id-1"); st.State != host.StateDisabled || st.LastError != "" {
 		t.Fatalf("report = %+v", st)
 	}
 
@@ -634,7 +635,7 @@ func TestDisabledBundlesAreNeverExecuted(t *testing.T) {
 	f.store.set(b)
 	f.sync(1)
 	st = f.store.report(t, "id-1")
-	if st.State != plugin.StateDisabled || st.Revision != 9 || len(f.host.Loaded()) != 0 {
+	if st.State != host.StateDisabled || st.Revision != 9 || len(f.host.Loaded()) != 0 {
 		t.Fatalf("report after disabling a running bundle = %+v, loaded %v", st, f.host.Loaded())
 	}
 	f.sync(0)
@@ -643,7 +644,7 @@ func TestDisabledBundlesAreNeverExecuted(t *testing.T) {
 	b.Enabled = true
 	f.store.set(b)
 	f.sync(2) // 新规格 + 启用
-	if st := f.store.report(t, "id-1"); st.Revision != 10 || st.State == plugin.StateDisabled {
+	if st := f.store.report(t, "id-1"); st.Revision != 10 || st.State == host.StateDisabled {
 		t.Fatalf("report after re-enabling = %+v", st)
 	}
 	if got := f.pid(); got == first {
@@ -658,10 +659,10 @@ func TestDisabledBundlesAreNeverExecuted(t *testing.T) {
 // 分组的缺省上限：登记表里没设置的项取宿主给的缺省值，设置了的以登记表为准。
 func TestGroupDefaultLimits(t *testing.T) {
 	d := Limits{CallTimeoutMS: 60000, MaxResponseMB: 16}
-	if got := (Limits{}).withDefaults(d); got.CallTimeoutMS != 60000 || got.MaxResponseMB != 16 || got.MemoryMB != 0 {
+	if got := (Limits{}).WithDefaults(d); got.CallTimeoutMS != 60000 || got.MaxResponseMB != 16 || got.MemoryMB != 0 {
 		t.Fatalf("defaults applied = %+v", got)
 	}
-	if got := (Limits{CallTimeoutMS: 5000, MemoryMB: 64}).withDefaults(d); got.CallTimeoutMS != 5000 || got.MaxResponseMB != 16 || got.MemoryMB != 64 {
+	if got := (Limits{CallTimeoutMS: 5000, MemoryMB: 64}).WithDefaults(d); got.CallTimeoutMS != 5000 || got.MaxResponseMB != 16 || got.MemoryMB != 64 {
 		t.Fatalf("explicit values must win: %+v", got)
 	}
 	f := newFixture(t)
@@ -713,7 +714,7 @@ func TestSignedBundleMustMatchItsSignedManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
-	m, err := plugin.NewManager(plugin.Options{Dir: filepath.Join(root, "work"), Logger: log, TrustedKeys: []ed25519.PublicKey{pub}})
+	m, err := host.NewManager(host.Options{Dir: filepath.Join(root, "work"), Logger: log, TrustedKeys: []ed25519.PublicKey{pub}})
 	if err != nil {
 		t.Fatal(err)
 	}

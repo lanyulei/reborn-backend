@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 )
 
 func TestCorrelationKey(t *testing.T) {
@@ -146,8 +148,8 @@ func TestCompiledRuleMatches(t *testing.T) {
 
 func TestEventTypeAndLabels(t *testing.T) {
 	t.Parallel()
-	if got := EventType(SeverityS1, NotifyOpened); got != "incident.s1.opened" {
-		t.Fatalf("EventType() = %q", got)
+	if got := events.IncidentEventType(SeverityS1, NotifyOpened); got != "incident.s1.opened" {
+		t.Fatalf("IncidentEventType() = %q", got)
 	}
 	for s := int32(1); s <= 4; s++ {
 		if NotifySeverity(s) != 5-s {

@@ -15,26 +15,31 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorStatsService {
   // GetAlertOverview 概览：当前各级别的活跃告警数、未认领数，以及今日新增 / 恢复数。
   rpc GetAlertOverview(GetAlertOverviewRequest) returns (GetAlertOverviewResponse) {
+    option (system.v1.perm) = "monitor.stats.get_alert_overview";
     option (google.api.http) = {get: "/api/v1/monitor/stats/overview"};
     option (system.v1.title) = "查询告警概览";
   }
   // GetAlertTrend 趋势：按天的告警量，可按级别或规则分组拆分。
   rpc GetAlertTrend(GetAlertTrendRequest) returns (GetAlertTrendResponse) {
+    option (system.v1.perm) = "monitor.stats.get_alert_trend";
     option (google.api.http) = {get: "/api/v1/monitor/stats/trend"};
     option (system.v1.title) = "查询告警趋势";
   }
   // GetAlertTop 排行：告警最多的规则或资源（治理噪声用）。
   rpc GetAlertTop(GetAlertTopRequest) returns (GetAlertTopResponse) {
+    option (system.v1.perm) = "monitor.stats.get_alert_top";
     option (google.api.http) = {get: "/api/v1/monitor/stats/top"};
     option (system.v1.title) = "查询告警排行";
   }
   // GetAlertEfficiency 处理效率：平均认领耗时（MTTA）与平均恢复耗时（MTTR），按规则分组或级别拆分。
   rpc GetAlertEfficiency(GetAlertEfficiencyRequest) returns (GetAlertEfficiencyResponse) {
+    option (system.v1.perm) = "monitor.stats.get_alert_efficiency";
     option (google.api.http) = {get: "/api/v1/monitor/stats/efficiency"};
     option (system.v1.title) = "查询告警处理效率";
   }
   // GetAlertNoise 降噪效果：产生的告警事件数与其中被屏蔽、被抑制的数量，以及实际发出的通知数。
   rpc GetAlertNoise(GetAlertNoiseRequest) returns (GetAlertNoiseResponse) {
+    option (system.v1.perm) = "monitor.stats.get_alert_noise";
     option (google.api.http) = {get: "/api/v1/monitor/stats/noise"};
     option (system.v1.title) = "查询告警降噪效果";
   }

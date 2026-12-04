@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -12,9 +11,7 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -32,15 +29,9 @@ func NewTemplateRepo(data *basedata.Data) *templateRepo {
 	return &templateRepo{data: data}
 }
 
-// mapTemplateUniqueViolation 将唯一约束冲突（23505）映射为业务哨兵错误。
-func mapTemplateUniqueViolation(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-		if pgErr.ConstraintName == "uk_notify_template_spec" {
-			return biz.ErrTemplateSpecExists
-		}
-	}
-	return err
+// templateUniqueErrors 唯一约束名 → 业务哨兵（dbx.MapUniqueViolation）。
+var templateUniqueErrors = map[string]error{
+	"uk_notify_template_spec": biz.ErrTemplateSpecExists,
 }
 
 // templateSelectColumns 是模板查询列序，与 scanTemplate 对应。
@@ -84,7 +75,7 @@ func (r *templateRepo) CreateTemplate(ctx context.Context, tpl *biz.Template) er
 			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, COALESCE(NULLIF($12, ''), 'text'))`,
 			tpl.ID, tpl.BizID, tpl.EventType, tpl.ChannelType, tpl.Subject, tpl.Body,
 			tpl.Version, tpl.Enabled, tpl.CreateTime, tpl.UpdateTime, operatorArg(ctx), tpl.Format); err != nil {
-			return mapTemplateUniqueViolation(err)
+			return dbx.MapUniqueViolation(err, templateUniqueErrors)
 		}
 		return bumpCfgVersion(ctx, tx, "notify_template")
 	})
@@ -129,7 +120,7 @@ func (r *templateRepo) UpdateTemplate(ctx context.Context, id string, upd biz.Te
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, query, args...)
 		if err != nil {
-			return mapTemplateUniqueViolation(err)
+			return dbx.MapUniqueViolation(err, templateUniqueErrors)
 		}
 		if tag.RowsAffected() == 0 {
 			return biz.ErrTemplateNotFound
@@ -160,69 +151,44 @@ func (r *templateRepo) GetTemplate(ctx context.Context, id string) (*biz.Templat
 		"SELECT "+templateSelectColumns+" FROM notify_template WHERE id = $1 AND delete_time IS NULL", id)
 	tpl, err := scanTemplate(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrTemplateNotFound
-		}
-		return nil, fmt.Errorf("get template: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrTemplateNotFound, "get template")
 	}
 	return tpl, nil
 }
 
-// ListTemplates implements biz.TemplateRepo：条件过滤 + 分页，两条参数化查询。
+// ListTemplates implements biz.TemplateRepo：条件过滤 + 分页（dbx.Page）。
 func (r *templateRepo) ListTemplates(ctx context.Context, filter biz.TemplateFilter, page, pageSize int64) ([]*biz.Template, int64, error) {
-	where := []string{"delete_time IS NULL"}
-	args := make([]any, 0, 5)
+	cond := dbx.Where().Alive()
 	if filter.BizID != "" {
-		args = append(args, filter.BizID)
-		where = append(where, "biz_id = $"+strconv.Itoa(len(args)))
+		cond.And("biz_id = ?", filter.BizID)
 	}
-	if filter.Keyword != "" {
-		args = append(args, dbx.LikeContains(filter.Keyword))
-		n := strconv.Itoa(len(args))
-		where = append(where, "(event_type ILIKE $"+n+" OR channel_type ILIKE $"+n+" OR subject ILIKE $"+n+")")
-	}
+	cond.Keyword([]string{"event_type", "channel_type", "subject"}, filter.Keyword)
 	if filter.EventType != nil {
-		args = append(args, *filter.EventType)
-		where = append(where, "event_type = $"+strconv.Itoa(len(args)))
+		cond.And("event_type = ?", *filter.EventType)
 	}
 	if filter.ChannelType != nil {
-		args = append(args, *filter.ChannelType)
-		where = append(where, "channel_type = $"+strconv.Itoa(len(args)))
+		cond.And("channel_type = ?", *filter.ChannelType)
 	}
 	if filter.Enabled != nil {
-		args = append(args, *filter.Enabled)
-		where = append(where, "enabled = $"+strconv.Itoa(len(args)))
+		cond.And("enabled = ?", *filter.Enabled)
 	}
-	whereClause := strings.Join(where, " AND ")
-
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM notify_template WHERE "+whereClause, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count templates: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-
-	args = append(args, pageSize, (page-1)*pageSize)
-	query := "SELECT " + templateSelectColumns + " FROM notify_template WHERE " + whereClause +
-		" ORDER BY create_time DESC, id DESC LIMIT $" + strconv.Itoa(len(args)-1) +
-		" OFFSET $" + strconv.Itoa(len(args))
-	rows, err := r.data.Pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list templates: %w", err)
-	}
-	defer rows.Close()
-
 	templates := make([]*biz.Template, 0, pageSize)
-	for rows.Next() {
-		tpl, err := scanTemplate(rows.Scan)
-		if err != nil {
-			return nil, 0, fmt.Errorf("scan template: %w", err)
-		}
-		templates = append(templates, tpl)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "templates", Select: templateSelectColumns, From: "notify_template", Where: cond,
+		Sort: dbx.NewestFirst, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			item, err := scanTemplate(rows.Scan)
+			if err != nil {
+				return err
+			}
+			templates = append(templates, item)
+			return nil
+		},
+	})
+	if err != nil || total == 0 {
+		return nil, 0, err
 	}
-	return templates, total, rows.Err()
+	return templates, total, nil
 }
 
 // ListTemplatesByBiz implements biz 仓储接口：biz 内全部未删除行（不分页，配置表规模；路由试算用）。

@@ -73,7 +73,3 @@ func TestCompleter_Available(t *testing.T) {
 		t.Fatal("never-probed plane with a failing status must be unavailable")
 	}
 }
-
-type memAccounts struct{ acc map[string]*Account }
-
-func (m memAccounts) Describe(_ context.Context, id string) (*Account, error) { return m.acc[id], nil }

@@ -281,7 +281,7 @@ func (s *IncidentService) ListChanges(ctx context.Context, req *v1.ListChangesRe
 	if err != nil {
 		return nil, err
 	}
-	names, err := s.uc.ChangeNames(ctx, items)
+	names, err := s.uc.ChangeNames(ctx, uid, items)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +336,7 @@ func (s *IncidentService) GetIncidentContext(ctx context.Context, req *v1.GetInc
 	if err != nil {
 		return nil, err
 	}
-	names, err := s.uc.ChangeNames(ctx, c.Changes)
+	names, err := s.uc.ChangeNames(ctx, uid, c.Changes)
 	if err != nil {
 		return nil, err
 	}

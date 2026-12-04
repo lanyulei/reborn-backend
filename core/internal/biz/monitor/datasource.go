@@ -40,54 +40,37 @@ const HeaderMask = "******"
 // DatasourceUsecase 数据源用例。数据源是全局资源，不按分组隔离：谁能维护、谁能查询由接口授权
 // 决定（monitor.datasource / monitor.explore 及规则编辑相关接口）。
 type DatasourceUsecase struct {
-	reader DatasourceReader
-	lookup DatasourceLookup
-	writer DatasourceWriter
+	repo   DatasourceRepo
 	cipher SecretCipher
 	client QueryClient
 	dir    Directory
 	perms  Permissions
 	// slots 并发额度（带缓冲的 channel 当信号量用；只保护本进程）。
 	slots chan struct{}
-	// writeURLs Remote Write 地址的校验（格式 + 出站地址策略）；nil 时只做格式校验（单元测试的装配）。
-	writeURLs WriteURLValidator
-}
-
-// WriteURLValidator 校验 Remote Write 地址（data 层以 kit/promclient 实现，与查询地址同一份地址策略）。
-type WriteURLValidator interface {
-	// ValidateWriteURL 不发起网络请求。格式不合法返回 ErrDatasourceInvalid；地址字面量指向不允许访问的
-	// 地址（链路本地 / 云元数据，按配置还有回环）返回 ErrDatasourceAddressBlocked。
-	ValidateWriteURL(raw string) error
 }
 
 // DatasourceDeps 数据源用例的依赖。
 type DatasourceDeps struct {
-	Reader DatasourceReader
-	Lookup DatasourceLookup
-	Writer DatasourceWriter
+	Repo   DatasourceRepo
 	Cipher SecretCipher
 	Client QueryClient
 	Dir    Directory
 	Perms  Permissions
-	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
-	WriteURLs WriteURLValidator
 }
 
 // NewDatasourceUsecase new a DatasourceUsecase.
 func NewDatasourceUsecase(d DatasourceDeps) *DatasourceUsecase {
-	uc := &DatasourceUsecase{
-		reader: d.Reader, lookup: d.Lookup, writer: d.Writer, cipher: d.Cipher, client: d.Client, dir: d.Dir, perms: d.Perms,
+	return &DatasourceUsecase{
+		repo: d.Repo, cipher: d.Cipher, client: d.Client, dir: d.Dir, perms: d.Perms,
 		slots: make(chan struct{}, maxConcurrentQueries),
 	}
-	uc.writeURLs = d.WriteURLs
-	return uc
 }
 
 // List 分页查询数据源。
 func (uc *DatasourceUsecase) List(ctx context.Context, filter DatasourceFilter, page, pageSize int64) ([]*Datasource, int64, error) {
 	page, pageSize = paging.Normalize(page, pageSize)
 	filter.Keyword = strings.TrimSpace(filter.Keyword)
-	items, total, err := uc.reader.List(ctx, filter, page, pageSize)
+	items, total, err := uc.repo.List(ctx, filter, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -100,7 +83,7 @@ func (uc *DatasourceUsecase) List(ctx context.Context, filter DatasourceFilter, 
 // Get 查询数据源详情。请求头的值以 HeaderMask 返回——本用例对外的返回值一律如此，需要真实值的
 // 内部路径（savedConnection）直接读仓储。
 func (uc *DatasourceUsecase) Get(ctx context.Context, id string) (*Datasource, error) {
-	d, err := uc.reader.Get(ctx, id)
+	d, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +145,7 @@ func originPort(u *url.URL) string {
 
 // ListOptions 建规则用的最小列表。
 func (uc *DatasourceUsecase) ListOptions(ctx context.Context, enabledOnly bool) ([]*Datasource, error) {
-	return uc.reader.ListOptions(ctx, enabledOnly)
+	return uc.repo.ListOptions(ctx, enabledOnly)
 }
 
 func (uc *DatasourceUsecase) fillNames(ctx context.Context, items []*Datasource) error {
@@ -222,7 +205,7 @@ func (uc *DatasourceUsecase) normalize(in *DatasourceInput, hasSecret bool) erro
 //   - 格式：不带凭据、不带 query / fragment 的 http(s) 地址。kit/promclient 的写入地址本身允许带 query，
 //     这里从严——地址会原样落库并随详情接口返回，query 里夹带的令牌就成了明文存放、任何能看数据源的人
 //     都读得到的凭据；需要给写回的序列加标签用记录规则的附加标签；
-//   - 出站地址策略与查询地址相同（WriteURLValidator）：链路本地 / 云元数据地址的字面量保存即拒绝，回环
+//   - 出站地址策略与查询地址相同（QueryClient.ValidateWriteURL）：链路本地 / 云元数据地址的字面量保存即拒绝，回环
 //     地址按 monitor.block_loopback；主机名解析出的真实地址由引擎在每次建立连接时检查。
 func (uc *DatasourceUsecase) checkRemoteWriteURL(raw string) error {
 	if raw == "" {
@@ -235,10 +218,7 @@ func (uc *DatasourceUsecase) checkRemoteWriteURL(raw string) error {
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return detail(ErrDatasourceInvalid, "remote write url must not contain credentials, query or fragment")
 	}
-	if uc.writeURLs == nil {
-		return nil
-	}
-	return uc.writeURLs.ValidateWriteURL(raw)
+	return uc.client.ValidateWriteURL(raw)
 }
 
 // errWriteOriginChanged 写入地址换到了另一台主机，而已保存的凭据 / 请求头值会随写入请求发往那里。
@@ -298,7 +278,7 @@ func (uc *DatasourceUsecase) Create(ctx context.Context, userID string, in Datas
 	}
 	d := &Datasource{ID: id}
 	in.apply(d)
-	if err := uc.writer.Create(ctx, d, sealed, userID); err != nil {
+	if err := uc.repo.Create(ctx, d, sealed, userID); err != nil {
 		return nil, err
 	}
 	return uc.Get(ctx, id)
@@ -309,7 +289,7 @@ func (uc *DatasourceUsecase) Create(ctx context.Context, userID string, in Datas
 // 「只改地址、不重输密码」就能把已保存的密码发到任意主机（ErrDatasourceSecretRequired）；Remote Write
 // 地址同理（writeOriginAllowed）。清除仍有启用的记录规则在用的 Remote Write 地址由仓储在写事务内拒绝。
 func (uc *DatasourceUsecase) Update(ctx context.Context, userID, id string, in DatasourceInput, version int32) (*Datasource, error) {
-	cur, err := uc.reader.Get(ctx, id)
+	cur, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +323,7 @@ func (uc *DatasourceUsecase) Update(ctx context.Context, userID, id string, in D
 	}
 	d := &Datasource{ID: id}
 	in.apply(d)
-	if err := uc.writer.Update(ctx, d, change, version, userID); err != nil {
+	if err := uc.repo.Update(ctx, d, change, version, userID); err != nil {
 		return nil, err
 	}
 	return uc.Get(ctx, id)
@@ -351,7 +331,7 @@ func (uc *DatasourceUsecase) Update(ctx context.Context, userID, id string, in D
 
 // Delete 删除数据源；仍被规则明确指定（范围为「全部数据源」的规则不算引用）或仍被记录规则使用时拒绝。
 func (uc *DatasourceUsecase) Delete(ctx context.Context, userID, id string) error {
-	return uc.writer.Delete(ctx, id, userID)
+	return uc.repo.Delete(ctx, id, userID)
 }
 
 // savedConnection 取已保存数据源的连接配置并解出凭据。
@@ -360,7 +340,7 @@ func (uc *DatasourceUsecase) savedConnection(ctx context.Context, d *Datasource)
 	if !d.HasSecret || d.AuthType == mc.AuthNone {
 		return conn, nil
 	}
-	sealed, err := uc.lookup.GetSecret(ctx, d.ID)
+	sealed, err := uc.repo.GetSecret(ctx, d.ID)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -438,7 +418,7 @@ func probeReason(err error) string {
 
 // Test 测试已保存数据源的连接。
 func (uc *DatasourceUsecase) Test(ctx context.Context, id string) (*TestResult, error) {
-	d, err := uc.reader.Get(ctx, id)
+	d, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -496,7 +476,7 @@ func (uc *DatasourceUsecase) reuseSaved(ctx context.Context, userID, id string, 
 	if !ok {
 		return detail(ErrDatasourceSecretRequired, "reusing saved credentials requires permission to edit datasources: please enter them")
 	}
-	saved, err := uc.reader.Get(ctx, id)
+	saved, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -524,7 +504,7 @@ func (uc *DatasourceUsecase) reuseSaved(ctx context.Context, userID, id string, 
 
 // queryable 取启用的数据源及其带凭据的连接配置。
 func (uc *DatasourceUsecase) queryable(ctx context.Context, id string) (Connection, error) {
-	d, err := uc.reader.Get(ctx, id)
+	d, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return Connection{}, err
 	}

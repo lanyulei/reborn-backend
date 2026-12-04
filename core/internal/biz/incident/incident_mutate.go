@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 写路径：事务内 行锁 → 修改 → 写回 + 时间线 + 通知 + 出站箱
@@ -84,7 +84,7 @@ func (m *mutation) commit(ctx context.Context) error {
 	}
 	if len(m.notices) > 0 {
 		if m.names == nil {
-			ns := &nameSet{}
+			ns := &nameSet{viewer: SystemActor} // 通知文案里的资源名：平台自己的处理
 			ns.user(m.inc.CommanderID, m.actorID)
 			ns.ci(m.inc.AffectedCIIDs...)
 			ns.business(m.inc.BusinessID)
@@ -105,12 +105,12 @@ func (m *mutation) commit(ctx context.Context) error {
 			m.alerts = n
 		}
 		for _, n := range m.notices {
-			payload := m.uc.basePayload(m.inc, m.names, m.business, m.alerts)
-			payload["actor_name"] = m.names["user:"+m.actorID]
+			base := m.uc.basePayload(m.inc, m.names, m.business, m.alerts)
+			base.ActorName = m.names["user:"+m.actorID]
 			if m.actorType == ActorSystem {
-				payload["actor_name"] = "系统"
+				base.ActorName = "系统"
 			}
-			if err := m.uc.emitTx(ctx, m.tx, m.inc, n, payload); err != nil {
+			if err := m.uc.emitTx(ctx, m.tx, m.inc, n, base); err != nil {
 				return err
 			}
 		}

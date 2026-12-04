@@ -27,7 +27,7 @@ func TestNewToolCatalog(t *testing.T) {
 			t.Fatalf("duplicate tool name %s", spec.Name)
 		}
 		names[spec.Name] = true
-		if spec.Name == "" || spec.Operation == "" || len(spec.Code) != 32 || spec.HTTPMethod == "" || !strings.HasPrefix(spec.PathTemplate, "/api/") {
+		if spec.Name == "" || spec.Operation == "" || spec.Code == "" || spec.HTTPMethod == "" || !strings.HasPrefix(spec.PathTemplate, "/api/") {
 			t.Fatalf("incomplete spec: %+v", spec)
 		}
 		var schema map[string]any

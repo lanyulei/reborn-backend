@@ -8,8 +8,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/knowledge"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -36,6 +36,7 @@ var errTxUnsupported = errors.New("knowledge: transaction handle does not expose
 
 // ReplaceTx implements biz.ChunkRepo：删旧（带回内容摘要 → 向量）→ 插新（摘要相同的复用向量）。
 func (r *chunkRepo) ReplaceTx(ctx context.Context, tx txrun.Tx, documentID string, chunks []*biz.Chunk) error {
+	// PgxTx：DELETE … RETURNING 要读回多行，插入走 pgx.Batch，txrun.Tx 的窄视图不够。
 	ptx, ok := basedata.PgxTx(tx)
 	if !ok {
 		return errTxUnsupported

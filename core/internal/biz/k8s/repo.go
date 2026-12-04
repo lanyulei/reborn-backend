@@ -5,8 +5,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // ClusterReader 集群读取。恒不含凭据密文。

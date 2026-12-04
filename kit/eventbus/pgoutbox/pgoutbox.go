@@ -8,12 +8,16 @@ package pgoutbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
+	"github.com/lanyulei/reborn/backend/kit/loop"
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/jackc/pgx/v5"
@@ -108,15 +112,44 @@ type Publisher interface {
 	Publish(ctx context.Context, ev *eventbus.Event) error
 }
 
+// RelayOptions relay 的可选项。
+type RelayOptions struct {
+	// Ordered 保序：选主单实例执行（内部包 kit/loop.Leader），一批按事件时间 / id 排好序逐条发布，某条发布失败就停在它
+	// 那里——它与后面的放回、整条流在退避期内不再领取（失败的那条不被越过，期间新入箱的也排在它后面）——
+	// 同一对象的先后事件（「不可用」→「已恢复」）按写入顺序到达总线。
+	// 为假时多实例并发 relay，失败的条目单独退避、其余照发；只有消费者对顺序没有要求（每条事件自含完整状态）时才用。
+	Ordered bool
+	// Locker / LockKey 保序时的选主锁（Ordered 为真时必填；LockKey 在同一数据库内须唯一，如 "monitor:event-relay"）。
+	Locker  loop.Locker
+	LockKey string
+}
+
 // NewRelay 构造发件箱 → 总线的 relay 循环（返回值交给 kit/loop.New 托管）。发布失败不按次数放弃：NATS 不可用期间
 // 事件留在发件箱按退避重试，恢复后补发；只有信封本身不合法（Validate 不过）才放弃。
-func NewRelay(name string, store *Store, pub Publisher, log *slog.Logger) (func(ctx context.Context) (int, error), error) {
-	runner, err := workq.New[*Row](store, func(ctx context.Context, r *Row) (workq.Finisher, error) {
+func NewRelay(name string, store *Store, pub Publisher, log *slog.Logger, o RelayOptions) (func(ctx context.Context) (int, error), error) {
+	if o.Ordered && (o.Locker == nil || o.LockKey == "") {
+		return nil, fmt.Errorf("pgoutbox %s: Ordered relay requires Locker and LockKey", name)
+	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	// 保序时由处理器调用：让这一批停在失败的那条（Runner 把它与后面的放回），并记下它的尝试次数算退避。
+	var (
+		halt           func(error)
+		failedAttempts int32
+	)
+	handle := func(ctx context.Context, r *Row) (workq.Finisher, error) {
 		if err := r.Event.Validate(); err != nil {
 			return nil, &workq.PermanentError{Msg: err.Error()}
 		}
-		return nil, pub.Publish(ctx, r.Event)
-	}, workq.Policy[*Row]{
+		err := pub.Publish(ctx, r.Event)
+		if err != nil && o.Ordered && ctx.Err() == nil {
+			failedAttempts = r.Attempts
+			halt(err)
+		}
+		return nil, err
+	}
+	runner, err := workq.New[*Row](store, handle, workq.Policy[*Row]{
 		Name: name, Batch: relayBatch, Lease: relayLease,
 		Attempts:    func(r *Row) int32 { return r.Attempts },
 		MaxAttempts: func(*Row) int32 { return relayMaxAttempts },
@@ -128,5 +161,40 @@ func NewRelay(name string, store *Store, pub Publisher, log *slog.Logger) (func(
 	if err != nil {
 		return nil, err
 	}
-	return runner.Run, nil
+	if !o.Ordered {
+		return runner.Run, nil
+	}
+	leader := loop.NewLeader(o.LockKey, o.Locker, log)
+	var holdUntil time.Time // 发布失败后整条流的退避截止（领导者进程内；换了领导者就立即重试）
+	return func(ctx context.Context) (int, error) {
+		return leader.Run(ctx, func(ctx context.Context) (int, error) {
+			if time.Now().Before(holdUntil) {
+				return 0, nil
+			}
+			items, err := store.Claim(ctx, relayBatch, relayLease)
+			if err != nil {
+				return 0, err
+			}
+			// 领取语句的 RETURNING 不保证顺序：按事件时间、再按 id（UUIDv7，时间有序）排成入箱顺序。
+			slices.SortFunc(items, func(a, b *Row) int {
+				if c := a.Event.Time.Compare(b.Event.Time); c != 0 {
+					return c
+				}
+				return strings.Compare(a.Event.ID, b.Event.ID)
+			})
+			bctx, stop := context.WithCancelCause(ctx)
+			defer stop(nil)
+			halt = stop
+			n, err := runner.RunClaimed(bctx, items)
+			if cause := context.Cause(bctx); err != nil && ctx.Err() == nil && cause != nil && !errors.Is(cause, context.Canceled) {
+				// 这一批是被发布失败停下的（不是停机）：失败的那条与后面的已放回（随时可再领取），整条流按失败那条的
+				// 尝试次数退避；期间新入箱的事件也等着，不越过它。不算循环出错，下一轮再来。
+				backoff := workq.Backoff(failedAttempts, relayBackoffBase, relayBackoffMax)
+				holdUntil = time.Now().Add(backoff)
+				log.WarnContext(ctx, "ordered relay stopped at a failed publish, the whole stream waits", "relay", name, "backoff", backoff.String(), "error", cause)
+				return n, nil
+			}
+			return n, err
+		})
+	}, nil
 }

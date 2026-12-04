@@ -8,7 +8,7 @@ import (
 	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // memReminderGrace 交接时刻提醒的补发宽限（与 data 层 reminderGrace 同值，那边是 data 包的私有常量）。
@@ -113,11 +113,11 @@ func (t *memTx) InsertChangeLog(_ context.Context, l *ChangeLog) error {
 
 // ListDueReminders 与 data 层同口径的到期判定：启用、配置了提醒、班次开始时间落在
 // (now-宽限, now+7 天]，且至少有一个提醒已到点而未发送。
-func (t *memTx) ListDueReminders(_ context.Context, now time.Time, _ int) ([]*DueReminder, error) {
+func (t *memTx) ListDueReminders(_ context.Context, now time.Time, _ int, exclude []string) ([]*DueReminder, error) {
 	s := t.env.sched
 	var due []*DueReminder
 	for _, sh := range t.shiftsFrom(s.ID, now) {
-		if s.Status != StatusEnabled || len(s.RemindMinutes) == 0 || !sh.Start.After(now.Add(-memReminderGrace)) || sh.Start.After(now.Add(inspectWindow)) {
+		if slices.Contains(exclude, sh.ID) || s.Status != StatusEnabled || len(s.RemindMinutes) == 0 || !sh.Start.After(now.Add(-memReminderGrace)) || sh.Start.After(now.Add(inspectWindow)) {
 			continue
 		}
 		pending := false
@@ -186,7 +186,11 @@ type capturedEvent struct {
 // captureWriter 记录落库的通知事件。
 type captureWriter struct{ events []capturedEvent }
 
-func (w *captureWriter) NotifyEvent(_ context.Context, _ txrun.Tx, e biznotify.Event) (*biznotify.Event, error) {
+func (w *captureWriter) NotifyEvent(_ context.Context, _ txrun.Tx, n biznotify.Notice) (*biznotify.Event, error) {
+	e, err := n.Event()
+	if err != nil {
+		return nil, err
+	}
 	var payload map[string]any
 	if err := json.Unmarshal(e.Payload, &payload); err != nil {
 		return nil, err
@@ -218,7 +222,7 @@ func newMemScheduleEnv(t *testing.T, remind []int32) (*memEnv, *ScheduleUsecase,
 	writer := &captureWriter{}
 	notifier := NewNotifier(writer)
 	schedUC := NewScheduleUsecase(&memStore{env}, nil, &memSchedules{env: env}, nil, notifier)
-	worker := NewWorkerUsecase(&memStore{env}, nil, &memSchedules{env: env}, nil, notifier)
+	worker := NewWorkerUsecase(&memStore{env}, nil, &memSchedules{env: env}, nil, notifier, nil)
 	now := day(20).Add(6 * time.Hour)
 	schedUC.now, worker.now = func() time.Time { return now }, func() time.Time { return now }
 	return env, schedUC, worker, writer, &now

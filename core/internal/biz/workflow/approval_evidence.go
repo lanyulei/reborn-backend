@@ -4,7 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // SkipReasonNoAssignee 人工任务节点因解析不出处理人被引擎自动跳过时，写进流转历史 detail 的原因

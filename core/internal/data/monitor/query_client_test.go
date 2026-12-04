@@ -12,6 +12,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/promclient"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -61,19 +62,22 @@ func TestQueryClient_Guard(t *testing.T) {
 		{"fd12:3456::1", true, true},
 	} {
 		ip := net.ParseIP(c.ip)
-		if got := NewQueryClient(nil).guard(ip) == nil; got != c.allowLoop {
+		if got := NewQueryClient(nil, openPolicy).guard(ip) == nil; got != c.allowLoop {
 			t.Errorf("default config: %s allowed = %v, want %v", c.ip, got, c.allowLoop)
 		}
-		if got := NewQueryClient(&conf.Monitor{BlockLoopback: true}).guard(ip) == nil; got != c.denyLoop {
+		if got := NewQueryClient(&conf.Monitor{BlockLoopback: true}, openPolicy).guard(ip) == nil; got != c.denyLoop {
 			t.Errorf("block_loopback: %s allowed = %v, want %v", c.ip, got, c.denyLoop)
 		}
 	}
 }
 
+// openPolicy 放行私网与回环（原先「数据源天然在内网」的缺省）；只拒绝链路本地 / 云元数据。
+var openPolicy = netguard.Policy{BlockLinkLocal: true}
+
 // 地址字面量在校验配置时就判定（保存、测试连接的第一步），不发任何请求。
 func TestQueryClient_ValidateRejectsBlockedLiteralHosts(t *testing.T) {
 	t.Parallel()
-	open, strict := NewQueryClient(&conf.Monitor{}), NewQueryClient(&conf.Monitor{BlockLoopback: true})
+	open, strict := NewQueryClient(&conf.Monitor{}, openPolicy), NewQueryClient(&conf.Monitor{BlockLoopback: true}, openPolicy)
 	for _, c := range []struct {
 		url                  string
 		wantOpen, wantStrict bool // 是否通过校验
@@ -117,7 +121,7 @@ func TestQueryClient_OutboundPathsHonourLoopbackPolicy(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
-	open := NewQueryClient(nil)
+	open := NewQueryClient(nil, openPolicy)
 	if res, err := open.Instant(ctx, conn(url), "up", time.Time{}, 10); err != nil || len(res.Series) != 1 {
 		t.Fatalf("loopback is allowed by default: %+v err=%v", res, err)
 	}
@@ -129,7 +133,7 @@ func TestQueryClient_OutboundPathsHonourLoopbackPolicy(t *testing.T) {
 		t.Fatalf("requests sent = %d, want 2", *hits)
 	}
 
-	strict := NewQueryClient(&conf.Monitor{BlockLoopback: true})
+	strict := NewQueryClient(&conf.Monitor{BlockLoopback: true}, openPolicy)
 	_, err := strict.Instant(ctx, conn(url), "up", time.Time{}, 10)
 	if !kerrors.Is(err, biz.ErrDatasourceAddressBlocked) {
 		t.Fatalf("instant with block_loopback = %v, want MONITOR_DATASOURCE_ADDRESS_BLOCKED", err)
@@ -148,8 +152,8 @@ func TestQueryClient_OutboundPathsHonourLoopbackPolicy(t *testing.T) {
 func TestQueryClient_DialGuardVetoesAtConnectTime(t *testing.T) {
 	t.Parallel()
 	url, hits := promServer(t, vectorBody)
-	strict := NewQueryClient(&conf.Monitor{BlockLoopback: true})
-	c, err := promclient.New(promclient.Config{BaseURL: url, Timeout: 2 * time.Second, DialGuard: strict.guard})
+	strict := NewQueryClient(&conf.Monitor{BlockLoopback: true}, openPolicy)
+	c, err := promclient.New(promclient.Config{BaseURL: url, Timeout: 2 * time.Second, Policy: strict.policy})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +171,7 @@ func TestQueryClient_DialGuardVetoesAtConnectTime(t *testing.T) {
 func TestQueryClient_PartialResultBecomesWarning(t *testing.T) {
 	t.Parallel()
 	url, _ := promServer(t, strings.Replace(vectorBody, `"status":"success"`, `"status":"success","isPartial":true`, 1))
-	res, err := NewQueryClient(nil).Instant(context.Background(), conn(url), "up", time.Time{}, 10)
+	res, err := NewQueryClient(nil, openPolicy).Instant(context.Background(), conn(url), "up", time.Time{}, 10)
 	if err != nil || len(res.Series) != 1 {
 		t.Fatalf("res = %+v err=%v", res, err)
 	}
@@ -175,7 +179,7 @@ func TestQueryClient_PartialResultBecomesWarning(t *testing.T) {
 		t.Fatalf("warnings = %v, want the partial-result warning", res.Warnings)
 	}
 	full, _ := promServer(t, vectorBody)
-	if res, _ := NewQueryClient(nil).Instant(context.Background(), conn(full), "up", time.Time{}, 10); len(res.Warnings) != 0 {
+	if res, _ := NewQueryClient(nil, openPolicy).Instant(context.Background(), conn(full), "up", time.Time{}, 10); len(res.Warnings) != 0 {
 		t.Fatalf("a complete result must not carry the warning: %v", res.Warnings)
 	}
 }
@@ -204,7 +208,7 @@ func TestQueryClient_Non2xxBodyIsNotEchoed(t *testing.T) {
 			_, _ = w.Write([]byte(c.body))
 		}))
 		t.Cleanup(srv.Close)
-		q := NewQueryClient(nil)
+		q := NewQueryClient(nil, openPolicy)
 		_, instantErr := q.Instant(context.Background(), conn(srv.URL), "up", time.Time{}, 10)
 		_, rangeErr := q.Range(context.Background(), conn(srv.URL), "up", time.Now().Add(-time.Minute), time.Now(), 15*time.Second, 10)
 		for kind, err := range map[string]error{"instant": instantErr, "range": rangeErr} {

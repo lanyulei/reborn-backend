@@ -16,20 +16,13 @@ import (
 // 校验与展示名。流水线配置的合法性只问 monitorpipeline.Compile——评估引擎加载规则时调的是同一个函数，
 // 能保存的配置引擎一定能执行。
 
-// RuleExt 规则用例第二、三期的协作者。零值可用：对应的引用一律按「不可用」拒绝。
+// RuleExt 规则用例第二、三期的协作者（由 RuleDeps 的可选字段装配）。零值可用：对应的引用一律按「不可用」拒绝。
 type RuleExt struct {
-	Escalations EscalationReader
-	Tickets     TicketCatalog
+	Escalations EscalationRepo
+	Tickets     Tickets
 	Workflows   Workflows
 	// MatchAttrs 部署配置里登记的可关联属性（monitor.ci_match_attrs；空 = 只有 ip）。
 	MatchAttrs []string
-}
-
-// WithP2 挂上第二、三期的协作者，返回用例自身（装配期调用一次）。
-func (uc *RuleUsecase) WithP2(ext RuleExt) *RuleUsecase {
-	ext.MatchAttrs = ruleMatchAttrs(ext.MatchAttrs)
-	uc.ext = ext
-	return uc
 }
 
 // ruleMatchAttrs 规整可关联属性清单：去空白、去重；为空时取缺省（ip）。

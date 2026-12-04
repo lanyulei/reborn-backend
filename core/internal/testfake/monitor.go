@@ -221,9 +221,10 @@ type MonitorOrg struct {
 	// Disabled 已停用的用户 → 显示名：仍能查到名字（历史记录要显示），但不是可用用户。
 	Disabled map[string]string
 	// AlertReaders 持有「查询告警事件」接口权限的用户；DatasourceEditors 持有「编辑监控数据源」接口
-	// 权限的用户。超级管理员恒有。
+	// 权限的用户；OncallViewers 持有「查询值班班次」接口权限的用户。超级管理员恒有。
 	AlertReaders      []string
 	DatasourceEditors []string
+	OncallViewers     []string
 	// Depts 部门 → 名称；Leaders 部门 → 负责人。
 	Depts   map[string]string
 	Leaders map[string][]string
@@ -281,12 +282,17 @@ func (o *MonitorOrg) CanEditDatasource(_ context.Context, userID string) (bool, 
 	return slices.Contains(o.Admins, userID) || slices.Contains(o.DatasourceEditors, userID), nil
 }
 
+// CanViewOncallCalendar implements biz.Permissions：持有「查询值班班次」权限的用户（OncallViewers）。超级管理员恒有。
+func (o *MonitorOrg) CanViewOncallCalendar(_ context.Context, userID string) (bool, error) {
+	return slices.Contains(o.Admins, userID) || slices.Contains(o.OncallViewers, userID), nil
+}
+
 // DeptNames implements biz.Directory.
 func (o *MonitorOrg) DeptNames(_ context.Context, ids []string) (map[string]string, error) {
 	return pick(o.Depts, ids), nil
 }
 
-// DeptLeaderIDs implements biz.DeptLeaders.
+// DeptLeaderIDs implements biz.Directory.
 func (o *MonitorOrg) DeptLeaderIDs(_ context.Context, deptID string, _ int, _ string) ([]string, error) {
 	return o.Leaders[deptID], nil
 }
@@ -348,6 +354,9 @@ func (c *MonitorQueryClient) Validate(conn biz.Connection) error {
 	}
 	return nil
 }
+
+// ValidateWriteURL implements biz.QueryClient：不做出站地址策略检查（用例已校验格式），恒通过。
+func (c *MonitorQueryClient) ValidateWriteURL(string) error { return nil }
 
 func (c *MonitorQueryClient) run(conn biz.Connection) (*biz.QueryResult, error) {
 	c.mu.Lock()

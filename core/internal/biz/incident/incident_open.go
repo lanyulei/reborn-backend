@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
@@ -93,7 +94,7 @@ func (uc *IncidentUsecase) Create(ctx context.Context, userID string, in CreateI
 
 // readableAlerts 读取并校验调用者可见的告警。
 func (uc *IncidentUsecase) readableAlerts(ctx context.Context, userID string, ids []string) ([]*AlertRef, error) {
-	refs, err := uc.d.Alerts.ListByIDs(ctx, uniq(ids))
+	refs, err := uc.x.Alerts.ListByIDs(ctx, uniq(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +151,7 @@ func (uc *IncidentUsecase) open(ctx context.Context, actorType int32, actorID st
 		cis = cis[:maxAffectedCIs]
 	}
 	if in.response.responderCIOwner && len(cis) > 0 {
-		cards, err := uc.d.CMDB.Cards(ctx, cis)
+		cards, err := uc.x.CMDB.Cards(ctx, SystemActor, cis) // 找资源负责人当响应人：平台自己的处理，不向谁披露
 		if err != nil {
 			return nil, err
 		}
@@ -219,13 +220,13 @@ func (uc *IncidentUsecase) open(ctx context.Context, actorType int32, actorID st
 		m.alerts = attached
 		// 通知：群 + 指挥与处理人；无指挥时额外提醒兜底升级（第一次巡检接管）。
 		users := slices.Concat([]string{inc.CommanderID}, roles.responders)
-		n := notice{action: NotifyOpened, dedup: "1"}
+		n := notice{body: &events.IncidentOpened{}, dedup: "1"}
 		if settings.Personal(NotifyOpened) {
 			n.users = uniq(users)
 		}
 		m.notify(n)
 		m.hook("opened", map[string]any{"alert_count": attached})
-		if in.AISummary && uc.d.AI != nil && uc.d.AI.Available() {
+		if in.AISummary && uc.x.AI != nil && uc.x.AI.Available() {
 			m.action(ActionAISummary, "", nil)
 		}
 		if in.Playbook != nil && in.Playbook.PlaybookID != "" && in.Playbook.Mode >= PlaybookPropose {
@@ -247,7 +248,7 @@ func (uc *IncidentUsecase) open(ctx context.Context, actorType int32, actorID st
 
 // noteAlert 在告警时间线记一条「已关联故障」；失败只记日志。
 func (uc *IncidentUsecase) noteAlert(ctx context.Context, alertID, operator string, inc *Incident) {
-	if err := uc.d.Alerts.Note(ctx, alertID, operator, "已关联故障 "+inc.Number+" "+inc.Title); err != nil {
+	if err := uc.x.Alerts.Note(ctx, alertID, operator, "已关联故障 "+inc.Number+" "+inc.Title); err != nil {
 		uc.d.Logger.WarnContext(ctx, "incident: note alert timeline", "alert_id", alertID, "incident", inc.ID, "error", err)
 	}
 }

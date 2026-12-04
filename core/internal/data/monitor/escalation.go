@@ -3,34 +3,15 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
-	"github.com/google/wire"
 	"github.com/jackc/pgx/v5"
-)
-
-// escalationProviders 升级策略、升级进度、自监控事件发件箱的 data providers。
-var escalationProviders = wire.NewSet(
-	NewEscalationRepo, NewEngineEventRepo,
-	wire.Bind(new(biz.EscalationReader), new(*escalationRepo)),
-	wire.Bind(new(biz.EscalationWriter), new(*escalationRepo)),
-	wire.Bind(new(biz.EscalationUsage), new(*escalationRepo)),
-	wire.Bind(new(biz.EscalationProgress), new(*escalationRepo)),
-	wire.Bind(new(biz.EngineEventRepo), new(*engineEventRepo)),
-)
-
-var (
-	_ biz.EscalationReader   = (*escalationRepo)(nil)
-	_ biz.EscalationWriter   = (*escalationRepo)(nil)
-	_ biz.EscalationUsage    = (*escalationRepo)(nil)
-	_ biz.EscalationProgress = (*escalationRepo)(nil)
 )
 
 const tableEscalation = "monitor_escalation"
@@ -47,7 +28,7 @@ func scanEscalation(scan func(dest ...any) error) (*biz.Escalation, error) {
 		&s.Enabled, &e.Version, &e.CreateTime, &e.UpdateTime, &e.UpdateUser); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(levels, &s.Levels, "escalation levels"); err != nil {
+	if err := dbx.DecodeJSON(levels, &s.Levels, "escalation levels"); err != nil {
 		return nil, err
 	}
 	return &e, nil
@@ -77,20 +58,17 @@ func (r *escalationRepo) query(ctx context.Context, what, tail string, args ...a
 	return items, rows.Err()
 }
 
-// Get implements biz.EscalationReader.
+// Get implements biz.EscalationRepo.
 func (r *escalationRepo) Get(ctx context.Context, id string) (*biz.Escalation, error) {
 	e, err := scanEscalation(r.data.Pool.QueryRow(ctx,
 		"SELECT "+escalationColumns+" FROM monitor_escalation e WHERE e.id = $1 AND e.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrEscalationNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor escalation: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrEscalationNotFound, "get monitor escalation")
 	}
 	return e, nil
 }
 
-// ListByIDs implements biz.EscalationReader.
+// ListByIDs implements biz.EscalationRepo.
 func (r *escalationRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Escalation, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -98,7 +76,7 @@ func (r *escalationRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Es
 	return r.query(ctx, "list monitor escalations by ids", " AND e.id = ANY($1::uuid[]) ORDER BY e.id", ids)
 }
 
-// List implements biz.EscalationReader。全局策略在前，其余按名称排序。
+// List implements biz.EscalationRepo。全局策略在前，其余按名称排序。
 func (r *escalationRepo) List(ctx context.Context, filter biz.EscalationFilter, page, pageSize int64) ([]*biz.Escalation, int64, error) {
 	var a sqlArgs
 	where := ""
@@ -131,7 +109,7 @@ func (r *escalationRepo) List(ctx context.Context, filter biz.EscalationFilter, 
 	return items, total, err
 }
 
-// RuleCounts implements biz.EscalationUsage（走 idx_monitor_rule_escalation）。
+// RuleCounts implements biz.EscalationRepo（走 idx_monitor_rule_escalation）。
 func (r *escalationRepo) RuleCounts(ctx context.Context, ids []string) (map[string]int32, error) {
 	out := make(map[string]int32, len(ids))
 	if len(ids) == 0 {
@@ -156,7 +134,7 @@ func (r *escalationRepo) RuleCounts(ctx context.Context, ids []string) (map[stri
 }
 
 func escalationWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_monitor_escalation_name") {
+	if dbx.IsUniqueViolation(err, "uk_monitor_escalation_name") {
 		return biz.ErrEscalationNameExists
 	}
 	return fmt.Errorf("%s monitor escalation: %w", what, err)
@@ -170,7 +148,7 @@ func encodeLevels(levels []mc.EscalationLevel) ([]byte, error) {
 	return raw, nil
 }
 
-// Create implements biz.EscalationWriter.
+// Create implements biz.EscalationRepo.
 func (r *escalationRepo) Create(ctx context.Context, e *biz.Escalation, actor string) error {
 	s := &e.Spec
 	levels, err := encodeLevels(s.Levels)
@@ -193,7 +171,7 @@ func (r *escalationRepo) Create(ctx context.Context, e *biz.Escalation, actor st
 	})
 }
 
-// Update implements biz.EscalationWriter。归属分组不在可改之列。
+// Update implements biz.EscalationRepo。归属分组不在可改之列。
 func (r *escalationRepo) Update(ctx context.Context, e *biz.Escalation, expectVersion int32, actor string) error {
 	s := &e.Spec
 	levels, err := encodeLevels(s.Levels)
@@ -210,24 +188,21 @@ func (r *escalationRepo) Update(ctx context.Context, e *biz.Escalation, expectVe
 			return escalationWriteErr(err, "update")
 		}
 		if tag.RowsAffected() == 0 {
-			return missingOrConflict(ctx, tx, tableEscalation, e.ID, biz.ErrEscalationNotFound)
+			return dbx.MissingOrConflict(ctx, tx, tableEscalation, e.ID, biz.ErrEscalationNotFound, biz.ErrVersionConflict)
 		}
 		return bumpCfg(ctx, tx, mc.CfgEscalation)
 	})
 }
 
-// Delete implements biz.EscalationWriter。行锁策略行（FOR UPDATE）后在同一事务里数引用。规则保存时若对
+// Delete implements biz.EscalationRepo。行锁策略行（FOR UPDATE）后在同一事务里数引用。规则保存时若对
 // 所引用的策略行加共享锁（SELECT … FOR SHARE），两者即互斥；没有加锁时仍可能有一条并发保存的规则引用上
 // 刚被删除的策略——monitor_rule.escalation_id 不设外键，引擎与派发都按「没有策略」处理这种引用。
 func (r *escalationRepo) Delete(ctx context.Context, id string, expectVersion int32, actor string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		var locked string
 		err := tx.QueryRow(ctx, "SELECT id::text FROM monitor_escalation WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&locked)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrEscalationNotFound
-		}
 		if err != nil {
-			return fmt.Errorf("lock monitor escalation: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrEscalationNotFound, "lock monitor escalation")
 		}
 		var rules int
 		if err := tx.QueryRow(ctx,
@@ -244,7 +219,7 @@ func (r *escalationRepo) Delete(ctx context.Context, id string, expectVersion in
 	})
 }
 
-// TouchLevelTx implements biz.EscalationProgress。notify_count 只增不减（重复执行不会多加）。
+// TouchLevelTx implements biz.EscalationRepo。notify_count 只增不减（重复执行不会多加）。
 func (r *escalationRepo) TouchLevelTx(ctx context.Context, tx txrun.Tx, alertID string, level, seq int32) error {
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO monitor_alert_escalation (alert_id, level, notify_count, last_notify_time) VALUES ($1, $2, $3, now())

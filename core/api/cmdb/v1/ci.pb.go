@@ -3452,26 +3452,26 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\rmatched_field\x18\x02 \x01(\tR\fmatchedField\x12#\n" +
 	"\rmatched_value\x18\x03 \x01(\tR\fmatchedValue\"=\n" +
 	"\x11SearchCIsResponse\x12(\n" +
-	"\x05items\x18\x01 \x03(\v2\x12.cmdb.v1.SearchHitR\x05items2\x8a\x12\n" +
-	"\rCmdbCIService\x12k\n" +
-	"\aListCIs\x12\x17.cmdb.v1.ListCIsRequest\x1a\x18.cmdb.v1.ListCIsResponse\"-\xc2\xf3\x18\x12查询资源列表\x82\xd3\xe4\x93\x02\x11\x12\x0f/api/v1/cmdb/ci\x12j\n" +
-	"\x05GetCI\x12\x15.cmdb.v1.GetCIRequest\x1a\x16.cmdb.v1.GetCIResponse\"2\xc2\xf3\x18\x12查询资源详情\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/ci/{id}\x12k\n" +
-	"\bCreateCI\x12\x18.cmdb.v1.CreateCIRequest\x1a\x19.cmdb.v1.CreateCIResponse\"*\xc2\xf3\x18\f创建资源\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/api/v1/cmdb/ci\x12p\n" +
-	"\bUpdateCI\x12\x18.cmdb.v1.UpdateCIRequest\x1a\x19.cmdb.v1.UpdateCIResponse\"/\xc2\xf3\x18\f更新资源\x82\xd3\xe4\x93\x02\x19:\x01*\x1a\x14/api/v1/cmdb/ci/{id}\x12\x8d\x01\n" +
-	"\fTransitionCI\x12\x1c.cmdb.v1.TransitionCIRequest\x1a\x1d.cmdb.v1.TransitionCIResponse\"@\xc2\xf3\x18\x12变更资源状态\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/cmdb/ci/{id}:transition\x12m\n" +
-	"\bDeleteCI\x12\x18.cmdb.v1.DeleteCIRequest\x1a\x19.cmdb.v1.DeleteCIResponse\",\xc2\xf3\x18\f删除资源\x82\xd3\xe4\x93\x02\x16*\x14/api/v1/cmdb/ci/{id}\x12{\n" +
-	"\tRestoreCI\x12\x19.cmdb.v1.RestoreCIRequest\x1a\x1a.cmdb.v1.RestoreCIResponse\"7\xc2\xf3\x18\f恢复资源\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cmdb/ci/{id}:restore\x12\x89\x01\n" +
-	"\x0eBatchUpdateCIs\x12\x1e.cmdb.v1.BatchUpdateCIsRequest\x1a\x19.cmdb.v1.BatchCIsResponse\"<\xc2\xf3\x18\x12批量编辑资源\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/cmdb/ci:batchUpdate\x12\x9b\x01\n" +
-	"\x12BatchTransitionCIs\x12\".cmdb.v1.BatchTransitionCIsRequest\x1a\x19.cmdb.v1.BatchCIsResponse\"F\xc2\xf3\x18\x18批量变更资源状态\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/cmdb/ci:batchTransition\x12\x89\x01\n" +
-	"\x0eBatchDeleteCIs\x12\x1e.cmdb.v1.BatchDeleteCIsRequest\x1a\x19.cmdb.v1.BatchCIsResponse\"<\xc2\xf3\x18\x12批量删除资源\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/cmdb/ci:batchDelete\x12\x9f\x01\n" +
-	"\x13ListOwnerCandidates\x12#.cmdb.v1.ListOwnerCandidatesRequest\x1a$.cmdb.v1.ListOwnerCandidatesResponse\"=\xc2\xf3\x18\x15查询可选负责人\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/cmdb/owner-candidate\x12\x90\x01\n" +
-	"\rListCIHistory\x12\x1d.cmdb.v1.ListCIHistoryRequest\x1a\x1e.cmdb.v1.ListCIHistoryResponse\"@\xc2\xf3\x18\x18查询资源变更历史\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/cmdb/ci/{id}/history\x12\x81\x01\n" +
-	"\tUnclaimCI\x12\x19.cmdb.v1.UnclaimCIRequest\x1a\x1a.cmdb.v1.UnclaimCIResponse\"=\xc2\xf3\x18\x12解除同步托管\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cmdb/ci/{id}:unclaim\x12y\n" +
-	"\aGetCIAt\x12\x17.cmdb.v1.GetCIAtRequest\x1a\x18.cmdb.v1.GetCIAtResponse\";\xc2\xf3\x18\x18查询资源历史状态\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/cmdb/ci/{id}/at\x12u\n" +
-	"\tImportCIs\x12\x19.cmdb.v1.ImportCIsRequest\x1a\x1a.cmdb.v1.ImportCIsResponse\"1\xc2\xf3\x18\f导入资源\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/cmdb/ci:import\x12l\n" +
-	"\tExportCIs\x12\x19.cmdb.v1.ExportCIsRequest\x1a\x14.google.api.HttpBody\".\xc2\xf3\x18\f导出资源\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/cmdb/ci:export\x12x\n" +
-	"\tSearchCIs\x12\x19.cmdb.v1.SearchCIsRequest\x1a\x1a.cmdb.v1.SearchCIsResponse\"4\xc2\xf3\x18\x12全局搜索资源\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/cmdb/ci:search\x12|\n" +
-	"\vListHistory\x12\x1b.cmdb.v1.ListHistoryRequest\x1a\x1c.cmdb.v1.ListHistoryResponse\"2\xc2\xf3\x18\x12查询变更审计\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/historyB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
+	"\x05items\x18\x01 \x03(\v2\x12.cmdb.v1.SearchHitR\x05items2\xc8\x15\n" +
+	"\rCmdbCIService\x12\x7f\n" +
+	"\aListCIs\x12\x17.cmdb.v1.ListCIsRequest\x1a\x18.cmdb.v1.ListCIsResponse\"A\xc2\xf3\x18\x12查询资源列表\xca\xf3\x18\x10cmdb.ci.list_cis\x82\xd3\xe4\x93\x02\x11\x12\x0f/api/v1/cmdb/ci\x12|\n" +
+	"\x05GetCI\x12\x15.cmdb.v1.GetCIRequest\x1a\x16.cmdb.v1.GetCIResponse\"D\xc2\xf3\x18\x12查询资源详情\xca\xf3\x18\x0ecmdb.ci.get_ci\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/ci/{id}\x12\x80\x01\n" +
+	"\bCreateCI\x12\x18.cmdb.v1.CreateCIRequest\x1a\x19.cmdb.v1.CreateCIResponse\"?\xc2\xf3\x18\f创建资源\xca\xf3\x18\x11cmdb.ci.create_ci\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/api/v1/cmdb/ci\x12\x85\x01\n" +
+	"\bUpdateCI\x12\x18.cmdb.v1.UpdateCIRequest\x1a\x19.cmdb.v1.UpdateCIResponse\"D\xc2\xf3\x18\f更新资源\xca\xf3\x18\x11cmdb.ci.update_ci\x82\xd3\xe4\x93\x02\x19:\x01*\x1a\x14/api/v1/cmdb/ci/{id}\x12\xa6\x01\n" +
+	"\fTransitionCI\x12\x1c.cmdb.v1.TransitionCIRequest\x1a\x1d.cmdb.v1.TransitionCIResponse\"Y\xc2\xf3\x18\x12变更资源状态\xca\xf3\x18\x15cmdb.ci.transition_ci\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/cmdb/ci/{id}:transition\x12\x82\x01\n" +
+	"\bDeleteCI\x12\x18.cmdb.v1.DeleteCIRequest\x1a\x19.cmdb.v1.DeleteCIResponse\"A\xc2\xf3\x18\f删除资源\xca\xf3\x18\x11cmdb.ci.delete_ci\x82\xd3\xe4\x93\x02\x16*\x14/api/v1/cmdb/ci/{id}\x12\x91\x01\n" +
+	"\tRestoreCI\x12\x19.cmdb.v1.RestoreCIRequest\x1a\x1a.cmdb.v1.RestoreCIResponse\"M\xc2\xf3\x18\f恢复资源\xca\xf3\x18\x12cmdb.ci.restore_ci\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cmdb/ci/{id}:restore\x12\xa5\x01\n" +
+	"\x0eBatchUpdateCIs\x12\x1e.cmdb.v1.BatchUpdateCIsRequest\x1a\x19.cmdb.v1.BatchCIsResponse\"X\xc2\xf3\x18\x12批量编辑资源\xca\xf3\x18\x18cmdb.ci.batch_update_cis\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/cmdb/ci:batchUpdate\x12\xbb\x01\n" +
+	"\x12BatchTransitionCIs\x12\".cmdb.v1.BatchTransitionCIsRequest\x1a\x19.cmdb.v1.BatchCIsResponse\"f\xc2\xf3\x18\x18批量变更资源状态\xca\xf3\x18\x1ccmdb.ci.batch_transition_cis\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/cmdb/ci:batchTransition\x12\xa5\x01\n" +
+	"\x0eBatchDeleteCIs\x12\x1e.cmdb.v1.BatchDeleteCIsRequest\x1a\x19.cmdb.v1.BatchCIsResponse\"X\xc2\xf3\x18\x12批量删除资源\xca\xf3\x18\x18cmdb.ci.batch_delete_cis\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/cmdb/ci:batchDelete\x12\xc0\x01\n" +
+	"\x13ListOwnerCandidates\x12#.cmdb.v1.ListOwnerCandidatesRequest\x1a$.cmdb.v1.ListOwnerCandidatesResponse\"^\xc2\xf3\x18\x15查询可选负责人\xca\xf3\x18\x1dcmdb.ci.list_owner_candidates\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/cmdb/owner-candidate\x12\xab\x01\n" +
+	"\rListCIHistory\x12\x1d.cmdb.v1.ListCIHistoryRequest\x1a\x1e.cmdb.v1.ListCIHistoryResponse\"[\xc2\xf3\x18\x18查询资源变更历史\xca\xf3\x18\x17cmdb.ci.list_ci_history\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/cmdb/ci/{id}/history\x12\x97\x01\n" +
+	"\tUnclaimCI\x12\x19.cmdb.v1.UnclaimCIRequest\x1a\x1a.cmdb.v1.UnclaimCIResponse\"S\xc2\xf3\x18\x12解除同步托管\xca\xf3\x18\x12cmdb.ci.unclaim_ci\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cmdb/ci/{id}:unclaim\x12\x8e\x01\n" +
+	"\aGetCIAt\x12\x17.cmdb.v1.GetCIAtRequest\x1a\x18.cmdb.v1.GetCIAtResponse\"P\xc2\xf3\x18\x18查询资源历史状态\xca\xf3\x18\x11cmdb.ci.get_ci_at\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/cmdb/ci/{id}/at\x12\x8f\x01\n" +
+	"\tImportCIs\x12\x19.cmdb.v1.ImportCIsRequest\x1a\x1a.cmdb.v1.ImportCIsResponse\"K\xc2\xf3\x18\f导入资源\xca\xf3\x18\x12cmdb.ci.import_cis\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/cmdb/ci:import\x12\x86\x01\n" +
+	"\tExportCIs\x12\x19.cmdb.v1.ExportCIsRequest\x1a\x14.google.api.HttpBody\"H\xc2\xf3\x18\f导出资源\xca\xf3\x18\x12cmdb.ci.export_cis\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/cmdb/ci:export\x12\x8e\x01\n" +
+	"\tSearchCIs\x12\x19.cmdb.v1.SearchCIsRequest\x1a\x1a.cmdb.v1.SearchCIsResponse\"J\xc2\xf3\x18\x12全局搜索资源\xca\xf3\x18\x12cmdb.ci.search_cis\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/cmdb/ci:search\x12\x94\x01\n" +
+	"\vListHistory\x12\x1b.cmdb.v1.ListHistoryRequest\x1a\x1c.cmdb.v1.ListHistoryResponse\"J\xc2\xf3\x18\x12查询变更审计\xca\xf3\x18\x14cmdb.ci.list_history\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/historyB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
 
 var (
 	file_cmdb_v1_ci_proto_rawDescOnce sync.Once

@@ -1,26 +1,15 @@
-// Package main 组装监控告警评估引擎：配置加载、日志装配与 wire 注入，不含业务分支。
+// Package main 组装监控告警评估引擎：启动流程在 kit/bootstrap.Run（配置、日志、密钥核对、kratos App），
+// 这里只给出服务名与 wire 注入（待核对的密钥由 conf.Bootstrap.SharedKeys 声明），不含业务分支。
 package main
 
 import (
-	"context"
-	"flag"
 	"log/slog"
-	"os"
 
 	"github.com/lanyulei/reborn/backend/kit/bootstrap"
-	"github.com/lanyulei/reborn/backend/kit/httpx"
-	"github.com/lanyulei/reborn/backend/kit/keycheck"
 	"github.com/lanyulei/reborn/backend/monitor/internal/conf"
 	"github.com/lanyulei/reborn/backend/monitor/internal/server"
 
-	"github.com/go-kratos/kratos/v3"
-	"github.com/go-kratos/kratos/v3/log"
 	"github.com/go-kratos/kratos/v3/transport"
-
-	_ "go.uber.org/automaxprocs"
-	// 内嵌 IANA 时区数据库：镜像（distroless / scratch）没有 /usr/share/zoneinfo 时
-	// 规则生效时间 / 周期屏蔽 / 工作日历里的时区加载会失败并回落成 UTC。
-	_ "time/tzdata"
 )
 
 // go build -ldflags "-X main.Name=... -X main.Version=..."
@@ -29,49 +18,15 @@ var (
 	Name = "monitor"
 	// Version is the version of the compiled software.
 	Version string
-	// flagconf is the config path flag.
-	flagconf string
-
-	id, _ = os.Hostname()
 )
 
-func init() {
-	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf config.yaml")
-}
-
-// newApp 组装 kratos.App：servers 已按角色门控（server.NewServers）。
-func newApp(logger *slog.Logger, servers []transport.Server) *kratos.App {
-	return kratos.New(
-		kratos.ID(id),
-		kratos.Name(Name),
-		kratos.Version(Version),
-		kratos.Metadata(map[string]string{}),
-		kratos.Logger(logger),
-		kratos.Server(servers...),
-	)
-}
-
 func main() {
-	flag.Parse()
-
-	logger := httpx.NewLogger(httpx.JSONHandler(os.Stdout), id, Name, Version)
-	log.SetDefault(logger)
-
-	// 配置：kit 内嵌的共享基线 → 本服务 configs → REBORN_ 环境变量（后者覆盖前者）。
-	var bc conf.Bootstrap
-	if err := bootstrap.Load(flagconf, &bc); err != nil {
-		panic(err)
-	}
-	// 共享密钥核对：与 core 登记的指纹比对，不一致直接中止启动。
-	if err := keycheck.Startup(context.Background(), logger, bc.GetData().GetDatabase().GetSource(), false, keycheck.Key{Name: keycheck.Master, Secret: bc.GetNotify().GetMaster().GetKey()}); err != nil {
-		panic(err)
-	}
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Engine, bc.Notify, server.AppVersion(Version), bc.Bus, logger)
-	if err != nil {
-		panic(err)
-	}
-	defer cleanup()
-	if err := app.Run(); err != nil {
-		panic(err)
-	}
+	bootstrap.Run(bootstrap.Options{Name: Name, Version: Version}, func(bc *conf.Bootstrap) (bootstrap.Plan, error) {
+		return bootstrap.Plan{
+			DSN: bc.GetData().GetDatabase().GetSource(),
+			Servers: func(logger *slog.Logger) ([]transport.Server, func(), error) {
+				return wireApp(bc.Server, bc.Data, bc.Engine, bc.Notify, server.AppVersion(Version), bc.Bus, bc.Outbound, logger)
+			},
+		}, nil
+	})
 }

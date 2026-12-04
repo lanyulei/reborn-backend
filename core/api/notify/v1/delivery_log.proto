@@ -16,6 +16,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/notify/v1;v1";
 service NotifyDeliveryLogService {
   // ListDeliveryLogs 分页查询投递明细，page_size 上限 100；按落库时间倒序。
   rpc ListDeliveryLogs(ListDeliveryLogsRequest) returns (ListDeliveryLogsResponse) {
+    option (system.v1.perm) = "notify.delivery_log.list_delivery_logs";
     option (google.api.http) = {
       get: "/api/v1/notify/delivery-log"
     };

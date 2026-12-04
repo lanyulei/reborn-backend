@@ -21,9 +21,10 @@ import (
 
 // MonitorP2ProviderSet 上述适配器的构造函数，由 ProviderSet 聚合。
 var MonitorP2ProviderSet = wire.NewSet(
-	NewMonitorTicketCatalog, NewMonitorTicketDesk, NewMonitorWorkflows, NewMonitorCMDBViewer, NewMonitorCMDBCatalog,
-	NewMonitorOncallGroups, NewMonitorDutyRoster, NewMonitorShifts, NewMonitorEngineAudience,
-	NewMonitorCalendarSource, NewMonitorOncallAccess, NewMonitorCISource,
+	NewMonitorTickets, NewMonitorWorkflows, NewMonitorCMDB,
+	NewMonitorOncallGroups, NewMonitorShifts, NewMonitorEngineAudience,
+	NewMonitorCalendarSource, NewMonitorCISource,
+	// 主 / 备值班人与值班表名称由值班端口直接满足（ports_oncall.go），接口权限由 system 端口满足（ports_system.go）。
 )
 
 // monitorListCap 候选项类列表的条数上限（各域的列表接口一页至多 paging.MaxPageSize 条，按页读到这个数为止）。

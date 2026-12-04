@@ -12,39 +12,36 @@ import (
 	"github.com/lanyulei/reborn/backend/ai/internal/worker"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
 	kitroles "github.com/lanyulei/reborn/backend/kit/roles"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 
-	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport"
 	khttp "github.com/go-kratos/kratos/v3/transport/http"
 	"github.com/google/wire"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // ProviderSet is server providers.
-var ProviderSet = wire.NewSet(NewRoles, NewMetrics, NewHTTPServer, NewServers)
+var ProviderSet = wire.NewSet(NewRoles, NewMetrics, httpx.NewAuthFailureWindow, NewHTTPServer, NewServers)
 
 // 进程角色。
 const (
 	RoleAPI    = "api"
 	RoleWorker = "worker"
-	// RolesEnv 环境变量优先于 server.roles。
-	RolesEnv = "SERVER_ROLES"
 )
 
-// Roles 本进程启用的角色。
-type Roles kitroles.Set
+// allRoles 全部角色（固定顺序，日志用）。
+var allRoles = []string{RoleAPI, RoleWorker}
 
-// Has 是否启用。
-func (r Roles) Has(role string) bool { return kitroles.Set(r).Has(role) }
+// Roles 本进程启用的角色（kit/roles.Set）。
+type Roles = kitroles.Set
 
 // NewRoles 解析角色：SERVER_ROLES 优先，其次 server.roles，两者皆空 = 全部。
 func NewRoles(c *conf.Server, logger *slog.Logger) (Roles, error) {
-	set, _, err := kitroles.ResolveFrom(RolesEnv, c.GetRoles(), RoleAPI, RoleWorker)
+	set, _, err := kitroles.Resolve(c.GetRoles(), allRoles...)
 	if err != nil {
 		return nil, err
 	}
-	logger.Info("server roles enabled", "roles", set.List(RoleAPI, RoleWorker))
-	return Roles(set), nil
+	logger.Info("server roles enabled", "roles", set.List(allRoles...))
+	return set, nil
 }
 
 const (
@@ -54,39 +51,19 @@ const (
 	readTimeout = 30 * time.Second
 )
 
-// NewHTTPServer 内部接口监听：/healthz、/metrics 与 /internal/v1/ai/*（只在 api 角色下注册）。
-// 不挂请求日志中间件——信封里有委托令牌与对话内容；审计由业务层写库。
-func NewHTTPServer(c *conf.Server, roles Roles, health *data.Health, internal *service.InternalService) *khttp.Server {
-	addr := c.GetHttp().GetAddr()
-	if addr == "" {
-		addr = defaultHTTPAddr
-	}
-	timeout := defaultHTTPTimeout
-	if d := c.GetHttp().GetTimeout().AsDuration(); d > 0 {
-		timeout = d
-	}
-	opts := []khttp.ServerOption{
-		khttp.Address(addr),
-		khttp.Timeout(timeout),
-		khttp.Middleware(recovery.Recovery()),
-		khttp.Filter(service.KeepConnContext, httpx.LimitRequestBody),
-	}
-	if c.GetHttp().GetNetwork() != "" {
-		opts = append(opts, khttp.Network(c.GetHttp().GetNetwork()))
-	}
-	srv := khttp.NewServer(opts...)
-	httpx.HardenServer(srv)
-	srv.ReadTimeout = readTimeout
-	srv.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		if err := health.Ping(r.Context()); err != nil {
-			http.Error(w, "database unreachable", http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("ok"))
+// NewHTTPServer 内部接口监听（kit/httpx.NewPlaneServer）：/healthz、/livez、/metrics 恒有；/internal/v1/ai/* 只在 api
+// 角色下注册（原生 http 处理器，不经 kratos 中间件——信封里有委托令牌与对话内容，审计由业务层写库）；过滤器：
+// 按来源的身份校验失败窗口 → 连接上下文 → 限体。
+func NewHTTPServer(c *conf.Server, roles Roles, logger *slog.Logger, health *data.Health, internal *service.InternalService, authFailures *throttle.Window) *khttp.Server {
+	srv := httpx.NewPlaneServer(c.GetHttp(), httpx.PlaneOptions{
+		Logger:         logger,
+		DefaultAddr:    defaultHTTPAddr,
+		DefaultTimeout: defaultHTTPTimeout,
+		ReadTimeout:    readTimeout,
+		// 最外层是按来源的身份校验失败窗口（kit/httpx：20 次 / 分钟 / 来源，之后一分钟内 429）：只计 401。
+		Filters: []khttp.FilterFunc{httpx.AuthFailureFilter(authFailures, httpx.SourceKey(nil), http.StatusUnauthorized), service.KeepConnContext},
+		Probes:  []httpx.Probe{{Name: "database", Check: health.Ping}},
 	})
-	srv.Handle("/metrics", promhttp.Handler())
-	registerPprof(srv)
 	if roles.Has(RoleAPI) {
 		internal.Register(srv.HandlePrefix, srv.Handle)
 	}
@@ -101,6 +78,6 @@ func NewServers(hs *khttp.Server, roles Roles, workers *worker.Set, logger *slog
 	} else {
 		logger.Warn("background loops are disabled in this process; make sure another process runs the worker role")
 	}
-	logger.Info("ai data plane starting", "roles", kitroles.Set(roles).List(RoleAPI, RoleWorker), "loops", len(workers.Servers()))
+	logger.Info("ai data plane starting", "roles", roles.List(allRoles...), "loops", len(workers.Servers()))
 	return servers, nil
 }

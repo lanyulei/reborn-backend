@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/k8s/internal/biz"
+	"github.com/lanyulei/reborn/backend/kit/httpx"
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 )
 
 type denyTokens struct{ calls int }
@@ -76,73 +78,8 @@ func TestAgentEntryUniformRejection(t *testing.T) {
 	}
 }
 
-func TestIPLimiter(t *testing.T) {
+func TestClientIP(t *testing.T) {
 	t.Parallel()
-	l := newIPLimiter(3, time.Minute)
-	now := time.Unix(1_800_000_000, 0)
-	for i := range 3 {
-		if !l.allow("1.1.1.1", now, 0) {
-			t.Fatalf("request %d must pass", i)
-		}
-	}
-	if l.allow("1.1.1.1", now, 0) {
-		t.Fatal("4th request in the window must be limited")
-	}
-	if !l.allow("2.2.2.2", now, 0) {
-		t.Fatal("other IPs are not affected")
-	}
-	if !l.allow("1.1.1.1", now.Add(time.Minute), 0) {
-		t.Fatal("limit resets with the window")
-	}
-	// 通过认证的请求归还限额。
-	l2 := newIPLimiter(1, time.Minute)
-	if !l2.allow("a", now, 0) {
-		t.Fatal("first request must pass")
-	}
-	l2.refund("a")
-	if !l2.allow("a", now, 0) {
-		t.Fatal("a refunded request must not count against the limit")
-	}
-	// 在途请求数上限。
-	l3 := newIPLimiter(100, time.Minute)
-	for i := range 2 {
-		if !l3.allow("a", now, 2) {
-			t.Fatalf("concurrent request %d must pass", i)
-		}
-	}
-	if l3.allow("a", now, 2) {
-		t.Fatal("third concurrent request must be refused")
-	}
-	l3.done("a")
-	if !l3.allow("a", now, 2) {
-		t.Fatal("a slot freed by done must be reusable")
-	}
-	// 键数到上限：淘汰一部分，不整体清空——已经被限住的来源不能因此解封。
-	l4 := newIPLimiter(1, time.Minute)
-	l4.maxKeys = 10
-	l4.allow("victim", now, 1) // 在途：不会被淘汰
-	for i := range 50 {
-		l4.allow(string(rune('A'+i)), now, 0)
-	}
-	if len(l4.counts) > 11 {
-		t.Fatalf("limiter table grew to %d keys", len(l4.counts))
-	}
-	if l4.allow("victim", now, 0) {
-		t.Fatal("a limited source must stay limited when the table is trimmed")
-	}
-}
-
-func TestLimitKeyAndClientIP(t *testing.T) {
-	t.Parallel()
-	if limitKey("2001:db8:1:2:aaaa::1") != limitKey("2001:db8:1:2:bbbb::2") {
-		t.Fatal("addresses in one IPv6 /64 must share a key")
-	}
-	if limitKey("2001:db8:1:2::1") == limitKey("2001:db8:1:3::1") {
-		t.Fatal("different /64s must not share a key")
-	}
-	if limitKey("10.0.0.1") == limitKey("10.0.0.2") {
-		t.Fatal("IPv4 addresses are keyed individually")
-	}
 	s := NewAgentService(&denyTokens{}, noTunnels{}, slog.New(slog.DiscardHandler))
 	req := httptest.NewRequest(http.MethodGet, k8scontract.AgentConnectPath, nil)
 	req.RemoteAddr = "10.1.1.1:5555"
@@ -193,14 +130,56 @@ func (*disabledTokens) Verify(context.Context, string, string) (biz.AgentGrant, 
 	return biz.AgentGrant{}, biz.ErrAgentClusterDisabled
 }
 
+// 隧道入口的认证失败限量：同一来源连续 20 次令牌无效后，第 21 次 429（不再查库）；集群停用（403）不计失败；
+// 窗口过后恢复；单个来源认证之前的并发也有上限。
 func TestAgentEntryRateLimited(t *testing.T) {
 	t.Parallel()
-	h := NewAgentService(&denyTokens{}, noTunnels{}, slog.New(slog.DiscardHandler)).Handler()
-	last := 0
-	for range agentRateLimit + 1 {
-		last, _ = do(t, h, http.MethodGet, k8scontract.AgentConnectPath, "Bearer x", "")
+	tokens := &denyTokens{}
+	s := NewAgentService(tokens, noTunnels{}, slog.New(slog.DiscardHandler))
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.failures = throttle.NewWindow(throttle.WindowOptions{Per: httpx.AuthFailureWindow, MaxFailures: httpx.AuthFailureLimit, Now: func() time.Time { return now }})
+	h := s.Handler()
+	wellFormed := "018f3e1a-0cd1-7000-8000-000000000001." + strings.Repeat("a", 43)
+	for i := range httpx.AuthFailureLimit {
+		if c, _ := do(t, h, http.MethodGet, k8scontract.AgentConnectPath, "Bearer "+wellFormed, ""); c != http.StatusUnauthorized {
+			t.Fatalf("failure %d: status %d", i+1, c)
+		}
 	}
-	if last != http.StatusTooManyRequests {
-		t.Fatalf("status after exceeding the per-IP limit = %d", last)
+	calls := tokens.calls
+	if c, _ := do(t, h, http.MethodGet, k8scontract.AgentConnectPath, "Bearer "+wellFormed, ""); c != http.StatusTooManyRequests || tokens.calls != calls {
+		t.Fatalf("21st request: status %d, token lookups %d → %d; want 429 without a lookup", c, calls, tokens.calls)
+	}
+	now = now.Add(httpx.AuthFailureWindow)
+	if c, _ := do(t, h, http.MethodGet, k8scontract.AgentConnectPath, "Bearer "+wellFormed, ""); c != http.StatusUnauthorized {
+		t.Fatalf("after the window: status %d", c)
+	}
+
+	disabled := NewAgentService(&disabledTokens{}, noTunnels{}, slog.New(slog.DiscardHandler)).Handler()
+	for range httpx.AuthFailureLimit + 1 {
+		if c, _ := do(t, disabled, http.MethodGet, k8scontract.AgentConnectPath, "Bearer "+wellFormed, ""); c != http.StatusForbidden {
+			t.Fatalf("a disabled cluster must keep answering 403: %d", c)
+		}
+	}
+
+	// 认证前并发：同一来源第 agentMaxPerIP+1 个在途请求被拒。
+	gated := NewAgentService(tokens, noTunnels{}, slog.New(slog.DiscardHandler))
+	key := httpx.LimitKey("192.0.2.1")
+	var leaves []func()
+	for range agentMaxPerIP {
+		leave, err := gated.inflight.Enter(context.Background(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leaves = append(leaves, leave)
+	}
+	req := httptest.NewRequest(http.MethodGet, k8scontract.AgentConnectPath, nil)
+	req.RemoteAddr = "192.0.2.1:9"
+	rec := httptest.NewRecorder()
+	gated.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("concurrency gate: status %d", rec.Code)
+	}
+	for _, leave := range leaves {
+		leave()
 	}
 }

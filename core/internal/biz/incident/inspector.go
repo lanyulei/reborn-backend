@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 )
 
 // 巡检（功能设计 §11.4）：每分钟一轮——未响应升级、无进展提醒、动作建议过期、复盘到期提醒、S3/S4 自动关闭、
@@ -19,7 +21,7 @@ const (
 
 // InspectorUsecase 巡检。
 type InspectorUsecase struct {
-	d           *Deps
+	d           *CoreDeps
 	inc         *IncidentUsecase
 	proposals   *ProposalUsecase
 	postmortems *PostmortemUsecase
@@ -27,9 +29,12 @@ type InspectorUsecase struct {
 	now         func() time.Time
 }
 
-// NewInspectorUsecase new an InspectorUsecase.
-func NewInspectorUsecase(d *Deps, inc *IncidentUsecase, proposals *ProposalUsecase, postmortems *PostmortemUsecase, settings *SettingsUsecase) *InspectorUsecase {
-	return &InspectorUsecase{d: d, inc: inc, proposals: proposals, postmortems: postmortems, settings: settings, now: time.Now}
+// NewInspectorUsecase new an InspectorUsecase；必填依赖缺失时返回错误。
+func NewInspectorUsecase(d *CoreDeps, inc *IncidentUsecase, proposals *ProposalUsecase, postmortems *PostmortemUsecase, settings *SettingsUsecase) (*InspectorUsecase, error) {
+	if err := d.require("incident inspector usecase"); err != nil {
+		return nil, err
+	}
+	return &InspectorUsecase{d: d, inc: inc, proposals: proposals, postmortems: postmortems, settings: settings, now: time.Now}, nil
 }
 
 // Run 一轮巡检，返回处理条数。单项失败只记日志，不影响其他项。
@@ -122,8 +127,8 @@ func (uc *InspectorUsecase) escalateOne(ctx context.Context, inc *Incident, sett
 		}
 		m.event(EventEscalate, EventDetail{Level: level, Text: text})
 		n := notice{
-			action: NotifyEscalated, dedup: fmt.Sprint(level), noGroups: len(users) > 0,
-			extra: map[string]any{"level": level, "elapsed": humanDuration(m.now.Sub(m.inc.OpenTime))},
+			body:  &events.IncidentEscalated{Level: level, Elapsed: humanDuration(m.now.Sub(m.inc.OpenTime))},
+			dedup: fmt.Sprint(level), noGroups: len(users) > 0,
 		}
 		if len(users) > 0 {
 			n.users = users
@@ -161,7 +166,7 @@ func (uc *InspectorUsecase) stale(ctx context.Context, settings *Settings) (int,
 				m.inc.StaleNotifyTime = ptr(m.now)
 				elapsed := humanDuration(m.now.Sub(m.inc.LastActivity))
 				m.event(EventStale, EventDetail{Text: "已 " + elapsed + " 无新公告或备注"})
-				n := notice{action: NotifyStale, dedup: fmt.Sprint(m.now.Unix()), noGroups: true, extra: map[string]any{"elapsed": elapsed, "need_update": needUpdate}}
+				n := notice{body: &events.IncidentStale{Elapsed: elapsed, NeedUpdate: needUpdate}, dedup: fmt.Sprint(m.now.Unix()), noGroups: true}
 				if m.inc.CommanderID != "" {
 					n.users = []string{m.inc.CommanderID}
 				} else {
@@ -218,7 +223,7 @@ func (uc *InspectorUsecase) reviewDue(ctx context.Context, settings *Settings) (
 				m.inc.ReviewRemind = stage
 				overdue := stage == reviewRemindOverdue
 				m.event(EventReview, EventDetail{Text: map[bool]string{true: "复盘已超期", false: "复盘即将到期"}[overdue]})
-				n := notice{action: NotifyReviewDue, dedup: fmt.Sprint(stage), noGroups: true, extra: map[string]any{"overdue": overdue}}
+				n := notice{body: &events.IncidentReviewDue{Overdue: overdue}, dedup: fmt.Sprint(stage), noGroups: true}
 				if settings.Personal(NotifyReviewDue) {
 					n.users = uc.inc.roleUsers(m)
 				}

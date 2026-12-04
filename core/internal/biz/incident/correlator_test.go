@@ -9,10 +9,10 @@ import (
 )
 
 func newTestCorrelator(cursor *fakeCursor, alerts *fakeAlerts, links fakeLinks) *CorrelatorUsecase {
-	d := &Deps{Txm: fakeTxm{}, Cursor: cursor, Alerts: alerts, Rules: fakeRules{}, Links: links, Logger: testLogger()}
+	d := &testDeps{Txm: fakeTxm{}, Cursor: cursor, Alerts: alerts, Rules: fakeRules{}, Links: links, Logger: testLogger()}
 	settings := NewSettingsUsecase(fakeSettingRepo{})
-	inc := &IncidentUsecase{d: d, settings: settings, now: time.Now}
-	return NewCorrelatorUsecase(d, inc, settings)
+	inc := &IncidentUsecase{d: d.core(), x: d.integ(), settings: settings, now: time.Now}
+	return testCorrelatorUsecase(d, inc, settings)
 }
 
 // 回看窗口里的事件不参与推进游标：即使窗口被触发事件填满，游标也要越过它们走到前向读取的最大 seq。
@@ -113,6 +113,36 @@ func TestCorrelatorRunStopsBeforeFailedSignal(t *testing.T) {
 	}
 	if cursor.seq != 11 {
 		t.Fatalf("cursor = %d, want 11 (stop before the failed seq 12)", cursor.seq)
+	}
+}
+
+// cancelAwareTxm 像真实的事务管理器一样：ctx 已取消就开不了事务。
+type cancelAwareTxm struct{}
+
+func (cancelAwareTxm) WithinTx(ctx context.Context, fn func(tx Tx) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fn(fakeTx{})
+}
+
+// 停机打断在一批中间：已处理事件的序号与游标照样提交（不随取消的 ctx 一起失败），重启后不从旧游标重放它们；
+// 没处理的那条之后的留给下一轮。
+func TestCorrelatorRunCommitsProgressOnShutdown(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cursor := &fakeCursor{seq: 10}
+	alerts := &fakeAlerts{forward: []*AlertSignal{fireSignal(11, "a11"), fireSignal(12, "stop"), fireSignal(13, "a13")}}
+	d := &testDeps{Txm: cancelAwareTxm{}, Cursor: cursor, Alerts: alerts, Rules: fakeRules{}, Links: fakeLinks{failAlert: "stop", cancel: cancel}, Logger: testLogger()}
+	settings := NewSettingsUsecase(fakeSettingRepo{})
+	uc := testCorrelatorUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), settings: settings, now: time.Now}, settings)
+	n, err := uc.Run(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v, want context.Canceled", err)
+	}
+	if n != 1 || cursor.seq != 11 || len(cursor.marks) != 1 || !slices.Equal(cursor.marks[0], []int64{11}) {
+		t.Fatalf("processed = %d cursor = %d marks = %v; want seq 11 committed despite the cancelled ctx", n, cursor.seq, cursor.marks)
 	}
 }
 

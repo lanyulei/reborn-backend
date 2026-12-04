@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -13,10 +12,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
-
-	"github.com/jackc/pgx/v5"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -193,10 +190,7 @@ func (r *eventRepo) GetEvent(ctx context.Context, id string) (*biz.Event, error)
 	row := r.data.Pool.QueryRow(ctx, "SELECT "+eventSelectColumns+" FROM notify_event WHERE id = $1", id)
 	event, err := scanEvent(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrEventNotFound
-		}
-		return nil, fmt.Errorf("get event: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrEventNotFound, "get event")
 	}
 	return event, nil
 }

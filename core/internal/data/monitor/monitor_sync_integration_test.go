@@ -17,7 +17,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -47,7 +47,7 @@ func ciEntry(id, name string, at time.Time) *biz.CIEntry {
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 // syncOnce 跑一轮同步事务。
-func syncOnce(t *testing.T, r *ciIndexRepo, fn func(ctx context.Context, w biz.CIIndexWriter, rec biz.CIIndexReconciler) (int, error)) bool {
+func syncOnce(t *testing.T, r *ciIndexRepo, fn func(ctx context.Context, w biz.CIIndexTx) (int, error)) bool {
 	t.Helper()
 	ran, err := r.Sync(context.Background(), fn)
 	if err != nil {
@@ -67,7 +67,7 @@ func TestCIIndexRepo(t *testing.T) {
 	if n, last, err := r.Summary(ctx); err != nil || n != 0 || last != nil {
 		t.Fatalf("empty Summary() = %d, %v, %v", n, last, err)
 	}
-	syncOnce(t, r, func(ctx context.Context, w biz.CIIndexWriter, _ biz.CIIndexReconciler) (int, error) {
+	syncOnce(t, r, func(ctx context.Context, w biz.CIIndexTx) (int, error) {
 		if hw, err := w.HighWater(ctx); err != nil || hw != nil {
 			t.Fatalf("empty HighWater() = %v, %v", hw, err)
 		}
@@ -101,7 +101,7 @@ func TestCIIndexRepo(t *testing.T) {
 	if err := e.pool.QueryRow(ctx, "SELECT max(sync_time) FROM monitor_ci_index").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	syncOnce(t, r, func(ctx context.Context, w biz.CIIndexWriter, rec biz.CIIndexReconciler) (int, error) {
+	syncOnce(t, r, func(ctx context.Context, w biz.CIIndexTx) (int, error) {
 		n, err := w.Upsert(ctx, []*biz.CIEntry{ciEntry(a, "web-01", t0), ciEntry(b, "db-01", t0.Add(time.Second))})
 		if err != nil || n != 0 {
 			t.Fatalf("idempotent Upsert() = %d, %v; want 0", n, err)
@@ -110,10 +110,10 @@ func TestCIIndexRepo(t *testing.T) {
 		if n, err := w.Upsert(ctx, []*biz.CIEntry{ciEntry(a, "web-01", t0.Add(-time.Hour))}); err != nil || n != 0 {
 			t.Fatalf("Upsert() with an older timestamp = %d, %v; want 0", n, err)
 		}
-		if n, err := rec.InvalidateExcept(ctx, []string{a, b, c}); err != nil || n != 0 {
+		if n, err := w.InvalidateExcept(ctx, []string{a, b, c}); err != nil || n != 0 {
 			t.Fatalf("InvalidateExcept() keeping all = %d, %v", n, err)
 		}
-		if n, err := rec.SetUpstreams(ctx, map[string][]string{}); err != nil || n != 0 {
+		if n, err := w.SetUpstreams(ctx, map[string][]string{}); err != nil || n != 0 {
 			t.Fatalf("SetUpstreams() with nothing to change = %d, %v", n, err)
 		}
 		hw, err := w.HighWater(ctx)
@@ -131,18 +131,18 @@ func TestCIIndexRepo(t *testing.T) {
 	}
 
 	// 变化：改名、置失效、上游；一轮只抬一次版本号。
-	syncOnce(t, r, func(ctx context.Context, w biz.CIIndexWriter, rec biz.CIIndexReconciler) (int, error) {
+	syncOnce(t, r, func(ctx context.Context, w biz.CIIndexTx) (int, error) {
 		renamed := ciEntry(a, "web-01-new", t0.Add(time.Minute))
 		renamed.Attrs = nil
 		n1, err := w.Upsert(ctx, []*biz.CIEntry{renamed})
 		if err != nil || n1 != 1 {
 			t.Fatalf("Upsert(renamed) = %d, %v", n1, err)
 		}
-		n2, err := rec.InvalidateExcept(ctx, []string{a, b})
+		n2, err := w.InvalidateExcept(ctx, []string{a, b})
 		if err != nil || n2 != 1 {
 			t.Fatalf("InvalidateExcept() = %d, %v; want 1", n2, err)
 		}
-		n3, err := rec.SetUpstreams(ctx, map[string][]string{a: {b, c}, b: {c}})
+		n3, err := w.SetUpstreams(ctx, map[string][]string{a: {b, c}, b: {c}})
 		if err != nil || n3 != 2 {
 			t.Fatalf("SetUpstreams() = %d, %v; want 2", n3, err)
 		}
@@ -160,13 +160,13 @@ func TestCIIndexRepo(t *testing.T) {
 		t.Fatalf("after changes: a = %+v, c = %+v", briefs[a], briefs[c])
 	}
 	// Upsert 不动上游。
-	syncOnce(t, r, func(ctx context.Context, w biz.CIIndexWriter, rec biz.CIIndexReconciler) (int, error) {
+	syncOnce(t, r, func(ctx context.Context, w biz.CIIndexTx) (int, error) {
 		n, err := w.Upsert(ctx, []*biz.CIEntry{ciEntry(a, "web-01", t0.Add(2*time.Minute))})
 		if err != nil || n != 1 {
 			t.Fatalf("Upsert() = %d, %v", n, err)
 		}
 		// 上游整体替换：不在入参里的清空。
-		if n, err := rec.SetUpstreams(ctx, map[string][]string{a: {b}}); err != nil || n != 2 {
+		if n, err := w.SetUpstreams(ctx, map[string][]string{a: {b}}); err != nil || n != 2 {
 			t.Fatalf("SetUpstreams(replace) = %d, %v; want 2 (a shrinks, b cleared)", n, err)
 		}
 		return 1, nil
@@ -195,7 +195,7 @@ func TestCIIndexRepo(t *testing.T) {
 
 	// 失败的一轮整体回滚。
 	boom := errors.New("cmdb down")
-	if _, err := r.Sync(ctx, func(ctx context.Context, w biz.CIIndexWriter, _ biz.CIIndexReconciler) (int, error) {
+	if _, err := r.Sync(ctx, func(ctx context.Context, w biz.CIIndexTx) (int, error) {
 		if _, err := w.Upsert(ctx, []*biz.CIEntry{ciEntry(newID(t), "ghost", t0)}); err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +217,7 @@ func TestCIIndexRepo_SyncIsExclusive(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		ran, err := r1.Sync(context.Background(), func(context.Context, biz.CIIndexWriter, biz.CIIndexReconciler) (int, error) {
+		ran, err := r1.Sync(context.Background(), func(context.Context, biz.CIIndexTx) (int, error) {
 			close(inside)
 			<-release
 			return 0, nil
@@ -228,7 +228,7 @@ func TestCIIndexRepo_SyncIsExclusive(t *testing.T) {
 	}()
 	<-inside
 	called := false
-	ran, err := r2.Sync(context.Background(), func(context.Context, biz.CIIndexWriter, biz.CIIndexReconciler) (int, error) {
+	ran, err := r2.Sync(context.Background(), func(context.Context, biz.CIIndexTx) (int, error) {
 		called = true
 		return 0, nil
 	})
@@ -238,7 +238,7 @@ func TestCIIndexRepo_SyncIsExclusive(t *testing.T) {
 	close(release)
 	wg.Wait()
 	// 锁随事务释放。
-	if ran, err := r2.Sync(context.Background(), func(context.Context, biz.CIIndexWriter, biz.CIIndexReconciler) (int, error) { return 0, nil }); err != nil || !ran {
+	if ran, err := r2.Sync(context.Background(), func(context.Context, biz.CIIndexTx) (int, error) { return 0, nil }); err != nil || !ran {
 		t.Fatalf("Sync() after release = %v, %v", ran, err)
 	}
 }
@@ -597,7 +597,7 @@ func TestSyncReposAsCoreLoginRole(t *testing.T) {
 	idx := NewCIIndexRepo(d)
 	a, b := newID(t), newID(t)
 	v0 := e.cfgVersion(mc.CfgCIIndex)
-	if ran, err := idx.Sync(ctx, func(ctx context.Context, w biz.CIIndexWriter, rec biz.CIIndexReconciler) (int, error) {
+	if ran, err := idx.Sync(ctx, func(ctx context.Context, w biz.CIIndexTx) (int, error) {
 		if _, err := w.HighWater(ctx); err != nil {
 			return 0, err
 		}
@@ -605,11 +605,11 @@ func TestSyncReposAsCoreLoginRole(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		m, err := rec.InvalidateExcept(ctx, []string{a})
+		m, err := w.InvalidateExcept(ctx, []string{a})
 		if err != nil {
 			return 0, err
 		}
-		k, err := rec.SetUpstreams(ctx, map[string][]string{a: {b}})
+		k, err := w.SetUpstreams(ctx, map[string][]string{a: {b}})
 		return n + m + k, err
 	}); err != nil || !ran {
 		t.Fatalf("ci index sync as login role = %v, %v", ran, err)

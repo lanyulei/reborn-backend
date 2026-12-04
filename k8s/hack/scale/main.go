@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/planeid"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/jackc/pgx/v5"
@@ -452,16 +453,18 @@ func setup(args []string) error {
 }
 
 type client struct {
-	url string
-	key []byte
-	hc  *http.Client
+	url    string
+	signer *planeid.Signer
+	hc     *http.Client
 }
 
 func newClient(fs *flag.FlagSet) (*client, func()) {
 	url := fs.String("plane", "http://127.0.0.1:18260", "plane internal URL")
 	key := fs.String("internal-key", os.Getenv("SCALE_INTERNAL_KEY"), "plane internal key (or SCALE_INTERNAL_KEY)")
 	c := &client{hc: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 512, MaxConnsPerHost: 0}}}
-	return c, func() { c.url, c.key = strings.TrimRight(*url, "/"), []byte(*key) }
+	return c, func() {
+		c.url, c.signer = strings.TrimRight(*url, "/"), planeid.NewSigner(planeid.KeyringOf([]byte(*key)))
+	}
 }
 
 var (
@@ -473,7 +476,7 @@ func (c *client) post(ctx context.Context, id k8scontract.Identity, path string,
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.url+path, bytes.NewReader(raw))
 	id.IssuedAt = time.Now().Unix()
-	if err := k8scontract.SignIdentity(req.Header, c.key, id); err != nil {
+	if err := k8scontract.SignRequest(req, c.signer, id, raw); err != nil {
 		return nil, err
 	}
 	req.Header.Set(k8scontract.ClusterHeader, clusterID)

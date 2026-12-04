@@ -1236,15 +1236,15 @@ const file_monitor_v1_record_rule_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\tR\amessage\"g\n" +
 	"\x1aValidateRecordRuleResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x123\n" +
-	"\x06issues\x18\x02 \x03(\v2\x1b.monitor.v1.RecordRuleIssueR\x06issues2\x87\t\n" +
-	"\x18MonitorRecordRuleService\x12\x95\x01\n" +
-	"\x0fListRecordRules\x12\".monitor.v1.ListRecordRulesRequest\x1a#.monitor.v1.ListRecordRulesResponse\"9\xc2\xf3\x18\x12查询记录规则\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/record-rule\x12\x9a\x01\n" +
-	"\rGetRecordRule\x12 .monitor.v1.GetRecordRuleRequest\x1a!.monitor.v1.GetRecordRuleResponse\"D\xc2\xf3\x18\x18查询记录规则详情\x82\xd3\xe4\x93\x02\"\x12 /api/v1/monitor/record-rule/{id}\x12\x9b\x01\n" +
-	"\x10CreateRecordRule\x12#.monitor.v1.CreateRecordRuleRequest\x1a$.monitor.v1.CreateRecordRuleResponse\"<\xc2\xf3\x18\x12新建记录规则\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/monitor/record-rule\x12\xa0\x01\n" +
-	"\x10UpdateRecordRule\x12#.monitor.v1.UpdateRecordRuleRequest\x1a$.monitor.v1.UpdateRecordRuleResponse\"A\xc2\xf3\x18\x12编辑记录规则\x82\xd3\xe4\x93\x02%:\x01*\x1a /api/v1/monitor/record-rule/{id}\x12\x9d\x01\n" +
-	"\x10DeleteRecordRule\x12#.monitor.v1.DeleteRecordRuleRequest\x1a$.monitor.v1.DeleteRecordRuleResponse\">\xc2\xf3\x18\x12删除记录规则\x82\xd3\xe4\x93\x02\"* /api/v1/monitor/record-rule/{id}\x12\xa7\x01\n" +
-	"\x10ToggleRecordRule\x12#.monitor.v1.ToggleRecordRuleRequest\x1a$.monitor.v1.ToggleRecordRuleResponse\"H\xc2\xf3\x18\x12启停记录规则\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/monitor/record-rule/{id}:toggle\x12\xaa\x01\n" +
-	"\x12ValidateRecordRule\x12%.monitor.v1.ValidateRecordRuleRequest\x1a&.monitor.v1.ValidateRecordRuleResponse\"E\xc2\xf3\x18\x12校验记录规则\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/monitor/record-rule:validateB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\x06issues\x18\x02 \x03(\v2\x1b.monitor.v1.RecordRuleIssueR\x06issues2\xab\v\n" +
+	"\x18MonitorRecordRuleService\x12\xbe\x01\n" +
+	"\x0fListRecordRules\x12\".monitor.v1.ListRecordRulesRequest\x1a#.monitor.v1.ListRecordRulesResponse\"b\xc2\xf3\x18\x12查询记录规则\xca\xf3\x18%monitor.record_rule.list_record_rules\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/record-rule\x12\xc1\x01\n" +
+	"\rGetRecordRule\x12 .monitor.v1.GetRecordRuleRequest\x1a!.monitor.v1.GetRecordRuleResponse\"k\xc2\xf3\x18\x18查询记录规则详情\xca\xf3\x18#monitor.record_rule.get_record_rule\x82\xd3\xe4\x93\x02\"\x12 /api/v1/monitor/record-rule/{id}\x12\xc5\x01\n" +
+	"\x10CreateRecordRule\x12#.monitor.v1.CreateRecordRuleRequest\x1a$.monitor.v1.CreateRecordRuleResponse\"f\xc2\xf3\x18\x12新建记录规则\xca\xf3\x18&monitor.record_rule.create_record_rule\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/monitor/record-rule\x12\xca\x01\n" +
+	"\x10UpdateRecordRule\x12#.monitor.v1.UpdateRecordRuleRequest\x1a$.monitor.v1.UpdateRecordRuleResponse\"k\xc2\xf3\x18\x12编辑记录规则\xca\xf3\x18&monitor.record_rule.update_record_rule\x82\xd3\xe4\x93\x02%:\x01*\x1a /api/v1/monitor/record-rule/{id}\x12\xc7\x01\n" +
+	"\x10DeleteRecordRule\x12#.monitor.v1.DeleteRecordRuleRequest\x1a$.monitor.v1.DeleteRecordRuleResponse\"h\xc2\xf3\x18\x12删除记录规则\xca\xf3\x18&monitor.record_rule.delete_record_rule\x82\xd3\xe4\x93\x02\"* /api/v1/monitor/record-rule/{id}\x12\xd1\x01\n" +
+	"\x10ToggleRecordRule\x12#.monitor.v1.ToggleRecordRuleRequest\x1a$.monitor.v1.ToggleRecordRuleResponse\"r\xc2\xf3\x18\x12启停记录规则\xca\xf3\x18&monitor.record_rule.toggle_record_rule\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/monitor/record-rule/{id}:toggle\x12\xd6\x01\n" +
+	"\x12ValidateRecordRule\x12%.monitor.v1.ValidateRecordRuleRequest\x1a&.monitor.v1.ValidateRecordRuleResponse\"q\xc2\xf3\x18\x12校验记录规则\xca\xf3\x18(monitor.record_rule.validate_record_rule\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/monitor/record-rule:validateB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_record_rule_proto_rawDescOnce sync.Once

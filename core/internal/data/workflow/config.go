@@ -8,7 +8,6 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
@@ -35,13 +34,9 @@ type configRepo struct {
 }
 
 // NewConfigRepo new a configRepo。Webhook 签名密钥与通知渠道凭据共用同一把主密钥
-// （AES-256-GCM）；未配置主密钥时不带密钥的端点不受影响。
-func NewConfigRepo(data *basedata.Data, c *conf.Notify) (*configRepo, error) {
-	box, err := secretbox.New(c.GetMaster().GetKey())
-	if err != nil {
-		return nil, err
-	}
-	return &configRepo{data: data, box: box}, nil
+// （顶层 data 包构造的 kit/secretbox）；未配置主密钥时不带密钥的端点不受影响。
+func NewConfigRepo(data *basedata.Data, box *secretbox.Box) *configRepo {
+	return &configRepo{data: data, box: box}
 }
 
 // GetCalendar implements biz.CalendarStore：命令事务内调用时复用事务连接。
@@ -227,10 +222,7 @@ func (r *configRepo) DeleteWebhook(ctx context.Context, id string) error {
 		var locked bool
 		err := tx.QueryRow(ctx, "SELECT true FROM workflow_webhook WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&locked)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrWebhookNotFound
-			}
-			return fmt.Errorf("lock workflow webhook: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrWebhookNotFound, "lock workflow webhook")
 		}
 		var used bool
 		if err := tx.QueryRow(ctx,
@@ -285,10 +277,7 @@ func (r *configRepo) Resolve(ctx context.Context, id string) (*biz.Webhook, erro
 		"SELECT name, url, secret FROM workflow_webhook WHERE id = $1 AND delete_time IS NULL AND status = 1", id).
 		Scan(&w.Name, &w.URL, &sealed)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrWebhookNotFound
-		}
-		return nil, fmt.Errorf("resolve workflow webhook: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrWebhookNotFound, "resolve workflow webhook")
 	}
 	if sealed != nil {
 		if w.Secret, err = r.box.Open(sealed); err != nil {

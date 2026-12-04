@@ -16,8 +16,8 @@ func TestActionVerifyReschedulesUntilWindowEnds(t *testing.T) {
 	until := now.Add(10 * time.Minute)
 	proposals := &fakeProposals{get: &Proposal{ID: "p1", IncidentID: "i1", Status: ProposalSucceeded, VerifyUntil: &until}}
 	actions := &fakeActions{}
-	d := &Deps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
-	uc := &ActionUsecase{d: d, now: func() time.Time { return now }}
+	d := &testDeps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
+	uc := &ActionUsecase{d: d.core(), x: d.integ(), now: func() time.Time { return now }}
 
 	if _, err := uc.handle(context.Background(), &Action{ID: "act", IncidentID: "i1", Kind: ActionVerify, RefID: "p1"}); !errors.Is(err, workq.ErrSettled) {
 		t.Fatalf("handle() error = %v, want ErrSettled (rescheduled by itself)", err)
@@ -36,8 +36,8 @@ func TestActionVerifyFinishesWhenNothingToVerify(t *testing.T) {
 	checked := time.Now()
 	proposals := &fakeProposals{get: &Proposal{ID: "p1", Status: ProposalSucceeded, VerifyResult: &VerifyResult{CheckedTime: checked}}}
 	actions := &fakeActions{}
-	d := &Deps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
-	uc := &ActionUsecase{d: d, now: time.Now}
+	d := &testDeps{Txm: fakeTxm{}, Proposals: proposals, Actions: actions, Logger: testLogger()}
+	uc := &ActionUsecase{d: d.core(), x: d.integ(), now: time.Now}
 
 	finish, err := uc.handle(context.Background(), &Action{ID: "act", Kind: ActionVerify, RefID: "p1"})
 	if err != nil || finish != nil {

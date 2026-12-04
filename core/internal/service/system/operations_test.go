@@ -15,6 +15,7 @@ import (
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/opcode"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -34,7 +35,7 @@ func TestListOperations(t *testing.T) {
 		}
 	}
 
-	// 格式锁死：/package.Service/Method；code 恒为 md5(name) 的 32 位小写 hex。
+	// 格式锁死：/package.Service/Method；code 是 proto 上声明的稳定权限码（<域>.<服务>.<动作>）。
 	for _, op := range ops {
 		if len(op.Name) < 4 || op.Name[0] != '/' {
 			t.Fatalf("operation %q is not a full method", op.Name)
@@ -55,8 +56,8 @@ func TestListOperations(t *testing.T) {
 		if op.Title == "" {
 			t.Errorf("operation %q has no title annotation", op.Name)
 		}
-		if op.Code != biz.OperationCode(op.Name) || len(op.Code) != 32 {
-			t.Errorf("operation %q code = %q, want md5(name) 32-hex", op.Name, op.Code)
+		if op.Code != biz.OperationCode(op.Name) || !strings.HasPrefix(op.Code, strings.SplitN(strings.TrimPrefix(op.Name, "/"), ".", 2)[0]+".") {
+			t.Errorf("operation %q code = %q, want the perm option (<domain>.<service>.<action>)", op.Name, op.Code)
 		}
 		// 当前所有可授权 RPC 均暴露 HTTP 路由；新增 RPC 漏标 google.api.http
 		// 注解在此失败（与 title 同为防漂移契约）。
@@ -203,8 +204,14 @@ func TestIsAuthzExempt(t *testing.T) {
 		// 告警所属故障：已登录的告警查看者要能看到告警关联到了哪条故障；访问控制在故障域按成员 / 接口权限过滤
 		incidentv1.OperationIncidentServiceListIncidentsByAlert,
 	}
-	if len(authzExemptOperations) != len(want) {
-		t.Fatalf("authzExemptOperations has %d members, want exactly %d", len(authzExemptOperations), len(want))
+	exempt := map[string]bool{}
+	for _, e := range opcode.All() {
+		if e.AuthzExempt() {
+			exempt[e.Name] = true
+		}
+	}
+	if len(exempt) != len(want) {
+		t.Fatalf("exempt operations (anonymous + self_service) = %d members, want exactly %d: %v", len(exempt), len(want), exempt)
 	}
 	for _, op := range want {
 		if !IsAuthzExempt(op) {

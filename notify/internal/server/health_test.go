@@ -43,7 +43,7 @@ func TestHealth_ConfigStale(t *testing.T) {
 	t.Parallel()
 	repo := &cfgRepoStub{versions: biz.ConfigVersions{"notify_channel": 1}}
 	cache := biz.NewConfigCache(repo, bucketStub{}, testLogger())
-	h := NewHealth(cache, pingStub{}, nil)
+	h := NewHealth(cache, pingStub{}, nil, testLogger())
 	now := time.Now()
 	h.now = func() time.Time { return now }
 	get := func() int {
@@ -95,7 +95,7 @@ func TestHealth_Backbone(t *testing.T) {
 		t.Fatal(err)
 	}
 	bb := &backboneStub{}
-	h := NewHealth(cache, pingStub{}, bb)
+	h := NewHealth(cache, pingStub{}, bb, testLogger())
 	get := func() int {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))

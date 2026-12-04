@@ -68,26 +68,13 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n])
 }
 
-// pgxTx 取回事务句柄背后的 pgx.Tx。
-func pgxTx(tx biz.Tx) (pgx.Tx, error) {
-	ptx, ok := basedata.PgxTx(tx)
-	if !ok {
-		return nil, errors.New("job data: transaction handle was not issued by the data layer")
-	}
-	return ptx, nil
-}
-
 // CreateTx implements biz.ExecutionWriter。建单、主机快照、文件内容同在调用方事务内。
 //
 // 幂等：第一片带 request_id 时先查同一执行人的同键执行，命中即返回；并发的重复提交由部分唯一索引
 // uk_job_execution_request 兜底（ON CONFLICT DO NOTHING 后再查一次）。
 // 互斥：模板禁止并发时，部分唯一索引 uk_job_execution_exclusive 保证同一模板至多一条未结束
 // （待审批 / 排队中 / 执行中）的执行，多实例下无需应用层加锁。
-func (r *executionRepo) CreateTx(ctx context.Context, btx biz.Tx, items []biz.NewExecution) (string, bool, error) {
-	tx, err := pgxTx(btx)
-	if err != nil {
-		return "", false, err
-	}
+func (r *executionRepo) CreateTx(ctx context.Context, tx biz.Tx, items []biz.NewExecution) (string, bool, error) {
 	if len(items) == 0 {
 		return "", false, errors.New("insert job execution: nothing to insert")
 	}
@@ -129,7 +116,7 @@ func (r *executionRepo) CreateTx(ctx context.Context, btx biz.Tx, items []biz.Ne
 }
 
 // insertOne 插入一条执行及其主机快照、文件内容；幂等键冲突返回 inserted = false。
-func (r *executionRepo) insertOne(ctx context.Context, tx pgx.Tx, it biz.NewExecution) (bool, error) {
+func (r *executionRepo) insertOne(ctx context.Context, tx biz.Tx, it biz.NewExecution) (bool, error) {
 	e, hosts := it.Execution, it.Hosts
 	spec, err := json.Marshal(e.Spec)
 	if err != nil {
@@ -143,7 +130,7 @@ func (r *executionRepo) insertOne(ctx context.Context, tx pgx.Tx, it biz.NewExec
 		return false, fmt.Errorf("encode job execution risk hits: %w", err)
 	}
 	// 互斥位冲突（唯一约束）会让调用方的整个事务失败并回滚——此时还没有发起审批流程，没有要保留的东西。
-	tag, err := tx.Exec(ctx,
+	n, err := tx.Exec(ctx,
 		`INSERT INTO job_execution (id, kind, template_id, template_name, template_version, trigger, trigger_ref, creator,
 		   request_id, status, spec, runner_zone, exclusive, timeout_s, host_total,
 		   group_id, slice_no, slice_total, approval_reason, risk_hits)
@@ -153,12 +140,12 @@ func (r *executionRepo) insertOne(ctx context.Context, tx pgx.Tx, it biz.NewExec
 		dbx.NilIfEmpty(e.RequestID), e.Status, spec, e.RunnerZone, e.Exclusive, e.TimeoutS, len(hosts),
 		dbx.NilIfEmpty(e.GroupID), e.SliceNo, e.SliceTotal, e.ApprovalReason, hits)
 	if err != nil {
-		if isUniqueViolation(err, "uk_job_execution_exclusive") {
+		if dbx.IsUniqueViolation(err, "uk_job_execution_exclusive") {
 			return false, biz.ErrExecutionConflict
 		}
 		return false, fmt.Errorf("insert job execution: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		return false, nil
 	}
 	seqs := make([]int32, len(hosts))
@@ -279,11 +266,8 @@ func (r *executionRepo) List(ctx context.Context, filter biz.ExecutionFilter, pa
 // Get implements biz.ExecutionReader.
 func (r *executionRepo) Get(ctx context.Context, id string) (*biz.Execution, error) {
 	e, err := scanExecution(r.data.Pool.QueryRow(ctx, "SELECT "+executionColumns+" FROM job_execution e WHERE e.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrExecutionNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job execution: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrExecutionNotFound, "get job execution")
 	}
 	return e, nil
 }
@@ -383,11 +367,8 @@ func (r *executionRepo) Cancel(ctx context.Context, id, actor string) error {
 			return fmt.Errorf("lock job execution group: %w", err)
 		}
 		err := tx.QueryRow(ctx, "SELECT status, cancel_requested, group_id::text FROM job_execution WHERE id = $1 FOR UPDATE", id).Scan(&status, &requested, &groupID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrExecutionNotFound
-		}
 		if err != nil {
-			return fmt.Errorf("lock job execution: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrExecutionNotFound, "lock job execution")
 		}
 		switch {
 		case status == jc.StatusPending:

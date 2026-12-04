@@ -54,13 +54,13 @@ func (m k8sMetrics) Enabled(ctx context.Context, datasourceID string) (bool, err
 // k8sHosts 把 cmdb 域的全局搜索适配为「按 IP 找主机资源」。只读、单向（k8s → cmdb）；结果受调用者的
 // CMDB 数据范围约束，敏感字段照常脱敏。不向 CMDB 写入任何容器平台的数据。
 type k8sHosts struct {
-	scopes *bizcmdb.ScopeUsecase
-	cis    *bizcmdb.CIUsecase
+	port *CIPort
+	cis  *bizcmdb.CIUsecase
 }
 
 // NewK8sHostFinder 构造容器平台的主机查找适配器。
-func NewK8sHostFinder(scopes *bizcmdb.ScopeUsecase, cis *bizcmdb.CIUsecase) bizk8s.HostFinder {
-	return k8sHosts{scopes: scopes, cis: cis}
+func NewK8sHostFinder(port *CIPort, cis *bizcmdb.CIUsecase) bizk8s.HostFinder {
+	return k8sHosts{port: port, cis: cis}
 }
 
 // FindByIP implements bizk8s.HostFinder：全局搜索按子串匹配，这里只保留某个属性值恰好等于该 IP 的资源
@@ -70,28 +70,22 @@ func (h k8sHosts) FindByIP(ctx context.Context, userID, ip string) ([]bizk8s.Hos
 	if err != nil {
 		return nil, nil
 	}
-	scope, err := h.scopes.Resolve(ctx, userID)
+	scope, err := h.port.Scope(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	filter := bizcmdb.SearchFilter{Query: ip, Limit: bizcmdb.SearchMaxLimit, Grants: scope.GrantFilter()}
-	if !scope.Unrestricted {
-		if !scope.ModelUnrestricted {
-			if len(scope.Models) == 0 {
-				return nil, nil
-			}
-			for code := range scope.Models {
-				filter.ModelCodes = append(filter.ModelCodes, code)
-			}
+	if codes, restricted := scopeModels(scope); restricted {
+		if len(codes) == 0 {
+			return nil, nil
 		}
-		if !scope.EnvUnrestricted {
-			for env := range scope.Envs {
-				filter.Envs = append(filter.Envs, env)
-			}
-			if len(filter.Envs) == 0 {
-				return nil, nil
-			}
+		filter.ModelCodes = codes
+	}
+	if envs, restricted := scopeEnvs(scope); restricted {
+		if len(envs) == 0 {
+			return nil, nil
 		}
+		filter.Envs = envs
 	}
 	hits, err := h.cis.Search(ctx, filter)
 	if err != nil {

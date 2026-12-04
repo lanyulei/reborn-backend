@@ -20,8 +20,9 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -126,10 +127,11 @@ func newEnv(t testing.TB) *env {
 	}
 	defRepo, instRepo := NewDefinitionRepo(d), NewInstanceRepo(d)
 	dir := bizsystem.NewDirectoryUsecase(datasystem.NewDirectoryRepo(d), datasystem.NewUserRepo(d), datasystem.NewDeptRepo(d))
-	cfg, err := NewConfigRepo(d, &conf.Notify{Master: &kitconf.Master{Key: "integration-test-master-key"}})
+	kb, err := secretbox.New("integration-test-master-key")
 	if err != nil {
-		t.Fatalf("NewConfigRepo() error = %v", err)
+		t.Fatalf("secretbox.New() error = %v", err)
 	}
+	cfg := NewConfigRepo(d, kb)
 	defs := biz.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, cfg, nil)
 	listener := &listenerStub{}
 	txs := basedata.NewTxManager(d)
@@ -557,10 +559,7 @@ func TestIntegration_IdempotencyAndPoolUsage(t *testing.T) {
 	defer cleanup()
 	defRepo, instRepo := NewDefinitionRepo(small), NewInstanceRepo(small)
 	dir := bizsystem.NewDirectoryUsecase(datasystem.NewDirectoryRepo(small), datasystem.NewUserRepo(small), datasystem.NewDeptRepo(small))
-	cfg, err := NewConfigRepo(small, &conf.Notify{})
-	if err != nil {
-		t.Fatalf("NewConfigRepo(small pool) error = %v", err)
-	}
+	cfg := NewConfigRepo(small, &secretbox.Box{})
 	rt := biz.NewRuntimeUsecase(biz.RuntimeDeps{
 		Defs:     biz.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, cfg, nil),
 		Store:    instRepo,

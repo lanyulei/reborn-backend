@@ -14,13 +14,8 @@ import (
 
 type monitorGroupView struct{ s *MonitorStore }
 
-// Groups 返回分组读写仓储视图。
-func (s *MonitorStore) Groups() interface {
-	biz.GroupReader
-	biz.GroupWriter
-} {
-	return monitorGroupView{s}
-}
+// Groups 返回分组仓储视图。
+func (s *MonitorStore) Groups() biz.GroupRepo { return monitorGroupView{s} }
 
 func (v monitorGroupView) ListAll(context.Context) ([]*biz.RuleGroup, error) {
 	v.s.mu.Lock()
@@ -37,7 +32,7 @@ func (v monitorGroupView) ListAll(context.Context) ([]*biz.RuleGroup, error) {
 	return out, nil
 }
 
-// RuleCounts implements biz.GroupReader.
+// RuleCounts implements biz.GroupRepo.
 func (v monitorGroupView) RuleCounts(context.Context) (map[string]int32, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -181,13 +176,7 @@ func (v monitorRoleScopeView) Replace(_ context.Context, groupID string, items [
 type monitorDatasourceView struct{ s *MonitorStore }
 
 // Datasources 返回数据源仓储视图。
-func (s *MonitorStore) Datasources() interface {
-	biz.DatasourceReader
-	biz.DatasourceLookup
-	biz.DatasourceWriter
-} {
-	return monitorDatasourceView{s}
-}
+func (s *MonitorStore) Datasources() biz.DatasourceRepo { return monitorDatasourceView{s} }
 
 func (v monitorDatasourceView) view(d *biz.Datasource) *biz.Datasource {
 	cp := *d
@@ -243,6 +232,19 @@ func (v monitorDatasourceView) Briefs(_ context.Context, ids []string) (map[stri
 	for _, id := range ids {
 		if d, ok := v.s.sources[id]; ok {
 			out[id] = biz.DatasourceBrief{Name: d.Name, Enabled: d.Enabled}
+		}
+	}
+	return out, nil
+}
+
+// WriteTargets implements biz.DatasourceRepo：数据源的名称、启用状态与是否配置了 Remote Write 地址（口径同 data 层）。
+func (v monitorDatasourceView) WriteTargets(_ context.Context, ids []string) (map[string]biz.DatasourceWriteTarget, error) {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	out := map[string]biz.DatasourceWriteTarget{}
+	for _, id := range ids {
+		if d, ok := v.s.sources[id]; ok {
+			out[id] = biz.DatasourceWriteTarget{Name: d.Name, Enabled: d.Enabled, HasWriteURL: d.RemoteWriteURL != ""}
 		}
 	}
 	return out, nil
@@ -347,13 +349,7 @@ func (v monitorDatasourceView) Delete(_ context.Context, id, _ string) error {
 type monitorRuleView struct{ s *MonitorStore }
 
 // Rules 返回规则仓储视图。
-func (s *MonitorStore) Rules() interface {
-	biz.RuleReader
-	biz.RuleLookup
-	biz.RuleWriter
-} {
-	return monitorRuleView{s}
-}
+func (s *MonitorStore) Rules() biz.RuleRepo { return monitorRuleView{s} }
 
 func (v monitorRuleView) sorted(keep func(*biz.Rule) bool) []*biz.Rule {
 	var out []*biz.Rule

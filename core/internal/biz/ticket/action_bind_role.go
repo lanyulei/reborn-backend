@@ -53,6 +53,9 @@ func (bindRoleHandler) Validate(t *Template) (string, error) {
 	return "", nil
 }
 
+// Strict implements ActionHandler：绑定角色就是给人授权，必须有发起人以外的人点过同意。
+func (bindRoleHandler) Strict() bool { return true }
+
 // Execute implements ActionHandler：逐个追加，已绑定的不动。
 func (h bindRoleHandler) Execute(ctx context.Context, t *Ticket) (string, error) {
 	if h.roles == nil {

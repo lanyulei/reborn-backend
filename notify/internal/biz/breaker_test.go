@@ -3,50 +3,53 @@ package biz
 import (
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/breaker"
 )
 
+// TestBreaker 渠道熔断参数接在 kit/breaker 上的行为：10 样本全失败打开、半开只放 1 条探测、探测失败再开、
+// 探测成功关闭、窗口滑动后旧失败不计（完整状态机的用例在 kit/breaker）。
 func TestBreaker(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1_800_000_000, 0)
-	b := NewBreaker()
-	b.now = func() time.Time { return now }
+	b := breaker.New(breakerConfig(func() time.Time { return now }))
 	const ch = "c1"
-	for i := 0; i < 9; i++ {
-		b.Record(ch, false)
+	for range 9 {
+		b.Report(ch, false)
 	}
 	if !b.Allow(ch) {
 		t.Fatal("below min samples must stay closed")
 	}
-	b.Record(ch, false) // 10 样本，100% 失败 → 打开
+	b.Report(ch, false) // 10 样本，100% 失败 → 打开
 	if b.Allow(ch) || !b.Open(ch) {
 		t.Fatal("breaker should be open")
 	}
-	now = now.Add(61 * time.Second)
+	now = now.Add(breakerOpenFor + time.Second)
 	if !b.Allow(ch) {
 		t.Fatal("half-open must allow one probe")
 	}
 	if b.Allow(ch) {
 		t.Fatal("half-open must allow only one probe")
 	}
-	b.Record(ch, false) // 探测失败 → 再开 60s
+	b.Report(ch, false) // 探测失败 → 再开 60s
 	if b.Allow(ch) {
 		t.Fatal("failed probe must reopen")
 	}
-	now = now.Add(61 * time.Second)
+	now = now.Add(breakerOpenFor + time.Second)
 	if !b.Allow(ch) {
 		t.Fatal("second probe expected")
 	}
-	b.Record(ch, true) // 探测成功 → 关闭
+	b.Report(ch, true) // 探测成功 → 关闭
 	if !b.Allow(ch) || b.Open(ch) {
 		t.Fatal("successful probe must close breaker")
 	}
 	// 窗口滑动：旧失败样本过期后不触发。
-	for i := 0; i < 6; i++ {
-		b.Record(ch, false)
+	for range 6 {
+		b.Report(ch, false)
 	}
-	now = now.Add(2 * time.Minute)
-	for i := 0; i < 10; i++ {
-		b.Record(ch, true)
+	now = now.Add(2 * breakerWindow)
+	for range 10 {
+		b.Report(ch, true)
 	}
 	if !b.Allow(ch) {
 		t.Fatal("old failures outside window must not count")
@@ -75,13 +78,12 @@ func TestBackoffSchedule(t *testing.T) {
 func TestBreaker_CancelProbe(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1_800_000_000, 0)
-	b := NewBreaker()
-	b.now = func() time.Time { return now }
+	b := breaker.New(breakerConfig(func() time.Time { return now }))
 	const ch = "c1"
-	for i := 0; i < 10; i++ {
-		b.Record(ch, false)
+	for range 10 {
+		b.Report(ch, false)
 	}
-	now = now.Add(61 * time.Second)
+	now = now.Add(breakerOpenFor + time.Second)
 	if !b.Allow(ch) || b.Allow(ch) {
 		t.Fatal("half-open must allow exactly one probe")
 	}

@@ -20,12 +20,12 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/planeid"
 )
 
-var testKey = InternalKey(strings.Repeat("k", planeid.MinInternalKeyBytes))
+var testKey = InternalKey{Keys: planeid.KeyringOf([]byte(strings.Repeat("k", planeid.MinInternalKeyBytes)))}
 
 // newTestInternal 只登记一个一元操作与一个流式操作（直接操作登记表），不依赖数据库。
 func newTestInternal() (*InternalService, *identity.Request) {
 	var captured *identity.Request
-	s := &InternalService{key: testKey, unary: map[string]unaryHandler{}, streams: map[string]streamHandler{}, log: slog.New(slog.DiscardHandler)}
+	s := &InternalService{verifier: planeid.NewVerifier(testKey.Keys), unary: map[string]unaryHandler{}, streams: map[string]streamHandler{}, log: slog.New(slog.DiscardHandler)}
 	register(s, assistantv1.OperationAssistantServiceListConversations, func(ctx context.Context, req *assistantv1.ListConversationsRequest) (*assistantv1.ListConversationsResponse, error) {
 		captured = identity.FromContext(ctx)
 		if _, err := identity.UserIDFromContext(ctx); err != nil {
@@ -56,7 +56,7 @@ func post(t *testing.T, url string, id *planeid.Identity, body any) *http.Respon
 	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(string(raw)))
 	if id != nil {
 		id.IssuedAt = time.Now().Unix()
-		if err := planeid.Sign(req.Header, []byte(testKey), *id); err != nil {
+		if err := planeid.NewSigner(testKey.Keys).SignRequest(req, *id, raw); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -155,7 +155,7 @@ func TestInternal_Status(t *testing.T) {
 	}
 	id := planeid.Identity{Service: "core", IssuedAt: time.Now().Unix()}
 	req, _ = http.NewRequest(http.MethodGet, ts.URL+aicontract.InternalStatusPath, nil)
-	_ = planeid.Sign(req.Header, []byte(testKey), id)
+	_ = planeid.NewSigner(testKey.Keys).SignRequest(req, id, []byte{})
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

@@ -7,7 +7,7 @@
 package main
 
 import (
-	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/conf"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/data"
@@ -15,19 +15,17 @@ import (
 	"github.com/lanyulei/reborn/backend/cmdb/internal/server"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/service"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/worker"
+	"github.com/lanyulei/reborn/backend/kit/httpx"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"log/slog"
-)
-
-import (
-	_ "go.uber.org/automaxprocs"
 )
 
 // Injectors from wire.go:
 
-// wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, notify *conf.Notify, plugin *kitconf.Plugin, logger *slog.Logger) (*kratos.App, func(), error) {
-	roles, err := server.NewRoles(sync)
+// wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
+func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, notify *conf.Notify, plugin *kitconf.Plugin, outbound *kitconf.Outbound, logger *slog.Logger) ([]transport.Server, func(), error) {
+	v, err := server.NewRoles(confServer, sync, logger)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -38,7 +36,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 	webhookRepo := data.NewWebhookRepo(dataData)
 	webhookUsecase := biz.NewWebhookUsecase(webhookRepo)
 	webhookService := service.NewWebhookService(webhookUsecase)
-	httpServer := server.NewHTTPServer(confServer, roles, logger, dataData, webhookService)
+	window := httpx.NewAuthFailureWindow()
+	httpServer := server.NewHTTPServer(confServer, v, logger, dataData, webhookService, window)
 	schedulerRepo := data.NewSchedulerRepo(dataData)
 	notifier := data.NewNotifier(dataData)
 	schedulerUsecase := biz.NewSchedulerUsecase(schedulerRepo, notifier, logger)
@@ -47,13 +46,18 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 	stagingRepo := data.NewStagingRepo(dataData)
 	reconcileRepo := data.NewReconcileRepo(dataData)
 	metaRepo := data.NewMetaRepo(dataData)
-	secretBox, err := data.NewSecretBox(notify)
+	secretBox, err := data.NewSecretBox(notify, logger)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
-	v := collector.NewRegistry(sync)
-	workerUsecase := biz.NewWorkerUsecase(sourceRepo, taskRepo, stagingRepo, reconcileRepo, metaRepo, secretBox, notifier, v, logger)
+	policy, err := netguard.FromConf(outbound)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	v2 := collector.NewRegistry(sync, policy)
+	workerUsecase := biz.NewWorkerUsecase(sourceRepo, taskRepo, stagingRepo, reconcileRepo, metaRepo, secretBox, notifier, v2, logger)
 	maintenanceRepo := data.NewMaintenanceRepo(dataData)
 	maintenanceUsecase := biz.NewMaintenanceUsecase(maintenanceRepo, maintenanceRepo, logger)
 	locker := data.NewLocker(dataData)
@@ -77,9 +81,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 		cleanup()
 		return nil, nil, err
 	}
-	v2 := server.NewServers(roles, logger, httpServer, set)
-	app := newApp(logger, v2)
-	return app, func() {
+	v3 := server.NewServers(v, logger, httpServer, set)
+	return v3, func() {
 		cleanup3()
 		cleanup2()
 		cleanup()

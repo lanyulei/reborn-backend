@@ -5,9 +5,8 @@ import (
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
-	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 var _ biz.ApprovalEvidenceReader = (*instanceRepo)(nil)
@@ -25,12 +24,8 @@ var _ biz.ApprovalEvidenceReader = (*instanceRepo)(nil)
 // 按业务对象找根流程没有可用的索引（uk_workflow_instance_business 是只含进行中实例的部分索引，流程结束后
 // 用不上），是对 workflow_instance 的一次顺序扫描：调用频率是「一张挂着变更单的工单结束一次」，可以接受。
 func (r *instanceRepo) ApprovalEvidenceTx(ctx context.Context, tx txrun.Tx, businessType, businessID, except string) (biz.ApprovalEvidence, error) {
-	ptx, ok := basedata.PgxTx(tx)
-	if !ok {
-		return biz.ApprovalEvidence{}, errForeignTx
-	}
 	var skipped, approved int64
-	err := ptx.QueryRow(ctx,
+	err := tx.QueryRow(ctx,
 		`WITH root AS (
 			SELECT id FROM workflow_instance
 			WHERE business_type = $1::text AND business_id = $2::text

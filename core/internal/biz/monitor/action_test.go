@@ -11,9 +11,9 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -21,6 +21,9 @@ import (
 
 // actionWorld 事件动作用例消费的、由别的模块实现的接口的桩：时间线、事件关联列、工单、流程、CMDB、摘要。
 type actionWorld struct {
+	// 嵌入的接口为 nil：只实现用例用到的方法，其它方法被调用即 panic（过渡期的空桩）。
+	biz.AlertOpsRepo
+	biz.CMDB
 	mu     sync.Mutex
 	store  *testfake.MonitorStore
 	events []*biz.AlertEvent
@@ -253,13 +256,11 @@ func newActionEnv(t *testing.T, c *conf.Monitor) *actionEnv {
 		Actions:  a.sync.Actions(),
 		Alerts:   e.store.Alerts(),
 		Events:   a.world,
-		Links:    a.world,
-		Linker:   a.world,
+		Ops:      a.world,
 		CIs:      a.sync.CIIndex(),
 		Scopes:   e.scopes,
 		Dir:      e.org,
-		Catalog:  a.world,
-		Desk:     a.world,
+		Tickets:  a.world,
 		Flows:    a.world,
 		CMDB:     a.world,
 		Summary:  a.world,
@@ -424,13 +425,11 @@ func TestAction_TicketLosesTheLinkRaceToAManualTicket(t *testing.T) {
 		Actions: a.sync.Actions(),
 		Alerts:  a.env.store.Alerts(),
 		Events:  a.world,
-		Links:   a.world,
-		Linker:  hooked,
+		Ops:     hooked,
 		CIs:     a.sync.CIIndex(),
 		Scopes:  a.env.scopes,
 		Dir:     a.env.org,
-		Catalog: a.world,
-		Desk:    a.world,
+		Tickets: a.world,
 		Flows:   a.world,
 		CMDB:    a.world,
 		Summary: a.world,
@@ -468,13 +467,11 @@ func TestAction_FenceLostRollsBackAndLeavesTheRowAlone(t *testing.T) {
 		Actions: stolen,
 		Alerts:  a.env.store.Alerts(),
 		Events:  a.world,
-		Links:   a.world,
-		Linker:  a.world,
+		Ops:     a.world,
 		CIs:     a.sync.CIIndex(),
 		Scopes:  a.env.scopes,
 		Dir:     a.env.org,
-		Catalog: a.world,
-		Desk:    a.world,
+		Tickets: a.world,
 		Flows:   a.world,
 		CMDB:    a.world,
 		Summary: a.world,
@@ -777,13 +774,11 @@ func TestAction_LeaseRenewedBeforeEachActionAndLostLeaseSkips(t *testing.T) {
 		Actions: renews,
 		Alerts:  a.env.store.Alerts(),
 		Events:  a.world,
-		Links:   a.world,
-		Linker:  a.world,
+		Ops:     a.world,
 		CIs:     a.sync.CIIndex(),
 		Scopes:  a.env.scopes,
 		Dir:     a.env.org,
-		Catalog: a.world,
-		Desk:    a.world,
+		Tickets: a.world,
 		Flows:   a.world,
 		CMDB:    a.world,
 		Summary: a.world,
@@ -871,13 +866,11 @@ func TestNewActionUsecase_RejectsBadSiteURL(t *testing.T) {
 		Actions:  s.Actions(),
 		Alerts:   e.store.Alerts(),
 		Events:   w,
-		Links:    w,
-		Linker:   w,
+		Ops:      w,
 		CIs:      s.CIIndex(),
 		Scopes:   e.scopes,
 		Dir:      e.org,
-		Catalog:  w,
-		Desk:     w,
+		Tickets:  w,
 		Flows:    w,
 		CMDB:     w,
 		Summary:  w,

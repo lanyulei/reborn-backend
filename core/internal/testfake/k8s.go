@@ -9,9 +9,9 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // K8sStore 容器平台域的内存仓储（语义对齐 internal/data/k8s）：集群、Agent 令牌、角色数据范围、

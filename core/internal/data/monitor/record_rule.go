@@ -14,9 +14,9 @@ import (
 )
 
 var (
-	_ biz.RecordRuleReader       = (*recordRuleRepo)(nil)
-	_ biz.RecordRuleWriter       = (*recordRuleRepo)(nil)
-	_ biz.DatasourceWriteTargets = (*datasourceRepo)(nil)
+	_ biz.RecordRuleRepo = (*recordRuleRepo)(nil)
+	_ biz.RecordRuleRepo = (*recordRuleRepo)(nil)
+	_ biz.DatasourceRepo = (*datasourceRepo)(nil)
 )
 
 // recordRuleColumns 记录规则查询列序（表别名 r，任务表别名 t：LEFT JOIN，引擎尚未物化任务时各列为 NULL）。
@@ -40,7 +40,7 @@ func scanRecordRule(scan func(dest ...any) error) (*biz.RecordRule, error) {
 		&hasTask, &task.LastStatus, &task.LastEvalTime, &task.LastError, &task.LastDurationMS, &task.LastSeries, &task.NextEvalTime); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(labels, &s.Labels, "record rule labels"); err != nil {
+	if err := dbx.DecodeJSON(labels, &s.Labels, "record rule labels"); err != nil {
 		return nil, err
 	}
 	if hasTask {
@@ -56,7 +56,7 @@ type recordRuleRepo struct {
 // NewRecordRuleRepo new a recordRuleRepo.
 func NewRecordRuleRepo(data *basedata.Data) *recordRuleRepo { return &recordRuleRepo{data: data} }
 
-// List implements biz.RecordRuleReader。执行状态按展示口径过滤：停用的规则与没有任务行的规则都算 0。
+// List implements biz.RecordRuleRepo。执行状态按展示口径过滤：停用的规则与没有任务行的规则都算 0。
 func (r *recordRuleRepo) List(ctx context.Context, filter biz.RecordRuleFilter, page, pageSize int64) ([]*biz.RecordRule, int64, error) {
 	var a sqlArgs
 	where := groupCond(&a, "r.group_id", filter.Groups)
@@ -95,19 +95,16 @@ func (r *recordRuleRepo) List(ctx context.Context, filter biz.RecordRuleFilter, 
 	return items, total, rows.Err()
 }
 
-// Get implements biz.RecordRuleReader.
+// Get implements biz.RecordRuleRepo.
 func (r *recordRuleRepo) Get(ctx context.Context, id string) (*biz.RecordRule, error) {
 	rule, err := scanRecordRule(r.data.Pool.QueryRow(ctx, "SELECT "+recordRuleColumns+recordRuleFrom+" AND r.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrRecordRuleNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor record rule: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRecordRuleNotFound, "get monitor record rule")
 	}
 	return rule, nil
 }
 
-// FindByName implements biz.RecordRuleReader（走唯一索引 uk_monitor_record_rule_name）。
+// FindByName implements biz.RecordRuleRepo（走唯一索引 uk_monitor_record_rule_name）。
 func (r *recordRuleRepo) FindByName(ctx context.Context, groupID, datasourceID, name string) (string, error) {
 	var id string
 	err := r.data.Pool.QueryRow(ctx,
@@ -123,7 +120,7 @@ func (r *recordRuleRepo) FindByName(ctx context.Context, groupID, datasourceID, 
 }
 
 func recordRuleWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_monitor_record_rule_name") {
+	if dbx.IsUniqueViolation(err, "uk_monitor_record_rule_name") {
 		return biz.ErrRecordRuleNameExists
 	}
 	return fmt.Errorf("%s monitor record rule: %w", what, err)
@@ -139,11 +136,8 @@ func lockRecordRefs(ctx context.Context, tx pgx.Tx, s *biz.RecordRuleSpec) error
 	var writable bool
 	err := tx.QueryRow(ctx,
 		"SELECT remote_write_url <> '' FROM monitor_datasource WHERE id = $1 AND delete_time IS NULL FOR SHARE", s.DatasourceID).Scan(&writable)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return biz.Detail(biz.ErrRecordRuleInvalid, "the selected datasource no longer exists")
-	}
 	if err != nil {
-		return fmt.Errorf("lock monitor datasource: %w", err)
+		return dbx.OrNotFoundf(err, biz.Detail(biz.ErrRecordRuleInvalid, "the selected datasource no longer exists"), "lock monitor datasource")
 	}
 	if s.Enabled && !writable {
 		return biz.ErrRecordRuleNoWriteURL
@@ -162,7 +156,7 @@ func encodeRecordLabels(labels map[string]string) ([]byte, error) {
 	return raw, nil
 }
 
-// Create implements biz.RecordRuleWriter.
+// Create implements biz.RecordRuleRepo.
 func (r *recordRuleRepo) Create(ctx context.Context, rule *biz.RecordRule, actor string) error {
 	s := &rule.Spec
 	labels, err := encodeRecordLabels(s.Labels)
@@ -185,7 +179,7 @@ func (r *recordRuleRepo) Create(ctx context.Context, rule *biz.RecordRule, actor
 	})
 }
 
-// Update implements biz.RecordRuleWriter。乐观锁：version 不一致时不写入。
+// Update implements biz.RecordRuleRepo。乐观锁：version 不一致时不写入。
 func (r *recordRuleRepo) Update(ctx context.Context, rule *biz.RecordRule, expectVersion int32, actor string) error {
 	s := &rule.Spec
 	labels, err := encodeRecordLabels(s.Labels)
@@ -203,7 +197,7 @@ func (r *recordRuleRepo) Update(ctx context.Context, rule *biz.RecordRule, expec
 			rule.ID, expectVersion, s.GroupID, s.Name, s.Description, s.DatasourceID, s.Expr, s.IntervalS, labels, s.Enabled, dbx.NilIfEmpty(actor)).
 			Scan(&rule.Version)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return missingOrConflict(ctx, tx, tableRecordRule, rule.ID, biz.ErrRecordRuleNotFound)
+			return dbx.MissingOrConflict(ctx, tx, tableRecordRule, rule.ID, biz.ErrRecordRuleNotFound, biz.ErrVersionConflict)
 		}
 		if err != nil {
 			return recordRuleWriteErr(err, "update")
@@ -212,14 +206,14 @@ func (r *recordRuleRepo) Update(ctx context.Context, rule *biz.RecordRule, expec
 	})
 }
 
-// Delete implements biz.RecordRuleWriter.
+// Delete implements biz.RecordRuleRepo.
 func (r *recordRuleRepo) Delete(ctx context.Context, id string, expectVersion int32, actor string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		return softDelete(ctx, tx, tableRecordRule, id, expectVersion, actor, biz.ErrRecordRuleNotFound)
 	})
 }
 
-// WriteTargets implements biz.DatasourceWriteTargets.
+// WriteTargets implements biz.DatasourceRepo.
 func (r *datasourceRepo) WriteTargets(ctx context.Context, ids []string) (map[string]biz.DatasourceWriteTarget, error) {
 	out := make(map[string]biz.DatasourceWriteTarget, len(ids))
 	if len(ids) == 0 {

@@ -19,9 +19,10 @@ import (
 
 // incidentStubLookup 监控域告警批量读桩：CountFiring 与真实仓储同口径（告警中且未被屏蔽 / 抑制）。
 type incidentStubLookup struct {
-	byID      map[string]*bizmonitor.Alert
-	listCalls [][]string
-	listErr   error
+	bizmonitor.AlertFeedRepo // 时间线读取未实现（嵌入的接口为 nil）。
+	byID                     map[string]*bizmonitor.Alert
+	listCalls                [][]string
+	listErr                  error
 }
 
 func (l *incidentStubLookup) ListByIDs(_ context.Context, ids []string) ([]*bizmonitor.Alert, error) {
@@ -74,7 +75,7 @@ func TestIncidentAlertsAnyUnresolved(t *testing.T) {
 		if tc.alerts == nil {
 			ids = nil
 		}
-		got, err := incidentAlerts{lookup: lookup}.AnyUnresolved(context.Background(), ids)
+		got, err := incidentAlerts{feed: lookup}.AnyUnresolved(context.Background(), ids)
 		if err != nil || got != tc.want {
 			t.Fatalf("%s: AnyUnresolved() = %v, %v; want %v", tc.name, got, err, tc.want)
 		}
@@ -94,7 +95,7 @@ func TestIncidentAlertsAnyUnresolvedReadsInChunks(t *testing.T) {
 		ids = append(ids, id)
 		lookup.byID[id] = &bizmonitor.Alert{ID: id, Status: 2}
 	}
-	m := incidentAlerts{lookup: lookup}
+	m := incidentAlerts{feed: lookup}
 	if got, err := m.AnyUnresolved(context.Background(), ids); err != nil || got {
 		t.Fatalf("AnyUnresolved() = %v, %v; want false", got, err)
 	}
@@ -142,7 +143,7 @@ func (g incidentStubGrants) ListByRoles(_ context.Context, roleIDs []string) ([]
 }
 
 type incidentStubGroups struct {
-	bizmonitor.GroupReader
+	bizmonitor.GroupRepo
 	groups []*bizmonitor.RuleGroup
 }
 
@@ -251,7 +252,7 @@ func legacyCards(ctx context.Context, cis *bizcmdb.CIUsecase, ids []string) ([]*
 }
 
 // 资源卡片改为一条语句批量读取后，结果与逐个读取完全相同：按入参顺序、不存在的不在结果中、重复的 ID 各出一张、
-// 大写的 ID 照样读到、至多 MaxCardsPerLookup 个（多出的不读）。
+// 大写的 ID 照样读到、至多 MaxCardsPerLookup 个（多出的不读）。以系统身份读（不解析数据范围）。
 func TestIncidentCMDBCardsMatchesPerIDLookup(t *testing.T) {
 	t.Parallel()
 	repo := &incidentStubCIs{byID: map[string]*bizcmdb.CI{}}
@@ -268,7 +269,7 @@ func TestIncidentCMDBCardsMatchesPerIDLookup(t *testing.T) {
 		many = append(many, id)
 	}
 	cis := bizcmdb.NewCIUsecase(bizcmdb.CIDeps{Cis: repo})
-	m := incidentCMDB{cis: cis}
+	m := incidentCMDB{port: &CIPort{cis: cis}}
 	for _, tc := range []struct {
 		name string
 		ids  []string
@@ -286,7 +287,7 @@ func TestIncidentCMDBCardsMatchesPerIDLookup(t *testing.T) {
 			t.Fatalf("%s: legacy lookup error = %v", tc.name, err)
 		}
 		repo.getCalls, repo.batchCalls = 0, nil
-		got, err := m.Cards(context.Background(), tc.ids)
+		got, err := m.Cards(context.Background(), bizincident.SystemActor, tc.ids)
 		if err != nil {
 			t.Fatalf("%s: Cards() error = %v", tc.name, err)
 		}
@@ -306,7 +307,7 @@ func TestIncidentCMDBCardsMatchesPerIDLookup(t *testing.T) {
 	}
 
 	repo.err = errors.New("boom")
-	if _, err := m.Cards(context.Background(), many[:2]); !errors.Is(err, repo.err) {
+	if _, err := m.Cards(context.Background(), bizincident.SystemActor, many[:2]); !errors.Is(err, repo.err) {
 		t.Fatalf("Cards() error = %v, want the repository error", err)
 	}
 }

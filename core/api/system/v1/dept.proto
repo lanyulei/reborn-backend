@@ -14,6 +14,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
 service DeptService {
   // CreateDept 创建部门；同一上级下名称唯一，层级上限 10。
   rpc CreateDept(CreateDeptRequest) returns (CreateDeptResponse) {
+    option (system.v1.perm) = "system.dept.create_dept";
     option (google.api.http) = {
       post: "/api/v1/system/dept"
       body: "*"
@@ -22,6 +23,7 @@ service DeptService {
   }
   // UpdateDept 更新部门资料与负责人（可选字段，传哪个改哪个）；调整上级走 MoveDept。
   rpc UpdateDept(UpdateDeptRequest) returns (UpdateDeptResponse) {
+    option (system.v1.perm) = "system.dept.update_dept";
     option (google.api.http) = {
       put: "/api/v1/system/dept/{id}"
       body: "*"
@@ -30,6 +32,7 @@ service DeptService {
   }
   // MoveDept 调整部门的上级（连同整棵子树）；不能移到自身或自身的下级之下。
   rpc MoveDept(MoveDeptRequest) returns (MoveDeptResponse) {
+    option (system.v1.perm) = "system.dept.move_dept";
     option (google.api.http) = {
       post: "/api/v1/system/dept/{id}/move"
       body: "*"
@@ -38,6 +41,7 @@ service DeptService {
   }
   // DeleteDept 删除部门（软删）；存在下级部门或成员时拒绝。
   rpc DeleteDept(DeleteDeptRequest) returns (DeleteDeptResponse) {
+    option (system.v1.perm) = "system.dept.delete_dept";
     option (google.api.http) = {
       delete: "/api/v1/system/dept/{id}"
     };
@@ -45,6 +49,7 @@ service DeptService {
   }
   // GetDept 查询部门详情（含负责人）。
   rpc GetDept(GetDeptRequest) returns (GetDeptResponse) {
+    option (system.v1.perm) = "system.dept.get_dept";
     option (google.api.http) = {
       get: "/api/v1/system/dept/{id}"
     };
@@ -52,6 +57,7 @@ service DeptService {
   }
   // ListDepts 查询全部部门（平铺，按 parent_id 组树；部门总数有上限，不分页）。
   rpc ListDepts(ListDeptsRequest) returns (ListDeptsResponse) {
+    option (system.v1.perm) = "system.dept.list_depts";
     option (google.api.http) = {
       get: "/api/v1/system/dept"
     };
@@ -59,6 +65,7 @@ service DeptService {
   }
   // AddDeptMembers 把用户加入部门（已在部门内的跳过）；用户尚无主部门时该部门成为主部门。
   rpc AddDeptMembers(AddDeptMembersRequest) returns (AddDeptMembersResponse) {
+    option (system.v1.perm) = "system.dept.add_dept_members";
     option (google.api.http) = {
       post: "/api/v1/system/dept/{id}/member"
       body: "*"
@@ -67,6 +74,7 @@ service DeptService {
   }
   // ListDeptMembers 分页查询部门成员（最小披露的用户视图，不含邮箱 / 手机号）。
   rpc ListDeptMembers(ListDeptMembersRequest) returns (ListDeptMembersResponse) {
+    option (system.v1.perm) = "system.dept.list_dept_members";
     option (google.api.http) = {
       get: "/api/v1/system/dept/{id}/member"
     };
@@ -74,6 +82,7 @@ service DeptService {
   }
   // ListUserCandidates 可选用户（可用的系统用户，仅 ID 与显示名）；供选择负责人、添加成员使用。
   rpc ListUserCandidates(ListUserCandidatesRequest) returns (ListUserCandidatesResponse) {
+    option (system.v1.perm) = "system.dept.list_user_candidates";
     option (google.api.http) = {
       get: "/api/v1/system/dept-user-candidate"
     };
@@ -81,6 +90,7 @@ service DeptService {
   }
   // RemoveDeptMember 把用户移出部门；移出的是主部门且用户仍属其他部门时，最早加入的部门顶替为主部门。
   rpc RemoveDeptMember(RemoveDeptMemberRequest) returns (RemoveDeptMemberResponse) {
+    option (system.v1.perm) = "system.dept.remove_dept_member";
     option (google.api.http) = {
       delete: "/api/v1/system/dept/{id}/member/{user_id}"
     };

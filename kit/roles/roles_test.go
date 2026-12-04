@@ -41,3 +41,16 @@ func TestResolve(t *testing.T) {
 		})
 	}
 }
+
+func TestLegacy(t *testing.T) {
+	t.Parallel()
+	if got := Legacy(nil, []string{"api"}, []string{"worker"}, "pipeline.roles"); len(got) != 1 || got[0] != "api" {
+		t.Fatalf("new key must win: %v", got)
+	}
+	if got := Legacy(nil, nil, []string{"worker"}, "pipeline.roles"); len(got) != 1 || got[0] != "worker" {
+		t.Fatalf("legacy key must still be read: %v", got)
+	}
+	if got := Legacy(nil, nil, nil, "pipeline.roles"); got != nil {
+		t.Fatalf("both empty: %v", got)
+	}
+}

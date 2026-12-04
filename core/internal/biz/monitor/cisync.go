@@ -87,33 +87,22 @@ type CISource interface {
 	Upstreams(ctx context.Context) (direct map[string][]string, complete bool, err error)
 }
 
-// CIIndexWriter 一轮同步内对索引的写入（都在这一轮的事务里）。内容没有变化的行不写，返回实际写入的行数。
-type CIIndexWriter interface {
+// CIIndexTx 一轮同步事务内对索引的写入（增量与对账）。内容没有变化的行不写，返回实际写入的行数。
+type CIIndexTx interface {
 	// HighWater 索引里最大的 source_update_time；索引为空返回 nil。
 	HighWater(ctx context.Context) (*time.Time, error)
 	// Upsert 写入资源（不动 upstream_ids）；Valid 为 false 的行照常写入并保留。
 	Upsert(ctx context.Context, entries []*CIEntry) (int, error)
-}
-
-// CIIndexReconciler 对账轮次的写入。
-type CIIndexReconciler interface {
 	// InvalidateExcept 把不在 keep 里的有效行置为失效。
 	InvalidateExcept(ctx context.Context, keep []string) (int, error)
 	// SetUpstreams 整体替换上游资源：不在 upstreams 里的行清空。
 	SetUpstreams(ctx context.Context, upstreams map[string][]string) (int, error)
 }
 
-// CIIndexStore 索引的同步入口。
-type CIIndexStore interface {
-	// Sync 取得同步锁后在一个事务里执行 fn，fn 返回的变更行数大于 0 时同事务把配置版本 +1；别的实例
-	// 正持有同步锁时不执行 fn，返回 ran = false。
-	Sync(ctx context.Context, fn func(ctx context.Context, w CIIndexWriter, r CIIndexReconciler) (changed int, err error)) (ran bool, err error)
-}
-
 // CISyncUsecase CMDB 资源索引同步用例。
 type CISyncUsecase struct {
 	src   CISource
-	store CIIndexStore
+	store CIIndexRepo
 	attrs []string
 	log   *slog.Logger
 	now   func() time.Time
@@ -151,7 +140,7 @@ func CIMatchAttrs(c *conf.Monitor) ([]string, error) {
 }
 
 // NewCISyncUsecase new a CISyncUsecase.
-func NewCISyncUsecase(src CISource, store CIIndexStore, logger *slog.Logger, c *conf.Monitor) (*CISyncUsecase, error) {
+func NewCISyncUsecase(src CISource, store CIIndexRepo, logger *slog.Logger, c *conf.Monitor) (*CISyncUsecase, error) {
 	attrs, err := CIMatchAttrs(c)
 	if err != nil {
 		return nil, err
@@ -170,10 +159,10 @@ func (uc *CISyncUsecase) Run(ctx context.Context) (int, error) {
 	uc.mu.Unlock()
 	var changed int
 	var reconciled bool
-	ran, err := uc.store.Sync(ctx, func(ctx context.Context, w CIIndexWriter, r CIIndexReconciler) (int, error) {
+	ran, err := uc.store.Sync(ctx, func(ctx context.Context, tx CIIndexTx) (int, error) {
 		changed, reconciled = 0, false
 		if !reconcile {
-			n, reached, err := uc.incremental(ctx, w)
+			n, reached, err := uc.incremental(ctx, tx)
 			if err != nil {
 				return 0, err
 			}
@@ -183,7 +172,7 @@ func (uc *CISyncUsecase) Run(ctx context.Context) (int, error) {
 			}
 			uc.log.WarnContext(ctx, "monitor ci sync: too many changes for an incremental run, reconciling", "pages", ciIncrementalPages)
 		}
-		n, err := uc.reconcile(ctx, w, r)
+		n, err := uc.reconcile(ctx, tx)
 		if err != nil {
 			return 0, err
 		}
@@ -255,7 +244,7 @@ func (uc *CISyncUsecase) walk(ctx context.Context, deleted bool, floor *time.Tim
 
 // incremental 增量一轮：水位之后变化过的在册资源 upsert、回收站里的置失效。索引为空或走不到水位时
 // reached 为 false（调用方改走对账）。
-func (uc *CISyncUsecase) incremental(ctx context.Context, w CIIndexWriter) (changed int, reached bool, err error) {
+func (uc *CISyncUsecase) incremental(ctx context.Context, w CIIndexTx) (changed int, reached bool, err error) {
 	hw, err := w.HighWater(ctx)
 	if err != nil || hw == nil {
 		return 0, false, err
@@ -281,7 +270,7 @@ func (uc *CISyncUsecase) incremental(ctx context.Context, w CIIndexWriter) (chan
 }
 
 // reconcile 对账一轮：全量 upsert，没走到的行置失效，重算上游资源。
-func (uc *CISyncUsecase) reconcile(ctx context.Context, w CIIndexWriter, r CIIndexReconciler) (int, error) {
+func (uc *CISyncUsecase) reconcile(ctx context.Context, w CIIndexTx) (int, error) {
 	seen := make([]string, 0, 1024)
 	ups := &ciBatcher[*CIEntry]{flush: func(items []*CIEntry) (int, error) { return w.Upsert(ctx, items) }}
 	visit := func(ci *SourceCI) error {
@@ -309,7 +298,7 @@ func (uc *CISyncUsecase) reconcile(ctx context.Context, w CIIndexWriter, r CIInd
 	}
 	changed := ups.total
 	if complete {
-		n, err := r.InvalidateExcept(ctx, seen)
+		n, err := w.InvalidateExcept(ctx, seen)
 		if err != nil {
 			return 0, err
 		}
@@ -326,7 +315,7 @@ func (uc *CISyncUsecase) reconcile(ctx context.Context, w CIIndexWriter, r CIInd
 		uc.log.WarnContext(ctx, "monitor ci sync: too many topology relations, upstream resources are left unchanged this round")
 		return changed, nil
 	}
-	n, err := r.SetUpstreams(ctx, closeUpstreams(direct))
+	n, err := w.SetUpstreams(ctx, closeUpstreams(direct))
 	if err != nil {
 		return 0, err
 	}

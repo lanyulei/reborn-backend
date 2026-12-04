@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 审批证据按流转历史统计：审批环节明确选了跳过、因处理人为空被跳过时记的是 skip + SkipReasonNoAssignee，有人同意时

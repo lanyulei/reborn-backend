@@ -3,8 +3,9 @@ package biz
 import (
 	"context"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	jc "github.com/lanyulei/reborn/backend/kit/jobcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 本文件收拢 job 域对其他域的全部依赖：只读、单向，一律是在此定义的窄接口，由组合根
@@ -105,7 +106,8 @@ type Notice struct {
 	// Severity 级别 1-4。
 	Severity int32
 	Title    string
-	Payload  map[string]any
+	// Payload 内容体（事件类型 jobcontract.EventExecutionFinished 由它决定）。
+	Payload events.JobExecutionFinished
 	// DedupKey 去重键：重复写入是空操作。
 	DedupKey   string
 	Recipients []string
@@ -145,7 +147,7 @@ type AlertRules interface {
 	RuleNames(ctx context.Context, ids []string) (map[string]string, error)
 }
 
-// Tx 事务句柄（internal/pkg/txrun.Tx 的别名）；TxManager 开启事务（internal/data.TxManager）。
+// Tx 事务句柄（kit/txrun.Tx 的别名）；TxManager 开启事务（internal/data.TxManager）。
 type (
 	Tx        = txrun.Tx
 	TxManager = txrun.Manager

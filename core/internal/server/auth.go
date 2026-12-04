@@ -3,13 +3,11 @@ package server
 import (
 	"context"
 
-	incidentv1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
-	oncallv1 "github.com/lanyulei/reborn/backend/core/api/oncall/v1"
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
-	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/opcode"
 	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 
 	jwtx "github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
 	"github.com/go-kratos/kratos/v3/errors"
@@ -17,45 +15,11 @@ import (
 	"github.com/go-kratos/kratos/v3/middleware/selector"
 )
 
-// authExempt 是免鉴权方法集（proto full method）：HTTP 生成代码在进入中间件
-// 链前 SetOperation(proto full method)，白名单按此匹配。
-// 引用生成常量而非手写字符串，签名漂移时在编译期暴露。
-var authExempt = map[string]struct{}{
-	v1.OperationAuthServiceLogin:        {},
-	v1.OperationAuthServiceRefreshToken: {},
-	// 查询系统配置：登录页登录前需拉取标题/logo，匿名可读（仅暴露
-	// 展示字段）；更新接口不免检。
-	v1.OperationSystemConfigServiceGetSystemConfig: {},
-	// 查看 logo 文件：登录页 <img> 直载（无 Authorization 头），匿名
-	// 可读；上传接口不免检。
-	v1.OperationSystemConfigServiceGetSystemLogo: {},
-	// 查看用户头像：<img> 直载（无 Authorization 头），匿名可读；上传接口不免检。
-	v1.OperationAuthServiceGetUserAvatar: {},
-	// 公共值班日历：凭地址里不可猜测的令牌访问（库内只存哈希，可过期可作废），
-	// 免登录页面不携带 Authorization 头；管理接口不免检。
-	oncallv1.OperationOncallShareServiceGetPublicCalendar: {},
-	// 流程引擎的开放接口：供其他系统接入，不走用户登录——凭请求头里的接入令牌认证
-	//（库内只存哈希，可停用可重置），校验在用例层完成；凭据的管理接口不免检。
-	workflowv1.OperationWorkflowOpenServiceOpenStartInstance:  {},
-	workflowv1.OperationWorkflowOpenServiceOpenGetInstance:    {},
-	workflowv1.OperationWorkflowOpenServiceOpenSignalInstance: {},
-	workflowv1.OperationWorkflowOpenServiceOpenCancelInstance: {},
-	// 容器平台 Web 终端的 WebSocket 入口：浏览器的 WebSocket 不能带 Authorization 头，凭一次性票据认证
-	//（库内只存哈希，30 秒有效，核销即删），校验在用例层完成；签发票据的接口不免检。
-	systemservice.OperationK8sExecConnect: {},
-	// 作业中心的开放触发接口：供流程服务节点 / 外部系统调用，不走用户登录——凭调用令牌或流程 Webhook
-	// 的签名认证（库内只存哈希与密文，可重置可停用），校验在用例层完成；触发器的管理接口不免检。
-	systemservice.OperationJobOpenFire: {},
-	// 故障的匿名状态页：凭地址里不可猜测的分享令牌访问（库内只存哈希，可过期可作废），免登录页面不携带
-	// Authorization 头；分享链接的管理接口不免检。
-	incidentv1.OperationIncidentUpdateServiceGetPublicIncident: {},
-	// 故障管理的开放接口：供外部系统接入，凭请求头里的接入令牌认证（库内只存哈希，可停用可重置、可限来源 IP），
-	// 校验在用例层完成；接入源的管理接口不免检。
-	incidentv1.OperationIncidentOpenServiceOpenCreateIncident:  {},
-	incidentv1.OperationIncidentOpenServiceOpenGetIncident:     {},
-	incidentv1.OperationIncidentOpenServiceOpenAppendNote:      {},
-	incidentv1.OperationIncidentOpenServiceOpenResolveIncident: {},
-}
+// 免鉴权（不要求 Authorization）的方法由 rpc 上的方法选项 `system.v1.anonymous` 声明，注册表在
+// internal/pkg/opcode：登录 / 刷新、登录页静态资源、凭令牌自带凭据的开放接口与公开页，以及两个不是 proto rpc
+// 的入口（容器平台 Web 终端 WebSocket、作业开放触发）。HTTP 生成代码在进入中间件链前 SetOperation(proto full
+// method)，白名单按此匹配。
+func authExempt(operation string) bool { return opcode.IsAnonymous(operation) }
 
 // authMiddleware 组装鉴权中间件：白名单外的全部方法要求 Authorization: Bearer
 // 访问令牌（JWT/HS256，校验集与签发侧完全一致）。
@@ -67,7 +31,7 @@ func authMiddleware(signer *biz.TokenSigner) middleware.Middleware {
 	)
 	return translateAuthError(selector.Server(jwtMW).
 		Match(func(_ context.Context, operation string) bool {
-			_, exempt := authExempt[operation]
+			exempt := authExempt(operation)
 			return !exempt
 		}).
 		Build())

@@ -22,6 +22,8 @@ service AssistantChatService {
   // 响应为 SSE 事件流（conversation / thinking_delta / text_delta / tool_call /
   // tool_result / tool_confirm_required / done / error）。
   rpc Chat(ChatRequest) returns (ChatResponse) {
+    option (system.v1.perm) = "assistant.chat.chat";
+    option (system.v1.no_tool) = true;  // 助手自身接口，递归无意义
     option (google.api.http) = {
       post: "/api/v1/assistant/chat"
       body: "*"
@@ -30,6 +32,8 @@ service AssistantChatService {
   }
   // Confirm 对助手提出的写操作做出确认或拒绝，并流式返回后续回复。
   rpc Confirm(ConfirmRequest) returns (ConfirmResponse) {
+    option (system.v1.perm) = "assistant.chat.confirm";
+    option (system.v1.no_tool) = true;  // 助手自身接口，递归无意义
     option (google.api.http) = {
       post: "/api/v1/assistant/confirm"
       body: "*"
@@ -42,6 +46,8 @@ service AssistantChatService {
 service AssistantService {
   // ListConversations 分页查询当前用户的会话，按最近更新倒序；page_size 上限 100。
   rpc ListConversations(ListConversationsRequest) returns (ListConversationsResponse) {
+    option (system.v1.perm) = "assistant.main.list_conversations";
+    option (system.v1.no_tool) = true;  // 助手自身接口，递归无意义
     option (google.api.http) = {
       get: "/api/v1/assistant/conversation"
     };
@@ -49,6 +55,8 @@ service AssistantService {
   }
   // ListMessages 查询一个会话的全部历史（按轮次聚合：用户消息 / 助手消息含工具步骤）。
   rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse) {
+    option (system.v1.perm) = "assistant.main.list_messages";
+    option (system.v1.no_tool) = true;  // 助手自身接口，递归无意义
     option (google.api.http) = {
       get: "/api/v1/assistant/conversation/{id}/message"
     };
@@ -56,6 +64,8 @@ service AssistantService {
   }
   // DeleteConversation 删除（软删）当前用户的一个会话。
   rpc DeleteConversation(DeleteConversationRequest) returns (DeleteConversationResponse) {
+    option (system.v1.perm) = "assistant.main.delete_conversation";
+    option (system.v1.no_tool) = true;  // 助手自身接口，递归无意义
     option (google.api.http) = {
       delete: "/api/v1/assistant/conversation/{id}"
     };

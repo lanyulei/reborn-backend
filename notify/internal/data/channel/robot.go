@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
@@ -51,14 +51,12 @@ type RobotSender struct {
 	endpoints map[string]string
 }
 
-// NewRobotSender new a RobotSender.
-func NewRobotSender() *RobotSender {
+// NewRobotSender new a RobotSender；policy 是机器人入口地址的出站策略（官方入口在公网，Strict 即可；
+// 经 WithEndpoint 指向私网 / 回环的测试入口要用放宽的策略）。
+func NewRobotSender(policy netguard.Policy) *RobotSender {
 	return &RobotSender{
 		client: &http.Client{
-			Transport: &http.Transport{
-				MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second,
-				DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
-			},
+			Transport:     netguard.NewDialer(policy, 3*time.Second).Transport(&http.Transport{MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second}),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		endpoints: map[string]string{

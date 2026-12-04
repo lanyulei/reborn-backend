@@ -7,11 +7,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 )
 
 // 通知事件：biz_id=incident，event_type = incident.<s1|s2|s3|s4>.<动作>（等级编入第二段，订阅 / 路由可按等级匹配）。
+// 事件名与载荷 struct 定义在 biz/notify/events（IncidentEventType / Incident*）。
 const (
-	notifyBizID = "incident"
+	notifyBizID = events.IncidentBizID
 	// maxEventRecipients 单个通知事件的显式收件上限（notify 入参约束），超出拆成多个事件。
 	maxEventRecipients = 20
 	// maxTitleBytes 通知标题字节上限（notify varchar(255)）。
@@ -22,35 +26,29 @@ const (
 	payloadTimeLayout = "2006-01-02 15:04:05 -07:00"
 )
 
-// 动作段。
+// 动作段（个人通知偏好 Settings.Personal 按它配置）。
 const (
-	NotifyOpened          = "opened"
-	NotifyEscalated       = "escalated"
-	NotifyStale           = "stale"
-	NotifySeverityChanged = "severity_changed"
-	NotifyStatusChanged   = "status_changed"
-	NotifyUpdate          = "update"
-	NotifyAssigned        = "assigned"
-	NotifyProposal        = "proposal"
-	NotifyReviewDue       = "review_due"
-	NotifyMerged          = "merged"
-	NotifyStorm           = "storm"
-	NotifyEngine          = "engine"
+	NotifyOpened          = events.IncidentActionOpened
+	NotifyEscalated       = events.IncidentActionEscalated
+	NotifyStale           = events.IncidentActionStale
+	NotifySeverityChanged = events.IncidentActionSeverityChanged
+	NotifyStatusChanged   = events.IncidentActionStatusChanged
+	NotifyUpdate          = events.IncidentActionUpdate
+	NotifyAssigned        = events.IncidentActionAssigned
+	NotifyProposal        = events.IncidentActionProposal
+	NotifyReviewDue       = events.IncidentActionReviewDue
+	NotifyMerged          = events.IncidentActionMerged
+	NotifyStorm           = events.IncidentActionStorm
+	NotifyEngine          = events.IncidentActionEngine
 )
-
-// EventType 通知事件类型。
-func EventType(severity int32, action string) string {
-	return notifyBizID + "." + SeverityCode(severity) + "." + action
-}
 
 // notice 一条待写出的通知。
 type notice struct {
-	action string
+	// body 载荷：动作对应的 events.Incident* struct，只填该动作自己的字段；公共字段由 emitTx 填充。
+	body events.IncidentPayload
 	// dedup 去重键后缀（同一故障同一动作的不同次数靠它区分）。
 	dedup string
 	title string
-	// extra 并入内容体的附加字段。
-	extra map[string]any
 	// users 个人收件人（用户 ID）；groups 为 nil 时取故障的通知群。
 	users  []string
 	groups []string
@@ -58,8 +56,11 @@ type notice struct {
 	noGroups bool
 }
 
-// basePayload 故障通知内容体的公共字段。
-func (uc *IncidentUsecase) basePayload(inc *Incident, names map[string]string, businessName string, alertCount int) map[string]any {
+// action 动作段。
+func (n notice) action() string { return n.body.NotifyAction() }
+
+// basePayload 故障通知内容体的公共字段（Action / ActorName 由调用方填）。
+func (uc *IncidentUsecase) basePayload(inc *Incident, names map[string]string, businessName string, alertCount int) events.IncidentBase {
 	cis := make([]string, 0, len(inc.AffectedCIIDs))
 	for _, id := range inc.AffectedCIIDs[:min(len(inc.AffectedCIIDs), 10)] {
 		if n := names["ci:"+id]; n != "" {
@@ -80,11 +81,11 @@ func (uc *IncidentUsecase) basePayload(inc *Incident, names map[string]string, b
 	if businessName == "" {
 		businessName = "—"
 	}
-	return map[string]any{
-		"incident_id": inc.ID, "number": inc.Number, "title": inc.Title, "severity": inc.Severity, "severity_label": SeverityLabel(inc.Severity),
-		"status": inc.Status, "status_label": StatusLabel(inc.Status), "business_name": businessName, "commander_name": commander,
-		"occur_time": inc.OccurTime.Format(payloadTimeLayout), "affected_cis": affected, "alert_count": alertCount,
-		"url": uc.d.Site.IncidentURL(inc.ID), "drill": inc.IsDrill, "review_due": formatOptTime(inc.ReviewDue),
+	return events.IncidentBase{
+		IncidentID: inc.ID, Number: inc.Number, Title: inc.Title, Severity: inc.Severity, SeverityLabel: SeverityLabel(inc.Severity),
+		Status: inc.Status, StatusLabel: StatusLabel(inc.Status), BusinessName: businessName, CommanderName: commander,
+		OccurTime: inc.OccurTime.Format(payloadTimeLayout), AffectedCIs: affected, AlertCount: alertCount,
+		URL: uc.d.Site.IncidentURL(inc.ID), Drill: inc.IsDrill, ReviewDue: formatOptTime(inc.ReviewDue),
 	}
 }
 
@@ -104,30 +105,42 @@ func notifyTitle(inc *Incident, prefix string) string {
 	return truncateBytes(title, maxTitleBytes)
 }
 
-// encodePayload 编码内容体并保证不超过预算：超出时截短 text。
-func encodePayload(p map[string]any) ([]byte, error) {
+// fitPayload 保证内容体编码后不超过预算：超出时截短说明文字（text；没有说明文字的动作交由通知域按上限拒收）。
+func fitPayload(p events.IncidentPayload) error {
 	raw, err := json.Marshal(p)
 	if err != nil || len(raw) <= payloadBudget {
-		return raw, err
+		return err
 	}
-	if text, ok := p["text"].(string); ok {
+	var text *string
+	switch v := p.(type) {
+	case *events.IncidentStale:
+		text = &v.Text
+	case *events.IncidentSeverityChanged:
+		text = &v.Text
+	case *events.IncidentStatusChanged:
+		text = &v.Text
+	case *events.IncidentUpdate:
+		text = &v.Text
+	case *events.IncidentProposal:
+		text = &v.Text
+	case *events.IncidentMerged:
+		text = &v.Text
+	}
+	if text != nil {
 		over := len(raw) - payloadBudget
-		p["text"] = truncateBytes(text, max(len(text)-over-16, 0))
+		*text = truncateBytes(*text, max(len(*text)-over-16, 0))
 	}
-	return json.Marshal(p)
+	return nil
 }
 
 // emitTx 在事务内写通知事件。每 maxEventRecipients 个收件人一条；没有任何收件人时不带收件人写一条
 // （交由通知路由的固定收件人与订阅者）。写入失败即返回（事务整体回滚：通知与业务不脱节）。
-func (uc *IncidentUsecase) emitTx(ctx context.Context, tx Tx, inc *Incident, n notice, payload map[string]any) error {
-	payload["action"] = n.action
-	if n.extra != nil {
-		for k, v := range n.extra {
-			payload[k] = v
-		}
-	}
-	raw, err := encodePayload(payload)
-	if err != nil {
+func (uc *IncidentUsecase) emitTx(ctx context.Context, tx Tx, inc *Incident, n notice, base events.IncidentBase) error {
+	payload := n.body
+	b := payload.Base()
+	*b = base
+	b.Action = n.action()
+	if err := fitPayload(payload); err != nil {
 		return fmt.Errorf("encode incident notify payload: %w", err)
 	}
 	groups := n.groups
@@ -144,10 +157,10 @@ func (uc *IncidentUsecase) emitTx(ctx context.Context, tx Tx, inc *Incident, n n
 		title = notifyTitle(inc, "【"+SeverityLabel(inc.Severity)+" 故障】")
 	}
 	for i, chunk := range chunks {
-		ev := NotifyEvent{
-			BizID: notifyBizID, EventType: EventType(inc.Severity, n.action), Severity: NotifySeverity(inc.Severity), Title: title,
-			Payload: raw, GroupKey: "incident:" + inc.ID, Recipients: chunk,
-			DedupKey: truncateBytes(fmt.Sprintf("incident:%s:%s:%s:%d", inc.ID, n.action, n.dedup, i), 128),
+		ev := biznotify.Notice{
+			BizID: notifyBizID, Severity: NotifySeverity(inc.Severity), Title: title,
+			Payload: payload, GroupKey: "incident:" + inc.ID, Recipients: chunk,
+			DedupKey: truncateBytes(fmt.Sprintf("incident:%s:%s:%s:%d", inc.ID, n.action(), n.dedup, i), 128),
 		}
 		if _, err := uc.d.Notify.NotifyEvent(ctx, tx, ev); err != nil {
 			return fmt.Errorf("write incident notify event: %w", err)

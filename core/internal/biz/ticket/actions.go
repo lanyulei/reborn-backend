@@ -2,14 +2,14 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/go-kratos/kratos/v3/errors"
@@ -93,6 +93,10 @@ type ActionHandler interface {
 	// Execute 按工单上的动作快照执行，返回做了什么的说明（写进系统评论）。须幂等；对象已不存在、配置不对
 	// 这类不可能成功的失败返回 4xx 类错误（不重试，落为失败等人处理），其余错误重试到上限。
 	Execute(ctx context.Context, t *Ticket) (summary string, err error)
+	// Strict 动作是不是「审批即授权」：为 true 时流程以「已完成」结束还不够，必须有发起人以外的人点过同意
+	// （bizworkflow.Outcome.Granted(true)）才登记执行；审批环节全被跳过的「通过」不执行它。给人加权限的
+	// 动作一律严格。
+	Strict() bool
 }
 
 // ActionHandlers 已登记的自动动作（动作类型 → 处理器）。nil / 空 = 不支持自动动作。
@@ -202,8 +206,8 @@ func (q actionQueue) Retry(ctx context.Context, a *Action, backoff time.Duration
 }
 
 // EventActionFailed 流程通过后的自动动作最终失败时的通知事件类型（通知域按它匹配路由与模板；
-// 内置模板与路由见迁移 0103）。
-const EventActionFailed = "ticket.action.failed"
+// 内置模板与路由见迁移 0103；载荷 events.TicketActionFailed）。
+const EventActionFailed = events.TicketActionFailedEvent
 
 // notifyActionFailed 自动动作落为失败后通知该管的人：提单人，以及模板配置的处理部门的负责人（有的话）。
 // 评论与详情页的标记只有打开工单才看得见，没人打开就没人知道审批通过的事其实没做成。通知写在独立
@@ -227,17 +231,12 @@ func (uc *Usecase) notifyActionFailed(ctx context.Context, t *Ticket, kind, mess
 	if len(recipients) == 0 {
 		return
 	}
-	payload, err := json.Marshal(map[string]any{
-		"ticketId": t.ID, "number": t.Number, "title": t.Title, "kind": kind, "message": message, "creator": t.Creator,
-	})
-	if err != nil {
-		return
-	}
-	err = uc.txs.WithinTx(ctx, func(tx txrun.Tx) error {
+	payload := events.TicketActionFailed{TicketID: t.ID, Number: t.Number, Title: t.Title, Kind: kind, Message: message, Creator: t.Creator}
+	err := uc.txs.WithinTx(ctx, func(tx txrun.Tx) error {
 		for chunk := range slices.Chunk(recipients, notifyChunk) {
 			// 不设 GroupKey：事件带着明确的收件人，被通知域按分组聚合的话这些收件人就收不到了。
-			if _, err := uc.ext.Notify.NotifyEvent(ctx, tx, biznotify.Event{
-				BizID: biznotify.DefaultBizID, EventType: EventActionFailed, Severity: slaSeverity,
+			if _, err := uc.ext.Notify.NotifyEvent(ctx, tx, biznotify.Notice{
+				BizID: biznotify.DefaultBizID, Severity: slaSeverity,
 				Title: truncate(fmt.Sprintf("%s %s", t.Number, t.Title), maxNoticeTitle), Payload: payload, Recipients: chunk,
 			}); err != nil {
 				return err

@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 const (
@@ -992,10 +994,10 @@ func TestGuardLinkLocal(t *testing.T) {
 		}
 	}
 	// 接到客户端上：元数据地址在连接之前被否决（不依赖网络环境，不会真的发起连接）。
-	c := newTestClient(t, "http://169.254.169.254", func(cfg *Config) { cfg.DialGuard = GuardLinkLocal })
+	c := newTestClient(t, "http://169.254.169.254", func(cfg *Config) { cfg.Policy = netguard.Policy{BlockLinkLocal: true} })
 	start := time.Now()
 	_, err := c.Query(context.Background(), "up", time.Time{})
-	if e := asError(t, err); e.ErrorType != ErrTypeBlocked || !strings.Contains(e.Message, "169.254.169.254 is not allowed") {
+	if e := asError(t, err); e.ErrorType != ErrTypeBlocked || !strings.Contains(e.Message, "169.254.169.254 is a link-local or metadata address") {
 		t.Fatalf("err = %+v", e)
 	}
 	if time.Since(start) > 2*time.Second {

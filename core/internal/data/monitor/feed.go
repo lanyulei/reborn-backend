@@ -4,23 +4,11 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
-
-	"github.com/google/wire"
-)
-
-var (
-	_ biz.AlertFeedReader = (*alertFeedRepo)(nil)
-	_ biz.AlertLookup     = (*alertFeedRepo)(nil)
-)
-
-// FeedProviderSet 告警事件对外只读视图（故障管理域消费）的 data providers。
-var FeedProviderSet = wire.NewSet(
-	NewAlertFeedRepo,
-	wire.Bind(new(biz.AlertFeedReader), new(*alertFeedRepo)),
-	wire.Bind(new(biz.AlertLookup), new(*alertFeedRepo)),
 )
 
 // alertFeedRepo 按 seq tail 告警时间线（idx_monitor_alert_event_seq），连同告警当前状态一起返回。
@@ -34,12 +22,12 @@ func NewAlertFeedRepo(data *basedata.Data) *alertFeedRepo { return &alertFeedRep
 // feedTypes 消费方关心的事件类型：触发 / 恢复 / 解除屏蔽 / 解除抑制 / 关闭。
 var feedTypes = []string{mc.AlertEventFire, mc.AlertEventResolve, mc.AlertEventUnmute, mc.AlertEventUninhibit, mc.AlertEventClose}
 
-// ListAfter implements biz.AlertFeedReader.
+// ListAfter implements biz.AlertFeedRepo.
 func (r *alertFeedRepo) ListAfter(ctx context.Context, seq int64, limit int) ([]*biz.AlertFeedItem, error) {
 	return r.feed(ctx, "WHERE e.seq > $1 AND e.type = ANY($2::text[]) ORDER BY e.seq LIMIT $3", seq, feedTypes, limit)
 }
 
-// ListBetween implements biz.AlertFeedReader.
+// ListBetween implements biz.AlertFeedRepo.
 func (r *alertFeedRepo) ListBetween(ctx context.Context, afterSeq, untilSeq int64, limit int) ([]*biz.AlertFeedItem, error) {
 	if untilSeq <= afterSeq {
 		return []*biz.AlertFeedItem{}, nil
@@ -68,10 +56,10 @@ func (r *alertFeedRepo) feed(ctx context.Context, tail string, args ...any) ([]*
 			&al.TicketID, &al.WorkflowInstanceID, &al.AISummary); err != nil {
 			return nil, fmt.Errorf("scan monitor alert feed: %w", err)
 		}
-		if err := decodeJSON(labels, &al.Labels, "alert labels"); err != nil {
+		if err := dbx.DecodeJSON(labels, &al.Labels, "alert labels"); err != nil {
 			return nil, err
 		}
-		if err := decodeJSON(annotations, &al.Annotations, "alert annotations"); err != nil {
+		if err := dbx.DecodeJSON(annotations, &al.Annotations, "alert annotations"); err != nil {
 			return nil, err
 		}
 		it.Alert = &al
@@ -80,7 +68,7 @@ func (r *alertFeedRepo) feed(ctx context.Context, tail string, args ...any) ([]*
 	return out, rows.Err()
 }
 
-// ListByIDs implements biz.AlertLookup.
+// ListByIDs implements biz.AlertFeedRepo.
 func (r *alertFeedRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Alert, error) {
 	if len(ids) == 0 {
 		return []*biz.Alert{}, nil
@@ -101,13 +89,13 @@ func (r *alertFeedRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Ale
 	return out, rows.Err()
 }
 
-// CountFiring implements biz.AlertLookup：告警中且未被屏蔽 / 抑制（与故障关联器的「触发」口径一致）。
+// CountFiring implements biz.AlertFeedRepo：告警中且未被屏蔽 / 抑制（与故障关联器的「触发」口径一致）。
 func (r *alertFeedRepo) CountFiring(ctx context.Context, ids []string) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
 	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM monitor_alert WHERE id = ANY($1::uuid[]) AND status = 1 AND NOT muted AND NOT inhibited", ids).Scan(&n); err != nil {
+	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM monitor_alert WHERE id = ANY($1::uuid[]) AND status = "+sqlAlertFiring+" AND NOT muted AND NOT inhibited", ids).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count firing monitor alerts: %w", err)
 	}
 	return n, nil

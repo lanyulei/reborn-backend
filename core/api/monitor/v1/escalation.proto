@@ -17,16 +17,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorEscalationService {
   // ListEscalations 分页查询升级策略（只返回全局策略与当前用户数据范围内分组的策略）。
   rpc ListEscalations(ListEscalationsRequest) returns (ListEscalationsResponse) {
+    option (system.v1.perm) = "monitor.escalation.list_escalations";
     option (google.api.http) = {get: "/api/v1/monitor/escalation"};
     option (system.v1.title) = "查询升级策略";
   }
   // GetEscalation 查询升级策略详情。
   rpc GetEscalation(GetEscalationRequest) returns (GetEscalationResponse) {
+    option (system.v1.perm) = "monitor.escalation.get_escalation";
     option (google.api.http) = {get: "/api/v1/monitor/escalation/{id}"};
     option (system.v1.title) = "查询升级策略详情";
   }
   // CreateEscalation 新建升级策略；同一归属下名称重复返回 409 MONITOR_ESCALATION_NAME_EXISTS。
   rpc CreateEscalation(CreateEscalationRequest) returns (CreateEscalationResponse) {
+    option (system.v1.perm) = "monitor.escalation.create_escalation";
     option (google.api.http) = {
       post: "/api/v1/monitor/escalation"
       body: "*"
@@ -36,6 +39,7 @@ service MonitorEscalationService {
   // UpdateEscalation 编辑升级策略（整体替换）。version 不一致返回 409 MONITOR_VERSION_CONFLICT。
   // 归属分组不可更改。修改对已在告警中的事件立即生效：各级已发出的通知次数保留。
   rpc UpdateEscalation(UpdateEscalationRequest) returns (UpdateEscalationResponse) {
+    option (system.v1.perm) = "monitor.escalation.update_escalation";
     option (google.api.http) = {
       put: "/api/v1/monitor/escalation/{id}"
       body: "*"
@@ -44,12 +48,14 @@ service MonitorEscalationService {
   }
   // DeleteEscalation 删除升级策略；仍被规则引用时返回 409 MONITOR_ESCALATION_IN_USE。
   rpc DeleteEscalation(DeleteEscalationRequest) returns (DeleteEscalationResponse) {
+    option (system.v1.perm) = "monitor.escalation.delete_escalation";
     option (google.api.http) = {delete: "/api/v1/monitor/escalation/{id}"};
     option (system.v1.title) = "删除升级策略";
   }
   // EstimateEscalation 估算通知量（不保存）：按给出的策略内容，一条始终无人认领、始终不恢复的告警在
   // 24 小时内最多发出多少次通知。可同时给出规则自身的重复通知设置，一并计入。
   rpc EstimateEscalation(EstimateEscalationRequest) returns (EstimateEscalationResponse) {
+    option (system.v1.perm) = "monitor.escalation.estimate_escalation";
     option (google.api.http) = {
       post: "/api/v1/monitor/escalation:estimate"
       body: "*"
@@ -59,6 +65,7 @@ service MonitorEscalationService {
   // ListEscalationOptions 规则表单的升级策略候选项：某个规则分组内的规则可以引用的、已启用的策略
   // （全局策略 + 归属于该分组或其上级分组的策略）。
   rpc ListEscalationOptions(ListEscalationOptionsRequest) returns (ListEscalationOptionsResponse) {
+    option (system.v1.perm) = "monitor.escalation.list_escalation_options";
     option (google.api.http) = {get: "/api/v1/monitor/escalation-option"};
     option (system.v1.title) = "查询升级策略候选项";
   }
@@ -66,6 +73,7 @@ service MonitorEscalationService {
   // 只读、最小披露；随升级策略的新建 / 编辑权限开放，不要求值班管理的权限。用户、值班表、部门的候选项用
   // ListMonitorTargetOptions。
   rpc ListOncallGroupOptions(ListOncallGroupOptionsRequest) returns (ListOncallGroupOptionsResponse) {
+    option (system.v1.perm) = "monitor.escalation.list_oncall_group_options";
     option (google.api.http) = {get: "/api/v1/monitor/oncall-group-option"};
     option (system.v1.title) = "查询值班分组候选项";
   }

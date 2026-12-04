@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
 
@@ -42,7 +43,7 @@ func newRobotServer(t *testing.T, reply string, status int) (*httptest.Server, *
 func TestRobotSender_Dingtalk(t *testing.T) {
 	t.Parallel()
 	srv, cap := newRobotServer(t, `{"errcode":0,"errmsg":"ok"}`, 200)
-	s := NewRobotSender().WithEndpoint(biz.ChannelTypeDingtalk, srv.URL+"/robot/send")
+	s := NewRobotSender(netguard.Policy{}).WithEndpoint(biz.ChannelTypeDingtalk, srv.URL+"/robot/send")
 	ch := &biz.Channel{Type: biz.ChannelTypeDingtalk, Secret: "tok&en", Robot: &biz.RobotConfig{AtMobiles: []string{"13800000000"}}}
 	res, err := s.Send(context.Background(), ch, biz.RenderedMessage{Subject: "告警", Body: "主机失联", SendKey: "k1", Recipient: "$group:ops"})
 	if err != nil || res.ProviderMsgID != "k1" {
@@ -64,7 +65,7 @@ func TestRobotSender_WecomAndFeishu(t *testing.T) {
 	t.Parallel()
 	wecom, wc := newRobotServer(t, `{"errcode":0,"errmsg":"ok"}`, 200)
 	feishu, fc := newRobotServer(t, `{"code":0,"msg":"success"}`, 200)
-	s := NewRobotSender().WithEndpoint(biz.ChannelTypeWecom, wecom.URL+"/cgi-bin/webhook/send").
+	s := NewRobotSender(netguard.Policy{}).WithEndpoint(biz.ChannelTypeWecom, wecom.URL+"/cgi-bin/webhook/send").
 		WithEndpoint(biz.ChannelTypeFeishu, feishu.URL+"/open-apis/bot/v2/hook/")
 	msg := biz.RenderedMessage{Subject: "S", Body: "B", SendKey: "k"}
 	if _, err := s.Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeWecom, Secret: "wkey", Robot: &biz.RobotConfig{}}, msg); err != nil {
@@ -110,21 +111,21 @@ func TestRobotSender_Errors(t *testing.T) {
 	}
 	for _, c := range cases {
 		srv, _ := newRobotServer(t, c.reply, c.status)
-		s := NewRobotSender().WithEndpoint(c.typ, srv.URL+"/x")
+		s := NewRobotSender(netguard.Policy{}).WithEndpoint(c.typ, srv.URL+"/x")
 		res, err := s.Send(context.Background(), &biz.Channel{Type: c.typ, Secret: "s"}, biz.RenderedMessage{Subject: "S", Body: "B"})
 		if err == nil || res.Retryable != c.retryable {
 			t.Errorf("%s: retryable=%v err=%v, want retryable=%v", c.name, res.Retryable, err, c.retryable)
 		}
 	}
 	// 无 secret：不可重试；超长正文截断。
-	s := NewRobotSender()
+	s := NewRobotSender(netguard.Policy{})
 	if res, err := s.Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeDingtalk}, biz.RenderedMessage{}); err == nil || res.Retryable {
 		t.Fatalf("missing secret: %+v %v", res, err)
 	}
 	if got := truncateBytes(strings.Repeat("字", 5000), 2000); len(got) > 2000 || !strings.HasSuffix(got, "…") || !utf8.ValidString(got) {
 		t.Fatalf("truncateBytes = %d bytes valid=%v", len(got), utf8.ValidString(got))
 	}
-	if !NewMux(NewPluginSender(nil)).Supports(biz.ChannelTypeFeishu) {
+	if !NewMux(NewPluginSender(nil), netguard.Policy{}).Supports(biz.ChannelTypeFeishu) {
 		t.Fatal("mux must support robot types")
 	}
 }
@@ -135,7 +136,7 @@ func TestRobotSender_Signatures(t *testing.T) {
 	t.Parallel()
 	ding, dc := newRobotServer(t, `{"errcode":0,"errmsg":"ok"}`, 200)
 	feishu, fc := newRobotServer(t, `{"code":0,"msg":"success"}`, 200)
-	s := NewRobotSender().WithEndpoint(biz.ChannelTypeDingtalk, ding.URL+"/robot/send").
+	s := NewRobotSender(netguard.Policy{}).WithEndpoint(biz.ChannelTypeDingtalk, ding.URL+"/robot/send").
 		WithEndpoint(biz.ChannelTypeFeishu, feishu.URL+"/hook/")
 	msg := biz.RenderedMessage{Subject: "S", Body: "B", SendKey: "k"}
 
@@ -188,7 +189,7 @@ func TestRobotSender_ByteBudgets(t *testing.T) {
 	}
 	for _, c := range cases {
 		srv, captured := newRobotServer(t, `{"errcode":0,"code":0}`, 200)
-		s := NewRobotSender().WithEndpoint(c.typ, srv.URL+"/x")
+		s := NewRobotSender(netguard.Policy{}).WithEndpoint(c.typ, srv.URL+"/x")
 		ch := &biz.Channel{Type: c.typ, Secret: "s", Robot: &biz.RobotConfig{AtMobiles: c.mobiles}}
 		if _, err := s.Send(context.Background(), ch, biz.RenderedMessage{Subject: "S [x](http://e)", Body: long}); err != nil {
 			t.Fatalf("%s: %v", c.typ, err)
@@ -209,7 +210,7 @@ func TestRobotSender_ByteBudgets(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	t.Cleanup(srv.Close)
-	s := NewRobotSender().WithEndpoint(biz.ChannelTypeDingtalk, srv.URL+"/x")
+	s := NewRobotSender(netguard.Policy{}).WithEndpoint(biz.ChannelTypeDingtalk, srv.URL+"/x")
 	res, err := s.Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeDingtalk, Secret: "s"}, biz.RenderedMessage{Subject: "S", Body: "B"})
 	if err == nil || !res.Retryable || res.RetryAfter != 7*time.Second {
 		t.Fatalf("retry-after: %+v %v", res, err)
@@ -224,7 +225,7 @@ func TestRobotSender_Cards(t *testing.T) {
 	robot := &biz.RobotConfig{CardURL: "https://ops.example.com/a/1", CardButton: "处理"}
 
 	srv, dc := newRobotServer(t, `{"errcode":0}`, 200)
-	s := NewRobotSender().WithEndpoint(biz.ChannelTypeDingtalk, srv.URL+"/x")
+	s := NewRobotSender(netguard.Policy{}).WithEndpoint(biz.ChannelTypeDingtalk, srv.URL+"/x")
 	if _, err := s.Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeDingtalk, Secret: "t", Robot: robot}, msg); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +238,7 @@ func TestRobotSender_Cards(t *testing.T) {
 	}
 
 	srv, wc := newRobotServer(t, `{"errcode":0}`, 200)
-	s = NewRobotSender().WithEndpoint(biz.ChannelTypeWecom, srv.URL+"/x")
+	s = NewRobotSender(netguard.Policy{}).WithEndpoint(biz.ChannelTypeWecom, srv.URL+"/x")
 	if _, err := s.Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeWecom, Secret: "t", Robot: robot}, msg); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +252,7 @@ func TestRobotSender_Cards(t *testing.T) {
 	}
 
 	srv, fc := newRobotServer(t, `{"code":0}`, 200)
-	s = NewRobotSender().WithEndpoint(biz.ChannelTypeFeishu, srv.URL+"/x")
+	s = NewRobotSender(netguard.Policy{}).WithEndpoint(biz.ChannelTypeFeishu, srv.URL+"/x")
 	if _, err := s.Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeFeishu, Secret: "t", Robot: robot, SignSecret: "ss"}, msg); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +277,7 @@ func TestRobotSender_ErrorsCarryNoToken(t *testing.T) {
 	t.Parallel()
 	const secret = "s3cr3t-token-value"
 	for _, typ := range []string{biz.ChannelTypeDingtalk, biz.ChannelTypeWecom, biz.ChannelTypeFeishu} {
-		s := NewRobotSender().WithEndpoint(typ, "http://127.0.0.1:1/hook/")
+		s := NewRobotSender(netguard.Policy{}).WithEndpoint(typ, "http://127.0.0.1:1/hook/")
 		res, err := s.Send(context.Background(), &biz.Channel{Type: typ, Secret: secret, SignSecret: "sign"}, biz.RenderedMessage{Subject: "S", Body: "B"})
 		if err == nil || !res.Retryable {
 			t.Fatalf("%s: connection refused must be retryable, got %+v %v", typ, res, err)

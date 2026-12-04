@@ -23,9 +23,10 @@ const testKey = "0123456789abcdef0123456789abcdef"
 func fakeCore(t *testing.T, catalogHits *atomic.Int32) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
+	verifier := planeid.NewVerifier(planeid.KeyringOf([]byte(testKey)))
 	verify := func(w http.ResponseWriter, r *http.Request) bool {
 		var id planeid.Identity
-		if err := planeid.Verify(r.Header, []byte(testKey), time.Now(), &id); err != nil || id.Service != aicontract.ServiceAI || id.UserID != "" {
+		if err := verifier.Verify(r, &id); err != nil || id.Service != aicontract.ServiceAI || id.UserID != "" {
 			w.WriteHeader(http.StatusUnauthorized)
 			_ = json.NewEncoder(w).Encode(aicontract.ErrorBody{Code: 401, Reason: aicontract.ReasonIdentity, Message: "bad identity"})
 			return false

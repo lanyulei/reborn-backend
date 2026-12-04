@@ -49,14 +49,14 @@ func TestStormNotificationCountsAlertsAttachedInThisMutation(t *testing.T) {
 		"a2": {ID: "a2", Status: 1}, // 已归别的活跃故障
 	}}
 	writer := &mapWriter{byID: map[string]*Incident{target.ID: target}}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Admins: fakeAdmins{}, Events: &recordingEvents{}, Links: links, Alerts: alerts,
 		Dir: fakeDirectory{active: []string{"u1"}}, Notify: notify, Logger: testLogger(),
 		Incidents:  singleIncidents{item: target},
 		Candidates: &stubCandidates{c: &Candidate{ID: "c1"}},
 	}
 	settings := NewSettingsUsecase(fakeSettingRepo{})
-	uc := NewCorrelatorUsecase(d, NewIncidentUsecase(d, settings), settings)
+	uc := testCorrelatorUsecase(d, testIncidentUsecase(d, settings), settings)
 
 	err := uc.storm(context.Background(), &Rule{ID: "r1", Spec: RuleSpec{Name: "慢查询"}}, &AlertRef{ID: "a3"},
 		&Candidate{ID: "c1", AlertIDs: []string{"a1", "a2", "gone"}}, DefaultSettings())

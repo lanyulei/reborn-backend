@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -134,11 +133,8 @@ func (r *insightRepo) Brief(ctx context.Context, id string) (*biz.ClusterBrief, 
 	err := r.data.Pool.QueryRow(ctx,
 		"SELECT name, enabled, COALESCE(datasource_id::text, '') FROM k8s_cluster WHERE id = $1 AND delete_time IS NULL", id).
 		Scan(&c.Name, &c.Enabled, &c.DatasourceID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrClusterNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get k8s cluster brief: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrClusterNotFound, "get k8s cluster brief")
 	}
 	return c, nil
 }

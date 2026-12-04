@@ -2014,22 +2014,22 @@ const file_workflow_v1_config_proto_rawDesc = "" +
 	"\x05token\x18\x01 \x01(\tR\x05token\"/\n" +
 	"\x13DeleteClientRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x16\n" +
-	"\x14DeleteClientResponse2\xeb\x10\n" +
-	"\x15WorkflowConfigService\x12\x89\x01\n" +
-	"\vGetCalendar\x12\x1f.workflow.v1.GetCalendarRequest\x1a .workflow.v1.GetCalendarResponse\"7\xc2\xf3\x18\x12查询工作日历\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/workflow/calendar\x12\x95\x01\n" +
-	"\x0eUpdateCalendar\x12\".workflow.v1.UpdateCalendarRequest\x1a#.workflow.v1.UpdateCalendarResponse\":\xc2\xf3\x18\x12更新工作日历\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/workflow/calendar\x12\xa3\x01\n" +
-	"\x11ListMyDelegations\x12%.workflow.v1.ListMyDelegationsRequest\x1a&.workflow.v1.ListMyDelegationsResponse\"?\xc2\xf3\x18\x18查询我的代理设置\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/workflow/delegation\x12\x9d\x01\n" +
-	"\x10CreateDelegation\x12$.workflow.v1.CreateDelegationRequest\x1a%.workflow.v1.CreateDelegationResponse\"<\xc2\xf3\x18\x12新增代理设置\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/workflow/delegation\x12\x9f\x01\n" +
-	"\x10DeleteDelegation\x12$.workflow.v1.DeleteDelegationRequest\x1a%.workflow.v1.DeleteDelegationResponse\">\xc2\xf3\x18\x12删除代理设置\x82\xd3\xe4\x93\x02\"* /api/v1/workflow/delegation/{id}\x12\x8e\x01\n" +
-	"\fListWebhooks\x12 .workflow.v1.ListWebhooksRequest\x1a!.workflow.v1.ListWebhooksResponse\"9\xc2\xf3\x18\x15查询 Webhook 端点\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/workflow/webhook\x12\x94\x01\n" +
-	"\rCreateWebhook\x12!.workflow.v1.CreateWebhookRequest\x1a\".workflow.v1.CreateWebhookResponse\"<\xc2\xf3\x18\x15创建 Webhook 端点\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/workflow/webhook\x12\x99\x01\n" +
-	"\rUpdateWebhook\x12!.workflow.v1.UpdateWebhookRequest\x1a\".workflow.v1.UpdateWebhookResponse\"A\xc2\xf3\x18\x15更新 Webhook 端点\x82\xd3\xe4\x93\x02\":\x01*\x1a\x1d/api/v1/workflow/webhook/{id}\x12\x96\x01\n" +
-	"\rDeleteWebhook\x12!.workflow.v1.DeleteWebhookRequest\x1a\".workflow.v1.DeleteWebhookResponse\">\xc2\xf3\x18\x15删除 Webhook 端点\x82\xd3\xe4\x93\x02\x1f*\x1d/api/v1/workflow/webhook/{id}\x12\x87\x01\n" +
-	"\vListClients\x12\x1f.workflow.v1.ListClientsRequest\x1a .workflow.v1.ListClientsResponse\"5\xc2\xf3\x18\x12查询接入凭据\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/workflow/client\x12\x8d\x01\n" +
-	"\fCreateClient\x12 .workflow.v1.CreateClientRequest\x1a!.workflow.v1.CreateClientResponse\"8\xc2\xf3\x18\x12创建接入凭据\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/workflow/client\x12\x92\x01\n" +
-	"\fUpdateClient\x12 .workflow.v1.UpdateClientRequest\x1a!.workflow.v1.UpdateClientResponse\"=\xc2\xf3\x18\x12更新接入凭据\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/workflow/client/{id}\x12\xa7\x01\n" +
-	"\x11RotateClientToken\x12%.workflow.v1.RotateClientTokenRequest\x1a&.workflow.v1.RotateClientTokenResponse\"C\xc2\xf3\x18\x12重置接入令牌\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/workflow/client/{id}/token\x12\x8f\x01\n" +
-	"\fDeleteClient\x12 .workflow.v1.DeleteClientRequest\x1a!.workflow.v1.DeleteClientResponse\":\xc2\xf3\x18\x12删除接入凭据\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/workflow/client/{id}B<Z:github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1b\x06proto3"
+	"\x14DeleteClientResponse2\xe0\x14\n" +
+	"\x15WorkflowConfigService\x12\xa9\x01\n" +
+	"\vGetCalendar\x12\x1f.workflow.v1.GetCalendarRequest\x1a .workflow.v1.GetCalendarResponse\"W\xc2\xf3\x18\x12查询工作日历\xca\xf3\x18\x1cworkflow.config.get_calendar\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/workflow/calendar\x12\xb8\x01\n" +
+	"\x0eUpdateCalendar\x12\".workflow.v1.UpdateCalendarRequest\x1a#.workflow.v1.UpdateCalendarResponse\"]\xc2\xf3\x18\x12更新工作日历\xca\xf3\x18\x1fworkflow.config.update_calendar\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/workflow/calendar\x12\xca\x01\n" +
+	"\x11ListMyDelegations\x12%.workflow.v1.ListMyDelegationsRequest\x1a&.workflow.v1.ListMyDelegationsResponse\"f\xc2\xf3\x18\x18查询我的代理设置\xca\xf3\x18#workflow.config.list_my_delegations\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/workflow/delegation\x12\xc2\x01\n" +
+	"\x10CreateDelegation\x12$.workflow.v1.CreateDelegationRequest\x1a%.workflow.v1.CreateDelegationResponse\"a\xc2\xf3\x18\x12新增代理设置\xca\xf3\x18!workflow.config.create_delegation\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/workflow/delegation\x12\xc4\x01\n" +
+	"\x10DeleteDelegation\x12$.workflow.v1.DeleteDelegationRequest\x1a%.workflow.v1.DeleteDelegationResponse\"c\xc2\xf3\x18\x12删除代理设置\xca\xf3\x18!workflow.config.delete_delegation\x82\xd3\xe4\x93\x02\"* /api/v1/workflow/delegation/{id}\x12\xaf\x01\n" +
+	"\fListWebhooks\x12 .workflow.v1.ListWebhooksRequest\x1a!.workflow.v1.ListWebhooksResponse\"Z\xc2\xf3\x18\x15查询 Webhook 端点\xca\xf3\x18\x1dworkflow.config.list_webhooks\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/workflow/webhook\x12\xba\x01\n" +
+	"\rCreateWebhook\x12!.workflow.v1.CreateWebhookRequest\x1a\".workflow.v1.CreateWebhookResponse\"b\xc2\xf3\x18\x15创建 Webhook 端点\xca\xf3\x18\x1eworkflow.config.create_webhook\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/workflow/webhook\x12\xbf\x01\n" +
+	"\rUpdateWebhook\x12!.workflow.v1.UpdateWebhookRequest\x1a\".workflow.v1.UpdateWebhookResponse\"g\xc2\xf3\x18\x15更新 Webhook 端点\xca\xf3\x18\x1eworkflow.config.update_webhook\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\":\x01*\x1a\x1d/api/v1/workflow/webhook/{id}\x12\xb8\x01\n" +
+	"\rDeleteWebhook\x12!.workflow.v1.DeleteWebhookRequest\x1a\".workflow.v1.DeleteWebhookResponse\"`\xc2\xf3\x18\x15删除 Webhook 端点\xca\xf3\x18\x1eworkflow.config.delete_webhook\x82\xd3\xe4\x93\x02\x1f*\x1d/api/v1/workflow/webhook/{id}\x12\xa7\x01\n" +
+	"\vListClients\x12\x1f.workflow.v1.ListClientsRequest\x1a .workflow.v1.ListClientsResponse\"U\xc2\xf3\x18\x12查询接入凭据\xca\xf3\x18\x1cworkflow.config.list_clients\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/workflow/client\x12\xb2\x01\n" +
+	"\fCreateClient\x12 .workflow.v1.CreateClientRequest\x1a!.workflow.v1.CreateClientResponse\"]\xc2\xf3\x18\x12创建接入凭据\xca\xf3\x18\x1dworkflow.config.create_client\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/workflow/client\x12\xb3\x01\n" +
+	"\fUpdateClient\x12 .workflow.v1.UpdateClientRequest\x1a!.workflow.v1.UpdateClientResponse\"^\xc2\xf3\x18\x12更新接入凭据\xca\xf3\x18\x1dworkflow.config.update_client\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/workflow/client/{id}\x12\xd2\x01\n" +
+	"\x11RotateClientToken\x12%.workflow.v1.RotateClientTokenRequest\x1a&.workflow.v1.RotateClientTokenResponse\"n\xc2\xf3\x18\x12重置接入令牌\xca\xf3\x18#workflow.config.rotate_client_token\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/workflow/client/{id}/token\x12\xb0\x01\n" +
+	"\fDeleteClient\x12 .workflow.v1.DeleteClientRequest\x1a!.workflow.v1.DeleteClientResponse\"[\xc2\xf3\x18\x12删除接入凭据\xca\xf3\x18\x1dworkflow.config.delete_client\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/workflow/client/{id}B<Z:github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1b\x06proto3"
 
 var (
 	file_workflow_v1_config_proto_rawDescOnce sync.Once

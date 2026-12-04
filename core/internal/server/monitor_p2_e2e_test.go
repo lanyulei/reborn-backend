@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	topbiz "github.com/lanyulei/reborn/backend/core/internal/biz"
 	bizmonitor "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
@@ -82,12 +81,12 @@ func newMonitorCross() *monitorCross {
 	}
 }
 
-// Templates implements bizmonitor.TicketCatalog.
+// Templates implements bizmonitor.Tickets.
 func (c *monitorCross) Templates(context.Context) ([]bizmonitor.TicketTemplate, error) {
 	return []bizmonitor.TicketTemplate{{ID: e2eTemplateID, Name: "故障处理", CategoryName: "运维"}}, nil
 }
 
-// Template implements bizmonitor.TicketCatalog.
+// Template implements bizmonitor.Tickets.
 func (c *monitorCross) Template(_ context.Context, templateID, _ string) (*bizmonitor.TicketTemplate, error) {
 	if templateID != e2eTemplateID {
 		return nil, nil
@@ -95,7 +94,7 @@ func (c *monitorCross) Template(_ context.Context, templateID, _ string) (*bizmo
 	return &bizmonitor.TicketTemplate{ID: e2eTemplateID, Name: "故障处理", CategoryName: "运维"}, nil
 }
 
-// Create implements bizmonitor.TicketDesk（按提单人 + 幂等键去重）。
+// Create implements bizmonitor.Tickets（按提单人 + 幂等键去重）。
 func (c *monitorCross) Create(_ context.Context, p bizmonitor.TicketCreate) (*bizmonitor.TicketInfo, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -118,7 +117,7 @@ func (c *monitorCross) Create(_ context.Context, p bizmonitor.TicketCreate) (*bi
 	return &info, nil
 }
 
-// View implements bizmonitor.TicketDesk.
+// View implements bizmonitor.Tickets.
 func (c *monitorCross) View(_ context.Context, ticketID, userID string) (*bizmonitor.TicketInfo, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -131,7 +130,7 @@ func (c *monitorCross) View(_ context.Context, ticketID, userID string) (*bizmon
 	return nil, nil
 }
 
-// Comment implements bizmonitor.TicketDesk.
+// Comment implements bizmonitor.Tickets.
 func (c *monitorCross) Comment(_ context.Context, ticketID, _, content string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -171,7 +170,7 @@ func (c *monitorCross) Start(context.Context, bizmonitor.WorkflowStart) (string,
 	return "018f3e1a-0e13-7000-8000-000000000001", nil
 }
 
-// Card implements bizmonitor.CMDBViewer：只有登记为可查看的用户拿得到卡片。
+// Card implements bizmonitor.CMDB：只有登记为可查看的用户拿得到卡片。
 func (c *monitorCross) Card(_ context.Context, userID, ciID string) (*bizmonitor.CICard, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -186,7 +185,7 @@ func (c *monitorCross) Card(_ context.Context, userID, ciID string) (*bizmonitor
 	return &cp, true, nil
 }
 
-// Impact implements bizmonitor.CMDBViewer：调用方看不到的节点只留 ID、名称与层级。
+// Impact implements bizmonitor.CMDB：调用方看不到的节点只留 ID、名称与层级。
 func (c *monitorCross) Impact(_ context.Context, userID, ciID string, _, limit int) ([]bizmonitor.CIImpact, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -201,7 +200,7 @@ func (c *monitorCross) Impact(_ context.Context, userID, ciID string, _, limit i
 	return out, len(nodes) > limit, nil
 }
 
-// Models implements bizmonitor.CMDBCatalog.
+// Models implements bizmonitor.CMDB.
 func (c *monitorCross) Models(context.Context) ([]bizmonitor.CIModel, error) {
 	return []bizmonitor.CIModel{{Code: "host", Name: "主机"}}, nil
 }
@@ -261,29 +260,13 @@ func (c *monitorCross) RouteMatched(context.Context, string, int32, map[string]s
 	return c.routeMatched, nil
 }
 
-// ValidateWriteURL implements bizmonitor.WriteURLValidator：地址策略由 data 层的集成测试覆盖，这里恒通过。
+// ValidateWriteURL implements bizmonitor.QueryClient：地址策略由 data 层的集成测试覆盖，这里恒通过。
 func (c *monitorCross) ValidateWriteURL(string) error { return nil }
 
 func (c *monitorCross) set(mutate func(c *monitorCross)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	mutate(c)
-}
-
-// monitorWriteTargets 以数据源的内存仓储回答「数据源能否写回」（记录规则用）。
-type monitorWriteTargets struct {
-	sources bizmonitor.DatasourceReader
-}
-
-// WriteTargets implements bizmonitor.DatasourceWriteTargets.
-func (w monitorWriteTargets) WriteTargets(ctx context.Context, ids []string) (map[string]bizmonitor.DatasourceWriteTarget, error) {
-	out := make(map[string]bizmonitor.DatasourceWriteTarget, len(ids))
-	for _, id := range ids {
-		if d, err := w.sources.Get(ctx, id); err == nil {
-			out[id] = bizmonitor.DatasourceWriteTarget{Name: d.Name, Enabled: d.Enabled, HasWriteURL: d.RemoteWriteURL != ""}
-		}
-	}
-	return out, nil
 }
 
 // monitorP2Input 第一期装配里已有、第二、三期要共用的部件。
@@ -328,20 +311,15 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 	cis := h.sync.CIIndex()
 
 	sources := bizmonitor.NewDatasourceUsecase(bizmonitor.DatasourceDeps{
-		Reader:    ms.Datasources(),
-		Lookup:    ms.Datasources(),
-		Writer:    ms.Datasources(),
-		Cipher:    &testfake.MonitorCipher{Enabled: true},
-		Client:    in.query,
-		Dir:       users,
-		Perms:     in.perms,
-		WriteURLs: cross,
+		Repo:   ms.Datasources(),
+		Cipher: &testfake.MonitorCipher{Enabled: true},
+		Client: in.query,
+		Dir:    users,
+		Perms:  in.perms,
 	})
 	ruleUC := bizmonitor.NewRuleUsecase(bizmonitor.RuleDeps{
 		Scopes:      in.scopes,
-		Reader:      ms.Rules(),
-		Lookup:      ms.Rules(),
-		Writer:      ms.Rules(),
+		Rules:       ms.Rules(),
 		Versions:    ms.Versions(),
 		Evals:       ms.Evals(),
 		Datasources: ms.Datasources(),
@@ -352,26 +330,27 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 		Workflows:   cross,
 	})
 	dispatch, err := bizmonitor.NewDispatchUsecase(bizmonitor.DispatchDeps{
-		Txm:     txm,
-		Outbox:  ms.Outbox(),
-		Writer:  ms.Outbox(),
-		Alerts:  ms.Alerts(),
-		Rules:   ms.Rules(),
-		Subs:    ms.Subscriptions(),
-		Scopes:  in.scopes,
-		Dir:     users,
-		Leaders: org,
-		Duty:    org,
-		Events:  events,
-		Logger:  testLogger(),
-		Ext:     bizmonitor.NewDispatchExt(h.escalations, h.escalations, cis, cross, cross),
+		Txm:         txm,
+		Outbox:      ms.Outbox(),
+		Alerts:      ms.Alerts(),
+		Rules:       ms.Rules(),
+		Subs:        ms.Subscriptions(),
+		Scopes:      in.scopes,
+		Dir:         users,
+		Duty:        org,
+		Events:      events,
+		Logger:      testLogger(),
+		Escalations: h.escalations,
+		CIs:         cis,
+		Roster:      cross,
+		Groups:      cross,
 	})
 	if err != nil {
 		panic(err) // 未给配置，不会失败
 	}
 	simulate, err := bizmonitor.NewSimulateUsecase(bizmonitor.SimulateDeps{
-		Scopes: in.scopes, Rules: ruleUC, Sources: sources, Mutes: ms.Mutes(), Alerts: ms.Alerts(), Inhibits: h.inhibits, CIs: cis, Cfg: cis,
-		Calendar: h.sync.Calendar(), Escalations: h.escalations, Subs: ms.Subscriptions(), Dir: users, Leaders: org, Duty: org,
+		Scopes: in.scopes, Rules: ruleUC, Sources: sources, Mutes: ms.Mutes(), Alerts: ms.Alerts(), Inhibits: h.inhibits, CIs: cis,
+		Calendar: h.sync.Calendar(), Escalations: h.escalations, Subs: ms.Subscriptions(), Dir: users, Duty: org,
 		Roster: cross, Groups: cross, Schedules: org, Routes: cross, Events: events, Txm: txm,
 	}, testLogger(), nil)
 	if err != nil {
@@ -379,11 +358,10 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 	}
 	options := bizmonitor.NewRuleOptionUsecase(cross, cross, cross, h.envs, cross, nil)
 
-	decorator := bizmonitor.NewAlertDecorator(users, h.inhibits, cis, h.ops, h.ops)
+	decorator := bizmonitor.NewAlertDecorator(users, h.inhibits, cis, h.ops)
 	detail := bizmonitor.NewAlertDetailUsecase(bizmonitor.AlertDetailDeps{
 		Events:   h.ops,
-		Links:    h.ops,
-		Stats:    h.ops,
+		Ops:      h.ops,
 		Cis:      cis,
 		Cmdb:     cross,
 		Tickets:  cross,
@@ -394,7 +372,6 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 	alertUC := bizmonitor.NewAlertUsecase(bizmonitor.AlertDeps{
 		Scopes:    in.scopes,
 		Alerts:    ms.Alerts(),
-		Stats:     ms.Alerts(),
 		Logs:      ms.Logs(),
 		Rules:     ms.Rules(),
 		Mutes:     ms.Mutes(),
@@ -407,15 +384,12 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 		Alerts:  alertUC,
 		Detail:  detail,
 		Txm:     txm,
-		Refs:    h.ops,
-		Acks:    h.ops,
-		Cmds:    h.ops,
+		Ops:     h.ops,
 		Events:  h.ops,
-		Links:   h.ops,
 		Tickets: cross,
 		Cmdb:    cross,
 	})
-	shiftCounts := bizmonitor.NewShiftCountUsecase(in.perms, topbiz.NewMonitorOncallAccess(in.authz), users, cross, ms.ShiftCounter())
+	shiftCounts := bizmonitor.NewShiftCountUsecase(in.perms, users, cross, ms.Logs())
 
 	stats := ms.Stats()
 	return monitorP2Stack{
@@ -426,30 +400,24 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 		p2: monitorservice.P2Services{
 			Escalation: monitorservice.NewEscalationService(bizmonitor.NewEscalationUsecase(bizmonitor.EscalationDeps{
 				Scopes:    in.scopes,
-				Reader:    h.escalations,
-				Writer:    h.escalations,
-				Usage:     h.escalations,
+				Repo:      h.escalations,
 				Groups:    cross,
 				Dir:       users,
 				Schedules: org,
 			})),
 			Inhibit: monitorservice.NewInhibitService(bizmonitor.NewInhibitUsecase(bizmonitor.InhibitDeps{
-				Scopes:     in.scopes,
-				Reader:     h.inhibits,
-				Writer:     h.inhibits,
-				Stats:      h.inhibits,
-				Alerts:     ms.Alerts(),
-				Rules:      ms.Rules(),
-				RuleLookup: ms.Rules(),
-				Mutes:      ms.Mutes(),
-				Dir:        users,
-				Decorator:  decorator,
+				Scopes:    in.scopes,
+				Repo:      h.inhibits,
+				Alerts:    ms.Alerts(),
+				Rules:     ms.Rules(),
+				Mutes:     ms.Mutes(),
+				Dir:       users,
+				Decorator: decorator,
 			})),
-			RecordRule: monitorservice.NewRecordRuleService(bizmonitor.NewRecordRuleUsecase(
-				in.scopes, h.inhibits.RecordRules(), h.inhibits.RecordRules(), monitorWriteTargets{sources: ms.Datasources()}, users)),
-			AlertView: monitorservice.NewAlertViewService(bizmonitor.NewAlertViewUsecase(in.scopes, h.views, h.views, users)),
-			Stats:     monitorservice.NewStatsService(bizmonitor.NewStatsUsecase(in.scopes, stats, stats, ms.Rules(), cis)),
-			Engine:    monitorservice.NewEngineService(bizmonitor.NewEngineUsecase(in.scopes, h.engine, h.engine, cis)),
+			RecordRule: monitorservice.NewRecordRuleService(bizmonitor.NewRecordRuleUsecase(in.scopes, h.inhibits.RecordRules(), ms.Datasources(), users)),
+			AlertView:  monitorservice.NewAlertViewService(bizmonitor.NewAlertViewUsecase(in.scopes, h.views, users)),
+			Stats:      monitorservice.NewStatsService(bizmonitor.NewStatsUsecase(in.scopes, stats, ms.Rules(), cis)),
+			Engine:     monitorservice.NewEngineService(bizmonitor.NewEngineUsecase(in.scopes, h.engine, cis)),
 		},
 	}
 }

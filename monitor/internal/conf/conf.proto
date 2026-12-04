@@ -19,12 +19,17 @@ message Bootstrap {
   Notify notify = 4;
   // bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
   kitconf.Bus bus = 5;
+  // outbound 出站地址策略（数据源的查询 / 写入地址）：缺省拒绝私网、回环与链路本地地址；应与 core 的 outbound 段一致。
+  kitconf.Outbound outbound = 6;
 }
 
 // Server 是 HTTP 服务器配置。
 message Server {
   // http HTTP 配置。
   kitconf.HTTP http = 1;
+  // roles 启用的组件角色：planner / evaluator；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
+  // 全部服务统一用 server.roles。
+  repeated string roles = 2;
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入。
@@ -105,8 +110,7 @@ message Engine {
     // 未设置缺省 180d（15552000s）；显式设为 0s = 不删除。
     google.protobuf.Duration alert_retention = 4;
   }
-  // roles 启用的组件角色：planner / evaluator；环境变量 SERVER_ROLES（逗号分隔）优先；
-  // 两者皆空 = 全部角色。
+  // roles 已弃用（2026-12 起统一为 server.roles）：server.roles 为空时仍被读取，启动时打一条 WARN。
   repeated string roles = 1;
   // planner 规划器参数。
   Planner planner = 2;

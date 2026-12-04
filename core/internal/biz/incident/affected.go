@@ -24,12 +24,9 @@ func (uc *IncidentUsecase) checkAffected(ctx context.Context, userID string, add
 	if len(added) > maxAffectedCIs || slices.ContainsFunc(added, func(id string) bool { return !idgen.IsUUID(id) }) {
 		return errAffectedUnavailable()
 	}
-	allows, err := uc.d.CMDB.Viewer(ctx, userID)
-	if err != nil {
-		return err
-	}
+	// 以操作人的身份读取：范围外的资源不会被返回，与不存在同样拒绝。
 	for batch := range slices.Chunk(added, MaxCardsPerLookup) {
-		cards, err := uc.d.CMDB.Cards(ctx, batch)
+		cards, err := uc.x.CMDB.Cards(ctx, userID, batch)
 		if err != nil {
 			return err
 		}
@@ -37,7 +34,7 @@ func (uc *IncidentUsecase) checkAffected(ctx context.Context, userID string, add
 			return errAffectedUnavailable()
 		}
 		for _, c := range cards {
-			if !slices.Contains(batch, c.ID) || !allows(c.ModelCode, c.Env) {
+			if !slices.Contains(batch, c.ID) {
 				return errAffectedUnavailable()
 			}
 		}

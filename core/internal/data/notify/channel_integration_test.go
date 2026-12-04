@@ -16,8 +16,9 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/operator"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -49,11 +50,11 @@ func newIntegrationNotifyData(t *testing.T) *basedata.Data {
 // newTestSecretBox 返回固定主密钥的加密器（仅测试脚手架，非真实凭据）。
 func newTestSecretBox(t *testing.T) *SecretBox {
 	t.Helper()
-	box, err := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: "integration-test-master-key"}})
+	kb, err := secretbox.New("integration-test-master-key")
 	if err != nil {
-		t.Fatalf("NewSecretBox() error = %v", err)
+		t.Fatalf("secretbox.New() error = %v", err)
 	}
-	return box
+	return NewSecretBox(kb)
 }
 
 // newChannelDO 返回带固定 ID 与审计时间的渠道 DO。
@@ -99,19 +100,18 @@ func TestIntegration_SecretBox(t *testing.T) {
 	t.Parallel()
 
 	// 未配置主密钥：构造成功（不阻断启动），Seal 快速失败。
-	bare, err := NewSecretBox(&conf.Notify{})
-	if err != nil {
-		t.Fatalf("NewSecretBox(no key) error = %v", err)
-	}
+	bare := NewSecretBox(&secretbox.Box{})
 	if _, err := bare.Seal("x"); !errors.Is(err, biz.ErrChannelSecretUnavailable) {
 		t.Fatalf("Seal(no key) error = %v, want ErrChannelSecretUnavailable", err)
 	}
 
-	// 正常加密：随机 nonce 两次密文不同；布局 = nonce(12) + 明文 + GCM tag(16)。
-	box, err := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: "k1"}})
+	// 正常加密：随机 nonce 两次密文不同；布局 = 头(7: 'S''B' 02 kid) + nonce(12) + 明文 + GCM tag(16)。
+	const header = 7
+	k1, err := secretbox.New("k1")
 	if err != nil {
-		t.Fatalf("NewSecretBox() error = %v", err)
+		t.Fatalf("secretbox.New() error = %v", err)
 	}
+	box := NewSecretBox(k1)
 	plaintext := "smtp-password"
 	ct1, err := box.Seal(plaintext)
 	if err != nil {
@@ -125,10 +125,10 @@ func TestIntegration_SecretBox(t *testing.T) {
 	key := sha256.Sum256([]byte("k1"))
 	block, _ := aes.NewCipher(key[:])
 	aead, _ := cipher.NewGCM(block)
-	if len(ct1) != aead.NonceSize()+len(plaintext)+16 {
-		t.Fatalf("Seal() length = %d, want nonce+plaintext+tag", len(ct1))
+	if len(ct1) != header+aead.NonceSize()+len(plaintext)+16 || string(ct1[:3]) != "SB\x02" || string(ct1[3:header]) != string(key[:4]) {
+		t.Fatalf("Seal() = %x, want v2 header+nonce+plaintext+tag", ct1)
 	}
-	nonce, body := ct1[:aead.NonceSize()], ct1[aead.NonceSize():]
+	nonce, body := ct1[header:header+aead.NonceSize()], ct1[header+aead.NonceSize():]
 	got, err := aead.Open(nil, nonce, body, nil)
 	if err != nil {
 		t.Fatalf("AES-GCM open: %v", err)
@@ -138,15 +138,13 @@ func TestIntegration_SecretBox(t *testing.T) {
 	}
 
 	// 同主密钥的另一实例（跨进程场景）密文亦可被同一派生密钥解开。
-	peer, err := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: "k1"}})
-	if err != nil {
-		t.Fatalf("NewSecretBox(peer) error = %v", err)
-	}
+	peerBox, _ := secretbox.New("k1")
+	peer := NewSecretBox(peerBox)
 	ct3, err := peer.Seal(plaintext)
 	if err != nil {
 		t.Fatalf("peer.Seal() error = %v", err)
 	}
-	if got, err := aead.Open(nil, ct3[:aead.NonceSize()], ct3[aead.NonceSize():], nil); err != nil || string(got) != plaintext {
+	if got, err := aead.Open(nil, ct3[header:header+aead.NonceSize()], ct3[header+aead.NonceSize():], nil); err != nil || string(got) != plaintext {
 		t.Fatalf("peer ciphertext open = %q, %v", got, err)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
 	"github.com/jackc/pgx/v5"

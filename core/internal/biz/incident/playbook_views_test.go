@@ -152,11 +152,11 @@ func newPlaybookViewUsecase() (*PlaybookUsecase, *viewProposals, *viewBusinesses
 	proposals := &viewProposals{execs: map[string]int{"p1": 4, "p2": 1}}
 	businesses := &viewBusinesses{byID: map[string]*Business{"b1": {ID: "b1", Name: "支付"}, "b2": {ID: "b2", Name: "订单"}}}
 	jobs, flows := &viewJobs{}, &viewFlows{}
-	d := &Deps{
+	d := &testDeps{
 		Dir:       fakeDirectory{names: map[string]string{"agent-1": "机器人一号", "agent-2": "机器人二号", "u1": "张三"}},
 		Proposals: proposals, Businesses: businesses, Jobs: jobs, Flows: flows, Logger: testLogger(),
 	}
-	return &PlaybookUsecase{d: d}, proposals, businesses, jobs, flows
+	return &PlaybookUsecase{d: d.core(), x: d.integ()}, proposals, businesses, jobs, flows
 }
 
 // 预案列表：执行次数与业务名称各一条批量语句、同一个作业模板 / 流程定义只解析一次，结果与逐个查询相同。

@@ -1612,19 +1612,19 @@ const file_incident_v1_postmortem_proto_rawDesc = "" +
 	"templateId\x12%\n" +
 	"\bpriority\x18\x04 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x04(\x00R\bpriority\"A\n" +
 	"\x12ActionItemResponse\x12+\n" +
-	"\x04item\x18\x01 \x01(\v2\x17.incident.v1.ActionItemR\x04item2\xef\x0e\n" +
-	"\x19IncidentPostmortemService\x12\x93\x01\n" +
-	"\rGetPostmortem\x12!.incident.v1.GetPostmortemRequest\x1a\x1f.incident.v1.PostmortemResponse\">\xc2\xf3\x18\x12查询故障复盘\x82\xd3\xe4\x93\x02\"\x12 /api/v1/incident/{id}/postmortem\x12\x98\x01\n" +
-	"\x0eSavePostmortem\x12\".incident.v1.SavePostmortemRequest\x1a\x1f.incident.v1.PostmortemResponse\"A\xc2\xf3\x18\x12保存故障复盘\x82\xd3\xe4\x93\x02%:\x01*\x1a /api/v1/incident/{id}/postmortem\x12\xa9\x01\n" +
-	"\x12CompletePostmortem\x12&.incident.v1.CompletePostmortemRequest\x1a\x1f.incident.v1.PostmortemResponse\"J\xc2\xf3\x18\x12完成故障复盘\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/incident/{id}/postmortem:complete\x12\xa3\x01\n" +
-	"\x10RevisePostmortem\x12$.incident.v1.RevisePostmortemRequest\x1a\x1f.incident.v1.PostmortemResponse\"H\xc2\xf3\x18\x12修订故障复盘\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident/{id}/postmortem:revise\x12\xbf\x01\n" +
-	"\x16ListPostmortemVersions\x12*.incident.v1.ListPostmortemVersionsRequest\x1a+.incident.v1.ListPostmortemVersionsResponse\"L\xc2\xf3\x18\x18查询故障复盘版本\x82\xd3\xe4\x93\x02*\x12(/api/v1/incident/{id}/postmortem/version\x12\xac\x01\n" +
-	"\x0fDraftPostmortem\x12#.incident.v1.DraftPostmortemRequest\x1a\".incident.v1.PostmortemDocResponse\"P\xc2\xf3\x18\x1bAI 生成故障复盘初稿\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/incident/{id}/postmortem:draft\x12\xb1\x01\n" +
-	"\x10GenerateTimeline\x12$.incident.v1.GenerateTimelineRequest\x1a%.incident.v1.GenerateTimelineResponse\"P\xc2\xf3\x18\x1b生成故障复盘时间线\x82\xd3\xe4\x93\x02+\x12)/api/v1/incident/{id}/postmortem:timeline\x12\x9b\x01\n" +
-	"\x0fListActionItems\x12#.incident.v1.ListActionItemsRequest\x1a$.incident.v1.ListActionItemsResponse\"=\xc2\xf3\x18\x15查询故障改进项\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident-action-item\x12\x9c\x01\n" +
-	"\x0eSaveActionItem\x12\".incident.v1.SaveActionItemRequest\x1a\x1f.incident.v1.ActionItemResponse\"E\xc2\xf3\x18\x15保存故障改进项\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/incident/{id}/action-item\x12\xac\x01\n" +
-	"\x10DeleteActionItem\x12$.incident.v1.DeleteActionItemRequest\x1a$.incident.v1.EmptyPostmortemResponse\"L\xc2\xf3\x18\x15删除故障改进项\x82\xd3\xe4\x93\x02-*+/api/v1/incident/{id}/action-item/{item_id}\x12\xbd\x01\n" +
-	"\x16CreateActionItemTicket\x12*.incident.v1.CreateActionItemTicketRequest\x1a\x1f.incident.v1.ActionItemResponse\"V\xc2\xf3\x18\x15故障改进项建单\x82\xd3\xe4\x93\x027:\x01*\"2/api/v1/incident/{id}/action-item/{item_id}:ticketB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
+	"\x04item\x18\x01 \x01(\v2\x17.incident.v1.ActionItemR\x04item2\xbe\x12\n" +
+	"\x19IncidentPostmortemService\x12\xb9\x01\n" +
+	"\rGetPostmortem\x12!.incident.v1.GetPostmortemRequest\x1a\x1f.incident.v1.PostmortemResponse\"d\xc2\xf3\x18\x12查询故障复盘\xca\xf3\x18\"incident.postmortem.get_postmortem\x82\xd3\xe4\x93\x02\"\x12 /api/v1/incident/{id}/postmortem\x12\xbf\x01\n" +
+	"\x0eSavePostmortem\x12\".incident.v1.SavePostmortemRequest\x1a\x1f.incident.v1.PostmortemResponse\"h\xc2\xf3\x18\x12保存故障复盘\xca\xf3\x18#incident.postmortem.save_postmortem\x82\xd3\xe4\x93\x02%:\x01*\x1a /api/v1/incident/{id}/postmortem\x12\xd4\x01\n" +
+	"\x12CompletePostmortem\x12&.incident.v1.CompletePostmortemRequest\x1a\x1f.incident.v1.PostmortemResponse\"u\xc2\xf3\x18\x12完成故障复盘\xca\xf3\x18'incident.postmortem.complete_postmortem\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/incident/{id}/postmortem:complete\x12\xcc\x01\n" +
+	"\x10RevisePostmortem\x12$.incident.v1.RevisePostmortemRequest\x1a\x1f.incident.v1.PostmortemResponse\"q\xc2\xf3\x18\x12修订故障复盘\xca\xf3\x18%incident.postmortem.revise_postmortem\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident/{id}/postmortem:revise\x12\xef\x01\n" +
+	"\x16ListPostmortemVersions\x12*.incident.v1.ListPostmortemVersionsRequest\x1a+.incident.v1.ListPostmortemVersionsResponse\"|\xc2\xf3\x18\x18查询故障复盘版本\xca\xf3\x18,incident.postmortem.list_postmortem_versions\x82\xd3\xe4\x93\x02*\x12(/api/v1/incident/{id}/postmortem/version\x12\xd4\x01\n" +
+	"\x0fDraftPostmortem\x12#.incident.v1.DraftPostmortemRequest\x1a\".incident.v1.PostmortemDocResponse\"x\xc2\xf3\x18\x1bAI 生成故障复盘初稿\xca\xf3\x18$incident.postmortem.draft_postmortem\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/incident/{id}/postmortem:draft\x12\xda\x01\n" +
+	"\x10GenerateTimeline\x12$.incident.v1.GenerateTimelineRequest\x1a%.incident.v1.GenerateTimelineResponse\"y\xc2\xf3\x18\x1b生成故障复盘时间线\xca\xf3\x18%incident.postmortem.generate_timeline\x82\xd3\xe4\x93\x02+\x12)/api/v1/incident/{id}/postmortem:timeline\x12\xc4\x01\n" +
+	"\x0fListActionItems\x12#.incident.v1.ListActionItemsRequest\x1a$.incident.v1.ListActionItemsResponse\"f\xc2\xf3\x18\x15查询故障改进项\xca\xf3\x18%incident.postmortem.list_action_items\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident-action-item\x12\xc4\x01\n" +
+	"\x0eSaveActionItem\x12\".incident.v1.SaveActionItemRequest\x1a\x1f.incident.v1.ActionItemResponse\"m\xc2\xf3\x18\x15保存故障改进项\xca\xf3\x18$incident.postmortem.save_action_item\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/incident/{id}/action-item\x12\xd6\x01\n" +
+	"\x10DeleteActionItem\x12$.incident.v1.DeleteActionItemRequest\x1a$.incident.v1.EmptyPostmortemResponse\"v\xc2\xf3\x18\x15删除故障改进项\xca\xf3\x18&incident.postmortem.delete_action_item\x82\xd3\xe4\x93\x02-*+/api/v1/incident/{id}/action-item/{item_id}\x12\xef\x01\n" +
+	"\x16CreateActionItemTicket\x12*.incident.v1.CreateActionItemTicketRequest\x1a\x1f.incident.v1.ActionItemResponse\"\x87\x01\xc2\xf3\x18\x15故障改进项建单\xca\xf3\x18-incident.postmortem.create_action_item_ticket\x82\xd3\xe4\x93\x027:\x01*\"2/api/v1/incident/{id}/action-item/{item_id}:ticketB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
 
 var (
 	file_incident_v1_postmortem_proto_rawDescOnce sync.Once

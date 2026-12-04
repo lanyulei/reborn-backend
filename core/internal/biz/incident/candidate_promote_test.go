@@ -11,13 +11,13 @@ func newPromoteHarness(candidate *Candidate, alerts map[string]*AlertRef, owner 
 	writer := &mapWriter{byID: map[string]*Incident{}}
 	links := &stubLinks{owner: owner}
 	candidates := &stubCandidates{c: candidate}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Admins: fakeAdmins{}, Events: &recordingEvents{}, Links: links,
 		Dir: fakeDirectory{}, Candidates: candidates,
 		Rules:  stubRules{rule: &Rule{ID: "r1", Spec: RuleSpec{Name: "数据库慢查询", Incident: RuleIncident{Severity: SeverityS3}}}},
 		Alerts: &stubAlerts{byID: alerts}, Notify: &fakeNotify{}, Webhooks: fakeWebhookRepo{}, Logger: testLogger(),
 	}
-	return NewIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{})), writer, links, candidates
+	return testIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{})), writer, links, candidates
 }
 
 // 候选里有告警已被别的活跃故障关联：转正时先滤掉。此前 open 以 ErrAlertLinked 整体失败，这个候选永远

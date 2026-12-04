@@ -17,11 +17,11 @@ import (
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/deps"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // maxSafeInt float64 能精确表示的最大整数（2^53）。
@@ -113,10 +113,6 @@ type Usecase struct {
 	// statsMu 保护 statsCache（统计结果的短时缓存，见 Stats）。
 	statsMu    sync.Mutex
 	statsCache map[statsKey]statsEntry
-
-	// slaMu 保护 slaParked（SLA 通知处理失败、暂缓重试的工单 → 可再试的时刻，见 NotifySLA）。
-	slaMu     sync.Mutex
-	slaParked map[string]time.Time
 }
 
 // Extensions 工单增强能力（SLA、字段权限、关联资源、评价与统计）的依赖：合成一组，
@@ -239,6 +235,29 @@ func empty(v any) bool {
 		return len(val) == 0
 	}
 	return false
+}
+
+// CreateWithText 替别的系统提单：text 按字段码填进模板里对应的文本字段，description 填进模板里第一个按约定承载
+// 说明的文本字段（没有就不填；FillTextFields / DescriptionField 的规则），再与 Create 相同地提单。模板不存在返回
+// ErrTemplateNotFound。
+func (uc *Usecase) CreateWithText(ctx context.Context, p CreateParams, text map[string]string, description string) (*Ticket, error) {
+	tpl, err := uc.catalog.GetTemplate(ctx, p.TemplateID)
+	if err != nil {
+		return nil, err
+	}
+	if description != "" {
+		if code := DescriptionField(tpl.Form); code != "" {
+			text = maps.Clone(text)
+			if text == nil {
+				text = map[string]string{}
+			}
+			text[code] = description
+		}
+	}
+	data := FillTextFields(tpl.Form, text)
+	maps.Copy(data, p.Data)
+	p.Data = data
+	return uc.Create(ctx, p)
 }
 
 // Create 提交工单：一个事务内完成「校验表单 → 取编号 → 落工单 → 绑定附件 → 发起流程」，
@@ -558,13 +577,17 @@ func (uc *Usecase) AddComment(ctx context.Context, id, userID, content, parentID
 // StatusSyncer 流程事件监听器：实例结束时把终态同步到工单（在引擎的同一事务内）。
 // 独立于 Usecase：流程引擎依赖监听器、工单用例依赖流程引擎，拆开才不成环。
 type StatusSyncer struct {
-	store TicketStore
-	ops   TicketOps
+	store  TicketStore
+	ops    TicketOps
+	reader TicketReader
+	// handlers 已登记的自动动作：按工单动作快照的类型查它是否「审批即授权」（ActionHandler.Strict）。
+	// nil / 未登记的类型按严格处理。
+	handlers ActionHandlers
 }
 
 // NewStatusSyncer new a StatusSyncer.
-func NewStatusSyncer(store TicketStore, ops TicketOps) *StatusSyncer {
-	return &StatusSyncer{store: store, ops: ops}
+func NewStatusSyncer(store TicketStore, ops TicketOps, reader TicketReader, handlers ActionHandlers) *StatusSyncer {
+	return &StatusSyncer{store: store, ops: ops, reader: reader, handlers: handlers}
 }
 
 // OnInstanceProgress implements bizworkflow.ProgressListener：处理人第一次有实质动作即「已响应」。
@@ -653,9 +676,34 @@ func (s *StatusSyncer) OnInstanceFinished(ctx context.Context, tx txrun.Tx, in *
 	if in.Status != StatusCompleted || in.ParentInstanceID != "" {
 		return nil
 	}
+	// 动作快照随工单（事务内的只读查询复用事务连接）。
+	t, err := s.reader.Get(txrun.NewContext(ctx, tx), in.BusinessID)
+	if errors.Is(err, ErrTicketNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	kind := t.CompleteAction.Kind
+	if kind == "" {
+		return nil
+	}
+	// 「通过」不等于有人审批过：审批环节因处理人为空被跳过时流程照样以通过结束。放行与否只看引擎给出的
+	// 结论（规则在 workflow 域）：给人加权限这类动作要求有发起人以外的人点过同意（严格），其余要求有人
+	// 审批过或流程里本来就没有环节被跳过。不放行的动作不登记，在工单上留一条说明。
+	strict := true
+	if h := s.handlers[kind]; h != nil {
+		strict = h.Strict()
+	}
+	if !bizworkflow.OutcomeOf(in).Granted(strict) {
+		return s.ops.NoteTx(ctx, tx, t.ID, t.Creator, "【系统】"+msgActionNotGranted)
+	}
 	actionID, err := idgen.NewID()
 	if err != nil {
 		return err
 	}
 	return s.ops.EnqueueActionTx(ctx, tx, in.BusinessID, actionID)
 }
+
+// msgActionNotGranted 流程以「通过」结束、却没有任何人（发起人以外）实际审批过时，自动动作不执行的说明。
+const msgActionNotGranted = "审批流程未产生有效审批：审批环节因处理人为空被自动跳过，或流程里没有审批环节，没有任何人（发起人以外）实际审批过。审批通过后的自动操作未执行，请手动处理。"

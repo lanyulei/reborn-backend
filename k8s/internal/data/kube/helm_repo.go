@@ -10,20 +10,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/k8s/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"github.com/Masterminds/semver/v3"
 	"helm.sh/helm/v3/pkg/chart"
@@ -59,6 +57,8 @@ type repoAccess struct {
 	password string
 	caCert   string
 	insecure bool
+	// policy 仓库地址的出站策略（Manager.opts.Outbound；零值 = 只拒绝任何策略下都不允许的地址，测试用）。
+	policy netguard.Policy
 }
 
 const (
@@ -71,31 +71,6 @@ const (
 // errHelmRepo 仓库访问失败（地址不通、认证失败、内容不合法）：502，原文给用户。
 func errHelmRepo(format string, args ...any) *biz.Error {
 	return biz.NewError(http.StatusBadGateway, k8scontract.ReasonUpstream, "helm repository: "+format, args...)
-}
-
-// helmLoopbackEnv 置为 1 时允许 Helm 仓库指向回环地址（仅本地开发与端到端测试）。
-const helmLoopbackEnv = "K8S_HELM_ALLOW_LOOPBACK"
-
-var helmAllowLoopback = os.Getenv(helmLoopbackEnv) == "1"
-
-// guardDial 拨号前拒绝回环地址、链路本地地址（含云元数据 169.254.169.254）与未指定地址。不拦私网：
-// 仓库由持有仓库管理权限的人登记，天然指向内网（与监控数据源同一立场）。回环地址指向数据面自己所在的
-// 主机（指标、pprof、旁路进程），仓库地址、索引里的下载地址与重定向都不该到达那里。对解析后的真实地址
-// 判定，免疫 DNS 重绑定；重定向目标同样经过这里。
-func guardDial(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	return guardIP(net.ParseIP(host), helmAllowLoopback)
-}
-
-func guardIP(ip net.IP, allowLoopback bool) error {
-	if ip == nil || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() ||
-		(ip.IsLoopback() && !allowLoopback) {
-		return fmt.Errorf("address %s is not allowed for a helm repository", ip)
-	}
-	return nil
 }
 
 // checkRepoRedirect 重定向策略：至多 5 次；不允许从 https 降级到 http；主机一变就去掉认证头
@@ -114,7 +89,8 @@ func checkRepoRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// repoHTTPClient 访问仓库的 HTTP 客户端：不走环境变量代理，限制重定向次数，TLS 按仓库配置。
+// repoHTTPClient 访问仓库的 HTTP 客户端：不走环境变量代理，限制重定向次数，TLS 按仓库配置；拨号按出站策略
+// （kit/netguard）对解析后的真实地址判定，免疫 DNS 重绑定，重定向目标与索引里的下载地址同样经过它。
 func repoHTTPClient(a repoAccess) (*http.Client, error) {
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: a.insecure} //nolint:gosec // 由仓库管理员显式开启
 	if strings.TrimSpace(a.caCert) != "" {
@@ -124,13 +100,12 @@ func repoHTTPClient(a repoAccess) (*http.Client, error) {
 		}
 		tlsCfg.RootCAs = pool
 	}
-	d := &net.Dialer{Timeout: 10 * time.Second, Control: guardDial}
 	return &http.Client{
 		Timeout: helmFetchTimeout,
-		Transport: &http.Transport{
-			DialContext: d.DialContext, TLSClientConfig: tlsCfg, TLSHandshakeTimeout: 10 * time.Second,
+		Transport: netguard.NewDialer(a.policy, 10*time.Second).Transport(&http.Transport{
+			TLSClientConfig: tlsCfg, TLSHandshakeTimeout: 10 * time.Second,
 			ResponseHeaderTimeout: 30 * time.Second, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second, ForceAttemptHTTP2: true,
-		},
+		}),
 		CheckRedirect: checkRepoRedirect,
 	}, nil
 }
@@ -314,7 +289,7 @@ func (m *Manager) repo(ctx context.Context, id string, requireEnabled bool) (*He
 	if requireEnabled && !r.Enabled {
 		return nil, repoAccess{}, biz.ErrInvalid("helm repository %s is disabled", r.Name)
 	}
-	a := repoAccess{typ: r.Type, username: r.Username, caCert: r.CACert, insecure: r.Insecure}
+	a := repoAccess{typ: r.Type, username: r.Username, caCert: r.CACert, insecure: r.Insecure, policy: m.opts.Outbound}
 	if len(r.Secret) > 0 {
 		plain, oerr := m.opener.Open(r.Secret)
 		if oerr != nil {
@@ -668,7 +643,7 @@ func (m *Manager) testRepo(ctx context.Context, req k8scontract.HelmRepoTestRequ
 		out.Error, out.DurationMS = biz.AuditErrorText(err), time.Since(start).Milliseconds()
 		return out
 	}
-	a := repoAccess{typ: req.Type, username: req.Username, password: req.Secret, caCert: req.CACert, insecure: req.InsecureSkipVerify}
+	a := repoAccess{typ: req.Type, username: req.Username, password: req.Secret, caCert: req.CACert, insecure: req.InsecureSkipVerify, policy: m.opts.Outbound}
 	if req.Secret == "" && req.RepoID != "" { // 沿用已保存的凭据：仅当地址主机未变（防止把凭据引到别的主机）
 		saved, sa, err := m.repo(ctx, req.RepoID, false)
 		if err != nil {

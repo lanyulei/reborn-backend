@@ -15,6 +15,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1"
 service WorkflowDefinitionService {
   // CreateDefinition 创建流程定义（草稿为只含开始 / 结束节点的骨架）。
   rpc CreateDefinition(CreateDefinitionRequest) returns (CreateDefinitionResponse) {
+    option (system.v1.perm) = "workflow.definition.create_definition";
     option (google.api.http) = {
       post: "/api/v1/workflow/definition"
       body: "*"
@@ -23,6 +24,7 @@ service WorkflowDefinitionService {
   }
   // UpdateDefinition 更新流程的名称 / 分类 / 说明 / 启停（不涉及流程图）。
   rpc UpdateDefinition(UpdateDefinitionRequest) returns (UpdateDefinitionResponse) {
+    option (system.v1.perm) = "workflow.definition.update_definition";
     option (google.api.http) = {
       put: "/api/v1/workflow/definition/{id}"
       body: "*"
@@ -32,6 +34,7 @@ service WorkflowDefinitionService {
   // SaveDefinitionDraft 保存草稿流程图（可以是未完成状态）；revision 做乐观锁，
   // 响应带回当前的校验问题清单。
   rpc SaveDefinitionDraft(SaveDefinitionDraftRequest) returns (SaveDefinitionDraftResponse) {
+    option (system.v1.perm) = "workflow.definition.save_definition_draft";
     option (google.api.http) = {
       put: "/api/v1/workflow/definition/{id}/draft"
       body: "*"
@@ -40,6 +43,7 @@ service WorkflowDefinitionService {
   }
   // PublishDefinition 发布当前草稿为新版本；草稿未通过校验返回 WORKFLOW_DEFINITION_INVALID。
   rpc PublishDefinition(PublishDefinitionRequest) returns (PublishDefinitionResponse) {
+    option (system.v1.perm) = "workflow.definition.publish_definition";
     option (google.api.http) = {
       post: "/api/v1/workflow/definition/{id}/publish"
       body: "*"
@@ -48,6 +52,7 @@ service WorkflowDefinitionService {
   }
   // DeleteDefinition 删除流程定义（软删）；仍有进行中的实例时拒绝。
   rpc DeleteDefinition(DeleteDefinitionRequest) returns (DeleteDefinitionResponse) {
+    option (system.v1.perm) = "workflow.definition.delete_definition";
     option (google.api.http) = {
       delete: "/api/v1/workflow/definition/{id}"
     };
@@ -55,6 +60,7 @@ service WorkflowDefinitionService {
   }
   // GetDefinition 查询流程定义详情（含草稿流程图与校验问题）。
   rpc GetDefinition(GetDefinitionRequest) returns (GetDefinitionResponse) {
+    option (system.v1.perm) = "workflow.definition.get_definition";
     option (google.api.http) = {
       get: "/api/v1/workflow/definition/{id}"
     };
@@ -62,6 +68,7 @@ service WorkflowDefinitionService {
   }
   // ListDefinitions 分页查询流程定义，page_size 上限 100。
   rpc ListDefinitions(ListDefinitionsRequest) returns (ListDefinitionsResponse) {
+    option (system.v1.perm) = "workflow.definition.list_definitions";
     option (google.api.http) = {
       get: "/api/v1/workflow/definition"
     };
@@ -69,6 +76,7 @@ service WorkflowDefinitionService {
   }
   // ListDefinitionVersions 查询流程的全部已发布版本（不含流程图，版本号倒序）。
   rpc ListDefinitionVersions(ListDefinitionVersionsRequest) returns (ListDefinitionVersionsResponse) {
+    option (system.v1.perm) = "workflow.definition.list_definition_versions";
     option (google.api.http) = {
       get: "/api/v1/workflow/definition/{id}/version"
     };
@@ -78,6 +86,8 @@ service WorkflowDefinitionService {
   // SimulateDefinition 模拟运行一份流程图（设计器当前的内容，不必已保存）：不落库、不发通知、
   // 不调用外部系统，返回将会依次经过的节点与各节点解析出的处理人。
   rpc SimulateDefinition(SimulateDefinitionRequest) returns (SimulateDefinitionResponse) {
+    option (system.v1.perm) = "workflow.definition.simulate_definition";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/workflow/definition/{id}/simulate"
       body: "*"
@@ -85,6 +95,7 @@ service WorkflowDefinitionService {
     option (system.v1.title) = "模拟运行流程";
   }
   rpc GetDefinitionVersion(GetDefinitionVersionRequest) returns (GetDefinitionVersionResponse) {
+    option (system.v1.perm) = "workflow.definition.get_definition_version";
     option (google.api.http) = {
       get: "/api/v1/workflow/definition/{id}/version/{version}"
     };

@@ -146,6 +146,14 @@ var catalogSystemAdmin = []MenuSpec{
 		// 纯审计查询页：append-only 无写接口，页内无功能元素
 	},
 	{
+		Code: "system.operation_log",
+		Name: "操作日志",
+		DefaultOps: []string{
+			"/system.v1.OperationLogService/ListOperationLogs",
+		},
+		// 接口写操作审计：由授权中间件自动写入，页内无功能元素
+	},
+	{
 		Code: "system.config",
 		Name: "系统配置",
 		// 纯可见性菜单：GetSystemConfig/GetSystemLogo 匿名免检、不在

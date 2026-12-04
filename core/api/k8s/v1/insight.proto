@@ -16,16 +16,23 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1";
 service K8sInsightService {
   // GetOverview 总览：调用者数据范围内的集群状态、资源水位摘要与最近的 Warning 事件。响应：{clusters:[{id,name,displayName,env,status,lastError,k8sVersion,level,hasDatasource,summaryTime,summary:k8scontract.ClusterSummary}],events:[事件]}。
   rpc GetOverview(GetOverviewRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.get_overview";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/overview"};
     option (system.v1.title) = "查看容器平台总览";
   }
   // ListEvents 跨集群检索 Warning 事件（同一对象同一原因一行，带累计次数）。缺省回看 7 天。只返回调用者数据范围内的集群与命名空间的事件。响应：{items:[{id,clusterId,clusterName,namespace,kind,name,reason,message,source,count,firstTime,lastTime}],total}。
   rpc ListEvents(ListEventsRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.list_events";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/event"};
     option (system.v1.title) = "查询集群事件";
   }
   // QueryMetrics 指标面板：按固定的面板与目标查询集群关联的监控数据源（不接受查询语句）。需要调用者在该集群（及目标所在命名空间）有只读以上的数据范围。响应：{configured,panels:[{id,title,unit,series:[{name,points:[[秒,值]]}],error}]}；集群未关联数据源时 configured=false。
   rpc QueryMetrics(QueryMetricsRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.query_metrics";
+    option (system.v1.tool_allowed) = true;
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/metrics:query"
       body: "*"
@@ -34,31 +41,40 @@ service K8sInsightService {
   }
   // LocateHost 按内网 IP 在调用者数据范围内的各集群查找节点，返回节点及其上的工作负载（CMDB 主机详情页用）。响应：{items:[{clusterId,clusterName,displayName,node,state,status,pods,workloads:[{namespace,kind,name,pods}],truncated}]}。
   rpc LocateHost(LocateHostRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.locate_host";
     option (google.api.http) = {get: "/api/v1/k8s/host-location"};
     option (system.v1.title) = "定位主机所在集群";
   }
   // GetNodeHost 按内网 IP 查找 CMDB 中对应的主机资源（受调用者的 CMDB 数据范围约束）。响应：{items:[{id,name,modelCode,modelName,env,status,owner,ownerName}]}。
   rpc GetNodeHost(GetNodeHostRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.get_node_host";
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/node-host"};
     option (system.v1.title) = "查看节点对应的主机资源";
   }
   // GetPodSelector 工作负载 / Service 选中 Pod 的标签选择器（含 matchExpressions）。响应：k8scontract.SelectorResponse。
   rpc GetPodSelector(GetPodSelectorRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.get_pod_selector";
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/selector"};
     option (system.v1.title) = "查看 Pod 选择器";
   }
   // GetRelations 关联关系：Ingress → Service → Pod 的链路与每一段的健康状况；Service 的后端 Pod；ConfigMap / Secret 被哪些工作负载引用。响应：k8scontract.RelationsResponse。
   rpc GetRelations(GetRelationsRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.get_relations";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/relation"};
     option (system.v1.title) = "查看资源关联关系";
   }
   // DiagnosePod Pod 诊断摘要：阶段、各容器状态与上次终止原因、最近事件、异常容器的日志末尾。排查 Pod 起不来 / 反复重启时使用。响应：k8scontract.PodDiagnosis。
   rpc DiagnosePod(DiagnosePodRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.diagnose_pod";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/diagnosis/pod"};
     option (system.v1.title) = "诊断 Pod";
   }
   // DiagnoseWorkload 工作负载诊断摘要（Deployment / StatefulSet / DaemonSet）：副本状态、Conditions、异常 Pod 及原因、最近事件。响应：k8scontract.WorkloadDiagnosis。
   rpc DiagnoseWorkload(DiagnoseWorkloadRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.insight.diagnose_workload";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/diagnosis/workload"};
     option (system.v1.title) = "诊断工作负载";
   }

@@ -11,11 +11,11 @@ func newReopenUsecase(inc *Incident, now time.Time, listed ...*Incident) (*Incid
 	writer := &mapWriter{byID: map[string]*Incident{inc.ID: inc}}
 	events := &recordingEvents{}
 	incidents := &inspectIncidents{inc: inc, listed: listed}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Admins: fakeAdmins{}, Events: events, Incidents: incidents,
 		Links: &stubLinks{}, Dir: fakeDirectory{}, Rules: stubRules{}, Notify: &fakeNotify{}, Webhooks: fakeWebhookRepo{}, Logger: testLogger(),
 	}
-	uc := NewIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
+	uc := testIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
 	uc.now = func() time.Time { return now }
 	return uc, writer, events, incidents
 }

@@ -16,8 +16,8 @@ func TestProposalExecuteSkipsRunningEventWhenFencedOut(t *testing.T) {
 	}}
 	events := &recordingEvents{}
 	jobs := &fakeJobs{}
-	d := &Deps{Txm: fakeTxm{}, Incidents: fakeIncidents{inc: inc}, Events: events, Proposals: proposals, Jobs: jobs, Logger: testLogger()}
-	uc := NewProposalUsecase(d, &IncidentUsecase{d: d, now: time.Now}, nil)
+	d := &testDeps{Txm: fakeTxm{}, Incidents: fakeIncidents{inc: inc}, Events: events, Proposals: proposals, Jobs: jobs, Logger: testLogger()}
+	uc := testProposalUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), now: time.Now}, nil)
 
 	if err := uc.execute(context.Background(), "p1"); err != nil {
 		t.Fatalf("execute() error = %v, want nil (the job was submitted, only the bookkeeping lost the fence)", err)
@@ -41,8 +41,8 @@ func TestProposalExecuteAppendsRunningEvent(t *testing.T) {
 		get: &Proposal{ID: "p1", IncidentID: "i1", Status: ProposalApproved, Action: ProposalAction{Kind: "job", Ref: "t1"}},
 	}
 	events := &recordingEvents{}
-	d := &Deps{Txm: fakeTxm{}, Incidents: fakeIncidents{inc: inc}, Events: events, Proposals: proposals, Jobs: &fakeJobs{}, Logger: testLogger()}
-	uc := NewProposalUsecase(d, &IncidentUsecase{d: d, now: time.Now}, nil)
+	d := &testDeps{Txm: fakeTxm{}, Incidents: fakeIncidents{inc: inc}, Events: events, Proposals: proposals, Jobs: &fakeJobs{}, Logger: testLogger()}
+	uc := testProposalUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), now: time.Now}, nil)
 
 	if err := uc.execute(context.Background(), "p1"); err != nil {
 		t.Fatalf("execute() error = %v", err)

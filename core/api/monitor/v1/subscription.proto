@@ -19,16 +19,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorSubscriptionService {
   // ListAlertSubscriptions 分页查询订阅规则：我的订阅，或数据范围内的全部订阅。
   rpc ListAlertSubscriptions(ListAlertSubscriptionsRequest) returns (ListAlertSubscriptionsResponse) {
+    option (system.v1.perm) = "monitor.subscription.list_alert_subscriptions";
     option (google.api.http) = {get: "/api/v1/monitor/subscription"};
     option (system.v1.title) = "查询告警订阅";
   }
   // GetAlertSubscription 查询订阅规则详情。
   rpc GetAlertSubscription(GetAlertSubscriptionRequest) returns (GetAlertSubscriptionResponse) {
+    option (system.v1.perm) = "monitor.subscription.get_alert_subscription";
     option (google.api.http) = {get: "/api/v1/monitor/subscription/{id}"};
     option (system.v1.title) = "查询告警订阅详情";
   }
   // CreateAlertSubscription 新建订阅规则；当前用户成为所有者。
   rpc CreateAlertSubscription(CreateAlertSubscriptionRequest) returns (CreateAlertSubscriptionResponse) {
+    option (system.v1.perm) = "monitor.subscription.create_alert_subscription";
     option (google.api.http) = {
       post: "/api/v1/monitor/subscription"
       body: "*"
@@ -38,6 +41,7 @@ service MonitorSubscriptionService {
   // UpdateAlertSubscription 编辑订阅规则（整体替换）；所有者本人，或对其全部订阅分组「可管理」的用户可编辑。
   // version 不一致返回 409 MONITOR_VERSION_CONFLICT。
   rpc UpdateAlertSubscription(UpdateAlertSubscriptionRequest) returns (UpdateAlertSubscriptionResponse) {
+    option (system.v1.perm) = "monitor.subscription.update_alert_subscription";
     option (google.api.http) = {
       put: "/api/v1/monitor/subscription/{id}"
       body: "*"
@@ -46,11 +50,13 @@ service MonitorSubscriptionService {
   }
   // DeleteAlertSubscription 删除订阅规则。
   rpc DeleteAlertSubscription(DeleteAlertSubscriptionRequest) returns (DeleteAlertSubscriptionResponse) {
+    option (system.v1.perm) = "monitor.subscription.delete_alert_subscription";
     option (google.api.http) = {delete: "/api/v1/monitor/subscription/{id}"};
     option (system.v1.title) = "删除告警订阅";
   }
   // PreviewAlertSubscription 保存前预览：列出当前活跃告警与最近 24 小时历史告警中会被命中的事件（不落库）。
   rpc PreviewAlertSubscription(PreviewAlertSubscriptionRequest) returns (PreviewAlertSubscriptionResponse) {
+    option (system.v1.perm) = "monitor.subscription.preview_alert_subscription";
     option (google.api.http) = {
       post: "/api/v1/monitor/subscription:preview"
       body: "*"

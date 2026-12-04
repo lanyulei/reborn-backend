@@ -73,21 +73,29 @@ func (w *syncWriter) Write(p []byte) (int, error) {
 // newDispatch 以给定配置装配派发用例。
 func (e *env) newDispatch(t *testing.T, c *conf.Monitor) *biz.DispatchUsecase {
 	t.Helper()
-	uc, err := biz.NewDispatchUsecase(biz.DispatchDeps{
-		Txm:     testfake.NewTxManager(),
-		Outbox:  e.store.Outbox(),
-		Writer:  e.store.Outbox(),
-		Alerts:  e.store.Alerts(),
-		Rules:   e.store.Rules(),
-		Subs:    e.store.Subscriptions(),
-		Scopes:  e.scopes,
-		Dir:     e.org,
-		Leaders: e.org,
-		Duty:    e.org,
-		Events:  biznotify.NewNotificationUsecase(e.events, nil),
-		Logger:  slog.New(slog.NewTextHandler(&syncWriter{buf: e.logs}, nil)),
-		Conf:    c,
-	})
+	return e.newDispatchWith(t, c, nil)
+}
+
+// newDispatchWith 同 newDispatch，ext 可在装配前改写依赖（接上第二、三期的可选协作者）。
+func (e *env) newDispatchWith(t *testing.T, c *conf.Monitor, ext func(d *biz.DispatchDeps)) *biz.DispatchUsecase {
+	t.Helper()
+	deps := biz.DispatchDeps{
+		Txm:    testfake.NewTxManager(),
+		Outbox: e.store.Outbox(),
+		Alerts: e.store.Alerts(),
+		Rules:  e.store.Rules(),
+		Subs:   e.store.Subscriptions(),
+		Scopes: e.scopes,
+		Dir:    e.org,
+		Duty:   e.org,
+		Events: biznotify.NewNotificationUsecase(e.events, nil),
+		Logger: slog.New(slog.NewTextHandler(&syncWriter{buf: e.logs}, nil)),
+		Conf:   c,
+	}
+	if ext != nil {
+		ext(&deps)
+	}
+	uc, err := biz.NewDispatchUsecase(deps)
 	if err != nil {
 		t.Fatalf("NewDispatchUsecase() error = %v", err)
 	}
@@ -133,11 +141,9 @@ func newEnv(t *testing.T) *env {
 	scopes := biz.NewScopeUsecase(org, ms.RoleScopes(), ms.Groups())
 	e := &env{
 		store: ms, org: org, events: events, query: query, cipher: cipher, scopes: scopes, logs: &bytes.Buffer{},
-		groups: biz.NewGroupUsecase(scopes, ms.Groups(), ms.Groups(), ms.RoleScopes(), org, org),
+		groups: biz.NewGroupUsecase(scopes, ms.Groups(), ms.RoleScopes(), org, org),
 		sources: biz.NewDatasourceUsecase(biz.DatasourceDeps{
-			Reader: ms.Datasources(),
-			Lookup: ms.Datasources(),
-			Writer: ms.Datasources(),
+			Repo:   ms.Datasources(),
 			Cipher: cipher,
 			Client: query,
 			Dir:    org,
@@ -145,9 +151,7 @@ func newEnv(t *testing.T) *env {
 		}),
 		rules: biz.NewRuleUsecase(biz.RuleDeps{
 			Scopes:      scopes,
-			Reader:      ms.Rules(),
-			Lookup:      ms.Rules(),
-			Writer:      ms.Rules(),
+			Rules:       ms.Rules(),
 			Versions:    ms.Versions(),
 			Evals:       ms.Evals(),
 			Datasources: ms.Datasources(),
@@ -157,7 +161,6 @@ func newEnv(t *testing.T) *env {
 		alerts: biz.NewAlertUsecase(biz.AlertDeps{
 			Scopes: scopes,
 			Alerts: ms.Alerts(),
-			Stats:  ms.Alerts(),
 			Logs:   ms.Logs(),
 			Rules:  ms.Rules(),
 			Mutes:  ms.Mutes(),
@@ -166,25 +169,20 @@ func newEnv(t *testing.T) *env {
 		}),
 		mutes: biz.NewMuteUsecase(biz.MuteDeps{
 			Scopes:      scopes,
-			Reader:      ms.Mutes(),
-			Writer:      ms.Mutes(),
+			Mutes:       ms.Mutes(),
 			Alerts:      ms.Alerts(),
-			Stats:       ms.Alerts(),
 			Rules:       ms.Rules(),
-			RuleLookup:  ms.Rules(),
 			Datasources: ms.Datasources(),
 			Dir:         org,
 			Schedules:   org,
 		}),
 		subs: biz.NewSubscriptionUsecase(biz.SubscriptionDeps{
 			Scopes:      scopes,
-			Reader:      ms.Subscriptions(),
-			Writer:      ms.Subscriptions(),
+			Subs:        ms.Subscriptions(),
 			Logs:        ms.Logs(),
 			Alerts:      ms.Alerts(),
 			Mutes:       ms.Mutes(),
 			Rules:       ms.Rules(),
-			RuleLookup:  ms.Rules(),
 			Datasources: ms.Datasources(),
 			Dir:         org,
 			Schedules:   org,

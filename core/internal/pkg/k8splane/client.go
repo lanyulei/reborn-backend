@@ -26,6 +26,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/planeid"
 
 	"github.com/coder/websocket"
 )
@@ -55,7 +56,8 @@ type Resolver interface {
 // Client implements biz.Plane.
 type Client struct {
 	resolver Resolver
-	key      []byte
+	signer   *planeid.Signer
+	keyed    bool
 	call     *http.Client
 	stream   *http.Client
 	log      *slog.Logger
@@ -71,12 +73,10 @@ func New(resolver Resolver, c *conf.K8S, logger *slog.Logger) *Client {
 	if d := c.GetPlaneTimeout().AsDuration(); d > 0 {
 		timeout = d
 	}
-	key := []byte(c.GetInternalKey())
-	if len(key) < kc.MinInternalKeyBytes {
-		if len(key) > 0 {
-			logger.Warn("k8s.internal_key is shorter than 32 bytes: k8s data plane calls are disabled")
-		}
-		key = nil
+	keys, err := planeid.ParseKeyring(c.GetInternalKey())
+	if err != nil {
+		logger.Warn("k8s.internal_key is shorter than 32 bytes: k8s data plane calls are disabled")
+		keys = planeid.Keyring{}
 	}
 	transport := func(headerTimeout time.Duration) *http.Transport {
 		return &http.Transport{
@@ -90,7 +90,7 @@ func New(resolver Resolver, c *conf.K8S, logger *slog.Logger) *Client {
 	}
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{
-		resolver: resolver, key: key, log: logger, now: time.Now,
+		resolver: resolver, signer: planeid.NewSigner(keys), keyed: !keys.Empty(), log: logger, now: time.Now,
 		call:   &http.Client{Transport: transport(timeout), Timeout: timeout, CheckRedirect: noRedirect},
 		stream: &http.Client{Transport: transport(streamHeaderTimeout), CheckRedirect: noRedirect},
 	}
@@ -98,7 +98,7 @@ func New(resolver Resolver, c *conf.K8S, logger *slog.Logger) *Client {
 
 // target 取目标实例地址并校验其形态。
 func (c *Client) target(ctx context.Context, clusterID string) (*url.URL, error) {
-	if c.key == nil {
+	if !c.keyed {
 		return nil, biz.PlaneUnavailable("k8s.internal_key is not configured (at least 32 bytes, same as the data plane's plane.internal_key)")
 	}
 	var addr string
@@ -118,11 +118,11 @@ func (c *Client) target(ctx context.Context, clusterID string) (*url.URL, error)
 	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
 }
 
-// headers 身份头与集群头；每次请求现签。
-func (c *Client) headers(id kc.Identity, clusterID string) (http.Header, error) {
+// headers 身份头与集群头；每次请求现签，签名绑定方法、请求 URI 与请求体摘要（planeid.NoBody = 不绑定请求体）。
+func (c *Client) headers(id kc.Identity, clusterID, method, requestURI string, body planeid.BodyHash) (http.Header, error) {
 	h := http.Header{}
 	id.IssuedAt = c.now().Unix()
-	if err := kc.SignIdentity(h, c.key, id); err != nil {
+	if err := kc.SignIdentity(h, c.signer, id, method, requestURI, body); err != nil {
 		return nil, biz.PlaneUnavailable("sign identity: %s", err)
 	}
 	if clusterID != "" {
@@ -137,12 +137,12 @@ func (c *Client) post(ctx context.Context, hc *http.Client, id kc.Identity, clus
 	if err != nil {
 		return nil, err
 	}
-	h, err := c.headers(id, clusterID)
+	base.Path = path
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	base.Path = path
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base.String(), bytes.NewReader(body))
+	h, err := c.headers(id, clusterID, req.Method, req.URL.RequestURI(), planeid.HashBody(body))
 	if err != nil {
 		return nil, err
 	}
@@ -243,12 +243,13 @@ func (c *Client) DialExec(ctx context.Context, id kc.Identity, clusterID string,
 		if err != nil {
 			return nil, err
 		}
-		h, err := c.headers(id, clusterID)
+		base.Path = kc.InternalExecPath
+		base.RawQuery = url.Values{"params": {base64.RawURLEncoding.EncodeToString(raw)}}.Encode()
+		// WebSocket 升级请求：签名绑定 GET 与含 params 的请求 URI（终端参数由此受保护），不绑定请求体。
+		h, err := c.headers(id, clusterID, http.MethodGet, base.RequestURI(), planeid.NoBody)
 		if err != nil {
 			return nil, err
 		}
-		base.Path = kc.InternalExecPath
-		base.RawQuery = url.Values{"params": {base64.RawURLEncoding.EncodeToString(raw)}}.Encode()
 		dialCtx, cancel := context.WithTimeout(ctx, streamHeaderTimeout)
 		conn, resp, err := websocket.Dial(dialCtx, base.String(), &websocket.DialOptions{HTTPClient: c.stream, HTTPHeader: h})
 		cancel()
@@ -308,18 +309,18 @@ func (e *execConn) Close() error {
 
 var _ biz.PlaneRouter = (*Client)(nil)
 
-// Route implements biz.PlaneRouter：负责该集群的实例地址与已签名的身份头，供 server 层对数据面的原始通道
-// （集群 API 透传、文件传输）做不缓冲的反向代理。地址只来自 k8s_instance 表（数据面自己登记），与请求无关。
-func (c *Client) Route(ctx context.Context, id kc.Identity, clusterID string) (string, http.Header, error) {
+// Route implements biz.PlaneRouter：负责该集群的实例地址与按出站请求签身份头的函数，供 server 层对数据面的
+// 原始通道（集群 API 透传、文件传输）做不缓冲的反向代理（请求体直接流过，签名不绑定它）。地址只来自
+// k8s_instance 表（数据面自己登记），与请求无关。
+func (c *Client) Route(ctx context.Context, id kc.Identity, clusterID string) (string, biz.HeaderSigner, error) {
 	base, err := c.target(ctx, clusterID)
 	if err != nil {
 		return "", nil, err
 	}
-	h, err := c.headers(id, clusterID)
-	if err != nil {
-		return "", nil, err
+	sign := func(method, requestURI string) (http.Header, error) {
+		return c.headers(id, clusterID, method, requestURI, planeid.NoBody)
 	}
-	return base.String(), h, nil
+	return base.String(), sign, nil
 }
 
 // Invalidate implements biz.PlaneRouter.

@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/job"
@@ -72,11 +71,8 @@ func (r *projectRepo) List(ctx context.Context, keyword string, page, pageSize i
 func (r *projectRepo) Get(ctx context.Context, id string) (*biz.Project, error) {
 	p, err := scanProject(r.data.Pool.QueryRow(ctx,
 		"SELECT "+projectColumns+" FROM job_project p WHERE p.id = $1 AND p.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrProjectNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job project: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrProjectNotFound, "get job project")
 	}
 	return p, nil
 }
@@ -101,7 +97,7 @@ func (r *projectRepo) ListOptions(ctx context.Context) ([]*biz.Project, error) {
 }
 
 func projectWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_job_project_name") {
+	if dbx.IsUniqueViolation(err, "uk_job_project_name") {
 		return biz.ErrProjectNameExists
 	}
 	return fmt.Errorf("%s job project: %w", what, err)

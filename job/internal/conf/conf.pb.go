@@ -534,11 +534,14 @@ type Server_RunnerAPI struct {
 	Addr string `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
 	// timeout 单个请求的处理超时，缺省 15s。
 	Timeout *durationpb.Duration `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	// cert_file / key_file TLS 证书与私钥文件（PEM）；两者皆空 = 明文 HTTP（仅限开发或已有外层 TLS 终结）。
-	CertFile      string `protobuf:"bytes,4,opt,name=cert_file,json=certFile,proto3" json:"cert_file,omitempty"`
-	KeyFile       string `protobuf:"bytes,5,opt,name=key_file,json=keyFile,proto3" json:"key_file,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// cert_file / key_file TLS 证书与私钥文件（PEM），须成对。
+	CertFile string `protobuf:"bytes,4,opt,name=cert_file,json=certFile,proto3" json:"cert_file,omitempty"`
+	KeyFile  string `protobuf:"bytes,5,opt,name=key_file,json=keyFile,proto3" json:"key_file,omitempty"`
+	// allow_plaintext 没有证书时允许明文监听（仅限开发，或已有外层 TLS 终结）。缺省 false：没有证书又没有显式
+	// 放行即启动失败——该端口上传输节点接入令牌与凭据明文。
+	AllowPlaintext bool `protobuf:"varint,6,opt,name=allow_plaintext,json=allowPlaintext,proto3" json:"allow_plaintext,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Server_RunnerAPI) Reset() {
@@ -606,6 +609,13 @@ func (x *Server_RunnerAPI) GetKeyFile() string {
 	return ""
 }
 
+func (x *Server_RunnerAPI) GetAllowPlaintext() bool {
+	if x != nil {
+		return x.AllowPlaintext
+	}
+	return false
+}
+
 var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
@@ -618,17 +628,18 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x06engine\x18\x03 \x01(\v2\f.conf.EngineR\x06engine\x12$\n" +
 	"\x06runner\x18\x04 \x01(\v2\f.conf.RunnerR\x06runner\x12$\n" +
 	"\x06notify\x18\x05 \x01(\v2\f.conf.NotifyR\x06notify\x12\x1e\n" +
-	"\x03bus\x18\x06 \x01(\v2\f.kitconf.BusR\x03bus\"\x9a\x02\n" +
+	"\x03bus\x18\x06 \x01(\v2\f.kitconf.BusR\x03bus\"\xc3\x02\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12.\n" +
 	"\x06runner\x18\x02 \x01(\v2\x16.conf.Server.RunnerAPIR\x06runner\x12\x14\n" +
-	"\x05roles\x18\x03 \x03(\tR\x05roles\x1a\xa6\x01\n" +
+	"\x05roles\x18\x03 \x03(\tR\x05roles\x1a\xcf\x01\n" +
 	"\tRunnerAPI\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
 	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12\x1b\n" +
 	"\tcert_file\x18\x04 \x01(\tR\bcertFile\x12\x19\n" +
-	"\bkey_file\x18\x05 \x01(\tR\akeyFile\"5\n" +
+	"\bkey_file\x18\x05 \x01(\tR\akeyFile\x12'\n" +
+	"\x0fallow_plaintext\x18\x06 \x01(\bR\x0eallowPlaintext\"5\n" +
 	"\x04Data\x12-\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\x84\x02\n" +
 	"\x06Engine\x12/\n" +

@@ -314,7 +314,7 @@ func TestSenderUsecase_RateLimitReturnsProbe(t *testing.T) {
 	adapter := &senderStub{err: errors.New("down"), retryable: true}
 	uc := newSender(t, repo, limiterStub{ok: true}, adapter)
 	now := time.Unix(1_800_000_000, 0)
-	uc.Breaker().Local().now = func() time.Time { return now }
+	uc.breaker = newSharedBreaker(nil, testLogger(), func() time.Time { return now })
 	for i := 0; i < 10; i++ {
 		repo.claims = []*ClaimedDispatch{claimed("d", chHook)}
 		if _, err := uc.SendOnce(context.Background(), 1); err != nil {
@@ -430,13 +430,14 @@ func TestSenderUsecase_NonRetryableFailuresDoNotTripBreaker(t *testing.T) {
 			uc.Breaker().Local().Open(chHook), len(adapter.sent), len(repo.finished))
 	}
 	// 半开探测遇到不可重试失败：名额归还，下一条仍可探测（而不是永久拒绝）。
-	local := uc.Breaker().Local()
 	base := time.Now()
-	local.now = func() time.Time { return base }
-	for i := 0; i < breakerMinSamples; i++ {
-		local.Record(chHook, false)
+	clock := base
+	uc.breaker = newSharedBreaker(nil, testLogger(), func() time.Time { return clock })
+	local := uc.Breaker().Local()
+	for range breakerMinSamples {
+		local.Report(chHook, false)
 	}
-	local.now = func() time.Time { return base.Add(breakerOpenFor + time.Second) }
+	clock = base.Add(breakerOpenFor + time.Second)
 	for i := 0; i < 2; i++ {
 		repo.claims = []*ClaimedDispatch{claimed("d", chHook)}
 		if _, err := uc.SendOnce(context.Background(), 1); err != nil {

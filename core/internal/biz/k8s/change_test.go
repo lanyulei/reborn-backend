@@ -13,20 +13,25 @@ import (
 	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
 
 // changeFakes 变更审批用例的全部依赖（内存实现）。
 type changeFakes struct {
-	approval  ClusterApproval
-	settings  map[string]string
-	changes   map[string]*Change
-	execs     map[string][]byte
-	requester map[string]*kc.ChangeRequester
-	ttl       map[string]time.Duration
+	// grantErr 非 nil 时 Grant 报它；cancelOnGrant 非 nil 时 Grant 先调它（模拟执行途中停机）再报 ctx 的错。
+	grantErr      error
+	cancelOnGrant func()
+	// retried / released 队列记下的退避重试与放回。
+	retried, released []string
+	approval          ClusterApproval
+	settings          map[string]string
+	changes           map[string]*Change
+	execs             map[string][]byte
+	requester         map[string]*kc.ChangeRequester
+	ttl               map[string]time.Duration
 
 	planCalls []string // 发给数据面的 op
 	plan      kc.ChangePlanResponse
@@ -38,8 +43,8 @@ type changeFakes struct {
 	cancelled    []string
 	templateErr  error
 	// evidence 流程引擎对审批工单给出的审批结论（缺省：没有审批环节被跳过、也没有人同意 → 普通变更算
-	// 通过，自助申请不算）；nil = 无法证明有人审批过。
-	evidence *ApprovalOutcome
+	// 通过，自助申请不算）；零值 = 无法证明有人审批过。
+	evidence ApprovalOutcome
 	// listPage / listSize 最近一次列表查询收到的分页参数。
 	listPage, listSize int64
 
@@ -58,7 +63,7 @@ type changeFakes struct {
 
 func newChangeFakes() *changeFakes {
 	return &changeFakes{
-		evidence: &ApprovalOutcome{Reviewed: true},
+		evidence: ApprovalOutcome{Reviewed: true},
 		approval: ClusterApproval{Name: "prod-1", Enabled: true, TemplateID: "tpl"}, settings: map[string]string{},
 		changes: map[string]*Change{}, execs: map[string][]byte{}, requester: map[string]*kc.ChangeRequester{}, ttl: map[string]time.Duration{},
 		roleIDs: []string{"r1"}, scopes: map[string][]*RoleScope{},
@@ -150,19 +155,42 @@ func (f *changeFakes) ResolveTx(_ context.Context, _ txrun.Tx, id string, status
 	return nil
 }
 
-func (f *changeFakes) Finish(_ context.Context, id string, status int32, message string) error {
-	f.changes[id].Status, f.changes[id].Message = status, message
+func (f *changeFakes) Claim(_ context.Context, limit int, _ time.Duration) ([]*Change, error) {
+	var out []*Change
+	for _, c := range f.changes {
+		if len(out) >= limit {
+			break
+		}
+		if c.Kind == kc.ChangeKindPermission && c.Status == kc.ChangeApproved {
+			c.Status = kc.ChangeExecuting
+			c.Attempts++
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (f *changeFakes) Done(_ context.Context, c *Change) error {
+	c.Status, c.Message = kc.ChangeSucceeded, ""
 	return nil
 }
 
-func (f *changeFakes) ClaimPermission(context.Context) (*Change, error) {
-	for _, c := range f.changes {
-		if c.Kind == kc.ChangeKindPermission && c.Status == kc.ChangeApproved {
-			c.Status = kc.ChangeExecuting
-			return c, nil
-		}
-	}
-	return nil, nil
+func (f *changeFakes) Drop(_ context.Context, c *Change, reason string) error {
+	c.Status, c.Message = kc.ChangeFailed, reason
+	return nil
+}
+
+func (f *changeFakes) Retry(_ context.Context, c *Change, _ time.Duration, reason string) error {
+	c.Message = reason
+	f.retried = append(f.retried, c.ID)
+	return nil
+}
+
+func (f *changeFakes) Release(_ context.Context, c *Change) error {
+	c.Status = kc.ChangeApproved
+	c.Attempts--
+	f.released = append(f.released, c.ID)
+	return nil
 }
 
 func (f *changeFakes) Expire(context.Context) (int, error) { return 0, nil }
@@ -329,7 +357,14 @@ func (s fakeScopeRepo) Replace(_ context.Context, roleID string, items []*RoleSc
 }
 
 // Grant implements ScopeRepo：与仓储一致——并入已有的数据范围，不动其它条目。
-func (s fakeScopeRepo) Grant(_ context.Context, roleID string, item *RoleScope, a *AuditEntry) error {
+func (s fakeScopeRepo) Grant(ctx context.Context, roleID string, item *RoleScope, a *AuditEntry) error {
+	if s.f.cancelOnGrant != nil {
+		s.f.cancelOnGrant()
+		return ctx.Err()
+	}
+	if s.f.grantErr != nil {
+		return s.f.grantErr
+	}
 	s.f.scopes[roleID] = MergeScope(s.f.scopes[roleID], item.ClusterID, item.Namespace, item.Level)
 	s.f.audits = append(s.f.audits, a)
 	return nil
@@ -651,8 +686,8 @@ func TestSelfServiceRequests(t *testing.T) {
 	if !ok || f.execs[pid] != nil {
 		t.Fatalf("permission request: %v", err)
 	}
-	f.changes[id].Status = kc.ChangeRejected                      // 只留权限申请待审批
-	f.evidence = &ApprovalOutcome{Reviewed: true, Approved: true} // 自助申请须有发起人以外的人点过同意
+	f.changes[id].Status = kc.ChangeRejected                     // 只留权限申请待审批
+	f.evidence = ApprovalOutcome{Reviewed: true, Approved: true} // 自助申请须有发起人以外的人点过同意
 	if err := syncer.Resolve(ctx, nil, "ticket-1", TicketApproved, f.evidence); err != nil {
 		t.Fatal(err)
 	}
@@ -660,7 +695,6 @@ func TestSelfServiceRequests(t *testing.T) {
 	events := &fakeEvents{}
 	w := NewChangeWorker(ChangeWorkerDeps{
 		Queue:      f,
-		Flow:       f,
 		Scopes:     fakeScopeRepo{f},
 		Roles:      fakeSelfRoles{},
 		Notes:      fakeNotes{f},
@@ -860,7 +894,6 @@ func TestChangeWorkerRefreshesRequester(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	w := NewChangeWorker(ChangeWorkerDeps{
 		Queue:      f,
-		Flow:       f,
 		Scopes:     fakeScopeRepo{f},
 		Roles:      fakeSelfRoles{},
 		Notes:      fakeNotes{f},
@@ -926,7 +959,7 @@ func TestChangeWorkerRefreshRotates(t *testing.T) {
 	last := full[len(full)-1].ID
 	refresher := &pagedRefresher{changeFakes: f, pages: map[string][]ApprovedChange{"": full, last: {{ID: "c-tail", RequesterID: alice.UserID}}}}
 	w := NewChangeWorker(ChangeWorkerDeps{
-		Queue: f, Flow: f, Scopes: fakeScopeRepo{f}, Roles: fakeSelfRoles{}, Notes: fakeNotes{f}, Events: &fakeEvents{},
+		Queue: f, Scopes: fakeScopeRepo{f}, Roles: fakeSelfRoles{}, Notes: fakeNotes{f}, Events: &fakeEvents{},
 		Refresh: refresher, Identities: f, Accounts: f, Txm: fakeTxm{}, Logger: discardLog(),
 	})
 	for range 3 {

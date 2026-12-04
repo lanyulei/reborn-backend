@@ -880,13 +880,13 @@ const file_job_v1_schedule_proto_rawDesc = "" +
 	"\btimezone\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\btimezone\"W\n" +
 	"\x1aPreviewJobScheduleResponse\x129\n" +
 	"\n" +
-	"next_times\x18\x01 \x03(\v2\x1a.google.protobuf.TimestampR\tnextTimes2\x86\x06\n" +
-	"\x12JobScheduleService\x12\x89\x01\n" +
-	"\x10ListJobSchedules\x12\x1f.job.v1.ListJobSchedulesRequest\x1a .job.v1.ListJobSchedulesResponse\"2\xc2\xf3\x18\x12查询定时作业\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/job/schedule\x12\x8f\x01\n" +
-	"\x11CreateJobSchedule\x12 .job.v1.CreateJobScheduleRequest\x1a!.job.v1.CreateJobScheduleResponse\"5\xc2\xf3\x18\x12新建定时作业\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/job/schedule\x12\x94\x01\n" +
-	"\x11UpdateJobSchedule\x12 .job.v1.UpdateJobScheduleRequest\x1a!.job.v1.UpdateJobScheduleResponse\":\xc2\xf3\x18\x12编辑定时作业\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/job/schedule/{id}\x12\x91\x01\n" +
-	"\x11DeleteJobSchedule\x12 .job.v1.DeleteJobScheduleRequest\x1a!.job.v1.DeleteJobScheduleResponse\"7\xc2\xf3\x18\x12删除定时作业\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/job/schedule/{id}\x12\xa6\x01\n" +
-	"\x12PreviewJobSchedule\x12!.job.v1.PreviewJobScheduleRequest\x1a\".job.v1.PreviewJobScheduleResponse\"I\xc2\xf3\x18\x1e预览定时作业触发时间\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/job/schedule:previewB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"next_times\x18\x01 \x03(\v2\x1a.google.protobuf.TimestampR\tnextTimes2\xbe\a\n" +
+	"\x12JobScheduleService\x12\xac\x01\n" +
+	"\x10ListJobSchedules\x12\x1f.job.v1.ListJobSchedulesRequest\x1a .job.v1.ListJobSchedulesResponse\"U\xc2\xf3\x18\x12查询定时作业\xca\xf3\x18\x1fjob.schedule.list_job_schedules\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/job/schedule\x12\xb3\x01\n" +
+	"\x11CreateJobSchedule\x12 .job.v1.CreateJobScheduleRequest\x1a!.job.v1.CreateJobScheduleResponse\"Y\xc2\xf3\x18\x12新建定时作业\xca\xf3\x18 job.schedule.create_job_schedule\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/job/schedule\x12\xb8\x01\n" +
+	"\x11UpdateJobSchedule\x12 .job.v1.UpdateJobScheduleRequest\x1a!.job.v1.UpdateJobScheduleResponse\"^\xc2\xf3\x18\x12编辑定时作业\xca\xf3\x18 job.schedule.update_job_schedule\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/job/schedule/{id}\x12\xb5\x01\n" +
+	"\x11DeleteJobSchedule\x12 .job.v1.DeleteJobScheduleRequest\x1a!.job.v1.DeleteJobScheduleResponse\"[\xc2\xf3\x18\x12删除定时作业\xca\xf3\x18 job.schedule.delete_job_schedule\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/job/schedule/{id}\x12\xcf\x01\n" +
+	"\x12PreviewJobSchedule\x12!.job.v1.PreviewJobScheduleRequest\x1a\".job.v1.PreviewJobScheduleResponse\"r\xc2\xf3\x18\x1e预览定时作业触发时间\xca\xf3\x18!job.schedule.preview_job_schedule\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/job/schedule:previewB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_schedule_proto_rawDescOnce sync.Once

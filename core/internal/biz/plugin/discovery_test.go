@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/operator"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -18,10 +18,10 @@ import (
 // manifestJSON 返回清单的 JSON 原文；cmdb 分组每个插件声明一个资源类型。
 func manifestJSON(t *testing.T, bundle, group, version string, plugins ...string) []byte {
 	t.Helper()
-	m := pluginhost.Manifest{Bundle: bundle, Group: group, Version: version}
+	m := contract.Manifest{Bundle: bundle, Group: group, Version: version}
 	for _, name := range plugins {
-		p := pluginhost.ManifestPlugin{Name: name, Title: "插件 " + name}
-		if group == pluginhost.GroupCMDB {
+		p := contract.ManifestPlugin{Name: name, Title: "插件 " + name}
+		if group == contract.GroupCMDB {
 			p.Models = []string{"host"}
 		}
 		m.Plugins = append(m.Plugins, p)
@@ -37,11 +37,11 @@ func manifestJSON(t *testing.T, bundle, group, version string, plugins ...string
 func found(t *testing.T, file, bundle, version string, plugins ...string) *biz.DiscoveryRecord {
 	t.Helper()
 	return &biz.DiscoveryRecord{
-		Group:       pluginhost.GroupCMDB,
+		Group:       contract.GroupCMDB,
 		FileName:    file,
 		SHA256:      digestOf(file),
 		SizeBytes:   1024,
-		Manifest:    manifestJSON(t, bundle, pluginhost.GroupCMDB, version, plugins...),
+		Manifest:    manifestJSON(t, bundle, contract.GroupCMDB, version, plugins...),
 		InstanceIDs: []string{"cmdb@a", "cmdb@b"},
 	}
 }
@@ -85,15 +85,15 @@ func TestBundleUsecase_ListDiscoveriesClassification(t *testing.T) {
 	unknownField := found(t, "newer-manifest", "newer_pack", "1", "newer_x")
 	unknownField.Manifest = []byte(`{"bundle":"newer_pack","group":"cmdb","version":"1","plugins":[{"name":"newer_x","models":["host"],"config_schema":{}}],"min_host":"2.0"}`)
 	wrongGroup := found(t, "bad-group", "notify_pack", "1", "x")
-	wrongGroup.Manifest = manifestJSON(t, "notify_pack", pluginhost.GroupNotify, "1", "x")
+	wrongGroup.Manifest = manifestJSON(t, "notify_pack", contract.GroupNotify, "1", "x")
 
 	store.SetDiscoveries(same, renamed, upgrade, fresh, otherGroup, hostError, differs, missing, undecodable, unknownField, wrongGroup)
 	store.SetHosts(
-		&biz.Host{InstanceID: "cmdb@a", Group: pluginhost.GroupCMDB},
-		&biz.Host{InstanceID: "cmdb@b", Group: pluginhost.GroupCMDB},
-		&biz.Host{InstanceID: "cmdb@c", Group: pluginhost.GroupCMDB},
-		&biz.Host{InstanceID: "cmdb@gone", Group: pluginhost.GroupCMDB, Stale: true},
-		&biz.Host{InstanceID: "notify@a", Group: pluginhost.GroupNotify},
+		&biz.Host{InstanceID: "cmdb@a", Group: contract.GroupCMDB},
+		&biz.Host{InstanceID: "cmdb@b", Group: contract.GroupCMDB},
+		&biz.Host{InstanceID: "cmdb@c", Group: contract.GroupCMDB},
+		&biz.Host{InstanceID: "cmdb@gone", Group: contract.GroupCMDB, Stale: true},
+		&biz.Host{InstanceID: "notify@a", Group: contract.GroupNotify},
 	)
 
 	list, err := uc.ListDiscoveries(ctx, "")
@@ -164,7 +164,7 @@ func TestBundleUsecase_ListDiscoveriesClassification(t *testing.T) {
 	}
 
 	// 分组过滤：notify 下没有发现；未知分组 400。
-	if got, err := uc.ListDiscoveries(ctx, pluginhost.GroupNotify); err != nil || len(got) != 0 {
+	if got, err := uc.ListDiscoveries(ctx, contract.GroupNotify); err != nil || len(got) != 0 {
 		t.Fatalf("ListDiscoveries(notify) = %d items, %v", len(got), err)
 	}
 	if _, err := uc.ListDiscoveries(ctx, "monitor"); !errors.Is(err, biz.ErrBundleInvalid) {
@@ -173,14 +173,14 @@ func TestBundleUsecase_ListDiscoveriesClassification(t *testing.T) {
 	if _, err := uc.ListHosts(ctx, "monitor"); !errors.Is(err, biz.ErrBundleInvalid) {
 		t.Fatalf("ListHosts(unknown group) error = %v, want ErrBundleInvalid", err)
 	}
-	if hosts, err := uc.ListHosts(ctx, pluginhost.GroupCMDB); err != nil || len(hosts) != 4 || hosts[3].InstanceID != "cmdb@gone" || !hosts[3].Stale {
+	if hosts, err := uc.ListHosts(ctx, contract.GroupCMDB); err != nil || len(hosts) != 4 || hosts[3].InstanceID != "cmdb@gone" || !hosts[3].Stale {
 		t.Fatalf("ListHosts(cmdb) = %+v, %v", hosts, err)
 	}
 }
 
 func TestBundleUsecase_RegisterDiscovery(t *testing.T) {
 	t.Parallel()
-	usage := &usageCheckerStub{group: pluginhost.GroupCMDB, reserved: []string{"aliyun"}, used: []string{"huawei"}}
+	usage := &usageCheckerStub{group: contract.GroupCMDB, reserved: []string{"aliyun"}, used: []string{"huawei"}}
 	uc, store := newBundleUC(usage)
 	ctx := operator.WithID(context.Background(), "018f3e1a-0000-7000-8000-0000000000aa")
 
@@ -203,7 +203,7 @@ func TestBundleUsecase_RegisterDiscovery(t *testing.T) {
 	}
 
 	// 找不到 / 入参不合法 / 文件不可登记。
-	if _, _, err := uc.RegisterDiscovery(ctx, biz.DiscoveryRegistration{Group: pluginhost.GroupCMDB, FileName: "nope", SHA256: testSHA256}); !errors.Is(err, biz.ErrDiscoveryNotFound) {
+	if _, _, err := uc.RegisterDiscovery(ctx, biz.DiscoveryRegistration{Group: contract.GroupCMDB, FileName: "nope", SHA256: testSHA256}); !errors.Is(err, biz.ErrDiscoveryNotFound) {
 		t.Fatalf("RegisterDiscovery(unknown file) error = %v, want ErrDiscoveryNotFound", err)
 	}
 	wrongDigest := reg(v1)
@@ -213,8 +213,8 @@ func TestBundleUsecase_RegisterDiscovery(t *testing.T) {
 	}
 	for name, in := range map[string]biz.DiscoveryRegistration{
 		"unknown group": {Group: "monitor", FileName: "x", SHA256: testSHA256},
-		"bad file name": {Group: pluginhost.GroupCMDB, FileName: "../x", SHA256: testSHA256},
-		"bad digest":    {Group: pluginhost.GroupCMDB, FileName: "x", SHA256: "abc"},
+		"bad file name": {Group: contract.GroupCMDB, FileName: "../x", SHA256: testSHA256},
+		"bad digest":    {Group: contract.GroupCMDB, FileName: "x", SHA256: "abc"},
 	} {
 		if _, _, err := uc.RegisterDiscovery(ctx, in); !errors.Is(err, biz.ErrBundleInvalid) {
 			t.Fatalf("RegisterDiscovery(%s) error = %v, want ErrBundleInvalid", name, err)
@@ -234,12 +234,12 @@ func TestBundleUsecase_RegisterDiscovery(t *testing.T) {
 	// 新建：全部取自清单；限额 / 启停 / 备注取自入参；摘要大写也认。
 	in := reg(v1)
 	in.SHA256 = strings.ToUpper(in.SHA256)
-	in.Limits, in.Enabled, in.Remark = pluginhost.Limits{MemoryMB: 128}, false, "首次登记"
+	in.Limits, in.Enabled, in.Remark = contract.Limits{MemoryMB: 128}, false, "首次登记"
 	created, isNew, err := uc.RegisterDiscovery(ctx, in)
 	if err != nil || !isNew {
 		t.Fatalf("RegisterDiscovery(create) = created %v, error %v", isNew, err)
 	}
-	if created.Name != "collector" || created.Group != pluginhost.GroupCMDB || created.Version != "1.0.0" ||
+	if created.Name != "collector" || created.Group != contract.GroupCMDB || created.Version != "1.0.0" ||
 		created.FileName != "collector-v1" || created.SHA256 != v1.SHA256 || !bytes.Equal(created.Signature, signature) ||
 		created.Limits.MemoryMB != 128 || created.Enabled || created.Remark != "首次登记" || created.Revision != 1 {
 		t.Fatalf("RegisterDiscovery(create) bundle = %+v", created)
@@ -251,7 +251,7 @@ func TestBundleUsecase_RegisterDiscovery(t *testing.T) {
 
 	// 再登记同一份文件：什么都不写（revision、update_time、操作记录都不动），入参里的限额等被忽略。
 	again := reg(v1)
-	again.Limits, again.Remark = pluginhost.Limits{MemoryMB: 999}, "不该生效"
+	again.Limits, again.Remark = contract.Limits{MemoryMB: 999}, "不该生效"
 	same, isNew, err := uc.RegisterDiscovery(ctx, again)
 	if err != nil || isNew {
 		t.Fatalf("RegisterDiscovery(no-op) = created %v, error %v", isNew, err)
@@ -384,7 +384,7 @@ func jsonEqual(t *testing.T, a, b any) bool {
 
 func TestBundleUsecase_AuditSelection(t *testing.T) {
 	t.Parallel()
-	usage := &usageCheckerStub{group: pluginhost.GroupCMDB, used: []string{"busy"}}
+	usage := &usageCheckerStub{group: contract.GroupCMDB, used: []string{"busy"}}
 	uc, store := newBundleUC(usage)
 	ctx := context.Background()
 
@@ -420,7 +420,7 @@ func TestBundleUsecase_AuditSelection(t *testing.T) {
 	expect("create", biz.AuditCreate, map[string]any{
 		"version": "1.0.0", "sha256": created.SHA256, "file_name": "collector-linux-amd64", "plugins": []any{"busy", "huawei"},
 	})
-	if a := store.Audits()[0]; a.BundleID != id || a.Group != pluginhost.GroupCMDB || a.BundleName != "collector" {
+	if a := store.Audits()[0]; a.BundleID != id || a.Group != contract.GroupCMDB || a.BundleName != "collector" {
 		t.Fatalf("create audit identity = %+v", a)
 	}
 
@@ -438,20 +438,20 @@ func TestBundleUsecase_AuditSelection(t *testing.T) {
 		expect(step, action, detail)
 	}
 	sameItems := []biz.Item{
-		{Name: "busy", Title: "插件 busy", Meta: pluginhost.ItemMeta{Models: []string{"host"}}},
-		{Name: "huawei", Title: "插件 huawei", Meta: pluginhost.ItemMeta{Models: []string{"host"}}},
+		{Name: "busy", Title: "插件 busy", Meta: contract.ItemMeta{Models: []string{"host"}}},
+		{Name: "huawei", Title: "插件 huawei", Meta: contract.ItemMeta{Models: []string{"host"}}},
 	}
 	retitled := slices.Clone(sameItems)
 	retitled[1].Title = "华为云"
 	newDigest := strings.Repeat("cd", 32)
 
 	// 没变的不记。
-	update("same values", biz.BundleUpdate{Version: ptr("1.0.0"), Remark: ptr(""), Items: &sameItems, Limits: &pluginhost.Limits{}, Signature: ptr([]byte{})}, "", nil)
+	update("same values", biz.BundleUpdate{Version: ptr("1.0.0"), Remark: ptr(""), Items: &sameItems, Limits: &contract.Limits{}, Signature: ptr([]byte{})}, "", nil)
 	// 其余变化记 update + 变了哪些字段（固定顺序）。
 	update("remark", biz.BundleUpdate{Remark: ptr("备注")}, biz.AuditUpdate, map[string]any{"changed": []any{"remark"}})
 	update("item title only", biz.BundleUpdate{Items: &retitled}, biz.AuditUpdate, map[string]any{"changed": []any{"items"}})
 	update("several", biz.BundleUpdate{
-		Remark: ptr("又改"), Limits: &pluginhost.Limits{MemoryMB: 64}, Signature: ptr(bytes.Repeat([]byte{1}, 64)), Version: ptr("1.1.0"),
+		Remark: ptr("又改"), Limits: &contract.Limits{MemoryMB: 64}, Signature: ptr(bytes.Repeat([]byte{1}, 64)), Version: ptr("1.1.0"),
 	}, biz.AuditUpdate, map[string]any{"changed": []any{"version", "signature", "limits", "remark"}})
 	// 换了摘要或文件名记 upgrade，带前后值与当前插件名。
 	update("digest", biz.BundleUpdate{SHA256: &newDigest, Version: ptr("2.0.0")}, biz.AuditUpgrade, map[string]any{

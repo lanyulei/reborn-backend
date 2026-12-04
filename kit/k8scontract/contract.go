@@ -10,10 +10,9 @@ package k8scontract
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
-	"strings"
+
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 )
 
 // 接入方式（k8s_cluster.access_mode）。
@@ -194,48 +193,17 @@ func NewToken(tokenID string) (token string, hash []byte, err error) {
 	return tokenID + "." + secret, HashSecret(secret), nil
 }
 
-// ParseToken 拆出令牌里的令牌 ID 与密钥；格式不对返回 ok = false。
+// ParseToken 拆出令牌里的令牌 ID 与密钥；格式不对返回 ok = false。令牌 ID 须为规范形式的 UUID
+// （它会被用作数据库的 uuid 参数与进程内限速 / 缓存的键，见 kit/secretbox.ParseToken）。
 func ParseToken(token string) (tokenID, secret string, ok bool) {
-	tokenID, secret, ok = strings.Cut(token, ".")
-	if !ok || !canonicalUUID(tokenID) || len(secret) < 32 || len(secret) > 128 {
-		return "", "", false
-	}
-	return tokenID, secret, true
+	return secretbox.ParseToken(token, "")
 }
 
-// canonicalUUID 报告 s 是否为规范形式的 UUID（8-4-4-4-12，小写十六进制）。令牌 ID 会被用作数据库的
-// uuid 参数与进程内限速 / 缓存的键：不是 UUID 会让查询报错（未认证的入口因此返回 500），大小写变体
-// 则在数据库里等价、在缓存键上不等价（可借此绕开按令牌的限速）。
-func canonicalUUID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch i {
-		case 8, 13, 18, 23:
-			if c != '-' {
-				return false
-			}
-		default:
-			if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// HashSecret 密钥的摘要（k8s_agent_token.token_hash、k8s_exec_ticket.token_hash）。
-func HashSecret(secret string) []byte {
-	sum := sha256.Sum256([]byte(secret))
-	return sum[:]
-}
+// HashSecret 密钥的摘要（k8s_agent_token.token_hash、k8s_exec_ticket.token_hash）= kit/secretbox.HashToken。
+func HashSecret(secret string) []byte { return secretbox.HashToken(secret) }
 
 // SecretMatches 常数时间比较密钥与落库摘要。
-func SecretMatches(secret string, hash []byte) bool {
-	return subtle.ConstantTimeCompare(HashSecret(secret), hash) == 1
-}
+func SecretMatches(secret string, hash []byte) bool { return secretbox.TokenMatches(hash, secret) }
 
 // NewTicket 生成一次性票据（终端），返回明文与应落库的摘要。
 func NewTicket() (ticket string, hash []byte, err error) {

@@ -9,11 +9,11 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
 	"github.com/lanyulei/reborn/backend/kit/eventbus/events"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 type gateFake struct{ seen map[string]bool }

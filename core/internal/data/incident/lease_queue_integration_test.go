@@ -9,7 +9,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 租约队列的通用 SQL（kit/dbx.LeaseQueue）在真实表上的语义：领取即持有租约（期内别的领取拿不到、尝试次数 +1）；

@@ -7,8 +7,9 @@
 package main
 
 import (
-	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 	"github.com/lanyulei/reborn/backend/notify/internal/data"
@@ -19,16 +20,11 @@ import (
 	"log/slog"
 )
 
-import (
-	_ "go.uber.org/automaxprocs"
-	_ "time/tzdata"
-)
-
 // Injectors from wire.go:
 
-// wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeline, notify *conf.Notify, plugin *kitconf.Plugin, logger *slog.Logger) (*kratos.App, func(), error) {
-	roles, err := server.NewRoles(pipeline)
+// wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
+func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeline, notify *conf.Notify, plugin *kitconf.Plugin, outbound *kitconf.Outbound, logger *slog.Logger) ([]transport.Server, func(), error) {
+	v, err := server.NewRoles(confServer, pipeline, logger)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -36,12 +32,12 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 	if err != nil {
 		return nil, nil, err
 	}
-	v, err := data.NewSecretBox(notify)
+	v2, err := data.NewSecretBox(notify, logger)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
-	configRepo := data.NewConfigRepo(dataData, v)
+	configRepo := data.NewConfigRepo(dataData, v2)
 	rateBucketRepo := data.NewRateBucketRepo(dataData)
 	configCache := biz.NewConfigCache(configRepo, rateBucketRepo, logger)
 	ingressRepo := data.NewIngressRepo(dataData)
@@ -62,8 +58,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 		return nil, nil, err
 	}
 	backbone := data.NewBackboneStatus(pipeline, natsBackbone)
-	health := server.NewHealth(configCache, dataData, backbone)
-	httpServer := server.NewHTTPServer(confServer, roles, logger, producerAuth, ingressService, metrics, health)
+	health := server.NewHealth(configCache, dataData, backbone, logger)
+	httpServer := server.NewHTTPServer(confServer, v, logger, producerAuth, ingressService, metrics, health)
 	eventRepo := data.NewEventRepo(dataData)
 	eventSource := data.NewEventSource(pipeline, eventRepo, natsBackbone)
 	routerUsecase := biz.NewRouterUsecase(eventSource, configCache, logger)
@@ -79,7 +75,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 		return nil, nil, err
 	}
 	pluginSender := channel.NewPluginSender(host)
-	channelSender := channel.NewMux(pluginSender)
+	policy, err := netguard.FromConf(outbound)
+	if err != nil {
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	channelSender := channel.NewMux(pluginSender, policy)
 	renderer := biz.NewRenderer()
 	senderUsecase := biz.NewSenderUsecase(bizDispatchRepo, configCache, rateBucketRepo, channelSender, renderer, logger)
 	dlqRepo := data.NewDlqRepo(dataData)
@@ -100,9 +104,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 		cleanup()
 		return nil, nil, err
 	}
-	v2 := server.NewServers(roles, logger, httpServer, set)
-	app := newApp(logger, v2)
-	return app, func() {
+	v3 := server.NewServers(v, logger, httpServer, set)
+	return v3, func() {
 		cleanup4()
 		cleanup3()
 		cleanup2()

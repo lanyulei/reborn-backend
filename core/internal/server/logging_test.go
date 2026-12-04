@@ -25,7 +25,7 @@ func TestHTTPServer_LoginLogNoPlaintextPassword(t *testing.T) {
 	}))
 	svc := newTestServices(t)
 	signer := svc.signer
-	srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, logger, svc.services(), svc.signer, svc.authz, AllRoles(), nil, nil)
+	srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, logger, svc.services(), svc.signer, svc.authz, AllRoles(), nil, nil, nil, nil)
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 

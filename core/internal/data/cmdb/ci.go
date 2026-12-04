@@ -72,13 +72,13 @@ var errCIUniqueRuleViolated = errors.New("cmdb ci violates a unique rule")
 
 // mapCIUniqueViolation 名称 / 唯一规则冲突映射为业务错误。
 func mapCIUniqueViolation(err error) error {
-	if isUniqueViolation(err, "uq_cmdb_ci_model_name") {
+	if dbx.IsUniqueViolation(err, "uq_cmdb_ci_model_name") {
 		return biz.DuplicateName()
 	}
-	if isUniqueViolation(err, "uq_cmdb_ci_unique_rule_key") {
+	if dbx.IsUniqueViolation(err, "uq_cmdb_ci_unique_rule_key") {
 		return errCIUniqueRuleViolated
 	}
-	if isForeignKeyViolation(err) {
+	if dbx.IsForeignKeyViolation(err) {
 		return biz.ErrModelNotFound
 	}
 	return err
@@ -151,10 +151,7 @@ func (r *ciRepo) Get(ctx context.Context, id string) (*biz.CI, error) {
 	row := r.data.Pool.QueryRow(ctx, "SELECT "+ciSelectColumns+ciFrom+"WHERE c.id = $1 AND c.delete_time IS NULL", id)
 	ci, err := scanCI(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrCINotFound
-		}
-		return nil, fmt.Errorf("get cmdb ci: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrCINotFound, "get cmdb ci")
 	}
 	return ci, nil
 }
@@ -185,10 +182,7 @@ func (r *ciRepo) GetByName(ctx context.Context, modelCode, name string) (*biz.CI
 	row := r.data.Pool.QueryRow(ctx, "SELECT "+ciSelectColumns+ciFrom+"WHERE c.model_code = $1 AND c.name = $2 AND c.delete_time IS NULL", modelCode, name)
 	ci, err := scanCI(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrCINotFound
-		}
-		return nil, fmt.Errorf("get cmdb ci by name: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrCINotFound, "get cmdb ci by name")
 	}
 	return ci, nil
 }
@@ -435,10 +429,7 @@ func (r *ciRepo) SoftDelete(ctx context.Context, id string, at time.Time, h *biz
 	return mapDeadlock(dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		var one int
 		if err := tx.QueryRow(ctx, "SELECT 1 FROM cmdb_ci WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&one); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrCINotFound
-			}
-			return fmt.Errorf("lock cmdb ci: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrCINotFound, "lock cmdb ci")
 		}
 		var relations int64
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM cmdb_relation WHERE src_id = $1 OR dst_id = $1", id).Scan(&relations); err != nil {
@@ -469,11 +460,8 @@ func (r *ciRepo) unclaim(ctx context.Context, ci *biz.CI, actor biz.Actor, at ti
 		var oldSource, oldExternal string
 		err := tx.QueryRow(ctx, "SELECT source, external_id FROM cmdb_ci WHERE id = $1 AND delete_time IS NULL FOR UPDATE", ci.ID).
 			Scan(&oldSource, &oldExternal)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrCINotFound
-		}
 		if err != nil {
-			return fmt.Errorf("load cmdb ci: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrCINotFound, "load cmdb ci")
 		}
 		if !strings.HasPrefix(oldSource, "sync:") {
 			return biz.ErrNotSyncManaged
@@ -507,10 +495,7 @@ func (r *ciRepo) GetDeleted(ctx context.Context, id string) (*biz.CI, error) {
 	row := r.data.Pool.QueryRow(ctx, "SELECT "+ciSelectColumns+ciFrom+"WHERE c.id = $1 AND c.delete_time IS NOT NULL", id)
 	ci, err := scanCI(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrCINotFound
-		}
-		return nil, fmt.Errorf("get deleted cmdb ci: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrCINotFound, "get deleted cmdb ci")
 	}
 	return ci, nil
 }

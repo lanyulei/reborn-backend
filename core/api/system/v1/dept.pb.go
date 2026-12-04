@@ -1670,21 +1670,21 @@ const file_system_v1_dept_proto_rawDesc = "" +
 	"\x17RemoveDeptMemberRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12!\n" +
 	"\auser_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06userId\"\x1a\n" +
-	"\x18RemoveDeptMemberResponse2\x80\v\n" +
-	"\vDeptService\x12y\n" +
+	"\x18RemoveDeptMemberResponse2\xa9\r\n" +
+	"\vDeptService\x12\x94\x01\n" +
 	"\n" +
-	"CreateDept\x12\x1c.system.v1.CreateDeptRequest\x1a\x1d.system.v1.CreateDeptResponse\".\xc2\xf3\x18\f创建部门\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/system/dept\x12~\n" +
+	"CreateDept\x12\x1c.system.v1.CreateDeptRequest\x1a\x1d.system.v1.CreateDeptResponse\"I\xc2\xf3\x18\f创建部门\xca\xf3\x18\x17system.dept.create_dept\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/system/dept\x12\x99\x01\n" +
 	"\n" +
-	"UpdateDept\x12\x1c.system.v1.UpdateDeptRequest\x1a\x1d.system.v1.UpdateDeptResponse\"3\xc2\xf3\x18\f更新部门\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/system/dept/{id}\x12}\n" +
-	"\bMoveDept\x12\x1a.system.v1.MoveDeptRequest\x1a\x1b.system.v1.MoveDeptResponse\"8\xc2\xf3\x18\f移动部门\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/system/dept/{id}/move\x12{\n" +
+	"UpdateDept\x12\x1c.system.v1.UpdateDeptRequest\x1a\x1d.system.v1.UpdateDeptResponse\"N\xc2\xf3\x18\f更新部门\xca\xf3\x18\x17system.dept.update_dept\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/system/dept/{id}\x12\x96\x01\n" +
+	"\bMoveDept\x12\x1a.system.v1.MoveDeptRequest\x1a\x1b.system.v1.MoveDeptResponse\"Q\xc2\xf3\x18\f移动部门\xca\xf3\x18\x15system.dept.move_dept\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/system/dept/{id}/move\x12\x96\x01\n" +
 	"\n" +
-	"DeleteDept\x12\x1c.system.v1.DeleteDeptRequest\x1a\x1d.system.v1.DeleteDeptResponse\"0\xc2\xf3\x18\f删除部门\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/system/dept/{id}\x12x\n" +
-	"\aGetDept\x12\x19.system.v1.GetDeptRequest\x1a\x1a.system.v1.GetDeptResponse\"6\xc2\xf3\x18\x12查询部门详情\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/dept/{id}\x12y\n" +
-	"\tListDepts\x12\x1b.system.v1.ListDeptsRequest\x1a\x1c.system.v1.ListDeptsResponse\"1\xc2\xf3\x18\x12查询部门列表\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/system/dept\x12\x97\x01\n" +
-	"\x0eAddDeptMembers\x12 .system.v1.AddDeptMembersRequest\x1a!.system.v1.AddDeptMembersResponse\"@\xc2\xf3\x18\x12添加部门成员\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/system/dept/{id}/member\x12\x97\x01\n" +
-	"\x0fListDeptMembers\x12!.system.v1.ListDeptMembersRequest\x1a\".system.v1.ListDeptMembersResponse\"=\xc2\xf3\x18\x12查询部门成员\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/system/dept/{id}/member\x12\xa9\x01\n" +
-	"\x12ListUserCandidates\x12$.system.v1.ListUserCandidatesRequest\x1a%.system.v1.ListUserCandidatesResponse\"F\xc2\xf3\x18\x18查询部门可选用户\x82\xd3\xe4\x93\x02$\x12\"/api/v1/system/dept-user-candidate\x12\xa4\x01\n" +
-	"\x10RemoveDeptMember\x12\".system.v1.RemoveDeptMemberRequest\x1a#.system.v1.RemoveDeptMemberResponse\"G\xc2\xf3\x18\x12移除部门成员\x82\xd3\xe4\x93\x02+*)/api/v1/system/dept/{id}/member/{user_id}B:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"DeleteDept\x12\x1c.system.v1.DeleteDeptRequest\x1a\x1d.system.v1.DeleteDeptResponse\"K\xc2\xf3\x18\f删除部门\xca\xf3\x18\x17system.dept.delete_dept\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/system/dept/{id}\x12\x90\x01\n" +
+	"\aGetDept\x12\x19.system.v1.GetDeptRequest\x1a\x1a.system.v1.GetDeptResponse\"N\xc2\xf3\x18\x12查询部门详情\xca\xf3\x18\x14system.dept.get_dept\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/dept/{id}\x12\x93\x01\n" +
+	"\tListDepts\x12\x1b.system.v1.ListDeptsRequest\x1a\x1c.system.v1.ListDeptsResponse\"K\xc2\xf3\x18\x12查询部门列表\xca\xf3\x18\x16system.dept.list_depts\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/system/dept\x12\xb7\x01\n" +
+	"\x0eAddDeptMembers\x12 .system.v1.AddDeptMembersRequest\x1a!.system.v1.AddDeptMembersResponse\"`\xc2\xf3\x18\x12添加部门成员\xca\xf3\x18\x1csystem.dept.add_dept_members\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/system/dept/{id}/member\x12\xb8\x01\n" +
+	"\x0fListDeptMembers\x12!.system.v1.ListDeptMembersRequest\x1a\".system.v1.ListDeptMembersResponse\"^\xc2\xf3\x18\x12查询部门成员\xca\xf3\x18\x1dsystem.dept.list_dept_members\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/system/dept/{id}/member\x12\xcd\x01\n" +
+	"\x12ListUserCandidates\x12$.system.v1.ListUserCandidatesRequest\x1a%.system.v1.ListUserCandidatesResponse\"j\xc2\xf3\x18\x18查询部门可选用户\xca\xf3\x18 system.dept.list_user_candidates\x82\xd3\xe4\x93\x02$\x12\"/api/v1/system/dept-user-candidate\x12\xc6\x01\n" +
+	"\x10RemoveDeptMember\x12\".system.v1.RemoveDeptMemberRequest\x1a#.system.v1.RemoveDeptMemberResponse\"i\xc2\xf3\x18\x12移除部门成员\xca\xf3\x18\x1esystem.dept.remove_dept_member\x82\xd3\xe4\x93\x02+*)/api/v1/system/dept/{id}/member/{user_id}B:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_dept_proto_rawDescOnce sync.Once

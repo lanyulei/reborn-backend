@@ -121,7 +121,7 @@ func (uc *RuleUsecase) Batch(ctx context.Context, userID string, in BatchInput) 
 			return nil, err
 		}
 	}
-	rules, err := uc.reader.ListByIDs(ctx, in.IDs)
+	rules, err := uc.rules.ListByIDs(ctx, in.IDs)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +170,7 @@ func (uc *RuleUsecase) batchOne(ctx context.Context, userID string, scope Scope,
 	case BatchDisable:
 		return uc.toggle(ctx, rule, false, userID)
 	case BatchDelete:
-		return uc.writer.Delete(ctx, rule, RuleChange{Action: mc.RuleActionDelete, Summary: "批量删除", Operator: userID})
+		return uc.rules.Delete(ctx, rule, RuleChange{Action: mc.RuleActionDelete, Summary: "批量删除", Operator: userID})
 	case BatchMove:
 		if rule.Spec.GroupID == *in.GroupID {
 			return nil

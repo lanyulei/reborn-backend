@@ -44,8 +44,10 @@ func TestScopeRepoGrant(t *testing.T) {
 		}
 	}
 
-	// 管理端先给了一部分；并入不丢、同条目取较高档位、不降级。
+	// 管理端先给了一部分；并入不丢、同条目取较高档位、不降级。已经覆盖的授权（team-a 已是 edit 再申请 view）
+	// 不重写：不 bump 配置版本、不留第二条审计——变更单重领 / 重做因此幂等。
 	v0 := e.cfg(kc.CfgRoleScope)
+	a0 := e.scopeAudits()
 	if err := e.scopes.Replace(ctx, roleA, []*biz.RoleScope{item(c1.ID, "team-a", kc.LevelView)}, audit); err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +57,11 @@ func TestScopeRepoGrant(t *testing.T) {
 		}
 	}
 	want(roleA, item(c1.ID, "team-a", kc.LevelEdit), item(c1.ID, "team-b", kc.LevelEdit))
-	if v := e.cfg(kc.CfgRoleScope); v != v0+4 { // 一次整组替换 + 三次并入，每次写入 bump 一次
-		t.Fatalf("cfg version = %d, want %d", v, v0+4)
+	if v := e.cfg(kc.CfgRoleScope); v != v0+3 { // 一次整组替换 + 两次有变化的并入；已覆盖的那次不写
+		t.Fatalf("cfg version = %d, want %d", v, v0+3)
+	}
+	if a := e.scopeAudits(); a != a0+3 {
+		t.Fatalf("role-scope audits = %d, want %d (no audit for a grant that changes nothing)", a, a0+3)
 	}
 
 	// 并发并入：一条都不丢。

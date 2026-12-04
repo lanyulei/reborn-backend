@@ -3,7 +3,10 @@ package data
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -41,14 +44,14 @@ func scanClaimed(scan func(dest ...any) error) (*biz.ClaimedDispatch, error) {
 // Claim implements biz.DispatchRepo：status IN (1,4) 且到期 → 2，attempts+1 作围栏，
 // 租约写入 next_retry_time；paused 渠道排除（空切片不加子句——`= ANY(NULL)` 会排除全部）。
 func (r *dispatchRepo) Claim(ctx context.Context, limit int, lease time.Duration, paused []string) ([]*biz.ClaimedDispatch, error) {
-	where := "status IN (1, 4) AND next_retry_time <= now()"
+	where := "status IN (" + notifycontract.SQLDispatchClaimable + ") AND next_retry_time <= now()"
 	args := []any{limit, lease}
 	if len(paused) > 0 {
 		where += " AND NOT (channel_id = ANY($3::uuid[]))"
 		args = append(args, paused)
 	}
 	rows, err := r.data.Pool.Query(ctx,
-		`UPDATE notify_dispatch d SET status = 2, attempts = d.attempts + 1, next_retry_time = now() + $2
+		`UPDATE notify_dispatch d SET status = `+sqlDispatchSending+`, attempts = d.attempts + 1, next_retry_time = now() + $2
 		 WHERE (d.id, d.create_time) IN (
 		   SELECT id, create_time FROM notify_dispatch WHERE `+where+`
 		   ORDER BY next_retry_time LIMIT $1 FOR UPDATE SKIP LOCKED)
@@ -69,14 +72,23 @@ func (r *dispatchRepo) Claim(ctx context.Context, limit int, lease time.Duration
 }
 
 // fence 围栏条件：主键 + 分区键 + 仍为 sending + 本次声明的 attempts。
-const fence = " WHERE id = $1 AND create_time = $2 AND status = 2 AND attempts = $3"
+// 状态字面量拼进语句而不作参数（索引谓词与执行计划不变），取值只来自契约。
+var (
+	sqlDispatchPending = strconv.Itoa(int(biz.DispatchPending))
+	sqlDispatchSending = strconv.Itoa(int(biz.DispatchSending))
+	sqlDispatchSent    = strconv.Itoa(int(biz.DispatchSent))
+	sqlDispatchFailed  = strconv.Itoa(int(biz.DispatchFailed))
+	sqlDispatchDead    = strconv.Itoa(int(biz.DispatchDead))
+)
+
+var fence = " WHERE id = $1 AND create_time = $2 AND status = " + sqlDispatchSending + " AND attempts = $3"
 
 // Release implements biz.DispatchRepo：放回 pending 且撤销本次尝试计数。publish_state
 // 回拨为 0：nats 骨干下由 relay 在到期时重新发布（pg 骨干该列恒 0，无影响）；同时清掉
 // relay 残留的认领租约（迁移 0046），否则到期后还要等租约过期才会被重新发布。
 func (r *dispatchRepo) Release(ctx context.Context, d *biz.ClaimedDispatch, delay time.Duration) error {
 	tag, err := r.data.Pool.Exec(ctx,
-		"UPDATE notify_dispatch SET status = 1, attempts = attempts - 1, next_retry_time = now() + $4, publish_state = 0, relay_claim_until = NULL"+fence,
+		"UPDATE notify_dispatch SET status = "+sqlDispatchPending+", attempts = attempts - 1, next_retry_time = now() + $4, publish_state = 0, relay_claim_until = NULL"+fence,
 		d.ID, d.CreateTime, d.Attempts, delay)
 	if err != nil {
 		return fmt.Errorf("release dispatch: %w", err)
@@ -101,9 +113,9 @@ func (r *dispatchRepo) ReleaseBatch(ctx context.Context, ds []*biz.ClaimedDispat
 		ids[i], createTimes[i], attempts[i] = d.ID, d.CreateTime, d.Attempts
 	}
 	if _, err := r.data.Pool.Exec(ctx,
-		`UPDATE notify_dispatch d SET status = 1, attempts = d.attempts - 1, next_retry_time = now() + $4::interval, publish_state = 0, relay_claim_until = NULL
+		`UPDATE notify_dispatch d SET status = `+sqlDispatchPending+`, attempts = d.attempts - 1, next_retry_time = now() + $4::interval, publish_state = 0, relay_claim_until = NULL
 		 FROM unnest($1::uuid[], $2::timestamptz[], $3::int[]) AS m(id, create_time, attempts)
-		 WHERE d.id = m.id AND d.create_time = m.create_time AND d.status = 2 AND d.attempts = m.attempts`,
+		 WHERE d.id = m.id AND d.create_time = m.create_time AND d.status = `+sqlDispatchSending+` AND d.attempts = m.attempts`,
 		ids, createTimes, attempts, delay); err != nil {
 		return fmt.Errorf("release dispatches: %w", err)
 	}
@@ -139,14 +151,14 @@ func finishDispatch(ctx context.Context, tx pgx.Tx, id string, createTime time.T
 	dead := !res.OK && (!res.Retryable || attempts >= maxAttempts)
 	switch {
 	case res.OK:
-		batch.Queue("UPDATE notify_dispatch SET status = 3, next_retry_time = NULL, last_error = NULL"+snapshotSet+fence,
+		batch.Queue("UPDATE notify_dispatch SET status = "+sqlDispatchSent+", next_retry_time = NULL, last_error = NULL"+snapshotSet+fence,
 			id, createTime, attempts, snapshot, tplID)
 	case !dead:
 		// 到期时刻取数据库 now()（Claim 亦按 now() 比较：同一时钟源，AGENTS §13.2）。
-		batch.Queue("UPDATE notify_dispatch SET status = 4, next_retry_time = now() + $6, last_error = $7"+snapshotSet+fence,
+		batch.Queue("UPDATE notify_dispatch SET status = "+sqlDispatchFailed+", next_retry_time = now() + $6, last_error = $7"+snapshotSet+fence,
 			id, createTime, attempts, snapshot, tplID, res.RetryAfter, dbx.NilIfEmpty(res.Error))
 	default:
-		batch.Queue("UPDATE notify_dispatch SET status = 5, next_retry_time = NULL, last_error = $6"+snapshotSet+fence,
+		batch.Queue("UPDATE notify_dispatch SET status = "+sqlDispatchDead+", next_retry_time = NULL, last_error = $6"+snapshotSet+fence,
 			id, createTime, attempts, snapshot, tplID, dbx.NilIfEmpty(res.Error))
 	}
 	if dead {
@@ -184,7 +196,7 @@ func (r *dispatchRepo) ReapExpired(ctx context.Context, limit int, maxAttempts i
 	n := 0
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx,
-			"SELECT "+claimedColumns+" FROM notify_dispatch d WHERE d.status = 2 AND d.next_retry_time < now()"+
+			"SELECT "+claimedColumns+" FROM notify_dispatch d WHERE d.status = "+sqlDispatchSending+" AND d.next_retry_time < now()"+
 				" ORDER BY d.next_retry_time LIMIT $1 FOR UPDATE SKIP LOCKED", limit)
 		if err != nil {
 			return fmt.Errorf("scan expired leases: %w", err)
@@ -263,11 +275,11 @@ func reapDispatches(ctx context.Context, tx pgx.Tx, expired []*biz.ClaimedDispat
 	// （单行形态此时传 NULL，COALESCE 后同样保持原值）。
 	batch.Queue(
 		`UPDATE notify_dispatch d SET
-		   status = CASE WHEN m.dead THEN 5 ELSE 4 END,
+		   status = CASE WHEN m.dead THEN `+sqlDispatchDead+` ELSE `+sqlDispatchFailed+` END,
 		   next_retry_time = CASE WHEN m.dead THEN NULL ELSE now() + m.retry_us * interval '1 microsecond' END,
 		   last_error = $6::varchar
 		 FROM unnest($1::uuid[], $2::timestamptz[], $3::int[], $4::boolean[], $5::bigint[]) AS m(id, create_time, attempts, dead, retry_us)
-		 WHERE d.id = m.id AND d.create_time = m.create_time AND d.status = 2 AND d.attempts = m.attempts`,
+		 WHERE d.id = m.id AND d.create_time = m.create_time AND d.status = `+sqlDispatchSending+` AND d.attempts = m.attempts`,
 		ids, createTimes, attempts, deads, retryMicros, leaseExpiredError)
 	if len(deadIDs) > 0 {
 		batch.Queue(

@@ -16,6 +16,8 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
 service SystemConfigService {
   // GetSystemConfig 查询系统配置（未配置过的字段返回空串，前端兜底默认值）。
   rpc GetSystemConfig(GetSystemConfigRequest) returns (GetSystemConfigResponse) {
+    option (system.v1.perm) = "system.config.get_system_config";
+    option (system.v1.anonymous) = true;
     option (google.api.http) = {
       get: "/api/v1/system/config"
     };
@@ -23,6 +25,7 @@ service SystemConfigService {
   }
   // UpdateSystemConfig 全量覆盖系统配置（四个字段同时提交，空串表示清空该项）。
   rpc UpdateSystemConfig(UpdateSystemConfigRequest) returns (UpdateSystemConfigResponse) {
+    option (system.v1.perm) = "system.config.update_system_config";
     option (google.api.http) = {
       put: "/api/v1/system/config"
       body: "*"
@@ -32,6 +35,8 @@ service SystemConfigService {
   // UploadSystemLogo 上传本地 logo 图片（覆盖式单文件），返回带内容指纹的
   // URL；前端将其填入配置的 logo 字段随 UpdateSystemConfig 落库。
   rpc UploadSystemLogo(UploadSystemLogoRequest) returns (UploadSystemLogoResponse) {
+    option (system.v1.perm) = "system.config.upload_system_logo";
+    option (system.v1.no_tool) = true;  // 二进制 HttpBody，无法以 JSON 工具表达
     option (google.api.http) = {
       post: "/api/v1/system/config/logo"
       body: "*"
@@ -41,6 +46,9 @@ service SystemConfigService {
   // GetSystemLogo 以原始字节流返回当前 logo 图片（HttpBody），供 <img> 直载；
   // 匿名可读（登录页使用）。从未上传过返回 LOGO_NOT_FOUND。
   rpc GetSystemLogo(GetSystemLogoRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "system.config.get_system_logo";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 二进制 HttpBody，无法以 JSON 工具表达
     option (google.api.http) = {
       get: "/api/v1/system/config/logo"
     };

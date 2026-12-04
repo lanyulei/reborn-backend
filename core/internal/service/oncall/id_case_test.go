@@ -11,7 +11,7 @@ import (
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	jwtx "github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
 	"github.com/golang-jwt/jwt/v5"
@@ -126,7 +126,7 @@ func (svcUsers) Lookup(_ context.Context, ids []string) (map[string]*biz.User, e
 
 type noopWriter struct{}
 
-func (noopWriter) NotifyEvent(_ context.Context, _ txrun.Tx, _ biznotify.Event) (*biznotify.Event, error) {
+func (noopWriter) NotifyEvent(_ context.Context, _ txrun.Tx, _ biznotify.Notice) (*biznotify.Event, error) {
 	return &biznotify.Event{ID: "ev"}, nil
 }
 

@@ -17,21 +17,6 @@ import (
 // InhibitProviderSet 抑制规则与记录规则的 biz providers（由组合根并入 ProviderSet）。
 var InhibitProviderSet = wire.NewSet(wire.Struct(new(InhibitDeps), "*"), NewInhibitUsecase, NewRecordRuleUsecase)
 
-// InhibitWriter 抑制规则写仓储。每个方法一个事务，同事务 bump monitor_cfg_version 的 monitor_inhibit 行。
-type InhibitWriter interface {
-	// Create 作用分组已不存在返回 ErrGroupNotFound。
-	Create(ctx context.Context, in *Inhibit, actor string) error
-	// Update 乐观锁：版本不一致返回 ErrVersionConflict，不存在返回 ErrInhibitNotFound。
-	Update(ctx context.Context, in *Inhibit, expectVersion int32, actor string) error
-	Delete(ctx context.Context, id string, expectVersion int32, actor string) error
-}
-
-// InhibitStats 抑制规则的命中统计（运行表，引擎写）。
-type InhibitStats interface {
-	// InhibitedCounts 各抑制规则当前抑制着的活跃事件数；没有的不在结果中。
-	InhibitedCounts(ctx context.Context, inhibitIDs []string) (map[string]int32, error)
-}
-
 // InhibitView 抑制规则及其展示信息。
 type InhibitView struct {
 	*Inhibit
@@ -59,12 +44,10 @@ const previewInhibitID = "preview"
 // 作用分组只读以上，变更要求可管理；作用于全部分组的抑制规则有任一分组范围即可见、仅超级管理员可维护。
 type InhibitUsecase struct {
 	scopes *ScopeUsecase
-	reader InhibitReader
-	writer InhibitWriter
-	stats  InhibitStats
-	alerts AlertReader
-	rules  RuleReader
-	mutes  MuteReader
+	repo   InhibitRepo
+	alerts AlertRepo
+	rules  RuleRepo
+	mutes  MuteRepo
 	names  names
 	// decorator 补齐预览里事件视图的第二、三期展示名；可为 nil。
 	decorator AlertViewDecorator
@@ -73,27 +56,23 @@ type InhibitUsecase struct {
 
 // InhibitDeps 抑制规则用例的依赖。
 type InhibitDeps struct {
-	Scopes     *ScopeUsecase
-	Reader     InhibitReader
-	Writer     InhibitWriter
-	Stats      InhibitStats
-	Alerts     AlertReader
-	Rules      RuleReader
-	RuleLookup RuleLookup
-	Mutes      MuteReader
-	Dir        Directory
+	Scopes *ScopeUsecase
+	Repo   InhibitRepo
+	Alerts AlertRepo
+	Rules  RuleRepo
+	Mutes  MuteRepo
+	Dir    Directory
 	// 以下为第二、三期的可选协作者（nil = 不启用对应能力）。
+	// Decorator 补齐预览里事件视图的展示名；nil 时预览的事件视图不带第二、三期的展示名。
 	Decorator AlertViewDecorator
 }
 
-// NewInhibitUsecase new an InhibitUsecase（预览的事件视图不带第二、三期的展示名）。
+// NewInhibitUsecase new an InhibitUsecase.
 func NewInhibitUsecase(d InhibitDeps) *InhibitUsecase {
-	uc := &InhibitUsecase{
-		scopes: d.Scopes, reader: d.Reader, writer: d.Writer, stats: d.Stats, alerts: d.Alerts, rules: d.Rules, mutes: d.Mutes,
-		names: names{dir: d.Dir, rules: d.RuleLookup}, now: time.Now,
+	return &InhibitUsecase{
+		scopes: d.Scopes, repo: d.Repo, alerts: d.Alerts, rules: d.Rules, mutes: d.Mutes,
+		names: names{dir: d.Dir, rules: d.Rules}, now: time.Now, decorator: d.Decorator,
 	}
-	uc.decorator = d.Decorator
-	return uc
 }
 
 // InhibitListQuery 抑制规则列表查询入参。
@@ -117,7 +96,7 @@ func (uc *InhibitUsecase) List(ctx context.Context, userID string, q InhibitList
 	if q.GroupID != "" {
 		filter.Groups = relatedGroups(scope, q.GroupID)
 	}
-	items, total, err := uc.reader.List(ctx, filter, page, pageSize)
+	items, total, err := uc.repo.List(ctx, filter, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -144,7 +123,7 @@ func (uc *InhibitUsecase) Get(ctx context.Context, userID, id string) (*InhibitV
 	if err != nil {
 		return nil, err
 	}
-	in, err := uc.reader.Get(ctx, id)
+	in, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +156,7 @@ func (uc *InhibitUsecase) views(ctx context.Context, scope Scope, items []*Inhib
 	counts := map[string]int32{}
 	if len(ids) > 0 {
 		var err error
-		if counts, err = uc.stats.InhibitedCounts(ctx, ids); err != nil {
+		if counts, err = uc.repo.InhibitedCounts(ctx, ids); err != nil {
 			return nil, err
 		}
 	}
@@ -262,7 +241,7 @@ func (uc *InhibitUsecase) Create(ctx context.Context, userID string, spec Inhibi
 	if err != nil {
 		return nil, err
 	}
-	if err := uc.writer.Create(ctx, &Inhibit{ID: id, Spec: spec}, userID); err != nil {
+	if err := uc.repo.Create(ctx, &Inhibit{ID: id, Spec: spec}, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
@@ -274,7 +253,7 @@ func (uc *InhibitUsecase) Update(ctx context.Context, userID, id string, spec In
 	if err != nil {
 		return nil, err
 	}
-	cur, err := uc.reader.Get(ctx, id)
+	cur, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +264,7 @@ func (uc *InhibitUsecase) Update(ctx context.Context, userID, id string, spec In
 		return nil, err
 	}
 	// 乐观锁同时守住范围判定：判定所依据的作用分组若被并发修改，version 必然不同。
-	if err := uc.writer.Update(ctx, &Inhibit{ID: id, Spec: spec}, version, userID); err != nil {
+	if err := uc.repo.Update(ctx, &Inhibit{ID: id, Spec: spec}, version, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
@@ -297,18 +276,18 @@ func (uc *InhibitUsecase) Delete(ctx context.Context, userID, id string) error {
 	if err != nil {
 		return err
 	}
-	cur, err := uc.reader.Get(ctx, id)
+	cur, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !muteManageable(scope, cur.Spec.GroupID) {
 		return ErrForbidden
 	}
-	return uc.writer.Delete(ctx, id, cur.Version, userID)
+	return uc.repo.Delete(ctx, id, cur.Version, userID)
 }
 
 func (uc *InhibitUsecase) reload(ctx context.Context, scope Scope, id string) (*InhibitView, error) {
-	in, err := uc.reader.Get(ctx, id)
+	in, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}

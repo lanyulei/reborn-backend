@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/storage"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/storage"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -46,7 +47,7 @@ func newIntegration(t *testing.T) (*biz.Usecase, *fileRepo, *basedata.TxManager,
 	if _, err := d.Pool.Exec(context.Background(), "TRUNCATE TABLE file_object"); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
-	stores, err := NewStores(c, d)
+	stores, err := NewStores(c, d, netguard.Policy{})
 	if err != nil {
 		t.Fatalf("NewStores() error = %v", err)
 	}
@@ -61,7 +62,7 @@ func newIntegration(t *testing.T) (*biz.Usecase, *fileRepo, *basedata.TxManager,
 func TestIntegration_NewStores_UnknownDriver(t *testing.T) {
 	_, _, _, d, _ := newIntegration(t)
 	c := &conf.Data{Upload: &conf.Data_Upload{Driver: "s3"}}
-	if _, err := NewStores(c, d); err == nil {
+	if _, err := NewStores(c, d, netguard.Policy{}); err == nil {
 		t.Fatal("NewStores(unknown driver) must fail at wiring time")
 	}
 }

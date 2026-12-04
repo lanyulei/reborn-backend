@@ -9,8 +9,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -146,6 +146,7 @@ func (r *jobRepo) Purge(ctx context.Context, before time.Time, limit int) (int, 
 
 // LockTx implements biz.JobTx.
 func (r *jobRepo) LockTx(ctx context.Context, tx txrun.Tx, id string) (*biz.Job, error) {
+	// PgxTx：行按 scanJob（pgx.CollectableRow）读取，txrun.Tx 的窄视图只有 Exec / QueryRow。
 	ptx, ok := basedata.PgxTx(tx)
 	if !ok {
 		return nil, errForeignTx
@@ -193,10 +194,7 @@ func (r *instanceRepo) GetInstance(ctx context.Context, instanceID string) (*biz
 	err := scanInstance(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
 		"SELECT "+instanceColumns+", variables FROM workflow_instance WHERE id = $1", instanceID).Scan, &in, &vars)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrInstanceNotFound
-		}
-		return nil, fmt.Errorf("get workflow instance: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrInstanceNotFound, "get workflow instance")
 	}
 	if err := json.Unmarshal(vars, &in.Variables); err != nil {
 		return nil, fmt.Errorf("decode workflow variables: %w", err)

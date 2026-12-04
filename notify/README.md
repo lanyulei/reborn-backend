@@ -54,7 +54,14 @@ NATS JetStream 为可切换骨干（`pipeline.backbone: nats`，见「NATS 骨�
 `notify_breaker_open{channel_id}` / `notify_config_age_seconds` / `notify_config_refresh_failures_total`。
 `SERVER_ROLES` 拼错直接装配失败（不再静默起一个只有 HTTP 的进程）。
 
-`SERVER_ROLES` 为空 = 全部角色（`backbone: nats` 下含 `relay`）；pg 骨干下 `relay` 为 no-op。
+`SERVER_ROLES`（优先于配置 `server.roles`；旧键 `pipeline.roles` 仍被读取、启动时 WARN）为空 = 全部角色（`backbone: nats` 下含 `relay`）；pg 骨干下 `relay` 为 no-op。
+`server.http.pprof: true` 在同一监听上挂出 `/debug/pprof/*`（只应答本机回环地址）。
+
+出站地址策略 `outbound`（`kit/netguard`；内置渠道的 webhook 目标、群机器人入口、SMTP 服务器共用，插件渠道的出站在插件进程里不经它）：
+缺省拒绝私网、回环与链路本地（云元数据）地址，保存时按字面量（core 侧同一段配置）、每次建连时按解析结果判定；
+`allow_private` / `allow_loopback` 分别放行私网与回环，`allow_cidrs` / `allow_hosts` 精确放行。仓库里的 config.yaml 是开发配置，
+两个开关都打开（本机 docker 里的接收端）；生产只在渠道目标确实在内网时打开，并优先用 `allow_cidrs` 收窄。
+ingress 入口另有按来源的认证失败窗口（`kit/httpx.AuthFailureFilter`：同一来源一分钟内验签失败 20 次，之后一分钟内 429 `RATELIMIT`；只计 401）。
 
 ## NATS 骨干（backbone: nats）
 
@@ -131,7 +138,7 @@ JSON 体 `{event_id, biz_id, event_type, severity, title, subject, body, payload
   按存储行的 biz 判定（403 `NOTIFY_BIZ_FORBIDDEN`）、渠道/模板/路由/静默/生产者/事件列表**必须带 `biz_id`**、
   任务/明细/死信列表与死信重放**必须带 `channel_id`**（400 `NOTIFY_BIZ_REQUIRED`）。`/api/v1/me` 返回
   `biz_scope` / `biz_unrestricted` 供前端限定 biz 选择。订阅中心沿用「本人或 admin」语义。
-- **跨实例共享熔断**：发送结果写 `notify_channel_health`（单语句 upsert：60s 滑窗、≥10 样本失败率 >50%
+- **跨实例共享熔断**（`kit/breaker.Shared`，PG 健康表实现其 `Store`）：发送结果写 `notify_channel_health`（单语句 upsert：60s 滑窗、≥10 样本失败率 >50%
   打开 60s），所有 sender 副本每 2s 刷新同一视图；到期后集群内**仅一副本**领取探测名额（探测方 30s 无结果
   可被接管）。健康表不可达时退化为进程内判定，不阻塞发送。
 - **core 直插去重**：`NotificationWriter` 带 `dedup_key` 的事件与 ingress 走同一 `notify_dedup` 门闩

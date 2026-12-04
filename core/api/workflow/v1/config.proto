@@ -13,6 +13,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/workflow/v1;v1"
 service WorkflowConfigService {
   // GetCalendar 查询工作日历（全局一份）。
   rpc GetCalendar(GetCalendarRequest) returns (GetCalendarResponse) {
+    option (system.v1.perm) = "workflow.config.get_calendar";
     option (google.api.http) = {
       get: "/api/v1/workflow/calendar"
     };
@@ -20,6 +21,7 @@ service WorkflowConfigService {
   }
   // UpdateCalendar 整组更新工作日历；只影响此后新算出的时限。
   rpc UpdateCalendar(UpdateCalendarRequest) returns (UpdateCalendarResponse) {
+    option (system.v1.perm) = "workflow.config.update_calendar";
     option (google.api.http) = {
       put: "/api/v1/workflow/calendar"
       body: "*"
@@ -28,6 +30,7 @@ service WorkflowConfigService {
   }
   // ListMyDelegations 查询我的代理设置。
   rpc ListMyDelegations(ListMyDelegationsRequest) returns (ListMyDelegationsResponse) {
+    option (system.v1.perm) = "workflow.config.list_my_delegations";
     option (google.api.http) = {
       get: "/api/v1/workflow/delegation"
     };
@@ -35,6 +38,7 @@ service WorkflowConfigService {
   }
   // CreateDelegation 新增一条我的代理设置：这段时间内新到达我的待办交给代理人处理。
   rpc CreateDelegation(CreateDelegationRequest) returns (CreateDelegationResponse) {
+    option (system.v1.perm) = "workflow.config.create_delegation";
     option (google.api.http) = {
       post: "/api/v1/workflow/delegation"
       body: "*"
@@ -43,6 +47,7 @@ service WorkflowConfigService {
   }
   // DeleteDelegation 删除我的一条代理设置（已交给代理人的待办不受影响）。
   rpc DeleteDelegation(DeleteDelegationRequest) returns (DeleteDelegationResponse) {
+    option (system.v1.perm) = "workflow.config.delete_delegation";
     option (google.api.http) = {
       delete: "/api/v1/workflow/delegation/{id}"
     };
@@ -50,6 +55,7 @@ service WorkflowConfigService {
   }
   // ListWebhooks 查询全部 Webhook 端点（不含签名密钥）。
   rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse) {
+    option (system.v1.perm) = "workflow.config.list_webhooks";
     option (google.api.http) = {
       get: "/api/v1/workflow/webhook"
     };
@@ -57,6 +63,8 @@ service WorkflowConfigService {
   }
   // CreateWebhook 创建 Webhook 端点。
   rpc CreateWebhook(CreateWebhookRequest) returns (CreateWebhookResponse) {
+    option (system.v1.perm) = "workflow.config.create_webhook";
+    option (system.v1.no_tool) = true;  // 签名密钥明文不经过模型
     option (google.api.http) = {
       post: "/api/v1/workflow/webhook"
       body: "*"
@@ -65,6 +73,8 @@ service WorkflowConfigService {
   }
   // UpdateWebhook 整组更新 Webhook 端点；不传 secret 保留原签名密钥。
   rpc UpdateWebhook(UpdateWebhookRequest) returns (UpdateWebhookResponse) {
+    option (system.v1.perm) = "workflow.config.update_webhook";
+    option (system.v1.no_tool) = true;  // 签名密钥明文不经过模型
     option (google.api.http) = {
       put: "/api/v1/workflow/webhook/{id}"
       body: "*"
@@ -73,6 +83,7 @@ service WorkflowConfigService {
   }
   // DeleteWebhook 删除 Webhook 端点；仍被已发布的流程引用时拒绝。
   rpc DeleteWebhook(DeleteWebhookRequest) returns (DeleteWebhookResponse) {
+    option (system.v1.perm) = "workflow.config.delete_webhook";
     option (google.api.http) = {
       delete: "/api/v1/workflow/webhook/{id}"
     };
@@ -80,6 +91,7 @@ service WorkflowConfigService {
   }
   // ListClients 查询全部接入凭据（不含令牌）。
   rpc ListClients(ListClientsRequest) returns (ListClientsResponse) {
+    option (system.v1.perm) = "workflow.config.list_clients";
     option (google.api.http) = {
       get: "/api/v1/workflow/client"
     };
@@ -87,6 +99,8 @@ service WorkflowConfigService {
   }
   // CreateClient 创建接入凭据；响应里的令牌只返回这一次。
   rpc CreateClient(CreateClientRequest) returns (CreateClientResponse) {
+    option (system.v1.perm) = "workflow.config.create_client";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/workflow/client"
       body: "*"
@@ -95,6 +109,7 @@ service WorkflowConfigService {
   }
   // UpdateClient 整组更新接入凭据（不改令牌）。
   rpc UpdateClient(UpdateClientRequest) returns (UpdateClientResponse) {
+    option (system.v1.perm) = "workflow.config.update_client";
     option (google.api.http) = {
       put: "/api/v1/workflow/client/{id}"
       body: "*"
@@ -103,6 +118,8 @@ service WorkflowConfigService {
   }
   // RotateClientToken 重置令牌：旧令牌立即失效，新令牌只返回这一次。
   rpc RotateClientToken(RotateClientTokenRequest) returns (RotateClientTokenResponse) {
+    option (system.v1.perm) = "workflow.config.rotate_client_token";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/workflow/client/{id}/token"
       body: "*"
@@ -111,6 +128,7 @@ service WorkflowConfigService {
   }
   // DeleteClient 删除接入凭据：令牌立即失效；它发起的流程不受影响。
   rpc DeleteClient(DeleteClientRequest) returns (DeleteClientResponse) {
+    option (system.v1.perm) = "workflow.config.delete_client";
     option (google.api.http) = {
       delete: "/api/v1/workflow/client/{id}"
     };

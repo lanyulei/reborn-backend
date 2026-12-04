@@ -74,7 +74,7 @@ func TestIntegration_SharedBreakerOnPG(t *testing.T) {
 		if !a.Allow(ctx, ch) {
 			t.Fatal("must allow before trip")
 		}
-		a.Record(ctx, ch, false)
+		a.Report(ctx, ch, false)
 	}
 	if !a.Open(ch) {
 		t.Fatal("breaker should be open after 10 failures")
@@ -89,7 +89,7 @@ func TestIntegration_SharedBreakerOnPG(t *testing.T) {
 		t.Fatal("B must deny once it has refreshed")
 	}
 	// 迟到结果不改状态；到期后仅一方领到探测。
-	a.Record(ctx, ch, true)
+	a.Report(ctx, ch, true)
 	if count(t, d, "SELECT count(*) FROM notify_channel_health WHERE channel_id = $1 AND open_until > now()", ch) != 1 {
 		t.Fatal("late result must not close an open breaker")
 	}

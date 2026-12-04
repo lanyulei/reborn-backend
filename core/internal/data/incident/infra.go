@@ -15,7 +15,6 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 )
@@ -28,14 +27,8 @@ type TokenBox struct {
 	box *secretbox.Box
 }
 
-// NewTokenBox 由启动配置构造。
-func NewTokenBox(c *conf.Notify) (*TokenBox, error) {
-	box, err := secretbox.New(c.GetMaster().GetKey())
-	if err != nil {
-		return nil, err
-	}
-	return &TokenBox{box: box}, nil
-}
+// NewTokenBox 由顶层 data 包构造的加密器包装（Seal 与 Open 都要）。
+func NewTokenBox(box *secretbox.Box) *TokenBox { return &TokenBox{box: box} }
 
 // Seal implements biz.TokenCipher.
 func (b *TokenBox) Seal(plaintext string) ([]byte, error) {
@@ -77,16 +70,15 @@ type WebhookSender struct {
 	dialer *netguard.Dialer
 }
 
-// NewWebhookSender new a WebhookSender.
-func NewWebhookSender() *WebhookSender {
-	s := &WebhookSender{dialer: netguard.NewDialer(3 * time.Second)}
+// NewWebhookSender new a WebhookSender；policy 是端点地址的出站策略（配置 outbound，kit/netguard）。
+func NewWebhookSender(policy netguard.Policy) *WebhookSender {
+	s := &WebhookSender{dialer: netguard.NewDialer(policy, 3*time.Second)}
 	s.client = &http.Client{
 		Timeout: webhookTimeout,
-		Transport: &http.Transport{
+		Transport: s.dialer.Transport(&http.Transport{
 			MaxIdleConns: 16, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second,
 			TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: webhookTimeout,
-			DialContext: s.dialer.DialContext,
-		},
+		}),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return s

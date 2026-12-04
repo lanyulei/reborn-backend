@@ -1147,17 +1147,17 @@ const file_incident_v1_update_proto_rawDesc = "" +
 	"occur_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\toccurTime\x12=\n" +
 	"\fresolve_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\vresolveTime\x125\n" +
 	"\aupdates\x18\b \x03(\v2\x1b.incident.v1.IncidentUpdateR\aupdates\x12\x19\n" +
-	"\bis_drill\x18\t \x01(\bR\aisDrill2\xc8\v\n" +
-	"\x15IncidentUpdateService\x12\x8c\x01\n" +
-	"\vListUpdates\x12\x1f.incident.v1.ListUpdatesRequest\x1a .incident.v1.ListUpdatesResponse\":\xc2\xf3\x18\x12查询故障公告\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident/{id}/update\x12\x8c\x01\n" +
-	"\fCreateUpdate\x12 .incident.v1.CreateUpdateRequest\x1a\x1b.incident.v1.UpdateResponse\"=\xc2\xf3\x18\x12发布故障公告\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/incident/{id}/update\x12\x92\x01\n" +
-	"\vDraftUpdate\x12\x1f.incident.v1.DraftUpdateRequest\x1a\x1a.incident.v1.DraftResponse\"F\xc2\xf3\x18\x15AI 起草故障公告\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/incident/{id}/update:draft\x12\x9a\x01\n" +
-	"\x0eListShareLinks\x12\".incident.v1.ListShareLinksRequest\x1a#.incident.v1.ListShareLinksResponse\"?\xc2\xf3\x18\x18查询故障分享链接\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/incident/{id}/share\x12\x9f\x01\n" +
-	"\x0fCreateShareLink\x12#.incident.v1.CreateShareLinkRequest\x1a#.incident.v1.ShareLinkTokenResponse\"B\xc2\xf3\x18\x18新建故障分享链接\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/incident/{id}/share\x12\xb7\x01\n" +
-	"\x11GetShareLinkToken\x12%.incident.v1.GetShareLinkTokenRequest\x1a#.incident.v1.ShareLinkTokenResponse\"V\xc2\xf3\x18\x1e查看故障分享链接令牌\x82\xd3\xe4\x93\x02.\x12,/api/v1/incident/{id}/share/{share_id}/token\x12\xae\x01\n" +
-	"\x0eResetShareLink\x12\".incident.v1.ResetShareLinkRequest\x1a#.incident.v1.ShareLinkTokenResponse\"S\xc2\xf3\x18\x18重置故障分享链接\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/incident/{id}/share/{share_id}:reset\x12\xa4\x01\n" +
-	"\x0fDeleteShareLink\x12#.incident.v1.DeleteShareLinkRequest\x1a .incident.v1.EmptyUpdateResponse\"J\xc2\xf3\x18\x18作废故障分享链接\x82\xd3\xe4\x93\x02(*&/api/v1/incident/{id}/share/{share_id}\x12\xaa\x01\n" +
-	"\x11GetPublicIncident\x12%.incident.v1.GetPublicIncidentRequest\x1a&.incident.v1.GetPublicIncidentResponse\"F\xc2\xf3\x18\x1b查看公开的故障公告\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/public/incident/{token}B<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
+	"\bis_drill\x18\t \x01(\bR\aisDrill2\x9f\x0e\n" +
+	"\x15IncidentUpdateService\x12\xac\x01\n" +
+	"\vListUpdates\x12\x1f.incident.v1.ListUpdatesRequest\x1a .incident.v1.ListUpdatesResponse\"Z\xc2\xf3\x18\x12查询故障公告\xca\xf3\x18\x1cincident.update.list_updates\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident/{id}/update\x12\xad\x01\n" +
+	"\fCreateUpdate\x12 .incident.v1.CreateUpdateRequest\x1a\x1b.incident.v1.UpdateResponse\"^\xc2\xf3\x18\x12发布故障公告\xca\xf3\x18\x1dincident.update.create_update\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/incident/{id}/update\x12\xb2\x01\n" +
+	"\vDraftUpdate\x12\x1f.incident.v1.DraftUpdateRequest\x1a\x1a.incident.v1.DraftResponse\"f\xc2\xf3\x18\x15AI 起草故障公告\xca\xf3\x18\x1cincident.update.draft_update\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/incident/{id}/update:draft\x12\xbe\x01\n" +
+	"\x0eListShareLinks\x12\".incident.v1.ListShareLinksRequest\x1a#.incident.v1.ListShareLinksResponse\"c\xc2\xf3\x18\x18查询故障分享链接\xca\xf3\x18 incident.update.list_share_links\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/incident/{id}/share\x12\xc8\x01\n" +
+	"\x0fCreateShareLink\x12#.incident.v1.CreateShareLinkRequest\x1a#.incident.v1.ShareLinkTokenResponse\"k\xc2\xf3\x18\x18新建故障分享链接\xca\xf3\x18!incident.update.create_share_link\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/incident/{id}/share\x12\xe4\x01\n" +
+	"\x11GetShareLinkToken\x12%.incident.v1.GetShareLinkTokenRequest\x1a#.incident.v1.ShareLinkTokenResponse\"\x82\x01\xc2\xf3\x18\x1e查看故障分享链接令牌\xca\xf3\x18$incident.update.get_share_link_token\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02.\x12,/api/v1/incident/{id}/share/{share_id}/token\x12\xd6\x01\n" +
+	"\x0eResetShareLink\x12\".incident.v1.ResetShareLinkRequest\x1a#.incident.v1.ShareLinkTokenResponse\"{\xc2\xf3\x18\x18重置故障分享链接\xca\xf3\x18 incident.update.reset_share_link\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/incident/{id}/share/{share_id}:reset\x12\xc9\x01\n" +
+	"\x0fDeleteShareLink\x12#.incident.v1.DeleteShareLinkRequest\x1a .incident.v1.EmptyUpdateResponse\"o\xc2\xf3\x18\x18作废故障分享链接\xca\xf3\x18!incident.update.delete_share_link\x82\xd3\xe4\x93\x02(*&/api/v1/incident/{id}/share/{share_id}\x12\xd9\x01\n" +
+	"\x11GetPublicIncident\x12%.incident.v1.GetPublicIncidentRequest\x1a&.incident.v1.GetPublicIncidentResponse\"u\xc2\xf3\x18\x1b查看公开的故障公告\xca\xf3\x18#incident.update.get_public_incident\xd0\xf3\x18\x01\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/public/incident/{token}B<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
 
 var (
 	file_incident_v1_update_proto_rawDescOnce sync.Once

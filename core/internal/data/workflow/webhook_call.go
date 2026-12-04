@@ -46,17 +46,16 @@ type WebhookCaller struct {
 	dialer *netguard.Dialer
 }
 
-// NewWebhookCaller new a WebhookCaller.
-func NewWebhookCaller() *WebhookCaller {
-	c := &WebhookCaller{dialer: netguard.NewDialer(3 * time.Second)}
+// NewWebhookCaller new a WebhookCaller；policy 是端点地址的出站策略（配置 outbound，kit/netguard）。
+func NewWebhookCaller(policy netguard.Policy) *WebhookCaller {
+	c := &WebhookCaller{dialer: netguard.NewDialer(policy, 3*time.Second)}
 	c.client = &http.Client{
 		Timeout: webhookTimeout,
-		Transport: &http.Transport{
+		// 先解析再逐地址按策略校验拨号（kit/netguard）。
+		Transport: c.dialer.Transport(&http.Transport{
 			MaxIdleConns: 32, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second,
 			TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: webhookTimeout,
-			// 先解析再逐地址校验拨号（kit/netguard）。
-			DialContext: c.dialer.DialContext,
-		},
+		}),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return c

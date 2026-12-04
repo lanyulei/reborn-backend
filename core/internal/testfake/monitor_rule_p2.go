@@ -8,10 +8,12 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 )
 
-var _ biz.CIEnvLister = (*MonitorCIEnvs)(nil)
+var _ biz.CIIndexRepo = (*MonitorCIEnvs)(nil)
 
-// MonitorCIEnvs 资源索引里出现过的环境取值的内存桩（biz.CIEnvLister）。零值可用。
+// MonitorCIEnvs 资源索引里出现过的环境取值的内存桩：只实现 biz.CIIndexRepo 的 ListEnvs（嵌入的接口为 nil，
+// 其它方法被调用即 panic——用例只用到环境取值）。零值可用。
 type MonitorCIEnvs struct {
+	biz.CIIndexRepo
 	mu   sync.Mutex
 	envs []string
 }
@@ -29,7 +31,7 @@ func (m *MonitorCIEnvs) Set(envs ...string) {
 	slices.Sort(m.envs)
 }
 
-// ListEnvs implements biz.CIEnvLister.
+// ListEnvs implements biz.CIIndexRepo.
 func (m *MonitorCIEnvs) ListEnvs(_ context.Context, limit int) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

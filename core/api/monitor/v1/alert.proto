@@ -19,6 +19,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorAlertService {
   // ListAlerts 分页查询告警事件（按最近触发时间倒序）。
   rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse) {
+    option (system.v1.perm) = "monitor.alert.list_alerts";
     option (google.api.http) = {get: "/api/v1/monitor/alert"};
     option (system.v1.title) = "查询告警事件";
   }
@@ -28,11 +29,14 @@ service MonitorAlertService {
   //   - 本人是该事件某次通知的接收方：收件人视图——can_view_rule 为 false，notify_logs 只含发给本人的
   //     记录（接收方只有本人，没有 notify_event_ids 与 subscription_id），alert 的 mute_id / mute_name 为空。
   rpc GetAlert(GetAlertRequest) returns (GetAlertResponse) {
+    option (system.v1.perm) = "monitor.alert.get_alert";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {get: "/api/v1/monitor/alert/{id}"};
     option (system.v1.title) = "查询告警事件详情";
   }
   // AggregateAlerts 活跃告警的聚合视图：按规则 / 级别 / 分组 / 某个标签统计当前告警中的事件数。
   rpc AggregateAlerts(AggregateAlertsRequest) returns (AggregateAlertsResponse) {
+    option (system.v1.perm) = "monitor.alert.aggregate_alerts";
     option (google.api.http) = {get: "/api/v1/monitor/alert-aggregate"};
     option (system.v1.title) = "查询活跃告警聚合";
   }
@@ -40,6 +44,7 @@ service MonitorAlertService {
   // （「未恢复」类的级不受影响）。只能认领告警中的事件（否则 409 MONITOR_ALERT_NOT_FIRING）；已被本人认领时
   // 原样返回，已被他人认领返回 409 MONITOR_ALERT_ALREADY_ACKED。
   rpc AckAlert(AckAlertRequest) returns (AckAlertResponse) {
+    option (system.v1.perm) = "monitor.alert.ack_alert";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert/{id}:ack"
       body: "*"
@@ -49,6 +54,7 @@ service MonitorAlertService {
   // UnackAlert 取消认领：事件回到未认领，重复通知与「未认领」类升级从此刻起恢复计算。认领人本人，或对事件
   // 所在分组「可管理」的人可以取消；事件本来就未认领时原样返回。
   rpc UnackAlert(UnackAlertRequest) returns (UnackAlertResponse) {
+    option (system.v1.perm) = "monitor.alert.unack_alert";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert/{id}:unack"
       body: "*"
@@ -58,6 +64,7 @@ service MonitorAlertService {
   // TransferAlert 把事件转交给另一位用户处理：认领人改为对方（事件此前未认领时等同于指派）。只能转交告警中的
   // 事件；对方须是可用用户（400 MONITOR_ALERT_ACTION_INVALID）。已被他人认领的事件须对分组「可管理」才能转交。
   rpc TransferAlert(TransferAlertRequest) returns (TransferAlertResponse) {
+    option (system.v1.perm) = "monitor.alert.transfer_alert";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert/{id}:transfer"
       body: "*"
@@ -66,6 +73,7 @@ service MonitorAlertService {
   }
   // CommentAlert 给事件追加一条备注（处理记录），进入事件时间线；任何状态的事件都可以备注。
   rpc CommentAlert(CommentAlertRequest) returns (CommentAlertResponse) {
+    option (system.v1.perm) = "monitor.alert.comment_alert";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert/{id}:comment"
       body: "*"
@@ -76,6 +84,7 @@ service MonitorAlertService {
   // 不发恢复通知。关闭由评估引擎在下一轮执行（通常几秒内），接口返回时事件可能仍是告警中，pending 为 true；
   // 条件仍然成立时下一轮会按新事件重新触发。事件已不在告警中返回 409 MONITOR_ALERT_NOT_FIRING。
   rpc CloseAlert(CloseAlertRequest) returns (CloseAlertResponse) {
+    option (system.v1.perm) = "monitor.alert.close_alert";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert/{id}:close"
       body: "*"
@@ -84,6 +93,7 @@ service MonitorAlertService {
   }
   // BatchAckAlerts 批量认领（至多 200 条）：逐条独立执行，部分失败不影响其余，结果逐条返回。
   rpc BatchAckAlerts(BatchAckAlertsRequest) returns (BatchAckAlertsResponse) {
+    option (system.v1.perm) = "monitor.alert.batch_ack_alerts";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert:batch-ack"
       body: "*"
@@ -92,6 +102,7 @@ service MonitorAlertService {
   }
   // BatchCloseAlerts 批量手动关闭（至多 200 条）：逐条独立执行，结果逐条返回。
   rpc BatchCloseAlerts(BatchCloseAlertsRequest) returns (BatchCloseAlertsResponse) {
+    option (system.v1.perm) = "monitor.alert.batch_close_alerts";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert:batch-close"
       body: "*"
@@ -102,6 +113,7 @@ service MonitorAlertService {
   // 关联资源；创建成功后事件与工单互相关联，告警恢复时在工单上追加一条记录。一个事件只能关联一张工单
   // （409 MONITOR_ALERT_TICKET_EXISTS）。提单本身的校验（模板可用、表单必填等）失败时返回工单域的错误码。
   rpc CreateAlertTicket(CreateAlertTicketRequest) returns (CreateAlertTicketResponse) {
+    option (system.v1.perm) = "monitor.alert.create_alert_ticket";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert/{id}:ticket"
       body: "*"
@@ -111,6 +123,8 @@ service MonitorAlertService {
   // ListShiftAlertCounts 某张值班表在一段时间内各班次的告警数：班次起止时间内「通知到当班人」的告警事件数
   // （规则通知、订阅通知、升级通知都算，同一事件只计一次）。供值班日历展示；只统计调用方数据范围内的事件。
   rpc ListShiftAlertCounts(ListShiftAlertCountsRequest) returns (ListShiftAlertCountsResponse) {
+    option (system.v1.perm) = "monitor.alert.list_shift_alert_counts";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {get: "/api/v1/monitor/shift-alert-count"};
     option (system.v1.title) = "查询值班班次告警数";
   }

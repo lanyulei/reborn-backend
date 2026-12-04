@@ -33,7 +33,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/plugin"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 )
 
 // config 本插件自己定义的采集源配置。
@@ -52,11 +52,11 @@ var version = "1.0.0"
 
 // manifest 本插件包的自描述：登记信息的唯一来源。宿主加载时拿它与登记表逐项核对，不一致拒绝加载；
 // 采集结果里出现 Models 之外的资源类型时整次采集失败。升级要改 Version。
-var manifest = pluginhost.Manifest{
+var manifest = contract.Manifest{
 	Bundle:  "demo_pack",
-	Group:   pluginhost.GroupCMDB,
+	Group:   contract.GroupCMDB,
 	Version: version,
-	Plugins: []pluginhost.ManifestPlugin{
+	Plugins: []contract.ManifestPlugin{
 		{Name: "demo_hosts", Title: "示例主机", Models: []string{cmdbcontract.ModelCloudHost}},
 	},
 }

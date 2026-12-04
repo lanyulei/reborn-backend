@@ -41,13 +41,8 @@ func (uc *IncidentUsecase) Impact(ctx context.Context, userID, id string, depth 
 		depth = impactDefaultDepth
 	}
 	depth = min(depth, 3)
-	allows := func(string, string) bool { return false }
-	if userID != "" {
-		if allows, err = uc.d.CMDB.Viewer(ctx, userID); err != nil {
-			return nil, false, nil, err
-		}
-	}
-	cards, err := uc.d.CMDB.Cards(ctx, inc.AffectedCIIDs)
+	// 以 userID 的身份读取：范围外的资源不出现在影响面里（名称也不下发）。
+	cards, err := uc.x.CMDB.Cards(ctx, userID, inc.AffectedCIIDs)
 	if err != nil {
 		return nil, false, nil, err
 	}
@@ -55,7 +50,7 @@ func (uc *IncidentUsecase) Impact(ctx context.Context, userID, id string, depth 
 	var nodes []*ImpactNode
 	for _, c := range cards {
 		seen[c.ID] = struct{}{}
-		nodes = append(nodes, &ImpactNode{CINode: CINode{ID: c.ID, Name: c.Name, ModelCode: c.ModelCode, ModelName: c.ModelName}, CanView: allows(c.ModelCode, c.Env)})
+		nodes = append(nodes, &ImpactNode{CINode: CINode{ID: c.ID, Name: c.Name, ModelCode: c.ModelCode, ModelName: c.ModelName}, CanView: true})
 	}
 	truncated := false
 	counts := map[string]int32{}
@@ -64,7 +59,7 @@ func (uc *IncidentUsecase) Impact(ctx context.Context, userID, id string, depth 
 			truncated = true
 			break
 		}
-		down, more, err := uc.d.CMDB.Downstream(ctx, c.ID, depth, impactLimit-len(nodes))
+		down, more, err := uc.x.CMDB.Downstream(ctx, userID, c.ID, depth, impactLimit-len(nodes))
 		if err != nil {
 			return nil, false, nil, err
 		}
@@ -75,7 +70,7 @@ func (uc *IncidentUsecase) Impact(ctx context.Context, userID, id string, depth 
 			}
 			seen[n.ID] = struct{}{}
 			n.Via = c.ID
-			nodes = append(nodes, &ImpactNode{CINode: *n, CanView: allows(n.ModelCode, "")})
+			nodes = append(nodes, &ImpactNode{CINode: *n, CanView: true})
 			counts[n.ModelName]++
 		}
 	}
@@ -112,7 +107,7 @@ func (uc *IncidentUsecase) Changes(ctx context.Context, userID, id string, lookb
 	var notes []string
 	var found []*ChangeRef
 	if len(inc.AffectedCIIDs) > 0 {
-		items, err := uc.d.CMDB.History(ctx, inc.AffectedCIIDs[:min(len(inc.AffectedCIIDs), 50)], q.From, q.To, changesLimit)
+		items, err := uc.x.CMDB.History(ctx, userID, inc.AffectedCIIDs[:min(len(inc.AffectedCIIDs), 50)], q.From, q.To, changesLimit)
 		if err != nil {
 			notes = append(notes, "cmdb: "+errMessage(err))
 		}
@@ -120,7 +115,7 @@ func (uc *IncidentUsecase) Changes(ctx context.Context, userID, id string, lookb
 			found = append(found, changeRefOf(id, it))
 		}
 	}
-	for _, src := range uc.d.Sources2 {
+	for _, src := range uc.x.ChangeSources {
 		items, note, err := src.Changes(ctx, q)
 		if err != nil {
 			notes = append(notes, src.Domain()+": "+errMessage(err))
@@ -244,7 +239,7 @@ func (uc *IncidentUsecase) CreateTicket(ctx context.Context, userID, id, templat
 	if !a.canHandle() {
 		return nil, ErrForbidden
 	}
-	tpl, err := uc.d.Tickets.Template(ctx, templateID, userID)
+	tpl, err := uc.x.Tickets.Template(ctx, templateID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +263,7 @@ func (uc *IncidentUsecase) CreateTicket(ctx context.Context, userID, id, templat
 	if err != nil {
 		return nil, err
 	}
-	t, err := uc.d.Tickets.Create(ctx, TicketCreate{
+	t, err := uc.x.Tickets.Create(ctx, TicketCreate{
 		TemplateID: templateID, Title: truncate(title, 255), Priority: priority, Description: desc, Creator: userID, CreatorDept: dept,
 		RequestID: truncate(requestID, 64), ResourceIDs: inc.AffectedCIIDs[:min(len(inc.AffectedCIIDs), 20)],
 	})
@@ -390,7 +385,7 @@ func (uc *IncidentUsecase) GetContext(ctx context.Context, userID, id string) (*
 	if err != nil {
 		return nil, err
 	}
-	uu := &UpdateUsecase{d: uc.d, inc: uc}
+	uu := &UpdateUsecase{d: uc.d, x: uc.x, inc: uc}
 	if out.Updates, err = uu.views(ctx, updates); err != nil {
 		return nil, err
 	}
@@ -447,7 +442,7 @@ func (uc *IncidentUsecase) aiPrompt(c *Context) string {
 
 // summarize 生成 AI 摘要并写入（动作 worker 调用）。
 func (uc *IncidentUsecase) summarize(ctx context.Context, id string) (string, error) {
-	if uc.d.AI == nil || !uc.d.AI.Available() {
+	if uc.x.AI == nil || !uc.x.AI.Available() {
 		return "", ErrAIUnavailable
 	}
 	c, err := uc.GetContext(ctx, "", id)
@@ -456,7 +451,7 @@ func (uc *IncidentUsecase) summarize(ctx context.Context, id string) (string, er
 	}
 	cctx, cancel := context.WithTimeout(ctx, aiSummaryTimeout)
 	defer cancel()
-	text, err := uc.d.AI.Summarize(cctx, aiSummarySystem, uc.aiPrompt(c))
+	text, err := uc.x.AI.Summarize(cctx, aiSummarySystem, uc.aiPrompt(c))
 	if err != nil {
 		return "", fmt.Errorf("ai summary: %w", err)
 	}
@@ -474,7 +469,7 @@ func (uc *IncidentUsecase) summarize(ctx context.Context, id string) (string, er
 
 // RegenerateSummary 排队重新生成 AI 摘要（处理人以上）。
 func (uc *IncidentUsecase) RegenerateSummary(ctx context.Context, userID, id string) (*View, error) {
-	if uc.d.AI == nil || !uc.d.AI.Available() {
+	if uc.x.AI == nil || !uc.x.AI.Available() {
 		return nil, ErrAIUnavailable
 	}
 	return uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
@@ -501,7 +496,7 @@ func (uc *IncidentUsecase) Options(ctx context.Context, kinds []string) (*Option
 	want := func(k string) bool { return len(kinds) == 0 || slices.Contains(kinds, k) }
 	var err error
 	if want("schedules") {
-		if out.Schedules, err = uc.d.Schedules.Schedules(ctx); err != nil {
+		if out.Schedules, err = uc.x.Schedules.Schedules(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -524,7 +519,7 @@ func (uc *IncidentUsecase) Options(ctx context.Context, kinds []string) (*Option
 		out.RootCauses = s.RootCauses
 	}
 	if want("templates") {
-		if out.TicketTemplates, err = uc.d.Tickets.Templates(ctx); err != nil {
+		if out.TicketTemplates, err = uc.x.Tickets.Templates(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -536,9 +531,9 @@ func (uc *IncidentUsecase) Options(ctx context.Context, kinds []string) (*Option
 	return out, nil
 }
 
-// ChangeNames 变更引用里操作人 / 资源的显示名（service 层展示用）。
-func (uc *IncidentUsecase) ChangeNames(ctx context.Context, items []*ChangeRef) (map[string]string, error) {
-	ns := &nameSet{}
+// ChangeNames 变更引用里操作人 / 资源的显示名（service 层展示用；资源名以 userID 的身份读取）。
+func (uc *IncidentUsecase) ChangeNames(ctx context.Context, userID string, items []*ChangeRef) (map[string]string, error) {
+	ns := &nameSet{viewer: userID}
 	for _, c := range items {
 		ns.user(c.OperatorID, c.CreateUser)
 		ns.ci(c.CIID)
@@ -547,17 +542,4 @@ func (uc *IncidentUsecase) ChangeNames(ctx context.Context, items []*ChangeRef) 
 		return nil, err
 	}
 	return ns.names, nil
-}
-
-// relationText 变更关系的文字（给模型看的更新说明）。
-func relationText(relation int32) string {
-	switch relation {
-	case RelationSuspected:
-		return "疑似相关"
-	case RelationConfirmed:
-		return "已确认相关"
-	case RelationUnrelated:
-		return "无关"
-	}
-	return "待判断"
 }

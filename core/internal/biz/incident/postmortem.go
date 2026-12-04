@@ -17,7 +17,9 @@ import (
 
 // PostmortemUsecase 复盘。
 type PostmortemUsecase struct {
-	d        *Deps
+	d        *CoreDeps
+	x        *IntegrationDeps
+	r        *ReviewDeps
 	inc      *IncidentUsecase
 	settings *SettingsUsecase
 	now      func() time.Time
@@ -25,9 +27,24 @@ type PostmortemUsecase struct {
 	itemRotation *workq.Rotation[*ActionItem]
 }
 
-// NewPostmortemUsecase new a PostmortemUsecase.
-func NewPostmortemUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *PostmortemUsecase {
-	return &PostmortemUsecase{d: d, inc: inc, settings: settings, now: time.Now, itemRotation: workq.NewRotation(func(it *ActionItem) string { return it.ID })}
+// NewPostmortemUsecase new a PostmortemUsecase；必填依赖缺失时返回错误。
+func NewPostmortemUsecase(d *CoreDeps, x *IntegrationDeps, r *ReviewDeps, inc *IncidentUsecase, settings *SettingsUsecase) (*PostmortemUsecase, error) {
+	const what = "incident postmortem usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	if err := r.require(what); err != nil {
+		return nil, err
+	}
+	return newPostmortemUsecase(d, x, r, inc, settings), nil
+}
+
+// newPostmortemUsecase 不做必填校验的装配（单元测试用）。
+func newPostmortemUsecase(d *CoreDeps, x *IntegrationDeps, r *ReviewDeps, inc *IncidentUsecase, settings *SettingsUsecase) *PostmortemUsecase {
+	return &PostmortemUsecase{d: d, x: x, r: r, inc: inc, settings: settings, now: time.Now, itemRotation: workq.NewRotation(func(it *ActionItem) string { return it.ID })}
 }
 
 // PostmortemView 复盘及其展示信息。
@@ -54,7 +71,7 @@ func (uc *PostmortemUsecase) Get(ctx context.Context, userID, incidentID string)
 	if err != nil {
 		return nil, err
 	}
-	pm, err := uc.d.Postmortems.Get(ctx, incidentID)
+	pm, err := uc.r.Postmortems.Get(ctx, incidentID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +90,7 @@ func (uc *PostmortemUsecase) view(ctx context.Context, userID string, inc *Incid
 	if err != nil {
 		return nil, err
 	}
-	items, err := uc.d.Items.ListByIncident(ctx, inc.ID)
+	items, err := uc.r.Items.ListByIncident(ctx, inc.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +169,7 @@ func (uc *PostmortemUsecase) Save(ctx context.Context, userID, incidentID string
 		if m.inc.Status == StatusMerged {
 			return ErrStateInvalid
 		}
-		cur, err := uc.d.Postmortems.Get(ctx, incidentID)
+		cur, err := uc.r.Postmortems.Get(ctx, incidentID)
 		if err != nil {
 			return err
 		}
@@ -160,7 +177,7 @@ func (uc *PostmortemUsecase) Save(ctx context.Context, userID, incidentID string
 			cur = &Postmortem{IncidentID: incidentID}
 		}
 		cur.Doc, cur.UpdateUser, cur.UpdateTime = doc, userID, m.now
-		if err := uc.d.Postmortems.SaveTx(ctx, m.tx, cur); err != nil {
+		if err := uc.r.Postmortems.SaveTx(ctx, m.tx, cur); err != nil {
 			return err
 		}
 		if m.inc.ReviewStatus == ReviewNone || m.inc.ReviewStatus == ReviewPending {
@@ -196,7 +213,7 @@ func (uc *PostmortemUsecase) Complete(ctx context.Context, userID, incidentID, n
 		if m.inc.Status == StatusMerged {
 			return ErrStateInvalid
 		}
-		cur, err := uc.d.Postmortems.Get(ctx, incidentID)
+		cur, err := uc.r.Postmortems.Get(ctx, incidentID)
 		if err != nil {
 			return err
 		}
@@ -209,10 +226,10 @@ func (uc *PostmortemUsecase) Complete(ctx context.Context, userID, incidentID, n
 		if err != nil {
 			return err
 		}
-		if err := uc.d.Postmortems.AddVersionTx(ctx, m.tx, &PostmortemVersion{ID: id, IncidentID: incidentID, Version: cur.CurrentVersion, Doc: cur.Doc, Note: cleanText(note), CreateUser: userID}); err != nil {
+		if err := uc.r.Postmortems.AddVersionTx(ctx, m.tx, &PostmortemVersion{ID: id, IncidentID: incidentID, Version: cur.CurrentVersion, Doc: cur.Doc, Note: cleanText(note), CreateUser: userID}); err != nil {
 			return err
 		}
-		if err := uc.d.Postmortems.SaveTx(ctx, m.tx, cur); err != nil {
+		if err := uc.r.Postmortems.SaveTx(ctx, m.tx, cur); err != nil {
 			return err
 		}
 		m.inc.ReviewStatus = ReviewDone
@@ -250,7 +267,7 @@ func (uc *PostmortemUsecase) Revise(ctx context.Context, userID, incidentID stri
 	if err != nil {
 		return nil, err
 	}
-	pm, err := uc.d.Postmortems.Get(ctx, incidentID)
+	pm, err := uc.r.Postmortems.Get(ctx, incidentID)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +282,7 @@ func (uc *PostmortemUsecase) Versions(ctx context.Context, incidentID string) ([
 	if _, err := uc.d.Incidents.Get(ctx, incidentID); err != nil {
 		return nil, nil, err
 	}
-	items, err := uc.d.Postmortems.ListVersions(ctx, incidentID)
+	items, err := uc.r.Postmortems.ListVersions(ctx, incidentID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -392,7 +409,7 @@ const postmortemSystem = "你是运维故障复盘助手。用户消息是一条
 
 // Draft AI 生成复盘初稿（不落库）。
 func (uc *PostmortemUsecase) Draft(ctx context.Context, incidentID string) (*PostmortemDoc, error) {
-	if uc.d.AI == nil || !uc.d.AI.Available() {
+	if uc.x.AI == nil || !uc.x.AI.Available() {
 		return nil, ErrAIUnavailable
 	}
 	inc, err := uc.d.Incidents.Get(ctx, incidentID)
@@ -440,7 +457,7 @@ func (uc *PostmortemUsecase) Draft(ctx context.Context, incidentID string) (*Pos
 	b.WriteString("时间线：\n" + truncate(timeline, 4000) + "\n")
 	cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	text, err := uc.d.AI.Summarize(cctx, postmortemSystem, truncate(b.String(), 10000))
+	text, err := uc.x.AI.Summarize(cctx, postmortemSystem, truncate(b.String(), 10000))
 	if err != nil {
 		return nil, fmt.Errorf("ai draft: %w", err)
 	}
@@ -486,7 +503,7 @@ func parsePostmortemDraft(text string) *PostmortemDoc {
 func (uc *PostmortemUsecase) ListItems(ctx context.Context, filter ActionItemFilter, page, pageSize int64) ([]*ActionItemView, int64, error) {
 	page, pageSize = paging.Normalize(page, pageSize)
 	filter.Now = uc.now()
-	items, total, err := uc.d.Items.List(ctx, filter, page, pageSize)
+	items, total, err := uc.r.Items.List(ctx, filter, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -533,7 +550,7 @@ func (uc *PostmortemUsecase) SaveItem(ctx context.Context, userID, incidentID st
 		}
 		it := &ActionItem{IncidentID: incidentID, CreateUser: userID, Status: ItemOpen}
 		if in.ID != "" {
-			cur, err := uc.d.Items.Get(ctx, in.ID)
+			cur, err := uc.r.Items.Get(ctx, in.ID)
 			if err != nil {
 				return err
 			}
@@ -557,7 +574,7 @@ func (uc *PostmortemUsecase) SaveItem(ctx context.Context, userID, incidentID st
 			it.Status = in.Status
 		}
 		it.UpdateTime = m.now
-		if err := uc.d.Items.SaveTx(ctx, m.tx, it); err != nil {
+		if err := uc.r.Items.SaveTx(ctx, m.tx, it); err != nil {
 			return err
 		}
 		out = it
@@ -583,7 +600,7 @@ func (uc *PostmortemUsecase) DeleteItem(ctx context.Context, userID, incidentID,
 		if !a.canHandle() {
 			return ErrForbidden
 		}
-		it, err := uc.d.Items.Get(ctx, itemID)
+		it, err := uc.r.Items.Get(ctx, itemID)
 		if err != nil {
 			return err
 		}
@@ -591,7 +608,7 @@ func (uc *PostmortemUsecase) DeleteItem(ctx context.Context, userID, incidentID,
 			return ErrActionItemNotFound
 		}
 		m.event(EventActionItem, EventDetail{Text: "删除改进项：" + it.Title})
-		return uc.d.Items.DeleteTx(ctx, m.tx, incidentID, itemID)
+		return uc.r.Items.DeleteTx(ctx, m.tx, incidentID, itemID)
 	})
 	return err
 }
@@ -613,7 +630,7 @@ func (uc *PostmortemUsecase) CreateItemTicket(ctx context.Context, userID, incid
 	if !a.canHandle() {
 		return nil, ErrForbidden
 	}
-	it, err := uc.d.Items.Get(ctx, itemID)
+	it, err := uc.r.Items.Get(ctx, itemID)
 	if err != nil {
 		return nil, err
 	}
@@ -627,7 +644,7 @@ func (uc *PostmortemUsecase) CreateItemTicket(ctx context.Context, userID, incid
 		}
 		return views[0], nil
 	}
-	tpl, err := uc.d.Tickets.Template(ctx, templateID, userID)
+	tpl, err := uc.x.Tickets.Template(ctx, templateID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -637,7 +654,7 @@ func (uc *PostmortemUsecase) CreateItemTicket(ctx context.Context, userID, incid
 	if priority == 0 {
 		priority = ticketPriority(inc.Severity)
 	}
-	t, err := uc.d.Tickets.Create(ctx, TicketCreate{
+	t, err := uc.x.Tickets.Create(ctx, TicketCreate{
 		TemplateID: templateID, Title: truncate("[改进项] "+inc.Number+" "+it.Title, 255), Priority: priority, Creator: userID,
 		Description: fmt.Sprintf("来自故障 %s「%s」的复盘改进项。\n类型：%s\n%s", inc.Number, inc.Title, itemKindLabel(it.Kind), uc.d.Site.IncidentURL(inc.ID)),
 		RequestID:   "incident-item-" + it.ID, ResourceIDs: inc.AffectedCIIDs[:min(len(inc.AffectedCIIDs), 20)],
@@ -647,7 +664,7 @@ func (uc *PostmortemUsecase) CreateItemTicket(ctx context.Context, userID, incid
 	}
 	_, err = uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
 		// 只写工单号：it 是建单之前读出的（建单是跨域调用，可达数秒），整体写回会把这期间的编辑覆盖成旧值。
-		if err := uc.d.Items.SetTicketTx(ctx, m.tx, it.ID, t.ID, t.Number); err != nil {
+		if err := uc.r.Items.SetTicketTx(ctx, m.tx, it.ID, t.ID, t.Number); err != nil {
 			return err
 		}
 		m.event(EventTicket, EventDetail{TicketID: t.ID, TicketNumber: t.Number, Text: "改进项「" + it.Title + "」建单"})
@@ -687,13 +704,13 @@ const itemSyncBatch = 200
 // 每轮看一批，下一轮接着往后看，看到头再从头来——此前每轮都只取最早的 200 条：这 200 条的工单迟迟不
 // 结束时，排在后面的改进项永远轮不到，工单结束了也不会自动完成。
 func (uc *PostmortemUsecase) syncItemTickets(ctx context.Context) (int, error) {
-	items, err := uc.itemRotation.Read(ctx, itemSyncBatch, uc.d.Items.ListTicketed)
+	items, err := uc.itemRotation.Read(ctx, itemSyncBatch, uc.r.Items.ListTicketed)
 	if err != nil {
 		return 0, err
 	}
 	done := 0
 	for _, it := range items {
-		t, err := uc.d.Tickets.View(ctx, it.TicketID, it.CreateUser)
+		t, err := uc.x.Tickets.View(ctx, it.TicketID, it.CreateUser)
 		if err != nil {
 			return done, err
 		}
@@ -703,7 +720,7 @@ func (uc *PostmortemUsecase) syncItemTickets(ctx context.Context) (int, error) {
 		_, err = uc.inc.mutate(ctx, it.IncidentID, ActorSystem, "", func(m *mutation) error {
 			// 只把状态置为已完成：it 是逐条查询工单状态之前读出的（一轮可达数秒），整体写回会把这期间
 			// 用户对这条改进项的编辑（标题 / 负责人 / 期限）覆盖成旧值。
-			marked, err := uc.d.Items.MarkDoneTx(ctx, m.tx, it.ID)
+			marked, err := uc.r.Items.MarkDoneTx(ctx, m.tx, it.ID)
 			if err != nil {
 				return err
 			}

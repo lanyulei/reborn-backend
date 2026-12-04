@@ -2,9 +2,12 @@ package k8scontract
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/planeid"
 )
 
 func TestToken(t *testing.T) {
@@ -39,38 +42,58 @@ func TestToken(t *testing.T) {
 
 func TestIdentity(t *testing.T) {
 	t.Parallel()
-	key := []byte(strings.Repeat("k", 32))
+	keys := planeid.KeyringOf([]byte(strings.Repeat("k", 32)))
 	now := time.Unix(1_800_000_000, 0)
 	id := Identity{UserID: "u1", Username: "alice", RoleIDs: []string{"r1"}, IssuedAt: now.Unix()}
-	h := http.Header{}
-	if err := SignIdentity(h, key, id); err != nil {
-		t.Fatal(err)
+	verifier := func(keys planeid.Keyring, at time.Time) *planeid.Verifier {
+		v := planeid.NewVerifier(keys)
+		v.Now = func() time.Time { return at }
+		return v
 	}
-	got, err := VerifyIdentity(h, key, now.Add(10*time.Second))
+	sign := func(keys planeid.Keyring, id Identity) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "http://plane"+InternalOpPath+OpGet, strings.NewReader("{}"))
+		if err := SignRequest(req, planeid.NewSigner(keys), id, []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	req := sign(keys, id)
+	got, err := VerifyIdentity(req, verifier(keys, now.Add(10*time.Second)))
 	if err != nil || got.UserID != "u1" || got.Username != "alice" {
 		t.Fatalf("VerifyIdentity = %+v, %v", got, err)
 	}
-	if _, err := VerifyIdentity(h, key, now.Add(IdentityTTL+time.Second)); err != ErrIdentityExpired {
+	if _, err := VerifyIdentity(sign(keys, id), verifier(keys, now.Add(IdentityTTL+time.Second))); err != ErrIdentityExpired {
 		t.Fatalf("expired identity: err = %v", err)
 	}
-	if _, err := VerifyIdentity(h, key, now.Add(-time.Minute)); err != ErrIdentityExpired {
+	if _, err := VerifyIdentity(sign(keys, id), verifier(keys, now.Add(-time.Minute))); err != ErrIdentityExpired {
 		t.Fatalf("identity from the future: err = %v", err)
 	}
-	if _, err := VerifyIdentity(h, []byte(strings.Repeat("x", 32)), now); err != ErrIdentityInvalid {
+	if _, err := VerifyIdentity(sign(keys, id), verifier(planeid.KeyringOf([]byte(strings.Repeat("x", 32))), now)); err != ErrIdentityInvalid {
 		t.Fatalf("wrong key: err = %v", err)
 	}
 	// 篡改身份内容（提权）必须被拒绝。
-	forged := http.Header{}
-	_ = SignIdentity(forged, key, Identity{UserID: "u1", IsAdmin: true, IssuedAt: now.Unix()})
-	h.Set(IdentityHeader, forged.Get(IdentityHeader))
-	if _, err := VerifyIdentity(h, key, now); err != ErrIdentityInvalid {
+	req = sign(keys, id)
+	forged := sign(keys, Identity{UserID: "u1", IsAdmin: true, IssuedAt: now.Unix()})
+	req.Header.Set(IdentityHeader, forged.Header.Get(IdentityHeader))
+	if _, err := VerifyIdentity(req, verifier(keys, now)); err != ErrIdentityInvalid {
 		t.Fatalf("tampered identity: err = %v", err)
 	}
-	if _, err := VerifyIdentity(http.Header{}, key, now); err != ErrIdentityMissing {
+	// 同一个签名第二次出现必须被拒绝。
+	v := verifier(keys, now)
+	req = sign(keys, id)
+	again := httptest.NewRequest(http.MethodPost, "http://plane"+InternalOpPath+OpGet, strings.NewReader("{}"))
+	again.Header = req.Header.Clone()
+	if _, err := VerifyIdentity(req, v); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyIdentity(again, v); err != ErrIdentityReplayed {
+		t.Fatalf("replayed identity: err = %v", err)
+	}
+	if _, err := VerifyIdentity(httptest.NewRequest(http.MethodPost, "http://plane/x", nil), verifier(keys, now)); err != ErrIdentityMissing {
 		t.Fatalf("missing identity: err = %v", err)
 	}
-	if err := SignIdentity(http.Header{}, []byte("short"), id); err != ErrInternalKey {
-		t.Fatalf("short key: err = %v", err)
+	if err := SignIdentity(http.Header{}, planeid.NewSigner(planeid.Keyring{}), id, http.MethodPost, "/x", planeid.NoBody); err != ErrInternalKey {
+		t.Fatalf("empty keyring: err = %v", err)
 	}
 }
 

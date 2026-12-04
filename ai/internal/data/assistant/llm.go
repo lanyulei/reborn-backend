@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,6 +13,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/ai/internal/biz/assistant"
 	"github.com/lanyulei/reborn/backend/ai/internal/conf"
+	"github.com/lanyulei/reborn/backend/kit/breaker"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -47,25 +48,29 @@ type ChatModelClient struct {
 	noUsage atomic.Bool
 	// idleTimeout 流式读取的空闲上限（缺省 llmStreamIdleTimeout）。
 	idleTimeout time.Duration
+	// breaker 按模型的熔断（kit/breaker 缺省：连续 5 次不可用打开 30s，半开放一个探测）。只有 ErrLLMUnavailable 一类
+	// （网络、5xx、限流、空闲超时）计失败；模型拒绝请求（4xx，ErrLLMRejected）是这条请求的问题，调用方取消不计。
+	// 打开期间直接返回 ErrLLMUnavailable，不占并发名额与会话租约去等上游。进程内状态，只是优化。
+	breaker *breaker.Breaker
 }
 
 // errStreamIdle 流式读取空闲超时（内部控制流，经 context cause 传递）。
 var errStreamIdle = errors.New("assistant: model stream idle timeout")
 
-// NewChatModel new a ChatModelClient；api_key 为空时构造停用客户端（Stream 报错）。
-func NewChatModel(c *conf.LLM) *ChatModelClient {
+// NewChatModel new a ChatModelClient；api_key 为空时构造停用客户端（Stream 报错）。policy 是 base_url 的出站策略
+// （配置 outbound，kit/netguard）：每次建连对解析出的地址判定；经 HTTPS_PROXY 出站时判定的是代理的地址。
+func NewChatModel(c *conf.LLM, policy netguard.Policy) *ChatModelClient {
 	connect := defaultLLMConnectTimeout
 	if d := c.GetLlmConnectTimeout(); d != nil && d.AsDuration() > 0 {
 		connect = d.AsDuration()
 	}
-	httpClient := &http.Client{Transport: &http.Transport{
+	httpClient := &http.Client{Transport: netguard.NewDialer(policy, connect).Transport(&http.Transport{
 		// 遵循 HTTPS_PROXY / NO_PROXY：模型接口多在公网，出网要走代理的环境靠它才连得上。
 		Proxy:        http.ProxyFromEnvironment,
 		MaxIdleConns: 16, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second,
-		DialContext:           (&net.Dialer{Timeout: connect}).DialContext,
 		TLSHandshakeTimeout:   connect,
 		ResponseHeaderTimeout: llmResponseHeaderTimeout,
-	}}
+	})}
 	opts := []option.RequestOption{
 		option.WithAPIKey(c.GetApiKey()),
 		option.WithHTTPClient(httpClient),
@@ -74,7 +79,20 @@ func NewChatModel(c *conf.LLM) *ChatModelClient {
 	if base := strings.TrimSpace(c.GetBaseUrl()); base != "" {
 		opts = append(opts, option.WithBaseURL(base))
 	}
-	return &ChatModelClient{client: openai.NewClient(opts...), model: c.GetModel(), enabled: c.GetApiKey() != "", idleTimeout: llmStreamIdleTimeout}
+	return &ChatModelClient{
+		client: openai.NewClient(opts...), model: c.GetModel(), enabled: c.GetApiKey() != "", idleTimeout: llmStreamIdleTimeout,
+		breaker: breaker.New(modelBreakerConfig()),
+	}
+}
+
+// modelBreakerConfig 模型熔断参数：kit/breaker 缺省 + 只把「模型不可用」计为失败。
+func modelBreakerConfig() breaker.Config {
+	cfg := breaker.Default()
+	cfg.IsFailure = func(err error) bool {
+		var rejected *rejectedError
+		return breaker.DefaultIsFailure(err) && !errors.As(err, &rejected)
+	}
+	return cfg
 }
 
 // Stream implements biz.ChatModel：流式读取，content/reasoning 增量经 onDelta
@@ -83,6 +101,23 @@ func (m *ChatModelClient) Stream(ctx context.Context, req biz.ChatRequest, onDel
 	if !m.enabled {
 		return nil, biz.ErrDisabled
 	}
+	if m.breaker == nil {
+		return m.streamOnce(ctx, req, onDelta)
+	}
+	var out *biz.Completion
+	err := m.breaker.Do(ctx, m.model, func(ctx context.Context) error {
+		var err error
+		out, err = m.streamOnce(ctx, req, onDelta)
+		return err
+	})
+	if errors.Is(err, breaker.ErrOpen) {
+		return nil, fmt.Errorf("%w: model %s is paused after repeated failures", biz.ErrLLMUnavailable, m.model)
+	}
+	return out, err
+}
+
+// streamOnce 一次完整的流式请求（含去掉 stream_options 的重试）。
+func (m *ChatModelClient) streamOnce(ctx context.Context, req biz.ChatRequest, onDelta func(biz.Delta) error) (*biz.Completion, error) {
 	withUsage := !m.noUsage.Load()
 	out, started, err := m.stream(ctx, req, onDelta, withUsage)
 	var rejected *rejectedError

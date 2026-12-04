@@ -15,12 +15,14 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorAlertViewService {
   // ListAlertViews 查询我能看到的聚合视图：我的个人视图 + 全部公共视图。
   rpc ListAlertViews(ListAlertViewsRequest) returns (ListAlertViewsResponse) {
+    option (system.v1.perm) = "monitor.alert_view.list_alert_views";
     option (google.api.http) = {get: "/api/v1/monitor/alert-view"};
     option (system.v1.title) = "查询告警聚合视图";
   }
   // CreateAlertView 保存一个聚合视图；本人已有同名视图返回 409 MONITOR_ALERT_VIEW_NAME_EXISTS。
   // 每人至多 50 个个人视图。
   rpc CreateAlertView(CreateAlertViewRequest) returns (CreateAlertViewResponse) {
+    option (system.v1.perm) = "monitor.alert_view.create_alert_view";
     option (google.api.http) = {
       post: "/api/v1/monitor/alert-view"
       body: "*"
@@ -30,6 +32,7 @@ service MonitorAlertViewService {
   // UpdateAlertView 修改聚合视图（整体替换）：个人视图仅本人可改，公共视图仅超级管理员可改；
   // 否则与视图不存在同样返回 404 MONITOR_ALERT_VIEW_NOT_FOUND。
   rpc UpdateAlertView(UpdateAlertViewRequest) returns (UpdateAlertViewResponse) {
+    option (system.v1.perm) = "monitor.alert_view.update_alert_view";
     option (google.api.http) = {
       put: "/api/v1/monitor/alert-view/{id}"
       body: "*"
@@ -38,6 +41,7 @@ service MonitorAlertViewService {
   }
   // DeleteAlertView 删除聚合视图：权限同修改。
   rpc DeleteAlertView(DeleteAlertViewRequest) returns (DeleteAlertViewResponse) {
+    option (system.v1.perm) = "monitor.alert_view.delete_alert_view";
     option (google.api.http) = {delete: "/api/v1/monitor/alert-view/{id}"};
     option (system.v1.title) = "删除告警聚合视图";
   }

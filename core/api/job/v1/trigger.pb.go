@@ -1250,14 +1250,14 @@ const file_job_v1_trigger_proto_rawDesc = "" +
 	"\a_result\"a\n" +
 	"\x1bListJobTriggerFiresResponse\x12,\n" +
 	"\x05items\x18\x01 \x03(\v2\x16.job.v1.JobTriggerFireR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\x87\a\n" +
-	"\x11JobTriggerService\x12\x82\x01\n" +
-	"\x0fListJobTriggers\x12\x1e.job.v1.ListJobTriggersRequest\x1a\x1f.job.v1.ListJobTriggersResponse\".\xc2\xf3\x18\x0f查询触发器\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/job/trigger\x12\x88\x01\n" +
-	"\x10CreateJobTrigger\x12\x1f.job.v1.CreateJobTriggerRequest\x1a .job.v1.CreateJobTriggerResponse\"1\xc2\xf3\x18\x0f新建触发器\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/job/trigger\x12\x8d\x01\n" +
-	"\x10UpdateJobTrigger\x12\x1f.job.v1.UpdateJobTriggerRequest\x1a .job.v1.UpdateJobTriggerResponse\"6\xc2\xf3\x18\x0f编辑触发器\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/job/trigger/{id}\x12\xab\x01\n" +
-	"\x14ResetJobTriggerToken\x12#.job.v1.ResetJobTriggerTokenRequest\x1a$.job.v1.ResetJobTriggerTokenResponse\"H\xc2\xf3\x18\x15重置触发器令牌\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/job/trigger/{id}:reset-token\x12\x8a\x01\n" +
-	"\x10DeleteJobTrigger\x12\x1f.job.v1.DeleteJobTriggerRequest\x1a .job.v1.DeleteJobTriggerResponse\"3\xc2\xf3\x18\x0f删除触发器\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/job/trigger/{id}\x12\x96\x01\n" +
-	"\x13ListJobTriggerFires\x12\".job.v1.ListJobTriggerFiresRequest\x1a#.job.v1.ListJobTriggerFiresResponse\"6\xc2\xf3\x18\x12查询触发记录\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/job/trigger-fireB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"\x05total\x18\x02 \x01(\x03R\x05total2\xe3\b\n" +
+	"\x11JobTriggerService\x12\xa3\x01\n" +
+	"\x0fListJobTriggers\x12\x1e.job.v1.ListJobTriggersRequest\x1a\x1f.job.v1.ListJobTriggersResponse\"O\xc2\xf3\x18\x0f查询触发器\xca\xf3\x18\x1djob.trigger.list_job_triggers\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/job/trigger\x12\xae\x01\n" +
+	"\x10CreateJobTrigger\x12\x1f.job.v1.CreateJobTriggerRequest\x1a .job.v1.CreateJobTriggerResponse\"W\xc2\xf3\x18\x0f新建触发器\xca\xf3\x18\x1ejob.trigger.create_job_trigger\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/job/trigger\x12\xaf\x01\n" +
+	"\x10UpdateJobTrigger\x12\x1f.job.v1.UpdateJobTriggerRequest\x1a .job.v1.UpdateJobTriggerResponse\"X\xc2\xf3\x18\x0f编辑触发器\xca\xf3\x18\x1ejob.trigger.update_job_trigger\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/job/trigger/{id}\x12\xd6\x01\n" +
+	"\x14ResetJobTriggerToken\x12#.job.v1.ResetJobTriggerTokenRequest\x1a$.job.v1.ResetJobTriggerTokenResponse\"s\xc2\xf3\x18\x15重置触发器令牌\xca\xf3\x18#job.trigger.reset_job_trigger_token\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/job/trigger/{id}:reset-token\x12\xac\x01\n" +
+	"\x10DeleteJobTrigger\x12\x1f.job.v1.DeleteJobTriggerRequest\x1a .job.v1.DeleteJobTriggerResponse\"U\xc2\xf3\x18\x0f删除触发器\xca\xf3\x18\x1ejob.trigger.delete_job_trigger\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/job/trigger/{id}\x12\xbc\x01\n" +
+	"\x13ListJobTriggerFires\x12\".job.v1.ListJobTriggerFiresRequest\x1a#.job.v1.ListJobTriggerFiresResponse\"\\\xc2\xf3\x18\x12查询触发记录\xca\xf3\x18\"job.trigger.list_job_trigger_fires\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/job/trigger-fireB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_trigger_proto_rawDescOnce sync.Once

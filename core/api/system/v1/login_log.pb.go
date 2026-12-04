@@ -301,9 +301,9 @@ const file_system_v1_login_log_proto_rawDesc = "" +
 	"\t_end_time\"X\n" +
 	"\x15ListLoginLogsResponse\x12)\n" +
 	"\x05items\x18\x01 \x03(\v2\x13.system.v1.LoginLogR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\x9e\x01\n" +
-	"\x0fLoginLogService\x12\x8a\x01\n" +
-	"\rListLoginLogs\x12\x1f.system.v1.ListLoginLogsRequest\x1a .system.v1.ListLoginLogsResponse\"6\xc2\xf3\x18\x12查询登录日志\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/login-logB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"\x05total\x18\x02 \x01(\x03R\x05total2\xc2\x01\n" +
+	"\x0fLoginLogService\x12\xae\x01\n" +
+	"\rListLoginLogs\x12\x1f.system.v1.ListLoginLogsRequest\x1a .system.v1.ListLoginLogsResponse\"Z\xc2\xf3\x18\x12查询登录日志\xca\xf3\x18 system.login_log.list_login_logs\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/login-logB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_login_log_proto_rawDescOnce sync.Once

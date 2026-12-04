@@ -14,6 +14,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1";
 service CmdbModelService {
   // ListModels 分页查询资源类型。
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
+    option (system.v1.perm) = "cmdb.model.list_models";
     option (google.api.http) = {
       get: "/api/v1/cmdb/model"
     };
@@ -21,6 +22,7 @@ service CmdbModelService {
   }
   // GetModel 查询资源类型详情（含字段定义与适用的关系类型）。
   rpc GetModel(GetModelRequest) returns (GetModelResponse) {
+    option (system.v1.perm) = "cmdb.model.get_model";
     option (google.api.http) = {
       get: "/api/v1/cmdb/model/{code}"
     };
@@ -28,6 +30,7 @@ service CmdbModelService {
   }
   // CreateModel 创建资源类型。
   rpc CreateModel(CreateModelRequest) returns (CreateModelResponse) {
+    option (system.v1.perm) = "cmdb.model.create_model";
     option (google.api.http) = {
       post: "/api/v1/cmdb/model"
       body: "*"
@@ -36,6 +39,7 @@ service CmdbModelService {
   }
   // UpdateModel 更新资源类型（编码不可改）。
   rpc UpdateModel(UpdateModelRequest) returns (UpdateModelResponse) {
+    option (system.v1.perm) = "cmdb.model.update_model";
     option (google.api.http) = {
       put: "/api/v1/cmdb/model/{code}"
       body: "*"
@@ -44,6 +48,7 @@ service CmdbModelService {
   }
   // DeleteModel 删除资源类型（软删；仍有资源或关系类型引用时 409）。
   rpc DeleteModel(DeleteModelRequest) returns (DeleteModelResponse) {
+    option (system.v1.perm) = "cmdb.model.delete_model";
     option (google.api.http) = {
       delete: "/api/v1/cmdb/model/{code}"
     };
@@ -51,6 +56,7 @@ service CmdbModelService {
   }
   // CreateField 为资源类型新增字段。
   rpc CreateField(CreateFieldRequest) returns (CreateFieldResponse) {
+    option (system.v1.perm) = "cmdb.model.create_field";
     option (google.api.http) = {
       post: "/api/v1/cmdb/model/{model_code}/field"
       body: "*"
@@ -59,6 +65,7 @@ service CmdbModelService {
   }
   // UpdateField 更新字段定义（编码与数据类型不可改，保证历史数据可解释）。
   rpc UpdateField(UpdateFieldRequest) returns (UpdateFieldResponse) {
+    option (system.v1.perm) = "cmdb.model.update_field";
     option (google.api.http) = {
       put: "/api/v1/cmdb/model/{model_code}/field/{id}"
       body: "*"
@@ -67,6 +74,7 @@ service CmdbModelService {
   }
   // DeleteField 废弃字段（标记 deprecated，不删除已有数据）。
   rpc DeleteField(DeleteFieldRequest) returns (DeleteFieldResponse) {
+    option (system.v1.perm) = "cmdb.model.delete_field";
     option (google.api.http) = {
       delete: "/api/v1/cmdb/model/{model_code}/field/{id}"
     };
@@ -75,6 +83,7 @@ service CmdbModelService {
   // CreateUniqueRule 新增唯一规则：一条规则 = 一组字段取值在类型内不可重复（单字段唯一 / 多字段联合唯一）；
   // 存量资源在该规则下已有重复时拒绝（409，附冲突样例）。读取随 GetModel 返回。
   rpc CreateUniqueRule(CreateUniqueRuleRequest) returns (CreateUniqueRuleResponse) {
+    option (system.v1.perm) = "cmdb.model.create_unique_rule";
     option (google.api.http) = {
       post: "/api/v1/cmdb/model/{model_code}/unique-rule"
       body: "*"
@@ -83,6 +92,7 @@ service CmdbModelService {
   }
   // UpdateUniqueRule 更新唯一规则（名称 / 字段组）；字段组变化时重算该规则下全部资源的键，存量重复则拒绝。
   rpc UpdateUniqueRule(UpdateUniqueRuleRequest) returns (UpdateUniqueRuleResponse) {
+    option (system.v1.perm) = "cmdb.model.update_unique_rule";
     option (google.api.http) = {
       put: "/api/v1/cmdb/model/{model_code}/unique-rule/{id}"
       body: "*"
@@ -91,6 +101,7 @@ service CmdbModelService {
   }
   // DeleteUniqueRule 删除唯一规则（解除该组字段的唯一约束）。
   rpc DeleteUniqueRule(DeleteUniqueRuleRequest) returns (DeleteUniqueRuleResponse) {
+    option (system.v1.perm) = "cmdb.model.delete_unique_rule";
     option (google.api.http) = {
       delete: "/api/v1/cmdb/model/{model_code}/unique-rule/{id}"
     };
@@ -98,6 +109,8 @@ service CmdbModelService {
   }
   // CheckUniqueRule 预检：按给定字段组统计存量资源中的重复（只读，不落库）。
   rpc CheckUniqueRule(CheckUniqueRuleRequest) returns (CheckUniqueRuleResponse) {
+    option (system.v1.perm) = "cmdb.model.check_unique_rule";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/cmdb/model/{model_code}/unique-rule:check"
       body: "*"
@@ -106,6 +119,7 @@ service CmdbModelService {
   }
   // ListRelationTypes 查询关系类型（可按资源类型过滤出适用的关系）。
   rpc ListRelationTypes(ListRelationTypesRequest) returns (ListRelationTypesResponse) {
+    option (system.v1.perm) = "cmdb.model.list_relation_types";
     option (google.api.http) = {
       get: "/api/v1/cmdb/relation-type"
     };
@@ -113,6 +127,7 @@ service CmdbModelService {
   }
   // CreateRelationType 创建关系类型。
   rpc CreateRelationType(CreateRelationTypeRequest) returns (CreateRelationTypeResponse) {
+    option (system.v1.perm) = "cmdb.model.create_relation_type";
     option (google.api.http) = {
       post: "/api/v1/cmdb/relation-type"
       body: "*"
@@ -121,6 +136,7 @@ service CmdbModelService {
   }
   // UpdateRelationType 更新关系类型（编码与两端类型不可改）。
   rpc UpdateRelationType(UpdateRelationTypeRequest) returns (UpdateRelationTypeResponse) {
+    option (system.v1.perm) = "cmdb.model.update_relation_type";
     option (google.api.http) = {
       put: "/api/v1/cmdb/relation-type/{code}"
       body: "*"
@@ -129,6 +145,7 @@ service CmdbModelService {
   }
   // DeleteRelationType 删除关系类型（软删；仍有关系实例时 409）。
   rpc DeleteRelationType(DeleteRelationTypeRequest) returns (DeleteRelationTypeResponse) {
+    option (system.v1.perm) = "cmdb.model.delete_relation_type";
     option (google.api.http) = {
       delete: "/api/v1/cmdb/relation-type/{code}"
     };
@@ -136,6 +153,7 @@ service CmdbModelService {
   }
   // GetModelView 查询类型的详情页布局；未配置时返回按字段与适用关系生成的缺省布局。
   rpc GetModelView(GetModelViewRequest) returns (GetModelViewResponse) {
+    option (system.v1.perm) = "cmdb.model.get_model_view";
     option (google.api.http) = {
       get: "/api/v1/cmdb/model/{model_code}/view"
     };
@@ -143,6 +161,7 @@ service CmdbModelService {
   }
   // UpdateModelView 整体替换类型的详情页布局；引用的字段与关系必须存在。
   rpc UpdateModelView(UpdateModelViewRequest) returns (UpdateModelViewResponse) {
+    option (system.v1.perm) = "cmdb.model.update_model_view";
     option (google.api.http) = {
       put: "/api/v1/cmdb/model/{model_code}/view"
       body: "*"
@@ -155,6 +174,7 @@ service CmdbModelService {
 service CmdbScopeService {
   // ListRoleScopes 列出全部角色及其 CMDB 数据范围（未配置 = 不限）。
   rpc ListRoleScopes(ListRoleScopesRequest) returns (ListRoleScopesResponse) {
+    option (system.v1.perm) = "cmdb.scope.list_role_scopes";
     option (google.api.http) = {
       get: "/api/v1/cmdb/scope/role"
     };
@@ -162,6 +182,7 @@ service CmdbScopeService {
   }
   // SetRoleScope 设置角色数据范围（整体替换；两者皆空 = 不限；remove = 收回，角色不再贡献任何范围）。
   rpc SetRoleScope(SetRoleScopeRequest) returns (SetRoleScopeResponse) {
+    option (system.v1.perm) = "cmdb.scope.set_role_scope";
     option (google.api.http) = {
       put: "/api/v1/cmdb/scope/role/{role_id}"
       body: "*"
@@ -170,6 +191,7 @@ service CmdbScopeService {
   }
   // GetMyScope 当前用户的有效数据范围（前端据此隐藏不可见类型）。
   rpc GetMyScope(GetMyScopeRequest) returns (GetMyScopeResponse) {
+    option (system.v1.perm) = "cmdb.scope.get_my_scope";
     option (google.api.http) = {
       get: "/api/v1/cmdb/scope/me"
     };

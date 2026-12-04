@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -94,11 +93,8 @@ func (r *clusterRepo) List(ctx context.Context, filter biz.ClusterFilter, page, 
 func (r *clusterRepo) Get(ctx context.Context, id string) (*biz.Cluster, error) {
 	item, err := scanCluster(r.data.Pool.QueryRow(ctx,
 		clusterSelect+" WHERE c.id = $3 AND c.delete_time IS NULL", kc.CfgRoleScope, kc.TokenLongTerm, id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrClusterNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get k8s cluster: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrClusterNotFound, "get k8s cluster")
 	}
 	return item, nil
 }
@@ -151,7 +147,7 @@ func (r *clusterRepo) Create(ctx context.Context, c *biz.Cluster, credential []b
 			c.ID, c.Name, c.DisplayName, c.Env, c.AccessMode, c.AgentLocation, c.APIServer, c.ProxyURL, c.CACert,
 			dbx.NilIfEmptyBytes(credential), c.ExecDisabled, c.Description, c.Enabled, dbx.NilIfEmpty(actor),
 			dbx.NilIfEmpty(c.DatasourceID), dbx.TextArray(c.EventReasons), dbx.NilIfEmpty(c.ApprovalTemplateID)); err != nil {
-			if isUniqueViolation(err, "uk_k8s_cluster_name") {
+			if dbx.IsUniqueViolation(err, "uk_k8s_cluster_name") {
 				return biz.ErrClusterNameExists
 			}
 			return fmt.Errorf("insert k8s cluster: %w", err)
@@ -169,11 +165,8 @@ func (r *clusterRepo) Create(ctx context.Context, c *biz.Cluster, credential []b
 // lockCluster 行锁未删除的集群并返回其名称与版本；不存在返回 ErrClusterNotFound。
 func lockCluster(ctx context.Context, tx pgx.Tx, id, mode string) (name string, version int32, err error) {
 	err = tx.QueryRow(ctx, "SELECT name, version FROM k8s_cluster WHERE id = $1 AND delete_time IS NULL FOR "+mode, id).Scan(&name, &version)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", 0, biz.ErrClusterNotFound
-	}
 	if err != nil {
-		return "", 0, fmt.Errorf("lock k8s cluster: %w", err)
+		return "", 0, dbx.OrNotFoundf(err, biz.ErrClusterNotFound, "lock k8s cluster")
 	}
 	return name, version, nil
 }

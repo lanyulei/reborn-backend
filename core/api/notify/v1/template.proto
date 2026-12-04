@@ -18,6 +18,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/notify/v1;v1";
 service NotifyTemplateService {
   // CreateTemplate 创建模板；同 biz 内 (event_type, channel_type) 组合唯一。
   rpc CreateTemplate(CreateTemplateRequest) returns (CreateTemplateResponse) {
+    option (system.v1.perm) = "notify.template.create_template";
     option (google.api.http) = {
       post: "/api/v1/notify/template"
       body: "*"
@@ -27,6 +28,7 @@ service NotifyTemplateService {
   // UpdateTemplate 部分更新模板；spec（event_type/channel_type）可改但组合仍须
   // 唯一；任何更新 version+1。
   rpc UpdateTemplate(UpdateTemplateRequest) returns (UpdateTemplateResponse) {
+    option (system.v1.perm) = "notify.template.update_template";
     option (google.api.http) = {
       put: "/api/v1/notify/template/{id}"
       body: "*"
@@ -35,6 +37,7 @@ service NotifyTemplateService {
   }
   // DeleteTemplate 删除模板（软删，三维组合可复用）；历史投递记录不受影响。
   rpc DeleteTemplate(DeleteTemplateRequest) returns (DeleteTemplateResponse) {
+    option (system.v1.perm) = "notify.template.delete_template";
     option (google.api.http) = {
       delete: "/api/v1/notify/template/{id}"
     };
@@ -42,6 +45,7 @@ service NotifyTemplateService {
   }
   // GetTemplate 查询模板详情。
   rpc GetTemplate(GetTemplateRequest) returns (GetTemplateResponse) {
+    option (system.v1.perm) = "notify.template.get_template";
     option (google.api.http) = {
       get: "/api/v1/notify/template/{id}"
     };
@@ -49,6 +53,7 @@ service NotifyTemplateService {
   }
   // ListTemplates 分页查询模板，page_size 上限 100。
   rpc ListTemplates(ListTemplatesRequest) returns (ListTemplatesResponse) {
+    option (system.v1.perm) = "notify.template.list_templates";
     option (google.api.http) = {
       get: "/api/v1/notify/template"
     };
@@ -57,6 +62,8 @@ service NotifyTemplateService {
   // RenderTemplate 模板预览（只读，不落库）：用给定样例按管道同一口径渲染
   // subject/body（零函数、顶层变量严格、载荷字段宽松、输出 ≤64KB）。
   rpc RenderTemplate(RenderTemplateRequest) returns (RenderTemplateResponse) {
+    option (system.v1.perm) = "notify.template.render_template";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/notify/template:render"
       body: "*"

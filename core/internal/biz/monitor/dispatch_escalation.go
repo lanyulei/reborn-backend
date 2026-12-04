@@ -3,8 +3,8 @@ package biz
 import (
 	"context"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 升级通知（发件箱 kind = 4）的派发。评估引擎决定「何时升到哪一级、该级第几次提醒」并入箱；这里只负责
@@ -19,37 +19,6 @@ const (
 	dropEscalationDisabled  = "升级策略已停用"
 	dropEscalationNoLevel   = "升级策略已没有这一级"
 )
-
-// EscalationProgress 升级通知的进度回写（monitor_alert_escalation；core 有 SELECT / INSERT / UPDATE）。
-type EscalationProgress interface {
-	// TouchLevelTx 把事件在某一级的已通知次数抬到 seq（级内序号；幂等，只增不减）并记下通知时间。
-	TouchLevelTx(ctx context.Context, tx txrun.Tx, alertID string, level, seq int32) error
-}
-
-// DispatchExt 通知派发在第二、三期用到的协作者。
-type DispatchExt struct {
-	// Escalations 升级策略；Progress 各级通知进度的回写。
-	Escalations EscalationReader
-	Progress    EscalationProgress
-	// CIs 资源索引：事件关联的资源（通知内容体里的 ci_id / ci_name、规则的「资源负责人」）。
-	CIs CIIndexReader
-	// Roster / Groups 升级策略通知对象里的「仅备班」与值班分组管理员。
-	Roster DutyRoster
-	Groups OncallGroups
-}
-
-// WithP2 注入第二、三期的协作者，返回自身。须在开始派发之前调用（不并发安全）。
-func (uc *DispatchUsecase) WithP2(ext DispatchExt) *DispatchUsecase {
-	uc.escalations, uc.progress, uc.cis = ext.Escalations, ext.Progress, ext.CIs
-	r := uc.resolver
-	uc.resolver = NewRecipientResolver(r.dir, r.leaders, r.duty, ext.Roster, ext.Groups)
-	return uc
-}
-
-// NewDispatchExt 组装 DispatchExt（wire provider）。
-func NewDispatchExt(escalations EscalationReader, progress EscalationProgress, cis CIIndexReader, roster DutyRoster, groups OncallGroups) DispatchExt {
-	return DispatchExt{Escalations: escalations, Progress: progress, CIs: cis, Roster: roster, Groups: groups}
-}
 
 // errEscalationUnwired 没有注入升级策略仓储（装配问题）：按失败重试，不丢弃。
 var errEscalationUnwired = detail(ErrEscalationInvalid, "escalation dispatch is not wired")
@@ -73,7 +42,7 @@ func (uc *DispatchUsecase) processEscalation(ctx context.Context, tx txrun.Tx, i
 	if rule.Spec.EscalationID == "" {
 		return drop(dropEscalationUnset)
 	}
-	if uc.escalations == nil || uc.progress == nil {
+	if uc.escalations == nil {
 		return errEscalationUnwired
 	}
 	policy, err := uc.escalations.Get(ctx, rule.Spec.EscalationID)
@@ -117,7 +86,7 @@ func (uc *DispatchUsecase) processEscalation(ctx context.Context, tx txrun.Tx, i
 		return err
 	}
 	// 引擎据此计算该级的重复提醒与次数上限：只在确实派发时回写（与通知事件同事务）。
-	if err := uc.progress.TouchLevelTx(ctx, tx, alert.ID, item.Level, levelSeq); err != nil {
+	if err := uc.escalations.TouchLevelTx(ctx, tx, alert.ID, item.Level, levelSeq); err != nil {
 		return err
 	}
 	return uc.outbox.FinishTx(ctx, tx, item.ID, mc.OutboxDone, "")

@@ -22,7 +22,7 @@ type AIPlane struct {
 	mu         sync.Mutex
 	configured bool
 	server     *httptest.Server
-	key        []byte
+	signer     *planeid.Signer
 	status     aicontract.PlaneStatus
 	// Requests 记录经桩转发的每个请求（路径、信封）。
 	Requests []AIPlaneRequest
@@ -44,7 +44,7 @@ func (p *AIPlane) Serve(handler http.Handler) func() {
 	defer p.mu.Unlock()
 	p.server = httptest.NewServer(handler)
 	p.configured = true
-	p.key = []byte(strings.Repeat("k", planeid.MinInternalKeyBytes))
+	p.signer = planeid.NewSigner(planeid.KeyringOf([]byte(strings.Repeat("k", planeid.MinInternalKeyBytes))))
 	p.status = aicontract.PlaneStatus{ModelEnabled: true}
 	return p.server.Close
 }
@@ -76,7 +76,7 @@ func (p *AIPlane) Configured() bool {
 
 func (p *AIPlane) post(ctx context.Context, id planeid.Identity, path string, body any) (*http.Response, error) {
 	p.mu.Lock()
-	srv, key := p.server, p.key
+	srv, signer := p.server, p.signer
 	p.mu.Unlock()
 	if srv == nil {
 		return nil, biz.ErrPlaneUnavailable
@@ -89,7 +89,7 @@ func (p *AIPlane) post(ctx context.Context, id planeid.Identity, path string, bo
 	if err != nil {
 		return nil, err
 	}
-	if err := planeid.Sign(req.Header, key, id); err != nil {
+	if err := signer.SignRequest(req, id, raw); err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")

@@ -1,5 +1,9 @@
 // Package clientip 从 TCP 对端地址与 X-Forwarded-For 判定客户端来源地址：登录失败限速、匿名接口限速、
 // 审计来源与集群代理入口共用同一口径。
+//
+// 可信代理清单来自配置 server.trusted_proxies（环境变量 REBORN_TRUSTED_PROXIES 经占位符注入），由 wire 构造
+// 一个 *Proxies 注入传输层：HTTP 过滤器对每个请求判定一次并把结果放进 ctx（WithIP），service 层用 FromContext
+// 读取；本包不读环境变量、没有进程级单例。
 package clientip
 
 import (
@@ -7,38 +11,26 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	"os"
 	"strings"
-	"sync"
 )
 
-// TrustedProxiesEnv 可信代理清单的环境变量：逗号分隔的 CIDR 或单个 IP（如 "10.0.0.0/8,192.168.1.10,fd00::/8"）。
-// 配置后，只在 TCP 对端属于清单时才采信 X-Forwarded-For；未配置时沿用既有口径（见 Legacy）。
-//
-// 部署在两级代理（CDN → 负载均衡 → 本服务）或公网负载均衡后面时必须配置：否则取到的是上一级代理的地址，
-// 全部用户并成同一个限速键，少量错误登录就会让全站登录被限。
-const TrustedProxiesEnv = "REBORN_TRUSTED_PROXIES"
-
-// legacyTrustedProxiesEnv 旧名（过渡期仍读取，新名优先）。
-const legacyTrustedProxiesEnv = "KRATOS_TRUSTED_PROXIES"
+// configKey 日志里标注清单来源的配置键。
+const configKey = "server.trusted_proxies"
 
 // Proxies 可信代理清单；nil / 空清单表示未启用严格模式。构造后只读，可并发使用。
 type Proxies struct {
 	nets []netip.Prefix
 }
 
-// FromEnv 读取并解析 REBORN_TRUSTED_PROXIES（没有设置时退回旧名 KRATOS_TRUSTED_PROXIES）。解析不了的条目记 WARN 后忽略；没有任何有效条目
-// 时返回 nil（不启用严格模式）——严格模式下清单为空等于谁的 X-Forwarded-For 都不信，反向代理后面的全部
-// 用户会并成同一个限速键、一人打满全员被拒，宁可退回既有口径并在日志里说明。
-func FromEnv(logger *slog.Logger) *Proxies {
-	raw, ok := os.LookupEnv(TrustedProxiesEnv)
-	if !ok {
-		raw = os.Getenv(legacyTrustedProxiesEnv)
-	}
-	return Parse(raw, logger)
+// New 由配置项 server.trusted_proxies 构造清单：每一项是 CIDR 或单个 IP，一项里也可以是逗号分隔的多个
+// （环境变量一次给出整份清单时的写法）。解析不了的条目记 WARN 后忽略；没有任何有效条目时返回 nil
+// （不启用严格模式）——严格模式下清单为空等于谁的 X-Forwarded-For 都不信，反向代理后面的全部用户会并成同一个
+// 限速键、一人打满全员被拒，宁可退回既有口径并在日志里说明。
+func New(entries []string, logger *slog.Logger) *Proxies {
+	return Parse(strings.Join(entries, ","), logger)
 }
 
-// Parse 是 FromEnv 的纯解析部分。
+// Parse 解析逗号分隔的清单（New 的纯解析部分）。
 func Parse(raw string, logger *slog.Logger) *Proxies {
 	if strings.TrimSpace(raw) == "" {
 		return nil
@@ -60,13 +52,13 @@ func Parse(raw string, logger *slog.Logger) *Proxies {
 			tp.nets = append(tp.nets, netip.PrefixFrom(a, a.BitLen()))
 			continue
 		}
-		logger.WarnContext(ctx, "ignoring invalid trusted proxy entry", "env", TrustedProxiesEnv, "entry", item)
+		logger.WarnContext(ctx, "ignoring invalid trusted proxy entry", "config", configKey, "entry", item)
 	}
 	if len(tp.nets) == 0 {
-		logger.WarnContext(ctx, "no valid trusted proxy entry, X-Forwarded-For handling stays in legacy mode", "env", TrustedProxiesEnv)
+		logger.WarnContext(ctx, "no valid trusted proxy entry, X-Forwarded-For handling stays in legacy mode", "config", configKey)
 		return nil
 	}
-	logger.InfoContext(ctx, "X-Forwarded-For is trusted only from the configured proxies", "env", TrustedProxiesEnv, "entries", len(tp.nets))
+	logger.InfoContext(ctx, "X-Forwarded-For is trusted only from the configured proxies", "config", configKey, "entries", len(tp.nets))
 	return tp
 }
 
@@ -164,5 +156,15 @@ func legacyIP(s string) string {
 	return ip.String()
 }
 
-// Default 进程级的可信代理清单（首次调用时读环境变量，之后不变）；未配置返回 nil。
-var Default = sync.OnceValue(func() *Proxies { return FromEnv(slog.Default()) })
+type ctxKey struct{}
+
+// WithIP 把传输层判定好的来源地址放进 ctx（空串也放：表示「判定过但取不到」，service 层不再二次判定）。
+func WithIP(ctx context.Context, ip string) context.Context {
+	return context.WithValue(ctx, ctxKey{}, ip)
+}
+
+// FromContext 取传输层判定的来源地址；ok 为 false 表示请求没有经过判定（非 HTTP 传输、测试）。
+func FromContext(ctx context.Context) (ip string, ok bool) {
+	ip, ok = ctx.Value(ctxKey{}).(string)
+	return ip, ok
+}

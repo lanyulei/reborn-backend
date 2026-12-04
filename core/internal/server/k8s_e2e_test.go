@@ -22,6 +22,7 @@ import (
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/planeid"
 
 	"github.com/coder/websocket"
 )
@@ -103,11 +104,13 @@ type fakePlane struct {
 	fail *kc.ErrorBody
 	// release 流式接口在发出第一个事件后等待它再发第二个。
 	release chan struct{}
+	// verifier 身份头校验器（一个假数据面一个：nonce 记忆在里面）。
+	verifier *planeid.Verifier
 }
 
 func newFakePlane(t *testing.T) *fakePlane {
 	t.Helper()
-	p := &fakePlane{t: t, bodies: map[string]string{}, release: make(chan struct{})}
+	p := &fakePlane{t: t, bodies: map[string]string{}, release: make(chan struct{}), verifier: planeid.NewVerifier(planeid.KeyringOf([]byte(k8sTestKey)))}
 	mux := http.NewServeMux()
 	mux.HandleFunc(kc.InternalOpPath, p.auth(p.op))
 	mux.HandleFunc(kc.InternalStreamPath, p.auth(p.stream))
@@ -125,7 +128,7 @@ func writeErr(w http.ResponseWriter, body kc.ErrorBody) {
 
 func (p *fakePlane) auth(next func(http.ResponseWriter, *http.Request, kc.Identity)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := kc.VerifyIdentity(r.Header, []byte(k8sTestKey), time.Now())
+		id, err := kc.VerifyIdentity(r, p.verifier)
 		if err != nil {
 			writeErr(w, kc.ErrorBody{Code: 401, Reason: kc.ReasonIdentity, Message: err.Error()})
 			return

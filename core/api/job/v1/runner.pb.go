@@ -877,14 +877,14 @@ const file_job_v1_runner_proto_rawDesc = "" +
 	"\x17DeleteJobRunnerResponse\"\x1b\n" +
 	"\x19ListJobRunnerZonesRequest\"2\n" +
 	"\x1aListJobRunnerZonesResponse\x12\x14\n" +
-	"\x05zones\x18\x01 \x03(\tR\x05zones2\x83\a\n" +
-	"\x10JobRunnerService\x12\x81\x01\n" +
-	"\x0eListJobRunners\x12\x1d.job.v1.ListJobRunnersRequest\x1a\x1e.job.v1.ListJobRunnersResponse\"0\xc2\xf3\x18\x12查询执行节点\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/job/runner\x12\x87\x01\n" +
-	"\x0fCreateJobRunner\x12\x1e.job.v1.CreateJobRunnerRequest\x1a\x1f.job.v1.CreateJobRunnerResponse\"3\xc2\xf3\x18\x12登记执行节点\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/api/v1/job/runner\x12\x8c\x01\n" +
-	"\x0fUpdateJobRunner\x12\x1e.job.v1.UpdateJobRunnerRequest\x1a\x1f.job.v1.UpdateJobRunnerResponse\"8\xc2\xf3\x18\x12编辑执行节点\x82\xd3\xe4\x93\x02\x1c:\x01*\x1a\x17/api/v1/job/runner/{id}\x12\xaa\x01\n" +
-	"\x13ResetJobRunnerToken\x12\".job.v1.ResetJobRunnerTokenRequest\x1a#.job.v1.ResetJobRunnerTokenResponse\"J\xc2\xf3\x18\x18重置执行节点令牌\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/job/runner/{id}:reset-token\x12\x89\x01\n" +
-	"\x0fDeleteJobRunner\x12\x1e.job.v1.DeleteJobRunnerRequest\x1a\x1f.job.v1.DeleteJobRunnerResponse\"5\xc2\xf3\x18\x12删除执行节点\x82\xd3\xe4\x93\x02\x19*\x17/api/v1/job/runner/{id}\x12\x98\x01\n" +
-	"\x12ListJobRunnerZones\x12!.job.v1.ListJobRunnerZonesRequest\x1a\".job.v1.ListJobRunnerZonesResponse\";\xc2\xf3\x18\x18查询执行节点区域\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/job/runner-zoneB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"\x05zones\x18\x01 \x03(\tR\x05zones2\xd3\b\n" +
+	"\x10JobRunnerService\x12\xa0\x01\n" +
+	"\x0eListJobRunners\x12\x1d.job.v1.ListJobRunnersRequest\x1a\x1e.job.v1.ListJobRunnersResponse\"O\xc2\xf3\x18\x12查询执行节点\xca\xf3\x18\x1bjob.runner.list_job_runners\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/job/runner\x12\xab\x01\n" +
+	"\x0fCreateJobRunner\x12\x1e.job.v1.CreateJobRunnerRequest\x1a\x1f.job.v1.CreateJobRunnerResponse\"W\xc2\xf3\x18\x12登记执行节点\xca\xf3\x18\x1cjob.runner.create_job_runner\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/api/v1/job/runner\x12\xac\x01\n" +
+	"\x0fUpdateJobRunner\x12\x1e.job.v1.UpdateJobRunnerRequest\x1a\x1f.job.v1.UpdateJobRunnerResponse\"X\xc2\xf3\x18\x12编辑执行节点\xca\xf3\x18\x1cjob.runner.update_job_runner\x82\xd3\xe4\x93\x02\x1c:\x01*\x1a\x17/api/v1/job/runner/{id}\x12\xd3\x01\n" +
+	"\x13ResetJobRunnerToken\x12\".job.v1.ResetJobRunnerTokenRequest\x1a#.job.v1.ResetJobRunnerTokenResponse\"s\xc2\xf3\x18\x18重置执行节点令牌\xca\xf3\x18!job.runner.reset_job_runner_token\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/job/runner/{id}:reset-token\x12\xa9\x01\n" +
+	"\x0fDeleteJobRunner\x12\x1e.job.v1.DeleteJobRunnerRequest\x1a\x1f.job.v1.DeleteJobRunnerResponse\"U\xc2\xf3\x18\x12删除执行节点\xca\xf3\x18\x1cjob.runner.delete_job_runner\x82\xd3\xe4\x93\x02\x19*\x17/api/v1/job/runner/{id}\x12\xbc\x01\n" +
+	"\x12ListJobRunnerZones\x12!.job.v1.ListJobRunnerZonesRequest\x1a\".job.v1.ListJobRunnerZonesResponse\"_\xc2\xf3\x18\x18查询执行节点区域\xca\xf3\x18 job.runner.list_job_runner_zones\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/job/runner-zoneB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_runner_proto_rawDescOnce sync.Once

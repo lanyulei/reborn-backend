@@ -29,7 +29,7 @@ func (panicIncidents) Get(context.Context, string) (*Incident, error) {
 // 且与故障不存在同样回 404。
 func TestDescribeContext_RequiresReadPermission(t *testing.T) {
 	perms := &fakePerms{}
-	uc := &IncidentUsecase{d: &Deps{Perms: perms, Incidents: panicIncidents{}}, now: time.Now}
+	uc := &IncidentUsecase{d: &CoreDeps{Perms: perms, Incidents: panicIncidents{}}, now: time.Now}
 	if _, _, err := uc.DescribeContext(context.Background(), "u1", ContextType, "i1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("DescribeContext() without the read permission: error = %v, want ErrNotFound", err)
 	}

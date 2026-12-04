@@ -22,8 +22,8 @@ func TestSyncItemTicketsUpdatesStatusOnly(t *testing.T) {
 	tickets.onView = func() { row.Title, row.OwnerID = "修复连接池（已改）", "u9" } // 查工单期间用户编辑了这条改进项
 	writer := &mapWriter{byID: map[string]*Incident{"i1": inc}}
 	events := &recordingEvents{}
-	d := &Deps{Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Events: events, Items: items, Tickets: tickets, Logger: testLogger()}
-	uc := NewPostmortemUsecase(d, &IncidentUsecase{d: d, now: func() time.Time { return now }}, nil)
+	d := &testDeps{Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Events: events, Items: items, Tickets: tickets, Logger: testLogger()}
+	uc := testPostmortemUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), now: func() time.Time { return now }}, nil)
 
 	n, err := uc.syncItemTickets(context.Background())
 	if err != nil || n != 1 {
@@ -47,11 +47,11 @@ func TestSyncItemTicketsSkipsUnfinishedTickets(t *testing.T) {
 	row := &ActionItem{ID: "it1", IncidentID: "i1", Status: ItemOpen, TicketID: "t1"}
 	items := &stubItems{row: row, markOK: true, ticketed: []*ActionItem{{ID: "it1", IncidentID: "i1", Status: ItemOpen, TicketID: "t1"}}}
 	events := &recordingEvents{}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: &mapWriter{byID: map[string]*Incident{"i1": inc}}, Members: fakeMembers{}, Events: events,
 		Items: items, Tickets: &stubTickets{view: &TicketInfo{ID: "t1"}}, Logger: testLogger(),
 	}
-	uc := NewPostmortemUsecase(d, &IncidentUsecase{d: d, now: time.Now}, nil)
+	uc := testPostmortemUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), now: time.Now}, nil)
 
 	n, err := uc.syncItemTickets(context.Background())
 	if err != nil || n != 0 {
@@ -70,11 +70,11 @@ func TestSyncItemTicketsSkipsWhenItemNoLongerOpen(t *testing.T) {
 	items := &stubItems{row: row, ticketed: []*ActionItem{{ID: "it1", IncidentID: "i1", Status: ItemOpen, TicketID: "t1"}}}
 	writer := &mapWriter{byID: map[string]*Incident{"i1": inc}}
 	events := &recordingEvents{}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Events: events, Items: items,
 		Tickets: &stubTickets{view: &TicketInfo{ID: "t1", Finished: true}}, Logger: testLogger(),
 	}
-	uc := NewPostmortemUsecase(d, &IncidentUsecase{d: d, now: time.Now}, nil)
+	uc := testPostmortemUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), now: time.Now}, nil)
 
 	n, err := uc.syncItemTickets(context.Background())
 	if err != nil || n != 0 {
@@ -97,11 +97,11 @@ func TestCreateItemTicketUpdatesTicketOnly(t *testing.T) {
 	tickets := &stubTickets{}
 	tickets.onCreate = func() { row.Title, row.DueDate = "修复连接池（已改）", &due } // 建单期间用户编辑了这条改进项
 	events := &recordingEvents{}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Incidents: fakeIncidents{inc: inc}, Writer: &mapWriter{byID: map[string]*Incident{"i1": inc}},
 		Members: fakeMembers{}, Admins: fakeAdmins{}, Events: events, Items: items, Tickets: tickets, Dir: fakeDirectory{}, Logger: testLogger(),
 	}
-	uc := NewPostmortemUsecase(d, &IncidentUsecase{d: d, now: func() time.Time { return now }}, nil)
+	uc := testPostmortemUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), now: func() time.Time { return now }}, nil)
 
 	v, err := uc.CreateItemTicket(context.Background(), "u1", "i1", "it1", "tpl", 0)
 	if err != nil {
@@ -128,8 +128,8 @@ func TestSyncItemTickets_RotatesThroughBacklog(t *testing.T) {
 		items.ticketed = append(items.ticketed, &ActionItem{ID: fmt.Sprintf("it-%04d", i), IncidentID: "i1", Status: ItemOpen, TicketID: "t"})
 	}
 	// 工单都还没结束：只看、不改。
-	d := &Deps{Txm: fakeTxm{}, Items: items, Tickets: &stubTickets{view: &TicketInfo{ID: "t"}}, Logger: testLogger()}
-	uc := NewPostmortemUsecase(d, &IncidentUsecase{d: d, now: time.Now}, nil)
+	d := &testDeps{Txm: fakeTxm{}, Items: items, Tickets: &stubTickets{view: &TicketInfo{ID: "t"}}, Logger: testLogger()}
+	uc := testPostmortemUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), now: time.Now}, nil)
 	for range 3 {
 		if _, err := uc.syncItemTickets(context.Background()); err != nil {
 			t.Fatal(err)

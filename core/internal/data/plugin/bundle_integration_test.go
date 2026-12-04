@@ -17,9 +17,8 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
-	"github.com/lanyulei/reborn/backend/kit/plugin"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
 	"github.com/go-kratos/kratos/v3/errors"
@@ -371,7 +370,7 @@ func TestIntegration_BundleInstancesAndDelete(t *testing.T) {
 			t.Fatalf("MutateBundle(bump off) error = %v", err)
 		}
 	}
-	seedInstance(t, d, "cmdb@a", off.ID, 0, plugin.StateDisabled, "5 seconds")
+	seedInstance(t, d, "cmdb@a", off.ID, 0, pluginhost.StateDisabled, "5 seconds")
 	// collector 升到 revision 2：停在 1 的实例算「规格版本落后」。
 	if err := repo.MutateBundle(ctx, collector.ID, func(_ context.Context, current *biz.Bundle) (*biz.BundleMutation, error) {
 		return &biz.BundleMutation{Next: current, BumpRevision: true}, nil
@@ -383,9 +382,9 @@ func TestIntegration_BundleInstancesAndDelete(t *testing.T) {
 	seedInstance(t, d, "cmdb@c", collector.ID, 2, "quarantined", "30 seconds")
 	seedInstance(t, d, "cmdb@d", collector.ID, 1, "running", "60 seconds")
 	seedInstance(t, d, "cmdb@e", collector.ID, 2, "backoff", "90 seconds")
-	seedInstance(t, d, "cmdb@g", collector.ID, 1, plugin.StateDisabled, "5 seconds")   // disabled：规格版本落后不算异常
-	seedInstance(t, d, "cmdb@f", collector.ID, 0, pluginhost.StateFailed, "3 minutes") // 已下线：不计入
-	seedInstance(t, d, "cmdb@a", stale.ID, 1, pluginhost.StateFailed, "1 hour")        // 只有下线的实例
+	seedInstance(t, d, "cmdb@g", collector.ID, 1, pluginhost.StateDisabled, "5 seconds") // disabled：规格版本落后不算异常
+	seedInstance(t, d, "cmdb@f", collector.ID, 0, pluginhost.StateFailed, "3 minutes")   // 已下线：不计入
+	seedInstance(t, d, "cmdb@a", stale.ID, 1, pluginhost.StateFailed, "1 hour")          // 只有下线的实例
 
 	// 列表汇总：一条聚合查询补齐本页；没有在线实例的包为 0 / 0。
 	items, total, err := repo.ListBundles(ctx, biz.BundleFilter{}, 1, 20)
@@ -414,7 +413,7 @@ func TestIntegration_BundleInstancesAndDelete(t *testing.T) {
 	if got, err := repo.GetBundle(ctx, off.ID); err != nil || got.Revision != 3 || got.Enabled {
 		t.Fatalf("GetBundle(off) = %+v, %v; want revision 3, disabled", got, err)
 	}
-	if rows, err := repo.ListInstances(ctx, off.ID); err != nil || len(rows) != 1 || rows[0].InSync || rows[0].Stale || rows[0].State != plugin.StateDisabled {
+	if rows, err := repo.ListInstances(ctx, off.ID); err != nil || len(rows) != 1 || rows[0].InSync || rows[0].Stale || rows[0].State != pluginhost.StateDisabled {
 		t.Fatalf("ListInstances(off) = %+v, %v; want one live disabled row that is not in sync", rows, err)
 	}
 

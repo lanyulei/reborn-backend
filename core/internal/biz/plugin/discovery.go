@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -59,7 +59,7 @@ type Discovery struct {
 	SHA256    string
 	SizeBytes int64
 	// Manifest 清单；各实例一致且解码通过时非 nil（分组不符时也保留，便于展示）。
-	Manifest *pluginhost.Manifest
+	Manifest *contract.Manifest
 	// Problem 不可登记的原因；可登记时为空。
 	Problem           string
 	Signed            bool
@@ -95,7 +95,7 @@ type DiscoveryRegistration struct {
 	Group    string
 	FileName string
 	SHA256   string
-	Limits   pluginhost.Limits
+	Limits   contract.Limits
 	Enabled  bool
 	Remark   string
 }
@@ -151,7 +151,7 @@ func interpret(rec *DiscoveryRecord) *Discovery {
 	case len(rec.Manifest) == 0:
 		d.Problem = problemManifestMissing
 	default:
-		manifest, err := pluginhost.DecodeManifest(rec.Manifest)
+		manifest, err := contract.DecodeManifest(rec.Manifest)
 		if err != nil {
 			d.Problem = err.Error()
 			break
@@ -210,7 +210,7 @@ func sameVersionProblem(registered *Bundle) string {
 // ListDiscoveries 列出各宿主实例发现的文件及其与登记表的关系；分组过滤须是已知分组。
 // 三条查询：聚合发现行、各分组在线实例数、按摘要 / 包名取候选插件包。
 func (uc *BundleUsecase) ListDiscoveries(ctx context.Context, group string) ([]*Discovery, error) {
-	if group != "" && !pluginhost.ValidGroup(group) {
+	if group != "" && !contract.ValidGroup(group) {
 		return nil, invalidf("unknown group %q", group)
 	}
 	records, err := uc.repo.ListDiscoveries(ctx, group)
@@ -264,10 +264,10 @@ func (uc *BundleUsecase) ListDiscoveries(ctx context.Context, group string) ([]*
 }
 
 // itemsFromManifest 把清单里的插件转成插件清单。
-func itemsFromManifest(m *pluginhost.Manifest) []Item {
+func itemsFromManifest(m *contract.Manifest) []Item {
 	items := make([]Item, 0, len(m.Plugins))
 	for _, p := range m.Plugins {
-		items = append(items, Item{Name: p.Name, Title: p.Title, Meta: pluginhost.ItemMeta{Models: p.Models}})
+		items = append(items, Item{Name: p.Name, Title: p.Title, Meta: contract.ItemMeta{Models: p.Models}})
 	}
 	return items
 }
@@ -281,11 +281,11 @@ func itemsFromManifest(m *pluginhost.Manifest) []Item {
 func (uc *BundleUsecase) RegisterDiscovery(ctx context.Context, in DiscoveryRegistration) (*Bundle, bool, error) {
 	in.SHA256 = strings.ToLower(in.SHA256)
 	switch {
-	case !pluginhost.ValidGroup(in.Group):
+	case !contract.ValidGroup(in.Group):
 		return nil, false, invalidf("unknown group %q", in.Group)
-	case !pluginhost.FileNamePattern.MatchString(in.FileName):
+	case !contract.FileNamePattern.MatchString(in.FileName):
 		return nil, false, invalidf("bad file_name %q", in.FileName)
-	case !pluginhost.SHA256Pattern.MatchString(in.SHA256):
+	case !contract.SHA256Pattern.MatchString(in.SHA256):
 		return nil, false, invalidf("sha256 must be 64 hex chars")
 	}
 	rec, err := uc.repo.GetDiscovery(ctx, in.Group, in.FileName, in.SHA256)
@@ -366,7 +366,7 @@ func (uc *BundleUsecase) RegisterDiscovery(ctx context.Context, in DiscoveryRegi
 
 // ListHosts 列出插件宿主实例的心跳；分组过滤须是已知分组。
 func (uc *BundleUsecase) ListHosts(ctx context.Context, group string) ([]*Host, error) {
-	if group != "" && !pluginhost.ValidGroup(group) {
+	if group != "" && !contract.ValidGroup(group) {
 		return nil, invalidf("unknown group %q", group)
 	}
 	return uc.repo.ListHosts(ctx, group)

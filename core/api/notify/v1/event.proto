@@ -18,6 +18,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/notify/v1;v1";
 service NotifyEventService {
   // ListEvents 分页查询事件，page_size 上限 100；按落库时间倒序。
   rpc ListEvents(ListEventsRequest) returns (ListEventsResponse) {
+    option (system.v1.perm) = "notify.event.list_events";
     option (google.api.http) = {
       get: "/api/v1/notify/event"
     };
@@ -26,6 +27,7 @@ service NotifyEventService {
   // GetEvent 事件下钻：事件 + 其全部发送任务（≤100）+ 每个任务最近一次投递明细，
   // 一次调用覆盖控制台"这条通知到底发到哪了"的排障路径。
   rpc GetEvent(GetEventRequest) returns (GetEventResponse) {
+    option (system.v1.perm) = "notify.event.get_event";
     option (google.api.http) = {
       get: "/api/v1/notify/event/{id}"
     };
@@ -35,6 +37,7 @@ service NotifyEventService {
   // source=internal 的新事件（新 id，不带 dedup_key——刻意再投），走完整路由链路；
   // 用于路由/模板修复后整条重发（死信重放只重发单个失败任务）。
   rpc ReplayEvent(ReplayEventRequest) returns (ReplayEventResponse) {
+    option (system.v1.perm) = "notify.event.replay_event";
     option (google.api.http) = {
       post: "/api/v1/notify/event/{id}:replay"
       body: "*"

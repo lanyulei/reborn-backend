@@ -35,7 +35,9 @@ type Bootstrap struct {
 	// notify 凭据解密主密钥（与 core notify.master.key 同一密钥）。
 	Notify *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
 	// plugin 采集器插件运行时（cmdb 分组）；缺省不启用。
-	Plugin        *kitconf.Plugin `protobuf:"bytes,5,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	Plugin *kitconf.Plugin `protobuf:"bytes,5,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	// outbound 出站地址策略（云厂商 endpoint、vCenter 地址）：缺省拒绝私网、回环与链路本地地址。
+	Outbound      *kitconf.Outbound `protobuf:"bytes,6,opt,name=outbound,proto3" json:"outbound,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -105,11 +107,21 @@ func (x *Bootstrap) GetPlugin() *kitconf.Plugin {
 	return nil
 }
 
+func (x *Bootstrap) GetOutbound() *kitconf.Outbound {
+	if x != nil {
+		return x.Outbound
+	}
+	return nil
+}
+
 // Server 是 HTTP 服务器配置。
 type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// http HTTP 配置。
-	Http          *kitconf.HTTP `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
+	Http *kitconf.HTTP `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
+	// roles 启用的组件角色：scheduler / worker / webhook；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
+	// 全部服务统一用 server.roles。
+	Roles         []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -147,6 +159,13 @@ func (*Server) Descriptor() ([]byte, []int) {
 func (x *Server) GetHttp() *kitconf.HTTP {
 	if x != nil {
 		return x.Http
+	}
+	return nil
+}
+
+func (x *Server) GetRoles() []string {
+	if x != nil {
+		return x.Roles
 	}
 	return nil
 }
@@ -200,8 +219,7 @@ func (x *Data) GetDatabase() *kitconf.Database {
 // Sync 是采集 / 对账参数。全部 Duration 采用 protojson 秒格式（如 0.2s）。
 type Sync struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// roles 启用的组件角色：scheduler / worker / webhook；环境变量 SERVER_ROLES（逗号分隔）优先；
-	// 两者皆空 = 全部角色。
+	// roles 已弃用（2026-12 起统一为 server.roles）：server.roles 为空时仍被读取，启动时打一条 WARN。
 	Roles []string `protobuf:"bytes,1,rep,name=roles,proto3" json:"roles,omitempty"`
 	// scheduler 调度器参数。
 	Scheduler *Sync_Scheduler `protobuf:"bytes,2,opt,name=scheduler,proto3" json:"scheduler,omitempty"`
@@ -550,7 +568,7 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xc0\x01\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xef\x01\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
@@ -558,9 +576,11 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04sync\x18\x03 \x01(\v2\n" +
 	".conf.SyncR\x04sync\x12$\n" +
 	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\x12'\n" +
-	"\x06plugin\x18\x05 \x01(\v2\x0f.kitconf.PluginR\x06plugin\"+\n" +
+	"\x06plugin\x18\x05 \x01(\v2\x0f.kitconf.PluginR\x06plugin\x12-\n" +
+	"\boutbound\x18\x06 \x01(\v2\x11.kitconf.OutboundR\boutbound\"A\n" +
 	"\x06Server\x12!\n" +
-	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\"5\n" +
+	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
+	"\x05roles\x18\x02 \x03(\tR\x05roles\"5\n" +
 	"\x04Data\x12-\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\xbb\a\n" +
 	"\x04Sync\x12\x14\n" +
@@ -610,10 +630,11 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Sync_Worker)(nil),         // 6: conf.Sync.Worker
 	(*Sync_Maintenance)(nil),    // 7: conf.Sync.Maintenance
 	(*kitconf.Plugin)(nil),      // 8: kitconf.Plugin
-	(*kitconf.HTTP)(nil),        // 9: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 10: kitconf.Database
-	(*kitconf.Master)(nil),      // 11: kitconf.Master
-	(*durationpb.Duration)(nil), // 12: google.protobuf.Duration
+	(*kitconf.Outbound)(nil),    // 9: kitconf.Outbound
+	(*kitconf.HTTP)(nil),        // 10: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 11: kitconf.Database
+	(*kitconf.Master)(nil),      // 12: kitconf.Master
+	(*durationpb.Duration)(nil), // 13: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
@@ -621,26 +642,27 @@ var file_conf_conf_proto_depIdxs = []int32{
 	3,  // 2: conf.Bootstrap.sync:type_name -> conf.Sync
 	4,  // 3: conf.Bootstrap.notify:type_name -> conf.Notify
 	8,  // 4: conf.Bootstrap.plugin:type_name -> kitconf.Plugin
-	9,  // 5: conf.Server.http:type_name -> kitconf.HTTP
-	10, // 6: conf.Data.database:type_name -> kitconf.Database
-	5,  // 7: conf.Sync.scheduler:type_name -> conf.Sync.Scheduler
-	6,  // 8: conf.Sync.worker:type_name -> conf.Sync.Worker
-	7,  // 9: conf.Sync.maintenance:type_name -> conf.Sync.Maintenance
-	11, // 10: conf.Notify.master:type_name -> kitconf.Master
-	12, // 11: conf.Sync.Scheduler.poll_interval:type_name -> google.protobuf.Duration
-	12, // 12: conf.Sync.Scheduler.staging_retention:type_name -> google.protobuf.Duration
-	12, // 13: conf.Sync.Worker.poll_interval:type_name -> google.protobuf.Duration
-	12, // 14: conf.Sync.Worker.lease:type_name -> google.protobuf.Duration
-	12, // 15: conf.Sync.Worker.collect_timeout:type_name -> google.protobuf.Duration
-	12, // 16: conf.Sync.Worker.request_timeout:type_name -> google.protobuf.Duration
-	12, // 17: conf.Sync.Maintenance.interval:type_name -> google.protobuf.Duration
-	12, // 18: conf.Sync.Maintenance.history_retention:type_name -> google.protobuf.Duration
-	12, // 19: conf.Sync.Maintenance.run_retention:type_name -> google.protobuf.Duration
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	9,  // 5: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
+	10, // 6: conf.Server.http:type_name -> kitconf.HTTP
+	11, // 7: conf.Data.database:type_name -> kitconf.Database
+	5,  // 8: conf.Sync.scheduler:type_name -> conf.Sync.Scheduler
+	6,  // 9: conf.Sync.worker:type_name -> conf.Sync.Worker
+	7,  // 10: conf.Sync.maintenance:type_name -> conf.Sync.Maintenance
+	12, // 11: conf.Notify.master:type_name -> kitconf.Master
+	13, // 12: conf.Sync.Scheduler.poll_interval:type_name -> google.protobuf.Duration
+	13, // 13: conf.Sync.Scheduler.staging_retention:type_name -> google.protobuf.Duration
+	13, // 14: conf.Sync.Worker.poll_interval:type_name -> google.protobuf.Duration
+	13, // 15: conf.Sync.Worker.lease:type_name -> google.protobuf.Duration
+	13, // 16: conf.Sync.Worker.collect_timeout:type_name -> google.protobuf.Duration
+	13, // 17: conf.Sync.Worker.request_timeout:type_name -> google.protobuf.Duration
+	13, // 18: conf.Sync.Maintenance.interval:type_name -> google.protobuf.Duration
+	13, // 19: conf.Sync.Maintenance.history_retention:type_name -> google.protobuf.Duration
+	13, // 20: conf.Sync.Maintenance.run_retention:type_name -> google.protobuf.Duration
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
 	jobv1 "github.com/lanyulei/reborn/backend/core/api/job/v1"
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
@@ -14,7 +13,6 @@ import (
 	bizoncall "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	bizticket "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
-	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 )
 
@@ -24,19 +22,11 @@ import (
 // 共同的口径：候选项与校验结果只带标识、名称和一行说明，不带任何属性值、凭据或配置内容；「可选全部」
 // （RefScopeAll）是模板设计者的明确选择，用于「申请自己还没有的权限」这类工单。
 
-// 编译期断言：真实的组织目录提供部门成员查询（流程引擎的部门成员规则、工单模板的启用检查都按可选能力
-// 取用它——少了这个方法不会编译报错，只会让那些规则解析为空）。
-var (
-	_ bizworkflow.MemberDirectory = (*bizsystem.DirectoryUsecase)(nil)
-	_ bizticket.LeaderDirectory   = (*bizsystem.DirectoryUsecase)(nil)
-	_ bizticket.HandlerDeptFlows  = (*bizworkflow.DefinitionUsecase)(nil)
-)
-
 // TicketRefDeps 工单平台数据字段各来源的依赖。
 type TicketRefDeps struct {
 	Models        *bizcmdb.ModelUsecase
 	Cis           *bizcmdb.CIUsecase
-	Scopes        *bizcmdb.ScopeUsecase
+	CIPort        *CIPort
 	Authz         *bizsystem.AuthzUsecase
 	Roles         *bizsystem.RoleUsecase
 	Clusters      *bizk8s.ClusterUsecase
@@ -48,8 +38,8 @@ type TicketRefDeps struct {
 // NewTicketRefSources 登记平台数据字段的全部数据来源。
 func NewTicketRefSources(d TicketRefDeps) bizticket.RefSources {
 	return bizticket.RefSources{
-		bizticket.SourceJobTemplate: ticketJobTemplateRefs{templates: d.JobTemplates, authz: d.Authz},
-		bizticket.SourceCI:          ticketCIRefs{models: d.Models, cis: d.Cis, scopes: d.Scopes, authz: d.Authz},
+		bizticket.SourceJobTemplate: ticketJobTemplateRefs{templates: d.JobTemplates, canList: d.Authz.Gate(jobv1.OperationJobTemplateServiceListJobTemplates)},
+		bizticket.SourceCI:          ticketCIRefs{models: d.Models, cis: d.Cis, port: d.CIPort},
 		bizticket.SourceRole:        ticketRoleRefs{roles: d.Roles},
 		bizticket.SourceCluster:     ticketClusterRefs{clusters: d.Clusters, reader: d.ClusterReader},
 		bizticket.SourceSchedule:    ticketScheduleRefs{schedules: d.Schedules},
@@ -97,8 +87,7 @@ func filterRefs(all []bizticket.RefOption, q bizticket.RefQuery) []bizticket.Ref
 type ticketCIRefs struct {
 	models *bizcmdb.ModelUsecase
 	cis    *bizcmdb.CIUsecase
-	scopes *bizcmdb.ScopeUsecase
-	authz  *bizsystem.AuthzUsecase
+	port   *CIPort
 }
 
 // Models implements bizticket.RefModelLister：全部启用的资源类型（编码与名称）。
@@ -145,12 +134,7 @@ func (r ticketCIRefs) visible(ctx context.Context, userID string, f *bizticket.F
 		return bizcmdb.Scope{Unrestricted: true}, true, nil
 	}
 	// 与工单的关联资源同一口径：持有资源列表接口权限，且资源在他的数据范围内。
-	ok, err := r.authz.Allowed(ctx, userID, bizsystem.OperationCode(cmdbv1.OperationCmdbCIServiceListCIs))
-	if err != nil || !ok {
-		return bizcmdb.Scope{}, false, err
-	}
-	scope, err := r.scopes.Resolve(ctx, userID)
-	return scope, err == nil, err
+	return r.port.ListScope(ctx, userID)
 }
 
 // allowedModels 字段可选的资源类型：字段限定的（没有限定则全部启用的）∩ 用户可见的。
@@ -197,13 +181,11 @@ func (r ticketCIRefs) Options(ctx context.Context, userID string, f *bizticket.F
 		}
 		filter.ModelCode, filter.ModelCodes = q.Model, nil
 	}
-	if !scope.Unrestricted && !scope.EnvUnrestricted {
-		for env := range scope.Envs {
-			filter.Envs = append(filter.Envs, env)
-		}
-		if len(filter.Envs) == 0 {
+	if envs, restricted := scopeEnvs(scope); restricted {
+		if len(envs) == 0 {
 			return nil, models, nil
 		}
+		filter.Envs = envs
 	}
 	cis, _, err := r.cis.List(ctx, filter, 1, int64(q.Limit))
 	if err != nil {
@@ -228,14 +210,14 @@ func (r ticketCIRefs) Resolve(ctx context.Context, userID string, f *bizticket.F
 	if err != nil || len(models) == 0 {
 		return nil, err
 	}
-	cis, err := r.cis.GetByIDs(ctx, ids)
+	cis, err := r.port.Visible(ctx, scope, ids)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]bizticket.RefOption, 0, len(cis))
 	for _, ci := range cis {
 		i := slices.IndexFunc(models, func(m bizticket.RefOption) bool { return m.Value == ci.ModelCode })
-		if i < 0 || ci.Status == bizcmdb.CIStatusRetired || !scope.Allows(ci.ModelCode, ci.Env) {
+		if i < 0 || ci.Status == bizcmdb.CIStatusRetired {
 			continue
 		}
 		out = append(out, ciRefOption(ci, models[i].Label))
@@ -448,7 +430,7 @@ func (r ticketScheduleRefs) Resolve(ctx context.Context, _ string, _ *bizticket.
 // 持有「查看作业模板」接口权限的人能选；配置为可选全部时谁都能选（只看得到名称）。
 type ticketJobTemplateRefs struct {
 	templates *bizjob.TemplateUsecase
-	authz     *bizsystem.AuthzUsecase
+	canList   bizsystem.PermissionGate
 }
 
 // CheckField implements bizticket.RefSource.
@@ -463,7 +445,7 @@ func (r ticketJobTemplateRefs) visible(ctx context.Context, userID string, f *bi
 	if f.RefScope == bizticket.RefScopeAll {
 		return true, nil
 	}
-	return r.authz.Allowed(ctx, userID, bizsystem.OperationCode(jobv1.OperationJobTemplateServiceListJobTemplates))
+	return r.canList(ctx, userID)
 }
 
 func jobTemplateRefOption(t *bizjob.Template) bizticket.RefOption {

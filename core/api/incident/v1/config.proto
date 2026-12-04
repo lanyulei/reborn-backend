@@ -16,14 +16,17 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1"
 service IncidentConfigService {
   // ---- 触发规则 ----
   rpc ListRules(ListRulesRequest) returns (ListRulesResponse) {
+    option (system.v1.perm) = "incident.config.list_rules";
     option (google.api.http) = {get: "/api/v1/incident-rule"};
     option (system.v1.title) = "查询故障触发规则";
   }
   rpc GetRule(GetRuleRequest) returns (RuleResponse) {
+    option (system.v1.perm) = "incident.config.get_rule";
     option (google.api.http) = {get: "/api/v1/incident-rule/{id}"};
     option (system.v1.title) = "查询故障触发规则详情";
   }
   rpc CreateRule(CreateRuleRequest) returns (RuleResponse) {
+    option (system.v1.perm) = "incident.config.create_rule";
     option (google.api.http) = {
       post: "/api/v1/incident-rule"
       body: "*"
@@ -31,6 +34,7 @@ service IncidentConfigService {
     option (system.v1.title) = "新建故障触发规则";
   }
   rpc UpdateRule(UpdateRuleRequest) returns (RuleResponse) {
+    option (system.v1.perm) = "incident.config.update_rule";
     option (google.api.http) = {
       put: "/api/v1/incident-rule/{id}"
       body: "*"
@@ -38,11 +42,13 @@ service IncidentConfigService {
     option (system.v1.title) = "编辑故障触发规则";
   }
   rpc DeleteRule(DeleteRuleRequest) returns (EmptyResponse) {
+    option (system.v1.perm) = "incident.config.delete_rule";
     option (google.api.http) = {delete: "/api/v1/incident-rule/{id}"};
     option (system.v1.title) = "删除故障触发规则";
   }
   // TestRule 用近期历史告警试算：命中哪些告警、会归并成几个故障（不落库）。
   rpc TestRule(TestRuleRequest) returns (TestRuleResponse) {
+    option (system.v1.perm) = "incident.config.test_rule";
     option (google.api.http) = {
       post: "/api/v1/incident-rule:test"
       body: "*"
@@ -52,10 +58,12 @@ service IncidentConfigService {
 
   // ---- 业务字典 ----
   rpc ListBusinesses(ListBusinessesRequest) returns (ListBusinessesResponse) {
+    option (system.v1.perm) = "incident.config.list_businesses";
     option (google.api.http) = {get: "/api/v1/incident-business"};
     option (system.v1.title) = "查询故障业务字典";
   }
   rpc CreateBusiness(CreateBusinessRequest) returns (BusinessResponse) {
+    option (system.v1.perm) = "incident.config.create_business";
     option (google.api.http) = {
       post: "/api/v1/incident-business"
       body: "*"
@@ -63,6 +71,7 @@ service IncidentConfigService {
     option (system.v1.title) = "新建故障业务";
   }
   rpc UpdateBusiness(UpdateBusinessRequest) returns (BusinessResponse) {
+    option (system.v1.perm) = "incident.config.update_business";
     option (google.api.http) = {
       put: "/api/v1/incident-business/{id}"
       body: "*"
@@ -70,20 +79,24 @@ service IncidentConfigService {
     option (system.v1.title) = "编辑故障业务";
   }
   rpc DeleteBusiness(DeleteBusinessRequest) returns (EmptyResponse) {
+    option (system.v1.perm) = "incident.config.delete_business";
     option (google.api.http) = {delete: "/api/v1/incident-business/{id}"};
     option (system.v1.title) = "删除故障业务";
   }
 
   // ---- 预案 ----
   rpc ListPlaybooks(ListPlaybooksRequest) returns (ListPlaybooksResponse) {
+    option (system.v1.perm) = "incident.config.list_playbooks";
     option (google.api.http) = {get: "/api/v1/incident-playbook"};
     option (system.v1.title) = "查询故障预案";
   }
   rpc GetPlaybook(GetPlaybookRequest) returns (PlaybookResponse) {
+    option (system.v1.perm) = "incident.config.get_playbook";
     option (google.api.http) = {get: "/api/v1/incident-playbook/{id}"};
     option (system.v1.title) = "查询故障预案详情";
   }
   rpc CreatePlaybook(CreatePlaybookRequest) returns (PlaybookResponse) {
+    option (system.v1.perm) = "incident.config.create_playbook";
     option (google.api.http) = {
       post: "/api/v1/incident-playbook"
       body: "*"
@@ -91,6 +104,7 @@ service IncidentConfigService {
     option (system.v1.title) = "新建故障预案";
   }
   rpc UpdatePlaybook(UpdatePlaybookRequest) returns (PlaybookResponse) {
+    option (system.v1.perm) = "incident.config.update_playbook";
     option (google.api.http) = {
       put: "/api/v1/incident-playbook/{id}"
       body: "*"
@@ -98,21 +112,26 @@ service IncidentConfigService {
     option (system.v1.title) = "编辑故障预案";
   }
   rpc DeletePlaybook(DeletePlaybookRequest) returns (EmptyResponse) {
+    option (system.v1.perm) = "incident.config.delete_playbook";
     option (google.api.http) = {delete: "/api/v1/incident-playbook/{id}"};
     option (system.v1.title) = "删除故障预案";
   }
   // ListPlaybookTargets 预案步骤可引用的对象：启用的作业模板与可发起的流程定义。
   rpc ListPlaybookTargets(ListPlaybookTargetsRequest) returns (ListPlaybookTargetsResponse) {
+    option (system.v1.perm) = "incident.config.list_playbook_targets";
     option (google.api.http) = {get: "/api/v1/incident-playbook-target"};
     option (system.v1.title) = "查询预案可引用对象";
   }
 
   // ---- 接入源 ----
   rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse) {
+    option (system.v1.perm) = "incident.config.list_sources";
     option (google.api.http) = {get: "/api/v1/incident-source"};
     option (system.v1.title) = "查询故障接入源";
   }
   rpc CreateSource(CreateSourceRequest) returns (SourceTokenResponse) {
+    option (system.v1.perm) = "incident.config.create_source";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/incident-source"
       body: "*"
@@ -120,6 +139,7 @@ service IncidentConfigService {
     option (system.v1.title) = "新建故障接入源";
   }
   rpc UpdateSource(UpdateSourceRequest) returns (SourceResponse) {
+    option (system.v1.perm) = "incident.config.update_source";
     option (google.api.http) = {
       put: "/api/v1/incident-source/{id}"
       body: "*"
@@ -127,6 +147,8 @@ service IncidentConfigService {
     option (system.v1.title) = "编辑故障接入源";
   }
   rpc ResetSourceToken(ResetSourceTokenRequest) returns (SourceTokenResponse) {
+    option (system.v1.perm) = "incident.config.reset_source_token";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/incident-source/{id}:token"
       body: "*"
@@ -134,16 +156,20 @@ service IncidentConfigService {
     option (system.v1.title) = "重置故障接入源令牌";
   }
   rpc DeleteSource(DeleteSourceRequest) returns (EmptyResponse) {
+    option (system.v1.perm) = "incident.config.delete_source";
     option (google.api.http) = {delete: "/api/v1/incident-source/{id}"};
     option (system.v1.title) = "删除故障接入源";
   }
 
   // ---- Webhook 订阅 ----
   rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse) {
+    option (system.v1.perm) = "incident.config.list_webhooks";
     option (google.api.http) = {get: "/api/v1/incident-webhook"};
     option (system.v1.title) = "查询故障 Webhook 订阅";
   }
   rpc CreateWebhook(CreateWebhookRequest) returns (WebhookResponse) {
+    option (system.v1.perm) = "incident.config.create_webhook";
+    option (system.v1.no_tool) = true;  // Webhook 签名密钥明文不经过模型
     option (google.api.http) = {
       post: "/api/v1/incident-webhook"
       body: "*"
@@ -151,6 +177,8 @@ service IncidentConfigService {
     option (system.v1.title) = "新建故障 Webhook 订阅";
   }
   rpc UpdateWebhook(UpdateWebhookRequest) returns (WebhookResponse) {
+    option (system.v1.perm) = "incident.config.update_webhook";
+    option (system.v1.no_tool) = true;  // Webhook 签名密钥明文不经过模型
     option (google.api.http) = {
       put: "/api/v1/incident-webhook/{id}"
       body: "*"
@@ -158,16 +186,19 @@ service IncidentConfigService {
     option (system.v1.title) = "编辑故障 Webhook 订阅";
   }
   rpc DeleteWebhook(DeleteWebhookRequest) returns (EmptyResponse) {
+    option (system.v1.perm) = "incident.config.delete_webhook";
     option (google.api.http) = {delete: "/api/v1/incident-webhook/{id}"};
     option (system.v1.title) = "删除故障 Webhook 订阅";
   }
 
   // ---- 设置 ----
   rpc GetSettings(GetSettingsRequest) returns (SettingsResponse) {
+    option (system.v1.perm) = "incident.config.get_settings";
     option (google.api.http) = {get: "/api/v1/incident-setting"};
     option (system.v1.title) = "查询故障管理设置";
   }
   rpc UpdateSettings(UpdateSettingsRequest) returns (SettingsResponse) {
+    option (system.v1.perm) = "incident.config.update_settings";
     option (google.api.http) = {
       put: "/api/v1/incident-setting"
       body: "*"

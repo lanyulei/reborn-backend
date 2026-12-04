@@ -5,6 +5,7 @@ package roles
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 )
@@ -52,6 +53,18 @@ func ResolveFrom(env string, confRoles []string, known ...string) (set Set, expl
 func (s Set) Has(role string) bool {
 	_, ok := s[role]
 	return ok
+}
+
+// Legacy 配置键迁移期的取值：角色列表统一放在 server.roles，旧位置（pipeline.roles / engine.roles / sync.roles）
+// 仍被读取——新键有值用新键；新键为空而旧键有值用旧键，并打一条 WARN（给出新键名）。logger 可为 nil。
+func Legacy(logger *slog.Logger, current, legacy []string, legacyKey string) []string {
+	if len(current) > 0 || len(legacy) == 0 {
+		return current
+	}
+	if logger != nil {
+		logger.Warn("config key is deprecated; move the role list to server.roles", "deprecated", legacyKey, "use", "server.roles")
+	}
+	return legacy
 }
 
 // List 按 order 给出的顺序列出已启用的角色（日志用）。

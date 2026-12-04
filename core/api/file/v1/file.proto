@@ -16,6 +16,8 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/file/v1;v1";
 service FileService {
   // UploadFile 上传一个文件（≤5MiB），返回文件元数据；文件类型按内容嗅探并校验白名单。
   rpc UploadFile(UploadFileRequest) returns (UploadFileResponse) {
+    option (system.v1.perm) = "file.main.upload_file";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {
       post: "/api/v1/file"
       body: "*"
@@ -24,6 +26,8 @@ service FileService {
   }
   // GetFile 查询文件元数据（访问权限同下载）。
   rpc GetFile(GetFileRequest) returns (GetFileResponse) {
+    option (system.v1.perm) = "file.main.get_file";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {
       get: "/api/v1/file/{id}"
     };
@@ -31,6 +35,8 @@ service FileService {
   }
   // DownloadFile 以原始字节流返回文件内容（HttpBody，附件方式下载）。
   rpc DownloadFile(DownloadFileRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "file.main.download_file";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {
       get: "/api/v1/file/{id}/content"
     };

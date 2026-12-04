@@ -15,7 +15,6 @@ import (
 	k8sv1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/clientip"
 	k8sservice "github.com/lanyulei/reborn/backend/core/internal/service/k8s"
-	"github.com/lanyulei/reborn/backend/kit/httpx"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -25,23 +24,9 @@ import (
 const (
 	// k8sProxyPrefix 集群代理入口：/api/v1/k8s/proxy/{集群 ID}/<集群 API 路径>。
 	k8sProxyPrefix = "/api/v1/k8s/proxy/"
-	// k8sFileUploadSuffix 文件上传路由的后缀：请求体上限由数据面按文件传输上限约束，不受通用的 8MiB 限制。
-	k8sFileUploadSuffix = "/pod/file:upload"
 	// k8sRawMaxDuration 一条原始通道（watch、exec、文件传输）在 core 侧的硬上限。
 	k8sRawMaxDuration = 8*time.Hour + 5*time.Minute
 )
-
-// k8sBodyLimit 请求体上限过滤器：通用的 8MiB；容器文件上传除外（流式转给数据面，由其按配置的上限截断）。
-func k8sBodyLimit(next http.Handler) http.Handler {
-	limited := httpx.LimitRequestBody(next)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/k8s/cluster/") && strings.HasSuffix(r.URL.Path, k8sFileUploadSuffix) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		limited.ServeHTTP(w, r)
-	})
-}
 
 // k8sRawTransport 到数据面原始通道的传输层：内网直连、不压缩（流式响应不得被缓冲）、不设响应头超时
 // （上传与 exec 的响应头在很久之后才到）。
@@ -135,13 +120,12 @@ func k8sDetach(base context.Context, w http.ResponseWriter, r *http.Request) (co
 // 对象返回，kubectl 能直接展示。请求不记访问日志（请求体里有 Secret 与清单内容），写操作由数据面审计。
 //
 // 文件传输走中间件链（登录、接口授权、参数校验），通过后同样不缓冲地转给数据面。
-func registerK8sGovernance(srv *khttp.Server, gov *k8sservice.GovernanceService, logger *slog.Logger) {
+func registerK8sGovernance(srv *khttp.Server, gov *k8sservice.GovernanceService, proxies *clientip.Proxies, logger *slog.Logger) {
 	base, stop := context.WithCancel(context.Background())
 	srv.RegisterOnShutdown(stop)
 	tr := k8sRawTransport()
 	srv.RegisterOnShutdown(tr.CloseIdleConnections)
-	// 可信代理清单（REBORN_TRUSTED_PROXIES）：未配置时取来源地址的口径与此前完全一致。
-	proxies := clientip.Default()
+	// 来源地址按注入的可信代理清单（server.trusted_proxies）判定；未配置时的口径与此前完全一致。
 
 	srv.HandlePrefix(k8sProxyPrefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(r.URL.Path, k8sProxyPrefix)
@@ -175,7 +159,14 @@ func registerK8sGovernance(srv *khttp.Server, gov *k8sservice.GovernanceService,
 			return
 		}
 		defer route.Release()
-		rp, err := k8sRawProxy(tr, route.Base, kc.InternalKubePath+kubePath, route.Header, func() { gov.InvalidateRoute(clusterID) })
+		// 身份头按出站请求现签：方法与「数据面路径 + 入站查询串」进签名（与 k8sRawProxy 改写出的请求行一致）。
+		planePath := kc.InternalKubePath + kubePath
+		signed, err := route.Sign(r.Method, (&url.URL{Path: planePath, RawQuery: r.URL.RawQuery}).RequestURI())
+		if err != nil {
+			writeKubeStatus(w, http.StatusServiceUnavailable, "cannot sign the request for the k8s data plane")
+			return
+		}
+		rp, err := k8sRawProxy(tr, route.Base, planePath, signed, func() { gov.InvalidateRoute(clusterID) })
 		if err != nil {
 			writeKubeStatus(w, http.StatusBadGateway, "the k8s data plane advertises an invalid address")
 			return
@@ -230,9 +221,14 @@ func k8sFileHandler[T any](base context.Context, tr http.RoundTripper, gov *k8ss
 			return k8sv1.ErrorK8sUnspecified("authorization context missing")
 		}
 		clusterID, query := target(in)
-		planeBase, signed, err := gov.FileRoute(authed, clusterID)
+		planeBase, sign, err := gov.FileRoute(authed, clusterID)
 		if err != nil {
 			return err
+		}
+		// 身份头按出站请求现签：方法与「数据面路径 + 重新编码的查询串」进签名（与下方改写出的请求行一致）。
+		signed, err := sign(ctx.Request().Method, (&url.URL{Path: planePath, RawQuery: query.Encode()}).RequestURI())
+		if err != nil {
+			return k8sv1.ErrorK8sPlaneUnavailable("cannot sign the request for the k8s data plane")
 		}
 		rp, err := k8sRawProxy(tr, planeBase, planePath, signed, func() { gov.InvalidateRoute(clusterID) })
 		if err != nil {

@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -15,8 +14,8 @@ import (
 )
 
 var (
-	_ biz.GroupReader   = (*groupRepo)(nil)
-	_ biz.GroupWriter   = (*groupRepo)(nil)
+	_ biz.GroupRepo     = (*groupRepo)(nil)
+	_ biz.GroupRepo     = (*groupRepo)(nil)
 	_ biz.RoleScopeRepo = (*roleScopeRepo)(nil)
 )
 
@@ -27,7 +26,7 @@ type groupRepo struct {
 // NewGroupRepo new a groupRepo.
 func NewGroupRepo(data *basedata.Data) *groupRepo { return &groupRepo{data: data} }
 
-// ListAll implements biz.GroupReader。按物化路径长度排序保证上级在前；分组总数有上限
+// ListAll implements biz.GroupRepo。按物化路径长度排序保证上级在前；分组总数有上限
 // （biz.MaxGroups），LIMIT 只是兜底。只读分组表本身：每次范围解析、每轮通知派发都要读这棵树，
 // 计数另由 RuleCounts 提供（只有分组列表页需要）。
 func (r *groupRepo) ListAll(ctx context.Context) ([]*biz.RuleGroup, error) {
@@ -50,7 +49,7 @@ func (r *groupRepo) ListAll(ctx context.Context) ([]*biz.RuleGroup, error) {
 	return items, rows.Err()
 }
 
-// RuleCounts implements biz.GroupReader：一次分组聚合（走 uk_monitor_rule_name 的 group_id 前缀）。
+// RuleCounts implements biz.GroupRepo：一次分组聚合（走 uk_monitor_rule_name 的 group_id 前缀）。
 func (r *groupRepo) RuleCounts(ctx context.Context) (map[string]int32, error) {
 	rows, err := r.data.Pool.Query(ctx, "SELECT group_id::text, count(*) FROM monitor_rule WHERE delete_time IS NULL GROUP BY group_id")
 	if err != nil {
@@ -69,7 +68,7 @@ func (r *groupRepo) RuleCounts(ctx context.Context) (map[string]int32, error) {
 	return out, rows.Err()
 }
 
-// Create implements biz.GroupWriter。层级与总数上限是「先查后写」，以配置版本行的行锁串行化。
+// Create implements biz.GroupRepo。层级与总数上限是「先查后写」，以配置版本行的行锁串行化。
 func (r *groupRepo) Create(ctx context.Context, g *biz.RuleGroup, actor string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if err := lockCfg(ctx, tx, mc.CfgRuleGroup); err != nil {
@@ -85,11 +84,8 @@ func (r *groupRepo) Create(ctx context.Context, g *biz.RuleGroup, actor string) 
 		parentPath := "/"
 		if g.ParentID != "" {
 			err := tx.QueryRow(ctx, "SELECT path FROM monitor_rule_group WHERE id = $1 AND delete_time IS NULL", g.ParentID).Scan(&parentPath)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrGroupNotFound
-			}
 			if err != nil {
-				return fmt.Errorf("get parent monitor rule group: %w", err)
+				return dbx.OrNotFoundf(err, biz.ErrGroupNotFound, "get parent monitor rule group")
 			}
 			if strings.Count(parentPath, "/")-1 >= biz.MaxGroupDepth {
 				return biz.GroupInvalid("rule groups can be nested at most %d levels", biz.MaxGroupDepth)
@@ -101,7 +97,7 @@ func (r *groupRepo) Create(ctx context.Context, g *biz.RuleGroup, actor string) 
 			 VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`,
 			g.ID, dbx.NilIfEmpty(g.ParentID), g.Path, g.Name, g.Description, g.Sort, dbx.NilIfEmpty(actor))
 		if err != nil {
-			if isUniqueViolation(err, "uk_monitor_rule_group_name") {
+			if dbx.IsUniqueViolation(err, "uk_monitor_rule_group_name") {
 				return biz.ErrGroupNameExists
 			}
 			return fmt.Errorf("insert monitor rule group: %w", err)
@@ -110,7 +106,7 @@ func (r *groupRepo) Create(ctx context.Context, g *biz.RuleGroup, actor string) 
 	})
 }
 
-// Update implements biz.GroupWriter。与 Create / Delete 一样先锁配置版本行再碰分组行：加锁顺序不一致
+// Update implements biz.GroupRepo。与 Create / Delete 一样先锁配置版本行再碰分组行：加锁顺序不一致
 // 时，并发的 Update（分组行 → 版本行）与 Delete（版本行 → 分组行）会互相等待成死锁。
 func (r *groupRepo) Update(ctx context.Context, g *biz.RuleGroup, actor string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
@@ -121,7 +117,7 @@ func (r *groupRepo) Update(ctx context.Context, g *biz.RuleGroup, actor string) 
 			`UPDATE monitor_rule_group SET name = $2, description = $3, sort = $4, update_user = $5, update_time = now()
 			 WHERE id = $1 AND delete_time IS NULL`, g.ID, g.Name, g.Description, g.Sort, dbx.NilIfEmpty(actor))
 		if err != nil {
-			if isUniqueViolation(err, "uk_monitor_rule_group_name") {
+			if dbx.IsUniqueViolation(err, "uk_monitor_rule_group_name") {
 				return biz.ErrGroupNameExists
 			}
 			return fmt.Errorf("update monitor rule group: %w", err)
@@ -133,7 +129,7 @@ func (r *groupRepo) Update(ctx context.Context, g *biz.RuleGroup, actor string) 
 	})
 }
 
-// Delete implements biz.GroupWriter。先行锁分组行再查下级、规则与引用它的屏蔽规则 / 订阅 / 记录规则 /
+// Delete implements biz.GroupRepo。先行锁分组行再查下级、规则与引用它的屏蔽规则 / 订阅 / 记录规则 /
 // 升级策略 / 抑制规则：新建规则、记录规则、下级分组、屏蔽规则、订阅、升级策略、抑制规则时都对所属分组行
 // 加共享锁（lockGroup / lockGroups），与这里互斥，不会出现「刚判定为空就被塞进一条规则」。
 func (r *groupRepo) Delete(ctx context.Context, id, actor string) error {
@@ -143,11 +139,8 @@ func (r *groupRepo) Delete(ctx context.Context, id, actor string) error {
 		}
 		var locked string
 		err := tx.QueryRow(ctx, "SELECT id::text FROM monitor_rule_group WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&locked)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrGroupNotFound
-		}
 		if err != nil {
-			return fmt.Errorf("lock monitor rule group: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrGroupNotFound, "lock monitor rule group")
 		}
 		var inUse bool
 		if err := tx.QueryRow(ctx,
@@ -198,11 +191,8 @@ func (r *groupRepo) Delete(ctx context.Context, id, actor string) error {
 func lockGroup(ctx context.Context, tx pgx.Tx, id string) error {
 	var locked string
 	err := tx.QueryRow(ctx, "SELECT id::text FROM monitor_rule_group WHERE id = $1 AND delete_time IS NULL FOR SHARE", id).Scan(&locked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return biz.ErrGroupNotFound
-	}
 	if err != nil {
-		return fmt.Errorf("lock monitor rule group: %w", err)
+		return dbx.OrNotFoundf(err, biz.ErrGroupNotFound, "lock monitor rule group")
 	}
 	return nil
 }

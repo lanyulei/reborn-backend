@@ -478,10 +478,10 @@ const file_notify_v1_dispatch_proto_rawDesc = "" +
 	"\x12GetDispatchRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"L\n" +
 	"\x13GetDispatchResponse\x125\n" +
-	"\bdispatch\x18\x01 \x01(\v2\x19.notify.v1.NotifyDispatchR\bdispatch2\xc9\x02\n" +
-	"\x15NotifyDispatchService\x12\x98\x01\n" +
-	"\x0eListDispatches\x12 .notify.v1.ListDispatchesRequest\x1a!.notify.v1.ListDispatchesResponse\"A\xc2\xf3\x18\x1e查询通知发送任务列表\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/notify/dispatch\x12\x94\x01\n" +
-	"\vGetDispatch\x12\x1d.notify.v1.GetDispatchRequest\x1a\x1e.notify.v1.GetDispatchResponse\"F\xc2\xf3\x18\x1e查询通知发送任务详情\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/notify/dispatch/{id}B:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"\bdispatch\x18\x01 \x01(\v2\x19.notify.v1.NotifyDispatchR\bdispatch2\x8c\x03\n" +
+	"\x15NotifyDispatchService\x12\xbb\x01\n" +
+	"\x0eListDispatches\x12 .notify.v1.ListDispatchesRequest\x1a!.notify.v1.ListDispatchesResponse\"d\xc2\xf3\x18\x1e查询通知发送任务列表\xca\xf3\x18\x1fnotify.dispatch.list_dispatches\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/notify/dispatch\x12\xb4\x01\n" +
+	"\vGetDispatch\x12\x1d.notify.v1.GetDispatchRequest\x1a\x1e.notify.v1.GetDispatchResponse\"f\xc2\xf3\x18\x1e查询通知发送任务详情\xca\xf3\x18\x1cnotify.dispatch.get_dispatch\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/notify/dispatch/{id}B:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_dispatch_proto_rawDescOnce sync.Once

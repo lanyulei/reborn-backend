@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -441,7 +442,7 @@ func TestMaterials(t *testing.T) {
 	if _, err := (&SecretBox{box: wrong}).Open(c.Secret); err == nil || strings.Contains(err.Error(), "PRIVATE-KEY") {
 		t.Fatalf("wrong master key: %v", err)
 	}
-	none, _ := NewSecretBox(nil)
+	none, _ := NewSecretBox(nil, slog.New(slog.DiscardHandler))
 	if _, err := none.Open(c.Secret); !errors.Is(err, ErrMasterKeyUnavailable) {
 		t.Fatalf("missing master key: %v", err)
 	}

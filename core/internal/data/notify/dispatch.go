@@ -2,15 +2,15 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 
-	"github.com/jackc/pgx/v5"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 )
 
@@ -135,10 +135,7 @@ func (r *dispatchRepo) GetDispatch(ctx context.Context, id string) (*biz.Dispatc
 	row := r.data.Pool.QueryRow(ctx, "SELECT "+dispatchSelectColumns+" FROM notify_dispatch WHERE id = $1", id)
 	dispatch, err := scanDispatch(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrDispatchNotFound
-		}
-		return nil, fmt.Errorf("get dispatch: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrDispatchNotFound, "get dispatch")
 	}
 	return dispatch, nil
 }

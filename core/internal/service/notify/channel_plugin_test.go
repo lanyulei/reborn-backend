@@ -8,6 +8,7 @@ import (
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"github.com/go-kratos/kratos/v3/errors"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -34,7 +35,7 @@ func newPluginChannelService(t *testing.T) (*NotifyChannelService, *testfake.Sto
 	t.Helper()
 	store := testfake.NewStore()
 	catalog := channelPluginCatalog{{Name: "call_acme", Title: "ACME 电话"}, {Name: "sms_acme", Title: "ACME 短信", Enabled: true}}
-	uc := biz.NewPluginChannelUsecase(store, store, store, catalog).WithTestEventCooldown(0)
+	uc := biz.NewPluginChannelUsecase(store, store, store, catalog, netguard.Strict()).WithTestEventCooldown(0)
 	return NewNotifyChannelService(uc, biz.NewChannelHealthUsecase(store), testfake.Unrestricted()), store
 }
 

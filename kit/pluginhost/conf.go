@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
-	"github.com/lanyulei/reborn/backend/kit/plugin"
+	"github.com/lanyulei/reborn/backend/kit/plugin/host"
 )
 
 // DefaultSyncInterval 与登记表比对的缺省周期。
@@ -38,7 +38,7 @@ var (
 	ErrCgroupRequired = errors.New("pluginhost: cgroup isolation is unavailable: configure plugin.cgroup_parent (a delegated cgroup v2 directory with memory, cpu and pids enabled), or set plugin.allow_no_cgroup: true (development only)")
 )
 
-// NewFromConf 按配置为服务 service 构造分组 group 的 Host（连同它的 plugin.Manager）；cleanup 关闭管理器，
+// NewFromConf 按配置为服务 service 构造分组 group 的 Host（连同它的 host.Manager）；cleanup 关闭管理器，
 // 停掉全部插件进程。配置未启用时返回 (nil, 空 cleanup, nil)：调用方据此不接入插件。
 //
 // 安全基线是缺省要求，不满足就启动失败，而不是带着降级的运行时上线：必须配置受信公钥（只加载签名过的
@@ -77,7 +77,7 @@ func NewFromConf(c *kitconf.Plugin, group, service string, defaults Limits, pool
 		}
 		instance = service + "@" + hostname
 	}
-	m, err := plugin.NewManager(plugin.Options{
+	m, err := host.NewManager(host.Options{
 		Dir: c.GetWorkDir(), Logger: logger, TrustedKeys: keys, MaxProcesses: int(c.GetMaxProcesses()),
 		CgroupParent: c.GetCgroupParent(), RequireCgroup: !c.GetAllowNoCgroup(),
 	})
@@ -106,7 +106,7 @@ func NewFromConf(c *kitconf.Plugin, group, service string, defaults Limits, pool
 		"plugin_group", group, "instance", instance, "isolation", m.Isolation(),
 		"source_dir", c.GetSourceDir(), "signature_required", len(keys) > 0,
 	}
-	if len(keys) == 0 || m.Isolation() != plugin.IsolationCgroup {
+	if len(keys) == 0 || m.Isolation() != host.IsolationCgroup {
 		// 走了放行开关：每次启动都提醒一次，免得开发配置被带进生产。
 		logger.Warn("plugin runtime enabled WITHOUT the full security baseline (development only)", attrs...)
 	} else {

@@ -11,7 +11,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )

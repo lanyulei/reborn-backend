@@ -32,11 +32,20 @@ import (
 // ProviderSet is service providers.
 var ProviderSet = wire.NewSet(assistantservice.ProviderSet, NewInternalKey, NewInternalService)
 
-// InternalKey core 与 AI 数据面之间的身份头签名密钥。
-type InternalKey []byte
+// InternalKey core 与 AI 数据面之间的身份头签名密钥环（plane.internal_key：逗号分隔多把，全部用于校验）。
+type InternalKey struct {
+	Keys planeid.Keyring
+}
 
-// NewInternalKey 取配置里的密钥。
-func NewInternalKey(p *conf.Plane) InternalKey { return InternalKey(p.GetInternalKey()) }
+// NewInternalKey 取配置里的密钥环；任一把不足 32 字节按未配置处理（每个内部请求都会被拒绝），不阻断启动。
+func NewInternalKey(p *conf.Plane, log *slog.Logger) InternalKey {
+	keys, err := planeid.ParseKeyring(p.GetInternalKey())
+	if err != nil {
+		log.Error("plane.internal_key has a key shorter than 32 bytes: every internal request will be rejected")
+		keys = planeid.Keyring{}
+	}
+	return InternalKey{Keys: keys}
+}
 
 // SSE 流参数（与 core 原来的 server/assistant.go 一致）。
 const (
@@ -53,7 +62,7 @@ type streamHandler func(ctx context.Context, raw json.RawMessage, emit func(biza
 
 // InternalService 内部接口。
 type InternalService struct {
-	key      InternalKey
+	verifier *planeid.Verifier
 	complete *bizcomplete.CompleteUsecase
 	status   StatusSource
 	unary    map[string]unaryHandler
@@ -71,10 +80,12 @@ type StatusSource interface {
 func NewInternalService(key InternalKey, assistant *assistantservice.AssistantService, chat *assistantservice.AssistantChatService,
 	complete *bizcomplete.CompleteUsecase, status StatusSource, log *slog.Logger,
 ) *InternalService {
-	if len(key) < planeid.MinInternalKeyBytes {
+	if key.Keys.Empty() {
 		log.Error("plane.internal_key is missing or shorter than 32 bytes: every internal request will be rejected")
 	}
-	s := &InternalService{key: key, complete: complete, status: status, unary: map[string]unaryHandler{}, streams: map[string]streamHandler{}, log: log}
+	verifier := planeid.NewVerifier(key.Keys)
+	verifier.MaxBody = aicontract.MaxEnvelopeBytes
+	s := &InternalService{verifier: verifier, complete: complete, status: status, unary: map[string]unaryHandler{}, streams: map[string]streamHandler{}, log: log}
 	register(s, assistantv1.OperationAssistantServiceListConversations, assistant.ListConversations)
 	register(s, assistantv1.OperationAssistantServiceListMessages, assistant.ListMessages)
 	register(s, assistantv1.OperationAssistantServiceDeleteConversation, assistant.DeleteConversation)
@@ -196,7 +207,7 @@ func toErrorBody(err error) aicontract.ErrorBody {
 // identify 校验身份头。任何失败都以同一个 401 应答，细节只进日志。
 func (s *InternalService) identify(r *http.Request) (planeid.Identity, error) {
 	var id planeid.Identity
-	if err := planeid.Verify(r.Header, s.key, time.Now(), &id); err != nil {
+	if err := s.verifier.Verify(r, &id); err != nil {
 		s.log.Warn("internal identity rejected", "error", err, "remote", r.RemoteAddr)
 		return id, kerrors.Unauthorized(aicontract.ReasonIdentity, "internal identity is missing, invalid or expired")
 	}

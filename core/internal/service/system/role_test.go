@@ -176,7 +176,7 @@ func TestRoleService_Permissions(t *testing.T) {
 		t.Fatalf("ListOperations() title = %q, want 创建用户", gotOp.GetTitle())
 	}
 	if gotOp.GetCode() != biz.OperationCode(v1.OperationUserServiceCreateUser) {
-		t.Fatalf("ListOperations() code = %q, want md5(name)", gotOp.GetCode())
+		t.Fatalf("ListOperations() code = %q, want the perm option", gotOp.GetCode())
 	}
 }
 

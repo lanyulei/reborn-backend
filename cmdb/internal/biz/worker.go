@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/breaker"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 
 	"golang.org/x/sync/errgroup"
@@ -43,6 +44,10 @@ type WorkerUsecase struct {
 	collectors map[string]Collector
 	// plugins 插件采集器；nil = 未启用插件运行时。
 	plugins PluginProvider
+	// breaker 按「提供方:采集源」的采集熔断（kit/breaker 缺省：连续 5 次采集失败打开 30s，半开放一个探测）：
+	// 一直超时的采集源不再每次都挂满 collect_timeout 才判失败，打开期间直接判失败、到期放一次探测。
+	// 进程内状态，只是优化：任务的重试与失败落账仍由租约与状态机保证。
+	breaker *breaker.Breaker
 	opts    WorkerOptions
 	log     *slog.Logger
 }
@@ -57,8 +62,16 @@ func NewWorkerUsecase(sources SourceRepo, tasks TaskRepo, staging StagingRepo, r
 	}
 	return &WorkerUsecase{
 		sources: sources, tasks: tasks, staging: staging, reconcile: reconcile, meta: meta, opener: opener, notifier: notifier, collectors: reg, log: log,
-		opts: WorkerOptions{Lease: 5 * time.Minute, CollectTimeout: 10 * time.Minute, StagingBatch: 500},
+		breaker: breaker.New(collectBreakerConfig(log)),
+		opts:    WorkerOptions{Lease: 5 * time.Minute, CollectTimeout: 10 * time.Minute, StagingBatch: 500},
 	}
+}
+
+// collectBreakerConfig 采集熔断参数：kit/breaker 的缺省（连续 5 次失败打开 30s）+ 状态变化记日志。
+func collectBreakerConfig(log *slog.Logger) breaker.Config {
+	cfg := breaker.Default()
+	cfg.Observer = breaker.LogObserver(log)
+	return cfg
 }
 
 // WithOptions 注入参数（非法值回退缺省）。
@@ -303,7 +316,15 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 	sink.fieldMap = src.fieldMap()
 	collectCtx, cancel := context.WithTimeout(ctx, uc.opts.CollectTimeout)
 	defer cancel()
-	if err := collector.Discover(collectCtx, src, credential, sink); err != nil {
+	// 按「提供方:采集源」熔断：打开期间直接判失败（不等 collect_timeout），到期放一次探测；
+	// 采集超时（collectCtx 到期）计失败，任务被取消（失主 / 停机）不计。
+	err := uc.breaker.Do(collectCtx, src.Provider+":"+src.ID, func(ctx context.Context) error {
+		return collector.Discover(ctx, src, credential, sink)
+	})
+	if errors.Is(err, breaker.ErrOpen) {
+		return Counts{}, nil, fmt.Errorf("collect %s: source is paused after repeated failures, it will be probed again shortly: %w", src.Provider, err)
+	}
+	if err != nil {
 		return Counts{}, nil, fmt.Errorf("collect %s: %w", src.Provider, err)
 	}
 	if err := sink.Flush(ctx); err != nil {

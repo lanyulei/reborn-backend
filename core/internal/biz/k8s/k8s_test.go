@@ -23,8 +23,8 @@ import (
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"gopkg.in/yaml.v3"
@@ -470,7 +470,11 @@ type fakeEvents struct {
 	fail   map[string]error // event type → error
 }
 
-func (f *fakeEvents) NotifyEvent(_ context.Context, _ txrun.Tx, e biznotify.Event) (*biznotify.Event, error) {
+func (f *fakeEvents) NotifyEvent(_ context.Context, _ txrun.Tx, n biznotify.Notice) (*biznotify.Event, error) {
+	e, err := n.Event()
+	if err != nil {
+		return nil, err
+	}
 	if err := f.fail[e.EventType]; err != nil {
 		return nil, err
 	}

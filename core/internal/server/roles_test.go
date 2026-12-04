@@ -58,7 +58,7 @@ func (p pingStub) Ping(context.Context) error { return p.err }
 func TestWorkerOnlyServerExposesNoBusinessRoutes(t *testing.T) {
 	svc := newTestServices(t)
 	build := func(roles Roles, pinger Pinger) *httptest.Server {
-		srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, slog.New(slog.NewTextHandler(io.Discard, nil)), svc.services(), svc.signer, svc.authz, roles, pinger, nil)
+		srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, slog.New(slog.NewTextHandler(io.Discard, nil)), svc.services(), svc.signer, svc.authz, roles, pinger, nil, nil, nil)
 		ts := httptest.NewServer(srv)
 		t.Cleanup(ts.Close)
 		return ts

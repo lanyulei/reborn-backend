@@ -16,11 +16,13 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1";
 service K8sHelmRepoService {
   // ListHelmRepos 分页查询 Helm 仓库。
   rpc ListHelmRepos(ListHelmReposRequest) returns (ListHelmReposResponse) {
+    option (system.v1.perm) = "k8s.helm_repo.list_helm_repos";
     option (google.api.http) = {get: "/api/v1/k8s/helm-repo"};
     option (system.v1.title) = "查询 Helm 仓库";
   }
   // CreateHelmRepo 登记 Helm 仓库。名称重复返回 409 K8S_HELM_REPO_NAME_EXISTS。
   rpc CreateHelmRepo(CreateHelmRepoRequest) returns (CreateHelmRepoResponse) {
+    option (system.v1.perm) = "k8s.helm_repo.create_helm_repo";
     option (google.api.http) = {
       post: "/api/v1/k8s/helm-repo"
       body: "*"
@@ -29,6 +31,7 @@ service K8sHelmRepoService {
   }
   // UpdateHelmRepo 编辑 Helm 仓库（整体替换）。version 不一致返回 409 K8S_VERSION_CONFLICT。
   rpc UpdateHelmRepo(UpdateHelmRepoRequest) returns (UpdateHelmRepoResponse) {
+    option (system.v1.perm) = "k8s.helm_repo.update_helm_repo";
     option (google.api.http) = {
       put: "/api/v1/k8s/helm-repo/{id}"
       body: "*"
@@ -37,16 +40,19 @@ service K8sHelmRepoService {
   }
   // DeleteHelmRepo 删除 Helm 仓库；已安装的 Release 不受影响。
   rpc DeleteHelmRepo(DeleteHelmRepoRequest) returns (DeleteHelmRepoResponse) {
+    option (system.v1.perm) = "k8s.helm_repo.delete_helm_repo";
     option (google.api.http) = {delete: "/api/v1/k8s/helm-repo/{id}"};
     option (system.v1.title) = "删除 Helm 仓库";
   }
   // ListHelmRepoOptions 已启用的 Helm 仓库（安装 / 升级时选择）。
   rpc ListHelmRepoOptions(ListHelmRepoOptionsRequest) returns (ListHelmRepoOptionsResponse) {
+    option (system.v1.perm) = "k8s.helm_repo.list_helm_repo_options";
     option (google.api.http) = {get: "/api/v1/k8s/helm-repo-option"};
     option (system.v1.title) = "查询可用 Helm 仓库";
   }
   // TestHelmRepo 测试仓库配置：实际访问一次。响应：k8scontract.HelmRepoTestResponse。
   rpc TestHelmRepo(TestHelmRepoRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_repo.test_helm_repo";
     option (google.api.http) = {
       post: "/api/v1/k8s/helm-repo:test"
       body: "*"
@@ -55,11 +61,13 @@ service K8sHelmRepoService {
   }
   // ListHelmCharts 仓库的 Chart 目录（OCI 仓库须给出 Chart 名，返回其标签）。响应：k8scontract.HelmChartsResponse。
   rpc ListHelmCharts(ListHelmChartsRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_repo.list_helm_charts";
     option (google.api.http) = {get: "/api/v1/k8s/helm-repo/{repo_id}/chart"};
     option (system.v1.title) = "查询 Helm Chart";
   }
   // GetHelmChart Chart 详情：缺省 values、values 的 schema、README。响应：k8scontract.HelmChartResponse。
   rpc GetHelmChart(GetHelmChartRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_repo.get_helm_chart";
     option (google.api.http) = {get: "/api/v1/k8s/helm-repo/{repo_id}/chart-detail"};
     option (system.v1.title) = "查看 Helm Chart";
   }
@@ -71,16 +79,19 @@ service K8sHelmRepoService {
 service K8sHelmReleaseService {
   // ListHelmReleases Release 列表。响应：k8scontract.HelmListResponse。
   rpc ListHelmReleases(ListHelmReleasesRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_release.list_helm_releases";
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/helm-release"};
     option (system.v1.title) = "查询 Helm Release";
   }
   // GetHelmRelease Release 详情：values、清单、资源、历史。响应：k8scontract.HelmReleaseDetail。
   rpc GetHelmRelease(GetHelmReleaseRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_release.get_helm_release";
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/helm-release-detail"};
     option (system.v1.title) = "查看 Helm Release";
   }
   // PreviewHelmRelease 预检安装或升级（dry-run）：渲染出的清单；升级时带当前清单与 values。响应：k8scontract.HelmPreviewResponse。
   rpc PreviewHelmRelease(PreviewHelmReleaseRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_release.preview_helm_release";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/helm-release:preview"
       body: "*"
@@ -89,6 +100,7 @@ service K8sHelmReleaseService {
   }
   // InstallHelmRelease 安装。响应：k8scontract.HelmApplyResponse。
   rpc InstallHelmRelease(InstallHelmReleaseRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_release.install_helm_release";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/helm-release:install"
       body: "*"
@@ -97,6 +109,7 @@ service K8sHelmReleaseService {
   }
   // UpgradeHelmRelease 升级。响应：k8scontract.HelmApplyResponse。
   rpc UpgradeHelmRelease(UpgradeHelmReleaseRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_release.upgrade_helm_release";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/helm-release:upgrade"
       body: "*"
@@ -105,6 +118,7 @@ service K8sHelmReleaseService {
   }
   // RollbackHelmRelease 回滚到指定版本。响应：k8scontract.HelmApplyResponse。
   rpc RollbackHelmRelease(RollbackHelmReleaseRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_release.rollback_helm_release";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/helm-release:rollback"
       body: "*"
@@ -113,6 +127,7 @@ service K8sHelmReleaseService {
   }
   // UninstallHelmRelease 卸载。响应：k8scontract.HelmApplyResponse。
   rpc UninstallHelmRelease(UninstallHelmReleaseRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_release.uninstall_helm_release";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/helm-release:uninstall"
       body: "*"
@@ -121,6 +136,7 @@ service K8sHelmReleaseService {
   }
   // ListNamespaceQuotas 命名空间的配额用量。响应：k8scontract.NamespaceQuotaResponse。
   rpc ListNamespaceQuotas(ListNamespaceQuotasRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.helm_release.list_namespace_quotas";
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/namespace-quota"};
     option (system.v1.title) = "查询命名空间配额用量";
   }

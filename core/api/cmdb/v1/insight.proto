@@ -15,6 +15,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1";
 service CmdbInsightService {
   // ListModelGroups 查询全部模型分组（按 sort、编码升序，含各分组的模型数）。
   rpc ListModelGroups(ListModelGroupsRequest) returns (ListModelGroupsResponse) {
+    option (system.v1.perm) = "cmdb.insight.list_model_groups";
     option (google.api.http) = {
       get: "/api/v1/cmdb/model-group"
     };
@@ -22,6 +23,7 @@ service CmdbInsightService {
   }
   // CreateModelGroup 创建模型分组。
   rpc CreateModelGroup(CreateModelGroupRequest) returns (CreateModelGroupResponse) {
+    option (system.v1.perm) = "cmdb.insight.create_model_group";
     option (google.api.http) = {
       post: "/api/v1/cmdb/model-group"
       body: "*"
@@ -30,6 +32,7 @@ service CmdbInsightService {
   }
   // UpdateModelGroup 更新模型分组的名称与顺序（编码不可改）。
   rpc UpdateModelGroup(UpdateModelGroupRequest) returns (UpdateModelGroupResponse) {
+    option (system.v1.perm) = "cmdb.insight.update_model_group";
     option (google.api.http) = {
       put: "/api/v1/cmdb/model-group/{code}"
       body: "*"
@@ -38,6 +41,7 @@ service CmdbInsightService {
   }
   // DeleteModelGroup 删除模型分组（内置分组或分组下仍有模型时 409）。
   rpc DeleteModelGroup(DeleteModelGroupRequest) returns (DeleteModelGroupResponse) {
+    option (system.v1.perm) = "cmdb.insight.delete_model_group";
     option (google.api.http) = {
       delete: "/api/v1/cmdb/model-group/{code}"
     };
@@ -45,6 +49,7 @@ service CmdbInsightService {
   }
   // ListFavorites 查询当前用户收藏的模型编码。
   rpc ListFavorites(ListFavoritesRequest) returns (ListFavoritesResponse) {
+    option (system.v1.perm) = "cmdb.insight.list_favorites";
     option (google.api.http) = {
       get: "/api/v1/cmdb/favorite"
     };
@@ -52,6 +57,7 @@ service CmdbInsightService {
   }
   // SetFavorite 收藏或取消收藏模型（幂等）。
   rpc SetFavorite(SetFavoriteRequest) returns (SetFavoriteResponse) {
+    option (system.v1.perm) = "cmdb.insight.set_favorite";
     option (google.api.http) = {
       put: "/api/v1/cmdb/favorite/{model_code}"
       body: "*"
@@ -60,6 +66,7 @@ service CmdbInsightService {
   }
   // ListCIViews 当前用户在某模型下保存的资源列表视图（命名的筛选条件）。
   rpc ListCIViews(ListCIViewsRequest) returns (ListCIViewsResponse) {
+    option (system.v1.perm) = "cmdb.insight.list_ci_views";
     option (google.api.http) = {
       get: "/api/v1/cmdb/ci-view"
     };
@@ -67,6 +74,7 @@ service CmdbInsightService {
   }
   // SaveCIView 保存视图（同名覆盖）；每个模型至多 20 个。
   rpc SaveCIView(SaveCIViewRequest) returns (SaveCIViewResponse) {
+    option (system.v1.perm) = "cmdb.insight.save_ci_view";
     option (google.api.http) = {
       put: "/api/v1/cmdb/ci-view"
       body: "*"
@@ -75,6 +83,7 @@ service CmdbInsightService {
   }
   // DeleteCIView 删除视图（幂等）。
   rpc DeleteCIView(DeleteCIViewRequest) returns (DeleteCIViewResponse) {
+    option (system.v1.perm) = "cmdb.insight.delete_ci_view";
     option (google.api.http) = {
       post: "/api/v1/cmdb/ci-view:delete"
       body: "*"
@@ -84,6 +93,7 @@ service CmdbInsightService {
   // GetOverview 运营概览：模型 / 资源 / 关系总数，按模型、状态、环境、来源的资源分布，
   // 以及近 N 天的变更趋势；受当前用户数据范围约束。
   rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse) {
+    option (system.v1.perm) = "cmdb.insight.get_overview";
     option (google.api.http) = {
       get: "/api/v1/cmdb/overview"
     };
@@ -92,6 +102,7 @@ service CmdbInsightService {
   // GetQuality 数据质量：按模型统计在册（未删除、未退役）资源中缺必填项 / 无负责人 /
   // 无任何关联 / 同步陈旧 / 长期未更新的数量；受当前用户数据范围约束。
   rpc GetQuality(GetQualityRequest) returns (GetQualityResponse) {
+    option (system.v1.perm) = "cmdb.insight.get_quality";
     option (google.api.http) = {
       get: "/api/v1/cmdb/quality"
     };
@@ -99,6 +110,7 @@ service CmdbInsightService {
   }
   // ListSchemaAudit 模型变更审计：分组 / 模型 / 字段 / 关系类型的增删改记录（倒序）。
   rpc ListSchemaAudit(ListSchemaAuditRequest) returns (ListSchemaAuditResponse) {
+    option (system.v1.perm) = "cmdb.insight.list_schema_audit";
     option (google.api.http) = {
       get: "/api/v1/cmdb/schema-audit"
     };

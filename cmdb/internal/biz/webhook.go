@@ -2,12 +2,11 @@ package biz
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/cmdb/api/webhook/v1"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -56,8 +55,7 @@ func (uc *WebhookUsecase) Trigger(ctx context.Context, sourceID, token string) (
 	if token == "" {
 		return "", false, ErrWebhookUnauthorized
 	}
-	sum := sha256.Sum256([]byte(token))
-	if subtle.ConstantTimeCompare(sum[:], target.TokenHash) != 1 {
+	if !secretbox.TokenMatches(target.TokenHash, token) {
 		return "", false, ErrWebhookUnauthorized
 	}
 	ok, err := uc.repo.TouchWebhook(ctx, sourceID, cmdbcontract.WebhookMinInterval)

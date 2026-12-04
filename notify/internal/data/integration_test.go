@@ -47,7 +47,7 @@ const testMasterKey = "contract-master-key"
 
 func testBox(t *testing.T) *SecretBox {
 	t.Helper()
-	box, err := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: testMasterKey}})
+	box, err := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: testMasterKey}}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestIntegration_ConfigSnapshot(t *testing.T) {
 		t.Fatalf("sealed producer key: err=%v producer=%+v", err, sealedSnap.Producers[idProducer])
 	}
 	// 主密钥错误：secret 渠道标记不健康，其余正常（快照不整体失败）。
-	badBox, _ := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: "wrong"}})
+	badBox, _ := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: "wrong"}}, slog.New(slog.DiscardHandler))
 	snap2, err := NewConfigRepo(d, badBox).LoadSnapshot(ctx)
 	if err != nil || snap2.Channel(idChanHook).SecretErr == nil || snap2.Channel(idChanEmail).SecretErr != nil {
 		t.Fatalf("wrong key snapshot: err=%v hook=%+v", err, snap2.Channel(idChanHook))

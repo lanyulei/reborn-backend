@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// healthRepoStub 共享健康表内存桩（模拟多实例共享同一行）。
+// healthRepoStub 共享健康表内存桩（模拟多实例共享同一行）；实现 ChannelHealthRepo（= kit/breaker.Store）。
 type healthRepoStub struct {
 	open     map[string]time.Time
 	probing  map[string]bool
@@ -77,19 +77,17 @@ func TestSharedBreaker_MultiInstance(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	clock := func() time.Time { return now }
 	repo := newHealthStub(clock)
-	a, b := NewSharedBreaker(repo, testLogger()), NewSharedBreaker(repo, testLogger())
-	a.now, b.now = clock, clock
-	a.local.now, b.local.now = clock, clock
+	a, b := newSharedBreaker(repo, testLogger(), clock), newSharedBreaker(repo, testLogger(), clock)
 	ctx := context.Background()
 	const ch = "c1"
 	for i := 0; i < 10; i++ {
 		if !a.Allow(ctx, ch) {
 			t.Fatal("must allow before trip")
 		}
-		a.Record(ctx, ch, false)
+		a.Report(ctx, ch, false)
 	}
 	if !a.Open(ch) || a.Allow(ctx, ch) {
-		t.Fatal("A must see open state immediately from Record")
+		t.Fatal("A must see open state immediately from Report")
 	}
 	if !b.Allow(ctx, ch) {
 		t.Fatal("B has not refreshed yet: local view still allows")
@@ -111,14 +109,14 @@ func TestSharedBreaker_MultiInstance(t *testing.T) {
 		t.Fatalf("probe claims = %d allowed = %d, want exactly one", repo.claims, allowed)
 	}
 	// 探测成功 → 关闭；另一副本下次 Allow 经 ClaimProbe 得知已关闭 → 放行并清视图。
-	a.Record(ctx, ch, true)
+	a.Report(ctx, ch, true)
 	if !a.Allow(ctx, ch) || !b.Allow(ctx, ch) || b.Open(ch) {
 		t.Fatal("both replicas must allow after successful probe")
 	}
 	// 存储故障：Record/Allow 退化到本地熔断器，不阻塞发送。
 	repo.failNext = true
 	for i := 0; i < 10; i++ {
-		a.Record(ctx, ch, false)
+		a.Report(ctx, ch, false)
 	}
 	if a.Allow(ctx, ch) {
 		t.Fatal("local fallback breaker should be open after 10 local failures")

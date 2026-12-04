@@ -44,10 +44,3 @@ func (c *ttlCache[V]) put(key string, v V) {
 	}
 	c.entries[key] = cacheEntry[V]{value: v, expire: c.now().Add(c.ttl)}
 }
-
-// invalidate 丢掉某个键（如签发令牌失败后重读账号）。
-func (c *ttlCache[V]) invalidate(key string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.entries, key)
-}

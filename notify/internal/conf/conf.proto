@@ -19,6 +19,8 @@ message Bootstrap {
   Notify notify = 4;
   // plugin 渠道插件运行时（notify 分组）；缺省不启用。
   kitconf.Plugin plugin = 5;
+  // outbound 出站地址策略（webhook / 群机器人 / SMTP 的目标地址）：缺省拒绝私网、回环与链路本地地址。
+  kitconf.Outbound outbound = 6;
 }
 
 // Server 是 HTTP 服务器配置（数据面只暴露 HTTP：HMAC 签名绑定请求体；
@@ -26,6 +28,9 @@ message Bootstrap {
 message Server {
   // http HTTP 配置。
   kitconf.HTTP http = 1;
+  // roles 启用的组件角色：api / router / sender / dlqworker / maintenance / relay（relay 仅 backbone=nats 时有意义）；
+  // 环境变量 SERVER_ROLES（逗号分隔）优先于本项；两者皆空 = 全部角色（nats 下含 relay）。全部服务统一用 server.roles。
+  repeated string roles = 2;
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入。
@@ -128,9 +133,7 @@ message Pipeline {
     // replicas 流副本数（生产 3），缺省 1。
     int32 replicas = 8;
   }
-  // roles 启用的组件角色：api / router / sender / dlqworker / maintenance / relay
-  // （relay 仅 backbone=nats 时有意义）；环境变量 SERVER_ROLES（逗号分隔）优先于本项；
-  // 两者皆空 = 全部角色（nats 下含 relay）。
+  // roles 已弃用（2026-12 起统一为 server.roles）：server.roles 为空时仍被读取，启动时打一条 WARN。
   repeated string roles = 1;
   // backbone 消息骨干：pg（缺省，事件/任务经 PostgreSQL SKIP LOCKED 流转）或 nats
   // （JetStream 作队列游标，PG 仍为事实源与状态机）；其它取值装配失败。

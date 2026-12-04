@@ -38,18 +38,18 @@ import (
 
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/kit/plugin"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 )
 
 // version 版本号；发布时由构建参数注入。
 var version = "1.0.0"
 
 // manifest 本插件包的自描述：登记信息的唯一来源。
-var manifest = pluginhost.Manifest{
+var manifest = contract.Manifest{
 	Bundle:  "demo_channel_pack",
-	Group:   pluginhost.GroupNotify,
+	Group:   contract.GroupNotify,
 	Version: version,
-	Plugins: []pluginhost.ManifestPlugin{{Name: "demo_webhook", Title: "示例 Webhook 渠道"}},
+	Plugins: []contract.ManifestPlugin{{Name: "demo_webhook", Title: "示例 Webhook 渠道"}},
 }
 
 // config 本插件自己定义的渠道配置。

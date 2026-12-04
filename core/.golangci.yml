@@ -38,6 +38,14 @@ linters:
               desc: "biz 禁止 import kit/dbx：含 pgx 驱动，仅 data 层可用"
             - pkg: "github.com/lanyulei/reborn/backend/kit/httpx"
               desc: "biz 禁止 import kit/httpx：传输层装配仅 server/cmd 可用"
+            # 插件：biz 只认纯数据契约 kit/pluginhost/contract；进程管理（kit/plugin/host）与登记表运行时
+            # （kit/pluginhost 根包，含 pgx）只在 data / cmd。"$" 结尾 = 只匹配该包本身，不含子包。
+            - pkg: "github.com/lanyulei/reborn/backend/kit/plugin$"
+              desc: "biz 禁止 import kit/plugin：插件协议与进程管理属 data 层宿主适配器，biz 只用 kit/pluginhost/contract"
+            - pkg: "github.com/lanyulei/reborn/backend/kit/plugin/host"
+              desc: "biz 禁止 import kit/plugin/host：进程管理仅 data 层宿主适配器 / cmd 可用"
+            - pkg: "github.com/lanyulei/reborn/backend/kit/pluginhost$"
+              desc: "biz 禁止 import kit/pluginhost 根包（含 pgx 与进程管理）：数据契约在 kit/pluginhost/contract"
         # service 只做编排与转换：禁止触碰驱动与 data 实现。
         service:
           files:

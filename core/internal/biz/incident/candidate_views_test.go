@@ -38,8 +38,8 @@ func TestCandidateViewsBatchesAlertLookupWithSameResult(t *testing.T) {
 	}
 	for _, userID := range []string{"u1", ""} {
 		alerts := &stubAlerts{byID: byID, unreadable: map[string]bool{"g2": true}}
-		d := &Deps{Alerts: alerts, Rules: stubRules{rule: &Rule{ID: "r1", Spec: RuleSpec{Name: "慢查询"}}}, Logger: testLogger()}
-		uc := NewIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
+		d := &testDeps{Alerts: alerts, Rules: stubRules{rule: &Rule{ID: "r1", Spec: RuleSpec{Name: "慢查询"}}}, Logger: testLogger()}
+		uc := testIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
 
 		views, err := uc.candidateViews(context.Background(), userID, items)
 		if err != nil {
@@ -91,7 +91,7 @@ func TestAlertItemsResolvesScopeOncePerRequest(t *testing.T) {
 	alerts := &stubAlerts{byID: map[string]*AlertRef{
 		"a1": {ID: "a1", GroupID: "g1"}, "a2": {ID: "a2", GroupID: "g2"}, "a3": {ID: "a3", GroupID: "g1"},
 	}, unreadable: map[string]bool{"g2": true}}
-	uc := NewIncidentUsecase(&Deps{Alerts: alerts, Logger: testLogger()}, NewSettingsUsecase(fakeSettingRepo{}))
+	uc := testIncidentUsecase(&testDeps{Alerts: alerts, Logger: testLogger()}, NewSettingsUsecase(fakeSettingRepo{}))
 
 	items, err := uc.alertItems(context.Background(), "u1", []*AlertLink{{AlertID: "a1"}, {AlertID: "a2"}, {AlertID: "a3"}, {AlertID: "gone"}})
 	if err != nil {
@@ -114,7 +114,7 @@ func TestAlertItemsResolvesScopeOncePerRequest(t *testing.T) {
 func TestReadableAlertsRejectsAlertOutsideScope(t *testing.T) {
 	t.Parallel()
 	alerts := &stubAlerts{byID: map[string]*AlertRef{"a1": {ID: "a1", GroupID: "g1"}, "a2": {ID: "a2", GroupID: "g2"}, "a3": {ID: "a3", GroupID: "g1"}}}
-	uc := NewIncidentUsecase(&Deps{Alerts: alerts, Logger: testLogger()}, NewSettingsUsecase(fakeSettingRepo{}))
+	uc := testIncidentUsecase(&testDeps{Alerts: alerts, Logger: testLogger()}, NewSettingsUsecase(fakeSettingRepo{}))
 
 	refs, err := uc.readableAlerts(context.Background(), "u1", []string{"a1", "a2", "a3", "a1"})
 	if err != nil || len(refs) != 3 || alerts.readerCalls != 1 {

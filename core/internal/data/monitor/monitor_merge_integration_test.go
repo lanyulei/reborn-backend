@@ -44,6 +44,12 @@ func (d *mergeDesk) Comment(_ context.Context, _, userID, content string) error 
 
 type mergeCatalog struct{}
 
+// mergeTickets 模板目录 + 工单替身合成一个 biz.Tickets。
+type mergeTickets struct {
+	mergeCatalog
+	*mergeDesk
+}
+
 func (mergeCatalog) Templates(context.Context) ([]biz.TicketTemplate, error) { return nil, nil }
 
 func (mergeCatalog) Template(_ context.Context, id, _ string) (*biz.TicketTemplate, error) {
@@ -60,7 +66,8 @@ func (mergeFlows) Definition(_ context.Context, key string) (*biz.WorkflowDef, e
 
 func (f mergeFlows) Start(context.Context, biz.WorkflowStart) (string, error) { return f.instance, nil }
 
-type mergeCMDB struct{}
+// mergeCMDB CMDB 桩：只实现资源卡片与影响面（嵌入的接口为 nil）。
+type mergeCMDB struct{ biz.CMDB }
 
 func (mergeCMDB) Card(context.Context, string, string) (*biz.CICard, bool, error) {
 	return nil, false, nil
@@ -90,13 +97,11 @@ func TestActionUsecase_EndToEndOnPostgres(t *testing.T) {
 		Actions:  NewActionRepo(e.d),
 		Alerts:   e.alerts,
 		Events:   ops,
-		Links:    ops,
-		Linker:   ops,
+		Ops:      ops,
 		CIs:      NewCIIndexRepo(e.d),
 		Scopes:   biz.NewScopeUsecase(e.org, e.scopes, e.groups),
 		Dir:      e.org,
-		Catalog:  mergeCatalog{},
-		Desk:     desk,
+		Tickets:  mergeTickets{mergeDesk: desk},
 		Flows:    flows,
 		CMDB:     mergeCMDB{},
 		Summary:  mergeSummary{},
@@ -239,13 +244,11 @@ func TestActionRepo_TicketNoteWaitsForTicket(t *testing.T) {
 		Actions:  repo,
 		Alerts:   e.alerts,
 		Events:   ops,
-		Links:    ops,
-		Linker:   ops,
+		Ops:      ops,
 		CIs:      NewCIIndexRepo(e.d),
 		Scopes:   biz.NewScopeUsecase(e.org, e.scopes, e.groups),
 		Dir:      e.org,
-		Catalog:  mergeCatalog{},
-		Desk:     &mergeDesk{t: t, byReq: map[string]*biz.TicketInfo{}},
+		Tickets:  mergeTickets{mergeDesk: &mergeDesk{t: t, byReq: map[string]*biz.TicketInfo{}}},
 		Flows:    mergeFlows{},
 		CMDB:     mergeCMDB{},
 		Summary:  mergeSummary{},

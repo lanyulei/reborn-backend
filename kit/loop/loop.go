@@ -1,6 +1,9 @@
 // Package loop 把一个"处理一批、返回条数"的函数包装为 kratos 托管的后台循环
-// （transport.Server）：忙则连续、闲则按周期轮询、出错指数退避、Stop 取消并等待在途
-// 迭代结束。无裸 goroutine：每个循环恰一个 goroutine，由 kratos App 生命周期管理。
+// （transport.Server）：忙则连续、闲则按周期轮询、出错指数退避、迭代里的 panic 兜住当作一次失败。
+// 停机口径（AGENTS.md 13.7「处理完在途 → 退出」）：Stop 只关闭准入（不再开始新迭代），在途迭代
+// 继续在**不受 Stop 取消的 ctx** 上跑完——一批里已经发出去的消息必须落账，否则行停在处理中直到
+// 租约到期被回收重发；Stop ctx 超时才硬中止在途迭代（abort），作为最后兜底。
+// 无裸 goroutine：每个循环恰一个 goroutine，由 kratos App 生命周期管理。
 // 另提供 Leader：持 PG advisory lock 者执行，未持锁实例每 tick 尝试获取。
 package loop
 
@@ -11,6 +14,8 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/probe"
 )
 
 // Recorder 每轮迭代回调（指标钩子）；nil 安全。
@@ -23,6 +28,8 @@ const (
 	defaultInterval = 200 * time.Millisecond
 	maxBackoff      = 30 * time.Second
 	maxBackoffShift = 5
+	// abortGrace 硬中止后再等在途迭代退出的时限。
+	abortGrace = 2 * time.Second
 )
 
 // Loop 周期循环：fn 返回处理条数；>0 立即进入下一轮（忙），否则等待 interval。
@@ -36,7 +43,8 @@ type Loop struct {
 	maxBackoff time.Duration
 
 	mu     sync.Mutex
-	cancel context.CancelFunc
+	cancel context.CancelFunc // 关闭准入：不再开始新迭代
+	abort  context.CancelFunc // 硬中止在途迭代（仅 Stop 超时后）
 	done   chan struct{}
 }
 
@@ -61,21 +69,24 @@ func (l *Loop) Name() string { return l.name }
 // Start implements transport.Server：阻塞运行直至 Stop。
 func (l *Loop) Start(ctx context.Context) error {
 	l.mu.Lock()
-	ctx, l.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	l.done = make(chan struct{})
+	base := context.WithoutCancel(ctx)
+	admit, cancel := context.WithCancel(base)
+	run, abort := context.WithCancel(base)
+	l.cancel, l.abort, l.done = cancel, abort, make(chan struct{})
 	done := l.done
 	l.mu.Unlock()
 	defer close(done)
+	defer abort()
 	l.log.Info("worker loop started", "loop", l.name, "interval", l.interval)
 	failures := 0
 	for {
-		n, err := l.run(ctx)
+		n, err := l.run(run)
 		if l.rec != nil {
-			l.rec.Record(ctx, l.name, n, err)
+			l.rec.Record(run, l.name, n, err)
 		}
 		wait := l.interval
 		if err != nil {
-			if ctx.Err() != nil {
+			if admit.Err() != nil || run.Err() != nil {
 				return nil
 			}
 			failures++
@@ -84,7 +95,7 @@ func (l *Loop) Start(ctx context.Context) error {
 				limit = l.maxBackoff
 			}
 			wait = min(l.interval*time.Duration(1<<min(failures, maxBackoffShift)), limit)
-			l.log.ErrorContext(ctx, "worker loop iteration failed", "loop", l.name, "error", err, "retry_in", wait)
+			l.log.ErrorContext(run, "worker loop iteration failed", "loop", l.name, "error", err, "retry_in", wait)
 		} else {
 			failures = 0
 			if n > 0 {
@@ -92,13 +103,13 @@ func (l *Loop) Start(ctx context.Context) error {
 			}
 		}
 		if wait == 0 {
-			if ctx.Err() != nil {
+			if admit.Err() != nil {
 				return nil
 			}
 			continue
 		}
 		select {
-		case <-ctx.Done():
+		case <-admit.Done():
 			return nil
 		case <-time.After(wait):
 		}
@@ -117,10 +128,11 @@ func (l *Loop) run(ctx context.Context) (n int, err error) {
 	return l.fn(ctx)
 }
 
-// Stop implements transport.Server：取消并等待在途迭代完成（受 ctx 限时）。
+// Stop implements transport.Server：关闭准入并等待在途迭代自然完成；ctx 超时才硬中止在途迭代
+// （再给 abortGrace 退出时限）。幂等。
 func (l *Loop) Stop(ctx context.Context) error {
 	l.mu.Lock()
-	cancel, done := l.cancel, l.done
+	cancel, abort, done := l.cancel, l.abort, l.done
 	l.mu.Unlock()
 	if cancel == nil {
 		return nil
@@ -129,7 +141,13 @@ func (l *Loop) Stop(ctx context.Context) error {
 	select {
 	case <-done:
 	case <-ctx.Done():
-		l.log.Warn("worker loop stop timed out", "loop", l.name)
+		l.log.Warn("worker loop drain timed out, aborting in-flight iteration", "loop", l.name)
+		abort()
+		select {
+		case <-done:
+		case <-time.After(abortGrace):
+			l.log.Error("worker loop did not exit after abort", "loop", l.name)
+		}
 	}
 	l.log.Info("worker loop stopped", "loop", l.name)
 	return nil
@@ -141,34 +159,21 @@ type Locker interface {
 	TryLock(ctx context.Context, key string) (release func(), ok bool, err error)
 }
 
-// LockProbe 是持锁连接的健康探针槽位：Leader 经 ctx（WithLockProbe）把它
-// 交给 Locker 实现，实现方在成功获取锁后填入 Check（对持锁连接做一次往返）。
-// 走 ctx 而非扩展 Locker 签名：既有实现无需改动，未填 Check 的实现退化为
-// 不探活（旧行为）。
-type LockProbe struct {
-	// Check 探测持锁连接是否存活；返回错误即视为锁已随会话丢失。
-	Check func(ctx context.Context) error
-}
+// LockProbe 持锁连接的健康探针槽位（定义在 kit/probe；这里保留名字给既有调用方）。
+type LockProbe = probe.LockProbe
 
-type lockProbeKey struct{}
+// WithLockProbe 返回携带探针槽位的 ctx（= probe.WithLock）。
+func WithLockProbe(ctx context.Context, p *LockProbe) context.Context { return probe.WithLock(ctx, p) }
 
-// WithLockProbe 返回携带探针槽位的 ctx。
-func WithLockProbe(ctx context.Context, p *LockProbe) context.Context {
-	return context.WithValue(ctx, lockProbeKey{}, p)
-}
-
-// LockProbeFromContext 取出探针槽位；未携带返回 nil。
-func LockProbeFromContext(ctx context.Context) *LockProbe {
-	p, _ := ctx.Value(lockProbeKey{}).(*LockProbe)
-	return p
-}
+// LockProbeFromContext 取出探针槽位；未携带返回 nil（= probe.LockFromContext）。
+func LockProbeFromContext(ctx context.Context) *LockProbe { return probe.LockFromContext(ctx) }
 
 // lockCheckTimeout 单次持锁连接探活的超时。
 const lockCheckTimeout = 3 * time.Second
 
 // Leader 选主执行器：持锁者执行 fn；未持锁则每次调用尝试获取；持锁后由专用连接
 // 保持会话，每次执行前探活该连接——连接断即失主（PG 已随会话释放锁，他人可能
-// 已接任），本实例放弃领导权并重新竞争；fn 出错同样释放并重新竞争。
+// 已接任），本实例放弃领导权并重新竞争；fn 出错或 ctx 已结束同样释放并重新竞争。
 // 非并发安全：由单个 Loop 驱动。
 type Leader struct {
 	key     string
@@ -192,6 +197,7 @@ func (ld *Leader) Run(ctx context.Context, fn func(ctx context.Context) (int, er
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {
+				ld.Release()
 				return 0, ctx.Err()
 			}
 			ld.log.Warn("leader lock connection lost, dropping leadership", "key", ld.key, "error", err)
@@ -199,19 +205,20 @@ func (ld *Leader) Run(ctx context.Context, fn func(ctx context.Context) (int, er
 		}
 	}
 	if !ld.held {
-		probe := &LockProbe{}
-		release, ok, err := ld.locker.TryLock(WithLockProbe(ctx, probe), ld.key)
+		p := &LockProbe{}
+		release, ok, err := ld.locker.TryLock(WithLockProbe(ctx, p), ld.key)
 		if err != nil {
 			return 0, err
 		}
 		if !ok {
 			return 0, nil
 		}
-		ld.release, ld.check, ld.held = release, probe.Check, true
+		ld.release, ld.check, ld.held = release, p.Check, true
 		ld.log.Info("leader lock acquired", "key", ld.key)
 	}
 	n, err := fn(ctx)
-	if err != nil {
+	if err != nil || ctx.Err() != nil {
+		// 任一错误都放弃领导权（可能是连接断），下轮重新竞争；fn 自身幂等。ctx 结束（硬中止）同样释放。
 		ld.Release()
 	}
 	return n, err

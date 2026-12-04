@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
@@ -19,15 +20,28 @@ import (
 
 // ProposalUsecase 动作建议。
 type ProposalUsecase struct {
-	d        *Deps
+	d        *CoreDeps
+	x        *IntegrationDeps
 	inc      *IncidentUsecase
 	settings *SettingsUsecase
 	now      func() time.Time
 }
 
-// NewProposalUsecase new a ProposalUsecase.
-func NewProposalUsecase(d *Deps, inc *IncidentUsecase, settings *SettingsUsecase) *ProposalUsecase {
-	return &ProposalUsecase{d: d, inc: inc, settings: settings, now: time.Now}
+// NewProposalUsecase new a ProposalUsecase；必填依赖缺失时返回错误。
+func NewProposalUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, settings *SettingsUsecase) (*ProposalUsecase, error) {
+	const what = "incident proposal usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	return newProposalUsecase(d, x, inc, settings), nil
+}
+
+// newProposalUsecase 不做必填校验的装配（单元测试用）。
+func newProposalUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, settings *SettingsUsecase) *ProposalUsecase {
+	return &ProposalUsecase{d: d, x: x, inc: inc, settings: settings, now: time.Now}
 }
 
 // ProposalView 建议及其展示信息。
@@ -98,15 +112,15 @@ func renderParams(params map[string]string, inc *Incident, alert *AlertRef, ci *
 	return out
 }
 
-// targetsFor 预案步骤的作业靶标：只能是 CMDB 资源（受影响资源或其上游）。
-func (uc *ProposalUsecase) targetsFor(ctx context.Context, inc *Incident, mode int32) ([]string, error) {
+// targetsFor 预案步骤的作业靶标：只能是 CMDB 资源（受影响资源或其上游）。viewer 为提出者（系统提出时为 SystemActor）。
+func (uc *ProposalUsecase) targetsFor(ctx context.Context, viewer string, inc *Incident, mode int32) ([]string, error) {
 	switch mode {
 	case TargetTemplate:
 		return nil, nil
 	case TargetUpstream:
 		var out []string
 		for _, ci := range inc.AffectedCIIDs[:min(len(inc.AffectedCIIDs), 50)] {
-			ups, err := uc.d.CMDB.Upstream(ctx, ci)
+			ups, err := uc.x.CMDB.Upstream(ctx, viewer, ci)
 			if err != nil {
 				return nil, err
 			}
@@ -117,8 +131,8 @@ func (uc *ProposalUsecase) targetsFor(ctx context.Context, inc *Incident, mode i
 	return slices.Clone(inc.AffectedCIIDs), nil
 }
 
-// allowedTargets 靶标必须在受影响资源或其上游之内（告警标签里的 IP 不能直接成为靶标）。
-func (uc *ProposalUsecase) allowedTargets(ctx context.Context, inc *Incident, ciIDs []string) error {
+// allowedTargets 靶标必须在受影响资源或其上游之内（告警标签里的 IP 不能直接成为靶标），且对提出者 viewer 可见。
+func (uc *ProposalUsecase) allowedTargets(ctx context.Context, viewer string, inc *Incident, ciIDs []string) error {
 	if len(ciIDs) == 0 {
 		return nil
 	}
@@ -135,7 +149,7 @@ func (uc *ProposalUsecase) allowedTargets(ctx context.Context, inc *Incident, ci
 		if !upstreamLoaded {
 			upstreamLoaded = true
 			for _, affected := range inc.AffectedCIIDs[:min(len(inc.AffectedCIIDs), 50)] {
-				ups, err := uc.d.CMDB.Upstream(ctx, affected)
+				ups, err := uc.x.CMDB.Upstream(ctx, viewer, affected)
 				if err != nil {
 					return err
 				}
@@ -151,7 +165,7 @@ func (uc *ProposalUsecase) allowedTargets(ctx context.Context, inc *Incident, ci
 	// Cards 一次至多读 MaxCardsPerLookup 个：靶标去重后超过它时整批比较长度会恒判「不存在」
 	//（上游并集几百个是常见拓扑），按它分批校验。
 	for batch := range slices.Chunk(uniq(ciIDs), MaxCardsPerLookup) {
-		cards, err := uc.d.CMDB.Cards(ctx, batch)
+		cards, err := uc.x.CMDB.Cards(ctx, viewer, batch)
 		if err != nil {
 			return err
 		}
@@ -209,8 +223,10 @@ func (uc *ProposalUsecase) build(ctx context.Context, inc *Incident, in Proposal
 		IncidentID: inc.ID, Title: cleanText(in.Title), Reason: cleanText(in.Reason), Evidence: in.Evidence, Risk: RiskMedium,
 		Status: ProposalPending, ProposerType: actorType, ProposerID: actorID, ExpireTime: uc.now().Add(time.Duration(settings.ProposalTTLMinutes) * time.Minute),
 	}
-	if actorType == ActorSystem {
-		p.ProposerID = ""
+	// 资源以提出者的身份读取；系统（告警自愈、AI）提出的以系统身份。
+	viewer := actorID
+	if actorType == ActorSystem || viewer == "" {
+		p.ProposerID, viewer = "", SystemActor
 	}
 	business := ""
 	if inc.BusinessID != "" {
@@ -220,13 +236,13 @@ func (uc *ProposalUsecase) build(ctx context.Context, inc *Incident, in Proposal
 	}
 	var firstAlert *AlertRef
 	if links, err := uc.d.Links.ListAll(ctx, inc.ID, 1); err == nil && len(links) > 0 {
-		if refs, err := uc.d.Alerts.ListByIDs(ctx, []string{links[0].AlertID}); err == nil && len(refs) == 1 {
+		if refs, err := uc.x.Alerts.ListByIDs(ctx, []string{links[0].AlertID}); err == nil && len(refs) == 1 {
 			firstAlert = refs[0]
 		}
 	}
 	var firstCI *CICard
 	if len(inc.AffectedCIIDs) > 0 {
-		if cards, err := uc.d.CMDB.Cards(ctx, inc.AffectedCIIDs[:1]); err == nil && len(cards) == 1 {
+		if cards, err := uc.x.CMDB.Cards(ctx, viewer, inc.AffectedCIIDs[:1]); err == nil && len(cards) == 1 {
 			firstCI = cards[0]
 		}
 	}
@@ -242,7 +258,7 @@ func (uc *ProposalUsecase) build(ctx context.Context, inc *Incident, in Proposal
 			return nil, detail(ErrProposalInvalid, "playbook step is not available")
 		}
 		st := pb.Spec.Steps[in.StepIndex]
-		targets, err := uc.targetsFor(ctx, inc, st.TargetMode)
+		targets, err := uc.targetsFor(ctx, viewer, inc, st.TargetMode)
 		if err != nil {
 			return nil, err
 		}
@@ -263,7 +279,7 @@ func (uc *ProposalUsecase) build(ctx context.Context, inc *Incident, in Proposal
 		p.Action = *in.Action
 		p.Action.CIIDs = uniq(p.Action.CIIDs)
 		if p.Action.Kind == "job" {
-			if err := uc.allowedTargets(ctx, inc, p.Action.CIIDs); err != nil {
+			if err := uc.allowedTargets(ctx, viewer, inc, p.Action.CIIDs); err != nil {
 				return nil, err
 			}
 		}
@@ -273,7 +289,7 @@ func (uc *ProposalUsecase) build(ctx context.Context, inc *Incident, in Proposal
 		return nil, detail(ErrProposalInvalid, "a playbook step or an action is required")
 	}
 	if p.Action.Kind == "job" && len(p.Action.CIIDs) > 0 {
-		if err := uc.allowedTargets(ctx, inc, p.Action.CIIDs); err != nil {
+		if err := uc.allowedTargets(ctx, viewer, inc, p.Action.CIIDs); err != nil {
 			return nil, err
 		}
 	}
@@ -311,7 +327,7 @@ func autoApproved(approval, proposerType, risk int32, inc *Incident, settings *S
 func (uc *ProposalUsecase) actionName(ctx context.Context, execUser, kind, ref string) (string, error) {
 	switch kind {
 	case "job":
-		t, err := uc.d.Jobs.Template(ctx, execUser, ref)
+		t, err := uc.x.Jobs.Template(ctx, execUser, ref)
 		if err != nil {
 			if isNotFound(err) || kratosCodeIs(err, 403) {
 				return "", nil
@@ -323,7 +339,7 @@ func (uc *ProposalUsecase) actionName(ctx context.Context, execUser, kind, ref s
 		}
 		return t.Name, nil
 	case "workflow":
-		name, ok, err := uc.d.Flows.Startable(ctx, ref)
+		name, ok, err := uc.x.Flows.Startable(ctx, ref)
 		if err != nil || !ok {
 			return "", err
 		}
@@ -351,9 +367,7 @@ func (uc *ProposalUsecase) submit(ctx context.Context, m *mutation, p *Proposal,
 		m.action(ActionProposalExec, p.ID, nil)
 		return nil
 	}
-	n := notice{action: NotifyProposal, dedup: p.ID, noGroups: true, extra: map[string]any{
-		"proposal_title": p.Title, "risk_label": RiskLabel(p.Risk), "text": p.Reason,
-	}}
+	n := notice{body: &events.IncidentProposal{ProposalTitle: p.Title, RiskLabel: RiskLabel(p.Risk), Text: p.Reason}, dedup: p.ID, noGroups: true}
 	if settings.Personal(NotifyProposal) && m.inc.CommanderID != "" {
 		n.users = []string{m.inc.CommanderID}
 	}
@@ -364,7 +378,7 @@ func (uc *ProposalUsecase) submit(ctx context.Context, m *mutation, p *Proposal,
 // autoPropose 触发规则配置的自动处置：开故障时按预案第一个可执行步骤提出一条建议（mode=3 且低风险时自动批准），
 // 后续步骤由处理人按预案手动推进；组装失败（靶标缺失、对象不可用等）的步骤跳过，取下一个。
 func (uc *IncidentUsecase) autoPropose(ctx context.Context, m *mutation, trig *playbookTrigger, settings *Settings) error {
-	pu := &ProposalUsecase{d: uc.d, inc: uc, settings: uc.settings, now: uc.now}
+	pu := &ProposalUsecase{d: uc.d, x: uc.x, inc: uc, settings: uc.settings, now: uc.now}
 	pb, err := uc.d.Playbooks.Get(ctx, trig.PlaybookID)
 	if err != nil || !pb.Spec.Enabled || len(pb.Spec.Steps) == 0 {
 		return nil // 预案不可用：只跳过自动处置，不影响开故障
@@ -587,7 +601,7 @@ func (uc *ProposalUsecase) execute(ctx context.Context, proposalID string) error
 	requestID := "incident-proposal-" + p.ID
 	switch p.Action.Kind {
 	case "job":
-		exec, err := uc.d.Jobs.Submit(ctx, p.ExecUser, JobSubmit{TemplateID: p.Action.Ref, Params: params, CIIDs: p.Action.CIIDs, RequestID: requestID})
+		exec, err := uc.x.Jobs.Submit(ctx, p.ExecUser, JobSubmit{TemplateID: p.Action.Ref, Params: params, CIIDs: p.Action.CIIDs, RequestID: requestID})
 		if err != nil {
 			if kratosCodeIs(err, 400) || kratosCodeIs(err, 403) || kratosCodeIs(err, 404) || kratosCodeIs(err, 409) {
 				return uc.finish(ctx, p, ProposalFailed, "提交失败："+errMessage(err), nil)
@@ -599,7 +613,7 @@ func (uc *ProposalUsecase) execute(ctx context.Context, proposalID string) error
 			return uc.finish(ctx, p, statusOf(exec.Succeeded), exec.Summary, nil)
 		}
 	case "workflow":
-		id, err := uc.d.Flows.Start(ctx, WorkflowStart{
+		id, err := uc.x.Flows.Start(ctx, WorkflowStart{
 			DefinitionKey: p.Action.Ref, BusinessID: inc.ID, Title: inc.Number + " " + p.Title, Initiator: p.ExecUser, RequestID: requestID,
 			Variables: map[string]any{"incident_id": inc.ID, "incident_number": inc.Number, "incident_title": inc.Title, "severity": inc.Severity, "params": params},
 		})
@@ -645,7 +659,7 @@ func statusOf(ok bool) int32 {
 func (uc *ProposalUsecase) poll(ctx context.Context, p *Proposal) error {
 	switch p.ExecKind {
 	case "job":
-		exec, err := uc.d.Jobs.Execution(ctx, p.ExecRef)
+		exec, err := uc.x.Jobs.Execution(ctx, p.ExecRef)
 		if err != nil {
 			if isNotFound(err) {
 				return uc.finish(ctx, p, ProposalFailed, "执行记录不存在", nil)
@@ -657,7 +671,7 @@ func (uc *ProposalUsecase) poll(ctx context.Context, p *Proposal) error {
 		}
 		return uc.finish(ctx, p, statusOf(exec.Succeeded), exec.Summary, nil)
 	case "workflow":
-		status, err := uc.d.Flows.InstanceStatus(ctx, p.ExecRef)
+		status, err := uc.x.Flows.InstanceStatus(ctx, p.ExecRef)
 		if err != nil {
 			if isNotFound(err) {
 				return uc.finish(ctx, p, ProposalFailed, "流程实例不存在", nil)
@@ -724,8 +738,8 @@ func (uc *ProposalUsecase) trip(m *mutation, reason string) {
 	m.inc.AutoApprove = false
 	m.event(EventAutoApprove, EventDetail{Text: "自动处置已熔断：" + reason})
 	m.notify(notice{
-		action: NotifyStale, dedup: "trip-" + fmt.Sprint(m.now.Unix()), noGroups: true, users: uniq([]string{m.inc.CommanderID}),
-		extra: map[string]any{"text": "自动处置已熔断：" + reason, "elapsed": "", "need_update": false},
+		body:  &events.IncidentStale{Text: "自动处置已熔断：" + reason, Elapsed: "", NeedUpdate: false},
+		dedup: "trip-" + fmt.Sprint(m.now.Unix()), noGroups: true, users: uniq([]string{m.inc.CommanderID}),
 	})
 }
 

@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	_ biz.StatsReader = (*statsRepo)(nil)
-	_ biz.StatsRanker = (*statsRepo)(nil)
+	_ biz.StatsRepo = (*statsRepo)(nil)
+	_ biz.StatsRepo = (*statsRepo)(nil)
 )
 
 // statsRepo 告警统计：全部是运行表的只读聚合。带时间范围的查询以「分组 + 首次触发时间」取数——有分组
@@ -39,7 +39,7 @@ var statsDims = map[string]string{
 	biz.StatsByGroup:    "a.group_id::text",
 }
 
-// Overview implements biz.StatsReader。三个子查询各走各的索引：活跃告警走 (group_id, status) /
+// Overview implements biz.StatsRepo。三个子查询各走各的索引：活跃告警走 (group_id, status) /
 // (status, last_fire_time)；今日新增走首次触发时间；今日恢复 / 关闭走 resolve_time 的部分索引。
 func (r *statsRepo) Overview(ctx context.Context, groups biz.GroupFilter, dayStart, dayEnd time.Time) (*biz.AlertOverview, error) {
 	var a sqlArgs
@@ -68,7 +68,7 @@ func (r *statsRepo) Overview(ctx context.Context, groups biz.GroupFilter, daySta
 	return &o, nil
 }
 
-// Trend implements biz.StatsReader。按 timezone 的自然日分桶（时区名走实参）。
+// Trend implements biz.StatsRepo。按 timezone 的自然日分桶（时区名走实参）。
 func (r *statsRepo) Trend(ctx context.Context, sr biz.StatsRange, dim, timezone string) ([]biz.StatsCell, error) {
 	key, ok := statsDims[dim]
 	if !ok {
@@ -94,7 +94,7 @@ func (r *statsRepo) Trend(ctx context.Context, sr biz.StatsRange, dim, timezone 
 	return cells, rows.Err()
 }
 
-// Efficiency implements biz.StatsReader.
+// Efficiency implements biz.StatsRepo.
 func (r *statsRepo) Efficiency(ctx context.Context, sr biz.StatsRange, dim string) ([]biz.EfficiencyRow, error) {
 	key, ok := statsDims[dim]
 	if !ok {
@@ -123,7 +123,7 @@ func (r *statsRepo) Efficiency(ctx context.Context, sr biz.StatsRange, dim strin
 	return out, rows.Err()
 }
 
-// Top implements biz.StatsRanker。标签名走实参，不拼进 SQL；按资源 / 标签排行只统计有该资源 / 标签的事件。
+// Top implements biz.StatsRepo。标签名走实参，不拼进 SQL；按资源 / 标签排行只统计有该资源 / 标签的事件。
 // 按规则排行时，名称与分组取该规则在范围内最近一条事件上记下的（规则可能改过名、移过分组）：只对排进
 // 前 limit 名的规则各取一行，走 idx_monitor_alert_rule (rule_id, first_fire_time DESC)。
 func (r *statsRepo) Top(ctx context.Context, sr biz.StatsRange, by biz.TopBy, limit int) ([]biz.TopRow, int64, error) {
@@ -172,7 +172,7 @@ func (r *statsRepo) Top(ctx context.Context, sr biz.StatsRange, by biz.TopBy, li
 	return out, total, rows.Err()
 }
 
-// Noise implements biz.StatsRanker。范围内的事件逐条用 LATERAL 取它的通知记录（idx_monitor_notify_log_alert）
+// Noise implements biz.StatsRepo。范围内的事件逐条用 LATERAL 取它的通知记录（idx_monitor_notify_log_alert）
 // 与时间线里的屏蔽 / 抑制条目（idx_monitor_alert_event_alert）：代价随范围内的事件数增长（至多 90 天），
 // 与两张表的总行数无关——哈希关联会把它们整表（或自范围起点之后的全部）扫一遍。
 func (r *statsRepo) Noise(ctx context.Context, sr biz.StatsRange) (*biz.AlertNoise, error) {

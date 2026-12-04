@@ -82,8 +82,27 @@ func (r *scopeRepo) Grant(ctx context.Context, roleID string, item *biz.RoleScop
 		if err != nil {
 			return err
 		}
-		return replaceScopes(ctx, tx, roleID, biz.MergeScope(cur, item.ClusterID, item.Namespace, item.Level), audit)
+		merged := biz.MergeScope(cur, item.ClusterID, item.Namespace, item.Level)
+		if scopesEqual(cur, merged) {
+			// 已经覆盖（同一张申请上一次执行到一半进程没了、或落账失败后重做）：不重写、不重复审计、不 bump 配置版本。
+			// 执行因此幂等，变更单重领 / 重做不会留下第二条审计。
+			return nil
+		}
+		return replaceScopes(ctx, tx, roleID, merged, audit)
 	})
+}
+
+// scopesEqual 两组数据范围逐条相同（MergeScope 保持原顺序、只在末尾追加，按下标比较即可）。
+func scopesEqual(a, b []*biz.RoleScope) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ClusterID != b[i].ClusterID || a[i].Namespace != b[i].Namespace || a[i].Level != b[i].Level {
+			return false
+		}
+	}
+	return true
 }
 
 // replaceScopes 事务内整组替换某个角色的数据范围：bump 配置版本并追加审计（调用方已持有该角色的锁）。

@@ -29,6 +29,10 @@ message Bootstrap {
   Oncall oncall = 10;
   // bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
   kitconf.Bus bus = 11;
+  // outbound 出站地址策略：流程 Webhook、故障 Webhook、知识库 embedding 接口、S3 endpoint、监控数据源（测试连接 /
+  // 即时查询）以及通知渠道 / 流程 Webhook 保存时的字面量校验共用；缺省拒绝私网、回环与链路本地地址。
+  // 数据面（notify / monitor / cmdb / k8s / ai）各有自己的 outbound 段，部署时应保持一致。
+  kitconf.Outbound outbound = 12;
 }
 
 // Server 是 HTTP 服务器配置（仅 HTTP 协议；gRPC 已停用）。
@@ -43,6 +47,11 @@ message Server {
   // incident）。环境变量 SERVER_LOOPS（逗号分隔）优先；两者皆空 = 全部分组。把知识库
   // 入库这类重活放到单独的 worker 进程时用；分开部署时须保证每个分组都有进程在跑。
   repeated string loops = 3;
+  // trusted_proxies 可信反向代理清单（CIDR 或单个 IP；一项里也可以写逗号分隔的多个，便于用环境变量
+  // REBORN_TRUSTED_PROXIES 一次给出）。配置后只在 TCP 对端属于清单时才采信 X-Forwarded-For，取最右的非可信跳；
+  // 未配置时沿用既有口径（对端是回环 / 私网地址时取 X-Forwarded-For 最右一段）。部署在两级代理或公网负载均衡
+  // 后面时必须配置，否则全部用户会并成同一个限速键。登录限速、匿名接口限速、审计来源、集群代理入口共用。
+  repeated string trusted_proxies = 4;
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入，禁止明文入库。

@@ -2,13 +2,13 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/loop"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 治理巡检参数。
@@ -73,6 +73,8 @@ func NewGovernanceUsecase(d GovernanceDeps) *GovernanceUsecase {
 
 // ReviewPatrol 复审巡检：到期前 7 天提醒一次、到期后再提醒一次（按 review_notify_time 去重）。
 // 「尚未提醒」的判定下推到查询里，否则已提醒过的文档会占满每轮的一页，让后面的文档永远轮不到。
+// 读页不加锁；每份文档在一个事务里先以条件更新领取（仍待提醒才置上提醒时间），再写通知事件——多实例同时巡检到
+// 同一页时只有一个领到，另一个什么都不发；通知写不进去则回滚、领取作废，下一轮再试。
 func (uc *GovernanceUsecase) ReviewPatrol(ctx context.Context) (int, error) {
 	now := uc.now()
 	due := now.Add(reviewNoticeAhead)
@@ -101,35 +103,45 @@ func (uc *GovernanceUsecase) ReviewPatrol(ctx context.Context) (int, error) {
 		default:
 			continue
 		}
-		if err := uc.notifyReviewDue(ctx, d, spaceNames[d.SpaceID], overdue); err != nil {
+		claimed := false
+		err := uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
+			tctx := txrun.NewContext(ctx, tx)
+			var err error
+			if claimed, err = uc.docs.ClaimReviewNotice(tctx, d.ID, now); err != nil || !claimed {
+				return err
+			}
+			return uc.notifyReviewDue(tctx, tx, d, spaceNames[d.SpaceID], overdue)
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return n, err
+			}
 			uc.logger.WarnContext(ctx, "knowledge: review due notice", "document", d.ID, "error", err)
 			continue
 		}
-		if err := uc.docs.MarkReviewNotified(ctx, d.ID, now); err != nil {
-			return n, err
+		if claimed {
+			n++
 		}
-		n++
 	}
 	// 返回本批实际提醒的条数：>0 时循环立即进入下一轮，把到期的文档一次巡检完。
 	return n, nil
 }
 
-func (uc *GovernanceUsecase) notifyReviewDue(ctx context.Context, d *Document, spaceName string, overdue bool) error {
+// notifyReviewDue 在调用方的事务里写复审提醒事件。
+func (uc *GovernanceUsecase) notifyReviewDue(ctx context.Context, tx txrun.Tx, d *Document, spaceName string, overdue bool) error {
 	title := "知识文档即将到期复审：" + d.Title
 	if overdue {
 		title = "知识文档已超期未复审：" + d.Title
 	}
-	payload, _ := json.Marshal(map[string]any{
-		"documentId": d.ID, "title": d.Title, "space": spaceName, "reviewAt": d.ReviewAt.UTC().Format(time.RFC3339),
-		"overdue": overdue, "path": "/knowledge/doc/" + d.ID,
+	payload := events.KnowledgeReviewDue{
+		DocumentID: d.ID, Title: d.Title, Space: spaceName, ReviewAt: d.ReviewAt.UTC().Format(time.RFC3339),
+		Overdue: overdue, Path: "/knowledge/doc/" + d.ID,
+	}
+	_, err := uc.notify.NotifyEvent(ctx, tx, biznotify.Notice{
+		BizID: NotifyBizID, Severity: 1, Title: title, Payload: payload,
+		Recipients: []string{d.OwnerID}, DedupKey: EventReviewDue + ":" + d.ID + ":" + d.ReviewAt.Format("2006-01-02") + ":" + boolStr(overdue),
 	})
-	return uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
-		_, err := uc.notify.NotifyEvent(ctx, tx, biznotify.Event{
-			BizID: NotifyBizID, EventType: EventReviewDue, Severity: 1, Title: title, Payload: payload,
-			Recipients: []string{d.OwnerID}, DedupKey: EventReviewDue + ":" + d.ID + ":" + d.ReviewAt.Format("2006-01-02") + ":" + boolStr(overdue),
-		})
-		return err
-	})
+	return err
 }
 
 // Purge 清理：保留期外的检索日志、软删超过保留期的文档、保留期外已结束的导入任务。

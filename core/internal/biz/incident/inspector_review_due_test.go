@@ -12,7 +12,7 @@ import (
 func TestInspectorReviewDueOnlyRemindsResolved(t *testing.T) {
 	t.Parallel()
 	incidents := &inspectIncidents{}
-	uc := &InspectorUsecase{d: &Deps{Incidents: incidents, Logger: testLogger()}, now: time.Now}
+	uc := &InspectorUsecase{d: &CoreDeps{Incidents: incidents, Logger: testLogger()}, now: time.Now}
 
 	if _, err := uc.reviewDue(context.Background(), DefaultSettings()); err != nil {
 		t.Fatalf("reviewDue() error = %v", err)

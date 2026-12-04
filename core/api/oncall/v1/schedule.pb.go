@@ -2738,23 +2738,23 @@ const file_oncall_v1_schedule_proto_rawDesc = "" +
 	"route_name\x18\x03 \x01(\tR\trouteName\x12#\n" +
 	"\rchannel_count\x18\x04 \x01(\x05R\fchannelCount\"T\n" +
 	"\x1dGetNotificationStatusResponse\x123\n" +
-	"\x05items\x18\x01 \x03(\v2\x1d.oncall.v1.NotificationStatusR\x05items2\xb3\x11\n" +
-	"\x15OncallScheduleService\x12\x86\x01\n" +
-	"\rListSchedules\x12\x1f.oncall.v1.ListSchedulesRequest\x1a .oncall.v1.ListSchedulesResponse\"2\xc2\xf3\x18\x0f查询值班表\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/oncall/schedule\x12\x8c\x01\n" +
-	"\x0eCreateSchedule\x12 .oncall.v1.CreateScheduleRequest\x1a!.oncall.v1.CreateScheduleResponse\"5\xc2\xf3\x18\x0f新建值班表\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/oncall/schedule\x12\x8b\x01\n" +
-	"\vGetSchedule\x12\x1d.oncall.v1.GetScheduleRequest\x1a\x1e.oncall.v1.GetScheduleResponse\"=\xc2\xf3\x18\x15查询值班表详情\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/oncall/schedule/{id}\x12\x91\x01\n" +
-	"\x0eUpdateSchedule\x12 .oncall.v1.UpdateScheduleRequest\x1a!.oncall.v1.UpdateScheduleResponse\":\xc2\xf3\x18\x0f编辑值班表\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/oncall/schedule/{id}\x12\xaa\x01\n" +
-	"\x14UpdateScheduleStatus\x12&.oncall.v1.UpdateScheduleStatusRequest\x1a'.oncall.v1.UpdateScheduleStatusResponse\"A\xc2\xf3\x18\x0f启停值班表\x82\xd3\xe4\x93\x02(:\x01*\x1a#/api/v1/oncall/schedule/{id}/status\x12\x8e\x01\n" +
-	"\x0eDeleteSchedule\x12 .oncall.v1.DeleteScheduleRequest\x1a!.oncall.v1.DeleteScheduleResponse\"7\xc2\xf3\x18\x0f删除值班表\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/oncall/schedule/{id}\x12\x94\x01\n" +
-	"\x0fPreviewSchedule\x12!.oncall.v1.PreviewScheduleRequest\x1a\".oncall.v1.PreviewScheduleResponse\":\xc2\xf3\x18\f预览排班\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/oncall/schedule:preview\x12w\n" +
+	"\x05items\x18\x01 \x03(\v2\x1d.oncall.v1.NotificationStatusR\x05items2\xca\x15\n" +
+	"\x15OncallScheduleService\x12\xa8\x01\n" +
+	"\rListSchedules\x12\x1f.oncall.v1.ListSchedulesRequest\x1a .oncall.v1.ListSchedulesResponse\"T\xc2\xf3\x18\x0f查询值班表\xca\xf3\x18\x1eoncall.schedule.list_schedules\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/oncall/schedule\x12\xaf\x01\n" +
+	"\x0eCreateSchedule\x12 .oncall.v1.CreateScheduleRequest\x1a!.oncall.v1.CreateScheduleResponse\"X\xc2\xf3\x18\x0f新建值班表\xca\xf3\x18\x1foncall.schedule.create_schedule\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/oncall/schedule\x12\xab\x01\n" +
+	"\vGetSchedule\x12\x1d.oncall.v1.GetScheduleRequest\x1a\x1e.oncall.v1.GetScheduleResponse\"]\xc2\xf3\x18\x15查询值班表详情\xca\xf3\x18\x1concall.schedule.get_schedule\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/oncall/schedule/{id}\x12\xb4\x01\n" +
+	"\x0eUpdateSchedule\x12 .oncall.v1.UpdateScheduleRequest\x1a!.oncall.v1.UpdateScheduleResponse\"]\xc2\xf3\x18\x0f编辑值班表\xca\xf3\x18\x1foncall.schedule.update_schedule\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/oncall/schedule/{id}\x12\xd4\x01\n" +
+	"\x14UpdateScheduleStatus\x12&.oncall.v1.UpdateScheduleStatusRequest\x1a'.oncall.v1.UpdateScheduleStatusResponse\"k\xc2\xf3\x18\x0f启停值班表\xca\xf3\x18&oncall.schedule.update_schedule_status\x82\xd3\xe4\x93\x02(:\x01*\x1a#/api/v1/oncall/schedule/{id}/status\x12\xb1\x01\n" +
+	"\x0eDeleteSchedule\x12 .oncall.v1.DeleteScheduleRequest\x1a!.oncall.v1.DeleteScheduleResponse\"Z\xc2\xf3\x18\x0f删除值班表\xca\xf3\x18\x1foncall.schedule.delete_schedule\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/oncall/schedule/{id}\x12\xbc\x01\n" +
+	"\x0fPreviewSchedule\x12!.oncall.v1.PreviewScheduleRequest\x1a\".oncall.v1.PreviewScheduleResponse\"b\xc2\xf3\x18\f预览排班\xca\xf3\x18 oncall.schedule.preview_schedule\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/oncall/schedule:preview\x12\x96\x01\n" +
 	"\n" +
-	"ListShifts\x12\x1c.oncall.v1.ListShiftsRequest\x1a\x1d.oncall.v1.ListShiftsResponse\",\xc2\xf3\x18\f查询班次\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/oncall/shift\x12\x89\x01\n" +
-	"\x0eCreateOverride\x12 .oncall.v1.CreateOverrideRequest\x1a!.oncall.v1.CreateOverrideResponse\"2\xc2\xf3\x18\x06替班\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/oncall/shift/override\x12\x91\x01\n" +
-	"\x0eRevokeOverride\x12 .oncall.v1.RevokeOverrideRequest\x1a!.oncall.v1.RevokeOverrideResponse\":\xc2\xf3\x18\f撤销替班\x82\xd3\xe4\x93\x02$*\"/api/v1/oncall/shift/override/{id}\x12\xc5\x01\n" +
-	"\x18SendScheduleNotification\x12*.oncall.v1.SendScheduleNotificationRequest\x1a+.oncall.v1.SendScheduleNotificationResponse\"P\xc2\xf3\x18\x18手动发送值班通知\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/oncall/schedule/{id}/notification\x12\xdd\x01\n" +
-	"\x1fListScheduleNotificationResults\x121.oncall.v1.ListScheduleNotificationResultsRequest\x1a2.oncall.v1.ListScheduleNotificationResultsResponse\"S\xc2\xf3\x18\x1e查询值班通知投递结果\x82\xd3\xe4\x93\x02+\x12)/api/v1/oncall/schedule/{id}/notification\x12\x8e\x01\n" +
-	"\x0eGetCurrentDuty\x12 .oncall.v1.GetCurrentDutyRequest\x1a!.oncall.v1.GetCurrentDutyResponse\"7\xc2\xf3\x18\x15查询当前值班人\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/oncall/current\x12\xb8\x01\n" +
-	"\x15GetNotificationStatus\x12'.oncall.v1.GetNotificationStatusRequest\x1a(.oncall.v1.GetNotificationStatusResponse\"L\xc2\xf3\x18\x1e查询值班通知配置状态\x82\xd3\xe4\x93\x02$\x12\"/api/v1/oncall/notification-statusB:Z8github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1b\x06proto3"
+	"ListShifts\x12\x1c.oncall.v1.ListShiftsRequest\x1a\x1d.oncall.v1.ListShiftsResponse\"K\xc2\xf3\x18\f查询班次\xca\xf3\x18\x1boncall.schedule.list_shifts\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/oncall/shift\x12\xac\x01\n" +
+	"\x0eCreateOverride\x12 .oncall.v1.CreateOverrideRequest\x1a!.oncall.v1.CreateOverrideResponse\"U\xc2\xf3\x18\x06替班\xca\xf3\x18\x1foncall.schedule.create_override\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/oncall/shift/override\x12\xb4\x01\n" +
+	"\x0eRevokeOverride\x12 .oncall.v1.RevokeOverrideRequest\x1a!.oncall.v1.RevokeOverrideResponse\"]\xc2\xf3\x18\f撤销替班\xca\xf3\x18\x1foncall.schedule.revoke_override\x82\xd3\xe4\x93\x02$*\"/api/v1/oncall/shift/override/{id}\x12\xf3\x01\n" +
+	"\x18SendScheduleNotification\x12*.oncall.v1.SendScheduleNotificationRequest\x1a+.oncall.v1.SendScheduleNotificationResponse\"~\xc2\xf3\x18\x18手动发送值班通知\xca\xf3\x18*oncall.schedule.send_schedule_notification\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/oncall/schedule/{id}/notification\x12\x94\x02\n" +
+	"\x1fListScheduleNotificationResults\x121.oncall.v1.ListScheduleNotificationResultsRequest\x1a2.oncall.v1.ListScheduleNotificationResultsResponse\"\x89\x01\xc2\xf3\x18\x1e查询值班通知投递结果\xca\xf3\x182oncall.schedule.list_schedule_notification_results\x82\xd3\xe4\x93\x02+\x12)/api/v1/oncall/schedule/{id}/notification\x12\xb2\x01\n" +
+	"\x0eGetCurrentDuty\x12 .oncall.v1.GetCurrentDutyRequest\x1a!.oncall.v1.GetCurrentDutyResponse\"[\xc2\xf3\x18\x15查询当前值班人\xca\xf3\x18 oncall.schedule.get_current_duty\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/oncall/current\x12\xe3\x01\n" +
+	"\x15GetNotificationStatus\x12'.oncall.v1.GetNotificationStatusRequest\x1a(.oncall.v1.GetNotificationStatusResponse\"w\xc2\xf3\x18\x1e查询值班通知配置状态\xca\xf3\x18'oncall.schedule.get_notification_status\x82\xd3\xe4\x93\x02$\x12\"/api/v1/oncall/notification-statusB:Z8github.com/lanyulei/reborn/backend/core/api/oncall/v1;v1b\x06proto3"
 
 var (
 	file_oncall_v1_schedule_proto_rawDescOnce sync.Once

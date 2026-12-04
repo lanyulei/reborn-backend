@@ -3791,32 +3791,32 @@ const file_cmdb_v1_model_proto_rawDesc = "" +
 	"\rrelation_type\x18\x01 \x01(\v2\x19.cmdb.v1.CmdbRelationTypeR\frelationType\":\n" +
 	"\x19DeleteRelationTypeRequest\x12\x1d\n" +
 	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04code\"\x1c\n" +
-	"\x1aDeleteRelationTypeResponse2\xb4\x15\n" +
-	"\x10CmdbModelService\x12}\n" +
+	"\x1aDeleteRelationTypeResponse2\xda\x19\n" +
+	"\x10CmdbModelService\x12\x97\x01\n" +
 	"\n" +
-	"ListModels\x12\x1a.cmdb.v1.ListModelsRequest\x1a\x1b.cmdb.v1.ListModelsResponse\"6\xc2\xf3\x18\x18查询资源类型列表\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/cmdb/model\x12~\n" +
-	"\bGetModel\x12\x18.cmdb.v1.GetModelRequest\x1a\x19.cmdb.v1.GetModelResponse\"=\xc2\xf3\x18\x18查询资源类型详情\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/cmdb/model/{code}\x12}\n" +
-	"\vCreateModel\x12\x1b.cmdb.v1.CreateModelRequest\x1a\x1c.cmdb.v1.CreateModelResponse\"3\xc2\xf3\x18\x12创建资源类型\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/api/v1/cmdb/model\x12\x84\x01\n" +
-	"\vUpdateModel\x12\x1b.cmdb.v1.UpdateModelRequest\x1a\x1c.cmdb.v1.UpdateModelResponse\":\xc2\xf3\x18\x12更新资源类型\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/cmdb/model/{code}\x12\x81\x01\n" +
-	"\vDeleteModel\x12\x1b.cmdb.v1.DeleteModelRequest\x1a\x1c.cmdb.v1.DeleteModelResponse\"7\xc2\xf3\x18\x12删除资源类型\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/cmdb/model/{code}\x12\x90\x01\n" +
-	"\vCreateField\x12\x1b.cmdb.v1.CreateFieldRequest\x1a\x1c.cmdb.v1.CreateFieldResponse\"F\xc2\xf3\x18\x12新增类型字段\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/model/{model_code}/field\x12\x95\x01\n" +
-	"\vUpdateField\x12\x1b.cmdb.v1.UpdateFieldRequest\x1a\x1c.cmdb.v1.UpdateFieldResponse\"K\xc2\xf3\x18\x12更新类型字段\x82\xd3\xe4\x93\x02/:\x01*\x1a*/api/v1/cmdb/model/{model_code}/field/{id}\x12\x92\x01\n" +
-	"\vDeleteField\x12\x1b.cmdb.v1.DeleteFieldRequest\x1a\x1c.cmdb.v1.DeleteFieldResponse\"H\xc2\xf3\x18\x12废弃类型字段\x82\xd3\xe4\x93\x02,**/api/v1/cmdb/model/{model_code}/field/{id}\x12\xa5\x01\n" +
-	"\x10CreateUniqueRule\x12 .cmdb.v1.CreateUniqueRuleRequest\x1a!.cmdb.v1.CreateUniqueRuleResponse\"L\xc2\xf3\x18\x12新增唯一规则\x82\xd3\xe4\x93\x020:\x01*\"+/api/v1/cmdb/model/{model_code}/unique-rule\x12\xaa\x01\n" +
-	"\x10UpdateUniqueRule\x12 .cmdb.v1.UpdateUniqueRuleRequest\x1a!.cmdb.v1.UpdateUniqueRuleResponse\"Q\xc2\xf3\x18\x12更新唯一规则\x82\xd3\xe4\x93\x025:\x01*\x1a0/api/v1/cmdb/model/{model_code}/unique-rule/{id}\x12\xa7\x01\n" +
-	"\x10DeleteUniqueRule\x12 .cmdb.v1.DeleteUniqueRuleRequest\x1a!.cmdb.v1.DeleteUniqueRuleResponse\"N\xc2\xf3\x18\x12删除唯一规则\x82\xd3\xe4\x93\x022*0/api/v1/cmdb/model/{model_code}/unique-rule/{id}\x12\xa8\x01\n" +
-	"\x0fCheckUniqueRule\x12\x1f.cmdb.v1.CheckUniqueRuleRequest\x1a .cmdb.v1.CheckUniqueRuleResponse\"R\xc2\xf3\x18\x12预检唯一规则\x82\xd3\xe4\x93\x026:\x01*\"1/api/v1/cmdb/model/{model_code}/unique-rule:check\x12\x9a\x01\n" +
-	"\x11ListRelationTypes\x12!.cmdb.v1.ListRelationTypesRequest\x1a\".cmdb.v1.ListRelationTypesResponse\">\xc2\xf3\x18\x18查询关系类型列表\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/cmdb/relation-type\x12\x9a\x01\n" +
-	"\x12CreateRelationType\x12\".cmdb.v1.CreateRelationTypeRequest\x1a#.cmdb.v1.CreateRelationTypeResponse\";\xc2\xf3\x18\x12创建关系类型\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/cmdb/relation-type\x12\xa1\x01\n" +
-	"\x12UpdateRelationType\x12\".cmdb.v1.UpdateRelationTypeRequest\x1a#.cmdb.v1.UpdateRelationTypeResponse\"B\xc2\xf3\x18\x12更新关系类型\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/cmdb/relation-type/{code}\x12\x9e\x01\n" +
-	"\x12DeleteRelationType\x12\".cmdb.v1.DeleteRelationTypeRequest\x1a#.cmdb.v1.DeleteRelationTypeResponse\"?\xc2\xf3\x18\x12删除关系类型\x82\xd3\xe4\x93\x02#*!/api/v1/cmdb/relation-type/{code}\x12\x8f\x01\n" +
-	"\fGetModelView\x12\x1c.cmdb.v1.GetModelViewRequest\x1a\x1d.cmdb.v1.GetModelViewResponse\"B\xc2\xf3\x18\x12查询详情布局\x82\xd3\xe4\x93\x02&\x12$/api/v1/cmdb/model/{model_code}/view\x12\x9b\x01\n" +
-	"\x0fUpdateModelView\x12\x1f.cmdb.v1.UpdateModelViewRequest\x1a .cmdb.v1.UpdateModelViewResponse\"E\xc2\xf3\x18\x12更新详情布局\x82\xd3\xe4\x93\x02):\x01*\x1a$/api/v1/cmdb/model/{model_code}/view2\xbe\x03\n" +
-	"\x10CmdbScopeService\x12\x8e\x01\n" +
-	"\x0eListRoleScopes\x12\x1e.cmdb.v1.ListRoleScopesRequest\x1a\x1f.cmdb.v1.ListRoleScopesResponse\";\xc2\xf3\x18\x18查询角色数据范围\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/cmdb/scope/role\x12\x95\x01\n" +
-	"\fSetRoleScope\x12\x1c.cmdb.v1.SetRoleScopeRequest\x1a\x1d.cmdb.v1.SetRoleScopeResponse\"H\xc2\xf3\x18\x18设置角色数据范围\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/cmdb/scope/role/{role_id}\x12\x80\x01\n" +
+	"ListModels\x12\x1a.cmdb.v1.ListModelsRequest\x1a\x1b.cmdb.v1.ListModelsResponse\"P\xc2\xf3\x18\x18查询资源类型列表\xca\xf3\x18\x16cmdb.model.list_models\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/cmdb/model\x12\x96\x01\n" +
+	"\bGetModel\x12\x18.cmdb.v1.GetModelRequest\x1a\x19.cmdb.v1.GetModelResponse\"U\xc2\xf3\x18\x18查询资源类型详情\xca\xf3\x18\x14cmdb.model.get_model\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/cmdb/model/{code}\x12\x98\x01\n" +
+	"\vCreateModel\x12\x1b.cmdb.v1.CreateModelRequest\x1a\x1c.cmdb.v1.CreateModelResponse\"N\xc2\xf3\x18\x12创建资源类型\xca\xf3\x18\x17cmdb.model.create_model\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/api/v1/cmdb/model\x12\x9f\x01\n" +
+	"\vUpdateModel\x12\x1b.cmdb.v1.UpdateModelRequest\x1a\x1c.cmdb.v1.UpdateModelResponse\"U\xc2\xf3\x18\x12更新资源类型\xca\xf3\x18\x17cmdb.model.update_model\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/cmdb/model/{code}\x12\x9c\x01\n" +
+	"\vDeleteModel\x12\x1b.cmdb.v1.DeleteModelRequest\x1a\x1c.cmdb.v1.DeleteModelResponse\"R\xc2\xf3\x18\x12删除资源类型\xca\xf3\x18\x17cmdb.model.delete_model\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/cmdb/model/{code}\x12\xab\x01\n" +
+	"\vCreateField\x12\x1b.cmdb.v1.CreateFieldRequest\x1a\x1c.cmdb.v1.CreateFieldResponse\"a\xc2\xf3\x18\x12新增类型字段\xca\xf3\x18\x17cmdb.model.create_field\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/model/{model_code}/field\x12\xb0\x01\n" +
+	"\vUpdateField\x12\x1b.cmdb.v1.UpdateFieldRequest\x1a\x1c.cmdb.v1.UpdateFieldResponse\"f\xc2\xf3\x18\x12更新类型字段\xca\xf3\x18\x17cmdb.model.update_field\x82\xd3\xe4\x93\x02/:\x01*\x1a*/api/v1/cmdb/model/{model_code}/field/{id}\x12\xad\x01\n" +
+	"\vDeleteField\x12\x1b.cmdb.v1.DeleteFieldRequest\x1a\x1c.cmdb.v1.DeleteFieldResponse\"c\xc2\xf3\x18\x12废弃类型字段\xca\xf3\x18\x17cmdb.model.delete_field\x82\xd3\xe4\x93\x02,**/api/v1/cmdb/model/{model_code}/field/{id}\x12\xc6\x01\n" +
+	"\x10CreateUniqueRule\x12 .cmdb.v1.CreateUniqueRuleRequest\x1a!.cmdb.v1.CreateUniqueRuleResponse\"m\xc2\xf3\x18\x12新增唯一规则\xca\xf3\x18\x1dcmdb.model.create_unique_rule\x82\xd3\xe4\x93\x020:\x01*\"+/api/v1/cmdb/model/{model_code}/unique-rule\x12\xcb\x01\n" +
+	"\x10UpdateUniqueRule\x12 .cmdb.v1.UpdateUniqueRuleRequest\x1a!.cmdb.v1.UpdateUniqueRuleResponse\"r\xc2\xf3\x18\x12更新唯一规则\xca\xf3\x18\x1dcmdb.model.update_unique_rule\x82\xd3\xe4\x93\x025:\x01*\x1a0/api/v1/cmdb/model/{model_code}/unique-rule/{id}\x12\xc8\x01\n" +
+	"\x10DeleteUniqueRule\x12 .cmdb.v1.DeleteUniqueRuleRequest\x1a!.cmdb.v1.DeleteUniqueRuleResponse\"o\xc2\xf3\x18\x12删除唯一规则\xca\xf3\x18\x1dcmdb.model.delete_unique_rule\x82\xd3\xe4\x93\x022*0/api/v1/cmdb/model/{model_code}/unique-rule/{id}\x12\xcc\x01\n" +
+	"\x0fCheckUniqueRule\x12\x1f.cmdb.v1.CheckUniqueRuleRequest\x1a .cmdb.v1.CheckUniqueRuleResponse\"v\xc2\xf3\x18\x12预检唯一规则\xca\xf3\x18\x1ccmdb.model.check_unique_rule\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x026:\x01*\"1/api/v1/cmdb/model/{model_code}/unique-rule:check\x12\xbc\x01\n" +
+	"\x11ListRelationTypes\x12!.cmdb.v1.ListRelationTypesRequest\x1a\".cmdb.v1.ListRelationTypesResponse\"`\xc2\xf3\x18\x18查询关系类型列表\xca\xf3\x18\x1ecmdb.model.list_relation_types\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/cmdb/relation-type\x12\xbd\x01\n" +
+	"\x12CreateRelationType\x12\".cmdb.v1.CreateRelationTypeRequest\x1a#.cmdb.v1.CreateRelationTypeResponse\"^\xc2\xf3\x18\x12创建关系类型\xca\xf3\x18\x1fcmdb.model.create_relation_type\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/cmdb/relation-type\x12\xc4\x01\n" +
+	"\x12UpdateRelationType\x12\".cmdb.v1.UpdateRelationTypeRequest\x1a#.cmdb.v1.UpdateRelationTypeResponse\"e\xc2\xf3\x18\x12更新关系类型\xca\xf3\x18\x1fcmdb.model.update_relation_type\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/cmdb/relation-type/{code}\x12\xc1\x01\n" +
+	"\x12DeleteRelationType\x12\".cmdb.v1.DeleteRelationTypeRequest\x1a#.cmdb.v1.DeleteRelationTypeResponse\"b\xc2\xf3\x18\x12删除关系类型\xca\xf3\x18\x1fcmdb.model.delete_relation_type\x82\xd3\xe4\x93\x02#*!/api/v1/cmdb/relation-type/{code}\x12\xac\x01\n" +
+	"\fGetModelView\x12\x1c.cmdb.v1.GetModelViewRequest\x1a\x1d.cmdb.v1.GetModelViewResponse\"_\xc2\xf3\x18\x12查询详情布局\xca\xf3\x18\x19cmdb.model.get_model_view\x82\xd3\xe4\x93\x02&\x12$/api/v1/cmdb/model/{model_code}/view\x12\xbb\x01\n" +
+	"\x0fUpdateModelView\x12\x1f.cmdb.v1.UpdateModelViewRequest\x1a .cmdb.v1.UpdateModelViewResponse\"e\xc2\xf3\x18\x12更新详情布局\xca\xf3\x18\x1ccmdb.model.update_model_view\x82\xd3\xe4\x93\x02):\x01*\x1a$/api/v1/cmdb/model/{model_code}/view2\x95\x04\n" +
+	"\x10CmdbScopeService\x12\xad\x01\n" +
+	"\x0eListRoleScopes\x12\x1e.cmdb.v1.ListRoleScopesRequest\x1a\x1f.cmdb.v1.ListRoleScopesResponse\"Z\xc2\xf3\x18\x18查询角色数据范围\xca\xf3\x18\x1bcmdb.scope.list_role_scopes\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/cmdb/scope/role\x12\xb2\x01\n" +
+	"\fSetRoleScope\x12\x1c.cmdb.v1.SetRoleScopeRequest\x1a\x1d.cmdb.v1.SetRoleScopeResponse\"e\xc2\xf3\x18\x18设置角色数据范围\xca\xf3\x18\x19cmdb.scope.set_role_scope\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/cmdb/scope/role/{role_id}\x12\x9b\x01\n" +
 	"\n" +
-	"GetMyScope\x12\x1a.cmdb.v1.GetMyScopeRequest\x1a\x1b.cmdb.v1.GetMyScopeResponse\"9\xc2\xf3\x18\x18查询我的数据范围\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cmdb/scope/meB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
+	"GetMyScope\x12\x1a.cmdb.v1.GetMyScopeRequest\x1a\x1b.cmdb.v1.GetMyScopeResponse\"T\xc2\xf3\x18\x18查询我的数据范围\xca\xf3\x18\x17cmdb.scope.get_my_scope\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cmdb/scope/meB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
 
 var (
 	file_cmdb_v1_model_proto_rawDescOnce sync.Once

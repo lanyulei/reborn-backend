@@ -16,16 +16,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1"
 service IncidentService {
   // ListIncidents 分页查询故障。
   rpc ListIncidents(ListIncidentsRequest) returns (ListIncidentsResponse) {
+    option (system.v1.perm) = "incident.main.list_incidents";
     option (google.api.http) = {get: "/api/v1/incident"};
     option (system.v1.title) = "查询故障";
   }
   // GetIncident 故障详情（基本信息 + 角色 + 关联告警摘要 + 复盘状态）。
   rpc GetIncident(GetIncidentRequest) returns (GetIncidentResponse) {
+    option (system.v1.perm) = "incident.main.get_incident";
     option (google.api.http) = {get: "/api/v1/incident/{id}"};
     option (system.v1.title) = "查询故障详情";
   }
   // CreateIncident 手动开故障（可同时关联告警）。
   rpc CreateIncident(CreateIncidentRequest) returns (CreateIncidentResponse) {
+    option (system.v1.perm) = "incident.main.create_incident";
     option (google.api.http) = {
       post: "/api/v1/incident"
       body: "*"
@@ -34,6 +37,7 @@ service IncidentService {
   }
   // UpdateIncident 编辑标题 / 摘要 / 业务 / 受影响资源 / 通知群 / 发生时间 / 演练标记。
   rpc UpdateIncident(UpdateIncidentRequest) returns (UpdateIncidentResponse) {
+    option (system.v1.perm) = "incident.main.update_incident";
     option (google.api.http) = {
       put: "/api/v1/incident/{id}"
       body: "*"
@@ -42,6 +46,7 @@ service IncidentService {
   }
   // ChangeSeverity 调整等级（重新评估通知与复盘要求）。
   rpc ChangeSeverity(ChangeSeverityRequest) returns (IncidentResponse) {
+    option (system.v1.perm) = "incident.main.change_severity";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}:severity"
       body: "*"
@@ -50,6 +55,7 @@ service IncidentService {
   }
   // TransitionIncident 状态流转：respond（响应）/ mitigate（缓解）/ resolve（恢复）/ close（关闭）/ reopen（重开）。
   rpc TransitionIncident(TransitionIncidentRequest) returns (IncidentResponse) {
+    option (system.v1.perm) = "incident.main.transition_incident";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}:transition"
       body: "*"
@@ -58,6 +64,7 @@ service IncidentService {
   }
   // MergeIncident 把本故障合并到另一个故障（告警迁移、角色并入、本故障置已合并）。
   rpc MergeIncident(MergeIncidentRequest) returns (IncidentResponse) {
+    option (system.v1.perm) = "incident.main.merge_incident";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}:merge"
       body: "*"
@@ -66,6 +73,7 @@ service IncidentService {
   }
   // AssignCommander 指派 / 转交指挥。
   rpc AssignCommander(AssignCommanderRequest) returns (IncidentResponse) {
+    option (system.v1.perm) = "incident.main.assign_commander";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}:commander"
       body: "*"
@@ -74,6 +82,7 @@ service IncidentService {
   }
   // UpdateMembers 添加 / 移除处理人与关注人（自己加入关注只需读权限）。
   rpc UpdateMembers(UpdateMembersRequest) returns (IncidentResponse) {
+    option (system.v1.perm) = "incident.main.update_members";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}:members"
       body: "*"
@@ -82,6 +91,7 @@ service IncidentService {
   }
   // AddComment 备注（可带附件）。
   rpc AddComment(AddCommentRequest) returns (TimelineItemResponse) {
+    option (system.v1.perm) = "incident.main.add_comment";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/comment"
       body: "*"
@@ -90,6 +100,7 @@ service IncidentService {
   }
   // PinEvent 钉住 / 取消钉住一条时间线记录。
   rpc PinEvent(PinEventRequest) returns (TimelineItemResponse) {
+    option (system.v1.perm) = "incident.main.pin_event";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/event/{event_id}:pin"
       body: "*"
@@ -98,11 +109,13 @@ service IncidentService {
   }
   // ListTimeline 时间线（按时间升序分页，可按类型过滤）。
   rpc ListTimeline(ListTimelineRequest) returns (ListTimelineResponse) {
+    option (system.v1.perm) = "incident.main.list_timeline";
     option (google.api.http) = {get: "/api/v1/incident/{id}/timeline"};
     option (system.v1.title) = "查询故障时间线";
   }
   // AttachAlerts 关联告警（告警已属于别的活跃故障返回 409；可指定 move=true 迁移过来）。
   rpc AttachAlerts(AttachAlertsRequest) returns (AttachAlertsResponse) {
+    option (system.v1.perm) = "incident.main.attach_alerts";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/alert"
       body: "*"
@@ -111,31 +124,38 @@ service IncidentService {
   }
   // DetachAlert 移出告警。
   rpc DetachAlert(DetachAlertRequest) returns (IncidentResponse) {
+    option (system.v1.perm) = "incident.main.detach_alert";
     option (google.api.http) = {delete: "/api/v1/incident/{id}/alert/{alert_id}"};
     option (system.v1.title) = "从故障移出告警";
   }
   // ListIncidentAlerts 关联告警（带当前状态）。
   rpc ListIncidentAlerts(ListIncidentAlertsRequest) returns (ListIncidentAlertsResponse) {
+    option (system.v1.perm) = "incident.main.list_incident_alerts";
     option (google.api.http) = {get: "/api/v1/incident/{id}/alert"};
     option (system.v1.title) = "查询故障关联告警";
   }
   // ListIncidentsByAlert 一条告警所属的故障（活跃的在前）；告警详情页用。免接口授权：持有告警详情权限即可。
   rpc ListIncidentsByAlert(ListIncidentsByAlertRequest) returns (ListIncidentsByAlertResponse) {
+    option (system.v1.perm) = "incident.main.list_incidents_by_alert";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {get: "/api/v1/incident-by-alert/{alert_id}"};
     option (system.v1.title) = "查询告警所属故障";
   }
   // GetImpact 影响面：受影响资源及其下游。
   rpc GetImpact(GetImpactRequest) returns (GetImpactResponse) {
+    option (system.v1.perm) = "incident.main.get_impact";
     option (google.api.http) = {get: "/api/v1/incident/{id}/impact"};
     option (system.v1.title) = "查询故障影响面";
   }
   // ListChanges 变更关联：发生前回看窗口内与受影响资源相关的各域变更（已标注关系的优先）。
   rpc ListChanges(ListChangesRequest) returns (ListChangesResponse) {
+    option (system.v1.perm) = "incident.main.list_changes";
     option (google.api.http) = {get: "/api/v1/incident/{id}/change"};
     option (system.v1.title) = "查询故障关联变更";
   }
   // MarkChange 标注一条变更与故障的关系（疑似原因 / 已确认原因 / 无关）。
   rpc MarkChange(MarkChangeRequest) returns (MarkChangeResponse) {
+    option (system.v1.perm) = "incident.main.mark_change";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/change"
       body: "*"
@@ -144,6 +164,7 @@ service IncidentService {
   }
   // CreateIncidentTicket 从故障创建工单（变更单）。
   rpc CreateIncidentTicket(CreateIncidentTicketRequest) returns (CreateIncidentTicketResponse) {
+    option (system.v1.perm) = "incident.main.create_incident_ticket";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/ticket"
       body: "*"
@@ -153,16 +174,19 @@ service IncidentService {
   // GetIncidentContext 一次返回故障的全部上下文（故障、告警、资源与影响面、变更、时间线、公告、推荐预案、相似故障）：
   // 页面首屏、AI 摘要、页内助手共用；摘要级字段，下钻走各域接口。
   rpc GetIncidentContext(GetIncidentContextRequest) returns (GetIncidentContextResponse) {
+    option (system.v1.perm) = "incident.main.get_incident_context";
     option (google.api.http) = {get: "/api/v1/incident/{id}/context"};
     option (system.v1.title) = "查询故障上下文";
   }
   // SearchIncidents 全文检索历史故障（相似故障推荐）。
   rpc SearchIncidents(SearchIncidentsRequest) returns (SearchIncidentsResponse) {
+    option (system.v1.perm) = "incident.main.search_incidents";
     option (google.api.http) = {get: "/api/v1/incident:search"};
     option (system.v1.title) = "检索故障";
   }
   // RegenerateSummary 重新生成 AI 摘要（排队执行）。
   rpc RegenerateSummary(RegenerateSummaryRequest) returns (IncidentResponse) {
+    option (system.v1.perm) = "incident.main.regenerate_summary";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}:summary"
       body: "*"
@@ -171,11 +195,13 @@ service IncidentService {
   }
   // ListCandidates 候选故障（触发规则命中但未达开启门槛）。
   rpc ListCandidates(ListCandidatesRequest) returns (ListCandidatesResponse) {
+    option (system.v1.perm) = "incident.main.list_candidates";
     option (google.api.http) = {get: "/api/v1/incident-candidate"};
     option (system.v1.title) = "查询候选故障";
   }
   // PromoteCandidate 把候选故障转正为故障。
   rpc PromoteCandidate(PromoteCandidateRequest) returns (IncidentResponse) {
+    option (system.v1.perm) = "incident.main.promote_candidate";
     option (google.api.http) = {
       post: "/api/v1/incident-candidate/{id}:promote"
       body: "*"
@@ -184,6 +210,7 @@ service IncidentService {
   }
   // DismissCandidate 忽略候选故障。
   rpc DismissCandidate(DismissCandidateRequest) returns (DismissCandidateResponse) {
+    option (system.v1.perm) = "incident.main.dismiss_candidate";
     option (google.api.http) = {
       post: "/api/v1/incident-candidate/{id}:dismiss"
       body: "*"
@@ -192,6 +219,7 @@ service IncidentService {
   }
   // ListIncidentOptions 候选项：值班表 / 通知群 / 用户等表单下拉用（最小披露）。
   rpc ListIncidentOptions(ListIncidentOptionsRequest) returns (ListIncidentOptionsResponse) {
+    option (system.v1.perm) = "incident.main.list_incident_options";
     option (google.api.http) = {get: "/api/v1/incident-option"};
     option (system.v1.title) = "查询故障表单候选项";
   }

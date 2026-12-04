@@ -6456,34 +6456,34 @@ const file_monitor_v1_rule_proto_rawDesc = "" +
 	"\tci_models\x18\x03 \x03(\v2 .monitor.v1.MonitorCIModelOptionR\bciModels\x12\x17\n" +
 	"\aci_envs\x18\x04 \x03(\tR\x06ciEnvs\x12$\n" +
 	"\x0eci_match_attrs\x18\x05 \x03(\tR\fciMatchAttrs\x12!\n" +
-	"\fai_available\x18\x06 \x01(\bR\vaiAvailable2\xe9\x19\n" +
-	"\x12MonitorRuleService\x12|\n" +
-	"\tListRules\x12\x1c.monitor.v1.ListRulesRequest\x1a\x1d.monitor.v1.ListRulesResponse\"2\xc2\xf3\x18\x12查询告警规则\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/monitor/rule\x12\x81\x01\n" +
-	"\aGetRule\x12\x1a.monitor.v1.GetRuleRequest\x1a\x1b.monitor.v1.GetRuleResponse\"=\xc2\xf3\x18\x18查询告警规则详情\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/monitor/rule/{id}\x12\x82\x01\n" +
+	"\fai_available\x18\x06 \x01(\bR\vaiAvailable2\x95\x1f\n" +
+	"\x12MonitorRuleService\x12\x97\x01\n" +
+	"\tListRules\x12\x1c.monitor.v1.ListRulesRequest\x1a\x1d.monitor.v1.ListRulesResponse\"M\xc2\xf3\x18\x12查询告警规则\xca\xf3\x18\x17monitor.rule.list_rules\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/monitor/rule\x12\x9a\x01\n" +
+	"\aGetRule\x12\x1a.monitor.v1.GetRuleRequest\x1a\x1b.monitor.v1.GetRuleResponse\"V\xc2\xf3\x18\x18查询告警规则详情\xca\xf3\x18\x15monitor.rule.get_rule\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/monitor/rule/{id}\x12\x9e\x01\n" +
 	"\n" +
-	"CreateRule\x12\x1d.monitor.v1.CreateRuleRequest\x1a\x1e.monitor.v1.CreateRuleResponse\"5\xc2\xf3\x18\x12新建告警规则\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/monitor/rule\x12\x87\x01\n" +
+	"CreateRule\x12\x1d.monitor.v1.CreateRuleRequest\x1a\x1e.monitor.v1.CreateRuleResponse\"Q\xc2\xf3\x18\x12新建告警规则\xca\xf3\x18\x18monitor.rule.create_rule\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/monitor/rule\x12\xa3\x01\n" +
 	"\n" +
-	"UpdateRule\x12\x1d.monitor.v1.UpdateRuleRequest\x1a\x1e.monitor.v1.UpdateRuleResponse\":\xc2\xf3\x18\x12编辑告警规则\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/monitor/rule/{id}\x12\x84\x01\n" +
+	"UpdateRule\x12\x1d.monitor.v1.UpdateRuleRequest\x1a\x1e.monitor.v1.UpdateRuleResponse\"V\xc2\xf3\x18\x12编辑告警规则\xca\xf3\x18\x18monitor.rule.update_rule\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/v1/monitor/rule/{id}\x12\xa0\x01\n" +
 	"\n" +
-	"DeleteRule\x12\x1d.monitor.v1.DeleteRuleRequest\x1a\x1e.monitor.v1.DeleteRuleResponse\"7\xc2\xf3\x18\x12删除告警规则\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/monitor/rule/{id}\x12\x8e\x01\n" +
+	"DeleteRule\x12\x1d.monitor.v1.DeleteRuleRequest\x1a\x1e.monitor.v1.DeleteRuleResponse\"S\xc2\xf3\x18\x12删除告警规则\xca\xf3\x18\x18monitor.rule.delete_rule\x82\xd3\xe4\x93\x02\x1b*\x19/api/v1/monitor/rule/{id}\x12\xaa\x01\n" +
 	"\n" +
-	"ToggleRule\x12\x1d.monitor.v1.ToggleRuleRequest\x1a\x1e.monitor.v1.ToggleRuleResponse\"A\xc2\xf3\x18\x12启停告警规则\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/monitor/rule/{id}:toggle\x12\x8a\x01\n" +
-	"\tCloneRule\x12\x1c.monitor.v1.CloneRuleRequest\x1a\x1d.monitor.v1.CloneRuleResponse\"@\xc2\xf3\x18\x12克隆告警规则\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/monitor/rule/{id}:clone\x12\x8e\x01\n" +
+	"ToggleRule\x12\x1d.monitor.v1.ToggleRuleRequest\x1a\x1e.monitor.v1.ToggleRuleResponse\"]\xc2\xf3\x18\x12启停告警规则\xca\xf3\x18\x18monitor.rule.toggle_rule\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/monitor/rule/{id}:toggle\x12\xa5\x01\n" +
+	"\tCloneRule\x12\x1c.monitor.v1.CloneRuleRequest\x1a\x1d.monitor.v1.CloneRuleResponse\"[\xc2\xf3\x18\x12克隆告警规则\xca\xf3\x18\x17monitor.rule.clone_rule\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/monitor/rule/{id}:clone\x12\xaa\x01\n" +
 	"\n" +
-	"BatchRules\x12\x1d.monitor.v1.BatchRulesRequest\x1a\x1e.monitor.v1.BatchRulesResponse\"A\xc2\xf3\x18\x18批量操作告警规则\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/rule:batch\x12\xa4\x01\n" +
-	"\x10ListRuleVersions\x12#.monitor.v1.ListRuleVersionsRequest\x1a$.monitor.v1.ListRuleVersionsResponse\"E\xc2\xf3\x18\x18查询规则变更历史\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/rule/{id}/version\x12\xa8\x01\n" +
-	"\x0eGetRuleVersion\x12!.monitor.v1.GetRuleVersionRequest\x1a\".monitor.v1.GetRuleVersionResponse\"O\xc2\xf3\x18\x18查询规则历史版本\x82\xd3\xe4\x93\x02-\x12+/api/v1/monitor/rule/{id}/version/{version}\x12\x96\x01\n" +
-	"\fRollbackRule\x12\x1f.monitor.v1.RollbackRuleRequest\x1a .monitor.v1.RollbackRuleResponse\"C\xc2\xf3\x18\x12回滚告警规则\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/monitor/rule/{id}:rollback\x12\xa3\x01\n" +
-	"\x11ValidateRuleExprs\x12$.monitor.v1.ValidateRuleExprsRequest\x1a%.monitor.v1.ValidateRuleExprsResponse\"A\xc2\xf3\x18\x15校验规则表达式\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/monitor/rule:validate\x12\xaf\x01\n" +
-	"\x12PreviewImportRules\x12%.monitor.v1.PreviewImportRulesRequest\x1a&.monitor.v1.PreviewImportRulesResponse\"J\xc2\xf3\x18\x18预览导入告警规则\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/monitor/rule:import-preview\x12\x8c\x01\n" +
-	"\vImportRules\x12\x1e.monitor.v1.ImportRulesRequest\x1a\x1f.monitor.v1.ImportRulesResponse\"<\xc2\xf3\x18\x12导入告警规则\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/monitor/rule:import\x12\x8c\x01\n" +
-	"\vExportRules\x12\x1e.monitor.v1.ExportRulesRequest\x1a\x1f.monitor.v1.ExportRulesResponse\"<\xc2\xf3\x18\x12导出告警规则\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/monitor/rule:export\x12\xb1\x01\n" +
-	"\x13ListRuleEvalRecords\x12&.monitor.v1.ListRuleEvalRecordsRequest\x1a'.monitor.v1.ListRuleEvalRecordsResponse\"I\xc2\xf3\x18\x18查询规则判定记录\x82\xd3\xe4\x93\x02'\x12%/api/v1/monitor/rule/{id}/eval-record\x12\xbb\x01\n" +
-	"\x18ListMonitorTargetOptions\x12+.monitor.v1.ListMonitorTargetOptionsRequest\x1a,.monitor.v1.ListMonitorTargetOptionsResponse\"D\xc2\xf3\x18\x1b查询通知对象候选项\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/monitor/target-option\x12\xaf\x01\n" +
-	"\x15ListRuleTemplatePacks\x12(.monitor.v1.ListRuleTemplatePacksRequest\x1a).monitor.v1.ListRuleTemplatePacksResponse\"A\xc2\xf3\x18\x18查询内置规则模板\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/monitor/rule-template\x12\xb6\x01\n" +
-	"\x13GetRuleTemplatePack\x12&.monitor.v1.GetRuleTemplatePackRequest\x1a'.monitor.v1.GetRuleTemplatePackResponse\"N\xc2\xf3\x18\x1e查询内置规则模板详情\x82\xd3\xe4\x93\x02&\x12$/api/v1/monitor/rule-template/{code}\x12\x97\x01\n" +
-	"\fSimulateRule\x12\x1f.monitor.v1.SimulateRuleRequest\x1a .monitor.v1.SimulateRuleResponse\"D\xc2\xf3\x18\x18模拟触发告警规则\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/monitor/rule:simulate\x12\xb3\x01\n" +
-	"\x16ListMonitorRuleOptions\x12).monitor.v1.ListMonitorRuleOptionsRequest\x1a*.monitor.v1.ListMonitorRuleOptionsResponse\"B\xc2\xf3\x18\x1b查询规则配置候选项\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/rule-optionB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"BatchRules\x12\x1d.monitor.v1.BatchRulesRequest\x1a\x1e.monitor.v1.BatchRulesResponse\"]\xc2\xf3\x18\x18批量操作告警规则\xca\xf3\x18\x18monitor.rule.batch_rules\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/rule:batch\x12\xc7\x01\n" +
+	"\x10ListRuleVersions\x12#.monitor.v1.ListRuleVersionsRequest\x1a$.monitor.v1.ListRuleVersionsResponse\"h\xc2\xf3\x18\x18查询规则变更历史\xca\xf3\x18\x1fmonitor.rule.list_rule_versions\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/rule/{id}/version\x12\xc9\x01\n" +
+	"\x0eGetRuleVersion\x12!.monitor.v1.GetRuleVersionRequest\x1a\".monitor.v1.GetRuleVersionResponse\"p\xc2\xf3\x18\x18查询规则历史版本\xca\xf3\x18\x1dmonitor.rule.get_rule_version\x82\xd3\xe4\x93\x02-\x12+/api/v1/monitor/rule/{id}/version/{version}\x12\xb4\x01\n" +
+	"\fRollbackRule\x12\x1f.monitor.v1.RollbackRuleRequest\x1a .monitor.v1.RollbackRuleResponse\"a\xc2\xf3\x18\x12回滚告警规则\xca\xf3\x18\x1amonitor.rule.rollback_rule\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/monitor/rule/{id}:rollback\x12\xc7\x01\n" +
+	"\x11ValidateRuleExprs\x12$.monitor.v1.ValidateRuleExprsRequest\x1a%.monitor.v1.ValidateRuleExprsResponse\"e\xc2\xf3\x18\x15校验规则表达式\xca\xf3\x18 monitor.rule.validate_rule_exprs\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/monitor/rule:validate\x12\xd4\x01\n" +
+	"\x12PreviewImportRules\x12%.monitor.v1.PreviewImportRulesRequest\x1a&.monitor.v1.PreviewImportRulesResponse\"o\xc2\xf3\x18\x18预览导入告警规则\xca\xf3\x18!monitor.rule.preview_import_rules\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/monitor/rule:import-preview\x12\xa9\x01\n" +
+	"\vImportRules\x12\x1e.monitor.v1.ImportRulesRequest\x1a\x1f.monitor.v1.ImportRulesResponse\"Y\xc2\xf3\x18\x12导入告警规则\xca\xf3\x18\x19monitor.rule.import_rules\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/monitor/rule:import\x12\xa9\x01\n" +
+	"\vExportRules\x12\x1e.monitor.v1.ExportRulesRequest\x1a\x1f.monitor.v1.ExportRulesResponse\"Y\xc2\xf3\x18\x12导出告警规则\xca\xf3\x18\x19monitor.rule.export_rules\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/monitor/rule:export\x12\xd8\x01\n" +
+	"\x13ListRuleEvalRecords\x12&.monitor.v1.ListRuleEvalRecordsRequest\x1a'.monitor.v1.ListRuleEvalRecordsResponse\"p\xc2\xf3\x18\x18查询规则判定记录\xca\xf3\x18#monitor.rule.list_rule_eval_records\x82\xd3\xe4\x93\x02'\x12%/api/v1/monitor/rule/{id}/eval-record\x12\xe7\x01\n" +
+	"\x18ListMonitorTargetOptions\x12+.monitor.v1.ListMonitorTargetOptionsRequest\x1a,.monitor.v1.ListMonitorTargetOptionsResponse\"p\xc2\xf3\x18\x1b查询通知对象候选项\xca\xf3\x18(monitor.rule.list_monitor_target_options\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/monitor/target-option\x12\xd8\x01\n" +
+	"\x15ListRuleTemplatePacks\x12(.monitor.v1.ListRuleTemplatePacksRequest\x1a).monitor.v1.ListRuleTemplatePacksResponse\"j\xc2\xf3\x18\x18查询内置规则模板\xca\xf3\x18%monitor.rule.list_rule_template_packs\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/monitor/rule-template\x12\xdd\x01\n" +
+	"\x13GetRuleTemplatePack\x12&.monitor.v1.GetRuleTemplatePackRequest\x1a'.monitor.v1.GetRuleTemplatePackResponse\"u\xc2\xf3\x18\x1e查询内置规则模板详情\xca\xf3\x18#monitor.rule.get_rule_template_pack\x82\xd3\xe4\x93\x02&\x12$/api/v1/monitor/rule-template/{code}\x12\xb5\x01\n" +
+	"\fSimulateRule\x12\x1f.monitor.v1.SimulateRuleRequest\x1a .monitor.v1.SimulateRuleResponse\"b\xc2\xf3\x18\x18模拟触发告警规则\xca\xf3\x18\x1amonitor.rule.simulate_rule\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/monitor/rule:simulate\x12\xdd\x01\n" +
+	"\x16ListMonitorRuleOptions\x12).monitor.v1.ListMonitorRuleOptionsRequest\x1a*.monitor.v1.ListMonitorRuleOptionsResponse\"l\xc2\xf3\x18\x1b查询规则配置候选项\xca\xf3\x18&monitor.rule.list_monitor_rule_options\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/rule-optionB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_rule_proto_rawDescOnce sync.Once

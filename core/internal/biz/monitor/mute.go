@@ -42,11 +42,9 @@ func (c criteria) match(a *Alert) bool {
 // 屏蔽规则仅超级管理员可维护（有任一分组范围的用户可见）。
 type MuteUsecase struct {
 	scopes *ScopeUsecase
-	reader MuteReader
-	writer MuteWriter
-	alerts AlertReader
-	stats  AlertStats
-	rules  RuleReader
+	mutes  MuteRepo
+	alerts AlertRepo
+	rules  RuleRepo
 	names  names
 	now    func() time.Time
 }
@@ -54,13 +52,10 @@ type MuteUsecase struct {
 // MuteDeps 屏蔽规则用例的依赖。
 type MuteDeps struct {
 	Scopes      *ScopeUsecase
-	Reader      MuteReader
-	Writer      MuteWriter
-	Alerts      AlertReader
-	Stats       AlertStats
-	Rules       RuleReader
-	RuleLookup  RuleLookup
-	Datasources DatasourceLookup
+	Mutes       MuteRepo
+	Alerts      AlertRepo
+	Rules       RuleRepo
+	Datasources DatasourceRepo
 	Dir         Directory
 	Schedules   Schedules
 }
@@ -68,8 +63,8 @@ type MuteDeps struct {
 // NewMuteUsecase new a MuteUsecase.
 func NewMuteUsecase(d MuteDeps) *MuteUsecase {
 	return &MuteUsecase{
-		scopes: d.Scopes, reader: d.Reader, writer: d.Writer, alerts: d.Alerts, stats: d.Stats, rules: d.Rules,
-		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.RuleLookup}, now: time.Now,
+		scopes: d.Scopes, mutes: d.Mutes, alerts: d.Alerts, rules: d.Rules,
+		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.Rules}, now: time.Now,
 	}
 }
 
@@ -140,7 +135,7 @@ func (uc *MuteUsecase) List(ctx context.Context, userID string, q MuteListQuery,
 	switch q.State {
 	case MuteStatePending, MuteStateActive:
 		filter.Live = true
-		all, _, err := uc.reader.List(ctx, filter, 1, maxMuteScan)
+		all, _, err := uc.mutes.List(ctx, filter, 1, maxMuteScan)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -150,7 +145,7 @@ func (uc *MuteUsecase) List(ctx context.Context, userID string, q MuteListQuery,
 		mutes = all[start:min(start+pageSize, total)]
 	default:
 		filter.State = q.State
-		if mutes, total, err = uc.reader.List(ctx, filter, page, pageSize); err != nil {
+		if mutes, total, err = uc.mutes.List(ctx, filter, page, pageSize); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -164,7 +159,7 @@ func (uc *MuteUsecase) Get(ctx context.Context, userID, id string) (*MuteView, e
 	if err != nil {
 		return nil, err
 	}
-	m, err := uc.reader.Get(ctx, id)
+	m, err := uc.mutes.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +192,7 @@ func (uc *MuteUsecase) views(ctx context.Context, scope Scope, mutes []*Mute) ([
 	counts := map[string]int32{}
 	if len(ids) > 0 {
 		var err error
-		if counts, err = uc.stats.MutedCounts(ctx, ids); err != nil {
+		if counts, err = uc.alerts.MutedCounts(ctx, ids); err != nil {
 			return nil, err
 		}
 	}
@@ -328,7 +323,7 @@ func (uc *MuteUsecase) Create(ctx context.Context, userID string, spec MuteSpec)
 		return nil, err
 	}
 	m := &Mute{ID: id, Spec: spec}
-	if err := uc.writer.Create(ctx, m, userID); err != nil {
+	if err := uc.mutes.Create(ctx, m, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
@@ -340,7 +335,7 @@ func (uc *MuteUsecase) Update(ctx context.Context, userID, id string, spec MuteS
 	if err != nil {
 		return nil, err
 	}
-	cur, err := uc.reader.Get(ctx, id)
+	cur, err := uc.mutes.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +346,7 @@ func (uc *MuteUsecase) Update(ctx context.Context, userID, id string, spec MuteS
 		return nil, err
 	}
 	// 乐观锁同时守住范围判定：判定所依据的作用分组若被并发修改，version 必然不同。
-	if err := uc.writer.Update(ctx, &Mute{ID: id, Spec: spec}, version, userID); err != nil {
+	if err := uc.mutes.Update(ctx, &Mute{ID: id, Spec: spec}, version, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
@@ -363,18 +358,18 @@ func (uc *MuteUsecase) Delete(ctx context.Context, userID, id string) error {
 	if err != nil {
 		return err
 	}
-	cur, err := uc.reader.Get(ctx, id)
+	cur, err := uc.mutes.Get(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !muteManageable(scope, cur.Spec.GroupID) {
 		return ErrForbidden
 	}
-	return uc.writer.Delete(ctx, id, cur.Version, userID)
+	return uc.mutes.Delete(ctx, id, cur.Version, userID)
 }
 
 func (uc *MuteUsecase) reload(ctx context.Context, scope Scope, id string) (*MuteView, error) {
-	m, err := uc.reader.Get(ctx, id)
+	m, err := uc.mutes.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -399,11 +394,11 @@ func (uc *MuteUsecase) Preview(ctx context.Context, userID string, spec MuteSpec
 		Groups: scope.Filter(spec.GroupID), Statuses: []int32{mc.AlertFiring},
 		RuleIDs: spec.RuleIDs, DatasourceIDs: spec.DatasourceIDs, Severities: spec.Severities,
 	}
-	return previewAlerts(ctx, scope, uc.alerts, uc.names.rules, uc.reader, uc.now(), filter, c)
+	return previewAlerts(ctx, scope, uc.alerts, uc.names.rules, uc.mutes, uc.now(), filter, c)
 }
 
 // previewAlerts 屏蔽 / 订阅预览共用：按筛选条件扫描（至多 previewScanLimit 条）并在内存里做标签匹配。
-func previewAlerts(ctx context.Context, scope Scope, alerts AlertReader, rules RuleLookup, mutes MuteReader, now time.Time, filter AlertFilter, c criteria) ([]*AlertView, int, error) {
+func previewAlerts(ctx context.Context, scope Scope, alerts AlertRepo, rules RuleRepo, mutes MuteRepo, now time.Time, filter AlertFilter, c criteria) ([]*AlertView, int, error) {
 	if filter.Groups.Empty() {
 		return []*AlertView{}, 0, nil
 	}

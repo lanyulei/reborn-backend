@@ -113,13 +113,13 @@ func TestWorkerPurgeDeletedScheduleShifts(t *testing.T) {
 	newTx := func(script ...int) *purgeTx { return &purgeTx{script: script} }
 
 	store := &purgeStore{tx: newTx()}
-	if n, err := NewWorkerUsecase(store, nil, nil, nil, nil).PurgeDeletedScheduleShifts(ctx, 0); err != nil || n != 0 || len(store.tx.retentions) != 0 || store.txs != 0 {
+	if n, err := NewWorkerUsecase(store, nil, nil, nil, nil, nil).PurgeDeletedScheduleShifts(ctx, 0); err != nil || n != 0 || len(store.tx.retentions) != 0 || store.txs != 0 {
 		t.Fatalf("retention 0: n = %d err = %v calls = %d txs = %d; want no statement at all", n, err, len(store.tx.retentions), store.txs)
 	}
 
 	tx := newTx(3)
 	store = &purgeStore{tx: tx}
-	if n, err := NewWorkerUsecase(store, nil, nil, nil, nil).PurgeDeletedScheduleShifts(ctx, NewConfig(nil).DeletedShiftRetention); err != nil || n != 3 || len(tx.retentions) != 1 {
+	if n, err := NewWorkerUsecase(store, nil, nil, nil, nil, nil).PurgeDeletedScheduleShifts(ctx, NewConfig(nil).DeletedShiftRetention); err != nil || n != 3 || len(tx.retentions) != 1 {
 		t.Fatalf("PurgeDeletedScheduleShifts() = %d, %v calls = %d; want 3 after one batch", n, err, len(tx.retentions))
 	}
 	if tx.retentions[0] != 30*24*time.Hour || tx.limits[0] != shiftPurgeBatch {
@@ -132,7 +132,7 @@ func TestWorkerPurgeDeletedScheduleShifts(t *testing.T) {
 		tx.script = append(tx.script, shiftPurgeBatch)
 	}
 	store = &purgeStore{tx: tx}
-	if n, err := NewWorkerUsecase(store, nil, nil, nil, nil).PurgeDeletedScheduleShifts(ctx, DefaultDeletedShiftRetention); err != nil || n != shiftPurgeBatch*shiftPurgeStatements ||
+	if n, err := NewWorkerUsecase(store, nil, nil, nil, nil, nil).PurgeDeletedScheduleShifts(ctx, DefaultDeletedShiftRetention); err != nil || n != shiftPurgeBatch*shiftPurgeStatements ||
 		len(tx.retentions) != shiftPurgeStatements || store.txs != shiftPurgeStatements {
 		t.Fatalf("backlog: n = %d err = %v calls = %d txs = %d; want %d statements, one transaction each", n, err, len(tx.retentions), store.txs, shiftPurgeStatements)
 	}
@@ -141,7 +141,7 @@ func TestWorkerPurgeDeletedScheduleShifts(t *testing.T) {
 	boom := errors.New("db down")
 	tx = &purgeTx{script: []int{shiftPurgeBatch}, err: boom}
 	store = &purgeStore{tx: tx}
-	if n, err := NewWorkerUsecase(store, nil, nil, nil, nil).PurgeDeletedScheduleShifts(ctx, DefaultDeletedShiftRetention); !errors.Is(err, boom) || n != shiftPurgeBatch {
+	if n, err := NewWorkerUsecase(store, nil, nil, nil, nil, nil).PurgeDeletedScheduleShifts(ctx, DefaultDeletedShiftRetention); !errors.Is(err, boom) || n != shiftPurgeBatch {
 		t.Fatalf("repo error: n = %d err = %v; want %d + boom", n, err, shiftPurgeBatch)
 	}
 }

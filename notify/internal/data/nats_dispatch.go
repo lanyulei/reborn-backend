@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 
@@ -105,8 +106,8 @@ func (r *natsDispatchRepo) Claim(ctx context.Context, limit int, lease time.Dura
 	// 「执行 + 读完结果」一起重做——死锁可能在已经返回一部分行之后才报出来。
 	out, err := retryConflict(ctx, func() ([]*biz.ClaimedDispatch, error) {
 		rows, err := r.data.Pool.Query(ctx,
-			`UPDATE notify_dispatch d SET status = 2, attempts = d.attempts + 1, next_retry_time = now() + $2, publish_state = 1
-			 WHERE d.id = ANY($1::uuid[]) AND d.create_time >= $3 AND d.status IN (1, 4) AND d.next_retry_time <= now()
+			`UPDATE notify_dispatch d SET status = `+sqlDispatchSending+`, attempts = d.attempts + 1, next_retry_time = now() + $2, publish_state = 1
+			 WHERE d.id = ANY($1::uuid[]) AND d.create_time >= $3 AND d.status IN (`+notifycontract.SQLDispatchClaimable+`) AND d.next_retry_time <= now()
 			 RETURNING `+claimedColumns, ids, lease, minCreate)
 		if err != nil {
 			return nil, claimExecError{err}
@@ -174,7 +175,7 @@ func (r *natsDispatchRepo) deferPaused(ctx context.Context, msgs map[string]jets
 	deferred := map[string]struct{}{}
 	rows, err := r.data.Pool.Query(ctx,
 		`UPDATE notify_dispatch SET publish_state = 0, relay_claim_until = NULL, next_retry_time = GREATEST(next_retry_time, now() + $3)
-		 WHERE id = ANY($1::uuid[]) AND create_time >= $2 AND status IN (1, 4) AND publish_state = 1
+		 WHERE id = ANY($1::uuid[]) AND create_time >= $2 AND status IN (`+notifycontract.SQLDispatchClaimable+`) AND publish_state = 1
 		 RETURNING id::text`, ids, minCreate, pausedDelay)
 	if err == nil {
 		for rows.Next() {

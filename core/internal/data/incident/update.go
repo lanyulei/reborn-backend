@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -111,11 +113,8 @@ func (r *shareRepo) List(ctx context.Context, incidentID string) ([]*biz.ShareLi
 // Get implements biz.ShareRepo.
 func (r *shareRepo) Get(ctx context.Context, id string) (*biz.ShareLink, error) {
 	l, err := scanShare(r.data.Pool.QueryRow(ctx, "SELECT "+shareColumns+" FROM incident_share s WHERE s.id = $1 AND s.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrShareNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident share: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrShareNotFound, "get incident share")
 	}
 	return l, nil
 }
@@ -123,11 +122,8 @@ func (r *shareRepo) Get(ctx context.Context, id string) (*biz.ShareLink, error) 
 // FindByHash implements biz.ShareRepo.
 func (r *shareRepo) FindByHash(ctx context.Context, hash []byte) (*biz.ShareLink, error) {
 	l, err := scanShare(r.data.Pool.QueryRow(ctx, "SELECT "+shareColumns+" FROM incident_share s WHERE s.token_hash = $1 AND s.delete_time IS NULL", hash).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrShareNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("find incident share: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrShareNotFound, "find incident share")
 	}
 	return l, nil
 }
@@ -187,7 +183,7 @@ func (r *postmortemRepo) Get(ctx context.Context, incidentID string) (*biz.Postm
 	if err != nil {
 		return nil, fmt.Errorf("get incident postmortem: %w", err)
 	}
-	if err := decodeJSON(doc, &pm.Doc, "postmortem doc"); err != nil {
+	if err := dbx.DecodeJSON(doc, &pm.Doc, "postmortem doc"); err != nil {
 		return nil, err
 	}
 	return pm, nil
@@ -235,7 +231,7 @@ func (r *postmortemRepo) ListVersions(ctx context.Context, incidentID string) ([
 		if err := rows.Scan(&v.ID, &v.Version, &doc, &v.Note, &v.CreateUser, &v.CreateTime); err != nil {
 			return nil, fmt.Errorf("scan incident postmortem version: %w", err)
 		}
-		if err := decodeJSON(doc, &v.Doc, "postmortem doc"); err != nil {
+		if err := dbx.DecodeJSON(doc, &v.Doc, "postmortem doc"); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

@@ -10,7 +10,7 @@ import (
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // fileOwners 表单数据里各附件字段引用的文件：文件 ID → 所在字段的字段码。同一个文件出现在

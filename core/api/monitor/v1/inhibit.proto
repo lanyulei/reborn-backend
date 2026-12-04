@@ -20,16 +20,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorInhibitService {
   // ListInhibits 分页查询抑制规则（只返回当前用户数据范围内的）。
   rpc ListInhibits(ListInhibitsRequest) returns (ListInhibitsResponse) {
+    option (system.v1.perm) = "monitor.inhibit.list_inhibits";
     option (google.api.http) = {get: "/api/v1/monitor/inhibit"};
     option (system.v1.title) = "查询抑制规则";
   }
   // GetInhibit 查询抑制规则详情。
   rpc GetInhibit(GetInhibitRequest) returns (GetInhibitResponse) {
+    option (system.v1.perm) = "monitor.inhibit.get_inhibit";
     option (google.api.http) = {get: "/api/v1/monitor/inhibit/{id}"};
     option (system.v1.title) = "查询抑制规则详情";
   }
   // CreateInhibit 新建抑制规则。
   rpc CreateInhibit(CreateInhibitRequest) returns (CreateInhibitResponse) {
+    option (system.v1.perm) = "monitor.inhibit.create_inhibit";
     option (google.api.http) = {
       post: "/api/v1/monitor/inhibit"
       body: "*"
@@ -38,6 +41,7 @@ service MonitorInhibitService {
   }
   // UpdateInhibit 编辑抑制规则（整体替换）。version 不一致返回 409 MONITOR_VERSION_CONFLICT。
   rpc UpdateInhibit(UpdateInhibitRequest) returns (UpdateInhibitResponse) {
+    option (system.v1.perm) = "monitor.inhibit.update_inhibit";
     option (google.api.http) = {
       put: "/api/v1/monitor/inhibit/{id}"
       body: "*"
@@ -46,11 +50,13 @@ service MonitorInhibitService {
   }
   // DeleteInhibit 删除抑制规则；正被它抑制的告警在下一轮评估时解除抑制。
   rpc DeleteInhibit(DeleteInhibitRequest) returns (DeleteInhibitResponse) {
+    option (system.v1.perm) = "monitor.inhibit.delete_inhibit";
     option (google.api.http) = {delete: "/api/v1/monitor/inhibit/{id}"};
     option (system.v1.title) = "删除抑制规则";
   }
   // PreviewInhibit 预览（不保存）：按给出的规则内容，列出当前活跃告警里哪些是源、哪些会被抑制。
   rpc PreviewInhibit(PreviewInhibitRequest) returns (PreviewInhibitResponse) {
+    option (system.v1.perm) = "monitor.inhibit.preview_inhibit";
     option (google.api.http) = {
       post: "/api/v1/monitor/inhibit:preview"
       body: "*"

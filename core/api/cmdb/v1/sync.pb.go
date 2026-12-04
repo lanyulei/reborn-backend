@@ -2088,20 +2088,20 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\x06header\x18\x03 \x01(\tR\x06header\"1\n" +
 	"\x15DisableWebhookRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x18\n" +
-	"\x16DisableWebhookResponse2\xd4\r\n" +
-	"\x0fCmdbSyncService\x12\x83\x01\n" +
-	"\vListSources\x12\x1b.cmdb.v1.ListSourcesRequest\x1a\x1c.cmdb.v1.ListSourcesResponse\"9\xc2\xf3\x18\x15查询采集源列表\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/cmdb/sync/source\x12\x82\x01\n" +
-	"\tGetSource\x12\x19.cmdb.v1.GetSourceRequest\x1a\x1a.cmdb.v1.GetSourceResponse\">\xc2\xf3\x18\x15查询采集源详情\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/cmdb/sync/source/{id}\x12\x83\x01\n" +
-	"\fCreateSource\x12\x1c.cmdb.v1.CreateSourceRequest\x1a\x1d.cmdb.v1.CreateSourceResponse\"6\xc2\xf3\x18\x0f创建采集源\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/cmdb/sync/source\x12\x88\x01\n" +
-	"\fUpdateSource\x12\x1c.cmdb.v1.UpdateSourceRequest\x1a\x1d.cmdb.v1.UpdateSourceResponse\";\xc2\xf3\x18\x0f更新采集源\x82\xd3\xe4\x93\x02\":\x01*\x1a\x1d/api/v1/cmdb/sync/source/{id}\x12\x85\x01\n" +
-	"\fDeleteSource\x12\x1c.cmdb.v1.DeleteSourceRequest\x1a\x1d.cmdb.v1.DeleteSourceResponse\"8\xc2\xf3\x18\x0f删除采集源\x82\xd3\xe4\x93\x02\x1f*\x1d/api/v1/cmdb/sync/source/{id}\x12\x8a\x01\n" +
-	"\vTriggerSync\x12\x1b.cmdb.v1.TriggerSyncRequest\x1a\x1c.cmdb.v1.TriggerSyncResponse\"@\xc2\xf3\x18\f触发同步\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/sync/source/{id}:trigger\x12\x86\x01\n" +
-	"\bListRuns\x12\x18.cmdb.v1.ListRunsRequest\x1a\x19.cmdb.v1.ListRunsResponse\"E\xc2\xf3\x18\x18查询同步运行记录\x82\xd3\xe4\x93\x02#\x12!/api/v1/cmdb/sync/source/{id}/run\x12\x94\x01\n" +
-	"\rListConflicts\x12\x1d.cmdb.v1.ListConflictsRequest\x1a\x1e.cmdb.v1.ListConflictsResponse\"D\xc2\xf3\x18\x12查询同步冲突\x82\xd3\xe4\x93\x02(\x12&/api/v1/cmdb/sync/source/{id}/conflict\x12\x9d\x01\n" +
-	"\rClaimConflict\x12\x1d.cmdb.v1.ClaimConflictRequest\x1a\x1e.cmdb.v1.ClaimConflictResponse\"M\xc2\xf3\x18\x12认领同步冲突\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/cmdb/sync/source/{id}/conflict:claim\x12\x96\x01\n" +
-	"\rRotateWebhook\x12\x1d.cmdb.v1.RotateWebhookRequest\x1a\x1e.cmdb.v1.RotateWebhookResponse\"F\xc2\xf3\x18\x12轮换回调令牌\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/sync/source/{id}/webhook\x12\x90\x01\n" +
-	"\x0eDisableWebhook\x12\x1e.cmdb.v1.DisableWebhookRequest\x1a\x1f.cmdb.v1.DisableWebhookResponse\"=\xc2\xf3\x18\f停用回调\x82\xd3\xe4\x93\x02'*%/api/v1/cmdb/sync/source/{id}/webhook\x12\xa3\x01\n" +
-	"\x11ListSyncProviders\x12!.cmdb.v1.ListSyncProvidersRequest\x1a\".cmdb.v1.ListSyncProvidersResponse\"G\xc2\xf3\x18!查询采集源可用的提供方\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/cmdb/sync/providerB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
+	"\x16DisableWebhookResponse2\xa6\x10\n" +
+	"\x0fCmdbSyncService\x12\x9d\x01\n" +
+	"\vListSources\x12\x1b.cmdb.v1.ListSourcesRequest\x1a\x1c.cmdb.v1.ListSourcesResponse\"S\xc2\xf3\x18\x15查询采集源列表\xca\xf3\x18\x16cmdb.sync.list_sources\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/cmdb/sync/source\x12\x9a\x01\n" +
+	"\tGetSource\x12\x19.cmdb.v1.GetSourceRequest\x1a\x1a.cmdb.v1.GetSourceResponse\"V\xc2\xf3\x18\x15查询采集源详情\xca\xf3\x18\x14cmdb.sync.get_source\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/cmdb/sync/source/{id}\x12\xa2\x01\n" +
+	"\fCreateSource\x12\x1c.cmdb.v1.CreateSourceRequest\x1a\x1d.cmdb.v1.CreateSourceResponse\"U\xc2\xf3\x18\x0f创建采集源\xca\xf3\x18\x17cmdb.sync.create_source\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/cmdb/sync/source\x12\xa7\x01\n" +
+	"\fUpdateSource\x12\x1c.cmdb.v1.UpdateSourceRequest\x1a\x1d.cmdb.v1.UpdateSourceResponse\"Z\xc2\xf3\x18\x0f更新采集源\xca\xf3\x18\x17cmdb.sync.update_source\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\":\x01*\x1a\x1d/api/v1/cmdb/sync/source/{id}\x12\xa0\x01\n" +
+	"\fDeleteSource\x12\x1c.cmdb.v1.DeleteSourceRequest\x1a\x1d.cmdb.v1.DeleteSourceResponse\"S\xc2\xf3\x18\x0f删除采集源\xca\xf3\x18\x17cmdb.sync.delete_source\x82\xd3\xe4\x93\x02\x1f*\x1d/api/v1/cmdb/sync/source/{id}\x12\xa4\x01\n" +
+	"\vTriggerSync\x12\x1b.cmdb.v1.TriggerSyncRequest\x1a\x1c.cmdb.v1.TriggerSyncResponse\"Z\xc2\xf3\x18\f触发同步\xca\xf3\x18\x16cmdb.sync.trigger_sync\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/sync/source/{id}:trigger\x12\x9d\x01\n" +
+	"\bListRuns\x12\x18.cmdb.v1.ListRunsRequest\x1a\x19.cmdb.v1.ListRunsResponse\"\\\xc2\xf3\x18\x18查询同步运行记录\xca\xf3\x18\x13cmdb.sync.list_runs\x82\xd3\xe4\x93\x02#\x12!/api/v1/cmdb/sync/source/{id}/run\x12\xb0\x01\n" +
+	"\rListConflicts\x12\x1d.cmdb.v1.ListConflictsRequest\x1a\x1e.cmdb.v1.ListConflictsResponse\"`\xc2\xf3\x18\x12查询同步冲突\xca\xf3\x18\x18cmdb.sync.list_conflicts\x82\xd3\xe4\x93\x02(\x12&/api/v1/cmdb/sync/source/{id}/conflict\x12\xb9\x01\n" +
+	"\rClaimConflict\x12\x1d.cmdb.v1.ClaimConflictRequest\x1a\x1e.cmdb.v1.ClaimConflictResponse\"i\xc2\xf3\x18\x12认领同步冲突\xca\xf3\x18\x18cmdb.sync.claim_conflict\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/cmdb/sync/source/{id}/conflict:claim\x12\xb6\x01\n" +
+	"\rRotateWebhook\x12\x1d.cmdb.v1.RotateWebhookRequest\x1a\x1e.cmdb.v1.RotateWebhookResponse\"f\xc2\xf3\x18\x12轮换回调令牌\xca\xf3\x18\x18cmdb.sync.rotate_webhook\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/sync/source/{id}/webhook\x12\xad\x01\n" +
+	"\x0eDisableWebhook\x12\x1e.cmdb.v1.DisableWebhookRequest\x1a\x1f.cmdb.v1.DisableWebhookResponse\"Z\xc2\xf3\x18\f停用回调\xca\xf3\x18\x19cmdb.sync.disable_webhook\x82\xd3\xe4\x93\x02'*%/api/v1/cmdb/sync/source/{id}/webhook\x12\xc4\x01\n" +
+	"\x11ListSyncProviders\x12!.cmdb.v1.ListSyncProvidersRequest\x1a\".cmdb.v1.ListSyncProvidersResponse\"h\xc2\xf3\x18!查询采集源可用的提供方\xca\xf3\x18\x1dcmdb.sync.list_sync_providers\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/cmdb/sync/providerB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
 
 var (
 	file_cmdb_v1_sync_proto_rawDescOnce sync.Once

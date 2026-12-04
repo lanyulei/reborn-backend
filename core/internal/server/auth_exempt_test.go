@@ -3,17 +3,24 @@ package server
 import (
 	"testing"
 
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/opcode"
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
 )
 
-// TestAuthExemptWithinAuthzExempt 守护两份豁免清单的一致性：免认证的方法必须
-// 同时免授权（authExempt ⊆ authzExemptOperations，前者在 server/auth.go、后者
-// 在 service/system/operations.go 独立维护）。漏同步时请求会通过 JWT 校验后
-// 被 RBAC 拒绝——本测试在提交前拦截该漂移。
+// TestAuthExemptWithinAuthzExempt 守护：免认证（anonymous）的方法必须同时免授权，且两个非 proto 入口都免认证。
+// 两份口径现在同源于 opcode（proto 方法选项），这里只锁住不变式，防止有人在 server 层另开白名单。
 func TestAuthExemptWithinAuthzExempt(t *testing.T) {
-	for op := range authExempt {
-		if !service.IsAuthzExempt(op) {
-			t.Errorf("operation %q 免认证但未免授权：请同步 internal/service/system/operations.go 的 authzExemptOperations", op)
+	for _, e := range opcode.All() {
+		if authExempt(e.Name) && !service.IsAuthzExempt(e.Name) {
+			t.Errorf("operation %q 免认证但未免授权", e.Name)
 		}
+	}
+	for _, op := range []string{service.OperationK8sExecConnect, service.OperationJobOpenFire, "/system.v1.AuthService/Login"} {
+		if !authExempt(op) {
+			t.Errorf("operation %q must be anonymous", op)
+		}
+	}
+	if authExempt("/system.v1.UserService/ListUsers") || authExempt("/system.v1.AuthService/Logout") {
+		t.Error("protected / self-service operations must require authentication")
 	}
 }

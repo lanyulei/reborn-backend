@@ -21,11 +21,12 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -379,10 +380,11 @@ func TestRuleWrite_RacesWithGroupDelete(t *testing.T) {
 func TestDatasourceRepo(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	box, err := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: "integration-test-master-key"}})
+	kb, err := secretbox.New("integration-test-master-key")
 	if err != nil {
 		t.Fatal(err)
 	}
+	box := NewSecretBox(kb)
 	before := e.cfgVersion(mc.CfgDatasource)
 	sealed, err := box.Seal("tok-plain-123")
 	if err != nil {
@@ -409,14 +411,15 @@ func TestDatasourceRepo(t *testing.T) {
 		t.Fatalf("open sealed secret: %v", err)
 	}
 	// 主密钥未配置：Seal / Open 返回领域错误。
-	off, _ := NewSecretBox(&conf.Notify{})
+	off := NewSecretBox(&secretbox.Box{})
 	if _, err := off.Seal("x"); !kerrors.Is(err, biz.ErrSecretUnavailable) {
 		t.Fatalf("Seal without master key: %v", err)
 	}
 	if _, err := off.Open(stored); !kerrors.Is(err, biz.ErrSecretUnavailable) {
 		t.Fatalf("Open without master key: %v", err)
 	}
-	wrong, _ := NewSecretBox(&conf.Notify{Master: &kitconf.Master{Key: "another-key"}})
+	wrongBox, _ := secretbox.New("another-key")
+	wrong := NewSecretBox(wrongBox)
 	if _, err := wrong.Open(stored); err == nil || strings.Contains(err.Error(), "tok-plain") {
 		t.Fatalf("Open with a wrong key must fail without leaking: %v", err)
 	}
@@ -1272,7 +1275,7 @@ type flakyWriter struct {
 	failures int
 }
 
-func (w *flakyWriter) NotifyEvent(ctx context.Context, tx txrun.Tx, ev biznotify.Event) (*biznotify.Event, error) {
+func (w *flakyWriter) NotifyEvent(ctx context.Context, tx txrun.Tx, ev biznotify.Notice) (*biznotify.Event, error) {
 	out, err := w.inner.NotifyEvent(ctx, tx, ev)
 	if err != nil {
 		return nil, err
@@ -1316,20 +1319,28 @@ func newDispatchEnv(t *testing.T) *dispatchEnv {
 // newUsecase 以给定仓储（可以来自另一个连接池 / 另一个数据库角色）与通知事件写入方装配派发用例。
 func (d *dispatchEnv) newUsecase(e *env, events biz.EventWriter) *biz.DispatchUsecase {
 	d.t.Helper()
-	uc, err := biz.NewDispatchUsecase(biz.DispatchDeps{
-		Txm:     basedata.NewTxManager(e.d),
-		Outbox:  e.outbox,
-		Writer:  e.outbox,
-		Alerts:  e.alerts,
-		Rules:   e.rules,
-		Subs:    e.subs,
-		Scopes:  biz.NewScopeUsecase(d.org, e.scopes, e.groups),
-		Dir:     d.org,
-		Leaders: d.org,
-		Duty:    d.org,
-		Events:  events,
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
+	return d.newUsecaseWith(e, events, nil)
+}
+
+// newUsecaseWith 同 newUsecase，ext 可在装配前改写依赖（接上第二、三期的可选协作者）。
+func (d *dispatchEnv) newUsecaseWith(e *env, events biz.EventWriter, ext func(d *biz.DispatchDeps)) *biz.DispatchUsecase {
+	d.t.Helper()
+	deps := biz.DispatchDeps{
+		Txm:    basedata.NewTxManager(e.d),
+		Outbox: e.outbox,
+		Alerts: e.alerts,
+		Rules:  e.rules,
+		Subs:   e.subs,
+		Scopes: biz.NewScopeUsecase(d.org, e.scopes, e.groups),
+		Dir:    d.org,
+		Duty:   d.org,
+		Events: events,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	if ext != nil {
+		ext(&deps)
+	}
+	uc, err := biz.NewDispatchUsecase(deps)
 	if err != nil {
 		d.t.Fatalf("NewDispatchUsecase() error = %v", err)
 	}

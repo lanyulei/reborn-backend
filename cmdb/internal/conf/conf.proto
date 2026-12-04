@@ -19,12 +19,17 @@ message Bootstrap {
   Notify notify = 4;
   // plugin 采集器插件运行时（cmdb 分组）；缺省不启用。
   kitconf.Plugin plugin = 5;
+  // outbound 出站地址策略（云厂商 endpoint、vCenter 地址）：缺省拒绝私网、回环与链路本地地址。
+  kitconf.Outbound outbound = 6;
 }
 
 // Server 是 HTTP 服务器配置。
 message Server {
   // http HTTP 配置。
   kitconf.HTTP http = 1;
+  // roles 启用的组件角色：scheduler / worker / webhook；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
+  // 全部服务统一用 server.roles。
+  repeated string roles = 2;
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入。
@@ -71,8 +76,7 @@ message Sync {
     // 每个采集源最近一次运行（last_run_id 指向的那条）始终保留：数据面靠它关联判定「任务已死」。
     google.protobuf.Duration run_retention = 4;
   }
-  // roles 启用的组件角色：scheduler / worker / webhook；环境变量 SERVER_ROLES（逗号分隔）优先；
-  // 两者皆空 = 全部角色。
+  // roles 已弃用（2026-12 起统一为 server.roles）：server.roles 为空时仍被读取，启动时打一条 WARN。
   repeated string roles = 1;
   // scheduler 调度器参数。
   Scheduler scheduler = 2;

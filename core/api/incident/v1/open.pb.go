@@ -430,12 +430,12 @@ const file_incident_v1_open_proto_rawDesc = "" +
 	"\topen_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bopenTime\x12=\n" +
 	"\fresolve_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\vresolveTime\x12\x18\n" +
 	"\acreated\x18\b \x01(\bR\acreated\x12\x10\n" +
-	"\x03url\x18\t \x01(\tR\x03url2\xb4\x05\n" +
-	"\x13IncidentOpenService\x12\xa0\x01\n" +
-	"\x12OpenCreateIncident\x12&.incident.v1.OpenCreateIncidentRequest\x1a!.incident.v1.OpenIncidentResponse\"?\xc2\xf3\x18\x1b开放接口：开启故障\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/open/incident\x12\x9c\x01\n" +
-	"\x0fOpenGetIncident\x12#.incident.v1.OpenGetIncidentRequest\x1a!.incident.v1.OpenIncidentResponse\"A\xc2\xf3\x18\x1b开放接口：查询故障\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/open/incident/{id}\x12\xa8\x01\n" +
-	"\x0eOpenAppendNote\x12\".incident.v1.OpenAppendNoteRequest\x1a!.incident.v1.OpenIncidentResponse\"O\xc2\xf3\x18!开放接口：追加故障备注\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/open/incident/{id}/note\x12\xaf\x01\n" +
-	"\x13OpenResolveIncident\x12'.incident.v1.OpenResolveIncidentRequest\x1a!.incident.v1.OpenIncidentResponse\"L\xc2\xf3\x18\x1b开放接口：恢复故障\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/open/incident/{id}:resolveB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
+	"\x03url\x18\t \x01(\tR\x03url2\xe6\x06\n" +
+	"\x13IncidentOpenService\x12\xce\x01\n" +
+	"\x12OpenCreateIncident\x12&.incident.v1.OpenCreateIncidentRequest\x1a!.incident.v1.OpenIncidentResponse\"m\xc2\xf3\x18\x1b开放接口：开启故障\xca\xf3\x18\"incident.open.open_create_incident\xd0\xf3\x18\x01\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/open/incident\x12\xc7\x01\n" +
+	"\x0fOpenGetIncident\x12#.incident.v1.OpenGetIncidentRequest\x1a!.incident.v1.OpenIncidentResponse\"l\xc2\xf3\x18\x1b开放接口：查询故障\xca\xf3\x18\x1fincident.open.open_get_incident\xd0\xf3\x18\x01\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/open/incident/{id}\x12\xd2\x01\n" +
+	"\x0eOpenAppendNote\x12\".incident.v1.OpenAppendNoteRequest\x1a!.incident.v1.OpenIncidentResponse\"y\xc2\xf3\x18!开放接口：追加故障备注\xca\xf3\x18\x1eincident.open.open_append_note\xd0\xf3\x18\x01\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/open/incident/{id}/note\x12\xde\x01\n" +
+	"\x13OpenResolveIncident\x12'.incident.v1.OpenResolveIncidentRequest\x1a!.incident.v1.OpenIncidentResponse\"{\xc2\xf3\x18\x1b开放接口：恢复故障\xca\xf3\x18#incident.open.open_resolve_incident\xd0\xf3\x18\x01\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/open/incident/{id}:resolveB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
 
 var (
 	file_incident_v1_open_proto_rawDescOnce sync.Once

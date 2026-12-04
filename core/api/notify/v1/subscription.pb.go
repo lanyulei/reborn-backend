@@ -640,11 +640,11 @@ const file_notify_v1_subscription_proto_rawDesc = "" +
 	"\a_biz_id\"f\n" +
 	"\x19ListSubscriptionsResponse\x123\n" +
 	"\x05items\x18\x01 \x03(\v2\x1d.notify.v1.NotifySubscriptionR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\xf1\x03\n" +
-	"\x19NotifySubscriptionService\x12\x99\x01\n" +
-	"\x12UpsertSubscription\x12$.notify.v1.UpsertSubscriptionRequest\x1a%.notify.v1.UpsertSubscriptionResponse\"6\xc2\xf3\x18\f保存订阅\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/notify/subscription\x12\x9b\x01\n" +
-	"\x12DeleteSubscription\x12$.notify.v1.DeleteSubscriptionRequest\x1a%.notify.v1.DeleteSubscriptionResponse\"8\xc2\xf3\x18\f删除订阅\x82\xd3\xe4\x93\x02\"* /api/v1/notify/subscription/{id}\x12\x99\x01\n" +
-	"\x11ListSubscriptions\x12#.notify.v1.ListSubscriptionsRequest\x1a$.notify.v1.ListSubscriptionsResponse\"9\xc2\xf3\x18\x12查询订阅列表\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/subscriptionB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"\x05total\x18\x02 \x01(\x03R\x05total2\xf1\x04\n" +
+	"\x19NotifySubscriptionService\x12\xc4\x01\n" +
+	"\x12UpsertSubscription\x12$.notify.v1.UpsertSubscriptionRequest\x1a%.notify.v1.UpsertSubscriptionResponse\"a\xc2\xf3\x18\f保存订阅\xca\xf3\x18'notify.subscription.upsert_subscription\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/notify/subscription\x12\xc6\x01\n" +
+	"\x12DeleteSubscription\x12$.notify.v1.DeleteSubscriptionRequest\x1a%.notify.v1.DeleteSubscriptionResponse\"c\xc2\xf3\x18\f删除订阅\xca\xf3\x18'notify.subscription.delete_subscription\x82\xd3\xe4\x93\x02\"* /api/v1/notify/subscription/{id}\x12\xc3\x01\n" +
+	"\x11ListSubscriptions\x12#.notify.v1.ListSubscriptionsRequest\x1a$.notify.v1.ListSubscriptionsResponse\"c\xc2\xf3\x18\x12查询订阅列表\xca\xf3\x18&notify.subscription.list_subscriptions\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/notify/subscriptionB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_subscription_proto_rawDescOnce sync.Once

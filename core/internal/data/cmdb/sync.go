@@ -9,7 +9,6 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
@@ -31,17 +30,11 @@ var (
 // SyncSecretBox 采集源凭据加密器：与通知渠道同一主密钥（notify.master.key）、同一
 // kit/secretbox 实现；core 只 Seal（只写不读），数据面只 Open。
 type SyncSecretBox struct {
-	box *secretbox.Box
+	box secretbox.Sealer
 }
 
-// NewSyncSecretBox 由启动配置构造。
-func NewSyncSecretBox(c *conf.Notify) (*SyncSecretBox, error) {
-	box, err := secretbox.New(c.GetMaster().GetKey())
-	if err != nil {
-		return nil, err
-	}
-	return &SyncSecretBox{box: box}, nil
-}
+// NewSyncSecretBox 由顶层 data 包构造的加密器（只写面）包装。
+func NewSyncSecretBox(box secretbox.Sealer) *SyncSecretBox { return &SyncSecretBox{box: box} }
 
 // Seal implements biz.CredentialSealer.
 func (b *SyncSecretBox) Seal(plaintext string) ([]byte, error) {
@@ -62,7 +55,7 @@ func NewSyncSourceRepo(data *basedata.Data) *syncSourceRepo { return &syncSource
 // syncSourceColumns 采集源查询列序（s = cmdb_sync_source）；active_task 由子查询给出。
 const syncSourceColumns = `s.id, s.name, s.provider, s.config, s.credential IS NOT NULL, s.env, s.interval_seconds, s.grace_period_seconds,
 	s.enabled, s.next_run_time, s.last_run_id, s.last_run_time, s.last_status,
-	EXISTS (SELECT 1 FROM cmdb_sync_task t WHERE t.source_id = s.id AND t.status IN ('pending', 'running')),
+	EXISTS (SELECT 1 FROM cmdb_sync_task t WHERE t.source_id = s.id AND t.status IN (` + cmdbcontract.SQLTaskActive + `)),
 	s.webhook_token_hash IS NOT NULL,
 	s.version, s.create_user, s.update_user, s.create_time, s.update_time`
 
@@ -133,7 +126,7 @@ func insertSyncSource(ctx context.Context, q execer, src *biz.SyncSource, creden
 		src.ID, src.Name, src.Provider, src.Config, dbx.NilIfEmptyBytes(credential), src.Env, src.IntervalSeconds, src.GracePeriodSeconds, src.Enabled,
 		src.NextRunTime, src.LastStatus, src.Version, dbx.NilIfEmpty(src.CreateUser), dbx.NilIfEmpty(src.UpdateUser), src.CreateTime, src.UpdateTime)
 	if err != nil {
-		if isUniqueViolation(err, "uq_cmdb_sync_source_name") {
+		if dbx.IsUniqueViolation(err, "uq_cmdb_sync_source_name") {
 			return biz.ErrSourceNameExists
 		}
 		return fmt.Errorf("insert cmdb sync source: %w", err)
@@ -158,11 +151,8 @@ func (r *syncSourceRepo) ProvidersInUse(ctx context.Context, providers []string)
 func (r *syncSourceRepo) Get(ctx context.Context, id string) (*biz.SyncSource, error) {
 	row := r.data.Pool.QueryRow(ctx, "SELECT "+syncSourceColumns+" FROM cmdb_sync_source s WHERE s.id = $1 AND s.delete_time IS NULL", id)
 	src, err := scanSyncSource(row.Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrSourceNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get cmdb sync source: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrSourceNotFound, "get cmdb sync source")
 	}
 	return src, nil
 }
@@ -225,7 +215,7 @@ func (r *syncSourceRepo) Update(ctx context.Context, src *biz.SyncSource, expect
 		src.Name, src.Config, dbx.NilIfEmptyBytes(credential), src.Env, src.IntervalSeconds, src.GracePeriodSeconds, src.Enabled,
 		dbx.NilIfEmpty(src.UpdateUser), src.UpdateTime, src.ID, expectedVersion)
 	if err != nil {
-		if isUniqueViolation(err, "uq_cmdb_sync_source_name") {
+		if dbx.IsUniqueViolation(err, "uq_cmdb_sync_source_name") {
 			return biz.ErrSourceNameExists
 		}
 		return fmt.Errorf("update cmdb sync source: %w", err)
@@ -283,10 +273,10 @@ func (r *syncTaskRepo) Create(ctx context.Context, task *biz.SyncTask) error {
 		"INSERT INTO cmdb_sync_task (id, source_id, trigger, status, create_user, create_time) VALUES ($1, $2, $3, $4, $5, $6)",
 		task.ID, task.SourceID, task.Trigger, task.Status, dbx.NilIfEmpty(task.CreateUser), task.CreateTime)
 	if err != nil {
-		if isUniqueViolation(err, "uq_cmdb_sync_task_active") {
+		if dbx.IsUniqueViolation(err, "uq_cmdb_sync_task_active") {
 			return biz.ErrSyncBusy
 		}
-		if isForeignKeyViolation(err) {
+		if dbx.IsForeignKeyViolation(err) {
 			return biz.ErrSourceNotFound
 		}
 		return fmt.Errorf("insert cmdb sync task: %w", err)
@@ -400,11 +390,8 @@ func (r *syncRunRepo) claimConflict(ctx context.Context, c *biz.ConflictClaim) e
 		err := tx.QueryRow(ctx,
 			"SELECT name FROM cmdb_sync_conflict WHERE source = $1 AND model_code = $2 AND external_id = $3",
 			source, c.ModelCode, c.ExternalID).Scan(&name)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrConflictNotFound
-		}
 		if err != nil {
-			return fmt.Errorf("check sync conflict: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrConflictNotFound, "check sync conflict")
 		}
 		// 采集到的名称若被"另一条"资源占用，认领这条资源解决不了冲突（下次同步仍会因重名跳过），
 		// 而认领又不可撤销——直接拒绝，提示去认领占用名称的那条。
@@ -430,11 +417,8 @@ func (r *syncRunRepo) claimConflict(ctx context.Context, c *biz.ConflictClaim) e
 		err = tx.QueryRow(ctx,
 			"SELECT source, external_id FROM cmdb_ci WHERE id = $1 AND model_code = $2 AND delete_time IS NULL FOR UPDATE",
 			c.CIID, c.ModelCode).Scan(&oldSource, &oldExternal)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrCINotFound
-		}
 		if err != nil {
-			return fmt.Errorf("load cmdb ci: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrCINotFound, "load cmdb ci")
 		}
 		if oldSource != biz.SourceManual {
 			return biz.ErrClaimNotManual

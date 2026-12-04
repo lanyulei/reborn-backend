@@ -16,12 +16,13 @@ server:
     # 8010 为 core、8020 为通知管道、8030 为 CMDB 数据面；评估引擎走 8040，只暴露 /healthz 与 /metrics。
     addr: 0.0.0.0:8040
     timeout: 5s
+    # pprof: true     # 在同一监听上挂出 /debug/pprof/*（只应答本机回环地址）；缺省关闭
+  # roles 为空 = 全部角色（planner / evaluator）；部署时用 SERVER_ROLES=evaluator 等覆盖。（旧键 engine.roles 仍被读取，启动时 WARN）
+  roles: []
 # 连接池沿用共享基线（max_conns 16）；调大 evaluator.concurrency 时须保证
 # data.database.max_conns > evaluator.concurrency + 3（选主锁各占一个专用连接）。
 # 生产环境的账号用 monitor_engine_role 成员（见 core/migrations/0069）。
 engine:
-  # roles 为空 = 全部角色（planner / evaluator）；部署时用 SERVER_ROLES=evaluator 等覆盖。
-  roles: []
   planner:
     materialize_interval: 5s
     probe_interval: 30s
@@ -52,6 +53,14 @@ engine:
     partitions_ahead: 2
     eval_record_retention: 604800s  # 7d
     alert_retention: 15552000s      # 180d；0s = 不删除
+# 出站地址策略（kit/netguard）：数据源的查询 / 写入地址缺省只允许公网地址——私网、回环与链路本地（云元数据）在每次
+# 建连时按解析结果拒绝。时序库在内网是常态：生产按实际部署打开 allow_private，或用 allow_cidrs 收窄到具体网段；
+# 这一段应与 core 的 outbound 一致（core 侧保存 / 测试连接按它判定，引擎评估按这里判定）。开发配置放行私网与回环。
+outbound:
+  allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
+  allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
+  # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
+  # allow_hosts: ["vmselect.internal"]  # 按主机名放行
 bus:
   # 事件总线：url 与副本数在共享基线（REBORN_BUS_URL）；这里只放本服务的 NATS 用户（发布权限限定 reborn.monitor.>）。
   user: ${BUS_USER_MONITOR:}

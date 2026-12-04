@@ -1223,7 +1223,7 @@ func TestEvaluatorRefusesLinkLocalDatasources(t *testing.T) {
 	h.run(at(0))
 	r := h.store.last()
 	if r.Status != monitorcontract.EvalError || !strings.Contains(r.Error, "promclient: blocked") ||
-		!strings.Contains(r.Error, "169.254.169.254 is not allowed") || r.Transition != nil {
+		!strings.Contains(r.Error, "169.254.169.254 is a link-local or metadata address") || r.Transition != nil {
 		t.Fatalf("round = status %d error %q", r.Status, r.Error)
 	}
 	// 被拒绝发生在 connect 之前：不会等到连接超时，也不会有任何请求发出。

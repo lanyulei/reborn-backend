@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"math"
 	"time"
 
@@ -46,7 +45,7 @@ func (r *spaceRepo) Create(ctx context.Context, s *biz.Space) error {
 		`INSERT INTO knowledge_space (`+spaceColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
 		s.ID, s.Code, s.Name, s.Type, s.Description, s.Visibility, s.OwnerID, s.EmbeddingEnabled, s.ReviewRequired, s.ReviewDays,
 		s.CreateUser, s.CreateTime, s.UpdateTime)
-	if isUniqueViolation(err, "uq_knowledge_space_code") {
+	if dbx.IsUniqueViolation(err, "uq_knowledge_space_code") {
 		return biz.ErrSpaceCodeExists
 	}
 	if err != nil {
@@ -74,11 +73,8 @@ func (r *spaceRepo) Update(ctx context.Context, s *biz.Space) error {
 func (r *spaceRepo) Get(ctx context.Context, id string) (*biz.Space, error) {
 	row := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, `SELECT `+spaceColumns+` FROM knowledge_space WHERE id=$1 AND delete_time IS NULL`, id)
 	s, err := scanSpace(row.Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrSpaceNotFound
-	}
 	if err != nil {
-		return nil, wrap("get knowledge space", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrSpaceNotFound, "get knowledge space")
 	}
 	return s, nil
 }

@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 func (uc *DocumentUsecase) Publish(ctx context.Context, userID, id, note string) (*Document, bool, error) {

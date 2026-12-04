@@ -544,11 +544,11 @@ const file_notify_v1_dead_letter_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"U\n" +
 	"\x15GetDeadLetterResponse\x12<\n" +
 	"\vdead_letter\x18\x01 \x01(\v2\x1b.notify.v1.NotifyDeadLetterR\n" +
-	"deadLetter2\xf5\x03\n" +
-	"\x17NotifyDeadLetterService\x12\x98\x01\n" +
-	"\x0fListDeadLetters\x12!.notify.v1.ListDeadLettersRequest\x1a\".notify.v1.ListDeadLettersResponse\">\xc2\xf3\x18\x18查询通知死信列表\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/notify/dead-letter\x12\x97\x01\n" +
-	"\rGetDeadLetter\x12\x1f.notify.v1.GetDeadLetterRequest\x1a .notify.v1.GetDeadLetterResponse\"C\xc2\xf3\x18\x18查询通知死信详情\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/notify/dead-letter/{id}\x12\xa4\x01\n" +
-	"\x10ReplayDeadLetter\x12\".notify.v1.ReplayDeadLetterRequest\x1a#.notify.v1.ReplayDeadLetterResponse\"G\xc2\xf3\x18\x12标记死信重放\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/notify/dead-letter/{id}:replayB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
+	"deadLetter2\xec\x04\n" +
+	"\x17NotifyDeadLetterService\x12\xc0\x01\n" +
+	"\x0fListDeadLetters\x12!.notify.v1.ListDeadLettersRequest\x1a\".notify.v1.ListDeadLettersResponse\"f\xc2\xf3\x18\x18查询通知死信列表\xca\xf3\x18$notify.dead_letter.list_dead_letters\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/notify/dead-letter\x12\xbd\x01\n" +
+	"\rGetDeadLetter\x12\x1f.notify.v1.GetDeadLetterRequest\x1a .notify.v1.GetDeadLetterResponse\"i\xc2\xf3\x18\x18查询通知死信详情\xca\xf3\x18\"notify.dead_letter.get_dead_letter\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/notify/dead-letter/{id}\x12\xcd\x01\n" +
+	"\x10ReplayDeadLetter\x12\".notify.v1.ReplayDeadLetterRequest\x1a#.notify.v1.ReplayDeadLetterResponse\"p\xc2\xf3\x18\x12标记死信重放\xca\xf3\x18%notify.dead_letter.replay_dead_letter\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/notify/dead-letter/{id}:replayB:Z8github.com/lanyulei/reborn/backend/core/api/notify/v1;v1b\x06proto3"
 
 var (
 	file_notify_v1_dead_letter_proto_rawDescOnce sync.Once

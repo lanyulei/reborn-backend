@@ -12,7 +12,7 @@ import (
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 )
 
-// MonitorInhibitStore 抑制规则与记录规则的内存仓储（实现 biz.InhibitReader / InhibitNames / InhibitWriter /
+// MonitorInhibitStore 抑制规则与记录规则的内存仓储（实现 biz.InhibitRepo / InhibitNames / InhibitWriter /
 // InhibitStats / RecordRuleReader / RecordRuleWriter / DatasourceWriteTargets）。无事务回滚语义。
 // 引用数据（活跃告警的抑制计数、数据源的写入状态、任务行）经导出字段 / Seed* 预置。
 type MonitorInhibitStore struct {
@@ -62,7 +62,7 @@ func inGroupsOrGlobal(groups biz.GroupFilter, includeGlobal bool, groupID string
 	return inGroups(groups, groupID)
 }
 
-// Get implements biz.InhibitReader.
+// Get implements biz.InhibitRepo.
 func (s *MonitorInhibitStore) Get(_ context.Context, id string) (*biz.Inhibit, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -74,7 +74,7 @@ func (s *MonitorInhibitStore) Get(_ context.Context, id string) (*biz.Inhibit, e
 	return &cp, nil
 }
 
-// List implements biz.InhibitReader.
+// List implements biz.InhibitRepo.
 func (s *MonitorInhibitStore) List(_ context.Context, f biz.InhibitFilter, page, pageSize int64) ([]*biz.Inhibit, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -94,7 +94,7 @@ func (s *MonitorInhibitStore) List(_ context.Context, f biz.InhibitFilter, page,
 	return out, total, nil
 }
 
-// ListEnabled implements biz.InhibitReader.
+// ListEnabled implements biz.InhibitRepo.
 func (s *MonitorInhibitStore) ListEnabled(_ context.Context, limit int) ([]*biz.Inhibit, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -109,7 +109,7 @@ func (s *MonitorInhibitStore) ListEnabled(_ context.Context, limit int) ([]*biz.
 	return items[:min(len(items), limit)], nil
 }
 
-// InhibitNames implements biz.InhibitNames（含已删除的）。
+// InhibitNames implements biz.InhibitRepo（含已删除的）。
 func (s *MonitorInhibitStore) InhibitNames(_ context.Context, ids []string) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -124,7 +124,7 @@ func (s *MonitorInhibitStore) InhibitNames(_ context.Context, ids []string) (map
 	return out, nil
 }
 
-// InhibitedCounts implements biz.InhibitStats.
+// InhibitedCounts implements biz.InhibitRepo.
 func (s *MonitorInhibitStore) InhibitedCounts(_ context.Context, ids []string) (map[string]int32, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -137,7 +137,7 @@ func (s *MonitorInhibitStore) InhibitedCounts(_ context.Context, ids []string) (
 	return out, nil
 }
 
-// Create implements biz.InhibitWriter.
+// Create implements biz.InhibitRepo.
 func (s *MonitorInhibitStore) Create(_ context.Context, in *biz.Inhibit, actor string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -151,7 +151,7 @@ func (s *MonitorInhibitStore) Create(_ context.Context, in *biz.Inhibit, actor s
 	return nil
 }
 
-// Update implements biz.InhibitWriter.
+// Update implements biz.InhibitRepo.
 func (s *MonitorInhibitStore) Update(_ context.Context, in *biz.Inhibit, expectVersion int32, actor string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -170,7 +170,7 @@ func (s *MonitorInhibitStore) Update(_ context.Context, in *biz.Inhibit, expectV
 	return nil
 }
 
-// Delete implements biz.InhibitWriter.
+// Delete implements biz.InhibitRepo.
 func (s *MonitorInhibitStore) Delete(_ context.Context, id string, expectVersion int32, _ string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,7 +187,7 @@ func (s *MonitorInhibitStore) Delete(_ context.Context, id string, expectVersion
 	return nil
 }
 
-// WriteTargets implements biz.DatasourceWriteTargets.
+// WriteTargets implements biz.DatasourceRepo.
 func (s *MonitorInhibitStore) WriteTargets(_ context.Context, ids []string) (map[string]biz.DatasourceWriteTarget, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -200,7 +200,7 @@ func (s *MonitorInhibitStore) WriteTargets(_ context.Context, ids []string) (map
 	return out, nil
 }
 
-// RecordRules 返回记录规则仓储视图（biz.RecordRuleReader + biz.RecordRuleWriter）。
+// RecordRules 返回记录规则仓储视图（biz.RecordRuleRepo + biz.RecordRuleRepo）。
 func (s *MonitorInhibitStore) RecordRules() MonitorRecordRuleView { return MonitorRecordRuleView{s} }
 
 // MonitorRecordRuleView 记录规则仓储视图。
@@ -222,7 +222,7 @@ func cloneRecord(r *biz.RecordRule) *biz.RecordRule {
 	return &cp
 }
 
-// List implements biz.RecordRuleReader.
+// List implements biz.RecordRuleRepo.
 func (v MonitorRecordRuleView) List(_ context.Context, f biz.RecordRuleFilter, page, pageSize int64) ([]*biz.RecordRule, int64, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -241,7 +241,7 @@ func (v MonitorRecordRuleView) List(_ context.Context, f biz.RecordRuleFilter, p
 	return out, total, nil
 }
 
-// Get implements biz.RecordRuleReader.
+// Get implements biz.RecordRuleRepo.
 func (v MonitorRecordRuleView) Get(_ context.Context, id string) (*biz.RecordRule, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -261,7 +261,7 @@ func (v MonitorRecordRuleView) find(groupID, datasourceID, name string) string {
 	return ""
 }
 
-// FindByName implements biz.RecordRuleReader.
+// FindByName implements biz.RecordRuleRepo.
 func (v MonitorRecordRuleView) FindByName(_ context.Context, groupID, datasourceID, name string) (string, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -285,7 +285,7 @@ func (v MonitorRecordRuleView) checkRefs(sp *biz.RecordRuleSpec, selfID string) 
 	return nil
 }
 
-// Create implements biz.RecordRuleWriter.
+// Create implements biz.RecordRuleRepo.
 func (v MonitorRecordRuleView) Create(_ context.Context, r *biz.RecordRule, actor string) error {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -299,7 +299,7 @@ func (v MonitorRecordRuleView) Create(_ context.Context, r *biz.RecordRule, acto
 	return nil
 }
 
-// Update implements biz.RecordRuleWriter.
+// Update implements biz.RecordRuleRepo.
 func (v MonitorRecordRuleView) Update(_ context.Context, r *biz.RecordRule, expectVersion int32, actor string) error {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -318,7 +318,7 @@ func (v MonitorRecordRuleView) Update(_ context.Context, r *biz.RecordRule, expe
 	return nil
 }
 
-// Delete implements biz.RecordRuleWriter.
+// Delete implements biz.RecordRuleRepo.
 func (v MonitorRecordRuleView) Delete(_ context.Context, id string, expectVersion int32, _ string) error {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()

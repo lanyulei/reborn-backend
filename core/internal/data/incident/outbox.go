@@ -8,8 +8,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -72,11 +72,8 @@ func (r *webhookRepo) ListEnabled(ctx context.Context) ([]*biz.Webhook, error) {
 // Get implements biz.WebhookRepo.
 func (r *webhookRepo) Get(ctx context.Context, id string) (*biz.Webhook, error) {
 	w, err := scanWebhook(r.data.Pool.QueryRow(ctx, "SELECT "+webhookColumns+" FROM incident_webhook w WHERE w.id = $1 AND w.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrWebhookNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident webhook: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrWebhookNotFound, "get incident webhook")
 	}
 	return w, nil
 }
@@ -86,7 +83,7 @@ func (r *webhookRepo) Create(ctx context.Context, w *biz.Webhook, actor string) 
 	if _, err := r.data.Pool.Exec(ctx,
 		"INSERT INTO incident_webhook (id, name, url, secret, events, enabled, create_user, update_user) VALUES ($1, $2, $3, $4, $5::text[], $6, $7, $7)",
 		w.ID, w.Name, w.URL, w.Secret, textArray(w.Events), w.Enabled, nilIfEmpty(actor)); err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrWebhookInvalid
 		}
 		return fmt.Errorf("insert incident webhook: %w", err)
@@ -100,13 +97,13 @@ func (r *webhookRepo) Update(ctx context.Context, w *biz.Webhook, expectVersion 
 		`UPDATE incident_webhook SET name = $3, url = $4, secret = COALESCE($5, secret), events = $6::text[], enabled = $7, version = version + 1, update_time = now(), update_user = $8
 		 WHERE id = $1 AND version = $2 AND delete_time IS NULL`, w.ID, expectVersion, w.Name, w.URL, w.Secret, textArray(w.Events), w.Enabled, nilIfEmpty(actor))
 	if err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrWebhookInvalid
 		}
 		return fmt.Errorf("update incident webhook: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return missingOrConflict(ctx, r.data.Pool, "incident_webhook", w.ID, biz.ErrWebhookNotFound)
+		return dbx.MissingOrConflict(ctx, r.data.Pool, "incident_webhook", w.ID, biz.ErrWebhookNotFound, biz.ErrVersionConflict)
 	}
 	return nil
 }
@@ -140,8 +137,8 @@ func (r *outboxRepo) EnqueueTx(ctx context.Context, tx txrun.Tx, items []*biz.Ou
 
 // outboxQueue / actionQueue 两张表的租约队列 SQL（kit/dbx.LeaseQueue：领取 / 落账 / 重试的语句与围栏只写一份）。
 var (
-	outboxQueue = dbx.LeaseQueue{Table: "incident_outbox", Pending: biz.OutboxPending}
-	actionQueue = dbx.LeaseQueue{Table: "incident_action", Pending: biz.OutboxPending}
+	outboxQueue = dbx.NewLeaseQueue(dbx.LeaseQueue{Table: "incident_outbox", Pending: biz.OutboxPending})
+	actionQueue = dbx.NewLeaseQueue(dbx.LeaseQueue{Table: "incident_action", Pending: biz.OutboxPending})
 )
 
 // Claim implements biz.OutboxRepo。单条语句：行锁 + SKIP LOCKED 选出到期的待投递行，尝试次数 +1 并把 next_time 推到租约之后。
@@ -240,11 +237,7 @@ func (r *actionRepo) Claim(ctx context.Context, limit int, lease time.Duration) 
 
 // FinishTx implements biz.ActionRepo（围栏未命中返回 false）。
 func (r *actionRepo) FinishTx(ctx context.Context, tx txrun.Tx, a *biz.Action, status int32, note string) (bool, error) {
-	ptx, ok := basedata.PgxTx(tx)
-	if !ok {
-		return false, errors.New("finish incident action: transaction handle is not a pgx transaction")
-	}
-	return actionQueue.Finish(ctx, ptx, a.ID, a.Attempts, status, note)
+	return actionQueue.Finish(ctx, basedata.Execer(tx), a.ID, a.Attempts, status, note)
 }
 
 // Retry implements biz.ActionRepo.

@@ -41,7 +41,7 @@ func newTestHTTPServerWithServices(t *testing.T) (*httptest.Server, testServices
 	t.Helper()
 	svc := newTestServices(t)
 	srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, testLogger(), svc.services(), svc.signer, svc.authz,
-		AllRoles(), nil, nil) // 全部角色；探活不接数据库、不带指标
+		AllRoles(), nil, nil, nil, nil) // 全部角色；探活不接数据库、不带指标；无可信代理
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	return ts, svc

@@ -18,7 +18,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 
@@ -519,7 +519,11 @@ type recordingEvents struct {
 	events []biznotify.Event
 }
 
-func (r *recordingEvents) NotifyEvent(_ context.Context, _ txrun.Tx, ev biznotify.Event) (*biznotify.Event, error) {
+func (r *recordingEvents) NotifyEvent(_ context.Context, _ txrun.Tx, n biznotify.Notice) (*biznotify.Event, error) {
+	ev, err := n.Event()
+	if err != nil {
+		return nil, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ev.ID = fmt.Sprintf("018f3e1a-9000-7000-8000-%012d", len(r.events)+1)

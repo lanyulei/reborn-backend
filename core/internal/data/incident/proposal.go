@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
-
-	"github.com/jackc/pgx/v5"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 var _ biz.ProposalRepo = (*proposalRepo)(nil)
@@ -34,15 +34,15 @@ func scanProposal(scan func(dest ...any) error) (*biz.Proposal, error) {
 		&p.ExecKind, &p.ExecRef, &p.ExecUser, &p.Result, &p.VerifyUntil, &verify, &p.CreateTime, &p.UpdateTime); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(evidence, &p.Evidence, "proposal evidence"); err != nil {
+	if err := dbx.DecodeJSON(evidence, &p.Evidence, "proposal evidence"); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(action, &p.Action, "proposal action"); err != nil {
+	if err := dbx.DecodeJSON(action, &p.Action, "proposal action"); err != nil {
 		return nil, err
 	}
 	if len(verify) > 0 {
 		p.VerifyResult = &biz.VerifyResult{}
-		if err := decodeJSON(verify, p.VerifyResult, "proposal verify result"); err != nil {
+		if err := dbx.DecodeJSON(verify, p.VerifyResult, "proposal verify result"); err != nil {
 			return nil, err
 		}
 	}
@@ -107,7 +107,7 @@ func (r *proposalRepo) CreateTx(ctx context.Context, tx txrun.Tx, p *biz.Proposa
 		   decided_by, decided_time, decision_note, expire_time, exec_kind, exec_ref, exec_user, result, verify_until, verify_result)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING create_time, update_time`,
 		append([]any{p.ID, p.IncidentID}, args...)...).Scan(&p.CreateTime, &p.UpdateTime); err != nil {
-		if isUniqueViolation(err, "uk_incident_proposal_idem") {
+		if dbx.IsUniqueViolation(err, "uk_incident_proposal_idem") {
 			return biz.ErrProposalDuplicate
 		}
 		return fmt.Errorf("insert incident proposal: %w", err)
@@ -118,11 +118,8 @@ func (r *proposalRepo) CreateTx(ctx context.Context, tx txrun.Tx, p *biz.Proposa
 // Get implements biz.ProposalRepo.
 func (r *proposalRepo) Get(ctx context.Context, id string) (*biz.Proposal, error) {
 	p, err := scanProposal(r.data.Pool.QueryRow(ctx, "SELECT "+proposalColumns+" FROM incident_proposal p WHERE p.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrProposalNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident proposal: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrProposalNotFound, "get incident proposal")
 	}
 	return p, nil
 }
@@ -130,11 +127,8 @@ func (r *proposalRepo) Get(ctx context.Context, id string) (*biz.Proposal, error
 // LockTx implements biz.ProposalRepo.
 func (r *proposalRepo) LockTx(ctx context.Context, tx txrun.Tx, id string) (*biz.Proposal, error) {
 	p, err := scanProposal(tx.QueryRow(ctx, "SELECT "+proposalColumns+" FROM incident_proposal p WHERE p.id = $1 FOR UPDATE", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrProposalNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("lock incident proposal: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrProposalNotFound, "lock incident proposal")
 	}
 	return p, nil
 }
@@ -151,7 +145,7 @@ func (r *proposalRepo) SaveTx(ctx context.Context, tx txrun.Tx, p *biz.Proposal,
 		   result = $22, verify_until = $23, verify_result = $24, update_time = now()
 		 WHERE id = $1 AND ($2 = 0 OR status = $2)`, append([]any{p.ID, fromStatus}, args...)...)
 	if err != nil {
-		if isUniqueViolation(err, "uk_incident_proposal_idem") {
+		if dbx.IsUniqueViolation(err, "uk_incident_proposal_idem") {
 			return false, biz.ErrProposalDuplicate
 		}
 		return false, fmt.Errorf("save incident proposal: %w", err)
@@ -178,6 +172,7 @@ func (r *proposalRepo) SaveVerifiedTx(ctx context.Context, tx txrun.Tx, p *biz.P
 
 // ListByStatusTx implements biz.ProposalRepo.
 func (r *proposalRepo) ListByStatusTx(ctx context.Context, tx txrun.Tx, incidentID string, statuses []int32) ([]*biz.Proposal, error) {
+	// PgxTx：FOR UPDATE 锁住多行并读回结果集，txrun.Tx 的窄视图（Exec / QueryRow）不够。
 	pgtx, ok := basedata.PgxTx(tx)
 	if !ok {
 		return nil, errors.New("list incident proposals in tx: not a pgx transaction")

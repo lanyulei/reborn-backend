@@ -11,17 +11,20 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/google/wire"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ProviderSet is data providers：跨域共享的连接池与事务编排器（txrun
-// 适配，供 biz 用例层跨域同事务组合业务写与通知事件直插）。
-var ProviderSet = wire.NewSet(NewData, NewTxManager, wire.Bind(new(txrun.Manager), new(*TxManager)))
+// 适配，供 biz 用例层跨域同事务组合业务写与通知事件直插），以及凭据加密器
+// （kit/secretbox 唯一构造点，按 *Box / Sealer / Opener 注入各域）。
+var ProviderSet = wire.NewSet(NewData, NewTxManager, wire.Bind(new(txrun.Manager), new(*TxManager)),
+	NewSecretBox, wire.Bind(new(secretbox.Sealer), new(*secretbox.Box)), wire.Bind(new(secretbox.Opener), new(*secretbox.Box)))
 
 // dataPingTimeout 是启动阶段连通性检查超时；启动非请求链路，允许独立超时控制。
 const dataPingTimeout = 3 * time.Second

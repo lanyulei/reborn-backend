@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -12,6 +11,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/knowledge"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -39,20 +39,20 @@ type EmbeddingClient struct {
 	noDims atomic.Bool
 }
 
-// NewEmbedder new an EmbeddingClient；api_key 为空时构造停用客户端。
-func NewEmbedder(c *conf.Knowledge) *EmbeddingClient {
+// NewEmbedder new an EmbeddingClient；api_key 为空时构造停用客户端。policy 是 base_url 的出站策略（配置 outbound，
+// kit/netguard）：每次建连对解析出的地址判定；经 HTTPS_PROXY 出站时判定的是代理的地址。
+func NewEmbedder(c *conf.Knowledge, policy netguard.Policy) *EmbeddingClient {
 	e := c.GetEmbedding()
 	timeout := defaultEmbedTimeout
 	if d := e.GetTimeout(); d != nil && d.AsDuration() > 0 {
 		timeout = d.AsDuration()
 	}
-	httpClient := &http.Client{Transport: &http.Transport{
+	httpClient := &http.Client{Transport: netguard.NewDialer(policy, embedConnectTimeout).Transport(&http.Transport{
 		Proxy:        http.ProxyFromEnvironment,
 		MaxIdleConns: 8, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second,
-		DialContext:           (&net.Dialer{Timeout: embedConnectTimeout}).DialContext,
 		TLSHandshakeTimeout:   embedConnectTimeout,
 		ResponseHeaderTimeout: embedResponseHeaderTO,
-	}}
+	})}
 	opts := []option.RequestOption{option.WithAPIKey(e.GetApiKey()), option.WithHTTPClient(httpClient), option.WithMaxRetries(1)}
 	if base := strings.TrimSpace(e.GetBaseUrl()); base != "" {
 		opts = append(opts, option.WithBaseURL(base))

@@ -7,7 +7,7 @@
 package main
 
 import (
-	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/lanyulei/reborn/backend/ai/internal/biz/assistant"
 	complete2 "github.com/lanyulei/reborn/backend/ai/internal/biz/complete"
 	"github.com/lanyulei/reborn/backend/ai/internal/conf"
@@ -19,18 +19,17 @@ import (
 	"github.com/lanyulei/reborn/backend/ai/internal/service"
 	service2 "github.com/lanyulei/reborn/backend/ai/internal/service/assistant"
 	"github.com/lanyulei/reborn/backend/ai/internal/worker"
+	"github.com/lanyulei/reborn/backend/kit/httpx"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"log/slog"
-)
-
-import (
-	_ "go.uber.org/automaxprocs"
 )
 
 // Injectors from wire.go:
 
-// wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, llm *conf.LLM, confComplete *conf.Complete, logger *slog.Logger) (*kratos.App, func(), error) {
-	roles, err := server.NewRoles(confServer, logger)
+// wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
+func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, llm *conf.LLM, confComplete *conf.Complete, outbound *kitconf.Outbound, logger *slog.Logger) ([]transport.Server, func(), error) {
+	v, err := server.NewRoles(confServer, logger)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -39,13 +38,18 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 		return nil, nil, err
 	}
 	health := data.NewHealth(dataData)
-	internalKey := service.NewInternalKey(plane)
+	internalKey := service.NewInternalKey(plane, logger)
 	conversationRepo := data2.NewConversationRepo(dataData)
 	messageRepo := data2.NewMessageRepo(dataData)
 	toolCallRepo := data2.NewToolCallRepo(dataData)
 	conversationUsecase := biz.NewConversationUsecase(conversationRepo, messageRepo, toolCallRepo)
 	assistantService := service2.NewAssistantService(conversationUsecase)
-	chatModelClient := data2.NewChatModel(llm)
+	policy, err := netguard.FromConf(outbound)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	chatModelClient := data2.NewChatModel(llm, policy)
 	loopbackInvoker := data2.NewLoopbackInvoker(plane, llm)
 	client, err := core.NewClient(plane, logger)
 	if err != nil {
@@ -78,16 +82,16 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 	completeUsecase := complete2.NewCompleteUsecase(chatModelClient, usageRepo, metrics, completeConfig, agentConfig)
 	status := data.NewStatus(agentConfig, client)
 	internalService := service.NewInternalService(internalKey, assistantService, assistantChatService, completeUsecase, status, logger)
-	httpServer := server.NewHTTPServer(confServer, roles, health, internalService)
+	window := httpx.NewAuthFailureWindow()
+	httpServer := server.NewHTTPServer(confServer, v, logger, health, internalService, window)
 	set := worker.NewSet(client, logger, metrics)
-	v, err := server.NewServers(httpServer, roles, set, logger)
+	v2, err := server.NewServers(httpServer, v, set, logger)
 	if err != nil {
 		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
-	app := newApp(logger, v)
-	return app, func() {
+	return v2, func() {
 		cleanup2()
 		cleanup()
 	}, nil

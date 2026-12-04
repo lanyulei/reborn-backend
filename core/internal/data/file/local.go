@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/storage"
+	"github.com/lanyulei/reborn/backend/kit/storage"
 
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 )

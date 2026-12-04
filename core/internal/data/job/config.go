@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/job"
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
@@ -28,17 +27,11 @@ var (
 // TokenOpener 解密触发器调用令牌（校验流程 Webhook 的 HMAC 签名用）。与 SecretSealer 分开：
 // 作业凭据（登录主机的私钥 / 密码）在 core 里没有解密入口，这个类型只被触发器用例使用。
 type TokenOpener struct {
-	box *secretbox.Box
+	box secretbox.Opener
 }
 
-// NewTokenOpener 由启动配置构造；主密钥未配置时 Open 返回 ErrSecretUnavailable。
-func NewTokenOpener(c *conf.Notify) (*TokenOpener, error) {
-	box, err := secretbox.New(c.GetMaster().GetKey())
-	if err != nil {
-		return nil, err
-	}
-	return &TokenOpener{box: box}, nil
-}
+// NewTokenOpener 由顶层 data 包构造的加密器（只读面）包装；主密钥未配置时 Open 返回 ErrSecretUnavailable。
+func NewTokenOpener(box secretbox.Opener) *TokenOpener { return &TokenOpener{box: box} }
 
 // Open implements biz.SecretOpener.
 func (o *TokenOpener) Open(sealed []byte) (string, error) {
@@ -114,11 +107,8 @@ func (r *scriptRepo) Get(ctx context.Context, id string) (*biz.Script, error) {
 		`SELECT id::text, name, interpreter, content, octet_length(content), description, version, create_time, update_time, COALESCE(update_user::text, '')
 		 FROM job_script WHERE id = $1 AND delete_time IS NULL`, id).
 		Scan(&s.ID, &s.Name, &s.Interpreter, &s.Content, &s.Size, &s.Description, &s.Version, &s.CreateTime, &s.UpdateTime, &s.UpdateUser)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrScriptNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job script: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrScriptNotFound, "get job script")
 	}
 	return &s, nil
 }
@@ -126,7 +116,7 @@ func (r *scriptRepo) Get(ctx context.Context, id string) (*biz.Script, error) {
 // Write implements biz.ScriptRepo.
 func (r *scriptRepo) Write(ctx context.Context, op biz.WriteOp, s *biz.Script, expectVersion int32, actor string) error {
 	wrap := func(err error, what string) error {
-		if isUniqueViolation(err, "uk_job_script_name") {
+		if dbx.IsUniqueViolation(err, "uk_job_script_name") {
 			return biz.ErrScriptNameExists
 		}
 		return fmt.Errorf("%s job script: %w", what, err)
@@ -199,11 +189,8 @@ func (r *riskRuleRepo) List(ctx context.Context) ([]*biz.RiskRule, error) {
 // Get implements biz.RiskRuleRepo.
 func (r *riskRuleRepo) Get(ctx context.Context, id string) (*biz.RiskRule, error) {
 	rule, err := scanRiskRule(r.data.Pool.QueryRow(ctx, "SELECT "+riskRuleColumns+" FROM job_risk_rule WHERE id = $1 AND delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrRiskRuleNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job risk rule: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRiskRuleNotFound, "get job risk rule")
 	}
 	return rule, nil
 }
@@ -211,7 +198,7 @@ func (r *riskRuleRepo) Get(ctx context.Context, id string) (*biz.RiskRule, error
 // Write implements biz.RiskRuleRepo.
 func (r *riskRuleRepo) Write(ctx context.Context, op biz.WriteOp, rule *biz.RiskRule, expectVersion int32, actor string) error {
 	wrap := func(err error, what string) error {
-		if isUniqueViolation(err, "uk_job_risk_rule_name") {
+		if dbx.IsUniqueViolation(err, "uk_job_risk_rule_name") {
 			return biz.ErrRiskRuleNameExists
 		}
 		return fmt.Errorf("%s job risk rule: %w", what, err)

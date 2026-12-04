@@ -18,7 +18,7 @@ import (
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 )
 
-// fakeInhibits biz.InhibitReader 的内存桩。
+// fakeInhibits biz.InhibitRepo 的内存桩。
 type fakeInhibits []*biz.Inhibit
 
 func (f fakeInhibits) Get(context.Context, string) (*biz.Inhibit, error) {
@@ -33,8 +33,35 @@ func (f fakeInhibits) ListEnabled(_ context.Context, limit int) ([]*biz.Inhibit,
 	return f[:min(len(f), limit)], nil
 }
 
-// fakeCIs biz.CIIndexReader + biz.CfgVersionReader：记录 ListValid 的调用次数（缓存断言）。
+// 名称 / 统计 / 写方法不在模拟触发的路径上。
+func (fakeInhibits) InhibitNames(context.Context, []string) (map[string]string, error) {
+	notImplemented("fakeInhibits.InhibitNames")
+	return nil, nil
+}
+
+func (fakeInhibits) InhibitedCounts(context.Context, []string) (map[string]int32, error) {
+	notImplemented("fakeInhibits.InhibitedCounts")
+	return nil, nil
+}
+
+func (fakeInhibits) Create(context.Context, *biz.Inhibit, string) error {
+	notImplemented("fakeInhibits.Create")
+	return nil
+}
+
+func (fakeInhibits) Update(context.Context, *biz.Inhibit, int32, string) error {
+	notImplemented("fakeInhibits.Update")
+	return nil
+}
+
+func (fakeInhibits) Delete(context.Context, string, int32, string) error {
+	notImplemented("fakeInhibits.Delete")
+	return nil
+}
+
+// fakeCIs biz.CIIndexRepo：记录 ListValid 的调用次数（缓存断言）；环境取值与同步未实现（嵌入的接口为 nil）。
 type fakeCIs struct {
+	biz.CIIndexRepo
 	entries []*biz.CIEntry
 	version int64
 	synced  bool
@@ -58,7 +85,11 @@ func (f *fakeCIs) Summary(context.Context) (int32, *time.Time, error) {
 
 func (f *fakeCIs) CfgVersion(context.Context, string) (int64, error) { return f.version, nil }
 
-type fakeCalendarD struct{ snap mc.CalendarSnapshot }
+// fakeCalendarD biz.CalendarRepo：只实现快照读取。
+type fakeCalendarD struct {
+	biz.CalendarRepo
+	snap mc.CalendarSnapshot
+}
 
 func (f *fakeCalendarD) Snapshot(context.Context) (mc.CalendarSnapshot, error) { return f.snap, nil }
 
@@ -105,8 +136,8 @@ func newSimEnv(t *testing.T) *simEnv {
 	}
 	sim, err := biz.NewSimulateUsecase(biz.SimulateDeps{
 		Scopes: p.scopes, Rules: p.rules, Sources: p.sources, Mutes: p.store.Mutes(), Alerts: p.store.Alerts(), Inhibits: s.inhibits,
-		CIs: s.cis, Cfg: s.cis, Calendar: s.calendar, Escalations: p.escalations, Subs: p.store.Subscriptions(),
-		Dir: p.org, Leaders: p.org, Duty: p.org, Roster: fakeRosterD{schedOps: {{uBob}, {uCarol}}}, Groups: fakeOncall{oncallOps: {uDave}},
+		CIs: s.cis, Calendar: s.calendar, Escalations: p.escalations, Subs: p.store.Subscriptions(),
+		Dir: p.org, Duty: p.org, Roster: fakeRosterD{schedOps: {{uBob}, {uCarol}}}, Groups: fakeOncall{oncallOps: {uDave}},
 		Schedules: p.org, Routes: s.routes, Events: biznotify.NewNotificationUsecase(p.events, nil), Txm: testfake.NewTxManager(),
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)), &conf.Monitor{SiteUrl: "https://ops.example.com/"})
 	if err != nil {

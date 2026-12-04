@@ -17,14 +17,6 @@ type TicketTemplate struct {
 	CategoryName string
 }
 
-// TicketCatalog 工单模板目录（ticket 域 CatalogUsecase 适配）。
-type TicketCatalog interface {
-	// Templates 启用的工单模板，按服务目录的顺序，至多 500 个。
-	Templates(ctx context.Context) ([]TicketTemplate, error)
-	// Template 模板对 userID 是否可用：存在且启用返回其摘要，否则返回 (nil, nil)。
-	Template(ctx context.Context, templateID, userID string) (*TicketTemplate, error)
-}
-
 // TicketCreate 提单入参。RequestID 为幂等键（同一提单人以相同的键重复提交返回首次创建的工单）。
 type TicketCreate struct {
 	TemplateID  string
@@ -47,8 +39,12 @@ type TicketInfo struct {
 	Creator string
 }
 
-// TicketDesk 工单的创建、查看与评论（ticket 域 Usecase 适配）。
-type TicketDesk interface {
+// Tickets 工单域（组合根以 TicketPort 适配）：模板目录，以及工单的创建、查看与评论。
+type Tickets interface {
+	// Templates 启用的工单模板，按服务目录的顺序，至多 500 个。
+	Templates(ctx context.Context) ([]TicketTemplate, error)
+	// Template 模板对 userID 是否可用：存在且启用返回其摘要，否则返回 (nil, nil)。
+	Template(ctx context.Context, templateID, userID string) (*TicketTemplate, error)
 	// Create 以 Creator 的名义提单。工单域的业务错误（模板不可用、表单校验失败等）原样返回。
 	Create(ctx context.Context, p TicketCreate) (*TicketInfo, error)
 	// View 以 userID 的身份读取工单；工单不存在或他无权查看返回 (nil, nil)。
@@ -107,9 +103,11 @@ type CIImpact struct {
 	CanView   bool
 }
 
-// CMDBViewer 以调用方自己的 CMDB 接口权限与数据范围读取资源（cmdb 域 CIUsecase / RelationUsecase /
-// ScopeUsecase 适配）。监控域不替调用方放宽 CMDB 的可见范围。
-type CMDBViewer interface {
+// CMDB 资源目录（cmdb 域适配）：以调用方自己的 CMDB 接口权限与数据范围读取资源（CIPort），以及规则表单里
+// 的模型候选（最小披露）。监控域不替调用方放宽 CMDB 的可见范围。
+type CMDB interface {
+	// Models 启用的模型，按名称排序，至多 500 个。
+	Models(ctx context.Context) ([]CIModel, error)
 	// Card 读取资源卡片。exists 表示资源在 CMDB 里仍然存在（未删除）；card 为 nil 表示资源不存在，或
 	// userID 无权在资源管理里查看它（没有查看资源的接口权限，或资源不在他的数据范围内）。
 	Card(ctx context.Context, userID, ciID string) (card *CICard, exists bool, err error)
@@ -122,12 +120,6 @@ type CMDBViewer interface {
 type CIModel struct {
 	Code string
 	Name string
-}
-
-// CMDBCatalog 规则表单里 CMDB 配置项的候选（cmdb 域适配；最小披露）。
-type CMDBCatalog interface {
-	// Models 启用的模型，按名称排序，至多 500 个。
-	Models(ctx context.Context) ([]CIModel, error)
 }
 
 // OncallGroup 值班分组（最小披露）。
@@ -186,10 +178,4 @@ type EngineAudience interface {
 type CalendarSource interface {
 	// WorkCalendar 当前的工作日历配置；流程域尚未配置日历时 ok 为 false。
 	WorkCalendar(ctx context.Context) (snap mc.CalendarSnapshot, ok bool, err error)
-}
-
-// OncallAccess 值班域的接口权限判定（组合根以 system 域 AuthzUsecase 适配，口径同 Permissions）。
-type OncallAccess interface {
-	// CanViewOncallCalendar 是否持有「查询值班班次」接口权限（值班日历页）。
-	CanViewOncallCalendar(ctx context.Context, userID string) (bool, error)
 }

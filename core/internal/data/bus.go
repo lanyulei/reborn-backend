@@ -5,11 +5,11 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
 	"github.com/lanyulei/reborn/backend/kit/eventbus/natsbus"
 	"github.com/lanyulei/reborn/backend/kit/eventbus/pgoutbox"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 事件总线（kit/eventbus）在 core 的接入：连接、core 自己的发件箱与消费门闩。

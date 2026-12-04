@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // queueFake 作业队列桩：记录续租 / 重试 / 放回。重试与放回如同数据库调用一样，ctx 已取消就直接失败。

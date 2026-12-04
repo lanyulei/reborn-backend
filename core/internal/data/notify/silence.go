@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -160,60 +159,38 @@ func (r *silenceRepo) GetSilence(ctx context.Context, id string) (*biz.Silence, 
 		"SELECT "+silenceSelectColumns+" FROM notify_silence WHERE id = $1 AND delete_time IS NULL", id)
 	silence, err := scanSilence(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrSilenceNotFound
-		}
-		return nil, fmt.Errorf("get silence: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrSilenceNotFound, "get silence")
 	}
 	return silence, nil
 }
 
-// ListSilences implements biz.SilenceRepo：条件过滤 + 分页，两条参数化查询。
+// ListSilences implements biz.SilenceRepo：条件过滤 + 分页（dbx.Page）。
 func (r *silenceRepo) ListSilences(ctx context.Context, filter biz.SilenceFilter, page, pageSize int64) ([]*biz.Silence, int64, error) {
-	where := []string{"delete_time IS NULL"}
-	args := make([]any, 0, 2)
+	cond := dbx.Where().Alive()
 	if filter.BizID != "" {
-		args = append(args, filter.BizID)
-		where = append(where, "biz_id = $"+strconv.Itoa(len(args)))
+		cond.And("biz_id = ?", filter.BizID)
 	}
-	if filter.Keyword != "" {
-		args = append(args, dbx.LikeContains(filter.Keyword))
-		where = append(where, "(event_pattern ILIKE $"+strconv.Itoa(len(args))+" OR name ILIKE $"+strconv.Itoa(len(args))+")")
-	}
+	cond.Keyword([]string{"event_pattern", "name"}, filter.Keyword)
 	if filter.Enabled != nil {
-		args = append(args, *filter.Enabled)
-		where = append(where, "enabled = $"+strconv.Itoa(len(args)))
+		cond.And("enabled = ?", *filter.Enabled)
 	}
-	whereClause := strings.Join(where, " AND ")
-
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM notify_silence WHERE "+whereClause, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count silences: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-
-	args = append(args, pageSize, (page-1)*pageSize)
-	query := "SELECT " + silenceSelectColumns + " FROM notify_silence WHERE " + whereClause +
-		" ORDER BY create_time DESC, id DESC LIMIT $" + strconv.Itoa(len(args)-1) +
-		" OFFSET $" + strconv.Itoa(len(args))
-	rows, err := r.data.Pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list silences: %w", err)
-	}
-	defer rows.Close()
-
 	silences := make([]*biz.Silence, 0, pageSize)
-	for rows.Next() {
-		silence, err := scanSilence(rows.Scan)
-		if err != nil {
-			return nil, 0, fmt.Errorf("scan silence: %w", err)
-		}
-		silences = append(silences, silence)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "silences", Select: silenceSelectColumns, From: "notify_silence", Where: cond,
+		Sort: dbx.NewestFirst, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			item, err := scanSilence(rows.Scan)
+			if err != nil {
+				return err
+			}
+			silences = append(silences, item)
+			return nil
+		},
+	})
+	if err != nil || total == 0 {
+		return nil, 0, err
 	}
-	return silences, total, rows.Err()
+	return silences, total, nil
 }
 
 // ListSilencesByBiz implements biz 仓储接口：biz 内全部未删除行（不分页，配置表规模；路由试算用）。

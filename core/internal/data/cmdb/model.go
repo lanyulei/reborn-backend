@@ -4,7 +4,6 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,9 +15,7 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -41,19 +38,6 @@ func scanModel(scan func(dest ...any) error) (*biz.Model, error) {
 	return &m, nil
 }
 
-// isUniqueViolation 报告是否命中指定唯一约束/索引。
-func isUniqueViolation(err error, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation &&
-		(constraint == "" || pgErr.ConstraintName == constraint)
-}
-
-// isForeignKeyViolation 报告是否外键冲突。
-func isForeignKeyViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.ForeignKeyViolation
-}
-
 type modelRepo struct {
 	data *basedata.Data
 }
@@ -68,7 +52,7 @@ func (r *modelRepo) Create(ctx context.Context, m *biz.Model) error {
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		m.Code, m.Name, m.Category, m.Icon, m.Description, m.Status, m.Builtin, m.CreateTime, m.UpdateTime)
 	if err != nil {
-		if isUniqueViolation(err, "cmdb_model_pkey") {
+		if dbx.IsUniqueViolation(err, "cmdb_model_pkey") {
 			return biz.ErrModelCodeExists
 		}
 		return fmt.Errorf("insert cmdb model: %w", err)
@@ -82,10 +66,7 @@ func (r *modelRepo) Get(ctx context.Context, code string) (*biz.Model, error) {
 		"SELECT "+modelSelectColumns+" FROM cmdb_model m WHERE m.code = $1 AND m.delete_time IS NULL", code)
 	m, err := scanModel(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrModelNotFound
-		}
-		return nil, fmt.Errorf("get cmdb model: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrModelNotFound, "get cmdb model")
 	}
 	return m, nil
 }

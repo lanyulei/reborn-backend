@@ -13,6 +13,9 @@ server:
   # worker 角色要跑的后台循环分组（留空 = 全部）：oncall / file / workflow / ticket / monitor / k8s / job /
   # knowledge / incident。环境变量 SERVER_LOOPS 优先。分开部署时每个分组都要有进程在跑。
   loops: []
+  # 可信反向代理清单（CIDR / IP，逗号分隔亦可）：配置后只在对端属于清单时采信 X-Forwarded-For。
+  # 环境变量 REBORN_TRUSTED_PROXIES 注入；留空 = 既有口径（对端为回环 / 私网地址时取最右一段）。
+  trusted_proxies: ["${TRUSTED_PROXIES:}"]
 data:
   upload:
     # 本地驱动的落盘目录（系统 logo / 头像 / 附件都在 <dir>/files 下）；需随部署持久化，用本地
@@ -129,3 +132,14 @@ bus:
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。
   user: ${BUS_USER_CORE:}
   password: ${BUS_PASSWORD_CORE:}
+# 出站地址策略（kit/netguard）：按管理员配置的地址发起的出站（流程 Webhook、故障 Webhook、知识库 embedding 接口、
+# S3 endpoint、监控数据源的测试连接 / 即时查询）缺省只允许公网地址——私网、回环与链路本地（云元数据）在保存配置时
+# 按字面量、每次建连时按解析结果拒绝。通知渠道 / 流程 Webhook 保存时的字面量校验也按这一段。内网部署按需打开
+# allow_private（或用 allow_cidrs 收窄到具体网段）；各数据面的 outbound 段应与这里一致。monitor.block_loopback 为 true
+# 时监控数据源仍然拒绝回环地址。开发配置放行私网与回环（本机 docker 里的 webhook 接收端、MinIO、Prometheus）。
+# 平台内部地址（数据面、执行节点）不受这一段约束。
+outbound:
+  allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
+  allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
+  # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
+  # allow_hosts: ["minio.internal"] # 按主机名放行

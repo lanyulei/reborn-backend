@@ -17,6 +17,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/notify/v1;v1";
 service NotifySilenceService {
   // CreateSilence 创建静默规则。
   rpc CreateSilence(CreateSilenceRequest) returns (CreateSilenceResponse) {
+    option (system.v1.perm) = "notify.silence.create_silence";
     option (google.api.http) = {
       post: "/api/v1/notify/silence"
       body: "*"
@@ -26,6 +27,7 @@ service NotifySilenceService {
   // UpdateSilence 更新静默规则：spec 整组替换规则字段，enabled 独立启停，
   // 至少传其一；biz_id 不可改。
   rpc UpdateSilence(UpdateSilenceRequest) returns (UpdateSilenceResponse) {
+    option (system.v1.perm) = "notify.silence.update_silence";
     option (google.api.http) = {
       put: "/api/v1/notify/silence/{id}"
       body: "*"
@@ -34,6 +36,7 @@ service NotifySilenceService {
   }
   // DeleteSilence 删除静默规则（软删）。
   rpc DeleteSilence(DeleteSilenceRequest) returns (DeleteSilenceResponse) {
+    option (system.v1.perm) = "notify.silence.delete_silence";
     option (google.api.http) = {
       delete: "/api/v1/notify/silence/{id}"
     };
@@ -41,6 +44,7 @@ service NotifySilenceService {
   }
   // GetSilence 查询静默规则详情。
   rpc GetSilence(GetSilenceRequest) returns (GetSilenceResponse) {
+    option (system.v1.perm) = "notify.silence.get_silence";
     option (google.api.http) = {
       get: "/api/v1/notify/silence/{id}"
     };
@@ -48,6 +52,7 @@ service NotifySilenceService {
   }
   // ListSilences 分页查询静默规则，page_size 上限 100。
   rpc ListSilences(ListSilencesRequest) returns (ListSilencesResponse) {
+    option (system.v1.perm) = "notify.silence.list_silences";
     option (google.api.http) = {
       get: "/api/v1/notify/silence"
     };

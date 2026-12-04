@@ -13,6 +13,8 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
@@ -22,6 +24,7 @@ import (
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -80,10 +83,11 @@ func newEnv(t testing.TB) *env {
 		}
 	}
 	store, groups, schedules, shifts, shares := NewStore(d), NewGroupRepo(d), NewScheduleRepo(d), NewShiftRepo(d), NewShareRepo(d)
-	tokenBox, err := NewTokenBox(&conf.Notify{Master: &kitconf.Master{Key: "integration-test-master-key"}})
+	kb, err := secretbox.New("integration-test-master-key")
 	if err != nil {
-		t.Fatalf("NewTokenBox() error = %v", err)
+		t.Fatalf("secretbox.New() error = %v", err)
 	}
+	tokenBox := NewTokenBox(kb)
 	notifier := biz.NewNotifier(biznotify.NewNotificationUsecase(datanotify.NewEventRepo(d), nil))
 	return &env{
 		pool:      d.Pool,
@@ -98,7 +102,7 @@ func newEnv(t testing.TB) *env {
 			Users:     groups,
 			Cipher:    tokenBox,
 		}),
-		worker:    biz.NewWorkerUsecase(store, groups, schedules, shifts, notifier),
+		worker:    biz.NewWorkerUsecase(store, groups, schedules, shifts, notifier, nil),
 		shiftRepo: shifts,
 		schedRepo: schedules,
 		store:     store,
@@ -493,7 +497,7 @@ func TestIntegration_ConcurrentWrites(t *testing.T) {
 	_, err = e.pool.Exec(ctx,
 		`INSERT INTO oncall_shift (id, schedule_id, group_id, role, user_id, start_time, end_time)
 		 VALUES (gen_random_uuid(), $1, $2, 1, $3, $4, $5)`, s.ID, g.ID, uA, now.Add(30*time.Hour), now.Add(31*time.Hour))
-	if !isExclusionViolation(err) {
+	if !dbx.IsExclusionViolation(err) {
 		t.Errorf("overlapping insert error = %v, want exclusion violation", err)
 	}
 }
@@ -1114,5 +1118,56 @@ func TestIntegration_RemindMaskRemapAndPendingOverride(t *testing.T) {
 	}
 	if err := e.groups.RemoveMember(ctx, e.admin, g.ID, uC); err != nil {
 		t.Fatalf("RemoveMember(after revoke) error = %v", err)
+	}
+}
+
+// TestIntegration_GroupListAndCandidates 分组列表（关键字 / 只看我的 / 分页 total / LIKE 元字符转义）与候选成员
+// 目录（关键字、停用用户不出现）：值班域里 dbx.Cond / dbx.Page 的样板查询。
+func TestIntegration_GroupListAndCandidates(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	g1 := e.group(t, uA) // 运维组：admin 创建，alice 是成员
+	g2, err := e.groups.Create(ctx, e.admin, "网络组", "")
+	if err != nil {
+		t.Fatalf("create second group: %v", err)
+	}
+	alice := biz.Actor{UserID: uA}
+
+	items, total, err := e.groups.List(ctx, alice, "", false, 1, 10)
+	if err != nil || total != 2 || len(items) != 2 || items[0].ID != g2.ID || items[1].ID != g1.ID {
+		t.Fatalf("List(all) = %d items, total %d, err %v (want newest first)", len(items), total, err)
+	}
+	if items[1].MyRole != biz.MemberRoleMember || items[0].MyRole != 0 || items[1].MemberCount != 2 {
+		t.Errorf("viewer-dependent columns: %+v / %+v", items[1], items[0])
+	}
+	if items, total, err = e.groups.List(ctx, alice, "", true, 1, 10); err != nil || total != 1 || len(items) != 1 || items[0].ID != g1.ID {
+		t.Fatalf("List(mine) = %d items, total %d, err %v", len(items), total, err)
+	}
+	if _, total, err = e.groups.List(ctx, alice, "网络", false, 1, 10); err != nil || total != 1 {
+		t.Fatalf("List(keyword) total = %d, err %v", total, err)
+	}
+	if _, total, err = e.groups.List(ctx, alice, "%", false, 1, 10); err != nil || total != 0 {
+		t.Fatalf("List(LIKE metacharacter) total = %d, err %v, want 0", total, err)
+	}
+	if items, total, err = e.groups.List(ctx, alice, "", false, 2, 1); err != nil || total != 2 || len(items) != 1 || items[0].ID != g1.ID {
+		t.Fatalf("List(page 2 size 1) = %+v, total %d, err %v", items, total, err)
+	}
+	if items, total, err = e.groups.List(ctx, alice, "没有这个组", false, 1, 10); err != nil || total != 0 || len(items) != 0 {
+		t.Fatalf("List(no match) = %+v, total %d, err %v", items, total, err)
+	}
+
+	cands, err := e.groups.Candidates(ctx, "")
+	if err != nil {
+		t.Fatalf("Candidates() error = %v", err)
+	}
+	names := make([]string, 0, len(cands))
+	for _, c := range cands {
+		names = append(names, c.Username)
+	}
+	if !slices.Contains(names, "alice") || slices.Contains(names, "gone") || !slices.IsSorted(names) {
+		t.Errorf("Candidates() = %v: want sorted by username, without disabled users", names)
+	}
+	if cands, err = e.groups.Candidates(ctx, " ali "); err != nil || len(cands) != 1 || cands[0].Username != "alice" || !cands[0].Available {
+		t.Errorf("Candidates(keyword) = %+v, %v", cands, err)
 	}
 }

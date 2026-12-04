@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -55,7 +56,7 @@ func newPluginUsecase() (*ChannelUsecase, *channelRepoStub, *pluginCatalogStub) 
 		{Name: "sms_acme", Title: "ACME 短信", Enabled: true},
 		{Name: "voice_acme", Enabled: false},
 	}}
-	return NewPluginChannelUsecase(stub, new(eventWriterStub), stub, catalog), stub, catalog
+	return NewPluginChannelUsecase(stub, new(eventWriterStub), stub, catalog, netguard.Strict()), stub, catalog
 }
 
 // 插件渠道创建：secret / sign_secret 都可选；插件自己定义的配置落去掉多余空白的规范形式，未提供按空对象。
@@ -162,7 +163,7 @@ func TestChannelUsecase_PluginCatalogUnavailable(t *testing.T) {
 	stub := newChannelRepoStub()
 	for name, uc := range map[string]*ChannelUsecase{
 		"plain constructor": NewChannelUsecase(stub, new(eventWriterStub), stub),
-		"nil catalog":       NewPluginChannelUsecase(stub, new(eventWriterStub), stub, nil),
+		"nil catalog":       NewPluginChannelUsecase(stub, new(eventWriterStub), stub, nil, netguard.Strict()),
 	} {
 		_, err := uc.Create(ctx, newPluginChannel("sms", "sms_acme", `{}`))
 		if !errors.Is(err, ErrChannelConfigInvalid) || !strings.Contains(err.Error(), "plugin channels are not available") {

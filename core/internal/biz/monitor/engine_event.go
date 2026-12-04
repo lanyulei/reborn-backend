@@ -19,9 +19,10 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	notifyevents "github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 平台自监控事件的派发：评估引擎检测到数据源持续不可用 / 规则持续评估失败（及其恢复）时写
@@ -165,10 +166,7 @@ func (uc *EngineEventUsecase) notify(ctx context.Context, tx txrun.Tx, ev *Engin
 	if p.ObjectType == mc.EngineObjectRule {
 		p.URL = uc.siteURL + rulePathPrefix + p.ObjectID
 	}
-	raw, err := json.Marshal(p)
-	if err != nil {
-		return 0, "", fmt.Errorf("encode %s payload: %w", ev.Type, err)
-	}
+	body := notifyevents.MonitorEngine{Event: ev.Type, EngineEventPayload: p}
 	title := meta.title
 	if p.ObjectName != "" {
 		title += "：" + p.ObjectName
@@ -182,8 +180,8 @@ func (uc *EngineEventUsecase) notify(ctx context.Context, tx txrun.Tx, ev *Engin
 		if i > 0 {
 			key += ":" + strconv.Itoa(i)
 		}
-		if _, err := uc.events.NotifyEvent(ctx, tx, biznotify.Event{
-			BizID: mc.NotifyBizID, EventType: ev.Type, Severity: meta.severity, Title: title, Payload: raw,
+		if _, err := uc.events.NotifyEvent(ctx, tx, biznotify.Notice{
+			BizID: mc.NotifyBizID, Severity: meta.severity, Title: title, Payload: body,
 			GroupKey: engineGroupPrefix + strings.ReplaceAll(ev.ObjectID, "-", ""), DedupKey: key, Recipients: chunk,
 		}); err != nil {
 			return 0, "", err

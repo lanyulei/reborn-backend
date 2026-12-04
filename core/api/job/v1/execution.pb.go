@@ -2521,18 +2521,17 @@ const file_job_v1_execution_proto_rawDesc = "" +
 	"\x19CancelJobExecutionRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"P\n" +
 	"\x1aCancelJobExecutionResponse\x122\n" +
-	"\texecution\x18\x01 \x01(\v2\x14.job.v1.JobExecutionR\texecution2\xa3\n" +
-	"\n" +
-	"\x13JobExecutionService\x12\x8d\x01\n" +
-	"\x12SubmitJobExecution\x12!.job.v1.SubmitJobExecutionRequest\x1a\".job.v1.SubmitJobExecutionResponse\"0\xc2\xf3\x18\f执行作业\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/job/execution\x12}\n" +
-	"\x0eSubmitJobAdhoc\x12\x1d.job.v1.SubmitJobAdhocRequest\x1a\x1e.job.v1.SubmitJobAdhocResponse\",\xc2\xf3\x18\f快速执行\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/api/v1/job/adhoc\x12\x86\x01\n" +
-	"\rCheckJobAdhoc\x12\x1c.job.v1.CheckJobAdhocRequest\x1a\x1d.job.v1.CheckJobAdhocResponse\"8\xc2\xf3\x18\x12检查快速执行\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/job/adhoc:check\x12w\n" +
-	"\vGetJobStats\x12\x1a.job.v1.GetJobStatsRequest\x1a\x1b.job.v1.GetJobStatsResponse\"/\xc2\xf3\x18\x12查询执行统计\x82\xd3\xe4\x93\x02\x13\x12\x11/api/v1/job/stats\x12\x8d\x01\n" +
-	"\x11ListJobExecutions\x12 .job.v1.ListJobExecutionsRequest\x1a!.job.v1.ListJobExecutionsResponse\"3\xc2\xf3\x18\x12查询执行记录\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/job/execution\x12\x8c\x01\n" +
-	"\x0fGetJobExecution\x12\x1e.job.v1.GetJobExecutionRequest\x1a\x1f.job.v1.GetJobExecutionResponse\"8\xc2\xf3\x18\x12查询执行详情\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/job/execution/{id}\x12\xa3\x01\n" +
-	"\x15ListJobExecutionHosts\x12$.job.v1.ListJobExecutionHostsRequest\x1a%.job.v1.ListJobExecutionHostsResponse\"=\xc2\xf3\x18\x12查询执行主机\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/job/execution/{id}/host\x12\x99\x01\n" +
-	"\x12GetJobExecutionLog\x12!.job.v1.GetJobExecutionLogRequest\x1a\".job.v1.GetJobExecutionLogResponse\"<\xc2\xf3\x18\x12查询执行日志\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/job/execution/{id}/log\x12\x99\x01\n" +
-	"\x12CancelJobExecution\x12!.job.v1.CancelJobExecutionRequest\x1a\".job.v1.CancelJobExecutionResponse\"<\xc2\xf3\x18\f取消执行\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/job/execution/{id}:cancelB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"\texecution\x18\x01 \x01(\v2\x14.job.v1.JobExecutionR\texecution2\xf8\f\n" +
+	"\x13JobExecutionService\x12\xb7\x01\n" +
+	"\x12SubmitJobExecution\x12!.job.v1.SubmitJobExecutionRequest\x1a\".job.v1.SubmitJobExecutionResponse\"Z\xc2\xf3\x18\f执行作业\xca\xf3\x18\"job.execution.submit_job_execution\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/job/execution\x12\xa3\x01\n" +
+	"\x0eSubmitJobAdhoc\x12\x1d.job.v1.SubmitJobAdhocRequest\x1a\x1e.job.v1.SubmitJobAdhocResponse\"R\xc2\xf3\x18\f快速执行\xca\xf3\x18\x1ejob.execution.submit_job_adhoc\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/api/v1/job/adhoc\x12\xab\x01\n" +
+	"\rCheckJobAdhoc\x12\x1c.job.v1.CheckJobAdhocRequest\x1a\x1d.job.v1.CheckJobAdhocResponse\"]\xc2\xf3\x18\x12检查快速执行\xca\xf3\x18\x1djob.execution.check_job_adhoc\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/job/adhoc:check\x12\x96\x01\n" +
+	"\vGetJobStats\x12\x1a.job.v1.GetJobStatsRequest\x1a\x1b.job.v1.GetJobStatsResponse\"N\xc2\xf3\x18\x12查询执行统计\xca\xf3\x18\x1bjob.execution.get_job_stats\x82\xd3\xe4\x93\x02\x13\x12\x11/api/v1/job/stats\x12\xb2\x01\n" +
+	"\x11ListJobExecutions\x12 .job.v1.ListJobExecutionsRequest\x1a!.job.v1.ListJobExecutionsResponse\"X\xc2\xf3\x18\x12查询执行记录\xca\xf3\x18!job.execution.list_job_executions\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/job/execution\x12\xaf\x01\n" +
+	"\x0fGetJobExecution\x12\x1e.job.v1.GetJobExecutionRequest\x1a\x1f.job.v1.GetJobExecutionResponse\"[\xc2\xf3\x18\x12查询执行详情\xca\xf3\x18\x1fjob.execution.get_job_execution\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/job/execution/{id}\x12\xcd\x01\n" +
+	"\x15ListJobExecutionHosts\x12$.job.v1.ListJobExecutionHostsRequest\x1a%.job.v1.ListJobExecutionHostsResponse\"g\xc2\xf3\x18\x12查询执行主机\xca\xf3\x18&job.execution.list_job_execution_hosts\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/job/execution/{id}/host\x12\xc0\x01\n" +
+	"\x12GetJobExecutionLog\x12!.job.v1.GetJobExecutionLogRequest\x1a\".job.v1.GetJobExecutionLogResponse\"c\xc2\xf3\x18\x12查询执行日志\xca\xf3\x18#job.execution.get_job_execution_log\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/job/execution/{id}/log\x12\xbf\x01\n" +
+	"\x12CancelJobExecution\x12!.job.v1.CancelJobExecutionRequest\x1a\".job.v1.CancelJobExecutionResponse\"b\xc2\xf3\x18\f取消执行\xca\xf3\x18\"job.execution.cancel_job_execution\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/job/execution/{id}:cancelB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_execution_proto_rawDescOnce sync.Once

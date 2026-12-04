@@ -14,7 +14,8 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -227,7 +228,7 @@ func TestIntegration_SubProcessBusinessReference(t *testing.T) {
 	if len(stub.finished) != 0 {
 		t.Fatalf("OnInstanceFinished fired for a child: %v", stub.finished)
 	}
-	jobs := biz.NewJobUsecase(rt, e.jobs, e.jobs, e.cfg, NewWebhookCaller().WithInsecure(), e.log())
+	jobs := biz.NewJobUsecase(rt, e.jobs, e.jobs, e.cfg, NewWebhookCaller(netguard.Strict()).WithInsecure(), e.log())
 	if n, err := jobs.RunDue(ctx); err != nil || n != 1 {
 		t.Fatalf("RunDue(resume) = %d, err %v", n, err)
 	}
@@ -335,7 +336,7 @@ func TestIntegration_TaskViews(t *testing.T) {
 func TestIntegration_JobKindsClaimedSeparately(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	hook, err := biz.NewWebhookUsecase(e.cfg).Create(ctx, &biz.Webhook{Name: "hook", URL: "https://hooks.example.com/never", Status: 1})
+	hook, err := biz.NewWebhookUsecase(e.cfg, netguard.Strict()).Create(ctx, &biz.Webhook{Name: "hook", URL: "https://hooks.example.com/never", Status: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

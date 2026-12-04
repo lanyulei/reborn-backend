@@ -193,7 +193,7 @@ func (r *schedulerRepo) EnqueueDue(ctx context.Context, now time.Time) (int, err
 			}
 			tag, err := tx.Exec(ctx,
 				`INSERT INTO cmdb_sync_task (id, source_id, trigger, status, create_time) VALUES ($1, $2, $3, $4, now())
-				 ON CONFLICT (source_id) WHERE status IN ('pending', 'running') DO NOTHING`,
+				 ON CONFLICT (source_id) WHERE status IN (`+cmdbcontract.SQLTaskActive+`) DO NOTHING`,
 				taskID, id, cmdbcontract.TriggerSchedule, cmdbcontract.TaskPending)
 			if err != nil {
 				return fmt.Errorf("enqueue task: %w", err)

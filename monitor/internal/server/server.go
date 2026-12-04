@@ -1,35 +1,27 @@
 // Package server 构造传输层与后台循环的装配：角色门控（SERVER_ROLES）、HTTP
-// （仅 /healthz /metrics）、指标。评估引擎不暴露业务接口。
+// （仅 /healthz /livez /metrics）、指标。评估引擎不暴露业务接口。
 package server
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
 	"log/slog"
-	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/httpx"
+	"github.com/lanyulei/reborn/backend/kit/instance"
 	"github.com/lanyulei/reborn/backend/kit/loop"
+	"github.com/lanyulei/reborn/backend/kit/obs"
 	kitroles "github.com/lanyulei/reborn/backend/kit/roles"
 	"github.com/lanyulei/reborn/backend/monitor/internal/biz"
 	"github.com/lanyulei/reborn/backend/monitor/internal/conf"
 	"github.com/lanyulei/reborn/backend/monitor/internal/worker"
 
-	"github.com/go-kratos/kratos/v3/middleware/logging"
-	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport"
 	khttp "github.com/go-kratos/kratos/v3/transport/http"
 	"github.com/google/wire"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/exporters/prometheus"
 	"go.opentelemetry.io/otel/metric"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
 // ProviderSet is server providers.
@@ -41,23 +33,13 @@ var ProviderSet = wire.NewSet(
 // AppVersion 程序版本（main 的 -ldflags 注入值）。
 type AppVersion string
 
-// maxInstanceHost 实例 ID 里主机名的最大长度（lease_owner / instance 均为 varchar(64)）。
-const maxInstanceHost = 40
+// maxInstanceID 实例 ID 的最大长度：lease_owner / instance 均为 varchar(64)，留出循环序号后缀。
+const maxInstanceID = 53
 
 // NewInstanceInfo 本实例的身份：ID = 主机名 + 启动时生成的随机串（进程重启后必不相同），用作心跳行的主键
 // 与任务属主令牌的前缀。
 func NewInstanceInfo(roles Roles, version AppVersion) (biz.InstanceInfo, error) {
-	nonce := make([]byte, 6)
-	if _, err := rand.Read(nonce); err != nil {
-		return biz.InstanceInfo{}, err
-	}
-	host, _ := os.Hostname()
-	if len(host) > maxInstanceHost {
-		host = host[:maxInstanceHost]
-	}
-	return biz.InstanceInfo{
-		ID: host + "-" + hex.EncodeToString(nonce), Roles: strings.Join(roles.List(), ","), Version: string(version),
-	}, nil
+	return biz.InstanceInfo{ID: instance.ID(maxInstanceID), Roles: strings.Join(roles.List(allRoles...), ","), Version: string(version)}, nil
 }
 
 // 角色名。
@@ -68,41 +50,26 @@ const (
 	RoleEvaluator = "evaluator"
 )
 
-// Roles 启用的角色集合。
-type Roles map[string]struct{}
+// allRoles 全部角色（固定顺序，日志用）。
+var allRoles = []string{RolePlanner, RoleEvaluator}
 
-// NewRoles 解析角色：环境变量 SERVER_ROLES 优先，其次 conf.engine.roles，两者皆空 = 全部角色；
-// 未知角色名直接装配失败。
-func NewRoles(c *conf.Engine) (Roles, error) {
-	set, _, err := kitroles.Resolve(c.GetRoles(), RolePlanner, RoleEvaluator)
+// Roles 启用的角色集合（kit/roles.Set）。
+type Roles = kitroles.Set
+
+// NewRoles 解析角色：环境变量 SERVER_ROLES 优先，其次 server.roles（旧键 engine.roles 仍被读取、启动 WARN），
+// 全部为空 = 全部角色；未知角色名直接装配失败。
+func NewRoles(s *conf.Server, c *conf.Engine, logger *slog.Logger) (Roles, error) {
+	set, _, err := kitroles.Resolve(kitroles.Legacy(logger, s.GetRoles(), c.GetRoles(), "engine.roles"), allRoles...)
 	if err != nil {
 		return nil, err
 	}
-	return Roles(set), nil
+	return set, nil
 }
 
-// Has 报告角色是否启用。
-func (r Roles) Has(role string) bool {
-	_, ok := r[role]
-	return ok
-}
-
-// List 按固定顺序列出已启用角色（日志用）。
-func (r Roles) List() []string {
-	out := make([]string, 0, 2)
-	for _, role := range []string{RolePlanner, RoleEvaluator} {
-		if r.Has(role) {
-			out = append(out, role)
-		}
-	}
-	return out
-}
-
-// Metrics 评估引擎可观测指标（OTel → Prometheus /metrics），指标名前缀 monitor_。
+// Metrics 评估引擎可观测指标（OTel → Prometheus /metrics），指标名前缀 monitor_。底座 kit/obs.Meter 提供
+// monitor_loop_runs_total / monitor_loop_items_total（loop.Recorder）与 Meter()。
 type Metrics struct {
-	provider *sdkmetric.MeterProvider
-	loopRuns metric.Int64Counter
-	items    metric.Int64Counter
+	*obs.Meter
 	evals    metric.Int64Counter
 	evalTime metric.Float64Histogram
 	evalLag  metric.Float64Histogram
@@ -127,19 +94,12 @@ var outboxKinds = [...]string{"unknown", "firing", "repeat", "resolved", "escala
 
 // NewMetrics 构造指标与导出器。
 func NewMetrics() (*Metrics, func(), error) {
-	exporter, err := prometheus.New()
+	base, cleanup, err := obs.NewMeter("monitor")
 	if err != nil {
-		return nil, nil, fmt.Errorf("init prometheus exporter: %w", err)
-	}
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(exporter))
-	meter := provider.Meter("reborn/monitor")
-	m := &Metrics{provider: provider}
-	if m.loopRuns, err = meter.Int64Counter("monitor_loop_runs_total", metric.WithDescription("worker loop iterations by loop and result")); err != nil {
 		return nil, nil, err
 	}
-	if m.items, err = meter.Int64Counter("monitor_loop_items_total", metric.WithDescription("items processed by worker loop")); err != nil {
-		return nil, nil, err
-	}
+	meter := base.Meter()
+	m := &Metrics{Meter: base}
 	if m.evals, err = meter.Int64Counter("monitor_evaluations_total", metric.WithDescription("rule evaluations by result")); err != nil {
 		return nil, nil, err
 	}
@@ -185,22 +145,7 @@ func NewMetrics() (*Metrics, func(), error) {
 	if m.engineEv, err = meter.Int64Counter("monitor_engine_events_total", metric.WithDescription("self-monitoring events queued by type")); err != nil {
 		return nil, nil, err
 	}
-	return m, func() { _ = provider.Shutdown(context.Background()) }, nil
-}
-
-// Meter 返回引擎的 OTel Meter，供后续用例登记自己的指标（名称须带 monitor_ 前缀）。
-func (m *Metrics) Meter() metric.Meter { return m.provider.Meter("reborn/monitor") }
-
-// Record implements loop.Recorder.
-func (m *Metrics) Record(ctx context.Context, name string, items int, err error) {
-	result := "ok"
-	if err != nil {
-		result = "error"
-	}
-	m.loopRuns.Add(ctx, 1, metric.WithAttributes(attribute.String("loop", name), attribute.String("result", result)))
-	if items > 0 {
-		m.items.Add(ctx, int64(items), metric.WithAttributes(attribute.String("loop", name)))
-	}
+	return m, cleanup, nil
 }
 
 // ObserveEval implements biz.Observer.
@@ -249,37 +194,12 @@ func (m *Metrics) AddEngineEvents(ctx context.Context, typ string, n int) {
 	m.engineEv.Add(ctx, int64(n), metric.WithAttributes(attribute.String("type", typ)))
 }
 
-// NewHTTPServer HTTP 服务器：只注册 /healthz 与 /metrics，没有业务路由。
-// 中间件：recovery → logging。
+// NewHTTPServer HTTP 服务器（kit/httpx.NewPlaneServer）：只有 /healthz（数据库可达）、/livez 与 /metrics，没有业务路由。
 func NewHTTPServer(c *conf.Server, logger *slog.Logger, pinger biz.Pinger) *khttp.Server {
-	opts := []khttp.ServerOption{
-		khttp.Middleware(
-			recovery.Recovery(),
-			logging.Server(logger),
-		),
-		khttp.Filter(httpx.LimitRequestBody),
-	}
-	if c.GetHttp().GetNetwork() != "" {
-		opts = append(opts, khttp.Network(c.GetHttp().GetNetwork()))
-	}
-	if c.GetHttp().GetAddr() != "" {
-		opts = append(opts, khttp.Address(c.GetHttp().GetAddr()))
-	}
-	if c.GetHttp().GetTimeout() != nil {
-		opts = append(opts, khttp.Timeout(c.GetHttp().GetTimeout().AsDuration()))
-	}
-	srv := khttp.NewServer(opts...)
-	httpx.HardenServer(srv)
-	srv.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		if err := pinger.Ping(); err != nil {
-			http.Error(w, "database unreachable: "+err.Error(), http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("ok"))
+	return httpx.NewPlaneServer(c.GetHttp(), httpx.PlaneOptions{
+		Logger: logger,
+		Probes: []httpx.Probe{{Name: "database", Check: func(context.Context) error { return pinger.Ping() }}},
 	})
-	srv.Handle("/metrics", promhttp.Handler())
-	return srv
 }
 
 // NewServers 按角色装配 kratos 托管的全部 Server：HTTP 恒有；规划器与评估器循环按角色门控。
@@ -301,6 +221,6 @@ func NewServers(roles Roles, logger *slog.Logger, hs *khttp.Server, workers *wor
 		}
 		evaluators = len(workers.Evaluators)
 	}
-	logger.Info("monitor engine roles enabled", "roles", roles.List(), "planner_loops", planner, "evaluator_loops", evaluators)
+	logger.Info("monitor engine roles enabled", "roles", roles.List(allRoles...), "planner_loops", planner, "evaluator_loops", evaluators)
 	return servers
 }

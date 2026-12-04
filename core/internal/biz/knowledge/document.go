@@ -2,7 +2,6 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,17 +10,18 @@ import (
 	"unicode"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/secretscan"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 通知事件类型（notify 管道按 event_type 路由）。
 const (
-	// EventReviewPending 文档提交审核，通知空间负责人。
-	EventReviewPending = "knowledge.review_pending"
-	// EventReviewDue 文档复审到期（前 7 天与到期后），通知文档负责人。
-	EventReviewDue = "knowledge.review_due"
+	// EventReviewPending 文档提交审核，通知空间负责人（载荷 events.KnowledgeReviewPending）。
+	EventReviewPending = events.KnowledgeReviewPendingEvent
+	// EventReviewDue 文档复审到期（前 7 天与到期后），通知文档负责人（载荷 events.KnowledgeReviewDue）。
+	EventReviewDue = events.KnowledgeReviewDueEvent
 	// NotifyBizID 通知事件的业务标识。
 	NotifyBizID = "knowledge"
 )
@@ -368,12 +368,12 @@ func (uc *DocumentUsecase) notifyReviewPending(ctx context.Context, doc *Documen
 	if space.OwnerID == "" || space.OwnerID == actor {
 		return
 	}
-	payload, _ := json.Marshal(map[string]any{
-		"documentId": doc.ID, "title": doc.Title, "space": space.Name, "submitter": actor, "path": "/knowledge/doc/" + doc.ID,
-	})
+	payload := events.KnowledgeReviewPending{
+		DocumentID: doc.ID, Title: doc.Title, Space: space.Name, Submitter: actor, Path: "/knowledge/doc/" + doc.ID,
+	}
 	_ = uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
-		_, err := uc.notify.NotifyEvent(ctx, tx, biznotify.Event{
-			BizID: NotifyBizID, EventType: EventReviewPending, Severity: 1,
+		_, err := uc.notify.NotifyEvent(ctx, tx, biznotify.Notice{
+			BizID: NotifyBizID, Severity: 1,
 			Title: "知识文档待审核：" + doc.Title, Payload: payload, Recipients: []string{space.OwnerID},
 			DedupKey: EventReviewPending + ":" + doc.ID + ":" + uc.now().Format("2006-01-02"),
 		})

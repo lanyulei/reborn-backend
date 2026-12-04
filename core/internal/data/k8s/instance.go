@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/k8splane"
@@ -96,11 +98,8 @@ func (r *instanceResolver) Any(ctx context.Context) (string, error) {
 	err := r.data.Pool.QueryRow(ctx,
 		`SELECT addr FROM k8s_instance WHERE heartbeat_time > now() - make_interval(secs => $1) ORDER BY clusters, id LIMIT 1`,
 		instanceLiveSeconds).Scan(&addr)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", biz.ErrPlaneUnavailable
-	}
 	if err != nil {
-		return "", fmt.Errorf("resolve k8s data plane instance: %w", err)
+		return "", dbx.OrNotFoundf(err, biz.ErrPlaneUnavailable, "resolve k8s data plane instance")
 	}
 	r.mu.Lock()
 	r.any = cachedAddr{addr: addr, expire: now.Add(instanceTTL)}

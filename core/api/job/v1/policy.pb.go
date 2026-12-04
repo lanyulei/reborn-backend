@@ -1101,15 +1101,16 @@ const file_job_v1_policy_proto_rawDesc = "" +
 	"\x16UpdateJobPolicyRequest\x121\n" +
 	"\x06policy\x18\x01 \x01(\v2\x11.job.v1.JobPolicyB\x06\xbaH\x03\xc8\x01\x01R\x06policy\"D\n" +
 	"\x17UpdateJobPolicyResponse\x12)\n" +
-	"\x06policy\x18\x01 \x01(\v2\x11.job.v1.JobPolicyR\x06policy2\xa6\b\n" +
-	"\x10JobPolicyService\x12\x90\x01\n" +
-	"\x10ListJobRiskRules\x12\x1f.job.v1.ListJobRiskRulesRequest\x1a .job.v1.ListJobRiskRulesResponse\"9\xc2\xf3\x18\x18查询高危命令规则\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/job/risk-rule\x12\x96\x01\n" +
-	"\x11CreateJobRiskRule\x12 .job.v1.CreateJobRiskRuleRequest\x1a!.job.v1.CreateJobRiskRuleResponse\"<\xc2\xf3\x18\x18新建高危命令规则\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/job/risk-rule\x12\x9b\x01\n" +
-	"\x11UpdateJobRiskRule\x12 .job.v1.UpdateJobRiskRuleRequest\x1a!.job.v1.UpdateJobRiskRuleResponse\"A\xc2\xf3\x18\x18编辑高危命令规则\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/job/risk-rule/{id}\x12\x98\x01\n" +
-	"\x11DeleteJobRiskRule\x12 .job.v1.DeleteJobRiskRuleRequest\x1a!.job.v1.DeleteJobRiskRuleResponse\">\xc2\xf3\x18\x18删除高危命令规则\x82\xd3\xe4\x93\x02\x1c*\x1a/api/v1/job/risk-rule/{id}\x12\x98\x01\n" +
-	"\x10TestJobRiskRules\x12\x1f.job.v1.TestJobRiskRulesRequest\x1a .job.v1.TestJobRiskRulesResponse\"A\xc2\xf3\x18\x18测试高危命令规则\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/job/risk-rule:test\x12\x81\x01\n" +
-	"\fGetJobPolicy\x12\x1b.job.v1.GetJobPolicyRequest\x1a\x1c.job.v1.GetJobPolicyResponse\"6\xc2\xf3\x18\x18查询作业全局策略\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/job/policy\x12\x8d\x01\n" +
-	"\x0fUpdateJobPolicy\x12\x1e.job.v1.UpdateJobPolicyRequest\x1a\x1f.job.v1.UpdateJobPolicyResponse\"9\xc2\xf3\x18\x18更新作业全局策略\x82\xd3\xe4\x93\x02\x17:\x01*\x1a\x12/api/v1/job/policyB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"\x06policy\x18\x01 \x01(\v2\x11.job.v1.JobPolicyR\x06policy2\x94\n" +
+	"\n" +
+	"\x10JobPolicyService\x12\xb2\x01\n" +
+	"\x10ListJobRiskRules\x12\x1f.job.v1.ListJobRiskRulesRequest\x1a .job.v1.ListJobRiskRulesResponse\"[\xc2\xf3\x18\x18查询高危命令规则\xca\xf3\x18\x1ejob.policy.list_job_risk_rules\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/job/risk-rule\x12\xb9\x01\n" +
+	"\x11CreateJobRiskRule\x12 .job.v1.CreateJobRiskRuleRequest\x1a!.job.v1.CreateJobRiskRuleResponse\"_\xc2\xf3\x18\x18新建高危命令规则\xca\xf3\x18\x1fjob.policy.create_job_risk_rule\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/job/risk-rule\x12\xbe\x01\n" +
+	"\x11UpdateJobRiskRule\x12 .job.v1.UpdateJobRiskRuleRequest\x1a!.job.v1.UpdateJobRiskRuleResponse\"d\xc2\xf3\x18\x18编辑高危命令规则\xca\xf3\x18\x1fjob.policy.update_job_risk_rule\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/job/risk-rule/{id}\x12\xbb\x01\n" +
+	"\x11DeleteJobRiskRule\x12 .job.v1.DeleteJobRiskRuleRequest\x1a!.job.v1.DeleteJobRiskRuleResponse\"a\xc2\xf3\x18\x18删除高危命令规则\xca\xf3\x18\x1fjob.policy.delete_job_risk_rule\x82\xd3\xe4\x93\x02\x1c*\x1a/api/v1/job/risk-rule/{id}\x12\xbe\x01\n" +
+	"\x10TestJobRiskRules\x12\x1f.job.v1.TestJobRiskRulesRequest\x1a .job.v1.TestJobRiskRulesResponse\"g\xc2\xf3\x18\x18测试高危命令规则\xca\xf3\x18\x1ejob.policy.test_job_risk_rules\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/job/risk-rule:test\x12\x9e\x01\n" +
+	"\fGetJobPolicy\x12\x1b.job.v1.GetJobPolicyRequest\x1a\x1c.job.v1.GetJobPolicyResponse\"S\xc2\xf3\x18\x18查询作业全局策略\xca\xf3\x18\x19job.policy.get_job_policy\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/job/policy\x12\xad\x01\n" +
+	"\x0fUpdateJobPolicy\x12\x1e.job.v1.UpdateJobPolicyRequest\x1a\x1f.job.v1.UpdateJobPolicyResponse\"Y\xc2\xf3\x18\x18更新作业全局策略\xca\xf3\x18\x1cjob.policy.update_job_policy\x82\xd3\xe4\x93\x02\x17:\x01*\x1a\x12/api/v1/job/policyB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_policy_proto_rawDescOnce sync.Once

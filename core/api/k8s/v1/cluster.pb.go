@@ -1974,20 +1974,19 @@ const file_k8s_v1_cluster_proto_rawDesc = "" +
 	"\x11approval_required\x18\n" +
 	" \x01(\bR\x10approvalRequired\"I\n" +
 	"\x1aListClusterOptionsResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.k8s.v1.ClusterOptionR\x05items2\xe9\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.k8s.v1.ClusterOptionR\x05items2\x9c\r\n" +
+	"\x11K8sClusterService\x12\x93\x01\n" +
+	"\fListClusters\x12\x1b.k8s.v1.ListClustersRequest\x1a\x1c.k8s.v1.ListClustersResponse\"H\xc2\xf3\x18\f查询集群\xca\xf3\x18\x19k8s.cluster.list_clusters\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/k8s/cluster\x12\x90\x01\n" +
 	"\n" +
-	"\x11K8sClusterService\x12v\n" +
-	"\fListClusters\x12\x1b.k8s.v1.ListClustersRequest\x1a\x1c.k8s.v1.ListClustersResponse\"+\xc2\xf3\x18\f查询集群\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/k8s/cluster\x12u\n" +
-	"\n" +
-	"GetCluster\x12\x19.k8s.v1.GetClusterRequest\x1a\x1a.k8s.v1.GetClusterResponse\"0\xc2\xf3\x18\f查看集群\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/k8s/cluster/{id}\x12|\n" +
-	"\rCreateCluster\x12\x1c.k8s.v1.CreateClusterRequest\x1a\x1d.k8s.v1.CreateClusterResponse\".\xc2\xf3\x18\f接入集群\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/k8s/cluster\x12\x81\x01\n" +
-	"\rUpdateCluster\x12\x1c.k8s.v1.UpdateClusterRequest\x1a\x1d.k8s.v1.UpdateClusterResponse\"3\xc2\xf3\x18\f编辑集群\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/k8s/cluster/{id}\x12~\n" +
-	"\rDeleteCluster\x12\x1c.k8s.v1.DeleteClusterRequest\x1a\x1d.k8s.v1.DeleteClusterResponse\"0\xc2\xf3\x18\f移除集群\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/k8s/cluster/{id}\x12\x98\x01\n" +
-	"\x0fParseKubeconfig\x12\x1e.k8s.v1.ParseKubeconfigRequest\x1a\x1f.k8s.v1.ParseKubeconfigResponse\"D\xc2\xf3\x18\x11解析 kubeconfig\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/k8s/cluster:parse-kubeconfig\x12\x81\x01\n" +
-	"\vTestCluster\x12\x1a.k8s.v1.TestClusterRequest\x1a\x1b.k8s.v1.TestClusterResponse\"9\xc2\xf3\x18\x12测试集群连接\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/k8s/cluster:test\x12\x99\x01\n" +
-	"\fInstallAgent\x12\x1b.k8s.v1.InstallAgentRequest\x1a\x1c.k8s.v1.InstallAgentResponse\"N\xc2\xf3\x18\x19生成 Agent 安装命令\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/k8s/cluster/{id}:agent-install\x12\x8f\x01\n" +
-	"\vRevokeAgent\x12\x1a.k8s.v1.RevokeAgentRequest\x1a\x1b.k8s.v1.RevokeAgentResponse\"G\xc2\xf3\x18\x13吊销 Agent 令牌\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/k8s/cluster/{id}:agent-revoke\x12\x95\x01\n" +
-	"\x12ListClusterOptions\x12!.k8s.v1.ListClusterOptionsRequest\x1a\".k8s.v1.ListClusterOptionsResponse\"8\xc2\xf3\x18\x12查询可用集群\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/k8s/cluster-optionB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
+	"GetCluster\x12\x19.k8s.v1.GetClusterRequest\x1a\x1a.k8s.v1.GetClusterResponse\"K\xc2\xf3\x18\f查看集群\xca\xf3\x18\x17k8s.cluster.get_cluster\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/k8s/cluster/{id}\x12\x9a\x01\n" +
+	"\rCreateCluster\x12\x1c.k8s.v1.CreateClusterRequest\x1a\x1d.k8s.v1.CreateClusterResponse\"L\xc2\xf3\x18\f接入集群\xca\xf3\x18\x1ak8s.cluster.create_cluster\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/k8s/cluster\x12\x9f\x01\n" +
+	"\rUpdateCluster\x12\x1c.k8s.v1.UpdateClusterRequest\x1a\x1d.k8s.v1.UpdateClusterResponse\"Q\xc2\xf3\x18\f编辑集群\xca\xf3\x18\x1ak8s.cluster.update_cluster\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/k8s/cluster/{id}\x12\x9c\x01\n" +
+	"\rDeleteCluster\x12\x1c.k8s.v1.DeleteClusterRequest\x1a\x1d.k8s.v1.DeleteClusterResponse\"N\xc2\xf3\x18\f移除集群\xca\xf3\x18\x1ak8s.cluster.delete_cluster\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/k8s/cluster/{id}\x12\xb8\x01\n" +
+	"\x0fParseKubeconfig\x12\x1e.k8s.v1.ParseKubeconfigRequest\x1a\x1f.k8s.v1.ParseKubeconfigResponse\"d\xc2\xf3\x18\x11解析 kubeconfig\xca\xf3\x18\x1ck8s.cluster.parse_kubeconfig\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/k8s/cluster:parse-kubeconfig\x12\x9d\x01\n" +
+	"\vTestCluster\x12\x1a.k8s.v1.TestClusterRequest\x1a\x1b.k8s.v1.TestClusterResponse\"U\xc2\xf3\x18\x12测试集群连接\xca\xf3\x18\x18k8s.cluster.test_cluster\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/k8s/cluster:test\x12\xb6\x01\n" +
+	"\fInstallAgent\x12\x1b.k8s.v1.InstallAgentRequest\x1a\x1c.k8s.v1.InstallAgentResponse\"k\xc2\xf3\x18\x19生成 Agent 安装命令\xca\xf3\x18\x19k8s.cluster.install_agent\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/k8s/cluster/{id}:agent-install\x12\xab\x01\n" +
+	"\vRevokeAgent\x12\x1a.k8s.v1.RevokeAgentRequest\x1a\x1b.k8s.v1.RevokeAgentResponse\"c\xc2\xf3\x18\x13吊销 Agent 令牌\xca\xf3\x18\x18k8s.cluster.revoke_agent\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/k8s/cluster/{id}:agent-revoke\x12\xbd\x01\n" +
+	"\x12ListClusterOptions\x12!.k8s.v1.ListClusterOptionsRequest\x1a\".k8s.v1.ListClusterOptionsResponse\"`\xc2\xf3\x18\x12查询可用集群\xca\xf3\x18 k8s.cluster.list_cluster_options\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/k8s/cluster-optionB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
 
 var (
 	file_k8s_v1_cluster_proto_rawDescOnce sync.Once

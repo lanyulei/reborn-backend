@@ -1776,17 +1776,16 @@ const file_monitor_v1_escalation_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x1f\n" +
 	"\x1dListOncallGroupOptionsRequest\"U\n" +
 	"\x1eListOncallGroupOptionsResponse\x123\n" +
-	"\x05items\x18\x01 \x03(\v2\x1d.monitor.v1.OncallGroupOptionR\x05items2\xd7\n" +
-	"\n" +
-	"\x18MonitorEscalationService\x12\x94\x01\n" +
-	"\x0fListEscalations\x12\".monitor.v1.ListEscalationsRequest\x1a#.monitor.v1.ListEscalationsResponse\"8\xc2\xf3\x18\x12查询升级策略\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/escalation\x12\x99\x01\n" +
-	"\rGetEscalation\x12 .monitor.v1.GetEscalationRequest\x1a!.monitor.v1.GetEscalationResponse\"C\xc2\xf3\x18\x18查询升级策略详情\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/monitor/escalation/{id}\x12\x9a\x01\n" +
-	"\x10CreateEscalation\x12#.monitor.v1.CreateEscalationRequest\x1a$.monitor.v1.CreateEscalationResponse\";\xc2\xf3\x18\x12新建升级策略\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/escalation\x12\x9f\x01\n" +
-	"\x10UpdateEscalation\x12#.monitor.v1.UpdateEscalationRequest\x1a$.monitor.v1.UpdateEscalationResponse\"@\xc2\xf3\x18\x12编辑升级策略\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/escalation/{id}\x12\x9c\x01\n" +
-	"\x10DeleteEscalation\x12#.monitor.v1.DeleteEscalationRequest\x1a$.monitor.v1.DeleteEscalationResponse\"=\xc2\xf3\x18\x12删除升级策略\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/escalation/{id}\x12\xb2\x01\n" +
-	"\x12EstimateEscalation\x12%.monitor.v1.EstimateEscalationRequest\x1a&.monitor.v1.EstimateEscalationResponse\"M\xc2\xf3\x18\x1b估算升级策略通知量\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/monitor/escalation:estimate\x12\xb6\x01\n" +
-	"\x15ListEscalationOptions\x12(.monitor.v1.ListEscalationOptionsRequest\x1a).monitor.v1.ListEscalationOptionsResponse\"H\xc2\xf3\x18\x1b查询升级策略候选项\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/escalation-option\x12\xbb\x01\n" +
-	"\x16ListOncallGroupOptions\x12).monitor.v1.ListOncallGroupOptionsRequest\x1a*.monitor.v1.ListOncallGroupOptionsResponse\"J\xc2\xf3\x18\x1b查询值班分组候选项\x82\xd3\xe4\x93\x02%\x12#/api/v1/monitor/oncall-group-optionB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\x05items\x18\x01 \x03(\v2\x1d.monitor.v1.OncallGroupOptionR\x05items2\xa3\r\n" +
+	"\x18MonitorEscalationService\x12\xbb\x01\n" +
+	"\x0fListEscalations\x12\".monitor.v1.ListEscalationsRequest\x1a#.monitor.v1.ListEscalationsResponse\"_\xc2\xf3\x18\x12查询升级策略\xca\xf3\x18#monitor.escalation.list_escalations\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/escalation\x12\xbe\x01\n" +
+	"\rGetEscalation\x12 .monitor.v1.GetEscalationRequest\x1a!.monitor.v1.GetEscalationResponse\"h\xc2\xf3\x18\x18查询升级策略详情\xca\xf3\x18!monitor.escalation.get_escalation\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/monitor/escalation/{id}\x12\xc2\x01\n" +
+	"\x10CreateEscalation\x12#.monitor.v1.CreateEscalationRequest\x1a$.monitor.v1.CreateEscalationResponse\"c\xc2\xf3\x18\x12新建升级策略\xca\xf3\x18$monitor.escalation.create_escalation\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/escalation\x12\xc7\x01\n" +
+	"\x10UpdateEscalation\x12#.monitor.v1.UpdateEscalationRequest\x1a$.monitor.v1.UpdateEscalationResponse\"h\xc2\xf3\x18\x12编辑升级策略\xca\xf3\x18$monitor.escalation.update_escalation\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/escalation/{id}\x12\xc4\x01\n" +
+	"\x10DeleteEscalation\x12#.monitor.v1.DeleteEscalationRequest\x1a$.monitor.v1.DeleteEscalationResponse\"e\xc2\xf3\x18\x12删除升级策略\xca\xf3\x18$monitor.escalation.delete_escalation\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/escalation/{id}\x12\xdc\x01\n" +
+	"\x12EstimateEscalation\x12%.monitor.v1.EstimateEscalationRequest\x1a&.monitor.v1.EstimateEscalationResponse\"w\xc2\xf3\x18\x1b估算升级策略通知量\xca\xf3\x18&monitor.escalation.estimate_escalation\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/monitor/escalation:estimate\x12\xe4\x01\n" +
+	"\x15ListEscalationOptions\x12(.monitor.v1.ListEscalationOptionsRequest\x1a).monitor.v1.ListEscalationOptionsResponse\"v\xc2\xf3\x18\x1b查询升级策略候选项\xca\xf3\x18*monitor.escalation.list_escalation_options\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/escalation-option\x12\xeb\x01\n" +
+	"\x16ListOncallGroupOptions\x12).monitor.v1.ListOncallGroupOptionsRequest\x1a*.monitor.v1.ListOncallGroupOptionsResponse\"z\xc2\xf3\x18\x1b查询值班分组候选项\xca\xf3\x18,monitor.escalation.list_oncall_group_options\x82\xd3\xe4\x93\x02%\x12#/api/v1/monitor/oncall-group-optionB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_escalation_proto_rawDescOnce sync.Once

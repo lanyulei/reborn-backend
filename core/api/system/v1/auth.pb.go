@@ -742,7 +742,7 @@ var File_system_v1_auth_proto protoreflect.FileDescriptor
 
 const file_system_v1_auth_proto_rawDesc = "" +
 	"\n" +
-	"\x14system/v1/auth.proto\x12\tsystem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x19google/api/httpbody.proto\x1a\x1bbuf/validate/validate.proto\x1a\x14system/v1/role.proto\x1a\x14system/v1/user.proto\"p\n" +
+	"\x14system/v1/auth.proto\x12\tsystem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bsystem/v1/annotations.proto\x1a\x19google/api/httpbody.proto\x1a\x1bbuf/validate/validate.proto\x1a\x14system/v1/role.proto\x1a\x14system/v1/user.proto\"p\n" +
 	"\fLoginRequest\x128\n" +
 	"\busername\x18\x01 \x01(\tB\x1c\xbaH\x19r\x172\x15^[a-zA-Z0-9_-]{3,64}$R\busername\x12&\n" +
 	"\bpassword\x18\x02 \x01(\tB\n" +
@@ -788,16 +788,16 @@ const file_system_v1_auth_proto_rawDesc = "" +
 	"\xbaH\ar\x05\x10\b\x18\x80\x02R\vnewPassword\"\x1a\n" +
 	"\x18ChangeMyPasswordResponse\"0\n" +
 	"\x14GetUserAvatarRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id2\xfa\x05\n" +
-	"\vAuthService\x12T\n" +
-	"\x05Login\x12\x17.system.v1.LoginRequest\x1a\x18.system.v1.LoginResponse\"\x18\x82\xd3\xe4\x93\x02\x12:\x01*\"\r/api/v1/login\x12q\n" +
-	"\fRefreshToken\x12\x1e.system.v1.RefreshTokenRequest\x1a\x1f.system.v1.RefreshTokenResponse\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/token/refresh\x12X\n" +
-	"\x06Logout\x12\x18.system.v1.LogoutRequest\x1a\x19.system.v1.LogoutResponse\"\x19\x82\xd3\xe4\x93\x02\x13:\x01*\"\x0e/api/v1/logout\x12l\n" +
-	"\x0fGetLoginProfile\x12!.system.v1.GetLoginProfileRequest\x1a\".system.v1.GetLoginProfileResponse\"\x12\x82\xd3\xe4\x93\x02\f\x12\n" +
-	"/api/v1/me\x12s\n" +
-	"\x0eUploadMyAvatar\x12 .system.v1.UploadMyAvatarRequest\x1a!.system.v1.UploadMyAvatarResponse\"\x1c\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/api/v1/me/avatar\x12h\n" +
-	"\rGetUserAvatar\x12\x1f.system.v1.GetUserAvatarRequest\x1a\x14.google.api.HttpBody\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/user/{id}/avatar\x12{\n" +
-	"\x10ChangeMyPassword\x12\".system.v1.ChangeMyPasswordRequest\x1a#.system.v1.ChangeMyPasswordResponse\"\x1e\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/me/passwordB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id2\xed\a\n" +
+	"\vAuthService\x12m\n" +
+	"\x05Login\x12\x17.system.v1.LoginRequest\x1a\x18.system.v1.LoginResponse\"1\xca\xf3\x18\x11system.auth.login\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x12:\x01*\"\r/api/v1/login\x12\x92\x01\n" +
+	"\fRefreshToken\x12\x1e.system.v1.RefreshTokenRequest\x1a\x1f.system.v1.RefreshTokenResponse\"A\xca\xf3\x18\x19system.auth.refresh_token\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/token/refresh\x12r\n" +
+	"\x06Logout\x12\x18.system.v1.LogoutRequest\x1a\x19.system.v1.LogoutResponse\"3\xca\xf3\x18\x12system.auth.logout\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x13:\x01*\"\x0e/api/v1/logout\x12\x91\x01\n" +
+	"\x0fGetLoginProfile\x12!.system.v1.GetLoginProfileRequest\x1a\".system.v1.GetLoginProfileResponse\"7\xca\xf3\x18\x1dsystem.auth.get_login_profile\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\f\x12\n" +
+	"/api/v1/me\x12\x9b\x01\n" +
+	"\x0eUploadMyAvatar\x12 .system.v1.UploadMyAvatarRequest\x1a!.system.v1.UploadMyAvatarResponse\"D\xca\xf3\x18\x1csystem.auth.upload_my_avatar\xd0\xf3\x18\x01\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/api/v1/me/avatar\x12\x8f\x01\n" +
+	"\rGetUserAvatar\x12\x1f.system.v1.GetUserAvatarRequest\x1a\x14.google.api.HttpBody\"G\xca\xf3\x18\x1bsystem.auth.get_user_avatar\xd0\xf3\x18\x01\xf8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/user/{id}/avatar\x12\xa1\x01\n" +
+	"\x10ChangeMyPassword\x12\".system.v1.ChangeMyPasswordRequest\x1a#.system.v1.ChangeMyPasswordResponse\"D\xca\xf3\x18\x1esystem.auth.change_my_password\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/me/passwordB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_auth_proto_rawDescOnce sync.Once
@@ -860,6 +860,7 @@ func file_system_v1_auth_proto_init() {
 	if File_system_v1_auth_proto != nil {
 		return
 	}
+	file_system_v1_annotations_proto_init()
 	file_system_v1_role_proto_init()
 	file_system_v1_user_proto_init()
 	type x struct{}

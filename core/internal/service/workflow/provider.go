@@ -25,7 +25,7 @@ type PermissionChecker interface {
 	Allowed(ctx context.Context, userID, operationCode string) (bool, error)
 }
 
-// 管理类操作的权限码（与授权中间件同一口径：md5(proto full method)）。
+// 管理类操作的权限码（与授权中间件同一口径：proto 上声明的 perm 选项，经 bizsystem.OperationCode 查注册表）。
 var (
 	opListInstances     = bizsystem.OperationCode(v1.OperationWorkflowInstanceServiceListInstances)
 	opTerminateInstance = bizsystem.OperationCode(v1.OperationWorkflowInstanceServiceTerminateInstance)

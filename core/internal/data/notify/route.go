@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -221,10 +220,7 @@ func (r *routeRepo) GetRoute(ctx context.Context, id string) (*biz.Route, error)
 		"SELECT "+routeSelectColumns+" FROM notify_route WHERE id = $1 AND delete_time IS NULL", id)
 	route, err := scanRoute(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrRouteNotFound
-		}
-		return nil, fmt.Errorf("get route: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRouteNotFound, "get route")
 	}
 	return route, nil
 }

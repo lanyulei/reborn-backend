@@ -16,11 +16,21 @@ const maxPlaybookSteps = 20
 
 // PlaybookUsecase 预案。
 type PlaybookUsecase struct {
-	d *Deps
+	d *CoreDeps
+	x *IntegrationDeps
 }
 
-// NewPlaybookUsecase new a PlaybookUsecase.
-func NewPlaybookUsecase(d *Deps) *PlaybookUsecase { return &PlaybookUsecase{d: d} }
+// NewPlaybookUsecase new a PlaybookUsecase；必填依赖缺失时返回错误。
+func NewPlaybookUsecase(d *CoreDeps, x *IntegrationDeps) (*PlaybookUsecase, error) {
+	const what = "incident playbook usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	return &PlaybookUsecase{d: d, x: x}, nil
+}
 
 // PlaybookView 预案及其展示信息。
 type PlaybookView struct {
@@ -52,7 +62,7 @@ func (uc *PlaybookUsecase) validate(ctx context.Context, s *PlaybookSpec) ([]str
 	if len(s.Steps) > maxPlaybookSteps {
 		return nil, detail(ErrPlaybookInvalid, "at most %d steps", maxPlaybookSteps)
 	}
-	if _, err := uc.d.Matchers.Compile(s.Match.Matchers); err != nil {
+	if _, err := uc.x.Matchers.Compile(s.Match.Matchers); err != nil {
 		return nil, detail(ErrPlaybookInvalid, "match.matchers: %v", err)
 	}
 	s.Match.ModelCodes, s.Match.BusinessIDs = uniq(s.Match.ModelCodes), uniq(s.Match.BusinessIDs)
@@ -103,7 +113,7 @@ func (uc *PlaybookUsecase) validate(ctx context.Context, s *PlaybookSpec) ([]str
 func (uc *PlaybookUsecase) targetName(ctx context.Context, agentUser, kind, ref string) (string, error) {
 	switch kind {
 	case "job":
-		t, err := uc.d.Jobs.Template(ctx, agentUser, ref)
+		t, err := uc.x.Jobs.Template(ctx, agentUser, ref)
 		if err != nil {
 			if isNotFound(err) || kratosCodeIs(err, 403) {
 				return "", nil
@@ -115,7 +125,7 @@ func (uc *PlaybookUsecase) targetName(ctx context.Context, agentUser, kind, ref 
 		}
 		return t.Name, nil
 	case "workflow":
-		name, ok, err := uc.d.Flows.Startable(ctx, ref)
+		name, ok, err := uc.x.Flows.Startable(ctx, ref)
 		if err != nil || !ok {
 			return "", err
 		}
@@ -267,7 +277,7 @@ func (uc *PlaybookUsecase) Delete(ctx context.Context, userID, id string) error 
 // Targets 步骤可引用的对象（以调用者身份可见的作业模板 + 可发起的流程定义）。
 func (uc *PlaybookUsecase) Targets(ctx context.Context, userID string) ([]*PlaybookTarget, error) {
 	var out []*PlaybookTarget
-	templates, err := uc.d.Jobs.Templates(ctx, userID)
+	templates, err := uc.x.Jobs.Templates(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +286,7 @@ func (uc *PlaybookUsecase) Targets(ctx context.Context, userID string) ([]*Playb
 			out = append(out, &PlaybookTarget{Kind: "job", Ref: t.ID, Name: t.Name, Description: t.Description, ParamNames: t.ParamNames})
 		}
 	}
-	defs, err := uc.d.Flows.Definitions(ctx)
+	defs, err := uc.x.Flows.Definitions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +321,7 @@ func (uc *IncidentUsecase) recommended(ctx context.Context, inc *Incident, alert
 			}
 		}
 		if len(m.Matchers) > 0 {
-			set, err := uc.d.Matchers.Compile(m.Matchers)
+			set, err := uc.x.Matchers.Compile(m.Matchers)
 			if err != nil {
 				continue
 			}

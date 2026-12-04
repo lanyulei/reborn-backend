@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
@@ -27,8 +28,9 @@ import (
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	dataworkflow "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -168,10 +170,8 @@ func newEnv(t *testing.T) *env {
 	txs := basedata.NewTxManager(d)
 	access := biz.NewAccess(ticketRepo, instRepo, supervisors{uSuper: true})
 	notify := biznotify.NewNotificationUsecase(datanotify.NewEventRepo(d), nil)
-	wfCfg, err := dataworkflow.NewConfigRepo(d, &conf.Notify{})
-	if err != nil {
-		t.Fatalf("NewConfigRepo() error = %v", err)
-	}
+	handlers := biz.ActionHandlers{biz.ActionBindRole: biz.NewBindRoleHandler(testRoles, testRefs, dir)}
+	wfCfg := dataworkflow.NewConfigRepo(d, &secretbox.Box{})
 	defs := bizworkflow.NewDefinitionUsecase(defRepo, defRepo, defRepo, defRepo, wfCfg, bizworkflow.DefinitionReferrers{catalogRepo})
 	rt := bizworkflow.NewRuntimeUsecase(bizworkflow.RuntimeDeps{
 		Defs:      defs,
@@ -184,11 +184,11 @@ func newEnv(t *testing.T) *env {
 		Calendar:  bizworkflow.NewCalendarUsecase(wfCfg),
 		Txs:       txs,
 		Notify:    notify,
-		Listeners: bizworkflow.Listeners{biz.BusinessType: biz.NewStatusSyncer(ticketRepo, ticketRepo)},
+		Listeners: bizworkflow.Listeners{biz.BusinessType: biz.NewStatusSyncer(ticketRepo, ticketRepo, ticketRepo, handlers)},
 		Viewers:   bizworkflow.Viewers{biz.BusinessType: access},
 		Admins:    bizsystem.NewAdminDirectory(datasystem.NewDirectoryRepo(d)),
 	})
-	stores, err := datafile.NewStores(c, d)
+	stores, err := datafile.NewStores(c, d, netguard.Policy{})
 	if err != nil {
 		t.Fatalf("NewStores() error = %v", err)
 	}
@@ -197,7 +197,6 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatalf("NewUsecase(file) error = %v", err)
 	}
-	handlers := biz.ActionHandlers{biz.ActionBindRole: biz.NewBindRoleHandler(testRoles, testRefs, dir)}
 	catalog, err := biz.NewCatalogUsecase(biz.CatalogDeps{Reader: catalogRepo, Categories: catalogRepo, Templates: catalogRepo, Workflows: defs, Managers: supervisors{uSuper: true}, Dir: dir, Refs: testRefs, Actions: handlers})
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +213,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{
 		t: t, d: d, defs: defs, rt: rt, files: files, catalog: catalog, uc: uc,
-		jobs: bizworkflow.NewJobUsecase(rt, jobRepo, jobRepo, wfCfg, dataworkflow.NewWebhookCaller(), slog.New(slog.NewTextHandler(io.Discard, nil))),
+		jobs: bizworkflow.NewJobUsecase(rt, jobRepo, jobRepo, wfCfg, dataworkflow.NewWebhookCaller(netguard.Strict()), slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}
 	e.publish(flowKey, flowGraph)
 	return e
@@ -1059,6 +1058,22 @@ func TestIntegration_SLAAndStats(t *testing.T) {
 	}
 	if n := e.count("SELECT sla_notified FROM ticket_order WHERE id = $1", late.ID); n != 3 {
 		t.Fatalf("sla_notified = %d, want 3", n)
+	}
+	// 巡检处理失败的暂缓状态入表：次数 +1、下次可领取时间推到将来、原因记下；达到上限即把该类通知位标为已通知、
+	// 次数清零、下次时间清空。
+	insight := NewTicketRepo(e.d)
+	breach := &biz.SLABreach{TicketID: plain.ID, Kind: "response"}
+	if dropped, err := insight.ParkBreach(ctx, breach, 10*time.Minute, 2, "boom"); err != nil || dropped {
+		t.Fatalf("ParkBreach(#1) = %v, %v; want parked, not dropped", dropped, err)
+	}
+	if n := e.count("SELECT sla_attempts FROM ticket_order WHERE id = $1 AND sla_next_time > now() + interval '9 minutes' AND sla_error = 'boom'", plain.ID); n != 1 {
+		t.Fatalf("after the first failure: sla_attempts / sla_next_time / sla_error not recorded (got %d)", n)
+	}
+	if dropped, err := insight.ParkBreach(ctx, breach, 10*time.Minute, 2, "boom again"); err != nil || !dropped {
+		t.Fatalf("ParkBreach(#2) = %v, %v; want dropped at the limit", dropped, err)
+	}
+	if n := e.count("SELECT sla_notified & 1 FROM ticket_order WHERE id = $1 AND sla_attempts = 0 AND sla_next_time IS NULL AND sla_error = 'boom again'", plain.ID); n != 1 {
+		t.Fatalf("after giving up: the response bit must be set with the counters cleared (got %d)", n)
 	}
 	// 评价：只有提单人、工单结束后、一次。
 	if err := e.uc.Rate(ctx, late.ID, uInit, 5, ""); !errors.Is(err, biz.ErrRatingUnavailable) {

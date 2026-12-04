@@ -8,8 +8,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -68,10 +68,7 @@ func (r *fileRepo) Get(ctx context.Context, id string) (*biz.File, error) {
 		 FROM file_object WHERE id = $1 AND delete_time IS NULL`, id).
 		Scan(&f.ID, &f.Driver, &f.ObjectKey, &f.Filename, &f.Size, &f.Mime, &f.SHA256, &status, &bizType, &bizID, &f.CreateUser, &f.CreateTime)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrFileNotFound
-		}
-		return nil, fmt.Errorf("get file: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrFileNotFound, "get file")
 	}
 	f.Status = int32(status)
 	if bizType != nil {
@@ -169,10 +166,7 @@ func (r *fileRepo) LatestByBiz(ctx context.Context, bizType, bizID string) (*biz
 		 WHERE biz_type = $1 AND biz_id = $2 AND status = 2 AND delete_time IS NULL ORDER BY id DESC LIMIT 1`,
 		bizType, bizID).Scan(&f.ID, &f.Driver, &f.ObjectKey, &f.Filename, &f.Size, &f.Mime, &f.CreateUser, &f.CreateTime)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrFileNotFound
-		}
-		return nil, fmt.Errorf("get latest file by biz: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrFileNotFound, "get latest file by biz")
 	}
 	return &f, nil
 }

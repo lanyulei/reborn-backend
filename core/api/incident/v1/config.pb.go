@@ -4155,38 +4155,38 @@ const file_incident_v1_config_proto_rawDesc = "" +
 	"\bsettings\x18\x01 \x01(\v2\x15.incident.v1.SettingsB\x06\xbaH\x03\xc8\x01\x01R\bsettings\"\x89\x01\n" +
 	"\x10SettingsResponse\x121\n" +
 	"\bsettings\x18\x01 \x01(\v2\x15.incident.v1.SettingsR\bsettings\x12B\n" +
-	"\x11fallback_schedule\x18\x02 \x01(\v2\x15.incident.v1.NamedRefR\x10fallbackSchedule2\xaf\x1f\n" +
-	"\x15IncidentConfigService\x12\x85\x01\n" +
-	"\tListRules\x12\x1d.incident.v1.ListRulesRequest\x1a\x1e.incident.v1.ListRulesResponse\"9\xc2\xf3\x18\x18查询故障触发规则\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/incident-rule\x12\x87\x01\n" +
-	"\aGetRule\x12\x1b.incident.v1.GetRuleRequest\x1a\x19.incident.v1.RuleResponse\"D\xc2\xf3\x18\x1e查询故障触发规则详情\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/incident-rule/{id}\x12\x85\x01\n" +
+	"\x11fallback_schedule\x18\x02 \x01(\v2\x15.incident.v1.NamedRefR\x10fallbackSchedule2\xc6&\n" +
+	"\x15IncidentConfigService\x12\xa3\x01\n" +
+	"\tListRules\x12\x1d.incident.v1.ListRulesRequest\x1a\x1e.incident.v1.ListRulesResponse\"W\xc2\xf3\x18\x18查询故障触发规则\xca\xf3\x18\x1aincident.config.list_rules\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/incident-rule\x12\xa3\x01\n" +
+	"\aGetRule\x12\x1b.incident.v1.GetRuleRequest\x1a\x19.incident.v1.RuleResponse\"`\xc2\xf3\x18\x1e查询故障触发规则详情\xca\xf3\x18\x18incident.config.get_rule\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/incident-rule/{id}\x12\xa4\x01\n" +
 	"\n" +
-	"CreateRule\x12\x1e.incident.v1.CreateRuleRequest\x1a\x19.incident.v1.RuleResponse\"<\xc2\xf3\x18\x18新建故障触发规则\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/incident-rule\x12\x8a\x01\n" +
+	"CreateRule\x12\x1e.incident.v1.CreateRuleRequest\x1a\x19.incident.v1.RuleResponse\"[\xc2\xf3\x18\x18新建故障触发规则\xca\xf3\x18\x1bincident.config.create_rule\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/v1/incident-rule\x12\xa9\x01\n" +
 	"\n" +
-	"UpdateRule\x12\x1e.incident.v1.UpdateRuleRequest\x1a\x19.incident.v1.RuleResponse\"A\xc2\xf3\x18\x18编辑故障触发规则\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/incident-rule/{id}\x12\x88\x01\n" +
+	"UpdateRule\x12\x1e.incident.v1.UpdateRuleRequest\x1a\x19.incident.v1.RuleResponse\"`\xc2\xf3\x18\x18编辑故障触发规则\xca\xf3\x18\x1bincident.config.update_rule\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/incident-rule/{id}\x12\xa7\x01\n" +
 	"\n" +
-	"DeleteRule\x12\x1e.incident.v1.DeleteRuleRequest\x1a\x1a.incident.v1.EmptyResponse\">\xc2\xf3\x18\x18删除故障触发规则\x82\xd3\xe4\x93\x02\x1c*\x1a/api/v1/incident-rule/{id}\x12\x8a\x01\n" +
-	"\bTestRule\x12\x1c.incident.v1.TestRuleRequest\x1a\x1d.incident.v1.TestRuleResponse\"A\xc2\xf3\x18\x18试算故障触发规则\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/incident-rule:test\x12\x98\x01\n" +
-	"\x0eListBusinesses\x12\".incident.v1.ListBusinessesRequest\x1a#.incident.v1.ListBusinessesResponse\"=\xc2\xf3\x18\x18查询故障业务字典\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/incident-business\x12\x8f\x01\n" +
-	"\x0eCreateBusiness\x12\".incident.v1.CreateBusinessRequest\x1a\x1d.incident.v1.BusinessResponse\":\xc2\xf3\x18\x12新建故障业务\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/incident-business\x12\x94\x01\n" +
-	"\x0eUpdateBusiness\x12\".incident.v1.UpdateBusinessRequest\x1a\x1d.incident.v1.BusinessResponse\"?\xc2\xf3\x18\x12编辑故障业务\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/incident-business/{id}\x12\x8e\x01\n" +
-	"\x0eDeleteBusiness\x12\".incident.v1.DeleteBusinessRequest\x1a\x1a.incident.v1.EmptyResponse\"<\xc2\xf3\x18\x12删除故障业务\x82\xd3\xe4\x93\x02 *\x1e/api/v1/incident-business/{id}\x12\x8f\x01\n" +
-	"\rListPlaybooks\x12!.incident.v1.ListPlaybooksRequest\x1a\".incident.v1.ListPlaybooksResponse\"7\xc2\xf3\x18\x12查询故障预案\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/incident-playbook\x12\x91\x01\n" +
-	"\vGetPlaybook\x12\x1f.incident.v1.GetPlaybookRequest\x1a\x1d.incident.v1.PlaybookResponse\"B\xc2\xf3\x18\x18查询故障预案详情\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/incident-playbook/{id}\x12\x8f\x01\n" +
-	"\x0eCreatePlaybook\x12\".incident.v1.CreatePlaybookRequest\x1a\x1d.incident.v1.PlaybookResponse\":\xc2\xf3\x18\x12新建故障预案\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/incident-playbook\x12\x94\x01\n" +
-	"\x0eUpdatePlaybook\x12\".incident.v1.UpdatePlaybookRequest\x1a\x1d.incident.v1.PlaybookResponse\"?\xc2\xf3\x18\x12编辑故障预案\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/incident-playbook/{id}\x12\x8e\x01\n" +
-	"\x0eDeletePlaybook\x12\".incident.v1.DeletePlaybookRequest\x1a\x1a.incident.v1.EmptyResponse\"<\xc2\xf3\x18\x12删除故障预案\x82\xd3\xe4\x93\x02 *\x1e/api/v1/incident-playbook/{id}\x12\xb1\x01\n" +
-	"\x13ListPlaybookTargets\x12'.incident.v1.ListPlaybookTargetsRequest\x1a(.incident.v1.ListPlaybookTargetsResponse\"G\xc2\xf3\x18\x1b查询预案可引用对象\x82\xd3\xe4\x93\x02\"\x12 /api/v1/incident-playbook-target\x12\x8a\x01\n" +
-	"\vListSources\x12\x1f.incident.v1.ListSourcesRequest\x1a .incident.v1.ListSourcesResponse\"8\xc2\xf3\x18\x15查询故障接入源\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/incident-source\x12\x8f\x01\n" +
-	"\fCreateSource\x12 .incident.v1.CreateSourceRequest\x1a .incident.v1.SourceTokenResponse\";\xc2\xf3\x18\x15新建故障接入源\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/incident-source\x12\x8f\x01\n" +
-	"\fUpdateSource\x12 .incident.v1.UpdateSourceRequest\x1a\x1b.incident.v1.SourceResponse\"@\xc2\xf3\x18\x15编辑故障接入源\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/incident-source/{id}\x12\xa8\x01\n" +
-	"\x10ResetSourceToken\x12$.incident.v1.ResetSourceTokenRequest\x1a .incident.v1.SourceTokenResponse\"L\xc2\xf3\x18\x1b重置故障接入源令牌\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/incident-source/{id}:token\x12\x8b\x01\n" +
-	"\fDeleteSource\x12 .incident.v1.DeleteSourceRequest\x1a\x1a.incident.v1.EmptyResponse\"=\xc2\xf3\x18\x15删除故障接入源\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/incident-source/{id}\x12\x94\x01\n" +
-	"\fListWebhooks\x12 .incident.v1.ListWebhooksRequest\x1a!.incident.v1.ListWebhooksResponse\"?\xc2\xf3\x18\x1b查询故障 Webhook 订阅\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/incident-webhook\x12\x94\x01\n" +
-	"\rCreateWebhook\x12!.incident.v1.CreateWebhookRequest\x1a\x1c.incident.v1.WebhookResponse\"B\xc2\xf3\x18\x1b新建故障 Webhook 订阅\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/incident-webhook\x12\x99\x01\n" +
-	"\rUpdateWebhook\x12!.incident.v1.UpdateWebhookRequest\x1a\x1c.incident.v1.WebhookResponse\"G\xc2\xf3\x18\x1b编辑故障 Webhook 订阅\x82\xd3\xe4\x93\x02\":\x01*\x1a\x1d/api/v1/incident-webhook/{id}\x12\x94\x01\n" +
-	"\rDeleteWebhook\x12!.incident.v1.DeleteWebhookRequest\x1a\x1a.incident.v1.EmptyResponse\"D\xc2\xf3\x18\x1b删除故障 Webhook 订阅\x82\xd3\xe4\x93\x02\x1f*\x1d/api/v1/incident-webhook/{id}\x12\x8b\x01\n" +
-	"\vGetSettings\x12\x1f.incident.v1.GetSettingsRequest\x1a\x1d.incident.v1.SettingsResponse\"<\xc2\xf3\x18\x18查询故障管理设置\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/incident-setting\x12\x94\x01\n" +
-	"\x0eUpdateSettings\x12\".incident.v1.UpdateSettingsRequest\x1a\x1d.incident.v1.SettingsResponse\"?\xc2\xf3\x18\x18更新故障管理设置\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/incident-settingB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
+	"DeleteRule\x12\x1e.incident.v1.DeleteRuleRequest\x1a\x1a.incident.v1.EmptyResponse\"]\xc2\xf3\x18\x18删除故障触发规则\xca\xf3\x18\x1bincident.config.delete_rule\x82\xd3\xe4\x93\x02\x1c*\x1a/api/v1/incident-rule/{id}\x12\xa7\x01\n" +
+	"\bTestRule\x12\x1c.incident.v1.TestRuleRequest\x1a\x1d.incident.v1.TestRuleResponse\"^\xc2\xf3\x18\x18试算故障触发规则\xca\xf3\x18\x19incident.config.test_rule\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/incident-rule:test\x12\xbb\x01\n" +
+	"\x0eListBusinesses\x12\".incident.v1.ListBusinessesRequest\x1a#.incident.v1.ListBusinessesResponse\"`\xc2\xf3\x18\x18查询故障业务字典\xca\xf3\x18\x1fincident.config.list_businesses\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/incident-business\x12\xb2\x01\n" +
+	"\x0eCreateBusiness\x12\".incident.v1.CreateBusinessRequest\x1a\x1d.incident.v1.BusinessResponse\"]\xc2\xf3\x18\x12新建故障业务\xca\xf3\x18\x1fincident.config.create_business\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/incident-business\x12\xb7\x01\n" +
+	"\x0eUpdateBusiness\x12\".incident.v1.UpdateBusinessRequest\x1a\x1d.incident.v1.BusinessResponse\"b\xc2\xf3\x18\x12编辑故障业务\xca\xf3\x18\x1fincident.config.update_business\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/incident-business/{id}\x12\xb1\x01\n" +
+	"\x0eDeleteBusiness\x12\".incident.v1.DeleteBusinessRequest\x1a\x1a.incident.v1.EmptyResponse\"_\xc2\xf3\x18\x12删除故障业务\xca\xf3\x18\x1fincident.config.delete_business\x82\xd3\xe4\x93\x02 *\x1e/api/v1/incident-business/{id}\x12\xb1\x01\n" +
+	"\rListPlaybooks\x12!.incident.v1.ListPlaybooksRequest\x1a\".incident.v1.ListPlaybooksResponse\"Y\xc2\xf3\x18\x12查询故障预案\xca\xf3\x18\x1eincident.config.list_playbooks\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/incident-playbook\x12\xb1\x01\n" +
+	"\vGetPlaybook\x12\x1f.incident.v1.GetPlaybookRequest\x1a\x1d.incident.v1.PlaybookResponse\"b\xc2\xf3\x18\x18查询故障预案详情\xca\xf3\x18\x1cincident.config.get_playbook\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/incident-playbook/{id}\x12\xb2\x01\n" +
+	"\x0eCreatePlaybook\x12\".incident.v1.CreatePlaybookRequest\x1a\x1d.incident.v1.PlaybookResponse\"]\xc2\xf3\x18\x12新建故障预案\xca\xf3\x18\x1fincident.config.create_playbook\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/incident-playbook\x12\xb7\x01\n" +
+	"\x0eUpdatePlaybook\x12\".incident.v1.UpdatePlaybookRequest\x1a\x1d.incident.v1.PlaybookResponse\"b\xc2\xf3\x18\x12编辑故障预案\xca\xf3\x18\x1fincident.config.update_playbook\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/incident-playbook/{id}\x12\xb1\x01\n" +
+	"\x0eDeletePlaybook\x12\".incident.v1.DeletePlaybookRequest\x1a\x1a.incident.v1.EmptyResponse\"_\xc2\xf3\x18\x12删除故障预案\xca\xf3\x18\x1fincident.config.delete_playbook\x82\xd3\xe4\x93\x02 *\x1e/api/v1/incident-playbook/{id}\x12\xda\x01\n" +
+	"\x13ListPlaybookTargets\x12'.incident.v1.ListPlaybookTargetsRequest\x1a(.incident.v1.ListPlaybookTargetsResponse\"p\xc2\xf3\x18\x1b查询预案可引用对象\xca\xf3\x18%incident.config.list_playbook_targets\x82\xd3\xe4\x93\x02\"\x12 /api/v1/incident-playbook-target\x12\xaa\x01\n" +
+	"\vListSources\x12\x1f.incident.v1.ListSourcesRequest\x1a .incident.v1.ListSourcesResponse\"X\xc2\xf3\x18\x15查询故障接入源\xca\xf3\x18\x1cincident.config.list_sources\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/incident-source\x12\xb4\x01\n" +
+	"\fCreateSource\x12 .incident.v1.CreateSourceRequest\x1a .incident.v1.SourceTokenResponse\"`\xc2\xf3\x18\x15新建故障接入源\xca\xf3\x18\x1dincident.config.create_source\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/incident-source\x12\xb0\x01\n" +
+	"\fUpdateSource\x12 .incident.v1.UpdateSourceRequest\x1a\x1b.incident.v1.SourceResponse\"a\xc2\xf3\x18\x15编辑故障接入源\xca\xf3\x18\x1dincident.config.update_source\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/incident-source/{id}\x12\xd2\x01\n" +
+	"\x10ResetSourceToken\x12$.incident.v1.ResetSourceTokenRequest\x1a .incident.v1.SourceTokenResponse\"v\xc2\xf3\x18\x1b重置故障接入源令牌\xca\xf3\x18\"incident.config.reset_source_token\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/incident-source/{id}:token\x12\xac\x01\n" +
+	"\fDeleteSource\x12 .incident.v1.DeleteSourceRequest\x1a\x1a.incident.v1.EmptyResponse\"^\xc2\xf3\x18\x15删除故障接入源\xca\xf3\x18\x1dincident.config.delete_source\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/incident-source/{id}\x12\xb5\x01\n" +
+	"\fListWebhooks\x12 .incident.v1.ListWebhooksRequest\x1a!.incident.v1.ListWebhooksResponse\"`\xc2\xf3\x18\x1b查询故障 Webhook 订阅\xca\xf3\x18\x1dincident.config.list_webhooks\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/incident-webhook\x12\xba\x01\n" +
+	"\rCreateWebhook\x12!.incident.v1.CreateWebhookRequest\x1a\x1c.incident.v1.WebhookResponse\"h\xc2\xf3\x18\x1b新建故障 Webhook 订阅\xca\xf3\x18\x1eincident.config.create_webhook\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/incident-webhook\x12\xbf\x01\n" +
+	"\rUpdateWebhook\x12!.incident.v1.UpdateWebhookRequest\x1a\x1c.incident.v1.WebhookResponse\"m\xc2\xf3\x18\x1b编辑故障 Webhook 订阅\xca\xf3\x18\x1eincident.config.update_webhook\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\":\x01*\x1a\x1d/api/v1/incident-webhook/{id}\x12\xb6\x01\n" +
+	"\rDeleteWebhook\x12!.incident.v1.DeleteWebhookRequest\x1a\x1a.incident.v1.EmptyResponse\"f\xc2\xf3\x18\x1b删除故障 Webhook 订阅\xca\xf3\x18\x1eincident.config.delete_webhook\x82\xd3\xe4\x93\x02\x1f*\x1d/api/v1/incident-webhook/{id}\x12\xab\x01\n" +
+	"\vGetSettings\x12\x1f.incident.v1.GetSettingsRequest\x1a\x1d.incident.v1.SettingsResponse\"\\\xc2\xf3\x18\x18查询故障管理设置\xca\xf3\x18\x1cincident.config.get_settings\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/incident-setting\x12\xb7\x01\n" +
+	"\x0eUpdateSettings\x12\".incident.v1.UpdateSettingsRequest\x1a\x1d.incident.v1.SettingsResponse\"b\xc2\xf3\x18\x18更新故障管理设置\xca\xf3\x18\x1fincident.config.update_settings\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/incident-settingB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
 
 var (
 	file_incident_v1_config_proto_rawDescOnce sync.Once

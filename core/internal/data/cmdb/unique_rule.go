@@ -119,10 +119,7 @@ func (r *fieldRepo) GetUniqueRule(ctx context.Context, modelCode, id string) (*b
 	row := r.data.Pool.QueryRow(ctx, "SELECT "+uniqueRuleColumns+" FROM cmdb_model_unique_rule WHERE model_code = $1 AND id = $2", modelCode, id)
 	rule, err := scanUniqueRule(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrUniqueRuleNotFound
-		}
-		return nil, fmt.Errorf("get cmdb unique rule: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrUniqueRuleNotFound, "get cmdb unique rule")
 	}
 	return rule, nil
 }
@@ -197,7 +194,7 @@ func rekeyUniqueRule(ctx context.Context, tx pgx.Tx, rule *biz.UniqueRule) error
 	}
 	if _, err := tx.Exec(ctx, stmtUniqueRekey, rule.ModelCode, rule.ID, dbx.TextArray(rule.FieldCodes)); err != nil {
 		// 持有键锁时不应再出现重复；仍映射为业务错误而非 500。
-		if isUniqueViolation(err, "uq_cmdb_ci_unique_rule_key") {
+		if dbx.IsUniqueViolation(err, "uq_cmdb_ci_unique_rule_key") {
 			return biz.ErrUniqueRuleConflict
 		}
 		return fmt.Errorf("rekey cmdb unique rule: %w", err)
@@ -219,9 +216,9 @@ func checkUniqueFieldsUsable(ctx context.Context, tx pgx.Tx, rule *biz.UniqueRul
 
 func mapUniqueRuleWriteError(err error, op string) error {
 	switch {
-	case isUniqueViolation(err, "uq_cmdb_model_unique_rule_name"), isUniqueViolation(err, "uq_cmdb_model_unique_rule_fields"):
+	case dbx.IsUniqueViolation(err, "uq_cmdb_model_unique_rule_name"), dbx.IsUniqueViolation(err, "uq_cmdb_model_unique_rule_fields"):
 		return biz.ErrUniqueRuleExists
-	case isForeignKeyViolation(err):
+	case dbx.IsForeignKeyViolation(err):
 		return biz.ErrModelNotFound
 	default:
 		return fmt.Errorf("%s cmdb unique rule: %w", op, err)

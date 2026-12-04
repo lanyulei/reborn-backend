@@ -14,6 +14,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorEngineService {
   // GetEngineStatus 查询评估引擎状态：各实例、任务积压与评估延迟、当前存在问题的数据源与规则。
   rpc GetEngineStatus(GetEngineStatusRequest) returns (GetEngineStatusResponse) {
+    option (system.v1.perm) = "monitor.engine.get_engine_status";
     option (google.api.http) = {get: "/api/v1/monitor/engine/status"};
     option (system.v1.title) = "查询评估引擎状态";
   }

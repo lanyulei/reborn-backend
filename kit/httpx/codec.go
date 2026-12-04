@@ -27,11 +27,19 @@ import (
 // 连接可用超大 body 耗尽内存。取最大合法请求（2 MiB 二进制经 JSON base64 膨胀）约 3 倍。
 const MaxRequestBodyBytes int64 = 8 << 20
 
-// LimitRequestBody kratos HTTP Filter：路由前把 body 包成 MaxBytesReader。
+// LimitRequestBody kratos HTTP Filter：路由前把 body 包成 MaxBytesReader（通用上限）。
 func LimitRequestBody(next http.Handler) http.Handler {
+	return LimitRequestBodyN(next, MaxRequestBodyBytes)
+}
+
+// LimitRequestBodyN 同 LimitRequestBody，上限由调用方给出；n<=0 不限制（请求体流式透传，由下游约束）。
+func LimitRequestBodyN(next http.Handler, n int64) http.Handler {
+	if n <= 0 {
+		return next
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil && r.Body != http.NoBody {
-			r.Body = http.MaxBytesReader(w, r.Body, MaxRequestBodyBytes)
+			r.Body = http.MaxBytesReader(w, r.Body, n)
 		}
 		next.ServeHTTP(w, r)
 	})

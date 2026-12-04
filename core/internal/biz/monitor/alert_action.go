@@ -5,9 +5,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -17,26 +17,6 @@ const MaxBatchAlerts = 200
 
 // maxTransferNoteLen 转交说明的最大字符数。
 const maxTransferNoteLen = 500
-
-// AlertAckWriter 认领状态的写入（core 对 monitor_alert 只有 ack_user / ack_time 等列的写权限）。每个方法
-// 是一条带条件的 UPDATE：条件不成立（事件已不在告警中、认领人已被别人改掉）时不写并返回 false，
-// 由用例重新读取后给出确切的结论——不做先查后写。
-type AlertAckWriter interface {
-	// AckTx 事件告警中且无人认领时，把认领人置为 userID、认领时间置为当前。
-	AckTx(ctx context.Context, tx txrun.Tx, alertID, userID string) (bool, error)
-	// UnackTx 事件告警中且认领人是 expect 时，清空认领人与认领时间。
-	UnackTx(ctx context.Context, tx txrun.Tx, alertID, expect string) (bool, error)
-	// TransferTx 事件告警中且认领人是 expect（空 = 无人认领）时，把认领人改为 to；此前已认领的保留原认领
-	// 时间，未认领的置为当前。
-	TransferTx(ctx context.Context, tx txrun.Tx, alertID, expect, to string) (bool, error)
-}
-
-// AlertCmdWriter 事件指令（monitor_alert_cmd：core 只能 SELECT、INSERT，由评估引擎消费）。
-type AlertCmdWriter interface {
-	// RequestClose 事件告警中时下达一条手动关闭指令；同一事件已有待处理的关闭指令时是空操作。返回事件
-	// 此刻是否在告警中（false = 没有下达）。
-	RequestClose(ctx context.Context, alertID, operator, reason string) (firing bool, err error)
-}
 
 // AlertActionUsecase 告警事件操作：认领 / 取消认领 / 转交 / 备注 / 手动关闭 / 转工单，及批量认领、关闭。
 //
@@ -49,13 +29,10 @@ type AlertActionUsecase struct {
 	alerts  *AlertUsecase
 	detail  *AlertDetailUsecase
 	txm     TxManager
-	refs    AlertRefReader
-	acks    AlertAckWriter
-	cmds    AlertCmdWriter
+	ops     AlertOpsRepo
 	events  AlertEventRepo
-	links   AlertLinkWriter
-	tickets TicketDesk
-	cmdb    CMDBViewer
+	tickets Tickets
+	cmdb    CMDB
 }
 
 // AlertActionDeps 告警操作用例的依赖。
@@ -63,19 +40,16 @@ type AlertActionDeps struct {
 	Alerts  *AlertUsecase
 	Detail  *AlertDetailUsecase
 	Txm     TxManager
-	Refs    AlertRefReader
-	Acks    AlertAckWriter
-	Cmds    AlertCmdWriter
+	Ops     AlertOpsRepo
 	Events  AlertEventRepo
-	Links   AlertLinkWriter
-	Tickets TicketDesk
-	Cmdb    CMDBViewer
+	Tickets Tickets
+	Cmdb    CMDB
 }
 
 // NewAlertActionUsecase new an AlertActionUsecase.
 func NewAlertActionUsecase(d AlertActionDeps) *AlertActionUsecase {
 	return &AlertActionUsecase{
-		alerts: d.Alerts, detail: d.Detail, txm: d.Txm, refs: d.Refs, acks: d.Acks, cmds: d.Cmds, events: d.Events, links: d.Links, tickets: d.Tickets, cmdb: d.Cmdb,
+		alerts: d.Alerts, detail: d.Detail, txm: d.Txm, ops: d.Ops, events: d.Events, tickets: d.Tickets, cmdb: d.Cmdb,
 	}
 }
 
@@ -167,7 +141,7 @@ func (uc *AlertActionUsecase) ack(ctx context.Context, a *Alert, userID string) 
 			return uc.alreadyAcked(ctx, a.AckUser)
 		}
 		ok, err := uc.write(ctx, &AlertEvent{AlertID: a.ID, Type: mc.AlertEventAck, Operator: userID},
-			func(tx txrun.Tx) (bool, error) { return uc.acks.AckTx(ctx, tx, a.ID, userID) })
+			func(tx txrun.Tx) (bool, error) { return uc.ops.AckTx(ctx, tx, a.ID, userID) })
 		if err != nil || ok {
 			return err
 		}
@@ -208,7 +182,7 @@ func (uc *AlertActionUsecase) Unack(ctx context.Context, userID, id string) (*Al
 		}
 		expect := a.AckUser
 		ok, err := uc.write(ctx, &AlertEvent{AlertID: id, Type: mc.AlertEventUnack, Operator: userID, Detail: mc.AlertEventDetail{FromUser: expect}},
-			func(tx txrun.Tx) (bool, error) { return uc.acks.UnackTx(ctx, tx, id, expect) })
+			func(tx txrun.Tx) (bool, error) { return uc.ops.UnackTx(ctx, tx, id, expect) })
 		if err != nil {
 			return nil, err
 		}
@@ -254,7 +228,7 @@ func (uc *AlertActionUsecase) Transfer(ctx context.Context, userID, id, toUser, 
 			AlertID: id, Type: mc.AlertEventTransfer, Operator: userID,
 			Detail: mc.AlertEventDetail{FromUser: expect, ToUser: toUser, Text: note},
 		}
-		ok, err := uc.write(ctx, ev, func(tx txrun.Tx) (bool, error) { return uc.acks.TransferTx(ctx, tx, id, expect, toUser) })
+		ok, err := uc.write(ctx, ev, func(tx txrun.Tx) (bool, error) { return uc.ops.TransferTx(ctx, tx, id, expect, toUser) })
 		if err != nil {
 			return nil, err
 		}
@@ -295,7 +269,7 @@ func (uc *AlertActionUsecase) requestClose(ctx context.Context, a *Alert, userID
 	if a.Status != mc.AlertFiring {
 		return ErrAlertNotFiring
 	}
-	firing, err := uc.cmds.RequestClose(ctx, a.ID, userID, reason)
+	firing, err := uc.ops.RequestClose(ctx, a.ID, userID, reason)
 	if err != nil {
 		return err
 	}
@@ -346,7 +320,7 @@ func (uc *AlertActionUsecase) batch(ctx context.Context, userID string, ids []st
 	if err != nil {
 		return nil, err
 	}
-	alerts, err := uc.refs.ListByIDs(ctx, ids)
+	alerts, err := uc.ops.ListByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +449,7 @@ func (uc *AlertActionUsecase) CreateTicket(ctx context.Context, userID, id strin
 	}
 	existing := ""
 	err = uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
-		linked, cur, err := uc.links.LinkTicketTx(ctx, tx, id, info.ID)
+		linked, cur, err := uc.ops.LinkTicketTx(ctx, tx, id, info.ID)
 		if err != nil || !linked {
 			existing = cur
 			return err

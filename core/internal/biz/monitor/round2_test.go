@@ -443,7 +443,7 @@ func TestMuteAndSubscription_RulesMustBeInSelectedGroups(t *testing.T) {
 
 // movingReader 包住规则读仓储：第 n 次 Get 之前先执行 hook（模拟预览与导入之间别人改了规则）。
 type hookedRules struct {
-	biz.RuleReader
+	biz.RuleRepo
 	hook func(id string)
 }
 
@@ -451,7 +451,7 @@ func (h hookedRules) Get(ctx context.Context, id string) (*biz.Rule, error) {
 	if h.hook != nil {
 		h.hook(id)
 	}
-	return h.RuleReader.Get(ctx, id)
+	return h.RuleRepo.Get(ctx, id)
 }
 
 func TestRule_ImportOverwriteRechecksTargetGroup(t *testing.T) {
@@ -475,9 +475,7 @@ func TestRule_ImportOverwriteRechecksTargetGroup(t *testing.T) {
 	}
 	rules := biz.NewRuleUsecase(biz.RuleDeps{
 		Scopes:      e.scopes,
-		Reader:      hookedRules{RuleReader: e.store.Rules(), hook: hook},
-		Lookup:      e.store.Rules(),
-		Writer:      e.store.Rules(),
+		Rules:       hookedRules{RuleRepo: e.store.Rules(), hook: hook},
 		Versions:    e.store.Versions(),
 		Evals:       e.store.Evals(),
 		Datasources: e.store.Datasources(),
@@ -1146,16 +1144,14 @@ func TestDispatch_SiteURL(t *testing.T) {
 	e := newEnv(t)
 	for _, bad := range []string{"ops.example.com", "ftp://ops.example.com", "https://user:pw@ops.example.com", "https://ops.example.com/?x=1", "https://ops.example.com/#/", "https://"} {
 		if _, err := biz.NewDispatchUsecase(biz.DispatchDeps{
-			Outbox:  e.store.Outbox(),
-			Writer:  e.store.Outbox(),
-			Alerts:  e.store.Alerts(),
-			Rules:   e.store.Rules(),
-			Subs:    e.store.Subscriptions(),
-			Scopes:  e.scopes,
-			Dir:     e.org,
-			Leaders: e.org,
-			Duty:    e.org,
-			Conf:    &conf.Monitor{SiteUrl: bad},
+			Outbox: e.store.Outbox(),
+			Alerts: e.store.Alerts(),
+			Rules:  e.store.Rules(),
+			Subs:   e.store.Subscriptions(),
+			Scopes: e.scopes,
+			Dir:    e.org,
+			Duty:   e.org,
+			Conf:   &conf.Monitor{SiteUrl: bad},
 		}); err == nil {
 			t.Errorf("site_url %q must be rejected", bad)
 		}

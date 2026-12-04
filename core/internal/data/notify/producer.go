@@ -14,9 +14,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -120,15 +118,9 @@ func (r *producerRepo) sealKey(key []byte) ([]byte, error) {
 	return notifycontract.WrapSealedProducerKey(sealed), nil
 }
 
-// mapProducerUniqueViolation 将唯一约束冲突（23505）映射为业务哨兵错误。
-func mapProducerUniqueViolation(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-		if pgErr.ConstraintName == "uk_notify_producer_name" {
-			return biz.ErrProducerNameExists
-		}
-	}
-	return err
+// producerUniqueErrors 唯一约束名 → 业务哨兵（dbx.MapUniqueViolation）。
+var producerUniqueErrors = map[string]error{
+	"uk_notify_producer_name": biz.ErrProducerNameExists,
 }
 
 // producerSelectColumns 是生产者查询列序，与 scanProducer 对应。
@@ -183,7 +175,7 @@ func (r *producerRepo) CreateProducer(ctx context.Context, producer *biz.Produce
 			producer.ID, producer.Name, producer.BizID,
 			dbx.TextArray(producer.EventWhitelist), stored, producer.ExpireTime,
 			producer.Enabled, producer.CreateTime, producer.UpdateTime, producer.QPSLimit, producer.DailyLimit, operatorArg(ctx)); err != nil {
-			return mapProducerUniqueViolation(fmt.Errorf("insert producer: %w", err))
+			return dbx.MapUniqueViolation(fmt.Errorf("insert producer: %w", err), producerUniqueErrors)
 		}
 		return bumpCfgVersion(ctx, tx, "notify_producer")
 	})
@@ -221,7 +213,7 @@ func (r *producerRepo) UpdateProducer(ctx context.Context, id string, upd biz.Pr
 			if errors.Is(err, pgx.ErrNoRows) {
 				return biz.ErrProducerNotFound
 			}
-			return mapProducerUniqueViolation(fmt.Errorf("update producer: %w", err))
+			return dbx.MapUniqueViolation(fmt.Errorf("update producer: %w", err), producerUniqueErrors)
 		}
 		// 存量裸哈希顺带换成封存形态（密钥不变，客户端无感；行已被上面的 UPDATE 锁住）。
 		if _, sealed := notifycontract.SealedProducerKey(stored); !sealed && r.box.Enabled() {
@@ -252,10 +244,7 @@ func (r *producerRepo) UpdateProducerToken(ctx context.Context, id string, token
 			id, stored, operatorArg(ctx))
 		p, err := scanProducer(row.Scan)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrProducerNotFound
-			}
-			return fmt.Errorf("rotate producer token: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrProducerNotFound, "rotate producer token")
 		}
 		producer = p
 		return bumpCfgVersion(ctx, tx, "notify_producer")
@@ -288,58 +277,36 @@ func (r *producerRepo) GetProducer(ctx context.Context, id string) (*biz.Produce
 		"SELECT "+producerSelectColumns+" FROM notify_producer WHERE id = $1 AND delete_time IS NULL", id)
 	producer, err := scanProducer(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrProducerNotFound
-		}
-		return nil, fmt.Errorf("get producer: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrProducerNotFound, "get producer")
 	}
 	return producer, nil
 }
 
-// ListProducers implements biz.ProducerRepo：条件过滤 + 分页，两条参数化查询。
+// ListProducers implements biz.ProducerRepo：条件过滤 + 分页（dbx.Page）。
 func (r *producerRepo) ListProducers(ctx context.Context, filter biz.ProducerFilter, page, pageSize int64) ([]*biz.Producer, int64, error) {
-	where := []string{"delete_time IS NULL"}
-	args := make([]any, 0, 2)
+	cond := dbx.Where().Alive()
 	if filter.BizID != "" {
-		args = append(args, filter.BizID)
-		where = append(where, "biz_id = $"+strconv.Itoa(len(args)))
+		cond.And("biz_id = ?", filter.BizID)
 	}
-	if filter.Keyword != "" {
-		args = append(args, dbx.LikeContains(filter.Keyword))
-		where = append(where, "name ILIKE $"+strconv.Itoa(len(args)))
-	}
+	cond.Keyword([]string{"name"}, filter.Keyword)
 	if filter.Enabled != nil {
-		args = append(args, *filter.Enabled)
-		where = append(where, "enabled = $"+strconv.Itoa(len(args)))
+		cond.And("enabled = ?", *filter.Enabled)
 	}
-	whereClause := strings.Join(where, " AND ")
-
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM notify_producer WHERE "+whereClause, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count producers: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-
-	args = append(args, pageSize, (page-1)*pageSize)
-	query := "SELECT " + producerSelectColumns + " FROM notify_producer WHERE " + whereClause +
-		" ORDER BY create_time DESC, id DESC LIMIT $" + strconv.Itoa(len(args)-1) +
-		" OFFSET $" + strconv.Itoa(len(args))
-	rows, err := r.data.Pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list producers: %w", err)
-	}
-	defer rows.Close()
-
 	producers := make([]*biz.Producer, 0, pageSize)
-	for rows.Next() {
-		producer, err := scanProducer(rows.Scan)
-		if err != nil {
-			return nil, 0, fmt.Errorf("scan producer: %w", err)
-		}
-		producers = append(producers, producer)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "producers", Select: producerSelectColumns, From: "notify_producer", Where: cond,
+		Sort: dbx.NewestFirst, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			item, err := scanProducer(rows.Scan)
+			if err != nil {
+				return err
+			}
+			producers = append(producers, item)
+			return nil
+		},
+	})
+	if err != nil || total == 0 {
+		return nil, 0, err
 	}
-	return producers, total, rows.Err()
+	return producers, total, nil
 }

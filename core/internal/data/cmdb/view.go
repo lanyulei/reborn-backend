@@ -56,7 +56,7 @@ func (r *viewRepo) Upsert(ctx context.Context, view *biz.ModelView) error {
 		 ON CONFLICT (model_code) DO UPDATE SET sections = EXCLUDED.sections, update_user = EXCLUDED.update_user, update_time = EXCLUDED.update_time`,
 		view.ModelCode, raw, dbx.NilIfEmpty(view.UpdateUser), view.UpdateTime)
 	if err != nil {
-		if isForeignKeyViolation(err) {
+		if dbx.IsForeignKeyViolation(err) {
 			return biz.ErrModelNotFound
 		}
 		return fmt.Errorf("upsert cmdb model view: %w", err)

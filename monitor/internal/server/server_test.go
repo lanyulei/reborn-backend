@@ -22,33 +22,38 @@ func TestNewRoles(t *testing.T) {
 	t.Setenv("SERVER_ROLES", "")
 	must := func(c *conf.Engine) Roles {
 		t.Helper()
-		roles, err := NewRoles(c)
+		roles, err := NewRoles(&conf.Server{}, c, testLogger())
 		if err != nil {
 			t.Fatalf("NewRoles() error = %v", err)
 		}
 		return roles
 	}
 	all := must(&conf.Engine{})
-	if !all.Has(RolePlanner) || !all.Has(RoleEvaluator) || len(all.List()) != 2 {
-		t.Fatalf("empty config must enable all roles: %v", all.List())
+	if !all.Has(RolePlanner) || !all.Has(RoleEvaluator) || len(all.List(allRoles...)) != 2 {
+		t.Fatalf("empty config must enable all roles: %v", all.List(allRoles...))
 	}
-	if nilConf := must(nil); len(nilConf.List()) != 2 {
-		t.Fatalf("nil config must enable all roles: %v", nilConf.List())
+	if nilConf := must(nil); len(nilConf.List(allRoles...)) != 2 {
+		t.Fatalf("nil config must enable all roles: %v", nilConf.List(allRoles...))
 	}
+	// 旧键 engine.roles 仍被读取。
 	only := must(&conf.Engine{Roles: []string{" Evaluator "}})
 	if only.Has("planner") || !only.Has("evaluator") {
-		t.Fatalf("roles = %v", only.List())
+		t.Fatalf("roles = %v", only.List(allRoles...))
 	}
-	if _, err := NewRoles(&conf.Engine{Roles: []string{"evaluator", "bogus"}}); err == nil {
+	// 新键 server.roles 优先于旧键。
+	if roles, err := NewRoles(&conf.Server{Roles: []string{"planner"}}, &conf.Engine{Roles: []string{"evaluator"}}, testLogger()); err != nil || !roles.Has("planner") || roles.Has("evaluator") {
+		t.Fatalf("server.roles must win over engine.roles: %v, %v", roles, err)
+	}
+	if _, err := NewRoles(&conf.Server{}, &conf.Engine{Roles: []string{"evaluator", "bogus"}}, testLogger()); err == nil {
 		t.Fatal("unknown role must fail assembly instead of being silently dropped")
 	}
 	t.Setenv("SERVER_ROLES", "planner")
 	env := must(&conf.Engine{Roles: []string{"evaluator"}})
 	if !env.Has("planner") || env.Has("evaluator") {
-		t.Fatalf("env must take precedence: %v", env.List())
+		t.Fatalf("env must take precedence: %v", env.List(allRoles...))
 	}
 	t.Setenv("SERVER_ROLES", "evaluator, planner")
-	if got := must(nil).List(); !slices.Equal(got, []string{"planner", "evaluator"}) {
+	if got := must(nil).List(allRoles...); !slices.Equal(got, []string{"planner", "evaluator"}) {
 		t.Fatalf("list order = %v", got)
 	}
 }
@@ -124,10 +129,11 @@ func TestHTTPServer_HealthzAndMetrics(t *testing.T) {
 		t.Fatalf("engine must not expose business routes, got %d", code)
 	}
 
-	bad := httptest.NewServer(NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, testLogger(), pinger{err: http.ErrServerClosed}))
+	// 数据库不可达：503，应答里没有驱动的错误原文（该接口不鉴权）。
+	bad := httptest.NewServer(NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, testLogger(), pinger{err: errors.New("failed to connect to host=db.internal user=monitor: password authentication failed")}))
 	defer bad.Close()
-	if code, _ := get(t, bad.URL+"/healthz"); code != http.StatusServiceUnavailable {
-		t.Fatalf("unhealthy = %d", code)
+	if code, body := get(t, bad.URL+"/healthz"); code != http.StatusServiceUnavailable || strings.TrimSpace(body) != "database unreachable" {
+		t.Fatalf("unhealthy = %d %q", code, body)
 	}
 }
 
@@ -151,7 +157,7 @@ func TestNewServers_RoleGating(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := len(NewServers(c.roles, testLogger(), hs, set)); got != c.want {
-			t.Fatalf("roles %v: servers = %d, want %d", c.roles.List(), got, c.want)
+			t.Fatalf("roles %v: servers = %d, want %d", c.roles.List(allRoles...), got, c.want)
 		}
 	}
 	if got := len(NewServers(Roles{RolePlanner: {}}, testLogger(), hs, &worker.Set{})); got != 1 {
@@ -170,7 +176,7 @@ func TestNewInstanceInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 每次启动一个新的 ID（任务属主令牌的前缀：重启后旧进程的写回被围栏拒绝）；长度留出循环序号后仍放得进 varchar(64)。
-	if a.ID == b.ID || a.ID == "" || len(a.ID) > maxInstanceHost+13 {
+	if a.ID == b.ID || a.ID == "" || len(a.ID) > maxInstanceID {
 		t.Fatalf("ids = %q / %q", a.ID, b.ID)
 	}
 	if a.Roles != "evaluator" || b.Roles != "planner,evaluator" || a.Version != "v1.2.3" {

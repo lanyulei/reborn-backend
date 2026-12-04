@@ -7,9 +7,10 @@ import (
 	"strings"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -232,10 +233,11 @@ func (s *simulation) send(ctx context.Context, want bool, ev *SimulateEvent) err
 	if s.ruleID == unsavedRuleID {
 		p.RuleID = ""
 	}
-	raw, err := encodePayload(p)
+	fitted, err := fitPayload(p)
 	if err != nil {
 		return fmt.Errorf("encode test notify payload: %w", err)
 	}
+	body := events.MonitorAlert{Event: mc.EventAlertFiring, NotifyPayload: fitted}
 	// 每次调用一个新的去重键：重复点击都会发出。
 	nonce, err := idgen.NewID()
 	if err != nil {
@@ -254,8 +256,8 @@ func (s *simulation) send(ctx context.Context, want bool, ev *SimulateEvent) err
 	err = s.uc.d.Txm.WithinTx(ctx, func(tx txrun.Tx) error {
 		ids = ids[:0]
 		for i, chunk := range chunks {
-			out, err := s.uc.d.Events.NotifyEvent(ctx, tx, biznotify.Event{
-				BizID: mc.NotifyBizID, EventType: mc.EventAlertFiring, Severity: ev.Severity, Title: title, Payload: raw,
+			out, err := s.uc.d.Events.NotifyEvent(ctx, tx, biznotify.Notice{
+				BizID: mc.NotifyBizID, Severity: ev.Severity, Title: title, Payload: body,
 				DedupKey: "monitor:test:" + strings.ReplaceAll(nonce, "-", "") + ":" + fmt.Sprint(i), Recipients: chunk,
 			})
 			if err != nil {

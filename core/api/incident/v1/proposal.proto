@@ -15,11 +15,13 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1"
 service IncidentProposalService {
   // ListProposals 故障的动作建议。
   rpc ListProposals(ListProposalsRequest) returns (ListProposalsResponse) {
+    option (system.v1.perm) = "incident.proposal.list_proposals";
     option (google.api.http) = {get: "/api/v1/incident/{id}/proposal"};
     option (system.v1.title) = "查询故障动作建议";
   }
   // CreateProposal 提出建议：引用预案步骤，或直接给出作业模板 / 流程定义。指挥提出的建议可立即批准（approve=true）。
   rpc CreateProposal(CreateProposalRequest) returns (ProposalResponse) {
+    option (system.v1.perm) = "incident.proposal.create_proposal";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/proposal"
       body: "*"
@@ -28,6 +30,7 @@ service IncidentProposalService {
   }
   // DecideProposal 指挥批准 / 拒绝。
   rpc DecideProposal(DecideProposalRequest) returns (ProposalResponse) {
+    option (system.v1.perm) = "incident.proposal.decide_proposal";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/proposal/{proposal_id}:decide"
       body: "*"
@@ -36,6 +39,7 @@ service IncidentProposalService {
   }
   // CancelProposal 提出者撤回待审批的建议。
   rpc CancelProposal(CancelProposalRequest) returns (ProposalResponse) {
+    option (system.v1.perm) = "incident.proposal.cancel_proposal";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/proposal/{proposal_id}:cancel"
       body: "*"
@@ -44,6 +48,7 @@ service IncidentProposalService {
   }
   // ResetAutoApprove 指挥手动恢复自动批准（熔断后）。
   rpc ResetAutoApprove(ResetAutoApproveRequest) returns (ResetAutoApproveResponse) {
+    option (system.v1.perm) = "incident.proposal.reset_auto_approve";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}:auto-approve"
       body: "*"

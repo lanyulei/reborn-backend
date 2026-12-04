@@ -7,8 +7,8 @@ import (
 
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 
 	"github.com/go-kratos/kratos/v3/errors"
 	"google.golang.org/protobuf/proto"

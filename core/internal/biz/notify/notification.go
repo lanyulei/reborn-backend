@@ -7,9 +7,10 @@ import (
 	"time"
 
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -53,13 +54,60 @@ type EventTxRepo interface {
 // 业务域在自身业务写事务内追加通知事件——业务提交 = 事件必然落库，
 // 任一失败整体回滚，通知与业务永不脱节。消费方（如 system 域
 // PermissionUsecase）持有本接口，经顶层 biz 聚合 wire.Bind 装配。
-// 入参 Event 仅需填业务语义字段（BizID/EventType/Severity/Title/Payload/
-// DedupKey/GroupKey/Recipients）；ID/Source/Status/PublishState/时间戳是
-// 管道状态机语义，由实现恒定覆写，调用方无权指定。
+// 入参 Notice 仅含业务语义字段（BizID/Severity/Title/Payload/DedupKey/
+// GroupKey/Recipients）；事件类型由载荷决定（events.Payload.EventName），
+// ID/Source/Status/PublishState/时间戳是管道状态机语义，由实现恒定覆写。
 type NotificationWriter interface {
 	// NotifyEvent 校验并补全事件后经 tx 直插；返回补全后的落库事件
 	//（含 ID，供调用方跟踪/审计）。
-	NotifyEvent(ctx context.Context, tx txrun.Tx, event Event) (*Event, error)
+	NotifyEvent(ctx context.Context, tx txrun.Tx, notice Notice) (*Event, error)
+}
+
+// Notice 业务事件直插入参：载荷必须是 biz/notify/events 里定义的 struct（事件名与 JSON 键在那里
+// 定稿，模板只引用 struct 里有的键），不能再传裸 map。
+type Notice struct {
+	// BizID 业务命名空间；空 = DefaultBizID。
+	BizID string
+	// Severity 级别 1-4；0 = 缺省 warning。
+	Severity int32
+	// Title 标题（≤255 字节）。
+	Title string
+	// Payload 载荷（必填）：事件类型取 Payload.EventName()；落库 JSON 为 events.Encode(Payload)。
+	Payload events.Payload
+	// DedupKey 去重键（空 = 不去重）；GroupKey 聚合分组键。
+	DedupKey string
+	GroupKey string
+	// Recipients 显式收件人（用户 ID 等，≤20）；空 = 交路由解析。
+	Recipients []string
+}
+
+// EventType 事件类型（载荷的事件名；无载荷为空串）。
+func (n Notice) EventType() string {
+	if n.Payload == nil {
+		return ""
+	}
+	return n.Payload.EventName()
+}
+
+// Event 把入参转成事件 DO（事件类型与编码后的载荷填好，管道字段留空）：NotificationUsecase 与
+// 测试桩共用，桩记下的事件与真实落库的形态一致。
+func (n Notice) Event() (Event, error) {
+	if n.Payload == nil {
+		return Event{}, fmt.Errorf("%w: payload is required", ErrNotificationInvalid)
+	}
+	if v, ok := n.Payload.(events.Validator); ok {
+		if err := v.Validate(); err != nil {
+			return Event{}, fmt.Errorf("%w: %v", ErrNotificationInvalid, err)
+		}
+	}
+	raw, err := events.Encode(n.Payload)
+	if err != nil {
+		return Event{}, fmt.Errorf("%w: encode payload: %v", ErrNotificationInvalid, err)
+	}
+	return Event{
+		BizID: n.BizID, EventType: n.Payload.EventName(), Severity: n.Severity, Title: n.Title, Payload: raw,
+		DedupKey: n.DedupKey, GroupKey: n.GroupKey, Recipients: n.Recipients,
+	}, nil
 }
 
 // NotificationUsecase 业务事件直插用例：入参校验与管道缺省补全收敛在此
@@ -82,10 +130,14 @@ func NewNotificationUsecase(events EventTxRepo, c *conf.Notify) *NotificationUse
 // 编译期断言：本用例即 NotificationWriter 的唯一实现（wire.Bind 目标）。
 var _ NotificationWriter = (*NotificationUsecase)(nil)
 
-// NotifyEvent implements NotificationWriter：校验 → 补全管道恒定字段 →
+// NotifyEvent implements NotificationWriter：载荷编码 → 校验 → 补全管道恒定字段 →
 // 经调用方事务直插。事件校验失败即返回（未触碰事务，调用方事务整体
 // 回滚由其错误透传自然达成）。
-func (uc *NotificationUsecase) NotifyEvent(ctx context.Context, tx txrun.Tx, event Event) (*Event, error) {
+func (uc *NotificationUsecase) NotifyEvent(ctx context.Context, tx txrun.Tx, notice Notice) (*Event, error) {
+	event, err := notice.Event()
+	if err != nil {
+		return nil, err
+	}
 	if event.BizID == "" {
 		event.BizID = DefaultBizID
 	}

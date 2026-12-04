@@ -8,6 +8,9 @@ server:
     # 仅 api 角色注册；数据面只暴露 HTTP（HMAC 签名绑定请求体）。
     addr: 0.0.0.0:8020
     timeout: 5s
+    # pprof: true     # 在同一监听上挂出 /debug/pprof/*（只应答本机回环地址）；缺省关闭
+  # roles 为空 = 全部角色；部署时用 SERVER_ROLES=api,router 等覆盖。（旧键 pipeline.roles 仍被读取，启动时 WARN）
+  roles: []
 data:
   database:
     # 与 core 同库（配置表只读、运行表读写）；生产环境的账号用 notify_pipe_role 成员（见 core/migrations/0021）。
@@ -15,8 +18,6 @@ data:
     max_conns: 32
     min_conns: 4
 pipeline:
-  # roles 为空 = 全部角色；部署时用 SERVER_ROLES=api,router 等覆盖。
-  roles: []
   # backbone: pg（缺省）或 nats（JetStream 作队列游标，PG 仍为事实源；需启用 relay 角色）。
   backbone: pg
   # nats:
@@ -60,6 +61,15 @@ pipeline:
       agg_group: 604800s      # 7d
   ingress:
     clock_skew: 300s
+# 出站地址策略（kit/netguard）：渠道的目标地址（webhook、群机器人入口、SMTP 服务器）缺省只允许公网地址——
+# 私网、回环与链路本地（云元数据）在保存配置时按字面量、每次建连时按解析结果拒绝。
+# 开发配置放行私网与回环（本机 docker 里的 webhook 接收端 / SMTP）；生产按实际部署决定，一般只在渠道目标确实
+# 在内网时打开 allow_private，并用 allow_cidrs 收窄到具体网段。
+outbound:
+  allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
+  allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
+  # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
+  # allow_hosts: ["smtp.internal"]  # 按主机名放行
 # 渠道插件（kit/plugin，notify 分组）：缺省不启用。启用后本服务定期扫描 source_dir，把发现的插件文件上报给
 # core（「插件管理」里确认登记），并加载登记在 notify 分组下的插件包；类型为「插件」的渠道由对应插件发送。
 # 只在 sender 角色下生效。内置渠道（邮件 / webhook / 群机器人）不受这一段影响。

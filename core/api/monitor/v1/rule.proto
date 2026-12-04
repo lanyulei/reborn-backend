@@ -18,16 +18,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorRuleService {
   // ListRules 分页查询告警规则（只返回当前用户数据范围内的规则），带每条规则的当前评估状态。
   rpc ListRules(ListRulesRequest) returns (ListRulesResponse) {
+    option (system.v1.perm) = "monitor.rule.list_rules";
     option (google.api.http) = {get: "/api/v1/monitor/rule"};
     option (system.v1.title) = "查询告警规则";
   }
   // GetRule 查询规则详情（含在各数据源上的评估状态）。
   rpc GetRule(GetRuleRequest) returns (GetRuleResponse) {
+    option (system.v1.perm) = "monitor.rule.get_rule";
     option (google.api.http) = {get: "/api/v1/monitor/rule/{id}"};
     option (system.v1.title) = "查询告警规则详情";
   }
   // CreateRule 新建规则；同分组内名称重复返回 409 MONITOR_RULE_NAME_EXISTS。
   rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse) {
+    option (system.v1.perm) = "monitor.rule.create_rule";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule"
       body: "*"
@@ -37,6 +40,7 @@ service MonitorRuleService {
   // UpdateRule 编辑规则（整体替换）。version 不一致返回 409 MONITOR_VERSION_CONFLICT。
   // 更换分组要求对原分组与目标分组都「可管理」。
   rpc UpdateRule(UpdateRuleRequest) returns (UpdateRuleResponse) {
+    option (system.v1.perm) = "monitor.rule.update_rule";
     option (google.api.http) = {
       put: "/api/v1/monitor/rule/{id}"
       body: "*"
@@ -45,11 +49,13 @@ service MonitorRuleService {
   }
   // DeleteRule 删除规则；其活跃告警随之关闭（不发恢复通知），历史告警保留。
   rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse) {
+    option (system.v1.perm) = "monitor.rule.delete_rule";
     option (google.api.http) = {delete: "/api/v1/monitor/rule/{id}"};
     option (system.v1.title) = "删除告警规则";
   }
   // ToggleRule 启用或停用规则；停用后其活跃告警随之关闭（不发恢复通知）。
   rpc ToggleRule(ToggleRuleRequest) returns (ToggleRuleResponse) {
+    option (system.v1.perm) = "monitor.rule.toggle_rule";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule/{id}:toggle"
       body: "*"
@@ -58,6 +64,7 @@ service MonitorRuleService {
   }
   // CloneRule 克隆规则：复制全部配置生成一条新规则，新规则缺省停用。
   rpc CloneRule(CloneRuleRequest) returns (CloneRuleResponse) {
+    option (system.v1.perm) = "monitor.rule.clone_rule";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule/{id}:clone"
       body: "*"
@@ -67,6 +74,7 @@ service MonitorRuleService {
   // BatchRules 批量操作规则（至多 200 条）：启用 / 停用 / 移动分组 / 改级别 / 改时间参数 / 增删附加标签 /
   // 改通知配置 / 删除。逐条独立执行，部分失败不影响其余，结果逐条返回。
   rpc BatchRules(BatchRulesRequest) returns (BatchRulesResponse) {
+    option (system.v1.perm) = "monitor.rule.batch_rules";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule:batch"
       body: "*"
@@ -75,16 +83,19 @@ service MonitorRuleService {
   }
   // ListRuleVersions 分页查询规则的变更历史（按版本号倒序，不含快照内容）。
   rpc ListRuleVersions(ListRuleVersionsRequest) returns (ListRuleVersionsResponse) {
+    option (system.v1.perm) = "monitor.rule.list_rule_versions";
     option (google.api.http) = {get: "/api/v1/monitor/rule/{id}/version"};
     option (system.v1.title) = "查询规则变更历史";
   }
   // GetRuleVersion 查询规则某个历史版本的完整内容（用于对比与回滚前确认）。
   rpc GetRuleVersion(GetRuleVersionRequest) returns (GetRuleVersionResponse) {
+    option (system.v1.perm) = "monitor.rule.get_rule_version";
     option (google.api.http) = {get: "/api/v1/monitor/rule/{id}/version/{version}"};
     option (system.v1.title) = "查询规则历史版本";
   }
   // RollbackRule 把规则回滚到某个历史版本的内容（生成一个新版本，不改写历史）。
   rpc RollbackRule(RollbackRuleRequest) returns (RollbackRuleResponse) {
+    option (system.v1.perm) = "monitor.rule.rollback_rule";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule/{id}:rollback"
       body: "*"
@@ -93,6 +104,7 @@ service MonitorRuleService {
   }
   // ValidateRuleExprs 校验 PromQL 语法（不保存）：逐条返回是否合法与错误原因。
   rpc ValidateRuleExprs(ValidateRuleExprsRequest) returns (ValidateRuleExprsResponse) {
+    option (system.v1.perm) = "monitor.rule.validate_rule_exprs";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule:validate"
       body: "*"
@@ -103,6 +115,7 @@ service MonitorRuleService {
   // （自动识别，见 ImportRulesOptions.content），逐条给出转换结果、
   // 与现有规则的重名情况和无法转换的原因，不落库。
   rpc PreviewImportRules(PreviewImportRulesRequest) returns (PreviewImportRulesResponse) {
+    option (system.v1.perm) = "monitor.rule.preview_import_rules";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule:import-preview"
       body: "*"
@@ -111,6 +124,7 @@ service MonitorRuleService {
   }
   // ImportRules 导入 Prometheus / vmalert 告警规则 YAML 或本系统导出的 JSON 到指定分组；逐条独立执行并返回结果。
   rpc ImportRules(ImportRulesRequest) returns (ImportRulesResponse) {
+    option (system.v1.perm) = "monitor.rule.import_rules";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule:import"
       body: "*"
@@ -120,6 +134,7 @@ service MonitorRuleService {
   // ExportRules 导出规则：format=yaml（缺省）为 Prometheus / vmalert 告警规则 YAML（按分组成组，只含两者
   // 共有的字段）；format=json 为本系统的完整格式（规则全部字段，可原样再导入）。
   rpc ExportRules(ExportRulesRequest) returns (ExportRulesResponse) {
+    option (system.v1.perm) = "monitor.rule.export_rules";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule:export"
       body: "*"
@@ -129,6 +144,7 @@ service MonitorRuleService {
   // ListRuleEvalRecords 分页查询规则的判定记录（每次评估一条，保留 7 天，按评估时间倒序），
   // 用于排查「为什么告警 / 为什么没告警」。
   rpc ListRuleEvalRecords(ListRuleEvalRecordsRequest) returns (ListRuleEvalRecordsResponse) {
+    option (system.v1.perm) = "monitor.rule.list_rule_eval_records";
     option (google.api.http) = {get: "/api/v1/monitor/rule/{id}/eval-record"};
     option (system.v1.title) = "查询规则判定记录";
   }
@@ -136,17 +152,20 @@ service MonitorRuleService {
   // 全部部门，以及按关键字匹配的可用用户（最小披露：只有 ID、登录名、昵称）。只读；随规则与订阅的
   // 新建 / 编辑权限开放，不要求值班管理或组织架构的权限。
   rpc ListMonitorTargetOptions(ListMonitorTargetOptionsRequest) returns (ListMonitorTargetOptionsResponse) {
+    option (system.v1.perm) = "monitor.rule.list_monitor_target_options";
     option (google.api.http) = {get: "/api/v1/monitor/target-option"};
     option (system.v1.title) = "查询通知对象候选项";
   }
   // ListRuleTemplatePacks 列出内置的规则模板包（主机 node_exporter、常见中间件、本平台自监控等）。
   rpc ListRuleTemplatePacks(ListRuleTemplatePacksRequest) returns (ListRuleTemplatePacksResponse) {
+    option (system.v1.perm) = "monitor.rule.list_rule_template_packs";
     option (google.api.http) = {get: "/api/v1/monitor/rule-template"};
     option (system.v1.title) = "查询内置规则模板";
   }
   // GetRuleTemplatePack 查看一个模板包的内容：逐条规则的摘要，以及可直接用于导入的规则 YAML 原文。
   // 一键导入 = 把返回的 content 作为 ImportRulesOptions.content，走 PreviewImportRules / ImportRules。
   rpc GetRuleTemplatePack(GetRuleTemplatePackRequest) returns (GetRuleTemplatePackResponse) {
+    option (system.v1.perm) = "monitor.rule.get_rule_template_pack";
     option (google.api.http) = {get: "/api/v1/monitor/rule-template/{code}"};
     option (system.v1.title) = "查询内置规则模板详情";
   }
@@ -156,6 +175,7 @@ service MonitorRuleService {
   // 逐阶段返回结果。send=true 时另外真实发送一条标题带 [TEST] 的通知给解析出的通知对象。
   // 要求对规则所在分组「可管理」。
   rpc SimulateRule(SimulateRuleRequest) returns (SimulateRuleResponse) {
+    option (system.v1.perm) = "monitor.rule.simulate_rule";
     option (google.api.http) = {
       post: "/api/v1/monitor/rule:simulate"
       body: "*"
@@ -165,6 +185,7 @@ service MonitorRuleService {
   // ListMonitorRuleOptions 规则表单里第二、三期配置项的候选项：可用的工单模板、已发布的流程定义、CMDB 模型、
   // 环境与可用于关联的属性。只读、最小披露；随规则的新建 / 编辑权限开放，不要求工单、流程或资源管理的权限。
   rpc ListMonitorRuleOptions(ListMonitorRuleOptionsRequest) returns (ListMonitorRuleOptionsResponse) {
+    option (system.v1.perm) = "monitor.rule.list_monitor_rule_options";
     option (google.api.http) = {get: "/api/v1/monitor/rule-option"};
     option (system.v1.title) = "查询规则配置候选项";
   }

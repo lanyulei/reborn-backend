@@ -3499,23 +3499,23 @@ const file_monitor_v1_alert_proto_rawDesc = "" +
 	"\x0elast_fire_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\flastFireTime\"a\n" +
 	"\x17AggregateAlertsResponse\x120\n" +
 	"\x05items\x18\x01 \x03(\v2\x1a.monitor.v1.AlertAggregateR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total2\xd5\x0e\n" +
-	"\x13MonitorAlertService\x12\x80\x01\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total2\xdf\x11\n" +
+	"\x13MonitorAlertService\x12\x9d\x01\n" +
 	"\n" +
-	"ListAlerts\x12\x1d.monitor.v1.ListAlertsRequest\x1a\x1e.monitor.v1.ListAlertsResponse\"3\xc2\xf3\x18\x12查询告警事件\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/monitor/alert\x12\x85\x01\n" +
-	"\bGetAlert\x12\x1b.monitor.v1.GetAlertRequest\x1a\x1c.monitor.v1.GetAlertResponse\">\xc2\xf3\x18\x18查询告警事件详情\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/alert/{id}\x12\x9f\x01\n" +
-	"\x0fAggregateAlerts\x12\".monitor.v1.AggregateAlertsRequest\x1a#.monitor.v1.AggregateAlertsResponse\"C\xc2\xf3\x18\x18查询活跃告警聚合\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/monitor/alert-aggregate\x12\x86\x01\n" +
-	"\bAckAlert\x12\x1b.monitor.v1.AckAlertRequest\x1a\x1c.monitor.v1.AckAlertResponse\"?\xc2\xf3\x18\x12认领告警事件\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/monitor/alert/{id}:ack\x12\x94\x01\n" +
+	"ListAlerts\x12\x1d.monitor.v1.ListAlertsRequest\x1a\x1e.monitor.v1.ListAlertsResponse\"P\xc2\xf3\x18\x12查询告警事件\xca\xf3\x18\x19monitor.alert.list_alerts\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/monitor/alert\x12\xa4\x01\n" +
+	"\bGetAlert\x12\x1b.monitor.v1.GetAlertRequest\x1a\x1c.monitor.v1.GetAlertResponse\"]\xc2\xf3\x18\x18查询告警事件详情\xca\xf3\x18\x17monitor.alert.get_alert\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/alert/{id}\x12\xc1\x01\n" +
+	"\x0fAggregateAlerts\x12\".monitor.v1.AggregateAlertsRequest\x1a#.monitor.v1.AggregateAlertsResponse\"e\xc2\xf3\x18\x18查询活跃告警聚合\xca\xf3\x18\x1emonitor.alert.aggregate_alerts\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/monitor/alert-aggregate\x12\xa1\x01\n" +
+	"\bAckAlert\x12\x1b.monitor.v1.AckAlertRequest\x1a\x1c.monitor.v1.AckAlertResponse\"Z\xc2\xf3\x18\x12认领告警事件\xca\xf3\x18\x17monitor.alert.ack_alert\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/monitor/alert/{id}:ack\x12\xb1\x01\n" +
 	"\n" +
-	"UnackAlert\x12\x1d.monitor.v1.UnackAlertRequest\x1a\x1e.monitor.v1.UnackAlertResponse\"G\xc2\xf3\x18\x18取消认领告警事件\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/monitor/alert/{id}:unack\x12\x9a\x01\n" +
-	"\rTransferAlert\x12 .monitor.v1.TransferAlertRequest\x1a!.monitor.v1.TransferAlertResponse\"D\xc2\xf3\x18\x12转交告警事件\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/monitor/alert/{id}:transfer\x12\x96\x01\n" +
-	"\fCommentAlert\x12\x1f.monitor.v1.CommentAlertRequest\x1a .monitor.v1.CommentAlertResponse\"C\xc2\xf3\x18\x12备注告警事件\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/monitor/alert/{id}:comment\x12\x8e\x01\n" +
+	"UnackAlert\x12\x1d.monitor.v1.UnackAlertRequest\x1a\x1e.monitor.v1.UnackAlertResponse\"d\xc2\xf3\x18\x18取消认领告警事件\xca\xf3\x18\x19monitor.alert.unack_alert\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/monitor/alert/{id}:unack\x12\xba\x01\n" +
+	"\rTransferAlert\x12 .monitor.v1.TransferAlertRequest\x1a!.monitor.v1.TransferAlertResponse\"d\xc2\xf3\x18\x12转交告警事件\xca\xf3\x18\x1cmonitor.alert.transfer_alert\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/monitor/alert/{id}:transfer\x12\xb5\x01\n" +
+	"\fCommentAlert\x12\x1f.monitor.v1.CommentAlertRequest\x1a .monitor.v1.CommentAlertResponse\"b\xc2\xf3\x18\x12备注告警事件\xca\xf3\x18\x1bmonitor.alert.comment_alert\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/monitor/alert/{id}:comment\x12\xab\x01\n" +
 	"\n" +
-	"CloseAlert\x12\x1d.monitor.v1.CloseAlertRequest\x1a\x1e.monitor.v1.CloseAlertResponse\"A\xc2\xf3\x18\x12关闭告警事件\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/monitor/alert/{id}:close\x12\x9f\x01\n" +
-	"\x0eBatchAckAlerts\x12!.monitor.v1.BatchAckAlertsRequest\x1a\".monitor.v1.BatchAckAlertsResponse\"F\xc2\xf3\x18\x18批量认领告警事件\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/monitor/alert:batch-ack\x12\xa7\x01\n" +
-	"\x10BatchCloseAlerts\x12#.monitor.v1.BatchCloseAlertsRequest\x1a$.monitor.v1.BatchCloseAlertsResponse\"H\xc2\xf3\x18\x18批量关闭告警事件\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/monitor/alert:batch-close\x12\xa7\x01\n" +
-	"\x11CreateAlertTicket\x12$.monitor.v1.CreateAlertTicketRequest\x1a%.monitor.v1.CreateAlertTicketResponse\"E\xc2\xf3\x18\x15告警事件转工单\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/monitor/alert/{id}:ticket\x12\xb3\x01\n" +
-	"\x14ListShiftAlertCounts\x12'.monitor.v1.ListShiftAlertCountsRequest\x1a(.monitor.v1.ListShiftAlertCountsResponse\"H\xc2\xf3\x18\x1b查询值班班次告警数\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/shift-alert-countB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"CloseAlert\x12\x1d.monitor.v1.CloseAlertRequest\x1a\x1e.monitor.v1.CloseAlertResponse\"^\xc2\xf3\x18\x12关闭告警事件\xca\xf3\x18\x19monitor.alert.close_alert\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/monitor/alert/{id}:close\x12\xc1\x01\n" +
+	"\x0eBatchAckAlerts\x12!.monitor.v1.BatchAckAlertsRequest\x1a\".monitor.v1.BatchAckAlertsResponse\"h\xc2\xf3\x18\x18批量认领告警事件\xca\xf3\x18\x1emonitor.alert.batch_ack_alerts\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/monitor/alert:batch-ack\x12\xcb\x01\n" +
+	"\x10BatchCloseAlerts\x12#.monitor.v1.BatchCloseAlertsRequest\x1a$.monitor.v1.BatchCloseAlertsResponse\"l\xc2\xf3\x18\x18批量关闭告警事件\xca\xf3\x18 monitor.alert.batch_close_alerts\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/monitor/alert:batch-close\x12\xcc\x01\n" +
+	"\x11CreateAlertTicket\x12$.monitor.v1.CreateAlertTicketRequest\x1a%.monitor.v1.CreateAlertTicketResponse\"j\xc2\xf3\x18\x15告警事件转工单\xca\xf3\x18!monitor.alert.create_alert_ticket\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/monitor/alert/{id}:ticket\x12\xe0\x01\n" +
+	"\x14ListShiftAlertCounts\x12'.monitor.v1.ListShiftAlertCountsRequest\x1a(.monitor.v1.ListShiftAlertCountsResponse\"u\xc2\xf3\x18\x1b查询值班班次告警数\xca\xf3\x18%monitor.alert.list_shift_alert_counts\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02#\x12!/api/v1/monitor/shift-alert-countB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_alert_proto_rawDescOnce sync.Once

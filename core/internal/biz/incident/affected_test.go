@@ -15,19 +15,15 @@ type scopedCMDB struct {
 	lookups int
 }
 
-func (c *scopedCMDB) Cards(_ context.Context, ids []string) ([]*CICard, error) {
+func (c *scopedCMDB) Cards(_ context.Context, _ string, ids []string) ([]*CICard, error) {
 	c.lookups++
 	var out []*CICard
 	for _, id := range ids[:min(len(ids), MaxCardsPerLookup)] {
-		if card, ok := c.cards[id]; ok {
+		if card, ok := c.cards[id]; ok && card.Env != "prod" {
 			out = append(out, card)
 		}
 	}
 	return out, nil
-}
-
-func (c *scopedCMDB) Viewer(context.Context, string) (func(modelCode, env string) bool, error) {
-	return func(_, env string) bool { return env != "prod" }, nil
 }
 
 func ciID(n int) string { return fmt.Sprintf("0190a000-0000-7000-8000-%012d", n) }
@@ -39,7 +35,7 @@ func TestCheckAffected(t *testing.T) {
 		cmdb.cards[ciID(i)] = &CICard{ID: ciID(i), ModelCode: "host", Env: "test"}
 	}
 	cmdb.cards[ciID(900)] = &CICard{ID: ciID(900), ModelCode: "host", Env: "prod"}
-	uc := &IncidentUsecase{d: &Deps{CMDB: cmdb}, now: time.Now}
+	uc := &IncidentUsecase{x: &IntegrationDeps{CMDB: cmdb}, now: time.Now}
 	ctx := context.Background()
 
 	if err := uc.checkAffected(ctx, "u1", nil); err != nil || cmdb.lookups != 0 {

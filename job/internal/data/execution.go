@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/jobcontract"
 
 	"github.com/lanyulei/reborn/backend/job/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
@@ -37,6 +40,17 @@ func NewExecutionRepo(data *Data, publishing Publishing) *executionRepo {
 // uniqueViolation PostgreSQL 的唯一约束冲突错误码（SQLSTATE 23505）。
 const uniqueViolation = "23505"
 
+// 状态字面量拼进语句而不作参数（部分索引谓词与执行计划不变），取值只来自 kit/jobcontract。
+var (
+	sqlQueued          = strconv.Itoa(int(jobcontract.StatusQueued))
+	sqlRunning         = strconv.Itoa(int(jobcontract.StatusRunning))
+	sqlFailed          = strconv.Itoa(int(jobcontract.StatusFailed))
+	sqlCanceled        = strconv.Itoa(int(jobcontract.StatusCanceled))
+	sqlUnknown         = strconv.Itoa(int(jobcontract.StatusUnknown))
+	sqlHostFailed      = strconv.Itoa(int(jobcontract.HostFailed))
+	sqlHostUnreachable = strconv.Itoa(int(jobcontract.HostUnreachable))
+)
+
 // seconds 把时长转成 SQL 里与 interval '1 second' 相乘的实参。
 func seconds(d time.Duration) float64 { return d.Seconds() }
 
@@ -51,13 +65,13 @@ func (r *executionRepo) ClaimNext(ctx context.Context, runnerID, zone, leaseToke
 	err := r.data.Pool.QueryRow(ctx, `
 		WITH next AS MATERIALIZED (
 			SELECT id FROM job_execution
-			WHERE status = 1 AND NOT cancel_requested AND (runner_zone = '' OR runner_zone = $4)
+			WHERE status = `+sqlQueued+` AND NOT cancel_requested AND (runner_zone = '' OR runner_zone = $4)
 			ORDER BY create_time, id
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1
 		)
 		UPDATE job_execution e
-		SET status = 2, runner_id = $1, lease_token = $2,
+		SET status = `+sqlRunning+`, runner_id = $1, lease_token = $2,
 		    lease_until = now() + $3 * interval '1 second', start_time = now()
 		FROM next
 		WHERE e.id = next.id
@@ -76,8 +90,8 @@ func (r *executionRepo) ClaimNext(ctx context.Context, runnerID, zone, leaseToke
 // Fail implements biz.QueueRepo.
 func (r *executionRepo) Fail(ctx context.Context, executionID, leaseToken, reason string) error {
 	_, err := r.data.Pool.Exec(ctx, `
-		UPDATE job_execution SET status = 4, finish_time = now(), error = $3
-		WHERE id = $1 AND status = 2 AND lease_token = $2`,
+		UPDATE job_execution SET status = `+sqlFailed+`, finish_time = now(), error = $3
+		WHERE id = $1 AND status = `+sqlRunning+` AND lease_token = $2`,
 		executionID, leaseToken, reason)
 	if err != nil {
 		return fmt.Errorf("fail execution: %w", err)
@@ -94,10 +108,10 @@ func (r *executionRepo) Fail(ctx context.Context, executionID, leaseToken, reaso
 func (r *executionRepo) Release(ctx context.Context, executionID, leaseToken string) error {
 	_, err := r.data.Pool.Exec(ctx, `
 		UPDATE job_execution
-		SET status      = CASE WHEN cancel_requested THEN 6 ELSE 1 END,
+		SET status      = CASE WHEN cancel_requested THEN `+sqlCanceled+` ELSE `+sqlQueued+` END,
 		    finish_time = CASE WHEN cancel_requested THEN now() ELSE NULL END,
 		    runner_id = NULL, lease_token = '', lease_until = NULL, start_time = NULL
-		WHERE id = $1 AND status = 2 AND lease_token = $2`,
+		WHERE id = $1 AND status = `+sqlRunning+` AND lease_token = $2`,
 		executionID, leaseToken)
 	if err != nil {
 		return fmt.Errorf("release execution: %w", err)
@@ -268,13 +282,13 @@ func (r *executionRepo) Finish(ctx context.Context, executionID string, decide f
 			SET status = $2, finish_time = now(), error = $3,
 			    -- 从「结果未知」直接落到真实终态（互斥位被占、没能恢复为执行中）：core 可能已按「结果未知」
 			    -- 通知过，置空后它会按真实结果再通知一次。
-			    notify_time = CASE WHEN e.status = 8 THEN NULL ELSE e.notify_time END,
+			    notify_time = CASE WHEN e.status = `+sqlUnknown+` THEN NULL ELSE e.notify_time END,
 			    commit_id = CASE WHEN $4 <> '' THEN $4 ELSE e.commit_id END,
 			    host_ok = c.ok, host_failed = c.failed, host_unreachable = c.unreachable
 			FROM (
-				SELECT count(*) FILTER (WHERE status IN (1, 2)) AS ok,
-				       count(*) FILTER (WHERE status = 3) AS failed,
-				       count(*) FILTER (WHERE status = 4) AS unreachable
+				SELECT count(*) FILTER (WHERE status IN (`+jobcontract.SQLHostOKStatuses+`)) AS ok,
+				       count(*) FILTER (WHERE status = `+sqlHostFailed+`) AS failed,
+				       count(*) FILTER (WHERE status = `+sqlHostUnreachable+`) AS unreachable
 				FROM job_execution_host WHERE execution_id = $1
 			) c
 			WHERE e.id = $1`,
@@ -309,10 +323,10 @@ func reviveExecution(ctx context.Context, tx pgx.Tx, executionID string, publish
 		return false, fmt.Errorf("revive execution: savepoint: %w", err)
 	}
 	tag, err := sp.Exec(ctx, `
-		UPDATE job_execution e SET status = 2, finish_time = NULL, error = '', notify_time = NULL
-		WHERE e.id = $1 AND e.status = 8 AND (NOT e.exclusive OR NOT EXISTS (
+		UPDATE job_execution e SET status = `+sqlRunning+`, finish_time = NULL, error = '', notify_time = NULL
+		WHERE e.id = $1 AND e.status = `+sqlUnknown+` AND (NOT e.exclusive OR NOT EXISTS (
 			SELECT 1 FROM job_execution o
-			WHERE o.template_id = e.template_id AND o.exclusive AND o.status IN (1, 2, 9) AND o.id <> e.id))`,
+			WHERE o.template_id = e.template_id AND o.exclusive AND o.status IN (`+jobcontract.SQLActiveStatuses+`) AND o.id <> e.id))`,
 		executionID)
 	if err != nil {
 		if rbErr := sp.Rollback(ctx); rbErr != nil {
@@ -342,15 +356,15 @@ func reviveExecution(ctx context.Context, tx pgx.Tx, executionID string, publish
 // 已是结果未知的执行（包括节点仍在上报、但因互斥位被占而未能恢复的）不会被再次处理。
 // 选行放在 MATERIALIZED 的 CTE 里，理由同 ClaimNext。
 func (r *executionRepo) ExpireLeases(ctx context.Context, reason string, limit int) (int, error) {
-	const expire = `
+	expire := `
 		WITH expired AS MATERIALIZED (
 			SELECT id FROM job_execution
-			WHERE status = 2 AND lease_until < now()
+			WHERE status = ` + sqlRunning + ` AND lease_until < now()
 			ORDER BY lease_until
 			FOR UPDATE SKIP LOCKED
 			LIMIT $2
 		)
-		UPDATE job_execution e SET status = 8, finish_time = now(), error = $1
+		UPDATE job_execution e SET status = ` + sqlUnknown + `, finish_time = now(), error = $1
 		FROM expired
 		WHERE e.id = expired.id
 		RETURNING e.id::text`
@@ -389,7 +403,7 @@ func (r *executionRepo) PurgeLogs(ctx context.Context, retention time.Duration, 
 		WITH doomed AS MATERIALIZED (
 			SELECT g.execution_id, g.seq
 			FROM job_execution_log g JOIN job_execution e ON e.id = g.execution_id
-			WHERE g.create_time < now() - $1 * interval '1 second' AND e.status NOT IN (1, 2, 9)
+			WHERE g.create_time < now() - $1 * interval '1 second' AND e.status NOT IN (`+jobcontract.SQLActiveStatuses+`)
 			LIMIT $2
 		)
 		DELETE FROM job_execution_log l

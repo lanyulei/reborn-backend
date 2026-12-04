@@ -130,7 +130,7 @@ func TestHTTPServer_PermissionAuthz(t *testing.T) {
 	// full method 被 protovalidate 先行拒绝（同样是 400）。
 	code, body = doRequestWithToken(t, http.MethodPut,
 		ts.URL+"/api/v1/system/role/"+rv.Id+"/permission", adminBearer,
-		`{"apis":["`+biz.OperationCode(v1.OperationUserServiceListUsers)+`","`+biz.OperationCode("/system.v1.UserService/Nope")+`"]}`)
+		`{"apis":["`+biz.OperationCode(v1.OperationUserServiceListUsers)+`","system.user.nope"]}`)
 	if code != http.StatusBadRequest || !strings.Contains(body, "OPERATION_INVALID") {
 		t.Fatalf("unknown operation: status = %d body = %q, want 400 OPERATION_INVALID", code, body)
 	}

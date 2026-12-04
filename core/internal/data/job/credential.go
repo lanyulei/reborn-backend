@@ -78,11 +78,8 @@ func (r *credentialRepo) List(ctx context.Context, filter biz.CredentialFilter, 
 func (r *credentialRepo) Get(ctx context.Context, id string) (*biz.Credential, error) {
 	c, err := scanCredential(r.data.Pool.QueryRow(ctx,
 		"SELECT "+credentialColumns+" FROM job_credential c WHERE c.id = $1 AND c.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrCredentialNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job credential: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrCredentialNotFound, "get job credential")
 	}
 	return c, nil
 }
@@ -108,7 +105,7 @@ func (r *credentialRepo) ListOptions(ctx context.Context) ([]*biz.Credential, er
 }
 
 func credentialWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_job_credential_name") {
+	if dbx.IsUniqueViolation(err, "uk_job_credential_name") {
 		return biz.ErrCredentialNameExists
 	}
 	return fmt.Errorf("%s job credential: %w", what, err)

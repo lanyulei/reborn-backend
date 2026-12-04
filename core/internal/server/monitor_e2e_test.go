@@ -37,6 +37,13 @@ type monitorServices struct {
 // monitorUsers 以 system 域的内存用户仓储回答监控域的组织目录查询（e2e 的用户经接口动态创建）。
 type monitorUsers struct {
 	store *testfake.Store
+	// org 部门负责人来自监控域的组织桩（Directory 把组织目录与部门负责人查询合在一起）。
+	org *testfake.MonitorOrg
+}
+
+// DeptLeaderIDs implements bizmonitor.Directory.
+func (m monitorUsers) DeptLeaderIDs(ctx context.Context, deptID string, level int, exclude string) ([]string, error) {
+	return m.org.DeptLeaderIDs(ctx, deptID, level, exclude)
 }
 
 func (m monitorUsers) ActiveUserIDs(ctx context.Context, ids []string) ([]string, error) {
@@ -71,10 +78,10 @@ func (monitorUsers) DeptNames(context.Context, []string) (map[string]string, err
 func newMonitorServices(store *testfake.Store, authz *biz.AuthzUsecase, roles *biz.RoleUsecase) monitorServices {
 	ms := testfake.NewMonitorStore()
 	org := &testfake.MonitorOrg{}
-	users := monitorUsers{store: store}
+	users := monitorUsers{store: store, org: org}
 	query := &testfake.MonitorQueryClient{}
 	// 接口权限判定用组合根里真实的适配器：与授权中间件同一口径。
-	perms := topbiz.NewMonitorPermissions(authz)
+	perms := topbiz.NewPermissionGates(authz).Monitor
 	targets := &testfake.MonitorTargets{
 		ScheduleItems: []bizmonitor.TargetSchedule{{ID: "018f3e1a-0e00-7000-8000-000000000001", Name: "运维值班", GroupName: "运维组"}},
 		DeptItems: []bizmonitor.TargetDept{
@@ -94,30 +101,25 @@ func newMonitorServices(store *testfake.Store, authz *biz.AuthzUsecase, roles *b
 	})
 	return monitorServices{
 		datasource: p2.datasource,
-		group:      monitorservice.NewRuleGroupService(bizmonitor.NewGroupUsecase(scopes, ms.Groups(), ms.Groups(), ms.RoleScopes(), topbiz.NewMonitorRoles(roles), users)),
+		group:      monitorservice.NewRuleGroupService(bizmonitor.NewGroupUsecase(scopes, ms.Groups(), ms.RoleScopes(), topbiz.NewRoleDirectories(roles).Monitor, users)),
 		rule:       p2.rule,
 		alert:      p2.alert,
 		mute: monitorservice.NewMuteService(bizmonitor.NewMuteUsecase(bizmonitor.MuteDeps{
 			Scopes:      scopes,
-			Reader:      ms.Mutes(),
-			Writer:      ms.Mutes(),
+			Mutes:       ms.Mutes(),
 			Alerts:      ms.Alerts(),
-			Stats:       ms.Alerts(),
 			Rules:       ms.Rules(),
-			RuleLookup:  ms.Rules(),
 			Datasources: ms.Datasources(),
 			Dir:         users,
 			Schedules:   org,
 		})),
 		subscription: monitorservice.NewSubscriptionService(bizmonitor.NewSubscriptionUsecase(bizmonitor.SubscriptionDeps{
 			Scopes:      scopes,
-			Reader:      ms.Subscriptions(),
-			Writer:      ms.Subscriptions(),
+			Subs:        ms.Subscriptions(),
 			Logs:        ms.Logs(),
 			Alerts:      ms.Alerts(),
 			Mutes:       ms.Mutes(),
 			Rules:       ms.Rules(),
-			RuleLookup:  ms.Rules(),
 			Datasources: ms.Datasources(),
 			Dir:         users,
 			Schedules:   org,

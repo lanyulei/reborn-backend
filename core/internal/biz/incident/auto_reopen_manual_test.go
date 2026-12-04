@@ -85,15 +85,15 @@ func newCorrelateHarness(resolved *Incident, tail []*Event, now time.Time) (*Cor
 	writer := &mapWriter{byID: map[string]*Incident{resolved.ID: resolved}}
 	links := &stubLinks{}
 	candidates := &bucketCandidates{}
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: writer, Members: fakeMembers{}, Admins: fakeAdmins{}, Events: &recordingEvents{tail: tail}, Links: links,
 		Dir: fakeDirectory{}, Candidates: candidates, Incidents: keyedIncidents{item: resolved}, Rules: stubRules{},
 		Alerts: &stubAlerts{byID: map[string]*AlertRef{"a1": {ID: "a1", Status: 1}}}, Notify: &fakeNotify{}, Webhooks: fakeWebhookRepo{}, Logger: testLogger(),
 	}
 	settings := NewSettingsUsecase(fakeSettingRepo{})
-	inc := NewIncidentUsecase(d, settings)
+	inc := testIncidentUsecase(d, settings)
 	inc.now = func() time.Time { return now }
-	uc := NewCorrelatorUsecase(d, inc, settings)
+	uc := testCorrelatorUsecase(d, inc, settings)
 	uc.now = inc.now
 	return uc, writer, links, candidates
 }

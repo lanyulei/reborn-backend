@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"github.com/vmware/govmomi/session"
 	"github.com/vmware/govmomi/view"
@@ -29,13 +31,15 @@ type Collector struct {
 	timeout time.Duration
 	// backoff 重试退避的基数（第 n 次重试前等 n × backoff）。
 	backoff time.Duration
+	// dialer vCenter 地址的出站策略拨号器（kit/netguard）。
+	dialer *netguard.Dialer
 }
 
 // New new a Collector；timeout 为单次 SOAP 请求超时。ContainerView 一次请求拉取全部主机 / 虚拟机的
 // 属性，耗时随 vCenter 规模增长，调用方应给出比普通 REST 调用宽得多的值（见 collector.NewRegistry）；
 // 整次采集仍受调用方 ctx（collect_timeout）约束。
-func New(timeout time.Duration) *Collector {
-	return &Collector{timeout: timeout, backoff: 500 * time.Millisecond}
+func New(timeout time.Duration, policy netguard.Policy) *Collector {
+	return &Collector{timeout: timeout, backoff: 500 * time.Millisecond, dialer: netguard.NewDialer(policy, 10*time.Second)}
 }
 
 // Provider implements biz.Collector.
@@ -65,6 +69,12 @@ func (c *Collector) Discover(ctx context.Context, src *biz.Source, credential st
 	}
 	soapClient := soap.NewClient(u, vc.Insecure)
 	soapClient.Timeout = c.timeout
+	// govmomi 的 soap.Client 自带一份 *http.Transport：把拨号换成按出站策略判定的拨号器（每次建连对解析出的地址判定）。
+	if tr, ok := soapClient.Transport.(*http.Transport); ok {
+		c.dialer.Transport(tr)
+	} else {
+		return errors.New("vmware: unexpected soap transport")
+	}
 	var client *vim25.Client
 	if err := c.retry(ctx, func() (err error) {
 		client, err = vim25.NewClient(ctx, soapClient)

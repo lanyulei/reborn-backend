@@ -7,24 +7,24 @@ import (
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 )
 
-// 容器平台拿到的是流程引擎的两个结论：普通变更看「有人审批过或没有环节被跳过」，自助申请看「有人同意过」。
-// 引擎没给证据（nil）时原样传 nil——变更域据此不批准。
+// 容器平台拿到的是流程结论的两个布尔值：普通变更看「有人审批过或没有环节被跳过」，自助申请看「有人同意过」。
+// 引擎没给证据（nil）、或流程不是以「已完成」结束时两者都为 false——变更域据此不批准。
 func TestK8sApprovalOutcome(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		ev   bizworkflow.ApprovalEvidence
-		want bizk8s.ApprovalOutcome
+		status int32
+		ev     *bizworkflow.ApprovalEvidence
+		want   bizk8s.ApprovalOutcome
 	}{
-		{bizworkflow.ApprovalEvidence{}, bizk8s.ApprovalOutcome{Reviewed: true}},
-		{bizworkflow.ApprovalEvidence{SkippedApprovals: 2}, bizk8s.ApprovalOutcome{}},
-		{bizworkflow.ApprovalEvidence{SkippedApprovals: 2, HumanApprovals: 1}, bizk8s.ApprovalOutcome{Reviewed: true, Approved: true}},
-		{bizworkflow.ApprovalEvidence{HumanApprovals: 1}, bizk8s.ApprovalOutcome{Reviewed: true, Approved: true}},
+		{bizworkflow.InstanceCompleted, &bizworkflow.ApprovalEvidence{}, bizk8s.ApprovalOutcome{Reviewed: true}},
+		{bizworkflow.InstanceCompleted, &bizworkflow.ApprovalEvidence{SkippedApprovals: 2}, bizk8s.ApprovalOutcome{}},
+		{bizworkflow.InstanceCompleted, &bizworkflow.ApprovalEvidence{SkippedApprovals: 2, HumanApprovals: 1}, bizk8s.ApprovalOutcome{Reviewed: true, Approved: true}},
+		{bizworkflow.InstanceCompleted, &bizworkflow.ApprovalEvidence{HumanApprovals: 1}, bizk8s.ApprovalOutcome{Reviewed: true, Approved: true}},
+		{bizworkflow.InstanceCompleted, nil, bizk8s.ApprovalOutcome{}},
+		{bizworkflow.InstanceRejected, &bizworkflow.ApprovalEvidence{HumanApprovals: 1}, bizk8s.ApprovalOutcome{}},
 	} {
-		if got := k8sApprovalOutcome(&c.ev); got == nil || *got != c.want {
-			t.Errorf("k8sApprovalOutcome(%+v) = %+v, want %+v", c.ev, got, c.want)
+		if got := k8sApprovalOutcome(&bizworkflow.Instance{Status: c.status, Approval: c.ev}); got != c.want {
+			t.Errorf("k8sApprovalOutcome(status %d, %+v) = %+v, want %+v", c.status, c.ev, got, c.want)
 		}
-	}
-	if k8sApprovalOutcome(nil) != nil {
-		t.Fatal("no evidence must stay nil")
 	}
 }

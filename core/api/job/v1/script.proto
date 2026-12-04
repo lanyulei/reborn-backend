@@ -14,16 +14,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/job/v1;v1";
 service JobScriptService {
   // ListJobScripts 分页查询脚本（不含脚本内容）。
   rpc ListJobScripts(ListJobScriptsRequest) returns (ListJobScriptsResponse) {
+    option (system.v1.perm) = "job.script.list_job_scripts";
     option (google.api.http) = {get: "/api/v1/job/script"};
     option (system.v1.title) = "查询脚本库";
   }
   // GetJobScript 查询脚本详情（含脚本内容）。
   rpc GetJobScript(GetJobScriptRequest) returns (GetJobScriptResponse) {
+    option (system.v1.perm) = "job.script.get_job_script";
     option (google.api.http) = {get: "/api/v1/job/script/{id}"};
     option (system.v1.title) = "查询脚本详情";
   }
   // CreateJobScript 新建脚本；名称重复返回 409 JOB_SCRIPT_NAME_EXISTS。
   rpc CreateJobScript(CreateJobScriptRequest) returns (CreateJobScriptResponse) {
+    option (system.v1.perm) = "job.script.create_job_script";
     option (google.api.http) = {
       post: "/api/v1/job/script"
       body: "*"
@@ -32,6 +35,7 @@ service JobScriptService {
   }
   // UpdateJobScript 编辑脚本（整体替换）。version 不一致返回 409 JOB_VERSION_CONFLICT。
   rpc UpdateJobScript(UpdateJobScriptRequest) returns (UpdateJobScriptResponse) {
+    option (system.v1.perm) = "job.script.update_job_script";
     option (google.api.http) = {
       put: "/api/v1/job/script/{id}"
       body: "*"
@@ -40,6 +44,7 @@ service JobScriptService {
   }
   // DeleteJobScript 删除脚本；已有的执行记录不受影响。
   rpc DeleteJobScript(DeleteJobScriptRequest) returns (DeleteJobScriptResponse) {
+    option (system.v1.perm) = "job.script.delete_job_script";
     option (google.api.http) = {delete: "/api/v1/job/script/{id}"};
     option (system.v1.title) = "删除脚本";
   }

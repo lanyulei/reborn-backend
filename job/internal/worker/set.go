@@ -13,10 +13,10 @@ import (
 
 	"github.com/lanyulei/reborn/backend/job/internal/biz"
 	"github.com/lanyulei/reborn/backend/job/internal/conf"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/loop"
 
 	"github.com/google/wire"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // ProviderSet is worker providers.
@@ -36,13 +36,6 @@ const (
 	lockLogPurge = "job:log-purge"
 )
 
-func dur(d *durationpb.Duration, def time.Duration) time.Duration {
-	if d == nil || d.AsDuration() <= 0 {
-		return def
-	}
-	return d.AsDuration()
-}
-
 // NewSet 构造循环并把 conf 参数（未设置或 ≤0 取缺省值）注入各用例。
 //
 // 租约清扫不选主：单语句条件更新 + SKIP LOCKED，多实例并发执行结果一致，且任一实例存活即可
@@ -51,24 +44,21 @@ func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, housekeep *biz.Housekeep
 	bus BusRelay, rec loop.Recorder, logger *slog.Logger,
 ) (*Set, error) {
 	runners.WithOptions(biz.RunnerOptions{Lease: c.GetLease().AsDuration()})
-	// log_retention：未设置取缺省，显式 0s = 永久保留。
-	retention := biz.DefaultLogRetention
-	if c.GetLogRetention() != nil {
-		retention = c.GetLogRetention().AsDuration()
-	}
+	// log_retention：未设置取缺省，显式 0s = 永久保留（kitconf.Retention 的口径）。
 	// 启动后一个租约之内不清扫：给停机期间仍在跑的节点留出续租的时间。
-	housekeep.WithOptions(biz.HousekeepOptions{LogRetention: retention, SweepGrace: runners.Lease()})
+	housekeep.WithOptions(biz.HousekeepOptions{LogRetention: kitconf.RetentionOr(c.GetLogRetention(), biz.DefaultLogRetention), SweepGrace: runners.Lease()})
 
 	purgeLeader := loop.NewLeader(lockLogPurge, locker, logger)
 	s := &Set{Engine: []*loop.Loop{
-		loop.New("lease-sweep", dur(c.GetSweepInterval(), defaultSweepInterval), logger, rec, housekeep.SweepLeases),
-		loop.New("log-purge", dur(c.GetLogPurgeInterval(), defaultLogPurgeInterval), logger, rec, func(ctx context.Context) (int, error) {
+		loop.New("lease-sweep", kitconf.Dur(c.GetSweepInterval(), defaultSweepInterval), logger, rec, housekeep.SweepLeases),
+		loop.New("log-purge", kitconf.Dur(c.GetLogPurgeInterval(), defaultLogPurgeInterval), logger, rec, func(ctx context.Context) (int, error) {
 			return purgeLeader.Run(ctx, housekeep.PurgeLogs)
 		}),
 	}}
 	// 事件总线 relay：发件箱 → NATS（接入总线时才有；多实例安全，不选主）。发件箱的保留期维护选主跑（恒有）。
+	// 不保序：作业事件（执行结束 / 结果未知）每条都带完整的终态，消费者按事件自身的状态处理、不依赖先后顺序。
 	if bus.Bus != nil && bus.Outbox != nil {
-		relay, err := pgoutbox.NewRelay("event-relay", bus.Outbox, bus.Bus, logger)
+		relay, err := pgoutbox.NewRelay("event-relay", bus.Outbox, bus.Bus, logger, pgoutbox.RelayOptions{Ordered: false})
 		if err != nil {
 			return nil, err
 		}

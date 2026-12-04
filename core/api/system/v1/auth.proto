@@ -3,6 +3,7 @@ syntax = "proto3";
 package system.v1;
 
 import "google/api/annotations.proto";
+import "system/v1/annotations.proto";
 import "google/api/httpbody.proto";
 import "buf/validate/validate.proto";
 import "system/v1/role.proto";
@@ -17,6 +18,8 @@ service AuthService {
   // Login 登录：校验用户名密码，签发 access + refresh 双令牌。
   // 用户不存在与密码错误统一返回 INVALID_CREDENTIALS，不区分口径以防枚举。
   rpc Login(LoginRequest) returns (LoginResponse) {
+    option (system.v1.perm) = "system.auth.login";
+    option (system.v1.anonymous) = true;
     option (google.api.http) = {
       post: "/api/v1/login"
       body: "*"
@@ -24,6 +27,8 @@ service AuthService {
   }
   // RefreshToken 用刷新令牌换发新双令牌；旧刷新令牌即刻失效（轮换）。
   rpc RefreshToken(RefreshTokenRequest) returns (RefreshTokenResponse) {
+    option (system.v1.perm) = "system.auth.refresh_token";
+    option (system.v1.anonymous) = true;
     option (google.api.http) = {
       post: "/api/v1/token/refresh"
       body: "*"
@@ -31,6 +36,8 @@ service AuthService {
   }
   // Logout 登出：吊销当前用户全部刷新令牌；用户身份取自 Bearer token。
   rpc Logout(LogoutRequest) returns (LogoutResponse) {
+    option (system.v1.perm) = "system.auth.logout";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {
       post: "/api/v1/logout"
       body: "*"
@@ -38,6 +45,8 @@ service AuthService {
   }
   // GetLoginProfile 查询当前登录用户信息与角色；用户身份取自 Bearer token。
   rpc GetLoginProfile(GetLoginProfileRequest) returns (GetLoginProfileResponse) {
+    option (system.v1.perm) = "system.auth.get_login_profile";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {
       get: "/api/v1/me"
     };
@@ -45,6 +54,9 @@ service AuthService {
   // UploadMyAvatar 上传当前登录用户的头像（自助接口，免授权）：图片落盘后把带内容
   // 指纹的访问地址写入用户 avatar 字段并返回。
   rpc UploadMyAvatar(UploadMyAvatarRequest) returns (UploadMyAvatarResponse) {
+    option (system.v1.perm) = "system.auth.upload_my_avatar";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二进制 HttpBody，无法以 JSON 工具表达
     option (google.api.http) = {
       post: "/api/v1/me/avatar"
       body: "*"
@@ -53,6 +65,9 @@ service AuthService {
   // GetUserAvatar 以原始字节流返回用户头像（HttpBody），供 <img> 直载；匿名可读
   // （静态资源语义，路径含不可枚举的用户 UUID）。未设置返回 AVATAR_NOT_FOUND。
   rpc GetUserAvatar(GetUserAvatarRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "system.auth.get_user_avatar";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 二进制 HttpBody，无法以 JSON 工具表达
     option (google.api.http) = {
       get: "/api/v1/user/{id}/avatar"
     };
@@ -63,6 +78,8 @@ service AuthService {
   // 新密码明文不在 8-64 位返回 FIELD_DECODE（400）。管理员重置他人密码走 UserService/ResetUserPassword
   // （不接受对本人操作）。
   rpc ChangeMyPassword(ChangeMyPasswordRequest) returns (ChangeMyPasswordResponse) {
+    option (system.v1.perm) = "system.auth.change_my_password";
+    option (system.v1.self_service) = true;
     option (google.api.http) = {
       post: "/api/v1/me/password"
       body: "*"

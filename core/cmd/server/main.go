@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 
+	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/server"
 	"github.com/lanyulei/reborn/backend/core/internal/worker"
@@ -47,7 +48,8 @@ func init() {
 // HTTP 服务器恒有（非 api 角色时只剩探活与指标端点）。
 func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *http.Server, oncall *worker.OncallLoops, files *worker.FileLoops,
 	workflows *worker.WorkflowLoops, tickets *worker.TicketLoops, monitors *worker.MonitorLoops, k8s *worker.K8sLoops, jobs *worker.JobLoops,
-	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, bus *worker.BusLoops,
+	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, bus *worker.BusLoops, operations *bizsystem.OperationRegistryUsecase,
+	audit *bizsystem.OperationLogRecorder,
 ) *kratos.App {
 	servers := []transport.Server{hs}
 	if roles.Has(server.RoleWorker) {
@@ -67,6 +69,10 @@ func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *h
 		kratos.Metadata(map[string]string{}),
 		kratos.Logger(logger),
 		kratos.Server(servers...),
+		// 启动前把 proto 注册表对齐到权限码字典（system_operation），并把角色上已无 rpc 对应的孤儿码写进日志。
+		kratos.BeforeStart(operations.Reconcile),
+		// 停机后把操作审计缓冲里剩下的写完。
+		kratos.AfterStop(audit.Close),
 	)
 }
 
@@ -85,11 +91,12 @@ func main() {
 		panic(err)
 	}
 	// 共享密钥核对：core 负责登记指纹（首次写入为准），其余服务启动时比对；不一致直接中止启动。
-	if err := keycheck.Startup(context.Background(), logger, bc.GetData().GetDatabase().GetSource(), true,
-		keycheck.Key{Name: keycheck.Master, Secret: bc.GetNotify().GetMaster().GetKey()},
-		keycheck.Key{Name: keycheck.K8sInternal, Secret: bc.GetK8S().GetInternalKey()},
-		keycheck.Key{Name: keycheck.AIInternal, Secret: bc.GetAi().GetInternalKey()},
-	); err != nil {
+	// 清单由 conf.Bootstrap.SharedKeys 声明；Audit 保证配置里按约定是共享密钥的值都在清单里（漏登记即启动失败）。
+	keys := bc.SharedKeys()
+	if err := keycheck.Audit(&bc, keys); err != nil {
+		panic(err)
+	}
+	if err := keycheck.Startup(context.Background(), logger, bc.GetData().GetDatabase().GetSource(), true, keys...); err != nil {
 		panic(err)
 	}
 
@@ -98,7 +105,7 @@ func main() {
 	if bc.GetAi().GetAddr() != "" && bc.GetBus().GetUrl() == "" {
 		logger.Error("ai.addr is configured but bus.url is empty: incident-driven agent tasks and AI runner alerts need the event bus (set REBORN_BUS_URL)")
 	}
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, bc.Outbound, logger)
 	if err != nil {
 		panic(err)
 	}

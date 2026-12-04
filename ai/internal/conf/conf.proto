@@ -16,6 +16,8 @@ message Bootstrap {
   LLM llm = 4;
   // complete 一次性补全（供 core 的监控 / 故障 AI 摘要调用）的预算。
   Complete complete = 7;
+  // outbound 出站地址策略（llm.base_url 的模型接口）：缺省拒绝私网、回环与链路本地地址。core 的地址不受这一段约束。
+  kitconf.Outbound outbound = 8;
 }
 
 // Server 监听配置。

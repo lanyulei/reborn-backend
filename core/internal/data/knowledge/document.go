@@ -2,13 +2,12 @@ package data
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/knowledge"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -58,7 +57,7 @@ func (r *documentRepo) Create(ctx context.Context, d *biz.Document) error {
 		d.ID, d.SpaceID, d.Slug, d.Title, d.Status, d.ReviewState, d.ReviewNote, d.Content, nullStr(d.DraftContent), nullStr(d.DraftTitle), d.Summary,
 		d.AISummary, dbx.TextArray(d.Tags), d.Source, d.SourceRef, d.OwnerID, nullTime(d.ReviewAt), d.Version, d.IndexStatus, d.CreateUser, d.UpdateUser,
 		d.CreateTime, d.UpdateTime, nullTime(d.PublishTime))
-	if isUniqueViolation(err, "uq_knowledge_document_slug") {
+	if dbx.IsUniqueViolation(err, "uq_knowledge_document_slug") {
 		return biz.ErrSlugExists
 	}
 	if err != nil {
@@ -71,19 +70,19 @@ func (r *documentRepo) Create(ctx context.Context, d *biz.Document) error {
 // 由 SetTags / SetIndexStatus / MarkReviewNotified · ResetReviewNotified 专用写入，这里不触碰，避免用过期快照覆盖后台任务
 // （AI 标签、向量化、复审巡检）的结果。
 func (r *documentRepo) Update(ctx context.Context, d *biz.Document, expectedVersion int32) error {
-	tag, err := execFrom(ctx, r.data).Exec(ctx,
+	n, err := execFrom(ctx, r.data).Exec(ctx,
 		`UPDATE knowledge_document SET slug=$2, title=$3, status=$4, review_state=$5, review_note=$6, content=$7, draft_content=$8, draft_title=$9,
 		 summary=$10, owner_id=$11, review_at=$12, version=$13, update_user=$14, update_time=$15, publish_time=$16
 		 WHERE id=$1 AND delete_time IS NULL AND version=$17`,
 		d.ID, d.Slug, d.Title, d.Status, d.ReviewState, d.ReviewNote, d.Content, nullStr(d.DraftContent), nullStr(d.DraftTitle), d.Summary,
 		d.OwnerID, nullTime(d.ReviewAt), d.Version, d.UpdateUser, d.UpdateTime, nullTime(d.PublishTime), expectedVersion)
-	if isUniqueViolation(err, "uq_knowledge_document_slug") {
+	if dbx.IsUniqueViolation(err, "uq_knowledge_document_slug") {
 		return biz.ErrSlugExists
 	}
 	if err != nil {
 		return wrap("update knowledge document", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		// 行不存在（已删）或版本已变：先区分，前者按不存在、后者按并发冲突。
 		var exists bool
 		if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
@@ -100,11 +99,11 @@ func (r *documentRepo) Update(ctx context.Context, d *biz.Document, expectedVers
 
 // SetTags implements biz.DocumentRepo.
 func (r *documentRepo) SetTags(ctx context.Context, id string, tags []string) error {
-	tag, err := execFrom(ctx, r.data).Exec(ctx, `UPDATE knowledge_document SET tags=$2 WHERE id=$1 AND delete_time IS NULL`, id, dbx.TextArray(tags))
+	n, err := execFrom(ctx, r.data).Exec(ctx, `UPDATE knowledge_document SET tags=$2 WHERE id=$1 AND delete_time IS NULL`, id, dbx.TextArray(tags))
 	if err != nil {
 		return wrap("set knowledge document tags", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		return biz.ErrDocumentNotFound
 	}
 	return nil
@@ -120,11 +119,8 @@ func (r *documentRepo) Get(ctx context.Context, id string) (*biz.Document, error
 	err := row.Scan(&d.ID, &d.SpaceID, &d.Slug, &d.Title, &status, &review, &d.ReviewNote, &d.Summary, &d.AISummary, &d.Tags, &d.Source,
 		&d.SourceRef, &d.OwnerID, &d.ReviewAt, &d.ReviewNotifyTime, &d.Version, &index, &d.CreateUser, &d.UpdateUser, &d.CreateTime, &d.UpdateTime,
 		&d.PublishTime, &d.Draft, &d.Content, &draftContent, &draftTitle)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrDocumentNotFound
-	}
 	if err != nil {
-		return nil, wrap("get knowledge document", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrDocumentNotFound, "get knowledge document")
 	}
 	d.Status, d.ReviewState, d.IndexStatus = int32(status), int32(review), int32(index)
 	// 详情带草稿正文本身：有无草稿以指针为准，列表标记在此不生效（否则发布清掉草稿后标记仍为真）。
@@ -203,22 +199,27 @@ func (r *documentRepo) List(ctx context.Context, f biz.DocumentFilter, page, pag
 
 // SoftDelete implements biz.DocumentRepo.
 func (r *documentRepo) SoftDelete(ctx context.Context, id string, at time.Time) error {
-	tag, err := execFrom(ctx, r.data).Exec(ctx, `UPDATE knowledge_document SET delete_time=$2 WHERE id=$1 AND delete_time IS NULL`, id, at)
+	n, err := execFrom(ctx, r.data).Exec(ctx, `UPDATE knowledge_document SET delete_time=$2 WHERE id=$1 AND delete_time IS NULL`, id, at)
 	if err != nil {
 		return wrap("delete knowledge document", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		return biz.ErrDocumentNotFound
 	}
 	return nil
 }
 
-// MarkReviewNotified implements biz.DocumentRepo.
-func (r *documentRepo) MarkReviewNotified(ctx context.Context, id string, at time.Time) error {
-	if _, err := r.data.Pool.Exec(ctx, `UPDATE knowledge_document SET review_notify_time=$2 WHERE id=$1`, id, at); err != nil {
-		return wrap("mark knowledge review notified", err)
+// ClaimReviewNotice implements biz.DocumentRepo：条件更新（状态 + 时间围栏），与 documentWhere 的 ReviewNoticePending
+// 同一谓词；经 execFrom 在调用方的事务内执行。
+func (r *documentRepo) ClaimReviewNotice(ctx context.Context, id string, at time.Time) (bool, error) {
+	n, err := execFrom(ctx, r.data).Exec(ctx,
+		`UPDATE knowledge_document SET review_notify_time=$2
+		 WHERE id=$1 AND delete_time IS NULL AND status=2 AND review_at IS NOT NULL
+		   AND (review_notify_time IS NULL OR (review_at <= $2 AND review_notify_time < review_at))`, id, at)
+	if err != nil {
+		return false, wrap("claim knowledge review notice", err)
 	}
-	return nil
+	return n == 1, nil
 }
 
 // ResetReviewNotified implements biz.DocumentRepo.
@@ -349,7 +350,7 @@ func (r *versionRepo) CreateTx(ctx context.Context, tx txrun.Tx, v *biz.Version)
 	_, err := tx.Exec(ctx,
 		`INSERT INTO knowledge_version (id, document_id, version, title, content, note, publish_user, create_time) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 		v.ID, v.DocumentID, v.Version, v.Title, v.Content, v.Note, v.PublishUser, v.CreateTime)
-	if isUniqueViolation(err, "uq_knowledge_version") {
+	if dbx.IsUniqueViolation(err, "uq_knowledge_version") {
 		return biz.ErrDocumentConflict
 	}
 	if err != nil {
@@ -381,11 +382,8 @@ func (r *versionRepo) Get(ctx context.Context, documentID string, version int32)
 	err := r.data.Pool.QueryRow(ctx,
 		`SELECT id, document_id, version, title, content, note, publish_user, create_time FROM knowledge_version WHERE document_id=$1 AND version=$2`,
 		documentID, version).Scan(&v.ID, &v.DocumentID, &v.Version, &v.Title, &v.Content, &v.Note, &v.PublishUser, &v.CreateTime)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrVersionNotFound
-	}
 	if err != nil {
-		return nil, wrap("get knowledge version", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrVersionNotFound, "get knowledge version")
 	}
 	return &v, nil
 }

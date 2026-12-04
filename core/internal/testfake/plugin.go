@@ -11,7 +11,7 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 )
 
 // 编译期断言锁住 biz 契约。

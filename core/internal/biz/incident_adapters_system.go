@@ -3,13 +3,13 @@ package biz
 import (
 	"context"
 
-	incidentv1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
 	bizincident "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 )
 
 // ---------------------------------------------------------------------------
-// system
+// system：超管判定（Admins）与接口权限（Permissions）由 system 端口直接满足（见 ports_system.go），只剩组织目录的
+// 主部门口径不同
 // ---------------------------------------------------------------------------
 
 type incidentDirectory struct {
@@ -39,31 +39,4 @@ func (d incidentDirectory) PrimaryDept(ctx context.Context, userID string) (stri
 		return all[0], nil
 	}
 	return primary, nil
-}
-
-type incidentAdmins struct {
-	authz *bizsystem.AuthzUsecase
-}
-
-// NewIncidentAdmins 构造超级管理员判定器。
-func NewIncidentAdmins(authz *bizsystem.AuthzUsecase) bizincident.Admins {
-	return incidentAdmins{authz: authz}
-}
-
-func (a incidentAdmins) IsAdmin(ctx context.Context, userID string) (bool, error) {
-	isAdmin, _, err := a.authz.EnabledRoleIDs(ctx, userID)
-	return isAdmin, err
-}
-
-type incidentPermissions struct {
-	authz *bizsystem.AuthzUsecase
-}
-
-// NewIncidentPermissions 构造接口权限判定器（操作码与授权中间件同一口径）。
-func NewIncidentPermissions(authz *bizsystem.AuthzUsecase) bizincident.Permissions {
-	return incidentPermissions{authz: authz}
-}
-
-func (p incidentPermissions) CanReadIncidents(ctx context.Context, userID string) (bool, error) {
-	return p.authz.Allowed(ctx, userID, bizsystem.OperationCode(incidentv1.OperationIncidentServiceGetIncident))
 }

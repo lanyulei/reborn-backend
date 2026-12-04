@@ -7,12 +7,12 @@ import (
 )
 
 func newResolveUsecase(inc *Incident, now time.Time) *IncidentUsecase {
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: &mapWriter{byID: map[string]*Incident{inc.ID: inc}}, Members: fakeMembers{}, Admins: fakeAdmins{},
 		Events: &recordingEvents{}, Links: &stubLinks{}, Dir: fakeDirectory{}, Rules: stubRules{}, Proposals: &fakeProposals{},
 		Actions: &claimActions{}, Workdays: fakeWorkdays{}, Notify: &fakeNotify{}, Webhooks: fakeWebhookRepo{}, Logger: testLogger(),
 	}
-	uc := NewIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
+	uc := testIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
 	uc.now = func() time.Time { return now }
 	return uc
 }

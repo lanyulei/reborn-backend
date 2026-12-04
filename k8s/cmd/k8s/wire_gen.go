@@ -7,39 +7,48 @@
 package main
 
 import (
-	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/lanyulei/reborn/backend/k8s/internal/biz"
 	"github.com/lanyulei/reborn/backend/k8s/internal/conf"
 	"github.com/lanyulei/reborn/backend/k8s/internal/data"
 	"github.com/lanyulei/reborn/backend/k8s/internal/server"
 	"github.com/lanyulei/reborn/backend/k8s/internal/service"
 	"github.com/lanyulei/reborn/backend/k8s/internal/worker"
+	"github.com/lanyulei/reborn/backend/kit/httpx"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"log/slog"
-)
-
-import (
-	_ "go.uber.org/automaxprocs"
 )
 
 // Injectors from wire.go:
 
-// wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, notify *conf.Notify, logger *slog.Logger) (*kratos.App, func(), error) {
+// wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
+func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, notify *conf.Notify, outbound *kitconf.Outbound, logger *slog.Logger) ([]transport.Server, func(), error) {
+	v, err := server.NewRoles(confServer, logger)
+	if err != nil {
+		return nil, nil, err
+	}
 	dataData, cleanup, err := data.NewData(confData)
 	if err != nil {
 		return nil, nil, err
 	}
-	internalKey := server.NewInternalKey(plane)
+	internalKey := server.NewInternalKey(plane, logger)
 	registryRepo := data.NewRegistryRepo(dataData)
 	clusterRepo := data.NewClusterRepo(dataData)
-	secretBox, err := data.NewSecretBox(notify)
+	secretBox, err := data.NewSecretBox(notify, logger)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
 	hub, cleanup2 := data.NewTunnelHub(logger)
 	tunnelDialer := data.NewTunnelDialer(hub)
-	manager, cleanup3 := data.NewKubeManager(plane, secretBox, clusterRepo, tunnelDialer, logger)
+	policy, err := netguard.FromConf(outbound)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	manager, cleanup3 := data.NewKubeManager(plane, secretBox, clusterRepo, tunnelDialer, policy, logger)
 	registry := biz.NewRegistry(registryRepo, registryRepo, clusterRepo, manager, logger)
 	runtimeRepo := data.NewRuntimeRepo(dataData)
 	prober := biz.NewProber(registry, manager, runtimeRepo, runtimeRepo, logger)
@@ -62,7 +71,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, no
 	inspectionRepo := data.NewInspectionRepo(dataData)
 	inspectionUsecase := biz.NewInspectionUsecase(registry, prober, manager, inspectionRepo, runtimeRepo, logger)
 	govSetup := server.NewGovSetup(plane, manager, fileTransfer, execManager, inspectionUsecase)
-	httpServer := server.NewHTTPServer(confServer, dataData, internalService, govService, govSetup)
+	window := httpx.NewAuthFailureWindow()
+	httpServer := server.NewHTTPServer(confServer, v, logger, dataData, internalService, govService, govSetup, window)
 	maintenanceRepo := data.NewMaintenanceRepo(dataData)
 	maintenance := biz.NewMaintenance(maintenanceRepo, logger)
 	locker := data.NewLocker(dataData)
@@ -94,7 +104,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, no
 	agentKeeper := biz.NewAgentKeeper(registry, hub, agentRepo, agentRepo, runtimeRepo, logger)
 	agentLoops := worker.NewAgentLoops(agentKeeper, metrics, logger)
 	govLoops := worker.NewGovLoops(inspectionUsecase, metrics, logger)
-	v, err := server.NewServers(httpServer, set, registry, scopeSyncer, execManager, manager, registryOptions, metrics, logger, serverTunnelServer, agentKeeper, agentLoops, govLoops)
+	v2, err := server.NewServers(v, httpServer, set, registry, scopeSyncer, execManager, manager, registryOptions, metrics, logger, serverTunnelServer, agentKeeper, agentLoops, govLoops)
 	if err != nil {
 		cleanup4()
 		cleanup3()
@@ -102,8 +112,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, no
 		cleanup()
 		return nil, nil, err
 	}
-	app := newApp(logger, v)
-	return app, func() {
+	return v2, func() {
 		cleanup4()
 		cleanup3()
 		cleanup2()

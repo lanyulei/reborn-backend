@@ -6,8 +6,8 @@ import (
 	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -16,14 +16,12 @@ import (
 // 审批结果：流程引擎的监听器（同事务）
 // ---------------------------------------------------------------------------
 
-// 工单流程的终态（与 workflow 域的实例状态同值；组合根的适配器负责对应）。
+// 工单流程的终态：与 workflow 域的实例状态同值（组合根有编译期断言），监听器把实例状态原样传入。
 const (
 	TicketApproved   int32 = 2
 	TicketRejected   int32 = 3
 	TicketCancelled  int32 = 4
 	TicketTerminated int32 = 5
-	// TicketUnreviewed 流程在发起时即告完成（全部环节被跳过）：没有人审批过，按未通过处理。
-	TicketUnreviewed int32 = -1
 )
 
 // ErrSelfApproval 变更的发起人不能审批自己的变更；也不接受超时自动同意。
@@ -64,18 +62,16 @@ const msgUnreviewed = "审批流程未产生有效审批：没有任何人（发
 //
 // 「通过」不等于有人审批过：CheckApprover 只守住每一次「同意」，而流程引擎对解析不出处理人的审批节点是
 // 自动跳过（角色暂时没有成员、部门没有负责人……），流程会以通过结束。所以落批准之前看引擎给出的审批结论
-// outcome（规则见 workflow 域 ApprovalEvidence.Reviewed）：普通变更要 Reviewed，自助申请要 Approved；
-// outcome 为 nil 表示无法证明有人审批过，同样按未通过处理，不执行。
-func (s *ChangeSyncer) Resolve(ctx context.Context, tx txrun.Tx, ticketID string, ticketStatus int32, outcome *ApprovalOutcome) error {
+// outcome（规则只在 workflow 域：Outcome.Granted，组合根换算成两个布尔值）：普通变更要 Reviewed，自助申请
+// 要 Approved；零值表示无法证明有人审批过（发起时即结束、仓储不具备统计能力），同样按未通过处理，不执行。
+func (s *ChangeSyncer) Resolve(ctx context.Context, tx txrun.Tx, ticketID string, ticketStatus int32, outcome ApprovalOutcome) error {
 	c, err := s.flow.PendingByTicketTx(ctx, tx, ticketID)
 	if err != nil || c == nil {
 		return err
 	}
 	switch ticketStatus {
-	case TicketUnreviewed:
-		return s.flow.ResolveTx(ctx, tx, c.ID, kc.ChangeRejected, "审批流程未经任何人审批即结束（流程没有可用的审批环节），变更未获批准", nil, 0)
 	case TicketApproved:
-		if !reviewed(outcome, grantsAccess(c.Kind)) {
+		if !outcome.granted(grantsAccess(c.Kind)) {
 			return s.flow.ResolveTx(ctx, tx, c.ID, kc.ChangeRejected, msgUnreviewed, nil, 0)
 		}
 		// 角色查询复用事务连接（事务里再占一条连接，在连接池打满时会互相等死）。
@@ -102,12 +98,9 @@ func grantsAccess(kind int32) bool {
 	return kind == kc.ChangeKindNamespace || kind == kc.ChangeKindPermission
 }
 
-// reviewed 报告这次「通过」能否落为批准：strict（自助申请权限 / 命名空间，审批即授权）要求有发起人以外的
-// 人点过同意；其余要求有人审批过、或流程里本来就没有审批环节被跳过。没有结论（nil）一律不批准。
-func reviewed(o *ApprovalOutcome, strict bool) bool {
-	if o == nil {
-		return false
-	}
+// granted 报告这次「通过」能否落为批准：strict（自助申请权限 / 命名空间，审批即授权）要求有发起人以外的
+// 人点过同意；其余要求有人审批过、或流程里本来就没有审批环节被跳过。
+func (o ApprovalOutcome) granted(strict bool) bool {
 	if strict {
 		return o.Approved
 	}

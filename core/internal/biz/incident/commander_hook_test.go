@@ -8,12 +8,12 @@ import (
 )
 
 func newAssignCommanderUsecase(inc *Incident, outbox *fakeOutbox, webhooks fakeWebhookRepo) *IncidentUsecase {
-	d := &Deps{
+	d := &testDeps{
 		Txm: fakeTxm{}, Writer: &mapWriter{byID: map[string]*Incident{inc.ID: inc}}, Members: fakeMembers{}, Admins: fakeAdmins{},
 		Events: &recordingEvents{}, Links: &stubLinks{}, Dir: fakeDirectory{active: []string{"u1", "u2"}}, Notify: &fakeNotify{},
 		Webhooks: webhooks, Outbox: outbox, Logger: testLogger(),
 	}
-	return NewIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
+	return testIncidentUsecase(d, NewSettingsUsecase(fakeSettingRepo{}))
 }
 
 // 指派 / 转交指挥要发出 Webhook 的 commander 事件：它一直在可订阅列表里，却从未发出。只投给订阅了它

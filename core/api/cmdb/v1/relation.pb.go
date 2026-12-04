@@ -965,13 +965,13 @@ const file_cmdb_v1_relation_proto_rawDesc = "" +
 	"\x11NeighborsResponse\x12+\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x15.cmdb.v1.TopologyNodeR\x05nodes\x12+\n" +
 	"\x05edges\x18\x02 \x03(\v2\x15.cmdb.v1.TopologyEdgeR\x05edges\x12\x1c\n" +
-	"\ttruncated\x18\x03 \x01(\bR\ttruncated2\xb6\x05\n" +
-	"\x13CmdbRelationService\x12\x7f\n" +
-	"\aLinkCIs\x12\x17.cmdb.v1.LinkCIsRequest\x1a\x18.cmdb.v1.LinkCIsResponse\"A\xc2\xf3\x18\x12建立资源关联\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/cmdb/ci/{ci_id}/relation\x12\x89\x01\n" +
-	"\bUnlinkCI\x12\x18.cmdb.v1.UnlinkCIRequest\x1a\x19.cmdb.v1.UnlinkCIResponse\"H\xc2\xf3\x18\x12解除资源关联\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/cmdb/ci/{ci_id}/relation:unlink\x12\x81\x01\n" +
-	"\x06MoveCI\x12\x16.cmdb.v1.MoveCIRequest\x1a\x17.cmdb.v1.MoveCIResponse\"F\xc2\xf3\x18\x12迁移资源关联\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/ci/{ci_id}/relation:move\x12\x87\x01\n" +
-	"\vListRelated\x12\x1b.cmdb.v1.ListRelatedRequest\x1a\x1c.cmdb.v1.ListRelatedResponse\"=\xc2\xf3\x18\x12查询关联资源\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/cmdb/ci/{ci_id}/related\x12\x83\x01\n" +
-	"\tNeighbors\x12\x19.cmdb.v1.NeighborsRequest\x1a\x1a.cmdb.v1.NeighborsResponse\"?\xc2\xf3\x18\x12查询资源拓扑\x82\xd3\xe4\x93\x02#\x12!/api/v1/cmdb/ci/{ci_id}/neighborsB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated2\xbe\x06\n" +
+	"\x13CmdbRelationService\x12\x99\x01\n" +
+	"\aLinkCIs\x12\x17.cmdb.v1.LinkCIsRequest\x1a\x18.cmdb.v1.LinkCIsResponse\"[\xc2\xf3\x18\x12建立资源关联\xca\xf3\x18\x16cmdb.relation.link_cis\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/cmdb/ci/{ci_id}/relation\x12\xa4\x01\n" +
+	"\bUnlinkCI\x12\x18.cmdb.v1.UnlinkCIRequest\x1a\x19.cmdb.v1.UnlinkCIResponse\"c\xc2\xf3\x18\x12解除资源关联\xca\xf3\x18\x17cmdb.relation.unlink_ci\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/cmdb/ci/{ci_id}/relation:unlink\x12\x9a\x01\n" +
+	"\x06MoveCI\x12\x16.cmdb.v1.MoveCIRequest\x1a\x17.cmdb.v1.MoveCIResponse\"_\xc2\xf3\x18\x12迁移资源关联\xca\xf3\x18\x15cmdb.relation.move_ci\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/cmdb/ci/{ci_id}/relation:move\x12\xa5\x01\n" +
+	"\vListRelated\x12\x1b.cmdb.v1.ListRelatedRequest\x1a\x1c.cmdb.v1.ListRelatedResponse\"[\xc2\xf3\x18\x12查询关联资源\xca\xf3\x18\x1acmdb.relation.list_related\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/cmdb/ci/{ci_id}/related\x12\x9e\x01\n" +
+	"\tNeighbors\x12\x19.cmdb.v1.NeighborsRequest\x1a\x1a.cmdb.v1.NeighborsResponse\"Z\xc2\xf3\x18\x12查询资源拓扑\xca\xf3\x18\x17cmdb.relation.neighbors\x82\xd3\xe4\x93\x02#\x12!/api/v1/cmdb/ci/{ci_id}/neighborsB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
 
 var (
 	file_cmdb_v1_relation_proto_rawDescOnce sync.Once

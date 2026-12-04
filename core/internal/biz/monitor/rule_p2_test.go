@@ -12,6 +12,7 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -33,7 +34,7 @@ const (
 	oncallOps   = "018f3e1a-0e04-7000-8000-000000000001"
 )
 
-// fakeEscalations biz.EscalationReader 的内存桩。
+// fakeEscalations biz.EscalationRepo 的内存桩。
 type fakeEscalations map[string]*biz.Escalation
 
 func (f fakeEscalations) Get(_ context.Context, id string) (*biz.Escalation, error) {
@@ -57,8 +58,34 @@ func (f fakeEscalations) List(context.Context, biz.EscalationFilter, int64, int6
 	return nil, 0, nil
 }
 
-// fakeTickets biz.TicketCatalog：tplOKD 对任何人可用，其余不可用。
-type fakeTickets struct{}
+// 写方法与进度回写不在规则用例的路径上。
+func (fakeEscalations) RuleCounts(context.Context, []string) (map[string]int32, error) {
+	notImplemented("fakeEscalations.RuleCounts")
+	return nil, nil
+}
+
+func (fakeEscalations) Create(context.Context, *biz.Escalation, string) error {
+	notImplemented("fakeEscalations.Create")
+	return nil
+}
+
+func (fakeEscalations) Update(context.Context, *biz.Escalation, int32, string) error {
+	notImplemented("fakeEscalations.Update")
+	return nil
+}
+
+func (fakeEscalations) Delete(context.Context, string, int32, string) error {
+	notImplemented("fakeEscalations.Delete")
+	return nil
+}
+
+func (fakeEscalations) TouchLevelTx(context.Context, txrun.Tx, string, int32, int32) error {
+	notImplemented("fakeEscalations.TouchLevelTx")
+	return nil
+}
+
+// fakeTickets biz.Tickets：tplOKD 对任何人可用，其余不可用（工单的创建 / 查看 / 评论未实现）。
+type fakeTickets struct{ biz.Tickets }
 
 func (fakeTickets) Templates(context.Context) ([]biz.TicketTemplate, error) {
 	return []biz.TicketTemplate{{ID: tplOKD, Name: "故障单", CategoryName: "运维"}}, nil
@@ -87,7 +114,8 @@ func (fakeFlows) Definition(_ context.Context, key string) (*biz.WorkflowDef, er
 
 func (fakeFlows) Start(context.Context, biz.WorkflowStart) (string, error) { return "", nil }
 
-type fakeCMDBCatalog struct{}
+// fakeCMDBCatalog biz.CMDB：只实现模型候选。
+type fakeCMDBCatalog struct{ biz.CMDB }
 
 func (fakeCMDBCatalog) Models(context.Context) ([]biz.CIModel, error) {
 	return []biz.CIModel{{Code: "host", Name: "主机"}}, nil
@@ -124,7 +152,12 @@ func newP2EnvD(t *testing.T) *p2Env {
 		escGlobal: escalation(escGlobal, "", "全局升级", true), escInfra: escalation(escInfra, gInfra, "infra 升级", true),
 		escApp: escalation(escApp, gApp, "app 升级", true), escDisabled: escalation(escDisabled, gInfra, "停用的", false),
 	}}
-	e.rules.WithP2(biz.RuleExt{Escalations: p.escalations, Tickets: fakeTickets{}, Workflows: fakeFlows{}, MatchAttrs: []string{"ip", "sn"}})
+	// 第二、三期的协作者是 RuleDeps 的可选字段：重新装配规则用例。
+	e.rules = biz.NewRuleUsecase(biz.RuleDeps{
+		Scopes: e.scopes, Rules: e.store.Rules(), Versions: e.store.Versions(), Evals: e.store.Evals(), Datasources: e.store.Datasources(),
+		Dir: e.org, Schedules: e.org,
+		Escalations: p.escalations, Tickets: fakeTickets{}, Workflows: fakeFlows{}, Conf: &conf.Monitor{CiMatchAttrs: []string{"ip", "sn"}},
+	})
 	return p
 }
 

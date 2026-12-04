@@ -160,7 +160,7 @@ func (r *alertReader) canRead(ctx context.Context, a *AlertRef) (bool, error) {
 }
 
 func (uc *IncidentUsecase) alertReader(userID string) *alertReader {
-	return &alertReader{alerts: uc.d.Alerts, userID: userID}
+	return &alertReader{alerts: uc.x.Alerts, userID: userID}
 }
 
 // alertItems 补齐告警当前状态与可见性。
@@ -177,7 +177,7 @@ func (uc *IncidentUsecase) alertItems(ctx context.Context, userID string, links 
 			cis = append(cis, l.CIID)
 		}
 	}
-	alerts, err := uc.d.Alerts.ListByIDs(ctx, ids)
+	alerts, err := uc.x.Alerts.ListByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func (uc *IncidentUsecase) alertItems(ctx context.Context, userID string, links 
 	for _, a := range alerts {
 		byID[a.ID] = a
 	}
-	ns := &nameSet{}
+	ns := &nameSet{viewer: userID}
 	ns.ci(cis...)
 	if err := uc.resolve(ctx, ns); err != nil {
 		return nil, err
@@ -276,7 +276,7 @@ const candidatePreview = 5
 // candidateViews 候选故障的展示信息。一页候选要展示的告警合并成一次批量读取、可见性范围只解析一次
 // （此前每个候选各读一次告警、每条告警各解析一次数据范围）；每个候选得到的内容与逐个组装相同。
 func (uc *IncidentUsecase) candidateViews(ctx context.Context, userID string, items []*Candidate) ([]*CandidateView, error) {
-	ns := &nameSet{}
+	ns := &nameSet{viewer: userID}
 	var alertIDs []string
 	for _, c := range items {
 		ns.rule(c.RuleID)
@@ -288,7 +288,7 @@ func (uc *IncidentUsecase) candidateViews(ctx context.Context, userID string, it
 	}
 	byID := map[string]*AlertRef{}
 	if alertIDs = uniq(alertIDs); len(alertIDs) > 0 {
-		alerts, err := uc.d.Alerts.ListByIDs(ctx, alertIDs)
+		alerts, err := uc.x.Alerts.ListByIDs(ctx, alertIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -376,7 +376,7 @@ func (uc *IncidentUsecase) PromoteCandidate(ctx context.Context, userID, id, tit
 // 告警补录进故障由用户看着候选列表决定，口径与此前一致——滤掉的话桶里的告警恰好都已恢复时候选就再也
 // 转不了正（返回 404）。
 func (uc *IncidentUsecase) promotableRefs(ctx context.Context, alertIDs []string, activeOnly bool) ([]*AlertRef, error) {
-	refs, err := uc.d.Alerts.ListByIDs(ctx, alertIDs)
+	refs, err := uc.x.Alerts.ListByIDs(ctx, alertIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -431,7 +431,7 @@ func (uc *IncidentUsecase) onAlertsResolved(ctx context.Context, incidentID stri
 	// 仍在告警中的一律算未恢复，被屏蔽 / 抑制的也算：屏蔽 / 抑制只是不通知、不参与归并，告警本身没有恢复。
 	// 此前用 CountFiring（不含被屏蔽 / 抑制的），一条告警被屏蔽、其余恢复时故障会被当成「全部恢复」而自动
 	// 缓解 / 恢复。关联器开单「被屏蔽 / 抑制的不开单」的口径不变。
-	unresolved, err := uc.d.Alerts.AnyUnresolved(ctx, ids)
+	unresolved, err := uc.x.Alerts.AnyUnresolved(ctx, ids)
 	if err != nil {
 		return err
 	}

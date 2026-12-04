@@ -2,32 +2,25 @@ package server
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 	"sync"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/obs"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/exporters/prometheus"
 	"go.opentelemetry.io/otel/metric"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
-// Metrics 管道可观测指标（OTel → Prometheus /metrics，设计 §10.5）：
-//   - notify_loop_runs_total{loop,result} / notify_loop_items_total{loop}
+// Metrics 管道可观测指标（OTel → Prometheus /metrics，设计 §10.5）。底座 kit/obs.Meter 提供
+// notify_loop_runs_total{loop,result} / notify_loop_items_total{loop}（loop.Recorder）与
+// notify_queue_outcomes_total（workq.Recorder）；本结构另登记：
 //   - notify_dispatch_total{channel_type,result} / notify_send_latency_ms{channel_type}
 //   - notify_ingress_requests_total{result} / notify_ingress_events_total{result}
 //   - notify_events_pending / notify_dispatch_due（有界计数）/ notify_queue_oldest_age_seconds{queue}
 //   - notify_breaker_open{channel_id} / notify_config_age_seconds / notify_config_refresh_failures_total
 type Metrics struct {
-	provider *sdkmetric.MeterProvider
-	// LoopRuns 各 worker 循环次数（loop, result=ok|error）。
-	LoopRuns metric.Int64Counter
-	// LoopItems 各 worker 处理条数（loop）。
-	LoopItems metric.Int64Counter
+	*obs.Meter
 	// DispatchResults 发送结果（channel_type, result=sent|retry|dead|released）。
 	DispatchResults metric.Int64Counter
 	// SendLatency 真实出站耗时（毫秒，channel_type）。
@@ -88,19 +81,12 @@ func (m *Metrics) RegisterBreaker(view biz.BreakerView) {
 
 // NewMetrics 构造指标与导出器；backlog 为 nil 时不注册积压观测。
 func NewMetrics(backlog biz.BacklogRepo, cfg *biz.ConfigCache) (*Metrics, func(), error) {
-	exporter, err := prometheus.New()
+	base, cleanup, err := obs.NewMeter("notify")
 	if err != nil {
-		return nil, nil, fmt.Errorf("init prometheus exporter: %w", err)
-	}
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(exporter))
-	meter := provider.Meter("reborn/notify")
-	m := &Metrics{provider: provider}
-	if m.LoopRuns, err = meter.Int64Counter("notify_loop_runs_total", metric.WithDescription("worker loop iterations by loop and result")); err != nil {
 		return nil, nil, err
 	}
-	if m.LoopItems, err = meter.Int64Counter("notify_loop_items_total", metric.WithDescription("items processed by worker loop")); err != nil {
-		return nil, nil, err
-	}
+	meter := base.Meter()
+	m := &Metrics{Meter: base}
 	if m.DispatchResults, err = meter.Int64Counter("notify_dispatch_total", metric.WithDescription("dispatch outcomes by channel type and result")); err != nil {
 		return nil, nil, err
 	}
@@ -117,7 +103,6 @@ func NewMetrics(backlog biz.BacklogRepo, cfg *biz.ConfigCache) (*Metrics, func()
 	if err := m.registerGauges(meter, backlog, cfg); err != nil {
 		return nil, nil, err
 	}
-	cleanup := func() { _ = provider.Shutdown(context.Background()) }
 	return m, cleanup, nil
 }
 
@@ -155,7 +140,7 @@ func (m *Metrics) registerGauges(meter metric.Meter, backlog biz.BacklogRepo, cf
 		view := m.breaker
 		m.mu.Unlock()
 		if view != nil {
-			for id := range view.OpenChannels() {
+			for id := range view.OpenKeys() {
 				o.ObserveInt64(breakerOpen, 1, metric.WithAttributes(attribute.String("channel_id", id)))
 			}
 		}
@@ -188,6 +173,3 @@ func ageSeconds(t time.Time) float64 {
 	}
 	return max(0, time.Since(t).Seconds())
 }
-
-// Handler 返回 /metrics 处理器。
-func (m *Metrics) Handler() http.Handler { return promhttp.Handler() }

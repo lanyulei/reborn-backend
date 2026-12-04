@@ -10,10 +10,11 @@ import (
 	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/k8s/v1"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -75,10 +76,12 @@ type Change struct {
 	TicketNumber  string
 	Message       string
 	Result        kc.ChangeResult
-	CreateTime    time.Time
-	ApproveTime   *time.Time
-	ExpireTime    *time.Time
-	FinishTime    *time.Time
+	// Attempts 执行队列领取时的尝试次数（领取已 +1；只有 ChangeQueue.Claim 填）。
+	Attempts    int32
+	CreateTime  time.Time
+	ApproveTime *time.Time
+	ExpireTime  *time.Time
+	FinishTime  *time.Time
 }
 
 // ChangeFilter 变更单列表过滤条件。RequesterID 非空只看该用户提交的；ClusterIDs 非 nil 限定在这些集群内
@@ -129,14 +132,17 @@ type ChangeFlow interface {
 	PendingByTicketTx(ctx context.Context, tx txrun.Tx, ticketID string) (*Change, error)
 	// ResolveTx 落审批结果。批准时写入发起人此刻的身份与失效时间（now + ttl，数据库时钟）。
 	ResolveTx(ctx context.Context, tx txrun.Tx, id string, status int32, message string, requester *kc.ChangeRequester, ttl time.Duration) error
-	// Finish 写入终态（仅对已批准 / 执行中的变更单生效）。
-	Finish(ctx context.Context, id string, status int32, message string) error
 }
 
-// ChangeQueue core 侧的后台处理队列。
+// ChangeQueue core 侧的后台处理队列。「申请权限」变更单的执行是租约批处理（kit/workq.Runner）：
+//   - Claim 领取已批准、或执行中但租约已到期（执行器崩溃后重领）的「申请权限」变更单：置为执行中、尝试次数 +1、
+//     租约推后 lease；返回的 Change 带 Attempts。
+//   - Done / Drop / Retry 以「仍是执行中且尝试次数等于领取时的值」为围栏落账（成功 / 失败并记原因 / 记原因并把租约
+//     推到退避之后），围栏未命中按 workq.ErrFenceLost 或空操作处理。
+//   - Release 停机打断时放回：退回已批准、本次尝试不计。
 type ChangeQueue interface {
-	// ClaimPermission 取一张已批准、未过期的「申请权限」变更单并置为执行中；没有返回 nil。
-	ClaimPermission(ctx context.Context) (*Change, error)
+	workq.Store[*Change]
+	workq.Releaser[*Change]
 	// Expire 把已批准但过了失效时间的变更单置为已过期，返回行数。
 	Expire(ctx context.Context) (int, error)
 	// NoteTx 事务内取一张已结束、结果尚未写回的变更单并标记为已写回（FOR UPDATE SKIP LOCKED）；没有返回 nil。
@@ -212,8 +218,8 @@ type ChangeTickets interface {
 	Cancel(ctx context.Context, ticketID, userID string) error
 }
 
-// ApprovalOutcome 流程引擎对一次「通过」给出的审批结论（判定规则只在 workflow 域：ApprovalEvidence.Reviewed，
-// 组合根换算成这两个布尔值）。nil = 无法证明有人审批过（不批准）。
+// ApprovalOutcome 流程引擎对一次「通过」给出的审批结论（判定规则只在 workflow 域：Outcome.Granted，
+// 组合根换算成这两个布尔值）。零值 = 无法证明有人审批过（不批准）。
 type ApprovalOutcome struct {
 	// Reviewed 有发起人以外的人审批过，或流程里本来就没有审批环节被跳过：普通的变更据此批准。
 	Reviewed bool
@@ -231,9 +237,6 @@ type TicketNotes interface {
 // 审批人与参与者、持有工单管理视图的人）也要能看它所审批的变更单，否则只能凭工单里的摘要做决定。
 type TicketViewers interface {
 	CanViewTicket(ctx context.Context, userID, ticketID string) (bool, error)
-	// TicketFinished 以提单人的名义读工单的流程状态：done 为流程是否已结束，status 为其结果（Ticket*），
-	// outcome 为以「已完成」结束时的审批结论（其它结果为 nil）。
-	TicketFinished(ctx context.Context, ticketID, creator string) (status int32, outcome *ApprovalOutcome, done bool, err error)
 }
 
 // BypassChecker 免审批（紧急变更）权限：持有 CheckChangeBypass 接口权限（组合根以 system 域的授权判定实现）。
@@ -463,26 +466,11 @@ func (uc *ChangeUsecase) submit(ctx context.Context, c *Change, exec, templateID
 		uc.discardChange(ctx, id)
 		return err
 	}
-	if !finished && uc.viewers != nil {
-		// 提单与挂接之间流程可能已经走完（审批人手快，或流程里只有自动环节）：监听器触发时按工单找不到
-		// 变更单，结果就落空，变更单会永远停在待审批。挂接后再看一眼工单的流程状态，已结束则补落结果。
-		if st, outcome, done, err := uc.viewers.TicketFinished(ctx, ticketID, c.RequesterID); err != nil {
-			uc.log.WarnContext(ctx, "recheck k8s change ticket failed", "change_id", id, "ticket_id", ticketID, "error", err)
-		} else if done {
-			if err := uc.txm.WithinTx(ctx, func(tx txrun.Tx) error { return uc.syncer.Resolve(ctx, tx, ticketID, st, outcome) }); err != nil {
-				return err
-			}
-		}
-	}
 	if finished {
 		// 流程在发起时即已结束（全部节点被跳过）：监听器触发时变更单还没有挂上工单，这里补落结果。
-		// 这种「通过」没有经过任何人：变更审批要求至少有一位他人同意，按未通过处理。
-		// 与 Resolve 里「审批环节被跳过且无人同意 → 未通过」同一口径，且更严：发起的那一刻不可能有人
-		// 审批过，所以不看审批证据、一律不批准（连没有审批环节的流程也是——这是既有行为，保持不变）。
-		if status == TicketApproved {
-			status = TicketUnreviewed
-		}
-		if err := uc.txm.WithinTx(ctx, func(tx txrun.Tx) error { return uc.syncer.Resolve(ctx, tx, ticketID, status, nil) }); err != nil {
+		// 发起的那一刻不可能有人审批过：不带审批结论（零值），Resolve 按「无法证明有人审批过」处理——
+		// 以「通过」结束的也不批准（连没有审批环节的流程也是——这是既有行为，保持不变）。
+		if err := uc.txm.WithinTx(ctx, func(tx txrun.Tx) error { return uc.syncer.Resolve(ctx, tx, ticketID, status, ApprovalOutcome{}) }); err != nil {
 			return err
 		}
 	}

@@ -33,9 +33,12 @@ message Server {
     string addr = 2;
     // timeout 单个请求的处理超时，缺省 15s。
     google.protobuf.Duration timeout = 3;
-    // cert_file / key_file TLS 证书与私钥文件（PEM）；两者皆空 = 明文 HTTP（仅限开发或已有外层 TLS 终结）。
+    // cert_file / key_file TLS 证书与私钥文件（PEM），须成对。
     string cert_file = 4;
     string key_file = 5;
+    // allow_plaintext 没有证书时允许明文监听（仅限开发，或已有外层 TLS 终结）。缺省 false：没有证书又没有显式
+    // 放行即启动失败——该端口上传输节点接入令牌与凭据明文。
+    bool allow_plaintext = 6;
   }
   // http 健康检查 / 指标监听。
   kitconf.HTTP http = 1;

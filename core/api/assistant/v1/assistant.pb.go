@@ -924,14 +924,14 @@ const file_assistant_v1_assistant_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x1e.assistant.v1.AssistantMessageR\x05items\"5\n" +
 	"\x19DeleteConversationRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x1c\n" +
-	"\x1aDeleteConversationResponse2\x99\x02\n" +
-	"\x14AssistantChatService\x12v\n" +
-	"\x04Chat\x12\x19.assistant.v1.ChatRequest\x1a\x1a.assistant.v1.ChatResponse\"7\xc2\xf3\x18\x12智能助手对话\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/assistant/chat\x12\x88\x01\n" +
-	"\aConfirm\x12\x1c.assistant.v1.ConfirmRequest\x1a\x1d.assistant.v1.ConfirmResponse\"@\xc2\xf3\x18\x18确认智能助手操作\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/assistant/confirm2\x93\x04\n" +
-	"\x10AssistantService\x12\xa8\x01\n" +
-	"\x11ListConversations\x12&.assistant.v1.ListConversationsRequest\x1a'.assistant.v1.ListConversationsResponse\"B\xc2\xf3\x18\x18查询助手会话列表\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/assistant/conversation\x12\xa6\x01\n" +
-	"\fListMessages\x12!.assistant.v1.ListMessagesRequest\x1a\".assistant.v1.ListMessagesResponse\"O\xc2\xf3\x18\x18查询助手会话消息\x82\xd3\xe4\x93\x02-\x12+/api/v1/assistant/conversation/{id}/message\x12\xaa\x01\n" +
-	"\x12DeleteConversation\x12'.assistant.v1.DeleteConversationRequest\x1a(.assistant.v1.DeleteConversationResponse\"A\xc2\xf3\x18\x12删除助手会话\x82\xd3\xe4\x93\x02%*#/api/v1/assistant/conversation/{id}B=Z;github.com/lanyulei/reborn/backend/core/api/assistant/v1;v1b\x06proto3"
+	"\x1aDeleteConversationResponse2\xd3\x02\n" +
+	"\x14AssistantChatService\x12\x91\x01\n" +
+	"\x04Chat\x12\x19.assistant.v1.ChatRequest\x1a\x1a.assistant.v1.ChatResponse\"R\xc2\xf3\x18\x12智能助手对话\xca\xf3\x18\x13assistant.chat.chat\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/assistant/chat\x12\xa6\x01\n" +
+	"\aConfirm\x12\x1c.assistant.v1.ConfirmRequest\x1a\x1d.assistant.v1.ConfirmResponse\"^\xc2\xf3\x18\x18确认智能助手操作\xca\xf3\x18\x16assistant.chat.confirm\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/assistant/confirm2\x8a\x05\n" +
+	"\x10AssistantService\x12\xd1\x01\n" +
+	"\x11ListConversations\x12&.assistant.v1.ListConversationsRequest\x1a'.assistant.v1.ListConversationsResponse\"k\xc2\xf3\x18\x18查询助手会话列表\xca\xf3\x18!assistant.main.list_conversations\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/assistant/conversation\x12\xca\x01\n" +
+	"\fListMessages\x12!.assistant.v1.ListMessagesRequest\x1a\".assistant.v1.ListMessagesResponse\"s\xc2\xf3\x18\x18查询助手会话消息\xca\xf3\x18\x1cassistant.main.list_messages\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02-\x12+/api/v1/assistant/conversation/{id}/message\x12\xd4\x01\n" +
+	"\x12DeleteConversation\x12'.assistant.v1.DeleteConversationRequest\x1a(.assistant.v1.DeleteConversationResponse\"k\xc2\xf3\x18\x12删除助手会话\xca\xf3\x18\"assistant.main.delete_conversation\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02%*#/api/v1/assistant/conversation/{id}B=Z;github.com/lanyulei/reborn/backend/core/api/assistant/v1;v1b\x06proto3"
 
 var (
 	file_assistant_v1_assistant_proto_rawDescOnce sync.Once

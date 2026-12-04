@@ -5,12 +5,11 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
-	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
-
-	"github.com/jackc/pgx/v5"
 )
 
 var _ biz.ShareRepo = (*shareRepo)(nil)
@@ -61,10 +60,7 @@ func (r *shareRepo) one(ctx context.Context, where string, arg any) (*biz.ShareL
 	l, err := scanShareLink(r.data.Pool.QueryRow(ctx,
 		"SELECT "+shareSelectColumns+shareFrom+" WHERE "+where+" AND l.delete_time IS NULL", arg).Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrShareLinkNotFound
-		}
-		return nil, fmt.Errorf("get oncall share link: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrShareLinkNotFound, "get oncall share link")
 	}
 	return l, nil
 }
@@ -79,10 +75,7 @@ func (r *shareRepo) GetSealedToken(ctx context.Context, id string) ([]byte, erro
 	var sealed []byte
 	err := r.data.Pool.QueryRow(ctx, "SELECT token_sealed FROM oncall_share_link WHERE id = $1 AND delete_time IS NULL", id).Scan(&sealed)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrShareLinkNotFound
-		}
-		return nil, fmt.Errorf("get oncall share link token: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrShareLinkNotFound, "get oncall share link token")
 	}
 	return sealed, nil
 }
@@ -113,14 +106,8 @@ type TokenBox struct {
 	box *secretbox.Box
 }
 
-// NewTokenBox 由启动配置构造。
-func NewTokenBox(c *conf.Notify) (*TokenBox, error) {
-	box, err := secretbox.New(c.GetMaster().GetKey())
-	if err != nil {
-		return nil, err
-	}
-	return &TokenBox{box: box}, nil
-}
+// NewTokenBox 由顶层 data 包构造的加密器包装（Seal 与 Open 都要）。
+func NewTokenBox(box *secretbox.Box) *TokenBox { return &TokenBox{box: box} }
 
 // Seal implements biz.TokenCipher.
 func (b *TokenBox) Seal(plaintext string) ([]byte, error) {

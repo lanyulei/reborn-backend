@@ -16,12 +16,13 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
 
 func (e *env) runner() *biz.JobUsecase {
-	return biz.NewJobUsecase(e.rt, e.jobs, e.jobs, e.cfg, NewWebhookCaller().WithInsecure(), e.log())
+	return biz.NewJobUsecase(e.rt, e.jobs, e.jobs, e.cfg, NewWebhookCaller(netguard.Strict()).WithInsecure(), e.log())
 }
 
 // log 把执行器的日志写进测试输出。
@@ -329,7 +330,7 @@ func TestIntegration_ServiceTask(t *testing.T) {
 func TestIntegration_WebhookAndReferences(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	uc := biz.NewWebhookUsecase(e.cfg)
+	uc := biz.NewWebhookUsecase(e.cfg, netguard.Strict())
 	for name, url := range map[string]string{
 		"http": "http://example.com/hook", "loopback": "https://127.0.0.1/hook", "private": "https://10.0.0.8/hook",
 		"credentials": "https://u:p@example.com/hook", "garbage": "::not a url",
@@ -360,7 +361,7 @@ func TestIntegration_WebhookAndReferences(t *testing.T) {
 		t.Fatalf("secret not cleared: %+v", got)
 	}
 	// 真实调用器拒绝内网地址（即便绕过了保存时的校验）。
-	if _, retryable, err := NewWebhookCaller().Call(ctx, &biz.Webhook{URL: "https://127.0.0.1:1/x"}, "job", []byte("{}")); err == nil || retryable {
+	if _, retryable, err := NewWebhookCaller(netguard.Strict()).Call(ctx, &biz.Webhook{URL: "https://127.0.0.1:1/x"}, "job", []byte("{}")); err == nil || retryable {
 		t.Fatalf("Call(loopback) = retryable %v, err %v; want a non-retryable error", retryable, err)
 	}
 

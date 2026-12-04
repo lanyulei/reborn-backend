@@ -12,28 +12,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 
-	"github.com/google/wire"
 	"github.com/jackc/pgx/v5"
-)
-
-// SyncProviderSet 资源索引、工作日历快照、事件动作的仓储（monitor-ci-sync / monitor-calendar / monitor-action
-// 三个后台循环用）。
-var SyncProviderSet = wire.NewSet(
-	NewCIIndexRepo, NewCalendarRepo, NewActionRepo,
-	wire.Bind(new(biz.CIIndexReader), new(*ciIndexRepo)),
-	wire.Bind(new(biz.CfgVersionReader), new(*ciIndexRepo)),
-	wire.Bind(new(biz.CIIndexStore), new(*ciIndexRepo)),
-	wire.Bind(new(biz.CalendarReader), new(*calendarRepo)),
-	wire.Bind(new(biz.CalendarStore), new(*calendarRepo)),
-	wire.Bind(new(biz.ActionRepo), new(*actionRepo)),
-)
-
-var (
-	_ biz.CIIndexReader     = (*ciIndexRepo)(nil)
-	_ biz.CfgVersionReader  = (*ciIndexRepo)(nil)
-	_ biz.CIIndexStore      = (*ciIndexRepo)(nil)
-	_ biz.CIIndexWriter     = ciIndexTx{}
-	_ biz.CIIndexReconciler = ciIndexTx{}
 )
 
 // ciIndexColumns monitor_ci_index 的查询列序。
@@ -45,7 +24,7 @@ func scanCIEntry(scan func(dest ...any) error) (*biz.CIEntry, error) {
 	if err := scan(&e.ID, &e.ModelCode, &e.Name, &e.Env, &e.Status, &e.Owner, &e.Tags, &attrs, &e.UpstreamIDs, &e.Valid, &e.SourceUpdateTime); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(attrs, &e.Attrs, "ci index attrs"); err != nil {
+	if err := dbx.DecodeJSON(attrs, &e.Attrs, "ci index attrs"); err != nil {
 		return nil, err
 	}
 	return &e, nil
@@ -75,7 +54,7 @@ func (r *ciIndexRepo) query(ctx context.Context, what, tail string, args ...any)
 	return items, rows.Err()
 }
 
-// Briefs implements biz.CIIndexReader（含已失效的行）。
+// Briefs implements biz.CIIndexRepo（含已失效的行）。
 func (r *ciIndexRepo) Briefs(ctx context.Context, ids []string) (map[string]*biz.CIEntry, error) {
 	out := make(map[string]*biz.CIEntry, len(ids))
 	if len(ids) == 0 {
@@ -91,12 +70,12 @@ func (r *ciIndexRepo) Briefs(ctx context.Context, ids []string) (map[string]*biz
 	return out, nil
 }
 
-// ListValid implements biz.CIIndexReader.
+// ListValid implements biz.CIIndexRepo.
 func (r *ciIndexRepo) ListValid(ctx context.Context, limit int) ([]*biz.CIEntry, error) {
 	return r.query(ctx, "list valid monitor ci index", "WHERE valid ORDER BY ci_id LIMIT $1", limit)
 }
 
-// Summary implements biz.CIIndexReader.
+// Summary implements biz.CIIndexRepo.
 func (r *ciIndexRepo) Summary(ctx context.Context) (int32, *time.Time, error) {
 	var valid int32
 	var last *time.Time
@@ -106,7 +85,7 @@ func (r *ciIndexRepo) Summary(ctx context.Context) (int32, *time.Time, error) {
 	return valid, last, nil
 }
 
-// CfgVersion implements biz.CfgVersionReader.
+// CfgVersion implements biz.CIIndexRepo.
 func (r *ciIndexRepo) CfgVersion(ctx context.Context, name string) (int64, error) {
 	var v int64
 	err := r.data.Pool.QueryRow(ctx, "SELECT version FROM monitor_cfg_version WHERE name = $1", name).Scan(&v)
@@ -119,10 +98,10 @@ func (r *ciIndexRepo) CfgVersion(ctx context.Context, name string) (int64, error
 	return v, nil
 }
 
-// Sync implements biz.CIIndexStore。一轮同步 = 一个事务：先取事务级 advisory lock（事务结束或连接断开即
+// Sync implements biz.CIIndexRepo。一轮同步 = 一个事务：先取事务级 advisory lock（事务结束或连接断开即
 // 释放，实例崩溃不会留下死锁），没取到说明别的实例正在同步；fn 里的写入与配置版本 +1 一起提交。
 // 事务在 fn 读取 CMDB 期间保持打开（只占一条连接；读 CMDB 走连接池里的其它连接）。
-func (r *ciIndexRepo) Sync(ctx context.Context, fn func(ctx context.Context, w biz.CIIndexWriter, rec biz.CIIndexReconciler) (int, error)) (bool, error) {
+func (r *ciIndexRepo) Sync(ctx context.Context, fn func(ctx context.Context, tx biz.CIIndexTx) (int, error)) (bool, error) {
 	ran := false
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		var locked bool
@@ -133,8 +112,7 @@ func (r *ciIndexRepo) Sync(ctx context.Context, fn func(ctx context.Context, w b
 			return nil
 		}
 		ran = true
-		w := ciIndexTx{tx: tx}
-		changed, err := fn(ctx, w, w)
+		changed, err := fn(ctx, ciIndexTx{tx: tx})
 		if err != nil || changed == 0 {
 			return err
 		}
@@ -148,7 +126,7 @@ type ciIndexTx struct {
 	tx pgx.Tx
 }
 
-// HighWater implements biz.CIIndexWriter.
+// HighWater implements biz.CIIndexTx.
 func (t ciIndexTx) HighWater(ctx context.Context) (*time.Time, error) {
 	var at *time.Time
 	if err := t.tx.QueryRow(ctx, "SELECT max(source_update_time) FROM monitor_ci_index").Scan(&at); err != nil {
@@ -171,7 +149,7 @@ type ciIndexRow struct {
 	UpdatedAt *time.Time          `json:"source_update_time"`
 }
 
-// Upsert implements biz.CIIndexWriter。单条语句写一批；内容没有变化的行不写（IS DISTINCT FROM），
+// Upsert implements biz.CIIndexTx。单条语句写一批；内容没有变化的行不写（IS DISTINCT FROM），
 // upstream_ids 不动。source_update_time 只进不退。
 func (t ciIndexTx) Upsert(ctx context.Context, entries []*biz.CIEntry) (int, error) {
 	if len(entries) == 0 {
@@ -212,7 +190,7 @@ func (t ciIndexTx) Upsert(ctx context.Context, entries []*biz.CIEntry) (int, err
 	return int(tag.RowsAffected()), nil
 }
 
-// InvalidateExcept implements biz.CIIndexReconciler.
+// InvalidateExcept implements biz.CIIndexTx.
 func (t ciIndexTx) InvalidateExcept(ctx context.Context, keep []string) (int, error) {
 	tag, err := t.tx.Exec(ctx,
 		"UPDATE monitor_ci_index SET valid = false, sync_time = now() WHERE valid AND ci_id <> ALL($1::uuid[])", dbx.TextArray(keep))
@@ -222,7 +200,7 @@ func (t ciIndexTx) InvalidateExcept(ctx context.Context, keep []string) (int, er
 	return int(tag.RowsAffected()), nil
 }
 
-// SetUpstreams implements biz.CIIndexReconciler。整体替换：不在 upstreams 里的行清空；没有变化的行不写。
+// SetUpstreams implements biz.CIIndexTx。整体替换：不在 upstreams 里的行清空；没有变化的行不写。
 // 调用方已把每个资源的上游按 ID 排好序（数组比较与顺序有关）。
 func (t ciIndexTx) SetUpstreams(ctx context.Context, upstreams map[string][]string) (int, error) {
 	if upstreams == nil {

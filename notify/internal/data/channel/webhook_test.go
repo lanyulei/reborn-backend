@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 )
 
@@ -37,7 +38,7 @@ func TestWebhookSender_SendSigned(t *testing.T) {
 		EventID: "e1", BizID: "default", EventType: "a.b", Severity: 2, Title: "T", Subject: "S", Body: "B",
 		Payload: []byte(`{"k":1}`), SendKey: "key-1", Agg: &biz.AggContext{Count: 2},
 	}
-	res, err := NewWebhookSender().WithInsecure().Send(context.Background(), ch, msg)
+	res, err := NewWebhookSender(netguard.Strict()).WithInsecure().Send(context.Background(), ch, msg)
 	if err != nil || res.ProviderMsgID != "req-1" {
 		t.Fatalf("Send() = %+v, %v", res, err)
 	}
@@ -62,7 +63,7 @@ func TestWebhookSender_Outcomes(t *testing.T) {
 		w.WriteHeader(int(status.Load()))
 	}))
 	defer srv.Close()
-	s := NewWebhookSender().WithInsecure()
+	s := NewWebhookSender(netguard.Strict()).WithInsecure()
 	ch := &biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: srv.URL, TimeoutS: 1}}
 	cases := []struct {
 		code      int
@@ -80,7 +81,7 @@ func TestWebhookSender_Outcomes(t *testing.T) {
 	if err == nil || !res.Retryable {
 		t.Fatalf("connection refused: %+v %v", res, err)
 	}
-	res, err = NewWebhookSender().Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: srv.URL}}, biz.RenderedMessage{})
+	res, err = NewWebhookSender(netguard.Strict()).Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: srv.URL}}, biz.RenderedMessage{})
 	if err == nil || res.Retryable || !strings.Contains(err.Error(), "https") {
 		t.Fatalf("plain http must be rejected: %+v %v", res, err)
 	}
@@ -99,7 +100,7 @@ func TestWebhookSender_Outcomes(t *testing.T) {
 // 被拒（确定性失败）；429 的 Retry-After 透传；幂等键同时放 Idempotency-Key。
 func TestWebhookSender_SSRFBlockedAndRetryAfter(t *testing.T) {
 	t.Parallel()
-	s := NewWebhookSender()
+	s := NewWebhookSender(netguard.Strict())
 	for _, u := range []string{"https://127.0.0.1:1/h", "https://localhost/h", "https://10.1.2.3/h"} {
 		res, err := s.Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: u}}, biz.RenderedMessage{})
 		if err == nil || res.Retryable || !strings.Contains(err.Error(), "private or local") {
@@ -107,7 +108,7 @@ func TestWebhookSender_SSRFBlockedAndRetryAfter(t *testing.T) {
 		}
 	}
 	// 解析后命中私网同样拒绝（DNS 重绑定场景）：用自定义解析器把公网域名指到回环。
-	s2 := NewWebhookSender()
+	s2 := NewWebhookSender(netguard.Strict())
 	s2.dialer.Resolver = fakeResolver{"hooks.example.com": {net.ParseIP("127.0.0.1")}}
 	res, err := s2.Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: "https://hooks.example.com/h"}}, biz.RenderedMessage{})
 	if err == nil || res.Retryable || !errors.Is(err, errWebhookHostBlocked) {
@@ -120,7 +121,7 @@ func TestWebhookSender_SSRFBlockedAndRetryAfter(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	defer srv.Close()
-	res, err = NewWebhookSender().WithInsecure().Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: srv.URL}}, biz.RenderedMessage{SendKey: "k9"})
+	res, err = NewWebhookSender(netguard.Strict()).WithInsecure().Send(context.Background(), &biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: srv.URL}}, biz.RenderedMessage{SendKey: "k9"})
 	if err == nil || !res.Retryable || res.RetryAfter != 30*time.Second || idem != "k9" {
 		t.Fatalf("429: %+v %v idem=%q", res, err, idem)
 	}
@@ -141,12 +142,12 @@ func (f fakeResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr
 func TestWebhookSender_ErrorsCarryNoURL(t *testing.T) {
 	t.Parallel()
 	const secret = "tok3n-in-query"
-	res, err := NewWebhookSender().WithInsecure().Send(context.Background(),
+	res, err := NewWebhookSender(netguard.Strict()).WithInsecure().Send(context.Background(),
 		&biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: "http://127.0.0.1:1/h?token=" + secret, TimeoutS: 1}}, biz.RenderedMessage{})
 	if err == nil || !res.Retryable || strings.Contains(err.Error(), secret) {
 		t.Fatalf("connection refused: %+v %v", res, err)
 	}
-	res, err = NewWebhookSender().Send(context.Background(),
+	res, err = NewWebhookSender(netguard.Strict()).Send(context.Background(),
 		&biz.Channel{Type: biz.ChannelTypeWebhook, Webhook: &biz.WebhookConfig{URL: "https://10.1.2.3/h?token=" + secret}}, biz.RenderedMessage{})
 	if err == nil || res.Retryable || !errors.Is(err, errWebhookHostBlocked) || strings.Contains(err.Error(), secret) {
 		t.Fatalf("blocked host: %+v %v", res, err)

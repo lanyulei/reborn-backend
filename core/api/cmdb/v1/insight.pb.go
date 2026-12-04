@@ -1951,22 +1951,22 @@ const file_cmdb_v1_insight_proto_rawDesc = "" +
 	"\x03_to\"_\n" +
 	"\x17ListSchemaAuditResponse\x12.\n" +
 	"\x05items\x18\x01 \x03(\v2\x18.cmdb.v1.CmdbSchemaAuditR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\x8f\r\n" +
-	"\x12CmdbInsightService\x12\x8c\x01\n" +
-	"\x0fListModelGroups\x12\x1f.cmdb.v1.ListModelGroupsRequest\x1a .cmdb.v1.ListModelGroupsResponse\"6\xc2\xf3\x18\x12查询模型分组\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/cmdb/model-group\x12\x92\x01\n" +
-	"\x10CreateModelGroup\x12 .cmdb.v1.CreateModelGroupRequest\x1a!.cmdb.v1.CreateModelGroupResponse\"9\xc2\xf3\x18\x12创建模型分组\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/cmdb/model-group\x12\x99\x01\n" +
-	"\x10UpdateModelGroup\x12 .cmdb.v1.UpdateModelGroupRequest\x1a!.cmdb.v1.UpdateModelGroupResponse\"@\xc2\xf3\x18\x12更新模型分组\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/cmdb/model-group/{code}\x12\x96\x01\n" +
-	"\x10DeleteModelGroup\x12 .cmdb.v1.DeleteModelGroupRequest\x1a!.cmdb.v1.DeleteModelGroupResponse\"=\xc2\xf3\x18\x12删除模型分组\x82\xd3\xe4\x93\x02!*\x1f/api/v1/cmdb/model-group/{code}\x12\x86\x01\n" +
-	"\rListFavorites\x12\x1d.cmdb.v1.ListFavoritesRequest\x1a\x1e.cmdb.v1.ListFavoritesResponse\"6\xc2\xf3\x18\x15查询收藏的模型\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cmdb/favorite\x12\x87\x01\n" +
-	"\vSetFavorite\x12\x1b.cmdb.v1.SetFavoriteRequest\x1a\x1c.cmdb.v1.SetFavoriteResponse\"=\xc2\xf3\x18\f收藏模型\x82\xd3\xe4\x93\x02':\x01*\x1a\"/api/v1/cmdb/favorite/{model_code}\x12\x7f\n" +
-	"\vListCIViews\x12\x1b.cmdb.v1.ListCIViewsRequest\x1a\x1c.cmdb.v1.ListCIViewsResponse\"5\xc2\xf3\x18\x15查询保存的视图\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/ci-view\x12v\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total2\x8f\x10\n" +
+	"\x12CmdbInsightService\x12\xae\x01\n" +
+	"\x0fListModelGroups\x12\x1f.cmdb.v1.ListModelGroupsRequest\x1a .cmdb.v1.ListModelGroupsResponse\"X\xc2\xf3\x18\x12查询模型分组\xca\xf3\x18\x1ecmdb.insight.list_model_groups\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/cmdb/model-group\x12\xb5\x01\n" +
+	"\x10CreateModelGroup\x12 .cmdb.v1.CreateModelGroupRequest\x1a!.cmdb.v1.CreateModelGroupResponse\"\\\xc2\xf3\x18\x12创建模型分组\xca\xf3\x18\x1fcmdb.insight.create_model_group\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/cmdb/model-group\x12\xbc\x01\n" +
+	"\x10UpdateModelGroup\x12 .cmdb.v1.UpdateModelGroupRequest\x1a!.cmdb.v1.UpdateModelGroupResponse\"c\xc2\xf3\x18\x12更新模型分组\xca\xf3\x18\x1fcmdb.insight.update_model_group\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/cmdb/model-group/{code}\x12\xb9\x01\n" +
+	"\x10DeleteModelGroup\x12 .cmdb.v1.DeleteModelGroupRequest\x1a!.cmdb.v1.DeleteModelGroupResponse\"`\xc2\xf3\x18\x12删除模型分组\xca\xf3\x18\x1fcmdb.insight.delete_model_group\x82\xd3\xe4\x93\x02!*\x1f/api/v1/cmdb/model-group/{code}\x12\xa5\x01\n" +
+	"\rListFavorites\x12\x1d.cmdb.v1.ListFavoritesRequest\x1a\x1e.cmdb.v1.ListFavoritesResponse\"U\xc2\xf3\x18\x15查询收藏的模型\xca\xf3\x18\x1bcmdb.insight.list_favorites\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cmdb/favorite\x12\xa4\x01\n" +
+	"\vSetFavorite\x12\x1b.cmdb.v1.SetFavoriteRequest\x1a\x1c.cmdb.v1.SetFavoriteResponse\"Z\xc2\xf3\x18\f收藏模型\xca\xf3\x18\x19cmdb.insight.set_favorite\x82\xd3\xe4\x93\x02':\x01*\x1a\"/api/v1/cmdb/favorite/{model_code}\x12\x9d\x01\n" +
+	"\vListCIViews\x12\x1b.cmdb.v1.ListCIViewsRequest\x1a\x1c.cmdb.v1.ListCIViewsResponse\"S\xc2\xf3\x18\x15查询保存的视图\xca\xf3\x18\x1acmdb.insight.list_ci_views\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/ci-view\x12\x93\x01\n" +
 	"\n" +
-	"SaveCIView\x12\x1a.cmdb.v1.SaveCIViewRequest\x1a\x1b.cmdb.v1.SaveCIViewResponse\"/\xc2\xf3\x18\f保存视图\x82\xd3\xe4\x93\x02\x19:\x01*\x1a\x14/api/v1/cmdb/ci-view\x12\x83\x01\n" +
-	"\fDeleteCIView\x12\x1c.cmdb.v1.DeleteCIViewRequest\x1a\x1d.cmdb.v1.DeleteCIViewResponse\"6\xc2\xf3\x18\f删除视图\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/cmdb/ci-view:delete\x12}\n" +
-	"\vGetOverview\x12\x1b.cmdb.v1.GetOverviewRequest\x1a\x1c.cmdb.v1.GetOverviewResponse\"3\xc2\xf3\x18\x12查询运营概览\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cmdb/overview\x12y\n" +
+	"SaveCIView\x12\x1a.cmdb.v1.SaveCIViewRequest\x1a\x1b.cmdb.v1.SaveCIViewResponse\"L\xc2\xf3\x18\f保存视图\xca\xf3\x18\x19cmdb.insight.save_ci_view\x82\xd3\xe4\x93\x02\x19:\x01*\x1a\x14/api/v1/cmdb/ci-view\x12\xa2\x01\n" +
+	"\fDeleteCIView\x12\x1c.cmdb.v1.DeleteCIViewRequest\x1a\x1d.cmdb.v1.DeleteCIViewResponse\"U\xc2\xf3\x18\f删除视图\xca\xf3\x18\x1bcmdb.insight.delete_ci_view\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/cmdb/ci-view:delete\x12\x9a\x01\n" +
+	"\vGetOverview\x12\x1b.cmdb.v1.GetOverviewRequest\x1a\x1c.cmdb.v1.GetOverviewResponse\"P\xc2\xf3\x18\x12查询运营概览\xca\xf3\x18\x19cmdb.insight.get_overview\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cmdb/overview\x12\x95\x01\n" +
 	"\n" +
-	"GetQuality\x12\x1a.cmdb.v1.GetQualityRequest\x1a\x1b.cmdb.v1.GetQualityResponse\"2\xc2\xf3\x18\x12查询数据质量\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/quality\x12\x93\x01\n" +
-	"\x0fListSchemaAudit\x12\x1f.cmdb.v1.ListSchemaAuditRequest\x1a .cmdb.v1.ListSchemaAuditResponse\"=\xc2\xf3\x18\x18查询模型变更审计\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/cmdb/schema-auditB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
+	"GetQuality\x12\x1a.cmdb.v1.GetQualityRequest\x1a\x1b.cmdb.v1.GetQualityResponse\"N\xc2\xf3\x18\x12查询数据质量\xca\xf3\x18\x18cmdb.insight.get_quality\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/quality\x12\xb5\x01\n" +
+	"\x0fListSchemaAudit\x12\x1f.cmdb.v1.ListSchemaAuditRequest\x1a .cmdb.v1.ListSchemaAuditResponse\"_\xc2\xf3\x18\x18查询模型变更审计\xca\xf3\x18\x1ecmdb.insight.list_schema_audit\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/cmdb/schema-auditB8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
 
 var (
 	file_cmdb_v1_insight_proto_rawDescOnce sync.Once

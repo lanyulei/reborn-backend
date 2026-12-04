@@ -17,31 +17,42 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1";
 service K8sResourceService {
   // ListAPIResources 集群的资源类型目录（含 CRD）。响应：k8scontract.APIResourcesResponse。
   rpc ListAPIResources(ListAPIResourcesRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.list_api_resources";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/api-resource"};
     option (system.v1.title) = "查询资源类型目录";
   }
   // ListNamespaceOptions 当前用户在该集群可见的命名空间。响应：k8scontract.NamespacesResponse。
   rpc ListNamespaceOptions(ListNamespaceOptionsRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.list_namespace_options";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/namespace-option"};
     option (system.v1.title) = "查询可用命名空间";
   }
   // ListResources 资源列表。走缓存的资源支持关键字、排序、分页与总数；其余资源用 continue 翻页。响应：k8scontract.ListResponse。
   rpc ListResources(ListResourcesRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.list_resources";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/resource"};
     option (system.v1.title) = "查询资源列表";
   }
   // GetObject 单个对象及其 YAML（Secret 的 data 已掩码）。响应：k8scontract.ObjectResponse。
   rpc GetObject(GetObjectRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.get_object";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/object"};
     option (system.v1.title) = "查看资源对象";
   }
   // ListObjectEvents 对象的关联事件。响应：k8scontract.EventsResponse。
   rpc ListObjectEvents(ListObjectEventsRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.list_object_events";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/object/event"};
     option (system.v1.title) = "查看资源事件";
   }
   // PreviewObject 预检创建或更新（服务端 dry-run），返回当前与变更后的 YAML。响应：k8scontract.PreviewResponse。
   rpc PreviewObject(PreviewObjectRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.preview_object";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/object:preview"
       body: "*"
@@ -50,6 +61,7 @@ service K8sResourceService {
   }
   // ApplyObject 提交创建或更新。响应：k8scontract.ApplyResponse。
   rpc ApplyObject(ApplyObjectRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.apply_object";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/object:apply"
       body: "*"
@@ -58,6 +70,7 @@ service K8sResourceService {
   }
   // DeleteObject 删除对象。响应：空对象。
   rpc DeleteObject(DeleteObjectRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.delete_object";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/object:delete"
       body: "*"
@@ -66,6 +79,7 @@ service K8sResourceService {
   }
   // PreviewManifest 预检多文档 YAML（逐个对象 dry-run）。响应：k8scontract.ManifestResponse。
   rpc PreviewManifest(PreviewManifestRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.preview_manifest";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/manifest:preview"
       body: "*"
@@ -74,6 +88,7 @@ service K8sResourceService {
   }
   // ApplyManifest 提交多文档 YAML：顺序执行，遇错即停。响应：k8scontract.ManifestResponse。
   rpc ApplyManifest(ApplyManifestRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.apply_manifest";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/manifest:apply"
       body: "*"
@@ -82,6 +97,7 @@ service K8sResourceService {
   }
   // RevealSecret 查看 Secret 的明文，记入审计。响应：k8scontract.SecretRevealResponse。
   rpc RevealSecret(RevealSecretRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "k8s.resource.reveal_secret";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/secret:reveal"
       body: "*"

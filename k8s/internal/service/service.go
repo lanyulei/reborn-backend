@@ -16,6 +16,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/k8s/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/planeid"
 
 	"github.com/coder/websocket"
 	"github.com/google/wire"
@@ -24,23 +25,25 @@ import (
 // ProviderSet is service providers.
 var ProviderSet = wire.NewSet(NewAgentService, NewInternalService, NewGovService)
 
-// InternalKey core 与数据面之间的身份头签名密钥。
-type InternalKey []byte
+// InternalKey core 与数据面之间的身份头签名密钥环（plane.internal_key：逗号分隔多把，全部用于校验）。
+type InternalKey struct {
+	Keys planeid.Keyring
+}
 
 // InternalService 内部接口。
 type InternalService struct {
-	key  InternalKey
-	ops  *biz.Ops
-	exec *biz.ExecManager
-	log  *slog.Logger
+	verifier *planeid.Verifier
+	ops      *biz.Ops
+	exec     *biz.ExecManager
+	log      *slog.Logger
 }
 
-// NewInternalService new an InternalService。密钥不足 32 字节时仍可启动，但所有请求都会被拒绝（401）。
+// NewInternalService new an InternalService。密钥未配置或不足 32 字节时仍可启动，但所有请求都会被拒绝（401）。
 func NewInternalService(key InternalKey, ops *biz.Ops, exec *biz.ExecManager, log *slog.Logger) *InternalService {
-	if len(key) < k8scontract.MinInternalKeyBytes {
+	if key.Keys.Empty() {
 		log.Error("plane.internal_key is missing or shorter than 32 bytes: every internal request will be rejected")
 	}
-	return &InternalService{key: key, ops: ops, exec: exec, log: log}
+	return &InternalService{verifier: planeid.NewVerifier(key.Keys), ops: ops, exec: exec, log: log}
 }
 
 // Register 把内部接口挂到路由上。
@@ -66,7 +69,7 @@ func (s *InternalService) writeError(w http.ResponseWriter, err error) {
 
 // identify 校验身份头。任何失败都以同一个 401 应答，细节只进日志。
 func (s *InternalService) identify(r *http.Request) (biz.Identity, error) {
-	id, err := k8scontract.VerifyIdentity(r.Header, s.key, time.Now())
+	id, err := k8scontract.VerifyIdentity(r, s.verifier)
 	if err != nil {
 		s.log.Warn("internal identity rejected", "error", err, "remote", r.RemoteAddr)
 		return id, biz.NewError(http.StatusUnauthorized, k8scontract.ReasonIdentity, "internal identity is missing, invalid or expired")

@@ -37,27 +37,6 @@ func (r *setMaintenanceRepo) PurgeTasks(context.Context, time.Duration, int) (in
 	return 0, nil
 }
 
-// retentionDur：未设置取缺省；显式 0 与负值按原值下发（= 不删除 / 不清理），不像 dur 那样被当成缺省。
-func TestRetentionDur(t *testing.T) {
-	t.Parallel()
-	const def = 9 * time.Hour
-	cases := []struct {
-		name string
-		d    *durationpb.Duration
-		want time.Duration
-	}{
-		{name: "unset", d: nil, want: def},
-		{name: "explicit zero is kept", d: durationpb.New(0), want: 0},
-		{name: "negative is kept", d: durationpb.New(-time.Hour), want: -time.Hour},
-		{name: "explicit value", d: durationpb.New(72 * time.Hour), want: 72 * time.Hour},
-	}
-	for _, tc := range cases {
-		if got := retentionDur(tc.d, def); got != tc.want {
-			t.Errorf("%s: retentionDur() = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
 // NewSet 把配置注入维护用例：run_retention 未设置取 180 天，显式设置按配置值，显式 0 = 不清理；history_retention
 // 的既有口径不变（未设置取 365 天，显式 0 = 不删除分区）。
 func TestNewSet_InjectsRetention(t *testing.T) {

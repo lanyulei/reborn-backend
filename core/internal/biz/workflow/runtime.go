@@ -10,8 +10,9 @@ import (
 	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -328,31 +329,28 @@ func (uc *RuntimeUsecase) after(ctx context.Context, tx txrun.Tx, s *State) erro
 	}
 	in := &s.Instance
 	for _, n := range s.Notices {
-		eventType, title := EventTaskAssigned, in.Title
+		body := events.WorkflowInstance{
+			InstanceID: in.ID, Title: in.Title, DefinitionName: in.DefinitionName,
+			NodeName: n.NodeName, TaskID: n.TaskID, Status: in.Status,
+			Initiator: in.Initiator, BusinessType: in.RootBusinessType, BusinessID: in.RootBusinessID,
+		}
+		var payload events.Payload = events.WorkflowTaskAssigned{WorkflowInstance: body}
 		switch n.Kind {
 		case NoticeTaskCC:
-			eventType = EventTaskCC
+			payload = events.WorkflowTaskCC{WorkflowInstance: body}
 		case NoticeInstanceFinished:
-			eventType = EventInstanceFinished
+			payload = events.WorkflowInstanceFinished{WorkflowInstance: body}
 		case NoticeTaskRemind:
-			eventType = EventTaskRemind
+			payload = events.WorkflowTaskRemind{WorkflowInstance: body}
 		case NoticeServiceFailed:
-			eventType = EventServiceFailed
-		}
-		payload, err := json.Marshal(map[string]any{
-			"instanceId": in.ID, "title": in.Title, "definitionName": in.DefinitionName,
-			"nodeName": n.NodeName, "taskId": n.TaskID, "status": in.Status,
-			"initiator": in.Initiator, "businessType": in.RootBusinessType, "businessId": in.RootBusinessID,
-		})
-		if err != nil {
-			return err
+			payload = events.WorkflowServiceFailed{WorkflowInstance: body}
 		}
 		// 不带 GroupKey：通知域对带分组键的事件可以按路由配置做聚合，聚合后的摘要只发给路由
 		// 自己的收件人——事件显式指定的处理人会被丢掉。这些通知都是发给特定的人的。
 		for chunk := range slices.Chunk(n.Recipients, notifyChunk) {
-			if _, err := uc.notify.NotifyEvent(ctx, tx, biznotify.Event{
-				BizID: biznotify.DefaultBizID, EventType: eventType, Severity: severityInfo,
-				Title: truncate(title, maxNoticeTitle), Payload: payload, Recipients: chunk,
+			if _, err := uc.notify.NotifyEvent(ctx, tx, biznotify.Notice{
+				BizID: biznotify.DefaultBizID, Severity: severityInfo,
+				Title: truncate(in.Title, maxNoticeTitle), Payload: payload, Recipients: chunk,
 			}); err != nil {
 				return err
 			}

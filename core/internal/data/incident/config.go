@@ -21,18 +21,6 @@ var (
 	_ biz.SettingRepo  = (*settingRepo)(nil)
 )
 
-// missingOrConflict 乐观锁更新没有命中任何行时区分原因。
-func missingOrConflict(ctx context.Context, q basedata.Queryer, table, id string, notFound error) error {
-	var exists bool
-	if err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+table+" WHERE id = $1 AND delete_time IS NULL)", id).Scan(&exists); err != nil {
-		return fmt.Errorf("check %s exists: %w", table, err)
-	}
-	if !exists {
-		return notFound
-	}
-	return biz.ErrVersionConflict
-}
-
 // softDelete 带乐观锁的软删（表名为代码内常量）。
 func (r *ruleRepo) softDelete(ctx context.Context, table, id string, expectVersion int32, actor string, notFound error) error {
 	return softDeleteRow(ctx, r.data, table, id, expectVersion, actor, notFound)
@@ -46,7 +34,7 @@ func softDeleteRow(ctx context.Context, data *basedata.Data, table, id string, e
 		return fmt.Errorf("delete %s: %w", table, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return missingOrConflict(ctx, data.Pool, table, id, notFound)
+		return dbx.MissingOrConflict(ctx, data.Pool, table, id, notFound, biz.ErrVersionConflict)
 	}
 	return nil
 }
@@ -70,7 +58,7 @@ func scanRule(scan func(dest ...any) error) (*biz.Rule, error) {
 	if err := scan(&ru.ID, &spec, &ru.Version, &ru.CreateTime, &ru.UpdateTime, &ru.CreateUser, &ru.UpdateUser); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(spec, &ru.Spec, "incident rule spec"); err != nil {
+	if err := dbx.DecodeJSON(spec, &ru.Spec, "incident rule spec"); err != nil {
 		return nil, err
 	}
 	return &ru, nil
@@ -120,11 +108,8 @@ func (r *ruleRepo) ListEnabled(ctx context.Context) ([]*biz.Rule, error) {
 // Get implements biz.RuleRepo.
 func (r *ruleRepo) Get(ctx context.Context, id string) (*biz.Rule, error) {
 	ru, err := scanRule(r.data.Pool.QueryRow(ctx, "SELECT "+ruleColumns+" FROM incident_rule r WHERE r.id = $1 AND r.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrRuleNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident rule: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRuleNotFound, "get incident rule")
 	}
 	return ru, nil
 }
@@ -159,7 +144,7 @@ func (r *ruleRepo) Create(ctx context.Context, ru *biz.Rule, actor string) error
 	if _, err := r.data.Pool.Exec(ctx,
 		`INSERT INTO incident_rule (id, name, description, sort, enabled, spec, create_user, update_user) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`,
 		ru.ID, ru.Spec.Name, ru.Spec.Description, ru.Spec.Sort, ru.Spec.Enabled, spec, nilIfEmpty(actor)); err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrRuleNameExists
 		}
 		return fmt.Errorf("insert incident rule: %w", err)
@@ -177,13 +162,13 @@ func (r *ruleRepo) Update(ctx context.Context, ru *biz.Rule, expectVersion int32
 		`UPDATE incident_rule SET name = $3, description = $4, sort = $5, enabled = $6, spec = $7, version = version + 1, update_time = now(), update_user = $8
 		 WHERE id = $1 AND version = $2 AND delete_time IS NULL`, ru.ID, expectVersion, ru.Spec.Name, ru.Spec.Description, ru.Spec.Sort, ru.Spec.Enabled, spec, nilIfEmpty(actor))
 	if err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrRuleNameExists
 		}
 		return fmt.Errorf("update incident rule: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return missingOrConflict(ctx, r.data.Pool, "incident_rule", ru.ID, biz.ErrRuleNotFound)
+		return dbx.MissingOrConflict(ctx, r.data.Pool, "incident_rule", ru.ID, biz.ErrRuleNotFound, biz.ErrVersionConflict)
 	}
 	return nil
 }
@@ -278,11 +263,8 @@ func (r *businessRepo) ListAll(ctx context.Context) ([]*biz.Business, error) {
 // Get implements biz.BusinessRepo（含已删除：历史故障仍要显示业务名）。
 func (r *businessRepo) Get(ctx context.Context, id string) (*biz.Business, error) {
 	b, err := scanBusiness(r.data.Pool.QueryRow(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrBusinessNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident business: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrBusinessNotFound, "get incident business")
 	}
 	return b, nil
 }
@@ -311,11 +293,8 @@ func (r *businessRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Busi
 // GetByCode implements biz.BusinessRepo.
 func (r *businessRepo) GetByCode(ctx context.Context, code string) (*biz.Business, error) {
 	b, err := scanBusiness(r.data.Pool.QueryRow(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.code = $1 AND b.delete_time IS NULL", code).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrBusinessNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident business by code: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrBusinessNotFound, "get incident business by code")
 	}
 	return b, nil
 }
@@ -326,7 +305,7 @@ func (r *businessRepo) Create(ctx context.Context, b *biz.Business, actor string
 		`INSERT INTO incident_business (id, code, name, description, owner_id, schedule_id, groups, ci_id, label_values, sort, enabled, create_user, update_user)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9::text[], $10, $11, $12, $12)`,
 		b.ID, b.Code, b.Name, b.Description, nilIfEmpty(b.OwnerID), nilIfEmpty(b.ScheduleID), textArray(b.Groups), nilIfEmpty(b.CIID), textArray(b.LabelValues), b.Sort, b.Enabled, nilIfEmpty(actor)); err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrBusinessCodeExists
 		}
 		return fmt.Errorf("insert incident business: %w", err)
@@ -345,7 +324,7 @@ func (r *businessRepo) Update(ctx context.Context, b *biz.Business, expectVersio
 		return fmt.Errorf("update incident business: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return missingOrConflict(ctx, r.data.Pool, "incident_business", b.ID, biz.ErrBusinessNotFound)
+		return dbx.MissingOrConflict(ctx, r.data.Pool, "incident_business", b.ID, biz.ErrBusinessNotFound, biz.ErrVersionConflict)
 	}
 	return nil
 }
@@ -385,10 +364,10 @@ func scanPlaybook(scan func(dest ...any) error) (*biz.Playbook, error) {
 	if err := scan(&pb.ID, &s.Name, &s.Description, &s.Doc, &steps, &match, &s.AgentUserID, &s.Enabled, &pb.Version, &pb.CreateTime, &pb.UpdateTime, &pb.CreateUser, &pb.UpdateUser); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(steps, &s.Steps, "playbook steps"); err != nil {
+	if err := dbx.DecodeJSON(steps, &s.Steps, "playbook steps"); err != nil {
 		return nil, err
 	}
-	if err := decodeJSON(match, &s.Match, "playbook match"); err != nil {
+	if err := dbx.DecodeJSON(match, &s.Match, "playbook match"); err != nil {
 		return nil, err
 	}
 	return &pb, nil
@@ -438,11 +417,8 @@ func (r *playbookRepo) ListEnabled(ctx context.Context) ([]*biz.Playbook, error)
 // Get implements biz.PlaybookRepo.
 func (r *playbookRepo) Get(ctx context.Context, id string) (*biz.Playbook, error) {
 	pb, err := scanPlaybook(r.data.Pool.QueryRow(ctx, "SELECT "+playbookColumns+" FROM incident_playbook p WHERE p.id = $1 AND p.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrPlaybookNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident playbook: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrPlaybookNotFound, "get incident playbook")
 	}
 	return pb, nil
 }
@@ -468,7 +444,7 @@ func (r *playbookRepo) Create(ctx context.Context, pb *biz.Playbook, actor strin
 	if _, err := r.data.Pool.Exec(ctx,
 		`INSERT INTO incident_playbook (id, name, description, doc, steps, match, agent_user_id, enabled, create_user, update_user) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
 		pb.ID, pb.Spec.Name, pb.Spec.Description, pb.Spec.Doc, steps, match, nilIfEmpty(pb.Spec.AgentUserID), pb.Spec.Enabled, nilIfEmpty(actor)); err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrPlaybookNameExists
 		}
 		return fmt.Errorf("insert incident playbook: %w", err)
@@ -498,13 +474,13 @@ func (r *playbookRepo) Update(ctx context.Context, pb *biz.Playbook, expectVersi
 		 WHERE id = $1 AND version = $2 AND delete_time IS NULL`,
 		pb.ID, expectVersion, pb.Spec.Name, pb.Spec.Description, pb.Spec.Doc, steps, match, nilIfEmpty(pb.Spec.AgentUserID), pb.Spec.Enabled, nilIfEmpty(actor))
 	if err != nil {
-		if isUniqueViolation(err, "") {
+		if dbx.IsUniqueViolation(err) {
 			return biz.ErrPlaybookNameExists
 		}
 		return fmt.Errorf("update incident playbook: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return missingOrConflict(ctx, r.data.Pool, "incident_playbook", pb.ID, biz.ErrPlaybookNotFound)
+		return dbx.MissingOrConflict(ctx, r.data.Pool, "incident_playbook", pb.ID, biz.ErrPlaybookNotFound, biz.ErrVersionConflict)
 	}
 	return nil
 }
@@ -558,11 +534,8 @@ func (r *sourceRepo) List(ctx context.Context) ([]*biz.Source, error) {
 // Get implements biz.SourceRepo（含已删除：历史故障仍要显示来源名）。
 func (r *sourceRepo) Get(ctx context.Context, id string) (*biz.Source, error) {
 	s, err := scanSource(r.data.Pool.QueryRow(ctx, "SELECT "+sourceColumns+" FROM incident_source s WHERE s.id = $1", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrSourceNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get incident source: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrSourceNotFound, "get incident source")
 	}
 	return s, nil
 }
@@ -570,11 +543,8 @@ func (r *sourceRepo) Get(ctx context.Context, id string) (*biz.Source, error) {
 // FindByHash implements biz.SourceRepo.
 func (r *sourceRepo) FindByHash(ctx context.Context, hash []byte) (*biz.Source, error) {
 	s, err := scanSource(r.data.Pool.QueryRow(ctx, "SELECT "+sourceColumns+" FROM incident_source s WHERE s.token_hash = $1 AND s.delete_time IS NULL", hash).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrSourceUnauthorized
-	}
 	if err != nil {
-		return nil, fmt.Errorf("find incident source by token: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrSourceUnauthorized, "find incident source by token")
 	}
 	return s, nil
 }
@@ -585,7 +555,7 @@ func (r *sourceRepo) Create(ctx context.Context, s *biz.Source, actor string) er
 		`INSERT INTO incident_source (id, name, description, token_hash, token_prefix, default_severity, business_id, groups, allowed_ips, enabled, create_user, update_user)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[], $9::text[], $10, $11, $11)`,
 		s.ID, s.Name, s.Description, s.TokenHash, s.TokenPrefix, s.DefaultSeverity, nilIfEmpty(s.BusinessID), textArray(s.Groups), textArray(s.AllowedIPs), s.Enabled, nilIfEmpty(actor)); err != nil {
-		if isUniqueViolation(err, "uk_incident_source_name") {
+		if dbx.IsUniqueViolation(err, "uk_incident_source_name") {
 			return biz.ErrSourceNameExists
 		}
 		return fmt.Errorf("insert incident source: %w", err)
@@ -601,13 +571,13 @@ func (r *sourceRepo) Update(ctx context.Context, s *biz.Source, expectVersion in
 		 WHERE id = $1 AND version = $2 AND delete_time IS NULL`,
 		s.ID, expectVersion, s.Name, s.Description, s.DefaultSeverity, nilIfEmpty(s.BusinessID), textArray(s.Groups), textArray(s.AllowedIPs), s.Enabled, nilIfEmpty(actor))
 	if err != nil {
-		if isUniqueViolation(err, "uk_incident_source_name") {
+		if dbx.IsUniqueViolation(err, "uk_incident_source_name") {
 			return biz.ErrSourceNameExists
 		}
 		return fmt.Errorf("update incident source: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return missingOrConflict(ctx, r.data.Pool, "incident_source", s.ID, biz.ErrSourceNotFound)
+		return dbx.MissingOrConflict(ctx, r.data.Pool, "incident_source", s.ID, biz.ErrSourceNotFound, biz.ErrVersionConflict)
 	}
 	return nil
 }
@@ -677,7 +647,7 @@ func (r *settingRepo) Get(ctx context.Context) (*biz.Settings, error) {
 		return nil, fmt.Errorf("get incident settings: %w", err)
 	}
 	s := &biz.Settings{}
-	if err := decodeJSON(raw, s, "incident settings"); err != nil {
+	if err := dbx.DecodeJSON(raw, s, "incident settings"); err != nil {
 		return nil, err
 	}
 	s.Version = version

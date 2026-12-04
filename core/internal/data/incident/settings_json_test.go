@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 )
 
@@ -19,16 +21,16 @@ func TestSettingsJSONKeepsEmptyPersonalEvents(t *testing.T) {
 		t.Fatalf("encoded settings %s must keep personal_events as an empty list", raw)
 	}
 	var saved biz.Settings
-	if err := decodeJSON(raw, &saved, "incident settings"); err != nil {
-		t.Fatalf("decodeJSON() error = %v", err)
+	if err := dbx.DecodeJSON(raw, &saved, "incident settings"); err != nil {
+		t.Fatalf("dbx.DecodeJSON() error = %v", err)
 	}
 	if saved.PersonalEvents == nil || len(saved.PersonalEvents) != 0 {
 		t.Fatalf("decoded personal events = %#v, want an empty non-nil list", saved.PersonalEvents)
 	}
 
 	var absent biz.Settings
-	if err := decodeJSON([]byte(`{}`), &absent, "incident settings"); err != nil {
-		t.Fatalf("decodeJSON() error = %v", err)
+	if err := dbx.DecodeJSON([]byte(`{}`), &absent, "incident settings"); err != nil {
+		t.Fatalf("dbx.DecodeJSON() error = %v", err)
 	}
 	if absent.PersonalEvents != nil {
 		t.Fatalf("a missing field must decode to nil so that defaults apply, got %#v", absent.PersonalEvents)

@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 const (
@@ -41,15 +41,15 @@ type Collector struct {
 	now    func() time.Time
 }
 
-// New new a Collector（连接复用、禁跳转、请求级超时）。
-func New(timeout time.Duration) *Collector {
+// New new a Collector（连接复用、禁跳转、请求级超时）；policy 是 endpoint 的出站策略（kit/netguard，
+// 每次建连时对解析出的地址判定）。
+func New(timeout time.Duration, policy netguard.Policy) *Collector {
 	return &Collector{
 		client: &http.Client{
 			Timeout: timeout,
-			Transport: &http.Transport{
-				MaxIdleConns: 16, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second,
-				DialContext: (&net.Dialer{Timeout: timeout}).DialContext, TLSHandshakeTimeout: timeout,
-			},
+			Transport: netguard.NewDialer(policy, timeout).Transport(&http.Transport{
+				MaxIdleConns: 16, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: timeout,
+			}),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		now: time.Now,

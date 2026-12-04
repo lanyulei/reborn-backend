@@ -809,12 +809,12 @@ const file_incident_v1_stats_proto_rawDesc = "" +
 	"\x05rules\x18\x04 \x03(\v2\x17.incident.v1.NamedCountR\x05rules\x12'\n" +
 	"\x0fcandidate_total\x18\x05 \x01(\x05R\x0ecandidateTotal\x12-\n" +
 	"\x12candidate_promoted\x18\x06 \x01(\x05R\x11candidatePromoted\x12!\n" +
-	"\falert_linked\x18\a \x01(\x05R\valertLinked2\xef\x04\n" +
-	"\x14IncidentStatsService\x12\x94\x01\n" +
-	"\vGetOverview\x12\x1e.incident.v1.StatsRangeRequest\x1a .incident.v1.GetOverviewResponse\"C\xc2\xf3\x18\x18查询故障统计概览\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/incident-stats/overview\x12\x85\x01\n" +
-	"\bGetTrend\x12\x1e.incident.v1.StatsRangeRequest\x1a\x1d.incident.v1.GetTrendResponse\":\xc2\xf3\x18\x12查询故障趋势\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident-stats/trend\x12\x9a\x01\n" +
-	"\rGetEfficiency\x12\x1e.incident.v1.StatsRangeRequest\x1a\".incident.v1.GetEfficiencyResponse\"E\xc2\xf3\x18\x18查询故障效率指标\x82\xd3\xe4\x93\x02#\x12!/api/v1/incident-stats/efficiency\x12\x9a\x01\n" +
-	"\x0fGetDistribution\x12\x1e.incident.v1.StatsRangeRequest\x1a$.incident.v1.GetDistributionResponse\"A\xc2\xf3\x18\x12查询故障分布\x82\xd3\xe4\x93\x02%\x12#/api/v1/incident-stats/distributionB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
+	"\falert_linked\x18\a \x01(\x05R\valertLinked2\xee\x05\n" +
+	"\x14IncidentStatsService\x12\xb3\x01\n" +
+	"\vGetOverview\x12\x1e.incident.v1.StatsRangeRequest\x1a .incident.v1.GetOverviewResponse\"b\xc2\xf3\x18\x18查询故障统计概览\xca\xf3\x18\x1bincident.stats.get_overview\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/incident-stats/overview\x12\xa1\x01\n" +
+	"\bGetTrend\x12\x1e.incident.v1.StatsRangeRequest\x1a\x1d.incident.v1.GetTrendResponse\"V\xc2\xf3\x18\x12查询故障趋势\xca\xf3\x18\x18incident.stats.get_trend\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/incident-stats/trend\x12\xbb\x01\n" +
+	"\rGetEfficiency\x12\x1e.incident.v1.StatsRangeRequest\x1a\".incident.v1.GetEfficiencyResponse\"f\xc2\xf3\x18\x18查询故障效率指标\xca\xf3\x18\x1dincident.stats.get_efficiency\x82\xd3\xe4\x93\x02#\x12!/api/v1/incident-stats/efficiency\x12\xbd\x01\n" +
+	"\x0fGetDistribution\x12\x1e.incident.v1.StatsRangeRequest\x1a$.incident.v1.GetDistributionResponse\"d\xc2\xf3\x18\x12查询故障分布\xca\xf3\x18\x1fincident.stats.get_distribution\x82\xd3\xe4\x93\x02%\x12#/api/v1/incident-stats/distributionB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
 
 var (
 	file_incident_v1_stats_proto_rawDescOnce sync.Once

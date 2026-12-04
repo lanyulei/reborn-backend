@@ -155,17 +155,24 @@ go test ./...               -race -shuffle=on
 - 必须与其它服务一致的密钥（主密钥、与容器平台 / AI 数据面的内部签名密钥）在启动时核对：core 把指纹登记进
   `system_key_check`（迁移 0079，首次写入为准），其余服务比对，不一致直接启动失败。轮换密钥时先停服务、
   删除对应行，再用新密钥启动 core。
+- 出站地址策略 `outbound`（`kit/netguard`）：流程 Webhook、故障 Webhook、知识库 embedding 接口、S3 endpoint、监控数据源的测试连接 /
+  即时查询，以及通知渠道 / 流程 Webhook 保存时的字面量校验共用一段配置，缺省拒绝私网、回环与链路本地（云元数据）地址，
+  每次建连对解析结果判定（免疫 DNS 重绑定）。`allow_private` / `allow_loopback` 放行私网 / 回环，`allow_cidrs` / `allow_hosts` 精确放行；
+  `monitor.block_loopback: true` 时监控数据源仍拒绝回环。各数据面（notify / monitor / cmdb / k8s / ai）各有自己的 `outbound` 段，
+  部署时应保持一致。仓库里的 config.yaml 是开发配置，两个开关都打开（本机 docker 里的 webhook 接收端 / MinIO / Prometheus）。
+  数据面与执行节点等平台内部地址不受它约束。
 - 日志侧由 `log.WithFilter(log.FilterKey("password", "token", "secret", "authorization"))`
   在 handler 构建处统一脱敏。
 - 通知渠道凭据主密钥经 `REBORN_NOTIFY_MASTER_KEY` 注入（config.yaml 占位
   `${NOTIFY_MASTER_KEY}`；`openssl rand -hex 32` 生成）。AES-256-GCM 加密落库；
   **留空时服务照常启动**，仅在写入带 secret 的渠道处报 `NOTIFY_SECRET_UNAVAILABLE`
   （不阻断未启用通知能力的部署），webhook 等 secret 渠道不受影响。
-- 容器平台 kube 代理入口的认证失败限速以来源地址为键。缺省（及 `REBORN_TRUSTED_PROXIES` 未设置时）对端是
+- 容器平台 kube 代理入口的认证失败限速以来源地址为键。缺省（`server.trusted_proxies` 为空时）对端是
   回环 / 私网地址就采信 `X-Forwarded-For`——部署在会改写该头的反向代理后面时，直连的调用方可以伪造它换限速键。
-  经环境变量 `REBORN_TRUSTED_PROXIES` 配置可信代理清单（逗号分隔的 CIDR 或 IP，如 `10.0.0.0/8,192.168.1.10`）
-  后，只有 TCP 对端属于清单时才采信该头，其余一律用对端地址。只在启动时读取；清单里没有有效条目时按未配置
-  处理并打 WARN。
+  配置项 `server.trusted_proxies`（可信代理清单：CIDR 或 IP，一项里可逗号分隔多个；`configs/config.yaml` 用占位符接
+  环境变量 `REBORN_TRUSTED_PROXIES`，如 `10.0.0.0/8,192.168.1.10`）配置后，只有 TCP 对端属于清单时才采信该头，其余一律
+  用对端地址。只在启动时读取（wire 注入一份 `clientip.Proxies`，HTTP 过滤器对每个请求判定一次放进 ctx）；清单里没有
+  有效条目时按未配置处理并打 WARN。
 
 ## API 概览（HTTP）
 
@@ -528,7 +535,7 @@ router/sender/dlq worker/分区维护经 PostgreSQL 队列消费本域运行表�
 
 跨域业务事件直插（非 HTTP 接口，接口数不变）：`NotificationWriter` 窄接口
 （`biz/notify`）供业务域在自身写事务内追加通知事件——业务提交 = 事件必然落库，
-任一失败整体回滚（中性事务抽象 `internal/pkg/txrun`，data 层 TxManager 适配）。
+任一失败整体回滚（中性事务抽象 `kit/txrun`，data 层 TxManager 适配）。
 system 域 `PUT /role/{id}/permission` 已接入（permission.change，operator 取
 JWT claims）；其他业务域接入方式见设计文档 §11。
 
@@ -571,7 +578,7 @@ api/openapi.swagger.json   # 62 个接口（auth 4 + system 23 + notify 35），
 
 完整清单共 8 处改动（缺一则编译失败或 RBAC 拒绝访问）：
 
-1. **proto**：`api/<domain>/v1/` 新建 `.proto`（service + 消息 + validate 注解 + 该域自己的 ErrorReason），`make gen`。proto 包名一经发布不可改（操作码 = md5(proto full method) 已入库）。
+1. **proto**：`api/<domain>/v1/` 新建 `.proto`（service + 消息 + validate 注解 + 该域自己的 ErrorReason），`make gen`。每个 rpc 必须标 `option (system.v1.perm) = "<域>.<服务>.<动作>"`（稳定权限码，`internal/pkg/opcode` 启动即核对唯一；码一经发布不可改——改码等于新建权限，要配迁移；rpc 名字可以改）；免登录标 `anonymous`、需登录免授权标 `self_service`，不再在 Go 里维护白名单。
 2. **biz**：`internal/biz/<domain>/` 领域模型 + Repo 接口（≤3 方法）+ 用例 + 域 ProviderSet；错误用带 code 的 Kratos 哨兵错误；在 `internal/biz/biz.go` 聚合处追加一行。
 3. **data**：`internal/data/<domain>/` 实现 Repo（PO/DO 显式转换；驱动只允许在本层 import；引用共享 `*basedata.Data`，事务/ID 用 `kit/dbx.WithTx`/`kit/idgen.NewID`）+ 域 ProviderSet（含 wire.Bind）；**在 `cmd/server/wire.go` 的 wire.Build 显式追加**（data 顶层不聚合，防 import 环）。
 4. **service**：`internal/service/<domain>/` 实现生成的 Server 接口（只做编排与转换）+ 域 ProviderSet；在 `internal/service/service.go` 聚合处追加一行。

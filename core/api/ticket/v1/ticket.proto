@@ -14,6 +14,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/ticket/v1;v1";
 service TicketCatalogService {
   // ListCatalog 查询可提单的服务目录：只含启用的模板，以及有启用模板的分类（不含表单；提单页用）。
   rpc ListCatalog(ListCatalogRequest) returns (ListCatalogResponse) {
+    option (system.v1.perm) = "ticket.catalog.list_catalog";
     option (google.api.http) = {
       get: "/api/v1/ticket/catalog"
     };
@@ -22,6 +23,7 @@ service TicketCatalogService {
   // ListManagedCatalog 查询完整的服务目录：全部分类及其下的全部模板，含已停用的（管理页用）。
   // 持有本接口权限者才能读取已停用模板的内容（见 GetTemplate）。
   rpc ListManagedCatalog(ListManagedCatalogRequest) returns (ListCatalogResponse) {
+    option (system.v1.perm) = "ticket.catalog.list_managed_catalog";
     option (google.api.http) = {
       get: "/api/v1/ticket/managed-catalog"
     };
@@ -29,6 +31,7 @@ service TicketCatalogService {
   }
   // CreateCategory 创建工单分类。
   rpc CreateCategory(CreateCategoryRequest) returns (CreateCategoryResponse) {
+    option (system.v1.perm) = "ticket.catalog.create_category";
     option (google.api.http) = {
       post: "/api/v1/ticket/category"
       body: "*"
@@ -37,6 +40,7 @@ service TicketCatalogService {
   }
   // UpdateCategory 更新工单分类。
   rpc UpdateCategory(UpdateCategoryRequest) returns (UpdateCategoryResponse) {
+    option (system.v1.perm) = "ticket.catalog.update_category";
     option (google.api.http) = {
       put: "/api/v1/ticket/category/{id}"
       body: "*"
@@ -45,6 +49,7 @@ service TicketCatalogService {
   }
   // DeleteCategory 删除工单分类（软删）；分类下仍有模板时拒绝。
   rpc DeleteCategory(DeleteCategoryRequest) returns (DeleteCategoryResponse) {
+    option (system.v1.perm) = "ticket.catalog.delete_category";
     option (google.api.http) = {
       delete: "/api/v1/ticket/category/{id}"
     };
@@ -52,6 +57,7 @@ service TicketCatalogService {
   }
   // CreateTemplate 创建工单模板。
   rpc CreateTemplate(CreateTemplateRequest) returns (CreateTemplateResponse) {
+    option (system.v1.perm) = "ticket.catalog.create_template";
     option (google.api.http) = {
       post: "/api/v1/ticket/template"
       body: "*"
@@ -60,6 +66,7 @@ service TicketCatalogService {
   }
   // UpdateTemplate 更新工单模板（整组替换；已有工单保存的是提单时的表单快照，不受影响）。
   rpc UpdateTemplate(UpdateTemplateRequest) returns (UpdateTemplateResponse) {
+    option (system.v1.perm) = "ticket.catalog.update_template";
     option (google.api.http) = {
       put: "/api/v1/ticket/template/{id}"
       body: "*"
@@ -68,6 +75,7 @@ service TicketCatalogService {
   }
   // DeleteTemplate 删除工单模板（软删）；已有工单不受影响。
   rpc DeleteTemplate(DeleteTemplateRequest) returns (DeleteTemplateResponse) {
+    option (system.v1.perm) = "ticket.catalog.delete_template";
     option (google.api.http) = {
       delete: "/api/v1/ticket/template/{id}"
     };
@@ -75,6 +83,7 @@ service TicketCatalogService {
   }
   // GetTemplate 查询工单模板详情（含表单字段定义）。
   rpc GetTemplate(GetTemplateRequest) returns (GetTemplateResponse) {
+    option (system.v1.perm) = "ticket.catalog.get_template";
     option (google.api.http) = {
       get: "/api/v1/ticket/template/{id}"
     };
@@ -82,6 +91,7 @@ service TicketCatalogService {
   }
   // ListFieldSources 模板设计器用：平台数据字段可用的数据来源，以及可供资源字段限定的资源类型（编码与名称）。
   rpc ListFieldSources(ListFieldSourcesRequest) returns (ListFieldSourcesResponse) {
+    option (system.v1.perm) = "ticket.catalog.list_field_sources";
     option (google.api.http) = {
       get: "/api/v1/ticket/field-source"
     };
@@ -94,6 +104,7 @@ service TicketCatalogService {
 service TicketService {
   // CreateTicket 提交工单：校验表单 → 生成编号 → 发起绑定的流程（同一事务）。
   rpc CreateTicket(CreateTicketRequest) returns (CreateTicketResponse) {
+    option (system.v1.perm) = "ticket.main.create_ticket";
     option (google.api.http) = {
       post: "/api/v1/ticket/order"
       body: "*"
@@ -102,6 +113,7 @@ service TicketService {
   }
   // GetTicket 查询工单详情（含表单快照与表单数据）。
   rpc GetTicket(GetTicketRequest) returns (GetTicketResponse) {
+    option (system.v1.perm) = "ticket.main.get_ticket";
     option (google.api.http) = {
       get: "/api/v1/ticket/order/{id}"
     };
@@ -109,6 +121,7 @@ service TicketService {
   }
   // ListMyTickets 分页查询我提交的工单。
   rpc ListMyTickets(ListMyTicketsRequest) returns (ListTicketsResponse) {
+    option (system.v1.perm) = "ticket.main.list_my_tickets";
     option (google.api.http) = {
       get: "/api/v1/ticket/my-order"
     };
@@ -116,6 +129,7 @@ service TicketService {
   }
   // ListTickets 分页查询全部工单（管理视图）。
   rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse) {
+    option (system.v1.perm) = "ticket.main.list_tickets";
     option (google.api.http) = {
       get: "/api/v1/ticket/order"
     };
@@ -123,6 +137,7 @@ service TicketService {
   }
   // ListTicketComments 查询工单评论（时间升序，最多 500 条）。
   rpc ListTicketComments(ListTicketCommentsRequest) returns (ListTicketCommentsResponse) {
+    option (system.v1.perm) = "ticket.main.list_ticket_comments";
     option (google.api.http) = {
       get: "/api/v1/ticket/order/{id}/comment"
     };
@@ -130,6 +145,7 @@ service TicketService {
   }
   // AddTicketComment 发表评论（可查看工单的人都可以评论）。
   rpc AddTicketComment(AddTicketCommentRequest) returns (AddTicketCommentResponse) {
+    option (system.v1.perm) = "ticket.main.add_ticket_comment";
     option (google.api.http) = {
       post: "/api/v1/ticket/order/{id}/comment"
       body: "*"
@@ -139,6 +155,7 @@ service TicketService {
   // UpdateTicketForm 当前处理人补充 / 修改表单：只能改流程当前环节允许编辑的字段，改动同步到流程变量
   //（后续的分支条件、处理人规则按新值计算）。
   rpc UpdateTicketForm(UpdateTicketFormRequest) returns (UpdateTicketFormResponse) {
+    option (system.v1.perm) = "ticket.main.update_ticket_form";
     option (google.api.http) = {
       put: "/api/v1/ticket/order/{id}/form"
       body: "*"
@@ -148,6 +165,7 @@ service TicketService {
   // ListFieldOptions 平台数据字段（type = ref）的候选项：提单时按模板的字段定义，处理人改表单时按工单上的表单
   // 快照。候选项只带标识、名称与一行说明；能选什么由字段的可选范围决定。
   rpc ListFieldOptions(ListFieldOptionsRequest) returns (ListFieldOptionsResponse) {
+    option (system.v1.perm) = "ticket.main.list_field_options";
     option (google.api.http) = {
       get: "/api/v1/ticket/field-option"
     };
@@ -155,6 +173,7 @@ service TicketService {
   }
   // RateTicket 提单人对已完成的工单做满意度评价（每张工单一次）。
   rpc RateTicket(RateTicketRequest) returns (RateTicketResponse) {
+    option (system.v1.perm) = "ticket.main.rate_ticket";
     option (google.api.http) = {
       post: "/api/v1/ticket/order/{id}/rating"
       body: "*"
@@ -163,6 +182,7 @@ service TicketService {
   }
   // GetTicketStats 工单统计：数量与状态分布、每日趋势、各服务的工单量、平均处理时长、SLA 达成率、满意度。
   rpc GetTicketStats(GetTicketStatsRequest) returns (GetTicketStatsResponse) {
+    option (system.v1.perm) = "ticket.main.get_ticket_stats";
     option (google.api.http) = {
       get: "/api/v1/ticket/stats"
     };

@@ -9,7 +9,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 改进项的两个窄更新只改目标列：SetTicketTx 只写工单号，MarkDoneTx 只写状态并围栏「仍是待完成」。

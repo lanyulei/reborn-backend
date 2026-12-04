@@ -5742,47 +5742,47 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\n" +
 	"QueryCount\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x14\n" +
-	"\x05count\x18\x02 \x01(\x03R\x05count2\x9b\b\n" +
-	"\x15KnowledgeSpaceService\x12\x86\x01\n" +
+	"\x05count\x18\x02 \x01(\x03R\x05count2\xf9\t\n" +
+	"\x15KnowledgeSpaceService\x12\xa5\x01\n" +
 	"\n" +
-	"ListSpaces\x12\x1f.knowledge.v1.ListSpacesRequest\x1a .knowledge.v1.ListSpacesResponse\"5\xc2\xf3\x18\x12查询知识空间\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/knowledge/space\x12\x8b\x01\n" +
-	"\bGetSpace\x12\x1d.knowledge.v1.GetSpaceRequest\x1a\x1e.knowledge.v1.GetSpaceResponse\"@\xc2\xf3\x18\x18查询知识空间详情\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/knowledge/space/{id}\x12\x8c\x01\n" +
-	"\vCreateSpace\x12 .knowledge.v1.CreateSpaceRequest\x1a!.knowledge.v1.CreateSpaceResponse\"8\xc2\xf3\x18\x12新建知识空间\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/knowledge/space\x12\x91\x01\n" +
-	"\vUpdateSpace\x12 .knowledge.v1.UpdateSpaceRequest\x1a!.knowledge.v1.UpdateSpaceResponse\"=\xc2\xf3\x18\x12编辑知识空间\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/knowledge/space/{id}\x12\x8e\x01\n" +
-	"\vDeleteSpace\x12 .knowledge.v1.DeleteSpaceRequest\x1a!.knowledge.v1.DeleteSpaceResponse\":\xc2\xf3\x18\x12删除知识空间\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/knowledge/space/{id}\x12\x98\x01\n" +
-	"\vGetSpaceAcl\x12 .knowledge.v1.GetSpaceAclRequest\x1a!.knowledge.v1.GetSpaceAclResponse\"D\xc2\xf3\x18\x18查询知识空间权限\x82\xd3\xe4\x93\x02\"\x12 /api/v1/knowledge/space/{id}/acl\x12\x9b\x01\n" +
-	"\vSetSpaceAcl\x12 .knowledge.v1.SetSpaceAclRequest\x1a!.knowledge.v1.SetSpaceAclResponse\"G\xc2\xf3\x18\x18设置知识空间权限\x82\xd3\xe4\x93\x02%:\x01*\x1a /api/v1/knowledge/space/{id}/acl2\xb6\x18\n" +
-	"\x10KnowledgeService\x12{\n" +
-	"\x06Search\x12\x1b.knowledge.v1.SearchRequest\x1a\x1c.knowledge.v1.SearchResponse\"6\xc2\xf3\x18\x0f检索知识库\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/knowledge/search\x12\x92\x01\n" +
-	"\rListDocuments\x12\".knowledge.v1.ListDocumentsRequest\x1a#.knowledge.v1.ListDocumentsResponse\"8\xc2\xf3\x18\x12查询知识文档\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/knowledge/document\x12\x97\x01\n" +
-	"\vGetDocument\x12 .knowledge.v1.GetDocumentRequest\x1a!.knowledge.v1.GetDocumentResponse\"C\xc2\xf3\x18\x18查询知识文档详情\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/knowledge/document/{id}\x12\x98\x01\n" +
-	"\x0eCreateDocument\x12#.knowledge.v1.CreateDocumentRequest\x1a$.knowledge.v1.CreateDocumentResponse\";\xc2\xf3\x18\x12新建知识文档\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/knowledge/document\x12\x9d\x01\n" +
-	"\x0eUpdateDocument\x12#.knowledge.v1.UpdateDocumentRequest\x1a$.knowledge.v1.UpdateDocumentResponse\"@\xc2\xf3\x18\x12编辑知识文档\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/knowledge/document/{id}\x12\xa8\x01\n" +
-	"\x0fPublishDocument\x12$.knowledge.v1.PublishDocumentRequest\x1a%.knowledge.v1.PublishDocumentResponse\"H\xc2\xf3\x18\x12发布知识文档\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/knowledge/document/{id}:publish\x12\xa4\x01\n" +
-	"\x0eReviewDocument\x12#.knowledge.v1.ReviewDocumentRequest\x1a$.knowledge.v1.ReviewDocumentResponse\"G\xc2\xf3\x18\x12审核知识文档\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/knowledge/document/{id}:review\x12\xc7\x01\n" +
-	"\x15ConfirmDocumentReview\x12*.knowledge.v1.ConfirmDocumentReviewRequest\x1a+.knowledge.v1.ConfirmDocumentReviewResponse\"U\xc2\xf3\x18\x18确认知识文档有效\x82\xd3\xe4\x93\x023:\x01*\"./api/v1/knowledge/document/{id}:confirm-review\x12\xa8\x01\n" +
-	"\x0fArchiveDocument\x12$.knowledge.v1.ArchiveDocumentRequest\x1a%.knowledge.v1.ArchiveDocumentResponse\"H\xc2\xf3\x18\x12归档知识文档\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/knowledge/document/{id}:archive\x12\xa8\x01\n" +
-	"\x0fRestoreDocument\x12$.knowledge.v1.RestoreDocumentRequest\x1a%.knowledge.v1.RestoreDocumentResponse\"H\xc2\xf3\x18\x12恢复知识文档\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/knowledge/document/{id}:restore\x12\x9a\x01\n" +
-	"\x0eDeleteDocument\x12#.knowledge.v1.DeleteDocumentRequest\x1a$.knowledge.v1.DeleteDocumentResponse\"=\xc2\xf3\x18\x12删除知识文档\x82\xd3\xe4\x93\x02!*\x1f/api/v1/knowledge/document/{id}\x12\xa2\x01\n" +
-	"\fListVersions\x12!.knowledge.v1.ListVersionsRequest\x1a\".knowledge.v1.ListVersionsResponse\"K\xc2\xf3\x18\x18查询知识文档版本\x82\xd3\xe4\x93\x02)\x12'/api/v1/knowledge/document/{id}/version\x12\xac\x01\n" +
+	"ListSpaces\x12\x1f.knowledge.v1.ListSpacesRequest\x1a .knowledge.v1.ListSpacesResponse\"T\xc2\xf3\x18\x12查询知识空间\xca\xf3\x18\x1bknowledge.space.list_spaces\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/knowledge/space\x12\xa8\x01\n" +
+	"\bGetSpace\x12\x1d.knowledge.v1.GetSpaceRequest\x1a\x1e.knowledge.v1.GetSpaceResponse\"]\xc2\xf3\x18\x18查询知识空间详情\xca\xf3\x18\x19knowledge.space.get_space\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/knowledge/space/{id}\x12\xac\x01\n" +
+	"\vCreateSpace\x12 .knowledge.v1.CreateSpaceRequest\x1a!.knowledge.v1.CreateSpaceResponse\"X\xc2\xf3\x18\x12新建知识空间\xca\xf3\x18\x1cknowledge.space.create_space\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/knowledge/space\x12\xb1\x01\n" +
+	"\vUpdateSpace\x12 .knowledge.v1.UpdateSpaceRequest\x1a!.knowledge.v1.UpdateSpaceResponse\"]\xc2\xf3\x18\x12编辑知识空间\xca\xf3\x18\x1cknowledge.space.update_space\x82\xd3\xe4\x93\x02!:\x01*\x1a\x1c/api/v1/knowledge/space/{id}\x12\xae\x01\n" +
+	"\vDeleteSpace\x12 .knowledge.v1.DeleteSpaceRequest\x1a!.knowledge.v1.DeleteSpaceResponse\"Z\xc2\xf3\x18\x12删除知识空间\xca\xf3\x18\x1cknowledge.space.delete_space\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/knowledge/space/{id}\x12\xb9\x01\n" +
+	"\vGetSpaceAcl\x12 .knowledge.v1.GetSpaceAclRequest\x1a!.knowledge.v1.GetSpaceAclResponse\"e\xc2\xf3\x18\x18查询知识空间权限\xca\xf3\x18\x1dknowledge.space.get_space_acl\x82\xd3\xe4\x93\x02\"\x12 /api/v1/knowledge/space/{id}/acl\x12\xbc\x01\n" +
+	"\vSetSpaceAcl\x12 .knowledge.v1.SetSpaceAclRequest\x1a!.knowledge.v1.SetSpaceAclResponse\"h\xc2\xf3\x18\x18设置知识空间权限\xca\xf3\x18\x1dknowledge.space.set_space_acl\x82\xd3\xe4\x93\x02%:\x01*\x1a /api/v1/knowledge/space/{id}/acl2\xb5\x1d\n" +
+	"\x10KnowledgeService\x12\x9c\x01\n" +
+	"\x06Search\x12\x1b.knowledge.v1.SearchRequest\x1a\x1c.knowledge.v1.SearchResponse\"W\xc2\xf3\x18\x0f检索知识库\xca\xf3\x18\x15knowledge.main.search\xe8\xf3\x18\x01\xf0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/knowledge/search\x12\xb3\x01\n" +
+	"\rListDocuments\x12\".knowledge.v1.ListDocumentsRequest\x1a#.knowledge.v1.ListDocumentsResponse\"Y\xc2\xf3\x18\x12查询知识文档\xca\xf3\x18\x1dknowledge.main.list_documents\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/knowledge/document\x12\xb6\x01\n" +
+	"\vGetDocument\x12 .knowledge.v1.GetDocumentRequest\x1a!.knowledge.v1.GetDocumentResponse\"b\xc2\xf3\x18\x18查询知识文档详情\xca\xf3\x18\x1bknowledge.main.get_document\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/knowledge/document/{id}\x12\xba\x01\n" +
+	"\x0eCreateDocument\x12#.knowledge.v1.CreateDocumentRequest\x1a$.knowledge.v1.CreateDocumentResponse\"]\xc2\xf3\x18\x12新建知识文档\xca\xf3\x18\x1eknowledge.main.create_document\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/knowledge/document\x12\xbf\x01\n" +
+	"\x0eUpdateDocument\x12#.knowledge.v1.UpdateDocumentRequest\x1a$.knowledge.v1.UpdateDocumentResponse\"b\xc2\xf3\x18\x12编辑知识文档\xca\xf3\x18\x1eknowledge.main.update_document\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/knowledge/document/{id}\x12\xcb\x01\n" +
+	"\x0fPublishDocument\x12$.knowledge.v1.PublishDocumentRequest\x1a%.knowledge.v1.PublishDocumentResponse\"k\xc2\xf3\x18\x12发布知识文档\xca\xf3\x18\x1fknowledge.main.publish_document\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/knowledge/document/{id}:publish\x12\xc6\x01\n" +
+	"\x0eReviewDocument\x12#.knowledge.v1.ReviewDocumentRequest\x1a$.knowledge.v1.ReviewDocumentResponse\"i\xc2\xf3\x18\x12审核知识文档\xca\xf3\x18\x1eknowledge.main.review_document\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/knowledge/document/{id}:review\x12\xf1\x01\n" +
+	"\x15ConfirmDocumentReview\x12*.knowledge.v1.ConfirmDocumentReviewRequest\x1a+.knowledge.v1.ConfirmDocumentReviewResponse\"\x7f\xc2\xf3\x18\x18确认知识文档有效\xca\xf3\x18&knowledge.main.confirm_document_review\x82\xd3\xe4\x93\x023:\x01*\"./api/v1/knowledge/document/{id}:confirm-review\x12\xcb\x01\n" +
+	"\x0fArchiveDocument\x12$.knowledge.v1.ArchiveDocumentRequest\x1a%.knowledge.v1.ArchiveDocumentResponse\"k\xc2\xf3\x18\x12归档知识文档\xca\xf3\x18\x1fknowledge.main.archive_document\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/knowledge/document/{id}:archive\x12\xcb\x01\n" +
+	"\x0fRestoreDocument\x12$.knowledge.v1.RestoreDocumentRequest\x1a%.knowledge.v1.RestoreDocumentResponse\"k\xc2\xf3\x18\x12恢复知识文档\xca\xf3\x18\x1fknowledge.main.restore_document\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/knowledge/document/{id}:restore\x12\xbc\x01\n" +
+	"\x0eDeleteDocument\x12#.knowledge.v1.DeleteDocumentRequest\x1a$.knowledge.v1.DeleteDocumentResponse\"_\xc2\xf3\x18\x12删除知识文档\xca\xf3\x18\x1eknowledge.main.delete_document\x82\xd3\xe4\x93\x02!*\x1f/api/v1/knowledge/document/{id}\x12\xc2\x01\n" +
+	"\fListVersions\x12!.knowledge.v1.ListVersionsRequest\x1a\".knowledge.v1.ListVersionsResponse\"k\xc2\xf3\x18\x18查询知识文档版本\xca\xf3\x18\x1cknowledge.main.list_versions\x82\xd3\xe4\x93\x02)\x12'/api/v1/knowledge/document/{id}/version\x12\xca\x01\n" +
 	"\n" +
-	"GetVersion\x12\x1f.knowledge.v1.GetVersionRequest\x1a .knowledge.v1.GetVersionResponse\"[\xc2\xf3\x18\x1e查询知识文档版本内容\x82\xd3\xe4\x93\x023\x121/api/v1/knowledge/document/{id}/version/{version}\x12\xb2\x01\n" +
-	"\x10RollbackDocument\x12%.knowledge.v1.RollbackDocumentRequest\x1a&.knowledge.v1.RollbackDocumentResponse\"O\xc2\xf3\x18\x18回滚知识文档版本\x82\xd3\xe4\x93\x02-:\x01*\"(/api/v1/knowledge/document/{id}:rollback\x12\x93\x01\n" +
-	"\aAddLink\x12\x1c.knowledge.v1.AddLinkRequest\x1a\x1d.knowledge.v1.AddLinkResponse\"K\xc2\xf3\x18\x18添加知识文档关联\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/knowledge/document/{id}/link\x12\xa3\x01\n" +
+	"GetVersion\x12\x1f.knowledge.v1.GetVersionRequest\x1a .knowledge.v1.GetVersionResponse\"y\xc2\xf3\x18\x1e查询知识文档版本内容\xca\xf3\x18\x1aknowledge.main.get_version\x82\xd3\xe4\x93\x023\x121/api/v1/knowledge/document/{id}/version/{version}\x12\xd6\x01\n" +
+	"\x10RollbackDocument\x12%.knowledge.v1.RollbackDocumentRequest\x1a&.knowledge.v1.RollbackDocumentResponse\"s\xc2\xf3\x18\x18回滚知识文档版本\xca\xf3\x18 knowledge.main.rollback_document\x82\xd3\xe4\x93\x02-:\x01*\"(/api/v1/knowledge/document/{id}:rollback\x12\xae\x01\n" +
+	"\aAddLink\x12\x1c.knowledge.v1.AddLinkRequest\x1a\x1d.knowledge.v1.AddLinkResponse\"f\xc2\xf3\x18\x18添加知识文档关联\xca\xf3\x18\x17knowledge.main.add_link\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/knowledge/document/{id}/link\x12\xc1\x01\n" +
 	"\n" +
-	"RemoveLink\x12\x1f.knowledge.v1.RemoveLinkRequest\x1a .knowledge.v1.RemoveLinkResponse\"R\xc2\xf3\x18\x18移除知识文档关联\x82\xd3\xe4\x93\x020*./api/v1/knowledge/document/{id}/link/{link_id}\x12\x91\x01\n" +
-	"\vListRelated\x12 .knowledge.v1.ListRelatedRequest\x1a!.knowledge.v1.ListRelatedResponse\"=\xc2\xf3\x18\x18查询对象相关知识\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/knowledge/related\x12\x8f\x01\n" +
-	"\vGetOverview\x12 .knowledge.v1.GetOverviewRequest\x1a!.knowledge.v1.GetOverviewResponse\";\xc2\xf3\x18\x15查询知识库概览\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/knowledge/overview\x12\xc0\x01\n" +
-	"\x14SubmitSearchFeedback\x12).knowledge.v1.SubmitSearchFeedbackRequest\x1a*.knowledge.v1.SubmitSearchFeedbackResponse\"Q\xc2\xf3\x18\x18反馈知识检索结果\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/knowledge/search-log/{id}:feedback2\x80\x04\n" +
-	"\x16KnowledgeIngestService\x12\x9f\x01\n" +
-	"\x0fCreateIngestJob\x12$.knowledge.v1.CreateIngestJobRequest\x1a%.knowledge.v1.CreateIngestJobResponse\"?\xc2\xf3\x18\x18创建知识导入任务\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/knowledge/ingest\x12\x99\x01\n" +
-	"\x0eListIngestJobs\x12#.knowledge.v1.ListIngestJobsRequest\x1a$.knowledge.v1.ListIngestJobsResponse\"<\xc2\xf3\x18\x18查询知识导入任务\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/knowledge/ingest\x12\xa7\x01\n" +
-	"\x0eRetryIngestJob\x12#.knowledge.v1.RetryIngestJobRequest\x1a$.knowledge.v1.RetryIngestJobResponse\"J\xc2\xf3\x18\x18重试知识导入任务\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/knowledge/ingest/{id}:retry2\x8a\x05\n" +
-	"\x15KnowledgeAdminService\x12\x9e\x01\n" +
-	"\x0eGetIndexStatus\x12#.knowledge.v1.GetIndexStatusRequest\x1a$.knowledge.v1.GetIndexStatusResponse\"A\xc2\xf3\x18\x18查询知识索引状态\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/knowledge/admin/index\x12\x9d\x01\n" +
-	"\fRebuildIndex\x12!.knowledge.v1.RebuildIndexRequest\x1a\".knowledge.v1.RebuildIndexResponse\"F\xc2\xf3\x18\x12重建知识索引\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/knowledge/admin/index:rebuild\x12\xa3\x01\n" +
-	"\x0eListSearchLogs\x12#.knowledge.v1.ListSearchLogsRequest\x1a$.knowledge.v1.ListSearchLogsResponse\"F\xc2\xf3\x18\x18查询知识检索日志\x82\xd3\xe4\x93\x02$\x12\"/api/v1/knowledge/admin/search-log\x12\x89\x01\n" +
-	"\bGetStats\x12\x1d.knowledge.v1.GetStatsRequest\x1a\x1e.knowledge.v1.GetStatsResponse\">\xc2\xf3\x18\x15查询知识库统计\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/knowledge/admin/statsB=Z;github.com/lanyulei/reborn/backend/core/api/knowledge/v1;v1b\x06proto3"
+	"RemoveLink\x12\x1f.knowledge.v1.RemoveLinkRequest\x1a .knowledge.v1.RemoveLinkResponse\"p\xc2\xf3\x18\x18移除知识文档关联\xca\xf3\x18\x1aknowledge.main.remove_link\x82\xd3\xe4\x93\x020*./api/v1/knowledge/document/{id}/link/{link_id}\x12\xb0\x01\n" +
+	"\vListRelated\x12 .knowledge.v1.ListRelatedRequest\x1a!.knowledge.v1.ListRelatedResponse\"\\\xc2\xf3\x18\x18查询对象相关知识\xca\xf3\x18\x1bknowledge.main.list_related\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/knowledge/related\x12\xae\x01\n" +
+	"\vGetOverview\x12 .knowledge.v1.GetOverviewRequest\x1a!.knowledge.v1.GetOverviewResponse\"Z\xc2\xf3\x18\x15查询知识库概览\xca\xf3\x18\x1bknowledge.main.get_overview\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/knowledge/overview\x12\xe9\x01\n" +
+	"\x14SubmitSearchFeedback\x12).knowledge.v1.SubmitSearchFeedbackRequest\x1a*.knowledge.v1.SubmitSearchFeedbackResponse\"z\xc2\xf3\x18\x18反馈知识检索结果\xca\xf3\x18%knowledge.main.submit_search_feedback\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/knowledge/search-log/{id}:feedback2\xf4\x04\n" +
+	"\x16KnowledgeIngestService\x12\xc9\x01\n" +
+	"\x0fCreateIngestJob\x12$.knowledge.v1.CreateIngestJobRequest\x1a%.knowledge.v1.CreateIngestJobResponse\"i\xc2\xf3\x18\x18创建知识导入任务\xca\xf3\x18\"knowledge.ingest.create_ingest_job\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/knowledge/ingest\x12\xbe\x01\n" +
+	"\x0eListIngestJobs\x12#.knowledge.v1.ListIngestJobsRequest\x1a$.knowledge.v1.ListIngestJobsResponse\"a\xc2\xf3\x18\x18查询知识导入任务\xca\xf3\x18!knowledge.ingest.list_ingest_jobs\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/knowledge/ingest\x12\xcc\x01\n" +
+	"\x0eRetryIngestJob\x12#.knowledge.v1.RetryIngestJobRequest\x1a$.knowledge.v1.RetryIngestJobResponse\"o\xc2\xf3\x18\x18重试知识导入任务\xca\xf3\x18!knowledge.ingest.retry_ingest_job\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/knowledge/ingest/{id}:retry2\x94\x06\n" +
+	"\x15KnowledgeAdminService\x12\xc2\x01\n" +
+	"\x0eGetIndexStatus\x12#.knowledge.v1.GetIndexStatusRequest\x1a$.knowledge.v1.GetIndexStatusResponse\"e\xc2\xf3\x18\x18查询知识索引状态\xca\xf3\x18 knowledge.admin.get_index_status\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/knowledge/admin/index\x12\xc2\x01\n" +
+	"\fRebuildIndex\x12!.knowledge.v1.RebuildIndexRequest\x1a\".knowledge.v1.RebuildIndexResponse\"k\xc2\xf3\x18\x12重建知识索引\xca\xf3\x18\x1dknowledge.admin.rebuild_index\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/knowledge/admin/index:rebuild\x12\xc7\x01\n" +
+	"\x0eListSearchLogs\x12#.knowledge.v1.ListSearchLogsRequest\x1a$.knowledge.v1.ListSearchLogsResponse\"j\xc2\xf3\x18\x18查询知识检索日志\xca\xf3\x18 knowledge.admin.list_search_logs\x82\xd3\xe4\x93\x02$\x12\"/api/v1/knowledge/admin/search-log\x12\xa6\x01\n" +
+	"\bGetStats\x12\x1d.knowledge.v1.GetStatsRequest\x1a\x1e.knowledge.v1.GetStatsResponse\"[\xc2\xf3\x18\x15查询知识库统计\xca\xf3\x18\x19knowledge.admin.get_stats\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/knowledge/admin/statsB=Z;github.com/lanyulei/reborn/backend/core/api/knowledge/v1;v1b\x06proto3"
 
 var (
 	file_knowledge_v1_knowledge_proto_rawDescOnce sync.Once

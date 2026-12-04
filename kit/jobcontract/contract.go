@@ -9,14 +9,14 @@ package jobcontract
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 )
 
 // 凭据类型（job_credential.type）。
@@ -576,24 +576,18 @@ func NewRunnerToken(runnerID string) (token string, hash []byte, err error) {
 	return runnerID + "." + secret, HashRunnerSecret(secret), nil
 }
 
-// ParseRunnerToken 拆出令牌里的节点 ID 与密钥；格式不对返回 ok = false。
+// ParseRunnerToken 拆出令牌里的节点 ID 与密钥；格式不对返回 ok = false。节点 ID 须为规范形式的
+// UUID（小写 8-4-4-4-12；见 kit/secretbox.ParseToken）。
 func ParseRunnerToken(token string) (runnerID, secret string, ok bool) {
-	runnerID, secret, ok = strings.Cut(token, ".")
-	if !ok || len(runnerID) != 36 || len(secret) < 32 || len(secret) > 128 {
-		return "", "", false
-	}
-	return runnerID, secret, true
+	return secretbox.ParseToken(token, "")
 }
 
-// HashRunnerSecret 令牌密钥的摘要（job_runner.token_hash）。
-func HashRunnerSecret(secret string) []byte {
-	sum := sha256.Sum256([]byte(secret))
-	return sum[:]
-}
+// HashRunnerSecret 令牌密钥的摘要（job_runner.token_hash）= kit/secretbox.HashToken。
+func HashRunnerSecret(secret string) []byte { return secretbox.HashToken(secret) }
 
 // RunnerSecretMatches 常数时间比较密钥与落库摘要。
 func RunnerSecretMatches(secret string, hash []byte) bool {
-	return subtle.ConstantTimeCompare(HashRunnerSecret(secret), hash) == 1
+	return secretbox.TokenMatches(hash, secret)
 }
 
 // ---------------------------------------------------------------------------

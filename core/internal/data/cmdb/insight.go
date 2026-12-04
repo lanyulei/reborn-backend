@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -68,10 +67,7 @@ func (r *groupRepo) Get(ctx context.Context, code string) (*biz.ModelGroup, erro
 	row := r.data.Pool.QueryRow(ctx, "SELECT "+groupSelectColumns+" FROM cmdb_model_group g WHERE g.code = $1", code)
 	g, err := scanGroup(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrGroupNotFound
-		}
-		return nil, fmt.Errorf("get cmdb model group: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrGroupNotFound, "get cmdb model group")
 	}
 	return g, nil
 }
@@ -82,7 +78,7 @@ func (r *groupRepo) Create(ctx context.Context, g *biz.ModelGroup) error {
 		`INSERT INTO cmdb_model_group (code, name, sort, builtin, create_time, update_time) VALUES ($1, $2, $3, $4, $5, $6)`,
 		g.Code, g.Name, g.Sort, g.Builtin, g.CreateTime, g.UpdateTime)
 	if err != nil {
-		if isUniqueViolation(err, "cmdb_model_group_pkey") {
+		if dbx.IsUniqueViolation(err, "cmdb_model_group_pkey") {
 			return biz.ErrGroupCodeExists
 		}
 		return fmt.Errorf("insert cmdb model group: %w", err)

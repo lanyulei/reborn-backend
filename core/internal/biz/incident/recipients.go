@@ -40,7 +40,7 @@ func (uc *IncidentUsecase) resolveRoles(ctx context.Context, spec responseSpec, 
 		if scheduleID == "" {
 			return "", nil
 		}
-		users, err := uc.d.Duty.OnDuty(ctx, scheduleID, now)
+		users, err := uc.x.Duty.OnDuty(ctx, scheduleID, now)
 		if err != nil {
 			return "", fmt.Errorf("resolve on-duty of schedule %s: %w", scheduleID, err)
 		}
@@ -76,14 +76,14 @@ func (uc *IncidentUsecase) resolveRoles(ctx context.Context, spec responseSpec, 
 	}
 	var responders []string
 	if spec.responderBackup && out.commanderSchedule != "" {
-		_, backup, err := uc.d.Duty.OnDutyByRole(ctx, out.commanderSchedule)
+		_, backup, err := uc.x.Duty.OnDutyByRole(ctx, out.commanderSchedule)
 		if err != nil {
 			return nil, err
 		}
 		responders = append(responders, backup...)
 	}
 	if spec.responderGroupID != "" {
-		admins, err := uc.d.Groups.AdminIDs(ctx, spec.responderGroupID)
+		admins, err := uc.x.Groups.AdminIDs(ctx, spec.responderGroupID)
 		if err != nil {
 			return nil, err
 		}
@@ -109,7 +109,7 @@ func (uc *IncidentUsecase) escalationTargets(ctx context.Context, inc *Incident,
 	switch level {
 	case 1:
 		if scheduleID != "" {
-			_, backup, err := uc.d.Duty.OnDutyByRole(ctx, scheduleID)
+			_, backup, err := uc.x.Duty.OnDutyByRole(ctx, scheduleID)
 			if err != nil {
 				return nil, err
 			}
@@ -117,7 +117,7 @@ func (uc *IncidentUsecase) escalationTargets(ctx context.Context, inc *Incident,
 		}
 	case 2:
 		if groupID != "" {
-			admins, err := uc.d.Groups.AdminIDs(ctx, groupID)
+			admins, err := uc.x.Groups.AdminIDs(ctx, groupID)
 			if err != nil {
 				return nil, err
 			}
@@ -130,7 +130,7 @@ func (uc *IncidentUsecase) escalationTargets(ctx context.Context, inc *Incident,
 				return nil, err
 			}
 			if dept != "" {
-				leaders, err := uc.d.Leaders.DeptLeaderIDs(ctx, dept, 2, inc.CommanderID)
+				leaders, err := uc.x.Leaders.DeptLeaderIDs(ctx, dept, 2, inc.CommanderID)
 				if err != nil {
 					return nil, err
 				}

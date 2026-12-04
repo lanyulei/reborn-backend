@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"github.com/lanyulei/reborn/backend/monitor/internal/biz"
 	"github.com/lanyulei/reborn/backend/monitor/internal/conf"
@@ -16,11 +17,11 @@ import (
 	"github.com/lanyulei/reborn/backend/monitor/internal/server"
 	"github.com/lanyulei/reborn/backend/monitor/internal/worker"
 
-	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/google/wire"
 )
 
-// wireApp init kratos application.
-func wireApp(*conf.Server, *conf.Data, *conf.Engine, *conf.Notify, server.AppVersion, *kitconf.Bus, *slog.Logger) (*kratos.App, func(), error) {
-	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, worker.ProviderSet, newApp))
+// wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
+func wireApp(*conf.Server, *conf.Data, *conf.Engine, *conf.Notify, server.AppVersion, *kitconf.Bus, *kitconf.Outbound, *slog.Logger) ([]transport.Server, func(), error) {
+	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, worker.ProviderSet, netguard.FromConf))
 }

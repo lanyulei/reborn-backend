@@ -7,7 +7,7 @@
 package main
 
 import (
-	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/lanyulei/reborn/backend/job/internal/biz"
 	"github.com/lanyulei/reborn/backend/job/internal/conf"
 	"github.com/lanyulei/reborn/backend/job/internal/data"
@@ -15,36 +15,33 @@ import (
 	"github.com/lanyulei/reborn/backend/job/internal/server"
 	"github.com/lanyulei/reborn/backend/job/internal/service"
 	"github.com/lanyulei/reborn/backend/job/internal/worker"
+	"github.com/lanyulei/reborn/backend/kit/httpx"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"log/slog"
 )
 
-import (
-	_ "go.uber.org/automaxprocs"
-)
-
 // Injectors from wire.go:
 
-// wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, confRunner *conf.Runner, notify *conf.Notify, agentVersion runner.AgentVersion, bus *kitconf.Bus, logger *slog.Logger) (*kratos.App, func(), error) {
-	roles, err := conf.NewRoles(confServer)
+// wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
+func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, confRunner *conf.Runner, notify *conf.Notify, agentVersion runner.AgentVersion, bus *kitconf.Bus, logger *slog.Logger) ([]transport.Server, func(), error) {
+	v, err := conf.NewRoles(confServer)
 	if err != nil {
 		return nil, nil, err
 	}
-	dataData, cleanup, err := data.NewData(roles, confData)
+	dataData, cleanup, err := data.NewData(v, confData)
 	if err != nil {
 		return nil, nil, err
 	}
 	httpServer := server.NewHTTPServer(confServer, logger, dataData)
 	runnerRepo := data.NewRunnerRepo(dataData)
-	natsbusBus, cleanup2, err := data.NewBus(roles, bus, logger)
+	natsbusBus, cleanup2, err := data.NewBus(v, bus, logger)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
 	publishing := data.NewPublishing(natsbusBus)
 	executionRepo := data.NewExecutionRepo(dataData, publishing)
-	secretBox, err := data.NewSecretBox(notify)
+	secretBox, err := data.NewSecretBox(notify, logger)
 	if err != nil {
 		cleanup2()
 		cleanup()
@@ -58,7 +55,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	}
 	runnerUsecase := biz.NewRunnerUsecase(runnerRepo, executionRepo, executionRepo, executionRepo, executionRepo, secretBox, metrics, logger)
 	runnerService := service.NewRunnerService(runnerUsecase, logger)
-	runnerAPIServer, err := server.NewRunnerAPIServer(roles, confServer, runnerService, logger)
+	window := httpx.NewAuthFailureWindow()
+	runnerAPIServer, err := server.NewRunnerAPIServer(v, confServer, runnerService, logger, window)
 	if err != nil {
 		cleanup3()
 		cleanup2()
@@ -80,16 +78,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		cleanup()
 		return nil, nil, err
 	}
-	runnerRunner, err := server.NewRunner(roles, confRunner, agentVersion, logger)
+	runnerRunner, err := server.NewRunner(v, confRunner, agentVersion, logger)
 	if err != nil {
 		cleanup3()
 		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
-	v := server.NewServers(roles, logger, httpServer, runnerAPIServer, set, runnerRunner)
-	app := newApp(logger, v)
-	return app, func() {
+	v2 := server.NewServers(v, logger, httpServer, runnerAPIServer, set, runnerRunner)
+	return v2, func() {
 		cleanup3()
 		cleanup2()
 		cleanup()

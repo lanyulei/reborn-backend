@@ -53,7 +53,7 @@ func TestDigestReadsShiftsOnTxConnection(t *testing.T) {
 		},
 	}
 	writer := &captureWriter{}
-	uc := NewWorkerUsecase(digestStore{tx}, nil, nil, nil, NewNotifier(writer))
+	uc := NewWorkerUsecase(digestStore{tx}, nil, nil, nil, NewNotifier(writer), nil)
 	uc.now = func() time.Time { return now }
 
 	sent, err := uc.Digest(context.Background())
@@ -81,7 +81,7 @@ func TestDigestReadsShiftsOnTxConnection(t *testing.T) {
 func TestDigestSkipsShiftReadWhenNothingDue(t *testing.T) {
 	t.Parallel()
 	tx := &digestTx{}
-	uc := NewWorkerUsecase(digestStore{tx}, nil, nil, nil, NewNotifier(&captureWriter{}))
+	uc := NewWorkerUsecase(digestStore{tx}, nil, nil, nil, NewNotifier(&captureWriter{}), nil)
 	if sent, err := uc.Digest(context.Background()); err != nil || sent != 0 {
 		t.Fatalf("Digest() = %d, %v", sent, err)
 	}

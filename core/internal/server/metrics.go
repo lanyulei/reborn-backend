@@ -2,21 +2,18 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
-
+	"github.com/lanyulei/reborn/backend/kit/obs"
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/exporters/prometheus"
 	"go.opentelemetry.io/otel/metric"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
 // backlogTimeout 抓取时现查的指标（作业积压、表增长观测）单次查询的时限（抓取不应被数据库拖住）；
@@ -62,11 +59,11 @@ type BacklogStats interface {
 //   - core_queue_outcomes_total{queue,outcome}：kit/workq 队列每条的处置结果（done / retried / dropped / released / skipped），
 //     放弃率上涨比积压上涨更早说明处理出了问题；
 //   - core_bus_published_total{producer,topic,result} / core_bus_consumed_total{consumer,outcome}：事件总线的发布与消费。
+//
+// 底座是 kit/obs.Meter（core_loop_runs_total / core_loop_items_total / core_queue_outcomes_total 与 workq 进程级钩子），
+// 与各数据面同一份实现。
 type Metrics struct {
-	provider *sdkmetric.MeterProvider
-	loopRuns metric.Int64Counter
-	items    metric.Int64Counter
-	outcomes metric.Int64Counter
+	*obs.Meter
 	// 事件总线：relay 发布与消费端处置。
 	busPublished metric.Int64Counter
 	busConsumed  metric.Int64Counter
@@ -75,23 +72,12 @@ type Metrics struct {
 // NewMetrics 构造指标与导出器。积压指标与表增长观测指标在每次抓取时现查（前者一条走部分索引的聚合，
 // 后者一条只读系统目录的估算查询），查询失败则本次不上报该指标（不让抓取整体失败）。
 func NewMetrics(stats bizworkflow.JobStats, tables TableStats, backlogs BacklogStats) (*Metrics, func(), error) {
-	exporter, err := prometheus.New()
+	base, cleanup, err := obs.NewMeter("core")
 	if err != nil {
-		return nil, nil, fmt.Errorf("init prometheus exporter: %w", err)
-	}
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(exporter))
-	meter := provider.Meter("reborn/core")
-	m := &Metrics{provider: provider}
-	if m.loopRuns, err = meter.Int64Counter("core_loop_runs_total", metric.WithDescription("worker loop iterations by loop and result")); err != nil {
 		return nil, nil, err
 	}
-	if m.items, err = meter.Int64Counter("core_loop_items_total", metric.WithDescription("items processed by worker loop")); err != nil {
-		return nil, nil, err
-	}
-	if m.outcomes, err = meter.Int64Counter("core_queue_outcomes_total", metric.WithDescription("work queue item outcomes by queue (done / retried / dropped / released / skipped)")); err != nil {
-		return nil, nil, err
-	}
-	workq.SetRecorder(m)
+	meter := base.Meter()
+	m := &Metrics{Meter: base}
 	if m.busPublished, err = meter.Int64Counter("core_bus_published_total", metric.WithDescription("events relayed to the bus by producer, topic and result")); err != nil {
 		return nil, nil, err
 	}
@@ -135,9 +121,8 @@ func NewMetrics(stats bizworkflow.JobStats, tables TableStats, backlogs BacklogS
 		return nil, nil, err
 	}
 	return m, func() {
-		workq.SetRecorder(nil)
 		eventbus.SetRecorder(nil)
-		_ = provider.Shutdown(context.Background())
+		cleanup()
 	}, nil
 }
 
@@ -161,12 +146,12 @@ func (m *Metrics) Consumed(ctx context.Context, consumer string, outcome eventbu
 	m.busConsumed.Add(ctx, 1, metric.WithAttributes(attribute.String("consumer", consumer), attribute.String("outcome", string(outcome))))
 }
 
-// RecordOutcome implements workq.Recorder.
+// RecordOutcome implements workq.Recorder；nil 接收者安全。
 func (m *Metrics) RecordOutcome(ctx context.Context, queue string, outcome workq.Outcome) {
 	if m == nil {
 		return
 	}
-	m.outcomes.Add(ctx, 1, metric.WithAttributes(attribute.String("queue", queue), attribute.String("outcome", string(outcome))))
+	m.Meter.RecordOutcome(ctx, queue, outcome)
 }
 
 // tableRowsMetric 表增长观测指标名（标签 table = 表名）。
@@ -234,14 +219,7 @@ func (m *Metrics) Record(ctx context.Context, name string, items int, err error)
 	if m == nil {
 		return
 	}
-	result := "ok"
-	if err != nil {
-		result = "error"
-	}
-	m.loopRuns.Add(ctx, 1, metric.WithAttributes(attribute.String("loop", name), attribute.String("result", result)))
-	if items > 0 {
-		m.items.Add(ctx, int64(items), metric.WithAttributes(attribute.String("loop", name)))
-	}
+	m.Meter.Record(ctx, name, items, err)
 }
 
 // probes 注册探活与指标端点（任何角色都有；不经鉴权中间件，不带业务数据）。

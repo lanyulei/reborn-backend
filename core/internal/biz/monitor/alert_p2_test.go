@@ -24,10 +24,11 @@ const (
 
 // fakeDesk 工单域桩：按幂等键去重；visible 里的用户才能查看工单。
 type fakeDesk struct {
-	created []biz.TicketCreate
-	byReq   map[string]*biz.TicketInfo
-	visible map[string][]string
-	err     error
+	biz.Tickets // 模板目录未实现（嵌入的接口为 nil）。
+	created     []biz.TicketCreate
+	byReq       map[string]*biz.TicketInfo
+	visible     map[string][]string
+	err         error
 }
 
 func (d *fakeDesk) Create(_ context.Context, p biz.TicketCreate) (*biz.TicketInfo, error) {
@@ -61,10 +62,11 @@ func (d *fakeDesk) Comment(context.Context, string, string, string) error { retu
 
 // fakeCMDB CMDB 桩：viewers[ci] 里的用户才能在资源管理里查看该资源。
 type fakeCMDB struct {
-	cards   map[string]biz.CICard
-	viewers map[string][]string
-	impact  map[string][]biz.CIImpact
-	trunc   bool
+	biz.CMDB // 模型候选未实现（嵌入的接口为 nil）。
+	cards    map[string]biz.CICard
+	viewers  map[string][]string
+	impact   map[string][]biz.CIImpact
+	trunc    bool
 }
 
 func (c *fakeCMDB) Card(_ context.Context, userID, ciID string) (*biz.CICard, bool, error) {
@@ -86,12 +88,16 @@ func (c *fakeCMDB) Impact(_ context.Context, userID, ciID string, _, limit int) 
 	return nodes[:min(len(nodes), limit)], c.trunc, nil
 }
 
-type fakeCIIndex map[string]*biz.CIEntry
+// fakeCIIndex 资源索引桩：只实现读方法（嵌入的接口为 nil）。
+type fakeCIIndex struct {
+	biz.CIIndexRepo
+	m map[string]*biz.CIEntry
+}
 
 func (f fakeCIIndex) Briefs(_ context.Context, ids []string) (map[string]*biz.CIEntry, error) {
 	out := map[string]*biz.CIEntry{}
 	for _, id := range ids {
-		if e, ok := f[id]; ok {
+		if e, ok := f.m[id]; ok {
 			out[id] = e
 		}
 	}
@@ -100,12 +106,16 @@ func (f fakeCIIndex) Briefs(_ context.Context, ids []string) (map[string]*biz.CI
 func (f fakeCIIndex) ListValid(context.Context, int) ([]*biz.CIEntry, error) { return nil, nil }
 func (f fakeCIIndex) Summary(context.Context) (int32, *time.Time, error)     { return 0, nil, nil }
 
-type fakeInhibitNames map[string]string
+// fakeInhibitNames 抑制规则桩：只实现名称查询（嵌入的接口为 nil）。
+type fakeInhibitNames struct {
+	biz.InhibitRepo
+	names map[string]string
+}
 
 func (f fakeInhibitNames) InhibitNames(_ context.Context, ids []string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, id := range ids {
-		if n, ok := f[id]; ok {
+		if n, ok := f.names[id]; ok {
 			out[id] = n
 		}
 	}
@@ -135,15 +145,14 @@ func newP2Env(t *testing.T) *p2env {
 		viewers: map[string][]string{ciHost: {uAlice, uBob}, ciVM: {uAlice}},
 		impact:  map[string][]biz.CIImpact{ciHost: {{ID: ciVM, Name: "vm-1", ModelCode: "vm", ModelName: "虚拟机", Depth: 1}, {ID: ciDark, Name: "secret-db", ModelCode: "db", ModelName: "数据库", Depth: 2}}},
 	}
-	cis := fakeCIIndex{
+	cis := fakeCIIndex{m: map[string]*biz.CIEntry{
 		ciHost: {ID: ciHost, Name: "host-1", Valid: true}, ciVM: {ID: ciVM, Name: "vm-1", Valid: true}, ciDark: {ID: ciDark, Name: "secret-db", Valid: false},
-	}
-	inhibits := fakeInhibitNames{"inh-1": "主机失联抑制"}
-	decorator := biz.NewAlertDecorator(e.org, inhibits, cis, ops, ops)
+	}}
+	inhibits := fakeInhibitNames{names: map[string]string{"inh-1": "主机失联抑制"}}
+	decorator := biz.NewAlertDecorator(e.org, inhibits, cis, ops)
 	detail := biz.NewAlertDetailUsecase(biz.AlertDetailDeps{
 		Events:   ops,
-		Links:    ops,
-		Stats:    ops,
+		Ops:      ops,
 		Cis:      cis,
 		Cmdb:     cmdb,
 		Tickets:  desk,
@@ -151,17 +160,18 @@ func newP2Env(t *testing.T) *p2env {
 		Mutes:    e.store.Mutes(),
 		Inhibits: inhibits,
 	})
-	e.alerts.WithP2(decorator, detail)
+	// 第二、三期的协作者是 AlertDeps 的可选字段：重新装配告警查询用例。
+	e.alerts = biz.NewAlertUsecase(biz.AlertDeps{
+		Scopes: e.scopes, Alerts: e.store.Alerts(), Logs: e.store.Logs(), Rules: e.store.Rules(), Mutes: e.store.Mutes(), Dir: e.org, Perms: e.org,
+		Decorator: decorator, Detail: detail,
+	})
 	p := &p2env{env: e, ops: ops, desk: desk, cmdb: cmdb, ids: seedAlerts(e)}
 	p.actions = biz.NewAlertActionUsecase(biz.AlertActionDeps{
 		Alerts:  e.alerts,
 		Detail:  detail,
 		Txm:     testfake.NewTxManager(),
-		Refs:    ops,
-		Acks:    ops,
-		Cmds:    ops,
+		Ops:     ops,
 		Events:  ops,
-		Links:   ops,
 		Tickets: desk,
 		Cmdb:    cmdb,
 	})
@@ -499,8 +509,7 @@ func TestAlertAction_TicketLinkRace(t *testing.T) {
 	racing := &racingDesk{fakeDesk: p.desk, onCreate: func() { p.store.SetAlert(host, func(a *biz.Alert) { a.TicketID = "tk-other" }) }}
 	detail := biz.NewAlertDetailUsecase(biz.AlertDetailDeps{
 		Events:   p.ops,
-		Links:    p.ops,
-		Stats:    p.ops,
+		Ops:      p.ops,
 		Cis:      fakeCIIndex{},
 		Cmdb:     p.cmdb,
 		Tickets:  racing,
@@ -512,11 +521,8 @@ func TestAlertAction_TicketLinkRace(t *testing.T) {
 		Alerts:  p.alerts,
 		Detail:  detail,
 		Txm:     testfake.NewTxManager(),
-		Refs:    p.ops,
-		Acks:    p.ops,
-		Cmds:    p.ops,
+		Ops:     p.ops,
 		Events:  p.ops,
-		Links:   p.ops,
 		Tickets: racing,
 		Cmdb:    p.cmdb,
 	})

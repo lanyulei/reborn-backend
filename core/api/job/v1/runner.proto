@@ -14,11 +14,14 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/job/v1;v1";
 service JobRunnerService {
   // ListJobRunners 分页查询执行节点。
   rpc ListJobRunners(ListJobRunnersRequest) returns (ListJobRunnersResponse) {
+    option (system.v1.perm) = "job.runner.list_job_runners";
     option (google.api.http) = {get: "/api/v1/job/runner"};
     option (system.v1.title) = "查询执行节点";
   }
   // CreateJobRunner 登记执行节点并返回接入令牌；名称重复返回 409 JOB_RUNNER_NAME_EXISTS。
   rpc CreateJobRunner(CreateJobRunnerRequest) returns (CreateJobRunnerResponse) {
+    option (system.v1.perm) = "job.runner.create_job_runner";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/job/runner"
       body: "*"
@@ -27,6 +30,7 @@ service JobRunnerService {
   }
   // UpdateJobRunner 编辑执行节点（整体替换）。version 不一致返回 409 JOB_VERSION_CONFLICT。
   rpc UpdateJobRunner(UpdateJobRunnerRequest) returns (UpdateJobRunnerResponse) {
+    option (system.v1.perm) = "job.runner.update_job_runner";
     option (google.api.http) = {
       put: "/api/v1/job/runner/{id}"
       body: "*"
@@ -35,6 +39,8 @@ service JobRunnerService {
   }
   // ResetJobRunnerToken 重置接入令牌：旧令牌立即失效，返回新令牌。
   rpc ResetJobRunnerToken(ResetJobRunnerTokenRequest) returns (ResetJobRunnerTokenResponse) {
+    option (system.v1.perm) = "job.runner.reset_job_runner_token";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/job/runner/{id}:reset-token"
       body: "*"
@@ -43,11 +49,13 @@ service JobRunnerService {
   }
   // DeleteJobRunner 删除执行节点：其令牌立即失效；正在该节点上执行的作业将在租约到期后标记为「结果未知」。
   rpc DeleteJobRunner(DeleteJobRunnerRequest) returns (DeleteJobRunnerResponse) {
+    option (system.v1.perm) = "job.runner.delete_job_runner";
     option (google.api.http) = {delete: "/api/v1/job/runner/{id}"};
     option (system.v1.title) = "删除执行节点";
   }
   // ListJobRunnerZones 已登记的区域名（去重）；供编辑作业模板与执行节点时选择。
   rpc ListJobRunnerZones(ListJobRunnerZonesRequest) returns (ListJobRunnerZonesResponse) {
+    option (system.v1.perm) = "job.runner.list_job_runner_zones";
     option (google.api.http) = {get: "/api/v1/job/runner-zone"};
     option (system.v1.title) = "查询执行节点区域";
   }

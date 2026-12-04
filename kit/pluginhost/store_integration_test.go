@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/lanyulei/reborn/backend/kit/plugin"
+	"github.com/lanyulei/reborn/backend/kit/plugin/host"
 )
 
 // newIntegrationPool 真实连接池；未配置 TEST_DATABASE_SOURCE 时跳过；库名须含 "test"（会清空插件登记表）。
@@ -127,10 +127,10 @@ func TestPGStoreReport(t *testing.T) {
 	}
 
 	long := strings.Repeat("错", maxLastError) // 按字节截断会切在字符中间
-	if err := store.Report(ctx, "cmdb@me", GroupCMDB, plugin.IsolationCgroup, []InstanceState{
-		{BundleID: bundleA, Revision: 3, Version: "1.2.0", State: plugin.StateRunning, PID: 4242, Starts: 2, MemoryBytes: 1 << 20},
+	if err := store.Report(ctx, "cmdb@me", GroupCMDB, host.IsolationCgroup, []InstanceState{
+		{BundleID: bundleA, Revision: 3, Version: "1.2.0", State: host.StateRunning, PID: 4242, Starts: 2, MemoryBytes: 1 << 20},
 		{BundleID: bundleB, State: StateFailed, LastError: long},
-		{BundleID: "0193f1a0-0000-7000-8000-0000000000ff", State: plugin.StateRunning}, // 包刚被删除：跳过，不让整批失败
+		{BundleID: "0193f1a0-0000-7000-8000-0000000000ff", State: host.StateRunning}, // 包刚被删除：跳过，不让整批失败
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestPGStoreReport(t *testing.T) {
 		}
 		switch r.instance + "/" + r.bundle {
 		case "cmdb@me/" + bundleA:
-			if r.state != plugin.StateRunning || r.isolation != "cgroup" || r.revision != 3 || r.pid != 4242 || !r.fresh {
+			if r.state != host.StateRunning || r.isolation != "cgroup" || r.revision != 3 || r.pid != 4242 || !r.fresh {
 				t.Fatalf("row = %+v", r)
 			}
 		case "cmdb@me/" + bundleB:
@@ -156,8 +156,8 @@ func TestPGStoreReport(t *testing.T) {
 	}
 
 	// 下一轮整体覆盖：更新已有的行，本实例不再有的包删掉，别的实例不动。
-	if err := store.Report(ctx, "cmdb@me", GroupCMDB, plugin.IsolationWatchdog, []InstanceState{
-		{BundleID: bundleA, Revision: 4, Version: "1.3.0", State: plugin.StateQuarantined, LastError: "process crashed"},
+	if err := store.Report(ctx, "cmdb@me", GroupCMDB, host.IsolationWatchdog, []InstanceState{
+		{BundleID: bundleA, Revision: 4, Version: "1.3.0", State: host.StateQuarantined, LastError: "process crashed"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -166,13 +166,13 @@ func TestPGStoreReport(t *testing.T) {
 		t.Fatalf("rows after second report = %+v", got)
 	}
 	for _, r := range got {
-		if r.instance == "cmdb@me" && (r.bundle != bundleA || r.state != plugin.StateQuarantined || r.isolation != "watchdog" || r.revision != 4 || r.pid != 0 || r.lastErr != "process crashed") {
+		if r.instance == "cmdb@me" && (r.bundle != bundleA || r.state != host.StateQuarantined || r.isolation != "watchdog" || r.revision != 4 || r.pid != 0 || r.lastErr != "process crashed") {
 			t.Fatalf("row = %+v", r)
 		}
 	}
 
 	// 一个包都没有：本实例的行清空。
-	if err := store.Report(ctx, "cmdb@me", GroupCMDB, plugin.IsolationWatchdog, nil); err != nil {
+	if err := store.Report(ctx, "cmdb@me", GroupCMDB, host.IsolationWatchdog, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range rows() {
@@ -210,8 +210,8 @@ func TestPGStoreHeartbeat(t *testing.T) {
 		}
 		return r
 	}
-	a := HostInfo{InstanceID: "cmdb@same", Group: GroupCMDB, BootID: "boot-a", Isolation: plugin.IsolationCgroup, SignatureRequired: true}
-	b := HostInfo{InstanceID: "cmdb@same", Group: GroupCMDB, BootID: "boot-b", Isolation: plugin.IsolationWatchdog}
+	a := HostInfo{InstanceID: "cmdb@same", Group: GroupCMDB, BootID: "boot-a", Isolation: host.IsolationCgroup, SignatureRequired: true}
+	b := HostInfo{InstanceID: "cmdb@same", Group: GroupCMDB, BootID: "boot-b", Isolation: host.IsolationWatchdog}
 
 	// 首次上报、同一进程的后续上报：没有冲突。
 	if conflict, err := store.Heartbeat(ctx, a); err != nil || conflict {

@@ -2,12 +2,11 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // PermissionPolicy 是一条授权策略的领域表示：角色 code → 接口操作。
@@ -100,8 +99,6 @@ func (uc *PermissionUsecase) GrantsOfRoles(ctx context.Context, roleIDs []string
 // ReplaceForRole 同事务直插（source=internal），管道侧按 notify 管理面的
 // 路由/模板配置接管投递（路由须建在 biz "core" 下并覆盖该 event_type）。
 const (
-	// eventTypePermissionChange 权限变更事件类型。
-	eventTypePermissionChange = "permission.change"
 	// notifyBizCore core 平台自身事件的业务命名空间（与租户业务隔离）。
 	notifyBizCore = "core"
 	// permissionChangeGroupKeyPrefix 权限变更聚合前缀（按角色分组）。
@@ -129,21 +126,12 @@ func (uc *PermissionUsecase) SetGrants(ctx context.Context, roleID string, grant
 	}
 	grants = grants.normalized()
 
-	payload := map[string]any{"role_id": roleID}
-	if operator != "" {
-		payload["operator"] = operator
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("encode permission.change payload: %w", err)
-	}
-	event := biznotify.Event{
-		BizID:     notifyBizCore,
-		EventType: eventTypePermissionChange,
-		Severity:  2,
-		Title:     permissionChangeTitle,
-		Payload:   raw,
-		GroupKey:  permissionChangeGroupKeyPrefix + roleID,
+	event := biznotify.Notice{
+		BizID:    notifyBizCore,
+		Severity: 2,
+		Title:    permissionChangeTitle,
+		Payload:  events.PermissionChange{RoleID: roleID, Operator: operator},
+		GroupKey: permissionChangeGroupKeyPrefix + roleID,
 	}
 	if err := uc.txs.WithinTx(ctx, func(tx txrun.Tx) error {
 		if err := uc.admin.ReplaceForRole(ctx, tx, roleID, grants, grants.Apis); err != nil {

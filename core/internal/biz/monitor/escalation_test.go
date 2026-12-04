@@ -30,9 +30,7 @@ func newEscUC(t *testing.T) *escUC {
 	groups := &fakeOncallGroups{groups: []biz.OncallGroup{{ID: "og-z", Name: "网络组"}, {ID: ogOps, Name: "运维组"}}}
 	return &escUC{env: e, policies: p, uc: biz.NewEscalationUsecase(biz.EscalationDeps{
 		Scopes:    e.scopes,
-		Reader:    p,
-		Writer:    p,
-		Usage:     p,
+		Repo:      p,
 		Groups:    groups,
 		Dir:       e.org,
 		Schedules: e.org,

@@ -2,7 +2,6 @@ package biz
 
 import (
 	"context"
-	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -252,19 +251,18 @@ type WebhookChecker interface {
 // WebhookUsecase 端点管理用例。
 type WebhookUsecase struct {
 	repo WebhookRepo
+	// outbound 端点地址的出站策略（配置 outbound，kit/netguard）：保存时按它校验字面量，与调用时的连接校验同一份规则。
+	outbound netguard.Policy
 }
 
 // NewWebhookUsecase new a WebhookUsecase.
-func NewWebhookUsecase(repo WebhookRepo) *WebhookUsecase {
-	return &WebhookUsecase{repo: repo}
+func NewWebhookUsecase(repo WebhookRepo, outbound netguard.Policy) *WebhookUsecase {
+	return &WebhookUsecase{repo: repo, outbound: outbound}
 }
 
-// BlockedIP 报告地址是否不允许作为 Webhook 的目标（规则在 kit/netguard，与通知渠道共用）。
-func BlockedIP(ip net.IP) bool { return netguard.BlockedIP(ip) }
-
-// checkWebhook 归一化并校验端点：地址须为 https、带主机名、不含账号口令，且不是指向
-// localhost 或回环 / 内网的 IP 字面量（域名解析结果在每次调用时再校验，免疫 DNS 重绑定）。
-func checkWebhook(w *Webhook) error {
+// checkWebhook 归一化并校验端点：地址须为 https、带主机名、不含账号口令，且不是指向出站策略不允许的
+// localhost / IP 字面量（域名解析结果在每次调用时再校验，免疫 DNS 重绑定）。
+func (uc *WebhookUsecase) checkWebhook(w *Webhook) error {
 	w.Name, w.Description, w.URL = clean(strings.TrimSpace(w.Name)), clean(strings.TrimSpace(w.Description)), strings.TrimSpace(w.URL)
 	if w.Name == "" {
 		return invalid(ErrWebhookInvalid, "webhook name must not be blank")
@@ -273,7 +271,7 @@ func checkWebhook(w *Webhook) error {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return invalid(ErrWebhookInvalid, "webhook url must be an https url without credentials")
 	}
-	if netguard.UnsafeHost(u.Hostname()) {
+	if uc.outbound.UnsafeHost(u.Hostname()) {
 		return invalid(ErrWebhookInvalid, "webhook url must not point to a private or local address")
 	}
 	if strings.ContainsAny(w.Secret, "\x00\r\n") {
@@ -284,7 +282,7 @@ func checkWebhook(w *Webhook) error {
 
 // Create 创建端点。
 func (uc *WebhookUsecase) Create(ctx context.Context, w *Webhook) (*Webhook, error) {
-	if err := checkWebhook(w); err != nil {
+	if err := uc.checkWebhook(w); err != nil {
 		return nil, err
 	}
 	id, err := idgen.NewID()
@@ -304,7 +302,7 @@ func (uc *WebhookUsecase) Update(ctx context.Context, w *Webhook, secret *string
 	if secret != nil {
 		w.Secret = *secret
 	}
-	if err := checkWebhook(w); err != nil {
+	if err := uc.checkWebhook(w); err != nil {
 		return err
 	}
 	return uc.repo.UpdateWebhook(ctx, w, secret != nil)

@@ -8,9 +8,9 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 领取时整批的下次可领取时间都被推后一个租约（5 分钟）。一批中途停下（续租或落账出错、正在停机）时，
@@ -51,20 +51,18 @@ func (s *leaseSpy) Retry(ctx context.Context, a *biz.AlertAction, backoff time.D
 }
 
 // withActions 以给定的动作仓储另建用例（其余依赖不变）。
-func (a *actionEnv) withActions(repo biz.ActionRepo, linker biz.AlertLinkWriter, summary biz.Summarizer) *biz.ActionUsecase {
+func (a *actionEnv) withActions(repo biz.ActionRepo, linker biz.AlertOpsRepo, summary biz.Summarizer) *biz.ActionUsecase {
 	a.t.Helper()
 	uc, err := biz.NewActionUsecase(biz.ActionDeps{
 		Txm:     testfake.NewTxManager(),
 		Actions: repo,
 		Alerts:  a.env.store.Alerts(),
 		Events:  a.world,
-		Links:   a.world,
-		Linker:  linker,
+		Ops:     linker,
 		CIs:     a.sync.CIIndex(),
 		Scopes:  a.env.scopes,
 		Dir:     a.env.org,
-		Catalog: a.world,
-		Desk:    a.world,
+		Tickets: a.world,
 		Flows:   a.world,
 		CMDB:    a.world,
 		Summary: summary,

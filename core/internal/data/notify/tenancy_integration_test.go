@@ -4,18 +4,18 @@ package data
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/sha256"
 	"slices"
 	"testing"
 	"time"
+
+	notifyevents "github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // TestIntegration_NotificationDedupGate core 直插去重门闩（真实 PG）：同 (biz, dedup_key)
@@ -31,7 +31,7 @@ func TestIntegration_NotificationDedupGate(t *testing.T) {
 	send := func() (*biznotify.Event, error) {
 		var out *biznotify.Event
 		err := manager.WithinTx(ctx, func(tx txrun.Tx) error {
-			ev, err := notifyUC.NotifyEvent(ctx, tx, biznotify.Event{BizID: "core", EventType: "user.status", Title: "t", DedupKey: "user-42"})
+			ev, err := notifyUC.NotifyEvent(ctx, tx, biznotify.Notice{BizID: "core", Payload: notifyevents.Raw("user.status", nil), Title: "t", DedupKey: "user-42"})
 			out = ev
 			return err
 		})
@@ -53,7 +53,7 @@ func TestIntegration_NotificationDedupGate(t *testing.T) {
 	}
 	// 回滚释放：新键事务失败 → 门闩无该键。
 	_ = manager.WithinTx(ctx, func(tx txrun.Tx) error {
-		if _, err := notifyUC.NotifyEvent(ctx, tx, biznotify.Event{BizID: "core", EventType: "user.status", Title: "t", DedupKey: "rollback"}); err != nil {
+		if _, err := notifyUC.NotifyEvent(ctx, tx, biznotify.Notice{BizID: "core", Payload: notifyevents.Raw("user.status", nil), Title: "t", DedupKey: "rollback"}); err != nil {
 			return err
 		}
 		return context.Canceled
@@ -155,22 +155,17 @@ func TestIntegration_TenancyColumns(t *testing.T) {
 // testMasterKey 与 channel_integration_test.go 的 newTestSecretBox 同一主密钥。
 const testMasterKey = "integration-test-master-key"
 
-// openForTest 测试侧解密（core 生产代码刻意不提供 Open——secret 只写不读）：
-// 与 SecretBox 同一布局 nonce(12)||ct、key = sha256(主密钥)。
+// openForTest 测试侧解密（core 生产代码刻意不提供 Open——secret 只写不读）：用同一把主密钥构造 kit/secretbox
+// 的 Box 解开（密文布局以 kit 为准，v2 带版本与 kid）。
 func openForTest(t *testing.T, sealed []byte) string {
 	t.Helper()
-	key := sha256.Sum256([]byte(testMasterKey))
-	block, err := aes.NewCipher(key[:])
+	box, err := secretbox.New(testMasterKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plain, err := aead.Open(nil, sealed[:aead.NonceSize()], sealed[aead.NonceSize():], nil)
+	plain, err := box.Open(sealed)
 	if err != nil {
 		t.Fatalf("open sealed secret: %v", err)
 	}
-	return string(plain)
+	return plain
 }

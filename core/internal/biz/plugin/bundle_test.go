@@ -12,8 +12,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
-	"github.com/lanyulei/reborn/backend/kit/plugin"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -69,7 +68,7 @@ func notifyBundle(name string, items ...string) *biz.Bundle {
 		items = []string{name + "_sms", name + "_voice"}
 	}
 	b := &biz.Bundle{
-		Group:    pluginhost.GroupNotify,
+		Group:    contract.GroupNotify,
 		Name:     name,
 		Version:  "1.0.0",
 		FileName: name + "-linux-amd64",
@@ -85,7 +84,7 @@ func notifyBundle(name string, items ...string) *biz.Bundle {
 // cmdbBundle 返回合法的 cmdb 分组插件包入参（一个采集器，声明一个资源类型）。
 func cmdbBundle(name string, items ...string) *biz.Bundle {
 	b := notifyBundle(name, items...)
-	b.Group = pluginhost.GroupCMDB
+	b.Group = contract.GroupCMDB
 	for i := range b.Items {
 		b.Items[i].Meta.Models = []string{"host"}
 	}
@@ -102,7 +101,7 @@ func TestBundleUsecase_Create(t *testing.T) {
 	in := notifyBundle("acme", "zeta", "alpha")
 	in.SHA256 = strings.ToUpper(testSHA256)
 	in.Signature = bytes.Repeat([]byte{7}, 64)
-	in.Limits = pluginhost.Limits{MemoryMB: 128, CPUs: 0.5}
+	in.Limits = contract.Limits{MemoryMB: 128, CPUs: 0.5}
 	out, err := uc.Create(ctx, in)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
@@ -117,7 +116,7 @@ func TestBundleUsecase_Create(t *testing.T) {
 		t.Fatalf("Create() counters = rev %d restart %d enabled %v, want 1/0/true", out.Revision, out.RestartSeq, out.Enabled)
 	}
 	if len(out.Items) != 2 || out.Items[0].Name != "alpha" || out.Items[1].Name != "zeta" ||
-		out.Items[0].BundleID != out.ID || out.Items[0].Group != pluginhost.GroupNotify {
+		out.Items[0].BundleID != out.ID || out.Items[0].Group != contract.GroupNotify {
 		t.Fatalf("Create() items = %+v, want sorted by name and bound to the bundle", out.Items)
 	}
 	if out.Limits.MemoryMB != 128 || out.Limits.CPUs != 0.5 || len(out.Signature) != 64 {
@@ -221,7 +220,7 @@ func TestBundleUsecase_UpdateRevision(t *testing.T) {
 	items := func(titles string, models []string, names ...string) *[]biz.Item {
 		out := make([]biz.Item, 0, len(names))
 		for _, name := range names {
-			out = append(out, biz.Item{Name: name, Title: titles, Meta: pluginhost.ItemMeta{Models: models}})
+			out = append(out, biz.Item{Name: name, Title: titles, Meta: contract.ItemMeta{Models: models}})
 		}
 		return &out
 	}
@@ -235,7 +234,7 @@ func TestBundleUsecase_UpdateRevision(t *testing.T) {
 		{"same version", biz.BundleUpdate{Version: ptr("1.0.0")}, false},
 		{"same sha256 in upper case", biz.BundleUpdate{SHA256: ptr(strings.ToUpper(digestOf("collector")))}, false},
 		{"item titles and models only", biz.BundleUpdate{Items: items("新展示名", []string{"host", "disk"}, "ucloud", "huawei")}, false},
-		{"zero limits unchanged", biz.BundleUpdate{Limits: &pluginhost.Limits{}}, false},
+		{"zero limits unchanged", biz.BundleUpdate{Limits: &contract.Limits{}}, false},
 		{"clear absent signature", biz.BundleUpdate{Signature: ptr([]byte{})}, false},
 		{"version", biz.BundleUpdate{Version: ptr("1.1.0")}, true},
 		{"file name", biz.BundleUpdate{FileName: ptr("collector-v2")}, true},
@@ -243,7 +242,7 @@ func TestBundleUsecase_UpdateRevision(t *testing.T) {
 		{"set signature", biz.BundleUpdate{Signature: &signature}, true},
 		{"same signature", biz.BundleUpdate{Signature: &signature}, false},
 		{"clear signature", biz.BundleUpdate{Signature: ptr([]byte{})}, true},
-		{"limits", biz.BundleUpdate{Limits: &pluginhost.Limits{MemoryMB: 512}}, true},
+		{"limits", biz.BundleUpdate{Limits: &contract.Limits{MemoryMB: 512}}, true},
 		{"add item", biz.BundleUpdate{Items: items("", []string{"host"}, "huawei", "ucloud", "qiniu")}, true},
 		{"remove item", biz.BundleUpdate{Items: items("", []string{"host"}, "huawei")}, true},
 		{"spec and remark together", biz.BundleUpdate{Version: ptr("2.0.0"), Remark: ptr("大版本")}, true},
@@ -260,7 +259,7 @@ func TestBundleUsecase_UpdateRevision(t *testing.T) {
 		if out.Revision != want {
 			t.Fatalf("Update(%s) revision = %d, want %d", step.name, out.Revision, want)
 		}
-		if out.RestartSeq != 0 || out.Group != pluginhost.GroupCMDB || out.Name != "collector" {
+		if out.RestartSeq != 0 || out.Group != contract.GroupCMDB || out.Name != "collector" {
 			t.Fatalf("Update(%s) touched immutable fields: %+v", step.name, out)
 		}
 	}
@@ -294,10 +293,10 @@ func TestBundleUsecase_UpdateInvalidAndConflicts(t *testing.T) {
 		"bad file name":     {FileName: ptr("../acme")},
 		"bad sha256":        {SHA256: ptr("nope")},
 		"bad signature":     {Signature: ptr([]byte{1})},
-		"limits":            {Limits: &pluginhost.Limits{PIDs: 1}},
+		"limits":            {Limits: &contract.Limits{PIDs: 1}},
 		"empty items":       {Items: &[]biz.Item{}},
 		"duplicate items":   {Items: &[]biz.Item{{Name: "dup"}, {Name: "dup"}}},
-		"models in notify":  {Items: &[]biz.Item{{Name: "acme_sms", Meta: pluginhost.ItemMeta{Models: []string{"host"}}}}},
+		"models in notify":  {Items: &[]biz.Item{{Name: "acme_sms", Meta: contract.ItemMeta{Models: []string{"host"}}}}},
 		"remark over limit": {Remark: ptr(strings.Repeat("r", 256))},
 	}
 	for name, upd := range invalid {
@@ -322,7 +321,7 @@ func TestBundleUsecase_UpdateInvalidAndConflicts(t *testing.T) {
 // TestBundleUsecase_ReservedAndInUse 内置重名与引用检查只问本分组的检查器。
 func TestBundleUsecase_ReservedAndInUse(t *testing.T) {
 	t.Parallel()
-	checker := &usageCheckerStub{group: pluginhost.GroupCMDB, reserved: []string{"aliyun"}, used: []string{"huawei"}}
+	checker := &usageCheckerStub{group: contract.GroupCMDB, reserved: []string{"aliyun"}, used: []string{"huawei"}}
 	uc, _ := newBundleUC(checker)
 	ctx := context.Background()
 
@@ -341,7 +340,7 @@ func TestBundleUsecase_ReservedAndInUse(t *testing.T) {
 	modeled := func(names ...string) *[]biz.Item {
 		out := make([]biz.Item, 0, len(names))
 		for _, name := range names {
-			out = append(out, biz.Item{Name: name, Meta: pluginhost.ItemMeta{Models: []string{"host"}}})
+			out = append(out, biz.Item{Name: name, Meta: contract.ItemMeta{Models: []string{"host"}}})
 		}
 		return &out
 	}
@@ -451,12 +450,12 @@ func TestBundleUsecase_ReadPaths(t *testing.T) {
 	// 实例汇总：过期的不计入；失败 / 被隔离 / 规格版本落后的算异常。状态为 disabled 的实例
 	// 规格版本落后不算异常（停用的包宿主不加载），但仍计入在线数，InSync 如实为 false。
 	store.SetInstances(acme.ID,
-		&biz.Instance{InstanceID: "notify@f", Revision: 0, State: plugin.StateDisabled},
-		&biz.Instance{InstanceID: "notify@d", Revision: 1, State: plugin.StateQuarantined},
+		&biz.Instance{InstanceID: "notify@f", Revision: 0, State: contract.StateDisabled},
+		&biz.Instance{InstanceID: "notify@d", Revision: 1, State: contract.StateQuarantined},
 		&biz.Instance{InstanceID: "notify@a", Revision: 1, State: "running"},
 		&biz.Instance{InstanceID: "notify@c", Revision: 0, State: "running"},
-		&biz.Instance{InstanceID: "notify@b", Revision: 1, State: pluginhost.StateFailed},
-		&biz.Instance{InstanceID: "notify@e", Revision: 1, State: pluginhost.StateFailed, Stale: true},
+		&biz.Instance{InstanceID: "notify@b", Revision: 1, State: contract.StateFailed},
+		&biz.Instance{InstanceID: "notify@e", Revision: 1, State: contract.StateFailed, Stale: true},
 	)
 	got, instances, err := uc.Get(ctx, acme.ID)
 	if err != nil {
@@ -476,7 +475,7 @@ func TestBundleUsecase_ReadPaths(t *testing.T) {
 	if _, _, err := uc.List(ctx, biz.BundleFilter{Group: "monitor"}, 1, 20); !errors.Is(err, biz.ErrBundleInvalid) {
 		t.Fatalf("List(unknown group) error = %v, want ErrBundleInvalid", err)
 	}
-	items, total, err := uc.List(ctx, biz.BundleFilter{Group: pluginhost.GroupNotify}, 0, 0)
+	items, total, err := uc.List(ctx, biz.BundleFilter{Group: contract.GroupNotify}, 0, 0)
 	if err != nil || total != 1 || len(items) != 1 || items[0].ID != acme.ID || items[0].InstanceTotal != 5 || items[0].InstanceFailed != 3 {
 		t.Fatalf("List(notify) = %+v, total %d, err %v", items, total, err)
 	}
@@ -485,15 +484,15 @@ func TestBundleUsecase_ReadPaths(t *testing.T) {
 	}
 
 	// FindItem：按分组 + 插件名；不存在或分组不符返回 (nil, nil)。
-	item, err := uc.FindItem(ctx, pluginhost.GroupCMDB, "huawei")
-	if err != nil || item == nil || item.BundleID != collector.ID || item.Group != pluginhost.GroupCMDB ||
+	item, err := uc.FindItem(ctx, contract.GroupCMDB, "huawei")
+	if err != nil || item == nil || item.BundleID != collector.ID || item.Group != contract.GroupCMDB ||
 		!slices.Equal(item.Meta.Models, []string{"host"}) {
 		t.Fatalf("FindItem() = %+v, %v", item, err)
 	}
-	if item, err := uc.FindItem(ctx, pluginhost.GroupNotify, "huawei"); err != nil || item != nil {
+	if item, err := uc.FindItem(ctx, contract.GroupNotify, "huawei"); err != nil || item != nil {
 		t.Fatalf("FindItem(other group) = %+v, %v, want nil, nil", item, err)
 	}
-	if item, err := uc.FindItem(ctx, pluginhost.GroupCMDB, "nope"); err != nil || item != nil {
+	if item, err := uc.FindItem(ctx, contract.GroupCMDB, "nope"); err != nil || item != nil {
 		t.Fatalf("FindItem(missing) = %+v, %v, want nil, nil", item, err)
 	}
 	if _, _, err := uc.Get(ctx, missingBundleID); !errors.Is(err, biz.ErrBundleNotFound) {
@@ -513,14 +512,14 @@ func TestBundleUsecase_DisabledInstanceNotFailed(t *testing.T) {
 	}
 	// 改两次限额升到 revision 3，再停用。
 	for _, mem := range []int64{64, 128} {
-		if _, err := uc.Update(ctx, created.ID, biz.BundleUpdate{Limits: &pluginhost.Limits{MemoryMB: mem}}); err != nil {
+		if _, err := uc.Update(ctx, created.ID, biz.BundleUpdate{Limits: &contract.Limits{MemoryMB: mem}}); err != nil {
 			t.Fatalf("Update(limits) error = %v", err)
 		}
 	}
 	if _, err := uc.SetEnabled(ctx, created.ID, false); err != nil {
 		t.Fatalf("SetEnabled(false) error = %v", err)
 	}
-	store.SetInstances(created.ID, &biz.Instance{InstanceID: "cmdb@a", Revision: 0, State: plugin.StateDisabled})
+	store.SetInstances(created.ID, &biz.Instance{InstanceID: "cmdb@a", Revision: 0, State: contract.StateDisabled})
 
 	got, instances, err := uc.Get(ctx, created.ID)
 	if err != nil || got.Revision != 3 || got.InstanceTotal != 1 || got.InstanceFailed != 0 {
@@ -536,15 +535,15 @@ func TestBundleUsecase_DisabledInstanceNotFailed(t *testing.T) {
 
 	// 口径只放过 disabled：同样落后的 running / stopped 仍算异常，disabled 之外的失败态不受影响。
 	for state, want := range map[string]bool{
-		plugin.StateDisabled: false, "running": true, "stopped": true, "backoff": true,
-		pluginhost.StateFailed: true, plugin.StateQuarantined: true,
+		contract.StateDisabled: false, "running": true, "stopped": true, "backoff": true,
+		contract.StateFailed: true, contract.StateQuarantined: true,
 	} {
 		if got := (&biz.Instance{State: state, InSync: false}).Failed(); got != want {
 			t.Errorf("Instance{State: %s, out of sync}.Failed() = %v, want %v", state, got, want)
 		}
 	}
 	for state, want := range map[string]bool{
-		plugin.StateDisabled: false, "running": false, pluginhost.StateFailed: true, plugin.StateQuarantined: true,
+		contract.StateDisabled: false, "running": false, contract.StateFailed: true, contract.StateQuarantined: true,
 	} {
 		if got := (&biz.Instance{State: state, InSync: true}).Failed(); got != want {
 			t.Errorf("Instance{State: %s, in sync}.Failed() = %v, want %v", state, got, want)
@@ -572,7 +571,7 @@ func TestBundleUsecase_ListItems(t *testing.T) {
 	}
 
 	// 只列该分组的插件，按插件名升序（与所属包无关）；带所属包的启用状态。
-	items, err := uc.ListItems(ctx, pluginhost.GroupCMDB)
+	items, err := uc.ListItems(ctx, contract.GroupCMDB)
 	if err != nil || len(items) != 3 {
 		t.Fatalf("ListItems(cmdb) = %d items, %v; want 3", len(items), err)
 	}
@@ -583,7 +582,7 @@ func TestBundleUsecase_ListItems(t *testing.T) {
 	want := []row{{"huawei", on.ID, "插件 huawei", true}, {"qiniu", off.ID, "插件 qiniu", false}, {"ucloud", on.ID, "插件 ucloud", true}}
 	for i, item := range items {
 		got := row{item.Name, item.BundleID, item.Title, item.BundleEnabled}
-		if got != want[i] || item.Group != pluginhost.GroupCMDB || !slices.Equal(item.Meta.Models, []string{"host"}) {
+		if got != want[i] || item.Group != contract.GroupCMDB || !slices.Equal(item.Meta.Models, []string{"host"}) {
 			t.Errorf("ListItems(cmdb)[%d] = %+v, want %+v", i, item, want[i])
 		}
 	}
@@ -591,10 +590,10 @@ func TestBundleUsecase_ListItems(t *testing.T) {
 	if _, err := uc.SetEnabled(ctx, on.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if items, err = uc.ListItems(ctx, pluginhost.GroupCMDB); err != nil || len(items) != 3 || items[0].BundleEnabled || items[2].BundleEnabled {
+	if items, err = uc.ListItems(ctx, contract.GroupCMDB); err != nil || len(items) != 3 || items[0].BundleEnabled || items[2].BundleEnabled {
 		t.Fatalf("ListItems(cmdb) after disable = %+v, %v", items, err)
 	}
-	if items, err = uc.ListItems(ctx, pluginhost.GroupNotify); err != nil || len(items) != 1 || items[0].Name != "acme_sms" || !items[0].BundleEnabled {
+	if items, err = uc.ListItems(ctx, contract.GroupNotify); err != nil || len(items) != 1 || items[0].Name != "acme_sms" || !items[0].BundleEnabled {
 		t.Fatalf("ListItems(notify) = %+v, %v", items, err)
 	}
 	if _, err := uc.ListItems(ctx, "monitor"); !errors.Is(err, biz.ErrBundleInvalid) {

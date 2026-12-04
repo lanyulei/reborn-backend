@@ -15,7 +15,7 @@ import (
 // 监控域统计 / 引擎状态 / 聚合视图 / 班次告警数的内存仓储。统计直接在 MonitorStore 预置的告警事件与通知
 // 记录上计算，口径与 data 层的 SQL 一致。
 
-// MonitorStats 告警统计的内存实现（biz.StatsReader + biz.StatsRanker）。
+// MonitorStats 告警统计的内存实现（biz.StatsRepo + biz.StatsRepo）。
 type MonitorStats struct {
 	s *MonitorStore
 	// mu 保护以下各项。
@@ -68,7 +68,7 @@ func inRange(r biz.StatsRange) func(*biz.Alert) bool {
 	return func(a *biz.Alert) bool { return !a.FirstFireTime.Before(r.Start) && a.FirstFireTime.Before(r.End) }
 }
 
-// Overview implements biz.StatsReader.
+// Overview implements biz.StatsRepo.
 func (m *MonitorStats) Overview(_ context.Context, groups biz.GroupFilter, dayStart, dayEnd time.Time) (*biz.AlertOverview, error) {
 	m.called()
 	var o biz.AlertOverview
@@ -108,7 +108,7 @@ func dimKey(a *biz.Alert, dim string) string {
 	return strconv.Itoa(int(a.Severity))
 }
 
-// Trend implements biz.StatsReader.
+// Trend implements biz.StatsRepo.
 func (m *MonitorStats) Trend(_ context.Context, r biz.StatsRange, dim, timezone string) ([]biz.StatsCell, error) {
 	m.called()
 	loc, err := time.LoadLocation(timezone)
@@ -127,7 +127,7 @@ func (m *MonitorStats) Trend(_ context.Context, r biz.StatsRange, dim, timezone 
 	return out, nil
 }
 
-// Efficiency implements biz.StatsReader.
+// Efficiency implements biz.StatsRepo.
 func (m *MonitorStats) Efficiency(_ context.Context, r biz.StatsRange, dim string) ([]biz.EfficiencyRow, error) {
 	m.called()
 	rows := map[string]*biz.EfficiencyRow{}
@@ -156,7 +156,7 @@ func (m *MonitorStats) Efficiency(_ context.Context, r biz.StatsRange, dim strin
 	return out, nil
 }
 
-// Top implements biz.StatsRanker.
+// Top implements biz.StatsRepo.
 func (m *MonitorStats) Top(_ context.Context, r biz.StatsRange, by biz.TopBy, limit int) ([]biz.TopRow, int64, error) {
 	m.called()
 	rows := map[string]*biz.TopRow{}
@@ -196,7 +196,7 @@ func (m *MonitorStats) Top(_ context.Context, r biz.StatsRange, by biz.TopBy, li
 	return out[:min(len(out), limit)], total, nil
 }
 
-// Noise implements biz.StatsRanker.
+// Noise implements biz.StatsRepo.
 func (m *MonitorStats) Noise(_ context.Context, r biz.StatsRange) (*biz.AlertNoise, error) {
 	m.called()
 	alerts := m.alerts(r.Groups, inRange(r))
@@ -243,13 +243,8 @@ func (s *MonitorStore) SeedNotifyLog(l *biz.NotifyLog) {
 	s.logs = append(s.logs, &cp)
 }
 
-// ShiftCounter 基于本仓储通知记录的班次告警数实现（biz.ShiftAlertCounter）。
-func (s *MonitorStore) ShiftCounter() biz.ShiftAlertCounter { return monitorShiftView{s} }
-
-type monitorShiftView struct{ s *MonitorStore }
-
-// CountNotified implements biz.ShiftAlertCounter.
-func (v monitorShiftView) CountNotified(_ context.Context, windows []biz.ShiftWindow) ([]int32, error) {
+// CountNotified implements biz.NotifyLogRepo（基于本仓储通知记录的班次告警数）。
+func (v monitorLogView) CountNotified(_ context.Context, windows []biz.ShiftWindow) ([]int32, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
 	out := make([]int32, len(windows))
@@ -265,7 +260,7 @@ func (v monitorShiftView) CountNotified(_ context.Context, windows []biz.ShiftWi
 	return out, nil
 }
 
-// MonitorEngine 引擎运行状态的内存实现（biz.EngineReader + biz.EngineIssues）：字段即返回值。
+// MonitorEngine 引擎运行状态的内存实现（biz.EngineRepo + biz.EngineRepo）：字段即返回值。
 type MonitorEngine struct {
 	InstanceItems   []*biz.EngineInstance
 	SummaryValue    biz.EngineSummary
@@ -273,23 +268,23 @@ type MonitorEngine struct {
 	RuleItems       []*biz.EngineRuleIssue
 }
 
-// Instances implements biz.EngineReader.
+// Instances implements biz.EngineRepo.
 func (e *MonitorEngine) Instances(context.Context, time.Duration, time.Duration) ([]*biz.EngineInstance, error) {
 	return slices.Clone(e.InstanceItems), nil
 }
 
-// Summary implements biz.EngineReader.
+// Summary implements biz.EngineRepo.
 func (e *MonitorEngine) Summary(context.Context) (*biz.EngineSummary, error) {
 	s := e.SummaryValue
 	return &s, nil
 }
 
-// Datasources implements biz.EngineIssues.
+// Datasources implements biz.EngineRepo.
 func (e *MonitorEngine) Datasources(_ context.Context, limit int) ([]*biz.EngineDatasourceIssue, error) {
 	return slices.Clone(e.DatasourceItems[:min(len(e.DatasourceItems), limit)]), nil
 }
 
-// Rules implements biz.EngineIssues.
+// Rules implements biz.EngineRepo.
 func (e *MonitorEngine) Rules(_ context.Context, groups biz.GroupFilter, threshold, limit int) ([]*biz.EngineRuleIssue, error) {
 	out := make([]*biz.EngineRuleIssue, 0, len(e.RuleItems))
 	for _, r := range e.RuleItems {
@@ -301,7 +296,7 @@ func (e *MonitorEngine) Rules(_ context.Context, groups biz.GroupFilter, thresho
 	return out, nil
 }
 
-// MonitorViews 聚合视图的内存实现（biz.SavedViewReader + biz.SavedViewWriter）。
+// MonitorViews 聚合视图的内存实现（biz.SavedViewRepo + biz.SavedViewRepo）。
 type MonitorViews struct {
 	mu    sync.Mutex
 	items map[string]*biz.SavedView
@@ -317,7 +312,7 @@ func cloneView(v *biz.SavedView) *biz.SavedView {
 	return &cp
 }
 
-// ListVisible implements biz.SavedViewReader.
+// ListVisible implements biz.SavedViewRepo.
 func (m *MonitorViews) ListVisible(_ context.Context, ownerID string, limit int) ([]*biz.SavedView, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -339,7 +334,7 @@ func (m *MonitorViews) ListVisible(_ context.Context, ownerID string, limit int)
 	return out[:min(len(out), limit)], nil
 }
 
-// Get implements biz.SavedViewReader.
+// Get implements biz.SavedViewRepo.
 func (m *MonitorViews) Get(_ context.Context, id string) (*biz.SavedView, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -359,7 +354,7 @@ func (m *MonitorViews) nameTaken(ownerID, name, exceptID string) bool {
 	return false
 }
 
-// Create implements biz.SavedViewWriter.
+// Create implements biz.SavedViewRepo.
 func (m *MonitorViews) Create(_ context.Context, v *biz.SavedView, maxPersonal int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -383,7 +378,7 @@ func (m *MonitorViews) Create(_ context.Context, v *biz.SavedView, maxPersonal i
 	return nil
 }
 
-// Update implements biz.SavedViewWriter.
+// Update implements biz.SavedViewRepo.
 func (m *MonitorViews) Update(_ context.Context, v *biz.SavedView, wasPublic bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -399,7 +394,7 @@ func (m *MonitorViews) Update(_ context.Context, v *biz.SavedView, wasPublic boo
 	return nil
 }
 
-// Delete implements biz.SavedViewWriter.
+// Delete implements biz.SavedViewRepo.
 func (m *MonitorViews) Delete(_ context.Context, id, ownerID string, wasPublic bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

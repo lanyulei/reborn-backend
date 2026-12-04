@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/loop"
+	"github.com/lanyulei/reborn/backend/kit/workq"
 )
 
 // 后台任务批量与窗口参数。
@@ -33,6 +35,16 @@ const (
 // shiftPurgeOpts 班次清理一轮的预算，取值见上。
 var shiftPurgeOpts = loop.PurgeOptions{Batch: shiftPurgeBatch, MaxStatements: shiftPurgeStatements, Budget: shiftPurgeBudget}
 
+// 上班提醒的重试策略（状态在表里：oncall_shift.remind_attempts / remind_next_time）。
+const (
+	// remindRetryBase 第 n 次失败后暂缓 n × remindRetryBase 再试；提醒是时效性的，退避不宜长。
+	remindRetryBase = 5 * time.Minute
+	// remindMaxAttempts 失败这么多次即把到点的提醒位标为已发放弃（半小时后的「上班提醒」已没有意义）。
+	remindMaxAttempts int32 = 3
+	// remindMaxFailures 一轮连续失败这么多行即收手交给循环退避（系统性故障）。
+	remindMaxFailures = 5
+)
+
 // WorkerUsecase 值班后台任务：补排班、上班提醒、每日播报、异常巡检、已删除值班表的班次清理。多实例并发安全：
 // 补排班靠值班表行锁 + 幂等的"只补不删"；提醒与播报靠 SKIP LOCKED 行锁与同事务置位；
 // 巡检通知靠 notify 去重键；班次清理是幂等的 DELETE（后到者删到 0 行）。因此无需选主。
@@ -42,12 +54,16 @@ type WorkerUsecase struct {
 	schedules ScheduleRepo
 	shifts    ShiftRepo
 	notify    *Notifier
+	log       *slog.Logger
 	now       func() time.Time
 }
 
 // NewWorkerUsecase new a WorkerUsecase.
-func NewWorkerUsecase(store Store, groups GroupRepo, schedules ScheduleRepo, shifts ShiftRepo, notify *Notifier) *WorkerUsecase {
-	return &WorkerUsecase{store: store, groups: groups, schedules: schedules, shifts: shifts, notify: notify, now: clock}
+func NewWorkerUsecase(store Store, groups GroupRepo, schedules ScheduleRepo, shifts ShiftRepo, notify *Notifier, logger *slog.Logger) *WorkerUsecase {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return &WorkerUsecase{store: store, groups: groups, schedules: schedules, shifts: shifts, notify: notify, log: logger, now: clock}
 }
 
 // Extend 给已排班范围不足提前天数的值班表补齐班次；单张表失败不影响其它表。
@@ -96,59 +112,72 @@ func perRow(ctx context.Context, tx Tx, fn func() error) (rowErr, fatal error) {
 	return nil, nil
 }
 
-// Remind 发送到点的上班提醒。同一班次同时有多个提醒到点（如临近开始才创建的替班）时只
-// 发提前量最小的一条；与上一班次首尾相接的同人班次视为连续值班，不重复提醒。
-// 一行失败（如通知事件校验不过）只作废这一行，其余照常提交；失败的行下一轮再试，并以错误返回。
+// dueRemind 一次领取到的班次与按领取时刻算好的提醒计划。
+type dueRemind struct {
+	*DueReminder
+	now time.Time
+	// mask 处理后要写入的已提醒位；lead 本次通知采用的提前量（分钟），-1 = 没有到点的提醒。
+	mask, lead int32
+}
+
+// remindPlan 算出此刻要补上的提醒位与采用的提前量：同一班次同时有多个提醒到点（如临近开始才创建的替班）时
+// 只发提前量最小的一条。
+func remindPlan(d *DueReminder, now time.Time) (mask, lead int32) {
+	mask, lead = d.Shift.RemindedMask, -1
+	for i, m := range d.RemindMinutes {
+		bit := int32(1) << i
+		if mask&bit != 0 || now.Before(d.Shift.Start.Add(-time.Duration(m)*time.Minute)) {
+			continue
+		}
+		mask |= bit
+		if lead < 0 || m < lead {
+			lead = m
+		}
+	}
+	return mask, lead
+}
+
+// Remind 发送到点的上班提醒。同一班次同时有多个提醒到点时只发提前量最小的一条；与上一班次首尾相接的同人班次
+// 视为连续值班，不重复提醒。逐行事务（kit/workq.Drain）：领取一个班次、写通知事件、置位在同一事务提交；一行失败
+// （如通知事件校验不过）只回滚它自己并在表里记一次失败（ParkReminder：第 n 次失败后 n × remindRetryBase 再领，到
+// remindMaxAttempts 次即把到点的提醒位标为已发放弃），其余班次照常、不拖整轮退避；连续失败 remindMaxFailures 行
+// 才收手报错。返回本轮发出的提醒条数。
 func (uc *WorkerUsecase) Remind(ctx context.Context) (int, error) {
 	sent := 0
-	var errs []error
-	err := uc.store.WithinTx(ctx, func(tx Tx) error {
-		now := uc.now()
-		due, err := tx.ListDueReminders(ctx, now, reminderBatch)
-		if err != nil {
-			return err
-		}
-		for _, d := range due {
-			mask, lead, fire := d.Shift.RemindedMask, int32(-1), false
-			for i, m := range d.RemindMinutes {
-				bit := int32(1) << i
-				if mask&bit != 0 || now.Before(d.Shift.Start.Add(-time.Duration(m)*time.Minute)) {
-					continue
+	_, err := uc.drainReminders(ctx, &sent)
+	return sent, err
+}
+
+func (uc *WorkerUsecase) drainReminders(ctx context.Context, sent *int) (int, error) {
+	return workq.Drain(ctx, uc.store.WithinTx, workq.DrainOptions{Name: "oncall-remind", Batch: reminderBatch, MaxConsecutiveFailures: remindMaxFailures},
+		workq.RowHandler[dueRemind, Tx]{
+			Claim: func(ctx context.Context, tx Tx, exclude []string) (*dueRemind, error) {
+				now := uc.now()
+				due, err := tx.ListDueReminders(ctx, now, 1, exclude)
+				if err != nil || len(due) == 0 {
+					return nil, err
 				}
-				mask |= bit
-				fire = true
-				if lead < 0 || m < lead {
-					lead = m
-				}
-			}
-			if !fire {
-				continue
-			}
-			rowErr, fatal := perRow(ctx, tx, func() error {
-				if !d.Continued {
-					if _, err := uc.notify.shiftRemind(ctx, tx, d, lead, now, false); err != nil {
+				mask, lead := remindPlan(due[0], now)
+				return &dueRemind{DueReminder: due[0], now: now, mask: mask, lead: lead}, nil
+			},
+			ID: func(d *dueRemind) string { return d.Shift.ID },
+			Process: func(ctx context.Context, tx Tx, d *dueRemind) error {
+				// lead < 0 只会在查询与此处的到点判定不一致时出现（同一 now，不会发生）：置位不变、什么都不发。
+				if d.lead >= 0 && !d.Continued {
+					if _, err := uc.notify.shiftRemind(ctx, tx, d.DueReminder, d.lead, d.now, false); err != nil {
 						return err
 					}
+					*sent++
 				}
-				return tx.SetRemindedMask(ctx, d.Shift.ID, mask)
-			})
-			if fatal != nil {
-				return fatal
-			}
-			if rowErr != nil {
-				errs = append(errs, fmt.Errorf("remind shift %s: %w", d.Shift.ID, rowErr))
-				continue
-			}
-			if !d.Continued {
-				sent++
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	return sent, errors.Join(errs...)
+				return tx.SetRemindedMask(ctx, d.Shift.ID, d.mask)
+			},
+			Fail: func(ctx context.Context, d *dueRemind, cause error) error {
+				return workq.RecordFailure(ctx, uc.log, "oncall shift reminder", []any{"shift", d.Shift.ID, "schedule", d.Shift.ScheduleID, "user", d.Shift.UserID}, cause,
+					func(ctx context.Context, _ string) (bool, error) {
+						return uc.shifts.ParkReminder(ctx, d.Shift.ID, d.mask, remindRetryBase, remindMaxAttempts)
+					})
+			},
+		})
 }
 
 // Digest 发送到点的每日播报（按各值班表时区判断；当日只播报一次）。一张表失败只作废它自己（见 perRow）。

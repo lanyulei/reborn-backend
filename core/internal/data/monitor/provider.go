@@ -10,60 +10,81 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/google/wire"
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 )
 
-// ProviderSet is 监控告警域 data providers。
+// ProviderSet is 监控告警域 data providers。每个仓储只 wire.Bind 一次：biz 侧的仓储接口按聚合（一张主表 /
+// 一个仓储）定义，全部绑定都收在这里，各仓储文件只保留编译期断言。
 var ProviderSet = wire.NewSet(
 	NewGroupRepo, NewRoleScopeRepo, NewDatasourceRepo, NewSecretBox, NewQueryClient, NewRuleRepo, NewRuleVersionRepo, NewEvalRepo,
 	NewAlertRepo, NewNotifyLogRepo, NewMuteRepo, NewSubscriptionRepo, NewOutboxRepo,
-	wire.Bind(new(biz.GroupReader), new(*groupRepo)),
-	wire.Bind(new(biz.GroupWriter), new(*groupRepo)),
+	NewAlertOpsRepo, NewCIIndexRepo, NewCalendarRepo, NewActionRepo, NewEscalationRepo, NewEngineEventRepo,
+	NewInhibitRepo, NewRecordRuleRepo, NewStatsRepo, NewEngineRepo, NewAlertViewRepo, NewAlertFeedRepo,
+	wire.Bind(new(biz.GroupRepo), new(*groupRepo)),
 	wire.Bind(new(biz.RoleScopeRepo), new(*roleScopeRepo)),
-	wire.Bind(new(biz.DatasourceReader), new(*datasourceRepo)),
-	wire.Bind(new(biz.DatasourceLookup), new(*datasourceRepo)),
-	wire.Bind(new(biz.DatasourceWriter), new(*datasourceRepo)),
+	wire.Bind(new(biz.DatasourceRepo), new(*datasourceRepo)),
 	wire.Bind(new(biz.SecretCipher), new(*SecretBox)),
 	wire.Bind(new(biz.QueryClient), new(*QueryClient)),
-	wire.Bind(new(biz.RuleReader), new(*ruleRepo)),
-	wire.Bind(new(biz.RuleLookup), new(*ruleRepo)),
-	wire.Bind(new(biz.RuleWriter), new(*ruleRepo)),
+	wire.Bind(new(biz.RuleRepo), new(*ruleRepo)),
 	wire.Bind(new(biz.RuleVersionReader), new(*ruleVersionRepo)),
 	wire.Bind(new(biz.EvalReader), new(*evalRepo)),
-	wire.Bind(new(biz.AlertReader), new(*alertRepo)),
-	wire.Bind(new(biz.AlertStats), new(*alertRepo)),
-	wire.Bind(new(biz.NotifyLogReader), new(*notifyLogRepo)),
-	wire.Bind(new(biz.MuteReader), new(*muteRepo)),
-	wire.Bind(new(biz.MuteWriter), new(*muteRepo)),
-	wire.Bind(new(biz.SubscriptionReader), new(*subscriptionRepo)),
-	wire.Bind(new(biz.SubscriptionWriter), new(*subscriptionRepo)),
+	wire.Bind(new(biz.AlertRepo), new(*alertRepo)),
+	wire.Bind(new(biz.NotifyLogRepo), new(*notifyLogRepo)),
+	wire.Bind(new(biz.MuteRepo), new(*muteRepo)),
+	wire.Bind(new(biz.SubscriptionRepo), new(*subscriptionRepo)),
 	wire.Bind(new(biz.OutboxRepo), new(*outboxRepo)),
-	wire.Bind(new(biz.DispatchWriter), new(*outboxRepo)),
-	// 第二、三期：各功能的 provider 集定义在各自的文件里。
-	wire.Bind(new(biz.DatasourceWriteTargets), new(*datasourceRepo)),
-	wire.Bind(new(biz.WriteURLValidator), new(*QueryClient)),
-	AlertP2ProviderSet, escalationProviders, SyncProviderSet, ruleP2Providers, StatsProviders, InhibitProviderSet,
+	wire.Bind(new(biz.AlertEventRepo), new(*alertOpsRepo)),
+	wire.Bind(new(biz.AlertOpsRepo), new(*alertOpsRepo)),
+	wire.Bind(new(biz.CIIndexRepo), new(*ciIndexRepo)),
+	wire.Bind(new(biz.CalendarRepo), new(*calendarRepo)),
+	wire.Bind(new(biz.ActionRepo), new(*actionRepo)),
+	wire.Bind(new(biz.EscalationRepo), new(*escalationRepo)),
+	wire.Bind(new(biz.EngineEventRepo), new(*engineEventRepo)),
+	wire.Bind(new(biz.InhibitRepo), new(*inhibitRepo)),
+	wire.Bind(new(biz.RecordRuleRepo), new(*recordRuleRepo)),
+	wire.Bind(new(biz.StatsRepo), new(*statsRepo)),
+	wire.Bind(new(biz.EngineRepo), new(*engineRepo)),
+	wire.Bind(new(biz.SavedViewRepo), new(*alertViewRepo)),
 	// 告警事件对外只读视图（故障管理域消费）。
-	FeedProviderSet,
+	wire.Bind(new(biz.AlertFeedRepo), new(*alertFeedRepo)),
 )
 
-// isUniqueViolation 报告是否唯一约束冲突（constraint 为空不区分约束）。
-// dup: 与 data/cmdb、data/oncall、data/job 各有一份相同的实现。合并的去处只能是 kit/dbx（各域的 data
-// 包不能互相 import），那需要改 kit 与另外三个域的文件，不在本域的改动范围内，留待统一处理。
-func isUniqueViolation(err error, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation &&
-		(constraint == "" || pgErr.ConstraintName == constraint)
-}
+// 编译期断言：每个仓储实现 biz 侧对应的聚合接口。
+var (
+	_ biz.GroupRepo         = (*groupRepo)(nil)
+	_ biz.RoleScopeRepo     = (*roleScopeRepo)(nil)
+	_ biz.DatasourceRepo    = (*datasourceRepo)(nil)
+	_ biz.SecretCipher      = (*SecretBox)(nil)
+	_ biz.QueryClient       = (*QueryClient)(nil)
+	_ biz.RuleRepo          = (*ruleRepo)(nil)
+	_ biz.RuleVersionReader = (*ruleVersionRepo)(nil)
+	_ biz.EvalReader        = (*evalRepo)(nil)
+	_ biz.AlertRepo         = (*alertRepo)(nil)
+	_ biz.NotifyLogRepo     = (*notifyLogRepo)(nil)
+	_ biz.MuteRepo          = (*muteRepo)(nil)
+	_ biz.SubscriptionRepo  = (*subscriptionRepo)(nil)
+	_ biz.OutboxRepo        = (*outboxRepo)(nil)
+	_ biz.AlertEventRepo    = (*alertOpsRepo)(nil)
+	_ biz.AlertOpsRepo      = (*alertOpsRepo)(nil)
+	_ biz.CIIndexRepo       = (*ciIndexRepo)(nil)
+	_ biz.CIIndexTx         = ciIndexTx{}
+	_ biz.CalendarRepo      = (*calendarRepo)(nil)
+	_ biz.ActionRepo        = (*actionRepo)(nil)
+	_ biz.EscalationRepo    = (*escalationRepo)(nil)
+	_ biz.EngineEventRepo   = (*engineEventRepo)(nil)
+	_ biz.InhibitRepo       = (*inhibitRepo)(nil)
+	_ biz.RecordRuleRepo    = (*recordRuleRepo)(nil)
+	_ biz.StatsRepo         = (*statsRepo)(nil)
+	_ biz.EngineRepo        = (*engineRepo)(nil)
+	_ biz.SavedViewRepo     = (*alertViewRepo)(nil)
+	_ biz.AlertFeedRepo     = (*alertFeedRepo)(nil)
+)
 
 // lockCfg 行锁配置版本行：同一张配置表的写事务以它串行化（分组的层级 / 总数上限、缺省数据源的
 // 唯一性都依赖「先查后写」，必须互斥）。事务结束前须调用 bumpCfg。
@@ -93,19 +114,6 @@ const (
 	tableMute         = "monitor_mute"
 	tableSubscription = "monitor_subscription"
 )
-
-// missingOrConflict 乐观锁更新没有命中任何行时区分原因：行不存在（或已删除）返回 notFound，
-// 否则是版本不一致。
-func missingOrConflict(ctx context.Context, tx pgx.Tx, table, id string, notFound error) error {
-	var exists bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+table+" WHERE id = $1 AND delete_time IS NULL)", id).Scan(&exists); err != nil {
-		return fmt.Errorf("check %s exists: %w", table, err)
-	}
-	if !exists {
-		return notFound
-	}
-	return biz.ErrVersionConflict
-}
 
 // sqlArgs 动态条件的实参收集器：add 追加一个实参并返回其占位符（$n）。
 type sqlArgs struct {

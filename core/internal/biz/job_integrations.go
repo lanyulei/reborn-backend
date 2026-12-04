@@ -2,23 +2,18 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
-	jobv1 "github.com/lanyulei/reborn/backend/core/api/job/v1"
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	bizmonitor "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
-	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/jobcontract"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
-	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -32,32 +27,22 @@ import (
 // ---------------------------------------------------------------------------
 
 type jobApprovals struct {
-	runtime     *bizworkflow.RuntimeUsecase
-	definitions *bizworkflow.DefinitionUsecase
+	runtime *bizworkflow.RuntimeUsecase
+	flows   *WorkflowPort
 }
 
 // NewJobApprovals 构造作业审批的流程引擎适配器。
-func NewJobApprovals(runtime *bizworkflow.RuntimeUsecase, definitions *bizworkflow.DefinitionUsecase) bizjob.Approvals {
-	return jobApprovals{runtime: runtime, definitions: definitions}
+func NewJobApprovals(runtime *bizworkflow.RuntimeUsecase, flows *WorkflowPort) bizjob.Approvals {
+	return jobApprovals{runtime: runtime, flows: flows}
 }
 
 // Startable implements bizjob.Approvals.
 func (a jobApprovals) Startable(ctx context.Context, key string) (name string, exists, startable bool, err error) {
-	exists, startable, err = a.definitions.KeyStartable(ctx, key)
-	if err != nil || !exists {
-		return "", exists, startable, err
+	d, err := a.flows.Definition(ctx, key)
+	if err != nil || d == nil {
+		return "", false, false, err
 	}
-	// 名称只用于展示：按标识搜一页，取标识完全相同的那个。
-	items, _, err := a.definitions.List(ctx, bizworkflow.DefinitionFilter{Keyword: key}, 1, paging.MaxPageSize)
-	if err != nil {
-		return "", exists, startable, err
-	}
-	for _, d := range items {
-		if d.Key == key {
-			name = d.Name
-		}
-	}
-	return name, exists, startable, nil
+	return d.Name, true, d.Startable(), nil
 }
 
 // Involved implements bizjob.Approvals。只在用户没有「执行记录」权限时才会问到这里，所以流程引擎
@@ -85,13 +70,15 @@ func (a jobApprovals) StartTx(ctx context.Context, tx bizjob.Tx, p bizjob.Approv
 		}
 		return bizjob.ApprovalOutcome{}, err
 	}
-	outcome := bizjob.ApprovalOutcome{
-		InstanceID: in.ID, Finished: in.Status != bizworkflow.InstanceRunning, Approved: in.Status == bizworkflow.InstanceCompleted,
-	}
-	// 发起即结束且「通过」（审批节点被自动跳过时会这样）：引擎已在同一事务里统计了审批证据，没有人真的
-	// 审批过就不算通过（与监听器同一口径）。
-	if outcome.Finished && outcome.Approved && (in.Approval == nil || !in.Approval.Reviewed(false)) {
-		outcome.Approved, outcome.Reason = false, bizjob.MsgApprovalUnreviewed
+	outcome := bizjob.ApprovalOutcome{InstanceID: in.ID, Finished: in.Status != bizworkflow.InstanceRunning}
+	if outcome.Finished {
+		// 发起即结束（审批节点被自动跳过时会这样）：放行与否只看引擎给出的结论（规则在 workflow 域，与监听器
+		// 同一口径）——以「通过」结束却没有人真的审批过就不算通过。
+		result := bizworkflow.OutcomeOf(in)
+		outcome.Approved = result.Granted(false)
+		if result.Completed() && !outcome.Approved {
+			outcome.Reason = bizjob.MsgApprovalUnreviewed
+		}
 	}
 	return outcome, nil
 }
@@ -118,19 +105,8 @@ func (l jobApprovalListener) OnInstanceFinished(ctx context.Context, tx txrun.Tx
 	default:
 		reason = "审批流程被终止"
 	}
-	approved := in.Status == bizworkflow.InstanceCompleted
-	return l.syncer.Resolve(ctx, tx, in.BusinessID, approved, approved && in.Approval != nil && in.Approval.Reviewed(false), reason)
-}
-
-// jobApprovalViewer 谁能查看作业审批的流程实例（参与者之外）：能看全部执行记录的人——与执行详情同一口径
-// （只有「执行」按钮权限的人只能看自己提交的执行，他是那些流程的发起人，本就是参与者）。
-type jobApprovalViewer struct {
-	authz *bizsystem.AuthzUsecase
-}
-
-// CanViewInstance implements bizworkflow.Viewer.
-func (v jobApprovalViewer) CanViewInstance(ctx context.Context, userID, _ string) (bool, error) {
-	return v.authz.Allowed(ctx, userID, bizsystem.OperationCode(jobv1.OperationJobExecutionServiceListJobExecutions))
+	result := bizworkflow.OutcomeOf(in)
+	return l.syncer.Resolve(ctx, tx, in.BusinessID, result.Completed(), result.Granted(false), reason)
 }
 
 type jobSignals struct {
@@ -156,25 +132,6 @@ func (s jobSignals) Signal(ctx context.Context, instanceID, name string, vars ma
 	return false, false, err
 }
 
-type jobRunPermission struct {
-	authz *bizsystem.AuthzUsecase
-}
-
-// NewJobRunPermission 构造「执行作业」接口权限的判定（与授权中间件同一口径）。
-func NewJobRunPermission(authz *bizsystem.AuthzUsecase) bizjob.RunPermission {
-	return jobRunPermission{authz: authz}
-}
-
-// CanRun implements bizjob.RunPermission.
-func (p jobRunPermission) CanRun(ctx context.Context, userID string) (bool, error) {
-	return p.authz.Allowed(ctx, userID, bizsystem.OperationCode(jobv1.OperationJobExecutionServiceSubmitJobExecution))
-}
-
-// CanViewAll implements bizjob.RunPermission.
-func (p jobRunPermission) CanViewAll(ctx context.Context, userID string) (bool, error) {
-	return p.authz.Allowed(ctx, userID, bizsystem.OperationCode(jobv1.OperationJobExecutionServiceListJobExecutions))
-}
-
 // ---------------------------------------------------------------------------
 // 通知
 // ---------------------------------------------------------------------------
@@ -196,13 +153,9 @@ func NewJobSiteURL(c *conf.Monitor) bizjob.SiteURL {
 // NotifyTx implements bizjob.Notifier。通知内容被通知域拒绝（4xx：标题过长等）只影响这一条通知，
 // 不让它回滚「已通知」的标记而无限重试。
 func (n jobNotifier) NotifyTx(ctx context.Context, tx bizjob.Tx, notice bizjob.Notice) error {
-	payload, err := json.Marshal(notice.Payload)
-	if err != nil {
-		return errors.Join(errJobPayload, err)
-	}
-	_, err = n.events.NotifyEvent(ctx, tx, biznotify.Event{
-		BizID: biznotify.DefaultBizID, EventType: jobcontract.EventExecutionFinished, Severity: notice.Severity,
-		Title: notice.Title, Payload: payload, DedupKey: notice.DedupKey, Recipients: notice.Recipients,
+	_, err := n.events.NotifyEvent(ctx, tx, biznotify.Notice{
+		BizID: biznotify.DefaultBizID, Severity: notice.Severity,
+		Title: notice.Title, Payload: notice.Payload, DedupKey: notice.DedupKey, Recipients: notice.Recipients,
 	})
 	if e := kerrors.FromError(err); err != nil && e != nil && e.Code >= 400 && e.Code < 500 {
 		return nil
@@ -249,17 +202,17 @@ func (f jobFiles) Read(ctx context.Context, userID, fileID string) (*bizjob.Uplo
 // ---------------------------------------------------------------------------
 
 type jobAlerts struct {
-	alerts bizmonitor.AlertReader
-	rules  bizmonitor.RuleLookup
+	alerts bizmonitor.AlertRepo
+	rules  bizmonitor.RuleRepo
 }
 
 // NewJobAlertFeed 构造告警事件来源（告警自愈）。
-func NewJobAlertFeed(alerts bizmonitor.AlertReader, rules bizmonitor.RuleLookup) bizjob.AlertFeed {
+func NewJobAlertFeed(alerts bizmonitor.AlertRepo, rules bizmonitor.RuleRepo) bizjob.AlertFeed {
 	return jobAlerts{alerts: alerts, rules: rules}
 }
 
 // NewJobAlertRules 构造告警规则名称查询。
-func NewJobAlertRules(alerts bizmonitor.AlertReader, rules bizmonitor.RuleLookup) bizjob.AlertRules {
+func NewJobAlertRules(alerts bizmonitor.AlertRepo, rules bizmonitor.RuleRepo) bizjob.AlertRules {
 	return jobAlerts{alerts: alerts, rules: rules}
 }
 
@@ -287,6 +240,3 @@ func (j jobAlerts) FiringAfter(ctx context.Context, after bizjob.AlertCursor, li
 func (j jobAlerts) RuleNames(ctx context.Context, ids []string) (map[string]string, error) {
 	return j.rules.Names(ctx, ids)
 }
-
-// errJobPayload 通知载荷无法编码（不应出现：载荷只含字符串与数字）。
-var errJobPayload = errors.New("job notice payload is not encodable")

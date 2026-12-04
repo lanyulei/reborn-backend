@@ -5,7 +5,8 @@ import (
 	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -21,13 +22,13 @@ const (
 	severityInfo int32 = 1
 )
 
-// 流程通知事件类型（通知域按它匹配路由与模板）。
+// 流程通知事件类型（通知域按它匹配路由与模板；载荷 struct 见 biz/notify/events）。
 const (
-	EventTaskAssigned     = "workflow.task.assigned"
-	EventTaskCC           = "workflow.task.cc"
-	EventInstanceFinished = "workflow.instance.finished"
-	EventTaskRemind       = "workflow.task.remind"
-	EventServiceFailed    = "workflow.service.failed"
+	EventTaskAssigned     = events.WorkflowTaskAssignedEvent
+	EventTaskCC           = events.WorkflowTaskCCEvent
+	EventInstanceFinished = events.WorkflowInstanceFinishedEvent
+	EventTaskRemind       = events.WorkflowTaskRemindEvent
+	EventServiceFailed    = events.WorkflowServiceFailedEvent
 )
 
 // handoverBatch 一次交接请求最多处理的实例数（其余由调用方再次请求）。

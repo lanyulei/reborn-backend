@@ -8,10 +8,11 @@ server:
     # 8010 为 core、8020 为通知管道；数据面走 8030，只暴露 /healthz 与 /metrics。
     addr: 0.0.0.0:8030
     timeout: 5s
-sync:
-  # roles 为空 = 全部角色（scheduler / worker / webhook）；部署时用 SERVER_ROLES=worker 等覆盖。
+    # pprof: true     # 在同一监听上挂出 /debug/pprof/*（只应答本机回环地址）；缺省关闭
+  # roles 为空 = 全部角色（scheduler / worker / webhook）；部署时用 SERVER_ROLES=worker 等覆盖。（旧键 sync.roles 仍被读取，启动时 WARN）
   # webhook 角色暴露 POST /webhook/v1/cmdb/sync/{source_id}（令牌头 X-Cmdb-Webhook-Token）。
   roles: []
+sync:
   scheduler:
     poll_interval: 10s
     stale_multiplier: 3
@@ -20,6 +21,8 @@ sync:
     poll_interval: 2s
     concurrency: 2
     lease: 300s
+    # 单次采集的总时限。另有按「提供方:采集源」的进程内熔断（kit/breaker 缺省）：同一采集源连续 5 次采集失败后 30 秒内
+    # 不再发起采集、任务直接判失败（不等满 collect_timeout），到期放一次探测，成了即恢复；不可配置。
     collect_timeout: 600s
     request_timeout: 3s
     staging_batch: 500
@@ -29,6 +32,15 @@ sync:
     history_retention: 31536000s  # 365d；0 = 不删除
     # 同步任务与运行记录的保留期；每个采集源最近一次运行始终保留。
     run_retention: 15552000s  # 180d；0 = 不清理
+# 出站地址策略（kit/netguard）：采集源的目标地址（云厂商 endpoint、vCenter）缺省只允许公网地址——私网、回环与
+# 链路本地（云元数据）在每次建连时按解析结果拒绝。vCenter 与私有云 endpoint 通常在内网：生产按实际部署打开
+# allow_private，或用 allow_cidrs 收窄到具体网段。开发配置放行私网与回环（本机 docker 里的模拟端点）。
+# 插件采集器的出站在插件进程里，不经这一段。
+outbound:
+  allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
+  allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
+  # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
+  # allow_hosts: ["vcenter.internal"]  # 按主机名放行
 
 # 采集器插件（kit/plugin，cmdb 分组）：缺省不启用。启用后本服务定期扫描 source_dir，把发现的插件文件上报给
 # core（「插件管理」里确认登记），并加载登记在 cmdb 分组下的插件包；采集源的提供方填插件名即由对应插件采集。

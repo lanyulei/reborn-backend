@@ -244,7 +244,9 @@ func TestAuditAppendOnlyDefaultPartitionKeepsDelete(t *testing.T) {
 	e.cleanAuditRows()
 	// 没有对应分区的月份：行落进 DEFAULT。
 	month := e.utcMonth().AddDate(0, 9, 0)
-	lo, hi := month.Format(partitionBoundLayout), month.AddDate(0, 1, 0).Format(partitionBoundLayout)
+	// 边界字面量带显式 UTC 偏移（与 kit/dbx.Partitioner 的写法一致）。
+	const boundLayout = "2006-01-02 15:04:05+00"
+	lo, hi := month.Format(boundLayout), month.AddDate(0, 1, 0).Format(boundLayout)
 	id := e.id()
 	if table := e.insertAuditRow(id, month.Add(12*time.Hour)); table != auditDefault {
 		t.Fatalf("audit without a partition landed in %s, want %s", table, auditDefault)

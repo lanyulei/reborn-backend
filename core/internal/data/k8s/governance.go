@@ -189,11 +189,8 @@ func (r *inspectionRepo) List(ctx context.Context, clusterID string, page, pageS
 // Get implements biz.InspectionRepo。limit ≤ 0 时不读发现项。
 func (r *inspectionRepo) Get(ctx context.Context, id string, namespaces []string, limit int) (*biz.InspectionRun, []*biz.InspectionFinding, error) {
 	run, err := scanInspection(r.data.Pool.QueryRow(ctx, "SELECT "+inspectionColumns+" FROM k8s_inspection_run WHERE id = $1", id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil, biz.ErrInspectionNotFound
-	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("get inspection: %w", err)
+		return nil, nil, dbx.OrNotFoundf(err, biz.ErrInspectionNotFound, "get inspection")
 	}
 	if limit <= 0 {
 		return run, nil, nil

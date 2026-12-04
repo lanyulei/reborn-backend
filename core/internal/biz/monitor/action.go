@@ -15,9 +15,9 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -87,17 +87,15 @@ type ActionRepo interface {
 type ActionDeps struct {
 	Txm      TxManager
 	Actions  ActionRepo
-	Alerts   AlertReader
+	Alerts   AlertRepo
 	Events   AlertEventRepo
-	Links    AlertTicketLinks
-	Linker   AlertLinkWriter
-	CIs      CIIndexReader
+	Ops      AlertOpsRepo
+	CIs      CIIndexRepo
 	Scopes   *ScopeUsecase
 	Dir      Directory
-	Catalog  TicketCatalog
-	Desk     TicketDesk
+	Tickets  Tickets
 	Flows    Workflows
-	CMDB     CMDBViewer
+	CMDB     CMDB
 	Summary  Summarizer
 	Logger   *slog.Logger
 	Settings *conf.Monitor
@@ -109,7 +107,7 @@ type ActionDeps struct {
 // 多实例安全：动作以租约领取（单条 UPDATE … SKIP LOCKED，不跨外部调用持有事务），执行完在一个事务里
 // 落账——回写事件上的关联列、追加时间线、把动作置为终态——并以「仍是待执行且尝试次数等于领取时的值」
 // 围栏：租约过期被别的实例重新领取后，迟到的那次落账整体回滚。外部调用自身幂等：建单与发起流程都以
-// 事件 ID 作幂等键，重做拿回首次的结果；AI 摘要重做只是覆盖；工单评论由 TicketDesk 的实现去重（同一个人
+// 事件 ID 作幂等键，重做拿回首次的结果；AI 摘要重做只是覆盖；工单评论由 Tickets 的实现去重（同一个人
 // 内容相同的评论不重复追加）。
 type ActionUsecase struct {
 	d         ActionDeps
@@ -366,7 +364,7 @@ func (uc *ActionUsecase) ticket(ctx context.Context, a *AlertAction, alert *Aler
 	if err := uc.requireAgent(ctx, agent, "代理提单人"); err != nil {
 		return nil, err
 	}
-	tpl, err := uc.d.Catalog.Template(ctx, a.Payload.TemplateID, agent)
+	tpl, err := uc.d.Tickets.Template(ctx, a.Payload.TemplateID, agent)
 	if err != nil {
 		return nil, err
 	}
@@ -386,12 +384,12 @@ func (uc *ActionUsecase) ticket(ctx context.Context, a *AlertAction, alert *Aler
 			p.ResourceIDs = []string{alert.CIID}
 		}
 	}
-	t, err := uc.d.Desk.Create(ctx, p)
+	t, err := uc.d.Tickets.Create(ctx, p)
 	if err != nil {
 		return nil, actionExternal(err)
 	}
 	return &actionOutcome{commit: func(ctx context.Context, tx txrun.Tx) (int32, string, error) {
-		linked, existing, err := uc.d.Linker.LinkTicketTx(ctx, tx, alert.ID, t.ID)
+		linked, existing, err := uc.d.Ops.LinkTicketTx(ctx, tx, alert.ID, t.ID)
 		if isNotFound(err) {
 			return mc.ActionSkipped, "告警事件不存在", nil
 		}
@@ -481,7 +479,7 @@ func (uc *ActionUsecase) workflow(ctx context.Context, a *AlertAction, alert *Al
 		if err := uc.appendTx(ctx, tx, alert.ID, mc.AlertEventWorkflow, agent, mc.AlertEventDetail{WorkflowInstanceID: instanceID}); err != nil {
 			return 0, "", err
 		}
-		return mc.ActionDone, "", uc.d.Linker.SetWorkflowInstanceTx(ctx, tx, alert.ID, instanceID)
+		return mc.ActionDone, "", uc.d.Ops.SetWorkflowInstanceTx(ctx, tx, alert.ID, instanceID)
 	}}, nil
 }
 
@@ -576,7 +574,7 @@ func (uc *ActionUsecase) aiSummary(ctx context.Context, alert *Alert) (*actionOu
 		if err := uc.appendTx(ctx, tx, alert.ID, mc.AlertEventAISummary, "", mc.AlertEventDetail{}); err != nil {
 			return 0, "", err
 		}
-		return mc.ActionDone, "", uc.d.Linker.SetAISummaryTx(ctx, tx, alert.ID, summary)
+		return mc.ActionDone, "", uc.d.Ops.SetAISummaryTx(ctx, tx, alert.ID, summary)
 	}}, nil
 }
 
@@ -609,7 +607,7 @@ func (uc *ActionUsecase) ticketNote(ctx context.Context, alert *Alert) (*actionO
 	if alert.TicketID == "" {
 		return actionSkip("事件没有关联工单")
 	}
-	links, err := uc.d.Links.TicketLinks(ctx, []string{alert.ID})
+	links, err := uc.d.Ops.TicketLinks(ctx, []string{alert.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -617,7 +615,7 @@ func (uc *ActionUsecase) ticketNote(ctx context.Context, alert *Alert) (*actionO
 	if !ok || link.TicketID != alert.TicketID || link.Creator == "" {
 		return actionSkip("找不到关联工单的提单人")
 	}
-	if err := uc.d.Desk.Comment(ctx, link.TicketID, link.Creator, recoveryNote(alert, uc.now())); err != nil {
+	if err := uc.d.Tickets.Comment(ctx, link.TicketID, link.Creator, recoveryNote(alert, uc.now())); err != nil {
 		return nil, actionExternal(err)
 	}
 	return &actionOutcome{commit: func(ctx context.Context, tx txrun.Tx) (int32, string, error) {

@@ -14,16 +14,20 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/job/v1;v1";
 service JobProjectService {
   // ListJobProjects 分页查询项目。
   rpc ListJobProjects(ListJobProjectsRequest) returns (ListJobProjectsResponse) {
+    option (system.v1.perm) = "job.project.list_job_projects";
     option (google.api.http) = {get: "/api/v1/job/project"};
     option (system.v1.title) = "查询作业项目";
   }
   // GetJobProject 查询项目详情。
   rpc GetJobProject(GetJobProjectRequest) returns (GetJobProjectResponse) {
+    option (system.v1.perm) = "job.project.get_job_project";
     option (google.api.http) = {get: "/api/v1/job/project/{id}"};
     option (system.v1.title) = "查询作业项目详情";
   }
   // CreateJobProject 新建项目；名称重复返回 409 JOB_PROJECT_NAME_EXISTS。
   rpc CreateJobProject(CreateJobProjectRequest) returns (CreateJobProjectResponse) {
+    option (system.v1.perm) = "job.project.create_job_project";
+    option (system.v1.no_tool) = true;  // 仓库令牌明文不经过模型
     option (google.api.http) = {
       post: "/api/v1/job/project"
       body: "*"
@@ -32,6 +36,8 @@ service JobProjectService {
   }
   // UpdateJobProject 编辑项目（整体替换；secret 不传则保留原值）。version 不一致返回 409 JOB_VERSION_CONFLICT。
   rpc UpdateJobProject(UpdateJobProjectRequest) returns (UpdateJobProjectResponse) {
+    option (system.v1.perm) = "job.project.update_job_project";
+    option (system.v1.no_tool) = true;  // 仓库令牌明文不经过模型
     option (google.api.http) = {
       put: "/api/v1/job/project/{id}"
       body: "*"
@@ -40,11 +46,13 @@ service JobProjectService {
   }
   // DeleteJobProject 删除项目；仍被作业模板使用时拒绝（409 JOB_PROJECT_IN_USE）。
   rpc DeleteJobProject(DeleteJobProjectRequest) returns (DeleteJobProjectResponse) {
+    option (system.v1.perm) = "job.project.delete_job_project";
     option (google.api.http) = {delete: "/api/v1/job/project/{id}"};
     option (system.v1.title) = "删除作业项目";
   }
   // ListJobProjectOptions 项目下拉选项（仅 ID、名称、分支）；供编辑作业模板时选择。
   rpc ListJobProjectOptions(ListJobProjectOptionsRequest) returns (ListJobProjectOptionsResponse) {
+    option (system.v1.perm) = "job.project.list_job_project_options";
     option (google.api.http) = {get: "/api/v1/job/project-option"};
     option (system.v1.title) = "查询作业项目选项";
   }

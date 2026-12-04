@@ -25,4 +25,31 @@ option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_swagger) = {
 extend google.protobuf.MethodOptions {
   // title 操作的中文显示名（权限配置界面勾选树展示用）。
   string title = 51000;
+  // perm 接口权限的稳定标识：授权存储（system_permission.operation）、登录档案里的权限并集、授权判定与
+  // 助手工具目录都只认它。与 rpc 名字解耦：rpc 改名不影响已授权数据；改 perm 等于新建一个权限（要配迁移）。
+  // 形如 <域>.<服务>.<动作>（snake_case），全局唯一，启动期与测试都会核对。免鉴权 / 自助接口也要有值
+  //（用于字典表与审计），只是不可授权。
+  string perm = 51001;
+  // anonymous 免登录（不要求 Authorization）：登录、刷新、登录页静态资源、凭令牌自带凭据的开放接口与公开页。
+  // 这类接口自然也免接口授权，且不进入可授权操作的枚举。
+  bool anonymous = 51007;
+  // self_service 需登录但免接口授权的自助接口（登出、本人档案 / 头像 / 密码、通用附件、通知收件人要能打开的
+  // 详情等）：访问控制在用例层。不进入可授权操作的枚举。
+  bool self_service = 51008;
+  // body_limit_bytes 请求体上限：0 = 通用上限（8 MiB）；>0 = 该接口专用上限；-1 = 不在 core 限制（请求体不缓冲地
+  // 流向数据面，由数据面按自己的上限截断，如向容器上传文件）。传输层按 HTTP 路由模板匹配。
+  int64 body_limit_bytes = 51009;
+  // no_tool 不作为助手的对话工具：助手自身接口（递归无意义）、二进制 HttpBody、要先上传文件、直接改动目标主机
+  // 这类必须由人在界面上操作的入口。原因写在 rpc 的注释里。
+  bool no_tool = 51002;
+  // secret_response 响应里带明文凭据（接入令牌 / 签名密钥 / kubeconfig）：永不进入工具目录，前端以外的任何
+  // 转发（含 AI 数据面）都不该拿到它。service/aiplane 的守护测试会按响应字段名核对标注是否齐全。
+  bool secret_response = 51003;
+  // tool_allowed 对缺省不开放给助手的域（容器平台：助手只诊断、不动手）逐个放行；其它域不需要。
+  bool tool_allowed = 51004;
+  // read_only 用 POST 承载但不写任何数据（预览 / 预检 / 查询时序库）：按读工具处理，执行前不需要用户确认。
+  // 只标确认过无副作用的接口；没标的非 GET 一律按写处理。
+  bool read_only = 51005;
+  // resident 常驻工具：工具按模块懒加载时也始终下发（跨模块的通用能力，如知识库检索）。
+  bool resident = 51006;
 }

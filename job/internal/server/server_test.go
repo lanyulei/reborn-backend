@@ -17,8 +17,10 @@ import (
 	"github.com/lanyulei/reborn/backend/job/internal/conf"
 	"github.com/lanyulei/reborn/backend/job/internal/service"
 	"github.com/lanyulei/reborn/backend/job/internal/worker"
+	"github.com/lanyulei/reborn/backend/kit/httpx"
 	"github.com/lanyulei/reborn/backend/kit/jobcontract"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	"github.com/go-kratos/kratos/v3/transport"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -35,15 +37,15 @@ func TestNewRoles(t *testing.T) {
 		return roles
 	}
 	all := must(&conf.Server{})
-	if !all.Has(conf.RoleEngine) || !all.Has(conf.RoleRunner) || len(all.List()) != 2 {
-		t.Fatalf("empty config must enable all roles: %v", all.List())
+	if !all.Has(conf.RoleEngine) || !all.Has(conf.RoleRunner) || len(all.List(conf.AllRoles...)) != 2 {
+		t.Fatalf("empty config must enable all roles: %v", all.List(conf.AllRoles...))
 	}
-	if nilConf := must(nil); len(nilConf.List()) != 2 {
-		t.Fatalf("nil config must enable all roles: %v", nilConf.List())
+	if nilConf := must(nil); len(nilConf.List(conf.AllRoles...)) != 2 {
+		t.Fatalf("nil config must enable all roles: %v", nilConf.List(conf.AllRoles...))
 	}
 	only := must(&conf.Server{Roles: []string{" Runner "}})
 	if only.Has("engine") || !only.Has("runner") {
-		t.Fatalf("roles = %v", only.List())
+		t.Fatalf("roles = %v", only.List(conf.AllRoles...))
 	}
 	if _, err := conf.NewRoles(&conf.Server{Roles: []string{"runner", "bogus"}}); err == nil {
 		t.Fatal("unknown role must fail assembly instead of being silently dropped")
@@ -51,10 +53,10 @@ func TestNewRoles(t *testing.T) {
 	t.Setenv("SERVER_ROLES", "engine")
 	env := must(&conf.Server{Roles: []string{"runner"}})
 	if !env.Has("engine") || env.Has("runner") {
-		t.Fatalf("env must take precedence: %v", env.List())
+		t.Fatalf("env must take precedence: %v", env.List(conf.AllRoles...))
 	}
 	t.Setenv("SERVER_ROLES", "runner, engine")
-	if got := must(nil).List(); !slices.Equal(got, []string{"engine", "runner"}) {
+	if got := must(nil).List(conf.AllRoles...); !slices.Equal(got, []string{"engine", "runner"}) {
 		t.Fatalf("list order = %v", got)
 	}
 }
@@ -143,7 +145,7 @@ func newService(t *testing.T) (*service.RunnerService, *biz.RunnerUsecase, *biz.
 func TestRunnerAPIServer(t *testing.T) {
 	svc, _, _, token := newService(t)
 	engine := conf.Roles{conf.RoleEngine: {}}
-	srv, err := NewRunnerAPIServer(engine, &conf.Server{Runner: &conf.Server_RunnerAPI{Addr: "127.0.0.1:0"}}, svc, testLogger())
+	srv, err := NewRunnerAPIServer(engine, &conf.Server{Runner: &conf.Server_RunnerAPI{Addr: "127.0.0.1:0", AllowPlaintext: true}}, svc, testLogger(), httpx.NewAuthFailureWindow())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,14 +171,14 @@ func TestRunnerAPIServer(t *testing.T) {
 	}
 
 	// 证书与私钥必须成对；文件不存在即装配失败。
-	if _, err := NewRunnerAPIServer(engine, &conf.Server{Runner: &conf.Server_RunnerAPI{CertFile: "/x/cert.pem"}}, svc, testLogger()); err == nil {
+	if _, err := NewRunnerAPIServer(engine, &conf.Server{Runner: &conf.Server_RunnerAPI{CertFile: "/x/cert.pem"}}, svc, testLogger(), httpx.NewAuthFailureWindow()); err == nil {
 		t.Fatal("cert without key must be rejected")
 	}
-	if _, err := NewRunnerAPIServer(engine, &conf.Server{Runner: &conf.Server_RunnerAPI{CertFile: "/x/cert.pem", KeyFile: "/x/key.pem"}}, svc, testLogger()); err == nil {
+	if _, err := NewRunnerAPIServer(engine, &conf.Server{Runner: &conf.Server_RunnerAPI{CertFile: "/x/cert.pem", KeyFile: "/x/key.pem"}}, svc, testLogger(), httpx.NewAuthFailureWindow()); err == nil {
 		t.Fatal("missing certificate files must be rejected")
 	}
 	// 未启用 engine 角色：不构造监听（也不读证书）。
-	none, err := NewRunnerAPIServer(conf.Roles{conf.RoleRunner: {}}, &conf.Server{Runner: &conf.Server_RunnerAPI{CertFile: "/x/cert.pem"}}, svc, testLogger())
+	none, err := NewRunnerAPIServer(conf.Roles{conf.RoleRunner: {}}, &conf.Server{Runner: &conf.Server_RunnerAPI{CertFile: "/x/cert.pem"}}, svc, testLogger(), httpx.NewAuthFailureWindow())
 	if err != nil || none != nil {
 		t.Fatalf("runner-only role: %v %v", none, err)
 	}
@@ -187,7 +189,7 @@ func TestNewServersAndRunnerByRole(t *testing.T) {
 	engine, runnerOnly := conf.Roles{conf.RoleEngine: {}}, conf.Roles{conf.RoleRunner: {}}
 	both := conf.Roles{conf.RoleEngine: {}, conf.RoleRunner: {}}
 	hs := NewHTTPServer(&conf.Server{}, testLogger(), pinger{})
-	api, err := NewRunnerAPIServer(engine, &conf.Server{}, svc, testLogger())
+	api, err := NewRunnerAPIServer(engine, &conf.Server{Runner: &conf.Server_RunnerAPI{AllowPlaintext: true}}, svc, testLogger(), httpx.NewAuthFailureWindow())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +228,33 @@ func TestNewServersAndRunnerByRole(t *testing.T) {
 	if len(got) != 5 {
 		t.Fatalf("both servers = %d", len(got))
 	}
-	if _, ok := got[1].(*afterRunner); !ok {
+	if u, ok := got[1].(interface{ Unwrap() transport.Server }); !ok || u.Unwrap() != transport.Server(api) {
 		t.Fatalf("runner api must be wrapped to stop after the runner, got %T", got[1])
+	}
+}
+
+// 执行节点协议监听的接入令牌失败限量：同一来源连续 20 次令牌无效后，第 21 次 429（即使令牌正确）；节点被停用的
+// 403 不计失败；窗口过后恢复。
+func TestRunnerAPIAuthFailureLimit(t *testing.T) {
+	svc, _, _, token := newService(t)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	window := throttle.NewWindow(throttle.WindowOptions{Per: httpx.AuthFailureWindow, MaxFailures: httpx.AuthFailureLimit, Now: func() time.Time { return now }})
+	srv, err := NewRunnerAPIServer(conf.Roles{conf.RoleEngine: {}}, &conf.Server{Runner: &conf.Server_RunnerAPI{Addr: "127.0.0.1:0", AllowPlaintext: true}}, svc, testLogger(), window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	for i := range httpx.AuthFailureLimit {
+		if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, "bad"); code != http.StatusUnauthorized {
+			t.Fatalf("failure %d: status %d, want 401", i+1, code)
+		}
+	}
+	if code, body := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, token); code != http.StatusTooManyRequests || !strings.Contains(body, "RATELIMIT") {
+		t.Fatalf("21st request: status %d %q, want 429 RATELIMIT even with the right token", code, body)
+	}
+	now = now.Add(httpx.AuthFailureWindow)
+	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, token); code != http.StatusOK {
+		t.Fatalf("after the window: status %d, want 200", code)
 	}
 }

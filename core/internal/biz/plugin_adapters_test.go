@@ -13,7 +13,7 @@ import (
 	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 )
 
 // providerUsageStub 采集源对提供方的引用情况桩。
@@ -46,7 +46,7 @@ func (c channelPluginUsageStub) PluginsInUse(_ context.Context, names []string) 
 
 func notifyBundle(name string, items ...string) *bizplugin.Bundle {
 	digest := sha256.Sum256([]byte("notify/" + name))
-	b := &bizplugin.Bundle{Group: pluginhost.GroupNotify, Name: name, Version: "1", FileName: name, SHA256: hex.EncodeToString(digest[:]), Enabled: true}
+	b := &bizplugin.Bundle{Group: contract.GroupNotify, Name: name, Version: "1", FileName: name, SHA256: hex.EncodeToString(digest[:]), Enabled: true}
 	for _, item := range items {
 		b.Items = append(b.Items, bizplugin.Item{Name: item})
 	}
@@ -55,9 +55,9 @@ func notifyBundle(name string, items ...string) *bizplugin.Bundle {
 
 func cmdbBundle(name string, items ...string) *bizplugin.Bundle {
 	digest := sha256.Sum256([]byte(name)) // 同一摘要只能登记在一个插件包下
-	b := &bizplugin.Bundle{Group: pluginhost.GroupCMDB, Name: name, Version: "1", FileName: name, SHA256: hex.EncodeToString(digest[:]), Enabled: true}
+	b := &bizplugin.Bundle{Group: contract.GroupCMDB, Name: name, Version: "1", FileName: name, SHA256: hex.EncodeToString(digest[:]), Enabled: true}
 	for _, item := range items {
-		b.Items = append(b.Items, bizplugin.Item{Name: item, Meta: pluginhost.ItemMeta{Models: []string{cmdbcontract.ModelCloudHost}}})
+		b.Items = append(b.Items, bizplugin.Item{Name: item, Meta: contract.ItemMeta{Models: []string{cmdbcontract.ModelCloudHost}}})
 	}
 	return b
 }
@@ -68,7 +68,7 @@ func TestPluginAndCmdbWiring(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	checkers := NewPluginUsageCheckers(providerUsageStub{inUse: []string{"huawei_ecs"}}, channelPluginUsageStub{})
-	if len(checkers) != 2 || checkers[0].Group() != pluginhost.GroupCMDB || checkers[1].Group() != pluginhost.GroupNotify {
+	if len(checkers) != 2 || checkers[0].Group() != contract.GroupCMDB || checkers[1].Group() != contract.GroupNotify {
 		t.Fatalf("checkers = %+v", checkers)
 	}
 	uc := bizplugin.NewBundleUsecase(testfake.NewPluginStore(), checkers)
@@ -87,7 +87,7 @@ func TestPluginAndCmdbWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 通知分组里的同名约束不归 cmdb 的检查器管。
-	notify := &bizplugin.Bundle{Group: pluginhost.GroupNotify, Name: "sms_pack", Version: "1", FileName: "sms", SHA256: strings.Repeat("cd", 32), Items: []bizplugin.Item{{Name: "sms_x"}}}
+	notify := &bizplugin.Bundle{Group: contract.GroupNotify, Name: "sms_pack", Version: "1", FileName: "sms", SHA256: strings.Repeat("cd", 32), Items: []bizplugin.Item{{Name: "sms_x"}}}
 	if _, err := uc.Create(ctx, notify); err != nil {
 		t.Fatalf("notify bundle: %v", err)
 	}
@@ -96,11 +96,11 @@ func TestPluginAndCmdbWiring(t *testing.T) {
 		t.Fatalf("delete a bundle referenced by sync sources: %v", err)
 	}
 	// 去掉仍被引用的插件同样拒绝；只去掉没被引用的可以。
-	keepUnused := []bizplugin.Item{{Name: "huawei_rds", Meta: pluginhost.ItemMeta{Models: []string{cmdbcontract.ModelCloudHost}}}}
+	keepUnused := []bizplugin.Item{{Name: "huawei_rds", Meta: contract.ItemMeta{Models: []string{cmdbcontract.ModelCloudHost}}}}
 	if _, err := uc.Update(ctx, used.ID, bizplugin.BundleUpdate{Items: &keepUnused}); !errors.Is(err, bizplugin.ErrBundleInUse) {
 		t.Fatalf("drop a referenced plugin from its bundle: %v", err)
 	}
-	keepUsed := []bizplugin.Item{{Name: "huawei_ecs", Meta: pluginhost.ItemMeta{Models: []string{cmdbcontract.ModelCloudHost}}}}
+	keepUsed := []bizplugin.Item{{Name: "huawei_ecs", Meta: contract.ItemMeta{Models: []string{cmdbcontract.ModelCloudHost}}}}
 	if _, err := uc.Update(ctx, used.ID, bizplugin.BundleUpdate{Items: &keepUsed}); err != nil {
 		t.Fatalf("drop an unreferenced plugin from its bundle: %v", err)
 	}

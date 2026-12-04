@@ -11,14 +11,22 @@ const statsMaxRange = 366 * 24 * time.Hour
 
 // StatsUsecase 统计。
 type StatsUsecase struct {
-	d        *Deps
+	d        *CoreDeps
+	r        *ReviewDeps
 	settings *SettingsUsecase
 	now      func() time.Time
 }
 
-// NewStatsUsecase new a StatsUsecase.
-func NewStatsUsecase(d *Deps, settings *SettingsUsecase) *StatsUsecase {
-	return &StatsUsecase{d: d, settings: settings, now: time.Now}
+// NewStatsUsecase new a StatsUsecase；必填依赖缺失时返回错误。
+func NewStatsUsecase(d *CoreDeps, r *ReviewDeps, settings *SettingsUsecase) (*StatsUsecase, error) {
+	const what = "incident stats usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := r.require(what); err != nil {
+		return nil, err
+	}
+	return &StatsUsecase{d: d, r: r, settings: settings, now: time.Now}, nil
 }
 
 // normalizeRange 缺省近 30 天；校验范围。
@@ -39,7 +47,7 @@ func (uc *StatsUsecase) normalizeRange(start, end *time.Time, businessID string)
 
 // Overview 概览。
 func (uc *StatsUsecase) Overview(ctx context.Context, businessID string) (*OverviewStats, error) {
-	return uc.d.Stats.Overview(ctx, businessID, uc.now())
+	return uc.r.Stats.Overview(ctx, businessID, uc.now())
 }
 
 // Trend 趋势。
@@ -51,7 +59,7 @@ func (uc *StatsUsecase) Trend(ctx context.Context, start, end *time.Time, busine
 	if bucket == "" {
 		bucket = "day"
 	}
-	return uc.d.Stats.Trend(ctx, r, bucket)
+	return uc.r.Stats.Trend(ctx, r, bucket)
 }
 
 // Efficiency 效率指标。
@@ -70,7 +78,7 @@ func (uc *StatsUsecase) Efficiency(ctx context.Context, start, end *time.Time, b
 	if err != nil {
 		return nil, err
 	}
-	rows, err := uc.d.Stats.Efficiency(ctx, r)
+	rows, err := uc.r.Stats.Efficiency(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -80,14 +88,14 @@ func (uc *StatsUsecase) Efficiency(ctx context.Context, start, end *time.Time, b
 			out.ReopenRate = float32(row.Reopened) / float32(row.Count)
 		}
 	}
-	required, overdue, err := uc.d.Stats.ReviewOverdue(ctx, r, uc.now())
+	required, overdue, err := uc.r.Stats.ReviewOverdue(ctx, r, uc.now())
 	if err != nil {
 		return nil, err
 	}
 	if required > 0 {
 		out.ReviewOverdue = float32(overdue) / float32(required)
 	}
-	total, done, err := uc.d.Items.Counts(ctx, r)
+	total, done, err := uc.r.Items.Counts(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +119,7 @@ func (uc *StatsUsecase) Distribution(ctx context.Context, start, end *time.Time,
 	if err != nil {
 		return nil, err
 	}
-	d, err := uc.d.Stats.Distribution(ctx, r)
+	d, err := uc.r.Stats.Distribution(ctx, r)
 	if err != nil {
 		return nil, err
 	}

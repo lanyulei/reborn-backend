@@ -760,13 +760,13 @@ const file_job_v1_script_proto_rawDesc = "" +
 	"\x06script\x18\x01 \x01(\v2\x11.job.v1.JobScriptR\x06script\"2\n" +
 	"\x16DeleteJobScriptRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x19\n" +
-	"\x17DeleteJobScriptResponse2\xa8\x05\n" +
-	"\x10JobScriptService\x12~\n" +
-	"\x0eListJobScripts\x12\x1d.job.v1.ListJobScriptsRequest\x1a\x1e.job.v1.ListJobScriptsResponse\"-\xc2\xf3\x18\x0f查询脚本库\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/job/script\x12\x80\x01\n" +
-	"\fGetJobScript\x12\x1b.job.v1.GetJobScriptRequest\x1a\x1c.job.v1.GetJobScriptResponse\"5\xc2\xf3\x18\x12查询脚本详情\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/job/script/{id}\x12\x81\x01\n" +
-	"\x0fCreateJobScript\x12\x1e.job.v1.CreateJobScriptRequest\x1a\x1f.job.v1.CreateJobScriptResponse\"-\xc2\xf3\x18\f新建脚本\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/api/v1/job/script\x12\x86\x01\n" +
-	"\x0fUpdateJobScript\x12\x1e.job.v1.UpdateJobScriptRequest\x1a\x1f.job.v1.UpdateJobScriptResponse\"2\xc2\xf3\x18\f编辑脚本\x82\xd3\xe4\x93\x02\x1c:\x01*\x1a\x17/api/v1/job/script/{id}\x12\x83\x01\n" +
-	"\x0fDeleteJobScript\x12\x1e.job.v1.DeleteJobScriptRequest\x1a\x1f.job.v1.DeleteJobScriptResponse\"/\xc2\xf3\x18\f删除脚本\x82\xd3\xe4\x93\x02\x19*\x17/api/v1/job/script/{id}B7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"\x17DeleteJobScriptResponse2\xc5\x06\n" +
+	"\x10JobScriptService\x12\x9d\x01\n" +
+	"\x0eListJobScripts\x12\x1d.job.v1.ListJobScriptsRequest\x1a\x1e.job.v1.ListJobScriptsResponse\"L\xc2\xf3\x18\x0f查询脚本库\xca\xf3\x18\x1bjob.script.list_job_scripts\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/job/script\x12\x9d\x01\n" +
+	"\fGetJobScript\x12\x1b.job.v1.GetJobScriptRequest\x1a\x1c.job.v1.GetJobScriptResponse\"R\xc2\xf3\x18\x12查询脚本详情\xca\xf3\x18\x19job.script.get_job_script\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/job/script/{id}\x12\xa1\x01\n" +
+	"\x0fCreateJobScript\x12\x1e.job.v1.CreateJobScriptRequest\x1a\x1f.job.v1.CreateJobScriptResponse\"M\xc2\xf3\x18\f新建脚本\xca\xf3\x18\x1cjob.script.create_job_script\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/api/v1/job/script\x12\xa6\x01\n" +
+	"\x0fUpdateJobScript\x12\x1e.job.v1.UpdateJobScriptRequest\x1a\x1f.job.v1.UpdateJobScriptResponse\"R\xc2\xf3\x18\f编辑脚本\xca\xf3\x18\x1cjob.script.update_job_script\x82\xd3\xe4\x93\x02\x1c:\x01*\x1a\x17/api/v1/job/script/{id}\x12\xa3\x01\n" +
+	"\x0fDeleteJobScript\x12\x1e.job.v1.DeleteJobScriptRequest\x1a\x1f.job.v1.DeleteJobScriptResponse\"O\xc2\xf3\x18\f删除脚本\xca\xf3\x18\x1cjob.script.delete_job_script\x82\xd3\xe4\x93\x02\x19*\x17/api/v1/job/script/{id}B7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_script_proto_rawDescOnce sync.Once

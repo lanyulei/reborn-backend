@@ -2,7 +2,6 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 	"slices"
 	"strings"
@@ -76,14 +75,17 @@ func (c *webhookCache) invalidate() {
 
 // WebhookUsecase Webhook 订阅的维护与出站投递。
 type WebhookUsecase struct {
-	d     *Deps
+	d     *CoreDeps
 	cache *webhookCache
 	now   func() time.Time
 }
 
-// NewWebhookUsecase new a WebhookUsecase.
-func NewWebhookUsecase(d *Deps, inc *IncidentUsecase) *WebhookUsecase {
-	return &WebhookUsecase{d: d, cache: inc.hooks, now: time.Now}
+// NewWebhookUsecase new a WebhookUsecase；必填依赖缺失时返回错误。
+func NewWebhookUsecase(d *CoreDeps, inc *IncidentUsecase) (*WebhookUsecase, error) {
+	if err := d.require("incident webhook usecase"); err != nil {
+		return nil, err
+	}
+	return &WebhookUsecase{d: d, cache: inc.hooks, now: time.Now}, nil
 }
 
 // WebhookSpec 可编辑内容。
@@ -285,13 +287,4 @@ func backoff(attempts int32, base, maxWait time.Duration) time.Duration {
 		d *= 2
 	}
 	return min(d, maxWait)
-}
-
-// jsonRaw 便捷编码（失败回退空对象）。
-func jsonRaw(v any) json.RawMessage {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return json.RawMessage("{}")
-	}
-	return raw
 }

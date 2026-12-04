@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/loop"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
@@ -18,31 +19,39 @@ import (
 // ProviderSet is worker providers.
 var ProviderSet = wire.NewSet(NewSet)
 
+// Hooks 指标钩子（server.Metrics 实现；nil 安全）。
+type Hooks struct {
+	// Recorder 各循环的迭代计数（kit/loop.Recorder）。
+	Recorder loop.Recorder
+	Observer biz.SendObserver
+	// OnBreaker sender 装配后回注熔断只读视图（熔断打开 gauge）。
+	OnBreaker func(biz.BreakerView)
+}
+
+func (h *Hooks) recorder() loop.Recorder {
+	if h == nil {
+		return nil
+	}
+	return h.Recorder
+}
+
 // Set 全部后台循环（按角色由 server 层挑选装配）。
 type Set struct {
-	ConfigRefresher *Loop
-	Relay           *Loop // 仅 NATS 骨干（pg 下为 nil）
-	Router          *Loop
-	Sweeper         *Loop
-	Sender          *Loop
-	Dlq             *Loop
-	Maintenance     *Loop
+	ConfigRefresher *loop.Loop
+	Relay           *loop.Loop // 仅 NATS 骨干（pg 下为 nil）
+	Router          *loop.Loop
+	Sweeper         *loop.Loop
+	Sender          *loop.Loop
+	Dlq             *loop.Loop
+	Maintenance     *loop.Loop
 	// Plugins 渠道插件登记表比对循环；未启用插件运行时为 nil。随 sender 角色启动。
-	Plugins *Loop
+	Plugins *loop.Loop
 }
 
-func dur(d *durationpb.Duration, def time.Duration) time.Duration {
-	if d == nil || d.AsDuration() <= 0 {
-		return def
-	}
-	return d.AsDuration()
-}
-
-func num(v int32, def int) int {
-	if v <= 0 {
-		return def
-	}
-	return int(v)
+// retention 保留期：未设置或 0 = 不删除（kitconf.Retention 的口径）。
+func retention(d *durationpb.Duration) time.Duration {
+	keep, _ := kitconf.Retention(d)
+	return keep
 }
 
 // NewSet 构造循环并注入 conf 参数到各用例；配置快照在此同步完成首次加载
@@ -57,11 +66,11 @@ func NewSet(c *conf.Pipeline, cfg *biz.ConfigCache, router *biz.RouterUsecase, s
 		return nil, fmt.Errorf("initial config load: %w", err)
 	}
 	rc, sc, dc, mc := c.GetRouter(), c.GetSender(), c.GetDlq(), c.GetMaintenance()
-	router.WithOptions(biz.RouterOptions{MaxRouteAttempts: rc.GetMaxRouteAttempts(), MaxAggWindow: dur(rc.GetMaxAggregateWindow(), 5*time.Minute)})
+	router.WithOptions(biz.RouterOptions{MaxRouteAttempts: rc.GetMaxRouteAttempts(), MaxAggWindow: kitconf.Dur(rc.GetMaxAggregateWindow(), 5*time.Minute)})
 	sender.WithOptions(biz.SenderOptions{
-		Lease: dur(sc.GetLease(), 5*time.Minute), SendTimeout: dur(sc.GetSendTimeout(), 3*time.Second),
-		MaxSendTimeout: dur(sc.GetMaxSendTimeout(), 10*time.Second),
-		RenderTimeout:  dur(sc.GetRenderTimeout(), 100*time.Millisecond), Concurrency: num(sc.GetConcurrency(), 16),
+		Lease: kitconf.Dur(sc.GetLease(), 5*time.Minute), SendTimeout: kitconf.Dur(sc.GetSendTimeout(), 3*time.Second),
+		MaxSendTimeout: kitconf.Dur(sc.GetMaxSendTimeout(), 10*time.Second),
+		RenderTimeout:  kitconf.Dur(sc.GetRenderTimeout(), 100*time.Millisecond), Concurrency: kitconf.Num(sc.GetConcurrency(), 16),
 		MaxAttempts: sc.GetMaxAttempts(),
 	})
 	if hooks != nil && hooks.Observer != nil {
@@ -70,30 +79,31 @@ func NewSet(c *conf.Pipeline, cfg *biz.ConfigCache, router *biz.RouterUsecase, s
 	if hooks != nil && hooks.OnBreaker != nil {
 		hooks.OnBreaker(sender.Breaker())
 	}
+	rec := hooks.recorder()
 	ret := mc.GetRetention()
 	// ingress 入参此前从未接线（conf.proto 与 config.yaml 都已公布）：
 	//   - pipeline.ingress.clock_skew：HMAC 时间戳允许偏差（防重放窗口）；
 	//   - pipeline.maintenance.retention.dedup：按 conf.proto 注释「同时是 ingress 写入的 expire_time」。
 	// 两个 With* 都忽略非正值，未配置时保持缺省（5 分钟 / 24 小时）。
-	producerAuth.WithClockSkew(dur(c.GetIngress().GetClockSkew(), 5*time.Minute))
-	ingress.WithDedupTTL(dur(ret.GetDedup(), 24*time.Hour))
-	maintenance.WithPartitionsAhead(num(mc.GetPartitionsAhead(), 2)).WithRetention(biz.Retention{
-		Event: dur(ret.GetEvent(), 0), Dispatch: dur(ret.GetDispatch(), 0), DeliveryLog: dur(ret.GetDeliveryLog(), 0),
-		Dlq: dur(ret.GetDlq(), 0), Dedup: dur(ret.GetDedup(), 0), AggGroup: dur(ret.GetAggGroup(), 0),
+	producerAuth.WithClockSkew(kitconf.Dur(c.GetIngress().GetClockSkew(), 5*time.Minute))
+	ingress.WithDedupTTL(kitconf.Dur(ret.GetDedup(), 24*time.Hour))
+	maintenance.WithPartitionsAhead(kitconf.Num(mc.GetPartitionsAhead(), 2)).WithRetention(biz.Retention{
+		Event: retention(ret.GetEvent()), Dispatch: retention(ret.GetDispatch()), DeliveryLog: retention(ret.GetDeliveryLog()),
+		Dlq: retention(ret.GetDlq()), Dedup: retention(ret.GetDedup()), AggGroup: retention(ret.GetAggGroup()),
 	})
 
-	routerBatch, senderBatch, dlqBatch := num(rc.GetBatchSize(), 500), num(sc.GetBatchSize(), 100), num(dc.GetBatchSize(), 100)
-	reapEvery := dur(sc.GetReapInterval(), 30*time.Second)
+	routerBatch, senderBatch, dlqBatch := kitconf.Num(rc.GetBatchSize(), 500), kitconf.Num(sc.GetBatchSize(), 100), kitconf.Num(dc.GetBatchSize(), 100)
+	reapEvery := kitconf.Dur(sc.GetReapInterval(), 30*time.Second)
 	var lastReap time.Time
 
 	s := &Set{
-		ConfigRefresher: NewLoop("config", dur(rc.GetConfigPoll(), 10*time.Second), logger, hooks, func(ctx context.Context) (int, error) {
+		ConfigRefresher: loop.New("config", kitconf.Dur(rc.GetConfigPoll(), 10*time.Second), logger, rec, func(ctx context.Context) (int, error) {
 			return 0, cfg.Refresh(ctx)
 		}),
-		Router: NewLoop("router", dur(rc.GetPollInterval(), 200*time.Millisecond), logger, hooks, func(ctx context.Context) (int, error) {
+		Router: loop.New("router", kitconf.Dur(rc.GetPollInterval(), 200*time.Millisecond), logger, rec, func(ctx context.Context) (int, error) {
 			return router.RouteOnce(ctx, routerBatch)
 		}),
-		Sender: NewLoop("sender", dur(sc.GetPollInterval(), 200*time.Millisecond), logger, hooks, func(ctx context.Context) (int, error) {
+		Sender: loop.New("sender", kitconf.Dur(sc.GetPollInterval(), 200*time.Millisecond), logger, rec, func(ctx context.Context) (int, error) {
 			if time.Since(lastReap) >= reapEvery {
 				lastReap = time.Now()
 				if n, err := sender.ReapOnce(ctx, senderBatch); err != nil {
@@ -104,28 +114,29 @@ func NewSet(c *conf.Pipeline, cfg *biz.ConfigCache, router *biz.RouterUsecase, s
 			}
 			return sender.SendOnce(ctx, senderBatch)
 		}),
-		Dlq: NewLoop("dlq", dur(dc.GetPollInterval(), 5*time.Second), logger, hooks, func(ctx context.Context) (int, error) {
+		Dlq: loop.New("dlq", kitconf.Dur(dc.GetPollInterval(), 5*time.Second), logger, rec, func(ctx context.Context) (int, error) {
 			return dlq.ReplayOnce(ctx, dlqBatch)
 		}),
 	}
 	if plugins != nil {
 		// 每个实例各自比对（不选主）：插件进程是实例本地的。启动后立即跑第一轮。
-		s.Plugins = NewLoop("plugin-sync", pluginhost.SyncInterval(pc), logger, hooks, plugins.Sync)
+		s.Plugins = loop.New("plugin-sync", pluginhost.SyncInterval(pc), logger, rec, plugins.Sync)
 	}
-	sweepLeader := &leaderLoop{key: biz.LockSweeper, locker: locker, log: logger}
-	s.Sweeper = NewLoop("sweeper", dur(rc.GetSweepInterval(), time.Second), logger, hooks, func(ctx context.Context) (int, error) {
-		return sweepLeader.run(ctx, func(ctx context.Context) (int, error) { return sweeper.SweepOnce(ctx, 100) })
+	// 选主循环：持锁连接每轮探活（kit/loop.Leader + dbx.TryAdvisoryLock 的探针），连接断即失主并重新竞争。
+	sweepLeader := loop.NewLeader(biz.LockSweeper, locker, logger)
+	s.Sweeper = loop.New("sweeper", kitconf.Dur(rc.GetSweepInterval(), time.Second), logger, rec, func(ctx context.Context) (int, error) {
+		return sweepLeader.Run(ctx, func(ctx context.Context) (int, error) { return sweeper.SweepOnce(ctx, 100) })
 	})
 	if relay != nil && relay.Enabled() {
 		nc := c.GetNats()
-		relayBatch := num(nc.GetRelayBatch(), 500)
-		s.Relay = NewLoop("relay", dur(nc.GetRelayPoll(), 200*time.Millisecond), logger, hooks, func(ctx context.Context) (int, error) {
+		relayBatch := kitconf.Num(nc.GetRelayBatch(), 500)
+		s.Relay = loop.New("relay", kitconf.Dur(nc.GetRelayPoll(), 200*time.Millisecond), logger, rec, func(ctx context.Context) (int, error) {
 			return relay.RelayOnce(ctx, relayBatch)
 		})
 	}
-	maintLeader := &leaderLoop{key: biz.LockMaintenance, locker: locker, log: logger}
-	s.Maintenance = NewLoop("maintenance", dur(mc.GetInterval(), time.Hour), logger, hooks, func(ctx context.Context) (int, error) {
-		return maintLeader.run(ctx, func(ctx context.Context) (int, error) {
+	maintLeader := loop.NewLeader(biz.LockMaintenance, locker, logger)
+	s.Maintenance = loop.New("maintenance", kitconf.Dur(mc.GetInterval(), time.Hour), logger, rec, func(ctx context.Context) (int, error) {
+		return maintLeader.Run(ctx, func(ctx context.Context) (int, error) {
 			return 0, maintenance.RunOnce(ctx, time.Now().UTC())
 		})
 	})

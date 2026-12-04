@@ -27,7 +27,9 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/k8s/internal/biz"
+	"github.com/lanyulei/reborn/backend/kit/breaker"
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -90,6 +92,8 @@ type Options struct {
 	SyncTimeout time.Duration
 	// MemoryLimit 进程堆内存上限（字节）；0 = 不限。
 	MemoryLimit uint64
+	// Outbound Helm 仓库地址（含索引里的下载地址与重定向目标）的出站策略（配置 outbound，kit/netguard）。
+	Outbound netguard.Policy
 }
 
 func (o Options) withDefaults() Options {
@@ -128,6 +132,9 @@ type Manager struct {
 
 	// helm 在途的 Helm 写操作（见 helm_release.go）。
 	helm *helmOps
+
+	// breaker 按集群的熔断（见 breaker.go）；nil = 不熔断（测试里零散构造的 Manager）。
+	breaker *breaker.Breaker
 }
 
 var (
@@ -143,7 +150,9 @@ var (
 
 // NewManager new a Manager.
 func NewManager(opener SecretOpener, scopes ScopeReader, creds CredentialReader, tunnel TunnelDialer, opts Options, log *slog.Logger) *Manager {
-	return &Manager{opener: opener, scopes: scopes, creds: creds, tunnel: tunnel, opts: opts.withDefaults(), log: log, conns: map[string]*conn{}, helm: newHelmOps()}
+	m := &Manager{opener: opener, scopes: scopes, creds: creds, tunnel: tunnel, opts: opts.withDefaults(), log: log, conns: map[string]*conn{}, helm: newHelmOps()}
+	m.breaker = newClusterBreaker(m)
+	return m
 }
 
 // Connect implements biz.Connector：以新配置替换旧连接。构造失败时登记一条「坏连接」，
@@ -313,6 +322,10 @@ func (m *Manager) build(c *biz.Cluster, spec *directSpec) (*conn, error) {
 	var base2, base1 http.RoundTripper = h2, h1
 	if spec == nil && c.AccessMode == k8scontract.AccessAgent {
 		base2, base1 = cappedTransport{next: h2, limit: maxTunnelResponse}, cappedTransport{next: h1, limit: maxTunnelResponse}
+	}
+	if m.breaker != nil && c.ID != "" {
+		// 按集群熔断（见 breaker.go）：连接测试（spec != nil）的临时集群没有 id，不参与。
+		base2, base1 = breakerTransport{next: base2, b: m.breaker, key: c.ID}, breakerTransport{next: base1, b: m.breaker, key: c.ID}
 	}
 	nc.userRT = userRoundTripper{next: bearerRoundTripper{token: token, next: base2}}
 	nc.userH1 = userRoundTripper{next: bearerRoundTripper{token: token, next: base1}}

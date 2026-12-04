@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	notifyevents "github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
 	"github.com/lanyulei/reborn/backend/kit/eventbus/events"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -137,11 +138,11 @@ func (uc *NotifyUsecase) notice(e *FinishedExecution) Notice {
 	return Notice{
 		Severity: noticeSeverity(e.Status),
 		Title:    truncateBytes(truncateRunes("作业"+text+"："+e.Name, 80), noticeTitleMaxBytes),
-		Payload: map[string]any{
-			"execution_id": e.ID, "name": e.Name, "kind": e.Kind, "status": e.Status, "status_text": text,
-			"error": e.Error, "trigger": e.Trigger, "trigger_text": triggerText[e.Trigger],
-			"host_total": e.HostTotal, "host_ok": e.HostOK, "host_failed": e.HostFailed, "host_unreachable": e.HostUnreachable,
-			"duration": duration, "url": uc.siteURL + executionPath + e.ID,
+		Payload: notifyevents.JobExecutionFinished{
+			ExecutionID: e.ID, Name: e.Name, Kind: e.Kind, Status: e.Status, StatusText: text,
+			Error: e.Error, Trigger: e.Trigger, TriggerText: triggerText[e.Trigger],
+			HostTotal: e.HostTotal, HostOK: e.HostOK, HostFailed: e.HostFailed, HostUnreachable: e.HostUnreachable,
+			Duration: duration, URL: uc.siteURL + executionPath + e.ID,
 		},
 		// 去重键带状态与结束时间：「结果未知」之后节点恢复、作业跑完，真实结果还要再通知一次；
 		// 恢复后再次失联也是一次新的「结果未知」。

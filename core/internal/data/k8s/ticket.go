@@ -10,8 +10,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -79,11 +79,8 @@ func (r *ticketRepo) Redeem(ctx context.Context, hash []byte) (*biz.ExecTicket, 
 	err := r.data.Pool.QueryRow(ctx,
 		`DELETE FROM k8s_exec_ticket WHERE token_hash = $1 AND expire_time > now()
 		 RETURNING user_id::text, cluster_id::text, params`, hash).Scan(&t.UserID, &t.ClusterID, &params)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrTicketInvalid
-	}
 	if err != nil {
-		return nil, fmt.Errorf("redeem k8s exec ticket: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrTicketInvalid, "redeem k8s exec ticket")
 	}
 	if err := json.Unmarshal(params, &t.Params); err != nil {
 		return nil, fmt.Errorf("decode k8s exec params: %w", err)

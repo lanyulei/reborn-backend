@@ -32,7 +32,9 @@ type Bootstrap struct {
 	// llm 对话模型接入（原 core 的 assistant 段）。
 	Llm *LLM `protobuf:"bytes,4,opt,name=llm,proto3" json:"llm,omitempty"`
 	// complete 一次性补全（供 core 的监控 / 故障 AI 摘要调用）的预算。
-	Complete      *Complete `protobuf:"bytes,7,opt,name=complete,proto3" json:"complete,omitempty"`
+	Complete *Complete `protobuf:"bytes,7,opt,name=complete,proto3" json:"complete,omitempty"`
+	// outbound 出站地址策略（llm.base_url 的模型接口）：缺省拒绝私网、回环与链路本地地址。core 的地址不受这一段约束。
+	Outbound      *kitconf.Outbound `protobuf:"bytes,8,opt,name=outbound,proto3" json:"outbound,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -98,6 +100,13 @@ func (x *Bootstrap) GetLlm() *LLM {
 func (x *Bootstrap) GetComplete() *Complete {
 	if x != nil {
 		return x.Complete
+	}
+	return nil
+}
+
+func (x *Bootstrap) GetOutbound() *kitconf.Outbound {
+	if x != nil {
+		return x.Outbound
 	}
 	return nil
 }
@@ -443,14 +452,15 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xbd\x01\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xec\x01\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
 	".conf.DataR\x04data\x12!\n" +
 	"\x05plane\x18\x03 \x01(\v2\v.conf.PlaneR\x05plane\x12\x1b\n" +
 	"\x03llm\x18\x04 \x01(\v2\t.conf.LLMR\x03llm\x12*\n" +
-	"\bcomplete\x18\a \x01(\v2\x0e.conf.CompleteR\bcomplete\"A\n" +
+	"\bcomplete\x18\a \x01(\v2\x0e.conf.CompleteR\bcomplete\x12-\n" +
+	"\boutbound\x18\b \x01(\v2\x11.kitconf.OutboundR\boutbound\"A\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\"5\n" +
@@ -494,9 +504,10 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Plane)(nil),               // 3: conf.Plane
 	(*LLM)(nil),                 // 4: conf.LLM
 	(*Complete)(nil),            // 5: conf.Complete
-	(*kitconf.HTTP)(nil),        // 6: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 7: kitconf.Database
-	(*durationpb.Duration)(nil), // 8: google.protobuf.Duration
+	(*kitconf.Outbound)(nil),    // 6: kitconf.Outbound
+	(*kitconf.HTTP)(nil),        // 7: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 8: kitconf.Database
+	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
@@ -504,17 +515,18 @@ var file_conf_conf_proto_depIdxs = []int32{
 	3,  // 2: conf.Bootstrap.plane:type_name -> conf.Plane
 	4,  // 3: conf.Bootstrap.llm:type_name -> conf.LLM
 	5,  // 4: conf.Bootstrap.complete:type_name -> conf.Complete
-	6,  // 5: conf.Server.http:type_name -> kitconf.HTTP
-	7,  // 6: conf.Data.database:type_name -> kitconf.Database
-	8,  // 7: conf.Plane.catalog_refresh:type_name -> google.protobuf.Duration
-	8,  // 8: conf.LLM.timeout:type_name -> google.protobuf.Duration
-	8,  // 9: conf.LLM.llm_connect_timeout:type_name -> google.protobuf.Duration
-	8,  // 10: conf.LLM.tool_timeout:type_name -> google.protobuf.Duration
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	6,  // 5: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
+	7,  // 6: conf.Server.http:type_name -> kitconf.HTTP
+	8,  // 7: conf.Data.database:type_name -> kitconf.Database
+	9,  // 8: conf.Plane.catalog_refresh:type_name -> google.protobuf.Duration
+	9,  // 9: conf.LLM.timeout:type_name -> google.protobuf.Duration
+	9,  // 10: conf.LLM.llm_connect_timeout:type_name -> google.protobuf.Duration
+	9,  // 11: conf.LLM.tool_timeout:type_name -> google.protobuf.Duration
+	12, // [12:12] is the sub-list for method output_type
+	12, // [12:12] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

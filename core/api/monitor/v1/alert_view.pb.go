@@ -719,12 +719,12 @@ const file_monitor_v1_alert_view_proto_rawDesc = "" +
 	"\x04view\x18\x01 \x01(\v2\x15.monitor.v1.AlertViewR\x04view\"2\n" +
 	"\x16DeleteAlertViewRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x19\n" +
-	"\x17DeleteAlertViewResponse2\x9a\x05\n" +
-	"\x17MonitorAlertViewService\x12\x97\x01\n" +
-	"\x0eListAlertViews\x12!.monitor.v1.ListAlertViewsRequest\x1a\".monitor.v1.ListAlertViewsResponse\">\xc2\xf3\x18\x18查询告警聚合视图\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/alert-view\x12\x9d\x01\n" +
-	"\x0fCreateAlertView\x12\".monitor.v1.CreateAlertViewRequest\x1a#.monitor.v1.CreateAlertViewResponse\"A\xc2\xf3\x18\x18保存告警聚合视图\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/alert-view\x12\xa2\x01\n" +
-	"\x0fUpdateAlertView\x12\".monitor.v1.UpdateAlertViewRequest\x1a#.monitor.v1.UpdateAlertViewResponse\"F\xc2\xf3\x18\x18修改告警聚合视图\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/alert-view/{id}\x12\x9f\x01\n" +
-	"\x0fDeleteAlertView\x12\".monitor.v1.DeleteAlertViewRequest\x1a#.monitor.v1.DeleteAlertViewResponse\"C\xc2\xf3\x18\x18删除告警聚合视图\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/alert-view/{id}B;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\x17DeleteAlertViewResponse2\xb9\x06\n" +
+	"\x17MonitorAlertViewService\x12\xbe\x01\n" +
+	"\x0eListAlertViews\x12!.monitor.v1.ListAlertViewsRequest\x1a\".monitor.v1.ListAlertViewsResponse\"e\xc2\xf3\x18\x18查询告警聚合视图\xca\xf3\x18#monitor.alert_view.list_alert_views\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/alert-view\x12\xc5\x01\n" +
+	"\x0fCreateAlertView\x12\".monitor.v1.CreateAlertViewRequest\x1a#.monitor.v1.CreateAlertViewResponse\"i\xc2\xf3\x18\x18保存告警聚合视图\xca\xf3\x18$monitor.alert_view.create_alert_view\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/alert-view\x12\xca\x01\n" +
+	"\x0fUpdateAlertView\x12\".monitor.v1.UpdateAlertViewRequest\x1a#.monitor.v1.UpdateAlertViewResponse\"n\xc2\xf3\x18\x18修改告警聚合视图\xca\xf3\x18$monitor.alert_view.update_alert_view\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/alert-view/{id}\x12\xc7\x01\n" +
+	"\x0fDeleteAlertView\x12\".monitor.v1.DeleteAlertViewRequest\x1a#.monitor.v1.DeleteAlertViewResponse\"k\xc2\xf3\x18\x18删除告警聚合视图\xca\xf3\x18$monitor.alert_view.delete_alert_view\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/alert-view/{id}B;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_alert_view_proto_rawDescOnce sync.Once

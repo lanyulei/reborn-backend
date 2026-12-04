@@ -163,7 +163,7 @@ func TestCIEnvRepo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	repo := NewCIEnvRepo(e.d)
+	repo := NewCIIndexRepo(e.d)
 	envs, err := repo.ListEnvs(ctx, 200)
 	if err != nil || !slices.Equal(envs, []string{"dev", "prod", "test"}) {
 		t.Fatalf("ListEnvs = %v, %v", envs, err)
@@ -212,7 +212,7 @@ func TestRuleP2_AsCoreLoginRole(t *testing.T) {
 	if _, _, err := limited.rules.List(ctx, biz.RuleFilter{Groups: biz.GroupFilter{All: true}, EscalationID: escID}, 1, 10); err != nil {
 		t.Fatalf("List as login role: %v", err)
 	}
-	if _, err := NewCIEnvRepo(d).ListEnvs(ctx, 10); err != nil {
+	if _, err := NewCIIndexRepo(d).ListEnvs(ctx, 10); err != nil {
 		t.Fatalf("ListEnvs as login role: %v", err)
 	}
 	if err := limited.rules.Delete(ctx, r, biz.RuleChange{Action: mc.RuleActionDelete, Summary: "删除", Operator: uAlice}); err != nil {

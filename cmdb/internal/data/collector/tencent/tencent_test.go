@@ -13,6 +13,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 type memSink struct{ items []*biz.Resource }
@@ -69,7 +70,7 @@ func TestCollector_Discover(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"Response": map[string]any{"TotalCount": 101, "InstanceSet": set}})
 	}))
 	defer srv.Close()
-	c := New(2 * time.Second)
+	c := New(2*time.Second, netguard.Policy{})
 	src := &biz.Source{Provider: cmdbcontract.ProviderTencent, Config: []byte(fmt.Sprintf(`{"region":"ap-guangzhou","secret_id":"sid","endpoint":%q}`, srv.URL))}
 	sink := &memSink{}
 	if err := c.Discover(context.Background(), src, secret, sink); err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 	"github.com/lanyulei/reborn/backend/notify/internal/data/channel"
@@ -20,7 +21,7 @@ import (
 // ProviderSet is data providers.
 var ProviderSet = wire.NewSet(
 	NewData,
-	NewSecretBox,
+	NewSecretBox, wire.Bind(new(secretbox.Opener), new(*secretbox.Box)),
 	NewConfigRepo, wire.Bind(new(biz.ConfigRepo), new(*configRepo)),
 	NewRateBucketRepo, wire.Bind(new(biz.RateBucketSyncer), new(*rateBucketRepo)), wire.Bind(new(biz.RateLimiter), new(*rateBucketRepo)),
 	NewNatsBackbone, NewBackboneStatus, NewRelayer,

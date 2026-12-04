@@ -13,7 +13,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
 	"github.com/go-kratos/kratos/v3/errors"

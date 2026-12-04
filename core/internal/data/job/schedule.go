@@ -99,11 +99,8 @@ func (r *scheduleRepo) List(ctx context.Context, filter biz.ScheduleFilter, page
 // Get implements biz.ScheduleRepo.
 func (r *scheduleRepo) Get(ctx context.Context, id string) (*biz.Schedule, error) {
 	s, err := scanSchedule(r.data.Pool.QueryRow(ctx, scheduleSelect+" WHERE s.id = $1 AND s.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrScheduleNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job schedule: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrScheduleNotFound, "get job schedule")
 	}
 	return s, nil
 }
@@ -129,7 +126,7 @@ func (r *scheduleRepo) Write(ctx context.Context, op biz.WriteOp, s *biz.Schedul
 		return err
 	}
 	wrap := func(err error, what string) error {
-		if isUniqueViolation(err, "uk_job_schedule_name") {
+		if dbx.IsUniqueViolation(err, "uk_job_schedule_name") {
 			return biz.ErrScheduleNameExists
 		}
 		return fmt.Errorf("%s job schedule: %w", what, err)
@@ -280,11 +277,8 @@ func (r *triggerRepo) List(ctx context.Context, filter biz.TriggerFilter, page, 
 // Get implements biz.TriggerRepo.
 func (r *triggerRepo) Get(ctx context.Context, id string) (*biz.Trigger, error) {
 	t, err := scanTrigger(r.data.Pool.QueryRow(ctx, triggerSelect+" WHERE g.id = $1 AND g.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrTriggerNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job trigger: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrTriggerNotFound, "get job trigger")
 	}
 	return t, nil
 }
@@ -313,7 +307,7 @@ func (r *triggerRepo) Write(ctx context.Context, op biz.WriteOp, t *biz.Trigger,
 		return fmt.Errorf("encode job trigger alert match: %w", err)
 	}
 	wrap := func(err error, what string) error {
-		if isUniqueViolation(err, "uk_job_trigger_name") {
+		if dbx.IsUniqueViolation(err, "uk_job_trigger_name") {
 			return biz.ErrTriggerNameExists
 		}
 		return fmt.Errorf("%s job trigger: %w", what, err)
@@ -370,11 +364,8 @@ func (r *triggerRepo) Token(ctx context.Context, id string) (biz.TriggerToken, e
 	err := r.data.Pool.QueryRow(ctx,
 		"SELECT token_hash, token_sealed FROM job_trigger WHERE id = $1 AND type = $2 AND delete_time IS NULL AND token_hash IS NOT NULL",
 		id, jc.TriggerTypeAPI).Scan(&t.Hash, &t.Sealed)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return t, biz.ErrTriggerNotFound
-	}
 	if err != nil {
-		return t, fmt.Errorf("get job trigger token: %w", err)
+		return t, dbx.OrNotFoundf(err, biz.ErrTriggerNotFound, "get job trigger token")
 	}
 	return t, nil
 }
@@ -472,11 +463,8 @@ func (r *fireRepo) Begin(ctx context.Context, f *biz.TriggerFire, cooldownS int3
 		var last *time.Time
 		var now time.Time
 		err := tx.QueryRow(ctx, "SELECT last_fire_time, now() FROM job_trigger WHERE id = $1 AND delete_time IS NULL FOR UPDATE", f.TriggerID).Scan(&last, &now)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return biz.ErrTriggerNotFound
-		}
 		if err != nil {
-			return fmt.Errorf("lock job trigger: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrTriggerNotFound, "lock job trigger")
 		}
 		got, err := scanFire(tx.QueryRow(ctx, "SELECT "+fireColumns+" FROM job_trigger_fire f WHERE f.trigger_id = $1 AND f.ref = $2", f.TriggerID, f.Ref).Scan)
 		if err == nil {
@@ -547,8 +535,8 @@ func (r *fireRepo) Claim(ctx context.Context, limit int, lease time.Duration) ([
 		   FROM job_trigger_fire p
 		   JOIN job_execution e ON e.id = p.execution_id
 		   CROSS JOIN LATERAL (
-		     SELECT bool_and(x.status NOT IN (1, 2, 9) AND (x.status <> 8 OR x.finish_time < now() - interval '5 minutes')) AS finished, bool_and(x.status = 3) AS all_ok,
-		            COALESCE(max(x.status) FILTER (WHERE x.status <> 3), 3) AS worst
+		     SELECT bool_and(x.status NOT IN (`+sqlActiveStatuses+`) AND (x.status <> `+sqlStatusUnknown+` OR x.finish_time < now() - interval '5 minutes')) AS finished, bool_and(x.status = `+sqlStatusSuccess+`) AS all_ok,
+		            COALESCE(max(x.status) FILTER (WHERE x.status <> `+sqlStatusSuccess+`), `+sqlStatusSuccess+`) AS worst
 		     FROM job_execution x WHERE x.id = e.id OR (e.group_id IS NOT NULL AND x.group_id = e.group_id)
 		   ) s
 		   WHERE p.signal_state = 1 AND p.signal_next_time <= now() AND s.finished

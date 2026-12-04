@@ -16,12 +16,9 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
-	"github.com/lanyulei/reborn/backend/kit/plugin"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -58,20 +55,11 @@ type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// mapBundleUniqueViolation 将唯一约束冲突（23505）按约束名映射为业务哨兵错误。
-func mapBundleUniqueViolation(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-		switch pgErr.ConstraintName {
-		case "uk_plugin_bundle_name":
-			return biz.ErrBundleNameExists
-		case "uk_plugin_bundle_sha256":
-			return biz.ErrBundleDigestExists
-		case "plugin_item_pkey":
-			return biz.ErrItemNameExists
-		}
-	}
-	return err
+// bundleUniqueErrors 唯一约束名 → 业务哨兵（dbx.MapUniqueViolation）。
+var bundleUniqueErrors = map[string]error{
+	"uk_plugin_bundle_name":   biz.ErrBundleNameExists,
+	"uk_plugin_bundle_sha256": biz.ErrBundleDigestExists,
+	"plugin_item_pkey":        biz.ErrItemNameExists,
 }
 
 // bundleSelectColumns 是插件包查询列序，与 scanBundle 对应（id 转文本，sha256 为 char(64) 无填充）。
@@ -157,7 +145,7 @@ func attachInstanceSummary(ctx context.Context, q querier, bundles []*biz.Bundle
 		 JOIN plugin_bundle b ON b.id = i.bundle_id
 		 WHERE i.bundle_id = ANY($1::uuid[]) AND `+liveCondition("i.report_time")+`
 		 GROUP BY i.bundle_id`,
-		ids, pluginhost.StateFailed, plugin.StateQuarantined, plugin.StateDisabled)
+		ids, pluginhost.StateFailed, pluginhost.StateQuarantined, pluginhost.StateDisabled)
 	if err != nil {
 		return fmt.Errorf("summarize plugin instances: %w", err)
 	}
@@ -187,7 +175,7 @@ func insertItems(ctx context.Context, tx pgx.Tx, bundleID, group string, items [
 		if _, err := tx.Exec(ctx,
 			"INSERT INTO plugin_item (name, bundle_id, group_code, title, meta) VALUES ($1, $2, $3, $4, $5::jsonb)",
 			items[i].Name, bundleID, group, items[i].Title, string(meta)); err != nil {
-			return mapBundleUniqueViolation(fmt.Errorf("insert plugin item: %w", err))
+			return dbx.MapUniqueViolation(fmt.Errorf("insert plugin item: %w", err), bundleUniqueErrors)
 		}
 	}
 	return nil
@@ -223,10 +211,7 @@ func lockBundle(ctx context.Context, tx pgx.Tx, id string) (*biz.Bundle, error) 
 	current, err := scanBundle(tx.QueryRow(ctx,
 		"SELECT "+bundleSelectColumns+" FROM plugin_bundle WHERE id = $1 FOR UPDATE", id).Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrBundleNotFound
-		}
-		return nil, fmt.Errorf("lock plugin bundle: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrBundleNotFound, "lock plugin bundle")
 	}
 	rows, err := tx.Query(ctx,
 		"SELECT name, bundle_id::text, group_code, title, meta FROM plugin_item WHERE bundle_id = $1 ORDER BY name FOR UPDATE", id)
@@ -261,7 +246,7 @@ func (r *bundleRepo) CreateBundle(ctx context.Context, bundle *biz.Bundle, audit
 			bundle.ID, bundle.Group, bundle.Name, bundle.Version, bundle.FileName, bundle.SHA256,
 			dbx.NilIfEmptyBytes(bundle.Signature), string(limits), bundle.Enabled, bundle.Remark,
 			basedata.OperatorArg(ctx)); err != nil {
-			return mapBundleUniqueViolation(fmt.Errorf("insert plugin bundle: %w", err))
+			return dbx.MapUniqueViolation(fmt.Errorf("insert plugin bundle: %w", err), bundleUniqueErrors)
 		}
 		if err := insertItems(ctx, tx, bundle.ID, bundle.Group, bundle.Items); err != nil {
 			return err
@@ -299,7 +284,7 @@ func (r *bundleRepo) MutateBundle(ctx context.Context, id string, mutate func(ct
 			 WHERE id = $1`,
 			id, m.Next.Version, m.Next.FileName, m.Next.SHA256, dbx.NilIfEmptyBytes(m.Next.Signature), string(limits),
 			m.Next.Enabled, m.Next.Remark, m.BumpRevision, m.BumpRestart, basedata.OperatorArg(ctx)); err != nil {
-			return mapBundleUniqueViolation(fmt.Errorf("update plugin bundle: %w", err))
+			return dbx.MapUniqueViolation(fmt.Errorf("update plugin bundle: %w", err), bundleUniqueErrors)
 		}
 		if m.ReplaceItems {
 			if _, err := tx.Exec(ctx, "DELETE FROM plugin_item WHERE bundle_id = $1", id); err != nil {
@@ -337,10 +322,7 @@ func (r *bundleRepo) GetBundle(ctx context.Context, id string) (*biz.Bundle, err
 	bundle, err := scanBundle(r.data.Pool.QueryRow(ctx,
 		"SELECT "+bundleSelectColumns+" FROM plugin_bundle WHERE id = $1", id).Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrBundleNotFound
-		}
-		return nil, fmt.Errorf("get plugin bundle: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrBundleNotFound, "get plugin bundle")
 	}
 	if err := attachItems(ctx, r.data.Pool, []*biz.Bundle{bundle}); err != nil {
 		return nil, err

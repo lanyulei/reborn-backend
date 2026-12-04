@@ -28,11 +28,14 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/job/v1;v1";
 service JobTriggerService {
   // ListJobTriggers 分页查询触发器。
   rpc ListJobTriggers(ListJobTriggersRequest) returns (ListJobTriggersResponse) {
+    option (system.v1.perm) = "job.trigger.list_job_triggers";
     option (google.api.http) = {get: "/api/v1/job/trigger"};
     option (system.v1.title) = "查询触发器";
   }
   // CreateJobTrigger 新建触发器；接口触发器同时返回调用令牌（只返回这一次）。
   rpc CreateJobTrigger(CreateJobTriggerRequest) returns (CreateJobTriggerResponse) {
+    option (system.v1.perm) = "job.trigger.create_job_trigger";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/job/trigger"
       body: "*"
@@ -41,6 +44,7 @@ service JobTriggerService {
   }
   // UpdateJobTrigger 编辑触发器（整体替换，类型不可改；启停也经此接口）。负责人变更为当前操作人。
   rpc UpdateJobTrigger(UpdateJobTriggerRequest) returns (UpdateJobTriggerResponse) {
+    option (system.v1.perm) = "job.trigger.update_job_trigger";
     option (google.api.http) = {
       put: "/api/v1/job/trigger/{id}"
       body: "*"
@@ -49,6 +53,8 @@ service JobTriggerService {
   }
   // ResetJobTriggerToken 重置接口触发器的调用令牌：旧令牌立即失效，返回新令牌。
   rpc ResetJobTriggerToken(ResetJobTriggerTokenRequest) returns (ResetJobTriggerTokenResponse) {
+    option (system.v1.perm) = "job.trigger.reset_job_trigger_token";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/job/trigger/{id}:reset-token"
       body: "*"
@@ -57,11 +63,13 @@ service JobTriggerService {
   }
   // DeleteJobTrigger 删除触发器：其调用令牌立即失效；已提交的执行不受影响。
   rpc DeleteJobTrigger(DeleteJobTriggerRequest) returns (DeleteJobTriggerResponse) {
+    option (system.v1.perm) = "job.trigger.delete_job_trigger";
     option (google.api.http) = {delete: "/api/v1/job/trigger/{id}"};
     option (system.v1.title) = "删除触发器";
   }
   // ListJobTriggerFires 分页查询触发记录（含被跳过与失败的），按触发时间倒序。
   rpc ListJobTriggerFires(ListJobTriggerFiresRequest) returns (ListJobTriggerFiresResponse) {
+    option (system.v1.perm) = "job.trigger.list_job_trigger_fires";
     option (google.api.http) = {get: "/api/v1/job/trigger-fire"};
     option (system.v1.title) = "查询触发记录";
   }

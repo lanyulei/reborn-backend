@@ -28,12 +28,11 @@ const subscriptionHitWindow = 7 * 24 * time.Hour
 // （他人、值班表、群）时要求对所选分组全部可管理。
 type SubscriptionUsecase struct {
 	scopes *ScopeUsecase
-	reader SubscriptionReader
-	writer SubscriptionWriter
-	logs   NotifyLogReader
-	alerts AlertReader
-	mutes  MuteReader
-	rules  RuleReader
+	subs   SubscriptionRepo
+	logs   NotifyLogRepo
+	alerts AlertRepo
+	mutes  MuteRepo
+	rules  RuleRepo
 	names  names
 	now    func() time.Time
 }
@@ -41,14 +40,12 @@ type SubscriptionUsecase struct {
 // SubscriptionDeps 订阅用例的依赖。
 type SubscriptionDeps struct {
 	Scopes      *ScopeUsecase
-	Reader      SubscriptionReader
-	Writer      SubscriptionWriter
-	Logs        NotifyLogReader
-	Alerts      AlertReader
-	Mutes       MuteReader
-	Rules       RuleReader
-	RuleLookup  RuleLookup
-	Datasources DatasourceLookup
+	Subs        SubscriptionRepo
+	Logs        NotifyLogRepo
+	Alerts      AlertRepo
+	Mutes       MuteRepo
+	Rules       RuleRepo
+	Datasources DatasourceRepo
 	Dir         Directory
 	Schedules   Schedules
 }
@@ -56,8 +53,8 @@ type SubscriptionDeps struct {
 // NewSubscriptionUsecase new a SubscriptionUsecase.
 func NewSubscriptionUsecase(d SubscriptionDeps) *SubscriptionUsecase {
 	return &SubscriptionUsecase{
-		scopes: d.Scopes, reader: d.Reader, writer: d.Writer, logs: d.Logs, alerts: d.Alerts, mutes: d.Mutes, rules: d.Rules,
-		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.RuleLookup}, now: time.Now,
+		scopes: d.Scopes, subs: d.Subs, logs: d.Logs, alerts: d.Alerts, mutes: d.Mutes, rules: d.Rules,
+		names: names{dir: d.Dir, schedules: d.Schedules, datasources: d.Datasources, rules: d.Rules}, now: time.Now,
 	}
 }
 
@@ -88,7 +85,7 @@ func (uc *SubscriptionUsecase) List(ctx context.Context, userID string, q Subscr
 			return []*SubscriptionView{}, 0, nil
 		}
 	}
-	subs, total, err := uc.reader.List(ctx, filter, page, pageSize)
+	subs, total, err := uc.subs.List(ctx, filter, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -115,7 +112,7 @@ func (uc *SubscriptionUsecase) Get(ctx context.Context, userID, id string) (*Sub
 	if err != nil {
 		return nil, err
 	}
-	s, err := uc.reader.Get(ctx, id)
+	s, err := uc.subs.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +322,7 @@ func (uc *SubscriptionUsecase) Create(ctx context.Context, userID string, spec S
 		return nil, err
 	}
 	s := &Subscription{ID: id, Spec: spec, OwnerID: userID}
-	if err := uc.writer.Create(ctx, s); err != nil {
+	if err := uc.subs.Create(ctx, s); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, userID, scope, id)
@@ -348,7 +345,7 @@ func (uc *SubscriptionUsecase) Update(ctx context.Context, userID, id string, sp
 	if err != nil {
 		return nil, err
 	}
-	cur, err := uc.reader.Get(ctx, id)
+	cur, err := uc.subs.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +355,7 @@ func (uc *SubscriptionUsecase) Update(ctx context.Context, userID, id string, sp
 	if err := uc.check(ctx, scope, userID, cur.OwnerID, &spec, cur.Spec.Receivers.UserIDs); err != nil {
 		return nil, err
 	}
-	if err := uc.writer.Update(ctx, &Subscription{ID: id, Spec: spec}, version, userID); err != nil {
+	if err := uc.subs.Update(ctx, &Subscription{ID: id, Spec: spec}, version, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, userID, scope, id)
@@ -370,18 +367,18 @@ func (uc *SubscriptionUsecase) Delete(ctx context.Context, userID, id string) er
 	if err != nil {
 		return err
 	}
-	cur, err := uc.reader.Get(ctx, id)
+	cur, err := uc.subs.Get(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !subscriptionManageable(scope, userID, cur) {
 		return ErrForbidden
 	}
-	return uc.writer.Delete(ctx, id, cur.Version, userID)
+	return uc.subs.Delete(ctx, id, cur.Version, userID)
 }
 
 func (uc *SubscriptionUsecase) reload(ctx context.Context, userID string, scope Scope, id string) (*SubscriptionView, error) {
-	s, err := uc.reader.Get(ctx, id)
+	s, err := uc.subs.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}

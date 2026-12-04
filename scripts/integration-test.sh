@@ -60,6 +60,7 @@ UNITS=(
 # 只读的包：不清表、不写业务表，直接跑在模板库上、彼此并行，不占分片。
 READONLY_UNITS=(
   "core|./cmd/migrate"
+  "core|./internal/data/backlogs"
 )
 
 LOGDIR=$(mktemp -d -t reborn-integration)

@@ -11,8 +11,8 @@ import (
 
 	pluginv1 "github.com/lanyulei/reborn/backend/core/api/plugin/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/operator"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
 	"github.com/go-kratos/kratos/v3/errors"

@@ -60,7 +60,7 @@ var ErrUnavailable = kerrors.ServiceUnavailable(aicontract.ReasonPlaneUnavailabl
 // Client core 内部接口客户端。
 type Client struct {
 	base    *url.URL
-	key     []byte
+	signer  *planeid.Signer
 	http    *http.Client
 	log     *slog.Logger
 	now     func() time.Time
@@ -98,19 +98,21 @@ func NewClient(p *conf.Plane, logger *slog.Logger) (*Client, error) {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 		return nil, fmt.Errorf("plane.core_addr %q is not a valid http(s) address", raw)
 	}
-	key := []byte(p.GetInternalKey())
-	if len(key) < planeid.MinInternalKeyBytes {
-		if len(key) > 0 {
-			logger.Error("plane.internal_key is shorter than 32 bytes: every call to core will fail")
-		}
-		key = nil
+	keys, err := planeid.ParseKeyring(p.GetInternalKey())
+	if err != nil {
+		logger.Error("plane.internal_key has a key shorter than 32 bytes: every call to core will fail")
+		keys = planeid.Keyring{}
+	}
+	var signer *planeid.Signer
+	if !keys.Empty() {
+		signer = planeid.NewSigner(keys)
 	}
 	refresh := defaultRefresh
 	if d := p.GetCatalogRefresh().AsDuration(); d > 0 {
 		refresh = d
 	}
 	return &Client{
-		base: &url.URL{Scheme: u.Scheme, Host: u.Host}, key: key, log: logger, now: time.Now, refresh: refresh,
+		base: &url.URL{Scheme: u.Scheme, Host: u.Host}, signer: signer, log: logger, now: time.Now, refresh: refresh,
 		actors: newTTLCache[*aicontract.ActorResponse](lookupTTL, lookupCacheMax, time.Now),
 		http: &http.Client{
 			Timeout: callTimeout,
@@ -129,13 +131,14 @@ func (c *Client) RefreshInterval() time.Duration { return c.refresh }
 // do 发一次请求：签服务身份头，解析 2xx 的 JSON 响应到 out（可为 nil）；非 2xx 按错误体还原为业务错误。
 // 返回响应头（ETag 用）。
 func (c *Client) do(ctx context.Context, method, path string, in, out any, header http.Header) (http.Header, int, error) {
-	if c.key == nil {
+	if c.signer == nil {
 		return nil, 0, ErrUnavailable
 	}
 	var body io.Reader
+	raw := []byte{} // 没有请求体也绑定「空请求体」的摘要
 	if in != nil {
-		raw, err := json.Marshal(in)
-		if err != nil {
+		var err error
+		if raw, err = json.Marshal(in); err != nil {
 			return nil, 0, err
 		}
 		body = bytes.NewReader(raw)
@@ -158,7 +161,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any, heade
 		return nil, 0, err
 	}
 	id := planeid.Identity{Service: aicontract.ServiceAI, RequestID: rid, IssuedAt: c.now().Unix()}
-	if err := planeid.Sign(req.Header, c.key, id); err != nil {
+	if err := c.signer.SignRequest(req, id, raw); err != nil {
 		return nil, 0, err
 	}
 	resp, err := c.http.Do(req)

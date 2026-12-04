@@ -14,10 +14,12 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1"
 // 分享链接凭地址里不可猜测的令牌匿名访问，只含公告与当前状态。
 service IncidentUpdateService {
   rpc ListUpdates(ListUpdatesRequest) returns (ListUpdatesResponse) {
+    option (system.v1.perm) = "incident.update.list_updates";
     option (google.api.http) = {get: "/api/v1/incident/{id}/update"};
     option (system.v1.title) = "查询故障公告";
   }
   rpc CreateUpdate(CreateUpdateRequest) returns (UpdateResponse) {
+    option (system.v1.perm) = "incident.update.create_update";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/update"
       body: "*"
@@ -26,6 +28,7 @@ service IncidentUpdateService {
   }
   // DraftUpdate AI 起草公告（不落库，填入编辑框）。
   rpc DraftUpdate(DraftUpdateRequest) returns (DraftResponse) {
+    option (system.v1.perm) = "incident.update.draft_update";
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/update:draft"
       body: "*"
@@ -33,10 +36,13 @@ service IncidentUpdateService {
     option (system.v1.title) = "AI 起草故障公告";
   }
   rpc ListShareLinks(ListShareLinksRequest) returns (ListShareLinksResponse) {
+    option (system.v1.perm) = "incident.update.list_share_links";
     option (google.api.http) = {get: "/api/v1/incident/{id}/share"};
     option (system.v1.title) = "查询故障分享链接";
   }
   rpc CreateShareLink(CreateShareLinkRequest) returns (ShareLinkTokenResponse) {
+    option (system.v1.perm) = "incident.update.create_share_link";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/share"
       body: "*"
@@ -44,10 +50,14 @@ service IncidentUpdateService {
     option (system.v1.title) = "新建故障分享链接";
   }
   rpc GetShareLinkToken(GetShareLinkTokenRequest) returns (ShareLinkTokenResponse) {
+    option (system.v1.perm) = "incident.update.get_share_link_token";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {get: "/api/v1/incident/{id}/share/{share_id}/token"};
     option (system.v1.title) = "查看故障分享链接令牌";
   }
   rpc ResetShareLink(ResetShareLinkRequest) returns (ShareLinkTokenResponse) {
+    option (system.v1.perm) = "incident.update.reset_share_link";
+    option (system.v1.secret_response) = true;
     option (google.api.http) = {
       post: "/api/v1/incident/{id}/share/{share_id}:reset"
       body: "*"
@@ -55,11 +65,15 @@ service IncidentUpdateService {
     option (system.v1.title) = "重置故障分享链接";
   }
   rpc DeleteShareLink(DeleteShareLinkRequest) returns (EmptyUpdateResponse) {
+    option (system.v1.perm) = "incident.update.delete_share_link";
     option (google.api.http) = {delete: "/api/v1/incident/{id}/share/{share_id}"};
     option (system.v1.title) = "作废故障分享链接";
   }
   // GetPublicIncident 匿名访问：凭令牌读取故障的标题 / 等级 / 状态 / 公告列表（免登录、免授权）。
   rpc GetPublicIncident(GetPublicIncidentRequest) returns (GetPublicIncidentResponse) {
+    option (system.v1.perm) = "incident.update.get_public_incident";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 凭令牌鉴权的公开页，给匿名访客用
     option (google.api.http) = {get: "/api/v1/public/incident/{token}"};
     option (system.v1.title) = "查看公开的故障公告";
   }

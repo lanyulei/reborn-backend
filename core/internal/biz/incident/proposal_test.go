@@ -47,13 +47,13 @@ func TestProposalDecideRejectsInactiveIncident(t *testing.T) {
 	t.Parallel()
 	for _, status := range []int32{StatusResolved, StatusClosed, StatusMerged} {
 		proposals := &fakeProposals{get: &Proposal{ID: "p1", IncidentID: "i1", Status: ProposalPending}}
-		d := &Deps{
+		d := &testDeps{
 			Txm: fakeTxm{}, Writer: fakeWriter{inc: &Incident{ID: "i1", Status: status, CommanderID: "u1"}},
 			Members: fakeMembers{}, Admins: fakeAdmins{}, Proposals: proposals, Logger: testLogger(),
 		}
 		settings := NewSettingsUsecase(fakeSettingRepo{})
-		inc := &IncidentUsecase{d: d, settings: settings, now: time.Now}
-		uc := NewProposalUsecase(d, inc, settings)
+		inc := &IncidentUsecase{d: d.core(), x: d.integ(), settings: settings, now: time.Now}
+		uc := testProposalUsecase(d, inc, settings)
 
 		_, err := uc.Decide(context.Background(), "u1", "i1", "p1", true, "")
 		if !ErrStateInvalid.Is(err) {
@@ -72,7 +72,7 @@ func TestCancelPendingProposalsIncludesApproved(t *testing.T) {
 		{ID: "p1", IncidentID: "i1", Status: ProposalPending},
 		{ID: "p2", IncidentID: "i1", Status: ProposalApproved},
 	}}
-	uc := &IncidentUsecase{d: &Deps{Proposals: proposals, Logger: testLogger()}, now: time.Now}
+	uc := &IncidentUsecase{d: &CoreDeps{Proposals: proposals, Logger: testLogger()}, now: time.Now}
 	m := &mutation{uc: uc, tx: fakeTx{}, inc: &Incident{ID: "i1", Status: StatusResolved}, now: time.Now()}
 
 	if err := uc.cancelPendingProposals(context.Background(), m, "故障已恢复"); err != nil {
@@ -92,8 +92,8 @@ func TestProposalExecuteCancelsWhenIncidentInactive(t *testing.T) {
 	t.Parallel()
 	inc := &Incident{ID: "i1", Status: StatusResolved}
 	proposals := &fakeProposals{get: &Proposal{ID: "p1", IncidentID: "i1", Status: ProposalApproved, Action: ProposalAction{Kind: "job", Ref: "t1"}}}
-	d := &Deps{Txm: fakeTxm{}, Incidents: fakeIncidents{inc: inc}, Writer: fakeWriter{inc: inc}, Members: fakeMembers{}, Events: fakeEvents{}, Proposals: proposals, Logger: testLogger()}
-	uc := NewProposalUsecase(d, &IncidentUsecase{d: d, now: time.Now}, nil)
+	d := &testDeps{Txm: fakeTxm{}, Incidents: fakeIncidents{inc: inc}, Writer: fakeWriter{inc: inc}, Members: fakeMembers{}, Events: fakeEvents{}, Proposals: proposals, Logger: testLogger()}
+	uc := testProposalUsecase(d, &IncidentUsecase{d: d.core(), x: d.integ(), now: time.Now}, nil)
 
 	if err := uc.execute(context.Background(), "p1"); err != nil {
 		t.Fatalf("execute() error = %v", err)
@@ -111,8 +111,8 @@ func TestAutoProposeSubmitsFirstStepOnly(t *testing.T) {
 		{Name: "第二步", Kind: "workflow", Ref: "w2", Approval: ApprovalCommander, Risk: RiskMedium},
 	}}}
 	proposals := &fakeProposals{}
-	d := &Deps{Playbooks: fakePlaybooks{pb: pb}, Links: fakeLinks{}, Flows: fakeFlows{}, Proposals: proposals, Logger: testLogger()}
-	uc := &IncidentUsecase{d: d, settings: NewSettingsUsecase(fakeSettingRepo{}), now: time.Now}
+	d := &testDeps{Playbooks: fakePlaybooks{pb: pb}, Links: fakeLinks{}, Flows: fakeFlows{}, Proposals: proposals, Logger: testLogger()}
+	uc := &IncidentUsecase{d: d.core(), x: d.integ(), settings: NewSettingsUsecase(fakeSettingRepo{}), now: time.Now}
 	m := &mutation{uc: uc, tx: fakeTx{}, inc: &Incident{ID: "i1", Status: StatusOpen, Severity: SeverityS3}, now: time.Now()}
 
 	if err := uc.autoPropose(context.Background(), m, &playbookTrigger{PlaybookID: "pb", Mode: PlaybookPropose}, DefaultSettings()); err != nil {

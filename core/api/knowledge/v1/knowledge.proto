@@ -14,16 +14,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/knowledge/v1;v1
 service KnowledgeSpaceService {
   // ListSpaces 查询当前用户可见的全部知识空间（含对每个空间的权限级别）。
   rpc ListSpaces(ListSpacesRequest) returns (ListSpacesResponse) {
+    option (system.v1.perm) = "knowledge.space.list_spaces";
     option (google.api.http) = {get: "/api/v1/knowledge/space"};
     option (system.v1.title) = "查询知识空间";
   }
   // GetSpace 查询单个知识空间。
   rpc GetSpace(GetSpaceRequest) returns (GetSpaceResponse) {
+    option (system.v1.perm) = "knowledge.space.get_space";
     option (google.api.http) = {get: "/api/v1/knowledge/space/{id}"};
     option (system.v1.title) = "查询知识空间详情";
   }
   // CreateSpace 新建知识空间；创建者成为负责人。
   rpc CreateSpace(CreateSpaceRequest) returns (CreateSpaceResponse) {
+    option (system.v1.perm) = "knowledge.space.create_space";
     option (google.api.http) = {
       post: "/api/v1/knowledge/space"
       body: "*"
@@ -32,6 +35,7 @@ service KnowledgeSpaceService {
   }
   // UpdateSpace 修改知识空间（需管理权限）。
   rpc UpdateSpace(UpdateSpaceRequest) returns (UpdateSpaceResponse) {
+    option (system.v1.perm) = "knowledge.space.update_space";
     option (google.api.http) = {
       put: "/api/v1/knowledge/space/{id}"
       body: "*"
@@ -40,16 +44,19 @@ service KnowledgeSpaceService {
   }
   // DeleteSpace 删除知识空间（软删；仍有未删除文档时拒绝，409 KNOWLEDGE_SPACE_NOT_EMPTY）。
   rpc DeleteSpace(DeleteSpaceRequest) returns (DeleteSpaceResponse) {
+    option (system.v1.perm) = "knowledge.space.delete_space";
     option (google.api.http) = {delete: "/api/v1/knowledge/space/{id}"};
     option (system.v1.title) = "删除知识空间";
   }
   // GetSpaceAcl 查询空间的访问控制列表（需管理权限）。
   rpc GetSpaceAcl(GetSpaceAclRequest) returns (GetSpaceAclResponse) {
+    option (system.v1.perm) = "knowledge.space.get_space_acl";
     option (google.api.http) = {get: "/api/v1/knowledge/space/{id}/acl"};
     option (system.v1.title) = "查询知识空间权限";
   }
   // SetSpaceAcl 整组替换空间的访问控制列表（需管理权限）。
   rpc SetSpaceAcl(SetSpaceAclRequest) returns (SetSpaceAclResponse) {
+    option (system.v1.perm) = "knowledge.space.set_space_acl";
     option (google.api.http) = {
       put: "/api/v1/knowledge/space/{id}/acl"
       body: "*"
@@ -63,6 +70,9 @@ service KnowledgeSpaceService {
 service KnowledgeService {
   // Search 检索知识库：运维手册、规范、排查经验、历史故障复盘（全文 + 向量混合检索，只返回当前用户可见的内容）。
   rpc Search(SearchRequest) returns (SearchResponse) {
+    option (system.v1.perm) = "knowledge.main.search";
+    option (system.v1.read_only) = true;
+    option (system.v1.resident) = true;
     option (google.api.http) = {
       post: "/api/v1/knowledge/search"
       body: "*"
@@ -71,16 +81,19 @@ service KnowledgeService {
   }
   // ListDocuments 分页查询文档（按空间 / 状态 / 标签 / 负责人 / 关键字筛选）。
   rpc ListDocuments(ListDocumentsRequest) returns (ListDocumentsResponse) {
+    option (system.v1.perm) = "knowledge.main.list_documents";
     option (google.api.http) = {get: "/api/v1/knowledge/document"};
     option (system.v1.title) = "查询知识文档";
   }
   // GetDocument 查询知识文档正文：可按标题路径只取其中一节（heading_path），避免整篇过长。
   rpc GetDocument(GetDocumentRequest) returns (GetDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.get_document";
     option (google.api.http) = {get: "/api/v1/knowledge/document/{id}"};
     option (system.v1.title) = "查询知识文档详情";
   }
   // CreateDocument 新建知识文档草稿（Markdown 正文；需对空间的写权限）。
   rpc CreateDocument(CreateDocumentRequest) returns (CreateDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.create_document";
     option (google.api.http) = {
       post: "/api/v1/knowledge/document"
       body: "*"
@@ -89,6 +102,7 @@ service KnowledgeService {
   }
   // UpdateDocument 保存文档草稿（标题 / 正文 / 标签 / 负责人 / 复审时间）；已发布文档的修改只改草稿，发布后才生效。
   rpc UpdateDocument(UpdateDocumentRequest) returns (UpdateDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.update_document";
     option (google.api.http) = {
       put: "/api/v1/knowledge/document/{id}"
       body: "*"
@@ -97,6 +111,7 @@ service KnowledgeService {
   }
   // PublishDocument 发布文档：生成新版本并重建索引；空间要求审核时转为提交审核。
   rpc PublishDocument(PublishDocumentRequest) returns (PublishDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.publish_document";
     option (google.api.http) = {
       post: "/api/v1/knowledge/document/{id}:publish"
       body: "*"
@@ -105,6 +120,7 @@ service KnowledgeService {
   }
   // ReviewDocument 审核待发布的文档：通过即发布，驳回退回草稿（需管理权限）。
   rpc ReviewDocument(ReviewDocumentRequest) returns (ReviewDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.review_document";
     option (google.api.http) = {
       post: "/api/v1/knowledge/document/{id}:review"
       body: "*"
@@ -113,6 +129,7 @@ service KnowledgeService {
   }
   // ConfirmDocumentReview 确认文档仍然有效：复审日期顺延一个周期，不产生版本。
   rpc ConfirmDocumentReview(ConfirmDocumentReviewRequest) returns (ConfirmDocumentReviewResponse) {
+    option (system.v1.perm) = "knowledge.main.confirm_document_review";
     option (google.api.http) = {
       post: "/api/v1/knowledge/document/{id}:confirm-review"
       body: "*"
@@ -121,6 +138,7 @@ service KnowledgeService {
   }
   // ArchiveDocument 归档文档：同步从索引移除，不再被检索。
   rpc ArchiveDocument(ArchiveDocumentRequest) returns (ArchiveDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.archive_document";
     option (google.api.http) = {
       post: "/api/v1/knowledge/document/{id}:archive"
       body: "*"
@@ -129,6 +147,7 @@ service KnowledgeService {
   }
   // RestoreDocument 恢复已归档文档为已发布并重建索引。
   rpc RestoreDocument(RestoreDocumentRequest) returns (RestoreDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.restore_document";
     option (google.api.http) = {
       post: "/api/v1/knowledge/document/{id}:restore"
       body: "*"
@@ -137,21 +156,25 @@ service KnowledgeService {
   }
   // DeleteDocument 删除文档（软删，同步移除索引）。
   rpc DeleteDocument(DeleteDocumentRequest) returns (DeleteDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.delete_document";
     option (google.api.http) = {delete: "/api/v1/knowledge/document/{id}"};
     option (system.v1.title) = "删除知识文档";
   }
   // ListVersions 查询文档的发布版本列表。
   rpc ListVersions(ListVersionsRequest) returns (ListVersionsResponse) {
+    option (system.v1.perm) = "knowledge.main.list_versions";
     option (google.api.http) = {get: "/api/v1/knowledge/document/{id}/version"};
     option (system.v1.title) = "查询知识文档版本";
   }
   // GetVersion 查询某个版本的正文快照。
   rpc GetVersion(GetVersionRequest) returns (GetVersionResponse) {
+    option (system.v1.perm) = "knowledge.main.get_version";
     option (google.api.http) = {get: "/api/v1/knowledge/document/{id}/version/{version}"};
     option (system.v1.title) = "查询知识文档版本内容";
   }
   // RollbackDocument 以某个历史版本的正文发布新版本。
   rpc RollbackDocument(RollbackDocumentRequest) returns (RollbackDocumentResponse) {
+    option (system.v1.perm) = "knowledge.main.rollback_document";
     option (google.api.http) = {
       post: "/api/v1/knowledge/document/{id}:rollback"
       body: "*"
@@ -160,6 +183,7 @@ service KnowledgeService {
   }
   // AddLink 给文档添加与运维对象（CI / 模型 / 告警规则 / 预案 / 工单 / 作业 / 流程）的关联。
   rpc AddLink(AddLinkRequest) returns (AddLinkResponse) {
+    option (system.v1.perm) = "knowledge.main.add_link";
     option (google.api.http) = {
       post: "/api/v1/knowledge/document/{id}/link"
       body: "*"
@@ -168,21 +192,25 @@ service KnowledgeService {
   }
   // RemoveLink 移除文档的一条关联。
   rpc RemoveLink(RemoveLinkRequest) returns (RemoveLinkResponse) {
+    option (system.v1.perm) = "knowledge.main.remove_link";
     option (google.api.http) = {delete: "/api/v1/knowledge/document/{id}/link/{link_id}"};
     option (system.v1.title) = "移除知识文档关联";
   }
   // ListRelated 查询与某个运维对象相关的知识文档：显式关联 + 按对象描述语义检索，供他域页面侧栏使用。
   rpc ListRelated(ListRelatedRequest) returns (ListRelatedResponse) {
+    option (system.v1.perm) = "knowledge.main.list_related";
     option (google.api.http) = {get: "/api/v1/knowledge/related"};
     option (system.v1.title) = "查询对象相关知识";
   }
   // GetOverview 知识库首页概览：最近更新、我负责的、待我审核、待复审。
   rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse) {
+    option (system.v1.perm) = "knowledge.main.get_overview";
     option (google.api.http) = {get: "/api/v1/knowledge/overview"};
     option (system.v1.title) = "查询知识库概览";
   }
   // SubmitSearchFeedback 对一次检索结果反馈有用 / 没用（仅本人的检索记录）。
   rpc SubmitSearchFeedback(SubmitSearchFeedbackRequest) returns (SubmitSearchFeedbackResponse) {
+    option (system.v1.perm) = "knowledge.main.submit_search_feedback";
     option (google.api.http) = {
       post: "/api/v1/knowledge/search-log/{id}:feedback"
       body: "*"
@@ -195,6 +223,8 @@ service KnowledgeService {
 service KnowledgeIngestService {
   // CreateIngestJob 创建导入任务：file_id 为已上传的临时文件；解析后在目标空间新建文档（或覆盖指定文档的草稿）。
   rpc CreateIngestJob(CreateIngestJobRequest) returns (CreateIngestJobResponse) {
+    option (system.v1.perm) = "knowledge.ingest.create_ingest_job";
+    option (system.v1.no_tool) = true;  // 要先上传文件，模型拿不到文件标识
     option (google.api.http) = {
       post: "/api/v1/knowledge/ingest"
       body: "*"
@@ -203,11 +233,13 @@ service KnowledgeIngestService {
   }
   // ListIngestJobs 分页查询导入任务。
   rpc ListIngestJobs(ListIngestJobsRequest) returns (ListIngestJobsResponse) {
+    option (system.v1.perm) = "knowledge.ingest.list_ingest_jobs";
     option (google.api.http) = {get: "/api/v1/knowledge/ingest"};
     option (system.v1.title) = "查询知识导入任务";
   }
   // RetryIngestJob 重试失败的导入任务。
   rpc RetryIngestJob(RetryIngestJobRequest) returns (RetryIngestJobResponse) {
+    option (system.v1.perm) = "knowledge.ingest.retry_ingest_job";
     option (google.api.http) = {
       post: "/api/v1/knowledge/ingest/{id}:retry"
       body: "*"
@@ -220,11 +252,14 @@ service KnowledgeIngestService {
 service KnowledgeAdminService {
   // GetIndexStatus 查询索引状态：向量检索是否可用、分块与任务计数、熔断状态。
   rpc GetIndexStatus(GetIndexStatusRequest) returns (GetIndexStatusResponse) {
+    option (system.v1.perm) = "knowledge.admin.get_index_status";
     option (google.api.http) = {get: "/api/v1/knowledge/admin/index"};
     option (system.v1.title) = "查询知识索引状态";
   }
   // RebuildIndex 重建索引：按空间或单篇文档把已发布版本重新分块与向量化。
   rpc RebuildIndex(RebuildIndexRequest) returns (RebuildIndexResponse) {
+    option (system.v1.perm) = "knowledge.admin.rebuild_index";
+    option (system.v1.no_tool) = true;  // 管理员的运维动作
     option (google.api.http) = {
       post: "/api/v1/knowledge/admin/index:rebuild"
       body: "*"
@@ -233,11 +268,13 @@ service KnowledgeAdminService {
   }
   // ListSearchLogs 分页查询检索日志（管理员）。
   rpc ListSearchLogs(ListSearchLogsRequest) returns (ListSearchLogsResponse) {
+    option (system.v1.perm) = "knowledge.admin.list_search_logs";
     option (google.api.http) = {get: "/api/v1/knowledge/admin/search-log"};
     option (system.v1.title) = "查询知识检索日志";
   }
   // GetStats 知识库统计：文档 / 空间 / 分块计数、检索量、无结果率、反馈、超期复审。
   rpc GetStats(GetStatsRequest) returns (GetStatsResponse) {
+    option (system.v1.perm) = "knowledge.admin.get_stats";
     option (google.api.http) = {get: "/api/v1/knowledge/admin/stats"};
     option (system.v1.title) = "查询知识库统计";
   }

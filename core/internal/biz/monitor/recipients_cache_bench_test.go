@@ -80,7 +80,7 @@ func BenchmarkRecipientsSubscriptionCandidates(b *testing.B) {
 		// 开始计时之前核对：两种做法对每条订阅解析出的接收方相同。
 		baseDir := &countingDir{active: active}
 		want := make([][]string, len(subs))
-		base := NewRecipientResolver(baseDir, nil, duty, nil, nil).Session(time.Now())
+		base := NewRecipientResolver(baseDir, duty, nil, nil).Session(time.Now())
 		for i, sub := range subs {
 			users, err := subscriptionLegacy(ctx, base, sub)
 			if err != nil {
@@ -89,7 +89,7 @@ func BenchmarkRecipientsSubscriptionCandidates(b *testing.B) {
 			want[i] = users
 		}
 		curDir := &countingDir{active: active}
-		cur := NewRecipientResolver(curDir, nil, duty, nil, nil).Session(time.Now())
+		cur := NewRecipientResolver(curDir, duty, nil, nil).Session(time.Now())
 		if err := cur.Prefetch(ctx, subs); err != nil {
 			b.Fatal(err)
 		}
@@ -104,7 +104,7 @@ func BenchmarkRecipientsSubscriptionCandidates(b *testing.B) {
 		}
 
 		dir := &stallDir{countingDir: &countingDir{active: active}, delay: benchDirDelay}
-		resolver := NewRecipientResolver(dir, nil, duty, nil, nil)
+		resolver := NewRecipientResolver(dir, duty, nil, nil)
 		b.Run(fmt.Sprintf("subscriptions=%d", n), func(b *testing.B) {
 			for _, v := range []struct {
 				name string

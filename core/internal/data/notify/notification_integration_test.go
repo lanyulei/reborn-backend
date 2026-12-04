@@ -7,10 +7,11 @@ import (
 	"testing"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	notifyevents "github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -48,13 +49,12 @@ func TestIntegration_NotificationWithinTx(t *testing.T) {
 		if err := permRepo.ReplaceForRole(ctx, tx, roleID, grants, grants.Apis); err != nil {
 			return err
 		}
-		_, err := notifyUC.NotifyEvent(ctx, tx, biznotify.Event{
-			BizID:     "core",
-			EventType: "permission.change",
-			Severity:  2,
-			Title:     "角色权限变更",
-			Payload:   []byte(`{"role_id":"` + roleID + `","operator":"u-9"}`),
-			GroupKey:  "permission.change." + roleID,
+		_, err := notifyUC.NotifyEvent(ctx, tx, biznotify.Notice{
+			BizID:    "core",
+			Severity: 2,
+			Title:    "角色权限变更",
+			Payload:  notifyevents.PermissionChange{RoleID: roleID, Operator: "u-9"},
+			GroupKey: "permission.change." + roleID,
 		})
 		return err
 	})
@@ -98,7 +98,7 @@ func TestIntegration_NotificationWithinTx(t *testing.T) {
 			return err
 		}
 		// 非法事件（通配符类型）触发校验失败。
-		_, err := notifyUC.NotifyEvent(ctx, tx, biznotify.Event{EventType: "monitor.*", Title: "t"})
+		_, err := notifyUC.NotifyEvent(ctx, tx, biznotify.Notice{Payload: notifyevents.Raw("monitor.*", nil), Title: "t"})
 		return err
 	})
 	if !errors.Is(err, biznotify.ErrNotificationInvalid) {

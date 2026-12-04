@@ -36,13 +36,12 @@ type jobServices struct {
 	syncer     *bizjob.ApprovalSyncer
 }
 
-// newJobServices 组装作业中心域：内存仓储 + 真实的 CMDB 适配器（topbiz.NewJobHostSource）。
-
-func newJobServices(store *testfake.Store, scopes *bizcmdb.ScopeUsecase, models *bizcmdb.ModelUsecase, cis *bizcmdb.CIUsecase) jobServices {
+// newJobServices 组装作业中心域：内存仓储 + 真实的 CMDB 适配器（topbiz.NewJobHostSource，经 cmdb 端口）。
+func newJobServices(store *testfake.Store, cmdb *topbiz.CIPort, models *bizcmdb.ModelUsecase, cis *bizcmdb.CIUsecase) jobServices {
 	js := testfake.NewJobStore()
 	users := monitorUsers{store: store}
 	sealer := &testfake.JobSealer{}
-	source := topbiz.NewJobHostSource(scopes, models, cis)
+	source := topbiz.NewJobHostSource(cmdb, models, cis)
 	targets := bizjob.NewTargetUsecase(source)
 	approvals := &testfake.JobApprovals{Keys: map[string]string{}}
 	files := &testfake.JobFiles{}

@@ -16,7 +16,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
@@ -69,6 +69,17 @@ func (e *env) cfg(name string) int64 {
 		e.t.Fatalf("read cfg version: %v", err)
 	}
 	return v
+}
+
+// scopeAudits 角色数据范围变更的审计条数。
+func (e *env) scopeAudits() int64 {
+	e.t.Helper()
+	var n int64
+	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FROM k8s_audit WHERE resource = $1 AND action = $2",
+		kc.AuditResourceRoleScope, kc.ActionScopeReplace).Scan(&n); err != nil {
+		e.t.Fatalf("count role-scope audits: %v", err)
+	}
+	return n
 }
 
 func (e *env) create(name string, mode int32, credential []byte) *biz.Cluster {

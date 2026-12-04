@@ -29,7 +29,7 @@ Kratos v3 单二进制，按 `SERVER_ROLES` 启用组件，与 core 共用 Postg
 | 全部 | `heartbeat`（10s） | 每个实例 upsert `monitor_engine_instance` 的一行；正常停机时删除 |
 | — | HTTP 恒启动（8040） | `/healthz`（数据库可达）、`/metrics`（OTel → Prometheus）。没有业务接口 |
 
-`SERVER_ROLES`（逗号分隔，优先于 `engine.roles`）为空 = 全部角色。
+`SERVER_ROLES`（逗号分隔，优先于 `server.roles`；旧键 `engine.roles` 仍被读取、启动时 WARN）为空 = 全部角色。
 
 ### 一轮评估（evaluator）
 
@@ -312,7 +312,9 @@ Go `text/template`，前置注入 `$labels` / `$value`，兼容 `{{ $labels.inst
 | `server.http.addr` | `0.0.0.0:8040` | |
 | `data.database.source` | — | 必填，`REBORN_DATA_DATABASE_SOURCE` |
 | `data.database.max_conns` | 16 | 须大于 `evaluator.concurrency + 3` |
-| `engine.roles` | 全部 | `planner` / `evaluator`；`SERVER_ROLES` 优先 |
+| `server.roles` | 全部 | `planner` / `evaluator`；`SERVER_ROLES` 优先；旧键 `engine.roles` 仍被读取（启动 WARN） |
+| `server.http.pprof` | false | 在同一监听上挂出 `/debug/pprof/*`（只应答本机回环地址） |
+| `outbound.allow_private` / `allow_loopback` / `allow_cidrs` / `allow_hosts` | 全不放行 | 数据源查询 / 写入地址的出站策略（`kit/netguard`）：缺省拒绝私网、回环与链路本地（云元数据）地址，每次建连对解析结果判定；时序库在内网时打开 `allow_private`（或用 `allow_cidrs` 收窄）。应与 core 的 `outbound` 一致（core 侧保存 / 测试连接按它判定）。仓库里的 config.yaml 是开发配置，前两个已打开 |
 | `engine.planner.materialize_interval` | 5s | |
 | `engine.planner.probe_interval` / `probe_timeout` | 30s / 5s | |
 | `engine.planner.watch_interval` | 30s | 自监控检测周期 |
@@ -464,6 +466,7 @@ exists`；它也不能在事务块内执行；而普通 `DETACH` 拿的锁与 `D
 | 自监控事件 | `monitor_engine_event.dedup_key` 唯一 | 检测经 `monitor:engine-watch` 选主；即使两个实例同时检测，同一次故障也只有一行。恢复事件随状态翻转同事务写入 |
 | 心跳 | `monitor_engine_instance`，主键 = 实例 ID | 各实例只写自己的行；过期行由 `watch`（选主）清理，语句幂等 |
 | 记录规则 | `monitor_record_task` 租约 | 与评估任务同一套领取 / 围栏；写回时序库是至少一次 |
+| 数据源熔断（`kit/breaker`，按数据源：连续 3 次「等了 ≥2s 才失败」的查询 → 30s 内不再查询、评估记查询错误，到期放一轮试探） | 进程内 | 只影响「等多久才报查询错误」，不承担正确性；各实例各自判定 |
 | 数据源并发槽（单实例单数据源：评估查询 8 + 探活专用 1） | 进程内 | 仅实例自我保护，不承担全局配额。「这一轮被顺延过」的标记在任务行上（PG），下一轮由哪个实例评估都能读到 |
 | 日志限频状态 | 进程内 | 只影响日志条数；任务级的「进入查询错误」判断用的是任务行里的上一轮结果，换实例评估也不重复记 |
 | 评估时刻抖动 | 任务行的 `next_eval_time` | 新任务首次评估与每轮的下一次评估都带随机抖动：任务到期的相位不会锁在某个实例的轮询节拍上，多实例稳态下各实例都有产出（没有抖动时，任务数少到一个实例一次轮询就能领完、且各实例轮询节拍错开的部署下，全部评估会一直由同一个实例完成——联调中的现象，`TestTwoEvaluatorInstancesShareTheWork` 复现并验证） |

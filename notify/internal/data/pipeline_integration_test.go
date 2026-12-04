@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/data/channel"
 )
@@ -89,7 +90,7 @@ func TestIntegration_EndToEndWebhook(t *testing.T) {
 	if _, err := d.Pool.Exec(ctx, "UPDATE notify_route SET channel_ids = $1::uuid[] WHERE id = $2", []string{idChanHook}, idRoute); err != nil {
 		t.Fatal(err)
 	}
-	p := newPipeline(t, d, channel.NewWebhookSender().WithInsecure())
+	p := newPipeline(t, d, channel.NewWebhookSender(netguard.Strict()).WithInsecure())
 
 	const ev = "018f3e1a-1201-7000-8000-000000000001"
 	seedEvent(t, d, ev, "monitor.alert.firing", 3, "", nil)

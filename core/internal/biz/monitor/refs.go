@@ -11,8 +11,8 @@ import (
 type names struct {
 	dir         Directory
 	schedules   Schedules
-	datasources DatasourceLookup
-	rules       RuleLookup
+	datasources DatasourceRepo
+	rules       RuleRepo
 }
 
 // refSet 待解析的 ID 集合与解析结果。

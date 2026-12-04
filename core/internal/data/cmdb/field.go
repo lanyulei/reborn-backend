@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"strconv"
@@ -100,10 +99,10 @@ func (r *fieldRepo) Create(ctx context.Context, f *biz.Field) error {
 		f.ID, f.ModelCode, f.Code, f.Name, f.Type, f.Required, false, enumRaw, labelsRaw, f.RefModel, ruleRaw,
 		f.Owner, f.ListVisible, f.Sort, f.Description, f.Indexed, f.Sensitive, f.CreateTime, f.UpdateTime)
 	if err != nil {
-		if isUniqueViolation(err, "uq_cmdb_model_field_code") {
+		if dbx.IsUniqueViolation(err, "uq_cmdb_model_field_code") {
 			return biz.ErrFieldCodeExists
 		}
-		if isForeignKeyViolation(err) {
+		if dbx.IsForeignKeyViolation(err) {
 			return biz.ErrModelNotFound
 		}
 		return fmt.Errorf("insert cmdb field: %w", err)
@@ -118,10 +117,7 @@ func (r *fieldRepo) Get(ctx context.Context, modelCode, id string) (*biz.Field, 
 		"SELECT "+fieldSelectColumns+" FROM cmdb_model_field WHERE model_code = $1 AND id = $2", modelCode, id)
 	f, err := scanField(row.Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrFieldNotFound
-		}
-		return nil, fmt.Errorf("get cmdb field: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrFieldNotFound, "get cmdb field")
 	}
 	return f, nil
 }

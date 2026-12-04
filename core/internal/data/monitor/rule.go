@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	_ biz.RuleReader        = (*ruleRepo)(nil)
-	_ biz.RuleLookup        = (*ruleRepo)(nil)
-	_ biz.RuleWriter        = (*ruleRepo)(nil)
+	_ biz.RuleRepo          = (*ruleRepo)(nil)
+	_ biz.RuleRepo          = (*ruleRepo)(nil)
+	_ biz.RuleRepo          = (*ruleRepo)(nil)
 	_ biz.RuleVersionReader = (*ruleVersionRepo)(nil)
 )
 
@@ -28,17 +28,6 @@ const ruleColumns = `r.id::text, r.group_id::text, r.name, r.description, r.enab
 	r.effective, r.annotations, r.recovery_expr, r.notify, r.notify_recovery, r.repeat_interval_m, r.max_notify,
 	r.group_key_labels, r.version, r.spec_time, r.create_time, r.update_time, COALESCE(r.update_user::text, ''),
 	r.ci_match, r.resource_scope, r.relabel, r.drop_expr, r.topology_inhibit, COALESCE(r.escalation_id::text, ''), r.actions`
-
-// decodeJSON 解码 jsonb 列；what 用于错误说明。
-func decodeJSON(raw []byte, dst any, what string) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	if err := json.Unmarshal(raw, dst); err != nil {
-		return fmt.Errorf("decode %s: %w", what, err)
-	}
-	return nil
-}
 
 func scanRule(scan func(dest ...any) error) (*biz.Rule, error) {
 	var r biz.Rule
@@ -66,7 +55,7 @@ func scanRule(scan func(dest ...any) error) (*biz.Rule, error) {
 		{relabel, &s.Relabel, "rule relabel"},
 		{actions, &s.Actions, "rule actions"},
 	} {
-		if err := decodeJSON(f.raw, f.dst, f.what); err != nil {
+		if err := dbx.DecodeJSON(f.raw, f.dst, f.what); err != nil {
 			return nil, err
 		}
 	}
@@ -144,7 +133,7 @@ func (r *ruleRepo) query(ctx context.Context, what, tail string, args ...any) ([
 	return items, rows.Err()
 }
 
-// List implements biz.RuleReader.
+// List implements biz.RuleRepo.
 func (r *ruleRepo) List(ctx context.Context, filter biz.RuleFilter, page, pageSize int64) ([]*biz.Rule, int64, error) {
 	var a sqlArgs
 	where := groupCond(&a, "r.group_id", filter.Groups)
@@ -187,20 +176,17 @@ func (r *ruleRepo) List(ctx context.Context, filter biz.RuleFilter, page, pageSi
 	return items, total, err
 }
 
-// Get implements biz.RuleReader.
+// Get implements biz.RuleRepo.
 func (r *ruleRepo) Get(ctx context.Context, id string) (*biz.Rule, error) {
 	rule, err := scanRule(r.data.Pool.QueryRow(ctx,
 		"SELECT "+ruleColumns+" FROM monitor_rule r WHERE r.id = $1 AND r.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrRuleNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor rule: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRuleNotFound, "get monitor rule")
 	}
 	return rule, nil
 }
 
-// ListByIDs implements biz.RuleReader.
+// ListByIDs implements biz.RuleRepo.
 func (r *ruleRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Rule, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -208,7 +194,7 @@ func (r *ruleRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Rule, er
 	return r.query(ctx, "list monitor rules by ids", " AND r.id = ANY($1::uuid[])", ids)
 }
 
-// Names implements biz.RuleLookup.
+// Names implements biz.RuleRepo.
 func (r *ruleRepo) Names(ctx context.Context, ids []string) (map[string]string, error) {
 	if len(ids) == 0 {
 		return map[string]string{}, nil
@@ -220,7 +206,7 @@ func (r *ruleRepo) Names(ctx context.Context, ids []string) (map[string]string, 
 	return collectNames(rows, "monitor rule name")
 }
 
-// FindByNames implements biz.RuleLookup.
+// FindByNames implements biz.RuleRepo.
 func (r *ruleRepo) FindByNames(ctx context.Context, groupID string, names []string) (map[string]string, error) {
 	if len(names) == 0 {
 		return map[string]string{}, nil
@@ -233,7 +219,7 @@ func (r *ruleRepo) FindByNames(ctx context.Context, groupID string, names []stri
 	return collectNames(rows, "monitor rule by name")
 }
 
-// ListByGroups implements biz.RuleLookup.
+// ListByGroups implements biz.RuleRepo.
 func (r *ruleRepo) ListByGroups(ctx context.Context, groups biz.GroupFilter, limit int) ([]*biz.Rule, error) {
 	if groups.Empty() {
 		return nil, nil
@@ -244,7 +230,7 @@ func (r *ruleRepo) ListByGroups(ctx context.Context, groups biz.GroupFilter, lim
 }
 
 func ruleWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_monitor_rule_name") {
+	if dbx.IsUniqueViolation(err, "uk_monitor_rule_name") {
 		return biz.ErrRuleNameExists
 	}
 	return fmt.Errorf("%s monitor rule: %w", what, err)
@@ -300,7 +286,7 @@ func lockEscalation(ctx context.Context, tx pgx.Tx, ruleID, escalationID string)
 	return nil
 }
 
-// Create implements biz.RuleWriter.
+// Create implements biz.RuleRepo.
 func (r *ruleRepo) Create(ctx context.Context, rule *biz.Rule, change biz.RuleChange) error {
 	s := &rule.Spec
 	enc, err := encodeRule(s)
@@ -332,7 +318,7 @@ func (r *ruleRepo) Create(ctx context.Context, rule *biz.Rule, change biz.RuleCh
 	})
 }
 
-// Update implements biz.RuleWriter。乐观锁：version 不一致时不写入、不留版本。
+// Update implements biz.RuleRepo。乐观锁：version 不一致时不写入、不留版本。
 func (r *ruleRepo) Update(ctx context.Context, rule *biz.Rule, expectVersion int32, change biz.RuleChange) error {
 	s := &rule.Spec
 	enc, err := encodeRule(s)
@@ -362,7 +348,7 @@ func (r *ruleRepo) Update(ctx context.Context, rule *biz.Rule, expectVersion int
 			}, enc.p2Args(s)...)...).
 			Scan(&rule.Version, &rule.SpecTime, &rule.UpdateTime)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return missingOrConflict(ctx, tx, tableRule, rule.ID, biz.ErrRuleNotFound)
+			return dbx.MissingOrConflict(ctx, tx, tableRule, rule.ID, biz.ErrRuleNotFound, biz.ErrVersionConflict)
 		}
 		if err != nil {
 			return ruleWriteErr(err, "update")
@@ -371,7 +357,7 @@ func (r *ruleRepo) Update(ctx context.Context, rule *biz.Rule, expectVersion int
 	})
 }
 
-// Delete implements biz.RuleWriter。软删并留一条 delete 版本（快照为删除前的内容）。
+// Delete implements biz.RuleRepo。软删并留一条 delete 版本（快照为删除前的内容）。
 func (r *ruleRepo) Delete(ctx context.Context, rule *biz.Rule, change biz.RuleChange) error {
 	enc, err := encodeRule(&rule.Spec)
 	if err != nil {
@@ -383,11 +369,8 @@ func (r *ruleRepo) Delete(ctx context.Context, rule *biz.Rule, change biz.RuleCh
 			`UPDATE monitor_rule SET delete_time = now(), delete_user = $3, version = version + 1, update_time = now()
 			 WHERE id = $1 AND version = $2 AND delete_time IS NULL RETURNING version`,
 			rule.ID, rule.Version, dbx.NilIfEmpty(change.Operator)).Scan(&version)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return missingOrConflict(ctx, tx, tableRule, rule.ID, biz.ErrRuleNotFound)
-		}
 		if err != nil {
-			return fmt.Errorf("delete monitor rule: %w", err)
+			return dbx.OrNotFoundf(err, dbx.MissingOrConflict(ctx, tx, tableRule, rule.ID, biz.ErrRuleNotFound, biz.ErrVersionConflict), "delete monitor rule")
 		}
 		return insertVersion(ctx, tx, rule.ID, version, enc.snapshot, change)
 	})
@@ -432,14 +415,11 @@ func (r *ruleVersionRepo) Get(ctx context.Context, ruleID string, version int32)
 		`SELECT rule_id::text, version, action, summary, COALESCE(operator::text, ''), create_time, snapshot
 		 FROM monitor_rule_version WHERE rule_id = $1 AND version = $2`, ruleID, version).
 		Scan(&v.RuleID, &v.Version, &v.Action, &v.Summary, &v.OperatorID, &v.CreateTime, &snapshot)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrRuleVersionNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get monitor rule version: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrRuleVersionNotFound, "get monitor rule version")
 	}
 	v.Spec = &biz.RuleSpec{}
-	if err := decodeJSON(snapshot, v.Spec, "rule snapshot"); err != nil {
+	if err := dbx.DecodeJSON(snapshot, v.Spec, "rule snapshot"); err != nil {
 		return nil, err
 	}
 	return &v, nil

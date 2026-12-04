@@ -28,8 +28,10 @@ API Server 的明文 HTTP/1.1 流）；隧道服务端实现它并在 `internal/
 
 ## 身份与权限
 
-- 每个内部请求都带 `X-Reborn-Identity` + `X-Reborn-Signature`（HMAC-SHA256，密钥 `plane.internal_key`，
-  有效期 60 秒）；校验失败一律 401。除「测试连接」外还要带 `X-Reborn-Cluster`
+- 每个内部请求都带 `X-Reborn-Identity` + `X-Reborn-Signature`（`kit/planeid`：HMAC-SHA256，密钥 `plane.internal_key`，
+  签名覆盖身份、请求方法、请求 URI、请求体摘要与一次性 nonce，有效期 60 秒，同一签名第二次出现即拒）；校验失败一律
+  401。除「测试连接」外还要带 `X-Reborn-Cluster`。集群 API 透传与文件传输是不缓冲的反向代理，签名不绑定请求体
+  （仍绑定方法与 URI）。密钥轮换：core 与数据面同时把密钥配成 `新,旧`（逗号分隔）重启，全部切换后再去掉旧的
 - 访问集群有两套互不可达的客户端（`internal/data/kube/conn.go`）：
   - **用户身份**：只能经 `conn.asUser(ctx, id)` 取得；传输层对每个请求加 `Impersonate-User: reborn:<用户 ID>`
     与 `Impersonate-Group: reborn:role:<角色 ID>`…，请求上下文里没有合法身份则**拒绝发出**；调用方自带的
@@ -109,8 +111,10 @@ Secret 的值掩码，单个对象超过 256KB 置空并标记 `truncated`。审
 | `REBORN_K8S_INTERNAL_KEY` | 内部密钥，≥ 32 字节，与 core 读同一个环境变量（原 `REBORN_PLANE_INTERNAL_KEY` 已改名）；缺失时所有内部请求都被拒绝，与 core 登记的指纹不一致时启动失败 |
 | `REBORN_NOTIFY_MASTER_KEY` | 与 core 一致的加密主密钥（解密直连集群的凭据） |
 | `REBORN_SERVER_HTTP_ADVERTISE_ADDR` | core 访问本实例的地址；多实例部署时每个实例填自己的可达地址 |
-| `K8S_PPROF=1` | 在内部接口监听上挂出 `/debug/pprof/*`，**只应答来自本机回环地址的请求**（堆里有集群令牌与内部密钥） |
-| `K8S_HELM_ALLOW_LOOPBACK=1` | 允许 Helm 仓库指向回环地址（仅本地开发与端到端测试；缺省拒绝回环、链路本地与元数据地址） |
+| `server.http.pprof: true`（配置项，原 `K8S_PPROF=1`） | 在内部接口监听上挂出 `/debug/pprof/*`，**只应答来自本机回环地址的请求**（堆里有集群令牌与内部密钥） |
+| `server.roles` / `SERVER_ROLES` | `api`（内部接口与 Agent 隧道入口）/ `worker`（后台循环）；空 = 两者都跑。集群归属与按归属应答共用进程内缓存，只在确有需要时拆分 |
+| `outbound`（配置项，`kit/netguard`；原 `K8S_HELM_ALLOW_LOOPBACK=1` 已移除） | Helm 仓库地址、索引里的下载地址与重定向目标的出站策略：缺省拒绝私网、回环与链路本地（云元数据）地址，每次建连对解析结果判定；`allow_private` / `allow_loopback` / `allow_cidrs` / `allow_hosts` 放行（仓库里的 config.yaml 是开发配置，前两个已打开）。纳管集群的 API Server 地址不受它约束 |
+| 隧道入口 / 内部接口的认证失败窗口 | `kit/httpx.AuthFailureFilter`：同一来源一分钟内令牌 / 身份头校验失败 20 次，之后一分钟内 429 `RATELIMIT`（只计 401；集群停用的 403 不算）。隧道入口另按来源限认证前并发（8），来源经 `server.tunnel.trusted_proxies` 取 `X-Forwarded-For` |
 
 **审计表只追加**（迁移 0092 / 0093）：`k8s_audit` 的属主是 `k8s_plane_role`（审计月分区的预建与清理由数据面执行），
 但该角色对自己这张表的 UPDATE / DELETE / TRUNCATE 已被收回——只能插入与查询，审计记录不能被改、删、清空；
@@ -147,6 +151,8 @@ make check   # gofumpt + golangci-lint + govulncheck + go test -race
 - 入口只有上述两个路径（其余 404）。认证之前：监听层连接数上限 4096；按来源限速（120 次 / 分钟，IPv6 按 /64；
   通过认证的请求不计入）、单个来源在途请求 ≤ 8、查库比对令牌的并发 ≤ 64（只包住查库那一步）、注册请求体 ≤ 4KiB
   且须在 3 秒内读完。令牌不存在、过期、密钥不对的应答完全相同（401）；令牌正确但集群被停用返回 403。不记请求日志
+- 入口没有证书（`server.tunnel.cert_file` / `key_file`）时必须显式 `server.tunnel.allow_plaintext: true`（只用于开发或前面已
+  终结 TLS），否则启动失败：该端口上传输 Agent 令牌与集群流量。
 - 入口前面有负载均衡 / TLS 终结时，把它们的网段填进 `server.tunnel.trusted_proxies`：来源取 `X-Forwarded-For`
   的最后一跳；不填则所有 Agent 共用代理的限额
 - Agent 是不受信的一端：经隧道的请求等待响应头至多 60 秒，非流式响应体至多 256MiB（watch、日志跟随、终端不限）
@@ -186,7 +192,7 @@ go test -tags e2e ./internal/e2e -count=1 -v
 加 `E2E_AGENT=1` 时集群以 Agent 方式登记（需另行启动 Agent 并写入注册令牌），同一套用例经隧道执行。
 
 `TestApps` 与 `TestChange` 另需 `E2E_HELM_REPO`（一个 HTTP Helm 仓库，含 Chart `demo` 的 0.1.0 / 0.2.0；
-说明见 `apps_e2e_test.go`），仓库在本机时数据面要带 `K8S_HELM_ALLOW_LOOPBACK=1` 启动。`TestChange` 直接往
+说明见 `apps_e2e_test.go`），仓库在本机时数据面的配置要有 `outbound.allow_loopback: true`（仓库里的开发配置已打开）。`TestChange` 直接往
 `k8s_change` 写「已批准」的变更单，验证数据面的执行：不可重入的操作不会执行两次、计划与变更单绑定、
 Helm 的 Chart 与渲染结果须与审批时一致、命名空间申请可重试。
 
@@ -200,6 +206,7 @@ Helm 的 Chart 与渲染结果须与审批时一致、命名空间申请可重�
 | 终端会话、日志流 | 负责实例的进程内 | 随归属结束；core 重启可续接 |
 | 审计、通知发件箱 | PG | 只增；发件箱 `dedup_key` 唯一 |
 | 维护任务 | PG advisory lock 选主 | 语句自身幂等 |
+| 集群熔断（`kit/breaker`，按集群） | 负责实例的进程内 | 只是优化：某集群连续 5 次传输层错误（连不上、握手失败、等响应头超时、隧道断开）后 30 秒内对它的请求立即失败（`cluster is not responding, requests are paused`），不再占着连接等超时；到期放一个请求（通常是探活）探测，成了即恢复。API Server 已应答的请求无论状态码都算「在回话」；归属转移后在新实例从零开始 |
 
 ## 治理（P3）：集群代理、文件传输、终端录制、调试容器、巡检
 

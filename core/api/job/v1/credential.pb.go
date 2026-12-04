@@ -1006,14 +1006,14 @@ const file_job_v1_credential_proto_rawDesc = "" +
 	"\busername\x18\x04 \x01(\tR\busername\x12#\n" +
 	"\rbecome_method\x18\x05 \x01(\tR\fbecomeMethod\"U\n" +
 	" ListJobCredentialOptionsResponse\x121\n" +
-	"\x05items\x18\x01 \x03(\v2\x1b.job.v1.JobCredentialOptionR\x05items2\xcb\a\n" +
-	"\x14JobCredentialService\x12\x91\x01\n" +
-	"\x12ListJobCredentials\x12!.job.v1.ListJobCredentialsRequest\x1a\".job.v1.ListJobCredentialsResponse\"4\xc2\xf3\x18\x12查询作业凭据\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/job/credential\x12\x96\x01\n" +
-	"\x10GetJobCredential\x12\x1f.job.v1.GetJobCredentialRequest\x1a .job.v1.GetJobCredentialResponse\"?\xc2\xf3\x18\x18查询作业凭据详情\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/job/credential/{id}\x12\x97\x01\n" +
-	"\x13CreateJobCredential\x12\".job.v1.CreateJobCredentialRequest\x1a#.job.v1.CreateJobCredentialResponse\"7\xc2\xf3\x18\x12新建作业凭据\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/job/credential\x12\x9c\x01\n" +
-	"\x13UpdateJobCredential\x12\".job.v1.UpdateJobCredentialRequest\x1a#.job.v1.UpdateJobCredentialResponse\"<\xc2\xf3\x18\x12编辑作业凭据\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/job/credential/{id}\x12\x99\x01\n" +
-	"\x13DeleteJobCredential\x12\".job.v1.DeleteJobCredentialRequest\x1a#.job.v1.DeleteJobCredentialResponse\"9\xc2\xf3\x18\x12删除作业凭据\x82\xd3\xe4\x93\x02\x1d*\x1b/api/v1/job/credential/{id}\x12\xb0\x01\n" +
-	"\x18ListJobCredentialOptions\x12'.job.v1.ListJobCredentialOptionsRequest\x1a(.job.v1.ListJobCredentialOptionsResponse\"A\xc2\xf3\x18\x18查询作业凭据选项\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/job/credential-optionB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
+	"\x05items\x18\x01 \x03(\v2\x1b.job.v1.JobCredentialOptionR\x05items2\xc5\t\n" +
+	"\x14JobCredentialService\x12\xb8\x01\n" +
+	"\x12ListJobCredentials\x12!.job.v1.ListJobCredentialsRequest\x1a\".job.v1.ListJobCredentialsResponse\"[\xc2\xf3\x18\x12查询作业凭据\xca\xf3\x18#job.credential.list_job_credentials\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/job/credential\x12\xbb\x01\n" +
+	"\x10GetJobCredential\x12\x1f.job.v1.GetJobCredentialRequest\x1a .job.v1.GetJobCredentialResponse\"d\xc2\xf3\x18\x18查询作业凭据详情\xca\xf3\x18!job.credential.get_job_credential\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/job/credential/{id}\x12\xc3\x01\n" +
+	"\x13CreateJobCredential\x12\".job.v1.CreateJobCredentialRequest\x1a#.job.v1.CreateJobCredentialResponse\"c\xc2\xf3\x18\x12新建作业凭据\xca\xf3\x18$job.credential.create_job_credential\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/job/credential\x12\xc8\x01\n" +
+	"\x13UpdateJobCredential\x12\".job.v1.UpdateJobCredentialRequest\x1a#.job.v1.UpdateJobCredentialResponse\"h\xc2\xf3\x18\x12编辑作业凭据\xca\xf3\x18$job.credential.update_job_credential\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/job/credential/{id}\x12\xc1\x01\n" +
+	"\x13DeleteJobCredential\x12\".job.v1.DeleteJobCredentialRequest\x1a#.job.v1.DeleteJobCredentialResponse\"a\xc2\xf3\x18\x12删除作业凭据\xca\xf3\x18$job.credential.delete_job_credential\x82\xd3\xe4\x93\x02\x1d*\x1b/api/v1/job/credential/{id}\x12\xde\x01\n" +
+	"\x18ListJobCredentialOptions\x12'.job.v1.ListJobCredentialOptionsRequest\x1a(.job.v1.ListJobCredentialOptionsResponse\"o\xc2\xf3\x18\x18查询作业凭据选项\xca\xf3\x18*job.credential.list_job_credential_options\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/job/credential-optionB7Z5github.com/lanyulei/reborn/backend/core/api/job/v1;v1b\x06proto3"
 
 var (
 	file_job_v1_credential_proto_rawDescOnce sync.Once

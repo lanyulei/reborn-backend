@@ -23,7 +23,7 @@ func TestActionItemOverdueMatchesListFilter(t *testing.T) {
 		{ID: "none", Status: ItemOpen},
 		{ID: "done", Status: ItemDone, DueDate: due(14)},
 	}
-	uc := NewPostmortemUsecase(&Deps{Dir: fakeDirectory{}, Logger: testLogger()}, nil, nil)
+	uc := testPostmortemUsecase(&testDeps{Dir: fakeDirectory{}, Logger: testLogger()}, nil, nil)
 	uc.now = func() time.Time { return now }
 
 	views, err := uc.itemViews(context.Background(), items)

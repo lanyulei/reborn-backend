@@ -18,16 +18,19 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1";
 service MonitorMuteService {
   // ListMutes 分页查询屏蔽规则。
   rpc ListMutes(ListMutesRequest) returns (ListMutesResponse) {
+    option (system.v1.perm) = "monitor.mute.list_mutes";
     option (google.api.http) = {get: "/api/v1/monitor/mute"};
     option (system.v1.title) = "查询屏蔽规则";
   }
   // GetMute 查询屏蔽规则详情。
   rpc GetMute(GetMuteRequest) returns (GetMuteResponse) {
+    option (system.v1.perm) = "monitor.mute.get_mute";
     option (google.api.http) = {get: "/api/v1/monitor/mute/{id}"};
     option (system.v1.title) = "查询屏蔽规则详情";
   }
   // CreateMute 新建屏蔽规则；至多 5 秒后对评估引擎生效。
   rpc CreateMute(CreateMuteRequest) returns (CreateMuteResponse) {
+    option (system.v1.perm) = "monitor.mute.create_mute";
     option (google.api.http) = {
       post: "/api/v1/monitor/mute"
       body: "*"
@@ -36,6 +39,7 @@ service MonitorMuteService {
   }
   // UpdateMute 编辑屏蔽规则（整体替换）。version 不一致返回 409 MONITOR_VERSION_CONFLICT。
   rpc UpdateMute(UpdateMuteRequest) returns (UpdateMuteResponse) {
+    option (system.v1.perm) = "monitor.mute.update_mute";
     option (google.api.http) = {
       put: "/api/v1/monitor/mute/{id}"
       body: "*"
@@ -44,11 +48,13 @@ service MonitorMuteService {
   }
   // DeleteMute 删除屏蔽规则。
   rpc DeleteMute(DeleteMuteRequest) returns (DeleteMuteResponse) {
+    option (system.v1.perm) = "monitor.mute.delete_mute";
     option (google.api.http) = {delete: "/api/v1/monitor/mute/{id}"};
     option (system.v1.title) = "删除屏蔽规则";
   }
   // PreviewMute 保存前预览：列出当前活跃告警中会被该屏蔽规则命中的事件（不考虑时间范围，不落库）。
   rpc PreviewMute(PreviewMuteRequest) returns (PreviewMuteResponse) {
+    option (system.v1.perm) = "monitor.mute.preview_mute";
     option (google.api.http) = {
       post: "/api/v1/monitor/mute:preview"
       body: "*"

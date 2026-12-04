@@ -7,24 +7,17 @@ import (
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 )
 
-// CalendarStore 工作日历快照的写入（monitor_calendar，恒一行）。
-type CalendarStore interface {
-	// Save 写入快照；snap 为 nil 写空对象（= 没有日历）。内容与已保存的不同才写，并同事务把
-	// monitor_cfg_version 的 monitor_calendar 行 +1；返回是否写入。
-	Save(ctx context.Context, snap *mc.CalendarSnapshot) (changed bool, err error)
-}
-
 // CalendarSyncUsecase 把流程域的工作日历物化到 monitor_calendar（后台循环 monitor-calendar）：规则生效
 // 时间的「仅工作时间 / 仅非工作时间」由评估引擎按这份快照判定。多实例各自运行也安全：写入是「内容不同
 // 才更新」的单条语句，相同的内容不会重复写、不会重复抬版本号。
 type CalendarSyncUsecase struct {
 	src   CalendarSource
-	store CalendarStore
+	store CalendarRepo
 	log   *slog.Logger
 }
 
 // NewCalendarSyncUsecase new a CalendarSyncUsecase.
-func NewCalendarSyncUsecase(src CalendarSource, store CalendarStore, logger *slog.Logger) *CalendarSyncUsecase {
+func NewCalendarSyncUsecase(src CalendarSource, store CalendarRepo, logger *slog.Logger) *CalendarSyncUsecase {
 	return &CalendarSyncUsecase{src: src, store: store, log: logger}
 }
 

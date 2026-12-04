@@ -7,8 +7,9 @@
 package main
 
 import (
-	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/monitor/internal/biz"
 	"github.com/lanyulei/reborn/backend/monitor/internal/conf"
 	"github.com/lanyulei/reborn/backend/monitor/internal/data"
@@ -17,16 +18,11 @@ import (
 	"log/slog"
 )
 
-import (
-	_ "go.uber.org/automaxprocs"
-	_ "time/tzdata"
-)
-
 // Injectors from wire.go:
 
-// wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, notify *conf.Notify, appVersion server.AppVersion, bus *kitconf.Bus, logger *slog.Logger) (*kratos.App, func(), error) {
-	roles, err := server.NewRoles(engine)
+// wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
+func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, notify *conf.Notify, appVersion server.AppVersion, bus *kitconf.Bus, outbound *kitconf.Outbound, logger *slog.Logger) ([]transport.Server, func(), error) {
+	v, err := server.NewRoles(confServer, engine, logger)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -35,13 +31,13 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		return nil, nil, err
 	}
 	httpServer := server.NewHTTPServer(confServer, logger, dataData)
-	instanceInfo, err := server.NewInstanceInfo(roles, appVersion)
+	instanceInfo, err := server.NewInstanceInfo(v, appVersion)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
 	configRepo := data.NewConfigRepo(dataData)
-	secretBox, err := data.NewSecretBox(notify)
+	secretBox, err := data.NewSecretBox(notify, logger)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
@@ -83,7 +79,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		Bus:    natsbusBus,
 		Outbox: store,
 	}
-	set, err := worker.NewSet(engine, instanceInfo, usecases, locker, busRelay, metrics, logger)
+	policy, err := netguard.FromConf(outbound)
 	if err != nil {
 		cleanup5()
 		cleanup4()
@@ -92,9 +88,17 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		cleanup()
 		return nil, nil, err
 	}
-	v := server.NewServers(roles, logger, httpServer, set)
-	app := newApp(logger, v)
-	return app, func() {
+	set, err := worker.NewSet(engine, instanceInfo, usecases, locker, busRelay, metrics, policy, logger)
+	if err != nil {
+		cleanup5()
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	v2 := server.NewServers(v, logger, httpServer, set)
+	return v2, func() {
 		cleanup5()
 		cleanup4()
 		cleanup3()

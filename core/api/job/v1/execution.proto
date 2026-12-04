@@ -23,6 +23,8 @@ service JobExecutionService {
   // 参数取值、目标主机快照），之后编辑模板不影响本次执行。目标主机按执行人的 CMDB 数据范围解析：
   // 指定了数据范围外的主机返回 403 JOB_TARGET_FORBIDDEN。带相同 request_id 的重复提交返回同一条执行。
   rpc SubmitJobExecution(SubmitJobExecutionRequest) returns (SubmitJobExecutionResponse) {
+    option (system.v1.perm) = "job.execution.submit_job_execution";
+    option (system.v1.no_tool) = true;  // 会直接改动目标主机：只允许人在界面上看过主机清单后发起
     option (google.api.http) = {
       post: "/api/v1/job/execution"
       body: "*"
@@ -33,6 +35,8 @@ service JobExecutionService {
   // 提交即固化内容与主机快照。命令与脚本内容按高危命令规则检查：命中「拦截」返回 403 JOB_RISK_BLOCKED；
   // 命中「须审批」、全局策略要求或目标含受保护环境时进入「待审批」。
   rpc SubmitJobAdhoc(SubmitJobAdhocRequest) returns (SubmitJobAdhocResponse) {
+    option (system.v1.perm) = "job.execution.submit_job_adhoc";
+    option (system.v1.no_tool) = true;  // 会直接改动目标主机：只允许人在界面上看过主机清单后发起
     option (google.api.http) = {
       post: "/api/v1/job/adhoc"
       body: "*"
@@ -41,6 +45,8 @@ service JobExecutionService {
   }
   // CheckJobAdhoc 提交前检查一次快速执行：解析目标主机、匹配高危命令规则、判定是否需要审批；不落库。
   rpc CheckJobAdhoc(CheckJobAdhocRequest) returns (CheckJobAdhocResponse) {
+    option (system.v1.perm) = "job.execution.check_job_adhoc";
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/job/adhoc:check"
       body: "*"
@@ -49,27 +55,32 @@ service JobExecutionService {
   }
   // GetJobStats 执行统计：总数、成功率、平均耗时，按状态 / 类型 / 来源的分布，执行最多的模板，按天的趋势。
   rpc GetJobStats(GetJobStatsRequest) returns (GetJobStatsResponse) {
+    option (system.v1.perm) = "job.execution.get_job_stats";
     option (google.api.http) = {get: "/api/v1/job/stats"};
     option (system.v1.title) = "查询执行统计";
   }
   // ListJobExecutions 分页查询执行记录，按提交时间倒序。
   rpc ListJobExecutions(ListJobExecutionsRequest) returns (ListJobExecutionsResponse) {
+    option (system.v1.perm) = "job.execution.list_job_executions";
     option (google.api.http) = {get: "/api/v1/job/execution"};
     option (system.v1.title) = "查询执行记录";
   }
   // GetJobExecution 查询执行详情。
   rpc GetJobExecution(GetJobExecutionRequest) returns (GetJobExecutionResponse) {
+    option (system.v1.perm) = "job.execution.get_job_execution";
     option (google.api.http) = {get: "/api/v1/job/execution/{id}"};
     option (system.v1.title) = "查询执行详情";
   }
   // ListJobExecutionHosts 分页查询一次执行的主机及其结果。
   rpc ListJobExecutionHosts(ListJobExecutionHostsRequest) returns (ListJobExecutionHostsResponse) {
+    option (system.v1.perm) = "job.execution.list_job_execution_hosts";
     option (google.api.http) = {get: "/api/v1/job/execution/{id}/host"};
     option (system.v1.title) = "查询执行主机";
   }
   // GetJobExecutionLog 增量读取执行日志：返回序号大于 after_seq 的日志块。执行未结束时按 1-2 秒
   // 的间隔带上次的 last_seq 轮询；响应的 status 进入终态且 last_seq 不再变化即读完。
   rpc GetJobExecutionLog(GetJobExecutionLogRequest) returns (GetJobExecutionLogResponse) {
+    option (system.v1.perm) = "job.execution.get_job_execution_log";
     option (google.api.http) = {get: "/api/v1/job/execution/{id}/log"};
     option (system.v1.title) = "查询执行日志";
   }
@@ -77,6 +88,7 @@ service JobExecutionService {
   // 宽限期后强制结束），状态稍后变为「已取消」。「结果未知」的执行同样可以请求取消：状态不变，
   // 执行节点恢复连接后即终止作业。其余已结束的执行返回 409 JOB_EXECUTION_FINISHED。
   rpc CancelJobExecution(CancelJobExecutionRequest) returns (CancelJobExecutionResponse) {
+    option (system.v1.perm) = "job.execution.cancel_job_execution";
     option (google.api.http) = {
       post: "/api/v1/job/execution/{id}:cancel"
       body: "*"

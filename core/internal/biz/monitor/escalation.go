@@ -16,28 +16,11 @@ import (
 	"github.com/google/wire"
 )
 
-// escalationProviders 升级策略、通知派发（第二、三期协作者经 DispatchDeps.Ext 由 NewDispatchExt 提供）、自监控事件派发的 biz providers。
-var escalationProviders = wire.NewSet(wire.Struct(new(EscalationDeps), "*"), NewEscalationUsecase, NewDispatchExt, wire.Struct(new(DispatchDeps), "*"), NewDispatchUsecase, NewEngineEventUsecase)
+// escalationProviders 升级策略、通知派发（第二、三期协作者是 DispatchDeps 里的可选字段）、自监控事件派发的 biz providers。
+var escalationProviders = wire.NewSet(wire.Struct(new(EscalationDeps), "*"), NewEscalationUsecase, wire.Struct(new(DispatchDeps), "*"), NewDispatchUsecase, NewEngineEventUsecase)
 
 // maxEscalationOptions 规则表单里升级策略候选项、值班分组候选项的条数上限。
 const maxEscalationOptions = 500
-
-// EscalationWriter 升级策略写仓储。每个方法一个事务，同事务 bump monitor_cfg_version 的
-// monitor_escalation 行；归属分组在事务内加共享锁（与分组删除互斥）。
-type EscalationWriter interface {
-	// Create 同一归属下重名返回 ErrEscalationNameExists；归属分组不存在返回 ErrGroupNotFound。
-	Create(ctx context.Context, e *Escalation, actor string) error
-	// Update 乐观锁；不改归属分组。
-	Update(ctx context.Context, e *Escalation, expectVersion int32, actor string) error
-	// Delete 软删；仍被未删除的规则引用时返回 EscalationInUse（事务内计数）。
-	Delete(ctx context.Context, id string, expectVersion int32, actor string) error
-}
-
-// EscalationUsage 升级策略被规则引用的情况。
-type EscalationUsage interface {
-	// RuleCounts 各策略被多少条未删除的规则引用（没有引用的不在结果中）。
-	RuleCounts(ctx context.Context, ids []string) (map[string]int32, error)
-}
 
 // EscalationInUse 升级策略仍被规则引用：409，metadata 带 rule_count。
 func EscalationInUse(rules int) error {
@@ -78,9 +61,7 @@ type EscalationOption struct {
 // 新建 / 编辑 / 删除要求可管理；全局策略仅超级管理员可维护。范围判定全部经 ScopeUsecase。
 type EscalationUsecase struct {
 	scopes *ScopeUsecase
-	reader EscalationReader
-	writer EscalationWriter
-	usage  EscalationUsage
+	repo   EscalationRepo
 	groups OncallGroups
 	names  names
 	dir    Directory
@@ -90,9 +71,7 @@ type EscalationUsecase struct {
 // EscalationDeps 升级策略用例的依赖。
 type EscalationDeps struct {
 	Scopes    *ScopeUsecase
-	Reader    EscalationReader
-	Writer    EscalationWriter
-	Usage     EscalationUsage
+	Repo      EscalationRepo
 	Groups    OncallGroups
 	Dir       Directory
 	Schedules Schedules
@@ -101,7 +80,7 @@ type EscalationDeps struct {
 // NewEscalationUsecase new an EscalationUsecase.
 func NewEscalationUsecase(d EscalationDeps) *EscalationUsecase {
 	return &EscalationUsecase{
-		scopes: d.Scopes, reader: d.Reader, writer: d.Writer, usage: d.Usage, groups: d.Groups, dir: d.Dir,
+		scopes: d.Scopes, repo: d.Repo, groups: d.Groups, dir: d.Dir,
 		names: names{dir: d.Dir, schedules: d.Schedules}, now: time.Now,
 	}
 }
@@ -137,7 +116,7 @@ func (uc *EscalationUsecase) List(ctx context.Context, userID string, q Escalati
 		Groups: scope.Filter(q.GroupID), IncludeGlobal: q.GroupID == "", Global: q.Global,
 		Keyword: strings.TrimSpace(q.Keyword), Enabled: q.Enabled,
 	}
-	items, total, err := uc.reader.List(ctx, filter, page, pageSize)
+	items, total, err := uc.repo.List(ctx, filter, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -151,7 +130,7 @@ func (uc *EscalationUsecase) Get(ctx context.Context, userID, id string) (*Escal
 	if err != nil {
 		return nil, err
 	}
-	e, err := uc.reader.Get(ctx, id)
+	e, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +192,7 @@ func (uc *EscalationUsecase) views(ctx context.Context, scope Scope, items []*Es
 	}
 	counts := map[string]int32{}
 	if len(ids) > 0 {
-		if counts, err = uc.usage.RuleCounts(ctx, ids); err != nil {
+		if counts, err = uc.repo.RuleCounts(ctx, ids); err != nil {
 			return nil, err
 		}
 	}
@@ -353,7 +332,7 @@ func (uc *EscalationUsecase) Create(ctx context.Context, userID string, spec Esc
 	if err != nil {
 		return nil, err
 	}
-	if err := uc.writer.Create(ctx, &Escalation{ID: id, Spec: spec}, userID); err != nil {
+	if err := uc.repo.Create(ctx, &Escalation{ID: id, Spec: spec}, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
@@ -375,7 +354,7 @@ func (uc *EscalationUsecase) Update(ctx context.Context, userID, id string, spec
 		return nil, err
 	}
 	// 乐观锁同时守住范围判定：归属分组不可改，判定依据不会被并发改掉。
-	if err := uc.writer.Update(ctx, &Escalation{ID: id, Spec: spec}, version, userID); err != nil {
+	if err := uc.repo.Update(ctx, &Escalation{ID: id, Spec: spec}, version, userID); err != nil {
 		return nil, err
 	}
 	return uc.reload(ctx, scope, id)
@@ -387,7 +366,7 @@ func (uc *EscalationUsecase) Delete(ctx context.Context, userID, id string) erro
 	if err != nil {
 		return err
 	}
-	return uc.writer.Delete(ctx, id, cur.Version, userID)
+	return uc.repo.Delete(ctx, id, cur.Version, userID)
 }
 
 // manageable 读取策略并要求可管理。看不到的策略按无权限处理。
@@ -396,7 +375,7 @@ func (uc *EscalationUsecase) manageable(ctx context.Context, userID, id string) 
 	if err != nil {
 		return Scope{}, nil, err
 	}
-	cur, err := uc.reader.Get(ctx, id)
+	cur, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return Scope{}, nil, err
 	}
@@ -407,7 +386,7 @@ func (uc *EscalationUsecase) manageable(ctx context.Context, userID, id string) 
 }
 
 func (uc *EscalationUsecase) reload(ctx context.Context, scope Scope, id string) (*EscalationView, error) {
-	e, err := uc.reader.Get(ctx, id)
+	e, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +423,7 @@ func (uc *EscalationUsecase) Options(ctx context.Context, userID, groupID string
 		return nil, ErrGroupNotFound
 	}
 	enabled := true
-	items, _, err := uc.reader.List(ctx, EscalationFilter{Groups: GroupFilter{IDs: ancestors}, IncludeGlobal: true, Enabled: &enabled}, 1, maxEscalationOptions)
+	items, _, err := uc.repo.List(ctx, EscalationFilter{Groups: GroupFilter{IDs: ancestors}, IncludeGlobal: true, Enabled: &enabled}, 1, maxEscalationOptions)
 	if err != nil {
 		return nil, err
 	}

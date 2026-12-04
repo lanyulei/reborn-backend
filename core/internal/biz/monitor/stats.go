@@ -30,7 +30,7 @@ const (
 	statsTotalName = "合计"
 )
 
-// 统计的拆分维度（StatsReader 的 dim）。
+// 统计的拆分维度（StatsRepo 的 dim）。
 const (
 	StatsBySeverity = "severity"
 	StatsByGroup    = "group"
@@ -111,19 +111,14 @@ type AlertNoise struct {
 	EscalationNotifications   int32
 }
 
-// StatsReader 告警统计读仓储（概览、趋势、效率）。调用方保证 Groups 非空过滤、时间范围有界。
-type StatsReader interface {
+// StatsRepo 告警统计读仓储（概览、趋势、效率、排行、降噪效果）。
+type StatsRepo interface {
 	// Overview 当前活跃告警的分布，以及 [dayStart, dayEnd) 内新增 / 恢复 / 关闭的事件数。
 	Overview(ctx context.Context, groups GroupFilter, dayStart, dayEnd time.Time) (*AlertOverview, error)
 	// Trend 按天（timezone 的自然日）与 dim（StatsBySeverity / StatsByGroup）统计事件数。
 	Trend(ctx context.Context, r StatsRange, dim, timezone string) ([]StatsCell, error)
 	// Efficiency 按 dim 统计认领 / 恢复的数量与耗时之和。
-	Efficiency(ctx context.Context, r StatsRange, dim string) ([]EfficiencyRow, error)
-}
-
-// StatsRanker 告警统计读仓储（排行、降噪效果）。
-type StatsRanker interface {
-	// Top 按事件数倒序取至多 limit 行；total 为参与排行的事件总数。
+	Efficiency(ctx context.Context, r StatsRange, dim string) ([]EfficiencyRow, error) // Top 按事件数倒序取至多 limit 行；total 为参与排行的事件总数。
 	Top(ctx context.Context, r StatsRange, by TopBy, limit int) (rows []TopRow, total int64, err error)
 	Noise(ctx context.Context, r StatsRange) (*AlertNoise, error)
 }
@@ -131,16 +126,15 @@ type StatsRanker interface {
 // StatsUsecase 告警统计（只读）：只统计调用方数据范围内（对规则分组只读以上）的事件。
 type StatsUsecase struct {
 	scopes *ScopeUsecase
-	reader StatsReader
-	ranker StatsRanker
-	rules  RuleLookup
-	cis    CIIndexReader
+	stats  StatsRepo
+	rules  RuleRepo
+	cis    CIIndexRepo
 	now    func() time.Time
 }
 
 // NewStatsUsecase new a StatsUsecase.
-func NewStatsUsecase(scopes *ScopeUsecase, reader StatsReader, ranker StatsRanker, rules RuleLookup, cis CIIndexReader) *StatsUsecase {
-	return &StatsUsecase{scopes: scopes, reader: reader, ranker: ranker, rules: rules, cis: cis, now: time.Now}
+func NewStatsUsecase(scopes *ScopeUsecase, stats StatsRepo, rules RuleRepo, cis CIIndexRepo) *StatsUsecase {
+	return &StatsUsecase{scopes: scopes, stats: stats, rules: rules, cis: cis, now: time.Now}
 }
 
 // statsLocation 解析统计用的时区：留空取缺省；无法识别返回 ErrQueryInvalid。返回规范的时区名
@@ -188,7 +182,7 @@ func (uc *StatsUsecase) Overview(ctx context.Context, userID, groupID, timezone 
 	}
 	now := uc.now().In(loc)
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	return uc.reader.Overview(ctx, groups, dayStart, dayStart.AddDate(0, 0, 1))
+	return uc.stats.Overview(ctx, groups, dayStart, dayStart.AddDate(0, 0, 1))
 }
 
 // TrendSeries 趋势里的一条折线；Counts 的下标与 AlertTrend.Days 对应。
@@ -327,7 +321,7 @@ func (uc *StatsUsecase) Trend(ctx context.Context, userID string, q StatsQuery, 
 	out.Totals = make([]int32, len(out.Days))
 	var cells []StatsCell
 	if !r.Groups.Empty() {
-		if cells, err = uc.reader.Trend(ctx, r, dim, tz); err != nil {
+		if cells, err = uc.stats.Trend(ctx, r, dim, tz); err != nil {
 			return nil, err
 		}
 	}
@@ -418,7 +412,7 @@ func (uc *StatsUsecase) Efficiency(ctx context.Context, userID string, q StatsQu
 	}
 	var rows []EfficiencyRow
 	if !r.Groups.Empty() {
-		if rows, err = uc.reader.Efficiency(ctx, r, dim); err != nil {
+		if rows, err = uc.stats.Efficiency(ctx, r, dim); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -490,7 +484,7 @@ func (uc *StatsUsecase) Top(ctx context.Context, userID string, q TopQuery) ([]*
 	if r.Groups.Empty() {
 		return []*TopItem{}, 0, nil
 	}
-	rows, total, err := uc.ranker.Top(ctx, r, by, limit)
+	rows, total, err := uc.stats.Top(ctx, r, by, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -552,5 +546,5 @@ func (uc *StatsUsecase) Noise(ctx context.Context, userID string, q StatsQuery) 
 	if r.Groups.Empty() {
 		return &AlertNoise{}, nil
 	}
-	return uc.ranker.Noise(ctx, r)
+	return uc.stats.Noise(ctx, r)
 }

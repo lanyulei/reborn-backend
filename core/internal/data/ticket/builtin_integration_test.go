@@ -50,7 +50,7 @@ func TestIntegration_BuiltinMarker(t *testing.T) {
 	}
 
 	// 只含约定字段的模板：能用于变更审批，并且能由平台代提（只填它认识的字段）。
-	changes := topbiz.NewK8sChangeTickets(NewCatalogRepo(e.d), e.uc, e.rt)
+	changes := topbiz.NewK8sChangeTickets(&topbiz.TicketPort{Reader: NewCatalogRepo(e.d), Tickets: e.uc, Runtime: e.rt})
 	if err := changes.CheckTemplate(ctx, marked.ID); err != nil {
 		t.Fatalf("the template is not usable by the container platform: %v", err)
 	}

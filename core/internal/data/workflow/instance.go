@@ -11,8 +11,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/core/internal/pkg/txrun"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
@@ -104,10 +104,7 @@ func load(ctx context.Context, q queryer, instanceID string, lock, withHistory b
 	}
 	var vars []byte
 	if err := scanInstance(q.QueryRow(ctx, sql, instanceID).Scan, &s.Instance, &vars); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrInstanceNotFound
-		}
-		return nil, fmt.Errorf("load workflow instance: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrInstanceNotFound, "load workflow instance")
 	}
 	if err := json.Unmarshal(vars, &s.Instance.Variables); err != nil {
 		return nil, fmt.Errorf("decode workflow variables: %w", err)
@@ -244,6 +241,7 @@ func (r *instanceRepo) Load(ctx context.Context, instanceID string) (*biz.State,
 
 // LoadForUpdateTx implements biz.InstanceStore：锁住实例行，同一实例的写命令串行。
 func (r *instanceRepo) LoadForUpdateTx(ctx context.Context, tx txrun.Tx, instanceID string) (*biz.State, error) {
+	// PgxTx：load 要读回令牌 / 任务 / 席位等多个结果集，txrun.Tx 的窄视图（Exec / QueryRow）不够。
 	ptx, ok := basedata.PgxTx(tx)
 	if !ok {
 		return nil, errForeignTx
@@ -253,6 +251,7 @@ func (r *instanceRepo) LoadForUpdateTx(ctx context.Context, tx txrun.Tx, instanc
 
 // CreateTx implements biz.InstanceStore.
 func (r *instanceRepo) CreateTx(ctx context.Context, tx txrun.Tx, s *biz.State, requestID string) error {
+	// PgxTx：writeState 以 pgx.Batch 批量写状态，txrun.Tx 的窄视图不够。
 	ptx, ok := basedata.PgxTx(tx)
 	if !ok {
 		return errForeignTx
@@ -285,16 +284,12 @@ func (r *instanceRepo) CreateTx(ctx context.Context, tx txrun.Tx, s *biz.State, 
 
 // FindByRequestTx implements biz.InstanceStore.
 func (r *instanceRepo) FindByRequestTx(ctx context.Context, tx txrun.Tx, initiator, requestID string) (*biz.Instance, error) {
-	ptx, ok := basedata.PgxTx(tx)
-	if !ok {
-		return nil, errForeignTx
-	}
 	var (
 		in   biz.Instance
 		vars []byte
 	)
 	// 连同流程变量一起读：幂等重放返回的实例应与首次发起时返回的一致。
-	err := scanInstance(ptx.QueryRow(ctx,
+	err := scanInstance(tx.QueryRow(ctx,
 		"SELECT "+instanceColumns+", variables FROM workflow_instance WHERE initiator = $1 AND request_id = $2", initiator, requestID).Scan, &in, &vars)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -310,6 +305,7 @@ func (r *instanceRepo) FindByRequestTx(ctx context.Context, tx txrun.Tx, initiat
 
 // SaveTx implements biz.InstanceStore.
 func (r *instanceRepo) SaveTx(ctx context.Context, tx txrun.Tx, s *biz.State) error {
+	// PgxTx：writeState 以 pgx.Batch 批量写状态，txrun.Tx 的窄视图不够。
 	ptx, ok := basedata.PgxTx(tx)
 	if !ok {
 		return errForeignTx
@@ -444,10 +440,7 @@ func (r *instanceRepo) IsParticipant(ctx context.Context, instanceID, userID str
 func (r *instanceRepo) InstanceIDOfTask(ctx context.Context, taskID string) (string, error) {
 	var id string
 	if err := r.data.Pool.QueryRow(ctx, "SELECT instance_id FROM workflow_task WHERE id = $1", taskID).Scan(&id); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", biz.ErrTaskNotFound
-		}
-		return "", fmt.Errorf("get workflow task: %w", err)
+		return "", dbx.OrNotFoundf(err, biz.ErrTaskNotFound, "get workflow task")
 	}
 	return id, nil
 }

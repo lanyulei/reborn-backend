@@ -1100,14 +1100,14 @@ const file_monitor_v1_rule_group_proto_rawDesc = "" +
 	"\bgroup_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\agroupId\x12?\n" +
 	"\x05items\x18\x02 \x03(\v2\x1e.monitor.v1.GroupRoleScopeItemB\t\xbaH\x06\x92\x01\x03\x10\xc8\x01R\x05items\"N\n" +
 	"\x1aSetGroupRoleScopesResponse\x120\n" +
-	"\x05items\x18\x01 \x03(\v2\x1a.monitor.v1.GroupRoleScopeR\x05items2\xd4\a\n" +
-	"\x17MonitorRuleGroupService\x12\x91\x01\n" +
-	"\x0eListRuleGroups\x12!.monitor.v1.ListRuleGroupsRequest\x1a\".monitor.v1.ListRuleGroupsResponse\"8\xc2\xf3\x18\x12查询规则分组\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/rule-group\x12\x97\x01\n" +
-	"\x0fCreateRuleGroup\x12\".monitor.v1.CreateRuleGroupRequest\x1a#.monitor.v1.CreateRuleGroupResponse\";\xc2\xf3\x18\x12新建规则分组\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/rule-group\x12\x9c\x01\n" +
-	"\x0fUpdateRuleGroup\x12\".monitor.v1.UpdateRuleGroupRequest\x1a#.monitor.v1.UpdateRuleGroupResponse\"@\xc2\xf3\x18\x12编辑规则分组\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/rule-group/{id}\x12\x99\x01\n" +
-	"\x0fDeleteRuleGroup\x12\".monitor.v1.DeleteRuleGroupRequest\x1a#.monitor.v1.DeleteRuleGroupResponse\"=\xc2\xf3\x18\x12删除规则分组\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/rule-group/{id}\x12\xa6\x01\n" +
-	"\x13ListGroupRoleScopes\x12&.monitor.v1.ListGroupRoleScopesRequest\x1a'.monitor.v1.ListGroupRoleScopesResponse\">\xc2\xf3\x18\x18查询分组角色授权\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/role-scope\x12\xa6\x01\n" +
-	"\x12SetGroupRoleScopes\x12%.monitor.v1.SetGroupRoleScopesRequest\x1a&.monitor.v1.SetGroupRoleScopesResponse\"A\xc2\xf3\x18\x18设置分组角色授权\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/monitor/role-scopeB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\x05items\x18\x01 \x03(\v2\x1a.monitor.v1.GroupRoleScopeR\x05items2\xcc\t\n" +
+	"\x17MonitorRuleGroupService\x12\xb8\x01\n" +
+	"\x0eListRuleGroups\x12!.monitor.v1.ListRuleGroupsRequest\x1a\".monitor.v1.ListRuleGroupsResponse\"_\xc2\xf3\x18\x12查询规则分组\xca\xf3\x18#monitor.rule_group.list_rule_groups\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/rule-group\x12\xbf\x01\n" +
+	"\x0fCreateRuleGroup\x12\".monitor.v1.CreateRuleGroupRequest\x1a#.monitor.v1.CreateRuleGroupResponse\"c\xc2\xf3\x18\x12新建规则分组\xca\xf3\x18$monitor.rule_group.create_rule_group\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/rule-group\x12\xc4\x01\n" +
+	"\x0fUpdateRuleGroup\x12\".monitor.v1.UpdateRuleGroupRequest\x1a#.monitor.v1.UpdateRuleGroupResponse\"h\xc2\xf3\x18\x12编辑规则分组\xca\xf3\x18$monitor.rule_group.update_rule_group\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/rule-group/{id}\x12\xc1\x01\n" +
+	"\x0fDeleteRuleGroup\x12\".monitor.v1.DeleteRuleGroupRequest\x1a#.monitor.v1.DeleteRuleGroupResponse\"e\xc2\xf3\x18\x12删除规则分组\xca\xf3\x18$monitor.rule_group.delete_rule_group\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/rule-group/{id}\x12\xd3\x01\n" +
+	"\x13ListGroupRoleScopes\x12&.monitor.v1.ListGroupRoleScopesRequest\x1a'.monitor.v1.ListGroupRoleScopesResponse\"k\xc2\xf3\x18\x18查询分组角色授权\xca\xf3\x18)monitor.rule_group.list_group_role_scopes\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/role-scope\x12\xd2\x01\n" +
+	"\x12SetGroupRoleScopes\x12%.monitor.v1.SetGroupRoleScopesRequest\x1a&.monitor.v1.SetGroupRoleScopesResponse\"m\xc2\xf3\x18\x18设置分组角色授权\xca\xf3\x18(monitor.rule_group.set_group_role_scopes\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/monitor/role-scopeB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_rule_group_proto_rawDescOnce sync.Once

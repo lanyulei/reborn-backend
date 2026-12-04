@@ -14,9 +14,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -108,18 +106,10 @@ func NewDeptRepo(data *basedata.Data) *deptRepo {
 	return &deptRepo{data: data}
 }
 
-// mapDeptUniqueViolation 将唯一约束冲突（23505）映射为业务哨兵错误。
-func mapDeptUniqueViolation(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-		switch pgErr.ConstraintName {
-		case "uk_system_dept_parent_name":
-			return biz.ErrDeptNameExists
-		case "uk_system_dept_code":
-			return biz.ErrDeptCodeExists
-		}
-	}
-	return err
+// deptUniqueErrors 唯一约束名 → 业务哨兵（dbx.MapUniqueViolation）。
+var deptUniqueErrors = map[string]error{
+	"uk_system_dept_parent_name": biz.ErrDeptNameExists,
+	"uk_system_dept_code":        biz.ErrDeptCodeExists,
 }
 
 // lockDeptTree 在事务内获取部门树结构锁（阻塞，随事务结束释放）。
@@ -135,10 +125,7 @@ func deptPath(ctx context.Context, tx pgx.Tx, id string) (string, error) {
 	var path string
 	err := tx.QueryRow(ctx, "SELECT path FROM system_dept WHERE id = $1 AND delete_time IS NULL", id).Scan(&path)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", biz.ErrDeptNotFound
-		}
-		return "", fmt.Errorf("get dept path: %w", err)
+		return "", dbx.OrNotFoundf(err, biz.ErrDeptNotFound, "get dept path")
 	}
 	return path, nil
 }
@@ -190,10 +177,7 @@ func loadDeptLeaders(ctx context.Context, q queryer, depts []*biz.Dept) error {
 func (r *deptRepo) GetDept(ctx context.Context, id string) (*biz.Dept, error) {
 	dept, err := scanDept(r.data.Pool.QueryRow(ctx, deptSelectSQL+" AND d.id = $1", id).Scan)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, biz.ErrDeptNotFound
-		}
-		return nil, fmt.Errorf("get dept: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrDeptNotFound, "get dept")
 	}
 	if err := loadDeptLeaders(ctx, r.data.Pool, []*biz.Dept{dept}); err != nil {
 		return nil, err
@@ -261,7 +245,7 @@ func (r *deptRepo) CreateDept(ctx context.Context, dept *biz.Dept, leaderIDs []s
 			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
 			dept.ID, dbx.NilIfEmpty(dept.ParentID), path, dept.Name, dbx.NilIfEmpty(dept.Code), dept.Sort, dept.Status,
 			dept.Description, dept.CreateTime, dept.UpdateTime, operator); err != nil {
-			return mapDeptUniqueViolation(err)
+			return dbx.MapUniqueViolation(err, deptUniqueErrors)
 		}
 		if err := replaceDeptLeaders(ctx, tx, dept.ID, leaderIDs); err != nil {
 			return err
@@ -309,7 +293,7 @@ func (r *deptRepo) UpdateDept(ctx context.Context, id string, upd biz.DeptUpdate
 		}
 		tag, err := tx.Exec(ctx, query, args...)
 		if err != nil {
-			return mapDeptUniqueViolation(err)
+			return dbx.MapUniqueViolation(err, deptUniqueErrors)
 		}
 		if tag.RowsAffected() == 0 {
 			return biz.ErrDeptNotFound
@@ -425,7 +409,7 @@ func (r *deptRepo) MoveDept(ctx context.Context, id, parentID string) error {
 		if _, err := tx.Exec(ctx,
 			"UPDATE system_dept SET parent_id = $2, update_time = now(), update_user = $3 WHERE id = $1 AND delete_time IS NULL",
 			id, dbx.NilIfEmpty(parentID), basedata.OperatorArg(ctx)); err != nil {
-			return mapDeptUniqueViolation(err)
+			return dbx.MapUniqueViolation(err, deptUniqueErrors)
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE system_dept SET path = $2 || substr(path, $3)
@@ -449,10 +433,7 @@ func (r *deptRepo) DeleteDept(ctx context.Context, id string) error {
 		err := tx.QueryRow(ctx,
 			"SELECT true FROM system_dept WHERE id = $1 AND delete_time IS NULL FOR UPDATE", id).Scan(&locked)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return biz.ErrDeptNotFound
-			}
-			return fmt.Errorf("lock dept: %w", err)
+			return dbx.OrNotFoundf(err, biz.ErrDeptNotFound, "lock dept")
 		}
 		var hasChildren, hasMembers bool
 		if err := tx.QueryRow(ctx,

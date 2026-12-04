@@ -22,7 +22,7 @@ import (
 	"strings"
 
 	"github.com/lanyulei/reborn/backend/kit/plugin"
-	"github.com/lanyulei/reborn/backend/kit/pluginhost"
+	"github.com/lanyulei/reborn/backend/kit/pluginhost/contract"
 )
 
 func main() {
@@ -87,12 +87,12 @@ func digestOf(path string) ([]byte, error) {
 }
 
 // loadManifest 读取并校验 <binary>.manifest.json。
-func loadManifest(binary string) (*pluginhost.Manifest, error) {
-	raw, err := os.ReadFile(binary + pluginhost.ManifestSuffix) //nolint:gosec // 路径来自命令行
+func loadManifest(binary string) (*contract.Manifest, error) {
+	raw, err := os.ReadFile(binary + contract.ManifestSuffix) //nolint:gosec // 路径来自命令行
 	if err != nil {
-		return nil, fmt.Errorf("manifest: %w (generate it with: %s -plugin-meta > %s%s)", err, binary, binary, pluginhost.ManifestSuffix)
+		return nil, fmt.Errorf("manifest: %w (generate it with: %s -plugin-meta > %s%s)", err, binary, binary, contract.ManifestSuffix)
 	}
-	return pluginhost.DecodeManifest(raw)
+	return contract.DecodeManifest(raw)
 }
 
 func sign(keyFile, binary string, out io.Writer) error {
@@ -117,7 +117,7 @@ func sign(keyFile, binary string, out io.Writer) error {
 	}
 	message := plugin.SignedMessage(digest, manifest.Canonical())
 	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(ed25519.PrivateKey(priv), message))
-	target := binary + pluginhost.SignatureSuffix
+	target := binary + contract.SignatureSuffix
 	if err := os.WriteFile(target, []byte(sig+"\n"), 0o644); err != nil { //nolint:gosec // 签名是公开内容
 		return err
 	}
@@ -142,7 +142,7 @@ func verify(pub, binary string, out io.Writer) error {
 		hex.EncodeToString(digest), m.Bundle, m.Group, m.Version, strings.Join(names, ", ")); err != nil {
 		return err
 	}
-	sigRaw, err := os.ReadFile(binary + pluginhost.SignatureSuffix) //nolint:gosec // 路径来自命令行
+	sigRaw, err := os.ReadFile(binary + contract.SignatureSuffix) //nolint:gosec // 路径来自命令行
 	if errors.Is(err, os.ErrNotExist) {
 		if pub != "" {
 			return errors.New("signature file not found")

@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/job"
@@ -94,11 +93,8 @@ func (r *templateRepo) List(ctx context.Context, filter biz.TemplateFilter, page
 // Get implements biz.TemplateReader.
 func (r *templateRepo) Get(ctx context.Context, id string) (*biz.Template, error) {
 	t, err := scanTemplate(r.data.Pool.QueryRow(ctx, templateSelect+" WHERE t.id = $1 AND t.delete_time IS NULL", id).Scan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrTemplateNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("get job template: %w", err)
+		return nil, dbx.OrNotFoundf(err, biz.ErrTemplateNotFound, "get job template")
 	}
 	return t, nil
 }
@@ -122,24 +118,18 @@ func templateJSON(t *biz.Template) (target, params, options []byte, err error) {
 func lockRefs(ctx context.Context, tx pgx.Tx, projectID, credentialID string) error {
 	var locked string
 	err := tx.QueryRow(ctx, "SELECT id::text FROM job_project WHERE id = $1 AND delete_time IS NULL FOR SHARE", projectID).Scan(&locked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return biz.TemplateInvalid("the selected project no longer exists")
-	}
 	if err != nil {
-		return fmt.Errorf("lock job project: %w", err)
+		return dbx.OrNotFoundf(err, biz.TemplateInvalid("the selected project no longer exists"), "lock job project")
 	}
 	err = tx.QueryRow(ctx, "SELECT id::text FROM job_credential WHERE id = $1 AND delete_time IS NULL FOR SHARE", credentialID).Scan(&locked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return biz.TemplateInvalid("the selected credential no longer exists")
-	}
 	if err != nil {
-		return fmt.Errorf("lock job credential: %w", err)
+		return dbx.OrNotFoundf(err, biz.TemplateInvalid("the selected credential no longer exists"), "lock job credential")
 	}
 	return nil
 }
 
 func templateWriteErr(err error, what string) error {
-	if isUniqueViolation(err, "uk_job_template_name") {
+	if dbx.IsUniqueViolation(err, "uk_job_template_name") {
 		return biz.ErrTemplateNameExists
 	}
 	return fmt.Errorf("%s job template: %w", what, err)

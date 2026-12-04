@@ -18,11 +18,11 @@ import (
 	"github.com/lanyulei/reborn/backend/job/internal/service"
 	"github.com/lanyulei/reborn/backend/job/internal/worker"
 
-	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/google/wire"
 )
 
-// wireApp init kratos application.
-func wireApp(*conf.Server, *conf.Data, *conf.Engine, *conf.Runner, *conf.Notify, runner.AgentVersion, *kitconf.Bus, *slog.Logger) (*kratos.App, func(), error) {
-	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet, wire.Bind(new(worker.OutboxKeeper), new(*data.Data)), newApp))
+// wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
+func wireApp(*conf.Server, *conf.Data, *conf.Engine, *conf.Runner, *conf.Notify, runner.AgentVersion, *kitconf.Bus, *slog.Logger) ([]transport.Server, func(), error) {
+	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet, wire.Bind(new(worker.OutboxKeeper), new(*data.Data))))
 }

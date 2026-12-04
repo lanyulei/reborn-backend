@@ -15,9 +15,10 @@ import (
 
 // fakeCIIndexE CMDB 资源索引的桩（由其他负责方实现）。
 type fakeCIIndexE struct {
-	items    map[string]*biz.CIEntry
-	valid    int32
-	lastSync *time.Time
+	biz.CIIndexRepo // 环境取值 / 配置版本 / 同步未实现（嵌入的接口为 nil）。
+	items           map[string]*biz.CIEntry
+	valid           int32
+	lastSync        *time.Time
 }
 
 func (f *fakeCIIndexE) Briefs(_ context.Context, ids []string) (map[string]*biz.CIEntry, error) {
@@ -55,9 +56,9 @@ func newStatsEnv(t *testing.T) *statsEnv {
 	engine := &testfake.MonitorEngine{}
 	return &statsEnv{
 		env: e, repo: repo, cis: cis, engine: engine,
-		stats:  biz.NewStatsUsecase(e.scopes, repo, repo, e.store.Rules(), cis),
-		status: biz.NewEngineUsecase(e.scopes, engine, engine, cis),
-		views:  biz.NewAlertViewUsecase(e.scopes, testfake.NewMonitorViews(), testfake.NewMonitorViews(), e.org),
+		stats:  biz.NewStatsUsecase(e.scopes, repo, e.store.Rules(), cis),
+		status: biz.NewEngineUsecase(e.scopes, engine, cis),
+		views:  biz.NewAlertViewUsecase(e.scopes, testfake.NewMonitorViews(), e.org),
 	}
 }
 

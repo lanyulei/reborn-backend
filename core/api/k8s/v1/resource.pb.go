@@ -1067,19 +1067,19 @@ const file_k8s_v1_resource_proto_rawDesc = "" +
 	"cluster_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\tclusterId\x12'\n" +
 	"\tnamespace\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\tnamespace\x12\x1e\n" +
 	"\x04name\x18\x03 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\xfd\x01R\x04name2\x97\r\n" +
-	"\x12K8sResourceService\x12\x9c\x01\n" +
-	"\x10ListAPIResources\x12\x1f.k8s.v1.ListAPIResourcesRequest\x1a\x14.google.api.HttpBody\"Q\xc2\xf3\x18\x18查询资源类型目录\x82\xd3\xe4\x93\x02/\x12-/api/v1/k8s/cluster/{cluster_id}/api-resource\x12\xa8\x01\n" +
-	"\x14ListNamespaceOptions\x12#.k8s.v1.ListNamespaceOptionsRequest\x1a\x14.google.api.HttpBody\"U\xc2\xf3\x18\x18查询可用命名空间\x82\xd3\xe4\x93\x023\x121/api/v1/k8s/cluster/{cluster_id}/namespace-option\x12\x8c\x01\n" +
-	"\rListResources\x12\x1c.k8s.v1.ListResourcesRequest\x1a\x14.google.api.HttpBody\"G\xc2\xf3\x18\x12查询资源列表\x82\xd3\xe4\x93\x02+\x12)/api/v1/k8s/cluster/{cluster_id}/resource\x12\x82\x01\n" +
-	"\tGetObject\x12\x18.k8s.v1.GetObjectRequest\x1a\x14.google.api.HttpBody\"E\xc2\xf3\x18\x12查看资源对象\x82\xd3\xe4\x93\x02)\x12'/api/v1/k8s/cluster/{cluster_id}/object\x12\x96\x01\n" +
-	"\x10ListObjectEvents\x12\x1f.k8s.v1.ListObjectEventsRequest\x1a\x14.google.api.HttpBody\"K\xc2\xf3\x18\x12查看资源事件\x82\xd3\xe4\x93\x02/\x12-/api/v1/k8s/cluster/{cluster_id}/object/event\x12\x95\x01\n" +
-	"\rPreviewObject\x12\x1c.k8s.v1.PreviewObjectRequest\x1a\x14.google.api.HttpBody\"P\xc2\xf3\x18\x12预检资源变更\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/k8s/cluster/{cluster_id}/object:preview\x12\x8f\x01\n" +
-	"\vApplyObject\x12\x1a.k8s.v1.ApplyObjectRequest\x1a\x14.google.api.HttpBody\"N\xc2\xf3\x18\x12提交资源变更\x82\xd3\xe4\x93\x022:\x01*\"-/api/v1/k8s/cluster/{cluster_id}/object:apply\x12\x92\x01\n" +
-	"\fDeleteObject\x12\x1b.k8s.v1.DeleteObjectRequest\x1a\x14.google.api.HttpBody\"O\xc2\xf3\x18\x12删除资源对象\x82\xd3\xe4\x93\x023:\x01*\"./api/v1/k8s/cluster/{cluster_id}/object:delete\x12\x9b\x01\n" +
-	"\x0fPreviewManifest\x12\x1e.k8s.v1.PreviewManifestRequest\x1a\x14.google.api.HttpBody\"R\xc2\xf3\x18\x12预检 YAML 清单\x82\xd3\xe4\x93\x026:\x01*\"1/api/v1/k8s/cluster/{cluster_id}/manifest:preview\x12\x95\x01\n" +
-	"\rApplyManifest\x12\x1c.k8s.v1.ApplyManifestRequest\x1a\x14.google.api.HttpBody\"P\xc2\xf3\x18\x12提交 YAML 清单\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/k8s/cluster/{cluster_id}/manifest:apply\x12\x94\x01\n" +
-	"\fRevealSecret\x12\x1b.k8s.v1.RevealSecretRequest\x1a\x14.google.api.HttpBody\"Q\xc2\xf3\x18\x14查看 Secret 明文\x82\xd3\xe4\x93\x023:\x01*\"./api/v1/k8s/cluster/{cluster_id}/secret:revealB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
+	"\xbaH\ar\x05\x10\x01\x18\xfd\x01R\x04name2\x8b\x10\n" +
+	"\x12K8sResourceService\x12\xc3\x01\n" +
+	"\x10ListAPIResources\x12\x1f.k8s.v1.ListAPIResourcesRequest\x1a\x14.google.api.HttpBody\"x\xc2\xf3\x18\x18查询资源类型目录\xca\xf3\x18\x1fk8s.resource.list_api_resources\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02/\x12-/api/v1/k8s/cluster/{cluster_id}/api-resource\x12\xd4\x01\n" +
+	"\x14ListNamespaceOptions\x12#.k8s.v1.ListNamespaceOptionsRequest\x1a\x14.google.api.HttpBody\"\x80\x01\xc2\xf3\x18\x18查询可用命名空间\xca\xf3\x18#k8s.resource.list_namespace_options\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x023\x121/api/v1/k8s/cluster/{cluster_id}/namespace-option\x12\xaf\x01\n" +
+	"\rListResources\x12\x1c.k8s.v1.ListResourcesRequest\x1a\x14.google.api.HttpBody\"j\xc2\xf3\x18\x12查询资源列表\xca\xf3\x18\x1bk8s.resource.list_resources\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02+\x12)/api/v1/k8s/cluster/{cluster_id}/resource\x12\xa1\x01\n" +
+	"\tGetObject\x12\x18.k8s.v1.GetObjectRequest\x1a\x14.google.api.HttpBody\"d\xc2\xf3\x18\x12查看资源对象\xca\xf3\x18\x17k8s.resource.get_object\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02)\x12'/api/v1/k8s/cluster/{cluster_id}/object\x12\xbd\x01\n" +
+	"\x10ListObjectEvents\x12\x1f.k8s.v1.ListObjectEventsRequest\x1a\x14.google.api.HttpBody\"r\xc2\xf3\x18\x12查看资源事件\xca\xf3\x18\x1fk8s.resource.list_object_events\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02/\x12-/api/v1/k8s/cluster/{cluster_id}/object/event\x12\xb4\x01\n" +
+	"\rPreviewObject\x12\x1c.k8s.v1.PreviewObjectRequest\x1a\x14.google.api.HttpBody\"o\xc2\xf3\x18\x12预检资源变更\xca\xf3\x18\x1bk8s.resource.preview_object\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/k8s/cluster/{cluster_id}/object:preview\x12\xac\x01\n" +
+	"\vApplyObject\x12\x1a.k8s.v1.ApplyObjectRequest\x1a\x14.google.api.HttpBody\"k\xc2\xf3\x18\x12提交资源变更\xca\xf3\x18\x19k8s.resource.apply_object\x82\xd3\xe4\x93\x022:\x01*\"-/api/v1/k8s/cluster/{cluster_id}/object:apply\x12\xb0\x01\n" +
+	"\fDeleteObject\x12\x1b.k8s.v1.DeleteObjectRequest\x1a\x14.google.api.HttpBody\"m\xc2\xf3\x18\x12删除资源对象\xca\xf3\x18\x1ak8s.resource.delete_object\x82\xd3\xe4\x93\x023:\x01*\"./api/v1/k8s/cluster/{cluster_id}/object:delete\x12\xbc\x01\n" +
+	"\x0fPreviewManifest\x12\x1e.k8s.v1.PreviewManifestRequest\x1a\x14.google.api.HttpBody\"s\xc2\xf3\x18\x12预检 YAML 清单\xca\xf3\x18\x1dk8s.resource.preview_manifest\x82\xd3\xe4\x93\x026:\x01*\"1/api/v1/k8s/cluster/{cluster_id}/manifest:preview\x12\xb4\x01\n" +
+	"\rApplyManifest\x12\x1c.k8s.v1.ApplyManifestRequest\x1a\x14.google.api.HttpBody\"o\xc2\xf3\x18\x12提交 YAML 清单\xca\xf3\x18\x1bk8s.resource.apply_manifest\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/k8s/cluster/{cluster_id}/manifest:apply\x12\xb2\x01\n" +
+	"\fRevealSecret\x12\x1b.k8s.v1.RevealSecretRequest\x1a\x14.google.api.HttpBody\"o\xc2\xf3\x18\x14查看 Secret 明文\xca\xf3\x18\x1ak8s.resource.reveal_secret\x82\xd3\xe4\x93\x023:\x01*\"./api/v1/k8s/cluster/{cluster_id}/secret:revealB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
 
 var (
 	file_k8s_v1_resource_proto_rawDescOnce sync.Once
