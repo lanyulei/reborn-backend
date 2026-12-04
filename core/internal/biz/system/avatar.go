@@ -91,12 +91,8 @@ func (uc *AvatarUsecase) Upload(ctx context.Context, userID string, data []byte)
 	if err != nil {
 		return "", err
 	}
-	u, err := uc.reader.GetUser(ctx, userID)
-	if err != nil {
+	if _, err := uc.reader.GetUser(ctx, userID); err != nil {
 		return "", err
-	}
-	if u.IsMachine() {
-		return "", ErrMachineAccount
 	}
 	if _, err := uc.files.PutSingleton(ctx, userID, FileBizAvatar, userID, "avatar"+ext, mime, data, false); err != nil {
 		return "", err

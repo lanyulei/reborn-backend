@@ -145,8 +145,6 @@ func sourceLabel(key string) string {
 		return "触发规则"
 	case "3":
 		return "开放接口"
-	case "4":
-		return "Agent"
 	}
 	return key
 }

@@ -31,10 +31,6 @@ type Bootstrap struct {
 	Plane  *Plane                 `protobuf:"bytes,3,opt,name=plane,proto3" json:"plane,omitempty"`
 	// llm 对话模型接入（原 core 的 assistant 段）。
 	Llm *LLM `protobuf:"bytes,4,opt,name=llm,proto3" json:"llm,omitempty"`
-	// agent 运维 Agent 运行参数（原 core 的 agent 段）；整段可省略 = 停用。
-	Agent *Agent `protobuf:"bytes,5,opt,name=agent,proto3" json:"agent,omitempty"`
-	// bus 事件总线（基线在 kit/bootstrap/shared.yaml；凭据按服务注入）。
-	Bus *kitconf.Bus `protobuf:"bytes,6,opt,name=bus,proto3" json:"bus,omitempty"`
 	// complete 一次性补全（供 core 的监控 / 故障 AI 摘要调用）的预算。
 	Complete      *Complete `protobuf:"bytes,7,opt,name=complete,proto3" json:"complete,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -99,20 +95,6 @@ func (x *Bootstrap) GetLlm() *LLM {
 	return nil
 }
 
-func (x *Bootstrap) GetAgent() *Agent {
-	if x != nil {
-		return x.Agent
-	}
-	return nil
-}
-
-func (x *Bootstrap) GetBus() *kitconf.Bus {
-	if x != nil {
-		return x.Bus
-	}
-	return nil
-}
-
 func (x *Bootstrap) GetComplete() *Complete {
 	if x != nil {
 		return x.Complete
@@ -125,7 +107,7 @@ type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// http 内部接口监听（仅 core 可达）：/internal/v1/ai/*、/healthz、/metrics。缺省 0.0.0.0:8070。
 	Http *kitconf.HTTP `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
-	// roles 进程角色：api = 内部接口；worker = agent-runner / agent-purge / 总线消费者 / 发件箱 relay。
+	// roles 进程角色：api = 内部接口；worker = catalog-refresh 等后台循环。
 	// 环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部。
 	Roles         []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -226,7 +208,7 @@ type Plane struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// internal_key core 与 AI 数据面之间的身份头签名密钥，至少 32 字节；两边必须一致（REBORN_AI_INTERNAL_KEY）。
 	InternalKey string `protobuf:"bytes,1,opt,name=internal_key,json=internalKey,proto3" json:"internal_key,omitempty"`
-	// core_addr core 的地址（工具回环、机器令牌、工具目录、账号与故障查询都发到这里），如 http://127.0.0.1:8010。
+	// core_addr core 的地址（工具回环、工具目录、账号描述都发到这里），如 http://127.0.0.1:8010。
 	CoreAddr string `protobuf:"bytes,2,opt,name=core_addr,json=coreAddr,proto3" json:"core_addr,omitempty"`
 	// catalog_refresh 工具目录的刷新周期（按版本号条件请求），缺省 60s。
 	CatalogRefresh *durationpb.Duration `protobuf:"bytes,3,opt,name=catalog_refresh,json=catalogRefresh,proto3" json:"catalog_refresh,omitempty"`
@@ -290,7 +272,7 @@ type LLM struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// base_url OpenAI 兼容接口根地址（如 https://open.bigmodel.cn/api/paas/v4）。
 	BaseUrl string `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
-	// api_key 模型 API Key；一律经 REBORN_LLM_API_KEY 环境变量注入，禁止写入配置文件；为空即停用助手与智能体。
+	// api_key 模型 API Key；一律经 REBORN_LLM_API_KEY 环境变量注入，禁止写入配置文件；为空即停用助手与一次性补全。
 	ApiKey string `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
 	// model 模型名（如 glm-4.5-flash）。
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
@@ -394,134 +376,6 @@ func (x *LLM) GetMaxConcurrentRuns() int32 {
 	return 0
 }
 
-// Agent 运维 Agent 域配置；整段可省略（省略时 Agent 停用：不领取任务，接口返回 AGENT_DISABLED）。
-// 模型接入、API Key 与工具回环沿用 llm 段。
-type Agent struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// enabled 是否启用；llm.api_key 为空时即使 enabled 也不可用。
-	Enabled bool `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// task_timeout 单任务时限（Profile 预算未设置时的缺省），缺省 8m。
-	TaskTimeout *durationpb.Duration `protobuf:"bytes,2,opt,name=task_timeout,json=taskTimeout,proto3" json:"task_timeout,omitempty"`
-	// max_steps 单任务最多模型调用次数（Profile 预算未设置时的缺省），缺省 20。
-	MaxSteps int32 `protobuf:"varint,3,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
-	// max_concurrent_tasks 单实例并发任务数，缺省 3。
-	MaxConcurrentTasks int32 `protobuf:"varint,4,opt,name=max_concurrent_tasks,json=maxConcurrentTasks,proto3" json:"max_concurrent_tasks,omitempty"`
-	// daily_prompt_token_budget 全局日 prompt token 预算，缺省 2000000；耗尽后新任务直接 expired。
-	DailyPromptTokenBudget int64 `protobuf:"varint,5,opt,name=daily_prompt_token_budget,json=dailyPromptTokenBudget,proto3" json:"daily_prompt_token_budget,omitempty"`
-	// daily_completion_token_budget 全局日 completion token 预算，缺省 300000。
-	DailyCompletionTokenBudget int64 `protobuf:"varint,6,opt,name=daily_completion_token_budget,json=dailyCompletionTokenBudget,proto3" json:"daily_completion_token_budget,omitempty"`
-	// tool_timeout_overrides 按工具（proto full method）的回环调用超时覆盖（日志 / 诊断类接口用），其余沿用 llm.tool_timeout。
-	ToolTimeoutOverrides map[string]*durationpb.Duration `protobuf:"bytes,7,rep,name=tool_timeout_overrides,json=toolTimeoutOverrides,proto3" json:"tool_timeout_overrides,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// retention 运行记录与其助手会话的保留期，缺省 2160h（90 天）。
-	Retention *durationpb.Duration `protobuf:"bytes,8,opt,name=retention,proto3" json:"retention,omitempty"`
-	// queue_ttl 排队超时：超过未执行的任务直接 expired，缺省 10m。
-	QueueTtl *durationpb.Duration `protobuf:"bytes,9,opt,name=queue_ttl,json=queueTtl,proto3" json:"queue_ttl,omitempty"`
-	// retry_backoff 失败重试退避序列，缺省 [30s, 2m, 10m]；长度即最多重试次数。
-	RetryBackoff  []*durationpb.Duration `protobuf:"bytes,10,rep,name=retry_backoff,json=retryBackoff,proto3" json:"retry_backoff,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Agent) Reset() {
-	*x = Agent{}
-	mi := &file_conf_conf_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Agent) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Agent) ProtoMessage() {}
-
-func (x *Agent) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Agent.ProtoReflect.Descriptor instead.
-func (*Agent) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *Agent) GetEnabled() bool {
-	if x != nil {
-		return x.Enabled
-	}
-	return false
-}
-
-func (x *Agent) GetTaskTimeout() *durationpb.Duration {
-	if x != nil {
-		return x.TaskTimeout
-	}
-	return nil
-}
-
-func (x *Agent) GetMaxSteps() int32 {
-	if x != nil {
-		return x.MaxSteps
-	}
-	return 0
-}
-
-func (x *Agent) GetMaxConcurrentTasks() int32 {
-	if x != nil {
-		return x.MaxConcurrentTasks
-	}
-	return 0
-}
-
-func (x *Agent) GetDailyPromptTokenBudget() int64 {
-	if x != nil {
-		return x.DailyPromptTokenBudget
-	}
-	return 0
-}
-
-func (x *Agent) GetDailyCompletionTokenBudget() int64 {
-	if x != nil {
-		return x.DailyCompletionTokenBudget
-	}
-	return 0
-}
-
-func (x *Agent) GetToolTimeoutOverrides() map[string]*durationpb.Duration {
-	if x != nil {
-		return x.ToolTimeoutOverrides
-	}
-	return nil
-}
-
-func (x *Agent) GetRetention() *durationpb.Duration {
-	if x != nil {
-		return x.Retention
-	}
-	return nil
-}
-
-func (x *Agent) GetQueueTtl() *durationpb.Duration {
-	if x != nil {
-		return x.QueueTtl
-	}
-	return nil
-}
-
-func (x *Agent) GetRetryBackoff() []*durationpb.Duration {
-	if x != nil {
-		return x.RetryBackoff
-	}
-	return nil
-}
-
 // Complete 一次性补全的调用方预算（按身份头里的服务名各计一份）。
 type Complete struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -536,7 +390,7 @@ type Complete struct {
 
 func (x *Complete) Reset() {
 	*x = Complete{}
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -548,7 +402,7 @@ func (x *Complete) String() string {
 func (*Complete) ProtoMessage() {}
 
 func (x *Complete) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -561,7 +415,7 @@ func (x *Complete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Complete.ProtoReflect.Descriptor instead.
 func (*Complete) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{6}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Complete) GetDailyPromptTokenBudget() int64 {
@@ -589,15 +443,13 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\x80\x02\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xbd\x01\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
 	".conf.DataR\x04data\x12!\n" +
 	"\x05plane\x18\x03 \x01(\v2\v.conf.PlaneR\x05plane\x12\x1b\n" +
-	"\x03llm\x18\x04 \x01(\v2\t.conf.LLMR\x03llm\x12!\n" +
-	"\x05agent\x18\x05 \x01(\v2\v.conf.AgentR\x05agent\x12\x1e\n" +
-	"\x03bus\x18\x06 \x01(\v2\f.kitconf.BusR\x03bus\x12*\n" +
+	"\x03llm\x18\x04 \x01(\v2\t.conf.LLMR\x03llm\x12*\n" +
 	"\bcomplete\x18\a \x01(\v2\x0e.conf.CompleteR\bcomplete\"A\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
@@ -616,22 +468,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x13llm_connect_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x11llmConnectTimeout\x12<\n" +
 	"\ftool_timeout\x18\a \x01(\v2\x19.google.protobuf.DurationR\vtoolTimeout\x12\x1b\n" +
 	"\tmax_steps\x18\b \x01(\x05R\bmaxSteps\x12.\n" +
-	"\x13max_concurrent_runs\x18\t \x01(\x05R\x11maxConcurrentRuns\"\x9e\x05\n" +
-	"\x05Agent\x12\x18\n" +
-	"\aenabled\x18\x01 \x01(\bR\aenabled\x12<\n" +
-	"\ftask_timeout\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\vtaskTimeout\x12\x1b\n" +
-	"\tmax_steps\x18\x03 \x01(\x05R\bmaxSteps\x120\n" +
-	"\x14max_concurrent_tasks\x18\x04 \x01(\x05R\x12maxConcurrentTasks\x129\n" +
-	"\x19daily_prompt_token_budget\x18\x05 \x01(\x03R\x16dailyPromptTokenBudget\x12A\n" +
-	"\x1ddaily_completion_token_budget\x18\x06 \x01(\x03R\x1adailyCompletionTokenBudget\x12[\n" +
-	"\x16tool_timeout_overrides\x18\a \x03(\v2%.conf.Agent.ToolTimeoutOverridesEntryR\x14toolTimeoutOverrides\x127\n" +
-	"\tretention\x18\b \x01(\v2\x19.google.protobuf.DurationR\tretention\x126\n" +
-	"\tqueue_ttl\x18\t \x01(\v2\x19.google.protobuf.DurationR\bqueueTtl\x12>\n" +
-	"\rretry_backoff\x18\n" +
-	" \x03(\v2\x19.google.protobuf.DurationR\fretryBackoff\x1ab\n" +
-	"\x19ToolTimeoutOverridesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12/\n" +
-	"\x05value\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x05value:\x028\x01\"\xaf\x01\n" +
+	"\x13max_concurrent_runs\x18\t \x01(\x05R\x11maxConcurrentRuns\"\xaf\x01\n" +
 	"\bComplete\x129\n" +
 	"\x19daily_prompt_token_budget\x18\x01 \x01(\x03R\x16dailyPromptTokenBudget\x12A\n" +
 	"\x1ddaily_completion_token_budget\x18\x02 \x01(\x03R\x1adailyCompletionTokenBudget\x12%\n" +
@@ -649,46 +486,35 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: conf.Bootstrap
 	(*Server)(nil),              // 1: conf.Server
 	(*Data)(nil),                // 2: conf.Data
 	(*Plane)(nil),               // 3: conf.Plane
 	(*LLM)(nil),                 // 4: conf.LLM
-	(*Agent)(nil),               // 5: conf.Agent
-	(*Complete)(nil),            // 6: conf.Complete
-	nil,                         // 7: conf.Agent.ToolTimeoutOverridesEntry
-	(*kitconf.Bus)(nil),         // 8: kitconf.Bus
-	(*kitconf.HTTP)(nil),        // 9: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 10: kitconf.Database
-	(*durationpb.Duration)(nil), // 11: google.protobuf.Duration
+	(*Complete)(nil),            // 5: conf.Complete
+	(*kitconf.HTTP)(nil),        // 6: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 7: kitconf.Database
+	(*durationpb.Duration)(nil), // 8: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
 	2,  // 1: conf.Bootstrap.data:type_name -> conf.Data
 	3,  // 2: conf.Bootstrap.plane:type_name -> conf.Plane
 	4,  // 3: conf.Bootstrap.llm:type_name -> conf.LLM
-	5,  // 4: conf.Bootstrap.agent:type_name -> conf.Agent
-	8,  // 5: conf.Bootstrap.bus:type_name -> kitconf.Bus
-	6,  // 6: conf.Bootstrap.complete:type_name -> conf.Complete
-	9,  // 7: conf.Server.http:type_name -> kitconf.HTTP
-	10, // 8: conf.Data.database:type_name -> kitconf.Database
-	11, // 9: conf.Plane.catalog_refresh:type_name -> google.protobuf.Duration
-	11, // 10: conf.LLM.timeout:type_name -> google.protobuf.Duration
-	11, // 11: conf.LLM.llm_connect_timeout:type_name -> google.protobuf.Duration
-	11, // 12: conf.LLM.tool_timeout:type_name -> google.protobuf.Duration
-	11, // 13: conf.Agent.task_timeout:type_name -> google.protobuf.Duration
-	7,  // 14: conf.Agent.tool_timeout_overrides:type_name -> conf.Agent.ToolTimeoutOverridesEntry
-	11, // 15: conf.Agent.retention:type_name -> google.protobuf.Duration
-	11, // 16: conf.Agent.queue_ttl:type_name -> google.protobuf.Duration
-	11, // 17: conf.Agent.retry_backoff:type_name -> google.protobuf.Duration
-	11, // 18: conf.Agent.ToolTimeoutOverridesEntry.value:type_name -> google.protobuf.Duration
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	5,  // 4: conf.Bootstrap.complete:type_name -> conf.Complete
+	6,  // 5: conf.Server.http:type_name -> kitconf.HTTP
+	7,  // 6: conf.Data.database:type_name -> kitconf.Database
+	8,  // 7: conf.Plane.catalog_refresh:type_name -> google.protobuf.Duration
+	8,  // 8: conf.LLM.timeout:type_name -> google.protobuf.Duration
+	8,  // 9: conf.LLM.llm_connect_timeout:type_name -> google.protobuf.Duration
+	8,  // 10: conf.LLM.tool_timeout:type_name -> google.protobuf.Duration
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -702,7 +528,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

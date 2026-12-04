@@ -22,11 +22,9 @@ func TestAutoApproved(t *testing.T) {
 		settings     *Settings
 		wantApproved bool
 	}{
-		{"agent low risk", ApprovalDirect, ActorAgent, RiskLow, inc(SeverityS3, true), settings, true},
 		{"user medium risk", ApprovalDirect, ActorUser, RiskMedium, inc(SeverityS3, true), settings, true},
 		{"user medium risk, existing approval", ApprovalExisting, ActorUser, RiskMedium, inc(SeverityS4, true), settings, true},
 		{"user high risk", ApprovalDirect, ActorUser, RiskHigh, inc(SeverityS3, true), settings, false},
-		{"agent medium risk", ApprovalDirect, ActorAgent, RiskMedium, inc(SeverityS3, true), settings, false},
 		{"commander approval required", ApprovalCommander, ActorUser, RiskLow, inc(SeverityS3, true), settings, false},
 		{"tripped incident, low risk", ApprovalDirect, ActorUser, RiskLow, inc(SeverityS3, false), settings, false},
 		{"tripped incident, user medium risk", ApprovalDirect, ActorUser, RiskMedium, inc(SeverityS3, false), settings, false},

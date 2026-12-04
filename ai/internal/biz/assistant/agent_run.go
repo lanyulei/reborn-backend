@@ -24,10 +24,8 @@ type run struct {
 	routed  bool
 	modules []string
 	active  map[string]bool
-	// maxSteps 本轮最多模型调用次数（人类对话取配置；无人值守按阶段预算）。
+	// maxSteps 本轮最多模型调用次数。
 	maxSteps int
-	// headless 无人值守运行的状态（nil = 人类对话）：写工具的裁决回调与结果累计，见 headless.go。
-	headless *headlessState
 }
 
 // load 加载最近历史（至多 historyLoadLimit 条）、工具目录（按权限过滤）与
@@ -170,7 +168,6 @@ func (r *run) loop(ctx context.Context) error {
 		if err != nil {
 			return r.fail(ctx, err)
 		}
-		r.recordUsage(completion, window, tools)
 		r.uc.logger.InfoContext(ctx, "assistant: model step", "conversation", r.conv.ID, "step", step,
 			"finish_reason", completion.FinishReason, "tool_calls", len(completion.ToolCalls),
 			"prompt_tokens", completion.PromptTokens, "completion_tokens", completion.CompletionTokens)
@@ -189,7 +186,6 @@ func (r *run) loop(ctx context.Context) error {
 			return r.fail(ctx, err)
 		}
 		if len(completion.ToolCalls) == 0 {
-			r.setHeadlessContent(completion.Content, HeadlessCompleted)
 			return r.emit(Event{Type: EventDone, Payload: DonePayload{Status: DoneCompleted}})
 		}
 		for _, ref := range completion.ToolCalls {
@@ -204,11 +200,7 @@ func (r *run) loop(ctx context.Context) error {
 			return r.emit(Event{Type: EventDone, Payload: DonePayload{Status: DoneAwaitingConfirmation}})
 		}
 	}
-	// 步数上限：无人值守时再给模型一次不带工具的收尾机会（把已掌握的信息按 Schema 写出来），
-	// 人类对话以文本收尾，保证对话结构完整。
-	if r.headless != nil {
-		return r.headlessWrapUp(ctx)
-	}
+	// 步数上限：以文本收尾，保证对话结构完整。
 	final := &Message{Role: RoleAssistant, Content: "本轮已达到最大步骤数，请缩小任务范围后继续。"}
 	if err := r.append(ctx, final); err != nil {
 		return r.fail(ctx, err)
@@ -266,12 +258,8 @@ func (r *run) dispatch(ctx context.Context, assistant *Message, ref ToolCallRef)
 		// 直接调用了尚未加载模块的工具（如沿用历史里的调用）：照常执行，并把模块带上。
 		r.active[spec.Module] = true
 	}
-	if spec.Write && !ref.Invalid && r.headless == nil {
+	if spec.Write && !ref.Invalid {
 		tc.Status = ToolStatusPending
-	}
-	if !ref.Invalid && r.headless != nil {
-		// 无人值守：没有人确认，每次调用由调用方的裁决回调决定执行 / 捕获 / 拒绝（可改写参数），见 headless.go。
-		return r.dispatchHeadless(ctx, tc, json.RawMessage(ref.Arguments))
 	}
 	if err := r.uc.calls.Create(ctx, tc); err != nil {
 		return err

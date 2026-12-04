@@ -1,5 +1,5 @@
 // Package service 是 AI 数据面的接口层：core → ai 的内部接口（kit/aicontract）。只做身份校验、信封解码、
-// 操作分发与 SSE 编码；业务在 biz，助手 / 智能体各接口的实现在 assistant / agent 子包（与 core 原来的 service 层同源）。
+// 操作分发与 SSE 编码；业务在 biz，助手各接口的实现在 assistant 子包（与 core 原来的 service 层同源）。
 package service
 
 import (
@@ -14,13 +14,11 @@ import (
 	"sync"
 	"time"
 
-	bizagent "github.com/lanyulei/reborn/backend/ai/internal/biz/agent"
 	bizassistant "github.com/lanyulei/reborn/backend/ai/internal/biz/assistant"
+	bizcomplete "github.com/lanyulei/reborn/backend/ai/internal/biz/complete"
 	"github.com/lanyulei/reborn/backend/ai/internal/conf"
-	agentservice "github.com/lanyulei/reborn/backend/ai/internal/service/agent"
 	assistantservice "github.com/lanyulei/reborn/backend/ai/internal/service/assistant"
 	"github.com/lanyulei/reborn/backend/ai/internal/service/identity"
-	agentv1 "github.com/lanyulei/reborn/backend/core/api/agent/v1"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/planeid"
@@ -32,7 +30,7 @@ import (
 )
 
 // ProviderSet is service providers.
-var ProviderSet = wire.NewSet(assistantservice.ProviderSet, agentservice.ProviderSet, NewInternalKey, NewInternalService)
+var ProviderSet = wire.NewSet(assistantservice.ProviderSet, NewInternalKey, NewInternalService)
 
 // InternalKey core 与 AI 数据面之间的身份头签名密钥。
 type InternalKey []byte
@@ -56,7 +54,7 @@ type streamHandler func(ctx context.Context, raw json.RawMessage, emit func(biza
 // InternalService 内部接口。
 type InternalService struct {
 	key      InternalKey
-	complete *bizagent.CompleteUsecase
+	complete *bizcomplete.CompleteUsecase
 	status   StatusSource
 	unary    map[string]unaryHandler
 	streams  map[string]streamHandler
@@ -71,7 +69,7 @@ type StatusSource interface {
 // NewInternalService new an InternalService：登记全部操作（proto full method → 实现）。密钥不足 32 字节时仍可启动，
 // 但所有请求都会被拒绝（401）。
 func NewInternalService(key InternalKey, assistant *assistantservice.AssistantService, chat *assistantservice.AssistantChatService,
-	agent agentservice.Services, complete *bizagent.CompleteUsecase, status StatusSource, log *slog.Logger,
+	complete *bizcomplete.CompleteUsecase, status StatusSource, log *slog.Logger,
 ) *InternalService {
 	if len(key) < planeid.MinInternalKeyBytes {
 		log.Error("plane.internal_key is missing or shorter than 32 bytes: every internal request will be rejected")
@@ -82,22 +80,6 @@ func NewInternalService(key InternalKey, assistant *assistantservice.AssistantSe
 	register(s, assistantv1.OperationAssistantServiceDeleteConversation, assistant.DeleteConversation)
 	registerStream(s, assistantv1.OperationAssistantChatServiceChat, chat.StreamChat)
 	registerStream(s, assistantv1.OperationAssistantChatServiceConfirm, chat.StreamConfirm)
-	register(s, agentv1.OperationAgentProfileServiceListProfiles, agent.Profile.ListProfiles)
-	register(s, agentv1.OperationAgentProfileServiceGetProfile, agent.Profile.GetProfile)
-	register(s, agentv1.OperationAgentProfileServiceCreateProfile, agent.Profile.CreateProfile)
-	register(s, agentv1.OperationAgentProfileServiceUpdateProfile, agent.Profile.UpdateProfile)
-	register(s, agentv1.OperationAgentProfileServiceDeleteProfile, agent.Profile.DeleteProfile)
-	register(s, agentv1.OperationAgentProfileServiceTestProfile, agent.Profile.TestProfile)
-	register(s, agentv1.OperationAgentProfileServiceListProfileHistory, agent.Profile.ListProfileHistory)
-	register(s, agentv1.OperationAgentProfileServiceListProfileTools, agent.Profile.ListProfileTools)
-	register(s, agentv1.OperationAgentTaskServiceListTasks, agent.Task.ListTasks)
-	register(s, agentv1.OperationAgentTaskServiceGetTask, agent.Task.GetTask)
-	register(s, agentv1.OperationAgentTaskServiceRunForIncident, agent.Task.RunForIncident)
-	register(s, agentv1.OperationAgentTaskServiceCancelTask, agent.Task.CancelTask)
-	register(s, agentv1.OperationAgentTaskServiceGetRun, agent.Task.GetRun)
-	register(s, agentv1.OperationAgentTaskServiceListIncidentRuns, agent.Task.ListIncidentRuns)
-	register(s, agentv1.OperationAgentTaskServiceRateRun, agent.Task.RateRun)
-	register(s, agentv1.OperationAgentStatsServiceGetAgentOverview, agent.Stats.GetAgentOverview)
 	return s
 }
 

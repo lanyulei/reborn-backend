@@ -10,8 +10,8 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1"
 // 等级：1=S1 致命 2=S2 严重 3=S3 一般 4=S4 轻微（数字越小越严重）。
 // 状态：1=待响应 2=处理中 3=已缓解 4=已恢复 5=已关闭 6=已合并。
 // 复盘状态：0=不需要 1=待复盘 2=复盘中 3=已完成。
-// 来源：1=手动 2=触发规则 3=开放接口 4=Agent。
-// 操作者类型：1=用户 2=系统 3=Agent。
+// 来源：1=手动 2=触发规则 3=开放接口。
+// 操作者类型：1=用户 2=系统。
 
 // NamedRef 被引用对象的 ID 与显示名。
 message NamedRef {
@@ -233,26 +233,6 @@ message Settings {
   int32 change_lookback_h = 11 [(buf.validate.field).int32 = {
     gte: 1
     lte: 168
-  }];
-  // agent_max_findings 单条故障内 Agent 发现的条数上限。
-  int32 agent_max_findings = 12 [(buf.validate.field).int32 = {
-    gte: 10
-    lte: 1000
-  }];
-  // agent_auto_cooldown_m Agent 建议自动通过的冷却：同一资源同一预案步骤在此分钟数内自动执行过则转人工，1-1440，缺省 30。
-  int32 agent_auto_cooldown_m = 14 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 1440
-  }];
-  // agent_auto_max_running 全局同时自动执行中的 Agent 建议上限，0 = 缺省 5。
-  int32 agent_auto_max_running = 15 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 100
-  }];
-  // agent_auto_max_running_per_business 同一业务同时自动执行中的 Agent 建议上限，0 = 缺省 2。
-  int32 agent_auto_max_running_per_business = 16 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 100
   }];
   // version 乐观锁版本号（读取时返回；保存时原样传回）。
   int32 version = 20;

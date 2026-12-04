@@ -27,7 +27,7 @@ func TestRoutes(t *testing.T) {
 			t.Fatalf("bad route %q", p)
 		}
 	}
-	for _, p := range []string{PlaneToolCatalogPath, PlaneMachineTokenPath, PlaneActorPath, PlaneNamesPath, PlaneIncidentPath} {
+	for _, p := range []string{PlaneToolCatalogPath, PlaneActorPath} {
 		if !strings.HasPrefix(p, PlanePrefix) || strings.HasSuffix(p, "/") {
 			t.Fatalf("bad plane route %q", p)
 		}

@@ -40,7 +40,7 @@ type Incident struct {
 	Status int32 `protobuf:"varint,5,opt,name=status,proto3" json:"status,omitempty"`
 	// 复盘状态：0=无需 1=待复盘 2=进行中 3=已完成。
 	ReviewStatus int32 `protobuf:"varint,6,opt,name=review_status,json=reviewStatus,proto3" json:"review_status,omitempty"`
-	// 来源：1=手工 2=规则 3=开放接口 4=Agent。
+	// 来源：1=手工 2=规则 3=开放接口。
 	Source int32 `protobuf:"varint,7,opt,name=source,proto3" json:"source,omitempty"`
 	// source_ref 来源对象（触发规则 / 接入源）。
 	SourceRef *NamedRef `protobuf:"bytes,8,opt,name=source_ref,json=sourceRef,proto3" json:"source_ref,omitempty"`
@@ -98,10 +98,6 @@ type Incident struct {
 	ProposalPending int32 `protobuf:"varint,34,opt,name=proposal_pending,json=proposalPending,proto3" json:"proposal_pending,omitempty"`
 	// 是否允许低风险建议自动通过。
 	AutoApprove bool `protobuf:"varint,35,opt,name=auto_approve,json=autoApprove,proto3" json:"auto_approve,omitempty"`
-	// 当前持有处置租约的 Agent。
-	AgentOwner *NamedRef `protobuf:"bytes,36,opt,name=agent_owner,json=agentOwner,proto3" json:"agent_owner,omitempty"`
-	// Agent 租约到期时间。
-	AgentLeaseUntil *timestamppb.Timestamp `protobuf:"bytes,37,opt,name=agent_lease_until,json=agentLeaseUntil,proto3" json:"agent_lease_until,omitempty"`
 	// 复盘截止时间。
 	ReviewDue *timestamppb.Timestamp `protobuf:"bytes,38,opt,name=review_due,json=reviewDue,proto3" json:"review_due,omitempty"`
 	// 最近活动时间。
@@ -395,20 +391,6 @@ func (x *Incident) GetAutoApprove() bool {
 		return x.AutoApprove
 	}
 	return false
-}
-
-func (x *Incident) GetAgentOwner() *NamedRef {
-	if x != nil {
-		return x.AgentOwner
-	}
-	return nil
-}
-
-func (x *Incident) GetAgentLeaseUntil() *timestamppb.Timestamp {
-	if x != nil {
-		return x.AgentLeaseUntil
-	}
-	return nil
 }
 
 func (x *Incident) GetReviewDue() *timestamppb.Timestamp {
@@ -1682,8 +1664,6 @@ type EventDetail struct {
 	Version int32 `protobuf:"varint,12,opt,name=version,proto3" json:"version,omitempty"`
 	// change 变更引用：domain / kind / ref_id / summary。
 	Change *ChangeRef `protobuf:"bytes,13,opt,name=change,proto3" json:"change,omitempty"`
-	// finding Agent 发现。
-	Finding *Finding `protobuf:"bytes,14,opt,name=finding,proto3" json:"finding,omitempty"`
 	// 附件 ID。
 	FileIds []string `protobuf:"bytes,15,rep,name=file_ids,json=fileIds,proto3" json:"file_ids,omitempty"`
 	// 执行载体类型。
@@ -1817,13 +1797,6 @@ func (x *EventDetail) GetChange() *ChangeRef {
 	return nil
 }
 
-func (x *EventDetail) GetFinding() *Finding {
-	if x != nil {
-		return x.Finding
-	}
-	return nil
-}
-
 func (x *EventDetail) GetFileIds() []string {
 	if x != nil {
 		return x.FileIds
@@ -1859,7 +1832,7 @@ type TimelineItem struct {
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// 记录类型。
 	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
-	// 操作者类型：1=用户 2=系统 3=Agent。
+	// 操作者类型：1=用户 2=系统。
 	ActorType int32 `protobuf:"varint,3,opt,name=actor_type,json=actorType,proto3" json:"actor_type,omitempty"`
 	// 操作者。
 	Actor *NamedRef `protobuf:"bytes,4,opt,name=actor,proto3" json:"actor,omitempty"`
@@ -4425,207 +4398,6 @@ func (*DismissCandidateResponse) Descriptor() ([]byte, []int) {
 	return file_incident_v1_incident_proto_rawDescGZIP(), []int{53}
 }
 
-// AgentLeaseRequest 租约请求。
-type AgentLeaseRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// 故障 ID。
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// ttl_s 租约时长（秒），获取时用；0 = 缺省 1800，上限 7200。
-	TtlS          int32 `protobuf:"varint,2,opt,name=ttl_s,json=ttlS,proto3" json:"ttl_s,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AgentLeaseRequest) Reset() {
-	*x = AgentLeaseRequest{}
-	mi := &file_incident_v1_incident_proto_msgTypes[54]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AgentLeaseRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AgentLeaseRequest) ProtoMessage() {}
-
-func (x *AgentLeaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_incident_v1_incident_proto_msgTypes[54]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AgentLeaseRequest.ProtoReflect.Descriptor instead.
-func (*AgentLeaseRequest) Descriptor() ([]byte, []int) {
-	return file_incident_v1_incident_proto_rawDescGZIP(), []int{54}
-}
-
-func (x *AgentLeaseRequest) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *AgentLeaseRequest) GetTtlS() int32 {
-	if x != nil {
-		return x.TtlS
-	}
-	return 0
-}
-
-// Finding Agent 发现。
-type Finding struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// 发现标题。
-	Title string `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
-	// 结论。
-	Conclusion string `protobuf:"bytes,2,opt,name=conclusion,proto3" json:"conclusion,omitempty"`
-	// confidence 置信度 0-100。
-	Confidence int32 `protobuf:"varint,3,opt,name=confidence,proto3" json:"confidence,omitempty"`
-	// evidence 证据引用（告警 ID / 变更引用 / 查询表达式与结果片段），至多 20 条。
-	Evidence []string `protobuf:"bytes,4,rep,name=evidence,proto3" json:"evidence,omitempty"`
-	// 建议的下一步。
-	NextStep string `protobuf:"bytes,5,opt,name=next_step,json=nextStep,proto3" json:"next_step,omitempty"`
-	// run_id 产出该发现的 Agent 运行 ID（Agent 写入时携带；点击发现可跳到运行详情）。
-	RunId         string `protobuf:"bytes,6,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Finding) Reset() {
-	*x = Finding{}
-	mi := &file_incident_v1_incident_proto_msgTypes[55]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Finding) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Finding) ProtoMessage() {}
-
-func (x *Finding) ProtoReflect() protoreflect.Message {
-	mi := &file_incident_v1_incident_proto_msgTypes[55]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Finding.ProtoReflect.Descriptor instead.
-func (*Finding) Descriptor() ([]byte, []int) {
-	return file_incident_v1_incident_proto_rawDescGZIP(), []int{55}
-}
-
-func (x *Finding) GetTitle() string {
-	if x != nil {
-		return x.Title
-	}
-	return ""
-}
-
-func (x *Finding) GetConclusion() string {
-	if x != nil {
-		return x.Conclusion
-	}
-	return ""
-}
-
-func (x *Finding) GetConfidence() int32 {
-	if x != nil {
-		return x.Confidence
-	}
-	return 0
-}
-
-func (x *Finding) GetEvidence() []string {
-	if x != nil {
-		return x.Evidence
-	}
-	return nil
-}
-
-func (x *Finding) GetNextStep() string {
-	if x != nil {
-		return x.NextStep
-	}
-	return ""
-}
-
-func (x *Finding) GetRunId() string {
-	if x != nil {
-		return x.RunId
-	}
-	return ""
-}
-
-// AddFindingRequest 写入发现。
-type AddFindingRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// 故障 ID。
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// 发现内容。
-	Finding       *Finding `protobuf:"bytes,2,opt,name=finding,proto3" json:"finding,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AddFindingRequest) Reset() {
-	*x = AddFindingRequest{}
-	mi := &file_incident_v1_incident_proto_msgTypes[56]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AddFindingRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AddFindingRequest) ProtoMessage() {}
-
-func (x *AddFindingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_incident_v1_incident_proto_msgTypes[56]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AddFindingRequest.ProtoReflect.Descriptor instead.
-func (*AddFindingRequest) Descriptor() ([]byte, []int) {
-	return file_incident_v1_incident_proto_rawDescGZIP(), []int{56}
-}
-
-func (x *AddFindingRequest) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *AddFindingRequest) GetFinding() *Finding {
-	if x != nil {
-		return x.Finding
-	}
-	return nil
-}
-
 // ListIncidentOptionsRequest 候选项请求。
 type ListIncidentOptionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -4637,7 +4409,7 @@ type ListIncidentOptionsRequest struct {
 
 func (x *ListIncidentOptionsRequest) Reset() {
 	*x = ListIncidentOptionsRequest{}
-	mi := &file_incident_v1_incident_proto_msgTypes[57]
+	mi := &file_incident_v1_incident_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4649,7 +4421,7 @@ func (x *ListIncidentOptionsRequest) String() string {
 func (*ListIncidentOptionsRequest) ProtoMessage() {}
 
 func (x *ListIncidentOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_incident_v1_incident_proto_msgTypes[57]
+	mi := &file_incident_v1_incident_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4662,7 +4434,7 @@ func (x *ListIncidentOptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIncidentOptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListIncidentOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_incident_v1_incident_proto_rawDescGZIP(), []int{57}
+	return file_incident_v1_incident_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ListIncidentOptionsRequest) GetKinds() []string {
@@ -4691,7 +4463,7 @@ type ListIncidentOptionsResponse struct {
 
 func (x *ListIncidentOptionsResponse) Reset() {
 	*x = ListIncidentOptionsResponse{}
-	mi := &file_incident_v1_incident_proto_msgTypes[58]
+	mi := &file_incident_v1_incident_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4703,7 +4475,7 @@ func (x *ListIncidentOptionsResponse) String() string {
 func (*ListIncidentOptionsResponse) ProtoMessage() {}
 
 func (x *ListIncidentOptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_incident_v1_incident_proto_msgTypes[58]
+	mi := &file_incident_v1_incident_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4716,7 +4488,7 @@ func (x *ListIncidentOptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIncidentOptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListIncidentOptionsResponse) Descriptor() ([]byte, []int) {
-	return file_incident_v1_incident_proto_rawDescGZIP(), []int{58}
+	return file_incident_v1_incident_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ListIncidentOptionsResponse) GetSchedules() []*NamedRef {
@@ -4758,7 +4530,7 @@ var File_incident_v1_incident_proto protoreflect.FileDescriptor
 
 const file_incident_v1_incident_proto_rawDesc = "" +
 	"\n" +
-	"\x1aincident/v1/incident.proto\x12\vincident.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18incident/v1/common.proto\x1a\x1bsystem/v1/annotations.proto\"\xd1\x0f\n" +
+	"\x1aincident/v1/incident.proto\x12\vincident.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18incident/v1/common.proto\x1a\x1bsystem/v1/annotations.proto\"\xd1\x0e\n" +
 	"\bIncident\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\tR\x06number\x12\x14\n" +
@@ -4804,10 +4576,7 @@ const file_incident_v1_incident_proto_rawDesc = "" +
 	"\x12active_alert_count\x18  \x01(\x05R\x10activeAlertCount\x12!\n" +
 	"\fupdate_count\x18! \x01(\x05R\vupdateCount\x12)\n" +
 	"\x10proposal_pending\x18\" \x01(\x05R\x0fproposalPending\x12!\n" +
-	"\fauto_approve\x18# \x01(\bR\vautoApprove\x126\n" +
-	"\vagent_owner\x18$ \x01(\v2\x15.incident.v1.NamedRefR\n" +
-	"agentOwner\x12F\n" +
-	"\x11agent_lease_until\x18% \x01(\v2\x1a.google.protobuf.TimestampR\x0fagentLeaseUntil\x129\n" +
+	"\fauto_approve\x18# \x01(\bR\vautoApprove\x129\n" +
 	"\n" +
 	"review_due\x18& \x01(\v2\x1a.google.protobuf.TimestampR\treviewDue\x12H\n" +
 	"\x12last_activity_time\x18' \x01(\v2\x1a.google.protobuf.TimestampR\x10lastActivityTime\x12\x1d\n" +
@@ -4935,7 +4704,7 @@ const file_incident_v1_incident_proto_rawDesc = "" +
 	"\x0fPinEventRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12#\n" +
 	"\bevent_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\aeventId\x12\x16\n" +
-	"\x06pinned\x18\x03 \x01(\bR\x06pinned\"\xeb\x04\n" +
+	"\x06pinned\x18\x03 \x01(\bR\x06pinned\"\xbb\x04\n" +
 	"\vEventDetail\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\x05R\x04from\x12\x0e\n" +
@@ -4951,8 +4720,7 @@ const file_incident_v1_incident_proto_rawDesc = "" +
 	" \x01(\v2\x15.incident.v1.NamedRefR\x06update\x12\x14\n" +
 	"\x05level\x18\v \x01(\x05R\x05level\x12\x18\n" +
 	"\aversion\x18\f \x01(\x05R\aversion\x12.\n" +
-	"\x06change\x18\r \x01(\v2\x16.incident.v1.ChangeRefR\x06change\x12.\n" +
-	"\afinding\x18\x0e \x01(\v2\x14.incident.v1.FindingR\afinding\x12\x19\n" +
+	"\x06change\x18\r \x01(\v2\x16.incident.v1.ChangeRefR\x06change\x12\x19\n" +
 	"\bfile_ids\x18\x0f \x03(\tR\afileIds\x12\x1b\n" +
 	"\texec_kind\x18\x10 \x01(\tR\bexecKind\x12\x19\n" +
 	"\bexec_ref\x18\x11 \x01(\tR\aexecRef\x12\x14\n" +
@@ -5164,26 +4932,7 @@ const file_incident_v1_incident_proto_rawDesc = "" +
 	"\x17DismissCandidateRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\x1c\n" +
 	"\x04note\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xf4\x03R\x04note\"\x1a\n" +
-	"\x18DismissCandidateResponse\"N\n" +
-	"\x11AgentLeaseRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\x1f\n" +
-	"\x05ttl_s\x18\x02 \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\xa08(\x00R\x04ttlS\"\xf8\x01\n" +
-	"\aFinding\x12 \n" +
-	"\x05title\x18\x01 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x05title\x12(\n" +
-	"\n" +
-	"conclusion\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xa0\x1fR\n" +
-	"conclusion\x12)\n" +
-	"\n" +
-	"confidence\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x00R\n" +
-	"confidence\x12+\n" +
-	"\bevidence\x18\x04 \x03(\tB\x0f\xbaH\f\x92\x01\t\x10\x14\"\x05r\x03\x18\xd0\x0fR\bevidence\x12%\n" +
-	"\tnext_step\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\xd0\x0fR\bnextStep\x12\"\n" +
-	"\x06run_id\x18\x06 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x05runId\"e\n" +
-	"\x11AddFindingRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x126\n" +
-	"\afinding\x18\x02 \x01(\v2\x14.incident.v1.FindingB\x06\xbaH\x03\xc8\x01\x01R\afinding\"B\n" +
+	"\x18DismissCandidateResponse\"B\n" +
 	"\x1aListIncidentOptionsRequest\x12$\n" +
 	"\x05kinds\x18\x01 \x03(\tB\x0e\xbaH\v\x92\x01\b\x10\n" +
 	"\"\x04r\x02\x18 R\x05kinds\"\xbe\x02\n" +
@@ -5195,7 +4944,7 @@ const file_incident_v1_incident_proto_rawDesc = "" +
 	"\vroot_causes\x18\x04 \x03(\v2\x16.incident.v1.RootCauseR\n" +
 	"rootCauses\x12@\n" +
 	"\x10ticket_templates\x18\x05 \x03(\v2\x15.incident.v1.NamedRefR\x0fticketTemplates\x128\n" +
-	"\tplaybooks\x18\x06 \x03(\v2\x1a.incident.v1.PlaybookBriefR\tplaybooks2\xa3$\n" +
+	"\tplaybooks\x18\x06 \x03(\v2\x1a.incident.v1.PlaybookBriefR\tplaybooks2\xc6 \n" +
 	"\x0fIncidentService\x12\x80\x01\n" +
 	"\rListIncidents\x12!.incident.v1.ListIncidentsRequest\x1a\".incident.v1.ListIncidentsResponse\"(\xc2\xf3\x18\f查询故障\x82\xd3\xe4\x93\x02\x12\x12\x10/api/v1/incident\x12\x85\x01\n" +
 	"\vGetIncident\x12\x1f.incident.v1.GetIncidentRequest\x1a .incident.v1.GetIncidentResponse\"3\xc2\xf3\x18\x12查询故障详情\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/incident/{id}\x12\x86\x01\n" +
@@ -5224,11 +4973,7 @@ const file_incident_v1_incident_proto_rawDesc = "" +
 	"\x11RegenerateSummary\x12%.incident.v1.RegenerateSummaryRequest\x1a\x1d.incident.v1.IncidentResponse\"H\xc2\xf3\x18\x1c重新生成故障 AI 摘要\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/incident/{id}:summary\x12\x93\x01\n" +
 	"\x0eListCandidates\x12\".incident.v1.ListCandidatesRequest\x1a#.incident.v1.ListCandidatesResponse\"8\xc2\xf3\x18\x12查询候选故障\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/incident-candidate\x12\xa1\x01\n" +
 	"\x10PromoteCandidate\x12$.incident.v1.PromoteCandidateRequest\x1a\x1d.incident.v1.IncidentResponse\"H\xc2\xf3\x18\x12候选故障转正\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident-candidate/{id}:promote\x12\xa9\x01\n" +
-	"\x10DismissCandidate\x12$.incident.v1.DismissCandidateRequest\x1a%.incident.v1.DismissCandidateResponse\"H\xc2\xf3\x18\x12忽略候选故障\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident-candidate/{id}:dismiss\x12\x9f\x01\n" +
-	"\x11AcquireAgentLease\x12\x1e.incident.v1.AgentLeaseRequest\x1a\x1d.incident.v1.IncidentResponse\"K\xc2\xf3\x18\x19获取故障 Agent 租约\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/incident/{id}/agent:acquire\x12\x9f\x01\n" +
-	"\x11ReleaseAgentLease\x12\x1e.incident.v1.AgentLeaseRequest\x1a\x1d.incident.v1.IncidentResponse\"K\xc2\xf3\x18\x19释放故障 Agent 租约\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/incident/{id}/agent:release\x12\x96\x01\n" +
-	"\n" +
-	"AddFinding\x12\x1e.incident.v1.AddFindingRequest\x1a!.incident.v1.TimelineItemResponse\"E\xc2\xf3\x18\x19写入故障 Agent 发现\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/incident/{id}/finding\x12\xa8\x01\n" +
+	"\x10DismissCandidate\x12$.incident.v1.DismissCandidateRequest\x1a%.incident.v1.DismissCandidateResponse\"H\xc2\xf3\x18\x12忽略候选故障\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/incident-candidate/{id}:dismiss\x12\xa8\x01\n" +
 	"\x13ListIncidentOptions\x12'.incident.v1.ListIncidentOptionsRequest\x1a(.incident.v1.ListIncidentOptionsResponse\">\xc2\xf3\x18\x1b查询故障表单候选项\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/incident-optionB<Z:github.com/lanyulei/reborn/backend/core/api/incident/v1;v1b\x06proto3"
 
 var (
@@ -5243,7 +4988,7 @@ func file_incident_v1_incident_proto_rawDescGZIP() []byte {
 	return file_incident_v1_incident_proto_rawDescData
 }
 
-var file_incident_v1_incident_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
+var file_incident_v1_incident_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
 var file_incident_v1_incident_proto_goTypes = []any{
 	(*Incident)(nil),                     // 0: incident.v1.Incident
 	(*ListIncidentsRequest)(nil),         // 1: incident.v1.ListIncidentsRequest
@@ -5299,168 +5044,155 @@ var file_incident_v1_incident_proto_goTypes = []any{
 	(*PromoteCandidateRequest)(nil),      // 51: incident.v1.PromoteCandidateRequest
 	(*DismissCandidateRequest)(nil),      // 52: incident.v1.DismissCandidateRequest
 	(*DismissCandidateResponse)(nil),     // 53: incident.v1.DismissCandidateResponse
-	(*AgentLeaseRequest)(nil),            // 54: incident.v1.AgentLeaseRequest
-	(*Finding)(nil),                      // 55: incident.v1.Finding
-	(*AddFindingRequest)(nil),            // 56: incident.v1.AddFindingRequest
-	(*ListIncidentOptionsRequest)(nil),   // 57: incident.v1.ListIncidentOptionsRequest
-	(*ListIncidentOptionsResponse)(nil),  // 58: incident.v1.ListIncidentOptionsResponse
-	nil,                                  // 59: incident.v1.IncidentAlert.LabelsEntry
-	nil,                                  // 60: incident.v1.GetImpactResponse.ModelCountsEntry
-	(*NamedRef)(nil),                     // 61: incident.v1.NamedRef
-	(*timestamppb.Timestamp)(nil),        // 62: google.protobuf.Timestamp
-	(*RootCause)(nil),                    // 63: incident.v1.RootCause
+	(*ListIncidentOptionsRequest)(nil),   // 54: incident.v1.ListIncidentOptionsRequest
+	(*ListIncidentOptionsResponse)(nil),  // 55: incident.v1.ListIncidentOptionsResponse
+	nil,                                  // 56: incident.v1.IncidentAlert.LabelsEntry
+	nil,                                  // 57: incident.v1.GetImpactResponse.ModelCountsEntry
+	(*NamedRef)(nil),                     // 58: incident.v1.NamedRef
+	(*timestamppb.Timestamp)(nil),        // 59: google.protobuf.Timestamp
+	(*RootCause)(nil),                    // 60: incident.v1.RootCause
 }
 var file_incident_v1_incident_proto_depIdxs = []int32{
-	61,  // 0: incident.v1.Incident.source_ref:type_name -> incident.v1.NamedRef
-	61,  // 1: incident.v1.Incident.business:type_name -> incident.v1.NamedRef
-	61,  // 2: incident.v1.Incident.commander:type_name -> incident.v1.NamedRef
-	61,  // 3: incident.v1.Incident.responders:type_name -> incident.v1.NamedRef
-	61,  // 4: incident.v1.Incident.watchers:type_name -> incident.v1.NamedRef
-	61,  // 5: incident.v1.Incident.affected_cis:type_name -> incident.v1.NamedRef
-	62,  // 6: incident.v1.Incident.occur_time:type_name -> google.protobuf.Timestamp
-	62,  // 7: incident.v1.Incident.open_time:type_name -> google.protobuf.Timestamp
-	62,  // 8: incident.v1.Incident.respond_time:type_name -> google.protobuf.Timestamp
-	62,  // 9: incident.v1.Incident.mitigate_time:type_name -> google.protobuf.Timestamp
-	62,  // 10: incident.v1.Incident.resolve_time:type_name -> google.protobuf.Timestamp
-	62,  // 11: incident.v1.Incident.first_resolve_time:type_name -> google.protobuf.Timestamp
-	62,  // 12: incident.v1.Incident.close_time:type_name -> google.protobuf.Timestamp
-	61,  // 13: incident.v1.Incident.merged_into:type_name -> incident.v1.NamedRef
-	61,  // 14: incident.v1.Incident.agent_owner:type_name -> incident.v1.NamedRef
-	62,  // 15: incident.v1.Incident.agent_lease_until:type_name -> google.protobuf.Timestamp
-	62,  // 16: incident.v1.Incident.review_due:type_name -> google.protobuf.Timestamp
-	62,  // 17: incident.v1.Incident.last_activity_time:type_name -> google.protobuf.Timestamp
-	62,  // 18: incident.v1.Incident.create_time:type_name -> google.protobuf.Timestamp
-	62,  // 19: incident.v1.Incident.update_time:type_name -> google.protobuf.Timestamp
-	61,  // 20: incident.v1.Incident.rule:type_name -> incident.v1.NamedRef
-	62,  // 21: incident.v1.ListIncidentsRequest.open_time_start:type_name -> google.protobuf.Timestamp
-	62,  // 22: incident.v1.ListIncidentsRequest.open_time_end:type_name -> google.protobuf.Timestamp
-	0,   // 23: incident.v1.ListIncidentsResponse.items:type_name -> incident.v1.Incident
-	0,   // 24: incident.v1.GetIncidentResponse.incident:type_name -> incident.v1.Incident
-	0,   // 25: incident.v1.IncidentResponse.incident:type_name -> incident.v1.Incident
-	62,  // 26: incident.v1.CreateIncidentRequest.occur_time:type_name -> google.protobuf.Timestamp
-	0,   // 27: incident.v1.CreateIncidentResponse.incident:type_name -> incident.v1.Incident
-	62,  // 28: incident.v1.UpdateIncidentRequest.occur_time:type_name -> google.protobuf.Timestamp
-	0,   // 29: incident.v1.UpdateIncidentResponse.incident:type_name -> incident.v1.Incident
-	61,  // 30: incident.v1.EventDetail.user:type_name -> incident.v1.NamedRef
-	61,  // 31: incident.v1.EventDetail.incident:type_name -> incident.v1.NamedRef
-	61,  // 32: incident.v1.EventDetail.proposal:type_name -> incident.v1.NamedRef
-	61,  // 33: incident.v1.EventDetail.ticket:type_name -> incident.v1.NamedRef
-	61,  // 34: incident.v1.EventDetail.update:type_name -> incident.v1.NamedRef
-	33,  // 35: incident.v1.EventDetail.change:type_name -> incident.v1.ChangeRef
-	55,  // 36: incident.v1.EventDetail.finding:type_name -> incident.v1.Finding
-	61,  // 37: incident.v1.TimelineItem.actor:type_name -> incident.v1.NamedRef
-	17,  // 38: incident.v1.TimelineItem.detail:type_name -> incident.v1.EventDetail
-	62,  // 39: incident.v1.TimelineItem.create_time:type_name -> google.protobuf.Timestamp
-	18,  // 40: incident.v1.TimelineItemResponse.item:type_name -> incident.v1.TimelineItem
-	18,  // 41: incident.v1.ListTimelineResponse.items:type_name -> incident.v1.TimelineItem
-	0,   // 42: incident.v1.AttachAlertsResponse.incident:type_name -> incident.v1.Incident
-	59,  // 43: incident.v1.IncidentAlert.labels:type_name -> incident.v1.IncidentAlert.LabelsEntry
-	61,  // 44: incident.v1.IncidentAlert.ci:type_name -> incident.v1.NamedRef
-	62,  // 45: incident.v1.IncidentAlert.first_fire_time:type_name -> google.protobuf.Timestamp
-	62,  // 46: incident.v1.IncidentAlert.resolve_time:type_name -> google.protobuf.Timestamp
-	62,  // 47: incident.v1.IncidentAlert.attach_time:type_name -> google.protobuf.Timestamp
-	61,  // 48: incident.v1.IncidentAlert.attach_user:type_name -> incident.v1.NamedRef
-	25,  // 49: incident.v1.ListIncidentAlertsResponse.items:type_name -> incident.v1.IncidentAlert
-	0,   // 50: incident.v1.ListIncidentsByAlertResponse.items:type_name -> incident.v1.Incident
-	30,  // 51: incident.v1.GetImpactResponse.nodes:type_name -> incident.v1.ImpactNode
-	60,  // 52: incident.v1.GetImpactResponse.model_counts:type_name -> incident.v1.GetImpactResponse.ModelCountsEntry
-	62,  // 53: incident.v1.ChangeRef.ref_time:type_name -> google.protobuf.Timestamp
-	61,  // 54: incident.v1.ChangeRef.operator:type_name -> incident.v1.NamedRef
-	61,  // 55: incident.v1.ChangeRef.ci:type_name -> incident.v1.NamedRef
-	61,  // 56: incident.v1.ChangeRef.marked_by:type_name -> incident.v1.NamedRef
-	33,  // 57: incident.v1.ListChangesResponse.items:type_name -> incident.v1.ChangeRef
-	62,  // 58: incident.v1.MarkChangeRequest.ref_time:type_name -> google.protobuf.Timestamp
-	33,  // 59: incident.v1.MarkChangeResponse.change:type_name -> incident.v1.ChangeRef
-	61,  // 60: incident.v1.CreateIncidentTicketResponse.ticket:type_name -> incident.v1.NamedRef
-	61,  // 61: incident.v1.IncidentUpdateBrief.author:type_name -> incident.v1.NamedRef
-	62,  // 62: incident.v1.IncidentUpdateBrief.create_time:type_name -> google.protobuf.Timestamp
-	62,  // 63: incident.v1.SimilarIncident.open_time:type_name -> google.protobuf.Timestamp
-	0,   // 64: incident.v1.GetIncidentContextResponse.incident:type_name -> incident.v1.Incident
-	25,  // 65: incident.v1.GetIncidentContextResponse.alerts:type_name -> incident.v1.IncidentAlert
-	30,  // 66: incident.v1.GetIncidentContextResponse.impact:type_name -> incident.v1.ImpactNode
-	33,  // 67: incident.v1.GetIncidentContextResponse.changes:type_name -> incident.v1.ChangeRef
-	18,  // 68: incident.v1.GetIncidentContextResponse.timeline:type_name -> incident.v1.TimelineItem
-	40,  // 69: incident.v1.GetIncidentContextResponse.updates:type_name -> incident.v1.IncidentUpdateBrief
-	41,  // 70: incident.v1.GetIncidentContextResponse.playbooks:type_name -> incident.v1.PlaybookBrief
-	42,  // 71: incident.v1.GetIncidentContextResponse.similar:type_name -> incident.v1.SimilarIncident
-	42,  // 72: incident.v1.SearchIncidentsResponse.items:type_name -> incident.v1.SimilarIncident
-	61,  // 73: incident.v1.Candidate.rule:type_name -> incident.v1.NamedRef
-	25,  // 74: incident.v1.Candidate.alerts:type_name -> incident.v1.IncidentAlert
-	61,  // 75: incident.v1.Candidate.incident:type_name -> incident.v1.NamedRef
-	62,  // 76: incident.v1.Candidate.first_time:type_name -> google.protobuf.Timestamp
-	62,  // 77: incident.v1.Candidate.update_time:type_name -> google.protobuf.Timestamp
-	48,  // 78: incident.v1.ListCandidatesResponse.items:type_name -> incident.v1.Candidate
-	55,  // 79: incident.v1.AddFindingRequest.finding:type_name -> incident.v1.Finding
-	61,  // 80: incident.v1.ListIncidentOptionsResponse.schedules:type_name -> incident.v1.NamedRef
-	61,  // 81: incident.v1.ListIncidentOptionsResponse.businesses:type_name -> incident.v1.NamedRef
-	63,  // 82: incident.v1.ListIncidentOptionsResponse.root_causes:type_name -> incident.v1.RootCause
-	61,  // 83: incident.v1.ListIncidentOptionsResponse.ticket_templates:type_name -> incident.v1.NamedRef
-	41,  // 84: incident.v1.ListIncidentOptionsResponse.playbooks:type_name -> incident.v1.PlaybookBrief
-	1,   // 85: incident.v1.IncidentService.ListIncidents:input_type -> incident.v1.ListIncidentsRequest
-	3,   // 86: incident.v1.IncidentService.GetIncident:input_type -> incident.v1.GetIncidentRequest
-	6,   // 87: incident.v1.IncidentService.CreateIncident:input_type -> incident.v1.CreateIncidentRequest
-	8,   // 88: incident.v1.IncidentService.UpdateIncident:input_type -> incident.v1.UpdateIncidentRequest
-	10,  // 89: incident.v1.IncidentService.ChangeSeverity:input_type -> incident.v1.ChangeSeverityRequest
-	11,  // 90: incident.v1.IncidentService.TransitionIncident:input_type -> incident.v1.TransitionIncidentRequest
-	12,  // 91: incident.v1.IncidentService.MergeIncident:input_type -> incident.v1.MergeIncidentRequest
-	13,  // 92: incident.v1.IncidentService.AssignCommander:input_type -> incident.v1.AssignCommanderRequest
-	14,  // 93: incident.v1.IncidentService.UpdateMembers:input_type -> incident.v1.UpdateMembersRequest
-	15,  // 94: incident.v1.IncidentService.AddComment:input_type -> incident.v1.AddCommentRequest
-	16,  // 95: incident.v1.IncidentService.PinEvent:input_type -> incident.v1.PinEventRequest
-	20,  // 96: incident.v1.IncidentService.ListTimeline:input_type -> incident.v1.ListTimelineRequest
-	22,  // 97: incident.v1.IncidentService.AttachAlerts:input_type -> incident.v1.AttachAlertsRequest
-	24,  // 98: incident.v1.IncidentService.DetachAlert:input_type -> incident.v1.DetachAlertRequest
-	26,  // 99: incident.v1.IncidentService.ListIncidentAlerts:input_type -> incident.v1.ListIncidentAlertsRequest
-	28,  // 100: incident.v1.IncidentService.ListIncidentsByAlert:input_type -> incident.v1.ListIncidentsByAlertRequest
-	31,  // 101: incident.v1.IncidentService.GetImpact:input_type -> incident.v1.GetImpactRequest
-	34,  // 102: incident.v1.IncidentService.ListChanges:input_type -> incident.v1.ListChangesRequest
-	36,  // 103: incident.v1.IncidentService.MarkChange:input_type -> incident.v1.MarkChangeRequest
-	38,  // 104: incident.v1.IncidentService.CreateIncidentTicket:input_type -> incident.v1.CreateIncidentTicketRequest
-	43,  // 105: incident.v1.IncidentService.GetIncidentContext:input_type -> incident.v1.GetIncidentContextRequest
-	45,  // 106: incident.v1.IncidentService.SearchIncidents:input_type -> incident.v1.SearchIncidentsRequest
-	47,  // 107: incident.v1.IncidentService.RegenerateSummary:input_type -> incident.v1.RegenerateSummaryRequest
-	49,  // 108: incident.v1.IncidentService.ListCandidates:input_type -> incident.v1.ListCandidatesRequest
-	51,  // 109: incident.v1.IncidentService.PromoteCandidate:input_type -> incident.v1.PromoteCandidateRequest
-	52,  // 110: incident.v1.IncidentService.DismissCandidate:input_type -> incident.v1.DismissCandidateRequest
-	54,  // 111: incident.v1.IncidentService.AcquireAgentLease:input_type -> incident.v1.AgentLeaseRequest
-	54,  // 112: incident.v1.IncidentService.ReleaseAgentLease:input_type -> incident.v1.AgentLeaseRequest
-	56,  // 113: incident.v1.IncidentService.AddFinding:input_type -> incident.v1.AddFindingRequest
-	57,  // 114: incident.v1.IncidentService.ListIncidentOptions:input_type -> incident.v1.ListIncidentOptionsRequest
-	2,   // 115: incident.v1.IncidentService.ListIncidents:output_type -> incident.v1.ListIncidentsResponse
-	4,   // 116: incident.v1.IncidentService.GetIncident:output_type -> incident.v1.GetIncidentResponse
-	7,   // 117: incident.v1.IncidentService.CreateIncident:output_type -> incident.v1.CreateIncidentResponse
-	9,   // 118: incident.v1.IncidentService.UpdateIncident:output_type -> incident.v1.UpdateIncidentResponse
-	5,   // 119: incident.v1.IncidentService.ChangeSeverity:output_type -> incident.v1.IncidentResponse
-	5,   // 120: incident.v1.IncidentService.TransitionIncident:output_type -> incident.v1.IncidentResponse
-	5,   // 121: incident.v1.IncidentService.MergeIncident:output_type -> incident.v1.IncidentResponse
-	5,   // 122: incident.v1.IncidentService.AssignCommander:output_type -> incident.v1.IncidentResponse
-	5,   // 123: incident.v1.IncidentService.UpdateMembers:output_type -> incident.v1.IncidentResponse
-	19,  // 124: incident.v1.IncidentService.AddComment:output_type -> incident.v1.TimelineItemResponse
-	19,  // 125: incident.v1.IncidentService.PinEvent:output_type -> incident.v1.TimelineItemResponse
-	21,  // 126: incident.v1.IncidentService.ListTimeline:output_type -> incident.v1.ListTimelineResponse
-	23,  // 127: incident.v1.IncidentService.AttachAlerts:output_type -> incident.v1.AttachAlertsResponse
-	5,   // 128: incident.v1.IncidentService.DetachAlert:output_type -> incident.v1.IncidentResponse
-	27,  // 129: incident.v1.IncidentService.ListIncidentAlerts:output_type -> incident.v1.ListIncidentAlertsResponse
-	29,  // 130: incident.v1.IncidentService.ListIncidentsByAlert:output_type -> incident.v1.ListIncidentsByAlertResponse
-	32,  // 131: incident.v1.IncidentService.GetImpact:output_type -> incident.v1.GetImpactResponse
-	35,  // 132: incident.v1.IncidentService.ListChanges:output_type -> incident.v1.ListChangesResponse
-	37,  // 133: incident.v1.IncidentService.MarkChange:output_type -> incident.v1.MarkChangeResponse
-	39,  // 134: incident.v1.IncidentService.CreateIncidentTicket:output_type -> incident.v1.CreateIncidentTicketResponse
-	44,  // 135: incident.v1.IncidentService.GetIncidentContext:output_type -> incident.v1.GetIncidentContextResponse
-	46,  // 136: incident.v1.IncidentService.SearchIncidents:output_type -> incident.v1.SearchIncidentsResponse
-	5,   // 137: incident.v1.IncidentService.RegenerateSummary:output_type -> incident.v1.IncidentResponse
-	50,  // 138: incident.v1.IncidentService.ListCandidates:output_type -> incident.v1.ListCandidatesResponse
-	5,   // 139: incident.v1.IncidentService.PromoteCandidate:output_type -> incident.v1.IncidentResponse
-	53,  // 140: incident.v1.IncidentService.DismissCandidate:output_type -> incident.v1.DismissCandidateResponse
-	5,   // 141: incident.v1.IncidentService.AcquireAgentLease:output_type -> incident.v1.IncidentResponse
-	5,   // 142: incident.v1.IncidentService.ReleaseAgentLease:output_type -> incident.v1.IncidentResponse
-	19,  // 143: incident.v1.IncidentService.AddFinding:output_type -> incident.v1.TimelineItemResponse
-	58,  // 144: incident.v1.IncidentService.ListIncidentOptions:output_type -> incident.v1.ListIncidentOptionsResponse
-	115, // [115:145] is the sub-list for method output_type
-	85,  // [85:115] is the sub-list for method input_type
-	85,  // [85:85] is the sub-list for extension type_name
-	85,  // [85:85] is the sub-list for extension extendee
-	0,   // [0:85] is the sub-list for field type_name
+	58,  // 0: incident.v1.Incident.source_ref:type_name -> incident.v1.NamedRef
+	58,  // 1: incident.v1.Incident.business:type_name -> incident.v1.NamedRef
+	58,  // 2: incident.v1.Incident.commander:type_name -> incident.v1.NamedRef
+	58,  // 3: incident.v1.Incident.responders:type_name -> incident.v1.NamedRef
+	58,  // 4: incident.v1.Incident.watchers:type_name -> incident.v1.NamedRef
+	58,  // 5: incident.v1.Incident.affected_cis:type_name -> incident.v1.NamedRef
+	59,  // 6: incident.v1.Incident.occur_time:type_name -> google.protobuf.Timestamp
+	59,  // 7: incident.v1.Incident.open_time:type_name -> google.protobuf.Timestamp
+	59,  // 8: incident.v1.Incident.respond_time:type_name -> google.protobuf.Timestamp
+	59,  // 9: incident.v1.Incident.mitigate_time:type_name -> google.protobuf.Timestamp
+	59,  // 10: incident.v1.Incident.resolve_time:type_name -> google.protobuf.Timestamp
+	59,  // 11: incident.v1.Incident.first_resolve_time:type_name -> google.protobuf.Timestamp
+	59,  // 12: incident.v1.Incident.close_time:type_name -> google.protobuf.Timestamp
+	58,  // 13: incident.v1.Incident.merged_into:type_name -> incident.v1.NamedRef
+	59,  // 14: incident.v1.Incident.review_due:type_name -> google.protobuf.Timestamp
+	59,  // 15: incident.v1.Incident.last_activity_time:type_name -> google.protobuf.Timestamp
+	59,  // 16: incident.v1.Incident.create_time:type_name -> google.protobuf.Timestamp
+	59,  // 17: incident.v1.Incident.update_time:type_name -> google.protobuf.Timestamp
+	58,  // 18: incident.v1.Incident.rule:type_name -> incident.v1.NamedRef
+	59,  // 19: incident.v1.ListIncidentsRequest.open_time_start:type_name -> google.protobuf.Timestamp
+	59,  // 20: incident.v1.ListIncidentsRequest.open_time_end:type_name -> google.protobuf.Timestamp
+	0,   // 21: incident.v1.ListIncidentsResponse.items:type_name -> incident.v1.Incident
+	0,   // 22: incident.v1.GetIncidentResponse.incident:type_name -> incident.v1.Incident
+	0,   // 23: incident.v1.IncidentResponse.incident:type_name -> incident.v1.Incident
+	59,  // 24: incident.v1.CreateIncidentRequest.occur_time:type_name -> google.protobuf.Timestamp
+	0,   // 25: incident.v1.CreateIncidentResponse.incident:type_name -> incident.v1.Incident
+	59,  // 26: incident.v1.UpdateIncidentRequest.occur_time:type_name -> google.protobuf.Timestamp
+	0,   // 27: incident.v1.UpdateIncidentResponse.incident:type_name -> incident.v1.Incident
+	58,  // 28: incident.v1.EventDetail.user:type_name -> incident.v1.NamedRef
+	58,  // 29: incident.v1.EventDetail.incident:type_name -> incident.v1.NamedRef
+	58,  // 30: incident.v1.EventDetail.proposal:type_name -> incident.v1.NamedRef
+	58,  // 31: incident.v1.EventDetail.ticket:type_name -> incident.v1.NamedRef
+	58,  // 32: incident.v1.EventDetail.update:type_name -> incident.v1.NamedRef
+	33,  // 33: incident.v1.EventDetail.change:type_name -> incident.v1.ChangeRef
+	58,  // 34: incident.v1.TimelineItem.actor:type_name -> incident.v1.NamedRef
+	17,  // 35: incident.v1.TimelineItem.detail:type_name -> incident.v1.EventDetail
+	59,  // 36: incident.v1.TimelineItem.create_time:type_name -> google.protobuf.Timestamp
+	18,  // 37: incident.v1.TimelineItemResponse.item:type_name -> incident.v1.TimelineItem
+	18,  // 38: incident.v1.ListTimelineResponse.items:type_name -> incident.v1.TimelineItem
+	0,   // 39: incident.v1.AttachAlertsResponse.incident:type_name -> incident.v1.Incident
+	56,  // 40: incident.v1.IncidentAlert.labels:type_name -> incident.v1.IncidentAlert.LabelsEntry
+	58,  // 41: incident.v1.IncidentAlert.ci:type_name -> incident.v1.NamedRef
+	59,  // 42: incident.v1.IncidentAlert.first_fire_time:type_name -> google.protobuf.Timestamp
+	59,  // 43: incident.v1.IncidentAlert.resolve_time:type_name -> google.protobuf.Timestamp
+	59,  // 44: incident.v1.IncidentAlert.attach_time:type_name -> google.protobuf.Timestamp
+	58,  // 45: incident.v1.IncidentAlert.attach_user:type_name -> incident.v1.NamedRef
+	25,  // 46: incident.v1.ListIncidentAlertsResponse.items:type_name -> incident.v1.IncidentAlert
+	0,   // 47: incident.v1.ListIncidentsByAlertResponse.items:type_name -> incident.v1.Incident
+	30,  // 48: incident.v1.GetImpactResponse.nodes:type_name -> incident.v1.ImpactNode
+	57,  // 49: incident.v1.GetImpactResponse.model_counts:type_name -> incident.v1.GetImpactResponse.ModelCountsEntry
+	59,  // 50: incident.v1.ChangeRef.ref_time:type_name -> google.protobuf.Timestamp
+	58,  // 51: incident.v1.ChangeRef.operator:type_name -> incident.v1.NamedRef
+	58,  // 52: incident.v1.ChangeRef.ci:type_name -> incident.v1.NamedRef
+	58,  // 53: incident.v1.ChangeRef.marked_by:type_name -> incident.v1.NamedRef
+	33,  // 54: incident.v1.ListChangesResponse.items:type_name -> incident.v1.ChangeRef
+	59,  // 55: incident.v1.MarkChangeRequest.ref_time:type_name -> google.protobuf.Timestamp
+	33,  // 56: incident.v1.MarkChangeResponse.change:type_name -> incident.v1.ChangeRef
+	58,  // 57: incident.v1.CreateIncidentTicketResponse.ticket:type_name -> incident.v1.NamedRef
+	58,  // 58: incident.v1.IncidentUpdateBrief.author:type_name -> incident.v1.NamedRef
+	59,  // 59: incident.v1.IncidentUpdateBrief.create_time:type_name -> google.protobuf.Timestamp
+	59,  // 60: incident.v1.SimilarIncident.open_time:type_name -> google.protobuf.Timestamp
+	0,   // 61: incident.v1.GetIncidentContextResponse.incident:type_name -> incident.v1.Incident
+	25,  // 62: incident.v1.GetIncidentContextResponse.alerts:type_name -> incident.v1.IncidentAlert
+	30,  // 63: incident.v1.GetIncidentContextResponse.impact:type_name -> incident.v1.ImpactNode
+	33,  // 64: incident.v1.GetIncidentContextResponse.changes:type_name -> incident.v1.ChangeRef
+	18,  // 65: incident.v1.GetIncidentContextResponse.timeline:type_name -> incident.v1.TimelineItem
+	40,  // 66: incident.v1.GetIncidentContextResponse.updates:type_name -> incident.v1.IncidentUpdateBrief
+	41,  // 67: incident.v1.GetIncidentContextResponse.playbooks:type_name -> incident.v1.PlaybookBrief
+	42,  // 68: incident.v1.GetIncidentContextResponse.similar:type_name -> incident.v1.SimilarIncident
+	42,  // 69: incident.v1.SearchIncidentsResponse.items:type_name -> incident.v1.SimilarIncident
+	58,  // 70: incident.v1.Candidate.rule:type_name -> incident.v1.NamedRef
+	25,  // 71: incident.v1.Candidate.alerts:type_name -> incident.v1.IncidentAlert
+	58,  // 72: incident.v1.Candidate.incident:type_name -> incident.v1.NamedRef
+	59,  // 73: incident.v1.Candidate.first_time:type_name -> google.protobuf.Timestamp
+	59,  // 74: incident.v1.Candidate.update_time:type_name -> google.protobuf.Timestamp
+	48,  // 75: incident.v1.ListCandidatesResponse.items:type_name -> incident.v1.Candidate
+	58,  // 76: incident.v1.ListIncidentOptionsResponse.schedules:type_name -> incident.v1.NamedRef
+	58,  // 77: incident.v1.ListIncidentOptionsResponse.businesses:type_name -> incident.v1.NamedRef
+	60,  // 78: incident.v1.ListIncidentOptionsResponse.root_causes:type_name -> incident.v1.RootCause
+	58,  // 79: incident.v1.ListIncidentOptionsResponse.ticket_templates:type_name -> incident.v1.NamedRef
+	41,  // 80: incident.v1.ListIncidentOptionsResponse.playbooks:type_name -> incident.v1.PlaybookBrief
+	1,   // 81: incident.v1.IncidentService.ListIncidents:input_type -> incident.v1.ListIncidentsRequest
+	3,   // 82: incident.v1.IncidentService.GetIncident:input_type -> incident.v1.GetIncidentRequest
+	6,   // 83: incident.v1.IncidentService.CreateIncident:input_type -> incident.v1.CreateIncidentRequest
+	8,   // 84: incident.v1.IncidentService.UpdateIncident:input_type -> incident.v1.UpdateIncidentRequest
+	10,  // 85: incident.v1.IncidentService.ChangeSeverity:input_type -> incident.v1.ChangeSeverityRequest
+	11,  // 86: incident.v1.IncidentService.TransitionIncident:input_type -> incident.v1.TransitionIncidentRequest
+	12,  // 87: incident.v1.IncidentService.MergeIncident:input_type -> incident.v1.MergeIncidentRequest
+	13,  // 88: incident.v1.IncidentService.AssignCommander:input_type -> incident.v1.AssignCommanderRequest
+	14,  // 89: incident.v1.IncidentService.UpdateMembers:input_type -> incident.v1.UpdateMembersRequest
+	15,  // 90: incident.v1.IncidentService.AddComment:input_type -> incident.v1.AddCommentRequest
+	16,  // 91: incident.v1.IncidentService.PinEvent:input_type -> incident.v1.PinEventRequest
+	20,  // 92: incident.v1.IncidentService.ListTimeline:input_type -> incident.v1.ListTimelineRequest
+	22,  // 93: incident.v1.IncidentService.AttachAlerts:input_type -> incident.v1.AttachAlertsRequest
+	24,  // 94: incident.v1.IncidentService.DetachAlert:input_type -> incident.v1.DetachAlertRequest
+	26,  // 95: incident.v1.IncidentService.ListIncidentAlerts:input_type -> incident.v1.ListIncidentAlertsRequest
+	28,  // 96: incident.v1.IncidentService.ListIncidentsByAlert:input_type -> incident.v1.ListIncidentsByAlertRequest
+	31,  // 97: incident.v1.IncidentService.GetImpact:input_type -> incident.v1.GetImpactRequest
+	34,  // 98: incident.v1.IncidentService.ListChanges:input_type -> incident.v1.ListChangesRequest
+	36,  // 99: incident.v1.IncidentService.MarkChange:input_type -> incident.v1.MarkChangeRequest
+	38,  // 100: incident.v1.IncidentService.CreateIncidentTicket:input_type -> incident.v1.CreateIncidentTicketRequest
+	43,  // 101: incident.v1.IncidentService.GetIncidentContext:input_type -> incident.v1.GetIncidentContextRequest
+	45,  // 102: incident.v1.IncidentService.SearchIncidents:input_type -> incident.v1.SearchIncidentsRequest
+	47,  // 103: incident.v1.IncidentService.RegenerateSummary:input_type -> incident.v1.RegenerateSummaryRequest
+	49,  // 104: incident.v1.IncidentService.ListCandidates:input_type -> incident.v1.ListCandidatesRequest
+	51,  // 105: incident.v1.IncidentService.PromoteCandidate:input_type -> incident.v1.PromoteCandidateRequest
+	52,  // 106: incident.v1.IncidentService.DismissCandidate:input_type -> incident.v1.DismissCandidateRequest
+	54,  // 107: incident.v1.IncidentService.ListIncidentOptions:input_type -> incident.v1.ListIncidentOptionsRequest
+	2,   // 108: incident.v1.IncidentService.ListIncidents:output_type -> incident.v1.ListIncidentsResponse
+	4,   // 109: incident.v1.IncidentService.GetIncident:output_type -> incident.v1.GetIncidentResponse
+	7,   // 110: incident.v1.IncidentService.CreateIncident:output_type -> incident.v1.CreateIncidentResponse
+	9,   // 111: incident.v1.IncidentService.UpdateIncident:output_type -> incident.v1.UpdateIncidentResponse
+	5,   // 112: incident.v1.IncidentService.ChangeSeverity:output_type -> incident.v1.IncidentResponse
+	5,   // 113: incident.v1.IncidentService.TransitionIncident:output_type -> incident.v1.IncidentResponse
+	5,   // 114: incident.v1.IncidentService.MergeIncident:output_type -> incident.v1.IncidentResponse
+	5,   // 115: incident.v1.IncidentService.AssignCommander:output_type -> incident.v1.IncidentResponse
+	5,   // 116: incident.v1.IncidentService.UpdateMembers:output_type -> incident.v1.IncidentResponse
+	19,  // 117: incident.v1.IncidentService.AddComment:output_type -> incident.v1.TimelineItemResponse
+	19,  // 118: incident.v1.IncidentService.PinEvent:output_type -> incident.v1.TimelineItemResponse
+	21,  // 119: incident.v1.IncidentService.ListTimeline:output_type -> incident.v1.ListTimelineResponse
+	23,  // 120: incident.v1.IncidentService.AttachAlerts:output_type -> incident.v1.AttachAlertsResponse
+	5,   // 121: incident.v1.IncidentService.DetachAlert:output_type -> incident.v1.IncidentResponse
+	27,  // 122: incident.v1.IncidentService.ListIncidentAlerts:output_type -> incident.v1.ListIncidentAlertsResponse
+	29,  // 123: incident.v1.IncidentService.ListIncidentsByAlert:output_type -> incident.v1.ListIncidentsByAlertResponse
+	32,  // 124: incident.v1.IncidentService.GetImpact:output_type -> incident.v1.GetImpactResponse
+	35,  // 125: incident.v1.IncidentService.ListChanges:output_type -> incident.v1.ListChangesResponse
+	37,  // 126: incident.v1.IncidentService.MarkChange:output_type -> incident.v1.MarkChangeResponse
+	39,  // 127: incident.v1.IncidentService.CreateIncidentTicket:output_type -> incident.v1.CreateIncidentTicketResponse
+	44,  // 128: incident.v1.IncidentService.GetIncidentContext:output_type -> incident.v1.GetIncidentContextResponse
+	46,  // 129: incident.v1.IncidentService.SearchIncidents:output_type -> incident.v1.SearchIncidentsResponse
+	5,   // 130: incident.v1.IncidentService.RegenerateSummary:output_type -> incident.v1.IncidentResponse
+	50,  // 131: incident.v1.IncidentService.ListCandidates:output_type -> incident.v1.ListCandidatesResponse
+	5,   // 132: incident.v1.IncidentService.PromoteCandidate:output_type -> incident.v1.IncidentResponse
+	53,  // 133: incident.v1.IncidentService.DismissCandidate:output_type -> incident.v1.DismissCandidateResponse
+	55,  // 134: incident.v1.IncidentService.ListIncidentOptions:output_type -> incident.v1.ListIncidentOptionsResponse
+	108, // [108:135] is the sub-list for method output_type
+	81,  // [81:108] is the sub-list for method input_type
+	81,  // [81:81] is the sub-list for extension type_name
+	81,  // [81:81] is the sub-list for extension extendee
+	0,   // [0:81] is the sub-list for field type_name
 }
 
 func init() { file_incident_v1_incident_proto_init() }
@@ -5480,7 +5212,7 @@ func file_incident_v1_incident_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_incident_v1_incident_proto_rawDesc), len(file_incident_v1_incident_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   61,
+			NumMessages:   58,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

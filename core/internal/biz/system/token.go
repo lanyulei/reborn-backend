@@ -99,7 +99,7 @@ func (s *TokenSigner) SignAccess(userID, username string, now time.Time) (string
 	return token, int64(s.accessTTL / time.Second), nil
 }
 
-// SignAccessWithTTL 以指定有效期签发访问令牌（同密钥、同 claims 结构）；供机器账号的短期令牌使用，
+// SignAccessWithTTL 以指定有效期签发访问令牌（同密钥、同 claims 结构）；
 // 人类登录一律走 SignAccess（配置的 access_ttl）。
 func (s *TokenSigner) SignAccessWithTTL(userID, username string, now time.Time, ttl time.Duration) (string, error) {
 	claims := AccessClaims{

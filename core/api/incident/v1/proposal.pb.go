@@ -140,7 +140,7 @@ type Proposal struct {
 	Status int32 `protobuf:"varint,10,opt,name=status,proto3" json:"status,omitempty"`
 	// 是否自动通过。
 	Auto bool `protobuf:"varint,11,opt,name=auto,proto3" json:"auto,omitempty"`
-	// 提出者类型：1=用户 2=系统 3=Agent。
+	// 提出者类型：1=用户 2=系统。
 	ProposerType int32 `protobuf:"varint,12,opt,name=proposer_type,json=proposerType,proto3" json:"proposer_type,omitempty"`
 	// 提出者。
 	Proposer *NamedRef `protobuf:"bytes,13,opt,name=proposer,proto3" json:"proposer,omitempty"`
@@ -170,8 +170,6 @@ type Proposal struct {
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,25,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// can_decide 当前用户能否审批（指挥 / 管理员）。
 	CanDecide bool `protobuf:"varint,26,opt,name=can_decide,json=canDecide,proto3" json:"can_decide,omitempty"`
-	// auto_eligible Agent 提出时申请自动通过（Agent 侧条件已满足；是否自动仍由故障侧判定）。
-	AutoEligible bool `protobuf:"varint,28,opt,name=auto_eligible,json=autoEligible,proto3" json:"auto_eligible,omitempty"`
 	// url 执行对象的站内路径。
 	ExecUrl       string `protobuf:"bytes,27,opt,name=exec_url,json=execUrl,proto3" json:"exec_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -390,13 +388,6 @@ func (x *Proposal) GetCanDecide() bool {
 	return false
 }
 
-func (x *Proposal) GetAutoEligible() bool {
-	if x != nil {
-		return x.AutoEligible
-	}
-	return false
-}
-
 func (x *Proposal) GetExecUrl() string {
 	if x != nil {
 		return x.ExecUrl
@@ -611,13 +602,7 @@ type CreateProposalRequest struct {
 	// 依据。
 	Evidence []string `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
 	// approve 指挥提出并立即批准（手动执行预案）。
-	Approve bool `protobuf:"varint,8,opt,name=approve,proto3" json:"approve,omitempty"`
-	// auto_eligible 申请自动通过：只有持有该故障有效 Agent 租约的机器账号可设，其余调用者设了也被忽略。
-	AutoEligible bool `protobuf:"varint,9,opt,name=auto_eligible,json=autoEligible,proto3" json:"auto_eligible,omitempty"`
-	// auto_max_targets Agent 申请自动通过时允许的靶标资源数上限（0 = 不限）；靶标按预案步骤解析后超出即转人工。
-	AutoMaxTargets int32 `protobuf:"varint,10,opt,name=auto_max_targets,json=autoMaxTargets,proto3" json:"auto_max_targets,omitempty"`
-	// auto_envs Agent 申请自动通过时允许的资源环境（空 = 不限）；作业靶标的真实环境（取自资源管理）不在其中即转人工。
-	AutoEnvs      []string `protobuf:"bytes,11,rep,name=auto_envs,json=autoEnvs,proto3" json:"auto_envs,omitempty"`
+	Approve       bool `protobuf:"varint,8,opt,name=approve,proto3" json:"approve,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -706,27 +691,6 @@ func (x *CreateProposalRequest) GetApprove() bool {
 		return x.Approve
 	}
 	return false
-}
-
-func (x *CreateProposalRequest) GetAutoEligible() bool {
-	if x != nil {
-		return x.AutoEligible
-	}
-	return false
-}
-
-func (x *CreateProposalRequest) GetAutoMaxTargets() int32 {
-	if x != nil {
-		return x.AutoMaxTargets
-	}
-	return 0
-}
-
-func (x *CreateProposalRequest) GetAutoEnvs() []string {
-	if x != nil {
-		return x.AutoEnvs
-	}
-	return nil
 }
 
 type ProposalResponse struct {
@@ -996,7 +960,7 @@ const file_incident_v1_proposal_proto_rawDesc = "" +
 	"\aci_refs\x18\x06 \x03(\v2\x15.incident.v1.NamedRefR\x06ciRefs\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd7\b\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb2\b\n" +
 	"\bProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vincident_id\x18\x02 \x01(\tR\n" +
@@ -1031,8 +995,7 @@ const file_incident_v1_proposal_proto_rawDesc = "" +
 	"\vupdate_time\x18\x19 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12\x1d\n" +
 	"\n" +
-	"can_decide\x18\x1a \x01(\bR\tcanDecide\x12#\n" +
-	"\rauto_eligible\x18\x1c \x01(\bR\fautoEligible\x12\x19\n" +
+	"can_decide\x18\x1a \x01(\bR\tcanDecide\x12\x19\n" +
 	"\bexec_url\x18\x1b \x01(\tR\aexecUrl\"\xe6\x01\n" +
 	"\fVerifyResult\x12#\n" +
 	"\ralerts_before\x18\x01 \x01(\x05R\falertsBefore\x12!\n" +
@@ -1046,7 +1009,7 @@ const file_incident_v1_proposal_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12!\n" +
 	"\x06status\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\b(\x00R\x06status\"D\n" +
 	"\x15ListProposalsResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.incident.v1.ProposalR\x05items\"\xce\x03\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.incident.v1.ProposalR\x05items\"\xc7\x02\n" +
 	"\x15CreateProposalRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12,\n" +
 	"\vplaybook_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\n" +
@@ -1057,11 +1020,7 @@ const file_incident_v1_proposal_proto_rawDesc = "" +
 	"\x05title\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x05title\x12 \n" +
 	"\x06reason\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\xa0\x1fR\x06reason\x12+\n" +
 	"\bevidence\x18\a \x03(\tB\x0f\xbaH\f\x92\x01\t\x10\x14\"\x05r\x03\x18\xd0\x0fR\bevidence\x12\x18\n" +
-	"\aapprove\x18\b \x01(\bR\aapprove\x12#\n" +
-	"\rauto_eligible\x18\t \x01(\bR\fautoEligible\x123\n" +
-	"\x10auto_max_targets\x18\n" +
-	" \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x00R\x0eautoMaxTargets\x12+\n" +
-	"\tauto_envs\x18\v \x03(\tB\x0e\xbaH\v\x92\x01\b\x10\x14\"\x04r\x02\x18@R\bautoEnvs\"E\n" +
+	"\aapprove\x18\b \x01(\bR\aapprove\"E\n" +
 	"\x10ProposalResponse\x121\n" +
 	"\bproposal\x18\x01 \x01(\v2\x15.incident.v1.ProposalR\bproposal\"\x96\x01\n" +
 	"\x15DecideProposalRequest\x12\x18\n" +

@@ -24,14 +24,14 @@ func NewProposalRepo(data *basedata.Data) *proposalRepo { return &proposalRepo{d
 
 const proposalColumns = `p.id::text, p.incident_id::text, p.title, p.reason, p.evidence, p.action, COALESCE(p.playbook_id::text, ''), p.step_index, p.risk, p.idem_key,
 	p.status, p.auto, p.proposer_type, COALESCE(p.proposer_id::text, ''), COALESCE(p.decided_by::text, ''), p.decided_time, p.decision_note, p.expire_time,
-	p.exec_kind, p.exec_ref, COALESCE(p.exec_user::text, ''), p.result, p.verify_until, p.verify_result, p.create_time, p.update_time, p.auto_eligible`
+	p.exec_kind, p.exec_ref, COALESCE(p.exec_user::text, ''), p.result, p.verify_until, p.verify_result, p.create_time, p.update_time`
 
 func scanProposal(scan func(dest ...any) error) (*biz.Proposal, error) {
 	var p biz.Proposal
 	var evidence, action, verify []byte
 	if err := scan(&p.ID, &p.IncidentID, &p.Title, &p.Reason, &evidence, &action, &p.PlaybookID, &p.StepIndex, &p.Risk, &p.IdemKey,
 		&p.Status, &p.Auto, &p.ProposerType, &p.ProposerID, &p.DecidedBy, &p.DecidedTime, &p.DecisionNote, &p.ExpireTime,
-		&p.ExecKind, &p.ExecRef, &p.ExecUser, &p.Result, &p.VerifyUntil, &verify, &p.CreateTime, &p.UpdateTime, &p.AutoEligible); err != nil {
+		&p.ExecKind, &p.ExecRef, &p.ExecUser, &p.Result, &p.VerifyUntil, &verify, &p.CreateTime, &p.UpdateTime); err != nil {
 		return nil, err
 	}
 	if err := decodeJSON(evidence, &p.Evidence, "proposal evidence"); err != nil {
@@ -86,45 +86,7 @@ func proposalArgs(p *biz.Proposal) ([]any, error) {
 	return []any{
 		p.Title, p.Reason, evidence, action, nilIfEmpty(p.PlaybookID), p.StepIndex, p.Risk, p.IdemKey, p.Status, p.Auto, p.ProposerType, nilIfEmpty(p.ProposerID),
 		nilIfEmpty(p.DecidedBy), nilTime(p.DecidedTime), p.DecisionNote, p.ExpireTime, p.ExecKind, p.ExecRef, nilIfEmpty(p.ExecUser), p.Result, nilTime(p.VerifyUntil), verify,
-		p.AutoEligible,
 	}, nil
-}
-
-// autoExecLockKey Agent 自动执行配额的咨询锁键（本库内唯一即可）。
-const autoExecLockKey int64 = 0x494E4341_50524F50 // "INCAPROP"
-
-// LockAutoExecTx implements biz.ProposalRepo。
-func (r *proposalRepo) LockAutoExecTx(ctx context.Context, tx txrun.Tx) error {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", autoExecLockKey); err != nil {
-		return fmt.Errorf("lock auto exec quota: %w", err)
-	}
-	return nil
-}
-
-// CountAutoRunning implements biz.ProposalRepo。
-func (r *proposalRepo) CountAutoRunning(ctx context.Context, businessID string) (int, int, error) {
-	var global, business int
-	err := r.data.Pool.QueryRow(ctx,
-		`SELECT count(*)::int, count(*) FILTER (WHERE $1 <> '' AND i.business_id::text = $1)::int
-		 FROM incident_proposal p JOIN incident_record i ON i.id = p.incident_id
-		 WHERE p.auto AND p.proposer_type = 3 AND p.status IN (2, 4)`, businessID).Scan(&global, &business)
-	if err != nil {
-		return 0, 0, fmt.Errorf("count auto running proposals: %w", err)
-	}
-	return global, business, nil
-}
-
-// LastAutoExec implements biz.ProposalRepo。靶标交集经 jsonb 数组的 ?| 判定。
-func (r *proposalRepo) LastAutoExec(ctx context.Context, ciIDs []string, playbookID string, stepIndex int32) (*time.Time, error) {
-	var last *time.Time
-	err := r.data.Pool.QueryRow(ctx,
-		`SELECT max(decided_time) FROM incident_proposal
-		 WHERE auto AND playbook_id = $1 AND step_index = $2 AND status IN (2, 4, 5, 6)
-		   AND (cardinality($3::text[]) = 0 OR (action -> 'ci_ids') ?| $3::text[])`, playbookID, stepIndex, textArray(ciIDs)).Scan(&last)
-	if err != nil {
-		return nil, fmt.Errorf("last auto exec: %w", err)
-	}
-	return last, nil
 }
 
 func nonNilStrings(s []string) []string {
@@ -142,8 +104,8 @@ func (r *proposalRepo) CreateTx(ctx context.Context, tx txrun.Tx, p *biz.Proposa
 	}
 	if err := tx.QueryRow(ctx,
 		`INSERT INTO incident_proposal (id, incident_id, title, reason, evidence, action, playbook_id, step_index, risk, idem_key, status, auto, proposer_type, proposer_id,
-		   decided_by, decided_time, decision_note, expire_time, exec_kind, exec_ref, exec_user, result, verify_until, verify_result, auto_eligible)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) RETURNING create_time, update_time`,
+		   decided_by, decided_time, decision_note, expire_time, exec_kind, exec_ref, exec_user, result, verify_until, verify_result)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING create_time, update_time`,
 		append([]any{p.ID, p.IncidentID}, args...)...).Scan(&p.CreateTime, &p.UpdateTime); err != nil {
 		if isUniqueViolation(err, "uk_incident_proposal_idem") {
 			return biz.ErrProposalDuplicate
@@ -186,7 +148,7 @@ func (r *proposalRepo) SaveTx(ctx context.Context, tx txrun.Tx, p *biz.Proposal,
 	n, err := tx.Exec(ctx,
 		`UPDATE incident_proposal SET title = $3, reason = $4, evidence = $5, action = $6, playbook_id = $7, step_index = $8, risk = $9, idem_key = $10, status = $11, auto = $12,
 		   proposer_type = $13, proposer_id = $14, decided_by = $15, decided_time = $16, decision_note = $17, expire_time = $18, exec_kind = $19, exec_ref = $20, exec_user = $21,
-		   result = $22, verify_until = $23, verify_result = $24, auto_eligible = $25, update_time = now()
+		   result = $22, verify_until = $23, verify_result = $24, update_time = now()
 		 WHERE id = $1 AND ($2 = 0 OR status = $2)`, append([]any{p.ID, fromStatus}, args...)...)
 	if err != nil {
 		if isUniqueViolation(err, "uk_incident_proposal_idem") {

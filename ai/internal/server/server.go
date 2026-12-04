@@ -2,7 +2,6 @@
 package server
 
 import (
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -84,11 +83,7 @@ func NewHTTPServer(c *conf.Server, roles Roles, health *data.Health, internal *s
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		body := "ok"
-		if err := health.BusHealthy(); err != nil {
-			body += "\nbus: " + err.Error()
-		}
-		_, _ = w.Write([]byte(body))
+		_, _ = w.Write([]byte("ok"))
 	})
 	srv.Handle("/metrics", promhttp.Handler())
 	registerPprof(srv)
@@ -98,11 +93,8 @@ func NewHTTPServer(c *conf.Server, roles Roles, health *data.Health, internal *s
 	return srv
 }
 
-// NewServers 装配 kratos 托管的全部组件：HTTP 服务器恒有；后台循环与总线消费者只在 worker 角色下启动。
-func NewServers(hs *khttp.Server, roles Roles, workers *worker.Set, backlog *data.Backlog, metrics *Metrics, logger *slog.Logger) ([]transport.Server, error) {
-	if err := metrics.observe(backlog); err != nil {
-		return nil, fmt.Errorf("register backlog metrics: %w", err)
-	}
+// NewServers 装配 kratos 托管的全部组件：HTTP 服务器恒有；后台循环只在 worker 角色下启动。
+func NewServers(hs *khttp.Server, roles Roles, workers *worker.Set, logger *slog.Logger) ([]transport.Server, error) {
 	servers := []transport.Server{hs}
 	if roles.Has(RoleWorker) {
 		servers = append(servers, workers.Servers()...)

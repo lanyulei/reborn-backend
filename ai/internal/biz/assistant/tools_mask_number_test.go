@@ -37,13 +37,13 @@ func TestMaskJSON_PreservesNumberLiterals(t *testing.T) {
 // 与字符串值一律打码，包括长得像数字的字符串；空串保持为空；数组 / 对象 / null 仍整体打码。
 func TestMaskJSON_KeepsBoolAndCounterNumbersUnderSensitiveKeys(t *testing.T) {
 	t.Parallel()
-	in := json.RawMessage(`{"has_secret":true,"has_become_secret":false,"prompt_tokens":1234,"agent_tokens":0,"auth_type":2,"tokens_estimated":true,` +
+	in := json.RawMessage(`{"has_secret":true,"has_become_secret":false,"prompt_tokens":1234,"other_tokens":0,"auth_type":2,"tokens_estimated":true,` +
 		`"max_tokens":4096,"token_usage_count":3,"passwd":123456,"token":9007199254740993,"access_key":7,` +
 		`"password":"p","api_key":"","token_count":"12","secrets":[{"name":"n"}],"password_reset":true,"username":"u",` +
 		`"nested":{"has_secret":false,"token":"x","completion_tokens":7},"list":[{"has_secret":true},{"token":"y"}]}`)
 	got := decodeWithNumbers(t, string(MaskJSON(in)))
 	want := map[string]any{
-		"has_secret": true, "has_become_secret": false, "prompt_tokens": json.Number("1234"), "agent_tokens": json.Number("0"),
+		"has_secret": true, "has_become_secret": false, "prompt_tokens": json.Number("1234"), "other_tokens": json.Number("0"),
 		// 计数类的数字保留；其余敏感键名下的数字（纯数字口令、令牌、密钥编号）照常打码。
 		"max_tokens": json.Number("4096"), "token_usage_count": json.Number("3"),
 		"auth_type": json.Number("2"), // 不是敏感键名，本来就不打码

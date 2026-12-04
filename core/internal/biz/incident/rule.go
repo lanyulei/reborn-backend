@@ -369,7 +369,7 @@ func (uc *IncidentUsecase) ruleCreateInput(ctx context.Context, rule *Rule, key 
 	in := CreateInput{
 		Title: renderTitle(spec.Incident.TitleTemplate, alerts[0], businessName, len(alerts)), Severity: severityFor(spec, alerts),
 		BusinessID: businessID, AlertRefs: alerts, Groups: spec.Response.Groups, IsDrill: spec.Incident.IsDrill,
-		Source: SourceRule, SourceRef: rule.ID, RuleID: rule.ID, Correlation: key, LinkMethod: LinkRule, AISummary: spec.Action.AISummary, Agent: spec.Action.Agent,
+		Source: SourceRule, SourceRef: rule.ID, RuleID: rule.ID, Correlation: key, LinkMethod: LinkRule, AISummary: spec.Action.AISummary,
 		response: responseSpec{
 			commanderUserID: spec.Response.CommanderUserID, commanderSchedule: spec.Response.CommanderScheduleID,
 			responderBackup: spec.Response.ResponderBackup, responderGroupID: spec.Response.ResponderOncallGroupID,

@@ -37,7 +37,6 @@ func TestValidateSettings(t *testing.T) {
 		{"unknown personal event", func(s *Settings) { s.PersonalEvents = []string{"nope"} }},
 		{"storm threshold", func(s *Settings) { s.StormThreshold = 0 }},
 		{"verify window", func(s *Settings) { s.VerifyWindowMinutes = 121 }},
-		{"agent findings", func(s *Settings) { s.AgentMaxFindings = 1 }},
 	}
 	for _, c := range bad {
 		t.Run(c.name, func(t *testing.T) {

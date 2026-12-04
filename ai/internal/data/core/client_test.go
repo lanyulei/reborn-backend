@@ -55,54 +55,12 @@ func fakeCore(t *testing.T, catalogHits *atomic.Int32) *httptest.Server {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		switch req.UserID {
 		case "bot":
-			_ = json.NewEncoder(w).Encode(aicontract.ActorResponse{Exists: true, Username: "bot", Machine: true, Enabled: true, AllowedTools: []string{"UserService_ListUsers", "Unknown_Tool"}, HasMenu: req.Menu == "agent"})
+			_ = json.NewEncoder(w).Encode(aicontract.ActorResponse{Exists: true, Username: "bot", Enabled: true, AllowedTools: []string{"UserService_ListUsers", "Unknown_Tool"}, HasMenu: req.Menu == "assistant"})
 		case "admin":
 			_ = json.NewEncoder(w).Encode(aicontract.ActorResponse{Exists: true, Username: "root", IsAdmin: true, HasMenu: req.Menu != ""})
 		default:
 			_ = json.NewEncoder(w).Encode(aicontract.ActorResponse{})
 		}
-	})
-	mux.HandleFunc(aicontract.PlaneMachineTokenPath, func(w http.ResponseWriter, r *http.Request) {
-		if !verify(w, r) {
-			return
-		}
-		var req aicontract.MachineTokenRequest
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.UserID != "bot" {
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(aicontract.ErrorBody{Code: 403, Reason: "PERMISSION_DENIED", Message: "not registered"})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(aicontract.MachineTokenResponse{Token: "tok", Expires: time.Now().Add(time.Duration(req.TTLSeconds) * time.Second)})
-	})
-	mux.HandleFunc(aicontract.PlaneIncidentPath, func(w http.ResponseWriter, r *http.Request) {
-		if !verify(w, r) {
-			return
-		}
-		var req aicontract.IncidentRequest
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.ID == "missing" {
-			_ = json.NewEncoder(w).Encode(aicontract.IncidentResponse{})
-			return
-		}
-		resp := aicontract.IncidentResponse{CanRead: req.UserID == "bot"}
-		if req.ID != "" {
-			resp.Found, resp.Snapshot = true, &aicontract.IncidentSnapshot{ID: req.ID, Number: "INC-1", Active: true}
-			resp.Commander = req.UserID == "bot"
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	})
-	mux.HandleFunc(aicontract.PlaneNamesPath, func(w http.ResponseWriter, r *http.Request) {
-		if !verify(w, r) {
-			return
-		}
-		var req aicontract.NamesRequest
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		names := map[string]string{}
-		for _, id := range req.IDs {
-			names[id] = "name-" + id
-		}
-		_ = json.NewEncoder(w).Encode(aicontract.NamesResponse{Names: names})
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -147,22 +105,10 @@ func TestClient_CatalogAndPermissions(t *testing.T) {
 	if hits.Load() != 2 {
 		t.Fatal("envelope path must not call core")
 	}
-	// 无人值守：问 core。
+	// 信封里没有：问 core。
 	codes, err = c.EffectiveOperations(ctx, "bot")
 	if err != nil || strings.Join(codes, ",") != "c1" {
 		t.Fatalf("effective from core = %v, %v", codes, err)
-	}
-	if ok, err := c.IsMachine(ctx, "bot"); err != nil || !ok {
-		t.Fatalf("IsMachine = %v, %v", ok, err)
-	}
-	if ok, err := c.IsMachine(ctx, "ghost"); err != nil || ok {
-		t.Fatalf("IsMachine(ghost) = %v, %v", ok, err)
-	}
-	if ok, err := c.HasMenu(ctx, "bot", "agent"); err != nil || !ok {
-		t.Fatalf("HasMenu = %v, %v", ok, err)
-	}
-	if ok, err := c.IsAdmin(ctx, "admin"); err != nil || !ok {
-		t.Fatalf("IsAdmin = %v, %v", ok, err)
 	}
 	if _, _, _, err := c.DescribeActor(ctx, "ghost"); err == nil {
 		t.Fatal("missing actor must be an error")
@@ -198,50 +144,19 @@ func TestClient_LookupCache(t *testing.T) {
 	c := newClient(t, proxy.URL, testKey)
 	ctx := context.Background()
 	for range 3 {
-		if ok, err := c.IsMachine(ctx, "bot"); err != nil || !ok {
-			t.Fatalf("IsMachine = %v, %v", ok, err)
+		if u, _, _, err := c.DescribeActor(ctx, "bot"); err != nil || u != "bot" {
+			t.Fatalf("DescribeActor = %q, %v", u, err)
 		}
 	}
 	if actorHits.Load() != 1 {
 		t.Fatalf("actor lookups hit core %d times, want 1 (cached)", actorHits.Load())
 	}
 	c.actors.now = func() time.Time { return time.Now().Add(lookupTTL + time.Second) }
-	if _, err := c.IsMachine(ctx, "bot"); err != nil {
+	if _, _, _, err := c.DescribeActor(ctx, "bot"); err != nil {
 		t.Fatal(err)
 	}
 	if actorHits.Load() != 2 {
 		t.Fatalf("expired entry must be re-fetched, hits = %d", actorHits.Load())
-	}
-}
-
-func TestClient_TokensIncidentsNames(t *testing.T) {
-	var hits atomic.Int32
-	core := fakeCore(t, &hits)
-	c := newClient(t, core.URL, testKey)
-	ctx := context.Background()
-	tok, exp, err := c.IssueToken(ctx, "bot", 10*time.Minute)
-	if err != nil || tok != "tok" || time.Until(exp) < 9*time.Minute {
-		t.Fatalf("IssueToken = %q %v %v", tok, exp, err)
-	}
-	if _, _, err := c.IssueToken(ctx, "human", time.Minute); err == nil || !strings.Contains(err.Error(), "not registered") {
-		t.Fatalf("IssueToken(human) = %v", err)
-	}
-	snap, err := c.Snapshot(ctx, "i1")
-	if err != nil || snap.Number != "INC-1" || !snap.Active {
-		t.Fatalf("Snapshot = %+v, %v", snap, err)
-	}
-	if _, err := c.Snapshot(ctx, "missing"); err == nil {
-		t.Fatal("missing incident must be an error")
-	}
-	if _, commander, _, err := c.MemberAccess(ctx, "bot", "i1"); err != nil || !commander {
-		t.Fatalf("MemberAccess = %v, %v", commander, err)
-	}
-	if ok, err := c.CanRead(ctx, "bot"); err != nil || !ok {
-		t.Fatalf("CanRead = %v, %v", ok, err)
-	}
-	names, err := c.Names(ctx, []string{"a", "b"})
-	if err != nil || names["a"] != "name-a" || len(names) != 2 {
-		t.Fatalf("Names = %v, %v", names, err)
 	}
 }
 
@@ -253,7 +168,7 @@ func TestClient_Unavailable(t *testing.T) {
 	}
 	// core 连不上：503。
 	c = newClient(t, "http://127.0.0.1:1", testKey)
-	if _, err := c.Names(context.Background(), []string{"a"}); !IsUnavailable(err) {
+	if _, _, _, err := c.DescribeActor(context.Background(), "a"); !IsUnavailable(err) {
 		t.Fatalf("unreachable = %v", err)
 	}
 	// 坏地址：装配失败。

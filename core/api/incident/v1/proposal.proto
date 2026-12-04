@@ -10,7 +10,7 @@ import "system/v1/annotations.proto";
 
 option go_package = "github.com/lanyulei/reborn/backend/core/api/incident/v1;v1";
 
-// IncidentProposalService 动作建议：人 / AI / Agent 想「做一件事」的统一入口——提出 → 审批 → 执行 → 回写 → 验证。
+// IncidentProposalService 动作建议：人 / AI 想「做一件事」的统一入口——提出 → 审批 → 执行 → 回写 → 验证。
 // 执行经作业中心 / 流程中心，以预案的代理执行人身份发起，既有权限、风险规则、审批与审计全部生效。
 service IncidentProposalService {
   // ListProposals 故障的动作建议。
@@ -110,7 +110,7 @@ message Proposal {
   int32 status = 10;
   // 是否自动通过。
   bool auto = 11;
-  // 提出者类型：1=用户 2=系统 3=Agent。
+  // 提出者类型：1=用户 2=系统。
   int32 proposer_type = 12;
   // 提出者。
   NamedRef proposer = 13;
@@ -140,8 +140,6 @@ message Proposal {
   google.protobuf.Timestamp update_time = 25;
   // can_decide 当前用户能否审批（指挥 / 管理员）。
   bool can_decide = 26;
-  // auto_eligible Agent 提出时申请自动通过（Agent 侧条件已满足；是否自动仍由故障侧判定）。
-  bool auto_eligible = 28;
   // url 执行对象的站内路径。
   string exec_url = 27;
 }
@@ -205,20 +203,6 @@ message CreateProposalRequest {
   }];
   // approve 指挥提出并立即批准（手动执行预案）。
   bool approve = 8;
-  // auto_eligible 申请自动通过：只有持有该故障有效 Agent 租约的机器账号可设，其余调用者设了也被忽略。
-  bool auto_eligible = 9;
-  // auto_max_targets Agent 申请自动通过时允许的靶标资源数上限（0 = 不限）；靶标按预案步骤解析后超出即转人工。
-  int32 auto_max_targets = 10 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 100
-  }];
-  // auto_envs Agent 申请自动通过时允许的资源环境（空 = 不限）；作业靶标的真实环境（取自资源管理）不在其中即转人工。
-  repeated string auto_envs = 11 [(buf.validate.field).repeated = {
-    max_items: 20
-    items: {
-      string: {max_len: 64}
-    }
-  }];
 }
 
 message ProposalResponse {

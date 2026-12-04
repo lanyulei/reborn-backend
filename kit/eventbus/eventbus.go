@@ -45,7 +45,7 @@ var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 type Event struct {
 	// ID 事件 ID（uuid v7，也是 JetStream 的 Msg-Id：2 分钟内重复发布被去重）。
 	ID string `json:"id"`
-	// Producer 发布服务（core / monitor / job / ai …）；Topic 事件类型（如 incident.opened）。
+	// Producer 发布服务（core / monitor / job …）；Topic 事件类型（如 engine.event）。
 	Producer string `json:"producer"`
 	Topic    string `json:"topic"`
 	// Key 业务键（如故障 ID）：消费方按它去重 / 分区；可空。

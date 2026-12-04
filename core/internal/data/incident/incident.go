@@ -26,8 +26,7 @@ const incidentColumns = `i.id::text, i.number, i.title, i.severity, i.status, i.
 	COALESCE(i.business_id::text, ''), COALESCE(i.rule_id::text, ''), i.correlation_key, i.summary, i.ai_summary, i.root_cause_code, i.root_cause,
 	i.resolve_note, COALESCE(i.commander_id::text, ''), i.affected_ci_ids::text[], i.groups, i.is_drill, i.occur_time, i.open_time, i.respond_time,
 	i.mitigate_time, i.first_resolve_time, i.resolve_time, i.close_time, i.reopen_count, COALESCE(i.merged_into::text, ''), i.escalation_level,
-	i.escalate_time, i.last_activity_time, i.stale_notify_time, i.update_count, i.auto_approve, COALESCE(i.agent_owner::text, ''), i.agent_lease_until,
-	i.agent_finding_count, i.review_due, i.review_remind, i.version, i.create_time, i.update_time, COALESCE(i.create_user::text, ''), COALESCE(i.update_user::text, ''),
+	i.escalate_time, i.last_activity_time, i.stale_notify_time, i.update_count, i.auto_approve, i.review_due, i.review_remind, i.version, i.create_time, i.update_time, COALESCE(i.create_user::text, ''), COALESCE(i.update_user::text, ''),
 	(SELECT count(*) FROM incident_alert l WHERE l.incident_id = i.id)::int,
 	(SELECT count(*) FROM incident_proposal p WHERE p.incident_id = i.id AND p.status = 1)::int`
 
@@ -37,8 +36,7 @@ func scanIncident(scan func(dest ...any) error) (*biz.Incident, error) {
 		&in.BusinessID, &in.RuleID, &in.CorrelationKey, &in.Summary, &in.AISummary, &in.RootCauseCode, &in.RootCause,
 		&in.ResolveNote, &in.CommanderID, &in.AffectedCIIDs, &in.Groups, &in.IsDrill, &in.OccurTime, &in.OpenTime, &in.RespondTime,
 		&in.MitigateTime, &in.FirstResolve, &in.ResolveTime, &in.CloseTime, &in.ReopenCount, &in.MergedInto, &in.EscalationLevel,
-		&in.EscalateTime, &in.LastActivity, &in.StaleNotifyTime, &in.UpdateCount, &in.AutoApprove, &in.AgentOwner, &in.AgentLeaseUntil,
-		&in.AgentFindings, &in.ReviewDue, &in.ReviewRemind, &in.Version, &in.CreateTime, &in.UpdateTime, &in.CreateUser, &in.UpdateUser,
+		&in.EscalateTime, &in.LastActivity, &in.StaleNotifyTime, &in.UpdateCount, &in.AutoApprove, &in.ReviewDue, &in.ReviewRemind, &in.Version, &in.CreateTime, &in.UpdateTime, &in.CreateUser, &in.UpdateUser,
 		&in.AlertCount, &in.PendingProposals); err != nil {
 		return nil, err
 	}
@@ -198,9 +196,6 @@ func (r *incidentRepo) Inspect(ctx context.Context, q biz.InspectQuery, limit in
 	if q.ResolveBefore != nil {
 		where += " AND i.resolve_time < " + a.add(*q.ResolveBefore)
 	}
-	if q.AgentLeaseBefore != nil {
-		where += " AND i.agent_owner IS NOT NULL AND i.agent_lease_until < " + a.add(*q.AgentLeaseBefore)
-	}
 	if q.ExcludeDrill {
 		where += " AND NOT i.is_drill"
 	}
@@ -229,8 +224,7 @@ func (r *incidentRepo) Search(ctx context.Context, query, excludeID string, limi
 			&in.BusinessID, &in.RuleID, &in.CorrelationKey, &in.Summary, &in.AISummary, &in.RootCauseCode, &in.RootCause,
 			&in.ResolveNote, &in.CommanderID, &in.AffectedCIIDs, &in.Groups, &in.IsDrill, &in.OccurTime, &in.OpenTime, &in.RespondTime,
 			&in.MitigateTime, &in.FirstResolve, &in.ResolveTime, &in.CloseTime, &in.ReopenCount, &in.MergedInto, &in.EscalationLevel,
-			&in.EscalateTime, &in.LastActivity, &in.StaleNotifyTime, &in.UpdateCount, &in.AutoApprove, &in.AgentOwner, &in.AgentLeaseUntil,
-			&in.AgentFindings, &in.ReviewDue, &in.ReviewRemind, &in.Version, &in.CreateTime, &in.UpdateTime, &in.CreateUser, &in.UpdateUser,
+			&in.EscalateTime, &in.LastActivity, &in.StaleNotifyTime, &in.UpdateCount, &in.AutoApprove, &in.ReviewDue, &in.ReviewRemind, &in.Version, &in.CreateTime, &in.UpdateTime, &in.CreateUser, &in.UpdateUser,
 			&in.AlertCount, &in.PendingProposals, &score,
 		}
 		if err := rows.Scan(dest...); err != nil {
@@ -276,7 +270,7 @@ var mutableColumns = []string{
 	"title", "severity", "status", "review_status", "business_id", "summary", "ai_summary", "root_cause_code", "root_cause", "resolve_note",
 	"commander_id", "affected_ci_ids", "groups", "is_drill", "occur_time", "respond_time", "mitigate_time", "first_resolve_time", "resolve_time",
 	"close_time", "reopen_count", "merged_into", "escalation_level", "escalate_time", "last_activity_time", "stale_notify_time", "update_count",
-	"auto_approve", "agent_owner", "agent_lease_until", "agent_finding_count", "review_due", "review_remind", "update_user",
+	"auto_approve", "review_due", "review_remind", "update_user",
 }
 
 func mutableArgs(in *biz.Incident) []any {
@@ -284,8 +278,7 @@ func mutableArgs(in *biz.Incident) []any {
 		in.Title, in.Severity, in.Status, in.ReviewStatus, nilIfEmpty(in.BusinessID), in.Summary, in.AISummary, in.RootCauseCode, in.RootCause, in.ResolveNote,
 		nilIfEmpty(in.CommanderID), textArray(in.AffectedCIIDs), textArray(in.Groups), in.IsDrill, in.OccurTime, nilTime(in.RespondTime), nilTime(in.MitigateTime),
 		nilTime(in.FirstResolve), nilTime(in.ResolveTime), nilTime(in.CloseTime), in.ReopenCount, nilIfEmpty(in.MergedInto), in.EscalationLevel,
-		nilTime(in.EscalateTime), in.LastActivity, nilTime(in.StaleNotifyTime), in.UpdateCount, in.AutoApprove, nilIfEmpty(in.AgentOwner),
-		nilTime(in.AgentLeaseUntil), in.AgentFindings, nilTime(in.ReviewDue), in.ReviewRemind, nilIfEmpty(in.UpdateUser),
+		nilTime(in.EscalateTime), in.LastActivity, nilTime(in.StaleNotifyTime), in.UpdateCount, in.AutoApprove, nilTime(in.ReviewDue), in.ReviewRemind, nilIfEmpty(in.UpdateUser),
 	}
 }
 

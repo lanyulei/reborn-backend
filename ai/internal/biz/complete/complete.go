@@ -1,4 +1,5 @@
-package biz
+// Package complete 一次性补全：不带工具、不落会话，供 core 的监控 / 故障 AI 摘要调用；按调用方（身份头 Service）计日预算与并发。
+package complete
 
 import (
 	"context"
@@ -12,7 +13,46 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
+	"github.com/google/wire"
 )
+
+// ProviderSet is complete providers.
+var ProviderSet = wire.NewSet(NewCompleteConfig, NewCompleteUsecase)
+
+// UsageScopeComplete assistant_usage.scope 的取值：一次性补全按调用方服务名计量。
+const UsageScopeComplete = "complete"
+
+// Usage 某调用方某周期的用量。
+type Usage struct {
+	Calls            int32
+	PromptTokens     int64
+	CompletionTokens int64
+}
+
+// UsageRepo 用量计数（assistant_usage：scope=complete 时 key 为调用方服务名，period 为 d:<日>）。
+type UsageRepo interface {
+	// Add 累加用量（UPSERT）。
+	Add(ctx context.Context, scope, key, period string, calls int32, prompt, completion int64) error
+	// Get 某周期的用量（没有记录为零值）。
+	Get(ctx context.Context, scope, key, period string) (*Usage, error)
+}
+
+// Metrics 可观测指标（server 层以 OTel → Prometheus 实现；nil 安全，经 noopMetrics 兜底）。
+type Metrics interface {
+	// ModelFailure 模型侧失败。
+	ModelFailure(ctx context.Context, kind string)
+	// Tokens 一次补全的 token 用量增量。
+	Tokens(ctx context.Context, prompt, completion int64)
+}
+
+// noopMetrics 未装配指标时的空实现。
+type noopMetrics struct{}
+
+func (noopMetrics) ModelFailure(context.Context, string) {}
+func (noopMetrics) Tokens(context.Context, int64, int64) {}
+
+// dayKey 日预算的周期键（服务端时区）。
+func dayKey(t time.Time) string { return "d:" + t.Format("2006-01-02") }
 
 // 一次性补全（供 core 的监控 / 故障 AI 摘要调用）的缺省预算与上限。
 const (
@@ -21,8 +61,6 @@ const (
 	defaultCompleteConcurrency      = 2
 	defaultCompleteTimeout          = 60 * time.Second
 	defaultCompleteMaxBytes         = 16 << 10
-	// BudgetScopeComplete agent_usage.scope 的取值：一次性补全按调用方服务名计量。
-	BudgetScopeComplete = "complete"
 )
 
 // 一次性补全的错误。
@@ -56,10 +94,10 @@ func NewCompleteConfig(c *conf.Complete) CompleteConfig {
 }
 
 // CompleteUsecase 一次性补全：不带工具、不落会话；按调用方（身份头 Service）计日预算与并发，每次写一条用量审计
-// （agent_budget，scope=complete，与智能体任务同一张表同一口径）。
+// （assistant_usage，scope=complete）。
 type CompleteUsecase struct {
 	model   bizassistant.ChatModel
-	budgets BudgetRepo
+	usage   UsageRepo
 	metrics Metrics
 	cfg     CompleteConfig
 	enabled bool
@@ -70,11 +108,11 @@ type CompleteUsecase struct {
 }
 
 // NewCompleteUsecase new a CompleteUsecase（模型未配置时每次调用返回 ASSISTANT_DISABLED）。
-func NewCompleteUsecase(model bizassistant.ChatModel, budgets BudgetRepo, metrics Metrics, cfg CompleteConfig, llm bizassistant.AgentConfig) *CompleteUsecase {
+func NewCompleteUsecase(model bizassistant.ChatModel, usage UsageRepo, metrics Metrics, cfg CompleteConfig, llm bizassistant.AgentConfig) *CompleteUsecase {
 	if metrics == nil {
 		metrics = noopMetrics{}
 	}
-	return &CompleteUsecase{model: model, budgets: budgets, metrics: metrics, cfg: cfg, enabled: llm.Enabled, now: time.Now, inflight: map[string]int{}}
+	return &CompleteUsecase{model: model, usage: usage, metrics: metrics, cfg: cfg, enabled: llm.Enabled, now: time.Now, inflight: map[string]int{}}
 }
 
 // Complete 执行一次补全。caller 是调用方服务名。
@@ -94,7 +132,7 @@ func (uc *CompleteUsecase) Complete(ctx context.Context, caller string, req aico
 	}
 	defer uc.release(caller)
 	period := dayKey(uc.now())
-	used, err := uc.budgets.GetScoped(ctx, BudgetScopeComplete, caller, period)
+	used, err := uc.usage.Get(ctx, UsageScopeComplete, caller, period)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +172,7 @@ func (uc *CompleteUsecase) Complete(ctx context.Context, caller string, req aico
 		}
 	}
 	if resp.PromptTokens == 0 && resp.CompletionTokens == 0 {
-		// 接口不回报用量时按字节估算（与智能体运行同口径：约 4 字节一个 token），预算才封得住。
+		// 接口不回报用量时按字节估算（约 4 字节一个 token），预算才封得住。
 		resp.PromptTokens = int64(len(req.System)+len(prompt))/4 + 1
 		resp.CompletionTokens = int64(len(resp.Text))/4 + 1
 	}
@@ -142,7 +180,7 @@ func (uc *CompleteUsecase) Complete(ctx context.Context, caller string, req aico
 	// 用量落账用不随请求取消的 ctx：补全已经花掉了，账必须记上。
 	actx, acancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer acancel()
-	if err := uc.budgets.AddScoped(actx, BudgetScopeComplete, caller, period, 1, resp.PromptTokens, resp.CompletionTokens); err != nil {
+	if err := uc.usage.Add(actx, UsageScopeComplete, caller, period, 1, resp.PromptTokens, resp.CompletionTokens); err != nil {
 		return nil, err
 	}
 	return resp, nil

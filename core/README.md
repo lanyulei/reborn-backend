@@ -149,8 +149,8 @@ go test ./...               -race -shuffle=on
   （占位符 `${FOO_BAR}` 的取值，如 `REBORN_DATA_DATABASE_SOURCE`）。
 - 口令与密钥只走环境变量，**禁止提交进仓库**：本地写在 `backend/.env`（不入库，模板
   `backend/.env.example`，各服务 Makefile 自动读取），部署时对应一份共享的 Secret。
-- AI 能力（助手对话、运维 Agent、监控 / 故障 AI 摘要）由独立的数据面服务 `backend/ai` 执行：core 只配 `ai.addr`
-  （`REBORN_AI_ADDR`，空 = 未部署，助手 / 智能体接口返回 503 `AI_PLANE_UNAVAILABLE`）与 `ai.internal_key`
+- AI 能力（助手对话、监控 / 故障 AI 摘要）由独立的数据面服务 `backend/ai` 执行：core 只配 `ai.addr`
+  （`REBORN_AI_ADDR`，空 = 未部署，助手接口返回 503 `AI_PLANE_UNAVAILABLE`）与 `ai.internal_key`
   （`REBORN_AI_INTERNAL_KEY`，与数据面同一把，至少 32 字节）；模型 API Key 只在数据面的配置里。
 - 必须与其它服务一致的密钥（主密钥、与容器平台 / AI 数据面的内部签名密钥）在启动时核对：core 把指纹登记进
   `system_key_check`（迁移 0079，首次写入为准），其余服务比对，不一致直接启动失败。轮换密钥时先停服务、
@@ -258,8 +258,7 @@ go test ./...               -race -shuffle=on
   - 发布时两种角色一起升级（共用表结构）；停机宽限期应大于 15 秒（自动任务单次调用的上限）。
   worker 角色还可以只跑一部分后台循环分组（把知识库入库这类重活放到单独的进程 / 机器上）：配置
   server.loops，或环境变量 SERVER_LOOPS=incident,knowledge（分组：oncall / file / workflow / ticket / monitor / k8s /
-  job / knowledge / incident / ai / bus；留空 = 全部；名字写错则启动失败）。ai 分组只有 AI 数据面自监控事件的消费者
-  （运维 Agent 的运行器与清理循环在独立服务 backend/ai 里）。bus 分组是事件总线的 relay
+  job / knowledge / incident / bus；留空 = 全部；名字写错则启动失败）。bus 分组是事件总线的 relay
   （core 发件箱 → NATS）与消费门闩清理，未配置总线时为空；各域的总线消费者随各自的分组一起启停。循环都是多实例安全的，同一分组可以在
   多个进程里同时跑；分开部署时每个分组都要有进程在跑，少了一个分组那个域的后台工作就不发生且不报错。
   探活与指标（任何角色都有；只应对集群内的探针 / 采集器开放，不要经网关暴露到公网）：
@@ -270,7 +269,7 @@ go test ./...               -race -shuffle=on
                  core_loop_backlog{loop} / core_loop_backlog_oldest_seconds{loop}（各出队循环还有多少待处理、最早一条
                  已等了多久；loop 取值同 core_loop_runs_total，覆盖 ticket-action / incident-action / incident-webhook /
                  monitor-action / monitor-action-ai / monitor-notify / monitor-engine-notify /
-                 knowledge-ingest / knowledge-index / job-signal / event-relay；agent-runner 在 backend/ai 的 ai_loop_backlog 里）、core_queue_outcomes_total{queue,outcome}（各队列每条的
+                 knowledge-ingest / knowledge-index / job-signal / event-relay）、core_queue_outcomes_total{queue,outcome}（各队列每条的
                  处置结果：done / retried / dropped / released / skipped）、core_table_rows_estimate{table}（只增表的估算行数）
   建议告警：core_workflow_jobs_overdue > 0 持续 5 分钟（worker 没起来或处理不过来）；
   core_loop_runs_total{result="error"} 持续增长；core_workflow_jobs_dead > 0（有作业等人工处理）；

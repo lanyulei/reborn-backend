@@ -32,15 +32,6 @@ const (
 	ToolStatusFailed = "failed"
 	// ToolStatusCancelled 轮次被取消或用户发送新消息放弃了确认。
 	ToolStatusCancelled = "cancelled"
-	// ToolStatusCaptured 无人值守干跑：写操作未执行，只记录了拟调用参数（与「未调用」「失败」区分）。
-	ToolStatusCaptured = "captured"
-)
-
-// 会话类型：用户对话对本人可见；Agent 运行的会话归机器账号，不出现在任何人的会话列表里，
-// 只经运维 Agent 域的运行详情回放。
-const (
-	ConversationKindUser  int32 = 1
-	ConversationKindAgent int32 = 2
 )
 
 // 消息角色常量，与模型对话协议一致。
@@ -121,11 +112,9 @@ func (c ToolCatalog) Find(name string) *ToolSpec {
 
 // Conversation 会话领域模型。
 type Conversation struct {
-	ID     string
-	UserID string
-	Title  string
-	// Kind 会话类型（ConversationKindUser / ConversationKindAgent）；零值按用户对话。
-	Kind       int32
+	ID         string
+	UserID     string
+	Title      string
 	CreateTime time.Time
 	UpdateTime time.Time
 }
@@ -235,9 +224,7 @@ type ConversationRepo interface {
 	Create(ctx context.Context, c *Conversation) error
 	// Get 取本人会话；不存在/他人/已删除返回 ErrConversationNotFound。
 	Get(ctx context.Context, id, userID string) (*Conversation, error)
-	// GetAny 不校验归属地取会话（运维 Agent 域读运行的会话，可见性由它自己判定）；不存在/已删除返回 ErrConversationNotFound。
-	GetAny(ctx context.Context, id string) (*Conversation, error)
-	// List 本人的用户对话（kind=user），按最近活动倒序分页；Agent 运行的会话不在其中。
+	// List 本人会话，按最近活动倒序分页。
 	List(ctx context.Context, userID string, page, pageSize int64) ([]*Conversation, int64, error)
 	// Touch 刷新最近活动时间。
 	Touch(ctx context.Context, id string, at time.Time) error
@@ -248,8 +235,6 @@ type ConversationRepo interface {
 	AcquireLease(ctx context.Context, id, userID, token string, ttl time.Duration) (bool, error)
 	// ReleaseLease 释放本轮租约（属主校验：仅 token 匹配才清空）。
 	ReleaseLease(ctx context.Context, id, token string) error
-	// Purge 物理删除会话及其全部消息与工具调用记录（运维 Agent 运行的保留期清理）；不存在的 ID 忽略。
-	Purge(ctx context.Context, ids []string) error
 }
 
 // MessageRepo 消息仓储接口（data 层实现）。

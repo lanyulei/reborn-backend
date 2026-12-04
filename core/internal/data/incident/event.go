@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
@@ -124,13 +123,4 @@ func (r *eventRepo) Recent(ctx context.Context, incidentID string, excludeTypes 
 		items[i], items[j] = items[j], items[i]
 	}
 	return items, nil
-}
-
-// CountSince implements biz.EventRepo.
-func (r *eventRepo) CountSince(ctx context.Context, incidentID, typ string, since time.Time) (int, error) {
-	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_event WHERE incident_id = $1 AND type = $2 AND create_time >= $3", incidentID, typ, since).Scan(&n); err != nil {
-		return 0, fmt.Errorf("count incident events: %w", err)
-	}
-	return n, nil
 }

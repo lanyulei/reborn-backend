@@ -47,7 +47,7 @@ func toRuleSpec(in *v1.RuleSpec) biz.RuleSpec {
 		}
 	}
 	if a := in.GetAction(); a != nil {
-		s.Action = biz.RuleAction{PlaybookID: a.GetPlaybookId(), PlaybookMode: a.GetPlaybookMode(), AutoResolve: a.GetAutoResolve(), AISummary: a.GetAiSummary(), Agent: a.GetAgent()}
+		s.Action = biz.RuleAction{PlaybookID: a.GetPlaybookId(), PlaybookMode: a.GetPlaybookMode(), AutoResolve: a.GetAutoResolve(), AISummary: a.GetAiSummary()}
 	}
 	return s
 }
@@ -62,7 +62,7 @@ func toProtoRuleSpec(s *biz.RuleSpec) *v1.RuleSpec {
 			CommanderScheduleId: s.Response.CommanderScheduleID, CommanderUserId: s.Response.CommanderUserID, ResponderBackup: s.Response.ResponderBackup,
 			ResponderOncallGroupId: s.Response.ResponderOncallGroupID, ResponderCiOwner: s.Response.ResponderCIOwner, ResponderUserIds: s.Response.ResponderUserIDs, Groups: s.Response.Groups,
 		},
-		Action: &v1.RuleAction{PlaybookId: s.Action.PlaybookID, PlaybookMode: s.Action.PlaybookMode, AutoResolve: s.Action.AutoResolve, AiSummary: s.Action.AISummary, Agent: s.Action.Agent},
+		Action: &v1.RuleAction{PlaybookId: s.Action.PlaybookID, PlaybookMode: s.Action.PlaybookMode, AutoResolve: s.Action.AutoResolve, AiSummary: s.Action.AISummary},
 	}
 }
 
@@ -481,8 +481,7 @@ func toProtoSettings(s *biz.Settings) *v1.Settings {
 	out := &v1.Settings{
 		Severities: map[int32]*v1.SeveritySetting{}, FallbackScheduleId: s.FallbackScheduleID, StormThreshold: s.StormThreshold, CandidateTtlM: s.CandidateTTLMinutes,
 		ReopenWindowH: s.ReopenWindowHours, AutoCloseDays: s.AutoCloseDays, PersonalEvents: s.PersonalEvents, ProposalTtlM: s.ProposalTTLMinutes,
-		VerifyWindowM: s.VerifyWindowMinutes, ChangeLookbackH: s.ChangeLookbackHours, AgentMaxFindings: s.AgentMaxFindings, Version: s.Version,
-		AgentAutoCooldownM: s.AgentAutoCooldownMinutes, AgentAutoMaxRunning: s.AgentAutoMaxRunning, AgentAutoMaxRunningPerBusiness: s.AgentAutoMaxRunningPerBusiness,
+		VerifyWindowM: s.VerifyWindowMinutes, ChangeLookbackH: s.ChangeLookbackHours, Version: s.Version,
 	}
 	for sev, v := range s.Severities {
 		out.Severities[sev] = &v1.SeveritySetting{RespondM: v.RespondM, StaleM: v.StaleM, FirstUpdateM: v.FirstUpdateM, ReviewDays: v.ReviewDays, AllowAutoResolve: v.AllowAutoResolve, AllowAutoApprove: v.AllowAutoApprove}
@@ -503,8 +502,7 @@ func toSettings(in *v1.Settings) *biz.Settings {
 	s := &biz.Settings{
 		Severities: map[int32]biz.SeveritySetting{}, FallbackScheduleID: in.GetFallbackScheduleId(), StormThreshold: in.GetStormThreshold(), CandidateTTLMinutes: in.GetCandidateTtlM(),
 		ReopenWindowHours: in.GetReopenWindowH(), AutoCloseDays: in.GetAutoCloseDays(), PersonalEvents: personalEvents, ProposalTTLMinutes: in.GetProposalTtlM(),
-		VerifyWindowMinutes: in.GetVerifyWindowM(), ChangeLookbackHours: in.GetChangeLookbackH(), AgentMaxFindings: in.GetAgentMaxFindings(), Version: in.GetVersion(),
-		AgentAutoCooldownMinutes: in.GetAgentAutoCooldownM(), AgentAutoMaxRunning: in.GetAgentAutoMaxRunning(), AgentAutoMaxRunningPerBusiness: in.GetAgentAutoMaxRunningPerBusiness(),
+		VerifyWindowMinutes: in.GetVerifyWindowM(), ChangeLookbackHours: in.GetChangeLookbackH(), Version: in.GetVersion(),
 	}
 	for sev, v := range in.GetSeverities() {
 		s.Severities[sev] = biz.SeveritySetting{RespondM: v.GetRespondM(), StaleM: v.GetStaleM(), FirstUpdateM: v.GetFirstUpdateM(), ReviewDays: v.GetReviewDays(), AllowAutoResolve: v.GetAllowAutoResolve(), AllowAutoApprove: v.GetAllowAutoApprove()}

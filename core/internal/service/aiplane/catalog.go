@@ -1,5 +1,5 @@
 // Package service 是 AI 网关的接口层：工具目录的生成（从可授权接口的 proto 描述符，启动期一次）、core 对数据面开放的
-// 内部接口（/internal/v1/plane/*）、助手 / 智能体用户接口的转发样板。业务规则在 biz/aiplane。
+// 内部接口（/internal/v1/plane/*）、助手用户接口的转发样板。业务规则在 biz/aiplane。
 package service
 
 import (
@@ -142,10 +142,6 @@ func buildTools() ([]aicontract.ToolSpec, error) {
 	catalog := make([]aicontract.ToolSpec, 0, len(methods))
 	for _, m := range methods {
 		if _, skip := excludedOperations[m.Name]; skip {
-			continue
-		}
-		// 运维 Agent 域自身的接口（Profile / 任务 / 运行 / 统计）不作为工具：模型调度 Agent 没有意义，也避免递归。
-		if strings.HasPrefix(m.Name, "/agent.v1.") {
 			continue
 		}
 		// 容器平台接口只把确认过的只读接口作为对话工具（k8sToolOperations）：写接口会直接改动集群

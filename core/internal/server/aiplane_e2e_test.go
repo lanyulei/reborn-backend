@@ -3,7 +3,6 @@ package server
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -47,7 +46,7 @@ func grantAssistantRole(t *testing.T, ts *httptest.Server, adminBearer, userID, 
 	}
 }
 
-// 数据面未配置（ai.addr 为空）：助手 / 智能体接口返回 503 AI_PLANE_UNAVAILABLE，其余接口不受影响。
+// 数据面未配置（ai.addr 为空）：助手接口返回 503 AI_PLANE_UNAVAILABLE，其余接口不受影响。
 func TestAIPlane_UnavailableWhenNotConfigured(t *testing.T) {
 	t.Parallel()
 	ts, svc := newTestHTTPServerWithServices(t)
@@ -55,7 +54,6 @@ func TestAIPlane_UnavailableWhenNotConfigured(t *testing.T) {
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodGet, "/api/v1/assistant/conversation?page=1&page_size=10", ""},
 		{http.MethodPost, "/api/v1/assistant/chat", `{"content":"hi"}`},
-		{http.MethodGet, "/api/v1/agent-profile?page=1&page_size=10", ""},
 	} {
 		code, body := doRequestWithToken(t, c.method, ts.URL+c.path, bearer, c.body)
 		if code != http.StatusServiceUnavailable || !strings.Contains(body, "AI_PLANE_UNAVAILABLE") {
@@ -195,10 +193,10 @@ func TestAIPlane_ForwardStreamAndDelegatedToken(t *testing.T) {
 	}
 }
 
-// core 对数据面开放的内部接口：只认数据面的签名身份；机器令牌只给登记过的可用机器账号。
+// core 对数据面开放的内部接口：只认数据面的签名身份。
 func TestAIPlane_InternalEndpoints(t *testing.T) {
 	t.Parallel()
-	ts, svc := newTestHTTPServerWithServices(t)
+	ts, _ := newTestHTTPServerWithServices(t)
 	call := func(id *planeid.Identity, method, path, body string) (int, string, http.Header) {
 		t.Helper()
 		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
@@ -240,49 +238,12 @@ func TestAIPlane_InternalEndpoints(t *testing.T) {
 	// 账号描述：超管 / 普通用户 / 不存在。
 	code, body, _ = call(ai, http.MethodPost, aicontract.PlaneActorPath, `{"userId":"`+e2eActorID+`","menu":"assistant"}`)
 	var actor aicontract.ActorResponse
-	if code != http.StatusOK || json.Unmarshal([]byte(body), &actor) != nil || !actor.Exists || !actor.IsAdmin || !actor.HasMenu || actor.Machine {
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &actor) != nil || !actor.Exists || !actor.IsAdmin || !actor.HasMenu {
 		t.Fatalf("actor(admin) = %d %s", code, body)
 	}
 	code, body, _ = call(ai, http.MethodPost, aicontract.PlaneActorPath, `{"userId":"018f3e1a-7b1c-7cc1-9d2a-3f5e7a9b9999"}`)
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &actor) != nil || actor.Exists {
 		t.Fatalf("actor(missing) = %d %s", code, body)
-	}
-	// 机器令牌：人类账号 403；未登记的机器账号 403；登记后 200，令牌 sub 为机器账号；TTL 被夹到上限内。
-	machine := &biz.User{ID: "018f3e1a-7b1c-7cc1-9d2a-3f5e7a9b0a11", Username: "agent-bot", Nickname: "bot", Status: biz.StatusEnabled, Kind: biz.UserKindMachine}
-	if err := svc.store.CreateUser(context.Background(), machine); err != nil {
-		t.Fatal(err)
-	}
-	if code, body, _ := call(ai, http.MethodPost, aicontract.PlaneMachineTokenPath, `{"userId":"`+e2eActorID+`","ttlSeconds":600}`); code != http.StatusForbidden {
-		t.Fatalf("machine token for a human = %d %s", code, body)
-	}
-	if code, body, _ := call(ai, http.MethodPost, aicontract.PlaneMachineTokenPath, `{"userId":"`+machine.ID+`","ttlSeconds":600}`); code != http.StatusForbidden || !strings.Contains(body, "not registered") {
-		t.Fatalf("machine token for an unregistered machine = %d %s", code, body)
-	}
-	svc.aiPlane.Register(machine.ID)
-	code, body, _ = call(ai, http.MethodPost, aicontract.PlaneMachineTokenPath, `{"userId":"`+machine.ID+`","ttlSeconds":36000,"profileId":"p1"}`)
-	var tok aicontract.MachineTokenResponse
-	if code != http.StatusOK || json.Unmarshal([]byte(body), &tok) != nil || tok.Token == "" {
-		t.Fatalf("machine token = %d %s", code, body)
-	}
-	claims, err := svc.signer.ParseAccess(tok.Token)
-	if err != nil || claims.Subject != machine.ID || claims.Delegated() {
-		t.Fatalf("machine claims = %+v, err = %v", claims, err)
-	}
-	if claims.ExpiresAt.After(time.Now().Add(36 * time.Minute)) {
-		t.Fatalf("machine token ttl not clamped: %s", claims.ExpiresAt.Time)
-	}
-	// 同一个请求 ID 重放：拒绝。
-	replay := &planeid.Identity{Service: aicontract.ServiceAI, RequestID: "req-1"}
-	if code, _, _ := call(replay, http.MethodPost, aicontract.PlaneMachineTokenPath, `{"userId":"`+machine.ID+`","ttlSeconds":60}`); code != http.StatusOK {
-		t.Fatalf("first request with id = %d", code)
-	}
-	if code, body, _ := call(replay, http.MethodPost, aicontract.PlaneMachineTokenPath, `{"userId":"`+machine.ID+`","ttlSeconds":60}`); code != http.StatusTooManyRequests {
-		t.Fatalf("replayed request = %d %s", code, body)
-	}
-	// 显示名与故障：故障域未装配（Incidents 为空实现）时按不存在回答。
-	code, body, _ = call(ai, http.MethodPost, aicontract.PlaneNamesPath, `{"ids":["`+e2eActorID+`","`+machine.ID+`"]}`)
-	if code != http.StatusOK || !strings.Contains(body, `"e2e-actor"`) {
-		t.Fatalf("names = %d %s", code, body)
 	}
 }
 

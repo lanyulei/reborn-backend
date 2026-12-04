@@ -44,10 +44,7 @@ func (r *run) execute(ctx context.Context, tc *ToolCall) error {
 	}
 	switch {
 	case res.StatusCode >= 200 && res.StatusCode < 300:
-		body := r.transform(tc, res.Body)
-		r.recordWrite(tc, body)
-		r.observe(tc, body)
-		return r.settle(ctx, tc, ToolStatusSucceeded, body, "")
+		return r.settle(ctx, tc, ToolStatusSucceeded, res.Body, "")
 	case res.StatusCode == http.StatusUnauthorized:
 		// 访问令牌在轮次中途失效：后续调用都会 401，记下本次失败后直接结束本轮。
 		if err := r.settle(ctx, tc, ToolStatusFailed, nil, "登录状态已失效，调用未执行"); err != nil {
@@ -55,7 +52,6 @@ func (r *run) execute(ctx context.Context, tc *ToolCall) error {
 		}
 		return ErrSessionExpired
 	case res.StatusCode == http.StatusForbidden:
-		r.recordDenied(tc.ToolName, res.Reason, res.Message)
 		return r.settle(ctx, tc, ToolStatusDenied, nil, fmt.Sprintf("无权限（%s）：%s", res.Reason, res.Message))
 	default:
 		return r.settle(ctx, tc, ToolStatusFailed, nil, fmt.Sprintf("接口返回错误（HTTP %d %s）：%s", res.StatusCode, res.Reason, res.Message))
@@ -210,7 +206,7 @@ func (r *run) findCall(messageID, callID string) *ToolCall {
 
 // toolResultContent 审计记录终态对应的 tool 消息内容：成功为（脱敏、截断后的）输出，其余为错误说明。
 func toolResultContent(tc *ToolCall) string {
-	if tc.Status != ToolStatusSucceeded && tc.Status != ToolStatusCaptured {
+	if tc.Status != ToolStatusSucceeded {
 		return toolErrorContent(tc.Status, tc.Error)
 	}
 	if len(tc.Output) == 0 {

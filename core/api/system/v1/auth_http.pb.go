@@ -29,7 +29,7 @@ const OperationAuthServiceUploadMyAvatar = "/system.v1.AuthService/UploadMyAvata
 type AuthServiceHTTPServer interface {
 	// ChangeMyPassword ChangeMyPassword 当前登录用户自助修改密码（自助接口，免授权；须 Bearer access token）：必须提供
 	// 现密码，核对通过才改；成功后该用户全部刷新令牌作废（其它会话登出，当前访问令牌到期后需重新登录）。
-	// 现密码不正确返回 PASSWORD_MISMATCH（400）；机器账号返回 USER_MACHINE_ACCOUNT（400）；
+	// 现密码不正确返回 PASSWORD_MISMATCH（400）；
 	// 新密码明文不在 8-64 位返回 FIELD_DECODE（400）。管理员重置他人密码走 UserService/ResetUserPassword
 	// （不接受对本人操作）。
 	ChangeMyPassword(context.Context, *ChangeMyPasswordRequest) (*ChangeMyPasswordResponse, error)
@@ -200,7 +200,7 @@ func _AuthService_ChangeMyPassword0_HTTP_Handler(srv AuthServiceHTTPServer) func
 type AuthServiceHTTPClient interface {
 	// ChangeMyPassword ChangeMyPassword 当前登录用户自助修改密码（自助接口，免授权；须 Bearer access token）：必须提供
 	// 现密码，核对通过才改；成功后该用户全部刷新令牌作废（其它会话登出，当前访问令牌到期后需重新登录）。
-	// 现密码不正确返回 PASSWORD_MISMATCH（400）；机器账号返回 USER_MACHINE_ACCOUNT（400）；
+	// 现密码不正确返回 PASSWORD_MISMATCH（400）；
 	// 新密码明文不在 8-64 位返回 FIELD_DECODE（400）。管理员重置他人密码走 UserService/ResetUserPassword
 	// （不接受对本人操作）。
 	ChangeMyPassword(ctx context.Context, req *ChangeMyPasswordRequest, opts ...http.CallOption) (rsp *ChangeMyPasswordResponse, err error)
@@ -231,7 +231,7 @@ func NewAuthServiceHTTPClient(client *http.Client) AuthServiceHTTPClient {
 
 // ChangeMyPassword ChangeMyPassword 当前登录用户自助修改密码（自助接口，免授权；须 Bearer access token）：必须提供
 // 现密码，核对通过才改；成功后该用户全部刷新令牌作废（其它会话登出，当前访问令牌到期后需重新登录）。
-// 现密码不正确返回 PASSWORD_MISMATCH（400）；机器账号返回 USER_MACHINE_ACCOUNT（400）；
+// 现密码不正确返回 PASSWORD_MISMATCH（400）；
 // 新密码明文不在 8-64 位返回 FIELD_DECODE（400）。管理员重置他人密码走 UserService/ResetUserPassword
 // （不接受对本人操作）。
 func (c *AuthServiceHTTPClientImpl) ChangeMyPassword(ctx context.Context, in *ChangeMyPasswordRequest, opts ...http.CallOption) (*ChangeMyPasswordResponse, error) {

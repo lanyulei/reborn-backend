@@ -25,7 +25,6 @@ import (
 	biz5 "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/data"
-	data15 "github.com/lanyulei/reborn/backend/core/internal/data/aiplane"
 	data13 "github.com/lanyulei/reborn/backend/core/internal/data/cmdb"
 	data4 "github.com/lanyulei/reborn/backend/core/internal/data/file"
 	data11 "github.com/lanyulei/reborn/backend/core/internal/data/incident"
@@ -42,7 +41,6 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/aiplane"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/k8splane"
 	"github.com/lanyulei/reborn/backend/core/internal/server"
-	service15 "github.com/lanyulei/reborn/backend/core/internal/service/agent"
 	service3 "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	service4 "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
 	service5 "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
@@ -54,7 +52,7 @@ import (
 	service10 "github.com/lanyulei/reborn/backend/core/internal/service/monitor"
 	service2 "github.com/lanyulei/reborn/backend/core/internal/service/notify"
 	service6 "github.com/lanyulei/reborn/backend/core/internal/service/oncall"
-	service16 "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
+	service15 "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/service/system"
 	service9 "github.com/lanyulei/reborn/backend/core/internal/service/ticket"
 	service8 "github.com/lanyulei/reborn/backend/core/internal/service/workflow"
@@ -277,10 +275,32 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	accounts := biz3.NewAIAccounts(userUsecase, directoryUsecase)
+	accounts := biz3.NewAIAccounts(userUsecase)
+	chunkRepo := data10.NewChunkRepo(dataData, logger)
+	searchLogRepo := data10.NewSearchLogRepo(dataData)
+	embeddingClient := data10.NewEmbedder(knowledge)
+	embedGuard := biz9.NewEmbedGuard()
+	searchUsecase := biz9.NewSearchUsecase(spaceUsecase, chunkRepo, searchLogRepo, embeddingClient, embedGuard, logger)
+	versionRepo := data10.NewVersionRepo(dataData)
+	linkRepo := data10.NewLinkRepo(dataData)
+	indexRepo := data10.NewIndexRepo(dataData)
+	documentDeps := biz9.DocumentDeps{
+		Spaces:   spaceUsecase,
+		Search:   searchUsecase,
+		Docs:     documentRepo,
+		Versions: versionRepo,
+		Chunks:   chunkRepo,
+		Links:    linkRepo,
+		Index:    indexRepo,
+		Files:    usecase,
+		Txm:      txManager,
+		Notify:   notificationUsecase,
+		Dir:      directoryUsecase,
+	}
+	documentUsecase := biz9.NewDocumentUsecase(documentDeps)
 	memberRepo := data11.NewMemberRepo(dataData)
 	dataEventRepo := data11.NewEventRepo(dataData)
-	linkRepo := data11.NewLinkRepo(dataData)
+	dataLinkRepo := data11.NewLinkRepo(dataData)
 	changeRefRepo := data11.NewChangeRefRepo(dataData)
 	candidateRepo := data11.NewCandidateRepo(dataData)
 	ruleRepo := data11.NewRuleRepo(dataData)
@@ -497,15 +517,13 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	bizAccounts := biz3.NewIncidentAccounts(userUsecase)
-	agentDispatcher := biz3.NewIncidentAgentDispatcher(dataData)
 	bizDeps := &biz10.Deps{
 		Txm:         txManager,
 		Incidents:   incidentRepo,
 		Writer:      incidentRepo,
 		Members:     memberRepo,
 		Events:      dataEventRepo,
-		Links:       linkRepo,
+		Links:       dataLinkRepo,
 		Changes:     changeRefRepo,
 		Candidates:  candidateRepo,
 		Rules:       ruleRepo,
@@ -543,55 +561,24 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Cipher:      tokenBox,
 		Sender:      webhookSender,
 		Site:        siteURL,
-		Accounts:    bizAccounts,
-		Agent:       agentDispatcher,
 		Logger:      logger,
 	}
 	settingRepo := data11.NewSettingRepo(dataData)
 	settingsUsecase := biz10.NewSettingsUsecase(settingRepo)
 	incidentUsecase := biz10.NewIncidentUsecase(bizDeps, settingsUsecase)
-	incidents := biz3.NewAIIncidents(incidentUsecase)
-	chunkRepo := data10.NewChunkRepo(dataData, logger)
-	searchLogRepo := data10.NewSearchLogRepo(dataData)
-	embeddingClient := data10.NewEmbedder(knowledge)
-	embedGuard := biz9.NewEmbedGuard()
-	searchUsecase := biz9.NewSearchUsecase(spaceUsecase, chunkRepo, searchLogRepo, embeddingClient, embedGuard, logger)
-	versionRepo := data10.NewVersionRepo(dataData)
-	dataLinkRepo := data10.NewLinkRepo(dataData)
-	indexRepo := data10.NewIndexRepo(dataData)
-	documentDeps := biz9.DocumentDeps{
-		Spaces:   spaceUsecase,
-		Search:   searchUsecase,
-		Docs:     documentRepo,
-		Versions: versionRepo,
-		Chunks:   chunkRepo,
-		Links:    dataLinkRepo,
-		Index:    indexRepo,
-		Files:    usecase,
-		Txm:      txManager,
-		Notify:   notificationUsecase,
-		Dir:      directoryUsecase,
-	}
-	documentUsecase := biz9.NewDocumentUsecase(documentDeps)
 	contextDescriber := biz3.NewAIContexts(documentUsecase, incidentUsecase)
-	profileAccounts := data15.NewProfileAccounts(dataData)
 	catalog, err := service3.NewToolCatalog()
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
-	tokenAudit := data15.NewTokenAudit(dataData)
 	aiplaneDeps := &aiplane2.Deps{
 		Plane:     client,
 		Delegator: tokenSigner,
-		Machine:   authUsecase,
 		Authz:     authzUsecase,
 		Accounts:  accounts,
-		Incidents: incidents,
 		Contexts:  contextDescriber,
-		Profiles:  profileAccounts,
 		Catalog:   catalog,
-		Tokens:    tokenAudit,
 		Logger:    logger,
 	}
 	aiplanePlaneUsecase := aiplane2.NewPlaneUsecase(aiplaneDeps)
@@ -1102,15 +1089,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Stats:      serviceStatsService,
 		Open:       serviceOpenService,
 	}
-	profileService := service15.NewProfileService(aiplanePlaneUsecase)
-	serviceTaskService := service15.NewTaskService(aiplanePlaneUsecase)
-	statsService2 := service15.NewStatsService(aiplanePlaneUsecase)
-	serviceServices := service15.Services{
-		Profile: profileService,
-		Task:    serviceTaskService,
-		Stats:   statsService2,
-	}
-	pluginBundleService := service16.NewPluginBundleService(bundleUsecase)
+	pluginBundleService := service15.NewPluginBundleService(bundleUsecase)
 	planeService := service3.NewPlaneService(ai, aiplanePlaneUsecase, logger)
 	serverServices := &server.Services{
 		System:    systemServices,
@@ -1126,7 +1105,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		K8s:       k8sServices,
 		Knowledge: knowledgeServices,
 		Incident:  services,
-		Agent:     serviceServices,
 		Plugin:    pluginBundleService,
 		AIPlane:   planeService,
 		Tools:     catalog,
@@ -1291,15 +1269,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	inspectorUsecase := biz10.NewInspectorUsecase(bizDeps, incidentUsecase, proposalUsecase, postmortemUsecase, settingsUsecase)
 	locker := data11.NewLocker(dataData)
 	incidentLoops := worker.NewIncidentLoops(correlatorUsecase, bizActionUsecase, inspectorUsecase, bizWebhookUsecase, locker, logger, metrics)
-	audience := biz3.NewAIAudience(engineAudience)
-	alertConsumer := aiplane2.NewAlertConsumer(txManager, notificationUsecase, audience, dataData)
-	aiLoops, err := worker.NewAILoops(natsbusBus, alertConsumer, aiplanePlaneUsecase, logger, metrics)
-	if err != nil {
-		cleanup3()
-		cleanup2()
-		cleanup()
-		return nil, nil, err
-	}
 	pgoutboxStore := data.NewCoreOutbox(dataData)
 	busLoops, err := worker.NewBusLoops(natsbusBus, pgoutboxStore, dataData, logger, metrics)
 	if err != nil {
@@ -1308,7 +1277,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	app := newApp(logger, roles, groups, httpServer, oncallLoops, fileLoops, workflowLoops, ticketLoops, monitorLoops, k8sLoops, jobLoops, knowledgeLoops, incidentLoops, aiLoops, busLoops)
+	app := newApp(logger, roles, groups, httpServer, oncallLoops, fileLoops, workflowLoops, ticketLoops, monitorLoops, k8sLoops, jobLoops, knowledgeLoops, incidentLoops, busLoops)
 	return app, func() {
 		cleanup3()
 		cleanup2()

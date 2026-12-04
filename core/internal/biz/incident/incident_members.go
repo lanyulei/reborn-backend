@@ -103,7 +103,6 @@ func (uc *IncidentUsecase) Merge(ctx context.Context, userID, id, targetID, note
 			dst.OccurTime = src.OccurTime
 		}
 		src.Status, src.MergedInto = StatusMerged, dst.ID
-		src.AgentOwner, src.AgentLeaseUntil = "", nil
 		// 已合并的故障不再有复盘：不清掉的话巡检会按旧的到期日照样提醒，而复盘接口对它已返回状态错误。
 		src.ReviewStatus, src.ReviewDue, src.ReviewRemind = ReviewNone, nil, 0
 		if err := uc.cancelPendingProposals(ctx, ms, "故障已合并到 "+dst.Number); err != nil {

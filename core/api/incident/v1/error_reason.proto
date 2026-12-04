@@ -19,7 +19,7 @@ enum ErrorReason {
   INCIDENT_TIME_RANGE_INVALID = 3 [(errors.code) = 400];
   // INCIDENT_SECRET_UNAVAILABLE 加密主密钥未配置，无法签发分享链接或保存 Webhook 密钥，映射 HTTP 503。
   INCIDENT_SECRET_UNAVAILABLE = 4 [(errors.code) = 503];
-  // INCIDENT_RATE_LIMITED 请求过于频繁（匿名访问 / 开放接口 / Agent 写入），映射 HTTP 429。
+  // INCIDENT_RATE_LIMITED 请求过于频繁（匿名访问 / 开放接口），映射 HTTP 429。
   INCIDENT_RATE_LIMITED = 5 [(errors.code) = 429];
 
   // INCIDENT_NOT_FOUND 故障不存在，映射 HTTP 404。
@@ -34,8 +34,6 @@ enum ErrorReason {
   INCIDENT_ALERT_NOT_FOUND = 14 [(errors.code) = 404];
   // INCIDENT_REVIEW_REQUIRED 复盘未完成，不能关闭，映射 HTTP 409。
   INCIDENT_REVIEW_REQUIRED = 15 [(errors.code) = 409];
-  // INCIDENT_AGENT_BUSY 该故障已有 Agent 任务在进行，映射 HTTP 409。
-  INCIDENT_AGENT_BUSY = 16 [(errors.code) = 409];
 
   // INCIDENT_BUSINESS_NOT_FOUND 业务不存在，映射 HTTP 404。
   INCIDENT_BUSINESS_NOT_FOUND = 20 [(errors.code) = 404];

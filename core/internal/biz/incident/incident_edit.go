@@ -130,12 +130,6 @@ func (uc *IncidentUsecase) ChangeSeverity(ctx context.Context, userID, id string
 		}
 		m.notify(n)
 		m.hook("severity", map[string]any{"from": from, "to": severity})
-		// 等级上调（数字变小）且触发规则开了 Agent：再入队一次诊断（Agent 域按故障唯一去重，只提优先级）。
-		if severity < from && inc.RuleID != "" && IsActive(inc.Status) && uc.d.Agent != nil {
-			if rule, err := uc.d.Rules.Get(ctx, inc.RuleID); err == nil && rule.Spec.Action.Agent {
-				m.agent("escalated")
-			}
-		}
 		return nil
 	})
 }
@@ -276,7 +270,6 @@ func (uc *IncidentUsecase) transition(ctx context.Context, m *mutation, a access
 		if err := uc.applyReview(ctx, inc, settings); err != nil {
 			return err
 		}
-		inc.AgentOwner, inc.AgentLeaseUntil = "", nil
 		if err := uc.cancelPendingProposals(ctx, m, "故障已恢复"); err != nil {
 			return err
 		}

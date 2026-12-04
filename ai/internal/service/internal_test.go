@@ -11,9 +11,8 @@ import (
 	"testing"
 	"time"
 
-	bizagent "github.com/lanyulei/reborn/backend/ai/internal/biz/agent"
 	bizassistant "github.com/lanyulei/reborn/backend/ai/internal/biz/assistant"
-	agentservice "github.com/lanyulei/reborn/backend/ai/internal/service/agent"
+	bizcomplete "github.com/lanyulei/reborn/backend/ai/internal/biz/complete"
 	assistantservice "github.com/lanyulei/reborn/backend/ai/internal/service/assistant"
 	"github.com/lanyulei/reborn/backend/ai/internal/service/identity"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
@@ -135,9 +134,9 @@ func TestInternal_EnvelopeLimits(t *testing.T) {
 
 // 编译期：真实的服务集合能完整登记（每个 proto 方法一个 handler）。
 func TestInternal_RegistersEveryOperation(t *testing.T) {
-	s := NewInternalService(testKey, assistantservice.NewAssistantService(nil), assistantservice.NewAssistantChatService(nil), agentservice.Services{Profile: agentservice.NewProfileService(nil, nil), Task: agentservice.NewTaskService(nil), Stats: agentservice.NewStatsService(nil)}, (*bizagent.CompleteUsecase)(nil), nil, slog.New(slog.DiscardHandler))
-	if n := len(s.Operations()); n != 21 {
-		t.Fatalf("registered %d operations, want 21: %v", n, s.Operations())
+	s := NewInternalService(testKey, assistantservice.NewAssistantService(nil), assistantservice.NewAssistantChatService(nil), (*bizcomplete.CompleteUsecase)(nil), nil, slog.New(slog.DiscardHandler))
+	if n := len(s.Operations()); n != 5 {
+		t.Fatalf("registered %d operations, want 5: %v", n, s.Operations())
 	}
 }
 

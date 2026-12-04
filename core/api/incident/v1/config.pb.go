@@ -409,9 +409,7 @@ type RuleAction struct {
 	// auto_resolve 关联告警全部恢复后：1=仅提示 2=自动缓解 3=自动恢复（S1/S2 恒为仅提示）。
 	AutoResolve int32 `protobuf:"varint,3,opt,name=auto_resolve,json=autoResolve,proto3" json:"auto_resolve,omitempty"`
 	// ai_summary 开启后自动生成 AI 摘要。
-	AiSummary bool `protobuf:"varint,4,opt,name=ai_summary,json=aiSummary,proto3" json:"ai_summary,omitempty"`
-	// agent 开启后故障开出与等级上调时入队一次运维 Agent 诊断任务。
-	Agent         bool `protobuf:"varint,5,opt,name=agent,proto3" json:"agent,omitempty"`
+	AiSummary     bool `protobuf:"varint,4,opt,name=ai_summary,json=aiSummary,proto3" json:"ai_summary,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -470,13 +468,6 @@ func (x *RuleAction) GetAutoResolve() int32 {
 func (x *RuleAction) GetAiSummary() bool {
 	if x != nil {
 		return x.AiSummary
-	}
-	return false
-}
-
-func (x *RuleAction) GetAgent() bool {
-	if x != nil {
-		return x.Agent
 	}
 	return false
 }
@@ -3365,7 +3356,7 @@ type WebhookSpec struct {
 	Url string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
 	// secret 签名密钥：创建必填；编辑时不传 = 保留，传新值 = 轮换。
 	Secret string `protobuf:"bytes,3,opt,name=secret,proto3" json:"secret,omitempty"`
-	// events 订阅的事件类型（opened / severity / status / alert / proposal / update / merged / finding…）；空 = 全部。
+	// events 订阅的事件类型（opened / severity / status / alert / proposal / update / merged / comment…）；空 = 全部。
 	Events []string `protobuf:"bytes,4,rep,name=events,proto3" json:"events,omitempty"`
 	// 是否启用。
 	Enabled       bool `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
@@ -3890,7 +3881,7 @@ const file_incident_v1_config_proto_rawDesc = "" +
 	"\x12responder_ci_owner\x18\x05 \x01(\bR\x10responderCiOwner\x12?\n" +
 	"\x12responder_user_ids\x18\x06 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x14\x18\x01\"\x05r\x03\xb0\x01\x01R\x10responderUserIds\x12A\n" +
 	"\x06groups\x18\a \x03(\tB)\xbaH&\x92\x01#\x10\n" +
-	"\x18\x01\"\x1dr\x1b2\x19^\\$[A-Za-z0-9:_.-]{1,63}$R\x06groups\"\xcd\x01\n" +
+	"\x18\x01\"\x1dr\x1b2\x19^\\$[A-Za-z0-9:_.-]{1,63}$R\x06groups\"\xb7\x01\n" +
 	"\n" +
 	"RuleAction\x12,\n" +
 	"\vplaybook_id\x18\x01 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\n" +
@@ -3898,8 +3889,7 @@ const file_incident_v1_config_proto_rawDesc = "" +
 	"\rplaybook_mode\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x03(\x00R\fplaybookMode\x12,\n" +
 	"\fauto_resolve\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x03(\x00R\vautoResolve\x12\x1d\n" +
 	"\n" +
-	"ai_summary\x18\x04 \x01(\bR\taiSummary\x12\x14\n" +
-	"\x05agent\x18\x05 \x01(\bR\x05agent\"\xa2\x03\n" +
+	"ai_summary\x18\x04 \x01(\bR\taiSummary\"\xa2\x03\n" +
 	"\bRuleSpec\x12\x1e\n" +
 	"\x04name\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x04name\x12*\n" +

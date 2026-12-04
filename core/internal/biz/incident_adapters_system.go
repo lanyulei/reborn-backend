@@ -55,21 +55,6 @@ func (a incidentAdmins) IsAdmin(ctx context.Context, userID string) (bool, error
 	return isAdmin, err
 }
 
-// incidentAccounts 把 system 域的账号类型判定适配为故障域的 Accounts（Agent 建议能否申请自动通过）。
-type incidentAccounts struct {
-	users *bizsystem.UserUsecase
-}
-
-// NewIncidentAccounts 构造账号类型判定适配器。
-func NewIncidentAccounts(users *bizsystem.UserUsecase) bizincident.Accounts {
-	return incidentAccounts{users: users}
-}
-
-// IsMachine implements bizincident.Accounts.
-func (a incidentAccounts) IsMachine(ctx context.Context, userID string) (bool, error) {
-	return a.users.IsMachine(ctx, userID)
-}
-
 type incidentPermissions struct {
 	authz *bizsystem.AuthzUsecase
 }

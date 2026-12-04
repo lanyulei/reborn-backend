@@ -17,9 +17,7 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
-const OperationIncidentServiceAcquireAgentLease = "/incident.v1.IncidentService/AcquireAgentLease"
 const OperationIncidentServiceAddComment = "/incident.v1.IncidentService/AddComment"
-const OperationIncidentServiceAddFinding = "/incident.v1.IncidentService/AddFinding"
 const OperationIncidentServiceAssignCommander = "/incident.v1.IncidentService/AssignCommander"
 const OperationIncidentServiceAttachAlerts = "/incident.v1.IncidentService/AttachAlerts"
 const OperationIncidentServiceChangeSeverity = "/incident.v1.IncidentService/ChangeSeverity"
@@ -42,19 +40,14 @@ const OperationIncidentServiceMergeIncident = "/incident.v1.IncidentService/Merg
 const OperationIncidentServicePinEvent = "/incident.v1.IncidentService/PinEvent"
 const OperationIncidentServicePromoteCandidate = "/incident.v1.IncidentService/PromoteCandidate"
 const OperationIncidentServiceRegenerateSummary = "/incident.v1.IncidentService/RegenerateSummary"
-const OperationIncidentServiceReleaseAgentLease = "/incident.v1.IncidentService/ReleaseAgentLease"
 const OperationIncidentServiceSearchIncidents = "/incident.v1.IncidentService/SearchIncidents"
 const OperationIncidentServiceTransitionIncident = "/incident.v1.IncidentService/TransitionIncident"
 const OperationIncidentServiceUpdateIncident = "/incident.v1.IncidentService/UpdateIncident"
 const OperationIncidentServiceUpdateMembers = "/incident.v1.IncidentService/UpdateMembers"
 
 type IncidentServiceHTTPServer interface {
-	// AcquireAgentLease AcquireAgentLease 取得故障的 Agent 租约（同一时刻至多一个 Agent 任务）；持有者的发现 / 建议标记为 Agent。
-	AcquireAgentLease(context.Context, *AgentLeaseRequest) (*IncidentResponse, error)
 	// AddComment AddComment 备注（可带附件）。
 	AddComment(context.Context, *AddCommentRequest) (*TimelineItemResponse, error)
-	// AddFinding AddFinding Agent 回写一条发现（须持有租约；只能追加）。
-	AddFinding(context.Context, *AddFindingRequest) (*TimelineItemResponse, error)
 	// AssignCommander AssignCommander 指派 / 转交指挥。
 	AssignCommander(context.Context, *AssignCommanderRequest) (*IncidentResponse, error)
 	// AttachAlerts AttachAlerts 关联告警（告警已属于别的活跃故障返回 409；可指定 move=true 迁移过来）。
@@ -74,7 +67,7 @@ type IncidentServiceHTTPServer interface {
 	// GetIncident GetIncident 故障详情（基本信息 + 角色 + 关联告警摘要 + 复盘状态）。
 	GetIncident(context.Context, *GetIncidentRequest) (*GetIncidentResponse, error)
 	// GetIncidentContext GetIncidentContext 一次返回故障的全部上下文（故障、告警、资源与影响面、变更、时间线、公告、推荐预案、相似故障）：
-	// 页面首屏、AI 摘要、页内助手与 Agent 共用；摘要级字段，下钻走各域接口。
+	// 页面首屏、AI 摘要、页内助手共用；摘要级字段，下钻走各域接口。
 	GetIncidentContext(context.Context, *GetIncidentContextRequest) (*GetIncidentContextResponse, error)
 	// ListCandidates ListCandidates 候选故障（触发规则命中但未达开启门槛）。
 	ListCandidates(context.Context, *ListCandidatesRequest) (*ListCandidatesResponse, error)
@@ -100,8 +93,6 @@ type IncidentServiceHTTPServer interface {
 	PromoteCandidate(context.Context, *PromoteCandidateRequest) (*IncidentResponse, error)
 	// RegenerateSummary RegenerateSummary 重新生成 AI 摘要（排队执行）。
 	RegenerateSummary(context.Context, *RegenerateSummaryRequest) (*IncidentResponse, error)
-	// ReleaseAgentLease ReleaseAgentLease 释放 Agent 租约（持有者自己释放，或指挥「停止 Agent」）。
-	ReleaseAgentLease(context.Context, *AgentLeaseRequest) (*IncidentResponse, error)
 	// SearchIncidents SearchIncidents 全文检索历史故障（相似故障推荐）。
 	SearchIncidents(context.Context, *SearchIncidentsRequest) (*SearchIncidentsResponse, error)
 	// TransitionIncident TransitionIncident 状态流转：respond（响应）/ mitigate（缓解）/ resolve（恢复）/ close（关闭）/ reopen（重开）。
@@ -140,9 +131,6 @@ func RegisterIncidentServiceHTTPServer(s *http.Server, srv IncidentServiceHTTPSe
 	r.Handle("GET", "/api/v1/incident-candidate", _IncidentService_ListCandidates0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/incident-candidate/{id}:promote", _IncidentService_PromoteCandidate0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/incident-candidate/{id}:dismiss", _IncidentService_DismissCandidate0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/v1/incident/{id}/agent:acquire", _IncidentService_AcquireAgentLease0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/v1/incident/{id}/agent:release", _IncidentService_ReleaseAgentLease0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/v1/incident/{id}/finding", _IncidentService_AddFinding0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/incident-option", _IncidentService_ListIncidentOptions0_HTTP_Handler(srv))
 }
 
@@ -706,72 +694,6 @@ func _IncidentService_DismissCandidate0_HTTP_Handler(srv IncidentServiceHTTPServ
 	}
 }
 
-func _IncidentService_AcquireAgentLease0_HTTP_Handler(srv IncidentServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in AgentLeaseRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationIncidentServiceAcquireAgentLease)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.AcquireAgentLease(ctx, req.(*AgentLeaseRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*IncidentResponse)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _IncidentService_ReleaseAgentLease0_HTTP_Handler(srv IncidentServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in AgentLeaseRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationIncidentServiceReleaseAgentLease)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.ReleaseAgentLease(ctx, req.(*AgentLeaseRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*IncidentResponse)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _IncidentService_AddFinding0_HTTP_Handler(srv IncidentServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in AddFindingRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationIncidentServiceAddFinding)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.AddFinding(ctx, req.(*AddFindingRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*TimelineItemResponse)
-		return ctx.Result(200, reply)
-	}
-}
-
 func _IncidentService_ListIncidentOptions0_HTTP_Handler(srv IncidentServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListIncidentOptionsRequest
@@ -792,12 +714,8 @@ func _IncidentService_ListIncidentOptions0_HTTP_Handler(srv IncidentServiceHTTPS
 }
 
 type IncidentServiceHTTPClient interface {
-	// AcquireAgentLease AcquireAgentLease 取得故障的 Agent 租约（同一时刻至多一个 Agent 任务）；持有者的发现 / 建议标记为 Agent。
-	AcquireAgentLease(ctx context.Context, req *AgentLeaseRequest, opts ...http.CallOption) (rsp *IncidentResponse, err error)
 	// AddComment AddComment 备注（可带附件）。
 	AddComment(ctx context.Context, req *AddCommentRequest, opts ...http.CallOption) (rsp *TimelineItemResponse, err error)
-	// AddFinding AddFinding Agent 回写一条发现（须持有租约；只能追加）。
-	AddFinding(ctx context.Context, req *AddFindingRequest, opts ...http.CallOption) (rsp *TimelineItemResponse, err error)
 	// AssignCommander AssignCommander 指派 / 转交指挥。
 	AssignCommander(ctx context.Context, req *AssignCommanderRequest, opts ...http.CallOption) (rsp *IncidentResponse, err error)
 	// AttachAlerts AttachAlerts 关联告警（告警已属于别的活跃故障返回 409；可指定 move=true 迁移过来）。
@@ -817,7 +735,7 @@ type IncidentServiceHTTPClient interface {
 	// GetIncident GetIncident 故障详情（基本信息 + 角色 + 关联告警摘要 + 复盘状态）。
 	GetIncident(ctx context.Context, req *GetIncidentRequest, opts ...http.CallOption) (rsp *GetIncidentResponse, err error)
 	// GetIncidentContext GetIncidentContext 一次返回故障的全部上下文（故障、告警、资源与影响面、变更、时间线、公告、推荐预案、相似故障）：
-	// 页面首屏、AI 摘要、页内助手与 Agent 共用；摘要级字段，下钻走各域接口。
+	// 页面首屏、AI 摘要、页内助手共用；摘要级字段，下钻走各域接口。
 	GetIncidentContext(ctx context.Context, req *GetIncidentContextRequest, opts ...http.CallOption) (rsp *GetIncidentContextResponse, err error)
 	// ListCandidates ListCandidates 候选故障（触发规则命中但未达开启门槛）。
 	ListCandidates(ctx context.Context, req *ListCandidatesRequest, opts ...http.CallOption) (rsp *ListCandidatesResponse, err error)
@@ -843,8 +761,6 @@ type IncidentServiceHTTPClient interface {
 	PromoteCandidate(ctx context.Context, req *PromoteCandidateRequest, opts ...http.CallOption) (rsp *IncidentResponse, err error)
 	// RegenerateSummary RegenerateSummary 重新生成 AI 摘要（排队执行）。
 	RegenerateSummary(ctx context.Context, req *RegenerateSummaryRequest, opts ...http.CallOption) (rsp *IncidentResponse, err error)
-	// ReleaseAgentLease ReleaseAgentLease 释放 Agent 租约（持有者自己释放，或指挥「停止 Agent」）。
-	ReleaseAgentLease(ctx context.Context, req *AgentLeaseRequest, opts ...http.CallOption) (rsp *IncidentResponse, err error)
 	// SearchIncidents SearchIncidents 全文检索历史故障（相似故障推荐）。
 	SearchIncidents(ctx context.Context, req *SearchIncidentsRequest, opts ...http.CallOption) (rsp *SearchIncidentsResponse, err error)
 	// TransitionIncident TransitionIncident 状态流转：respond（响应）/ mitigate（缓解）/ resolve（恢复）/ close（关闭）/ reopen（重开）。
@@ -863,24 +779,6 @@ func NewIncidentServiceHTTPClient(client *http.Client) IncidentServiceHTTPClient
 	return &IncidentServiceHTTPClientImpl{client}
 }
 
-// AcquireAgentLease AcquireAgentLease 取得故障的 Agent 租约（同一时刻至多一个 Agent 任务）；持有者的发现 / 建议标记为 Agent。
-func (c *IncidentServiceHTTPClientImpl) AcquireAgentLease(ctx context.Context, in *AgentLeaseRequest, opts ...http.CallOption) (*IncidentResponse, error) {
-	var out IncidentResponse
-	pattern := "/api/v1/incident/{id}/agent:acquire"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationIncidentServiceAcquireAgentLease),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // AddComment AddComment 备注（可带附件）。
 func (c *IncidentServiceHTTPClientImpl) AddComment(ctx context.Context, in *AddCommentRequest, opts ...http.CallOption) (*TimelineItemResponse, error) {
 	var out TimelineItemResponse
@@ -890,24 +788,6 @@ func (c *IncidentServiceHTTPClientImpl) AddComment(ctx context.Context, in *AddC
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationIncidentServiceAddComment),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AddFinding AddFinding Agent 回写一条发现（须持有租约；只能追加）。
-func (c *IncidentServiceHTTPClientImpl) AddFinding(ctx context.Context, in *AddFindingRequest, opts ...http.CallOption) (*TimelineItemResponse, error) {
-	var out TimelineItemResponse
-	pattern := "/api/v1/incident/{id}/finding"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationIncidentServiceAddFinding),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
@@ -1077,7 +957,7 @@ func (c *IncidentServiceHTTPClientImpl) GetIncident(ctx context.Context, in *Get
 }
 
 // GetIncidentContext GetIncidentContext 一次返回故障的全部上下文（故障、告警、资源与影响面、变更、时间线、公告、推荐预案、相似故障）：
-// 页面首屏、AI 摘要、页内助手与 Agent 共用；摘要级字段，下钻走各域接口。
+// 页面首屏、AI 摘要、页内助手共用；摘要级字段，下钻走各域接口。
 func (c *IncidentServiceHTTPClientImpl) GetIncidentContext(ctx context.Context, in *GetIncidentContextRequest, opts ...http.CallOption) (*GetIncidentContextResponse, error) {
 	var out GetIncidentContextResponse
 	pattern := "/api/v1/incident/{id}/context"
@@ -1294,24 +1174,6 @@ func (c *IncidentServiceHTTPClientImpl) RegenerateSummary(ctx context.Context, i
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationIncidentServiceRegenerateSummary),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReleaseAgentLease ReleaseAgentLease 释放 Agent 租约（持有者自己释放，或指挥「停止 Agent」）。
-func (c *IncidentServiceHTTPClientImpl) ReleaseAgentLease(ctx context.Context, in *AgentLeaseRequest, opts ...http.CallOption) (*IncidentResponse, error) {
-	var out IncidentResponse
-	pattern := "/api/v1/incident/{id}/agent:release"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationIncidentServiceReleaseAgentLease),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

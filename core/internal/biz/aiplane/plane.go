@@ -23,13 +23,11 @@ import (
 type PlaneUsecase struct {
 	d   *Deps
 	now func() time.Time
-	// tokens 机器令牌签发的频率与重放控制（internal.go）。
-	tokens *tokenGuard
 }
 
 // NewPlaneUsecase new a PlaneUsecase.
 func NewPlaneUsecase(d *Deps) *PlaneUsecase {
-	return &PlaneUsecase{d: d, now: time.Now, tokens: newTokenGuard()}
+	return &PlaneUsecase{d: d, now: time.Now}
 }
 
 // Catalog 工具目录。

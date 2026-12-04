@@ -41,7 +41,7 @@ func (uc *InspectorUsecase) Run(ctx context.Context) (int, error) {
 	total := 0
 	for name, step := range map[string]func(context.Context, *Settings) (int, error){
 		"escalate": uc.escalate, "stale": uc.stale, "expire-proposals": uc.expireProposals, "review-due": uc.reviewDue,
-		"auto-close": uc.autoClose, "expire-candidates": uc.expireCandidates, "sync-items": uc.syncItems, "release-leases": uc.releaseLeases,
+		"auto-close": uc.autoClose, "expire-candidates": uc.expireCandidates, "sync-items": uc.syncItems,
 	} {
 		n, err := step(ctx, settings)
 		if err != nil {
@@ -267,29 +267,4 @@ func (uc *InspectorUsecase) expireCandidates(ctx context.Context, settings *Sett
 // syncItems 改进项工单状态同步。
 func (uc *InspectorUsecase) syncItems(ctx context.Context, _ *Settings) (int, error) {
 	return uc.postmortems.syncItemTickets(ctx)
-}
-
-// releaseLeases 过期的 Agent 租约。
-func (uc *InspectorUsecase) releaseLeases(ctx context.Context, _ *Settings) (int, error) {
-	now := uc.now()
-	items, err := uc.d.Incidents.Inspect(ctx, InspectQuery{Statuses: []int32{StatusOpen, StatusResponding, StatusMitigated}, AgentLeaseBefore: &now}, inspectBatch)
-	if err != nil {
-		return 0, err
-	}
-	done := 0
-	for _, it := range items {
-		_, err := uc.inc.mutate(ctx, it.ID, ActorSystem, "", func(m *mutation) error {
-			if m.inc.AgentOwner == "" || m.inc.AgentLeaseUntil == nil || m.inc.AgentLeaseUntil.After(m.now) {
-				return errNoOp
-			}
-			m.event(EventAgentLease, EventDetail{UserID: m.inc.AgentOwner, Text: "Agent 租约到期"})
-			m.inc.AgentOwner, m.inc.AgentLeaseUntil = "", nil
-			return nil
-		})
-		if err != nil && !errors.Is(err, errNoOp) {
-			continue
-		}
-		done++
-	}
-	return done, nil
 }

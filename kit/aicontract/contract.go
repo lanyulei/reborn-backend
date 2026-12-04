@@ -1,9 +1,9 @@
 // Package aicontract 是 core 与 AI 数据面服务（backend/ai）之间的内部协议：路由、信封、错误与工具目录。
-// 两端都只引用本包；助手 / 智能体接口的请求与响应消息仍是 core 的 api/assistant/v1、api/agent/v1 生成类型
+// 两端都只引用本包；助手接口的请求与响应消息仍是 core 的 api/assistant/v1 生成类型
 // （ai 服务是这些接口的实现方，与它们同生命周期），在信封里以 protojson 原样携带，不另造一套结构。
 //
 // 方向与铁律：浏览器只与 core 通信；core → ai 的每个请求都带 kit/planeid 身份头；ai → core 只有两类：
-// 以委托令牌 / 机器令牌回环调 core 的公开接口，以及带身份头调 core 的 /internal/v1/plane/* 内部接口。
+// 以委托令牌回环调 core 的公开接口，以及带身份头调 core 的 /internal/v1/plane/* 内部接口。
 package aicontract
 
 import (
@@ -27,7 +27,7 @@ const (
 	InternalStreamPath = "/internal/v1/ai/stream/"
 	// InternalCompletePath 一次性补全（监控 / 故障 AI 摘要用）：CompleteRequest → CompleteResponse。
 	InternalCompletePath = "/internal/v1/ai/complete"
-	// InternalStatusPath 能力状态（GET，带身份头）：模型是否已配置、智能体是否启用、工具目录版本。core 据此决定
+	// InternalStatusPath 能力状态（GET，带身份头）：模型是否已配置、工具目录版本。core 据此决定
 	// 要不要发起 AI 摘要——数据面部署了但没配模型密钥时，摘要动作不该一次次发起再一次次失败。
 	InternalStatusPath = "/internal/v1/ai/status"
 	// InternalHealthzPath / InternalMetricsPath 探活与指标。
@@ -37,14 +37,10 @@ const (
 
 // PlaneStatus 数据面的能力状态。
 type PlaneStatus struct {
-	// ModelEnabled 对话模型已配置（助手、智能体与一次性补全可用）。
+	// ModelEnabled 对话模型已配置（助手与一次性补全可用）。
 	ModelEnabled bool `json:"modelEnabled"`
-	// AgentEnabled 运维 Agent 已启用（任务会被领取执行）。
-	AgentEnabled bool `json:"agentEnabled"`
 	// CatalogVersion 数据面缓存的工具目录版本（空 = 还没拉到）。
 	CatalogVersion string `json:"catalogVersion,omitempty"`
-	// BusConnected 数据面已接入事件总线（故障事件会被消费）。
-	BusConnected bool `json:"busConnected"`
 }
 
 // core 对数据面开放的内部路由（校验数据面身份头，Service 须为 ai）。
@@ -52,14 +48,8 @@ const (
 	PlanePrefix = "/internal/v1/plane/"
 	// PlaneToolCatalogPath GET：工具目录（ToolCatalog），响应头 ETag = 版本；请求头 If-None-Match 命中返回 304。
 	PlaneToolCatalogPath = PlanePrefix + "tool-catalog"
-	// PlaneMachineTokenPath POST：为智能体的代理机器账号签发短期访问令牌（MachineTokenRequest → MachineTokenResponse）。
-	PlaneMachineTokenPath = PlanePrefix + "machine-token"
 	// PlaneActorPath POST：一个账号的身份描述与可用工具（ActorRequest → ActorResponse）。
 	PlaneActorPath = PlanePrefix + "actor"
-	// PlaneNamesPath POST：批量取显示名（NamesRequest → NamesResponse）。
-	PlaneNamesPath = PlanePrefix + "names"
-	// PlaneIncidentPath POST：故障快照与某账号在该故障里的身份（IncidentRequest → IncidentResponse）。
-	PlaneIncidentPath = PlanePrefix + "incident"
 )
 
 // 委托令牌：core 为需要回环的转发请求签发，aud 固定，cid / tid 二选一。
@@ -162,21 +152,6 @@ type ToolCatalog struct {
 	Tools   []ToolSpec `json:"tools"`
 }
 
-// MachineTokenRequest 机器令牌签发请求：UserID 代理机器账号；TTLSeconds 期望有效期（core 另有上限）；
-// ProfileID 发起任务的 Profile（审计用）。
-type MachineTokenRequest struct {
-	UserID     string `json:"userId"`
-	TTLSeconds int64  `json:"ttlSeconds"`
-	ProfileID  string `json:"profileId,omitempty"`
-	TaskID     string `json:"taskId,omitempty"`
-}
-
-// MachineTokenResponse 签发结果。
-type MachineTokenResponse struct {
-	Token   string    `json:"token"`
-	Expires time.Time `json:"expires"`
-}
-
 // ActorRequest 账号描述请求：Menu 非空时一并判定是否持有该菜单权限。
 type ActorRequest struct {
 	UserID string `json:"userId"`
@@ -189,57 +164,12 @@ type ActorResponse struct {
 	Username string `json:"username,omitempty"`
 	Nickname string `json:"nickname,omitempty"`
 	IsAdmin  bool   `json:"isAdmin,omitempty"`
-	// Machine 是否机器账号；Enabled 是否可用。
-	Machine bool `json:"machine,omitempty"`
+	// Enabled 是否可用。
 	Enabled bool `json:"enabled,omitempty"`
 	// AllowedTools 有效授权 ∩ 工具目录的工具名（超管为 nil，以 IsAdmin 直通）。
 	AllowedTools []string `json:"allowedTools,omitempty"`
 	// HasMenu 请求带 Menu 时：是否持有（超管恒 true）。
 	HasMenu bool `json:"hasMenu,omitempty"`
-}
-
-// NamesRequest / NamesResponse 批量显示名（不存在的不在结果中）。
-type NamesRequest struct {
-	IDs []string `json:"ids"`
-}
-
-type NamesResponse struct {
-	Names map[string]string `json:"names"`
-}
-
-// IncidentRequest 故障快照请求：UserID 非空时一并返回该账号在故障里的身份与读权限。
-type IncidentRequest struct {
-	ID     string `json:"id"`
-	UserID string `json:"userId,omitempty"`
-}
-
-// IncidentSnapshot 故障快照（领取前的状态检查与提示词用）。
-type IncidentSnapshot struct {
-	ID          string     `json:"id"`
-	Number      string     `json:"number"`
-	Title       string     `json:"title"`
-	Severity    int32      `json:"severity"`
-	Status      int32      `json:"status"`
-	Active      bool       `json:"active"`
-	BusinessID  string     `json:"businessId,omitempty"`
-	CommanderID string     `json:"commanderId,omitempty"`
-	RespondTime *time.Time `json:"respondTime,omitempty"`
-	OccurTime   time.Time  `json:"occurTime"`
-	ResolveTime *time.Time `json:"resolveTime,omitempty"`
-	AgentOwner  string     `json:"agentOwner,omitempty"`
-	LeaseValid  bool       `json:"leaseValid,omitempty"`
-	IsDrill     bool       `json:"isDrill,omitempty"`
-}
-
-// IncidentResponse 故障快照与身份：Found=false 表示故障不存在。
-type IncidentResponse struct {
-	Found    bool              `json:"found"`
-	Snapshot *IncidentSnapshot `json:"snapshot,omitempty"`
-	// Admin / Commander / Responder 该账号在故障里的身份；CanRead 是否持有「查询故障详情」接口权限。
-	Admin     bool `json:"admin,omitempty"`
-	Commander bool `json:"commander,omitempty"`
-	Responder bool `json:"responder,omitempty"`
-	CanRead   bool `json:"canRead,omitempty"`
 }
 
 // CompleteRequest 一次性补全：不带工具、不落会话；调用方按身份头 Service 计预算。

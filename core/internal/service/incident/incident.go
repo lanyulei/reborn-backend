@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
@@ -429,46 +428,6 @@ func (s *IncidentService) DismissCandidate(ctx context.Context, req *v1.DismissC
 		return nil, err
 	}
 	return &v1.DismissCandidateResponse{}, nil
-}
-
-// AcquireAgentLease implements proto IncidentService/AcquireAgentLease.
-func (s *IncidentService) AcquireAgentLease(ctx context.Context, req *v1.AgentLeaseRequest) (*v1.IncidentResponse, error) {
-	uid, err := userID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	v, err := s.uc.AcquireAgentLease(ctx, uid, req.GetId(), time.Duration(req.GetTtlS())*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	return s.resp(v), nil
-}
-
-// ReleaseAgentLease implements proto IncidentService/ReleaseAgentLease.
-func (s *IncidentService) ReleaseAgentLease(ctx context.Context, req *v1.AgentLeaseRequest) (*v1.IncidentResponse, error) {
-	uid, err := userID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	v, err := s.uc.ReleaseAgentLease(ctx, uid, req.GetId())
-	if err != nil {
-		return nil, err
-	}
-	return s.resp(v), nil
-}
-
-// AddFinding implements proto IncidentService/AddFinding.
-func (s *IncidentService) AddFinding(ctx context.Context, req *v1.AddFindingRequest) (*v1.TimelineItemResponse, error) {
-	uid, err := userID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	f := req.GetFinding()
-	ev, err := s.uc.AddFinding(ctx, uid, req.GetId(), biz.Finding{Title: f.GetTitle(), Conclusion: f.GetConclusion(), Confidence: f.GetConfidence(), Evidence: f.GetEvidence(), NextStep: f.GetNextStep(), RunID: f.GetRunId()})
-	if err != nil {
-		return nil, err
-	}
-	return &v1.TimelineItemResponse{Item: toProtoEvent(&biz.TimelineItem{Event: ev})}, nil
 }
 
 // ListIncidentOptions implements proto IncidentService/ListIncidentOptions.

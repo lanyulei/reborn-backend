@@ -1,7 +1,6 @@
 // Package core 是 AI 数据面访问 core 内部接口（/internal/v1/plane/*，协议见 kit/aicontract）的客户端：工具目录
-// （带版本缓存）、机器令牌、账号描述与可用工具、显示名、故障快照与成员身份。它实现 assistant 域的
-// PermissionSource / ActorDescriber / ContextProvider / CatalogSource 与 agent 域的 Accounts / Incidents：
-// 用户请求带来的信息（信封里的可用工具、操作者、页内上下文）优先从 ctx 取，没有（无人值守的运行器）再问 core。
+// （带版本缓存）、账号描述与可用工具。它实现 assistant 域的 PermissionSource / ActorDescriber / ContextProvider /
+// CatalogSource：用户请求带来的信息（信封里的可用工具、操作者、页内上下文）优先从 ctx 取，没有再问 core。
 //
 // 安全：目标地址只来自配置 plane.core_addr；每个请求现签服务身份头（Service=ai）；不跟随重定向；响应体有上限。
 package core
@@ -17,17 +16,14 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	bizagent "github.com/lanyulei/reborn/backend/ai/internal/biz/agent"
 	bizassistant "github.com/lanyulei/reborn/backend/ai/internal/biz/assistant"
 	"github.com/lanyulei/reborn/backend/ai/internal/conf"
 	"github.com/lanyulei/reborn/backend/ai/internal/service/identity"
-	incidentv1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
 	systemv1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -37,15 +33,13 @@ import (
 	"github.com/google/wire"
 )
 
-// ProviderSet is core-client providers：一个客户端实现两域的全部跨服务窄接口。
+// ProviderSet is core-client providers：一个客户端实现 assistant 域的全部跨服务窄接口。
 var ProviderSet = wire.NewSet(
 	NewClient,
 	wire.Bind(new(bizassistant.PermissionSource), new(*Client)),
 	wire.Bind(new(bizassistant.ActorDescriber), new(*Client)),
 	wire.Bind(new(bizassistant.ContextProvider), new(*Client)),
 	wire.Bind(new(bizassistant.CatalogSource), new(*Client)),
-	wire.Bind(new(bizagent.Accounts), new(*Client)),
-	wire.Bind(new(bizagent.Incidents), new(*Client)),
 )
 
 const (
@@ -53,10 +47,9 @@ const (
 	dialTimeout     = 3 * time.Second
 	maxBodyBytes    = 16 << 20
 	maxErrorBytes   = 64 << 10
-	namesChunk      = 500
 	versionSyncWait = 3 * time.Second
 	defaultRefresh  = time.Minute
-	// lookupTTL 账号 / 故障查询的缓存时长；lookupCacheMax 条目上限。
+	// lookupTTL 账号查询的缓存时长；lookupCacheMax 条目上限。
 	lookupTTL      = 15 * time.Second
 	lookupCacheMax = 4096
 )
@@ -75,9 +68,8 @@ type Client struct {
 
 	catalog   atomic.Pointer[catalogSnapshot]
 	refreshMu sync.Mutex
-	// actors / incidents 只读查询的短时缓存（键：userID|menu、incidentID|userID）。
-	actors    *ttlCache[*aicontract.ActorResponse]
-	incidents *ttlCache[*aicontract.IncidentResponse]
+	// actors 账号描述的短时缓存（键：userID|menu）。
+	actors *ttlCache[*aicontract.ActorResponse]
 }
 
 type catalogSnapshot struct {
@@ -93,8 +85,6 @@ var (
 	_ bizassistant.ActorDescriber   = (*Client)(nil)
 	_ bizassistant.ContextProvider  = (*Client)(nil)
 	_ bizassistant.CatalogSource    = (*Client)(nil)
-	_ bizagent.Accounts             = (*Client)(nil)
-	_ bizagent.Incidents            = (*Client)(nil)
 )
 
 // NewClient 构造客户端。core_addr 形态不合法即装配失败；密钥不足 32 字节时可启动，但每次调用都返回 ErrUnavailable
@@ -121,8 +111,7 @@ func NewClient(p *conf.Plane, logger *slog.Logger) (*Client, error) {
 	}
 	return &Client{
 		base: &url.URL{Scheme: u.Scheme, Host: u.Host}, key: key, log: logger, now: time.Now, refresh: refresh,
-		actors:    newTTLCache[*aicontract.ActorResponse](lookupTTL, lookupCacheMax, time.Now),
-		incidents: newTTLCache[*aicontract.IncidentResponse](lookupTTL, lookupCacheMax, time.Now),
+		actors: newTTLCache[*aicontract.ActorResponse](lookupTTL, lookupCacheMax, time.Now),
 		http: &http.Client{
 			Timeout: callTimeout,
 			Transport: &http.Transport{
@@ -163,7 +152,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any, heade
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	// RequestID 每次请求唯一：core 的机器令牌接口据此防重放，日志据此关联。
+	// RequestID 每次请求唯一：日志据此关联。
 	rid, err := idgen.NewID()
 	if err != nil {
 		return nil, 0, err
@@ -284,7 +273,7 @@ func (c *Client) codesOf(names []string) []string {
 // assistant：PermissionSource / ActorDescriber / ContextProvider
 // ---------------------------------------------------------------------------
 
-// EffectiveOperations implements bizassistant.PermissionSource：请求信封里的可用工具优先；无人值守时问 core。
+// EffectiveOperations implements bizassistant.PermissionSource：请求信封里的可用工具优先；信封里没有时问 core。
 func (c *Client) EffectiveOperations(ctx context.Context, userID string) ([]string, error) {
 	if r := identity.FromContext(ctx); r != nil && r.Identity.UserID == userID && r.HasAllowed {
 		c.ensureVersion(ctx, r.CatalogVersion)
@@ -316,7 +305,7 @@ func (c *Client) DescribeActor(ctx context.Context, userID string) (username, ni
 }
 
 // DescribeContext implements bizassistant.ContextProvider：页内上下文的描述文本由 core 在转发前生成、随信封带来；
-// 信封里没有（core 没生成或无人值守）即不支持。
+// 信封里没有（core 没生成）即不支持。
 func (c *Client) DescribeContext(ctx context.Context, userID, _, _ string) (module, text string, err error) {
 	if r := identity.FromContext(ctx); r != nil && r.Identity.UserID == userID && r.Context != nil {
 		return r.Context.Module, r.Context.Text, nil
@@ -337,123 +326,6 @@ func (c *Client) actor(ctx context.Context, userID, menu string) (*aicontract.Ac
 	}
 	c.actors.put(key, &out)
 	return &out, nil
-}
-
-// ---------------------------------------------------------------------------
-// agent：Accounts
-// ---------------------------------------------------------------------------
-
-// IssueToken implements bizagent.Accounts：经 core 的 machine-token 内部接口签发（签发条件由 core 判定）。
-func (c *Client) IssueToken(ctx context.Context, userID string, ttl time.Duration) (string, time.Time, error) {
-	var out aicontract.MachineTokenResponse
-	if _, _, err := c.do(ctx, http.MethodPost, aicontract.PlaneMachineTokenPath, aicontract.MachineTokenRequest{UserID: userID, TTLSeconds: int64(ttl / time.Second)}, &out, nil); err != nil {
-		c.actors.invalidate(userID + "|")
-		return "", time.Time{}, err
-	}
-	if out.Token == "" {
-		return "", time.Time{}, kerrors.New(502, aicontract.ReasonUpstream, "core returned an empty machine token")
-	}
-	return out.Token, out.Expires, nil
-}
-
-// IsMachine implements bizagent.Accounts：不存在 / 不是机器 / 已停用 → false。
-func (c *Client) IsMachine(ctx context.Context, userID string) (bool, error) {
-	a, err := c.actor(ctx, userID, "")
-	if err != nil {
-		return false, err
-	}
-	return a.Exists && a.Machine && a.Enabled, nil
-}
-
-// Names implements bizagent.Accounts。
-func (c *Client) Names(ctx context.Context, ids []string) (map[string]string, error) {
-	out := make(map[string]string, len(ids))
-	for chunk := range slices.Chunk(ids, namesChunk) {
-		var resp aicontract.NamesResponse
-		if _, _, err := c.do(ctx, http.MethodPost, aicontract.PlaneNamesPath, aicontract.NamesRequest{IDs: chunk}, &resp, nil); err != nil {
-			return nil, err
-		}
-		for k, v := range resp.Names {
-			out[k] = v
-		}
-	}
-	return out, nil
-}
-
-// HasMenu implements bizagent.Accounts（超管恒 true，由 core 判定）。
-func (c *Client) HasMenu(ctx context.Context, userID, menu string) (bool, error) {
-	a, err := c.actor(ctx, userID, menu)
-	if err != nil {
-		return false, err
-	}
-	return a.Exists && a.HasMenu, nil
-}
-
-// IsAdmin implements bizagent.Accounts。
-func (c *Client) IsAdmin(ctx context.Context, userID string) (bool, error) {
-	if r := identity.FromContext(ctx); r != nil && r.Identity.UserID == userID && r.Actor != nil {
-		return r.Actor.IsAdmin, nil
-	}
-	a, err := c.actor(ctx, userID, "")
-	if err != nil {
-		return false, err
-	}
-	return a.Exists && a.IsAdmin, nil
-}
-
-// ---------------------------------------------------------------------------
-// agent：Incidents
-// ---------------------------------------------------------------------------
-
-var errIncidentNotFound = kerrors.NotFound(incidentv1.ErrorReason_INCIDENT_NOT_FOUND.String(), "incident not found")
-
-func (c *Client) incident(ctx context.Context, id, userID string) (*aicontract.IncidentResponse, error) {
-	key := id + "|" + userID
-	out, ok := c.incidents.get(key)
-	if !ok {
-		var resp aicontract.IncidentResponse
-		if _, _, err := c.do(ctx, http.MethodPost, aicontract.PlaneIncidentPath, aicontract.IncidentRequest{ID: id, UserID: userID}, &resp, nil); err != nil {
-			return nil, err
-		}
-		out = &resp
-		c.incidents.put(key, out)
-	}
-	if id != "" && (!out.Found || out.Snapshot == nil) {
-		return nil, errIncidentNotFound
-	}
-	return out, nil
-}
-
-// Snapshot implements bizagent.Incidents。
-func (c *Client) Snapshot(ctx context.Context, id string) (*bizagent.IncidentSnapshot, error) {
-	r, err := c.incident(ctx, id, "")
-	if err != nil {
-		return nil, err
-	}
-	s := r.Snapshot
-	return &bizagent.IncidentSnapshot{
-		ID: s.ID, Number: s.Number, Title: s.Title, Severity: s.Severity, Status: s.Status, Active: s.Active,
-		BusinessID: s.BusinessID, CommanderID: s.CommanderID, RespondTime: s.RespondTime, OccurTime: s.OccurTime, ResolveTime: s.ResolveTime,
-		AgentOwner: s.AgentOwner, LeaseValid: s.LeaseValid, IsDrill: s.IsDrill,
-	}, nil
-}
-
-// MemberAccess implements bizagent.Incidents。
-func (c *Client) MemberAccess(ctx context.Context, userID, incidentID string) (admin, commander, responder bool, err error) {
-	r, err := c.incident(ctx, incidentID, userID)
-	if err != nil {
-		return false, false, false, err
-	}
-	return r.Admin, r.Commander, r.Responder, nil
-}
-
-// CanRead implements bizagent.Incidents：是否持有「查询故障详情」接口权限（不指定故障）。
-func (c *Client) CanRead(ctx context.Context, userID string) (bool, error) {
-	r, err := c.incident(ctx, "", userID)
-	if err != nil {
-		return false, err
-	}
-	return r.CanRead, nil
 }
 
 // IsUnavailable 报告错误是否「core 不可达」（运行器据此按暂时性失败重试）。

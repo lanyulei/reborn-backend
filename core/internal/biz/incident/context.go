@@ -548,3 +548,16 @@ func (uc *IncidentUsecase) ChangeNames(ctx context.Context, items []*ChangeRef) 
 	}
 	return ns.names, nil
 }
+
+// relationText 变更关系的文字（给模型看的更新说明）。
+func relationText(relation int32) string {
+	switch relation {
+	case RelationSuspected:
+		return "疑似相关"
+	case RelationConfirmed:
+		return "已确认相关"
+	case RelationUnrelated:
+		return "无关"
+	}
+	return "待判断"
+}

@@ -36,8 +36,6 @@ const (
 	NotifyMerged          = "merged"
 	NotifyStorm           = "storm"
 	NotifyEngine          = "engine"
-	// NotifyAgent 运维 Agent 写入了发现（每次运行合并为一条）。
-	NotifyAgent = "agent"
 )
 
 // EventType 通知事件类型。

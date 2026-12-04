@@ -34,7 +34,7 @@ type Bootstrap struct {
 	Security *Security `protobuf:"bytes,3,opt,name=security,proto3" json:"security,omitempty"`
 	// notify 通知域配置（渠道凭据加密等）。
 	Notify *Notify `protobuf:"bytes,4,opt,name=notify,proto3" json:"notify,omitempty"`
-	// ai AI 数据面（backend/ai）的接入：地址与内部密钥；addr 为空 = 未部署（助手 / 智能体接口返回 503）。
+	// ai AI 数据面（backend/ai）的接入：地址与内部密钥；addr 为空 = 未部署（助手接口返回 503）。
 	Ai *AI `protobuf:"bytes,5,opt,name=ai,proto3" json:"ai,omitempty"`
 	// monitor 监控告警域配置（通知链接的站点地址、出站地址限制）。
 	Monitor *Monitor `protobuf:"bytes,6,opt,name=monitor,proto3" json:"monitor,omitempty"`
@@ -160,7 +160,7 @@ type Server struct {
 	//（单进程部署）。分开部署时须保证至少有一个进程承担 worker 角色。
 	Roles []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
 	// loops worker 角色要跑的后台循环分组（oncall / file / workflow / ticket / monitor / k8s / job / knowledge /
-	// incident / agent）。环境变量 SERVER_LOOPS（逗号分隔）优先；两者皆空 = 全部分组。把 AI Agent、知识库
+	// incident）。环境变量 SERVER_LOOPS（逗号分隔）优先；两者皆空 = 全部分组。把知识库
 	// 入库这类重活放到单独的 worker 进程时用；分开部署时须保证每个分组都有进程在跑。
 	Loops         []string `protobuf:"bytes,3,rep,name=loops,proto3" json:"loops,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -393,12 +393,12 @@ func (x *Notify) GetDedupTtl() *durationpb.Duration {
 	return nil
 }
 
-// AI 是 AI 数据面（backend/ai）的接入参数。助手对话、智能体与一次性补全（监控 / 故障 AI 摘要）都由数据面执行，
+// AI 是 AI 数据面（backend/ai）的接入参数。助手对话与一次性补全（监控 / 故障 AI 摘要）都由数据面执行，
 // core 只做鉴权、授权、转发与 SSE 中继；模型密钥不再出现在 core 的配置里。
 type AI struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// addr 数据面的地址（Kubernetes 里是 Service 名，裸机是负载均衡地址），如 http://127.0.0.1:8070；
-	// 为空 = 未部署：助手 / 智能体接口返回 503 AI_PLANE_UNAVAILABLE，监控 / 故障 AI 摘要退避，其余功能不受影响。
+	// 为空 = 未部署：助手接口返回 503 AI_PLANE_UNAVAILABLE，监控 / 故障 AI 摘要退避，其余功能不受影响。
 	Addr string `protobuf:"bytes,1,opt,name=addr,proto3" json:"addr,omitempty"`
 	// internal_key core 与数据面之间的身份头签名密钥，至少 32 字节；两边必须一致（REBORN_AI_INTERNAL_KEY）。
 	InternalKey string `protobuf:"bytes,2,opt,name=internal_key,json=internalKey,proto3" json:"internal_key,omitempty"`

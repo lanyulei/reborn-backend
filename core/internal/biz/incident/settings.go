@@ -27,7 +27,7 @@ var defaultRootCauses = []RootCause{
 var defaultPersonalEvents = []string{"opened", "assigned", "escalated", "stale", "proposal", "review_due"}
 
 // knownPersonalEvents 允许配置为个人通知的动作段。
-var knownPersonalEvents = []string{"opened", "assigned", "escalated", "stale", "proposal", "review_due", "status_changed", "severity_changed", "update", "merged", "agent"}
+var knownPersonalEvents = []string{"opened", "assigned", "escalated", "stale", "proposal", "review_due", "status_changed", "severity_changed", "update", "merged"}
 
 // DefaultSettings 内置缺省设置（功能设计 §2.2 / §2.5）。
 func DefaultSettings() *Settings {
@@ -47,11 +47,6 @@ func DefaultSettings() *Settings {
 		ProposalTTLMinutes:  30,
 		VerifyWindowMinutes: 10,
 		ChangeLookbackHours: 24,
-		AgentMaxFindings:    200,
-
-		AgentAutoCooldownMinutes:       30,
-		AgentAutoMaxRunning:            5,
-		AgentAutoMaxRunningPerBusiness: 2,
 	}
 }
 
@@ -72,9 +67,7 @@ func (s *Settings) merge(saved *Settings) {
 	for dst, src := range map[*int32]int32{
 		&s.StormThreshold: saved.StormThreshold, &s.CandidateTTLMinutes: saved.CandidateTTLMinutes, &s.ReopenWindowHours: saved.ReopenWindowHours,
 		&s.AutoCloseDays: saved.AutoCloseDays, &s.ProposalTTLMinutes: saved.ProposalTTLMinutes, &s.VerifyWindowMinutes: saved.VerifyWindowMinutes,
-		&s.ChangeLookbackHours: saved.ChangeLookbackHours, &s.AgentMaxFindings: saved.AgentMaxFindings,
-		&s.AgentAutoCooldownMinutes: saved.AgentAutoCooldownMinutes, &s.AgentAutoMaxRunning: saved.AgentAutoMaxRunning,
-		&s.AgentAutoMaxRunningPerBusiness: saved.AgentAutoMaxRunningPerBusiness,
+		&s.ChangeLookbackHours: saved.ChangeLookbackHours,
 	} {
 		if src > 0 {
 			*dst = src
@@ -161,10 +154,6 @@ func validateSettings(s *Settings) error {
 		{"proposal_ttl_m", s.ProposalTTLMinutes, 5, 1440},
 		{"verify_window_m", s.VerifyWindowMinutes, 1, 120},
 		{"change_lookback_h", s.ChangeLookbackHours, 1, 168},
-		{"agent_max_findings", s.AgentMaxFindings, 10, 1000},
-		{"agent_auto_cooldown_m", s.AgentAutoCooldownMinutes, 1, 1440},
-		{"agent_auto_max_running", s.AgentAutoMaxRunning, 1, 100},
-		{"agent_auto_max_running_per_business", s.AgentAutoMaxRunningPerBusiness, 1, 100},
 	}
 	for _, b := range bounds {
 		if b.v < b.lo || b.v > b.hi {

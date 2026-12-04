@@ -64,19 +64,6 @@ func (s *UserService) CreateUser(ctx context.Context, req *v1.CreateUserRequest)
 	return resp, nil
 }
 
-// CreateMachineUser implements proto UserService/CreateMachineUser：机器账号没有口令、不绑内置角色，
-// 只绑指定角色；绑定角色走与 BindUserRoles 相同的守卫（非超管不能授予含超管语义的角色）。
-func (s *UserService) CreateMachineUser(ctx context.Context, req *v1.CreateMachineUserRequest) (*v1.CreateMachineUserResponse, error) {
-	if err := s.guardRoleBinding(ctx, "", req.GetRoleIds()); err != nil {
-		return nil, err
-	}
-	user, err := s.uc.CreateMachine(ctx, req.GetUsername(), req.GetNickname(), req.GetRoleIds())
-	if err != nil {
-		return nil, err
-	}
-	return &v1.CreateMachineUserResponse{User: toProtoUser(user)}, nil
-}
-
 // UpdateUser implements proto UserService/UpdateUser：携带 is_admin 时走
 // 超管标记变更守卫（仅超管可授予/撤销，且不能改自己的）；修改超管账号的
 // 资料须由超管操作（否则持「编辑用户」权限者可改超管邮箱/手机号）；其余
@@ -200,7 +187,6 @@ func (s *UserService) ListUsers(ctx context.Context, req *v1.ListUsersRequest) (
 		Status:          req.Status,
 		DeptID:          req.GetDeptId(),
 		IncludeSubDepts: req.GetIncludeSubDepts(),
-		Kind:            req.Kind,
 	}
 	users, total, err := s.uc.List(ctx, filter, req.GetPage(), int64(req.GetPageSize()))
 	if err != nil {
@@ -306,7 +292,7 @@ func (s *UserService) guardRoleBinding(ctx context.Context, targetID string, rol
 	if err != nil {
 		return err
 	}
-	// 新建（机器账号）时没有目标用户：只允许授予操作者自己持有的角色。
+	// 没有目标用户时只允许授予操作者自己持有的角色。
 	var current []*biz.Role
 	if targetID != "" {
 		current, err = s.uc.ListRoles(ctx, targetID)
@@ -377,7 +363,6 @@ func toProtoUser(u *biz.User) *v1.User {
 		Gender:     u.Gender,
 		IsAdmin:    u.IsAdmin,
 		Status:     u.Status,
-		Kind:       u.Kind,
 		Avatar:     u.Avatar,
 		CreateTime: timestamppb.New(u.CreateTime),
 		UpdateTime: timestamppb.New(u.UpdateTime),

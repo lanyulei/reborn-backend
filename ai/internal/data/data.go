@@ -1,8 +1,8 @@
 // Package data 实现 biz 定义的仓储接口，是唯一允许 import 数据库驱动与 HTTP 客户端的层。与 core 同库：
-// 只读写 8 张 AI 表（assistant_* / agent_*）与自己的发件箱 / 消费门闩表（ai_plane_role）。
+// 只读写 assistant_* 表（ai_plane_role）。
 //
-// 分域结构：assistant / agent 子包是两域的仓储；core 子包是访问 core 内部接口的客户端（工具目录、机器令牌、
-// 账号与故障查询）；本包持有连接池、事务编排器与事件总线连接。
+// 分域结构：assistant / complete 子包是两域的仓储；core 子包是访问 core 内部接口的客户端（工具目录、
+// 账号描述）；本包持有连接池与事务编排器。
 package data
 
 import (
@@ -20,7 +20,7 @@ import (
 // ProviderSet is data providers.
 var ProviderSet = wire.NewSet(
 	NewData, NewTxManager, wire.Bind(new(txrun.Manager), new(*TxManager)),
-	NewBus, NewOutbox, NewEventStore, NewHealth, NewBacklog, NewStatus,
+	NewHealth, NewStatus,
 )
 
 // dataPingTimeout 启动阶段连通性检查超时。

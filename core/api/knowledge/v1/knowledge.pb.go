@@ -2011,7 +2011,7 @@ type CreateDocumentRequest struct {
 	Summary string `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
 	// owner_id 负责人；省略 = 创建者。
 	OwnerId *string `protobuf:"bytes,7,opt,name=owner_id,json=ownerId,proto3,oneof" json:"owner_id,omitempty"`
-	// source 来源：manual（缺省）/ assistant / postmortem（运维 Agent 经验沉淀草稿）；import 由系统写入。
+	// source 来源：manual（缺省）/ assistant / postmortem（复盘经验草稿）；import 由系统写入。
 	Source string `protobuf:"bytes,8,opt,name=source,proto3" json:"source,omitempty"`
 	// source_ref 来源引用（如助手会话 ID）。
 	SourceRef string `protobuf:"bytes,9,opt,name=source_ref,json=sourceRef,proto3" json:"source_ref,omitempty"`

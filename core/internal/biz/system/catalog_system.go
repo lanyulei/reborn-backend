@@ -19,14 +19,6 @@ var catalogSystem = []MenuSpec{
 				Ops:  []string{"/system.v1.UserService/CreateUser"},
 			},
 			{
-				Code: "system.user.machine",
-				Name: "新建机器账号",
-				Ops: []string{
-					"/system.v1.UserService/CreateMachineUser",
-					"/system.v1.RoleService/ListRoles",
-				},
-			},
-			{
 				Code: "system.user.edit",
 				Name: "编辑用户",
 				Ops: []string{

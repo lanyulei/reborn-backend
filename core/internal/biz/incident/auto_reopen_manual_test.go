@@ -22,7 +22,6 @@ func TestAutoReopenOnlyReopensSystemResolvedIncidents(t *testing.T) {
 	}{
 		{"resolved by the system", []*Event{statusEvent(ActorUser, StatusOpen, StatusResponding), statusEvent(ActorSystem, StatusResponding, StatusResolved), {Type: EventComment, ActorType: ActorUser}}, true},
 		{"resolved by a user", []*Event{statusEvent(ActorSystem, StatusOpen, StatusMitigated), statusEvent(ActorUser, StatusMitigated, StatusResolved)}, false},
-		{"resolved by an agent", []*Event{statusEvent(ActorAgent, StatusResponding, StatusResolved)}, false},
 		// 系统自动恢复过，之后被人重开又手动恢复：以最近一次为准。
 		{"system resolve superseded by a manual one", []*Event{statusEvent(ActorSystem, StatusOpen, StatusResolved), statusEvent(ActorUser, StatusResolved, StatusResponding), statusEvent(ActorUser, StatusResponding, StatusResolved)}, false},
 		{"no status event in sight", []*Event{{Type: EventComment, ActorType: ActorSystem}}, false},

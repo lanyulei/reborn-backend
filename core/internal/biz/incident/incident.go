@@ -50,8 +50,6 @@ type Deps struct {
 	Cipher      TokenCipher
 	Sender      WebhookSender
 	Site        SiteURL
-	Accounts    Accounts
-	Agent       AgentDispatcher
 	Logger      *slog.Logger
 }
 
@@ -63,8 +61,6 @@ const (
 	maxAlertsPerIncident = 5000
 	maxMembers           = 200
 	maxCommentBytes      = 8000
-	agentLeaseDefault    = 30 * time.Minute
-	agentLeaseMax        = 2 * time.Hour
 	timelineMaxPageSize  = 200
 	webhookCacheTTL      = 30 * time.Second
 )

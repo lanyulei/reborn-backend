@@ -8,20 +8,17 @@ package main
 
 import (
 	"github.com/go-kratos/kratos/v3"
-	biz2 "github.com/lanyulei/reborn/backend/ai/internal/biz"
-	biz3 "github.com/lanyulei/reborn/backend/ai/internal/biz/agent"
 	"github.com/lanyulei/reborn/backend/ai/internal/biz/assistant"
+	complete2 "github.com/lanyulei/reborn/backend/ai/internal/biz/complete"
 	"github.com/lanyulei/reborn/backend/ai/internal/conf"
 	"github.com/lanyulei/reborn/backend/ai/internal/data"
-	data3 "github.com/lanyulei/reborn/backend/ai/internal/data/agent"
 	data2 "github.com/lanyulei/reborn/backend/ai/internal/data/assistant"
+	"github.com/lanyulei/reborn/backend/ai/internal/data/complete"
 	"github.com/lanyulei/reborn/backend/ai/internal/data/core"
 	"github.com/lanyulei/reborn/backend/ai/internal/server"
 	"github.com/lanyulei/reborn/backend/ai/internal/service"
-	service3 "github.com/lanyulei/reborn/backend/ai/internal/service/agent"
 	service2 "github.com/lanyulei/reborn/backend/ai/internal/service/assistant"
 	"github.com/lanyulei/reborn/backend/ai/internal/worker"
-	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"log/slog"
 )
 
@@ -32,7 +29,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, llm *conf.LLM, agent *conf.Agent, complete *conf.Complete, bus *kitconf.Bus, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, llm *conf.LLM, confComplete *conf.Complete, logger *slog.Logger) (*kratos.App, func(), error) {
 	roles, err := server.NewRoles(confServer, logger)
 	if err != nil {
 		return nil, nil, err
@@ -41,12 +38,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 	if err != nil {
 		return nil, nil, err
 	}
-	natsbusBus, cleanup2, err := data.NewBus(bus, logger)
-	if err != nil {
-		cleanup()
-		return nil, nil, err
-	}
-	health := data.NewHealth(dataData, natsbusBus)
+	health := data.NewHealth(dataData)
 	internalKey := service.NewInternalKey(plane)
 	conversationRepo := data2.NewConversationRepo(dataData)
 	messageRepo := data2.NewMessageRepo(dataData)
@@ -54,10 +46,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 	conversationUsecase := biz.NewConversationUsecase(conversationRepo, messageRepo, toolCallRepo)
 	assistantService := service2.NewAssistantService(conversationUsecase)
 	chatModelClient := data2.NewChatModel(llm)
-	loopbackInvoker := data2.NewLoopbackInvoker(plane, llm, agent)
+	loopbackInvoker := data2.NewLoopbackInvoker(plane, llm)
 	client, err := core.NewClient(plane, logger)
 	if err != nil {
-		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -77,76 +68,26 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 	}
 	agentUsecase := biz.NewAgentUsecase(agentDeps)
 	assistantChatService := service2.NewAssistantChatService(agentUsecase)
-	profileRepo := data3.NewProfileRepo(dataData)
-	taskRepo := data3.NewTaskRepo(dataData)
-	runRepo := data3.NewRunRepo(dataData)
-	budgetRepo := data3.NewBudgetRepo(dataData)
-	headless := biz2.NewAgentHeadless(agentUsecase)
-	conversations := biz2.NewAgentConversations(conversationRepo, messageRepo, toolCallRepo)
-	tools := biz2.NewAgentTools(client)
-	invoker := biz2.NewAgentInvoker(loopbackInvoker)
-	eventStore := data.NewEventStore(dataData, natsbusBus, logger)
-	metrics, cleanup3, err := server.NewMetrics()
+	usageRepo := complete.NewUsageRepo(dataData)
+	metrics, cleanup2, err := server.NewMetrics()
 	if err != nil {
-		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
-	config := biz3.NewConfig(agent)
-	deps := &biz3.Deps{
-		Profiles:      profileRepo,
-		Tasks:         taskRepo,
-		Runs:          runRepo,
-		Budgets:       budgetRepo,
-		Headless:      headless,
-		Conversations: conversations,
-		Tools:         tools,
-		Invoker:       invoker,
-		Accounts:      client,
-		Incidents:     client,
-		Notifier:      eventStore,
-		Metrics:       metrics,
-		Config:        config,
-		Logger:        logger,
-	}
-	profileUsecase := biz3.NewProfileUsecase(deps)
-	taskUsecase := biz3.NewTaskUsecase(deps)
-	profileService := service3.NewProfileService(profileUsecase, taskUsecase)
-	taskService := service3.NewTaskService(taskUsecase)
-	statsUsecase := biz3.NewStatsUsecase(deps)
-	statsService := service3.NewStatsService(statsUsecase)
-	services := service3.Services{
-		Profile: profileService,
-		Task:    taskService,
-		Stats:   statsService,
-	}
-	completeConfig := biz3.NewCompleteConfig(complete)
-	completeUsecase := biz3.NewCompleteUsecase(chatModelClient, budgetRepo, metrics, completeConfig, agentConfig)
-	status := data.NewStatus(agentConfig, config, client, health)
-	internalService := service.NewInternalService(internalKey, assistantService, assistantChatService, services, completeUsecase, status, logger)
+	completeConfig := complete2.NewCompleteConfig(confComplete)
+	completeUsecase := complete2.NewCompleteUsecase(chatModelClient, usageRepo, metrics, completeConfig, agentConfig)
+	status := data.NewStatus(agentConfig, client)
+	internalService := service.NewInternalService(internalKey, assistantService, assistantChatService, completeUsecase, status, logger)
 	httpServer := server.NewHTTPServer(confServer, roles, health, internalService)
-	runnerUsecase := biz3.NewRunnerUsecase(deps)
-	txManager := data.NewTxManager(dataData)
-	incidentConsumer := biz3.NewIncidentConsumer(taskUsecase, txManager, eventStore, logger)
-	store := data.NewOutbox(dataData)
-	set, err := worker.NewSet(runnerUsecase, config, client, incidentConsumer, natsbusBus, store, eventStore, logger, metrics)
+	set := worker.NewSet(client, logger, metrics)
+	v, err := server.NewServers(httpServer, roles, set, logger)
 	if err != nil {
-		cleanup3()
-		cleanup2()
-		cleanup()
-		return nil, nil, err
-	}
-	backlog := data.NewBacklog(dataData)
-	v, err := server.NewServers(httpServer, roles, set, backlog, metrics, logger)
-	if err != nil {
-		cleanup3()
 		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	app := newApp(logger, v)
 	return app, func() {
-		cleanup3()
 		cleanup2()
 		cleanup()
 	}, nil

@@ -86,14 +86,12 @@ const (
 	SourceManual int32 = 1
 	SourceRule   int32 = 2
 	SourceOpen   int32 = 3
-	SourceAgent  int32 = 4
 )
 
 // 操作者类型。
 const (
 	ActorUser   int32 = 1
 	ActorSystem int32 = 2
-	ActorAgent  int32 = 3
 )
 
 // 角色。
@@ -107,7 +105,6 @@ const (
 const (
 	LinkRule   int32 = 1
 	LinkManual int32 = 2
-	LinkAgent  int32 = 3
 	LinkMerge  int32 = 4
 )
 
@@ -249,7 +246,6 @@ const (
 	EventProposalVerify   = "proposal_verify"
 	EventTicket           = "ticket"
 	EventAISummary        = "ai_summary"
-	EventFinding          = "agent_finding"
 	EventMerged           = "merged"
 	EventMergedFrom       = "merged_from"
 	EventReopen           = "reopen"
@@ -257,7 +253,6 @@ const (
 	EventStale            = "stale"
 	EventReview           = "review"
 	EventActionItem       = "action_item"
-	EventAgentLease       = "agent_lease"
 	EventAutoApprove      = "auto_approve"
 	EventNotify           = "notify"
 	EventStorm            = "storm"
@@ -305,9 +300,6 @@ type Incident struct {
 	StaleNotifyTime *time.Time
 	UpdateCount     int32
 	AutoApprove     bool
-	AgentOwner      string
-	AgentLeaseUntil *time.Time
-	AgentFindings   int32
 	ReviewDue       *time.Time
 	ReviewRemind    int32
 	Version         int32
@@ -327,17 +319,6 @@ type Member struct {
 	UserID     string
 	Role       int32
 	CreateTime time.Time
-}
-
-// Finding Agent 发现。
-type Finding struct {
-	Title      string   `json:"title"`
-	Conclusion string   `json:"conclusion,omitempty"`
-	Confidence int32    `json:"confidence,omitempty"`
-	Evidence   []string `json:"evidence,omitempty"`
-	NextStep   string   `json:"next_step,omitempty"`
-	// RunID 产出该发现的运维 Agent 运行 ID（Agent 写入时携带；前端据此跳到运行详情）。
-	RunID string `json:"run_id,omitempty"`
 }
 
 // EventDetail 时间线细节（incident_event.detail）；各类型按需填充，未用到的键不落库。
@@ -360,7 +341,6 @@ type EventDetail struct {
 	Version        int32      `json:"version,omitempty"`
 	Severity       int32      `json:"severity,omitempty"`
 	Change         *ChangeRef `json:"change,omitempty"`
-	Finding        *Finding   `json:"finding,omitempty"`
 	FileIDs        []string   `json:"file_ids,omitempty"`
 	ExecKind       string     `json:"exec_kind,omitempty"`
 	ExecRef        string     `json:"exec_ref,omitempty"`
@@ -478,8 +458,6 @@ type RuleAction struct {
 	PlaybookMode int32  `json:"playbook_mode,omitempty"`
 	AutoResolve  int32  `json:"auto_resolve,omitempty"`
 	AISummary    bool   `json:"ai_summary,omitempty"`
-	// Agent 开故障与等级上调时入队一次运维 Agent 诊断任务。
-	Agent bool `json:"agent,omitempty"`
 }
 
 // RuleSpec 触发规则内容（incident_rule.spec）。
@@ -587,20 +565,18 @@ type VerifyResult struct {
 
 // Proposal 动作建议。
 type Proposal struct {
-	ID         string
-	IncidentID string
-	Title      string
-	Reason     string
-	Evidence   []string
-	Action     ProposalAction
-	PlaybookID string
-	StepIndex  int32
-	Risk       int32
-	IdemKey    string
-	Status     int32
-	Auto       bool
-	// AutoEligible Agent 提出时申请自动通过（Agent 侧条件已满足）；是否真的自动仍由本域判定（Auto）。
-	AutoEligible bool
+	ID           string
+	IncidentID   string
+	Title        string
+	Reason       string
+	Evidence     []string
+	Action       ProposalAction
+	PlaybookID   string
+	StepIndex    int32
+	Risk         int32
+	IdemKey      string
+	Status       int32
+	Auto         bool
 	ProposerType int32
 	ProposerID   string
 	DecidedBy    string
@@ -776,12 +752,7 @@ type Settings struct {
 	ProposalTTLMinutes  int32                     `json:"proposal_ttl_m"`
 	VerifyWindowMinutes int32                     `json:"verify_window_m"`
 	ChangeLookbackHours int32                     `json:"change_lookback_h"`
-	AgentMaxFindings    int32                     `json:"agent_max_findings"`
-	// Agent 建议自动通过的故障侧条件：冷却（同一资源同一预案步骤）、全局 / 同业务并发上限。
-	AgentAutoCooldownMinutes       int32 `json:"agent_auto_cooldown_m"`
-	AgentAutoMaxRunning            int32 `json:"agent_auto_max_running"`
-	AgentAutoMaxRunningPerBusiness int32 `json:"agent_auto_max_running_per_business"`
-	Version                        int32 `json:"-"`
+	Version             int32                     `json:"-"`
 }
 
 // IncidentFilter 故障列表过滤条件；零值不过滤。
@@ -822,7 +793,6 @@ type InspectQuery struct {
 	ReviewDueBefore    *time.Time
 	ReviewRemindLT     int32
 	ResolveBefore      *time.Time
-	AgentLeaseBefore   *time.Time
 	ExcludeDrill       bool
 }
 

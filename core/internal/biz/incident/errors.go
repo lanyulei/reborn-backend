@@ -1,6 +1,6 @@
 // Package biz 故障管理域（incident）的业务核心：故障生命周期、角色与时间线、告警归并（触发规则 / 候选故障 /
 // 关联器）、影响面与变更关联、动作建议（提出 → 审批 → 执行 → 验证 → 熔断）、公告与分享链接、复盘与改进项、
-// 开放接口与接入源、Webhook 订阅与出站箱、AI 摘要 / 草稿、Agent 租约与发现、统计。定义仓储接口与跨域窄接口
+// 开放接口与接入源、Webhook 订阅与出站箱、AI 摘要 / 草稿、统计。定义仓储接口与跨域窄接口
 // （依赖倒置），零驱动、零传输层 import；跨域能力一律由组合根（internal/biz/incident_adapters.go）用其他域
 // 已有的公开用例适配。
 package biz
@@ -31,7 +31,6 @@ var (
 	ErrAlertLinked      = errors.Conflict(v1.ErrorReason_INCIDENT_ALERT_LINKED.String(), "alert is already linked to another active incident")
 	ErrAlertNotFound    = errors.NotFound(v1.ErrorReason_INCIDENT_ALERT_NOT_FOUND.String(), "alert not found or not visible")
 	ErrReviewRequired   = errors.Conflict(v1.ErrorReason_INCIDENT_REVIEW_REQUIRED.String(), "postmortem must be completed before closing")
-	ErrAgentBusy        = errors.Conflict(v1.ErrorReason_INCIDENT_AGENT_BUSY.String(), "another agent task is running on this incident")
 	ErrCandidateMissing = errors.NotFound(v1.ErrorReason_INCIDENT_CANDIDATE_NOT_FOUND.String(), "candidate not found or already handled")
 	ErrAIUnavailable    = errors.ServiceUnavailable(v1.ErrorReason_INCIDENT_AI_UNAVAILABLE.String(), "assistant model is not configured")
 

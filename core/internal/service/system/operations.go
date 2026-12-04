@@ -6,7 +6,6 @@ import (
 	"slices"
 	"sync"
 
-	agentv1 "github.com/lanyulei/reborn/backend/core/api/agent/v1"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
 	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
 	filev1 "github.com/lanyulei/reborn/backend/core/api/file/v1"
@@ -106,9 +105,6 @@ var operationFiles = []protoreflect.FileDescriptor{
 	incidentv1.File_incident_v1_postmortem_proto,
 	incidentv1.File_incident_v1_stats_proto,
 	incidentv1.File_incident_v1_open_proto,
-	agentv1.File_agent_v1_profile_proto,
-	agentv1.File_agent_v1_task_proto,
-	agentv1.File_agent_v1_stats_proto,
 	pluginv1.File_plugin_v1_bundle_proto,
 }
 

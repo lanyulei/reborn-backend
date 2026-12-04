@@ -46,33 +46,12 @@ func NewPlaneService(c *conf.AI, uc *biz.PlaneUsecase, logger *slog.Logger) *Pla
 // Register 把内部接口挂到路由上（原生 net/http 处理器：不走生成代码与中间件链）。
 func (s *PlaneService) Register(handle func(path string, h http.Handler)) {
 	handle(aicontract.PlaneToolCatalogPath, http.HandlerFunc(s.serveCatalog))
-	handle(aicontract.PlaneMachineTokenPath, s.jsonHandler(func(ctx context.Context, id planeid.Identity, raw []byte) (any, error) {
-		var req aicontract.MachineTokenRequest
-		if err := json.Unmarshal(raw, &req); err != nil {
-			return nil, biz.ErrInvalidArgument
-		}
-		return s.uc.MachineToken(ctx, id, req)
-	}))
 	handle(aicontract.PlaneActorPath, s.jsonHandler(func(ctx context.Context, id planeid.Identity, raw []byte) (any, error) {
 		var req aicontract.ActorRequest
 		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, biz.ErrInvalidArgument
 		}
 		return s.uc.Actor(ctx, id, req)
-	}))
-	handle(aicontract.PlaneNamesPath, s.jsonHandler(func(ctx context.Context, id planeid.Identity, raw []byte) (any, error) {
-		var req aicontract.NamesRequest
-		if err := json.Unmarshal(raw, &req); err != nil {
-			return nil, biz.ErrInvalidArgument
-		}
-		return s.uc.Names(ctx, id, req)
-	}))
-	handle(aicontract.PlaneIncidentPath, s.jsonHandler(func(ctx context.Context, id planeid.Identity, raw []byte) (any, error) {
-		var req aicontract.IncidentRequest
-		if err := json.Unmarshal(raw, &req); err != nil {
-			return nil, biz.ErrInvalidArgument
-		}
-		return s.uc.Incident(ctx, id, req)
 	}))
 }
 

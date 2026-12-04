@@ -32,20 +32,17 @@ const (
 // pathVarPattern 路径模板占位 {field} / {field=**}。
 var pathVarPattern = regexp.MustCompile(`\{[a-zA-Z0-9_.]+(?:=[^}]*)?\}`)
 
-// LoopbackInvoker 是 biz.ToolInvoker 的 HTTP 回环实现：以委托令牌（对话）或机器令牌（智能体）调用 core 的公开
-// 接口，权限由 core 既有的 auth/authz/bizGuard 判定；不重试（写操作不可重放）、禁跳转、固定超时。
+// LoopbackInvoker 是 biz.ToolInvoker 的 HTTP 回环实现：以委托令牌调用 core 的公开接口，权限由 core 既有的
+// auth/authz/bizGuard 判定；不重试（写操作不可重放）、禁跳转、固定超时。
 type LoopbackInvoker struct {
 	client  *http.Client
 	baseURL func() string
-	// timeout 单次调用的缺省超时；overrides 按 proto full method 覆盖（日志 / 诊断类接口更长）。
-	// http.Client.Timeout 取二者的最大值做兜底，逐次调用的时限由 ctx 控制。
-	timeout   time.Duration
-	overrides map[string]time.Duration
+	// timeout 单次调用的超时；http.Client.Timeout 同值兜底，逐次调用的时限由 ctx 控制。
+	timeout time.Duration
 }
 
-// NewLoopbackInvoker new a LoopbackInvoker：回环地址是 core 的地址（plane.core_addr）；按工具的超时覆盖来自 agent 段，
-// 助手与 Agent 共用执行器。
-func NewLoopbackInvoker(p *conf.Plane, c *conf.LLM, a *conf.Agent) *LoopbackInvoker {
+// NewLoopbackInvoker new a LoopbackInvoker：回环地址是 core 的地址（plane.core_addr），超时取 llm.tool_timeout。
+func NewLoopbackInvoker(p *conf.Plane, c *conf.LLM) *LoopbackInvoker {
 	base := strings.TrimRight(strings.TrimSpace(p.GetCoreAddr()), "/")
 	if base == "" {
 		base = defaultLoopbackAddr
@@ -54,34 +51,7 @@ func NewLoopbackInvoker(p *conf.Plane, c *conf.LLM, a *conf.Agent) *LoopbackInvo
 	if d := c.GetToolTimeout(); d != nil && d.AsDuration() > 0 {
 		timeout = d.AsDuration()
 	}
-	inv := NewLoopbackInvokerWithResolver(func() string { return base }, timeout)
-	for op, d := range a.GetToolTimeoutOverrides() {
-		if d == nil || d.AsDuration() <= 0 {
-			continue
-		}
-		inv.WithToolTimeout(op, d.AsDuration())
-	}
-	return inv
-}
-
-// WithToolTimeout 为一个接口（proto full method）设置单独的调用超时，返回自身。
-func (l *LoopbackInvoker) WithToolTimeout(operation string, d time.Duration) *LoopbackInvoker {
-	if l.overrides == nil {
-		l.overrides = make(map[string]time.Duration, 4)
-	}
-	l.overrides[operation] = d
-	if d > l.client.Timeout {
-		l.client.Timeout = d
-	}
-	return l
-}
-
-// toolTimeout 一次调用的时限：按接口覆盖，否则缺省。
-func (l *LoopbackInvoker) toolTimeout(operation string) time.Duration {
-	if d, ok := l.overrides[operation]; ok {
-		return d
-	}
-	return l.timeout
+	return NewLoopbackInvokerWithResolver(func() string { return base }, timeout)
 }
 
 // NewLoopbackInvokerWithResolver 以动态地址解析器构造（测试脚手架：httptest
@@ -123,7 +93,7 @@ func (l *LoopbackInvoker) Invoke(ctx context.Context, spec biz.ToolSpec, input j
 	} else if q := encodeQuery(fields); q != "" {
 		target += "?" + q
 	}
-	ctx, cancel := context.WithTimeout(ctx, l.toolTimeout(spec.Operation))
+	ctx, cancel := context.WithTimeout(ctx, l.timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, spec.HTTPMethod, target, body)
 	if err != nil {

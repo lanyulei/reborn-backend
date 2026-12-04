@@ -59,8 +59,6 @@ type EventRepo interface {
 	SetPinnedTx(ctx context.Context, tx Tx, incidentID, eventID string, pinned bool) error
 	// Recent 最近 limit 条（时间升序返回），可排除类型。
 	Recent(ctx context.Context, incidentID string, excludeTypes []string, limit int) ([]*Event, error)
-	// CountSince 某类型事件在 since 之后的条数（Agent 频率上限）。
-	CountSince(ctx context.Context, incidentID, typ string, since time.Time) (int, error)
 }
 
 // AlertLinkRepo 故障 ↔ 告警。
@@ -175,13 +173,6 @@ type ProposalRepo interface {
 	ListRunning(ctx context.Context, limit int) ([]*Proposal, error)
 	// ListVerifyDue 成功且验证窗口已到、尚未验证的。
 	ListVerifyDue(ctx context.Context, now time.Time, limit int) ([]*Proposal, error)
-	// LockAutoExecTx 在事务内取「Agent 自动执行配额」的全局咨询锁（事务结束自动释放）：
-	// CountAutoRunning 与随后的自动批准写入须在同一把锁下，否则并发的两条建议会同时通过配额检查。
-	LockAutoExecTx(ctx context.Context, tx Tx) error
-	// CountAutoRunning 自动批准且已批准 / 执行中的 Agent 建议数：全局与指定业务（businessID 为空时 business 为 0）。
-	CountAutoRunning(ctx context.Context, businessID string) (global, business int, err error)
-	// LastAutoExec 同一预案步骤、靶标与 ciIDs 有交集、自动批准且已批准 / 执行中 / 已结束的建议里最近一次的批准时间；没有返回 nil。
-	LastAutoExec(ctx context.Context, ciIDs []string, playbookID string, stepIndex int32) (*time.Time, error)
 	// CountPlaybookExecs 预案在 since 之后的执行次数。
 	CountPlaybookExecs(ctx context.Context, playbookID string, since time.Time) (int, error)
 	// CountPlaybookExecsMany 同 CountPlaybookExecs 的口径，一条语句取多个预案的执行次数；没有执行过的不在结果中。

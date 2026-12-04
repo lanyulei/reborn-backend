@@ -24,13 +24,11 @@ const (
 	GroupJob       = "job"
 	GroupKnowledge = "knowledge"
 	GroupIncident  = "incident"
-	// GroupAI AI 网关：数据面自监控事件的消费者（运维 Agent 的循环已迁到 backend/ai）。
-	GroupAI = "ai"
 	// 事件总线分组的名字在 bus.go（GroupBus）。
 )
 
 // GroupNames 全部分组（按固定顺序）。
-var GroupNames = []string{GroupOncall, GroupFile, GroupWorkflow, GroupTicket, GroupMonitor, GroupK8s, GroupJob, GroupKnowledge, GroupIncident, GroupAI, GroupBus}
+var GroupNames = []string{GroupOncall, GroupFile, GroupWorkflow, GroupTicket, GroupMonitor, GroupK8s, GroupJob, GroupKnowledge, GroupIncident, GroupBus}
 
 // LoopsEnv 选分组的环境变量（逗号分隔），优先于 conf.server.loops。
 const LoopsEnv = "SERVER_LOOPS"

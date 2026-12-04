@@ -320,8 +320,6 @@ message RuleAction {
   }];
   // ai_summary 开启后自动生成 AI 摘要。
   bool ai_summary = 4;
-  // agent 开启后故障开出与等级上调时入队一次运维 Agent 诊断任务。
-  bool agent = 5;
 }
 
 // RuleSpec 触发规则内容。
@@ -851,7 +849,7 @@ message WebhookSpec {
   }];
   // secret 签名密钥：创建必填；编辑时不传 = 保留，传新值 = 轮换。
   string secret = 3 [(buf.validate.field).string.max_len = 256];
-  // events 订阅的事件类型（opened / severity / status / alert / proposal / update / merged / finding…）；空 = 全部。
+  // events 订阅的事件类型（opened / severity / status / alert / proposal / update / merged / comment…）；空 = 全部。
   repeated string events = 4 [(buf.validate.field).repeated = {
     max_items: 20
     items: {

@@ -14,7 +14,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
-// Webhook 订阅（功能设计 §8.5）：Agent / 外部系统感知故障的出站钩子。领域事件与业务写同事务入箱，
+// Webhook 订阅（功能设计 §8.5）：外部系统感知故障的出站钩子。领域事件与业务写同事务入箱，
 // 后台循环以租约领取投递；仅 https、不跟随跳转、解析后地址做内网校验（data 层 WebhookSender）。
 
 // 投递参数。
@@ -32,7 +32,7 @@ const (
 )
 
 // knownHookEvents 可订阅的领域事件。
-var knownHookEvents = []string{"opened", "severity", "status", "alert", "proposal", "update", "merged", "finding", "comment", "agent_lease", "commander"}
+var knownHookEvents = []string{"opened", "severity", "status", "alert", "proposal", "update", "merged", "comment", "commander"}
 
 // webhookCache 启用的 Webhook 订阅的短缓存（每次写事务都要判断是否入箱）。
 type webhookCache struct {

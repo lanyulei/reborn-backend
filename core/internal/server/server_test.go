@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
-
 	corebiz "github.com/lanyulei/reborn/backend/core/internal/biz"
 	bizaiplane "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
@@ -57,7 +55,7 @@ type testServices struct {
 	deadLetter    *notifyservice.NotifyDeadLetterService
 	assistant     *assistantservice.AssistantService
 	assistantChat *assistantservice.AssistantChatService
-	// aiPlane AI 数据面的桩（未配置：助手 / 智能体接口返回 503）；planeUC 网关用例（内部接口与委托令牌的 e2e 用）。
+	// aiPlane AI 数据面的桩（未配置：助手接口返回 503）；planeUC 网关用例（内部接口与委托令牌的 e2e 用）。
 	aiPlane      *testfake.AIPlane
 	planeUC      *bizaiplane.PlaneUsecase
 	aiPlaneSvc   *aiplaneservice.PlaneService
@@ -129,7 +127,7 @@ func newTestServices(t *testing.T) testServices {
 	// 插件登记：独立的内存仓储，未登记引用检查器；通知渠道经它校验渠道插件（与生产装配同一个适配器）。
 	pluginBundleUC := bizplugin.NewBundleUsecase(pluginStore, nil)
 	channelUC := biznotify.NewPluginChannelUsecase(store, store, store, corebiz.NewNotifyPluginCatalog(pluginBundleUC)).WithTestEventCooldown(0)
-	// 智能助手 / 智能体：core 只做转发，数据面以桩代替（缺省未配置 → 503 AI_PLANE_UNAVAILABLE）；
+	// 智能助手：core 只做转发，数据面以桩代替（缺省未配置 → 503 AI_PLANE_UNAVAILABLE）；
 	// 工具目录从真实的接口枚举生成，委托令牌经真实的签发器。
 	catalog, err := aiplaneservice.NewToolCatalog()
 	if err != nil {
@@ -137,9 +135,9 @@ func newTestServices(t *testing.T) testServices {
 	}
 	aiPlane := testfake.NewAIPlane()
 	planeUC := bizaiplane.NewPlaneUsecase(&bizaiplane.Deps{
-		Plane: aiPlane, Delegator: signer, Machine: authUC, Authz: authzUC,
-		Accounts: testAIAccounts{users: userUC, store: store},
-		Profiles: aiPlane, Catalog: catalog, Logger: testLogger(),
+		Plane: aiPlane, Delegator: signer, Authz: authzUC,
+		Accounts: testAIAccounts{users: userUC},
+		Catalog:  catalog, Logger: testLogger(),
 	})
 	// CMDB：内存仓储，模型/资源/关系/历史语义对齐 data 层。
 	cmdbData := testfake.NewCmdbStore()
@@ -258,16 +256,14 @@ func (svc testServices) services() *Services {
 		Monitor:   MonitorServices{Datasource: svc.monitor.datasource, RuleGroup: svc.monitor.group, Rule: svc.monitor.rule, Alert: svc.monitor.alert, Mute: svc.monitor.mute, Subscription: svc.monitor.subscription, P2: svc.monitor.p2},
 		Job:       JobServices{Credential: svc.job.credential, Project: svc.job.project, Template: svc.job.template, Execution: svc.job.execution, Runner: svc.job.runner, Script: svc.job.script, Policy: svc.job.policy},
 		K8s:       K8sServices{Cluster: svc.k8s.cluster, Scope: svc.k8s.scope, Audit: svc.k8s.audit, Resource: svc.k8s.resource, Workload: svc.k8s.workload, Stream: svc.k8s.stream, Insight: svc.k8s.insight, Conf: svc.k8s.conf},
-		Agent:     agentservice.NewServices(svc.planeUC), // 运维 Agent：转发器，数据面由桩代替
 		Plugin:    svc.pluginBundle,
 		AIPlane:   svc.aiPlaneSvc, Tools: svc.planeUC.Catalog(), // core 对数据面的内部接口；委托令牌只能调工具目录内的接口
 	}
 }
 
-// testAIAccounts AI 网关的账号窄接口（内存仓储没有组织目录仓储的全部方法，显示名直接按 ID 读用户）。
+// testAIAccounts AI 网关的账号窄接口。
 type testAIAccounts struct {
 	users *biz.UserUsecase
-	store *testfake.Store
 }
 
 func (a testAIAccounts) Describe(ctx context.Context, id string) (*bizaiplane.Account, error) {
@@ -278,15 +274,5 @@ func (a testAIAccounts) Describe(ctx context.Context, id string) (*bizaiplane.Ac
 		}
 		return nil, err
 	}
-	return &bizaiplane.Account{ID: u.ID, Username: u.Username, Nickname: u.Nickname, IsAdmin: u.IsAdmin, Machine: u.IsMachine(), Enabled: u.Status == biz.StatusEnabled}, nil
-}
-
-func (a testAIAccounts) Names(ctx context.Context, ids []string) (map[string]string, error) {
-	out := map[string]string{}
-	for _, id := range ids {
-		if u, err := a.store.GetUser(ctx, id); err == nil {
-			out[id] = u.Nickname
-		}
-	}
-	return out, nil
+	return &bizaiplane.Account{ID: u.ID, Username: u.Username, Nickname: u.Nickname, IsAdmin: u.IsAdmin, Enabled: u.Status == biz.StatusEnabled}, nil
 }

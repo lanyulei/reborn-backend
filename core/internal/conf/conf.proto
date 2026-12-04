@@ -17,7 +17,7 @@ message Bootstrap {
   Security security = 3;
   // notify 通知域配置（渠道凭据加密等）。
   Notify notify = 4;
-  // ai AI 数据面（backend/ai）的接入：地址与内部密钥；addr 为空 = 未部署（助手 / 智能体接口返回 503）。
+  // ai AI 数据面（backend/ai）的接入：地址与内部密钥；addr 为空 = 未部署（助手接口返回 503）。
   AI ai = 5;
   // monitor 监控告警域配置（通知链接的站点地址、出站地址限制）。
   Monitor monitor = 6;
@@ -40,7 +40,7 @@ message Server {
   //（单进程部署）。分开部署时须保证至少有一个进程承担 worker 角色。
   repeated string roles = 2;
   // loops worker 角色要跑的后台循环分组（oncall / file / workflow / ticket / monitor / k8s / job / knowledge /
-  // incident / agent）。环境变量 SERVER_LOOPS（逗号分隔）优先；两者皆空 = 全部分组。把 AI Agent、知识库
+  // incident）。环境变量 SERVER_LOOPS（逗号分隔）优先；两者皆空 = 全部分组。把知识库
   // 入库这类重活放到单独的 worker 进程时用；分开部署时须保证每个分组都有进程在跑。
   repeated string loops = 3;
 }
@@ -130,11 +130,11 @@ message Notify {
   google.protobuf.Duration dedup_ttl = 2;
 }
 
-// AI 是 AI 数据面（backend/ai）的接入参数。助手对话、智能体与一次性补全（监控 / 故障 AI 摘要）都由数据面执行，
+// AI 是 AI 数据面（backend/ai）的接入参数。助手对话与一次性补全（监控 / 故障 AI 摘要）都由数据面执行，
 // core 只做鉴权、授权、转发与 SSE 中继；模型密钥不再出现在 core 的配置里。
 message AI {
   // addr 数据面的地址（Kubernetes 里是 Service 名，裸机是负载均衡地址），如 http://127.0.0.1:8070；
-  // 为空 = 未部署：助手 / 智能体接口返回 503 AI_PLANE_UNAVAILABLE，监控 / 故障 AI 摘要退避，其余功能不受影响。
+  // 为空 = 未部署：助手接口返回 503 AI_PLANE_UNAVAILABLE，监控 / 故障 AI 摘要退避，其余功能不受影响。
   string addr = 1;
   // internal_key core 与数据面之间的身份头签名密钥，至少 32 字节；两边必须一致（REBORN_AI_INTERNAL_KEY）。
   string internal_key = 2;

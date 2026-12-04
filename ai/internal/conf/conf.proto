@@ -14,10 +14,6 @@ message Bootstrap {
   Plane plane = 3;
   // llm 对话模型接入（原 core 的 assistant 段）。
   LLM llm = 4;
-  // agent 运维 Agent 运行参数（原 core 的 agent 段）；整段可省略 = 停用。
-  Agent agent = 5;
-  // bus 事件总线（基线在 kit/bootstrap/shared.yaml；凭据按服务注入）。
-  kitconf.Bus bus = 6;
   // complete 一次性补全（供 core 的监控 / 故障 AI 摘要调用）的预算。
   Complete complete = 7;
 }
@@ -26,7 +22,7 @@ message Bootstrap {
 message Server {
   // http 内部接口监听（仅 core 可达）：/internal/v1/ai/*、/healthz、/metrics。缺省 0.0.0.0:8070。
   kitconf.HTTP http = 1;
-  // roles 进程角色：api = 内部接口；worker = agent-runner / agent-purge / 总线消费者 / 发件箱 relay。
+  // roles 进程角色：api = 内部接口；worker = catalog-refresh 等后台循环。
   // 环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部。
   repeated string roles = 2;
 }
@@ -40,7 +36,7 @@ message Data {
 message Plane {
   // internal_key core 与 AI 数据面之间的身份头签名密钥，至少 32 字节；两边必须一致（REBORN_AI_INTERNAL_KEY）。
   string internal_key = 1;
-  // core_addr core 的地址（工具回环、机器令牌、工具目录、账号与故障查询都发到这里），如 http://127.0.0.1:8010。
+  // core_addr core 的地址（工具回环、工具目录、账号描述都发到这里），如 http://127.0.0.1:8010。
   string core_addr = 2;
   // catalog_refresh 工具目录的刷新周期（按版本号条件请求），缺省 60s。
   google.protobuf.Duration catalog_refresh = 3;
@@ -50,7 +46,7 @@ message Plane {
 message LLM {
   // base_url OpenAI 兼容接口根地址（如 https://open.bigmodel.cn/api/paas/v4）。
   string base_url = 1;
-  // api_key 模型 API Key；一律经 REBORN_LLM_API_KEY 环境变量注入，禁止写入配置文件；为空即停用助手与智能体。
+  // api_key 模型 API Key；一律经 REBORN_LLM_API_KEY 环境变量注入，禁止写入配置文件；为空即停用助手与一次性补全。
   string api_key = 2;
   // model 模型名（如 glm-4.5-flash）。
   string model = 3;
@@ -64,31 +60,6 @@ message LLM {
   int32 max_steps = 8;
   // max_concurrent_runs 单实例并发轮次上限（自我保护）；缺省 8。
   int32 max_concurrent_runs = 9;
-}
-
-// Agent 运维 Agent 域配置；整段可省略（省略时 Agent 停用：不领取任务，接口返回 AGENT_DISABLED）。
-// 模型接入、API Key 与工具回环沿用 llm 段。
-message Agent {
-  // enabled 是否启用；llm.api_key 为空时即使 enabled 也不可用。
-  bool enabled = 1;
-  // task_timeout 单任务时限（Profile 预算未设置时的缺省），缺省 8m。
-  google.protobuf.Duration task_timeout = 2;
-  // max_steps 单任务最多模型调用次数（Profile 预算未设置时的缺省），缺省 20。
-  int32 max_steps = 3;
-  // max_concurrent_tasks 单实例并发任务数，缺省 3。
-  int32 max_concurrent_tasks = 4;
-  // daily_prompt_token_budget 全局日 prompt token 预算，缺省 2000000；耗尽后新任务直接 expired。
-  int64 daily_prompt_token_budget = 5;
-  // daily_completion_token_budget 全局日 completion token 预算，缺省 300000。
-  int64 daily_completion_token_budget = 6;
-  // tool_timeout_overrides 按工具（proto full method）的回环调用超时覆盖（日志 / 诊断类接口用），其余沿用 llm.tool_timeout。
-  map<string, google.protobuf.Duration> tool_timeout_overrides = 7;
-  // retention 运行记录与其助手会话的保留期，缺省 2160h（90 天）。
-  google.protobuf.Duration retention = 8;
-  // queue_ttl 排队超时：超过未执行的任务直接 expired，缺省 10m。
-  google.protobuf.Duration queue_ttl = 9;
-  // retry_backoff 失败重试退避序列，缺省 [30s, 2m, 10m]；长度即最多重试次数。
-  repeated google.protobuf.Duration retry_backoff = 10;
 }
 
 // Complete 一次性补全的调用方预算（按身份头里的服务名各计一份）。

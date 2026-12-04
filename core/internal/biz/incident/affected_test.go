@@ -76,35 +76,3 @@ func TestAddedTo(t *testing.T) {
 		t.Fatalf("addedTo(nothing new) = %v", got)
 	}
 }
-
-// Agent 申请自动通过时的环境限制以资源管理里的记录为准：靶标的真实环境不在允许之内、靶标查不到、
-// 或靶标由作业模板决定（核对不了）都转人工；没有环境限制、不是作业动作时不核对。
-func TestAutoEnvMismatch(t *testing.T) {
-	cmdb := &scopedCMDB{cards: map[string]*CICard{
-		ciID(1): {ID: ciID(1), Name: "web-1", Env: "test"},
-		ciID(2): {ID: ciID(2), Name: "db-1", Env: "prod"},
-		ciID(3): {ID: ciID(3), Name: "tmp-1"},
-	}}
-	uc := &ProposalUsecase{d: &Deps{CMDB: cmdb}}
-	ctx := context.Background()
-	job := func(ids ...string) *Proposal { return &Proposal{Action: ProposalAction{Kind: "job", CIIDs: ids}} }
-	for _, c := range []struct {
-		name   string
-		p      *Proposal
-		envs   []string
-		manual bool
-	}{
-		{"all targets in the allowed envs", job(ciID(1)), []string{"TEST", "dev"}, false},
-		{"a target in another env", job(ciID(1), ciID(2)), []string{"test"}, true},
-		{"a target without an env", job(ciID(3)), []string{"test"}, true},
-		{"a target missing from the CMDB", job(ciID(1), ciID(99)), []string{"test"}, true},
-		{"targets decided by the job template", job(), []string{"test"}, true},
-		{"no env restriction", job(ciID(2)), nil, false},
-		{"not a job", &Proposal{Action: ProposalAction{Kind: "workflow"}}, []string{"test"}, false},
-	} {
-		reason, err := uc.autoEnvMismatch(ctx, c.p, c.envs)
-		if err != nil || (reason != "") != c.manual {
-			t.Errorf("%s: autoEnvMismatch() = %q, %v; want manual = %v", c.name, reason, err, c.manual)
-		}
-	}
-}

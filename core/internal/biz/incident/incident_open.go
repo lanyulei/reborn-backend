@@ -40,8 +40,6 @@ type CreateInput struct {
 	// 自动动作。
 	AISummary bool
 	Playbook  *playbookTrigger
-	// Agent 开故障时入队一次运维 Agent 诊断任务（触发规则 action.agent）。
-	Agent bool
 }
 
 // playbookTrigger 规则配置的自动处置。
@@ -229,9 +227,6 @@ func (uc *IncidentUsecase) open(ctx context.Context, actorType int32, actorID st
 		m.hook("opened", map[string]any{"alert_count": attached})
 		if in.AISummary && uc.d.AI != nil && uc.d.AI.Available() {
 			m.action(ActionAISummary, "", nil)
-		}
-		if in.Agent {
-			m.agent("opened")
 		}
 		if in.Playbook != nil && in.Playbook.PlaybookID != "" && in.Playbook.Mode >= PlaybookPropose {
 			if err := uc.autoPropose(ctx, m, in.Playbook, settings); err != nil {

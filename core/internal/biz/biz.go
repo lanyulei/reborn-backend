@@ -83,12 +83,11 @@ var ProviderSet = wire.NewSet(
 	// 工单表单的平台数据字段：候选项与校验由 cmdb / system / k8s / oncall 的只读查询实现（见 ticket_refs.go）。
 	wire.Struct(new(TicketRefDeps), "*"), NewTicketRefSources,
 	wire.Bind(new(bizticket.WorkflowForms), new(*bizworkflow.RuntimeUsecase)),
-	// AI 网关域：助手 / 智能体的用户接口在 core 鉴权授权后转给 AI 数据面；委托令牌与机器令牌由 system 的签发器
-	// 与认证用例签，可用工具按 system 的有效授权算；账号 / 故障 / 页内上下文经窄接口适配（见 aiplane_adapters.go）。
+	// AI 网关域：助手的用户接口在 core 鉴权授权后转给 AI 数据面；委托令牌由 system 的签发器签，
+	// 可用工具按 system 的有效授权算；账号 / 页内上下文经窄接口适配（见 aiplane_adapters.go）。
 	bizaiplane.ProviderSet,
 	AIPlaneProviderSet,
 	wire.Bind(new(bizaiplane.Delegator), new(*bizsystem.TokenSigner)),
-	wire.Bind(new(bizaiplane.MachineTokens), new(*bizsystem.AuthUsecase)),
 	wire.Bind(new(bizaiplane.Authz), new(*bizsystem.AuthzUsecase)),
 	// CMDB 数据范围：启用角色由 system 域 AuthzUsecase 解析，角色目录由 RoleUsecase 提供。
 	wire.Bind(new(bizcmdb.RoleSource), new(*bizsystem.AuthzUsecase)),

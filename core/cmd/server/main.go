@@ -47,7 +47,7 @@ func init() {
 // HTTP 服务器恒有（非 api 角色时只剩探活与指标端点）。
 func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *http.Server, oncall *worker.OncallLoops, files *worker.FileLoops,
 	workflows *worker.WorkflowLoops, tickets *worker.TicketLoops, monitors *worker.MonitorLoops, k8s *worker.K8sLoops, jobs *worker.JobLoops,
-	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, ai *worker.AILoops, bus *worker.BusLoops,
+	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, bus *worker.BusLoops,
 ) *kratos.App {
 	servers := []transport.Server{hs}
 	if roles.Has(server.RoleWorker) {
@@ -56,7 +56,7 @@ func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *h
 			worker.Named{Group: worker.GroupWorkflow, Loops: workflows}, worker.Named{Group: worker.GroupTicket, Loops: tickets},
 			worker.Named{Group: worker.GroupMonitor, Loops: monitors}, worker.Named{Group: worker.GroupK8s, Loops: k8s},
 			worker.Named{Group: worker.GroupJob, Loops: jobs}, worker.Named{Group: worker.GroupKnowledge, Loops: knowledge},
-			worker.Named{Group: worker.GroupIncident, Loops: incidents}, worker.Named{Group: worker.GroupAI, Loops: ai},
+			worker.Named{Group: worker.GroupIncident, Loops: incidents},
 			worker.Named{Group: worker.GroupBus, Loops: bus},
 		)...)
 	}

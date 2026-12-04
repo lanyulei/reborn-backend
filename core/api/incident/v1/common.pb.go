@@ -621,14 +621,6 @@ type Settings struct {
 	VerifyWindowM int32 `protobuf:"varint,10,opt,name=verify_window_m,json=verifyWindowM,proto3" json:"verify_window_m,omitempty"`
 	// change_lookback_h 变更关联回看小时数。
 	ChangeLookbackH int32 `protobuf:"varint,11,opt,name=change_lookback_h,json=changeLookbackH,proto3" json:"change_lookback_h,omitempty"`
-	// agent_max_findings 单条故障内 Agent 发现的条数上限。
-	AgentMaxFindings int32 `protobuf:"varint,12,opt,name=agent_max_findings,json=agentMaxFindings,proto3" json:"agent_max_findings,omitempty"`
-	// agent_auto_cooldown_m Agent 建议自动通过的冷却：同一资源同一预案步骤在此分钟数内自动执行过则转人工，1-1440，缺省 30。
-	AgentAutoCooldownM int32 `protobuf:"varint,14,opt,name=agent_auto_cooldown_m,json=agentAutoCooldownM,proto3" json:"agent_auto_cooldown_m,omitempty"`
-	// agent_auto_max_running 全局同时自动执行中的 Agent 建议上限，0 = 缺省 5。
-	AgentAutoMaxRunning int32 `protobuf:"varint,15,opt,name=agent_auto_max_running,json=agentAutoMaxRunning,proto3" json:"agent_auto_max_running,omitempty"`
-	// agent_auto_max_running_per_business 同一业务同时自动执行中的 Agent 建议上限，0 = 缺省 2。
-	AgentAutoMaxRunningPerBusiness int32 `protobuf:"varint,16,opt,name=agent_auto_max_running_per_business,json=agentAutoMaxRunningPerBusiness,proto3" json:"agent_auto_max_running_per_business,omitempty"`
 	// version 乐观锁版本号（读取时返回；保存时原样传回）。
 	Version       int32 `protobuf:"varint,20,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -742,34 +734,6 @@ func (x *Settings) GetChangeLookbackH() int32 {
 	return 0
 }
 
-func (x *Settings) GetAgentMaxFindings() int32 {
-	if x != nil {
-		return x.AgentMaxFindings
-	}
-	return 0
-}
-
-func (x *Settings) GetAgentAutoCooldownM() int32 {
-	if x != nil {
-		return x.AgentAutoCooldownM
-	}
-	return 0
-}
-
-func (x *Settings) GetAgentAutoMaxRunning() int32 {
-	if x != nil {
-		return x.AgentAutoMaxRunning
-	}
-	return 0
-}
-
-func (x *Settings) GetAgentAutoMaxRunningPerBusiness() int32 {
-	if x != nil {
-		return x.AgentAutoMaxRunningPerBusiness
-	}
-	return 0
-}
-
 func (x *Settings) GetVersion() int32 {
 	if x != nil {
 		return x.Version
@@ -838,7 +802,7 @@ const file_incident_v1_common_proto_rawDesc = "" +
 	"\x12allow_auto_approve\x18\x06 \x01(\bR\x10allowAutoApprove\"]\n" +
 	"\tRootCause\x121\n" +
 	"\x04code\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,31}$R\x04code\x12\x1d\n" +
-	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\"\x80\b\n" +
+	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\"\xef\x05\n" +
 	"\bSettings\x12E\n" +
 	"\n" +
 	"severities\x18\x01 \x03(\v2%.incident.v1.Settings.SeveritiesEntryR\n" +
@@ -858,14 +822,7 @@ const file_incident_v1_common_proto_rawDesc = "" +
 	"\x0fverify_window_m\x18\n" +
 	" \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\rverifyWindowM\x126\n" +
 	"\x11change_lookback_h\x18\v \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\xa8\x01(\x01R\x0fchangeLookbackH\x128\n" +
-	"\x12agent_max_findings\x18\f \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\xe8\a(\n" +
-	"R\x10agentMaxFindings\x12=\n" +
-	"\x15agent_auto_cooldown_m\x18\x0e \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\xa0\v(\x00R\x12agentAutoCooldownM\x12>\n" +
-	"\x16agent_auto_max_running\x18\x0f \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x00R\x13agentAutoMaxRunning\x12V\n" +
-	"#agent_auto_max_running_per_business\x18\x10 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x00R\x1eagentAutoMaxRunningPerBusiness\x12\x18\n" +
+	"\xbaH\a\x1a\x05\x18\xa8\x01(\x01R\x0fchangeLookbackH\x12\x18\n" +
 	"\aversion\x18\x14 \x01(\x05R\aversion\x1a[\n" +
 	"\x0fSeveritiesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x05R\x03key\x122\n" +

@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"time"
 
-	agentv1 "github.com/lanyulei/reborn/backend/core/api/agent/v1"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
 	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
 	filev1 "github.com/lanyulei/reborn/backend/core/api/file/v1"
@@ -21,7 +20,6 @@ import (
 	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
-	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
 	aiplaneservice "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	assistantservice "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
 	cmdbservice "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
@@ -67,7 +65,6 @@ type Services struct {
 	K8s       K8sServices
 	Knowledge KnowledgeServices
 	Incident  incidentservice.Services
-	Agent     agentservice.Services
 	Plugin    *pluginservice.PluginBundleService
 	// AIPlane core 对 AI 数据面开放的内部接口（nil = 不挂）；Tools 委托令牌可调用的操作集合（工具目录）。
 	AIPlane *aiplaneservice.PlaneService
@@ -322,9 +319,6 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	incidentv1.RegisterIncidentPostmortemServiceHTTPServer(srv, svc.Incident.Postmortem)
 	incidentv1.RegisterIncidentStatsServiceHTTPServer(srv, svc.Incident.Stats)
 	incidentv1.RegisterIncidentOpenServiceHTTPServer(srv, svc.Incident.Open)
-	agentv1.RegisterAgentProfileServiceHTTPServer(srv, svc.Agent.Profile)
-	agentv1.RegisterAgentTaskServiceHTTPServer(srv, svc.Agent.Task)
-	agentv1.RegisterAgentStatsServiceHTTPServer(srv, svc.Agent.Stats)
 	pluginv1.RegisterPluginBundleServiceHTTPServer(srv, svc.Plugin)
 	// core 对 AI 数据面开放的内部接口（/internal/v1/plane/*）：只认签名身份头，不经 JWT 与授权中间件（见 service/aiplane）。
 	if svc.AIPlane != nil {

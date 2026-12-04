@@ -27,20 +27,8 @@ var catalogIncident = []MenuSpec{
 			"/incident.v1.IncidentPostmortemService/ListPostmortemVersions",
 			"/incident.v1.IncidentPostmortemService/ListActionItems",
 			"/incident.v1.IncidentStatsService/GetOverview",
-			// 故障详情「AI 诊断」页签：运维 Agent 的运行摘要（完整转录另由 agent.task 菜单控制）。
-			"/agent.v1.AgentTaskService/ListIncidentRuns",
-			"/agent.v1.AgentTaskService/GetRun",
 		},
 		Elements: []ElementSpec{
-			{
-				Code: "incident.list.diagnose",
-				Name: "让 Agent 分析",
-				Ops: []string{
-					"/agent.v1.AgentTaskService/RunForIncident",
-					"/agent.v1.AgentTaskService/CancelTask",
-					"/agent.v1.AgentTaskService/RateRun",
-				},
-			},
 			{
 				Code: "incident.list.create",
 				Name: "新建 / 升级为故障",
@@ -112,16 +100,6 @@ var catalogIncident = []MenuSpec{
 					"/incident.v1.IncidentPostmortemService/SaveActionItem",
 					"/incident.v1.IncidentPostmortemService/DeleteActionItem",
 					"/incident.v1.IncidentPostmortemService/CreateActionItemTicket",
-				},
-			},
-			{
-				Code: "incident.list.agent",
-				Name: "AI Agent 接入",
-				// 运维 AI Agent 的机器账号持有：占用 / 释放处置租约、写入发现。
-				Ops: []string{
-					"/incident.v1.IncidentService/AcquireAgentLease",
-					"/incident.v1.IncidentService/ReleaseAgentLease",
-					"/incident.v1.IncidentService/AddFinding",
 				},
 			},
 		},

@@ -42,35 +42,6 @@ type Admins interface {
 	IsAdmin(ctx context.Context, userID string) (bool, error)
 }
 
-// Accounts 账号类型判定（system 域 UserUsecase）：只有机器账号（运维 Agent）持租约写入的建议才能申请自动通过。
-type Accounts interface {
-	// IsMachine 账号是否为机器账号；不存在返回错误。
-	IsMachine(ctx context.Context, userID string) (bool, error)
-}
-
-// AgentTaskRef 交给运维 Agent 域入队的一条故障任务引用：只带排序与过滤要用的快照字段，
-// Profile 选择、适用范围、配额与状态检查全部在 Agent 域领取时执行。
-type AgentTaskRef struct {
-	IncidentID string
-	Number     string
-	Title      string
-	Severity   int32
-	BusinessID string
-	RuleID     string
-	// Reason 入队原因：opened 故障开启 / escalated 等级上调 / postmortem 复盘完成。
-	Reason string
-	// Kind 任务类型：diagnose（缺省）/ postmortem。
-	Kind string
-	// Version 复盘版本（Kind = postmortem 时有效；每个版本只入队一次）。
-	Version int32
-}
-
-// AgentDispatcher 运维 Agent 域的入队窄接口（可为空实现：未装配 Agent 域时 Deps.Agent 为 nil，故障行为不变）。
-// Enqueue 在故障写入的同一事务内只插一行最小任务，只可能返回数据库错误。
-type AgentDispatcher interface {
-	Enqueue(ctx context.Context, tx Tx, ref AgentTaskRef) error
-}
-
 // Permissions 接口权限判定（system 域 AuthzUsecase 按操作码判定）。只用于接口授权中间件覆盖不到的两处：
 // 附件访问与免接口授权的「按告警查故障」。
 type Permissions interface {

@@ -409,20 +409,6 @@ func ErrorDeptDepthExceeded(format string, args ...interface{}) *errors.Error {
 	return errors.New(400, ErrorReason_DEPT_DEPTH_EXCEEDED.String(), fmt.Sprintf(format, args...))
 }
 
-// USER_MACHINE_ACCOUNT 机器账号不能登录、不能改密码 / 资料 / 头像，也不能被当作人类账号编辑，映射 HTTP 400。
-func IsUserMachineAccount(err error) bool {
-	if err == nil {
-		return false
-	}
-	e := errors.FromError(err)
-	return e.Reason == ErrorReason_USER_MACHINE_ACCOUNT.String() && e.Code == 400
-}
-
-// USER_MACHINE_ACCOUNT 机器账号不能登录、不能改密码 / 资料 / 头像，也不能被当作人类账号编辑，映射 HTTP 400。
-func ErrorUserMachineAccount(format string, args ...interface{}) *errors.Error {
-	return errors.New(400, ErrorReason_USER_MACHINE_ACCOUNT.String(), fmt.Sprintf(format, args...))
-}
-
 // DEPT_LIMIT_EXCEEDED 部门总数或单个用户所属部门数超过上限，映射 HTTP 400。
 func IsDeptLimitExceeded(err error) bool {
 	if err == nil {

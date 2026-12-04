@@ -30,8 +30,6 @@ type mutation struct {
 	business  string
 	alerts    int
 	saved     bool
-	// agentRef 本次写入要交给运维 Agent 域入队的任务引用（nil = 不入队）。
-	agentRef *AgentTaskRef
 }
 
 // hookEvent 待入出站箱的领域事件。
@@ -53,18 +51,6 @@ func (m *mutation) notify(n notice) { m.notices = append(m.notices, n) }
 
 func (m *mutation) hook(eventType string, detail any) {
 	m.hooks = append(m.hooks, hookEvent{eventType: eventType, detail: detail})
-}
-
-// agent 标记本次写入要为该故障入队一次运维 Agent 诊断任务（提交时经 Deps.Agent 同事务写入；未装配 Agent 域即忽略）。
-func (m *mutation) agent(reason string) {
-	inc := m.inc
-	m.agentRef = &AgentTaskRef{IncidentID: inc.ID, Number: inc.Number, Title: inc.Title, Severity: inc.Severity, BusinessID: inc.BusinessID, RuleID: inc.RuleID, Reason: reason, Kind: "diagnose"}
-}
-
-// agentPostmortem 标记本次写入要入队一次「经验沉淀」任务（复盘完成，每个版本一次）；是否有可用的 Profile 由 Agent 域决定。
-func (m *mutation) agentPostmortem(version int32) {
-	inc := m.inc
-	m.agentRef = &AgentTaskRef{IncidentID: inc.ID, Number: inc.Number, Title: inc.Title, Severity: inc.Severity, BusinessID: inc.BusinessID, RuleID: inc.RuleID, Reason: "postmortem", Kind: "postmortem", Version: version}
 }
 
 func (m *mutation) action(kind int32, refID string, payload any) {
@@ -121,11 +107,8 @@ func (m *mutation) commit(ctx context.Context) error {
 		for _, n := range m.notices {
 			payload := m.uc.basePayload(m.inc, m.names, m.business, m.alerts)
 			payload["actor_name"] = m.names["user:"+m.actorID]
-			switch m.actorType {
-			case ActorSystem:
+			if m.actorType == ActorSystem {
 				payload["actor_name"] = "系统"
-			case ActorAgent:
-				payload["actor_name"] = "Agent · " + m.names["user:"+m.actorID]
 			}
 			if err := m.uc.emitTx(ctx, m.tx, m.inc, n, payload); err != nil {
 				return err
@@ -144,11 +127,6 @@ func (m *mutation) commit(ctx context.Context) error {
 		}
 		a.ID = id
 		if err := m.uc.d.Actions.EnqueueTx(ctx, m.tx, a); err != nil {
-			return err
-		}
-	}
-	if m.agentRef != nil && m.uc.d.Agent != nil && !m.inc.IsDrill {
-		if err := m.uc.d.Agent.Enqueue(ctx, m.tx, *m.agentRef); err != nil {
 			return err
 		}
 	}

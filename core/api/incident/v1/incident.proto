@@ -151,7 +151,7 @@ service IncidentService {
     option (system.v1.title) = "故障转工单";
   }
   // GetIncidentContext 一次返回故障的全部上下文（故障、告警、资源与影响面、变更、时间线、公告、推荐预案、相似故障）：
-  // 页面首屏、AI 摘要、页内助手与 Agent 共用；摘要级字段，下钻走各域接口。
+  // 页面首屏、AI 摘要、页内助手共用；摘要级字段，下钻走各域接口。
   rpc GetIncidentContext(GetIncidentContextRequest) returns (GetIncidentContextResponse) {
     option (google.api.http) = {get: "/api/v1/incident/{id}/context"};
     option (system.v1.title) = "查询故障上下文";
@@ -190,30 +190,6 @@ service IncidentService {
     };
     option (system.v1.title) = "忽略候选故障";
   }
-  // AcquireAgentLease 取得故障的 Agent 租约（同一时刻至多一个 Agent 任务）；持有者的发现 / 建议标记为 Agent。
-  rpc AcquireAgentLease(AgentLeaseRequest) returns (IncidentResponse) {
-    option (google.api.http) = {
-      post: "/api/v1/incident/{id}/agent:acquire"
-      body: "*"
-    };
-    option (system.v1.title) = "获取故障 Agent 租约";
-  }
-  // ReleaseAgentLease 释放 Agent 租约（持有者自己释放，或指挥「停止 Agent」）。
-  rpc ReleaseAgentLease(AgentLeaseRequest) returns (IncidentResponse) {
-    option (google.api.http) = {
-      post: "/api/v1/incident/{id}/agent:release"
-      body: "*"
-    };
-    option (system.v1.title) = "释放故障 Agent 租约";
-  }
-  // AddFinding Agent 回写一条发现（须持有租约；只能追加）。
-  rpc AddFinding(AddFindingRequest) returns (TimelineItemResponse) {
-    option (google.api.http) = {
-      post: "/api/v1/incident/{id}/finding"
-      body: "*"
-    };
-    option (system.v1.title) = "写入故障 Agent 发现";
-  }
   // ListIncidentOptions 候选项：值班表 / 通知群 / 用户等表单下拉用（最小披露）。
   rpc ListIncidentOptions(ListIncidentOptionsRequest) returns (ListIncidentOptionsResponse) {
     option (google.api.http) = {get: "/api/v1/incident-option"};
@@ -235,7 +211,7 @@ message Incident {
   int32 status = 5;
   // 复盘状态：0=无需 1=待复盘 2=进行中 3=已完成。
   int32 review_status = 6;
-  // 来源：1=手工 2=规则 3=开放接口 4=Agent。
+  // 来源：1=手工 2=规则 3=开放接口。
   int32 source = 7;
   // source_ref 来源对象（触发规则 / 接入源）。
   NamedRef source_ref = 8;
@@ -293,10 +269,6 @@ message Incident {
   int32 proposal_pending = 34;
   // 是否允许低风险建议自动通过。
   bool auto_approve = 35;
-  // 当前持有处置租约的 Agent。
-  NamedRef agent_owner = 36;
-  // Agent 租约到期时间。
-  google.protobuf.Timestamp agent_lease_until = 37;
   // 复盘截止时间。
   google.protobuf.Timestamp review_due = 38;
   // 最近活动时间。
@@ -652,8 +624,6 @@ message EventDetail {
   int32 version = 12;
   // change 变更引用：domain / kind / ref_id / summary。
   ChangeRef change = 13;
-  // finding Agent 发现。
-  Finding finding = 14;
   // 附件 ID。
   repeated string file_ids = 15;
   // 执行载体类型。
@@ -670,7 +640,7 @@ message TimelineItem {
   string id = 1;
   // 记录类型。
   string type = 2;
-  // 操作者类型：1=用户 2=系统 3=Agent。
+  // 操作者类型：1=用户 2=系统。
   int32 actor_type = 3;
   // 操作者。
   NamedRef actor = 4;
@@ -1147,55 +1117,6 @@ message DismissCandidateRequest {
 
 // DismissCandidateResponse 忽略候选响应。
 message DismissCandidateResponse {}
-
-// AgentLeaseRequest 租约请求。
-message AgentLeaseRequest {
-  // 故障 ID。
-  string id = 1 [(buf.validate.field).string.uuid = true];
-  // ttl_s 租约时长（秒），获取时用；0 = 缺省 1800，上限 7200。
-  int32 ttl_s = 2 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 7200
-  }];
-}
-
-// Finding Agent 发现。
-message Finding {
-  // 发现标题。
-  string title = 1 [(buf.validate.field).string = {
-    min_len: 1
-    max_len: 255
-  }];
-  // 结论。
-  string conclusion = 2 [(buf.validate.field).string.max_len = 4000];
-  // confidence 置信度 0-100。
-  int32 confidence = 3 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 100
-  }];
-  // evidence 证据引用（告警 ID / 变更引用 / 查询表达式与结果片段），至多 20 条。
-  repeated string evidence = 4 [(buf.validate.field).repeated = {
-    max_items: 20
-    items: {
-      string: {max_len: 2000}
-    }
-  }];
-  // 建议的下一步。
-  string next_step = 5 [(buf.validate.field).string.max_len = 2000];
-  // run_id 产出该发现的 Agent 运行 ID（Agent 写入时携带；点击发现可跳到运行详情）。
-  string run_id = 6 [
-    (buf.validate.field).string.uuid = true,
-    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
-  ];
-}
-
-// AddFindingRequest 写入发现。
-message AddFindingRequest {
-  // 故障 ID。
-  string id = 1 [(buf.validate.field).string.uuid = true];
-  // 发现内容。
-  Finding finding = 2 [(buf.validate.field).required = true];
-}
 
 // ListIncidentOptionsRequest 候选项请求。
 message ListIncidentOptionsRequest {

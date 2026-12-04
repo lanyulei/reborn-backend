@@ -18,7 +18,7 @@ func CallerFromContext(ctx context.Context) (biz.Caller, error) {
 	return biz.Caller{UserID: userID, Username: systemservice.UsernameFromContext(ctx), ClientIP: systemservice.ClientIP(ctx)}, nil
 }
 
-// Forward 一元接口的转发样板：取身份 → PlaneUsecase.Forward → 解码为响应类型。助手 / 智能体的每个一元接口一行映射。
+// Forward 一元接口的转发样板：取身份 → PlaneUsecase.Forward → 解码为响应类型。助手的每个一元接口一行映射。
 func Forward[Req, Resp proto.Message](ctx context.Context, uc *biz.PlaneUsecase, operation string, req Req) (Resp, error) {
 	var zero Resp
 	caller, err := CallerFromContext(ctx)

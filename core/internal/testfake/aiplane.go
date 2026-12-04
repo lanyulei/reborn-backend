@@ -14,14 +14,13 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/planeid"
 )
 
-// AIPlane 是 AI 数据面的内存桩：实现 biz/aiplane 的 Plane（转发目标）与 ProfileAccounts（机器令牌的登记判定）。
-// 缺省「未配置」（Configured=false）：助手 / 智能体接口返回 503 AI_PLANE_UNAVAILABLE。测试可以 Serve 一个
+// AIPlane 是 AI 数据面的内存桩：实现 biz/aiplane 的 Plane（转发目标）。
+// 缺省「未配置」（Configured=false）：助手接口返回 503 AI_PLANE_UNAVAILABLE。测试可以 Serve 一个
 // http.Handler 充当数据面：Call / Stream / Complete 会把信封按 kit/aicontract 的路由发给它（经 httptest），
 // 于是能断言 core 发出的请求（身份头、委托令牌、可用工具）与 SSE 中继。
 type AIPlane struct {
 	mu         sync.Mutex
 	configured bool
-	registered map[string]bool
 	server     *httptest.Server
 	key        []byte
 	status     aicontract.PlaneStatus
@@ -37,7 +36,7 @@ type AIPlaneRequest struct {
 }
 
 // NewAIPlane new an AIPlane（未配置）。
-func NewAIPlane() *AIPlane { return &AIPlane{registered: map[string]bool{}} }
+func NewAIPlane() *AIPlane { return &AIPlane{} }
 
 // Serve 用 handler 充当数据面并标记为已配置；返回的 close 函数由 t.Cleanup 调用。
 func (p *AIPlane) Serve(handler http.Handler) func() {
@@ -46,7 +45,7 @@ func (p *AIPlane) Serve(handler http.Handler) func() {
 	p.server = httptest.NewServer(handler)
 	p.configured = true
 	p.key = []byte(strings.Repeat("k", planeid.MinInternalKeyBytes))
-	p.status = aicontract.PlaneStatus{ModelEnabled: true, AgentEnabled: true}
+	p.status = aicontract.PlaneStatus{ModelEnabled: true}
 	return p.server.Close
 }
 
@@ -68,25 +67,11 @@ func (p *AIPlane) Status(context.Context, planeid.Identity) (*aicontract.PlaneSt
 	return &st, nil
 }
 
-// Register 把账号登记为某个启用 Profile 的代理账号（IsRegistered 返回 true）。
-func (p *AIPlane) Register(userID string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.registered[userID] = true
-}
-
 // Configured implements biz.Plane.
 func (p *AIPlane) Configured() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.configured
-}
-
-// IsRegistered implements biz.ProfileAccounts.
-func (p *AIPlane) IsRegistered(_ context.Context, userID string) (bool, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.registered[userID], nil
 }
 
 func (p *AIPlane) post(ctx context.Context, id planeid.Identity, path string, body any) (*http.Response, error) {
@@ -177,7 +162,4 @@ func (p *AIPlane) Complete(ctx context.Context, id planeid.Identity, req aicontr
 	return &out, nil
 }
 
-var (
-	_ biz.Plane           = (*AIPlane)(nil)
-	_ biz.ProfileAccounts = (*AIPlane)(nil)
-)
+var _ biz.Plane = (*AIPlane)(nil)

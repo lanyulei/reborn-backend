@@ -14,7 +14,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
-// 动作建议（功能设计 §5.3 / §8.3）：人 / AI / Agent 想「做一件事」的统一入口。
+// 动作建议（功能设计 §5.3 / §8.3）：人 / AI 想「做一件事」的统一入口。
 // 提出 → 审批（指挥 / 自动）→ 执行（动作发件箱，以预案代理执行人身份经作业 / 流程域）→ 回写 → 验证窗口 → 熔断。
 
 // ProposalUsecase 动作建议。
@@ -51,12 +51,6 @@ type ProposalInput struct {
 	Reason     string
 	Evidence   []string
 	Approve    bool
-	// AutoEligible Agent 申请自动通过：只在提出者持有效租约且为机器账号时生效，其余忽略。
-	AutoEligible bool
-	// AutoMaxTargets Agent 申请自动通过时允许的靶标资源数上限（0 = 不限）。
-	AutoMaxTargets int32
-	// AutoEnvs Agent 申请自动通过时允许的资源环境（空 = 不限）：作业靶标的真实环境不在其中即转人工。
-	AutoEnvs []string
 }
 
 // idemKey 幂等键：动作种类 + 对象 + 参数 + 靶标。
@@ -181,10 +175,7 @@ func (uc *ProposalUsecase) Create(ctx context.Context, userID, incidentID string
 			return err
 		}
 		actorType := ActorUser
-		if m.inc.AgentOwner == userID && m.inc.AgentLeaseUntil != nil && m.inc.AgentLeaseUntil.After(m.now) {
-			actorType = ActorAgent
-			m.actorType = ActorAgent
-		} else if !a.canHandle() {
+		if !a.canHandle() {
 			return ErrForbidden
 		}
 		if in.Approve && !a.canManage() {
@@ -193,11 +184,6 @@ func (uc *ProposalUsecase) Create(ctx context.Context, userID, incidentID string
 		p, err := uc.build(ctx, m.inc, in, actorType, userID, settings)
 		if err != nil {
 			return err
-		}
-		if actorType == ActorAgent {
-			if err := uc.applyAgentAuto(ctx, m.tx, m.inc, p, in, userID, settings); err != nil {
-				return err
-			}
 		}
 		if in.Approve && actorType == ActorUser {
 			p.Status, p.DecidedBy, p.DecidedTime = ProposalApproved, userID, ptr(m.now)
@@ -283,9 +269,6 @@ func (uc *ProposalUsecase) build(ctx context.Context, inc *Incident, in Proposal
 		}
 		// 直接给出的动作：风险按最高档处理、须指挥审批、以提出者本人身份执行。
 		p.Risk, approval, agentUser = RiskHigh, ApprovalCommander, actorID
-		if actorType != ActorUser {
-			return nil, detail(ErrProposalInvalid, "agents can only propose playbook steps")
-		}
 	default:
 		return nil, detail(ErrProposalInvalid, "a playbook step or an action is required")
 	}
@@ -322,102 +305,6 @@ func autoApproved(approval, proposerType, risk int32, inc *Incident, settings *S
 		return true
 	}
 	return proposerType == ActorUser && risk <= RiskMedium
-}
-
-// applyAgentAuto 运维 Agent 提出的建议能否自动通过：在 build 的通用判定之上，再要求（1）提出者申请了自动且是机器账号
-// （auto_eligible 只有机器账号可写），（2）故障侧的数据条件——同一资源同一预案步骤在冷却期内没有自动执行过、
-// 全局与同业务自动执行中的建议未达上限。任一不满足即转人工，并把原因记进依据，审批者看得见。
-func (uc *ProposalUsecase) applyAgentAuto(ctx context.Context, tx Tx, inc *Incident, p *Proposal, in ProposalInput, userID string, settings *Settings) error {
-	requested := in.AutoEligible
-	if requested && uc.d.Accounts != nil {
-		machine, err := uc.d.Accounts.IsMachine(ctx, userID)
-		if err != nil {
-			return err
-		}
-		p.AutoEligible = machine
-	}
-	if !p.Auto {
-		return nil
-	}
-	manual := func(reason string) {
-		p.Auto = false
-		p.Evidence = append(p.Evidence, "转人工审批："+reason)
-	}
-	if !p.AutoEligible {
-		manual("Agent 未申请自动通过")
-		return nil
-	}
-	if in.AutoMaxTargets > 0 && len(p.Action.CIIDs) > int(in.AutoMaxTargets) {
-		manual(fmt.Sprintf("靶标资源 %d 个，超过 Agent 允许自动执行的上限 %d", len(p.Action.CIIDs), in.AutoMaxTargets))
-		return nil
-	}
-	if reason, err := uc.autoEnvMismatch(ctx, p, in.AutoEnvs); err != nil {
-		return err
-	} else if reason != "" {
-		manual(reason)
-		return nil
-	}
-	if p.PlaybookID != "" && settings.AgentAutoCooldownMinutes > 0 {
-		last, err := uc.d.Proposals.LastAutoExec(ctx, p.Action.CIIDs, p.PlaybookID, p.StepIndex)
-		if err != nil {
-			return err
-		}
-		if last != nil && uc.now().Sub(*last) < time.Duration(settings.AgentAutoCooldownMinutes)*time.Minute {
-			manual(fmt.Sprintf("同一资源的该预案步骤 %d 分钟内已自动执行过", settings.AgentAutoCooldownMinutes))
-			return nil
-		}
-	}
-	// 配额检查与随后的自动批准写入在同一把全局咨询锁下：只锁故障行挡不住别的故障上并发提出的 Agent 建议。
-	if err := uc.d.Proposals.LockAutoExecTx(ctx, tx); err != nil {
-		return err
-	}
-	global, business, err := uc.d.Proposals.CountAutoRunning(ctx, inc.BusinessID)
-	if err != nil {
-		return err
-	}
-	if settings.AgentAutoMaxRunning > 0 && global >= int(settings.AgentAutoMaxRunning) {
-		manual(fmt.Sprintf("全局自动执行中的建议已达 %d 条", settings.AgentAutoMaxRunning))
-		return nil
-	}
-	if inc.BusinessID != "" && settings.AgentAutoMaxRunningPerBusiness > 0 && business >= int(settings.AgentAutoMaxRunningPerBusiness) {
-		manual(fmt.Sprintf("同一业务自动执行中的建议已达 %d 条", settings.AgentAutoMaxRunningPerBusiness))
-	}
-	return nil
-}
-
-// autoEnvMismatch 核对作业靶标的真实环境是否都在 Agent 允许自动执行的环境之内；不满足时返回转人工的原因。
-//
-// Agent 侧的环境限制是按它读到的工具输出里出现过的环境判定的——那是模型看到的文字，可以被告警标签、
-// 资源名称之类的外部内容带偏。这里以资源管理里的记录为准再核一遍：靶标查不到、或靶标由作业模板自己
-// 决定（核对不了）时同样转人工。
-func (uc *ProposalUsecase) autoEnvMismatch(ctx context.Context, p *Proposal, envs []string) (string, error) {
-	if len(envs) == 0 || p.Action.Kind != "job" {
-		return "", nil
-	}
-	if len(p.Action.CIIDs) == 0 {
-		return "靶标由作业模板决定，无法核对其环境是否在 Agent 允许自动执行的范围内", nil
-	}
-	found := 0
-	for batch := range slices.Chunk(p.Action.CIIDs, MaxCardsPerLookup) {
-		cards, err := uc.d.CMDB.Cards(ctx, batch)
-		if err != nil {
-			return "", err
-		}
-		for _, c := range cards {
-			found++
-			if !slices.ContainsFunc(envs, func(e string) bool { return strings.EqualFold(e, c.Env) }) {
-				env := c.Env
-				if env == "" {
-					env = "未分环境"
-				}
-				return fmt.Sprintf("靶标资源 %s 的环境（%s）不在 Agent 允许自动执行的环境之内", truncate(c.Name, 60), env), nil
-			}
-		}
-	}
-	if found != len(p.Action.CIIDs) {
-		return "部分靶标资源在资源管理里查不到，无法核对其环境", nil
-	}
-	return "", nil
 }
 
 // actionName 动作对象是否可用（以执行人身份）。

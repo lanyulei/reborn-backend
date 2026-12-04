@@ -2,23 +2,23 @@
 #   export REBORN_DATA_DATABASE_SOURCE='<DSN>'
 #   export REBORN_AI_INTERNAL_KEY='<与 core 的 ai.internal_key 读同一个变量，至少 32 字节>'
 #   export REBORN_LLM_API_KEY='<模型 API Key>'
-# 数据库连接（data.database）与事件总线地址（bus.url）全部服务一致，定义在共享基线 kit/bootstrap/shared.yaml，
+# 数据库连接（data.database）全部服务一致，定义在共享基线 kit/bootstrap/shared.yaml，
 # 取值由环境变量注入（本地见 backend/.env.example）；这里只写本服务特有的段，以及要偏离基线的值。
 server:
   http:
     addr: 0.0.0.0:8070
     timeout: 30s
-  # 进程角色：api = 内部接口；worker = agent-runner / agent-purge / 总线消费者 / 发件箱 relay。空 = 全部。
+  # 进程角色：api = 内部接口；worker = catalog-refresh 等后台循环。空 = 全部。
   roles: []
 plane:
   # 与 core 的 ai.internal_key 是同一个密钥、同一个环境变量；启动时按指纹核对。
   internal_key: ${AI_INTERNAL_KEY:}
-  # core 的地址：工具回环（以委托令牌 / 机器令牌调 core 的公开接口）与 core 的内部接口都发到这里。
+  # core 的地址：工具回环（以委托令牌调 core 的公开接口）与 core 的内部接口都发到这里。
   core_addr: ${AI_CORE_ADDR:http://127.0.0.1:8010}
   catalog_refresh: 60s
 llm:
   # OpenAI 兼容模型接入；api_key 由环境变量注入：export REBORN_LLM_API_KEY=...
-  # 未设置时解析为空串：助手与智能体停用（Chat 返回 ASSISTANT_DISABLED）。
+  # 未设置时解析为空串：助手与一次性补全停用（Chat 返回 ASSISTANT_DISABLED）。
   base_url: https://api.deepseek.com
   api_key: ${LLM_API_KEY:}
   model: deepseek-flash
@@ -27,26 +27,7 @@ llm:
   tool_timeout: 5s
   max_steps: 20
   max_concurrent_runs: 8
-agent:
-  # 运维 Agent：以机器账号对故障做无人值守诊断，并按预案提出处置建议（设计见 backend/docs/ops-agent-functional-design.md）。
-  enabled: true
-  task_timeout: 480s
-  max_steps: 20
-  max_concurrent_tasks: 3
-  daily_prompt_token_budget: 2000000
-  daily_completion_token_budget: 300000
-  tool_timeout_overrides:
-    "/job.v1.JobExecutionService/GetJobExecutionLog": 15s
-    "/k8s.v1.K8sInsightService/DiagnosePod": 15s
-    "/k8s.v1.K8sInsightService/DiagnoseWorkload": 15s
-  # 运行记录及其助手会话的保留期（protojson 秒格式；90 天）。
-  retention: 7776000s
-  queue_ttl: 600s
 complete:
   daily_prompt_token_budget: 500000
   daily_completion_token_budget: 100000
   max_concurrent: 2
-bus:
-  # 本服务的 NATS 用户：发布权限限定 reborn.ai.>，订阅 reborn.core.incident.*（见 deploy/nats/nats.dev.conf）。
-  user: ${BUS_USER_AI:}
-  password: ${BUS_PASSWORD_AI:}

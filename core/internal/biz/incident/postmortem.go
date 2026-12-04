@@ -221,7 +221,6 @@ func (uc *PostmortemUsecase) Complete(ctx context.Context, userID, incidentID, n
 		}
 		m.inc.RootCause = truncate(cur.Doc.RootCause, 4000)
 		m.event(EventReview, EventDetail{Version: cur.CurrentVersion, Text: cleanText(note)})
-		m.agentPostmortem(cur.CurrentVersion)
 		pm = cur
 		return nil
 	})
@@ -284,7 +283,7 @@ func (uc *PostmortemUsecase) GenerateTimeline(ctx context.Context, incidentID st
 	if err != nil {
 		return "", err
 	}
-	events, err := uc.d.Events.Recent(ctx, incidentID, []string{EventNotify, EventMemberAdd, EventMemberRemove, EventAgentLease, EventEdit}, 500)
+	events, err := uc.d.Events.Recent(ctx, incidentID, []string{EventNotify, EventMemberAdd, EventMemberRemove, EventEdit}, 500)
 	if err != nil {
 		return "", err
 	}
@@ -308,11 +307,8 @@ func (uc *PostmortemUsecase) GenerateTimeline(ctx context.Context, incidentID st
 func timelineLine(it *TimelineItem) string {
 	d := it.Detail
 	actor := it.ActorName
-	switch it.ActorType {
-	case ActorSystem:
+	if it.ActorType == ActorSystem {
 		actor = "系统"
-	case ActorAgent:
-		actor = "Agent"
 	}
 	switch it.Type {
 	case EventOpened:
@@ -345,10 +341,6 @@ func timelineLine(it *TimelineItem) string {
 		return fmt.Sprintf("动作建议「%s」%s", d.ProposalTitle, proposalStatusLabel(d.To))
 	case EventProposalResult:
 		return fmt.Sprintf("动作「%s」%s：%s", d.ProposalTitle, proposalStatusLabel(d.To), truncate(d.Text, 200))
-	case EventFinding:
-		if d.Finding != nil {
-			return "Agent 发现：" + d.Finding.Title
-		}
 	case EventMergedFrom:
 		return "合并了故障 " + d.IncidentNumber
 	case EventReopen:

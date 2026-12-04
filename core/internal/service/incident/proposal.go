@@ -26,7 +26,6 @@ func toProtoProposal(v *biz.ProposalView) *v1.Proposal {
 		Proposer: named(p.ProposerID, v.ProposerName), DecidedBy: named(p.DecidedBy, v.DecidedByName), DecidedTime: protoTime(p.DecidedTime), DecisionNote: p.DecisionNote,
 		ExpireTime: timestamppb.New(p.ExpireTime), ExecKind: p.ExecKind, ExecRef: p.ExecRef, ExecUser: named(p.ExecUser, v.ExecUserName), Result: p.Result,
 		VerifyUntil: protoTime(p.VerifyUntil), CreateTime: timestamppb.New(p.CreateTime), UpdateTime: timestamppb.New(p.UpdateTime), CanDecide: v.CanDecide, ExecUrl: v.ExecURL,
-		AutoEligible: p.AutoEligible,
 	}
 	if vr := p.VerifyResult; vr != nil {
 		out.VerifyResult = &v1.VerifyResult{AlertsBefore: vr.AlertsBefore, AlertsAfter: vr.AlertsAfter, Resolved: vr.Resolved, NewAlerts: vr.NewAlerts, Worse: vr.Worse, CheckedTime: timestamppb.New(vr.CheckedTime)}
@@ -57,7 +56,7 @@ func (s *ProposalService) CreateProposal(ctx context.Context, req *v1.CreateProp
 	if err != nil {
 		return nil, err
 	}
-	in := biz.ProposalInput{PlaybookID: req.GetPlaybookId(), StepIndex: req.GetStepIndex(), Title: req.GetTitle(), Reason: req.GetReason(), Evidence: req.GetEvidence(), Approve: req.GetApprove(), AutoEligible: req.GetAutoEligible(), AutoMaxTargets: req.GetAutoMaxTargets(), AutoEnvs: req.GetAutoEnvs()}
+	in := biz.ProposalInput{PlaybookID: req.GetPlaybookId(), StepIndex: req.GetStepIndex(), Title: req.GetTitle(), Reason: req.GetReason(), Evidence: req.GetEvidence(), Approve: req.GetApprove()}
 	if a := req.GetAction(); a != nil && a.GetRef() != "" {
 		in.Action = &biz.ProposalAction{Kind: a.GetKind(), Ref: a.GetRef(), Params: a.GetParams(), CIIDs: a.GetCiIds()}
 	}

@@ -36,7 +36,7 @@ const (
 	ErrorReason_INCIDENT_TIME_RANGE_INVALID ErrorReason = 3
 	// INCIDENT_SECRET_UNAVAILABLE 加密主密钥未配置，无法签发分享链接或保存 Webhook 密钥，映射 HTTP 503。
 	ErrorReason_INCIDENT_SECRET_UNAVAILABLE ErrorReason = 4
-	// INCIDENT_RATE_LIMITED 请求过于频繁（匿名访问 / 开放接口 / Agent 写入），映射 HTTP 429。
+	// INCIDENT_RATE_LIMITED 请求过于频繁（匿名访问 / 开放接口），映射 HTTP 429。
 	ErrorReason_INCIDENT_RATE_LIMITED ErrorReason = 5
 	// INCIDENT_NOT_FOUND 故障不存在，映射 HTTP 404。
 	ErrorReason_INCIDENT_NOT_FOUND ErrorReason = 10
@@ -50,8 +50,6 @@ const (
 	ErrorReason_INCIDENT_ALERT_NOT_FOUND ErrorReason = 14
 	// INCIDENT_REVIEW_REQUIRED 复盘未完成，不能关闭，映射 HTTP 409。
 	ErrorReason_INCIDENT_REVIEW_REQUIRED ErrorReason = 15
-	// INCIDENT_AGENT_BUSY 该故障已有 Agent 任务在进行，映射 HTTP 409。
-	ErrorReason_INCIDENT_AGENT_BUSY ErrorReason = 16
 	// INCIDENT_BUSINESS_NOT_FOUND 业务不存在，映射 HTTP 404。
 	ErrorReason_INCIDENT_BUSINESS_NOT_FOUND ErrorReason = 20
 	// INCIDENT_BUSINESS_CODE_EXISTS 业务编码已存在，映射 HTTP 409。
@@ -131,7 +129,6 @@ var (
 		13:  "INCIDENT_ALERT_LINKED",
 		14:  "INCIDENT_ALERT_NOT_FOUND",
 		15:  "INCIDENT_REVIEW_REQUIRED",
-		16:  "INCIDENT_AGENT_BUSY",
 		20:  "INCIDENT_BUSINESS_NOT_FOUND",
 		21:  "INCIDENT_BUSINESS_CODE_EXISTS",
 		22:  "INCIDENT_BUSINESS_INVALID",
@@ -177,7 +174,6 @@ var (
 		"INCIDENT_ALERT_LINKED":          13,
 		"INCIDENT_ALERT_NOT_FOUND":       14,
 		"INCIDENT_REVIEW_REQUIRED":       15,
-		"INCIDENT_AGENT_BUSY":            16,
 		"INCIDENT_BUSINESS_NOT_FOUND":    20,
 		"INCIDENT_BUSINESS_CODE_EXISTS":  21,
 		"INCIDENT_BUSINESS_INVALID":      22,
@@ -243,7 +239,7 @@ var File_incident_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_incident_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1eincident/v1/error_reason.proto\x12\vincident.v1\x1a\x13errors/errors.proto*\xcf\f\n" +
+	"\x1eincident/v1/error_reason.proto\x12\vincident.v1\x1a\x13errors/errors.proto*\xb0\f\n" +
 	"\vErrorReason\x12\x18\n" +
 	"\x14INCIDENT_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x12INCIDENT_FORBIDDEN\x10\x01\x1a\x04\xa8E\x93\x03\x12#\n" +
@@ -257,8 +253,7 @@ const file_incident_v1_error_reason_proto_rawDesc = "" +
 	"\x16INCIDENT_STATE_INVALID\x10\f\x1a\x04\xa8E\x99\x03\x12\x1f\n" +
 	"\x15INCIDENT_ALERT_LINKED\x10\r\x1a\x04\xa8E\x99\x03\x12\"\n" +
 	"\x18INCIDENT_ALERT_NOT_FOUND\x10\x0e\x1a\x04\xa8E\x94\x03\x12\"\n" +
-	"\x18INCIDENT_REVIEW_REQUIRED\x10\x0f\x1a\x04\xa8E\x99\x03\x12\x1d\n" +
-	"\x13INCIDENT_AGENT_BUSY\x10\x10\x1a\x04\xa8E\x99\x03\x12%\n" +
+	"\x18INCIDENT_REVIEW_REQUIRED\x10\x0f\x1a\x04\xa8E\x99\x03\x12%\n" +
 	"\x1bINCIDENT_BUSINESS_NOT_FOUND\x10\x14\x1a\x04\xa8E\x94\x03\x12'\n" +
 	"\x1dINCIDENT_BUSINESS_CODE_EXISTS\x10\x15\x1a\x04\xa8E\x99\x03\x12#\n" +
 	"\x19INCIDENT_BUSINESS_INVALID\x10\x16\x1a\x04\xa8E\x90\x03\x12\"\n" +

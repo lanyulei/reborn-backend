@@ -58,7 +58,6 @@ var permissionCatalog = slices.Concat(
 	catalogJob,
 	catalogK8s,
 	catalogIncident,
-	catalogAgent,
 )
 
 // catalogIndexes 是目录的码索引（注册表不可变，进程内构建一次）。

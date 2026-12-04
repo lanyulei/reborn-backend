@@ -11,7 +11,7 @@ server:
   # 环境变量 SERVER_ROLES（逗号分隔）优先。分开部署时须保证至少有一个进程承担 worker 角色。
   roles: []
   # worker 角色要跑的后台循环分组（留空 = 全部）：oncall / file / workflow / ticket / monitor / k8s / job /
-  # knowledge / incident / agent。环境变量 SERVER_LOOPS 优先。分开部署时每个分组都要有进程在跑。
+  # knowledge / incident。环境变量 SERVER_LOOPS 优先。分开部署时每个分组都要有进程在跑。
   loops: []
 data:
   upload:
@@ -62,8 +62,8 @@ security:
     # 取值过小会放大数据库读放大，过大则跨实例生效延迟变长；界 1s~10m。
     policy_ttl: 30s
 ai:
-  # AI 数据面（backend/ai）：助手对话、智能体、监控 / 故障 AI 摘要都由它执行，core 只做鉴权、授权、转发与 SSE 中继。
-  # addr 为空 = 未部署：助手 / 智能体接口返回 503 AI_PLANE_UNAVAILABLE，AI 摘要跳过，其余功能不受影响。
+  # AI 数据面（backend/ai）：助手对话、监控 / 故障 AI 摘要都由它执行，core 只做鉴权、授权、转发与 SSE 中继。
+  # addr 为空 = 未部署：助手接口返回 503 AI_PLANE_UNAVAILABLE，AI 摘要跳过，其余功能不受影响。
   #   export REBORN_AI_ADDR=http://127.0.0.1:8070
   #   export REBORN_AI_INTERNAL_KEY='<openssl rand -hex 32>'   # 与数据面读同一个变量；启动时按指纹核对
   addr: ${AI_ADDR:}

@@ -23,7 +23,7 @@ import (
 
 // IncidentProviderSet 上述适配器的构造函数，由 ProviderSet 聚合。
 var IncidentProviderSet = wire.NewSet(
-	NewIncidentDirectory, NewIncidentAdmins, NewIncidentAccounts, NewIncidentPermissions, NewIncidentDuty, NewIncidentOncallGroups, NewIncidentSchedules,
+	NewIncidentDirectory, NewIncidentAdmins, NewIncidentPermissions, NewIncidentDuty, NewIncidentOncallGroups, NewIncidentSchedules,
 	NewIncidentAlerts, NewIncidentMatchers, NewIncidentCMDB, NewIncidentChangeSources, NewIncidentTickets, NewIncidentWorkflows,
 	NewIncidentJobs, NewIncidentFiles, NewIncidentWorkdays, NewIncidentSiteURL,
 )

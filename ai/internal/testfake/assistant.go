@@ -97,27 +97,6 @@ func (v conversationView) Get(_ context.Context, id, userID string) (*biz.Conver
 	return &cp, nil
 }
 
-func (v conversationView) GetAny(_ context.Context, id string) (*biz.Conversation, error) {
-	v.s.mu.RLock()
-	defer v.s.mu.RUnlock()
-	e, ok := v.s.conversations[id]
-	if !ok || e.deleted {
-		return nil, biz.ErrConversationNotFound
-	}
-	cp := e.conv
-	return &cp, nil
-}
-
-func (v conversationView) Purge(_ context.Context, ids []string) error {
-	v.s.mu.Lock()
-	defer v.s.mu.Unlock()
-	for _, id := range ids {
-		delete(v.s.conversations, id)
-		delete(v.s.messages, id)
-	}
-	return nil
-}
-
 func (v conversationView) List(_ context.Context, userID string, page, pageSize int64) ([]*biz.Conversation, int64, error) {
 	v.s.mu.RLock()
 	items := make([]*biz.Conversation, 0, len(v.s.conversations))

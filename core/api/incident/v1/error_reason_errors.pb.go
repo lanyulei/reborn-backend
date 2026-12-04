@@ -81,7 +81,7 @@ func ErrorIncidentSecretUnavailable(format string, args ...interface{}) *errors.
 	return errors.New(503, ErrorReason_INCIDENT_SECRET_UNAVAILABLE.String(), fmt.Sprintf(format, args...))
 }
 
-// INCIDENT_RATE_LIMITED 请求过于频繁（匿名访问 / 开放接口 / Agent 写入），映射 HTTP 429。
+// INCIDENT_RATE_LIMITED 请求过于频繁（匿名访问 / 开放接口），映射 HTTP 429。
 func IsIncidentRateLimited(err error) bool {
 	if err == nil {
 		return false
@@ -90,7 +90,7 @@ func IsIncidentRateLimited(err error) bool {
 	return e.Reason == ErrorReason_INCIDENT_RATE_LIMITED.String() && e.Code == 429
 }
 
-// INCIDENT_RATE_LIMITED 请求过于频繁（匿名访问 / 开放接口 / Agent 写入），映射 HTTP 429。
+// INCIDENT_RATE_LIMITED 请求过于频繁（匿名访问 / 开放接口），映射 HTTP 429。
 func ErrorIncidentRateLimited(format string, args ...interface{}) *errors.Error {
 	return errors.New(429, ErrorReason_INCIDENT_RATE_LIMITED.String(), fmt.Sprintf(format, args...))
 }
@@ -177,20 +177,6 @@ func IsIncidentReviewRequired(err error) bool {
 // INCIDENT_REVIEW_REQUIRED 复盘未完成，不能关闭，映射 HTTP 409。
 func ErrorIncidentReviewRequired(format string, args ...interface{}) *errors.Error {
 	return errors.New(409, ErrorReason_INCIDENT_REVIEW_REQUIRED.String(), fmt.Sprintf(format, args...))
-}
-
-// INCIDENT_AGENT_BUSY 该故障已有 Agent 任务在进行，映射 HTTP 409。
-func IsIncidentAgentBusy(err error) bool {
-	if err == nil {
-		return false
-	}
-	e := errors.FromError(err)
-	return e.Reason == ErrorReason_INCIDENT_AGENT_BUSY.String() && e.Code == 409
-}
-
-// INCIDENT_AGENT_BUSY 该故障已有 Agent 任务在进行，映射 HTTP 409。
-func ErrorIncidentAgentBusy(format string, args ...interface{}) *errors.Error {
-	return errors.New(409, ErrorReason_INCIDENT_AGENT_BUSY.String(), fmt.Sprintf(format, args...))
 }
 
 // INCIDENT_BUSINESS_NOT_FOUND 业务不存在，映射 HTTP 404。

@@ -333,7 +333,7 @@ func TestUserUsecase_ResetPassword(t *testing.T) {
 }
 
 // 自助改密码：现密码错误拒绝（密码不变、会话不吊销）；新密码长度越界拒绝；核对通过则哈希落库并吊销会话；
-// 机器账号与不存在的用户拒绝。
+// 不存在的用户拒绝。
 func TestUserUsecase_ChangeMyPassword(t *testing.T) {
 	t.Parallel()
 	uc, stub := newUserUsecase(t)
@@ -368,10 +368,6 @@ func TestUserUsecase_ChangeMyPassword(t *testing.T) {
 		t.Fatalf("old password must no longer verify, error = %v", err)
 	}
 
-	stub.users[user.ID].Kind = UserKindMachine
-	if err := uc.ChangeMyPassword(ctx, user.ID, "new-secret-123", "another-secret-1"); !errors.Is(err, ErrMachineAccount) {
-		t.Fatalf("ChangeMyPassword(machine) error = %v, want ErrMachineAccount", err)
-	}
 	if err := uc.ChangeMyPassword(ctx, "missing", "x", "another-secret-1"); !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("ChangeMyPassword(missing) error = %v, want ErrUserNotFound", err)
 	}

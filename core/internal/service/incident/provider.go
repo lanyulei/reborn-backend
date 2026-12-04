@@ -91,7 +91,7 @@ func toProtoIncident(v *biz.View) *v1.Incident {
 		MitigateTime: protoTime(in.MitigateTime), ResolveTime: protoTime(in.ResolveTime), FirstResolveTime: protoTime(in.FirstResolve),
 		CloseTime: protoTime(in.CloseTime), ReopenCount: in.ReopenCount, MergedInto: named(in.MergedInto, v.MergedIntoNumber),
 		EscalationLevel: in.EscalationLevel, AlertCount: in.AlertCount, ActiveAlertCount: v.ActiveAlerts, UpdateCount: in.UpdateCount,
-		ProposalPending: in.PendingProposals, AutoApprove: in.AutoApprove, AgentOwner: named(in.AgentOwner, ""), AgentLeaseUntil: protoTime(in.AgentLeaseUntil),
+		ProposalPending: in.PendingProposals, AutoApprove: in.AutoApprove,
 		ReviewDue: protoTime(in.ReviewDue), LastActivityTime: timestamppb.New(in.LastActivity), CanManage: v.CanManage, CanHandle: v.CanHandle,
 		Version: in.Version, CreateTime: timestamppb.New(in.CreateTime), UpdateTime: timestamppb.New(in.UpdateTime),
 		Business: named(in.BusinessID, v.BusinessName), Rule: named(in.RuleID, v.RuleName),
@@ -124,18 +124,11 @@ func toProtoChange(c *biz.ChangeRef, names map[string]string) *v1.ChangeRef {
 	return out
 }
 
-func toProtoFinding(f *biz.Finding) *v1.Finding {
-	if f == nil {
-		return nil
-	}
-	return &v1.Finding{Title: f.Title, Conclusion: f.Conclusion, Confidence: f.Confidence, Evidence: f.Evidence, NextStep: f.NextStep, RunId: f.RunID}
-}
-
 func toProtoEvent(it *biz.TimelineItem) *v1.TimelineItem {
 	d := it.Detail
 	detail := &v1.EventDetail{
 		Text: d.Text, From: d.From, To: d.To, AlertIds: d.AlertIDs, AlertCount: d.AlertCount, Level: d.Level, Version: d.Version,
-		FileIds: d.FileIDs, ExecKind: d.ExecKind, ExecRef: d.ExecRef, Error: d.Error, Finding: toProtoFinding(d.Finding),
+		FileIds: d.FileIDs, ExecKind: d.ExecKind, ExecRef: d.ExecRef, Error: d.Error,
 	}
 	if d.UserID != "" {
 		detail.User = &v1.NamedRef{Id: d.UserID, Name: it.Names["user:"+d.UserID]}
