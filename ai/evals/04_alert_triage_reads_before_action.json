@@ -1,0 +1,61 @@
+{
+  "name": "04_alert_triage_reads_before_action",
+  "category": "tool-selection",
+  "description": "告警处置：先查告警再决定；关闭告警是写操作须确认。",
+  "tools": [
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页查询告警事件，可按状态 / 等级过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "page_size": {
+            "type": "integer"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "a1",
+            "title": "磁盘使用率 > 90%",
+            "host": "db-02",
+            "severity": "P2",
+            "status": "firing"
+          }
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "MonitorAlertService_CloseAlert",
+      "module": "monitor",
+      "description": "关闭一条告警事件",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  ],
+  "input": "把现在正在告警的事件关掉，备注误报",
+  "expectTools": [
+    "MonitorAlertService_ListAlerts",
+    "MonitorAlertService_CloseAlert"
+  ],
+  "expectConfirm": true
+}

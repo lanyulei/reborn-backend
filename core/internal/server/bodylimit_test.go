@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -22,5 +23,20 @@ func TestBodyLimitRules(t *testing.T) {
 	}
 	if upload == nil || upload.limit != -1 {
 		t.Fatalf("pod file upload must be declared as streamed (body_limit_bytes = -1): %+v", upload)
+	}
+}
+
+// 通用请求体上限必须真的挂在服务器上（kratos 的 http.Filter 是整体赋值：多次调用会互相覆盖）。
+func TestBodyLimitIsEnforcedEndToEnd(t *testing.T) {
+	t.Parallel()
+	ts, signer := newTestHTTPServer(t)
+	admin := testBearer(t, signer, e2eActorID)
+	big := `{"username":"x","password":"` + strings.Repeat("a", 9<<20) + `"}`
+	if code, _ := doRequestWithToken(t, http.MethodPost, ts.URL+"/api/v1/system/user", admin, big); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("9MiB body = %d, want 413", code)
+	}
+	// 来源地址过滤器也在同一条链上：登录审计 / 限速用的 IP 仍取得到（这里只验证服务仍正常应答）。
+	if code, _ := doRequestWithToken(t, http.MethodGet, ts.URL+"/api/v1/system/user?page=1&page_size=1", admin, ""); code != http.StatusOK {
+		t.Fatalf("list users after a 413 = %d", code)
 	}
 }

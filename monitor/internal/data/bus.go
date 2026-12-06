@@ -41,7 +41,8 @@ func NewBus(c *kitconf.Bus, logger *slog.Logger) (*natsbus.Bus, func(), error) {
 func NewEngineEventOutbox(d *Data) *pgoutbox.Store {
 	return pgoutbox.Custom(d.Pool,
 		// 不写 done_time：core 未接入总线时它的轮询循环连带领取状态 4 的行，退避判定看 done_time——留空即可立刻领取。
-		dbx.LeaseQueue{Table: "monitor_engine_event", Pending: mc.OutboxPending, DoneCol: "-"},
+		// OrderCol = create_time：relay 保序按入箱时间领取（不按 next_time，否则失败放回的旧事件会被新事件越过）。
+		dbx.LeaseQueue{Table: "monitor_engine_event", Pending: mc.OutboxPending, DoneCol: "-", OrderCol: "create_time"},
 		mc.OutboxRelayed,
 		"t.id::text, t.type, t.object_id::text, t.dedup_key, t.detail, t.create_time, t.attempts",
 		func(row pgx.CollectableRow) (*pgoutbox.Row, error) {

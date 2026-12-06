@@ -34,6 +34,24 @@ func (uc *IncidentUsecase) AddComment(ctx context.Context, userID, id, text stri
 	return out, err
 }
 
+// AddSystemNote 以平台身份在时间线上写一条说明（别的域把与本故障有关的结论写回来，如智能体运行的结论）。不走成员权限
+// ——调用方是受信的后台循环，不是用户请求；已合并的故障不再接受（ErrStateInvalid）。超长的截断。
+func (uc *IncidentUsecase) AddSystemNote(ctx context.Context, id, text string) error {
+	text = truncateBytes(cleanText(text), maxCommentBytes)
+	if text == "" {
+		return invalid("note is empty")
+	}
+	_, err := uc.mutate(ctx, id, ActorSystem, "", func(m *mutation) error {
+		if m.inc.Status == StatusMerged {
+			return ErrStateInvalid
+		}
+		m.event(EventComment, EventDetail{Text: text})
+		m.touch()
+		return nil
+	})
+	return err
+}
+
 // PinEvent 钉住 / 取消钉住（处理人以上）。
 func (uc *IncidentUsecase) PinEvent(ctx context.Context, userID, id, eventID string, pinned bool) (*Event, error) {
 	ev, err := uc.d.Events.Get(ctx, id, eventID)

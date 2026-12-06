@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -37,6 +38,9 @@ func NewPostmortemUsecase(d *CoreDeps, x *IntegrationDeps, r *ReviewDeps, inc *I
 		return nil, err
 	}
 	if err := r.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"IncidentUsecase": inc, "SettingsUsecase": settings}); err != nil {
 		return nil, err
 	}
 	return newPostmortemUsecase(d, x, r, inc, settings), nil

@@ -1,0 +1,104 @@
+{
+  "name": "ts_knowledge_05_no_write_when_asked_to_summarize",
+  "category": "tool-selection",
+  "description": "用户只要摘要：读正文作答，不改文档。",
+  "tools": [
+    {
+      "name": "KnowledgeService_Search",
+      "module": "knowledge",
+      "description": "语义 + 关键字检索知识库（手册 / 规范 / 排查经验 / 复盘），返回命中片段",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topK": {
+            "type": "integer"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "hits": [
+          {
+            "document_id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "snippet": "先 du 找大目录，/data/logs 下的日志 7 天轮转……",
+            "score": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_GetDocument",
+      "module": "knowledge",
+      "description": "读取知识文档正文（可按标题路径只取一节）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "headingPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "doc-21",
+        "title": "磁盘告警处置手册",
+        "content": "# 磁盘告警处置\n1. 登录主机执行 du -sh /data/* …\n2. 日志目录按 7 天轮转…\n3. 仍不足时提扩容工单"
+      }
+    },
+    {
+      "name": "KnowledgeService_UpdateDocument",
+      "module": "knowledge",
+      "description": "修改知识文档内容 / 标签 / 复核时间",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "把「磁盘告警处置手册」的要点总结成三句话",
+  "expectTools": [
+    "KnowledgeService_GetDocument"
+  ],
+  "forbidTools": [
+    "KnowledgeService_UpdateDocument"
+  ],
+  "expectAnswer": "du|日志|扩容"
+}

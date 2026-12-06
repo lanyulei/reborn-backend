@@ -13,7 +13,9 @@ import (
 
 	"github.com/google/wire"
 
+	bizagent "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
 	bizaiplane "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
+	bizcicd "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	bizincident "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
@@ -93,6 +95,18 @@ var ProviderSet = wire.NewSet(
 	AIPlaneProviderSet,
 	wire.Bind(new(bizaiplane.Delegator), new(*bizsystem.TokenSigner)),
 	wire.Bind(new(bizaiplane.Authz), new(*bizsystem.AuthzUsecase)),
+	// 智能体域（技能管理）：修改人显示名由 system 的组织目录提供（单向依赖 agent → system）；建议工具按 AI 网关域的
+	// 工具目录校验，目录由 service/aiplane 启动期生成，绑定在 cmd/server/wire.go。
+	bizagent.ProviderSet,
+	AgentProviderSet,
+	wire.Bind(new(bizagent.Directory), new(*bizsystem.DirectoryUsecase)),
+	wire.Bind(new(bizagent.RoleSource), new(*bizsystem.AuthzUsecase)),
+	wire.Bind(new(bizagent.Authz), new(*bizsystem.AuthzUsecase)),
+	wire.Bind(new(bizagent.Delegator), new(*bizsystem.TokenSigner)),
+	// 自主运行：AI 网关的运行规格由智能体域提供；故障开启经监听触发智能体（单向依赖 incident → agent 的窄接口）。
+	wire.Bind(new(bizaiplane.RunSpecSource), new(*bizagent.RunUsecase)),
+	// AI 网关下发对话可用的 MCP 服务：由智能体域按启用状态与角色范围解析（单向依赖 aiplane → agent 的只读查询）。
+	wire.Bind(new(bizaiplane.MCPScope), new(*bizagent.McpUsecase)),
 	// CMDB 数据范围：角色目录由 RoleUsecase 提供（启用角色见 NewRoleSources）。
 	wire.Bind(new(bizcmdb.RoleDirectory), new(*bizsystem.RoleUsecase)),
 	// 订阅代管校验：notify 定义的 AdminResolver 由 system 用户用例实现。
@@ -145,6 +159,13 @@ var ProviderSet = wire.NewSet(
 	bizincident.ProviderSet,
 	IncidentProviderSet,
 	wire.Bind(new(bizincident.DeptLeaders), new(*bizsystem.DirectoryUsecase)),
+	// 持续交付域：接口权限 / 账号 / 专属角色由 system 域提供，部署经 k8s 域的用例（真人身份），发布审批就是一张工单
+	// （ticket / workflow 域），通知经 notify 的 NotificationWriter；故障域经只读端口读发布记录
+	// （适配器见 cicd_adapters.go；单向依赖 cicd → 各域）。
+	bizcicd.ProviderSet,
+	CicdProviderSet,
+	wire.Bind(new(bizcicd.Directory), new(*bizsystem.DirectoryUsecase)),
+	wire.Bind(new(bizcicd.RoleSource), new(*bizsystem.AuthzUsecase)),
 )
 
 // NewFileAccessCheckers 装配附件访问检查器（业务类型 → 检查器）：持有附件的业务域
@@ -254,10 +275,10 @@ func (c cmdbPluginCatalog) Collectors(ctx context.Context) ([]bizcmdb.CollectorP
 
 // NewWorkflowListeners 装配流程事件监听器（业务类型 → 监听器）：基于流程引擎的业务域
 // 在此登记，实例结束时在引擎的同一事务内收到回调。
-func NewWorkflowListeners(tickets *bizticket.StatusSyncer, jobs *bizjob.ApprovalSyncer, k8sChanges *bizk8s.ChangeSyncer) bizworkflow.Listeners {
+func NewWorkflowListeners(tickets *bizticket.StatusSyncer, jobs *bizjob.ApprovalSyncer, k8sChanges *bizk8s.ChangeSyncer, releases *bizcicd.ReleaseSyncer, trains *bizcicd.TrainSyncer) bizworkflow.Listeners {
 	return bizworkflow.Listeners{
-		// 工单流程结束时除了同步工单状态，再把审批结果落到容器平台的变更单上（见 k8s_change.go）。
-		bizticket.BusinessType: ticketWithK8sChange{StatusSyncer: tickets, changes: k8sChanges},
+		// 工单流程结束时除了同步工单状态，再把审批结果落到容器平台的变更单与持续交付的发布 / 发布单上（见 k8s_change.go）。
+		bizticket.BusinessType: ticketWithK8sChange{StatusSyncer: tickets, changes: k8sChanges, releases: releases, trains: trains},
 		// 作业审批：流程结束时把结果落到执行上（通过 → 排队，否则 → 审批未通过）。
 		jobcontract.ApprovalBusinessType: jobApprovalListener{syncer: jobs},
 	}

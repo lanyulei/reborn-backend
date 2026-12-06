@@ -1,0 +1,358 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdRunService 运行：一次触发产生的作业 DAG。
+//
+// 运行状态：1=待处理 2=排队 3=执行中 4=成功 5=失败 6=已取消 7=结果未知。
+// 作业状态：1=等待前置 2=排队 3=执行中 4=等待外部 5=成功 6=失败 7=已取消 8=跳过 9=结果未知。
+// 作业类型：1=执行节点上跑步骤容器 2=core 执行的平台动作。
+// 步骤状态：0=未开始 1=执行中 2=成功 3=失败 4=跳过 5=已取消。
+// 失败分类：user（代码问题）/ config（配置问题）/ policy（策略拦截）/ infra（平台问题）。
+service CicdRunService {
+  // ListCicdRuns 分页查询运行，按创建时间倒序。
+  rpc ListCicdRuns(ListCicdRunsRequest) returns (ListCicdRunsResponse) {
+    option (system.v1.perm) = "cicd.run.list_cicd_runs";
+    option (google.api.http) = {get: "/api/v1/cicd/run"};
+    option (system.v1.title) = "查询运行";
+  }
+  // GetCicdRun 运行详情：事件、规格、全部作业及其步骤状态。
+  rpc GetCicdRun(GetCicdRunRequest) returns (GetCicdRunResponse) {
+    option (system.v1.perm) = "cicd.run.get_cicd_run";
+    option (google.api.http) = {get: "/api/v1/cicd/run/{id}"};
+    option (system.v1.title) = "查询运行详情";
+  }
+  // GetCicdJobLog 增量读取作业日志（序号大于 after_seq 的块）：SSE 不可用时的兜底与下载。
+  rpc GetCicdJobLog(GetCicdJobLogRequest) returns (GetCicdJobLogResponse) {
+    option (system.v1.perm) = "cicd.run.get_cicd_job_log";
+    option (google.api.http) = {get: "/api/v1/cicd/run/{id}/job/{job_id}/log"};
+    option (system.v1.title) = "查询作业日志";
+  }
+  // CancelCicdRun 取消运行：排队中的作业立即取消，执行中的作业通知执行节点终止。已结束返回 409 CICD_RUN_FINISHED。
+  rpc CancelCicdRun(CancelCicdRunRequest) returns (CancelCicdRunResponse) {
+    option (system.v1.perm) = "cicd.run.cancel_cicd_run";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/run/{id}:cancel"
+      body: "*"
+    };
+    option (system.v1.title) = "取消运行";
+  }
+  // RerunCicdRun 重跑：同一提交、同一输入新建一次运行；failed_only 为真时只重跑失败 / 取消 / 跳过的作业，
+  // 成功作业的输出直接沿用。运行未结束返回 409 CICD_RUN_ACTIVE。
+  rpc RerunCicdRun(RerunCicdRunRequest) returns (RerunCicdRunResponse) {
+    option (system.v1.perm) = "cicd.run.rerun_cicd_run";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/run/{id}:rerun"
+      body: "*"
+    };
+    option (system.v1.title) = "重跑运行";
+  }
+  // ListCicdRunArtifacts 查询一次运行的制品元数据（builtin/upload-artifact 产出：名字、大小、作业、到期时间；归档本体由引擎
+  // 保管在对象存储，运行级保留期到期清理，这里不提供下载）。
+  rpc ListCicdRunArtifacts(ListCicdRunArtifactsRequest) returns (ListCicdRunArtifactsResponse) {
+    option (system.v1.perm) = "cicd.run.list_cicd_run_artifacts";
+    option (google.api.http) = {get: "/api/v1/cicd/run/{id}/artifact"};
+    option (system.v1.title) = "查询运行制品";
+  }
+  // ListCicdWebhookDeliveries 分页查询 webhook 投递记录（管理端）。
+  rpc ListCicdWebhookDeliveries(ListCicdWebhookDeliveriesRequest) returns (ListCicdWebhookDeliveriesResponse) {
+    option (system.v1.perm) = "cicd.run.list_cicd_webhook_deliveries";
+    option (google.api.http) = {get: "/api/v1/cicd/webhook-delivery"};
+    option (system.v1.title) = "查询 webhook 投递";
+  }
+  // ReplayCicdWebhookDelivery 重放一次投递（按保留的原始载荷重新匹配并触发）。
+  rpc ReplayCicdWebhookDelivery(ReplayCicdWebhookDeliveryRequest) returns (ReplayCicdWebhookDeliveryResponse) {
+    option (system.v1.perm) = "cicd.run.replay_cicd_webhook_delivery";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/webhook-delivery/{id}:replay"
+      body: "*"
+    };
+    option (system.v1.title) = "重放 webhook 投递";
+  }
+}
+
+// CicdStreamService 流式接口：响应为 SSE 事件流，不走生成的绑定（见 server/cicd.go）；proto 只定义契约与权限码。
+service CicdStreamService {
+  // StreamCicdJobLog 实时跟随作业日志：事件 log（data 为 {seq, step, content}）、state（作业状态变化）、
+  // end（作业已结束且日志读完）；Last-Event-ID / after_seq 续接。
+  rpc StreamCicdJobLog(StreamCicdJobLogRequest) returns (StreamCicdJobLogResponse) {
+    option (system.v1.perm) = "cicd.stream.stream_cicd_job_log";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {get: "/api/v1/cicd/run/{id}/job/{job_id}/log:stream"};
+    option (system.v1.title) = "跟随作业日志";
+  }
+}
+
+// CicdRunEvent 触发事件快照。
+message CicdRunEvent {
+  string ref = 1;
+  string branch = 2;
+  string tag = 3;
+  string sha = 4;
+  string message = 5;
+  string author = 6;
+  string author_user_id = 7;
+  string author_user_name = 8;
+  string url = 9;
+  // mr_iid / mr_title / mr_source / mr_target 合并请求信息。
+  int64 mr_iid = 10;
+  string mr_title = 11;
+  string mr_source = 12;
+  string mr_target = 13;
+}
+
+// CicdStepState 步骤状态。
+message CicdStepState {
+  int32 no = 1;
+  string name = 2;
+  int32 status = 3;
+  int32 exit_code = 4;
+  google.protobuf.Timestamp start_time = 5;
+  google.protobuf.Timestamp finish_time = 6;
+}
+
+// CicdJob 作业。
+message CicdJob {
+  string id = 1;
+  string name = 2;
+  string stage = 3;
+  int32 position = 4;
+  int32 kind = 5;
+  repeated string needs = 6;
+  int32 status = 7;
+  string failure_class = 8;
+  string error = 9;
+  int32 attempt = 10;
+  string runner_id = 11;
+  string runner_name = 12;
+  repeated CicdStepState steps = 13;
+  // outputs 作业输出。
+  map<string, string> outputs = 14;
+  // external_ref 平台作业关联的对象（发布 ID）。
+  string external_ref = 15;
+  // uses 平台作业的动作。
+  string uses = 16;
+  // log_seq 已收到的日志块数；log_truncated 日志被截断。
+  int64 log_seq = 17;
+  bool log_truncated = 18;
+  google.protobuf.Timestamp create_time = 19;
+  google.protobuf.Timestamp start_time = 20;
+  google.protobuf.Timestamp finish_time = 21;
+}
+
+// CicdRun 运行。
+message CicdRun {
+  string id = 1;
+  string project_id = 2;
+  string project_name = 3;
+  string pipeline_id = 4;
+  string pipeline_name = 5;
+  string app_id = 6;
+  string app_name = 7;
+  int64 number = 8;
+  int32 trigger = 9;
+  string trigger_ref = 10;
+  string actor_id = 11;
+  string actor_name = 12;
+  CicdRunEvent event = 13;
+  google.protobuf.Struct inputs = 14;
+  int32 status = 15;
+  string failure_class = 16;
+  string error = 17;
+  bool cancel_requested = 18;
+  string release_id = 19;
+  string version_id = 20;
+  string version_name = 21;
+  // job_total / job_done 作业数与已到终态的作业数（列表进度条）。
+  int32 job_total = 22;
+  int32 job_done = 23;
+  google.protobuf.Timestamp create_time = 24;
+  google.protobuf.Timestamp start_time = 25;
+  google.protobuf.Timestamp finish_time = 26;
+}
+
+message ListCicdRunsRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // project_id 项目 ID。
+  optional string project_id = 3;
+  // pipeline_id 流水线 ID。
+  optional string pipeline_id = 4;
+  // app_id 应用 ID。
+  optional string app_id = 5;
+  // statuses 状态过滤（多选）。
+  repeated int32 statuses = 6;
+  // triggers 触发来源过滤（多选）。
+  repeated int32 triggers = 7;
+  // branch 分支或标签名。
+  optional string branch = 8 [(buf.validate.field).string.max_len = 255];
+  // actor_id 触发人用户 ID。
+  optional string actor_id = 9;
+  // mine 只看我触发的。
+  optional bool mine = 10;
+  // start_time 创建时间下限（含）。
+  optional google.protobuf.Timestamp start_time = 11;
+  // end_time 创建时间上限（不含）。
+  optional google.protobuf.Timestamp end_time = 12;
+}
+
+message ListCicdRunsResponse {
+  repeated CicdRun items = 1;
+  int64 total = 2;
+}
+
+message GetCicdRunRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdRunResponse {
+  CicdRun run = 1;
+  repeated CicdJob jobs = 2;
+  // spec_json 冻结的规格。
+  google.protobuf.Struct spec_json = 3;
+}
+
+message GetCicdJobLogRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // job_id 作业 ID。
+  string job_id = 2 [(buf.validate.field).string.uuid = true];
+  // after_seq 只取序号大于它的日志块。
+  int64 after_seq = 3 [(buf.validate.field).int64.gte = 0];
+  // download 为真时返回全部日志（不分页，上限 64MiB）。
+  bool download = 4;
+}
+
+// CicdLogChunk 一块日志。
+message CicdLogChunk {
+  int64 seq = 1;
+  int32 step = 2;
+  string content = 3;
+}
+
+message GetCicdJobLogResponse {
+  repeated CicdLogChunk chunks = 1;
+  int64 last_seq = 2;
+  bool more = 3;
+  int32 status = 4;
+  bool truncated = 5;
+  // archived 日志已归档（从对象存储读取）。
+  bool archived = 6;
+}
+
+message CancelCicdRunRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message CancelCicdRunResponse {}
+
+message RerunCicdRunRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // failed_only 只重跑失败 / 取消 / 跳过的作业。
+  bool failed_only = 2;
+}
+
+message RerunCicdRunResponse {
+  string run_id = 1;
+  int64 number = 2;
+}
+
+message StreamCicdJobLogRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // job_id 作业 ID。
+  string job_id = 2 [(buf.validate.field).string.uuid = true];
+  // after_seq 只取序号大于它的日志块。
+  int64 after_seq = 3 [(buf.validate.field).int64.gte = 0];
+}
+
+message StreamCicdJobLogResponse {}
+
+// CicdWebhookDelivery 一次 webhook 投递。
+message CicdWebhookDelivery {
+  string id = 1;
+  string source_id = 2;
+  string source_name = 3;
+  string delivery_id = 4;
+  string event = 5;
+  string repo = 6;
+  string ref = 7;
+  // result 1=已触发 2=已跳过 3=失败。
+  int32 result = 8;
+  string reason = 9;
+  repeated string run_ids = 10;
+  google.protobuf.Timestamp create_time = 11;
+}
+
+message ListCicdWebhookDeliveriesRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // source_id 代码源 ID。
+  optional string source_id = 3;
+  // repo 仓库路径（group/project）。
+  optional string repo = 4 [(buf.validate.field).string.max_len = 255];
+  // result 投递结果过滤。
+  optional int32 result = 5;
+}
+
+message ListCicdWebhookDeliveriesResponse {
+  repeated CicdWebhookDelivery items = 1;
+  int64 total = 2;
+}
+
+message ReplayCicdWebhookDeliveryRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ReplayCicdWebhookDeliveryResponse {
+  CicdWebhookDelivery delivery = 1;
+}
+
+message ListCicdRunArtifactsRequest {
+  // id 运行 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CicdRunArtifact 运行制品（只读元数据）。
+message CicdRunArtifact {
+  // name 制品名（upload-artifact 的 with.name）。
+  string name = 1;
+  // job_id / job_name 上传它的作业。
+  string job_id = 2;
+  string job_name = 3;
+  // bytes 归档大小；entries 归档条目数；sha256 归档摘要。
+  int64 bytes = 4;
+  int32 entries = 5;
+  string sha256 = 6;
+  // create_time 上传时间；expire_time 到期时间（引擎到期清理）。
+  google.protobuf.Timestamp create_time = 7;
+  google.protobuf.Timestamp expire_time = 8;
+}
+
+message ListCicdRunArtifactsResponse {
+  repeated CicdRunArtifact items = 1;
+}

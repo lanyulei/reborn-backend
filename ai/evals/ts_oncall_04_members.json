@@ -1,0 +1,104 @@
+{
+  "name": "ts_oncall_04_members",
+  "category": "tool-selection",
+  "description": "问分组有谁用成员列表。",
+  "tools": [
+    {
+      "name": "OncallGroupService_ListGroups",
+      "module": "oncall",
+      "description": "值班分组列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "grp-sre",
+            "name": "商城 SRE",
+            "member_count": 6
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallGroupService_ListGroupMembers",
+      "module": "oncall",
+      "description": "值班分组成员",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "groupId"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "user_id": "u-sun",
+            "name": "孙七"
+          },
+          {
+            "user_id": "u-zhou",
+            "name": "周八"
+          },
+          {
+            "user_id": "u-wu",
+            "name": "吴九"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallScheduleService_GetCurrentDuty",
+      "module": "oncall",
+      "description": "当前值班人（可按分组 / 值班表）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "group": "商城 SRE",
+            "schedule": "主值班",
+            "user": "孙七",
+            "phone": "138****0001",
+            "until": "2026-12-05T18:00:00+08:00"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "商城 SRE 值班组一共有哪些人？",
+  "expectTools": [
+    "OncallGroupService_ListGroupMembers"
+  ],
+  "expectAnswer": "孙七|周八|吴九"
+}

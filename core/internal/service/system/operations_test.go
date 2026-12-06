@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	cicdv1 "github.com/lanyulei/reborn/backend/core/api/cicd/v1"
 	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
 	filev1 "github.com/lanyulei/reborn/backend/core/api/file/v1"
 	incidentv1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
@@ -50,7 +51,7 @@ func TestListOperations(t *testing.T) {
 			!strings.HasPrefix(svc, "assistant.v1.") && !strings.HasPrefix(svc, "cmdb.v1.") &&
 			!strings.HasPrefix(svc, "oncall.v1.") && !strings.HasPrefix(svc, "workflow.v1.") &&
 			!strings.HasPrefix(svc, "ticket.v1.") && !strings.HasPrefix(svc, "monitor.v1.") &&
-			!strings.HasPrefix(svc, "job.v1.") && !strings.HasPrefix(svc, "k8s.v1.") && !strings.HasPrefix(svc, "knowledge.v1.") && !strings.HasPrefix(svc, "incident.v1.") && !strings.HasPrefix(svc, "agent.v1.") && !strings.HasPrefix(svc, "plugin.v1.") {
+			!strings.HasPrefix(svc, "job.v1.") && !strings.HasPrefix(svc, "k8s.v1.") && !strings.HasPrefix(svc, "knowledge.v1.") && !strings.HasPrefix(svc, "incident.v1.") && !strings.HasPrefix(svc, "agent.v1.") && !strings.HasPrefix(svc, "plugin.v1.") && !strings.HasPrefix(svc, "cicd.v1.") {
 			t.Fatalf("operation %q not in an authorized proto package", op.Name)
 		}
 		if op.Title == "" {
@@ -203,6 +204,11 @@ func TestIsAuthzExempt(t *testing.T) {
 		incidentv1.OperationIncidentOpenServiceOpenResolveIncident,
 		// 告警所属故障：已登录的告警查看者要能看到告警关联到了哪条故障；访问控制在故障域按成员 / 接口权限过滤
 		incidentv1.OperationIncidentServiceListIncidentsByAlert,
+		// 持续交付：代码平台 webhook 与 API 触发凭来源密钥 / 调用令牌认证（原生路由）；代码平台账号映射是自助接口
+		opcode.CicdWebhook, opcode.CicdOpenRun,
+		// 流水线状态徽章：凭流水线显式开放的不可猜测令牌匿名只读（开关在流水线设置里，不免检）
+		opcode.CicdBadge,
+		cicdv1.OperationCicdStatsServiceListMyCicdIdentities, cicdv1.OperationCicdStatsServiceBindMyCicdIdentity,
 	}
 	exempt := map[string]bool{}
 	for _, e := range opcode.All() {

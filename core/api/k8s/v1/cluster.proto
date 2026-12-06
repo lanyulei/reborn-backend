@@ -50,6 +50,7 @@ service K8sClusterService {
   }
   // ParseKubeconfig 解析 kubeconfig，返回可填入表单的连接信息；依赖外部命令取凭据的 kubeconfig 不支持。
   rpc ParseKubeconfig(ParseKubeconfigRequest) returns (ParseKubeconfigResponse) {
+    option (system.v1.secret_response) = true;  // 回显解析出的集群凭据（令牌 / 客户端密钥）
     option (system.v1.perm) = "k8s.cluster.parse_kubeconfig";
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster:parse-kubeconfig"

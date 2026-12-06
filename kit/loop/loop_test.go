@@ -281,3 +281,33 @@ func TestLoop_StopAfterPanicInFlight(t *testing.T) {
 		t.Fatal("Start did not return after Stop")
 	}
 }
+
+// Stop 先于 Start 到达（kratos 里别的 Server 的 Start 立即失败、ctx 取消触发并发 Stop）：Start 必须立即返回，
+// 而不是建好 ctx 永远轮询让 app.Run 卡死。
+func TestLoop_StartAfterStopReturnsImmediately(t *testing.T) {
+	t.Parallel()
+	var runs atomic.Int32
+	l := New("t", time.Millisecond, testLogger(), nil, func(context.Context) (int, error) {
+		runs.Add(1)
+		return 1, nil
+	})
+	if err := l.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- l.Start(context.Background()) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Start must return immediately when Stop already arrived")
+	}
+	if runs.Load() != 0 {
+		t.Fatalf("no iteration may run after Stop, runs = %d", runs.Load())
+	}
+	if err := l.Stop(context.Background()); err != nil {
+		t.Fatal("Stop after an early-returned Start must still be a no-op")
+	}
+}

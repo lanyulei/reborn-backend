@@ -1,0 +1,131 @@
+{
+  "name": "ts_cmdb_04_neighbors_for_impact",
+  "category": "tool-selection",
+  "description": "问「挂了会影响谁」应查拓扑邻居，而不是只看详情。",
+  "tools": [
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbRelationService_Neighbors",
+      "module": "cmdb",
+      "description": "配置项的拓扑邻居：按关系类型展开 depth 层依赖 / 被依赖",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ciId": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "maxNodes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ciId"
+        ]
+      },
+      "result": {
+        "nodes": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01"
+          },
+          {
+            "id": "ci-mysql-01",
+            "name": "mysql-01",
+            "model_code": "mysql"
+          },
+          {
+            "id": "ci-redis-01",
+            "name": "redis-01",
+            "model_code": "redis"
+          }
+        ],
+        "edges": [
+          {
+            "src": "ci-web-01",
+            "dst": "ci-mysql-01",
+            "type": "depends_on"
+          },
+          {
+            "src": "ci-web-01",
+            "dst": "ci-redis-01",
+            "type": "depends_on"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按 ID 查询一个配置项（主机 / 实例 / 证书等）的详情与属性",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "ci-web-01",
+        "name": "web-01",
+        "model_code": "host",
+        "status": "running",
+        "env": "prod",
+        "owner": "张三",
+        "attrs": {
+          "ip": "10.0.0.12",
+          "cpu": 8,
+          "memory_gb": 32,
+          "os": "Ubuntu 22.04"
+        }
+      }
+    }
+  ],
+  "input": "web-01 如果宕机会影响哪些组件？",
+  "expectTools": [
+    "CmdbRelationService_Neighbors"
+  ],
+  "expectAnswer": "mysql|redis",
+  "expectArgs": [
+    {
+      "tool": "CmdbRelationService_Neighbors",
+      "args": {
+        "ciId": "ci-web-01"
+      }
+    }
+  ]
+}

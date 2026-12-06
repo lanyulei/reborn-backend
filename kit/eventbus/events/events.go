@@ -11,6 +11,7 @@ const (
 	ProducerCore    = "core"
 	ProducerMonitor = "monitor"
 	ProducerJob     = "job"
+	ProducerCicd    = "cicd"
 )
 
 // 主题名（事件主题的第三段起）。
@@ -21,6 +22,8 @@ const (
 	TopicMonitorAlertAction = "alert.action"
 	// TopicJobExecutionFinished 作业执行到达终态（含「结果未知」：延后一段宽限期发布）。
 	TopicJobExecutionFinished = "execution.finished"
+	// TopicCicdRunFinished 持续交付的运行到达终态（引擎在最后一个 runner 作业结算时发；core 自己结算的发布运行由 core 发）。
+	TopicCicdRunFinished = "run.finished"
 )
 
 // MonitorEngineEvent reborn.monitor.engine.event 的载荷：即 monitor_engine_event 的一行。
@@ -37,4 +40,12 @@ type MonitorEngineEvent struct {
 type JobExecutionFinished struct {
 	ExecutionID string `json:"executionId"`
 	Status      int32  `json:"status"`
+}
+
+// CicdRunFinished reborn.cicd.run.finished / reborn.core.run.finished 的载荷。只带标识与发布时的状态：消费方按 ID 回查并以
+// 「尚未处理」为门闩。
+type CicdRunFinished struct {
+	RunID     string `json:"runId"`
+	Status    int32  `json:"status"`
+	ReleaseID string `json:"releaseId,omitempty"`
 }

@@ -164,11 +164,26 @@ func (r *ticketRepo) SyncTx(ctx context.Context, tx txrun.Tx, id string, sync bi
 	return nil
 }
 
-// Get implements biz.TicketReader.
+// ticketRowSQL 取整张工单（列 + 表单快照 / 数据 / 引用标签 / 完成动作）的单行查询，按 ID。
+const ticketRowSQL = "SELECT " + ticketColumns + ", form, data, ref_labels, complete_action FROM ticket_order WHERE id = $1"
+
+// Get implements biz.TicketReader。既会在事务外、也会在流程引擎的事务内（StatusSyncer 读刚建的工单）被调用：
+// ctx 带事务句柄时走该事务——否则读不到同事务里刚插入的工单，而且事务内再借池连接在连接池打满时互相等死。
 func (r *ticketRepo) Get(ctx context.Context, id string) (*biz.Ticket, error) {
+	return decodeTicketRow(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, ticketRowSQL, id))
+}
+
+// LockTx implements biz.TicketReader：同 Get，但在 tx 内读并对工单行加共享锁。监听器事务（SyncTx 的 UPDATE）持有
+// 该行的更新锁时这里等它提交，再读到它写下的终态；拿到共享锁后监听器的 UPDATE 反过来等本事务提交——两边对
+// 「工单行 → 变更单行」的加锁顺序一致，不会互相等死。
+func (r *ticketRepo) LockTx(ctx context.Context, tx txrun.Tx, id string) (*biz.Ticket, error) {
+	return decodeTicketRow(tx.QueryRow(ctx, ticketRowSQL+" FOR SHARE", id))
+}
+
+// decodeTicketRow 解码 ticketRowSQL 的一行；没有行返回 biz.ErrTicketNotFound。
+func decodeTicketRow(row txrun.Row) (*biz.Ticket, error) {
 	var form, data, refLabels, action []byte
-	t, err := scanTicket(r.data.Pool.QueryRow(ctx,
-		"SELECT "+ticketColumns+", form, data, ref_labels, complete_action FROM ticket_order WHERE id = $1", id).Scan, &form, &data, &refLabels, &action)
+	t, err := scanTicket(row.Scan, &form, &data, &refLabels, &action)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrTicketNotFound, "get ticket")
 	}
@@ -185,6 +200,24 @@ func (r *ticketRepo) Get(ctx context.Context, id string) (*biz.Ticket, error) {
 		return nil, fmt.Errorf("decode ticket action: %w", err)
 	}
 	return t, nil
+}
+
+// CreatedAfter implements biz.TicketFeed：键集翻页（走 idx_ticket_order_create）。afterID 为空用全零 uuid 作下界
+// （任何真实 ID 都大于它），即取该时刻起的全部。
+func (r *ticketRepo) CreatedAfter(ctx context.Context, after time.Time, afterID string, limit int) ([]*biz.Ticket, error) {
+	if afterID == "" {
+		afterID = "00000000-0000-0000-0000-000000000000"
+	}
+	rows, err := r.data.Pool.Query(ctx, "SELECT "+ticketColumns+" FROM ticket_order WHERE (create_time, id) > ($1, $2::uuid) ORDER BY create_time, id LIMIT $3",
+		after, afterID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list tickets created after cursor: %w", err)
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*biz.Ticket, error) { return scanTicket(row.Scan) })
+	if err != nil {
+		return nil, fmt.Errorf("scan ticket: %w", err)
+	}
+	return items, nil
 }
 
 // List implements biz.TicketReader：条件过滤 + 分页，两条参数化查询。

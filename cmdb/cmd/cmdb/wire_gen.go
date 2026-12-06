@@ -51,7 +51,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 		cleanup()
 		return nil, nil, err
 	}
-	policy, err := netguard.FromConf(outbound)
+	policy, err := netguard.Provide(outbound, logger)
 	if err != nil {
 		cleanup()
 		return nil, nil, err

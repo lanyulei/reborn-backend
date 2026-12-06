@@ -123,6 +123,24 @@ func TestAuthzUsecase_UserNotFoundDenied(t *testing.T) {
 	}
 }
 
+// TestAuthzUsecase_EmptyUserDenied 空 userID（调用方漏传身份）直接拒绝且不读库：
+// uuid 列拿空串查会报 22P02，把本该是「无权限」的判定变成 500。
+func TestAuthzUsecase_EmptyUserDenied(t *testing.T) {
+	t.Parallel()
+	stub := &failingUserReader{} // 一旦读库就报错
+	src := &policyStoreStub{}
+	uc := NewAuthzUsecase(stub, stub, stub, newTestAuthorizer(t, src, time.Minute))
+
+	allowed, err := uc.Allowed(context.Background(), "", "/system.v1.UserService/ListUsers")
+	if err != nil || allowed {
+		t.Fatalf("Allowed(empty user) = %v, %v; want false, nil without touching the store", allowed, err)
+	}
+	isAdmin, roles, err := uc.EnabledRoleIDs(context.Background(), "")
+	if err != nil || isAdmin || len(roles) != 0 {
+		t.Fatalf("EnabledRoleIDs(empty user) = %v, %v, %v; want false, empty, nil", isAdmin, roles, err)
+	}
+}
+
 // TestAuthzUsecase_StoreErrorFailsClosed 仓储故障必须返回错误（中间件 500），
 // 绝不放行。
 func TestAuthzUsecase_StoreErrorFailsClosed(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/job/internal/biz"
@@ -17,6 +18,7 @@ import (
 	"github.com/lanyulei/reborn/backend/job/internal/service"
 	"github.com/lanyulei/reborn/backend/job/internal/worker"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
+	"github.com/lanyulei/reborn/backend/kit/jobcontract"
 	"github.com/lanyulei/reborn/backend/kit/loop"
 	"github.com/lanyulei/reborn/backend/kit/obs"
 	"github.com/lanyulei/reborn/backend/kit/throttle"
@@ -92,6 +94,25 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, pinger biz.Pinger) *khtt
 	})
 }
 
+// runnerSourceKey 执行节点协议监听的认证失败来源键。Bearer 令牌能解析出节点 ID（kit/jobcontract 的「<id>.<secret>」
+// 形态）时按节点计：node:<id>（再带上来源地址——同一节点 ID 只能被它自己的地址封住，别处伪造 ID 狂刷不会把真节点
+// 锁在门外）；解析不出来（没带令牌 / 形态不对）才退回按连接对端地址计。此前只按对端地址计，同一 NAT 出口后面的
+// 多个节点里有一个令牌被重置就会把其余节点一起封掉。
+func runnerSourceKey(r *http.Request) string {
+	ip := httpx.SourceKey(nil)(r)
+	const prefix = "bearer "
+	h := r.Header.Get("Authorization")
+	if len(h) > len(prefix) && strings.EqualFold(h[:len(prefix)], prefix) {
+		if id, _, ok := jobcontract.ParseRunnerToken(strings.TrimSpace(h[len(prefix):])); ok {
+			if ip == "" {
+				return "node:" + id
+			}
+			return "node:" + id + "@" + ip
+		}
+	}
+	return ip
+}
+
 // RunnerAPIServer 引擎面向执行节点的协议监听（独立端口，可单独对执行节点所在网络开放）。
 type RunnerAPIServer struct {
 	*khttp.Server
@@ -117,9 +138,13 @@ func NewRunnerAPIServer(roles conf.Roles, c *conf.Server, svc *service.RunnerSer
 	opts := []khttp.ServerOption{
 		khttp.Address(addr),
 		khttp.Timeout(timeout),
+		// 切断 kratos 对未匹配路径回退到 http.DefaultServeMux 的行为：进程里 kit/httpx import 了 net/http/pprof，
+		// 不切断的话这个对执行节点开放的端口会不经鉴权暴露 /debug/pprof/*。
+		khttp.NotFoundHandler(http.NotFoundHandler()),
+		khttp.MethodNotAllowedHandler(http.NotFoundHandler()),
 		// 按来源的接入令牌失败窗口（kit/httpx：20 次 / 分钟 / 来源，之后一分钟内 429）：只计 401；403 是令牌正确
-		// 但节点被停用，节点据此停止领取，不算失败。来源 = 连接对端地址。
-		khttp.Filter(httpx.AuthFailureFilter(authFailures, httpx.SourceKey(nil), http.StatusUnauthorized), httpx.LimitRequestBody),
+		// 但节点被停用，节点据此停止领取，不算失败。来源键见 runnerSourceKey（节点 ID 优先，不按 IP 连坐同 NAT 的节点）。
+		khttp.Filter(httpx.AuthFailureFilter(authFailures, runnerSourceKey, http.StatusUnauthorized), httpx.LimitRequestBody),
 	}
 	if rc.GetNetwork() != "" {
 		opts = append(opts, khttp.Network(rc.GetNetwork()))
@@ -153,6 +178,20 @@ func NewRunnerAPIServer(roles conf.Roles, c *conf.Server, svc *service.RunnerSer
 // 停完（它的在途作业收尾时还要向这个监听上报），再关闭监听。
 func afterRunner(api *RunnerAPIServer, rn *runner.Runner) transport.Server {
 	return httpx.StopAfter(api, rn.Wait)
+}
+
+// StopTimeout 进程的停机总时限：有 runner 角色时按执行节点配置算（drain_timeout + cancel_grace + 收尾 + 余量，
+// 见 runner.Config.StopTimeout），否则 0 = 取 kit/bootstrap 的缺省。kratos 的 Stop ctx 短于它时，同进程的协议监听
+// 会先于节点关闭、节点收尾时的上报落空。
+func StopTimeout(roles conf.Roles, c *conf.Runner, version runner.AgentVersion) (time.Duration, error) {
+	if !roles.Has(conf.RoleRunner) {
+		return 0, nil
+	}
+	cfg, err := runner.NewConfig(c, version)
+	if err != nil {
+		return 0, err
+	}
+	return cfg.StopTimeout(), nil
 }
 
 // NewRunner 构造执行节点；未启用 runner 角色时返回 nil（不校验 runner 配置：纯引擎部署不需要它）。

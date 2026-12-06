@@ -59,6 +59,7 @@ func TestIntegration_ParkReminder(t *testing.T) {
 		return attempts, parked, mask
 	}
 
+	var nextNull bool
 	if dropped, err := e.shiftRepo.ParkReminder(ctx, shiftID, fullMask, 5*time.Minute, 2); err != nil || dropped {
 		t.Fatalf("ParkReminder(#1) = %v, %v; want parked", dropped, err)
 	}
@@ -68,10 +69,29 @@ func TestIntegration_ParkReminder(t *testing.T) {
 	if claimed() {
 		t.Fatal("a parked shift must not be claimed before its retry time")
 	}
+	// 提醒发出（SetRemindedMask）即算成功：重试状态清零——同一班次的多个提前量共用一份计数，不清零的话前一个
+	// 提前量的失败会把后一个提前推到放弃上限。这里把掩码写回 0，不影响后面对放弃路径的核对。
+	if err := e.store.WithinTx(ctx, func(tx biz.Tx) error { return tx.SetRemindedMask(ctx, shiftID, 0) }); err != nil {
+		t.Fatalf("SetRemindedMask: %v", err)
+	}
+	if err := e.pool.QueryRow(ctx, "SELECT remind_next_time IS NULL FROM oncall_shift WHERE id = $1", shiftID).Scan(&nextNull); err != nil {
+		t.Fatal(err)
+	}
+	if attempts, _, mask := state(); attempts != 0 || mask != 0 || !nextNull {
+		t.Fatalf("after a successful reminder: attempts = %d mask = %d next cleared = %v; want 0 / 0 / true", attempts, mask, nextNull)
+	}
+	if !claimed() {
+		t.Fatal("a shift whose retry state was cleared must be claimable again")
+	}
+	if dropped, err := e.shiftRepo.ParkReminder(ctx, shiftID, fullMask, 5*time.Minute, 2); err != nil || dropped {
+		t.Fatalf("ParkReminder(after reset) = %v, %v; want parked again from a clean count", dropped, err)
+	}
+	if attempts, parked, _ := state(); attempts != 1 || !parked {
+		t.Fatalf("after failing again: attempts = %d parked = %v; want 1 / true", attempts, parked)
+	}
 	if dropped, err := e.shiftRepo.ParkReminder(ctx, shiftID, fullMask, 5*time.Minute, 2); err != nil || !dropped {
 		t.Fatalf("ParkReminder(#2) = %v, %v; want dropped at the limit", dropped, err)
 	}
-	var nextNull bool
 	if err := e.pool.QueryRow(ctx, "SELECT remind_next_time IS NULL FROM oncall_shift WHERE id = $1", shiftID).Scan(&nextNull); err != nil {
 		t.Fatal(err)
 	}

@@ -231,6 +231,20 @@ message Knowledge {
   // ingest_job_retention 已结束（成功 / 失败）的文件导入任务保留期，到期后由后台循环 knowledge-purge
   // 分批物理删除；缺省 720h（30 天）。未设置取缺省值，显式 0s = 不清理。
   google.protobuf.Duration ingest_job_retention = 4;
+  // Rerank 是检索结果的重排服务（Jina / Cohere / SiliconFlow 兼容的 POST {base_url}/rerank）接入参数。
+  // 融合排序之后把靠前的候选交给它按与查询的相关性重新排序；api_key 或 model 为空即不重排（保持融合排序）。
+  message Rerank {
+    // base_url 接口根地址（如 https://api.siliconflow.cn/v1）。
+    string base_url = 1;
+    // api_key 一律经 REBORN_KNOWLEDGE_RERANK_API_KEY 环境变量注入；为空即停用。
+    string api_key = 2;
+    // model 模型名（如 BAAI/bge-reranker-v2-m3）。
+    string model = 3;
+    // timeout 单次请求超时；缺省 3s（检索是同步请求，超时即保持融合排序）。
+    google.protobuf.Duration timeout = 4;
+  }
+  // rerank 重排服务（可选）。
+  Rerank rerank = 5;
 }
 
 // Oncall 是值班域配置；整段可省略（省略时各项取缺省值）。

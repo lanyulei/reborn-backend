@@ -375,6 +375,10 @@ type AssistantToolCall struct {
 	Error string `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
 	// duration_ms 执行耗时（毫秒）。
 	DurationMs int64 `protobuf:"varint,8,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	// intent 写操作挂起前模型给出的执行说明。
+	Intent string `protobuf:"bytes,11,opt,name=intent,proto3" json:"intent,omitempty"`
+	// auto_approved 自主运行里按自动放行清单直接执行的写操作（没有经过人裁决）。
+	AutoApproved bool `protobuf:"varint,12,opt,name=auto_approved,json=autoApproved,proto3" json:"auto_approved,omitempty"`
 	// write 是否写操作（需用户确认）。
 	Write bool `protobuf:"varint,9,opt,name=write,proto3" json:"write,omitempty"`
 	// create_time 发起时间。
@@ -467,6 +471,20 @@ func (x *AssistantToolCall) GetDurationMs() int64 {
 		return x.DurationMs
 	}
 	return 0
+}
+
+func (x *AssistantToolCall) GetIntent() string {
+	if x != nil {
+		return x.Intent
+	}
+	return ""
+}
+
+func (x *AssistantToolCall) GetAutoApproved() bool {
+	if x != nil {
+		return x.AutoApproved
+	}
+	return false
 }
 
 func (x *AssistantToolCall) GetWrite() bool {
@@ -859,6 +877,107 @@ func (*DeleteConversationResponse) Descriptor() ([]byte, []int) {
 	return file_assistant_v1_assistant_proto_rawDescGZIP(), []int{13}
 }
 
+// FeedbackRequest 评价请求。
+type FeedbackRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// turn_id 轮次标识（done 事件的 turnId）。
+	TurnId string `protobuf:"bytes,1,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	// score 1 有帮助 / -1 没帮助。
+	Score int32 `protobuf:"varint,2,opt,name=score,proto3" json:"score,omitempty"`
+	// note 说明（可选，至多 500 字符）。
+	Note          string `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeedbackRequest) Reset() {
+	*x = FeedbackRequest{}
+	mi := &file_assistant_v1_assistant_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeedbackRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeedbackRequest) ProtoMessage() {}
+
+func (x *FeedbackRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_assistant_v1_assistant_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeedbackRequest.ProtoReflect.Descriptor instead.
+func (*FeedbackRequest) Descriptor() ([]byte, []int) {
+	return file_assistant_v1_assistant_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *FeedbackRequest) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *FeedbackRequest) GetScore() int32 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+func (x *FeedbackRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+// FeedbackResponse 评价响应。
+type FeedbackResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeedbackResponse) Reset() {
+	*x = FeedbackResponse{}
+	mi := &file_assistant_v1_assistant_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeedbackResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeedbackResponse) ProtoMessage() {}
+
+func (x *FeedbackResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_assistant_v1_assistant_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeedbackResponse.ProtoReflect.Descriptor instead.
+func (*FeedbackResponse) Descriptor() ([]byte, []int) {
+	return file_assistant_v1_assistant_proto_rawDescGZIP(), []int{15}
+}
+
 var File_assistant_v1_assistant_proto protoreflect.FileDescriptor
 
 const file_assistant_v1_assistant_proto_rawDesc = "" +
@@ -888,7 +1007,7 @@ const file_assistant_v1_assistant_proto_rawDesc = "" +
 	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"\xa6\x02\n" +
+	"updateTime\"\xe3\x02\n" +
 	"\x11AssistantToolCall\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\ttool_name\x18\x02 \x01(\tR\btoolName\x12\x14\n" +
@@ -898,7 +1017,9 @@ const file_assistant_v1_assistant_proto_rawDesc = "" +
 	"\x06output\x18\x06 \x01(\tR\x06output\x12\x14\n" +
 	"\x05error\x18\a \x01(\tR\x05error\x12\x1f\n" +
 	"\vduration_ms\x18\b \x01(\x03R\n" +
-	"durationMs\x12\x14\n" +
+	"durationMs\x12\x16\n" +
+	"\x06intent\x18\v \x01(\tR\x06intent\x12#\n" +
+	"\rauto_approved\x18\f \x01(\bR\fautoApproved\x12\x14\n" +
 	"\x05write\x18\t \x01(\bR\x05write\x12;\n" +
 	"\vcreate_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -924,14 +1045,20 @@ const file_assistant_v1_assistant_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x1e.assistant.v1.AssistantMessageR\x05items\"5\n" +
 	"\x19DeleteConversationRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x1c\n" +
-	"\x1aDeleteConversationResponse2\xd3\x02\n" +
-	"\x14AssistantChatService\x12\x91\x01\n" +
-	"\x04Chat\x12\x19.assistant.v1.ChatRequest\x1a\x1a.assistant.v1.ChatResponse\"R\xc2\xf3\x18\x12智能助手对话\xca\xf3\x18\x13assistant.chat.chat\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/assistant/chat\x12\xa6\x01\n" +
-	"\aConfirm\x12\x1c.assistant.v1.ConfirmRequest\x1a\x1d.assistant.v1.ConfirmResponse\"^\xc2\xf3\x18\x18确认智能助手操作\xca\xf3\x18\x16assistant.chat.confirm\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/assistant/confirm2\x8a\x05\n" +
+	"\x1aDeleteConversationResponse\"|\n" +
+	"\x0fFeedbackRequest\x12!\n" +
+	"\aturn_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06turnId\x12(\n" +
+	"\x05score\x18\x02 \x01(\x05B\x12\xbaH\x0f\x1a\r0\x010\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01R\x05score\x12\x1c\n" +
+	"\x04note\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xf4\x03R\x04note\"\x12\n" +
+	"\x10FeedbackResponse2\xdb\x02\n" +
+	"\x14AssistantChatService\x12\x95\x01\n" +
+	"\x04Chat\x12\x19.assistant.v1.ChatRequest\x1a\x1a.assistant.v1.ChatResponse\"V\xc2\xf3\x18\x12智能助手对话\xca\xf3\x18\x13assistant.chat.chat\xd0\xf3\x18\x01\x90\xf4\x18\x01\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/assistant/chat\x12\xaa\x01\n" +
+	"\aConfirm\x12\x1c.assistant.v1.ConfirmRequest\x1a\x1d.assistant.v1.ConfirmResponse\"b\xc2\xf3\x18\x18确认智能助手操作\xca\xf3\x18\x16assistant.chat.confirm\xd0\xf3\x18\x01\x90\xf4\x18\x01\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/assistant/confirm2\xb6\x06\n" +
 	"\x10AssistantService\x12\xd1\x01\n" +
 	"\x11ListConversations\x12&.assistant.v1.ListConversationsRequest\x1a'.assistant.v1.ListConversationsResponse\"k\xc2\xf3\x18\x18查询助手会话列表\xca\xf3\x18!assistant.main.list_conversations\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/assistant/conversation\x12\xca\x01\n" +
 	"\fListMessages\x12!.assistant.v1.ListMessagesRequest\x1a\".assistant.v1.ListMessagesResponse\"s\xc2\xf3\x18\x18查询助手会话消息\xca\xf3\x18\x1cassistant.main.list_messages\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02-\x12+/api/v1/assistant/conversation/{id}/message\x12\xd4\x01\n" +
-	"\x12DeleteConversation\x12'.assistant.v1.DeleteConversationRequest\x1a(.assistant.v1.DeleteConversationResponse\"k\xc2\xf3\x18\x12删除助手会话\xca\xf3\x18\"assistant.main.delete_conversation\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02%*#/api/v1/assistant/conversation/{id}B=Z;github.com/lanyulei/reborn/backend/core/api/assistant/v1;v1b\x06proto3"
+	"\x12DeleteConversation\x12'.assistant.v1.DeleteConversationRequest\x1a(.assistant.v1.DeleteConversationResponse\"k\xc2\xf3\x18\x12删除助手会话\xca\xf3\x18\"assistant.main.delete_conversation\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02%*#/api/v1/assistant/conversation/{id}\x12\xa9\x01\n" +
+	"\bFeedback\x12\x1d.assistant.v1.FeedbackRequest\x1a\x1e.assistant.v1.FeedbackResponse\"^\xc2\xf3\x18\x12评价助手回复\xca\xf3\x18\x17assistant.main.feedback\xd0\xf3\x18\x01\x90\xf4\x18\x01\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/assistant/feedbackB=Z;github.com/lanyulei/reborn/backend/core/api/assistant/v1;v1b\x06proto3"
 
 var (
 	file_assistant_v1_assistant_proto_rawDescOnce sync.Once
@@ -945,7 +1072,7 @@ func file_assistant_v1_assistant_proto_rawDescGZIP() []byte {
 	return file_assistant_v1_assistant_proto_rawDescData
 }
 
-var file_assistant_v1_assistant_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_assistant_v1_assistant_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_assistant_v1_assistant_proto_goTypes = []any{
 	(*ChatRequest)(nil),                // 0: assistant.v1.ChatRequest
 	(*ChatContext)(nil),                // 1: assistant.v1.ChatContext
@@ -961,15 +1088,17 @@ var file_assistant_v1_assistant_proto_goTypes = []any{
 	(*ListMessagesResponse)(nil),       // 11: assistant.v1.ListMessagesResponse
 	(*DeleteConversationRequest)(nil),  // 12: assistant.v1.DeleteConversationRequest
 	(*DeleteConversationResponse)(nil), // 13: assistant.v1.DeleteConversationResponse
-	(*timestamppb.Timestamp)(nil),      // 14: google.protobuf.Timestamp
+	(*FeedbackRequest)(nil),            // 14: assistant.v1.FeedbackRequest
+	(*FeedbackResponse)(nil),           // 15: assistant.v1.FeedbackResponse
+	(*timestamppb.Timestamp)(nil),      // 16: google.protobuf.Timestamp
 }
 var file_assistant_v1_assistant_proto_depIdxs = []int32{
 	1,  // 0: assistant.v1.ChatRequest.context:type_name -> assistant.v1.ChatContext
-	14, // 1: assistant.v1.AssistantConversation.create_time:type_name -> google.protobuf.Timestamp
-	14, // 2: assistant.v1.AssistantConversation.update_time:type_name -> google.protobuf.Timestamp
-	14, // 3: assistant.v1.AssistantToolCall.create_time:type_name -> google.protobuf.Timestamp
+	16, // 1: assistant.v1.AssistantConversation.create_time:type_name -> google.protobuf.Timestamp
+	16, // 2: assistant.v1.AssistantConversation.update_time:type_name -> google.protobuf.Timestamp
+	16, // 3: assistant.v1.AssistantToolCall.create_time:type_name -> google.protobuf.Timestamp
 	6,  // 4: assistant.v1.AssistantMessage.tool_calls:type_name -> assistant.v1.AssistantToolCall
-	14, // 5: assistant.v1.AssistantMessage.create_time:type_name -> google.protobuf.Timestamp
+	16, // 5: assistant.v1.AssistantMessage.create_time:type_name -> google.protobuf.Timestamp
 	5,  // 6: assistant.v1.ListConversationsResponse.items:type_name -> assistant.v1.AssistantConversation
 	7,  // 7: assistant.v1.ListMessagesResponse.items:type_name -> assistant.v1.AssistantMessage
 	0,  // 8: assistant.v1.AssistantChatService.Chat:input_type -> assistant.v1.ChatRequest
@@ -977,13 +1106,15 @@ var file_assistant_v1_assistant_proto_depIdxs = []int32{
 	8,  // 10: assistant.v1.AssistantService.ListConversations:input_type -> assistant.v1.ListConversationsRequest
 	10, // 11: assistant.v1.AssistantService.ListMessages:input_type -> assistant.v1.ListMessagesRequest
 	12, // 12: assistant.v1.AssistantService.DeleteConversation:input_type -> assistant.v1.DeleteConversationRequest
-	2,  // 13: assistant.v1.AssistantChatService.Chat:output_type -> assistant.v1.ChatResponse
-	3,  // 14: assistant.v1.AssistantChatService.Confirm:output_type -> assistant.v1.ConfirmResponse
-	9,  // 15: assistant.v1.AssistantService.ListConversations:output_type -> assistant.v1.ListConversationsResponse
-	11, // 16: assistant.v1.AssistantService.ListMessages:output_type -> assistant.v1.ListMessagesResponse
-	13, // 17: assistant.v1.AssistantService.DeleteConversation:output_type -> assistant.v1.DeleteConversationResponse
-	13, // [13:18] is the sub-list for method output_type
-	8,  // [8:13] is the sub-list for method input_type
+	14, // 13: assistant.v1.AssistantService.Feedback:input_type -> assistant.v1.FeedbackRequest
+	2,  // 14: assistant.v1.AssistantChatService.Chat:output_type -> assistant.v1.ChatResponse
+	3,  // 15: assistant.v1.AssistantChatService.Confirm:output_type -> assistant.v1.ConfirmResponse
+	9,  // 16: assistant.v1.AssistantService.ListConversations:output_type -> assistant.v1.ListConversationsResponse
+	11, // 17: assistant.v1.AssistantService.ListMessages:output_type -> assistant.v1.ListMessagesResponse
+	13, // 18: assistant.v1.AssistantService.DeleteConversation:output_type -> assistant.v1.DeleteConversationResponse
+	15, // 19: assistant.v1.AssistantService.Feedback:output_type -> assistant.v1.FeedbackResponse
+	14, // [14:20] is the sub-list for method output_type
+	8,  // [8:14] is the sub-list for method input_type
 	8,  // [8:8] is the sub-list for extension type_name
 	8,  // [8:8] is the sub-list for extension extendee
 	0,  // [0:8] is the sub-list for field type_name
@@ -1001,7 +1132,7 @@ func file_assistant_v1_assistant_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_assistant_v1_assistant_proto_rawDesc), len(file_assistant_v1_assistant_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

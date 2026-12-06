@@ -16,9 +16,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lanyulei/reborn/backend/job/internal/conf"
 	"github.com/lanyulei/reborn/backend/kit/jobcontract"
 
 	"go.yaml.in/yaml/v3"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // ---------------------------------------------------------------------------
@@ -982,5 +984,29 @@ func TestNewConfig(t *testing.T) {
 		if strings.Contains(err.Error(), strings.SplitN(token, ".", 2)[1]) {
 			t.Errorf("%s: error leaks the token", name)
 		}
+	}
+}
+
+// 停机总时限由配置推导：drain_timeout + cancel_grace + 收尾 + 余量；缺省配置下远大于 kit/bootstrap 的 30s 缺省。
+func TestConfigStopTimeout(t *testing.T) {
+	t.Parallel()
+	token, _, err := jobcontract.NewRunnerToken("018f0000-0000-7000-8000-0000000000aa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := &conf.Runner{EngineUrl: "http://127.0.0.1:1", Token: token, WorkDir: "/tmp/rj-stop"}
+	cfg, err := NewConfig(base, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.StopTimeout(), defaultDrainTimeout+defaultCancelGrace+defaultFinalizeSlack+stopSlack; got != want {
+		t.Fatalf("default StopTimeout = %v, want %v", got, want)
+	}
+	base.DrainTimeout, base.CancelGrace = durationpb.New(time.Minute), durationpb.New(10*time.Second)
+	if cfg, err = NewConfig(base, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.StopTimeout(), time.Minute+10*time.Second+defaultFinalizeSlack+stopSlack; got != want {
+		t.Fatalf("configured StopTimeout = %v, want %v", got, want)
 	}
 }

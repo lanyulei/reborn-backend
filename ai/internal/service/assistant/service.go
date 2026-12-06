@@ -105,6 +105,18 @@ func (s *AssistantService) ListMessages(ctx context.Context, req *v1.ListMessage
 	return resp, nil
 }
 
+// Feedback implements proto AssistantService/Feedback（只能评本人会话的轮次）。
+func (s *AssistantService) Feedback(ctx context.Context, req *v1.FeedbackRequest) (*v1.FeedbackResponse, error) {
+	userID, err := identity.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.uc.Feedback(ctx, userID, req.GetTurnId(), int(req.GetScore()), req.GetNote()); err != nil {
+		return nil, err
+	}
+	return &v1.FeedbackResponse{}, nil
+}
+
 // DeleteConversation implements proto AssistantService/DeleteConversation.
 func (s *AssistantService) DeleteConversation(ctx context.Context, req *v1.DeleteConversationRequest) (*v1.DeleteConversationResponse, error) {
 	userID, err := identity.UserIDFromContext(ctx)
@@ -121,7 +133,7 @@ func toProtoToolCall(tc *biz.ToolCall) *v1.AssistantToolCall {
 	return &v1.AssistantToolCall{
 		Id: tc.ID, ToolName: tc.ToolName, Title: tc.Title, Status: tc.Status,
 		Input: string(tc.Input), Output: string(tc.Output), Error: tc.Error,
-		DurationMs: tc.DurationMS, Write: tc.Write, CreateTime: timestamppb.New(tc.CreateTime),
+		DurationMs: tc.DurationMS, Write: tc.Write, CreateTime: timestamppb.New(tc.CreateTime), Intent: tc.Intent, AutoApproved: tc.AutoApproved,
 	}
 }
 
@@ -172,12 +184,12 @@ func (s *AssistantChatService) StreamConfirm(ctx context.Context, req *v1.Confir
 	return s.uc.Run(biz.WithClientIP(ctx, identity.ClientIP(ctx)), in, emit)
 }
 
-// runInput 取操作者身份与委托令牌（回环调 core 以委托令牌执行：sub=用户、aud=ai-loopback、只放行工具目录内的操作，
+// runInput 取操作者身份、委托令牌与运行规格（回环调 core 以委托令牌执行：sub=用户、aud=ai-loopback、只放行工具目录内的操作，
 // 权限由 core 既有中间件判定）。
 func (s *AssistantChatService) runInput(ctx context.Context) (biz.RunInput, error) {
 	userID, err := identity.UserIDFromContext(ctx)
 	if err != nil {
 		return biz.RunInput{}, err
 	}
-	return biz.RunInput{UserID: userID, Bearer: identity.Bearer(ctx)}, nil
+	return biz.RunInput{UserID: userID, Bearer: identity.Bearer(ctx), Spec: identity.Spec(ctx)}, nil
 }

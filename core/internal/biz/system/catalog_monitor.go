@@ -17,6 +17,7 @@ var catalogMonitor = []MenuSpec{
 			"/monitor.v1.MonitorRuleGroupService/ListRuleGroups",
 			"/monitor.v1.MonitorDatasourceService/ListDatasourceOptions",
 			"/monitor.v1.MonitorAlertViewService/ListAlertViews",
+			"/monitor.v1.MonitorAlertViewService/ListMonitorChangeMarks",
 		},
 		Elements: []ElementSpec{
 			{

@@ -28,15 +28,20 @@ API Server 的明文 HTTP/1.1 流）；隧道服务端实现它并在 `internal/
 
 ## 身份与权限
 
-- 每个内部请求都带 `X-Reborn-Identity` + `X-Reborn-Signature`（`kit/planeid`：HMAC-SHA256，密钥 `plane.internal_key`，
+- 每个内部请求都带 `X-Reborn-Identity`
+
+升级说明（身份头 v2）：core 与本服务的身份头签名不兼容旧版本，**同一批次重启**；滚动窗口内新旧两边互判 401，且按来源的
+认证失败限量（20 次 / 分钟）会把对方封 1 分钟（429）。内部密钥可配 `新,旧`（逗号分隔）轮换：`kit/keycheck` 只对第一把算指纹，
+两边同时改成 `新,旧` 重启后再去掉旧的。
+ + `X-Reborn-Signature`（`kit/planeid`：HMAC-SHA256，密钥 `plane.internal_key`，
   签名覆盖身份、请求方法、请求 URI、请求体摘要与一次性 nonce，有效期 60 秒，同一签名第二次出现即拒）；校验失败一律
   401。除「测试连接」外还要带 `X-Reborn-Cluster`。集群 API 透传与文件传输是不缓冲的反向代理，签名不绑定请求体
   （仍绑定方法与 URI）。密钥轮换：core 与数据面同时把密钥配成 `新,旧`（逗号分隔）重启，全部切换后再去掉旧的
 - 访问集群有两套互不可达的客户端（`internal/data/kube/conn.go`）：
-  - **用户身份**：只能经 `conn.asUser(ctx, id)` 取得；传输层对每个请求加 `Impersonate-User: reborn:<用户 ID>`
+  - 用户身份：只能经 `conn.asUser(ctx, id)` 取得；传输层对每个请求加 `Impersonate-User: reborn:<用户 ID>`
     与 `Impersonate-Group: reborn:role:<角色 ID>`…，请求上下文里没有合法身份则**拒绝发出**；调用方自带的
     `Impersonate-*` 与 `Authorization` 一律丢弃
-  - **平台身份**：探活、接入自检、资源缓存、授权同步、权限询问。传输层去掉任何 `Impersonate-*` 头
+  - 平台身份：探活、接入自检、资源缓存、授权同步、权限询问。传输层去掉任何 `Impersonate-*` 头
 - 读缓存前先以平台身份向集群提交 SubjectAccessReview（结果缓存 30 秒，数据范围变化或授权同步落地即清空）。
   请求全部命名空间而用户没有集群级权限时，只返回其数据范围内且集群确认可读的命名空间（`partialNamespaces`）
 - 详情、YAML、事件、未缓存的资源与 CRD、全部写操作、日志、终端：以用户身份直接访问集群
@@ -86,16 +91,16 @@ Secret 的值掩码，单个对象超过 256KB 置空并标记 `truncated`。审
 
 ## 应用（Helm）与命名空间配额
 
-- **仓库与 Chart**（`helm-repo-test` / `helm-charts` / `helm-chart`，与集群无关，任一实例都可执行）：仓库配置读自
+- 仓库与 Chart（`helm-repo-test` / `helm-charts` / `helm-chart`，与集群无关，任一实例都可执行）：仓库配置读自
   `k8s_helm_repo`（core 写，凭据在这里解密）。HTTP 仓库的 `index.yaml` ≤ 48MiB、Chart 包 ≤ 20MiB、缓存 5 分钟
   （按仓库的 version 失效，至多 8 个仓库）；下载时校验索引里的摘要。凭据只发给与仓库同主机的地址。
   不拦私网地址（仓库由持有仓库管理权限的人登记，立场同监控数据源），拨号时拒绝链路本地 / 云元数据地址，重定向至多 5 次。
   OCI 仓库不读本机的 docker / helm 凭据文件。
-- **Release**（`helm-list` / `helm-get` / `helm-preview` / `helm-install` / `helm-upgrade` / `helm-rollback` / `helm-uninstall`）：
+- Release（`helm-list` / `helm-get` / `helm-preview` / `helm-install` / `helm-upgrade` / `helm-rollback` / `helm-uninstall`）：
   用 Helm SDK（`helm.sh/helm/v3`，只在 `internal/data/kube`）执行，`RESTClientGetter` 建在**用户身份**的传输层上——读写
   Release 的 Secret、创建资源、执行钩子都由集群按调用者的数据范围判定，平台身份不参与。只读档位读不了 Secret，因此看不到 Release（403 并说明原因）。
   动作配置每次请求新建，不按集群缓存。预检是服务端 dry-run，不写 Release。
-- **写操作**在脱离请求的上下文里执行（时限 5 分钟，不 `--wait`、不 `--force`、允许钩子）：请求至多等 20 秒，
+- 写操作在脱离请求的上下文里执行（时限 5 分钟，不 `--wait`、不 `--force`、允许钩子）：请求至多等 20 秒，
   未完成返回 `pending`，操作继续。审计恰好一条（`helm_install` / `helm_upgrade` / `helm_rollback` / `helm_uninstall`，
   资源 `helmreleases`）：按时完成随响应落库，否则结束时补记；values 进审计前把键名像凭据的值替换为掩码。
 - 不检查 Chart 的模板是否越出目标命名空间：越界的对象由集群按用户的数据范围拒绝。
@@ -113,7 +118,7 @@ Secret 的值掩码，单个对象超过 256KB 置空并标记 `truncated`。审
 | `REBORN_SERVER_HTTP_ADVERTISE_ADDR` | core 访问本实例的地址；多实例部署时每个实例填自己的可达地址 |
 | `server.http.pprof: true`（配置项，原 `K8S_PPROF=1`） | 在内部接口监听上挂出 `/debug/pprof/*`，**只应答来自本机回环地址的请求**（堆里有集群令牌与内部密钥） |
 | `server.roles` / `SERVER_ROLES` | `api`（内部接口与 Agent 隧道入口）/ `worker`（后台循环）；空 = 两者都跑。集群归属与按归属应答共用进程内缓存，只在确有需要时拆分 |
-| `outbound`（配置项，`kit/netguard`；原 `K8S_HELM_ALLOW_LOOPBACK=1` 已移除） | Helm 仓库地址、索引里的下载地址与重定向目标的出站策略：缺省拒绝私网、回环与链路本地（云元数据）地址，每次建连对解析结果判定；`allow_private` / `allow_loopback` / `allow_cidrs` / `allow_hosts` 放行（仓库里的 config.yaml 是开发配置，前两个已打开）。纳管集群的 API Server 地址不受它约束 |
+| `outbound`（配置项，`kit/netguard`；原 `K8S_HELM_ALLOW_LOOPBACK=1` 已移除） | Helm 仓库地址、索引里的下载地址与重定向目标的出站策略：缺省拒绝私网、回环与链路本地（云元数据）地址，每次建连对解析结果判定；`allow_private` / `allow_loopback` / `allow_cidrs` / `allow_hosts` 放行（仓库里的 config.yaml 是开发配置，前两个已打开）。纳管集群的 API Server 地址不受它约束。升级说明：`outbound` 段未配置时等同全不放行（服务启动时会打一条 WARN「outbound 未配置：出站只允许公网地址，内网 SMTP / 时序库 / Chart 仓库 / vCenter / 模型服务 / 对象存储要在 outbound 里放行」）；从没有这一段的旧配置升级上来、而出站目标在内网的部署，要先补上放行。 |
 | 隧道入口 / 内部接口的认证失败窗口 | `kit/httpx.AuthFailureFilter`：同一来源一分钟内令牌 / 身份头校验失败 20 次，之后一分钟内 429 `RATELIMIT`（只计 401；集群停用的 403 不算）。隧道入口另按来源限认证前并发（8），来源经 `server.tunnel.trusted_proxies` 取 `X-Forwarded-For` |
 
 **审计表只追加**（迁移 0092 / 0093）：`k8s_audit` 的属主是 `k8s_plane_role`（审计月分区的预建与清理由数据面执行），
@@ -144,7 +149,7 @@ make check   # gofumpt + golangci-lint + govulncheck + go test -race
 | `POST /agent/v1/register` | 用一次性的注册令牌换取长期令牌（单事务：校验 → 删除注册令牌 → 写长期令牌；每个集群至多 2 个，超出删最旧的） |
 | `GET /agent/v1/connect` | WebSocket（子协议 `reborn.k8s.tunnel.v1`，`Authorization: Bearer <长期令牌>`），其上跑 yamux |
 
-- **只有数据面能开流**（数据面是 yamux 客户端）。Agent 主动开流视为违规，隧道立即关闭
+- 只有数据面能开流（数据面是 yamux 客户端）。Agent 主动开流视为违规，隧道立即关闭
 - 每条流是一条到 API Server 的明文 HTTP/1.1 连接。Agent 把请求反向代理到**启动时配置的那一个**地址：请求里的绝对 URI、
   Host 头不参与选路，不跟随跳转，拒绝 CONNECT；入站的 `Authorization` / `Cookie` 一律丢弃，换上 Agent 自己的凭据，
   `Impersonate-*` 原样保留
@@ -157,9 +162,9 @@ make check   # gofumpt + golangci-lint + govulncheck + go test -race
   的最后一跳；不填则所有 Agent 共用代理的限额
 - Agent 是不受信的一端：经隧道的请求等待响应头至多 60 秒，非流式响应体至多 256MiB（watch、日志跟随、终端不限）
 - 心跳 15 秒，对端无响应至多 45 秒判定断开
-- **归属**：持有隧道的实例负责该集群（Agent 集群不参与租约领取）。同一集群的第二条隧道作为备用保持连接，
+- 归属：持有隧道的实例负责该集群（Agent 集群不参与租约领取）。同一集群的第二条隧道作为备用保持连接，
   承载的那条断开后接替。隧道全部断开超过 20 秒，集群标为不可达（`agent is not connected`）并发通知
-- **吊销**：core 删除令牌并 bump `k8s_cfg_version`；数据面每 5 秒核对在用令牌，失效的隧道立即断开。
+- 吊销：core 删除令牌并 bump `k8s_cfg_version`；数据面每 5 秒核对在用令牌，失效的隧道立即断开。
   Agent 连续被拒（401）至少 5 次且持续 5 分钟以上，才删除本地令牌并以非零状态退出（需重新生成安装命令）；
   偶发的 401（前置代理、WAF）与集群被停用（403）只按最大间隔重试，令牌保留
 
@@ -226,11 +231,11 @@ Helm 的 Chart 与渲染结果须与审批时一致、命名空间申请可重�
 
 `change-exec` 循环领取本实例负责的集群上「已批准」的变更单（`k8s_change`），以发起人的身份执行。保证：
 
-- **不重跑已经开始的变更**：比对与预检都通过、第一次真正改动集群之前，先把 `result.started` 落库（写不进去就不动手）。
+- 不重跑已经开始的变更：比对与预检都通过、第一次真正改动集群之前，先把 `result.started` 落库（写不进去就不动手）。
   此后执行中断（进程退出、超时、租约过期）的变更单记为失败并注明「可能已部分生效，请核实」，不再放回队列——
   触发任务、驱逐、重启、排空、Helm 都不可重入。尚未开始时遇到集群不可用，才放回队列重试
 - 手动触发 CronJob 时，Job 名由变更单 ID 决定：万一同一张变更单被执行第二次，创建因重名而失败
-- **结果先于审计回写**，并重试（脱离请求取消的上下文）；结果实在写不进去时，租约过期后按上一条处理
+- 结果先于审计回写，并重试（脱离请求取消的上下文）；结果实在写不进去时，租约过期后按上一条处理
 - Helm：等到真正的结果才记成功（不转后台）；安装 / 升级时 Chart 包的摘要与渲染出的清单须与生成计划时一致
   （`HelmCheck.chartDigest` / `manifestHash`），否则拒绝并要求重新提交。模板里有随机内容的 Chart 无法固定渲染结果，
   此时只固定 Chart 包

@@ -343,7 +343,8 @@ type Context struct {
 	Notes     []string
 }
 
-// GetContext 一次返回故障的全部上下文（各段限量）。userID 为空 = 系统视角（AI 摘要）。
+// GetContext 一次返回故障的全部上下文（各段限量）。userID 为 SystemActor = 系统视角（AI 摘要：资源不按范围过滤、
+// 不查超管与监控范围）；替用户组装时一律传真实 userID。
 func (uc *IncidentUsecase) GetContext(ctx context.Context, userID, id string) (*Context, error) {
 	view, err := uc.Get(ctx, userID, id)
 	if err != nil {
@@ -445,7 +446,7 @@ func (uc *IncidentUsecase) summarize(ctx context.Context, id string) (string, er
 	if uc.x.AI == nil || !uc.x.AI.Available() {
 		return "", ErrAIUnavailable
 	}
-	c, err := uc.GetContext(ctx, "", id)
+	c, err := uc.GetContext(ctx, SystemActor, id) // 后台生成，没有当前用户：以系统身份读（空身份什么都读不到）
 	if err != nil {
 		return "", err
 	}

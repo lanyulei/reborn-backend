@@ -86,6 +86,12 @@ func (c *Catalog) HasOperation(operation string) bool {
 	return ok
 }
 
+// HasTool 该工具名是否在目录里（技能声明的建议工具据此校验）。
+func (c *Catalog) HasTool(name string) bool {
+	_, ok := c.byName[name]
+	return ok
+}
+
 // NamesForCodes 把用户的有效授权操作 code 换成目录内的工具名（授权 ∩ 目录），按目录顺序。
 func (c *Catalog) NamesForCodes(codes []string) []string {
 	if len(codes) == 0 {

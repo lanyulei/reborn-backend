@@ -48,6 +48,12 @@ func AuthFailureFilter(window *throttle.Window, keyFn func(*http.Request) string
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// 探活 / 指标端点不计数也不封：探针或抓取器常与客户端共用出口（hostNetwork、sidecar、NAT），被封来源的
+			// 就绪不应因此抖动；这些端点本身不做认证，也不会产生 401 / 403。
+			if probePath(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			key := keyFn(r)
 			if !window.Allow(key) {
 				writeThrottled(w)
@@ -183,4 +189,9 @@ func LimitKey(host string) string {
 		return addr.String()
 	}
 	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
+// probePath 探活 / 指标 / 诊断端点（AuthFailureFilter 直通）。
+func probePath(p string) bool {
+	return p == "/healthz" || p == "/livez" || p == "/metrics" || strings.HasPrefix(p, "/debug/pprof/")
 }

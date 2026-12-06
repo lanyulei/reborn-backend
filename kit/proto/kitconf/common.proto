@@ -15,6 +15,9 @@ message HTTP {
   // pprof 为 true 时在同一监听上挂出 /debug/pprof/*（规模验证与线上排查用）。缺省关闭，且只应答来自本机回环地址
   // 的请求：堆转储里有凭据与内部密钥，不能让能连到监听的任何一方读走。排查时在服务所在主机上访问（或经 SSH 端口转发）。
   bool pprof = 4;
+  // advertise_addr 仅为 k8s 数据面旧配置键 server.http.advertise_addr 的兼容保留（2026-12 之前写在这里）：
+  // 读到即 WARN 提示迁移。新配置一律写 server.advertise_addr；其它服务不读这个字段。
+  string advertise_addr = 5;
 }
 
 // Database PostgreSQL 连接（全部服务同库）。

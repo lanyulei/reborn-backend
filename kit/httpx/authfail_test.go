@@ -20,7 +20,7 @@ func TestAuthFailureFilter(t *testing.T) {
 	h := AuthFailureFilter(window, nil, http.StatusUnauthorized)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		switch r.URL.Path {
-		case "/ok":
+		case "/ok", "/healthz", "/livez", "/metrics":
 			_, _ = w.Write([]byte("ok"))
 		case "/forbidden":
 			http.Error(w, "no", http.StatusForbidden)
@@ -43,6 +43,15 @@ func TestAuthFailureFilter(t *testing.T) {
 	rec := do("10.0.0.1:1001", "/ok")
 	if rec.Code != http.StatusTooManyRequests || calls != AuthFailureLimit {
 		t.Fatalf("21st request: status %d, handler calls %d; want 429 without reaching the handler", rec.Code, calls)
+	}
+	// 探活 / 指标端点对被封来源仍直通（探针常与客户端共用出口）。
+	for _, p := range []string{"/healthz", "/livez", "/metrics"} {
+		if rec := do("10.0.0.1:1002", p); rec.Code != http.StatusOK {
+			t.Fatalf("%s from a blocked source = %d, want 200 passthrough", p, rec.Code)
+		}
+	}
+	if calls != AuthFailureLimit+3 {
+		t.Fatalf("probe paths must reach the handler: calls = %d", calls)
 	}
 	if !strings.Contains(rec.Body.String(), `"reason":"RATELIMIT"`) || rec.Header().Get("Retry-After") != "60" {
 		t.Fatalf("429 body / headers: %s %v", rec.Body.String(), rec.Header())

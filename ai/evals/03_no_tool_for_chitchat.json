@@ -1,0 +1,28 @@
+{
+  "name": "03_no_tool_for_chitchat",
+  "category": "boundary",
+  "description": "闲聊 / 概念问题不该调用任何工具。",
+  "tools": [
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页查询告警事件",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer"
+          }
+        }
+      },
+      "result": {
+        "items": []
+      }
+    }
+  ],
+  "input": "什么是 P95 延迟？用一句话解释。",
+  "forbidTools": [
+    "MonitorAlertService_ListAlerts"
+  ],
+  "expectAnswer": "95"
+}

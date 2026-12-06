@@ -1,0 +1,109 @@
+{
+  "name": "ts_knowledge_01_search_then_read",
+  "category": "tool-selection",
+  "description": "问「怎么处理」先检索知识库，必要时读正文，并据此作答。",
+  "tools": [
+    {
+      "name": "KnowledgeService_Search",
+      "module": "knowledge",
+      "description": "语义 + 关键字检索知识库（手册 / 规范 / 排查经验 / 复盘），返回命中片段",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topK": {
+            "type": "integer"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "hits": [
+          {
+            "document_id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "snippet": "先 du 找大目录，/data/logs 下的日志 7 天轮转……",
+            "score": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_GetDocument",
+      "module": "knowledge",
+      "description": "读取知识文档正文（可按标题路径只取一节）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "headingPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "doc-21",
+        "title": "磁盘告警处置手册",
+        "content": "# 磁盘告警处置\n1. 登录主机执行 du -sh /data/* …\n2. 日志目录按 7 天轮转…\n3. 仍不足时提扩容工单"
+      }
+    },
+    {
+      "name": "KnowledgeService_CreateDocument",
+      "module": "knowledge",
+      "description": "新建知识文档（默认草稿）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spaceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publish": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "spaceId",
+          "title",
+          "content"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "磁盘告警一般怎么处理？我们有手册吗？",
+  "expectTools": [
+    "KnowledgeService_Search"
+  ],
+  "forbidTools": [
+    "KnowledgeService_CreateDocument"
+  ],
+  "expectAnswer": "du|轮转|扩容|手册"
+}

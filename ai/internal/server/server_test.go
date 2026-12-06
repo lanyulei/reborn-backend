@@ -23,7 +23,7 @@ func TestInternalAuthFailureLimit(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.DiscardHandler)
 	key := service.InternalKey{Keys: planeid.KeyringOf([]byte(strings.Repeat("k", planeid.MinInternalKeyBytes)))}
-	internal := service.NewInternalService(key, nil, nil, nil, nil, logger)
+	internal := service.NewInternalService(service.InternalDeps{Key: key, Log: logger})
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	window := throttle.NewWindow(throttle.WindowOptions{Per: httpx.AuthFailureWindow, MaxFailures: httpx.AuthFailureLimit, Now: func() time.Time { return now }})
 	srv := NewHTTPServer(&conf.Server{}, Roles{RoleAPI: {}}, logger, data.NewHealth(nil), internal, window)

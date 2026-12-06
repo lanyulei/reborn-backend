@@ -28,9 +28,9 @@ import (
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	dataworkflow "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
-	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -490,6 +490,34 @@ func TestIntegration_FlowEndsOnStart(t *testing.T) {
 	var instance string
 	if err := e.d.Pool.QueryRow(ctx, "SELECT instance_id::text FROM ticket_order WHERE id = $1 AND status = 2 AND end_time IS NOT NULL", tk.ID).Scan(&instance); err != nil || instance != tk.InstanceID {
 		t.Fatalf("persisted ticket: instance %q, err %v", instance, err)
+	}
+	// 模板配了审批后的自动动作：发起即结束的「通过」无人审批过，动作不放行，监听器要在工单上留一条系统说明。
+	// 监听器在引擎的事务里读刚插入的工单：读仓储走连接池的话读不到（ErrTicketNotFound 被当作「没有工单」吞掉），
+	// 评论就丢了。
+	c, err := e.catalog.CreateCategory(ctx, &biz.Category{Name: "分类-自动动作"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acted, err := e.catalog.CreateTemplate(ctx, &biz.Template{
+		CategoryID: c.ID, Name: "自动绑定角色", WorkflowKey: "skip_flow", NumberPrefix: "SKR", Status: biz.TemplateEnabled,
+		CompleteAction: biz.CompleteAction{Kind: biz.ActionBindRole, RoleField: "roles"},
+		Form:           []biz.FormField{{Code: "roles", Name: "角色", Type: formschema.TypeRef, Source: biz.SourceRole, Multiple: true, RefItems: []string{refOpen1}}},
+	})
+	if err != nil {
+		t.Fatalf("CreateTemplate(action) error = %v", err)
+	}
+	noted, err := e.uc.Create(ctx, biz.CreateParams{TemplateID: acted.ID, Title: "t", Priority: 2, Creator: uOther, Data: map[string]any{"roles": []any{refOpen1}}})
+	if err != nil {
+		t.Fatalf("Create(action template) error = %v", err)
+	}
+	if noted.Status != biz.StatusCompleted {
+		t.Fatalf("Create(action template) status = %d, want completed", noted.Status)
+	}
+	if n := e.count("SELECT count(*) FROM ticket_comment WHERE ticket_id = $1 AND content LIKE '【系统】%'", noted.ID); n != 1 {
+		t.Fatalf("system comments on a flow that ended on start = %d, want 1 (action not granted)", n)
+	}
+	if n := e.count("SELECT count(*) FROM ticket_action WHERE ticket_id = $1", noted.ID); n != 0 {
+		t.Fatalf("queued actions = %d, want none (nobody approved)", n)
 	}
 }
 
@@ -1037,6 +1065,10 @@ func TestIntegration_SLAAndStats(t *testing.T) {
 	if _, _, total, err := e.uc.List(ctx, biz.TicketFilter{Priority: new(int32(3))}, 1, 10); err != nil || total != 2 {
 		t.Fatalf("List(priority) total = %d, err %v", total, err)
 	}
+	// 之前失败过一次、已到重试时间的工单：领取成功后重试状态要清零（响应 / 解决共用一份计数）。
+	if _, err := e.d.Pool.Exec(ctx, "UPDATE ticket_order SET sla_attempts = 1, sla_next_time = now() - interval '1 second', sla_error = 'earlier failure' WHERE id = $1", late.ID); err != nil {
+		t.Fatal(err)
+	}
 	// 并发巡检：响应超时、解决超时各通知一次，收件人 = 当前处理人 + 升级对象。
 	var wg sync.WaitGroup
 	for range 4 {
@@ -1058,6 +1090,9 @@ func TestIntegration_SLAAndStats(t *testing.T) {
 	}
 	if n := e.count("SELECT sla_notified FROM ticket_order WHERE id = $1", late.ID); n != 3 {
 		t.Fatalf("sla_notified = %d, want 3", n)
+	}
+	if n := e.count("SELECT count(*) FROM ticket_order WHERE id = $1 AND sla_attempts = 0 AND sla_next_time IS NULL AND sla_error = ''", late.ID); n != 1 {
+		t.Fatalf("retry state after a successful claim must be cleared (got %d matching rows)", n)
 	}
 	// 巡检处理失败的暂缓状态入表：次数 +1、下次可领取时间推到将来、原因记下；达到上限即把该类通知位标为已通知、
 	// 次数清零、下次时间清空。

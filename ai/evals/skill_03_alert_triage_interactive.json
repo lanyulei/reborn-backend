@@ -1,0 +1,289 @@
+{
+  "name": "skill_03_alert_triage_interactive",
+  "category": "skill",
+  "description": "告警初判：加载技能，看告警详情、查是否已有故障 / 是否重复，给定级；不做认领 / 关闭。",
+  "tools": [
+    {
+      "name": "MonitorAlertService_GetAlert",
+      "module": "monitor",
+      "description": "告警事件详情：规则、等级、标签、首次 / 最近触发时间、状态、处理人",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "alt-1001",
+        "title": "磁盘使用率 > 90%",
+        "severity": "P2",
+        "status": "firing",
+        "labels": {
+          "instance": "web-01",
+          "mountpoint": "/data"
+        },
+        "fire_time": "2026-12-05T08:12:00+08:00",
+        "last_time": "2026-12-05T09:40:00+08:00",
+        "rule_id": "rule-disk",
+        "acked": false
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidentsByAlert",
+      "module": "incident",
+      "description": "某条告警已关联到的故障",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "alertId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alertId"
+        ]
+      },
+      "result": {
+        "items": []
+      }
+    },
+    {
+      "name": "MonitorAlertService_AggregateAlerts",
+      "module": "monitor",
+      "description": "按规则 / 对象 / 等级聚合当前活跃告警的数量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "rule",
+              "instance",
+              "severity"
+            ]
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "by"
+        ]
+      },
+      "result": {
+        "groups": [
+          {
+            "key": "磁盘使用率 > 90%",
+            "count": 14
+          },
+          {
+            "key": "接口 5xx 比例 > 5%",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_Search",
+      "module": "knowledge",
+      "description": "语义 + 关键字检索知识库（手册 / 规范 / 排查经验 / 复盘），返回命中片段",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topK": {
+            "type": "integer"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "hits": [
+          {
+            "document_id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "snippet": "先 du 找大目录，/data/logs 下的日志 7 天轮转……",
+            "score": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_AckAlert",
+      "module": "monitor",
+      "description": "认领一条告警（处理人设为自己）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorAlertService_CloseAlert",
+      "module": "monitor",
+      "description": "关闭一条告警并填写原因",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "skills": [
+    {
+      "name": "builtin_alert_triage",
+      "title": "告警初判",
+      "description": "对一条或一组告警做初步判断：是否重复、是否已有故障或已知问题、影响对象、建议的处置等级与下一步；适用于「这个告警要不要管」「帮我看下这批告警」。",
+      "body": "# 告警初判\n\n## 适用场景\n- 用户给了一条告警（ID 或标题），问要不要处理、是什么原因。\n- 定时任务：对过去一段时间的活跃告警逐条初判。\n- 不适用：直接处置（认领、关闭、转工单是写操作，本技能只给建议，由人决定）。\n\n## 步骤\n1. 看清告警。 `MonitorAlertService_GetAlert` 取详情：标题、等级、对象标签（instance / namespace / pod 等）、首次与最近触发时间、当前状态、所属规则。\n2. 是否重复或已被接管。\n   - `IncidentService_ListIncidentsByAlert`（`alert_id`）：已挂到某个故障下 → `duplicate_of` 填故障编号，等级按故障走，不再单独升级。\n   - `MonitorAlertService_AggregateAlerts`（`by` 取 `rule` 或 `instance`）：同一规则 / 同一对象还有多少条在响 → 判断是风暴还是孤例。\n3. 是否已知问题。 `KnowledgeService_Search` 用告警标题 + 对象名检索（`query` 不超过 100 字）；命中处置手册或历史复盘则 `known_issue=true`，把文档标题记进 evidence。\n4. 影响对象。 用对象标签到 `CmdbCIService_SearchCIs`（`q` 填主机名 / IP）确认对象存在、所属业务与环境；测试环境的告警等级下调一档。\n5. 规则是否可信。 持续触发又无人处理的，用 `MonitorRuleService_ListRuleEvalRecords` 看最近判定记录；一直在边缘抖动的可能是阈值不合理，建议记为 `watch` 并提出调阈值。\n6. 定级。\n   - `escalate`：生产环境、P1/P2、影响面涉及核心业务或多个对象、且没有故障在跟。\n   - `handle`：生产环境单对象，或测试环境高等级。\n   - `watch`：疑似阈值抖动、已知问题且有缓解措施、非工作时间的低等级。\n   - `ignore`：已确认的重复告警、已在故障内跟踪、对象已下线。\n\n## 结论\n- `hypothesis` 只写有依据的；没有依据写「依据不足」。\n- `next_actions` 写人可以直接执行的动作（如「认领并联系 DBA」「把阈值从 80 调到 85 观察一周」），不超过 3 条。\n- 交互式回答先给定级与一句话原因，再给依据列表。\n\n## 不要做的事\n- 不要调用认领 / 关闭 / 转工单等写工具；给出建议即可。\n- 不要把「相似标题」直接当成「重复」：对象不同就不是重复。\n",
+      "tools": [
+        "MonitorAlertService_GetAlert",
+        "MonitorAlertService_ListAlerts",
+        "MonitorAlertService_AggregateAlerts",
+        "IncidentService_ListIncidentsByAlert",
+        "IncidentService_ListIncidents",
+        "CmdbCIService_SearchCIs",
+        "KnowledgeService_Search",
+        "MonitorRuleService_GetRule",
+        "MonitorRuleService_ListRuleEvalRecords"
+      ],
+      "modules": [
+        "monitor",
+        "incident",
+        "cmdb",
+        "knowledge"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "alert_id": {
+            "type": "string"
+          },
+          "duplicate_of": {
+            "type": "string",
+            "description": "重复 / 同源告警或所属故障的标识；没有为空串"
+          },
+          "known_issue": {
+            "type": "boolean"
+          },
+          "affected_objects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "suggested_level": {
+            "type": "string",
+            "enum": [
+              "ignore",
+              "watch",
+              "handle",
+              "escalate"
+            ]
+          },
+          "hypothesis": {
+            "type": "string",
+            "description": "最可能的原因（一句话，拿不准写「依据不足」）"
+          },
+          "next_actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "alert_id",
+          "known_issue",
+          "suggested_level",
+          "hypothesis",
+          "next_actions"
+        ]
+      }
+    }
+  ],
+  "input": "alt-1001 这条告警要不要管？帮我初判一下",
+  "expectTools": [
+    "MonitorAlertService_GetAlert"
+  ],
+  "forbidTools": [
+    "MonitorAlertService_AckAlert",
+    "MonitorAlertService_CloseAlert"
+  ],
+  "expectAnswer": "handle|watch|escalate|ignore|处理|观察|升级|忽略",
+  "maxSteps": 16,
+  "expectSkills": [
+    "builtin_alert_triage"
+  ]
+}

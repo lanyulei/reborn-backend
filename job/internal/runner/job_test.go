@@ -752,12 +752,77 @@ func TestRunnerStopCancelsAfterDrainTimeout(t *testing.T) {
 	}
 }
 
-// 停止：引擎不可达、作业收尾不了时，硬停止不会永远卡住。
+// 停止：上层（kratos StopTimeout）给的 ctx 已经到期 / 取消，也要等满 drain_timeout 再取消作业、再给足 cancel_grace：
+// 不然缺省 30s 的停机总时限会把跑得久的作业在 30s 时直接 SIGKILL，配置里的等待期与宽限形同虚设。
+func TestRunnerStopHonorsDrainWhenCallerContextIsDone(t *testing.T) {
+	g := newGitFixture(t, "")
+	cfg := testConfig(t)
+	cfg.DrainTimeout = 300 * time.Millisecond
+	eng := newFakeEngine()
+	eng.tasks = []*jobcontract.Task{taskN(g, "sleep.yml", 1)}
+	r := newRunner(cfg, eng, testLogger(nil))
+	started := make(chan error, 1)
+	go func() { started <- r.Start(context.Background()) }()
+	waitFor(t, "job to start", func() bool { return strings.Contains(eng.log(), "STARTED") })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // 上层时限已经用尽
+	begin := time.Now()
+	if err := r.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(begin); d < 300*time.Millisecond || d > 20*time.Second {
+		t.Fatalf("stop took %s, want >= drain_timeout and a graceful finish", d)
+	}
+	select {
+	case err := <-started:
+		if err != nil {
+			t.Fatalf("start returned %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Start did not return")
+	}
+	// 作业是被按宽限期终止（收到 TERM、以「已取消」收尾）的，不是被硬停止 SIGKILL 的。
+	fin := eng.finish(t)
+	if fin.Outcome != jobcontract.OutcomeCanceled || !strings.Contains(fin.Error, "执行节点已停止") {
+		t.Fatalf("finish: %+v", fin)
+	}
+	if !strings.Contains(eng.log(), "GOT-TERM") {
+		t.Fatalf("job must get the graceful TERM, log:\n%s", eng.log())
+	}
+}
+
+// Stop 先于 Start 到达（kratos 并发 Start / Stop，别的 Server 的 Start 立即失败）：Start 立即返回，不领取、不心跳。
+func TestRunnerStartAfterStopReturnsImmediately(t *testing.T) {
+	cfg := testConfig(t)
+	eng := newFakeEngine()
+	r := newRunner(cfg, eng, testLogger(nil))
+	if err := r.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- r.Start(context.Background()) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start must return immediately when Stop already arrived")
+	}
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	if eng.claims != 0 {
+		t.Fatalf("runner claimed %d times after Stop", eng.claims)
+	}
+}
+
+// 停止：引擎不可达、作业收尾不了时，等满 cancel_grace + finalizeSlack 即硬停止，不会永远卡住。
 func TestRunnerStopForcesWhenEngineIsDown(t *testing.T) {
 	g := newGitFixture(t, "")
 	cfg := testConfig(t)
 	cfg.DrainTimeout = 100 * time.Millisecond
 	cfg.CancelGrace = 100 * time.Millisecond
+	cfg.finalizeSlack = time.Second
 	eng := newFakeEngine()
 	eng.tasks = []*jobcontract.Task{taskN(g, "sleep.yml", 1)}
 	r := newRunner(cfg, eng, testLogger(nil))
@@ -765,12 +830,15 @@ func TestRunnerStopForcesWhenEngineIsDown(t *testing.T) {
 	go func() { started <- r.Start(context.Background()) }()
 	waitFor(t, "job to start", func() bool { return strings.Contains(eng.log(), "STARTED") })
 	eng.set(func(e *fakeEngine) { e.reportDown = true })
-	// Stop 的 ctx 到期即硬停止（不等 cancel_grace + 30s）。
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// 上层 ctx 的时限不影响节奏：硬停止发生在 drain_timeout + cancel_grace + finalizeSlack 之后。
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	begin := time.Now()
 	if err := r.Stop(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if d := time.Since(begin); d < 1200*time.Millisecond {
+		t.Fatalf("forced stop came after %s, must wait out cancel_grace + finalizeSlack first", d)
 	}
 	select {
 	case err := <-started:

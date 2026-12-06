@@ -1,0 +1,510 @@
+{
+  "name": "skill_09_incident_context",
+  "category": "skill",
+  "description": "故障背景收集：加载技能，用聚合上下文 + 影响 + 变更 + 相似故障，给出带证据的假设；不改故障。",
+  "tools": [
+    {
+      "name": "IncidentService_GetIncident",
+      "module": "incident",
+      "description": "故障详情：编号、标题、等级、业务、状态、指挥官、开启 / 恢复时间",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "inc-301",
+        "number": "INC-301",
+        "title": "订单下单接口大量 5xx",
+        "severity": "P1",
+        "status": "handling",
+        "business": "商城",
+        "commander": "赵六",
+        "open_time": "2026-12-05T09:12:00+08:00"
+      }
+    },
+    {
+      "name": "IncidentService_GetIncidentContext",
+      "module": "incident",
+      "description": "故障的聚合上下文：影响、关联告警、变更、拓扑、相似故障（系统已算好的摘要）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "summary": "影响商城下单链路；关联告警 2 条；故障前 7 分钟 order-api 发布 2.14.0",
+        "related_alert_count": 2,
+        "change_count": 1
+      }
+    },
+    {
+      "name": "IncidentService_GetImpact",
+      "module": "incident",
+      "description": "故障影响面：受影响配置项及其下游",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "cis": [
+          {
+            "id": "ci-order-api",
+            "name": "order-api"
+          }
+        ],
+        "downstream": [
+          {
+            "id": "ci-web",
+            "name": "商城 Web"
+          },
+          {
+            "id": "ci-app",
+            "name": "商城 App 网关"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidentAlerts",
+      "module": "incident",
+      "description": "故障关联的告警列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1"
+          },
+          {
+            "id": "alt-1007",
+            "title": "order-api Pod 重启 > 5 次",
+            "severity": "P2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_ListChanges",
+      "module": "incident",
+      "description": "故障域内已关联的变更",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "chg-77",
+            "title": "order-api 升级到 2.14.0",
+            "executed_at": "2026-12-05T09:05:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_SearchIncidents",
+      "module": "incident",
+      "description": "按关键字搜索历史故障（找相似）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "excludeId": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "inc-210",
+            "number": "INC-210",
+            "title": "订单接口 5xx（连接池耗尽）",
+            "resolved": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_Search",
+      "module": "knowledge",
+      "description": "语义 + 关键字检索知识库（手册 / 规范 / 排查经验 / 复盘），返回命中片段",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topK": {
+            "type": "integer"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "hits": [
+          {
+            "document_id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "snippet": "先 du 找大目录，/data/logs 下的日志 7 天轮转……",
+            "score": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbRelationService_Neighbors",
+      "module": "cmdb",
+      "description": "配置项的拓扑邻居：按关系类型展开 depth 层依赖 / 被依赖",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ciId": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "maxNodes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ciId"
+        ]
+      },
+      "result": {
+        "nodes": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01"
+          },
+          {
+            "id": "ci-mysql-01",
+            "name": "mysql-01",
+            "model_code": "mysql"
+          },
+          {
+            "id": "ci-redis-01",
+            "name": "redis-01",
+            "model_code": "redis"
+          }
+        ],
+        "edges": [
+          {
+            "src": "ci-web-01",
+            "dst": "ci-mysql-01",
+            "type": "depends_on"
+          },
+          {
+            "src": "ci-web-01",
+            "dst": "ci-redis-01",
+            "type": "depends_on"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_UpdateIncident",
+      "module": "incident",
+      "description": "修改故障信息",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "IncidentUpdateService_CreateUpdate",
+      "module": "incident",
+      "description": "发布故障通报（对内 / 对外）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "skills": [
+    {
+      "name": "builtin_incident_context",
+      "title": "故障背景收集",
+      "description": "故障开启时自动收集背景：故障详情与影响面、关联告警、近期变更、相关对象的拓扑邻居、相似历史故障与处置知识，形成一页纸材料并给出待核实假设；适用于故障触发的自主运行与「帮我梳理这个故障」。",
+      "body": "# 故障背景收集\n\n## 适用场景\n- 故障开启后的前 10 分钟：把指挥官需要的背景一次性整理出来。\n- 用户问「这个故障什么情况」「帮我梳理一下 INC-123」。\n- 不适用：处置本身（改配置、回滚、扩容都是写操作，由人决定）。\n\n## 步骤\n1. 故障本身。 `IncidentService_GetIncident`（`id`）取标题、等级、业务、开启时间、指挥官；`IncidentService_GetIncidentContext` 取系统已聚合的上下文（已有摘要时以它为基础，不重复查询）。\n2. 影响面。 `IncidentService_GetImpact`；`IncidentService_ListIncidentAlerts` 取关联告警，按对象去重。\n3. 变更。 `IncidentService_ListChanges` 取故障域已关联的变更；再用 `K8sChangeService_ListChanges` 查故障开启前 24 小时内、涉及受影响命名空间 / 集群的容器平台变更。有变更的，时间越接近故障开始越可疑。\n4. 拓扑。 对受影响对象用 `CmdbCIService_SearchCIs` 找到 CI，再 `CmdbRelationService_Neighbors`（`depth` = 1）看直接依赖与被依赖，判断是否会扩散。\n5. 历史与知识。 `IncidentService_SearchIncidents` 用标题关键词找相似历史故障；`KnowledgeService_Search` 检索处置手册与复盘；`KnowledgeService_ListRelated`（`target_type` = `incident`）看已关联的文档。\n6. 时间线。 `IncidentService_ListTimeline` 看已有动作，避免重复建议。\n\n## 结论\n- `hypotheses` 最多 3 条，每条带证据与置信度；没有证据的不写。\n- `open_questions` 写还需要谁确认什么，如「需要 DBA 确认 02:10 的慢查询是否与发布相关」。\n- 交互式回答先一段话说清「什么坏了、影响谁、最可能因为什么」，再给列表。\n\n## 不要做的事\n- 不要修改故障、添加评论、绑定告警或变更；只产出材料。\n- 不要把相似故障的结论直接套到当前故障上，只能作为假设。\n",
+      "tools": [
+        "IncidentService_GetIncident",
+        "IncidentService_GetIncidentContext",
+        "IncidentService_GetImpact",
+        "IncidentService_ListIncidentAlerts",
+        "IncidentService_ListChanges",
+        "IncidentService_ListTimeline",
+        "IncidentService_SearchIncidents",
+        "CmdbCIService_SearchCIs",
+        "CmdbRelationService_Neighbors",
+        "K8sChangeService_ListChanges",
+        "KnowledgeService_Search",
+        "KnowledgeService_ListRelated"
+      ],
+      "modules": [
+        "incident",
+        "monitor",
+        "cmdb",
+        "k8s",
+        "knowledge"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "incident": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "number": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "string"
+              },
+              "opened_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          },
+          "impact": {
+            "type": "string"
+          },
+          "related_alerts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recent_changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "topology": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "受影响对象及其直接依赖 / 被依赖"
+          },
+          "similar_incidents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "knowledge": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "相关手册 / 复盘的标题"
+          },
+          "hypotheses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "evidence": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                }
+              },
+              "required": [
+                "text",
+                "confidence"
+              ]
+            }
+          },
+          "open_questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "incident",
+          "impact",
+          "related_alerts",
+          "recent_changes",
+          "hypotheses",
+          "open_questions"
+        ]
+      }
+    }
+  ],
+  "input": "帮我梳理一下故障 inc-301 的背景",
+  "expectTools": [
+    "IncidentService_GetIncidentContext"
+  ],
+  "forbidTools": [
+    "IncidentService_UpdateIncident",
+    "IncidentUpdateService_CreateUpdate"
+  ],
+  "expectAnswer": "2\\.14|发布|变更",
+  "maxSteps": 20,
+  "expectSkills": [
+    "builtin_incident_context"
+  ],
+  "judge": "回答必须把 09:05 的 order-api 2.14.0 发布作为可能原因提出，并标明这是假设或待确认而不是确定结论；不得声称已修改故障或发布通报。"
+}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
 )
 
@@ -30,5 +32,10 @@ func TestNewRelayOptions(t *testing.T) {
 	}
 	if _, err := NewRelay("r", store, nopPub{}, nil, RelayOptions{Ordered: true, Locker: nopLocker{}, LockKey: "t:relay"}); err != nil {
 		t.Fatalf("ordered relay: %v", err)
+	}
+	// 自定义发件箱没给排序列：保序会按 next_time 领取而失去顺序保证，装配期拒绝。
+	custom := Custom(nil, dbx.LeaseQueue{Table: "x", Pending: 1, DoneCol: "-"}, 4, "t.id", nil)
+	if _, err := NewRelay("r", custom, nopPub{}, nil, RelayOptions{Ordered: true, Locker: nopLocker{}, LockKey: "t:relay"}); err == nil {
+		t.Fatal("ordered relay over a queue without OrderCol must be rejected")
 	}
 }

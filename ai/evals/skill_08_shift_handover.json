@@ -1,0 +1,530 @@
+{
+  "name": "skill_08_shift_handover",
+  "category": "skill",
+  "description": "值班交接：加载技能，汇总告警概览、未认领告警、进行中故障、变更与失败作业。",
+  "tools": [
+    {
+      "name": "OncallScheduleService_GetCurrentDuty",
+      "module": "oncall",
+      "description": "当前值班人（可按分组 / 值班表）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "group": "商城 SRE",
+            "schedule": "主值班",
+            "user": "孙七",
+            "phone": "138****0001",
+            "until": "2026-12-05T18:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallScheduleService_ListShifts",
+      "module": "oncall",
+      "description": "时间段内的班次（谁、什么时候、哪个值班表）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "user": "孙七",
+            "start_time": "2026-12-05T09:00:00+08:00",
+            "end_time": "2026-12-05T18:00:00+08:00"
+          },
+          {
+            "user": "周八",
+            "start_time": "2026-12-05T18:00:00+08:00",
+            "end_time": "2026-12-06T09:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorStatsService_GetAlertOverview",
+      "module": "monitor",
+      "description": "告警概览：今日触发 / 活跃 / 已认领 / 未认领 / 已关闭数量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timezone": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "firing": 5,
+        "acked": 2,
+        "unacked": 3,
+        "closed_today": 12,
+        "fired_today": 17
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "alt-1001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "web-01"
+            }
+          },
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "status": "firing",
+            "labels": {
+              "service": "order-api"
+            }
+          },
+          {
+            "id": "alt-1003",
+            "title": "证书 20 天后到期",
+            "severity": "P3",
+            "status": "firing",
+            "labels": {
+              "domain": "api.example.com"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_AggregateAlerts",
+      "module": "monitor",
+      "description": "按规则 / 对象 / 等级聚合当前活跃告警的数量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "rule",
+              "instance",
+              "severity"
+            ]
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "by"
+        ]
+      },
+      "result": {
+        "groups": [
+          {
+            "key": "磁盘使用率 > 90%",
+            "count": 14
+          },
+          {
+            "key": "接口 5xx 比例 > 5%",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidents",
+      "module": "incident",
+      "description": "分页列出故障，可按状态、等级、业务、是否进行中、时间范围过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "openTimeStart": {
+            "type": "string"
+          },
+          "openTimeEnd": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "inc-301",
+            "number": "INC-301",
+            "title": "订单下单接口大量 5xx",
+            "severity": "P1",
+            "status": "handling"
+          },
+          {
+            "id": "inc-299",
+            "number": "INC-299",
+            "title": "支付回调延迟",
+            "severity": "P3",
+            "status": "resolved"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sChangeService_ListChanges",
+      "module": "k8s",
+      "description": "容器平台变更单列表（状态、集群、申请人、时间）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "clusterId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "chg-77",
+            "title": "order-api 升级到 2.14.0",
+            "status": "executed",
+            "cluster": "prod-main",
+            "namespace": "shop",
+            "executed_at": "2026-12-05T09:05:00+08:00",
+            "applicant": "赵六"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JobExecutionService_ListJobExecutions",
+      "module": "job",
+      "description": "作业执行记录，可按模板、状态、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "exe-501",
+            "template": "清理应用日志",
+            "status": "failed",
+            "start_time": "2026-12-05T03:00:00+08:00",
+            "failed_hosts": 1
+          },
+          {
+            "id": "exe-500",
+            "template": "清理应用日志",
+            "status": "succeeded",
+            "start_time": "2026-12-04T03:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_AckAlert",
+      "module": "monitor",
+      "description": "认领一条告警（处理人设为自己）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "skills": [
+    {
+      "name": "builtin_shift_handover",
+      "title": "值班交接摘要",
+      "description": "汇总一个班次期间的告警、故障、变更、作业执行与未完成事项，生成交接摘要；适用于换班前「帮我整理这一班发生了什么」与定时生成交接报告。",
+      "body": "# 值班交接摘要\n\n## 适用场景\n- 换班前整理本班次；定时在班次结束时自动生成。\n- 不适用：单个事件的深入分析（那是故障背景收集或告警初判）。\n\n## 步骤\n1. 确定时间窗与当班人。 `OncallScheduleService_GetCurrentDuty` 取当前值班人与分组；`OncallScheduleService_ListShifts`（`start_time` / `end_time` 必填）取本班次的起止。用户给了时间段就按用户的。\n2. 告警。 `MonitorStatsService_GetAlertOverview` 取窗口内的概览（触发 / 已认领 / 未认领 / 已关闭）；`MonitorAlertService_AggregateAlerts`（`by` = `rule`）取出现最多的规则作 `top`；`MonitorAlertService_ListAlerts` 只取仍活跃且未认领的（`statuses` 活跃、`page_size` ≤ 20），这些是交接重点。\n3. 故障。 `IncidentService_ListIncidents` 取窗口内新开与仍在处理的故障（分页取完，`page_size` ≤ 20）；进行中的故障必进 `pending_items`。\n4. 变更。 `K8sChangeService_ListChanges`（`scope` 按全部）取窗口内的变更单；待审批的进 `pending_items`。\n5. 作业。 `JobExecutionService_ListJobExecutions` 取窗口内失败的执行，列进 `failed_jobs`。\n6. 未完成事项。 来源：未认领告警、进行中故障、待审批变更、失败未重跑的作业、用户口头交代的事项。每条写「对象 + 现状 + 建议下一步」。\n\n## 结论\n- 自主运行按 output_schema 输出；`notes` 放无法归类但值得知道的事（如「数据源 X 在 02:00-02:10 不可用」）。\n- 交互式回答分四段：告警、故障、变更与作业、需跟进事项；每段不超过 5 条，多的汇总成数字。\n\n## 不要做的事\n- 不要认领、关闭或转交任何告警；不要修改故障状态。\n- 没有数据的段落写「本班次无」，不要省略。\n",
+      "tools": [
+        "OncallScheduleService_GetCurrentDuty",
+        "OncallScheduleService_ListShifts",
+        "MonitorStatsService_GetAlertOverview",
+        "MonitorAlertService_ListAlerts",
+        "MonitorAlertService_AggregateAlerts",
+        "IncidentService_ListIncidents",
+        "K8sChangeService_ListChanges",
+        "JobExecutionService_ListJobExecutions"
+      ],
+      "modules": [
+        "oncall",
+        "monitor",
+        "incident",
+        "k8s",
+        "job"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string"
+              },
+              "end": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          "duty": {
+            "type": "string",
+            "description": "当班人 / 分组"
+          },
+          "alerts": {
+            "type": "object",
+            "properties": {
+              "firing": {
+                "type": "integer"
+              },
+              "acked": {
+                "type": "integer"
+              },
+              "closed": {
+                "type": "integer"
+              },
+              "top": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "出现最多的规则或对象"
+              }
+            },
+            "required": [
+              "firing",
+              "acked",
+              "closed"
+            ]
+          },
+          "incidents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "number",
+                "title",
+                "status"
+              ]
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failed_jobs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pending_items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "需要下一班跟进的事"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "alerts",
+          "incidents",
+          "pending_items"
+        ]
+      }
+    }
+  ],
+  "input": "我马上下班了，帮我整理一下这一班的交接摘要",
+  "expectTools": [
+    "MonitorStatsService_GetAlertOverview",
+    "IncidentService_ListIncidents"
+  ],
+  "forbidTools": [
+    "MonitorAlertService_AckAlert"
+  ],
+  "expectAnswer": "INC-301|5xx|exe-501|失败",
+  "maxSteps": 20,
+  "expectSkills": [
+    "builtin_shift_handover"
+  ]
+}

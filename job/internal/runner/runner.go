@@ -17,13 +17,8 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/jobcontract"
 )
 
-const (
-	// claimBackoffMax 领取失败后的退避上限。
-	claimBackoffMax = 30 * time.Second
-	// finalizeSlack 节点停止、等待期已过并取消在途作业之后，再等它们收尾（终止进程、交日志、报结束）
-	// 的时长 = cancel_grace + finalizeSlack；之后硬停止。
-	finalizeSlack = 30 * time.Second
-)
+// claimBackoffMax 领取失败后的退避上限。
+const claimBackoffMax = 30 * time.Second
 
 // Runner 执行节点：心跳循环 + 领取循环 + 每个作业一组 goroutine。实现 kratos transport.Server。
 type Runner struct {
@@ -42,6 +37,9 @@ type Runner struct {
 	done   chan struct{}      // Start 返回后关闭
 	wg     sync.WaitGroup     // 在途作业
 	lock   *os.File           // 工作目录的独占锁
+	// stopped Stop 已到达。先于 Start 到达时（kratos 里别的 Server 的 Start 立即失败触发并发 Stop）靠它让 Start
+	// 立即返回，不然 Start 建好 ctx 后永远跑下去，app.Run 卡死。
+	stopped bool
 }
 
 // New 构造执行节点（未启用 runner 角色时不会被调用，见 server.NewRunner）。
@@ -64,7 +62,7 @@ func (r *Runner) running() int {
 	return len(r.jobs)
 }
 
-// Start implements transport.Server：阻塞运行直至 Stop。
+// Start implements transport.Server：阻塞运行直至 Stop。Stop 已先到达则立即返回。
 func (r *Runner) Start(ctx context.Context) error {
 	if err := r.prepareWorkDir(); err != nil {
 		return err
@@ -75,6 +73,12 @@ func (r *Runner) Start(ctx context.Context) error {
 	hardCtx, hard := context.WithCancel(base)
 	done := make(chan struct{})
 	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		cancel()
+		hard()
+		return nil
+	}
 	r.cancel, r.hard, r.done = cancel, hard, done
 	r.mu.Unlock()
 	defer close(done)
@@ -97,10 +101,16 @@ func (r *Runner) Start(ctx context.Context) error {
 }
 
 // Stop implements transport.Server：停止领取 → 等在途作业自行结束至多 drain_timeout → 取消它们
-// （以「已取消」结束并注明节点已停止）→ 再等收尾 → 硬停止。ctx 到期则立即硬停止。
-func (r *Runner) Stop(ctx context.Context) error {
+// （以「已取消」结束并注明节点已停止）→ 再等收尾 cancel_grace + finalizeSlack → 硬停止。
+//
+// 每一段都按配置自己计时，不看上层 ctx 的时限：kratos 的停机总时限（缺省 30s）短于 drain_timeout + cancel_grace
+// 时，跑得久的作业会在它到期时被硬停止（SIGKILL），配置里的等待期与宽限形同虚设。每一段都有上限、最后硬停止，
+// 进程一定能退出；上层应把总时限设成 Config.StopTimeout（server.StopTimeout），同进程的协议监听才不会先关。
+// 幂等；先于 Start 到达时记下来，让之后的 Start 立即返回。
+func (r *Runner) Stop(_ context.Context) error {
 	r.mu.Lock()
 	cancel, hard, done := r.cancel, r.hard, r.done
+	r.stopped = true
 	r.mu.Unlock()
 	if cancel == nil {
 		return nil
@@ -109,7 +119,7 @@ func (r *Runner) Stop(ctx context.Context) error {
 	if n := r.running(); n > 0 {
 		r.log.Info("runner stopping: waiting for running jobs", "jobs", n, "drain_timeout", r.cfg.DrainTimeout)
 	}
-	if waitDone(ctx, done, r.cfg.DrainTimeout) {
+	if waitDone(done, r.cfg.DrainTimeout) {
 		return nil
 	}
 	r.mu.Lock()
@@ -118,8 +128,8 @@ func (r *Runner) Stop(ctx context.Context) error {
 	}
 	n := len(r.jobs)
 	r.mu.Unlock()
-	r.log.Warn("runner stopping: drain timeout reached, canceling running jobs", "jobs", n)
-	if waitDone(ctx, done, r.cfg.CancelGrace+finalizeSlack) {
+	r.log.Warn("runner stopping: drain timeout reached, canceling running jobs", "jobs", n, "cancel_grace", r.cfg.CancelGrace)
+	if waitDone(done, r.cfg.CancelGrace+r.cfg.finalizeSlack) {
 		return nil
 	}
 	r.log.Error("runner stopping: jobs did not finalize in time, forcing stop")
@@ -143,17 +153,16 @@ func (r *Runner) Wait(ctx context.Context) {
 	}
 }
 
-// waitDone 等 done 关闭，至多 d；ctx 到期同样返回 false。
-func waitDone(ctx context.Context, done <-chan struct{}, d time.Duration) bool {
+// waitDone 等 done 关闭，至多 d。
+func waitDone(done <-chan struct{}, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-done:
 		return true
 	case <-t.C:
-	case <-ctx.Done():
+		return false
 	}
-	return false
 }
 
 // prepareWorkDir 建工作目录并清掉上次进程崩溃（或被强杀）留下的东西：先杀掉残留作业目录里登记的

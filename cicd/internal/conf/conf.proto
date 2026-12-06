@@ -1,0 +1,166 @@
+syntax = "proto3";
+
+package conf;
+
+import "google/protobuf/duration.proto";
+import "kitconf/common.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/cicd/internal/conf;conf";
+
+// Bootstrap 是持续交付执行引擎 / 执行节点启动配置的根结构，对应 configs/*.yaml。
+message Bootstrap {
+  // server HTTP 监听与角色（engine / runner）。
+  Server server = 1;
+  // data 数据层资源配置（仅 engine 角色使用：与 core 同库，cicd_engine_role 成员账号）。
+  Data data = 2;
+  // engine 执行引擎参数（仅 engine 角色）。
+  Engine engine = 3;
+  // runner 执行节点参数（仅 runner 角色）。
+  Runner runner = 4;
+  // notify 凭据解密主密钥（仅 engine 角色；与 core notify.master.key 同一密钥）。
+  Notify notify = 5;
+  // bus 事件总线连接（url 与副本数来自共享基线，凭据为本服务的 NATS 用户）；url 为空 = 未接入。
+  kitconf.Bus bus = 6;
+}
+
+// Server 是监听与角色配置。
+message Server {
+  // RunnerAPI 是引擎面向执行节点的协议监听（kit/cicdcontract 的四个 POST 接口），仅 engine 角色启动。
+  message RunnerAPI {
+    // network 监听网络类型，如 tcp；留空使用默认值。
+    string network = 1;
+    // addr 监听地址，缺省 0.0.0.0:8081。
+    string addr = 2;
+    // timeout 单个请求的处理超时，缺省 45s（领取是最长 30 秒的长轮询）。
+    google.protobuf.Duration timeout = 3;
+    // cert_file / key_file TLS 证书与私钥文件（PEM），须成对。
+    string cert_file = 4;
+    string key_file = 5;
+    // allow_plaintext 没有证书时允许明文监听（仅限开发，或已有外层 TLS 终结）。缺省 false。
+    bool allow_plaintext = 6;
+  }
+  // http 健康检查 / 指标监听。
+  kitconf.HTTP http = 1;
+  // runner 执行节点协议监听。
+  RunnerAPI runner = 2;
+  // roles 启用的角色：engine / runner；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
+  repeated string roles = 3;
+}
+
+// Data 是数据层资源配置；密钥类字段一律从环境变量注入。
+message Data {
+  // database 数据库配置。
+  kitconf.Database database = 1;
+}
+
+// Engine 是执行引擎参数。全部 Duration 采用 protojson 秒格式（如 5s）。
+message Engine {
+  // lease 作业租约：节点须在此间隔内至少上报一次，到期未续即判定节点失联（作业置为结果未知）。缺省 60s，下限 10s。
+  google.protobuf.Duration lease = 1;
+  // sweep_interval 租约清扫周期。缺省 5s。
+  google.protobuf.Duration sweep_interval = 2;
+  // builtin_images 内置步骤名 → 镜像引用（按摘要锁定），下发给节点；未配置的内置步骤由节点以自带实现执行
+  // （checkout / build-image / junit-report / coverage-report 不需要镜像；trivy 缺省 aquasec/trivy）。
+  map<string, string> builtin_images = 3;
+  // Cache 依赖缓存（builtin/cache）的对象存储：节点按键把 tar.gz 归档存到引擎、下次取回；元数据与配额在
+  // cicd_cache_entry / cicd_project.cache_quota_mib。多实例部署时 local 的目录须为共享卷。
+  message Cache {
+    // S3 兼容对象存储（AWS S3 / MinIO / 阿里云 OSS 的 S3 兼容端点等）。凭据不落配置文件，由环境变量注入：
+    // REBORN_ENGINE_CACHE_S3_ACCESS_KEY / REBORN_ENGINE_CACHE_S3_SECRET_KEY。
+    message S3 {
+      // endpoint 服务端点：http(s)://host[:port]，不含桶名与路径。
+      string endpoint = 1;
+      // region 签名用的区域；留空取 us-east-1。
+      string region = 2;
+      // bucket 桶名，须事先建好。
+      string bucket = 3;
+      // access_key / secret_key 访问凭据（经环境变量注入，见上）。
+      string access_key = 4;
+      string secret_key = 5;
+      // path_style true = 路径式寻址（MinIO 常用）；false = 虚拟主机式。
+      bool path_style = 6;
+      // prefix 对象键前缀，可空。
+      string prefix = 7;
+    }
+    // driver 存储驱动：local（本地磁盘）/ s3；留空 = 缓存关闭（节点的 cache 步骤按未命中处理、存入被拒）。
+    string driver = 1;
+    // local_dir local 驱动的根目录。
+    string local_dir = 2;
+    // s3 s3 驱动的配置。
+    S3 s3 = 3;
+    // max_entry_mib 单条缓存归档的大小上限（MiB）；0 = 缺省 2048（即契约 MaxCacheEntryBytes），不能超过它。
+    int64 max_entry_mib = 4;
+  }
+  // cache 依赖缓存存储。
+  Cache cache = 4;
+}
+
+// Runner 是执行节点参数。执行节点不连接数据库、不持有主密钥；接入令牌经环境变量注入。
+message Runner {
+  // engine_url 引擎的执行节点协议地址，如 https://cicd-engine.internal:8081。runner 角色必填。
+  string engine_url = 1;
+  // token 接入令牌（<节点 ID>.<密钥>，在管理面登记 / 重置节点时得到）；经 REBORN_CICD_RUNNER_TOKEN 注入。
+  string token = 2;
+  // capacity 可同时执行的作业数。缺省 2。
+  int32 capacity = 3;
+  // work_dir 工作目录：每个作业在其下建一个私有工作区（挂进步骤容器），结束即删。runner 角色必填。
+  string work_dir = 4;
+  // docker docker（或兼容的 podman）可执行文件路径；留空 = 在 PATH 中查找 docker。
+  string docker = 5;
+  // git 可执行文件路径；留空 = 在 PATH 中查找。
+  string git = 6;
+  // labels 节点标签（作业 runs_on.labels 须全部包含在内才派发给它），随心跳上报并登记到节点上。
+  repeated string labels = 7;
+  // ca_file 校验引擎 TLS 证书的 CA 文件（PEM）；留空使用系统根证书。
+  string ca_file = 8;
+  // insecure_skip_verify 跳过引擎 TLS 证书校验（仅限开发）。
+  bool insecure_skip_verify = 9;
+  // poll_interval 没有任务时两次领取之间的间隔（领取本身是至多 30 秒的长轮询）。缺省 2s。
+  google.protobuf.Duration poll_interval = 10;
+  // heartbeat_interval 心跳周期。缺省 10s。
+  google.protobuf.Duration heartbeat_interval = 11;
+  // cancel_grace 终止步骤容器时 stop 的宽限期。缺省 30s。
+  google.protobuf.Duration cancel_grace = 12;
+  // drain_timeout 进程停止时等待在途作业自行结束的时长，超过后取消它们。缺省 10min。
+  google.protobuf.Duration drain_timeout = 13;
+  // default_image 作业未声明镜像时用的步骤镜像。缺省 alpine:3.20。
+  string default_image = 14;
+  // allow_privileged_build 允许 build-image 内置步骤直接使用节点的 docker 守护进程构建（而非 BuildKit rootless 容器）。
+  // 缺省 true：P1 的 docker 执行器在节点主机上以 docker build 构建。
+  bool allow_privileged_build = 15;
+  // network_mode 步骤容器的网络模式：bridge（缺省，每个作业一个私有网络）/ host。
+  string network_mode = 16;
+  // pull_policy 步骤 / 服务镜像的拉取策略：always（缺省，每次拉取，拉取失败但本机已有该镜像时告警后沿用）/
+  // if-not-present（本机已有即不拉取，适合离线或仓库不稳定的节点）。
+  string pull_policy = 17;
+  // executor 执行器：docker（缺省，节点所在机器的 Docker / Podman）/ kubernetes（节点运行在集群内，每个作业一个 Pod：
+  // init 容器检出、服务容器为 sidecar、步骤容器按序放行、emptyDir 工作区）。随心跳上报，作业 runs_on.executor 据此过滤。
+  string executor = 18;
+  // Kubernetes 是 kubernetes 执行器的参数（executor = kubernetes 时生效）。节点需要 pods 的 create / get / list / delete /
+  // exec、pods/log 以及 secrets 的 create / list / delete 权限（私有仓库凭据按作业生成 imagePullSecret）。
+  message Kubernetes {
+    // namespace 作业 Pod 所在的命名空间；留空取 in-cluster ServiceAccount 的命名空间，再退回 default。
+    string namespace = 1;
+    // kubeconfig kubeconfig 文件路径；留空 = in-cluster（Pod 内的 ServiceAccount）。
+    string kubeconfig = 2;
+    // service_account 作业 Pod 使用的 ServiceAccount 名；留空 = 命名空间缺省。无论哪个都不自动挂载其令牌。
+    string service_account = 3;
+    // image_pull_secrets 拉取步骤 / 服务 / 内置镜像用的 imagePullSecrets 名称（须事先在 namespace 内创建）；
+    // 任务下发的镜像仓库凭据另按作业生成一个临时 Secret，不必写在这里。
+    repeated string image_pull_secrets = 4;
+    // node_selector 作业 Pod 的节点选择器（键 → 值）。
+    map<string, string> node_selector = 5;
+    // git_image 检出用的 init 容器镜像（须带 git 与 sh）。缺省 alpine/git:2.47.2。
+    string git_image = 6;
+    // helper_image 辅助容器镜像（节点经 exec 往工作区写步骤脚本、读退出码与输出；须带 sh / cat / touch / chmod）。缺省 busybox:1.37。
+    string helper_image = 7;
+  }
+  // kubernetes kubernetes 执行器参数。
+  Kubernetes kubernetes = 19;
+}
+
+// Notify 是凭据解密配置（复用通知域主密钥：凭据、代码源令牌与镜像仓库口令由 core 用同一密钥加密）。
+message Notify {
+  // master 主密钥。
+  kitconf.Master master = 1;
+}

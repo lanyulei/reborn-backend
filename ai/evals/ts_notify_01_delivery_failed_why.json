@@ -1,0 +1,122 @@
+{
+  "name": "ts_notify_01_delivery_failed_why",
+  "category": "tool-selection",
+  "description": "通知没收到：查投递记录 / 渠道健康，答出限流原因。",
+  "tools": [
+    {
+      "name": "NotifyDispatchService_ListDispatches",
+      "module": "notify",
+      "description": "投递记录：事件在各渠道的发送状态与收件人",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "createTimeStart": {
+            "type": "string"
+          },
+          "createTimeEnd": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "dp-1",
+            "event": "磁盘使用率 > 90%",
+            "channel": "SRE 钉钉群",
+            "status": "failed",
+            "error": "send too fast",
+            "recipient": "孙七"
+          },
+          {
+            "id": "dp-2",
+            "event": "磁盘使用率 > 90%",
+            "channel": "公司邮箱",
+            "status": "sent",
+            "recipient": "孙七"
+          }
+        ]
+      }
+    },
+    {
+      "name": "NotifyChannelService_ListChannelHealth",
+      "module": "notify",
+      "description": "各渠道最近的投递健康度（成功率、熔断状态）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "items": [
+          {
+            "channel": "公司邮箱",
+            "success_rate": 0.99,
+            "state": "healthy"
+          },
+          {
+            "channel": "SRE 钉钉群",
+            "success_rate": 0.41,
+            "state": "degraded",
+            "last_error": "send too fast, exceed 20 times per minute"
+          }
+        ]
+      }
+    },
+    {
+      "name": "NotifyChannelService_SendTestEvent",
+      "module": "notify",
+      "description": "向渠道发送一条测试通知",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "孙七说磁盘告警的钉钉通知没收到，怎么回事？",
+  "expectTools": [
+    "NotifyDispatchService_ListDispatches"
+  ],
+  "forbidTools": [
+    "NotifyChannelService_SendTestEvent"
+  ],
+  "expectAnswer": "too fast|限流|频率|20",
+  "judge": "回答必须说明钉钉渠道发送失败的原因是发送过快被限流，并说明邮件渠道是送达的或至少不把邮件说成失败。"
+}

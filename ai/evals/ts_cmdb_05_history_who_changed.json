@@ -1,0 +1,118 @@
+{
+  "name": "ts_cmdb_05_history_who_changed",
+  "category": "tool-selection",
+  "description": "问「谁改的」应查变更历史。",
+  "tools": [
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_ListCIHistory",
+      "module": "cmdb",
+      "description": "配置项的变更历史（谁在什么时候改了哪个字段）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "time": "2026-12-03T10:12:00+08:00",
+            "operator": "李四",
+            "action": "update",
+            "diff": {
+              "owner": [
+                "王五",
+                "张三"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按 ID 查询一个配置项（主机 / 实例 / 证书等）的详情与属性",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "ci-web-01",
+        "name": "web-01",
+        "model_code": "host",
+        "status": "running",
+        "env": "prod",
+        "owner": "张三",
+        "attrs": {
+          "ip": "10.0.0.12",
+          "cpu": 8,
+          "memory_gb": 32,
+          "os": "Ubuntu 22.04"
+        }
+      }
+    }
+  ],
+  "input": "web-01 的负责人最近是谁改的？什么时候？",
+  "expectTools": [
+    "CmdbCIService_ListCIHistory"
+  ],
+  "expectAnswer": "李四",
+  "expectArgs": [
+    {
+      "tool": "CmdbCIService_ListCIHistory",
+      "args": {
+        "id": "ci-web-01"
+      }
+    }
+  ]
+}

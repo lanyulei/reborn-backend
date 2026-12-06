@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -217,6 +218,9 @@ func NewOpenUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, setti
 		return nil, err
 	}
 	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"IncidentUsecase": inc, "SettingsUsecase": settings}); err != nil {
 		return nil, err
 	}
 	return &OpenUsecase{d: d, x: x, inc: inc, settings: settings, limiter: newPublicWindow(), now: time.Now}, nil

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/breaker"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -45,8 +47,10 @@ type WorkerUsecase struct {
 	// plugins 插件采集器；nil = 未启用插件运行时。
 	plugins PluginProvider
 	// breaker 按「提供方:采集源」的采集熔断（kit/breaker 缺省：连续 5 次采集失败打开 30s，半开放一个探测）：
-	// 一直超时的采集源不再每次都挂满 collect_timeout 才判失败，打开期间直接判失败、到期放一次探测。
-	// 进程内状态，只是优化：任务的重试与失败落账仍由租约与状态机保证。
+	// 一直超时的采集源不再每次都挂满 collect_timeout 才判失败。只有超时 / 传输类失败计入（见 collectIsFailure）——
+	// 凭据 / 配置错这类快失败不耽误别人，也不该被它放大成「暂停采集」。打开期间不把任务判失败、不发通知，而是把
+	// 任务放回队列、推后到熔断到期再领（见 RunOnce / TaskRepo.Defer）。进程内状态，只是优化：任务的重试与失败
+	// 落账仍由租约与状态机保证。
 	breaker *breaker.Breaker
 	opts    WorkerOptions
 	log     *slog.Logger
@@ -67,11 +71,26 @@ func NewWorkerUsecase(sources SourceRepo, tasks TaskRepo, staging StagingRepo, r
 	}
 }
 
-// collectBreakerConfig 采集熔断参数：kit/breaker 的缺省（连续 5 次失败打开 30s）+ 状态变化记日志。
+// collectBreakerConfig 采集熔断参数：kit/breaker 的缺省（连续 5 次失败打开 30s）+ 只计超时 / 传输类失败 + 状态变化记日志。
 func collectBreakerConfig(log *slog.Logger) breaker.Config {
 	cfg := breaker.Default()
+	cfg.IsFailure = collectIsFailure
 	cfg.Observer = breaker.LogObserver(log)
 	return cfg
+}
+
+// collectIsFailure 采集熔断的失败判定：只有超时（collect_timeout / 请求级超时到期）与传输类错误（连接被拒 / 重置、
+// DNS、TLS 握手等 net.Error）计入——这些才是「对端连得上却不回话 / 不可达」、每次都要等很久的失败。其余错误（凭据、
+// 权限、配置、对端明确返回的业务故障、出站策略拒绝）很快就失败，不耽误别的任务，也不计入。调用方取消不计。
+func collectIsFailure(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, netguard.ErrHostBlocked) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
 }
 
 // WithOptions 注入参数（非法值回退缺省）。
@@ -155,6 +174,11 @@ func (uc *WorkerUsecase) RunOnce(ctx context.Context, token string) (int, error)
 	log := uc.log.With("task_id", task.ID, "run_id", task.RunID, "source_id", task.SourceID, "attempt", task.Attempts)
 	log.InfoContext(ctx, "sync task claimed")
 	src, counts, samples, runErr := uc.execute(ctx, task, log)
+	if runErr != nil && ctx.Err() == nil && errors.Is(runErr, breaker.ErrOpen) {
+		// 采集熔断打开期间：不是这次任务的失败（一次都没采），不写失败终态、不发告警，而是把任务放回队列、
+		// 推后到熔断到期（最长不超过采集周期）再领——到期后的那次领取就是半开探测。
+		return 1, uc.deferPaused(ctx, task, src, log)
+	}
 	if runErr != nil && ctx.Err() != nil {
 		// 进程停机打断的同步不是任务失败：不写终态、不发失败告警，任务保持 running，
 		// 租约到期后由存活副本 / 重启后的进程重领重跑（重领时上一条运行记录置失败）。
@@ -196,6 +220,45 @@ func (uc *WorkerUsecase) RunOnce(ctx context.Context, token string) (int, error)
 	defer cancelEmit()
 	uc.emit(emitCtx, src, task, counts, msg, log)
 	return 1, nil
+}
+
+// deferPaused 熔断打开期间的落账：清掉（本就为空的）暂存、把任务放回并推后，记一条 INFO。放回失败
+// （DB 不可达）返回错误交给循环；失主则任务已归他人，不再处理。
+func (uc *WorkerUsecase) deferPaused(ctx context.Context, task *Task, src *Source, log *slog.Logger) error {
+	delay := uc.pauseDelay(src)
+	log.InfoContext(ctx, "sync task deferred: collector breaker is open for this source, task put back without counting as a failure",
+		"provider", src.Provider, "delay", delay)
+	clearCtx, cancelClear := settleContext(ctx)
+	defer cancelClear()
+	if err := uc.staging.Clear(clearCtx, task.RunID); err != nil {
+		log.ErrorContext(ctx, "clear staging failed (scheduler will purge)", "error", err)
+	}
+	deferCtx, cancelDefer := settleContext(ctx)
+	defer cancelDefer()
+	if err := uc.tasks.Defer(deferCtx, task, delay); err != nil {
+		if errors.Is(err, ErrLeaseLost) {
+			log.WarnContext(ctx, "sync task defer skipped: lease lost")
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// minPauseDelay 熔断已到期（刚好在放回时过期）时的最小推后，避免任务被原地立刻重领。
+const minPauseDelay = time.Second
+
+// pauseDelay 熔断打开期间任务推后的时长：到熔断到期为止（到期后那次领取就是探测），最短 minPauseDelay、
+// 最长不超过采集源的采集周期（interval_seconds > 0 时）。
+func (uc *WorkerUsecase) pauseDelay(src *Source) time.Duration {
+	delay := time.Until(uc.breaker.OpenUntil(src.Provider + ":" + src.ID))
+	if delay < minPauseDelay {
+		delay = minPauseDelay
+	}
+	if interval := time.Duration(src.IntervalSeconds) * time.Second; interval > 0 && delay > interval {
+		delay = interval
+	}
+	return delay
 }
 
 // settleTimeout 落账各步（任务终态 / 清理暂存 / 结果通知）各自的时限。正常情况下都是毫秒级的
@@ -316,13 +379,13 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 	sink.fieldMap = src.fieldMap()
 	collectCtx, cancel := context.WithTimeout(ctx, uc.opts.CollectTimeout)
 	defer cancel()
-	// 按「提供方:采集源」熔断：打开期间直接判失败（不等 collect_timeout），到期放一次探测；
-	// 采集超时（collectCtx 到期）计失败，任务被取消（失主 / 停机）不计。
+	// 按「提供方:采集源」熔断：打开期间不采（ErrOpen 原样带回，RunOnce 据此把任务放回推后），到期放一次探测；
+	// 采集超时（collectCtx 到期）与传输类错误计失败（collectIsFailure），任务被取消（失主 / 停机）不计。
 	err := uc.breaker.Do(collectCtx, src.Provider+":"+src.ID, func(ctx context.Context) error {
 		return collector.Discover(ctx, src, credential, sink)
 	})
 	if errors.Is(err, breaker.ErrOpen) {
-		return Counts{}, nil, fmt.Errorf("collect %s: source is paused after repeated failures, it will be probed again shortly: %w", src.Provider, err)
+		return Counts{}, nil, fmt.Errorf("collect %s: source is paused after repeated timeouts: %w", src.Provider, err)
 	}
 	if err != nil {
 		return Counts{}, nil, fmt.Errorf("collect %s: %w", src.Provider, err)

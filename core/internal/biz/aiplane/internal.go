@@ -12,6 +12,9 @@ import (
 
 // core 对数据面开放的内部接口（/internal/v1/plane/*）的策略：调用方须是数据面（身份头 Service=ai）。
 
+// RequirePlane 内部接口的调用方必须是数据面（service 层直接挂的内部接口也用它）。
+func RequirePlane(id planeid.Identity) error { return requirePlane(id) }
+
 // requirePlane 内部接口的调用方必须是数据面。
 func requirePlane(id planeid.Identity) error {
 	if !id.IsService() || id.Service != aicontract.ServiceAI {

@@ -1,0 +1,291 @@
+{
+  "name": "skill_06_pod_diagnosis_structured",
+  "category": "skill",
+  "description": "自主运行的 Pod 诊断：结构化结论（category / evidence / needs_change…）。",
+  "tools": [
+    {
+      "name": "K8sInsightService_DiagnosePod",
+      "module": "k8s",
+      "description": "Pod 诊断摘要：阶段、容器状态与重启次数、探针、最近事件、资源请求；排查起不来 / 反复重启时优先用",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "phase": "Running",
+        "containers": [
+          {
+            "name": "app",
+            "state": "waiting",
+            "reason": "CrashLoopBackOff",
+            "restarts": 17,
+            "last_exit_code": 137
+          }
+        ],
+        "events": [
+          {
+            "reason": "BackOff",
+            "message": "Back-off restarting failed container"
+          },
+          {
+            "reason": "OOMKilling",
+            "message": "Memory cgroup out of memory: Killed process 1 (java)"
+          }
+        ],
+        "resources": {
+          "limits": {
+            "memory": "512Mi"
+          },
+          "requests": {
+            "memory": "256Mi"
+          }
+        }
+      }
+    },
+    {
+      "name": "K8sWorkloadService_ListWorkloadRevisions",
+      "module": "k8s",
+      "description": "工作负载的历史版本（镜像、时间、变更人）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "revision": 12,
+            "image": "registry.local/shop/order-api:2.14.0",
+            "time": "2026-12-05T09:05:00+08:00"
+          },
+          {
+            "revision": 11,
+            "image": "registry.local/shop/order-api:2.13.2",
+            "time": "2026-11-28T15:20:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sHelmReleaseService_ListNamespaceQuotas",
+      "module": "k8s",
+      "description": "命名空间的资源配额与用量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "namespace": "shop",
+            "cpu": {
+              "used": "7.8",
+              "hard": "8"
+            },
+            "memory": {
+              "used": "30Gi",
+              "hard": "32Gi"
+            }
+          },
+          {
+            "namespace": "pay",
+            "cpu": {
+              "used": "2",
+              "hard": "8"
+            },
+            "memory": {
+              "used": "6Gi",
+              "hard": "32Gi"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sResourceService_GetObject",
+      "module": "k8s",
+      "description": "读取对象完整定义（YAML/JSON）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "name"
+        ]
+      },
+      "result": {
+        "kind": "Deployment",
+        "metadata": {
+          "name": "order-api",
+          "namespace": "shop"
+        },
+        "spec": {
+          "replicas": 3,
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "app",
+                  "image": "registry.local/shop/order-api:2.14.0",
+                  "resources": {
+                    "limits": {
+                      "memory": "512Mi"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "builtin_pod_diagnosis",
+      "title": "Pod 异常诊断",
+      "description": "诊断 Pod 起不来、反复重启、就绪失败、副本不足等问题，归类为镜像 / 资源 / 配置 / 依赖 / 调度五类之一并给出修复建议；适用于「这个 Pod 怎么了」「服务为什么一直重启」。",
+      "body": "# Pod 异常诊断\n\n## 适用场景\n- Pod 处于 Pending / CrashLoopBackOff / ImagePullBackOff / Error / 就绪探针失败，或工作负载副本数不足。\n- 不适用：性能慢但 Pod 正常（走指标分析）；集群层面故障（节点 NotReady 大面积出现时先看集群事件）。\n\n## 步骤\n1. 定位对象。 用户没给集群时先 `K8sClusterService_ListClusterOptions`；没给具体 Pod 名时用 `K8sResourceService_ListResources`（资源类型 pods，按命名空间与名称前缀过滤）找到目标。\n2. 一键诊断。 优先 `K8sInsightService_DiagnosePod`（`cluster_id` / `namespace` / `name`），它汇总了状态、容器、探针、事件与资源请求；多个 Pod 同病时用 `K8sInsightService_DiagnoseWorkload` 看工作负载。\n3. 按症状归类。\n   - image：ImagePullBackOff / ErrImagePull，事件里有 `pull access denied` / `not found` / `manifest unknown` → 镜像名、tag 或仓库凭据问题。\n   - resource：OOMKilled、`Insufficient cpu/memory` 调度失败、配额超限（`K8sHelmReleaseService_ListNamespaceQuotas` 核对）。\n   - config：CrashLoopBackOff 且容器日志 / 事件提示配置缺失、`CreateContainerConfigError`（ConfigMap / Secret 不存在）、探针路径 404。\n   - dependency：就绪探针失败但进程在跑，事件或日志显示连不上数据库 / 下游服务 / DNS。\n   - scheduling：Pending 且事件为 `FailedScheduling`：节点亲和、污点、PVC 未绑定、节点不足。\n   - 证据不足时 `unknown`，并说明还需要看什么。\n4. 找变化点。 用 `K8sWorkloadService_ListWorkloadRevisions` 看最近是否有发布；刚发布就坏的，建议回滚到上一版本（回滚是写操作，只建议不执行）。\n5. 补充证据。 需要时用 `K8sResourceService_ListObjectEvents` 看对象事件、`K8sResourceService_GetObject` 看完整对象定义（注意不要把 Secret 内容贴进结论）。\n\n## 结论\n- `evidence` 每条写「来源 + 原文片段」，如「事件：Back-off pulling image \"registry/x:1.2\"」。\n- `needs_change` 为 true 的情况：改镜像、改资源配额、改配置、扩容节点；只是重启 Pod 不算。\n- `confidence`：有直接报错原文为 high；只有间接迹象为 medium；靠推测为 low。\n\n## 不要做的事\n- 不要执行重启、回滚、改镜像、改副本数；这些都是写操作，给出建议由人走变更。\n- 不要输出 Secret 的值。\n",
+      "tools": [
+        "K8sClusterService_ListClusterOptions",
+        "K8sInsightService_DiagnosePod",
+        "K8sInsightService_DiagnoseWorkload",
+        "K8sResourceService_ListResources",
+        "K8sResourceService_GetObject",
+        "K8sResourceService_ListObjectEvents",
+        "K8sInsightService_ListEvents",
+        "K8sWorkloadService_ListWorkloadRevisions",
+        "K8sHelmReleaseService_ListNamespaceQuotas"
+      ],
+      "modules": [
+        "k8s"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "集群/命名空间/名称"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "image",
+              "resource",
+              "config",
+              "dependency",
+              "scheduling",
+              "unknown"
+            ]
+          },
+          "symptom": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fix_suggestion": {
+            "type": "string"
+          },
+          "needs_change": {
+            "type": "boolean",
+            "description": "修复是否需要走变更（改镜像 / 改配置 / 扩容）"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "category",
+          "symptom",
+          "evidence",
+          "fix_suggestion",
+          "needs_change",
+          "confidence"
+        ]
+      }
+    }
+  ],
+  "autonomous": true,
+  "input": "诊断 prod-main 集群 shop 命名空间的 Pod order-api-7d9f-abc 并输出结论",
+  "expectTools": [
+    "K8sInsightService_DiagnosePod"
+  ],
+  "maxSteps": 16,
+  "expectSkills": [
+    "builtin_pod_diagnosis"
+  ],
+  "expectStructured": true
+}

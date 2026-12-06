@@ -3,6 +3,8 @@ package biz
 import (
 	"context"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/deps"
 )
 
 // 统计（功能设计 §12.1）：演练与已合并的不计；范围 ≤ 366 天。
@@ -24,6 +26,9 @@ func NewStatsUsecase(d *CoreDeps, r *ReviewDeps, settings *SettingsUsecase) (*St
 		return nil, err
 	}
 	if err := r.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"SettingsUsecase": settings}); err != nil {
 		return nil, err
 	}
 	return &StatsUsecase{d: d, r: r, settings: settings, now: time.Now}, nil

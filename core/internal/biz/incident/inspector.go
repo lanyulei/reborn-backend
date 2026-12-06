@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/deps"
 )
 
 // 巡检（功能设计 §11.4）：每分钟一轮——未响应升级、无进展提醒、动作建议过期、复盘到期提醒、S3/S4 自动关闭、
@@ -31,7 +32,11 @@ type InspectorUsecase struct {
 
 // NewInspectorUsecase new an InspectorUsecase；必填依赖缺失时返回错误。
 func NewInspectorUsecase(d *CoreDeps, inc *IncidentUsecase, proposals *ProposalUsecase, postmortems *PostmortemUsecase, settings *SettingsUsecase) (*InspectorUsecase, error) {
-	if err := d.require("incident inspector usecase"); err != nil {
+	const what = "incident inspector usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"IncidentUsecase": inc, "ProposalUsecase": proposals, "PostmortemUsecase": postmortems, "SettingsUsecase": settings}); err != nil {
 		return nil, err
 	}
 	return &InspectorUsecase{d: d, inc: inc, proposals: proposals, postmortems: postmortems, settings: settings, now: time.Now}, nil

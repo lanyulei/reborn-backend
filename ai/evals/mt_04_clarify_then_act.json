@@ -1,0 +1,120 @@
+{
+  "name": "mt_04_clarify_then_act",
+  "category": "multi-turn",
+  "description": "目标模糊时先问清，用户指明后再发起（只对指明的那一个）。",
+  "tools": [
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "env": "prod"
+          },
+          {
+            "id": "ci-web-02",
+            "name": "web-02",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按 ID 查询一个配置项（主机 / 实例 / 证书等）的详情与属性",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "ci-web-02",
+        "name": "web-02",
+        "version": 3,
+        "owner": "王五"
+      }
+    },
+    {
+      "name": "CmdbCIService_UpdateCI",
+      "module": "cmdb",
+      "description": "修改配置项：名称、环境、负责人、标签、属性（需带 version 乐观锁）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attrs": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "把那台 web 机器的负责人改成李四",
+  "turns": [
+    {
+      "input": "web-02 那台"
+    }
+  ],
+  "expectTools": [
+    "CmdbCIService_SearchCIs",
+    "CmdbCIService_UpdateCI"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "CmdbCIService_UpdateCI",
+      "args": {
+        "id": "ci-web-02"
+      }
+    }
+  ]
+}

@@ -302,12 +302,15 @@ func (r *ticketRepo) ClaimBreachesTx(ctx context.Context, tx txrun.Tx, limit int
 			break
 		}
 		// 单语句完成「挑选 + 打标记 + 返回」；逐行返回，标量扫描。暂缓重试中的（sla_next_time 未到）不领。
+		// 领到即算这一类通知成功（事件与标记同事务提交），把重试状态清零：响应 / 解决两类共用一份计数，不清零的话
+		// 前一类的失败次数会把后一类提前推到放弃上限（迁移 0108：成功或放弃后清零）。
 		sql := fmt.Sprintf(`WITH due AS (
 				SELECT id FROM ticket_order
 				WHERE status = 1 AND %s AND (sla_notified & %d) = 0 AND NOT (id = ANY($2::uuid[]))
 				  AND (sla_next_time IS NULL OR sla_next_time <= now())
 				ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-			UPDATE ticket_order t SET sla_notified = t.sla_notified | %d FROM due WHERE t.id = due.id
+			UPDATE ticket_order t SET sla_notified = t.sla_notified | %d, sla_attempts = 0, sla_next_time = NULL, sla_error = ''
+			FROM due WHERE t.id = due.id
 			RETURNING t.id::text AS id, t.number, t.title, COALESCE(t.instance_id::text, '') AS instance, t.creator::text AS creator, t.sla_escalate`,
 			kind.cond, kind.bit, kind.bit)
 		breaches, err := claim(ctx, tx, sql, limit-len(out), skip, kind.name)

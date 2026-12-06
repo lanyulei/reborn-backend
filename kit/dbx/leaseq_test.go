@@ -26,6 +26,14 @@ func TestLeaseQueue_ClaimSQL(t *testing.T) {
 	}
 }
 
+func TestLeaseQueue_OrderCol(t *testing.T) {
+	t.Parallel()
+	q := NewLeaseQueue(LeaseQueue{Table: "x_outbox", Pending: 1, OrderCol: "event_time"})
+	if sql := q.ClaimSQL("t.id", ""); !strings.Contains(sql, "ORDER BY p.event_time, p.id LIMIT $1") || !strings.Contains(sql, "p.next_time <= now()") {
+		t.Fatalf("ClaimSQL with OrderCol = %s", sql)
+	}
+}
+
 func TestLeaseQueue_BacklogSQL(t *testing.T) {
 	t.Parallel()
 	q := LeaseQueue{Table: "incident_action", Pending: 1}

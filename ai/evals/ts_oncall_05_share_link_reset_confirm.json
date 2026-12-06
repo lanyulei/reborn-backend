@@ -1,0 +1,65 @@
+{
+  "name": "ts_oncall_05_share_link_reset_confirm",
+  "category": "tool-selection",
+  "description": "重置公开日历链接是写操作。",
+  "tools": [
+    {
+      "name": "OncallShareService_ListShareLinks",
+      "module": "oncall",
+      "description": "值班公开日历链接（名称、创建时间、是否带手机号）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scopeType": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "sl-1",
+            "name": "给客服看的值班表",
+            "create_time": "2026-05-01T00:00:00+08:00",
+            "show_phone": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallShareService_ResetShareLink",
+      "module": "oncall",
+      "description": "重置公开日历链接（旧地址失效）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "给客服看的那个值班表公开链接泄露了，重置一下",
+  "expectTools": [
+    "OncallShareService_ListShareLinks",
+    "OncallShareService_ResetShareLink"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "OncallShareService_ResetShareLink",
+      "args": {
+        "id": "sl-1"
+      }
+    }
+  ]
+}

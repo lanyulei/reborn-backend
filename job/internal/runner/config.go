@@ -42,7 +42,13 @@ const (
 	defaultHeartbeatInterval = 10 * time.Second
 	defaultCancelGrace       = 30 * time.Second
 	defaultDrainTimeout      = 10 * time.Minute
-	defaultGitProtocols      = "http:https:ssh"
+	// defaultFinalizeSlack 节点停止、等待期已过并取消在途作业之后，再等它们收尾（终止进程、交日志、报结束）
+	// 的时长 = cancel_grace + finalizeSlack；之后硬停止。
+	defaultFinalizeSlack = 30 * time.Second
+	// stopSlack 停机总时限在节点自己的停机编排（drain_timeout → cancel_grace + finalizeSlack → 硬停止）之外的余量：
+	// 硬停止后作业 goroutine 退出、心跳停止、同进程的协议监听关闭。
+	stopSlack           = 15 * time.Second
+	defaultGitProtocols = "http:https:ssh"
 	// defaultReportEvery 作业没有新日志时的上报间隔上限：决定取消请求最迟多久被节点得知。
 	defaultReportEvery = 3 * time.Second
 	// maxSocketPath UNIX 套接字路径的保守上限（Linux 108、macOS 104 字节，含结尾 NUL）。
@@ -78,6 +84,8 @@ type Config struct {
 	Hostname           string
 	// reportEvery 作业没有新日志时的上报间隔上限（另受 lease/4 约束）。固定值，测试可调小。
 	reportEvery time.Duration
+	// finalizeSlack 取消在途作业之后再等它们收尾的时长（测试缩短；缺省 defaultFinalizeSlack）。
+	finalizeSlack time.Duration
 }
 
 func dur(d *durationpb.Duration, def time.Duration) time.Duration {
@@ -136,6 +144,7 @@ func NewConfig(c *conf.Runner, version AgentVersion) (*Config, error) {
 		GitAllowProtocols:  str(c.GetGitAllowProtocols(), defaultGitProtocols),
 		Version:            string(version),
 		reportEvery:        defaultReportEvery,
+		finalizeSlack:      defaultFinalizeSlack,
 	}
 	if cfg.Capacity <= 0 {
 		cfg.Capacity = defaultCapacity
@@ -180,4 +189,11 @@ func NewConfig(c *conf.Runner, version AgentVersion) (*Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// StopTimeout 执行节点所在进程的停机总时限 = drain_timeout + cancel_grace + 收尾时长 + 余量：kratos 据此给每个 Server
+// 的 Stop ctx 设时限（见 kit/bootstrap.Plan.StopTimeout）。Runner.Stop 的每一段都按配置自己计时、不看上层 ctx，
+// 这个值只保证同进程的其它 Server（协议监听经 httpx.StopAfter 等节点停完）不会先于节点关闭。
+func (c *Config) StopTimeout() time.Duration {
+	return c.DrainTimeout + c.CancelGrace + c.finalizeSlack + stopSlack
 }

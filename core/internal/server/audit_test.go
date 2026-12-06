@@ -95,12 +95,12 @@ func TestOperationAudit(t *testing.T) {
 	if len(denied) != 1 || denied[0].Status != http.StatusForbidden || denied[0].UserID != user.Id || denied[0].Target != e2eActorID {
 		t.Fatalf("denied delete audit = %+v", denied)
 	}
-	login := byOp["/system.v1.AuthService/Login"]
-	if len(login) != 1 || login[0].UserID != "" || login[0].Status == 0 || !strings.Contains(login[0].Request, `"password":"***"`) {
-		t.Fatalf("anonymous login audit = %+v", login)
+	// 登录 / 刷新令牌标了 no_audit（已有登录日志；匿名撞库不能把审计队列刷满）。
+	if login := byOp["/system.v1.AuthService/Login"]; len(login) != 0 {
+		t.Fatalf("login must not be audited (no_audit): %+v", login)
 	}
-	if login[0].Latency < 0 || login[0].CreateTime.After(time.Now()) {
-		t.Fatalf("bad timing: %+v", login[0])
+	if denied[0].Latency < 0 || denied[0].CreateTime.After(time.Now()) {
+		t.Fatalf("bad timing: %+v", denied[0])
 	}
 	// 检索接口：按前缀与结果过滤。
 	code, body := doRequestWithToken(t, http.MethodGet, ts.URL+"/api/v1/system/operation-log?page=1&page_size=10&operation=/system.v1.UserService&failed=true", admin, "")

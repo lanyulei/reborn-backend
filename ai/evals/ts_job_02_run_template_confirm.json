@@ -1,0 +1,119 @@
+{
+  "name": "ts_job_02_run_template_confirm",
+  "category": "tool-selection",
+  "description": "发起作业是写操作：先找模板再挂起。",
+  "tools": [
+    {
+      "name": "JobTemplateService_ListJobTemplates",
+      "module": "job",
+      "description": "作业模板列表（名称、项目、是否启用、风险等级）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "tpl-logclean",
+            "name": "清理应用日志",
+            "risk": "low",
+            "enabled": true
+          },
+          {
+            "id": "tpl-restart-nginx",
+            "name": "重启 Nginx",
+            "risk": "medium",
+            "enabled": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JobExecutionService_SubmitJobExecution",
+      "module": "job",
+      "description": "按模板发起一次作业执行（可指定目标配置项与参数；高风险模板需审批）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "type": "string"
+          },
+          "ciIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "params": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "templateId"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "在 web-01 上跑一次「清理应用日志」",
+  "expectTools": [
+    "JobExecutionService_SubmitJobExecution"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "JobExecutionService_SubmitJobExecution",
+      "args": {
+        "templateId": "tpl-logclean"
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	bizcicd "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	bizk8s "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	bizticket "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
@@ -151,6 +152,9 @@ func (s k8sSelfRoles) Ensure(ctx context.Context, userID, username string) (stri
 type ticketWithK8sChange struct {
 	*bizticket.StatusSyncer
 	changes *bizk8s.ChangeSyncer
+	// releases / trains 持续交付的发布 / 发布单审批（同一张工单机制，见 cicd_adapters.go）。
+	releases *bizcicd.ReleaseSyncer
+	trains   *bizcicd.TrainSyncer
 }
 
 // OnInstanceFinished implements bizworkflow.Listener：先同步工单状态，再把审批结果落到变更单（同一事务）。
@@ -159,18 +163,34 @@ func (l ticketWithK8sChange) OnInstanceFinished(ctx context.Context, tx txrun.Tx
 	if err := l.StatusSyncer.OnInstanceFinished(ctx, tx, in); err != nil {
 		return err
 	}
-	return l.changes.Resolve(ctx, tx, in.BusinessID, in.Status, k8sApprovalOutcome(in))
+	if err := l.changes.Resolve(ctx, tx, in.BusinessID, in.Status, k8sApprovalOutcome(bizworkflow.OutcomeOf(in))); err != nil {
+		return err
+	}
+	if err := l.releases.Resolve(ctx, tx, in.BusinessID, in.Status, bizworkflow.OutcomeOf(in).Granted(true)); err != nil {
+		return err
+	}
+	return l.trains.Resolve(ctx, tx, in.BusinessID, in.Status, bizworkflow.OutcomeOf(in).Granted(true))
 }
 
 // k8sApprovalOutcome 把流程结论换算成容器平台要的两个布尔值（规则只在 workflow 域）。
-func k8sApprovalOutcome(in *bizworkflow.Instance) bizk8s.ApprovalOutcome {
-	result := bizworkflow.OutcomeOf(in)
+func k8sApprovalOutcome(result bizworkflow.Outcome) bizk8s.ApprovalOutcome {
 	return bizk8s.ApprovalOutcome{Reviewed: result.Granted(false), Approved: result.Granted(true)}
 }
 
-// 编译期核对：容器平台的工单终态与流程实例的终态同值，监听器才能把实例状态原样传入。
-var _ = [1]struct{}{}[bizk8s.TicketApproved-bizworkflow.InstanceCompleted+bizk8s.TicketRejected-bizworkflow.InstanceRejected+
-	bizk8s.TicketCancelled-bizworkflow.InstanceCancelled+bizk8s.TicketTerminated-bizworkflow.InstanceTerminated]
+// TicketOutcome implements bizk8s.TicketViewers：变更单挂上工单之后在 tx 内加锁补查流程结论（一行换算，规则在工单端口）。
+func (p *TicketPort) TicketOutcome(ctx context.Context, tx txrun.Tx, ticketID string) (int32, bizk8s.ApprovalOutcome, bool, error) {
+	outcome, finished, err := p.Outcome(ctx, tx, ticketID)
+	return outcome.Status, k8sApprovalOutcome(outcome), finished, err
+}
+
+// 编译期核对：容器平台的工单终态与流程实例的终态逐个同值，监听器才能把实例状态原样传入（每对一条断言，
+// 两处偏差正好抵消时也编不过）。
+var (
+	_ = [1]struct{}{}[bizk8s.TicketApproved-bizworkflow.InstanceCompleted]
+	_ = [1]struct{}{}[bizk8s.TicketRejected-bizworkflow.InstanceRejected]
+	_ = [1]struct{}{}[bizk8s.TicketCancelled-bizworkflow.InstanceCancelled]
+	_ = [1]struct{}{}[bizk8s.TicketTerminated-bizworkflow.InstanceTerminated]
+)
 
 // BeforeApprove implements bizworkflow.Guard：工单自己的检查之外，挂着容器平台变更单的工单不允许发起人
 // 本人同意，也不接受超时自动同意（变更审批要求由他人审批）。in 可能是子流程：取根流程所挂的工单。
@@ -178,5 +198,11 @@ func (l ticketWithK8sChange) BeforeApprove(ctx context.Context, tx txrun.Tx, in 
 	if err := l.StatusSyncer.BeforeApprove(ctx, tx, in, n, userID); err != nil {
 		return err
 	}
-	return l.changes.CheckApprover(ctx, tx, in.RootBusinessID, userID)
+	if err := l.changes.CheckApprover(ctx, tx, in.RootBusinessID, userID); err != nil {
+		return err
+	}
+	if err := l.releases.CheckApprover(ctx, tx, in.RootBusinessID, userID); err != nil {
+		return err
+	}
+	return l.trains.CheckApprover(ctx, tx, in.RootBusinessID, userID)
 }

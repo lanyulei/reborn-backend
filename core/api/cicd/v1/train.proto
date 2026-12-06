@@ -1,0 +1,294 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "cicd/v1/release.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdReleaseTrainService 发布单：一个环境 × 多个应用及各自版本 × 分批排序，一次汇总预览、一次审批（替代各应用的发布审批），
+// 按批执行，失败停下，可对已完成部分一键回滚。
+//
+// 状态：1=草稿 2=待审批 3=执行中 4=批间暂停 5=成功 6=失败 7=已取消 8=审批未通过。
+// 发布单内的发布记录带 train_id / batch，不再单独审批。受功能开关 release_train 控制（关闭返回 403 CICD_FEATURE_DISABLED）。
+service CicdReleaseTrainService {
+  // ListCicdReleaseTrains 分页查询发布单（当前用户数据范围内的项目）。
+  rpc ListCicdReleaseTrains(ListCicdReleaseTrainsRequest) returns (ListCicdReleaseTrainsResponse) {
+    option (system.v1.perm) = "cicd.train.list_cicd_release_trains";
+    option (google.api.http) = {get: "/api/v1/cicd/release-train"};
+    option (system.v1.title) = "查询发布单";
+  }
+  // GetCicdReleaseTrain 发布单详情（含条目及各条目的发布状态）。
+  rpc GetCicdReleaseTrain(GetCicdReleaseTrainRequest) returns (GetCicdReleaseTrainResponse) {
+    option (system.v1.perm) = "cicd.train.get_cicd_release_train";
+    option (google.api.http) = {get: "/api/v1/cicd/release-train/{id}"};
+    option (system.v1.title) = "查询发布单详情";
+  }
+  // CreateCicdReleaseTrain 新建发布单（草稿）。应用须已绑定该环境、版本须属于该应用；发起人须具备发布到该环境的档位。
+  rpc CreateCicdReleaseTrain(CreateCicdReleaseTrainRequest) returns (CreateCicdReleaseTrainResponse) {
+    option (system.v1.perm) = "cicd.train.create_cicd_release_train";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release-train"
+      body: "*"
+    };
+    option (system.v1.title) = "新建发布单";
+  }
+  // UpdateCicdReleaseTrain 编辑草稿（整体替换条目）。非草稿返回 409 CICD_TRAIN_STATE。
+  rpc UpdateCicdReleaseTrain(UpdateCicdReleaseTrainRequest) returns (UpdateCicdReleaseTrainResponse) {
+    option (system.v1.perm) = "cicd.train.update_cicd_release_train";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/release-train/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑发布单";
+  }
+  // PreviewCicdReleaseTrain 汇总预览：逐条目复用发布预览（目标、镜像、集群 Diff、晋级检查），以及环境是否需审批 / 是否锁定。
+  rpc PreviewCicdReleaseTrain(PreviewCicdReleaseTrainRequest) returns (PreviewCicdReleaseTrainResponse) {
+    option (system.v1.perm) = "cicd.train.preview_cicd_release_train";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release-train/{id}:preview"
+      body: "*"
+    };
+    option (system.v1.title) = "预览发布单";
+  }
+  // SubmitCicdReleaseTrain 提交草稿：环境需审批 → 建一张审批工单（通过后开跑）；否则直接开跑。环境锁定返回 409 CICD_ENV_LOCKED。
+  rpc SubmitCicdReleaseTrain(SubmitCicdReleaseTrainRequest) returns (SubmitCicdReleaseTrainResponse) {
+    option (system.v1.perm) = "cicd.train.submit_cicd_release_train";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release-train/{id}:submit"
+      body: "*"
+    };
+    option (system.v1.title) = "提交发布单";
+  }
+  // ResumeCicdReleaseTrain 批间暂停后放行，继续下一批。非暂停状态返回 409 CICD_TRAIN_STATE。
+  rpc ResumeCicdReleaseTrain(ResumeCicdReleaseTrainRequest) returns (ResumeCicdReleaseTrainResponse) {
+    option (system.v1.perm) = "cicd.train.resume_cicd_release_train";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release-train/{id}:resume"
+      body: "*"
+    };
+    option (system.v1.title) = "继续发布单";
+  }
+  // CancelCicdReleaseTrain 取消：待审批的撤回工单；执行中 / 暂停的置为已取消并尽力取消进行中的发布。已结束返回 409。
+  rpc CancelCicdReleaseTrain(CancelCicdReleaseTrainRequest) returns (CancelCicdReleaseTrainResponse) {
+    option (system.v1.perm) = "cicd.train.cancel_cicd_release_train";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release-train/{id}:cancel"
+      body: "*"
+    };
+    option (system.v1.title) = "取消发布单";
+  }
+  // RollbackCicdReleaseTrain 对已结束（成功 / 失败）发布单里发布成功的条目，按批号倒序逐个创建回滚发布（各自走发布流程，含审批）。
+  rpc RollbackCicdReleaseTrain(RollbackCicdReleaseTrainRequest) returns (RollbackCicdReleaseTrainResponse) {
+    option (system.v1.perm) = "cicd.train.rollback_cicd_release_train";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release-train/{id}:rollback"
+      body: "*"
+    };
+    option (system.v1.title) = "回滚发布单";
+  }
+}
+
+// CicdReleaseTrainItemSpec 发布单的一个条目：应用 × 版本 × 批号。
+message CicdReleaseTrainItemSpec {
+  // app_id 应用 ID（须已绑定目标环境；一张发布单内不重复）。
+  string app_id = 1 [(buf.validate.field).string.uuid = true];
+  // version_id 该应用要发布的版本 ID。
+  string version_id = 2 [(buf.validate.field).string.uuid = true];
+  // batch 批号，从 1 起；同批并行、按批串行。0 = 第 1 批。
+  int32 batch = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 50
+  }];
+}
+
+// CicdReleaseTrainSpec 发布单的可编辑内容。
+message CicdReleaseTrainSpec {
+  // env_id 目标环境 ID。
+  string env_id = 1 [(buf.validate.field).string.uuid = true];
+  // title 标题，1-128 字符。
+  string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // description 说明，可选。
+  string description = 3 [(buf.validate.field).string.max_len = 1024];
+  // pause_between 每批完成后暂停、等人确认（ResumeCicdReleaseTrain）再继续下一批。
+  bool pause_between = 4;
+  // items 条目，1-50 个。
+  repeated CicdReleaseTrainItemSpec items = 5 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 50
+  }];
+}
+
+// CicdReleaseTrainItem 发布单条目及其执行现状。
+message CicdReleaseTrainItem {
+  string app_id = 1;
+  string app_name = 2;
+  string version_id = 3;
+  string version_name = 4;
+  int32 batch = 5;
+  // release_id 该条目实际创建的发布（未开始为空）。
+  string release_id = 6;
+  // status 0=待执行，其余同发布状态（1=待审批 2=排队 3=执行中 4=成功 5=失败 6=审批未通过 7=已取消）。
+  int32 status = 7;
+  string error = 8;
+}
+
+// CicdReleaseTrain 发布单。
+message CicdReleaseTrain {
+  string id = 1;
+  string project_id = 2;
+  string project_name = 3;
+  CicdReleaseTrainSpec spec = 4;
+  string env_name = 5;
+  string env_class = 6;
+  // status 状态：1=草稿 2=待审批 3=执行中 4=批间暂停 5=成功 6=失败 7=已取消 8=审批未通过。
+  int32 status = 7;
+  string error = 8;
+  string actor_id = 9;
+  string actor_name = 10;
+  string ticket_id = 11;
+  string ticket_number = 12;
+  // current_batch 正在执行 / 等待确认的批号（0 = 未开始）；batch_total 批数。
+  int32 current_batch = 13;
+  int32 batch_total = 14;
+  // items 条目（详情返回；列表为空）。
+  repeated CicdReleaseTrainItem items = 15;
+  google.protobuf.Timestamp create_time = 16;
+  google.protobuf.Timestamp start_time = 17;
+  google.protobuf.Timestamp finish_time = 18;
+  google.protobuf.Timestamp update_time = 19;
+}
+
+message ListCicdReleaseTrainsRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // project_id 项目 ID。
+  optional string project_id = 3;
+  // env_id 环境 ID。
+  optional string env_id = 4;
+  // statuses 状态过滤（多选）。
+  repeated int32 statuses = 5;
+  // mine 只看我发起的。
+  optional bool mine = 6;
+}
+
+message ListCicdReleaseTrainsResponse {
+  repeated CicdReleaseTrain items = 1;
+  int64 total = 2;
+}
+
+message GetCicdReleaseTrainRequest {
+  // id 发布单 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdReleaseTrainResponse {
+  CicdReleaseTrain train = 1;
+}
+
+message CreateCicdReleaseTrainRequest {
+  // spec 可编辑内容。
+  CicdReleaseTrainSpec spec = 1 [(buf.validate.field).required = true];
+  // request_id 幂等键，可选。
+  string request_id = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message CreateCicdReleaseTrainResponse {
+  CicdReleaseTrain train = 1;
+}
+
+message UpdateCicdReleaseTrainRequest {
+  // id 发布单 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdReleaseTrainSpec spec = 2 [(buf.validate.field).required = true];
+}
+
+message UpdateCicdReleaseTrainResponse {
+  CicdReleaseTrain train = 1;
+}
+
+message PreviewCicdReleaseTrainRequest {
+  // id 发布单 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CicdReleaseTrainItemPreview 一个条目的预览。
+message CicdReleaseTrainItemPreview {
+  CicdReleaseTrainItem item = 1;
+  // preview 该条目的发布预览（无法预览时为空，原因在 error）。
+  PreviewCicdReleaseResponse preview = 2;
+  string error = 3;
+}
+
+message PreviewCicdReleaseTrainResponse {
+  repeated CicdReleaseTrainItemPreview items = 1;
+  // approval_required 环境要求审批（整单一张工单）；approval_template_name 审批模板。
+  bool approval_required = 2;
+  string approval_template_name = 3;
+  // locked / lock_hint 环境锁定。
+  bool locked = 4;
+  string lock_hint = 5;
+  int32 batch_total = 6;
+}
+
+message SubmitCicdReleaseTrainRequest {
+  // id 发布单 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message SubmitCicdReleaseTrainResponse {
+  CicdReleaseTrain train = 1;
+}
+
+message ResumeCicdReleaseTrainRequest {
+  // id 发布单 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ResumeCicdReleaseTrainResponse {
+  CicdReleaseTrain train = 1;
+}
+
+message CancelCicdReleaseTrainRequest {
+  // id 发布单 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message CancelCicdReleaseTrainResponse {
+  CicdReleaseTrain train = 1;
+}
+
+message RollbackCicdReleaseTrainRequest {
+  // id 发布单 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CicdReleaseTrainRollbackItem 一个条目的回滚结果。
+message CicdReleaseTrainRollbackItem {
+  string app_id = 1;
+  string app_name = 2;
+  // release_id 创建的回滚发布；失败时为空，原因在 error。
+  string release_id = 3;
+  string error = 4;
+}
+
+message RollbackCicdReleaseTrainResponse {
+  repeated CicdReleaseTrainRollbackItem items = 1;
+}

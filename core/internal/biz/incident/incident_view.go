@@ -150,9 +150,11 @@ func (uc *IncidentUsecase) views(ctx context.Context, userID string, items []*In
 	if err != nil {
 		return nil, err
 	}
-	admin, err := uc.d.Admins.IsAdmin(ctx, userID)
-	if err != nil {
-		return nil, err
+	admin := false
+	if userID != SystemActor { // 系统视角（AI 摘要）：不是用户，没有「超管」可查
+		if admin, err = uc.d.Admins.IsAdmin(ctx, userID); err != nil {
+			return nil, err
+		}
 	}
 	ns := &nameSet{viewer: userID}
 	for _, it := range items {

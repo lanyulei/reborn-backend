@@ -1,0 +1,428 @@
+package data
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
+	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/eventbus"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var (
+	_ biz.DeliveryRepo = (*deliveryRepo)(nil)
+	_ biz.IdentityRepo = (*identityRepo)(nil)
+	_ biz.SettingRepo  = (*settingRepo)(nil)
+	_ biz.StatsRepo    = (*statsRepo)(nil)
+)
+
+// publishTx 往 core 发件箱写一条事件。
+func publishTx(ctx context.Context, d *basedata.Data, tx biz.Tx, topic, key string, payload any) error {
+	id, err := idgen.NewID()
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return d.PublishTx(ctx, tx, &eventbus.Event{ID: id, Topic: topic, Key: key, Time: time.Now().UTC(), Payload: raw})
+}
+
+// ---------------------------------------------------------------------------
+// webhook 投递
+// ---------------------------------------------------------------------------
+
+type deliveryRepo struct {
+	data *basedata.Data
+}
+
+// NewDeliveryRepo new a deliveryRepo.
+func NewDeliveryRepo(data *basedata.Data) *deliveryRepo { return &deliveryRepo{data: data} }
+
+const deliveryColumns = `d.id::text, d.source_id::text, d.delivery_id, d.event, d.repo, d.ref, d.result, d.reason, d.run_ids, d.payload, d.create_time`
+
+func scanDelivery(scan func(dest ...any) error) (*biz.WebhookDelivery, error) {
+	var d biz.WebhookDelivery
+	if err := scan(&d.ID, &d.SourceID, &d.DeliveryID, &d.Event, &d.Repo, &d.Ref, &d.Result, &d.Reason, &d.RunIDs, &d.Payload, &d.CreateTime); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// CreateTx implements biz.DeliveryRepo.
+func (r *deliveryRepo) CreateTx(ctx context.Context, tx biz.Tx, d *biz.WebhookDelivery) (bool, error) {
+	var payload any
+	if len(d.Payload) > 0 {
+		payload = d.Payload
+	}
+	n, err := tx.Exec(ctx,
+		`INSERT INTO cicd_webhook_delivery (id, source_id, delivery_id, event, repo, ref, result, reason, run_ids, payload)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (source_id, delivery_id) DO NOTHING`,
+		d.ID, d.SourceID, d.DeliveryID, d.Event, d.Repo, d.Ref, d.Result, d.Reason, strs(d.RunIDs), payload)
+	if err != nil {
+		return false, fmt.Errorf("insert cicd webhook delivery: %w", err)
+	}
+	return n == 1, nil
+}
+
+// UpdateResult implements biz.DeliveryRepo.
+func (r *deliveryRepo) UpdateResult(ctx context.Context, id string, result int32, reason string, runIDs []string) error {
+	if _, err := r.data.Pool.Exec(ctx, "UPDATE cicd_webhook_delivery SET result = $2, reason = $3, run_ids = $4 WHERE id = $1", id, result, reason, strs(runIDs)); err != nil {
+		return fmt.Errorf("update cicd webhook delivery: %w", err)
+	}
+	return nil
+}
+
+// List implements biz.DeliveryRepo.
+func (r *deliveryRepo) List(ctx context.Context, filter biz.DeliveryFilter, page, pageSize int64) ([]*biz.WebhookDelivery, int64, error) {
+	cond := dbx.Where()
+	if filter.SourceID != "" {
+		cond.And("d.source_id = ?", filter.SourceID)
+	}
+	if filter.Repo != "" {
+		cond.And("d.repo ILIKE ?", dbx.LikeContains(filter.Repo))
+	}
+	if filter.Result != nil {
+		cond.And("d.result = ?", *filter.Result)
+	}
+	items := make([]*biz.WebhookDelivery, 0, pageSize)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "cicd webhook deliveries", Select: deliveryColumns, From: "cicd_webhook_delivery d", Where: cond, Sort: dbx.Sort{"": "d.create_time DESC, d.id DESC"},
+		Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			d, err := scanDelivery(rows.Scan)
+			if err != nil {
+				return err
+			}
+			d.Payload = nil // 列表不带载荷
+			items = append(items, d)
+			return nil
+		},
+	})
+	return items, total, err
+}
+
+// Get implements biz.DeliveryRepo.
+func (r *deliveryRepo) Get(ctx context.Context, id string) (*biz.WebhookDelivery, error) {
+	d, err := scanDelivery(r.data.Pool.QueryRow(ctx, "SELECT "+deliveryColumns+" FROM cicd_webhook_delivery d WHERE d.id = $1", id).Scan)
+	if err != nil {
+		return nil, dbx.OrNotFoundf(err, biz.ErrWebhookInvalid, "get cicd webhook delivery")
+	}
+	return d, nil
+}
+
+// Purge implements biz.DeliveryRepo.
+func (r *deliveryRepo) Purge(ctx context.Context, retention time.Duration, limit int) (int, error) {
+	tag, err := r.data.Pool.Exec(ctx,
+		"DELETE FROM cicd_webhook_delivery WHERE id IN (SELECT id FROM cicd_webhook_delivery WHERE create_time < now() - make_interval(secs => $1::float8) LIMIT $2)", retention.Seconds(), limit)
+	if err != nil {
+		return 0, fmt.Errorf("purge cicd webhook deliveries: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// ---------------------------------------------------------------------------
+// 账号映射
+// ---------------------------------------------------------------------------
+
+type identityRepo struct {
+	data *basedata.Data
+}
+
+// NewIdentityRepo new an identityRepo.
+func NewIdentityRepo(data *basedata.Data) *identityRepo { return &identityRepo{data: data} }
+
+// Resolve implements biz.IdentityRepo.
+func (r *identityRepo) Resolve(ctx context.Context, sourceID, login, email string) (string, error) {
+	var userID string
+	err := r.data.Pool.QueryRow(ctx,
+		`SELECT user_id::text FROM cicd_identity WHERE source_id = $1 AND ((login <> '' AND login = $2) OR (email <> '' AND $3 <> '' AND lower(email) = lower($3)))
+		 ORDER BY manual DESC LIMIT 1`, sourceID, login, email).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve cicd identity: %w", err)
+	}
+	return userID, nil
+}
+
+// Put implements biz.IdentityRepo.
+func (r *identityRepo) Put(ctx context.Context, id *biz.Identity) error {
+	_, err := r.data.Pool.Exec(ctx,
+		`INSERT INTO cicd_identity (source_id, login, email, user_id, manual) VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (source_id, login) DO UPDATE SET email = EXCLUDED.email, user_id = EXCLUDED.user_id, manual = EXCLUDED.manual OR cicd_identity.manual, update_time = now()
+		 WHERE NOT cicd_identity.manual OR EXCLUDED.manual`, id.SourceID, id.Login, id.Email, id.UserID, id.Manual)
+	if err != nil {
+		return fmt.Errorf("put cicd identity: %w", err)
+	}
+	return nil
+}
+
+// Delete implements biz.IdentityRepo.
+func (r *identityRepo) Delete(ctx context.Context, sourceID, userID string) error {
+	if _, err := r.data.Pool.Exec(ctx, "DELETE FROM cicd_identity WHERE source_id = $1 AND user_id = $2", sourceID, userID); err != nil {
+		return fmt.Errorf("delete cicd identity: %w", err)
+	}
+	return nil
+}
+
+// ByUser implements biz.IdentityRepo.
+func (r *identityRepo) ByUser(ctx context.Context, userID string) ([]*biz.Identity, error) {
+	rows, err := r.data.Pool.Query(ctx, "SELECT source_id::text, login, email, user_id::text, manual FROM cicd_identity WHERE user_id = $1 ORDER BY source_id", userID)
+	if err != nil {
+		return nil, fmt.Errorf("list cicd identities: %w", err)
+	}
+	defer rows.Close()
+	var items []*biz.Identity
+	for rows.Next() {
+		var it biz.Identity
+		if err := rows.Scan(&it.SourceID, &it.Login, &it.Email, &it.UserID, &it.Manual); err != nil {
+			return nil, err
+		}
+		items = append(items, &it)
+	}
+	return items, rows.Err()
+}
+
+// ---------------------------------------------------------------------------
+// 设置
+// ---------------------------------------------------------------------------
+
+type settingRepo struct {
+	data *basedata.Data
+}
+
+// NewSettingRepo new a settingRepo.
+func NewSettingRepo(data *basedata.Data) *settingRepo { return &settingRepo{data: data} }
+
+// Get implements biz.SettingRepo.
+func (r *settingRepo) Get(ctx context.Context) (*biz.Settings, error) {
+	var raw []byte
+	err := r.data.Pool.QueryRow(ctx, "SELECT value FROM cicd_setting WHERE key = $1", biz.SettingMaintenance).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &biz.Settings{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get cicd settings: %w", err)
+	}
+	var s biz.Settings
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, fmt.Errorf("decode cicd settings: %w", err)
+	}
+	return &s, nil
+}
+
+// Put implements biz.SettingRepo.
+func (r *settingRepo) Put(ctx context.Context, s *biz.Settings, actor string) error {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	if _, err := r.data.Pool.Exec(ctx,
+		`INSERT INTO cicd_setting (key, value, update_user) VALUES ($1, $2, $3)
+		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, update_user = EXCLUDED.update_user, update_time = now()`,
+		biz.SettingMaintenance, raw, dbx.NilIfEmpty(actor)); err != nil {
+		return fmt.Errorf("put cicd settings: %w", err)
+	}
+	return nil
+}
+
+// GetProbe implements biz.SettingRepo.
+func (r *settingRepo) GetProbe(ctx context.Context) (*biz.ProbeSettings, error) {
+	var raw []byte
+	err := r.data.Pool.QueryRow(ctx, "SELECT value FROM cicd_setting WHERE key = $1", cc.SettingProbe).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &biz.ProbeSettings{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get cicd probe settings: %w", err)
+	}
+	var p biz.ProbeSettings
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, fmt.Errorf("decode cicd probe settings: %w", err)
+	}
+	return &p, nil
+}
+
+// PutProbe implements biz.SettingRepo.
+func (r *settingRepo) PutProbe(ctx context.Context, p *biz.ProbeSettings, actor string) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	if _, err := r.data.Pool.Exec(ctx,
+		`INSERT INTO cicd_setting (key, value, update_user) VALUES ($1, $2, $3)
+		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, update_user = COALESCE(EXCLUDED.update_user, cicd_setting.update_user), update_time = now()`,
+		cc.SettingProbe, raw, dbx.NilIfEmpty(actor)); err != nil {
+		return fmt.Errorf("put cicd probe settings: %w", err)
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// 统计
+// ---------------------------------------------------------------------------
+
+type statsRepo struct {
+	data *basedata.Data
+}
+
+// NewStatsRepo new a statsRepo.
+func NewStatsRepo(data *basedata.Data) *statsRepo { return &statsRepo{data: data} }
+
+// Stats implements biz.StatsRepo.
+func (r *statsRepo) Stats(ctx context.Context, q biz.StatsQuery, since time.Time) (*biz.Stats, error) {
+	cond := dbx.Where().UUIDs("project_id", q.ProjectIDs).And("create_time >= ?", since).And("trigger <> ?", cc.TriggerRelease)
+	if q.ProjectID != "" {
+		cond.And("project_id = ?", q.ProjectID)
+	}
+	if q.PipelineID != "" {
+		cond.And("pipeline_id = ?", q.PipelineID)
+	}
+	where, args := cond.Build()
+	s := &biz.Stats{Timezone: "Asia/Shanghai"}
+	var p50, p95, queue *float64
+	if err := r.data.Pool.QueryRow(ctx,
+		`SELECT count(*) FILTER (WHERE status >= 4), count(*) FILTER (WHERE status = 4), count(*) FILTER (WHERE status IN (5, 7)), count(*) FILTER (WHERE status = 6),
+		        percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM finish_time - start_time)) FILTER (WHERE status = 4 AND start_time IS NOT NULL),
+		        percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM finish_time - start_time)) FILTER (WHERE status = 4 AND start_time IS NOT NULL),
+		        avg(EXTRACT(EPOCH FROM start_time - create_time)) FILTER (WHERE start_time IS NOT NULL)
+		 FROM cicd_run WHERE `+where, args...).Scan(&s.Total, &s.Succeeded, &s.Failed, &s.Cancelled, &p50, &p95, &queue); err != nil {
+		return nil, fmt.Errorf("cicd stats totals: %w", err)
+	}
+	if p50 != nil {
+		s.P50Seconds = int64(*p50)
+	}
+	if p95 != nil {
+		s.P95Seconds = int64(*p95)
+	}
+	if queue != nil {
+		s.AvgQueueSeconds = int64(*queue)
+	}
+	// 趋势（按天，Asia/Shanghai）。
+	rows, err := r.data.Pool.Query(ctx,
+		`SELECT to_char(create_time AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD') AS day, count(*), count(*) FILTER (WHERE status = 4), count(*) FILTER (WHERE status IN (5, 7)),
+		        COALESCE(avg(EXTRACT(EPOCH FROM finish_time - start_time)) FILTER (WHERE status = 4 AND start_time IS NOT NULL), 0)
+		 FROM cicd_run WHERE `+where+` GROUP BY day ORDER BY day`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("cicd stats trend: %w", err)
+	}
+	for rows.Next() {
+		var p biz.TrendPoint
+		var avg float64
+		if err := rows.Scan(&p.Day, &p.Total, &p.Succeeded, &p.Failed, &avg); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		p.AvgSeconds = int64(avg)
+		s.Trend = append(s.Trend, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 失败分类 / 触发来源分布。
+	if s.ByFailureClass, err = r.counts(ctx, "SELECT failure_class, count(*) FROM cicd_run WHERE "+where+" AND status = 5 GROUP BY failure_class ORDER BY 2 DESC", args); err != nil {
+		return nil, err
+	}
+	if s.ByTrigger, err = r.counts(ctx, "SELECT trigger::text, count(*) FROM cicd_run WHERE "+where+" GROUP BY trigger ORDER BY 2 DESC", args); err != nil {
+		return nil, err
+	}
+	// 最常失败的作业（流水线名 / 作业名）。
+	jobWhere, jobArgs := dbx.Where().UUIDs("r.project_id", q.ProjectIDs).And("r.create_time >= ?", since).And("j.status = ?", cc.JobFailed).Build()
+	if q.PipelineID != "" {
+		jobWhere += " AND r.pipeline_id = $" + fmt.Sprint(len(jobArgs)+1)
+		jobArgs = append(jobArgs, q.PipelineID)
+	}
+	if s.TopFailedJobs, err = r.counts(ctx, "SELECT r.pipeline_name || ' / ' || j.name, count(*) FROM cicd_run_job j JOIN cicd_run r ON r.id = j.run_id WHERE "+jobWhere+" GROUP BY 1 ORDER BY 2 DESC LIMIT 10", jobArgs); err != nil {
+		return nil, err
+	}
+	relWhere, relArgs := dbx.Where().UUIDs("project_id", q.ProjectIDs).And("create_time >= ?", since).Build()
+	if q.ProjectID != "" {
+		relWhere += " AND project_id = $" + fmt.Sprint(len(relArgs)+1)
+		relArgs = append(relArgs, q.ProjectID)
+	}
+	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FILTER (WHERE status >= 4), count(*) FILTER (WHERE status = 4) FROM cicd_release WHERE "+relWhere, relArgs...).Scan(&s.ReleasesTotal, &s.ReleasesSucceeded); err != nil {
+		return nil, fmt.Errorf("cicd stats releases: %w", err)
+	}
+	return s, nil
+}
+
+func (r *statsRepo) counts(ctx context.Context, query string, args []any) ([]biz.NamedCount, error) {
+	rows, err := r.data.Pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("cicd stats counts: %w", err)
+	}
+	defer rows.Close()
+	var out []biz.NamedCount
+	for rows.Next() {
+		var c biz.NamedCount
+		if err := rows.Scan(&c.Key, &c.Count); err != nil {
+			return nil, err
+		}
+		c.Name = c.Key
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// Overview implements biz.StatsRepo.
+func (r *statsRepo) Overview(ctx context.Context) (*biz.Overview, error) {
+	o := &biz.Overview{}
+	var oldest *float64
+	if err := r.data.Pool.QueryRow(ctx,
+		`SELECT count(*) FILTER (WHERE kind = 1 AND status = 2), EXTRACT(EPOCH FROM now() - min(create_time) FILTER (WHERE kind = 1 AND status = 2)),
+		        count(*) FILTER (WHERE status = 3), count(*) FILTER (WHERE status = 9)
+		 FROM cicd_run_job WHERE status IN (2, 3, 9)`).Scan(&o.QueuedJobs, &oldest, &o.RunningJobs, &o.UnknownJobs); err != nil {
+		return nil, fmt.Errorf("cicd overview jobs: %w", err)
+	}
+	if oldest != nil {
+		o.OldestQueuedSeconds = int64(*oldest)
+	}
+	if err := r.data.Pool.QueryRow(ctx,
+		`SELECT count(*), count(*) FILTER (WHERE last_seen > now() - make_interval(secs => $1) AND enabled),
+		        COALESCE(sum(capacity) FILTER (WHERE last_seen > now() - make_interval(secs => $1) AND enabled), 0)
+		 FROM cicd_runner WHERE delete_time IS NULL`, biz.RunnerOnlineWindow.Seconds()).Scan(&o.RunnersTotal, &o.RunnersOnline, &o.CapacityTotal); err != nil {
+		return nil, fmt.Errorf("cicd overview runners: %w", err)
+	}
+	if err := r.data.Pool.QueryRow(ctx,
+		`SELECT (SELECT count(*) FROM cicd_run WHERE create_time > now() - interval '24 hours' AND trigger <> $1),
+		        (SELECT count(*) FROM cicd_run_job WHERE finish_time > now() - interval '24 hours' AND status = 6 AND failure_class = $2),
+		        (SELECT count(*) FROM cicd_release WHERE create_time > now() - interval '24 hours'),
+		        (SELECT count(*) FROM cicd_release WHERE create_time > now() - interval '24 hours' AND status = 5)`,
+		cc.TriggerRelease, cc.FailureInfra).Scan(&o.Runs24h, &o.InfraFailures24h, &o.Releases24h, &o.ReleasesFailed24h); err != nil {
+		return nil, fmt.Errorf("cicd overview counts: %w", err)
+	}
+	if err := r.overviewP2(ctx, o); err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
+// FailedRunsByActor implements biz.StatsRepo.
+func (r *statsRepo) FailedRunsByActor(ctx context.Context, actor string, since time.Time, limit int) ([]*biz.Run, error) {
+	rows, err := r.data.Pool.Query(ctx, "SELECT "+runColumns+" FROM cicd_run r WHERE r.actor = $1 AND r.status IN (5, 7) AND r.finish_time >= $2 ORDER BY r.finish_time DESC LIMIT $3", actor, since, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list failed cicd runs: %w", err)
+	}
+	defer rows.Close()
+	var items []*biz.Run
+	for rows.Next() {
+		run, err := scanRun(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, run)
+	}
+	return items, rows.Err()
+}

@@ -20,6 +20,7 @@ const _ = http.SupportPackageIsVersion3
 const OperationMonitorAlertViewServiceCreateAlertView = "/monitor.v1.MonitorAlertViewService/CreateAlertView"
 const OperationMonitorAlertViewServiceDeleteAlertView = "/monitor.v1.MonitorAlertViewService/DeleteAlertView"
 const OperationMonitorAlertViewServiceListAlertViews = "/monitor.v1.MonitorAlertViewService/ListAlertViews"
+const OperationMonitorAlertViewServiceListMonitorChangeMarks = "/monitor.v1.MonitorAlertViewService/ListMonitorChangeMarks"
 const OperationMonitorAlertViewServiceUpdateAlertView = "/monitor.v1.MonitorAlertViewService/UpdateAlertView"
 
 type MonitorAlertViewServiceHTTPServer interface {
@@ -30,6 +31,8 @@ type MonitorAlertViewServiceHTTPServer interface {
 	DeleteAlertView(context.Context, *DeleteAlertViewRequest) (*DeleteAlertViewResponse, error)
 	// ListAlertViews ListAlertViews 查询我能看到的聚合视图：我的个人视图 + 全部公共视图。
 	ListAlertViews(context.Context, *ListAlertViewsRequest) (*ListAlertViewsResponse, error)
+	// ListMonitorChangeMarks ListMonitorChangeMarks 时间窗内的变更标注（发布 / 回滚等来自其他模块的变更事件），叠加在告警时间线上辅助定位原因。
+	ListMonitorChangeMarks(context.Context, *ListMonitorChangeMarksRequest) (*ListMonitorChangeMarksResponse, error)
 	// UpdateAlertView UpdateAlertView 修改聚合视图（整体替换）：个人视图仅本人可改，公共视图仅超级管理员可改；
 	// 否则与视图不存在同样返回 404 MONITOR_ALERT_VIEW_NOT_FOUND。
 	UpdateAlertView(context.Context, *UpdateAlertViewRequest) (*UpdateAlertViewResponse, error)
@@ -41,6 +44,7 @@ func RegisterMonitorAlertViewServiceHTTPServer(s *http.Server, srv MonitorAlertV
 	r.Handle("POST", "/api/v1/monitor/alert-view", _MonitorAlertViewService_CreateAlertView0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/monitor/alert-view/{id}", _MonitorAlertViewService_UpdateAlertView0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/v1/monitor/alert-view/{id}", _MonitorAlertViewService_DeleteAlertView0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/monitor/change-mark", _MonitorAlertViewService_ListMonitorChangeMarks0_HTTP_Handler(srv))
 }
 
 func _MonitorAlertViewService_ListAlertViews0_HTTP_Handler(srv MonitorAlertViewServiceHTTPServer) func(ctx http.Context) error {
@@ -125,6 +129,25 @@ func _MonitorAlertViewService_DeleteAlertView0_HTTP_Handler(srv MonitorAlertView
 	}
 }
 
+func _MonitorAlertViewService_ListMonitorChangeMarks0_HTTP_Handler(srv MonitorAlertViewServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListMonitorChangeMarksRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMonitorAlertViewServiceListMonitorChangeMarks)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListMonitorChangeMarks(ctx, req.(*ListMonitorChangeMarksRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListMonitorChangeMarksResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type MonitorAlertViewServiceHTTPClient interface {
 	// CreateAlertView CreateAlertView 保存一个聚合视图；本人已有同名视图返回 409 MONITOR_ALERT_VIEW_NAME_EXISTS。
 	// 每人至多 50 个个人视图。
@@ -133,6 +156,8 @@ type MonitorAlertViewServiceHTTPClient interface {
 	DeleteAlertView(ctx context.Context, req *DeleteAlertViewRequest, opts ...http.CallOption) (rsp *DeleteAlertViewResponse, err error)
 	// ListAlertViews ListAlertViews 查询我能看到的聚合视图：我的个人视图 + 全部公共视图。
 	ListAlertViews(ctx context.Context, req *ListAlertViewsRequest, opts ...http.CallOption) (rsp *ListAlertViewsResponse, err error)
+	// ListMonitorChangeMarks ListMonitorChangeMarks 时间窗内的变更标注（发布 / 回滚等来自其他模块的变更事件），叠加在告警时间线上辅助定位原因。
+	ListMonitorChangeMarks(ctx context.Context, req *ListMonitorChangeMarksRequest, opts ...http.CallOption) (rsp *ListMonitorChangeMarksResponse, err error)
 	// UpdateAlertView UpdateAlertView 修改聚合视图（整体替换）：个人视图仅本人可改，公共视图仅超级管理员可改；
 	// 否则与视图不存在同样返回 404 MONITOR_ALERT_VIEW_NOT_FOUND。
 	UpdateAlertView(ctx context.Context, req *UpdateAlertViewRequest, opts ...http.CallOption) (rsp *UpdateAlertViewResponse, err error)
@@ -190,6 +215,23 @@ func (c *MonitorAlertViewServiceHTTPClientImpl) ListAlertViews(ctx context.Conte
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationMonitorAlertViewServiceListAlertViews),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListMonitorChangeMarks ListMonitorChangeMarks 时间窗内的变更标注（发布 / 回滚等来自其他模块的变更事件），叠加在告警时间线上辅助定位原因。
+func (c *MonitorAlertViewServiceHTTPClientImpl) ListMonitorChangeMarks(ctx context.Context, in *ListMonitorChangeMarksRequest, opts ...http.CallOption) (*ListMonitorChangeMarksResponse, error) {
+	var out ListMonitorChangeMarksResponse
+	pattern := "/api/v1/monitor/change-mark"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationMonitorAlertViewServiceListMonitorChangeMarks),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

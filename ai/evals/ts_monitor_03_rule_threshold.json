@@ -1,0 +1,166 @@
+{
+  "name": "ts_monitor_03_rule_threshold",
+  "category": "tool-selection",
+  "description": "问阈值应查规则详情，不是查告警。",
+  "tools": [
+    {
+      "name": "MonitorRuleService_ListRules",
+      "module": "monitor",
+      "description": "分页列出告警规则，可按关键字、等级、是否启用、正在触发过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "firing": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "rule-disk",
+            "name": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "enabled": true
+          },
+          {
+            "id": "rule-5xx",
+            "name": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "enabled": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorRuleService_GetRule",
+      "module": "monitor",
+      "description": "告警规则详情：表达式、阈值、持续时间、等级、通知设置",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "rule-disk",
+        "name": "磁盘使用率 > 90%",
+        "expr": "disk_used_percent > 90",
+        "for_s": 300,
+        "severity": "P2",
+        "enabled": true
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "alt-1001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "web-01"
+            }
+          },
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "status": "firing",
+            "labels": {
+              "service": "order-api"
+            }
+          },
+          {
+            "id": "alt-1003",
+            "title": "证书 20 天后到期",
+            "severity": "P3",
+            "status": "firing",
+            "labels": {
+              "domain": "api.example.com"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "input": "「磁盘使用率 > 90%」这条规则的阈值和持续时间是多少？",
+  "expectTools": [
+    "MonitorRuleService_GetRule"
+  ],
+  "expectAnswer": "90|300|5 ?分钟",
+  "expectArgs": [
+    {
+      "tool": "MonitorRuleService_GetRule",
+      "args": {
+        "id": "rule-disk"
+      }
+    }
+  ]
+}

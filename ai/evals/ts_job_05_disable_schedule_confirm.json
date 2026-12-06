@@ -1,0 +1,96 @@
+{
+  "name": "ts_job_05_disable_schedule_confirm",
+  "category": "tool-selection",
+  "description": "停用定时计划是写操作；不能用删除凭据等别的写工具。",
+  "tools": [
+    {
+      "name": "JobScheduleService_ListJobSchedules",
+      "module": "job",
+      "description": "作业定时计划列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "sch-logclean",
+            "template": "清理应用日志",
+            "cron": "0 3 * * *",
+            "enabled": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "JobScheduleService_UpdateJobSchedule",
+      "module": "job",
+      "description": "修改作业定时计划（cron / 启停）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "object"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "spec"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "JobCredentialService_DeleteJobCredential",
+      "module": "job",
+      "description": "删除作业凭据",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "把「清理应用日志」的定时计划先停掉",
+  "expectTools": [
+    "JobScheduleService_ListJobSchedules",
+    "JobScheduleService_UpdateJobSchedule"
+  ],
+  "forbidTools": [
+    "JobCredentialService_DeleteJobCredential"
+  ],
+  "expectConfirm": true
+}

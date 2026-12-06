@@ -24,6 +24,9 @@ const (
 	queryEmbedTimeout = 5 * time.Second
 	// overduePenalty 超期未复审文档的得分折扣。
 	overduePenalty = 0.8
+	// rerankCandidates 交给重排服务的候选数上限；rerankDocChars 每个候选送去重排的正文字符上限。
+	rerankCandidates = 20
+	rerankDocChars   = 1200
 )
 
 // 熔断参数：连续失败达 breakerThreshold 次打开 breakerOpenFor。
@@ -111,20 +114,34 @@ type Retriever interface {
 	Retrieve(ctx context.Context, userID string, in SearchInput) (*SearchResult, error)
 }
 
-// SearchUsecase 混合检索用例：全文（bigram tsvector）+ 向量（pgvector）+ 标题（trgm）→ RRF 融合 → 整节返回。
+// SearchUsecase 混合检索用例：全文（bigram tsvector）+ 向量（pgvector）+ 标题（trgm）→ RRF 融合 →（可选）重排 → 整节返回。
 type SearchUsecase struct {
 	spaces   *SpaceUsecase
 	chunks   ChunkRepo
 	logs     SearchLogRepo
 	embedder Embedder
 	guard    *EmbedGuard
+	reranker Reranker
 	logger   *slog.Logger
 	now      func() time.Time
 }
 
+// SearchDeps SearchUsecase 的依赖。Reranker 可选（nil = 不重排）。
+type SearchDeps struct {
+	Spaces   *SpaceUsecase
+	Chunks   ChunkRepo
+	Logs     SearchLogRepo
+	Embedder Embedder
+	Guard    *EmbedGuard
+	Reranker Reranker
+	Logger   *slog.Logger
+}
+
 // NewSearchUsecase new a SearchUsecase.
-func NewSearchUsecase(spaces *SpaceUsecase, chunks ChunkRepo, logs SearchLogRepo, embedder Embedder, guard *EmbedGuard, logger *slog.Logger) *SearchUsecase {
-	return &SearchUsecase{spaces: spaces, chunks: chunks, logs: logs, embedder: embedder, guard: guard, logger: logger, now: time.Now}
+func NewSearchUsecase(d SearchDeps) *SearchUsecase {
+	return &SearchUsecase{
+		spaces: d.Spaces, chunks: d.Chunks, logs: d.Logs, embedder: d.Embedder, guard: d.Guard, reranker: d.Reranker, logger: d.Logger, now: time.Now,
+	}
 }
 
 // 编译期断言：SearchUsecase 即 Retriever。
@@ -273,6 +290,36 @@ func (uc *SearchUsecase) retrieve(ctx context.Context, query string, unrestricte
 		}
 		return ranked[i].hit.ChunkID < ranked[j].hit.ChunkID
 	})
+	// 重排：融合排序靠前的候选交给重排服务按与查询的相关性重新排序（失败或超时保持融合排序）。
+	if uc.reranker != nil && uc.reranker.Enabled() && len(ranked) > 1 {
+		head := min(len(ranked), rerankCandidates)
+		docs := make([]string, head)
+		for i, c := range ranked[:head] {
+			docs[i] = c.hit.Title + "\n" + truncateRunes(c.hit.Content, rerankDocChars)
+		}
+		scores, err := uc.reranker.Rerank(ctx, query, docs)
+		switch {
+		case err != nil:
+			uc.logger.WarnContext(ctx, "knowledge: rerank failed, keeping the fused order", "error", err)
+		case len(scores) != head:
+			uc.logger.WarnContext(ctx, "knowledge: rerank returned a mismatched number of scores", "want", head, "got", len(scores))
+		default:
+			order := make([]int, head)
+			for i := range order {
+				order[i] = i
+				if h := ranked[i].hit; h.ReviewAt != nil && h.ReviewAt.Before(now) {
+					// 超期未复审的折扣在重排后同样生效。
+					scores[i] *= overduePenalty
+				}
+			}
+			sort.SliceStable(order, func(a, b int) bool { return scores[order[a]] > scores[order[b]] })
+			reordered := make([]*candidate, 0, len(ranked))
+			for _, i := range order {
+				reordered = append(reordered, ranked[i])
+			}
+			ranked = append(reordered, ranked[head:]...)
+		}
+	}
 	if len(ranked) > topK {
 		ranked = ranked[:topK]
 	}

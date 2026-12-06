@@ -48,7 +48,9 @@ func TestIntegration_DispatchList(t *testing.T) {
 		},
 		{
 			"018f3e1a-0304-7000-8000-0000000000d5", channelIDAlt, "ops@example.com",
-			"", `{"subject":"跨分区行"}`, 2, 1, time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+			// 落在下个月的分区（没有预建分区时落 DEFAULT）：与 base 所在分区不同且恒为最新——不能写死日期，
+			// 否则日期过了之后它就不是最新的了。
+			"", `{"subject":"跨分区行"}`, 2, 1, time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC),
 		},
 	}
 	for _, row := range rows {

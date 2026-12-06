@@ -1,0 +1,388 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdProjectService 交付项目：权限（经角色数据范围）、配额、环境的边界。
+//
+// 数据范围档位：1=查看 2=开发（运行流水线、发布到非生产环境）3=发布（含生产环境）4=项目管理。
+// 环境类别：dev / test / staging / prod；新建环境时审批要求按类别缺省（prod 为真），可覆盖。
+service CicdProjectService {
+  // ListCicdProjects 分页查询当前用户有数据范围的项目（超管全部）。
+  rpc ListCicdProjects(ListCicdProjectsRequest) returns (ListCicdProjectsResponse) {
+    option (system.v1.perm) = "cicd.project.list_cicd_projects";
+    option (google.api.http) = {get: "/api/v1/cicd/project"};
+    option (system.v1.title) = "查询交付项目";
+  }
+  // ListCicdProjectOptions 当前用户可见项目的最小信息（下拉选项），附带各项目的档位。
+  rpc ListCicdProjectOptions(ListCicdProjectOptionsRequest) returns (ListCicdProjectOptionsResponse) {
+    option (system.v1.perm) = "cicd.project.list_cicd_project_options";
+    option (google.api.http) = {get: "/api/v1/cicd/project-option"};
+    option (system.v1.title) = "查询交付项目选项";
+  }
+  // GetCicdProject 查询项目详情（含环境列表）。
+  rpc GetCicdProject(GetCicdProjectRequest) returns (GetCicdProjectResponse) {
+    option (system.v1.perm) = "cicd.project.get_cicd_project";
+    option (google.api.http) = {get: "/api/v1/cicd/project/{id}"};
+    option (system.v1.title) = "查询交付项目详情";
+  }
+  // CreateCicdProject 新建项目；名称或标识重复返回 409 CICD_PROJECT_EXISTS。创建人自动获得该项目的管理档位
+  // （经其专属角色），不需要先去授权页。
+  rpc CreateCicdProject(CreateCicdProjectRequest) returns (CreateCicdProjectResponse) {
+    option (system.v1.perm) = "cicd.project.create_cicd_project";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/project"
+      body: "*"
+    };
+    option (system.v1.title) = "新建交付项目";
+  }
+  // UpdateCicdProject 编辑项目（标识不可改）。version 不一致返回 409 CICD_VERSION_CONFLICT。
+  rpc UpdateCicdProject(UpdateCicdProjectRequest) returns (UpdateCicdProjectResponse) {
+    option (system.v1.perm) = "cicd.project.update_cicd_project";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/project/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑交付项目";
+  }
+  // DeleteCicdProject 删除项目；仍有应用或流水线时返回 409 CICD_PROJECT_IN_USE。
+  rpc DeleteCicdProject(DeleteCicdProjectRequest) returns (DeleteCicdProjectResponse) {
+    option (system.v1.perm) = "cicd.project.delete_cicd_project";
+    option (google.api.http) = {delete: "/api/v1/cicd/project/{id}"};
+    option (system.v1.title) = "删除交付项目";
+  }
+
+  // ListCicdEnvironments 项目的环境，按顺序。
+  rpc ListCicdEnvironments(ListCicdEnvironmentsRequest) returns (ListCicdEnvironmentsResponse) {
+    option (system.v1.perm) = "cicd.project.list_cicd_environments";
+    option (google.api.http) = {get: "/api/v1/cicd/project/{project_id}/environment"};
+    option (system.v1.title) = "查询环境";
+  }
+  // CreateCicdEnvironment 新建环境；名称重复返回 409 CICD_ENV_EXISTS。
+  rpc CreateCicdEnvironment(CreateCicdEnvironmentRequest) returns (CreateCicdEnvironmentResponse) {
+    option (system.v1.perm) = "cicd.project.create_cicd_environment";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/project/{project_id}/environment"
+      body: "*"
+    };
+    option (system.v1.title) = "新建环境";
+  }
+  // UpdateCicdEnvironment 编辑环境（整体替换；名称不可改）。
+  rpc UpdateCicdEnvironment(UpdateCicdEnvironmentRequest) returns (UpdateCicdEnvironmentResponse) {
+    option (system.v1.perm) = "cicd.project.update_cicd_environment";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/environment/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑环境";
+  }
+  // DeleteCicdEnvironment 删除环境；仍有应用绑定时返回 409 CICD_ENV_IN_USE。
+  rpc DeleteCicdEnvironment(DeleteCicdEnvironmentRequest) returns (DeleteCicdEnvironmentResponse) {
+    option (system.v1.perm) = "cicd.project.delete_cicd_environment";
+    option (google.api.http) = {delete: "/api/v1/cicd/environment/{id}"};
+    option (system.v1.title) = "删除环境";
+  }
+  // LockCicdEnvironment 锁定 / 解锁环境：锁定期间任何发布被拒并显示锁定人与原因（联调期间防止被覆盖）。
+  // 非生产环境开发档即可锁定；生产环境须项目管理档。解锁只能由锁定人或项目管理档操作。
+  rpc LockCicdEnvironment(LockCicdEnvironmentRequest) returns (LockCicdEnvironmentResponse) {
+    option (system.v1.perm) = "cicd.project.lock_cicd_environment";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/environment/{id}:lock"
+      body: "*"
+    };
+    option (system.v1.title) = "锁定 / 解锁环境";
+  }
+
+  // GetCicdRoleScope 查询某个角色的项目数据范围。
+  rpc GetCicdRoleScope(GetCicdRoleScopeRequest) returns (GetCicdRoleScopeResponse) {
+    option (system.v1.perm) = "cicd.project.get_cicd_role_scope";
+    option (google.api.http) = {get: "/api/v1/cicd/role-scope/{role_id}"};
+    option (system.v1.title) = "查询交付数据范围";
+  }
+  // ReplaceCicdRoleScope 整组替换某个角色的项目数据范围。
+  rpc ReplaceCicdRoleScope(ReplaceCicdRoleScopeRequest) returns (ReplaceCicdRoleScopeResponse) {
+    option (system.v1.perm) = "cicd.project.replace_cicd_role_scope";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/role-scope/{role_id}"
+      body: "*"
+    };
+    option (system.v1.title) = "设置交付数据范围";
+  }
+}
+
+// CicdProjectSpec 项目的可编辑内容。
+message CicdProjectSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // code 标识：小写字母开头，字母、数字、连字符，2-32 字符；创建后不可改（命名空间等命名规则引用它）。
+  string code = 2 [(buf.validate.field).string = {pattern: "^[a-z][a-z0-9-]{1,31}$"}];
+  // description 说明，可选。
+  string description = 3 [(buf.validate.field).string.max_len = 255];
+  // max_concurrent 同时运行的运行数上限，1-500；0 = 缺省 10。
+  int32 max_concurrent = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 500
+  }];
+  // retention_days 运行与发布记录的保留天数，1-3650；0 = 缺省 180。
+  int32 retention_days = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 3650
+  }];
+  // cache_quota_mib 依赖缓存配额（MiB），超出按最近使用时间淘汰；0 = 缺省 10240，-1 = 禁用缓存。
+  int32 cache_quota_mib = 6 [(buf.validate.field).int32 = {
+    gte: -1
+    lte: 1048576
+  }];
+  // retention_days_mr 合并请求触发的运行保留天数，1-3650；0 = 缺省 30（其余运行按 retention_days）。
+  int32 retention_days_mr = 7 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 3650
+  }];
+}
+
+// CicdProject 项目。
+message CicdProject {
+  string id = 1;
+  CicdProjectSpec spec = 2;
+  // level 当前用户在本项目的档位（超管为 4）。
+  int32 level = 3;
+  // app_count / pipeline_count 应用数、流水线数。
+  int32 app_count = 4;
+  int32 pipeline_count = 5;
+  int32 version = 6;
+  google.protobuf.Timestamp create_time = 7;
+  google.protobuf.Timestamp update_time = 8;
+  string update_user_id = 9;
+  string update_user_name = 10;
+}
+
+// CicdProjectOption 项目下拉选项。
+message CicdProjectOption {
+  string id = 1;
+  string name = 2;
+  string code = 3;
+  int32 level = 4;
+}
+
+// DeployTarget 环境的一个部署目标：k8s（集群 + 命名空间）或 host（job 域作业模板 + 参数映射，P2）。
+message DeployTarget {
+  // kind 目标类型：k8s / host。
+  string kind = 1 [(buf.validate.field).string = {in: ["k8s", "host"]}];
+  // cluster_id 集群 k8s_cluster.id（kind=k8s 必填）。
+  string cluster_id = 2 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // namespace 命名空间（kind=k8s 必填）；可含 ${PROJECT} / ${ENV} / ${APP} 变量（如 ${PROJECT}-${ENV}）。
+  string namespace = 3 [(buf.validate.field).string.max_len = 128];
+  // cluster_name 集群显示名（只读）。
+  string cluster_name = 4;
+  // job_template_id kind=host 必填：job 域作业模板 ID（以编辑人身份校验存在且启用）。
+  string job_template_id = 5 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // params kind=host：模板参数映射（参数名 → 值，值可含 ${IMAGE} ${VERSION} ${APP} ${ENV} ${PROJECT} ${ARTIFACT} ${ARTIFACT_SHA256}）。
+  map<string, string> params = 6 [(buf.validate.field).map.max_pairs = 50];
+}
+
+// CicdEnvironmentSpec 环境的可编辑内容。
+message CicdEnvironmentSpec {
+  // name 名称：小写字母开头，字母、数字、连字符，1-32 字符，项目内唯一；创建后不可改。
+  string name = 1 [(buf.validate.field).string = {pattern: "^[a-z][a-z0-9-]{0,31}$"}];
+  // class 类别：dev / test / staging / prod。
+  string class = 2 [(buf.validate.field).string = {in: ["dev", "test", "staging", "prod"]}];
+  // position 顺序（晋级按它从小到大）。
+  int32 position = 3 [(buf.validate.field).int32.gte = 0];
+  // approval_required 发布是否需要审批；不传 = 按类别缺省。
+  optional bool approval_required = 4;
+  // approval_template_id 审批用的工单模板；需要审批时必填。
+  string approval_template_id = 5;
+  // targets 部署目标（至少一个）。
+  repeated DeployTarget targets = 6 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 10
+  }];
+  // variables 环境变量（发布时注入部署配置的渲染）。
+  map<string, string> variables = 7 [(buf.validate.field).map.max_pairs = 100];
+  // batch_size 多目标分批：每批目标数，0-10；0 = 全部一批（目标数不超过一批时按 0 处理）。
+  int32 batch_size = 8 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10
+  }];
+  // batch_pause 批间暂停：每批完成后等待人工确认（ResumeCicdRelease）再继续；只在分批时有效。
+  bool batch_pause = 9;
+}
+
+// CicdEnvironment 环境。
+message CicdEnvironment {
+  string id = 1;
+  string project_id = 2;
+  CicdEnvironmentSpec spec = 3;
+  // approval_template_name 审批模板名称（只读）。
+  string approval_template_name = 4;
+  // locked 是否锁定；lock_user_id / lock_user_name / lock_reason / lock_time 锁定信息。
+  bool locked = 5;
+  string lock_user_id = 6;
+  string lock_user_name = 7;
+  string lock_reason = 8;
+  google.protobuf.Timestamp lock_time = 9;
+  int32 version = 10;
+  google.protobuf.Timestamp create_time = 11;
+  google.protobuf.Timestamp update_time = 12;
+}
+
+// CicdRoleScopeItem 角色在某个项目的档位。
+message CicdRoleScopeItem {
+  string project_id = 1 [(buf.validate.field).string.uuid = true];
+  string project_name = 2;
+  int32 level = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 4
+  }];
+}
+
+message ListCicdProjectsRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 关键字，模糊匹配。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+}
+
+message ListCicdProjectsResponse {
+  repeated CicdProject items = 1;
+  int64 total = 2;
+}
+
+message ListCicdProjectOptionsRequest {}
+
+message ListCicdProjectOptionsResponse {
+  // items 整组替换的条目。
+  repeated CicdProjectOption items = 1;
+}
+
+message GetCicdProjectRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdProjectResponse {
+  CicdProject project = 1;
+  repeated CicdEnvironment environments = 2;
+}
+
+message CreateCicdProjectRequest {
+  // spec 可编辑内容（整体替换）。
+  CicdProjectSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+message CreateCicdProjectResponse {
+  CicdProject project = 1;
+}
+
+message UpdateCicdProjectRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdProjectSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdProjectResponse {
+  CicdProject project = 1;
+}
+
+message DeleteCicdProjectRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdProjectResponse {}
+
+message ListCicdEnvironmentsRequest {
+  // project_id 项目 ID。
+  string project_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ListCicdEnvironmentsResponse {
+  repeated CicdEnvironment items = 1;
+}
+
+message CreateCicdEnvironmentRequest {
+  // project_id 项目 ID。
+  string project_id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdEnvironmentSpec spec = 2 [(buf.validate.field).required = true];
+}
+
+message CreateCicdEnvironmentResponse {
+  CicdEnvironment environment = 1;
+}
+
+message UpdateCicdEnvironmentRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdEnvironmentSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdEnvironmentResponse {
+  CicdEnvironment environment = 1;
+}
+
+message DeleteCicdEnvironmentRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdEnvironmentResponse {}
+
+message LockCicdEnvironmentRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // locked 为真锁定、为假解锁。
+  bool locked = 2;
+  // reason 锁定原因（锁定时建议填写）。
+  string reason = 3 [(buf.validate.field).string.max_len = 255];
+}
+
+message LockCicdEnvironmentResponse {
+  CicdEnvironment environment = 1;
+}
+
+message GetCicdRoleScopeRequest {
+  // role_id 角色 ID。
+  string role_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdRoleScopeResponse {
+  repeated CicdRoleScopeItem items = 1;
+}
+
+message ReplaceCicdRoleScopeRequest {
+  // role_id 角色 ID。
+  string role_id = 1 [(buf.validate.field).string.uuid = true];
+  // items 整组替换的条目。
+  repeated CicdRoleScopeItem items = 2 [(buf.validate.field).repeated.max_items = 500];
+}
+
+message ReplaceCicdRoleScopeResponse {
+  repeated CicdRoleScopeItem items = 1;
+}

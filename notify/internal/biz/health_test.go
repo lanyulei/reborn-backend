@@ -109,7 +109,7 @@ func TestSharedBreaker_MultiInstance(t *testing.T) {
 		t.Fatalf("probe claims = %d allowed = %d, want exactly one", repo.claims, allowed)
 	}
 	// 探测成功 → 关闭；另一副本下次 Allow 经 ClaimProbe 得知已关闭 → 放行并清视图。
-	a.Report(ctx, ch, true)
+	a.ReportProbe(ctx, ch, true)
 	if !a.Allow(ctx, ch) || !b.Allow(ctx, ch) || b.Open(ch) {
 		t.Fatal("both replicas must allow after successful probe")
 	}

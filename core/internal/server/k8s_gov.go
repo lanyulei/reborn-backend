@@ -161,7 +161,7 @@ func registerK8sGovernance(srv *khttp.Server, gov *k8sservice.GovernanceService,
 		defer route.Release()
 		// 身份头按出站请求现签：方法与「数据面路径 + 入站查询串」进签名（与 k8sRawProxy 改写出的请求行一致）。
 		planePath := kc.InternalKubePath + kubePath
-		signed, err := route.Sign(r.Method, (&url.URL{Path: planePath, RawQuery: r.URL.RawQuery}).RequestURI())
+		signed, err := route.Sign(r.Method, (&url.URL{Path: planePath, RawQuery: r.URL.RawQuery, ForceQuery: r.URL.ForceQuery}).RequestURI())
 		if err != nil {
 			writeKubeStatus(w, http.StatusServiceUnavailable, "cannot sign the request for the k8s data plane")
 			return

@@ -1,6 +1,7 @@
 package biz
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -77,6 +78,13 @@ type IntegrationDeps struct {
 	Groups    OncallGroups
 	Leaders   DeptLeaders
 	Schedules Schedules
+	// Agents 可选：故障开启时在同一事务里通知智能体域（触发自主运行）；nil = 不接入。
+	Agents OpenedListener
+}
+
+// OpenedListener 故障开启监听（智能体域实现）：在开启故障的事务里调用，返回错误即回滚开启。
+type OpenedListener interface {
+	OnIncidentOpened(ctx context.Context, tx Tx, inc *Incident) error
 }
 
 // require 报告缺失的必填项；what 是用例名。
@@ -135,6 +143,9 @@ func NewIncidentUsecase(d *CoreDeps, x *IntegrationDeps, settings *SettingsUseca
 		return nil, err
 	}
 	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"SettingsUsecase": settings}); err != nil {
 		return nil, err
 	}
 	return newIncidentUsecase(d, x, settings), nil

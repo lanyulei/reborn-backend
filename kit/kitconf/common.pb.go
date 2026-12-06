@@ -32,7 +32,10 @@ type HTTP struct {
 	Timeout *durationpb.Duration   `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
 	// pprof 为 true 时在同一监听上挂出 /debug/pprof/*（规模验证与线上排查用）。缺省关闭，且只应答来自本机回环地址
 	// 的请求：堆转储里有凭据与内部密钥，不能让能连到监听的任何一方读走。排查时在服务所在主机上访问（或经 SSH 端口转发）。
-	Pprof         bool `protobuf:"varint,4,opt,name=pprof,proto3" json:"pprof,omitempty"`
+	Pprof bool `protobuf:"varint,4,opt,name=pprof,proto3" json:"pprof,omitempty"`
+	// advertise_addr 仅为 k8s 数据面旧配置键 server.http.advertise_addr 的兼容保留（2026-12 之前写在这里）：
+	// 读到即 WARN 提示迁移。新配置一律写 server.advertise_addr；其它服务不读这个字段。
+	AdvertiseAddr string `protobuf:"bytes,5,opt,name=advertise_addr,json=advertiseAddr,proto3" json:"advertise_addr,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -93,6 +96,13 @@ func (x *HTTP) GetPprof() bool {
 		return x.Pprof
 	}
 	return false
+}
+
+func (x *HTTP) GetAdvertiseAddr() string {
+	if x != nil {
+		return x.AdvertiseAddr
+	}
+	return ""
 }
 
 // Database PostgreSQL 连接（全部服务同库）。
@@ -526,12 +536,13 @@ var File_kitconf_common_proto protoreflect.FileDescriptor
 
 const file_kitconf_common_proto_rawDesc = "" +
 	"\n" +
-	"\x14kitconf/common.proto\x12\akitconf\x1a\x1egoogle/protobuf/duration.proto\"\x7f\n" +
+	"\x14kitconf/common.proto\x12\akitconf\x1a\x1egoogle/protobuf/duration.proto\"\xa6\x01\n" +
 	"\x04HTTP\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
 	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12\x14\n" +
-	"\x05pprof\x18\x04 \x01(\bR\x05pprof\"\xa4\x01\n" +
+	"\x05pprof\x18\x04 \x01(\bR\x05pprof\x12%\n" +
+	"\x0eadvertise_addr\x18\x05 \x01(\tR\radvertiseAddr\"\xa4\x01\n" +
 	"\bDatabase\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x1b\n" +
 	"\tmax_conns\x18\x02 \x01(\x05R\bmaxConns\x12\x1b\n" +

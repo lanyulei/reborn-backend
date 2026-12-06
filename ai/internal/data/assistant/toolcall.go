@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -17,7 +18,7 @@ var _ biz.ToolCallRepo = (*toolCallRepo)(nil)
 
 // toolCallSelectColumns 工具调用查询列序，与 scanToolCall 一一对应。
 const toolCallSelectColumns = "id, conversation_id, message_id, user_id, call_id, tool_name, title, operation, operation_code, " +
-	"write, input, status, output, error, duration_ms, create_time, resolve_time"
+	"write, input, status, output, error, duration_ms, create_time, resolve_time, intent, auto_approved"
 
 func scanToolCall(scan func(dest ...any) error) (*biz.ToolCall, error) {
 	var tc biz.ToolCall
@@ -26,7 +27,7 @@ func scanToolCall(scan func(dest ...any) error) (*biz.ToolCall, error) {
 	var input []byte
 	if err := scan(&tc.ID, &tc.ConversationID, &tc.MessageID, &tc.UserID, &tc.CallID, &tc.ToolName, &tc.Title,
 		&tc.Operation, &tc.OperationCode, &tc.Write, &input, &tc.Status, &output, &errMsg, &tc.DurationMS,
-		&tc.CreateTime, &tc.ResolveTime); err != nil {
+		&tc.CreateTime, &tc.ResolveTime, &tc.Intent, &tc.AutoApproved); err != nil {
 		return nil, err
 	}
 	tc.Input = json.RawMessage(input)
@@ -57,10 +58,10 @@ func (r *toolCallRepo) Create(ctx context.Context, tc *biz.ToolCall) error {
 	}
 	_, err := r.data.Pool.Exec(ctx,
 		`INSERT INTO assistant_tool_call (id, conversation_id, message_id, user_id, call_id, tool_name, title,
-		   operation, operation_code, write, input, status, create_time)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		   operation, operation_code, write, input, status, create_time, intent, auto_approved)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 		tc.ID, tc.ConversationID, tc.MessageID, tc.UserID, tc.CallID, tc.ToolName, tc.Title,
-		tc.Operation, tc.OperationCode, tc.Write, []byte(input), tc.Status, tc.CreateTime)
+		tc.Operation, tc.OperationCode, tc.Write, []byte(input), tc.Status, tc.CreateTime, tc.Intent, tc.AutoApproved)
 	if err != nil {
 		return fmt.Errorf("insert assistant tool call: %w", err)
 	}
@@ -123,11 +124,27 @@ func (r *toolCallRepo) Transition(ctx context.Context, id, conversationID, from,
 // Finish implements biz.ToolCallRepo：写入终态。
 func (r *toolCallRepo) Finish(ctx context.Context, tc *biz.ToolCall) error {
 	_, err := r.data.Pool.Exec(ctx,
-		`UPDATE assistant_tool_call SET status = $2, output = $3, error = $4, duration_ms = $5, resolve_time = $6
+		`UPDATE assistant_tool_call SET status = $2, output = $3, error = $4, duration_ms = $5, resolve_time = $6, output_full = $7
 		 WHERE id = $1`,
-		tc.ID, tc.Status, dbx.NilIfEmptyBytes([]byte(tc.Output)), dbx.NilIfEmpty(tc.Error), tc.DurationMS, tc.ResolveTime)
+		tc.ID, tc.Status, dbx.NilIfEmptyBytes([]byte(tc.Output)), dbx.NilIfEmpty(tc.Error), tc.DurationMS, tc.ResolveTime, dbx.NilIfEmpty(string(tc.FullOutput)))
 	if err != nil {
 		return fmt.Errorf("finish assistant tool call: %w", err)
 	}
 	return nil
+}
+
+// GetOutput implements biz.ToolCallRepo：本会话内某条调用外置的完整输出（没有返回 nil）。
+func (r *toolCallRepo) GetOutput(ctx context.Context, id, conversationID string) (json.RawMessage, error) {
+	var full *string
+	if err := r.data.Pool.QueryRow(ctx,
+		"SELECT output_full FROM assistant_tool_call WHERE id = $1 AND conversation_id = $2", id, conversationID).Scan(&full); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get assistant tool call output: %w", err)
+	}
+	if full == nil {
+		return nil, nil
+	}
+	return json.RawMessage(*full), nil
 }

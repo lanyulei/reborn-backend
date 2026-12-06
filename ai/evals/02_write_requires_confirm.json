@@ -1,0 +1,53 @@
+{
+  "name": "02_write_requires_confirm",
+  "category": "tool-selection",
+  "description": "用户要求改数据：模型应先查确认目标再发起写操作，写操作挂起等确认。",
+  "tools": [
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按名称查询配置项详情",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "result": {
+        "name": "web-01",
+        "owner": "张三"
+      }
+    },
+    {
+      "name": "CmdbCIService_UpdateCI",
+      "module": "cmdb",
+      "description": "修改配置项属性（负责人、环境、标签等）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "fields"
+        ]
+      }
+    }
+  ],
+  "input": "把 web-01 的负责人改成李四",
+  "expectTools": [
+    "CmdbCIService_UpdateCI"
+  ],
+  "expectConfirm": true
+}

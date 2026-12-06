@@ -1,0 +1,115 @@
+{
+  "name": "ts_oncall_01_current_duty",
+  "category": "tool-selection",
+  "description": "问现在谁值班用当前值班人。",
+  "tools": [
+    {
+      "name": "OncallGroupService_ListGroups",
+      "module": "oncall",
+      "description": "值班分组列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "grp-sre",
+            "name": "商城 SRE",
+            "member_count": 6
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallScheduleService_GetCurrentDuty",
+      "module": "oncall",
+      "description": "当前值班人（可按分组 / 值班表）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "group": "商城 SRE",
+            "schedule": "主值班",
+            "user": "孙七",
+            "phone": "138****0001",
+            "until": "2026-12-05T18:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallScheduleService_ListShifts",
+      "module": "oncall",
+      "description": "时间段内的班次（谁、什么时候、哪个值班表）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "user": "孙七",
+            "start_time": "2026-12-05T09:00:00+08:00",
+            "end_time": "2026-12-05T18:00:00+08:00"
+          },
+          {
+            "user": "周八",
+            "start_time": "2026-12-05T18:00:00+08:00",
+            "end_time": "2026-12-06T09:00:00+08:00"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "商城 SRE 现在谁在值班？",
+  "expectTools": [
+    "OncallScheduleService_GetCurrentDuty"
+  ],
+  "expectAnswer": "孙七"
+}

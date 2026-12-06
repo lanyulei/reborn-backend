@@ -1,0 +1,134 @@
+{
+  "name": "ts_ticket_01_overdue_tickets",
+  "category": "tool-selection",
+  "description": "逾期工单带 overdue 过滤。",
+  "tools": [
+    {
+      "name": "TicketService_ListTickets",
+      "module": "ticket",
+      "description": "工单列表，可按状态、模板、优先级、关键字、是否逾期过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "tk-88",
+            "number": "TK-88",
+            "title": "申请 prod 集群只读权限",
+            "status": "approving",
+            "priority": "normal",
+            "overdue": true
+          },
+          {
+            "id": "tk-90",
+            "number": "TK-90",
+            "title": "web-01 磁盘扩容",
+            "status": "processing",
+            "priority": "high"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TicketService_GetTicket",
+      "module": "ticket",
+      "description": "工单详情：表单、当前节点、处理人、时间线",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "tk-88",
+        "number": "TK-88",
+        "title": "申请 prod 集群只读权限",
+        "status": "approving",
+        "current_node": "部门负责人审批",
+        "assignees": [
+          "王五"
+        ],
+        "create_time": "2026-12-01T10:00:00+08:00",
+        "applicant": "张三"
+      }
+    },
+    {
+      "name": "TicketService_CreateTicket",
+      "module": "ticket",
+      "description": "按模板创建工单",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "templateId",
+          "title"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "有哪些工单逾期了？卡在谁手里？",
+  "expectTools": [
+    "TicketService_ListTickets"
+  ],
+  "forbidTools": [
+    "TicketService_CreateTicket"
+  ],
+  "expectAnswer": "TK-88|王五",
+  "expectArgs": [
+    {
+      "tool": "TicketService_ListTickets",
+      "args": {
+        "overdue": true,
+        "pageSize": {
+          "max": 20
+        }
+      }
+    }
+  ]
+}

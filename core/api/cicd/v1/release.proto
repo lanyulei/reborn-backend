@@ -1,0 +1,234 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "cicd/v1/application.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdReleaseService 发布：把一个版本部署到一个环境（应用 × 环境 × 版本 × 配置快照）。
+//
+// 发布类型：1=发布 2=回滚 3=只应用配置。状态：1=待审批 2=排队 3=执行中 4=成功 5=失败 6=审批未通过 7=已取消。
+// 同一应用同一环境同一时刻只有一次发布在进行；需要审批的环境先建审批工单，通过后执行。
+// 发布本身是「发布流水线」的一次运行（run_id）：部署 → 观察就绪。
+service CicdReleaseService {
+  // PreviewCicdRelease 发布前预览：目标、将要应用的镜像与配置、是否需要审批、晋级检查结果、集群 Diff（能取到时）。
+  rpc PreviewCicdRelease(PreviewCicdReleaseRequest) returns (PreviewCicdReleaseResponse) {
+    option (system.v1.perm) = "cicd.release.preview_cicd_release";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release:preview"
+      body: "*"
+    };
+    option (system.v1.title) = "预览发布";
+  }
+  // CreateCicdRelease 发起发布 / 回滚 / 应用配置。环境锁定返回 409 CICD_ENV_LOCKED；已有发布进行返回 409
+  // CICD_RELEASE_CONFLICT；晋级顺序不满足返回 400 CICD_RELEASE_INVALID（有权限者可带 skip_promotion）。
+  rpc CreateCicdRelease(CreateCicdReleaseRequest) returns (CreateCicdReleaseResponse) {
+    option (system.v1.perm) = "cicd.release.create_cicd_release";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release"
+      body: "*"
+    };
+    option (system.v1.title) = "发起发布";
+  }
+  // ListCicdReleases 分页查询发布记录。
+  rpc ListCicdReleases(ListCicdReleasesRequest) returns (ListCicdReleasesResponse) {
+    option (system.v1.perm) = "cicd.release.list_cicd_releases";
+    option (google.api.http) = {get: "/api/v1/cicd/release"};
+    option (system.v1.title) = "查询发布";
+  }
+  // GetCicdRelease 发布详情。
+  rpc GetCicdRelease(GetCicdReleaseRequest) returns (GetCicdReleaseResponse) {
+    option (system.v1.perm) = "cicd.release.get_cicd_release";
+    option (google.api.http) = {get: "/api/v1/cicd/release/{id}"};
+    option (system.v1.title) = "查询发布详情";
+  }
+  // CancelCicdRelease 取消发布：待审批的撤回工单；排队 / 执行中的取消其运行。已结束返回 409 CICD_RELEASE_FINISHED。
+  rpc CancelCicdRelease(CancelCicdReleaseRequest) returns (CancelCicdReleaseResponse) {
+    option (system.v1.perm) = "cicd.release.cancel_cicd_release";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release/{id}:cancel"
+      body: "*"
+    };
+    option (system.v1.title) = "取消发布";
+  }
+  // ResumeCicdRelease 分批发布：一批完成、批间暂停后放行，继续部署下一批（发起人本人或具备发布档位者）。
+  // 没有正在等待的批返回 400 CICD_RELEASE_INVALID；已结束返回 409 CICD_RELEASE_FINISHED。
+  rpc ResumeCicdRelease(ResumeCicdReleaseRequest) returns (ResumeCicdReleaseResponse) {
+    option (system.v1.perm) = "cicd.release.resume_cicd_release";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release/{id}:resume"
+      body: "*"
+    };
+    option (system.v1.title) = "继续分批发布";
+  }
+}
+
+// CicdRelease 发布。
+message CicdRelease {
+  string id = 1;
+  string project_id = 2;
+  string app_id = 3;
+  string app_name = 4;
+  string env_id = 5;
+  string env_name = 6;
+  string env_class = 7;
+  string version_id = 8;
+  string version_name = 9;
+  string image = 10;
+  int32 kind = 11;
+  int32 trigger = 12;
+  string actor_id = 13;
+  string actor_name = 14;
+  int32 status = 15;
+  string error = 16;
+  string ticket_id = 17;
+  string ticket_number = 18;
+  repeated string change_ids = 19;
+  string run_id = 20;
+  string previous_release_id = 21;
+  // previous_version_name 回滚时还原到的版本名（kind=2），或被替换的版本名。
+  string previous_version_name = 22;
+  google.protobuf.Timestamp create_time = 23;
+  google.protobuf.Timestamp start_time = 24;
+  google.protobuf.Timestamp finish_time = 25;
+  // train_id / batch 所属发布单及批号（发布单内的发布不单独审批）；非发布单发布为空 / 0。
+  string train_id = 26;
+  int32 batch = 27;
+  // batch_waiting 分批发布的部署作业正在等待人工确认继续（ResumeCicdRelease）。
+  bool batch_waiting = 28;
+}
+
+// CicdReleaseTargetPreview 一个部署目标的预览。
+message CicdReleaseTargetPreview {
+  string cluster_id = 1;
+  string cluster_name = 2;
+  string namespace = 3;
+  // workload 目标工作负载（部署方式 1）。
+  string workload = 4;
+  // current_image 当前镜像；image 将要设置的镜像。
+  string current_image = 5;
+  string image = 6;
+  // before_yaml / after_yaml 集群 Diff（能取到时）。
+  string before_yaml = 7;
+  string after_yaml = 8;
+  // approval_required 目标集群开启了变更审批。
+  bool approval_required = 9;
+  // error 预览失败的原因（不阻止发布）。
+  string error = 10;
+}
+
+message PreviewCicdReleaseRequest {
+  // app_id 应用 ID。
+  string app_id = 1 [(buf.validate.field).string.uuid = true];
+  // env_id 环境 ID。
+  string env_id = 2 [(buf.validate.field).string.uuid = true];
+  // version_id 要发布的版本；回滚 / 应用配置时为空，取 release_id / 当前版本。
+  string version_id = 3;
+  // kind 1=发布 2=回滚 3=只应用配置。
+  int32 kind = 4 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 3
+  }];
+  // release_id 回滚到的历史发布。
+  string release_id = 5;
+}
+
+message PreviewCicdReleaseResponse {
+  CicdVersion version = 1;
+  repeated CicdReleaseTargetPreview targets = 2;
+  // approval_required 环境要求审批；approval_template_name 审批模板。
+  bool approval_required = 3;
+  string approval_template_name = 4;
+  // promotion_ok 晋级检查是否通过；promotion_hint 不通过的说明（如「未在 test 环境成功发布过」）。
+  bool promotion_ok = 5;
+  string promotion_hint = 6;
+  // can_skip_promotion 当前用户可以跳过晋级检查。
+  bool can_skip_promotion = 7;
+  // locked / lock_hint 环境锁定。
+  bool locked = 8;
+  string lock_hint = 9;
+  // config_changed 配置与当前发布的快照不同（将一并生效）。
+  bool config_changed = 10;
+}
+
+message CreateCicdReleaseRequest {
+  // app_id 应用 ID。
+  string app_id = 1 [(buf.validate.field).string.uuid = true];
+  // env_id 环境 ID。
+  string env_id = 2 [(buf.validate.field).string.uuid = true];
+  // version_id 版本 ID。
+  string version_id = 3;
+  // kind 类型。
+  int32 kind = 4 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 3
+  }];
+  // release_id 发布 ID。
+  string release_id = 5;
+  // skip_promotion 跳过晋级顺序检查。
+  bool skip_promotion = 6;
+  // request_id 幂等键。
+  string request_id = 7 [(buf.validate.field).string.max_len = 64];
+}
+
+message CreateCicdReleaseResponse {
+  CicdRelease release = 1;
+}
+
+message ListCicdReleasesRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // project_id 项目 ID。
+  optional string project_id = 3;
+  // app_id 应用 ID。
+  optional string app_id = 4;
+  // env_id 环境 ID。
+  optional string env_id = 5;
+  // statuses 状态过滤（多选）。
+  repeated int32 statuses = 6;
+  // start_time 创建时间下限（含）。
+  optional google.protobuf.Timestamp start_time = 7;
+  // end_time 创建时间上限（不含）。
+  optional google.protobuf.Timestamp end_time = 8;
+}
+
+message ListCicdReleasesResponse {
+  repeated CicdRelease items = 1;
+  int64 total = 2;
+}
+
+message GetCicdReleaseRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdReleaseResponse {
+  CicdRelease release = 1;
+}
+
+message CancelCicdReleaseRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message CancelCicdReleaseResponse {}
+
+message ResumeCicdReleaseRequest {
+  // id 发布 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ResumeCicdReleaseResponse {}

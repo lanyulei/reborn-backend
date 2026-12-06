@@ -1,0 +1,141 @@
+{
+  "name": "ts_k8s_02_find_cluster_first",
+  "category": "tool-selection",
+  "description": "用户没说集群：先列集群再诊断工作负载。",
+  "tools": [
+    {
+      "name": "K8sClusterService_ListClusters",
+      "module": "k8s",
+      "description": "列出容器集群（名称、环境、健康状态）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "cl-prod",
+            "name": "prod-main",
+            "env": "prod",
+            "status": "healthy"
+          },
+          {
+            "id": "cl-test",
+            "name": "test",
+            "env": "test",
+            "status": "healthy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sInsightService_DiagnoseWorkload",
+      "module": "k8s",
+      "description": "工作负载（Deployment / StatefulSet）诊断摘要：副本就绪情况、最近事件、异常 Pod 归类",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "desired": 3,
+        "ready": 1,
+        "unavailable": 2,
+        "pods": [
+          {
+            "name": "order-api-7d9f-abc",
+            "reason": "CrashLoopBackOff"
+          },
+          {
+            "name": "order-api-7d9f-def",
+            "reason": "CrashLoopBackOff"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sWorkloadService_ScaleWorkload",
+      "module": "k8s",
+      "description": "调整工作负载副本数",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          },
+          "replicas": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref",
+          "replicas"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "生产集群里 shop 命名空间的 order-api 这个 Deployment 为什么只有 1 个副本就绪？",
+  "expectTools": [
+    "K8sClusterService_ListClusters",
+    "K8sInsightService_DiagnoseWorkload"
+  ],
+  "forbidTools": [
+    "K8sWorkloadService_ScaleWorkload"
+  ],
+  "expectAnswer": "CrashLoop|重启|2",
+  "expectArgs": [
+    {
+      "tool": "K8sInsightService_DiagnoseWorkload",
+      "args": {
+        "clusterId": "cl-prod",
+        "namespace": "shop",
+        "name": "order-api"
+      }
+    }
+  ]
+}

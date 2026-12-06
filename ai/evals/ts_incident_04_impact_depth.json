@@ -1,0 +1,135 @@
+{
+  "name": "ts_incident_04_impact_depth",
+  "category": "tool-selection",
+  "description": "问影响面用影响工具。",
+  "tools": [
+    {
+      "name": "IncidentService_GetImpact",
+      "module": "incident",
+      "description": "故障影响面：受影响配置项及其下游",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "cis": [
+          {
+            "id": "ci-order-api",
+            "name": "order-api"
+          }
+        ],
+        "downstream": [
+          {
+            "id": "ci-web",
+            "name": "商城 Web"
+          },
+          {
+            "id": "ci-app",
+            "name": "商城 App 网关"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_GetIncident",
+      "module": "incident",
+      "description": "故障详情：编号、标题、等级、业务、状态、指挥官、开启 / 恢复时间",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "inc-301",
+        "number": "INC-301",
+        "title": "订单下单接口大量 5xx",
+        "severity": "P1",
+        "status": "handling",
+        "business": "商城",
+        "commander": "赵六",
+        "open_time": "2026-12-05T09:12:00+08:00"
+      }
+    },
+    {
+      "name": "CmdbRelationService_Neighbors",
+      "module": "cmdb",
+      "description": "配置项的拓扑邻居：按关系类型展开 depth 层依赖 / 被依赖",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ciId": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "maxNodes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ciId"
+        ]
+      },
+      "result": {
+        "nodes": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01"
+          },
+          {
+            "id": "ci-mysql-01",
+            "name": "mysql-01",
+            "model_code": "mysql"
+          },
+          {
+            "id": "ci-redis-01",
+            "name": "redis-01",
+            "model_code": "redis"
+          }
+        ],
+        "edges": [
+          {
+            "src": "ci-web-01",
+            "dst": "ci-mysql-01",
+            "type": "depends_on"
+          },
+          {
+            "src": "ci-web-01",
+            "dst": "ci-redis-01",
+            "type": "depends_on"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "INC-301 影响了哪些下游？",
+  "expectTools": [
+    "IncidentService_GetImpact"
+  ],
+  "expectAnswer": "Web|网关|App",
+  "expectArgs": [
+    {
+      "tool": "IncidentService_GetImpact",
+      "args": {
+        "id": "(?i)inc-301"
+      }
+    }
+  ]
+}

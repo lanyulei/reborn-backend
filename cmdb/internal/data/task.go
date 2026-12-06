@@ -55,7 +55,9 @@ func (r *taskRepo) Claim(ctx context.Context, token string, lease time.Duration,
 		err := tx.QueryRow(ctx,
 			`SELECT t.id, t.source_id, t.trigger, t.attempts, t.run_id
 			 FROM cmdb_sync_task t LEFT JOIN cmdb_sync_source s ON s.id = t.source_id
-			 WHERE (t.status = $1 OR (t.status = $2 AND t.lease_until < now() AND t.attempts < $3))
+			 -- pending 任务的 lease_until 是「不早于此刻才可领」（Defer 放回时写入；入队的任务为 NULL）
+			 WHERE ((t.status = $1 AND (t.lease_until IS NULL OR t.lease_until <= now()))
+			     OR (t.status = $2 AND t.lease_until < now() AND t.attempts < $3))
 			   AND (s.id IS NULL OR s.provider = ANY($4) OR (t.create_time <= now() - $5::interval
 			     -- 同一提供方此刻有任务正在跑：说明有做得了的实例，只是在忙。排队的这个留给它，不由做不了的实例领走判失败。
 			     AND NOT EXISTS (SELECT 1 FROM cmdb_sync_task b JOIN cmdb_sync_source bs ON bs.id = b.source_id
@@ -149,6 +151,37 @@ func (r *taskRepo) Finish(ctx context.Context, task *biz.Task, status string, c 
 		if _, err := tx.Exec(ctx, "UPDATE cmdb_sync_source SET last_status = $1, last_run_id = $2, last_run_time = now() WHERE id = $3",
 			runStatus, task.RunID, task.SourceID); err != nil {
 			return fmt.Errorf("update source status: %w", err)
+		}
+		return nil
+	})
+}
+
+// Defer implements biz.TaskRepo：属主围栏下任务回到 pending、attempts 回退（这次没采，不算一次尝试）、lease_until =
+// now() + delay 作为「不早于此刻才可领」（Claim 对 pending 任务按它过滤）；本次运行记录删除（里面什么都没有）；
+// 采集源 last_* 恢复为余下最近一次运行的结果（没有任何运行则回到 never）——只在源仍指向本次运行时改写。
+func (r *taskRepo) Defer(ctx context.Context, task *biz.Task, delay time.Duration) error {
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			`UPDATE cmdb_sync_task SET status = $1, attempts = GREATEST(attempts - 1, 0), claimed_by = '', lease_until = now() + $2::interval,
+			   run_id = NULL, start_time = NULL
+			 WHERE id = $3 AND claimed_by = $4 AND status = $5`,
+			cmdbcontract.TaskPending, max(delay, 0), task.ID, task.Token, cmdbcontract.TaskRunning)
+		if err != nil {
+			return fmt.Errorf("defer task: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return biz.ErrLeaseLost
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM cmdb_sync_run WHERE id = $1 AND status = $2", task.RunID, cmdbcontract.RunRunning); err != nil {
+			return fmt.Errorf("drop deferred run: %w", err)
+		}
+		if _, err := tx.Exec(ctx,
+			`UPDATE cmdb_sync_source s SET last_run_id = prev.id, last_run_time = prev.start_time, last_status = COALESCE(prev.status, $3)
+			 FROM (SELECT $1::uuid AS sid) x
+			 LEFT JOIN LATERAL (SELECT id, status, start_time FROM cmdb_sync_run WHERE source_id = x.sid ORDER BY start_time DESC LIMIT 1) prev ON true
+			 WHERE s.id = x.sid AND s.last_run_id = $2`,
+			task.SourceID, task.RunID, cmdbcontract.RunNever); err != nil {
+			return fmt.Errorf("restore source status: %w", err)
 		}
 		return nil
 	})

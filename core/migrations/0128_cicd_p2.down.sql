@@ -1,0 +1,23 @@
+-- 0128 回滚：删掉 P2 新增的表与列。
+ALTER TABLE cicd_app_env DROP COLUMN IF EXISTS drift;
+ALTER TABLE cicd_pipeline DROP COLUMN IF EXISTS template_ref;
+DROP TABLE IF EXISTS cicd_template;
+DROP TABLE IF EXISTS cicd_fork_request;
+DROP INDEX IF EXISTS idx_cicd_run_upstream;
+ALTER TABLE cicd_run DROP COLUMN IF EXISTS upstream_run_id;
+ALTER TABLE cicd_project DROP CONSTRAINT IF EXISTS ck_cicd_project_retention_mr;
+ALTER TABLE cicd_project DROP COLUMN IF EXISTS retention_days_mr;
+ALTER TABLE cicd_app_env DROP CONSTRAINT IF EXISTS ck_cicd_app_env_method;
+ALTER TABLE cicd_app_env ADD CONSTRAINT ck_cicd_app_env_method CHECK (method BETWEEN 1 AND 3);
+ALTER TABLE cicd_environment DROP CONSTRAINT IF EXISTS ck_cicd_environment_batch;
+ALTER TABLE cicd_environment DROP COLUMN IF EXISTS batch_pause;
+ALTER TABLE cicd_environment DROP COLUMN IF EXISTS batch_size;
+DROP INDEX IF EXISTS idx_cicd_release_train;
+ALTER TABLE cicd_release DROP COLUMN IF EXISTS batch;
+ALTER TABLE cicd_release DROP COLUMN IF EXISTS train_id;
+DROP TABLE IF EXISTS cicd_release_train_item;
+DROP TABLE IF EXISTS cicd_release_train;
+DROP TABLE IF EXISTS cicd_policy_hit;
+DROP TABLE IF EXISTS cicd_policy_exemption;
+DROP TABLE IF EXISTS cicd_policy;
+DROP TABLE IF EXISTS cicd_artifact;

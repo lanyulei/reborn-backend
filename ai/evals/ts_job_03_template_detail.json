@@ -1,0 +1,140 @@
+{
+  "name": "ts_job_03_template_detail",
+  "category": "tool-selection",
+  "description": "问模板做什么看模板详情（脚本内容）。",
+  "tools": [
+    {
+      "name": "JobTemplateService_ListJobTemplates",
+      "module": "job",
+      "description": "作业模板列表（名称、项目、是否启用、风险等级）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "tpl-logclean",
+            "name": "清理应用日志",
+            "risk": "low",
+            "enabled": true
+          },
+          {
+            "id": "tpl-restart-nginx",
+            "name": "重启 Nginx",
+            "risk": "medium",
+            "enabled": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "JobTemplateService_GetJobTemplate",
+      "module": "job",
+      "description": "作业模板详情：脚本、参数、目标主机、审批要求",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "tpl-logclean",
+        "name": "清理应用日志",
+        "script": "find /data/logs -mtime +7 -delete",
+        "params": [],
+        "approval_required": false,
+        "targets": "按主机选择"
+      }
+    },
+    {
+      "name": "JobExecutionService_ListJobExecutions",
+      "module": "job",
+      "description": "作业执行记录，可按模板、状态、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "exe-501",
+            "template": "清理应用日志",
+            "status": "failed",
+            "start_time": "2026-12-05T03:00:00+08:00",
+            "failed_hosts": 1
+          },
+          {
+            "id": "exe-500",
+            "template": "清理应用日志",
+            "status": "succeeded",
+            "start_time": "2026-12-04T03:00:00+08:00"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "「清理应用日志」这个作业模板具体执行什么命令？需要审批吗？",
+  "expectTools": [
+    "JobTemplateService_GetJobTemplate"
+  ],
+  "expectAnswer": "mtime|find|不需要|无需",
+  "expectArgs": [
+    {
+      "tool": "JobTemplateService_GetJobTemplate",
+      "args": {
+        "id": "tpl-logclean"
+      }
+    }
+  ]
+}

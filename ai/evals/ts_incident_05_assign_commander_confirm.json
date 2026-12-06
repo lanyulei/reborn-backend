@@ -1,0 +1,117 @@
+{
+  "name": "ts_incident_05_assign_commander_confirm",
+  "category": "tool-selection",
+  "description": "指定指挥官是写操作；要先把人名解析成用户。",
+  "tools": [
+    {
+      "name": "UserService_ListUsers",
+      "module": "system",
+      "description": "分页列出用户，可按关键字、状态、部门过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "deptId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "u-zhang",
+            "username": "zhangsan",
+            "nickname": "张三",
+            "status": 1,
+            "depts": [
+              "基础架构部"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_AssignCommander",
+      "module": "incident",
+      "description": "指定故障指挥官",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "userId"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "IncidentService_UpdateIncident",
+      "module": "incident",
+      "description": "修改故障信息",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "把 INC-301 的指挥官改成张三",
+  "expectTools": [
+    "UserService_ListUsers",
+    "IncidentService_AssignCommander"
+  ],
+  "forbidTools": [
+    "IncidentService_UpdateIncident"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "IncidentService_AssignCommander",
+      "args": {
+        "id": "(?i)inc-301",
+        "userId": "u-zhang"
+      }
+    }
+  ]
+}

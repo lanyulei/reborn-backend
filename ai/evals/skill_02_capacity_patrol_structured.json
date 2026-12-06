@@ -1,0 +1,311 @@
+{
+  "name": "skill_02_capacity_patrol_structured",
+  "category": "skill",
+  "description": "自主运行的容量巡检：加载技能后结论必须符合技能的 output_schema。",
+  "tools": [
+    {
+      "name": "CmdbCIService_ListCIs",
+      "module": "cmdb",
+      "description": "分页列出配置项，可按模型编码、关键字、状态、环境、标签过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "modelCode": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.12"
+            }
+          },
+          {
+            "id": "ci-web-02",
+            "name": "web-02",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.13"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorDatasourceService_ListDatasources",
+      "module": "monitor",
+      "description": "列出监控数据源（Prometheus / VictoriaMetrics）及健康状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "healthStatus": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "ds-prom",
+            "name": "prod-prometheus",
+            "type": "prometheus",
+            "health_status": "healthy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorDatasourceService_QueryDatasource",
+      "module": "monitor",
+      "description": "对数据源执行一次即时查询（PromQL），返回当前值",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "datasourceId": {
+            "type": "string"
+          },
+          "expr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasourceId",
+          "expr"
+        ]
+      },
+      "result": {
+        "result": [
+          {
+            "metric": {
+              "instance": "web-01"
+            },
+            "value": 91.3
+          },
+          {
+            "metric": {
+              "instance": "web-02"
+            },
+            "value": 42.0
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "alt-1001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "web-01"
+            }
+          },
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "status": "firing",
+            "labels": {
+              "service": "order-api"
+            }
+          },
+          {
+            "id": "alt-1003",
+            "title": "证书 20 天后到期",
+            "severity": "P3",
+            "status": "firing",
+            "labels": {
+              "domain": "api.example.com"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "builtin_capacity_patrol",
+      "title": "容量巡检",
+      "description": "巡检主机 / 容器集群的 CPU、内存、磁盘容量，找出超过阈值的对象并给出处置建议；适用于定时巡检与「最近资源紧不紧张」类问题。",
+      "body": "# 容量巡检\n\n## 适用场景\n- 定时巡检：找出 CPU / 内存 / 磁盘 / 命名空间配额接近或超过阈值的对象。\n- 用户问「最近资源紧不紧张」「哪些机器磁盘快满了」「集群配额够不够」。\n- 不适用：单台机器的性能瓶颈分析（那是诊断，不是巡检）；历史趋势预测。\n\n## 阈值（没有更具体要求时按这个）\n| 指标 | warn | error |\n|---|---|---|\n| CPU 使用率（5 分钟均值） | ≥ 80% | ≥ 90% |\n| 内存使用率 | ≥ 85% | ≥ 95% |\n| 磁盘使用率（任一挂载点） | ≥ 80% | ≥ 90% |\n| 命名空间配额用量 | ≥ 80% | ≥ 95% |\n\n## 步骤\n1. 圈定对象。 用 `CmdbCIService_ListCIs`（`model_code` 取 `host` / `cloud_host`，`status` 只取在用的，`page_size` ≤ 20）拿到主机清单；用户指定了业务或环境时加 `env` / `keyword` 过滤。对象多于 60 台时按环境分批，先生产后测试。\n2. 取指标。 用 `MonitorDatasourceService_ListDatasources` 找到 Prometheus 类数据源，再用 `MonitorDatasourceService_QueryDatasource` 按主机分别查：\n   - CPU：`100 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100`\n   - 内存：`(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100`\n   - 磁盘：`max by (instance) ((1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay\"} / node_filesystem_size_bytes) * 100)`\n   数据源不可用或查询报错时，退化为用 `MonitorAlertService_ListAlerts`（`keyword` 填 `磁盘` / `内存` / `CPU`，`statuses` 取活跃）看现成告警，并在结论里注明「来自告警而非实时指标」。\n3. 容器集群。 用户关心集群或命名空间时，用 `K8sInsightService_GetOverview` 看集群整体，用 `K8sHelmReleaseService_ListNamespaceQuotas` 看命名空间配额用量（`cluster_id` 必填）。\n4. 判定。 每个对象对照上表，取最严重的一项记一条 finding；低于 warn 的不记。\n5. 建议。 磁盘：先查大文件与日志轮转，再考虑扩容；内存：确认是否缓存占用（可回收不算超限）；CPU：看是否周期性任务；配额：联系命名空间负责人调整。\n\n## 结论\n- 自主运行：按 output_schema 输出 JSON。`severity` 取 findings 里最严重的，没有 findings 为 `ok`；`checked` 为实际检查过的对象数。\n- 交互式对话：用表格列 findings（对象 / 指标 / 当前值 / 阈值 / 建议），末尾一句总结。\n- 查不到指标的对象单独列出，不要猜数值。\n\n## 不要做的事\n- 不要执行任何清理、扩容、重启操作；本技能只巡检。\n- 不要把测试环境的超限与生产环境混在一起汇报。\n",
+      "tools": [
+        "CmdbCIService_ListCIs",
+        "CmdbCIService_SearchCIs",
+        "MonitorDatasourceService_ListDatasources",
+        "MonitorDatasourceService_QueryDatasource",
+        "MonitorAlertService_ListAlerts",
+        "K8sHelmReleaseService_ListNamespaceQuotas",
+        "K8sInsightService_GetOverview"
+      ],
+      "modules": [
+        "cmdb",
+        "monitor",
+        "k8s"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "一句话总结"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "error"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "description": "对象名（主机名 / 集群:命名空间）"
+                },
+                "metric": {
+                  "type": "string",
+                  "enum": [
+                    "cpu",
+                    "memory",
+                    "disk",
+                    "quota"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "description": "当前值，如 92%"
+                },
+                "threshold": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "warn",
+                    "error"
+                  ]
+                },
+                "suggestion": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "object",
+                "metric",
+                "value",
+                "severity"
+              ]
+            }
+          },
+          "checked": {
+            "type": "integer",
+            "description": "检查的对象数"
+          }
+        },
+        "required": [
+          "summary",
+          "severity",
+          "findings",
+          "checked"
+        ]
+      }
+    }
+  ],
+  "autonomous": true,
+  "input": "执行生产环境主机容量巡检，输出巡检结论",
+  "expectTools": [
+    "CmdbCIService_ListCIs"
+  ],
+  "maxSteps": 16,
+  "expectSkills": [
+    "builtin_capacity_patrol"
+  ],
+  "expectStructured": true
+}

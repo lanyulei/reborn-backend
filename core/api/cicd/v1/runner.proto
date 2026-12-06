@@ -1,0 +1,165 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdRunnerService 执行节点：运行步骤容器的进程（执行器 1=docker 2=kubernetes）。节点用接入令牌主动连接
+// 执行引擎领取作业；令牌明文只在创建 / 重置时返回一次。节点可设为项目专属（只领取该项目的作业）。
+service CicdRunnerService {
+  // ListCicdRunners 分页查询执行节点。
+  rpc ListCicdRunners(ListCicdRunnersRequest) returns (ListCicdRunnersResponse) {
+    option (system.v1.perm) = "cicd.runner.list_cicd_runners";
+    option (google.api.http) = {get: "/api/v1/cicd/runner"};
+    option (system.v1.title) = "查询交付执行节点";
+  }
+  // CreateCicdRunner 登记执行节点并返回接入令牌；名称重复返回 409 CICD_RUNNER_EXISTS。
+  rpc CreateCicdRunner(CreateCicdRunnerRequest) returns (CreateCicdRunnerResponse) {
+    option (system.v1.perm) = "cicd.runner.create_cicd_runner";
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/runner"
+      body: "*"
+    };
+    option (system.v1.title) = "登记交付执行节点";
+  }
+  // UpdateCicdRunner 编辑执行节点（整体替换）。
+  rpc UpdateCicdRunner(UpdateCicdRunnerRequest) returns (UpdateCicdRunnerResponse) {
+    option (system.v1.perm) = "cicd.runner.update_cicd_runner";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/runner/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑交付执行节点";
+  }
+  // ResetCicdRunnerToken 重置接入令牌：旧令牌立即失效，返回新令牌。
+  rpc ResetCicdRunnerToken(ResetCicdRunnerTokenRequest) returns (ResetCicdRunnerTokenResponse) {
+    option (system.v1.perm) = "cicd.runner.reset_cicd_runner_token";
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/runner/{id}:reset-token"
+      body: "*"
+    };
+    option (system.v1.title) = "重置交付执行节点令牌";
+  }
+  // DeleteCicdRunner 删除执行节点：其令牌立即失效；正在该节点上执行的作业将在租约到期后标记为「结果未知」。
+  rpc DeleteCicdRunner(DeleteCicdRunnerRequest) returns (DeleteCicdRunnerResponse) {
+    option (system.v1.perm) = "cicd.runner.delete_cicd_runner";
+    option (google.api.http) = {delete: "/api/v1/cicd/runner/{id}"};
+    option (system.v1.title) = "删除交付执行节点";
+  }
+  // ListCicdRunnerZones 已登记的区域名（去重）。
+  rpc ListCicdRunnerZones(ListCicdRunnerZonesRequest) returns (ListCicdRunnerZonesResponse) {
+    option (system.v1.perm) = "cicd.runner.list_cicd_runner_zones";
+    option (google.api.http) = {get: "/api/v1/cicd/runner-zone"};
+    option (system.v1.title) = "查询交付执行节点区域";
+  }
+}
+
+// CicdRunnerSpec 执行节点的可编辑内容。
+message CicdRunnerSpec {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // zone 区域，可选。
+  string zone = 2 [(buf.validate.field).string = {pattern: "^([A-Za-z0-9][A-Za-z0-9._-]{0,63})?$"}];
+  // labels 标签：作业 runs_on.labels 须全部包含在内才派发给它（如 docker、arm64）。
+  repeated string labels = 3 [(buf.validate.field).repeated.max_items = 20];
+  // project_id 项目专属；空 = 全局节点。
+  string project_id = 4;
+  bool enabled = 5;
+  // maintenance 维护中：跑完手上的，不再领取新作业。
+  bool maintenance = 6;
+  string description = 7 [(buf.validate.field).string.max_len = 255];
+}
+
+// CicdRunner 执行节点。
+message CicdRunner {
+  string id = 1;
+  CicdRunnerSpec spec = 2;
+  string project_name = 3;
+  // executor 执行器类型（节点心跳上报）：1=docker 2=kubernetes；0=尚未接入。
+  int32 executor = 4;
+  // online 最近 45 秒内有心跳。
+  bool online = 5;
+  google.protobuf.Timestamp last_seen = 6;
+  string agent_version = 7;
+  string hostname = 8;
+  int32 capacity = 9;
+  int32 running = 10;
+  int32 version = 11;
+  google.protobuf.Timestamp create_time = 12;
+  google.protobuf.Timestamp update_time = 13;
+}
+
+message ListCicdRunnersRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 关键字，模糊匹配。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+  // project_id 项目 ID。
+  optional string project_id = 4;
+}
+
+message ListCicdRunnersResponse {
+  repeated CicdRunner items = 1;
+  int64 total = 2;
+}
+
+message CreateCicdRunnerRequest {
+  // spec 可编辑内容（整体替换）。
+  CicdRunnerSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+message CreateCicdRunnerResponse {
+  CicdRunner runner = 1;
+  // token 接入令牌明文，只返回这一次（环境变量 REBORN_RUNNER_TOKEN）。
+  string token = 2;
+}
+
+message UpdateCicdRunnerRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdRunnerSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdRunnerResponse {
+  CicdRunner runner = 1;
+}
+
+message ResetCicdRunnerTokenRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ResetCicdRunnerTokenResponse {
+  string token = 1;
+}
+
+message DeleteCicdRunnerRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdRunnerResponse {}
+
+message ListCicdRunnerZonesRequest {}
+
+message ListCicdRunnerZonesResponse {
+  // zones zones。
+  repeated string zones = 1;
+}

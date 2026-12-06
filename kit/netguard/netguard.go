@@ -10,8 +10,10 @@ package netguard
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -40,7 +42,7 @@ type Policy struct {
 	// Allow 显式放行的地址段，优先于全部拒绝规则。
 	Allow []netip.Prefix
 	// AllowHosts 显式放行的主机名（不区分大小写、忽略结尾的点）：字面量校验与连接时校验都跳过。
-	AllowHosts []string
+	AllowHosts []string // 放行的主机名：**解析到任何地址都放行**（连接时不再按解析结果判定），只给完全可控的内网域名用
 }
 
 // Strict 用户 / 管理员可配置地址的缺省策略：私网、回环、链路本地全拒。
@@ -73,6 +75,18 @@ func FromConf(o *kitconf.Outbound) (Policy, error) {
 		}
 	}
 	return p, nil
+}
+
+// UnconfiguredWarning 配置里没有 outbound 段时各服务启动打出的提示（Provide 使用；各服务 README 的升级说明用同一句）。
+const UnconfiguredWarning = "outbound 未配置：出站只允许公网地址，内网 SMTP / 时序库 / Chart 仓库 / vCenter / 模型服务 / 对象存储要在 outbound 里放行"
+
+// Provide 各服务 wire 注入 Policy 的 provider：同 FromConf，另在配置段缺失（o == nil）时记一条 WARN——缺省口径
+// 不变（Strict），但「没写 outbound」在升级后会让原本连得上的内网目标被拒，静默变严不好排查。logger 为 nil 时不记。
+func Provide(o *kitconf.Outbound, logger *slog.Logger) (Policy, error) {
+	if o == nil && logger != nil {
+		logger.Warn(UnconfiguredWarning)
+	}
+	return FromConf(o)
 }
 
 // 任何策略下都不允许的地址段：不是可路由的公网单播地址，也不是任何合法的内网部署会用到的段。
@@ -272,8 +286,36 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	return nil, last
 }
 
+// DialTLSContext 经本拨号器建 TCP 连接后在其上完成 TLS 握手（随 ctx 取消）：给需要自管 TLS 拨号的
+// 调用方（Transport 里被第三方库预置了 DialTLSContext 的场合）。cfg 为握手配置；ServerName 为空时按
+// addr 的主机名补上（证书校验与 SNI 都要它，addr 是「host:port」）。cfg 不被修改。
+func (d *Dialer) DialTLSContext(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
+	raw, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	if cfg == nil {
+		cfg = &tls.Config{MinVersion: tls.VersionTLS12}
+	} else {
+		cfg = cfg.Clone()
+	}
+	if cfg.ServerName == "" {
+		if host, _, err := net.SplitHostPort(addr); err == nil {
+			cfg.ServerName = host
+		}
+	}
+	conn := tls.Client(raw, cfg)
+	if err := conn.HandshakeContext(ctx); err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
 // Transport 把 base 的 DialContext 换成本拨号器（base 为 nil 时给一份保守缺省：不读环境变量代理、
-// 连接复用上限、握手 / 响应头超时），返回 base 本身。
+// 连接复用上限、握手 / 响应头超时），返回 base 本身。base 上若已被预置了 DialTLS / DialTLSContext
+// （govmomi 等库在构造 Transport 时会设），http.Transport 对 https 目标只走它、不经 DialContext——
+// 这里一并换成「本拨号器建连 + 按 base.TLSClientConfig 握手」，否则 https 出站整个绕开策略。
 func (d *Dialer) Transport(base *http.Transport) *http.Transport {
 	if base == nil {
 		base = &http.Transport{
@@ -287,6 +329,12 @@ func (d *Dialer) Transport(base *http.Transport) *http.Transport {
 		}
 	}
 	base.DialContext = d.DialContext
+	if base.DialTLS != nil || base.DialTLSContext != nil { //nolint:staticcheck // DialTLS 已弃用，但第三方库仍可能设它
+		base.DialTLS = nil //nolint:staticcheck // 同上
+		base.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return d.DialTLSContext(ctx, network, addr, base.TLSClientConfig)
+		}
+	}
 	// 注意：base.Proxy 原样保留。经代理出站时由代理解析并连接目标，本拨号器判定的是代理的地址——
 	// 需要走代理的出站（模型 / embedding 接口）应当在代理上做目标地址限制。缺省 Transport 不读环境变量代理。
 	return base

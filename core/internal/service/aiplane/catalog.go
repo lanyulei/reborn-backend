@@ -107,6 +107,7 @@ func buildToolSpec(m systemservice.AuthorizableMethod) (aicontract.ToolSpec, err
 		Description:  desc,
 		Write:        write,
 		Resident:     resident,
+		Source:       aicontract.ToolSourcePlatform,
 		HTTPMethod:   m.HTTPMethod,
 		PathTemplate: m.Path,
 		PathFields:   pathFields,

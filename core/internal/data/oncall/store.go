@@ -512,9 +512,11 @@ func (t *txn) ListDueReminders(ctx context.Context, now time.Time, limit int, ex
 	return items, rows.Err()
 }
 
-// SetRemindedMask implements biz.Tx.
+// SetRemindedMask implements biz.Tx。提醒发出即算成功，顺手把重试状态清零：同一班次的多个提前量共用一份失败计数
+// （上限只有 3 次），不清零的话前一个提前量的失败会把后一个提前推到放弃（迁移 0108：成功或放弃后清零）。
 func (t *txn) SetRemindedMask(ctx context.Context, shiftID string, mask int32) error {
-	_, err := t.exec(ctx, "set oncall shift reminded mask", "UPDATE oncall_shift SET reminded_mask = $2 WHERE id = $1", shiftID, mask)
+	_, err := t.exec(ctx, "set oncall shift reminded mask",
+		"UPDATE oncall_shift SET reminded_mask = $2, remind_attempts = 0, remind_next_time = NULL WHERE id = $1", shiftID, mask)
 	return err
 }
 

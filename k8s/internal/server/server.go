@@ -168,10 +168,20 @@ func NewHTTPServer(c *conf.Server, roles Roles, logger *slog.Logger, pinger biz.
 	return srv
 }
 
-// NewRegistryOptions 实例 ID（主机名 + 启动随机串，kit/instance）与 core 访问本实例的地址。
-func NewRegistryOptions(c *conf.Server, p *conf.Plane) (biz.RegistryOptions, error) {
+// NewRegistryOptions 实例 ID（主机名 + 启动随机串，kit/instance）与 core 访问本实例的地址：优先 server.advertise_addr；
+// 其次旧键 server.http.advertise_addr（2026-12 之前的位置，kitconf.HTTP 为此保留了字段；读到即 WARN 提示迁移——
+// 此前该键会被配置解析静默丢弃，地址回落成主机名）；两者皆空由主机名与监听端口推出。
+func NewRegistryOptions(c *conf.Server, p *conf.Plane, logger *slog.Logger) (biz.RegistryOptions, error) {
 	id := instance.ID(maxInstanceID)
 	advertise := strings.TrimRight(c.GetAdvertiseAddr(), "/")
+	if legacy := strings.TrimRight(c.GetHttp().GetAdvertiseAddr(), "/"); legacy != "" {
+		if advertise == "" {
+			advertise = legacy
+			logger.Warn("server.http.advertise_addr is deprecated: move it to server.advertise_addr (the value is still honored this release)", "advertise_addr", legacy)
+		} else if legacy != advertise {
+			logger.Warn("server.http.advertise_addr is ignored because server.advertise_addr is set; remove the old key", "ignored", legacy, "advertise_addr", advertise)
+		}
+	}
 	if advertise == "" {
 		addr := c.GetHttp().GetAddr()
 		if addr == "" {

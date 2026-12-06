@@ -134,9 +134,9 @@ func TestInternal_EnvelopeLimits(t *testing.T) {
 
 // 编译期：真实的服务集合能完整登记（每个 proto 方法一个 handler）。
 func TestInternal_RegistersEveryOperation(t *testing.T) {
-	s := NewInternalService(testKey, assistantservice.NewAssistantService(nil), assistantservice.NewAssistantChatService(nil), (*bizcomplete.CompleteUsecase)(nil), nil, slog.New(slog.DiscardHandler))
-	if n := len(s.Operations()); n != 5 {
-		t.Fatalf("registered %d operations, want 5: %v", n, s.Operations())
+	s := NewInternalService(InternalDeps{Key: testKey, Assistant: assistantservice.NewAssistantService(nil), Chat: assistantservice.NewAssistantChatService(nil), Complete: (*bizcomplete.CompleteUsecase)(nil), Log: slog.New(slog.DiscardHandler)})
+	if n := len(s.Operations()); n != 6 {
+		t.Fatalf("registered %d operations, want 6: %v", n, s.Operations())
 	}
 }
 

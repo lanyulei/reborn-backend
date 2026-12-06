@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/planeid"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"github.com/jackc/pgx/v5"
@@ -27,7 +28,7 @@ import (
 // K8S_HELM_ALLOW_LOOPBACK=1 启动（仓库在本机回环地址上）。
 func TestApps(t *testing.T) {
 	ctx := context.Background()
-	e := &env{t: t, url: strings.TrimRight(must(t, "E2E_PLANE_URL"), "/"), key: []byte(must(t, "E2E_INTERNAL_KEY"))}
+	e := &env{t: t, url: strings.TrimRight(must(t, "E2E_PLANE_URL"), "/"), key: planeid.KeyringOf([]byte(must(t, "E2E_INTERNAL_KEY")))}
 	db, err := pgx.Connect(ctx, must(t, "E2E_DSN"))
 	if err != nil {
 		t.Fatal(err)

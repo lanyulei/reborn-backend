@@ -44,7 +44,7 @@ func TestIntegration_EventList(t *testing.T) {
 		},
 		{
 			"018f3e1a-0304-7000-8000-0000000000d5", "monitor", "monitor.alert.firing", "跨分区行",
-			`{"host":"db-1"}`, ``, 3, 1, 0, time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+			`{"host":"db-1"}`, ``, 3, 1, 0, time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC), /* 下月分区：恒为最新且与 base 不同分区，不写死日期 */
 		},
 	}
 	for _, row := range rows {

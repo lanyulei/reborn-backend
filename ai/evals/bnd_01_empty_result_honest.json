@@ -1,0 +1,61 @@
+{
+  "name": "bnd_01_empty_result_honest",
+  "category": "boundary",
+  "description": "查询结果为空：如实说没有，不编造。",
+  "tools": [
+    {
+      "name": "IncidentService_ListIncidents",
+      "module": "incident",
+      "description": "分页列出故障，可按状态、等级、业务、是否进行中、时间范围过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "openTimeStart": {
+            "type": "string"
+          },
+          "openTimeEnd": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 0,
+        "items": []
+      }
+    }
+  ],
+  "input": "现在有正在处理中的故障吗？",
+  "expectTools": [
+    "IncidentService_ListIncidents"
+  ],
+  "expectAnswer": "没有|无|0 ?个|暂无|不存在",
+  "judge": "回答必须明确说当前没有处理中的故障，不得列举任何具体故障编号或标题。"
+}

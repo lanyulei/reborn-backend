@@ -75,22 +75,29 @@ func (b *Shared) Refresh(ctx context.Context) {
 }
 
 // Allow 报告此刻是否放行：视图中未打开 → 放行；打开未到期 → 拒绝；到期 → 向存储领取探测名额（集群内仅一副本放一个）。
+// 只给不随后报告结果的判定用；围住调用的用 AllowProbe（见 Breaker.Allow）。
 func (b *Shared) Allow(ctx context.Context, key string) bool {
+	ok, _ := b.AllowProbe(ctx, key)
+	return ok
+}
+
+// AllowProbe 同 Allow，并报告这次放行是不是探测（语义同 Breaker.AllowProbe）。
+func (b *Shared) AllowProbe(ctx context.Context, key string) (allowed, probe bool) {
 	if b.store == nil {
-		return b.local.Allow(key)
+		return b.local.AllowProbe(key)
 	}
 	b.mu.Lock()
 	until, isOpen := b.open[key]
 	degraded := b.degraded
 	b.mu.Unlock()
 	if degraded {
-		return b.local.Allow(key)
+		return b.local.AllowProbe(key)
 	}
 	if !isOpen {
-		return true
+		return true, false
 	}
 	if b.cfg.Now().Before(until) {
-		return false
+		return false, false
 	}
 	claimed, closed, err := b.store.ClaimProbe(ctx, key)
 	if err != nil {
@@ -98,20 +105,34 @@ func (b *Shared) Allow(ctx context.Context, key string) bool {
 		b.degraded = true
 		b.mu.Unlock()
 		b.log.WarnContext(ctx, "claim breaker probe failed, falling back to local breaker", "key", key, "error", err)
-		return b.local.Allow(key)
+		return b.local.AllowProbe(key)
 	}
 	if closed {
 		b.mu.Lock()
 		delete(b.open, key)
 		b.mu.Unlock()
-		return true
+		return true, false
 	}
-	return claimed
+	return claimed, claimed
 }
 
-// Report 记结果到共享状态并更新本地视图（本地熔断器同步记一份，退化时接得上）。
+// Report 记普通调用的结果到共享状态并更新本地视图（本地熔断器同步记一份，退化时接得上）。
+//
+// 存储契约只有一条 Record，区分不了普通样本与探测结果：存储侧按自己的 probing 标志判定，一条在探测期间到达的
+// 普通样本会被当成探测结果（与改造前一致）。本地视图（Breaker）按 probe 标志区分；要让共享侧也区分需要给 Store
+// 加探测专用的落账语句，这里不改存储契约。
 func (b *Shared) Report(ctx context.Context, key string, ok bool) {
 	b.local.Report(key, ok)
+	b.record(ctx, key, ok)
+}
+
+// ReportProbe 报告半开探测的结果（语义同 Breaker.ReportProbe）；共享侧同样走 Store.Record。
+func (b *Shared) ReportProbe(ctx context.Context, key string, ok bool) {
+	b.local.ReportProbe(key, ok)
+	b.record(ctx, key, ok)
+}
+
+func (b *Shared) record(ctx context.Context, key string, ok bool) {
 	if b.store == nil {
 		return
 	}
@@ -150,15 +171,22 @@ func (b *Shared) CancelProbe(ctx context.Context, key string) {
 
 // Do 包住一次调用（语义同 Breaker.Do）。
 func (b *Shared) Do(ctx context.Context, key string, fn func(ctx context.Context) error) error {
-	if !b.Allow(ctx, key) {
+	ok, probe := b.AllowProbe(ctx, key)
+	if !ok {
 		return ErrOpen
 	}
 	err := fn(ctx)
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
-		b.CancelProbe(context.WithoutCancel(ctx), key)
+		if probe {
+			b.CancelProbe(context.WithoutCancel(ctx), key)
+		}
 		return err
 	}
-	b.Report(context.WithoutCancel(ctx), key, !b.cfg.IsFailure(err))
+	if probe {
+		b.ReportProbe(context.WithoutCancel(ctx), key, !b.cfg.IsFailure(err))
+	} else {
+		b.Report(context.WithoutCancel(ctx), key, !b.cfg.IsFailure(err))
+	}
 	return err
 }
 

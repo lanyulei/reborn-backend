@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -82,7 +83,11 @@ type WebhookUsecase struct {
 
 // NewWebhookUsecase new a WebhookUsecase；必填依赖缺失时返回错误。
 func NewWebhookUsecase(d *CoreDeps, inc *IncidentUsecase) (*WebhookUsecase, error) {
-	if err := d.require("incident webhook usecase"); err != nil {
+	const what = "incident webhook usecase"
+	if err := d.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"IncidentUsecase": inc}); err != nil {
 		return nil, err
 	}
 	return &WebhookUsecase{d: d, cache: inc.hooks, now: time.Now}, nil

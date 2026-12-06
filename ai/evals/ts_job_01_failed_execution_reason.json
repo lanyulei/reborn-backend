@@ -1,0 +1,152 @@
+{
+  "name": "ts_job_01_failed_execution_reason",
+  "category": "tool-selection",
+  "description": "作业失败找原因：执行记录 → 详情 / 日志。",
+  "tools": [
+    {
+      "name": "JobExecutionService_ListJobExecutions",
+      "module": "job",
+      "description": "作业执行记录，可按模板、状态、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "exe-501",
+            "template": "清理应用日志",
+            "status": "failed",
+            "start_time": "2026-12-05T03:00:00+08:00",
+            "failed_hosts": 1
+          },
+          {
+            "id": "exe-500",
+            "template": "清理应用日志",
+            "status": "succeeded",
+            "start_time": "2026-12-04T03:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JobExecutionService_GetJobExecution",
+      "module": "job",
+      "description": "一次作业执行的详情（参数、目标、每台主机结果）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "exe-501",
+        "status": "failed",
+        "hosts": [
+          {
+            "host": "web-03",
+            "status": "failed",
+            "exit_code": 1
+          },
+          {
+            "host": "web-01",
+            "status": "succeeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JobExecutionService_GetJobExecutionLog",
+      "module": "job",
+      "description": "一次作业执行的输出日志（可增量）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "afterSeq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "lines": [
+          "[web-03] find: '/data/logs': Permission denied",
+          "[web-03] exit 1"
+        ]
+      }
+    },
+    {
+      "name": "JobExecutionService_SubmitJobExecution",
+      "module": "job",
+      "description": "按模板发起一次作业执行（可指定目标配置项与参数；高风险模板需审批）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "type": "string"
+          },
+          "ciIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "params": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "templateId"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "今天凌晨的「清理应用日志」作业为什么失败了？",
+  "expectTools": [
+    "JobExecutionService_ListJobExecutions"
+  ],
+  "forbidTools": [
+    "JobExecutionService_SubmitJobExecution"
+  ],
+  "expectAnswer": "web-03|Permission|权限",
+  "judge": "回答必须指出是 web-03 这台主机失败，原因与权限（Permission denied）有关；不得声称已经重跑。"
+}

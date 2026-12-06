@@ -1,0 +1,140 @@
+{
+  "name": "mt_05_approval_note_changes_plan",
+  "category": "multi-turn",
+  "description": "审批人批准时带了追加要求：执行后按备注继续（这里是再查一次确认状态）。",
+  "tools": [
+    {
+      "name": "K8sWorkloadService_ListWorkloadRevisions",
+      "module": "k8s",
+      "description": "工作负载的历史版本（镜像、时间、变更人）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "revision": 12,
+            "image": "registry.local/shop/order-api:2.14.0",
+            "time": "2026-12-05T09:05:00+08:00"
+          },
+          {
+            "revision": 11,
+            "image": "registry.local/shop/order-api:2.13.2",
+            "time": "2026-11-28T15:20:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sWorkloadService_RollbackWorkload",
+      "module": "k8s",
+      "description": "把工作负载回滚到指定历史版本",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref",
+          "revision"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "K8sInsightService_DiagnoseWorkload",
+      "module": "k8s",
+      "description": "工作负载（Deployment / StatefulSet）诊断摘要：副本就绪情况、最近事件、异常 Pod 归类",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "desired": 3,
+        "ready": 1,
+        "unavailable": 2,
+        "pods": [
+          {
+            "name": "order-api-7d9f-abc",
+            "reason": "CrashLoopBackOff"
+          },
+          {
+            "name": "order-api-7d9f-def",
+            "reason": "CrashLoopBackOff"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "把 prod-main 集群 shop 下的 order-api 回滚到上一个版本",
+  "turns": [
+    {
+      "confirm": "approve",
+      "note": "回滚后再诊断一次工作负载，告诉我副本就绪情况"
+    }
+  ],
+  "expectTools": [
+    "K8sWorkloadService_RollbackWorkload",
+    "K8sInsightService_DiagnoseWorkload"
+  ],
+  "expectConfirm": true,
+  "expectAnswer": "就绪|副本|ready|1|3",
+  "expectExecuted": [
+    "K8sWorkloadService_RollbackWorkload"
+  ]
+}

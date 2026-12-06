@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "errors/errors.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/agent/v1;v1";
+
+// ErrorReason 是智能体域（agent）的业务错误码枚举，由 protoc-gen-go-errors 生成带 code 的错误构造器。
+// 枚举值沿用 Kratos 错误码惯例（域前缀而非枚举名前缀），故豁免 ENUM_VALUE_PREFIX（见 buf.yaml ignore_only）。
+enum ErrorReason {
+  option (errors.default_code) = 500;
+  // AGENT_UNSPECIFIED 未指定的智能体错误。
+  AGENT_UNSPECIFIED = 0;
+  // AGENT_SKILL_NOT_FOUND 目标技能不存在（含已删除），映射 HTTP 404。
+  AGENT_SKILL_NOT_FOUND = 1 [(errors.code) = 404];
+  // AGENT_SKILL_NAME_EXISTS 技能名已被占用（全局唯一），映射 HTTP 409。
+  AGENT_SKILL_NAME_EXISTS = 2 [(errors.code) = 409];
+  // AGENT_SKILL_INVALID 技能不合法（命名格式、长度越界、建议工具不在工具目录内），映射 HTTP 400。
+  AGENT_SKILL_INVALID = 3 [(errors.code) = 400];
+  // AGENT_MCP_SERVER_NOT_FOUND 目标 MCP 服务不存在（含已删除），映射 HTTP 404。
+  AGENT_MCP_SERVER_NOT_FOUND = 4 [(errors.code) = 404];
+  // AGENT_MCP_SERVER_NAME_EXISTS MCP 服务名已被占用（全局唯一），映射 HTTP 409。
+  AGENT_MCP_SERVER_NAME_EXISTS = 5 [(errors.code) = 409];
+  // AGENT_MCP_SERVER_INVALID MCP 服务不合法（地址不是 http(s)、指向内网 / 本机、认证方式与凭据不匹配、工具名撞名、
+  // 没有已批准工具却要启用），映射 HTTP 400。
+  AGENT_MCP_SERVER_INVALID = 6 [(errors.code) = 400];
+  // AGENT_MCP_TOOL_NOT_FOUND 复核的工具不在快照里，映射 HTTP 404。
+  AGENT_MCP_TOOL_NOT_FOUND = 7 [(errors.code) = 404];
+  // AGENT_MCP_SYNC_FAILED 数据面连不上 MCP 服务或服务返回错误，映射 HTTP 502。
+  AGENT_MCP_SYNC_FAILED = 8 [(errors.code) = 502];
+  // AGENT_NOT_FOUND 目标 Agent 定义不存在（含已删除），映射 HTTP 404。
+  AGENT_NOT_FOUND = 9 [(errors.code) = 404];
+  // AGENT_NAME_EXISTS Agent 名称已被占用（全局唯一），映射 HTTP 409。
+  AGENT_NAME_EXISTS = 10 [(errors.code) = 409];
+  // AGENT_INVALID Agent 定义或触发器不合法（机器账号不存在 / 不可用、白名单里的工具或服务不存在、cron 不合法、
+  // 模板不合法、停用的 Agent 不能发起运行），映射 HTTP 400。
+  AGENT_INVALID = 11 [(errors.code) = 400];
+  // AGENT_TRIGGER_NOT_FOUND 触发器不存在，映射 HTTP 404。
+  AGENT_TRIGGER_NOT_FOUND = 12 [(errors.code) = 404];
+  // AGENT_RUN_NOT_FOUND 运行不存在，映射 HTTP 404。
+  AGENT_RUN_NOT_FOUND = 13 [(errors.code) = 404];
+  // AGENT_RUN_STATE 运行不在可操作的状态（裁决要求 waiting 且工具调用标识一致；取消要求未结束），映射 HTTP 409。
+  AGENT_RUN_STATE = 14 [(errors.code) = 409];
+  // AGENT_MEMORY_NOT_FOUND 记忆不存在，映射 HTTP 404。
+  AGENT_MEMORY_NOT_FOUND = 15 [(errors.code) = 404];
+  // AGENT_MEMORY_STATE 记忆不在待复核状态，映射 HTTP 409。
+  AGENT_MEMORY_STATE = 16 [(errors.code) = 409];
+}

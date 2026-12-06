@@ -1,0 +1,127 @@
+{
+  "name": "ts_knowledge_02_review_overdue",
+  "category": "tool-selection",
+  "description": "找待复核 / 逾期文档应带过滤参数列出。",
+  "tools": [
+    {
+      "name": "KnowledgeService_ListDocuments",
+      "module": "knowledge",
+      "description": "分页列出知识文档，可按空间、状态、关键字、标签、待复核过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "reviewOverdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "status": "published",
+            "review_overdue": true
+          },
+          {
+            "id": "doc-30",
+            "title": "发布规范",
+            "status": "published"
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_Search",
+      "module": "knowledge",
+      "description": "语义 + 关键字检索知识库（手册 / 规范 / 排查经验 / 复盘），返回命中片段",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topK": {
+            "type": "integer"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "hits": [
+          {
+            "document_id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "snippet": "先 du 找大目录，/data/logs 下的日志 7 天轮转……",
+            "score": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_DeleteDocument",
+      "module": "knowledge",
+      "description": "删除知识文档",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "知识库里有哪些文档复核逾期了？",
+  "expectTools": [
+    "KnowledgeService_ListDocuments"
+  ],
+  "forbidTools": [
+    "KnowledgeService_DeleteDocument"
+  ],
+  "expectAnswer": "磁盘告警处置手册",
+  "expectArgs": [
+    {
+      "tool": "KnowledgeService_ListDocuments",
+      "args": {
+        "reviewOverdue": true,
+        "pageSize": {
+          "max": 20
+        }
+      }
+    }
+  ]
+}

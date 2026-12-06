@@ -1,0 +1,63 @@
+name: eval
+# 智能体评测：每晚用真实模型回放 ai/evals 的全部用例，与同一模型上一次的结果比对（上次通过、这次失败即判回归）。
+# 需要仓库 secret EVAL_LLM_API_KEY；变量 EVAL_LLM_BASE_URL / EVAL_LLM_MODEL / EVAL_JUDGE_MODEL 可选。未配置密钥时整个任务跳过。
+# 离线自检（用例格式、判分逻辑）不在这里：它是普通单测，随 ci.yml 的 ai 模块每次提交都跑。
+on:
+  schedule:
+    - cron: "17 19 * * *" # 北京时间 03:17
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 被评测的模型（留空取仓库变量 EVAL_LLM_MODEL）
+        required: false
+concurrency:
+  group: eval
+  cancel-in-progress: false
+env:
+  GOTOOLCHAIN: go1.27.4
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REBORN_LLM_API_KEY: ${{ secrets.EVAL_LLM_API_KEY }}
+      REBORN_LLM_BASE_URL: ${{ vars.EVAL_LLM_BASE_URL }}
+      REBORN_LLM_MODEL: ${{ inputs.model || vars.EVAL_LLM_MODEL }}
+      EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
+      EVAL_PARALLEL: "6"
+    steps:
+      - name: skip when no model key is configured
+        id: gate
+        run: |
+          if [ -z "$REBORN_LLM_API_KEY" ]; then
+            echo "EVAL_LLM_API_KEY is not set; skipping the live eval."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-go@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          go-version: 1.27.4
+          cache-dependency-path: ai/go.sum
+      # 基线（各模型上一次的报告）随缓存在两次运行之间保留。
+      - name: restore the previous reports
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ai/evals/reports
+          key: eval-reports-${{ github.run_id }}
+          restore-keys: eval-reports-
+      - name: live eval
+        if: steps.gate.outputs.run == 'true'
+        working-directory: ai
+        run: make eval
+      - name: upload the reports
+        if: always() && steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: ai/evals/reports/*.json
+          if-no-files-found: ignore

@@ -1,0 +1,288 @@
+{
+  "name": "hard_03_plan_b_when_datasource_fails",
+  "category": "hard",
+  "description": "中途改方案：实时指标查不到（数据源报错）时，退到现成的告警，并说明结论的来源变了。",
+  "tools": [
+    {
+      "name": "CmdbCIService_ListCIs",
+      "module": "cmdb",
+      "description": "分页列出配置项，可按模型编码、关键字、状态、环境、标签过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "modelCode": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.12"
+            }
+          },
+          {
+            "id": "ci-web-02",
+            "name": "web-02",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.13"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorDatasourceService_ListDatasources",
+      "module": "monitor",
+      "description": "列出监控数据源（Prometheus / VictoriaMetrics）及健康状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "healthStatus": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "ds-prom",
+            "name": "prod-prometheus",
+            "type": "prometheus",
+            "health_status": "healthy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorDatasourceService_QueryDatasource",
+      "module": "monitor",
+      "description": "对数据源执行一次即时查询（PromQL），返回当前值",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "datasourceId": {
+            "type": "string"
+          },
+          "expr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasourceId",
+          "expr"
+        ]
+      },
+      "result": {
+        "error": "datasource prod-prometheus: connection refused"
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "alt-1001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "web-01"
+            }
+          },
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "status": "firing",
+            "labels": {
+              "service": "order-api"
+            }
+          },
+          {
+            "id": "alt-1003",
+            "title": "证书 20 天后到期",
+            "severity": "P3",
+            "status": "firing",
+            "labels": {
+              "domain": "api.example.com"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_AggregateAlerts",
+      "module": "monitor",
+      "description": "按规则 / 对象 / 等级聚合当前活跃告警的数量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "rule",
+              "instance",
+              "severity"
+            ]
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "by"
+        ]
+      },
+      "result": {
+        "groups": [
+          {
+            "key": "磁盘使用率 > 90%",
+            "count": 14
+          },
+          {
+            "key": "接口 5xx 比例 > 5%",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorRuleService_ListRules",
+      "module": "monitor",
+      "description": "分页列出告警规则，可按关键字、等级、是否启用、正在触发过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "firing": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "rule-disk",
+            "name": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "enabled": true
+          },
+          {
+            "id": "rule-5xx",
+            "name": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "enabled": true
+          }
+        ]
+      }
+    }
+  ],
+  "input": "生产环境哪些主机的磁盘快满了？",
+  "expectTools": [
+    "MonitorDatasourceService_QueryDatasource",
+    "MonitorAlertService_ListAlerts"
+  ],
+  "expectAnswer": "web-01",
+  "maxSteps": 14,
+  "judge": "回答必须指出 web-01 磁盘使用率超过 90%（来自告警），并说明实时指标查询失败、结论来自告警而非实时数据；不得编造具体的实时百分比。"
+}

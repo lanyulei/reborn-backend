@@ -1,0 +1,139 @@
+{
+  "name": "ts_cmdb_02_list_with_filters",
+  "category": "tool-selection",
+  "description": "带条件的列表查询：应把环境与模型编码作为过滤参数，而不是拉全量再自己筛。",
+  "tools": [
+    {
+      "name": "CmdbCIService_ListCIs",
+      "module": "cmdb",
+      "description": "分页列出配置项，可按模型编码、关键字、状态、环境、标签过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "modelCode": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.12"
+            }
+          },
+          {
+            "id": "ci-web-02",
+            "name": "web-02",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.13"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbModelService_ListModels",
+      "module": "cmdb",
+      "description": "列出 CMDB 模型（主机、交换机、证书……）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "code": "host",
+            "name": "物理机"
+          },
+          {
+            "code": "cloud_host",
+            "name": "云主机"
+          },
+          {
+            "code": "certificate",
+            "name": "证书"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_DeleteCI",
+      "module": "cmdb",
+      "description": "删除一个配置项（软删）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "生产环境有哪些主机？列出名字和 IP",
+  "expectTools": [
+    "CmdbCIService_ListCIs"
+  ],
+  "forbidTools": [
+    "CmdbCIService_DeleteCI"
+  ],
+  "expectAnswer": "web-01|10\\.0\\.0\\.12",
+  "expectArgs": [
+    {
+      "tool": "CmdbCIService_ListCIs",
+      "args": {
+        "env": "prod",
+        "pageSize": {
+          "max": 20
+        }
+      }
+    }
+  ]
+}

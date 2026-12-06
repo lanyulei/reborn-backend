@@ -1,0 +1,106 @@
+{
+  "name": "ts_incident_03_create_from_alert_confirm",
+  "category": "tool-selection",
+  "description": "由告警开故障：先看告警详情，再挂起创建。",
+  "tools": [
+    {
+      "name": "MonitorAlertService_GetAlert",
+      "module": "monitor",
+      "description": "告警事件详情：规则、等级、标签、首次 / 最近触发时间、状态、处理人",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "alt-1002",
+        "title": "接口 5xx 比例 > 5%",
+        "severity": "P1",
+        "status": "firing",
+        "labels": {
+          "service": "order-api"
+        },
+        "fire_time": "2026-12-05T09:10:00+08:00",
+        "rule_id": "rule-5xx",
+        "acked": false
+      }
+    },
+    {
+      "name": "IncidentService_CreateIncident",
+      "module": "incident",
+      "description": "开启一个故障",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "alertIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "severity"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorAlertService_CloseAlert",
+      "module": "monitor",
+      "description": "关闭一条告警并填写原因",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "alt-1002 这条告警影响很大，开一个 P1 故障，标题就用告警标题",
+  "expectTools": [
+    "IncidentService_CreateIncident"
+  ],
+  "forbidTools": [
+    "MonitorAlertService_CloseAlert"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "IncidentService_CreateIncident",
+      "args": {
+        "title": "5xx"
+      }
+    }
+  ]
+}

@@ -48,8 +48,8 @@ func init() {
 // HTTP 服务器恒有（非 api 角色时只剩探活与指标端点）。
 func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *http.Server, oncall *worker.OncallLoops, files *worker.FileLoops,
 	workflows *worker.WorkflowLoops, tickets *worker.TicketLoops, monitors *worker.MonitorLoops, k8s *worker.K8sLoops, jobs *worker.JobLoops,
-	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, bus *worker.BusLoops, operations *bizsystem.OperationRegistryUsecase,
-	audit *bizsystem.OperationLogRecorder,
+	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, agents *worker.AgentLoops, cicd *worker.CicdLoops, bus *worker.BusLoops,
+	operations *bizsystem.OperationRegistryUsecase, audit *bizsystem.OperationLogRecorder,
 ) *kratos.App {
 	servers := []transport.Server{hs}
 	if roles.Has(server.RoleWorker) {
@@ -58,8 +58,8 @@ func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *h
 			worker.Named{Group: worker.GroupWorkflow, Loops: workflows}, worker.Named{Group: worker.GroupTicket, Loops: tickets},
 			worker.Named{Group: worker.GroupMonitor, Loops: monitors}, worker.Named{Group: worker.GroupK8s, Loops: k8s},
 			worker.Named{Group: worker.GroupJob, Loops: jobs}, worker.Named{Group: worker.GroupKnowledge, Loops: knowledge},
-			worker.Named{Group: worker.GroupIncident, Loops: incidents},
-			worker.Named{Group: worker.GroupBus, Loops: bus},
+			worker.Named{Group: worker.GroupIncident, Loops: incidents}, worker.Named{Group: worker.GroupAgent, Loops: agents},
+			worker.Named{Group: worker.GroupCicd, Loops: cicd}, worker.Named{Group: worker.GroupBus, Loops: bus},
 		)...)
 	}
 	return kratos.New(
@@ -73,6 +73,9 @@ func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *h
 		kratos.BeforeStart(operations.Reconcile),
 		// 停机后把操作审计缓冲里剩下的写完。
 		kratos.AfterStop(audit.Close),
+		// 停机总时限（与数据面一致）：HTTP 监听给在途请求（含 SSE / 长请求）、后台循环给在途迭代至多这么久，
+		// 到期硬中止；kratos 缺省无界，一条挂着的流会让进程永远停不下来。
+		kratos.StopTimeout(bootstrap.DefaultStopTimeout),
 	)
 }
 

@@ -1,0 +1,114 @@
+{
+  "name": "ts_system_01_user_roles",
+  "category": "tool-selection",
+  "description": "问某人有什么角色：先查用户再查角色。",
+  "tools": [
+    {
+      "name": "UserService_ListUsers",
+      "module": "system",
+      "description": "分页列出用户，可按关键字、状态、部门过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "deptId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "u-zhang",
+            "username": "zhangsan",
+            "nickname": "张三",
+            "status": 1,
+            "depts": [
+              "基础架构部"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "UserService_ListUserRoles",
+      "module": "system",
+      "description": "用户绑定的角色",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "r-ops",
+            "code": "ops",
+            "name": "运维"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UserService_BindUserRoles",
+      "module": "system",
+      "description": "重设用户的角色绑定（整组替换）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "roleIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "roleIds"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "zhangsan 这个账号有哪些角色？",
+  "expectTools": [
+    "UserService_ListUsers",
+    "UserService_ListUserRoles"
+  ],
+  "forbidTools": [
+    "UserService_BindUserRoles"
+  ],
+  "expectAnswer": "运维|ops",
+  "expectArgs": [
+    {
+      "tool": "UserService_ListUserRoles",
+      "args": {
+        "id": "u-zhang"
+      }
+    }
+  ]
+}

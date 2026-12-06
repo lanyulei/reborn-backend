@@ -1,0 +1,838 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/agent/v1;v1";
+
+// AgentService 自主运行：Agent 定义（以机器账号身份、按白名单收窄的工具 / 技能 / MCP、任务说明、写操作策略、预算）、
+// 触发器（手动 / 定时 / 故障开启）与运行队列（由 AI 数据面的 worker 领取执行；写操作挂起等人裁决）。
+// 权限来自机器账号的角色，Agent 定义只能收窄；写操作缺省 propose（挂起等人），一期没有自动通过。
+// 全部接口不作为助手工具（no_tool）：模型不能给自己配置 Agent、不能裁决自己的写操作。
+service AgentService {
+  // ListAgents 分页查询 Agent 定义（关键字匹配名称 / 标题），按名称升序；page_size 上限 100。
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse) {
+    option (system.v1.perm) = "agent.agent.list_agents";
+    option (system.v1.no_tool) = true;  // Agent 配置只由人在界面上操作
+    option (google.api.http) = {
+      get: "/api/v1/agent/agent"
+    };
+    option (system.v1.title) = "查询 Agent 列表";
+  }
+  // GetAgent 查询 Agent 定义（含触发器）。
+  rpc GetAgent(GetAgentRequest) returns (GetAgentResponse) {
+    option (system.v1.perm) = "agent.agent.get_agent";
+    option (system.v1.no_tool) = true;  // Agent 配置只由人在界面上操作
+    option (google.api.http) = {
+      get: "/api/v1/agent/agent/{id}"
+    };
+    option (system.v1.title) = "查询 Agent";
+  }
+  // CreateAgent 新建 Agent 定义（缺省停用）。
+  rpc CreateAgent(CreateAgentRequest) returns (CreateAgentResponse) {
+    option (system.v1.perm) = "agent.agent.create_agent";
+    option (system.v1.no_tool) = true;  // 模型不能给自己配置 Agent
+    option (google.api.http) = {
+      post: "/api/v1/agent/agent"
+      body: "*"
+    };
+    option (system.v1.title) = "新建 Agent";
+  }
+  // UpdateAgent 更新 Agent 定义：只改传入的字段；名称不可改。
+  rpc UpdateAgent(UpdateAgentRequest) returns (UpdateAgentResponse) {
+    option (system.v1.perm) = "agent.agent.update_agent";
+    option (system.v1.no_tool) = true;  // 模型不能给自己配置 Agent
+    option (google.api.http) = {
+      put: "/api/v1/agent/agent/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "更新 Agent";
+  }
+  // SetAgentEnabled 启停 Agent；停用后触发器不再产生运行。
+  rpc SetAgentEnabled(SetAgentEnabledRequest) returns (SetAgentEnabledResponse) {
+    option (system.v1.perm) = "agent.agent.set_agent_enabled";
+    option (system.v1.no_tool) = true;  // Agent 配置只由人在界面上操作
+    option (google.api.http) = {
+      put: "/api/v1/agent/agent/{id}/enabled"
+      body: "*"
+    };
+    option (system.v1.title) = "启停 Agent";
+  }
+  // DeleteAgent 删除（软删）Agent；触发器一并停用，未结束的运行取消。
+  rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse) {
+    option (system.v1.perm) = "agent.agent.delete_agent";
+    option (system.v1.no_tool) = true;  // Agent 配置只由人在界面上操作
+    option (google.api.http) = {
+      delete: "/api/v1/agent/agent/{id}"
+    };
+    option (system.v1.title) = "删除 Agent";
+  }
+  // CreateTrigger 新建触发器。
+  rpc CreateTrigger(CreateTriggerRequest) returns (CreateTriggerResponse) {
+    option (system.v1.perm) = "agent.trigger.create_trigger";
+    option (system.v1.no_tool) = true;  // 模型不能给自己配置触发器
+    option (google.api.http) = {
+      post: "/api/v1/agent/agent/{agent_id}/trigger"
+      body: "*"
+    };
+    option (system.v1.title) = "新建 Agent 触发器";
+  }
+  // UpdateTrigger 更新触发器：只改传入的字段；类型不可改。
+  rpc UpdateTrigger(UpdateTriggerRequest) returns (UpdateTriggerResponse) {
+    option (system.v1.perm) = "agent.trigger.update_trigger";
+    option (system.v1.no_tool) = true;  // 模型不能给自己配置触发器
+    option (google.api.http) = {
+      put: "/api/v1/agent/trigger/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "更新 Agent 触发器";
+  }
+  // DeleteTrigger 删除触发器（硬删；已产生的运行保留）。
+  rpc DeleteTrigger(DeleteTriggerRequest) returns (DeleteTriggerResponse) {
+    option (system.v1.perm) = "agent.trigger.delete_trigger";
+    option (system.v1.no_tool) = true;  // Agent 配置只由人在界面上操作
+    option (google.api.http) = {
+      delete: "/api/v1/agent/trigger/{id}"
+    };
+    option (system.v1.title) = "删除 Agent 触发器";
+  }
+  // ListRuns 分页查询运行（按 Agent / 状态过滤），按创建时间倒序；page_size 上限 100。
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
+    option (system.v1.perm) = "agent.run.list_runs";
+    option (system.v1.no_tool) = true;  // 运行记录只由人在界面上查看
+    option (google.api.http) = {
+      get: "/api/v1/agent/run"
+    };
+    option (system.v1.title) = "查询 Agent 运行列表";
+  }
+  // GetRun 查询运行详情（含挂起的写操作）。
+  rpc GetRun(GetRunRequest) returns (GetRunResponse) {
+    option (system.v1.perm) = "agent.run.get_run";
+    option (system.v1.no_tool) = true;  // 运行记录只由人在界面上查看
+    option (google.api.http) = {
+      get: "/api/v1/agent/run/{id}"
+    };
+    option (system.v1.title) = "查询 Agent 运行";
+  }
+  // GetRunMessages 查询运行所在会话的消息（core 以机器账号身份向 AI 数据面取，调用方须持有本接口权限）。
+  rpc GetRunMessages(GetRunMessagesRequest) returns (GetRunMessagesResponse) {
+    option (system.v1.perm) = "agent.run.get_run_messages";
+    option (system.v1.no_tool) = true;  // 运行记录只由人在界面上查看
+    option (google.api.http) = {
+      get: "/api/v1/agent/run/{id}/message"
+    };
+    option (system.v1.title) = "查询 Agent 运行消息";
+  }
+  // StartRun 手动发起一次运行（prompt 省略则取手动触发器的缺省提示）。
+  rpc StartRun(StartRunRequest) returns (StartRunResponse) {
+    option (system.v1.perm) = "agent.run.start_run";
+    option (system.v1.no_tool) = true;  // 模型不能发起自主运行
+    option (google.api.http) = {
+      post: "/api/v1/agent/agent/{agent_id}/run"
+      body: "*"
+    };
+    option (system.v1.title) = "发起 Agent 运行";
+  }
+  // DecideRun 对挂起的写操作做出裁决（批准 / 拒绝）；运行回到队列续跑。
+  rpc DecideRun(DecideRunRequest) returns (DecideRunResponse) {
+    option (system.v1.perm) = "agent.run.decide_run";
+    option (system.v1.no_tool) = true;  // 模型不能裁决自己的写操作
+    option (google.api.http) = {
+      post: "/api/v1/agent/run/{id}:decide"
+      body: "*"
+    };
+    option (system.v1.title) = "裁决 Agent 写操作";
+  }
+  // CancelRun 取消未结束的运行（pending / waiting）。
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse) {
+    option (system.v1.perm) = "agent.run.cancel_run";
+    option (system.v1.no_tool) = true;  // 运行只由人在界面上取消
+    option (google.api.http) = {
+      post: "/api/v1/agent/run/{id}:cancel"
+      body: "*"
+    };
+    option (system.v1.title) = "取消 Agent 运行";
+  }
+  // ListFollowups 分页查询跟进事项（运行结束时由 Agent 登记、到点再启动一次运行）。
+  rpc ListFollowups(ListFollowupsRequest) returns (ListFollowupsResponse) {
+    option (system.v1.perm) = "agent.run.list_followups";
+    option (system.v1.no_tool) = true;  // 跟进事项只由人在界面上查看与取消：模型不能操作自己的日程
+    option (google.api.http) = {
+      get: "/api/v1/agent/followup"
+    };
+    option (system.v1.title) = "查询 Agent 跟进事项";
+  }
+  // CancelFollowup 取消一条待触发的跟进事项。
+  rpc CancelFollowup(CancelFollowupRequest) returns (CancelFollowupResponse) {
+    option (system.v1.perm) = "agent.run.cancel_followup";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/agent/followup/{id}:cancel"
+      body: "*"
+    };
+    option (system.v1.title) = "取消 Agent 跟进事项";
+  }
+}
+
+// Agent Agent 定义实体。
+message Agent {
+  // id 标识。
+  string id = 1;
+  // name 名称（全局唯一）。
+  string name = 2;
+  // title 标题。
+  string title = 3;
+  // description 描述。
+  string description = 4;
+  // instructions 追加到系统提示的任务说明。
+  string instructions = 5;
+  // user_id 机器账号；user_name 其显示名。
+  string user_id = 6;
+  string user_name = 7;
+  // tools 工具白名单（模型侧工具名）；空 = 账号能用的全部。
+  repeated string tools = 8;
+  // skills 技能白名单；restrict_skills 为 false 时忽略（全部启用的技能可用）。
+  repeated string skills = 9;
+  bool restrict_skills = 10;
+  // mcp_servers MCP 服务白名单；空 = 不提供。
+  repeated string mcp_servers = 11;
+  // write_policy propose / deny。
+  string write_policy = 12;
+  // max_steps 单轮最多模型调用次数；run_timeout_seconds 一轮上限；daily_token_budget 日令牌预算（0 = 不限）。
+  int32 max_steps = 13;
+  int32 run_timeout_seconds = 14;
+  int64 daily_token_budget = 15;
+  // enabled 是否启用。
+  bool enabled = 16;
+  // triggers 触发器（详情带）。
+  repeated Trigger triggers = 17;
+  // create_time / update_time 创建与最近修改时间。
+  google.protobuf.Timestamp create_time = 18;
+  google.protobuf.Timestamp update_time = 19;
+  // update_user_name 最近修改人显示名。
+  string update_user_name = 20;
+  // auto_tools 自动放行的写工具名：自主运行里不等人裁决、直接执行（须在工具白名单内，且属于平台点名的低风险操作）；空 = 全部写操作等人。
+  repeated string auto_tools = 21;
+  // notify_user_ids 运行通知的收件人；notify_events 要通知的运行状态（waiting / failed / succeeded）。
+  repeated string notify_user_ids = 22;
+  repeated string notify_events = 23;
+  // notify_user_names 通知对象的显示名（与 notify_user_ids 一一对应；查不到的为空串）。
+  repeated string notify_user_names = 24;
+  // max_followups 一条跟进链最多跟进几次（0 = 不允许登记跟进，至多 10）。
+  int32 max_followups = 25;
+  // post_result 运行成功后把结论写回关联对象（目前：故障时间线）。
+  bool post_result = 26;
+  // strong_steps 一次运行里强档模型的步数预算：0 = 取数据面配置，-1 = 不升级。
+  int32 strong_steps = 27;
+}
+
+// AutoToolOption 可登记为自动放行的写工具。
+message AutoToolOption {
+  // name 工具名；title 中文名。
+  string name = 1;
+  string title = 2;
+}
+
+// Trigger 触发器实体。
+message Trigger {
+  // id 标识。
+  string id = 1;
+  // agent_id 所属 Agent。
+  string agent_id = 2;
+  // name 名称。
+  string name = 3;
+  // kind manual / schedule / incident / alert / ticket。
+  string kind = 4;
+  // prompt 任务提示（incident / alert / ticket 为模板）。
+  string prompt = 5;
+  // cron / timezone / next_time 定时触发的参数与下次触发时间。
+  string cron = 6;
+  string timezone = 7;
+  google.protobuf.Timestamp next_time = 8;
+  // severities / business_ids 过滤（空 = 全部）：severities 对 incident 是故障等级、对 alert 是告警级别、对 ticket 是工单优先级；
+  // business_ids 只用于 incident。
+  repeated int32 severities = 9;
+  repeated string business_ids = 10;
+  // cooldown_seconds 两次触发的最小间隔（alert / ticket 至少 60）。
+  int32 cooldown_seconds = 11;
+  // last_fire_time 最近一次触发时间。
+  google.protobuf.Timestamp last_fire_time = 12;
+  // enabled 是否启用。
+  bool enabled = 13;
+  // source_agent_id / source_agent_name 上游 Agent（kind = agent：它的运行成功且结论满足 match 时触发）。
+  string source_agent_id = 14;
+  string source_agent_name = 15;
+  // match 对上游结构化结论顶层字段的要求（字段名 → 期望的取值，全部满足才触发；空 = 不限）。
+  map<string, string> match = 16;
+  // require_verified 只接受结论核验通过（verified）的上游运行。
+  bool require_verified = 17;
+}
+
+// Followup 跟进事项。
+message Followup {
+  // id 标识。
+  string id = 1;
+  // agent_id / agent_name 所属 Agent。
+  string agent_id = 2;
+  string agent_name = 3;
+  // run_id 登记它的运行；root_run_id 跟进链的起点运行；seq 第几次跟进。
+  string run_id = 4;
+  string root_run_id = 5;
+  int32 seq = 6;
+  // anchor_type / anchor_id 围绕的对象。
+  string anchor_type = 7;
+  string anchor_id = 8;
+  // note 到点要看什么。
+  string note = 9;
+  // due_time 到点时间。
+  google.protobuf.Timestamp due_time = 10;
+  // status pending / fired / cancelled / expired。
+  string status = 11;
+  // fired_run_id 触发出来的运行；close_reason 取消 / 过期的原因。
+  string fired_run_id = 12;
+  string close_reason = 13;
+  google.protobuf.Timestamp create_time = 14;
+}
+
+// Run 运行实体。
+message Run {
+  // id 标识。
+  string id = 1;
+  // agent_id / agent_name 所属 Agent。
+  string agent_id = 2;
+  string agent_name = 3;
+  // trigger_id 触发器（手动发起为空）。
+  string trigger_id = 4;
+  // kind manual / schedule / incident / alert / ticket。
+  string kind = 5;
+  // status pending（running 为 true 时正被某实例处理）/ waiting / succeeded / failed / cancelled。
+  string status = 6;
+  bool running = 7;
+  // prompt 任务提示。
+  string prompt = 8;
+  // anchor_type / anchor_id 锚点对象。
+  string anchor_type = 9;
+  string anchor_id = 10;
+  // conversation_id 承载运行的助手会话。
+  string conversation_id = 11;
+  // pending_tool waiting 时挂起的写操作。
+  PendingTool pending_tool = 12;
+  // result 结论；last_error 最近一次失败原因。
+  string result = 13;
+  string last_error = 14;
+  // attempts 领取次数；steps 模型调用次数；prompt_tokens / completion_tokens 用量。
+  int32 attempts = 15;
+  int32 steps = 16;
+  int64 prompt_tokens = 17;
+  int64 completion_tokens = 18;
+  // requested_by_name 手动发起人；decided_by_name 裁决人。
+  string requested_by_name = 19;
+  string decided_by_name = 20;
+  google.protobuf.Timestamp decide_time = 21;
+  google.protobuf.Timestamp create_time = 22;
+  google.protobuf.Timestamp update_time = 23;
+  google.protobuf.Timestamp finish_time = 24;
+  // result_json 按技能 output_schema 校验通过的结构化结论（JSON 文本；空 = 没有）。
+  string result_json = 25;
+  // verify_status 结论核验：verified 全部有出处 / unverified 有找不到出处的陈述 / skipped 核验没做成；空 = 没有核验。
+  string verify_status = 26;
+  // verify_issues 核验时找不到出处的陈述。
+  repeated string verify_issues = 27;
+  // followup_seq 第几次跟进（0 = 原始运行）；root_run_id 跟进链的起点运行（空 = 本身就是起点）。
+  int32 followup_seq = 28;
+  string root_run_id = 29;
+  // chain_depth 接力深度（0 = 不是由别的 Agent 触发）；source_run_id 上游运行。
+  int32 chain_depth = 30;
+  string source_run_id = 31;
+  // anchor_posted 结论已写回关联对象。
+  bool anchor_posted = 32;
+}
+
+// PendingTool 挂起的写操作。
+message PendingTool {
+  // id 工具调用标识（DecideRun 用）。
+  string id = 1;
+  // tool / title 工具名与中文名。
+  string tool = 2;
+  string title = 3;
+  // input 入参 JSON（已脱敏）。
+  string input = 4;
+  // intent 执行说明（模型在挂起前给出的一句依据）。
+  string intent = 5;
+}
+
+// ListAgentsRequest 分页查询 Agent 请求。
+message ListAgentsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 关键字，可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+  // enabled 只看启用 / 停用的，可选。
+  optional bool enabled = 4;
+}
+
+// ListAgentsResponse 分页查询 Agent 响应。
+message ListAgentsResponse {
+  // items 当前页（不含触发器）。
+  repeated Agent items = 1;
+  // total 总数。
+  int64 total = 2;
+  // auto_tool_options 可登记为自动放行的写工具（表单的可选项；与工具目录取交集）。
+  repeated AutoToolOption auto_tool_options = 3;
+}
+
+// GetAgentRequest 查询 Agent 请求。
+message GetAgentRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetAgentResponse 查询 Agent 响应。
+message GetAgentResponse {
+  // agent 定义（含触发器）。
+  Agent agent = 1;
+}
+
+// CreateAgentRequest 新建 Agent 请求。
+message CreateAgentRequest {
+  // name 名称：2-64 字符，小写字母开头，只含小写字母 / 数字 / 下划线 / 连字符。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 64
+    pattern: "^[a-z][a-z0-9_-]{1,63}$"
+  }];
+  // title 标题，1-64 字符。
+  string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // description 描述，至多 255 字符。
+  string description = 3 [(buf.validate.field).string.max_len = 255];
+  // instructions 任务说明，至多 16384 字符。
+  string instructions = 4 [(buf.validate.field).string.max_len = 16384];
+  // user_id 机器账号。
+  string user_id = 5 [(buf.validate.field).string.uuid = true];
+  // tools 工具白名单，至多 256 个。
+  repeated string tools = 6 [(buf.validate.field).repeated = {
+    max_items: 256
+    items: {string: {min_len: 1, max_len: 64}}
+  }];
+  // skills 技能白名单（restrict_skills 为 true 时生效），至多 64 个。
+  repeated string skills = 7 [(buf.validate.field).repeated = {
+    max_items: 64
+    items: {string: {min_len: 1, max_len: 64}}
+  }];
+  bool restrict_skills = 8;
+  // mcp_servers MCP 服务白名单，至多 32 个。
+  repeated string mcp_servers = 9 [(buf.validate.field).repeated = {
+    max_items: 32
+    items: {string: {min_len: 1, max_len: 32}}
+  }];
+  // write_policy propose / deny；缺省 propose。
+  string write_policy = 10 [(buf.validate.field).string = {in: ["", "propose", "deny"]}];
+  // max_steps 1-100，缺省 20；run_timeout_seconds 30-3600，缺省 600；daily_token_budget ≥ 0。
+  int32 max_steps = 11 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  int32 run_timeout_seconds = 12 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 3600
+  }];
+  int64 daily_token_budget = 13 [(buf.validate.field).int64.gte = 0];
+  // auto_tools 自动放行的写工具，至多 32 个（须在 tools 内、且属于平台点名的低风险操作）。
+  repeated string auto_tools = 14 [(buf.validate.field).repeated = {
+    max_items: 32
+    items: {string: {min_len: 1, max_len: 64}}
+  }];
+  // notify_user_ids 运行通知的收件人，至多 20 个。
+  repeated string notify_user_ids = 15 [(buf.validate.field).repeated = {
+    max_items: 20
+    items: {string: {uuid: true}}
+  }];
+  // notify_events 要通知的运行状态；不传取缺省（waiting、failed），传 set_notify_events=true 且为空表示都不通知。
+  repeated string notify_events = 16 [(buf.validate.field).repeated = {
+    max_items: 3
+    items: {string: {in: ["waiting", "failed", "succeeded"]}}
+  }];
+  bool set_notify_events = 17;
+  // max_followups 0-10；post_result；strong_steps -1..100。
+  int32 max_followups = 18 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10
+  }];
+  bool post_result = 19;
+  int32 strong_steps = 20 [(buf.validate.field).int32 = {
+    gte: -1
+    lte: 100
+  }];
+}
+
+// CreateAgentResponse 新建 Agent 响应。
+message CreateAgentResponse {
+  // agent 新建的定义。
+  Agent agent = 1;
+}
+
+// UpdateAgentRequest 更新 Agent 请求：只改传入的字段。
+message UpdateAgentRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  optional string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  optional string description = 3 [(buf.validate.field).string.max_len = 255];
+  optional string instructions = 4 [(buf.validate.field).string.max_len = 16384];
+  optional string user_id = 5 [(buf.validate.field).string.uuid = true];
+  // tools / replace_tools 整组替换工具白名单。
+  repeated string tools = 6 [(buf.validate.field).repeated = {
+    max_items: 256
+    items: {string: {min_len: 1, max_len: 64}}
+  }];
+  bool replace_tools = 7;
+  // skills / restrict_skills / replace_skills 整组替换技能白名单（replace_skills 为 true 时生效）。
+  repeated string skills = 8 [(buf.validate.field).repeated = {
+    max_items: 64
+    items: {string: {min_len: 1, max_len: 64}}
+  }];
+  optional bool restrict_skills = 9;
+  bool replace_skills = 10;
+  // mcp_servers / replace_mcp_servers 整组替换 MCP 服务白名单。
+  repeated string mcp_servers = 11 [(buf.validate.field).repeated = {
+    max_items: 32
+    items: {string: {min_len: 1, max_len: 32}}
+  }];
+  bool replace_mcp_servers = 12;
+  optional string write_policy = 13 [(buf.validate.field).string = {in: ["propose", "deny"]}];
+  optional int32 max_steps = 14 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  optional int32 run_timeout_seconds = 15 [(buf.validate.field).int32 = {
+    gte: 30
+    lte: 3600
+  }];
+  optional int64 daily_token_budget = 16 [(buf.validate.field).int64.gte = 0];
+  // auto_tools / replace_auto_tools 整组替换自动放行的写工具。
+  repeated string auto_tools = 17 [(buf.validate.field).repeated = {
+    max_items: 32
+    items: {string: {min_len: 1, max_len: 64}}
+  }];
+  bool replace_auto_tools = 18;
+  // notify_user_ids / replace_notify_user_ids 整组替换通知收件人。
+  repeated string notify_user_ids = 19 [(buf.validate.field).repeated = {
+    max_items: 20
+    items: {string: {uuid: true}}
+  }];
+  bool replace_notify_user_ids = 20;
+  // notify_events / replace_notify_events 整组替换要通知的运行状态。
+  repeated string notify_events = 21 [(buf.validate.field).repeated = {
+    max_items: 3
+    items: {string: {in: ["waiting", "failed", "succeeded"]}}
+  }];
+  bool replace_notify_events = 22;
+  optional int32 max_followups = 23 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10
+  }];
+  optional bool post_result = 24;
+  optional int32 strong_steps = 25 [(buf.validate.field).int32 = {
+    gte: -1
+    lte: 100
+  }];
+}
+
+// UpdateAgentResponse 更新 Agent 响应。
+message UpdateAgentResponse {
+  // agent 更新后的定义。
+  Agent agent = 1;
+}
+
+// SetAgentEnabledRequest 启停请求。
+message SetAgentEnabledRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // enabled 目标状态。
+  bool enabled = 2;
+}
+
+// SetAgentEnabledResponse 启停响应。
+message SetAgentEnabledResponse {
+  // agent 更新后的定义。
+  Agent agent = 1;
+}
+
+// DeleteAgentRequest 删除请求。
+message DeleteAgentRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteAgentResponse 删除响应。
+message DeleteAgentResponse {}
+
+// CreateTriggerRequest 新建触发器请求。
+message CreateTriggerRequest {
+  // agent_id 所属 Agent。
+  string agent_id = 1 [(buf.validate.field).string.uuid = true];
+  // name 名称，1-64 字符。
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // kind manual / schedule / incident / alert / ticket / agent。
+  string kind = 3 [(buf.validate.field).string = {in: ["manual", "schedule", "incident", "alert", "ticket", "agent"]}];
+  // prompt 任务提示（incident / alert / ticket 为模板），1-65536 字符。
+  string prompt = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 65536
+  }];
+  // cron / timezone 定时参数（schedule 必填 cron）。
+  string cron = 5 [(buf.validate.field).string.max_len = 64];
+  string timezone = 6 [(buf.validate.field).string.max_len = 64];
+  // severities / business_ids 故障过滤。
+  repeated int32 severities = 7 [(buf.validate.field).repeated.max_items = 8];
+  repeated string business_ids = 8 [(buf.validate.field).repeated = {
+    max_items: 64
+    items: {string: {uuid: true}}
+  }];
+  // cooldown_seconds 0-86400。
+  int32 cooldown_seconds = 9 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 86400
+  }];
+  // enabled 缺省启用。
+  optional bool enabled = 10;
+  // source_agent_id 上游 Agent（kind = agent 必填，建后不可改）。
+  string source_agent_id = 11 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // match 对上游结构化结论顶层字段的要求，至多 8 项。
+  map<string, string> match = 12 [(buf.validate.field).map = {
+    max_pairs: 8
+    keys: {string: {min_len: 1, max_len: 64}}
+    values: {string: {max_len: 255}}
+  }];
+  // require_verified 只接受结论核验通过的上游运行。
+  bool require_verified = 13;
+}
+
+// CreateTriggerResponse 新建触发器响应。
+message CreateTriggerResponse {
+  // trigger 新建的触发器。
+  Trigger trigger = 1;
+}
+
+// UpdateTriggerRequest 更新触发器请求：只改传入的字段。
+message UpdateTriggerRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  optional string prompt = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 65536
+  }];
+  optional string cron = 4 [(buf.validate.field).string.max_len = 64];
+  optional string timezone = 5 [(buf.validate.field).string.max_len = 64];
+  repeated int32 severities = 6 [(buf.validate.field).repeated.max_items = 8];
+  bool replace_severities = 7;
+  repeated string business_ids = 8 [(buf.validate.field).repeated = {
+    max_items: 64
+    items: {string: {uuid: true}}
+  }];
+  bool replace_business_ids = 9;
+  optional int32 cooldown_seconds = 10 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 86400
+  }];
+  optional bool enabled = 11;
+  // match / replace_match 整组替换对上游结论的要求。
+  map<string, string> match = 12 [(buf.validate.field).map = {
+    max_pairs: 8
+    keys: {string: {min_len: 1, max_len: 64}}
+    values: {string: {max_len: 255}}
+  }];
+  bool replace_match = 13;
+  optional bool require_verified = 14;
+}
+
+// UpdateTriggerResponse 更新触发器响应。
+message UpdateTriggerResponse {
+  // trigger 更新后的触发器。
+  Trigger trigger = 1;
+}
+
+// DeleteTriggerRequest 删除触发器请求。
+message DeleteTriggerRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteTriggerResponse 删除触发器响应。
+message DeleteTriggerResponse {}
+
+// ListRunsRequest 分页查询运行请求。
+message ListRunsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // agent_id 只看某个 Agent 的，可选。
+  optional string agent_id = 3 [(buf.validate.field).string.uuid = true];
+  // status 只看某个状态的，可选。
+  optional string status = 4 [(buf.validate.field).string = {in: ["pending", "waiting", "succeeded", "failed", "cancelled"]}];
+}
+
+// ListRunsResponse 分页查询运行响应。
+message ListRunsResponse {
+  // items 当前页。
+  repeated Run items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetRunRequest 查询运行请求。
+message GetRunRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetRunResponse 查询运行响应。
+message GetRunResponse {
+  // run 运行。
+  Run run = 1;
+}
+
+// GetRunMessagesRequest 查询运行消息请求。
+message GetRunMessagesRequest {
+  // id 运行标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// RunMessage 运行会话里的一条展示消息（与助手会话的展示轮次同形）。
+message RunMessage {
+  // role user / assistant。
+  string role = 1;
+  // content 文本；reasoning 思考文本。
+  string content = 2;
+  string reasoning = 3;
+  // tool_calls 工具步骤。
+  repeated RunToolCall tool_calls = 4;
+  // create_time 消息时间。
+  google.protobuf.Timestamp create_time = 5;
+}
+
+// RunToolCall 运行里的一次工具调用。
+message RunToolCall {
+  string id = 1;
+  string tool_name = 2;
+  string title = 3;
+  string status = 4;
+  string input = 5;
+  string output = 6;
+  string error = 7;
+  bool write = 8;
+  google.protobuf.Timestamp create_time = 9;
+  // intent 写操作的执行说明。
+  string intent = 10;
+  // auto_approved 按自动放行清单直接执行的写操作（没有经过人裁决）。
+  bool auto_approved = 11;
+}
+
+// GetRunMessagesResponse 查询运行消息响应。
+message GetRunMessagesResponse {
+  // items 按时间正序。
+  repeated RunMessage items = 1;
+}
+
+// StartRunRequest 手动发起运行请求。
+message StartRunRequest {
+  // agent_id 所属 Agent。
+  string agent_id = 1 [(buf.validate.field).string.uuid = true];
+  // prompt 任务提示；省略取手动触发器的缺省提示。
+  optional string prompt = 2 [(buf.validate.field).string.max_len = 65536];
+}
+
+// StartRunResponse 手动发起运行响应。
+message StartRunResponse {
+  // run 排队中的运行。
+  Run run = 1;
+}
+
+// DecideRunRequest 裁决请求。
+message DecideRunRequest {
+  // id 运行标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // tool_call_id 挂起的工具调用标识（须与 pending_tool.id 一致）。
+  string tool_call_id = 2 [(buf.validate.field).string.uuid = true];
+  // approved 批准 / 拒绝。
+  bool approved = 3;
+  // note 裁决人的备注 / 追加指令（作为用户消息进入对话，模型据此继续），至多 2000 字符。
+  string note = 4 [(buf.validate.field).string.max_len = 2000];
+}
+
+// DecideRunResponse 裁决响应。
+message DecideRunResponse {
+  // run 更新后的运行。
+  Run run = 1;
+}
+
+// CancelRunRequest 取消请求。
+message CancelRunRequest {
+  // id 运行标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CancelRunResponse 取消响应。
+message CancelRunResponse {
+  // run 更新后的运行。
+  Run run = 1;
+}
+
+// ListFollowupsRequest 分页查询跟进事项请求。
+message ListFollowupsRequest {
+  int64 page = 1 [(buf.validate.field).int64.gte = 0];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  // agent_id 只看某个 Agent 的；status 只看某个状态的。
+  string agent_id = 3 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  string status = 4 [(buf.validate.field).string = {in: ["", "pending", "fired", "cancelled", "expired"]}];
+}
+
+// ListFollowupsResponse 分页查询跟进事项响应。
+message ListFollowupsResponse {
+  repeated Followup items = 1;
+  int64 total = 2;
+}
+
+// CancelFollowupRequest 取消跟进事项请求。
+message CancelFollowupRequest {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CancelFollowupResponse 取消跟进事项响应。
+message CancelFollowupResponse {
+  Followup followup = 1;
+}

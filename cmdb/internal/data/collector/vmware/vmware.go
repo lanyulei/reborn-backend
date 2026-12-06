@@ -70,6 +70,9 @@ func (c *Collector) Discover(ctx context.Context, src *biz.Source, credential st
 	soapClient := soap.NewClient(u, vc.Insecure)
 	soapClient.Timeout = c.timeout
 	// govmomi 的 soap.Client 自带一份 *http.Transport：把拨号换成按出站策略判定的拨号器（每次建连对解析出的地址判定）。
+	// 注意 soap.NewClient 恒在 Transport 上预置 DialTLSContext（直接 tls.Dial，不经 DialContext），vCenter 又几乎总是 https——
+	// netguard 的 Dialer.Transport 会把预置的 DialTLSContext 一并换成「策略拨号 + 按 TLSClientConfig 握手」，策略与
+	// 10s 建连超时才对 https 生效。govmomi 的 thumbprint 回退分支随之丢弃（本采集器不用 thumbprint，只有 insecure 开关）。
 	if tr, ok := soapClient.Transport.(*http.Transport); ok {
 		c.dialer.Transport(tr)
 	} else {

@@ -34,6 +34,9 @@ type LeaseQueue struct {
 	StatusCol, AttemptsCol, NextCol, ErrorCol, DoneCol, TouchCol string
 	// CreatedCol 条目入队时间列（积压观测里「最早一条等了多久」的起点）；空取 create_time。
 	CreatedCol string
+	// OrderCol 领取时的排序列（其后再按 id）；空取 NextCol。保序队列（如事件发件箱）用入箱 / 事件时间列：
+	// 按 next_time 排的话，失败放回的旧条目（next_time 被推到放回时刻）会被更早入箱的新条目越过。
+	OrderCol string
 }
 
 // NewLeaseQueue 核对标识符（表名、各列名）后返回 q；不合法 panic——在包级变量初始化期暴露，而不是第一次领取时。
@@ -45,7 +48,7 @@ func NewLeaseQueue(q LeaseQueue) LeaseQueue {
 // check 核对全部标识符与待处理状态值。
 func (q LeaseQueue) check() {
 	mustIdent(q.Table)
-	for _, col := range []string{q.StatusCol, q.AttemptsCol, q.NextCol, q.ErrorCol, q.TouchCol, q.CreatedCol} {
+	for _, col := range []string{q.StatusCol, q.AttemptsCol, q.NextCol, q.ErrorCol, q.TouchCol, q.CreatedCol, q.OrderCol} {
 		if col != "" {
 			mustIdent(col)
 		}
@@ -125,9 +128,13 @@ func (q LeaseQueue) ClaimSQL(returning, where string) string {
 	if strings.TrimSpace(where) != "" {
 		where = " AND (" + where + ")"
 	}
+	order := next
+	if q.OrderCol != "" {
+		order = q.OrderCol
+	}
 	return fmt.Sprintf(`UPDATE %[1]s t SET %[3]s = t.%[3]s + 1, %[4]s = now() + make_interval(secs => $2::float8)%[7]s
- WHERE t.id IN (SELECT p.id FROM %[1]s p WHERE p.%[2]s = %[5]s AND p.%[4]s <= now()%[6]s ORDER BY p.%[4]s, p.id LIMIT $1 FOR UPDATE SKIP LOCKED)
- RETURNING %[8]s`, q.Table, status, attempts, next, q.pending(), where, q.touch(), returning)
+ WHERE t.id IN (SELECT p.id FROM %[1]s p WHERE p.%[2]s = %[5]s AND p.%[4]s <= now()%[6]s ORDER BY p.%[9]s, p.id LIMIT $1 FOR UPDATE SKIP LOCKED)
+ RETURNING %[8]s`, q.Table, status, attempts, next, q.pending(), where, q.touch(), returning, order)
 }
 
 // Claim 领取至多 limit 条，返回结果集（调用方按 returning 的列 Scan）。args 为 where 的参数（从 $3 起）。

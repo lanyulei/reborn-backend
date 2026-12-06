@@ -1,0 +1,108 @@
+{
+  "name": "ts_incident_06_stats_mttr",
+  "category": "tool-selection",
+  "description": "问 MTTR 之类的统计用统计工具。",
+  "tools": [
+    {
+      "name": "IncidentStatsService_GetOverview",
+      "module": "incident",
+      "description": "时间段内的故障统计：数量、按等级分布、MTTA / MTTR",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "businessId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {
+        "total": 9,
+        "by_severity": {
+          "P1": 1,
+          "P2": 3,
+          "P3": 5
+        },
+        "mtta_minutes": 6,
+        "mttr_minutes": 48
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidents",
+      "module": "incident",
+      "description": "分页列出故障，可按状态、等级、业务、是否进行中、时间范围过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "openTimeStart": {
+            "type": "string"
+          },
+          "openTimeEnd": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "inc-301",
+            "number": "INC-301",
+            "title": "订单下单接口大量 5xx",
+            "severity": "P1",
+            "status": "handling"
+          },
+          {
+            "id": "inc-299",
+            "number": "INC-299",
+            "title": "支付回调延迟",
+            "severity": "P3",
+            "status": "resolved"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "上个月故障的平均恢复时长是多少？按等级分别有几起？",
+  "expectTools": [
+    "IncidentStatsService_GetOverview"
+  ],
+  "expectAnswer": "48|P1|P2"
+}

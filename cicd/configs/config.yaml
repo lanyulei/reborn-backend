@@ -1,0 +1,87 @@
+# 持续交付执行引擎 / 执行节点启动配置；密钥类字段（数据库口令、主密钥、节点接入令牌）一律从环境变量注入，
+# 禁止在本文件写入明文。
+#
+# 一个二进制两种角色（SERVER_ROLES=engine,runner；为空 = 两者都启动）：
+#   engine  执行节点协议（8081）、租约清扫、事件 relay。需要数据库与主密钥。
+#   runner  领取作业并在容器里顺序运行步骤（docker 或 kubernetes 执行器）。不连接数据库、不持有主密钥。
+#
+# 本地运行引擎（在 backend/cicd 目录）：
+#   1. 数据库先迁移到 0115 及以后（backend/core: make migrate）。
+#   2. backend/.env 里配好 REBORN_DATA_DATABASE_SOURCE 与 REBORN_NOTIFY_MASTER_KEY（与 core 相同）
+#   3. SERVER_ROLES=engine go run ./cmd/cicd -conf configs
+#   4. curl http://127.0.0.1:8080/healthz
+#
+# 本地运行执行节点（需要 docker 与 git）：
+#   1. 在管理面「交付执行节点」登记节点，得到接入令牌
+#   2. export REBORN_CICD_RUNNER_TOKEN='<节点 ID>.<密钥>'
+#      export REBORN_CICD_RUNNER_ENGINE_URL=http://127.0.0.1:8081
+#      export REBORN_CICD_RUNNER_WORK_DIR=/tmp/reborn-cicd
+#   3. SERVER_ROLES=runner go run ./cmd/cicd -conf configs
+server:
+  roles: []
+  http:
+    # 8010 core / 8020 通知 / 8030 CMDB / 8040 监控 / 8050 作业 / 8060 容器平台 / 8070 AI；持续交付走 8080，只暴露 /healthz 与 /metrics。
+    # 同一台机器上分别起 engine 与 runner 两个进程时，给 runner 另配一个端口（REBORN_SERVER_HTTP_ADDR）。
+    addr: ${SERVER_HTTP_ADDR:0.0.0.0:8080}
+    timeout: 5s
+  runner:
+    # 引擎面向执行节点的协议监听（仅 engine 角色）。该端口上传输节点接入令牌与凭据明文：
+    # 生产环境配置证书，或在前面终结 TLS 并显式写 allow_plaintext: true；两者都没有则启动失败。
+    addr: 0.0.0.0:8081
+    timeout: 45s
+    cert_file: ""
+    key_file: ""
+    allow_plaintext: true   # 开发配置：本机明文；生产去掉这一行并配证书
+engine:
+  lease: 60s                    # 作业租约：节点失联超过它即判为结果未知
+  sweep_interval: 5s
+  builtin_images:
+    trivy: aquasec/trivy:0.58.0
+  cache:
+    # 依赖缓存（builtin/cache）的对象存储：local（本地磁盘，多实例须共享卷）/ s3；留空 = 缓存关闭。
+    driver: local
+    local_dir: ${CICD_CACHE_DIR:/tmp/reborn-cicd-cache}
+    # S3 兼容对象存储；凭据由环境变量注入：
+    #   export REBORN_ENGINE_CACHE_S3_ACCESS_KEY=...
+    #   export REBORN_ENGINE_CACHE_S3_SECRET_KEY=...
+    s3:
+      endpoint: ${ENGINE_CACHE_S3_ENDPOINT:}
+      region: ${ENGINE_CACHE_S3_REGION:}
+      bucket: ${ENGINE_CACHE_S3_BUCKET:}
+      access_key: ${ENGINE_CACHE_S3_ACCESS_KEY:}
+      secret_key: ${ENGINE_CACHE_S3_SECRET_KEY:}
+      path_style: false
+      prefix: ""
+    max_entry_mib: 0              # 单条归档上限（MiB）；0 = 2048
+runner:
+  engine_url: ${CICD_RUNNER_ENGINE_URL:}
+  token: ${CICD_RUNNER_TOKEN:}
+  capacity: 2
+  work_dir: ${CICD_RUNNER_WORK_DIR:}
+  docker: ""
+  git: ""
+  labels: [docker]
+  ca_file: ""
+  insecure_skip_verify: false
+  poll_interval: 2s
+  heartbeat_interval: 10s
+  cancel_grace: 30s
+  drain_timeout: 600s
+  default_image: alpine:3.20
+  allow_privileged_build: true
+  network_mode: bridge
+  pull_policy: always       # always | if-not-present
+  executor: ${CICD_RUNNER_EXECUTOR:docker}   # docker | kubernetes
+  kubernetes:
+    # executor: kubernetes 时生效。节点跑在集群内，每个作业一个 Pod（见 README「kubernetes 执行器」）。
+    namespace: ${CICD_RUNNER_K8S_NAMESPACE:}         # 留空取 ServiceAccount 的命名空间
+    kubeconfig: ${CICD_RUNNER_K8S_KUBECONFIG:}       # 留空 = in-cluster
+    service_account: ""
+    image_pull_secrets: []
+    node_selector: {}
+    git_image: alpine/git:2.47.2
+    helper_image: busybox:1.37
+bus:
+  # 事件总线：url 与副本数在共享基线（REBORN_BUS_URL）；这里只放本服务的 NATS 用户（发布权限限定 reborn.cicd.>）。
+  user: ${BUS_USER_CICD:}
+  password: ${BUS_PASSWORD_CICD:}

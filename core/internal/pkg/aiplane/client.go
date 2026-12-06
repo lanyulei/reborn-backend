@@ -36,6 +36,8 @@ const (
 	// completeTimeout 一次性补全的上限（数据面另有硬上限）。
 	completeTimeout = aicontract.CompleteMaxTimeout + 5*time.Second
 	dialTimeout     = 3 * time.Second
+	// mcpDiscoverTimeout MCP 工具发现的上限（数据面连外部服务并列工具）。
+	mcpDiscoverTimeout = 30 * time.Second
 	// maxResponseBytes 一元响应体上限（分页列表与运行详情都远小于它）。
 	maxResponseBytes = 16 << 20
 	maxErrorBytes    = 64 << 10
@@ -234,4 +236,29 @@ func (c *Client) Status(ctx context.Context, id planeid.Identity) (*aicontract.P
 		return nil, biz.PlaneError(http.StatusBadGateway, aicontract.ReasonUpstream, "read AI service status: "+err.Error(), nil)
 	}
 	return &st, nil
+}
+
+// MCPDiscover implements bizagent.McpDiscoverer：让数据面连上登记的 MCP 服务并返回其工具清单。以 core 服务身份调用；
+// 数据面连接失败以 502 AI_MCP_ERROR 返回，这里原样还原给用例层记录。
+func (c *Client) MCPDiscover(ctx context.Context, serverID string) (*aicontract.MCPDiscoverResponse, error) {
+	body, err := json.Marshal(aicontract.MCPDiscoverRequest{ServerID: serverID})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, mcpDiscoverTimeout)
+	defer cancel()
+	id := planeid.Identity{Service: aicontract.ServiceCore, IssuedAt: time.Now().Unix()}
+	resp, err := c.post(ctx, c.call, id, aicontract.InternalMCPDiscoverPath, body)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, planeError(resp)
+	}
+	var out aicontract.MCPDiscoverResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&out); err != nil {
+		return nil, biz.PlaneError(http.StatusBadGateway, aicontract.ReasonUpstream, "read AI service response: "+err.Error(), nil)
+	}
+	return &out, nil
 }

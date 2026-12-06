@@ -11,10 +11,11 @@ import (
 )
 
 // bareClientPattern 裸出站构件：这些字面量出现在非测试代码里，就意味着有一条出站路径没有经过本包的策略。
-var bareClientPattern = regexp.MustCompile(`\b(?:http\.Client|http\.Transport|net\.Dialer)\{|\bnet\.Dial(?:Timeout)?\(`)
+var bareClientPattern = regexp.MustCompile(`\b(?:http\.Client|http\.Transport|net\.Dialer)\{|\bnet\.Dial(?:Timeout)?\(|\.DialTLS(?:Context)?\s*=`)
 
-// dialerPattern 自建拨号器：哪怕文件 import 了本包，自建拨号器也会绕开策略。
-var dialerPattern = regexp.MustCompile(`\bnet\.Dialer\{|\bnet\.Dial(?:Timeout)?\(`)
+// dialerPattern 自建拨号器：哪怕文件 import 了本包，自建拨号器也会绕开策略。http.Transport 的 DialTLS /
+// DialTLSContext 也算——设了它，https 目标就不经 DialContext（本包 Dialer.Transport 会接管预置的，服务代码不得自己再设）。
+var dialerPattern = regexp.MustCompile(`\bnet\.Dialer\{|\bnet\.Dial(?:Timeout)?\(|\.DialTLS(?:Context)?\s*=|\bDialTLS(?:Context)?:`)
 
 // bareClientAllowlist 允许裸构件的文件（相对 backend 根目录）与理由。只收平台内部地址（core ↔ 数据面、执行节点 →
 // 引擎、Agent → 数据面、插件 unix socket）与纳管集群的 API Server（地址天然在私网，字面量在 core 保存时另查）。
@@ -26,6 +27,7 @@ var bareClientAllowlist = map[string]string{
 	"ai/internal/data/core/client.go":        "ai → core（平台内部地址）",
 	"ai/internal/data/assistant/loopback.go": "ai → core 工具回环（平台内部地址）",
 	"job/internal/runner/client.go":          "执行节点 → 引擎（平台内部地址）",
+	"cicd/internal/runner/client.go":         "持续交付执行节点 → 引擎（平台内部地址）",
 	"k8s/internal/agent/agent.go":            "Agent → k8s 数据面（平台内部地址）",
 	"k8s/internal/data/kube/conn.go":         "纳管集群的 API Server：地址天然在私网，字面量由 core 的 biz/k8s 保存时判定",
 	"k8s/internal/data/kube/shell.go":        "复用 conn.go 的集群传输层",

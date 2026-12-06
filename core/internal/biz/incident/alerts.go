@@ -193,7 +193,11 @@ func (uc *IncidentUsecase) alertItems(ctx context.Context, userID string, links 
 	out := make([]*AlertItem, 0, len(links))
 	for _, l := range links {
 		it := &AlertItem{Link: l, Alert: byID[l.AlertID], CIName: ns.get("ci", l.CIID)}
-		if it.Alert != nil && userID != "" {
+		switch {
+		case it.Alert == nil || userID == "":
+		case userID == SystemActor: // 系统视角（AI 摘要）：不是用户，没有监控数据范围可解析，全部可见
+			it.CanView = true
+		default:
 			ok, err := reader.canRead(ctx, it.Alert)
 			if err != nil {
 				return nil, err

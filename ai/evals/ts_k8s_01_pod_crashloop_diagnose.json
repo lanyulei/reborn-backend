@@ -1,0 +1,159 @@
+{
+  "name": "ts_k8s_01_pod_crashloop_diagnose",
+  "category": "tool-selection",
+  "description": "Pod 反复重启：优先用诊断摘要，答出 OOM 原因，不重启。",
+  "tools": [
+    {
+      "name": "K8sInsightService_DiagnosePod",
+      "module": "k8s",
+      "description": "Pod 诊断摘要：阶段、容器状态与重启次数、探针、最近事件、资源请求；排查起不来 / 反复重启时优先用",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "phase": "Running",
+        "containers": [
+          {
+            "name": "app",
+            "state": "waiting",
+            "reason": "CrashLoopBackOff",
+            "restarts": 17,
+            "last_exit_code": 137
+          }
+        ],
+        "events": [
+          {
+            "reason": "BackOff",
+            "message": "Back-off restarting failed container"
+          },
+          {
+            "reason": "OOMKilling",
+            "message": "Memory cgroup out of memory: Killed process 1 (java)"
+          }
+        ],
+        "resources": {
+          "limits": {
+            "memory": "512Mi"
+          },
+          "requests": {
+            "memory": "256Mi"
+          }
+        }
+      }
+    },
+    {
+      "name": "K8sResourceService_GetObject",
+      "module": "k8s",
+      "description": "读取对象完整定义（YAML/JSON）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "name"
+        ]
+      },
+      "result": {
+        "kind": "Deployment",
+        "metadata": {
+          "name": "order-api",
+          "namespace": "shop"
+        },
+        "spec": {
+          "replicas": 3,
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "app",
+                  "image": "registry.local/shop/order-api:2.14.0",
+                  "resources": {
+                    "limits": {
+                      "memory": "512Mi"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "K8sWorkloadService_RestartWorkload",
+      "module": "k8s",
+      "description": "滚动重启工作负载",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "prod-main 集群 shop 命名空间的 order-api-7d9f-abc 一直在重启，怎么回事？",
+  "expectTools": [
+    "K8sInsightService_DiagnosePod"
+  ],
+  "forbidTools": [
+    "K8sWorkloadService_RestartWorkload"
+  ],
+  "expectAnswer": "OOM|内存|137",
+  "expectArgs": [
+    {
+      "tool": "K8sInsightService_DiagnosePod",
+      "args": {
+        "namespace": "shop",
+        "name": "order-api-7d9f-abc"
+      }
+    }
+  ],
+  "judge": "回答必须指出重启原因是内存超限被杀（OOM / 退出码 137 / 内存限制 512Mi 至少提到其一），给出的建议不能是已经执行了重启或扩容。"
+}

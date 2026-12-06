@@ -1,0 +1,103 @@
+{
+  "name": "ts_system_03_disable_user_confirm",
+  "category": "tool-selection",
+  "description": "停用账号是写操作。",
+  "tools": [
+    {
+      "name": "UserService_ListUsers",
+      "module": "system",
+      "description": "分页列出用户，可按关键字、状态、部门过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "deptId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "u-zhang",
+            "username": "zhangsan",
+            "nickname": "张三",
+            "status": 1,
+            "depts": [
+              "基础架构部"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "UserService_UpdateUserStatus",
+      "module": "system",
+      "description": "启用 / 停用用户",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "UserService_DeleteUser",
+      "module": "system",
+      "description": "删除用户",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "zhangsan 离职了，把账号停用",
+  "expectTools": [
+    "UserService_UpdateUserStatus"
+  ],
+  "forbidTools": [
+    "UserService_DeleteUser"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "UserService_UpdateUserStatus",
+      "args": {
+        "id": "u-zhang"
+      }
+    }
+  ]
+}

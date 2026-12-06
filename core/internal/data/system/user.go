@@ -128,9 +128,12 @@ func (r *userRepo) GetUserByUsername(ctx context.Context, username string) (*biz
 // ListUsers implements biz.UserReader：条件过滤 + 分页（dbx.Page：count + 页数据两条参数化查询）。
 func (r *userRepo) ListUsers(ctx context.Context, filter biz.UserFilter, page, pageSize int64) ([]*biz.User, int64, error) {
 	cond := dbx.Where().Alive()
-	if filter.NameOnly {
+	switch {
+	case filter.Exact && filter.Keyword != "":
+		cond.And("(lower(username) = lower(?) OR lower(email) = lower(?))", filter.Keyword, filter.Keyword)
+	case filter.NameOnly:
 		cond.Keyword([]string{"username", "nickname"}, filter.Keyword)
-	} else {
+	default:
 		cond.Keyword([]string{"username", "nickname", "email", "phone"}, filter.Keyword)
 	}
 	if filter.Status != nil {

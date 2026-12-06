@@ -415,7 +415,7 @@ func newMonitorP2(in monitorP2Input) monitorP2Stack {
 				Decorator: decorator,
 			})),
 			RecordRule: monitorservice.NewRecordRuleService(bizmonitor.NewRecordRuleUsecase(in.scopes, h.inhibits.RecordRules(), ms.Datasources(), users)),
-			AlertView:  monitorservice.NewAlertViewService(bizmonitor.NewAlertViewUsecase(in.scopes, h.views, users)),
+			AlertView:  monitorservice.NewAlertViewService(bizmonitor.NewAlertViewUsecase(in.scopes, h.views, users), bizmonitor.NewChangeMarkUsecase(nil, nil)),
 			Stats:      monitorservice.NewStatsService(bizmonitor.NewStatsUsecase(in.scopes, stats, ms.Rules(), cis)),
 			Engine:     monitorservice.NewEngineService(bizmonitor.NewEngineUsecase(in.scopes, h.engine, cis)),
 		},

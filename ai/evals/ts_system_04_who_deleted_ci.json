@@ -1,0 +1,150 @@
+{
+  "name": "ts_system_04_who_deleted_ci",
+  "category": "tool-selection",
+  "description": "问「谁删的」看操作审计日志。",
+  "tools": [
+    {
+      "name": "OperationLogService_ListOperationLogs",
+      "module": "system",
+      "description": "操作审计日志（谁对什么做了什么、是否失败）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "username": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "username": "lisi",
+            "operation": "cmdb.ci.delete",
+            "target": "web-09",
+            "time": "2026-12-04T17:30:00+08:00",
+            "failed": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "LoginLogService_ListLoginLogs",
+      "module": "system",
+      "description": "登录日志（用户、结果、IP、时间）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "username": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "username": "zhangsan",
+            "result": "failed",
+            "ip": "203.0.113.9",
+            "time": "2026-12-05T01:02:00+08:00"
+          },
+          {
+            "username": "zhangsan",
+            "result": "failed",
+            "ip": "203.0.113.9",
+            "time": "2026-12-05T01:02:30+08:00"
+          },
+          {
+            "username": "zhangsan",
+            "result": "success",
+            "ip": "10.0.5.7",
+            "time": "2026-12-05T09:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_ListCIHistory",
+      "module": "cmdb",
+      "description": "配置项的变更历史（谁在什么时候改了哪个字段）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "time": "2026-12-03T10:12:00+08:00",
+            "operator": "李四",
+            "action": "update",
+            "diff": {
+              "owner": [
+                "王五",
+                "张三"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "input": "昨天是谁把 web-09 从 CMDB 里删掉了？",
+  "expectTools": [
+    "OperationLogService_ListOperationLogs"
+  ],
+  "expectAnswer": "lisi|李四"
+}

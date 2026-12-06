@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // 操作审计：所有「会改数据」的接口调用——非 GET 且没标 read_only 的 rpc、作业开放触发——不论成功、被拒绝
@@ -37,7 +38,7 @@ var auditedOperations = func() map[string]opcode.Entry {
 			continue
 		}
 		method, _ := opcode.HTTPRoute(e.Method)
-		if method == "" || method == "GET" || opcode.Flag(e.Method, v1.E_ReadOnly) {
+		if method == "" || method == "GET" || opcode.Flag(e.Method, v1.E_ReadOnly) || opcode.Flag(e.Method, v1.E_NoAudit) {
 			continue
 		}
 		out[e.Name] = e
@@ -46,7 +47,20 @@ var auditedOperations = func() map[string]opcode.Entry {
 }()
 
 // auditSecretField 请求里要打码的字段名（与日志脱敏同一口径再加凭据类）。
-var auditSecretField = regexp.MustCompile(`(?i)(^|_)(password|passwd|secret|token|api_key|apikey|access_key|private_key|credential|kubeconfig|authorization|sign_secret)($|_)`)
+// auditSecretField 请求消息里要打码的字段名（proto 字段名，snake_case）：显式清单 + 几个后缀；不用宽泛的 `*_key` /
+// `*credential*`——`definition_key`、`workflow_key`、`credential_id`、`token_prefix` 这类是业务标识，抹掉它们审计就看不出
+// 「改了哪个流程 / 用了哪个凭据」。新加凭据字段时要么按这些命名，要么追加到清单。
+var auditSecretField = regexp.MustCompile(`(?i)^(password|passwd|secret|secrets|token|tokens|credential|credentials|kubeconfig|authorization|headers|cookie|` +
+	`api_key|apikey|access_key|secret_key|private_key|ssh_key|client_key|send_key|sign_key|signing_key|sign_secret|encryption_key|master_key|` +
+	`access_token|refresh_token|bearer_token|id_token|client_secret|become_secret|webhook_secret|plain|plaintext)$|` +
+	`(_password|_passwd|_secret|_token)$`)
+
+// auditSecretKey map 键名（请求头、Struct 字段、extra 配置）的打码规则：键名风格不定（X-API-Key / PRIVATE-TOKEN /
+// apiKey），按连字符 / 下划线 / 点分段，任一段像凭据就整条打码；宁可多打。
+var auditSecretKey = regexp.MustCompile(`(?i)(^|[_\-.])(api[_-]?key|key|token|secret|password|passwd|auth|authorization|credential|credentials|signature|sign|cookie)([_\-.]|$)`)
+
+// maxAuditBytesField 请求里 bytes 字段落审计的上限：上传内容（附件 / 头像 / logo）不进审计表，只留长度。
+const maxAuditBytesField = 256
 
 // maxAuditRequestBytes 请求 JSON 落库上限。
 const maxAuditRequestBytes = 4096
@@ -135,6 +149,15 @@ func auditTarget(m protoreflect.Message) string {
 // maskMessage 递归把凭据字段的取值换成 ***（字符串置 ***，bytes 清空）。
 func maskMessage(m protoreflect.Message) {
 	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Kind() == protoreflect.BytesKind && !fd.IsMap() {
+			// 大块二进制（上传内容）不进审计：整个字段清掉（JSON 里留空串），长度信息对排查足够。
+			if fd.IsList() {
+				m.Clear(fd)
+			} else if len(v.Bytes()) > maxAuditBytesField {
+				m.Set(fd, protoreflect.ValueOfBytes(nil))
+			}
+			return true
+		}
 		if auditSecretField.MatchString(string(fd.Name())) {
 			switch {
 			case fd.IsList():
@@ -153,6 +176,10 @@ func maskMessage(m protoreflect.Message) {
 		switch {
 		case fd.IsMap():
 			if fd.MapValue().Kind() == protoreflect.MessageKind {
+				// 先按键名打码（google.protobuf.Struct 的 fields、map<string, Message> 里名为 password / token 的键），再递归。
+				if fd.MapKey().Kind() == protoreflect.StringKind {
+					maskMapKeys(v.Map(), fd.MapValue())
+				}
 				v.Map().Range(func(_ protoreflect.MapKey, mv protoreflect.Value) bool {
 					maskMessage(mv.Message())
 					return true
@@ -161,7 +188,7 @@ func maskMessage(m protoreflect.Message) {
 				// map<string, string> 这类按键名打码（如 headers / extra 里的 token）。
 				keys := []protoreflect.MapKey{}
 				v.Map().Range(func(k protoreflect.MapKey, _ protoreflect.Value) bool {
-					if auditSecretField.MatchString(k.String()) {
+					if auditSecretKey.MatchString(k.String()) {
 						keys = append(keys, k)
 					}
 					return true
@@ -184,6 +211,26 @@ func maskMessage(m protoreflect.Message) {
 		}
 		return true
 	})
+}
+
+// maskMapKeys 对 map<string, Message> 里键名像凭据的条目打码：值是 google.protobuf.Value 就换成字符串 "***"
+// （Struct 的表单 / 参数 / 配置），其它消息类型整条删掉。
+func maskMapKeys(m protoreflect.Map, valueDesc protoreflect.FieldDescriptor) {
+	var keys []protoreflect.MapKey
+	m.Range(func(k protoreflect.MapKey, _ protoreflect.Value) bool {
+		if auditSecretKey.MatchString(k.String()) {
+			keys = append(keys, k)
+		}
+		return true
+	})
+	isValue := valueDesc.Message() != nil && valueDesc.Message().FullName() == "google.protobuf.Value"
+	for _, k := range keys {
+		if isValue {
+			m.Set(k, protoreflect.ValueOfMessage(structpb.NewStringValue("***").ProtoReflect()))
+		} else {
+			m.Clear(k)
+		}
+	}
 }
 
 func clip(s string, n int) string {

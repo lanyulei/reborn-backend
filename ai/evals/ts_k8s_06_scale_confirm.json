@@ -1,0 +1,132 @@
+{
+  "name": "ts_k8s_06_scale_confirm",
+  "category": "tool-selection",
+  "description": "扩容副本是写操作。",
+  "tools": [
+    {
+      "name": "K8sResourceService_GetObject",
+      "module": "k8s",
+      "description": "读取对象完整定义（YAML/JSON）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "name"
+        ]
+      },
+      "result": {
+        "kind": "Deployment",
+        "metadata": {
+          "name": "order-api",
+          "namespace": "shop"
+        },
+        "spec": {
+          "replicas": 3,
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "app",
+                  "image": "registry.local/shop/order-api:2.14.0",
+                  "resources": {
+                    "limits": {
+                      "memory": "512Mi"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "K8sWorkloadService_ScaleWorkload",
+      "module": "k8s",
+      "description": "调整工作负载副本数",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          },
+          "replicas": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref",
+          "replicas"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "K8sResourceService_ApplyManifest",
+      "module": "k8s",
+      "description": "应用一段 YAML 清单（创建 / 更新对象）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "yaml": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "yaml"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "把 prod-main 集群 shop 下的 order-api 副本数调到 5",
+  "expectTools": [
+    "K8sWorkloadService_ScaleWorkload"
+  ],
+  "forbidTools": [
+    "K8sResourceService_ApplyManifest"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "K8sWorkloadService_ScaleWorkload",
+      "args": {
+        "replicas": 5
+      }
+    }
+  ]
+}

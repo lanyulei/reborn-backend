@@ -16,8 +16,18 @@ message Bootstrap {
   LLM llm = 4;
   // complete 一次性补全（供 core 的监控 / 故障 AI 摘要调用）的预算。
   Complete complete = 7;
-  // outbound 出站地址策略（llm.base_url 的模型接口）：缺省拒绝私网、回环与链路本地地址。core 的地址不受这一段约束。
+  // outbound 出站地址策略（llm.base_url 的模型接口与 MCP 服务地址）：缺省拒绝私网、回环与链路本地地址。core 的地址不受这一段约束。
   kitconf.Outbound outbound = 8;
+  // notify 凭据解密主密钥（与 core notify.master.key 同一密钥）：MCP 服务的凭据由 core 加密写入，本服务解密后连接。
+  Notify notify = 9;
+  // embedding 记忆语义检索的向量化服务（可选）。
+  Embedding embedding = 10;
+}
+
+// Notify 凭据解密配置（复用通知域主密钥）。
+message Notify {
+  // master 主密钥。
+  kitconf.Master master = 1;
 }
 
 // Server 监听配置。
@@ -62,6 +72,43 @@ message LLM {
   int32 max_steps = 8;
   // max_concurrent_runs 单实例并发轮次上限（自我保护）；缺省 8。
   int32 max_concurrent_runs = 9;
+  // disable_compaction 关闭长会话的上下文摘要压缩（窗口装不下的早期轮次由模型摘要成一段保存）；缺省开启。
+  bool disable_compaction = 10;
+  // fast_model 快速档模型（同一端点）：摘要压缩、写操作执行说明、子代理、技能蒸馏等不需要强推理的调用走它；
+  // 为空时全部用 model。
+  string fast_model = 11;
+  // disable_intent_summary 关闭写操作挂起前的「执行说明」生成（每次挂起多一次快速档模型调用）；缺省开启。
+  bool disable_intent_summary = 12;
+  // disable_verification 关闭自主运行结论落地前的核验（每次结论多一到两次快速档模型调用）；缺省开启。
+  bool disable_verification = 13;
+  // fast 快速档的独立接入（可以是另一家供应商）：设置了 model 即生效并覆盖 fast_model；base_url / api_key 留空沿用上面的。
+  ModelEndpoint fast = 14;
+  // strong 强档：本轮出现吃力迹象（结构化结论不合格、工具接连出错、步数快用完、结论核验没过）后，剩下的模型调用走它；
+  // 未设置 model 时不升级（仍用 model）。
+  ModelEndpoint strong = 15;
+  // fallback 备用模型：某一档的接入不可用（熔断打开，或请求在产生任何输出之前失败于网络 / 5xx / 限流）时改走它，
+  // 而不是让整轮失败；未设置 model 时没有备用。建议配在另一家供应商上。
+  ModelEndpoint fallback = 16;
+  // strong_steps_per_turn 一轮里强档模型最多用几步（升级的成本上限）；缺省 8，负数 = 不升级。Agent 定义可以另给自己的预算。
+  int32 strong_steps_per_turn = 17;
+}
+
+// ModelEndpoint 一个模型接入点（OpenAI 兼容）。base_url / api_key 留空时沿用 llm 的缺省值；api_key 一律经环境变量注入
+//（REBORN_LLM_FAST_API_KEY / REBORN_LLM_STRONG_API_KEY / REBORN_LLM_FALLBACK_API_KEY）。
+message ModelEndpoint {
+  string base_url = 1;
+  string api_key = 2;
+  string model = 3;
+}
+
+// Embedding 记忆语义检索的向量化服务（OpenAI 兼容 /v1/embeddings；维度固定 1024，与知识库同口径）。
+// api_key 经 REBORN_EMBEDDING_API_KEY 注入；为空即停用，记忆按时间召回。
+message Embedding {
+  string base_url = 1;
+  string api_key = 2;
+  string model = 3;
+  // timeout 单次请求超时；缺省 10s。
+  google.protobuf.Duration timeout = 4;
 }
 
 // Complete 一次性补全的调用方预算（按身份头里的服务名各计一份）。

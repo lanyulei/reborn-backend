@@ -8,7 +8,7 @@ var ProviderSet = wire.NewSet(
 	NewConfig,
 	NewEmbedGuard,
 	NewSpaceUsecase,
-	NewSearchUsecase,
+	wire.Struct(new(SearchDeps), "*"), NewSearchUsecase,
 	wire.Struct(new(DocumentDeps), "*"), NewDocumentUsecase,
 	NewIngestUsecase,
 	wire.Struct(new(IndexDeps), "*"), NewIndexUsecase,

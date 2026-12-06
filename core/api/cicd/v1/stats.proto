@@ -1,0 +1,310 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "cicd/v1/application.proto";
+import "cicd/v1/release.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdStatsService 统计与工作台：运行统计、平台总览、维护模式、待我处理、账号映射。
+service CicdStatsService {
+  // GetCicdStats 运行统计（可按项目 / 流水线过滤，近 N 天）：总数、成功率、耗时分位、按天趋势、最常失败的作业。
+  rpc GetCicdStats(GetCicdStatsRequest) returns (GetCicdStatsResponse) {
+    option (system.v1.perm) = "cicd.stats.get_cicd_stats";
+    option (google.api.http) = {get: "/api/v1/cicd/stats"};
+    option (system.v1.title) = "查询交付统计";
+  }
+  // GetCicdOverview 平台总览（管理端）：队列、节点、近期 infra 失败、发布成功率、维护模式。
+  rpc GetCicdOverview(GetCicdOverviewRequest) returns (GetCicdOverviewResponse) {
+    option (system.v1.perm) = "cicd.stats.get_cicd_overview";
+    option (google.api.http) = {get: "/api/v1/cicd/overview"};
+    option (system.v1.title) = "查询交付总览";
+  }
+  // SetCicdMaintenance 开关维护模式：开启后不接受新的触发（手动 / webhook / 定时 / API 都被拒并提示），在途运行照常。
+  rpc SetCicdMaintenance(SetCicdMaintenanceRequest) returns (SetCicdMaintenanceResponse) {
+    option (system.v1.perm) = "cicd.stats.set_cicd_maintenance";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/maintenance"
+      body: "*"
+    };
+    option (system.v1.title) = "设置交付维护模式";
+  }
+  // GetCicdWorkbench 工作台：我负责的应用、我收藏的流水线、待我处理（待审批的发布、我触发的失败运行）。
+  rpc GetCicdWorkbench(GetCicdWorkbenchRequest) returns (GetCicdWorkbenchResponse) {
+    option (system.v1.perm) = "cicd.stats.get_cicd_workbench";
+    option (google.api.http) = {get: "/api/v1/cicd/workbench"};
+    option (system.v1.title) = "查询交付工作台";
+  }
+  // ListMyCicdIdentities 我在各代码源的账号映射（自助）。
+  rpc ListMyCicdIdentities(ListMyCicdIdentitiesRequest) returns (ListMyCicdIdentitiesResponse) {
+    option (system.v1.perm) = "cicd.stats.list_my_cicd_identities";
+    option (system.v1.self_service) = true;
+    option (google.api.http) = {get: "/api/v1/cicd/my-identity"};
+    option (system.v1.title) = "查询我的代码平台账号";
+  }
+  // BindMyCicdIdentity 手动绑定我在某代码源的账号（登录名）。
+  rpc BindMyCicdIdentity(BindMyCicdIdentityRequest) returns (BindMyCicdIdentityResponse) {
+    option (system.v1.perm) = "cicd.stats.bind_my_cicd_identity";
+    option (system.v1.self_service) = true;
+    option (google.api.http) = {
+      put: "/api/v1/cicd/my-identity"
+      body: "*"
+    };
+    option (system.v1.title) = "绑定我的代码平台账号";
+  }
+  // GetCicdFeatures 功能开关（管理端）：全部开关键及其当前状态（未设置 = 开启）。
+  rpc GetCicdFeatures(GetCicdFeaturesRequest) returns (GetCicdFeaturesResponse) {
+    option (system.v1.perm) = "cicd.stats.get_cicd_features";
+    option (google.api.http) = {get: "/api/v1/cicd/features"};
+    option (system.v1.title) = "查询交付功能开关";
+  }
+  // SetCicdFeatures 设置功能开关：关闭的功能隐藏入口并拒绝相关操作（kubernetes 执行器、策略、调试终端、表单清单、发布单、AI、探针）。
+  rpc SetCicdFeatures(SetCicdFeaturesRequest) returns (SetCicdFeaturesResponse) {
+    option (system.v1.perm) = "cicd.stats.set_cicd_features";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/features"
+      body: "*"
+    };
+    option (system.v1.title) = "设置交付功能开关";
+  }
+  // GetCicdProbe 探针配置与最近结果（管理端）。
+  rpc GetCicdProbe(GetCicdProbeRequest) returns (GetCicdProbeResponse) {
+    option (system.v1.perm) = "cicd.stats.get_cicd_probe";
+    option (google.api.http) = {get: "/api/v1/cicd/probe"};
+    option (system.v1.title) = "查询交付探针";
+  }
+  // SetCicdProbe 设置探针：选一条极小的流水线，按间隔以其负责人身份运行，先于用户发现平台问题；总览展示结果。
+  rpc SetCicdProbe(SetCicdProbeRequest) returns (SetCicdProbeResponse) {
+    option (system.v1.perm) = "cicd.stats.set_cicd_probe";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/probe"
+      body: "*"
+    };
+    option (system.v1.title) = "设置交付探针";
+  }
+}
+
+// CicdTrendPoint 某一天的运行情况。
+message CicdTrendPoint {
+  string day = 1;
+  int64 total = 2;
+  int64 succeeded = 3;
+  int64 failed = 4;
+  // avg_seconds 成功运行的平均耗时。
+  int64 avg_seconds = 5;
+}
+
+// CicdNamedCount 一项分组计数。
+message CicdNamedCount {
+  string key = 1;
+  string name = 2;
+  int64 count = 3;
+}
+
+message GetCicdStatsRequest {
+  // project_id 项目 ID。
+  optional string project_id = 1;
+  // pipeline_id 流水线 ID。
+  optional string pipeline_id = 2;
+  // days 统计最近多少天，1-90；0 = 30。
+  int32 days = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 90
+  }];
+}
+
+message GetCicdStatsResponse {
+  int64 total = 1;
+  int64 succeeded = 2;
+  int64 failed = 3;
+  int64 cancelled = 4;
+  int64 p50_seconds = 5;
+  int64 p95_seconds = 6;
+  int64 avg_queue_seconds = 7;
+  repeated CicdTrendPoint trend = 8;
+  // by_failure_class 失败分类分布；top_failed_jobs 最常失败的作业（流水线名/作业名）；by_trigger 触发来源分布。
+  repeated CicdNamedCount by_failure_class = 9;
+  repeated CicdNamedCount top_failed_jobs = 10;
+  repeated CicdNamedCount by_trigger = 11;
+  // releases_total / releases_succeeded 期间的发布数与成功数。
+  int64 releases_total = 12;
+  int64 releases_succeeded = 13;
+  string timezone = 14;
+}
+
+message GetCicdOverviewRequest {}
+
+message GetCicdOverviewResponse {
+  // queued_jobs 排队中的 runner 作业数；oldest_queued_seconds 最早一条等了多久。
+  int64 queued_jobs = 1;
+  // oldest_queued_seconds oldest queued seconds。
+  int64 oldest_queued_seconds = 2;
+  // running_jobs running jobs。
+  int64 running_jobs = 3;
+  // runners_online runners online。
+  int32 runners_online = 4;
+  // runners_total runners total。
+  int32 runners_total = 5;
+  // capacity_total capacity total。
+  int32 capacity_total = 6;
+  // infra_failures_24h 近 24 小时基础设施类失败数。
+  int64 infra_failures_24h = 7;
+  // runs_24h runs 24h。
+  int64 runs_24h = 8;
+  // releases_24h releases 24h。
+  int64 releases_24h = 9;
+  // releases_failed_24h releases failed 24h。
+  int64 releases_failed_24h = 10;
+  // maintenance maintenance。
+  bool maintenance = 11;
+  // maintenance_reason maintenance reason。
+  string maintenance_reason = 12;
+  // unknown_jobs 结果未知（节点失联）的作业数。
+  int64 unknown_jobs = 13;
+  // avg_queue_wait_seconds_1h 近 1 小时开始执行的 runner 作业的平均排队等待秒数；queue_wait_p95_seconds_1h 其 P95。
+  double avg_queue_wait_seconds_1h = 14;
+  double queue_wait_p95_seconds_1h = 15;
+  // infra_failure_rate_24h 近 24 小时结束的 runner 作业里基础设施类失败的占比（0-1）。
+  double infra_failure_rate_24h = 16;
+  // release_success_rate_7d 近 7 天已结束发布的成功率（0-1；没有发布为 0）。
+  double release_success_rate_7d = 17;
+  // capacity_used 正在执行的 runner 作业数（与 capacity_total 对照）。
+  int32 capacity_used = 18;
+  // policy_blocks_24h 近 24 小时策略拦截次数。
+  int64 policy_blocks_24h = 19;
+  // probe 探针状态。
+  CicdProbeStatus probe = 20;
+}
+
+// CicdProbeStatus 探针配置与最近结果。
+message CicdProbeStatus {
+  bool enabled = 1;
+  string pipeline_id = 2;
+  string pipeline_name = 3;
+  int32 interval_minutes = 4;
+  // last_run_id / last_status / last_time 最近一次探针运行；success_rate_24h 近 24 小时探针运行成功率（0-1）。
+  string last_run_id = 5;
+  int32 last_status = 6;
+  google.protobuf.Timestamp last_time = 7;
+  double success_rate_24h = 8;
+}
+
+message GetCicdFeaturesRequest {}
+
+message GetCicdFeaturesResponse {
+  // features 开关键 → 是否开启（全部键都在）。
+  map<string, bool> features = 1;
+}
+
+message SetCicdFeaturesRequest {
+  // features 开关键 → 是否开启；只改给出的键（kubernetes_executor / policy / debug_terminal / form_manifest / release_train / ai / probe）。
+  map<string, bool> features = 1 [(buf.validate.field).map.max_pairs = 20];
+}
+
+message SetCicdFeaturesResponse {
+  map<string, bool> features = 1;
+}
+
+message GetCicdProbeRequest {}
+
+message GetCicdProbeResponse {
+  CicdProbeStatus probe = 1;
+}
+
+message SetCicdProbeRequest {
+  // enabled 是否启用探针。
+  bool enabled = 1;
+  // pipeline_id 作为探针的流水线（启用、非发布流水线；以其负责人身份运行）。
+  string pipeline_id = 2 [(buf.validate.field).string.max_len = 36];
+  // interval_minutes 运行间隔（分钟），5-1440。
+  int32 interval_minutes = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1440
+  }];
+}
+
+message SetCicdProbeResponse {
+  CicdProbeStatus probe = 1;
+}
+
+message SetCicdMaintenanceRequest {
+  // enabled 是否开启。
+  bool enabled = 1;
+  // reason 原因说明。
+  string reason = 2 [(buf.validate.field).string.max_len = 255];
+}
+
+message SetCicdMaintenanceResponse {
+  bool maintenance = 1;
+  string reason = 2;
+}
+
+// CicdWorkbenchApp 工作台的应用卡。
+message CicdWorkbenchApp {
+  CicdApplication app = 1;
+  // prod_version 生产类环境当前版本名（有多个取第一个）。
+  string prod_version = 2;
+  bool pending_config = 3;
+}
+
+// CicdPendingItem 待我处理的一项。
+message CicdPendingItem {
+  // kind approval（待我审批的发布）/ failed_run（我触发的失败运行）。
+  string kind = 1;
+  string title = 2;
+  string subtitle = 3;
+  // url 前端路由。
+  string url = 4;
+  google.protobuf.Timestamp time = 5;
+}
+
+message GetCicdWorkbenchRequest {}
+
+message GetCicdWorkbenchResponse {
+  // apps apps。
+  repeated CicdWorkbenchApp apps = 1;
+  // favorites 我收藏的流水线 ID（详情由流水线列表接口按 favorite 过滤取）。
+  repeated string favorite_pipeline_ids = 2;
+  // pending pending。
+  repeated CicdPendingItem pending = 3;
+  // recent_releases 我发起的最近发布。
+  repeated CicdRelease recent_releases = 4;
+  // maintenance maintenance。
+  bool maintenance = 5;
+  // maintenance_reason maintenance reason。
+  string maintenance_reason = 6;
+  // features 功能开关的生效状态（全部键），前端据此隐藏入口。
+  map<string, bool> features = 7;
+}
+
+// CicdIdentity 一条账号映射。
+message CicdIdentity {
+  string source_id = 1;
+  string source_name = 2;
+  string login = 3;
+  string email = 4;
+  bool manual = 5;
+}
+
+message ListMyCicdIdentitiesRequest {}
+
+message ListMyCicdIdentitiesResponse {
+  // items 整组替换的条目。
+  repeated CicdIdentity items = 1;
+}
+
+message BindMyCicdIdentityRequest {
+  // source_id 代码源 ID。
+  string source_id = 1 [(buf.validate.field).string.uuid = true];
+  // login 代码平台登录名；空 = 解除绑定。
+  string login = 2 [(buf.validate.field).string.max_len = 255];
+}
+
+message BindMyCicdIdentityResponse {
+  repeated CicdIdentity items = 1;
+}

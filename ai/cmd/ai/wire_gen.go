@@ -10,6 +10,7 @@ import (
 	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/lanyulei/reborn/backend/ai/internal/biz/assistant"
 	complete2 "github.com/lanyulei/reborn/backend/ai/internal/biz/complete"
+	"github.com/lanyulei/reborn/backend/ai/internal/biz/runner"
 	"github.com/lanyulei/reborn/backend/ai/internal/conf"
 	"github.com/lanyulei/reborn/backend/ai/internal/data"
 	data2 "github.com/lanyulei/reborn/backend/ai/internal/data/assistant"
@@ -28,7 +29,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
-func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, llm *conf.LLM, confComplete *conf.Complete, outbound *kitconf.Outbound, logger *slog.Logger) ([]transport.Server, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, llm *conf.LLM, confComplete *conf.Complete, notify *conf.Notify, embedding *conf.Embedding, outbound *kitconf.Outbound, logger *slog.Logger) ([]transport.Server, func(), error) {
 	v, err := server.NewRoles(confServer, logger)
 	if err != nil {
 		return nil, nil, err
@@ -42,9 +43,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 	conversationRepo := data2.NewConversationRepo(dataData)
 	messageRepo := data2.NewMessageRepo(dataData)
 	toolCallRepo := data2.NewToolCallRepo(dataData)
-	conversationUsecase := biz.NewConversationUsecase(conversationRepo, messageRepo, toolCallRepo)
+	turnRepo := data2.NewTurnRepo(dataData)
+	conversationUsecase := biz.NewConversationUsecase(conversationRepo, messageRepo, toolCallRepo, turnRepo)
 	assistantService := service2.NewAssistantService(conversationUsecase)
-	policy, err := netguard.FromConf(outbound)
+	policy, err := netguard.Provide(outbound, logger)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
@@ -56,35 +58,74 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 		cleanup()
 		return nil, nil, err
 	}
-	agentConfig := biz.NewAgentConfig(llm)
-	agentDeps := biz.AgentDeps{
-		Convs:    conversationRepo,
-		Msgs:     messageRepo,
-		Calls:    toolCallRepo,
-		Model:    chatModelClient,
-		Invoker:  loopbackInvoker,
-		Perms:    client,
-		Actors:   client,
-		Catalog:  client,
-		Contexts: client,
-		Cfg:      agentConfig,
-		Logger:   logger,
+	skillStore := data2.NewSkillStore(dataData)
+	box, err := data.NewSecretBox(notify, logger)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
 	}
-	agentUsecase := biz.NewAgentUsecase(agentDeps)
-	assistantChatService := service2.NewAssistantChatService(agentUsecase)
-	usageRepo := complete.NewUsageRepo(dataData)
+	mcpClient := data2.NewMCPClient(dataData, box, policy, logger)
+	embeddingClient := data2.NewEmbedder(embedding, policy)
+	memoryStore := data2.NewMemoryStore(dataData, embeddingClient, logger)
 	metrics, cleanup2, err := server.NewMetrics()
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
+	followupStore := data2.NewFollowupStore(dataData)
+	agentConfig := biz.NewAgentConfig(llm)
+	agentDeps := biz.AgentDeps{
+		Convs:     conversationRepo,
+		Msgs:      messageRepo,
+		Calls:     toolCallRepo,
+		Model:     chatModelClient,
+		Invoker:   loopbackInvoker,
+		Perms:     client,
+		Actors:    client,
+		Catalog:   client,
+		Contexts:  client,
+		Skills:    skillStore,
+		MCP:       mcpClient,
+		Memory:    memoryStore,
+		Metrics:   metrics,
+		Turns:     turnRepo,
+		Followups: followupStore,
+		Cfg:       agentConfig,
+		Logger:    logger,
+	}
+	agentUsecase := biz.NewAgentUsecase(agentDeps)
+	assistantChatService := service2.NewAssistantChatService(agentUsecase)
+	usageRepo := complete.NewUsageRepo(dataData)
 	completeConfig := complete2.NewCompleteConfig(confComplete)
 	completeUsecase := complete2.NewCompleteUsecase(chatModelClient, usageRepo, metrics, completeConfig, agentConfig)
 	status := data.NewStatus(agentConfig, client)
-	internalService := service.NewInternalService(internalKey, assistantService, assistantChatService, completeUsecase, status, logger)
+	internalDeps := service.InternalDeps{
+		Key:       internalKey,
+		Assistant: assistantService,
+		Chat:      assistantChatService,
+		Complete:  completeUsecase,
+		Status:    status,
+		MCP:       mcpClient,
+		Log:       logger,
+	}
+	internalService := service.NewInternalService(internalDeps)
 	window := httpx.NewAuthFailureWindow()
 	httpServer := server.NewHTTPServer(confServer, v, logger, health, internalService, window)
-	set := worker.NewSet(client, logger, metrics)
+	runStore := data2.NewRunStore(dataData)
+	deps := &runner.Deps{
+		Store:  runStore,
+		Specs:  client,
+		Agent:  agentUsecase,
+		Usage:  usageRepo,
+		Logger: logger,
+	}
+	host, err := runner.NewHost(deps)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	set := worker.NewSet(client, host, conversationRepo, logger, metrics)
 	v2, err := server.NewServers(httpServer, v, set, logger)
 	if err != nil {
 		cleanup2()

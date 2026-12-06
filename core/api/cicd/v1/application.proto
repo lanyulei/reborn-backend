@@ -1,0 +1,453 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "cicd/v1/drift.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdApplicationService 应用：一个仓库（或其子目录）在各环境的交付视图。
+//
+// 应用类型：1=容器服务 2=前端静态站点 3=主机应用 4=纯制品（只构建不部署）。
+// 部署方式：1=更新已有工作负载的镜像 2=仓库内清单目录 3=Helm 4=表单生成标准清单 5=主机（job 作业模板，仅主机应用）。
+// 负责人（owner）是自动触发的运行与自动部署的执行身份：权限与数据范围按他判定。
+service CicdApplicationService {
+  // ListCicdApplications 分页查询应用（当前用户数据范围内的项目）。
+  rpc ListCicdApplications(ListCicdApplicationsRequest) returns (ListCicdApplicationsResponse) {
+    option (system.v1.perm) = "cicd.app.list_cicd_applications";
+    option (google.api.http) = {get: "/api/v1/cicd/app"};
+    option (system.v1.title) = "查询应用";
+  }
+  // GetCicdApplication 应用详情：基本信息、各环境的当前版本与健康（环境泳道）、流水线。
+  rpc GetCicdApplication(GetCicdApplicationRequest) returns (GetCicdApplicationResponse) {
+    option (system.v1.perm) = "cicd.app.get_cicd_application";
+    option (google.api.http) = {get: "/api/v1/cicd/app/{id}"};
+    option (system.v1.title) = "查询应用详情";
+  }
+  // CreateCicdApplication 接入应用：登记仓库、创建主构建流水线（按模板）、绑定环境、创建 webhook，并可立即触发首次运行。
+  rpc CreateCicdApplication(CreateCicdApplicationRequest) returns (CreateCicdApplicationResponse) {
+    option (system.v1.perm) = "cicd.app.create_cicd_application";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/app"
+      body: "*"
+    };
+    option (system.v1.title) = "接入应用";
+  }
+  // UpdateCicdApplication 编辑应用（仓库与代码源不可改）。
+  rpc UpdateCicdApplication(UpdateCicdApplicationRequest) returns (UpdateCicdApplicationResponse) {
+    option (system.v1.perm) = "cicd.app.update_cicd_application";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/app/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑应用";
+  }
+  // DeleteCicdApplication 删除应用：解除管理（工作负载留在集群里），清理 webhook，取消未结束的运行；记录按保留期保留。
+  rpc DeleteCicdApplication(DeleteCicdApplicationRequest) returns (DeleteCicdApplicationResponse) {
+    option (system.v1.perm) = "cicd.app.delete_cicd_application";
+    option (google.api.http) = {delete: "/api/v1/cicd/app/{id}"};
+    option (system.v1.title) = "删除应用";
+  }
+  // DetectCicdRepo 读取仓库根目录，识别语言 / 框架并推荐模板（接入向导第一步）。
+  rpc DetectCicdRepo(DetectCicdRepoRequest) returns (DetectCicdRepoResponse) {
+    option (system.v1.perm) = "cicd.app.detect_cicd_repo";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/app:detect"
+      body: "*"
+    };
+    option (system.v1.title) = "识别仓库";
+  }
+  // PutCicdAppEnv 设置应用在某环境的部署绑定（部署方式、配置、环境变量）。配置改动后标记「未生效」，
+  // 经一次发布（应用配置）才生效。
+  rpc PutCicdAppEnv(PutCicdAppEnvRequest) returns (PutCicdAppEnvResponse) {
+    option (system.v1.perm) = "cicd.app.put_cicd_app_env";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/app/{app_id}/env/{env_id}"
+      body: "*"
+    };
+    option (system.v1.title) = "设置应用环境绑定";
+  }
+  // DeleteCicdAppEnv 解除应用在某环境的绑定（工作负载不动）。
+  rpc DeleteCicdAppEnv(DeleteCicdAppEnvRequest) returns (DeleteCicdAppEnvResponse) {
+    option (system.v1.perm) = "cicd.app.delete_cicd_app_env";
+    option (google.api.http) = {delete: "/api/v1/cicd/app/{app_id}/env/{env_id}"};
+    option (system.v1.title) = "解除应用环境绑定";
+  }
+  // ListCicdVersions 分页查询应用的版本（最新在前），附各版本已到达的环境。
+  rpc ListCicdVersions(ListCicdVersionsRequest) returns (ListCicdVersionsResponse) {
+    option (system.v1.perm) = "cicd.app.list_cicd_versions";
+    option (google.api.http) = {get: "/api/v1/cicd/app/{app_id}/version"};
+    option (system.v1.title) = "查询版本";
+  }
+}
+
+// CicdApplicationSpec 应用的可编辑内容。
+message CicdApplicationSpec {
+  string project_id = 1 [(buf.validate.field).string.uuid = true];
+  // name 名称：小写字母开头，字母、数字、连字符，至多 64 字符，项目内唯一；也是缺省的工作负载名与镜像名。
+  string name = 2 [(buf.validate.field).string = {pattern: "^[a-z][a-z0-9-]{0,63}$"}];
+  // kind 应用类型：1=容器服务 2=静态站点 3=主机应用 4=纯制品。
+  int32 kind = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 4
+  }];
+  // scm_source_id 代码源；repo 仓库路径（group/project）；创建后不可改。
+  string scm_source_id = 4 [(buf.validate.field).string.uuid = true];
+  string repo = 5 [(buf.validate.field).string = {
+    min_len: 3
+    max_len: 255
+  }];
+  // default_branch 缺省分支。
+  string default_branch = 6 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // subdir monorepo 子目录；空 = 仓库根。
+  string subdir = 7 [(buf.validate.field).string.max_len = 255];
+  // owner_id 负责人用户 ID；空 = 创建人。
+  string owner_id = 8;
+  // registry_id 推送镜像的仓库；image_repo 镜像路径（不含仓库地址与标签，空 = <项目标识>/<应用名>）。
+  string registry_id = 9;
+  string image_repo = 10 [(buf.validate.field).string.max_len = 255];
+  // cmdb_ci_id 关联的 CMDB 资源，可选。
+  string cmdb_ci_id = 11;
+  // variables 应用变量（非密文）。
+  map<string, string> variables = 12 [(buf.validate.field).map.max_pairs = 100];
+  bool enabled = 13;
+  string description = 14 [(buf.validate.field).string.max_len = 255];
+}
+
+// CicdApplication 应用。
+message CicdApplication {
+  string id = 1;
+  CicdApplicationSpec spec = 2;
+  string project_name = 3;
+  string project_code = 4;
+  string scm_source_name = 5;
+  string repo_url = 6;
+  string owner_name = 7;
+  string registry_name = 8;
+  // webhook_state webhook 状态：pending / ok / manual / failed。
+  string webhook_state = 9;
+  // main_pipeline_id 主构建流水线。
+  string main_pipeline_id = 10;
+  // last_run 最近一次主构建运行的摘要。
+  CicdRunBrief last_run = 11;
+  int32 version = 12;
+  google.protobuf.Timestamp create_time = 13;
+  google.protobuf.Timestamp update_time = 14;
+}
+
+// CicdRunBrief 运行摘要（列表与卡片用）。
+message CicdRunBrief {
+  string id = 1;
+  int64 number = 2;
+  int32 status = 3;
+  string branch = 4;
+  string sha = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp finish_time = 7;
+}
+
+// WorkloadRef 目标集群里的一个工作负载（部署方式 1 的目标）。
+message WorkloadRef {
+  // kind 工作负载类型：Deployment / StatefulSet / DaemonSet / CronJob。
+  string kind = 1 [(buf.validate.field).string = {in: ["Deployment", "StatefulSet", "DaemonSet", "CronJob"]}];
+  // name 名称；空 = 应用名。
+  string name = 2 [(buf.validate.field).string.max_len = 253];
+  // container 容器名；空 = 第一个容器。
+  string container = 3 [(buf.validate.field).string.max_len = 253];
+}
+
+// DeployConfig 部署配置（按部署方式取其一）。
+message DeployConfig {
+  // workload 部署方式 1：更新这个工作负载的镜像。
+  WorkloadRef workload = 1;
+  // manifest_path 部署方式 2：仓库内的清单目录（渲染 ${IMAGE} 等变量后多文档 apply）。
+  string manifest_path = 2 [(buf.validate.field).string.max_len = 255];
+  // helm 部署方式 3。
+  HelmDeploy helm = 3;
+  // form 部署方式 4：表单生成 Deployment + Service 标准清单（受功能开关 form_manifest 控制）。
+  FormDeploy form = 4;
+}
+
+// FormDeploy 表单生成标准清单的参数：发布时渲染 Deployment + Service（标签 app=<应用名>，镜像 = 发布镜像），走 manifest-apply。
+message FormDeploy {
+  // replicas 副本数，1-50。
+  int32 replicas = 1 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 50
+  }];
+  // port Service 端口，1-65535。
+  int32 port = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 65535
+  }];
+  // target_port 容器端口；0 = 同 port。
+  int32 target_port = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 65535
+  }];
+  // env 容器环境变量（值可含 ${IMAGE} ${VERSION} ${APP} ${ENV} ${PROJECT} ${NAMESPACE}）。
+  map<string, string> env = 4 [(buf.validate.field).map.max_pairs = 100];
+  // cpu / memory 资源（requests = limits；K8s 数量格式，如 500m / 256Mi；空 = 不限）。
+  string cpu = 5 [(buf.validate.field).string.max_len = 32];
+  string memory = 6 [(buf.validate.field).string.max_len = 32];
+  // health_path 就绪 / 存活探针的 HTTP 路径；空 = 不加探针。
+  string health_path = 7 [(buf.validate.field).string.max_len = 255];
+  // service_type ClusterIP（缺省）/ NodePort。
+  string service_type = 8 [(buf.validate.field).string = {in: ["", "ClusterIP", "NodePort"]}];
+}
+
+// HelmDeploy Helm 部署参数。
+message HelmDeploy {
+  // chart_path 仓库内的 Chart 目录；或 repo_id + chart + chart_version 指向已登记的 Helm 仓库。
+  string chart_path = 1 [(buf.validate.field).string.max_len = 255];
+  string repo_id = 2;
+  string chart = 3 [(buf.validate.field).string.max_len = 128];
+  string chart_version = 4 [(buf.validate.field).string.max_len = 64];
+  // release_name 发布名；空 = 应用名。
+  string release_name = 5 [(buf.validate.field).string.max_len = 53];
+  // values 覆盖的 values（YAML 文本，可含 ${IMAGE} 等变量）。
+  string values = 6 [(buf.validate.field).string.max_len = 65536];
+  // image_key 镜像在 values 里的键（如 image.repository / image.tag 的父键）；空 = 不注入。
+  string image_key = 7 [(buf.validate.field).string.max_len = 128];
+}
+
+// CicdAppEnvSpec 应用环境绑定的可编辑内容。
+message CicdAppEnvSpec {
+  // method 部署方式：1=更新镜像 2=清单目录 3=Helm 4=表单生成清单 5=主机（仅主机应用，目标为环境的 host 目标）。
+  int32 method = 1 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 5
+  }];
+  DeployConfig config = 2;
+  // variables 环境级变量（渲染清单 / values 时可用，发布时注入）。
+  map<string, string> variables = 3 [(buf.validate.field).map.max_pairs = 100];
+}
+
+// CicdAppEnv 应用在某环境的绑定与现状（环境泳道的一张卡）。
+message CicdAppEnv {
+  string env_id = 1;
+  string env_name = 2;
+  string env_class = 3;
+  int32 position = 4;
+  // bound 是否已绑定（未绑定的环境只显示名字与「去绑定」）。
+  bool bound = 5;
+  CicdAppEnvSpec spec = 6;
+  // pending_config 配置已改但未生效。
+  bool pending_config = 7;
+  // current 当前发布（空 = 从未发布）。
+  CicdReleaseBrief current = 8;
+  // active 进行中的发布。
+  CicdReleaseBrief active = 9;
+  // locked 环境已锁定；lock_user_name / lock_reason 锁定信息。
+  bool locked = 10;
+  string lock_user_name = 11;
+  string lock_reason = 12;
+  // approval_required 发布到本环境是否需要审批。
+  bool approval_required = 13;
+  // targets 部署目标（只读）。
+  repeated DeployTargetBrief targets = 14;
+  // drift 最近一次漂移检测结果（空 = 未检测）。
+  CicdDrift drift = 15;
+}
+
+// DeployTargetBrief 部署目标摘要。
+message DeployTargetBrief {
+  string cluster_id = 1;
+  string cluster_name = 2;
+  // namespace 渲染后的命名空间。
+  string namespace = 3;
+}
+
+// CicdReleaseBrief 发布摘要。
+message CicdReleaseBrief {
+  string id = 1;
+  int32 status = 2;
+  int32 kind = 3;
+  string version_id = 4;
+  string version_name = 5;
+  string image = 6;
+  string actor_id = 7;
+  string actor_name = 8;
+  google.protobuf.Timestamp create_time = 9;
+  google.protobuf.Timestamp finish_time = 10;
+}
+
+// CicdVersion 版本。
+message CicdVersion {
+  string id = 1;
+  string app_id = 2;
+  string name = 3;
+  // kind 制品类型：1=镜像 2=通用制品。
+  int32 kind = 4;
+  string image = 5;
+  string digest = 6;
+  string commit_sha = 7;
+  string ref = 8;
+  string run_id = 9;
+  int64 run_number = 10;
+  // envs 已成功发布到的环境名。
+  repeated string envs = 11;
+  // tests_total / tests_failed / coverage_percent / vulns_critical / vulns_high 报告摘要（无则为 0）。
+  int32 tests_total = 12;
+  int32 tests_failed = 13;
+  double coverage_percent = 14;
+  int32 vulns_critical = 15;
+  int32 vulns_high = 16;
+  google.protobuf.Timestamp create_time = 17;
+}
+
+message ListCicdApplicationsRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // project_id 项目 ID。
+  optional string project_id = 3;
+  // keyword 关键字，模糊匹配。
+  optional string keyword = 4 [(buf.validate.field).string.max_len = 64];
+  // mine 只看我负责的。
+  optional bool mine = 5;
+}
+
+message ListCicdApplicationsResponse {
+  repeated CicdApplication items = 1;
+  int64 total = 2;
+}
+
+message GetCicdApplicationRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdApplicationResponse {
+  CicdApplication app = 1;
+  // envs 项目的全部环境（按顺序），各自带绑定与现状。
+  repeated CicdAppEnv envs = 2;
+}
+
+// AppEnvBinding 接入时的一条环境绑定。
+message AppEnvBinding {
+  string env_id = 1 [(buf.validate.field).string.uuid = true];
+  CicdAppEnvSpec spec = 2 [(buf.validate.field).required = true];
+}
+
+message CreateCicdApplicationRequest {
+  // spec 可编辑内容（整体替换）。
+  CicdApplicationSpec spec = 1 [(buf.validate.field).required = true];
+  // template 主构建流水线用的内置模板标识（见 ListCicdTemplates）；空 = 不创建流水线（稍后手动建）。
+  string template = 2 [(buf.validate.field).string.max_len = 64];
+  // template_params 模板参数。
+  map<string, string> template_params = 3 [(buf.validate.field).map.max_pairs = 50];
+  // pipeline_yaml 直接给出主构建流水线的 YAML（与 template 二选一）。
+  string pipeline_yaml = 4 [(buf.validate.field).string.max_len = 262144];
+  // repo_pipeline_path 使用仓库里的流水线文件（与 template / pipeline_yaml 三选一）。
+  string repo_pipeline_path = 5 [(buf.validate.field).string.max_len = 255];
+  // envs 环境绑定。
+  repeated AppEnvBinding envs = 6 [(buf.validate.field).repeated.max_items = 20];
+  // run_now 创建后立即以缺省分支触发一次主构建。
+  bool run_now = 7;
+}
+
+message CreateCicdApplicationResponse {
+  CicdApplication app = 1;
+  // run_id 立即触发的运行。
+  string run_id = 2;
+  // webhook_hint webhook 未能自动创建时给出的手动配置说明。
+  string webhook_hint = 3;
+}
+
+message UpdateCicdApplicationRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdApplicationSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdApplicationResponse {
+  CicdApplication app = 1;
+}
+
+message DeleteCicdApplicationRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdApplicationResponse {}
+
+message DetectCicdRepoRequest {
+  // scm_source_id 代码源 ID。
+  string scm_source_id = 1 [(buf.validate.field).string.uuid = true];
+  // repo 仓库路径（group/project）。
+  string repo = 2 [(buf.validate.field).string = {
+    min_len: 3
+    max_len: 255
+  }];
+  // ref 分支 / 标签；空 = 缺省分支。
+  string ref = 3 [(buf.validate.field).string.max_len = 128];
+  // subdir 应用所在子目录；空 = 仓库根。
+  string subdir = 4 [(buf.validate.field).string.max_len = 255];
+}
+
+message DetectCicdRepoResponse {
+  // language 识别出的语言（go / java / node / python / static / unknown）；has_dockerfile 是否有 Dockerfile。
+  string language = 1;
+  bool has_dockerfile = 2;
+  // template 推荐的模板标识；pipeline_path 仓库里已有的流水线文件（有则建议直接用）。
+  string template = 3;
+  string pipeline_path = 4;
+  string default_branch = 5;
+  // files 根目录识别到的关键文件。
+  repeated string files = 6;
+}
+
+message PutCicdAppEnvRequest {
+  // app_id 应用 ID。
+  string app_id = 1 [(buf.validate.field).string.uuid = true];
+  // env_id 环境 ID。
+  string env_id = 2 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdAppEnvSpec spec = 3 [(buf.validate.field).required = true];
+}
+
+message PutCicdAppEnvResponse {
+  CicdAppEnv env = 1;
+}
+
+message DeleteCicdAppEnvRequest {
+  // app_id 应用 ID。
+  string app_id = 1 [(buf.validate.field).string.uuid = true];
+  // env_id 环境 ID。
+  string env_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdAppEnvResponse {}
+
+message ListCicdVersionsRequest {
+  // app_id 应用 ID。
+  string app_id = 1 [(buf.validate.field).string.uuid = true];
+  // page 页码，从 1 起。
+  int64 page = 2 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+}
+
+message ListCicdVersionsResponse {
+  repeated CicdVersion items = 1;
+  int64 total = 2;
+}

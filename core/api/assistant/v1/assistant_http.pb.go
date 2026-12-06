@@ -129,12 +129,15 @@ func (c *AssistantChatServiceHTTPClientImpl) Confirm(ctx context.Context, in *Co
 }
 
 const OperationAssistantServiceDeleteConversation = "/assistant.v1.AssistantService/DeleteConversation"
+const OperationAssistantServiceFeedback = "/assistant.v1.AssistantService/Feedback"
 const OperationAssistantServiceListConversations = "/assistant.v1.AssistantService/ListConversations"
 const OperationAssistantServiceListMessages = "/assistant.v1.AssistantService/ListMessages"
 
 type AssistantServiceHTTPServer interface {
 	// DeleteConversation DeleteConversation 删除（软删）当前用户的一个会话。
 	DeleteConversation(context.Context, *DeleteConversationRequest) (*DeleteConversationResponse, error)
+	// Feedback Feedback 对助手的某一轮回复评价（有帮助 / 没帮助，可附说明）；只能评本人会话的轮次。
+	Feedback(context.Context, *FeedbackRequest) (*FeedbackResponse, error)
 	// ListConversations ListConversations 分页查询当前用户的会话，按最近更新倒序；page_size 上限 100。
 	ListConversations(context.Context, *ListConversationsRequest) (*ListConversationsResponse, error)
 	// ListMessages ListMessages 查询一个会话的全部历史（按轮次聚合：用户消息 / 助手消息含工具步骤）。
@@ -146,6 +149,7 @@ func RegisterAssistantServiceHTTPServer(s *http.Server, srv AssistantServiceHTTP
 	r.Handle("GET", "/api/v1/assistant/conversation", _AssistantService_ListConversations0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/assistant/conversation/{id}/message", _AssistantService_ListMessages0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/v1/assistant/conversation/{id}", _AssistantService_DeleteConversation0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/assistant/feedback", _AssistantService_Feedback0_HTTP_Handler(srv))
 }
 
 func _AssistantService_ListConversations0_HTTP_Handler(srv AssistantServiceHTTPServer) func(ctx http.Context) error {
@@ -211,9 +215,30 @@ func _AssistantService_DeleteConversation0_HTTP_Handler(srv AssistantServiceHTTP
 	}
 }
 
+func _AssistantService_Feedback0_HTTP_Handler(srv AssistantServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in FeedbackRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAssistantServiceFeedback)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.Feedback(ctx, req.(*FeedbackRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*FeedbackResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AssistantServiceHTTPClient interface {
 	// DeleteConversation DeleteConversation 删除（软删）当前用户的一个会话。
 	DeleteConversation(ctx context.Context, req *DeleteConversationRequest, opts ...http.CallOption) (rsp *DeleteConversationResponse, err error)
+	// Feedback Feedback 对助手的某一轮回复评价（有帮助 / 没帮助，可附说明）；只能评本人会话的轮次。
+	Feedback(ctx context.Context, req *FeedbackRequest, opts ...http.CallOption) (rsp *FeedbackResponse, err error)
 	// ListConversations ListConversations 分页查询当前用户的会话，按最近更新倒序；page_size 上限 100。
 	ListConversations(ctx context.Context, req *ListConversationsRequest, opts ...http.CallOption) (rsp *ListConversationsResponse, err error)
 	// ListMessages ListMessages 查询一个会话的全部历史（按轮次聚合：用户消息 / 助手消息含工具步骤）。
@@ -239,6 +264,24 @@ func (c *AssistantServiceHTTPClientImpl) DeleteConversation(ctx context.Context,
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Feedback Feedback 对助手的某一轮回复评价（有帮助 / 没帮助，可附说明）；只能评本人会话的轮次。
+func (c *AssistantServiceHTTPClientImpl) Feedback(ctx context.Context, in *FeedbackRequest, opts ...http.CallOption) (*FeedbackResponse, error) {
+	var out FeedbackResponse
+	pattern := "/api/v1/assistant/feedback"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationAssistantServiceFeedback),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

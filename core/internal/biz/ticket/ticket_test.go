@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -17,6 +18,10 @@ func (r readerStub) Get(_ context.Context, id string) (*Ticket, error) {
 		return t, nil
 	}
 	return nil, ErrTicketNotFound
+}
+
+func (r readerStub) LockTx(ctx context.Context, _ txrun.Tx, id string) (*Ticket, error) {
+	return r.Get(ctx, id)
 }
 
 func (r readerStub) List(context.Context, TicketFilter, int64, int64) ([]*Ticket, int64, error) {

@@ -39,3 +39,5 @@ Icon
 
 # ===== 文档 =====
 docs/
+# 本地 go build 产物（122MB，别提交）
+core/server

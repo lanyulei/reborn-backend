@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/lanyulei/reborn/backend/k8s/internal/service"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/planeid"
 	"github.com/lanyulei/reborn/backend/kit/throttle"
 )
@@ -56,5 +58,46 @@ func TestInternalAuthFailureLimit(t *testing.T) {
 	now = now.Add(httpx.AuthFailureWindow)
 	if code := post(); code != http.StatusUnauthorized {
 		t.Fatalf("after the window: status %d, want 401", code)
+	}
+}
+
+// 登记地址：优先 server.advertise_addr；只写了旧键 server.http.advertise_addr 时沿用并 WARN 提示迁移（此前被静默丢弃、
+// 回落成主机名）；两者皆空由主机名与监听端口推出。
+func TestNewRegistryOptionsAdvertiseAddr(t *testing.T) {
+	t.Parallel()
+	newLogger := func() (*slog.Logger, *bytes.Buffer) {
+		var buf bytes.Buffer
+		return slog.New(slog.NewTextHandler(&buf, nil)), &buf
+	}
+	plane := &conf.Plane{}
+
+	logger, buf := newLogger()
+	opts, err := NewRegistryOptions(&conf.Server{AdvertiseAddr: "http://k8s-a:8060/", Http: &kitconf.HTTP{Addr: ":8060"}}, plane, logger)
+	if err != nil || opts.Addr != "http://k8s-a:8060" || buf.Len() != 0 {
+		t.Fatalf("new key: addr=%q err=%v log=%q", opts.Addr, err, buf.String())
+	}
+
+	logger, buf = newLogger()
+	opts, err = NewRegistryOptions(&conf.Server{Http: &kitconf.HTTP{Addr: ":8060", AdvertiseAddr: "http://k8s-legacy:8060"}}, plane, logger)
+	if err != nil || opts.Addr != "http://k8s-legacy:8060" {
+		t.Fatalf("legacy key: addr=%q err=%v", opts.Addr, err)
+	}
+	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "server.http.advertise_addr is deprecated") {
+		t.Fatalf("legacy key must warn about migration: %q", buf.String())
+	}
+
+	logger, buf = newLogger()
+	opts, err = NewRegistryOptions(&conf.Server{AdvertiseAddr: "http://k8s-a:8060", Http: &kitconf.HTTP{Addr: ":8060", AdvertiseAddr: "http://k8s-old:8060"}}, plane, logger)
+	if err != nil || opts.Addr != "http://k8s-a:8060" || !strings.Contains(buf.String(), "is ignored") {
+		t.Fatalf("both keys: addr=%q err=%v log=%q", opts.Addr, err, buf.String())
+	}
+
+	logger, buf = newLogger()
+	opts, err = NewRegistryOptions(&conf.Server{Http: &kitconf.HTTP{Addr: "0.0.0.0:9999"}}, plane, logger)
+	if err != nil || !strings.HasPrefix(opts.Addr, "http://") || !strings.HasSuffix(opts.Addr, ":9999") || buf.Len() != 0 {
+		t.Fatalf("derived: addr=%q err=%v log=%q", opts.Addr, err, buf.String())
+	}
+	if _, err := NewRegistryOptions(&conf.Server{Http: &kitconf.HTTP{Addr: "no-port"}}, plane, logger); err == nil {
+		t.Fatal("unparsable listen address must fail assembly")
 	}
 }

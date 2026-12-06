@@ -142,6 +142,9 @@ type TaskRepo interface {
 	Renew(ctx context.Context, task *Task, lease time.Duration) error
 	// Finish 以属主围栏写任务终态、运行统计与采集源 last_*；属主不符返回 ErrLeaseLost。
 	Finish(ctx context.Context, task *Task, status string, counts Counts, runErr string, samples []cmdbcontract.RunError) error
+	// Defer 以属主围栏把任务放回队列并推后 delay 再可领取（采集熔断打开期间用）：任务回到 pending、不计这次尝试、
+	// 本次运行记录删除、采集源 last_* 恢复为上一次运行的结果；属主不符返回 ErrLeaseLost。
+	Defer(ctx context.Context, task *Task, delay time.Duration) error
 }
 
 // SourceRepo 采集源只读仓储。

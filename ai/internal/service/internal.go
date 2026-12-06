@@ -21,6 +21,7 @@ import (
 	"github.com/lanyulei/reborn/backend/ai/internal/service/identity"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/planeid"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -30,7 +31,7 @@ import (
 )
 
 // ProviderSet is service providers.
-var ProviderSet = wire.NewSet(assistantservice.ProviderSet, NewInternalKey, NewInternalService)
+var ProviderSet = wire.NewSet(assistantservice.ProviderSet, NewInternalKey, wire.Struct(new(InternalDeps), "*"), NewInternalService)
 
 // InternalKey core 与 AI 数据面之间的身份头签名密钥环（plane.internal_key：逗号分隔多把，全部用于校验）。
 type InternalKey struct {
@@ -65,6 +66,7 @@ type InternalService struct {
 	verifier *planeid.Verifier
 	complete *bizcomplete.CompleteUsecase
 	status   StatusSource
+	mcp      MCPDiscoverer
 	unary    map[string]unaryHandler
 	streams  map[string]streamHandler
 	log      *slog.Logger
@@ -75,20 +77,36 @@ type StatusSource interface {
 	Status(ctx context.Context) aicontract.PlaneStatus
 }
 
+// MCPDiscoverer MCP 工具发现（data 层的 MCP 客户端实现）：连上登记的服务列出工具；服务不存在返回带 "not found" 的错误。
+type MCPDiscoverer interface {
+	Discover(ctx context.Context, serverID string) (*aicontract.MCPDiscoverResponse, error)
+}
+
+// InternalDeps InternalService 的依赖（wire.Struct 装配）。MCP 为 nil 时发现接口返回 503。
+type InternalDeps struct {
+	Key       InternalKey
+	Assistant *assistantservice.AssistantService
+	Chat      *assistantservice.AssistantChatService
+	Complete  *bizcomplete.CompleteUsecase
+	Status    StatusSource
+	MCP       MCPDiscoverer
+	Log       *slog.Logger
+}
+
 // NewInternalService new an InternalService：登记全部操作（proto full method → 实现）。密钥不足 32 字节时仍可启动，
 // 但所有请求都会被拒绝（401）。
-func NewInternalService(key InternalKey, assistant *assistantservice.AssistantService, chat *assistantservice.AssistantChatService,
-	complete *bizcomplete.CompleteUsecase, status StatusSource, log *slog.Logger,
-) *InternalService {
-	if key.Keys.Empty() {
-		log.Error("plane.internal_key is missing or shorter than 32 bytes: every internal request will be rejected")
+func NewInternalService(d InternalDeps) *InternalService {
+	if d.Key.Keys.Empty() {
+		d.Log.Error("plane.internal_key is missing or shorter than 32 bytes: every internal request will be rejected")
 	}
-	verifier := planeid.NewVerifier(key.Keys)
+	verifier := planeid.NewVerifier(d.Key.Keys)
 	verifier.MaxBody = aicontract.MaxEnvelopeBytes
-	s := &InternalService{verifier: verifier, complete: complete, status: status, unary: map[string]unaryHandler{}, streams: map[string]streamHandler{}, log: log}
+	s := &InternalService{verifier: verifier, complete: d.Complete, status: d.Status, mcp: d.MCP, unary: map[string]unaryHandler{}, streams: map[string]streamHandler{}, log: d.Log}
+	assistant, chat := d.Assistant, d.Chat
 	register(s, assistantv1.OperationAssistantServiceListConversations, assistant.ListConversations)
 	register(s, assistantv1.OperationAssistantServiceListMessages, assistant.ListMessages)
 	register(s, assistantv1.OperationAssistantServiceDeleteConversation, assistant.DeleteConversation)
+	register(s, assistantv1.OperationAssistantServiceFeedback, assistant.Feedback)
 	registerStream(s, assistantv1.OperationAssistantChatServiceChat, chat.StreamChat)
 	registerStream(s, assistantv1.OperationAssistantChatServiceConfirm, chat.StreamConfirm)
 	return s
@@ -149,6 +167,49 @@ func (s *InternalService) Register(handlePrefix func(prefix string, h http.Handl
 	handlePrefix(aicontract.InternalStreamPath, http.HandlerFunc(s.serveStream))
 	handle(aicontract.InternalCompletePath, http.HandlerFunc(s.serveComplete))
 	handle(aicontract.InternalStatusPath, http.HandlerFunc(s.serveStatus))
+	handle(aicontract.InternalMCPDiscoverPath, http.HandlerFunc(s.serveMCPDiscover))
+}
+
+// serveMCPDiscover POST MCP 工具发现：只接受 core 的服务身份；连不上服务按 502 AI_MCP_ERROR 返回（原因给管理员看）。
+func (s *InternalService) serveMCPDiscover(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeError(w, r, kerrors.New(http.StatusMethodNotAllowed, aicontract.ReasonInvalidArgument, "POST required"))
+		return
+	}
+	id, err := s.identify(r)
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	if !id.IsService() || id.Service != aicontract.ServiceCore {
+		s.writeError(w, r, kerrors.Unauthorized(aicontract.ReasonIdentity, "mcp discovery is only for the core service"))
+		return
+	}
+	if s.mcp == nil {
+		s.writeError(w, r, kerrors.ServiceUnavailable(aicontract.ReasonMCP, "mcp client is not configured"))
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<10))
+	if err != nil {
+		s.writeError(w, r, kerrors.BadRequest(aicontract.ReasonInvalidArgument, "cannot read request body"))
+		return
+	}
+	var req aicontract.MCPDiscoverRequest
+	if err := json.Unmarshal(raw, &req); err != nil || !idgen.IsUUIDFold(req.ServerID) {
+		s.writeError(w, r, kerrors.BadRequest(aicontract.ReasonInvalidArgument, "serverId must be a uuid"))
+		return
+	}
+	out, err := s.mcp.Discover(r.Context(), req.ServerID)
+	if err != nil {
+		if errors.Is(err, bizassistant.ErrMCPServerNotFound) {
+			s.writeError(w, r, kerrors.NotFound(aicontract.ReasonNotFound, "mcp server not found"))
+			return
+		}
+		s.log.WarnContext(r.Context(), "mcp discovery failed", "server", req.ServerID, "error", err)
+		s.writeError(w, r, kerrors.New(http.StatusBadGateway, aicontract.ReasonMCP, err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // serveStatus GET 能力状态（带身份头）。
@@ -232,7 +293,7 @@ func (s *InternalService) readEnvelope(r *http.Request, id planeid.Identity) (co
 	}
 	req := &identity.Request{
 		Identity: id, Delegated: env.Delegated, AllowedTools: env.AllowedTools, HasAllowed: env.AllowedTools != nil || (env.Actor != nil && env.Actor.IsAdmin),
-		CatalogVersion: env.CatalogVersion, Actor: env.Actor, Context: env.Context,
+		CatalogVersion: env.CatalogVersion, Actor: env.Actor, Context: env.Context, Spec: env.Spec,
 	}
 	return identity.WithRequest(r.Context(), req), &env, nil
 }

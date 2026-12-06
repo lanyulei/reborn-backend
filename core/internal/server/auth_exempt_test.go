@@ -15,7 +15,7 @@ func TestAuthExemptWithinAuthzExempt(t *testing.T) {
 			t.Errorf("operation %q 免认证但未免授权", e.Name)
 		}
 	}
-	for _, op := range []string{service.OperationK8sExecConnect, service.OperationJobOpenFire, "/system.v1.AuthService/Login"} {
+	for _, op := range []string{service.OperationK8sExecConnect, service.OperationJobOpenFire, service.OperationCicdWebhook, service.OperationCicdOpenRun, service.OperationCicdBadge, "/system.v1.AuthService/Login"} {
 		if !authExempt(op) {
 			t.Errorf("operation %q must be anonymous", op)
 		}

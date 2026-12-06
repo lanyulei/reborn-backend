@@ -51,11 +51,13 @@ var permissionCatalog = slices.Concat(
 	catalogSystemAdmin,
 	catalogNotify,
 	catalogAssistant,
+	catalogAgent,
 	catalogKnowledge,
 	catalogCmdb,
 	catalogOncall,
 	catalogMonitor,
 	catalogJob,
+	catalogCicd,
 	catalogK8s,
 	catalogIncident,
 )

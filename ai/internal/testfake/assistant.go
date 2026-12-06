@@ -20,6 +20,8 @@ var (
 	_ biz.MessageRepo      = messageView{}
 	_ biz.ToolCallRepo     = toolCallView{}
 	_ biz.ChatModel        = (*ChatModel)(nil)
+	_ biz.SkillStore       = (*SkillStore)(nil)
+	_ biz.MemoryStore      = (*MemoryStore)(nil)
 )
 
 // AssistantStore 是 assistant 域三个仓储接口的内存实现（独立于 Store：三个
@@ -68,6 +70,44 @@ func (s *AssistantStore) ToolCall(id string) *biz.ToolCall {
 	cp := *tc
 	return &cp
 }
+
+// Conversation 测试辅助：按 ID 读取会话副本（含摘要列）；不存在返回 nil。
+func (s *AssistantStore) Conversation(id string) *biz.Conversation {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.conversations[id]
+	if !ok {
+		return nil
+	}
+	cp := e.conv
+	return &cp
+}
+
+// AllToolCalls 全部审计记录的副本（评测与断言用）。
+func (s *AssistantStore) AllToolCalls() []*biz.ToolCall {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*biz.ToolCall, 0, len(s.toolCalls))
+	for _, tc := range s.toolCalls {
+		cp := *tc
+		out = append(out, &cp)
+	}
+	slices.SortFunc(out, func(a, b *biz.ToolCall) int { return a.CreateTime.Compare(b.CreateTime) })
+	return out
+}
+
+// LeaseUntil 会话当前租约的到期时间（零值 = 没有租约）。
+func (s *AssistantStore) LeaseUntil(id string) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if e, ok := s.conversations[id]; ok && e.runToken != "" {
+		return e.leaseUntil
+	}
+	return time.Time{}
+}
+
+// LeaseHeld 会话当前是否有未过期的租约。
+func (s *AssistantStore) LeaseHeld(id string) bool { return s.LeaseUntil(id).After(time.Now()) }
 
 // SeedToolCall 测试辅助：预置一条审计记录（如伪造 pending 以验证回环授权）。
 func (s *AssistantStore) SeedToolCall(tc *biz.ToolCall) {
@@ -139,6 +179,11 @@ func (v conversationView) SoftDelete(_ context.Context, id, userID string, _ tim
 		return biz.ErrConversationNotFound
 	}
 	e.deleted = true
+	for _, child := range v.s.conversations {
+		if child.conv.ParentID == id && child.conv.UserID == userID {
+			child.deleted = true
+		}
+	}
 	return nil
 }
 
@@ -156,6 +201,17 @@ func (v conversationView) AcquireLease(_ context.Context, id, userID, token stri
 	return true, nil
 }
 
+func (v conversationView) RenewLease(_ context.Context, id, token string, ttl time.Duration) (bool, error) {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	e, ok := v.s.conversations[id]
+	if !ok || e.runToken != token {
+		return false, nil
+	}
+	e.leaseUntil = time.Now().Add(ttl)
+	return true, nil
+}
+
 func (v conversationView) ReleaseLease(_ context.Context, id, token string) error {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
@@ -163,6 +219,91 @@ func (v conversationView) ReleaseLease(_ context.Context, id, token string) erro
 		e.runToken, e.leaseUntil = "", time.Time{}
 	}
 	return nil
+}
+
+func (v conversationView) SaveSummary(_ context.Context, id, summary string, upToSeq int32) error {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	if e, ok := v.s.conversations[id]; ok && !e.deleted && e.conv.SummarySeq < upToSeq {
+		e.conv.Summary, e.conv.SummarySeq = summary, upToSeq
+	}
+	return nil
+}
+
+func (v conversationView) SavePlan(_ context.Context, id string, plan json.RawMessage) error {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	if e, ok := v.s.conversations[id]; ok {
+		e.conv.Plan = append(json.RawMessage(nil), plan...)
+	}
+	return nil
+}
+
+func (v conversationView) MarkTainted(_ context.Context, id string) error {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	if e, ok := v.s.conversations[id]; ok {
+		e.conv.Tainted = true
+	}
+	return nil
+}
+
+// SkillStore 是 biz.SkillStore 的内存实现：按名字登记技能，停用的不可见。
+type SkillStore struct {
+	mu     sync.RWMutex
+	skills map[string]*biz.Skill
+	// Err 非 nil 时两个方法都返回它（模拟技能表不可用）。
+	Err error
+}
+
+// NewSkillStore new a SkillStore。
+func NewSkillStore() *SkillStore { return &SkillStore{skills: map[string]*biz.Skill{}} }
+
+// Put 登记（或覆盖）一个启用的技能。
+func (s *SkillStore) Put(skill biz.Skill) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := skill
+	cp.Tools = slices.Clone(skill.Tools)
+	s.skills[skill.Name] = &cp
+}
+
+// Remove 删除（停用）一个技能。
+func (s *SkillStore) Remove(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.skills, name)
+}
+
+// ListEnabled implements biz.SkillStore。
+func (s *SkillStore) ListEnabled(context.Context) ([]biz.SkillSummary, error) {
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]biz.SkillSummary, 0, len(s.skills))
+	for _, sk := range s.skills {
+		out = append(out, biz.SkillSummary{Name: sk.Name, Title: sk.Title, Description: sk.Description, Tools: slices.Clone(sk.Tools)})
+	}
+	slices.SortFunc(out, func(a, b biz.SkillSummary) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// GetEnabled implements biz.SkillStore。
+func (s *SkillStore) GetEnabled(_ context.Context, name string) (*biz.Skill, error) {
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	sk, ok := s.skills[name]
+	if !ok {
+		return nil, biz.ErrSkillNotFound
+	}
+	cp := *sk
+	cp.Tools = slices.Clone(sk.Tools)
+	return &cp, nil
 }
 
 type messageView struct{ s *AssistantStore }
@@ -273,6 +414,105 @@ func (v toolCallView) Finish(_ context.Context, in *biz.ToolCall) error {
 		return errors.New("testfake: tool call not found")
 	}
 	tc.Status, tc.Output, tc.Error, tc.DurationMS, tc.ResolveTime = in.Status, in.Output, in.Error, in.DurationMS, in.ResolveTime
+	tc.FullOutput = in.FullOutput
+	return nil
+}
+
+func (v toolCallView) GetOutput(_ context.Context, id, conversationID string) (json.RawMessage, error) {
+	v.s.mu.RLock()
+	defer v.s.mu.RUnlock()
+	tc, ok := v.s.toolCalls[id]
+	if !ok || tc.ConversationID != conversationID || len(tc.FullOutput) == 0 {
+		return nil, nil
+	}
+	return append(json.RawMessage(nil), tc.FullOutput...), nil
+}
+
+// TurnStore 是 biz.TurnRecorder 的内存实现。
+type TurnStore struct {
+	mu    sync.Mutex
+	Turns []*biz.Turn
+	// Feedbacks 轮次 → 分值。
+	Feedbacks map[string]int
+}
+
+// NewTurnStore new a TurnStore。
+func NewTurnStore() *TurnStore { return &TurnStore{Feedbacks: map[string]int{}} }
+
+// Record implements biz.TurnRecorder。
+func (t *TurnStore) Record(_ context.Context, turn *biz.Turn) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cp := *turn
+	t.Turns = append(t.Turns, &cp)
+	return nil
+}
+
+// Feedback implements biz.TurnRecorder。
+func (t *TurnStore) Feedback(_ context.Context, turnID, userID string, score int, _ string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, turn := range t.Turns {
+		if turn.ID == turnID && turn.UserID == userID {
+			t.Feedbacks[turnID] = score
+			return nil
+		}
+	}
+	return biz.ErrConversationNotFound
+}
+
+// Last 最近记录的一轮（没有返回 nil）。
+func (t *TurnStore) Last() *biz.Turn {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.Turns) == 0 {
+		return nil
+	}
+	cp := *t.Turns[len(t.Turns)-1]
+	return &cp
+}
+
+// MemoryStore 是 biz.MemoryStore 的内存实现。
+type MemoryStore struct {
+	mu      sync.Mutex
+	Entries []biz.MemoryEntry
+	Err     error
+}
+
+// NewMemoryStore new a MemoryStore。
+func NewMemoryStore() *MemoryStore { return &MemoryStore{} }
+
+// Recall implements biz.MemoryStore（只返回 active 的）。
+func (m *MemoryStore) Recall(_ context.Context, scopes []biz.MemoryScope, _ string, limit int) ([]biz.MemoryItem, error) {
+	if m.Err != nil {
+		return nil, m.Err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []biz.MemoryItem
+	for i := len(m.Entries) - 1; i >= 0 && len(out) < limit; i-- {
+		e := m.Entries[i]
+		if e.Status != biz.MemoryActive {
+			continue
+		}
+		for _, sc := range scopes {
+			if sc.Scope == e.Scope && sc.Key == e.Key {
+				out = append(out, biz.MemoryItem{Scope: e.Scope, Key: e.Key, Content: e.Content})
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// Save implements biz.MemoryStore。
+func (m *MemoryStore) Save(_ context.Context, e biz.MemoryEntry) error {
+	if m.Err != nil {
+		return m.Err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Entries = append(m.Entries, e)
 	return nil
 }
 
@@ -375,3 +615,29 @@ func NewLoopback() *Loopback {
 
 // SetURL 注入回环目标地址。
 func (l *Loopback) SetURL(u string) { l.url.Store(u) }
+
+// FollowupStore 跟进事项存储的内存桩：记下登记的条目；同一条链重复登记返回 ErrFollowupExists；Fail 非 nil 时返回它。
+type FollowupStore struct {
+	mu      sync.Mutex
+	Entries []biz.FollowupEntry
+	Fail    error
+}
+
+// NewFollowupStore new a FollowupStore.
+func NewFollowupStore() *FollowupStore { return &FollowupStore{} }
+
+// Schedule implements biz.FollowupStore.
+func (s *FollowupStore) Schedule(_ context.Context, e biz.FollowupEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Fail != nil {
+		return s.Fail
+	}
+	for _, old := range s.Entries {
+		if old.RootRunID == e.RootRunID {
+			return biz.ErrFollowupExists
+		}
+	}
+	s.Entries = append(s.Entries, e)
+	return nil
+}

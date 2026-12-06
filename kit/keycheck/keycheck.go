@@ -109,11 +109,10 @@ func Run(ctx context.Context, dsn string, owner bool, keys ...Key) ([]Result, er
 }
 
 // effective 参与核对的密钥取值：Master 取 secretbox 多把写法里的当前密钥，其余原样。
-func effective(name, secret string) string {
-	if name == Master {
-		return secretbox.CurrentKey(secret)
-	}
-	return secret
+// effective 参与指纹的取值：配置值可以是逗号分隔的多把密钥（主密钥、内部签名密钥的轮换期都写成 `新,旧`），
+// 只对第一把（当前）算指纹——否则轮换中间态两边虽然配置一致也会与已登记的指纹不符。
+func effective(_ string, secret string) string {
+	return secretbox.CurrentKey(secret)
 }
 
 func check(ctx context.Context, conn *pgx.Conn, owner bool, k Key) (string, error) {

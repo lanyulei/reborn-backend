@@ -120,6 +120,16 @@ func (m *mutation) commit(ctx context.Context) error {
 			return err
 		}
 	}
+	if m.uc.x.Agents != nil {
+		for _, ev := range m.events {
+			if ev.Type == EventOpened {
+				if err := m.uc.x.Agents.OnIncidentOpened(ctx, m.tx, m.inc); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
 	for _, a := range m.actions {
 		id, err := idgen.NewID()
 		if err != nil {

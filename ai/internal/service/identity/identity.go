@@ -23,6 +23,8 @@ type Request struct {
 	CatalogVersion string
 	Actor          *aicontract.Actor
 	Context        *aicontract.ContextText
+	// Spec 运行规格（nil = 缺省）。
+	Spec *aicontract.RunSpec
 }
 
 type ctxKey struct{}
@@ -64,4 +66,12 @@ func Bearer(ctx context.Context) string {
 		return "Bearer " + r.Delegated
 	}
 	return ""
+}
+
+// Spec 当前请求的运行规格；没有返回 nil（缺省）。
+func Spec(ctx context.Context) *aicontract.RunSpec {
+	if r := FromContext(ctx); r != nil {
+		return r.Spec
+	}
+	return nil
 }

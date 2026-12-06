@@ -11,6 +11,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/ai/internal/conf"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/google/wire"
@@ -21,6 +22,7 @@ import (
 var ProviderSet = wire.NewSet(
 	NewData, NewTxManager, wire.Bind(new(txrun.Manager), new(*TxManager)),
 	NewHealth, NewStatus,
+	NewSecretBox, wire.Bind(new(secretbox.Opener), new(*secretbox.Box)),
 )
 
 // dataPingTimeout 启动阶段连通性检查超时。

@@ -382,12 +382,12 @@ const file_system_v1_operation_log_proto_rawDesc = "" +
 	"latency_ms\x18\f \x01(\x05R\tlatencyMs\x12\x18\n" +
 	"\arequest\x18\r \x01(\tR\arequest\x12;\n" +
 	"\vcreate_time\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xf6\x03\n" +
+	"createTime\"\xf7\x03\n" +
 	"\x18ListOperationLogsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12(\n" +
-	"\busername\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\busername\x88\x01\x01\x12%\n" +
-	"\auser_id\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18$H\x01R\x06userId\x88\x01\x01\x12+\n" +
+	"\busername\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\busername\x88\x01\x01\x12&\n" +
+	"\auser_id\x18\x04 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x01R\x06userId\x88\x01\x01\x12+\n" +
 	"\toperation\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02H\x02R\toperation\x88\x01\x01\x12%\n" +
 	"\x06target\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01H\x03R\x06target\x88\x01\x01\x12\x1b\n" +
 	"\x06failed\x18\a \x01(\bH\x04R\x06failed\x88\x01\x01\x12>\n" +
@@ -405,9 +405,9 @@ const file_system_v1_operation_log_proto_rawDesc = "" +
 	"\t_end_time\"`\n" +
 	"\x19ListOperationLogsResponse\x12-\n" +
 	"\x05items\x18\x01 \x03(\v2\x17.system.v1.OperationLogR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\xde\x01\n" +
-	"\x13OperationLogService\x12\xc6\x01\n" +
-	"\x11ListOperationLogs\x12#.system.v1.ListOperationLogsRequest\x1a$.system.v1.ListOperationLogsResponse\"f\xc2\xf3\x18\x12查询操作日志\xca\xf3\x18(system.operation_log.list_operation_logs\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/system/operation-logB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"\x05total\x18\x02 \x01(\x03R\x05total2\xe2\x01\n" +
+	"\x13OperationLogService\x12\xca\x01\n" +
+	"\x11ListOperationLogs\x12#.system.v1.ListOperationLogsRequest\x1a$.system.v1.ListOperationLogsResponse\"j\xc2\xf3\x18\x12查询操作日志\xca\xf3\x18(system.operation_log.list_operation_logs\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/system/operation-logB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_operation_log_proto_rawDescOnce sync.Once

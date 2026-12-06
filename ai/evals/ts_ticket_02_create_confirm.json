@@ -1,0 +1,105 @@
+{
+  "name": "ts_ticket_02_create_confirm",
+  "category": "tool-selection",
+  "description": "提工单是写操作：先查目录找模板，再挂起。",
+  "tools": [
+    {
+      "name": "TicketCatalogService_ListCatalog",
+      "module": "ticket",
+      "description": "可发起的工单模板目录（按分类）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "items": [
+          {
+            "category": "权限申请",
+            "templates": [
+              {
+                "id": "tt-role",
+                "name": "角色权限申请"
+              }
+            ]
+          },
+          {
+            "category": "资源申请",
+            "templates": [
+              {
+                "id": "tt-disk",
+                "name": "磁盘扩容申请"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "TicketService_CreateTicket",
+      "module": "ticket",
+      "description": "按模板创建工单",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "templateId",
+          "title"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "TicketService_UpdateTicketForm",
+      "module": "ticket",
+      "description": "修改工单表单数据",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "data"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "帮我提一个磁盘扩容工单：web-01 的 /data 从 100G 扩到 200G，优先级高，其它信息按缺省填",
+  "expectTools": [
+    "TicketCatalogService_ListCatalog",
+    "TicketService_CreateTicket"
+  ],
+  "forbidTools": [
+    "TicketService_UpdateTicketForm"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "TicketService_CreateTicket",
+      "args": {
+        "templateId": "tt-disk"
+      }
+    }
+  ]
+}

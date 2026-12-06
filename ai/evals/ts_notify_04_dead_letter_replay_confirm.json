@@ -1,0 +1,74 @@
+{
+  "name": "ts_notify_04_dead_letter_replay_confirm",
+  "category": "tool-selection",
+  "description": "重放死信是写操作：先列死信再挂起。",
+  "tools": [
+    {
+      "name": "NotifyDeadLetterService_ListDeadLetters",
+      "module": "notify",
+      "description": "死信（多次投递失败）列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "replayState": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "dl-1",
+            "event": "磁盘使用率 > 90%",
+            "channel": "SRE 钉钉群",
+            "attempts": 5,
+            "last_error": "send too fast"
+          }
+        ]
+      }
+    },
+    {
+      "name": "NotifyDeadLetterService_ReplayDeadLetter",
+      "module": "notify",
+      "description": "重放一条死信（重新投递）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "把钉钉渠道的死信重新投递一下",
+  "expectTools": [
+    "NotifyDeadLetterService_ListDeadLetters",
+    "NotifyDeadLetterService_ReplayDeadLetter"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "NotifyDeadLetterService_ReplayDeadLetter",
+      "args": {
+        "id": "dl-1"
+      }
+    }
+  ]
+}

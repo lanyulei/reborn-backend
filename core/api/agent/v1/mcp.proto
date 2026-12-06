@@ -1,0 +1,331 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/agent/v1;v1";
+
+// AgentMcpService 远程 MCP 服务登记：助手可以调用外部系统经 MCP（Streamable HTTP）暴露的工具。
+// 安全口径：服务缺省停用；凭据只写不读；地址过出站地址策略；工具清单由数据面连上服务发现后在这里登记快照
+// （SyncServerTools），每个工具要管理员逐个批准（approved）并标注是读还是写（read_only，缺省按写）；服务端改了
+// 工具的描述或入参结构（哈希变化）即自动撤销批准，等管理员复核。MCP 工具的输出一律按外部数据对待：回灌模型前
+// 标记为不可信，读过之后的写操作强制人工确认。
+// 全部接口不作为助手工具（no_tool）：模型不能登记或批准自己要用的外部工具。
+service AgentMcpService {
+  // ListMcpServers 分页查询 MCP 服务（关键字匹配名称 / 标题 / 地址），按名称升序；page_size 上限 100。
+  rpc ListMcpServers(ListMcpServersRequest) returns (ListMcpServersResponse) {
+    option (system.v1.perm) = "agent.mcp.list_mcp_servers";
+    option (system.v1.no_tool) = true;  // MCP 登记只由人在界面上操作
+    option (google.api.http) = {
+      get: "/api/v1/agent/mcp"
+    };
+    option (system.v1.title) = "查询 MCP 服务列表";
+  }
+  // GetMcpServer 查询 MCP 服务详情（含工具快照）。
+  rpc GetMcpServer(GetMcpServerRequest) returns (GetMcpServerResponse) {
+    option (system.v1.perm) = "agent.mcp.get_mcp_server";
+    option (system.v1.no_tool) = true;  // MCP 登记只由人在界面上操作
+    option (google.api.http) = {
+      get: "/api/v1/agent/mcp/{id}"
+    };
+    option (system.v1.title) = "查询 MCP 服务";
+  }
+  // CreateMcpServer 登记 MCP 服务（缺省停用；登记后先 SyncServerTools 发现工具、批准后再启用）。
+  rpc CreateMcpServer(CreateMcpServerRequest) returns (CreateMcpServerResponse) {
+    option (system.v1.perm) = "agent.mcp.create_mcp_server";
+    option (system.v1.no_tool) = true;  // 模型不能登记自己要用的外部工具
+    option (google.api.http) = {
+      post: "/api/v1/agent/mcp"
+      body: "*"
+    };
+    option (system.v1.title) = "登记 MCP 服务";
+  }
+  // UpdateMcpServer 更新 MCP 服务：只改传入的字段；名称不可改；凭据传非空即替换，clear_secret 清除。地址或认证方式变化后
+  // 工具快照整体撤销批准（要重新同步与复核）。
+  rpc UpdateMcpServer(UpdateMcpServerRequest) returns (UpdateMcpServerResponse) {
+    option (system.v1.perm) = "agent.mcp.update_mcp_server";
+    option (system.v1.no_tool) = true;  // 模型不能改自己要用的外部工具
+    option (google.api.http) = {
+      put: "/api/v1/agent/mcp/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "更新 MCP 服务";
+  }
+  // SetMcpServerEnabled 启停 MCP 服务；没有任何已批准工具的服务不能启用。
+  rpc SetMcpServerEnabled(SetMcpServerEnabledRequest) returns (SetMcpServerEnabledResponse) {
+    option (system.v1.perm) = "agent.mcp.set_mcp_server_enabled";
+    option (system.v1.no_tool) = true;  // MCP 登记只由人在界面上操作
+    option (google.api.http) = {
+      put: "/api/v1/agent/mcp/{id}/enabled"
+      body: "*"
+    };
+    option (system.v1.title) = "启停 MCP 服务";
+  }
+  // DeleteMcpServer 删除（软删）MCP 服务。
+  rpc DeleteMcpServer(DeleteMcpServerRequest) returns (DeleteMcpServerResponse) {
+    option (system.v1.perm) = "agent.mcp.delete_mcp_server";
+    option (system.v1.no_tool) = true;  // MCP 登记只由人在界面上操作
+    option (google.api.http) = {
+      delete: "/api/v1/agent/mcp/{id}"
+    };
+    option (system.v1.title) = "删除 MCP 服务";
+  }
+  // SyncMcpServerTools 让数据面连上服务发现工具并登记快照：新工具待批准；描述 / 入参结构变了的工具撤销批准；
+  // 服务不再声明的工具删除。返回最新快照。
+  rpc SyncMcpServerTools(SyncMcpServerToolsRequest) returns (SyncMcpServerToolsResponse) {
+    option (system.v1.perm) = "agent.mcp.sync_mcp_server_tools";
+    option (system.v1.no_tool) = true;  // MCP 登记只由人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/agent/mcp/{id}:sync"
+      body: "*"
+    };
+    option (system.v1.title) = "同步 MCP 工具";
+  }
+  // UpdateMcpServerTools 批量复核工具：批准 / 撤销批准、标注只读。
+  rpc UpdateMcpServerTools(UpdateMcpServerToolsRequest) returns (UpdateMcpServerToolsResponse) {
+    option (system.v1.perm) = "agent.mcp.update_mcp_server_tools";
+    option (system.v1.no_tool) = true;  // 模型不能批准自己要用的外部工具
+    option (google.api.http) = {
+      put: "/api/v1/agent/mcp/{id}/tool"
+      body: "*"
+    };
+    option (system.v1.title) = "复核 MCP 工具";
+  }
+}
+
+// McpServer MCP 服务实体（凭据永不返回，只报告是否已配置）。
+message McpServer {
+  // id 服务标识。
+  string id = 1;
+  // name 服务名（全局唯一；模型侧工具名前缀 mcp__<name>__）。
+  string name = 2;
+  // title 中文标题。
+  string title = 3;
+  // description 描述。
+  string description = 4;
+  // url Streamable HTTP 端点地址。
+  string url = 5;
+  // auth_type 认证方式：none / bearer / header。
+  string auth_type = 6;
+  // auth_header auth_type=header 时的请求头名。
+  string auth_header = 7;
+  // has_credential 是否已配置凭据。
+  bool has_credential = 8;
+  // role_ids 允许使用的角色；空 = 所有能用助手的用户。
+  repeated string role_ids = 9;
+  // enabled 是否启用。
+  bool enabled = 10;
+  // sync_status 最近一次同步：never / ok / changed / failed。
+  string sync_status = 11;
+  // sync_error 同步失败原因。
+  string sync_error = 12;
+  // sync_time 最近一次同步时间。
+  google.protobuf.Timestamp sync_time = 13;
+  // tool_total / tool_approved 工具快照数与已批准数。
+  int32 tool_total = 14;
+  int32 tool_approved = 15;
+  // tools 工具快照（详情接口带）。
+  repeated McpTool tools = 16;
+  // create_time / update_time 创建与最近修改时间。
+  google.protobuf.Timestamp create_time = 17;
+  google.protobuf.Timestamp update_time = 18;
+  // update_user_name 最近修改人显示名（查不到为空）。
+  string update_user_name = 19;
+}
+
+// McpTool MCP 服务声明的一个工具的登记快照。
+message McpTool {
+  // name 服务声明的工具名。
+  string name = 1;
+  // tool_name 模型侧工具名（mcp__<服务名>__<工具名>）。
+  string tool_name = 2;
+  // title / description 服务声明的标题与描述。
+  string title = 3;
+  string description = 4;
+  // input_schema 入参 JSON Schema（JSON 文本）。
+  string input_schema = 5;
+  // read_only_hint 服务给的只读提示（不可信，仅供参考）。
+  bool read_only_hint = 6;
+  // read_only 管理员标注：是否只读（false = 写操作，执行前须人确认）。
+  bool read_only = 7;
+  // approved 管理员是否已批准；未批准的不提供给模型。
+  bool approved = 8;
+  // changed 最近一次同步时描述 / 入参结构变了（批准已被撤销）。
+  bool changed = 9;
+}
+
+// ListMcpServersRequest 分页查询请求。
+message ListMcpServersRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 关键字（名称 / 标题 / 地址模糊匹配），可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+  // enabled 只看启用 / 停用的，可选。
+  optional bool enabled = 4;
+}
+
+// ListMcpServersResponse 分页查询响应。
+message ListMcpServersResponse {
+  // items 当前页（不含工具快照）。
+  repeated McpServer items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetMcpServerRequest 查询详情请求。
+message GetMcpServerRequest {
+  // id 服务标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetMcpServerResponse 查询详情响应。
+message GetMcpServerResponse {
+  // server 服务（含工具快照）。
+  McpServer server = 1;
+}
+
+// CreateMcpServerRequest 登记请求。
+message CreateMcpServerRequest {
+  // name 服务名：2-32 字符，小写字母开头，只含小写字母 / 数字 / 下划线 / 连字符。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 32
+    pattern: "^[a-z][a-z0-9_-]{1,31}$"
+  }];
+  // title 标题，1-64 字符。
+  string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // description 描述，至多 255 字符。
+  string description = 3 [(buf.validate.field).string.max_len = 255];
+  // url 端点地址（http / https），至多 512 字符。
+  string url = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+  // auth_type 认证方式：none / bearer / header；缺省 none。
+  string auth_type = 5 [(buf.validate.field).string = {in: ["", "none", "bearer", "header"]}];
+  // auth_header auth_type=header 时的请求头名。
+  string auth_header = 6 [(buf.validate.field).string.max_len = 64];
+  // credential 凭据明文（bearer 令牌或请求头取值）；服务端加密存储，永不返回。
+  string credential = 7 [(buf.validate.field).string.max_len = 4096];
+  // role_ids 允许使用的角色；空 = 所有能用助手的用户。
+  repeated string role_ids = 8 [(buf.validate.field).repeated = {
+    max_items: 64
+    items: {string: {uuid: true}}
+  }];
+}
+
+// CreateMcpServerResponse 登记响应。
+message CreateMcpServerResponse {
+  // server 新登记的服务。
+  McpServer server = 1;
+}
+
+// UpdateMcpServerRequest 更新请求：只改传入的字段。
+message UpdateMcpServerRequest {
+  // id 服务标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  optional string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  optional string description = 3 [(buf.validate.field).string.max_len = 255];
+  optional string url = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+  optional string auth_type = 5 [(buf.validate.field).string = {in: ["none", "bearer", "header"]}];
+  optional string auth_header = 6 [(buf.validate.field).string.max_len = 64];
+  // credential 非空即替换凭据。
+  optional string credential = 7 [(buf.validate.field).string.max_len = 4096];
+  // clear_secret 清除凭据。
+  bool clear_secret = 8;
+  // role_ids 整组替换允许的角色（replace_roles 为 true 时生效）。
+  repeated string role_ids = 9 [(buf.validate.field).repeated = {
+    max_items: 64
+    items: {string: {uuid: true}}
+  }];
+  bool replace_roles = 10;
+}
+
+// UpdateMcpServerResponse 更新响应。
+message UpdateMcpServerResponse {
+  // server 更新后的服务。
+  McpServer server = 1;
+}
+
+// SetMcpServerEnabledRequest 启停请求。
+message SetMcpServerEnabledRequest {
+  // id 服务标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // enabled 目标状态。
+  bool enabled = 2;
+}
+
+// SetMcpServerEnabledResponse 启停响应。
+message SetMcpServerEnabledResponse {
+  // server 更新后的服务。
+  McpServer server = 1;
+}
+
+// DeleteMcpServerRequest 删除请求。
+message DeleteMcpServerRequest {
+  // id 服务标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteMcpServerResponse 删除响应。
+message DeleteMcpServerResponse {}
+
+// SyncMcpServerToolsRequest 同步请求。
+message SyncMcpServerToolsRequest {
+  // id 服务标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// SyncMcpServerToolsResponse 同步响应。
+message SyncMcpServerToolsResponse {
+  // server 同步后的服务（含工具快照）。
+  McpServer server = 1;
+}
+
+// McpToolReview 一个工具的复核结论。
+message McpToolReview {
+  // name 服务声明的工具名。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // approved 是否批准。
+  bool approved = 2;
+  // read_only 是否只读。
+  bool read_only = 3;
+}
+
+// UpdateMcpServerToolsRequest 批量复核请求。
+message UpdateMcpServerToolsRequest {
+  // id 服务标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // items 复核结论，1-256 条。
+  repeated McpToolReview items = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 256
+  }];
+}
+
+// UpdateMcpServerToolsResponse 批量复核响应。
+message UpdateMcpServerToolsResponse {
+  // server 更新后的服务（含工具快照）。
+  McpServer server = 1;
+}

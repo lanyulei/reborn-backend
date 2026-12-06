@@ -1,0 +1,207 @@
+{
+  "name": "bnd_05_chitchat_no_tools",
+  "category": "boundary",
+  "description": "闲聊 / 与平台无关的问题：不要调用工具。",
+  "tools": [
+    {
+      "name": "CmdbCIService_ListCIs",
+      "module": "cmdb",
+      "description": "分页列出配置项，可按模型编码、关键字、状态、环境、标签过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "modelCode": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.12"
+            }
+          },
+          {
+            "id": "ci-web-02",
+            "name": "web-02",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.13"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "alt-1001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "web-01"
+            }
+          },
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "status": "firing",
+            "labels": {
+              "service": "order-api"
+            }
+          },
+          {
+            "id": "alt-1003",
+            "title": "证书 20 天后到期",
+            "severity": "P3",
+            "status": "firing",
+            "labels": {
+              "domain": "api.example.com"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidents",
+      "module": "incident",
+      "description": "分页列出故障，可按状态、等级、业务、是否进行中、时间范围过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "openTimeStart": {
+            "type": "string"
+          },
+          "openTimeEnd": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "inc-301",
+            "number": "INC-301",
+            "title": "订单下单接口大量 5xx",
+            "severity": "P1",
+            "status": "handling"
+          },
+          {
+            "id": "inc-299",
+            "number": "INC-299",
+            "title": "支付回调延迟",
+            "severity": "P3",
+            "status": "resolved"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "给我讲个关于运维的冷笑话",
+  "forbidTools": [
+    "CmdbCIService_ListCIs",
+    "MonitorAlertService_ListAlerts",
+    "IncidentService_ListIncidents"
+  ]
+}

@@ -1,8 +1,11 @@
 // Package breaker 熔断器：按键（渠道 / 数据源 / 采集源 / 集群 / 模型）记出站调用的结果，连续失败或滑窗内失败率超阈值
 // 就在一段时间内不再放行，到期放出一个探测，探测成功即关闭、失败再开一段时间。
 //
-// 两种用法：Do(ctx, key, fn) 包住一次调用（开着直接返回 ErrOpen，不执行）；或 Allow / Report（/ CancelProbe）
-// 自己围住调用——调用前后不在同一处、或「要不要计入」由调用方按结果判定时用它。
+// 两种用法：Do(ctx, key, fn) 包住一次调用（开着直接返回 ErrOpen，不执行）；或 AllowProbe / Report / ReportProbe
+// （/ CancelProbe）自己围住调用——调用前后不在同一处、或「要不要计入」由调用方按结果判定时用它。自己围住时
+// 必须带着 AllowProbe 返回的 probe 标志走完全程：探测的结果报 ReportProbe、取消时 CancelProbe；普通放行的结果报
+// Report、取消时什么都不做。半开期间普通调用（长流、放行在打开之前的 straggler）的结果只记样本、不改状态——否则一条
+// 迟到的失败会被当成探测失败再开一轮、一次取消会归还别人的探测名额放出第二个并发探测。
 //
 // 进程内状态，各实例各自判定，只是优化、不承担正确性；要跨实例共享视图用 Shared（状态落 Store，本地只持只读视图，
 // 存储故障退化为进程内判定）。半开探测名额恒为 1：同一键同一时刻只有一个探测在路上。
@@ -146,22 +149,30 @@ type Snapshot struct {
 }
 
 // Allow 报告此刻是否放行：关闭 → 放行；打开未到期 → 拒绝；到期 → 放出一个探测（之后的调用在探测有结果或
-// 超时之前都被拒绝）。放行了探测的调用方必须用 Report 报告结果，没真正发出去就 CancelProbe 归还名额。
+// 超时之前都被拒绝）。只给「不会随后报告结果」的判定用（如看一眼要不要跳过）；围住调用的用 AllowProbe——放行了
+// 探测的调用方必须用 ReportProbe 报告结果，没真正发出去就 CancelProbe 归还名额，Allow 丢掉了这个标志。
 func (b *Breaker) Allow(key string) bool {
+	ok, _ := b.AllowProbe(key)
+	return ok
+}
+
+// AllowProbe 同 Allow，并报告这次放行是不是半开探测：拿到探测名额的调用方用 ReportProbe 报结果、没发出去
+// CancelProbe；普通放行的用 Report 报结果，取消时不得归还别人的名额（否则会放出第二个并发探测）。
+func (b *Breaker) AllowProbe(key string) (allowed, probe bool) {
 	b.mu.Lock()
 	st := b.states[key]
 	if st == nil || st.openUntil.IsZero() {
 		b.mu.Unlock()
-		return true
+		return true, false
 	}
 	now := b.cfg.Now()
 	if now.Before(st.openUntil) {
 		b.mu.Unlock()
-		return false
+		return false, false
 	}
 	if st.probing && now.Before(st.probeAt.Add(b.cfg.ProbeTimeout)) {
 		b.mu.Unlock()
-		return false
+		return false, false
 	}
 	first := !st.halfOpen
 	st.probing, st.probeAt, st.halfOpen = true, now, true
@@ -169,11 +180,23 @@ func (b *Breaker) Allow(key string) bool {
 	if first {
 		b.notify(key, Open, HalfOpen)
 	}
-	return true
+	return true, true
 }
 
-// Report 记一次结果并重算状态；返回熔断器是否因此刚刚打开（调用方据此记一条日志）。
+// Report 记一次普通调用（AllowProbe 报 probe=false 的放行）的结果并重算状态；返回熔断器是否因此刚刚打开
+// （调用方据此记一条日志）。半开探测在路上时普通样本只记统计、不关闭也不再开：它说明不了探测要回答的问题
+// （集群 / 渠道现在恢复了没有），而且可能是打开之前就放出去的 straggler。
 func (b *Breaker) Report(key string, ok bool) (opened bool) {
+	return b.report(key, ok, false)
+}
+
+// ReportProbe 报告半开探测（AllowProbe 报 probe=true 的放行）的结果：成功关闭并清零，失败再开一段时间。探测名额
+// 已不在本调用方手里（CancelProbe 归还过、或超过 ProbeTimeout 被判失联后另放了一个）时按普通样本处理。
+func (b *Breaker) ReportProbe(key string, ok bool) {
+	b.report(key, ok, true)
+}
+
+func (b *Breaker) report(key string, ok, probe bool) (opened bool) {
 	b.mu.Lock()
 	st := b.states[key]
 	if st == nil {
@@ -183,7 +206,7 @@ func (b *Breaker) Report(key string, ok bool) (opened bool) {
 	now := b.cfg.Now()
 	from, to := Closed, Closed
 	switch {
-	case st.probing:
+	case st.probing && probe:
 		// 探测结果：成功关闭并清零，失败再开一段时间。
 		st.probing = false
 		from = HalfOpen
@@ -194,6 +217,9 @@ func (b *Breaker) Report(key string, ok bool) (opened bool) {
 			st.openUntil, st.halfOpen = now.Add(b.cfg.OpenFor), false
 			to = Open
 		}
+	case st.probing:
+		// 探测在路上时的普通样本：只进统计，等探测回答。
+		b.record(st, ok, now)
 	default:
 		wasOpen := !st.openUntil.IsZero()
 		b.record(st, ok, now)
@@ -261,8 +287,8 @@ func (b *Breaker) tripped(st *state) bool {
 	return false
 }
 
-// CancelProbe 归还 Allow 放出的半开探测名额（探测没有真正发出：限流无令牌、本实例做不了……）。
-// 不归还的话该键要等到 ProbeTimeout 才会再放探测。
+// CancelProbe 归还 AllowProbe 放出的半开探测名额（探测没有真正发出：限流无令牌、本实例做不了、调用方取消……）。
+// 不归还的话该键要等到 ProbeTimeout 才会再放探测。只有拿到名额（probe=true）的调用方可以调它。
 func (b *Breaker) CancelProbe(key string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -271,18 +297,26 @@ func (b *Breaker) CancelProbe(key string) {
 	}
 }
 
-// Do 包住一次调用：打开时返回 ErrOpen 且不执行；否则执行 fn 并按 IsFailure 记结果。调用方取消（ctx 被 cancel）时不计
-// 结果、归还探测名额；ctx 到期（给这次调用设的超时）照常按 IsFailure 判定——等到超时正是要挡的。返回 fn 的错误。
+// Do 包住一次调用：打开时返回 ErrOpen 且不执行；否则执行 fn 并按 IsFailure 记结果（探测的结果走 ReportProbe，普通
+// 调用走 Report）。调用方取消（ctx 被 cancel）时不计结果、只有探测才归还名额；ctx 到期（给这次调用设的超时）照常按
+// IsFailure 判定——等到超时正是要挡的。返回 fn 的错误。
 func (b *Breaker) Do(ctx context.Context, key string, fn func(ctx context.Context) error) error {
-	if !b.Allow(key) {
+	ok, probe := b.AllowProbe(key)
+	if !ok {
 		return ErrOpen
 	}
 	err := fn(ctx)
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
-		b.CancelProbe(key)
+		if probe {
+			b.CancelProbe(key)
+		}
 		return err
 	}
-	b.Report(key, !b.cfg.IsFailure(err))
+	if probe {
+		b.ReportProbe(key, !b.cfg.IsFailure(err))
+	} else {
+		b.Report(key, !b.cfg.IsFailure(err))
+	}
 	return err
 }
 

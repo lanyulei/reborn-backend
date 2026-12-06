@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	bizcicd "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	bizincident "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	bizk8s "github.com/lanyulei/reborn/backend/core/internal/biz/k8s"
@@ -94,6 +95,6 @@ func (s incidentK8sChanges) Changes(ctx context.Context, q bizincident.ChangeQue
 }
 
 // NewIncidentChangeSources 装配各域的变更来源。
-func NewIncidentChangeSources(execs *bizjob.ExecutionUsecase, runtime *bizworkflow.RuntimeUsecase, changes bizk8s.ChangeReader) bizincident.ChangeSources {
-	return bizincident.ChangeSources{incidentJobChanges{execs: execs}, incidentWorkflowChanges{runtime: runtime}, incidentK8sChanges{changes: changes}}
+func NewIncidentChangeSources(execs *bizjob.ExecutionUsecase, runtime *bizworkflow.RuntimeUsecase, changes bizk8s.ChangeReader, apps bizcicd.ApplicationRepo, releases *bizcicd.ReleaseUsecase) bizincident.ChangeSources {
+	return bizincident.ChangeSources{incidentJobChanges{execs: execs}, incidentWorkflowChanges{runtime: runtime}, incidentK8sChanges{changes: changes}, incidentCicdChanges{apps: apps, releases: releases}}
 }

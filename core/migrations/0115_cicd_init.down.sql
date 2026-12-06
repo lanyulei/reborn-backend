@@ -1,0 +1,23 @@
+-- 0115 回滚：删 cicd 域全部表（运行表先于配置表）与 DB 角色。
+DROP TABLE IF EXISTS cicd_setting;
+DROP TABLE IF EXISTS cicd_event_outbox;
+DROP TABLE IF EXISTS cicd_identity;
+DROP TABLE IF EXISTS cicd_webhook_delivery;
+DROP TABLE IF EXISTS cicd_release;
+DROP TABLE IF EXISTS cicd_version;
+DROP TABLE IF EXISTS cicd_step_log;
+DROP TABLE IF EXISTS cicd_run_job;
+DROP TABLE IF EXISTS cicd_run;
+DROP TABLE IF EXISTS cicd_app_env;
+DROP TABLE IF EXISTS cicd_pipeline_favorite;
+DROP TABLE IF EXISTS cicd_pipeline;
+DROP TABLE IF EXISTS cicd_application;
+DROP TABLE IF EXISTS cicd_runner;
+DROP TABLE IF EXISTS cicd_registry;
+DROP TABLE IF EXISTS cicd_scm_source;
+DROP TABLE IF EXISTS cicd_credential;
+DROP TABLE IF EXISTS cicd_environment;
+DROP TABLE IF EXISTS cicd_role_scope;
+DROP TABLE IF EXISTS cicd_project;
+DROP ROLE IF EXISTS cicd_engine_role;
+DROP ROLE IF EXISTS cicd_core_role;

@@ -23,7 +23,7 @@ func TestK8sApprovalOutcome(t *testing.T) {
 		{bizworkflow.InstanceCompleted, nil, bizk8s.ApprovalOutcome{}},
 		{bizworkflow.InstanceRejected, &bizworkflow.ApprovalEvidence{HumanApprovals: 1}, bizk8s.ApprovalOutcome{}},
 	} {
-		if got := k8sApprovalOutcome(&bizworkflow.Instance{Status: c.status, Approval: c.ev}); got != c.want {
+		if got := k8sApprovalOutcome(bizworkflow.OutcomeOf(&bizworkflow.Instance{Status: c.status, Approval: c.ev})); got != c.want {
 			t.Errorf("k8sApprovalOutcome(status %d, %+v) = %+v, want %+v", c.status, c.ev, got, c.want)
 		}
 	}

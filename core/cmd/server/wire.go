@@ -8,7 +8,9 @@ package main
 import (
 	"log/slog"
 
+	bizagent "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
 	bizaiplane "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
+	bizcicd "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	bizmonitor "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	pkgaiplane "github.com/lanyulei/reborn/backend/core/internal/pkg/aiplane"
@@ -19,7 +21,9 @@ import (
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/data"
+	dataagent "github.com/lanyulei/reborn/backend/core/internal/data/agent"
 	"github.com/lanyulei/reborn/backend/core/internal/data/backlogs"
+	datacicd "github.com/lanyulei/reborn/backend/core/internal/data/cicd"
 	datacmdb "github.com/lanyulei/reborn/backend/core/internal/data/cmdb"
 	datafile "github.com/lanyulei/reborn/backend/core/internal/data/file"
 	dataincident "github.com/lanyulei/reborn/backend/core/internal/data/incident"
@@ -50,22 +54,28 @@ import (
 // service 层消费的 biz 窄接口（AdminResolver ← UserUsecase）在组合根绑定，避免 biz 反向依赖 service。
 // server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats、循环积压 BacklogStats）同在此绑定：两层互不 import。
 func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Oncall, *kitconf.Bus, *kitconf.Outbound, *slog.Logger) (*kratos.App, func(), error) {
-	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, pkgaiplane.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataplugin.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
+	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, pkgaiplane.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataplugin.ProviderSet, dataagent.ProviderSet, datacicd.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
 		wire.Bind(new(servicesystem.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceoncall.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceworkflow.PermissionChecker), new(*bizsystem.AuthzUsecase)),
+		// 技能声明的建议工具按助手工具目录校验（目录由 service/aiplane 启动期生成）。
+		// MCP 工具发现经 AI 数据面客户端（数据面连服务，凭据不经 core 传递）。
+		wire.Bind(new(bizagent.McpDiscoverer), new(*pkgaiplane.Client)),
+		wire.Bind(new(bizagent.SkillCompleter), new(*bizaiplane.Completer)),
 		data.NewHealthProbe, wire.Bind(new(server.Pinger), new(*data.HealthProbe)),
 		// 事件总线：连接（未配置为 nil）、core 发件箱的 relay 存储、消费门闩与清理、各域消费者。
 		data.NewBus, data.NewBusEnabled, data.NewCoreOutbox,
-		wire.Bind(new(bizmonitor.EventGate), new(*data.Data)), wire.Bind(new(bizjob.EventGate), new(*data.Data)),
+		wire.Bind(new(bizmonitor.EventGate), new(*data.Data)), wire.Bind(new(bizjob.EventGate), new(*data.Data)), wire.Bind(new(bizcicd.EventGate), new(*data.Data)),
 		wire.Bind(new(server.DelegationScope), new(*bizaiplane.Catalog)),
 		wire.Bind(new(worker.ConsumedPruner), new(*data.Data)),
 		bizmonitor.NewEngineEventConsumer, bizjob.NewFinishedConsumer,
-		wire.Struct(new(worker.MonitorBus), "*"), wire.Struct(new(worker.JobBus), "*"), worker.NewBusLoops,
+		wire.Struct(new(worker.MonitorBus), "*"), wire.Struct(new(worker.JobBus), "*"), wire.Struct(new(worker.CicdBus), "*"), wire.Struct(new(worker.CicdInsight), "*"), worker.NewBusLoops,
+		// 持续交付：日志归档用 file 域的缺省对象存储驱动。
+		newCicdArchiveDriver,
 		data.NewTableStatsRepo, wire.Bind(new(server.TableStats), new(*data.TableStatsRepo)),
 		// 循环积压：各域的队列自报在 internal/data/backlogs 汇总后交给 data 根包拼查询。
 		backlogs.ProviderSet, wire.Bind(new(server.BacklogStats), new(*data.BacklogStatsRepo)),
 		// 出站地址策略（配置 outbound → kit/netguard.Policy），data 层的出站客户端与 biz 层的字面量校验共用。
-		netguard.FromConf,
+		netguard.Provide,
 		newApp))
 }

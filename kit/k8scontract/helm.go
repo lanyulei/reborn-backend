@@ -66,11 +66,14 @@ const (
 
 // Helm 限制。
 const (
-	MaxHelmIndexBytes  = 48 << 20 // index.yaml 上限
-	MaxHelmChartBytes  = 20 << 20 // Chart 包上限
-	MaxHelmValuesBytes = 512 << 10
-	MaxHelmCharts      = 2000 // 目录一次返回的 Chart 数上限
-	MaxHelmVersions    = 100  // 每个 Chart 返回的版本数上限（新的在前）
+	MaxHelmIndexBytes = 48 << 20 // index.yaml 上限
+	MaxHelmChartBytes = 20 << 20 // Chart 包上限
+	// MaxHelmChartArchiveBytes 请求里内联的 Chart 包（HelmApplyRequest.ChartArchive）上限：它随请求体与变更计划
+	// 一起传输、落库（base64 后约 1.4 倍），故远小于从仓库下载的 Chart 包上限。
+	MaxHelmChartArchiveBytes = 2 << 20
+	MaxHelmValuesBytes       = 512 << 10
+	MaxHelmCharts            = 2000 // 目录一次返回的 Chart 数上限
+	MaxHelmVersions          = 100  // 每个 Chart 返回的版本数上限（新的在前）
 	// HelmSyncWait 写操作同步等待的时长：到点未完成则返回 Pending，操作在数据面继续执行。
 	HelmSyncWait = 20 * time.Second
 	// HelmOpTimeout 单次写操作（含钩子）的总时限。
@@ -267,13 +270,19 @@ type HelmReleaseDetail struct {
 	History []HelmRelease `json:"history"`
 }
 
-// HelmApplyRequest 安装或升级（也是预检的请求）。
+// HelmApplyRequest 安装或升级（也是预检的请求）。Chart 二选一：RepoID + Chart + Version 指向已登记仓库里的
+// Chart；或 ChartArchive 内联一份 Chart 包（此时 RepoID / Chart / Version 可为空）。
 type HelmApplyRequest struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
 	RepoID    string `json:"repoId"`
 	Chart     string `json:"chart"`
 	Version   string `json:"version"`
+	// ChartArchive 内联的 Chart 包（目录的 gzip tar，顶层为 <chart 名>/Chart.yaml），至多 MaxHelmChartArchiveBytes。
+	// 审计与日志只记它的 SHA-256，不记内容。
+	ChartArchive []byte `json:"chartArchive,omitempty"`
+	// ChartSource 内联 Chart 的来源说明（审计用，自由文本，如 repo:<group/project>@<sha>:<path>）。
+	ChartSource string `json:"chartSource,omitempty"`
 	// Values 用户提供的 values（YAML）。
 	Values string `json:"values,omitempty"`
 	// Upgrade 仅预检用：true = 按升级预检（与当前 Release 对比）。

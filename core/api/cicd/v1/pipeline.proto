@@ -1,0 +1,440 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "cicd/v1/application.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdPipelineService 流水线：归项目，可绑定应用。定义来源：1=平台编辑（YAML 与阶段模型同源，落库为 YAML +
+// 编译后的规格）2=仓库文件（每次触发按提交读取并编译）。
+//
+// 触发来源：1=手动 2=推送 3=标签 4=合并请求 5=定时 6=API 7=上游 8=发布。
+service CicdPipelineService {
+  // ListCicdPipelines 分页查询流水线（含最近 10 次运行的状态条、收藏标记）。
+  rpc ListCicdPipelines(ListCicdPipelinesRequest) returns (ListCicdPipelinesResponse) {
+    option (system.v1.perm) = "cicd.pipeline.list_cicd_pipelines";
+    option (google.api.http) = {get: "/api/v1/cicd/pipeline"};
+    option (system.v1.title) = "查询流水线";
+  }
+  // GetCicdPipeline 流水线详情（含 YAML、编译后的规格、统计摘要）。
+  rpc GetCicdPipeline(GetCicdPipelineRequest) returns (GetCicdPipelineResponse) {
+    option (system.v1.perm) = "cicd.pipeline.get_cicd_pipeline";
+    option (google.api.http) = {get: "/api/v1/cicd/pipeline/{id}"};
+    option (system.v1.title) = "查询流水线详情";
+  }
+  // CreateCicdPipeline 新建流水线；名称重复返回 409 CICD_PIPELINE_EXISTS；定义不合法返回 400 CICD_PIPELINE_INVALID。
+  rpc CreateCicdPipeline(CreateCicdPipelineRequest) returns (CreateCicdPipelineResponse) {
+    option (system.v1.perm) = "cicd.pipeline.create_cicd_pipeline";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/pipeline"
+      body: "*"
+    };
+    option (system.v1.title) = "新建流水线";
+  }
+  // UpdateCicdPipeline 编辑流水线（整体替换）。已创建的运行不受影响（规格在运行创建时已冻结）。
+  rpc UpdateCicdPipeline(UpdateCicdPipelineRequest) returns (UpdateCicdPipelineResponse) {
+    option (system.v1.perm) = "cicd.pipeline.update_cicd_pipeline";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/pipeline/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑流水线";
+  }
+  // DeleteCicdPipeline 删除流水线；未结束的运行先取消，运行记录按保留期保留。
+  rpc DeleteCicdPipeline(DeleteCicdPipelineRequest) returns (DeleteCicdPipelineResponse) {
+    option (system.v1.perm) = "cicd.pipeline.delete_cicd_pipeline";
+    option (google.api.http) = {delete: "/api/v1/cicd/pipeline/{id}"};
+    option (system.v1.title) = "删除流水线";
+  }
+  // LintCicdPipeline 校验一份 YAML 并返回编译后的规格（编辑器实时诊断、保存前检查）；不落库。
+  rpc LintCicdPipeline(LintCicdPipelineRequest) returns (LintCicdPipelineResponse) {
+    option (system.v1.perm) = "cicd.pipeline.lint_cicd_pipeline";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/pipeline:lint"
+      body: "*"
+    };
+    option (system.v1.title) = "校验流水线定义";
+  }
+  // RunCicdPipeline 手动运行：选分支 / 标签，填写输入。返回新建的运行。
+  rpc RunCicdPipeline(RunCicdPipelineRequest) returns (RunCicdPipelineResponse) {
+    option (system.v1.perm) = "cicd.pipeline.run_cicd_pipeline";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/pipeline/{id}:run"
+      body: "*"
+    };
+    option (system.v1.title) = "运行流水线";
+  }
+  // FavoriteCicdPipeline 收藏 / 取消收藏（本人）。
+  rpc FavoriteCicdPipeline(FavoriteCicdPipelineRequest) returns (FavoriteCicdPipelineResponse) {
+    option (system.v1.perm) = "cicd.pipeline.favorite_cicd_pipeline";
+    option (system.v1.no_audit) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/pipeline/{id}:favorite"
+      body: "*"
+    };
+    option (system.v1.title) = "收藏流水线";
+  }
+  // ResetCicdPipelineToken 启用 / 重置 API 触发令牌（只返回一次）；调用令牌以当前用户为负责人。
+  rpc ResetCicdPipelineToken(ResetCicdPipelineTokenRequest) returns (ResetCicdPipelineTokenResponse) {
+    option (system.v1.perm) = "cicd.pipeline.reset_cicd_pipeline_token";
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/pipeline/{id}:reset-token"
+      body: "*"
+    };
+    option (system.v1.title) = "重置流水线触发令牌";
+  }
+  // ListCicdTemplates 内置流水线模板（含参数表单）。
+  rpc ListCicdTemplates(ListCicdTemplatesRequest) returns (ListCicdTemplatesResponse) {
+    option (system.v1.perm) = "cicd.pipeline.list_cicd_templates";
+    option (google.api.http) = {get: "/api/v1/cicd/template"};
+    option (system.v1.title) = "查询流水线模板";
+  }
+  // RenderCicdTemplate 按参数渲染模板为 YAML（向导预览、新建流水线时用）。
+  rpc RenderCicdTemplate(RenderCicdTemplateRequest) returns (RenderCicdTemplateResponse) {
+    option (system.v1.perm) = "cicd.pipeline.render_cicd_template";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/template/{template}:render"
+      body: "*"
+    };
+    option (system.v1.title) = "渲染流水线模板";
+  }
+  // ListCicdPipelineRevisions 定义历史版本（不含 YAML，新在前；每条流水线保留最近 50 条）。
+  rpc ListCicdPipelineRevisions(ListCicdPipelineRevisionsRequest) returns (ListCicdPipelineRevisionsResponse) {
+    option (system.v1.perm) = "cicd.pipeline.list_cicd_pipeline_revisions";
+    option (google.api.http) = {get: "/api/v1/cicd/pipeline/{id}/revision"};
+    option (system.v1.title) = "查询流水线定义历史";
+  }
+  // GetCicdPipelineRevision 某个历史版本（含 YAML），用于回看与 Diff。
+  rpc GetCicdPipelineRevision(GetCicdPipelineRevisionRequest) returns (GetCicdPipelineRevisionResponse) {
+    option (system.v1.perm) = "cicd.pipeline.get_cicd_pipeline_revision";
+    option (google.api.http) = {get: "/api/v1/cicd/pipeline/{id}/revision/{revision_id}"};
+    option (system.v1.title) = "查询流水线历史版本";
+  }
+  // UpgradeCicdPipelineTemplate 把来自模板的流水线升级到该模板最新的 released 版本：用保存的模板参数重新渲染并保存
+  // （定义历史记录这次变化，可在历史里看 Diff）。
+  rpc UpgradeCicdPipelineTemplate(UpgradeCicdPipelineTemplateRequest) returns (UpgradeCicdPipelineTemplateResponse) {
+    option (system.v1.perm) = "cicd.pipeline.upgrade_cicd_pipeline_template";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/pipeline/{id}:upgrade-template"
+      body: "*"
+    };
+    option (system.v1.title) = "升级流水线模板";
+  }
+}
+
+// CicdPipelineSpec 流水线的可编辑内容。
+message CicdPipelineSpec {
+  string project_id = 1 [(buf.validate.field).string.uuid = true];
+  // app_id 绑定的应用；空 = 工具流水线。
+  string app_id = 2;
+  string name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // source 定义来源：1=平台编辑 2=仓库文件。
+  int32 source = 4 [(buf.validate.field).int32 = {in: [1, 2]}];
+  // yaml 定义（source=1）。
+  string yaml = 5 [(buf.validate.field).string.max_len = 262144];
+  // repo_path 仓库内的文件路径（source=2）。
+  string repo_path = 6 [(buf.validate.field).string.max_len = 255];
+  // variables 流水线变量（非密文）。
+  map<string, string> variables = 7 [(buf.validate.field).map.max_pairs = 100];
+  string group_name = 8 [(buf.validate.field).string.max_len = 64];
+  repeated string tags = 9 [(buf.validate.field).repeated.max_items = 10];
+  // owner_id 负责人；空 = 当前用户。定时触发以其身份运行。
+  string owner_id = 10;
+  bool enabled = 11;
+  // is_main 应用的主构建流水线（一个应用只有一条）。
+  bool is_main = 12;
+  // description 说明。
+  string description = 13 [(buf.validate.field).string.max_len = 255];
+  // badge 开放状态徽章：GET /api/v1/cicd/pipeline/{id}/badge.svg?t=<令牌>（匿名只读；关掉即作废令牌）。
+  bool badge = 14;
+  // template_ref 定义来自的模板引用 <key>@<version>（内置模板为 <key>@0）；空 = 手写。
+  string template_ref = 15 [(buf.validate.field).string.max_len = 48];
+  // template_params 渲染模板时用的参数（升级模板版本时沿用）。
+  map<string, string> template_params = 16 [(buf.validate.field).map.max_pairs = 50];
+}
+
+// CicdPipeline 流水线。
+message CicdPipeline {
+  string id = 1;
+  CicdPipelineSpec spec = 2;
+  string project_name = 3;
+  string app_name = 4;
+  string owner_name = 5;
+  // spec_json 编译后的规格（kit/cicdcontract.Spec 的 JSON）；仓库文件来源在最近一次运行时编译，这里可能为空。
+  google.protobuf.Struct spec_json = 6;
+  // lint_error 最近一次编译错误；空 = 通过。
+  string lint_error = 7;
+  // recent 最近 10 次运行（新在前）。
+  repeated CicdRunBrief recent = 8;
+  bool favorite = 9;
+  bool has_token = 10;
+  bool is_release = 11;
+  google.protobuf.Timestamp next_time = 12;
+  int32 version = 13;
+  google.protobuf.Timestamp create_time = 14;
+  google.protobuf.Timestamp update_time = 15;
+  // badge_url 徽章地址（含令牌）；未开放为空。
+  string badge_url = 16;
+  // template_upgrade_available 模板有更新的 released 版本，可升级。
+  bool template_upgrade_available = 17;
+}
+
+// CicdPipelineRevision 流水线定义的一个历史版本。
+message CicdPipelineRevision {
+  string id = 1;
+  // version 写入时流水线的版本号。
+  int32 version = 2;
+  string actor_id = 3;
+  string actor_name = 4;
+  google.protobuf.Timestamp create_time = 5;
+  // yaml 定义；列表接口不返回。
+  string yaml = 6;
+}
+
+message ListCicdPipelineRevisionsRequest {
+  // id 流水线 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // page 页码，从 1 起。
+  int64 page = 2 [(buf.validate.field).int64.gte = 0];
+  // page_size 每页数量，1-100。
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+}
+
+message ListCicdPipelineRevisionsResponse {
+  repeated CicdPipelineRevision items = 1;
+  int64 total = 2;
+}
+
+message GetCicdPipelineRevisionRequest {
+  // id 流水线 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // revision_id 历史版本 ID。
+  string revision_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdPipelineRevisionResponse {
+  CicdPipelineRevision revision = 1;
+}
+
+// CicdPipelineStats 流水线统计摘要（近 30 天）。
+message CicdPipelineStats {
+  int64 total = 1;
+  int64 succeeded = 2;
+  int64 failed = 3;
+  // p50_seconds / p95_seconds 成功运行的耗时分位。
+  int64 p50_seconds = 4;
+  int64 p95_seconds = 5;
+  // avg_queue_seconds 平均排队等待。
+  int64 avg_queue_seconds = 6;
+}
+
+message ListCicdPipelinesRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // project_id 项目 ID。
+  optional string project_id = 3;
+  // app_id 应用 ID。
+  optional string app_id = 4;
+  // keyword 关键字，模糊匹配。
+  optional string keyword = 5 [(buf.validate.field).string.max_len = 64];
+  // group_name 分组名。
+  optional string group_name = 6 [(buf.validate.field).string.max_len = 64];
+  // tag 标签。
+  optional string tag = 7 [(buf.validate.field).string.max_len = 32];
+  // favorite 只看我收藏的。
+  optional bool favorite = 8;
+  // include_release 含发布流水线（缺省不含）。
+  optional bool include_release = 9;
+}
+
+message ListCicdPipelinesResponse {
+  repeated CicdPipeline items = 1;
+  int64 total = 2;
+  // groups 当前筛选范围内出现过的分组名。
+  repeated string groups = 3;
+}
+
+message GetCicdPipelineRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdPipelineResponse {
+  CicdPipeline pipeline = 1;
+  CicdPipelineStats stats = 2;
+}
+
+message CreateCicdPipelineRequest {
+  // spec 可编辑内容（整体替换）。
+  CicdPipelineSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+message CreateCicdPipelineResponse {
+  CicdPipeline pipeline = 1;
+}
+
+message UpdateCicdPipelineRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdPipelineSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdPipelineResponse {
+  CicdPipeline pipeline = 1;
+}
+
+message DeleteCicdPipelineRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdPipelineResponse {}
+
+message LintCicdPipelineRequest {
+  // yaml 流水线定义 YAML。
+  string yaml = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 262144
+  }];
+}
+
+// LintIssue 一条校验问题。
+message LintIssue {
+  // line 行号（0 = 未知）。
+  int32 line = 1;
+  string message = 2;
+}
+
+message LintCicdPipelineResponse {
+  bool ok = 1;
+  repeated LintIssue issues = 2;
+  // spec_json 通过时的规范化规格。
+  google.protobuf.Struct spec_json = 3;
+}
+
+message RunCicdPipelineRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // ref 分支或标签；空 = 应用缺省分支。
+  string ref = 2 [(buf.validate.field).string.max_len = 255];
+  // inputs 手动触发的输入值。
+  google.protobuf.Struct inputs = 3;
+  // request_id 幂等键，可空。
+  string request_id = 4 [(buf.validate.field).string.max_len = 64];
+}
+
+message RunCicdPipelineResponse {
+  string run_id = 1;
+  int64 number = 2;
+}
+
+message FavoriteCicdPipelineRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // favorite 为真收藏、为假取消收藏。
+  bool favorite = 2;
+}
+
+message FavoriteCicdPipelineResponse {}
+
+message ResetCicdPipelineTokenRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ResetCicdPipelineTokenResponse {
+  // token 调用令牌明文（只返回一次）；url 调用地址。
+  string token = 1;
+  string url = 2;
+}
+
+message UpgradeCicdPipelineTemplateRequest {
+  // id 流水线 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message UpgradeCicdPipelineTemplateResponse {
+  CicdPipeline pipeline = 1;
+}
+
+// CicdTemplateParam 模板参数（表单项）。
+message CicdTemplateParam {
+  string code = 1;
+  string name = 2;
+  // type string / text / int / bool / enum。
+  string type = 3;
+  bool required = 4;
+  string default = 5;
+  repeated string options = 6;
+  string description = 7;
+}
+
+// CicdTemplate 内置模板。
+message CicdTemplate {
+  // key 标识（go / java-maven / node / static / python / dockerfile / release）。
+  string key = 1;
+  string name = 2;
+  string description = 3;
+  // languages 适用的识别语言。
+  repeated string languages = 4;
+  repeated CicdTemplateParam params = 5;
+  // release 是否为发布流水线模板。
+  bool release = 6;
+  // version 版本号（0 = 内置）；ref 渲染 / 保存时用的引用 <key>@<version>；status released / canary（内置为 builtin）。
+  int32 version = 7;
+  string ref = 8;
+  string status = 9;
+}
+
+message ListCicdTemplatesRequest {
+  // project_id 目标项目：灰度（canary）中的模板版本只对灰度项目可见；空 = 按我可见的全部项目判断。
+  optional string project_id = 1;
+}
+
+message ListCicdTemplatesResponse {
+  // items 整组替换的条目。
+  repeated CicdTemplate items = 1;
+}
+
+message RenderCicdTemplateRequest {
+  // template 模板引用：<key>（内置 / 最新 released）或 <key>@<version>（0 = 内置）。
+  string template = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // params 模板参数。
+  map<string, string> params = 2 [(buf.validate.field).map.max_pairs = 50];
+  // project_id 目标项目：灰度（canary）中的模板版本只对灰度项目可见，须对该项目有查看档；空 = 只能用 released / 内置版本。
+  optional string project_id = 3;
+}
+
+message RenderCicdTemplateResponse {
+  string yaml = 1;
+  google.protobuf.Struct spec_json = 2;
+  // ref 实际渲染的模板引用 <key>@<version>，保存流水线时写入 template_ref。
+  string ref = 3;
+}

@@ -37,26 +37,42 @@ func newDSBreaker(now func() time.Time) dsBreaker {
 }
 
 // paused 报告此刻是否不该向数据源发查询；熔断期满时放行一轮试探——同一时刻只有这一轮在试探，其余的继续快速失败。
-// until 是预计可以再发查询的时刻（仅 paused 为真时有意义）。
-func (b dsBreaker) paused(id string) (until time.Time, paused bool) {
-	if b.b == nil || b.b.Allow(id) {
-		return time.Time{}, false
+// until 是预计可以再发查询的时刻（仅 paused 为真时有意义）；probe 报告这次放行是不是那一轮试探，调用方要把它原样
+// 交给 observe / release：只有试探的结果能关闭或再开熔断，别的评估轮次（打开之前就放出去的）的结果只记样本。
+func (b dsBreaker) paused(id string) (until time.Time, paused, probe bool) {
+	if b.b == nil {
+		return time.Time{}, false, false
+	}
+	if allowed, probe := b.b.AllowProbe(id); allowed {
+		return time.Time{}, false, probe
 	}
 	s := b.b.Snapshot(id)
 	until = s.OpenUntil
 	if s.State == breaker.HalfOpen {
 		until = s.ProbeDeadline
 	}
-	return until, true
+	return until, true, false
 }
 
-// observe 记一轮查询的结果，返回熔断器是否因此刚刚打开（调用方记一条日志）。failed 指数据源侧的故障
-// （规则自身的问题不算）；成功、或很快就失败，都算一次成功：清零并关闭熔断。
-func (b dsBreaker) observe(id string, failed bool, took time.Duration) (opened bool) {
+// observe 记一轮查询的结果，返回熔断器是否因此刚刚打开（调用方记一条日志）。probe 是 paused 报告的试探标志；
+// failed 指数据源侧的故障（规则自身的问题不算）；成功、或很快就失败，都算一次成功：清零并关闭熔断。
+func (b dsBreaker) observe(id string, probe, failed bool, took time.Duration) (opened bool) {
 	if b.b == nil {
 		return false
 	}
-	return b.b.Report(id, !failed || took < dsSlowFailure)
+	ok := !failed || took < dsSlowFailure
+	if probe {
+		b.b.ReportProbe(id, ok)
+		return false
+	}
+	return b.b.Report(id, ok)
+}
+
+// release 这一轮没有真正向数据源发查询（排不上并发槽）：归还领到的试探名额，不然要等满一个周期才会再放一轮。
+func (b dsBreaker) release(id string, probe bool) {
+	if b.b != nil && probe {
+		b.b.CancelProbe(id)
+	}
 }
 
 // size 持有状态的数据源数（测试用）。

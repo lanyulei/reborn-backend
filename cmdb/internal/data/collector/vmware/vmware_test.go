@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,6 +89,37 @@ func TestCollector_Discover(t *testing.T) {
 	bad := `{"url":"https://127.0.0.1:1/sdk","username":"u","insecure":true}`
 	if err := c.Discover(context.Background(), &biz.Source{Provider: cmdbcontract.ProviderVMware, Config: []byte(bad)}, "p", &memSink{}); err == nil {
 		t.Fatal("unreachable vcenter must fail")
+	}
+}
+
+// 出站策略对 https 的 vCenter 必须生效：govmomi 在 Transport 上预置了 DialTLSContext（直接 tls.Dial，不经 DialContext），
+// Strict 策略下连回环上的 https 服务要被 netguard 拒绝——服务端一个请求都不能收到，错误是 ErrHostBlocked 而非 TLS 失败。
+func TestCollector_OutboundPolicyCoversTLS(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		http.Error(w, "should not be reached", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	cfg := fmt.Sprintf(`{"url":%q,"username":"u","insecure":true}`, srv.URL+"/sdk")
+	src := &biz.Source{Provider: cmdbcontract.ProviderVMware, Config: []byte(cfg)}
+
+	strict := New(2*time.Second, netguard.Strict())
+	err := strict.Discover(context.Background(), src, "p", &memSink{})
+	if !errors.Is(err, netguard.ErrHostBlocked) {
+		t.Fatalf("strict policy to loopback https vcenter: error = %v, want ErrHostBlocked", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("server received %d request(s); the blocked dial must never reach it", hits.Load())
+	}
+	// 放行回环后连接确实经过了替换后的 TLS 拨号（握手成功、请求到达服务端；对端不是 vCenter，后续按连接失败处理）。
+	open := New(2*time.Second, netguard.Policy{})
+	if err := open.Discover(context.Background(), src, "p", &memSink{}); err == nil || errors.Is(err, netguard.ErrHostBlocked) {
+		t.Fatalf("open policy: error = %v, want a non-policy failure from the fake server", err)
+	}
+	if hits.Load() == 0 {
+		t.Fatal("open policy must reach the server over TLS")
 	}
 }
 

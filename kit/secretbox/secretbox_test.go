@@ -13,8 +13,8 @@ import (
 const legacyVector = "ddfb5e98ad8fa78bb60f6d785e2986a3d7e480a0b016f82e6f5b450b7c4669ca8a337dc7626ed3aed2"
 
 // v2Vector v2 格式固定向量：同一密钥、同一 nonce（取旧向量前 12 字节）、同一明文。
-// 布局 'S”B' 02 ‖ kid(4) ‖ nonce(12) ‖ ct；kid = sha256("contract-master-key")[:4]。
-const v2Vector = "53420284d9585cddfb5e98ad8fa78bb60f6d785e2986a3d7e480a0b016f82e6f5b450b7c4669ca8a337dc7626ed3aed2"
+// 布局 'S”B' 02 ‖ kid(4) ‖ nonce(12) ‖ ct；kid = sha256("secretbox-kid\x00" ‖ "contract-master-key")[:4]。
+const v2Vector = "534202cf3d961dddfb5e98ad8fa78bb60f6d785e2986a3d7e480a0b016f82e6f5b450b7c4669ca8a337dc7626ed3aed2"
 
 // TestLegacyVector 旧密文仍可 Open（且两端实现不漂移）。
 func TestLegacyVector(t *testing.T) {
@@ -66,11 +66,16 @@ func TestV2Vector(t *testing.T) {
 	if p, err := box.Open(rt); err != nil || p != "x" {
 		t.Fatalf("roundtrip = %q, %v", p, err)
 	}
-	// 篡改 kid：按 kid 选不到密钥，再按旧格式也解不开。
+	// 篡改 kid：按 kid 选不到密钥时仍按 v2 body 逐把密钥试（kid 派生规则改过一次，早期 v2 密文要能开）；
+	// AEAD 认证保证只有正确密钥能解。
 	bad := append([]byte(nil), want...)
 	bad[3] ^= 0xff
-	if _, err := box.Open(bad); err == nil {
-		t.Fatal("unknown kid must fail")
+	if plain, err := box.Open(bad); err != nil || plain != "smtp-pass-☃" {
+		t.Fatalf("foreign kid must fall back to trying every key: %q, %v", plain, err)
+	}
+	other, _ := New("another-master-key")
+	if _, err := other.Open(bad); err == nil {
+		t.Fatal("foreign kid with a wrong key must fail")
 	}
 	bad = append([]byte(nil), want...)
 	bad[len(bad)-1] ^= 1
@@ -163,5 +168,20 @@ func TestInterfaces(t *testing.T) {
 	c, _ := s.Seal("v")
 	if p, err := o.Open(c); err != nil || p != "v" {
 		t.Fatalf("via interfaces = %q, %v", p, err)
+	}
+}
+
+// kid 派生规则改过（早期 v2 直接取 AES 密钥前 4 字节）：头部是 v2 但 kid 一把都对不上时，仍按 v2 body 逐把密钥解。
+func TestOpenV2WithForeignKid(t *testing.T) {
+	t.Parallel()
+	box, err := New("contract-master-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, _ := box.Seal("legacy-kid")
+	foreign := append([]byte(nil), sealed...)
+	foreign[3], foreign[4], foreign[5], foreign[6] = 0xde, 0xad, 0xbe, 0xef
+	if plain, err := box.Open(foreign); err != nil || plain != "legacy-kid" {
+		t.Fatalf("Open(v2 with unknown kid) = %q, %v", plain, err)
 	}
 }

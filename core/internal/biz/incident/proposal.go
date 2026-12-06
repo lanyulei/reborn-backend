@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
@@ -34,6 +35,9 @@ func NewProposalUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, s
 		return nil, err
 	}
 	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"IncidentUsecase": inc, "SettingsUsecase": settings}); err != nil {
 		return nil, err
 	}
 	return newProposalUsecase(d, x, inc, settings), nil
@@ -527,7 +531,7 @@ func (uc *ProposalUsecase) views(ctx context.Context, userID string, inc *Incide
 		return nil, err
 	}
 	canDecide := admin || (inc.CommanderID != "" && inc.CommanderID == userID)
-	ns := &nameSet{}
+	ns := &nameSet{viewer: userID}
 	var playbooks []string
 	for _, p := range items {
 		ns.user(p.ProposerID, p.DecidedBy, p.ExecUser)

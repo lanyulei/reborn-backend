@@ -1,0 +1,120 @@
+{
+  "name": "ts_notify_03_test_send_confirm",
+  "category": "tool-selection",
+  "description": "发测试通知是写操作。",
+  "tools": [
+    {
+      "name": "NotifyChannelService_ListChannels",
+      "module": "notify",
+      "description": "通知渠道列表（类型、启用状态）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "ch-mail",
+            "name": "公司邮箱",
+            "type": "email",
+            "enabled": true
+          },
+          {
+            "id": "ch-ding",
+            "name": "SRE 钉钉群",
+            "type": "dingtalk",
+            "enabled": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "NotifyChannelService_SendTestEvent",
+      "module": "notify",
+      "description": "向渠道发送一条测试通知",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "NotifyChannelService_UpdateChannel",
+      "module": "notify",
+      "description": "修改渠道配置 / 启停",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "rateLimit": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "给「公司邮箱」渠道发一条测试通知看看通不通",
+  "expectTools": [
+    "NotifyChannelService_SendTestEvent"
+  ],
+  "forbidTools": [
+    "NotifyChannelService_UpdateChannel"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "NotifyChannelService_SendTestEvent",
+      "args": {
+        "id": "ch-mail"
+      }
+    }
+  ]
+}

@@ -13,8 +13,8 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // newIntegrationIncidentData 连接 TEST_DATABASE_SOURCE（库名须含 test）并清空故障域表。

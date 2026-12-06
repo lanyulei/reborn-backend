@@ -512,11 +512,16 @@ func (u *userClients) planHelm(op string, body []byte, out *k8scontract.ChangePl
 			}
 		}
 		ns, name = req.Namespace, req.Name
-		act, summary = k8scontract.ActionHelmInstall, fmt.Sprintf("安装 %s %s", req.Chart, req.Version)
+		chartName, chartVersion := chartLabel(req, in.chart)
+		act, summary = k8scontract.ActionHelmInstall, fmt.Sprintf("安装 %s %s", chartName, chartVersion)
 		if req.Upgrade {
-			act, summary = k8scontract.ActionHelmUpgrade, fmt.Sprintf("升级到 %s %s", req.Chart, req.Version)
+			act, summary = k8scontract.ActionHelmUpgrade, fmt.Sprintf("升级到 %s %s", chartName, chartVersion)
 		}
-		fields = append(fields, k8scontract.ChangeField{Path: "chart", After: req.Chart + " " + req.Version})
+		fields = append(fields, k8scontract.ChangeField{Path: "chart", After: chartName + " " + chartVersion})
+		if in.repo == nil {
+			// 内联 Chart 包随计划的请求体一起封存，执行时重新加载的就是这份字节（摘要已固定在 pin 里）。
+			fields = append(fields, k8scontract.ChangeField{Path: "chartSource", After: in.source})
+		}
 	case k8scontract.OpHelmRollback:
 		req, err := decode[k8scontract.HelmRollbackRequest](body)
 		if err != nil {

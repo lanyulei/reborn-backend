@@ -9,15 +9,29 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
 
 func (r *run) execute(ctx context.Context, tc *ToolCall) error {
-	spec := r.uc.catalog.Catalog().Find(tc.ToolName)
+	// 只在本轮可用工具内找：上一轮挂起、这一轮才确认的写操作，若权限或登记在两轮之间被收回，就不再执行。
+	spec := r.findTool(tc.ToolName)
 	if spec == nil {
-		return r.settle(ctx, tc, ToolStatusFailed, nil, "未知工具："+tc.ToolName)
+		return r.settle(ctx, tc, ToolStatusFailed, nil, "未知工具或当前已不可用："+tc.ToolName)
+	}
+	if spec.Name == RememberName && spec.Source == aicontract.ToolSourceBuiltin {
+		// 记忆：用户确认过（交互式）→ active；自主运行直接执行 → 待复核。
+		status := MemoryActive
+		if r.policy == aicontract.WritePolicyPropose {
+			status = MemoryPending
+		}
+		return r.saveMemory(ctx, tc, status)
+	}
+	invoker := r.uc.invokerFor(spec)
+	if invoker == nil {
+		return r.settle(ctx, tc, ToolStatusFailed, nil, "该工具的来源（"+spec.Source+"）当前不可用")
 	}
 	// 执行用原始入参（审计里的是脱敏副本）：原始参数来自 assistant 消息的 tool_calls。
 	raw := r.rawArguments(tc.CallID)
@@ -28,7 +42,7 @@ func (r *run) execute(ctx context.Context, tc *ToolCall) error {
 	if spec.Write {
 		ictx = context.WithoutCancel(ctx)
 	}
-	res, err := r.uc.invoker.Invoke(ictx, *spec, raw, r.in.Bearer)
+	res, err := invoker.Invoke(ictx, *spec, raw, r.in.Bearer)
 	tc.DurationMS = time.Since(started).Milliseconds()
 	if err != nil {
 		if spec.Write {
@@ -44,7 +58,14 @@ func (r *run) execute(ctx context.Context, tc *ToolCall) error {
 	}
 	switch {
 	case res.StatusCode >= 200 && res.StatusCode < 300:
-		return r.settle(ctx, tc, ToolStatusSucceeded, res.Body, "")
+		r.noteCall(spec, raw, ToolStatusSucceeded)
+		out := res.Body
+		if spec.External {
+			// 外部数据：先脱敏再包装（包装后的整包在 settle 里还会按上限截断），并记下本会话已读过外部数据。
+			out = wrapExternal(MaskJSON(out))
+			r.markTainted(ctx)
+		}
+		return r.settle(ctx, tc, ToolStatusSucceeded, out, "")
 	case res.StatusCode == http.StatusUnauthorized:
 		// 访问令牌在轮次中途失效：后续调用都会 401，记下本次失败后直接结束本轮。
 		if err := r.settle(ctx, tc, ToolStatusFailed, nil, "登录状态已失效，调用未执行"); err != nil {
@@ -112,8 +133,18 @@ func (r *run) settle(ctx context.Context, tc *ToolCall, status string, output js
 	tc.Error = errMsg
 	tc.ResolveTime = &now
 	if output != nil {
-		// 先脱敏再截断：截断后的 preview 是普通字符串，按键名的脱敏对它不再生效。
-		tc.Output = TruncateOutput(MaskJSON(output))
+		// 先脱敏再外置 / 截断：超长的完整内容存进审计记录供 read_result 分页读取，回灌的是预览；预览是普通字符串，
+		// 按键名的脱敏对它不再生效，所以脱敏必须在前。
+		tc.Output = externalizeOutput(tc, MaskJSON(output))
+	}
+	r.noteStreak(ctx, status)
+	if r.noteToolOutcome(tc.ToolName, status) {
+		if errMsg == "" {
+			errMsg = toolHiddenMessage
+		} else {
+			errMsg += "；" + toolHiddenMessage
+		}
+		tc.Error = errMsg
 	}
 	// 取消场景下请求 ctx 可能已结束：终态补写用独立短超时，保证历史一致。
 	wctx := ctx
@@ -125,6 +156,7 @@ func (r *run) settle(ctx context.Context, tc *ToolCall, status string, output js
 	if err := r.uc.calls.Finish(wctx, tc); err != nil {
 		return err
 	}
+	r.uc.metrics.ToolOutcome(wctx, r.sourceOf(tc), status)
 	r.scrubArguments(wctx, tc.CallID)
 	if err := r.append(wctx, &Message{Role: RoleTool, Content: toolResultContent(tc), ToolCallID: tc.CallID}); err != nil {
 		return err
@@ -202,6 +234,37 @@ func (r *run) findCall(messageID, callID string) *ToolCall {
 		}
 	}
 	return nil
+}
+
+// sourceOf 一条审计记录对应工具的来源（指标标签）：内置工具按 operation 前缀识别；目录里的按 Source（空 = platform）；
+// 目录里没有的（未知工具）记 unknown。
+func (r *run) sourceOf(tc *ToolCall) string {
+	if strings.HasPrefix(tc.Operation, builtinOperation) {
+		return aicontract.ToolSourceBuiltin
+	}
+	spec := r.findTool(tc.ToolName)
+	if spec == nil {
+		return "unknown"
+	}
+	if spec.Source == "" {
+		return aicontract.ToolSourcePlatform
+	}
+	return spec.Source
+}
+
+// invokerFor 工具来源对应的执行器：platform（空 = 旧目录）走回环执行器；mcp 走 MCP 客户端（未装配返回 nil）。
+func (uc *AgentUsecase) invokerFor(spec *ToolSpec) ToolInvoker {
+	switch spec.Source {
+	case "", aicontract.ToolSourcePlatform:
+		return uc.invoker
+	case aicontract.ToolSourceMCP:
+		if uc.mcp == nil {
+			return nil
+		}
+		return uc.mcp
+	default:
+		return nil
+	}
 }
 
 // toolResultContent 审计记录终态对应的 tool 消息内容：成功为（脱敏、截断后的）输出，其余为错误说明。
@@ -354,12 +417,14 @@ func (r *run) append(ctx context.Context, m *Message) error {
 // 错误（SQL/网络等）只进日志，客户端收到统一文案。
 func (r *run) fail(ctx context.Context, err error) error {
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-		// 超时（DeadlineExceeded）时连接通常还在：补发终止事件，客户端才能区分「回答完了」与「被截断」
-		// （此前流在最后一个 delta 后直接结束）。不发 error 事件；写出失败忽略，返回的仍是原始错误。
-		// 被上游取消（Canceled）时不写：SSE 传输层只在某次写出已经失败之后才取消运行，客户端已断开，
+		// 超时（DeadlineExceeded）与租约丢失（ErrLeaseLost）时连接通常还在：补发终止事件（带已发生的用量），客户端才能区分
+		// 「回答完了」与「被截断」，宿主才能记账。不发 error 事件；写出失败忽略，返回的仍是原始错误。
+		// 无原因的取消（Canceled）时不写：SSE 传输层只在某次写出已经失败之后才取消运行，客户端已断开，
 		// 再写没人收得到，只会让收尾白等一个写超时。
 		if !errors.Is(context.Cause(ctx), context.Canceled) {
-			_ = r.emit(Event{Type: EventDone, Payload: DonePayload{Status: DoneCancelled}})
+			_ = r.emit(r.done(DoneCancelled))
+		} else {
+			r.outcome = DoneCancelled
 		}
 		return err
 	}
@@ -368,8 +433,10 @@ func (r *run) fail(ctx context.Context, err error) error {
 	if errors.As(err, &ke) && ke.Reason != "" {
 		reason, msg = ke.Reason, ke.Message
 	}
+	r.outcome = "failed"
 	r.uc.logger.ErrorContext(ctx, "assistant: run failed", "conversation", r.conv.ID, "error", err)
-	if eerr := r.emit(Event{Type: EventError, Payload: ErrorPayload{Reason: reason, Message: msg}}); eerr != nil {
+	payload := ErrorPayload{Reason: reason, Message: msg, Steps: r.steps, PromptTokens: r.promptTokens, CompletionTokens: r.completionTokens}
+	if eerr := r.emit(Event{Type: EventError, Payload: payload}); eerr != nil {
 		return eerr
 	}
 	return err
@@ -378,6 +445,6 @@ func (r *run) fail(ctx context.Context, err error) error {
 func toolPayload(tc *ToolCall) ToolCallPayload {
 	return ToolCallPayload{
 		ID: tc.ID, Tool: tc.ToolName, Title: tc.Title, Write: tc.Write, Status: tc.Status,
-		Input: tc.Input, Output: tc.Output, Error: tc.Error, DurationMS: tc.DurationMS,
+		Input: tc.Input, Output: tc.Output, Error: tc.Error, DurationMS: tc.DurationMS, Intent: tc.Intent, AutoApproved: tc.AutoApproved,
 	}
 }

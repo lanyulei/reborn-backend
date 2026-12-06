@@ -1,0 +1,79 @@
+{
+  "name": "ts_notify_02_channel_health",
+  "category": "tool-selection",
+  "description": "渠道健康用健康接口。",
+  "tools": [
+    {
+      "name": "NotifyChannelService_ListChannelHealth",
+      "module": "notify",
+      "description": "各渠道最近的投递健康度（成功率、熔断状态）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "items": [
+          {
+            "channel": "公司邮箱",
+            "success_rate": 0.99,
+            "state": "healthy"
+          },
+          {
+            "channel": "SRE 钉钉群",
+            "success_rate": 0.41,
+            "state": "degraded",
+            "last_error": "send too fast, exceed 20 times per minute"
+          }
+        ]
+      }
+    },
+    {
+      "name": "NotifyChannelService_ListChannels",
+      "module": "notify",
+      "description": "通知渠道列表（类型、启用状态）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "ch-mail",
+            "name": "公司邮箱",
+            "type": "email",
+            "enabled": true
+          },
+          {
+            "id": "ch-ding",
+            "name": "SRE 钉钉群",
+            "type": "dingtalk",
+            "enabled": true
+          }
+        ]
+      }
+    }
+  ],
+  "input": "通知渠道现在都正常吗？",
+  "expectTools": [
+    "NotifyChannelService_ListChannelHealth"
+  ],
+  "expectAnswer": "钉钉.*(41|降级|degraded|异常)|(降级|degraded).*钉钉"
+}

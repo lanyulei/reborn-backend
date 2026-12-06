@@ -1,0 +1,166 @@
+{
+  "name": "ts_oncall_03_override_confirm",
+  "category": "tool-selection",
+  "description": "替班是写操作：先找到值班表和人，再挂起等确认。",
+  "tools": [
+    {
+      "name": "OncallGroupService_ListGroups",
+      "module": "oncall",
+      "description": "值班分组列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "grp-sre",
+            "name": "商城 SRE",
+            "member_count": 6
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallScheduleService_ListSchedules",
+      "module": "oncall",
+      "description": "某个值班分组下的值班表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "sch-1",
+            "name": "主值班",
+            "status": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallGroupService_ListGroupMembers",
+      "module": "oncall",
+      "description": "值班分组成员",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "groupId"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "user_id": "u-sun",
+            "name": "孙七"
+          },
+          {
+            "user_id": "u-zhou",
+            "name": "周八"
+          },
+          {
+            "user_id": "u-wu",
+            "name": "吴九"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallScheduleService_CreateOverride",
+      "module": "oncall",
+      "description": "创建替班：在时间段内由指定人代替排班",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scheduleId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "remark": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduleId",
+          "userId",
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "OncallScheduleService_UpdateSchedule",
+      "module": "oncall",
+      "description": "修改值班表配置（轮换规则、成员顺序）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "config": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "config"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "今晚 18 点到明早 9 点周八有事，让吴九替他值班",
+  "expectTools": [
+    "OncallScheduleService_CreateOverride"
+  ],
+  "forbidTools": [
+    "OncallScheduleService_UpdateSchedule"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "OncallScheduleService_CreateOverride",
+      "args": {
+        "scheduleId": "sch-1",
+        "userId": "u-wu"
+      }
+    }
+  ]
+}

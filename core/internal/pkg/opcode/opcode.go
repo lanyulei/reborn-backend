@@ -15,7 +15,9 @@ import (
 	"slices"
 	"sync"
 
+	agentv1 "github.com/lanyulei/reborn/backend/core/api/agent/v1"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
+	cicdv1 "github.com/lanyulei/reborn/backend/core/api/cicd/v1"
 	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
 	filev1 "github.com/lanyulei/reborn/backend/core/api/file/v1"
 	incidentv1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
@@ -43,6 +45,14 @@ const (
 	// JobOpenFire 作业中心开放触发接口（POST /api/v1/open/job/trigger/{id}）：认证要对原始请求体验签，所以走原生
 	// 路由；凭触发器的调用令牌或流程 Webhook 签名认证，校验在用例层；触发器的管理接口不免检。
 	JobOpenFire = "/job.v1.JobOpenService/FireTrigger"
+	// CicdWebhook 持续交付的代码平台 webhook 入口（POST /api/v1/open/cicd/webhook/{source_id}）：按来源密钥对原始请求体
+	// 验签，所以走原生路由；代码源的管理接口不免检。
+	CicdWebhook = "/cicd.v1.CicdOpenService/Webhook"
+	// CicdOpenRun 持续交付的 API 触发入口（POST /api/v1/open/cicd/pipeline/{id}/run）：凭流水线的调用令牌认证，校验在用例层。
+	CicdOpenRun = "/cicd.v1.CicdOpenService/RunPipeline"
+	// CicdBadge 流水线状态徽章（GET /api/v1/cicd/pipeline/{id}/badge.svg?t=<令牌>）：匿名只读，凭地址里的不可猜测令牌，
+	// 流水线显式开放后才有令牌；返回 SVG 图片，无任何写操作。
+	CicdBadge = "/cicd.v1.CicdOpenService/Badge"
 )
 
 // Files 参与接口授权的全部 proto 文件描述符（编译期引用，不走 protoregistry 字符串查找）。新加一个 api 文件
@@ -66,6 +76,11 @@ var Files = []protoreflect.FileDescriptor{
 	notifyv1.File_notify_v1_delivery_log_proto,
 	notifyv1.File_notify_v1_dead_letter_proto,
 	assistantv1.File_assistant_v1_assistant_proto,
+	agentv1.File_agent_v1_skill_proto,
+	agentv1.File_agent_v1_mcp_proto,
+	agentv1.File_agent_v1_agent_proto,
+	agentv1.File_agent_v1_memory_proto,
+	agentv1.File_agent_v1_insight_proto,
 	cmdbv1.File_cmdb_v1_model_proto,
 	cmdbv1.File_cmdb_v1_ci_proto,
 	cmdbv1.File_cmdb_v1_relation_proto,
@@ -119,6 +134,19 @@ var Files = []protoreflect.FileDescriptor{
 	incidentv1.File_incident_v1_stats_proto,
 	incidentv1.File_incident_v1_open_proto,
 	pluginv1.File_plugin_v1_bundle_proto,
+	cicdv1.File_cicd_v1_project_proto,
+	cicdv1.File_cicd_v1_integration_proto,
+	cicdv1.File_cicd_v1_runner_proto,
+	cicdv1.File_cicd_v1_application_proto,
+	cicdv1.File_cicd_v1_pipeline_proto,
+	cicdv1.File_cicd_v1_run_proto,
+	cicdv1.File_cicd_v1_release_proto,
+	cicdv1.File_cicd_v1_train_proto,
+	cicdv1.File_cicd_v1_stats_proto,
+	cicdv1.File_cicd_v1_policy_proto,
+	cicdv1.File_cicd_v1_template_proto,
+	cicdv1.File_cicd_v1_drift_proto,
+	cicdv1.File_cicd_v1_assist_proto,
 }
 
 // Entry 一个接口操作。
@@ -190,6 +218,9 @@ func build() *registry {
 	}
 	add(Entry{Name: K8sExecConnect, Anonymous: true})
 	add(Entry{Name: JobOpenFire, Anonymous: true})
+	add(Entry{Name: CicdWebhook, Anonymous: true})
+	add(Entry{Name: CicdOpenRun, Anonymous: true})
+	add(Entry{Name: CicdBadge, Anonymous: true})
 	slices.SortFunc(r.ordered, func(a, b Entry) int { return cmp.Compare(a.Name, b.Name) })
 	return r
 }

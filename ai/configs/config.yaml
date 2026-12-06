@@ -28,6 +28,30 @@ llm:
   tool_timeout: 5s
   max_steps: 20
   max_concurrent_runs: 8
+  # disable_compaction: true   # 关闭长会话的上下文摘要压缩（窗口装不下的早期轮次由模型摘要成一段保存）；缺省开启
+  # fast_model: deepseek-flash  # 快速档模型（摘要 / 执行说明 / 子代理 / 技能蒸馏 / 结论核验），与 model 同一端点；为空时全部用 model
+  # disable_intent_summary: true  # 关闭写操作挂起前的「执行说明」
+  # disable_verification: true    # 关闭自主运行结论落地前的核验
+  # 按档位的独立接入（都可选；base_url / api_key 留空沿用上面的，可以配到另一家供应商）：
+  # fast:                          # 快速档；设置了 model 即生效并覆盖 fast_model
+  #   model: some-small-model
+  # 强档：本轮出现吃力迹象（结论格式不合格 / 工具接连出错 / 步数快用完 / 核验没过）后，剩下的模型调用改走它。
+  # 评测集（ai/evals，99 条）上 deepseek-flash 97 条、deepseek-v4-pro 98 条，后者单条耗时约两倍：日常用 flash、吃力时升 pro。
+  # 要配到另一家供应商，在这一段里加 base_url 与 api_key: ${LLM_STRONG_API_KEY:}。
+  strong:
+    model: deepseek-v4-pro
+  # strong_steps_per_turn: 8      # 一轮里强档最多用几步（升级的成本上限）；负数 = 不升级。Agent 定义可以另给自己的预算
+  # fallback:                      # 备用：所选接入不可用（熔断打开，或出结果前失败于网络 / 5xx / 限流）时改走它，建议配在另一家
+  #   base_url: https://api.backup-provider.example/v1
+  #   api_key: ${LLM_FALLBACK_API_KEY:}
+  #   model: some-backup-model
+# 记忆语义检索（可选）：OpenAI 兼容 /v1/embeddings，1024 维；api_key 为空即停用，记忆按时间召回。
+# 地址与模型名可用 REBORN_EMBEDDING_BASE_URL / REBORN_EMBEDDING_MODEL 覆盖（本机 Ollama：http://127.0.0.1:11434/v1 + bge-m3，
+# 密钥随便填一个非空值）。要与 core 知识库用同一个模型不是必须的，但维度必须是 1024。
+embedding:
+  base_url: ${EMBEDDING_BASE_URL:https://api.siliconflow.cn/v1}
+  api_key: ${EMBEDDING_API_KEY:}
+  model: ${EMBEDDING_MODEL:BAAI/bge-m3}
 complete:
   daily_prompt_token_budget: 500000
   daily_completion_token_budget: 100000
@@ -39,4 +63,4 @@ outbound:
   allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
   allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
   # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
-  # allow_hosts: ["llm.internal"]   # 按主机名放行
+  # allow_hosts: ["llm.internal"]  # 按主机名放行：该主机名解析到任何地址（含内网 / 元数据地址）都放行，只用于完全可控的内网域名，优先用 allow_cidrs

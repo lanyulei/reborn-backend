@@ -32,7 +32,8 @@ type Options struct {
 	// Name / Version 服务名与版本（main 的 -ldflags 注入值）：kratos App 的 Name/Version 与日志的 service.* 字段。
 	Name    string
 	Version string
-	// StopTimeout 停机总时限；0 = DefaultStopTimeout。
+	// StopTimeout 停机总时限；0 = DefaultStopTimeout。配置加载之后才算得出来的时限（如执行节点的
+	// drain_timeout + cancel_grace）由 Plan.StopTimeout 给出，优先于这里。
 	StopTimeout time.Duration
 }
 
@@ -43,6 +44,9 @@ type Plan struct {
 	// Keys 待核对的共享密钥（与 core 登记的指纹比对，不一致直接中止启动）。nil = 取配置类型 SharedKeys() 的声明
 	//（缺省，各服务不用在 main 里手列）；显式给空切片 = 跳过核对。
 	Keys []keycheck.Key
+	// StopTimeout 按配置算出的停机总时限；> 0 时覆盖 Options.StopTimeout（kratos 据此给每个 Server 的 Stop ctx
+	// 设时限，短于服务自己的停机编排时在途工作会被硬中止）。0 = 用 Options 的。
+	StopTimeout time.Duration
 	// Servers 装配 kratos 托管的全部 Server（wire 注入在这里调用），返回 cleanup。
 	Servers func(logger *slog.Logger) ([]transport.Server, func(), error)
 }
@@ -90,10 +94,12 @@ func Run[B any, PB interface {
 	if err != nil {
 		panic(err)
 	}
+	// Keys 为 nil = 由配置自报并核对完整性；显式空切片 = 跳过密钥核对（含完整性审计）。
+	explicitSkip := p.Keys != nil && len(p.Keys) == 0
 	if p.Keys == nil {
 		p.Keys = pb.SharedKeys()
 	}
-	if msg, ok := any(pb).(proto.Message); ok {
+	if msg, ok := any(pb).(proto.Message); ok && !explicitSkip {
 		if err := keycheck.Audit(msg, p.Keys); err != nil {
 			panic(err)
 		}
@@ -110,8 +116,21 @@ func Run[B any, PB interface {
 	if cleanup != nil {
 		defer cleanup()
 	}
+	o.StopTimeout = stopTimeout(o, p)
 	if err := NewApp(o, id, logger, servers).Run(); err != nil {
 		panic(err)
+	}
+}
+
+// stopTimeout 停机总时限的取值顺序：Plan（按配置算出）> Options > DefaultStopTimeout。
+func stopTimeout(o Options, p Plan) time.Duration {
+	switch {
+	case p.StopTimeout > 0:
+		return p.StopTimeout
+	case o.StopTimeout > 0:
+		return o.StopTimeout
+	default:
+		return DefaultStopTimeout
 	}
 }
 

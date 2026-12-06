@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdDriftService 漂移检测：把应用在各环境的当前发布镜像与集群实际运行的镜像比较。后台每 10 分钟扫一轮，
+// 结果记在应用环境绑定上（CicdAppEnv.drift）并在首次发现漂移时通知应用负责人；这里提供手动立即检测。
+service CicdDriftService {
+  // CheckCicdAppDrift 立即对一个应用的全部已发布环境做漂移检测并返回结果（以应用负责人身份读取集群）。
+  rpc CheckCicdAppDrift(CheckCicdAppDriftRequest) returns (CheckCicdAppDriftResponse) {
+    option (system.v1.perm) = "cicd.drift.check_cicd_app_drift";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/app/{id}:check-drift"
+      body: "*"
+    };
+    option (system.v1.title) = "检测应用漂移";
+  }
+}
+
+// CicdDrift 一次漂移检测的结果。
+message CicdDrift {
+  google.protobuf.Timestamp checked_time = 1;
+  // drifted 集群实际镜像与当前发布镜像不一致（或工作负载不存在）。
+  bool drifted = 2;
+  // expected_image 当前发布的镜像；actual_image 集群实际镜像（多个目标以分号分隔；unknown = 该部署方式无法取到镜像）。
+  string expected_image = 3;
+  string actual_image = 4;
+  // message 说明（检测失败的原因、Helm 状态等）。
+  string message = 5;
+}
+
+// CicdAppEnvDrift 某个环境的检测结果。
+message CicdAppEnvDrift {
+  string env_id = 1;
+  string env_name = 2;
+  CicdDrift drift = 3;
+}
+
+message CheckCicdAppDriftRequest {
+  // id 应用 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message CheckCicdAppDriftResponse {
+  // items 各已发布环境的结果。
+  repeated CicdAppEnvDrift items = 1;
+}

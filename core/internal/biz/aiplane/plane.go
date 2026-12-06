@@ -139,6 +139,20 @@ func (uc *PlaneUsecase) Stream(ctx context.Context, caller Caller, in StreamInpu
 		return nil, err
 	}
 	env.Delegated = token
+	// 交互式对话的运行规格：写操作当场交给用户确认；技能取全部启用的（nil）；MCP 服务按启用状态与角色范围。
+	env.Spec = &aicontract.RunSpec{WritePolicy: aicontract.WritePolicyConfirm}
+	if in.Context != nil {
+		env.Spec.Anchor = in.Context.Type + ":" + in.Context.ID
+	}
+	if uc.d.MCP != nil {
+		// MCP 是可选能力：解析失败只记日志、本轮不带 MCP 工具，不让对话本身失败。
+		servers, err := uc.d.MCP.AllowedServers(ctx, caller.UserID)
+		if err != nil {
+			uc.d.Logger.WarnContext(ctx, "aiplane: resolve mcp servers failed; continuing without mcp tools", "error", err)
+		} else {
+			env.Spec.MCPServers = servers
+		}
+	}
 	return uc.d.Plane.Stream(ctx, uc.identity(caller), in.Operation, env)
 }
 

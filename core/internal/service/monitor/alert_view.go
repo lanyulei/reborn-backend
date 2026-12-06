@@ -13,12 +13,13 @@ import (
 
 // AlertViewService 实现 MonitorAlertViewServiceHTTPServer。
 type AlertViewService struct {
-	uc *biz.AlertViewUsecase
+	uc    *biz.AlertViewUsecase
+	marks *biz.ChangeMarkUsecase
 }
 
 // NewAlertViewService new an AlertViewService.
-func NewAlertViewService(uc *biz.AlertViewUsecase) *AlertViewService {
-	return &AlertViewService{uc: uc}
+func NewAlertViewService(uc *biz.AlertViewUsecase, marks *biz.ChangeMarkUsecase) *AlertViewService {
+	return &AlertViewService{uc: uc, marks: marks}
 }
 
 func toSavedViewSpec(in *v1.AlertViewSpec) biz.SavedViewSpec {

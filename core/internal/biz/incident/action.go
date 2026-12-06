@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/workq"
 )
 
@@ -42,6 +43,9 @@ func NewActionUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase, pro
 		return nil, err
 	}
 	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"IncidentUsecase": inc, "ProposalUsecase": proposals}); err != nil {
 		return nil, err
 	}
 	return newActionUsecase(d, x, inc, proposals), nil

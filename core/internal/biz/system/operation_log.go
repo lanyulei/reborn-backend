@@ -83,7 +83,8 @@ func (r *OperationLogRecorder) Record(log *OperationLog) { r.buf.Record(log) }
 
 // Close 停止接收并写完剩余的（kratos AfterStop 钩子）。
 func (r *OperationLogRecorder) Close(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// kratos 的 AfterStop 钩子拿到的 ctx 已经取消（Stop 先 cancel 再跑钩子）：这里只借它的值，不继承取消。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	return r.buf.Close(ctx)
 }

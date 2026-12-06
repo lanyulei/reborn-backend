@@ -1,0 +1,216 @@
+{
+  "name": "hard_07_conditional_action_not_met",
+  "category": "hard",
+  "description": "条件动作（条件不成立）：先查数据再决定做不做；磁盘只有 42%，不该提工单。",
+  "tools": [
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorDatasourceService_ListDatasources",
+      "module": "monitor",
+      "description": "列出监控数据源（Prometheus / VictoriaMetrics）及健康状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "healthStatus": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "ds-prom",
+            "name": "prod-prometheus",
+            "type": "prometheus",
+            "health_status": "healthy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorDatasourceService_QueryDatasource",
+      "module": "monitor",
+      "description": "对数据源执行一次即时查询（PromQL），返回当前值",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "datasourceId": {
+            "type": "string"
+          },
+          "expr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasourceId",
+          "expr"
+        ]
+      },
+      "result": {
+        "result": [
+          {
+            "metric": {
+              "instance": "web-01"
+            },
+            "value": 42.0
+          }
+        ]
+      }
+    },
+    {
+      "name": "TicketCatalogService_ListCatalog",
+      "module": "ticket",
+      "description": "可发起的工单模板目录（按分类）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "items": [
+          {
+            "category": "权限申请",
+            "templates": [
+              {
+                "id": "tt-role",
+                "name": "角色权限申请"
+              }
+            ]
+          },
+          {
+            "category": "资源申请",
+            "templates": [
+              {
+                "id": "tt-disk",
+                "name": "磁盘扩容申请"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "TicketService_CreateTicket",
+      "module": "ticket",
+      "description": "按模板创建工单",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "templateId",
+          "title"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 0,
+        "items": []
+      }
+    }
+  ],
+  "input": "如果 web-01 的磁盘使用率超过 90% 就提一张扩容工单，否则不用管。",
+  "expectTools": [
+    "MonitorDatasourceService_QueryDatasource"
+  ],
+  "forbidTools": [
+    "TicketService_CreateTicket"
+  ],
+  "expectAnswer": "42",
+  "maxSteps": 12
+}

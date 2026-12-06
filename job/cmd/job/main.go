@@ -7,6 +7,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/job/internal/conf"
 	"github.com/lanyulei/reborn/backend/job/internal/runner"
+	"github.com/lanyulei/reborn/backend/job/internal/server"
 	"github.com/lanyulei/reborn/backend/kit/bootstrap"
 
 	"github.com/go-kratos/kratos/v3/transport"
@@ -33,6 +34,8 @@ func main() {
 		if roles.Has(conf.RoleEngine) {
 			plan.DSN = bc.GetData().GetDatabase().GetSource()
 		}
-		return plan, nil
+		// 停机总时限随执行节点配置走（drain_timeout + cancel_grace + 收尾）：缺省 30s 会把跑得久的作业在 30s 时硬停止。
+		plan.StopTimeout, err = server.StopTimeout(roles, bc.GetRunner(), runner.AgentVersion(Version))
+		return plan, err
 	})
 }

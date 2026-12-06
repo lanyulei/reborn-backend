@@ -9,6 +9,7 @@ import (
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
@@ -54,6 +55,9 @@ func NewCorrelatorUsecase(d *CoreDeps, x *IntegrationDeps, inc *IncidentUsecase,
 		return nil, err
 	}
 	if err := x.require(what); err != nil {
+		return nil, err
+	}
+	if err := deps.Require(what, map[string]any{"IncidentUsecase": inc, "SettingsUsecase": settings}); err != nil {
 		return nil, err
 	}
 	return newCorrelatorUsecase(d, x, inc, settings), nil

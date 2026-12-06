@@ -123,9 +123,10 @@ func TestIntegration_SecretBox(t *testing.T) {
 	}
 	// 独立重建 AES-256-GCM（key = sha256(主密钥)）验证派生一致性与 nonce||ct 布局。
 	key := sha256.Sum256([]byte("k1"))
+	kid := sha256.Sum256([]byte("secretbox-kid\x00k1")) // kid 不是密钥前缀：带标签另行派生
 	block, _ := aes.NewCipher(key[:])
 	aead, _ := cipher.NewGCM(block)
-	if len(ct1) != header+aead.NonceSize()+len(plaintext)+16 || string(ct1[:3]) != "SB\x02" || string(ct1[3:header]) != string(key[:4]) {
+	if len(ct1) != header+aead.NonceSize()+len(plaintext)+16 || string(ct1[:3]) != "SB\x02" || string(ct1[3:header]) != string(kid[:4]) {
 		t.Fatalf("Seal() = %x, want v2 header+nonce+plaintext+tag", ct1)
 	}
 	nonce, body := ct1[header:header+aead.NonceSize()], ct1[header+aead.NonceSize():]

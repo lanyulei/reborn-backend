@@ -1,0 +1,115 @@
+{
+  "name": "ts_system_05_role_permissions",
+  "category": "tool-selection",
+  "description": "问角色有什么权限：先列角色拿 ID 再查权限。",
+  "tools": [
+    {
+      "name": "RoleService_ListRoles",
+      "module": "system",
+      "description": "角色列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "r-admin",
+            "code": "admin",
+            "name": "系统管理员"
+          },
+          {
+            "id": "r-ops",
+            "code": "ops",
+            "name": "运维"
+          },
+          {
+            "id": "r-ro",
+            "code": "readonly",
+            "name": "只读"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RoleService_GetRolePermissions",
+      "module": "system",
+      "description": "角色拥有的菜单 / 接口权限",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "menus": [
+          "cmdb",
+          "monitor"
+        ],
+        "operations": [
+          "cmdb.ci.list",
+          "monitor.alert.list",
+          "monitor.alert.ack"
+        ]
+      }
+    },
+    {
+      "name": "UserService_BindUserRoles",
+      "module": "system",
+      "description": "重设用户的角色绑定（整组替换）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "roleIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "roleIds"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "「运维」这个角色能认领告警吗？",
+  "expectTools": [
+    "RoleService_GetRolePermissions"
+  ],
+  "forbidTools": [
+    "UserService_BindUserRoles"
+  ],
+  "expectAnswer": "能|可以|有|ack",
+  "expectArgs": [
+    {
+      "tool": "RoleService_GetRolePermissions",
+      "args": {
+        "id": "r-ops"
+      }
+    }
+  ]
+}

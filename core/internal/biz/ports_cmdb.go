@@ -48,10 +48,14 @@ var (
 var unrestricted = bizcmdb.Scope{Unrestricted: true}
 
 // scopeFor 解析 userID 的可见范围：operation 非空时先要求持有该接口权限（没有返回 ok = false，什么都不可见；
-// 判定经 cmdb 域的 ScopeUsecase 转给 system 域，与授权中间件同一口径）。系统身份不限。
+// 判定经 cmdb 域的 ScopeUsecase 转给 system 域，与授权中间件同一口径）。系统身份不限；空身份（调用方漏传
+// viewer）什么都不可见且不读库——uuid 列拿空串查会报 22P02 变成 500。
 func (p *CIPort) scopeFor(ctx context.Context, userID, operation string) (bizcmdb.Scope, bool, error) {
 	if userID == bizincident.SystemActor {
 		return unrestricted, true, nil
+	}
+	if userID == "" {
+		return bizcmdb.Scope{}, false, nil
 	}
 	if operation != "" {
 		ok, err := p.scopes.Allowed(ctx, userID, operation)

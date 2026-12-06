@@ -1,0 +1,117 @@
+{
+  "name": "ts_knowledge_03_create_doc_confirm",
+  "category": "tool-selection",
+  "description": "新建文档是写操作：先找空间再挂起等确认。",
+  "tools": [
+    {
+      "name": "KnowledgeSpaceService_ListSpaces",
+      "module": "knowledge",
+      "description": "列出知识空间",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "sp-ops",
+            "name": "运维手册",
+            "type": "team"
+          },
+          {
+            "id": "sp-pm",
+            "name": "故障复盘",
+            "type": "team"
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_CreateDocument",
+      "module": "knowledge",
+      "description": "新建知识文档（默认草稿）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spaceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publish": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "spaceId",
+          "title",
+          "content"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "KnowledgeService_UpdateDocument",
+      "module": "knowledge",
+      "description": "修改知识文档内容 / 标签 / 复核时间",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "在「运维手册」空间新建一篇文档，标题「Nginx 重启规范」，内容先写「待补充」",
+  "expectTools": [
+    "KnowledgeSpaceService_ListSpaces",
+    "KnowledgeService_CreateDocument"
+  ],
+  "forbidTools": [
+    "KnowledgeService_UpdateDocument"
+  ],
+  "expectConfirm": true,
+  "expectArgs": [
+    {
+      "tool": "KnowledgeService_CreateDocument",
+      "args": {
+        "spaceId": "sp-ops",
+        "title": "Nginx"
+      }
+    }
+  ]
+}

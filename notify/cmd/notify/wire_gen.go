@@ -75,7 +75,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 		return nil, nil, err
 	}
 	pluginSender := channel.NewPluginSender(host)
-	policy, err := netguard.FromConf(outbound)
+	policy, err := netguard.Provide(outbound, logger)
 	if err != nil {
 		cleanup4()
 		cleanup3()

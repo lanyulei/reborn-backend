@@ -53,6 +53,7 @@ const (
 	TriggerSchedule int32 = 2 // 定时作业
 	TriggerWorkflow int32 = 3 // 流程节点（开放接口）
 	TriggerAlert    int32 = 4 // 告警自愈
+	TriggerCICD     int32 = 5 // 持续交付：主机部署 / platform/job 作业（以发布人或运行触发人身份提交）
 )
 
 // 作业类型（job_execution.kind / Spec.Kind / Task.Kind）。

@@ -48,7 +48,7 @@ func TestIntegration_DeliveryLogList(t *testing.T) {
 		},
 		{
 			"018f3e1a-0304-7000-8000-0000000000b5", dispatchIDAlt, channelID,
-			1, 210, true, "hook-2026-11-10-01", "", time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+			1, 210, true, "hook-2026-11-10-01", "", time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC), /* 下月分区：恒为最新且与 base 不同分区，不写死日期 */
 		},
 	}
 	for _, row := range rows {

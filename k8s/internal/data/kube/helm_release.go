@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage/driver"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -294,8 +296,10 @@ func (u *userClients) helmGet(req k8scontract.HelmReleaseRequest) (k8scontract.H
 
 // helmInput 一次安装 / 升级的输入。
 type helmInput struct {
-	chart  *chart.Chart
+	chart *chart.Chart
+	// repo Chart 所在的仓库；内联 Chart 包（HelmApplyRequest.ChartArchive）时为 nil，来源见 source。
 	repo   *HelmRepo
+	source string
 	digest string // Chart 包的 SHA-256（十六进制）
 	// vals 实际使用的 values（掩码已换回现值）；typed 用户提交的 values 的掩码副本（回显 / 审计 / 展示用）。
 	vals  map[string]any
@@ -340,7 +344,13 @@ func (u *userClients) helmInputs(req k8scontract.HelmApplyRequest, upgrade bool)
 	}
 	in.vals = vals
 	var err error
-	if in.chart, in.repo, in.digest, err = u.c.m.loadChart(u.ctx, req.RepoID, req.Chart, req.Version); err != nil {
+	if len(req.ChartArchive) > 0 {
+		// 内联的 Chart 包（如 CI/CD 从代码仓库打出的目录）：不经仓库，摘要取包本身。
+		in.source = firstNonEmptyString(strings.TrimSpace(req.ChartSource), "inline")
+		if in.chart, in.digest, err = loadInlineChart(req.ChartArchive); err != nil {
+			return nil, err
+		}
+	} else if in.chart, in.repo, in.digest, err = u.c.m.loadChart(u.ctx, req.RepoID, req.Chart, req.Version); err != nil {
 		return nil, err
 	}
 	ch := in.chart
@@ -351,6 +361,40 @@ func (u *userClients) helmInputs(req k8scontract.HelmApplyRequest, upgrade bool)
 		return nil, biz.ErrInvalid("chart dependencies are not bundled in the package: %s", truncateText(err.Error(), 300))
 	}
 	return in, nil
+}
+
+// loadInlineChart 加载请求里内联的 Chart 包：限制大小、按 Helm 的规则解包（顶层须为 <名>/Chart.yaml），
+// 返回 Chart 与包的 SHA-256（变更单据此固定审批时的包）。内容不进错误信息。
+func loadInlineChart(archive []byte) (*chart.Chart, string, error) {
+	if len(archive) > k8scontract.MaxHelmChartArchiveBytes {
+		return nil, "", biz.ErrInvalid("inline chart archive exceeds %d MiB", k8scontract.MaxHelmChartArchiveBytes>>20)
+	}
+	ch, err := loader.LoadArchive(bytes.NewReader(archive))
+	if err != nil {
+		return nil, "", biz.ErrInvalid("inline chart archive cannot be loaded: %s", truncateText(err.Error(), 300))
+	}
+	if ch.Metadata == nil || ch.Metadata.Name == "" {
+		return nil, "", biz.ErrInvalid("inline chart archive has no Chart.yaml")
+	}
+	sum := sha256.Sum256(archive)
+	return ch, hex.EncodeToString(sum[:]), nil
+}
+
+// chartLabel 给人看的 Chart 标识：仓库 Chart 用请求里的名字与版本，内联 Chart 用包里 Chart.yaml 的。
+func chartLabel(req k8scontract.HelmApplyRequest, ch *chart.Chart) (name, version string) {
+	if len(req.ChartArchive) == 0 {
+		return req.Chart, req.Version
+	}
+	return ch.Metadata.Name, ch.Metadata.Version
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // helmRender 服务端 dry-run 渲染：不写 Release，不创建资源。返回渲染出的（未掩码的）Release。
@@ -589,7 +633,12 @@ func (u *userClients) helmApply(req k8scontract.HelmApplyRequest, upgrade bool) 
 		}
 	}
 	ch, vals := in.chart, in.vals
-	patch := map[string]any{"repo": in.repo.Name, "chart": ch.Metadata.Name, "version": ch.Metadata.Version, "values": biz.MaskValues(vals)}
+	patch := map[string]any{"chart": ch.Metadata.Name, "version": ch.Metadata.Version, "chartDigest": in.digest, "values": biz.MaskValues(vals)}
+	if in.repo != nil {
+		patch["repo"] = in.repo.Name
+	} else {
+		patch["source"] = in.source // 内联 Chart 包：只记来源与摘要，不记内容
+	}
 	act := k8scontract.ActionHelmInstall
 	if upgrade {
 		act = k8scontract.ActionHelmUpgrade
@@ -661,7 +710,11 @@ func manifestHash(manifest string) string {
 // Chart 被替换、仓库地址被改，都会在这里拦下——否则审批人看到的与实际执行的可以不是同一份内容。
 func (u *userClients) checkHelmPin(req k8scontract.HelmApplyRequest, in *helmInput, pin *k8scontract.HelmCheck) error {
 	if pin.ChartDigest != "" && !strings.EqualFold(pin.ChartDigest, in.digest) {
-		return conflictError("chart %s %s in the repository is no longer the package that was approved (digest changed); resubmit the change", req.Chart, req.Version)
+		name, version := chartLabel(req, in.chart)
+		if in.repo == nil {
+			return conflictError("the inline chart package %s %s is not the package that was approved (digest changed); resubmit the change", name, version)
+		}
+		return conflictError("chart %s %s in the repository is no longer the package that was approved (digest changed); resubmit the change", name, version)
 	}
 	if pin.ManifestHash == "" {
 		return nil

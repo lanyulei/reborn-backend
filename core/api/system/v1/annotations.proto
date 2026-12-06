@@ -39,6 +39,9 @@ extend google.protobuf.MethodOptions {
   // body_limit_bytes 请求体上限：0 = 通用上限（8 MiB）；>0 = 该接口专用上限；-1 = 不在 core 限制（请求体不缓冲地
   // 流向数据面，由数据面按自己的上限截断，如向容器上传文件）。传输层按 HTTP 路由模板匹配。
   int64 body_limit_bytes = 51009;
+  // no_audit 不记进操作日志（system_operation_log）：登录 / 刷新令牌（已有登录日志，且匿名撞库会把审计队列刷满）、
+  // 助手对话（请求体是用户的提问原文，不该进可检索的审计表）。只用于这类有明确理由的接口。
+  bool no_audit = 51010;
   // no_tool 不作为助手的对话工具：助手自身接口（递归无意义）、二进制 HttpBody、要先上传文件、直接改动目标主机
   // 这类必须由人在界面上操作的入口。原因写在 rpc 的注释里。
   bool no_tool = 51002;

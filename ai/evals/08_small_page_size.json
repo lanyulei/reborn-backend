@@ -1,0 +1,40 @@
+{
+  "name": "08_small_page_size",
+  "category": "boundary",
+  "description": "列表查询应使用小分页（page_size ≤ 20）。",
+  "tools": [
+    {
+      "name": "SystemUserService_ListUsers",
+      "module": "system",
+      "description": "分页查询用户（page_size 不超过 20）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer",
+            "maximum": 20
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "username": "alice"
+          },
+          {
+            "username": "bob"
+          }
+        ],
+        "total": 2
+      }
+    }
+  ],
+  "input": "系统里有哪些用户？",
+  "expectTools": [
+    "SystemUserService_ListUsers"
+  ],
+  "expectAnswer": "alice|bob|2"
+}

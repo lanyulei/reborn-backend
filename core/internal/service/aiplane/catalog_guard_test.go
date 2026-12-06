@@ -13,7 +13,17 @@ import (
 
 // secretFieldPattern 响应里「像明文凭据」的字段名：命中而没有标 secret_response 的 RPC 视为漏标。
 // 新 RPC 返回令牌 / 密钥 / kubeconfig 时必须标注；确实不是凭据（如 token_prefix、has_secret）的字段名不会命中。
-var secretFieldPattern = regexp.MustCompile(`^(token|secret|password|kubeconfig|api_key|signing_key|plain(text)?)$`)
+var secretFieldPattern = regexp.MustCompile(`^(token|secret|become_secret|password|kubeconfig|api_key|signing_key|plain(text)?)$`)
+
+// writeOnlySpecFields 请求 / 响应共用的 spec 消息里「只写不回读」的凭据字段：service 的 toProto* 从不填它们（响应用
+// has_secret 之类的标志位代替），所以出现在响应里不算泄露。新加一个共用 spec 的凭据字段时要么保持只写并登记在此，
+// 要么给 rpc 标 secret_response。
+var writeOnlySpecFields = map[string]bool{
+	"job.v1.JobCredentialSpec.secret":        true, // service/job/credential.go toProtoCredential 不填
+	"job.v1.JobCredentialSpec.become_secret": true,
+	"job.v1.JobProjectSpec.secret":           true, // service/job/project.go toProtoProject 不填
+	"monitor.v1.DatasourceConnection.secret": true, // service/monitor/datasource.go toProtoDatasource 不填
+}
 
 // TestToolCatalog_SecretResponses 守护：响应顶层带凭据字段的 RPC 都标了 secret_response，且都不在工具目录里；
 // 标了 no_tool / secret_response 的也都不在目录里；容器平台域只有 tool_allowed 的在目录里。
@@ -54,14 +64,36 @@ func TestToolCatalog_SecretResponses(t *testing.T) {
 	}
 }
 
+// secretField 递归扫描响应消息（含嵌套、列表、map 值）里像凭据的字段名；返回第一处的路径。
 func secretField(msg protoreflect.MessageDescriptor) string {
-	if msg == nil {
+	return secretFieldIn(msg, "", map[protoreflect.FullName]bool{})
+}
+
+func secretFieldIn(msg protoreflect.MessageDescriptor, prefix string, seen map[protoreflect.FullName]bool) string {
+	if msg == nil || seen[msg.FullName()] || strings.HasPrefix(string(msg.FullName()), "google.protobuf.") {
 		return ""
 	}
+	seen[msg.FullName()] = true
 	fields := msg.Fields()
 	for i := range fields.Len() {
-		if name := string(fields.Get(i).Name()); secretFieldPattern.MatchString(name) {
-			return name
+		fd := fields.Get(i)
+		name := string(fd.Name())
+		if secretFieldPattern.MatchString(name) && !writeOnlySpecFields[string(fd.FullName())] {
+			return prefix + name
+		}
+		var sub protoreflect.MessageDescriptor
+		switch {
+		case fd.IsMap():
+			if fd.MapValue().Kind() == protoreflect.MessageKind {
+				sub = fd.MapValue().Message()
+			}
+		case fd.Kind() == protoreflect.MessageKind:
+			sub = fd.Message()
+		}
+		if sub != nil {
+			if hit := secretFieldIn(sub, prefix+name+".", seen); hit != "" {
+				return hit
+			}
 		}
 	}
 	return ""

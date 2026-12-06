@@ -36,8 +36,10 @@ var ErrUnavailable = errors.New("secretbox: master key unavailable")
 
 // 密文头：魔数 + 版本 + 密钥标识。
 const (
-	version    = 2
-	kidSize    = 4
+	version = 2
+	kidSize = 4
+	// kidLabel kid 派生的域分隔标签。
+	kidLabel   = "secretbox-kid\x00"
 	headerSize = 2 + 1 + kidSize
 	nonceSize  = 12
 	tagSize    = 16
@@ -115,7 +117,9 @@ func newKey(masterKey string) (boxKey, error) {
 		return boxKey{}, fmt.Errorf("secretbox init gcm: %w", err)
 	}
 	var k boxKey
-	copy(k.kid[:], key[:kidSize])
+	// kid 不能直接取 AES 密钥的前缀（等于把 32 bit 密钥写进每条密文头）：用带标签的另一次 sha256 派生。
+	kid := sha256.Sum256(append([]byte(kidLabel), []byte(masterKey)...))
+	copy(k.kid[:], kid[:kidSize])
 	k.aead = aead
 	return k, nil
 }
@@ -167,12 +171,23 @@ func (b *Box) Open(sealed []byte) (string, error) {
 	if len(sealed) >= headerSize+nonceSize+tagSize && sealed[0] == magic[0] && sealed[1] == magic[1] && sealed[2] == version {
 		kid := sealed[3:headerSize]
 		body := sealed[headerSize:]
+		matched := false
 		for _, k := range b.keys {
 			if !bytes.Equal(k.kid[:], kid) {
 				continue
 			}
+			matched = true
 			if plain, err := k.aead.Open(nil, body[:nonceSize], body[nonceSize:], nil); err == nil {
 				return string(plain), nil
+			}
+		}
+		if !matched {
+			// kid 一把都不认识：可能是 kid 派生规则改过（早期 v2 直接取密钥前缀）。头部已经说明这是 v2 布局，
+			// 按 v2 的 body 逐把密钥试，而不是落到「无头旧格式」把头当 nonce。
+			for _, k := range b.keys {
+				if plain, err := k.aead.Open(nil, body[:nonceSize], body[nonceSize:], nil); err == nil {
+					return string(plain), nil
+				}
 			}
 		}
 	}

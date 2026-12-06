@@ -635,3 +635,82 @@ func TestIntegration_ClaimScope(t *testing.T) {
 		t.Fatalf("orphaned task: %+v, %v", got, err)
 	}
 }
+
+// Defer：熔断打开期间任务放回——pending、attempts 回退、lease_until 之前不可领、本次运行记录删除、采集源 last_* 恢复；
+// 到点后可再领（attempts 从 1 重新计）；错误属主失主。
+func TestIntegration_TaskDefer(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	tasks := NewTaskRepo(d)
+	srcID := insertSource(t, d, 0, true, time.Now().Add(-time.Second))
+	if n, err := NewSchedulerRepo(d).EnqueueDue(ctx, time.Now()); err != nil || n != 1 {
+		t.Fatalf("enqueue = %d err=%v", n, err)
+	}
+	a, err := tasks.Claim(ctx, "worker-a", time.Minute, anyProvider)
+	if err != nil || a == nil {
+		t.Fatalf("claim = %+v err=%v", a, err)
+	}
+	if err := tasks.Defer(ctx, &biz.Task{ID: a.ID, SourceID: srcID, RunID: a.RunID, Token: "intruder"}, time.Minute); !errors.Is(err, biz.ErrLeaseLost) {
+		t.Fatalf("intruder defer error = %v", err)
+	}
+	if err := tasks.Defer(ctx, a, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var status, claimedBy, lastStatus string
+	var attempts int
+	var runID *string
+	var leaseUntil, lastRunID any
+	if err := d.Pool.QueryRow(ctx, "SELECT status, attempts, claimed_by, run_id, lease_until FROM cmdb_sync_task WHERE id = $1", a.ID).
+		Scan(&status, &attempts, &claimedBy, &runID, &leaseUntil); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending" || attempts != 0 || claimedBy != "" || runID != nil || leaseUntil == nil {
+		t.Fatalf("deferred task = %s attempts=%d claimed_by=%q run_id=%v lease_until=%v", status, attempts, claimedBy, runID, leaseUntil)
+	}
+	var runs int
+	_ = d.Pool.QueryRow(ctx, "SELECT count(*) FROM cmdb_sync_run WHERE id = $1", a.RunID).Scan(&runs)
+	if runs != 0 {
+		t.Fatal("deferred run record must be deleted")
+	}
+	_ = d.Pool.QueryRow(ctx, "SELECT last_status, last_run_id FROM cmdb_sync_source WHERE id = $1", srcID).Scan(&lastStatus, &lastRunID)
+	if lastStatus != "never" || lastRunID != nil {
+		t.Fatalf("source without earlier runs must go back to never: %s %v", lastStatus, lastRunID)
+	}
+	// 推后期内不可领；活动任务唯一：调度器也不会再入队。
+	if x, err := tasks.Claim(ctx, "worker-b", time.Minute, anyProvider); err != nil || x != nil {
+		t.Fatalf("deferred task must not be claimable yet: %+v err=%v", x, err)
+	}
+	if n, err := NewSchedulerRepo(d).EnqueueDue(ctx, time.Now().Add(2*time.Hour)); err != nil || n != 0 {
+		t.Fatalf("enqueue while deferred = %d err=%v", n, err)
+	}
+	// 到点：可领，尝试从 1 计。
+	if _, err := d.Pool.Exec(ctx, "UPDATE cmdb_sync_task SET lease_until = now() - interval '1 second' WHERE id = $1", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	b, err := tasks.Claim(ctx, "worker-b", time.Minute, anyProvider)
+	if err != nil || b == nil || b.ID != a.ID || b.Attempts != 1 {
+		t.Fatalf("reclaim after defer = %+v err=%v", b, err)
+	}
+	// 有过成功运行后再 Defer：采集源 last_* 恢复成那次成功。
+	if err := tasks.Finish(ctx, b, "succeeded", biz.Counts{Discovered: 1}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool.Exec(ctx, "UPDATE cmdb_sync_source SET next_run_time = now() - interval '1 second' WHERE id = $1", srcID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := NewSchedulerRepo(d).EnqueueDue(ctx, time.Now()); err != nil || n != 1 {
+		t.Fatalf("enqueue again = %d err=%v", n, err)
+	}
+	c, err := tasks.Claim(ctx, "worker-c", time.Minute, anyProvider)
+	if err != nil || c == nil {
+		t.Fatalf("claim c = %+v err=%v", c, err)
+	}
+	if err := tasks.Defer(ctx, c, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	var lastRun string
+	_ = d.Pool.QueryRow(ctx, "SELECT last_status, last_run_id FROM cmdb_sync_source WHERE id = $1", srcID).Scan(&lastStatus, &lastRun)
+	if lastStatus != "succeeded" || lastRun != b.RunID {
+		t.Fatalf("source must point back at the last finished run: %s %s (want %s)", lastStatus, lastRun, b.RunID)
+	}
+}

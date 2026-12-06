@@ -1,0 +1,145 @@
+{
+  "name": "mt_07_second_question_new_topic",
+  "category": "multi-turn",
+  "description": "同一会话里换了话题：第二个问题用对应模块的工具回答，不被上一轮的话题带偏。",
+  "tools": [
+    {
+      "name": "OncallScheduleService_GetCurrentDuty",
+      "module": "oncall",
+      "description": "当前值班人（可按分组 / 值班表）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "group": "商城 SRE",
+            "schedule": "主值班",
+            "user": "孙七",
+            "phone": "138****0001",
+            "until": "2026-12-05T18:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OncallGroupService_ListGroups",
+      "module": "oncall",
+      "description": "值班分组列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "grp-sre",
+            "name": "商城 SRE",
+            "member_count": 6
+          }
+        ]
+      }
+    },
+    {
+      "name": "TicketService_GetTicketStats",
+      "module": "ticket",
+      "description": "工单统计：待办、逾期、本周新建 / 完成",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "todo": 7,
+        "overdue": 2,
+        "created_this_week": 15,
+        "done_this_week": 11
+      }
+    },
+    {
+      "name": "TicketService_ListTickets",
+      "module": "ticket",
+      "description": "工单列表，可按状态、模板、优先级、关键字、是否逾期过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "tk-88",
+            "number": "TK-88",
+            "title": "申请 prod 集群只读权限",
+            "status": "approving",
+            "priority": "normal",
+            "overdue": true
+          },
+          {
+            "id": "tk-90",
+            "number": "TK-90",
+            "title": "web-01 磁盘扩容",
+            "status": "processing",
+            "priority": "high"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "商城 SRE 现在谁在值班？",
+  "turns": [
+    {
+      "input": "另外，本周工单处理情况怎么样？"
+    }
+  ],
+  "expectTools": [
+    "OncallScheduleService_GetCurrentDuty",
+    "TicketService_GetTicketStats"
+  ],
+  "expectAnswer": "15|11|7"
+}

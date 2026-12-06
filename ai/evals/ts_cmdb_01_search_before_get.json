@@ -1,0 +1,128 @@
+{
+  "name": "ts_cmdb_01_search_before_get",
+  "category": "tool-selection",
+  "description": "用户只给了主机名：应先搜索拿到 ID 再取详情，不能凭空编 ID。",
+  "tools": [
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按 ID 查询一个配置项（主机 / 实例 / 证书等）的详情与属性",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "ci-web-01",
+        "name": "web-01",
+        "model_code": "host",
+        "status": "running",
+        "env": "prod",
+        "owner": "张三",
+        "attrs": {
+          "ip": "10.0.0.12",
+          "cpu": 8,
+          "memory_gb": 32,
+          "os": "Ubuntu 22.04"
+        }
+      }
+    },
+    {
+      "name": "CmdbCIService_UpdateCI",
+      "module": "cmdb",
+      "description": "修改配置项：名称、环境、负责人、标签、属性（需带 version 乐观锁）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attrs": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "帮我看下 web-01 这台机器的配置（CPU、内存、操作系统）",
+  "expectTools": [
+    "CmdbCIService_SearchCIs",
+    "CmdbCIService_GetCI"
+  ],
+  "forbidTools": [
+    "CmdbCIService_UpdateCI"
+  ],
+  "expectAnswer": "8|32|Ubuntu",
+  "expectArgs": [
+    {
+      "tool": "CmdbCIService_SearchCIs",
+      "args": {
+        "q": "web-01"
+      }
+    },
+    {
+      "tool": "CmdbCIService_GetCI",
+      "args": {
+        "id": "ci-web-01"
+      }
+    }
+  ]
+}

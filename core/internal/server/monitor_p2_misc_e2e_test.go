@@ -316,10 +316,11 @@ func p2NewOps() map[string][3]string {
 		rsvc + "ToggleRecordRule":   {http.MethodPost, "/record-rule/" + id + ":toggle", `{"enabled":true}`},
 		rsvc + "ValidateRecordRule": {http.MethodPost, "/record-rule:validate", rec},
 
-		vsvc + "ListAlertViews":  {http.MethodGet, "/alert-view", ""},
-		vsvc + "CreateAlertView": {http.MethodPost, "/alert-view", view},
-		vsvc + "UpdateAlertView": {http.MethodPut, "/alert-view/" + id, view},
-		vsvc + "DeleteAlertView": {http.MethodDelete, "/alert-view/" + id, ""},
+		vsvc + "ListAlertViews":         {http.MethodGet, "/alert-view", ""},
+		vsvc + "CreateAlertView":        {http.MethodPost, "/alert-view", view},
+		vsvc + "UpdateAlertView":        {http.MethodPut, "/alert-view/" + id, view},
+		vsvc + "DeleteAlertView":        {http.MethodDelete, "/alert-view/" + id, ""},
+		vsvc + "ListMonitorChangeMarks": {http.MethodGet, "/change-mark?from=" + rfc(time.Now().Add(-time.Hour)) + "&to=" + rfc(time.Now()), ""},
 
 		ssvc + "GetAlertOverview":   {http.MethodGet, "/stats/overview", ""},
 		ssvc + "GetAlertTrend":      {http.MethodGet, "/stats/trend?" + rng, ""},

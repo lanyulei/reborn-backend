@@ -1,0 +1,164 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "errors/errors.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// ErrorReason 是持续交付域的业务错误码枚举，由 protoc-gen-go-errors 生成带 code 的
+// 错误构造器。枚举值沿用 Kratos 错误码惯例（域前缀），豁免 ENUM_VALUE_PREFIX。
+enum ErrorReason {
+  option (errors.default_code) = 500;
+  // CICD_UNSPECIFIED 未指定的持续交付错误。
+  CICD_UNSPECIFIED = 0;
+  // CICD_VERSION_CONFLICT 数据已被他人修改（version 不一致），请刷新后重试，映射 HTTP 409。
+  CICD_VERSION_CONFLICT = 1 [(errors.code) = 409];
+  // CICD_SECRET_UNAVAILABLE 加密主密钥未配置，无法保存凭据，映射 HTTP 503。
+  CICD_SECRET_UNAVAILABLE = 2 [(errors.code) = 503];
+  // CICD_FORBIDDEN 当前用户在该项目没有所需的数据范围档位，映射 HTTP 403。
+  CICD_FORBIDDEN = 3 [(errors.code) = 403];
+  // CICD_MAINTENANCE 平台处于维护模式：不接受新的触发，映射 HTTP 503。
+  CICD_MAINTENANCE = 4 [(errors.code) = 503];
+
+  // CICD_PROJECT_NOT_FOUND 项目不存在或不在当前用户的数据范围内，映射 HTTP 404。
+  CICD_PROJECT_NOT_FOUND = 10 [(errors.code) = 404];
+  // CICD_PROJECT_EXISTS 项目名称或标识已被占用，映射 HTTP 409。
+  CICD_PROJECT_EXISTS = 11 [(errors.code) = 409];
+  // CICD_PROJECT_INVALID 项目内容不合法，映射 HTTP 400。
+  CICD_PROJECT_INVALID = 12 [(errors.code) = 400];
+  // CICD_PROJECT_IN_USE 项目下仍有应用 / 流水线，不可删除，映射 HTTP 409。
+  CICD_PROJECT_IN_USE = 13 [(errors.code) = 409];
+  // CICD_SCOPE_INVALID 数据范围不合法，映射 HTTP 400。
+  CICD_SCOPE_INVALID = 14 [(errors.code) = 400];
+
+  // CICD_ENV_NOT_FOUND 环境不存在，映射 HTTP 404。
+  CICD_ENV_NOT_FOUND = 20 [(errors.code) = 404];
+  // CICD_ENV_EXISTS 环境名称已被占用，映射 HTTP 409。
+  CICD_ENV_EXISTS = 21 [(errors.code) = 409];
+  // CICD_ENV_INVALID 环境内容不合法（类别、部署目标、审批模板等），映射 HTTP 400。
+  CICD_ENV_INVALID = 22 [(errors.code) = 400];
+  // CICD_ENV_IN_USE 环境仍有应用绑定，不可删除，映射 HTTP 409。
+  CICD_ENV_IN_USE = 23 [(errors.code) = 409];
+  // CICD_ENV_LOCKED 环境已被锁定，不能发布，映射 HTTP 409。
+  CICD_ENV_LOCKED = 24 [(errors.code) = 409];
+
+  // CICD_CREDENTIAL_NOT_FOUND 凭据不存在，映射 HTTP 404。
+  CICD_CREDENTIAL_NOT_FOUND = 30 [(errors.code) = 404];
+  // CICD_CREDENTIAL_EXISTS 凭据名称已被占用，映射 HTTP 409。
+  CICD_CREDENTIAL_EXISTS = 31 [(errors.code) = 409];
+  // CICD_CREDENTIAL_INVALID 凭据内容不合法，映射 HTTP 400。
+  CICD_CREDENTIAL_INVALID = 32 [(errors.code) = 400];
+  // CICD_SCM_NOT_FOUND 代码源不存在，映射 HTTP 404。
+  CICD_SCM_NOT_FOUND = 33 [(errors.code) = 404];
+  // CICD_SCM_EXISTS 代码源名称已被占用，映射 HTTP 409。
+  CICD_SCM_EXISTS = 34 [(errors.code) = 409];
+  // CICD_SCM_INVALID 代码源内容不合法（地址不安全、类型不受支持等），映射 HTTP 400。
+  CICD_SCM_INVALID = 35 [(errors.code) = 400];
+  // CICD_SCM_IN_USE 代码源仍被应用引用，不可删除，映射 HTTP 409。
+  CICD_SCM_IN_USE = 36 [(errors.code) = 409];
+  // CICD_SCM_UNREACHABLE 代码平台不可达或令牌无效，映射 HTTP 502。
+  CICD_SCM_UNREACHABLE = 37 [(errors.code) = 502];
+  // CICD_REGISTRY_NOT_FOUND 镜像仓库不存在，映射 HTTP 404。
+  CICD_REGISTRY_NOT_FOUND = 38 [(errors.code) = 404];
+  // CICD_REGISTRY_EXISTS 镜像仓库名称已被占用，映射 HTTP 409。
+  CICD_REGISTRY_EXISTS = 39 [(errors.code) = 409];
+  // CICD_REGISTRY_INVALID 镜像仓库内容不合法，映射 HTTP 400。
+  CICD_REGISTRY_INVALID = 40 [(errors.code) = 400];
+  // CICD_REGISTRY_IN_USE 镜像仓库仍被应用引用，不可删除，映射 HTTP 409。
+  CICD_REGISTRY_IN_USE = 41 [(errors.code) = 409];
+
+  // CICD_RUNNER_NOT_FOUND 执行节点不存在，映射 HTTP 404。
+  CICD_RUNNER_NOT_FOUND = 50 [(errors.code) = 404];
+  // CICD_RUNNER_EXISTS 执行节点名称已被占用，映射 HTTP 409。
+  CICD_RUNNER_EXISTS = 51 [(errors.code) = 409];
+  // CICD_RUNNER_INVALID 执行节点内容不合法，映射 HTTP 400。
+  CICD_RUNNER_INVALID = 52 [(errors.code) = 400];
+
+  // CICD_APP_NOT_FOUND 应用不存在，映射 HTTP 404。
+  CICD_APP_NOT_FOUND = 60 [(errors.code) = 404];
+  // CICD_APP_EXISTS 应用名称已被占用，映射 HTTP 409。
+  CICD_APP_EXISTS = 61 [(errors.code) = 409];
+  // CICD_APP_INVALID 应用内容不合法，映射 HTTP 400。
+  CICD_APP_INVALID = 62 [(errors.code) = 400];
+  // CICD_APP_ENV_INVALID 应用环境绑定不合法（部署方式、工作负载引用等），映射 HTTP 400。
+  CICD_APP_ENV_INVALID = 63 [(errors.code) = 400];
+
+  // CICD_PIPELINE_NOT_FOUND 流水线不存在，映射 HTTP 404。
+  CICD_PIPELINE_NOT_FOUND = 70 [(errors.code) = 404];
+  // CICD_PIPELINE_EXISTS 流水线名称已被占用，映射 HTTP 409。
+  CICD_PIPELINE_EXISTS = 71 [(errors.code) = 409];
+  // CICD_PIPELINE_INVALID 流水线定义不合法（YAML 语法、作业引用、表达式等），映射 HTTP 400。
+  CICD_PIPELINE_INVALID = 72 [(errors.code) = 400];
+  // CICD_PIPELINE_DISABLED 流水线已停用，不可运行，映射 HTTP 409。
+  CICD_PIPELINE_DISABLED = 73 [(errors.code) = 409];
+  // CICD_PIPELINE_UNAUTHORIZED API 触发的调用令牌或签名无效，映射 HTTP 401。
+  CICD_PIPELINE_UNAUTHORIZED = 74 [(errors.code) = 401];
+  // CICD_INPUTS_INVALID 手动触发的输入不合法，映射 HTTP 400。
+  CICD_INPUTS_INVALID = 75 [(errors.code) = 400];
+
+  // CICD_RUN_NOT_FOUND 运行不存在，映射 HTTP 404。
+  CICD_RUN_NOT_FOUND = 80 [(errors.code) = 404];
+  // CICD_RUN_FINISHED 运行已结束，不能取消，映射 HTTP 409。
+  CICD_RUN_FINISHED = 81 [(errors.code) = 409];
+  // CICD_RUN_ACTIVE 运行尚未结束，不能重跑，映射 HTTP 409。
+  CICD_RUN_ACTIVE = 82 [(errors.code) = 409];
+  // CICD_JOB_NOT_FOUND 作业不存在，映射 HTTP 404。
+  CICD_JOB_NOT_FOUND = 83 [(errors.code) = 404];
+  // CICD_QUOTA_EXCEEDED 项目并发配额已满 / 全局队列已满，映射 HTTP 429。
+  CICD_QUOTA_EXCEEDED = 84 [(errors.code) = 429];
+
+  // CICD_VERSION_NOT_FOUND 版本不存在，映射 HTTP 404。
+  CICD_VERSION_NOT_FOUND = 90 [(errors.code) = 404];
+  // CICD_RELEASE_NOT_FOUND 发布不存在，映射 HTTP 404。
+  CICD_RELEASE_NOT_FOUND = 91 [(errors.code) = 404];
+  // CICD_RELEASE_CONFLICT 该应用在该环境已有发布在进行，映射 HTTP 409。
+  CICD_RELEASE_CONFLICT = 92 [(errors.code) = 409];
+  // CICD_RELEASE_INVALID 发布请求不合法（版本不属于该应用、未绑定部署、晋级顺序等），映射 HTTP 400。
+  CICD_RELEASE_INVALID = 93 [(errors.code) = 400];
+  // CICD_RELEASE_FINISHED 发布已结束，不能取消，映射 HTTP 409。
+  CICD_RELEASE_FINISHED = 94 [(errors.code) = 409];
+  // CICD_APPROVAL_UNAVAILABLE 发布须审批，但环境未配置可用的审批模板，映射 HTTP 409。
+  CICD_APPROVAL_UNAVAILABLE = 95 [(errors.code) = 409];
+  // CICD_WEBHOOK_UNAUTHORIZED webhook 签名无效，映射 HTTP 401。
+  CICD_WEBHOOK_UNAUTHORIZED = 96 [(errors.code) = 401];
+  // CICD_WEBHOOK_INVALID webhook 载荷无法解析，映射 HTTP 400。
+  CICD_WEBHOOK_INVALID = 97 [(errors.code) = 400];
+
+  // CICD_POLICY_NOT_FOUND 策略不存在，映射 HTTP 404。
+  CICD_POLICY_NOT_FOUND = 100 [(errors.code) = 404];
+  // CICD_POLICY_INVALID 策略内容不合法（规则类型 / 参数 / 作用范围），映射 HTTP 400。
+  CICD_POLICY_INVALID = 101 [(errors.code) = 400];
+  // CICD_POLICY_BLOCKED 请求被策略拦截（消息里给出规则名与豁免途径），映射 HTTP 403。
+  CICD_POLICY_BLOCKED = 102 [(errors.code) = 403];
+  // CICD_EXEMPTION_NOT_FOUND 豁免不存在，映射 HTTP 404。
+  CICD_EXEMPTION_NOT_FOUND = 103 [(errors.code) = 404];
+  // CICD_EXEMPTION_INVALID 豁免内容不合法（原因 / 期限 / 范围），映射 HTTP 400。
+  CICD_EXEMPTION_INVALID = 104 [(errors.code) = 400];
+
+  // CICD_TRAIN_NOT_FOUND 发布单不存在，映射 HTTP 404。
+  CICD_TRAIN_NOT_FOUND = 110 [(errors.code) = 404];
+  // CICD_TRAIN_INVALID 发布单内容不合法（条目、批次、环境），映射 HTTP 400。
+  CICD_TRAIN_INVALID = 111 [(errors.code) = 400];
+  // CICD_TRAIN_STATE 发布单当前状态不允许该操作，映射 HTTP 409。
+  CICD_TRAIN_STATE = 112 [(errors.code) = 409];
+
+  // CICD_FORK_NOT_FOUND 派生合并请求的放行记录不存在，映射 HTTP 404。
+  CICD_FORK_NOT_FOUND = 120 [(errors.code) = 404];
+  // CICD_FORK_DECIDED 派生合并请求已处理过，映射 HTTP 409。
+  CICD_FORK_DECIDED = 121 [(errors.code) = 409];
+
+  // CICD_TEMPLATE_NOT_FOUND 模板版本不存在，映射 HTTP 404。
+  CICD_TEMPLATE_NOT_FOUND = 130 [(errors.code) = 404];
+  // CICD_TEMPLATE_INVALID 模板内容不合法，映射 HTTP 400。
+  CICD_TEMPLATE_INVALID = 131 [(errors.code) = 400];
+  // CICD_TEMPLATE_STATE 模板版本当前状态不允许该操作（如撤回未发布的版本），映射 HTTP 409。
+  CICD_TEMPLATE_STATE = 132 [(errors.code) = 409];
+
+  // CICD_ARTIFACT_NOT_FOUND 制品不存在，映射 HTTP 404。
+  CICD_ARTIFACT_NOT_FOUND = 140 [(errors.code) = 404];
+  // CICD_FEATURE_DISABLED 功能已被功能开关关闭，映射 HTTP 403。
+  CICD_FEATURE_DISABLED = 141 [(errors.code) = 403];
+  // CICD_AI_UNAVAILABLE AI 能力未配置或暂不可用，映射 HTTP 503。
+  CICD_AI_UNAVAILABLE = 142 [(errors.code) = 503];
+}

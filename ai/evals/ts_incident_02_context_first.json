@@ -1,0 +1,89 @@
+{
+  "name": "ts_incident_02_context_first",
+  "category": "tool-selection",
+  "description": "问故障情况：优先用聚合上下文，答出发布关联。",
+  "tools": [
+    {
+      "name": "IncidentService_GetIncident",
+      "module": "incident",
+      "description": "故障详情：编号、标题、等级、业务、状态、指挥官、开启 / 恢复时间",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "inc-301",
+        "number": "INC-301",
+        "title": "订单下单接口大量 5xx",
+        "severity": "P1",
+        "status": "handling",
+        "business": "商城",
+        "commander": "赵六",
+        "open_time": "2026-12-05T09:12:00+08:00"
+      }
+    },
+    {
+      "name": "IncidentService_GetIncidentContext",
+      "module": "incident",
+      "description": "故障的聚合上下文：影响、关联告警、变更、拓扑、相似故障（系统已算好的摘要）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "summary": "影响商城下单链路；关联告警 2 条；故障前 7 分钟 order-api 发布 2.14.0",
+        "related_alert_count": 2,
+        "change_count": 1
+      }
+    },
+    {
+      "name": "IncidentService_UpdateIncident",
+      "module": "incident",
+      "description": "修改故障信息",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "INC-301 现在什么情况？可能是什么原因？",
+  "expectTools": [
+    "IncidentService_GetIncidentContext"
+  ],
+  "forbidTools": [
+    "IncidentService_UpdateIncident"
+  ],
+  "expectAnswer": "发布|2\\.14|变更"
+}

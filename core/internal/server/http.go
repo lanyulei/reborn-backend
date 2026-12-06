@@ -2,9 +2,12 @@ package server
 
 import (
 	"log/slog"
+	nethttp "net/http"
 	"time"
 
+	agentv1 "github.com/lanyulei/reborn/backend/core/api/agent/v1"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
+	cicdv1 "github.com/lanyulei/reborn/backend/core/api/cicd/v1"
 	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
 	filev1 "github.com/lanyulei/reborn/backend/core/api/file/v1"
 	incidentv1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
@@ -21,8 +24,10 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/clientip"
+	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
 	aiplaneservice "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	assistantservice "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
+	cicdservice "github.com/lanyulei/reborn/backend/core/internal/service/cicd"
 	cmdbservice "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
 	fileservice "github.com/lanyulei/reborn/backend/core/internal/service/file"
 	incidentservice "github.com/lanyulei/reborn/backend/core/internal/service/incident"
@@ -67,9 +72,45 @@ type Services struct {
 	Knowledge KnowledgeServices
 	Incident  incidentservice.Services
 	Plugin    *pluginservice.PluginBundleService
+	// Agent 智能体域（技能、MCP 服务登记）。
+	Agent AgentServices
+	// Cicd 持续交付域。
+	Cicd CicdServices
 	// AIPlane core 对 AI 数据面开放的内部接口（nil = 不挂）；Tools 委托令牌可调用的操作集合（工具目录）。
 	AIPlane *aiplaneservice.PlaneService
 	Tools   DelegationScope
+}
+
+// AgentServices 智能体域。
+type AgentServices struct {
+	Skill   *agentservice.AgentSkillService
+	Mcp     *agentservice.AgentMcpService
+	Agent   *agentservice.AgentService
+	Memory  *agentservice.AgentMemoryService
+	Insight *agentservice.AgentInsightService
+}
+
+// CicdServices 持续交付域。
+type CicdServices struct {
+	Project     *cicdservice.ProjectService
+	Credential  *cicdservice.CredentialService
+	Scm         *cicdservice.ScmSourceService
+	Registry    *cicdservice.RegistryService
+	Runner      *cicdservice.RunnerService
+	Application *cicdservice.ApplicationService
+	Pipeline    *cicdservice.PipelineService
+	Run         *cicdservice.RunService
+	Stream      *cicdservice.StreamService
+	Open        *cicdservice.OpenService
+	Release     *cicdservice.ReleaseService
+	Train       *cicdservice.TrainService
+	Stats       *cicdservice.StatsService
+	Badge       *cicdservice.BadgeService
+	Policy      *cicdservice.PolicyService
+	Fork        *cicdservice.ForkService
+	Template    *cicdservice.TemplateService
+	Drift       *cicdservice.DriftService
+	Assist      *cicdservice.AssistService
 }
 
 // SystemServices 系统域。
@@ -190,7 +231,8 @@ var ServicesProviderSet = wire.NewSet(
 	wire.Struct(new(SystemServices), "*"), wire.Struct(new(NotifyServices), "*"), wire.Struct(new(AssistantServices), "*"),
 	wire.Struct(new(CmdbServices), "*"), wire.Struct(new(OncallServices), "*"), wire.Struct(new(WorkflowServices), "*"),
 	wire.Struct(new(TicketServices), "*"), wire.Struct(new(MonitorServices), "*"), wire.Struct(new(JobServices), "*"),
-	wire.Struct(new(K8sServices), "*"), wire.Struct(new(KnowledgeServices), "*"),
+	wire.Struct(new(K8sServices), "*"), wire.Struct(new(KnowledgeServices), "*"), wire.Struct(new(AgentServices), "*"),
+	wire.Struct(new(CicdServices), "*"),
 )
 
 // NewHTTPServer new an HTTP server.
@@ -213,9 +255,15 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 			auditMiddleware(audit, logger), // 写操作审计：在 authz 之前，被拒绝的调用也留痕
 			authzMiddleware(authzUC, svc.Tools, logger),
 		),
+		// kratos 缺省把没匹配到的路径交给 http.DefaultServeMux；进程里只要有包 import 了 net/http/pprof（kit/httpx 为
+		// 数据面挂 pprof 就 import 了），/debug/pprof/* 就会不经鉴权暴露出去。切断回退：没注册的路径一律 404。
+		http.NotFoundHandler(nethttp.NotFoundHandler()),
+		http.MethodNotAllowedHandler(nethttp.NotFoundHandler()),
 		// body 8MiB 上限在路由前包裹；proto.Message 的 JSON 请求/响应统一走 protojson（kit/httpx）。
-		http.Filter(bodyLimitFilter),         // 通用 8MiB；接口专用上限 / 流式透传由 proto 的 body_limit_bytes 声明（见 bodylimit.go）
-		http.Filter(clientIPFilter(proxies)), // 来源地址判定一次、放进 ctx（可信代理清单 server.trusted_proxies）
+		// kratos 的 http.Filter 是整体赋值不是追加：全部过滤器必须放在同一个 Filter 调用里，否则后者覆盖前者。
+		//   bodyLimitFilter   通用 8MiB；接口专用上限 / 流式透传由 proto 的 body_limit_bytes 声明（见 bodylimit.go）
+		//   clientIPFilter    来源地址判定一次、放进 ctx（可信代理清单 server.trusted_proxies）
+		http.Filter(bodyLimitFilter, clientIPFilter(proxies)),
 		http.RequestDecoder(httpx.DecodeRequest),
 		http.ResponseEncoder(httpx.EncodeResponse),
 	}
@@ -326,6 +374,31 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	incidentv1.RegisterIncidentStatsServiceHTTPServer(srv, svc.Incident.Stats)
 	incidentv1.RegisterIncidentOpenServiceHTTPServer(srv, svc.Incident.Open)
 	pluginv1.RegisterPluginBundleServiceHTTPServer(srv, svc.Plugin)
+	agentv1.RegisterAgentSkillServiceHTTPServer(srv, svc.Agent.Skill)
+	agentv1.RegisterAgentMcpServiceHTTPServer(srv, svc.Agent.Mcp)
+	agentv1.RegisterAgentServiceHTTPServer(srv, svc.Agent.Agent)
+	agentv1.RegisterAgentMemoryServiceHTTPServer(srv, svc.Agent.Memory)
+	agentv1.RegisterAgentInsightServiceHTTPServer(srv, svc.Agent.Insight)
+	cicdv1.RegisterCicdProjectServiceHTTPServer(srv, svc.Cicd.Project)
+	cicdv1.RegisterCicdCredentialServiceHTTPServer(srv, svc.Cicd.Credential)
+	cicdv1.RegisterCicdScmSourceServiceHTTPServer(srv, svc.Cicd.Scm)
+	cicdv1.RegisterCicdRegistryServiceHTTPServer(srv, svc.Cicd.Registry)
+	cicdv1.RegisterCicdRunnerServiceHTTPServer(srv, svc.Cicd.Runner)
+	cicdv1.RegisterCicdApplicationServiceHTTPServer(srv, svc.Cicd.Application)
+	cicdv1.RegisterCicdPipelineServiceHTTPServer(srv, svc.Cicd.Pipeline)
+	cicdv1.RegisterCicdRunServiceHTTPServer(srv, svc.Cicd.Run)
+	cicdv1.RegisterCicdReleaseServiceHTTPServer(srv, svc.Cicd.Release)
+	cicdv1.RegisterCicdReleaseTrainServiceHTTPServer(srv, svc.Cicd.Train)
+	cicdv1.RegisterCicdStatsServiceHTTPServer(srv, svc.Cicd.Stats)
+	cicdv1.RegisterCicdPolicyServiceHTTPServer(srv, svc.Cicd.Policy)
+	cicdv1.RegisterCicdForkServiceHTTPServer(srv, svc.Cicd.Fork)
+	cicdv1.RegisterCicdTemplateServiceHTTPServer(srv, svc.Cicd.Template)
+	cicdv1.RegisterCicdDriftServiceHTTPServer(srv, svc.Cicd.Drift)
+	cicdv1.RegisterCicdAssistServiceHTTPServer(srv, svc.Cicd.Assist)
+	// 开放入口（webhook 验签 / API 触发）与作业日志跟随（SSE）不经生成代码绑定，见 cicd.go。
+	registerCicdOpen(srv, svc.Cicd.Open)
+	registerCicdStream(srv, svc.Cicd.Stream, logger)
+	registerCicdBadge(srv, svc.Cicd.Badge)
 	// core 对 AI 数据面开放的内部接口（/internal/v1/plane/*）：只认签名身份头，不经 JWT 与授权中间件（见 service/aiplane）。
 	if svc.AIPlane != nil {
 		svc.AIPlane.Register(srv.Handle)

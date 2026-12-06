@@ -33,7 +33,10 @@ type breakerTransport struct {
 
 // RoundTrip implements http.RoundTripper.
 func (t breakerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !t.b.Allow(t.key) {
+	// 带着 probe 标志走完全程：watch / exec / 日志这类长流在打开之前就放行了（probe=false），它们之后的取消或
+	// 失败说明不了集群此刻的状态——取消时不得归还别人领走的探测名额，失败也不能被当成探测失败再开一轮。
+	allowed, probe := t.b.AllowProbe(t.key)
+	if !allowed {
 		until := t.b.OpenUntil(t.key)
 		if until.IsZero() {
 			return nil, errClusterPaused
@@ -43,12 +46,23 @@ func (t breakerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(req)
 	switch {
 	case err == nil:
-		t.b.Report(t.key, true)
+		t.report(probe, true)
 	case req.Context().Err() != nil:
-		// 调用方放弃（取消或调用方自己的超时）：说明不了集群的状态，归还可能放出的探测名额。
-		t.b.CancelProbe(t.key)
+		// 调用方放弃（取消或调用方自己的超时）：说明不了集群的状态；只有探测才归还名额。
+		if probe {
+			t.b.CancelProbe(t.key)
+		}
 	default:
-		t.b.Report(t.key, false)
+		t.report(probe, false)
 	}
 	return resp, err
+}
+
+// report 按这次放行是不是探测记结果。
+func (t breakerTransport) report(probe, ok bool) {
+	if probe {
+		t.b.ReportProbe(t.key, ok)
+		return
+	}
+	t.b.Report(t.key, ok)
 }

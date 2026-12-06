@@ -46,6 +46,10 @@ type Loop struct {
 	cancel context.CancelFunc // 关闭准入：不再开始新迭代
 	abort  context.CancelFunc // 硬中止在途迭代（仅 Stop 超时后）
 	done   chan struct{}
+	// stopped Stop 已到达：Start 之后再来的 Stop 经 cancel 生效；先于 Start 到达的 Stop 靠它让 Start 立即返回。
+	// kratos 对全部 Server 并发 Start / Stop：某个 Server 的 Start 立即失败（端口占用）时其余 Server 的 Stop 可能
+	// 赶在 Start 之前——不记下来的话 Start 随后建好 ctx 永远轮询，app.Run 卡死。
+	stopped bool
 }
 
 // New new a Loop（interval ≤0 取 200ms）。
@@ -66,9 +70,13 @@ func (l *Loop) WithMaxBackoff(d time.Duration) *Loop {
 // Name 循环名。
 func (l *Loop) Name() string { return l.name }
 
-// Start implements transport.Server：阻塞运行直至 Stop。
+// Start implements transport.Server：阻塞运行直至 Stop。Stop 已先到达则立即返回。
 func (l *Loop) Start(ctx context.Context) error {
 	l.mu.Lock()
+	if l.stopped {
+		l.mu.Unlock()
+		return nil
+	}
 	base := context.WithoutCancel(ctx)
 	admit, cancel := context.WithCancel(base)
 	run, abort := context.WithCancel(base)
@@ -129,10 +137,11 @@ func (l *Loop) run(ctx context.Context) (n int, err error) {
 }
 
 // Stop implements transport.Server：关闭准入并等待在途迭代自然完成；ctx 超时才硬中止在途迭代
-// （再给 abortGrace 退出时限）。幂等。
+// （再给 abortGrace 退出时限）。幂等；先于 Start 到达时记下来，让之后的 Start 立即返回。
 func (l *Loop) Stop(ctx context.Context) error {
 	l.mu.Lock()
 	cancel, abort, done := l.cancel, l.abort, l.done
+	l.stopped = true
 	l.mu.Unlock()
 	if cancel == nil {
 		return nil

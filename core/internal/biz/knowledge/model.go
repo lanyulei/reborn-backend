@@ -615,6 +615,14 @@ type Embedder interface {
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
 }
 
+// Reranker 检索结果重排服务（data 层以 HTTP 客户端实现）。未配置时 Enabled 为 false，检索保持融合排序。
+type Reranker interface {
+	// Enabled 是否配置了 api_key 与 model。
+	Enabled() bool
+	// Rerank 返回各文档与查询的相关性得分（与 documents 一一对应，越大越相关）。
+	Rerank(ctx context.Context, query string, documents []string) ([]float64, error)
+}
+
 // Summarizer 跨域窄接口（助手域模型客户端适配）：单次文本生成。
 type Summarizer interface {
 	Available() bool

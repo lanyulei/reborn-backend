@@ -9,4 +9,5 @@ var ProviderSet = wire.NewSet(
 	NewScopeUsecase, NewGroupUsecase, wire.Struct(new(DatasourceDeps), "*"), NewDatasourceUsecase, wire.Struct(new(MuteDeps), "*"), NewMuteUsecase, wire.Struct(new(SubscriptionDeps), "*"), NewSubscriptionUsecase, NewTargetUsecase,
 	// 第二、三期：各功能的 provider 集定义在各自的文件里。第二、三期的协作者是各 Deps 结构体里的可选字段，由 wire 按字段注入。
 	AlertP2ProviderSet, escalationProviders, SyncProviderSet, ruleP2Providers, StatsProviders, InhibitProviderSet,
+	NewChangeMarkUsecase,
 )

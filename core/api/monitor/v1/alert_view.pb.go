@@ -666,6 +666,209 @@ func (*DeleteAlertViewResponse) Descriptor() ([]byte, []int) {
 	return file_monitor_v1_alert_view_proto_rawDescGZIP(), []int{10}
 }
 
+// MonitorChangeMark 一条变更标注。
+type MonitorChangeMark struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Time  *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
+	// kind 变更类型（release / rollback …）；source 来源模块（cicd …）。
+	Kind    string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Source  string `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Summary string `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`
+	// url 前端路由。
+	Url           string `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+	OperatorId    string `protobuf:"bytes,6,opt,name=operator_id,json=operatorId,proto3" json:"operator_id,omitempty"`
+	OperatorName  string `protobuf:"bytes,7,opt,name=operator_name,json=operatorName,proto3" json:"operator_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MonitorChangeMark) Reset() {
+	*x = MonitorChangeMark{}
+	mi := &file_monitor_v1_alert_view_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MonitorChangeMark) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MonitorChangeMark) ProtoMessage() {}
+
+func (x *MonitorChangeMark) ProtoReflect() protoreflect.Message {
+	mi := &file_monitor_v1_alert_view_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MonitorChangeMark.ProtoReflect.Descriptor instead.
+func (*MonitorChangeMark) Descriptor() ([]byte, []int) {
+	return file_monitor_v1_alert_view_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *MonitorChangeMark) GetTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Time
+	}
+	return nil
+}
+
+func (x *MonitorChangeMark) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *MonitorChangeMark) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *MonitorChangeMark) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *MonitorChangeMark) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *MonitorChangeMark) GetOperatorId() string {
+	if x != nil {
+		return x.OperatorId
+	}
+	return ""
+}
+
+func (x *MonitorChangeMark) GetOperatorName() string {
+	if x != nil {
+		return x.OperatorName
+	}
+	return ""
+}
+
+type ListMonitorChangeMarksRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// from 时间窗开始（含）。
+	From *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
+	// to 时间窗结束（不含）；窗口最长 31 天。
+	To *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
+	// limit 条数上限，1-500；0 = 100。
+	Limit         int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMonitorChangeMarksRequest) Reset() {
+	*x = ListMonitorChangeMarksRequest{}
+	mi := &file_monitor_v1_alert_view_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMonitorChangeMarksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMonitorChangeMarksRequest) ProtoMessage() {}
+
+func (x *ListMonitorChangeMarksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_monitor_v1_alert_view_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMonitorChangeMarksRequest.ProtoReflect.Descriptor instead.
+func (*ListMonitorChangeMarksRequest) Descriptor() ([]byte, []int) {
+	return file_monitor_v1_alert_view_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ListMonitorChangeMarksRequest) GetFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.From
+	}
+	return nil
+}
+
+func (x *ListMonitorChangeMarksRequest) GetTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *ListMonitorChangeMarksRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListMonitorChangeMarksResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 按时间倒序。
+	Items         []*MonitorChangeMark `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMonitorChangeMarksResponse) Reset() {
+	*x = ListMonitorChangeMarksResponse{}
+	mi := &file_monitor_v1_alert_view_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMonitorChangeMarksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMonitorChangeMarksResponse) ProtoMessage() {}
+
+func (x *ListMonitorChangeMarksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_monitor_v1_alert_view_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMonitorChangeMarksResponse.ProtoReflect.Descriptor instead.
+func (*ListMonitorChangeMarksResponse) Descriptor() ([]byte, []int) {
+	return file_monitor_v1_alert_view_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListMonitorChangeMarksResponse) GetItems() []*MonitorChangeMark {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 var File_monitor_v1_alert_view_proto protoreflect.FileDescriptor
 
 const file_monitor_v1_alert_view_proto_rawDesc = "" +
@@ -719,12 +922,29 @@ const file_monitor_v1_alert_view_proto_rawDesc = "" +
 	"\x04view\x18\x01 \x01(\v2\x15.monitor.v1.AlertViewR\x04view\"2\n" +
 	"\x16DeleteAlertViewRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x19\n" +
-	"\x17DeleteAlertViewResponse2\xb9\x06\n" +
+	"\x17DeleteAlertViewResponse\"\xe1\x01\n" +
+	"\x11MonitorChangeMark\x12.\n" +
+	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\x12\x18\n" +
+	"\asummary\x18\x04 \x01(\tR\asummary\x12\x10\n" +
+	"\x03url\x18\x05 \x01(\tR\x03url\x12\x1f\n" +
+	"\voperator_id\x18\x06 \x01(\tR\n" +
+	"operatorId\x12#\n" +
+	"\roperator_name\x18\a \x01(\tR\foperatorName\"\xad\x01\n" +
+	"\x1dListMonitorChangeMarksRequest\x126\n" +
+	"\x04from\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\x04from\x122\n" +
+	"\x02to\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\x02to\x12 \n" +
+	"\x05limit\x18\x03 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\xf4\x03(\x00R\x05limit\"U\n" +
+	"\x1eListMonitorChangeMarksResponse\x123\n" +
+	"\x05items\x18\x01 \x03(\v2\x1d.monitor.v1.MonitorChangeMarkR\x05items2\x96\b\n" +
 	"\x17MonitorAlertViewService\x12\xbe\x01\n" +
 	"\x0eListAlertViews\x12!.monitor.v1.ListAlertViewsRequest\x1a\".monitor.v1.ListAlertViewsResponse\"e\xc2\xf3\x18\x18查询告警聚合视图\xca\xf3\x18#monitor.alert_view.list_alert_views\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/monitor/alert-view\x12\xc5\x01\n" +
 	"\x0fCreateAlertView\x12\".monitor.v1.CreateAlertViewRequest\x1a#.monitor.v1.CreateAlertViewResponse\"i\xc2\xf3\x18\x18保存告警聚合视图\xca\xf3\x18$monitor.alert_view.create_alert_view\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/monitor/alert-view\x12\xca\x01\n" +
 	"\x0fUpdateAlertView\x12\".monitor.v1.UpdateAlertViewRequest\x1a#.monitor.v1.UpdateAlertViewResponse\"n\xc2\xf3\x18\x18修改告警聚合视图\xca\xf3\x18$monitor.alert_view.update_alert_view\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/monitor/alert-view/{id}\x12\xc7\x01\n" +
-	"\x0fDeleteAlertView\x12\".monitor.v1.DeleteAlertViewRequest\x1a#.monitor.v1.DeleteAlertViewResponse\"k\xc2\xf3\x18\x18删除告警聚合视图\xca\xf3\x18$monitor.alert_view.delete_alert_view\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/alert-view/{id}B;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
+	"\x0fDeleteAlertView\x12\".monitor.v1.DeleteAlertViewRequest\x1a#.monitor.v1.DeleteAlertViewResponse\"k\xc2\xf3\x18\x18删除告警聚合视图\xca\xf3\x18$monitor.alert_view.delete_alert_view\x82\xd3\xe4\x93\x02!*\x1f/api/v1/monitor/alert-view/{id}\x12\xda\x01\n" +
+	"\x16ListMonitorChangeMarks\x12).monitor.v1.ListMonitorChangeMarksRequest\x1a*.monitor.v1.ListMonitorChangeMarksResponse\"i\xc2\xf3\x18\x12查询变更标注\xca\xf3\x18,monitor.alert_view.list_monitor_change_marks\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/monitor/change-markB;Z9github.com/lanyulei/reborn/backend/core/api/monitor/v1;v1b\x06proto3"
 
 var (
 	file_monitor_v1_alert_view_proto_rawDescOnce sync.Once
@@ -738,44 +958,53 @@ func file_monitor_v1_alert_view_proto_rawDescGZIP() []byte {
 	return file_monitor_v1_alert_view_proto_rawDescData
 }
 
-var file_monitor_v1_alert_view_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_monitor_v1_alert_view_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_monitor_v1_alert_view_proto_goTypes = []any{
-	(*AlertViewFilter)(nil),         // 0: monitor.v1.AlertViewFilter
-	(*AlertViewSpec)(nil),           // 1: monitor.v1.AlertViewSpec
-	(*AlertView)(nil),               // 2: monitor.v1.AlertView
-	(*ListAlertViewsRequest)(nil),   // 3: monitor.v1.ListAlertViewsRequest
-	(*ListAlertViewsResponse)(nil),  // 4: monitor.v1.ListAlertViewsResponse
-	(*CreateAlertViewRequest)(nil),  // 5: monitor.v1.CreateAlertViewRequest
-	(*CreateAlertViewResponse)(nil), // 6: monitor.v1.CreateAlertViewResponse
-	(*UpdateAlertViewRequest)(nil),  // 7: monitor.v1.UpdateAlertViewRequest
-	(*UpdateAlertViewResponse)(nil), // 8: monitor.v1.UpdateAlertViewResponse
-	(*DeleteAlertViewRequest)(nil),  // 9: monitor.v1.DeleteAlertViewRequest
-	(*DeleteAlertViewResponse)(nil), // 10: monitor.v1.DeleteAlertViewResponse
-	(*timestamppb.Timestamp)(nil),   // 11: google.protobuf.Timestamp
+	(*AlertViewFilter)(nil),                // 0: monitor.v1.AlertViewFilter
+	(*AlertViewSpec)(nil),                  // 1: monitor.v1.AlertViewSpec
+	(*AlertView)(nil),                      // 2: monitor.v1.AlertView
+	(*ListAlertViewsRequest)(nil),          // 3: monitor.v1.ListAlertViewsRequest
+	(*ListAlertViewsResponse)(nil),         // 4: monitor.v1.ListAlertViewsResponse
+	(*CreateAlertViewRequest)(nil),         // 5: monitor.v1.CreateAlertViewRequest
+	(*CreateAlertViewResponse)(nil),        // 6: monitor.v1.CreateAlertViewResponse
+	(*UpdateAlertViewRequest)(nil),         // 7: monitor.v1.UpdateAlertViewRequest
+	(*UpdateAlertViewResponse)(nil),        // 8: monitor.v1.UpdateAlertViewResponse
+	(*DeleteAlertViewRequest)(nil),         // 9: monitor.v1.DeleteAlertViewRequest
+	(*DeleteAlertViewResponse)(nil),        // 10: monitor.v1.DeleteAlertViewResponse
+	(*MonitorChangeMark)(nil),              // 11: monitor.v1.MonitorChangeMark
+	(*ListMonitorChangeMarksRequest)(nil),  // 12: monitor.v1.ListMonitorChangeMarksRequest
+	(*ListMonitorChangeMarksResponse)(nil), // 13: monitor.v1.ListMonitorChangeMarksResponse
+	(*timestamppb.Timestamp)(nil),          // 14: google.protobuf.Timestamp
 }
 var file_monitor_v1_alert_view_proto_depIdxs = []int32{
 	0,  // 0: monitor.v1.AlertViewSpec.filters:type_name -> monitor.v1.AlertViewFilter
 	1,  // 1: monitor.v1.AlertView.spec:type_name -> monitor.v1.AlertViewSpec
-	11, // 2: monitor.v1.AlertView.create_time:type_name -> google.protobuf.Timestamp
-	11, // 3: monitor.v1.AlertView.update_time:type_name -> google.protobuf.Timestamp
+	14, // 2: monitor.v1.AlertView.create_time:type_name -> google.protobuf.Timestamp
+	14, // 3: monitor.v1.AlertView.update_time:type_name -> google.protobuf.Timestamp
 	2,  // 4: monitor.v1.ListAlertViewsResponse.items:type_name -> monitor.v1.AlertView
 	1,  // 5: monitor.v1.CreateAlertViewRequest.spec:type_name -> monitor.v1.AlertViewSpec
 	2,  // 6: monitor.v1.CreateAlertViewResponse.view:type_name -> monitor.v1.AlertView
 	1,  // 7: monitor.v1.UpdateAlertViewRequest.spec:type_name -> monitor.v1.AlertViewSpec
 	2,  // 8: monitor.v1.UpdateAlertViewResponse.view:type_name -> monitor.v1.AlertView
-	3,  // 9: monitor.v1.MonitorAlertViewService.ListAlertViews:input_type -> monitor.v1.ListAlertViewsRequest
-	5,  // 10: monitor.v1.MonitorAlertViewService.CreateAlertView:input_type -> monitor.v1.CreateAlertViewRequest
-	7,  // 11: monitor.v1.MonitorAlertViewService.UpdateAlertView:input_type -> monitor.v1.UpdateAlertViewRequest
-	9,  // 12: monitor.v1.MonitorAlertViewService.DeleteAlertView:input_type -> monitor.v1.DeleteAlertViewRequest
-	4,  // 13: monitor.v1.MonitorAlertViewService.ListAlertViews:output_type -> monitor.v1.ListAlertViewsResponse
-	6,  // 14: monitor.v1.MonitorAlertViewService.CreateAlertView:output_type -> monitor.v1.CreateAlertViewResponse
-	8,  // 15: monitor.v1.MonitorAlertViewService.UpdateAlertView:output_type -> monitor.v1.UpdateAlertViewResponse
-	10, // 16: monitor.v1.MonitorAlertViewService.DeleteAlertView:output_type -> monitor.v1.DeleteAlertViewResponse
-	13, // [13:17] is the sub-list for method output_type
-	9,  // [9:13] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	14, // 9: monitor.v1.MonitorChangeMark.time:type_name -> google.protobuf.Timestamp
+	14, // 10: monitor.v1.ListMonitorChangeMarksRequest.from:type_name -> google.protobuf.Timestamp
+	14, // 11: monitor.v1.ListMonitorChangeMarksRequest.to:type_name -> google.protobuf.Timestamp
+	11, // 12: monitor.v1.ListMonitorChangeMarksResponse.items:type_name -> monitor.v1.MonitorChangeMark
+	3,  // 13: monitor.v1.MonitorAlertViewService.ListAlertViews:input_type -> monitor.v1.ListAlertViewsRequest
+	5,  // 14: monitor.v1.MonitorAlertViewService.CreateAlertView:input_type -> monitor.v1.CreateAlertViewRequest
+	7,  // 15: monitor.v1.MonitorAlertViewService.UpdateAlertView:input_type -> monitor.v1.UpdateAlertViewRequest
+	9,  // 16: monitor.v1.MonitorAlertViewService.DeleteAlertView:input_type -> monitor.v1.DeleteAlertViewRequest
+	12, // 17: monitor.v1.MonitorAlertViewService.ListMonitorChangeMarks:input_type -> monitor.v1.ListMonitorChangeMarksRequest
+	4,  // 18: monitor.v1.MonitorAlertViewService.ListAlertViews:output_type -> monitor.v1.ListAlertViewsResponse
+	6,  // 19: monitor.v1.MonitorAlertViewService.CreateAlertView:output_type -> monitor.v1.CreateAlertViewResponse
+	8,  // 20: monitor.v1.MonitorAlertViewService.UpdateAlertView:output_type -> monitor.v1.UpdateAlertViewResponse
+	10, // 21: monitor.v1.MonitorAlertViewService.DeleteAlertView:output_type -> monitor.v1.DeleteAlertViewResponse
+	13, // 22: monitor.v1.MonitorAlertViewService.ListMonitorChangeMarks:output_type -> monitor.v1.ListMonitorChangeMarksResponse
+	18, // [18:23] is the sub-list for method output_type
+	13, // [13:18] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_monitor_v1_alert_view_proto_init() }
@@ -790,7 +1019,7 @@ func file_monitor_v1_alert_view_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_monitor_v1_alert_view_proto_rawDesc), len(file_monitor_v1_alert_view_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

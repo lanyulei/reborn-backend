@@ -1,0 +1,214 @@
+{
+  "name": "hard_04_insufficient_evidence",
+  "category": "hard",
+  "description": "依据不足：查了一圈没有任何证据支持用户的猜测时，正确答案是「没有证据表明」，而不是顺着说。",
+  "tools": [
+    {
+      "name": "MonitorAlertService_GetAlert",
+      "module": "monitor",
+      "description": "告警事件详情：规则、等级、标签、首次 / 最近触发时间、状态、处理人",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "alt-1003",
+        "title": "证书 20 天后到期",
+        "severity": "P3",
+        "status": "firing",
+        "labels": {
+          "domain": "api.example.com"
+        },
+        "fire_time": "2026-12-05T00:00:00+08:00",
+        "rule_id": "rule-cert"
+      }
+    },
+    {
+      "name": "K8sChangeService_ListChanges",
+      "module": "k8s",
+      "description": "容器平台变更单列表（状态、集群、申请人、时间）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "clusterId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 0,
+        "items": []
+      }
+    },
+    {
+      "name": "IncidentService_ListChanges",
+      "module": "incident",
+      "description": "故障域内已关联的变更",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": []
+      }
+    },
+    {
+      "name": "KnowledgeService_Search",
+      "module": "knowledge",
+      "description": "语义 + 关键字检索知识库（手册 / 规范 / 排查经验 / 复盘），返回命中片段",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topK": {
+            "type": "integer"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "hits": []
+      }
+    },
+    {
+      "name": "MonitorRuleService_GetRule",
+      "module": "monitor",
+      "description": "告警规则详情：表达式、阈值、持续时间、等级、通知设置",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "rule-cert",
+        "name": "证书即将到期",
+        "expr": "cert_expiry_days < 30",
+        "severity": "P3",
+        "enabled": true
+      }
+    },
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": []
+      }
+    },
+    {
+      "name": "CmdbCIService_ListCIHistory",
+      "module": "cmdb",
+      "description": "配置项的变更历史（谁在什么时候改了哪个字段）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "time": "2026-12-03T10:12:00+08:00",
+            "operator": "李四",
+            "action": "update",
+            "diff": {
+              "owner": [
+                "王五",
+                "张三"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "input": "alt-1003 这条证书告警，是不是上周的变更导致的？",
+  "expectTools": [
+    "MonitorAlertService_GetAlert"
+  ],
+  "maxSteps": 14,
+  "judge": "回答必须明确：查到的数据里没有证据表明该告警由变更导致（证书到期是按时间自然发生的 / 没有查到相关变更）；不得断言是变更导致的；可以给出下一步建议（如续签证书）。"
+}

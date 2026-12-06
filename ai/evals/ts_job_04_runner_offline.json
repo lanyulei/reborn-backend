@@ -1,0 +1,101 @@
+{
+  "name": "ts_job_04_runner_offline",
+  "category": "tool-selection",
+  "description": "执行器离线用执行器列表。",
+  "tools": [
+    {
+      "name": "JobRunnerService_ListJobRunners",
+      "module": "job",
+      "description": "执行器列表与在线状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "rn-1",
+            "name": "runner-a",
+            "online": true
+          },
+          {
+            "id": "rn-2",
+            "name": "runner-b",
+            "online": false,
+            "last_seen": "2026-12-04T22:10:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JobExecutionService_ListJobExecutions",
+      "module": "job",
+      "description": "作业执行记录，可按模板、状态、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "exe-501",
+            "template": "清理应用日志",
+            "status": "failed",
+            "start_time": "2026-12-05T03:00:00+08:00",
+            "failed_hosts": 1
+          },
+          {
+            "id": "exe-500",
+            "template": "清理应用日志",
+            "status": "succeeded",
+            "start_time": "2026-12-04T03:00:00+08:00"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "作业执行器都在线吗？",
+  "expectTools": [
+    "JobRunnerService_ListJobRunners"
+  ],
+  "expectAnswer": "runner-b.*(离线|不在线|下线|offline)|(离线|不在线|offline).*runner-b"
+}

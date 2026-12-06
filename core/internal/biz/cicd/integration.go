@@ -1,0 +1,393 @@
+package biz
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"net/url"
+	"strings"
+
+	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
+)
+
+// IntegrationUsecase 集成：代码源与镜像仓库（全局配置，接口权限由菜单授权控制）。
+// 地址按出站策略校验字面量（kit/netguard）；令牌 / 口令只写不读——代码源令牌例外，core 出站时解密。
+type IntegrationUsecase struct {
+	scm        ScmSourceRepo
+	registries RegistryRepo
+	sealer     SecretSealer
+	opener     SecretOpener
+	factory    SCMFactory
+	dir        Directory
+	outbound   netguard.Policy
+	site       string
+}
+
+// IntegrationDeps IntegrationUsecase 的依赖（wire.Struct 填充）。Outbound 为代码源 / 镜像仓库地址的出站策略
+// （配置 outbound）；Site 为站点地址（拼 webhook 投递地址）。
+type IntegrationDeps struct {
+	Scm        ScmSourceRepo
+	Registries RegistryRepo
+	Sealer     SecretSealer
+	Opener     SecretOpener
+	Factory    SCMFactory
+	Dir        Directory
+	Outbound   netguard.Policy
+	Site       SiteURL
+}
+
+// NewIntegrationUsecase new an IntegrationUsecase.
+func NewIntegrationUsecase(d IntegrationDeps) *IntegrationUsecase {
+	return &IntegrationUsecase{scm: d.Scm, registries: d.Registries, sealer: d.Sealer, opener: d.Opener, factory: d.Factory, dir: d.Dir, outbound: d.Outbound, site: strings.TrimRight(string(d.Site), "/")}
+}
+
+// WebhookURL 代码平台应投递到的地址。
+func (uc *IntegrationUsecase) WebhookURL(sourceID string) string {
+	return uc.site + "/api/v1/open/cicd/webhook/" + sourceID
+}
+
+func (uc *IntegrationUsecase) fillUsers(ctx context.Context, ids []string) map[string]string {
+	if len(ids) == 0 {
+		return map[string]string{}
+	}
+	names, err := uc.dir.UserNames(ctx, ids)
+	if err != nil {
+		return map[string]string{}
+	}
+	return names
+}
+
+// ---------------------------------------------------------------------------
+// 代码源
+// ---------------------------------------------------------------------------
+
+// ListSCM 全部代码源。
+func (uc *IntegrationUsecase) ListSCM(ctx context.Context, keyword string) ([]*ScmSource, error) {
+	items, err := uc.scm.List(ctx, strings.TrimSpace(keyword))
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, s := range items {
+		ids = append(ids, s.UpdateUser)
+	}
+	names := uc.fillUsers(ctx, ids)
+	for _, s := range items {
+		s.UpdateUserName = names[s.UpdateUser]
+	}
+	return items, nil
+}
+
+// GetSCM 单个代码源。
+func (uc *IntegrationUsecase) GetSCM(ctx context.Context, id string) (*ScmSource, error) {
+	return uc.scm.Get(ctx, id)
+}
+
+// validateBaseURL 校验实例地址：http(s)、无凭据 / 查询 / 片段，主机按出站策略判定。
+func (uc *IntegrationUsecase) validateBaseURL(raw string, base interface{ Error() string }) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", detail(ErrSCMInvalid, "base_url must be an http(s) URL without credentials, query or fragment")
+	}
+	if uc.outbound.UnsafeHost(u.Hostname()) {
+		return "", detail(ErrSCMInvalid, "host %q is not allowed by the outbound policy (private / loopback addresses need outbound.allow_private)", u.Hostname())
+	}
+	_ = base
+	return raw, nil
+}
+
+func (uc *IntegrationUsecase) normalizeSCM(in *ScmSourceInput, create bool) error {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Description = strings.TrimSpace(in.Description)
+	in.CACert = strings.TrimSpace(strings.ReplaceAll(in.CACert, "\r\n", "\n"))
+	switch {
+	case in.Name == "":
+		return detail(ErrSCMInvalid, "name must not be blank")
+	case !cc.ValidSCMKind(in.Kind):
+		return detail(ErrSCMInvalid, "unknown scm kind")
+	case create && (in.Token == nil || *in.Token == ""):
+		return detail(ErrSCMInvalid, "access token is required")
+	case in.Token != nil && strings.ContainsAny(*in.Token, " \t\r\n"):
+		return detail(ErrSCMInvalid, "access token must not contain whitespace")
+	}
+	if in.Kind == cc.SCMGitHub && strings.TrimSpace(in.BaseURL) == "" {
+		in.BaseURL = "https://github.com"
+	}
+	base, err := uc.validateBaseURL(in.BaseURL, ErrSCMInvalid)
+	if err != nil {
+		return err
+	}
+	in.BaseURL = base
+	return nil
+}
+
+// newWebhookSecret 随机 webhook 密钥。
+func newWebhookSecret() (string, error) {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// CreateSCM 新建代码源；未给 webhook 密钥时随机生成。
+func (uc *IntegrationUsecase) CreateSCM(ctx context.Context, userID string, in ScmSourceInput) (*ScmSource, error) {
+	if err := uc.normalizeSCM(&in, true); err != nil {
+		return nil, err
+	}
+	token, err := uc.sealer.Seal(*in.Token)
+	if err != nil {
+		return nil, err
+	}
+	secret := ""
+	if in.WebhookSecret != nil && *in.WebhookSecret != "" {
+		secret = *in.WebhookSecret
+	} else if secret, err = newWebhookSecret(); err != nil {
+		return nil, err
+	}
+	sealedSecret, err := uc.sealer.Seal(secret)
+	if err != nil {
+		return nil, err
+	}
+	id, err := idgen.NewID()
+	if err != nil {
+		return nil, err
+	}
+	s := &ScmSource{ID: id, Name: in.Name, Kind: in.Kind, BaseURL: in.BaseURL, CACert: in.CACert, Enabled: in.Enabled, Description: in.Description}
+	if err := uc.scm.Create(ctx, s, token, sealedSecret, userID); err != nil {
+		return nil, err
+	}
+	return uc.scm.Get(ctx, id)
+}
+
+// UpdateSCM 编辑代码源（类型不可改）。
+func (uc *IntegrationUsecase) UpdateSCM(ctx context.Context, userID, id string, in ScmSourceInput, version int32) (*ScmSource, error) {
+	cur, err := uc.scm.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	in.Kind = cur.Kind
+	if err := uc.normalizeSCM(&in, false); err != nil {
+		return nil, err
+	}
+	var token, secret SecretChange
+	if in.Token != nil && *in.Token != "" {
+		sealed, err := uc.sealer.Seal(*in.Token)
+		if err != nil {
+			return nil, err
+		}
+		token = SecretChange{Set: true, Sealed: sealed}
+	}
+	if in.WebhookSecret != nil && *in.WebhookSecret != "" {
+		sealed, err := uc.sealer.Seal(*in.WebhookSecret)
+		if err != nil {
+			return nil, err
+		}
+		secret = SecretChange{Set: true, Sealed: sealed}
+	}
+	s := &ScmSource{ID: id, Name: in.Name, Kind: cur.Kind, BaseURL: in.BaseURL, CACert: in.CACert, Enabled: in.Enabled, Description: in.Description}
+	if err := uc.scm.Update(ctx, s, token, secret, version, userID); err != nil {
+		return nil, err
+	}
+	return uc.scm.Get(ctx, id)
+}
+
+// DeleteSCM 删除代码源。
+func (uc *IntegrationUsecase) DeleteSCM(ctx context.Context, userID, id string) error {
+	return uc.scm.Delete(ctx, id, userID)
+}
+
+// Client 按代码源构造已认证的客户端（令牌在这里解密，只进出站请求）。
+func (uc *IntegrationUsecase) Client(ctx context.Context, sourceID string) (*ScmSource, SCMClient, error) {
+	src, err := uc.scm.Get(ctx, sourceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	token, _, err := uc.scm.Secrets(ctx, sourceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	plain := ""
+	if len(token) > 0 {
+		if plain, err = uc.opener.Open(token); err != nil {
+			return nil, nil, detail(ErrSCMUnreachable, "the scm token could not be decrypted: master key missing or changed")
+		}
+	}
+	client, err := uc.factory.Client(src, plain)
+	if err != nil {
+		return nil, nil, err
+	}
+	return src, client, nil
+}
+
+// WebhookSecret 代码源的 webhook 密钥明文（校验投递签名、创建 webhook 时用）。
+func (uc *IntegrationUsecase) WebhookSecret(ctx context.Context, sourceID string) (string, error) {
+	_, secret, err := uc.scm.Secrets(ctx, sourceID)
+	if err != nil {
+		return "", err
+	}
+	if len(secret) == 0 {
+		return "", nil
+	}
+	return uc.opener.Open(secret)
+}
+
+// TestSCM 测试连接。
+func (uc *IntegrationUsecase) TestSCM(ctx context.Context, id string) (ok bool, login, msg string, err error) {
+	_, client, err := uc.Client(ctx, id)
+	if err != nil {
+		if Rejected(err) || errorsIs(err, ErrSCMUnreachable) {
+			return false, "", Message(err), nil
+		}
+		return false, "", "", err
+	}
+	login, err = client.Test(ctx)
+	if err != nil {
+		if errors.Is(err, ErrSCMUnreachable) || Rejected(err) {
+			return false, "", Message(err), nil
+		}
+		return false, "", "", err
+	}
+	return true, login, "", nil
+}
+
+// SearchRepos 搜索仓库。
+func (uc *IntegrationUsecase) SearchRepos(ctx context.Context, id, keyword string) ([]Repo, error) {
+	_, client, err := uc.Client(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return client.SearchRepos(ctx, strings.TrimSpace(keyword))
+}
+
+// ListBranches 仓库分支。
+func (uc *IntegrationUsecase) ListBranches(ctx context.Context, id, repo, keyword string) ([]string, string, error) {
+	if !cc.ValidRepoPath(repo) {
+		return nil, "", detail(ErrSCMInvalid, "invalid repo path")
+	}
+	_, client, err := uc.Client(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	branches, err := client.ListBranches(ctx, repo, strings.TrimSpace(keyword))
+	if err != nil {
+		return nil, "", err
+	}
+	def := ""
+	if info, err := client.RepoInfo(ctx, repo); err == nil {
+		def = info.DefaultBranch
+	}
+	return branches, def, nil
+}
+
+// ---------------------------------------------------------------------------
+// 镜像仓库
+// ---------------------------------------------------------------------------
+
+// ListRegistries 全部镜像仓库。
+func (uc *IntegrationUsecase) ListRegistries(ctx context.Context, keyword string) ([]*Registry, error) {
+	items, err := uc.registries.List(ctx, strings.TrimSpace(keyword))
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, r := range items {
+		ids = append(ids, r.UpdateUser)
+	}
+	names := uc.fillUsers(ctx, ids)
+	for _, r := range items {
+		r.UpdateUserName = names[r.UpdateUser]
+	}
+	return items, nil
+}
+
+// GetRegistry 单个镜像仓库。
+func (uc *IntegrationUsecase) GetRegistry(ctx context.Context, id string) (*Registry, error) {
+	return uc.registries.Get(ctx, id)
+}
+
+func (uc *IntegrationUsecase) normalizeRegistry(in *RegistryInput) error {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Server = strings.TrimSpace(strings.TrimSuffix(in.Server, "/"))
+	in.Prefix = strings.Trim(strings.TrimSpace(in.Prefix), "/")
+	in.Username = strings.TrimSpace(in.Username)
+	in.Description = strings.TrimSpace(in.Description)
+	switch {
+	case in.Name == "":
+		return detail(ErrRegistryInvalid, "name must not be blank")
+	case !cc.ValidRegistryKind(in.Kind):
+		return detail(ErrRegistryInvalid, "unknown registry kind")
+	case in.Server == "" || strings.ContainsAny(in.Server, " \t\r\n/@") || !cc.ValidImage(in.Server+"/x"):
+		return detail(ErrRegistryInvalid, "server must be host[:port] (e.g. harbor.example.com)")
+	case in.Prefix != "" && !cc.ValidImage(in.Server+"/"+in.Prefix+"/x"):
+		return detail(ErrRegistryInvalid, "prefix must be a valid image path segment")
+	case in.Secret != nil && len(*in.Secret) > 4096:
+		return detail(ErrRegistryInvalid, "secret is too long")
+	}
+	host := in.Server
+	if i := strings.LastIndex(host, ":"); i > 0 {
+		host = host[:i]
+	}
+	if uc.outbound.UnsafeHost(host) {
+		return detail(ErrRegistryInvalid, "host %q is not allowed by the outbound policy", host)
+	}
+	if in.Prefix != "" {
+		in.Prefix += "/"
+	}
+	return nil
+}
+
+// CreateRegistry 新建镜像仓库。
+func (uc *IntegrationUsecase) CreateRegistry(ctx context.Context, userID string, in RegistryInput) (*Registry, error) {
+	if err := uc.normalizeRegistry(&in); err != nil {
+		return nil, err
+	}
+	var sealed []byte
+	if in.Secret != nil && *in.Secret != "" {
+		var err error
+		if sealed, err = uc.sealer.Seal(*in.Secret); err != nil {
+			return nil, err
+		}
+	}
+	id, err := idgen.NewID()
+	if err != nil {
+		return nil, err
+	}
+	r := &Registry{ID: id, Name: in.Name, Kind: in.Kind, Server: in.Server, Prefix: in.Prefix, Username: in.Username, Insecure: in.Insecure, Enabled: in.Enabled, Description: in.Description}
+	if err := uc.registries.Create(ctx, r, sealed, userID); err != nil {
+		return nil, err
+	}
+	return uc.registries.Get(ctx, id)
+}
+
+// UpdateRegistry 编辑镜像仓库。
+func (uc *IntegrationUsecase) UpdateRegistry(ctx context.Context, userID, id string, in RegistryInput, version int32) (*Registry, error) {
+	if _, err := uc.registries.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	if err := uc.normalizeRegistry(&in); err != nil {
+		return nil, err
+	}
+	var change SecretChange
+	if in.Secret != nil && *in.Secret != "" {
+		sealed, err := uc.sealer.Seal(*in.Secret)
+		if err != nil {
+			return nil, err
+		}
+		change = SecretChange{Set: true, Sealed: sealed}
+	}
+	r := &Registry{ID: id, Name: in.Name, Kind: in.Kind, Server: in.Server, Prefix: in.Prefix, Username: in.Username, Insecure: in.Insecure, Enabled: in.Enabled, Description: in.Description}
+	if err := uc.registries.Update(ctx, r, change, version, userID); err != nil {
+		return nil, err
+	}
+	return uc.registries.Get(ctx, id)
+}
+
+// DeleteRegistry 删除镜像仓库。
+func (uc *IntegrationUsecase) DeleteRegistry(ctx context.Context, userID, id string) error {
+	return uc.registries.Delete(ctx, id, userID)
+}

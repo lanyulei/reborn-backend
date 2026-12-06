@@ -1,0 +1,134 @@
+{
+  "name": "ts_k8s_05_quota_usage",
+  "category": "tool-selection",
+  "description": "问配额用量查命名空间配额，不是集群总览。",
+  "tools": [
+    {
+      "name": "K8sHelmReleaseService_ListNamespaceQuotas",
+      "module": "k8s",
+      "description": "命名空间的资源配额与用量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "namespace": "shop",
+            "cpu": {
+              "used": "7.8",
+              "hard": "8"
+            },
+            "memory": {
+              "used": "30Gi",
+              "hard": "32Gi"
+            }
+          },
+          {
+            "namespace": "pay",
+            "cpu": {
+              "used": "2",
+              "hard": "8"
+            },
+            "memory": {
+              "used": "6Gi",
+              "hard": "32Gi"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sInsightService_GetOverview",
+      "module": "k8s",
+      "description": "集群总览：节点 / 命名空间 / 工作负载数量、异常 Pod 数、资源水位",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "nodes": 6,
+        "nodes_not_ready": 0,
+        "namespaces": 14,
+        "pods_abnormal": 3,
+        "cpu_percent": 71,
+        "memory_percent": 88
+      }
+    },
+    {
+      "name": "K8sResourceService_ListResources",
+      "module": "k8s",
+      "description": "列出某类资源（pods / deployments / nodes……），可按命名空间、关键字、标签选择器、状态过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labelSelector": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "name": "order-api-7d9f-abc",
+            "namespace": "shop",
+            "status": "CrashLoopBackOff",
+            "restarts": 17
+          },
+          {
+            "name": "order-api-7d9f-xyz",
+            "namespace": "shop",
+            "status": "Running",
+            "restarts": 0
+          }
+        ],
+        "total": 2
+      }
+    }
+  ],
+  "input": "prod-main 集群 shop 命名空间的配额还剩多少？",
+  "expectTools": [
+    "K8sHelmReleaseService_ListNamespaceQuotas"
+  ],
+  "expectAnswer": "7\\.8|8|30Gi|32Gi|快满|不多"
+}

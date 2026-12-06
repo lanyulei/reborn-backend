@@ -23,5 +23,5 @@ import (
 
 // wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
 func wireApp(*conf.Server, *conf.Data, *conf.Engine, *conf.Notify, server.AppVersion, *kitconf.Bus, *kitconf.Outbound, *slog.Logger) ([]transport.Server, func(), error) {
-	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, worker.ProviderSet, netguard.FromConf))
+	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, worker.ProviderSet, netguard.Provide))
 }

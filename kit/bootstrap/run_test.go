@@ -95,3 +95,18 @@ func TestRun(t *testing.T) {
 		}
 	}
 }
+
+// 停机总时限：Plan 按配置算出的优先（执行节点的 drain_timeout + cancel_grace 不能被 30s 缺省砍掉），其次 Options，
+// 都没给用缺省。
+func TestStopTimeoutPrecedence(t *testing.T) {
+	t.Parallel()
+	if got := stopTimeout(Options{}, Plan{}); got != DefaultStopTimeout {
+		t.Fatalf("default = %v, want %v", got, DefaultStopTimeout)
+	}
+	if got := stopTimeout(Options{StopTimeout: time.Minute}, Plan{}); got != time.Minute {
+		t.Fatalf("options = %v, want 1m", got)
+	}
+	if got := stopTimeout(Options{StopTimeout: time.Minute}, Plan{StopTimeout: 11 * time.Minute}); got != 11*time.Minute {
+		t.Fatalf("plan must win over options: %v", got)
+	}
+}

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/kit/txrun"
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // core 的发件箱与消费门闩：PublishTx 在事务里写一行待发布事件（producer 固定为 core）；Consume 第一次放行、重复拒绝；

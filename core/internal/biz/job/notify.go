@@ -36,7 +36,7 @@ var (
 		jc.StatusTimeout: "执行超时", jc.StatusUnknown: "结果未知（执行节点失联）", jc.StatusRejected: "审批未通过",
 	}
 	triggerText = map[int32]string{
-		jc.TriggerManual: "手动执行", jc.TriggerSchedule: "定时作业", jc.TriggerWorkflow: "开放接口", jc.TriggerAlert: "告警自愈",
+		jc.TriggerManual: "手动执行", jc.TriggerSchedule: "定时作业", jc.TriggerWorkflow: "开放接口", jc.TriggerAlert: "告警自愈", jc.TriggerCICD: "持续交付",
 	}
 )
 

@@ -317,3 +317,28 @@ func reversed(ids []string) []string {
 	slices.Reverse(out)
 	return out
 }
+
+// 空身份（调用方漏传 viewer）读资源：什么都不可见、不报错、也不解析范围（scopes 为 nil，一旦去查就空指针）。
+// 此前空串一路传到 system 域对 uuid 列查用户，报 22P02 变成 500。
+func TestCIPortEmptyViewerSeesNothing(t *testing.T) {
+	t.Parallel()
+	id := "00000000-0000-0000-0000-0000000000a0"
+	repo := &incidentStubCIs{byID: map[string]*bizcmdb.CI{id: {ID: id, Name: "host", ModelCode: "host", Env: "prod"}}}
+	port := &CIPort{cis: bizcmdb.NewCIUsecase(bizcmdb.CIDeps{Cis: repo})}
+
+	cards, err := port.Cards(context.Background(), "", []string{id})
+	if err != nil || len(cards) != 0 {
+		t.Fatalf("Cards(empty viewer) = %d cards, %v; want none and no error", len(cards), err)
+	}
+	ci, exists, err := port.Card(context.Background(), "", id)
+	if err != nil || ci != nil || !exists {
+		t.Fatalf("Card(empty viewer) = %v, exists=%v, err=%v; want nil, true, nil", ci, exists, err)
+	}
+	scope, err := port.Scope(context.Background(), "")
+	if err != nil || scope.Allows("host", "prod") {
+		t.Fatalf("Scope(empty viewer) = %+v, %v; want a scope that allows nothing", scope, err)
+	}
+	if _, ok, err := port.ListScope(context.Background(), ""); err != nil || ok {
+		t.Fatalf("ListScope(empty viewer) ok=%v, err=%v; want false, nil", ok, err)
+	}
+}

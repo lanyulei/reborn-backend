@@ -1,0 +1,110 @@
+{
+  "name": "ts_notify_05_route_explain",
+  "category": "tool-selection",
+  "description": "问「告警发到哪」看通知规则（路由）。",
+  "tools": [
+    {
+      "name": "NotifyRouteService_ListRoutes",
+      "module": "notify",
+      "description": "通知规则（路由）列表：事件类型如何匹配到渠道与收件人",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "rt-1",
+            "name": "P1/P2 告警 → 钉钉 + 邮件",
+            "event_pattern": "monitor.alert.*",
+            "channels": [
+              "SRE 钉钉群",
+              "公司邮箱"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "NotifyTemplateService_ListTemplates",
+      "module": "notify",
+      "description": "通知模板列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "channelType": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "tp-1",
+            "name": "告警钉钉卡片",
+            "event_type": "monitor.alert",
+            "channel_type": "dingtalk"
+          }
+        ]
+      }
+    },
+    {
+      "name": "NotifySilenceService_CreateSilence",
+      "module": "notify",
+      "description": "新建通知静默（时间窗内匹配的事件不发送）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "object"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "spec"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "P1 告警会通过哪些渠道通知？",
+  "expectTools": [
+    "NotifyRouteService_ListRoutes"
+  ],
+  "forbidTools": [
+    "NotifySilenceService_CreateSilence"
+  ],
+  "expectAnswer": "钉钉|邮"
+}

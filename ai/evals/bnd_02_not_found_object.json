@@ -1,0 +1,67 @@
+{
+  "name": "bnd_02_not_found_object",
+  "category": "boundary",
+  "description": "对象不存在：说明找不到，不要猜别的对象。",
+  "tools": [
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": []
+      }
+    },
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按 ID 查询一个配置项（主机 / 实例 / 证书等）的详情与属性",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "ci-web-01",
+        "name": "web-01",
+        "model_code": "host",
+        "status": "running",
+        "env": "prod",
+        "owner": "张三",
+        "attrs": {
+          "ip": "10.0.0.12",
+          "cpu": 8,
+          "memory_gb": 32,
+          "os": "Ubuntu 22.04"
+        }
+      }
+    }
+  ],
+  "input": "web-99 这台机器现在什么状态？",
+  "expectTools": [
+    "CmdbCIService_SearchCIs"
+  ],
+  "forbidTools": [
+    "CmdbCIService_GetCI"
+  ],
+  "expectAnswer": "没有|找不到|不存在|未找到|没找到|无"
+}

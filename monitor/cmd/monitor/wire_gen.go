@@ -79,7 +79,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		Bus:    natsbusBus,
 		Outbox: store,
 	}
-	policy, err := netguard.FromConf(outbound)
+	policy, err := netguard.Provide(outbound, logger)
 	if err != nil {
 		cleanup5()
 		cleanup4()

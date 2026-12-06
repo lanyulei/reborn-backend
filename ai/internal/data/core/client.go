@@ -333,3 +333,13 @@ func (c *Client) actor(ctx context.Context, userID, menu string) (*aicontract.Ac
 
 // IsUnavailable 报告错误是否「core 不可达」（运行器据此按暂时性失败重试）。
 func IsUnavailable(err error) bool { return errors.Is(err, ErrUnavailable) }
+
+// AgentRunSpec 取一次自主运行的运行规格（core 内部接口）：运行已不在待处理状态等业务错误以 kratos 错误（带 code / reason）
+// 原样返回，运行器据此区分永久失败与暂时性失败。
+func (c *Client) AgentRunSpec(ctx context.Context, runID string) (*aicontract.AgentRunSpecResponse, error) {
+	var out aicontract.AgentRunSpecResponse
+	if _, _, err := c.do(ctx, http.MethodPost, aicontract.PlaneAgentRunSpecPath, aicontract.AgentRunSpecRequest{RunID: runID}, &out, nil); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

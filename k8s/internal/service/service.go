@@ -71,6 +71,10 @@ func (s *InternalService) writeError(w http.ResponseWriter, err error) {
 func (s *InternalService) identify(r *http.Request) (biz.Identity, error) {
 	id, err := k8scontract.VerifyIdentity(r, s.verifier)
 	if err != nil {
+		if errors.Is(err, k8scontract.ErrIdentityBodyTooLarge) {
+			// 请求体超过校验上限不是身份问题：按 413 应答，也不计入来源的认证失败窗口。
+			return id, biz.NewError(http.StatusRequestEntityTooLarge, k8scontract.ReasonInvalidArgument, "request body too large")
+		}
 		s.log.Warn("internal identity rejected", "error", err, "remote", r.RemoteAddr)
 		return id, biz.NewError(http.StatusUnauthorized, k8scontract.ReasonIdentity, "internal identity is missing, invalid or expired")
 	}

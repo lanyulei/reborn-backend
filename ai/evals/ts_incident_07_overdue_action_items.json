@@ -1,0 +1,120 @@
+{
+  "name": "ts_incident_07_overdue_action_items",
+  "category": "tool-selection",
+  "description": "复盘改进项逾期：带 overdue 过滤。",
+  "tools": [
+    {
+      "name": "IncidentPostmortemService_ListActionItems",
+      "module": "incident",
+      "description": "复盘改进项列表（可筛逾期）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "incidentId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ai-1",
+            "title": "order-api 增加连接池告警",
+            "owner": "赵六",
+            "due": "2026-11-30",
+            "status": "open"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidents",
+      "module": "incident",
+      "description": "分页列出故障，可按状态、等级、业务、是否进行中、时间范围过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "openTimeStart": {
+            "type": "string"
+          },
+          "openTimeEnd": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "inc-301",
+            "number": "INC-301",
+            "title": "订单下单接口大量 5xx",
+            "severity": "P1",
+            "status": "handling"
+          },
+          {
+            "id": "inc-299",
+            "number": "INC-299",
+            "title": "支付回调延迟",
+            "severity": "P3",
+            "status": "resolved"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "有哪些复盘改进项已经逾期了？负责人是谁？",
+  "expectTools": [
+    "IncidentPostmortemService_ListActionItems"
+  ],
+  "expectAnswer": "连接池|赵六",
+  "expectArgs": [
+    {
+      "tool": "IncidentPostmortemService_ListActionItems",
+      "args": {
+        "overdue": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/agent/v1;v1";
+
+// AgentMemoryService 助手记忆的管理面：按作用域（user / object / agent）存的长期事实。写入发生在 AI 数据面（内置工具
+// remember：交互式对话由用户当场确认后生效；自主运行只能提待复核）；这里只做复核、删除与查询。
+// 全部接口不作为助手工具（no_tool）：模型不能复核自己写的记忆。
+service AgentMemoryService {
+  // ListMemories 分页查询记忆（按作用域 / 键 / 状态过滤），按创建时间倒序；page_size 上限 100。
+  rpc ListMemories(ListMemoriesRequest) returns (ListMemoriesResponse) {
+    option (system.v1.perm) = "agent.memory.list_memories";
+    option (system.v1.no_tool) = true;  // 记忆只由人在界面上管理
+    option (google.api.http) = {
+      get: "/api/v1/agent/memory"
+    };
+    option (system.v1.title) = "查询助手记忆";
+  }
+  // ReviewMemory 复核一条待确认的记忆：批准生效 / 驳回。
+  rpc ReviewMemory(ReviewMemoryRequest) returns (ReviewMemoryResponse) {
+    option (system.v1.perm) = "agent.memory.review_memory";
+    option (system.v1.no_tool) = true;  // 模型不能复核自己写的记忆
+    option (google.api.http) = {
+      post: "/api/v1/agent/memory/{id}:review"
+      body: "*"
+    };
+    option (system.v1.title) = "复核助手记忆";
+  }
+  // DeleteMemory 删除（软删）一条记忆。
+  rpc DeleteMemory(DeleteMemoryRequest) returns (DeleteMemoryResponse) {
+    option (system.v1.perm) = "agent.memory.delete_memory";
+    option (system.v1.no_tool) = true;  // 记忆只由人在界面上管理
+    option (google.api.http) = {
+      delete: "/api/v1/agent/memory/{id}"
+    };
+    option (system.v1.title) = "删除助手记忆";
+  }
+}
+
+// Memory 记忆实体。
+message Memory {
+  // id 标识。
+  string id = 1;
+  // scope user / object / agent；scope_key 作用域键。
+  string scope = 2;
+  string scope_key = 3;
+  // content 内容。
+  string content = 4;
+  // status pending / active / rejected。
+  string status = 5;
+  // source_user_name 写入时的操作者显示名；source_agent_id 自主运行所属 Agent。
+  string source_user_name = 6;
+  string source_agent_id = 7;
+  // conversation_id 写入时所在的会话。
+  string conversation_id = 8;
+  // reviewed_by_name 复核人显示名；review_time 复核时间。
+  string reviewed_by_name = 9;
+  google.protobuf.Timestamp review_time = 10;
+  // expire_time 过期时间（可空）。
+  google.protobuf.Timestamp expire_time = 11;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 12;
+}
+
+// ListMemoriesRequest 分页查询请求。
+message ListMemoriesRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // scope 只看某个作用域，可选。
+  optional string scope = 3 [(buf.validate.field).string = {in: ["user", "object", "agent"]}];
+  // scope_key 只看某个键，可选。
+  optional string scope_key = 4 [(buf.validate.field).string.max_len = 128];
+  // status 只看某个状态，可选。
+  optional string status = 5 [(buf.validate.field).string = {in: ["pending", "active", "rejected"]}];
+}
+
+// ListMemoriesResponse 分页查询响应。
+message ListMemoriesResponse {
+  // items 当前页。
+  repeated Memory items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// ReviewMemoryRequest 复核请求。
+message ReviewMemoryRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // approved 批准 / 驳回。
+  bool approved = 2;
+}
+
+// ReviewMemoryResponse 复核响应。
+message ReviewMemoryResponse {
+  // memory 复核后的记忆。
+  Memory memory = 1;
+}
+
+// DeleteMemoryRequest 删除请求。
+message DeleteMemoryRequest {
+  // id 标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteMemoryResponse 删除响应。
+message DeleteMemoryResponse {}

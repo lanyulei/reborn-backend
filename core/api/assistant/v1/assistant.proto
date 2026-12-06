@@ -22,6 +22,7 @@ service AssistantChatService {
   // 响应为 SSE 事件流（conversation / thinking_delta / text_delta / tool_call /
   // tool_result / tool_confirm_required / done / error）。
   rpc Chat(ChatRequest) returns (ChatResponse) {
+    option (system.v1.no_audit) = true;  // 请求体是用户的提问原文；工具调用本身在回环时逐条审计
     option (system.v1.perm) = "assistant.chat.chat";
     option (system.v1.no_tool) = true;  // 助手自身接口，递归无意义
     option (google.api.http) = {
@@ -32,6 +33,7 @@ service AssistantChatService {
   }
   // Confirm 对助手提出的写操作做出确认或拒绝，并流式返回后续回复。
   rpc Confirm(ConfirmRequest) returns (ConfirmResponse) {
+    option (system.v1.no_audit) = true;
     option (system.v1.perm) = "assistant.chat.confirm";
     option (system.v1.no_tool) = true;  // 助手自身接口，递归无意义
     option (google.api.http) = {
@@ -70,6 +72,17 @@ service AssistantService {
       delete: "/api/v1/assistant/conversation/{id}"
     };
     option (system.v1.title) = "删除助手会话";
+  }
+  // Feedback 对助手的某一轮回复评价（有帮助 / 没帮助，可附说明）；只能评本人会话的轮次。
+  rpc Feedback(FeedbackRequest) returns (FeedbackResponse) {
+    option (system.v1.perm) = "assistant.main.feedback";
+    option (system.v1.no_tool) = true;  // 助手自身接口，递归无意义
+    option (system.v1.no_audit) = true;  // 评价说明是用户原文
+    option (google.api.http) = {
+      post: "/api/v1/assistant/feedback"
+      body: "*"
+    };
+    option (system.v1.title) = "评价助手回复";
   }
 }
 
@@ -141,6 +154,10 @@ message AssistantToolCall {
   string error = 7;
   // duration_ms 执行耗时（毫秒）。
   int64 duration_ms = 8;
+  // intent 写操作挂起前模型给出的执行说明。
+  string intent = 11;
+  // auto_approved 自主运行里按自动放行清单直接执行的写操作（没有经过人裁决）。
+  bool auto_approved = 12;
   // write 是否写操作（需用户确认）。
   bool write = 9;
   // create_time 发起时间。
@@ -202,3 +219,16 @@ message DeleteConversationRequest {
 
 // DeleteConversationResponse 删除会话响应。
 message DeleteConversationResponse {}
+
+// FeedbackRequest 评价请求。
+message FeedbackRequest {
+  // turn_id 轮次标识（done 事件的 turnId）。
+  string turn_id = 1 [(buf.validate.field).string.uuid = true];
+  // score 1 有帮助 / -1 没帮助。
+  int32 score = 2 [(buf.validate.field).int32 = {in: [1, -1]}];
+  // note 说明（可选，至多 500 字符）。
+  string note = 3 [(buf.validate.field).string.max_len = 500];
+}
+
+// FeedbackResponse 评价响应。
+message FeedbackResponse {}

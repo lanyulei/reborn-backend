@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
-	"github.com/lanyulei/reborn/backend/kit/txrun"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 已发布到总线（状态 4）的自监控事件行：core 接入总线时轮询循环不领（由消费者处理），未接入时连带领取；

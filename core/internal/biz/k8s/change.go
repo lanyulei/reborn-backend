@@ -233,10 +233,15 @@ type TicketNotes interface {
 	Comment(ctx context.Context, ticketID, userID, content string) error
 }
 
-// TicketViewers 工单的查看权限（组合根以工单域的 Access 实现）：能看审批工单的人（提单人、流程的
-// 审批人与参与者、持有工单管理视图的人）也要能看它所审批的变更单，否则只能凭工单里的摘要做决定。
+// TicketViewers 工单的查看权限与流程结论（组合根以工单域的 Access / 工单读取 + 流程域实现）：能看审批工单的人
+// （提单人、流程的审批人与参与者、持有工单管理视图的人）也要能看它所审批的变更单，否则只能凭工单里的摘要做决定。
 type TicketViewers interface {
 	CanViewTicket(ctx context.Context, userID, ticketID string) (bool, error)
+	// TicketOutcome 工单流程的结论（变更单挂上工单之后的补查）：finished 为流程是否已结束；已结束时 status 为终态
+	// （Ticket*）、outcome 为放行结论（规则只在 workflow 域：Outcome.Granted，组合根换算成两个布尔值）。
+	// 在 tx 内读、并对工单行加共享锁：流程监听器正在同一事务里改工单状态（还没提交）时等它提交后再读到终态，
+	// 调用方随后在同一 tx 里按终态落变更单——否则监听器按工单没找到变更单、这里又读到旧状态，结果两头落空。
+	TicketOutcome(ctx context.Context, tx txrun.Tx, ticketID string) (status int32, outcome ApprovalOutcome, finished bool, err error)
 }
 
 // BypassChecker 免审批（紧急变更）权限：持有 CheckChangeBypass 接口权限（组合根以 system 域的授权判定实现）。
@@ -465,6 +470,23 @@ func (uc *ChangeUsecase) submit(ctx context.Context, c *Change, exec, templateID
 		}
 		uc.discardChange(ctx, id)
 		return err
+	}
+	if !finished && uc.viewers != nil {
+		// 提单与挂接之间流程可能已经走完（审批人手快，或流程里只有自动环节；挂接的重试退避最长数秒）：监听器
+		// 触发时按工单找不到变更单（ticket_id 还是空），结果就落空，变更单会永远停在待审批——SweepOrphans 只清
+		// 没有工单的。挂接后在一个事务里再看一眼工单的流程状态（对工单行加共享锁：监听器正在改它还没提交时等
+		// 它提交后再读），已结束则在同一事务按与监听器相同的口径补落结果（Resolve 以待审批行锁互斥：监听器已
+		// 经落过的这里就是空操作）。补查 / 补落失败只记日志、照常返回已提交：工单与变更单都已建好，不能因此让
+		// 调用方以为提交失败而重提一张。
+		if err := uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
+			st, outcome, done, err := uc.viewers.TicketOutcome(ctx, tx, ticketID)
+			if err != nil || !done {
+				return err
+			}
+			return uc.syncer.Resolve(ctx, tx, ticketID, st, outcome)
+		}); err != nil {
+			uc.log.WarnContext(ctx, "recheck k8s change ticket failed", "change_id", id, "ticket_id", ticketID, "error", err)
+		}
 	}
 	if finished {
 		// 流程在发起时即已结束（全部节点被跳过）：监听器触发时变更单还没有挂上工单，这里补落结果。

@@ -84,7 +84,9 @@ func newOptEnv() *optEnv {
 		dir: &countingDirectory{}, chunks: &hitChunkRepo{}, logs: &memSearchLogs{},
 	}
 	spaces := NewSpaceUsecase(e.spaces, e.roles, e.dir, fakeRoleDir{})
-	search := NewSearchUsecase(spaces, e.chunks, e.logs, fakeEmbedder{}, NewEmbedGuard(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	search := NewSearchUsecase(SearchDeps{
+		Spaces: spaces, Chunks: e.chunks, Logs: e.logs, Embedder: fakeEmbedder{}, Guard: NewEmbedGuard(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
 	e.docs = NewDocumentUsecase(DocumentDeps{
 		Spaces:   spaces,
 		Search:   search,

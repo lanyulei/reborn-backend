@@ -50,6 +50,9 @@ type Buffer[T any] struct {
 	failed  atomic.Int64
 	written atomic.Int64
 
+	// mu 让「检查 closed + 入队」成为临界区：Close 持写锁置位后才通知 run 收尾，不会有记录在 run 退出后才进队列。
+	mu        sync.RWMutex
+	closing   bool
 	closeOnce sync.Once
 	closed    chan struct{}
 	done      chan struct{}
@@ -86,11 +89,11 @@ func New[T any](sink Sink[T], opts Options) *Buffer[T] {
 
 // Record 入队一条记录；队列满或已关闭时丢弃（计数 + 限频 WARN），从不阻塞。
 func (b *Buffer[T]) Record(entry T) {
-	select {
-	case <-b.closed:
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.closing {
 		b.drop("buffer closed")
 		return
-	default:
 	}
 	select {
 	case b.queue <- entry:
@@ -101,7 +104,12 @@ func (b *Buffer[T]) Record(entry T) {
 
 // Close 停止接收并把队列里剩下的写完（受 ctx 约束）。幂等。
 func (b *Buffer[T]) Close(ctx context.Context) error {
-	b.closeOnce.Do(func() { close(b.closed) })
+	b.closeOnce.Do(func() {
+		b.mu.Lock()
+		b.closing = true
+		b.mu.Unlock()
+		close(b.closed)
+	})
 	select {
 	case <-b.done:
 		return nil

@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/agent/v1;v1";
+
+// AgentInsightService 智能体洞察：工具调用与轮次度量的聚合（来源 assistant_tool_call / assistant_turn），用于发现描述不清的
+// 工具（失败 / 重试率高）、评估回答质量（用户反馈）与成本（用量）。只读。
+service AgentInsightService {
+  // GetToolStats 近 N 天各工具的调用、失败、拒绝、无权限与「失败后立即重试」比例，按调用量倒序。
+  rpc GetToolStats(GetToolStatsRequest) returns (GetToolStatsResponse) {
+    option (system.v1.perm) = "agent.insight.get_tool_stats";
+    option (system.v1.read_only) = true;
+    option (system.v1.no_tool) = true;  // 洞察页只由人在界面上查看
+    option (google.api.http) = {
+      get: "/api/v1/agent/insight/tool"
+    };
+    option (system.v1.title) = "查询工具调用统计";
+  }
+  // GetTurnStats 近 N 天按轮次种类与模型的用量、结束状态与用户反馈。
+  rpc GetTurnStats(GetTurnStatsRequest) returns (GetTurnStatsResponse) {
+    option (system.v1.perm) = "agent.insight.get_turn_stats";
+    option (system.v1.read_only) = true;
+    option (system.v1.no_tool) = true;  // 洞察页只由人在界面上查看
+    option (google.api.http) = {
+      get: "/api/v1/agent/insight/turn"
+    };
+    option (system.v1.title) = "查询助手轮次统计";
+  }
+}
+
+// GetToolStatsRequest 工具统计请求。
+message GetToolStatsRequest {
+  // days 统计窗口（天），1-90，缺省 7。
+  int32 days = 1 [(buf.validate.field).int32 = {gte: 0, lte: 90}];
+  // limit 返回条数上限，缺省 50、至多 200。
+  int32 limit = 2 [(buf.validate.field).int32 = {gte: 0, lte: 200}];
+}
+
+// ToolStat 一个工具的统计。
+message ToolStat {
+  string tool_name = 1;
+  int64 calls = 2;
+  int64 succeeded = 3;
+  int64 failed = 4;
+  int64 denied = 5;
+  int64 rejected = 6;
+  int64 cancelled = 7;
+  // avg_duration_ms 成功调用的平均耗时。
+  int64 avg_duration_ms = 8;
+  // retry_after_failure 失败后同一会话紧接着再次调用同一工具的次数（描述不清的信号）。
+  int64 retry_after_failure = 9;
+  // write 是否写操作。
+  bool write = 10;
+}
+
+// GetToolStatsResponse 工具统计响应。
+message GetToolStatsResponse {
+  repeated ToolStat items = 1;
+}
+
+// GetTurnStatsRequest 轮次统计请求。
+message GetTurnStatsRequest {
+  // days 统计窗口（天），1-90，缺省 7。
+  int32 days = 1 [(buf.validate.field).int32 = {gte: 0, lte: 90}];
+}
+
+// TurnKindStat 一类轮次的统计。
+message TurnKindStat {
+  // kind chat / confirm / agent / subagent。
+  string kind = 1;
+  int64 turns = 2;
+  int64 completed = 3;
+  int64 failed = 4;
+  int64 cancelled = 5;
+  int64 awaiting = 6;
+  int64 steps = 7;
+  int64 prompt_tokens = 8;
+  int64 completion_tokens = 9;
+  int64 avg_duration_ms = 10;
+  int64 feedback_up = 11;
+  int64 feedback_down = 12;
+  int64 compacted = 13;
+}
+
+// ModelStat 一个模型的用量。
+message ModelStat {
+  // model 一轮里最后一次调用用的模型（升级过的轮次记的是强档模型）。
+  string model = 1;
+  int64 turns = 2;
+  int64 prompt_tokens = 3;
+  int64 completion_tokens = 4;
+  // completed / failed 结束状态；steps 模型调用次数；avg_duration_ms 平均耗时。
+  int64 completed = 5;
+  int64 failed = 6;
+  int64 steps = 7;
+  int64 avg_duration_ms = 8;
+  // feedback_up / feedback_down 用户反馈。
+  int64 feedback_up = 9;
+  int64 feedback_down = 10;
+  // escalated 升级到强档的轮次数；fallback 改走过备用接入点的轮次数。
+  int64 escalated = 11;
+  int64 fallback = 12;
+  // guard_blocks 被参数校验 / 重复调用检测拦下的调用数；tool_calls / tool_failures 工具调用与失败数。
+  int64 guard_blocks = 13;
+  int64 tool_calls = 14;
+  int64 tool_failures = 15;
+  // verified / unverified 结论核验通过 / 有对不上的陈述的轮次数。
+  int64 verified = 16;
+  int64 unverified = 17;
+}
+
+// EvalCandidate 值得补成评测用例的一轮：用户点了「没帮助」、写操作被拒绝、结论核验没过或运行失败。只给元数据——
+// 自主运行的可以到运行详情里导出用例；对话的内容属于用户本人，由本人在对话里导出。
+message EvalCandidate {
+  string turn_id = 1;
+  // kind chat / confirm / agent / subagent；model 模型。
+  string kind = 2;
+  string model = 3;
+  // reasons 入选原因：feedback_down / write_rejected / unverified / failed。
+  repeated string reasons = 4;
+  // user_name 对话的用户（自主运行为机器账号）；agent_name 所属 Agent（自主运行）；run_id 对应的运行（自主运行）。
+  string user_name = 5;
+  string agent_name = 6;
+  string run_id = 7;
+  // feedback_note 用户的反馈备注。
+  string feedback_note = 8;
+  google.protobuf.Timestamp create_time = 9;
+}
+
+// GetTurnStatsResponse 轮次统计响应。
+message GetTurnStatsResponse {
+  repeated TurnKindStat kinds = 1;
+  repeated ModelStat models = 2;
+  // candidates 评测候选（最近的至多 50 条）。
+  repeated EvalCandidate candidates = 3;
+}

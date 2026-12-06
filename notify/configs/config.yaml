@@ -69,7 +69,7 @@ outbound:
   allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
   allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
   # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
-  # allow_hosts: ["smtp.internal"]  # 按主机名放行
+  # allow_hosts: ["smtp.internal"]  # 按主机名放行：该主机名解析到任何地址（含内网 / 元数据地址）都放行，只用于完全可控的内网域名，优先用 allow_cidrs
 # 渠道插件（kit/plugin，notify 分组）：缺省不启用。启用后本服务定期扫描 source_dir，把发现的插件文件上报给
 # core（「插件管理」里确认登记），并加载登记在 notify 分组下的插件包；类型为「插件」的渠道由对应插件发送。
 # 只在 sender 角色下生效。内置渠道（邮件 / webhook / 群机器人）不受这一段影响。

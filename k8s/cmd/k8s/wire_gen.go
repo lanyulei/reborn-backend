@@ -42,7 +42,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, no
 	}
 	hub, cleanup2 := data.NewTunnelHub(logger)
 	tunnelDialer := data.NewTunnelDialer(hub)
-	policy, err := netguard.FromConf(outbound)
+	policy, err := netguard.Provide(outbound, logger)
 	if err != nil {
 		cleanup2()
 		cleanup()
@@ -82,7 +82,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, no
 	changeRepo := data.NewChangeRepo(dataData)
 	changeRunner := biz.NewChangeRunner(registry, prober, scopeSyncer, changeRepo, manager, auditor, logger)
 	set := worker.NewSet(plane, registry, prober, scopeSyncer, maintenance, locker, metrics, logger, summarizer, eventCollector, changeRunner)
-	registryOptions, err := server.NewRegistryOptions(confServer, plane)
+	registryOptions, err := server.NewRegistryOptions(confServer, plane, logger)
 	if err != nil {
 		cleanup4()
 		cleanup3()

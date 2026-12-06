@@ -1,0 +1,464 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdPolicyService 交付策略（管理端）：预置规则类型 + 参数，不开放脚本。作用范围 global / project / env_class，
+// 下级只能收紧；豁免须填原因、限时、留档；mode=audit 为试运行（只记命中、不拦截）。
+//
+// 规则类型与 params 结构（jsonb；下级合并口径见各条）：
+//   required_step      必含步骤：{"uses":"builtin/trivy@1","with":{...}} 或 {"run":"...","image":"..."}，可选 "name"、"position":"first|last"（缺省 first：
+//                      在首个 runner 作业的 checkout 之后注入）。运行创建时缺失即注入，注入的步骤名以 "[policy] " 开头、不可去除。合并：各级取并集（按 uses / run 去重）。
+//   image_allowlist    镜像白名单：{"prefixes":["registry.example.com/","docker.io/library/"]}。作业 / 步骤 / 服务镜像须匹配任一前缀。合并：各级都要满足（= 交集）。
+//   quality_gate       质量门禁：{"max_failed_tests":0,"min_coverage":80,"max_critical":0,"max_high":5}（缺省不填的项不检查）。运行成功登记版本前检查，不通过则不登记版本
+//                      （该次运行不能发布）。合并：阈值取最严（上限取最小、下限取最大）。
+//   source_restriction 来源限制：{"protected_branches":["main","release/*"],"allow_tags":true,"env_classes":["prod"]}。发布到 env_classes（缺省 ["prod"]）的版本，其构建分支须匹配
+//                      受保护分支通配（或为标签）。合并：各级都要满足。
+//   release_window     发布窗口与封网：{"tz":"Asia/Shanghai","windows":[{"days":[1,2,3,4,5],"start":"09:00","end":"18:00"}],"freeze":[{"from":"RFC3339","to":"RFC3339","reason":"..."}],
+//                      "env_classes":["prod"]}。days 为 0-6（周日 = 0）；windows 为空 = 不限窗口；freeze 区间内一律拒绝。合并：各级都要满足（窗口取交、封网取并）。
+//   auto_deploy_scope  自动部署范围：{"env_classes":["dev","test"]}。流水线里 platform/deploy 的目标环境类别须在列表内。合并：交集。
+//   rollback_approval  回滚审批：{"skip_approval":true}。为真时回滚不需要环境审批。合并：各级都为真才免审批（下级只能收紧）。
+service CicdPolicyService {
+  // ListCicdPolicies 分页查询策略。
+  rpc ListCicdPolicies(ListCicdPoliciesRequest) returns (ListCicdPoliciesResponse) {
+    option (system.v1.perm) = "cicd.policy.list_cicd_policies";
+    option (google.api.http) = {get: "/api/v1/cicd/policy"};
+    option (system.v1.title) = "查询交付策略";
+  }
+  // GetCicdPolicy 策略详情（含近 30 天命中统计）。
+  rpc GetCicdPolicy(GetCicdPolicyRequest) returns (GetCicdPolicyResponse) {
+    option (system.v1.perm) = "cicd.policy.get_cicd_policy";
+    option (google.api.http) = {get: "/api/v1/cicd/policy/{id}"};
+    option (system.v1.title) = "查询交付策略详情";
+  }
+  // CreateCicdPolicy 新建策略；project 范围须持有该项目的管理档位。
+  rpc CreateCicdPolicy(CreateCicdPolicyRequest) returns (CreateCicdPolicyResponse) {
+    option (system.v1.perm) = "cicd.policy.create_cicd_policy";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/policy"
+      body: "*"
+    };
+    option (system.v1.title) = "新建交付策略";
+  }
+  // UpdateCicdPolicy 编辑策略（整体替换；类型与范围不可改）。
+  rpc UpdateCicdPolicy(UpdateCicdPolicyRequest) returns (UpdateCicdPolicyResponse) {
+    option (system.v1.perm) = "cicd.policy.update_cicd_policy";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/policy/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑交付策略";
+  }
+  // DeleteCicdPolicy 删除策略（软删；命中记录保留）。
+  rpc DeleteCicdPolicy(DeleteCicdPolicyRequest) returns (DeleteCicdPolicyResponse) {
+    option (system.v1.perm) = "cicd.policy.delete_cicd_policy";
+    option (google.api.http) = {delete: "/api/v1/cicd/policy/{id}"};
+    option (system.v1.title) = "删除交付策略";
+  }
+  // ListCicdPolicyHits 分页查询某策略的命中记录（拦截 / 试运行命中 / 豁免）。
+  rpc ListCicdPolicyHits(ListCicdPolicyHitsRequest) returns (ListCicdPolicyHitsResponse) {
+    option (system.v1.perm) = "cicd.policy.list_cicd_policy_hits";
+    option (google.api.http) = {get: "/api/v1/cicd/policy/{id}/hit"};
+    option (system.v1.title) = "查询交付策略命中";
+  }
+  // ListCicdPolicyExemptions 查询豁免（含已撤销 / 已到期，供审计）。
+  rpc ListCicdPolicyExemptions(ListCicdPolicyExemptionsRequest) returns (ListCicdPolicyExemptionsResponse) {
+    option (system.v1.perm) = "cicd.policy.list_cicd_policy_exemptions";
+    option (google.api.http) = {get: "/api/v1/cicd/policy-exemption"};
+    option (system.v1.title) = "查询交付策略豁免";
+  }
+  // CreateCicdPolicyExemption 新建豁免：原因 ≥ 4 字、到期 ≤ 90 天；范围（项目 / 应用 / 流水线）可选；非超管须指定项目并持有其管理档位。
+  rpc CreateCicdPolicyExemption(CreateCicdPolicyExemptionRequest) returns (CreateCicdPolicyExemptionResponse) {
+    option (system.v1.perm) = "cicd.policy.create_cicd_policy_exemption";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/policy-exemption"
+      body: "*"
+    };
+    option (system.v1.title) = "新建交付策略豁免";
+  }
+  // RevokeCicdPolicyExemption 撤销豁免（记录保留）。
+  rpc RevokeCicdPolicyExemption(RevokeCicdPolicyExemptionRequest) returns (RevokeCicdPolicyExemptionResponse) {
+    option (system.v1.perm) = "cicd.policy.revoke_cicd_policy_exemption";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/policy-exemption/{id}:revoke"
+      body: "*"
+    };
+    option (system.v1.title) = "撤销交付策略豁免";
+  }
+  // GetCicdPolicyStats 策略统计：各策略命中 / 拦截数、近 N 天趋势。
+  rpc GetCicdPolicyStats(GetCicdPolicyStatsRequest) returns (GetCicdPolicyStatsResponse) {
+    option (system.v1.perm) = "cicd.policy.get_cicd_policy_stats";
+    option (google.api.http) = {get: "/api/v1/cicd/policy-stats"};
+    option (system.v1.title) = "查询交付策略统计";
+  }
+}
+
+// CicdForkService 派生仓库合并请求的放行：缺省不触发，记一条待放行；有权限的人逐次放行后按原始投递载荷触发
+// （以放行人为运行身份；派生运行拿不到受保护凭据）。
+service CicdForkService {
+  // ListCicdForkRequests 分页查询派生合并请求的放行记录（按数据范围）。
+  rpc ListCicdForkRequests(ListCicdForkRequestsRequest) returns (ListCicdForkRequestsResponse) {
+    option (system.v1.perm) = "cicd.fork.list_cicd_fork_requests";
+    option (google.api.http) = {get: "/api/v1/cicd/fork-request"};
+    option (system.v1.title) = "查询派生合并请求";
+  }
+  // DecideCicdForkRequest 放行 / 拒绝：须项目开发档；放行即按原载荷触发一次并记下运行。
+  rpc DecideCicdForkRequest(DecideCicdForkRequestRequest) returns (DecideCicdForkRequestResponse) {
+    option (system.v1.perm) = "cicd.fork.decide_cicd_fork_request";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/fork-request/{id}:decide"
+      body: "*"
+    };
+    option (system.v1.title) = "处理派生合并请求";
+  }
+}
+
+// ---------- 策略 ----------
+
+// CicdPolicySpec 策略的可编辑内容。
+message CicdPolicySpec {
+  // name 名称，1-64 字符。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // kind 规则类型：required_step / quality_gate / image_allowlist / source_restriction / release_window / auto_deploy_scope / rollback_approval；创建后不可改。
+  string kind = 2 [(buf.validate.field).string = {
+    in: ["required_step", "quality_gate", "image_allowlist", "source_restriction", "release_window", "auto_deploy_scope", "rollback_approval"]
+  }];
+  // scope 作用范围：global 全部 / project 某项目 / env_class 某环境类别；创建后不可改。
+  string scope = 3 [(buf.validate.field).string = {in: ["global", "project", "env_class"]}];
+  // project_id scope=project 时的项目 ID。
+  string project_id = 4;
+  // env_class scope=env_class 时的环境类别（dev / test / staging / prod）。
+  string env_class = 5 [(buf.validate.field).string.max_len = 16];
+  // params 规则参数（结构见服务说明）。
+  google.protobuf.Struct params = 6;
+  // mode 模式：enforce 拦截 / audit 试运行（只记命中）。
+  string mode = 7 [(buf.validate.field).string = {in: ["enforce", "audit"]}];
+  // enabled 是否启用。
+  bool enabled = 8;
+  // description 说明，可选。
+  string description = 9 [(buf.validate.field).string.max_len = 255];
+}
+
+// CicdPolicy 策略。
+message CicdPolicy {
+  string id = 1;
+  CicdPolicySpec spec = 2;
+  // project_name scope=project 时的项目名。
+  string project_name = 3;
+  // blocked_30d / audited_30d / exempted_30d 近 30 天命中数（列表与详情填充）。
+  int64 blocked_30d = 4;
+  int64 audited_30d = 5;
+  int64 exempted_30d = 6;
+  // active_exemptions 当前有效的豁免数。
+  int32 active_exemptions = 7;
+  int32 version = 8;
+  google.protobuf.Timestamp create_time = 9;
+  google.protobuf.Timestamp update_time = 10;
+  string update_user_id = 11;
+  string update_user_name = 12;
+}
+
+message ListCicdPoliciesRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // kind 规则类型过滤。
+  optional string kind = 3 [(buf.validate.field).string.max_len = 32];
+  // scope 作用范围过滤。
+  optional string scope = 4 [(buf.validate.field).string.max_len = 16];
+  // project_id 项目 ID 过滤（只看该项目范围的策略）。
+  optional string project_id = 5;
+  // enabled 是否启用过滤。
+  optional bool enabled = 6;
+  // keyword 关键字，匹配名称 / 说明。
+  optional string keyword = 7 [(buf.validate.field).string.max_len = 64];
+}
+
+message ListCicdPoliciesResponse {
+  repeated CicdPolicy items = 1;
+  int64 total = 2;
+}
+
+message GetCicdPolicyRequest {
+  // id 策略 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdPolicyResponse {
+  CicdPolicy policy = 1;
+}
+
+message CreateCicdPolicyRequest {
+  // spec 策略内容。
+  CicdPolicySpec spec = 1 [(buf.validate.field).required = true];
+}
+
+message CreateCicdPolicyResponse {
+  CicdPolicy policy = 1;
+}
+
+message UpdateCicdPolicyRequest {
+  // id 策略 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 策略内容（整体替换；kind / scope / project_id / env_class 须与现值一致）。
+  CicdPolicySpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdPolicyResponse {
+  CicdPolicy policy = 1;
+}
+
+message DeleteCicdPolicyRequest {
+  // id 策略 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdPolicyResponse {}
+
+// CicdPolicyHit 一次命中。
+message CicdPolicyHit {
+  string id = 1;
+  string policy_id = 2;
+  string policy_name = 3;
+  string project_id = 4;
+  string project_name = 5;
+  string app_id = 6;
+  string app_name = 7;
+  string pipeline_id = 8;
+  string pipeline_name = 9;
+  // run_id / release_id 命中发生在哪次运行 / 发布（二者至多一个）。
+  string run_id = 10;
+  string release_id = 11;
+  // result blocked 拦截 / audited 试运行命中 / exempted 命中但有豁免。
+  string result = 12;
+  // message 命中说明（哪条规则、哪个值）。
+  string message = 13;
+  string actor_id = 14;
+  string actor_name = 15;
+  google.protobuf.Timestamp create_time = 16;
+}
+
+message ListCicdPolicyHitsRequest {
+  // id 策略 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // page 页码，从 1 起。
+  int64 page = 2 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // result 结果过滤：blocked / audited / exempted。
+  optional string result = 4 [(buf.validate.field).string.max_len = 16];
+  // project_id 项目 ID 过滤。
+  optional string project_id = 5;
+}
+
+message ListCicdPolicyHitsResponse {
+  repeated CicdPolicyHit items = 1;
+  int64 total = 2;
+}
+
+// ---------- 豁免 ----------
+
+// CicdPolicyExemptionSpec 豁免的内容。
+message CicdPolicyExemptionSpec {
+  // policy_id 被豁免的策略 ID。
+  string policy_id = 1 [(buf.validate.field).string.uuid = true];
+  // project_id 限定项目（空 = 策略范围内全部项目；非超管必填）。
+  string project_id = 2;
+  // app_id 限定应用，可选。
+  string app_id = 3;
+  // pipeline_id 限定流水线，可选。
+  string pipeline_id = 4;
+  // reason 原因，4-512 字符。
+  string reason = 5 [(buf.validate.field).string = {
+    min_len: 4
+    max_len: 512
+  }];
+  // expire_time 到期时间：须在未来且不超过 90 天。
+  google.protobuf.Timestamp expire_time = 6 [(buf.validate.field).required = true];
+}
+
+// CicdPolicyExemption 豁免。
+message CicdPolicyExemption {
+  string id = 1;
+  CicdPolicyExemptionSpec spec = 2;
+  string policy_name = 3;
+  string policy_kind = 4;
+  string project_name = 5;
+  string app_name = 6;
+  string pipeline_name = 7;
+  // revoked 已撤销；active 当前有效（未撤销且未到期）。
+  bool revoked = 8;
+  bool active = 9;
+  string create_user_id = 10;
+  string create_user_name = 11;
+  google.protobuf.Timestamp create_time = 12;
+  string revoke_user_id = 13;
+  string revoke_user_name = 14;
+  google.protobuf.Timestamp revoke_time = 15;
+}
+
+message ListCicdPolicyExemptionsRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // policy_id 策略 ID 过滤。
+  optional string policy_id = 3;
+  // project_id 项目 ID 过滤。
+  optional string project_id = 4;
+  // active_only 只看当前有效的。
+  optional bool active_only = 5;
+}
+
+message ListCicdPolicyExemptionsResponse {
+  repeated CicdPolicyExemption items = 1;
+  int64 total = 2;
+}
+
+message CreateCicdPolicyExemptionRequest {
+  // spec 豁免内容。
+  CicdPolicyExemptionSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+message CreateCicdPolicyExemptionResponse {
+  CicdPolicyExemption exemption = 1;
+}
+
+message RevokeCicdPolicyExemptionRequest {
+  // id 豁免 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message RevokeCicdPolicyExemptionResponse {
+  CicdPolicyExemption exemption = 1;
+}
+
+// ---------- 统计 ----------
+
+// CicdPolicyCount 一条策略的命中计数。
+message CicdPolicyCount {
+  string policy_id = 1;
+  string policy_name = 2;
+  string kind = 3;
+  string mode = 4;
+  int64 blocked = 5;
+  int64 audited = 6;
+  int64 exempted = 7;
+}
+
+// CicdPolicyTrendPoint 某一天的命中情况。
+message CicdPolicyTrendPoint {
+  string day = 1;
+  int64 blocked = 2;
+  int64 audited = 3;
+  int64 exempted = 4;
+}
+
+message GetCicdPolicyStatsRequest {
+  // days 统计近几天，1-90；0 = 缺省 7。
+  int32 days = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 90
+  }];
+  // project_id 项目 ID 过滤（只统计该项目内的命中）。
+  optional string project_id = 2;
+}
+
+message GetCicdPolicyStatsResponse {
+  // policies 各策略的命中计数（含 0 命中的启用策略）。
+  repeated CicdPolicyCount policies = 1;
+  // trend 按天趋势（Asia/Shanghai）。
+  repeated CicdPolicyTrendPoint trend = 2;
+  // blocked / audited / exempted 期间合计。
+  int64 blocked = 3;
+  int64 audited = 4;
+  int64 exempted = 5;
+  // active_exemptions 当前有效的豁免数。
+  int32 active_exemptions = 6;
+  // feature_enabled 策略功能开关是否开启（关闭时策略不生效）。
+  bool feature_enabled = 7;
+}
+
+// ---------- 派生合并请求 ----------
+
+// CicdForkRequest 派生仓库合并请求的放行记录。
+message CicdForkRequest {
+  string id = 1;
+  string project_id = 2;
+  string project_name = 3;
+  string app_id = 4;
+  string app_name = 5;
+  // delivery_id 原始投递记录 ID。
+  string delivery_id = 6;
+  int64 mr_iid = 7;
+  string mr_title = 8;
+  string source_branch = 9;
+  string target_branch = 10;
+  // author 合并请求作者（代码平台账号）。
+  string author = 11;
+  string sha = 12;
+  // url 合并请求在代码平台的地址。
+  string url = 13;
+  // status 1=待放行 2=已放行 3=已拒绝。
+  int32 status = 14;
+  string decided_by_id = 15;
+  string decided_by_name = 16;
+  google.protobuf.Timestamp decided_time = 17;
+  // run_ids 放行后产生的运行。
+  repeated string run_ids = 18;
+  google.protobuf.Timestamp create_time = 19;
+}
+
+message ListCicdForkRequestsRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // project_id 项目 ID 过滤。
+  optional string project_id = 3;
+  // app_id 应用 ID 过滤。
+  optional string app_id = 4;
+  // status 状态过滤：1 待放行 / 2 已放行 / 3 已拒绝。
+  optional int32 status = 5;
+}
+
+message ListCicdForkRequestsResponse {
+  repeated CicdForkRequest items = 1;
+  int64 total = 2;
+}
+
+message DecideCicdForkRequestRequest {
+  // id 放行记录 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // decision approve 放行 / reject 拒绝。
+  string decision = 2 [(buf.validate.field).string = {in: ["approve", "reject"]}];
+}
+
+message DecideCicdForkRequestResponse {
+  CicdForkRequest request = 1;
+}

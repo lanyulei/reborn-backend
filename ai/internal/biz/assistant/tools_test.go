@@ -77,11 +77,19 @@ func TestMakeTitle(t *testing.T) {
 
 func TestBuildSystemPrompt(t *testing.T) {
 	t.Parallel()
-	p := buildSystemPrompt("admin", "管理员", true, false, false)
+	p := buildSystemPrompt("admin", "管理员", true, false, false, "")
 	if !strings.Contains(p, "admin（管理员）") || !strings.Contains(p, "超级管理员") {
 		t.Fatalf("prompt missing actor info: %s", p)
 	}
 	if !strings.HasPrefix(p, "你是管理后台的智能助手") {
 		t.Fatalf("stable rules must come first: %s", p)
+	}
+	if strings.Contains(p, LoadSkillName) {
+		t.Fatalf("without skills the prompt must not mention %s: %s", LoadSkillName, p)
+	}
+	index := skillIndexText([]SkillSummary{{Name: "disk_full", Title: "磁盘打满", Description: "根分区使用率告警的排查步骤"}})
+	p = buildSystemPrompt("u", "", false, false, false, index)
+	if !strings.Contains(p, "disk_full") || !strings.Contains(p, LoadSkillName) || strings.Index(p, "disk_full") > strings.Index(p, "当前用户") {
+		t.Fatalf("skill index must sit between the rules and the actor info: %s", p)
 	}
 }

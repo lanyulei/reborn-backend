@@ -13,6 +13,7 @@ var catalogAssistant = []MenuSpec{
 			"/assistant.v1.AssistantService/ListConversations",
 			"/assistant.v1.AssistantService/ListMessages",
 			"/assistant.v1.AssistantService/DeleteConversation",
+			"/assistant.v1.AssistantService/Feedback",
 		},
 	},
 }

@@ -448,7 +448,7 @@ func TestP2ServicesAnnotated(t *testing.T) {
 	}
 	wantServices := map[string]int{
 		"MonitorAlertService": 12, "MonitorRuleService": 21, "MonitorEscalationService": 8, "MonitorInhibitService": 6,
-		"MonitorRecordRuleService": 7, "MonitorAlertViewService": 4, "MonitorStatsService": 5, "MonitorEngineService": 1,
+		"MonitorRecordRuleService": 7, "MonitorAlertViewService": 5, "MonitorStatsService": 5, "MonitorEngineService": 1,
 	}
 	for _, f := range files {
 		services := f.Services()

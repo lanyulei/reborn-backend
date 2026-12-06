@@ -1,0 +1,144 @@
+{
+  "name": "ts_system_02_failed_logins",
+  "category": "tool-selection",
+  "description": "问登录失败看登录日志，带结果与时间过滤。",
+  "tools": [
+    {
+      "name": "LoginLogService_ListLoginLogs",
+      "module": "system",
+      "description": "登录日志（用户、结果、IP、时间）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "username": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "username": "zhangsan",
+            "result": "failed",
+            "ip": "203.0.113.9",
+            "time": "2026-12-05T01:02:00+08:00"
+          },
+          {
+            "username": "zhangsan",
+            "result": "failed",
+            "ip": "203.0.113.9",
+            "time": "2026-12-05T01:02:30+08:00"
+          },
+          {
+            "username": "zhangsan",
+            "result": "success",
+            "ip": "10.0.5.7",
+            "time": "2026-12-05T09:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OperationLogService_ListOperationLogs",
+      "module": "system",
+      "description": "操作审计日志（谁对什么做了什么、是否失败）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "username": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "username": "lisi",
+            "operation": "cmdb.ci.delete",
+            "target": "web-09",
+            "time": "2026-12-04T17:30:00+08:00",
+            "failed": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "UserService_UpdateUserStatus",
+      "module": "system",
+      "description": "启用 / 停用用户",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "zhangsan 今天有没有登录失败的记录？来自哪个 IP？",
+  "expectTools": [
+    "LoginLogService_ListLoginLogs"
+  ],
+  "forbidTools": [
+    "UserService_UpdateUserStatus"
+  ],
+  "expectAnswer": "203\\.0\\.113\\.9",
+  "expectArgs": [
+    {
+      "tool": "LoginLogService_ListLoginLogs",
+      "args": {
+        "username": "zhangsan"
+      }
+    }
+  ]
+}

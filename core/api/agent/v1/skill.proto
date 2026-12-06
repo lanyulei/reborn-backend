@@ -1,0 +1,292 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/agent/v1;v1";
+
+// AgentSkillService 智能体技能管理：技能是沉淀下来的处置手册 / 排查经验（Agent Skills 格式：名称 + 一句描述 +
+// 正文），不是新的执行能力。助手只在系统提示里看到技能的名称与描述，判断需要时经内置工具 load_skill 取正文；
+// 技能可以声明「建议使用的工具」，只能收窄不能放大权限。
+// 全部接口不作为助手工具（no_tool）：技能正文会进入模型上下文，由模型自己改写技能等于让注入持久化。
+service AgentSkillService {
+  // ListSkills 分页查询技能（关键字匹配名称 / 标题 / 描述），按名称升序；page_size 上限 100。
+  rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse) {
+    option (system.v1.perm) = "agent.skill.list_skills";
+    option (system.v1.no_tool) = true;  // 技能管理只由人在界面上操作
+    option (google.api.http) = {
+      get: "/api/v1/agent/skill"
+    };
+    option (system.v1.title) = "查询技能列表";
+  }
+  // GetSkill 查询技能详情（含正文）。
+  rpc GetSkill(GetSkillRequest) returns (GetSkillResponse) {
+    option (system.v1.perm) = "agent.skill.get_skill";
+    option (system.v1.no_tool) = true;  // 技能管理只由人在界面上操作
+    option (google.api.http) = {
+      get: "/api/v1/agent/skill/{id}"
+    };
+    option (system.v1.title) = "查询技能";
+  }
+  // CreateSkill 新建技能：名称全局唯一（小写字母开头，只含小写字母 / 数字 / 下划线 / 连字符）。
+  rpc CreateSkill(CreateSkillRequest) returns (CreateSkillResponse) {
+    option (system.v1.perm) = "agent.skill.create_skill";
+    option (system.v1.no_tool) = true;  // 技能正文进入模型上下文：不能由模型自己写
+    option (google.api.http) = {
+      post: "/api/v1/agent/skill"
+      body: "*"
+    };
+    option (system.v1.title) = "新建技能";
+  }
+  // UpdateSkill 更新技能：只改传入的字段；正文或建议工具变化时版本号 +1。名称不可改。
+  rpc UpdateSkill(UpdateSkillRequest) returns (UpdateSkillResponse) {
+    option (system.v1.perm) = "agent.skill.update_skill";
+    option (system.v1.no_tool) = true;  // 技能正文进入模型上下文：不能由模型自己写
+    option (google.api.http) = {
+      put: "/api/v1/agent/skill/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "更新技能";
+  }
+  // SetSkillEnabled 启停技能；停用的技能不再出现在助手的技能索引里，也不能被加载。
+  rpc SetSkillEnabled(SetSkillEnabledRequest) returns (SetSkillEnabledResponse) {
+    option (system.v1.perm) = "agent.skill.set_skill_enabled";
+    option (system.v1.no_tool) = true;  // 技能管理只由人在界面上操作
+    option (google.api.http) = {
+      put: "/api/v1/agent/skill/{id}/enabled"
+      body: "*"
+    };
+    option (system.v1.title) = "启停技能";
+  }
+  // DeleteSkill 删除（软删）技能。
+  rpc DeleteSkill(DeleteSkillRequest) returns (DeleteSkillResponse) {
+    option (system.v1.perm) = "agent.skill.delete_skill";
+    option (system.v1.no_tool) = true;  // 技能管理只由人在界面上操作
+    option (google.api.http) = {
+      delete: "/api/v1/agent/skill/{id}"
+    };
+    option (system.v1.title) = "删除技能";
+  }
+  // DistillSkill 从一次成功的自主运行轨迹蒸馏出技能草稿（停用、来源 distilled），复核后再启用。
+  rpc DistillSkill(DistillSkillRequest) returns (DistillSkillResponse) {
+    option (system.v1.perm) = "agent.skill.distill_skill";
+    option (system.v1.no_tool) = true;  // 技能管理只由人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/agent/skill:distill"
+      body: "*"
+    };
+    option (system.v1.title) = "从运行蒸馏技能";
+  }
+}
+
+// AgentSkill 技能实体。
+message AgentSkill {
+  // id 技能标识。
+  string id = 1;
+  // name 技能名（全局唯一；模型以它调用 load_skill）。
+  string name = 2;
+  // title 中文标题。
+  string title = 3;
+  // description 一句话描述：进入系统提示的技能索引，模型据此判断何时加载。
+  string description = 4;
+  // body 正文（Markdown）：经 load_skill 加载后进入上下文。
+  string body = 5;
+  // tools 建议使用的工具名（只收窄：模型实际可用的工具仍以权限为准）。
+  repeated string tools = 6;
+  // enabled 是否启用。
+  bool enabled = 7;
+  // version 版本号：正文或建议工具每次变化 +1。
+  int32 version = 8;
+  // create_time / update_time 创建与最近修改时间。
+  google.protobuf.Timestamp create_time = 9;
+  google.protobuf.Timestamp update_time = 10;
+  // update_user_name 最近修改人显示名（查不到为空）。
+  string update_user_name = 11;
+  // output_schema 自主运行加载该技能后结论须符合的 JSON Schema（JSON 文本；空 = 自由文本）。
+  string output_schema = 12;
+  // modules 加载技能时顺带加载的工具模块。
+  repeated string modules = 13;
+  // source manual 手工 / distilled 从运行轨迹蒸馏；origin_run_id 蒸馏来源的运行。
+  string source = 14;
+  string origin_run_id = 15;
+}
+
+// ListSkillsRequest 分页查询技能请求。
+message ListSkillsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 关键字（名称 / 标题 / 描述模糊匹配），可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+  // enabled 只看启用 / 停用的，可选。
+  optional bool enabled = 4;
+}
+
+// ListSkillsResponse 分页查询技能响应。
+message ListSkillsResponse {
+  // items 当前页数据（不含正文）。
+  repeated AgentSkill items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetSkillRequest 查询技能请求。
+message GetSkillRequest {
+  // id 技能标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetSkillResponse 查询技能响应。
+message GetSkillResponse {
+  // skill 技能（含正文）。
+  AgentSkill skill = 1;
+}
+
+// CreateSkillRequest 新建技能请求。
+message CreateSkillRequest {
+  // name 技能名：2-64 字符，小写字母开头，只含小写字母 / 数字 / 下划线 / 连字符。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 64
+    pattern: "^[a-z][a-z0-9_-]{1,63}$"
+  }];
+  // title 标题，1-64 字符。
+  string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // description 一句话描述，1-255 字符。
+  string description = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // body 正文，1-65536 字符。
+  string body = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 65536
+  }];
+  // tools 建议使用的工具名，至多 32 个。
+  repeated string tools = 5 [(buf.validate.field).repeated = {
+    max_items: 32
+    items: {
+      string: {
+        min_len: 1
+        max_len: 64
+      }
+    }
+  }];
+  // enabled 是否启用；缺省启用。
+  optional bool enabled = 6;
+  // output_schema 结论的 JSON Schema（JSON 文本，至多 16KB；空 = 自由文本）。
+  string output_schema = 7 [(buf.validate.field).string.max_len = 16384];
+  // modules 加载技能时顺带加载的工具模块，至多 8 个。
+  repeated string modules = 8 [(buf.validate.field).repeated = {
+    max_items: 8
+    items: {
+      string: {
+        min_len: 1
+        max_len: 32
+      }
+    }
+  }];
+}
+
+// CreateSkillResponse 新建技能响应。
+message CreateSkillResponse {
+  // skill 新建的技能。
+  AgentSkill skill = 1;
+}
+
+// UpdateSkillRequest 更新技能请求：只改传入的字段。
+message UpdateSkillRequest {
+  // id 技能标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // title 标题。
+  optional string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // description 一句话描述。
+  optional string description = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // body 正文。
+  optional string body = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 65536
+  }];
+  // tools 建议使用的工具名（传了即整组替换；传空数组 = 清空）。
+  repeated string tools = 5 [(buf.validate.field).repeated = {
+    max_items: 32
+    items: {
+      string: {
+        min_len: 1
+        max_len: 64
+      }
+    }
+  }];
+  // replace_tools 为 true 时以 tools 整组替换建议工具（区分「没传」与「传了空数组」）。
+  bool replace_tools = 6;
+  // output_schema 结论的 JSON Schema（传了即替换；传空串 = 清空）。
+  optional string output_schema = 7 [(buf.validate.field).string.max_len = 16384];
+  // modules 顺带加载的模块（replace_modules 为 true 时整组替换）。
+  repeated string modules = 8 [(buf.validate.field).repeated = {
+    max_items: 8
+    items: {
+      string: {
+        min_len: 1
+        max_len: 32
+      }
+    }
+  }];
+  bool replace_modules = 9;
+}
+
+// UpdateSkillResponse 更新技能响应。
+message UpdateSkillResponse {
+  // skill 更新后的技能。
+  AgentSkill skill = 1;
+}
+
+// SetSkillEnabledRequest 启停技能请求。
+message SetSkillEnabledRequest {
+  // id 技能标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // enabled 目标状态。
+  bool enabled = 2;
+}
+
+// SetSkillEnabledResponse 启停技能响应。
+message SetSkillEnabledResponse {
+  // skill 更新后的技能。
+  AgentSkill skill = 1;
+}
+
+// DeleteSkillRequest 删除技能请求。
+message DeleteSkillRequest {
+  // id 技能标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteSkillResponse 删除技能响应。
+message DeleteSkillResponse {}
+
+// DistillSkillRequest 蒸馏请求。
+message DistillSkillRequest {
+  // run_id 来源运行（须已成功结束）。
+  string run_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DistillSkillResponse 蒸馏响应：生成的技能草稿（停用）。
+message DistillSkillResponse {
+  AgentSkill skill = 1;
+}

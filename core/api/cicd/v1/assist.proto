@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "cicd/v1/pipeline.proto";
+import "google/api/annotations.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdAssistService AI 辅助（受功能开关 ai 控制；AI 数据面未部署时返回 CICD_AI_UNAVAILABLE）：按描述生成流水线 YAML、
+// 解释失败运行并给修复建议。只读、不落库；不把凭据 / 变量值发给模型，日志已由执行节点掩码。
+service CicdAssistService {
+  // GenerateCicdPipeline 按自然语言描述生成流水线 YAML：模型输出先经编译校验，不通过时把问题带回让模型修一次；
+  // 返回 YAML、说明与校验结果，由用户确认后再保存为流水线。
+  rpc GenerateCicdPipeline(GenerateCicdPipelineRequest) returns (GenerateCicdPipelineResponse) {
+    option (system.v1.perm) = "cicd.assist.generate_cicd_pipeline";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/assist:generate-pipeline"
+      body: "*"
+    };
+    option (system.v1.title) = "AI 生成流水线";
+  }
+  // ExplainCicdRunFailure 解释一次失败运行：取失败作业的步骤、失败分类与日志尾部（≤ 200 行），给出结论、原因、修复建议与相关链接。
+  rpc ExplainCicdRunFailure(ExplainCicdRunFailureRequest) returns (ExplainCicdRunFailureResponse) {
+    option (system.v1.perm) = "cicd.assist.explain_cicd_run_failure";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/run/{id}:explain"
+      body: "*"
+    };
+    option (system.v1.title) = "AI 解释运行失败";
+  }
+}
+
+message GenerateCicdPipelineRequest {
+  // project_id 项目（须开发档）。
+  string project_id = 1 [(buf.validate.field).string.uuid = true];
+  // app_id 绑定的应用（可选；提供时模型知道应用名、仓库与缺省分支）。
+  string app_id = 2 [(buf.validate.field).string.max_len = 36];
+  // description 想要的流水线（做什么、怎么测、怎么构建、部署到哪）。
+  string description = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 4000
+  }];
+  // language 主要语言（go / java / node / python / static …，可选）。
+  string language = 4 [(buf.validate.field).string.max_len = 32];
+  // deploy_env 构建后自动部署到的环境名（可选）。
+  string deploy_env = 5 [(buf.validate.field).string.max_len = 64];
+}
+
+message GenerateCicdPipelineResponse {
+  string yaml = 1;
+  // notes 模型给的说明（要改哪些地方才能真正跑起来）。
+  string notes = 2;
+  // lint_ok 编译校验是否通过；issues 未通过时的问题。
+  bool lint_ok = 3;
+  repeated LintIssue issues = 4;
+}
+
+message ExplainCicdRunFailureRequest {
+  // id 运行 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CicdAssistLink 相关链接。
+message CicdAssistLink {
+  string title = 1;
+  // url 前端路由。
+  string url = 2;
+}
+
+message ExplainCicdRunFailureResponse {
+  // conclusion 一句话结论。
+  string conclusion = 1;
+  // category user（代码 / 测试问题）/ config（定义 / 参数 / 凭据）/ policy（策略拦截）/ infra（平台问题）/ waiting（等待中）。
+  string category = 2;
+  repeated string causes = 3;
+  repeated string fixes = 4;
+  repeated CicdAssistLink links = 5;
+}

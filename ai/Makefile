@@ -49,3 +49,8 @@ test:
 	go test ./internal/data/... -race -count=1
 	go test ./... -race -shuffle=on
 
+
+.PHONY: eval
+# eval 用真实模型回放离线评测集（evals/*.json）：需要 REBORN_LLM_API_KEY（.env）；EVAL_MIN_PASS 通过率门槛（缺省 0.8）。
+eval:
+	go test -tags eval -count=1 -timeout 60m -run TestEval_Live -v ./internal/eval

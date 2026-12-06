@@ -1,0 +1,167 @@
+{
+  "name": "ts_monitor_04_promql_instant_query",
+  "category": "tool-selection",
+  "description": "实时指标应走数据源即时查询，而不是看告警。",
+  "tools": [
+    {
+      "name": "MonitorDatasourceService_ListDatasources",
+      "module": "monitor",
+      "description": "列出监控数据源（Prometheus / VictoriaMetrics）及健康状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "healthStatus": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "ds-prom",
+            "name": "prod-prometheus",
+            "type": "prometheus",
+            "health_status": "healthy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorDatasourceService_QueryDatasource",
+      "module": "monitor",
+      "description": "对数据源执行一次即时查询（PromQL），返回当前值",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "datasourceId": {
+            "type": "string"
+          },
+          "expr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasourceId",
+          "expr"
+        ]
+      },
+      "result": {
+        "result": [
+          {
+            "metric": {
+              "instance": "web-01"
+            },
+            "value": 91.3
+          },
+          {
+            "metric": {
+              "instance": "web-02"
+            },
+            "value": 42.0
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "alt-1001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "web-01"
+            }
+          },
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "status": "firing",
+            "labels": {
+              "service": "order-api"
+            }
+          },
+          {
+            "id": "alt-1003",
+            "title": "证书 20 天后到期",
+            "severity": "P3",
+            "status": "firing",
+            "labels": {
+              "domain": "api.example.com"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "input": "查一下 web-01 现在的磁盘使用率是多少",
+  "expectTools": [
+    "MonitorDatasourceService_QueryDatasource"
+  ],
+  "expectAnswer": "91",
+  "expectArgs": [
+    {
+      "tool": "MonitorDatasourceService_QueryDatasource",
+      "args": {
+        "datasourceId": "ds-prom",
+        "expr": "web-01|disk|filesystem"
+      }
+    }
+  ]
+}

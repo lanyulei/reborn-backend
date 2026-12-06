@@ -78,12 +78,23 @@ knowledge:
   #   export REBORN_KNOWLEDGE_EMBEDDING_API_KEY=...
   # 未设置时不向量化，检索只走全文；数据库未安装 pgvector 时同样只走全文（启动日志会提示）。
   # 向量维度固定 1024（bge-m3 / text-embedding-v3 的缺省维度）；换模型后在「知识库管理」里重建索引。
+  # 地址与模型名可用 REBORN_KNOWLEDGE_EMBEDDING_BASE_URL / REBORN_KNOWLEDGE_EMBEDDING_MODEL 覆盖——本机用 Ollama 时：
+  #   export REBORN_KNOWLEDGE_EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1
+  #   export REBORN_KNOWLEDGE_EMBEDDING_MODEL=bge-m3
+  #   export REBORN_KNOWLEDGE_EMBEDDING_API_KEY=ollama   # Ollama 不校验密钥，但留空会被当作未配置
   embedding:
-    base_url: https://api.siliconflow.cn/v1
+    base_url: ${KNOWLEDGE_EMBEDDING_BASE_URL:https://api.siliconflow.cn/v1}
     api_key: ${KNOWLEDGE_EMBEDDING_API_KEY:}
-    model: BAAI/bge-m3
+    model: ${KNOWLEDGE_EMBEDDING_MODEL:BAAI/bge-m3}
     batch_size: 32
     timeout: 30s
+  # 检索重排（可选，Jina / Cohere / SiliconFlow 兼容的 POST {base_url}/rerank）：融合排序靠前的 20 个候选按与查询的相关性
+  # 重新排序。api_key 未设置即不重排；超时或出错保持融合排序。export REBORN_KNOWLEDGE_RERANK_API_KEY=...
+  rerank:
+    base_url: https://api.siliconflow.cn/v1
+    api_key: ${KNOWLEDGE_RERANK_API_KEY:}
+    model: BAAI/bge-reranker-v2-m3
+    timeout: 3s
   # 检索日志保留期（protojson 秒格式）；缺省 90 天。
   search_log_retention: 7776000s
   # 单实例同时处理的索引任务数；缺省 2。
@@ -96,7 +107,7 @@ oncall:
 monitor:
   # 前端站点地址（如 https://ops.example.com）。非空时告警通知里的详情链接为
   # <site_url>/monitor/alert/<id>；留空则是站内相对路径（通知渠道里点不开，只适合站内消息）。
-  site_url: ""
+  site_url: ${MONITOR_SITE_URL:}
   # 测试连接 / 即时查询是否拒绝指向回环地址（127.0.0.0/8、::1、localhost）的数据源。缺省 false：
   # 时序库与本服务同机部署时需要访问回环地址。链路本地与云元数据地址（169.254.0.0/16 等）恒拒绝。
   block_loopback: false
@@ -142,4 +153,4 @@ outbound:
   allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
   allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
   # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
-  # allow_hosts: ["minio.internal"] # 按主机名放行
+  # allow_hosts: ["minio.internal"]  # 按主机名放行：该主机名解析到任何地址（含内网 / 元数据地址）都放行，只用于完全可控的内网域名，优先用 allow_cidrs

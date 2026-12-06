@@ -4,14 +4,19 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/breaker"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
 
 func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -29,6 +34,7 @@ type fakeStore struct {
 	active    map[string]bool // 类型 → 该来源下仍有未退役资源
 	scopes    []ClaimScope    // 每次领取时带的范围
 	finished  []finishCall
+	deferred  []deferCall
 	staging   map[string][]*Resource
 	// statsRefreshed 对账前刷新暂存表统计的次数。
 	statsRefreshed int
@@ -45,6 +51,11 @@ type finishCall struct {
 	status string
 	counts Counts
 	err    string
+}
+
+type deferCall struct {
+	task  Task
+	delay time.Duration
 }
 
 func newFakeStore() *fakeStore {
@@ -92,6 +103,14 @@ func (f *fakeStore) Finish(_ context.Context, _ *Task, status string, counts Cou
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.finished = append(f.finished, finishCall{status, counts, runErr})
+	return nil
+}
+
+func (f *fakeStore) Defer(_ context.Context, task *Task, delay time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deferred = append(f.deferred, deferCall{*task, delay})
+	f.claimed = false // 放回队列：下一次 Claim 可再领
 	return nil
 }
 
@@ -358,6 +377,110 @@ func TestWorker_CollectorErrorFailsTask(t *testing.T) {
 	f := store.finished[0]
 	if f.status != cmdbcontract.TaskFailed || f.err == "" {
 		t.Fatalf("finished = %+v", f)
+	}
+}
+
+// 采集熔断只计超时 / 传输类失败：凭据 / 权限 / 配置这类快失败连续再多次也不打开；超时连续 5 次打开。
+func TestWorker_BreakerCountsOnlyTransportFailures(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	store.source = aliyunSource()
+	store.task = &Task{ID: "t1", SourceID: "src-1"}
+	collector := &fakeCollector{provider: cmdbcontract.ProviderAliyun, err: errors.New("InvalidAccessKeyId.NotFound")}
+	uc := newWorker(store, collector)
+	key := cmdbcontract.ProviderAliyun + ":src-1"
+	for i := 0; i < 8; i++ {
+		store.claimed = false
+		if n, err := uc.RunOnce(context.Background(), "w"); n != 1 || err != nil {
+			t.Fatalf("run %d: RunOnce = %d err=%v", i, n, err)
+		}
+	}
+	if st := uc.breaker.Snapshot(key).State; st != breaker.Closed {
+		t.Fatalf("fast failures must not trip the breaker: state = %v", st)
+	}
+	if len(store.finished) != 8 || store.finished[0].status != cmdbcontract.TaskFailed {
+		t.Fatalf("each fast failure is still a failed task: %+v", store.finished)
+	}
+	collector.err = fmt.Errorf("aliyun: describe instances: %w", context.DeadlineExceeded)
+	for i := 0; i < 5; i++ {
+		store.claimed = false
+		if n, err := uc.RunOnce(context.Background(), "w"); n != 1 || err != nil {
+			t.Fatalf("timeout run %d: RunOnce = %d err=%v", i, n, err)
+		}
+	}
+	if st := uc.breaker.Snapshot(key).State; st != breaker.Open {
+		t.Fatalf("5 consecutive timeouts must open the breaker: state = %v", st)
+	}
+}
+
+func TestCollectIsFailure(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		err  error
+		want bool
+	}{
+		"nil":            {nil, false},
+		"cancelled":      {fmt.Errorf("x: %w", context.Canceled), false},
+		"deadline":       {fmt.Errorf("x: %w", context.DeadlineExceeded), true},
+		"net op error":   {&net.OpError{Op: "dial", Err: errors.New("connection refused")}, true},
+		"dns":            {&net.DNSError{Err: "no such host", Name: "vc.local"}, true},
+		"url transport":  {&url.Error{Op: "Post", URL: "https://vc/sdk", Err: errors.New("EOF")}, true},
+		"plain business": {errors.New("NoPermission"), false},
+		"credential":     {fmt.Errorf("open credential: %w", errors.New("cipher: message authentication failed")), false},
+		"host blocked":   {fmt.Errorf("Post \"https://x\": %w", netguard.ErrHostBlocked), false},
+	}
+	for name, c := range cases {
+		if got := collectIsFailure(c.err); got != c.want {
+			t.Errorf("%s: collectIsFailure(%v) = %v, want %v", name, c.err, got, c.want)
+		}
+	}
+}
+
+// 熔断打开期间：不采集、不写失败终态、不发通知；任务放回并推后（到熔断到期，最长一个采集周期），记 INFO。
+func TestWorker_BreakerOpenDefersTask(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	store.source = aliyunSource()
+	store.source.IntervalSeconds = 10 // 短于熔断的 30s：推后被夹到一个周期
+	store.task = &Task{ID: "t1", SourceID: "src-1"}
+	collector := &fakeCollector{provider: cmdbcontract.ProviderAliyun, items: []*Resource{{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: "i-1", Attrs: map[string]any{"instance_id": "i-1"}}}}
+	notifier := &fakeNotifier{}
+	uc := newWorkerWithNotifier(store, notifier, collector)
+	key := cmdbcontract.ProviderAliyun + ":src-1"
+	for i := 0; i < 5; i++ {
+		uc.breaker.Report(key, false)
+	}
+	if !uc.breaker.Open(key) {
+		t.Fatal("precondition: breaker open")
+	}
+	if n, err := uc.RunOnce(context.Background(), "w"); n != 1 || err != nil {
+		t.Fatalf("RunOnce = %d err=%v", n, err)
+	}
+	if collector.gotCred != "" {
+		t.Fatal("collector must not be called while the breaker is open")
+	}
+	if len(store.finished) != 0 {
+		t.Fatalf("open breaker must not finish the task as failed: %+v", store.finished)
+	}
+	if len(notifier.events) != 0 {
+		t.Fatalf("open breaker must not emit events: %+v", notifier.events)
+	}
+	if len(store.deferred) != 1 || store.deferred[0].task.ID != "t1" || store.deferred[0].task.Token != "w" {
+		t.Fatalf("task must be put back with its owner token: %+v", store.deferred)
+	}
+	if d := store.deferred[0].delay; d != 10*time.Second {
+		t.Fatalf("delay = %v, want the collect interval (10s) since the breaker stays open longer", d)
+	}
+	if len(store.cleared) != 1 || store.cleared[0] != "run-1" {
+		t.Fatalf("staging of the deferred run must be cleared: %+v", store.cleared)
+	}
+	// 周期长于熔断剩余时长时：推后 = 到熔断到期（≤ 30s，> 0）。
+	store.source.IntervalSeconds = 3600
+	if n, err := uc.RunOnce(context.Background(), "w"); n != 1 || err != nil {
+		t.Fatalf("second RunOnce = %d err=%v", n, err)
+	}
+	if d := store.deferred[1].delay; d <= 0 || d > 30*time.Second {
+		t.Fatalf("delay = %v, want (0, 30s]", d)
 	}
 }
 

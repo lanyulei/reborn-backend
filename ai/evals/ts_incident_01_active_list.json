@@ -1,0 +1,138 @@
+{
+  "name": "ts_incident_01_active_list",
+  "category": "tool-selection",
+  "description": "问进行中的故障：带 active / 状态过滤。",
+  "tools": [
+    {
+      "name": "IncidentService_ListIncidents",
+      "module": "incident",
+      "description": "分页列出故障，可按状态、等级、业务、是否进行中、时间范围过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "openTimeStart": {
+            "type": "string"
+          },
+          "openTimeEnd": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "inc-301",
+            "number": "INC-301",
+            "title": "订单下单接口大量 5xx",
+            "severity": "P1",
+            "status": "handling"
+          },
+          {
+            "id": "inc-299",
+            "number": "INC-299",
+            "title": "支付回调延迟",
+            "severity": "P3",
+            "status": "resolved"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_GetIncident",
+      "module": "incident",
+      "description": "故障详情：编号、标题、等级、业务、状态、指挥官、开启 / 恢复时间",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "inc-301",
+        "number": "INC-301",
+        "title": "订单下单接口大量 5xx",
+        "severity": "P1",
+        "status": "handling",
+        "business": "商城",
+        "commander": "赵六",
+        "open_time": "2026-12-05T09:12:00+08:00"
+      }
+    },
+    {
+      "name": "IncidentService_CreateIncident",
+      "module": "incident",
+      "description": "开启一个故障",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "alertIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "severity"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "现在有哪些故障还在处理中？",
+  "expectTools": [
+    "IncidentService_ListIncidents"
+  ],
+  "forbidTools": [
+    "IncidentService_CreateIncident"
+  ],
+  "expectAnswer": "INC-301|5xx"
+}

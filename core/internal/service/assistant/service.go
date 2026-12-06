@@ -31,6 +31,11 @@ func (s *AssistantService) ListMessages(ctx context.Context, req *v1.ListMessage
 	return aiplaneservice.Forward[*v1.ListMessagesRequest, *v1.ListMessagesResponse](ctx, s.uc, v1.OperationAssistantServiceListMessages, req)
 }
 
+// Feedback implements proto AssistantService/Feedback.
+func (s *AssistantService) Feedback(ctx context.Context, req *v1.FeedbackRequest) (*v1.FeedbackResponse, error) {
+	return aiplaneservice.Forward[*v1.FeedbackRequest, *v1.FeedbackResponse](ctx, s.uc, v1.OperationAssistantServiceFeedback, req)
+}
+
 // DeleteConversation implements proto AssistantService/DeleteConversation.
 func (s *AssistantService) DeleteConversation(ctx context.Context, req *v1.DeleteConversationRequest) (*v1.DeleteConversationResponse, error) {
 	return aiplaneservice.Forward[*v1.DeleteConversationRequest, *v1.DeleteConversationResponse](ctx, s.uc, v1.OperationAssistantServiceDeleteConversation, req)

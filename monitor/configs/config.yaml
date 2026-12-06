@@ -60,7 +60,7 @@ outbound:
   allow_private: true     # 开发配置：放行 10/8、172.16/12、192.168/16、100.64/10、fc00::/7
   allow_loopback: true    # 开发配置：放行 127/8、::1、localhost
   # allow_cidrs: ["10.20.0.0/16"]   # 额外放行的网段（优先于全部拒绝规则，含链路本地）
-  # allow_hosts: ["vmselect.internal"]  # 按主机名放行
+  # allow_hosts: ["vmselect.internal"]  # 按主机名放行：该主机名解析到任何地址（含内网 / 元数据地址）都放行，只用于完全可控的内网域名，优先用 allow_cidrs
 bus:
   # 事件总线：url 与副本数在共享基线（REBORN_BUS_URL）；这里只放本服务的 NATS 用户（发布权限限定 reborn.monitor.>）。
   user: ${BUS_USER_MONITOR:}

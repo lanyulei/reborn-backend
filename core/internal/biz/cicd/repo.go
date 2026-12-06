@@ -1,0 +1,373 @@
+package biz
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
+)
+
+// 仓储错误（data 层返回；用例换算成业务哨兵）。
+var (
+	// ErrFileNotFound 代码平台上文件不存在。
+	ErrFileNotFound = errors.New("cicd: file not found")
+	// ErrSCMForbidden 令牌权限不足（如不能创建 webhook）。
+	ErrSCMForbidden = errors.New("cicd: scm token lacks permission")
+	// ErrWorkloadNotFound 目标工作负载不存在。
+	ErrWorkloadNotFound = errors.New("cicd: workload not found")
+)
+
+// RunnerOnlineWindow 执行节点的在线判定窗口（节点每 10 秒心跳一次）。
+const RunnerOnlineWindow = 45 * time.Second
+
+// ---------------------------------------------------------------------------
+// 项目 / 环境 / 数据范围
+// ---------------------------------------------------------------------------
+
+// ProjectRepo 项目。
+type ProjectRepo interface {
+	// List ids 为 nil 时不限项目。
+	List(ctx context.Context, ids []string, keyword string, page, pageSize int64) ([]*Project, int64, error)
+	// Get 不存在返回 ErrProjectNotFound。
+	Get(ctx context.Context, id string) (*Project, error)
+	Options(ctx context.Context, ids []string) ([]*Project, error)
+	// Create 名称 / 标识重复返回 ErrProjectExists。
+	Create(ctx context.Context, p *Project, actor string) error
+	Update(ctx context.Context, p *Project, expectVersion int32, actor string) error
+	// Delete 仍有应用 / 流水线返回 ErrProjectInUse。
+	Delete(ctx context.Context, id, actor string) error
+	// Names 批量取项目名（含已删除）。
+	Names(ctx context.Context, ids []string) (map[string]string, error)
+}
+
+// ScopeRepo 角色数据范围。
+type ScopeRepo interface {
+	// LevelsByRoles 这些角色在各项目的最高档位。
+	LevelsByRoles(ctx context.Context, roleIDs []string) (map[string]int32, error)
+	Get(ctx context.Context, roleID string) ([]*RoleScope, error)
+	Replace(ctx context.Context, roleID string, items []*RoleScope, actor string) error
+	// Grant 在同一角色上并入一条（已有且档位不低于它时不动）。
+	Grant(ctx context.Context, roleID, projectID string, level int32, actor string) error
+}
+
+// EnvironmentRepo 环境。
+type EnvironmentRepo interface {
+	List(ctx context.Context, projectID string) ([]*Environment, error)
+	// Get 不存在返回 ErrEnvNotFound。
+	Get(ctx context.Context, id string) (*Environment, error)
+	Create(ctx context.Context, e *Environment, actor string) error
+	Update(ctx context.Context, e *Environment, expectVersion int32, actor string) error
+	// Delete 仍有应用绑定返回 ErrEnvInUse。
+	Delete(ctx context.Context, id, actor string) error
+	// Lock userID 为空 = 解锁。
+	Lock(ctx context.Context, id, userID, reason string) error
+	// Names 批量取环境名。
+	Names(ctx context.Context, ids []string) (map[string]string, error)
+}
+
+// ---------------------------------------------------------------------------
+// 凭据 / 集成 / 节点
+// ---------------------------------------------------------------------------
+
+// CredentialRepo 凭据。恒不读密文。
+type CredentialRepo interface {
+	// List projectID 为空 = 全局凭据。
+	List(ctx context.Context, projectID, keyword string) ([]*Credential, error)
+	Get(ctx context.Context, id string) (*Credential, error)
+	Create(ctx context.Context, c *Credential, sealed []byte, actor string) error
+	Update(ctx context.Context, c *Credential, secret SecretChange, expectVersion int32, actor string) error
+	Delete(ctx context.Context, id, actor string) error
+}
+
+// ScmSourceRepo 代码源。
+type ScmSourceRepo interface {
+	List(ctx context.Context, keyword string) ([]*ScmSource, error)
+	// Get 不存在返回 ErrSCMNotFound。
+	Get(ctx context.Context, id string) (*ScmSource, error)
+	// Secrets 读令牌与 webhook 密钥的密文（core 出站与校验签名时解密）。
+	Secrets(ctx context.Context, id string) (token, webhookSecret []byte, err error)
+	Create(ctx context.Context, s *ScmSource, token, webhookSecret []byte, actor string) error
+	Update(ctx context.Context, s *ScmSource, token, webhookSecret SecretChange, expectVersion int32, actor string) error
+	// Delete 仍被应用引用返回 ErrSCMInUse。
+	Delete(ctx context.Context, id, actor string) error
+}
+
+// RegistryRepo 镜像仓库。
+type RegistryRepo interface {
+	List(ctx context.Context, keyword string) ([]*Registry, error)
+	// Get 不存在返回 ErrRegistryNotFound。
+	Get(ctx context.Context, id string) (*Registry, error)
+	Create(ctx context.Context, r *Registry, sealed []byte, actor string) error
+	Update(ctx context.Context, r *Registry, secret SecretChange, expectVersion int32, actor string) error
+	// Delete 仍被应用引用返回 ErrRegistryInUse。
+	Delete(ctx context.Context, id, actor string) error
+}
+
+// RunnerRepo 执行节点（心跳列归引擎，本域不写）。
+type RunnerRepo interface {
+	List(ctx context.Context, filter RunnerFilter, page, pageSize int64) ([]*Runner, int64, error)
+	// Get 不存在返回 ErrRunnerNotFound。
+	Get(ctx context.Context, id string) (*Runner, error)
+	Zones(ctx context.Context) ([]string, error)
+	// Create 名称重复返回 ErrRunnerExists。
+	Create(ctx context.Context, r *Runner, tokenHash []byte, actor string) error
+	Update(ctx context.Context, r *Runner, expectVersion int32, actor string) error
+	SetToken(ctx context.Context, id string, tokenHash []byte, actor string) error
+	Delete(ctx context.Context, id, actor string) error
+	// Names 批量取节点名（含已删除）。
+	Names(ctx context.Context, ids []string) (map[string]string, error)
+	// Summary 节点总数、在线数、在线容量总和。
+	Summary(ctx context.Context) (total, online, capacity int32, err error)
+}
+
+// ---------------------------------------------------------------------------
+// 应用 / 绑定 / 版本
+// ---------------------------------------------------------------------------
+
+// ApplicationRepo 应用。
+type ApplicationRepo interface {
+	List(ctx context.Context, filter ApplicationFilter, page, pageSize int64) ([]*Application, int64, error)
+	// Get 不存在返回 ErrAppNotFound。
+	Get(ctx context.Context, id string) (*Application, error)
+	// GetTx 事务内读取（发布与平台作业用）。
+	GetTx(ctx context.Context, tx Tx, id string) (*Application, error)
+	// ByRepo 代码源 + 仓库路径下的全部启用应用（webhook 匹配）。
+	ByRepo(ctx context.Context, sourceID, repo string) ([]*Application, error)
+	// Create 名称重复返回 ErrAppExists。
+	Create(ctx context.Context, a *Application, actor string) error
+	Update(ctx context.Context, a *Application, expectVersion int32, actor string) error
+	SetWebhookState(ctx context.Context, id, state string) error
+	SetMainPipeline(ctx context.Context, tx Tx, id, pipelineID string) error
+	Delete(ctx context.Context, id, actor string) error
+	// Names 批量取应用名（含已删除）。
+	Names(ctx context.Context, ids []string) (map[string]string, error)
+	// ByCI 关联了这些 CMDB 资源的应用：应用 ID → 资源 ID（故障域关联变更用）。
+	ByCI(ctx context.Context, ciIDs []string) (map[string]string, error)
+}
+
+// AppEnvRepo 应用环境绑定。
+type AppEnvRepo interface {
+	List(ctx context.Context, appID string) ([]*AppEnv, error)
+	// Get 不存在返回 (nil, nil)。
+	Get(ctx context.Context, appID, envID string) (*AppEnv, error)
+	GetTx(ctx context.Context, tx Tx, appID, envID string) (*AppEnv, error)
+	Put(ctx context.Context, b *AppEnv, actor string) error
+	Delete(ctx context.Context, appID, envID string) error
+	// SetCurrentTx 发布成功后更新当前发布指针并清掉「未生效」标记。
+	SetCurrentTx(ctx context.Context, tx Tx, appID, envID, releaseID string) error
+	// CountByEnv 绑定到某环境的应用数（删除环境前检查）。
+	CountByEnv(ctx context.Context, envID string) (int, error)
+}
+
+// VersionRepo 版本。
+type VersionRepo interface {
+	List(ctx context.Context, appID string, page, pageSize int64) ([]*Version, int64, error)
+	// Get 不存在返回 ErrVersionNotFound。
+	Get(ctx context.Context, id string) (*Version, error)
+	GetTx(ctx context.Context, tx Tx, id string) (*Version, error)
+	// CreateTx 幂等：(app_id, name) 已存在则返回已有的 ID。
+	CreateTx(ctx context.Context, tx Tx, v *Version) (id string, created bool, err error)
+	// Envs 各版本已成功发布到的环境名。
+	Envs(ctx context.Context, ids []string) (map[string][]string, error)
+	// Names 批量取版本名。
+	Names(ctx context.Context, ids []string) (map[string]string, error)
+	// DeployedTo 版本是否在某环境成功发布过（晋级检查）。
+	DeployedTo(ctx context.Context, versionID, envID string) (bool, error)
+}
+
+// ---------------------------------------------------------------------------
+// 流水线 / 运行 / 作业 / 日志
+// ---------------------------------------------------------------------------
+
+// PipelineRepo 流水线。
+type PipelineRepo interface {
+	List(ctx context.Context, filter PipelineFilter, page, pageSize int64) ([]*Pipeline, int64, error)
+	Groups(ctx context.Context, filter PipelineFilter) ([]string, error)
+	// Get 不存在返回 ErrPipelineNotFound。
+	Get(ctx context.Context, id string) (*Pipeline, error)
+	GetTx(ctx context.Context, tx Tx, id string) (*Pipeline, error)
+	// ByApp 应用的全部启用流水线。
+	ByApp(ctx context.Context, appID string) ([]*Pipeline, error)
+	// Create 名称重复返回 ErrPipelineExists。
+	Create(ctx context.Context, p *Pipeline, actor string) error
+	Update(ctx context.Context, p *Pipeline, expectVersion int32, actor string) error
+	// SetLint 记最近一次编译结果（仓库文件来源在触发时编译）。
+	SetLint(ctx context.Context, id, lintError string) error
+	SetNextTime(ctx context.Context, id string, next *time.Time) error
+	// Due 到期的定时流水线（next_time <= now），并以 CAS 把 next_time 推到 next；返回推进成功的。
+	Due(ctx context.Context, limit int, lease time.Duration) ([]*Pipeline, error)
+	Delete(ctx context.Context, id, actor string) error
+	// NextNumberTx 运行序号 +1 并返回。
+	NextNumberTx(ctx context.Context, tx Tx, id string) (int64, error)
+	// Favorite / Favorites 收藏。
+	Favorite(ctx context.Context, userID, pipelineID string, on bool) error
+	Favorites(ctx context.Context, userID string) ([]string, error)
+	// Token 调用令牌的摘要与负责人；未启用返回 (nil, "", nil)。
+	Token(ctx context.Context, id string) (hash []byte, owner string, err error)
+	SetToken(ctx context.Context, id string, hash []byte, owner, actor string) error
+	// Badge 徽章令牌与流水线名（匿名入口用，不带数据范围）；未开放返回空令牌。不存在返回 ErrPipelineNotFound。
+	Badge(ctx context.Context, id string) (token, name string, err error)
+	// LatestRunStatus 最近一次非发布运行的状态（branch 非空时限定分支）；没有返回 found=false。
+	LatestRunStatus(ctx context.Context, id, branch string) (status int32, found bool, err error)
+	// Revisions 定义历史（新在前）；Revision 单条（含 YAML），不属于该流水线返回 ErrPipelineNotFound。
+	Revisions(ctx context.Context, pipelineID string, page, pageSize int64) ([]*PipelineRevision, int64, error)
+	Revision(ctx context.Context, pipelineID, revisionID string) (*PipelineRevision, error)
+	// Recent 各流水线最近 n 次运行摘要。
+	Recent(ctx context.Context, ids []string, n int) (map[string][]*RunBrief, error)
+	Stats(ctx context.Context, id string, since time.Time) (*PipelineStats, error)
+	// ReleasePipeline 内置发布流水线（is_release）在项目内的那一条；没有返回 (nil, nil)。
+	ReleasePipeline(ctx context.Context, tx Tx, projectID string) (*Pipeline, error)
+	// CountByProject 项目下的流水线数（删除项目前检查）。
+	CountByProject(ctx context.Context, projectID string) (int, error)
+}
+
+// RunRepo 运行与作业。
+type RunRepo interface {
+	// CreateTx 建单：运行 + 作业同事务；之后调用方跑 cicdcontract.Settle。
+	CreateTx(ctx context.Context, tx Tx, in *NewRun) error
+	List(ctx context.Context, filter RunFilter, page, pageSize int64) ([]*Run, int64, error)
+	// Get 不存在返回 ErrRunNotFound。
+	Get(ctx context.Context, id string) (*Run, error)
+	GetTx(ctx context.Context, tx Tx, id string) (*Run, error)
+	Jobs(ctx context.Context, runID string) ([]*Job, error)
+	JobsTx(ctx context.Context, tx Tx, runID string) ([]*Job, error)
+	// Job 不存在返回 ErrJobNotFound。
+	Job(ctx context.Context, runID, jobID string) (*Job, error)
+	// CancelTx 登记取消：排队中的作业直接取消，执行中的等节点得知；返回是否有改动（已结束为假）。
+	CancelTx(ctx context.Context, tx Tx, runID, actor string) (bool, error)
+	// CancelGroupTx 取消同一并发组里其它未结束的运行（cancel_in_progress）。
+	CancelGroupTx(ctx context.Context, tx Tx, group, exceptRunID string) (int, error)
+	// SetVersionTx 记下运行产出的版本。
+	SetVersionTx(ctx context.Context, tx Tx, runID, versionID string) error
+	// SetReleaseTx 记下运行所属的发布。
+	SetReleaseTx(ctx context.Context, tx Tx, runID, releaseID string) error
+	// ActiveCount 项目内未结束且未暂缓的运行数。
+	ActiveCount(ctx context.Context, tx Tx, projectID string) (int, error)
+	// ReleaseHeldTx 放行项目里最早的 n 条暂缓运行，返回放行数（与 ActiveCount 同一事务）。
+	ReleaseHeldTx(ctx context.Context, tx Tx, projectID string, n int) (int, error)
+	// HeldProjects 有暂缓运行的项目及其配额。
+	HeldProjects(ctx context.Context) (map[string]int32, error)
+	// ExpireTimeouts 把超过时长上限的运行登记取消；返回条数。
+	ExpireTimeouts(ctx context.Context, limit int) (int, error)
+	// FinishedUnnotified 已结束、尚未通知的运行（行锁领取并标记）。
+	ClaimUnnotifiedTx(ctx context.Context, tx Tx, exclude []string) (*Run, error)
+	// RecordNotifyFailure 收尾失败记一次并推后 backoff；达到 maxAttempts 即置为已处理（放弃）并报告。
+	RecordNotifyFailure(ctx context.Context, runID string, maxAttempts int, backoff time.Duration) (dropped bool, err error)
+	ClaimByIDTx(ctx context.Context, tx Tx, runID string) (*Run, error)
+	// Purge 按项目保留期删除过期的运行（级联作业）；返回条数。
+	Purge(ctx context.Context, limit int) (int, error)
+	// ByRelease 发布流水线的运行。
+	ByRelease(ctx context.Context, releaseID string) (*Run, error)
+}
+
+// PlatformJobRepo 平台作业队列（core 循环领取；kit/workq.Store 的语义）。
+type PlatformJobRepo interface {
+	Claim(ctx context.Context, limit int, lease time.Duration) ([]*Job, error)
+	// Renew 续租：仍由本次领取（attempt 一致）持有且未结束时把 next_time 推后 lease；未命中返回假。
+	Renew(ctx context.Context, jobID string, attempt int32, lease time.Duration) (bool, error)
+	// Start 排队 → 执行中（第一次处理）。
+	// StartTx 排队 → 执行中；作业已不在排队（被取消 / 被别的实例处理）返回假。
+	StartTx(ctx context.Context, tx Tx, jobID string) (bool, error)
+	// WaitTx 置为等待外部，下次处理时间推后 backoff；记外部对象与进度（outputs 整体覆盖，nil = 不动）；尝试次数归零。
+	WaitTx(ctx context.Context, tx Tx, jobID, externalRef string, outputs map[string]string, backoff time.Duration) error
+	// FinishTx 落终态（成功 / 失败）与输出，随后调用方跑 Settle。
+	FinishTx(ctx context.Context, tx Tx, jobID string, status int32, failureClass, errMsg string, outputs map[string]string) error
+	// Retry 暂时性失败：记原因、推后。
+	Retry(ctx context.Context, jobID string, backoff time.Duration, reason string) error
+	// Release 停机放回。
+	Release(ctx context.Context, jobID string) error
+	// RunStartedTx 运行置为执行中。
+	RunStartedTx(ctx context.Context, tx Tx, runID string) error
+	// ResumeTx 放行批间等待：external_ref 恰为 batchRef（batch:<n>）且仍停放（未被领取执行）的等待外部作业 next_time 置为 now；
+	// 引用不符或已被领取返回假（重放的放行不二次唤醒）。
+	ResumeTx(ctx context.Context, tx Tx, jobID, batchRef string) (bool, error)
+}
+
+// LogRepo 步骤日志（引擎写；core 只读与归档后删除）。
+type LogRepo interface {
+	// Read 序号大于 afterSeq 的块，累计至多 maxBytes。
+	Read(ctx context.Context, jobID string, afterSeq int64, maxBytes int) ([]LogChunk, error)
+	// ArchiveCandidates 已结束、超过 age、尚未归档的作业。
+	ArchiveCandidates(ctx context.Context, age time.Duration, limit int) ([]*Job, error)
+	// MarkArchived 标记已归档并删除热表行。
+	MarkArchived(ctx context.Context, jobID string) error
+}
+
+// ---------------------------------------------------------------------------
+// 发布 / 投递 / 映射 / 设置 / 统计
+// ---------------------------------------------------------------------------
+
+// ReleaseRepo 发布。
+type ReleaseRepo interface {
+	List(ctx context.Context, filter ReleaseFilter, page, pageSize int64) ([]*Release, int64, error)
+	// Get 不存在返回 ErrReleaseNotFound。
+	Get(ctx context.Context, id string) (*Release, error)
+	// VersionIDs 批量取发布对应的版本 ID。
+	VersionIDs(ctx context.Context, ids []string) (map[string]string, error)
+	GetTx(ctx context.Context, tx Tx, id string) (*Release, error)
+	// CreateTx 同一应用同一环境已有进行中的发布返回 ErrReleaseConflict；幂等键命中返回已有的 ID。
+	CreateTx(ctx context.Context, tx Tx, r *Release) (id string, created bool, err error)
+	// SetTicketTx 记审批工单。
+	SetTicketTx(ctx context.Context, tx Tx, id, ticketID, number string) error
+	SetRunTx(ctx context.Context, tx Tx, id, runID string) error
+	// SetStatusTx 置状态（终态时写 finish_time；Running 时写 start_time）。
+	SetStatusTx(ctx context.Context, tx Tx, id string, status int32, errMsg string) error
+	// CancelTx 仍在进行中（待审批 / 排队 / 执行中）时置为已取消；已结束返回假，不覆盖终态。
+	CancelTx(ctx context.Context, tx Tx, id, errMsg string) (bool, error)
+	AddChangeTx(ctx context.Context, tx Tx, id, changeID string) error
+	// PendingByTicketTx 工单对应的待审批发布；没有返回 nil。
+	PendingByTicketTx(ctx context.Context, tx Tx, ticketID string) (*Release, error)
+	// Current / Active 应用在各环境的当前（最近成功）与进行中的发布。
+	Current(ctx context.Context, appID string) (map[string]*Release, error)
+	Active(ctx context.Context, appID string) (map[string]*Release, error)
+	// History 应用在某环境的成功发布（回滚候选），最新在前。
+	History(ctx context.Context, appID, envID string, limit int) ([]*Release, error)
+	// PendingApprovals 待审批的发布（工作台）。
+	PendingApprovals(ctx context.Context, projectIDs []string, limit int) ([]*Release, error)
+	// RecentByActor 某人最近发起的发布。
+	RecentByActor(ctx context.Context, actor string, limit int) ([]*Release, error)
+	// ListWindow 时间窗内的发布（incident 的变更关联）。
+	ListWindow(ctx context.Context, appIDs []string, from, to time.Time, limit int) ([]*Release, error)
+}
+
+// DeliveryRepo webhook 投递。
+type DeliveryRepo interface {
+	// CreateTx 幂等：(source_id, delivery_id) 已存在返回 created = false。
+	CreateTx(ctx context.Context, tx Tx, d *WebhookDelivery) (created bool, err error)
+	// UpdateResult 回写处理结果。
+	UpdateResult(ctx context.Context, id string, result int32, reason string, runIDs []string) error
+	List(ctx context.Context, filter DeliveryFilter, page, pageSize int64) ([]*WebhookDelivery, int64, error)
+	Get(ctx context.Context, id string) (*WebhookDelivery, error)
+	Purge(ctx context.Context, retention time.Duration, limit int) (int, error)
+}
+
+// IdentityRepo 账号映射。
+type IdentityRepo interface {
+	// Resolve 代码平台账号 → 平台用户；没有返回空串。
+	Resolve(ctx context.Context, sourceID, login, email string) (userID string, err error)
+	// Put 写入 / 覆盖（manual 为真的不被自动匹配覆盖）。
+	Put(ctx context.Context, id *Identity) error
+	Delete(ctx context.Context, sourceID, userID string) error
+	ByUser(ctx context.Context, userID string) ([]*Identity, error)
+}
+
+// SettingRepo 全局设置。
+type SettingRepo interface {
+	Get(ctx context.Context) (*Settings, error)
+	Put(ctx context.Context, s *Settings, actor string) error
+	// GetProbe / PutProbe 探针配置（cicd_setting 的 probe 行；未设置返回零值）。
+	GetProbe(ctx context.Context) (*ProbeSettings, error)
+	PutProbe(ctx context.Context, p *ProbeSettings, actor string) error
+}
+
+// StatsRepo 统计。
+type StatsRepo interface {
+	Stats(ctx context.Context, q StatsQuery, since time.Time) (*Stats, error)
+	Overview(ctx context.Context) (*Overview, error)
+	// FailedRunsByActor 某人触发的、近期失败的运行（工作台）。
+	FailedRunsByActor(ctx context.Context, actor string, since time.Time, limit int) ([]*Run, error)
+}
+
+// cicd 契约的再导出：用例与仓储都只认 kit/cicdcontract 的字面量。
+var _ = cc.RunQueued

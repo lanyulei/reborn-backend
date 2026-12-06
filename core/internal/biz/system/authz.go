@@ -216,9 +216,13 @@ func WithRequestCache(ctx context.Context) context.Context {
 }
 
 // resolve 读取主体快照（请求级缓存命中则不读库；仅缓存成功结果）：
+// 空 userID（调用方漏传身份）→ ErrUserNotFound 且不读库（uuid 列拿空串查会报 22P02）；
 // 用户不存在（含已软删）→ ErrUserNotFound；非可用状态 → enabled=false 且
 // 不读角色；is_admin 超管不读角色绑定（直通短路）。error 仅仓储故障。
 func (uc *AuthzUsecase) resolve(ctx context.Context, userID string) (*authzSubject, error) {
+	if userID == "" {
+		return nil, ErrUserNotFound
+	}
 	cache, _ := ctx.Value(authzCacheKey{}).(*authzCache)
 	if cache != nil {
 		cache.mu.Lock()

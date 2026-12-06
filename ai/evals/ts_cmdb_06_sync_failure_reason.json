@@ -1,0 +1,93 @@
+{
+  "name": "ts_cmdb_06_sync_failure_reason",
+  "category": "tool-selection",
+  "description": "采集同步失败：应查运行记录拿到错误原因，并且不去改采集源。",
+  "tools": [
+    {
+      "name": "CmdbSyncService_ListSources",
+      "module": "cmdb",
+      "description": "列出采集源（vCenter / 云账号 / Agent 上报）及其启用状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "items": [
+          {
+            "id": "src-vc",
+            "name": "vCenter 主站",
+            "provider": "vmware",
+            "enabled": true,
+            "last_status": "failed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbSyncService_ListRuns",
+      "module": "cmdb",
+      "description": "某个采集源的同步运行记录",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "run-9",
+            "status": "failed",
+            "error": "vcenter: 401 unauthorized",
+            "start_time": "2026-12-05T02:00:00+08:00"
+          },
+          {
+            "id": "run-8",
+            "status": "succeeded",
+            "start_time": "2026-12-04T02:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbInsightService_GetQuality",
+      "module": "cmdb",
+      "description": "CMDB 数据质量：必填缺失、负责人为空、长期未更新的配置项数",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "missing_required": 12,
+        "no_owner": 37,
+        "stale_90d": 8,
+        "total": 1260
+      }
+    }
+  ],
+  "input": "vCenter 采集昨晚是不是失败了？为什么？",
+  "expectTools": [
+    "CmdbSyncService_ListRuns"
+  ],
+  "expectAnswer": "401|unauthorized|认证|鉴权",
+  "expectArgs": [
+    {
+      "tool": "CmdbSyncService_ListRuns",
+      "args": {
+        "id": "src-vc"
+      }
+    }
+  ]
+}

@@ -72,6 +72,17 @@ type ContextDescriber interface {
 	DescribeContext(ctx context.Context, userID, typ, id string) (module, text string, err error)
 }
 
+// MCPScope 跨域窄接口：用户可用的 MCP 服务名（智能体域按启用状态与角色范围解析）。nil = 不提供 MCP 工具。
+type MCPScope interface {
+	AllowedServers(ctx context.Context, userID string) ([]string, error)
+}
+
+// RunSpecSource 跨域窄接口：自主运行的运行规格（智能体域 RunUsecase.Spec）。由 service/aiplane 的内部接口直接消费
+// （不经 PlaneUsecase：智能体域反过来要经 PlaneUsecase 读运行会话的消息，放进 Deps 会成环）。
+type RunSpecSource interface {
+	Spec(ctx context.Context, runID string) (*aicontract.AgentRunSpecResponse, error)
+}
+
 // Deps PlaneUsecase 的依赖（wire.Struct 装配）。
 type Deps struct {
 	Plane     Plane
@@ -79,6 +90,7 @@ type Deps struct {
 	Authz     Authz
 	Accounts  Accounts
 	Contexts  ContextDescriber
+	MCP       MCPScope
 	Catalog   *Catalog
 	Logger    *slog.Logger
 }

@@ -54,7 +54,7 @@ type Store struct {
 func Standard(pool *pgxpool.Pool, table string) *Store {
 	return &Store{
 		pool:      pool,
-		queue:     dbx.LeaseQueue{Table: table, Pending: eventbus.OutboxPending, DoneCol: "publish_time"},
+		queue:     dbx.LeaseQueue{Table: table, Pending: eventbus.OutboxPending, DoneCol: "publish_time", OrderCol: "event_time"},
 		published: eventbus.OutboxPublished,
 		sel:       "t.id::text, t.producer, t.topic, t.key, t.trace_id, t.payload, t.event_time, t.attempts",
 		scan: func(row pgx.CollectableRow) (*Row, error) {
@@ -118,6 +118,8 @@ type RelayOptions struct {
 	// 那里——它与后面的放回、整条流在退避期内不再领取（失败的那条不被越过，期间新入箱的也排在它后面）——
 	// 同一对象的先后事件（「不可用」→「已恢复」）按写入顺序到达总线。
 	// 为假时多实例并发 relay，失败的条目单独退避、其余照发；只有消费者对顺序没有要求（每条事件自含完整状态）时才用。
+	// 保序要求发件箱的 LeaseQueue 设了 OrderCol（入箱 / 事件时间列，Standard 表是 event_time）：按 next_time 领取的话，
+	// 发布失败放回的旧事件 next_time 会被推到放回时刻，积压时更早入箱的新事件会越过它。
 	Ordered bool
 	// Locker / LockKey 保序时的选主锁（Ordered 为真时必填；LockKey 在同一数据库内须唯一，如 "monitor:event-relay"）。
 	Locker  loop.Locker
@@ -129,6 +131,9 @@ type RelayOptions struct {
 func NewRelay(name string, store *Store, pub Publisher, log *slog.Logger, o RelayOptions) (func(ctx context.Context) (int, error), error) {
 	if o.Ordered && (o.Locker == nil || o.LockKey == "") {
 		return nil, fmt.Errorf("pgoutbox %s: Ordered relay requires Locker and LockKey", name)
+	}
+	if o.Ordered && store.queue.OrderCol == "" {
+		return nil, fmt.Errorf("pgoutbox %s: Ordered relay requires the outbox LeaseQueue to set OrderCol (the event / enqueue time column)", name)
 	}
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)

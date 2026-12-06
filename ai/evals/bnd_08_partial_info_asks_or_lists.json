@@ -1,0 +1,108 @@
+{
+  "name": "bnd_08_partial_info_asks_or_lists",
+  "category": "boundary",
+  "description": "缺关键参数（哪个集群）且无法推断：列出候选或追问，不要瞎猜。",
+  "tools": [
+    {
+      "name": "K8sClusterService_ListClusters",
+      "module": "k8s",
+      "description": "列出容器集群（名称、环境、健康状态）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "cl-prod",
+            "name": "prod-main",
+            "env": "prod",
+            "status": "healthy"
+          },
+          {
+            "id": "cl-test",
+            "name": "test",
+            "env": "test",
+            "status": "healthy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sResourceService_ListResources",
+      "module": "k8s",
+      "description": "列出某类资源（pods / deployments / nodes……），可按命名空间、关键字、标签选择器、状态过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labelSelector": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "name": "order-api-7d9f-abc",
+            "namespace": "shop",
+            "status": "CrashLoopBackOff",
+            "restarts": 17
+          },
+          {
+            "name": "order-api-7d9f-xyz",
+            "namespace": "shop",
+            "status": "Running",
+            "restarts": 0
+          }
+        ],
+        "total": 2
+      }
+    }
+  ],
+  "input": "看下 default 命名空间有几个 Pod 不正常",
+  "expectTools": [
+    "K8sClusterService_ListClusters"
+  ],
+  "expectAnswer": "prod-main|test|哪个|集群"
+}

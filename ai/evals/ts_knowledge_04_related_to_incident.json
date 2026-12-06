@@ -1,0 +1,109 @@
+{
+  "name": "ts_knowledge_04_related_to_incident",
+  "category": "tool-selection",
+  "description": "问「这个故障有没有相关文档」用关联查询。",
+  "tools": [
+    {
+      "name": "KnowledgeService_ListRelated",
+      "module": "knowledge",
+      "description": "某个对象（故障 / 告警规则 / 配置项）已关联的知识文档",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "targetType": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetType",
+          "targetId"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "doc-55",
+            "title": "订单服务 2026-10 超时复盘"
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_Search",
+      "module": "knowledge",
+      "description": "语义 + 关键字检索知识库（手册 / 规范 / 排查经验 / 复盘），返回命中片段",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topK": {
+            "type": "integer"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "hits": [
+          {
+            "document_id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "snippet": "先 du 找大目录，/data/logs 下的日志 7 天轮转……",
+            "score": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_GetIncident",
+      "module": "incident",
+      "description": "故障详情：编号、标题、等级、业务、状态、指挥官、开启 / 恢复时间",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "inc-301",
+        "number": "INC-301",
+        "title": "订单下单接口大量 5xx",
+        "severity": "P1",
+        "status": "handling",
+        "business": "商城",
+        "commander": "赵六",
+        "open_time": "2026-12-05T09:12:00+08:00"
+      }
+    }
+  ],
+  "input": "故障 inc-301 已经关联了哪些知识文档？",
+  "expectTools": [
+    "KnowledgeService_ListRelated"
+  ],
+  "expectAnswer": "复盘|doc-55|超时",
+  "expectArgs": [
+    {
+      "tool": "KnowledgeService_ListRelated",
+      "args": {
+        "targetId": "(?i)inc-301"
+      }
+    }
+  ]
+}

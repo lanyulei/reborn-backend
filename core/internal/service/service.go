@@ -8,8 +8,10 @@ package service
 import (
 	"github.com/google/wire"
 
+	serviceagent "github.com/lanyulei/reborn/backend/core/internal/service/agent"
 	serviceaiplane "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	serviceassistant "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
+	servicecicd "github.com/lanyulei/reborn/backend/core/internal/service/cicd"
 	servicecmdb "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
 	servicefile "github.com/lanyulei/reborn/backend/core/internal/service/file"
 	serviceincident "github.com/lanyulei/reborn/backend/core/internal/service/incident"
@@ -26,4 +28,4 @@ import (
 )
 
 // ProviderSet 聚合各业务域的 service providers。
-var ProviderSet = wire.NewSet(servicesystem.ProviderSet, servicenotify.ProviderSet, serviceassistant.ProviderSet, servicecmdb.ProviderSet, serviceoncall.ProviderSet, servicefile.ProviderSet, serviceworkflow.ProviderSet, serviceticket.ProviderSet, servicemonitor.ProviderSet, servicejob.ProviderSet, servicek8s.ProviderSet, serviceknowledge.ProviderSet, serviceincident.ProviderSet, serviceaiplane.ProviderSet, serviceplugin.ProviderSet)
+var ProviderSet = wire.NewSet(servicesystem.ProviderSet, servicenotify.ProviderSet, serviceassistant.ProviderSet, servicecmdb.ProviderSet, serviceoncall.ProviderSet, servicefile.ProviderSet, serviceworkflow.ProviderSet, serviceticket.ProviderSet, servicemonitor.ProviderSet, servicejob.ProviderSet, servicek8s.ProviderSet, serviceknowledge.ProviderSet, serviceincident.ProviderSet, serviceaiplane.ProviderSet, serviceplugin.ProviderSet, serviceagent.ProviderSet, servicecicd.ProviderSet)

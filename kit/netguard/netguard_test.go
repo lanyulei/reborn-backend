@@ -1,12 +1,16 @@
 package netguard
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +115,66 @@ func TestFromConf(t *testing.T) {
 	}
 	if _, err := FromConf(&kitconf.Outbound{AllowCidrs: []string{"10.0.0.0"}}); err == nil {
 		t.Error("a bare address is not a CIDR and must fail assembly")
+	}
+}
+
+// Provide：配置段缺失时仍是 Strict，但记一条 WARN；配置了就不提示。
+func TestProvide(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	p, err := Provide(nil, logger)
+	if err != nil || !p.BlockPrivate || !p.BlockLoopback || !p.BlockLinkLocal || len(p.Allow)+len(p.AllowHosts) != 0 {
+		t.Fatalf("nil conf must still be Strict: %+v, %v", p, err)
+	}
+	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "outbound 未配置") {
+		t.Fatalf("missing warning for unconfigured outbound: %q", buf.String())
+	}
+	buf.Reset()
+	if _, err := Provide(&kitconf.Outbound{AllowPrivate: true}, logger); err != nil || buf.Len() != 0 {
+		t.Fatalf("configured outbound must not warn: err=%v log=%q", err, buf.String())
+	}
+	if _, err := Provide(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Transport 遇到第三方库预置的 DialTLSContext（govmomi 的做法：直接 tls.Dial，不经 DialContext）时必须把它也换掉：
+// Strict 策略下连回环 https 服务要被策略拒绝，而不是 TLS 失败或连上。
+func TestTransportReplacesPresetDialTLS(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	defer srv.Close()
+	bypass := func(_ context.Context, network, addr string) (net.Conn, error) {
+		return tls.Dial(network, addr, &tls.Config{InsecureSkipVerify: true}) //nolint:gosec // 模拟库自带的绕过拨号
+	}
+	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DialTLSContext: bypass} //nolint:gosec // 测试服务器自签证书
+	NewDialer(Strict(), time.Second).Transport(tr)
+	if _, err := (&http.Client{Transport: tr, Timeout: 3 * time.Second}).Get(srv.URL); !errors.Is(err, ErrHostBlocked) {
+		t.Fatalf("strict transport with preset DialTLSContext: error = %v, want ErrHostBlocked", err)
+	}
+	// 放行策略下照常握手成功（TLSClientConfig 被沿用）。
+	open := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DialTLSContext: bypass} //nolint:gosec // 同上
+	NewDialer(Policy{}, time.Second).Transport(open)
+	resp, err := (&http.Client{Transport: open, Timeout: 3 * time.Second}).Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.TLS == nil {
+		t.Fatal("response must have come over TLS")
+	}
+	// 没有预置时不碰 DialTLSContext（标准库自己经 DialContext 建连再握手）。
+	plain := NewDialer(Strict(), time.Second).Transport(&http.Transport{})
+	if plain.DialTLSContext != nil {
+		t.Fatal("DialTLSContext must stay nil when the base did not set it")
+	}
+	// 证书校验：ServerName 按目标主机补齐，对自签证书不跳过校验时握手必须失败于证书，而不是连不上。
+	verify := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DialTLSContext: bypass}
+	NewDialer(Policy{}, time.Second).Transport(verify)
+	var certErr *tls.CertificateVerificationError
+	if _, err := (&http.Client{Transport: verify, Timeout: 3 * time.Second}).Get(srv.URL); !errors.As(err, &certErr) {
+		t.Fatalf("self-signed server with verification on: error = %v, want certificate verification error", err)
 	}
 }
 

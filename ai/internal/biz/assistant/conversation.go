@@ -12,11 +12,12 @@ type ConversationUsecase struct {
 	convs ConversationRepo
 	msgs  MessageRepo
 	calls ToolCallRepo
+	turns TurnRecorder
 }
 
-// NewConversationUsecase new a ConversationUsecase.
-func NewConversationUsecase(convs ConversationRepo, msgs MessageRepo, calls ToolCallRepo) *ConversationUsecase {
-	return &ConversationUsecase{convs: convs, msgs: msgs, calls: calls}
+// NewConversationUsecase new a ConversationUsecase（turns 可为 nil：不支持反馈）。
+func NewConversationUsecase(convs ConversationRepo, msgs MessageRepo, calls ToolCallRepo, turns TurnRecorder) *ConversationUsecase {
+	return &ConversationUsecase{convs: convs, msgs: msgs, calls: calls, turns: turns}
 }
 
 // List 分页查询本人会话（最近活动倒序）。

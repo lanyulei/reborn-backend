@@ -113,6 +113,16 @@ func Catalog() []Payload {
 		K8sInspectionReport{},
 		K8sEvent{},
 		JobExecutionFinished{},
+		CicdRunFailed{},
+		CicdReleasePendingApproval{},
+		CicdReleaseFinished{},
+		CicdBatchWaiting{},
+		CicdTrainPendingApproval{},
+		CicdTrainFinished{},
+		CicdForkPending{},
+		AgentRunWaiting{},
+		AgentRunFailed{},
+		AgentRunSucceeded{},
 		&IncidentEngine{},
 	}
 	for _, name := range MonitorAlertEvents() {

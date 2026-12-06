@@ -675,8 +675,10 @@ type Knowledge struct {
 	// ingest_job_retention 已结束（成功 / 失败）的文件导入任务保留期，到期后由后台循环 knowledge-purge
 	// 分批物理删除；缺省 720h（30 天）。未设置取缺省值，显式 0s = 不清理。
 	IngestJobRetention *durationpb.Duration `protobuf:"bytes,4,opt,name=ingest_job_retention,json=ingestJobRetention,proto3" json:"ingest_job_retention,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// rerank 重排服务（可选）。
+	Rerank        *Knowledge_Rerank `protobuf:"bytes,5,opt,name=rerank,proto3" json:"rerank,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Knowledge) Reset() {
@@ -733,6 +735,13 @@ func (x *Knowledge) GetIndexConcurrency() int32 {
 func (x *Knowledge) GetIngestJobRetention() *durationpb.Duration {
 	if x != nil {
 		return x.IngestJobRetention
+	}
+	return nil
+}
+
+func (x *Knowledge) GetRerank() *Knowledge_Rerank {
+	if x != nil {
+		return x.Rerank
 	}
 	return nil
 }
@@ -1334,6 +1343,80 @@ func (x *Knowledge_Embedding) GetTimeout() *durationpb.Duration {
 	return nil
 }
 
+// Rerank 是检索结果的重排服务（Jina / Cohere / SiliconFlow 兼容的 POST {base_url}/rerank）接入参数。
+// 融合排序之后把靠前的候选交给它按与查询的相关性重新排序；api_key 或 model 为空即不重排（保持融合排序）。
+type Knowledge_Rerank struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// base_url 接口根地址（如 https://api.siliconflow.cn/v1）。
+	BaseUrl string `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	// api_key 一律经 REBORN_KNOWLEDGE_RERANK_API_KEY 环境变量注入；为空即停用。
+	ApiKey string `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	// model 模型名（如 BAAI/bge-reranker-v2-m3）。
+	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
+	// timeout 单次请求超时；缺省 3s（检索是同步请求，超时即保持融合排序）。
+	Timeout       *durationpb.Duration `protobuf:"bytes,4,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Knowledge_Rerank) Reset() {
+	*x = Knowledge_Rerank{}
+	mi := &file_conf_conf_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Knowledge_Rerank) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Knowledge_Rerank) ProtoMessage() {}
+
+func (x *Knowledge_Rerank) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Knowledge_Rerank.ProtoReflect.Descriptor instead.
+func (*Knowledge_Rerank) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{8, 1}
+}
+
+func (x *Knowledge_Rerank) GetBaseUrl() string {
+	if x != nil {
+		return x.BaseUrl
+	}
+	return ""
+}
+
+func (x *Knowledge_Rerank) GetApiKey() string {
+	if x != nil {
+		return x.ApiKey
+	}
+	return ""
+}
+
+func (x *Knowledge_Rerank) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Knowledge_Rerank) GetTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.Timeout
+	}
+	return nil
+}
+
 var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
@@ -1426,19 +1509,25 @@ const file_conf_conf_proto_rawDesc = "" +
 	"Kubeconfig\x12\x1d\n" +
 	"\n" +
 	"server_url\x18\x01 \x01(\tR\tserverUrl\x122\n" +
-	"\amax_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\"\xb7\x03\n" +
+	"\amax_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\"\xf1\x04\n" +
 	"\tKnowledge\x127\n" +
 	"\tembedding\x18\x01 \x01(\v2\x19.conf.Knowledge.EmbeddingR\tembedding\x12K\n" +
 	"\x14search_log_retention\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x12searchLogRetention\x12+\n" +
 	"\x11index_concurrency\x18\x03 \x01(\x05R\x10indexConcurrency\x12K\n" +
-	"\x14ingest_job_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x12ingestJobRetention\x1a\xa9\x01\n" +
+	"\x14ingest_job_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x12ingestJobRetention\x12.\n" +
+	"\x06rerank\x18\x05 \x01(\v2\x16.conf.Knowledge.RerankR\x06rerank\x1a\xa9\x01\n" +
 	"\tEmbedding\x12\x19\n" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12\x1d\n" +
 	"\n" +
 	"batch_size\x18\x04 \x01(\x05R\tbatchSize\x123\n" +
-	"\atimeout\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"l\n" +
+	"\atimeout\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x1a\x87\x01\n" +
+	"\x06Rerank\x12\x19\n" +
+	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
+	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x14\n" +
+	"\x05model\x18\x03 \x01(\tR\x05model\x123\n" +
+	"\atimeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"l\n" +
 	"\x06Oncall\x12b\n" +
 	" deleted_schedule_shift_retention\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x1ddeletedScheduleShiftRetentionB<Z:github.com/lanyulei/reborn/backend/core/internal/conf;confb\x06proto3"
 
@@ -1454,7 +1543,7 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: conf.Bootstrap
 	(*Server)(nil),              // 1: conf.Server
@@ -1474,12 +1563,13 @@ var file_conf_conf_proto_goTypes = []any{
 	(*K8S_Agent)(nil),           // 15: conf.K8s.Agent
 	(*K8S_Kubeconfig)(nil),      // 16: conf.K8s.Kubeconfig
 	(*Knowledge_Embedding)(nil), // 17: conf.Knowledge.Embedding
-	(*kitconf.Bus)(nil),         // 18: kitconf.Bus
-	(*kitconf.Outbound)(nil),    // 19: kitconf.Outbound
-	(*kitconf.HTTP)(nil),        // 20: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 21: kitconf.Database
-	(*kitconf.Master)(nil),      // 22: kitconf.Master
-	(*durationpb.Duration)(nil), // 23: google.protobuf.Duration
+	(*Knowledge_Rerank)(nil),    // 18: conf.Knowledge.Rerank
+	(*kitconf.Bus)(nil),         // 19: kitconf.Bus
+	(*kitconf.Outbound)(nil),    // 20: kitconf.Outbound
+	(*kitconf.HTTP)(nil),        // 21: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 22: kitconf.Database
+	(*kitconf.Master)(nil),      // 23: kitconf.Master
+	(*durationpb.Duration)(nil), // 24: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
@@ -1491,36 +1581,38 @@ var file_conf_conf_proto_depIdxs = []int32{
 	7,  // 6: conf.Bootstrap.k8s:type_name -> conf.K8s
 	8,  // 7: conf.Bootstrap.knowledge:type_name -> conf.Knowledge
 	9,  // 8: conf.Bootstrap.oncall:type_name -> conf.Oncall
-	18, // 9: conf.Bootstrap.bus:type_name -> kitconf.Bus
-	19, // 10: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
-	20, // 11: conf.Server.http:type_name -> kitconf.HTTP
-	21, // 12: conf.Data.database:type_name -> kitconf.Database
+	19, // 9: conf.Bootstrap.bus:type_name -> kitconf.Bus
+	20, // 10: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
+	21, // 11: conf.Server.http:type_name -> kitconf.HTTP
+	22, // 12: conf.Data.database:type_name -> kitconf.Database
 	10, // 13: conf.Data.upload:type_name -> conf.Data.Upload
 	13, // 14: conf.Security.password:type_name -> conf.Security.Password
 	14, // 15: conf.Security.jwt:type_name -> conf.Security.Jwt
 	12, // 16: conf.Security.authz:type_name -> conf.Security.Authz
-	22, // 17: conf.Notify.master:type_name -> kitconf.Master
-	23, // 18: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
-	23, // 19: conf.AI.timeout:type_name -> google.protobuf.Duration
-	23, // 20: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
+	23, // 17: conf.Notify.master:type_name -> kitconf.Master
+	24, // 18: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
+	24, // 19: conf.AI.timeout:type_name -> google.protobuf.Duration
+	24, // 20: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
 	15, // 21: conf.K8s.agent:type_name -> conf.K8s.Agent
-	23, // 22: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
+	24, // 22: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
 	16, // 23: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
 	17, // 24: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
-	23, // 25: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
-	23, // 26: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
-	23, // 27: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
-	11, // 28: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
-	23, // 29: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
-	23, // 30: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
-	23, // 31: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
-	23, // 32: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
-	23, // 33: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	24, // 25: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
+	24, // 26: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
+	18, // 27: conf.Knowledge.rerank:type_name -> conf.Knowledge.Rerank
+	24, // 28: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
+	11, // 29: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
+	24, // 30: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
+	24, // 31: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
+	24, // 32: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
+	24, // 33: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
+	24, // 34: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
+	24, // 35: conf.Knowledge.Rerank.timeout:type_name -> google.protobuf.Duration
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -1534,7 +1626,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

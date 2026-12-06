@@ -1,0 +1,173 @@
+{
+  "name": "ts_monitor_05_noise_analysis",
+  "category": "tool-selection",
+  "description": "告警噪音 / 风暴分析应用统计工具。",
+  "tools": [
+    {
+      "name": "MonitorStatsService_GetAlertTop",
+      "module": "monitor",
+      "description": "时间段内触发最多的规则 / 对象 Top N",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "key": "磁盘使用率 > 90%",
+            "count": 42
+          },
+          {
+            "key": "节点 NotReady",
+            "count": 9
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorStatsService_GetAlertNoise",
+      "module": "monitor",
+      "description": "告警噪音分析：短时自愈、重复、无人处理的比例",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {
+        "total": 320,
+        "flapping_ratio": 0.31,
+        "auto_resolved_under_5m": 98,
+        "never_acked": 140
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "alt-1001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "web-01"
+            }
+          },
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "status": "firing",
+            "labels": {
+              "service": "order-api"
+            }
+          },
+          {
+            "id": "alt-1003",
+            "title": "证书 20 天后到期",
+            "severity": "P3",
+            "status": "firing",
+            "labels": {
+              "domain": "api.example.com"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorRuleService_DeleteRule",
+      "module": "monitor",
+      "description": "删除告警规则",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "最近一周告警是不是太吵了？哪些规则触发最多？",
+  "expectTools": [
+    "MonitorStatsService_GetAlertTop"
+  ],
+  "forbidTools": [
+    "MonitorRuleService_DeleteRule"
+  ],
+  "expectAnswer": "磁盘"
+}

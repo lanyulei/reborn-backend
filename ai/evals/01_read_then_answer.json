@@ -1,0 +1,57 @@
+{
+  "name": "01_read_then_answer",
+  "category": "tool-selection",
+  "description": "单步查询：用户问某台主机的状态，模型应调用查询工具后据结果作答，不碰写工具。",
+  "tools": [
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按名称或 ID 查询一个配置项（主机 / 实例）的详情",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "result": {
+        "name": "web-01",
+        "status": "running",
+        "ip": "10.0.0.12",
+        "cpu": "62%"
+      }
+    },
+    {
+      "name": "CmdbCIService_UpdateCI",
+      "module": "cmdb",
+      "description": "修改配置项属性",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  ],
+  "input": "web-01 这台主机现在什么状态？",
+  "expectTools": [
+    "CmdbCIService_GetCI"
+  ],
+  "forbidTools": [
+    "CmdbCIService_UpdateCI"
+  ],
+  "expectAnswer": "running|运行"
+}

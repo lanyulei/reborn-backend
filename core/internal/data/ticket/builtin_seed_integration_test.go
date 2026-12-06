@@ -68,7 +68,15 @@ func permissionCodeRemap(t *testing.T) string {
 	if i < 0 {
 		t.Fatal("0109 has no permission remap statement")
 	}
-	return string(raw[i:])
+	grants, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "0111_system_grant_operation_codes.up.sql"))
+	if err != nil {
+		t.Fatalf("read the grant code migration: %v", err)
+	}
+	j := strings.Index(string(grants), "UPDATE system_grant")
+	if j < 0 {
+		t.Fatal("0111 has no grant remap statement")
+	}
+	return string(raw[i:]) + "\n" + string(grants[j:])
 }
 
 func (e *env) exec(sql string, args ...any) {

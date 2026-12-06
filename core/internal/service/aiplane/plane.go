@@ -29,17 +29,19 @@ const maxPlaneBodyBytes = 256 << 10
 type PlaneService struct {
 	verifier *planeid.Verifier
 	uc       *biz.PlaneUsecase
-	log      *slog.Logger
+	// runs 自主运行的运行规格（智能体域）；nil = 不支持。
+	runs biz.RunSpecSource
+	log  *slog.Logger
 }
 
 // NewPlaneService new a PlaneService。密钥未配置或不足 32 字节时每个请求都被拒绝（401）：数据面没部署时这些接口
 // 本就没人调。
-func NewPlaneService(c *conf.AI, uc *biz.PlaneUsecase, logger *slog.Logger) *PlaneService {
+func NewPlaneService(c *conf.AI, uc *biz.PlaneUsecase, runs biz.RunSpecSource, logger *slog.Logger) *PlaneService {
 	keys, err := planeid.ParseKeyring(c.GetInternalKey())
 	if err != nil {
 		keys = planeid.Keyring{}
 	}
-	s := &PlaneService{uc: uc, log: logger}
+	s := &PlaneService{uc: uc, runs: runs, log: logger}
 	if !keys.Empty() {
 		s.verifier = planeid.NewVerifier(keys)
 		s.verifier.MaxBody = maxPlaneBodyBytes
@@ -56,6 +58,16 @@ func (s *PlaneService) Register(handle func(path string, h http.Handler)) {
 			return nil, biz.ErrInvalidArgument
 		}
 		return s.uc.Actor(ctx, id, req)
+	}))
+	handle(aicontract.PlaneAgentRunSpecPath, s.jsonHandler(func(ctx context.Context, id planeid.Identity, raw []byte) (any, error) {
+		if err := biz.RequirePlane(id); err != nil {
+			return nil, err
+		}
+		var req aicontract.AgentRunSpecRequest
+		if err := json.Unmarshal(raw, &req); err != nil || s.runs == nil {
+			return nil, biz.ErrInvalidArgument
+		}
+		return s.runs.Spec(ctx, req.RunID)
 	}))
 }
 

@@ -369,8 +369,13 @@ func (r *ruleRepo) Delete(ctx context.Context, rule *biz.Rule, change biz.RuleCh
 			`UPDATE monitor_rule SET delete_time = now(), delete_user = $3, version = version + 1, update_time = now()
 			 WHERE id = $1 AND version = $2 AND delete_time IS NULL RETURNING version`,
 			rule.ID, rule.Version, dbx.NilIfEmpty(change.Operator)).Scan(&version)
+		// 先判 ErrNoRows 再补查（与 Update 同一写法）：MissingOrConflict 作实参会被急切求值，别的错误时事务已 abort，
+		// 再发 SELECT 只会报「current transaction is aborted」盖掉原因。
+		if errors.Is(err, pgx.ErrNoRows) {
+			return dbx.MissingOrConflict(ctx, tx, tableRule, rule.ID, biz.ErrRuleNotFound, biz.ErrVersionConflict)
+		}
 		if err != nil {
-			return dbx.OrNotFoundf(err, dbx.MissingOrConflict(ctx, tx, tableRule, rule.ID, biz.ErrRuleNotFound, biz.ErrVersionConflict), "delete monitor rule")
+			return fmt.Errorf("delete monitor rule: %w", err)
 		}
 		return insertVersion(ctx, tx, rule.ID, version, enc.snapshot, change)
 	})

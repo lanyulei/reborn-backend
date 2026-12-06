@@ -8,5 +8,7 @@ import "github.com/lanyulei/reborn/backend/kit/kitconf"
 func (x *Bootstrap) SharedKeys() []kitconf.SharedKey {
 	return []kitconf.SharedKey{
 		{Name: kitconf.SharedKeyAIInternal, Secret: x.GetPlane().GetInternalKey()},
+		// MCP 服务凭据由 core 用 notify 主密钥加密写入，本服务解密后连接：必须与 core / notify / cmdb 持有同一密钥。
+		{Name: kitconf.SharedKeyMaster, Secret: x.GetNotify().GetMaster().GetKey()},
 	}
 }

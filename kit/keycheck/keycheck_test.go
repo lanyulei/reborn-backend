@@ -20,8 +20,9 @@ func TestFingerprint(t *testing.T) {
 	if Fingerprint(Master, " secret , old-secret ") != a || Fingerprint(Master, "old-secret,secret") == a {
 		t.Fatal("master fingerprint must use only the first (current) key")
 	}
-	if Fingerprint(K8sInternal, "secret,other") == Fingerprint(K8sInternal, "secret") {
-		t.Fatal("non-master keys must not be split")
+	// 内部签名密钥同样支持 "新,旧" 轮换写法（kit/planeid.ParseKeyring），指纹也只看第一把。
+	if Fingerprint(K8sInternal, "secret,other") != Fingerprint(K8sInternal, "secret") {
+		t.Fatal("internal keys use only the first (current) key for the fingerprint")
 	}
 }
 

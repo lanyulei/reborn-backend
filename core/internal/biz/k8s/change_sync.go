@@ -88,8 +88,11 @@ func (s *ChangeSyncer) Resolve(ctx context.Context, tx txrun.Tx, ticketID string
 		return s.flow.ResolveTx(ctx, tx, c.ID, kc.ChangeCancelled, "审批已撤回", nil, 0)
 	case TicketRejected:
 		return s.flow.ResolveTx(ctx, tx, c.ID, kc.ChangeRejected, "审批被驳回", nil, 0)
-	default:
+	case TicketTerminated:
 		return s.flow.ResolveTx(ctx, tx, c.ID, kc.ChangeRejected, "审批流程被终止", nil, 0)
+	default:
+		// 不是终态（或值对不上）：是调用方的错误，不能悄悄落成「未通过」——报错让这次事务回滚、日志里看得见。
+		return fmt.Errorf("resolve k8s change %s: ticket %s has no terminal status (%d)", c.ID, ticketID, ticketStatus)
 	}
 }
 

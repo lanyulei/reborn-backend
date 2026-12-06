@@ -367,18 +367,21 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 			return finish(FinishResult{Retryable: false, Error: Truncate("encode content: "+err.Error(), 512)})
 		}
 	}
-	if !uc.breaker.Allow(ctx, ch.ID) {
+	// probe：这次放行是不是半开探测。带着它走完全程——只有探测的结果能关闭 / 再开熔断、只有探测没发出去才归还名额；
+	// 普通放行（熔断打开之前就放出去的、或半开期间别的实例在探测时本实例的）的结果只记样本。
+	allowed, probe := uc.breaker.AllowProbe(ctx, ch.ID)
+	if !allowed {
 		delay := uc.breakerDelay(ch.ID)
 		uc.pause(ch.ID, delay)
 		return release(delay)
 	}
 	ok, wait, err := uc.limiter.Take(ctx, ch)
 	if err != nil {
-		uc.breaker.CancelProbe(ctx, ch.ID) // Allow 可能放出了半开探测名额，未真正发送须归还
+		uc.cancelProbe(ctx, probe, ch.ID) // 半开探测名额未真正用掉须归还
 		return transient(fmt.Errorf("rate limiter: %w", err))
 	}
 	if !ok {
-		uc.breaker.CancelProbe(ctx, ch.ID)
+		uc.cancelProbe(ctx, probe, ch.ID)
 		if wait < releaseMinDelay {
 			wait = releaseMinDelay
 		}
@@ -398,7 +401,7 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 		// 不是渠道的问题，是本实例做不了（插件没加载 / 已停用）：没有真正发出去——归还半开探测名额，
 		// 放回任务（不计尝试），并让本实例暂时跳过这个渠道，留给做得了的实例。
 		_ = writeback(func(c context.Context) error {
-			uc.breaker.CancelProbe(c, ch.ID)
+			uc.cancelProbe(c, probe, ch.ID)
 			return nil
 		})
 		uc.log.WarnContext(ctx, "channel not ready on this instance, dispatch deferred", "channel_id", ch.ID, "dispatch_id", d.ID, "error", sendErr)
@@ -410,12 +413,17 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 	latency := int32(elapsed.Milliseconds()) //nolint:gosec // 毫秒级时延不会溢出 int32
 	// 熔断只统计反映渠道健康的结果：成功，或可重试失败（超时 / 连接错误 / 5xx / 限流）。
 	// 不可重试失败（4xx、内容非法、收件地址错误）是单条消息的问题——计入会让几条坏消息
-	// 把健康渠道熔断；此时只归还 Allow 可能放出的半开探测名额。
+	// 把健康渠道熔断；此时只归还这次可能领到的半开探测名额。
 	_ = writeback(func(c context.Context) error {
-		if sendErr == nil || res.Retryable {
-			uc.breaker.Report(c, ch.ID, sendErr == nil)
-		} else {
-			uc.breaker.CancelProbe(c, ch.ID)
+		switch {
+		case sendErr == nil || res.Retryable:
+			if probe {
+				uc.breaker.ReportProbe(c, ch.ID, sendErr == nil)
+			} else {
+				uc.breaker.Report(c, ch.ID, sendErr == nil)
+			}
+		default:
+			uc.cancelProbe(c, probe, ch.ID)
 		}
 		return nil
 	})
@@ -440,6 +448,13 @@ func (uc *SenderUsecase) sendTimeout(ch *Channel) time.Duration {
 		return min(time.Duration(ch.Webhook.TimeoutS)*time.Second, uc.opts.MaxSendTimeout)
 	}
 	return uc.opts.SendTimeout
+}
+
+// cancelProbe 归还这次放行领到的半开探测名额；普通放行（probe=false）什么都不做——归还的会是别的调用正在用的名额。
+func (uc *SenderUsecase) cancelProbe(ctx context.Context, probe bool, channelID string) {
+	if probe {
+		uc.breaker.CancelProbe(ctx, channelID)
+	}
 }
 
 func (uc *SenderUsecase) pause(channelID string, d time.Duration) {

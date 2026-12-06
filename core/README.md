@@ -155,12 +155,16 @@ go test ./...               -race -shuffle=on
 - 必须与其它服务一致的密钥（主密钥、与容器平台 / AI 数据面的内部签名密钥）在启动时核对：core 把指纹登记进
   `system_key_check`（迁移 0079，首次写入为准），其余服务比对，不一致直接启动失败。轮换密钥时先停服务、
   删除对应行，再用新密钥启动 core。
-- 出站地址策略 `outbound`（`kit/netguard`）：流程 Webhook、故障 Webhook、知识库 embedding 接口、S3 endpoint、监控数据源的测试连接 /
+- 知识库检索重排（可选，`knowledge.rerank`，迁移无关）：全文 + 向量 + 标题三路召回经 RRF 融合后，把靠前的 20 个候选交给重排服务
+  （Jina / Cohere / SiliconFlow 兼容的 `POST {base_url}/rerank`）按与查询的相关性重新排序；超期未复审的折扣在重排后仍生效；
+  未配置 `REBORN_KNOWLEDGE_RERANK_API_KEY`、超时（缺省 3s）、出错或熔断打开时保持融合排序。查询改写不在检索侧做：助手调用检索
+  工具时查询词本来就是模型按对话上下文写的。
+- 出站地址策略 `outbound`（`kit/netguard`）：流程 Webhook、故障 Webhook、知识库 embedding 与重排接口、S3 endpoint、监控数据源的测试连接 /
   即时查询，以及通知渠道 / 流程 Webhook 保存时的字面量校验共用一段配置，缺省拒绝私网、回环与链路本地（云元数据）地址，
   每次建连对解析结果判定（免疫 DNS 重绑定）。`allow_private` / `allow_loopback` 放行私网 / 回环，`allow_cidrs` / `allow_hosts` 精确放行；
   `monitor.block_loopback: true` 时监控数据源仍拒绝回环。各数据面（notify / monitor / cmdb / k8s / ai）各有自己的 `outbound` 段，
   部署时应保持一致。仓库里的 config.yaml 是开发配置，两个开关都打开（本机 docker 里的 webhook 接收端 / MinIO / Prometheus）。
-  数据面与执行节点等平台内部地址不受它约束。
+  数据面与执行节点等平台内部地址不受它约束。升级说明：`outbound` 段**未配置**时等同全不放行（服务启动时会打一条 WARN「outbound 未配置：出站只允许公网地址，内网 SMTP / 时序库 / Chart 仓库 / vCenter / 模型服务 / 对象存储要在 outbound 里放行」）；从没有这一段的旧配置升级上来、而出站目标在内网的部署，要先补上放行。
 - 日志侧由 `log.WithFilter(log.FilterKey("password", "token", "secret", "authorization"))`
   在 handler 构建处统一脱敏。
 - 通知渠道凭据主密钥经 `REBORN_NOTIFY_MASTER_KEY` 注入（config.yaml 占位
@@ -262,7 +266,9 @@ go test ./...               -race -shuffle=on
   - 至少要有一个进程承担 worker 角色，否则定时节点、任务超时、自动任务、SLA 通知、值班提醒都不会发生且不报错；
   - 只承担 worker 角色的进程不注册任何业务接口，只保留 /healthz 与 /metrics；
   - 数据库连接总数 = 各进程数 × data.database.max_conns，须小于 PostgreSQL 的 max_connections；
-  - 发布时两种角色一起升级（共用表结构）；停机宽限期应大于 15 秒（自动任务单次调用的上限）。
+  - 发布时两种角色一起升级（共用表结构）；停机宽限期应大于 15 秒（自动任务单次调用的上限）。进程收到 SIGTERM 后
+    最多再等 30 秒（kratos StopTimeout，与数据面一致）：HTTP 监听给在途请求（含 SSE / 长请求）、后台循环给在途迭代
+    收尾，到期硬中止并退出；systemd 的 `TimeoutStopSec` / K8s 的 `terminationGracePeriodSeconds` 不要低于它。
   worker 角色还可以只跑一部分后台循环分组（把知识库入库这类重活放到单独的进程 / 机器上）：配置
   server.loops，或环境变量 SERVER_LOOPS=incident,knowledge（分组：oncall / file / workflow / ticket / monitor / k8s /
   job / knowledge / incident / bus；留空 = 全部；名字写错则启动失败）。bus 分组是事件总线的 relay
@@ -383,6 +389,97 @@ go test ./...               -race -shuffle=on
   不重试；失败后动作状态为 3，工单详情（GetTicket 的 action）标出，需要人工处理——工单状态只反映审批结论。动作是幂等的
   （已绑定的角色不重复绑定）。滚动发布期间由旧版本实例走完的流程不会登记动作，需要手工绑定。
   统计：GET /api/v1/ticket/stats?days=30（数量与分布、每日趋势、平均处理时长、SLA 达成率、满意度）。
+
+智能体（agent 域，迁移 0112 / 0113；对话助手本身在 backend/ai，这里只是它的管理面。全部接口 no_tool：模型不能改自己
+  要用的技能与外部工具）：
+  技能（Agent Skills 格式：名称 + 一句描述 + 正文 + 建议工具；渐进披露——系统提示里只放名称与描述，模型需要时经内置工具
+  load_skill 取正文，正文作为工具结果进上下文，走与别的工具输出相同的审计 / 截断 / 脱敏；建议工具只收窄不放大权限）：
+  GET    /api/v1/agent/skill                     分页（keyword / enabled）
+  GET    /api/v1/agent/skill/{id}                详情（含正文）
+  POST   /api/v1/agent/skill                     新建（name 小写字母开头 ≤64、唯一；body ≤64K 字符；tools 须在工具目录内；409 AGENT_SKILL_NAME_EXISTS）
+  PUT    /api/v1/agent/skill/{id}                更新（只改传入字段；replace_tools 整组替换；正文或建议工具变化 version+1）
+  PUT    /api/v1/agent/skill/{id}/enabled        启停（停用的不进索引、不能加载）
+  DELETE /api/v1/agent/skill/{id}                软删
+  远程 MCP 服务（Streamable HTTP；缺省停用；凭据只写不读、按 notify.master.key 加密，数据面用同一把主密钥解密后连接；
+  地址过出站地址策略；工具清单由数据面发现后登记快照，每个工具要管理员批准并标注读写（缺省按写），描述 / 入参结构变化即
+  撤销批准；模型侧工具名 mcp__<服务名>__<工具名>，输出一律按外部数据对待——包装为 untrusted、读过之后的写操作强制人工确认）：
+  GET    /api/v1/agent/mcp                       分页（keyword / enabled；不含工具快照，带计数）
+  GET    /api/v1/agent/mcp/{id}                  详情（含工具快照；凭据只报 has_credential）
+  POST   /api/v1/agent/mcp                       登记（name ≤32；url http(s) 且不指向内网 / 本机；auth_type none / bearer / header；role_ids 空 = 人人可用）
+  PUT    /api/v1/agent/mcp/{id}                  更新（credential 非空替换、clear_secret 清除；url / auth_type 变化撤销全部批准并停用）
+  PUT    /api/v1/agent/mcp/{id}/enabled          启停（没有已批准工具不能启用 400 AGENT_MCP_SERVER_INVALID）
+  DELETE /api/v1/agent/mcp/{id}                  软删
+  POST   /api/v1/agent/mcp/{id}:sync             同步工具（经 AI 数据面 /internal/v1/ai/mcp/discover；连不上 502 AGENT_MCP_SYNC_FAILED 并记 sync_status=failed）
+  PUT    /api/v1/agent/mcp/{id}/tool             批量复核（approved / read_only；撤销到一个不剩时服务自动停用）
+  对话时 core 把用户可用的 MCP 服务名（启用 ∩ 角色范围）随运行规格（kit/aicontract.RunSpec）下发给数据面。
+  自主运行（迁移 0114）：Agent 定义 = 机器账号（system_user，不能是超管）+ 工具 / 技能 / MCP 白名单（只收窄账号权限）+
+  任务说明 + 写操作策略（propose 挂起等人 / deny 只读）+ 步数 / 时限 / 日令牌预算；触发器 manual（界面发起，prompt 为缺省提示）/
+  schedule（五段 cron + 必填 IANA 时区，后台循环 agent-schedule 每 30 秒以行锁 + SKIP LOCKED 领取到期的，最小间隔 5 分钟；agent-purge 每小时清理结束超过 90 天的运行并软删其会话与子代理会话；到期超过 1 小时的定时触发只推进时间不补跑）/ incident（故障开启
+  的事务里按等级 / 业务过滤、按冷却入队，prompt 是 text/template 模板，可用 .Number .Title .Severity .BusinessID .ID .URL）/
+  alert、ticket（事件流触发，迁移 0124：后台循环 agent-feed 每 15 秒按各触发器自己的游标读新告警事件 / 新工单，一个事务里
+  「锁触发器行 → 读游标后的事件 → 入队 → 推进游标」；首次启用从当前时刻开始不回放，游标落后超过 1 小时重新定位；冷却至少 60 秒、
+  一个冷却期内至多入队一次；severities 对 alert 是告警级别 1 提示–4 致命、对 ticket 是优先级；模板可用 .ID .Title .Severity .Time
+  与 index .Fields "名字"——告警有 rule_name / severity_label / datasource_name 及各事件标签，工单有 number / template_name /
+  category_name。新接一种事件来源只要在组合根实现 bizagent.EventFeed 并登记到 NewAgentEventFeeds）。
+  自动放行（迁移 0124，agent_definition.auto_tools）：自主运行里清单内的写操作不等人裁决、直接执行并在审计里记
+  auto_approved。只能登记契约点名的追加性操作（kit/aicontract.AutoApprovable：认领 / 转交 / 备注告警与转工单、故障备注 / 关联告警 /
+  标记变更 / 转工单 / 处置提议、建工单与评论、新建知识文档与关联、重放死信，共 14 个；关闭、批准、删除、批量、规则与配置、用户
+  与角色、作业执行、容器平台变更永远等人），且必须在该 Agent 的显式工具白名单内、写操作策略为 propose；下发运行规格时再按
+  账号当前授权过一遍；读过外部数据（MCP）的运行不适用；每次运行至多 10 次。列表接口带回 auto_tool_options 供表单选择。
+  运行通知（迁移 0124）：agent_definition.notify_user_ids / notify_events（waiting 待裁决 / failed / succeeded，缺省前两个）；
+  后台循环 agent-notify 每 15 秒按「状态变了且没通知过」领取（agent_run.notified_status，领取与写通知事件同一事务，失败退避、
+  6 次放弃，只通知 24 小时内变更的），事件 agent.run.waiting / failed / succeeded，收件人 = 通知对象 + 手动发起人，内置路由与
+  模板随迁移预置；裁决后再次挂起会重新通知。链接指向 /agent/run?id=…（前端据此直接打开运行详情）。
+  结论核验：数据面在自主运行结论落地前对照工具数据核对事实性陈述，结果写 agent_run.verify_status（verified / unverified /
+  skipped）与 verify_issues，运行详情与成功通知里展示。
+  跟进事项（迁移 0126，agent_followup）：Agent 定义 max_followups > 0 时，自主运行结束前可以登记「过一段时间再看」（数据面
+  内置工具写入）；后台循环 agent-followup 每分钟领取到点的，到点时再核一遍——Agent 已停用 / 删除、来源运行没有成功、序号超过此刻的
+  max_followups、到点后拖了 24 小时以上、整条链从起点算起超过 14 天的都不触发（取消或过期），来源运行还在等人裁决的推后 10 分钟；
+  其余入队一次 kind = followup 的运行，提示里带起点任务、上次结论与跟进事项（都在数据段里），沿用锚点、接力深度与污染标记。
+  一条链同一时刻至多一条待触发的跟进（部分唯一索引）；停用 / 删除 Agent 同事务取消其待触发的跟进；人可以在运行页的
+  「跟进事项」里取消。GET /api/v1/agent/followup、POST /api/v1/agent/followup/{id}:cancel。
+  Agent 接力（迁移 0126，触发器 kind = agent）：上游 Agent 的运行成功、且结构化结论的顶层字段满足 match（等值比较，至多 8 项，
+  不执行表达式）时触发下游，可要求上游结论核验通过（require_verified）。与告警 / 工单触发共用事件流骨架（agent-feed 循环、游标、
+  冷却至少 60 秒）。防循环：运行记着接力深度 chain_depth，到 2 的不再触发下游；保存触发器时做成环检查（含自己触发自己），会成环的
+  拒绝。上游结论进入下游提示时放在数据段里；上游读过外部数据的，下游运行 input_tainted = true，数据面开局即按已污染对待。
+  结论写回关联对象（迁移 0126，agent_definition.post_result）：后台循环 agent-anchor 把成功运行的结论以平台身份写到它围绕的对象上
+  （目前：故障时间线上的一条说明，带核验结果与运行链接；IncidentUsecase.AddSystemNote）。领取即标记（agent_run.anchor_posted），
+  宁可漏写不重复写；不经模型、不需要给机器账号授写权限。新接一种对象在组合根实现 bizagent.AnchorSink 并登记到 NewAgentAnchorSinks。
+  强档预算：agent_definition.strong_steps（0 = 取数据面配置，-1 = 不升级）随运行规格下发。
+  洞察补充：按模型的完成率、平均步数与耗时、用户反馈、工具失败率、升级与备用切换次数、护栏拦截数、核验结果；「评测候选」列出
+  被点了没帮助、写操作被拒绝、结论核验没过、运行失败的轮次（只有元数据，不读会话内容）。
+  运行队列 agent_run 由 AI 数据面的 worker 领取执行（kit/dbx.LeaseQueue 语义，core 只写入 / 裁决 / 取消 / 查询；积压指标
+  core_loop_backlog{loop="agent-run"}）；写操作挂起时 status=waiting，人经 DecideRun 裁决后回到 pending 续跑；同一 Agent 下未结束
+  的同去重键运行只入队一次；删除 Agent 时触发器停用、未结束的运行取消。
+  GET    /api/v1/agent/agent                     分页（keyword / enabled）
+  GET    /api/v1/agent/agent/{id}                详情（含触发器）
+  POST   /api/v1/agent/agent                     新建（缺省停用；user_id 须存在、可用且非超管；tools 须在目录内；mcp_servers 须已登记）
+  PUT    /api/v1/agent/agent/{id}                更新（只改传入字段；replace_tools / replace_skills / replace_mcp_servers 整组替换）
+  PUT    /api/v1/agent/agent/{id}/enabled        启停（启用时再核机器账号）
+  DELETE /api/v1/agent/agent/{id}                软删
+  POST   /api/v1/agent/agent/{agent_id}/trigger  新建触发器
+  PUT    /api/v1/agent/trigger/{id}              更新触发器（类型不可改；cron 变化重算 next_time）
+  DELETE /api/v1/agent/trigger/{id}              删除触发器
+  GET    /api/v1/agent/run                       分页（agent_id / status；running 表示正被某实例处理）
+  GET    /api/v1/agent/run/{id}                  详情（含挂起的写操作 pending_tool、结论核验 verify_status / verify_issues）
+  GET    /api/v1/agent/run/{id}/message          运行会话的消息（core 以机器账号身份向数据面取）
+  POST   /api/v1/agent/agent/{agent_id}/run      手动发起（prompt 省略取手动触发器的缺省提示；停用的 Agent 400）
+  POST   /api/v1/agent/run/{id}:decide           裁决挂起的写操作（须 waiting 且 tool_call_id 与 pending_tool.id 一致，否则 409 AGENT_RUN_STATE）
+  POST   /api/v1/agent/run/{id}:cancel           取消（pending / waiting）
+  内部接口 POST /internal/v1/plane/agent-run-spec（仅数据面身份）：运行规格 = 机器账号委托令牌（有效期 = 时限 + 2 分钟）+
+  账号授权 ∩ 目录 + 定义白名单 + 任务提示或待执行的裁决。
+  洞察（`AgentInsightService`，只读聚合 `assistant_tool_call` / `assistant_turn`：工具失败与失败后重试、轮次用量与用户反馈）；
+  技能蒸馏（`AgentSkillService/DistillSkill`：从成功运行的轨迹经一次性补全生成停用的技能草稿，来源 distilled）；
+  技能的 `output_schema` / `modules`、运行的 `result_json`、裁决的 `note`（迁移 0121）。
+  内置技能库（迁移 0123，名字以 builtin_ 开头、固定 ID、启用、来源 manual；可以改 / 停用 / 删除，重复执行迁移不覆盖）：
+  builtin_capacity_patrol 容量巡检、builtin_alert_triage 告警初判、builtin_pod_diagnosis Pod 异常诊断、builtin_credential_expiry
+  凭据与令牌到期检查、builtin_shift_handover 值班交接摘要、builtin_incident_context 故障背景收集；全部只读（写操作只给建议），
+  都带 output_schema 与 modules。定义的唯一事实源在 backend/ai/evals/gen/skills.py，同一份定义生成迁移与技能评测用例；改正文要写新迁移
+  （样板：0127 只刷新仍是出厂版本 version = 1 的内置技能正文，用户改过的不动）。正文不用加粗，靠标题与编号分层。
+  记忆（迁移 0117；写入在数据面：交互式由用户确认后生效，自主运行只能提待复核；同作用域同内容不重复写、单轮最多 5 条；这里只复核、删除、查询）：
+  GET    /api/v1/agent/memory                    分页（scope / scope_key / status）
+  POST   /api/v1/agent/memory/{id}:review        复核（须 pending，否则 409 AGENT_MEMORY_STATE）
+  DELETE /api/v1/agent/memory/{id}               软删
 
 插件包登记（plugin 域，迁移 0096；kit/plugin 的管理面。可执行文件不经接口上传：由运维放在各宿主实例本机的
   插件目录里，这里只登记文件名与 SHA-256（及可选的 ed25519 签名）。core 维护期望状态，宿主服务按分组
@@ -578,14 +675,14 @@ api/openapi.swagger.json   # 62 个接口（auth 4 + system 23 + notify 35），
 
 完整清单共 8 处改动（缺一则编译失败或 RBAC 拒绝访问）：
 
-1. **proto**：`api/<domain>/v1/` 新建 `.proto`（service + 消息 + validate 注解 + 该域自己的 ErrorReason），`make gen`。每个 rpc 必须标 `option (system.v1.perm) = "<域>.<服务>.<动作>"`（稳定权限码，`internal/pkg/opcode` 启动即核对唯一；码一经发布不可改——改码等于新建权限，要配迁移；rpc 名字可以改）；免登录标 `anonymous`、需登录免授权标 `self_service`，不再在 Go 里维护白名单。
-2. **biz**：`internal/biz/<domain>/` 领域模型 + Repo 接口（≤3 方法）+ 用例 + 域 ProviderSet；错误用带 code 的 Kratos 哨兵错误；在 `internal/biz/biz.go` 聚合处追加一行。
-3. **data**：`internal/data/<domain>/` 实现 Repo（PO/DO 显式转换；驱动只允许在本层 import；引用共享 `*basedata.Data`，事务/ID 用 `kit/dbx.WithTx`/`kit/idgen.NewID`）+ 域 ProviderSet（含 wire.Bind）；**在 `cmd/server/wire.go` 的 wire.Build 显式追加**（data 顶层不聚合，防 import 环）。
-4. **service**：`internal/service/<domain>/` 实现生成的 Server 接口（只做编排与转换）+ 域 ProviderSet；在 `internal/service/service.go` 聚合处追加一行。
-5. **RBAC 登记**：在 `internal/service/system/operations.go` 的 `operationFiles` 追加新域 proto descriptor——不登记则 `validateOperations` 拒绝该域操作入库、任何角色都无权调用；前端页面权限同时登记 `internal/biz/system/catalog.go`（system 域是平台域，中心登记制）。
-6. **路由注册**：`internal/server/http.go` 加构造参数与一行 Register（Kratos 显式注册惯例）；中间件顺序固定 recovery → tracing → logging → validate → rate-limit → auth → authz，无需改动。
-7. **豁免清单（仅匿名接口需要）**：`internal/server/auth.go` 的 `authExempt`（免认证）与 `internal/service/system/operations.go` 的 `authzExemptOperations`（免授权）两处同步——守护测试 `TestAuthExemptWithinAuthzExempt` 强制前者 ⊆ 后者。
-8. **收尾**：`make gen` 重生成 wire → `make check`（format + lint + vuln + test）全绿后提交。
+1. proto：`api/<domain>/v1/` 新建 `.proto`（service + 消息 + validate 注解 + 该域自己的 ErrorReason），`make gen`。每个 rpc 必须标 `option (system.v1.perm) = "<域>.<服务>.<动作>"`（稳定权限码，`internal/pkg/opcode` 启动即核对唯一；码一经发布不可改——改码等于新建权限，要配迁移；rpc 名字可以改）；免登录标 `anonymous`、需登录免授权标 `self_service`，不再在 Go 里维护白名单。
+2. biz：`internal/biz/<domain>/` 领域模型 + Repo 接口（≤3 方法）+ 用例 + 域 ProviderSet；错误用带 code 的 Kratos 哨兵错误；在 `internal/biz/biz.go` 聚合处追加一行。
+3. data：`internal/data/<domain>/` 实现 Repo（PO/DO 显式转换；驱动只允许在本层 import；引用共享 `*basedata.Data`，事务/ID 用 `kit/dbx.WithTx`/`kit/idgen.NewID`）+ 域 ProviderSet（含 wire.Bind）；**在 `cmd/server/wire.go` 的 wire.Build 显式追加**（data 顶层不聚合，防 import 环）。
+4. service：`internal/service/<domain>/` 实现生成的 Server 接口（只做编排与转换）+ 域 ProviderSet；在 `internal/service/service.go` 聚合处追加一行。
+5. RBAC 登记：在 `internal/service/system/operations.go` 的 `operationFiles` 追加新域 proto descriptor——不登记则 `validateOperations` 拒绝该域操作入库、任何角色都无权调用；前端页面权限同时登记 `internal/biz/system/catalog.go`（system 域是平台域，中心登记制）。
+6. 路由注册：`internal/server/http.go` 加构造参数与一行 Register（Kratos 显式注册惯例）；中间件顺序固定 recovery → tracing → logging → validate → rate-limit → auth → authz，无需改动。
+7. 豁免清单（仅匿名接口需要）：`internal/server/auth.go` 的 `authExempt`（免认证）与 `internal/service/system/operations.go` 的 `authzExemptOperations`（免授权）两处同步——守护测试 `TestAuthExemptWithinAuthzExempt` 强制前者 ⊆ 后者。
+8. 收尾：`make gen` 重生成 wire → `make check`（format + lint + vuln + test）全绿后提交。
 
 ### 运行表（事件/任务/明细/死信）查询口径
 
@@ -597,9 +694,9 @@ api/openapi.swagger.json   # 62 个接口（auth 4 + system 23 + notify 35），
 ### 共享工具提取规则
 
 - 第二个使用方出现时才提取，不预先抽象。两级落位：
-  - **core 内跨域**：顶层 `internal/biz` 聚合包不能承载共享代码（域子包反向 import 顶层 biz 会与聚合成环，与 data 同理）；顶层 `internal/data` 可以（域子包本就 import basedata，`TxManager`/txrun 适配在此）；biz/service 层的跨域中性工具放 `internal/pkg/<name>`（如 `txrun`）。
-  - **core 与 notify 两模块共用**：放同仓的 `backend/kit` 模块（`go.mod` 以 `replace ../kit` 引用，不发版本号；本地可建 `backend/go.work`，已 gitignore）。现有包：`httpx`（protojson 编解码 / 8MiB body / protovalidate / 日志掩码 / 服务器加固 / slog 装配，仅 server/cmd）、`dbx`（pgxpool / `WithTx` / `LikeContains` / `NilIfEmpty` / advisory lock，**仅 data**，depguard 禁 biz/service）、`secretbox`（AES-256-GCM，core 只 Seal）、`idgen`、`paging`（缺省 20 / 上限 100）、`notifycontract`（与管道共享的数据契约：jsonb 结构、状态常量、事件正则与匹配、`notify_event` INSERT 与 dedup 门闩 SQL）。
-  - **契约变更**（jsonb 字段、状态字面量、事件正则、共享 SQL）只改 `kit/notifycontract`，两模块同时发布；proto 里重复的正则字面量由 `internal/biz/notify/contract_guard_test.go` 与契约常量比对。
+  - core 内跨域：顶层 `internal/biz` 聚合包不能承载共享代码（域子包反向 import 顶层 biz 会与聚合成环，与 data 同理）；顶层 `internal/data` 可以（域子包本就 import basedata，`TxManager`/txrun 适配在此）；biz/service 层的跨域中性工具放 `internal/pkg/<name>`（如 `txrun`）。
+  - core 与 notify 两模块共用：放同仓的 `backend/kit` 模块（`go.mod` 以 `replace ../kit` 引用，不发版本号；本地可建 `backend/go.work`，已 gitignore）。现有包：`httpx`（protojson 编解码 / 8MiB body / protovalidate / 日志掩码 / 服务器加固 / slog 装配，仅 server/cmd）、`dbx`（pgxpool / `WithTx` / `LikeContains` / `NilIfEmpty` / advisory lock，**仅 data**，depguard 禁 biz/service）、`secretbox`（AES-256-GCM，core 只 Seal）、`idgen`、`paging`（缺省 20 / 上限 100）、`notifycontract`（与管道共享的数据契约：jsonb 结构、状态常量、事件正则与匹配、`notify_event` INSERT 与 dedup 门闩 SQL）。
+  - 契约变更（jsonb 字段、状态字面量、事件正则、共享 SQL）只改 `kit/notifycontract`，两模块同时发布；proto 里重复的正则字面量由 `internal/biz/notify/contract_guard_test.go` 与契约常量比对。
 - 身份提取统一走 system 域 `service.UserIDFromContext`（平台域能力，禁止复制副本）；传输上下文提取（clientIP/userAgent 等）目前为 system 域私有，域 #2 需要时一并提取。
 - 分层与分域 import 边界由 `.golangci.yml` 的 depguard 在构建期强制（biz 禁 transport/驱动/下层，service 禁 data/驱动，data 禁 service/server，api 禁 internal）。
 

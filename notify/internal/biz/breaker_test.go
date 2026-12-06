@@ -31,7 +31,7 @@ func TestBreaker(t *testing.T) {
 	if b.Allow(ch) {
 		t.Fatal("half-open must allow only one probe")
 	}
-	b.Report(ch, false) // 探测失败 → 再开 60s
+	b.ReportProbe(ch, false) // 探测失败 → 再开 60s
 	if b.Allow(ch) {
 		t.Fatal("failed probe must reopen")
 	}
@@ -39,7 +39,7 @@ func TestBreaker(t *testing.T) {
 	if !b.Allow(ch) {
 		t.Fatal("second probe expected")
 	}
-	b.Report(ch, true) // 探测成功 → 关闭
+	b.ReportProbe(ch, true) // 探测成功 → 关闭
 	if !b.Allow(ch) || b.Open(ch) {
 		t.Fatal("successful probe must close breaker")
 	}

@@ -96,6 +96,23 @@ type TargetSource interface {
 	Users(ctx context.Context, keyword string, limit int64) ([]TargetUser, error)
 }
 
+// ChangeMark 一条变更标注（来自其他模块的变更事件，叠加在告警时间线上）。
+type ChangeMark struct {
+	Time         time.Time
+	Kind         string
+	Source       string
+	Summary      string
+	URL          string
+	OperatorID   string
+	OperatorName string
+}
+
+// ChangeMarks 变更标注的只读来源（组合根以 cicd 等域的发布记录适配；可有多个）。
+type ChangeMarks interface {
+	// List 时间窗 [from, to) 内的变更，新在前，至多 limit 条。
+	List(ctx context.Context, from, to time.Time, limit int) ([]ChangeMark, error)
+}
+
 // EventWriter 在调用方事务内直插通知事件（notify 域 NotificationWriter）。
 type EventWriter = biznotify.NotificationWriter
 

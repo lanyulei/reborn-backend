@@ -25,6 +25,9 @@ import (
 const (
 	OperationK8sExecConnect = opcode.K8sExecConnect
 	OperationJobOpenFire    = opcode.JobOpenFire
+	OperationCicdWebhook    = opcode.CicdWebhook
+	OperationCicdOpenRun    = opcode.CicdOpenRun
+	OperationCicdBadge      = opcode.CicdBadge
 )
 
 // IsAuthzExempt 报告操作是否免授权检查（匿名或自助接口）；供 server 层 authz 中间件使用，与 ListOperations

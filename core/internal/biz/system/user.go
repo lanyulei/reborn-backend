@@ -76,7 +76,9 @@ type User struct {
 // NameOnly 时 Keyword 只匹配登录名/昵称（最小披露的查询面不得经关键字探测
 // 邮箱、手机号是否存在）。
 type UserFilter struct {
-	Keyword         string
+	Keyword string
+	// Exact 为真时 Keyword 按用户名 / 邮箱精确匹配（不区分大小写），而不是模糊包含；供外部账号映射用。
+	Exact           bool
 	NameOnly        bool
 	Status          *int32
 	DeptID          string

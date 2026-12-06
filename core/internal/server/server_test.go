@@ -189,7 +189,7 @@ func newTestServices(t *testing.T) testServices {
 		assistantChat: assistantservice.NewAssistantChatService(planeUC),
 		aiPlane:       aiPlane,
 		planeUC:       planeUC,
-		aiPlaneSvc:    aiplaneservice.NewPlaneService(&conf.AI{InternalKey: testAIInternalKey}, planeUC, testLogger()),
+		aiPlaneSvc:    aiplaneservice.NewPlaneService(&conf.AI{InternalKey: testAIInternalKey}, planeUC, nil, testLogger()),
 		user:          service.NewUserService(userUC, deptUC),
 		dept:          service.NewDeptService(deptUC),
 		file:          fileservice.NewFileService(fileUC),

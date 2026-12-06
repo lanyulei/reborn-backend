@@ -3,7 +3,6 @@ package biz_test
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -25,18 +24,8 @@ func (m *stallingModel) Stream(ctx context.Context, _ biz.ChatRequest, onDelta f
 
 // useModel 换掉脚手架里的模型（仓储与执行器不变）：用来在同一份历史上继续下一轮。
 func (h *runHarness) useModel(model biz.ChatModel, timeout time.Duration) {
-	h.uc = biz.NewAgentUsecase(biz.AgentDeps{
-		Convs:   h.store.Conversations(),
-		Msgs:    h.store.Messages(),
-		Calls:   h.store.ToolCalls(),
-		Model:   model,
-		Invoker: h.invoker,
-		Perms:   stubActor{},
-		Actors:  stubActor{},
-		Catalog: runCatalog,
-		Cfg:     biz.AgentConfig{Enabled: true, Timeout: timeout, MaxSteps: 5, MaxConcurrentRuns: 2},
-		Logger:  slog.Default(),
-	})
+	h.cfg.Timeout = timeout
+	h.rebuild(model)
 }
 
 // newStallingHarness 模型挂住、单轮上限很短的运行脚手架；h.model 仍是脚本桩，供后续轮次换回。

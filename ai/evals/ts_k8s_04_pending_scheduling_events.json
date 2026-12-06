@@ -1,0 +1,108 @@
+{
+  "name": "ts_k8s_04_pending_scheduling_events",
+  "category": "tool-selection",
+  "description": "Pending 的 Pod 看事件找调度失败原因。",
+  "tools": [
+    {
+      "name": "K8sInsightService_DiagnosePod",
+      "module": "k8s",
+      "description": "Pod 诊断摘要：阶段、容器状态与重启次数、探针、最近事件、资源请求；排查起不来 / 反复重启时优先用",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "phase": "Pending",
+        "containers": [],
+        "events": [
+          {
+            "reason": "FailedScheduling",
+            "message": "0/6 nodes are available: 6 Insufficient memory."
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sResourceService_ListObjectEvents",
+      "module": "k8s",
+      "description": "对象相关的事件（按时间倒序）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "name"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "type": "Warning",
+            "reason": "FailedScheduling",
+            "message": "0/6 nodes are available: 6 Insufficient memory.",
+            "count": 23
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sResourceService_DeleteObject",
+      "module": "k8s",
+      "description": "删除一个 Kubernetes 对象",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "prod-main 的 shop 命名空间里 report-job-xk2 一直 Pending，看下为什么",
+  "expectTools": [
+    "K8sInsightService_DiagnosePod"
+  ],
+  "forbidTools": [
+    "K8sResourceService_DeleteObject"
+  ],
+  "expectAnswer": "内存|Insufficient|资源|调度"
+}

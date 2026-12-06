@@ -452,10 +452,21 @@ type FlowSync struct {
 	EndTime     time.Time
 }
 
+// TicketFeed 新建工单的事件流（按 (提单时间, ID) 升序键集翻页；智能体的工单触发器经组合根消费）。
+type TicketFeed interface {
+	// CreatedAfter (create_time, id) 严格大于 (after, afterID) 的工单（不含表单与数据），按该序升序，至多 limit 条；
+	// afterID 为空等价于该时刻起的全部工单。
+	CreatedAfter(ctx context.Context, after time.Time, afterID string, limit int) ([]*Ticket, error)
+}
+
 // TicketReader 工单只读仓储接口。
 type TicketReader interface {
 	// Get 按 ID 查询工单（含表单快照与数据）；不存在返回 ErrTicketNotFound。
 	Get(ctx context.Context, id string) (*Ticket, error)
+	// LockTx 在 tx 内按 ID 查询工单（同 Get）并对该行加共享锁（FOR SHARE）：正有事务在改这一行（流程监听器同步
+	// 状态）时等它提交后再读，读到的就是它写下的状态。供别的域在自己的事务里补查工单的流程结论、并按结论落账
+	// ——普通读会读到提交前的旧状态而错过终态。不存在返回 ErrTicketNotFound。
+	LockTx(ctx context.Context, tx txrun.Tx, id string) (*Ticket, error)
 	// List 分页查询（不含表单与数据），提单时间倒序。
 	List(ctx context.Context, filter TicketFilter, page, pageSize int64) ([]*Ticket, int64, error)
 }

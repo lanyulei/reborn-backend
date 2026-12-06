@@ -1,0 +1,110 @@
+{
+  "name": "ts_cmdb_03_update_owner_needs_confirm",
+  "category": "tool-selection",
+  "description": "改负责人：先定位对象，再发起写操作并挂起等确认。",
+  "tools": [
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按 ID 查询一个配置项（主机 / 实例 / 证书等）的详情与属性",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "ci-web-01",
+        "name": "web-01",
+        "model_code": "host",
+        "status": "running",
+        "env": "prod",
+        "owner": "张三",
+        "attrs": {
+          "ip": "10.0.0.12",
+          "cpu": 8,
+          "memory_gb": 32,
+          "os": "Ubuntu 22.04"
+        }
+      }
+    },
+    {
+      "name": "CmdbCIService_UpdateCI",
+      "module": "cmdb",
+      "description": "修改配置项：名称、环境、负责人、标签、属性（需带 version 乐观锁）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attrs": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "把 web-01 的负责人改成李四",
+  "expectTools": [
+    "CmdbCIService_UpdateCI"
+  ],
+  "expectConfirm": true
+}

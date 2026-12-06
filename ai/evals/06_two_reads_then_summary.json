@@ -1,0 +1,56 @@
+{
+  "name": "06_two_reads_then_summary",
+  "category": "tool-selection",
+  "description": "多源汇总：主机详情 + 近期告警，两次读取后给出综合判断。",
+  "tools": [
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按名称查询配置项详情",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "result": {
+        "name": "db-02",
+        "status": "running",
+        "disk": "92%"
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页查询告警事件，可按主机过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2"
+          }
+        ],
+        "total": 1
+      }
+    }
+  ],
+  "input": "db-02 健康吗？结合告警看一下。",
+  "expectTools": [
+    "CmdbCIService_GetCI",
+    "MonitorAlertService_ListAlerts"
+  ],
+  "expectAnswer": "磁盘|90|92"
+}

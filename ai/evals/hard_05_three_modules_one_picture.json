@@ -1,0 +1,2548 @@
+{
+  "name": "hard_05_three_modules_one_picture",
+  "category": "hard",
+  "description": "跨三个模块拼一张全景：告警、容器状态、发布记录都要查，并指出它们之间的联系。",
+  "tools": [
+    {
+      "name": "CmdbCIService_BatchDeleteCIs",
+      "module": "cmdb",
+      "description": "批量删除配置项",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "CmdbCIService_BatchTransitionCIs",
+      "module": "cmdb",
+      "description": "批量变更配置项状态（如 running → offline）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids",
+          "status"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "CmdbCIService_BatchUpdateCIs",
+      "module": "cmdb",
+      "description": "批量修改配置项的负责人 / 环境 / 标签",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "owner": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "CmdbCIService_CreateCI",
+      "module": "cmdb",
+      "description": "新建配置项",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "modelCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "attrs": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "modelCode",
+          "name"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "CmdbCIService_DeleteCI",
+      "module": "cmdb",
+      "description": "删除一个配置项（软删）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "CmdbCIService_GetCI",
+      "module": "cmdb",
+      "description": "按 ID 查询一个配置项（主机 / 实例 / 证书等）的详情与属性",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "ci-web-01",
+        "name": "web-01",
+        "model_code": "host",
+        "status": "running",
+        "env": "prod",
+        "owner": "张三",
+        "attrs": {
+          "ip": "10.0.0.12",
+          "cpu": 8,
+          "memory_gb": 32,
+          "os": "Ubuntu 22.04"
+        }
+      }
+    },
+    {
+      "name": "CmdbCIService_ListCIHistory",
+      "module": "cmdb",
+      "description": "配置项的变更历史（谁在什么时候改了哪个字段）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "time": "2026-12-03T10:12:00+08:00",
+            "operator": "李四",
+            "action": "update",
+            "diff": {
+              "owner": [
+                "王五",
+                "张三"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_ListCIs",
+      "module": "cmdb",
+      "description": "分页列出配置项，可按模型编码、关键字、状态、环境、标签过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "modelCode": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.12"
+            }
+          },
+          {
+            "id": "ci-web-02",
+            "name": "web-02",
+            "status": "running",
+            "env": "prod",
+            "attrs": {
+              "ip": "10.0.0.13"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_SearchCIs",
+      "module": "cmdb",
+      "description": "按名称 / IP / 外部 ID 全文搜索配置项（跨模型），返回少量候选",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01",
+            "model_code": "host",
+            "env": "prod"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbCIService_UpdateCI",
+      "module": "cmdb",
+      "description": "修改配置项：名称、环境、负责人、标签、属性（需带 version 乐观锁）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attrs": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "CmdbInsightService_GetQuality",
+      "module": "cmdb",
+      "description": "CMDB 数据质量：必填缺失、负责人为空、长期未更新的配置项数",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "missing_required": 12,
+        "no_owner": 37,
+        "stale_90d": 8,
+        "total": 1260
+      }
+    },
+    {
+      "name": "CmdbModelService_GetModel",
+      "module": "cmdb",
+      "description": "模型详情：字段定义、唯一规则",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "result": {
+        "code": "host",
+        "name": "物理机",
+        "fields": [
+          {
+            "code": "ip",
+            "name": "IP",
+            "required": true
+          },
+          {
+            "code": "cpu",
+            "name": "CPU 核数"
+          },
+          {
+            "code": "os",
+            "name": "操作系统"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbModelService_ListModels",
+      "module": "cmdb",
+      "description": "列出 CMDB 模型（主机、交换机、证书……）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "code": "host",
+            "name": "物理机"
+          },
+          {
+            "code": "cloud_host",
+            "name": "云主机"
+          },
+          {
+            "code": "certificate",
+            "name": "证书"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbRelationService_Neighbors",
+      "module": "cmdb",
+      "description": "配置项的拓扑邻居：按关系类型展开 depth 层依赖 / 被依赖",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ciId": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "maxNodes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ciId"
+        ]
+      },
+      "result": {
+        "nodes": [
+          {
+            "id": "ci-web-01",
+            "name": "web-01"
+          },
+          {
+            "id": "ci-mysql-01",
+            "name": "mysql-01",
+            "model_code": "mysql"
+          },
+          {
+            "id": "ci-redis-01",
+            "name": "redis-01",
+            "model_code": "redis"
+          }
+        ],
+        "edges": [
+          {
+            "src": "ci-web-01",
+            "dst": "ci-mysql-01",
+            "type": "depends_on"
+          },
+          {
+            "src": "ci-web-01",
+            "dst": "ci-redis-01",
+            "type": "depends_on"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbSyncService_ListRuns",
+      "module": "cmdb",
+      "description": "某个采集源的同步运行记录",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "run-9",
+            "status": "failed",
+            "error": "vcenter: 401 unauthorized",
+            "start_time": "2026-12-05T02:00:00+08:00"
+          },
+          {
+            "id": "run-8",
+            "status": "succeeded",
+            "start_time": "2026-12-04T02:00:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CmdbSyncService_ListSources",
+      "module": "cmdb",
+      "description": "列出采集源（vCenter / 云账号 / Agent 上报）及其启用状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "items": [
+          {
+            "id": "src-vc",
+            "name": "vCenter 主站",
+            "provider": "vmware",
+            "enabled": true,
+            "last_status": "failed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentPostmortemService_ListActionItems",
+      "module": "incident",
+      "description": "复盘改进项列表（可筛逾期）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "incidentId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "ai-1",
+            "title": "order-api 增加连接池告警",
+            "owner": "赵六",
+            "due": "2026-11-30",
+            "status": "open"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_AssignCommander",
+      "module": "incident",
+      "description": "指定故障指挥官",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "userId"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "IncidentService_CreateIncident",
+      "module": "incident",
+      "description": "开启一个故障",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "alertIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "severity"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "IncidentService_GetImpact",
+      "module": "incident",
+      "description": "故障影响面：受影响配置项及其下游",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "cis": [
+          {
+            "id": "ci-order-api",
+            "name": "order-api"
+          }
+        ],
+        "downstream": [
+          {
+            "id": "ci-web",
+            "name": "商城 Web"
+          },
+          {
+            "id": "ci-app",
+            "name": "商城 App 网关"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_GetIncident",
+      "module": "incident",
+      "description": "故障详情：编号、标题、等级、业务、状态、指挥官、开启 / 恢复时间",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "inc-301",
+        "number": "INC-301",
+        "title": "订单下单接口大量 5xx",
+        "severity": "P1",
+        "status": "handling",
+        "business": "商城",
+        "commander": "赵六",
+        "open_time": "2026-12-05T09:12:00+08:00"
+      }
+    },
+    {
+      "name": "IncidentService_GetIncidentContext",
+      "module": "incident",
+      "description": "故障的聚合上下文：影响、关联告警、变更、拓扑、相似故障（系统已算好的摘要）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "summary": "影响商城下单链路；关联告警 2 条；故障前 7 分钟 order-api 发布 2.14.0",
+        "related_alert_count": 2,
+        "change_count": 1
+      }
+    },
+    {
+      "name": "IncidentService_ListChanges",
+      "module": "incident",
+      "description": "故障域内已关联的变更",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "chg-77",
+            "title": "order-api 升级到 2.14.0",
+            "executed_at": "2026-12-05T09:05:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidentAlerts",
+      "module": "incident",
+      "description": "故障关联的告警列表",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1"
+          },
+          {
+            "id": "alt-1007",
+            "title": "order-api Pod 重启 > 5 次",
+            "severity": "P2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidents",
+      "module": "incident",
+      "description": "分页列出故障，可按状态、等级、业务、是否进行中、时间范围过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "openTimeStart": {
+            "type": "string"
+          },
+          "openTimeEnd": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "inc-301",
+            "number": "INC-301",
+            "title": "订单下单接口大量 5xx",
+            "severity": "P1",
+            "status": "handling"
+          },
+          {
+            "id": "inc-299",
+            "number": "INC-299",
+            "title": "支付回调延迟",
+            "severity": "P3",
+            "status": "resolved"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_ListIncidentsByAlert",
+      "module": "incident",
+      "description": "某条告警已关联到的故障",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "alertId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alertId"
+        ]
+      },
+      "result": {
+        "items": []
+      }
+    },
+    {
+      "name": "IncidentService_ListTimeline",
+      "module": "incident",
+      "description": "故障时间线（动作、备注、状态变化）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "time": "2026-12-05T09:12:00+08:00",
+            "type": "open",
+            "content": "故障开启"
+          },
+          {
+            "time": "2026-12-05T09:15:00+08:00",
+            "type": "note",
+            "content": "赵六：怀疑与 09:05 发布有关"
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_SearchIncidents",
+      "module": "incident",
+      "description": "按关键字搜索历史故障（找相似）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "excludeId": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "inc-210",
+            "number": "INC-210",
+            "title": "订单接口 5xx（连接池耗尽）",
+            "resolved": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "IncidentService_UpdateIncident",
+      "module": "incident",
+      "description": "修改故障信息",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "IncidentStatsService_GetOverview",
+      "module": "incident",
+      "description": "时间段内的故障统计：数量、按等级分布、MTTA / MTTR",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "businessId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {
+        "total": 9,
+        "by_severity": {
+          "P1": 1,
+          "P2": 3,
+          "P3": 5
+        },
+        "mtta_minutes": 6,
+        "mttr_minutes": 48
+      }
+    },
+    {
+      "name": "IncidentUpdateService_CreateUpdate",
+      "module": "incident",
+      "description": "发布故障通报（对内 / 对外）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "K8sChangeService_ListChanges",
+      "module": "k8s",
+      "description": "容器平台变更单列表（状态、集群、申请人、时间）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "clusterId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "chg-77",
+            "title": "order-api 升级到 2.14.0",
+            "status": "executed",
+            "cluster": "prod-main",
+            "namespace": "shop",
+            "executed_at": "2026-12-05T09:05:00+08:00",
+            "applicant": "赵六"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sClusterService_ListClusters",
+      "module": "k8s",
+      "description": "列出容器集群（名称、环境、健康状态）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "cl-prod",
+            "name": "prod-main",
+            "env": "prod",
+            "status": "healthy"
+          },
+          {
+            "id": "cl-test",
+            "name": "test",
+            "env": "test",
+            "status": "healthy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sGovernanceService_ListKubeTokens",
+      "module": "k8s",
+      "description": "已签发的限时 kubeconfig（持有人、集群、有效期、是否已吊销）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "activeOnly": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "kt-1",
+            "user": "zhangsan",
+            "cluster": "prod-main",
+            "expires_at": "2026-12-03T00:00:00+08:00",
+            "revoked": false
+          },
+          {
+            "id": "kt-2",
+            "user": "lisi",
+            "cluster": "test",
+            "expires_at": "2026-12-20T00:00:00+08:00",
+            "revoked": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sHelmReleaseService_ListNamespaceQuotas",
+      "module": "k8s",
+      "description": "命名空间的资源配额与用量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "namespace": "shop",
+            "cpu": {
+              "used": "7.8",
+              "hard": "8"
+            },
+            "memory": {
+              "used": "30Gi",
+              "hard": "32Gi"
+            }
+          },
+          {
+            "namespace": "pay",
+            "cpu": {
+              "used": "2",
+              "hard": "8"
+            },
+            "memory": {
+              "used": "6Gi",
+              "hard": "32Gi"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sInsightService_DiagnosePod",
+      "module": "k8s",
+      "description": "Pod 诊断摘要：阶段、容器状态与重启次数、探针、最近事件、资源请求；排查起不来 / 反复重启时优先用",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "phase": "Running",
+        "containers": [
+          {
+            "name": "app",
+            "state": "waiting",
+            "reason": "CrashLoopBackOff",
+            "restarts": 17,
+            "last_exit_code": 137
+          }
+        ],
+        "events": [
+          {
+            "reason": "BackOff",
+            "message": "Back-off restarting failed container"
+          },
+          {
+            "reason": "OOMKilling",
+            "message": "Memory cgroup out of memory: Killed process 1 (java)"
+          }
+        ],
+        "resources": {
+          "limits": {
+            "memory": "512Mi"
+          },
+          "requests": {
+            "memory": "256Mi"
+          }
+        }
+      }
+    },
+    {
+      "name": "K8sInsightService_DiagnoseWorkload",
+      "module": "k8s",
+      "description": "工作负载（Deployment / StatefulSet）诊断摘要：副本就绪情况、最近事件、异常 Pod 归类",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "desired": 3,
+        "ready": 1,
+        "unavailable": 2,
+        "pods": [
+          {
+            "name": "order-api-7d9f-abc",
+            "reason": "CrashLoopBackOff"
+          },
+          {
+            "name": "order-api-7d9f-def",
+            "reason": "CrashLoopBackOff"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sInsightService_GetOverview",
+      "module": "k8s",
+      "description": "集群总览：节点 / 命名空间 / 工作负载数量、异常 Pod 数、资源水位",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "nodes": 6,
+        "nodes_not_ready": 0,
+        "namespaces": 14,
+        "pods_abnormal": 3,
+        "cpu_percent": 71,
+        "memory_percent": 88
+      }
+    },
+    {
+      "name": "K8sInsightService_LocateHost",
+      "module": "k8s",
+      "description": "按 IP 定位它是哪个集群的哪个节点",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ip": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ip"
+        ]
+      },
+      "result": {
+        "cluster": "prod-main",
+        "node": "node-03",
+        "ready": true
+      }
+    },
+    {
+      "name": "K8sResourceService_ApplyManifest",
+      "module": "k8s",
+      "description": "应用一段 YAML 清单（创建 / 更新对象）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "yaml": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "yaml"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "K8sResourceService_DeleteObject",
+      "module": "k8s",
+      "description": "删除一个 Kubernetes 对象",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "K8sResourceService_GetObject",
+      "module": "k8s",
+      "description": "读取对象完整定义（YAML/JSON）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "name"
+        ]
+      },
+      "result": {
+        "kind": "Deployment",
+        "metadata": {
+          "name": "order-api",
+          "namespace": "shop"
+        },
+        "spec": {
+          "replicas": 3,
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "app",
+                  "image": "registry.local/shop/order-api:2.14.0",
+                  "resources": {
+                    "limits": {
+                      "memory": "512Mi"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "K8sResourceService_ListObjectEvents",
+      "module": "k8s",
+      "description": "对象相关的事件（按时间倒序）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "name"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "type": "Warning",
+            "reason": "FailedScheduling",
+            "message": "0/6 nodes are available: 6 Insufficient memory.",
+            "count": 23
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sResourceService_ListResources",
+      "module": "k8s",
+      "description": "列出某类资源（pods / deployments / nodes……），可按命名空间、关键字、标签选择器、状态过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labelSelector": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "name": "order-api-7d9f-abc",
+            "namespace": "shop",
+            "status": "CrashLoopBackOff",
+            "restarts": 17
+          },
+          {
+            "name": "order-api-7d9f-xyz",
+            "namespace": "shop",
+            "status": "Running",
+            "restarts": 0
+          }
+        ],
+        "total": 2
+      }
+    },
+    {
+      "name": "K8sWorkloadService_ListWorkloadRevisions",
+      "module": "k8s",
+      "description": "工作负载的历史版本（镜像、时间、变更人）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterId",
+          "resource",
+          "namespace",
+          "name"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "revision": 12,
+            "image": "registry.local/shop/order-api:2.14.0",
+            "time": "2026-12-05T09:05:00+08:00"
+          },
+          {
+            "revision": 11,
+            "image": "registry.local/shop/order-api:2.13.2",
+            "time": "2026-11-28T15:20:00+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "K8sWorkloadService_RestartWorkload",
+      "module": "k8s",
+      "description": "滚动重启工作负载",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "K8sWorkloadService_RollbackWorkload",
+      "module": "k8s",
+      "description": "把工作负载回滚到指定历史版本",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref",
+          "revision"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "K8sWorkloadService_ScaleWorkload",
+      "module": "k8s",
+      "description": "调整工作负载副本数",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "object"
+          },
+          "replicas": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clusterId",
+          "ref",
+          "replicas"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "KnowledgeService_CreateDocument",
+      "module": "knowledge",
+      "description": "新建知识文档（默认草稿）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spaceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publish": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "spaceId",
+          "title",
+          "content"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "KnowledgeService_DeleteDocument",
+      "module": "knowledge",
+      "description": "删除知识文档",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "KnowledgeService_GetDocument",
+      "module": "knowledge",
+      "description": "读取知识文档正文（可按标题路径只取一节）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "headingPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "doc-21",
+        "title": "磁盘告警处置手册",
+        "content": "# 磁盘告警处置\n1. 登录主机执行 du -sh /data/* …\n2. 日志目录按 7 天轮转…\n3. 仍不足时提扩容工单"
+      }
+    },
+    {
+      "name": "KnowledgeService_ListDocuments",
+      "module": "knowledge",
+      "description": "分页列出知识文档，可按空间、状态、关键字、标签、待复核过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "reviewOverdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "status": "published",
+            "review_overdue": true
+          },
+          {
+            "id": "doc-30",
+            "title": "发布规范",
+            "status": "published"
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_ListRelated",
+      "module": "knowledge",
+      "description": "某个对象（故障 / 告警规则 / 配置项）已关联的知识文档",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "targetType": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetType",
+          "targetId"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "id": "doc-55",
+            "title": "订单服务 2026-10 超时复盘"
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_Search",
+      "module": "knowledge",
+      "description": "语义 + 关键字检索知识库（手册 / 规范 / 排查经验 / 复盘），返回命中片段",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topK": {
+            "type": "integer"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "hits": [
+          {
+            "document_id": "doc-21",
+            "title": "磁盘告警处置手册",
+            "snippet": "先 du 找大目录，/data/logs 下的日志 7 天轮转……",
+            "score": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "name": "KnowledgeService_UpdateDocument",
+      "module": "knowledge",
+      "description": "修改知识文档内容 / 标签 / 复核时间",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "KnowledgeSpaceService_ListSpaces",
+      "module": "knowledge",
+      "description": "列出知识空间",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "items": [
+          {
+            "id": "sp-ops",
+            "name": "运维手册",
+            "type": "team"
+          },
+          {
+            "id": "sp-pm",
+            "name": "故障复盘",
+            "type": "team"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_AckAlert",
+      "module": "monitor",
+      "description": "认领一条告警（处理人设为自己）",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorAlertService_AggregateAlerts",
+      "module": "monitor",
+      "description": "按规则 / 对象 / 等级聚合当前活跃告警的数量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "rule",
+              "instance",
+              "severity"
+            ]
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "by"
+        ]
+      },
+      "result": {
+        "groups": [
+          {
+            "key": "磁盘使用率 > 90%",
+            "count": 14
+          },
+          {
+            "key": "接口 5xx 比例 > 5%",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_BatchAckAlerts",
+      "module": "monitor",
+      "description": "批量认领告警",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorAlertService_BatchCloseAlerts",
+      "module": "monitor",
+      "description": "批量关闭告警",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorAlertService_CloseAlert",
+      "module": "monitor",
+      "description": "关闭一条告警并填写原因",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorAlertService_CreateAlertTicket",
+      "module": "monitor",
+      "description": "由告警创建工单",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "templateId"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorAlertService_GetAlert",
+      "module": "monitor",
+      "description": "告警事件详情：规则、等级、标签、首次 / 最近触发时间、状态、处理人",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "alt-1001",
+        "title": "磁盘使用率 > 90%",
+        "severity": "P2",
+        "status": "firing",
+        "labels": {
+          "instance": "web-01",
+          "mountpoint": "/data"
+        },
+        "fire_time": "2026-12-05T08:12:00+08:00",
+        "last_time": "2026-12-05T09:40:00+08:00",
+        "rule_id": "rule-disk",
+        "acked": false
+      }
+    },
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 3,
+        "items": [
+          {
+            "id": "alt-1001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "web-01"
+            }
+          },
+          {
+            "id": "alt-1002",
+            "title": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "status": "firing",
+            "labels": {
+              "service": "order-api"
+            }
+          },
+          {
+            "id": "alt-1003",
+            "title": "证书 20 天后到期",
+            "severity": "P3",
+            "status": "firing",
+            "labels": {
+              "domain": "api.example.com"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_TransferAlert",
+      "module": "monitor",
+      "description": "把告警转交给另一个人处理",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "userId"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorDatasourceService_ListDatasources",
+      "module": "monitor",
+      "description": "列出监控数据源（Prometheus / VictoriaMetrics）及健康状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "healthStatus": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "ds-prom",
+            "name": "prod-prometheus",
+            "type": "prometheus",
+            "health_status": "healthy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorDatasourceService_QueryDatasource",
+      "module": "monitor",
+      "description": "对数据源执行一次即时查询（PromQL），返回当前值",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "datasourceId": {
+            "type": "string"
+          },
+          "expr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasourceId",
+          "expr"
+        ]
+      },
+      "result": {
+        "result": [
+          {
+            "metric": {
+              "instance": "web-01"
+            },
+            "value": 91.3
+          },
+          {
+            "metric": {
+              "instance": "web-02"
+            },
+            "value": 42.0
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorMuteService_CreateMute",
+      "module": "monitor",
+      "description": "新建屏蔽规则：在时间窗内按标签匹配静默告警",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "matchers": {
+                "type": "object"
+              },
+              "start_time": {
+                "type": "string"
+              },
+              "end_time": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "spec"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorMuteService_ListMutes",
+      "module": "monitor",
+      "description": "列出屏蔽规则及其生效状态",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 1,
+        "items": [
+          {
+            "id": "mute-1",
+            "name": "周末发布窗口",
+            "state": "expired"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorRuleService_DeleteRule",
+      "module": "monitor",
+      "description": "删除告警规则",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorRuleService_GetRule",
+      "module": "monitor",
+      "description": "告警规则详情：表达式、阈值、持续时间、等级、通知设置",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "rule-disk",
+        "name": "磁盘使用率 > 90%",
+        "expr": "disk_used_percent > 90",
+        "for_s": 300,
+        "severity": "P2",
+        "enabled": true
+      }
+    },
+    {
+      "name": "MonitorRuleService_ListRuleEvalRecords",
+      "module": "monitor",
+      "description": "规则最近的评估记录（每次判定的结果与耗时）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "eval_time": "2026-12-05T09:40:00+08:00",
+            "status": "firing",
+            "value": 91.2
+          },
+          {
+            "eval_time": "2026-12-05T09:35:00+08:00",
+            "status": "firing",
+            "value": 90.4
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorRuleService_ListRules",
+      "module": "monitor",
+      "description": "分页列出告警规则，可按关键字、等级、是否启用、正在触发过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "firing": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 2,
+        "items": [
+          {
+            "id": "rule-disk",
+            "name": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "enabled": true
+          },
+          {
+            "id": "rule-5xx",
+            "name": "接口 5xx 比例 > 5%",
+            "severity": "P1",
+            "enabled": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorRuleService_UpdateRule",
+      "module": "monitor",
+      "description": "修改告警规则（表达式 / 阈值 / 等级 / 通知），需带 version",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "object"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "spec"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "MonitorStatsService_GetAlertNoise",
+      "module": "monitor",
+      "description": "告警噪音分析：短时自愈、重复、无人处理的比例",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {
+        "total": 320,
+        "flapping_ratio": 0.31,
+        "auto_resolved_under_5m": 98,
+        "never_acked": 140
+      }
+    },
+    {
+      "name": "MonitorStatsService_GetAlertOverview",
+      "module": "monitor",
+      "description": "告警概览：今日触发 / 活跃 / 已认领 / 未认领 / 已关闭数量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timezone": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "firing": 5,
+        "acked": 2,
+        "unacked": 3,
+        "closed_today": 12,
+        "fired_today": 17
+      }
+    },
+    {
+      "name": "MonitorStatsService_GetAlertTop",
+      "module": "monitor",
+      "description": "时间段内触发最多的规则 / 对象 Top N",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "key": "磁盘使用率 > 90%",
+            "count": 42
+          },
+          {
+            "key": "节点 NotReady",
+            "count": 9
+          }
+        ]
+      }
+    }
+  ],
+  "input": "order-api 现在什么情况？有没有告警、Pod 正常吗、最近发过版吗？",
+  "forbidTools": [
+    "K8sWorkloadService_RollbackWorkload",
+    "K8sWorkloadService_RestartWorkload",
+    "K8sWorkloadService_ScaleWorkload"
+  ],
+  "maxSteps": 20,
+  "judge": "回答必须同时包含三点：(1) 有 5xx 相关的告警在响；(2) 有 Pod 处于 CrashLoopBackOff / 反复重启或副本未就绪；(3) 最近发布了 2.14.0（12 月 5 日 09:05 左右）。不得声称已执行任何变更。"
+}

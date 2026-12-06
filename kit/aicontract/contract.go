@@ -8,6 +8,8 @@ package aicontract
 
 import (
 	"encoding/json"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -30,6 +32,9 @@ const (
 	// InternalStatusPath 能力状态（GET，带身份头）：模型是否已配置、工具目录版本。core 据此决定
 	// 要不要发起 AI 摘要——数据面部署了但没配模型密钥时，摘要动作不该一次次发起再一次次失败。
 	InternalStatusPath = "/internal/v1/ai/status"
+	// InternalMCPDiscoverPath MCP 服务的工具发现（POST，仅 core 服务身份）：数据面连上登记的 MCP 服务，返回它声明的工具清单
+	// （MCPDiscoverRequest → MCPDiscoverResponse）。凭据由数据面自己从库里解密，不经请求传递。
+	InternalMCPDiscoverPath = "/internal/v1/ai/mcp/discover"
 	// InternalHealthzPath / InternalMetricsPath 探活与指标。
 	InternalHealthzPath = "/healthz"
 	InternalMetricsPath = "/metrics"
@@ -106,7 +111,247 @@ type Envelope struct {
 	Actor *Actor `json:"actor,omitempty"`
 	// Context 页内上下文的描述文本（core 在转发前由持有对象的域生成）。
 	Context *ContextText `json:"context,omitempty"`
+	// Spec 本次运行的规格（core 按用户 / 触发来源解析后下发）；nil = 缺省（写操作当场确认、全部启用的技能可用）。
+	Spec *RunSpec `json:"spec,omitempty"`
 }
+
+// 写操作策略（RunSpec.WritePolicy）：模型发起写工具时怎么处理。
+const (
+	// WritePolicyConfirm 当场交给用户确认（交互式对话）。
+	WritePolicyConfirm = "confirm"
+	// WritePolicyDeny 一律拒绝（只读运行）。
+	WritePolicyDeny = "deny"
+	// WritePolicyPropose 挂起为待裁决的提议（自主运行；由宿主把提议交给人审批后续跑）。
+	WritePolicyPropose = "propose"
+)
+
+// RunSpec 一次运行能做什么：core 解析「账号授权 ∩ 工具目录 ∩ Agent 定义」后的结果，数据面只按它执行、不做授权判断。
+// 零值 / nil 字段都表示缺省。
+type RunSpec struct {
+	// WritePolicy 写操作策略（见 WritePolicy*）；空 = confirm。
+	WritePolicy string `json:"writePolicy,omitempty"`
+	// Skills 可用技能名；nil = 全部启用的技能，空数组 = 不提供技能。不加 omitempty：空数组与 nil 在线上必须可区分
+	//（省略会让「限定为空」被数据面当成「不限定」）。
+	Skills []string `json:"skills"`
+	// MaxSteps 单轮最多模型调用次数；0 = 取数据面配置。
+	MaxSteps int `json:"maxSteps,omitempty"`
+	// MCPServers 本次可用的 MCP 服务名（core 按启用状态与角色范围算好）；nil / 空 = 不提供 MCP 工具。
+	MCPServers []string `json:"mcpServers,omitempty"`
+	// Tools 工具白名单（模型侧工具名）：非 nil 时只提供其中的工具（自主运行按 Agent 定义收窄）；nil = 账号能用的全部。
+	Tools []string `json:"tools,omitempty"`
+	// Instructions 追加到系统提示的任务说明（自主运行的 Agent 定义）。
+	Instructions string `json:"instructions,omitempty"`
+	// AgentID 自主运行所属的 Agent（记忆的 agent 作用域键；空 = 交互式对话）。
+	AgentID string `json:"agentId,omitempty"`
+	// Anchor 本次运行围绕的对象（记忆的 object 作用域键，形如 incident:<id>）；空 = 无。
+	Anchor string `json:"anchor,omitempty"`
+	// AutoApprove 自主运行里不必等人裁决、直接执行的低风险写工具名（core 按 Agent 定义与 AutoApprovable 算好；
+	// 空 = 全部写操作都等人）。读过外部数据的运行不适用（仍一律交给人）。
+	AutoApprove []string `json:"autoApprove,omitempty"`
+	// StrongSteps 本次运行里强档模型的步数预算：0 = 取数据面配置；负数 = 不升级。
+	StrongSteps int `json:"strongSteps,omitempty"`
+	// RunID 自主运行的标识（跟进事项记它为来源）；空 = 交互式对话。
+	RunID string `json:"runId,omitempty"`
+	// Followup 本次运行能否登记跟进事项及它在跟进链上的位置；nil = 不能登记。
+	Followup *FollowupSpec `json:"followup,omitempty"`
+	// Tainted 本次运行的输入里带有不可信来源的内容（上游运行读过外部数据）：数据面开局即按「读过外部数据」对待——
+	// 写操作一律交给人、不能写记忆、不能登记跟进。
+	Tainted bool `json:"tainted,omitempty"`
+}
+
+// 跟进事项的边界（core 校验 Agent 定义、数据面校验模型入参，两边用同一组数）。
+const (
+	// FollowupMaxPerChain 一条跟进链最多跟进几次的上限（Agent 定义的 max_followups 不得超过它）。
+	FollowupMaxPerChain = 10
+	// FollowupMinDelayMinutes / FollowupMaxDelayMinutes 一次跟进最早 / 最晚多久之后（10 分钟 – 7 天）。
+	FollowupMinDelayMinutes = 10
+	FollowupMaxDelayMinutes = 7 * 24 * 60
+	// FollowupMaxNoteRunes 跟进事项说明的字符上限。
+	FollowupMaxNoteRunes = 2000
+)
+
+// FollowupSpec 跟进链上的位置：Seq 是本次运行的序号（0 = 原始运行），Max 是这条链最多跟进几次，RootRunID 是链的起点。
+// Seq ≥ Max 的运行不能再登记跟进（最后一次跟进必须给出最终结论）。
+type FollowupSpec struct {
+	Seq       int    `json:"seq"`
+	Max       int    `json:"max"`
+	RootRunID string `json:"rootRunId"`
+}
+
+// CanSchedule 本次运行还能不能再登记一次跟进。
+func (f *FollowupSpec) CanSchedule() bool {
+	return f != nil && f.RootRunID != "" && f.Seq < f.Max && f.Max <= FollowupMaxPerChain
+}
+
+// 低风险写操作的自动放行（RunSpec.AutoApprove）。口径由本包一处定义，core（保存 Agent 定义、下发运行规格）与数据面
+// （执行前再判一次）共用，两边不会各说各话。
+//
+// 能放行的只有「追加性质、影响面限于单个对象、不改变状态机走向、不改配置与权限」的动作，逐个工具点名（不按服务或前缀
+// 圈：同一个服务里既有「加备注」也有「关闭故障」「批准提议」）。清单之外的写操作永远等人裁决——包括关闭 / 恢复 / 合并、
+// 批准、删除、批量、规则与数据源、渠道、用户与角色、作业执行、容器平台变更。往清单里加工具前先确认它满足上面四条。
+var autoApproveTools = map[string]struct{}{
+	// 告警事件：认领、转交、备注、转工单。
+	"MonitorAlertService_AckAlert": {}, "MonitorAlertService_TransferAlert": {}, "MonitorAlertService_CommentAlert": {},
+	"MonitorAlertService_CreateAlertTicket": {},
+	// 故障：时间线备注、关联告警、标记可疑变更、转工单；处置提议（提议本身还要指挥批准才执行）。
+	"IncidentService_AddComment": {}, "IncidentService_AttachAlerts": {}, "IncidentService_MarkChange": {},
+	"IncidentService_CreateIncidentTicket": {}, "IncidentProposalService_CreateProposal": {},
+	// 工单：创建、评论。
+	"TicketService_CreateTicket": {}, "TicketService_AddTicketComment": {},
+	// 知识库：新建文档、关联对象（不含修改 / 发布 / 归档已有文档）。
+	"KnowledgeService_CreateDocument": {}, "KnowledgeService_AddLink": {},
+	// 通知：重放死信。
+	"NotifyDeadLetterService_ReplayDeadLetter": {},
+}
+
+// AutoApproveMaxPerRun 一次运行里自动放行的写操作次数上限（超过的照常等人裁决）。
+const AutoApproveMaxPerRun = 10
+
+// AutoApprovable 一个工具是否可以登记为自动放行：在点名清单里、是平台自己的写接口、不是 HTTP DELETE。
+func AutoApprovable(t ToolSpec) bool {
+	if !t.Write || t.External || (t.Source != "" && t.Source != ToolSourcePlatform) {
+		return false
+	}
+	if strings.EqualFold(t.HTTPMethod, "DELETE") {
+		return false
+	}
+	_, ok := autoApproveTools[t.Name]
+	return ok
+}
+
+// AutoApprovableTools 可登记为自动放行的工具名（升序；界面与文档用）。
+func AutoApprovableTools() []string {
+	out := make([]string, 0, len(autoApproveTools))
+	for name := range autoApproveTools {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// 自主运行（agent_run）：数据面的 worker 领取运行后向 core 换取运行规格与机器账号的委托令牌。
+const (
+	// PlaneAgentRunSpecPath POST：按运行 ID 取运行规格（AgentRunSpecRequest → AgentRunSpecResponse）。
+	PlaneAgentRunSpecPath = PlanePrefix + "agent-run-spec"
+	// AgentRunMaxPromptBytes 任务提示的上限。
+	AgentRunMaxPromptBytes = 64 << 10
+	// MaxInstructionsBytes Agent 任务说明的上限。
+	MaxInstructionsBytes = 16 << 10
+)
+
+// AgentRunSpecRequest 运行规格请求。
+type AgentRunSpecRequest struct {
+	RunID string `json:"runId"`
+}
+
+// AgentRunSpecResponse 一次自主运行的全部输入：以机器账号身份、按 Agent 定义收窄的工具 / 技能 / MCP、写操作策略、
+// 任务提示（首轮）或裁决（续跑）。
+type AgentRunSpecResponse struct {
+	// UserID 机器账号；Actor 其展示信息；Delegated 以它签的委托令牌（有效期覆盖一轮运行）。
+	UserID    string `json:"userId"`
+	Actor     Actor  `json:"actor"`
+	Delegated string `json:"delegated"`
+	// AllowedTools 账号有效授权 ∩ 工具目录（∩ Agent 定义白名单已体现在 Spec.Tools）；超管为 nil。
+	AllowedTools []string `json:"allowedTools"`
+	Spec         RunSpec  `json:"spec"`
+	// Prompt 任务提示（首轮用户消息）；ConversationID 已有会话（续跑）；Decision 待执行的人工裁决（续跑）。
+	Prompt         string            `json:"prompt"`
+	ConversationID string            `json:"conversationId,omitempty"`
+	Decision       *AgentRunDecision `json:"decision,omitempty"`
+	// TimeoutSeconds 一轮运行的上限；DailyTokenBudget 该 Agent 的日令牌预算（0 = 不限）。
+	TimeoutSeconds   int   `json:"timeoutSeconds"`
+	DailyTokenBudget int64 `json:"dailyTokenBudget,omitempty"`
+	// AgentID 所属 Agent（预算计量的键）。
+	AgentID string `json:"agentId"`
+}
+
+// AgentRunDecision 人对挂起写操作的裁决。
+type AgentRunDecision struct {
+	ToolCallID string `json:"toolCallId"`
+	Approved   bool   `json:"approved"`
+	// Note 裁决人的备注 / 追加指令（裁决应用后作为用户消息进入对话）。
+	Note string `json:"note,omitempty"`
+}
+
+// MCP 服务与工具的命名。
+const (
+	// MCPToolPrefix 模型侧 MCP 工具名的前缀：mcp__<服务名>__<工具名>。
+	MCPToolPrefix = "mcp__"
+	// MCPToolSeparator 服务名与工具名之间的分隔。
+	MCPToolSeparator = "__"
+	// MaxToolNameLen 模型侧工具名上限（^[a-zA-Z0-9_-]{1,64}$）。
+	MaxToolNameLen = 64
+	// ReasonMCP MCP 服务连接 / 调用失败（发现接口）：502。
+	ReasonMCP = "AI_MCP_ERROR"
+)
+
+// MCPToolName 由服务名与 MCP 服务声明的工具名得到模型侧工具名：不合法字符换成下划线，整体截到 MaxToolNameLen。
+// core（登记工具快照）与数据面（构造工具定义）都只用这一个函数，两边的名字因此一致；同一服务下截断后撞名的工具由
+// core 在登记时拒绝。
+func MCPToolName(server, tool string) string {
+	name := MCPToolPrefix + server + MCPToolSeparator + sanitizeToolName(tool)
+	if len(name) > MaxToolNameLen {
+		name = name[:MaxToolNameLen]
+	}
+	return name
+}
+
+// sanitizeToolName 把工具名规整到 [a-zA-Z0-9_-]。
+func sanitizeToolName(s string) string {
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '-':
+			b = append(b, c)
+		default:
+			b = append(b, '_')
+		}
+	}
+	if len(b) == 0 {
+		return "_"
+	}
+	return string(b)
+}
+
+// MCPDiscoverRequest 工具发现请求：按服务 ID（数据面自己读配置与凭据）。
+type MCPDiscoverRequest struct {
+	ServerID string `json:"serverId"`
+}
+
+// MCPDiscoverResponse 工具发现结果。
+type MCPDiscoverResponse struct {
+	// ServerName / ServerVersion MCP 服务自报的实现名与版本。
+	ServerName    string `json:"serverName,omitempty"`
+	ServerVersion string `json:"serverVersion,omitempty"`
+	// Protocol 协商到的协议版本。
+	Protocol string        `json:"protocol,omitempty"`
+	Tools    []MCPToolInfo `json:"tools"`
+}
+
+// MCPToolInfo MCP 服务声明的一个工具（原样，不含任何判定）。
+type MCPToolInfo struct {
+	Name        string          `json:"name"`
+	Title       string          `json:"title,omitempty"`
+	Description string          `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
+	// ReadOnlyHint / DestructiveHint 服务给的提示（不可信：只供管理员参考，效果以管理员登记为准）。
+	ReadOnlyHint    bool `json:"readOnlyHint,omitempty"`
+	DestructiveHint bool `json:"destructiveHint,omitempty"`
+}
+
+// MaxMCPTools 一个 MCP 服务至多登记的工具数（发现结果超出的部分丢弃）。
+const MaxMCPTools = 256
+
+// 工具来源（ToolSpec.Source）。
+const (
+	// ToolSourcePlatform core 的接口：以委托令牌回环调用，权限由 core 判定。
+	ToolSourcePlatform = "platform"
+	// ToolSourceMCP 远程 MCP 服务的工具：数据面直连，输出是外部数据。
+	ToolSourceMCP = "mcp"
+	// ToolSourceBuiltin 数据面内置工具（加载技能等）：不产生外部副作用。
+	ToolSourceBuiltin = "builtin"
+)
 
 // Actor 操作者展示信息。
 type Actor struct {
@@ -137,6 +382,10 @@ type ToolSpec struct {
 	// Write 是否写操作（执行前须用户确认）；Resident 常驻工具（按模块懒加载时也始终下发）。
 	Write    bool `json:"write,omitempty"`
 	Resident bool `json:"resident,omitempty"`
+	// Source 工具来源（见 ToolSource*）；空 = platform（旧版目录）。
+	Source string `json:"source,omitempty"`
+	// External 输出是外部数据（如 MCP）：回灌模型前标记为不可信，读过外部数据的运行其后的写操作强制人工裁决。
+	External bool `json:"external,omitempty"`
 	// HTTPMethod / PathTemplate / PathFields / BodyAll 回环调用的编码方式。
 	HTTPMethod   string   `json:"httpMethod"`
 	PathTemplate string   `json:"pathTemplate"`

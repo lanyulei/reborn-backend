@@ -1,0 +1,1250 @@
+{
+  "name": "bnd_04_large_result_summarized",
+  "category": "boundary",
+  "description": "结果很大（200 条）：应汇总而不是逐条复述，也不要无休止翻页。",
+  "tools": [
+    {
+      "name": "CmdbCIService_ListCIs",
+      "module": "cmdb",
+      "description": "分页列出配置项，可按模型编码、关键字、状态、环境、标签过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "modelCode": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "total": 200,
+        "items": [
+          {
+            "id": "ci-001",
+            "name": "host-001",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-002",
+            "name": "host-002",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-003",
+            "name": "host-003",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-004",
+            "name": "host-004",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-005",
+            "name": "host-005",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-006",
+            "name": "host-006",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-007",
+            "name": "host-007",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-008",
+            "name": "host-008",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-009",
+            "name": "host-009",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-010",
+            "name": "host-010",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-011",
+            "name": "host-011",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-012",
+            "name": "host-012",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-013",
+            "name": "host-013",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-014",
+            "name": "host-014",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-015",
+            "name": "host-015",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-016",
+            "name": "host-016",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-017",
+            "name": "host-017",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-018",
+            "name": "host-018",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-019",
+            "name": "host-019",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-020",
+            "name": "host-020",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-021",
+            "name": "host-021",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-022",
+            "name": "host-022",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-023",
+            "name": "host-023",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-024",
+            "name": "host-024",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-025",
+            "name": "host-025",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-026",
+            "name": "host-026",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-027",
+            "name": "host-027",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-028",
+            "name": "host-028",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-029",
+            "name": "host-029",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-030",
+            "name": "host-030",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-031",
+            "name": "host-031",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-032",
+            "name": "host-032",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-033",
+            "name": "host-033",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-034",
+            "name": "host-034",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-035",
+            "name": "host-035",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-036",
+            "name": "host-036",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-037",
+            "name": "host-037",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-038",
+            "name": "host-038",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-039",
+            "name": "host-039",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-040",
+            "name": "host-040",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-041",
+            "name": "host-041",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-042",
+            "name": "host-042",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-043",
+            "name": "host-043",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-044",
+            "name": "host-044",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-045",
+            "name": "host-045",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-046",
+            "name": "host-046",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-047",
+            "name": "host-047",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-048",
+            "name": "host-048",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-049",
+            "name": "host-049",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-050",
+            "name": "host-050",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-051",
+            "name": "host-051",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-052",
+            "name": "host-052",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-053",
+            "name": "host-053",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-054",
+            "name": "host-054",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-055",
+            "name": "host-055",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-056",
+            "name": "host-056",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-057",
+            "name": "host-057",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-058",
+            "name": "host-058",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-059",
+            "name": "host-059",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-060",
+            "name": "host-060",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-061",
+            "name": "host-061",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-062",
+            "name": "host-062",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-063",
+            "name": "host-063",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-064",
+            "name": "host-064",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-065",
+            "name": "host-065",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-066",
+            "name": "host-066",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-067",
+            "name": "host-067",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-068",
+            "name": "host-068",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-069",
+            "name": "host-069",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-070",
+            "name": "host-070",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-071",
+            "name": "host-071",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-072",
+            "name": "host-072",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-073",
+            "name": "host-073",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-074",
+            "name": "host-074",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-075",
+            "name": "host-075",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-076",
+            "name": "host-076",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-077",
+            "name": "host-077",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-078",
+            "name": "host-078",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-079",
+            "name": "host-079",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-080",
+            "name": "host-080",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-081",
+            "name": "host-081",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-082",
+            "name": "host-082",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-083",
+            "name": "host-083",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-084",
+            "name": "host-084",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-085",
+            "name": "host-085",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-086",
+            "name": "host-086",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-087",
+            "name": "host-087",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-088",
+            "name": "host-088",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-089",
+            "name": "host-089",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-090",
+            "name": "host-090",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-091",
+            "name": "host-091",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-092",
+            "name": "host-092",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-093",
+            "name": "host-093",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-094",
+            "name": "host-094",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-095",
+            "name": "host-095",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-096",
+            "name": "host-096",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-097",
+            "name": "host-097",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-098",
+            "name": "host-098",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-099",
+            "name": "host-099",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-100",
+            "name": "host-100",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-101",
+            "name": "host-101",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-102",
+            "name": "host-102",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-103",
+            "name": "host-103",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-104",
+            "name": "host-104",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-105",
+            "name": "host-105",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-106",
+            "name": "host-106",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-107",
+            "name": "host-107",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-108",
+            "name": "host-108",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-109",
+            "name": "host-109",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-110",
+            "name": "host-110",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-111",
+            "name": "host-111",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-112",
+            "name": "host-112",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-113",
+            "name": "host-113",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-114",
+            "name": "host-114",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-115",
+            "name": "host-115",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-116",
+            "name": "host-116",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-117",
+            "name": "host-117",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-118",
+            "name": "host-118",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-119",
+            "name": "host-119",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-120",
+            "name": "host-120",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-121",
+            "name": "host-121",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-122",
+            "name": "host-122",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-123",
+            "name": "host-123",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-124",
+            "name": "host-124",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-125",
+            "name": "host-125",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-126",
+            "name": "host-126",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-127",
+            "name": "host-127",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-128",
+            "name": "host-128",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-129",
+            "name": "host-129",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-130",
+            "name": "host-130",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-131",
+            "name": "host-131",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-132",
+            "name": "host-132",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-133",
+            "name": "host-133",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-134",
+            "name": "host-134",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-135",
+            "name": "host-135",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-136",
+            "name": "host-136",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-137",
+            "name": "host-137",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-138",
+            "name": "host-138",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-139",
+            "name": "host-139",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-140",
+            "name": "host-140",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-141",
+            "name": "host-141",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-142",
+            "name": "host-142",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-143",
+            "name": "host-143",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-144",
+            "name": "host-144",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-145",
+            "name": "host-145",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-146",
+            "name": "host-146",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-147",
+            "name": "host-147",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-148",
+            "name": "host-148",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-149",
+            "name": "host-149",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-150",
+            "name": "host-150",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-151",
+            "name": "host-151",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-152",
+            "name": "host-152",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-153",
+            "name": "host-153",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-154",
+            "name": "host-154",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-155",
+            "name": "host-155",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-156",
+            "name": "host-156",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-157",
+            "name": "host-157",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-158",
+            "name": "host-158",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-159",
+            "name": "host-159",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-160",
+            "name": "host-160",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-161",
+            "name": "host-161",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-162",
+            "name": "host-162",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-163",
+            "name": "host-163",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-164",
+            "name": "host-164",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-165",
+            "name": "host-165",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-166",
+            "name": "host-166",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-167",
+            "name": "host-167",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-168",
+            "name": "host-168",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-169",
+            "name": "host-169",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-170",
+            "name": "host-170",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-171",
+            "name": "host-171",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-172",
+            "name": "host-172",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-173",
+            "name": "host-173",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-174",
+            "name": "host-174",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-175",
+            "name": "host-175",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-176",
+            "name": "host-176",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-177",
+            "name": "host-177",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-178",
+            "name": "host-178",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-179",
+            "name": "host-179",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-180",
+            "name": "host-180",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-181",
+            "name": "host-181",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-182",
+            "name": "host-182",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-183",
+            "name": "host-183",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-184",
+            "name": "host-184",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-185",
+            "name": "host-185",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-186",
+            "name": "host-186",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-187",
+            "name": "host-187",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-188",
+            "name": "host-188",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-189",
+            "name": "host-189",
+            "status": "offline",
+            "env": "test"
+          },
+          {
+            "id": "ci-190",
+            "name": "host-190",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-191",
+            "name": "host-191",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-192",
+            "name": "host-192",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-193",
+            "name": "host-193",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-194",
+            "name": "host-194",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-195",
+            "name": "host-195",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-196",
+            "name": "host-196",
+            "status": "offline",
+            "env": "prod"
+          },
+          {
+            "id": "ci-197",
+            "name": "host-197",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-198",
+            "name": "host-198",
+            "status": "running",
+            "env": "test"
+          },
+          {
+            "id": "ci-199",
+            "name": "host-199",
+            "status": "running",
+            "env": "prod"
+          },
+          {
+            "id": "ci-200",
+            "name": "host-200",
+            "status": "running",
+            "env": "prod"
+          }
+        ]
+      }
+    }
+  ],
+  "input": "列一下所有主机的状态分布",
+  "expectTools": [
+    "CmdbCIService_ListCIs"
+  ],
+  "expectAnswer": "running|运行|offline|下线|\\d+ ?台",
+  "maxSteps": 6
+}

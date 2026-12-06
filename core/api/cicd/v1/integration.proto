@@ -1,0 +1,430 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdCredentialService 凭据：以环境变量形式注入作业的密文（项目级或全局）。密文只写不读。
+// 类型：1=单个密文 2=用户名+口令（另注入 <名称>_USERNAME）。受保护（protected）的凭据只注入受保护
+// 分支 / 标签的运行与生产类环境的发布。
+service CicdCredentialService {
+  // ListCicdCredentials 查询凭据（project_id 为空 = 全局）。
+  rpc ListCicdCredentials(ListCicdCredentialsRequest) returns (ListCicdCredentialsResponse) {
+    option (system.v1.perm) = "cicd.credential.list_cicd_credentials";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {get: "/api/v1/cicd/credential"};
+    option (system.v1.title) = "查询交付凭据";
+  }
+  // CreateCicdCredential 新建凭据；名称重复返回 409 CICD_CREDENTIAL_EXISTS。
+  rpc CreateCicdCredential(CreateCicdCredentialRequest) returns (CreateCicdCredentialResponse) {
+    option (system.v1.perm) = "cicd.credential.create_cicd_credential";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/credential"
+      body: "*"
+    };
+    option (system.v1.title) = "新建交付凭据";
+  }
+  // UpdateCicdCredential 编辑凭据；secret 不传 = 保留原值。
+  rpc UpdateCicdCredential(UpdateCicdCredentialRequest) returns (UpdateCicdCredentialResponse) {
+    option (system.v1.perm) = "cicd.credential.update_cicd_credential";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      put: "/api/v1/cicd/credential/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑交付凭据";
+  }
+  // DeleteCicdCredential 删除凭据（引用它的运行此后拿不到该变量）。
+  rpc DeleteCicdCredential(DeleteCicdCredentialRequest) returns (DeleteCicdCredentialResponse) {
+    option (system.v1.perm) = "cicd.credential.delete_cicd_credential";
+    option (google.api.http) = {delete: "/api/v1/cicd/credential/{id}"};
+    option (system.v1.title) = "删除交付凭据";
+  }
+}
+
+// CicdScmSourceService 代码源：GitLab / GitHub / Gitea / Gitee 的一个实例。访问令牌与 webhook 密钥只写不读。
+// 登记时按出站策略校验地址，并可测试连接。
+service CicdScmSourceService {
+  // ListCicdScmSources 查询代码源。
+  rpc ListCicdScmSources(ListCicdScmSourcesRequest) returns (ListCicdScmSourcesResponse) {
+    option (system.v1.perm) = "cicd.scm.list_cicd_scm_sources";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {get: "/api/v1/cicd/scm"};
+    option (system.v1.title) = "查询代码源";
+  }
+  // CreateCicdScmSource 新建代码源；名称重复返回 409 CICD_SCM_EXISTS。
+  rpc CreateCicdScmSource(CreateCicdScmSourceRequest) returns (CreateCicdScmSourceResponse) {
+    option (system.v1.perm) = "cicd.scm.create_cicd_scm_source";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/scm"
+      body: "*"
+    };
+    option (system.v1.title) = "新建代码源";
+  }
+  // UpdateCicdScmSource 编辑代码源；token / webhook_secret 不传 = 保留原值。
+  rpc UpdateCicdScmSource(UpdateCicdScmSourceRequest) returns (UpdateCicdScmSourceResponse) {
+    option (system.v1.perm) = "cicd.scm.update_cicd_scm_source";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      put: "/api/v1/cicd/scm/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑代码源";
+  }
+  // DeleteCicdScmSource 删除代码源；仍被应用引用返回 409 CICD_SCM_IN_USE。
+  rpc DeleteCicdScmSource(DeleteCicdScmSourceRequest) returns (DeleteCicdScmSourceResponse) {
+    option (system.v1.perm) = "cicd.scm.delete_cicd_scm_source";
+    option (google.api.http) = {delete: "/api/v1/cicd/scm/{id}"};
+    option (system.v1.title) = "删除代码源";
+  }
+  // TestCicdScmSource 测试连接：用登记的令牌访问代码平台，返回登录身份与能力。
+  rpc TestCicdScmSource(TestCicdScmSourceRequest) returns (TestCicdScmSourceResponse) {
+    option (system.v1.perm) = "cicd.scm.test_cicd_scm_source";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/scm/{id}:test"
+      body: "*"
+    };
+    option (system.v1.title) = "测试代码源连接";
+  }
+  // SearchCicdRepos 按关键字搜索代码源里的仓库（接入向导用）。
+  rpc SearchCicdRepos(SearchCicdReposRequest) returns (SearchCicdReposResponse) {
+    option (system.v1.perm) = "cicd.scm.search_cicd_repos";
+    option (google.api.http) = {get: "/api/v1/cicd/scm/{id}/repo"};
+    option (system.v1.title) = "搜索仓库";
+  }
+  // ListCicdRepoBranches 列出仓库的分支（手动运行选分支用）。
+  rpc ListCicdRepoBranches(ListCicdRepoBranchesRequest) returns (ListCicdRepoBranchesResponse) {
+    option (system.v1.perm) = "cicd.scm.list_cicd_repo_branches";
+    option (google.api.http) = {get: "/api/v1/cicd/scm/{id}/branch"};
+    option (system.v1.title) = "查询仓库分支";
+  }
+}
+
+// CicdRegistryService 镜像仓库：通用 Registry v2 或 Harbor。口令只写不读。
+service CicdRegistryService {
+  // ListCicdRegistries 查询镜像仓库。
+  rpc ListCicdRegistries(ListCicdRegistriesRequest) returns (ListCicdRegistriesResponse) {
+    option (system.v1.perm) = "cicd.registry.list_cicd_registries";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {get: "/api/v1/cicd/registry"};
+    option (system.v1.title) = "查询镜像仓库";
+  }
+  // CreateCicdRegistry 新建镜像仓库；名称重复返回 409 CICD_REGISTRY_EXISTS。
+  rpc CreateCicdRegistry(CreateCicdRegistryRequest) returns (CreateCicdRegistryResponse) {
+    option (system.v1.perm) = "cicd.registry.create_cicd_registry";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/registry"
+      body: "*"
+    };
+    option (system.v1.title) = "新建镜像仓库";
+  }
+  // UpdateCicdRegistry 编辑镜像仓库；secret 不传 = 保留原值。
+  rpc UpdateCicdRegistry(UpdateCicdRegistryRequest) returns (UpdateCicdRegistryResponse) {
+    option (system.v1.perm) = "cicd.registry.update_cicd_registry";
+    // 响应复用含只写密文字段的 Spec 结构（值恒为空）：不进入助手工具目录。
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      put: "/api/v1/cicd/registry/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑镜像仓库";
+  }
+  // DeleteCicdRegistry 删除镜像仓库；仍被应用引用返回 409 CICD_REGISTRY_IN_USE。
+  rpc DeleteCicdRegistry(DeleteCicdRegistryRequest) returns (DeleteCicdRegistryResponse) {
+    option (system.v1.perm) = "cicd.registry.delete_cicd_registry";
+    option (google.api.http) = {delete: "/api/v1/cicd/registry/{id}"};
+    option (system.v1.title) = "删除镜像仓库";
+  }
+}
+
+// ---------- 凭据 ----------
+
+message CicdCredentialSpec {
+  // project_id 所属项目；空 = 全局（全局凭据对全部项目可用）。
+  string project_id = 1;
+  // name 变量名：字母 / 下划线开头，字母、数字、下划线，至多 64 字符；不得以 REBORN_ / CI_ 开头。
+  string name = 2 [(buf.validate.field).string = {pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"}];
+  // kind 类型：1=单个密文 2=用户名+口令。
+  int32 kind = 3 [(buf.validate.field).int32 = {in: [1, 2]}];
+  // username 用户名（kind=2）。
+  string username = 4 [(buf.validate.field).string.max_len = 128];
+  // secret 密文明文，只写不读；编辑时不传 = 保留原值。
+  optional string secret = 5 [(buf.validate.field).string.max_len = 65536];
+  // protected 受保护。
+  bool protected = 6;
+  string description = 7 [(buf.validate.field).string.max_len = 255];
+}
+
+message CicdCredential {
+  string id = 1;
+  CicdCredentialSpec spec = 2;
+  string project_name = 3;
+  int32 version = 4;
+  google.protobuf.Timestamp create_time = 5;
+  google.protobuf.Timestamp update_time = 6;
+  string update_user_id = 7;
+  string update_user_name = 8;
+}
+
+message ListCicdCredentialsRequest {
+  // project_id 项目；空 = 全局凭据。
+  optional string project_id = 1;
+  // keyword 关键字，模糊匹配。
+  optional string keyword = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message ListCicdCredentialsResponse {
+  repeated CicdCredential items = 1;
+}
+
+message CreateCicdCredentialRequest {
+  // spec 可编辑内容（整体替换）。
+  CicdCredentialSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+message CreateCicdCredentialResponse {
+  CicdCredential credential = 1;
+}
+
+message UpdateCicdCredentialRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdCredentialSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdCredentialResponse {
+  CicdCredential credential = 1;
+}
+
+message DeleteCicdCredentialRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdCredentialResponse {}
+
+// ---------- 代码源 ----------
+
+message CicdScmSourceSpec {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // kind 类型：1=GitLab 2=GitHub 3=Gitea 4=Gitee。
+  int32 kind = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 4
+  }];
+  // base_url 实例地址（如 https://gitlab.example.com）；GitHub 为 https://github.com 或企业版地址。
+  string base_url = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+  // token 访问令牌明文，只写不读；编辑时不传 = 保留原值。
+  optional string token = 4 [(buf.validate.field).string.max_len = 1024];
+  // webhook_secret webhook 签名密钥；不传且首次创建 = 平台随机生成。
+  optional string webhook_secret = 5 [(buf.validate.field).string.max_len = 256];
+  // ca_cert 自签 CA（PEM），可选。
+  string ca_cert = 6 [(buf.validate.field).string.max_len = 16384];
+  bool enabled = 7;
+  string description = 8 [(buf.validate.field).string.max_len = 255];
+}
+
+message CicdScmSource {
+  string id = 1;
+  CicdScmSourceSpec spec = 2;
+  bool has_token = 3;
+  // webhook_url 代码平台应投递到的地址（手动配置 webhook 时用）。
+  string webhook_url = 4;
+  // app_count 引用本代码源的应用数。
+  int32 app_count = 5;
+  int32 version = 6;
+  google.protobuf.Timestamp create_time = 7;
+  google.protobuf.Timestamp update_time = 8;
+  string update_user_id = 9;
+  string update_user_name = 10;
+}
+
+message ListCicdScmSourcesRequest {
+  // keyword 关键字，模糊匹配。
+  optional string keyword = 1 [(buf.validate.field).string.max_len = 64];
+}
+
+message ListCicdScmSourcesResponse {
+  repeated CicdScmSource items = 1;
+}
+
+message CreateCicdScmSourceRequest {
+  // spec 可编辑内容（整体替换）。
+  CicdScmSourceSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+message CreateCicdScmSourceResponse {
+  CicdScmSource source = 1;
+}
+
+message UpdateCicdScmSourceRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdScmSourceSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdScmSourceResponse {
+  CicdScmSource source = 1;
+}
+
+message DeleteCicdScmSourceRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdScmSourceResponse {}
+
+message TestCicdScmSourceRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message TestCicdScmSourceResponse {
+  // ok 是否连通且令牌有效；message 说明（失败原因或登录身份）。
+  bool ok = 1;
+  string message = 2;
+  // login 令牌对应的账号名。
+  string login = 3;
+}
+
+// CicdRepo 代码平台里的一个仓库。
+message CicdRepo {
+  // path 仓库路径（group/project）。
+  string path = 1;
+  string name = 2;
+  string url = 3;
+  string default_branch = 4;
+  string description = 5;
+}
+
+message SearchCicdReposRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // keyword 关键字，模糊匹配。
+  string keyword = 2 [(buf.validate.field).string.max_len = 128];
+}
+
+message SearchCicdReposResponse {
+  repeated CicdRepo items = 1;
+}
+
+message ListCicdRepoBranchesRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // repo 仓库路径。
+  string repo = 2 [(buf.validate.field).string = {
+    min_len: 3
+    max_len: 255
+  }];
+  // keyword 关键字，模糊匹配。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 128];
+}
+
+message ListCicdRepoBranchesResponse {
+  repeated string branches = 1;
+  string default_branch = 2;
+}
+
+// ---------- 镜像仓库 ----------
+
+message CicdRegistrySpec {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // kind 类型：1=通用 Registry v2 2=Harbor。
+  int32 kind = 2 [(buf.validate.field).int32 = {in: [1, 2]}];
+  // server 推送地址 host[:port]（如 harbor.example.com）。
+  string server = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // prefix 镜像路径前缀（如 reborn/），可空。
+  string prefix = 4 [(buf.validate.field).string.max_len = 255];
+  string username = 5 [(buf.validate.field).string.max_len = 128];
+  // secret 口令明文，只写不读；编辑时不传 = 保留原值。
+  optional string secret = 6 [(buf.validate.field).string.max_len = 4096];
+  // insecure 允许 HTTP / 自签证书。
+  bool insecure = 7;
+  bool enabled = 8;
+  string description = 9 [(buf.validate.field).string.max_len = 255];
+}
+
+message CicdRegistry {
+  string id = 1;
+  CicdRegistrySpec spec = 2;
+  bool has_secret = 3;
+  int32 app_count = 4;
+  int32 version = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+  string update_user_id = 8;
+  string update_user_name = 9;
+}
+
+message ListCicdRegistriesRequest {
+  // keyword 关键字，模糊匹配。
+  optional string keyword = 1 [(buf.validate.field).string.max_len = 64];
+}
+
+message ListCicdRegistriesResponse {
+  repeated CicdRegistry items = 1;
+}
+
+message CreateCicdRegistryRequest {
+  // spec 可编辑内容（整体替换）。
+  CicdRegistrySpec spec = 1 [(buf.validate.field).required = true];
+}
+
+message CreateCicdRegistryResponse {
+  CicdRegistry registry = 1;
+}
+
+message UpdateCicdRegistryRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 可编辑内容（整体替换）。
+  CicdRegistrySpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号：与当前不一致返回 409。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+message UpdateCicdRegistryResponse {
+  CicdRegistry registry = 1;
+}
+
+message DeleteCicdRegistryRequest {
+  // id 对象 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdRegistryResponse {}

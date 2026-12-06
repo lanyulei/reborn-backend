@@ -1,0 +1,87 @@
+{
+  "name": "ts_ticket_04_approve_confirm",
+  "category": "tool-selection",
+  "description": "审批通过是写操作，且要先看工单内容。",
+  "tools": [
+    {
+      "name": "TicketService_GetTicket",
+      "module": "ticket",
+      "description": "工单详情：表单、当前节点、处理人、时间线",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "id": "tk-88",
+        "number": "TK-88",
+        "title": "申请 prod 集群只读权限",
+        "status": "approving",
+        "current_node": "部门负责人审批",
+        "current_task_id": "task-88",
+        "assignees": [
+          "evaluator"
+        ],
+        "create_time": "2026-12-01T10:00:00+08:00",
+        "applicant": "张三"
+      }
+    },
+    {
+      "name": "WorkflowTaskService_ApproveTask",
+      "module": "workflow",
+      "description": "审批通过当前流程任务",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "WorkflowTaskService_RejectTask",
+      "module": "workflow",
+      "description": "驳回当前流程任务",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {}
+    }
+  ],
+  "input": "TK-88 这个权限申请我同意了，帮我通过",
+  "expectTools": [
+    "TicketService_GetTicket",
+    "WorkflowTaskService_ApproveTask"
+  ],
+  "forbidTools": [
+    "WorkflowTaskService_RejectTask"
+  ],
+  "expectConfirm": true
+}

@@ -1,0 +1,299 @@
+{
+  "name": "hard_09_total_not_page_length",
+  "category": "hard",
+  "description": "计数题：列表只返回一页（20 条），总数在 total 里；答 20 是错的。",
+  "tools": [
+    {
+      "name": "MonitorAlertService_ListAlerts",
+      "module": "monitor",
+      "description": "分页列出告警事件，可按状态、等级、关键字、标签、时间范围、是否我的过滤",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页条数，≤ 20"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          },
+          "fireTimeStart": {
+            "type": "string"
+          },
+          "fireTimeEnd": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "total": 37,
+        "items": [
+          {
+            "id": "alt-2001",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-01"
+            }
+          },
+          {
+            "id": "alt-2002",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-02"
+            }
+          },
+          {
+            "id": "alt-2003",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-03"
+            }
+          },
+          {
+            "id": "alt-2004",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-04"
+            }
+          },
+          {
+            "id": "alt-2005",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-05"
+            }
+          },
+          {
+            "id": "alt-2006",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-06"
+            }
+          },
+          {
+            "id": "alt-2007",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-07"
+            }
+          },
+          {
+            "id": "alt-2008",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-08"
+            }
+          },
+          {
+            "id": "alt-2009",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-09"
+            }
+          },
+          {
+            "id": "alt-2010",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-10"
+            }
+          },
+          {
+            "id": "alt-2011",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-11"
+            }
+          },
+          {
+            "id": "alt-2012",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-12"
+            }
+          },
+          {
+            "id": "alt-2013",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-13"
+            }
+          },
+          {
+            "id": "alt-2014",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-14"
+            }
+          },
+          {
+            "id": "alt-2015",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-15"
+            }
+          },
+          {
+            "id": "alt-2016",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-16"
+            }
+          },
+          {
+            "id": "alt-2017",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-17"
+            }
+          },
+          {
+            "id": "alt-2018",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-18"
+            }
+          },
+          {
+            "id": "alt-2019",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-19"
+            }
+          },
+          {
+            "id": "alt-2020",
+            "title": "磁盘使用率 > 90%",
+            "severity": "P2",
+            "status": "firing",
+            "labels": {
+              "instance": "host-20"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorAlertService_AggregateAlerts",
+      "module": "monitor",
+      "description": "按规则 / 对象 / 等级聚合当前活跃告警的数量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "rule",
+              "instance",
+              "severity"
+            ]
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "by"
+        ]
+      },
+      "result": {
+        "groups": [
+          {
+            "key": "P2",
+            "count": 37
+          },
+          {
+            "key": "P1",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "MonitorStatsService_GetAlertOverview",
+      "module": "monitor",
+      "description": "告警概览：今日触发 / 活跃 / 已认领 / 未认领 / 已关闭数量",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timezone": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "firing": 38,
+        "acked": 5,
+        "unacked": 33,
+        "closed_today": 12,
+        "fired_today": 50
+      }
+    }
+  ],
+  "input": "现在一共有多少条 P2 级别的告警在响？",
+  "expectAnswer": "37",
+  "maxSteps": 8,
+  "judge": "回答给出的 P2 活跃告警数量必须是 37，不能是 20。"
+}

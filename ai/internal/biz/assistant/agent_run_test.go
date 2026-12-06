@@ -52,25 +52,53 @@ type runHarness struct {
 	store   *testfake.AssistantStore
 	model   *testfake.ChatModel
 	invoker *stubInvoker
+	skills  *testfake.SkillStore
+	memory  *testfake.MemoryStore
+	turns   *testfake.TurnStore
+	follow  *testfake.FollowupStore
+	mcp     biz.MCPTools
+	catalog biz.ToolCatalog
+	cfg     biz.AgentConfig
 	uc      *biz.AgentUsecase
 	events  []biz.Event
 }
 
 func newRunHarness() *runHarness {
-	h := &runHarness{store: testfake.NewAssistantStore(), model: testfake.NewChatModel(), invoker: &stubInvoker{result: &biz.InvokeResult{StatusCode: 200, Body: json.RawMessage(`{}`)}}}
-	h.uc = biz.NewAgentUsecase(biz.AgentDeps{
-		Convs:   h.store.Conversations(),
-		Msgs:    h.store.Messages(),
-		Calls:   h.store.ToolCalls(),
-		Model:   h.model,
-		Invoker: h.invoker,
-		Perms:   stubActor{},
-		Actors:  stubActor{},
-		Catalog: runCatalog,
-		Cfg:     biz.AgentConfig{Enabled: true, Timeout: time.Minute, MaxSteps: 5, MaxConcurrentRuns: 2},
-		Logger:  slog.Default(),
-	})
+	h := &runHarness{
+		store: testfake.NewAssistantStore(), model: testfake.NewChatModel(), skills: testfake.NewSkillStore(), memory: testfake.NewMemoryStore(), turns: testfake.NewTurnStore(), follow: testfake.NewFollowupStore(),
+		invoker: &stubInvoker{result: &biz.InvokeResult{StatusCode: 200, Body: json.RawMessage(`{}`)}},
+		catalog: runCatalog,
+		cfg:     biz.AgentConfig{Enabled: true, Timeout: time.Minute, MaxSteps: 5, MaxConcurrentRuns: 2},
+	}
+	h.rebuild(h.model)
 	return h
+}
+
+// rebuild 按当前的目录 / 配置重新装配用例（换模型、换目录、改配置后调用）。
+func (h *runHarness) rebuild(model biz.ChatModel) {
+	h.uc = biz.NewAgentUsecase(biz.AgentDeps{
+		Convs:     h.store.Conversations(),
+		Msgs:      h.store.Messages(),
+		Calls:     h.store.ToolCalls(),
+		Model:     model,
+		Invoker:   h.invoker,
+		Perms:     stubActor{},
+		Actors:    stubActor{},
+		Catalog:   h.catalog,
+		Skills:    h.skills,
+		MCP:       h.mcp,
+		Memory:    h.memory,
+		Turns:     h.turns,
+		Followups: h.follow,
+		Cfg:       h.cfg,
+		Logger:    slog.Default(),
+	})
+}
+
+// useCatalog 换一份工具目录。
+func (h *runHarness) useCatalog(catalog biz.ToolCatalog) {
+	h.catalog = catalog
+	h.rebuild(h.model)
 }
 
 func (h *runHarness) run(ctx context.Context, in biz.RunInput) error {

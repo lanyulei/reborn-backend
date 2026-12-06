@@ -33,8 +33,12 @@ type Bootstrap struct {
 	Llm *LLM `protobuf:"bytes,4,opt,name=llm,proto3" json:"llm,omitempty"`
 	// complete 一次性补全（供 core 的监控 / 故障 AI 摘要调用）的预算。
 	Complete *Complete `protobuf:"bytes,7,opt,name=complete,proto3" json:"complete,omitempty"`
-	// outbound 出站地址策略（llm.base_url 的模型接口）：缺省拒绝私网、回环与链路本地地址。core 的地址不受这一段约束。
-	Outbound      *kitconf.Outbound `protobuf:"bytes,8,opt,name=outbound,proto3" json:"outbound,omitempty"`
+	// outbound 出站地址策略（llm.base_url 的模型接口与 MCP 服务地址）：缺省拒绝私网、回环与链路本地地址。core 的地址不受这一段约束。
+	Outbound *kitconf.Outbound `protobuf:"bytes,8,opt,name=outbound,proto3" json:"outbound,omitempty"`
+	// notify 凭据解密主密钥（与 core notify.master.key 同一密钥）：MCP 服务的凭据由 core 加密写入，本服务解密后连接。
+	Notify *Notify `protobuf:"bytes,9,opt,name=notify,proto3" json:"notify,omitempty"`
+	// embedding 记忆语义检索的向量化服务（可选）。
+	Embedding     *Embedding `protobuf:"bytes,10,opt,name=embedding,proto3" json:"embedding,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -111,6 +115,66 @@ func (x *Bootstrap) GetOutbound() *kitconf.Outbound {
 	return nil
 }
 
+func (x *Bootstrap) GetNotify() *Notify {
+	if x != nil {
+		return x.Notify
+	}
+	return nil
+}
+
+func (x *Bootstrap) GetEmbedding() *Embedding {
+	if x != nil {
+		return x.Embedding
+	}
+	return nil
+}
+
+// Notify 凭据解密配置（复用通知域主密钥）。
+type Notify struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// master 主密钥。
+	Master        *kitconf.Master `protobuf:"bytes,1,opt,name=master,proto3" json:"master,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Notify) Reset() {
+	*x = Notify{}
+	mi := &file_conf_conf_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Notify) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Notify) ProtoMessage() {}
+
+func (x *Notify) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Notify.ProtoReflect.Descriptor instead.
+func (*Notify) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Notify) GetMaster() *kitconf.Master {
+	if x != nil {
+		return x.Master
+	}
+	return nil
+}
+
 // Server 监听配置。
 type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -125,7 +189,7 @@ type Server struct {
 
 func (x *Server) Reset() {
 	*x = Server{}
-	mi := &file_conf_conf_proto_msgTypes[1]
+	mi := &file_conf_conf_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -137,7 +201,7 @@ func (x *Server) String() string {
 func (*Server) ProtoMessage() {}
 
 func (x *Server) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[1]
+	mi := &file_conf_conf_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -150,7 +214,7 @@ func (x *Server) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server.ProtoReflect.Descriptor instead.
 func (*Server) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Server) GetHttp() *kitconf.HTTP {
@@ -177,7 +241,7 @@ type Data struct {
 
 func (x *Data) Reset() {
 	*x = Data{}
-	mi := &file_conf_conf_proto_msgTypes[2]
+	mi := &file_conf_conf_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -189,7 +253,7 @@ func (x *Data) String() string {
 func (*Data) ProtoMessage() {}
 
 func (x *Data) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[2]
+	mi := &file_conf_conf_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -202,7 +266,7 @@ func (x *Data) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Data.ProtoReflect.Descriptor instead.
 func (*Data) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{2}
+	return file_conf_conf_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Data) GetDatabase() *kitconf.Database {
@@ -227,7 +291,7 @@ type Plane struct {
 
 func (x *Plane) Reset() {
 	*x = Plane{}
-	mi := &file_conf_conf_proto_msgTypes[3]
+	mi := &file_conf_conf_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -239,7 +303,7 @@ func (x *Plane) String() string {
 func (*Plane) ProtoMessage() {}
 
 func (x *Plane) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[3]
+	mi := &file_conf_conf_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -252,7 +316,7 @@ func (x *Plane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Plane.ProtoReflect.Descriptor instead.
 func (*Plane) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{3}
+	return file_conf_conf_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Plane) GetInternalKey() string {
@@ -295,13 +359,32 @@ type LLM struct {
 	MaxSteps int32 `protobuf:"varint,8,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
 	// max_concurrent_runs 单实例并发轮次上限（自我保护）；缺省 8。
 	MaxConcurrentRuns int32 `protobuf:"varint,9,opt,name=max_concurrent_runs,json=maxConcurrentRuns,proto3" json:"max_concurrent_runs,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// disable_compaction 关闭长会话的上下文摘要压缩（窗口装不下的早期轮次由模型摘要成一段保存）；缺省开启。
+	DisableCompaction bool `protobuf:"varint,10,opt,name=disable_compaction,json=disableCompaction,proto3" json:"disable_compaction,omitempty"`
+	// fast_model 快速档模型（同一端点）：摘要压缩、写操作执行说明、子代理、技能蒸馏等不需要强推理的调用走它；
+	// 为空时全部用 model。
+	FastModel string `protobuf:"bytes,11,opt,name=fast_model,json=fastModel,proto3" json:"fast_model,omitempty"`
+	// disable_intent_summary 关闭写操作挂起前的「执行说明」生成（每次挂起多一次快速档模型调用）；缺省开启。
+	DisableIntentSummary bool `protobuf:"varint,12,opt,name=disable_intent_summary,json=disableIntentSummary,proto3" json:"disable_intent_summary,omitempty"`
+	// disable_verification 关闭自主运行结论落地前的核验（每次结论多一到两次快速档模型调用）；缺省开启。
+	DisableVerification bool `protobuf:"varint,13,opt,name=disable_verification,json=disableVerification,proto3" json:"disable_verification,omitempty"`
+	// fast 快速档的独立接入（可以是另一家供应商）：设置了 model 即生效并覆盖 fast_model；base_url / api_key 留空沿用上面的。
+	Fast *ModelEndpoint `protobuf:"bytes,14,opt,name=fast,proto3" json:"fast,omitempty"`
+	// strong 强档：本轮出现吃力迹象（结构化结论不合格、工具接连出错、步数快用完、结论核验没过）后，剩下的模型调用走它；
+	// 未设置 model 时不升级（仍用 model）。
+	Strong *ModelEndpoint `protobuf:"bytes,15,opt,name=strong,proto3" json:"strong,omitempty"`
+	// fallback 备用模型：某一档的接入不可用（熔断打开，或请求在产生任何输出之前失败于网络 / 5xx / 限流）时改走它，
+	// 而不是让整轮失败；未设置 model 时没有备用。建议配在另一家供应商上。
+	Fallback *ModelEndpoint `protobuf:"bytes,16,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	// strong_steps_per_turn 一轮里强档模型最多用几步（升级的成本上限）；缺省 8，负数 = 不升级。Agent 定义可以另给自己的预算。
+	StrongStepsPerTurn int32 `protobuf:"varint,17,opt,name=strong_steps_per_turn,json=strongStepsPerTurn,proto3" json:"strong_steps_per_turn,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *LLM) Reset() {
 	*x = LLM{}
-	mi := &file_conf_conf_proto_msgTypes[4]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -313,7 +396,7 @@ func (x *LLM) String() string {
 func (*LLM) ProtoMessage() {}
 
 func (x *LLM) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[4]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -326,7 +409,7 @@ func (x *LLM) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LLM.ProtoReflect.Descriptor instead.
 func (*LLM) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{4}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *LLM) GetBaseUrl() string {
@@ -385,6 +468,195 @@ func (x *LLM) GetMaxConcurrentRuns() int32 {
 	return 0
 }
 
+func (x *LLM) GetDisableCompaction() bool {
+	if x != nil {
+		return x.DisableCompaction
+	}
+	return false
+}
+
+func (x *LLM) GetFastModel() string {
+	if x != nil {
+		return x.FastModel
+	}
+	return ""
+}
+
+func (x *LLM) GetDisableIntentSummary() bool {
+	if x != nil {
+		return x.DisableIntentSummary
+	}
+	return false
+}
+
+func (x *LLM) GetDisableVerification() bool {
+	if x != nil {
+		return x.DisableVerification
+	}
+	return false
+}
+
+func (x *LLM) GetFast() *ModelEndpoint {
+	if x != nil {
+		return x.Fast
+	}
+	return nil
+}
+
+func (x *LLM) GetStrong() *ModelEndpoint {
+	if x != nil {
+		return x.Strong
+	}
+	return nil
+}
+
+func (x *LLM) GetFallback() *ModelEndpoint {
+	if x != nil {
+		return x.Fallback
+	}
+	return nil
+}
+
+func (x *LLM) GetStrongStepsPerTurn() int32 {
+	if x != nil {
+		return x.StrongStepsPerTurn
+	}
+	return 0
+}
+
+// ModelEndpoint 一个模型接入点（OpenAI 兼容）。base_url / api_key 留空时沿用 llm 的缺省值；api_key 一律经环境变量注入
+// （REBORN_LLM_FAST_API_KEY / REBORN_LLM_STRONG_API_KEY / REBORN_LLM_FALLBACK_API_KEY）。
+type ModelEndpoint struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	BaseUrl       string                 `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	ApiKey        string                 `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	Model         string                 `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ModelEndpoint) Reset() {
+	*x = ModelEndpoint{}
+	mi := &file_conf_conf_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ModelEndpoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ModelEndpoint) ProtoMessage() {}
+
+func (x *ModelEndpoint) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ModelEndpoint.ProtoReflect.Descriptor instead.
+func (*ModelEndpoint) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ModelEndpoint) GetBaseUrl() string {
+	if x != nil {
+		return x.BaseUrl
+	}
+	return ""
+}
+
+func (x *ModelEndpoint) GetApiKey() string {
+	if x != nil {
+		return x.ApiKey
+	}
+	return ""
+}
+
+func (x *ModelEndpoint) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+// Embedding 记忆语义检索的向量化服务（OpenAI 兼容 /v1/embeddings；维度固定 1024，与知识库同口径）。
+// api_key 经 REBORN_EMBEDDING_API_KEY 注入；为空即停用，记忆按时间召回。
+type Embedding struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	BaseUrl string                 `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	ApiKey  string                 `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	Model   string                 `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
+	// timeout 单次请求超时；缺省 10s。
+	Timeout       *durationpb.Duration `protobuf:"bytes,4,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Embedding) Reset() {
+	*x = Embedding{}
+	mi := &file_conf_conf_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Embedding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Embedding) ProtoMessage() {}
+
+func (x *Embedding) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Embedding.ProtoReflect.Descriptor instead.
+func (*Embedding) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *Embedding) GetBaseUrl() string {
+	if x != nil {
+		return x.BaseUrl
+	}
+	return ""
+}
+
+func (x *Embedding) GetApiKey() string {
+	if x != nil {
+		return x.ApiKey
+	}
+	return ""
+}
+
+func (x *Embedding) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Embedding) GetTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.Timeout
+	}
+	return nil
+}
+
 // Complete 一次性补全的调用方预算（按身份头里的服务名各计一份）。
 type Complete struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -399,7 +671,7 @@ type Complete struct {
 
 func (x *Complete) Reset() {
 	*x = Complete{}
-	mi := &file_conf_conf_proto_msgTypes[5]
+	mi := &file_conf_conf_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +683,7 @@ func (x *Complete) String() string {
 func (*Complete) ProtoMessage() {}
 
 func (x *Complete) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[5]
+	mi := &file_conf_conf_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +696,7 @@ func (x *Complete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Complete.ProtoReflect.Descriptor instead.
 func (*Complete) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{5}
+	return file_conf_conf_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Complete) GetDailyPromptTokenBudget() int64 {
@@ -452,7 +724,7 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xec\x01\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xc1\x02\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
@@ -460,7 +732,12 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x05plane\x18\x03 \x01(\v2\v.conf.PlaneR\x05plane\x12\x1b\n" +
 	"\x03llm\x18\x04 \x01(\v2\t.conf.LLMR\x03llm\x12*\n" +
 	"\bcomplete\x18\a \x01(\v2\x0e.conf.CompleteR\bcomplete\x12-\n" +
-	"\boutbound\x18\b \x01(\v2\x11.kitconf.OutboundR\boutbound\"A\n" +
+	"\boutbound\x18\b \x01(\v2\x11.kitconf.OutboundR\boutbound\x12$\n" +
+	"\x06notify\x18\t \x01(\v2\f.conf.NotifyR\x06notify\x12-\n" +
+	"\tembedding\x18\n" +
+	" \x01(\v2\x0f.conf.EmbeddingR\tembedding\"1\n" +
+	"\x06Notify\x12'\n" +
+	"\x06master\x18\x01 \x01(\v2\x0f.kitconf.MasterR\x06master\"A\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\"5\n" +
@@ -469,7 +746,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x05Plane\x12!\n" +
 	"\finternal_key\x18\x01 \x01(\tR\vinternalKey\x12\x1b\n" +
 	"\tcore_addr\x18\x02 \x01(\tR\bcoreAddr\x12B\n" +
-	"\x0fcatalog_refresh\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x0ecatalogRefresh\"\xda\x02\n" +
+	"\x0fcatalog_refresh\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x0ecatalogRefresh\"\xcb\x05\n" +
 	"\x03LLM\x12\x19\n" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x14\n" +
@@ -478,7 +755,26 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x13llm_connect_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x11llmConnectTimeout\x12<\n" +
 	"\ftool_timeout\x18\a \x01(\v2\x19.google.protobuf.DurationR\vtoolTimeout\x12\x1b\n" +
 	"\tmax_steps\x18\b \x01(\x05R\bmaxSteps\x12.\n" +
-	"\x13max_concurrent_runs\x18\t \x01(\x05R\x11maxConcurrentRuns\"\xaf\x01\n" +
+	"\x13max_concurrent_runs\x18\t \x01(\x05R\x11maxConcurrentRuns\x12-\n" +
+	"\x12disable_compaction\x18\n" +
+	" \x01(\bR\x11disableCompaction\x12\x1d\n" +
+	"\n" +
+	"fast_model\x18\v \x01(\tR\tfastModel\x124\n" +
+	"\x16disable_intent_summary\x18\f \x01(\bR\x14disableIntentSummary\x121\n" +
+	"\x14disable_verification\x18\r \x01(\bR\x13disableVerification\x12'\n" +
+	"\x04fast\x18\x0e \x01(\v2\x13.conf.ModelEndpointR\x04fast\x12+\n" +
+	"\x06strong\x18\x0f \x01(\v2\x13.conf.ModelEndpointR\x06strong\x12/\n" +
+	"\bfallback\x18\x10 \x01(\v2\x13.conf.ModelEndpointR\bfallback\x121\n" +
+	"\x15strong_steps_per_turn\x18\x11 \x01(\x05R\x12strongStepsPerTurn\"Y\n" +
+	"\rModelEndpoint\x12\x19\n" +
+	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
+	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x14\n" +
+	"\x05model\x18\x03 \x01(\tR\x05model\"\x8a\x01\n" +
+	"\tEmbedding\x12\x19\n" +
+	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
+	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x14\n" +
+	"\x05model\x18\x03 \x01(\tR\x05model\x123\n" +
+	"\atimeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\xaf\x01\n" +
 	"\bComplete\x129\n" +
 	"\x19daily_prompt_token_budget\x18\x01 \x01(\x03R\x16dailyPromptTokenBudget\x12A\n" +
 	"\x1ddaily_completion_token_budget\x18\x02 \x01(\x03R\x1adailyCompletionTokenBudget\x12%\n" +
@@ -496,37 +792,48 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: conf.Bootstrap
-	(*Server)(nil),              // 1: conf.Server
-	(*Data)(nil),                // 2: conf.Data
-	(*Plane)(nil),               // 3: conf.Plane
-	(*LLM)(nil),                 // 4: conf.LLM
-	(*Complete)(nil),            // 5: conf.Complete
-	(*kitconf.Outbound)(nil),    // 6: kitconf.Outbound
-	(*kitconf.HTTP)(nil),        // 7: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 8: kitconf.Database
-	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
+	(*Notify)(nil),              // 1: conf.Notify
+	(*Server)(nil),              // 2: conf.Server
+	(*Data)(nil),                // 3: conf.Data
+	(*Plane)(nil),               // 4: conf.Plane
+	(*LLM)(nil),                 // 5: conf.LLM
+	(*ModelEndpoint)(nil),       // 6: conf.ModelEndpoint
+	(*Embedding)(nil),           // 7: conf.Embedding
+	(*Complete)(nil),            // 8: conf.Complete
+	(*kitconf.Outbound)(nil),    // 9: kitconf.Outbound
+	(*kitconf.Master)(nil),      // 10: kitconf.Master
+	(*kitconf.HTTP)(nil),        // 11: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 12: kitconf.Database
+	(*durationpb.Duration)(nil), // 13: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
-	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
-	2,  // 1: conf.Bootstrap.data:type_name -> conf.Data
-	3,  // 2: conf.Bootstrap.plane:type_name -> conf.Plane
-	4,  // 3: conf.Bootstrap.llm:type_name -> conf.LLM
-	5,  // 4: conf.Bootstrap.complete:type_name -> conf.Complete
-	6,  // 5: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
-	7,  // 6: conf.Server.http:type_name -> kitconf.HTTP
-	8,  // 7: conf.Data.database:type_name -> kitconf.Database
-	9,  // 8: conf.Plane.catalog_refresh:type_name -> google.protobuf.Duration
-	9,  // 9: conf.LLM.timeout:type_name -> google.protobuf.Duration
-	9,  // 10: conf.LLM.llm_connect_timeout:type_name -> google.protobuf.Duration
-	9,  // 11: conf.LLM.tool_timeout:type_name -> google.protobuf.Duration
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	2,  // 0: conf.Bootstrap.server:type_name -> conf.Server
+	3,  // 1: conf.Bootstrap.data:type_name -> conf.Data
+	4,  // 2: conf.Bootstrap.plane:type_name -> conf.Plane
+	5,  // 3: conf.Bootstrap.llm:type_name -> conf.LLM
+	8,  // 4: conf.Bootstrap.complete:type_name -> conf.Complete
+	9,  // 5: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
+	1,  // 6: conf.Bootstrap.notify:type_name -> conf.Notify
+	7,  // 7: conf.Bootstrap.embedding:type_name -> conf.Embedding
+	10, // 8: conf.Notify.master:type_name -> kitconf.Master
+	11, // 9: conf.Server.http:type_name -> kitconf.HTTP
+	12, // 10: conf.Data.database:type_name -> kitconf.Database
+	13, // 11: conf.Plane.catalog_refresh:type_name -> google.protobuf.Duration
+	13, // 12: conf.LLM.timeout:type_name -> google.protobuf.Duration
+	13, // 13: conf.LLM.llm_connect_timeout:type_name -> google.protobuf.Duration
+	13, // 14: conf.LLM.tool_timeout:type_name -> google.protobuf.Duration
+	6,  // 15: conf.LLM.fast:type_name -> conf.ModelEndpoint
+	6,  // 16: conf.LLM.strong:type_name -> conf.ModelEndpoint
+	6,  // 17: conf.LLM.fallback:type_name -> conf.ModelEndpoint
+	13, // 18: conf.Embedding.timeout:type_name -> google.protobuf.Duration
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -540,7 +847,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -233,8 +233,8 @@ func TestNewServersAndRunnerByRole(t *testing.T) {
 	}
 }
 
-// 执行节点协议监听的接入令牌失败限量：同一来源连续 20 次令牌无效后，第 21 次 429（即使令牌正确）；节点被停用的
-// 403 不计失败；窗口过后恢复。
+// 执行节点协议监听的接入令牌失败限量：同一来源（节点 ID + 来源地址，见 runnerSourceKey）连续 20 次令牌无效后，
+// 第 21 次 429（即使令牌正确）；节点被停用的 403 不计失败；窗口过后恢复。
 func TestRunnerAPIAuthFailureLimit(t *testing.T) {
 	svc, _, _, token := newService(t)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -245,8 +245,11 @@ func TestRunnerAPIAuthFailureLimit(t *testing.T) {
 	}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
+	// 同一节点 ID、错误的密钥（令牌被重置后旧令牌的形态）。
+	id, _, _ := jobcontract.ParseRunnerToken(token)
+	stale := id + "." + strings.Repeat("x", 43)
 	for i := range httpx.AuthFailureLimit {
-		if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, "bad"); code != http.StatusUnauthorized {
+		if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, stale); code != http.StatusUnauthorized {
 			t.Fatalf("failure %d: status %d, want 401", i+1, code)
 		}
 	}
@@ -256,5 +259,103 @@ func TestRunnerAPIAuthFailureLimit(t *testing.T) {
 	now = now.Add(httpx.AuthFailureWindow)
 	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, token); code != http.StatusOK {
 		t.Fatalf("after the window: status %d, want 200", code)
+	}
+}
+
+// 运行节点端口不得经 DefaultServeMux 回退暴露 pprof 或任何未注册路径。
+func TestRunnerAPIDoesNotFallBackToDefaultMux(t *testing.T) {
+	svc, _, _, _ := newService(t)
+	srv, err := NewRunnerAPIServer(conf.Roles{conf.RoleEngine: {}}, &conf.Server{Runner: &conf.Server_RunnerAPI{Addr: "127.0.0.1:0", AllowPlaintext: true}}, svc, testLogger(), httpx.NewAuthFailureWindow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	for _, path := range []string{"/debug/pprof/", "/debug/pprof/heap", "/nope"} {
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("GET %s = %d, want 404", path, resp.StatusCode)
+		}
+	}
+}
+
+// 认证失败按节点计而不是按来源地址：同一出口地址（NAT）后面的两个节点，其中一个令牌被重置后狂刷 401，另一个照常工作；
+// 被刷的节点自己（即使换回正确令牌）被封；解析不出节点 ID 的垃圾令牌按来源地址计，也不连坐持有效令牌的节点。
+func TestRunnerAPIAuthFailureKeyedByNode(t *testing.T) {
+	store, obs := biztest.NewStore(), biztest.NewObserver()
+	const idA, idB = "018f0000-0000-7000-8000-0000000000a1", "018f0000-0000-7000-8000-0000000000b2"
+	tokenA, hashA, err := jobcontract.NewRunnerToken(idA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenB, hashB, err := jobcontract.NewRunnerToken(idB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.AddRunner(biz.Runner{ID: idA, Enabled: true, TokenHash: hashA})
+	store.AddRunner(biz.Runner{ID: idB, Enabled: true, TokenHash: hashB})
+	svc := service.NewRunnerService(biz.NewRunnerUsecase(store, store, store, store, store, &biztest.Opener{}, obs, testLogger()), testLogger())
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	window := throttle.NewWindow(throttle.WindowOptions{Per: httpx.AuthFailureWindow, MaxFailures: httpx.AuthFailureLimit, Now: func() time.Time { return now }})
+	srv, err := NewRunnerAPIServer(conf.Roles{conf.RoleEngine: {}}, &conf.Server{Runner: &conf.Server_RunnerAPI{Addr: "127.0.0.1:0", AllowPlaintext: true}}, svc, testLogger(), window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	// 节点 A 的令牌被重置：旧令牌形态仍合法（能解析出 A 的 ID），密钥不对 → 401 × 20。
+	staleA := idA + "." + strings.Repeat("x", 43)
+	for i := range httpx.AuthFailureLimit {
+		if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, staleA); code != http.StatusUnauthorized {
+			t.Fatalf("stale token %d: status %d, want 401", i+1, code)
+		}
+	}
+	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, tokenA); code != http.StatusTooManyRequests {
+		t.Fatalf("node A after 20 failures: status %d, want 429 even with the right token", code)
+	}
+	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, tokenB); code != http.StatusOK {
+		t.Fatalf("node B from the same address must not be throttled: status %d", code)
+	}
+	// 解析不出节点 ID 的令牌按来源地址计：刷满之后同地址的无令牌 / 垃圾令牌请求被封，但 B 的有效令牌仍按 node:B 计、不受影响。
+	for i := range httpx.AuthFailureLimit {
+		if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, "garbage"); code != http.StatusUnauthorized {
+			t.Fatalf("garbage token %d: status %d, want 401", i+1, code)
+		}
+	}
+	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, "garbage"); code != http.StatusTooManyRequests {
+		t.Fatalf("ip-keyed source after 20 failures: status %d, want 429", code)
+	}
+	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, tokenB); code != http.StatusOK {
+		t.Fatalf("node B must still pass while the bare address is throttled: status %d", code)
+	}
+	now = now.Add(httpx.AuthFailureWindow)
+	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, tokenA); code != http.StatusOK {
+		t.Fatalf("node A after the window: status %d, want 200", code)
+	}
+}
+
+func TestRunnerSourceKey(t *testing.T) {
+	t.Parallel()
+	const id = "018f0000-0000-7000-8000-0000000000a1"
+	req := httptest.NewRequest(http.MethodPost, "/x", nil)
+	req.RemoteAddr = "203.0.113.9:4000"
+	if got := runnerSourceKey(req); got != "203.0.113.9" {
+		t.Fatalf("no token: key = %q, want the source address", got)
+	}
+	req.Header.Set("Authorization", "Bearer not-a-token")
+	if got := runnerSourceKey(req); got != "203.0.113.9" {
+		t.Fatalf("unparsable token: key = %q, want the source address", got)
+	}
+	req.Header.Set("Authorization", "bearer "+id+"."+strings.Repeat("s", 43))
+	if got := runnerSourceKey(req); got != "node:"+id+"@203.0.113.9" {
+		t.Fatalf("runner token: key = %q", got)
+	}
+	req.RemoteAddr = ""
+	if got := runnerSourceKey(req); got != "node:"+id {
+		t.Fatalf("runner token without address: key = %q", got)
 	}
 }

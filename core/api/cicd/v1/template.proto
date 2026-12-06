@@ -1,0 +1,237 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "cicd/v1/pipeline.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdTemplateService 流水线模板的版本管理（管理端）。内置模板是每个 key 的 0 版；在它之上可以派生新版本：
+// draft（草稿，可编辑、可自测）→ canary（灰度：只对 canary_project_ids 里的项目可见）→ released（全量；同 key 只有一个
+// released，发布新 released 时旧的自动置 withdrawn 并记「被 vN 取代」）；canary / released 可随时 withdraw（撤回）。
+// 撤回后不自动恢复旧版本：没有 released 版本时模板列表退回内置的 0 版。流水线保存时记下 模板@版本，模板有新的 released
+// 版本时流水线详情提示可升级（UpgradeCicdPipelineTemplate）。
+service CicdTemplateService {
+  // ListCicdTemplateVersions 模板版本列表（可按 key 过滤；版本号降序；附各版本的流水线使用数）。
+  rpc ListCicdTemplateVersions(ListCicdTemplateVersionsRequest) returns (ListCicdTemplateVersionsResponse) {
+    option (system.v1.perm) = "cicd.template.list_cicd_template_versions";
+    option (google.api.http) = {get: "/api/v1/cicd/template-version"};
+    option (system.v1.title) = "查询模板版本";
+  }
+  // GetCicdTemplateVersion 模板版本详情（含 YAML 与参数）。
+  rpc GetCicdTemplateVersion(GetCicdTemplateVersionRequest) returns (GetCicdTemplateVersionResponse) {
+    option (system.v1.perm) = "cicd.template.get_cicd_template_version";
+    option (google.api.http) = {get: "/api/v1/cicd/template-version/{id}"};
+    option (system.v1.title) = "查询模板版本详情";
+  }
+  // CreateCicdTemplateVersion 新建草稿版本：从内置模板（key）、已有版本（from_version_id）或一条平台定义的流水线
+  // （from_pipeline_id，「另存为模板」）派生；版本号 = 该 key 现有最大版本 + 1。
+  rpc CreateCicdTemplateVersion(CreateCicdTemplateVersionRequest) returns (CreateCicdTemplateVersionResponse) {
+    option (system.v1.perm) = "cicd.template.create_cicd_template_version";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/template-version"
+      body: "*"
+    };
+    option (system.v1.title) = "新建模板版本";
+  }
+  // UpdateCicdTemplateVersion 编辑草稿（只有 draft 可改）：名称、说明、适用语言、参数表、YAML；保存前按参数缺省值渲染并编译校验。
+  rpc UpdateCicdTemplateVersion(UpdateCicdTemplateVersionRequest) returns (UpdateCicdTemplateVersionResponse) {
+    option (system.v1.perm) = "cicd.template.update_cicd_template_version";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/template-version/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑模板版本";
+  }
+  // SelfTestCicdTemplateVersion 自测：按缺省参数渲染，在探针流水线所绑定的示例应用上跑一次（隐藏流水线 tpl-selftest-<key>），
+  // 结果记在版本上（self_test_run_id / self_test_status）。需要先配置探针。
+  rpc SelfTestCicdTemplateVersion(SelfTestCicdTemplateVersionRequest) returns (SelfTestCicdTemplateVersionResponse) {
+    option (system.v1.perm) = "cicd.template.self_test_cicd_template_version";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/template-version/{id}:self-test"
+      body: "*"
+    };
+    option (system.v1.title) = "自测模板版本";
+  }
+  // PublishCicdTemplateVersion 发布：canary_project_ids 非空 → canary（只对这些项目可见）；空 → released（全量，同 key 旧的 released 置 withdrawn）。
+  rpc PublishCicdTemplateVersion(PublishCicdTemplateVersionRequest) returns (PublishCicdTemplateVersionResponse) {
+    option (system.v1.perm) = "cicd.template.publish_cicd_template_version";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/template-version/{id}:publish"
+      body: "*"
+    };
+    option (system.v1.title) = "发布模板版本";
+  }
+  // WithdrawCicdTemplateVersion 撤回 canary / released 版本；已引用它的流水线不受影响，只是不再被推荐。
+  rpc WithdrawCicdTemplateVersion(WithdrawCicdTemplateVersionRequest) returns (WithdrawCicdTemplateVersionResponse) {
+    option (system.v1.perm) = "cicd.template.withdraw_cicd_template_version";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/template-version/{id}:withdraw"
+      body: "*"
+    };
+    option (system.v1.title) = "撤回模板版本";
+  }
+  // DiffCicdTemplateVersion 与另一版本（against = 版本 ID；0 或 builtin = 内置；空 = 同 key 当前 released，没有则内置）比较 YAML。
+  rpc DiffCicdTemplateVersion(DiffCicdTemplateVersionRequest) returns (DiffCicdTemplateVersionResponse) {
+    option (system.v1.perm) = "cicd.template.diff_cicd_template_version";
+    option (google.api.http) = {get: "/api/v1/cicd/template-version/{id}/diff"};
+    option (system.v1.title) = "比较模板版本";
+  }
+}
+
+// CicdTemplateVersion 模板的一个版本。
+message CicdTemplateVersion {
+  string id = 1;
+  string key = 2;
+  int32 version = 3;
+  string name = 4;
+  string description = 5;
+  repeated string languages = 6;
+  repeated CicdTemplateParam params = 7;
+  // yaml 定义（参数以 ${param.<code>} 引用）；列表接口不带。
+  string yaml = 8;
+  // status draft / canary / released / withdrawn。
+  string status = 9;
+  // canary_project_ids 灰度项目（status = canary 时有效）。
+  repeated string canary_project_ids = 10;
+  // self_test_run_id / self_test_status 最近一次自测运行与其状态（0 = 未自测；其余同运行状态）。
+  string self_test_run_id = 11;
+  int32 self_test_status = 12;
+  // note 备注（发布 / 撤回 / 被取代的说明）。
+  string note = 13;
+  // release 是否为发布流水线模板。
+  bool release = 14;
+  // usage_count 引用本版本的流水线数。
+  int64 usage_count = 15;
+  string create_user_id = 16;
+  string create_user_name = 17;
+  string update_user_id = 18;
+  string update_user_name = 19;
+  google.protobuf.Timestamp create_time = 20;
+  google.protobuf.Timestamp update_time = 21;
+}
+
+message ListCicdTemplateVersionsRequest {
+  // key 模板标识；空 = 全部。
+  optional string key = 1;
+}
+
+message ListCicdTemplateVersionsResponse {
+  // items 版本（key 升序、版本号降序；不含 YAML）。
+  repeated CicdTemplateVersion items = 1;
+}
+
+message GetCicdTemplateVersionRequest {
+  // id 版本 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdTemplateVersionResponse {
+  CicdTemplateVersion version = 1;
+}
+
+message CreateCicdTemplateVersionRequest {
+  // key 模板标识（小写字母开头，字母 / 数字 / 连字符，≤ 32）；从版本派生时可省略（沿用该版本的 key）。
+  string key = 1 [(buf.validate.field).string.max_len = 32];
+  // from_version_id 从已有版本派生（复制其内容）。
+  string from_version_id = 2 [(buf.validate.field).string.max_len = 36];
+  // from_pipeline_id 从一条平台定义的流水线另存为模板（复制 YAML，参数表为空）。
+  string from_pipeline_id = 3 [(buf.validate.field).string.max_len = 36];
+  // name 名称；空 = 沿用来源。
+  string name = 4 [(buf.validate.field).string.max_len = 64];
+  // description 说明。
+  string description = 5 [(buf.validate.field).string.max_len = 255];
+  // note 备注。
+  string note = 6 [(buf.validate.field).string.max_len = 512];
+}
+
+message CreateCicdTemplateVersionResponse {
+  CicdTemplateVersion version = 1;
+}
+
+message UpdateCicdTemplateVersionRequest {
+  // id 版本 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // name 名称。
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // description 说明。
+  string description = 3 [(buf.validate.field).string.max_len = 255];
+  // languages 适用的识别语言（go / java / node / static / python / unknown）。
+  repeated string languages = 4 [(buf.validate.field).repeated.max_items = 10];
+  // params 参数表。
+  repeated CicdTemplateParam params = 5 [(buf.validate.field).repeated.max_items = 50];
+  // yaml 定义，参数以 ${param.<code>} 引用。
+  string yaml = 6 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 262144
+  }];
+  // note 备注。
+  string note = 7 [(buf.validate.field).string.max_len = 512];
+}
+
+message UpdateCicdTemplateVersionResponse {
+  CicdTemplateVersion version = 1;
+}
+
+message SelfTestCicdTemplateVersionRequest {
+  // id 版本 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message SelfTestCicdTemplateVersionResponse {
+  CicdTemplateVersion version = 1;
+  // run_id 自测运行 ID。
+  string run_id = 2;
+}
+
+message PublishCicdTemplateVersionRequest {
+  // id 版本 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // canary_project_ids 灰度项目；非空 → canary，空 → released。
+  repeated string canary_project_ids = 2 [(buf.validate.field).repeated.max_items = 100];
+  // note 备注。
+  string note = 3 [(buf.validate.field).string.max_len = 512];
+}
+
+message PublishCicdTemplateVersionResponse {
+  CicdTemplateVersion version = 1;
+}
+
+message WithdrawCicdTemplateVersionRequest {
+  // id 版本 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // note 撤回原因。
+  string note = 2 [(buf.validate.field).string.max_len = 512];
+}
+
+message WithdrawCicdTemplateVersionResponse {
+  CicdTemplateVersion version = 1;
+}
+
+message DiffCicdTemplateVersionRequest {
+  // id 版本 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // against 比较对象：版本 ID；0 / builtin = 内置模板；空 = 同 key 当前 released（没有则内置）。
+  optional string against = 2;
+}
+
+// CicdDiffLine 一行差异：op 为 " "（相同）/ "+"（新增）/ "-"（删除）。
+message CicdDiffLine {
+  string op = 1;
+  string text = 2;
+}
+
+message DiffCicdTemplateVersionResponse {
+  // against_label 实际比较对象的说明（如 go@0 内置 / go@2 released）。
+  string against_label = 1;
+  repeated CicdDiffLine lines = 2;
+  int32 added = 3;
+  int32 removed = 4;
+}
