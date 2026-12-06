@@ -15,6 +15,8 @@ import (
 	"time"
 
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
+
+	"github.com/coder/websocket"
 )
 
 const (
@@ -75,6 +77,8 @@ type client struct {
 	base  string
 	token string
 	http  *http.Client
+	// ws 调试终端接入用的客户端：WebSocket 只能跑在 HTTP/1.1 上，TLS 下不能让 ALPN 协商到 h2。
+	ws *http.Client
 }
 
 var _ engine = (*client)(nil)
@@ -96,10 +100,32 @@ func newClient(cfg *Config) (*client, error) {
 		TLSClientConfig: tlsConf, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: claimTimeout,
 		IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 4, ForceAttemptHTTP2: true,
 	}
+	wsTr := tr.Clone()
+	wsTr.ForceAttemptHTTP2 = false
+	wsTr.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &client{
 		base: cfg.EngineURL, token: cfg.Token,
-		http: &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		http: &http.Client{Transport: tr, CheckRedirect: noRedirect},
+		ws:   &http.Client{Transport: wsTr, CheckRedirect: noRedirect},
 	}, nil
+}
+
+// dialDebug 接入一条调试会话（GET RunnerPathDebugAttach?session= → WebSocket，Bearer 接入令牌）。引擎拒绝时返回其状态码
+// （404 = 会话已不存在 / 不归本节点，调用方只记日志）。
+func (c *client) dialDebug(ctx context.Context, sessionID string) (*websocket.Conn, int, error) {
+	url := "ws" + strings.TrimPrefix(c.base, "http") + cc.RunnerPathDebugAttach + "?session=" + sessionID
+	hdr := http.Header{}
+	hdr.Set("Authorization", "Bearer "+c.token)
+	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: c.ws, HTTPHeader: hdr, CompressionMode: websocket.CompressionDisabled})
+	status := 0
+	if resp != nil {
+		status = resp.StatusCode
+	}
+	if err != nil {
+		return nil, status, fmt.Errorf("engine debug attach: %w", err)
+	}
+	return conn, status, nil
 }
 
 func (c *client) do(ctx context.Context, path string, timeout time.Duration, in, out any) error {

@@ -138,6 +138,13 @@ k8s:
     server_url: ""
     # 限时 kubeconfig 的最长有效期（上限 7 天）
     max_ttl: 604800s
+cicd:
+  # 持续交付引擎（backend/cicd）内部接口：只有调试终端要 core 直连引擎（浏览器 → core → 引擎 → 执行节点）。
+  # 两边读同一个密钥；为空时调试终端返回 409 CICD_DEBUG_UNAVAILABLE，其余持续交付功能不受影响：
+  #   export REBORN_CICD_ENGINE_ADDR=http://127.0.0.1:8080
+  #   export REBORN_CICD_INTERNAL_KEY='<openssl rand -hex 32>'
+  engine_addr: ${CICD_ENGINE_ADDR:}
+  internal_key: ${CICD_INTERNAL_KEY:}
 bus:
   # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，REBORN_BUS_URL）；这里只放本服务的 NATS 用户。
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。

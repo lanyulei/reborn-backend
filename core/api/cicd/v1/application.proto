@@ -78,6 +78,18 @@ service CicdApplicationService {
     option (google.api.http) = {delete: "/api/v1/cicd/app/{app_id}/env/{env_id}"};
     option (system.v1.title) = "解除应用环境绑定";
   }
+  // CheckCicdExternalGitopsRepo 检查一个「外部配置仓库」（不是应用自己的代码源 + 仓库）的分支能否被代码源令牌访问。
+  // 持有本接口权限即表示可以把 GitOps 绑定指向外部配置仓库：PutCicdAppEnv / CreateCicdApplication 在 GitOps 位置
+  // （代码源、仓库）不是应用自己的仓库时要求调用者持有它（超管直通），否则 403 CICD_GITOPS_FORBIDDEN。
+  rpc CheckCicdExternalGitopsRepo(CheckCicdExternalGitopsRepoRequest) returns (CheckCicdExternalGitopsRepoResponse) {
+    option (system.v1.perm) = "cicd.app.check_cicd_external_gitops_repo";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/app:check-gitops-repo"
+      body: "*"
+    };
+    option (system.v1.title) = "绑定外部配置仓库";
+  }
   // ListCicdVersions 分页查询应用的版本（最新在前），附各版本已到达的环境。
   rpc ListCicdVersions(ListCicdVersionsRequest) returns (ListCicdVersionsResponse) {
     option (system.v1.perm) = "cicd.app.list_cicd_versions";
@@ -156,8 +168,9 @@ message CicdRunBrief {
 
 // WorkloadRef 目标集群里的一个工作负载（部署方式 1 的目标）。
 message WorkloadRef {
-  // kind 工作负载类型：Deployment / StatefulSet / DaemonSet / CronJob。
-  string kind = 1 [(buf.validate.field).string = {in: ["Deployment", "StatefulSet", "DaemonSet", "CronJob"]}];
+  // kind 工作负载类型：Deployment / StatefulSet / DaemonSet / CronJob / Rollout（Argo Rollouts，受功能开关
+  // progressive_delivery 控制；策略步骤写在集群里的 Rollout 对象上，发布时可在界面推进 / 中止）。
+  string kind = 1 [(buf.validate.field).string = {in: ["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Rollout"]}];
   // name 名称；空 = 应用名。
   string name = 2 [(buf.validate.field).string.max_len = 253];
   // container 容器名；空 = 第一个容器。
@@ -174,6 +187,101 @@ message DeployConfig {
   HelmDeploy helm = 3;
   // form 部署方式 4：表单生成 Deployment + Service 标准清单（受功能开关 form_manifest 控制）。
   FormDeploy form = 4;
+  // gitops 部署方式 6：把镜像提交到配置仓库（受功能开关 gitops 控制）；wait_sync 时另用 workload 指明要观察的工作负载。
+  GitOpsDeploy gitops = 6;
+}
+
+// GitOpsDeploy GitOps 部署参数：发布时把本次镜像提交到配置仓库的一个文件，由集群里的 GitOps 控制器（Argo CD / Flux）同步；
+// 平台不直接写集群。提交用配置仓库所在代码源的令牌，发布人的显示名记在提交说明的 Released-by 尾注里。
+message GitOpsDeploy {
+  // scm_source_id 配置仓库所在的代码源（可与应用自己的代码源不同；须已启用）。
+  string scm_source_id = 1 [(buf.validate.field).string.uuid = true];
+  // repo 配置仓库路径（group/project）。
+  string repo = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // branch 目标分支（须已存在）。
+  string branch = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // path 文件路径；可含 ${ENV} ${APP} ${NAMESPACE} ${PROJECT} 等发布变量，同一环境的多个目标展开到同一文件时只提交一次。
+  string path = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // kind 更新方式：kustomize（kustomization.yaml 的 images）/ yaml_path（点路径指到的标量）/ helm_value（values 文件里的镜像键）。
+  string kind = 5 [(buf.validate.field).string = {
+    in: [
+      "kustomize",
+      "yaml_path",
+      "helm_value"
+    ]
+  }];
+  // image_name kustomize：要匹配的 images[].name；空 = 镜像仓库地址（不含标签与摘要）。没有匹配项时追加一项。
+  string image_name = 6 [(buf.validate.field).string.max_len = 255];
+  // pin kustomize：digest = 写 digest 并去掉 newTag；tag = 写 newTag 并去掉 digest；空 = 版本有摘要时按 digest。
+  string pin = 7 [(buf.validate.field).string = {
+    in: [
+      "",
+      "digest",
+      "tag"
+    ]
+  }];
+  // key yaml_path：指到标量的点路径，序列用下标（如 spec.template.spec.containers.0.image）；路径须已存在。
+  string key = 8 [(buf.validate.field).string.max_len = 255];
+  // value_format yaml_path：写入的内容，image = 完整镜像引用（缺省）/ tag = 只写标签 / digest = 只写摘要。
+  string value_format = 9 [(buf.validate.field).string = {
+    in: [
+      "",
+      "image",
+      "tag",
+      "digest"
+    ]
+  }];
+  // doc yaml_path：多文档文件里的文档下标（从 0 起）。kustomize / helm_value 总是改第一个文档。
+  int32 doc = 10 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 63
+  }];
+  // image_key helm_value：镜像映射的键（如 image）——写其下的 repository 与 tag；文件里已有 digest 键时一并写，
+  // 已有 registry 键时把仓库地址的主机部分拆给它。与 tag_key 二选一。
+  string image_key = 11 [(buf.validate.field).string.max_len = 255];
+  // tag_key helm_value：只放标签的单个键（如 app.image.tag）。与 image_key 二选一。
+  string tag_key = 12 [(buf.validate.field).string.max_len = 255];
+  // commit_message 提交说明模板（可含发布变量）；空 = 「deploy(<应用>): <版本> → <环境> [reborn release <发布 ID>]」。
+  string commit_message = 13 [(buf.validate.field).string.max_len = 500];
+  // wait_sync 提交后等环境各 K8s 目标上的工作负载（DeployConfig.workload）跑到新镜像且就绪才算发布成功；
+  // 否则提交即成功。等待上限为发布流水线 observe 作业的 timeout（缺省 600 秒）。
+  bool wait_sync = 14;
+}
+
+// DeployStrategy 渐进式发布策略（表单清单方式）。灰度按副本数比例放量（不配置流量路由）：权重 20% 即约 20% 的
+// 副本换成新版本，副本数少时比例是近似的。
+message DeployStrategy {
+  // kind 空 = 滚动更新（Deployment）；canary = 灰度；bluegreen = 蓝绿。
+  string kind = 1 [(buf.validate.field).string = {in: ["", "canary", "bluegreen"]}];
+  // steps 灰度步骤，至多 20 步；空 = 缺省「20% → 暂停等人推进 → 50% → 暂停 60 秒 → 全量」。
+  repeated DeployStrategyStep steps = 2 [(buf.validate.field).repeated.max_items = 20];
+  // auto_promotion 蓝绿：新版本就绪后自动切流（缺省否：停下等人推进）。
+  bool auto_promotion = 3;
+  // preview_service 蓝绿：另建一个指向新版本的预览 Service（<应用名>-preview），切流前可经它验证。
+  bool preview_service = 4;
+}
+
+// DeployStrategyStep 灰度的一步：set_weight 与 pause_seconds 二选一（恰好给出一个）。
+message DeployStrategyStep {
+  // set_weight 把新版本的比例调到这个百分比（1-100）。
+  optional int32 set_weight = 1 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // pause_seconds 暂停秒数；0 = 一直暂停到有人推进（PromoteCicdRelease）。
+  optional int32 pause_seconds = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 86400
+  }];
 }
 
 // FormDeploy 表单生成标准清单的参数：发布时渲染 Deployment + Service（标签 app=<应用名>，镜像 = 发布镜像），走 manifest-apply。
@@ -202,6 +310,9 @@ message FormDeploy {
   string health_path = 7 [(buf.validate.field).string.max_len = 255];
   // service_type ClusterIP（缺省）/ NodePort。
   string service_type = 8 [(buf.validate.field).string = {in: ["", "ClusterIP", "NodePort"]}];
+  // strategy 渐进式发布策略（受功能开关 progressive_delivery 控制）：kind 非空时生成的是 Argo Rollouts 的 Rollout
+  // 而不是 Deployment（Pod 模板相同），发布时可在界面推进 / 中止。
+  DeployStrategy strategy = 9;
 }
 
 // HelmDeploy Helm 部署参数。
@@ -221,10 +332,11 @@ message HelmDeploy {
 
 // CicdAppEnvSpec 应用环境绑定的可编辑内容。
 message CicdAppEnvSpec {
-  // method 部署方式：1=更新镜像 2=清单目录 3=Helm 4=表单生成清单 5=主机（仅主机应用，目标为环境的 host 目标）。
+  // method 部署方式：1=更新镜像 2=清单目录 3=Helm 4=表单生成清单 5=主机（仅主机应用，目标为环境的 host 目标）
+  // 6=GitOps（提交到配置仓库，须环境有 K8s 目标）。
   int32 method = 1 [(buf.validate.field).int32 = {
     gte: 1
-    lte: 5
+    lte: 6
   }];
   DeployConfig config = 2;
   // variables 环境级变量（渲染清单 / values 时可用，发布时注入）。
@@ -302,6 +414,12 @@ message CicdVersion {
   int32 vulns_critical = 15;
   int32 vulns_high = 16;
   google.protobuf.Timestamp create_time = 17;
+  // signed 镜像已签名（签名的摘要与版本摘要一致）；sign_key_fingerprint 签名公钥的指纹（sha256 十六进制）。
+  bool signed = 18;
+  string sign_key_fingerprint = 19;
+  // has_sbom 已生成 SBOM；sbom_components SBOM 里的组件数。详情见 CicdProvenanceService/GetCicdVersionProvenance。
+  bool has_sbom = 20;
+  int32 sbom_components = 21;
 }
 
 message ListCicdApplicationsRequest {
@@ -434,6 +552,26 @@ message DeleteCicdAppEnvRequest {
 }
 
 message DeleteCicdAppEnvResponse {}
+
+message CheckCicdExternalGitopsRepoRequest {
+  // scm_source_id 配置仓库所在的代码源 ID。
+  string scm_source_id = 1 [(buf.validate.field).string.uuid = true];
+  // repo 仓库路径（group/project）。
+  string repo = 2 [(buf.validate.field).string = {
+    min_len: 3
+    max_len: 255
+  }];
+  // branch 目标分支。
+  string branch = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message CheckCicdExternalGitopsRepoResponse {
+  // sha 分支当前的头提交。
+  string sha = 1;
+}
 
 message ListCicdVersionsRequest {
   // app_id 应用 ID。

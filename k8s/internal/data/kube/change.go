@@ -303,7 +303,13 @@ func (u *userClients) quickPlanFor(op string, body []byte) (*quickPlan, error) {
 		}, nil
 	case k8scontract.OpRestart:
 		req, err := decode[k8scontract.ObjectRequest](body)
-		return &quickPlan{ref: req.Ref, action: k8scontract.ActionRestart, allowed: workloadGVRs, summary: func(map[string]any) string { return "滚动重启" }}, err
+		return &quickPlan{ref: req.Ref, action: k8scontract.ActionRestart, allowed: rolloutWorkloadGVRs, summary: func(map[string]any) string { return "滚动重启" }}, err
+	case k8scontract.OpRolloutAction:
+		req, err := decode[k8scontract.RolloutActionRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		return rolloutActionPlan(req)
 	case k8scontract.OpSetImage:
 		req, err := decode[k8scontract.SetImageRequest](body)
 		if err != nil {
@@ -313,7 +319,7 @@ func (u *userClients) quickPlanFor(op string, body []byte) (*quickPlan, error) {
 			return nil, biz.ErrInvalid("container and image are required")
 		}
 		return &quickPlan{
-			ref: req.Ref, action: k8scontract.ActionSetImage, allowed: workloadGVRs,
+			ref: req.Ref, action: k8scontract.ActionSetImage, allowed: rolloutWorkloadGVRs,
 			// 字段路径在读到对象后确定（containers 或 initContainers），见 planQuick。
 			fields: field(req.Image, "container", req.Container),
 			summary: func(map[string]any) string {
@@ -383,6 +389,12 @@ func (u *userClients) planQuick(op string, body []byte, out *k8scontract.ChangeP
 	}
 	if qp.allowed != nil {
 		if err := supports(qp.ref, qp.allowed); err != nil {
+			return err
+		}
+	}
+	if op == k8scontract.OpSetImage && qp.ref.GVR() == k8scontract.GVRRollout {
+		// 引用 Deployment 的 Rollout：镜像在那个 Deployment 上，计划里比对与展示的都是实际被改的对象。
+		if qp.ref, err = u.rolloutImageRef(qp.ref); err != nil {
 			return err
 		}
 	}
@@ -961,4 +973,6 @@ var opActions = map[string]string{
 	k8scontract.StreamDrain:   k8scontract.ActionDrain,
 	k8scontract.OpHelmInstall: k8scontract.ActionHelmInstall, k8scontract.OpHelmUpgrade: k8scontract.ActionHelmUpgrade,
 	k8scontract.OpHelmRollback: k8scontract.ActionHelmRollback, k8scontract.OpHelmUninstall: k8scontract.ActionHelmUninstall,
+	// rollout-action 的动作随请求而定；比对阶段失败时统一记为推进。
+	k8scontract.OpRolloutAction: k8scontract.ActionRolloutPromote,
 }

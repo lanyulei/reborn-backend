@@ -195,6 +195,9 @@ func (uc *DriftUsecase) compare(ctx context.Context, app *Application, rel *Rele
 			if ref.Name == "" {
 				ref.Name = app.Name
 			}
+			if rollout, ok := rolloutWorkload(rel.Config, app.Name); ok {
+				ref = rollout // 表单清单配了发布策略时生成的是 Rollout
+			}
 			info, err := uc.d.Deployer.Workload(ctx, app.Owner, t.ClusterID, t.Namespace, ref)
 			switch {
 			case errors.Is(err, ErrWorkloadNotFound):

@@ -108,7 +108,7 @@ func main() {
 	if bc.GetAi().GetAddr() != "" && bc.GetBus().GetUrl() == "" {
 		logger.Error("ai.addr is configured but bus.url is empty: incident-driven agent tasks and AI runner alerts need the event bus (set REBORN_BUS_URL)")
 	}
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, bc.Outbound, logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, bc.Outbound, bc.Cicd, logger)
 	if err != nil {
 		panic(err)
 	}

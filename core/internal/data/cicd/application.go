@@ -407,14 +407,15 @@ type versionRepo struct {
 func NewVersionRepo(data *basedata.Data) *versionRepo { return &versionRepo{data: data} }
 
 const versionColumns = `v.id::text, v.project_id::text, v.app_id::text, v.name, v.kind, v.image, v.digest, v.commit_sha, v.ref, COALESCE(v.run_id::text, ''),
-	COALESCE((SELECT r.number FROM cicd_run r WHERE r.id = v.run_id), 0), v.reports, v.create_time`
+	COALESCE((SELECT r.number FROM cicd_run r WHERE r.id = v.run_id), 0), v.reports, v.create_time, v.attestation`
 
 func scanVersion(scan func(dest ...any) error) (*biz.Version, error) {
 	var v biz.Version
-	var reports []byte
-	if err := scan(&v.ID, &v.ProjectID, &v.AppID, &v.Name, &v.Kind, &v.Image, &v.Digest, &v.CommitSHA, &v.Ref, &v.RunID, &v.RunNumber, &reports, &v.CreateTime); err != nil {
+	var reports, attestation []byte
+	if err := scan(&v.ID, &v.ProjectID, &v.AppID, &v.Name, &v.Kind, &v.Image, &v.Digest, &v.CommitSHA, &v.Ref, &v.RunID, &v.RunNumber, &reports, &v.CreateTime, &attestation); err != nil {
 		return nil, err
 	}
+	v.Attestation = decodeAttestation(attestation)
 	if len(reports) > 0 && string(reports) != "null" {
 		var rep cc.Reports
 		if err := json.Unmarshal(reports, &rep); err == nil {
@@ -471,9 +472,9 @@ func (r *versionRepo) CreateTx(ctx context.Context, tx biz.Tx, v *biz.Version) (
 		reports = raw
 	}
 	n, err := tx.Exec(ctx,
-		`INSERT INTO cicd_version (id, project_id, app_id, name, kind, image, digest, commit_sha, ref, run_id, reports)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (app_id, name) DO NOTHING`,
-		v.ID, v.ProjectID, v.AppID, v.Name, v.Kind, v.Image, v.Digest, v.CommitSHA, v.Ref, dbx.NilIfEmpty(v.RunID), reports)
+		`INSERT INTO cicd_version (id, project_id, app_id, name, kind, image, digest, commit_sha, ref, run_id, reports, commit_time)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (app_id, name) DO NOTHING`,
+		v.ID, v.ProjectID, v.AppID, v.Name, v.Kind, v.Image, v.Digest, v.CommitSHA, v.Ref, dbx.NilIfEmpty(v.RunID), reports, v.CommitTime)
 	if err != nil {
 		return "", false, fmt.Errorf("insert cicd version: %w", err)
 	}

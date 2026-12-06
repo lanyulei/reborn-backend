@@ -26,11 +26,12 @@ import (
 type RunService struct {
 	uc       *biz.RunUsecase
 	triggers *biz.TriggerUsecase
+	commands *biz.MRCommandUsecase
 }
 
 // NewRunService new a RunService.
-func NewRunService(uc *biz.RunUsecase, triggers *biz.TriggerUsecase) *RunService {
-	return &RunService{uc: uc, triggers: triggers}
+func NewRunService(uc *biz.RunUsecase, triggers *biz.TriggerUsecase, commands *biz.MRCommandUsecase) *RunService {
+	return &RunService{uc: uc, triggers: triggers, commands: commands}
 }
 
 func toProtoEvent(e *cc.Event, authorUserName string) *v1.CicdRunEvent {
@@ -58,6 +59,7 @@ func toProtoJob(j *biz.Job) *v1.CicdJob {
 		Id: j.ID, Name: j.Name, Stage: j.Stage, Position: j.Position, Kind: j.Kind, Needs: j.Needs, Status: j.Status, FailureClass: j.FailureClass,
 		Error: j.Error, Attempt: j.Attempt, RunnerId: j.RunnerID, RunnerName: j.RunnerName, Outputs: j.Outputs, ExternalRef: j.ExternalRef, Uses: j.Spec.Uses,
 		LogSeq: j.LogSeq, LogTruncated: j.LogTruncated, CreateTime: timestamppb.New(j.CreateTime), StartTime: protoTime(j.StartTime), FinishTime: protoTime(j.FinishTime),
+		DebugUntil: protoTime(j.DebugUntil), MatrixOf: j.Spec.MatrixOf, Matrix: j.Spec.Matrix,
 	}
 	for _, st := range j.Steps {
 		out.Steps = append(out.Steps, &v1.CicdStepState{

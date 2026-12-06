@@ -165,6 +165,22 @@ const (
 	ErrorReason_CICD_FEATURE_DISABLED ErrorReason = 141
 	// CICD_AI_UNAVAILABLE AI 能力未配置或暂不可用，映射 HTTP 503。
 	ErrorReason_CICD_AI_UNAVAILABLE ErrorReason = 142
+	// CICD_DEBUG_UNAVAILABLE 调试终端不可用：运行 / 作业不是失败态、工作区保留期已过或未保留、节点已不在，映射 HTTP 409。
+	ErrorReason_CICD_DEBUG_UNAVAILABLE ErrorReason = 143
+	// CICD_DEBUG_TICKET_INVALID 调试终端票据不存在、已用过或已过期，映射 HTTP 401。
+	ErrorReason_CICD_DEBUG_TICKET_INVALID ErrorReason = 144
+	// CICD_ROLLOUT_STATE 发布当前不能推进 / 中止（不在执行中、不是渐进式发布，或目标集群拒绝了操作），映射 HTTP 409。
+	ErrorReason_CICD_ROLLOUT_STATE ErrorReason = 155
+	// CICD_ROLLOUTS_NOT_INSTALLED 目标集群没有安装 Argo Rollouts，映射 HTTP 400。
+	ErrorReason_CICD_ROLLOUTS_NOT_INSTALLED ErrorReason = 156
+	// CICD_GITOPS_INVALID GitOps 配置不合法，或配置文件无法按配置修改（不是合法 YAML、路径不存在、超过 1 MiB），映射 HTTP 400。
+	ErrorReason_CICD_GITOPS_INVALID ErrorReason = 160
+	// CICD_GITOPS_CONFLICT 配置文件在更新过程中被反复并发修改（已重读重试过一次），映射 HTTP 409。
+	ErrorReason_CICD_GITOPS_CONFLICT ErrorReason = 161
+	// CICD_GITOPS_FORBIDDEN 代码源令牌没有配置仓库的写权限，或目标分支受保护，映射 HTTP 403。
+	ErrorReason_CICD_GITOPS_FORBIDDEN ErrorReason = 162
+	// CICD_GITOPS_FILE_NOT_FOUND 配置文件或目标分支不存在，映射 HTTP 404。
+	ErrorReason_CICD_GITOPS_FILE_NOT_FOUND ErrorReason = 163
 )
 
 // Enum value maps for ErrorReason.
@@ -239,77 +255,93 @@ var (
 		140: "CICD_ARTIFACT_NOT_FOUND",
 		141: "CICD_FEATURE_DISABLED",
 		142: "CICD_AI_UNAVAILABLE",
+		143: "CICD_DEBUG_UNAVAILABLE",
+		144: "CICD_DEBUG_TICKET_INVALID",
+		155: "CICD_ROLLOUT_STATE",
+		156: "CICD_ROLLOUTS_NOT_INSTALLED",
+		160: "CICD_GITOPS_INVALID",
+		161: "CICD_GITOPS_CONFLICT",
+		162: "CICD_GITOPS_FORBIDDEN",
+		163: "CICD_GITOPS_FILE_NOT_FOUND",
 	}
 	ErrorReason_value = map[string]int32{
-		"CICD_UNSPECIFIED":           0,
-		"CICD_VERSION_CONFLICT":      1,
-		"CICD_SECRET_UNAVAILABLE":    2,
-		"CICD_FORBIDDEN":             3,
-		"CICD_MAINTENANCE":           4,
-		"CICD_PROJECT_NOT_FOUND":     10,
-		"CICD_PROJECT_EXISTS":        11,
-		"CICD_PROJECT_INVALID":       12,
-		"CICD_PROJECT_IN_USE":        13,
-		"CICD_SCOPE_INVALID":         14,
-		"CICD_ENV_NOT_FOUND":         20,
-		"CICD_ENV_EXISTS":            21,
-		"CICD_ENV_INVALID":           22,
-		"CICD_ENV_IN_USE":            23,
-		"CICD_ENV_LOCKED":            24,
-		"CICD_CREDENTIAL_NOT_FOUND":  30,
-		"CICD_CREDENTIAL_EXISTS":     31,
-		"CICD_CREDENTIAL_INVALID":    32,
-		"CICD_SCM_NOT_FOUND":         33,
-		"CICD_SCM_EXISTS":            34,
-		"CICD_SCM_INVALID":           35,
-		"CICD_SCM_IN_USE":            36,
-		"CICD_SCM_UNREACHABLE":       37,
-		"CICD_REGISTRY_NOT_FOUND":    38,
-		"CICD_REGISTRY_EXISTS":       39,
-		"CICD_REGISTRY_INVALID":      40,
-		"CICD_REGISTRY_IN_USE":       41,
-		"CICD_RUNNER_NOT_FOUND":      50,
-		"CICD_RUNNER_EXISTS":         51,
-		"CICD_RUNNER_INVALID":        52,
-		"CICD_APP_NOT_FOUND":         60,
-		"CICD_APP_EXISTS":            61,
-		"CICD_APP_INVALID":           62,
-		"CICD_APP_ENV_INVALID":       63,
-		"CICD_PIPELINE_NOT_FOUND":    70,
-		"CICD_PIPELINE_EXISTS":       71,
-		"CICD_PIPELINE_INVALID":      72,
-		"CICD_PIPELINE_DISABLED":     73,
-		"CICD_PIPELINE_UNAUTHORIZED": 74,
-		"CICD_INPUTS_INVALID":        75,
-		"CICD_RUN_NOT_FOUND":         80,
-		"CICD_RUN_FINISHED":          81,
-		"CICD_RUN_ACTIVE":            82,
-		"CICD_JOB_NOT_FOUND":         83,
-		"CICD_QUOTA_EXCEEDED":        84,
-		"CICD_VERSION_NOT_FOUND":     90,
-		"CICD_RELEASE_NOT_FOUND":     91,
-		"CICD_RELEASE_CONFLICT":      92,
-		"CICD_RELEASE_INVALID":       93,
-		"CICD_RELEASE_FINISHED":      94,
-		"CICD_APPROVAL_UNAVAILABLE":  95,
-		"CICD_WEBHOOK_UNAUTHORIZED":  96,
-		"CICD_WEBHOOK_INVALID":       97,
-		"CICD_POLICY_NOT_FOUND":      100,
-		"CICD_POLICY_INVALID":        101,
-		"CICD_POLICY_BLOCKED":        102,
-		"CICD_EXEMPTION_NOT_FOUND":   103,
-		"CICD_EXEMPTION_INVALID":     104,
-		"CICD_TRAIN_NOT_FOUND":       110,
-		"CICD_TRAIN_INVALID":         111,
-		"CICD_TRAIN_STATE":           112,
-		"CICD_FORK_NOT_FOUND":        120,
-		"CICD_FORK_DECIDED":          121,
-		"CICD_TEMPLATE_NOT_FOUND":    130,
-		"CICD_TEMPLATE_INVALID":      131,
-		"CICD_TEMPLATE_STATE":        132,
-		"CICD_ARTIFACT_NOT_FOUND":    140,
-		"CICD_FEATURE_DISABLED":      141,
-		"CICD_AI_UNAVAILABLE":        142,
+		"CICD_UNSPECIFIED":            0,
+		"CICD_VERSION_CONFLICT":       1,
+		"CICD_SECRET_UNAVAILABLE":     2,
+		"CICD_FORBIDDEN":              3,
+		"CICD_MAINTENANCE":            4,
+		"CICD_PROJECT_NOT_FOUND":      10,
+		"CICD_PROJECT_EXISTS":         11,
+		"CICD_PROJECT_INVALID":        12,
+		"CICD_PROJECT_IN_USE":         13,
+		"CICD_SCOPE_INVALID":          14,
+		"CICD_ENV_NOT_FOUND":          20,
+		"CICD_ENV_EXISTS":             21,
+		"CICD_ENV_INVALID":            22,
+		"CICD_ENV_IN_USE":             23,
+		"CICD_ENV_LOCKED":             24,
+		"CICD_CREDENTIAL_NOT_FOUND":   30,
+		"CICD_CREDENTIAL_EXISTS":      31,
+		"CICD_CREDENTIAL_INVALID":     32,
+		"CICD_SCM_NOT_FOUND":          33,
+		"CICD_SCM_EXISTS":             34,
+		"CICD_SCM_INVALID":            35,
+		"CICD_SCM_IN_USE":             36,
+		"CICD_SCM_UNREACHABLE":        37,
+		"CICD_REGISTRY_NOT_FOUND":     38,
+		"CICD_REGISTRY_EXISTS":        39,
+		"CICD_REGISTRY_INVALID":       40,
+		"CICD_REGISTRY_IN_USE":        41,
+		"CICD_RUNNER_NOT_FOUND":       50,
+		"CICD_RUNNER_EXISTS":          51,
+		"CICD_RUNNER_INVALID":         52,
+		"CICD_APP_NOT_FOUND":          60,
+		"CICD_APP_EXISTS":             61,
+		"CICD_APP_INVALID":            62,
+		"CICD_APP_ENV_INVALID":        63,
+		"CICD_PIPELINE_NOT_FOUND":     70,
+		"CICD_PIPELINE_EXISTS":        71,
+		"CICD_PIPELINE_INVALID":       72,
+		"CICD_PIPELINE_DISABLED":      73,
+		"CICD_PIPELINE_UNAUTHORIZED":  74,
+		"CICD_INPUTS_INVALID":         75,
+		"CICD_RUN_NOT_FOUND":          80,
+		"CICD_RUN_FINISHED":           81,
+		"CICD_RUN_ACTIVE":             82,
+		"CICD_JOB_NOT_FOUND":          83,
+		"CICD_QUOTA_EXCEEDED":         84,
+		"CICD_VERSION_NOT_FOUND":      90,
+		"CICD_RELEASE_NOT_FOUND":      91,
+		"CICD_RELEASE_CONFLICT":       92,
+		"CICD_RELEASE_INVALID":        93,
+		"CICD_RELEASE_FINISHED":       94,
+		"CICD_APPROVAL_UNAVAILABLE":   95,
+		"CICD_WEBHOOK_UNAUTHORIZED":   96,
+		"CICD_WEBHOOK_INVALID":        97,
+		"CICD_POLICY_NOT_FOUND":       100,
+		"CICD_POLICY_INVALID":         101,
+		"CICD_POLICY_BLOCKED":         102,
+		"CICD_EXEMPTION_NOT_FOUND":    103,
+		"CICD_EXEMPTION_INVALID":      104,
+		"CICD_TRAIN_NOT_FOUND":        110,
+		"CICD_TRAIN_INVALID":          111,
+		"CICD_TRAIN_STATE":            112,
+		"CICD_FORK_NOT_FOUND":         120,
+		"CICD_FORK_DECIDED":           121,
+		"CICD_TEMPLATE_NOT_FOUND":     130,
+		"CICD_TEMPLATE_INVALID":       131,
+		"CICD_TEMPLATE_STATE":         132,
+		"CICD_ARTIFACT_NOT_FOUND":     140,
+		"CICD_FEATURE_DISABLED":       141,
+		"CICD_AI_UNAVAILABLE":         142,
+		"CICD_DEBUG_UNAVAILABLE":      143,
+		"CICD_DEBUG_TICKET_INVALID":   144,
+		"CICD_ROLLOUT_STATE":          155,
+		"CICD_ROLLOUTS_NOT_INSTALLED": 156,
+		"CICD_GITOPS_INVALID":         160,
+		"CICD_GITOPS_CONFLICT":        161,
+		"CICD_GITOPS_FORBIDDEN":       162,
+		"CICD_GITOPS_FILE_NOT_FOUND":  163,
 	}
 )
 
@@ -344,7 +376,7 @@ var File_cicd_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_cicd_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1acicd/v1/error_reason.proto\x12\acicd.v1\x1a\x13errors/errors.proto*\x92\x11\n" +
+	"\x1acicd/v1/error_reason.proto\x12\acicd.v1\x1a\x13errors/errors.proto*\xac\x13\n" +
 	"\vErrorReason\x12\x14\n" +
 	"\x10CICD_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x15CICD_VERSION_CONFLICT\x10\x01\x1a\x04\xa8E\x99\x03\x12!\n" +
@@ -415,7 +447,15 @@ const file_cicd_v1_error_reason_proto_rawDesc = "" +
 	"\x13CICD_TEMPLATE_STATE\x10\x84\x01\x1a\x04\xa8E\x99\x03\x12\"\n" +
 	"\x17CICD_ARTIFACT_NOT_FOUND\x10\x8c\x01\x1a\x04\xa8E\x94\x03\x12 \n" +
 	"\x15CICD_FEATURE_DISABLED\x10\x8d\x01\x1a\x04\xa8E\x93\x03\x12\x1e\n" +
-	"\x13CICD_AI_UNAVAILABLE\x10\x8e\x01\x1a\x04\xa8E\xf7\x03\x1a\x04\xa0E\xf4\x03B8Z6github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1b\x06proto3"
+	"\x13CICD_AI_UNAVAILABLE\x10\x8e\x01\x1a\x04\xa8E\xf7\x03\x12!\n" +
+	"\x16CICD_DEBUG_UNAVAILABLE\x10\x8f\x01\x1a\x04\xa8E\x99\x03\x12$\n" +
+	"\x19CICD_DEBUG_TICKET_INVALID\x10\x90\x01\x1a\x04\xa8E\x91\x03\x12\x1d\n" +
+	"\x12CICD_ROLLOUT_STATE\x10\x9b\x01\x1a\x04\xa8E\x99\x03\x12&\n" +
+	"\x1bCICD_ROLLOUTS_NOT_INSTALLED\x10\x9c\x01\x1a\x04\xa8E\x90\x03\x12\x1e\n" +
+	"\x13CICD_GITOPS_INVALID\x10\xa0\x01\x1a\x04\xa8E\x90\x03\x12\x1f\n" +
+	"\x14CICD_GITOPS_CONFLICT\x10\xa1\x01\x1a\x04\xa8E\x99\x03\x12 \n" +
+	"\x15CICD_GITOPS_FORBIDDEN\x10\xa2\x01\x1a\x04\xa8E\x93\x03\x12%\n" +
+	"\x1aCICD_GITOPS_FILE_NOT_FOUND\x10\xa3\x01\x1a\x04\xa8E\x94\x03\x1a\x04\xa0E\xf4\x03B8Z6github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1b\x06proto3"
 
 var (
 	file_cicd_v1_error_reason_proto_rawDescOnce sync.Once

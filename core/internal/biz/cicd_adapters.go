@@ -1,7 +1,9 @@
 package biz
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -34,7 +36,7 @@ import (
 var CicdProviderSet = wire.NewSet(
 	NewCicdPermissions, NewCicdAccounts, NewCicdSelfRoles, NewCicdDeployer, NewCicdApprovals, NewCicdNotifier, NewCicdSiteURL, NewCicdClock,
 	NewCicdHostJobs,
-	NewCicdAdvisor, NewMonitorChangeMarks,
+	NewCicdAdvisor, NewMonitorChangeMarks, NewCicdAlertProbe,
 )
 
 // ---------------------------------------------------------------------------
@@ -42,7 +44,7 @@ var CicdProviderSet = wire.NewSet(
 // ---------------------------------------------------------------------------
 
 // cicdGates 持续交付：运行流水线、发起发布、跳过晋级顺序（管理交付数据范围的人）、查看全部运行（管理端）。
-type cicdGates struct{ run, release, skip, viewAll bizsystem.PermissionGate }
+type cicdGates struct{ run, release, skip, viewAll, gitopsExternal bizsystem.PermissionGate }
 
 // NewCicdPermissions 构造持续交付域的接口权限判定器（每个都是 AuthzUsecase.Gate 的一行转发）。
 func NewCicdPermissions(authz *bizsystem.AuthzUsecase) bizcicd.Permissions {
@@ -51,6 +53,8 @@ func NewCicdPermissions(authz *bizsystem.AuthzUsecase) bizcicd.Permissions {
 		release: authz.Gate(cicdv1.OperationCicdReleaseServiceCreateCicdRelease),
 		skip:    authz.Gate(cicdv1.OperationCicdProjectServiceReplaceCicdRoleScope),
 		viewAll: authz.Gate(cicdv1.OperationCicdRunServiceListCicdWebhookDeliveries),
+		// 绑定外部配置仓库（权限目录元素 cicd.app.gitops_external）。
+		gitopsExternal: authz.Gate(cicdv1.OperationCicdApplicationServiceCheckCicdExternalGitopsRepo),
 	}
 }
 
@@ -68,6 +72,10 @@ func (g cicdGates) CanSkipPromotion(ctx context.Context, userID string) (bool, e
 
 func (g cicdGates) CanViewAllRuns(ctx context.Context, userID string) (bool, error) {
 	return g.viewAll(ctx, userID)
+}
+
+func (g cicdGates) CanBindExternalGitOps(ctx context.Context, userID string) (bool, error) {
+	return g.gitopsExternal(ctx, userID)
 }
 
 // cicdAccounts 账号状态与「按邮箱 / 用户名找人」（代码平台账号映射的自动匹配）。
@@ -185,6 +193,8 @@ func workloadGVR(kind string) (kc.GVR, bool) {
 		return kc.GVRDaemonSet, true
 	case "CronJob":
 		return kc.GVRCronJob, true
+	case kc.RolloutKind:
+		return kc.GVRRollout, true
 	}
 	return kc.GVR{}, false
 }
@@ -205,7 +215,41 @@ func (d cicdDeployer) call(ctx context.Context, actor, clusterID, op string, req
 	if out == nil || len(raw) == 0 {
 		return nil
 	}
-	return yaml.Unmarshal(raw, out) // JSON 是 YAML 的子集
+	// 必须按 JSON 解码：契约类型只有 json 标签，用 yaml 解码时多词字段（resourceVersion / beforeYaml /
+	// currentStepIndex …）对不上键名会被悄悄丢掉。UseNumber 保住整数，对象里的数字再由 plainNumbers 还原。
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(out); err != nil {
+		return fmt.Errorf("decode k8s plane response: %w", err)
+	}
+	if obj, ok := out.(*kc.ObjectResponse); ok {
+		obj.Object, _ = plainNumbers(obj.Object).(map[string]any)
+	}
+	return nil
+}
+
+// plainNumbers 把 UseNumber 解出的 json.Number 还原成 int64 / float64（整数保持整数：对象随后会再序列化成 YAML
+// 提交回集群，replicas: 2 不能变成 2.0 或科学计数法）。
+func plainNumbers(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			x[k] = plainNumbers(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = plainNumbers(e)
+		}
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+		if f, err := x.Float64(); err == nil {
+			return f
+		}
+		return x.String()
+	}
+	return v
 }
 
 // ClusterOptions implements bizcicd.Deployer.
@@ -287,13 +331,17 @@ func (d cicdDeployer) getObject(ctx context.Context, actor, clusterID, namespace
 		if e := kerrors.FromError(err); e != nil && e.Code == 404 {
 			return nil, bizcicd.ErrWorkloadNotFound
 		}
-		return nil, err
+		return nil, rolloutError(err)
 	}
 	return &obj, nil
 }
 
 // Workload implements bizcicd.Deployer.
 func (d cicdDeployer) Workload(ctx context.Context, actor, clusterID, namespace string, ref bizcicd.WorkloadRef) (*bizcicd.WorkloadInfo, error) {
+	ref, err := d.rolloutTemplateRef(ctx, actor, clusterID, namespace, ref)
+	if err != nil {
+		return nil, err
+	}
 	obj, err := d.getObject(ctx, actor, clusterID, namespace, ref)
 	if err != nil {
 		return nil, err
@@ -303,6 +351,10 @@ func (d cicdDeployer) Workload(ctx context.Context, actor, clusterID, namespace 
 
 // PreviewImage implements bizcicd.Deployer：把镜像改进对象后 dry-run apply，拿到变更前后的 YAML。
 func (d cicdDeployer) PreviewImage(ctx context.Context, actor, clusterID, namespace string, ref bizcicd.WorkloadRef, image string) (string, string, error) {
+	ref, err := d.rolloutTemplateRef(ctx, actor, clusterID, namespace, ref)
+	if err != nil {
+		return "", "", err
+	}
 	obj, err := d.getObject(ctx, actor, clusterID, namespace, ref)
 	if err != nil {
 		return "", "", err
@@ -354,7 +406,7 @@ func (d cicdDeployer) SetImage(ctx context.Context, actor, clusterID, namespace 
 		return nil, err
 	}
 	if err := d.call(ctx, actor, clusterID, kc.OpSetImage, kc.SetImageRequest{Ref: r, Container: ref.Container, Image: image}, nil); err != nil {
-		return submitted(err)
+		return submitted(rolloutError(err))
 	}
 	return &bizcicd.DeployResult{Changed: true}, nil
 }

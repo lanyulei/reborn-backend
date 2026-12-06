@@ -29,6 +29,8 @@ type FormDeploy struct {
 	HealthPath string `json:"health_path,omitempty"`
 	// ServiceType ClusterIP（缺省）/ NodePort。
 	ServiceType string `json:"service_type,omitempty"`
+	// Strategy 渐进式发布策略（见 formrollout.go）：非空时生成 Rollout 而不是 Deployment。
+	Strategy *DeployStrategy `json:"strategy,omitempty"`
 }
 
 var (
@@ -65,10 +67,12 @@ func normalizeForm(f *FormDeploy) error {
 	if err := validateVarNames(f.Env, ErrAppEnvInvalid); err != nil {
 		return detail(ErrAppEnvInvalid, "env: %s", Message(err))
 	}
-	return nil
+	var err error
+	f.Strategy, err = normalizeStrategy(f.Strategy)
+	return err
 }
 
-// renderFormManifests 渲染 Deployment + Service（多文档 YAML）。vars 用于展开环境变量值里的 ${} 引用。
+// renderFormManifests 渲染 Deployment（配置了发布策略时为 Rollout）+ Service（多文档 YAML）。vars 用于展开环境变量值里的 ${} 引用。
 func renderFormManifests(appName, image string, f *FormDeploy, vars map[string]string) (string, error) {
 	if f == nil {
 		return "", detail(ErrReleaseInvalid, "form deployment is not configured for this environment")
@@ -125,8 +129,15 @@ func renderFormManifests(appName, image string, f *FormDeploy, vars map[string]s
 			"ports":    []any{map[string]any{"name": "http", "port": int(f.Port), "targetPort": "http"}},
 		},
 	}
+	docs := []any{deployment, service}
+	if f.Strategy != nil && f.Strategy.Kind != cc.StrategyRolling {
+		rollout, preview := formRollout(appName, f.Strategy, deployment, service)
+		if docs[0] = rollout; preview != nil {
+			docs = append(docs, preview)
+		}
+	}
 	var sb strings.Builder
-	for i, doc := range []any{deployment, service} {
+	for i, doc := range docs {
 		if i > 0 {
 			sb.WriteString("---\n")
 		}

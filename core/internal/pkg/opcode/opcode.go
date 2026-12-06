@@ -53,6 +53,9 @@ const (
 	// CicdBadge 流水线状态徽章（GET /api/v1/cicd/pipeline/{id}/badge.svg?t=<令牌>）：匿名只读，凭地址里的不可猜测令牌，
 	// 流水线显式开放后才有令牌；返回 SVG 图片，无任何写操作。
 	CicdBadge = "/cicd.v1.CicdOpenService/Badge"
+	// CicdDebugConnect 持续交付调试终端的 WebSocket 入口（GET /api/v1/cicd/debug?ticket=）：与 K8sExecConnect 同理，
+	// 凭 OpenCicdDebugSession 签发的一次性票据认证（30 秒有效、核销即废），签发接口本身不免检。
+	CicdDebugConnect = "/cicd.v1.CicdDebugService/Connect"
 )
 
 // Files 参与接口授权的全部 proto 文件描述符（编译期引用，不走 protoregistry 字符串查找）。新加一个 api 文件
@@ -143,10 +146,13 @@ var Files = []protoreflect.FileDescriptor{
 	cicdv1.File_cicd_v1_release_proto,
 	cicdv1.File_cicd_v1_train_proto,
 	cicdv1.File_cicd_v1_stats_proto,
+	cicdv1.File_cicd_v1_dora_proto,
+	cicdv1.File_cicd_v1_provenance_proto,
 	cicdv1.File_cicd_v1_policy_proto,
 	cicdv1.File_cicd_v1_template_proto,
 	cicdv1.File_cicd_v1_drift_proto,
 	cicdv1.File_cicd_v1_assist_proto,
+	cicdv1.File_cicd_v1_debug_proto,
 }
 
 // Entry 一个接口操作。
@@ -221,6 +227,7 @@ func build() *registry {
 	add(Entry{Name: CicdWebhook, Anonymous: true})
 	add(Entry{Name: CicdOpenRun, Anonymous: true})
 	add(Entry{Name: CicdBadge, Anonymous: true})
+	add(Entry{Name: CicdDebugConnect, Anonymous: true})
 	slices.SortFunc(r.ordered, func(a, b Entry) int { return cmp.Compare(a.Name, b.Name) })
 	return r
 }

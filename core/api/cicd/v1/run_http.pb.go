@@ -20,6 +20,7 @@ const _ = http.SupportPackageIsVersion3
 const OperationCicdRunServiceCancelCicdRun = "/cicd.v1.CicdRunService/CancelCicdRun"
 const OperationCicdRunServiceGetCicdJobLog = "/cicd.v1.CicdRunService/GetCicdJobLog"
 const OperationCicdRunServiceGetCicdRun = "/cicd.v1.CicdRunService/GetCicdRun"
+const OperationCicdRunServiceListCicdMrCommands = "/cicd.v1.CicdRunService/ListCicdMrCommands"
 const OperationCicdRunServiceListCicdRunArtifacts = "/cicd.v1.CicdRunService/ListCicdRunArtifacts"
 const OperationCicdRunServiceListCicdRuns = "/cicd.v1.CicdRunService/ListCicdRuns"
 const OperationCicdRunServiceListCicdWebhookDeliveries = "/cicd.v1.CicdRunService/ListCicdWebhookDeliveries"
@@ -33,6 +34,8 @@ type CicdRunServiceHTTPServer interface {
 	GetCicdJobLog(context.Context, *GetCicdJobLogRequest) (*GetCicdJobLogResponse, error)
 	// GetCicdRun GetCicdRun 运行详情：事件、规格、全部作业及其步骤状态。
 	GetCicdRun(context.Context, *GetCicdRunRequest) (*GetCicdRunResponse, error)
+	// ListCicdMrCommands ListCicdMrCommands 分页查询合并请求评论命令的记录（管理端）：谁在哪个合并请求下发了 /retest、/cancel、/deploy，结果如何。
+	ListCicdMrCommands(context.Context, *ListCicdMrCommandsRequest) (*ListCicdMrCommandsResponse, error)
 	// ListCicdRunArtifacts ListCicdRunArtifacts 查询一次运行的制品元数据（builtin/upload-artifact 产出：名字、大小、作业、到期时间；归档本体由引擎
 	// 保管在对象存储，运行级保留期到期清理，这里不提供下载）。
 	ListCicdRunArtifacts(context.Context, *ListCicdRunArtifactsRequest) (*ListCicdRunArtifactsResponse, error)
@@ -56,6 +59,7 @@ func RegisterCicdRunServiceHTTPServer(s *http.Server, srv CicdRunServiceHTTPServ
 	r.Handle("POST", "/api/v1/cicd/run/{id}:rerun", _CicdRunService_RerunCicdRun0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cicd/run/{id}/artifact", _CicdRunService_ListCicdRunArtifacts0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cicd/webhook-delivery", _CicdRunService_ListCicdWebhookDeliveries0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/cicd/mr-command", _CicdRunService_ListCicdMrCommands0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cicd/webhook-delivery/{id}:replay", _CicdRunService_ReplayCicdWebhookDelivery0_HTTP_Handler(srv))
 }
 
@@ -207,6 +211,25 @@ func _CicdRunService_ListCicdWebhookDeliveries0_HTTP_Handler(srv CicdRunServiceH
 	}
 }
 
+func _CicdRunService_ListCicdMrCommands0_HTTP_Handler(srv CicdRunServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListCicdMrCommandsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdRunServiceListCicdMrCommands)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListCicdMrCommands(ctx, req.(*ListCicdMrCommandsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListCicdMrCommandsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _CicdRunService_ReplayCicdWebhookDelivery0_HTTP_Handler(srv CicdRunServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ReplayCicdWebhookDeliveryRequest
@@ -236,6 +259,8 @@ type CicdRunServiceHTTPClient interface {
 	GetCicdJobLog(ctx context.Context, req *GetCicdJobLogRequest, opts ...http.CallOption) (rsp *GetCicdJobLogResponse, err error)
 	// GetCicdRun GetCicdRun 运行详情：事件、规格、全部作业及其步骤状态。
 	GetCicdRun(ctx context.Context, req *GetCicdRunRequest, opts ...http.CallOption) (rsp *GetCicdRunResponse, err error)
+	// ListCicdMrCommands ListCicdMrCommands 分页查询合并请求评论命令的记录（管理端）：谁在哪个合并请求下发了 /retest、/cancel、/deploy，结果如何。
+	ListCicdMrCommands(ctx context.Context, req *ListCicdMrCommandsRequest, opts ...http.CallOption) (rsp *ListCicdMrCommandsResponse, err error)
 	// ListCicdRunArtifacts ListCicdRunArtifacts 查询一次运行的制品元数据（builtin/upload-artifact 产出：名字、大小、作业、到期时间；归档本体由引擎
 	// 保管在对象存储，运行级保留期到期清理，这里不提供下载）。
 	ListCicdRunArtifacts(ctx context.Context, req *ListCicdRunArtifactsRequest, opts ...http.CallOption) (rsp *ListCicdRunArtifactsResponse, err error)
@@ -301,6 +326,23 @@ func (c *CicdRunServiceHTTPClientImpl) GetCicdRun(ctx context.Context, in *GetCi
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationCicdRunServiceGetCicdRun),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListCicdMrCommands ListCicdMrCommands 分页查询合并请求评论命令的记录（管理端）：谁在哪个合并请求下发了 /retest、/cancel、/deploy，结果如何。
+func (c *CicdRunServiceHTTPClientImpl) ListCicdMrCommands(ctx context.Context, in *ListCicdMrCommandsRequest, opts ...http.CallOption) (*ListCicdMrCommandsResponse, error) {
+	var out ListCicdMrCommandsResponse
+	pattern := "/api/v1/cicd/mr-command"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationCicdRunServiceListCicdMrCommands),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

@@ -446,7 +446,7 @@ func TestChangeGatePassThrough(t *testing.T) {
 	// 读操作、预览不拦截。
 	f := newChangeFakes()
 	_, planes, _ := newChangeUC(f)
-	for _, op := range []string{kc.OpList, kc.OpGet, kc.OpPreview, kc.OpManifestPreview, kc.OpHelmPreview, kc.OpDrainPreview, kc.OpSecretReveal} {
+	for _, op := range []string{kc.OpList, kc.OpGet, kc.OpPreview, kc.OpManifestPreview, kc.OpHelmPreview, kc.OpDrainPreview, kc.OpSecretReveal, kc.OpRolloutStatus} {
 		if _, err := planes.Call(ctx, alice, "c1", op, kc.Empty{}); err != nil {
 			t.Errorf("%s must not be gated: %v", op, err)
 		}
@@ -458,6 +458,7 @@ func TestChangeGatePassThrough(t *testing.T) {
 	for _, op := range []string{
 		kc.OpApply, kc.OpDelete, kc.OpManifestApply, kc.OpScale, kc.OpRestart, kc.OpSetImage, kc.OpRollback, kc.OpPause,
 		kc.OpCronTrigger, kc.OpCronSuspend, kc.OpPodEvict, kc.OpPodResize, kc.OpNodeCordon, kc.OpHelmInstall, kc.OpHelmUpgrade, kc.OpHelmRollback, kc.OpHelmUninstall,
+		kc.OpRolloutAction,
 	} {
 		if _, err := planes.Call(ctx, alice, "c1", op, kc.Empty{}); kerrors.FromError(err).Reason != kc.ReasonChangeSubmitted {
 			t.Errorf("%s must be gated: %v", op, err)

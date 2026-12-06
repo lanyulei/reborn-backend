@@ -51,6 +51,14 @@
       "description": "CicdAssistService AI 辅助（受功能开关 ai 控制；AI 数据面未部署时返回 CICD_AI_UNAVAILABLE）：按描述生成流水线 YAML、\n解释失败运行并给修复建议。只读、不落库；不把凭据 / 变量值发给模型，日志已由执行节点掩码。"
     },
     {
+      "name": "CicdDebugService",
+      "description": "CicdDebugService 调试终端（受功能开关 debug_terminal 控制）：失败运行的触发者在作业结束后 1 小时内进入该作业的\n工作区容器排查。这里只签发一次性票据与查审计；终端本身是 WebSocket（GET /api/v1/cicd/debug?ticket=，见 server 层）。"
+    },
+    {
+      "name": "CicdDoraService",
+      "description": "CicdDoraService DORA 四项指标：部署频率、变更前置时间、变更失败率、服务恢复时间（按数据范围，从发布记录即时计算）。"
+    },
+    {
       "name": "CicdCredentialService",
       "description": "CicdCredentialService 凭据：以环境变量形式注入作业的密文（项目级或全局）。密文只写不读。\n类型：1=单个密文 2=用户名+口令（另注入 \u003c名称\u003e_USERNAME）。受保护（protected）的凭据只注入受保护\n分支 / 标签的运行与生产类环境的发布。"
     },
@@ -64,7 +72,7 @@
     },
     {
       "name": "CicdPolicyService",
-      "description": "CicdPolicyService 交付策略（管理端）：预置规则类型 + 参数，不开放脚本。作用范围 global / project / env_class，\n下级只能收紧；豁免须填原因、限时、留档；mode=audit 为试运行（只记命中、不拦截）。\n\n规则类型与 params 结构（jsonb；下级合并口径见各条）：\n  required_step      必含步骤：{\"uses\":\"builtin/trivy@1\",\"with\":{...}} 或 {\"run\":\"...\",\"image\":\"...\"}，可选 \"name\"、\"position\":\"first|last\"（缺省 first：\n                     在首个 runner 作业的 checkout 之后注入）。运行创建时缺失即注入，注入的步骤名以 \"[policy] \" 开头、不可去除。合并：各级取并集（按 uses / run 去重）。\n  image_allowlist    镜像白名单：{\"prefixes\":[\"registry.example.com/\",\"docker.io/library/\"]}。作业 / 步骤 / 服务镜像须匹配任一前缀。合并：各级都要满足（= 交集）。\n  quality_gate       质量门禁：{\"max_failed_tests\":0,\"min_coverage\":80,\"max_critical\":0,\"max_high\":5}（缺省不填的项不检查）。运行成功登记版本前检查，不通过则不登记版本\n                     （该次运行不能发布）。合并：阈值取最严（上限取最小、下限取最大）。\n  source_restriction 来源限制：{\"protected_branches\":[\"main\",\"release/*\"],\"allow_tags\":true,\"env_classes\":[\"prod\"]}。发布到 env_classes（缺省 [\"prod\"]）的版本，其构建分支须匹配\n                     受保护分支通配（或为标签）。合并：各级都要满足。\n  release_window     发布窗口与封网：{\"tz\":\"Asia/Shanghai\",\"windows\":[{\"days\":[1,2,3,4,5],\"start\":\"09:00\",\"end\":\"18:00\"}],\"freeze\":[{\"from\":\"RFC3339\",\"to\":\"RFC3339\",\"reason\":\"...\"}],\n                     \"env_classes\":[\"prod\"]}。days 为 0-6（周日 = 0）；windows 为空 = 不限窗口；freeze 区间内一律拒绝。合并：各级都要满足（窗口取交、封网取并）。\n  auto_deploy_scope  自动部署范围：{\"env_classes\":[\"dev\",\"test\"]}。流水线里 platform/deploy 的目标环境类别须在列表内。合并：交集。\n  rollback_approval  回滚审批：{\"skip_approval\":true}。为真时回滚不需要环境审批。合并：各级都为真才免审批（下级只能收紧）。"
+      "description": "CicdPolicyService 交付策略（管理端）：预置规则类型 + 参数，不开放脚本。作用范围 global / project / env_class，\n下级只能收紧；豁免须填原因、限时、留档；mode=audit 为试运行（只记命中、不拦截）。\n\n规则类型与 params 结构（jsonb；下级合并口径见各条）：\n  required_step      必含步骤：{\"uses\":\"builtin/trivy@1\",\"with\":{...}} 或 {\"run\":\"...\",\"image\":\"...\"}，可选 \"name\"、\"position\":\"first|last\"（缺省 first：\n                     在首个 runner 作业的 checkout 之后注入）。运行创建时缺失即注入，注入的步骤名以 \"[policy] \" 开头、不可去除。合并：各级取并集（按 uses / run 去重）。\n  image_allowlist    镜像白名单：{\"prefixes\":[\"registry.example.com/\",\"docker.io/library/\"]}。作业 / 步骤 / 服务镜像须匹配任一前缀。合并：各级都要满足（= 交集）。\n  quality_gate       质量门禁：{\"max_failed_tests\":0,\"min_coverage\":80,\"max_critical\":0,\"max_high\":5}（缺省不填的项不检查）。运行成功登记版本前检查，不通过则不登记版本\n                     （该次运行不能发布）。合并：阈值取最严（上限取最小、下限取最大）。\n  source_restriction 来源限制：{\"protected_branches\":[\"main\",\"release/*\"],\"allow_tags\":true,\"env_classes\":[\"prod\"]}。发布到 env_classes（缺省 [\"prod\"]）的版本，其构建分支须匹配\n                     受保护分支通配（或为标签）。合并：各级都要满足。\n  release_window     发布窗口与封网：{\"tz\":\"Asia/Shanghai\",\"windows\":[{\"days\":[1,2,3,4,5],\"start\":\"09:00\",\"end\":\"18:00\"}],\"freeze\":[{\"from\":\"RFC3339\",\"to\":\"RFC3339\",\"reason\":\"...\"}],\n                     \"env_classes\":[\"prod\"]}。days 为 0-6（周日 = 0）；windows 为空 = 不限窗口；freeze 区间内一律拒绝。合并：各级都要满足（窗口取交、封网取并）。\n  auto_deploy_scope  自动部署范围：{\"env_classes\":[\"dev\",\"test\"]}。流水线里 platform/deploy 的目标环境类别须在列表内。合并：交集。\n  rollback_approval  回滚审批：{\"skip_approval\":true}。为真时回滚不需要环境审批。合并：各级都为真才免审批（下级只能收紧）。\n  require_signature  须已签名：{\"env_classes\":[\"prod\"],\"key_fingerprints\":[\"\u003c公钥 sha256 十六进制\u003e\"]}。发布（含回滚）到 env_classes（缺省 / 空 = 全部类别）的镜像版本须已由\n                     builtin/sign 签名、且签名的摘要与版本摘要一致；key_fingerprints（可选，至多 20 个）非空时签名公钥的指纹还须在其中。主机制品版本不适用。\n                     合并：各级都要满足。供应链功能开关（supply_chain）关闭时不判定。\n  require_sbom       须带 SBOM：{\"env_classes\":[\"prod\"]}。发布（含回滚）到 env_classes（缺省 / 空 = 全部类别）的镜像版本须已由 builtin/sbom 生成 SBOM。其余同上。"
     },
     {
       "name": "CicdForkService",
@@ -73,6 +81,14 @@
     {
       "name": "CicdProjectService",
       "description": "CicdProjectService 交付项目：权限（经角色数据范围）、配额、环境的边界。\n\n数据范围档位：1=查看 2=开发（运行流水线、发布到非生产环境）3=发布（含生产环境）4=项目管理。\n环境类别：dev / test / staging / prod；新建环境时审批要求按类别缺省（prod 为真），可覆盖。"
+    },
+    {
+      "name": "CicdProvenanceService",
+      "description": "CicdProvenanceService 供应链：版本的来源证明（镜像是什么、从哪份源码、由哪次运行在哪个节点构建、附了什么 SBOM / 签名、\n发布到了哪些环境、谁发的、哪张审批单）。签名与 attestation 由流水线的 builtin/sbom、builtin/sign 步骤产生并推到镜像仓库，\n平台只登记摘要信息；密码学核验用响应里的 verify_command 自行完成。"
+    },
+    {
+      "name": "CicdTemplateService",
+      "description": "CicdTemplateService 流水线模板的版本管理（管理端）。内置模板是每个 key 的 0 版；在它之上可以派生新版本：\ndraft（草稿，可编辑、可自测）→ canary（灰度：只对 canary_project_ids 里的项目可见）→ released（全量；同 key 只有一个\nreleased，发布新 released 时旧的自动置 withdrawn 并记「被 vN 取代」）；canary / released 可随时 withdraw（撤回）。\n撤回后不自动恢复旧版本：没有 released 版本时模板列表退回内置的 0 版。流水线保存时记下 模板@版本，模板有新的 released\n版本时流水线详情提示可升级（UpgradeCicdPipelineTemplate）。"
     },
     {
       "name": "CicdReleaseService",
@@ -93,10 +109,6 @@
     {
       "name": "CicdStatsService",
       "description": "CicdStatsService 统计与工作台：运行统计、平台总览、维护模式、待我处理、账号映射。"
-    },
-    {
-      "name": "CicdTemplateService",
-      "description": "CicdTemplateService 流水线模板的版本管理（管理端）。内置模板是每个 key 的 0 版；在它之上可以派生新版本：\ndraft（草稿，可编辑、可自测）→ canary（灰度：只对 canary_project_ids 里的项目可见）→ released（全量；同 key 只有一个\nreleased，发布新 released 时旧的自动置 withdrawn 并记「被 vN 取代」）；canary / released 可随时 withdraw（撤回）。\n撤回后不自动恢复旧版本：没有 released 版本时模板列表退回内置的 0 版。流水线保存时记下 模板@版本，模板有新的 released\n版本时流水线详情提示可升级（UpgradeCicdPipelineTemplate）。"
     },
     {
       "name": "CicdReleaseTrainService",
@@ -2434,6 +2446,39 @@
         ]
       }
     },
+    "/api/v1/cicd/app:check-gitops-repo": {
+      "post": {
+        "summary": "CheckCicdExternalGitopsRepo 检查一个「外部配置仓库」（不是应用自己的代码源 + 仓库）的分支能否被代码源令牌访问。\n持有本接口权限即表示可以把 GitOps 绑定指向外部配置仓库：PutCicdAppEnv / CreateCicdApplication 在 GitOps 位置\n（代码源、仓库）不是应用自己的仓库时要求调用者持有它（超管直通），否则 403 CICD_GITOPS_FORBIDDEN。",
+        "operationId": "CicdApplicationService_CheckCicdExternalGitopsRepo",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CheckCicdExternalGitopsRepoResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CheckCicdExternalGitopsRepoRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CicdApplicationService"
+        ]
+      }
+    },
     "/api/v1/cicd/app:detect": {
       "post": {
         "summary": "DetectCicdRepo 读取仓库根目录，识别语言 / 框架并推荐模板（接入向导第一步）。",
@@ -2637,6 +2682,67 @@
         ],
         "tags": [
           "CicdCredentialService"
+        ]
+      }
+    },
+    "/api/v1/cicd/dora": {
+      "get": {
+        "summary": "GetCicdDora 某类环境（缺省生产类）近 N 天的 DORA 指标：汇总与分档、上一个等长窗口（看趋势）、按天 / 周的走势、应用排行。",
+        "operationId": "CicdDoraService_GetCicdDora",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetCicdDoraResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectId",
+            "description": "project_id 项目 ID（须在可见范围内）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "appId",
+            "description": "app_id 应用 ID；给出时不返回应用排行。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "envClass",
+            "description": "env_class 环境类别（dev / test / staging / prod）；空 = prod。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "days",
+            "description": "days 统计最近多少天，7-365；0 = 30，不足 7 按 7。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "bucket",
+            "description": "bucket 走势的时间桶（day / week）；空 = 窗口不超过 90 天按天，否则按周。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CicdDoraService"
         ]
       }
     },
@@ -2937,6 +3043,61 @@
         ],
         "tags": [
           "CicdStatsService"
+        ]
+      }
+    },
+    "/api/v1/cicd/mr-command": {
+      "get": {
+        "summary": "ListCicdMrCommands 分页查询合并请求评论命令的记录（管理端）：谁在哪个合并请求下发了 /retest、/cancel、/deploy，结果如何。",
+        "operationId": "CicdRunService_ListCicdMrCommands",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCicdMrCommandsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 起。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "repo",
+            "description": "repo 仓库路径（模糊匹配）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "result",
+            "description": "result 结果过滤：accepted / rejected / ignored。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CicdRunService"
         ]
       }
     },
@@ -4947,6 +5108,46 @@
         ]
       }
     },
+    "/api/v1/cicd/release/{id}:abort-rollout": {
+      "post": {
+        "summary": "AbortCicdRollout 渐进式发布：中止本次更新，各目标回到稳定版本，发布以失败结束（错误「灰度已中止」）。\n须具备发布到该环境的档位。状态要求与错误同 PromoteCicdRelease。",
+        "operationId": "CicdReleaseService_AbortCicdRollout",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/AbortCicdRolloutResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 发布 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/AbortCicdRolloutBody"
+            }
+          }
+        ],
+        "tags": [
+          "CicdReleaseService"
+        ]
+      }
+    },
     "/api/v1/cicd/release/{id}:cancel": {
       "post": {
         "summary": "CancelCicdRelease 取消发布：待审批的撤回工单；排队 / 执行中的取消其运行。已结束返回 409 CICD_RELEASE_FINISHED。",
@@ -4979,6 +5180,46 @@
             "required": true,
             "schema": {
               "$ref": "#/definitions/CancelCicdReleaseBody"
+            }
+          }
+        ],
+        "tags": [
+          "CicdReleaseService"
+        ]
+      }
+    },
+    "/api/v1/cicd/release/{id}:promote": {
+      "post": {
+        "summary": "PromoteCicdRelease 渐进式发布（Argo Rollouts）：推进停在暂停步骤 / 等待切流的目标（以调用者身份操作集群；\n有时限的暂停也可以提前推进）。full = 跳过剩余步骤直接全量。须具备发布到该环境的档位。没有目标处于暂停时\n直接成功（重复点击安全）。\n发布不在执行中或不是渐进式发布返回 409 CICD_ROLLOUT_STATE；功能关闭返回 403 CICD_FEATURE_DISABLED。",
+        "operationId": "CicdReleaseService_PromoteCicdRelease",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/PromoteCicdReleaseResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 发布 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PromoteCicdReleaseBody"
             }
           }
         ],
@@ -5535,6 +5776,76 @@
         ],
         "tags": [
           "CicdRunService"
+        ]
+      }
+    },
+    "/api/v1/cicd/run/{runId}/debug": {
+      "get": {
+        "summary": "ListCicdDebugSessions 一次运行的调试会话审计（谁、何时、多久、怎么结束、流量）。",
+        "operationId": "CicdDebugService_ListCicdDebugSessions",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCicdDebugSessionsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "runId",
+            "description": "运行 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CicdDebugService"
+        ]
+      },
+      "post": {
+        "summary": "OpenCicdDebugSession 为失败运行的某个失败作业开一条调试会话并签发 30 秒内有效的一次性票据。\n只有运行的触发者可开；作业须是失败的 docker 执行器作业且工作区仍在保留期内（CicdJob.debug_until）。",
+        "operationId": "CicdDebugService_OpenCicdDebugSession",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/OpenCicdDebugSessionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "runId",
+            "description": "run_id 运行 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/OpenCicdDebugSessionBody"
+            }
+          }
+        ],
+        "tags": [
+          "CicdDebugService"
         ]
       }
     },
@@ -6423,6 +6734,38 @@
         ],
         "tags": [
           "CicdPipelineService"
+        ]
+      }
+    },
+    "/api/v1/cicd/version/{versionId}/provenance": {
+      "get": {
+        "summary": "GetCicdVersionProvenance 版本的来源证明视图，附按登记事实生成的 SLSA Provenance v1 statement（可下载）与核验命令。\n供应链功能开关（supply_chain）关闭时返回 CICD_FEATURE_DISABLED。",
+        "operationId": "CicdProvenanceService_GetCicdVersionProvenance",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetCicdVersionProvenanceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "versionId",
+            "description": "version_id 版本 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CicdProvenanceService"
         ]
       }
     },
@@ -31735,6 +32078,17 @@
     }
   },
   "definitions": {
+    "AbortCicdRolloutBody": {
+      "type": "object"
+    },
+    "AbortCicdRolloutResponse": {
+      "type": "object",
+      "properties": {
+        "release": {
+          "$ref": "#/definitions/CicdRelease"
+        }
+      }
+    },
     "AckAlertBody": {
       "type": "object",
       "title": "AckAlertRequest 认领告警事件请求。"
@@ -34728,6 +35082,32 @@
         }
       }
     },
+    "CheckCicdExternalGitopsRepoRequest": {
+      "type": "object",
+      "properties": {
+        "scmSourceId": {
+          "type": "string",
+          "title": "scm_source_id 配置仓库所在的代码源 ID。"
+        },
+        "repo": {
+          "type": "string",
+          "title": "repo 仓库路径（group/project）。"
+        },
+        "branch": {
+          "type": "string",
+          "title": "branch 目标分支。"
+        }
+      }
+    },
+    "CheckCicdExternalGitopsRepoResponse": {
+      "type": "object",
+      "properties": {
+        "sha": {
+          "type": "string",
+          "title": "sha 分支当前的头提交。"
+        }
+      }
+    },
     "CheckDebugContainerResponse": {
       "type": "object",
       "title": "CheckDebugContainerResponse 调试容器权限检查响应。"
@@ -34937,7 +35317,7 @@
         "method": {
           "type": "integer",
           "format": "int32",
-          "title": "method 部署方式：1=更新镜像 2=清单目录 3=Helm 4=表单生成清单 5=主机（仅主机应用，目标为环境的 host 目标）。"
+          "title": "method 部署方式：1=更新镜像 2=清单目录 3=Helm 4=表单生成清单 5=主机（仅主机应用，目标为环境的 host 目标）\n6=GitOps（提交到配置仓库，须环境有 K8s 目标）。"
         },
         "config": {
           "$ref": "#/definitions/DeployConfig"
@@ -35145,6 +35525,65 @@
         }
       }
     },
+    "CicdDebugSession": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "jobId": {
+          "type": "string"
+        },
+        "jobName": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "clientIp": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32",
+          "title": "status 1 待接入 / 2 节点已接入 / 3 进行中 / 4 已结束。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "startTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endReason": {
+          "type": "string",
+          "title": "end_reason client_close / idle_timeout / max_duration / detach_timeout / container_exit / shutdown / error / workspace_gone。"
+        },
+        "bytesIn": {
+          "type": "string",
+          "format": "int64"
+        },
+        "bytesOut": {
+          "type": "string",
+          "format": "int64"
+        },
+        "recorded": {
+          "type": "boolean"
+        },
+        "recordTruncated": {
+          "type": "boolean"
+        }
+      },
+      "title": "CicdDebugSession 调试会话（审计）。"
+    },
     "CicdDiffLine": {
       "type": "object",
       "properties": {
@@ -35156,6 +35595,134 @@
         }
       },
       "title": "CicdDiffLine 一行差异：op 为 \" \"（相同）/ \"+\"（新增）/ \"-\"（删除）。"
+    },
+    "CicdDoraApp": {
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string"
+        },
+        "appName": {
+          "type": "string"
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "deployments": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "changeFailureRate": {
+          "type": "number",
+          "format": "double"
+        },
+        "leadTimeP50S": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "title": "CicdDoraApp 应用排行的一行。"
+    },
+    "CicdDoraSummary": {
+      "type": "object",
+      "properties": {
+        "deploymentCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "deployment_count 成功的部署发布数（不含回滚与仅配置的发布）；deployments_per_day 平均每天几次。"
+        },
+        "deploymentsPerDay": {
+          "type": "number",
+          "format": "double"
+        },
+        "leadTimeP50S": {
+          "type": "number",
+          "format": "double",
+          "title": "lead_time_p50_s / lead_time_p90_s 变更前置时间（提交 → 发布成功）的中位数与 P90，秒；没有成功的部署时不返回。"
+        },
+        "leadTimeP90S": {
+          "type": "number",
+          "format": "double"
+        },
+        "leadTimeApproxCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "lead_time_approx_count 版本没记到提交时间、以版本创建时间代替起点的部署数。"
+        },
+        "changeFailureRate": {
+          "type": "number",
+          "format": "double",
+          "title": "change_failure_rate 变更失败率（0-1）=（失败 + 成功后被回滚）÷（成功 + 失败）；没有已结束的部署时不返回。"
+        },
+        "failedCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "failed_count 已开始执行后失败的部署数；rolled_back_count 成功后 24 小时内被回滚（含自动回滚）的部署数。"
+        },
+        "rolledBackCount": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "restoreP50S": {
+          "type": "number",
+          "format": "double",
+          "title": "restore_p50_s 服务恢复时间（失败 / 被回滚的部署结束 → 同应用同环境下一次成功发布结束）的中位数，秒；没有已恢复的失败时不返回。"
+        },
+        "unrestoredCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "unrestored_count 至今没有后续成功发布的失败数（不计入恢复时间）。"
+        },
+        "tiers": {
+          "$ref": "#/definitions/CicdDoraTiers"
+        }
+      },
+      "title": "CicdDoraSummary 一个时间窗内的 DORA 汇总。"
+    },
+    "CicdDoraTiers": {
+      "type": "object",
+      "properties": {
+        "deploymentFrequency": {
+          "type": "string"
+        },
+        "leadTime": {
+          "type": "string"
+        },
+        "changeFailureRate": {
+          "type": "string"
+        },
+        "timeToRestore": {
+          "type": "string"
+        }
+      },
+      "title": "CicdDoraTiers 四项指标各自的分档（elite / high / medium / low；数据不足为空）。"
+    },
+    "CicdDoraTrendPoint": {
+      "type": "object",
+      "properties": {
+        "bucketStart": {
+          "type": "string",
+          "title": "bucket_start 桶的起始日期（YYYY-MM-DD，周桶为周一；时区见响应的 timezone）。"
+        },
+        "deployments": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "failures": {
+          "type": "integer",
+          "format": "int32",
+          "title": "failures 失败 + 成功后被回滚的部署数。"
+        },
+        "leadTimeP50S": {
+          "type": "number",
+          "format": "double"
+        },
+        "restoreP50S": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "title": "CicdDoraTrendPoint 一个时间桶（天 / 周）的走势。"
     },
     "CicdDrift": {
       "type": "object",
@@ -35277,6 +35844,16 @@
         "batchPause": {
           "type": "boolean",
           "title": "batch_pause 批间暂停：每批完成后等待人工确认（ResumeCicdRelease）再继续；只在分批时有效。"
+        },
+        "autoRollback": {
+          "type": "integer",
+          "format": "int32",
+          "title": "auto_rollback 发布后自动回滚：0=关闭 1=发布失败时（已写过目标才回滚） 2=失败时 + 发布成功后观察窗内该应用有新触发的严重告警时。\n回滚以原发布人的身份发起，仍受档位、策略、审批、环境锁约束；发布单内的发布不自动回滚。"
+        },
+        "autoRollbackWindowS": {
+          "type": "integer",
+          "format": "int32",
+          "title": "auto_rollback_window_s 发布成功后的告警观察窗（秒），60-7200；0 = 缺省 600。只在 auto_rollback = 2 时生效。"
         }
       },
       "title": "CicdEnvironmentSpec 环境的可编辑内容。"
@@ -35355,6 +35932,63 @@
         }
       },
       "title": "CicdForkRequest 派生仓库合并请求的放行记录。"
+    },
+    "CicdGitOpsCommit": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "title": "repo 配置仓库路径；sha 提交号。"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "title": "url 提交在代码平台上的页面；推不出（代码源已删除）时为空。"
+        }
+      },
+      "title": "CicdGitOpsCommit 配置仓库里的一个提交。"
+    },
+    "CicdGitOpsFilePreview": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "title": "path 展开变量后的文件路径。"
+        },
+        "changed": {
+          "type": "boolean",
+          "title": "changed 为假 = 文件已是目标内容，发布时不会产生提交。"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdDiffLine"
+          },
+          "title": "lines 整个文件的行级差异（op：\" \" 相同 / \"+\" 新增 / \"-\" 删除 / \"!\" 截断说明）；added / removed 新增与删除的行数。"
+        },
+        "added": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "removed": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "error": {
+          "type": "string",
+          "title": "error 读不到或改不了的原因（不阻止发起发布，发布时会以同样的原因失败）。"
+        }
+      },
+      "title": "CicdGitOpsFilePreview 发布预览里一个配置文件将发生的改动（部署方式 6）。"
     },
     "CicdIdentity": {
       "type": "object",
@@ -35464,6 +36098,22 @@
         "finishTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "debugUntil": {
+          "type": "string",
+          "format": "date-time",
+          "title": "debug_until 执行节点保留工作区供调试终端使用的截止时刻；未保留（成功 / 非 docker 执行器 / 节点关闭保留）为空。"
+        },
+        "matrixOf": {
+          "type": "string",
+          "title": "matrix_of 矩阵作业（strategy.matrix）展开出的作业：原作业名；普通作业为空。"
+        },
+        "matrix": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "matrix 本条组合的取值（键 → 值）。"
         }
       },
       "title": "CicdJob 作业。"
@@ -35484,6 +36134,67 @@
         }
       },
       "title": "CicdLogChunk 一块日志。"
+    },
+    "CicdMrCommand": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sourceId": {
+          "type": "string"
+        },
+        "sourceName": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string",
+          "title": "repo 仓库路径；mr_iid 合并请求号；note_id 评论在代码平台的 ID。"
+        },
+        "mrIid": {
+          "type": "string",
+          "format": "int64"
+        },
+        "noteId": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string",
+          "title": "command 命令（retest / cancel / deploy / help）；args 参数（deploy 的环境名与应用名）。"
+        },
+        "args": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string",
+          "title": "author 评论人在代码平台的登录名；user_id / user_name 映射到的平台用户（未绑定为空）。"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "userName": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string",
+          "title": "result 结果：accepted 已受理 / rejected 被拒绝 / ignored 已忽略；message 说明（与回复在合并请求下的内容一致）。"
+        },
+        "message": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string",
+          "title": "run_id 受理后产生 / 取消的第一条运行；release_id 受理后创建的发布。"
+        },
+        "releaseId": {
+          "type": "string"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "CicdMrCommand 一条合并请求评论命令的处理记录。"
     },
     "CicdNamedCount": {
       "type": "object",
@@ -35964,7 +36675,7 @@
         },
         "kind": {
           "type": "string",
-          "title": "kind 规则类型：required_step / quality_gate / image_allowlist / source_restriction / release_window / auto_deploy_scope / rollback_approval；创建后不可改。"
+          "title": "kind 规则类型：required_step / quality_gate / image_allowlist / source_restriction / release_window / auto_deploy_scope / rollback_approval /\nrequire_signature / require_sbom；创建后不可改。"
         },
         "scope": {
           "type": "string",
@@ -36154,6 +36865,233 @@
       },
       "title": "CicdProjectSpec 项目的可编辑内容。"
     },
+    "CicdProvenanceBuild": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "runNumber": {
+          "type": "string",
+          "format": "int64"
+        },
+        "pipelineId": {
+          "type": "string"
+        },
+        "pipelineName": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "integer",
+          "format": "int32",
+          "title": "trigger 触发方式（同运行的 trigger）。"
+        },
+        "actor": {
+          "type": "string"
+        },
+        "actorName": {
+          "type": "string"
+        },
+        "jobName": {
+          "type": "string",
+          "title": "job_name / runner_id / runner_name 产出镜像的作业与执行它的节点（找不到对应作业时为空）。"
+        },
+        "runnerId": {
+          "type": "string"
+        },
+        "runnerName": {
+          "type": "string"
+        },
+        "startTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "start_time / finish_time 构建作业的起止（找不到作业时为运行的起止）。"
+        },
+        "finishTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "CicdProvenanceBuild 构建这个版本的运行与作业。"
+    },
+    "CicdProvenanceDeployment": {
+      "type": "object",
+      "properties": {
+        "releaseId": {
+          "type": "string"
+        },
+        "envId": {
+          "type": "string"
+        },
+        "envName": {
+          "type": "string"
+        },
+        "envClass": {
+          "type": "string",
+          "title": "env_class 环境类别（dev / test / staging / prod）。"
+        },
+        "kind": {
+          "type": "integer",
+          "format": "int32",
+          "title": "kind 发布类型（同发布的 kind：部署 / 回滚 …）；status 发布状态（同发布的 status）。"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "actor": {
+          "type": "string"
+        },
+        "actorName": {
+          "type": "string"
+        },
+        "ticketId": {
+          "type": "string",
+          "title": "ticket_id / ticket_number 审批工单（无审批时为空）。"
+        },
+        "ticketNumber": {
+          "type": "string"
+        },
+        "current": {
+          "type": "boolean",
+          "title": "current 该环境此刻跑的就是这次发布（该应用在该环境最近一次成功的发布）。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finishTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "CicdProvenanceDeployment 版本的一次发布。"
+    },
+    "CicdProvenanceSbom": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "title": "format 目前只有 cyclonedx-json。"
+        },
+        "artifact": {
+          "type": "string",
+          "title": "artifact 制品名；run_id 存放它的运行。"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "title": "sha256 SBOM 文件的 sha256（十六进制）；components 组件数。"
+        },
+        "components": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "attested": {
+          "type": "boolean",
+          "title": "attested 已作为 CycloneDX attestation 附到镜像上（制品过期后仍可从镜像仓库取回）。"
+        },
+        "artifactExpireTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "artifact_expire_time 制品的到期时间；不返回 = 制品已被清理。"
+        }
+      },
+      "title": "CicdProvenanceSbom SBOM 的摘要信息。正文是运行制品（run_id + artifact，归档内文件名 sbom.cdx.json）。"
+    },
+    "CicdProvenanceSignature": {
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": "string",
+          "title": "digest 被签名的镜像摘要；verified_digest_match 它与版本摘要一致（登记时已保证，这里再给出便于展示）。"
+        },
+        "verifiedDigestMatch": {
+          "type": "boolean"
+        },
+        "keyFingerprint": {
+          "type": "string",
+          "title": "key_fingerprint 签名公钥的指纹（公钥 DER 的 sha256 十六进制）；credential 签名用的凭据名。"
+        },
+        "credential": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "boolean",
+          "title": "provenance 来源证明已作为 SLSA Provenance v1 attestation 附到镜像上。"
+        },
+        "signedAt": {
+          "type": "string",
+          "format": "date-time",
+          "title": "signed_at 签名时刻（节点时钟）。"
+        }
+      },
+      "title": "CicdProvenanceSignature 镜像签名的信息。"
+    },
+    "CicdProvenanceSource": {
+      "type": "object",
+      "properties": {
+        "repoUrl": {
+          "type": "string"
+        },
+        "commitSha": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "protected": {
+          "type": "boolean",
+          "title": "protected 构建引用是否受保护（标签或应用缺省分支，且不是合并请求）；运行记录已清除、无从判断时不返回。"
+        }
+      },
+      "title": "CicdProvenanceSource 源码。"
+    },
+    "CicdProvenanceVersion": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "appId": {
+          "type": "string"
+        },
+        "appName": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "integer",
+          "format": "int32",
+          "title": "kind 制品类型：1=镜像 2=通用制品（通用制品没有签名 / SBOM / statement）。"
+        },
+        "image": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "imageRef": {
+          "type": "string",
+          "title": "image_ref 按摘要引用的镜像（仓库@sha256:…）：签名、验签都针对它。"
+        },
+        "commitSha": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "CicdProvenanceVersion 被证明的版本。"
+    },
     "CicdRegistry": {
       "type": "object",
       "properties": {
@@ -36327,6 +37265,34 @@
         "batchWaiting": {
           "type": "boolean",
           "title": "batch_waiting 分批发布的部署作业正在等待人工确认继续（ResumeCicdRelease）。"
+        },
+        "autoRollbackOf": {
+          "type": "string",
+          "title": "auto_rollback_of 本次发布是对哪次发布的自动回滚（人工回滚为空）；rolled_back_by 本次发布被哪次自动回滚发布回滚。"
+        },
+        "rolledBackBy": {
+          "type": "string"
+        },
+        "watchUntil": {
+          "type": "string",
+          "format": "date-time",
+          "title": "watch_until 发布成功后的告警观察窗截止时刻（环境 auto_rollback = 2）；到期或已处理后为空。"
+        },
+        "autoRollbackNote": {
+          "type": "string",
+          "title": "auto_rollback_note 自动回滚的处理说明（已发起 / 为什么没有回滚）；未触发过为空。"
+        },
+        "rollout": {
+          "$ref": "#/definitions/CicdRollout",
+          "title": "rollout 渐进式发布（Argo Rollouts）的进度；不是渐进式发布为空。列表里只有 phase。"
+        },
+        "gitopsCommits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdGitOpsCommit"
+          },
+          "title": "gitops_commits 部署方式 6：本次发布在配置仓库产生的提交（文件已是目标内容而没有提交时，记当时分支的头提交）。"
         }
       },
       "title": "CicdRelease 发布。"
@@ -36408,6 +37374,10 @@
         "error": {
           "type": "string",
           "title": "error 预览失败的原因（不阻止发布）。"
+        },
+        "rollout": {
+          "$ref": "#/definitions/CicdRolloutTarget",
+          "title": "rollout 工作负载是 Rollout 时的策略、步骤与当前进度（读取失败为空）。"
         }
       },
       "title": "CicdReleaseTargetPreview 一个部署目标的预览。"
@@ -36644,6 +37614,171 @@
         }
       },
       "title": "CicdRoleScopeItem 角色在某个项目的档位。"
+    },
+    "CicdRollout": {
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "title": "strategy / phase / step / weight / message 取自最需要关注的目标（失败 \u003e 等人推进 \u003e 进行中 \u003e 健康）。"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdRolloutStep"
+          }
+        },
+        "weight": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "message": {
+          "type": "string"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdRolloutTarget"
+          }
+        },
+        "lastAction": {
+          "$ref": "#/definitions/CicdRolloutAction"
+        },
+        "waiting": {
+          "type": "boolean",
+          "title": "waiting 有目标在等人推进（可调 PromoteCicdRelease）。"
+        }
+      },
+      "title": "CicdRollout 渐进式发布的进度快照（观察作业每次轮询刷新）。列表接口只带 phase。"
+    },
+    "CicdRolloutAction": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "title": "action promote / promote-full / abort。"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "userName": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "changeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "change_ids 目标集群要求变更审批时生成的变更单：执行后才生效。"
+        }
+      },
+      "title": "CicdRolloutAction 最近一次人工操作。"
+    },
+    "CicdRolloutStep": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "kind setWeight / pause / analysis / other。"
+        },
+        "weight": {
+          "type": "integer",
+          "format": "int32",
+          "title": "weight setWeight 步骤的灰度比例（0-100）。"
+        },
+        "pauseSeconds": {
+          "type": "string",
+          "format": "int64",
+          "title": "pause_seconds pause 步骤的时长；0 = 一直暂停到有人推进。"
+        }
+      },
+      "title": "CicdRolloutStep 灰度的一个步骤。"
+    },
+    "CicdRolloutTarget": {
+      "type": "object",
+      "properties": {
+        "clusterId": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "title": "name Rollout 名。"
+        },
+        "strategy": {
+          "type": "string",
+          "title": "strategy canary / bluegreen；phase progressing / paused / healthy / degraded。"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer",
+          "format": "int32",
+          "title": "step 当前所在的步骤（从 0 起；等于步骤数 = 已走完）；steps 全部步骤（蓝绿为空）。"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdRolloutStep"
+          }
+        },
+        "weight": {
+          "type": "integer",
+          "format": "int32",
+          "title": "weight 新版本当前承接的比例（0-100）。"
+        },
+        "message": {
+          "type": "string"
+        },
+        "paused": {
+          "type": "boolean",
+          "title": "paused 正在等人推进（无时限的暂停步骤 / 蓝绿等待切流）。"
+        },
+        "ready": {
+          "type": "integer",
+          "format": "int32",
+          "title": "ready / desired 就绪副本数 / 期望副本数。"
+        },
+        "desired": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "stableImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "stable_images / new_images 稳定版本与新版本的镜像（取得到时）。"
+        },
+        "newImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "title": "CicdRolloutTarget 一个部署目标上 Rollout 的进度。"
     },
     "CicdRun": {
       "type": "object",
@@ -37307,6 +38442,21 @@
         "createTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "signed": {
+          "type": "boolean",
+          "title": "signed 镜像已签名（签名的摘要与版本摘要一致）；sign_key_fingerprint 签名公钥的指纹（sha256 十六进制）。"
+        },
+        "signKeyFingerprint": {
+          "type": "string"
+        },
+        "hasSbom": {
+          "type": "boolean",
+          "title": "has_sbom 已生成 SBOM；sbom_components SBOM 里的组件数。详情见 CicdProvenanceService/GetCicdVersionProvenance。"
+        },
+        "sbomComponents": {
+          "type": "integer",
+          "format": "int32"
         }
       },
       "title": "CicdVersion 版本。"
@@ -41305,9 +42455,55 @@
         "form": {
           "$ref": "#/definitions/FormDeploy",
           "title": "form 部署方式 4：表单生成 Deployment + Service 标准清单（受功能开关 form_manifest 控制）。"
+        },
+        "gitops": {
+          "$ref": "#/definitions/GitOpsDeploy",
+          "title": "gitops 部署方式 6：把镜像提交到配置仓库（受功能开关 gitops 控制）；wait_sync 时另用 workload 指明要观察的工作负载。"
         }
       },
       "title": "DeployConfig 部署配置（按部署方式取其一）。"
+    },
+    "DeployStrategy": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "kind 空 = 滚动更新（Deployment）；canary = 灰度；bluegreen = 蓝绿。"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/DeployStrategyStep"
+          },
+          "title": "steps 灰度步骤，至多 20 步；空 = 缺省「20% → 暂停等人推进 → 50% → 暂停 60 秒 → 全量」。"
+        },
+        "autoPromotion": {
+          "type": "boolean",
+          "title": "auto_promotion 蓝绿：新版本就绪后自动切流（缺省否：停下等人推进）。"
+        },
+        "previewService": {
+          "type": "boolean",
+          "title": "preview_service 蓝绿：另建一个指向新版本的预览 Service（\u003c应用名\u003e-preview），切流前可经它验证。"
+        }
+      },
+      "title": "DeployStrategy 渐进式发布策略（表单清单方式）。灰度按副本数比例放量（不配置流量路由）：权重 20% 即约 20% 的\n副本换成新版本，副本数少时比例是近似的。"
+    },
+    "DeployStrategyStep": {
+      "type": "object",
+      "properties": {
+        "setWeight": {
+          "type": "integer",
+          "format": "int32",
+          "title": "set_weight 把新版本的比例调到这个百分比（1-100）。"
+        },
+        "pauseSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "title": "pause_seconds 暂停秒数；0 = 一直暂停到有人推进（PromoteCicdRelease）。"
+        }
+      },
+      "title": "DeployStrategyStep 灰度的一步：set_weight 与 pause_seconds 二选一（恰好给出一个）。"
     },
     "DeployTarget": {
       "type": "object",
@@ -42963,6 +44159,10 @@
         "serviceType": {
           "type": "string",
           "title": "service_type ClusterIP（缺省）/ NodePort。"
+        },
+        "strategy": {
+          "$ref": "#/definitions/DeployStrategy",
+          "title": "strategy 渐进式发布策略（受功能开关 progressive_delivery 控制）：kind 非空时生成的是 Argo Rollouts 的 Rollout\n而不是 Deployment（Pod 模板相同），发布时可在界面推进 / 中止。"
         }
       },
       "title": "FormDeploy 表单生成标准清单的参数：发布时渲染 Deployment + Service（标签 app=\u003c应用名\u003e，镜像 = 发布镜像），走 manifest-apply。"
@@ -43540,6 +44740,48 @@
         }
       }
     },
+    "GetCicdDoraResponse": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "$ref": "#/definitions/CicdDoraSummary",
+          "title": "summary 本窗口；previous 紧邻的上一个等长窗口（算趋势箭头）。"
+        },
+        "previous": {
+          "$ref": "#/definitions/CicdDoraSummary"
+        },
+        "trend": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdDoraTrendPoint"
+          },
+          "title": "trend 本窗口按桶的走势（没有部署的桶也在，值为 0）。"
+        },
+        "byApp": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdDoraApp"
+          },
+          "title": "by_app 部署数最多的 20 个应用（指定 app_id 时为空）。"
+        },
+        "envClass": {
+          "type": "string",
+          "title": "env_class / days / bucket 实际生效的取值；timezone 分桶所用时区。"
+        },
+        "days": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "bucket": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        }
+      }
+    },
     "GetCicdFeaturesResponse": {
       "type": "object",
       "properties": {
@@ -43902,6 +45144,47 @@
       "properties": {
         "version": {
           "$ref": "#/definitions/CicdTemplateVersion"
+        }
+      }
+    },
+    "GetCicdVersionProvenanceResponse": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/CicdProvenanceVersion"
+        },
+        "build": {
+          "$ref": "#/definitions/CicdProvenanceBuild",
+          "title": "build 构建信息；不返回 = 运行记录已清除。"
+        },
+        "source": {
+          "$ref": "#/definitions/CicdProvenanceSource"
+        },
+        "sbom": {
+          "$ref": "#/definitions/CicdProvenanceSbom",
+          "title": "sbom 已生成 SBOM 时返回；signature 已签名时返回。"
+        },
+        "signature": {
+          "$ref": "#/definitions/CicdProvenanceSignature"
+        },
+        "deployments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdProvenanceDeployment"
+          },
+          "title": "deployments 版本的发布记录（最新在前，至多 50 条）。"
+        },
+        "statementJson": {
+          "type": "string",
+          "title": "statement_json 按登记的事实生成的 in-toto statement（SLSA Provenance v1，缩进的 JSON，可直接存为文件）；通用制品版本为空。\n它是事实的可读副本、不带签名；带签名的那份是 builtin/sign 附在镜像上的 attestation。"
+        },
+        "verifyCommand": {
+          "type": "string",
+          "title": "verify_command 核验镜像签名的 cosign 命令（公钥文件 cosign.pub 自备）；verify_attestation_command 核验并取出来源证明\nattestation 的命令（已附来源证明时返回）。"
+        },
+        "verifyAttestationCommand": {
+          "type": "string"
         }
       }
     },
@@ -45518,6 +46801,69 @@
         }
       },
       "title": "GetVersionResponse 查询版本内容响应。"
+    },
+    "GitOpsDeploy": {
+      "type": "object",
+      "properties": {
+        "scmSourceId": {
+          "type": "string",
+          "title": "scm_source_id 配置仓库所在的代码源（可与应用自己的代码源不同；须已启用）。"
+        },
+        "repo": {
+          "type": "string",
+          "title": "repo 配置仓库路径（group/project）。"
+        },
+        "branch": {
+          "type": "string",
+          "title": "branch 目标分支（须已存在）。"
+        },
+        "path": {
+          "type": "string",
+          "title": "path 文件路径；可含 ${ENV} ${APP} ${NAMESPACE} ${PROJECT} 等发布变量，同一环境的多个目标展开到同一文件时只提交一次。"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 更新方式：kustomize（kustomization.yaml 的 images）/ yaml_path（点路径指到的标量）/ helm_value（values 文件里的镜像键）。"
+        },
+        "imageName": {
+          "type": "string",
+          "title": "image_name kustomize：要匹配的 images[].name；空 = 镜像仓库地址（不含标签与摘要）。没有匹配项时追加一项。"
+        },
+        "pin": {
+          "type": "string",
+          "title": "pin kustomize：digest = 写 digest 并去掉 newTag；tag = 写 newTag 并去掉 digest；空 = 版本有摘要时按 digest。"
+        },
+        "key": {
+          "type": "string",
+          "title": "key yaml_path：指到标量的点路径，序列用下标（如 spec.template.spec.containers.0.image）；路径须已存在。"
+        },
+        "valueFormat": {
+          "type": "string",
+          "title": "value_format yaml_path：写入的内容，image = 完整镜像引用（缺省）/ tag = 只写标签 / digest = 只写摘要。"
+        },
+        "doc": {
+          "type": "integer",
+          "format": "int32",
+          "title": "doc yaml_path：多文档文件里的文档下标（从 0 起）。kustomize / helm_value 总是改第一个文档。"
+        },
+        "imageKey": {
+          "type": "string",
+          "title": "image_key helm_value：镜像映射的键（如 image）——写其下的 repository 与 tag；文件里已有 digest 键时一并写，\n已有 registry 键时把仓库地址的主机部分拆给它。与 tag_key 二选一。"
+        },
+        "tagKey": {
+          "type": "string",
+          "title": "tag_key helm_value：只放标签的单个键（如 app.image.tag）。与 image_key 二选一。"
+        },
+        "commitMessage": {
+          "type": "string",
+          "title": "commit_message 提交说明模板（可含发布变量）；空 = 「deploy(\u003c应用\u003e): \u003c版本\u003e → \u003c环境\u003e [reborn release \u003c发布 ID\u003e]」。"
+        },
+        "waitSync": {
+          "type": "boolean",
+          "title": "wait_sync 提交后等环境各 K8s 目标上的工作负载（DeployConfig.workload）跑到新镜像且就绪才算发布成功；\n否则提交即成功。等待上限为发布流水线 observe 作业的 timeout（缺省 600 秒）。"
+        }
+      },
+      "title": "GitOpsDeploy GitOps 部署参数：发布时把本次镜像提交到配置仓库的一个文件，由集群里的 GitOps 控制器（Argo CD / Flux）同步；\n平台不直接写集群。提交用配置仓库所在代码源的令牌，发布人的显示名记在提交说明的 Released-by 尾注里。"
     },
     "GraphIssue": {
       "type": "object",
@@ -49177,6 +50523,18 @@
         }
       }
     },
+    "ListCicdDebugSessionsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdDebugSession"
+          }
+        }
+      }
+    },
     "ListCicdEnvironmentsResponse": {
       "type": "object",
       "properties": {
@@ -49197,6 +50555,22 @@
           "items": {
             "type": "object",
             "$ref": "#/definitions/CicdForkRequest"
+          }
+        },
+        "total": {
+          "type": "string",
+          "format": "int64"
+        }
+      }
+    },
+    "ListCicdMrCommandsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdMrCommand"
           }
         },
         "total": {
@@ -53214,6 +54588,27 @@
       },
       "title": "OpenCancelInstanceRequest 撤回流程请求。"
     },
+    "OpenCicdDebugSessionBody": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "type": "string",
+          "title": "job 作业名。"
+        }
+      }
+    },
+    "OpenCicdDebugSessionResponse": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "ticket": {
+          "type": "string",
+          "title": "ticket 一次性票据（30 秒内有效），只用于紧接着的 WebSocket 建连。"
+        }
+      }
+    },
     "OpenCreateIncidentRequest": {
       "type": "object",
       "properties": {
@@ -54561,6 +55956,14 @@
         "configChanged": {
           "type": "boolean",
           "title": "config_changed 配置与当前发布的快照不同（将一并生效）。"
+        },
+        "gitopsFiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CicdGitOpsFilePreview"
+          },
+          "title": "gitops_files 部署方式 6：每个不同的配置文件一项；此时 targets[].workload 为「GitOps/\u003c仓库\u003e@\u003c分支\u003e:\u003c路径\u003e」，不带 before_yaml / after_yaml。"
         }
       }
     },
@@ -55021,6 +56424,23 @@
         }
       },
       "title": "PromoteCandidateRequest 候选转正。"
+    },
+    "PromoteCicdReleaseBody": {
+      "type": "object",
+      "properties": {
+        "full": {
+          "type": "boolean",
+          "title": "full 跳过剩余步骤直接全量。"
+        }
+      }
+    },
+    "PromoteCicdReleaseResponse": {
+      "type": "object",
+      "properties": {
+        "release": {
+          "$ref": "#/definitions/CicdRelease"
+        }
+      }
     },
     "Proposal": {
       "type": "object",
@@ -64387,7 +65807,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "title": "kind 工作负载类型：Deployment / StatefulSet / DaemonSet / CronJob。"
+          "title": "kind 工作负载类型：Deployment / StatefulSet / DaemonSet / CronJob / Rollout（Argo Rollouts，受功能开关\nprogressive_delivery 控制；策略步骤写在集群里的 Rollout 对象上，发布时可在界面推进 / 中止）。"
         },
         "name": {
           "type": "string",

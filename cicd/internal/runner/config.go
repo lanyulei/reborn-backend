@@ -49,6 +49,7 @@ const (
 	defaultGitImage          = "alpine/git:2.47.2"
 	defaultHelperImage       = "busybox:1.37"
 	defaultReportEvery       = 3 * time.Second
+	defaultDebugRetention    = cc.DebugRetention
 	// claimWaitSeconds 领取时愿意等待的长轮询秒数。
 	claimWaitSeconds = cc.MaxClaimWaitSeconds
 )
@@ -77,6 +78,8 @@ type Config struct {
 	NetworkMode        string
 	// PullPolicy always | if-not-present。
 	PullPolicy string
+	// DebugRetention 失败作业（docker 执行器）的工作区保留多久供调试终端使用；0 = 不保留。
+	DebugRetention time.Duration
 	// Executor docker | kubernetes；Kube 为 kubernetes 执行器的参数（Executor 为 docker 时为 nil）。
 	Executor      string
 	Kube          *KubeConfig
@@ -176,6 +179,7 @@ func NewConfig(c *conf.Runner, version AgentVersion) (*Config, error) {
 		NetworkMode:        str(c.GetNetworkMode(), "bridge"),
 		PullPolicy:         str(c.GetPullPolicy(), "always"),
 		Executor:           str(c.GetExecutor(), cc.ExecutorNameDocker),
+		DebugRetention:     defaultDebugRetention,
 		Version:            string(version),
 		reportEvery:        defaultReportEvery,
 		finalizeSlack:      defaultFinalizeSlack,
@@ -184,6 +188,10 @@ func NewConfig(c *conf.Runner, version AgentVersion) (*Config, error) {
 		if l = strings.TrimSpace(l); l != "" {
 			cfg.Labels = append(cfg.Labels, l)
 		}
+	}
+	// 未配置取缺省；显式写 0（或负数）= 关闭保留。
+	if c.DebugRetention != nil {
+		cfg.DebugRetention = max(c.GetDebugRetention().AsDuration(), 0)
 	}
 	switch cfg.Executor {
 	case cc.ExecutorNameDocker:

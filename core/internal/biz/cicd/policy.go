@@ -700,7 +700,7 @@ const (
 var phaseKinds = map[string][]string{
 	PolicyPhaseRun:     {cc.PolicyRequiredStep, cc.PolicyImageAllowlist, cc.PolicyAutoDeployScope},
 	PolicyPhaseReport:  {cc.PolicyQualityGate},
-	PolicyPhaseRelease: {cc.PolicySourceRestriction, cc.PolicyReleaseWindow, cc.PolicyRollbackApproval},
+	PolicyPhaseRelease: {cc.PolicySourceRestriction, cc.PolicyReleaseWindow, cc.PolicyRollbackApproval, cc.PolicyRequireSignature, cc.PolicyRequireSBOM},
 }
 
 // PolicySubject 一次判定的对象。
@@ -888,6 +888,12 @@ func (uc *PolicyUsecase) evaluateKinds(ctx context.Context, subj *PolicySubject,
 				continue
 			}
 			if msg := windowViolation(rule, uc.d.Clock()); msg != "" {
+				violate(p, msg)
+			}
+		case supplyChainRule:
+			if msg, err := uc.supplyChainViolation(ctx, rule, subj); err != nil {
+				return err
+			} else if msg != "" {
 				violate(p, msg)
 			}
 		case *policyRollbackParams:

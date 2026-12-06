@@ -45,6 +45,12 @@ message Server {
   RunnerAPI runner = 2;
   // roles 启用的角色：engine / runner；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
   repeated string roles = 3;
+  // advertise_addr core 访问本实例 http 监听（调试终端的内部接口）的地址（http://host:port）；空 = 由主机名与
+  // server.http.addr 的端口推出。多实例部署时每个实例须能被 core 单独访问到：调试会话登记的是接入节点的那个实例。
+  string advertise_addr = 4;
+  // internal_key core 与引擎之间的身份头签名密钥（kit/planeid），至少 32 字节，与 core 的 cicd.internal_key 同一个；
+  // 环境变量 REBORN_SERVER_INTERNAL_KEY。为空 = 调试终端的内部接口停用（启动时告警）。
+  string internal_key = 5;
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入。
@@ -60,7 +66,8 @@ message Engine {
   // sweep_interval 租约清扫周期。缺省 5s。
   google.protobuf.Duration sweep_interval = 2;
   // builtin_images 内置步骤名 → 镜像引用（按摘要锁定），下发给节点；未配置的内置步骤由节点以自带实现执行
-  // （checkout / build-image / junit-report / coverage-report 不需要镜像；trivy 缺省 aquasec/trivy）。
+  // （checkout / build-image / junit-report / coverage-report 不需要镜像；trivy 缺省 aquasec/trivy，sbom 步骤复用它；
+  // cosign 是 sign 步骤的签名工具，缺省 ghcr.io/sigstore/cosign/cosign）。
   map<string, string> builtin_images = 3;
   // Cache 依赖缓存（builtin/cache）的对象存储：节点按键把 tar.gz 归档存到引擎、下次取回；元数据与配额在
   // cicd_cache_entry / cicd_project.cache_quota_mib。多实例部署时 local 的目录须为共享卷。
@@ -157,6 +164,9 @@ message Runner {
   }
   // kubernetes kubernetes 执行器参数。
   Kubernetes kubernetes = 19;
+  // debug_retention 失败作业（docker 执行器）的工作区在节点上保留多久供调试终端使用；缺省 1h，0 = 不保留（也不上报 Retained）。
+  // 引擎侧的 cicd_run_job.debug_until 固定按契约 DebugRetention（1h）写，配置得更长只会让节点多留一会儿。
+  google.protobuf.Duration debug_retention = 20;
 }
 
 // Notify 是凭据解密配置（复用通知域主密钥：凭据、代码源令牌与镜像仓库口令由 core 用同一密钥加密）。

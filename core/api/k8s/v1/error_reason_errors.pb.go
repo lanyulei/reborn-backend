@@ -630,3 +630,17 @@ func IsK8sApprovalRequired(err error) bool {
 func ErrorK8sApprovalRequired(format string, args ...interface{}) *errors.Error {
 	return errors.New(403, ErrorReason_K8S_APPROVAL_REQUIRED.String(), fmt.Sprintf(format, args...))
 }
+
+// K8S_ROLLOUTS_NOT_INSTALLED 集群没有安装 Argo Rollouts（CRD rollouts.argoproj.io 不存在），映射 HTTP 400。
+func IsK8sRolloutsNotInstalled(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_K8S_ROLLOUTS_NOT_INSTALLED.String() && e.Code == 400
+}
+
+// K8S_ROLLOUTS_NOT_INSTALLED 集群没有安装 Argo Rollouts（CRD rollouts.argoproj.io 不存在），映射 HTTP 400。
+func ErrorK8sRolloutsNotInstalled(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_K8S_ROLLOUTS_NOT_INSTALLED.String(), fmt.Sprintf(format, args...))
+}

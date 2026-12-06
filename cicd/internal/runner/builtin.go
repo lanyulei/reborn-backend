@@ -47,6 +47,10 @@ func (j *job) runBuiltin(ctx context.Context, stepNo int32, name string, st *cc.
 		return 0, rep, err
 	case cc.BuiltinTrivy:
 		return j.trivy(ctx, stepNo, st, outputs)
+	case cc.BuiltinSBOM:
+		return j.sbom(ctx, stepNo, st, outputs)
+	case cc.BuiltinSign:
+		return j.sign(ctx, stepNo, st, outputs)
 	case cc.BuiltinCache:
 		return j.cacheRestore(ctx, stepNo, st)
 	case cc.BuiltinUploadArtifact:
@@ -293,7 +297,7 @@ func (j *job) buildImage(ctx context.Context, stepNo int32, st *cc.StepSpec, out
 		}
 	}
 	// 先构建到本作业独有的本地标签，再打成用户标签：并发作业若用同一个用户标签，构建期间不会互相覆盖对方的镜像。
-	local := fmt.Sprintf("reborn-build-%s:%d", j.task.JobID[:8], stepNo)
+	local := fmt.Sprintf("reborn-build-%s:%d", shortID(j.task.JobID), stepNo)
 	args := []string{"build", "--file", dockerfilePath, "--label", labelJob + "=" + j.task.JobID, "--tag", local}
 	for _, kv := range strings.Split(expand(st.With["build_args"]), ",") {
 		if kv = strings.TrimSpace(kv); kv != "" {
@@ -603,36 +607,9 @@ func (j *job) trivy(ctx context.Context, stepNo int32, st *cc.StepSpec, outputs 
 	}
 	scanner := firstNonEmpty(j.task.Builtin[cc.BuiltinTrivy], "aquasec/trivy:0.58.0")
 	j.logf(ctx, stepNo, "扫描镜像 %s（%s）", image, scanner)
-	// 漏洞库缓存按作业隔离、放在工作区之外（见 trivyCacheRoot），随作业清理一起删除，并发作业之间不共享、不互踩。
-	cacheDir := j.trivyCacheDir()
-	if err := os.MkdirAll(cacheDir, 0o777); err != nil { //nolint:gosec // 扫描容器任意 uid 写缓存
+	args, env, err := j.trivyArgs(fmt.Sprintf("trivy%d", stepNo), image)
+	if err != nil {
 		return 1, nil, err
-	}
-	// umask 会削掉 MkdirAll 给的权限位，显式设一次。
-	if err := os.Chmod(cacheDir, 0o777); err != nil { //nolint:gosec // 同上
-		return 1, nil, err
-	}
-	args := append([]string{"run", "--rm", "--name", "reborn-" + j.task.JobID[:8] + fmt.Sprintf("-trivy%d", stepNo)}, j.hardenArgs()...)
-	args = append(args, "--volume", cacheDir+":/root/.cache/")
-	var users, passwords []string
-	insecure := false
-	for _, r := range j.task.Registries {
-		if r.Username != "" {
-			users = append(users, r.Username)
-			passwords = append(passwords, r.Password)
-		}
-		if r.Insecure && strings.HasPrefix(image, r.Server+"/") {
-			insecure = true
-		}
-	}
-	var env []string
-	if len(users) > 0 {
-		// trivy 接受逗号分隔的多组凭据，逐个尝试。
-		args = append(args, "--env", "TRIVY_USERNAME", "--env", "TRIVY_PASSWORD")
-		env = append(env, "TRIVY_USERNAME="+strings.Join(users, ","), "TRIVY_PASSWORD="+strings.Join(passwords, ","))
-	}
-	if insecure {
-		args = append(args, "--env", "TRIVY_INSECURE=true")
 	}
 	args = append(args, scanner, "image", "--quiet", "--format", "json", "--scanners", "vuln", "--image-src", "remote", image)
 	cmd := exec.CommandContext(ctx, j.cfg.Docker, args...)

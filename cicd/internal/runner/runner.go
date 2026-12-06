@@ -31,6 +31,8 @@ type Runner struct {
 	log *slog.Logger
 	// kube kubernetes 执行器的集群连接；docker 执行器下为 nil。
 	kube *kubeClient
+	// debug 调试终端：失败作业的工作区保留表与会话接入。
+	debug *debugKeeper
 
 	enabled     atomic.Bool
 	maintenance atomic.Bool
@@ -57,6 +59,7 @@ func New(cfg *Config, logger *slog.Logger) (*Runner, error) {
 			return nil, err
 		}
 	}
+	r.debug = newDebugKeeper(cfg, logger, &docker{bin: cfg.Docker, configDir: filepath.Join(cfg.WorkDir, dockerConfigDir, "runner")}, c.dialDebug)
 	return r, nil
 }
 
@@ -101,10 +104,16 @@ func (r *Runner) Start(ctx context.Context) error {
 		defer close(hbDone)
 		r.heartbeatLoop(hardCtx)
 	}()
+	sweepDone := make(chan struct{})
+	go func() {
+		defer close(sweepDone)
+		r.debug.run(hardCtx)
+	}()
 	r.claimLoop(loopCtx, hardCtx)
 	r.wg.Wait()
 	hard()
 	<-hbDone
+	<-sweepDone
 	r.log.Info("cicd runner stopped")
 	return nil
 }
@@ -119,6 +128,7 @@ func (r *Runner) Stop(_ context.Context) error {
 		return nil
 	}
 	cancel()
+	r.debug.stopAll()
 	if n := r.running(); n > 0 {
 		r.log.Info("runner stopping: waiting for running jobs", "jobs", n, "drain_timeout", r.cfg.DrainTimeout)
 	}
@@ -233,6 +243,10 @@ func (r *Runner) prepareWorkDir(ctx context.Context) error {
 	if err := os.RemoveAll(filepath.Join(r.cfg.WorkDir, cacheStagingRoot)); err != nil {
 		r.log.Error("remove stale cache staging dir failed", "error", err)
 	}
+	// 供应链目录同上：上次进程崩在签名途中时，这里可能还留着私钥文件。
+	if err := os.RemoveAll(filepath.Join(r.cfg.WorkDir, supplyChainRoot)); err != nil {
+		r.log.Error("remove stale supply chain dir failed", "error", err)
+	}
 	return nil
 }
 
@@ -258,6 +272,7 @@ func (r *Runner) heartbeatLoop(ctx context.Context) {
 			if was := r.maintenance.Swap(resp.Maintenance); was != resp.Maintenance {
 				r.log.Info("runner maintenance state changed", "maintenance", resp.Maintenance)
 			}
+			r.debug.notice(ctx, resp.DebugSessions)
 		case ctx.Err() != nil:
 			return
 		default:
@@ -341,6 +356,7 @@ func (r *Runner) launch(ctx context.Context, task *cc.Task) {
 		r.finishUnstarted(ctx, task, nil, cc.FailureConfig, "任务不合法："+err.Error())
 		return
 	}
+	j.keeper = r.debug
 	r.mu.Lock()
 	if _, dup := r.jobs[task.JobID]; dup {
 		r.mu.Unlock()

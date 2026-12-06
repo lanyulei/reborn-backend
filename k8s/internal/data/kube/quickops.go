@@ -68,6 +68,9 @@ func (u *userClients) dispatchWrite(op string, body []byte) (any, []*biz.AuditEv
 			return nil, nil, err
 		}
 		at := time.Now().UTC().Format(time.RFC3339)
+		if req.Ref.GVR() == k8scontract.GVRRollout {
+			return u.rolloutRestart(req.Ref, at)
+		}
 		return u.patchOp(req.Ref, k8scontract.ActionRestart, map[string]any{"restartedAt": at}, types.MergePatchType,
 			map[string]any{"spec": map[string]any{"template": map[string]any{"metadata": map[string]any{
 				"annotations": map[string]any{"kubectl.kubernetes.io/restartedAt": at},
@@ -211,6 +214,9 @@ func (u *userClients) setImage(req k8scontract.SetImageRequest) ([]*biz.AuditEve
 	}
 	if req.Container == "" || req.Image == "" {
 		return fail(biz.ErrInvalid("container and image are required"))
+	}
+	if req.Ref.GVR() == k8scontract.GVRRollout {
+		return u.setRolloutImage(req)
 	}
 	if err := supports(req.Ref, workloadGVRs); err != nil {
 		return fail(err)

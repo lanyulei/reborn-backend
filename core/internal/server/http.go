@@ -105,12 +105,15 @@ type CicdServices struct {
 	Release     *cicdservice.ReleaseService
 	Train       *cicdservice.TrainService
 	Stats       *cicdservice.StatsService
+	Dora        *cicdservice.DoraService
+	Provenance  *cicdservice.ProvenanceService
 	Badge       *cicdservice.BadgeService
 	Policy      *cicdservice.PolicyService
 	Fork        *cicdservice.ForkService
 	Template    *cicdservice.TemplateService
 	Drift       *cicdservice.DriftService
 	Assist      *cicdservice.AssistService
+	Debug       *cicdservice.DebugService
 }
 
 // SystemServices 系统域。
@@ -390,15 +393,20 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	cicdv1.RegisterCicdReleaseServiceHTTPServer(srv, svc.Cicd.Release)
 	cicdv1.RegisterCicdReleaseTrainServiceHTTPServer(srv, svc.Cicd.Train)
 	cicdv1.RegisterCicdStatsServiceHTTPServer(srv, svc.Cicd.Stats)
+	cicdv1.RegisterCicdDoraServiceHTTPServer(srv, svc.Cicd.Dora)
+	cicdv1.RegisterCicdProvenanceServiceHTTPServer(srv, svc.Cicd.Provenance)
 	cicdv1.RegisterCicdPolicyServiceHTTPServer(srv, svc.Cicd.Policy)
 	cicdv1.RegisterCicdForkServiceHTTPServer(srv, svc.Cicd.Fork)
 	cicdv1.RegisterCicdTemplateServiceHTTPServer(srv, svc.Cicd.Template)
 	cicdv1.RegisterCicdDriftServiceHTTPServer(srv, svc.Cicd.Drift)
 	cicdv1.RegisterCicdAssistServiceHTTPServer(srv, svc.Cicd.Assist)
-	// 开放入口（webhook 验签 / API 触发）与作业日志跟随（SSE）不经生成代码绑定，见 cicd.go。
+	cicdv1.RegisterCicdDebugServiceHTTPServer(srv, svc.Cicd.Debug)
+	// 开放入口（webhook 验签 / API 触发）、作业日志跟随（SSE）与调试终端（WebSocket）不经生成代码绑定，见 cicd.go。
 	registerCicdOpen(srv, svc.Cicd.Open)
 	registerCicdStream(srv, svc.Cicd.Stream, logger)
 	registerCicdBadge(srv, svc.Cicd.Badge)
+	// 调试终端的 WebSocket 允许的 Origin 与容器平台 Web 终端共用 k8s.allowed_origins（都是浏览器终端，同一套前端）。
+	registerCicdDebug(srv, svc.Cicd.Debug, svc.K8s.Conf.GetAllowedOrigins(), logger)
 	// core 对 AI 数据面开放的内部接口（/internal/v1/plane/*）：只认签名身份头，不经 JWT 与授权中间件（见 service/aiplane）。
 	if svc.AIPlane != nil {
 		svc.AIPlane.Register(srv.Handle)

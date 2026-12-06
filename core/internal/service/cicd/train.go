@@ -52,7 +52,7 @@ func toTrainInput(spec *v1.CicdReleaseTrainSpec) biz.TrainInput {
 func toProtoReleasePreview(p *biz.ReleasePreview) *v1.PreviewCicdReleaseResponse {
 	resp := &v1.PreviewCicdReleaseResponse{
 		ApprovalRequired: p.ApprovalRequired, ApprovalTemplateName: p.ApprovalTemplateName, PromotionOk: p.PromotionOK, PromotionHint: p.PromotionHint,
-		CanSkipPromotion: p.CanSkipPromotion, Locked: p.Locked, LockHint: p.LockHint, ConfigChanged: p.ConfigChanged,
+		CanSkipPromotion: p.CanSkipPromotion, Locked: p.Locked, LockHint: p.LockHint, ConfigChanged: p.ConfigChanged, GitopsFiles: toProtoGitOpsFiles(p.GitOpsFiles),
 	}
 	if p.Version != nil {
 		resp.Version = toProtoVersion(p.Version)
@@ -61,6 +61,7 @@ func toProtoReleasePreview(p *biz.ReleasePreview) *v1.PreviewCicdReleaseResponse
 		resp.Targets = append(resp.Targets, &v1.CicdReleaseTargetPreview{
 			ClusterId: t.Target.ClusterID, ClusterName: t.Target.ClusterName, Namespace: t.Target.Namespace, Workload: t.Workload,
 			CurrentImage: t.CurrentImage, Image: t.Image, BeforeYaml: t.BeforeYAML, AfterYaml: t.AfterYAML, ApprovalRequired: t.ApprovalRequired, Error: t.Error,
+			Rollout: toProtoRolloutPreview(t),
 		})
 	}
 	return resp

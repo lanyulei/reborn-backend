@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -25,11 +26,12 @@ var (
 type jobRepo struct {
 	data    *Data
 	publish bool
+	log     *slog.Logger
 }
 
 // NewJobRepo new a jobRepo.
-func NewJobRepo(data *Data, publishing Publishing) *jobRepo {
-	return &jobRepo{data: data, publish: bool(publishing)}
+func NewJobRepo(data *Data, publishing Publishing, logger *slog.Logger) *jobRepo {
+	return &jobRepo{data: data, publish: bool(publishing), log: logger}
 }
 
 // 状态字面量拼进语句，取值只来自 kit/cicdcontract。
@@ -351,9 +353,11 @@ func (r *jobRepo) Report(ctx context.Context, jobID string, decide func(cur biz.
 	return cancel, err
 }
 
-// Finish implements biz.ProgressRepo.
+// Finish implements biz.ProgressRepo。工作区保留的截止时刻（debug_until）在结束事务提交后另写、只记告警：它只是调试终端的
+// 放行条件，不该让结束落账跟着失败（迁移 0133 未应用时尤其如此）。
 func (r *jobRepo) Finish(ctx context.Context, jobID string, decide func(cur biz.JobState) (*biz.FinishMutation, error)) error {
-	return pgx.BeginFunc(ctx, r.data.Pool, func(tx pgx.Tx) error {
+	retained := false
+	err := pgx.BeginFunc(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		cur, runID, err := lockJob(ctx, tx, jobID)
 		if err != nil {
 			return err
@@ -395,8 +399,18 @@ func (r *jobRepo) Finish(ctx context.Context, jobID string, decide func(cur biz.
 			jobID, m.Status, m.FailureClass, m.Error, steps, outputs, reports); err != nil {
 			return fmt.Errorf("finish cicd job: %w", err)
 		}
+		retained = m.Retained
 		return r.settleRun(ctx, tx, runID)
 	})
+	if err != nil || !retained {
+		return err
+	}
+	// 节点保留了工作区：按契约 DebugRetention 写调试终端的放行截止时刻。
+	if _, err := r.data.Pool.Exec(ctx,
+		`UPDATE cicd_run_job SET debug_until = now() + make_interval(secs => $2::float8) WHERE id = $1`, jobID, cc.DebugRetention.Seconds()); err != nil {
+		r.log.WarnContext(ctx, "set cicd job debug_until failed (is migration 0133 applied?)", "job_id", jobID, "error", err)
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

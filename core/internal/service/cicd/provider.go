@@ -16,7 +16,7 @@ var ProviderSet = wire.NewSet(
 	NewProjectService, NewCredentialService, NewScmSourceService, NewRegistryService, NewRunnerService,
 	NewApplicationService, NewPipelineService, NewRunService, NewStreamService, NewOpenService, NewReleaseService, NewStatsService, NewBadgeService, NewTrainService,
 	NewPolicyService, NewForkService,
-	NewTemplateService, NewDriftService, NewAssistService,
+	NewTemplateService, NewDriftService, NewAssistService, NewDebugService, NewDoraService, NewProvenanceService,
 )
 
 // optTime proto 时间戳 → *time.Time（未设置为 nil）。

@@ -398,7 +398,8 @@ jobs:
 
 内置步骤：builtin/checkout@1（缺省自动执行，一般不用写）、builtin/build-image@1（with: dockerfile, context, tags, build_args.<k>）、
 builtin/cache@1（with: key, paths）、builtin/junit-report@1（with: paths）、builtin/coverage-report@1（with: file, format）、
-builtin/trivy@1（with: image 或 path, severity）、builtin/upload-artifact@1（with: name, paths）、builtin/download-artifact@1（with: name, path）。
+builtin/trivy@1（with: image 或 path, severity）、builtin/upload-artifact@1（with: name, paths）、builtin/download-artifact@1（with: name, path）、
+builtin/sbom@1（推送镜像后生成 SBOM；with: image, artifact）、builtin/sign@1（cosign 签名；with: key（存私钥的凭据名，必填）, key_password, attest_sbom, attest_provenance）。
 平台动作（作业级 uses）：platform/deploy@1（with.environment）、platform/wait@1（with.seconds）、platform/trigger@1（with.pipeline, ref, wait）、
 platform/job@1（with.template）、platform/approval@1（with.template）。
 变量：${IMAGE}（应用镜像仓库地址）、${VERSION}（版本号）、${REF}、${PIPELINE}、${APP}、${PROJECT}。

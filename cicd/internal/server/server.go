@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -33,10 +35,12 @@ import (
 // ProviderSet is server providers.
 var ProviderSet = wire.NewSet(
 	conf.NewRoles, NewMetrics, wire.Bind(new(loop.Recorder), new(*Metrics)), wire.Bind(new(biz.Observer), new(*Metrics)),
-	httpx.NewAuthFailureWindow, NewHTTPServer, NewRunnerAPIServer, NewRunner, NewServers,
+	httpx.NewAuthFailureWindow, NewHTTPServer, NewRunnerAPIServer, NewRunner, NewServers, NewDebugOptions,
 )
 
 const (
+	// defaultHTTPAddr 健康检查 / 指标监听的缺省地址（推导 advertise_addr 用）。
+	defaultHTTPAddr = "0.0.0.0:8080"
 	// defaultRunnerAPIAddr 执行节点协议监听的缺省地址。
 	defaultRunnerAPIAddr = "0.0.0.0:8081"
 	// defaultRunnerAPITimeout 执行节点协议单个请求的处理超时（上报可带数百 KB 日志并写库）。
@@ -84,14 +88,41 @@ func (m *Metrics) AddJobs(ctx context.Context, event string, n int) {
 	m.jobs.Add(ctx, int64(n), metric.WithAttributes(attribute.String("event", event)))
 }
 
-// NewHTTPServer 健康检查 / 指标监听（kit/httpx.NewPlaneServer）：只有 /healthz（就绪：数据库可达；失败时应答只有
+// NewHTTPServer 健康检查 / 指标监听（kit/httpx.NewPlaneServer）：/healthz（就绪：数据库可达；失败时应答只有
 // 笼统说明，驱动的错误原文只进日志）、/livez（存活：不查数据库——用 /healthz 做存活探针，数据库一抖动所有实例都会
-// 被重启，在途作业跟着被杀）与 /metrics，没有业务路由；两种角色都启动。
-func NewHTTPServer(c *conf.Server, logger *slog.Logger, pinger biz.Pinger) *khttp.Server {
-	return httpx.NewPlaneServer(c.GetHttp(), httpx.PlaneOptions{
+// 被重启，在途作业跟着被杀）与 /metrics；两种角色都启动。engine 角色另挂 core 接入调试终端的内部接口
+// （cicdcontract.InternalDebugPath，planeid 签名身份头，见 service.DebugService）。
+func NewHTTPServer(roles conf.Roles, c *conf.Server, logger *slog.Logger, pinger biz.Pinger, debug *service.DebugService) *khttp.Server {
+	srv := httpx.NewPlaneServer(c.GetHttp(), httpx.PlaneOptions{
 		Logger: logger,
 		Probes: []httpx.Probe{{Name: "database", Check: func(context.Context) error { return pinger.Ping() }}},
 	})
+	if roles.Has(conf.RoleEngine) {
+		srv.HandleFunc(cicdcontract.InternalDebugPath, debug.ServeHTTP)
+	}
+	return srv
+}
+
+// NewDebugOptions 调试终端用例的参数：core 访问本实例的地址取 server.advertise_addr，空则由主机名与 server.http.addr
+// 的端口推出（与容器平台数据面的 NewRegistryOptions 同一口径）。
+func NewDebugOptions(c *conf.Server) (biz.DebugOptions, error) {
+	advertise := strings.TrimRight(strings.TrimSpace(c.GetAdvertiseAddr()), "/")
+	if advertise == "" {
+		addr := c.GetHttp().GetAddr()
+		if addr == "" {
+			addr = defaultHTTPAddr
+		}
+		_, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return biz.DebugOptions{}, fmt.Errorf("server.http.addr: %w", err)
+		}
+		host, err := os.Hostname()
+		if err != nil || host == "" {
+			host = "cicd"
+		}
+		advertise = "http://" + net.JoinHostPort(host, port)
+	}
+	return biz.DebugOptions{EngineAddr: advertise}, nil
 }
 
 // runnerSourceKey 执行节点协议监听的认证失败来源键。Bearer 令牌能解析出节点 ID（kit/cicdcontract 的「<id>.<secret>」

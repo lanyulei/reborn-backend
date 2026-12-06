@@ -174,6 +174,8 @@ type VersionRepo interface {
 	Names(ctx context.Context, ids []string) (map[string]string, error)
 	// DeployedTo 版本是否在某环境成功发布过（晋级检查）。
 	DeployedTo(ctx context.Context, versionID, envID string) (bool, error)
+	// UpdateAttestationTx 行锁下读出版本的供应链信息交给 merge，merge 报告有变化才写回；返回生效的值。
+	UpdateAttestationTx(ctx context.Context, tx Tx, id string, merge func(cur cc.Attestation) (cc.Attestation, bool)) (cc.Attestation, error)
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +318,8 @@ type ReleaseRepo interface {
 	// CancelTx 仍在进行中（待审批 / 排队 / 执行中）时置为已取消；已结束返回假，不覆盖终态。
 	CancelTx(ctx context.Context, tx Tx, id, errMsg string) (bool, error)
 	AddChangeTx(ctx context.Context, tx Tx, id, changeID string) error
+	// AddGitOpsCommitTx 记一条配置仓库提交（repo@sha；已记过的不重复）。
+	AddGitOpsCommitTx(ctx context.Context, tx Tx, id, commit string) error
 	// PendingByTicketTx 工单对应的待审批发布；没有返回 nil。
 	PendingByTicketTx(ctx context.Context, tx Tx, ticketID string) (*Release, error)
 	// Current / Active 应用在各环境的当前（最近成功）与进行中的发布。

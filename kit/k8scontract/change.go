@@ -78,6 +78,7 @@ var (
 		OpApply: {}, OpDelete: {}, OpManifestApply: {}, OpScale: {}, OpRestart: {}, OpSetImage: {}, OpRollback: {},
 		OpPause: {}, OpCronTrigger: {}, OpCronSuspend: {}, OpPodEvict: {}, OpPodResize: {}, OpNodeCordon: {},
 		OpHelmInstall: {}, OpHelmUpgrade: {}, OpHelmRollback: {}, OpHelmUninstall: {},
+		OpRolloutAction: {},
 	}
 	writeStreams = map[string]struct{}{StreamDrain: {}}
 )

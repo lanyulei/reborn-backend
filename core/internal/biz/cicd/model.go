@@ -92,6 +92,9 @@ type Environment struct {
 	Version      int32
 	CreateTime   time.Time
 	UpdateTime   time.Time
+
+	// AutoRollback 发布后自动回滚（cc.AutoRollback*）；AutoRollbackWindowS 发布成功后的告警观察窗秒数。
+	AutoRollback, AutoRollbackWindowS int32
 }
 
 // Locked 报告环境是否已锁定。
@@ -109,6 +112,8 @@ type EnvironmentInput struct {
 	// BatchSize / BatchPause 分批设置（见 Environment）。
 	BatchSize  int32
 	BatchPause bool
+	// AutoRollback / AutoRollbackWindowS 发布后自动回滚（见 Environment）；窗口为 0 取缺省。
+	AutoRollback, AutoRollbackWindowS int32
 }
 
 // RoleScope 角色在某个项目的档位。
@@ -394,33 +399,6 @@ type RunBrief struct {
 	FinishTime *time.Time
 }
 
-// WorkloadRef 目标工作负载（部署方式 1）。
-type WorkloadRef struct {
-	Kind      string `json:"kind"`
-	Name      string `json:"name,omitempty"`
-	Container string `json:"container,omitempty"`
-}
-
-// HelmDeploy Helm 部署参数（部署方式 3）。
-type HelmDeploy struct {
-	ChartPath    string `json:"chart_path,omitempty"`
-	RepoID       string `json:"repo_id,omitempty"`
-	Chart        string `json:"chart,omitempty"`
-	ChartVersion string `json:"chart_version,omitempty"`
-	ReleaseName  string `json:"release_name,omitempty"`
-	Values       string `json:"values,omitempty"`
-	ImageKey     string `json:"image_key,omitempty"`
-}
-
-// DeployConfig 部署配置（cicd_app_env.config / cicd_release.config 的一部分）。
-type DeployConfig struct {
-	Workload     *WorkloadRef `json:"workload,omitempty"`
-	ManifestPath string       `json:"manifest_path,omitempty"`
-	Helm         *HelmDeploy  `json:"helm,omitempty"`
-	// Form 部署方式 4：表单生成标准清单（见 formdeploy.go）。
-	Form *FormDeploy `json:"form,omitempty"`
-}
-
 // AppEnv 应用在某环境的绑定与现状。
 type AppEnv struct {
 	AppID            string
@@ -463,12 +441,15 @@ type Version struct {
 	Image      string
 	Digest     string
 	CommitSHA  string
+	CommitTime *time.Time // 提交时间（事件里带了才有）
 	Ref        string
 	RunID      string
 	RunNumber  int64
 	Reports    *cc.Reports
-	Envs       []string
-	CreateTime time.Time
+	// Attestation 供应链信息（SBOM / 签名），由内置步骤的输出汇总（见 supplychain.go）。
+	Attestation cc.Attestation
+	Envs        []string
+	CreateTime  time.Time
 }
 
 // ImageRef 带摘要的完整镜像引用（发布时使用，不受标签漂移影响）。
@@ -685,6 +666,8 @@ type Job struct {
 	CreateTime   time.Time
 	StartTime    *time.Time
 	FinishTime   *time.Time
+	// DebugUntil 执行节点保留工作区供调试终端使用的截止时刻；nil = 未保留。
+	DebugUntil *time.Time
 }
 
 // NewRun 建单入参：运行 + 作业（同事务）。
@@ -750,6 +733,7 @@ type Release struct {
 	TicketID            string
 	TicketNumber        string
 	ChangeIDs           []string
+	GitOpsCommits       []GitOpsCommit // 配置仓库里的提交（部署方式 6）
 	RunID               string
 	PreviousReleaseID   string
 	PreviousVersionName string
@@ -759,9 +743,15 @@ type Release struct {
 	Batch   int32
 	// BatchWaiting 分批发布的部署作业正在等待人工确认继续（用例填充）。
 	BatchWaiting bool
+	Rollout      *RolloutSnapshot // 渐进式发布的进度快照（rollout.go）；列表只带阶段
 	CreateTime   time.Time
 	StartTime    *time.Time
 	FinishTime   *time.Time
+
+	// AutoRollbackOf 本次发布是对哪次发布的自动回滚；RolledBackBy 被哪次自动回滚发布回滚；AutoRollbackNote 自动回滚的
+	// 处理说明（非空 = 已处理过，不再尝试）；WatchUntil 发布成功后的告警观察窗截止时刻。
+	AutoRollbackOf, RolledBackBy, AutoRollbackNote string
+	WatchUntil                                     *time.Time
 }
 
 // Brief 发布摘要。
@@ -825,6 +815,7 @@ type TargetPreview struct {
 	AfterYAML        string
 	ApprovalRequired bool
 	Error            string
+	Rollout          *RolloutState // 工作负载是 Rollout 时的策略与当前进度
 }
 
 // ReleasePreview 发布前预览。
@@ -839,6 +830,7 @@ type ReleasePreview struct {
 	Locked               bool
 	LockHint             string
 	ConfigChanged        bool
+	GitOpsFiles          []GitOpsFilePreview // 部署方式 6：各配置文件的改动
 }
 
 // ---------------------------------------------------------------------------

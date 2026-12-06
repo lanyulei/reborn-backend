@@ -1,4 +1,4 @@
-// Package worker 把 biz 的后台用例包成 kratos 托管的循环（kit/loop）：租约清扫、缓存 / 制品保留期清理与事件 relay。只随 engine 角色运行。
+// Package worker 把 biz 的后台用例包成 kratos 托管的循环（kit/loop）：租约清扫、缓存 / 制品保留期清理、调试会话清扫与事件 relay。只随 engine 角色运行。
 package worker
 
 import (
@@ -31,13 +31,15 @@ const (
 	lockHousekeep        = "cicd:outbox-housekeep"
 	lockCacheSweep       = "cicd:cache-sweep"
 	lockArtifactSweep    = "cicd:artifact-sweep"
+	lockDebugSweep       = "cicd:debug-sweep"
+	debugSweepInterval   = 30 * time.Second
 	outboxHousekeepBatch = 5000
 	busRelayInterval     = time.Second
 	cacheSweepInterval   = time.Hour
 )
 
 // NewSet 构造循环并把 conf 参数注入各用例。租约清扫不选主（语句幂等）；发件箱维护与缓存清理选主只为省重复劳动。
-func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, housekeep *biz.HousekeepUsecase, cache *biz.CacheUsecase, artifacts *biz.ArtifactUsecase, locker loop.Locker, bus BusRelay, rec loop.Recorder, logger *slog.Logger) (*Set, error) {
+func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, housekeep *biz.HousekeepUsecase, cache *biz.CacheUsecase, artifacts *biz.ArtifactUsecase, debug *biz.DebugUsecase, locker loop.Locker, bus BusRelay, rec loop.Recorder, logger *slog.Logger) (*Set, error) {
 	runners.WithOptions(biz.RunnerOptions{Lease: c.GetLease().AsDuration(), BuiltinImages: c.GetBuiltinImages()})
 	housekeep.WithOptions(biz.HousekeepOptions{SweepGrace: runners.Lease()})
 	cache.WithOptions(biz.CacheOptions{MaxEntryMiB: c.GetCache().GetMaxEntryMib()})
@@ -57,6 +59,10 @@ func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, housekeep *biz.Housekeep
 			return artifactLeader.Run(ctx, artifacts.Sweep)
 		}))
 	}
+	debugLeader := loop.NewLeader(lockDebugSweep, locker, logger)
+	s.Engine = append(s.Engine, loop.New("cicd-debug-sweep", debugSweepInterval, logger, rec, func(ctx context.Context) (int, error) {
+		return debugLeader.Run(ctx, debug.Sweep)
+	}))
 	if bus.Bus != nil && bus.Outbox != nil {
 		relay, err := pgoutbox.NewRelay("cicd-event-relay", bus.Outbox, bus.Bus, logger, pgoutbox.RelayOptions{Ordered: false})
 		if err != nil {

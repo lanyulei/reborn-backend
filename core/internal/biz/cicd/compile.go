@@ -109,6 +109,8 @@ type yamlJob struct {
 	Uses      string             `yaml:"uses"`
 	With      map[string]yamlAny `yaml:"with"`
 	Timeout   yamlDuration       `yaml:"timeout"`
+	// Strategy 矩阵（strategy.matrix / fail_fast / max_parallel），见 matrix.go。
+	Strategy yaml.Node `yaml:"strategy"`
 }
 
 type yamlRunsOn struct {
@@ -356,7 +358,11 @@ func compileDoc(doc *yamlDoc, resolve IncludeResolver) (*cc.Spec, error) {
 		}
 	}
 	includes := 0
+	var matrices matrixExpander
 	for _, r := range raws {
+		if err := matrices.detach(r.name, &r.job); err != nil {
+			return nil, err
+		}
 		j, err := compileJob(r.name, r.line, &r.job)
 		if err != nil {
 			return nil, err
@@ -385,6 +391,11 @@ func compileDoc(doc *yamlDoc, resolve IncludeResolver) (*cc.Spec, error) {
 		}
 		spec.Jobs = append(spec.Jobs, *j)
 	}
+	jobs, err := matrices.expand(spec.Jobs)
+	if err != nil {
+		return nil, err
+	}
+	spec.Jobs = jobs
 	spec.Normalize()
 	defaultExecutors(spec)
 	if err := spec.Validate(); err != nil {

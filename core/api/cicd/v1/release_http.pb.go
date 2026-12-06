@@ -17,14 +17,19 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationCicdReleaseServiceAbortCicdRollout = "/cicd.v1.CicdReleaseService/AbortCicdRollout"
 const OperationCicdReleaseServiceCancelCicdRelease = "/cicd.v1.CicdReleaseService/CancelCicdRelease"
 const OperationCicdReleaseServiceCreateCicdRelease = "/cicd.v1.CicdReleaseService/CreateCicdRelease"
 const OperationCicdReleaseServiceGetCicdRelease = "/cicd.v1.CicdReleaseService/GetCicdRelease"
 const OperationCicdReleaseServiceListCicdReleases = "/cicd.v1.CicdReleaseService/ListCicdReleases"
 const OperationCicdReleaseServicePreviewCicdRelease = "/cicd.v1.CicdReleaseService/PreviewCicdRelease"
+const OperationCicdReleaseServicePromoteCicdRelease = "/cicd.v1.CicdReleaseService/PromoteCicdRelease"
 const OperationCicdReleaseServiceResumeCicdRelease = "/cicd.v1.CicdReleaseService/ResumeCicdRelease"
 
 type CicdReleaseServiceHTTPServer interface {
+	// AbortCicdRollout AbortCicdRollout 渐进式发布：中止本次更新，各目标回到稳定版本，发布以失败结束（错误「灰度已中止」）。
+	// 须具备发布到该环境的档位。状态要求与错误同 PromoteCicdRelease。
+	AbortCicdRollout(context.Context, *AbortCicdRolloutRequest) (*AbortCicdRolloutResponse, error)
 	// CancelCicdRelease CancelCicdRelease 取消发布：待审批的撤回工单；排队 / 执行中的取消其运行。已结束返回 409 CICD_RELEASE_FINISHED。
 	CancelCicdRelease(context.Context, *CancelCicdReleaseRequest) (*CancelCicdReleaseResponse, error)
 	// CreateCicdRelease CreateCicdRelease 发起发布 / 回滚 / 应用配置。环境锁定返回 409 CICD_ENV_LOCKED；已有发布进行返回 409
@@ -36,6 +41,11 @@ type CicdReleaseServiceHTTPServer interface {
 	ListCicdReleases(context.Context, *ListCicdReleasesRequest) (*ListCicdReleasesResponse, error)
 	// PreviewCicdRelease PreviewCicdRelease 发布前预览：目标、将要应用的镜像与配置、是否需要审批、晋级检查结果、集群 Diff（能取到时）。
 	PreviewCicdRelease(context.Context, *PreviewCicdReleaseRequest) (*PreviewCicdReleaseResponse, error)
+	// PromoteCicdRelease PromoteCicdRelease 渐进式发布（Argo Rollouts）：推进停在暂停步骤 / 等待切流的目标（以调用者身份操作集群；
+	// 有时限的暂停也可以提前推进）。full = 跳过剩余步骤直接全量。须具备发布到该环境的档位。没有目标处于暂停时
+	// 直接成功（重复点击安全）。
+	// 发布不在执行中或不是渐进式发布返回 409 CICD_ROLLOUT_STATE；功能关闭返回 403 CICD_FEATURE_DISABLED。
+	PromoteCicdRelease(context.Context, *PromoteCicdReleaseRequest) (*PromoteCicdReleaseResponse, error)
 	// ResumeCicdRelease ResumeCicdRelease 分批发布：一批完成、批间暂停后放行，继续部署下一批（发起人本人或具备发布档位者）。
 	// 没有正在等待的批返回 400 CICD_RELEASE_INVALID；已结束返回 409 CICD_RELEASE_FINISHED。
 	ResumeCicdRelease(context.Context, *ResumeCicdReleaseRequest) (*ResumeCicdReleaseResponse, error)
@@ -49,6 +59,8 @@ func RegisterCicdReleaseServiceHTTPServer(s *http.Server, srv CicdReleaseService
 	r.Handle("GET", "/api/v1/cicd/release/{id}", _CicdReleaseService_GetCicdRelease0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cicd/release/{id}:cancel", _CicdReleaseService_CancelCicdRelease0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cicd/release/{id}:resume", _CicdReleaseService_ResumeCicdRelease0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cicd/release/{id}:promote", _CicdReleaseService_PromoteCicdRelease0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cicd/release/{id}:abort-rollout", _CicdReleaseService_AbortCicdRollout0_HTTP_Handler(srv))
 }
 
 func _CicdReleaseService_PreviewCicdRelease0_HTTP_Handler(srv CicdReleaseServiceHTTPServer) func(ctx http.Context) error {
@@ -174,7 +186,54 @@ func _CicdReleaseService_ResumeCicdRelease0_HTTP_Handler(srv CicdReleaseServiceH
 	}
 }
 
+func _CicdReleaseService_PromoteCicdRelease0_HTTP_Handler(srv CicdReleaseServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in PromoteCicdReleaseRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdReleaseServicePromoteCicdRelease)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.PromoteCicdRelease(ctx, req.(*PromoteCicdReleaseRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*PromoteCicdReleaseResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CicdReleaseService_AbortCicdRollout0_HTTP_Handler(srv CicdReleaseServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in AbortCicdRolloutRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdReleaseServiceAbortCicdRollout)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.AbortCicdRollout(ctx, req.(*AbortCicdRolloutRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*AbortCicdRolloutResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type CicdReleaseServiceHTTPClient interface {
+	// AbortCicdRollout AbortCicdRollout 渐进式发布：中止本次更新，各目标回到稳定版本，发布以失败结束（错误「灰度已中止」）。
+	// 须具备发布到该环境的档位。状态要求与错误同 PromoteCicdRelease。
+	AbortCicdRollout(ctx context.Context, req *AbortCicdRolloutRequest, opts ...http.CallOption) (rsp *AbortCicdRolloutResponse, err error)
 	// CancelCicdRelease CancelCicdRelease 取消发布：待审批的撤回工单；排队 / 执行中的取消其运行。已结束返回 409 CICD_RELEASE_FINISHED。
 	CancelCicdRelease(ctx context.Context, req *CancelCicdReleaseRequest, opts ...http.CallOption) (rsp *CancelCicdReleaseResponse, err error)
 	// CreateCicdRelease CreateCicdRelease 发起发布 / 回滚 / 应用配置。环境锁定返回 409 CICD_ENV_LOCKED；已有发布进行返回 409
@@ -186,6 +245,11 @@ type CicdReleaseServiceHTTPClient interface {
 	ListCicdReleases(ctx context.Context, req *ListCicdReleasesRequest, opts ...http.CallOption) (rsp *ListCicdReleasesResponse, err error)
 	// PreviewCicdRelease PreviewCicdRelease 发布前预览：目标、将要应用的镜像与配置、是否需要审批、晋级检查结果、集群 Diff（能取到时）。
 	PreviewCicdRelease(ctx context.Context, req *PreviewCicdReleaseRequest, opts ...http.CallOption) (rsp *PreviewCicdReleaseResponse, err error)
+	// PromoteCicdRelease PromoteCicdRelease 渐进式发布（Argo Rollouts）：推进停在暂停步骤 / 等待切流的目标（以调用者身份操作集群；
+	// 有时限的暂停也可以提前推进）。full = 跳过剩余步骤直接全量。须具备发布到该环境的档位。没有目标处于暂停时
+	// 直接成功（重复点击安全）。
+	// 发布不在执行中或不是渐进式发布返回 409 CICD_ROLLOUT_STATE；功能关闭返回 403 CICD_FEATURE_DISABLED。
+	PromoteCicdRelease(ctx context.Context, req *PromoteCicdReleaseRequest, opts ...http.CallOption) (rsp *PromoteCicdReleaseResponse, err error)
 	// ResumeCicdRelease ResumeCicdRelease 分批发布：一批完成、批间暂停后放行，继续部署下一批（发起人本人或具备发布档位者）。
 	// 没有正在等待的批返回 400 CICD_RELEASE_INVALID；已结束返回 409 CICD_RELEASE_FINISHED。
 	ResumeCicdRelease(ctx context.Context, req *ResumeCicdReleaseRequest, opts ...http.CallOption) (rsp *ResumeCicdReleaseResponse, err error)
@@ -197,6 +261,25 @@ type CicdReleaseServiceHTTPClientImpl struct {
 
 func NewCicdReleaseServiceHTTPClient(client *http.Client) CicdReleaseServiceHTTPClient {
 	return &CicdReleaseServiceHTTPClientImpl{client}
+}
+
+// AbortCicdRollout AbortCicdRollout 渐进式发布：中止本次更新，各目标回到稳定版本，发布以失败结束（错误「灰度已中止」）。
+// 须具备发布到该环境的档位。状态要求与错误同 PromoteCicdRelease。
+func (c *CicdReleaseServiceHTTPClientImpl) AbortCicdRollout(ctx context.Context, in *AbortCicdRolloutRequest, opts ...http.CallOption) (*AbortCicdRolloutResponse, error) {
+	var out AbortCicdRolloutResponse
+	pattern := "/api/v1/cicd/release/{id}:abort-rollout"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCicdReleaseServiceAbortCicdRollout),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // CancelCicdRelease CancelCicdRelease 取消发布：待审批的撤回工单；排队 / 执行中的取消其运行。已结束返回 409 CICD_RELEASE_FINISHED。
@@ -279,6 +362,27 @@ func (c *CicdReleaseServiceHTTPClientImpl) PreviewCicdRelease(ctx context.Contex
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationCicdReleaseServicePreviewCicdRelease),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PromoteCicdRelease PromoteCicdRelease 渐进式发布（Argo Rollouts）：推进停在暂停步骤 / 等待切流的目标（以调用者身份操作集群；
+// 有时限的暂停也可以提前推进）。full = 跳过剩余步骤直接全量。须具备发布到该环境的档位。没有目标处于暂停时
+// 直接成功（重复点击安全）。
+// 发布不在执行中或不是渐进式发布返回 409 CICD_ROLLOUT_STATE；功能关闭返回 403 CICD_FEATURE_DISABLED。
+func (c *CicdReleaseServiceHTTPClientImpl) PromoteCicdRelease(ctx context.Context, in *PromoteCicdReleaseRequest, opts ...http.CallOption) (*PromoteCicdReleaseResponse, error) {
+	var out PromoteCicdReleaseResponse
+	pattern := "/api/v1/cicd/release/{id}:promote"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCicdReleaseServicePromoteCicdRelease),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

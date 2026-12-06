@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdProvenanceService 供应链：版本的来源证明（镜像是什么、从哪份源码、由哪次运行在哪个节点构建、附了什么 SBOM / 签名、
+// 发布到了哪些环境、谁发的、哪张审批单）。签名与 attestation 由流水线的 builtin/sbom、builtin/sign 步骤产生并推到镜像仓库，
+// 平台只登记摘要信息；密码学核验用响应里的 verify_command 自行完成。
+service CicdProvenanceService {
+  // GetCicdVersionProvenance 版本的来源证明视图，附按登记事实生成的 SLSA Provenance v1 statement（可下载）与核验命令。
+  // 供应链功能开关（supply_chain）关闭时返回 CICD_FEATURE_DISABLED。
+  rpc GetCicdVersionProvenance(GetCicdVersionProvenanceRequest) returns (GetCicdVersionProvenanceResponse) {
+    option (system.v1.perm) = "cicd.provenance.get_cicd_version_provenance";
+    option (google.api.http) = {get: "/api/v1/cicd/version/{version_id}/provenance"};
+    option (system.v1.title) = "查询版本来源证明";
+    option (system.v1.read_only) = true;
+  }
+}
+
+// CicdProvenanceVersion 被证明的版本。
+message CicdProvenanceVersion {
+  string id = 1;
+  string app_id = 2;
+  string app_name = 3;
+  string name = 4;
+  // kind 制品类型：1=镜像 2=通用制品（通用制品没有签名 / SBOM / statement）。
+  int32 kind = 5;
+  string image = 6;
+  string digest = 7;
+  // image_ref 按摘要引用的镜像（仓库@sha256:…）：签名、验签都针对它。
+  string image_ref = 8;
+  string commit_sha = 9;
+  string ref = 10;
+  google.protobuf.Timestamp create_time = 11;
+}
+
+// CicdProvenanceBuild 构建这个版本的运行与作业。
+message CicdProvenanceBuild {
+  string run_id = 1;
+  int64 run_number = 2;
+  string pipeline_id = 3;
+  string pipeline_name = 4;
+  // trigger 触发方式（同运行的 trigger）。
+  int32 trigger = 5;
+  string actor = 6;
+  string actor_name = 7;
+  // job_name / runner_id / runner_name 产出镜像的作业与执行它的节点（找不到对应作业时为空）。
+  string job_name = 8;
+  string runner_id = 9;
+  string runner_name = 10;
+  // start_time / finish_time 构建作业的起止（找不到作业时为运行的起止）。
+  google.protobuf.Timestamp start_time = 11;
+  google.protobuf.Timestamp finish_time = 12;
+}
+
+// CicdProvenanceSource 源码。
+message CicdProvenanceSource {
+  string repo_url = 1;
+  string commit_sha = 2;
+  string ref = 3;
+  // protected 构建引用是否受保护（标签或应用缺省分支，且不是合并请求）；运行记录已清除、无从判断时不返回。
+  optional bool protected = 4;
+}
+
+// CicdProvenanceSbom SBOM 的摘要信息。正文是运行制品（run_id + artifact，归档内文件名 sbom.cdx.json）。
+message CicdProvenanceSbom {
+  // format 目前只有 cyclonedx-json。
+  string format = 1;
+  // artifact 制品名；run_id 存放它的运行。
+  string artifact = 2;
+  string run_id = 3;
+  // sha256 SBOM 文件的 sha256（十六进制）；components 组件数。
+  string sha256 = 4;
+  int32 components = 5;
+  // attested 已作为 CycloneDX attestation 附到镜像上（制品过期后仍可从镜像仓库取回）。
+  bool attested = 6;
+  // artifact_expire_time 制品的到期时间；不返回 = 制品已被清理。
+  google.protobuf.Timestamp artifact_expire_time = 7;
+}
+
+// CicdProvenanceSignature 镜像签名的信息。
+message CicdProvenanceSignature {
+  // digest 被签名的镜像摘要；verified_digest_match 它与版本摘要一致（登记时已保证，这里再给出便于展示）。
+  string digest = 1;
+  bool verified_digest_match = 2;
+  // key_fingerprint 签名公钥的指纹（公钥 DER 的 sha256 十六进制）；credential 签名用的凭据名。
+  string key_fingerprint = 3;
+  string credential = 4;
+  // provenance 来源证明已作为 SLSA Provenance v1 attestation 附到镜像上。
+  bool provenance = 5;
+  // signed_at 签名时刻（节点时钟）。
+  google.protobuf.Timestamp signed_at = 6;
+}
+
+// CicdProvenanceDeployment 版本的一次发布。
+message CicdProvenanceDeployment {
+  string release_id = 1;
+  string env_id = 2;
+  string env_name = 3;
+  // env_class 环境类别（dev / test / staging / prod）。
+  string env_class = 4;
+  // kind 发布类型（同发布的 kind：部署 / 回滚 …）；status 发布状态（同发布的 status）。
+  int32 kind = 5;
+  int32 status = 6;
+  string actor = 7;
+  string actor_name = 8;
+  // ticket_id / ticket_number 审批工单（无审批时为空）。
+  string ticket_id = 9;
+  string ticket_number = 10;
+  // current 该环境此刻跑的就是这次发布（该应用在该环境最近一次成功的发布）。
+  bool current = 11;
+  google.protobuf.Timestamp create_time = 12;
+  google.protobuf.Timestamp finish_time = 13;
+}
+
+message GetCicdVersionProvenanceRequest {
+  // version_id 版本 ID。
+  string version_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCicdVersionProvenanceResponse {
+  CicdProvenanceVersion version = 1;
+  // build 构建信息；不返回 = 运行记录已清除。
+  CicdProvenanceBuild build = 2;
+  CicdProvenanceSource source = 3;
+  // sbom 已生成 SBOM 时返回；signature 已签名时返回。
+  CicdProvenanceSbom sbom = 4;
+  CicdProvenanceSignature signature = 5;
+  // deployments 版本的发布记录（最新在前，至多 50 条）。
+  repeated CicdProvenanceDeployment deployments = 6;
+  // statement_json 按登记的事实生成的 in-toto statement（SLSA Provenance v1，缩进的 JSON，可直接存为文件）；通用制品版本为空。
+  // 它是事实的可读副本、不带签名；带签名的那份是 builtin/sign 附在镜像上的 attestation。
+  string statement_json = 7;
+  // verify_command 核验镜像签名的 cosign 命令（公钥文件 cosign.pub 自备）；verify_attestation_command 核验并取出来源证明
+  // attestation 的命令（已附来源证明时返回）。
+  string verify_command = 8;
+  string verify_attestation_command = 9;
+}

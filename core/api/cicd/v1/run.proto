@@ -69,6 +69,13 @@ service CicdRunService {
     option (google.api.http) = {get: "/api/v1/cicd/webhook-delivery"};
     option (system.v1.title) = "查询 webhook 投递";
   }
+  // ListCicdMrCommands 分页查询合并请求评论命令的记录（管理端）：谁在哪个合并请求下发了 /retest、/cancel、/deploy，结果如何。
+  rpc ListCicdMrCommands(ListCicdMrCommandsRequest) returns (ListCicdMrCommandsResponse) {
+    option (system.v1.perm) = "cicd.run.list_cicd_mr_commands";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {get: "/api/v1/cicd/mr-command"};
+    option (system.v1.title) = "查询评论命令";
+  }
   // ReplayCicdWebhookDelivery 重放一次投递（按保留的原始载荷重新匹配并触发）。
   rpc ReplayCicdWebhookDelivery(ReplayCicdWebhookDeliveryRequest) returns (ReplayCicdWebhookDeliveryResponse) {
     option (system.v1.perm) = "cicd.run.replay_cicd_webhook_delivery";
@@ -148,6 +155,12 @@ message CicdJob {
   google.protobuf.Timestamp create_time = 19;
   google.protobuf.Timestamp start_time = 20;
   google.protobuf.Timestamp finish_time = 21;
+  // debug_until 执行节点保留工作区供调试终端使用的截止时刻；未保留（成功 / 非 docker 执行器 / 节点关闭保留）为空。
+  google.protobuf.Timestamp debug_until = 22;
+  // matrix_of 矩阵作业（strategy.matrix）展开出的作业：原作业名；普通作业为空。
+  string matrix_of = 23;
+  // matrix 本条组合的取值（键 → 值）。
+  map<string, string> matrix = 24;
 }
 
 // CicdRun 运行。
@@ -320,6 +333,56 @@ message ListCicdWebhookDeliveriesRequest {
 
 message ListCicdWebhookDeliveriesResponse {
   repeated CicdWebhookDelivery items = 1;
+  int64 total = 2;
+}
+
+// CicdMrCommand 一条合并请求评论命令的处理记录。
+message CicdMrCommand {
+  string id = 1;
+  string source_id = 2;
+  string source_name = 3;
+  // repo 仓库路径；mr_iid 合并请求号；note_id 评论在代码平台的 ID。
+  string repo = 4;
+  int64 mr_iid = 5;
+  string note_id = 6;
+  // command 命令（retest / cancel / deploy / help）；args 参数（deploy 的环境名与应用名）。
+  string command = 7;
+  string args = 8;
+  // author 评论人在代码平台的登录名；user_id / user_name 映射到的平台用户（未绑定为空）。
+  string author = 9;
+  string user_id = 10;
+  string user_name = 11;
+  // result 结果：accepted 已受理 / rejected 被拒绝 / ignored 已忽略；message 说明（与回复在合并请求下的内容一致）。
+  string result = 12;
+  string message = 13;
+  // run_id 受理后产生 / 取消的第一条运行；release_id 受理后创建的发布。
+  string run_id = 14;
+  string release_id = 15;
+  google.protobuf.Timestamp create_time = 16;
+}
+
+message ListCicdMrCommandsRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // repo 仓库路径（模糊匹配）。
+  optional string repo = 3 [(buf.validate.field).string.max_len = 255];
+  // result 结果过滤：accepted / rejected / ignored。
+  optional string result = 4 [(buf.validate.field).string = {
+    in: [
+      "accepted",
+      "rejected",
+      "ignored"
+    ]
+  }];
+}
+
+message ListCicdMrCommandsResponse {
+  repeated CicdMrCommand items = 1;
   int64 total = 2;
 }
 

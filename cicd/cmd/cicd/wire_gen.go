@@ -32,7 +32,19 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	if err != nil {
 		return nil, nil, err
 	}
-	httpServer := server.NewHTTPServer(confServer, logger, dataData)
+	debugRepo := data.NewDebugRepo(dataData)
+	debugOptions, err := server.NewDebugOptions(confServer)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	debugUsecase := biz.NewDebugUsecase(debugRepo, debugOptions, logger)
+	debugService, err := service.NewDebugService(confServer, debugUsecase, logger)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	httpServer := server.NewHTTPServer(v, confServer, logger, dataData, debugService)
 	runnerRepo := data.NewRunnerRepo(dataData)
 	natsbusBus, cleanup2, err := data.NewBus(v, bus, logger)
 	if err != nil {
@@ -40,7 +52,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		return nil, nil, err
 	}
 	publishing := data.NewPublishing(natsbusBus)
-	jobRepo := data.NewJobRepo(dataData, publishing)
+	jobRepo := data.NewJobRepo(dataData, publishing, logger)
 	secretBox, err := data.NewSecretBox(notify, logger)
 	if err != nil {
 		cleanup2()
@@ -65,7 +77,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	cacheUsecase := biz.NewCacheUsecase(cacheRepo, cacheBlobs, metrics, logger)
 	artifactRepo := data.NewArtifactRepo(dataData)
 	artifactUsecase := biz.NewArtifactUsecase(artifactRepo, cacheBlobs, metrics, logger)
-	runnerService := service.NewRunnerService(runnerUsecase, cacheUsecase, artifactUsecase, logger)
+	runnerService := service.NewRunnerService(runnerUsecase, cacheUsecase, artifactUsecase, debugUsecase, logger)
 	window := httpx.NewAuthFailureWindow()
 	runnerAPIServer, err := server.NewRunnerAPIServer(v, confServer, runnerService, logger, window)
 	if err != nil {
@@ -83,7 +95,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		Outbox: store,
 		Keeper: dataData,
 	}
-	set, err := worker.NewSet(engine, runnerUsecase, housekeepUsecase, cacheUsecase, artifactUsecase, locker, busRelay, metrics, logger)
+	set, err := worker.NewSet(engine, runnerUsecase, housekeepUsecase, cacheUsecase, artifactUsecase, debugUsecase, locker, busRelay, metrics, logger)
 	if err != nil {
 		cleanup4()
 		cleanup3()

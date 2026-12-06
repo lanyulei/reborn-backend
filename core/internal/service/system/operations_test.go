@@ -208,6 +208,8 @@ func TestIsAuthzExempt(t *testing.T) {
 		opcode.CicdWebhook, opcode.CicdOpenRun,
 		// 流水线状态徽章：凭流水线显式开放的不可猜测令牌匿名只读（开关在流水线设置里，不免检）
 		opcode.CicdBadge,
+		// 调试终端 WebSocket：凭 OpenCicdDebugSession 签发的一次性票据认证（签发接口不免检）
+		opcode.CicdDebugConnect,
 		cicdv1.OperationCicdStatsServiceListMyCicdIdentities, cicdv1.OperationCicdStatsServiceBindMyCicdIdentity,
 	}
 	exempt := map[string]bool{}

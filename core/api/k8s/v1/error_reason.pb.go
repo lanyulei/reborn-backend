@@ -119,6 +119,8 @@ const (
 	// K8S_APPROVAL_REQUIRED 该集群的变更需审批，不能经 kubeconfig 直接写入，映射 HTTP 403
 	// （不用 409：kubectl 把 409 当作乐观锁冲突反复重试）。
 	ErrorReason_K8S_APPROVAL_REQUIRED ErrorReason = 88
+	// K8S_ROLLOUTS_NOT_INSTALLED 集群没有安装 Argo Rollouts（CRD rollouts.argoproj.io 不存在），映射 HTTP 400。
+	ErrorReason_K8S_ROLLOUTS_NOT_INSTALLED ErrorReason = 89
 )
 
 // Enum value maps for ErrorReason.
@@ -168,6 +170,7 @@ var (
 		86: "K8S_FILE_INVALID",
 		87: "K8S_FILE_TOO_LARGE",
 		88: "K8S_APPROVAL_REQUIRED",
+		89: "K8S_ROLLOUTS_NOT_INSTALLED",
 	}
 	ErrorReason_value = map[string]int32{
 		"K8S_UNSPECIFIED":                 0,
@@ -214,6 +217,7 @@ var (
 		"K8S_FILE_INVALID":                86,
 		"K8S_FILE_TOO_LARGE":              87,
 		"K8S_APPROVAL_REQUIRED":           88,
+		"K8S_ROLLOUTS_NOT_INSTALLED":      89,
 	}
 )
 
@@ -248,7 +252,7 @@ var File_k8s_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_k8s_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x19k8s/v1/error_reason.proto\x12\x06k8s.v1\x1a\x13errors/errors.proto*\x82\v\n" +
+	"\x19k8s/v1/error_reason.proto\x12\x06k8s.v1\x1a\x13errors/errors.proto*\xa8\v\n" +
 	"\vErrorReason\x12\x13\n" +
 	"\x0fK8S_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x14K8S_VERSION_CONFLICT\x10\x01\x1a\x04\xa8E\x99\x03\x12 \n" +
@@ -294,7 +298,8 @@ const file_k8s_v1_error_reason_proto_rawDesc = "" +
 	"\x19K8S_EXEC_RECORD_NOT_FOUND\x10U\x1a\x04\xa8E\x94\x03\x12\x1a\n" +
 	"\x10K8S_FILE_INVALID\x10V\x1a\x04\xa8E\x90\x03\x12\x1c\n" +
 	"\x12K8S_FILE_TOO_LARGE\x10W\x1a\x04\xa8E\x9d\x03\x12\x1f\n" +
-	"\x15K8S_APPROVAL_REQUIRED\x10X\x1a\x04\xa8E\x93\x03\x1a\x04\xa0E\xf4\x03B7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
+	"\x15K8S_APPROVAL_REQUIRED\x10X\x1a\x04\xa8E\x93\x03\x12$\n" +
+	"\x1aK8S_ROLLOUTS_NOT_INSTALLED\x10Y\x1a\x04\xa8E\x90\x03\x1a\x04\xa0E\xf4\x03B7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
 
 var (
 	file_k8s_v1_error_reason_proto_rawDescOnce sync.Once

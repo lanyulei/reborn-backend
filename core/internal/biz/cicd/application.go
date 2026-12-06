@@ -306,8 +306,9 @@ func (uc *ApplicationUsecase) Create(ctx context.Context, userID string, in Crea
 	if in.Template != "" && TemplateByKey(in.Template) == nil {
 		return nil, detail(ErrAppInvalid, "unknown template %q", in.Template)
 	}
+	draft := &Application{ProjectID: in.App.ProjectID, Kind: in.App.Kind, ScmSourceID: in.App.ScmSourceID, Repo: in.App.Repo}
 	for i := range in.Envs {
-		if err := uc.normalizeBinding(ctx, in.App.ProjectID, in.App.Kind, in.Envs[i].EnvID, &in.Envs[i].Spec); err != nil {
+		if err := uc.normalizeBinding(ctx, userID, draft, nil, in.Envs[i].EnvID, &in.Envs[i].Spec); err != nil {
 			return nil, err
 		}
 	}
@@ -507,7 +508,9 @@ func (uc *ApplicationUsecase) Detect(ctx context.Context, userID, sourceID, repo
 // ---------------------------------------------------------------------------
 
 // normalizeBinding 校验绑定：环境属于同一项目；部署方式与配置匹配；主机部署只对主机应用；表单清单受功能开关控制。
-func (uc *ApplicationUsecase) normalizeBinding(ctx context.Context, projectID string, appKind int32, envID string, in *AppEnvInput) error {
+// cicd_app_env 的 method / config 只经这里写入（接入向导与 PutEnv）；cur 为已有的绑定（没有为 nil），GitOps 的位置授权要用。
+func (uc *ApplicationUsecase) normalizeBinding(ctx context.Context, userID string, app *Application, cur *AppEnv, envID string, in *AppEnvInput) error {
+	projectID, appKind := app.ProjectID, app.Kind
 	env, err := uc.d.Envs.Get(ctx, envID)
 	if err != nil {
 		return err
@@ -527,8 +530,12 @@ func (uc *ApplicationUsecase) normalizeBinding(ctx context.Context, projectID st
 		w.Kind, w.Name, w.Container = strings.TrimSpace(w.Kind), strings.TrimSpace(w.Name), strings.TrimSpace(w.Container)
 		switch w.Kind {
 		case "Deployment", "StatefulSet", "DaemonSet", "CronJob":
+		case rolloutKind:
+			if err := uc.requireProgressive(ctx); err != nil {
+				return err
+			}
 		default:
-			return detail(ErrAppEnvInvalid, "workload kind must be Deployment, StatefulSet, DaemonSet or CronJob")
+			return detail(ErrAppEnvInvalid, "workload kind must be Deployment, StatefulSet, DaemonSet, CronJob or Rollout")
 		}
 		in.Config = DeployConfig{Workload: w}
 	case cc.DeployManifest:
@@ -577,6 +584,11 @@ func (uc *ApplicationUsecase) normalizeBinding(ctx context.Context, projectID st
 		if err := normalizeForm(in.Config.Form); err != nil {
 			return err
 		}
+		if in.Config.Form.Strategy != nil {
+			if err := uc.requireProgressive(ctx); err != nil {
+				return err
+			}
+		}
 		in.Config = DeployConfig{Form: in.Config.Form}
 	case cc.DeployHost:
 		if appKind != cc.AppHost {
@@ -592,6 +604,10 @@ func (uc *ApplicationUsecase) normalizeBinding(ctx context.Context, projectID st
 			return detail(ErrAppEnvInvalid, "environment %s has no host target", env.Name)
 		}
 		in.Config = DeployConfig{}
+	case cc.DeployGitOps:
+		if err := uc.normalizeGitOps(ctx, gitopsCaller{UserID: userID, App: app, Cur: cur}, env, in); err != nil {
+			return err
+		}
 	default:
 		return detail(ErrAppEnvInvalid, "unknown deploy method")
 	}
@@ -607,11 +623,11 @@ func (uc *ApplicationUsecase) PutEnv(ctx context.Context, userID, appID, envID s
 	if err := uc.requireEdit(ctx, userID, app); err != nil {
 		return nil, err
 	}
-	if err := uc.normalizeBinding(ctx, app.ProjectID, app.Kind, envID, &in); err != nil {
-		return nil, err
-	}
 	cur, err := uc.d.AppEnvs.Get(ctx, appID, envID)
 	if err != nil {
+		return nil, err
+	}
+	if err := uc.normalizeBinding(ctx, userID, app, cur, envID, &in); err != nil {
 		return nil, err
 	}
 	b := &AppEnv{AppID: appID, EnvID: envID, Method: in.Method, Config: in.Config, Variables: in.Variables}

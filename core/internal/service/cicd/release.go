@@ -23,9 +23,11 @@ func toProtoRelease(r *biz.Release) *v1.CicdRelease {
 	return &v1.CicdRelease{
 		Id: r.ID, ProjectId: r.ProjectID, AppId: r.AppID, AppName: r.AppName, EnvId: r.EnvID, EnvName: r.EnvName, EnvClass: r.EnvClass,
 		VersionId: r.VersionID, VersionName: r.VersionName, Image: r.Image, Kind: r.Kind, Trigger: r.Trigger, ActorId: r.Actor, ActorName: r.ActorName,
-		Status: r.Status, Error: r.Error, TicketId: r.TicketID, TicketNumber: r.TicketNumber, ChangeIds: r.ChangeIDs, RunId: r.RunID,
+		Status: r.Status, Error: r.Error, TicketId: r.TicketID, TicketNumber: r.TicketNumber, ChangeIds: r.ChangeIDs, RunId: r.RunID, GitopsCommits: toProtoGitOpsCommits(r.GitOpsCommits),
 		PreviousReleaseId: r.PreviousReleaseID, PreviousVersionName: r.PreviousVersionName, TrainId: r.TrainID, Batch: r.Batch, BatchWaiting: r.BatchWaiting,
+		AutoRollbackOf: r.AutoRollbackOf, RolledBackBy: r.RolledBackBy, AutoRollbackNote: r.AutoRollbackNote, WatchUntil: protoTime(r.WatchUntil),
 		CreateTime: timestamppb.New(r.CreateTime), StartTime: protoTime(r.StartTime), FinishTime: protoTime(r.FinishTime),
+		Rollout: toProtoRollout(r.Rollout),
 	}
 }
 

@@ -73,14 +73,14 @@ func scanRun(scan func(dest ...any) error) (*biz.Run, error) {
 
 const jobColumns = `j.id::text, j.run_id::text, j.project_id::text, j.name, j.stage, j.position, j.kind, j.needs, j.run_on, j.spec, j.zone, j.labels, j.status,
 	j.failure_class, j.error, j.attempt, COALESCE(j.runner_id::text, ''), j.external_ref, j.next_time, j.steps, j.outputs, j.reports,
-	j.log_seq, j.log_bytes, j.log_truncated, j.log_archived, j.create_time, j.start_time, j.finish_time`
+	j.log_seq, j.log_bytes, j.log_truncated, j.log_archived, j.create_time, j.start_time, j.finish_time, j.debug_until`
 
 func scanJob(scan func(dest ...any) error) (*biz.Job, error) {
 	var j biz.Job
 	var spec, steps, outputs, reports []byte
 	if err := scan(&j.ID, &j.RunID, &j.ProjectID, &j.Name, &j.Stage, &j.Position, &j.Kind, &j.Needs, &j.RunOn, &spec, &j.Zone, &j.Labels, &j.Status,
 		&j.FailureClass, &j.Error, &j.Attempt, &j.RunnerID, &j.ExternalRef, &j.NextTime, &steps, &outputs, &reports,
-		&j.LogSeq, &j.LogBytes, &j.LogTruncated, &j.LogArchived, &j.CreateTime, &j.StartTime, &j.FinishTime); err != nil {
+		&j.LogSeq, &j.LogBytes, &j.LogTruncated, &j.LogArchived, &j.CreateTime, &j.StartTime, &j.FinishTime, &j.DebugUntil); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(spec, &j.Spec); err != nil {
@@ -531,7 +531,8 @@ func (r *runRepo) Purge(ctx context.Context, limit int) (int, error) {
 		   SELECT r.id FROM cicd_run r JOIN cicd_project p ON p.id = r.project_id
 		   WHERE r.status >= `+sqlRunSucceeded+` AND r.finish_time < now() - make_interval(days => CASE WHEN r.trigger = `+strconv.Itoa(int(cc.TriggerMergeRequest))+` THEN p.retention_days_mr ELSE p.retention_days END)
 		     AND NOT EXISTS (SELECT 1 FROM cicd_artifact a WHERE a.run_id = r.id) LIMIT $1
-		 ), logs AS (DELETE FROM cicd_step_log WHERE job_id IN (SELECT id FROM cicd_run_job WHERE run_id IN (SELECT id FROM old)))
+		 ), logs AS (DELETE FROM cicd_step_log WHERE job_id IN (SELECT id FROM cicd_run_job WHERE run_id IN (SELECT id FROM old))),
+		 debug AS (DELETE FROM cicd_debug_session WHERE run_id IN (SELECT id FROM old))
 		 DELETE FROM cicd_run WHERE id IN (SELECT id FROM old)`, limit)
 	if err != nil {
 		return 0, fmt.Errorf("purge cicd runs: %w", err)

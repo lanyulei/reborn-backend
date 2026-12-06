@@ -395,7 +395,7 @@ func (c *gitlabClient) CreateWebhook(ctx context.Context, repo, hookURL, secret 
 		return classify(err, fmt.Errorf("%w: repository %q not found", biz.ErrSCMInvalid, repo))
 	}
 	body := map[string]any{
-		"url": hookURL, "token": secret, "push_events": true, "tag_push_events": true, "merge_requests_events": true,
+		"url": hookURL, "token": secret, "push_events": true, "tag_push_events": true, "merge_requests_events": true, "note_events": true,
 		"enable_ssl_verification": strings.HasPrefix(hookURL, "https://"),
 	}
 	for _, h := range hooks {
@@ -616,11 +616,12 @@ func (c *githubClient) CreateWebhook(ctx context.Context, repo, hookURL, secret 
 		return classify(err, fmt.Errorf("%w: repository %q not found", biz.ErrSCMInvalid, repo))
 	}
 	body := map[string]any{
-		"active": true, "events": []string{"push", "pull_request"},
+		"active": true, "events": []string{"push", "pull_request", "issue_comment"}, // issue_comment：合并请求评论命令
 		"config": map[string]string{"url": hookURL, "content_type": "json", "secret": secret, "insecure_ssl": "0"},
 	}
 	if c.gitea {
 		body["type"] = "gitea"
+		body["events"] = []string{"push", "pull_request", "issue_comment", "pull_request_comment"}
 	}
 	for _, h := range hooks {
 		if h.Config["url"] == hookURL {

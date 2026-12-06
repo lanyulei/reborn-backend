@@ -20,6 +20,7 @@ package k8scontract
 //   api_stream.go   SSE 流（StreamWatch / StreamPodLog / StreamWorkloadLog / StreamDrain）及日志限制
 //   api_exec.go     终端（InternalExecPath）的参数、帧格式、会话状态与限制
 //   api_notify.go   集群连通性通知
+//   rollout.go      渐进式发布（Argo Rollouts：GVRRollout / OpRolloutStatus / OpRolloutAction）
 
 // 内部接口路径。
 const (

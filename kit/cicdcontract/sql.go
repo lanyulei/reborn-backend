@@ -49,6 +49,17 @@ var SQLSkipJobs = `UPDATE cicd_run_job j SET
          AND NOT EXISTS (SELECT 1 FROM cicd_run_job d WHERE d.run_id = j.run_id AND d.name = ANY(j.needs) AND d.status IN (` + lit(JobFailed) + `, ` + lit(JobUnknown) + `)))
    )`
 
+// SQLSkipMatrixSiblings 矩阵 fail_fast（$1 = run_id）：同一矩阵（spec.matrix_of 相同）里已有组合失败 / 结果未知时，把其余
+// 尚未开始（等待前置 / 排队）的组合置为跳过；执行中的组合不打断，让它跑完。只命中 spec.matrix_fail_fast 为真的作业，
+// 普通作业不受影响。排队中的作业可能正被引擎领取（它锁着作业行、随后要锁运行行，而这里已持有运行锁），所以用
+// SKIP LOCKED 子查询跳过不等——被跳过的那条照常执行，与「执行中的不打断」同一口径。
+var SQLSkipMatrixSiblings = `UPDATE cicd_run_job j SET status = ` + lit(JobSkipped) + `, error = '矩阵中的其他组合已失败（fail_fast）', finish_time = now()
+ WHERE j.id IN (SELECT c.id FROM cicd_run_job c
+                 WHERE c.run_id = $1 AND c.status IN (` + lit(JobWaiting) + `, ` + lit(JobQueued) + `) AND c.spec->>'matrix_fail_fast' = 'true'
+                   AND EXISTS (SELECT 1 FROM cicd_run_job d WHERE d.run_id = c.run_id AND d.id <> c.id AND d.status IN (` + lit(JobFailed) + `, ` + lit(JobUnknown) + `)
+                               AND d.spec->>'matrix_of' = c.spec->>'matrix_of')
+                 FOR UPDATE OF c SKIP LOCKED)`
+
 // SQLCancelQueuedJobs 运行被请求取消时，把尚未被领取的排队作业直接置为已取消（$1 = run_id）。
 var SQLCancelQueuedJobs = `UPDATE cicd_run_job SET status = ` + lit(JobCancelled) + `, error = '运行已取消', finish_time = now()
  WHERE run_id = $1 AND status = ` + lit(JobQueued)
@@ -85,6 +96,10 @@ func Settle(ctx context.Context, tx Execer, runID string) (finished bool, err er
 	// 两边都会判定「还有作业未结束」而谁都不落运行终态；先锁运行行让后到者等前者提交后再算。
 	if _, err := tx.Exec(ctx, SQLLockRun, runID); err != nil {
 		return false, fmt.Errorf("cicd settle: lock run: %w", err)
+	}
+	// 矩阵 fail_fast：先把失败组合的未开始兄弟置为跳过（它们是新的终态，下游由随后的跳过传播接着判定）。
+	if _, err := tx.Exec(ctx, SQLSkipMatrixSiblings, runID); err != nil {
+		return false, fmt.Errorf("cicd settle: skip matrix siblings: %w", err)
 	}
 	// 跳过会传播：被跳过的作业本身是一个新的终态，它的下游在下一轮才会被判定。单条 UPDATE 的子查询看不到
 	// 本条语句自己改的行，所以要循环到没有新行被跳过为止（每轮至少减少一个等待中的作业，轮数有界）。

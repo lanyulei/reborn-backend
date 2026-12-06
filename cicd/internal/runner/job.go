@@ -62,6 +62,9 @@ type job struct {
 	dir       string // 工作区根（宿主机路径）
 	netID     string
 	ctx       context.Context // 作业 ctx：容器输出进缓冲时等空间等到它取消为止（取消后缓冲满则丢弃，不卡住排空）
+	// keeper 调试终端的工作区保留表（launch 注入）；retained 本作业结束后保留工作区（run 在清理前决定，cleanup / finalize 读）。
+	keeper   *debugKeeper
+	retained bool
 
 	mu       sync.Mutex
 	steps    []cc.StepState
@@ -96,7 +99,7 @@ func newJob(cfg *Config, eng engine, logger *slog.Logger, task *cc.Task, kube *k
 		cfg: cfg, eng: eng, log: logger.With("job_id", task.JobID, "run_id", task.RunID), task: task,
 		dock: &docker{bin: cfg.Docker, configDir: filepath.Join(cfg.WorkDir, dockerConfigDir, task.JobID)},
 		mask: newMasker(taskSecrets(task)...), buf: newLogBuffer(chunkTarget, bufferLimit),
-		dir: filepath.Join(cfg.WorkDir, task.JobID), netID: "reborn-" + task.JobID[:8], ctx: context.Background(),
+		dir: filepath.Join(cfg.WorkDir, task.JobID), netID: "reborn-" + shortID(task.JobID), ctx: context.Background(),
 	}
 	for i, st := range task.Job.Steps {
 		j.steps = append(j.steps, cc.StepState{No: int32(i + 1), Name: stepName(st, i), Status: cc.StepPending}) //nolint:gosec // ≤ MaxSteps
@@ -226,6 +229,7 @@ func (j *job) run(hardCtx context.Context) {
 	outcome, errMsg, class, outputs, reports := j.execute(ctx)
 	timer.Stop()
 	cancel()
+	j.retained = shouldRetain(j.cfg.DebugRetention, j.exec, outcome, j.snapshot())
 	j.cleanup(hardCtx)
 	closeExec()
 	<-reportDone
@@ -255,6 +259,24 @@ func (j *job) execute(ctx context.Context) (outcome, errMsg, class string, outpu
 }
 
 func canceledNone() cause { return causeNone }
+
+// shouldRetain 作业结束后是否保留工作区供调试终端使用：只有 docker 执行器（kubernetes 的工作区随 Pod 消失）、配置了保留期、
+// 且是「真失败」——步骤失败而结束，或根本没能执行（检出 / 拉镜像失败）；取消、超时、停机、租约失效一律不保留。
+func shouldRetain(retention time.Duration, exec executor, outcome string, steps []cc.StepState) bool {
+	if retention <= 0 {
+		return false
+	}
+	if _, ok := exec.(*dockerExecutor); !ok {
+		return false
+	}
+	switch outcome {
+	case cc.OutcomeError:
+		return true
+	case cc.OutcomeExited:
+		return cc.FinalJobStatus(outcome, steps) == cc.JobFailed
+	}
+	return false
+}
 
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
@@ -571,7 +593,7 @@ func (j *job) sink(step int32) (write func([]byte), flush func()) {
 // 服务容器与步骤容器同样加固；环境变量以 --env KEY 引用、值经 docker CLI 的环境传入。
 func (j *job) startServices(ctx context.Context) error {
 	for _, s := range j.task.Job.Services {
-		name := "reborn-" + j.task.JobID[:8] + "-svc-" + s.Name
+		name := "reborn-" + shortID(j.task.JobID) + "-svc-" + s.Name
 		// 服务镜像（postgres / mysql / redis 官方镜像）多以 root 起步再 chown、切到服务用户：在 cap-drop ALL 之上
 		// 只补回这几项降权所需的能力，仍不含 NET_ADMIN / SYS_ADMIN 等。
 		args := append([]string{"--name", name}, j.hardenArgs()...)
@@ -740,7 +762,7 @@ func (j *job) finalize(hardCtx context.Context, outcome, errMsg, class string, o
 		} else {
 			err = j.eng.Finish(hardCtx, &cc.FinishRequest{
 				JobID: j.task.JobID, LeaseToken: j.task.LeaseToken, Outcome: outcome, Error: errMsg, FailureClass: class,
-				Steps: j.snapshot(), Outputs: outputs, Reports: reports,
+				Steps: j.snapshot(), Outputs: outputs, Reports: reports, Retained: j.retained,
 			})
 			if err == nil {
 				j.log.Info("job finished", "outcome", outcome)
@@ -784,6 +806,11 @@ func (j *job) parseOutputs(ctx context.Context, stepNo int32, raw []byte, into m
 			continue
 		}
 		k = strings.TrimSpace(k)
+		if cc.ReservedOutput(k) {
+			// 供应链输出（SBOM_* / SIGN*）只有内置步骤能写：脚本写同名键不算数，否则一行 echo 就能伪造「已签名」。
+			j.logf(ctx, stepNo, "输出 %s 保留给内置步骤，已丢弃", k)
+			continue
+		}
 		if (cc.ValidEnvName(k) || k == cc.OutputImage || k == cc.OutputImageDigest || k == cc.OutputVersion) && len(into) < cc.MaxOutputs {
 			if len(v) > cc.MaxOutputBytes {
 				v = v[:cc.MaxOutputBytes]
@@ -816,4 +843,14 @@ func mergeReports(a, b *cc.Reports) *cc.Reports {
 		a.Vulns = b.Vulns
 	}
 	return a
+}
+
+// shortID 取 ID 的末 12 位作容器 / 网络 / 本地镜像名里的短标识。不能取开头：ID 是 UUIDv7，前 8 位是毫秒时间戳的
+// 高 32 位，约 65 秒才变一次——同一次运行里并行的作业（矩阵组合尤其如此）开头完全相同，会互相删掉对方的网络。
+// 末段是随机位。
+func shortID(id string) string {
+	if len(id) <= 12 {
+		return id
+	}
+	return id[len(id)-12:]
 }

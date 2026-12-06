@@ -77,6 +77,8 @@ type HeartbeatResponse struct {
 	Enabled bool `json:"enabled"`
 	// Maintenance 维护中：跑完手上的，不再领取新的。
 	Maintenance bool `json:"maintenance"`
+	// DebugSessions 等本节点接入的调试会话（见 debug.go）；节点逐个经 RunnerPathDebugAttach 接入，已接过的忽略。
+	DebugSessions []DebugSessionRef `json:"debug_sessions,omitempty"`
 }
 
 // ClaimRequest 领取请求。
@@ -200,6 +202,9 @@ type FinishRequest struct {
 	Outputs map[string]string `json:"outputs,omitempty"`
 	// Reports 结构化报告摘要（内置步骤产出）。
 	Reports *Reports `json:"reports,omitempty"`
+	// Retained 节点已保留本作业的工作区供调试终端使用（保留 DebugRetention）；引擎据此写 cicd_run_job.debug_until。
+	// 只有失败的 docker 执行器作业会为真。
+	Retained bool `json:"retained,omitempty"`
 }
 
 // Reports 一个作业的结构化报告摘要。

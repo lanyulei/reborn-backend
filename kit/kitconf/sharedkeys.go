@@ -15,6 +15,8 @@ const (
 	SharedKeyK8sInternal = "k8s_internal"
 	// SharedKeyAIInternal core 与 AI 数据面之间的身份头签名密钥。
 	SharedKeyAIInternal = "ai_internal"
+	// SharedKeyCicdInternal core 与持续交付引擎之间的身份头签名密钥（调试终端中继；core 的 cicd.internal_key ↔ 引擎的 server.internal_key）。
+	SharedKeyCicdInternal = "cicd_internal"
 )
 
 // SharedKeySource 由各服务的 conf.Bootstrap 实现（手写文件 internal/conf/keys.go）：列出本服务参与核对的共享密钥。

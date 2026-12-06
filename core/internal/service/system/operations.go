@@ -28,6 +28,8 @@ const (
 	OperationCicdWebhook    = opcode.CicdWebhook
 	OperationCicdOpenRun    = opcode.CicdOpenRun
 	OperationCicdBadge      = opcode.CicdBadge
+	// OperationCicdDebugConnect 持续交付调试终端的 WebSocket 入口。
+	OperationCicdDebugConnect = opcode.CicdDebugConnect
 )
 
 // IsAuthzExempt 报告操作是否免授权检查（匿名或自助接口）；供 server 层 authz 中间件使用，与 ListOperations

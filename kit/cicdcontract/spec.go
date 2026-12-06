@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ---------------------------------------------------------------------------
@@ -133,6 +135,12 @@ type JobSpec struct {
 	// 以下仅平台作业。
 	Uses string            `json:"uses,omitempty"`
 	With map[string]string `json:"with,omitempty"`
+
+	// 以下仅矩阵展开出的作业（strategy.matrix 在编译期展开，见 p3.go）：MatrixOf 原作业名、Matrix 本条组合的取值。
+	MatrixOf string            `json:"matrix_of,omitempty"`
+	Matrix   map[string]string `json:"matrix,omitempty"`
+	// MatrixFailFast 同一矩阵里有组合失败时，尚未开始的其余组合置为跳过（结算时判定，见 SQLSkipMatrixSiblings）。
+	MatrixFailFast bool `json:"matrix_fail_fast,omitempty"`
 }
 
 // RunsOn 作业的调度要求：区域（空 = 任意）、节点必须具备的全部标签，以及执行器类型（空 = 任意）。
@@ -223,6 +231,8 @@ type Event struct {
 	SHA       string `json:"sha,omitempty"`
 	BeforeSHA string `json:"before_sha,omitempty"`
 	Message   string `json:"message,omitempty"`
+	// CommitTime 提交时间（RFC3339，UTC）：webhook 载荷带了才有；登记版本时记为 DORA 前置时间的起点。
+	CommitTime string `json:"commit_time,omitempty"`
 	// Author / AuthorEmail 提交作者（代码平台账号）；AuthorUserID 经账号映射得到的平台用户。
 	Author       string `json:"author,omitempty"`
 	AuthorEmail  string `json:"author_email,omitempty"`
@@ -295,7 +305,11 @@ func (s *Spec) Validate() error {
 	names := make(map[string]int, len(s.Jobs))
 	for i := range s.Jobs {
 		j := &s.Jobs[i]
-		if !ValidName(j.Name) {
+		if j.MatrixOf != "" {
+			if !ValidMatrixJobName(j.Name, j.MatrixOf) {
+				return specErr("matrix job name %q is invalid (expected %q followed by the combination in parentheses, at most %d bytes)", j.Name, j.MatrixOf, MaxJobNameLen)
+			}
+		} else if !ValidName(j.Name) {
 			return specErr("job name %q is invalid (lowercase letters, digits, _ and -, start with a letter)", j.Name)
 		}
 		if _, dup := names[j.Name]; dup {
@@ -334,6 +348,22 @@ func (s *Spec) Validate() error {
 		return err
 	}
 	return nil
+}
+
+// MaxJobNameLen 作业名的字节数上限（cicd_run_job.name / cicd_artifact.job_name 为 varchar(64)）。
+const MaxJobNameLen = 64
+
+// ValidMatrixJobName 报告 name 是否为矩阵作业 of 展开出的合法作业名：「<of> (<取值…>)」，可打印字符、不超过 MaxJobNameLen 字节。
+// 普通作业名只允许小写字母数字与 _ -，所以展开出的名字不会与手写的作业名相撞。
+func ValidMatrixJobName(name, of string) bool {
+	if !ValidName(of) || len(name) > MaxJobNameLen || !utf8.ValidString(name) {
+		return false
+	}
+	inner, ok := strings.CutPrefix(name, of+" (")
+	if !ok || len(inner) < 2 || !strings.HasSuffix(inner, ")") {
+		return false
+	}
+	return strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
 // validateBody 校验作业的执行内容。
@@ -433,9 +463,12 @@ func (st *StepSpec) validate(job string, i int) error {
 		return specErr("%s: shell must be sh or bash", where)
 	}
 	if st.Uses != "" {
-		scope, _, _, ok := ParseUses(st.Uses)
+		scope, name, _, ok := ParseUses(st.Uses)
 		if !ok || scope != "builtin" {
 			return specErr("%s: uses must be builtin/<name>@<ver>", where)
+		}
+		if err := ValidateSupplyChainStep(name, st.With); err != nil {
+			return specErr("%s: %s", where, err.Error())
 		}
 	}
 	return validateVars(st.Env, where+" env")

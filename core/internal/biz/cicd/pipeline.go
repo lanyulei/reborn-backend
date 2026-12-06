@@ -605,6 +605,10 @@ func (uc *PipelineUsecase) requireExecutors(ctx context.Context, spec *cc.Spec) 
 	if uc.d.Settings == nil || spec == nil {
 		return nil
 	}
+	// 同一处顺带判供应链开关（builtin/sbom、builtin/sign）。
+	if err := requireSupplyChain(ctx, uc.d.Settings, spec); err != nil {
+		return err
+	}
 	for i := range spec.Jobs {
 		if spec.Jobs[i].RunsOn.Executor != cc.ExecutorNameKubernetes {
 			continue

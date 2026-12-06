@@ -6,7 +6,7 @@
 #   runner  领取作业并在容器里顺序运行步骤（docker 或 kubernetes 执行器）。不连接数据库、不持有主密钥。
 #
 # 本地运行引擎（在 backend/cicd 目录）：
-#   1. 数据库先迁移到 0115 及以后（backend/core: make migrate）。
+#   1. 数据库先迁移到 0133 及以后（backend/core: make migrate；调试终端的表与 cicd_run_job.debug_until）。
 #   2. backend/.env 里配好 REBORN_DATA_DATABASE_SOURCE 与 REBORN_NOTIFY_MASTER_KEY（与 core 相同）
 #   3. SERVER_ROLES=engine go run ./cmd/cicd -conf configs
 #   4. curl http://127.0.0.1:8080/healthz
@@ -24,6 +24,11 @@ server:
     # 同一台机器上分别起 engine 与 runner 两个进程时，给 runner 另配一个端口（REBORN_SERVER_HTTP_ADDR）。
     addr: ${SERVER_HTTP_ADDR:0.0.0.0:8080}
     timeout: 5s
+  # core 访问本实例 http 监听的地址（调试终端：core 经 /internal/v1/cicd/debug 接到接入节点的那个引擎实例）；
+  # 空 = http://<主机名>:<server.http.addr 的端口>。
+  advertise_addr: ${SERVER_ADVERTISE_ADDR:}
+  # 与 core 的 cicd.internal_key 是同一个密钥（≥ 32 字节；逗号分隔多把则第一把签名、全部校验）；为空 = 调试终端停用。
+  internal_key: ${SERVER_INTERNAL_KEY:}
   runner:
     # 引擎面向执行节点的协议监听（仅 engine 角色）。该端口上传输节点接入令牌与凭据明文：
     # 生产环境配置证书，或在前面终结 TLS 并显式写 allow_plaintext: true；两者都没有则启动失败。
@@ -37,6 +42,7 @@ engine:
   sweep_interval: 5s
   builtin_images:
     trivy: aquasec/trivy:0.58.0
+    cosign: ghcr.io/sigstore/cosign/cosign:v2.4.1   # builtin/sign 的签名工具；内网可换成镜像站 / 按摘要锁定
   cache:
     # 依赖缓存（builtin/cache）的对象存储：local（本地磁盘，多实例须共享卷）/ s3；留空 = 缓存关闭。
     driver: local
@@ -71,6 +77,7 @@ runner:
   allow_privileged_build: true
   network_mode: bridge
   pull_policy: always       # always | if-not-present
+  debug_retention: 3600s    # 失败作业的工作区保留多久供调试终端使用（docker 执行器）；0 = 不保留
   executor: ${CICD_RUNNER_EXECUTOR:docker}   # docker | kubernetes
   kubernetes:
     # executor: kubernetes 时生效。节点跑在集群内，每个作业一个 Pod（见 README「kubernetes 执行器」）。

@@ -111,6 +111,9 @@ func (u *userClients) dispatch(op string, body []byte) (any, []*biz.AuditEvent, 
 	if resp, handled, err := u.dispatchInsight(op, body); handled {
 		return resp, nil, err
 	}
+	if resp, audits, handled, err := u.dispatchRollout(op, body); handled {
+		return resp, audits, err
+	}
 	return u.dispatchWrite(op, body)
 }
 
@@ -313,7 +316,7 @@ func checkRef(ref k8scontract.Ref, needName bool) error {
 func (u *userClients) resource(ref k8scontract.Ref) (resourceClient, k8scontract.APIResource, error) {
 	res, err := u.c.resolve(u.ctx, ref.GVR())
 	if err != nil {
-		return nil, res, err
+		return nil, res, rolloutsMissing(ref.GVR(), err)
 	}
 	nr := u.dyn.Resource(toSchema(ref.GVR()))
 	if res.Namespaced {

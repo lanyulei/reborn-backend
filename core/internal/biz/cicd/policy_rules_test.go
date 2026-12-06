@@ -58,6 +58,11 @@ func TestParsePolicyParams(t *testing.T) {
 		{cc.PolicyReleaseWindow, map[string]any{"windows": []any{map[string]any{"start": "9:00", "end": "18:00"}}}, false},
 		{cc.PolicyAutoDeployScope, map[string]any{"env_classes": []any{"dev"}}, true},
 		{cc.PolicyRollbackApproval, map[string]any{"skip_approval": true}, true},
+		{cc.PolicyRequireSignature, map[string]any{}, true},
+		{cc.PolicyRequireSignature, map[string]any{"env_classes": []any{"prod"}, "key_fingerprints": []any{"SHA256:" + strings.Repeat("AB", 32)}}, true},
+		{cc.PolicyRequireSignature, map[string]any{"key_fingerprints": []any{"not-a-fingerprint"}}, false},
+		{cc.PolicyRequireSBOM, map[string]any{"env_classes": []any{"prod", "staging"}}, true},
+		{cc.PolicyRequireSBOM, map[string]any{"key_fingerprints": []any{}}, false},
 	}
 	for _, c := range cases {
 		_, err := parsePolicyParams(c.kind, c.params)

@@ -235,6 +235,19 @@ func (d *docker) listByLabel(ctx context.Context, label string) []string {
 	return strings.Fields(out)
 }
 
+// listByLabels 列出同时带全部标签的容器 ID（label 可以是 key=value 或只有 key）。
+func (d *docker) listByLabels(ctx context.Context, labels ...string) []string {
+	args := []string{"ps", "--all", "--quiet"}
+	for _, l := range labels {
+		args = append(args, "--filter", "label="+l)
+	}
+	out, err := d.cmdOutput(ctx, args...)
+	if err != nil || out == "" {
+		return nil
+	}
+	return strings.Fields(out)
+}
+
 // networksByLabel 列出带某标签的网络名。
 func (d *docker) networksByLabel(ctx context.Context, label string) []string {
 	out, err := d.cmdOutput(ctx, "network", "ls", "--quiet", "--filter", "label="+label)

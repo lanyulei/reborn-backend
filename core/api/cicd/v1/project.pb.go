@@ -424,9 +424,14 @@ type CicdEnvironmentSpec struct {
 	// batch_size 多目标分批：每批目标数，0-10；0 = 全部一批（目标数不超过一批时按 0 处理）。
 	BatchSize int32 `protobuf:"varint,8,opt,name=batch_size,json=batchSize,proto3" json:"batch_size,omitempty"`
 	// batch_pause 批间暂停：每批完成后等待人工确认（ResumeCicdRelease）再继续；只在分批时有效。
-	BatchPause    bool `protobuf:"varint,9,opt,name=batch_pause,json=batchPause,proto3" json:"batch_pause,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BatchPause bool `protobuf:"varint,9,opt,name=batch_pause,json=batchPause,proto3" json:"batch_pause,omitempty"`
+	// auto_rollback 发布后自动回滚：0=关闭 1=发布失败时（已写过目标才回滚） 2=失败时 + 发布成功后观察窗内该应用有新触发的严重告警时。
+	// 回滚以原发布人的身份发起，仍受档位、策略、审批、环境锁约束；发布单内的发布不自动回滚。
+	AutoRollback int32 `protobuf:"varint,10,opt,name=auto_rollback,json=autoRollback,proto3" json:"auto_rollback,omitempty"`
+	// auto_rollback_window_s 发布成功后的告警观察窗（秒），60-7200；0 = 缺省 600。只在 auto_rollback = 2 时生效。
+	AutoRollbackWindowS int32 `protobuf:"varint,11,opt,name=auto_rollback_window_s,json=autoRollbackWindowS,proto3" json:"auto_rollback_window_s,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *CicdEnvironmentSpec) Reset() {
@@ -520,6 +525,20 @@ func (x *CicdEnvironmentSpec) GetBatchPause() bool {
 		return x.BatchPause
 	}
 	return false
+}
+
+func (x *CicdEnvironmentSpec) GetAutoRollback() int32 {
+	if x != nil {
+		return x.AutoRollback
+	}
+	return 0
+}
+
+func (x *CicdEnvironmentSpec) GetAutoRollbackWindowS() int32 {
+	if x != nil {
+		return x.AutoRollbackWindowS
+	}
+	return 0
 }
 
 // CicdEnvironment 环境。
@@ -2002,7 +2021,7 @@ const file_cicd_v1_project_proto_rawDesc = "" +
 	"\x06params\x18\x06 \x03(\v2!.cicd.v1.DeployTarget.ParamsEntryB\b\xbaH\x05\x9a\x01\x02\x102R\x06params\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb9\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xaa\x05\n" +
 	"\x13CicdEnvironmentSpec\x121\n" +
 	"\x04name\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9-]{0,31}$R\x04name\x125\n" +
 	"\x05class\x18\x02 \x01(\tB\x1f\xbaH\x1cr\x1aR\x03devR\x04testR\astagingR\x04prodR\x05class\x12#\n" +
@@ -2017,7 +2036,11 @@ const file_cicd_v1_project_proto_rawDesc = "" +
 	"batch_size\x18\b \x01(\x05B\t\xbaH\x06\x1a\x04\x18\n" +
 	"(\x00R\tbatchSize\x12\x1f\n" +
 	"\vbatch_pause\x18\t \x01(\bR\n" +
-	"batchPause\x1a<\n" +
+	"batchPause\x12.\n" +
+	"\rauto_rollback\x18\n" +
+	" \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x02(\x00R\fautoRollback\x12?\n" +
+	"\x16auto_rollback_window_s\x18\v \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\xa08(\x00R\x13autoRollbackWindowS\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x14\n" +

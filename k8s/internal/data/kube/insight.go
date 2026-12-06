@@ -548,13 +548,14 @@ func (u *userClients) diagnosePod(ref k8scontract.Ref) (k8scontract.PodDiagnosis
 
 var diagWorkloads = map[k8scontract.GVR]string{
 	k8scontract.GVRDeployment: "Deployment", k8scontract.GVRStatefulSet: "StatefulSet", k8scontract.GVRDaemonSet: "DaemonSet",
+	k8scontract.GVRRollout: k8scontract.RolloutKind, // 副本数字段与 Deployment 同名
 }
 
 func (u *userClients) diagnoseWorkload(ref k8scontract.Ref) (k8scontract.WorkloadDiagnosis, error) {
 	out := k8scontract.WorkloadDiagnosis{Namespace: ref.Namespace, Name: ref.Name, AbnormalPods: []k8scontract.DiagPod{}}
 	kind, ok := diagWorkloads[ref.GVR()]
 	if !ok {
-		return out, biz.ErrUnsupported("workload diagnosis is available for deployments, statefulsets and daemonsets only")
+		return out, biz.ErrUnsupported("workload diagnosis is available for deployments, statefulsets, daemonsets and rollouts only")
 	}
 	out.Kind = kind
 	w, _, err := u.getObject(ref)

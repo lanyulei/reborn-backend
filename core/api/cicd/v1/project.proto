@@ -221,6 +221,17 @@ message CicdEnvironmentSpec {
   }];
   // batch_pause 批间暂停：每批完成后等待人工确认（ResumeCicdRelease）再继续；只在分批时有效。
   bool batch_pause = 9;
+  // auto_rollback 发布后自动回滚：0=关闭 1=发布失败时（已写过目标才回滚） 2=失败时 + 发布成功后观察窗内该应用有新触发的严重告警时。
+  // 回滚以原发布人的身份发起，仍受档位、策略、审批、环境锁约束；发布单内的发布不自动回滚。
+  int32 auto_rollback = 10 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 2
+  }];
+  // auto_rollback_window_s 发布成功后的告警观察窗（秒），60-7200；0 = 缺省 600。只在 auto_rollback = 2 时生效。
+  int32 auto_rollback_window_s = 11 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 7200
+  }];
 }
 
 // CicdEnvironment 环境。

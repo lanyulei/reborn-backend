@@ -33,6 +33,8 @@ message Bootstrap {
   // 即时查询）以及通知渠道 / 流程 Webhook 保存时的字面量校验共用；缺省拒绝私网、回环与链路本地地址。
   // 数据面（notify / monitor / cmdb / k8s / ai）各有自己的 outbound 段，部署时应保持一致。
   kitconf.Outbound outbound = 12;
+  // cicd 持续交付引擎（backend/cicd）的接入：调试终端经引擎中继到执行节点。
+  Cicd cicd = 13;
 }
 
 // Server 是 HTTP 服务器配置（仅 HTTP 协议；gRPC 已停用）。
@@ -174,6 +176,16 @@ message Monitor {
 }
 
 // K8s 是容器平台域配置；整段可省略（省略时集群登记可用，资源类接口返回 503）。
+// Cicd 持续交付引擎（backend/cicd）的接入参数。引擎与 core 同库，常规功能不经此配置；只有调试终端要 core 直连引擎。
+message Cicd {
+  // engine_addr 引擎健康检查 / 内部接口监听（8080）的地址，如 http://127.0.0.1:8080；多实例时以会话登记的实例地址为准，
+  // 这里只用于地址未登记时的兜底。为空 = 调试终端不可用（CICD_DEBUG_UNAVAILABLE）。
+  string engine_addr = 1;
+  // internal_key core 与引擎之间的身份头签名密钥，至少 32 字节；一律经 REBORN_CICD_INTERNAL_KEY 环境变量注入，
+  // 须与引擎的 server.internal_key 相同。为空时调试终端不可用。
+  string internal_key = 2;
+}
+
 message K8s {
   // Agent 是生成 Agent 安装清单 / 命令所需的参数。
   message Agent {

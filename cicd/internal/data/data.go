@@ -34,6 +34,7 @@ var ProviderSet = wire.NewSet(
 	NewCacheRepo, wire.Bind(new(biz.CacheRepo), new(*cacheRepo)),
 	NewArtifactRepo, wire.Bind(new(biz.ArtifactRepo), new(*artifactRepo)),
 	NewCacheBlobStore,
+	NewDebugRepo, wire.Bind(new(biz.DebugRepo), new(*debugRepo)),
 )
 
 // dataPingTimeout 启动连通性检查超时。

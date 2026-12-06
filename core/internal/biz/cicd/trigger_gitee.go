@@ -37,17 +37,19 @@ type giteePayload struct {
 		Email string `json:"email"`
 	} `json:"pusher"`
 	HeadCommit *struct {
-		ID      string `json:"id"`
-		Message string `json:"message"`
-		URL     string `json:"url"`
+		ID        string `json:"id"`
+		Message   string `json:"message"`
+		Timestamp string `json:"timestamp"`
+		URL       string `json:"url"`
 	} `json:"head_commit"`
 	Commits []struct {
-		ID       string   `json:"id"`
-		Message  string   `json:"message"`
-		URL      string   `json:"url"`
-		Added    []string `json:"added"`
-		Modified []string `json:"modified"`
-		Removed  []string `json:"removed"`
+		ID        string   `json:"id"`
+		Message   string   `json:"message"`
+		Timestamp string   `json:"timestamp"`
+		URL       string   `json:"url"`
+		Added     []string `json:"added"`
+		Modified  []string `json:"modified"`
+		Removed   []string `json:"removed"`
 	} `json:"commits"`
 	Action      string `json:"action"`
 	PullRequest *struct {
@@ -101,11 +103,17 @@ func parseGitee(event string, body []byte) (*parsedWebhook, error) {
 		}
 		if p.HeadCommit != nil {
 			out.Event.Message, out.Event.URL = firstLineOf(p.HeadCommit.Message), p.HeadCommit.URL
+			if p.HeadCommit.ID == p.After {
+				out.Event.CommitTime = normCommitTime(p.HeadCommit.Timestamp)
+			}
 		}
 		paths := map[string]struct{}{}
 		for _, c := range p.Commits {
 			if c.ID == p.After && out.Event.Message == "" {
 				out.Event.Message, out.Event.URL = firstLineOf(c.Message), c.URL
+			}
+			if c.ID == p.After && out.Event.CommitTime == "" {
+				out.Event.CommitTime = normCommitTime(c.Timestamp)
 			}
 			for _, list := range [][]string{c.Added, c.Modified, c.Removed} {
 				for _, f := range list {

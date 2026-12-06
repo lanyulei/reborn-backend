@@ -276,11 +276,17 @@ type CicdJob struct {
 	// uses 平台作业的动作。
 	Uses string `protobuf:"bytes,16,opt,name=uses,proto3" json:"uses,omitempty"`
 	// log_seq 已收到的日志块数；log_truncated 日志被截断。
-	LogSeq        int64                  `protobuf:"varint,17,opt,name=log_seq,json=logSeq,proto3" json:"log_seq,omitempty"`
-	LogTruncated  bool                   `protobuf:"varint,18,opt,name=log_truncated,json=logTruncated,proto3" json:"log_truncated,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
-	StartTime     *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
-	FinishTime    *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	LogSeq       int64                  `protobuf:"varint,17,opt,name=log_seq,json=logSeq,proto3" json:"log_seq,omitempty"`
+	LogTruncated bool                   `protobuf:"varint,18,opt,name=log_truncated,json=logTruncated,proto3" json:"log_truncated,omitempty"`
+	CreateTime   *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	StartTime    *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	FinishTime   *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	// debug_until 执行节点保留工作区供调试终端使用的截止时刻；未保留（成功 / 非 docker 执行器 / 节点关闭保留）为空。
+	DebugUntil *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=debug_until,json=debugUntil,proto3" json:"debug_until,omitempty"`
+	// matrix_of 矩阵作业（strategy.matrix）展开出的作业：原作业名；普通作业为空。
+	MatrixOf string `protobuf:"bytes,23,opt,name=matrix_of,json=matrixOf,proto3" json:"matrix_of,omitempty"`
+	// matrix 本条组合的取值（键 → 值）。
+	Matrix        map[string]string `protobuf:"bytes,24,rep,name=matrix,proto3" json:"matrix,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -458,6 +464,27 @@ func (x *CicdJob) GetStartTime() *timestamppb.Timestamp {
 func (x *CicdJob) GetFinishTime() *timestamppb.Timestamp {
 	if x != nil {
 		return x.FinishTime
+	}
+	return nil
+}
+
+func (x *CicdJob) GetDebugUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DebugUntil
+	}
+	return nil
+}
+
+func (x *CicdJob) GetMatrixOf() string {
+	if x != nil {
+		return x.MatrixOf
+	}
+	return ""
+}
+
+func (x *CicdJob) GetMatrix() map[string]string {
+	if x != nil {
+		return x.Matrix
 	}
 	return nil
 }
@@ -1773,6 +1800,300 @@ func (x *ListCicdWebhookDeliveriesResponse) GetTotal() int64 {
 	return 0
 }
 
+// CicdMrCommand 一条合并请求评论命令的处理记录。
+type CicdMrCommand struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SourceId   string                 `protobuf:"bytes,2,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	SourceName string                 `protobuf:"bytes,3,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`
+	// repo 仓库路径；mr_iid 合并请求号；note_id 评论在代码平台的 ID。
+	Repo   string `protobuf:"bytes,4,opt,name=repo,proto3" json:"repo,omitempty"`
+	MrIid  int64  `protobuf:"varint,5,opt,name=mr_iid,json=mrIid,proto3" json:"mr_iid,omitempty"`
+	NoteId string `protobuf:"bytes,6,opt,name=note_id,json=noteId,proto3" json:"note_id,omitempty"`
+	// command 命令（retest / cancel / deploy / help）；args 参数（deploy 的环境名与应用名）。
+	Command string `protobuf:"bytes,7,opt,name=command,proto3" json:"command,omitempty"`
+	Args    string `protobuf:"bytes,8,opt,name=args,proto3" json:"args,omitempty"`
+	// author 评论人在代码平台的登录名；user_id / user_name 映射到的平台用户（未绑定为空）。
+	Author   string `protobuf:"bytes,9,opt,name=author,proto3" json:"author,omitempty"`
+	UserId   string `protobuf:"bytes,10,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	UserName string `protobuf:"bytes,11,opt,name=user_name,json=userName,proto3" json:"user_name,omitempty"`
+	// result 结果：accepted 已受理 / rejected 被拒绝 / ignored 已忽略；message 说明（与回复在合并请求下的内容一致）。
+	Result  string `protobuf:"bytes,12,opt,name=result,proto3" json:"result,omitempty"`
+	Message string `protobuf:"bytes,13,opt,name=message,proto3" json:"message,omitempty"`
+	// run_id 受理后产生 / 取消的第一条运行；release_id 受理后创建的发布。
+	RunId         string                 `protobuf:"bytes,14,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	ReleaseId     string                 `protobuf:"bytes,15,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CicdMrCommand) Reset() {
+	*x = CicdMrCommand{}
+	mi := &file_cicd_v1_run_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CicdMrCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CicdMrCommand) ProtoMessage() {}
+
+func (x *CicdMrCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_run_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CicdMrCommand.ProtoReflect.Descriptor instead.
+func (*CicdMrCommand) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_run_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *CicdMrCommand) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetSourceName() string {
+	if x != nil {
+		return x.SourceName
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetMrIid() int64 {
+	if x != nil {
+		return x.MrIid
+	}
+	return 0
+}
+
+func (x *CicdMrCommand) GetNoteId() string {
+	if x != nil {
+		return x.NoteId
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetArgs() string {
+	if x != nil {
+		return x.Args
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetUserName() string {
+	if x != nil {
+		return x.UserName
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetReleaseId() string {
+	if x != nil {
+		return x.ReleaseId
+	}
+	return ""
+}
+
+func (x *CicdMrCommand) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+type ListCicdMrCommandsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// page 页码，从 1 起。
+	Page int64 `protobuf:"varint,1,opt,name=page,proto3" json:"page,omitempty"`
+	// page_size 每页数量，1-100。
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// repo 仓库路径（模糊匹配）。
+	Repo *string `protobuf:"bytes,3,opt,name=repo,proto3,oneof" json:"repo,omitempty"`
+	// result 结果过滤：accepted / rejected / ignored。
+	Result        *string `protobuf:"bytes,4,opt,name=result,proto3,oneof" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCicdMrCommandsRequest) Reset() {
+	*x = ListCicdMrCommandsRequest{}
+	mi := &file_cicd_v1_run_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCicdMrCommandsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCicdMrCommandsRequest) ProtoMessage() {}
+
+func (x *ListCicdMrCommandsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_run_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCicdMrCommandsRequest.ProtoReflect.Descriptor instead.
+func (*ListCicdMrCommandsRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_run_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ListCicdMrCommandsRequest) GetPage() int64 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+func (x *ListCicdMrCommandsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListCicdMrCommandsRequest) GetRepo() string {
+	if x != nil && x.Repo != nil {
+		return *x.Repo
+	}
+	return ""
+}
+
+func (x *ListCicdMrCommandsRequest) GetResult() string {
+	if x != nil && x.Result != nil {
+		return *x.Result
+	}
+	return ""
+}
+
+type ListCicdMrCommandsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*CicdMrCommand       `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Total         int64                  `protobuf:"varint,2,opt,name=total,proto3" json:"total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCicdMrCommandsResponse) Reset() {
+	*x = ListCicdMrCommandsResponse{}
+	mi := &file_cicd_v1_run_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCicdMrCommandsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCicdMrCommandsResponse) ProtoMessage() {}
+
+func (x *ListCicdMrCommandsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_run_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCicdMrCommandsResponse.ProtoReflect.Descriptor instead.
+func (*ListCicdMrCommandsResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_run_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ListCicdMrCommandsResponse) GetItems() []*CicdMrCommand {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListCicdMrCommandsResponse) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
 type ReplayCicdWebhookDeliveryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id 对象 ID。
@@ -1783,7 +2104,7 @@ type ReplayCicdWebhookDeliveryRequest struct {
 
 func (x *ReplayCicdWebhookDeliveryRequest) Reset() {
 	*x = ReplayCicdWebhookDeliveryRequest{}
-	mi := &file_cicd_v1_run_proto_msgTypes[20]
+	mi := &file_cicd_v1_run_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1795,7 +2116,7 @@ func (x *ReplayCicdWebhookDeliveryRequest) String() string {
 func (*ReplayCicdWebhookDeliveryRequest) ProtoMessage() {}
 
 func (x *ReplayCicdWebhookDeliveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_run_proto_msgTypes[20]
+	mi := &file_cicd_v1_run_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1808,7 +2129,7 @@ func (x *ReplayCicdWebhookDeliveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplayCicdWebhookDeliveryRequest.ProtoReflect.Descriptor instead.
 func (*ReplayCicdWebhookDeliveryRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_run_proto_rawDescGZIP(), []int{20}
+	return file_cicd_v1_run_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ReplayCicdWebhookDeliveryRequest) GetId() string {
@@ -1827,7 +2148,7 @@ type ReplayCicdWebhookDeliveryResponse struct {
 
 func (x *ReplayCicdWebhookDeliveryResponse) Reset() {
 	*x = ReplayCicdWebhookDeliveryResponse{}
-	mi := &file_cicd_v1_run_proto_msgTypes[21]
+	mi := &file_cicd_v1_run_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1839,7 +2160,7 @@ func (x *ReplayCicdWebhookDeliveryResponse) String() string {
 func (*ReplayCicdWebhookDeliveryResponse) ProtoMessage() {}
 
 func (x *ReplayCicdWebhookDeliveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_run_proto_msgTypes[21]
+	mi := &file_cicd_v1_run_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1852,7 +2173,7 @@ func (x *ReplayCicdWebhookDeliveryResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ReplayCicdWebhookDeliveryResponse.ProtoReflect.Descriptor instead.
 func (*ReplayCicdWebhookDeliveryResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_run_proto_rawDescGZIP(), []int{21}
+	return file_cicd_v1_run_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ReplayCicdWebhookDeliveryResponse) GetDelivery() *CicdWebhookDelivery {
@@ -1872,7 +2193,7 @@ type ListCicdRunArtifactsRequest struct {
 
 func (x *ListCicdRunArtifactsRequest) Reset() {
 	*x = ListCicdRunArtifactsRequest{}
-	mi := &file_cicd_v1_run_proto_msgTypes[22]
+	mi := &file_cicd_v1_run_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1884,7 +2205,7 @@ func (x *ListCicdRunArtifactsRequest) String() string {
 func (*ListCicdRunArtifactsRequest) ProtoMessage() {}
 
 func (x *ListCicdRunArtifactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_run_proto_msgTypes[22]
+	mi := &file_cicd_v1_run_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1897,7 +2218,7 @@ func (x *ListCicdRunArtifactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCicdRunArtifactsRequest.ProtoReflect.Descriptor instead.
 func (*ListCicdRunArtifactsRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_run_proto_rawDescGZIP(), []int{22}
+	return file_cicd_v1_run_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListCicdRunArtifactsRequest) GetId() string {
@@ -1928,7 +2249,7 @@ type CicdRunArtifact struct {
 
 func (x *CicdRunArtifact) Reset() {
 	*x = CicdRunArtifact{}
-	mi := &file_cicd_v1_run_proto_msgTypes[23]
+	mi := &file_cicd_v1_run_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1940,7 +2261,7 @@ func (x *CicdRunArtifact) String() string {
 func (*CicdRunArtifact) ProtoMessage() {}
 
 func (x *CicdRunArtifact) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_run_proto_msgTypes[23]
+	mi := &file_cicd_v1_run_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1953,7 +2274,7 @@ func (x *CicdRunArtifact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdRunArtifact.ProtoReflect.Descriptor instead.
 func (*CicdRunArtifact) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_run_proto_rawDescGZIP(), []int{23}
+	return file_cicd_v1_run_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CicdRunArtifact) GetName() string {
@@ -2021,7 +2342,7 @@ type ListCicdRunArtifactsResponse struct {
 
 func (x *ListCicdRunArtifactsResponse) Reset() {
 	*x = ListCicdRunArtifactsResponse{}
-	mi := &file_cicd_v1_run_proto_msgTypes[24]
+	mi := &file_cicd_v1_run_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2033,7 +2354,7 @@ func (x *ListCicdRunArtifactsResponse) String() string {
 func (*ListCicdRunArtifactsResponse) ProtoMessage() {}
 
 func (x *ListCicdRunArtifactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_run_proto_msgTypes[24]
+	mi := &file_cicd_v1_run_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2046,7 +2367,7 @@ func (x *ListCicdRunArtifactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCicdRunArtifactsResponse.ProtoReflect.Descriptor instead.
 func (*ListCicdRunArtifactsResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_run_proto_rawDescGZIP(), []int{24}
+	return file_cicd_v1_run_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListCicdRunArtifactsResponse) GetItems() []*CicdRunArtifact {
@@ -2084,7 +2405,7 @@ const file_cicd_v1_run_proto_rawDesc = "" +
 	"\n" +
 	"start_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12;\n" +
 	"\vfinish_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"finishTime\"\x81\x06\n" +
+	"finishTime\"\xcc\a\n" +
 	"\aCicdJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -2111,8 +2432,15 @@ const file_cicd_v1_run_proto_rawDesc = "" +
 	"\n" +
 	"start_time\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12;\n" +
 	"\vfinish_time\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"finishTime\x1a:\n" +
+	"finishTime\x12;\n" +
+	"\vdebug_until\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"debugUntil\x12\x1b\n" +
+	"\tmatrix_of\x18\x17 \x01(\tR\bmatrixOf\x124\n" +
+	"\x06matrix\x18\x18 \x03(\v2\x1c.cicd.v1.CicdJob.MatrixEntryR\x06matrix\x1a:\n" +
 	"\fOutputsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n" +
+	"\vMatrixEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8a\a\n" +
 	"\aCicdRun\x12\x0e\n" +
@@ -2245,6 +2573,37 @@ const file_cicd_v1_run_proto_rawDesc = "" +
 	"\a_result\"m\n" +
 	"!ListCicdWebhookDeliveriesResponse\x122\n" +
 	"\x05items\x18\x01 \x03(\v2\x1c.cicd.v1.CicdWebhookDeliveryR\x05items\x12\x14\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total\"\xc2\x03\n" +
+	"\rCicdMrCommand\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
+	"\tsource_id\x18\x02 \x01(\tR\bsourceId\x12\x1f\n" +
+	"\vsource_name\x18\x03 \x01(\tR\n" +
+	"sourceName\x12\x12\n" +
+	"\x04repo\x18\x04 \x01(\tR\x04repo\x12\x15\n" +
+	"\x06mr_iid\x18\x05 \x01(\x03R\x05mrIid\x12\x17\n" +
+	"\anote_id\x18\x06 \x01(\tR\x06noteId\x12\x18\n" +
+	"\acommand\x18\a \x01(\tR\acommand\x12\x12\n" +
+	"\x04args\x18\b \x01(\tR\x04args\x12\x16\n" +
+	"\x06author\x18\t \x01(\tR\x06author\x12\x17\n" +
+	"\auser_id\x18\n" +
+	" \x01(\tR\x06userId\x12\x1b\n" +
+	"\tuser_name\x18\v \x01(\tR\buserName\x12\x16\n" +
+	"\x06result\x18\f \x01(\tR\x06result\x12\x18\n" +
+	"\amessage\x18\r \x01(\tR\amessage\x12\x15\n" +
+	"\x06run_id\x18\x0e \x01(\tR\x05runId\x12\x1d\n" +
+	"\n" +
+	"release_id\x18\x0f \x01(\tR\treleaseId\x12;\n" +
+	"\vcreate_time\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\"\xd8\x01\n" +
+	"\x19ListCicdMrCommandsRequest\x12\x1b\n" +
+	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
+	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12!\n" +
+	"\x04repo\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01H\x00R\x04repo\x88\x01\x01\x12?\n" +
+	"\x06result\x18\x04 \x01(\tB\"\xbaH\x1fr\x1dR\bacceptedR\brejectedR\aignoredH\x01R\x06result\x88\x01\x01B\a\n" +
+	"\x05_repoB\t\n" +
+	"\a_result\"`\n" +
+	"\x1aListCicdMrCommandsResponse\x12,\n" +
+	"\x05items\x18\x01 \x03(\v2\x16.cicd.v1.CicdMrCommandR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"<\n" +
 	" ReplayCicdWebhookDeliveryRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"]\n" +
@@ -2264,7 +2623,7 @@ const file_cicd_v1_run_proto_rawDesc = "" +
 	"\vexpire_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"expireTime\"N\n" +
 	"\x1cListCicdRunArtifactsResponse\x12.\n" +
-	"\x05items\x18\x01 \x03(\v2\x18.cicd.v1.CicdRunArtifactR\x05items2\xcf\v\n" +
+	"\x05items\x18\x01 \x03(\v2\x18.cicd.v1.CicdRunArtifactR\x05items2\x8c\r\n" +
 	"\x0eCicdRunService\x12\x90\x01\n" +
 	"\fListCicdRuns\x12\x1c.cicd.v1.ListCicdRunsRequest\x1a\x1d.cicd.v1.ListCicdRunsResponse\"C\xc2\xf3\x18\f查询运行\xca\xf3\x18\x17cicd.run.list_cicd_runs\x82\xd3\xe4\x93\x02\x12\x12\x10/api/v1/cicd/run\x12\x93\x01\n" +
 	"\n" +
@@ -2273,7 +2632,8 @@ const file_cicd_v1_run_proto_rawDesc = "" +
 	"\rCancelCicdRun\x12\x1d.cicd.v1.CancelCicdRunRequest\x1a\x1e.cicd.v1.CancelCicdRunResponse\"S\xc2\xf3\x18\f取消运行\xca\xf3\x18\x18cicd.run.cancel_cicd_run\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cicd/run/{id}:cancel\x12\xa2\x01\n" +
 	"\fRerunCicdRun\x12\x1c.cicd.v1.RerunCicdRunRequest\x1a\x1d.cicd.v1.RerunCicdRunResponse\"U\xc2\xf3\x18\f重跑运行\xca\xf3\x18\x17cicd.run.rerun_cicd_run\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/cicd/run/{id}:rerun\x12\xc5\x01\n" +
 	"\x14ListCicdRunArtifacts\x12$.cicd.v1.ListCicdRunArtifactsRequest\x1a%.cicd.v1.ListCicdRunArtifactsResponse\"`\xc2\xf3\x18\x12查询运行制品\xca\xf3\x18 cicd.run.list_cicd_run_artifacts\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/cicd/run/{id}/artifact\x12\xdb\x01\n" +
-	"\x19ListCicdWebhookDeliveries\x12).cicd.v1.ListCicdWebhookDeliveriesRequest\x1a*.cicd.v1.ListCicdWebhookDeliveriesResponse\"g\xc2\xf3\x18\x15查询 webhook 投递\xca\xf3\x18%cicd.run.list_cicd_webhook_deliveries\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/cicd/webhook-delivery\x12\xee\x01\n" +
+	"\x19ListCicdWebhookDeliveries\x12).cicd.v1.ListCicdWebhookDeliveriesRequest\x1a*.cicd.v1.ListCicdWebhookDeliveriesResponse\"g\xc2\xf3\x18\x15查询 webhook 投递\xca\xf3\x18%cicd.run.list_cicd_webhook_deliveries\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/cicd/webhook-delivery\x12\xba\x01\n" +
+	"\x12ListCicdMrCommands\x12\".cicd.v1.ListCicdMrCommandsRequest\x1a#.cicd.v1.ListCicdMrCommandsResponse\"[\xc2\xf3\x18\x12查询评论命令\xca\xf3\x18\x1ecicd.run.list_cicd_mr_commands\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/cicd/mr-command\x12\xee\x01\n" +
 	"\x19ReplayCicdWebhookDelivery\x12).cicd.v1.ReplayCicdWebhookDeliveryRequest\x1a*.cicd.v1.ReplayCicdWebhookDeliveryResponse\"z\xc2\xf3\x18\x15重放 webhook 投递\xca\xf3\x18%cicd.run.replay_cicd_webhook_delivery\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/cicd/webhook-delivery/{id}:replay2\xe1\x01\n" +
 	"\x11CicdStreamService\x12\xcb\x01\n" +
 	"\x10StreamCicdJobLog\x12 .cicd.v1.StreamCicdJobLogRequest\x1a!.cicd.v1.StreamCicdJobLogResponse\"r\xc2\xf3\x18\x12跟随作业日志\xca\xf3\x18\x1fcicd.stream.stream_cicd_job_log\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02/\x12-/api/v1/cicd/run/{id}/job/{job_id}/log:streamB8Z6github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1b\x06proto3"
@@ -2290,7 +2650,7 @@ func file_cicd_v1_run_proto_rawDescGZIP() []byte {
 	return file_cicd_v1_run_proto_rawDescData
 }
 
-var file_cicd_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_cicd_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_cicd_v1_run_proto_goTypes = []any{
 	(*CicdRunEvent)(nil),                      // 0: cicd.v1.CicdRunEvent
 	(*CicdStepState)(nil),                     // 1: cicd.v1.CicdStepState
@@ -2312,64 +2672,74 @@ var file_cicd_v1_run_proto_goTypes = []any{
 	(*CicdWebhookDelivery)(nil),               // 17: cicd.v1.CicdWebhookDelivery
 	(*ListCicdWebhookDeliveriesRequest)(nil),  // 18: cicd.v1.ListCicdWebhookDeliveriesRequest
 	(*ListCicdWebhookDeliveriesResponse)(nil), // 19: cicd.v1.ListCicdWebhookDeliveriesResponse
-	(*ReplayCicdWebhookDeliveryRequest)(nil),  // 20: cicd.v1.ReplayCicdWebhookDeliveryRequest
-	(*ReplayCicdWebhookDeliveryResponse)(nil), // 21: cicd.v1.ReplayCicdWebhookDeliveryResponse
-	(*ListCicdRunArtifactsRequest)(nil),       // 22: cicd.v1.ListCicdRunArtifactsRequest
-	(*CicdRunArtifact)(nil),                   // 23: cicd.v1.CicdRunArtifact
-	(*ListCicdRunArtifactsResponse)(nil),      // 24: cicd.v1.ListCicdRunArtifactsResponse
-	nil,                                       // 25: cicd.v1.CicdJob.OutputsEntry
-	(*timestamppb.Timestamp)(nil),             // 26: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),                   // 27: google.protobuf.Struct
+	(*CicdMrCommand)(nil),                     // 20: cicd.v1.CicdMrCommand
+	(*ListCicdMrCommandsRequest)(nil),         // 21: cicd.v1.ListCicdMrCommandsRequest
+	(*ListCicdMrCommandsResponse)(nil),        // 22: cicd.v1.ListCicdMrCommandsResponse
+	(*ReplayCicdWebhookDeliveryRequest)(nil),  // 23: cicd.v1.ReplayCicdWebhookDeliveryRequest
+	(*ReplayCicdWebhookDeliveryResponse)(nil), // 24: cicd.v1.ReplayCicdWebhookDeliveryResponse
+	(*ListCicdRunArtifactsRequest)(nil),       // 25: cicd.v1.ListCicdRunArtifactsRequest
+	(*CicdRunArtifact)(nil),                   // 26: cicd.v1.CicdRunArtifact
+	(*ListCicdRunArtifactsResponse)(nil),      // 27: cicd.v1.ListCicdRunArtifactsResponse
+	nil,                                       // 28: cicd.v1.CicdJob.OutputsEntry
+	nil,                                       // 29: cicd.v1.CicdJob.MatrixEntry
+	(*timestamppb.Timestamp)(nil),             // 30: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),                   // 31: google.protobuf.Struct
 }
 var file_cicd_v1_run_proto_depIdxs = []int32{
-	26, // 0: cicd.v1.CicdStepState.start_time:type_name -> google.protobuf.Timestamp
-	26, // 1: cicd.v1.CicdStepState.finish_time:type_name -> google.protobuf.Timestamp
+	30, // 0: cicd.v1.CicdStepState.start_time:type_name -> google.protobuf.Timestamp
+	30, // 1: cicd.v1.CicdStepState.finish_time:type_name -> google.protobuf.Timestamp
 	1,  // 2: cicd.v1.CicdJob.steps:type_name -> cicd.v1.CicdStepState
-	25, // 3: cicd.v1.CicdJob.outputs:type_name -> cicd.v1.CicdJob.OutputsEntry
-	26, // 4: cicd.v1.CicdJob.create_time:type_name -> google.protobuf.Timestamp
-	26, // 5: cicd.v1.CicdJob.start_time:type_name -> google.protobuf.Timestamp
-	26, // 6: cicd.v1.CicdJob.finish_time:type_name -> google.protobuf.Timestamp
-	0,  // 7: cicd.v1.CicdRun.event:type_name -> cicd.v1.CicdRunEvent
-	27, // 8: cicd.v1.CicdRun.inputs:type_name -> google.protobuf.Struct
-	26, // 9: cicd.v1.CicdRun.create_time:type_name -> google.protobuf.Timestamp
-	26, // 10: cicd.v1.CicdRun.start_time:type_name -> google.protobuf.Timestamp
-	26, // 11: cicd.v1.CicdRun.finish_time:type_name -> google.protobuf.Timestamp
-	26, // 12: cicd.v1.ListCicdRunsRequest.start_time:type_name -> google.protobuf.Timestamp
-	26, // 13: cicd.v1.ListCicdRunsRequest.end_time:type_name -> google.protobuf.Timestamp
-	3,  // 14: cicd.v1.ListCicdRunsResponse.items:type_name -> cicd.v1.CicdRun
-	3,  // 15: cicd.v1.GetCicdRunResponse.run:type_name -> cicd.v1.CicdRun
-	2,  // 16: cicd.v1.GetCicdRunResponse.jobs:type_name -> cicd.v1.CicdJob
-	27, // 17: cicd.v1.GetCicdRunResponse.spec_json:type_name -> google.protobuf.Struct
-	9,  // 18: cicd.v1.GetCicdJobLogResponse.chunks:type_name -> cicd.v1.CicdLogChunk
-	26, // 19: cicd.v1.CicdWebhookDelivery.create_time:type_name -> google.protobuf.Timestamp
-	17, // 20: cicd.v1.ListCicdWebhookDeliveriesResponse.items:type_name -> cicd.v1.CicdWebhookDelivery
-	17, // 21: cicd.v1.ReplayCicdWebhookDeliveryResponse.delivery:type_name -> cicd.v1.CicdWebhookDelivery
-	26, // 22: cicd.v1.CicdRunArtifact.create_time:type_name -> google.protobuf.Timestamp
-	26, // 23: cicd.v1.CicdRunArtifact.expire_time:type_name -> google.protobuf.Timestamp
-	23, // 24: cicd.v1.ListCicdRunArtifactsResponse.items:type_name -> cicd.v1.CicdRunArtifact
-	4,  // 25: cicd.v1.CicdRunService.ListCicdRuns:input_type -> cicd.v1.ListCicdRunsRequest
-	6,  // 26: cicd.v1.CicdRunService.GetCicdRun:input_type -> cicd.v1.GetCicdRunRequest
-	8,  // 27: cicd.v1.CicdRunService.GetCicdJobLog:input_type -> cicd.v1.GetCicdJobLogRequest
-	11, // 28: cicd.v1.CicdRunService.CancelCicdRun:input_type -> cicd.v1.CancelCicdRunRequest
-	13, // 29: cicd.v1.CicdRunService.RerunCicdRun:input_type -> cicd.v1.RerunCicdRunRequest
-	22, // 30: cicd.v1.CicdRunService.ListCicdRunArtifacts:input_type -> cicd.v1.ListCicdRunArtifactsRequest
-	18, // 31: cicd.v1.CicdRunService.ListCicdWebhookDeliveries:input_type -> cicd.v1.ListCicdWebhookDeliveriesRequest
-	20, // 32: cicd.v1.CicdRunService.ReplayCicdWebhookDelivery:input_type -> cicd.v1.ReplayCicdWebhookDeliveryRequest
-	15, // 33: cicd.v1.CicdStreamService.StreamCicdJobLog:input_type -> cicd.v1.StreamCicdJobLogRequest
-	5,  // 34: cicd.v1.CicdRunService.ListCicdRuns:output_type -> cicd.v1.ListCicdRunsResponse
-	7,  // 35: cicd.v1.CicdRunService.GetCicdRun:output_type -> cicd.v1.GetCicdRunResponse
-	10, // 36: cicd.v1.CicdRunService.GetCicdJobLog:output_type -> cicd.v1.GetCicdJobLogResponse
-	12, // 37: cicd.v1.CicdRunService.CancelCicdRun:output_type -> cicd.v1.CancelCicdRunResponse
-	14, // 38: cicd.v1.CicdRunService.RerunCicdRun:output_type -> cicd.v1.RerunCicdRunResponse
-	24, // 39: cicd.v1.CicdRunService.ListCicdRunArtifacts:output_type -> cicd.v1.ListCicdRunArtifactsResponse
-	19, // 40: cicd.v1.CicdRunService.ListCicdWebhookDeliveries:output_type -> cicd.v1.ListCicdWebhookDeliveriesResponse
-	21, // 41: cicd.v1.CicdRunService.ReplayCicdWebhookDelivery:output_type -> cicd.v1.ReplayCicdWebhookDeliveryResponse
-	16, // 42: cicd.v1.CicdStreamService.StreamCicdJobLog:output_type -> cicd.v1.StreamCicdJobLogResponse
-	34, // [34:43] is the sub-list for method output_type
-	25, // [25:34] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	28, // 3: cicd.v1.CicdJob.outputs:type_name -> cicd.v1.CicdJob.OutputsEntry
+	30, // 4: cicd.v1.CicdJob.create_time:type_name -> google.protobuf.Timestamp
+	30, // 5: cicd.v1.CicdJob.start_time:type_name -> google.protobuf.Timestamp
+	30, // 6: cicd.v1.CicdJob.finish_time:type_name -> google.protobuf.Timestamp
+	30, // 7: cicd.v1.CicdJob.debug_until:type_name -> google.protobuf.Timestamp
+	29, // 8: cicd.v1.CicdJob.matrix:type_name -> cicd.v1.CicdJob.MatrixEntry
+	0,  // 9: cicd.v1.CicdRun.event:type_name -> cicd.v1.CicdRunEvent
+	31, // 10: cicd.v1.CicdRun.inputs:type_name -> google.protobuf.Struct
+	30, // 11: cicd.v1.CicdRun.create_time:type_name -> google.protobuf.Timestamp
+	30, // 12: cicd.v1.CicdRun.start_time:type_name -> google.protobuf.Timestamp
+	30, // 13: cicd.v1.CicdRun.finish_time:type_name -> google.protobuf.Timestamp
+	30, // 14: cicd.v1.ListCicdRunsRequest.start_time:type_name -> google.protobuf.Timestamp
+	30, // 15: cicd.v1.ListCicdRunsRequest.end_time:type_name -> google.protobuf.Timestamp
+	3,  // 16: cicd.v1.ListCicdRunsResponse.items:type_name -> cicd.v1.CicdRun
+	3,  // 17: cicd.v1.GetCicdRunResponse.run:type_name -> cicd.v1.CicdRun
+	2,  // 18: cicd.v1.GetCicdRunResponse.jobs:type_name -> cicd.v1.CicdJob
+	31, // 19: cicd.v1.GetCicdRunResponse.spec_json:type_name -> google.protobuf.Struct
+	9,  // 20: cicd.v1.GetCicdJobLogResponse.chunks:type_name -> cicd.v1.CicdLogChunk
+	30, // 21: cicd.v1.CicdWebhookDelivery.create_time:type_name -> google.protobuf.Timestamp
+	17, // 22: cicd.v1.ListCicdWebhookDeliveriesResponse.items:type_name -> cicd.v1.CicdWebhookDelivery
+	30, // 23: cicd.v1.CicdMrCommand.create_time:type_name -> google.protobuf.Timestamp
+	20, // 24: cicd.v1.ListCicdMrCommandsResponse.items:type_name -> cicd.v1.CicdMrCommand
+	17, // 25: cicd.v1.ReplayCicdWebhookDeliveryResponse.delivery:type_name -> cicd.v1.CicdWebhookDelivery
+	30, // 26: cicd.v1.CicdRunArtifact.create_time:type_name -> google.protobuf.Timestamp
+	30, // 27: cicd.v1.CicdRunArtifact.expire_time:type_name -> google.protobuf.Timestamp
+	26, // 28: cicd.v1.ListCicdRunArtifactsResponse.items:type_name -> cicd.v1.CicdRunArtifact
+	4,  // 29: cicd.v1.CicdRunService.ListCicdRuns:input_type -> cicd.v1.ListCicdRunsRequest
+	6,  // 30: cicd.v1.CicdRunService.GetCicdRun:input_type -> cicd.v1.GetCicdRunRequest
+	8,  // 31: cicd.v1.CicdRunService.GetCicdJobLog:input_type -> cicd.v1.GetCicdJobLogRequest
+	11, // 32: cicd.v1.CicdRunService.CancelCicdRun:input_type -> cicd.v1.CancelCicdRunRequest
+	13, // 33: cicd.v1.CicdRunService.RerunCicdRun:input_type -> cicd.v1.RerunCicdRunRequest
+	25, // 34: cicd.v1.CicdRunService.ListCicdRunArtifacts:input_type -> cicd.v1.ListCicdRunArtifactsRequest
+	18, // 35: cicd.v1.CicdRunService.ListCicdWebhookDeliveries:input_type -> cicd.v1.ListCicdWebhookDeliveriesRequest
+	21, // 36: cicd.v1.CicdRunService.ListCicdMrCommands:input_type -> cicd.v1.ListCicdMrCommandsRequest
+	23, // 37: cicd.v1.CicdRunService.ReplayCicdWebhookDelivery:input_type -> cicd.v1.ReplayCicdWebhookDeliveryRequest
+	15, // 38: cicd.v1.CicdStreamService.StreamCicdJobLog:input_type -> cicd.v1.StreamCicdJobLogRequest
+	5,  // 39: cicd.v1.CicdRunService.ListCicdRuns:output_type -> cicd.v1.ListCicdRunsResponse
+	7,  // 40: cicd.v1.CicdRunService.GetCicdRun:output_type -> cicd.v1.GetCicdRunResponse
+	10, // 41: cicd.v1.CicdRunService.GetCicdJobLog:output_type -> cicd.v1.GetCicdJobLogResponse
+	12, // 42: cicd.v1.CicdRunService.CancelCicdRun:output_type -> cicd.v1.CancelCicdRunResponse
+	14, // 43: cicd.v1.CicdRunService.RerunCicdRun:output_type -> cicd.v1.RerunCicdRunResponse
+	27, // 44: cicd.v1.CicdRunService.ListCicdRunArtifacts:output_type -> cicd.v1.ListCicdRunArtifactsResponse
+	19, // 45: cicd.v1.CicdRunService.ListCicdWebhookDeliveries:output_type -> cicd.v1.ListCicdWebhookDeliveriesResponse
+	22, // 46: cicd.v1.CicdRunService.ListCicdMrCommands:output_type -> cicd.v1.ListCicdMrCommandsResponse
+	24, // 47: cicd.v1.CicdRunService.ReplayCicdWebhookDelivery:output_type -> cicd.v1.ReplayCicdWebhookDeliveryResponse
+	16, // 48: cicd.v1.CicdStreamService.StreamCicdJobLog:output_type -> cicd.v1.StreamCicdJobLogResponse
+	39, // [39:49] is the sub-list for method output_type
+	29, // [29:39] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_cicd_v1_run_proto_init() }
@@ -2379,13 +2749,14 @@ func file_cicd_v1_run_proto_init() {
 	}
 	file_cicd_v1_run_proto_msgTypes[4].OneofWrappers = []any{}
 	file_cicd_v1_run_proto_msgTypes[18].OneofWrappers = []any{}
+	file_cicd_v1_run_proto_msgTypes[21].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cicd_v1_run_proto_rawDesc), len(file_cicd_v1_run_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

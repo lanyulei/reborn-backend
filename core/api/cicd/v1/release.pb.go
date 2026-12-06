@@ -25,6 +25,424 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// CicdRolloutStep 灰度的一个步骤。
+type CicdRolloutStep struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind setWeight / pause / analysis / other。
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// weight setWeight 步骤的灰度比例（0-100）。
+	Weight int32 `protobuf:"varint,2,opt,name=weight,proto3" json:"weight,omitempty"`
+	// pause_seconds pause 步骤的时长；0 = 一直暂停到有人推进。
+	PauseSeconds  int64 `protobuf:"varint,3,opt,name=pause_seconds,json=pauseSeconds,proto3" json:"pause_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CicdRolloutStep) Reset() {
+	*x = CicdRolloutStep{}
+	mi := &file_cicd_v1_release_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CicdRolloutStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CicdRolloutStep) ProtoMessage() {}
+
+func (x *CicdRolloutStep) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CicdRolloutStep.ProtoReflect.Descriptor instead.
+func (*CicdRolloutStep) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *CicdRolloutStep) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *CicdRolloutStep) GetWeight() int32 {
+	if x != nil {
+		return x.Weight
+	}
+	return 0
+}
+
+func (x *CicdRolloutStep) GetPauseSeconds() int64 {
+	if x != nil {
+		return x.PauseSeconds
+	}
+	return 0
+}
+
+// CicdRolloutTarget 一个部署目标上 Rollout 的进度。
+type CicdRolloutTarget struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ClusterId string                 `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	Namespace string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// name Rollout 名。
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// strategy canary / bluegreen；phase progressing / paused / healthy / degraded。
+	Strategy string `protobuf:"bytes,4,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	Phase    string `protobuf:"bytes,5,opt,name=phase,proto3" json:"phase,omitempty"`
+	// step 当前所在的步骤（从 0 起；等于步骤数 = 已走完）；steps 全部步骤（蓝绿为空）。
+	Step  int32              `protobuf:"varint,6,opt,name=step,proto3" json:"step,omitempty"`
+	Steps []*CicdRolloutStep `protobuf:"bytes,7,rep,name=steps,proto3" json:"steps,omitempty"`
+	// weight 新版本当前承接的比例（0-100）。
+	Weight  int32  `protobuf:"varint,8,opt,name=weight,proto3" json:"weight,omitempty"`
+	Message string `protobuf:"bytes,9,opt,name=message,proto3" json:"message,omitempty"`
+	// paused 正在等人推进（无时限的暂停步骤 / 蓝绿等待切流）。
+	Paused bool `protobuf:"varint,10,opt,name=paused,proto3" json:"paused,omitempty"`
+	// ready / desired 就绪副本数 / 期望副本数。
+	Ready   int32 `protobuf:"varint,11,opt,name=ready,proto3" json:"ready,omitempty"`
+	Desired int32 `protobuf:"varint,12,opt,name=desired,proto3" json:"desired,omitempty"`
+	// stable_images / new_images 稳定版本与新版本的镜像（取得到时）。
+	StableImages  []string `protobuf:"bytes,13,rep,name=stable_images,json=stableImages,proto3" json:"stable_images,omitempty"`
+	NewImages     []string `protobuf:"bytes,14,rep,name=new_images,json=newImages,proto3" json:"new_images,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CicdRolloutTarget) Reset() {
+	*x = CicdRolloutTarget{}
+	mi := &file_cicd_v1_release_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CicdRolloutTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CicdRolloutTarget) ProtoMessage() {}
+
+func (x *CicdRolloutTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CicdRolloutTarget.ProtoReflect.Descriptor instead.
+func (*CicdRolloutTarget) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CicdRolloutTarget) GetClusterId() string {
+	if x != nil {
+		return x.ClusterId
+	}
+	return ""
+}
+
+func (x *CicdRolloutTarget) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *CicdRolloutTarget) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CicdRolloutTarget) GetStrategy() string {
+	if x != nil {
+		return x.Strategy
+	}
+	return ""
+}
+
+func (x *CicdRolloutTarget) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *CicdRolloutTarget) GetStep() int32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *CicdRolloutTarget) GetSteps() []*CicdRolloutStep {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
+func (x *CicdRolloutTarget) GetWeight() int32 {
+	if x != nil {
+		return x.Weight
+	}
+	return 0
+}
+
+func (x *CicdRolloutTarget) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *CicdRolloutTarget) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+func (x *CicdRolloutTarget) GetReady() int32 {
+	if x != nil {
+		return x.Ready
+	}
+	return 0
+}
+
+func (x *CicdRolloutTarget) GetDesired() int32 {
+	if x != nil {
+		return x.Desired
+	}
+	return 0
+}
+
+func (x *CicdRolloutTarget) GetStableImages() []string {
+	if x != nil {
+		return x.StableImages
+	}
+	return nil
+}
+
+func (x *CicdRolloutTarget) GetNewImages() []string {
+	if x != nil {
+		return x.NewImages
+	}
+	return nil
+}
+
+// CicdRolloutAction 最近一次人工操作。
+type CicdRolloutAction struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// action promote / promote-full / abort。
+	Action   string                 `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	UserId   string                 `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	UserName string                 `protobuf:"bytes,3,opt,name=user_name,json=userName,proto3" json:"user_name,omitempty"`
+	Time     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=time,proto3" json:"time,omitempty"`
+	// change_ids 目标集群要求变更审批时生成的变更单：执行后才生效。
+	ChangeIds     []string `protobuf:"bytes,5,rep,name=change_ids,json=changeIds,proto3" json:"change_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CicdRolloutAction) Reset() {
+	*x = CicdRolloutAction{}
+	mi := &file_cicd_v1_release_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CicdRolloutAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CicdRolloutAction) ProtoMessage() {}
+
+func (x *CicdRolloutAction) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CicdRolloutAction.ProtoReflect.Descriptor instead.
+func (*CicdRolloutAction) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CicdRolloutAction) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *CicdRolloutAction) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *CicdRolloutAction) GetUserName() string {
+	if x != nil {
+		return x.UserName
+	}
+	return ""
+}
+
+func (x *CicdRolloutAction) GetTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Time
+	}
+	return nil
+}
+
+func (x *CicdRolloutAction) GetChangeIds() []string {
+	if x != nil {
+		return x.ChangeIds
+	}
+	return nil
+}
+
+// CicdRollout 渐进式发布的进度快照（观察作业每次轮询刷新）。列表接口只带 phase。
+type CicdRollout struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// strategy / phase / step / weight / message 取自最需要关注的目标（失败 > 等人推进 > 进行中 > 健康）。
+	Strategy   string                 `protobuf:"bytes,1,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	Phase      string                 `protobuf:"bytes,2,opt,name=phase,proto3" json:"phase,omitempty"`
+	Step       int32                  `protobuf:"varint,3,opt,name=step,proto3" json:"step,omitempty"`
+	Steps      []*CicdRolloutStep     `protobuf:"bytes,4,rep,name=steps,proto3" json:"steps,omitempty"`
+	Weight     int32                  `protobuf:"varint,5,opt,name=weight,proto3" json:"weight,omitempty"`
+	Message    string                 `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Targets    []*CicdRolloutTarget   `protobuf:"bytes,8,rep,name=targets,proto3" json:"targets,omitempty"`
+	LastAction *CicdRolloutAction     `protobuf:"bytes,9,opt,name=last_action,json=lastAction,proto3" json:"last_action,omitempty"`
+	// waiting 有目标在等人推进（可调 PromoteCicdRelease）。
+	Waiting       bool `protobuf:"varint,10,opt,name=waiting,proto3" json:"waiting,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CicdRollout) Reset() {
+	*x = CicdRollout{}
+	mi := &file_cicd_v1_release_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CicdRollout) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CicdRollout) ProtoMessage() {}
+
+func (x *CicdRollout) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CicdRollout.ProtoReflect.Descriptor instead.
+func (*CicdRollout) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CicdRollout) GetStrategy() string {
+	if x != nil {
+		return x.Strategy
+	}
+	return ""
+}
+
+func (x *CicdRollout) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *CicdRollout) GetStep() int32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *CicdRollout) GetSteps() []*CicdRolloutStep {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
+func (x *CicdRollout) GetWeight() int32 {
+	if x != nil {
+		return x.Weight
+	}
+	return 0
+}
+
+func (x *CicdRollout) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *CicdRollout) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+func (x *CicdRollout) GetTargets() []*CicdRolloutTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
+}
+
+func (x *CicdRollout) GetLastAction() *CicdRolloutAction {
+	if x != nil {
+		return x.LastAction
+	}
+	return nil
+}
+
+func (x *CicdRollout) GetWaiting() bool {
+	if x != nil {
+		return x.Waiting
+	}
+	return false
+}
+
 // CicdRelease 发布。
 type CicdRelease struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
@@ -58,14 +476,25 @@ type CicdRelease struct {
 	TrainId string `protobuf:"bytes,26,opt,name=train_id,json=trainId,proto3" json:"train_id,omitempty"`
 	Batch   int32  `protobuf:"varint,27,opt,name=batch,proto3" json:"batch,omitempty"`
 	// batch_waiting 分批发布的部署作业正在等待人工确认继续（ResumeCicdRelease）。
-	BatchWaiting  bool `protobuf:"varint,28,opt,name=batch_waiting,json=batchWaiting,proto3" json:"batch_waiting,omitempty"`
+	BatchWaiting bool `protobuf:"varint,28,opt,name=batch_waiting,json=batchWaiting,proto3" json:"batch_waiting,omitempty"`
+	// auto_rollback_of 本次发布是对哪次发布的自动回滚（人工回滚为空）；rolled_back_by 本次发布被哪次自动回滚发布回滚。
+	AutoRollbackOf string `protobuf:"bytes,29,opt,name=auto_rollback_of,json=autoRollbackOf,proto3" json:"auto_rollback_of,omitempty"`
+	RolledBackBy   string `protobuf:"bytes,30,opt,name=rolled_back_by,json=rolledBackBy,proto3" json:"rolled_back_by,omitempty"`
+	// watch_until 发布成功后的告警观察窗截止时刻（环境 auto_rollback = 2）；到期或已处理后为空。
+	WatchUntil *timestamppb.Timestamp `protobuf:"bytes,31,opt,name=watch_until,json=watchUntil,proto3" json:"watch_until,omitempty"`
+	// auto_rollback_note 自动回滚的处理说明（已发起 / 为什么没有回滚）；未触发过为空。
+	AutoRollbackNote string `protobuf:"bytes,32,opt,name=auto_rollback_note,json=autoRollbackNote,proto3" json:"auto_rollback_note,omitempty"`
+	// rollout 渐进式发布（Argo Rollouts）的进度；不是渐进式发布为空。列表里只有 phase。
+	Rollout *CicdRollout `protobuf:"bytes,33,opt,name=rollout,proto3" json:"rollout,omitempty"`
+	// gitops_commits 部署方式 6：本次发布在配置仓库产生的提交（文件已是目标内容而没有提交时，记当时分支的头提交）。
+	GitopsCommits []*CicdGitOpsCommit `protobuf:"bytes,34,rep,name=gitops_commits,json=gitopsCommits,proto3" json:"gitops_commits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CicdRelease) Reset() {
 	*x = CicdRelease{}
-	mi := &file_cicd_v1_release_proto_msgTypes[0]
+	mi := &file_cicd_v1_release_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77,7 +506,7 @@ func (x *CicdRelease) String() string {
 func (*CicdRelease) ProtoMessage() {}
 
 func (x *CicdRelease) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[0]
+	mi := &file_cicd_v1_release_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -90,7 +519,7 @@ func (x *CicdRelease) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdRelease.ProtoReflect.Descriptor instead.
 func (*CicdRelease) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{0}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CicdRelease) GetId() string {
@@ -289,6 +718,216 @@ func (x *CicdRelease) GetBatchWaiting() bool {
 	return false
 }
 
+func (x *CicdRelease) GetAutoRollbackOf() string {
+	if x != nil {
+		return x.AutoRollbackOf
+	}
+	return ""
+}
+
+func (x *CicdRelease) GetRolledBackBy() string {
+	if x != nil {
+		return x.RolledBackBy
+	}
+	return ""
+}
+
+func (x *CicdRelease) GetWatchUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.WatchUntil
+	}
+	return nil
+}
+
+func (x *CicdRelease) GetAutoRollbackNote() string {
+	if x != nil {
+		return x.AutoRollbackNote
+	}
+	return ""
+}
+
+func (x *CicdRelease) GetRollout() *CicdRollout {
+	if x != nil {
+		return x.Rollout
+	}
+	return nil
+}
+
+func (x *CicdRelease) GetGitopsCommits() []*CicdGitOpsCommit {
+	if x != nil {
+		return x.GitopsCommits
+	}
+	return nil
+}
+
+// CicdGitOpsCommit 配置仓库里的一个提交。
+type CicdGitOpsCommit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// repo 配置仓库路径；sha 提交号。
+	Repo string `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Sha  string `protobuf:"bytes,2,opt,name=sha,proto3" json:"sha,omitempty"`
+	// url 提交在代码平台上的页面；推不出（代码源已删除）时为空。
+	Url           string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CicdGitOpsCommit) Reset() {
+	*x = CicdGitOpsCommit{}
+	mi := &file_cicd_v1_release_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CicdGitOpsCommit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CicdGitOpsCommit) ProtoMessage() {}
+
+func (x *CicdGitOpsCommit) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CicdGitOpsCommit.ProtoReflect.Descriptor instead.
+func (*CicdGitOpsCommit) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CicdGitOpsCommit) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *CicdGitOpsCommit) GetSha() string {
+	if x != nil {
+		return x.Sha
+	}
+	return ""
+}
+
+func (x *CicdGitOpsCommit) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+// CicdGitOpsFilePreview 发布预览里一个配置文件将发生的改动（部署方式 6）。
+type CicdGitOpsFilePreview struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Repo   string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Branch string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	// path 展开变量后的文件路径。
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// changed 为假 = 文件已是目标内容，发布时不会产生提交。
+	Changed bool `protobuf:"varint,4,opt,name=changed,proto3" json:"changed,omitempty"`
+	// lines 整个文件的行级差异（op：" " 相同 / "+" 新增 / "-" 删除 / "!" 截断说明）；added / removed 新增与删除的行数。
+	Lines   []*CicdDiffLine `protobuf:"bytes,5,rep,name=lines,proto3" json:"lines,omitempty"`
+	Added   int32           `protobuf:"varint,6,opt,name=added,proto3" json:"added,omitempty"`
+	Removed int32           `protobuf:"varint,7,opt,name=removed,proto3" json:"removed,omitempty"`
+	// error 读不到或改不了的原因（不阻止发起发布，发布时会以同样的原因失败）。
+	Error         string `protobuf:"bytes,8,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CicdGitOpsFilePreview) Reset() {
+	*x = CicdGitOpsFilePreview{}
+	mi := &file_cicd_v1_release_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CicdGitOpsFilePreview) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CicdGitOpsFilePreview) ProtoMessage() {}
+
+func (x *CicdGitOpsFilePreview) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CicdGitOpsFilePreview.ProtoReflect.Descriptor instead.
+func (*CicdGitOpsFilePreview) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CicdGitOpsFilePreview) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *CicdGitOpsFilePreview) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *CicdGitOpsFilePreview) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *CicdGitOpsFilePreview) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
+func (x *CicdGitOpsFilePreview) GetLines() []*CicdDiffLine {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+func (x *CicdGitOpsFilePreview) GetAdded() int32 {
+	if x != nil {
+		return x.Added
+	}
+	return 0
+}
+
+func (x *CicdGitOpsFilePreview) GetRemoved() int32 {
+	if x != nil {
+		return x.Removed
+	}
+	return 0
+}
+
+func (x *CicdGitOpsFilePreview) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 // CicdReleaseTargetPreview 一个部署目标的预览。
 type CicdReleaseTargetPreview struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -306,14 +945,16 @@ type CicdReleaseTargetPreview struct {
 	// approval_required 目标集群开启了变更审批。
 	ApprovalRequired bool `protobuf:"varint,9,opt,name=approval_required,json=approvalRequired,proto3" json:"approval_required,omitempty"`
 	// error 预览失败的原因（不阻止发布）。
-	Error         string `protobuf:"bytes,10,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,10,opt,name=error,proto3" json:"error,omitempty"`
+	// rollout 工作负载是 Rollout 时的策略、步骤与当前进度（读取失败为空）。
+	Rollout       *CicdRolloutTarget `protobuf:"bytes,11,opt,name=rollout,proto3" json:"rollout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CicdReleaseTargetPreview) Reset() {
 	*x = CicdReleaseTargetPreview{}
-	mi := &file_cicd_v1_release_proto_msgTypes[1]
+	mi := &file_cicd_v1_release_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -325,7 +966,7 @@ func (x *CicdReleaseTargetPreview) String() string {
 func (*CicdReleaseTargetPreview) ProtoMessage() {}
 
 func (x *CicdReleaseTargetPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[1]
+	mi := &file_cicd_v1_release_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -338,7 +979,7 @@ func (x *CicdReleaseTargetPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdReleaseTargetPreview.ProtoReflect.Descriptor instead.
 func (*CicdReleaseTargetPreview) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{1}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CicdReleaseTargetPreview) GetClusterId() string {
@@ -411,6 +1052,13 @@ func (x *CicdReleaseTargetPreview) GetError() string {
 	return ""
 }
 
+func (x *CicdReleaseTargetPreview) GetRollout() *CicdRolloutTarget {
+	if x != nil {
+		return x.Rollout
+	}
+	return nil
+}
+
 type PreviewCicdReleaseRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// app_id 应用 ID。
@@ -429,7 +1077,7 @@ type PreviewCicdReleaseRequest struct {
 
 func (x *PreviewCicdReleaseRequest) Reset() {
 	*x = PreviewCicdReleaseRequest{}
-	mi := &file_cicd_v1_release_proto_msgTypes[2]
+	mi := &file_cicd_v1_release_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -441,7 +1089,7 @@ func (x *PreviewCicdReleaseRequest) String() string {
 func (*PreviewCicdReleaseRequest) ProtoMessage() {}
 
 func (x *PreviewCicdReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[2]
+	mi := &file_cicd_v1_release_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -454,7 +1102,7 @@ func (x *PreviewCicdReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewCicdReleaseRequest.ProtoReflect.Descriptor instead.
 func (*PreviewCicdReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{2}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PreviewCicdReleaseRequest) GetAppId() string {
@@ -509,13 +1157,15 @@ type PreviewCicdReleaseResponse struct {
 	LockHint string `protobuf:"bytes,9,opt,name=lock_hint,json=lockHint,proto3" json:"lock_hint,omitempty"`
 	// config_changed 配置与当前发布的快照不同（将一并生效）。
 	ConfigChanged bool `protobuf:"varint,10,opt,name=config_changed,json=configChanged,proto3" json:"config_changed,omitempty"`
+	// gitops_files 部署方式 6：每个不同的配置文件一项；此时 targets[].workload 为「GitOps/<仓库>@<分支>:<路径>」，不带 before_yaml / after_yaml。
+	GitopsFiles   []*CicdGitOpsFilePreview `protobuf:"bytes,11,rep,name=gitops_files,json=gitopsFiles,proto3" json:"gitops_files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PreviewCicdReleaseResponse) Reset() {
 	*x = PreviewCicdReleaseResponse{}
-	mi := &file_cicd_v1_release_proto_msgTypes[3]
+	mi := &file_cicd_v1_release_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -527,7 +1177,7 @@ func (x *PreviewCicdReleaseResponse) String() string {
 func (*PreviewCicdReleaseResponse) ProtoMessage() {}
 
 func (x *PreviewCicdReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[3]
+	mi := &file_cicd_v1_release_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -540,7 +1190,7 @@ func (x *PreviewCicdReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewCicdReleaseResponse.ProtoReflect.Descriptor instead.
 func (*PreviewCicdReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{3}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PreviewCicdReleaseResponse) GetVersion() *CicdVersion {
@@ -613,6 +1263,13 @@ func (x *PreviewCicdReleaseResponse) GetConfigChanged() bool {
 	return false
 }
 
+func (x *PreviewCicdReleaseResponse) GetGitopsFiles() []*CicdGitOpsFilePreview {
+	if x != nil {
+		return x.GitopsFiles
+	}
+	return nil
+}
+
 type CreateCicdReleaseRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// app_id 应用 ID。
@@ -635,7 +1292,7 @@ type CreateCicdReleaseRequest struct {
 
 func (x *CreateCicdReleaseRequest) Reset() {
 	*x = CreateCicdReleaseRequest{}
-	mi := &file_cicd_v1_release_proto_msgTypes[4]
+	mi := &file_cicd_v1_release_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -647,7 +1304,7 @@ func (x *CreateCicdReleaseRequest) String() string {
 func (*CreateCicdReleaseRequest) ProtoMessage() {}
 
 func (x *CreateCicdReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[4]
+	mi := &file_cicd_v1_release_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -660,7 +1317,7 @@ func (x *CreateCicdReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCicdReleaseRequest.ProtoReflect.Descriptor instead.
 func (*CreateCicdReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{4}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateCicdReleaseRequest) GetAppId() string {
@@ -721,7 +1378,7 @@ type CreateCicdReleaseResponse struct {
 
 func (x *CreateCicdReleaseResponse) Reset() {
 	*x = CreateCicdReleaseResponse{}
-	mi := &file_cicd_v1_release_proto_msgTypes[5]
+	mi := &file_cicd_v1_release_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -733,7 +1390,7 @@ func (x *CreateCicdReleaseResponse) String() string {
 func (*CreateCicdReleaseResponse) ProtoMessage() {}
 
 func (x *CreateCicdReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[5]
+	mi := &file_cicd_v1_release_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -746,7 +1403,7 @@ func (x *CreateCicdReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCicdReleaseResponse.ProtoReflect.Descriptor instead.
 func (*CreateCicdReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{5}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CreateCicdReleaseResponse) GetRelease() *CicdRelease {
@@ -780,7 +1437,7 @@ type ListCicdReleasesRequest struct {
 
 func (x *ListCicdReleasesRequest) Reset() {
 	*x = ListCicdReleasesRequest{}
-	mi := &file_cicd_v1_release_proto_msgTypes[6]
+	mi := &file_cicd_v1_release_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -792,7 +1449,7 @@ func (x *ListCicdReleasesRequest) String() string {
 func (*ListCicdReleasesRequest) ProtoMessage() {}
 
 func (x *ListCicdReleasesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[6]
+	mi := &file_cicd_v1_release_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -805,7 +1462,7 @@ func (x *ListCicdReleasesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCicdReleasesRequest.ProtoReflect.Descriptor instead.
 func (*ListCicdReleasesRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{6}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListCicdReleasesRequest) GetPage() int64 {
@@ -874,7 +1531,7 @@ type ListCicdReleasesResponse struct {
 
 func (x *ListCicdReleasesResponse) Reset() {
 	*x = ListCicdReleasesResponse{}
-	mi := &file_cicd_v1_release_proto_msgTypes[7]
+	mi := &file_cicd_v1_release_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -886,7 +1543,7 @@ func (x *ListCicdReleasesResponse) String() string {
 func (*ListCicdReleasesResponse) ProtoMessage() {}
 
 func (x *ListCicdReleasesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[7]
+	mi := &file_cicd_v1_release_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -899,7 +1556,7 @@ func (x *ListCicdReleasesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCicdReleasesResponse.ProtoReflect.Descriptor instead.
 func (*ListCicdReleasesResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{7}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListCicdReleasesResponse) GetItems() []*CicdRelease {
@@ -926,7 +1583,7 @@ type GetCicdReleaseRequest struct {
 
 func (x *GetCicdReleaseRequest) Reset() {
 	*x = GetCicdReleaseRequest{}
-	mi := &file_cicd_v1_release_proto_msgTypes[8]
+	mi := &file_cicd_v1_release_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -938,7 +1595,7 @@ func (x *GetCicdReleaseRequest) String() string {
 func (*GetCicdReleaseRequest) ProtoMessage() {}
 
 func (x *GetCicdReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[8]
+	mi := &file_cicd_v1_release_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -951,7 +1608,7 @@ func (x *GetCicdReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCicdReleaseRequest.ProtoReflect.Descriptor instead.
 func (*GetCicdReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{8}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetCicdReleaseRequest) GetId() string {
@@ -970,7 +1627,7 @@ type GetCicdReleaseResponse struct {
 
 func (x *GetCicdReleaseResponse) Reset() {
 	*x = GetCicdReleaseResponse{}
-	mi := &file_cicd_v1_release_proto_msgTypes[9]
+	mi := &file_cicd_v1_release_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -982,7 +1639,7 @@ func (x *GetCicdReleaseResponse) String() string {
 func (*GetCicdReleaseResponse) ProtoMessage() {}
 
 func (x *GetCicdReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[9]
+	mi := &file_cicd_v1_release_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -995,7 +1652,7 @@ func (x *GetCicdReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCicdReleaseResponse.ProtoReflect.Descriptor instead.
 func (*GetCicdReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{9}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetCicdReleaseResponse) GetRelease() *CicdRelease {
@@ -1015,7 +1672,7 @@ type CancelCicdReleaseRequest struct {
 
 func (x *CancelCicdReleaseRequest) Reset() {
 	*x = CancelCicdReleaseRequest{}
-	mi := &file_cicd_v1_release_proto_msgTypes[10]
+	mi := &file_cicd_v1_release_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1027,7 +1684,7 @@ func (x *CancelCicdReleaseRequest) String() string {
 func (*CancelCicdReleaseRequest) ProtoMessage() {}
 
 func (x *CancelCicdReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[10]
+	mi := &file_cicd_v1_release_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1040,7 +1697,7 @@ func (x *CancelCicdReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelCicdReleaseRequest.ProtoReflect.Descriptor instead.
 func (*CancelCicdReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{10}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CancelCicdReleaseRequest) GetId() string {
@@ -1058,7 +1715,7 @@ type CancelCicdReleaseResponse struct {
 
 func (x *CancelCicdReleaseResponse) Reset() {
 	*x = CancelCicdReleaseResponse{}
-	mi := &file_cicd_v1_release_proto_msgTypes[11]
+	mi := &file_cicd_v1_release_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1070,7 +1727,7 @@ func (x *CancelCicdReleaseResponse) String() string {
 func (*CancelCicdReleaseResponse) ProtoMessage() {}
 
 func (x *CancelCicdReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[11]
+	mi := &file_cicd_v1_release_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1083,7 +1740,7 @@ func (x *CancelCicdReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelCicdReleaseResponse.ProtoReflect.Descriptor instead.
 func (*CancelCicdReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{11}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{17}
 }
 
 type ResumeCicdReleaseRequest struct {
@@ -1096,7 +1753,7 @@ type ResumeCicdReleaseRequest struct {
 
 func (x *ResumeCicdReleaseRequest) Reset() {
 	*x = ResumeCicdReleaseRequest{}
-	mi := &file_cicd_v1_release_proto_msgTypes[12]
+	mi := &file_cicd_v1_release_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1108,7 +1765,7 @@ func (x *ResumeCicdReleaseRequest) String() string {
 func (*ResumeCicdReleaseRequest) ProtoMessage() {}
 
 func (x *ResumeCicdReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[12]
+	mi := &file_cicd_v1_release_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1121,7 +1778,7 @@ func (x *ResumeCicdReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeCicdReleaseRequest.ProtoReflect.Descriptor instead.
 func (*ResumeCicdReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{12}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ResumeCicdReleaseRequest) GetId() string {
@@ -1139,7 +1796,7 @@ type ResumeCicdReleaseResponse struct {
 
 func (x *ResumeCicdReleaseResponse) Reset() {
 	*x = ResumeCicdReleaseResponse{}
-	mi := &file_cicd_v1_release_proto_msgTypes[13]
+	mi := &file_cicd_v1_release_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1151,7 +1808,7 @@ func (x *ResumeCicdReleaseResponse) String() string {
 func (*ResumeCicdReleaseResponse) ProtoMessage() {}
 
 func (x *ResumeCicdReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_release_proto_msgTypes[13]
+	mi := &file_cicd_v1_release_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1164,14 +1821,244 @@ func (x *ResumeCicdReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeCicdReleaseResponse.ProtoReflect.Descriptor instead.
 func (*ResumeCicdReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_release_proto_rawDescGZIP(), []int{13}
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{19}
+}
+
+type PromoteCicdReleaseRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 发布 ID。
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// full 跳过剩余步骤直接全量。
+	Full          bool `protobuf:"varint,2,opt,name=full,proto3" json:"full,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PromoteCicdReleaseRequest) Reset() {
+	*x = PromoteCicdReleaseRequest{}
+	mi := &file_cicd_v1_release_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PromoteCicdReleaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PromoteCicdReleaseRequest) ProtoMessage() {}
+
+func (x *PromoteCicdReleaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PromoteCicdReleaseRequest.ProtoReflect.Descriptor instead.
+func (*PromoteCicdReleaseRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *PromoteCicdReleaseRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PromoteCicdReleaseRequest) GetFull() bool {
+	if x != nil {
+		return x.Full
+	}
+	return false
+}
+
+type PromoteCicdReleaseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Release       *CicdRelease           `protobuf:"bytes,1,opt,name=release,proto3" json:"release,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PromoteCicdReleaseResponse) Reset() {
+	*x = PromoteCicdReleaseResponse{}
+	mi := &file_cicd_v1_release_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PromoteCicdReleaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PromoteCicdReleaseResponse) ProtoMessage() {}
+
+func (x *PromoteCicdReleaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PromoteCicdReleaseResponse.ProtoReflect.Descriptor instead.
+func (*PromoteCicdReleaseResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *PromoteCicdReleaseResponse) GetRelease() *CicdRelease {
+	if x != nil {
+		return x.Release
+	}
+	return nil
+}
+
+type AbortCicdRolloutRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 发布 ID。
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AbortCicdRolloutRequest) Reset() {
+	*x = AbortCicdRolloutRequest{}
+	mi := &file_cicd_v1_release_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AbortCicdRolloutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AbortCicdRolloutRequest) ProtoMessage() {}
+
+func (x *AbortCicdRolloutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AbortCicdRolloutRequest.ProtoReflect.Descriptor instead.
+func (*AbortCicdRolloutRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *AbortCicdRolloutRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type AbortCicdRolloutResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Release       *CicdRelease           `protobuf:"bytes,1,opt,name=release,proto3" json:"release,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AbortCicdRolloutResponse) Reset() {
+	*x = AbortCicdRolloutResponse{}
+	mi := &file_cicd_v1_release_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AbortCicdRolloutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AbortCicdRolloutResponse) ProtoMessage() {}
+
+func (x *AbortCicdRolloutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_release_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AbortCicdRolloutResponse.ProtoReflect.Descriptor instead.
+func (*AbortCicdRolloutResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_release_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *AbortCicdRolloutResponse) GetRelease() *CicdRelease {
+	if x != nil {
+		return x.Release
+	}
+	return nil
 }
 
 var File_cicd_v1_release_proto protoreflect.FileDescriptor
 
 const file_cicd_v1_release_proto_rawDesc = "" +
 	"\n" +
-	"\x15cicd/v1/release.proto\x12\acicd.v1\x1a\x1bbuf/validate/validate.proto\x1a\x19cicd/v1/application.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x92\a\n" +
+	"\x15cicd/v1/release.proto\x12\acicd.v1\x1a\x1bbuf/validate/validate.proto\x1a\x19cicd/v1/application.proto\x1a\x16cicd/v1/template.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"b\n" +
+	"\x0fCicdRolloutStep\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06weight\x18\x02 \x01(\x05R\x06weight\x12#\n" +
+	"\rpause_seconds\x18\x03 \x01(\x03R\fpauseSeconds\"\x98\x03\n" +
+	"\x11CicdRolloutTarget\x12\x1d\n" +
+	"\n" +
+	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12\x1c\n" +
+	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1a\n" +
+	"\bstrategy\x18\x04 \x01(\tR\bstrategy\x12\x14\n" +
+	"\x05phase\x18\x05 \x01(\tR\x05phase\x12\x12\n" +
+	"\x04step\x18\x06 \x01(\x05R\x04step\x12.\n" +
+	"\x05steps\x18\a \x03(\v2\x18.cicd.v1.CicdRolloutStepR\x05steps\x12\x16\n" +
+	"\x06weight\x18\b \x01(\x05R\x06weight\x12\x18\n" +
+	"\amessage\x18\t \x01(\tR\amessage\x12\x16\n" +
+	"\x06paused\x18\n" +
+	" \x01(\bR\x06paused\x12\x14\n" +
+	"\x05ready\x18\v \x01(\x05R\x05ready\x12\x18\n" +
+	"\adesired\x18\f \x01(\x05R\adesired\x12#\n" +
+	"\rstable_images\x18\r \x03(\tR\fstableImages\x12\x1d\n" +
+	"\n" +
+	"new_images\x18\x0e \x03(\tR\tnewImages\"\xb0\x01\n" +
+	"\x11CicdRolloutAction\x12\x16\n" +
+	"\x06action\x18\x01 \x01(\tR\x06action\x12\x17\n" +
+	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1b\n" +
+	"\tuser_name\x18\x03 \x01(\tR\buserName\x12.\n" +
+	"\x04time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x1d\n" +
+	"\n" +
+	"change_ids\x18\x05 \x03(\tR\tchangeIds\"\xff\x02\n" +
+	"\vCicdRollout\x12\x1a\n" +
+	"\bstrategy\x18\x01 \x01(\tR\bstrategy\x12\x14\n" +
+	"\x05phase\x18\x02 \x01(\tR\x05phase\x12\x12\n" +
+	"\x04step\x18\x03 \x01(\x05R\x04step\x12.\n" +
+	"\x05steps\x18\x04 \x03(\v2\x18.cicd.v1.CicdRolloutStepR\x05steps\x12\x16\n" +
+	"\x06weight\x18\x05 \x01(\x05R\x06weight\x12\x18\n" +
+	"\amessage\x18\x06 \x01(\tR\amessage\x12;\n" +
+	"\vupdate_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\x124\n" +
+	"\atargets\x18\b \x03(\v2\x1a.cicd.v1.CicdRolloutTargetR\atargets\x12;\n" +
+	"\vlast_action\x18\t \x01(\v2\x1a.cicd.v1.CicdRolloutActionR\n" +
+	"lastAction\x12\x18\n" +
+	"\awaiting\x18\n" +
+	" \x01(\bR\awaiting\"\xbf\t\n" +
 	"\vCicdRelease\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1208,7 +2095,27 @@ const file_cicd_v1_release_proto_rawDesc = "" +
 	"finishTime\x12\x19\n" +
 	"\btrain_id\x18\x1a \x01(\tR\atrainId\x12\x14\n" +
 	"\x05batch\x18\x1b \x01(\x05R\x05batch\x12#\n" +
-	"\rbatch_waiting\x18\x1c \x01(\bR\fbatchWaiting\"\xd4\x02\n" +
+	"\rbatch_waiting\x18\x1c \x01(\bR\fbatchWaiting\x12(\n" +
+	"\x10auto_rollback_of\x18\x1d \x01(\tR\x0eautoRollbackOf\x12$\n" +
+	"\x0erolled_back_by\x18\x1e \x01(\tR\frolledBackBy\x12;\n" +
+	"\vwatch_until\x18\x1f \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"watchUntil\x12,\n" +
+	"\x12auto_rollback_note\x18  \x01(\tR\x10autoRollbackNote\x12.\n" +
+	"\arollout\x18! \x01(\v2\x14.cicd.v1.CicdRolloutR\arollout\x12@\n" +
+	"\x0egitops_commits\x18\" \x03(\v2\x19.cicd.v1.CicdGitOpsCommitR\rgitopsCommits\"J\n" +
+	"\x10CicdGitOpsCommit\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
+	"\x03sha\x18\x02 \x01(\tR\x03sha\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\"\xe4\x01\n" +
+	"\x15CicdGitOpsFilePreview\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x18\n" +
+	"\achanged\x18\x04 \x01(\bR\achanged\x12+\n" +
+	"\x05lines\x18\x05 \x03(\v2\x15.cicd.v1.CicdDiffLineR\x05lines\x12\x14\n" +
+	"\x05added\x18\x06 \x01(\x05R\x05added\x12\x18\n" +
+	"\aremoved\x18\a \x01(\x05R\aremoved\x12\x14\n" +
+	"\x05error\x18\b \x01(\tR\x05error\"\x8a\x03\n" +
 	"\x18CicdReleaseTargetPreview\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12!\n" +
@@ -1223,7 +2130,8 @@ const file_cicd_v1_release_proto_rawDesc = "" +
 	"after_yaml\x18\b \x01(\tR\tafterYaml\x12+\n" +
 	"\x11approval_required\x18\t \x01(\bR\x10approvalRequired\x12\x14\n" +
 	"\x05error\x18\n" +
-	" \x01(\tR\x05error\"\xba\x01\n" +
+	" \x01(\tR\x05error\x124\n" +
+	"\arollout\x18\v \x01(\v2\x1a.cicd.v1.CicdRolloutTargetR\arollout\"\xba\x01\n" +
 	"\x19PreviewCicdReleaseRequest\x12\x1f\n" +
 	"\x06app_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x05appId\x12\x1f\n" +
 	"\x06env_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x05envId\x12\x1d\n" +
@@ -1231,7 +2139,7 @@ const file_cicd_v1_release_proto_rawDesc = "" +
 	"version_id\x18\x03 \x01(\tR\tversionId\x12\x1d\n" +
 	"\x04kind\x18\x04 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x03(\x01R\x04kind\x12\x1d\n" +
 	"\n" +
-	"release_id\x18\x05 \x01(\tR\treleaseId\"\xc0\x03\n" +
+	"release_id\x18\x05 \x01(\tR\treleaseId\"\x83\x04\n" +
 	"\x1aPreviewCicdReleaseResponse\x12.\n" +
 	"\aversion\x18\x01 \x01(\v2\x14.cicd.v1.CicdVersionR\aversion\x12;\n" +
 	"\atargets\x18\x02 \x03(\v2!.cicd.v1.CicdReleaseTargetPreviewR\atargets\x12+\n" +
@@ -1243,7 +2151,8 @@ const file_cicd_v1_release_proto_rawDesc = "" +
 	"\x06locked\x18\b \x01(\bR\x06locked\x12\x1b\n" +
 	"\tlock_hint\x18\t \x01(\tR\blockHint\x12%\n" +
 	"\x0econfig_changed\x18\n" +
-	" \x01(\bR\rconfigChanged\"\x88\x02\n" +
+	" \x01(\bR\rconfigChanged\x12A\n" +
+	"\fgitops_files\x18\v \x03(\v2\x1e.cicd.v1.CicdGitOpsFilePreviewR\vgitopsFiles\"\x88\x02\n" +
 	"\x18CreateCicdReleaseRequest\x12\x1f\n" +
 	"\x06app_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x05appId\x12\x1f\n" +
 	"\x06env_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x05envId\x12\x1d\n" +
@@ -1285,14 +2194,25 @@ const file_cicd_v1_release_proto_rawDesc = "" +
 	"\x19CancelCicdReleaseResponse\"4\n" +
 	"\x18ResumeCicdReleaseRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x1b\n" +
-	"\x19ResumeCicdReleaseResponse2\xeb\b\n" +
+	"\x19ResumeCicdReleaseResponse\"I\n" +
+	"\x19PromoteCicdReleaseRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\x12\n" +
+	"\x04full\x18\x02 \x01(\bR\x04full\"L\n" +
+	"\x1aPromoteCicdReleaseResponse\x12.\n" +
+	"\arelease\x18\x01 \x01(\v2\x14.cicd.v1.CicdReleaseR\arelease\"3\n" +
+	"\x17AbortCicdRolloutRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"J\n" +
+	"\x18AbortCicdRolloutResponse\x12.\n" +
+	"\arelease\x18\x01 \x01(\v2\x14.cicd.v1.CicdReleaseR\arelease2\x83\f\n" +
 	"\x12CicdReleaseService\x12\xbf\x01\n" +
 	"\x12PreviewCicdRelease\x12\".cicd.v1.PreviewCicdReleaseRequest\x1a#.cicd.v1.PreviewCicdReleaseResponse\"`\xc2\xf3\x18\f预览发布\xca\xf3\x18!cicd.release.preview_cicd_release\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cicd/release:preview\x12\xb3\x01\n" +
 	"\x11CreateCicdRelease\x12!.cicd.v1.CreateCicdReleaseRequest\x1a\".cicd.v1.CreateCicdReleaseResponse\"W\xc2\xf3\x18\f发起发布\xca\xf3\x18 cicd.release.create_cicd_release\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/v1/cicd/release\x12\xa8\x01\n" +
 	"\x10ListCicdReleases\x12 .cicd.v1.ListCicdReleasesRequest\x1a!.cicd.v1.ListCicdReleasesResponse\"O\xc2\xf3\x18\f查询发布\xca\xf3\x18\x1fcicd.release.list_cicd_releases\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cicd/release\x12\xab\x01\n" +
 	"\x0eGetCicdRelease\x12\x1e.cicd.v1.GetCicdReleaseRequest\x1a\x1f.cicd.v1.GetCicdReleaseResponse\"X\xc2\xf3\x18\x12查询发布详情\xca\xf3\x18\x1dcicd.release.get_cicd_release\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/cicd/release/{id}\x12\xbb\x01\n" +
 	"\x11CancelCicdRelease\x12!.cicd.v1.CancelCicdReleaseRequest\x1a\".cicd.v1.CancelCicdReleaseResponse\"_\xc2\xf3\x18\f取消发布\xca\xf3\x18 cicd.release.cancel_cicd_release\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/cicd/release/{id}:cancel\x12\xc5\x01\n" +
-	"\x11ResumeCicdRelease\x12!.cicd.v1.ResumeCicdReleaseRequest\x1a\".cicd.v1.ResumeCicdReleaseResponse\"i\xc2\xf3\x18\x12继续分批发布\xca\xf3\x18 cicd.release.resume_cicd_release\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/cicd/release/{id}:resumeB8Z6github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1b\x06proto3"
+	"\x11ResumeCicdRelease\x12!.cicd.v1.ResumeCicdReleaseRequest\x1a\".cicd.v1.ResumeCicdReleaseResponse\"i\xc2\xf3\x18\x12继续分批发布\xca\xf3\x18 cicd.release.resume_cicd_release\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/cicd/release/{id}:resume\x12\xca\x01\n" +
+	"\x12PromoteCicdRelease\x12\".cicd.v1.PromoteCicdReleaseRequest\x1a#.cicd.v1.PromoteCicdReleaseResponse\"k\xc2\xf3\x18\x12推进灰度发布\xca\xf3\x18!cicd.release.promote_cicd_release\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/cicd/release/{id}:promote\x12\xc8\x01\n" +
+	"\x10AbortCicdRollout\x12 .cicd.v1.AbortCicdRolloutRequest\x1a!.cicd.v1.AbortCicdRolloutResponse\"o\xc2\xf3\x18\x12中止灰度发布\xca\xf3\x18\x1fcicd.release.abort_cicd_rollout\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/cicd/release/{id}:abort-rolloutB8Z6github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1b\x06proto3"
 
 var (
 	file_cicd_v1_release_proto_rawDescOnce sync.Once
@@ -1306,53 +2226,82 @@ func file_cicd_v1_release_proto_rawDescGZIP() []byte {
 	return file_cicd_v1_release_proto_rawDescData
 }
 
-var file_cicd_v1_release_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_cicd_v1_release_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_cicd_v1_release_proto_goTypes = []any{
-	(*CicdRelease)(nil),                // 0: cicd.v1.CicdRelease
-	(*CicdReleaseTargetPreview)(nil),   // 1: cicd.v1.CicdReleaseTargetPreview
-	(*PreviewCicdReleaseRequest)(nil),  // 2: cicd.v1.PreviewCicdReleaseRequest
-	(*PreviewCicdReleaseResponse)(nil), // 3: cicd.v1.PreviewCicdReleaseResponse
-	(*CreateCicdReleaseRequest)(nil),   // 4: cicd.v1.CreateCicdReleaseRequest
-	(*CreateCicdReleaseResponse)(nil),  // 5: cicd.v1.CreateCicdReleaseResponse
-	(*ListCicdReleasesRequest)(nil),    // 6: cicd.v1.ListCicdReleasesRequest
-	(*ListCicdReleasesResponse)(nil),   // 7: cicd.v1.ListCicdReleasesResponse
-	(*GetCicdReleaseRequest)(nil),      // 8: cicd.v1.GetCicdReleaseRequest
-	(*GetCicdReleaseResponse)(nil),     // 9: cicd.v1.GetCicdReleaseResponse
-	(*CancelCicdReleaseRequest)(nil),   // 10: cicd.v1.CancelCicdReleaseRequest
-	(*CancelCicdReleaseResponse)(nil),  // 11: cicd.v1.CancelCicdReleaseResponse
-	(*ResumeCicdReleaseRequest)(nil),   // 12: cicd.v1.ResumeCicdReleaseRequest
-	(*ResumeCicdReleaseResponse)(nil),  // 13: cicd.v1.ResumeCicdReleaseResponse
-	(*timestamppb.Timestamp)(nil),      // 14: google.protobuf.Timestamp
-	(*CicdVersion)(nil),                // 15: cicd.v1.CicdVersion
+	(*CicdRolloutStep)(nil),            // 0: cicd.v1.CicdRolloutStep
+	(*CicdRolloutTarget)(nil),          // 1: cicd.v1.CicdRolloutTarget
+	(*CicdRolloutAction)(nil),          // 2: cicd.v1.CicdRolloutAction
+	(*CicdRollout)(nil),                // 3: cicd.v1.CicdRollout
+	(*CicdRelease)(nil),                // 4: cicd.v1.CicdRelease
+	(*CicdGitOpsCommit)(nil),           // 5: cicd.v1.CicdGitOpsCommit
+	(*CicdGitOpsFilePreview)(nil),      // 6: cicd.v1.CicdGitOpsFilePreview
+	(*CicdReleaseTargetPreview)(nil),   // 7: cicd.v1.CicdReleaseTargetPreview
+	(*PreviewCicdReleaseRequest)(nil),  // 8: cicd.v1.PreviewCicdReleaseRequest
+	(*PreviewCicdReleaseResponse)(nil), // 9: cicd.v1.PreviewCicdReleaseResponse
+	(*CreateCicdReleaseRequest)(nil),   // 10: cicd.v1.CreateCicdReleaseRequest
+	(*CreateCicdReleaseResponse)(nil),  // 11: cicd.v1.CreateCicdReleaseResponse
+	(*ListCicdReleasesRequest)(nil),    // 12: cicd.v1.ListCicdReleasesRequest
+	(*ListCicdReleasesResponse)(nil),   // 13: cicd.v1.ListCicdReleasesResponse
+	(*GetCicdReleaseRequest)(nil),      // 14: cicd.v1.GetCicdReleaseRequest
+	(*GetCicdReleaseResponse)(nil),     // 15: cicd.v1.GetCicdReleaseResponse
+	(*CancelCicdReleaseRequest)(nil),   // 16: cicd.v1.CancelCicdReleaseRequest
+	(*CancelCicdReleaseResponse)(nil),  // 17: cicd.v1.CancelCicdReleaseResponse
+	(*ResumeCicdReleaseRequest)(nil),   // 18: cicd.v1.ResumeCicdReleaseRequest
+	(*ResumeCicdReleaseResponse)(nil),  // 19: cicd.v1.ResumeCicdReleaseResponse
+	(*PromoteCicdReleaseRequest)(nil),  // 20: cicd.v1.PromoteCicdReleaseRequest
+	(*PromoteCicdReleaseResponse)(nil), // 21: cicd.v1.PromoteCicdReleaseResponse
+	(*AbortCicdRolloutRequest)(nil),    // 22: cicd.v1.AbortCicdRolloutRequest
+	(*AbortCicdRolloutResponse)(nil),   // 23: cicd.v1.AbortCicdRolloutResponse
+	(*timestamppb.Timestamp)(nil),      // 24: google.protobuf.Timestamp
+	(*CicdDiffLine)(nil),               // 25: cicd.v1.CicdDiffLine
+	(*CicdVersion)(nil),                // 26: cicd.v1.CicdVersion
 }
 var file_cicd_v1_release_proto_depIdxs = []int32{
-	14, // 0: cicd.v1.CicdRelease.create_time:type_name -> google.protobuf.Timestamp
-	14, // 1: cicd.v1.CicdRelease.start_time:type_name -> google.protobuf.Timestamp
-	14, // 2: cicd.v1.CicdRelease.finish_time:type_name -> google.protobuf.Timestamp
-	15, // 3: cicd.v1.PreviewCicdReleaseResponse.version:type_name -> cicd.v1.CicdVersion
-	1,  // 4: cicd.v1.PreviewCicdReleaseResponse.targets:type_name -> cicd.v1.CicdReleaseTargetPreview
-	0,  // 5: cicd.v1.CreateCicdReleaseResponse.release:type_name -> cicd.v1.CicdRelease
-	14, // 6: cicd.v1.ListCicdReleasesRequest.start_time:type_name -> google.protobuf.Timestamp
-	14, // 7: cicd.v1.ListCicdReleasesRequest.end_time:type_name -> google.protobuf.Timestamp
-	0,  // 8: cicd.v1.ListCicdReleasesResponse.items:type_name -> cicd.v1.CicdRelease
-	0,  // 9: cicd.v1.GetCicdReleaseResponse.release:type_name -> cicd.v1.CicdRelease
-	2,  // 10: cicd.v1.CicdReleaseService.PreviewCicdRelease:input_type -> cicd.v1.PreviewCicdReleaseRequest
-	4,  // 11: cicd.v1.CicdReleaseService.CreateCicdRelease:input_type -> cicd.v1.CreateCicdReleaseRequest
-	6,  // 12: cicd.v1.CicdReleaseService.ListCicdReleases:input_type -> cicd.v1.ListCicdReleasesRequest
-	8,  // 13: cicd.v1.CicdReleaseService.GetCicdRelease:input_type -> cicd.v1.GetCicdReleaseRequest
-	10, // 14: cicd.v1.CicdReleaseService.CancelCicdRelease:input_type -> cicd.v1.CancelCicdReleaseRequest
-	12, // 15: cicd.v1.CicdReleaseService.ResumeCicdRelease:input_type -> cicd.v1.ResumeCicdReleaseRequest
-	3,  // 16: cicd.v1.CicdReleaseService.PreviewCicdRelease:output_type -> cicd.v1.PreviewCicdReleaseResponse
-	5,  // 17: cicd.v1.CicdReleaseService.CreateCicdRelease:output_type -> cicd.v1.CreateCicdReleaseResponse
-	7,  // 18: cicd.v1.CicdReleaseService.ListCicdReleases:output_type -> cicd.v1.ListCicdReleasesResponse
-	9,  // 19: cicd.v1.CicdReleaseService.GetCicdRelease:output_type -> cicd.v1.GetCicdReleaseResponse
-	11, // 20: cicd.v1.CicdReleaseService.CancelCicdRelease:output_type -> cicd.v1.CancelCicdReleaseResponse
-	13, // 21: cicd.v1.CicdReleaseService.ResumeCicdRelease:output_type -> cicd.v1.ResumeCicdReleaseResponse
-	16, // [16:22] is the sub-list for method output_type
-	10, // [10:16] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	0,  // 0: cicd.v1.CicdRolloutTarget.steps:type_name -> cicd.v1.CicdRolloutStep
+	24, // 1: cicd.v1.CicdRolloutAction.time:type_name -> google.protobuf.Timestamp
+	0,  // 2: cicd.v1.CicdRollout.steps:type_name -> cicd.v1.CicdRolloutStep
+	24, // 3: cicd.v1.CicdRollout.update_time:type_name -> google.protobuf.Timestamp
+	1,  // 4: cicd.v1.CicdRollout.targets:type_name -> cicd.v1.CicdRolloutTarget
+	2,  // 5: cicd.v1.CicdRollout.last_action:type_name -> cicd.v1.CicdRolloutAction
+	24, // 6: cicd.v1.CicdRelease.create_time:type_name -> google.protobuf.Timestamp
+	24, // 7: cicd.v1.CicdRelease.start_time:type_name -> google.protobuf.Timestamp
+	24, // 8: cicd.v1.CicdRelease.finish_time:type_name -> google.protobuf.Timestamp
+	24, // 9: cicd.v1.CicdRelease.watch_until:type_name -> google.protobuf.Timestamp
+	3,  // 10: cicd.v1.CicdRelease.rollout:type_name -> cicd.v1.CicdRollout
+	5,  // 11: cicd.v1.CicdRelease.gitops_commits:type_name -> cicd.v1.CicdGitOpsCommit
+	25, // 12: cicd.v1.CicdGitOpsFilePreview.lines:type_name -> cicd.v1.CicdDiffLine
+	1,  // 13: cicd.v1.CicdReleaseTargetPreview.rollout:type_name -> cicd.v1.CicdRolloutTarget
+	26, // 14: cicd.v1.PreviewCicdReleaseResponse.version:type_name -> cicd.v1.CicdVersion
+	7,  // 15: cicd.v1.PreviewCicdReleaseResponse.targets:type_name -> cicd.v1.CicdReleaseTargetPreview
+	6,  // 16: cicd.v1.PreviewCicdReleaseResponse.gitops_files:type_name -> cicd.v1.CicdGitOpsFilePreview
+	4,  // 17: cicd.v1.CreateCicdReleaseResponse.release:type_name -> cicd.v1.CicdRelease
+	24, // 18: cicd.v1.ListCicdReleasesRequest.start_time:type_name -> google.protobuf.Timestamp
+	24, // 19: cicd.v1.ListCicdReleasesRequest.end_time:type_name -> google.protobuf.Timestamp
+	4,  // 20: cicd.v1.ListCicdReleasesResponse.items:type_name -> cicd.v1.CicdRelease
+	4,  // 21: cicd.v1.GetCicdReleaseResponse.release:type_name -> cicd.v1.CicdRelease
+	4,  // 22: cicd.v1.PromoteCicdReleaseResponse.release:type_name -> cicd.v1.CicdRelease
+	4,  // 23: cicd.v1.AbortCicdRolloutResponse.release:type_name -> cicd.v1.CicdRelease
+	8,  // 24: cicd.v1.CicdReleaseService.PreviewCicdRelease:input_type -> cicd.v1.PreviewCicdReleaseRequest
+	10, // 25: cicd.v1.CicdReleaseService.CreateCicdRelease:input_type -> cicd.v1.CreateCicdReleaseRequest
+	12, // 26: cicd.v1.CicdReleaseService.ListCicdReleases:input_type -> cicd.v1.ListCicdReleasesRequest
+	14, // 27: cicd.v1.CicdReleaseService.GetCicdRelease:input_type -> cicd.v1.GetCicdReleaseRequest
+	16, // 28: cicd.v1.CicdReleaseService.CancelCicdRelease:input_type -> cicd.v1.CancelCicdReleaseRequest
+	18, // 29: cicd.v1.CicdReleaseService.ResumeCicdRelease:input_type -> cicd.v1.ResumeCicdReleaseRequest
+	20, // 30: cicd.v1.CicdReleaseService.PromoteCicdRelease:input_type -> cicd.v1.PromoteCicdReleaseRequest
+	22, // 31: cicd.v1.CicdReleaseService.AbortCicdRollout:input_type -> cicd.v1.AbortCicdRolloutRequest
+	9,  // 32: cicd.v1.CicdReleaseService.PreviewCicdRelease:output_type -> cicd.v1.PreviewCicdReleaseResponse
+	11, // 33: cicd.v1.CicdReleaseService.CreateCicdRelease:output_type -> cicd.v1.CreateCicdReleaseResponse
+	13, // 34: cicd.v1.CicdReleaseService.ListCicdReleases:output_type -> cicd.v1.ListCicdReleasesResponse
+	15, // 35: cicd.v1.CicdReleaseService.GetCicdRelease:output_type -> cicd.v1.GetCicdReleaseResponse
+	17, // 36: cicd.v1.CicdReleaseService.CancelCicdRelease:output_type -> cicd.v1.CancelCicdReleaseResponse
+	19, // 37: cicd.v1.CicdReleaseService.ResumeCicdRelease:output_type -> cicd.v1.ResumeCicdReleaseResponse
+	21, // 38: cicd.v1.CicdReleaseService.PromoteCicdRelease:output_type -> cicd.v1.PromoteCicdReleaseResponse
+	23, // 39: cicd.v1.CicdReleaseService.AbortCicdRollout:output_type -> cicd.v1.AbortCicdRolloutResponse
+	32, // [32:40] is the sub-list for method output_type
+	24, // [24:32] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_cicd_v1_release_proto_init() }
@@ -1361,14 +2310,15 @@ func file_cicd_v1_release_proto_init() {
 		return
 	}
 	file_cicd_v1_application_proto_init()
-	file_cicd_v1_release_proto_msgTypes[6].OneofWrappers = []any{}
+	file_cicd_v1_template_proto_init()
+	file_cicd_v1_release_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cicd_v1_release_proto_rawDesc), len(file_cicd_v1_release_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -186,7 +186,7 @@ func (c *giteeClient) CreateWebhook(ctx context.Context, repo, hookURL, secret s
 		return classify(err, fmt.Errorf("%w: repository %q not found", biz.ErrSCMInvalid, repo))
 	}
 	body := func() map[string]any {
-		return map[string]any{"url": hookURL, "password": secret, "push_events": true, "tag_push_events": true, "merge_requests_events": true}
+		return map[string]any{"url": hookURL, "password": secret, "push_events": true, "tag_push_events": true, "merge_requests_events": true, "note_events": true}
 	}
 	for _, h := range hooks {
 		if h.URL == hookURL {

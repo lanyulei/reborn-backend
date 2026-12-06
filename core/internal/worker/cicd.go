@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -32,12 +33,23 @@ const (
 	cicdDriftInterval = 10 * time.Minute
 	// cicdTrainInterval 发布单推进（按批创建发布、等本批终态）。
 	cicdTrainInterval = 2 * time.Second
+	// cicdAutoRollbackInterval 发布后自动回滚：回看最近失败的发布、查观察窗内的告警。
+	cicdAutoRollbackInterval = 15 * time.Second
+	// cicdAutoRollbackLock 自动回滚循环的选主锁：每轮都要查监控告警，多实例各查一遍没有意义（动作本身幂等）。
+	cicdAutoRollbackLock = "cicd-auto-rollback"
 )
 
-// CicdInsight 洞察类后台循环的用例（探针、漂移）。
+// CicdAutoRollback 发布后自动回滚循环的依赖。
+type CicdAutoRollback struct {
+	Usecase *bizcicd.AutoRollbackUsecase
+	Locker  loop.Locker
+}
+
+// CicdInsight 洞察类后台循环的用例（探针、漂移），以及随清理循环一起跑的评论命令记录清理。
 type CicdInsight struct {
-	Probe *bizcicd.ProbeUsecase
-	Drift *bizcicd.DriftUsecase
+	Probe      *bizcicd.ProbeUsecase
+	Drift      *bizcicd.DriftUsecase
+	MRCommands *bizcicd.MRCommandUsecase
 }
 
 // CicdLoops 持续交付域后台循环与事件总线消费者。
@@ -63,8 +75,9 @@ type CicdBus struct {
 
 // NewCicdLoops 构造持续交付域后台循环：定时触发、平台作业、运行结束处理、配额准入、超时、归档、清理。
 func NewCicdLoops(pipelines *bizcicd.PipelineUsecase, platform *bizcicd.PlatformUsecase, notify *bizcicd.NotifyUsecase, housekeep *bizcicd.HousekeepUsecase,
-	cb CicdBus, insight CicdInsight, logger *slog.Logger, rec loop.Recorder, trains *bizcicd.TrainUsecase,
+	cb CicdBus, insight CicdInsight, logger *slog.Logger, rec loop.Recorder, trains *bizcicd.TrainUsecase, autoRB CicdAutoRollback,
 ) (*CicdLoops, error) {
+	autoRBLeader := loop.NewLeader(cicdAutoRollbackLock, autoRB.Locker, logger)
 	l := &CicdLoops{loops: []*loop.Loop{
 		loop.New("cicd-schedule", cicdScheduleInterval, logger, rec, pipelines.RunSchedules),
 		loop.New("cicd-platform", cicdPlatformInterval, logger, rec, platform.Run),
@@ -72,10 +85,20 @@ func NewCicdLoops(pipelines *bizcicd.PipelineUsecase, platform *bizcicd.Platform
 		loop.New("cicd-admit", cicdAdmitInterval, logger, rec, housekeep.Admit),
 		loop.New("cicd-timeout", cicdTimeoutInterval, logger, rec, housekeep.Timeouts),
 		loop.New("cicd-archive", cicdArchiveInterval, logger, rec, housekeep.Archive),
-		loop.New("cicd-purge", time.Hour, logger, rec, housekeep.Purge),
+		loop.New("cicd-purge", time.Hour, logger, rec, func(ctx context.Context) (int, error) {
+			n, err := housekeep.Purge(ctx)
+			if err != nil {
+				return n, err
+			}
+			m, err := insight.MRCommands.Sweep(ctx)
+			return n + m, err
+		}),
 		loop.New("cicd-train", cicdTrainInterval, logger, rec, trains.Run),
 		loop.New("cicd-probe", cicdProbeInterval, logger, rec, insight.Probe.Tick),
 		loop.New("cicd-drift", cicdDriftInterval, logger, rec, insight.Drift.Tick),
+		loop.New("cicd-auto-rollback", cicdAutoRollbackInterval, logger, rec, func(ctx context.Context) (int, error) {
+			return autoRBLeader.Run(ctx, autoRB.Usecase.Run)
+		}),
 	}}
 	finished, err := subscribe(cb.Bus, natsbus.Subscription{
 		Name: bizcicd.FinishedConsumerName, Filter: []string{eventbus.Subject(events.ProducerCicd, events.TopicCicdRunFinished)},

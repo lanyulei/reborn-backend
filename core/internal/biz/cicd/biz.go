@@ -37,6 +37,11 @@ var ProviderSet = wire.NewSet(
 	// R2：功能开关、探针、模板版本、漂移、变更事件源、AI 辅助。
 	NewFeatureUsecase, wire.Struct(new(ProbeDeps), "*"), NewProbeUsecase, wire.Struct(new(TemplateVersionDeps), "*"), NewTemplateVersionUsecase,
 	wire.Struct(new(DriftDeps), "*"), NewDriftUsecase, NewChangeFeedUsecase, wire.Struct(new(AssistDeps), "*"), NewAssistUsecase,
+	wire.Struct(new(DebugDeps), "*"), NewDebugUsecase,
+	NewDoraUsecase,
+	// P3：发布后自动回滚、合并请求评论命令。
+	wire.Struct(new(AutoRollbackDeps), "*"), NewAutoRollbackUsecase, wire.Struct(new(MRCommandDeps), "*"), NewMRCommandUsecase,
+	wire.Struct(new(ProvenanceDeps), "*"), NewProvenanceUsecase,
 )
 
 // errorsIs 按 code + reason 比较 Kratos 结构化错误。

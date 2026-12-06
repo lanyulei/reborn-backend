@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdDoraService DORA 四项指标：部署频率、变更前置时间、变更失败率、服务恢复时间（按数据范围，从发布记录即时计算）。
+service CicdDoraService {
+  // GetCicdDora 某类环境（缺省生产类）近 N 天的 DORA 指标：汇总与分档、上一个等长窗口（看趋势）、按天 / 周的走势、应用排行。
+  rpc GetCicdDora(GetCicdDoraRequest) returns (GetCicdDoraResponse) {
+    option (system.v1.perm) = "cicd.dora.get_cicd_dora";
+    option (google.api.http) = {get: "/api/v1/cicd/dora"};
+    option (system.v1.title) = "查询交付 DORA 指标";
+  }
+}
+
+// CicdDoraTiers 四项指标各自的分档（elite / high / medium / low；数据不足为空）。
+message CicdDoraTiers {
+  string deployment_frequency = 1;
+  string lead_time = 2;
+  string change_failure_rate = 3;
+  string time_to_restore = 4;
+}
+
+// CicdDoraSummary 一个时间窗内的 DORA 汇总。
+message CicdDoraSummary {
+  // deployment_count 成功的部署发布数（不含回滚与仅配置的发布）；deployments_per_day 平均每天几次。
+  int32 deployment_count = 1;
+  double deployments_per_day = 2;
+  // lead_time_p50_s / lead_time_p90_s 变更前置时间（提交 → 发布成功）的中位数与 P90，秒；没有成功的部署时不返回。
+  optional double lead_time_p50_s = 3;
+  optional double lead_time_p90_s = 4;
+  // lead_time_approx_count 版本没记到提交时间、以版本创建时间代替起点的部署数。
+  int32 lead_time_approx_count = 5;
+  // change_failure_rate 变更失败率（0-1）=（失败 + 成功后被回滚）÷（成功 + 失败）；没有已结束的部署时不返回。
+  optional double change_failure_rate = 6;
+  // failed_count 已开始执行后失败的部署数；rolled_back_count 成功后 24 小时内被回滚（含自动回滚）的部署数。
+  int32 failed_count = 7;
+  int32 rolled_back_count = 8;
+  // restore_p50_s 服务恢复时间（失败 / 被回滚的部署结束 → 同应用同环境下一次成功发布结束）的中位数，秒；没有已恢复的失败时不返回。
+  optional double restore_p50_s = 9;
+  // unrestored_count 至今没有后续成功发布的失败数（不计入恢复时间）。
+  int32 unrestored_count = 10;
+  CicdDoraTiers tiers = 11;
+}
+
+// CicdDoraTrendPoint 一个时间桶（天 / 周）的走势。
+message CicdDoraTrendPoint {
+  // bucket_start 桶的起始日期（YYYY-MM-DD，周桶为周一；时区见响应的 timezone）。
+  string bucket_start = 1;
+  int32 deployments = 2;
+  // failures 失败 + 成功后被回滚的部署数。
+  int32 failures = 3;
+  optional double lead_time_p50_s = 4;
+  optional double restore_p50_s = 5;
+}
+
+// CicdDoraApp 应用排行的一行。
+message CicdDoraApp {
+  string app_id = 1;
+  string app_name = 2;
+  string project_name = 3;
+  int32 deployments = 4;
+  optional double change_failure_rate = 5;
+  optional double lead_time_p50_s = 6;
+}
+
+message GetCicdDoraRequest {
+  // project_id 项目 ID（须在可见范围内）。
+  optional string project_id = 1 [(buf.validate.field).string.uuid = true];
+  // app_id 应用 ID；给出时不返回应用排行。
+  optional string app_id = 2 [(buf.validate.field).string.uuid = true];
+  // env_class 环境类别（dev / test / staging / prod）；空 = prod。
+  string env_class = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "dev",
+      "test",
+      "staging",
+      "prod"
+    ]
+  }];
+  // days 统计最近多少天，7-365；0 = 30，不足 7 按 7。
+  int32 days = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 365
+  }];
+  // bucket 走势的时间桶（day / week）；空 = 窗口不超过 90 天按天，否则按周。
+  string bucket = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "day",
+      "week"
+    ]
+  }];
+}
+
+message GetCicdDoraResponse {
+  // summary 本窗口；previous 紧邻的上一个等长窗口（算趋势箭头）。
+  CicdDoraSummary summary = 1;
+  CicdDoraSummary previous = 2;
+  // trend 本窗口按桶的走势（没有部署的桶也在，值为 0）。
+  repeated CicdDoraTrendPoint trend = 3;
+  // by_app 部署数最多的 20 个应用（指定 app_id 时为空）。
+  repeated CicdDoraApp by_app = 4;
+  // env_class / days / bucket 实际生效的取值；timezone 分桶所用时区。
+  string env_class = 5;
+  int32 days = 6;
+  string bucket = 7;
+  string timezone = 8;
+}

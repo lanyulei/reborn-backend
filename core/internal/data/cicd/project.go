@@ -270,13 +270,13 @@ type environmentRepo struct {
 func NewEnvironmentRepo(data *basedata.Data) *environmentRepo { return &environmentRepo{data: data} }
 
 const envColumns = `id::text, project_id::text, name, class, position, approval_required, COALESCE(approval_template_id::text, ''), targets, variables,
-	COALESCE(lock_user::text, ''), lock_reason, lock_time, version, create_time, update_time, batch_size, batch_pause`
+	COALESCE(lock_user::text, ''), lock_reason, lock_time, version, create_time, update_time, batch_size, batch_pause, auto_rollback, auto_rollback_window_s`
 
 func scanEnv(scan func(dest ...any) error) (*biz.Environment, error) {
 	var e biz.Environment
 	var targets, vars []byte
 	if err := scan(&e.ID, &e.ProjectID, &e.Name, &e.Class, &e.Position, &e.ApprovalRequired, &e.ApprovalTemplateID, &targets, &vars,
-		&e.LockUser, &e.LockReason, &e.LockTime, &e.Version, &e.CreateTime, &e.UpdateTime, &e.BatchSize, &e.BatchPause); err != nil {
+		&e.LockUser, &e.LockReason, &e.LockTime, &e.Version, &e.CreateTime, &e.UpdateTime, &e.BatchSize, &e.BatchPause, &e.AutoRollback, &e.AutoRollbackWindowS); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(targets, &e.Targets); err != nil {
@@ -324,9 +324,11 @@ func (r *environmentRepo) Create(ctx context.Context, e *biz.Environment, actor 
 		return err
 	}
 	_, err = r.data.Pool.Exec(ctx,
-		`INSERT INTO cicd_environment (id, project_id, name, class, position, approval_required, approval_template_id, targets, variables, create_user, update_user, batch_size, batch_pause)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12)`,
-		e.ID, e.ProjectID, e.Name, e.Class, e.Position, e.ApprovalRequired, dbx.NilIfEmpty(e.ApprovalTemplateID), targets, vars, dbx.NilIfEmpty(actor), e.BatchSize, e.BatchPause)
+		`INSERT INTO cicd_environment (id, project_id, name, class, position, approval_required, approval_template_id, targets, variables, create_user, update_user, batch_size, batch_pause,
+		   auto_rollback, auto_rollback_window_s)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14)`,
+		e.ID, e.ProjectID, e.Name, e.Class, e.Position, e.ApprovalRequired, dbx.NilIfEmpty(e.ApprovalTemplateID), targets, vars, dbx.NilIfEmpty(actor), e.BatchSize, e.BatchPause,
+		e.AutoRollback, e.AutoRollbackWindowS)
 	if err != nil {
 		if dbx.IsUniqueViolation(err, "uk_cicd_environment_name") {
 			return biz.ErrEnvExists
@@ -355,8 +357,10 @@ func (r *environmentRepo) Update(ctx context.Context, e *biz.Environment, expect
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE cicd_environment SET class = $2, position = $3, approval_required = $4, approval_template_id = $5, targets = $6, variables = $7,
-			   version = version + 1, update_time = now(), update_user = $8, batch_size = $9, batch_pause = $10 WHERE id = $1`,
-			e.ID, e.Class, e.Position, e.ApprovalRequired, dbx.NilIfEmpty(e.ApprovalTemplateID), targets, vars, dbx.NilIfEmpty(actor), e.BatchSize, e.BatchPause); err != nil {
+			   version = version + 1, update_time = now(), update_user = $8, batch_size = $9, batch_pause = $10,
+			   auto_rollback = $11, auto_rollback_window_s = $12 WHERE id = $1`,
+			e.ID, e.Class, e.Position, e.ApprovalRequired, dbx.NilIfEmpty(e.ApprovalTemplateID), targets, vars, dbx.NilIfEmpty(actor), e.BatchSize, e.BatchPause,
+			e.AutoRollback, e.AutoRollbackWindowS); err != nil {
 			return fmt.Errorf("update cicd environment: %w", err)
 		}
 		return nil

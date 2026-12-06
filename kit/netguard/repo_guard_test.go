@@ -24,6 +24,7 @@ var bareClientAllowlist = map[string]string{
 	"core/internal/server/k8s_gov.go":        "core → k8s 数据面（平台内部地址）",
 	"core/internal/pkg/aiplane/client.go":    "core → ai 数据面（平台内部地址）",
 	"core/internal/pkg/k8splane/client.go":   "core → k8s 数据面（平台内部地址）",
+	"core/internal/pkg/cicdplane/client.go":  "core → 持续交付引擎（平台内部地址）",
 	"ai/internal/data/core/client.go":        "ai → core（平台内部地址）",
 	"ai/internal/data/assistant/loopback.go": "ai → core 工具回环（平台内部地址）",
 	"job/internal/runner/client.go":          "执行节点 → 引擎（平台内部地址）",

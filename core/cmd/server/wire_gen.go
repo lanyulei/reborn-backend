@@ -44,6 +44,7 @@ import (
 	data5 "github.com/lanyulei/reborn/backend/core/internal/data/ticket"
 	data6 "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/aiplane"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/cicdplane"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/k8splane"
 	"github.com/lanyulei/reborn/backend/core/internal/server"
 	service16 "github.com/lanyulei/reborn/backend/core/internal/service/agent"
@@ -81,7 +82,7 @@ import (
 // 各域 data ProviderSet 在此显式列出；biz/service 顶层已聚合。
 // service 层消费的 biz 窄接口（AdminResolver ← UserUsecase）在组合根绑定，避免 biz 反向依赖 service。
 // server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats、循环积压 BacklogStats）同在此绑定：两层互不 import。
-func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Security, notify *conf.Notify, ai *conf.AI, monitor *conf.Monitor, k8S *conf.K8S, knowledge *conf.Knowledge, oncall *conf.Oncall, bus *kitconf.Bus, outbound *kitconf.Outbound, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Security, notify *conf.Notify, ai *conf.AI, monitor *conf.Monitor, k8S *conf.K8S, knowledge *conf.Knowledge, oncall *conf.Oncall, bus *kitconf.Bus, outbound *kitconf.Outbound, cicd *conf.Cicd, logger *slog.Logger) (*kratos.App, func(), error) {
 	roles, err := server.NewRoles(confServer, logger)
 	if err != nil {
 		return nil, nil, err
@@ -691,6 +692,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Settings:     settingRepo,
 		PlatformJobs: platformJobRepo,
 		Batches:      releaseRepo,
+		Rollouts:     releaseRepo,
 	}
 	releaseUsecase := biz10.NewReleaseUsecase(releaseDeps)
 	changeSources := biz3.NewIncidentChangeSources(executionUsecase, runtimeUsecase, changeRepo, applicationRepo, releaseUsecase)
@@ -1402,6 +1404,23 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	deliveryRepo := data11.NewDeliveryRepo(dataData)
 	forkRepo := data11.NewForkRepo(dataData)
 	bizNotifier := biz3.NewCicdNotifier(notificationUsecase)
+	mrCommandRepo := data11.NewMRCommandRepo(dataData)
+	mrCommandDeps := biz10.MRCommandDeps{
+		Repo:        mrCommandRepo,
+		Apps:        applicationRepo,
+		Envs:        environmentRepo,
+		Runs:        runUsecase,
+		Releases:    releaseUsecase,
+		PipelineUC:  pipelineUsecase,
+		Integration: integrationUsecase,
+		Accounts:    bizAccounts,
+		Dir:         directoryUsecase,
+		Settings:    settingRepo,
+		Site:        bizSiteURL,
+		Log:         logger,
+		Clock:       clock,
+	}
+	mrCommandUsecase := biz10.NewMRCommandUsecase(mrCommandDeps)
 	triggerDeps2 := biz10.TriggerDeps{
 		Txs:         txManager,
 		Deliveries:  deliveryRepo,
@@ -1418,9 +1437,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Clock:       clock,
 		Forks:       forkRepo,
 		Notifier:    bizNotifier,
+		MRCommands:  mrCommandUsecase,
 	}
 	triggerUsecase2 := biz10.NewTriggerUsecase(triggerDeps2)
-	runService := service17.NewRunService(runUsecase, triggerUsecase2)
+	runService := service17.NewRunService(runUsecase, triggerUsecase2, mrCommandUsecase)
 	serviceStreamService := service17.NewStreamService(runUsecase, bizAccounts)
 	openService2 := service17.NewOpenService(triggerUsecase2)
 	releaseService := service17.NewReleaseService(releaseUsecase)
@@ -1474,6 +1494,23 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	statsUsecase2 := biz10.NewStatsUsecase(statsDeps)
 	featureUsecase := biz10.NewFeatureUsecase(settingRepo)
 	statsService2 := service17.NewStatsService(statsUsecase2, featureUsecase, probeUsecase)
+	doraRepo := data11.NewDoraRepo(dataData)
+	doraUsecase := biz10.NewDoraUsecase(doraRepo, settingRepo, bizScopeUsecase, clock)
+	doraService := service17.NewDoraService(doraUsecase)
+	provenanceRepo := data11.NewProvenanceRepo(dataData)
+	provenanceDeps := biz10.ProvenanceDeps{
+		Repo:      provenanceRepo,
+		Versions:  versionRepo,
+		Apps:      applicationRepo,
+		Runs:      runRepo,
+		Runners:   runnerRepo,
+		Artifacts: artifactRepo,
+		Settings:  settingRepo,
+		Scopes:    bizScopeUsecase,
+		Dir:       directoryUsecase,
+	}
+	provenanceUsecase := biz10.NewProvenanceUsecase(provenanceDeps)
+	provenanceService := service17.NewProvenanceService(provenanceUsecase)
 	badgeService := service17.NewBadgeService(pipelineUsecase)
 	servicePolicyService := service17.NewPolicyService(policyUsecase)
 	forkDeps := biz10.ForkDeps{
@@ -1531,6 +1568,24 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	assistUsecase := biz10.NewAssistUsecase(assistDeps)
 	assistService := service17.NewAssistService(assistUsecase)
+	debugRepo := data11.NewDebugRepo(dataData)
+	cicdplaneClient, err := cicdplane.New(cicd, logger)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	debugDeps := biz10.DebugDeps{
+		Repo:     debugRepo,
+		Runs:     runRepo,
+		Settings: settingRepo,
+		Scopes:   bizScopeUsecase,
+		Accounts: bizAccounts,
+		Plane:    cicdplaneClient,
+		Clock:    clock,
+		Log:      logger,
+	}
+	debugUsecase := biz10.NewDebugUsecase(debugDeps)
+	debugService := service17.NewDebugService(debugUsecase)
 	cicdServices := server.CicdServices{
 		Project:     serviceProjectService,
 		Credential:  serviceCredentialService,
@@ -1545,12 +1600,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Release:     releaseService,
 		Train:       trainService,
 		Stats:       statsService2,
+		Dora:        doraService,
+		Provenance:  provenanceService,
 		Badge:       badgeService,
 		Policy:      servicePolicyService,
 		Fork:        forkService,
 		Template:    serviceTemplateService,
 		Drift:       driftService,
 		Assist:      assistService,
+		Debug:       debugService,
 	}
 	planeService := service3.NewPlaneService(ai, aiplanePlaneUsecase, bizRunUsecase, logger)
 	serverServices := &server.Services{
@@ -1837,6 +1895,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Approvals:   bizApprovals,
 		Pipelines:   pipelineRepo,
 		PipelineUC:  pipelineUsecase,
+		Rollouts:    releaseRepo,
 	}
 	platformUsecase, err := biz10.NewPlatformUsecase(platformDeps)
 	if err != nil {
@@ -1868,10 +1927,32 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Finished: bizFinishedConsumer,
 	}
 	cicdInsight := worker.CicdInsight{
-		Probe: probeUsecase,
-		Drift: driftUsecase,
+		Probe:      probeUsecase,
+		Drift:      driftUsecase,
+		MRCommands: mrCommandUsecase,
 	}
-	cicdLoops, err := worker.NewCicdLoops(pipelineUsecase, platformUsecase, bizNotifyUsecase, bizHousekeepUsecase, cicdBus, cicdInsight, logger, metrics, trainUsecase)
+	alertProbe := biz3.NewCicdAlertProbe(alertRepo)
+	autoRollbackDeps := biz10.AutoRollbackDeps{
+		Txs:         txManager,
+		Repo:        releaseRepo,
+		Releases:    releaseUsecase,
+		ReleaseRepo: releaseRepo,
+		Rollouts:    releaseRepo,
+		Runs:        runRepo,
+		Apps:        applicationRepo,
+		Envs:        environmentRepo,
+		Settings:    settingRepo,
+		Alerts:      alertProbe,
+		Notifier:    bizNotifier,
+		Site:        bizSiteURL,
+		Log:         logger,
+	}
+	autoRollbackUsecase := biz10.NewAutoRollbackUsecase(autoRollbackDeps)
+	cicdAutoRollback := worker.CicdAutoRollback{
+		Usecase: autoRollbackUsecase,
+		Locker:  locker,
+	}
+	cicdLoops, err := worker.NewCicdLoops(pipelineUsecase, platformUsecase, bizNotifyUsecase, bizHousekeepUsecase, cicdBus, cicdInsight, logger, metrics, trainUsecase, cicdAutoRollback)
 	if err != nil {
 		cleanup3()
 		cleanup2()

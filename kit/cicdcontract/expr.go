@@ -438,7 +438,7 @@ func compare(op string, a, b any) bool {
 		case "==":
 			return a == nil && b == nil
 		case "!=":
-			return !(a == nil && b == nil)
+			return a != nil || b != nil
 		}
 		return false
 	}
@@ -466,7 +466,7 @@ func numbers(a, b any) (float64, float64, bool) {
 	// 两边都是数字，或一边数字一边数字形式的字符串。
 	_, aIsStr := a.(string)
 	_, bIsStr := b.(string)
-	if ok1 && ok2 && !(aIsStr && bIsStr) {
+	if ok1 && ok2 && (!aIsStr || !bIsStr) {
 		return fa, fb, true
 	}
 	return 0, 0, false

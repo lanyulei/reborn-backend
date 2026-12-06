@@ -35,6 +35,8 @@ const (
 	maxLabels          = 20
 	// trivyDefaultImage 未配置时 trivy 内置步骤用的镜像。
 	trivyDefaultImage = "aquasec/trivy:0.58.0"
+	// cosignDefaultImage 未配置时 sign 内置步骤用的镜像。
+	cosignDefaultImage = "ghcr.io/sigstore/cosign/cosign:v2.4.1"
 )
 
 // 派发失败原因（写入 cicd_run_job.error，不含凭据）。
@@ -122,7 +124,7 @@ func (uc *RunnerUsecase) markQueueEmpty(r *Runner, epoch int64) {
 func NewRunnerUsecase(runners RunnerRepo, queue QueueRepo, materials MaterialRepo, progress ProgressRepo, secrets SecretOpener, obs Observer, logger *slog.Logger) *RunnerUsecase {
 	return &RunnerUsecase{
 		runners: runners, queue: queue, materials: materials, progress: progress, secrets: secrets, obs: obs, log: logger,
-		lease: DefaultLease, builtin: map[string]string{cc.BuiltinTrivy: trivyDefaultImage},
+		lease: DefaultLease, builtin: map[string]string{cc.BuiltinTrivy: trivyDefaultImage, cc.BuiltinImageCosign: cosignDefaultImage},
 	}
 }
 

@@ -4,6 +4,7 @@ package cicd.v1;
 
 import "buf/validate/validate.proto";
 import "cicd/v1/application.proto";
+import "cicd/v1/template.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 import "system/v1/annotations.proto";
@@ -69,6 +70,92 @@ service CicdReleaseService {
     };
     option (system.v1.title) = "继续分批发布";
   }
+  // PromoteCicdRelease 渐进式发布（Argo Rollouts）：推进停在暂停步骤 / 等待切流的目标（以调用者身份操作集群；
+  // 有时限的暂停也可以提前推进）。full = 跳过剩余步骤直接全量。须具备发布到该环境的档位。没有目标处于暂停时
+  // 直接成功（重复点击安全）。
+  // 发布不在执行中或不是渐进式发布返回 409 CICD_ROLLOUT_STATE；功能关闭返回 403 CICD_FEATURE_DISABLED。
+  rpc PromoteCicdRelease(PromoteCicdReleaseRequest) returns (PromoteCicdReleaseResponse) {
+    option (system.v1.perm) = "cicd.release.promote_cicd_release";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release/{id}:promote"
+      body: "*"
+    };
+    option (system.v1.title) = "推进灰度发布";
+  }
+  // AbortCicdRollout 渐进式发布：中止本次更新，各目标回到稳定版本，发布以失败结束（错误「灰度已中止」）。
+  // 须具备发布到该环境的档位。状态要求与错误同 PromoteCicdRelease。
+  rpc AbortCicdRollout(AbortCicdRolloutRequest) returns (AbortCicdRolloutResponse) {
+    option (system.v1.perm) = "cicd.release.abort_cicd_rollout";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/release/{id}:abort-rollout"
+      body: "*"
+    };
+    option (system.v1.title) = "中止灰度发布";
+  }
+}
+
+// CicdRolloutStep 灰度的一个步骤。
+message CicdRolloutStep {
+  // kind setWeight / pause / analysis / other。
+  string kind = 1;
+  // weight setWeight 步骤的灰度比例（0-100）。
+  int32 weight = 2;
+  // pause_seconds pause 步骤的时长；0 = 一直暂停到有人推进。
+  int64 pause_seconds = 3;
+}
+
+// CicdRolloutTarget 一个部署目标上 Rollout 的进度。
+message CicdRolloutTarget {
+  string cluster_id = 1;
+  string namespace = 2;
+  // name Rollout 名。
+  string name = 3;
+  // strategy canary / bluegreen；phase progressing / paused / healthy / degraded。
+  string strategy = 4;
+  string phase = 5;
+  // step 当前所在的步骤（从 0 起；等于步骤数 = 已走完）；steps 全部步骤（蓝绿为空）。
+  int32 step = 6;
+  repeated CicdRolloutStep steps = 7;
+  // weight 新版本当前承接的比例（0-100）。
+  int32 weight = 8;
+  string message = 9;
+  // paused 正在等人推进（无时限的暂停步骤 / 蓝绿等待切流）。
+  bool paused = 10;
+  // ready / desired 就绪副本数 / 期望副本数。
+  int32 ready = 11;
+  int32 desired = 12;
+  // stable_images / new_images 稳定版本与新版本的镜像（取得到时）。
+  repeated string stable_images = 13;
+  repeated string new_images = 14;
+}
+
+// CicdRolloutAction 最近一次人工操作。
+message CicdRolloutAction {
+  // action promote / promote-full / abort。
+  string action = 1;
+  string user_id = 2;
+  string user_name = 3;
+  google.protobuf.Timestamp time = 4;
+  // change_ids 目标集群要求变更审批时生成的变更单：执行后才生效。
+  repeated string change_ids = 5;
+}
+
+// CicdRollout 渐进式发布的进度快照（观察作业每次轮询刷新）。列表接口只带 phase。
+message CicdRollout {
+  // strategy / phase / step / weight / message 取自最需要关注的目标（失败 > 等人推进 > 进行中 > 健康）。
+  string strategy = 1;
+  string phase = 2;
+  int32 step = 3;
+  repeated CicdRolloutStep steps = 4;
+  int32 weight = 5;
+  string message = 6;
+  google.protobuf.Timestamp update_time = 7;
+  repeated CicdRolloutTarget targets = 8;
+  CicdRolloutAction last_action = 9;
+  // waiting 有目标在等人推进（可调 PromoteCicdRelease）。
+  bool waiting = 10;
 }
 
 // CicdRelease 发布。
@@ -104,6 +191,42 @@ message CicdRelease {
   int32 batch = 27;
   // batch_waiting 分批发布的部署作业正在等待人工确认继续（ResumeCicdRelease）。
   bool batch_waiting = 28;
+  // auto_rollback_of 本次发布是对哪次发布的自动回滚（人工回滚为空）；rolled_back_by 本次发布被哪次自动回滚发布回滚。
+  string auto_rollback_of = 29;
+  string rolled_back_by = 30;
+  // watch_until 发布成功后的告警观察窗截止时刻（环境 auto_rollback = 2）；到期或已处理后为空。
+  google.protobuf.Timestamp watch_until = 31;
+  // auto_rollback_note 自动回滚的处理说明（已发起 / 为什么没有回滚）；未触发过为空。
+  string auto_rollback_note = 32;
+  // rollout 渐进式发布（Argo Rollouts）的进度；不是渐进式发布为空。列表里只有 phase。
+  CicdRollout rollout = 33;
+  // gitops_commits 部署方式 6：本次发布在配置仓库产生的提交（文件已是目标内容而没有提交时，记当时分支的头提交）。
+  repeated CicdGitOpsCommit gitops_commits = 34;
+}
+
+// CicdGitOpsCommit 配置仓库里的一个提交。
+message CicdGitOpsCommit {
+  // repo 配置仓库路径；sha 提交号。
+  string repo = 1;
+  string sha = 2;
+  // url 提交在代码平台上的页面；推不出（代码源已删除）时为空。
+  string url = 3;
+}
+
+// CicdGitOpsFilePreview 发布预览里一个配置文件将发生的改动（部署方式 6）。
+message CicdGitOpsFilePreview {
+  string repo = 1;
+  string branch = 2;
+  // path 展开变量后的文件路径。
+  string path = 3;
+  // changed 为假 = 文件已是目标内容，发布时不会产生提交。
+  bool changed = 4;
+  // lines 整个文件的行级差异（op：" " 相同 / "+" 新增 / "-" 删除 / "!" 截断说明）；added / removed 新增与删除的行数。
+  repeated CicdDiffLine lines = 5;
+  int32 added = 6;
+  int32 removed = 7;
+  // error 读不到或改不了的原因（不阻止发起发布，发布时会以同样的原因失败）。
+  string error = 8;
 }
 
 // CicdReleaseTargetPreview 一个部署目标的预览。
@@ -123,6 +246,8 @@ message CicdReleaseTargetPreview {
   bool approval_required = 9;
   // error 预览失败的原因（不阻止发布）。
   string error = 10;
+  // rollout 工作负载是 Rollout 时的策略、步骤与当前进度（读取失败为空）。
+  CicdRolloutTarget rollout = 11;
 }
 
 message PreviewCicdReleaseRequest {
@@ -157,6 +282,8 @@ message PreviewCicdReleaseResponse {
   string lock_hint = 9;
   // config_changed 配置与当前发布的快照不同（将一并生效）。
   bool config_changed = 10;
+  // gitops_files 部署方式 6：每个不同的配置文件一项；此时 targets[].workload 为「GitOps/<仓库>@<分支>:<路径>」，不带 before_yaml / after_yaml。
+  repeated CicdGitOpsFilePreview gitops_files = 11;
 }
 
 message CreateCicdReleaseRequest {
@@ -232,3 +359,23 @@ message ResumeCicdReleaseRequest {
 }
 
 message ResumeCicdReleaseResponse {}
+
+message PromoteCicdReleaseRequest {
+  // id 发布 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // full 跳过剩余步骤直接全量。
+  bool full = 2;
+}
+
+message PromoteCicdReleaseResponse {
+  CicdRelease release = 1;
+}
+
+message AbortCicdRolloutRequest {
+  // id 发布 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message AbortCicdRolloutResponse {
+  CicdRelease release = 1;
+}

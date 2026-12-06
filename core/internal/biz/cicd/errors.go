@@ -90,6 +90,14 @@ var (
 	ErrArtifactNotFound  = errors.NotFound(v1.ErrorReason_CICD_ARTIFACT_NOT_FOUND.String(), "artifact not found")
 	ErrFeatureDisabled   = errors.Forbidden(v1.ErrorReason_CICD_FEATURE_DISABLED.String(), "this feature is disabled by the platform")
 	ErrAIUnavailable     = errors.ServiceUnavailable(v1.ErrorReason_CICD_AI_UNAVAILABLE.String(), "ai assistance is not available")
+	// ErrDebugUnavailable 调试终端不可用（运行 / 作业不是失败态、工作区未保留或保留期已过、引擎未配置、节点未接入）。
+	ErrDebugUnavailable = errors.Conflict(v1.ErrorReason_CICD_DEBUG_UNAVAILABLE.String(), "debug terminal is not available for this job")
+	// ErrDebugTicketInvalid 调试终端票据无效（不存在 / 已用 / 过期）。
+	ErrDebugTicketInvalid = errors.Unauthorized(v1.ErrorReason_CICD_DEBUG_TICKET_INVALID.String(), "debug terminal ticket is invalid or expired")
+	// ErrRolloutState 发布当前不能推进 / 中止（不在执行中、不是渐进式发布）。
+	ErrRolloutState = errors.Conflict(v1.ErrorReason_CICD_ROLLOUT_STATE.String(), "the release cannot be promoted or aborted in its current state")
+	// ErrRolloutsNotInstalled 目标集群没有安装 Argo Rollouts。
+	ErrRolloutsNotInstalled = errors.BadRequest(v1.ErrorReason_CICD_ROLLOUTS_NOT_INSTALLED.String(), "集群未安装 Argo Rollouts")
 )
 
 // detail 以哨兵错误的 code/reason 构造带具体说明的错误（errors.Is 按 code+reason 匹配，前端按 message 展示原因）。

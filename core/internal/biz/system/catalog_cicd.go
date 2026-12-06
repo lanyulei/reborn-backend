@@ -23,6 +23,7 @@ var catalogCicd = []MenuSpec{
 			"/cicd.v1.CicdApplicationService/ListCicdApplications",
 			"/cicd.v1.CicdApplicationService/GetCicdApplication",
 			"/cicd.v1.CicdApplicationService/ListCicdVersions",
+			"/cicd.v1.CicdProvenanceService/GetCicdVersionProvenance",
 			"/cicd.v1.CicdProjectService/ListCicdProjectOptions",
 			"/cicd.v1.CicdProjectService/ListCicdEnvironments",
 			"/cicd.v1.CicdRunService/ListCicdRuns",
@@ -57,6 +58,12 @@ var catalogCicd = []MenuSpec{
 					"/cicd.v1.CicdApplicationService/DeleteCicdAppEnv",
 					"/cicd.v1.CicdRegistryService/ListCicdRegistries",
 				},
+			},
+			{
+				Code: "cicd.app.gitops_external",
+				Name: "绑定外部配置仓库",
+				// GitOps 绑定指向应用自己仓库以外的配置仓库：提交用的是代码源令牌（集成身份），须单独授权。
+				Ops: []string{"/cicd.v1.CicdApplicationService/CheckCicdExternalGitopsRepo"},
 			},
 			{
 				Code: "cicd.app.delete",
@@ -158,6 +165,7 @@ var catalogCicd = []MenuSpec{
 			"/cicd.v1.CicdRunService/GetCicdRun",
 			"/cicd.v1.CicdRunService/GetCicdJobLog",
 			"/cicd.v1.CicdRunService/ListCicdRunArtifacts",
+			"/cicd.v1.CicdDebugService/ListCicdDebugSessions",
 			"/cicd.v1.CicdStreamService/StreamCicdJobLog",
 			"/cicd.v1.CicdProjectService/ListCicdProjectOptions",
 			"/cicd.v1.CicdPipelineService/ListCicdPipelines",
@@ -177,6 +185,11 @@ var catalogCicd = []MenuSpec{
 				Code: "cicd.run.explain",
 				Name: "AI 解释失败",
 				Ops:  []string{"/cicd.v1.CicdAssistService/ExplainCicdRunFailure"},
+			},
+			{
+				Code: "cicd.run.debug",
+				Name: "调试终端",
+				Ops:  []string{"/cicd.v1.CicdDebugService/OpenCicdDebugSession"},
 			},
 		},
 	},
@@ -207,6 +220,16 @@ var catalogCicd = []MenuSpec{
 				Ops:  []string{"/cicd.v1.CicdReleaseService/ResumeCicdRelease"},
 			},
 			{
+				Code: "cicd.release.promote",
+				Name: "推进灰度 / 蓝绿",
+				Ops:  []string{"/cicd.v1.CicdReleaseService/PromoteCicdRelease"},
+			},
+			{
+				Code: "cicd.release.abort_rollout",
+				Name: "中止灰度 / 蓝绿",
+				Ops:  []string{"/cicd.v1.CicdReleaseService/AbortCicdRollout"},
+			},
+			{
 				Code: "cicd.release.train",
 				Name: "发布单（建 / 提 / 续 / 取消 / 回滚）",
 				// 建单要选应用与版本；预览复用发布预览。
@@ -228,7 +251,10 @@ var catalogCicd = []MenuSpec{
 		Name: "交付统计",
 		DefaultOps: []string{
 			"/cicd.v1.CicdStatsService/GetCicdStats",
+			"/cicd.v1.CicdDoraService/GetCicdDora",
 			"/cicd.v1.CicdProjectService/ListCicdProjectOptions",
+			// DORA 页按应用筛选（结果仍按项目档位过滤）。
+			"/cicd.v1.CicdApplicationService/ListCicdApplications",
 			"/cicd.v1.CicdPipelineService/ListCicdPipelines",
 		},
 	},
@@ -336,6 +362,7 @@ var catalogCicd = []MenuSpec{
 				Name: "webhook 投递",
 				Ops: []string{
 					"/cicd.v1.CicdRunService/ListCicdWebhookDeliveries",
+					"/cicd.v1.CicdRunService/ListCicdMrCommands",
 					"/cicd.v1.CicdRunService/ReplayCicdWebhookDelivery",
 				},
 			},

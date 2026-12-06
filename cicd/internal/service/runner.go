@@ -1,5 +1,6 @@
 // Package service 实现引擎面向执行节点的 HTTP 协议（kit/cicdcontract：四个 JSON 的 POST 接口，外加依赖缓存的两个
-// 二进制接口，见 cache.go）。薄编排层：鉴权、解码、调用 biz 用例、把用例错误映射为协议状态码；不含业务规则，不 import data。
+// 二进制接口，见 cache.go；调试终端的两条 WebSocket 腿见 debug.go）。薄编排层：鉴权、解码、调用 biz 用例、把用例错误映射为
+// 协议状态码；不含业务规则，不 import data。
 //
 // 状态码（契约）：200 成功；400 请求不合法；401 令牌无效；403 节点已停用；409 租约已失效；413 请求体超限；
 // 503 制品存储未配置；其余 5xx 由节点按可重试处理。接入令牌与任务内容（含凭据明文）不写日志。
@@ -24,7 +25,7 @@ import (
 )
 
 // ProviderSet is service providers.
-var ProviderSet = wire.NewSet(NewRunnerService)
+var ProviderSet = wire.NewSet(NewRunnerService, NewDebugService)
 
 // claimPollInterval 长轮询期间重试领取的间隔。
 const claimPollInterval = 2 * time.Second
@@ -34,6 +35,7 @@ type RunnerService struct {
 	uc        *biz.RunnerUsecase
 	cache     *biz.CacheUsecase
 	artifacts *biz.ArtifactUsecase
+	debug     *biz.DebugUsecase
 	log       *slog.Logger
 	// stopping 停机开始时关闭：长轮询立即以「没有任务」应答，不再发起新的领取（领到的作业可能来不及应答）。
 	stopping chan struct{}
@@ -41,13 +43,16 @@ type RunnerService struct {
 }
 
 // NewRunnerService new a RunnerService.
-func NewRunnerService(uc *biz.RunnerUsecase, cache *biz.CacheUsecase, artifacts *biz.ArtifactUsecase, logger *slog.Logger) *RunnerService {
-	return &RunnerService{uc: uc, cache: cache, artifacts: artifacts, log: logger, stopping: make(chan struct{})}
+func NewRunnerService(uc *biz.RunnerUsecase, cache *biz.CacheUsecase, artifacts *biz.ArtifactUsecase, debug *biz.DebugUsecase, logger *slog.Logger) *RunnerService {
+	return &RunnerService{uc: uc, cache: cache, artifacts: artifacts, debug: debug, log: logger, stopping: make(chan struct{})}
 }
 
-// BeginStop 通知在途的长轮询尽快返回（server 层停机时调用，幂等）。
+// BeginStop 通知在途的长轮询尽快返回、在途的调试会话以 shutdown 结束（server 层停机时调用，幂等）。
 func (s *RunnerService) BeginStop() {
-	s.stopOnce.Do(func() { close(s.stopping) })
+	s.stopOnce.Do(func() {
+		close(s.stopping)
+		s.debug.Shutdown()
+	})
 }
 
 // Routes 返回协议路径到处理器的映射（server 层据此注册路由）。缓存与制品接口传输二进制归档，不走 handle（JSON）。
@@ -61,6 +66,7 @@ func (s *RunnerService) Routes() map[string]http.HandlerFunc {
 		cc.RunnerPathCachePut:    s.cachePut,
 		cc.RunnerPathArtifactGet: s.artifactGet,
 		cc.RunnerPathArtifactPut: s.artifactPut,
+		cc.RunnerPathDebugAttach: s.debugAttach,
 	}
 }
 
@@ -115,7 +121,13 @@ func (s *RunnerService) heartbeat(ctx context.Context, r *biz.Runner, body io.Re
 	if err := decode(body, &in); err != nil {
 		return nil, err
 	}
-	return s.uc.Heartbeat(ctx, r, &in)
+	resp, err := s.uc.Heartbeat(ctx, r, &in)
+	if err != nil {
+		return nil, err
+	}
+	// 等本节点接入的调试会话（查询失败只告警，心跳照常应答）。
+	resp.DebugSessions = s.debug.Pending(ctx, r.ID)
+	return resp, nil
 }
 
 // claim 领取：没有任务且节点愿意等时长轮询（至多 MaxClaimWaitSeconds），每 claimPollInterval 再试一次。
@@ -223,6 +235,8 @@ func (s *RunnerService) fail(w http.ResponseWriter, req *http.Request, runnerID 
 		writeError(w, http.StatusConflict, "job lease lost")
 	case errors.Is(err, biz.ErrInvalidRequest):
 		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, biz.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, errBodyTooLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
 	case errors.Is(err, biz.ErrCacheQuota):

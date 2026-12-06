@@ -253,6 +253,8 @@ func parsePolicyParams(kind string, params map[string]any) (any, error) {
 			return nil, fmt.Errorf("params: %s", err.Error())
 		}
 		return &p, nil
+	case cc.PolicyRequireSignature, cc.PolicyRequireSBOM:
+		return parseSupplyChainParams(kind, params)
 	}
 	return nil, fmt.Errorf("unknown policy kind %q", kind)
 }
@@ -350,7 +352,8 @@ func hasStep(spec *cc.Spec, rs *policyStepParams) bool {
 }
 
 // injectStep 把必含步骤注入规格：first = 首个 runner 作业、紧随开头的 checkout 之后；last = 最后一个 runner 作业末尾。
-// 返回注入到的作业名；没有 runner 作业返回空。
+// 目标是矩阵作业时注入它的全部组合（它们是同一个作业的展开，只注入一条等于其余组合绕过了策略）。
+// 返回注入到的作业名（矩阵作业为原名）；没有 runner 作业返回空。
 func injectStep(spec *cc.Spec, rs *policyStepParams) string {
 	first, last := -1, -1
 	for i := range spec.Jobs {
@@ -365,23 +368,28 @@ func injectStep(spec *cc.Spec, rs *policyStepParams) string {
 	if first < 0 {
 		return ""
 	}
-	st := rs.step()
+	target := first
 	if rs.Position == "last" {
-		j := &spec.Jobs[last]
-		j.Steps = append(j.Steps, st)
-		return j.Name
+		target = last
 	}
-	j := &spec.Jobs[first]
-	at := 0
-	for at < len(j.Steps) {
-		scope, name, _, _ := cc.ParseUses(j.Steps[at].Uses)
-		if scope != "builtin" || name != "checkout" {
-			break
+	for _, i := range matrixSiblings(spec, target) {
+		j := &spec.Jobs[i]
+		st := rs.step()
+		if rs.Position == "last" {
+			j.Steps = append(j.Steps, st)
+			continue
 		}
-		at++
+		at := 0
+		for at < len(j.Steps) {
+			scope, name, _, _ := cc.ParseUses(j.Steps[at].Uses)
+			if scope != "builtin" || name != "checkout" {
+				break
+			}
+			at++
+		}
+		j.Steps = append(j.Steps[:at], append([]cc.StepSpec{st}, j.Steps[at:]...)...)
 	}
-	j.Steps = append(j.Steps[:at], append([]cc.StepSpec{st}, j.Steps[at:]...)...)
-	return j.Name
+	return firstNonEmpty(spec.Jobs[target].MatrixOf, spec.Jobs[target].Name)
 }
 
 // imagesOutside 不在白名单前缀内的镜像（作业 / 步骤 / 服务；变量先展开）。

@@ -59,7 +59,8 @@ const (
 // ValidPolicyKind 报告策略规则类型是否受支持。
 func ValidPolicyKind(k string) bool {
 	switch k {
-	case PolicyRequiredStep, PolicyQualityGate, PolicyImageAllowlist, PolicySourceRestriction, PolicyReleaseWindow, PolicyAutoDeployScope, PolicyRollbackApproval:
+	case PolicyRequiredStep, PolicyQualityGate, PolicyImageAllowlist, PolicySourceRestriction, PolicyReleaseWindow, PolicyAutoDeployScope, PolicyRollbackApproval,
+		PolicyRequireSignature, PolicyRequireSBOM:
 		return true
 	}
 	return false
@@ -117,7 +118,10 @@ const (
 )
 
 // Features 全部功能开关键（按展示顺序）。
-var Features = []string{FeatureKubernetesExecutor, FeaturePolicy, FeatureDebugTerminal, FeatureFormManifest, FeatureReleaseTrain, FeatureAI, FeatureProbe}
+var Features = []string{
+	FeatureKubernetesExecutor, FeaturePolicy, FeatureDebugTerminal, FeatureFormManifest, FeatureReleaseTrain, FeatureAI, FeatureProbe,
+	FeatureMatrix, FeatureSupplyChain, FeatureProgressive, FeatureGitOps, FeatureAutoRollback, FeatureMRCommand, FeatureDORA,
+}
 
 // SettingFeatures / SettingProbe cicd_setting 里功能开关与探针配置的键。
 const (

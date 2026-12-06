@@ -38,6 +38,8 @@ type TriggerDeps struct {
 	// Forks / Notifier 派生仓库合并请求的放行登记与通知（可为 nil：此时派生 MR 只记「不触发」）。
 	Forks    ForkRepo
 	Notifier Notifier
+	// MRCommands 合并请求评论命令（可为 nil：评论事件按不关心处理）。
+	MRCommands *MRCommandUsecase
 }
 
 // webhookProcessTimeout 单次投递后台处理的时限（从真正开始处理算起）；webhookConcurrency 同时在后台处理的投递数上限；
@@ -164,13 +166,14 @@ type gitlabPayload struct {
 		WebURL string `json:"web_url"`
 	} `json:"project"`
 	Commits []struct {
-		ID       string   `json:"id"`
-		Message  string   `json:"message"`
-		URL      string   `json:"url"`
-		Added    []string `json:"added"`
-		Modified []string `json:"modified"`
-		Removed  []string `json:"removed"`
-		Author   struct {
+		ID        string   `json:"id"`
+		Message   string   `json:"message"`
+		Timestamp string   `json:"timestamp"`
+		URL       string   `json:"url"`
+		Added     []string `json:"added"`
+		Modified  []string `json:"modified"`
+		Removed   []string `json:"removed"`
+		Author    struct {
 			Name  string `json:"name"`
 			Email string `json:"email"`
 		} `json:"author"`
@@ -188,9 +191,10 @@ type gitlabPayload struct {
 		SourceProj   int64  `json:"source_project_id"`
 		TargetProj   int64  `json:"target_project_id"`
 		LastCommit   struct {
-			ID      string `json:"id"`
-			Message string `json:"message"`
-			URL     string `json:"url"`
+			ID        string `json:"id"`
+			Message   string `json:"message"`
+			Timestamp string `json:"timestamp"`
+			URL       string `json:"url"`
 		} `json:"last_commit"`
 	} `json:"object_attributes"`
 }
@@ -223,7 +227,7 @@ func parseGitLab(body []byte) (*parsedWebhook, error) {
 		paths := map[string]struct{}{}
 		for _, c := range p.Commits {
 			if c.ID == sha {
-				out.Event.Message, out.Event.URL = firstLineOf(c.Message), c.URL
+				out.Event.Message, out.Event.URL, out.Event.CommitTime = firstLineOf(c.Message), c.URL, normCommitTime(c.Timestamp)
 				if c.Author.Email != "" {
 					out.Event.AuthorEmail = c.Author.Email
 				}
@@ -249,7 +253,7 @@ func parseGitLab(body []byte) (*parsedWebhook, error) {
 		out.Kind = "merge_request"
 		out.Event = cc.Event{
 			Ref: "refs/heads/" + a.SourceBranch, Branch: a.SourceBranch, SHA: a.LastCommit.ID, Message: firstLineOf(a.LastCommit.Message),
-			Author: author, AuthorEmail: email, URL: a.URL,
+			CommitTime: normCommitTime(a.LastCommit.Timestamp), Author: author, AuthorEmail: email, URL: a.URL,
 			MR: &cc.MergeRequest{IID: a.IID, Title: a.Title, SourceBranch: a.SourceBranch, TargetBranch: a.TargetBranch, Fork: a.SourceProj != 0 && a.SourceProj != a.TargetProj, Draft: a.Draft || a.WIP, URL: a.URL},
 		}
 		out.SkipCI = skipCI(out.Event.Message)
@@ -267,10 +271,11 @@ type githubPayload struct {
 		HTMLURL  string `json:"html_url"`
 	} `json:"repository"`
 	HeadCommit *struct {
-		ID      string `json:"id"`
-		Message string `json:"message"`
-		URL     string `json:"url"`
-		Author  struct {
+		ID        string `json:"id"`
+		Message   string `json:"message"`
+		Timestamp string `json:"timestamp"`
+		URL       string `json:"url"`
+		Author    struct {
 			Name     string `json:"name"`
 			Email    string `json:"email"`
 			Username string `json:"username"`
@@ -330,6 +335,9 @@ func parseGitHub(event string, body []byte) (*parsedWebhook, error) {
 		}
 		if p.HeadCommit != nil {
 			out.Event.Message, out.Event.URL = firstLineOf(p.HeadCommit.Message), p.HeadCommit.URL
+			if p.HeadCommit.ID == p.After {
+				out.Event.CommitTime = normCommitTime(p.HeadCommit.Timestamp)
+			}
 			if p.HeadCommit.Author.Username != "" {
 				out.Event.Author = p.HeadCommit.Author.Username
 			}
@@ -413,6 +421,9 @@ func (uc *TriggerUsecase) Webhook(ctx context.Context, sourceID string, h Webhoo
 	}
 	if !src.Enabled {
 		return uc.record(ctx, src, deliveryID(src.Kind, h, body), "", "", "", body, cc.DeliverySkipped, "代码源已停用", nil)
+	}
+	if note := parseNote(src.Kind, h, body); note != nil { // 合并请求下的评论：评论命令（mrcommand.go）
+		return uc.d.MRCommands.Receive(ctx, src, note), nil
 	}
 	parsed, err := parse(src.Kind, h, body)
 	if err != nil {

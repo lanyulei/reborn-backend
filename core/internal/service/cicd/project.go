@@ -45,6 +45,7 @@ func toProtoEnvironment(e *biz.Environment) *v1.CicdEnvironment {
 	spec := &v1.CicdEnvironmentSpec{
 		Name: e.Name, Class: e.Class, Position: e.Position, ApprovalRequired: &e.ApprovalRequired, ApprovalTemplateId: e.ApprovalTemplateID,
 		Targets: toProtoTargets(e.Targets), Variables: e.Variables, BatchSize: e.BatchSize, BatchPause: e.BatchPause,
+		AutoRollback: e.AutoRollback, AutoRollbackWindowS: e.AutoRollbackWindowS,
 	}
 	return &v1.CicdEnvironment{
 		Id: e.ID, ProjectId: e.ProjectID, Spec: spec, ApprovalTemplateName: e.ApprovalTemplateName,
@@ -65,6 +66,7 @@ func toEnvironmentInput(spec *v1.CicdEnvironmentSpec) biz.EnvironmentInput {
 	in := biz.EnvironmentInput{
 		Name: spec.GetName(), Class: spec.GetClass(), Position: spec.GetPosition(), ApprovalTemplateID: spec.GetApprovalTemplateId(), Variables: spec.GetVariables(),
 		BatchSize: spec.GetBatchSize(), BatchPause: spec.GetBatchPause(),
+		AutoRollback: spec.GetAutoRollback(), AutoRollbackWindowS: spec.GetAutoRollbackWindowS(),
 	}
 	if spec.ApprovalRequired != nil {
 		v := spec.GetApprovalRequired()

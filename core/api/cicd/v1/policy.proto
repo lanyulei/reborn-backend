@@ -25,6 +25,10 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
 //                      "env_classes":["prod"]}。days 为 0-6（周日 = 0）；windows 为空 = 不限窗口；freeze 区间内一律拒绝。合并：各级都要满足（窗口取交、封网取并）。
 //   auto_deploy_scope  自动部署范围：{"env_classes":["dev","test"]}。流水线里 platform/deploy 的目标环境类别须在列表内。合并：交集。
 //   rollback_approval  回滚审批：{"skip_approval":true}。为真时回滚不需要环境审批。合并：各级都为真才免审批（下级只能收紧）。
+//   require_signature  须已签名：{"env_classes":["prod"],"key_fingerprints":["<公钥 sha256 十六进制>"]}。发布（含回滚）到 env_classes（缺省 / 空 = 全部类别）的镜像版本须已由
+//                      builtin/sign 签名、且签名的摘要与版本摘要一致；key_fingerprints（可选，至多 20 个）非空时签名公钥的指纹还须在其中。主机制品版本不适用。
+//                      合并：各级都要满足。供应链功能开关（supply_chain）关闭时不判定。
+//   require_sbom       须带 SBOM：{"env_classes":["prod"]}。发布（含回滚）到 env_classes（缺省 / 空 = 全部类别）的镜像版本须已由 builtin/sbom 生成 SBOM。其余同上。
 service CicdPolicyService {
   // ListCicdPolicies 分页查询策略。
   rpc ListCicdPolicies(ListCicdPoliciesRequest) returns (ListCicdPoliciesResponse) {
@@ -129,9 +133,10 @@ message CicdPolicySpec {
     min_len: 1
     max_len: 64
   }];
-  // kind 规则类型：required_step / quality_gate / image_allowlist / source_restriction / release_window / auto_deploy_scope / rollback_approval；创建后不可改。
+  // kind 规则类型：required_step / quality_gate / image_allowlist / source_restriction / release_window / auto_deploy_scope / rollback_approval /
+  // require_signature / require_sbom；创建后不可改。
   string kind = 2 [(buf.validate.field).string = {
-    in: ["required_step", "quality_gate", "image_allowlist", "source_restriction", "release_window", "auto_deploy_scope", "rollback_approval"]
+    in: ["required_step", "quality_gate", "image_allowlist", "source_restriction", "release_window", "auto_deploy_scope", "rollback_approval", "require_signature", "require_sbom"]
   }];
   // scope 作用范围：global 全部 / project 某项目 / env_class 某环境类别；创建后不可改。
   string scope = 3 [(buf.validate.field).string = {in: ["global", "project", "env_class"]}];

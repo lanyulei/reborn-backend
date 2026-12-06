@@ -29,19 +29,23 @@ func NewReleaseRepo(data *basedata.Data) *releaseRepo { return &releaseRepo{data
 
 const releaseColumns = `r.id::text, r.project_id::text, r.app_id::text, r.env_id::text, r.version_id::text, r.kind, r.trigger, r.actor::text, r.config, r.status, r.error,
 	COALESCE(r.ticket_id::text, ''), r.ticket_number, r.change_ids, COALESCE(r.run_id::text, ''), COALESCE(r.previous_release_id::text, ''), COALESCE(r.request_id, ''),
-	COALESCE(r.train_id::text, ''), r.batch, r.create_time, r.start_time, r.finish_time`
+	COALESCE(r.train_id::text, ''), r.batch, r.create_time, r.start_time, r.finish_time,
+	COALESCE(r.auto_rollback_of::text, ''), COALESCE(r.rolled_back_by::text, ''), COALESCE(r.auto_rollback_note, ''), r.watch_until, r.gitops_commits`
 
 func scanRelease(scan func(dest ...any) error) (*biz.Release, error) {
 	var r biz.Release
 	var cfg []byte
+	var gitops []string
 	if err := scan(&r.ID, &r.ProjectID, &r.AppID, &r.EnvID, &r.VersionID, &r.Kind, &r.Trigger, &r.Actor, &cfg, &r.Status, &r.Error,
-		&r.TicketID, &r.TicketNumber, &r.ChangeIDs, &r.RunID, &r.PreviousReleaseID, &r.RequestID, &r.TrainID, &r.Batch, &r.CreateTime, &r.StartTime, &r.FinishTime); err != nil {
+		&r.TicketID, &r.TicketNumber, &r.ChangeIDs, &r.RunID, &r.PreviousReleaseID, &r.RequestID, &r.TrainID, &r.Batch, &r.CreateTime, &r.StartTime, &r.FinishTime,
+		&r.AutoRollbackOf, &r.RolledBackBy, &r.AutoRollbackNote, &r.WatchUntil, &gitops); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(cfg, &r.Config); err != nil {
 		return nil, fmt.Errorf("decode cicd release config: %w", err)
 	}
 	r.Image = r.Config.Image
+	r.GitOpsCommits = gitopsCommits(gitops)
 	return &r, nil
 }
 

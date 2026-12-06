@@ -17,6 +17,7 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationCicdApplicationServiceCheckCicdExternalGitopsRepo = "/cicd.v1.CicdApplicationService/CheckCicdExternalGitopsRepo"
 const OperationCicdApplicationServiceCreateCicdApplication = "/cicd.v1.CicdApplicationService/CreateCicdApplication"
 const OperationCicdApplicationServiceDeleteCicdAppEnv = "/cicd.v1.CicdApplicationService/DeleteCicdAppEnv"
 const OperationCicdApplicationServiceDeleteCicdApplication = "/cicd.v1.CicdApplicationService/DeleteCicdApplication"
@@ -28,6 +29,10 @@ const OperationCicdApplicationServicePutCicdAppEnv = "/cicd.v1.CicdApplicationSe
 const OperationCicdApplicationServiceUpdateCicdApplication = "/cicd.v1.CicdApplicationService/UpdateCicdApplication"
 
 type CicdApplicationServiceHTTPServer interface {
+	// CheckCicdExternalGitopsRepo CheckCicdExternalGitopsRepo 检查一个「外部配置仓库」（不是应用自己的代码源 + 仓库）的分支能否被代码源令牌访问。
+	// 持有本接口权限即表示可以把 GitOps 绑定指向外部配置仓库：PutCicdAppEnv / CreateCicdApplication 在 GitOps 位置
+	// （代码源、仓库）不是应用自己的仓库时要求调用者持有它（超管直通），否则 403 CICD_GITOPS_FORBIDDEN。
+	CheckCicdExternalGitopsRepo(context.Context, *CheckCicdExternalGitopsRepoRequest) (*CheckCicdExternalGitopsRepoResponse, error)
 	// CreateCicdApplication CreateCicdApplication 接入应用：登记仓库、创建主构建流水线（按模板）、绑定环境、创建 webhook，并可立即触发首次运行。
 	CreateCicdApplication(context.Context, *CreateCicdApplicationRequest) (*CreateCicdApplicationResponse, error)
 	// DeleteCicdAppEnv DeleteCicdAppEnv 解除应用在某环境的绑定（工作负载不动）。
@@ -59,6 +64,7 @@ func RegisterCicdApplicationServiceHTTPServer(s *http.Server, srv CicdApplicatio
 	r.Handle("POST", "/api/v1/cicd/app:detect", _CicdApplicationService_DetectCicdRepo0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/cicd/app/{app_id}/env/{env_id}", _CicdApplicationService_PutCicdAppEnv0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/v1/cicd/app/{app_id}/env/{env_id}", _CicdApplicationService_DeleteCicdAppEnv0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cicd/app:check-gitops-repo", _CicdApplicationService_CheckCicdExternalGitopsRepo0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cicd/app/{app_id}/version", _CicdApplicationService_ListCicdVersions0_HTTP_Handler(srv))
 }
 
@@ -229,6 +235,25 @@ func _CicdApplicationService_DeleteCicdAppEnv0_HTTP_Handler(srv CicdApplicationS
 	}
 }
 
+func _CicdApplicationService_CheckCicdExternalGitopsRepo0_HTTP_Handler(srv CicdApplicationServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CheckCicdExternalGitopsRepoRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdApplicationServiceCheckCicdExternalGitopsRepo)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CheckCicdExternalGitopsRepo(ctx, req.(*CheckCicdExternalGitopsRepoRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CheckCicdExternalGitopsRepoResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _CicdApplicationService_ListCicdVersions0_HTTP_Handler(srv CicdApplicationServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListCicdVersionsRequest
@@ -252,6 +277,10 @@ func _CicdApplicationService_ListCicdVersions0_HTTP_Handler(srv CicdApplicationS
 }
 
 type CicdApplicationServiceHTTPClient interface {
+	// CheckCicdExternalGitopsRepo CheckCicdExternalGitopsRepo 检查一个「外部配置仓库」（不是应用自己的代码源 + 仓库）的分支能否被代码源令牌访问。
+	// 持有本接口权限即表示可以把 GitOps 绑定指向外部配置仓库：PutCicdAppEnv / CreateCicdApplication 在 GitOps 位置
+	// （代码源、仓库）不是应用自己的仓库时要求调用者持有它（超管直通），否则 403 CICD_GITOPS_FORBIDDEN。
+	CheckCicdExternalGitopsRepo(ctx context.Context, req *CheckCicdExternalGitopsRepoRequest, opts ...http.CallOption) (rsp *CheckCicdExternalGitopsRepoResponse, err error)
 	// CreateCicdApplication CreateCicdApplication 接入应用：登记仓库、创建主构建流水线（按模板）、绑定环境、创建 webhook，并可立即触发首次运行。
 	CreateCicdApplication(ctx context.Context, req *CreateCicdApplicationRequest, opts ...http.CallOption) (rsp *CreateCicdApplicationResponse, err error)
 	// DeleteCicdAppEnv DeleteCicdAppEnv 解除应用在某环境的绑定（工作负载不动）。
@@ -279,6 +308,26 @@ type CicdApplicationServiceHTTPClientImpl struct {
 
 func NewCicdApplicationServiceHTTPClient(client *http.Client) CicdApplicationServiceHTTPClient {
 	return &CicdApplicationServiceHTTPClientImpl{client}
+}
+
+// CheckCicdExternalGitopsRepo CheckCicdExternalGitopsRepo 检查一个「外部配置仓库」（不是应用自己的代码源 + 仓库）的分支能否被代码源令牌访问。
+// 持有本接口权限即表示可以把 GitOps 绑定指向外部配置仓库：PutCicdAppEnv / CreateCicdApplication 在 GitOps 位置
+// （代码源、仓库）不是应用自己的仓库时要求调用者持有它（超管直通），否则 403 CICD_GITOPS_FORBIDDEN。
+func (c *CicdApplicationServiceHTTPClientImpl) CheckCicdExternalGitopsRepo(ctx context.Context, in *CheckCicdExternalGitopsRepoRequest, opts ...http.CallOption) (*CheckCicdExternalGitopsRepoResponse, error) {
+	var out CheckCicdExternalGitopsRepoResponse
+	pattern := "/api/v1/cicd/app:check-gitops-repo"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCicdApplicationServiceCheckCicdExternalGitopsRepo),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // CreateCicdApplication CreateCicdApplication 接入应用：登记仓库、创建主构建流水线（按模板）、绑定环境、创建 webhook，并可立即触发首次运行。

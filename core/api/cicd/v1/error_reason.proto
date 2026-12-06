@@ -161,4 +161,22 @@ enum ErrorReason {
   CICD_FEATURE_DISABLED = 141 [(errors.code) = 403];
   // CICD_AI_UNAVAILABLE AI 能力未配置或暂不可用，映射 HTTP 503。
   CICD_AI_UNAVAILABLE = 142 [(errors.code) = 503];
+  // CICD_DEBUG_UNAVAILABLE 调试终端不可用：运行 / 作业不是失败态、工作区保留期已过或未保留、节点已不在，映射 HTTP 409。
+  CICD_DEBUG_UNAVAILABLE = 143 [(errors.code) = 409];
+  // CICD_DEBUG_TICKET_INVALID 调试终端票据不存在、已用过或已过期，映射 HTTP 401。
+  CICD_DEBUG_TICKET_INVALID = 144 [(errors.code) = 401];
+
+  // CICD_ROLLOUT_STATE 发布当前不能推进 / 中止（不在执行中、不是渐进式发布，或目标集群拒绝了操作），映射 HTTP 409。
+  CICD_ROLLOUT_STATE = 155 [(errors.code) = 409];
+  // CICD_ROLLOUTS_NOT_INSTALLED 目标集群没有安装 Argo Rollouts，映射 HTTP 400。
+  CICD_ROLLOUTS_NOT_INSTALLED = 156 [(errors.code) = 400];
+
+  // CICD_GITOPS_INVALID GitOps 配置不合法，或配置文件无法按配置修改（不是合法 YAML、路径不存在、超过 1 MiB），映射 HTTP 400。
+  CICD_GITOPS_INVALID = 160 [(errors.code) = 400];
+  // CICD_GITOPS_CONFLICT 配置文件在更新过程中被反复并发修改（已重读重试过一次），映射 HTTP 409。
+  CICD_GITOPS_CONFLICT = 161 [(errors.code) = 409];
+  // CICD_GITOPS_FORBIDDEN 代码源令牌没有配置仓库的写权限，或目标分支受保护，映射 HTTP 403。
+  CICD_GITOPS_FORBIDDEN = 162 [(errors.code) = 403];
+  // CICD_GITOPS_FILE_NOT_FOUND 配置文件或目标分支不存在，映射 HTTP 404。
+  CICD_GITOPS_FILE_NOT_FOUND = 163 [(errors.code) = 404];
 }

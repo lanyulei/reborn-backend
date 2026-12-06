@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package cicd.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1";
+
+// CicdDebugService 调试终端（受功能开关 debug_terminal 控制）：失败运行的触发者在作业结束后 1 小时内进入该作业的
+// 工作区容器排查。这里只签发一次性票据与查审计；终端本身是 WebSocket（GET /api/v1/cicd/debug?ticket=，见 server 层）。
+service CicdDebugService {
+  // OpenCicdDebugSession 为失败运行的某个失败作业开一条调试会话并签发 30 秒内有效的一次性票据。
+  // 只有运行的触发者可开；作业须是失败的 docker 执行器作业且工作区仍在保留期内（CicdJob.debug_until）。
+  rpc OpenCicdDebugSession(OpenCicdDebugSessionRequest) returns (OpenCicdDebugSessionResponse) {
+    option (system.v1.perm) = "cicd.debug.open_cicd_debug_session";
+    option (google.api.http) = {
+      post: "/api/v1/cicd/run/{run_id}/debug"
+      body: "*"
+    };
+    option (system.v1.title) = "打开调试终端";
+  }
+  // ListCicdDebugSessions 一次运行的调试会话审计（谁、何时、多久、怎么结束、流量）。
+  rpc ListCicdDebugSessions(ListCicdDebugSessionsRequest) returns (ListCicdDebugSessionsResponse) {
+    option (system.v1.perm) = "cicd.debug.list_cicd_debug_sessions";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {get: "/api/v1/cicd/run/{run_id}/debug"};
+    option (system.v1.title) = "查询调试会话";
+  }
+}
+
+message OpenCicdDebugSessionRequest {
+  // run_id 运行 ID。
+  string run_id = 1 [(buf.validate.field).string.uuid = true];
+  // job 作业名。
+  string job = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message OpenCicdDebugSessionResponse {
+  string session_id = 1;
+  // ticket 一次性票据（30 秒内有效），只用于紧接着的 WebSocket 建连。
+  string ticket = 2;
+}
+
+message ListCicdDebugSessionsRequest {
+  // 运行 ID。
+  string run_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CicdDebugSession 调试会话（审计）。
+message CicdDebugSession {
+  string id = 1;
+  string job_id = 2;
+  string job_name = 3;
+  string user_id = 4;
+  string username = 5;
+  string client_ip = 6;
+  // status 1 待接入 / 2 节点已接入 / 3 进行中 / 4 已结束。
+  int32 status = 7;
+  google.protobuf.Timestamp create_time = 8;
+  google.protobuf.Timestamp start_time = 9;
+  google.protobuf.Timestamp end_time = 10;
+  // end_reason client_close / idle_timeout / max_duration / detach_timeout / container_exit / shutdown / error / workspace_gone。
+  string end_reason = 11;
+  int64 bytes_in = 12;
+  int64 bytes_out = 13;
+  bool recorded = 14;
+  bool record_truncated = 15;
+}
+
+message ListCicdDebugSessionsResponse {
+  repeated CicdDebugSession items = 1;
+}

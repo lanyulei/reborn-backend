@@ -976,3 +976,115 @@ func IsCicdAiUnavailable(err error) bool {
 func ErrorCicdAiUnavailable(format string, args ...interface{}) *errors.Error {
 	return errors.New(503, ErrorReason_CICD_AI_UNAVAILABLE.String(), fmt.Sprintf(format, args...))
 }
+
+// CICD_DEBUG_UNAVAILABLE 调试终端不可用：运行 / 作业不是失败态、工作区保留期已过或未保留、节点已不在，映射 HTTP 409。
+func IsCicdDebugUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_DEBUG_UNAVAILABLE.String() && e.Code == 409
+}
+
+// CICD_DEBUG_UNAVAILABLE 调试终端不可用：运行 / 作业不是失败态、工作区保留期已过或未保留、节点已不在，映射 HTTP 409。
+func ErrorCicdDebugUnavailable(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_CICD_DEBUG_UNAVAILABLE.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_DEBUG_TICKET_INVALID 调试终端票据不存在、已用过或已过期，映射 HTTP 401。
+func IsCicdDebugTicketInvalid(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_DEBUG_TICKET_INVALID.String() && e.Code == 401
+}
+
+// CICD_DEBUG_TICKET_INVALID 调试终端票据不存在、已用过或已过期，映射 HTTP 401。
+func ErrorCicdDebugTicketInvalid(format string, args ...interface{}) *errors.Error {
+	return errors.New(401, ErrorReason_CICD_DEBUG_TICKET_INVALID.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_ROLLOUT_STATE 发布当前不能推进 / 中止（不在执行中、不是渐进式发布，或目标集群拒绝了操作），映射 HTTP 409。
+func IsCicdRolloutState(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_ROLLOUT_STATE.String() && e.Code == 409
+}
+
+// CICD_ROLLOUT_STATE 发布当前不能推进 / 中止（不在执行中、不是渐进式发布，或目标集群拒绝了操作），映射 HTTP 409。
+func ErrorCicdRolloutState(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_CICD_ROLLOUT_STATE.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_ROLLOUTS_NOT_INSTALLED 目标集群没有安装 Argo Rollouts，映射 HTTP 400。
+func IsCicdRolloutsNotInstalled(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_ROLLOUTS_NOT_INSTALLED.String() && e.Code == 400
+}
+
+// CICD_ROLLOUTS_NOT_INSTALLED 目标集群没有安装 Argo Rollouts，映射 HTTP 400。
+func ErrorCicdRolloutsNotInstalled(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_CICD_ROLLOUTS_NOT_INSTALLED.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_GITOPS_INVALID GitOps 配置不合法，或配置文件无法按配置修改（不是合法 YAML、路径不存在、超过 1 MiB），映射 HTTP 400。
+func IsCicdGitopsInvalid(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_GITOPS_INVALID.String() && e.Code == 400
+}
+
+// CICD_GITOPS_INVALID GitOps 配置不合法，或配置文件无法按配置修改（不是合法 YAML、路径不存在、超过 1 MiB），映射 HTTP 400。
+func ErrorCicdGitopsInvalid(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_CICD_GITOPS_INVALID.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_GITOPS_CONFLICT 配置文件在更新过程中被反复并发修改（已重读重试过一次），映射 HTTP 409。
+func IsCicdGitopsConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_GITOPS_CONFLICT.String() && e.Code == 409
+}
+
+// CICD_GITOPS_CONFLICT 配置文件在更新过程中被反复并发修改（已重读重试过一次），映射 HTTP 409。
+func ErrorCicdGitopsConflict(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_CICD_GITOPS_CONFLICT.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_GITOPS_FORBIDDEN 代码源令牌没有配置仓库的写权限，或目标分支受保护，映射 HTTP 403。
+func IsCicdGitopsForbidden(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_GITOPS_FORBIDDEN.String() && e.Code == 403
+}
+
+// CICD_GITOPS_FORBIDDEN 代码源令牌没有配置仓库的写权限，或目标分支受保护，映射 HTTP 403。
+func ErrorCicdGitopsForbidden(format string, args ...interface{}) *errors.Error {
+	return errors.New(403, ErrorReason_CICD_GITOPS_FORBIDDEN.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_GITOPS_FILE_NOT_FOUND 配置文件或目标分支不存在，映射 HTTP 404。
+func IsCicdGitopsFileNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_GITOPS_FILE_NOT_FOUND.String() && e.Code == 404
+}
+
+// CICD_GITOPS_FILE_NOT_FOUND 配置文件或目标分支不存在，映射 HTTP 404。
+func ErrorCicdGitopsFileNotFound(format string, args ...interface{}) *errors.Error {
+	return errors.New(404, ErrorReason_CICD_GITOPS_FILE_NOT_FOUND.String(), fmt.Sprintf(format, args...))
+}

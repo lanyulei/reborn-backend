@@ -156,11 +156,12 @@ func (r *identityRepo) Resolve(ctx context.Context, sourceID, login, email strin
 	return userID, nil
 }
 
-// Put implements biz.IdentityRepo.
+// Put implements biz.IdentityRepo。手动（重新）绑定时清空已记下的代码平台用户 ID（external_id），由下一条评论命令重新核实。
 func (r *identityRepo) Put(ctx context.Context, id *biz.Identity) error {
 	_, err := r.data.Pool.Exec(ctx,
 		`INSERT INTO cicd_identity (source_id, login, email, user_id, manual) VALUES ($1, $2, $3, $4, $5)
-		 ON CONFLICT (source_id, login) DO UPDATE SET email = EXCLUDED.email, user_id = EXCLUDED.user_id, manual = EXCLUDED.manual OR cicd_identity.manual, update_time = now()
+		 ON CONFLICT (source_id, login) DO UPDATE SET email = EXCLUDED.email, user_id = EXCLUDED.user_id, manual = EXCLUDED.manual OR cicd_identity.manual, update_time = now(),
+		   external_id = CASE WHEN EXCLUDED.manual THEN NULL ELSE cicd_identity.external_id END
 		 WHERE NOT cicd_identity.manual OR EXCLUDED.manual`, id.SourceID, id.Login, id.Email, id.UserID, id.Manual)
 	if err != nil {
 		return fmt.Errorf("put cicd identity: %w", err)

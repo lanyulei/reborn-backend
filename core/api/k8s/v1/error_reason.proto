@@ -106,4 +106,6 @@ enum ErrorReason {
   // K8S_APPROVAL_REQUIRED 该集群的变更需审批，不能经 kubeconfig 直接写入，映射 HTTP 403
   // （不用 409：kubectl 把 409 当作乐观锁冲突反复重试）。
   K8S_APPROVAL_REQUIRED = 88 [(errors.code) = 403];
+  // K8S_ROLLOUTS_NOT_INSTALLED 集群没有安装 Argo Rollouts（CRD rollouts.argoproj.io 不存在），映射 HTTP 400。
+  K8S_ROLLOUTS_NOT_INSTALLED = 89 [(errors.code) = 400];
 }

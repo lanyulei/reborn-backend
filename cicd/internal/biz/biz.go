@@ -24,7 +24,7 @@ import (
 )
 
 // ProviderSet is biz providers.
-var ProviderSet = wire.NewSet(NewRunnerUsecase, NewHousekeepUsecase, NewCacheUsecase, NewArtifactUsecase)
+var ProviderSet = wire.NewSet(NewRunnerUsecase, NewHousekeepUsecase, NewCacheUsecase, NewArtifactUsecase, NewDebugUsecase)
 
 // Pinger 数据库连通性探测（健康检查）。
 type Pinger interface {
@@ -164,6 +164,8 @@ type FinishMutation struct {
 	Steps        []cc.StepState
 	Outputs      map[string]string
 	Reports      *cc.Reports
+	// Retained 节点保留了工作区供调试终端使用：debug_until = now() + DebugRetention（只在终态为失败时为真）。
+	Retained bool
 }
 
 // RunnerRepo 执行节点的读取与心跳回写。

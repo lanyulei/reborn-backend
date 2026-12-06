@@ -14,6 +14,7 @@ import (
 	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	bizmonitor "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	pkgaiplane "github.com/lanyulei/reborn/backend/core/internal/pkg/aiplane"
+	pkgcicdplane "github.com/lanyulei/reborn/backend/core/internal/pkg/cicdplane"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
 
@@ -53,8 +54,8 @@ import (
 // 各域 data ProviderSet 在此显式列出；biz/service 顶层已聚合。
 // service 层消费的 biz 窄接口（AdminResolver ← UserUsecase）在组合根绑定，避免 biz 反向依赖 service。
 // server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats、循环积压 BacklogStats）同在此绑定：两层互不 import。
-func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Oncall, *kitconf.Bus, *kitconf.Outbound, *slog.Logger) (*kratos.App, func(), error) {
-	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, pkgaiplane.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataplugin.ProviderSet, dataagent.ProviderSet, datacicd.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
+func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Oncall, *kitconf.Bus, *kitconf.Outbound, *conf.Cicd, *slog.Logger) (*kratos.App, func(), error) {
+	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, pkgaiplane.ProviderSet, pkgcicdplane.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataplugin.ProviderSet, dataagent.ProviderSet, datacicd.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
 		wire.Bind(new(servicesystem.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceoncall.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceworkflow.PermissionChecker), new(*bizsystem.AuthzUsecase)),
@@ -69,7 +70,7 @@ func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *
 		wire.Bind(new(server.DelegationScope), new(*bizaiplane.Catalog)),
 		wire.Bind(new(worker.ConsumedPruner), new(*data.Data)),
 		bizmonitor.NewEngineEventConsumer, bizjob.NewFinishedConsumer,
-		wire.Struct(new(worker.MonitorBus), "*"), wire.Struct(new(worker.JobBus), "*"), wire.Struct(new(worker.CicdBus), "*"), wire.Struct(new(worker.CicdInsight), "*"), worker.NewBusLoops,
+		wire.Struct(new(worker.MonitorBus), "*"), wire.Struct(new(worker.JobBus), "*"), wire.Struct(new(worker.CicdBus), "*"), wire.Struct(new(worker.CicdInsight), "*"), wire.Struct(new(worker.CicdAutoRollback), "*"), worker.NewBusLoops,
 		// 持续交付：日志归档用 file 域的缺省对象存储驱动。
 		newCicdArchiveDriver,
 		data.NewTableStatsRepo, wire.Bind(new(server.TableStats), new(*data.TableStatsRepo)),

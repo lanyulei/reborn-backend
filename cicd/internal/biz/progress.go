@@ -88,6 +88,8 @@ func (uc *RunnerUsecase) Finish(ctx context.Context, r *Runner, req *cc.FinishRe
 		}
 		applied = true
 		m := &FinishMutation{Status: status, FailureClass: class, Error: errMsg, Steps: cleanSteps(req.Steps), Outputs: cleanOutputs(req.Outputs), Reports: cleanReports(req.Reports)}
+		// 工作区保留只对失败的作业有意义（成功的没有可排查的；重试的换了节点）。
+		m.Retained = req.Retained && status == cc.JobFailed
 		return m, nil
 	})
 	if err != nil {

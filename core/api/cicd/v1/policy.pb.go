@@ -31,7 +31,8 @@ type CicdPolicySpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// name 名称，1-64 字符。
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// kind 规则类型：required_step / quality_gate / image_allowlist / source_restriction / release_window / auto_deploy_scope / rollback_approval；创建后不可改。
+	// kind 规则类型：required_step / quality_gate / image_allowlist / source_restriction / release_window / auto_deploy_scope / rollback_approval /
+	// require_signature / require_sbom；创建后不可改。
 	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// scope 作用范围：global 全部 / project 某项目 / env_class 某环境类别；创建后不可改。
 	Scope string `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
@@ -2400,10 +2401,10 @@ var File_cicd_v1_policy_proto protoreflect.FileDescriptor
 
 const file_cicd_v1_policy_proto_rawDesc = "" +
 	"\n" +
-	"\x14cicd/v1/policy.proto\x12\acicd.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xe3\x03\n" +
+	"\x14cicd/v1/policy.proto\x12\acicd.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x87\x04\n" +
 	"\x0eCicdPolicySpec\x12\x1d\n" +
-	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12\x91\x01\n" +
-	"\x04kind\x18\x02 \x01(\tB}\xbaHzrxR\rrequired_stepR\fquality_gateR\x0fimage_allowlistR\x12source_restrictionR\x0erelease_windowR\x11auto_deploy_scopeR\x11rollback_approvalR\x04kind\x127\n" +
+	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12\xb5\x01\n" +
+	"\x04kind\x18\x02 \x01(\tB\xa0\x01\xbaH\x9c\x01r\x99\x01R\rrequired_stepR\fquality_gateR\x0fimage_allowlistR\x12source_restrictionR\x0erelease_windowR\x11auto_deploy_scopeR\x11rollback_approvalR\x11require_signatureR\frequire_sbomR\x04kind\x127\n" +
 	"\x05scope\x18\x03 \x01(\tB!\xbaH\x1er\x1cR\x06globalR\aprojectR\tenv_classR\x05scope\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x04 \x01(\tR\tprojectId\x12$\n" +

@@ -226,6 +226,12 @@ func (uc *RunUsecase) CreateTx(ctx context.Context, tx Tx, in *CreateRunInput) (
 	if err := spec.Validate(); err != nil {
 		return nil, detail(ErrPipelineInvalid, "%s", err.Error())
 	}
+	if err := requireMatrix(ctx, uc.d.Settings, spec); err != nil {
+		return nil, err
+	}
+	if err := requireSupplyChain(ctx, uc.d.Settings, spec); err != nil {
+		return nil, err
+	}
 	now := uc.d.Clock()
 	number, err := uc.d.Pipelines.NextNumberTx(ctx, tx, in.Pipeline.ID)
 	if err != nil {
@@ -671,7 +677,12 @@ func (uc *RunUsecase) EnsureVersionTx(ctx context.Context, tx Tx, run *Run, jobs
 		return nil, nil
 	}
 	if run.VersionID != "" {
-		return uc.d.Versions.GetTx(ctx, tx, run.VersionID)
+		// 版本已登记（部署作业先于签名作业结束）：把之后才产出的签名 / SBOM 补记上。
+		v, err := uc.d.Versions.GetTx(ctx, tx, run.VersionID)
+		if err != nil {
+			return nil, err
+		}
+		return v, uc.attestVersionTx(ctx, tx, v, jobs)
 	}
 	var image, digest string
 	var reports *cc.Reports
@@ -736,7 +747,7 @@ func (uc *RunUsecase) EnsureVersionTx(ctx context.Context, tx Tx, run *Run, jobs
 	}
 	v := &Version{
 		ID: id, ProjectID: run.ProjectID, AppID: run.AppID, Name: name, Kind: kind, Image: image, Digest: digest,
-		CommitSHA: run.Event.SHA, Ref: run.Event.Ref, RunID: run.ID, Reports: reports,
+		CommitSHA: run.Event.SHA, CommitTime: eventCommitTime(run.Event), Ref: run.Event.Ref, RunID: run.ID, Reports: reports,
 	}
 	vid, _, err := uc.d.Versions.CreateTx(ctx, tx, v)
 	if err != nil {
@@ -746,7 +757,7 @@ func (uc *RunUsecase) EnsureVersionTx(ctx context.Context, tx Tx, run *Run, jobs
 	if err := uc.d.Runs.SetVersionTx(ctx, tx, run.ID, vid); err != nil {
 		return nil, err
 	}
-	return v, nil
+	return v, uc.attestVersionTx(ctx, tx, v, jobs)
 }
 
 // mergeReports 合并多个作业的报告摘要（取各自有的部分）。

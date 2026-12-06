@@ -117,6 +117,8 @@ type ReleaseDeps struct {
 	// PlatformJobs 放行批间等待；Batches 批间等待的查询（P2 分批发布）。
 	PlatformJobs PlatformJobRepo
 	Batches      BatchRepo
+	// Rollouts 渐进式发布的进度快照与推进（P3）。
+	Rollouts RolloutRepo
 }
 
 // ReleaseUsecase 发布：预览、发起（发布 / 回滚 / 应用配置）、审批衔接、取消、查询、收尾。
@@ -124,6 +126,8 @@ type ReleaseUsecase struct {
 	d         ReleaseDeps
 	starter   releaseStarter
 	approvals Approvals
+	// auto 发布后自动回滚的钩子（NewAutoRollbackUsecase 登记；未装配为 nil）。
+	auto *AutoRollbackUsecase
 }
 
 // NewReleaseUsecase new a ReleaseUsecase.
@@ -196,6 +200,8 @@ func (uc *ReleaseUsecase) Fill(ctx context.Context, items []*Release) {
 	envNames, _ := uc.d.Envs.Names(ctx, envs)
 	versionNames, _ := uc.d.Versions.Names(ctx, versions)
 	uc.fillBatchWaiting(ctx, items)
+	uc.fillRollout(ctx, items)
+	uc.fillGitOps(ctx, items)
 	for _, r := range items {
 		r.ActorName = userNames[r.Actor]
 		r.AppName = appNames[r.AppID]
@@ -372,6 +378,9 @@ func (uc *ReleaseUsecase) resolve(ctx context.Context, req *ReleaseRequest, prev
 			return nil, err
 		}
 	}
+	if err := uc.checkGitOps(ctx, req.Kind, &p.config); err != nil {
+		return nil, err
+	}
 	// 策略：来源限制（受保护分支）、发布窗口 / 封网、回滚是否免审批。
 	if uc.d.Policy != nil {
 		decision, err := uc.d.Policy.Evaluate(ctx, &PolicySubject{
@@ -521,8 +530,8 @@ func (uc *ReleaseUsecase) Preview(ctx context.Context, req ReleaseRequest) (*Rel
 			tp.ApprovalRequired = req
 		}
 		if p.config.Method == cc.DeployForm {
-			ref := WorkloadRef{Kind: "Deployment", Name: p.app.Name}
-			tp.Workload = "Deployment/" + p.app.Name
+			ref := formWorkload(p.config.Deploy.Form, p.app.Name)
+			tp.Workload = ref.Kind + "/" + ref.Name
 			vars := map[string]string{"IMAGE": p.config.Image, "VERSION": p.version.Name, "APP": p.app.Name, "ENV": p.env.Name, "PROJECT": p.project.Code, "NAMESPACE": t.Namespace}
 			for k, v := range p.config.Variables {
 				vars[k] = v
@@ -588,9 +597,13 @@ func (uc *ReleaseUsecase) Preview(ctx context.Context, req ReleaseRequest) (*Rel
 				if before, after, err := uc.d.Deployer.PreviewImage(ctx, req.Actor, t.ClusterID, t.Namespace, ref, p.config.Image); err == nil {
 					tp.BeforeYAML, tp.AfterYAML = before, after
 				}
+				tp.Rollout = uc.previewRollout(ctx, req.Actor, t, ref)
 			}
 		}
 		out.Targets = append(out.Targets, tp)
+	}
+	if p.config.Method == cc.DeployGitOps {
+		uc.previewGitOps(ctx, p, req.Actor, out)
 	}
 	return out, nil
 }
@@ -778,7 +791,7 @@ func (uc *ReleaseUsecase) Cancel(ctx context.Context, userID, id string) error {
 		// 工单撤回后由监听器把发布置为已取消。
 		return uc.approvals.Cancel(ctx, rel.TicketID, userID)
 	}
-	return uc.d.Txs.WithinTx(ctx, func(tx Tx) error {
+	err = uc.d.Txs.WithinTx(ctx, func(tx Tx) error {
 		// 先取消运行（锁序：作业 → 运行 → 发布，与平台作业结束时 finish → Settle → FinalizeTx 一致），再置发布状态。
 		if rel.RunID != "" {
 			if _, err := uc.d.RunRepo.CancelTx(ctx, tx, rel.RunID, userID); err != nil {
@@ -799,6 +812,11 @@ func (uc *ReleaseUsecase) Cancel(ctx context.Context, userID, id string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		// 取消已落库：进行到一半的灰度 / 蓝绿一并中止（尽力而为），不把半个新版本留在线上。
+		uc.abortRolloutOnCancel(ctx, userID, rel)
+	}
+	return err
 }
 
 // cancelIfActive 仍进行中时置为已取消；已结束返回 ErrReleaseFinished。
@@ -857,7 +875,7 @@ func (uc *ReleaseUsecase) FinalizeTx(ctx context.Context, tx Tx, run *Run) (*Rel
 	default:
 		return nil, nil
 	}
-	return rel, nil
+	return rel, uc.afterFinalizeTx(ctx, tx, rel)
 }
 
 // ---------------------------------------------------------------------------

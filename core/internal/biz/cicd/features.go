@@ -8,7 +8,7 @@ import (
 
 // FeatureUsecase 功能开关（§8.6）：kubernetes 执行器、策略、调试终端、表单清单、发布单、AI、探针按阶段用开关隐藏。
 // 开关存在 cicd_setting 的现有设置行里（Settings.Features）；未设置 = 开启。各用例入口自行判 FeatureEnabled。
-// FeatureDebugTerminal 目前只存储、没有消费方（调试终端尚未实现，前端也没有入口）：保留键位，等功能落地时在其入口判断。
+// FeatureDebugTerminal 由 DebugUsecase.Open 消费（关闭后不再签发调试会话；已开的会话不受影响）。
 type FeatureUsecase struct {
 	settings SettingRepo
 }

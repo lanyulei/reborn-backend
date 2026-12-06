@@ -109,7 +109,7 @@ const (
 )
 
 // ValidDeployMethod 报告部署方式是否受支持。
-func ValidDeployMethod(m int32) bool { return m >= DeploySetImage && m <= DeployHost }
+func ValidDeployMethod(m int32) bool { return m >= DeploySetImage && m <= DeployGitOps }
 
 // 触发来源（cicd_run.trigger）。
 const (

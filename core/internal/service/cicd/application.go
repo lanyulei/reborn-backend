@@ -54,6 +54,7 @@ func toDeployConfig(c *v1.DeployConfig) biz.DeployConfig {
 		return out
 	}
 	out.ManifestPath = c.GetManifestPath()
+	out.GitOps = toGitOpsDeploy(c.GetGitops())
 	if w := c.GetWorkload(); w != nil {
 		out.Workload = &biz.WorkloadRef{Kind: w.GetKind(), Name: w.GetName(), Container: w.GetContainer()}
 	}
@@ -66,18 +67,18 @@ func toDeployConfig(c *v1.DeployConfig) biz.DeployConfig {
 	if f := c.GetForm(); f != nil {
 		out.Form = &biz.FormDeploy{
 			Replicas: f.GetReplicas(), Port: f.GetPort(), TargetPort: f.GetTargetPort(), Env: f.GetEnv(), CPU: f.GetCpu(), Memory: f.GetMemory(),
-			HealthPath: f.GetHealthPath(), ServiceType: f.GetServiceType(),
+			HealthPath: f.GetHealthPath(), ServiceType: f.GetServiceType(), Strategy: toDeployStrategy(f.GetStrategy()),
 		}
 	}
 	return out
 }
 
 func toProtoDeployConfig(c biz.DeployConfig) *v1.DeployConfig {
-	out := &v1.DeployConfig{ManifestPath: c.ManifestPath}
+	out := &v1.DeployConfig{ManifestPath: c.ManifestPath, Gitops: toProtoGitOpsDeploy(c.GitOps)}
 	if c.Form != nil {
 		out.Form = &v1.FormDeploy{
 			Replicas: c.Form.Replicas, Port: c.Form.Port, TargetPort: c.Form.TargetPort, Env: c.Form.Env, Cpu: c.Form.CPU, Memory: c.Form.Memory,
-			HealthPath: c.Form.HealthPath, ServiceType: c.Form.ServiceType,
+			HealthPath: c.Form.HealthPath, ServiceType: c.Form.ServiceType, Strategy: toProtoDeployStrategy(c.Form.Strategy),
 		}
 	}
 	if c.Workload != nil {
@@ -128,6 +129,12 @@ func toProtoVersion(v *biz.Version) *v1.CicdVersion {
 	out := &v1.CicdVersion{
 		Id: v.ID, AppId: v.AppID, Name: v.Name, Kind: v.Kind, Image: v.Image, Digest: v.Digest, CommitSha: v.CommitSHA, Ref: v.Ref,
 		RunId: v.RunID, RunNumber: v.RunNumber, Envs: v.Envs, CreateTime: timestamppb.New(v.CreateTime),
+	}
+	if v.Signed() {
+		out.Signed, out.SignKeyFingerprint = true, v.Attestation.Signature.KeyFingerprint
+	}
+	if sbom := v.Attestation.SBOM; sbom != nil {
+		out.HasSbom, out.SbomComponents = true, sbom.Components
 	}
 	if r := v.Reports; r != nil {
 		if r.Tests != nil {
@@ -235,6 +242,15 @@ func (s *ApplicationService) DetectCicdRepo(ctx context.Context, req *v1.DetectC
 	return &v1.DetectCicdRepoResponse{
 		Language: d.Language, HasDockerfile: d.HasDockerfile, Template: d.Template, PipelinePath: d.PipelinePath, DefaultBranch: d.DefaultBranch, Files: d.Files,
 	}, nil
+}
+
+// CheckCicdExternalGitopsRepo implements proto CicdApplicationService/CheckCicdExternalGitopsRepo.
+func (s *ApplicationService) CheckCicdExternalGitopsRepo(ctx context.Context, req *v1.CheckCicdExternalGitopsRepoRequest) (*v1.CheckCicdExternalGitopsRepoResponse, error) {
+	sha, err := s.uc.CheckGitOpsRepo(ctx, req.GetScmSourceId(), req.GetRepo(), req.GetBranch())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CheckCicdExternalGitopsRepoResponse{Sha: sha}, nil
 }
 
 // PutCicdAppEnv implements proto CicdApplicationService/PutCicdAppEnv.

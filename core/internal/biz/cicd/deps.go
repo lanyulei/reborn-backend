@@ -55,6 +55,8 @@ type Permissions interface {
 	CanSkipPromotion(ctx context.Context, userID string) (bool, error)
 	// CanViewAllRuns 用户是否能看全部运行（管理端）。
 	CanViewAllRuns(ctx context.Context, userID string) (bool, error)
+	// CanBindExternalGitOps 用户是否可以把 GitOps 绑定指向应用自己仓库以外的配置仓库。
+	CanBindExternalGitOps(ctx context.Context, userID string) (bool, error)
 }
 
 // SecretSealer 凭据加密（data 层以 kit/secretbox 实现）。
@@ -100,6 +102,11 @@ type SCMClient interface {
 	ListBranches(ctx context.Context, repo, keyword string) ([]string, error)
 	// GetFile 读一个文件的内容（ref 为分支 / 标签 / 提交）。
 	GetFile(ctx context.Context, repo, ref, path string) ([]byte, error)
+	// GetFileRev 读文件内容与版本标记（rev：供 CommitFile 做乐观并发校验，各平台含义不同，调用方原样回传）；上限 GitOpsMaxFileBytes。
+	GetFileRev(ctx context.Context, repo, ref, path string) (content []byte, rev string, err error)
+	// CommitFile 在分支上更新一个已存在的文件并返回提交号，提交人为令牌的身份。文件自 rev 之后被改过返回 ErrSCMConflict；
+	// 令牌无写权限 / 分支受保护返回 ErrSCMForbidden；文件或分支不存在返回 ErrFileNotFound。
+	CommitFile(ctx context.Context, repo, branch, path string, content []byte, message, rev string) (sha string, err error)
 	// ListDir 列出一个目录下的条目名（不递归）。
 	ListDir(ctx context.Context, repo, ref, dir string) ([]string, error)
 	// ListTree 列出一个目录下的条目及其类型（不递归；目录不存在返回 ErrFileNotFound）。
@@ -112,6 +119,19 @@ type SCMClient interface {
 	SetCommitStatus(ctx context.Context, repo, sha string, st CommitStatus) error
 	// CommentMergeRequest 在合并请求下留评论：已有含 marker 的评论则更新，否则新建（幂等的摘要）。
 	CommentMergeRequest(ctx context.Context, repo string, iid int64, marker, body string) error
+	// MergeRequestHead 合并请求当前的头提交与分支（评论命令用：评论事件不一定带头提交）；fork 为真 = 来自派生仓库。
+	MergeRequestHead(ctx context.Context, repo string, iid int64) (sha, sourceBranch, targetBranch string, fork bool, err error)
+	// MergeRequestNote 按评论 ID 取合并请求下的一条评论（评论命令用：webhook 载荷里的评论人与正文不可信，以这里为准）。
+	// 评论不存在、不在这个合并请求下或不是用户评论返回 ErrSCMInvalid。
+	MergeRequestNote(ctx context.Context, repo string, iid int64, noteID string) (*MRNote, error)
+}
+
+// MRNote 代码平台上的一条合并请求评论。
+type MRNote struct {
+	// AuthorLogin 评论人的登录名（可改名）；AuthorID 评论人在代码平台上不可变的用户 ID。
+	AuthorLogin string
+	AuthorID    string
+	Body        string
 }
 
 // SCMFactory 按代码源构造客户端（token 为解密后的明文）。
@@ -158,6 +178,8 @@ type DeployResult struct {
 	Pending bool
 	// ExecutionID 主机目标：已提交的 job 域执行；调用方按 HostJobs.Execution 轮询。
 	ExecutionID string
+	// Note 给作业输出的补充说明（如 GitOps：文件已是目标内容，未产生提交）。
+	Note string
 }
 
 // TreeEntry 仓库目录里的一个条目（ListTree）。
@@ -229,6 +251,11 @@ type Deployer interface {
 	Health(ctx context.Context, actor, clusterID, namespace string, ref WorkloadRef) (*WorkloadHealth, error)
 	// ClusterApprovalRequired 集群是否开启了变更审批。
 	ClusterApprovalRequired(ctx context.Context, clusterID string) (bool, error)
+	// RolloutStatus Argo Rollouts 的 Rollout 的进度（见 rollout.go）；不存在返回 ErrWorkloadNotFound，集群没有安装
+	// Argo Rollouts 返回 ErrRolloutsNotInstalled。
+	RolloutStatus(ctx context.Context, actor, clusterID, namespace, name string) (*RolloutState, error)
+	// RolloutAction 推进 / 全量 / 中止 / 重试（cc.RolloutAction*）；集群要求审批时返回 ChangeID。
+	RolloutAction(ctx context.Context, actor, clusterID, namespace, name, action string) (*DeployResult, error)
 }
 
 // ---------------------------------------------------------------------------
@@ -311,3 +338,29 @@ type ArchiveStore interface {
 
 // Clock 取当前时刻（测试可替换）。
 type Clock func() time.Time
+
+// ---------------------------------------------------------------------------
+// 告警（monitor 域；发布后自动回滚的观察窗用）
+// ---------------------------------------------------------------------------
+
+// AlertTargetRef 发布的一个容器平台目标：集群（ID 与名称，名称查不到时为空）+ 命名空间。
+type AlertTargetRef struct {
+	ClusterID   string
+	ClusterName string
+	Namespace   string
+}
+
+// AlertAppRef 一次发布在监控侧可用来归属告警的线索：应用 / 环境名、部署目标（集群 + 命名空间）、工作负载名。
+type AlertAppRef struct {
+	App       string
+	Env       string
+	Targets   []AlertTargetRef
+	Workloads []string
+}
+
+// AlertProbe 查询「某时刻之后新触发、仍在告警中、可归属到该应用」的严重 / 致命告警（组合根以 monitor 域的告警读仓储实现，只读）。
+// 归属口径见组合根适配器（internal/biz/cicd_adapters_monitor.go）。
+type AlertProbe interface {
+	// FiringSince 返回条数与最严重一条的规则名；没有返回 (0, "", nil)。
+	FiringSince(ctx context.Context, ref AlertAppRef, since time.Time) (count int, top string, err error)
+}

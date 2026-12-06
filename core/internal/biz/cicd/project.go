@@ -312,6 +312,9 @@ func (uc *ProjectUsecase) normalizeEnv(ctx context.Context, userID string, in *E
 	if in.BatchSize == 0 {
 		in.BatchPause = false
 	}
+	if err := normalizeAutoRollback(in); err != nil {
+		return err
+	}
 	if err := validateVarNames(in.Variables, ErrEnvInvalid); err != nil {
 		return err
 	}
@@ -419,7 +422,7 @@ func (uc *ProjectUsecase) CreateEnvironment(ctx context.Context, userID, project
 	e := &Environment{
 		ID: id, ProjectID: projectID, Name: in.Name, Class: in.Class, Position: in.Position,
 		ApprovalRequired: *in.ApprovalRequired, ApprovalTemplateID: in.ApprovalTemplateID, Targets: in.Targets, Variables: in.Variables,
-		BatchSize: in.BatchSize, BatchPause: in.BatchPause,
+		BatchSize: in.BatchSize, BatchPause: in.BatchPause, AutoRollback: in.AutoRollback, AutoRollbackWindowS: in.AutoRollbackWindowS,
 	}
 	if err := uc.envs.Create(ctx, e, userID); err != nil {
 		return nil, err
@@ -443,7 +446,7 @@ func (uc *ProjectUsecase) UpdateEnvironment(ctx context.Context, userID, id stri
 	e := &Environment{
 		ID: id, ProjectID: cur.ProjectID, Name: cur.Name, Class: in.Class, Position: in.Position,
 		ApprovalRequired: *in.ApprovalRequired, ApprovalTemplateID: in.ApprovalTemplateID, Targets: in.Targets, Variables: in.Variables,
-		BatchSize: in.BatchSize, BatchPause: in.BatchPause,
+		BatchSize: in.BatchSize, BatchPause: in.BatchPause, AutoRollback: in.AutoRollback, AutoRollbackWindowS: in.AutoRollbackWindowS,
 	}
 	if err := uc.envs.Update(ctx, e, version, userID); err != nil {
 		return nil, err

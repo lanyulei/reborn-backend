@@ -127,7 +127,7 @@ func (d *dockerExecutor) runScript(ctx, stepCtx context.Context, stepNo int32, s
 		return 1, fmt.Errorf("准备输出文件失败：%w", err)
 	}
 	image := firstNonEmpty(st.Image, j.task.Job.Image, j.cfg.DefaultImage)
-	args, secretEnv, err := j.containerArgs("reborn-"+j.task.JobID[:8]+fmt.Sprintf("-s%d", stepNo), j.stepWorkdir(st))
+	args, secretEnv, err := j.containerArgs("reborn-"+shortID(j.task.JobID)+fmt.Sprintf("-s%d", stepNo), j.stepWorkdir(st))
 	if err != nil {
 		return 1, err
 	}
@@ -152,7 +152,8 @@ func (d *dockerExecutor) runScript(ctx, stepCtx context.Context, stepNo int32, s
 }
 
 // cleanup implements executor：删除服务容器、残留的步骤容器、网络、工作区、trivy 缓存、缓存打包暂存目录与本作业的
-// DOCKER_CONFIG（登录态）。
+// DOCKER_CONFIG（登录态）。作业要保留工作区供调试终端使用时只留工作区目录（交给 keeper 到期清理），其余照删——
+// 调试容器用节点级的 DOCKER_CONFIG，不带作业的登录态与凭据。
 func (d *dockerExecutor) cleanup(hardCtx context.Context) {
 	j := d.j
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(hardCtx), 2*time.Minute)
@@ -169,8 +170,17 @@ func (d *dockerExecutor) cleanup(hardCtx context.Context) {
 	if j.cfg.NetworkMode == "bridge" {
 		j.dock.networkRemove(ctx, j.netID)
 	}
-	if err := removeDir(ctx, j.dock, j.cfg.DefaultImage, j.cfg.RunnerID, j.task.JobID, j.dir); err != nil {
-		j.log.Error("remove job workspace failed", "error", err)
+	if j.retained && j.keeper != nil && dirExists(j.dir) {
+		until := time.Now().Add(j.cfg.DebugRetention)
+		j.keeper.retain(retainedWorkspace{
+			jobID: j.task.JobID, dir: j.dir, image: firstNonEmpty(j.task.Job.Image, j.cfg.DefaultImage), workdir: j.stepWorkdir(&cc.StepSpec{}), until: until,
+		})
+		j.log.Info("job workspace retained for the debug terminal", "until", until.Format(time.RFC3339))
+	} else {
+		j.retained = false
+		if err := removeDir(ctx, j.dock, j.cfg.DefaultImage, j.cfg.RunnerID, j.task.JobID, j.dir); err != nil {
+			j.log.Error("remove job workspace failed", "error", err)
+		}
 	}
 	if err := removeDir(ctx, j.dock, j.cfg.DefaultImage, j.cfg.RunnerID, j.task.JobID, j.trivyCacheDir()); err != nil {
 		j.log.Error("remove job trivy cache failed", "error", err)
@@ -179,7 +189,17 @@ func (d *dockerExecutor) cleanup(hardCtx context.Context) {
 	if err := os.RemoveAll(j.cacheStagingDir()); err != nil {
 		j.log.Error("remove job cache staging dir failed", "error", err)
 	}
+	// 供应链目录（SBOM、签名密钥的残留）同样只有节点进程自己写过。
+	if err := os.RemoveAll(j.supplyChainDir()); err != nil {
+		j.log.Error("remove job supply chain dir failed", "error", err)
+	}
 	if err := os.RemoveAll(j.dock.configDir); err != nil {
 		j.log.Error("remove job docker config dir failed", "error", err)
 	}
+}
+
+// dirExists 目录是否存在（不跟随符号链接）。
+func dirExists(dir string) bool {
+	fi, err := os.Lstat(dir)
+	return err == nil && fi.IsDir()
 }

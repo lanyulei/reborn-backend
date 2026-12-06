@@ -54,6 +54,8 @@ type PlatformDeps struct {
 	Approvals  Approvals
 	Pipelines  PipelineRepo
 	PipelineUC *PipelineUsecase
+	// Rollouts 渐进式发布的进度快照（P3）。
+	Rollouts RolloutRepo
 }
 
 // PlatformUsecase 执行平台动作作业（uses: platform/*）：由 core 循环领取、推进、落账；等待外部结果的作业
@@ -111,7 +113,8 @@ func (s platformStore) Done(ctx context.Context, j *Job) error {
 }
 
 func (s platformStore) Drop(ctx context.Context, j *Job, reason string) error {
-	return s.uc.finish(ctx, j, cc.JobFailed, cc.FailureConfig, reason, nil)
+	// 带上作业内存里的进度输出（部署作业的 targets_applied）：自动回滚据此判断环境是否已被改动。
+	return s.uc.finish(ctx, j, cc.JobFailed, cc.FailureConfig, reason, j.Outputs)
 }
 
 func (s platformStore) Retry(ctx context.Context, j *Job, backoff time.Duration, reason string) error {
@@ -344,6 +347,7 @@ func (uc *PlatformUsecase) deployTarget(ctx context.Context, run *Run, j *Job) (
 	for k, v := range j.Outputs {
 		outputs[k] = v
 	}
+	j.Outputs = outputs // 之后的进度（targets_applied）在失败落账时一并写回，见 failWith / platformStore.Drop
 	idx, _ := strconv.Atoi(outputs["target_index"])
 	app, err := uc.d.Apps.Get(ctx, rel.AppID)
 	if err != nil {
@@ -418,11 +422,17 @@ func (uc *PlatformUsecase) deployTarget(ctx context.Context, run *Run, j *Job) (
 		result, err := uc.applyTarget(ctx, rel, app, idx, t)
 		if err != nil {
 			if Rejected(err) || errors.Is(err, ErrWorkloadNotFound) {
-				return uc.fail(j, cc.FailureConfig, fmt.Sprintf("目标 %d（%s）：%s", idx+1, firstNonEmpty(t.Namespace, t.JobTemplateID), Message(err))), nil
+				return uc.failWith(j, cc.FailureConfig, fmt.Sprintf("目标 %d（%s）：%s", idx+1, firstNonEmpty(t.Namespace, t.JobTemplateID), Message(err)), outputs), nil
 			}
 			return nil, err
 		}
 		outputs["target_index"] = strconv.Itoa(idx)
+		if result.Note != "" {
+			outputs["note"] = result.Note
+		}
+		if result.ChangeID == "" { // 只开了变更单还不算写过目标（可能被驳回）；它执行成功后 target_index 会前进
+			outputs["targets_applied"] = strconv.Itoa(idx + 1)
+		}
 		if result.ExecutionID != "" {
 			outputs["execution_ids"] = strings.TrimPrefix(outputs["execution_ids"]+","+result.ExecutionID, ",")
 			return nil, uc.wait(ctx, j, jobExternalRef+result.ExecutionID, outputs, pollJob)
@@ -491,6 +501,8 @@ func (uc *PlatformUsecase) applyTarget(ctx context.Context, rel *Release, app *A
 			return nil, err
 		}
 		return uc.d.Deployer.HelmApply(ctx, rel.Actor, t.ClusterID, t.Namespace, *req, st.Found)
+	case cc.DeployGitOps:
+		return uc.applyGitOps(ctx, rel, app, idx, t)
 	case cc.DeployHost:
 		return nil, detail(ErrReleaseInvalid, "target %d is not a host target but the binding uses the host deploy method", idx+1)
 	}
@@ -698,6 +710,9 @@ func (uc *PlatformUsecase) observe(ctx context.Context, run *Run, j *Job) (workq
 	if err != nil {
 		return nil, err
 	}
+	if rel.Config.Method == cc.DeployGitOps {
+		return uc.observeGitOps(ctx, rel, j)
+	}
 	if rel.Config.Method != cc.DeploySetImage && rel.Config.Method != cc.DeployForm {
 		return uc.done(j, map[string]string{"note": "非镜像更新 / 表单清单方式，跳过就绪观察"}), nil
 	}
@@ -715,6 +730,10 @@ func (uc *PlatformUsecase) observe(ctx context.Context, run *Run, j *Job) (workq
 	}
 	if ref.Name == "" {
 		ref.Name = app.Name
+	}
+	// 工作负载是 Argo Rollouts 的 Rollout：按灰度 / 蓝绿的进度观察（rollout.go）。
+	if rr, ok := rolloutWorkload(rel.Config, app.Name); ok {
+		return uc.observeRollout(ctx, rel, j, rr, timeout)
 	}
 	var pending []string
 	for _, t := range rel.Config.Targets {

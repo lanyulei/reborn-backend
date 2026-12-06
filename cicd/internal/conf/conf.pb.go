@@ -122,7 +122,13 @@ type Server struct {
 	// runner 执行节点协议监听。
 	Runner *Server_RunnerAPI `protobuf:"bytes,2,opt,name=runner,proto3" json:"runner,omitempty"`
 	// roles 启用的角色：engine / runner；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
-	Roles         []string `protobuf:"bytes,3,rep,name=roles,proto3" json:"roles,omitempty"`
+	Roles []string `protobuf:"bytes,3,rep,name=roles,proto3" json:"roles,omitempty"`
+	// advertise_addr core 访问本实例 http 监听（调试终端的内部接口）的地址（http://host:port）；空 = 由主机名与
+	// server.http.addr 的端口推出。多实例部署时每个实例须能被 core 单独访问到：调试会话登记的是接入节点的那个实例。
+	AdvertiseAddr string `protobuf:"bytes,4,opt,name=advertise_addr,json=advertiseAddr,proto3" json:"advertise_addr,omitempty"`
+	// internal_key core 与引擎之间的身份头签名密钥（kit/planeid），至少 32 字节，与 core 的 cicd.internal_key 同一个；
+	// 环境变量 REBORN_SERVER_INTERNAL_KEY。为空 = 调试终端的内部接口停用（启动时告警）。
+	InternalKey   string `protobuf:"bytes,5,opt,name=internal_key,json=internalKey,proto3" json:"internal_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -176,6 +182,20 @@ func (x *Server) GetRoles() []string {
 		return x.Roles
 	}
 	return nil
+}
+
+func (x *Server) GetAdvertiseAddr() string {
+	if x != nil {
+		return x.AdvertiseAddr
+	}
+	return ""
+}
+
+func (x *Server) GetInternalKey() string {
+	if x != nil {
+		return x.InternalKey
+	}
+	return ""
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入。
@@ -232,7 +252,8 @@ type Engine struct {
 	// sweep_interval 租约清扫周期。缺省 5s。
 	SweepInterval *durationpb.Duration `protobuf:"bytes,2,opt,name=sweep_interval,json=sweepInterval,proto3" json:"sweep_interval,omitempty"`
 	// builtin_images 内置步骤名 → 镜像引用（按摘要锁定），下发给节点；未配置的内置步骤由节点以自带实现执行
-	// （checkout / build-image / junit-report / coverage-report 不需要镜像；trivy 缺省 aquasec/trivy）。
+	// （checkout / build-image / junit-report / coverage-report 不需要镜像；trivy 缺省 aquasec/trivy，sbom 步骤复用它；
+	// cosign 是 sign 步骤的签名工具，缺省 ghcr.io/sigstore/cosign/cosign）。
 	BuiltinImages map[string]string `protobuf:"bytes,3,rep,name=builtin_images,json=builtinImages,proto3" json:"builtin_images,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// cache 依赖缓存存储。
 	Cache         *Engine_Cache `protobuf:"bytes,4,opt,name=cache,proto3" json:"cache,omitempty"`
@@ -341,9 +362,12 @@ type Runner struct {
 	// init 容器检出、服务容器为 sidecar、步骤容器按序放行、emptyDir 工作区）。随心跳上报，作业 runs_on.executor 据此过滤。
 	Executor string `protobuf:"bytes,18,opt,name=executor,proto3" json:"executor,omitempty"`
 	// kubernetes kubernetes 执行器参数。
-	Kubernetes    *Runner_Kubernetes `protobuf:"bytes,19,opt,name=kubernetes,proto3" json:"kubernetes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Kubernetes *Runner_Kubernetes `protobuf:"bytes,19,opt,name=kubernetes,proto3" json:"kubernetes,omitempty"`
+	// debug_retention 失败作业（docker 执行器）的工作区在节点上保留多久供调试终端使用；缺省 1h，0 = 不保留（也不上报 Retained）。
+	// 引擎侧的 cicd_run_job.debug_until 固定按契约 DebugRetention（1h）写，配置得更长只会让节点多留一会儿。
+	DebugRetention *durationpb.Duration `protobuf:"bytes,20,opt,name=debug_retention,json=debugRetention,proto3" json:"debug_retention,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Runner) Reset() {
@@ -505,6 +529,13 @@ func (x *Runner) GetExecutor() string {
 func (x *Runner) GetKubernetes() *Runner_Kubernetes {
 	if x != nil {
 		return x.Kubernetes
+	}
+	return nil
+}
+
+func (x *Runner) GetDebugRetention() *durationpb.Duration {
+	if x != nil {
+		return x.DebugRetention
 	}
 	return nil
 }
@@ -933,11 +964,13 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x06engine\x18\x03 \x01(\v2\f.conf.EngineR\x06engine\x12$\n" +
 	"\x06runner\x18\x04 \x01(\v2\f.conf.RunnerR\x06runner\x12$\n" +
 	"\x06notify\x18\x05 \x01(\v2\f.conf.NotifyR\x06notify\x12\x1e\n" +
-	"\x03bus\x18\x06 \x01(\v2\f.kitconf.BusR\x03bus\"\xc3\x02\n" +
+	"\x03bus\x18\x06 \x01(\v2\f.kitconf.BusR\x03bus\"\x8d\x03\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12.\n" +
 	"\x06runner\x18\x02 \x01(\v2\x16.conf.Server.RunnerAPIR\x06runner\x12\x14\n" +
-	"\x05roles\x18\x03 \x03(\tR\x05roles\x1a\xcf\x01\n" +
+	"\x05roles\x18\x03 \x03(\tR\x05roles\x12%\n" +
+	"\x0eadvertise_addr\x18\x04 \x01(\tR\radvertiseAddr\x12!\n" +
+	"\finternal_key\x18\x05 \x01(\tR\vinternalKey\x1a\xcf\x01\n" +
 	"\tRunnerAPI\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
@@ -970,7 +1003,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"secret_key\x18\x05 \x01(\tR\tsecretKey\x12\x1d\n" +
 	"\n" +
 	"path_style\x18\x06 \x01(\bR\tpathStyle\x12\x16\n" +
-	"\x06prefix\x18\a \x01(\tR\x06prefix\"\xf2\b\n" +
+	"\x06prefix\x18\a \x01(\tR\x06prefix\"\xb6\t\n" +
 	"\x06Runner\x12\x1d\n" +
 	"\n" +
 	"engine_url\x18\x01 \x01(\tR\tengineUrl\x12\x14\n" +
@@ -995,7 +1028,8 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\bexecutor\x18\x12 \x01(\tR\bexecutor\x127\n" +
 	"\n" +
 	"kubernetes\x18\x13 \x01(\v2\x17.conf.Runner.KubernetesR\n" +
-	"kubernetes\x1a\xf2\x02\n" +
+	"kubernetes\x12B\n" +
+	"\x0fdebug_retention\x18\x14 \x01(\v2\x19.google.protobuf.DurationR\x0edebugRetention\x1a\xf2\x02\n" +
 	"\n" +
 	"Kubernetes\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x1e\n" +
@@ -1064,15 +1098,16 @@ var file_conf_conf_proto_depIdxs = []int32{
 	15, // 15: conf.Runner.cancel_grace:type_name -> google.protobuf.Duration
 	15, // 16: conf.Runner.drain_timeout:type_name -> google.protobuf.Duration
 	10, // 17: conf.Runner.kubernetes:type_name -> conf.Runner.Kubernetes
-	16, // 18: conf.Notify.master:type_name -> kitconf.Master
-	15, // 19: conf.Server.RunnerAPI.timeout:type_name -> google.protobuf.Duration
-	9,  // 20: conf.Engine.Cache.s3:type_name -> conf.Engine.Cache.S3
-	11, // 21: conf.Runner.Kubernetes.node_selector:type_name -> conf.Runner.Kubernetes.NodeSelectorEntry
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	15, // 18: conf.Runner.debug_retention:type_name -> google.protobuf.Duration
+	16, // 19: conf.Notify.master:type_name -> kitconf.Master
+	15, // 20: conf.Server.RunnerAPI.timeout:type_name -> google.protobuf.Duration
+	9,  // 21: conf.Engine.Cache.s3:type_name -> conf.Engine.Cache.S3
+	11, // 22: conf.Runner.Kubernetes.node_selector:type_name -> conf.Runner.Kubernetes.NodeSelectorEntry
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
