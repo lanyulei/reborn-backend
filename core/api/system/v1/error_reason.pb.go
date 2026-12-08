@@ -100,6 +100,20 @@ const (
 	//（security.force_password_change）：除当前登录者 / 修改本人密码 / 登出之外的接口一律拒绝，映射 HTTP 403；
 	// 改密后立即解除。
 	ErrorReason_PASSWORD_CHANGE_REQUIRED ErrorReason = 32
+	// IDENTITY_PROVIDER_NOT_FOUND 身份源不存在或未启用，映射 HTTP 404。
+	ErrorReason_IDENTITY_PROVIDER_NOT_FOUND ErrorReason = 33
+	// IDENTITY_PROVIDER_CODE_EXISTS 身份源编码已被占用，映射 HTTP 409。
+	ErrorReason_IDENTITY_PROVIDER_CODE_EXISTS ErrorReason = 34
+	// IDENTITY_PROVIDER_INVALID 身份源配置不合法（缺必填项、地址不合规、密钥无法加密保存等），映射 HTTP 400。
+	ErrorReason_IDENTITY_PROVIDER_INVALID ErrorReason = 35
+	// EXTERNAL_AUTH_FAILED 三方登录没有完成：授权状态无效 / 已过期 / 已用过，或向身份源换取身份失败，映射 HTTP 401。
+	// 不区分具体原因（细节只记服务端日志）。
+	ErrorReason_EXTERNAL_AUTH_FAILED ErrorReason = 36
+	// EXTERNAL_ACCOUNT_UNBOUND 外部账号验证通过，但没有绑定本地用户，且该身份源不允许自动建号，映射 HTTP 403。
+	ErrorReason_EXTERNAL_ACCOUNT_UNBOUND ErrorReason = 37
+	// EXTERNAL_IDENTITY_BOUND 绑定冲突：这个外部账号已绑定其它本地用户，或当前用户在该身份源下已绑定别的外部账号，
+	// 映射 HTTP 409。
+	ErrorReason_EXTERNAL_IDENTITY_BOUND ErrorReason = 38
 )
 
 // Enum value maps for ErrorReason.
@@ -138,41 +152,53 @@ var (
 		30: "PASSWORD_MISMATCH",
 		31: "ROLE_GRANT_CONFLICT",
 		32: "PASSWORD_CHANGE_REQUIRED",
+		33: "IDENTITY_PROVIDER_NOT_FOUND",
+		34: "IDENTITY_PROVIDER_CODE_EXISTS",
+		35: "IDENTITY_PROVIDER_INVALID",
+		36: "EXTERNAL_AUTH_FAILED",
+		37: "EXTERNAL_ACCOUNT_UNBOUND",
+		38: "EXTERNAL_IDENTITY_BOUND",
 	}
 	ErrorReason_value = map[string]int32{
-		"USER_UNSPECIFIED":         0,
-		"USER_NOT_FOUND":           1,
-		"USER_EXISTS":              2,
-		"USER_EMAIL_EXISTS":        3,
-		"USER_PHONE_EXISTS":        4,
-		"ROLE_UNSPECIFIED":         5,
-		"ROLE_NOT_FOUND":           6,
-		"ROLE_CODE_EXISTS":         7,
-		"AUTH_UNSPECIFIED":         8,
-		"INVALID_CREDENTIALS":      9,
-		"ACCOUNT_DISABLED":         10,
-		"TOKEN_INVALID":            11,
-		"TOKEN_EXPIRED":            12,
-		"PERMISSION_DENIED":        13,
-		"OPERATION_INVALID":        14,
-		"GRANT_INVALID":            15,
-		"LOGO_NOT_FOUND":           16,
-		"USER_SELF_OPERATION":      17,
-		"ROLE_BUILTIN_PROTECTED":   18,
-		"AVATAR_NOT_FOUND":         19,
-		"DEPT_UNSPECIFIED":         20,
-		"DEPT_NOT_FOUND":           21,
-		"DEPT_NAME_EXISTS":         22,
-		"DEPT_CODE_EXISTS":         23,
-		"DEPT_HAS_CHILDREN":        24,
-		"DEPT_HAS_MEMBERS":         25,
-		"DEPT_MOVE_INVALID":        26,
-		"DEPT_DEPTH_EXCEEDED":      27,
-		"DEPT_LIMIT_EXCEEDED":      28,
-		"IMAGE_TYPE_INVALID":       29,
-		"PASSWORD_MISMATCH":        30,
-		"ROLE_GRANT_CONFLICT":      31,
-		"PASSWORD_CHANGE_REQUIRED": 32,
+		"USER_UNSPECIFIED":              0,
+		"USER_NOT_FOUND":                1,
+		"USER_EXISTS":                   2,
+		"USER_EMAIL_EXISTS":             3,
+		"USER_PHONE_EXISTS":             4,
+		"ROLE_UNSPECIFIED":              5,
+		"ROLE_NOT_FOUND":                6,
+		"ROLE_CODE_EXISTS":              7,
+		"AUTH_UNSPECIFIED":              8,
+		"INVALID_CREDENTIALS":           9,
+		"ACCOUNT_DISABLED":              10,
+		"TOKEN_INVALID":                 11,
+		"TOKEN_EXPIRED":                 12,
+		"PERMISSION_DENIED":             13,
+		"OPERATION_INVALID":             14,
+		"GRANT_INVALID":                 15,
+		"LOGO_NOT_FOUND":                16,
+		"USER_SELF_OPERATION":           17,
+		"ROLE_BUILTIN_PROTECTED":        18,
+		"AVATAR_NOT_FOUND":              19,
+		"DEPT_UNSPECIFIED":              20,
+		"DEPT_NOT_FOUND":                21,
+		"DEPT_NAME_EXISTS":              22,
+		"DEPT_CODE_EXISTS":              23,
+		"DEPT_HAS_CHILDREN":             24,
+		"DEPT_HAS_MEMBERS":              25,
+		"DEPT_MOVE_INVALID":             26,
+		"DEPT_DEPTH_EXCEEDED":           27,
+		"DEPT_LIMIT_EXCEEDED":           28,
+		"IMAGE_TYPE_INVALID":            29,
+		"PASSWORD_MISMATCH":             30,
+		"ROLE_GRANT_CONFLICT":           31,
+		"PASSWORD_CHANGE_REQUIRED":      32,
+		"IDENTITY_PROVIDER_NOT_FOUND":   33,
+		"IDENTITY_PROVIDER_CODE_EXISTS": 34,
+		"IDENTITY_PROVIDER_INVALID":     35,
+		"EXTERNAL_AUTH_FAILED":          36,
+		"EXTERNAL_ACCOUNT_UNBOUND":      37,
+		"EXTERNAL_IDENTITY_BOUND":       38,
 	}
 )
 
@@ -207,7 +233,7 @@ var File_system_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_system_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1csystem/v1/error_reason.proto\x12\tsystem.v1\x1a\x13errors/errors.proto*\xa7\a\n" +
+	"\x1csystem/v1/error_reason.proto\x12\tsystem.v1\x1a\x13errors/errors.proto*\x83\t\n" +
 	"\vErrorReason\x12\x14\n" +
 	"\x10USER_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x0eUSER_NOT_FOUND\x10\x01\x1a\x04\xa8E\x94\x03\x12\x15\n" +
@@ -242,7 +268,13 @@ const file_system_v1_error_reason_proto_rawDesc = "" +
 	"\x12IMAGE_TYPE_INVALID\x10\x1d\x1a\x04\xa8E\x90\x03\x12\x1b\n" +
 	"\x11PASSWORD_MISMATCH\x10\x1e\x1a\x04\xa8E\x90\x03\x12\x1d\n" +
 	"\x13ROLE_GRANT_CONFLICT\x10\x1f\x1a\x04\xa8E\x99\x03\x12\"\n" +
-	"\x18PASSWORD_CHANGE_REQUIRED\x10 \x1a\x04\xa8E\x93\x03\x1a\x04\xa0E\xf4\x03B:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"\x18PASSWORD_CHANGE_REQUIRED\x10 \x1a\x04\xa8E\x93\x03\x12%\n" +
+	"\x1bIDENTITY_PROVIDER_NOT_FOUND\x10!\x1a\x04\xa8E\x94\x03\x12'\n" +
+	"\x1dIDENTITY_PROVIDER_CODE_EXISTS\x10\"\x1a\x04\xa8E\x99\x03\x12#\n" +
+	"\x19IDENTITY_PROVIDER_INVALID\x10#\x1a\x04\xa8E\x90\x03\x12\x1e\n" +
+	"\x14EXTERNAL_AUTH_FAILED\x10$\x1a\x04\xa8E\x91\x03\x12\"\n" +
+	"\x18EXTERNAL_ACCOUNT_UNBOUND\x10%\x1a\x04\xa8E\x93\x03\x12!\n" +
+	"\x17EXTERNAL_IDENTITY_BOUND\x10&\x1a\x04\xa8E\x99\x03\x1a\x04\xa0E\xf4\x03B:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_error_reason_proto_rawDescOnce sync.Once

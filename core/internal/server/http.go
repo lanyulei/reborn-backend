@@ -126,6 +126,9 @@ type SystemServices struct {
 	Auth     *service.AuthService
 	Config   *service.SystemConfigService
 	LoginLog *service.LoginLogService
+	// IdentityProvider 身份源管理；ExternalAuth 三方登录与账号绑定。
+	IdentityProvider *service.IdentityProviderService
+	ExternalAuth     *service.ExternalAuthService
 	// OperationLog 操作日志（接口写操作审计）的检索。
 	OperationLog *service.OperationLogService
 	// Status 系统状态总览（依赖 / 可选能力 / 结构版本 / 引导清单）。
@@ -305,6 +308,8 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	v1.RegisterAuthServiceHTTPServer(srv, svc.System.Auth)
 	v1.RegisterSystemConfigServiceHTTPServer(srv, svc.System.Config)
 	v1.RegisterLoginLogServiceHTTPServer(srv, svc.System.LoginLog)
+	v1.RegisterIdentityProviderServiceHTTPServer(srv, svc.System.IdentityProvider)
+	v1.RegisterExternalAuthServiceHTTPServer(srv, svc.System.ExternalAuth)
 	v1.RegisterOperationLogServiceHTTPServer(srv, svc.System.OperationLog)
 	v1.RegisterSystemStatusServiceHTTPServer(srv, svc.System.Status)
 	notifyv1.RegisterNotifyChannelServiceHTTPServer(srv, svc.Notify.Channel)

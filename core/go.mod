@@ -10,9 +10,11 @@ require (
 	cel.dev/cel-go v0.33.4
 	github.com/VictoriaMetrics/metricsql v0.87.6
 	github.com/coder/websocket v1.8.15
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-kratos/kratos/contrib/middleware/jwt/v3 v3.0.0-20261123032133-56cfd65deee9
 	github.com/go-kratos/kratos/contrib/otel/v3 v3.0.0-20261123032133-56cfd65deee9
 	github.com/go-kratos/kratos/v3 v3.0.0
+	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/golang-migrate/migrate/v4 v4.20.1
 	github.com/google/uuid v1.6.0
@@ -31,6 +33,7 @@ require (
 	go.uber.org/automaxprocs v1.6.0
 	golang.org/x/crypto v0.60.0
 	golang.org/x/net v0.63.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972
 	google.golang.org/protobuf v1.36.12
@@ -40,11 +43,14 @@ require (
 require (
 	cel.dev/expr v0.26.0 // indirect
 	github.com/Azure/go-ansiterm v0.0.0-20261013165250-51075c6ea6bc // indirect
+	github.com/Azure/go-ntlmssp v0.1.1 // indirect
 	github.com/VictoriaMetrics/metrics v1.45.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
+	github.com/go-asn1-ber/asn1-ber v1.5.8 // indirect
+	github.com/go-jose/go-jose/v4 v4.1.8 // indirect
 	github.com/go-kratos/kratos/cmd/protoc-gen-go-errors/v3 v3.0.0-20261123032133-56cfd65deee9 // indirect
 	github.com/go-kratos/kratos/cmd/protoc-gen-go-http/v3 v3.0.0-20261123032133-56cfd65deee9 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect

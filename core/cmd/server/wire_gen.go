@@ -380,6 +380,38 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	systemConfigService := service.NewSystemConfigService(systemConfigUsecase)
 	loginLogUsecase := biz.NewLoginLogUsecase(loginLogRepo)
 	loginLogService := service.NewLoginLogService(loginLogUsecase)
+	identityRepo := data2.NewIdentityRepo(dataData)
+	identityProviderDeps := &biz.IdentityProviderDeps{
+		Repo:     identityRepo,
+		Sealer:   box,
+		Outbound: policy,
+	}
+	identityProviderUsecase, err := biz.NewIdentityProviderUsecase(identityProviderDeps)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	identityProviderService := service.NewIdentityProviderService(identityProviderUsecase)
+	identityGateway := data2.NewIdentityGateway(policy)
+	externalAuthDeps := &biz.ExternalAuthDeps{
+		Providers:  identityRepo,
+		Identities: identityRepo,
+		States:     identityRepo,
+		Gateway:    identityGateway,
+		Opener:     box,
+		Auth:       authUsecase,
+		Users:      userRepo,
+		UserWriter: userRepo,
+		Roles:      roleRepo,
+		Hasher:     passwordHasher,
+		Logger:     logger,
+	}
+	externalAuthUsecase, err := biz.NewExternalAuthUsecase(externalAuthDeps)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	externalAuthService := service.NewExternalAuthService(externalAuthUsecase)
 	operationLogRepo := data2.NewOperationLogRepo(dataData, auditRetention)
 	operationLogUsecase := biz.NewOperationLogUsecase(operationLogRepo)
 	operationLogService := service.NewOperationLogService(operationLogUsecase)
@@ -437,14 +469,16 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	statusUsecase := biz.NewStatusUsecase(statusDeps)
 	systemStatusService := service.NewSystemStatusService(statusUsecase)
 	systemServices := server.SystemServices{
-		User:         userService,
-		Role:         roleService,
-		Dept:         deptService,
-		Auth:         authService,
-		Config:       systemConfigService,
-		LoginLog:     loginLogService,
-		OperationLog: operationLogService,
-		Status:       systemStatusService,
+		User:             userService,
+		Role:             roleService,
+		Dept:             deptService,
+		Auth:             authService,
+		Config:           systemConfigService,
+		LoginLog:         loginLogService,
+		IdentityProvider: identityProviderService,
+		ExternalAuth:     externalAuthService,
+		OperationLog:     operationLogService,
+		Status:           systemStatusService,
 	}
 	secretBox := data3.NewSecretBox(box)
 	channelRepo := data3.NewChannelRepo(dataData, secretBox)
@@ -646,7 +680,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Site:       bizSiteURL,
 	}
 	integrationUsecase := biz10.NewIntegrationUsecase(integrationDeps)
-	identityRepo := data11.NewIdentityRepo(dataData)
+	dataIdentityRepo := data11.NewIdentityRepo(dataData)
 	templateRepo2 := data11.NewTemplateRepo(dataData)
 	pipelineDeps := biz10.PipelineDeps{
 		Repo:        pipelineRepo,
@@ -657,7 +691,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Perms:       permissions,
 		Runs:        runUsecase,
 		Integration: integrationUsecase,
-		Identities:  identityRepo,
+		Identities:  dataIdentityRepo,
 		Templates:   templateRepo2,
 		Settings:    settingRepo,
 		Site:        bizSiteURL,
@@ -1508,7 +1542,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Integration: integrationUsecase,
 		Runs:        runUsecase,
 		Perms:       permissions,
-		Identities:  identityRepo,
+		Identities:  dataIdentityRepo,
 		Accounts:    bizAccounts,
 		Log:         logger,
 		Clock:       clock,
@@ -1561,7 +1595,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		AppEnvs:     appEnvRepo,
 		Releases:    releaseUsecase,
 		Pipelines:   pipelineRepo,
-		Identities:  identityRepo,
+		Identities:  dataIdentityRepo,
 		Integration: integrationUsecase,
 		Dir:         directoryUsecase,
 		Clock:       clock,

@@ -7,4 +7,6 @@ import "github.com/google/wire"
 // ProviderSet is system 域 biz providers.
 var ProviderSet = wire.NewSet(NewUserUsecase, NewRoleUsecase, NewDeptUsecase, NewDirectoryUsecase, NewAdminDirectory, NewSystemConfigUsecase, NewPermissionUsecase, NewAuthzUsecase, NewPasswordHasher, NewTokenSigner, wire.Struct(new(AuthDeps), "*"), NewAuthUsecase, NewAuthorizer, NewLoginLogUsecase, NewAvatarUsecase, NewOperationRegistryUsecase, NewOperationLogUsecase, NewOperationLogRecorder,
 	// 强制修改预置初始口令的开关与判定；系统状态总览（依赖 / 可选能力 / 结构版本 / 引导清单）。
+	// 三方登录：身份源管理、跳转授权 / LDAP 登录与账号绑定。
+	wire.Struct(new(IdentityProviderDeps), "*"), NewIdentityProviderUsecase, wire.Struct(new(ExternalAuthDeps), "*"), NewExternalAuthUsecase,
 	NewPasswordChangeGate, wire.Struct(new(StatusDeps), "*"), NewStatusUsecase)

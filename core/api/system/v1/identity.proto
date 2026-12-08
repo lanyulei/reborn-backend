@@ -1,0 +1,520 @@
+syntax = "proto3";
+
+package system.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+import "system/v1/annotations.proto";
+import "system/v1/user.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
+
+// IdentityProviderService 三方登录身份源管理：OIDC / LDAP / 飞书 / 钉钉 / 企业微信。
+// 安全口径：身份源缺省停用；密钥（客户端密钥 / 应用 Secret / LDAP 绑定口令）只写不读，加密保存；地址过出站地址策略。
+// 全部接口不作为助手工具（no_tool）：登录方式只由人在界面上配置。
+service IdentityProviderService {
+  // ListIdentityProviders 查询全部身份源（含停用的），按排序值、编码升序。
+  rpc ListIdentityProviders(ListIdentityProvidersRequest) returns (ListIdentityProvidersResponse) {
+    option (system.v1.perm) = "system.identity.list_identity_providers";
+    option (system.v1.no_tool) = true;  // 登录方式只由人在界面上配置
+    option (google.api.http) = {
+      get: "/api/v1/system/identity-provider"
+    };
+    option (system.v1.title) = "查询身份源列表";
+  }
+  // CreateIdentityProvider 新建身份源（缺省停用；核对配置无误后再启用）。
+  rpc CreateIdentityProvider(CreateIdentityProviderRequest) returns (CreateIdentityProviderResponse) {
+    option (system.v1.perm) = "system.identity.create_identity_provider";
+    option (system.v1.no_tool) = true;  // 登录方式只由人在界面上配置
+    option (google.api.http) = {
+      post: "/api/v1/system/identity-provider"
+      body: "*"
+    };
+    option (system.v1.title) = "新建身份源";
+  }
+  // UpdateIdentityProvider 更新身份源：编码与类型不可改；密钥传非空即替换，留空保持原值。
+  rpc UpdateIdentityProvider(UpdateIdentityProviderRequest) returns (UpdateIdentityProviderResponse) {
+    option (system.v1.perm) = "system.identity.update_identity_provider";
+    option (system.v1.no_tool) = true;  // 登录方式只由人在界面上配置
+    option (google.api.http) = {
+      put: "/api/v1/system/identity-provider/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "更新身份源";
+  }
+  // SetIdentityProviderEnabled 启停身份源；启用前要求必填配置与密钥齐全。
+  rpc SetIdentityProviderEnabled(SetIdentityProviderEnabledRequest) returns (SetIdentityProviderEnabledResponse) {
+    option (system.v1.perm) = "system.identity.set_identity_provider_enabled";
+    option (system.v1.no_tool) = true;  // 登录方式只由人在界面上配置
+    option (google.api.http) = {
+      put: "/api/v1/system/identity-provider/{id}/enabled"
+      body: "*"
+    };
+    option (system.v1.title) = "启停身份源";
+  }
+  // DeleteIdentityProvider 删除身份源：该身份源下的全部账号绑定一并解除（只靠它登录的用户需要管理员重置密码）。
+  rpc DeleteIdentityProvider(DeleteIdentityProviderRequest) returns (DeleteIdentityProviderResponse) {
+    option (system.v1.perm) = "system.identity.delete_identity_provider";
+    option (system.v1.no_tool) = true;  // 登录方式只由人在界面上配置
+    option (google.api.http) = {
+      delete: "/api/v1/system/identity-provider/{id}"
+    };
+    option (system.v1.title) = "删除身份源";
+  }
+}
+
+// ExternalAuthService 三方登录：登录页的入口、跳转授权与回调、LDAP 口令登录，以及登录后的账号绑定。
+// 跳转授权（OIDC / 飞书 / 钉钉 / 企业微信）：StartExternalLogin 取授权地址并整页跳转；身份源的授权页同时支持
+// 扫码与本机客户端已登录时的一键授权；授权后浏览器回到前端回调页，再用 CompleteExternalLogin 换取本系统令牌。
+// LDAP 没有跳转：LdapLogin 直接提交账号口令。
+service ExternalAuthService {
+  // ListLoginProviders 登录页可用的身份源（只含启用的；匿名可读，只返回编码 / 名称 / 类型）。
+  rpc ListLoginProviders(ListLoginProvidersRequest) returns (ListLoginProvidersResponse) {
+    option (system.v1.perm) = "system.external_auth.list_login_providers";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 登录流程不经助手
+    option (google.api.http) = {
+      get: "/api/v1/auth/providers"
+    };
+  }
+  // StartExternalLogin 发起跳转授权：返回身份源的授权地址与一次性 state（十分钟有效）。前端须把 state 存在本标签页
+  // 并在回调时核对一致后才提交（防登录 CSRF）。
+  rpc StartExternalLogin(StartExternalLoginRequest) returns (StartExternalLoginResponse) {
+    option (system.v1.no_audit) = true;  // 匿名入口；登录结果记在 system_login_log
+    option (system.v1.perm) = "system.external_auth.start_external_login";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 登录流程不经助手
+    option (google.api.http) = {
+      post: "/api/v1/auth/external/authorize"
+      body: "*"
+    };
+  }
+  // CompleteExternalLogin 回调换取令牌：核销 state、向身份源换取外部身份、找到（或按配置关联 / 新建）本地用户并签发
+  // 双令牌。state 无效 / 过期 / 已用过或换取失败统一 EXTERNAL_AUTH_FAILED；外部账号未绑定且不允许自动建号返回
+  // EXTERNAL_ACCOUNT_UNBOUND；账号非可用状态返回 ACCOUNT_DISABLED。
+  rpc CompleteExternalLogin(CompleteExternalLoginRequest) returns (CompleteExternalLoginResponse) {
+    option (system.v1.no_audit) = true;  // 匿名入口；登录结果记在 system_login_log
+    option (system.v1.perm) = "system.external_auth.complete_external_login";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 登录流程不经助手
+    option (google.api.http) = {
+      post: "/api/v1/auth/external/callback"
+      body: "*"
+    };
+  }
+  // LdapLogin LDAP 口令登录：口令只用于向目录服务器做一次绑定校验，不落库不落日志。账号不存在与口令错误统一
+  // INVALID_CREDENTIALS；失败次数限制与本地登录共用。
+  rpc LdapLogin(LdapLoginRequest) returns (LdapLoginResponse) {
+    option (system.v1.no_audit) = true;  // 登录尝试记在 system_login_log
+    option (system.v1.perm) = "system.external_auth.ldap_login";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 登录流程不经助手
+    option (google.api.http) = {
+      post: "/api/v1/auth/ldap"
+      body: "*"
+    };
+  }
+  // ListMyIdentities 当前登录用户在各启用身份源下的绑定情况（自助接口）。
+  rpc ListMyIdentities(ListMyIdentitiesRequest) returns (ListMyIdentitiesResponse) {
+    option (system.v1.perm) = "system.external_auth.list_my_identities";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 账号绑定只由本人在界面上操作
+    option (google.api.http) = {
+      get: "/api/v1/me/identities"
+    };
+  }
+  // StartIdentityBind 当前登录用户发起绑定的跳转授权（自助接口）：同 StartExternalLogin，但 state 记下发起人。
+  rpc StartIdentityBind(StartIdentityBindRequest) returns (StartIdentityBindResponse) {
+    option (system.v1.perm) = "system.external_auth.start_identity_bind";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 账号绑定只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/me/identities/authorize"
+      body: "*"
+    };
+  }
+  // CompleteIdentityBind 绑定回调（自助接口）：state 必须是当前用户自己发起的绑定；外部账号已绑定其它用户或当前
+  // 用户在该身份源下已有绑定返回 EXTERNAL_IDENTITY_BOUND。
+  rpc CompleteIdentityBind(CompleteIdentityBindRequest) returns (CompleteIdentityBindResponse) {
+    option (system.v1.perm) = "system.external_auth.complete_identity_bind";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 账号绑定只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/me/identities/callback"
+      body: "*"
+    };
+  }
+  // BindLdapIdentity 当前登录用户绑定 LDAP 账号（自助接口）：提交 LDAP 账号口令，校验通过即绑定。
+  rpc BindLdapIdentity(BindLdapIdentityRequest) returns (BindLdapIdentityResponse) {
+    option (system.v1.perm) = "system.external_auth.bind_ldap_identity";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 账号绑定只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/me/identities/ldap"
+      body: "*"
+    };
+  }
+  // UnbindMyIdentity 当前登录用户解除在某身份源下的绑定（自助接口）；没有绑定时同样成功。
+  rpc UnbindMyIdentity(UnbindMyIdentityRequest) returns (UnbindMyIdentityResponse) {
+    option (system.v1.perm) = "system.external_auth.unbind_my_identity";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 账号绑定只由本人在界面上操作
+    option (google.api.http) = {
+      delete: "/api/v1/me/identities/{provider}"
+    };
+  }
+}
+
+// IdentityProviderConfig 身份源的非密钥配置；各类型只用到其中一部分字段，其余留空。
+message IdentityProviderConfig {
+  // client_id 客户端标识：OIDC 的 client_id、飞书的 App ID、钉钉的 Client ID（原 AppKey）。企业微信与 LDAP 不用。
+  string client_id = 1 [(buf.validate.field).string.max_len = 255];
+  // issuer OIDC 签发方地址（https://…，服务端据此读取 /.well-known/openid-configuration）。仅 OIDC。
+  string issuer = 2 [(buf.validate.field).string.max_len = 512];
+  // scopes OIDC 申请的范围，空格分隔；缺省 "openid profile email"（必须含 openid）。仅 OIDC。
+  string scopes = 3 [(buf.validate.field).string.max_len = 255];
+  // username_claim 自动建号时取登录名的声明；缺省 preferred_username。仅 OIDC。
+  string username_claim = 4 [(buf.validate.field).string.max_len = 64];
+  // corp_id 企业标识：企业微信的 CorpID（必填）；钉钉的 CorpId（必填，只允许该组织的成员登录）。
+  string corp_id = 5 [(buf.validate.field).string.max_len = 64];
+  // agent_id 企业微信自建应用的 AgentId。仅企业微信。
+  string agent_id = 6 [(buf.validate.field).string.max_len = 32];
+  // ldap_url 目录服务器地址：ldap://host:389 或 ldaps://host:636。仅 LDAP。
+  string ldap_url = 7 [(buf.validate.field).string.max_len = 255];
+  // ldap_start_tls 用 ldap:// 连接后升级为 TLS（StartTLS）。仅 LDAP。
+  bool ldap_start_tls = 8;
+  // ldap_skip_verify 不校验服务器证书（仅用于自签证书的内网环境，有被中间人冒充的风险）。仅 LDAP。
+  bool ldap_skip_verify = 9;
+  // ldap_bind_dn 用来查找用户的服务账号 DN。仅 LDAP。
+  string ldap_bind_dn = 10 [(buf.validate.field).string.max_len = 255];
+  // ldap_base_dn 查找用户的起点 DN。仅 LDAP。
+  string ldap_base_dn = 11 [(buf.validate.field).string.max_len = 255];
+  // ldap_user_filter 查找用户的过滤条件，必须含占位符 {username}（代入时按 LDAP 规则转义），
+  // 如 (&(objectClass=person)(uid={username}))。仅 LDAP。
+  string ldap_user_filter = 12 [(buf.validate.field).string.max_len = 512];
+  // ldap_username_attr 登录名属性（也是外部唯一标识）；缺省 uid（AD 用 sAMAccountName）。仅 LDAP。
+  string ldap_username_attr = 13 [(buf.validate.field).string.max_len = 64];
+  // ldap_name_attr 显示名属性；缺省 cn。仅 LDAP。
+  string ldap_name_attr = 14 [(buf.validate.field).string.max_len = 64];
+  // ldap_email_attr 邮箱属性；缺省 mail。仅 LDAP。
+  string ldap_email_attr = 15 [(buf.validate.field).string.max_len = 64];
+}
+
+// IdentityProvider 身份源实体（出参）；密钥不返回，只有 has_secret。
+message IdentityProvider {
+  // id 身份源标识。
+  string id = 1;
+  // code 编码（登录页与接口入参里用）。
+  string code = 2;
+  // name 显示名。
+  string name = 3;
+  // type 类型：oidc / ldap / feishu / dingtalk / wecom。
+  string type = 4;
+  // enabled 是否启用。
+  bool enabled = 5;
+  // sort 登录页上的排序，小的在前。
+  int32 sort = 6;
+  // auto_create 外部账号没有绑定本地用户时是否自动建号。
+  bool auto_create = 7;
+  // match_email 没有绑定时是否按已验证的邮箱关联已有本地用户。
+  bool match_email = 8;
+  // config 非密钥配置。
+  IdentityProviderConfig config = 9;
+  // has_secret 是否已保存密钥。
+  bool has_secret = 10;
+  // identity_count 已绑定的账号数。
+  int64 identity_count = 11;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 12;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 13;
+}
+
+// ListIdentityProvidersRequest 查询身份源列表请求。
+message ListIdentityProvidersRequest {}
+
+// ListIdentityProvidersResponse 查询身份源列表响应。
+message ListIdentityProvidersResponse {
+  // items 全部身份源。
+  repeated IdentityProvider items = 1;
+}
+
+// CreateIdentityProviderRequest 新建身份源请求。
+message CreateIdentityProviderRequest {
+  // code 编码：2-32 字符，小写字母开头，只含小写字母 / 数字 / 下划线 / 连字符；建后不可改。
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 32
+    pattern: "^[a-z][a-z0-9_-]{1,31}$"
+  }];
+  // name 显示名，1-64 字符。
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // type 类型：oidc / ldap / feishu / dingtalk / wecom；建后不可改。
+  string type = 3 [(buf.validate.field).string = {in: ["oidc", "ldap", "feishu", "dingtalk", "wecom"]}];
+  // sort 登录页上的排序，小的在前。
+  int32 sort = 4 [(buf.validate.field).int32 = {gte: 0, lte: 9999}];
+  // auto_create 外部账号没有绑定本地用户时是否自动建号。
+  bool auto_create = 5;
+  // match_email 没有绑定时是否按已验证的邮箱关联已有本地用户。
+  bool match_email = 6;
+  // config 非密钥配置。
+  IdentityProviderConfig config = 7;
+  // secret 密钥明文（客户端密钥 / 应用 Secret / LDAP 绑定口令）；服务端加密存储，永不返回。
+  string secret = 8 [(buf.validate.field).string.max_len = 1024];
+}
+
+// CreateIdentityProviderResponse 新建身份源响应。
+message CreateIdentityProviderResponse {
+  // provider 新建的身份源。
+  IdentityProvider provider = 1;
+}
+
+// UpdateIdentityProviderRequest 更新身份源请求（整体覆盖除编码、类型、启停之外的字段）。
+message UpdateIdentityProviderRequest {
+  // id 身份源标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // name 显示名，1-64 字符。
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // sort 登录页上的排序，小的在前。
+  int32 sort = 3 [(buf.validate.field).int32 = {gte: 0, lte: 9999}];
+  // auto_create 外部账号没有绑定本地用户时是否自动建号。
+  bool auto_create = 4;
+  // match_email 没有绑定时是否按已验证的邮箱关联已有本地用户。
+  bool match_email = 5;
+  // config 非密钥配置。
+  IdentityProviderConfig config = 6;
+  // secret 新密钥明文；留空保持原值。
+  string secret = 7 [(buf.validate.field).string.max_len = 1024];
+}
+
+// UpdateIdentityProviderResponse 更新身份源响应。
+message UpdateIdentityProviderResponse {
+  // provider 更新后的身份源。
+  IdentityProvider provider = 1;
+}
+
+// SetIdentityProviderEnabledRequest 启停身份源请求。
+message SetIdentityProviderEnabledRequest {
+  // id 身份源标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // enabled 是否启用。
+  bool enabled = 2;
+}
+
+// SetIdentityProviderEnabledResponse 启停身份源响应。
+message SetIdentityProviderEnabledResponse {}
+
+// DeleteIdentityProviderRequest 删除身份源请求。
+message DeleteIdentityProviderRequest {
+  // id 身份源标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteIdentityProviderResponse 删除身份源响应。
+message DeleteIdentityProviderResponse {}
+
+// LoginProvider 登录页上的一个身份源。
+message LoginProvider {
+  // code 编码。
+  string code = 1;
+  // name 显示名。
+  string name = 2;
+  // type 类型：oidc / ldap / feishu / dingtalk / wecom（ldap 走账号口令表单，其余走跳转授权）。
+  string type = 3;
+}
+
+// ListLoginProvidersRequest 查询登录页身份源请求。
+message ListLoginProvidersRequest {}
+
+// ListLoginProvidersResponse 查询登录页身份源响应。
+message ListLoginProvidersResponse {
+  // items 启用的身份源，按排序值、编码升序。
+  repeated LoginProvider items = 1;
+}
+
+// StartExternalLoginRequest 发起跳转授权请求。
+message StartExternalLoginRequest {
+  // provider 身份源编码。
+  string provider = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 32
+  }];
+  // redirect_uri 授权后浏览器回到的前端回调页地址：<站点地址>/user/login/callback（http / https，不带查询串与片段）。
+  // 须与在身份源侧登记的回调地址一致。
+  string redirect_uri = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// StartExternalLoginResponse 发起跳转授权响应。
+message StartExternalLoginResponse {
+  // url 身份源的授权地址，前端整页跳转过去。
+  string url = 1;
+  // state 一次性 state 原文（十分钟有效）。
+  string state = 2;
+}
+
+// CompleteExternalLoginRequest 回调换取令牌请求。
+message CompleteExternalLoginRequest {
+  // state 发起授权时拿到的 state（回调地址上原样带回）。
+  string state = 1 [(buf.validate.field).string = {
+    min_len: 16
+    max_len: 128
+  }];
+  // code 身份源回调带回的授权码（钉钉的参数名是 authCode）。
+  string code = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 2048
+  }];
+}
+
+// CompleteExternalLoginResponse 回调换取令牌响应（与 LoginResponse 同口径）。
+message CompleteExternalLoginResponse {
+  // access_token 短效访问令牌。
+  string access_token = 1;
+  // expires_in access_token 有效期，单位秒。
+  int64 expires_in = 2;
+  // refresh_token 刷新令牌原文，仅本次响应返回一次。
+  string refresh_token = 3;
+  // user 登录用户实体（不含密码）。
+  User user = 4;
+}
+
+// LdapLoginRequest LDAP 口令登录请求。
+message LdapLoginRequest {
+  // provider 身份源编码（类型须为 ldap）。
+  string provider = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 32
+  }];
+  // username LDAP 登录名，1-128 字符。
+  string username = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // password 口令：允许 b64$ 前缀的 Base64 编码值（前端统一编码）或明文；只用于向目录服务器校验，绝不落库落日志。
+  string password = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// LdapLoginResponse LDAP 口令登录响应（与 LoginResponse 同口径）。
+message LdapLoginResponse {
+  // access_token 短效访问令牌。
+  string access_token = 1;
+  // expires_in access_token 有效期，单位秒。
+  int64 expires_in = 2;
+  // refresh_token 刷新令牌原文，仅本次响应返回一次。
+  string refresh_token = 3;
+  // user 登录用户实体（不含密码）。
+  User user = 4;
+}
+
+// MyIdentity 当前用户在一个身份源下的绑定情况。
+message MyIdentity {
+  // provider 身份源编码。
+  string provider = 1;
+  // name 身份源显示名。
+  string name = 2;
+  // type 身份源类型。
+  string type = 3;
+  // bound 是否已绑定。
+  bool bound = 4;
+  // display_name 已绑定的外部账号显示名；未绑定为空。
+  string display_name = 5;
+  // bind_time 绑定时间；未绑定不返回。
+  google.protobuf.Timestamp bind_time = 6;
+  // last_login_time 最近一次用它登录的时间；没有不返回。
+  google.protobuf.Timestamp last_login_time = 7;
+}
+
+// ListMyIdentitiesRequest 查询本人绑定情况请求。
+message ListMyIdentitiesRequest {}
+
+// ListMyIdentitiesResponse 查询本人绑定情况响应。
+message ListMyIdentitiesResponse {
+  // items 各启用身份源下的绑定情况（已绑定但身份源已停用的也列出）。
+  repeated MyIdentity items = 1;
+}
+
+// StartIdentityBindRequest 发起绑定授权请求。
+message StartIdentityBindRequest {
+  // provider 身份源编码。
+  string provider = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 32
+  }];
+  // redirect_uri 授权后浏览器回到的前端回调页地址（同 StartExternalLoginRequest.redirect_uri）。
+  string redirect_uri = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// StartIdentityBindResponse 发起绑定授权响应。
+message StartIdentityBindResponse {
+  // url 身份源的授权地址，前端整页跳转过去。
+  string url = 1;
+  // state 一次性 state 原文（十分钟有效）。
+  string state = 2;
+}
+
+// CompleteIdentityBindRequest 绑定回调请求。
+message CompleteIdentityBindRequest {
+  // state 发起绑定时拿到的 state。
+  string state = 1 [(buf.validate.field).string = {
+    min_len: 16
+    max_len: 128
+  }];
+  // code 身份源回调带回的授权码。
+  string code = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 2048
+  }];
+}
+
+// CompleteIdentityBindResponse 绑定回调响应。
+message CompleteIdentityBindResponse {}
+
+// BindLdapIdentityRequest 绑定 LDAP 账号请求。
+message BindLdapIdentityRequest {
+  // provider 身份源编码（类型须为 ldap）。
+  string provider = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 32
+  }];
+  // username LDAP 登录名，1-128 字符。
+  string username = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // password LDAP 口令：允许 b64$ 前缀的 Base64 编码值或明文；只用于向目录服务器校验。
+  string password = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// BindLdapIdentityResponse 绑定 LDAP 账号响应。
+message BindLdapIdentityResponse {}
+
+// UnbindMyIdentityRequest 解除绑定请求。
+message UnbindMyIdentityRequest {
+  // provider 身份源编码。
+  string provider = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 32
+  }];
+}
+
+// UnbindMyIdentityResponse 解除绑定响应。
+message UnbindMyIdentityResponse {}

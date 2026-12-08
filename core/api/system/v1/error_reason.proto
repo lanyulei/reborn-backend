@@ -86,4 +86,18 @@ enum ErrorReason {
   //（security.force_password_change）：除当前登录者 / 修改本人密码 / 登出之外的接口一律拒绝，映射 HTTP 403；
   // 改密后立即解除。
   PASSWORD_CHANGE_REQUIRED = 32 [(errors.code) = 403];
+  // IDENTITY_PROVIDER_NOT_FOUND 身份源不存在或未启用，映射 HTTP 404。
+  IDENTITY_PROVIDER_NOT_FOUND = 33 [(errors.code) = 404];
+  // IDENTITY_PROVIDER_CODE_EXISTS 身份源编码已被占用，映射 HTTP 409。
+  IDENTITY_PROVIDER_CODE_EXISTS = 34 [(errors.code) = 409];
+  // IDENTITY_PROVIDER_INVALID 身份源配置不合法（缺必填项、地址不合规、密钥无法加密保存等），映射 HTTP 400。
+  IDENTITY_PROVIDER_INVALID = 35 [(errors.code) = 400];
+  // EXTERNAL_AUTH_FAILED 三方登录没有完成：授权状态无效 / 已过期 / 已用过，或向身份源换取身份失败，映射 HTTP 401。
+  // 不区分具体原因（细节只记服务端日志）。
+  EXTERNAL_AUTH_FAILED = 36 [(errors.code) = 401];
+  // EXTERNAL_ACCOUNT_UNBOUND 外部账号验证通过，但没有绑定本地用户，且该身份源不允许自动建号，映射 HTTP 403。
+  EXTERNAL_ACCOUNT_UNBOUND = 37 [(errors.code) = 403];
+  // EXTERNAL_IDENTITY_BOUND 绑定冲突：这个外部账号已绑定其它本地用户，或当前用户在该身份源下已绑定别的外部账号，
+  // 映射 HTTP 409。
+  EXTERNAL_IDENTITY_BOUND = 38 [(errors.code) = 409];
 }

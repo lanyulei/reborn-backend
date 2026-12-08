@@ -484,3 +484,91 @@ func IsPasswordChangeRequired(err error) bool {
 func ErrorPasswordChangeRequired(format string, args ...interface{}) *errors.Error {
 	return errors.New(403, ErrorReason_PASSWORD_CHANGE_REQUIRED.String(), fmt.Sprintf(format, args...))
 }
+
+// IDENTITY_PROVIDER_NOT_FOUND 身份源不存在或未启用，映射 HTTP 404。
+func IsIdentityProviderNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_IDENTITY_PROVIDER_NOT_FOUND.String() && e.Code == 404
+}
+
+// IDENTITY_PROVIDER_NOT_FOUND 身份源不存在或未启用，映射 HTTP 404。
+func ErrorIdentityProviderNotFound(format string, args ...interface{}) *errors.Error {
+	return errors.New(404, ErrorReason_IDENTITY_PROVIDER_NOT_FOUND.String(), fmt.Sprintf(format, args...))
+}
+
+// IDENTITY_PROVIDER_CODE_EXISTS 身份源编码已被占用，映射 HTTP 409。
+func IsIdentityProviderCodeExists(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_IDENTITY_PROVIDER_CODE_EXISTS.String() && e.Code == 409
+}
+
+// IDENTITY_PROVIDER_CODE_EXISTS 身份源编码已被占用，映射 HTTP 409。
+func ErrorIdentityProviderCodeExists(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_IDENTITY_PROVIDER_CODE_EXISTS.String(), fmt.Sprintf(format, args...))
+}
+
+// IDENTITY_PROVIDER_INVALID 身份源配置不合法（缺必填项、地址不合规、密钥无法加密保存等），映射 HTTP 400。
+func IsIdentityProviderInvalid(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_IDENTITY_PROVIDER_INVALID.String() && e.Code == 400
+}
+
+// IDENTITY_PROVIDER_INVALID 身份源配置不合法（缺必填项、地址不合规、密钥无法加密保存等），映射 HTTP 400。
+func ErrorIdentityProviderInvalid(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_IDENTITY_PROVIDER_INVALID.String(), fmt.Sprintf(format, args...))
+}
+
+// EXTERNAL_AUTH_FAILED 三方登录没有完成：授权状态无效 / 已过期 / 已用过，或向身份源换取身份失败，映射 HTTP 401。
+// 不区分具体原因（细节只记服务端日志）。
+func IsExternalAuthFailed(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_EXTERNAL_AUTH_FAILED.String() && e.Code == 401
+}
+
+// EXTERNAL_AUTH_FAILED 三方登录没有完成：授权状态无效 / 已过期 / 已用过，或向身份源换取身份失败，映射 HTTP 401。
+// 不区分具体原因（细节只记服务端日志）。
+func ErrorExternalAuthFailed(format string, args ...interface{}) *errors.Error {
+	return errors.New(401, ErrorReason_EXTERNAL_AUTH_FAILED.String(), fmt.Sprintf(format, args...))
+}
+
+// EXTERNAL_ACCOUNT_UNBOUND 外部账号验证通过，但没有绑定本地用户，且该身份源不允许自动建号，映射 HTTP 403。
+func IsExternalAccountUnbound(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_EXTERNAL_ACCOUNT_UNBOUND.String() && e.Code == 403
+}
+
+// EXTERNAL_ACCOUNT_UNBOUND 外部账号验证通过，但没有绑定本地用户，且该身份源不允许自动建号，映射 HTTP 403。
+func ErrorExternalAccountUnbound(format string, args ...interface{}) *errors.Error {
+	return errors.New(403, ErrorReason_EXTERNAL_ACCOUNT_UNBOUND.String(), fmt.Sprintf(format, args...))
+}
+
+// EXTERNAL_IDENTITY_BOUND 绑定冲突：这个外部账号已绑定其它本地用户，或当前用户在该身份源下已绑定别的外部账号，
+// 映射 HTTP 409。
+func IsExternalIdentityBound(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_EXTERNAL_IDENTITY_BOUND.String() && e.Code == 409
+}
+
+// EXTERNAL_IDENTITY_BOUND 绑定冲突：这个外部账号已绑定其它本地用户，或当前用户在该身份源下已绑定别的外部账号，
+// 映射 HTTP 409。
+func ErrorExternalIdentityBound(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_EXTERNAL_IDENTITY_BOUND.String(), fmt.Sprintf(format, args...))
+}

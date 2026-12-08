@@ -22,6 +22,8 @@ var ProviderSet = wire.NewSet(
 	NewAvatarStore,
 	NewAuditRetention,
 	NewLoginLogRepo,
+	NewIdentityRepo,
+	NewIdentityGateway,
 	NewOperationRepo,
 	NewOperationLogRepo,
 	wire.Bind(new(biz.OperationLogWriter), new(*operationLogRepo)),
@@ -49,4 +51,8 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.AvatarStore), new(*avatarStore)),
 	wire.Bind(new(biz.LoginLogWriter), new(*loginLogRepo)),
 	wire.Bind(new(biz.LoginLogReader), new(*loginLogRepo)),
+	wire.Bind(new(biz.IdentityProviderRepo), new(*identityRepo)),
+	wire.Bind(new(biz.UserIdentityRepo), new(*identityRepo)),
+	wire.Bind(new(biz.AuthStateRepo), new(*identityRepo)),
+	wire.Bind(new(biz.IdentityGateway), new(*identityGateway)),
 )

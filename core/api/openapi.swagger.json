@@ -391,6 +391,14 @@
       "description": "AuthService 认证服务：登录签发双令牌、刷新轮换、登出吊销与当前登录者信息。\n登录类路由独立于 /api/v1/system/ 域前缀（跨域入口）；除 Login/RefreshToken\n外的全部接口（含本服务的 Logout/GetLoginProfile）均要求 Bearer access token。"
     },
     {
+      "name": "IdentityProviderService",
+      "description": "IdentityProviderService 三方登录身份源管理：OIDC / LDAP / 飞书 / 钉钉 / 企业微信。\n安全口径：身份源缺省停用；密钥（客户端密钥 / 应用 Secret / LDAP 绑定口令）只写不读，加密保存；地址过出站地址策略。\n全部接口不作为助手工具（no_tool）：登录方式只由人在界面上配置。"
+    },
+    {
+      "name": "ExternalAuthService",
+      "description": "ExternalAuthService 三方登录：登录页的入口、跳转授权与回调、LDAP 口令登录，以及登录后的账号绑定。\n跳转授权（OIDC / 飞书 / 钉钉 / 企业微信）：StartExternalLogin 取授权地址并整页跳转；身份源的授权页同时支持\n扫码与本机客户端已登录时的一键授权；授权后浏览器回到前端回调页，再用 CompleteExternalLogin 换取本系统令牌。\nLDAP 没有跳转：LdapLogin 直接提交账号口令。"
+    },
+    {
       "name": "LoginLogService",
       "description": "LoginLogService 登录日志服务：审计查询，append-only 无写接口。\n日志由登录链路（AuthService/Login）自动落库，本服务仅供管理端检索。"
     },
@@ -2082,6 +2090,128 @@
         ],
         "tags": [
           "AssistantService"
+        ]
+      }
+    },
+    "/api/v1/auth/external/authorize": {
+      "post": {
+        "summary": "StartExternalLogin 发起跳转授权：返回身份源的授权地址与一次性 state（十分钟有效）。前端须把 state 存在本标签页\n并在回调时核对一致后才提交（防登录 CSRF）。",
+        "operationId": "ExternalAuthService_StartExternalLogin",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/StartExternalLoginResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/StartExternalLoginRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ExternalAuthService"
+        ]
+      }
+    },
+    "/api/v1/auth/external/callback": {
+      "post": {
+        "summary": "CompleteExternalLogin 回调换取令牌：核销 state、向身份源换取外部身份、找到（或按配置关联 / 新建）本地用户并签发\n双令牌。state 无效 / 过期 / 已用过或换取失败统一 EXTERNAL_AUTH_FAILED；外部账号未绑定且不允许自动建号返回\nEXTERNAL_ACCOUNT_UNBOUND；账号非可用状态返回 ACCOUNT_DISABLED。",
+        "operationId": "ExternalAuthService_CompleteExternalLogin",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CompleteExternalLoginResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CompleteExternalLoginRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ExternalAuthService"
+        ]
+      }
+    },
+    "/api/v1/auth/ldap": {
+      "post": {
+        "summary": "LdapLogin LDAP 口令登录：口令只用于向目录服务器做一次绑定校验，不落库不落日志。账号不存在与口令错误统一\nINVALID_CREDENTIALS；失败次数限制与本地登录共用。",
+        "operationId": "ExternalAuthService_LdapLogin",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/LdapLoginResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/LdapLoginRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ExternalAuthService"
+        ]
+      }
+    },
+    "/api/v1/auth/providers": {
+      "get": {
+        "summary": "ListLoginProviders 登录页可用的身份源（只含启用的；匿名可读，只返回编码 / 名称 / 类型）。",
+        "operationId": "ExternalAuthService_ListLoginProviders",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListLoginProvidersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "ExternalAuthService"
         ]
       }
     },
@@ -20668,6 +20798,160 @@
         ]
       }
     },
+    "/api/v1/me/identities": {
+      "get": {
+        "summary": "ListMyIdentities 当前登录用户在各启用身份源下的绑定情况（自助接口）。",
+        "operationId": "ExternalAuthService_ListMyIdentities",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListMyIdentitiesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "ExternalAuthService"
+        ]
+      }
+    },
+    "/api/v1/me/identities/authorize": {
+      "post": {
+        "summary": "StartIdentityBind 当前登录用户发起绑定的跳转授权（自助接口）：同 StartExternalLogin，但 state 记下发起人。",
+        "operationId": "ExternalAuthService_StartIdentityBind",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/StartIdentityBindResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/StartIdentityBindRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ExternalAuthService"
+        ]
+      }
+    },
+    "/api/v1/me/identities/callback": {
+      "post": {
+        "summary": "CompleteIdentityBind 绑定回调（自助接口）：state 必须是当前用户自己发起的绑定；外部账号已绑定其它用户或当前\n用户在该身份源下已有绑定返回 EXTERNAL_IDENTITY_BOUND。",
+        "operationId": "ExternalAuthService_CompleteIdentityBind",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CompleteIdentityBindResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CompleteIdentityBindRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ExternalAuthService"
+        ]
+      }
+    },
+    "/api/v1/me/identities/ldap": {
+      "post": {
+        "summary": "BindLdapIdentity 当前登录用户绑定 LDAP 账号（自助接口）：提交 LDAP 账号口令，校验通过即绑定。",
+        "operationId": "ExternalAuthService_BindLdapIdentity",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/BindLdapIdentityResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/BindLdapIdentityRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ExternalAuthService"
+        ]
+      }
+    },
+    "/api/v1/me/identities/{provider}": {
+      "delete": {
+        "summary": "UnbindMyIdentity 当前登录用户解除在某身份源下的绑定（自助接口）；没有绑定时同样成功。",
+        "operationId": "ExternalAuthService_UnbindMyIdentity",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UnbindMyIdentityResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "provider",
+            "description": "provider 身份源编码。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ExternalAuthService"
+        ]
+      }
+    },
     "/api/v1/me/password": {
       "post": {
         "summary": "ChangeMyPassword 当前登录用户自助修改密码（自助接口，免授权；须 Bearer access token）：必须提供\n现密码，核对通过才改；成功后该用户全部刷新令牌作废（其它会话登出，当前访问令牌到期后需重新登录）。\n现密码不正确返回 PASSWORD_MISMATCH（400）；\n新密码明文不在 8-64 位返回 FIELD_DECODE（400）。管理员重置他人密码走 UserService/ResetUserPassword\n（不接受对本人操作）。",
@@ -28804,6 +29088,170 @@
         ]
       }
     },
+    "/api/v1/system/identity-provider": {
+      "get": {
+        "summary": "ListIdentityProviders 查询全部身份源（含停用的），按排序值、编码升序。",
+        "operationId": "IdentityProviderService_ListIdentityProviders",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListIdentityProvidersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "IdentityProviderService"
+        ]
+      },
+      "post": {
+        "summary": "CreateIdentityProvider 新建身份源（缺省停用；核对配置无误后再启用）。",
+        "operationId": "IdentityProviderService_CreateIdentityProvider",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateIdentityProviderResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateIdentityProviderRequest"
+            }
+          }
+        ],
+        "tags": [
+          "IdentityProviderService"
+        ]
+      }
+    },
+    "/api/v1/system/identity-provider/{id}": {
+      "delete": {
+        "summary": "DeleteIdentityProvider 删除身份源：该身份源下的全部账号绑定一并解除（只靠它登录的用户需要管理员重置密码）。",
+        "operationId": "IdentityProviderService_DeleteIdentityProvider",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteIdentityProviderResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 身份源标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "IdentityProviderService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateIdentityProvider 更新身份源：编码与类型不可改；密钥传非空即替换，留空保持原值。",
+        "operationId": "IdentityProviderService_UpdateIdentityProvider",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateIdentityProviderResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 身份源标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateIdentityProviderBody"
+            }
+          }
+        ],
+        "tags": [
+          "IdentityProviderService"
+        ]
+      }
+    },
+    "/api/v1/system/identity-provider/{id}/enabled": {
+      "put": {
+        "summary": "SetIdentityProviderEnabled 启停身份源；启用前要求必填配置与密钥齐全。",
+        "operationId": "IdentityProviderService_SetIdentityProviderEnabled",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SetIdentityProviderEnabledResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 身份源标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetIdentityProviderEnabledBody"
+            }
+          }
+        ],
+        "tags": [
+          "IdentityProviderService"
+        ]
+      }
+    },
     "/api/v1/system/login-log": {
       "get": {
         "summary": "ListLoginLogs 分页查询登录日志，page_size 上限 100。",
@@ -34382,6 +34830,28 @@
       },
       "title": "BatchUpdateCIsRequest 批量编辑请求；未传字段不修改。"
     },
+    "BindLdapIdentityRequest": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "title": "provider 身份源编码（类型须为 ldap）。"
+        },
+        "username": {
+          "type": "string",
+          "title": "username LDAP 登录名，1-128 字符。"
+        },
+        "password": {
+          "type": "string",
+          "title": "password LDAP 口令：允许 b64$ 前缀的 Base64 编码值或明文；只用于向目录服务器校验。"
+        }
+      },
+      "title": "BindLdapIdentityRequest 绑定 LDAP 账号请求。"
+    },
+    "BindLdapIdentityResponse": {
+      "type": "object",
+      "title": "BindLdapIdentityResponse 绑定 LDAP 账号响应。"
+    },
     "BindMyCicdIdentityRequest": {
       "type": "object",
       "properties": {
@@ -39617,6 +40087,61 @@
       },
       "title": "CompleteAction 流程通过后的自动动作：流程以「已完成」结束后由后台执行，结果以系统评论写在工单上。"
     },
+    "CompleteExternalLoginRequest": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "title": "state 发起授权时拿到的 state（回调地址上原样带回）。"
+        },
+        "code": {
+          "type": "string",
+          "title": "code 身份源回调带回的授权码（钉钉的参数名是 authCode）。"
+        }
+      },
+      "title": "CompleteExternalLoginRequest 回调换取令牌请求。"
+    },
+    "CompleteExternalLoginResponse": {
+      "type": "object",
+      "properties": {
+        "accessToken": {
+          "type": "string",
+          "title": "access_token 短效访问令牌。"
+        },
+        "expiresIn": {
+          "type": "string",
+          "format": "int64",
+          "title": "expires_in access_token 有效期，单位秒。"
+        },
+        "refreshToken": {
+          "type": "string",
+          "title": "refresh_token 刷新令牌原文，仅本次响应返回一次。"
+        },
+        "user": {
+          "$ref": "#/definitions/User",
+          "title": "user 登录用户实体（不含密码）。"
+        }
+      },
+      "title": "CompleteExternalLoginResponse 回调换取令牌响应（与 LoginResponse 同口径）。"
+    },
+    "CompleteIdentityBindRequest": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "title": "state 发起绑定时拿到的 state。"
+        },
+        "code": {
+          "type": "string",
+          "title": "code 身份源回调带回的授权码。"
+        }
+      },
+      "title": "CompleteIdentityBindRequest 绑定回调请求。"
+    },
+    "CompleteIdentityBindResponse": {
+      "type": "object",
+      "title": "CompleteIdentityBindResponse 绑定回调响应。"
+    },
     "CompletePostmortemBody": {
       "type": "object",
       "properties": {
@@ -40755,6 +41280,55 @@
         }
       },
       "title": "CreateHelmRepoResponse 新建 Helm 仓库响应。"
+    },
+    "CreateIdentityProviderRequest": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 编码：2-32 字符，小写字母开头，只含小写字母 / 数字 / 下划线 / 连字符；建后不可改。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 显示名，1-64 字符。"
+        },
+        "type": {
+          "type": "string",
+          "title": "type 类型：oidc / ldap / feishu / dingtalk / wecom；建后不可改。"
+        },
+        "sort": {
+          "type": "integer",
+          "format": "int32",
+          "title": "sort 登录页上的排序，小的在前。"
+        },
+        "autoCreate": {
+          "type": "boolean",
+          "title": "auto_create 外部账号没有绑定本地用户时是否自动建号。"
+        },
+        "matchEmail": {
+          "type": "boolean",
+          "title": "match_email 没有绑定时是否按已验证的邮箱关联已有本地用户。"
+        },
+        "config": {
+          "$ref": "#/definitions/IdentityProviderConfig",
+          "title": "config 非密钥配置。"
+        },
+        "secret": {
+          "type": "string",
+          "title": "secret 密钥明文（客户端密钥 / 应用 Secret / LDAP 绑定口令）；服务端加密存储，永不返回。"
+        }
+      },
+      "title": "CreateIdentityProviderRequest 新建身份源请求。"
+    },
+    "CreateIdentityProviderResponse": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "$ref": "#/definitions/IdentityProvider",
+          "title": "provider 新建的身份源。"
+        }
+      },
+      "title": "CreateIdentityProviderResponse 新建身份源响应。"
     },
     "CreateIncidentRequest": {
       "type": "object",
@@ -42462,6 +43036,10 @@
     "DeleteHelmRepoResponse": {
       "type": "object",
       "title": "DeleteHelmRepoResponse 删除 Helm 仓库响应。"
+    },
+    "DeleteIdentityProviderResponse": {
+      "type": "object",
+      "title": "DeleteIdentityProviderResponse 删除身份源响应。"
     },
     "DeleteInhibitResponse": {
       "type": "object",
@@ -47460,6 +48038,134 @@
       },
       "description": "Message that represents an arbitrary HTTP body. It should only be used for\npayload formats that can't be represented as JSON, such as raw binary or\nan HTML page.\n\n\nThis message can be used both in streaming and non-streaming API methods in\nthe request as well as the response.\n\nIt can be used as a top-level request field, which is convenient if one\nwants to extract parameters from either the URL or HTTP template into the\nrequest fields and also want access to the raw HTTP body.\n\nExample:\n\n    message GetResourceRequest {\n      // A unique request id.\n      string request_id = 1;\n\n      // The raw HTTP body is bound to this field.\n      google.api.HttpBody http_body = 2;\n\n    }\n\n    service ResourceService {\n      rpc GetResource(GetResourceRequest)\n        returns (google.api.HttpBody);\n      rpc UpdateResource(google.api.HttpBody)\n        returns (google.protobuf.Empty);\n\n    }\n\nExample with streaming methods:\n\n    service CaldavService {\n      rpc GetCalendar(stream google.api.HttpBody)\n        returns (stream google.api.HttpBody);\n      rpc UpdateCalendar(stream google.api.HttpBody)\n        returns (stream google.api.HttpBody);\n\n    }\n\nUse of this type only changes how the request and response bodies are\nhandled, all other features will continue to work unchanged."
     },
+    "IdentityProvider": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 身份源标识。"
+        },
+        "code": {
+          "type": "string",
+          "title": "code 编码（登录页与接口入参里用）。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 显示名。"
+        },
+        "type": {
+          "type": "string",
+          "title": "type 类型：oidc / ldap / feishu / dingtalk / wecom。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        },
+        "sort": {
+          "type": "integer",
+          "format": "int32",
+          "title": "sort 登录页上的排序，小的在前。"
+        },
+        "autoCreate": {
+          "type": "boolean",
+          "title": "auto_create 外部账号没有绑定本地用户时是否自动建号。"
+        },
+        "matchEmail": {
+          "type": "boolean",
+          "title": "match_email 没有绑定时是否按已验证的邮箱关联已有本地用户。"
+        },
+        "config": {
+          "$ref": "#/definitions/IdentityProviderConfig",
+          "title": "config 非密钥配置。"
+        },
+        "hasSecret": {
+          "type": "boolean",
+          "title": "has_secret 是否已保存密钥。"
+        },
+        "identityCount": {
+          "type": "string",
+          "format": "int64",
+          "title": "identity_count 已绑定的账号数。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 创建时间。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 更新时间。"
+        }
+      },
+      "title": "IdentityProvider 身份源实体（出参）；密钥不返回，只有 has_secret。"
+    },
+    "IdentityProviderConfig": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "title": "client_id 客户端标识：OIDC 的 client_id、飞书的 App ID、钉钉的 Client ID（原 AppKey）。企业微信与 LDAP 不用。"
+        },
+        "issuer": {
+          "type": "string",
+          "title": "issuer OIDC 签发方地址（https://…，服务端据此读取 /.well-known/openid-configuration）。仅 OIDC。"
+        },
+        "scopes": {
+          "type": "string",
+          "title": "scopes OIDC 申请的范围，空格分隔；缺省 \"openid profile email\"（必须含 openid）。仅 OIDC。"
+        },
+        "usernameClaim": {
+          "type": "string",
+          "title": "username_claim 自动建号时取登录名的声明；缺省 preferred_username。仅 OIDC。"
+        },
+        "corpId": {
+          "type": "string",
+          "title": "corp_id 企业标识：企业微信的 CorpID（必填）；钉钉的 CorpId（必填，只允许该组织的成员登录）。"
+        },
+        "agentId": {
+          "type": "string",
+          "title": "agent_id 企业微信自建应用的 AgentId。仅企业微信。"
+        },
+        "ldapUrl": {
+          "type": "string",
+          "title": "ldap_url 目录服务器地址：ldap://host:389 或 ldaps://host:636。仅 LDAP。"
+        },
+        "ldapStartTls": {
+          "type": "boolean",
+          "title": "ldap_start_tls 用 ldap:// 连接后升级为 TLS（StartTLS）。仅 LDAP。"
+        },
+        "ldapSkipVerify": {
+          "type": "boolean",
+          "title": "ldap_skip_verify 不校验服务器证书（仅用于自签证书的内网环境，有被中间人冒充的风险）。仅 LDAP。"
+        },
+        "ldapBindDn": {
+          "type": "string",
+          "title": "ldap_bind_dn 用来查找用户的服务账号 DN。仅 LDAP。"
+        },
+        "ldapBaseDn": {
+          "type": "string",
+          "title": "ldap_base_dn 查找用户的起点 DN。仅 LDAP。"
+        },
+        "ldapUserFilter": {
+          "type": "string",
+          "title": "ldap_user_filter 查找用户的过滤条件，必须含占位符 {username}（代入时按 LDAP 规则转义），\n如 (\u0026(objectClass=person)(uid={username}))。仅 LDAP。"
+        },
+        "ldapUsernameAttr": {
+          "type": "string",
+          "title": "ldap_username_attr 登录名属性（也是外部唯一标识）；缺省 uid（AD 用 sAMAccountName）。仅 LDAP。"
+        },
+        "ldapNameAttr": {
+          "type": "string",
+          "title": "ldap_name_attr 显示名属性；缺省 cn。仅 LDAP。"
+        },
+        "ldapEmailAttr": {
+          "type": "string",
+          "title": "ldap_email_attr 邮箱属性；缺省 mail。仅 LDAP。"
+        }
+      },
+      "title": "IdentityProviderConfig 身份源的非密钥配置；各类型只用到其中一部分字段，其余留空。"
+    },
     "ImpactNode": {
       "type": "object",
       "properties": {
@@ -50310,6 +51016,47 @@
       },
       "title": "KubeToken 限时 kubeconfig 令牌。"
     },
+    "LdapLoginRequest": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "title": "provider 身份源编码（类型须为 ldap）。"
+        },
+        "username": {
+          "type": "string",
+          "title": "username LDAP 登录名，1-128 字符。"
+        },
+        "password": {
+          "type": "string",
+          "title": "password 口令：允许 b64$ 前缀的 Base64 编码值（前端统一编码）或明文；只用于向目录服务器校验，绝不落库落日志。"
+        }
+      },
+      "title": "LdapLoginRequest LDAP 口令登录请求。"
+    },
+    "LdapLoginResponse": {
+      "type": "object",
+      "properties": {
+        "accessToken": {
+          "type": "string",
+          "title": "access_token 短效访问令牌。"
+        },
+        "expiresIn": {
+          "type": "string",
+          "format": "int64",
+          "title": "expires_in access_token 有效期，单位秒。"
+        },
+        "refreshToken": {
+          "type": "string",
+          "title": "refresh_token 刷新令牌原文，仅本次响应返回一次。"
+        },
+        "user": {
+          "$ref": "#/definitions/User",
+          "title": "user 登录用户实体（不含密码）。"
+        }
+      },
+      "title": "LdapLoginResponse LDAP 口令登录响应（与 LoginResponse 同口径）。"
+    },
     "Link": {
       "type": "object",
       "properties": {
@@ -51642,6 +52389,20 @@
       },
       "title": "ListHostsResponse 查询宿主实例响应。"
     },
+    "ListIdentityProvidersResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/IdentityProvider"
+          },
+          "title": "items 全部身份源。"
+        }
+      },
+      "title": "ListIdentityProvidersResponse 查询身份源列表响应。"
+    },
     "ListIncidentAlertsResponse": {
       "type": "object",
       "properties": {
@@ -52162,6 +52923,20 @@
       },
       "title": "ListLoginLogsResponse 分页查询登录日志响应。"
     },
+    "ListLoginProvidersResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LoginProvider"
+          },
+          "title": "items 启用的身份源，按排序值、编码升序。"
+        }
+      },
+      "title": "ListLoginProvidersResponse 查询登录页身份源响应。"
+    },
     "ListMcpServersResponse": {
       "type": "object",
       "properties": {
@@ -52395,6 +53170,20 @@
         }
       },
       "title": "ListMyDelegationsResponse 查询我的代理设置响应。"
+    },
+    "ListMyIdentitiesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/MyIdentity"
+          },
+          "title": "items 各启用身份源下的绑定情况（已绑定但身份源已停用的也列出）。"
+        }
+      },
+      "title": "ListMyIdentitiesResponse 查询本人绑定情况响应。"
     },
     "ListOncallGroupOptionsResponse": {
       "type": "object",
@@ -53137,6 +53926,24 @@
         }
       },
       "title": "LoginLog 登录日志实体。"
+    },
+    "LoginProvider": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 编码。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 显示名。"
+        },
+        "type": {
+          "type": "string",
+          "title": "type 类型：oidc / ldap / feishu / dingtalk / wecom（ldap 走账号口令表单，其余走跳转授权）。"
+        }
+      },
+      "title": "LoginProvider 登录页上的一个身份源。"
     },
     "LoginRequest": {
       "type": "object",
@@ -53891,6 +54698,42 @@
         }
       },
       "title": "MuteSpec 屏蔽规则的可编辑内容（新建、编辑、预览共用）。"
+    },
+    "MyIdentity": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "title": "provider 身份源编码。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 身份源显示名。"
+        },
+        "type": {
+          "type": "string",
+          "title": "type 身份源类型。"
+        },
+        "bound": {
+          "type": "boolean",
+          "title": "bound 是否已绑定。"
+        },
+        "displayName": {
+          "type": "string",
+          "title": "display_name 已绑定的外部账号显示名；未绑定为空。"
+        },
+        "bindTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "bind_time 绑定时间；未绑定不返回。"
+        },
+        "lastLoginTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "last_login_time 最近一次用它登录的时间；没有不返回。"
+        }
+      },
+      "title": "MyIdentity 当前用户在一个身份源下的绑定情况。"
     },
     "NamedCount": {
       "type": "object",
@@ -60282,6 +61125,20 @@
       },
       "title": "SetGroupRoleScopesResponse 设置分组角色授权响应。"
     },
+    "SetIdentityProviderEnabledBody": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        }
+      },
+      "title": "SetIdentityProviderEnabledRequest 启停身份源请求。"
+    },
+    "SetIdentityProviderEnabledResponse": {
+      "type": "object",
+      "title": "SetIdentityProviderEnabledResponse 启停身份源响应。"
+    },
     "SetMcpServerEnabledBody": {
       "type": "object",
       "properties": {
@@ -61483,6 +62340,62 @@
         }
       },
       "title": "Space 知识空间。"
+    },
+    "StartExternalLoginRequest": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "title": "provider 身份源编码。"
+        },
+        "redirectUri": {
+          "type": "string",
+          "title": "redirect_uri 授权后浏览器回到的前端回调页地址：\u003c站点地址\u003e/user/login/callback（http / https，不带查询串与片段）。\n须与在身份源侧登记的回调地址一致。"
+        }
+      },
+      "title": "StartExternalLoginRequest 发起跳转授权请求。"
+    },
+    "StartExternalLoginResponse": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "title": "url 身份源的授权地址，前端整页跳转过去。"
+        },
+        "state": {
+          "type": "string",
+          "title": "state 一次性 state 原文（十分钟有效）。"
+        }
+      },
+      "title": "StartExternalLoginResponse 发起跳转授权响应。"
+    },
+    "StartIdentityBindRequest": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "title": "provider 身份源编码。"
+        },
+        "redirectUri": {
+          "type": "string",
+          "title": "redirect_uri 授权后浏览器回到的前端回调页地址（同 StartExternalLoginRequest.redirect_uri）。"
+        }
+      },
+      "title": "StartIdentityBindRequest 发起绑定授权请求。"
+    },
+    "StartIdentityBindResponse": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "title": "url 身份源的授权地址，前端整页跳转过去。"
+        },
+        "state": {
+          "type": "string",
+          "title": "state 一次性 state 原文（十分钟有效）。"
+        }
+      },
+      "title": "StartIdentityBindResponse 发起绑定授权响应。"
     },
     "StartInstanceRequest": {
       "type": "object",
@@ -63462,6 +64375,10 @@
       },
       "title": "UnackAlertResponse 取消认领告警事件响应。"
     },
+    "UnbindMyIdentityResponse": {
+      "type": "object",
+      "title": "UnbindMyIdentityResponse 解除绑定响应。"
+    },
     "UnclaimCIBody": {
       "type": "object",
       "title": "UnclaimCIRequest 解除同步托管请求。"
@@ -64493,6 +65410,47 @@
         }
       },
       "title": "UpdateHelmRepoResponse 编辑 Helm 仓库响应。"
+    },
+    "UpdateIdentityProviderBody": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 显示名，1-64 字符。"
+        },
+        "sort": {
+          "type": "integer",
+          "format": "int32",
+          "title": "sort 登录页上的排序，小的在前。"
+        },
+        "autoCreate": {
+          "type": "boolean",
+          "title": "auto_create 外部账号没有绑定本地用户时是否自动建号。"
+        },
+        "matchEmail": {
+          "type": "boolean",
+          "title": "match_email 没有绑定时是否按已验证的邮箱关联已有本地用户。"
+        },
+        "config": {
+          "$ref": "#/definitions/IdentityProviderConfig",
+          "title": "config 非密钥配置。"
+        },
+        "secret": {
+          "type": "string",
+          "title": "secret 新密钥明文；留空保持原值。"
+        }
+      },
+      "title": "UpdateIdentityProviderRequest 更新身份源请求（整体覆盖除编码、类型、启停之外的字段）。"
+    },
+    "UpdateIdentityProviderResponse": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "$ref": "#/definitions/IdentityProvider",
+          "title": "provider 更新后的身份源。"
+        }
+      },
+      "title": "UpdateIdentityProviderResponse 更新身份源响应。"
     },
     "UpdateIncidentBody": {
       "type": "object",

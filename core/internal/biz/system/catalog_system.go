@@ -163,6 +163,37 @@ var catalogSystemAdmin = []MenuSpec{
 		},
 	},
 	{
+		Code: "system.identity",
+		Name: "登录方式",
+		// 三方登录身份源（OIDC / LDAP / 飞书 / 钉钉 / 企业微信）的管理页。登录页与个人设置里的账号绑定走
+		// 匿名 / 自助接口，不在可授权枚举内。
+		DefaultOps: []string{
+			"/system.v1.IdentityProviderService/ListIdentityProviders",
+		},
+		Elements: []ElementSpec{
+			{
+				Code: "system.identity.create",
+				Name: "新建身份源",
+				Ops:  []string{"/system.v1.IdentityProviderService/CreateIdentityProvider"},
+			},
+			{
+				Code: "system.identity.edit",
+				Name: "编辑身份源",
+				Ops:  []string{"/system.v1.IdentityProviderService/UpdateIdentityProvider"},
+			},
+			{
+				Code: "system.identity.status",
+				Name: "启停身份源",
+				Ops:  []string{"/system.v1.IdentityProviderService/SetIdentityProviderEnabled"},
+			},
+			{
+				Code: "system.identity.delete",
+				Name: "删除身份源",
+				Ops:  []string{"/system.v1.IdentityProviderService/DeleteIdentityProvider"},
+			},
+		},
+	},
+	{
 		Code: "system.plugin",
 		Name: "插件管理",
 		// 插件包登记页（kit/plugin 的管理面）：列表带在线实例汇总，详情带各宿主实例的状态；
