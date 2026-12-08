@@ -25,13 +25,14 @@ var (
 // operationLogRepo system_operation_log 的 PostgreSQL 实现：批量 COPY 写入；保留期清理随写入顺带触发
 // （与登录日志同一做法）。
 type operationLogRepo struct {
-	data      *basedata.Data
+	data *basedata.Data
+	// retention 保留期（data.audit_retention）：操作日志自己的，以及顺带清理的配置变更留痕的；0 = 永久保留。
+	retention AuditRetention
 	lastPurge atomic.Int64
 }
 
 // 写入与保留期参数。
 const (
-	operationLogRetention       = 180 * 24 * time.Hour
 	operationLogPurgeInterval   = time.Hour
 	operationLogPurgeBatch      = 5000
 	operationLogPurgeMaxBatches = 40
@@ -39,8 +40,8 @@ const (
 )
 
 // NewOperationLogRepo new an operationLogRepo.
-func NewOperationLogRepo(data *basedata.Data) *operationLogRepo {
-	return &operationLogRepo{data: data}
+func NewOperationLogRepo(data *basedata.Data, retention *AuditRetention) *operationLogRepo {
+	return &operationLogRepo{data: data, retention: *retention}
 }
 
 var operationLogColumns = []string{"id", "user_id", "username", "operation", "code", "title", "target", "ip", "conversation_id", "status", "reason", "latency_ms", "request", "create_time"}
@@ -113,7 +114,16 @@ func (r *operationLogRepo) maybePurge() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), operationLogPurgeTimeout)
 		defer cancel()
-		before := time.Now().Add(-operationLogRetention)
+		// 配置变更留痕（资源模型变更审计 / 插件审计 / 值班变更记录）没有自己的后台循环，借这里每小时一次的
+		// 触发顺带清理；缺省不配置保留期，什么都不删。
+		if err := purgeConfigChanges(ctx, r.data.Pool, r.retention.ConfigChange, time.Now()); err != nil {
+			slog.WarnContext(ctx, "purge config change audits failed", "error", err)
+		}
+		// 保留期为 0 = 永久保留：绝不能落到下面的删除（「早于此刻」会把整张表删空）。
+		if r.retention.OperationLog <= 0 {
+			return
+		}
+		before := time.Now().Add(-r.retention.OperationLog)
 		for range operationLogPurgeMaxBatches {
 			tag, err := r.data.Pool.Exec(ctx,
 				`DELETE FROM system_operation_log WHERE id IN (
@@ -131,6 +141,9 @@ const operationLogSelectColumns = "id, user_id, username, operation, code, title
 // ListOperationLogs implements biz.OperationLogReader（dbx.Page）。
 func (r *operationLogRepo) ListOperationLogs(ctx context.Context, filter biz.OperationLogFilter, page, pageSize int64) ([]*biz.OperationLog, int64, error) {
 	cond := dbx.Where().Keyword([]string{"username"}, filter.Username)
+	if filter.ID != "" {
+		cond.And("id = ?::uuid", filter.ID) // 主键点查
+	}
 	if filter.UserID != "" {
 		cond.And("user_id = ?::uuid", filter.UserID)
 	}

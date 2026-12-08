@@ -252,6 +252,8 @@ message GetOverviewRequest {
     gte: 1
     lte: 90
   }];
+  // timezone 变更趋势按哪个时区的自然日分日（IANA 时区名），可选；留空或无法识别时按服务端时区。
+  string timezone = 2 [(buf.validate.field).string.max_len = 64];
 }
 
 // GetOverviewResponse 查询运营概览响应（全部数字受数据范围约束）。
@@ -418,6 +420,8 @@ message ListSchemaAuditRequest {
   // from / to 发生时间范围，可选。
   optional google.protobuf.Timestamp from = 8;
   optional google.protobuf.Timestamp to = 9;
+  // request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。
+  optional string request_id = 10 [(buf.validate.field).string.max_len = 64];
 }
 
 // ListSchemaAuditResponse 查询模型变更审计响应。

@@ -23,7 +23,7 @@ func NewOperationLogService(uc *biz.OperationLogUsecase) *OperationLogService {
 // ListOperationLogs implements proto OperationLogService/ListOperationLogs.
 func (s *OperationLogService) ListOperationLogs(ctx context.Context, req *v1.ListOperationLogsRequest) (*v1.ListOperationLogsResponse, error) {
 	filter := biz.OperationLogFilter{
-		Username: req.GetUsername(), UserID: req.GetUserId(), Operation: req.GetOperation(), Target: req.GetTarget(), Failed: req.Failed,
+		ID: req.GetId(), Username: req.GetUsername(), UserID: req.GetUserId(), Operation: req.GetOperation(), Target: req.GetTarget(), Failed: req.Failed,
 	}
 	if req.StartTime != nil {
 		t := req.StartTime.AsTime()

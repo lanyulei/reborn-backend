@@ -10,6 +10,7 @@ import (
 	v1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
+	kitoperator "github.com/lanyulei/reborn/backend/kit/operator"
 
 	"github.com/go-kratos/kratos/v3/transport"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -22,7 +23,7 @@ const maxRequestIDBytes = 64
 // requestIDHeader 客户端 / 网关透传请求 ID 的头。
 const requestIDHeader = "X-Request-Id"
 
-// actorFromContext 取操作者（JWT 用户 ID）与请求 ID（X-Request-Id 头）。
+// actorFromContext 取操作者（JWT 用户 ID）与请求 ID（X-Request-Id 头；没带则用服务端请求 ID）。
 func actorFromContext(ctx context.Context) (biz.Actor, error) {
 	userID, err := systemservice.UserIDFromContext(ctx)
 	if err != nil {
@@ -31,6 +32,10 @@ func actorFromContext(ctx context.Context) (biz.Actor, error) {
 	actor := biz.Actor{UserID: userID}
 	if tr, ok := transport.FromServerContext(ctx); ok && tr != nil {
 		actor.RequestID = requestID(tr.RequestHeader().Get(requestIDHeader))
+	}
+	// 客户端 / 网关没带请求 ID 时用服务端的（= 这次调用在操作日志里那一行的 ID），变更历史就能对回操作日志。
+	if actor.RequestID == "" {
+		actor.RequestID = kitoperator.RequestID(ctx)
 	}
 	return actor, nil
 }

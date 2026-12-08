@@ -227,6 +227,9 @@ func (r *schemaAuditRepo) List(ctx context.Context, filter biz.SchemaAuditFilter
 	if filter.To != nil {
 		add("a.create_time <= ?", *filter.To)
 	}
+	if filter.RequestID != "" {
+		add("a.request_id = ?", filter.RequestID)
+	}
 	from := " FROM cmdb_schema_audit a WHERE " + strings.Join(where, " AND ")
 	var total int64
 	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*)"+from, args...).Scan(&total); err != nil {
@@ -389,8 +392,14 @@ func (r *overviewRepo) Stats(ctx context.Context, filter biz.OverviewFilter) (*b
 	for i := len(args); i >= 1; i-- { // 占位符整体后移一位（$1 让给 since）
 		trendScope = strings.ReplaceAll(trendScope, "$"+strconv.Itoa(i), "$"+strconv.Itoa(i+1))
 	}
+	// 分日：指定了时区就按它的自然日（时区名走实参，排在最后），否则按数据库会话时区（原口径）。
+	dayExpr := "h.create_time"
+	if filter.Timezone != "" {
+		trendArgs = append(trendArgs, filter.Timezone)
+		dayExpr = "h.create_time AT TIME ZONE $" + strconv.Itoa(len(trendArgs)) + "::text"
+	}
 	rows, err := r.data.Pool.Query(ctx,
-		`SELECT to_char(date_trunc('day', h.create_time), 'YYYY-MM-DD'), h.action, count(*)
+		`SELECT to_char(date_trunc('day', `+dayExpr+`), 'YYYY-MM-DD'), h.action, count(*)
 		   FROM cmdb_ci_history h JOIN cmdb_ci c ON c.id = h.ci_id
 		  WHERE h.create_time >= $1`+trendScope+` GROUP BY 1, 2 ORDER BY 1, 2`, trendArgs...)
 	if err != nil {

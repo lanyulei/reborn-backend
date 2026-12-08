@@ -794,7 +794,7 @@ func (s *CmdbCIService) ListHistory(ctx context.Context, req *v1.ListHistoryRequ
 	}
 	filter := biz.HistoryFilter{
 		ModelCodes: narrow.ModelCodes, Envs: narrow.Envs, Grants: narrow.Grants, ModelCode: req.GetModelCode(), Action: req.GetAction(),
-		Operator: req.GetOperator(), Keyword: req.GetKeyword(),
+		Operator: req.GetOperator(), Keyword: req.GetKeyword(), RequestID: req.GetRequestId(),
 	}
 	if req.From != nil {
 		from := req.GetFrom().AsTime()
@@ -803,6 +803,10 @@ func (s *CmdbCIService) ListHistory(ctx context.Context, req *v1.ListHistoryRequ
 	if req.To != nil {
 		to := req.GetTo().AsTime()
 		filter.To = &to
+	}
+	// 历史表按月分区、没有 request_id 索引：按请求 ID 查必须带时间窗口，否则是对全部分区的扫描。
+	if filter.RequestID != "" && (filter.From == nil || filter.To == nil) {
+		return nil, kerrors.BadRequest(v1.ErrorReason_CMDB_CI_INVALID.String(), "request_id requires both from and to")
 	}
 	items, total, err := s.uc.ListHistoryScoped(ctx, scope, filter, req.GetPage(), int64(req.GetPageSize()))
 	if err != nil {

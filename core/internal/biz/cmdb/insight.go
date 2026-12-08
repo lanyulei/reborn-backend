@@ -88,6 +88,8 @@ type OverviewFilter struct {
 	Grants []ScopeGrant
 	// Since 变更趋势起点。
 	Since time.Time
+	// Timezone 变更趋势分日的时区（IANA 名）；为空 = 数据库会话时区。
+	Timezone string
 }
 
 // OverviewCount 一个维度取值上的资源数。
@@ -246,7 +248,17 @@ func (uc *InsightUsecase) SetFavorite(ctx context.Context, userID, modelCode str
 }
 
 // Overview 运营概览：days 越界时规整到 [1, OverviewMaxDays]，0 取缺省。
-func (uc *InsightUsecase) Overview(ctx context.Context, filter OverviewFilter, days int32) (*Overview, error) {
+//
+// timezone 变更趋势与回看窗口按哪个时区的自然日算；留空或无法识别（"Local" 取决于部署机器）时按服务端时区，
+// 与此前一致。
+func (uc *InsightUsecase) Overview(ctx context.Context, filter OverviewFilter, days int32, timezone string) (*Overview, error) {
+	loc := time.Local
+	filter.Timezone = ""
+	if timezone = strings.TrimSpace(timezone); timezone != "" && timezone != "Local" {
+		if l, err := time.LoadLocation(timezone); err == nil {
+			loc, filter.Timezone = l, l.String()
+		}
+	}
 	if days <= 0 {
 		days = OverviewDefaultDays
 	}
@@ -255,7 +267,7 @@ func (uc *InsightUsecase) Overview(ctx context.Context, filter OverviewFilter, d
 	}
 	// 结果按（数据范围，回看天数）缓存 qualityCacheTTL：概览是十来条聚合查询，多人同时打开看板、
 	// 前端轮询都只扫一遍；看板允许分钟级延迟。并发未命中合并为一次计算。
-	key := qualityCacheKey(filter) + "/" + strconv.Itoa(int(days))
+	key := qualityCacheKey(filter) + "/" + strconv.Itoa(int(days)) + "/" + filter.Timezone
 	uc.overviewMu.Lock()
 	if e, ok := uc.overviewCache[key]; ok && time.Since(e.at) < qualityCacheTTL {
 		uc.overviewMu.Unlock()
@@ -264,8 +276,8 @@ func (uc *InsightUsecase) Overview(ctx context.Context, filter OverviewFilter, d
 	uc.overviewMu.Unlock()
 	v, err, _ := uc.overviewFlight.Do(key, func() (any, error) {
 		// 回看窗口含今天：起点为 (days-1) 天前的零点。
-		now := time.Now()
-		filter.Since = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -int(days-1))
+		now := time.Now().In(loc)
+		filter.Since = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -int(days-1))
 		octx, cancel := context.WithTimeout(context.WithoutCancel(ctx), qualityQueryTimeout)
 		defer cancel()
 		out, err := uc.overview.Stats(octx, filter)

@@ -71,8 +71,8 @@ func (r *statsRepo) Overview(ctx context.Context, businessID string, now time.Ti
 	return o, nil
 }
 
-// Trend implements biz.StatsRepo（桶起点按 UTC）。
-func (r *statsRepo) Trend(ctx context.Context, sr biz.StatsRange, bucket string) ([]*biz.TrendPoint, error) {
+// Trend implements biz.StatsRepo（桶起点按 timezone 的墙上时间，只含有故障的桶）。
+func (r *statsRepo) Trend(ctx context.Context, sr biz.StatsRange, bucket, timezone string) ([]*biz.TrendPoint, error) {
 	unit := map[string]string{"day": "day", "week": "week", "month": "month"}[bucket]
 	if unit == "" {
 		return nil, fmt.Errorf("incident trend: unknown bucket %q", bucket)
@@ -80,7 +80,7 @@ func (r *statsRepo) Trend(ctx context.Context, sr biz.StatsRange, bucket string)
 	var a sqlArgs
 	where := rangeWhere(&a, sr)
 	rows, err := r.data.Pool.Query(ctx,
-		"SELECT date_trunc('"+unit+"', i.open_time AT TIME ZONE 'UTC') AS b, i.severity, count(*)::int, "+
+		"SELECT date_trunc('"+unit+"', i.open_time AT TIME ZONE "+a.add(timezone)+"::text) AS b, i.severity, count(*)::int, "+
 			"COALESCE(sum(EXTRACT(EPOCH FROM (COALESCE(i.resolve_time, now()) - i.occur_time))), 0)::bigint FROM incident_record i WHERE "+where+
 			" GROUP BY b, i.severity ORDER BY b", a.args...)
 	if err != nil {

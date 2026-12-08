@@ -434,26 +434,6 @@ var catalogK8s = []MenuSpec{
 		},
 	},
 	{
-		Code: "k8s.audit",
-		Name: "操作审计",
-		// 变更记录与终端会话记录；集群选项用于筛选。
-		DefaultOps: []string{
-			"/k8s.v1.K8sAuditService/ListAudits",
-			"/k8s.v1.K8sAuditService/GetAudit",
-			"/k8s.v1.K8sAuditService/ListExecSessions",
-			"/k8s.v1.K8sClusterService/ListClusterOptions",
-		},
-		Elements: []ElementSpec{
-			{
-				Code: "k8s.audit.replay",
-				Name: "回放终端录制",
-				Ops: []string{
-					"/k8s.v1.K8sGovernanceService/GetExecRecord",
-				},
-			},
-		},
-	},
-	{
 		Code: "k8s.inspection",
 		Name: "巡检",
 		// 巡检记录与发现项；集群选项用于选择集群。

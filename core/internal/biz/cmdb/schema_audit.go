@@ -49,6 +49,8 @@ type SchemaAuditFilter struct {
 	Keyword string
 	From    *time.Time
 	To      *time.Time
+	// RequestID 按请求 ID 精确匹配（= 操作日志的日志 ID）。
+	RequestID string
 }
 
 // SchemaAuditRepo 模型变更审计仓储接口。

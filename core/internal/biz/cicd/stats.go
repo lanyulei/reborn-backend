@@ -61,19 +61,56 @@ func (uc *StatsUsecase) Stats(ctx context.Context, userID string, q StatsQuery) 
 	if err != nil {
 		return nil, err
 	}
+	// 时区留空或无法识别（浏览器报出的名称较新 / 异常）时退回缺省，页面照常可用；"Local" 取决于部署机器。
+	loc, err := time.LoadLocation(strings.TrimSpace(q.Timezone))
+	if err != nil || strings.TrimSpace(q.Timezone) == "" || loc.String() == "Local" {
+		loc, _ = time.LoadLocation(statsDefaultTimezone)
+	}
+	if loc == nil {
+		loc = time.FixedZone(statsDefaultTimezone, 8*3600)
+	}
+	q.Timezone = loc.String()
 	ids, ok := VisibleProjectIDs(access, q.ProjectID)
 	if !ok {
-		return &Stats{Timezone: "Asia/Shanghai"}, nil
+		return &Stats{Timezone: q.Timezone}, nil
 	}
 	if ids != nil && len(ids) == 0 {
-		return &Stats{Timezone: "Asia/Shanghai"}, nil
+		return &Stats{Timezone: q.Timezone}, nil
 	}
 	q.ProjectIDs = ids
 	if q.Days <= 0 || q.Days > 90 {
 		q.Days = 30
 	}
-	since := uc.clock().AddDate(0, 0, -q.Days)
-	return uc.stats.Stats(ctx, q, since)
+	// 「近 N 天」按该时区的自然日，含今天：起点是 N-1 天前的零点（与工单 / 作业统计同一口径）。
+	local := uc.clock().In(loc)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	st, err := uc.stats.Stats(ctx, q, today.AddDate(0, 0, -q.Days+1))
+	if err != nil {
+		return nil, err
+	}
+	st.Trend = fillRunTrend(st.Trend, today, q.Days)
+	return st, nil
+}
+
+// statsDefaultTimezone 运行统计未指定时区时的分日时区。
+const statsDefaultTimezone = "Asia/Shanghai"
+
+// fillRunTrend 把趋势补成连续的 days 天（没有运行的日期补零），截止到 today 所在的自然日。
+func fillRunTrend(trend []TrendPoint, today time.Time, days int) []TrendPoint {
+	byDay := make(map[string]TrendPoint, len(trend))
+	for _, p := range trend {
+		byDay[p.Day] = p
+	}
+	out := make([]TrendPoint, 0, days)
+	for i := days - 1; i >= 0; i-- {
+		day := today.AddDate(0, 0, -i).Format("2006-01-02")
+		if p, ok := byDay[day]; ok {
+			out = append(out, p)
+		} else {
+			out = append(out, TrendPoint{Day: day})
+		}
+	}
+	return out
 }
 
 // Overview 平台总览。

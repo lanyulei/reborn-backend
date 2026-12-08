@@ -54,6 +54,8 @@ message StatsRangeRequest {
       "month"
     ]
   }];
+  // timezone 趋势按哪个时区的自然日 / 周 / 月分桶（IANA 时区名），可选；缺省 UTC。
+  string timezone = 5 [(buf.validate.field).string.max_len = 64];
 }
 
 message SeverityCount {

@@ -233,7 +233,7 @@ func TestIntegration_BuiltinModelsAreValid(t *testing.T) {
 	}
 }
 
-// 与代码的约定：采集器写入的三个模型与关系类型存在，采集器写的每个属性都有同步可写的字段且取值过得了校验；
+// 与代码的约定：采集器写入的各个模型与关系类型存在，采集器写的每个属性都有同步可写的字段且取值过得了校验；
 // 监控拓扑缺省配置引用的 host_runs_vm / uplink 可用；唯一规则在资源写入时生效。
 func TestIntegration_BuiltinModelsKeepTheContracts(t *testing.T) {
 	e := newBuiltinEnv(t)
@@ -252,6 +252,25 @@ func TestIntegration_BuiltinModelsKeepTheContracts(t *testing.T) {
 		},
 		cmdbcontract.ModelVirtualMachine: {
 			"power_state": "On", "os": "Ubuntu Linux (64-bit)", "vcpu": 4, "memory_gb": 16, "ip": "10.1.1.21",
+		},
+		cmdbcontract.ModelCloudDatabase: {
+			"provider": cmdbcontract.ProviderAliyun, "instance_id": "rm-1", "db_type": "mysql", "engine_version": "8.0",
+		},
+		cmdbcontract.ModelCloudDisk: {
+			"provider": cmdbcontract.ProviderAliyun, "instance_id": "d-1", "disk_type": "data", "size_gb": 200,
+			"encrypted": true, "delete_with_instance": false,
+		},
+		cmdbcontract.ModelCloudVPC: {
+			"provider": cmdbcontract.ProviderAliyun, "instance_id": "vpc-1", "cidr": "10.0.0.0/16", "is_default": false,
+		},
+		cmdbcontract.ModelCloudSubnet: {
+			"provider": cmdbcontract.ProviderAliyun, "instance_id": "vsw-1", "cidr": "10.0.0.0/24", "region": "cn-hangzhou", "is_default": false,
+		},
+		cmdbcontract.ModelCloudEIP: {
+			"provider": cmdbcontract.ProviderAliyun, "instance_id": "eip-1", "ip_address": "47.96.1.2",
+		},
+		cmdbcontract.ModelCloudSecurityGroup: {
+			"provider": cmdbcontract.ProviderAliyun, "instance_id": "sg-1", "region": "cn-hangzhou",
 		},
 	}
 	created := map[string]*biz.CI{}
@@ -317,12 +336,9 @@ func TestIntegration_BuiltinModelsKeepTheContracts(t *testing.T) {
 	domain := e.create("domain", "example.com", map[string]any{"registrar": "阿里云", "expire_at": "2027-12-01T00:00:00Z"})
 	record := e.create("dns_record", "www.example.com", map[string]any{"rr": "www", "record_type": "A", "value": "47.96.9.9", "fqdn": "www.example.com"})
 	cert := e.create("certificate", "*.example.com", map[string]any{"common_name": "*.example.com", "valid_to": "2027-06-01T00:00:00Z", "fingerprint": "AB:CD"})
-	vpc := e.create("cloud_vpc", "vpc-prod", map[string]any{"provider": "aliyun", "instance_id": "vpc-1", "cidr": "10.0.0.0/16"})
-	subnet := e.create("cloud_subnet", "vsw-prod-h", map[string]any{"provider": "aliyun", "instance_id": "vsw-1", "cidr": "10.0.0.0/24"})
-	cloudDisk := e.create("cloud_disk", "d-data", map[string]any{"provider": "aliyun", "instance_id": "d-1", "disk_type": "data", "size_gb": 200})
-	eip := e.create("cloud_eip", "eip-web", map[string]any{"provider": "aliyun", "instance_id": "eip-1", "ip_address": "47.96.1.2"})
-	sg := e.create("cloud_security_group", "sg-web", map[string]any{"provider": "aliyun", "instance_id": "sg-1"})
-	e.create("cloud_database", "rds-order", map[string]any{"provider": "aliyun", "instance_id": "rm-1", "db_type": "mysql", "engine_version": "8.0"})
+	vpc, subnet := created[cmdbcontract.ModelCloudVPC], created[cmdbcontract.ModelCloudSubnet]
+	cloudDisk, eip := created[cmdbcontract.ModelCloudDisk], created[cmdbcontract.ModelCloudEIP]
+	sg := created[cmdbcontract.ModelCloudSecurityGroup]
 	e.link(domain, "domain_has_record", biz.DirectionOutgoing, record)
 	e.link(record, "record_resolves_to", biz.DirectionOutgoing, lb)
 	e.link(lb, "lb_backend", biz.DirectionOutgoing, cloudHost)

@@ -456,7 +456,7 @@ func (s *TicketService) GetTicketStats(ctx context.Context, req *v1.GetTicketSta
 		return nil, err
 	}
 	resp := &v1.GetTicketStatsResponse{
-		Total: st.Total, ByStatus: counts(st.ByStatus, 1, 2, 3, 4, 5), ByPriority: counts(st.ByPriority, 1, 2, 3, 4),
+		Total: st.Total, Processing: st.Processing, ByStatus: counts(st.ByStatus, 1, 2, 3, 4, 5), ByPriority: counts(st.ByPriority, 1, 2, 3, 4),
 		AvgResolveSeconds: st.AvgResolveSeconds, ResponseSlaTotal: st.ResponseTotal, ResponseSlaMet: st.ResponseMet,
 		ResolveSlaTotal: st.ResolveTotal, ResolveSlaMet: st.ResolveMet, Rated: st.Rated, AvgRating: st.AvgRating,
 		ByTemplate: make([]*v1.TicketCount, 0, len(st.ByTemplate)), Trend: make([]*v1.TicketTrendPoint, 0, len(st.Trend)),

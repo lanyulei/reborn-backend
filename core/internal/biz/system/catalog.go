@@ -48,6 +48,7 @@ var permissionCatalog = slices.Concat(
 	catalogSystem,
 	catalogWorkflow,
 	catalogTicket,
+	catalogAudit,
 	catalogSystemAdmin,
 	catalogNotify,
 	catalogAssistant,

@@ -416,6 +416,9 @@ message ListHistoryRequest {
   // from / to 发生时间范围，可选。
   optional google.protobuf.Timestamp from = 7;
   optional google.protobuf.Timestamp to = 8;
+  // request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。
+  // 变更历史按月分区且没有 request_id 索引：带这个条件时必须同时给 from 与 to，把扫描限在一小段时间里。
+  optional string request_id = 9 [(buf.validate.field).string.max_len = 64];
 }
 
 // ListHistoryResponse 全局变更审计查询响应。

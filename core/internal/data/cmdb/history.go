@@ -141,6 +141,9 @@ func (r *historyRepo) List(ctx context.Context, filter biz.HistoryFilter, page, 
 	if filter.To != nil {
 		add("h.create_time <= ?", *filter.To)
 	}
+	if filter.RequestID != "" {
+		add("h.request_id = ?", filter.RequestID)
+	}
 	from := " FROM cmdb_ci_history h JOIN cmdb_ci c ON c.id = h.ci_id WHERE " + strings.Join(where, " AND ")
 	// 总数只数到上限：全局审计不带时间条件时是对整张历史表的计数，每翻一页数一次、越积越慢；超过上限的
 	// 分页显示「historyCountCap+」即可，翻到那之后的页没有意义。

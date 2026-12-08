@@ -653,9 +653,7 @@ func (uc *GovernanceUsecase) AuthorizeKube(ctx context.Context, bearer, clusterI
 		id.Emergency = true
 	}
 	id.ClientIP = clientIP
-	if rid, err := idgen.NewID(); err == nil {
-		id.RequestID = rid
-	}
+	id.RequestID = requestID(ctx)
 	base, sign, err := uc.router.Route(ctx, id, clusterID)
 	if err != nil {
 		release()

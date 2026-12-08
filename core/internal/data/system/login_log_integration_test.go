@@ -24,7 +24,7 @@ func newLoginLog(id, userID, username string, result int32, at time.Time) *biz.L
 // 排序（create_time DESC, id DESC）与分页 total。
 func TestIntegration_LoginLogRepo(t *testing.T) {
 	d := newIntegrationData(t)
-	repo := NewLoginLogRepo(d)
+	repo := NewLoginLogRepo(d, &AuditRetention{OperationLog: defaultLogRetention, LoginLog: defaultLogRetention})
 	ctx := context.Background()
 
 	base := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)

@@ -32,6 +32,8 @@ type OperationLog struct {
 
 // OperationLogFilter 操作日志列表过滤条件；零值字段表示不过滤。
 type OperationLogFilter struct {
+	// ID 日志 ID（= 那次请求的服务端请求 ID），精确匹配。
+	ID        string
 	Username  string
 	UserID    string
 	Operation string

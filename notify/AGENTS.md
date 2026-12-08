@@ -532,6 +532,10 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
 - 写操作审计：所有非 GET、未标 `read_only` 的接口调用（含被授权拒绝的、匿名入口）由 `server/audit.go` 自动记进
   `system_operation_log`（`kit/audit` 异步缓冲，凭据字段打码），不要在各域再各写一份"操作记录"；需要与业务同事务的
   变更留痕仍写各自的表。
+- 各域变更留痕与操作日志的关联：审计中间件为每个写请求生成服务端请求 ID（= 那一行操作日志的主键），放在 ctx 里
+  （`kit/operator.RequestID`）。各域的变更留痕表要有 `request_id` 列并填它（资源变更历史、容器操作审计已如此），前端
+  据此从变更记录跳到操作日志（`/system/operation-log?id=`）。新的留痕表按同一口径取列：操作人 ID + 登录名快照 +
+  来源 IP + `request_id` + 时间；后台任务产生的留痕没有请求 ID，留空或填任务标识，并用来源列区分。
 - core 与数据面之间的身份头（`kit/planeid`）签名绑定方法 + URI + 请求体摘要 + nonce，校验方拒绝重放；新的内部接口
   用 `Signer.SignRequest` / `Verifier.Verify`，不要自己拼头。凭据密文（`kit/secretbox`）带版本与 kid，主密钥与内部密钥
   都支持 `新,旧` 轮换；只做加密的仓储注入 `secretbox.Sealer`、只做解密的注入 `Opener`。

@@ -171,7 +171,10 @@ type GetCicdStatsRequest struct {
 	// pipeline_id 流水线 ID。
 	PipelineId *string `protobuf:"bytes,2,opt,name=pipeline_id,json=pipelineId,proto3,oneof" json:"pipeline_id,omitempty"`
 	// days 统计最近多少天，1-90；0 = 30。
-	Days          int32 `protobuf:"varint,3,opt,name=days,proto3" json:"days,omitempty"`
+	Days int32 `protobuf:"varint,3,opt,name=days,proto3" json:"days,omitempty"`
+	// timezone 按哪个时区的自然日统计与分日（IANA 时区名），可选；留空或无法识别时取 Asia/Shanghai，
+	// 实际采用的时区见响应的 timezone。
+	Timezone      string `protobuf:"bytes,4,opt,name=timezone,proto3" json:"timezone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -225,6 +228,13 @@ func (x *GetCicdStatsRequest) GetDays() int32 {
 		return x.Days
 	}
 	return 0
+}
+
+func (x *GetCicdStatsRequest) GetTimezone() string {
+	if x != nil {
+		return x.Timezone
+	}
+	return ""
 }
 
 type GetCicdStatsResponse struct {
@@ -1740,13 +1750,14 @@ const file_cicd_v1_stats_proto_rawDesc = "" +
 	"\x0eCicdNamedCount\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
-	"\x05count\x18\x03 \x01(\x03R\x05count\"\x9d\x01\n" +
+	"\x05count\x18\x03 \x01(\x03R\x05count\"\xc2\x01\n" +
 	"\x13GetCicdStatsRequest\x12\"\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tH\x00R\tprojectId\x88\x01\x01\x12$\n" +
 	"\vpipeline_id\x18\x02 \x01(\tH\x01R\n" +
 	"pipelineId\x88\x01\x01\x12\x1d\n" +
-	"\x04days\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18Z(\x00R\x04daysB\r\n" +
+	"\x04days\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18Z(\x00R\x04days\x12#\n" +
+	"\btimezone\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@R\btimezoneB\r\n" +
 	"\v_project_idB\x0e\n" +
 	"\f_pipeline_id\"\xcb\x04\n" +
 	"\x14GetCicdStatsResponse\x12\x14\n" +

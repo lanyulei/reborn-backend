@@ -14,7 +14,7 @@ var _ biz.AuditReader = (*auditRepo)(nil)
 // auditColumns 审计列表列序（不含对象内容）。
 const auditColumns = `id::text, create_time, COALESCE(user_id::text, ''), username, client_ip, COALESCE(cluster_id::text, ''),
 	cluster_name, namespace, api_group, api_version, resource, kind, name, action, result, error, emergency,
-	COALESCE(change_id::text, ''), truncated`
+	COALESCE(change_id::text, ''), truncated, request_id`
 
 type auditRepo struct {
 	data *basedata.Data
@@ -26,7 +26,7 @@ func NewAuditRepo(data *basedata.Data) *auditRepo { return &auditRepo{data: data
 func auditDest(a *biz.Audit) []any {
 	return []any{
 		&a.ID, &a.CreateTime, &a.UserID, &a.Username, &a.ClientIP, &a.ClusterID, &a.ClusterName, &a.Namespace,
-		&a.APIGroup, &a.APIVersion, &a.Resource, &a.Kind, &a.Name, &a.Action, &a.Result, &a.Error, &a.Emergency, &a.ChangeID, &a.Truncated,
+		&a.APIGroup, &a.APIVersion, &a.Resource, &a.Kind, &a.Name, &a.Action, &a.Result, &a.Error, &a.Emergency, &a.ChangeID, &a.Truncated, &a.RequestID,
 	}
 }
 
@@ -55,6 +55,9 @@ func (r *auditRepo) List(ctx context.Context, f biz.AuditFilter, page, pageSize 
 	}
 	if f.Result != nil {
 		where += " AND result = " + a.add(*f.Result)
+	}
+	if f.RequestID != "" {
+		where += " AND request_id = " + a.add(f.RequestID)
 	}
 	if f.Keyword != "" {
 		k := a.add(dbx.LikeContains(f.Keyword))

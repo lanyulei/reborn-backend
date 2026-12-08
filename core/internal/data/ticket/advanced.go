@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
@@ -241,46 +240,29 @@ func (r *ticketRepo) statsCounts(ctx context.Context, tx pgx.Tx, since time.Time
 }
 
 // statsTrend 每日提交 / 结束的工单数（按会话时区的自然日），日期升序，只含有工单的日期。
+// 两项各按自己的时间落在窗口内来数：结束数含窗口之前提交、窗口内才结束的工单（走 idx_ticket_order_end_time）。
+// 同时取当前处理中的工单数（不限提交时间，走 idx_ticket_order_status）。
 func (r *ticketRepo) statsTrend(ctx context.Context, tx pgx.Tx, since time.Time, st *biz.Stats) error {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM ticket_order WHERE status = 1`).Scan(&st.Processing); err != nil {
+		return fmt.Errorf("ticket processing count: %w", err)
+	}
 	rows, err := tx.Query(ctx,
-		`SELECT to_char(day, 'YYYY-MM-DD'), to_char(end_day, 'YYYY-MM-DD'), count(*) FROM (
-			SELECT create_time::date AS day, end_time::date AS end_day FROM ticket_order WHERE create_time >= $1
-		 ) t GROUP BY day, end_day`, since)
+		`SELECT to_char(day, 'YYYY-MM-DD'), sum(created)::bigint, sum(closed)::bigint FROM (
+			SELECT create_time::date AS day, count(*) AS created, 0 AS closed FROM ticket_order WHERE create_time >= $1 GROUP BY 1
+			UNION ALL
+			SELECT end_time::date, 0, count(*) FROM ticket_order WHERE end_time >= $1 GROUP BY 1
+		 ) t GROUP BY day ORDER BY day`, since)
 	if err != nil {
 		return fmt.Errorf("ticket trend: %w", err)
 	}
-	defer rows.Close()
-	trend := map[string]*biz.TrendPoint{}
-	point := func(day string) *biz.TrendPoint {
-		p := trend[day]
-		if p == nil {
-			p = &biz.TrendPoint{Day: day}
-			trend[day] = p
-		}
-		return p
-	}
-	for rows.Next() {
-		var (
-			day    string
-			endDay *string
-			n      int64
-		)
-		if err := rows.Scan(&day, &endDay, &n); err != nil {
-			return fmt.Errorf("scan ticket trend: %w", err)
-		}
-		point(day).Created += n
-		if endDay != nil { // 尚未结束的工单没有结束日
-			point(*endDay).Closed += n
-		}
-	}
-	if err := rows.Err(); err != nil {
+	st.Trend, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (biz.TrendPoint, error) {
+		var p biz.TrendPoint
+		err := row.Scan(&p.Day, &p.Created, &p.Closed)
+		return p, err
+	})
+	if err != nil {
 		return fmt.Errorf("ticket trend: %w", err)
 	}
-	st.Trend = make([]biz.TrendPoint, 0, len(trend))
-	for _, p := range trend {
-		st.Trend = append(st.Trend, *p)
-	}
-	slices.SortFunc(st.Trend, func(a, b biz.TrendPoint) int { return strings.Compare(a.Day, b.Day) })
 	return nil
 }
 

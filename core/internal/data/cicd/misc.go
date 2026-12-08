@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
@@ -333,7 +335,7 @@ func (r *statsRepo) Stats(ctx context.Context, q biz.StatsQuery, since time.Time
 		cond.And("pipeline_id = ?", q.PipelineID)
 	}
 	where, args := cond.Build()
-	s := &biz.Stats{Timezone: "Asia/Shanghai"}
+	s := &biz.Stats{Timezone: q.Timezone}
 	var p50, p95, queue *float64
 	if err := r.data.Pool.QueryRow(ctx,
 		`SELECT count(*) FILTER (WHERE status >= 4), count(*) FILTER (WHERE status = 4), count(*) FILTER (WHERE status IN (5, 7)), count(*) FILTER (WHERE status = 6),
@@ -352,11 +354,11 @@ func (r *statsRepo) Stats(ctx context.Context, q biz.StatsQuery, since time.Time
 	if queue != nil {
 		s.AvgQueueSeconds = int64(*queue)
 	}
-	// 趋势（按天，Asia/Shanghai）。
+	// 趋势（按 q.Timezone 的自然日；时区名走实参，占位符排在 where 的实参之后）。
 	rows, err := r.data.Pool.Query(ctx,
-		`SELECT to_char(create_time AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD') AS day, count(*), count(*) FILTER (WHERE status = 4), count(*) FILTER (WHERE status IN (5, 7)),
+		`SELECT to_char(create_time AT TIME ZONE $`+strconv.Itoa(len(args)+1)+`::text, 'YYYY-MM-DD') AS day, count(*), count(*) FILTER (WHERE status = 4), count(*) FILTER (WHERE status IN (5, 7)),
 		        COALESCE(avg(EXTRACT(EPOCH FROM finish_time - start_time)) FILTER (WHERE status = 4 AND start_time IS NOT NULL), 0)
-		 FROM cicd_run WHERE `+where+` GROUP BY day ORDER BY day`, args...)
+		 FROM cicd_run WHERE `+where+` GROUP BY day ORDER BY day`, append(slices.Clone(args), q.Timezone)...)
 	if err != nil {
 		return nil, fmt.Errorf("cicd stats trend: %w", err)
 	}

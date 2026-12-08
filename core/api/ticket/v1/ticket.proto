@@ -772,6 +772,8 @@ message GetTicketStatsResponse {
   double avg_rating = 12;
   // timezone 趋势分日实际所用的时区（回显请求里的 timezone）；未指定时为空。
   string timezone = 13;
+  // processing 当前处理中的工单数（不限提交时间；by_status 里的「处理中」只数窗口内提交的）。
+  int64 processing = 14;
 }
 
 // ListMyTicketsRequest 分页查询我的工单请求。

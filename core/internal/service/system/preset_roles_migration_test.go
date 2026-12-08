@@ -26,6 +26,16 @@ var presetReadLikePosts = map[string]bool{"k8s.stream.watch_resources": true}
 
 type presetGrant struct{ role, kind, code string }
 
+// presetRenamedCodes 迁移 0143 之后被后续迁移改写的菜单 / 元素码（旧码 → 新码）。迁移文件不可改，
+// 0143 里仍是旧码；这里按改写后的结果核对。目前只有 0147（审计页面的码归到 audit 名下）。
+var presetRenamedCodes = map[string]string{
+	"system.operation_log": "audit.operation_log",
+	"system.login_log":     "audit.login_log",
+	"cmdb.audit":           "audit.cmdb",
+	"k8s.audit":            "audit.k8s",
+	"k8s.audit.replay":     "audit.k8s.replay",
+}
+
 func loadPresetRoleGrants(t *testing.T) (roles map[string]bool, grants []presetGrant) {
 	t.Helper()
 	raw, err := os.ReadFile(presetRolesMigration)
@@ -44,7 +54,11 @@ func loadPresetRoleGrants(t *testing.T) (roles map[string]bool, grants []presetG
 		roles[m[3]] = true
 	}
 	for _, m := range presetGrantRow.FindAllStringSubmatch(string(raw), -1) {
-		grants = append(grants, presetGrant{role: m[1], kind: m[2], code: m[3]})
+		code := m[3]
+		if renamed, ok := presetRenamedCodes[code]; ok && m[2] != "api" {
+			code = renamed
+		}
+		grants = append(grants, presetGrant{role: m[1], kind: m[2], code: code})
 	}
 	return roles, grants
 }

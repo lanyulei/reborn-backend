@@ -175,6 +175,9 @@ func (v cmdbSchemaAuditView) List(_ context.Context, filter biz.SchemaAuditFilte
 		if filter.TargetType != "" && a.TargetType != filter.TargetType {
 			continue
 		}
+		if filter.RequestID != "" && a.RequestID != filter.RequestID {
+			continue
+		}
 		if filter.ModelCode != "" && a.ModelCode != filter.ModelCode {
 			continue
 		}

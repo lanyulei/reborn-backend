@@ -135,24 +135,8 @@ var catalogSystem = []MenuSpec{
 	},
 }
 
-// catalogSystemAdmin 系统管理（登录日志 / 配置 / 插件）的菜单与元素。
+// catalogSystemAdmin 系统管理（系统状态 / 配置 / 插件）的菜单与元素。
 var catalogSystemAdmin = []MenuSpec{
-	{
-		Code: "system.login_log",
-		Name: "登录日志",
-		DefaultOps: []string{
-			"/system.v1.LoginLogService/ListLoginLogs",
-		},
-		// 纯审计查询页：append-only 无写接口，页内无功能元素
-	},
-	{
-		Code: "system.operation_log",
-		Name: "操作日志",
-		DefaultOps: []string{
-			"/system.v1.OperationLogService/ListOperationLogs",
-		},
-		// 接口写操作审计：由授权中间件自动写入，页内无功能元素
-	},
 	{
 		Code: "system.status",
 		Name: "系统状态",

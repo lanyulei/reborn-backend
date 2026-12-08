@@ -6454,6 +6454,13 @@
             "required": false,
             "type": "integer",
             "format": "int32"
+          },
+          {
+            "name": "timezone",
+            "description": "timezone 按哪个时区的自然日统计与分日（IANA 时区名），可选；留空或无法识别时取 Asia/Shanghai，\n实际采用的时区见响应的 timezone。",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
@@ -8236,6 +8243,13 @@
             "required": false,
             "type": "string",
             "format": "date-time"
+          },
+          {
+            "name": "requestId",
+            "description": "request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。\n变更历史按月分区且没有 request_id 索引：带这个条件时必须同时给 from 与 to，把扫描限在一小段时间里。",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
@@ -8945,6 +8959,13 @@
             "required": false,
             "type": "integer",
             "format": "int32"
+          },
+          {
+            "name": "timezone",
+            "description": "timezone 变更趋势按哪个时区的自然日分日（IANA 时区名），可选；留空或无法识别时按服务端时区。",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
@@ -9224,6 +9245,13 @@
             "required": false,
             "type": "string",
             "format": "date-time"
+          },
+          {
+            "name": "requestId",
+            "description": "request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
@@ -11152,6 +11180,13 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "timezone",
+            "description": "timezone 趋势按哪个时区的自然日 / 周 / 月分桶（IANA 时区名），可选；缺省 UTC。",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
@@ -11204,6 +11239,13 @@
           {
             "name": "bucket",
             "description": "bucket day / week / month（趋势用）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "timezone",
+            "description": "timezone 趋势按哪个时区的自然日 / 周 / 月分桶（IANA 时区名），可选；缺省 UTC。",
             "in": "query",
             "required": false,
             "type": "string"
@@ -11262,6 +11304,13 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "timezone",
+            "description": "timezone 趋势按哪个时区的自然日 / 周 / 月分桶（IANA 时区名），可选；缺省 UTC。",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
@@ -11314,6 +11363,13 @@
           {
             "name": "bucket",
             "description": "bucket day / week / month（趋势用）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "timezone",
+            "description": "timezone 趋势按哪个时区的自然日 / 周 / 月分桶（IANA 时区名），可选；缺省 UTC。",
             "in": "query",
             "required": false,
             "type": "string"
@@ -15453,6 +15509,13 @@
           {
             "name": "keyword",
             "description": "keyword 资源名称 / 操作人用户名模糊匹配，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "requestId",
+            "description": "request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。",
             "in": "query",
             "required": false,
             "type": "string"
@@ -28898,6 +28961,13 @@
             "required": false,
             "type": "string",
             "format": "date-time"
+          },
+          {
+            "name": "id",
+            "description": "id 日志 ID，可选；精确匹配。它同时是那次请求的服务端请求 ID：资源变更历史、容器操作审计里的\nrequest_id 就是它，据此可以从一条变更记录找回是哪次接口调用。",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
@@ -33972,6 +34042,10 @@
         "patch": {
           "type": "string",
           "title": "patch 本次改动或动作参数，JSON 文本（仅详情返回）。"
+        },
+        "requestId": {
+          "type": "string",
+          "title": "request_id 请求 ID：由界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID；其余为审计自己生成的标识。"
         }
       },
       "title": "Audit 一条审计记录。"
@@ -46850,6 +46924,11 @@
         "timezone": {
           "type": "string",
           "title": "timezone 趋势分日实际所用的时区（回显请求里的 timezone）；未指定时为空。"
+        },
+        "processing": {
+          "type": "string",
+          "format": "int64",
+          "title": "processing 当前处理中的工单数（不限提交时间；by_status 里的「处理中」只数窗口内提交的）。"
         }
       },
       "title": "GetTicketStatsResponse 查询工单统计响应。"

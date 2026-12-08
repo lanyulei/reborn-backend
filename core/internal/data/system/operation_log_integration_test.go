@@ -20,7 +20,7 @@ func TestIntegration_OperationLogList(t *testing.T) {
 	if _, err := d.Pool.Exec(ctx, "TRUNCATE TABLE system_operation_log"); err != nil {
 		t.Fatalf("truncate operation log: %v", err)
 	}
-	repo := NewOperationLogRepo(d)
+	repo := NewOperationLogRepo(d, &AuditRetention{OperationLog: defaultLogRetention, LoginLog: defaultLogRetention})
 	base := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
 	const alice, bob = "018f3e1a-0002-7000-8000-000000000001", "018f3e1a-0002-7000-8000-000000000002"
 	logs := []*biz.OperationLog{
@@ -75,6 +75,9 @@ func TestIntegration_OperationLogList(t *testing.T) {
 		}
 		if _, total := list(t, biz.OperationLogFilter{Operation: "/system.v1.UserService/"}, 1, 10); total != 2 {
 			t.Errorf("operation prefix total = %d, want 2", total)
+		}
+		if items, total := list(t, biz.OperationLogFilter{ID: logs[2].ID}, 1, 10); total != 1 || items[0].ID != logs[2].ID {
+			t.Fatalf("filter by id: total = %d", total)
 		}
 		if _, total := list(t, biz.OperationLogFilter{Target: "r-1"}, 1, 10); total != 1 {
 			t.Errorf("target filter total = %d, want 1", total)

@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/deps"
@@ -56,7 +57,10 @@ func (uc *StatsUsecase) Overview(ctx context.Context, businessID string) (*Overv
 }
 
 // Trend 趋势。
-func (uc *StatsUsecase) Trend(ctx context.Context, start, end *time.Time, businessID, bucket string) ([]*TrendPoint, error) {
+//
+// 分桶按 timezone 的自然日 / 周 / 月（留空 = UTC，与此前一致）；范围内没有故障的桶补零，横轴连续。
+// 返回的 Bucket 是该时区里桶起点的「墙上时间」（以 UTC 承载），取日期部分即桶所在的日期。
+func (uc *StatsUsecase) Trend(ctx context.Context, start, end *time.Time, businessID, bucket, timezone string) ([]*TrendPoint, error) {
 	r, err := uc.normalizeRange(start, end, businessID)
 	if err != nil {
 		return nil, err
@@ -64,7 +68,60 @@ func (uc *StatsUsecase) Trend(ctx context.Context, start, end *time.Time, busine
 	if bucket == "" {
 		bucket = "day"
 	}
-	return uc.r.Stats.Trend(ctx, r, bucket)
+	if timezone = strings.TrimSpace(timezone); timezone == "" {
+		timezone = "UTC"
+	}
+	// "Local" 取决于部署机器，数据库也不认识它。
+	loc, err := time.LoadLocation(timezone)
+	if err != nil || timezone == "Local" {
+		return nil, detail(ErrTimeRangeInvalid, "unknown timezone")
+	}
+	points, err := uc.r.Stats.Trend(ctx, r, bucket, timezone)
+	if err != nil {
+		return nil, err
+	}
+	return fillTrend(points, r, bucket, loc), nil
+}
+
+// trendBucketStart 把时刻 t 换到 loc 的墙上时间并截到桶起点（周一为一周之始，与 date_trunc 一致）。
+func trendBucketStart(t time.Time, bucket string, loc *time.Location) time.Time {
+	l := t.In(loc)
+	day := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.UTC)
+	switch bucket {
+	case "week":
+		return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
+	case "month":
+		return time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+	}
+	return day
+}
+
+// fillTrend 按范围补齐没有故障的桶（范围至多 366 天，桶数有界）。
+func fillTrend(points []*TrendPoint, r StatsRange, bucket string, loc *time.Location) []*TrendPoint {
+	next := func(t time.Time) time.Time {
+		switch bucket {
+		case "week":
+			return t.AddDate(0, 0, 7)
+		case "month":
+			return t.AddDate(0, 1, 0)
+		}
+		return t.AddDate(0, 0, 1)
+	}
+	have := make(map[time.Time]*TrendPoint, len(points))
+	for _, p := range points {
+		have[p.Bucket.UTC()] = p
+	}
+	// End 为开区间：恰在零点结束的范围不多出一个空桶。
+	last := trendBucketStart(r.End.Add(-time.Nanosecond), bucket, loc)
+	out := make([]*TrendPoint, 0, len(points))
+	for b := trendBucketStart(r.Start, bucket, loc); !b.After(last); b = next(b) {
+		if p := have[b]; p != nil {
+			out = append(out, p)
+		} else {
+			out = append(out, &TrendPoint{Bucket: b, BySev: map[int32]int32{}})
+		}
+	}
+	return out
 }
 
 // Efficiency 效率指标。

@@ -438,6 +438,7 @@ func (v K8sAudits) List(_ context.Context, f biz.AuditFilter, page, pageSize int
 			f.Resource != "" && a.Resource != f.Resource,
 			f.Name != "" && a.Name != f.Name,
 			f.Action != "" && a.Action != f.Action,
+			f.RequestID != "" && a.RequestID != f.RequestID,
 			f.UserID != "" && a.UserID != f.UserID,
 			f.Result != nil && a.Result != *f.Result,
 			f.Keyword != "" && !strings.Contains(a.Name, f.Keyword) && !strings.Contains(a.Username, f.Keyword):

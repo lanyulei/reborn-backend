@@ -896,6 +896,8 @@ type StatsQuery struct {
 	ProjectID  string
 	PipelineID string
 	Days       int
+	// Timezone 分日所用时区（IANA 名）；由用例规范化后交给仓储。
+	Timezone string
 }
 
 // TrendPoint 某一天的运行情况。

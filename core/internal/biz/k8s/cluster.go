@@ -284,9 +284,7 @@ func newAuditEntry(ctx context.Context, dir Directory, caller Caller, resource, 
 	if names, err := dir.UserNames(ctx, []string{caller.UserID}); err == nil {
 		e.Username = names[caller.UserID]
 	}
-	if id, err := idgen.NewID(); err == nil {
-		e.RequestID = id
-	}
+	e.RequestID = requestID(ctx)
 	return e
 }
 

@@ -20,6 +20,7 @@ var ProviderSet = wire.NewSet(
 	NewPermissionRepo,
 	NewSystemConfigRepo,
 	NewAvatarStore,
+	NewAuditRetention,
 	NewLoginLogRepo,
 	NewOperationRepo,
 	NewOperationLogRepo,

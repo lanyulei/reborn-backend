@@ -801,7 +801,9 @@ func (x *OverviewTrendPoint) GetCount() int64 {
 type GetOverviewRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// days 变更趋势回看天数，1-90，缺省 30。
-	Days          *int32 `protobuf:"varint,1,opt,name=days,proto3,oneof" json:"days,omitempty"`
+	Days *int32 `protobuf:"varint,1,opt,name=days,proto3,oneof" json:"days,omitempty"`
+	// timezone 变更趋势按哪个时区的自然日分日（IANA 时区名），可选；留空或无法识别时按服务端时区。
+	Timezone      string `protobuf:"bytes,2,opt,name=timezone,proto3" json:"timezone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -841,6 +843,13 @@ func (x *GetOverviewRequest) GetDays() int32 {
 		return *x.Days
 	}
 	return 0
+}
+
+func (x *GetOverviewRequest) GetTimezone() string {
+	if x != nil {
+		return x.Timezone
+	}
+	return ""
 }
 
 // GetOverviewResponse 查询运营概览响应（全部数字受数据范围约束）。
@@ -1656,8 +1665,10 @@ type ListSchemaAuditRequest struct {
 	// keyword 对象编码 / 名称模糊匹配，可选。
 	Keyword *string `protobuf:"bytes,7,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
 	// from / to 发生时间范围，可选。
-	From          *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=from,proto3,oneof" json:"from,omitempty"`
-	To            *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=to,proto3,oneof" json:"to,omitempty"`
+	From *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=from,proto3,oneof" json:"from,omitempty"`
+	To   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=to,proto3,oneof" json:"to,omitempty"`
+	// request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。
+	RequestId     *string `protobuf:"bytes,10,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1753,6 +1764,13 @@ func (x *ListSchemaAuditRequest) GetTo() *timestamppb.Timestamp {
 		return x.To
 	}
 	return nil
+}
+
+func (x *ListSchemaAuditRequest) GetRequestId() string {
+	if x != nil && x.RequestId != nil {
+		return *x.RequestId
+	}
+	return ""
 }
 
 // ListSchemaAuditResponse 查询模型变更审计响应。
@@ -1859,9 +1877,10 @@ const file_cmdb_v1_insight_proto_rawDesc = "" +
 	"\x12OverviewTrendPoint\x12\x12\n" +
 	"\x04date\x18\x01 \x01(\tR\x04date\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x14\n" +
-	"\x05count\x18\x03 \x01(\x03R\x05count\"A\n" +
+	"\x05count\x18\x03 \x01(\x03R\x05count\"f\n" +
 	"\x12GetOverviewRequest\x12\"\n" +
-	"\x04days\x18\x01 \x01(\x05B\t\xbaH\x06\x1a\x04\x18Z(\x01H\x00R\x04days\x88\x01\x01B\a\n" +
+	"\x04days\x18\x01 \x01(\x05B\t\xbaH\x06\x1a\x04\x18Z(\x01H\x00R\x04days\x88\x01\x01\x12#\n" +
+	"\btimezone\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@R\btimezoneB\a\n" +
 	"\x05_days\"\xae\x03\n" +
 	"\x13GetOverviewResponse\x12\x1f\n" +
 	"\vmodel_count\x18\x01 \x01(\x03R\n" +
@@ -1928,7 +1947,7 @@ const file_cmdb_v1_insight_proto_rawDesc = "" +
 	"request_id\x18\t \x01(\tR\trequestId\x12;\n" +
 	"\vcreate_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xb0\x04\n" +
+	"createTime\"\xec\x04\n" +
 	"\x16ListSchemaAuditRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12\\\n" +
@@ -1940,7 +1959,10 @@ const file_cmdb_v1_insight_proto_rawDesc = "" +
 	"\boperator\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18@H\x03R\boperator\x88\x01\x01\x12'\n" +
 	"\akeyword\x18\a \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01H\x04R\akeyword\x88\x01\x01\x123\n" +
 	"\x04from\x18\b \x01(\v2\x1a.google.protobuf.TimestampH\x05R\x04from\x88\x01\x01\x12/\n" +
-	"\x02to\x18\t \x01(\v2\x1a.google.protobuf.TimestampH\x06R\x02to\x88\x01\x01B\x0e\n" +
+	"\x02to\x18\t \x01(\v2\x1a.google.protobuf.TimestampH\x06R\x02to\x88\x01\x01\x12+\n" +
+	"\n" +
+	"request_id\x18\n" +
+	" \x01(\tB\a\xbaH\x04r\x02\x18@H\aR\trequestId\x88\x01\x01B\x0e\n" +
 	"\f_target_typeB\r\n" +
 	"\v_model_codeB\t\n" +
 	"\a_actionB\v\n" +
@@ -1948,7 +1970,8 @@ const file_cmdb_v1_insight_proto_rawDesc = "" +
 	"\n" +
 	"\b_keywordB\a\n" +
 	"\x05_fromB\x05\n" +
-	"\x03_to\"_\n" +
+	"\x03_toB\r\n" +
+	"\v_request_id\"_\n" +
 	"\x17ListSchemaAuditResponse\x12.\n" +
 	"\x05items\x18\x01 \x03(\v2\x18.cmdb.v1.CmdbSchemaAuditR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total2\x8f\x10\n" +

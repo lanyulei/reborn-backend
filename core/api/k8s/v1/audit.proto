@@ -77,6 +77,8 @@ message Audit {
   string after_yaml = 21;
   // patch 本次改动或动作参数，JSON 文本（仅详情返回）。
   string patch = 22;
+  // request_id 请求 ID：由界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID；其余为审计自己生成的标识。
+  string request_id = 23;
 }
 
 // ListAuditsRequest 分页查询审计记录请求。
@@ -113,6 +115,8 @@ message ListAuditsRequest {
   }];
   // keyword 资源名称 / 操作人用户名模糊匹配，可选。
   optional string keyword = 12 [(buf.validate.field).string.max_len = 64];
+  // request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。
+  optional string request_id = 13 [(buf.validate.field).string.max_len = 64];
 }
 
 // ListAuditsResponse 分页查询审计记录响应。

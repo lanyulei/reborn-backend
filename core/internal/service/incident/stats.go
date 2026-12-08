@@ -39,7 +39,7 @@ func (s *StatsService) GetOverview(ctx context.Context, req *v1.StatsRangeReques
 
 // GetTrend implements proto IncidentStatsService/GetTrend.
 func (s *StatsService) GetTrend(ctx context.Context, req *v1.StatsRangeRequest) (*v1.GetTrendResponse, error) {
-	points, err := s.uc.Trend(ctx, optTime(req.StartTime), optTime(req.EndTime), req.GetBusinessId(), req.GetBucket())
+	points, err := s.uc.Trend(ctx, optTime(req.StartTime), optTime(req.EndTime), req.GetBusinessId(), req.GetBucket(), req.GetTimezone())
 	if err != nil {
 		return nil, err
 	}

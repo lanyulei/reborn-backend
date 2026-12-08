@@ -423,6 +423,7 @@ func (v cmdbHistoryView) List(_ context.Context, filter biz.HistoryFilter, page,
 			(len(filter.Envs) > 0 && !slices.Contains(filter.Envs, ci.Env)) || !biz.GrantsAllow(filter.Grants, ci.ModelCode, ci.Env) ||
 			(filter.ModelCode != "" && ci.ModelCode != filter.ModelCode) ||
 			(filter.Action != "" && h.Action != filter.Action) ||
+			(filter.RequestID != "" && h.RequestID != filter.RequestID) ||
 			(filter.Operator != "" && h.Operator != filter.Operator) ||
 			(filter.Keyword != "" && !strings.Contains(strings.ToLower(ci.Name), strings.ToLower(filter.Keyword))) ||
 			(filter.From != nil && h.CreateTime.Before(*filter.From)) ||

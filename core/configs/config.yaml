@@ -49,6 +49,13 @@ data:
   #   strict 落后或 dirty 时拒绝启动，并提示执行 make migrate；库比二进制新不拦（滚动发布时旧实例要能共存）
   # 环境变量 REBORN_DATA_SCHEMA_CHECK 覆盖。
   schema_check: ${DATA_SCHEMA_CHECK:warn}
+  # 审计类记录的保留期（秒格式，如 15552000s = 180 天）。0s = 永久保留；非 0 时不得小于 86400s（一天），否则启动失败。
+  # 整段不配置时各项取缺省值：操作日志 / 登录日志 180 天，配置变更留痕 365 天（要永久保留须显式配 0s）。
+  # 资源实例变更历史、容器操作审计的保留期在各自数据面的配置里（cmdb 的 sync.history_retention、k8s 的 audit_retention）。
+  # audit_retention:
+  #   operation_log: 15552000s   # 操作日志
+  #   login_log: 15552000s       # 登录日志
+  #   config_change: 31536000s   # 资源模型变更审计 / 插件审计 / 值班变更记录
 security:
   # 强制修改迁移预置的初始口令（缺省 false：只在登录应答与「当前登录者」里提示）。为 true 时，口令仍是预置初始口令的
   # 账号登录后除「当前登录者 / 修改本人密码 / 登出」之外的接口一律返回 403 PASSWORD_CHANGE_REQUIRED，改密后立即解除。

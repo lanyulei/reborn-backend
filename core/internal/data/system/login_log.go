@@ -69,6 +69,8 @@ func scanLoginLog(scan func(dest ...any) error) (*biz.LoginLog, error) {
 // loginLogRepo 是登录日志仓储的 PostgreSQL 实现：手写参数化 SQL，无 ORM/反射。
 type loginLogRepo struct {
 	data *basedata.Data
+	// retention 保留期（data.audit_retention.login_log，缺省 180 天）；0 = 永久保留，不清理。
+	retention time.Duration
 	// lastPurge 上次保留期清理的时间（unix 秒）；清理随写入顺带触发，至多每小时一次。
 	lastPurge atomic.Int64
 }
@@ -76,9 +78,7 @@ type loginLogRepo struct {
 // 登录日志写入与保留期参数。
 const (
 	// loginLogWriteTimeout 单条审计写入的上界：库慢时不拖住登录响应（失败由调用方告警降级）。
-	loginLogWriteTimeout = 2 * time.Second
-	// loginLogRetention 保留期：匿名失败登录也会各写一行，不清理会无限增长。
-	loginLogRetention     = 180 * 24 * time.Hour
+	loginLogWriteTimeout  = 2 * time.Second
 	loginLogPurgeInterval = time.Hour
 	loginLogPurgeBatch    = 5000
 	// loginLogPurgeMaxBatches 一次触发至多删的批数（每小时每实例至多 20 万行）。
@@ -87,8 +87,8 @@ const (
 )
 
 // NewLoginLogRepo new a loginLogRepo.
-func NewLoginLogRepo(data *basedata.Data) *loginLogRepo {
-	return &loginLogRepo{data: data}
+func NewLoginLogRepo(data *basedata.Data, retention *AuditRetention) *loginLogRepo {
+	return &loginLogRepo{data: data, retention: retention.LoginLog}
 }
 
 // Create implements biz.LoginLogWriter：插入一条登录日志；可空列（user_id/ip/
@@ -115,6 +115,10 @@ func (r *loginLogRepo) Create(ctx context.Context, log *biz.LoginLog) error {
 // 各自触发互不依赖（重复删除幂等）。
 func (r *loginLogRepo) maybePurge() {
 	now := time.Now().Unix()
+	// 保留期为 0 = 永久保留：绝不能落到下面的删除（「早于此刻」会把整张表删空）。
+	if r.retention <= 0 {
+		return
+	}
 	last := r.lastPurge.Load()
 	if now-last < int64(loginLogPurgeInterval/time.Second) || !r.lastPurge.CompareAndSwap(last, now) {
 		return
@@ -125,7 +129,7 @@ func (r *loginLogRepo) maybePurge() {
 		// 走 create_time 索引的小事务。
 		ctx, cancel := context.WithTimeout(context.Background(), loginLogPurgeTimeout)
 		defer cancel()
-		before := time.Now().Add(-loginLogRetention)
+		before := time.Now().Add(-r.retention)
 		for range loginLogPurgeMaxBatches {
 			tag, err := r.data.Pool.Exec(ctx,
 				`DELETE FROM system_login_log WHERE id IN (

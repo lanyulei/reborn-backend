@@ -129,6 +129,8 @@ type HistoryFilter struct {
 	Keyword   string
 	From      *time.Time
 	To        *time.Time
+	// RequestID 按请求 ID 精确匹配（= 操作日志的日志 ID）。历史表没有这一列的索引，调用方须同时给 From / To。
+	RequestID string
 }
 
 // MaskedValue 敏感属性读取占位值。

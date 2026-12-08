@@ -361,7 +361,7 @@ type DistributionStats struct {
 // StatsRepo 统计查询（演练与已合并的不计）。
 type StatsRepo interface {
 	Overview(ctx context.Context, businessID string, now time.Time) (*OverviewStats, error)
-	Trend(ctx context.Context, r StatsRange, bucket string) ([]*TrendPoint, error)
+	Trend(ctx context.Context, r StatsRange, bucket, timezone string) ([]*TrendPoint, error)
 	Efficiency(ctx context.Context, r StatsRange) ([]*EfficiencyRow, error)
 	// ReviewOverdueRate 范围内需要复盘的故障里超期（含已完成但曾超期的按完成时间判定）的占比。
 	ReviewOverdue(ctx context.Context, r StatsRange, now time.Time) (required, overdue int, err error)

@@ -2975,7 +2975,9 @@ type GetTicketStatsResponse struct {
 	// avg_rating 平均评分（1-5）；没有评价为 0。
 	AvgRating float64 `protobuf:"fixed64,12,opt,name=avg_rating,json=avgRating,proto3" json:"avg_rating,omitempty"`
 	// timezone 趋势分日实际所用的时区（回显请求里的 timezone）；未指定时为空。
-	Timezone      string `protobuf:"bytes,13,opt,name=timezone,proto3" json:"timezone,omitempty"`
+	Timezone string `protobuf:"bytes,13,opt,name=timezone,proto3" json:"timezone,omitempty"`
+	// processing 当前处理中的工单数（不限提交时间；by_status 里的「处理中」只数窗口内提交的）。
+	Processing    int64 `protobuf:"varint,14,opt,name=processing,proto3" json:"processing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3099,6 +3101,13 @@ func (x *GetTicketStatsResponse) GetTimezone() string {
 		return x.Timezone
 	}
 	return ""
+}
+
+func (x *GetTicketStatsResponse) GetProcessing() int64 {
+	if x != nil {
+		return x.Processing
+	}
+	return 0
 }
 
 // ListMyTicketsRequest 分页查询我的工单请求。
@@ -4198,7 +4207,7 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x10TicketTrendPoint\x12\x10\n" +
 	"\x03day\x18\x01 \x01(\tR\x03day\x12\x18\n" +
 	"\acreated\x18\x02 \x01(\x03R\acreated\x12\x16\n" +
-	"\x06closed\x18\x03 \x01(\x03R\x06closed\"\xb5\x04\n" +
+	"\x06closed\x18\x03 \x01(\x03R\x06closed\"\xd5\x04\n" +
 	"\x16GetTicketStatsResponse\x12\x14\n" +
 	"\x05total\x18\x01 \x01(\x03R\x05total\x123\n" +
 	"\tby_status\x18\x02 \x03(\v2\x16.ticket.v1.TicketCountR\bbyStatus\x127\n" +
@@ -4216,7 +4225,10 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x05rated\x18\v \x01(\x03R\x05rated\x12\x1d\n" +
 	"\n" +
 	"avg_rating\x18\f \x01(\x01R\tavgRating\x12\x1a\n" +
-	"\btimezone\x18\r \x01(\tR\btimezone\"\xc8\x01\n" +
+	"\btimezone\x18\r \x01(\tR\btimezone\x12\x1e\n" +
+	"\n" +
+	"processing\x18\x0e \x01(\x03R\n" +
+	"processing\"\xc8\x01\n" +
 	"\x14ListMyTicketsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +

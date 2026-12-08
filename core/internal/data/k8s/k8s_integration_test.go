@@ -231,6 +231,18 @@ func TestClusterRepo(t *testing.T) {
 		t.Fatalf("filtered audits = %d", total)
 	}
 
+	// 按请求 ID 过滤（从操作日志跳过来看那次调用的审计）：列表带出 request_id，精确匹配。
+	if _, err := e.pool.Exec(ctx, "UPDATE k8s_audit SET request_id = 'req-link-1' WHERE id = $1", list[0].ID); err != nil {
+		t.Fatalf("set request id: %v", err)
+	}
+	linked, total, err := e.audits.List(ctx, biz.AuditFilter{Start: time.Now().Add(-time.Hour), End: time.Now().Add(time.Hour), RequestID: "req-link-1", Access: biz.Access{All: true}}, 1, 50)
+	if err != nil || total != 1 || len(linked) != 1 || linked[0].ID != list[0].ID || linked[0].RequestID != "req-link-1" {
+		t.Fatalf("audits by request id = %+v total=%d err=%v", linked, total, err)
+	}
+	if _, total, _ = e.audits.List(ctx, biz.AuditFilter{Start: time.Now().Add(-time.Hour), End: time.Now().Add(time.Hour), RequestID: "no-such-request", Access: biz.Access{All: true}}, 1, 50); total != 0 {
+		t.Fatalf("unknown request id = %d", total)
+	}
+
 	// 删除：软删、清凭据、清数据范围与令牌、三项配置版本都 bump；审计保留。
 	sv := e.cfg(kc.CfgRoleScope)
 	if err := e.clusters.Delete(ctx, agent.ID, entry(kc.AuditResourceCluster, kc.ActionDelete)); err != nil {

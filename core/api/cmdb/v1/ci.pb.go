@@ -1048,8 +1048,11 @@ type ListHistoryRequest struct {
 	// keyword 资源名称模糊匹配，可选。
 	Keyword *string `protobuf:"bytes,6,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
 	// from / to 发生时间范围，可选。
-	From          *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=from,proto3,oneof" json:"from,omitempty"`
-	To            *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=to,proto3,oneof" json:"to,omitempty"`
+	From *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=from,proto3,oneof" json:"from,omitempty"`
+	To   *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=to,proto3,oneof" json:"to,omitempty"`
+	// request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。
+	// 变更历史按月分区且没有 request_id 索引：带这个条件时必须同时给 from 与 to，把扫描限在一小段时间里。
+	RequestId     *string `protobuf:"bytes,9,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1138,6 +1141,13 @@ func (x *ListHistoryRequest) GetTo() *timestamppb.Timestamp {
 		return x.To
 	}
 	return nil
+}
+
+func (x *ListHistoryRequest) GetRequestId() string {
+	if x != nil && x.RequestId != nil {
+		return *x.RequestId
+	}
+	return ""
 }
 
 // ListHistoryResponse 全局变更审计查询响应。
@@ -3271,7 +3281,7 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\aci_name\x18\t \x01(\tR\x06ciName\x12\x1d\n" +
 	"\n" +
 	"model_code\x18\n" +
-	" \x01(\tR\tmodelCode\"\xe1\x03\n" +
+	" \x01(\tR\tmodelCode\"\x9d\x04\n" +
 	"\x12ListHistoryRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12+\n" +
@@ -3282,14 +3292,17 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\boperator\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18@H\x02R\boperator\x88\x01\x01\x12'\n" +
 	"\akeyword\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01H\x03R\akeyword\x88\x01\x01\x123\n" +
 	"\x04from\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x04R\x04from\x88\x01\x01\x12/\n" +
-	"\x02to\x18\b \x01(\v2\x1a.google.protobuf.TimestampH\x05R\x02to\x88\x01\x01B\r\n" +
+	"\x02to\x18\b \x01(\v2\x1a.google.protobuf.TimestampH\x05R\x02to\x88\x01\x01\x12+\n" +
+	"\n" +
+	"request_id\x18\t \x01(\tB\a\xbaH\x04r\x02\x18@H\x06R\trequestId\x88\x01\x01B\r\n" +
 	"\v_model_codeB\t\n" +
 	"\a_actionB\v\n" +
 	"\t_operatorB\n" +
 	"\n" +
 	"\b_keywordB\a\n" +
 	"\x05_fromB\x05\n" +
-	"\x03_to\"W\n" +
+	"\x03_toB\r\n" +
+	"\v_request_id\"W\n" +
 	"\x13ListHistoryResponse\x12*\n" +
 	"\x05items\x18\x01 \x03(\v2\x14.cmdb.v1.CmdbHistoryR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"\x87\a\n" +

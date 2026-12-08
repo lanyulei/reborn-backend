@@ -207,7 +207,10 @@ type ListOperationLogsRequest struct {
 	// start_time 起始时间（含），可选；RFC3339 格式。
 	StartTime *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=start_time,json=startTime,proto3,oneof" json:"start_time,omitempty"`
 	// end_time 截止时间（含），可选；RFC3339 格式。
-	EndTime       *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=end_time,json=endTime,proto3,oneof" json:"end_time,omitempty"`
+	EndTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=end_time,json=endTime,proto3,oneof" json:"end_time,omitempty"`
+	// id 日志 ID，可选；精确匹配。它同时是那次请求的服务端请求 ID：资源变更历史、容器操作审计里的
+	// request_id 就是它，据此可以从一条变更记录找回是哪次接口调用。
+	Id            *string `protobuf:"bytes,10,opt,name=id,proto3,oneof" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -305,6 +308,13 @@ func (x *ListOperationLogsRequest) GetEndTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ListOperationLogsRequest) GetId() string {
+	if x != nil && x.Id != nil {
+		return *x.Id
+	}
+	return ""
+}
+
 // ListOperationLogsResponse 分页查询操作日志响应。
 type ListOperationLogsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -382,7 +392,7 @@ const file_system_v1_operation_log_proto_rawDesc = "" +
 	"latency_ms\x18\f \x01(\x05R\tlatencyMs\x12\x18\n" +
 	"\arequest\x18\r \x01(\tR\arequest\x12;\n" +
 	"\vcreate_time\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xf7\x03\n" +
+	"createTime\"\x9d\x04\n" +
 	"\x18ListOperationLogsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12(\n" +
@@ -393,7 +403,9 @@ const file_system_v1_operation_log_proto_rawDesc = "" +
 	"\x06failed\x18\a \x01(\bH\x04R\x06failed\x88\x01\x01\x12>\n" +
 	"\n" +
 	"start_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampH\x05R\tstartTime\x88\x01\x01\x12:\n" +
-	"\bend_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampH\x06R\aendTime\x88\x01\x01B\v\n" +
+	"\bend_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampH\x06R\aendTime\x88\x01\x01\x12\x1d\n" +
+	"\x02id\x18\n" +
+	" \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\aR\x02id\x88\x01\x01B\v\n" +
 	"\t_usernameB\n" +
 	"\n" +
 	"\b_user_idB\f\n" +
@@ -402,7 +414,8 @@ const file_system_v1_operation_log_proto_rawDesc = "" +
 	"\a_targetB\t\n" +
 	"\a_failedB\r\n" +
 	"\v_start_timeB\v\n" +
-	"\t_end_time\"`\n" +
+	"\t_end_timeB\x05\n" +
+	"\x03_id\"`\n" +
 	"\x19ListOperationLogsResponse\x12-\n" +
 	"\x05items\x18\x01 \x03(\v2\x17.system.v1.OperationLogR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total2\xe2\x01\n" +

@@ -79,6 +79,9 @@ message ListOperationLogsRequest {
   optional google.protobuf.Timestamp start_time = 8;
   // end_time 截止时间（含），可选；RFC3339 格式。
   optional google.protobuf.Timestamp end_time = 9;
+  // id 日志 ID，可选；精确匹配。它同时是那次请求的服务端请求 ID：资源变更历史、容器操作审计里的
+  // request_id 就是它，据此可以从一条变更记录找回是哪次接口调用。
+  optional string id = 10 [(buf.validate.field).string.uuid = true];
 }
 
 // ListOperationLogsResponse 分页查询操作日志响应。

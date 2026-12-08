@@ -5,7 +5,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/kit/idgen"
 	kc "github.com/lanyulei/reborn/backend/kit/k8scontract"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -60,9 +59,7 @@ func (uc *PlaneUsecase) identity(ctx context.Context, caller Caller, clusterID s
 	if names, err := uc.dir.UserNames(ctx, []string{caller.UserID}); err == nil {
 		id.Username = names[caller.UserID]
 	}
-	if rid, err := idgen.NewID(); err == nil {
-		id.RequestID = rid
-	}
+	id.RequestID = requestID(ctx)
 	return id, nil
 }
 

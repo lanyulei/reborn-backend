@@ -36,7 +36,7 @@ func (s *StatsService) GetCicdStats(ctx context.Context, req *v1.GetCicdStatsReq
 	if err != nil {
 		return nil, err
 	}
-	st, err := s.uc.Stats(ctx, userID, biz.StatsQuery{ProjectID: req.GetProjectId(), PipelineID: req.GetPipelineId(), Days: int(req.GetDays())})
+	st, err := s.uc.Stats(ctx, userID, biz.StatsQuery{ProjectID: req.GetProjectId(), PipelineID: req.GetPipelineId(), Days: int(req.GetDays()), Timezone: req.GetTimezone()})
 	if err != nil {
 		return nil, err
 	}

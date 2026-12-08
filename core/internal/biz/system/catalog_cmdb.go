@@ -122,17 +122,4 @@ var catalogCmdb = []MenuSpec{
 			},
 		},
 	},
-	{
-		Code: "cmdb.audit",
-		Name: "变更审计",
-		DefaultOps: []string{
-			"/cmdb.v1.CmdbCIService/ListHistory",
-			"/cmdb.v1.CmdbCIService/GetCI",
-			"/cmdb.v1.CmdbModelService/ListModels",
-			"/cmdb.v1.CmdbInsightService/ListSchemaAudit",
-			"/cmdb.v1.CmdbInsightService/GetOverview",
-			"/cmdb.v1.CmdbInsightService/GetQuality",
-			"/cmdb.v1.CmdbInsightService/ListModelGroups",
-		},
-	},
 }

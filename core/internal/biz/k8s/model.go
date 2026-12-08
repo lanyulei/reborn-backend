@@ -144,9 +144,11 @@ type Audit struct {
 	Emergency   bool
 	ChangeID    string
 	Truncated   bool
-	BeforeObj   json.RawMessage
-	AfterObj    json.RawMessage
-	Patch       json.RawMessage
+	// RequestID 请求 ID（界面 / 接口发起的写操作 = 操作日志的日志 ID）。
+	RequestID string
+	BeforeObj json.RawMessage
+	AfterObj  json.RawMessage
+	Patch     json.RawMessage
 }
 
 // AuditFilter 审计列表过滤条件；Start / End 已由用例规整为有效区间。
@@ -160,6 +162,8 @@ type AuditFilter struct {
 	UserID     string
 	Result     *int32
 	Keyword    string
+	// RequestID 按请求 ID 精确匹配（= 操作日志的日志 ID）；时间窗口恒有，扫描范围有界。
+	RequestID string
 	// Access 调用者的数据范围（用例填入）。
 	Access Access
 }

@@ -64,7 +64,7 @@ func toProtoAudit(a *biz.Audit) *v1.Audit {
 		Id: a.ID, CreateTime: timestamppb.New(a.CreateTime), UserId: a.UserID, Username: a.Username, ClientIp: a.ClientIP,
 		ClusterId: a.ClusterID, ClusterName: a.ClusterName, Namespace: a.Namespace, ApiGroup: a.APIGroup, ApiVersion: a.APIVersion,
 		Resource: a.Resource, Kind: a.Kind, Name: a.Name, Action: a.Action, Result: a.Result, Error: a.Error,
-		Emergency: a.Emergency, ChangeId: a.ChangeID, Truncated: a.Truncated,
+		Emergency: a.Emergency, ChangeId: a.ChangeID, Truncated: a.Truncated, RequestId: a.RequestID,
 	}
 }
 
@@ -77,6 +77,7 @@ func (s *AuditService) ListAudits(ctx context.Context, req *v1.ListAuditsRequest
 	items, total, err := s.uc.List(ctx, caller, biz.AuditFilter{
 		ClusterID: req.GetClusterId(), Namespace: req.GetNamespace(), Resource: req.GetResource(), Name: req.GetName(),
 		Action: req.GetAction(), UserID: req.GetUserId(), Result: req.Result, Keyword: req.GetKeyword(),
+		RequestID: req.GetRequestId(),
 	}, optTime(req.GetCreateTimeStart()), optTime(req.GetCreateTimeEnd()), req.GetPage(), int64(req.GetPageSize()))
 	if err != nil {
 		return nil, err

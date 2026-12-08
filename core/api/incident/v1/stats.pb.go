@@ -35,7 +35,9 @@ type StatsRangeRequest struct {
 	// 只统计该业务。
 	BusinessId *string `protobuf:"bytes,3,opt,name=business_id,json=businessId,proto3,oneof" json:"business_id,omitempty"`
 	// bucket day / week / month（趋势用）。
-	Bucket        string `protobuf:"bytes,4,opt,name=bucket,proto3" json:"bucket,omitempty"`
+	Bucket string `protobuf:"bytes,4,opt,name=bucket,proto3" json:"bucket,omitempty"`
+	// timezone 趋势按哪个时区的自然日 / 周 / 月分桶（IANA 时区名），可选；缺省 UTC。
+	Timezone      string `protobuf:"bytes,5,opt,name=timezone,proto3" json:"timezone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -94,6 +96,13 @@ func (x *StatsRangeRequest) GetBusinessId() string {
 func (x *StatsRangeRequest) GetBucket() string {
 	if x != nil {
 		return x.Bucket
+	}
+	return ""
+}
+
+func (x *StatsRangeRequest) GetTimezone() string {
+	if x != nil {
+		return x.Timezone
 	}
 	return ""
 }
@@ -741,14 +750,15 @@ var File_incident_v1_stats_proto protoreflect.FileDescriptor
 
 const file_incident_v1_stats_proto_rawDesc = "" +
 	"\n" +
-	"\x17incident/v1/stats.proto\x12\vincident.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x9e\x02\n" +
+	"\x17incident/v1/stats.proto\x12\vincident.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xc3\x02\n" +
 	"\x11StatsRangeRequest\x12>\n" +
 	"\n" +
 	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\tstartTime\x88\x01\x01\x12:\n" +
 	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampH\x01R\aendTime\x88\x01\x01\x12.\n" +
 	"\vbusiness_id\x18\x03 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x02R\n" +
 	"businessId\x88\x01\x01\x121\n" +
-	"\x06bucket\x18\x04 \x01(\tB\x19\xbaH\x16r\x14R\x00R\x03dayR\x04weekR\x05monthR\x06bucketB\r\n" +
+	"\x06bucket\x18\x04 \x01(\tB\x19\xbaH\x16r\x14R\x00R\x03dayR\x04weekR\x05monthR\x06bucket\x12#\n" +
+	"\btimezone\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18@R\btimezoneB\r\n" +
 	"\v_start_timeB\v\n" +
 	"\t_end_timeB\x0e\n" +
 	"\f_business_id\"A\n" +

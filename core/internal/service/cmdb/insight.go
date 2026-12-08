@@ -116,7 +116,7 @@ func (s *CmdbInsightService) GetOverview(ctx context.Context, req *v1.GetOvervie
 		return nil, err
 	}
 	filter := overviewFilter(scope)
-	ov, err := s.uc.Overview(ctx, filter, req.GetDays())
+	ov, err := s.uc.Overview(ctx, filter, req.GetDays(), req.GetTimezone())
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (s *CmdbInsightService) GetQuality(ctx context.Context, _ *v1.GetQualityReq
 func (s *CmdbInsightService) ListSchemaAudit(ctx context.Context, req *v1.ListSchemaAuditRequest) (*v1.ListSchemaAuditResponse, error) {
 	filter := biz.SchemaAuditFilter{
 		TargetType: req.GetTargetType(), ModelCode: req.GetModelCode(), Action: req.GetAction(),
-		Operator: req.GetOperator(), Keyword: req.GetKeyword(),
+		Operator: req.GetOperator(), Keyword: req.GetKeyword(), RequestID: req.GetRequestId(),
 	}
 	if req.From != nil {
 		from := req.GetFrom().AsTime()

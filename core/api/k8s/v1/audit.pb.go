@@ -71,7 +71,9 @@ type Audit struct {
 	// after_yaml 变更后的对象（仅详情返回）。
 	AfterYaml string `protobuf:"bytes,21,opt,name=after_yaml,json=afterYaml,proto3" json:"after_yaml,omitempty"`
 	// patch 本次改动或动作参数，JSON 文本（仅详情返回）。
-	Patch         string `protobuf:"bytes,22,opt,name=patch,proto3" json:"patch,omitempty"`
+	Patch string `protobuf:"bytes,22,opt,name=patch,proto3" json:"patch,omitempty"`
+	// request_id 请求 ID：由界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID；其余为审计自己生成的标识。
+	RequestId     string `protobuf:"bytes,23,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -260,6 +262,13 @@ func (x *Audit) GetPatch() string {
 	return ""
 }
 
+func (x *Audit) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
 // ListAuditsRequest 分页查询审计记录请求。
 type ListAuditsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -286,7 +295,9 @@ type ListAuditsRequest struct {
 	// result 按结果筛选，可选：1=成功 2=失败。
 	Result *int32 `protobuf:"varint,11,opt,name=result,proto3,oneof" json:"result,omitempty"`
 	// keyword 资源名称 / 操作人用户名模糊匹配，可选。
-	Keyword       *string `protobuf:"bytes,12,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
+	Keyword *string `protobuf:"bytes,12,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
+	// request_id 按请求 ID 精确匹配，可选：界面 / 接口发起的写操作，它是那次调用在操作日志里的日志 ID。
+	RequestId     *string `protobuf:"bytes,13,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -401,6 +412,13 @@ func (x *ListAuditsRequest) GetResult() int32 {
 func (x *ListAuditsRequest) GetKeyword() string {
 	if x != nil && x.Keyword != nil {
 		return *x.Keyword
+	}
+	return ""
+}
+
+func (x *ListAuditsRequest) GetRequestId() string {
+	if x != nil && x.RequestId != nil {
+		return *x.RequestId
 	}
 	return ""
 }
@@ -892,7 +910,7 @@ var File_k8s_v1_audit_proto protoreflect.FileDescriptor
 
 const file_k8s_v1_audit_proto_rawDesc = "" +
 	"\n" +
-	"\x12k8s/v1/audit.proto\x12\x06k8s.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xfd\x04\n" +
+	"\x12k8s/v1/audit.proto\x12\x06k8s.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x9c\x05\n" +
 	"\x05Audit\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -921,7 +939,9 @@ const file_k8s_v1_audit_proto_rawDesc = "" +
 	"beforeYaml\x12\x1d\n" +
 	"\n" +
 	"after_yaml\x18\x15 \x01(\tR\tafterYaml\x12\x14\n" +
-	"\x05patch\x18\x16 \x01(\tR\x05patch\"\x8b\x05\n" +
+	"\x05patch\x18\x16 \x01(\tR\x05patch\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x17 \x01(\tR\trequestId\"\xc7\x05\n" +
 	"\x11ListAuditsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12F\n" +
@@ -936,7 +956,9 @@ const file_k8s_v1_audit_proto_rawDesc = "" +
 	"\auser_id\x18\n" +
 	" \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x05R\x06userId\x88\x01\x01\x12&\n" +
 	"\x06result\x18\v \x01(\x05B\t\xbaH\x06\x1a\x040\x010\x02H\x06R\x06result\x88\x01\x01\x12&\n" +
-	"\akeyword\x18\f \x01(\tB\a\xbaH\x04r\x02\x18@H\aR\akeyword\x88\x01\x01B\r\n" +
+	"\akeyword\x18\f \x01(\tB\a\xbaH\x04r\x02\x18@H\aR\akeyword\x88\x01\x01\x12+\n" +
+	"\n" +
+	"request_id\x18\r \x01(\tB\a\xbaH\x04r\x02\x18@H\bR\trequestId\x88\x01\x01B\r\n" +
 	"\v_cluster_idB\f\n" +
 	"\n" +
 	"_namespaceB\v\n" +
@@ -947,7 +969,8 @@ const file_k8s_v1_audit_proto_rawDesc = "" +
 	"\b_user_idB\t\n" +
 	"\a_resultB\n" +
 	"\n" +
-	"\b_keyword\"O\n" +
+	"\b_keywordB\r\n" +
+	"\v_request_id\"O\n" +
 	"\x12ListAuditsResponse\x12#\n" +
 	"\x05items\x18\x01 \x03(\v2\r.k8s.v1.AuditR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"+\n" +

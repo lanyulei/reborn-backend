@@ -397,12 +397,14 @@ type SLABreach struct {
 
 // Stats 工单统计。
 type Stats struct {
-	Total      int64
+	Total int64
+	// Processing 当前处理中的工单数（不限提交时间）。
+	Processing int64
 	ByStatus   map[int32]int64
 	ByPriority map[int32]int64
 	// ByTemplate 工单量最多的服务，降序。
 	ByTemplate []NamedCount
-	// Trend 每日提交 / 结束的工单数，日期升序（只含有工单的日期）。
+	// Trend 每日提交 / 结束的工单数，日期升序（只含有工单的日期）；结束数按结束时间落在窗口内来数。
 	Trend             []TrendPoint
 	AvgResolveSeconds int64
 	ResponseTotal     int64

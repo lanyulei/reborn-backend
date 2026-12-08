@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
+	kitoperator "github.com/lanyulei/reborn/backend/kit/operator"
 
 	jwtx "github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
 	"github.com/go-kratos/kratos/v3/transport"
@@ -87,6 +88,15 @@ func TestActorFromContext_RequestID(t *testing.T) {
 	actor, err = actorFromContext(claims)
 	if err != nil || actor.RequestID != "" {
 		t.Fatalf("without transport: actor = %+v err = %v", actor, err)
+	}
+	// 客户端没带请求 ID：用服务端请求 ID（操作日志那一行的 ID），变更历史能对回操作日志。
+	server := kitoperator.WithRequestID(claims, "0198c0de-0000-7000-8000-000000000001")
+	if actor, err = actorFromContext(withRequestID(server, "")); err != nil || actor.RequestID != "0198c0de-0000-7000-8000-000000000001" {
+		t.Fatalf("server request id fallback: actor = %+v err = %v", actor, err)
+	}
+	// 客户端带了：照旧用客户端的（既有行为不变）。
+	if actor, err = actorFromContext(withRequestID(server, "req-1")); err != nil || actor.RequestID != "req-1" {
+		t.Fatalf("client request id must win: actor = %+v err = %v", actor, err)
 	}
 	// 没有鉴权身份：沿用既有拒绝。
 	if _, err := actorFromContext(withRequestID(context.Background(), "req-1")); err == nil {

@@ -127,7 +127,12 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	loginLogRepo := data2.NewLoginLogRepo(dataData)
+	auditRetention, err := data2.NewAuditRetention(confData)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	loginLogRepo := data2.NewLoginLogRepo(dataData, auditRetention)
 	authDeps := biz.AuthDeps{
 		UserReader:     userRepo,
 		Roles:          userRoleRepo,
@@ -375,7 +380,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	systemConfigService := service.NewSystemConfigService(systemConfigUsecase)
 	loginLogUsecase := biz.NewLoginLogUsecase(loginLogRepo)
 	loginLogService := service.NewLoginLogService(loginLogUsecase)
-	operationLogRepo := data2.NewOperationLogRepo(dataData)
+	operationLogRepo := data2.NewOperationLogRepo(dataData, auditRetention)
 	operationLogUsecase := biz.NewOperationLogUsecase(operationLogRepo)
 	operationLogService := service.NewOperationLogService(operationLogUsecase)
 	natsbusBus, cleanup2, err := data.NewBus(bus, logger)

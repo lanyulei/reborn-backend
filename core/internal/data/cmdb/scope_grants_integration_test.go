@@ -98,6 +98,18 @@ func TestIntegration_CmdbScopeGrants(t *testing.T) {
 	if err != nil || total != 2 || len(history) != 2 {
 		t.Fatalf("granted history = %d rows total=%d err=%v, want 2", len(history), total, err)
 	}
+	// 按请求 ID 过滤（从操作日志跳过来看那次调用改了什么）：精确匹配，数据范围照常叠加。
+	if _, err := d.Pool.Exec(ctx, "UPDATE cmdb_ci_history SET request_id = 'req-link-1' WHERE id = $1", history[0].ID); err != nil {
+		t.Fatalf("set request id: %v", err)
+	}
+	from, to := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	linked, linkedTotal, err := NewHistoryRepo(d).List(ctx, biz.HistoryFilter{ModelCodes: models, Envs: envs, Grants: grants, RequestID: "req-link-1", From: &from, To: &to}, 1, 50)
+	if err != nil || linkedTotal != 1 || len(linked) != 1 || linked[0].ID != history[0].ID {
+		t.Fatalf("history by request id = %d rows total=%d err=%v, want 1", len(linked), linkedTotal, err)
+	}
+	if _, n, err := NewHistoryRepo(d).List(ctx, biz.HistoryFilter{RequestID: "no-such-request", From: &from, To: &to}, 1, 50); err != nil || n != 0 {
+		t.Fatalf("unknown request id = %d err=%v", n, err)
+	}
 	for _, h := range history {
 		if !slices.Contains(want, h.CIName) {
 			t.Errorf("history of %s leaked through the grants", h.CIName)

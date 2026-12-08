@@ -13,6 +13,7 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/opcode"
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	kitoperator "github.com/lanyulei/reborn/backend/kit/operator"
 
 	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/middleware"
@@ -79,12 +80,14 @@ func auditMiddleware(recorder *biz.OperationLogRecorder, logger *slog.Logger) mi
 				return handler(ctx, req)
 			}
 			start := time.Now()
-			resp, err := handler(ctx, req)
+			// 这一行操作日志的主键同时是本次请求的服务端请求 ID：先生成、放进 ctx，各域写自己的变更记录
+			// （资源变更历史、容器操作审计）时填进 request_id，就能从那边找回这一行。
 			id, idErr := idgen.NewID()
 			if idErr != nil {
 				logger.WarnContext(ctx, "operation audit: cannot generate id", "error", idErr)
-				return resp, err
+				return handler(ctx, req)
 			}
+			resp, err := handler(kitoperator.WithRequestID(ctx, id), req)
 			log := &biz.OperationLog{
 				ID: id, Operation: entry.Name, Code: entry.Code, Title: entry.Title,
 				IP: service.ClientIP(ctx), Latency: time.Since(start), CreateTime: start,
