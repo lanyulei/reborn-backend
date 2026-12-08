@@ -69,12 +69,22 @@ func (uc *RecordUsecase) WithOptions(o EvaluatorOptions) *RecordUsecase {
 	return uc
 }
 
-// RunOnce 领取一批到期的记录规则任务并发执行，返回领取数。停机语义同评估器。
+// RunOnce 领取一批到期的记录规则任务并发执行，等它们全部结束后返回领取数。停机语义同评估器。
 func (uc *RecordUsecase) RunOnce(ctx context.Context, token string) (int, error) {
-	if err := refreshCaches(ctx, uc.cache, nil); err != nil || !uc.cache.Loaded() {
-		return 0, err
-	}
-	return claimAndRun(ctx, uc.repo, token, uc.opts, uc.log, uc.runOne)
+	p := uc.Pool(token)
+	n, err := p.fill(ctx, p)
+	p.Drain(context.WithoutCancel(ctx))
+	return n, err
+}
+
+// Pool 属主令牌为 token 的记录规则循环的工作池（同 EvaluatorUsecase.Pool）。
+func (uc *RecordUsecase) Pool(token string) *TaskPool {
+	return newTaskPool(uc.opts.Batch, func(ctx context.Context, p *TaskPool) (int, error) {
+		if err := refreshCaches(ctx, uc.cache, nil); err != nil || !uc.cache.Loaded() {
+			return 0, err
+		}
+		return p.claimAndRun(ctx, uc.repo, token, uc.opts, uc.log, uc.runOne)
+	})
 }
 
 func (uc *RecordUsecase) runOne(ctx context.Context, task *Task) {

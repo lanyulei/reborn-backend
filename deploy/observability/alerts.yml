@@ -1,0 +1,65 @@
+# Reborn 自监控告警规则（由 prometheus.yml 引用）。只用了代码里确实存在的指标：
+#   up                                   抓取是否成功（Prometheus 自带）
+#   core_loop_backlog / core_loop_backlog_oldest_seconds     core 各后台循环的积压条数与最早一条的等待秒数
+#                                                            （core/internal/server/metrics.go）
+#   notify_events_pending / notify_dispatch_due / notify_queue_oldest_age_seconds
+#                                                            通知管道的待路由事件、到期待发任务与最早一条的等待秒数
+#                                                            （notify/internal/server/metrics.go；条数在 10001 处封顶 = 饱和）
+#   core_workflow_jobs_dead              流程引擎进入死信的任务数（core/internal/server/metrics.go）
+# 迁移的 dirty 状态没有对应的指标（只在 migrate 命令的输出里），所以这里没有这条规则：迁移失败时 migrate 容器
+# 以非零退出，依赖它的服务不会启动，表现为下面的 RebornServiceDown。
+# 阈值是保守的起点，按实际负载调整。
+groups:
+  - name: reborn-availability
+    rules:
+      - alert: RebornServiceDown
+        expr: up{job="reborn"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} 抓取失败（服务不可用或 /metrics 不通）"
+          description: "{{ $labels.instance }} 已连续 2 分钟抓取失败。查看：docker compose ps / logs {{ $labels.service }}"
+
+  - name: reborn-backlog
+    rules:
+      - alert: RebornCoreLoopBacklogStalled
+        expr: core_loop_backlog_oldest_seconds > 600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "core 后台循环积压：最早一条已等待超过 10 分钟"
+          description: "{{ $labels }} 的最早待处理项已等待 {{ $value | humanizeDuration }}。可能是处理不过来，或对应的后台循环分组没有进程在跑。"
+      - alert: RebornCoreLoopBacklogGrowing
+        expr: core_loop_backlog > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "core 后台循环积压超过 1000 条"
+          description: "{{ $labels }} 当前积压 {{ $value }} 条。"
+      - alert: RebornNotifyQueueStalled
+        expr: notify_queue_oldest_age_seconds > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "通知管道积压：最早一条已等待超过 5 分钟"
+          description: "队列 {{ $labels.queue }} 的最早到期项已等待 {{ $value | humanizeDuration }}。"
+      - alert: RebornNotifyQueueSaturated
+        expr: notify_events_pending > 10000 or notify_dispatch_due > 10000
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "通知管道积压已达上报上限（10001 = 饱和）"
+          description: "{{ $labels.__name__ }} = {{ $value }}。"
+      - alert: RebornWorkflowJobsDead
+        expr: core_workflow_jobs_dead > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "流程引擎有任务进入死信"
+          description: "当前 {{ $value }} 个。"

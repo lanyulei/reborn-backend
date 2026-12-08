@@ -131,6 +131,11 @@ func (a *ArchiveStore) Get(ctx context.Context, key string) ([]byte, error) {
 	return a.store.Get(ctx, key)
 }
 
+// Delete implements biz.ArchiveStore.
+func (a *ArchiveStore) Delete(ctx context.Context, key string) error {
+	return a.store.Delete(ctx, key)
+}
+
 // Publisher 往 core 发件箱写事件。
 type Publisher struct {
 	data *basedata.Data

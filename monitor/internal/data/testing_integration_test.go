@@ -238,6 +238,7 @@ func (*countObserver) AddOutbox(context.Context, int32, int)                    
 func (*countObserver) AddMutesTruncated(context.Context)                         {}
 func (*countObserver) AddTruncated(context.Context, string)                      {}
 func (*countObserver) AddInhibitCycles(context.Context, int)                     {}
+func (*countObserver) AddActionsSkipped(context.Context, int)                    {}
 func (*countObserver) ObserveRecord(context.Context, string, time.Duration, int) {}
 func (*countObserver) AddCommand(context.Context, string)                        {}
 func (*countObserver) AddEngineEvents(context.Context, string, int)              {}

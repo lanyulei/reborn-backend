@@ -260,6 +260,10 @@ func (s *KnowledgeService) UpdateDocument(ctx context.Context, req *v1.UpdateDoc
 		t := req.GetReviewAt().AsTime()
 		p.ReviewAt = &t
 	}
+	if req.BaseUpdateTime != nil {
+		t := req.GetBaseUpdateTime().AsTime()
+		p.BaseUpdateTime = &t
+	}
 	d, err := s.docs.Update(ctx, userID, req.GetId(), p)
 	if err != nil {
 		return nil, err

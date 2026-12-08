@@ -304,10 +304,14 @@ func TestChannelUsecase_Update(t *testing.T) {
 		t.Fatalf("Update(config kind mismatch) error = %v, want ErrChannelConfigInvalid", err)
 	}
 	// 匹配的 config 正常替换。
+	// 换 SMTP 服务器须同时重新提交口令（只写不读的口令不跟着地址走）。
 	host := "smtp2.example.com"
-	if err := uc.Update(ctx, ch.ID, ChannelUpdate{
-		Config: &ChannelConfig{Email: &EmailConfig{Host: host, Port: 587, FromAddr: "noreply@example.com", StartTLS: true}},
-	}); err != nil {
+	moved := &ChannelConfig{Email: &EmailConfig{Host: host, Port: 587, FromAddr: "noreply@example.com", StartTLS: true}}
+	if err := uc.Update(ctx, ch.ID, ChannelUpdate{Config: moved}); !errors.Is(err, ErrChannelConfigInvalid) {
+		t.Fatalf("Update(host change without secret) error = %v, want ErrChannelConfigInvalid", err)
+	}
+	secret := "new-password"
+	if err := uc.Update(ctx, ch.ID, ChannelUpdate{Config: moved, Secret: &secret}); err != nil {
 		t.Fatalf("Update(config) error = %v", err)
 	}
 	got, err = uc.Get(ctx, ch.ID)
@@ -316,6 +320,12 @@ func TestChannelUsecase_Update(t *testing.T) {
 	}
 	if got.Config.Email.Host != host || !got.Config.Email.StartTLS {
 		t.Fatalf("Update(config) result = %+v", got.Config.Email)
+	}
+
+	// 关掉 STARTTLS（口令改为明文发送）同样须重新提交口令。
+	plain := &ChannelConfig{Email: &EmailConfig{Host: "SMTP2.example.com.", Port: 587, FromAddr: "noreply@example.com"}}
+	if err := uc.Update(ctx, ch.ID, ChannelUpdate{Config: plain}); !errors.Is(err, ErrChannelConfigInvalid) {
+		t.Fatalf("Update(starttls off without secret) error = %v, want ErrChannelConfigInvalid", err)
 	}
 
 	// 空字符串 secret 拒绝（轮换不允许传空）。

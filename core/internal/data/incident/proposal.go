@@ -50,7 +50,7 @@ func scanProposal(scan func(dest ...any) error) (*biz.Proposal, error) {
 }
 
 func (r *proposalRepo) query(ctx context.Context, what, tail string, args ...any) ([]*biz.Proposal, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+proposalColumns+" FROM incident_proposal p WHERE "+tail, args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+proposalColumns+" FROM incident_proposal p WHERE "+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -117,7 +117,7 @@ func (r *proposalRepo) CreateTx(ctx context.Context, tx txrun.Tx, p *biz.Proposa
 
 // Get implements biz.ProposalRepo.
 func (r *proposalRepo) Get(ctx context.Context, id string) (*biz.Proposal, error) {
-	p, err := scanProposal(r.data.Pool.QueryRow(ctx, "SELECT "+proposalColumns+" FROM incident_proposal p WHERE p.id = $1", id).Scan)
+	p, err := scanProposal(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+proposalColumns+" FROM incident_proposal p WHERE p.id = $1", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrProposalNotFound, "get incident proposal")
 	}
@@ -219,7 +219,7 @@ func (r *proposalRepo) ListVerifyDue(ctx context.Context, now time.Time, limit i
 // CountPlaybookExecs implements biz.ProposalRepo.
 func (r *proposalRepo) CountPlaybookExecs(ctx context.Context, playbookID string, since time.Time) (int, error) {
 	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_proposal WHERE playbook_id = $1 AND status IN (4, 5, 6) AND create_time >= $2", playbookID, since).Scan(&n); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_proposal WHERE playbook_id = $1 AND status IN (4, 5, 6) AND create_time >= $2", playbookID, since).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count playbook execs: %w", err)
 	}
 	return n, nil
@@ -231,7 +231,7 @@ func (r *proposalRepo) CountPlaybookExecsMany(ctx context.Context, playbookIDs [
 	if len(playbookIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.data.Pool.Query(ctx,
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
 		"SELECT playbook_id::text, count(*) FROM incident_proposal WHERE playbook_id = ANY($1::uuid[]) AND status IN (4, 5, 6) AND create_time >= $2 GROUP BY playbook_id",
 		textArray(playbookIDs), since)
 	if err != nil {
@@ -252,7 +252,7 @@ func (r *proposalRepo) CountPlaybookExecsMany(ctx context.Context, playbookIDs [
 // CountPending implements biz.ProposalRepo.
 func (r *proposalRepo) CountPending(ctx context.Context) (int, error) {
 	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_proposal WHERE status = 1").Scan(&n); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_proposal WHERE status = 1").Scan(&n); err != nil {
 		return 0, fmt.Errorf("count pending proposals: %w", err)
 	}
 	return n, nil

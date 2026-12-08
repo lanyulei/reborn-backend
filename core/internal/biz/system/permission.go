@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"slices"
+	"time"
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
@@ -64,6 +65,10 @@ type PermissionAdminRepo interface {
 	// 句柄由用例层传入（txrun.Tx）——业务写与通知事件写同事务原子提交
 	//（notify 设计 §11），仓储自身不再开事务。
 	ReplaceForRole(ctx context.Context, tx txrun.Tx, roleID string, grants GrantSet, operations []string) error
+	// TouchRole 在调用方事务内刷新角色的 update_time 并返回新值（授权保存的并发版本号）。base 非 nil 时只在
+	// update_time 仍等于 base 时才刷新（同一条带条件的 UPDATE，行锁把同一角色的并发保存串行化），否则返回
+	// ErrRoleGrantConflict；角色不存在返回 ErrRoleNotFound。
+	TouchRole(ctx context.Context, tx txrun.Tx, roleID string, base *time.Time) (time.Time, error)
 }
 
 // PermissionUsecase 是角色权限管理用例：授权 CRUD 与本实例快照刷新。
@@ -83,10 +88,19 @@ func NewPermissionUsecase(roles RoleReader, admin PermissionAdminRepo, authz *Au
 
 // GetGrants 查询角色直接授权；角色不存在返回 ErrRoleNotFound。
 func (uc *PermissionUsecase) GetGrants(ctx context.Context, roleID string) (GrantSet, error) {
-	if _, err := uc.roles.GetRole(ctx, roleID); err != nil {
-		return GrantSet{}, err
+	grants, _, err := uc.GetGrantsVersioned(ctx, roleID)
+	return grants, err
+}
+
+// GetGrantsVersioned 同 GetGrants，并返回角色的 update_time（保存授权时的并发基线）。时间先于授权读取：
+// 两次读取之间若有人保存，拿到的是旧时间 + 新授权，随后带基线保存只会被判冲突，不会静默覆盖。
+func (uc *PermissionUsecase) GetGrantsVersioned(ctx context.Context, roleID string) (GrantSet, time.Time, error) {
+	role, err := uc.roles.GetRole(ctx, roleID)
+	if err != nil {
+		return GrantSet{}, time.Time{}, err
 	}
-	return uc.admin.ListGrantsByRole(ctx, roleID)
+	grants, err := uc.admin.ListGrantsByRole(ctx, roleID)
+	return grants, role.UpdateTime, err
 }
 
 // GrantsOfRoles 返回多个角色直接授权的并集（三类各自去重、字典序）；供
@@ -118,11 +132,18 @@ const (
 // 授权已提交，刷新不得随请求取消而跳过；刷新失败时其余实例仍在
 // policy_ttl 内收敛，状态不会永久陈旧。
 func (uc *PermissionUsecase) SetGrants(ctx context.Context, roleID string, grants GrantSet, operator string) error {
+	_, err := uc.SetGrantsIfUnchanged(ctx, roleID, grants, operator, nil)
+	return err
+}
+
+// SetGrantsIfUnchanged 同 SetGrants，并返回保存后角色的 update_time。base 非 nil 时是编辑所基于的角色
+// update_time：角色或其授权此后被他人改过即返回 ErrRoleGrantConflict（核对与写入同一事务）。
+func (uc *PermissionUsecase) SetGrantsIfUnchanged(ctx context.Context, roleID string, grants GrantSet, operator string, base *time.Time) (time.Time, error) {
 	if _, err := uc.roles.GetRole(ctx, roleID); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	if err := ValidateGrantCodes(grants.Menus, grants.Elements); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	grants = grants.normalized()
 
@@ -133,19 +154,27 @@ func (uc *PermissionUsecase) SetGrants(ctx context.Context, roleID string, grant
 		Payload:  events.PermissionChange{RoleID: roleID, Operator: operator},
 		GroupKey: permissionChangeGroupKeyPrefix + roleID,
 	}
+	var updated time.Time
 	if err := uc.txs.WithinTx(ctx, func(tx txrun.Tx) error {
+		at, err := uc.admin.TouchRole(ctx, tx, roleID, base)
+		if err != nil {
+			return err
+		}
 		if err := uc.admin.ReplaceForRole(ctx, tx, roleID, grants, grants.Apis); err != nil {
 			return err
 		}
-		_, err := uc.notify.NotifyEvent(ctx, tx, event)
-		return err
+		if _, err := uc.notify.NotifyEvent(ctx, tx, event); err != nil {
+			return err
+		}
+		updated = at
+		return nil
 	}); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	// 授权已提交：刷新失败不得把成功的变更报成 500（客户端重试会重复
 	// 写入/误判），记日志后由 policy_ttl 收敛。
 	uc.authz.ReloadAfterCommit(context.WithoutCancel(ctx))
-	return nil
+	return updated, nil
 }
 
 // SortedUnique 返回去重后的字典序副本（testfake 亦复用）；SetGrants 的入参归一化

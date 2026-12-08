@@ -1495,98 +1495,6 @@ func (x *GetExecRecordResponse) GetDurationMs() int64 {
 	return 0
 }
 
-// GetAlertRuleTemplateRequest 获取 K8s 告警规则模板请求。
-type GetAlertRuleTemplateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetAlertRuleTemplateRequest) Reset() {
-	*x = GetAlertRuleTemplateRequest{}
-	mi := &file_k8s_v1_governance_proto_msgTypes[21]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetAlertRuleTemplateRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetAlertRuleTemplateRequest) ProtoMessage() {}
-
-func (x *GetAlertRuleTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_governance_proto_msgTypes[21]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetAlertRuleTemplateRequest.ProtoReflect.Descriptor instead.
-func (*GetAlertRuleTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{21}
-}
-
-// GetAlertRuleTemplateResponse 获取 K8s 告警规则模板响应。
-type GetAlertRuleTemplateResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// content Prometheus 规则 YAML。
-	Content string `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
-	// rules 规则条数。
-	Rules         int32 `protobuf:"varint,2,opt,name=rules,proto3" json:"rules,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetAlertRuleTemplateResponse) Reset() {
-	*x = GetAlertRuleTemplateResponse{}
-	mi := &file_k8s_v1_governance_proto_msgTypes[22]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetAlertRuleTemplateResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetAlertRuleTemplateResponse) ProtoMessage() {}
-
-func (x *GetAlertRuleTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_governance_proto_msgTypes[22]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetAlertRuleTemplateResponse.ProtoReflect.Descriptor instead.
-func (*GetAlertRuleTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{22}
-}
-
-func (x *GetAlertRuleTemplateResponse) GetContent() string {
-	if x != nil {
-		return x.Content
-	}
-	return ""
-}
-
-func (x *GetAlertRuleTemplateResponse) GetRules() int32 {
-	if x != nil {
-		return x.Rules
-	}
-	return 0
-}
-
 // DownloadPodFileRequest 从容器下载文件请求。
 type DownloadPodFileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1606,7 +1514,7 @@ type DownloadPodFileRequest struct {
 
 func (x *DownloadPodFileRequest) Reset() {
 	*x = DownloadPodFileRequest{}
-	mi := &file_k8s_v1_governance_proto_msgTypes[23]
+	mi := &file_k8s_v1_governance_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1618,7 +1526,7 @@ func (x *DownloadPodFileRequest) String() string {
 func (*DownloadPodFileRequest) ProtoMessage() {}
 
 func (x *DownloadPodFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_governance_proto_msgTypes[23]
+	mi := &file_k8s_v1_governance_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1631,7 +1539,7 @@ func (x *DownloadPodFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadPodFileRequest.ProtoReflect.Descriptor instead.
 func (*DownloadPodFileRequest) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{23}
+	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DownloadPodFileRequest) GetClusterId() string {
@@ -1678,7 +1586,7 @@ type DownloadPodFileResponse struct {
 
 func (x *DownloadPodFileResponse) Reset() {
 	*x = DownloadPodFileResponse{}
-	mi := &file_k8s_v1_governance_proto_msgTypes[24]
+	mi := &file_k8s_v1_governance_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1690,7 +1598,7 @@ func (x *DownloadPodFileResponse) String() string {
 func (*DownloadPodFileResponse) ProtoMessage() {}
 
 func (x *DownloadPodFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_governance_proto_msgTypes[24]
+	mi := &file_k8s_v1_governance_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1703,7 +1611,7 @@ func (x *DownloadPodFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadPodFileResponse.ProtoReflect.Descriptor instead.
 func (*DownloadPodFileResponse) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{24}
+	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{22}
 }
 
 // UploadPodFileRequest 向容器上传文件请求（均为查询参数；请求体为文件原文）。
@@ -1727,7 +1635,7 @@ type UploadPodFileRequest struct {
 
 func (x *UploadPodFileRequest) Reset() {
 	*x = UploadPodFileRequest{}
-	mi := &file_k8s_v1_governance_proto_msgTypes[25]
+	mi := &file_k8s_v1_governance_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1739,7 +1647,7 @@ func (x *UploadPodFileRequest) String() string {
 func (*UploadPodFileRequest) ProtoMessage() {}
 
 func (x *UploadPodFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_governance_proto_msgTypes[25]
+	mi := &file_k8s_v1_governance_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1752,7 +1660,7 @@ func (x *UploadPodFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadPodFileRequest.ProtoReflect.Descriptor instead.
 func (*UploadPodFileRequest) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{25}
+	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UploadPodFileRequest) GetClusterId() string {
@@ -1808,7 +1716,7 @@ type UploadPodFileResponse struct {
 
 func (x *UploadPodFileResponse) Reset() {
 	*x = UploadPodFileResponse{}
-	mi := &file_k8s_v1_governance_proto_msgTypes[26]
+	mi := &file_k8s_v1_governance_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1820,7 +1728,7 @@ func (x *UploadPodFileResponse) String() string {
 func (*UploadPodFileResponse) ProtoMessage() {}
 
 func (x *UploadPodFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_governance_proto_msgTypes[26]
+	mi := &file_k8s_v1_governance_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1833,7 +1741,7 @@ func (x *UploadPodFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadPodFileResponse.ProtoReflect.Descriptor instead.
 func (*UploadPodFileResponse) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{26}
+	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UploadPodFileResponse) GetSize() int64 {
@@ -1852,7 +1760,7 @@ type CheckDebugContainerRequest struct {
 
 func (x *CheckDebugContainerRequest) Reset() {
 	*x = CheckDebugContainerRequest{}
-	mi := &file_k8s_v1_governance_proto_msgTypes[27]
+	mi := &file_k8s_v1_governance_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1864,7 +1772,7 @@ func (x *CheckDebugContainerRequest) String() string {
 func (*CheckDebugContainerRequest) ProtoMessage() {}
 
 func (x *CheckDebugContainerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_governance_proto_msgTypes[27]
+	mi := &file_k8s_v1_governance_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1877,7 +1785,7 @@ func (x *CheckDebugContainerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckDebugContainerRequest.ProtoReflect.Descriptor instead.
 func (*CheckDebugContainerRequest) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{27}
+	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{25}
 }
 
 // CheckDebugContainerResponse 调试容器权限检查响应。
@@ -1889,7 +1797,7 @@ type CheckDebugContainerResponse struct {
 
 func (x *CheckDebugContainerResponse) Reset() {
 	*x = CheckDebugContainerResponse{}
-	mi := &file_k8s_v1_governance_proto_msgTypes[28]
+	mi := &file_k8s_v1_governance_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1901,7 +1809,7 @@ func (x *CheckDebugContainerResponse) String() string {
 func (*CheckDebugContainerResponse) ProtoMessage() {}
 
 func (x *CheckDebugContainerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_governance_proto_msgTypes[28]
+	mi := &file_k8s_v1_governance_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1914,7 +1822,7 @@ func (x *CheckDebugContainerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckDebugContainerResponse.ProtoReflect.Descriptor instead.
 func (*CheckDebugContainerResponse) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{28}
+	return file_k8s_v1_governance_proto_rawDescGZIP(), []int{26}
 }
 
 var File_k8s_v1_governance_proto protoreflect.FileDescriptor
@@ -2041,11 +1949,7 @@ const file_k8s_v1_governance_proto_rawDesc = "" +
 	"\x06events\x18\x01 \x03(\v2\x17.k8s.v1.ExecRecordEventR\x06events\x12\x1c\n" +
 	"\ttruncated\x18\x02 \x01(\bR\ttruncated\x12\x1f\n" +
 	"\vduration_ms\x18\x03 \x01(\x03R\n" +
-	"durationMs\"\x1d\n" +
-	"\x1bGetAlertRuleTemplateRequest\"N\n" +
-	"\x1cGetAlertRuleTemplateResponse\x12\x18\n" +
-	"\acontent\x18\x01 \x01(\tR\acontent\x12\x14\n" +
-	"\x05rules\x18\x02 \x01(\x05R\x05rules\"\xd3\x01\n" +
+	"durationMs\"\xd3\x01\n" +
 	"\x16DownloadPodFileRequest\x12'\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\tclusterId\x12'\n" +
@@ -2070,7 +1974,7 @@ const file_k8s_v1_governance_proto_rawDesc = "" +
 	"\x15UploadPodFileResponse\x12\x12\n" +
 	"\x04size\x18\x01 \x01(\x03R\x04size\"\x1c\n" +
 	"\x1aCheckDebugContainerRequest\"\x1d\n" +
-	"\x1bCheckDebugContainerResponse2\xa7\x0f\n" +
+	"\x1bCheckDebugContainerResponse2\xcf\r\n" +
 	"\x14K8sGovernanceService\x12\xcc\x01\n" +
 	"\x0fIssueKubeconfig\x12\x1e.k8s.v1.IssueKubeconfigRequest\x1a\x1f.k8s.v1.IssueKubeconfigResponse\"x\xc2\xf3\x18\x17签发限时 kubeconfig\xca\xf3\x18\x1fk8s.governance.issue_kubeconfig\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x020:\x01*\"+/api/v1/k8s/cluster/{cluster_id}/kubeconfig\x12\xad\x01\n" +
 	"\x0eListKubeTokens\x12\x1d.k8s.v1.ListKubeTokensRequest\x1a\x1e.k8s.v1.ListKubeTokensResponse\"\\\xc2\xf3\x18\x17查询限时 kubeconfig\xca\xf3\x18\x1fk8s.governance.list_kube_tokens\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/kube-token\x12\xc0\x01\n" +
@@ -2080,8 +1984,7 @@ const file_k8s_v1_governance_proto_rawDesc = "" +
 	"\x10GetInspectionRun\x12\x1f.k8s.v1.GetInspectionRunRequest\x1a .k8s.v1.GetInspectionRunResponse\"^\xc2\xf3\x18\x12查看巡检记录\xca\xf3\x18!k8s.governance.get_inspection_run\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/k8s/inspection/{id}\x12\xa0\x01\n" +
 	"\rRunInspection\x12\x1c.k8s.v1.RunInspectionRequest\x1a\x1d.k8s.v1.RunInspectionResponse\"R\xc2\xf3\x18\f执行巡检\xca\xf3\x18\x1dk8s.governance.run_inspection\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/k8s/inspection\x12\xb2\x01\n" +
 	"\rGetExecRecord\x12\x1c.k8s.v1.GetExecRecordRequest\x1a\x1d.k8s.v1.GetExecRecordResponse\"d\xc2\xf3\x18\x12回放终端录制\xca\xf3\x18\x1ek8s.governance.get_exec_record\x82\xd3\xe4\x93\x02&\x12$/api/v1/k8s/exec-session/{id}/record\x12\xc1\x01\n" +
-	"\x13CheckDebugContainer\x12\".k8s.v1.CheckDebugContainerRequest\x1a#.k8s.v1.CheckDebugContainerResponse\"a\xc2\xf3\x18\x12使用调试容器\xca\xf3\x18$k8s.governance.check_debug_container\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/k8s/debug-container\x12\xd5\x01\n" +
-	"\x14GetAlertRuleTemplate\x12#.k8s.v1.GetAlertRuleTemplateRequest\x1a$.k8s.v1.GetAlertRuleTemplateResponse\"r\xc2\xf3\x18\x1d获取 K8s 告警规则模板\xca\xf3\x18&k8s.governance.get_alert_rule_template\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/k8s/alert-rule-template2\xa3\x03\n" +
+	"\x13CheckDebugContainer\x12\".k8s.v1.CheckDebugContainerRequest\x1a#.k8s.v1.CheckDebugContainerResponse\"a\xc2\xf3\x18\x12使用调试容器\xca\xf3\x18$k8s.governance.check_debug_container\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/k8s/debug-container2\xa3\x03\n" +
 	"\x0eK8sFileService\x12\xc5\x01\n" +
 	"\x0fDownloadPodFile\x12\x1e.k8s.v1.DownloadPodFileRequest\x1a\x1f.k8s.v1.DownloadPodFileResponse\"q\xc2\xf3\x18\x15从容器下载文件\xca\xf3\x18\x1ak8s.file.download_pod_file\x82\xd3\xe4\x93\x024\x122/api/v1/k8s/cluster/{cluster_id}/pod/file:download\x12\xc8\x01\n" +
 	"\rUploadPodFile\x12\x1c.k8s.v1.UploadPodFileRequest\x1a\x1d.k8s.v1.UploadPodFileResponse\"z\xc2\xf3\x18\x15向容器上传文件\xca\xf3\x18\x18k8s.file.upload_pod_file\x88\xf4\x18\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01\x82\xd3\xe4\x93\x022\"0/api/v1/k8s/cluster/{cluster_id}/pod/file:uploadB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
@@ -2098,7 +2001,7 @@ func file_k8s_v1_governance_proto_rawDescGZIP() []byte {
 	return file_k8s_v1_governance_proto_rawDescData
 }
 
-var file_k8s_v1_governance_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_k8s_v1_governance_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_k8s_v1_governance_proto_goTypes = []any{
 	(*IssueKubeconfigRequest)(nil),       // 0: k8s.v1.IssueKubeconfigRequest
 	(*IssueKubeconfigResponse)(nil),      // 1: k8s.v1.IssueKubeconfigResponse
@@ -2121,26 +2024,24 @@ var file_k8s_v1_governance_proto_goTypes = []any{
 	(*GetExecRecordRequest)(nil),         // 18: k8s.v1.GetExecRecordRequest
 	(*ExecRecordEvent)(nil),              // 19: k8s.v1.ExecRecordEvent
 	(*GetExecRecordResponse)(nil),        // 20: k8s.v1.GetExecRecordResponse
-	(*GetAlertRuleTemplateRequest)(nil),  // 21: k8s.v1.GetAlertRuleTemplateRequest
-	(*GetAlertRuleTemplateResponse)(nil), // 22: k8s.v1.GetAlertRuleTemplateResponse
-	(*DownloadPodFileRequest)(nil),       // 23: k8s.v1.DownloadPodFileRequest
-	(*DownloadPodFileResponse)(nil),      // 24: k8s.v1.DownloadPodFileResponse
-	(*UploadPodFileRequest)(nil),         // 25: k8s.v1.UploadPodFileRequest
-	(*UploadPodFileResponse)(nil),        // 26: k8s.v1.UploadPodFileResponse
-	(*CheckDebugContainerRequest)(nil),   // 27: k8s.v1.CheckDebugContainerRequest
-	(*CheckDebugContainerResponse)(nil),  // 28: k8s.v1.CheckDebugContainerResponse
-	(*timestamppb.Timestamp)(nil),        // 29: google.protobuf.Timestamp
+	(*DownloadPodFileRequest)(nil),       // 21: k8s.v1.DownloadPodFileRequest
+	(*DownloadPodFileResponse)(nil),      // 22: k8s.v1.DownloadPodFileResponse
+	(*UploadPodFileRequest)(nil),         // 23: k8s.v1.UploadPodFileRequest
+	(*UploadPodFileResponse)(nil),        // 24: k8s.v1.UploadPodFileResponse
+	(*CheckDebugContainerRequest)(nil),   // 25: k8s.v1.CheckDebugContainerRequest
+	(*CheckDebugContainerResponse)(nil),  // 26: k8s.v1.CheckDebugContainerResponse
+	(*timestamppb.Timestamp)(nil),        // 27: google.protobuf.Timestamp
 }
 var file_k8s_v1_governance_proto_depIdxs = []int32{
 	2,  // 0: k8s.v1.IssueKubeconfigResponse.token:type_name -> k8s.v1.KubeToken
-	29, // 1: k8s.v1.KubeToken.create_time:type_name -> google.protobuf.Timestamp
-	29, // 2: k8s.v1.KubeToken.expire_time:type_name -> google.protobuf.Timestamp
-	29, // 3: k8s.v1.KubeToken.last_used_time:type_name -> google.protobuf.Timestamp
-	29, // 4: k8s.v1.KubeToken.revoke_time:type_name -> google.protobuf.Timestamp
+	27, // 1: k8s.v1.KubeToken.create_time:type_name -> google.protobuf.Timestamp
+	27, // 2: k8s.v1.KubeToken.expire_time:type_name -> google.protobuf.Timestamp
+	27, // 3: k8s.v1.KubeToken.last_used_time:type_name -> google.protobuf.Timestamp
+	27, // 4: k8s.v1.KubeToken.revoke_time:type_name -> google.protobuf.Timestamp
 	2,  // 5: k8s.v1.ListKubeTokensResponse.items:type_name -> k8s.v1.KubeToken
 	9,  // 6: k8s.v1.InspectionRun.checks:type_name -> k8s.v1.InspectionCheckStat
-	29, // 7: k8s.v1.InspectionRun.create_time:type_name -> google.protobuf.Timestamp
-	29, // 8: k8s.v1.InspectionRun.finish_time:type_name -> google.protobuf.Timestamp
+	27, // 7: k8s.v1.InspectionRun.create_time:type_name -> google.protobuf.Timestamp
+	27, // 8: k8s.v1.InspectionRun.finish_time:type_name -> google.protobuf.Timestamp
 	10, // 9: k8s.v1.ListInspectionRunsResponse.items:type_name -> k8s.v1.InspectionRun
 	10, // 10: k8s.v1.GetInspectionRunResponse.run:type_name -> k8s.v1.InspectionRun
 	11, // 11: k8s.v1.GetInspectionRunResponse.findings:type_name -> k8s.v1.InspectionFinding
@@ -2154,24 +2055,22 @@ var file_k8s_v1_governance_proto_depIdxs = []int32{
 	14, // 19: k8s.v1.K8sGovernanceService.GetInspectionRun:input_type -> k8s.v1.GetInspectionRunRequest
 	16, // 20: k8s.v1.K8sGovernanceService.RunInspection:input_type -> k8s.v1.RunInspectionRequest
 	18, // 21: k8s.v1.K8sGovernanceService.GetExecRecord:input_type -> k8s.v1.GetExecRecordRequest
-	27, // 22: k8s.v1.K8sGovernanceService.CheckDebugContainer:input_type -> k8s.v1.CheckDebugContainerRequest
-	21, // 23: k8s.v1.K8sGovernanceService.GetAlertRuleTemplate:input_type -> k8s.v1.GetAlertRuleTemplateRequest
-	23, // 24: k8s.v1.K8sFileService.DownloadPodFile:input_type -> k8s.v1.DownloadPodFileRequest
-	25, // 25: k8s.v1.K8sFileService.UploadPodFile:input_type -> k8s.v1.UploadPodFileRequest
-	1,  // 26: k8s.v1.K8sGovernanceService.IssueKubeconfig:output_type -> k8s.v1.IssueKubeconfigResponse
-	4,  // 27: k8s.v1.K8sGovernanceService.ListKubeTokens:output_type -> k8s.v1.ListKubeTokensResponse
-	6,  // 28: k8s.v1.K8sGovernanceService.RevokeKubeToken:output_type -> k8s.v1.RevokeKubeTokenResponse
-	8,  // 29: k8s.v1.K8sGovernanceService.RevokeUserKubeTokens:output_type -> k8s.v1.RevokeUserKubeTokensResponse
-	13, // 30: k8s.v1.K8sGovernanceService.ListInspectionRuns:output_type -> k8s.v1.ListInspectionRunsResponse
-	15, // 31: k8s.v1.K8sGovernanceService.GetInspectionRun:output_type -> k8s.v1.GetInspectionRunResponse
-	17, // 32: k8s.v1.K8sGovernanceService.RunInspection:output_type -> k8s.v1.RunInspectionResponse
-	20, // 33: k8s.v1.K8sGovernanceService.GetExecRecord:output_type -> k8s.v1.GetExecRecordResponse
-	28, // 34: k8s.v1.K8sGovernanceService.CheckDebugContainer:output_type -> k8s.v1.CheckDebugContainerResponse
-	22, // 35: k8s.v1.K8sGovernanceService.GetAlertRuleTemplate:output_type -> k8s.v1.GetAlertRuleTemplateResponse
-	24, // 36: k8s.v1.K8sFileService.DownloadPodFile:output_type -> k8s.v1.DownloadPodFileResponse
-	26, // 37: k8s.v1.K8sFileService.UploadPodFile:output_type -> k8s.v1.UploadPodFileResponse
-	26, // [26:38] is the sub-list for method output_type
-	14, // [14:26] is the sub-list for method input_type
+	25, // 22: k8s.v1.K8sGovernanceService.CheckDebugContainer:input_type -> k8s.v1.CheckDebugContainerRequest
+	21, // 23: k8s.v1.K8sFileService.DownloadPodFile:input_type -> k8s.v1.DownloadPodFileRequest
+	23, // 24: k8s.v1.K8sFileService.UploadPodFile:input_type -> k8s.v1.UploadPodFileRequest
+	1,  // 25: k8s.v1.K8sGovernanceService.IssueKubeconfig:output_type -> k8s.v1.IssueKubeconfigResponse
+	4,  // 26: k8s.v1.K8sGovernanceService.ListKubeTokens:output_type -> k8s.v1.ListKubeTokensResponse
+	6,  // 27: k8s.v1.K8sGovernanceService.RevokeKubeToken:output_type -> k8s.v1.RevokeKubeTokenResponse
+	8,  // 28: k8s.v1.K8sGovernanceService.RevokeUserKubeTokens:output_type -> k8s.v1.RevokeUserKubeTokensResponse
+	13, // 29: k8s.v1.K8sGovernanceService.ListInspectionRuns:output_type -> k8s.v1.ListInspectionRunsResponse
+	15, // 30: k8s.v1.K8sGovernanceService.GetInspectionRun:output_type -> k8s.v1.GetInspectionRunResponse
+	17, // 31: k8s.v1.K8sGovernanceService.RunInspection:output_type -> k8s.v1.RunInspectionResponse
+	20, // 32: k8s.v1.K8sGovernanceService.GetExecRecord:output_type -> k8s.v1.GetExecRecordResponse
+	26, // 33: k8s.v1.K8sGovernanceService.CheckDebugContainer:output_type -> k8s.v1.CheckDebugContainerResponse
+	22, // 34: k8s.v1.K8sFileService.DownloadPodFile:output_type -> k8s.v1.DownloadPodFileResponse
+	24, // 35: k8s.v1.K8sFileService.UploadPodFile:output_type -> k8s.v1.UploadPodFileResponse
+	25, // [25:36] is the sub-list for method output_type
+	14, // [14:25] is the sub-list for method input_type
 	14, // [14:14] is the sub-list for extension type_name
 	14, // [14:14] is the sub-list for extension extendee
 	0,  // [0:14] is the sub-list for field type_name
@@ -2189,7 +2088,7 @@ func file_k8s_v1_governance_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_k8s_v1_governance_proto_rawDesc), len(file_k8s_v1_governance_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -1,0 +1,21 @@
+# Dockerfile.service 专用的忽略清单（BuildKit 按「<Dockerfile 名>.dockerignore」就近读取，不影响别的构建）。
+# 上下文是 backend/：不把密钥、VCS、本地产物带进构建。
+.git
+.github
+**/.env
+**/.env.*
+!**/.env.example
+deploy/.env
+deploy/backups
+docs
+**/bin
+**/dist
+**/uploads
+**/*.test
+**/*.out
+**/.DS_Store
+**/.vscode
+**/.idea
+core/server
+go.work
+go.work.sum

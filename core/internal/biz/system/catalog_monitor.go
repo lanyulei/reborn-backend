@@ -133,7 +133,6 @@ var catalogMonitor = []MenuSpec{
 				Ops: []string{
 					"/monitor.v1.MonitorRuleService/PreviewImportRules",
 					"/monitor.v1.MonitorRuleService/ImportRules",
-					"/k8s.v1.K8sGovernanceService/GetAlertRuleTemplate",
 					"/monitor.v1.MonitorRuleService/ListMonitorTargetOptions",
 					"/monitor.v1.MonitorRuleService/ListRuleTemplatePacks",
 					"/monitor.v1.MonitorRuleService/GetRuleTemplatePack",

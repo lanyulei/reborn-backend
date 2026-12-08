@@ -267,3 +267,24 @@ func (s *ProjectService) ReplaceCicdRoleScope(ctx context.Context, req *v1.Repla
 	}
 	return &v1.ReplaceCicdRoleScopeResponse{Items: toProtoScopes(items)}, nil
 }
+
+// SetCicdProjectRoleScope implements proto CicdProjectService/SetCicdProjectRoleScope.
+func (s *ProjectService) SetCicdProjectRoleScope(ctx context.Context, req *v1.SetCicdProjectRoleScopeRequest) (*v1.SetCicdProjectRoleScopeResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item, err := s.scopes.SetProject(ctx, userID, req.GetRoleId(), req.GetProjectId(), req.GetLevel())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.SetCicdProjectRoleScopeResponse{Item: &v1.CicdRoleScopeItem{ProjectId: item.ProjectID, ProjectName: item.ProjectName, Level: item.Level}}, nil
+}
+
+// DeleteCicdProjectRoleScope implements proto CicdProjectService/DeleteCicdProjectRoleScope.
+func (s *ProjectService) DeleteCicdProjectRoleScope(ctx context.Context, req *v1.DeleteCicdProjectRoleScopeRequest) (*v1.DeleteCicdProjectRoleScopeResponse, error) {
+	if err := s.scopes.RemoveProject(ctx, req.GetRoleId(), req.GetProjectId()); err != nil {
+		return nil, err
+	}
+	return &v1.DeleteCicdProjectRoleScopeResponse{}, nil
+}

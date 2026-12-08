@@ -105,10 +105,10 @@ func TestTemplateFuncsAndSSRF(t *testing.T) {
 	if got := f["trunc"].(func(string, int) string)("你好世界", 2); got != "你好…" {
 		t.Fatalf("trunc = %q", got)
 	}
-	if got := f["json"].(func(any) string)(map[string]any{"a": 1}); got != `{"a":1}` {
+	if got, err := f["json"].(func(any) (string, error))(map[string]any{"a": 1}); err != nil || got != `{"a":1}` {
 		t.Fatalf("json = %q", got)
 	}
-	if got := f["fmtTime"].(func(time.Time, ...string) string)(time.Unix(0, 0).UTC(), "2006"); got != "1970" {
+	if got, err := f["fmtTime"].(func(time.Time, ...string) (string, error))(time.Unix(0, 0).UTC(), "2006"); err != nil || got != "1970" {
 		t.Fatalf("fmtTime = %q", got)
 	}
 	for _, h := range []string{"localhost", "LOCALHOST.", "a.localhost", "127.0.0.1", "10.0.0.1", "172.16.5.5", "192.168.1.1", "169.254.169.254", "100.64.0.9", "::1", "fe80::1", "fc00::1", "0.0.0.0", ""} {

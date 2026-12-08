@@ -202,3 +202,109 @@ func TestIntegration_ReconcileSyncOwnedKeysFollowSource(t *testing.T) {
 		t.Fatalf("ci after round5 = %+v", ci)
 	}
 }
+
+// 按范围的空集保护（KeepScopeAttr / KeepScopeValues）：受保护范围里的资源本轮既不标记消失、也不退役（已到
+// 宽限期的同样不退役）；其它范围、没有该属性的资源照常。不传时与以前完全一样。
+func TestIntegration_ReconcileKeepScope(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	if _, err := d.Pool.Exec(ctx, `INSERT INTO cmdb_model_field (id, model_code, code, name, type, owner, list_visible)
+		VALUES (gen_random_uuid(), 'cloud_host', 'region', '地域', 'string', 'both', true)`); err != nil {
+		t.Fatal(err)
+	}
+	source := cmdbcontract.SourceOf(insertSource(t, d, 0, true, time.Now()))
+	const model = "cloud_host"
+	host := func(id, region string) *biz.Resource {
+		attrs := map[string]any{"instance_id": id}
+		if region != "" {
+			attrs["region"] = region
+		}
+		return &biz.Resource{ModelCode: model, ExternalID: id, Name: id, Attrs: attrs}
+	}
+	all := []*biz.Resource{host("i-hz", "cn-hangzhou"), host("i-bj", "cn-beijing"), host("i-sz", "cn-shenzhen"), host("i-none", "")}
+	if c := reconcileRound(t, d, model, source, all); c.Created != 4 {
+		t.Fatalf("seed round = %+v", c)
+	}
+	state := func() map[string]string {
+		rows, err := d.Pool.Query(ctx, `SELECT external_id, status, missing_since IS NOT NULL FROM cmdb_ci WHERE source = $1 ORDER BY external_id`, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]string{}
+		for rows.Next() {
+			var id, status string
+			var missing bool
+			if err := rows.Scan(&id, &status, &missing); err != nil {
+				t.Fatal(err)
+			}
+			out[id] = status
+			if missing {
+				out[id] += "+missing"
+			}
+		}
+		return out
+	}
+	round := func(rows []*biz.Resource, keep []string) biz.Counts {
+		t.Helper()
+		staging, runID := NewStagingRepo(d), mustID(t)
+		if err := staging.Append(ctx, runID, rows); err != nil {
+			t.Fatal(err)
+		}
+		p := ownerParams(t, d, runID, model, source)
+		p.KeepScopeAttr, p.KeepScopeValues = "region", keep
+		c, _, err := NewReconcileRepo(d).ReconcileModel(ctx, p)
+		if err != nil {
+			t.Fatalf("reconcile: %v", err)
+		}
+		if err := staging.Clear(ctx, runID); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	want := func(step string, m map[string]string) {
+		t.Helper()
+		got := state()
+		for id, s := range m {
+			if got[id] != s {
+				t.Fatalf("%s: state = %v, want %v", step, got, m)
+			}
+		}
+	}
+	// 只采到杭州；北京受保护。宽限期为 0：未受保护的深圳、没有地域的那台当轮就标记消失并退役，北京原样。
+	c := round([]*biz.Resource{host("i-hz", "cn-hangzhou")}, []string{"cn-beijing"})
+	if c.Disappeared != 2 || c.Retired != 2 {
+		t.Fatalf("guarded round = %+v, want 2 disappeared and retired", c)
+	}
+	want("guarded round", map[string]string{"i-hz": "active", "i-bj": "active", "i-sz": "retired+missing", "i-none": "retired+missing"})
+	// 保护撤掉（把该地域从采集源去掉 = 确认下线）：北京按正常流程标记消失并退役。
+	c = round([]*biz.Resource{host("i-hz", "cn-hangzhou")}, nil)
+	if c.Disappeared != 1 || c.Retired != 1 {
+		t.Fatalf("unguarded round = %+v, want 1 disappeared and retired", c)
+	}
+	want("unguarded round", map[string]string{"i-hz": "active", "i-bj": "retired+missing"})
+}
+
+// HasActiveScoped 只看指定属性取值的未退役资源。
+func TestIntegration_HasActiveScoped(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	if _, err := d.Pool.Exec(ctx, `INSERT INTO cmdb_model_field (id, model_code, code, name, type, owner, list_visible)
+		VALUES (gen_random_uuid(), 'cloud_host', 'region', '地域', 'string', 'both', true)`); err != nil {
+		t.Fatal(err)
+	}
+	source := cmdbcontract.SourceOf(insertSource(t, d, 0, true, time.Now()))
+	reconcileRound(t, d, "cloud_host", source, []*biz.Resource{
+		{ModelCode: "cloud_host", ExternalID: "i-1", Name: "i-1", Attrs: map[string]any{"instance_id": "i-1", "region": "cn-hangzhou"}},
+	})
+	repo := NewReconcileRepo(d)
+	for region, want := range map[string]bool{"cn-hangzhou": true, "cn-beijing": false} {
+		got, err := repo.HasActiveScoped(ctx, "cloud_host", source, "region", region)
+		if err != nil || got != want {
+			t.Fatalf("HasActiveScoped(%s) = %v, %v; want %v", region, got, err, want)
+		}
+	}
+	if got, err := repo.HasActiveScoped(ctx, "cloud_host", "sync:other", "region", "cn-hangzhou"); err != nil || got {
+		t.Fatalf("HasActiveScoped(other source) = %v, %v", got, err)
+	}
+}

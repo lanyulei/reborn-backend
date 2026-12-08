@@ -35,6 +35,7 @@ import (
 	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	dataoncall "github.com/lanyulei/reborn/backend/core/internal/data/oncall"
 	dataplugin "github.com/lanyulei/reborn/backend/core/internal/data/plugin"
+	"github.com/lanyulei/reborn/backend/core/internal/data/statusfacts"
 	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	dataticket "github.com/lanyulei/reborn/backend/core/internal/data/ticket"
 	dataworkflow "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
@@ -64,6 +65,9 @@ func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *
 		wire.Bind(new(bizagent.McpDiscoverer), new(*pkgaiplane.Client)),
 		wire.Bind(new(bizagent.SkillCompleter), new(*bizaiplane.Completer)),
 		data.NewHealthProbe, wire.Bind(new(server.Pinger), new(*data.HealthProbe)),
+		// 系统状态页：基础设施探活与 /healthz 同一个对象；布尔事实由各域自报、internal/data/statusfacts 汇总。
+		wire.Bind(new(bizsystem.InfraProbe), new(*data.HealthProbe)),
+		statusfacts.ProviderSet, wire.Bind(new(bizsystem.StatusFactReader), new(*data.StatusFactsRepo)),
 		// 事件总线：连接（未配置为 nil）、core 发件箱的 relay 存储、消费门闩与清理、各域消费者。
 		data.NewBus, data.NewBusEnabled, data.NewCoreOutbox,
 		wire.Bind(new(bizmonitor.EventGate), new(*data.Data)), wire.Bind(new(bizjob.EventGate), new(*data.Data)), wire.Bind(new(bizcicd.EventGate), new(*data.Data)),

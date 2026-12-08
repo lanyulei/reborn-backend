@@ -6,6 +6,7 @@ import (
 	"github.com/lanyulei/reborn/backend/k8s/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/k8scontract"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -108,16 +109,33 @@ func (m *Manager) Summary(ctx context.Context, clusterID string) (k8scontract.Cl
 }
 
 // Warnings implements biz.EventSource：当前集群里的 Warning 事件（平台身份，分页读取）。
+//
+// 存量超过 limit 时一轮读不完：集群按键序（命名空间 / 名称）返回，每轮都从头读的话拿到的永远是字典序最前的
+// 同一批，排在后面的命名空间在事件风暴期间既不落库也不通知。所以读满 limit 时记下续读游标（只在整页边界截断），
+// 下一轮接着读，读到末尾再回到开头；游标过期（集群压缩了历史版本）则从头。没有覆盖全量的一轮恒报 truncated。
 func (m *Manager) Warnings(ctx context.Context, clusterID string, limit int) ([]biz.WarningEvent, bool, error) {
 	c, err := m.conn(clusterID)
 	if err != nil {
 		return nil, false, err
 	}
+	c.warnMu.Lock()
+	start := c.warnCursor
+	c.warnMu.Unlock()
+	setCursor := func(v string) {
+		c.warnMu.Lock()
+		c.warnCursor = v
+		c.warnMu.Unlock()
+	}
 	var out []biz.WarningEvent
-	opts := metav1.ListOptions{FieldSelector: "type=Warning", Limit: 500}
+	opts := metav1.ListOptions{FieldSelector: "type=Warning", Limit: 500, Continue: start}
 	for {
 		list, err := c.platKube.CoreV1().Events(metav1.NamespaceAll).List(ctx, opts)
 		if err != nil {
+			setCursor("")
+			if start != "" && len(out) == 0 && (apierrors.IsResourceExpired(err) || apierrors.IsGone(err)) {
+				start, opts.Continue = "", "" // 游标过期：这一轮从头读
+				continue
+			}
 			return nil, false, mapError(err)
 		}
 		for i := range list.Items {
@@ -146,12 +164,15 @@ func (m *Manager) Warnings(ctx context.Context, clusterID string, limit int) ([]
 				w.Source = ev.ReportingController
 			}
 			out = append(out, w)
-			if len(out) >= limit {
-				return out, true, nil
-			}
 		}
-		if opts.Continue = list.Continue; opts.Continue == "" {
-			return out, false, nil
+		if list.Continue == "" { // 读到末尾：下一轮回到开头
+			setCursor("")
+			return out, start != "", nil
 		}
+		if len(out) >= limit {
+			setCursor(list.Continue)
+			return out, true, nil
+		}
+		opts.Continue = list.Continue
 	}
 }

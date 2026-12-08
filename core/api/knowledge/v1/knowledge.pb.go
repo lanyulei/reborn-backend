@@ -2186,8 +2186,11 @@ type UpdateDocumentRequest struct {
 	ReviewAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=review_at,json=reviewAt,proto3,oneof" json:"review_at,omitempty"`
 	// clear_review_at 清除复审时间。
 	ClearReviewAt bool `protobuf:"varint,8,opt,name=clear_review_at,json=clearReviewAt,proto3" json:"clear_review_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// base_update_time 编辑所基于的文档 update_time（取自 GetDocument）；提供时文档若已被他人修改则返回 409
+	// KNOWLEDGE_DOCUMENT_CONFLICT，不提供则不校验、直接保存。
+	BaseUpdateTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=base_update_time,json=baseUpdateTime,proto3,oneof" json:"base_update_time,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UpdateDocumentRequest) Reset() {
@@ -2274,6 +2277,13 @@ func (x *UpdateDocumentRequest) GetClearReviewAt() bool {
 		return x.ClearReviewAt
 	}
 	return false
+}
+
+func (x *UpdateDocumentRequest) GetBaseUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.BaseUpdateTime
+	}
+	return nil
 }
 
 // TagList 标签列表（整组替换时使用；为空消息 = 清空）。
@@ -5499,7 +5509,7 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	" \x01(\bR\apublishB\v\n" +
 	"\t_owner_id\"L\n" +
 	"\x16CreateDocumentResponse\x122\n" +
-	"\bdocument\x18\x01 \x01(\v2\x16.knowledge.v1.DocumentR\bdocument\"\xa3\x03\n" +
+	"\bdocument\x18\x01 \x01(\v2\x16.knowledge.v1.DocumentR\bdocument\"\x83\x04\n" +
 	"\x15UpdateDocumentRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12%\n" +
 	"\x05title\x18\x02 \x01(\tB\n" +
@@ -5509,7 +5519,8 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\asummary\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\xe8\aH\x02R\asummary\x88\x01\x01\x12(\n" +
 	"\bowner_id\x18\x06 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x03R\aownerId\x88\x01\x01\x12<\n" +
 	"\treview_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x04R\breviewAt\x88\x01\x01\x12&\n" +
-	"\x0fclear_review_at\x18\b \x01(\bR\rclearReviewAtB\b\n" +
+	"\x0fclear_review_at\x18\b \x01(\bR\rclearReviewAt\x12I\n" +
+	"\x10base_update_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampH\x05R\x0ebaseUpdateTime\x88\x01\x01B\b\n" +
 	"\x06_titleB\n" +
 	"\n" +
 	"\b_contentB\n" +
@@ -5517,7 +5528,8 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\b_summaryB\v\n" +
 	"\t_owner_idB\f\n" +
 	"\n" +
-	"_review_at\"1\n" +
+	"_review_atB\x13\n" +
+	"\x11_base_update_time\"1\n" +
 	"\aTagList\x12&\n" +
 	"\x05items\x18\x01 \x03(\tB\x10\xbaH\r\x92\x01\n" +
 	"\x10\n" +
@@ -5899,101 +5911,102 @@ var file_knowledge_v1_knowledge_proto_depIdxs = []int32{
 	16, // 18: knowledge.v1.CreateDocumentResponse.document:type_name -> knowledge.v1.Document
 	28, // 19: knowledge.v1.UpdateDocumentRequest.tags:type_name -> knowledge.v1.TagList
 	77, // 20: knowledge.v1.UpdateDocumentRequest.review_at:type_name -> google.protobuf.Timestamp
-	16, // 21: knowledge.v1.UpdateDocumentResponse.document:type_name -> knowledge.v1.Document
-	16, // 22: knowledge.v1.PublishDocumentResponse.document:type_name -> knowledge.v1.Document
-	16, // 23: knowledge.v1.ReviewDocumentResponse.document:type_name -> knowledge.v1.Document
-	16, // 24: knowledge.v1.ConfirmDocumentReviewResponse.document:type_name -> knowledge.v1.Document
-	16, // 25: knowledge.v1.ArchiveDocumentResponse.document:type_name -> knowledge.v1.Document
-	16, // 26: knowledge.v1.RestoreDocumentResponse.document:type_name -> knowledge.v1.Document
-	77, // 27: knowledge.v1.Version.create_time:type_name -> google.protobuf.Timestamp
-	42, // 28: knowledge.v1.ListVersionsResponse.items:type_name -> knowledge.v1.Version
-	42, // 29: knowledge.v1.GetVersionResponse.version:type_name -> knowledge.v1.Version
-	16, // 30: knowledge.v1.RollbackDocumentResponse.document:type_name -> knowledge.v1.Document
-	17, // 31: knowledge.v1.AddLinkResponse.link:type_name -> knowledge.v1.Link
-	54, // 32: knowledge.v1.ListRelatedResponse.items:type_name -> knowledge.v1.RelatedDocument
-	16, // 33: knowledge.v1.GetOverviewResponse.recent:type_name -> knowledge.v1.Document
-	16, // 34: knowledge.v1.GetOverviewResponse.mine:type_name -> knowledge.v1.Document
-	16, // 35: knowledge.v1.GetOverviewResponse.pending_review:type_name -> knowledge.v1.Document
-	16, // 36: knowledge.v1.GetOverviewResponse.review_due:type_name -> knowledge.v1.Document
-	77, // 37: knowledge.v1.IngestJob.create_time:type_name -> google.protobuf.Timestamp
-	77, // 38: knowledge.v1.IngestJob.update_time:type_name -> google.protobuf.Timestamp
-	60, // 39: knowledge.v1.CreateIngestJobResponse.job:type_name -> knowledge.v1.IngestJob
-	60, // 40: knowledge.v1.ListIngestJobsResponse.items:type_name -> knowledge.v1.IngestJob
-	60, // 41: knowledge.v1.RetryIngestJobResponse.job:type_name -> knowledge.v1.IngestJob
-	77, // 42: knowledge.v1.SearchLog.create_time:type_name -> google.protobuf.Timestamp
-	71, // 43: knowledge.v1.ListSearchLogsResponse.items:type_name -> knowledge.v1.SearchLog
-	76, // 44: knowledge.v1.GetStatsResponse.top_queries:type_name -> knowledge.v1.QueryCount
-	2,  // 45: knowledge.v1.KnowledgeSpaceService.ListSpaces:input_type -> knowledge.v1.ListSpacesRequest
-	4,  // 46: knowledge.v1.KnowledgeSpaceService.GetSpace:input_type -> knowledge.v1.GetSpaceRequest
-	6,  // 47: knowledge.v1.KnowledgeSpaceService.CreateSpace:input_type -> knowledge.v1.CreateSpaceRequest
-	8,  // 48: knowledge.v1.KnowledgeSpaceService.UpdateSpace:input_type -> knowledge.v1.UpdateSpaceRequest
-	10, // 49: knowledge.v1.KnowledgeSpaceService.DeleteSpace:input_type -> knowledge.v1.DeleteSpaceRequest
-	12, // 50: knowledge.v1.KnowledgeSpaceService.GetSpaceAcl:input_type -> knowledge.v1.GetSpaceAclRequest
-	14, // 51: knowledge.v1.KnowledgeSpaceService.SetSpaceAcl:input_type -> knowledge.v1.SetSpaceAclRequest
-	18, // 52: knowledge.v1.KnowledgeService.Search:input_type -> knowledge.v1.SearchRequest
-	21, // 53: knowledge.v1.KnowledgeService.ListDocuments:input_type -> knowledge.v1.ListDocumentsRequest
-	23, // 54: knowledge.v1.KnowledgeService.GetDocument:input_type -> knowledge.v1.GetDocumentRequest
-	25, // 55: knowledge.v1.KnowledgeService.CreateDocument:input_type -> knowledge.v1.CreateDocumentRequest
-	27, // 56: knowledge.v1.KnowledgeService.UpdateDocument:input_type -> knowledge.v1.UpdateDocumentRequest
-	30, // 57: knowledge.v1.KnowledgeService.PublishDocument:input_type -> knowledge.v1.PublishDocumentRequest
-	32, // 58: knowledge.v1.KnowledgeService.ReviewDocument:input_type -> knowledge.v1.ReviewDocumentRequest
-	34, // 59: knowledge.v1.KnowledgeService.ConfirmDocumentReview:input_type -> knowledge.v1.ConfirmDocumentReviewRequest
-	36, // 60: knowledge.v1.KnowledgeService.ArchiveDocument:input_type -> knowledge.v1.ArchiveDocumentRequest
-	38, // 61: knowledge.v1.KnowledgeService.RestoreDocument:input_type -> knowledge.v1.RestoreDocumentRequest
-	40, // 62: knowledge.v1.KnowledgeService.DeleteDocument:input_type -> knowledge.v1.DeleteDocumentRequest
-	43, // 63: knowledge.v1.KnowledgeService.ListVersions:input_type -> knowledge.v1.ListVersionsRequest
-	45, // 64: knowledge.v1.KnowledgeService.GetVersion:input_type -> knowledge.v1.GetVersionRequest
-	47, // 65: knowledge.v1.KnowledgeService.RollbackDocument:input_type -> knowledge.v1.RollbackDocumentRequest
-	49, // 66: knowledge.v1.KnowledgeService.AddLink:input_type -> knowledge.v1.AddLinkRequest
-	51, // 67: knowledge.v1.KnowledgeService.RemoveLink:input_type -> knowledge.v1.RemoveLinkRequest
-	53, // 68: knowledge.v1.KnowledgeService.ListRelated:input_type -> knowledge.v1.ListRelatedRequest
-	56, // 69: knowledge.v1.KnowledgeService.GetOverview:input_type -> knowledge.v1.GetOverviewRequest
-	58, // 70: knowledge.v1.KnowledgeService.SubmitSearchFeedback:input_type -> knowledge.v1.SubmitSearchFeedbackRequest
-	61, // 71: knowledge.v1.KnowledgeIngestService.CreateIngestJob:input_type -> knowledge.v1.CreateIngestJobRequest
-	63, // 72: knowledge.v1.KnowledgeIngestService.ListIngestJobs:input_type -> knowledge.v1.ListIngestJobsRequest
-	65, // 73: knowledge.v1.KnowledgeIngestService.RetryIngestJob:input_type -> knowledge.v1.RetryIngestJobRequest
-	67, // 74: knowledge.v1.KnowledgeAdminService.GetIndexStatus:input_type -> knowledge.v1.GetIndexStatusRequest
-	69, // 75: knowledge.v1.KnowledgeAdminService.RebuildIndex:input_type -> knowledge.v1.RebuildIndexRequest
-	72, // 76: knowledge.v1.KnowledgeAdminService.ListSearchLogs:input_type -> knowledge.v1.ListSearchLogsRequest
-	74, // 77: knowledge.v1.KnowledgeAdminService.GetStats:input_type -> knowledge.v1.GetStatsRequest
-	3,  // 78: knowledge.v1.KnowledgeSpaceService.ListSpaces:output_type -> knowledge.v1.ListSpacesResponse
-	5,  // 79: knowledge.v1.KnowledgeSpaceService.GetSpace:output_type -> knowledge.v1.GetSpaceResponse
-	7,  // 80: knowledge.v1.KnowledgeSpaceService.CreateSpace:output_type -> knowledge.v1.CreateSpaceResponse
-	9,  // 81: knowledge.v1.KnowledgeSpaceService.UpdateSpace:output_type -> knowledge.v1.UpdateSpaceResponse
-	11, // 82: knowledge.v1.KnowledgeSpaceService.DeleteSpace:output_type -> knowledge.v1.DeleteSpaceResponse
-	13, // 83: knowledge.v1.KnowledgeSpaceService.GetSpaceAcl:output_type -> knowledge.v1.GetSpaceAclResponse
-	15, // 84: knowledge.v1.KnowledgeSpaceService.SetSpaceAcl:output_type -> knowledge.v1.SetSpaceAclResponse
-	20, // 85: knowledge.v1.KnowledgeService.Search:output_type -> knowledge.v1.SearchResponse
-	22, // 86: knowledge.v1.KnowledgeService.ListDocuments:output_type -> knowledge.v1.ListDocumentsResponse
-	24, // 87: knowledge.v1.KnowledgeService.GetDocument:output_type -> knowledge.v1.GetDocumentResponse
-	26, // 88: knowledge.v1.KnowledgeService.CreateDocument:output_type -> knowledge.v1.CreateDocumentResponse
-	29, // 89: knowledge.v1.KnowledgeService.UpdateDocument:output_type -> knowledge.v1.UpdateDocumentResponse
-	31, // 90: knowledge.v1.KnowledgeService.PublishDocument:output_type -> knowledge.v1.PublishDocumentResponse
-	33, // 91: knowledge.v1.KnowledgeService.ReviewDocument:output_type -> knowledge.v1.ReviewDocumentResponse
-	35, // 92: knowledge.v1.KnowledgeService.ConfirmDocumentReview:output_type -> knowledge.v1.ConfirmDocumentReviewResponse
-	37, // 93: knowledge.v1.KnowledgeService.ArchiveDocument:output_type -> knowledge.v1.ArchiveDocumentResponse
-	39, // 94: knowledge.v1.KnowledgeService.RestoreDocument:output_type -> knowledge.v1.RestoreDocumentResponse
-	41, // 95: knowledge.v1.KnowledgeService.DeleteDocument:output_type -> knowledge.v1.DeleteDocumentResponse
-	44, // 96: knowledge.v1.KnowledgeService.ListVersions:output_type -> knowledge.v1.ListVersionsResponse
-	46, // 97: knowledge.v1.KnowledgeService.GetVersion:output_type -> knowledge.v1.GetVersionResponse
-	48, // 98: knowledge.v1.KnowledgeService.RollbackDocument:output_type -> knowledge.v1.RollbackDocumentResponse
-	50, // 99: knowledge.v1.KnowledgeService.AddLink:output_type -> knowledge.v1.AddLinkResponse
-	52, // 100: knowledge.v1.KnowledgeService.RemoveLink:output_type -> knowledge.v1.RemoveLinkResponse
-	55, // 101: knowledge.v1.KnowledgeService.ListRelated:output_type -> knowledge.v1.ListRelatedResponse
-	57, // 102: knowledge.v1.KnowledgeService.GetOverview:output_type -> knowledge.v1.GetOverviewResponse
-	59, // 103: knowledge.v1.KnowledgeService.SubmitSearchFeedback:output_type -> knowledge.v1.SubmitSearchFeedbackResponse
-	62, // 104: knowledge.v1.KnowledgeIngestService.CreateIngestJob:output_type -> knowledge.v1.CreateIngestJobResponse
-	64, // 105: knowledge.v1.KnowledgeIngestService.ListIngestJobs:output_type -> knowledge.v1.ListIngestJobsResponse
-	66, // 106: knowledge.v1.KnowledgeIngestService.RetryIngestJob:output_type -> knowledge.v1.RetryIngestJobResponse
-	68, // 107: knowledge.v1.KnowledgeAdminService.GetIndexStatus:output_type -> knowledge.v1.GetIndexStatusResponse
-	70, // 108: knowledge.v1.KnowledgeAdminService.RebuildIndex:output_type -> knowledge.v1.RebuildIndexResponse
-	73, // 109: knowledge.v1.KnowledgeAdminService.ListSearchLogs:output_type -> knowledge.v1.ListSearchLogsResponse
-	75, // 110: knowledge.v1.KnowledgeAdminService.GetStats:output_type -> knowledge.v1.GetStatsResponse
-	78, // [78:111] is the sub-list for method output_type
-	45, // [45:78] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	77, // 21: knowledge.v1.UpdateDocumentRequest.base_update_time:type_name -> google.protobuf.Timestamp
+	16, // 22: knowledge.v1.UpdateDocumentResponse.document:type_name -> knowledge.v1.Document
+	16, // 23: knowledge.v1.PublishDocumentResponse.document:type_name -> knowledge.v1.Document
+	16, // 24: knowledge.v1.ReviewDocumentResponse.document:type_name -> knowledge.v1.Document
+	16, // 25: knowledge.v1.ConfirmDocumentReviewResponse.document:type_name -> knowledge.v1.Document
+	16, // 26: knowledge.v1.ArchiveDocumentResponse.document:type_name -> knowledge.v1.Document
+	16, // 27: knowledge.v1.RestoreDocumentResponse.document:type_name -> knowledge.v1.Document
+	77, // 28: knowledge.v1.Version.create_time:type_name -> google.protobuf.Timestamp
+	42, // 29: knowledge.v1.ListVersionsResponse.items:type_name -> knowledge.v1.Version
+	42, // 30: knowledge.v1.GetVersionResponse.version:type_name -> knowledge.v1.Version
+	16, // 31: knowledge.v1.RollbackDocumentResponse.document:type_name -> knowledge.v1.Document
+	17, // 32: knowledge.v1.AddLinkResponse.link:type_name -> knowledge.v1.Link
+	54, // 33: knowledge.v1.ListRelatedResponse.items:type_name -> knowledge.v1.RelatedDocument
+	16, // 34: knowledge.v1.GetOverviewResponse.recent:type_name -> knowledge.v1.Document
+	16, // 35: knowledge.v1.GetOverviewResponse.mine:type_name -> knowledge.v1.Document
+	16, // 36: knowledge.v1.GetOverviewResponse.pending_review:type_name -> knowledge.v1.Document
+	16, // 37: knowledge.v1.GetOverviewResponse.review_due:type_name -> knowledge.v1.Document
+	77, // 38: knowledge.v1.IngestJob.create_time:type_name -> google.protobuf.Timestamp
+	77, // 39: knowledge.v1.IngestJob.update_time:type_name -> google.protobuf.Timestamp
+	60, // 40: knowledge.v1.CreateIngestJobResponse.job:type_name -> knowledge.v1.IngestJob
+	60, // 41: knowledge.v1.ListIngestJobsResponse.items:type_name -> knowledge.v1.IngestJob
+	60, // 42: knowledge.v1.RetryIngestJobResponse.job:type_name -> knowledge.v1.IngestJob
+	77, // 43: knowledge.v1.SearchLog.create_time:type_name -> google.protobuf.Timestamp
+	71, // 44: knowledge.v1.ListSearchLogsResponse.items:type_name -> knowledge.v1.SearchLog
+	76, // 45: knowledge.v1.GetStatsResponse.top_queries:type_name -> knowledge.v1.QueryCount
+	2,  // 46: knowledge.v1.KnowledgeSpaceService.ListSpaces:input_type -> knowledge.v1.ListSpacesRequest
+	4,  // 47: knowledge.v1.KnowledgeSpaceService.GetSpace:input_type -> knowledge.v1.GetSpaceRequest
+	6,  // 48: knowledge.v1.KnowledgeSpaceService.CreateSpace:input_type -> knowledge.v1.CreateSpaceRequest
+	8,  // 49: knowledge.v1.KnowledgeSpaceService.UpdateSpace:input_type -> knowledge.v1.UpdateSpaceRequest
+	10, // 50: knowledge.v1.KnowledgeSpaceService.DeleteSpace:input_type -> knowledge.v1.DeleteSpaceRequest
+	12, // 51: knowledge.v1.KnowledgeSpaceService.GetSpaceAcl:input_type -> knowledge.v1.GetSpaceAclRequest
+	14, // 52: knowledge.v1.KnowledgeSpaceService.SetSpaceAcl:input_type -> knowledge.v1.SetSpaceAclRequest
+	18, // 53: knowledge.v1.KnowledgeService.Search:input_type -> knowledge.v1.SearchRequest
+	21, // 54: knowledge.v1.KnowledgeService.ListDocuments:input_type -> knowledge.v1.ListDocumentsRequest
+	23, // 55: knowledge.v1.KnowledgeService.GetDocument:input_type -> knowledge.v1.GetDocumentRequest
+	25, // 56: knowledge.v1.KnowledgeService.CreateDocument:input_type -> knowledge.v1.CreateDocumentRequest
+	27, // 57: knowledge.v1.KnowledgeService.UpdateDocument:input_type -> knowledge.v1.UpdateDocumentRequest
+	30, // 58: knowledge.v1.KnowledgeService.PublishDocument:input_type -> knowledge.v1.PublishDocumentRequest
+	32, // 59: knowledge.v1.KnowledgeService.ReviewDocument:input_type -> knowledge.v1.ReviewDocumentRequest
+	34, // 60: knowledge.v1.KnowledgeService.ConfirmDocumentReview:input_type -> knowledge.v1.ConfirmDocumentReviewRequest
+	36, // 61: knowledge.v1.KnowledgeService.ArchiveDocument:input_type -> knowledge.v1.ArchiveDocumentRequest
+	38, // 62: knowledge.v1.KnowledgeService.RestoreDocument:input_type -> knowledge.v1.RestoreDocumentRequest
+	40, // 63: knowledge.v1.KnowledgeService.DeleteDocument:input_type -> knowledge.v1.DeleteDocumentRequest
+	43, // 64: knowledge.v1.KnowledgeService.ListVersions:input_type -> knowledge.v1.ListVersionsRequest
+	45, // 65: knowledge.v1.KnowledgeService.GetVersion:input_type -> knowledge.v1.GetVersionRequest
+	47, // 66: knowledge.v1.KnowledgeService.RollbackDocument:input_type -> knowledge.v1.RollbackDocumentRequest
+	49, // 67: knowledge.v1.KnowledgeService.AddLink:input_type -> knowledge.v1.AddLinkRequest
+	51, // 68: knowledge.v1.KnowledgeService.RemoveLink:input_type -> knowledge.v1.RemoveLinkRequest
+	53, // 69: knowledge.v1.KnowledgeService.ListRelated:input_type -> knowledge.v1.ListRelatedRequest
+	56, // 70: knowledge.v1.KnowledgeService.GetOverview:input_type -> knowledge.v1.GetOverviewRequest
+	58, // 71: knowledge.v1.KnowledgeService.SubmitSearchFeedback:input_type -> knowledge.v1.SubmitSearchFeedbackRequest
+	61, // 72: knowledge.v1.KnowledgeIngestService.CreateIngestJob:input_type -> knowledge.v1.CreateIngestJobRequest
+	63, // 73: knowledge.v1.KnowledgeIngestService.ListIngestJobs:input_type -> knowledge.v1.ListIngestJobsRequest
+	65, // 74: knowledge.v1.KnowledgeIngestService.RetryIngestJob:input_type -> knowledge.v1.RetryIngestJobRequest
+	67, // 75: knowledge.v1.KnowledgeAdminService.GetIndexStatus:input_type -> knowledge.v1.GetIndexStatusRequest
+	69, // 76: knowledge.v1.KnowledgeAdminService.RebuildIndex:input_type -> knowledge.v1.RebuildIndexRequest
+	72, // 77: knowledge.v1.KnowledgeAdminService.ListSearchLogs:input_type -> knowledge.v1.ListSearchLogsRequest
+	74, // 78: knowledge.v1.KnowledgeAdminService.GetStats:input_type -> knowledge.v1.GetStatsRequest
+	3,  // 79: knowledge.v1.KnowledgeSpaceService.ListSpaces:output_type -> knowledge.v1.ListSpacesResponse
+	5,  // 80: knowledge.v1.KnowledgeSpaceService.GetSpace:output_type -> knowledge.v1.GetSpaceResponse
+	7,  // 81: knowledge.v1.KnowledgeSpaceService.CreateSpace:output_type -> knowledge.v1.CreateSpaceResponse
+	9,  // 82: knowledge.v1.KnowledgeSpaceService.UpdateSpace:output_type -> knowledge.v1.UpdateSpaceResponse
+	11, // 83: knowledge.v1.KnowledgeSpaceService.DeleteSpace:output_type -> knowledge.v1.DeleteSpaceResponse
+	13, // 84: knowledge.v1.KnowledgeSpaceService.GetSpaceAcl:output_type -> knowledge.v1.GetSpaceAclResponse
+	15, // 85: knowledge.v1.KnowledgeSpaceService.SetSpaceAcl:output_type -> knowledge.v1.SetSpaceAclResponse
+	20, // 86: knowledge.v1.KnowledgeService.Search:output_type -> knowledge.v1.SearchResponse
+	22, // 87: knowledge.v1.KnowledgeService.ListDocuments:output_type -> knowledge.v1.ListDocumentsResponse
+	24, // 88: knowledge.v1.KnowledgeService.GetDocument:output_type -> knowledge.v1.GetDocumentResponse
+	26, // 89: knowledge.v1.KnowledgeService.CreateDocument:output_type -> knowledge.v1.CreateDocumentResponse
+	29, // 90: knowledge.v1.KnowledgeService.UpdateDocument:output_type -> knowledge.v1.UpdateDocumentResponse
+	31, // 91: knowledge.v1.KnowledgeService.PublishDocument:output_type -> knowledge.v1.PublishDocumentResponse
+	33, // 92: knowledge.v1.KnowledgeService.ReviewDocument:output_type -> knowledge.v1.ReviewDocumentResponse
+	35, // 93: knowledge.v1.KnowledgeService.ConfirmDocumentReview:output_type -> knowledge.v1.ConfirmDocumentReviewResponse
+	37, // 94: knowledge.v1.KnowledgeService.ArchiveDocument:output_type -> knowledge.v1.ArchiveDocumentResponse
+	39, // 95: knowledge.v1.KnowledgeService.RestoreDocument:output_type -> knowledge.v1.RestoreDocumentResponse
+	41, // 96: knowledge.v1.KnowledgeService.DeleteDocument:output_type -> knowledge.v1.DeleteDocumentResponse
+	44, // 97: knowledge.v1.KnowledgeService.ListVersions:output_type -> knowledge.v1.ListVersionsResponse
+	46, // 98: knowledge.v1.KnowledgeService.GetVersion:output_type -> knowledge.v1.GetVersionResponse
+	48, // 99: knowledge.v1.KnowledgeService.RollbackDocument:output_type -> knowledge.v1.RollbackDocumentResponse
+	50, // 100: knowledge.v1.KnowledgeService.AddLink:output_type -> knowledge.v1.AddLinkResponse
+	52, // 101: knowledge.v1.KnowledgeService.RemoveLink:output_type -> knowledge.v1.RemoveLinkResponse
+	55, // 102: knowledge.v1.KnowledgeService.ListRelated:output_type -> knowledge.v1.ListRelatedResponse
+	57, // 103: knowledge.v1.KnowledgeService.GetOverview:output_type -> knowledge.v1.GetOverviewResponse
+	59, // 104: knowledge.v1.KnowledgeService.SubmitSearchFeedback:output_type -> knowledge.v1.SubmitSearchFeedbackResponse
+	62, // 105: knowledge.v1.KnowledgeIngestService.CreateIngestJob:output_type -> knowledge.v1.CreateIngestJobResponse
+	64, // 106: knowledge.v1.KnowledgeIngestService.ListIngestJobs:output_type -> knowledge.v1.ListIngestJobsResponse
+	66, // 107: knowledge.v1.KnowledgeIngestService.RetryIngestJob:output_type -> knowledge.v1.RetryIngestJobResponse
+	68, // 108: knowledge.v1.KnowledgeAdminService.GetIndexStatus:output_type -> knowledge.v1.GetIndexStatusResponse
+	70, // 109: knowledge.v1.KnowledgeAdminService.RebuildIndex:output_type -> knowledge.v1.RebuildIndexResponse
+	73, // 110: knowledge.v1.KnowledgeAdminService.ListSearchLogs:output_type -> knowledge.v1.ListSearchLogsResponse
+	75, // 111: knowledge.v1.KnowledgeAdminService.GetStats:output_type -> knowledge.v1.GetStatsResponse
+	79, // [79:112] is the sub-list for method output_type
+	46, // [46:79] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_knowledge_v1_knowledge_proto_init() }

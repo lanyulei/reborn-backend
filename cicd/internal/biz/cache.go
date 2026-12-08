@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,10 @@ type CacheOptions struct {
 
 // CacheUsecase 依赖缓存：按作业租约把键限定在项目内，归档本体进对象存储、元数据进条目表，配额按 LRU 淘汰，
 // 保留期到期清理。对象键 cicd-cache/<project_id>/<key_hash>.tgz。blobs 为 nil 时缓存关闭：取恒未命中、存返回 ErrCacheDisabled。
+//
+// 信任隔离：条目按运行的引用分作用域（见 cacheScopes），落库的键是「作用域 + cacheScopeSep + 节点给的键」。
+// 受保护引用的运行只读写受保护作用域；其余运行只写自己引用的作用域，读时先看自己的、再只读受保护的。
+// 节点侧的键契约不变（作用域由引擎按租约推出，节点无从指定）。没有作用域前缀的历史条目不再命中，随保留期清理。
 type CacheUsecase struct {
 	repo     CacheRepo
 	blobs    CacheBlobs
@@ -80,22 +85,37 @@ func (uc *CacheUsecase) Get(ctx context.Context, r *Runner, jobID, lease, key st
 			return nil, 0, "", "", fmt.Errorf("%w: restore key: %v", ErrInvalidRequest, err)
 		}
 	}
-	projectID, quota, err := uc.repo.Project(ctx, jobID, r.ID, lease)
+	acc, err := uc.repo.Project(ctx, jobID, r.ID, lease)
 	if err != nil {
 		return nil, 0, "", "", err
 	}
+	projectID, quota := acc.ProjectID, acc.QuotaMiB
 	if uc.blobs == nil || quota <= 0 {
 		return nil, 0, "", "", nil
 	}
-	candidates := []func() (*CacheEntry, error){func() (*CacheEntry, error) {
-		e, err := uc.repo.Lookup(ctx, projectID, cacheKeyHash(key))
-		if e != nil {
-			e.KeyHash, e.Key = cacheKeyHash(key), key
-		}
-		return e, err
-	}}
+	// 候选顺序：精确键（自己的作用域 → 受保护作用域），再按备选前缀的顺序各查一遍这两个作用域。
+	_, readScopes := cacheScopes(acc)
+	var candidates []func() (*CacheEntry, error)
+	for _, sc := range readScopes {
+		h := cacheKeyHash(sc + cacheScopeSep + key)
+		candidates = append(candidates, func() (*CacheEntry, error) {
+			e, err := uc.repo.Lookup(ctx, projectID, h)
+			if e != nil {
+				e.KeyHash, e.Key = h, key
+			}
+			return e, err
+		})
+	}
 	for _, rk := range restoreKeys {
-		candidates = append(candidates, func() (*CacheEntry, error) { return uc.repo.LookupPrefix(ctx, projectID, rk) })
+		for _, sc := range readScopes {
+			candidates = append(candidates, func() (*CacheEntry, error) {
+				e, err := uc.repo.LookupPrefix(ctx, projectID, sc+cacheScopeSep+rk)
+				if e != nil {
+					e.Key = strings.TrimPrefix(e.Key, sc+cacheScopeSep)
+				}
+				return e, err
+			})
+		}
 	}
 	for _, lookup := range candidates {
 		// 条目的对象已不在时 open 会删掉条目：同一候选再查一次（前缀匹配会落到下一条），最多两次，不无限重试。
@@ -162,15 +182,23 @@ func (uc *CacheUsecase) Put(ctx context.Context, r *Runner, jobID, lease, key st
 	if !validSha256Hex(sha) {
 		return fmt.Errorf("%w: %s must be a hex sha256", ErrInvalidRequest, cc.CacheHeaderSha256)
 	}
-	projectID, quota, err := uc.repo.Project(ctx, jobID, r.ID, lease)
+	acc, err := uc.repo.Project(ctx, jobID, r.ID, lease)
 	if err != nil {
 		return err
 	}
+	projectID, quota := acc.ProjectID, acc.QuotaMiB
 	if uc.blobs == nil || quota <= 0 {
 		return ErrCacheDisabled
 	}
 	if size > int64(quota)*mib {
 		return fmt.Errorf("%w: entry exceeds project quota", ErrCacheQuota)
+	}
+	writeScope, _ := cacheScopes(acc)
+	key = writeScope + cacheScopeSep + key
+	// 条目表的 key 列与契约的键上限同宽（MaxCacheKeyLen）：加了作用域前缀后超宽的键存不进去，按请求不合法拒绝
+	//（作业给的键超过 MaxCacheKeyLen − 13 字符时才会碰到；节点把存缓存失败当警告，不影响作业）。
+	if utf8.RuneCountInString(key) > cc.MaxCacheKeyLen {
+		return fmt.Errorf("%w: cache key is too long once scoped (at most %d characters)", ErrInvalidRequest, cc.MaxCacheKeyLen-len(writeScope)-len(cacheScopeSep))
 	}
 	h := cacheKeyHash(key)
 	obj := cacheObjectKey(projectID, h)
@@ -237,6 +265,46 @@ func (uc *CacheUsecase) Sweep(ctx context.Context) (int, error) {
 		n++
 	}
 	return n, firstErr
+}
+
+const (
+	// cacheScopeSep 作用域与键之间的分隔符：控制字符，节点给的键里不可能出现（validateCacheKey 拒绝），
+	// 所以历史的无作用域条目与任何作用域都不会相撞。
+	cacheScopeSep = "\x1f"
+	// cacheScopeProtected 受保护引用（缺省分支、标签、发布运行等，口径同凭据的 protectedRun）共用的作用域。
+	cacheScopeProtected = "p"
+)
+
+// cacheScopes 由运行的来源推出缓存作用域：write 是存入的作用域，read 是取时依次查找的作用域。
+// 受保护运行只读写受保护作用域（绝不恢复其它作用域的条目）；其余运行写自己引用的作用域（应用 + 合并请求编号 /
+// 分支名，取 sha256 前 12 位，长度固定），读时先自己的、再受保护的。事件解析不了按不受保护处理。
+// 非受保护作用域带应用 ID：同一项目下两个应用（仓库）的合并请求编号、分支名会重复，不能共用。
+// 受保护作用域仍按项目共享：能写它的只有各应用受保护引用上的运行，与受保护凭据的信任边界（项目）一致，
+// 同仓库多应用（子目录）也靠它共用依赖缓存，应用之间用键名区分。
+func cacheScopes(a *CacheAccess) (write string, read []string) {
+	var ev cc.Event
+	if len(a.Event) > 0 {
+		if err := json.Unmarshal(a.Event, &ev); err != nil {
+			ev = cc.Event{MR: &cc.MergeRequest{}}
+		}
+	}
+	var app *Application
+	if a.HasApp {
+		app = &Application{DefaultBranch: a.DefaultBranch}
+	}
+	if !a.AppMissing && protectedRun(&ev, a.Trigger, app) {
+		return cacheScopeProtected, []string{cacheScopeProtected}
+	}
+	ref := "ref:" + ev.Ref
+	switch {
+	case ev.MR != nil:
+		ref = fmt.Sprintf("mr:%d", ev.MR.IID)
+	case ev.Branch != "":
+		ref = "branch:" + ev.Branch
+	}
+	sum := sha256.Sum256([]byte("app:" + a.AppID + "\n" + ref))
+	write = hex.EncodeToString(sum[:6])
+	return write, []string{write, cacheScopeProtected}
 }
 
 // cacheKeyHash 缓存键的 sha256（十六进制）：条目主键与对象键都用它，键本身的字符不进入路径。

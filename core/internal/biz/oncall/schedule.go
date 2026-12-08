@@ -729,7 +729,9 @@ func (uc *ScheduleUsecase) Current(ctx context.Context, groupID, scheduleID stri
 		return nil, err
 	}
 	now := uc.now()
-	shifts, err := uc.shifts.ListRange(ctx, now, now.Add(time.Second))
+	// 带分组 / 值班表条件时下推到查询（走 schedule_id / group_id 索引）：故障开单、升级、流程值班人规则都只问
+	// 一张表，全表按时间读要扫过全部未来班次才得到那一两行。两个条件都为空时与 ListRange 等价。
+	shifts, err := uc.shifts.ListRangeScoped(ctx, now, now.Add(time.Second), ShiftScope{GroupID: groupID, ScheduleID: scheduleID})
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
@@ -154,7 +155,9 @@ func (uc *NotificationUsecase) NotifyEvent(ctx context.Context, tx txrun.Tx, not
 		return nil, fmt.Errorf("%w: title 不能为空", ErrNotificationInvalid)
 	}
 	if len(event.Title) > maxEventTitleLen {
-		return nil, fmt.Errorf("%w: title 长度 %d 超上限 %d", ErrNotificationInvalid, len(event.Title), maxEventTitleLen)
+		// 上限按字节（列宽），调用方多按字符限长：一个带长中文标题的业务对象不该让调用方的事务回滚或让通知
+		// 静默丢失——标题是展示用的，按字节截断（不切坏 UTF-8）即可。
+		event.Title = strings.ToValidUTF8(event.Title[:maxEventTitleLen-len("…")], "") + "…"
 	}
 	if len(event.Payload) > maxEventPayloadBytes {
 		return nil, fmt.Errorf("%w: payload %d 字节超上限 %d", ErrNotificationInvalid, len(event.Payload), maxEventPayloadBytes)

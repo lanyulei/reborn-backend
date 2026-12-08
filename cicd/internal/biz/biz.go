@@ -229,11 +229,27 @@ type CacheEntry struct {
 	LastUsed   time.Time
 }
 
+// CacheAccess 一次缓存请求的上下文：作业所属项目、配额与运行的来源。
+type CacheAccess struct {
+	ProjectID string
+	// QuotaMiB 项目缓存配额（MiB，0 = 禁用）。
+	QuotaMiB int32
+	// Trigger / Event 运行的触发方式与事件（cicd_run.trigger / event 原文）。
+	Trigger int32
+	Event   []byte
+	// AppID 运行绑定的应用（cicd_run.app_id，工具流水线为空）：非受保护的缓存作用域按应用隔离。
+	AppID string
+	// HasApp 运行绑定了应用且应用仍在，DefaultBranch 为其缺省分支；AppMissing 绑定的应用已删除（按不受保护处理）。
+	HasApp        bool
+	AppMissing    bool
+	DefaultBranch string
+}
+
 // CacheRepo 依赖缓存的元数据：条目表与项目配额。
 type CacheRepo interface {
-	// Project 令牌围栏（作业执行中、属于该节点、领取令牌一致）并返回作业所属项目与其缓存配额（MiB，0 = 禁用）；
-	// 围栏不过返回 ErrLeaseLost。
-	Project(ctx context.Context, jobID, runnerID, leaseToken string) (projectID string, quotaMiB int32, err error)
+	// Project 令牌围栏（作业执行中、属于该节点、领取令牌一致）并返回作业所属项目、其缓存配额与运行的来源
+	// （推缓存作用域用）；围栏不过返回 ErrLeaseLost。
+	Project(ctx context.Context, jobID, runnerID, leaseToken string) (*CacheAccess, error)
 	// Lookup 读条目；不存在返回 ErrNotFound。
 	Lookup(ctx context.Context, projectID, keyHash string) (*CacheEntry, error)
 	// LookupPrefix 项目内键以 prefix 开头、最近使用的条目；没有返回 ErrNotFound。

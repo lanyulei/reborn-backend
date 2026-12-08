@@ -371,6 +371,16 @@ func TestUserUsecase_ChangeMyPassword(t *testing.T) {
 	if err := uc.ChangeMyPassword(ctx, "missing", "x", "another-secret-1"); !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("ChangeMyPassword(missing) error = %v, want ErrUserNotFound", err)
 	}
+
+	// 按用户的失败限速：窗口内错满 changePasswordMaxFailures 次（上面已错 2 次）后，连正确的现密码也不再校验。
+	for range changePasswordMaxFailures - 2 {
+		if err := uc.ChangeMyPassword(ctx, user.ID, "wrong-secret", "another-secret-1"); !errors.Is(err, ErrPasswordMismatch) {
+			t.Fatalf("ChangeMyPassword(wrong current) error = %v, want ErrPasswordMismatch", err)
+		}
+	}
+	if err := uc.ChangeMyPassword(ctx, user.ID, "new-secret-123", "another-secret-1"); !errors.Is(err, ErrPasswordChangeThrottled) {
+		t.Fatalf("ChangeMyPassword(after too many failures) error = %v, want ErrPasswordChangeThrottled", err)
+	}
 }
 
 func TestUserUsecase_UpdateStatus(t *testing.T) {

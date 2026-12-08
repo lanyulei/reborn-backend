@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 
@@ -157,11 +159,28 @@ type UserUsecase struct {
 	roleReader RoleReader
 	hasher     *PasswordHasher
 	tokens     RefreshTokenWriter
+	// pwdFailures / pwdGate 自助改密的按用户限量（见 ChangeMyPassword）。
+	pwdFailures *throttle.Window
+	pwdGate     *throttle.Gate
 }
+
+// 自助改密的限量参数（纯内存、单实例口径，与登录限速同一量级）：现密码一分钟内错 5 次，该窗口内不再校验；
+// 同一用户同时只做一次口令派生，另外至多 2 个在闸前等，再多的直接 429。
+const (
+	changePasswordMaxFailures = 5
+	changePasswordMaxQueued   = 2
+)
+
+// ErrPasswordChangeThrottled 自助改密被限量（429，reason 与登录限速同口径）。
+var ErrPasswordChangeThrottled = errors.New(429, "RATELIMIT", "too many password change attempts, please try again later")
 
 // NewUserUsecase new a UserUsecase.
 func NewUserUsecase(reader UserReader, writer UserWriter, roles UserRoleRepo, roleReader RoleReader, hasher *PasswordHasher, tokens RefreshTokenWriter) *UserUsecase {
-	return &UserUsecase{reader: reader, writer: writer, roles: roles, roleReader: roleReader, hasher: hasher, tokens: tokens}
+	return &UserUsecase{
+		reader: reader, writer: writer, roles: roles, roleReader: roleReader, hasher: hasher, tokens: tokens,
+		pwdFailures: throttle.NewWindow(throttle.WindowOptions{MaxFailures: changePasswordMaxFailures}),
+		pwdGate:     throttle.NewGate(throttle.GateOptions{MaxInflight: 1, MaxQueued: changePasswordMaxQueued}),
+	}
 }
 
 // Create 创建用户：生成 ID、解码密码（b64$/明文）、哈希、填充审计时间后落库
@@ -270,11 +289,10 @@ func (uc *UserUsecase) ResetPassword(ctx context.Context, id, password string) e
 // ChangeMyPassword 本人修改密码：核对现密码（Argon2id，等代价比较）后哈希落库，并吊销该用户全部刷新令牌
 // （其它在线会话一并登出；当前会话的访问令牌到期后需重新登录）。现密码不正确返回
 // ErrPasswordMismatch；不存在返回 ErrUserNotFound。管理员重置他人密码走 ResetPassword。
+//
+// 按用户限量（ErrPasswordChangeThrottled）：登录侧的失败限速套不到这里——拿着有效访问令牌的人（被盗令牌、
+// 无人值守的会话）否则可以无限次试现密码；并发闸让一个用户同时至多占一个口令派生槽位，挤不到别人的登录。
 func (uc *UserUsecase) ChangeMyPassword(ctx context.Context, id, oldPassword, newPassword string) error {
-	u, err := uc.reader.GetUser(ctx, id)
-	if err != nil {
-		return err
-	}
 	current, err := DecodeField(oldPassword)
 	if err != nil {
 		return err
@@ -283,12 +301,33 @@ func (uc *UserUsecase) ChangeMyPassword(ctx context.Context, id, oldPassword, ne
 	if err != nil {
 		return err
 	}
+	if !uc.pwdFailures.Allow(id) {
+		return ErrPasswordChangeThrottled
+	}
+	leave, err := uc.pwdGate.Enter(ctx, id)
+	if stderrors.Is(err, throttle.ErrGateFull) {
+		return ErrPasswordChangeThrottled
+	}
+	if err != nil {
+		return err
+	}
+	defer leave()
+	u, err := uc.reader.GetUser(ctx, id)
+	if err != nil {
+		return err
+	}
 	// 密码哈希只在按用户名的认证读路径上带出；这里只做比较，不外传。
 	cred, err := uc.reader.GetUserByUsername(ctx, u.Username)
 	if err != nil {
 		return err
 	}
-	if !uc.hasher.Verify(current, cred.Password) {
+	// 排队等槽位期间请求被放弃就不再派生（VerifyContext）；那不是「口令错误」，不计失败。
+	matched, err := uc.hasher.VerifyContext(ctx, current, cred.Password)
+	if err != nil {
+		return err
+	}
+	if !matched {
+		uc.pwdFailures.Fail(id)
 		return ErrPasswordMismatch
 	}
 	hash, err := uc.hasher.Hash(plain)

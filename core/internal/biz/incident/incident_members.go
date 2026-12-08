@@ -22,9 +22,16 @@ func (uc *IncidentUsecase) Merge(ctx context.Context, userID, id, targetID, note
 		return nil, err
 	}
 	note = cleanText(note)
+	// 超管判定在事务之前做（同 mutate）。
+	admin, err := uc.d.Admins.IsAdmin(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	// 两条故障按 ID 顺序加锁，避免互相合并时死锁。
 	var merged *Incident
 	err = uc.d.Txm.WithinTx(ctx, func(tx Tx) error {
+		// 同 mutate：事务里的读取都走本事务的连接。
+		ctx := txrun.NewContext(ctx, tx)
 		first, second := id, targetID
 		if second < first {
 			first, second = second, first
@@ -41,21 +48,15 @@ func (uc *IncidentUsecase) Merge(ctx context.Context, userID, id, targetID, note
 		if src.ID != id {
 			src, dst = b, a
 		}
-		// 同 mutate：两次成员读取都在本事务的连接上（此刻尚无写入，结果与走连接池相同）。
-		txCtx := txrun.NewContext(ctx, tx)
-		srcMembers, err := uc.d.Members.List(txCtx, src.ID)
+		srcMembers, err := uc.d.Members.List(ctx, src.ID)
 		if err != nil {
 			return err
 		}
-		dstMembers, err := uc.d.Members.List(txCtx, dst.ID)
+		dstMembers, err := uc.d.Members.List(ctx, dst.ID)
 		if err != nil {
 			return err
 		}
-		acc, err := uc.accessOf(ctx, userID, src, srcMembers)
-		if err != nil {
-			return err
-		}
-		if !acc.canManage() {
+		if !roleOf(admin, userID, src, srcMembers).canManage() {
 			return ErrForbidden
 		}
 		if !IsActive(src.Status) && src.Status != StatusResolved {
@@ -149,7 +150,7 @@ func (uc *IncidentUsecase) AssignCommander(ctx context.Context, userID, id, toUs
 	if err != nil {
 		return nil, err
 	}
-	return uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	return uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canManage() && (m.inc.CommanderID != "" || !a.canHandle()) {
 			return ErrForbidden
 		}
@@ -202,7 +203,7 @@ func (uc *IncidentUsecase) UpdateMembers(ctx context.Context, userID, id string,
 	if err != nil {
 		return nil, err
 	}
-	return uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	return uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		selfOnly := len(add)+len(remove) == 1 && (len(add) == 1 && add[0] == userID && role == RoleWatcher || len(remove) == 1 && remove[0] == userID)
 		if !a.canHandle() && !selfOnly {
 			return ErrForbidden

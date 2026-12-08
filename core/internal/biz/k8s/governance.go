@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	_ "embed" // 内置的 K8s 告警规则模板
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -226,14 +225,6 @@ func DecodeRecording(chunks [][]byte) ([]ExecRecordEvent, error) {
 		}
 	}
 	return out, nil
-}
-
-//go:embed rules/k8s-alerts.yaml
-var alertRuleTemplate string
-
-// AlertRuleTemplate 内置的 K8s 告警规则模板（Prometheus 规则 YAML）与规则条数。
-func AlertRuleTemplate() (string, int) {
-	return alertRuleTemplate, strings.Count(alertRuleTemplate, "- alert:")
 }
 
 // authFailuresExceeded 来源地址在当前窗口内的认证失败是否已达上限。
@@ -534,6 +525,9 @@ type KubeRoute struct {
 	Sign HeaderSigner
 	// Release 请求结束时调用一次：归还该令牌与该用户的并发连接名额。
 	Release func()
+	// Recheck 长连接（exec / logs -f / watch）期间的周期复核，直接读库不走会话缓存：令牌未吊销未过期、
+	// 集群仍启用、账号可用、用户在该集群上仍有授权。不再满足返回 401；库暂时不可用返回 5xx。
+	Recheck func(ctx context.Context) error
 }
 
 // AuthorizeKube 校验经限时 kubeconfig 发来的一个请求并给出转发目标。
@@ -675,7 +669,36 @@ func (uc *GovernanceUsecase) AuthorizeKube(ctx context.Context, bearer, clusterI
 		header.Set(kc.KubeTokenHeader, tokenID)
 		return header, nil
 	}
-	return &KubeRoute{TokenID: tokenID, ClusterID: clusterID, Base: base, Sign: withToken, Release: release}, nil
+	recheck := func(ctx context.Context) error { return uc.recheckKube(ctx, tokenID, clusterID) }
+	return &KubeRoute{TokenID: tokenID, ClusterID: clusterID, Base: base, Sign: withToken, Release: release, Recheck: recheck}, nil
+}
+
+// recheckKube 见 KubeRoute.Recheck。口径与 AuthorizeKube 建立会话时一致（密钥已在请求开始时校验过）。
+func (uc *GovernanceUsecase) recheckKube(ctx context.Context, tokenID, clusterID string) error {
+	auth, err := uc.auths.Lookup(ctx, tokenID)
+	if err != nil {
+		return err
+	}
+	if auth == nil || auth.Revoked || !uc.now().Before(auth.ExpireTime) || !auth.ClusterEnabled || auth.ClusterID != clusterID {
+		return errKubeUnauthorized
+	}
+	active, err := uc.accounts.Active(ctx, auth.UserID)
+	if err != nil {
+		if errors.FromError(err).Code == http.StatusInternalServerError {
+			return err
+		}
+		return errKubeUnauthorized
+	}
+	if !active {
+		return errKubeUnauthorized
+	}
+	if _, err := uc.planes.identity(ctx, Caller{UserID: auth.UserID}, auth.ClusterID); err != nil {
+		if errors.Is(err, ErrClusterNotFound) {
+			return errKubeUnauthorized
+		}
+		return err
+	}
+	return nil
 }
 
 // InvalidateRoute 数据面应答「不是我负责」时丢弃归属缓存。

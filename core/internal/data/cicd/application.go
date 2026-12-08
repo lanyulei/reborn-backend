@@ -444,8 +444,9 @@ func (r *versionRepo) List(ctx context.Context, appID string, page, pageSize int
 }
 
 // Get implements biz.VersionRepo.
+// 经 QueryerFrom：ctx 携带事务句柄（txrun.NewContext）时复用该事务的连接，不带句柄时行为不变。
 func (r *versionRepo) Get(ctx context.Context, id string) (*biz.Version, error) {
-	v, err := scanVersion(r.data.Pool.QueryRow(ctx, "SELECT "+versionColumns+" FROM cicd_version v WHERE v.id = $1", id).Scan)
+	v, err := scanVersion(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+versionColumns+" FROM cicd_version v WHERE v.id = $1", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrVersionNotFound, "get cicd version")
 	}

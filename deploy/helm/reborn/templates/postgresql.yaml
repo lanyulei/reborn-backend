@@ -1,0 +1,156 @@
+{{- if .Values.postgresql.enabled }}
+{{- /*
+评估用的单节点 PostgreSQL（与 docker-compose.yml 的 postgres 服务同一个镜像与启动参数）。
+没有主备、没有备份：生产环境请关掉它，改用外部数据库（postgresql.enabled=false + externalDatabase）。
+*/ -}}
+{{- $name := include "reborn.postgresql.fullname" . -}}
+{{- $labelCtx := dict "ctx" . "component" "postgresql" -}}
+{{- $pg := .Values.postgresql -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "reborn.labels" $labelCtx | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: postgresql
+      protocol: TCP
+  selector:
+    {{- include "reborn.selectorLabels" $labelCtx | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "reborn.labels" $labelCtx | nindent 4 }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: postgresql
+      protocol: TCP
+  selector:
+    {{- include "reborn.selectorLabels" $labelCtx | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "reborn.labels" $labelCtx | nindent 4 }}
+spec:
+  # 单节点，不能调大：多个副本会各自初始化出互不相干的库。
+  replicas: 1
+  serviceName: {{ $name }}-headless
+  selector:
+    matchLabels:
+      {{- include "reborn.selectorLabels" $labelCtx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "reborn.selectorLabels" $labelCtx | nindent 8 }}
+    spec:
+      {{- include "reborn.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        {{- toYaml $pg.podSecurityContext | nindent 8 }}
+      containers:
+        - name: postgresql
+          image: {{ $pg.image }}
+          imagePullPolicy: {{ $pg.imagePullPolicy }}
+          args:
+            - postgres
+            - -c
+            - max_connections={{ $pg.maxConnections }}
+            - -c
+            - shared_buffers={{ $pg.sharedBuffers }}
+          ports:
+            - name: postgresql
+              containerPort: 5432
+              protocol: TCP
+          env:
+            - name: POSTGRES_USER
+              value: {{ $pg.auth.username | quote }}
+            # 只在数据卷首次初始化时生效：之后改 Secret 不会改库里的口令。
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "reborn.secretName" . }}
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              value: {{ $pg.auth.database | quote }}
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+            # 数据目录放在卷的子目录里（卷根目录常带 lost+found，initdb 会拒绝非空目录）。
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          # 走 TCP：首次初始化期间的临时实例只监听 unix socket，不会被误判为就绪（与 compose 的健康检查相同）。
+          startupProbe:
+            exec:
+              command: ["/bin/sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml $pg.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        # 对应 compose 的 shm_size。
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ $pg.shmSize }}
+        {{- if not $pg.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+        {{- else if $pg.persistence.existingClaim }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $pg.persistence.existingClaim }}
+        {{- end }}
+      {{- include "reborn.scheduling" . | nindent 6 }}
+  {{- if and $pg.persistence.enabled (not $pg.persistence.existingClaim) }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          {{- toYaml $pg.persistence.accessModes | nindent 10 }}
+        {{- if $pg.persistence.storageClass }}
+        storageClassName: {{ $pg.persistence.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $pg.persistence.size | quote }}
+  {{- end }}
+{{- end }}

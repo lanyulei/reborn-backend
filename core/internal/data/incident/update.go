@@ -44,7 +44,7 @@ func (r *updateRepo) CreateTx(ctx context.Context, tx txrun.Tx, u *biz.Update) e
 
 // List implements biz.UpdateRepo.
 func (r *updateRepo) List(ctx context.Context, incidentID string, limit int) ([]*biz.Update, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT id::text, kind, content, COALESCE(author_id::text, ''), create_time FROM incident_update WHERE incident_id = $1 ORDER BY create_time DESC LIMIT $2", incidentID, limit)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT id::text, kind, content, COALESCE(author_id::text, ''), create_time FROM incident_update WHERE incident_id = $1 ORDER BY create_time DESC LIMIT $2", incidentID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list incident updates: %w", err)
 	}
@@ -83,7 +83,7 @@ func scanShare(scan func(dest ...any) error) (*biz.ShareLink, error) {
 
 // Create implements biz.ShareRepo.
 func (r *shareRepo) Create(ctx context.Context, l *biz.ShareLink) error {
-	if err := r.data.Pool.QueryRow(ctx,
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
 		"INSERT INTO incident_share (id, incident_id, name, token_hash, token_sealed, expire_time, create_user) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING create_time",
 		l.ID, l.IncidentID, l.Name, l.TokenHash, l.TokenSealed, nilTime(l.ExpireTime), nilIfEmpty(l.CreateUser)).Scan(&l.CreateTime); err != nil {
 		return fmt.Errorf("insert incident share: %w", err)
@@ -93,7 +93,7 @@ func (r *shareRepo) Create(ctx context.Context, l *biz.ShareLink) error {
 
 // List implements biz.ShareRepo.
 func (r *shareRepo) List(ctx context.Context, incidentID string) ([]*biz.ShareLink, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+shareColumns+" FROM incident_share s WHERE s.incident_id = $1 AND s.delete_time IS NULL ORDER BY s.create_time DESC", incidentID)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+shareColumns+" FROM incident_share s WHERE s.incident_id = $1 AND s.delete_time IS NULL ORDER BY s.create_time DESC", incidentID)
 	if err != nil {
 		return nil, fmt.Errorf("list incident shares: %w", err)
 	}
@@ -112,7 +112,7 @@ func (r *shareRepo) List(ctx context.Context, incidentID string) ([]*biz.ShareLi
 
 // Get implements biz.ShareRepo.
 func (r *shareRepo) Get(ctx context.Context, id string) (*biz.ShareLink, error) {
-	l, err := scanShare(r.data.Pool.QueryRow(ctx, "SELECT "+shareColumns+" FROM incident_share s WHERE s.id = $1 AND s.delete_time IS NULL", id).Scan)
+	l, err := scanShare(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+shareColumns+" FROM incident_share s WHERE s.id = $1 AND s.delete_time IS NULL", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrShareNotFound, "get incident share")
 	}
@@ -121,7 +121,7 @@ func (r *shareRepo) Get(ctx context.Context, id string) (*biz.ShareLink, error) 
 
 // FindByHash implements biz.ShareRepo.
 func (r *shareRepo) FindByHash(ctx context.Context, hash []byte) (*biz.ShareLink, error) {
-	l, err := scanShare(r.data.Pool.QueryRow(ctx, "SELECT "+shareColumns+" FROM incident_share s WHERE s.token_hash = $1 AND s.delete_time IS NULL", hash).Scan)
+	l, err := scanShare(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+shareColumns+" FROM incident_share s WHERE s.token_hash = $1 AND s.delete_time IS NULL", hash).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrShareNotFound, "find incident share")
 	}
@@ -195,10 +195,13 @@ func (r *postmortemRepo) SaveTx(ctx context.Context, tx txrun.Tx, pm *biz.Postmo
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO incident_postmortem (incident_id, doc, current_version, review_instance_id, update_user, update_time) VALUES ($1, $2, $3, $4, $5, now())
-		 ON CONFLICT (incident_id) DO UPDATE SET doc = EXCLUDED.doc, current_version = EXCLUDED.current_version, review_instance_id = EXCLUDED.review_instance_id, update_user = EXCLUDED.update_user, update_time = now()`,
-		pm.IncidentID, doc, pm.CurrentVersion, nilIfEmpty(pm.ReviewInstanceID), nilIfEmpty(pm.UpdateUser)); err != nil {
+	// 回填库里实际写入的 update_time：它是保存时的并发前置条件（SavePostmortem 的 base_update_time），返回给调用方的
+	// 必须与库里一致。clock_timestamp() 而不是 now()（事务开始时刻）：先开始、后拿到故障行锁的事务不会写出更早的时间。
+	if err := tx.QueryRow(ctx,
+		`INSERT INTO incident_postmortem (incident_id, doc, current_version, review_instance_id, update_user, update_time) VALUES ($1, $2, $3, $4, $5, clock_timestamp())
+		 ON CONFLICT (incident_id) DO UPDATE SET doc = EXCLUDED.doc, current_version = EXCLUDED.current_version, review_instance_id = EXCLUDED.review_instance_id, update_user = EXCLUDED.update_user, update_time = clock_timestamp()
+		 RETURNING update_time`,
+		pm.IncidentID, doc, pm.CurrentVersion, nilIfEmpty(pm.ReviewInstanceID), nilIfEmpty(pm.UpdateUser)).Scan(&pm.UpdateTime); err != nil {
 		return fmt.Errorf("save incident postmortem: %w", err)
 	}
 	return nil
@@ -219,7 +222,7 @@ func (r *postmortemRepo) AddVersionTx(ctx context.Context, tx txrun.Tx, v *biz.P
 
 // ListVersions implements biz.PostmortemRepo.
 func (r *postmortemRepo) ListVersions(ctx context.Context, incidentID string) ([]*biz.PostmortemVersion, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT id::text, version, doc, note, COALESCE(create_user::text, ''), create_time FROM incident_postmortem_version WHERE incident_id = $1 ORDER BY version DESC", incidentID)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT id::text, version, doc, note, COALESCE(create_user::text, ''), create_time FROM incident_postmortem_version WHERE incident_id = $1 ORDER BY version DESC", incidentID)
 	if err != nil {
 		return nil, fmt.Errorf("list incident postmortem versions: %w", err)
 	}
@@ -263,7 +266,7 @@ func scanItem(scan func(dest ...any) error) (*biz.ActionItem, error) {
 }
 
 func (r *actionItemRepo) query(ctx context.Context, what, tail string, args []any) ([]*biz.ActionItem, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+itemColumns+" FROM incident_action_item a JOIN incident_record i ON i.id = a.incident_id WHERE "+tail, args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+itemColumns+" FROM incident_action_item a JOIN incident_record i ON i.id = a.incident_id WHERE "+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -296,7 +299,7 @@ func (r *actionItemRepo) List(ctx context.Context, f biz.ActionItemFilter, page,
 		where += " AND a.status = 1 AND a.due_date IS NOT NULL AND a.due_date < " + a.add(f.Now.Format(time.DateOnly)) + "::date"
 	}
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_action_item a WHERE "+where, a.args...).Scan(&total); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_action_item a WHERE "+where, a.args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count incident action items: %w", err)
 	}
 	items, err := r.query(ctx, "list incident action items", where+" ORDER BY a.status, a.due_date NULLS LAST, a.create_time DESC LIMIT "+a.add(pageSize)+" OFFSET "+a.add((page-1)*pageSize), a.args)
@@ -387,7 +390,7 @@ func (r *actionItemRepo) Counts(ctx context.Context, sr biz.StatsRange) (int, in
 		where += " AND i.business_id = " + a.add(sr.BusinessID)
 	}
 	var total, done int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE a.status = 2) FROM incident_action_item a JOIN incident_record i ON i.id = a.incident_id WHERE "+where, a.args...).Scan(&total, &done); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE a.status = 2) FROM incident_action_item a JOIN incident_record i ON i.id = a.incident_id WHERE "+where, a.args...).Scan(&total, &done); err != nil {
 		return 0, 0, fmt.Errorf("count incident action items: %w", err)
 	}
 	return total, done, nil

@@ -79,37 +79,23 @@
 ## 快速开始
 
 一键本地环境（在 `backend/`，需要 Docker）：`make dev-up` 起 PostgreSQL（pgvector）+ NATS 并把开发库与集成测试库
-迁到最新，`make dev-run` 前台起全部服务（`SERVICES="core ai" make dev-run` 只起一部分），`make check-all` 跑七个模块的
+迁到最新，`make dev-run` 前台起全部服务（`SERVICES="core ai" make dev-run` 只起一部分），`make check-all` 跑 kit 与七个服务模块的
 build / vet / lint / 单测，`make integration` 跑全仓集成测试。没有 `backend/.env` 时用一组固定的开发密钥（见
 `scripts/dev-env.sh`）；有 `.env` 则以它为准——注意它里面的 `REBORN_DATA_DATABASE_SOURCE` 指向哪个库，迁移就打到哪个库。
 以下是手工步骤。
+
+部署与运维文档：[安装](../docs/install.md)、[配置参考](../docs/configuration.md)、[升级](../docs/upgrade.md)、
+[备份与恢复](../docs/backup-restore.md)。
 
 ```bash
 # 1. 安装依赖与锁定版本的工具链
 go mod download
 make init        # golangci-lint / govulncheck / gofumpt
 
-# 2. 初始化数据库（库 reborn 需已存在）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0001_system_init.up.sql     # 系统域建表（用户/角色/关联）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0002_refresh_token.up.sql   # 认证域建表（刷新令牌）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0009_login_log.up.sql       # 认证域建表（登录日志）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0010_notify_channel.up.sql # 通知域建表（渠道 + 配置版本）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0011_notify_template.up.sql # 通知域建表（模板）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0012_notify_route.up.sql  # 通知域建表（路由）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0013_notify_silence.up.sql  # 通知域建表（静默）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0014_notify_subscription.up.sql  # 通知域建表（订阅）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0015_notify_producer.up.sql  # 通知域建表（生产者凭据）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0016_notify_event.up.sql  # 通知域建表（事件运行表，按月分区）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0017_notify_dispatch.up.sql  # 通知域建表（发送任务运行表，按月分区）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0018_notify_delivery_log.up.sql  # 通知域建表（投递日志运行表，按月分区）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0019_notify_dlq.up.sql  # 通知域建表（死信表，量小不分区）
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0020_notify_default_partitions.up.sql  # 三张分区运行表补 DEFAULT 分区兜底
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0021_notify_pipeline.up.sql  # 管道服务运行表（dedup/聚合组/令牌桶）+ DB 角色矩阵
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0022_notify_pipeline_comments.up.sql  # 运行表列注释对齐 PG 骨干语义
-psql -h 127.0.0.1 -U postgres -d reborn -f migrations/0023_notify_tenancy.up.sql  # 角色 biz_scope / 生产者配额 / 机器人签名密钥 / 配额与健康表
+# 2. 初始化数据库（库 reborn 需已存在）：迁移脚本在 migrations/，数量多且持续增加，不要逐个 psql 执行，用下面的 make 目标
 # 0001 内置超级管理员：admin / Admin123!（生产环境部署后应立即改密或停用）
-# 推荐用 make 目标代替逐个 psql（golang-migrate，脚本随二进制 embed，DSN 读 configs/config.yaml，
-# 版本记录在 schema_migrations 表，执行期 pg_advisory_lock 互斥，可重复运行）：
+# golang-migrate，脚本随二进制 embed，DSN 取环境变量 REBORN_DATA_DATABASE_SOURCE（../.env），
+# 版本记录在 schema_migrations 表，执行期 pg_advisory_lock 互斥，可重复运行：
 make migrate                     # 应用全部未执行版本
 make migrate-version             # 当前版本与 dirty 状态
 make migrate-down                # 回退最近一个版本
@@ -129,7 +115,7 @@ govulncheck ./...
 
 # 6. 测试（data 集成测试需 TEST_DATABASE_SOURCE 指向专用测试库；未设置时自动跳过）
 #    集成测试会 TRUNCATE 全部业务表——测试入口有护栏：库名不含 "test" 直接失败，
-#    严禁指向 configs/config.yaml 的开发库（曾因此清空过开发数据）。
+#    严禁指向开发库（REBORN_DATA_DATABASE_SOURCE 指的那个）（曾因此清空过开发数据）。
 createdb -h 127.0.0.1 -U postgres reborn_test
 for f in migrations/*.up.sql; do psql -h 127.0.0.1 -U postgres -d reborn_test -f "$f"; done
 export TEST_DATABASE_SOURCE="host=127.0.0.1 user=postgres password=<你的密码> dbname=reborn_test port=5432 sslmode=disable"
@@ -276,6 +262,8 @@ go test ./...               -race -shuffle=on
   多个进程里同时跑；分开部署时每个分组都要有进程在跑，少了一个分组那个域的后台工作就不发生且不报错。
   探活与指标（任何角色都有；只应对集群内的探针 / 采集器开放，不要经网关暴露到公网）：
   GET /healthz   数据库连通返回 200 ok，否则 503；接入事件总线后第二行报 bus 状态（not configured / unavailable）
+                 数据库结构版本与本程序内嵌迁移不一致时再多一行 schema: …（只是提示，仍是 200；data.schema_check 控制，
+                 off / warn（缺省）/ strict，strict 时落后或 dirty 直接拒绝启动并提示执行 make migrate）
   GET /metrics   Prometheus 指标：core_loop_runs_total{loop,result} / core_loop_items_total{loop}（各后台循环的
                  迭代次数与处理条数）、core_workflow_jobs_overdue（到期超过一分钟仍待执行的流程作业数）、
                  core_workflow_jobs_overdue_seconds（其中最早一条拖了多久）、core_workflow_jobs_dead（死信数）、

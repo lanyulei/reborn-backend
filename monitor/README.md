@@ -122,9 +122,10 @@ per value); extra labels were dropped and long values truncated`）；结果同�
 - 计时只累计观察到的时间：待触发的序列上一轮没被观察到（查询错误、不在生效时间、排不上并发槽被顺延、
   结果不完整且没返回它）时，持续时长从本轮重新起算（`active_since` 重置）；留观中的序列跨过查询错误 /
   不在生效时间 / 被顺延的轮次后，留观从本轮重新起算。数据源故障期间既不算「持续异常」也不算「持续正常」
-- 活跃事件行不是每轮都写：仅当 value / severity / 屏蔽标记（`muted`、`mute_id`）有变化，或 `last_fire_time`
-  距上次写入已满 `max(60s, 评估周期)` 时才 UPDATE `monitor_alert`。因此 `last_fire_time` 的含义是「最近一次确认
-  仍在告警的时刻，精度为该心跳间隔」，`value` 是最近一次变化后的值。判定状态行（`monitor_eval_state`）仍每轮刷新
+- 活跃事件行不是每轮都写：仅当 severity / 屏蔽标记（`muted`、`mute_id`）/ 抑制 / 升级级数有变化，或 `last_fire_time`
+  距上次写入已满 `max(60s, 评估周期)` 时才 UPDATE `monitor_alert`。取值变化本身不触发写入（真实指标几乎每轮都变）：
+  新的 `value` 随下一次写入带上，本轮为该事件写了通知时也带上。因此 `last_fire_time` 的含义是「最近一次确认
+  仍在告警的时刻，精度为该心跳间隔」，`value` 至多滞后一个心跳间隔。判定状态行（`monitor_eval_state`）仍每轮刷新
 - 触发：命中「屏蔽事件」（mode 2）→ 不建事件，状态保持待触发；否则建事件（活跃事件部分唯一索引兜底），
   命中「只屏蔽通知」（mode 1）→ `muted = true`、不写发件箱，否则写发件箱 kind 1 / seq 1
 - 恢复：事件置已恢复并写恢复值；`notify_recovery` 且未被屏蔽且此前通知过（已发出或已入箱待发）→ 发件箱 kind 3
@@ -323,12 +324,13 @@ Go `text/template`，前置注入 `$labels` / `$value`，兼容 `{{ $labels.inst
 | `engine.planner.instance_stale_after` | 1h | 心跳行多久没更新即清理 |
 | `engine.evaluator.poll_interval` | 1s | 无到期任务时的轮询周期 |
 | `engine.evaluator.concurrency` | 4 | 评估循环数 |
-| `engine.evaluator.batch` | 10 | 单次领取的任务数，也是一条循环内并发评估的任务数（单实例在途评估上限 = `concurrency × batch`） |
+| `engine.evaluator.batch` | 10 | 一条循环内并发评估的任务数上限，空出几个槽位就再领取几个（单实例在途评估上限 = `concurrency × batch`） |
 | `engine.evaluator.lease` | 60s | 租约下限；实际租约 = max(它, 3 × 数据源查询超时 + 10s) |
 | `engine.evaluator.max_series` | 2000 | 单条查询的序列数上限；超出时保留按标签排序最靠前的这么多条，本轮按「结果不完整」处理 |
 | `engine.evaluator.query_timeout_max` | 30s | 单次查询超时上限 |
 | `engine.evaluator.inhibit_refresh_interval` | 5s | 抑制快照的刷新周期 |
 | `engine.evaluator.inhibit_max_alerts` | 20000 | 抑制快照装入的活跃告警数上限 |
+| `engine.evaluator.max_action_alerts` | 20 | 一条规则一轮评估里至多为多少个事件执行事件动作（自动建单 / 触发流程 / AI 摘要）；超出的事件照常建立与通知、不执行动作，判定记录的 error（`action limit: ` 前缀）、WARN 日志与 `monitor_actions_skipped_total` 可见 |
 | `engine.evaluator.max_ci` | 100000 | 资源索引加载的资源数上限（按资源 ID 升序保留；约 0.6 KB / 资源，10 万个约 55 MiB） |
 | `engine.evaluator.command_interval` / `command_batch` | 2s / 100 | 事件指令的轮询周期与每轮条数 |
 | `engine.recorder.concurrency` / `batch` | 1 / 10 | 记录规则循环数与单次领取数 |

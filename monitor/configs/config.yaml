@@ -44,6 +44,7 @@ engine:
     max_ci: 100000                 # 资源索引最多加载的资源数
     command_interval: 2s           # 事件指令（手动关闭）的轮询周期
     command_batch: 100
+    max_action_alerts: 20          # 一条规则一轮至多为多少个事件自动建单 / 触发流程 / AI 摘要
   recorder:
     concurrency: 1
     batch: 10

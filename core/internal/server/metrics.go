@@ -35,6 +35,12 @@ type BusConfig interface {
 	BusConfigured() bool
 }
 
+// SchemaHealth 探活对象还能报告数据库结构版本与本二进制内嵌迁移是否一致（Pinger 的实现可选地同时实现它）：
+// 一致、核对被关闭或读不到时返回空串，否则返回一句结论（如 "behind by 2 (database 140, binary 142)"）。
+type SchemaHealth interface {
+	SchemaWarning(ctx context.Context) string
+}
+
 // TableStats 增长观测数据源（只读）：返回增长观测清单内各表的估算行数（表名 → 估算行数）。
 // 清单与查询都在 data 层（core/internal/data/table_stats.go），由 data 层实现、在组合根 wire.Bind
 // （同 Pinger）。返回值只用内建类型：server 与 data 互不 import（depguard），实现侧不必引用本包。
@@ -240,16 +246,23 @@ func probes(srv interface {
 			}
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		body := "ok"
 		// 事件总线断了管理台还能用：单独一个字段报出来，不把探活整体打成 503（设计稿 2.5）。
 		if bc, ok := pinger.(BusConfig); ok && !bc.BusConfigured() {
-			_, _ = w.Write([]byte("ok\nbus: not configured"))
-			return
+			body += "\nbus: not configured"
+		} else if bh, ok := pinger.(BusHealth); ok && bh.BusHealthy() != nil {
+			body += "\nbus: unavailable"
 		}
-		if bh, ok := pinger.(BusHealth); ok && bh.BusHealthy() != nil {
-			_, _ = w.Write([]byte("ok\nbus: unavailable"))
-			return
+		// 数据库结构与本二进制的迁移不一致（落后 / dirty / 比二进制新）同样只多报一行，不改变探活结论：
+		// 探活失败会让编排系统反复重启实例，而结构落后靠重启解决不了。
+		if sh, ok := pinger.(SchemaHealth); ok {
+			ctx, cancel := context.WithTimeout(r.Context(), backlogTimeout)
+			defer cancel()
+			if warning := sh.SchemaWarning(ctx); warning != "" {
+				body += "\nschema: " + warning
+			}
 		}
-		_, _ = w.Write([]byte("ok"))
+		_, _ = w.Write([]byte(body))
 	})
 	if metrics != nil {
 		srv.Handle("/metrics", promhttp.Handler())

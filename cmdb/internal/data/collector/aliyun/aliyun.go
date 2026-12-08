@@ -1,6 +1,11 @@
-// Package aliyun 阿里云 ECS 采集器：DescribeInstances（2014-05-26）RPC 风格 API，
-// HMAC-SHA1 签名（V1），分页全量拉取。只用标准库：签名算法稳定、可审计，避免引入
-// 庞大的 SDK 依赖树。输出固定映射到内置类型 cloud_host。
+// Package aliyun 阿里云采集器：RPC 风格 API，HMAC-SHA1 签名（V1），分页全量拉取。只用标准库：签名算法
+// 稳定、可审计，避免引入庞大的 SDK 依赖树。
+//
+// 采集哪些资源由采集源配置的 resources 决定（缺省只有云主机），各自映射到一个内置类型（见 resources.go）：
+// 云主机 cloud_host（ECS DescribeInstances）、云数据库 cloud_database（RDS DescribeDBInstances）、
+// 云硬盘 cloud_disk（ECS DescribeDisks）、专有网络 cloud_vpc（VPC DescribeVpcs）、子网 cloud_subnet
+// （VPC DescribeVSwitches）、弹性公网 IP cloud_eip（VPC DescribeEipAddresses）、
+// 安全组 cloud_security_group（ECS DescribeSecurityGroups）。
 package aliyun
 
 import (
@@ -28,11 +33,19 @@ import (
 
 const (
 	defaultEndpoint = "https://ecs.aliyuncs.com"
-	apiVersion      = "2014-05-26"
 	pageSize        = 100
 	maxPages        = 10000
 	maxRetries      = 3
 	maxBody         = 8 << 20
+)
+
+// product 一个云产品的接口：接入地址里的产品名与 API 版本。
+type product struct{ name, version string }
+
+var (
+	ecs = product{name: "ecs", version: "2014-05-26"}
+	rds = product{name: "rds", version: "2014-08-15"}
+	vpc = product{name: "vpc", version: "2016-04-28"}
 )
 
 // Collector implements biz.Collector（provider=aliyun）。
@@ -61,12 +74,14 @@ func (c *Collector) Provider() string { return cmdbcontract.ProviderAliyun }
 
 // describeResponse DescribeInstances 响应（仅用到的字段）。
 type describeResponse struct {
-	RequestID  string `json:"RequestId"`
-	TotalCount int    `json:"TotalCount"`
-	PageNumber int    `json:"PageNumber"`
+	TotalCount int `json:"TotalCount"`
 	Instances  struct {
 		Instance []instance `json:"Instance"`
 	} `json:"Instances"`
+}
+
+// apiError 失败响应里的错误码与说明。
+type apiError struct {
 	Code    string `json:"Code"`
 	Message string `json:"Message"`
 }
@@ -88,6 +103,10 @@ type instance struct {
 	VpcAttributes struct {
 		PrivateIPAddress ipList `json:"PrivateIpAddress"`
 	} `json:"VpcAttributes"`
+	// SecurityGroupIDs 实例所在的安全组（只在采集源也采集安全组时用来声明关系）。
+	SecurityGroupIDs struct {
+		SecurityGroupID []string `json:"SecurityGroupId"`
+	} `json:"SecurityGroupIds"`
 	InnerIPAddress  ipList `json:"InnerIpAddress"`
 	PublicIPAddress ipList `json:"PublicIpAddress"`
 	EipAddress      struct {
@@ -95,7 +114,9 @@ type instance struct {
 	} `json:"EipAddress"`
 }
 
-// Discover implements biz.Collector：按页拉取直至 TotalCount 覆盖；单页 5xx/网络错误重试 ≤3 次。
+// Discover implements biz.Collector：逐个地域、逐类资源按页拉取直至总数覆盖；单页 5xx/网络错误重试 ≤3 次。
+// 任何一个地域的任何一类资源失败整次即失败（不进入对账）——把失败的当成「没有」会让那些资源被判消失。
+// 多地域里某类资源一条都没采到的地域报给 sink（biz.ScopeSink），由执行器做按地域的空集保护。
 func (c *Collector) Discover(ctx context.Context, src *biz.Source, credential string, sink biz.Sink) error {
 	cfg, err := cmdbcontract.DecodeConfig(cmdbcontract.ProviderAliyun, src.Config)
 	if err != nil {
@@ -105,27 +126,79 @@ func (c *Collector) Discover(ctx context.Context, src *biz.Source, credential st
 	if !ok {
 		return errors.New("aliyun: unexpected config type")
 	}
-	endpoint := ac.Endpoint
-	if endpoint == "" {
-		endpoint = defaultEndpoint
-	}
-	seen := 0
-	for page := 1; page <= maxPages; page++ {
-		resp, err := c.describe(ctx, endpoint, ac, credential, page)
-		if err != nil {
-			return err
-		}
-		for i := range resp.Instances.Instance {
-			if err := sink.Put(ctx, toResource(&resp.Instances.Instance[i], ac.RegionID)); err != nil {
+	regions := ac.RegionList()
+	for _, region := range regions {
+		for _, model := range ac.ResourceList() {
+			list, ok := listers[model]
+			if !ok {
+				return fmt.Errorf("aliyun: resource type %q is not supported", model)
+			}
+			seen, err := list(ctx, c, ac, region, credential, sink)
+			if err != nil {
+				// 错误里带上出错的范围；没有配置多地域 / 资源类型的采集源保持原来的错误文本。
+				if len(ac.Resources) > 0 {
+					err = fmt.Errorf("%s: %w", model, err)
+				}
+				if len(ac.Regions) > 0 {
+					err = fmt.Errorf("region %s: %w", region, err)
+				}
 				return err
 			}
-		}
-		seen += len(resp.Instances.Instance)
-		if len(resp.Instances.Instance) == 0 || seen >= resp.TotalCount {
-			return nil
+			if seen == 0 && len(regions) > 1 {
+				biz.ReportEmptyScope(sink, model, cmdbcontract.RegionAttr, region)
+			}
 		}
 	}
-	return fmt.Errorf("aliyun: too many pages (>%d)", maxPages)
+	return nil
+}
+
+// endpointFor 某个产品在某个地域的接入地址：配置了 endpoint 就都发到它（私有化 / 测试）。否则 ECS 接口
+// （云主机、云硬盘）在单地域配置（region_id）下沿用中心地址，多地域配置（regions）用各地域自己的地址——
+// 中心地址只服务一部分地域；其它产品一律用各地域自己的地址。
+func endpointFor(cfg *cmdbcontract.AliyunConfig, p product, region string) string {
+	switch {
+	case cfg.Endpoint != "":
+		return cfg.Endpoint
+	case p == ecs && len(cfg.Regions) == 0:
+		return defaultEndpoint
+	default:
+		return "https://" + p.name + "." + region + ".aliyuncs.com"
+	}
+}
+
+// listing 一类资源的分页列表接口：产品、动作、每页条数，怎么从一页响应里取出条目与总数，怎么把一条转成资源。
+type listing[T any] struct {
+	product product
+	action  string
+	size    int
+	items   func(raw []byte) ([]T, int, error)
+	convert func(item *T, region string) *biz.Resource
+}
+
+// run 拉取一个地域的全部条目并写入 sink，返回条数。
+func run[T any](ctx context.Context, c *Collector, l listing[T], cfg *cmdbcontract.AliyunConfig, region, secret string, sink biz.Sink) (int, error) {
+	endpoint := endpointFor(cfg, l.product, region)
+	seen := 0
+	for page := 1; page <= maxPages; page++ {
+		raw, err := c.call(ctx, endpoint, cfg, secret, l.product, l.action, region, page, l.size)
+		if err != nil {
+			return seen, err
+		}
+		items, total, err := l.items(raw)
+		if err != nil {
+			return seen, fmt.Errorf("aliyun: decode %s response: %w", l.action, err)
+		}
+		for i := range items {
+			if err := sink.Put(ctx, l.convert(&items[i], region)); err != nil {
+				return seen, err
+			}
+		}
+		seen += len(items)
+		if len(items) == 0 || seen >= total {
+			return seen, nil
+		}
+	}
+	return seen, fmt.Errorf("aliyun: too many pages (>%d)", maxPages)
 }
 
 func toResource(in *instance, region string) *biz.Resource {
@@ -185,7 +258,8 @@ func firstIP(lists ...[]string) string {
 	return ""
 }
 
-func (c *Collector) describe(ctx context.Context, endpoint string, cfg *cmdbcontract.AliyunConfig, secret string, page int) (*describeResponse, error) {
+// call 调一次列表接口的一页，返回响应体；单页 5xx / 网络错误 / 限流重试 ≤ maxRetries 次。
+func (c *Collector) call(ctx context.Context, endpoint string, cfg *cmdbcontract.AliyunConfig, secret string, p product, action, region string, page, size int) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		if attempt > 0 {
@@ -195,9 +269,9 @@ func (c *Collector) describe(ctx context.Context, endpoint string, cfg *cmdbcont
 			case <-time.After(time.Duration(attempt) * 500 * time.Millisecond):
 			}
 		}
-		resp, retry, err := c.describeOnce(ctx, endpoint, cfg, secret, page)
+		raw, retry, err := c.callOnce(ctx, endpoint, cfg, secret, p, action, region, page, size)
 		if err == nil {
-			return resp, nil
+			return raw, nil
 		}
 		lastErr = err
 		if !retry || ctx.Err() != nil {
@@ -207,15 +281,15 @@ func (c *Collector) describe(ctx context.Context, endpoint string, cfg *cmdbcont
 	return nil, lastErr
 }
 
-// describeOnce 单次请求；retry 标记是否可重试（5xx / 网络错误 / 限流）。
-func (c *Collector) describeOnce(ctx context.Context, endpoint string, cfg *cmdbcontract.AliyunConfig, secret string, page int) (*describeResponse, bool, error) {
+// callOnce 单次请求；retry 标记是否可重试（5xx / 网络错误 / 限流）。
+func (c *Collector) callOnce(ctx context.Context, endpoint string, cfg *cmdbcontract.AliyunConfig, secret string, p product, action, region string, page, size int) ([]byte, bool, error) {
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, false, err
 	}
 	params := map[string]string{
-		"Action": "DescribeInstances", "Version": apiVersion, "Format": "JSON", "RegionId": cfg.RegionID,
-		"PageSize": strconv.Itoa(pageSize), "PageNumber": strconv.Itoa(page),
+		"Action": action, "Version": p.version, "Format": "JSON", "RegionId": region,
+		"PageSize": strconv.Itoa(size), "PageNumber": strconv.Itoa(page),
 		"AccessKeyId": cfg.AccessKeyID, "SignatureMethod": "HMAC-SHA1", "SignatureVersion": "1.0",
 		"SignatureNonce": hex.EncodeToString(nonce), "Timestamp": c.now().UTC().Format("2006-01-02T15:04:05Z"),
 	}
@@ -234,7 +308,7 @@ func (c *Collector) describeOnce(ctx context.Context, endpoint string, cfg *cmdb
 	if err != nil {
 		return nil, true, fmt.Errorf("aliyun: read response: %w", err)
 	}
-	var out describeResponse
+	var out apiError
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, resp.StatusCode >= 500, fmt.Errorf("aliyun: decode response (status %d): %w", resp.StatusCode, err)
 	}
@@ -242,7 +316,7 @@ func (c *Collector) describeOnce(ctx context.Context, endpoint string, cfg *cmdb
 		retry := resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || out.Code == "Throttling"
 		return nil, retry, fmt.Errorf("aliyun: %s (%s) status %d", out.Code, out.Message, resp.StatusCode)
 	}
-	return &out, false, nil
+	return body, false, nil
 }
 
 // percentEncode 阿里云规范编码：RFC 3986（空格 %20、* %2A、~ 不编码）。

@@ -80,4 +80,10 @@ enum ErrorReason {
   // PASSWORD_MISMATCH 自助修改密码时提供的现密码不正确，映射 HTTP 400（已认证用户的自助接口，不走 401
   // 以免客户端误判为令牌失效）。
   PASSWORD_MISMATCH = 30 [(errors.code) = 400];
+  // ROLE_GRANT_CONFLICT 保存角色授权时带了 base_update_time，而角色或其授权已被他人修改，映射 HTTP 409。
+  ROLE_GRANT_CONFLICT = 31 [(errors.code) = 409];
+  // PASSWORD_CHANGE_REQUIRED 账号的口令仍是迁移预置的初始口令，且部署开启了强制改密
+  //（security.force_password_change）：除当前登录者 / 修改本人密码 / 登出之外的接口一律拒绝，映射 HTTP 403；
+  // 改密后立即解除。
+  PASSWORD_CHANGE_REQUIRED = 32 [(errors.code) = 403];
 }

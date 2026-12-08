@@ -154,6 +154,14 @@ var catalogSystemAdmin = []MenuSpec{
 		// 接口写操作审计：由授权中间件自动写入，页内无功能元素
 	},
 	{
+		Code: "system.status",
+		Name: "系统状态",
+		DefaultOps: []string{
+			"/system.v1.SystemStatusService/GetSystemStatusOverview",
+		},
+		// 只读总览（依赖 / 可选能力 / 结构版本 / 引导清单），页内无功能元素
+	},
+	{
 		Code: "system.config",
 		Name: "系统配置",
 		// 纯可见性菜单：GetSystemConfig/GetSystemLogo 匿名免检、不在

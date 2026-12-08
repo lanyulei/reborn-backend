@@ -81,6 +81,8 @@ func NewPlaneServer(c *kitconf.HTTP, o PlaneOptions) *khttp.Server {
 	opts := []khttp.ServerOption{
 		khttp.Middleware(ms...),
 		khttp.Filter(append(append([]khttp.FilterFunc{}, o.Filters...), bodyLimit)...),
+		khttp.RequestVarsDecoder(DecodeRequestVars),
+		khttp.RequestQueryDecoder(DecodeRequestQuery),
 		khttp.RequestDecoder(DecodeRequest),
 		khttp.ResponseEncoder(EncodeResponse),
 		// kratos 缺省把没匹配到的路径交给 http.DefaultServeMux：进程里只要 import 了 net/http/pprof（本包就有），

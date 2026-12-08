@@ -96,7 +96,8 @@ func (uc *CorrelatorUsecase) loadRules(ctx context.Context) ([]*compiledRule, er
 // 里没有记录的序号——否则每轮重放会把解除关联的告警重新归并、把已关闭的故障重开、重建已忽略的候选并不断刷新候选的
 // update_time 让它永不过期；再向前读游标之后的全部事件并据此推进游标——回看段不参与推进，否则回看窗口里堆满事件时
 // 游标会原地不动。前向处理过的序号与游标在同一事务里记为已处理；回看补处理的逐条记录；滑出回看窗口的记录每轮清理。
-// 单条处理失败：游标停在它之前（下一轮从它重试），错误上抛给循环记录与退避。
+// 单条处理失败：游标停在它之前（下一轮从它重试），错误上抛给循环记录与退避；回看段的失败只停回看段，前向段照常处理。
+// 失败的事件已落后超过 feedLagThreshold 时发一条自监控通知（进程内去重）。
 func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 	cursor, err := uc.d.Cursor.Get(ctx, feedCursor)
 	if err != nil {
@@ -139,13 +140,19 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	processed := 0
+	// runErr 本轮第一条处理失败的错误，stuck 是那条事件。
+	var runErr error
+	var stuck *AlertSignal
 	for _, s := range lookback {
 		if _, ok := seen[s.Seq]; ok {
 			continue
 		}
 		if err := uc.handle(ctx, s, rules, settings); err != nil {
 			uc.d.Logger.ErrorContext(ctx, "incident correlator: handle signal", "seq", s.Seq, "alert", s.Alert.ID, "kind", s.Kind, "error", err)
-			return processed, err
+			// 回看段的失败不挡住前向段：这条没记为已处理，下一轮照样重试；此前直接返回，一条迟到事件持续失败时
+			// 游标之后的新事件一条也处理不了。回看补的本来就是乱序到达的事件，handle 按告警当前状态判断，不依赖先后。
+			runErr, stuck = err, s
+			break
 		}
 		if err := uc.markSeen(ctx, []int64{s.Seq}, 0); err != nil {
 			return processed, err
@@ -154,11 +161,12 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 	}
 	maxSeq := cursor
 	done := make([]int64, 0, len(forward))
-	var runErr error
 	for _, s := range forward {
 		if err := uc.handle(ctx, s, rules, settings); err != nil {
 			uc.d.Logger.ErrorContext(ctx, "incident correlator: handle signal", "seq", s.Seq, "alert", s.Alert.ID, "kind", s.Kind, "error", err)
-			runErr = err
+			if runErr == nil {
+				runErr, stuck = err, s
+			}
 			break
 		}
 		maxSeq = max(maxSeq, s.Seq)
@@ -178,11 +186,15 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 		}
 	}
 	if runErr != nil {
+		// 同一条事件一直处理失败时游标停在它之前：此前只有日志，归并停摆没有任何通知。
+		if !stuck.Time.IsZero() && uc.now().Sub(stuck.Time) > feedLagThreshold {
+			uc.reportLag(ctx, stuck.Time, fmt.Sprintf("告警事件（seq=%d）持续处理失败，请查看 core 日志", stuck.Seq))
+		}
 		return processed, runErr
 	}
 	if len(forward) == feedBatch {
 		if last := forward[len(forward)-1]; uc.now().Sub(last.Time) > feedLagThreshold {
-			uc.reportLag(ctx, last.Time)
+			uc.reportLag(ctx, last.Time, "请检查 core worker 负载")
 		}
 	}
 	return processed, nil
@@ -371,7 +383,7 @@ func (uc *CorrelatorUsecase) findActive(ctx context.Context, ruleID, key string,
 
 // attachToIncident 归并一条告警到故障。
 func (uc *CorrelatorUsecase) attachToIncident(ctx context.Context, inc *Incident, a *AlertRef, rule *Rule) error {
-	_, err := uc.inc.mutate(ctx, inc.ID, ActorSystem, "", func(m *mutation) error {
+	_, err := uc.inc.mutate(ctx, inc.ID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		if !IsActive(m.inc.Status) {
 			return errNoOp
 		}
@@ -421,21 +433,27 @@ func (uc *CorrelatorUsecase) storm(ctx context.Context, rule *Rule, a *AlertRef,
 	if err != nil {
 		return err
 	}
-	_, err = uc.inc.mutate(ctx, target.ID, ActorSystem, "", func(m *mutation) error {
-		// 通知里的关联告警数要是归并之后的。commit 取关联数走的是连接池，本事务提交前读不到刚写入的关联，
-		// 所以自己记：事务开始后的第一条语句，读到的就是已提交的现有数（别的写入方都要先锁故障行）。
+	// 桶里的告警（至多 1000 条）在事务之前一次读出：此前在持有故障行锁的事务里逐条读监控域，既占着行锁做上千次
+	// 往返，又在事务里向连接池要第二条连接（见 mutate）。已不存在的告警不在结果里，与此前逐条读时跳过相同。
+	refs, err := uc.x.Alerts.ListByIDs(ctx, c.AlertIDs)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]*AlertRef, len(refs))
+	for _, r := range refs {
+		byID[r.ID] = r
+	}
+	_, err = uc.inc.mutate(ctx, target.ID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
+		// 通知里的关联告警数要是归并之后的：归并前的现有数 + 本次新关联的，自己记（commit 只在没给时才去数）。
 		existing, err := uc.d.Links.Count(ctx, m.inc.ID)
 		if err != nil {
 			return err
 		}
 		linked := 0
 		for _, id := range c.AlertIDs {
-			ref, err := uc.x.Alerts.Get(ctx, id)
-			if err != nil {
-				if isNotFound(err) {
-					continue
-				}
-				return err
+			ref := byID[id]
+			if ref == nil {
+				continue
 			}
 			ok, err := uc.inc.attachOne(ctx, m, ref, LinkRule, "")
 			if err != nil && !ErrAlertLinked.Is(err) {
@@ -458,12 +476,12 @@ func (uc *CorrelatorUsecase) storm(ctx context.Context, rule *Rule, a *AlertRef,
 }
 
 // reportLag 关联器落后告警（进程内去重 30 分钟）：写一条不带收件人的自监控通知，交由路由。
-func (uc *CorrelatorUsecase) reportLag(ctx context.Context, last time.Time) {
+func (uc *CorrelatorUsecase) reportLag(ctx context.Context, last time.Time, hint string) {
 	if uc.now().Sub(uc.lagNotified) < engineLagDedup {
 		return
 	}
 	uc.lagNotified = uc.now()
-	text := fmt.Sprintf("故障关联器落后告警事件 %s，请检查 core worker 负载", humanDuration(uc.now().Sub(last)))
+	text := fmt.Sprintf("故障关联器落后告警事件 %s，%s", humanDuration(uc.now().Sub(last)), hint)
 	uc.d.Logger.WarnContext(ctx, "incident correlator lagging", "last_event_time", last)
 	err := uc.d.Txm.WithinTx(ctx, func(tx Tx) error {
 		_, err := uc.d.Notify.NotifyEvent(ctx, tx, biznotify.Notice{

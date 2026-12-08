@@ -13,6 +13,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 
 	"github.com/go-kratos/kratos/v3/errors"
@@ -271,6 +272,9 @@ func (uc *DefinitionUsecase) Create(ctx context.Context, in DefinitionInput) (*D
 	if err := uc.validate(ctx, d); err != nil {
 		return nil, err
 	}
+	if err := uc.checkBinder(ctx, d.UserID); err != nil {
+		return nil, err
+	}
 	if d.ID, err = idgen.NewID(); err != nil {
 		return nil, err
 	}
@@ -349,6 +353,11 @@ func (uc *DefinitionUsecase) Update(ctx context.Context, id string, upd Definiti
 			if next.UserID != current.UserID && current.Enabled {
 				// 机器账号是运行的身份：挂起中的运行会以旧账号的会话续跑，换账号必然失败。先停用（取消 / 排空运行）再换。
 				return nil, agentInvalidf("disable the agent before changing its machine account")
+			}
+			if next.UserID != current.UserID {
+				if err := uc.checkBinder(ctx, next.UserID); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if upd.Tools != nil {
@@ -625,6 +634,24 @@ func normalizeNotifyEvents(events []string) ([]string, error) {
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil
+}
+
+// checkBinder 谁能把 Agent 绑到某个账号上：运行以该账号的权限调工具，绑定等于取得它的权限。账号没有「机器账号」
+// 标记，任何非超管用户都能被填进来——所以只有超管能绑定别人的账号，其余操作者只能绑定自己的账号（不产生越权）。
+// 没有操作者的上下文（非请求路径）不限制。
+func (uc *DefinitionUsecase) checkBinder(ctx context.Context, userID string) error {
+	op := strings.ToLower(operator.FromContext(ctx))
+	if op == "" || op == userID {
+		return nil
+	}
+	acc, err := uc.d.Accounts.Describe(ctx, op)
+	if err != nil {
+		return err
+	}
+	if acc == nil || !acc.IsAdmin {
+		return agentInvalidf("only a super administrator can bind an agent to another user's account; bind your own account instead")
+	}
+	return nil
 }
 
 // checkAccount 机器账号必须存在、可用且不是超管（超管账号会让 Agent 拿到全部权限，与「只收窄」的口径相悖）。

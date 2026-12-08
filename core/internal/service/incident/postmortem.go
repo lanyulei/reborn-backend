@@ -80,7 +80,12 @@ func (s *PostmortemService) SavePostmortem(ctx context.Context, req *v1.SavePost
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.uc.Save(ctx, uid, req.GetId(), toDoc(req.GetDoc()))
+	var base *time.Time
+	if req.BaseUpdateTime != nil {
+		t := req.GetBaseUpdateTime().AsTime()
+		base = &t
+	}
+	v, err := s.uc.Save(ctx, uid, req.GetId(), toDoc(req.GetDoc()), base)
 	if err != nil {
 		return nil, err
 	}

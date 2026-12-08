@@ -135,7 +135,12 @@ func NewAlertRepo(data *basedata.Data) *alertRepo { return &alertRepo{data: data
 // Aggregate 共用同一口径。标签过滤用 @>（labels 的 GIN 索引是 jsonb_path_ops）。
 func alertWhere(a *sqlArgs, f biz.AlertFilter) (string, error) {
 	where := "TRUE" + groupCond(a, "a.group_id", f.Groups)
-	if len(f.Statuses) > 0 {
+	switch len(f.Statuses) {
+	case 0:
+	case 1:
+		// 单一状态写成等值：= ANY(数组) 时规划器不会沿 (status, last_fire_time) 索引按序取前 N 行（见 listOrder）。
+		where += " AND a.status = " + a.add(f.Statuses[0]) + "::int"
+	default:
 		where += " AND a.status = ANY(" + a.add(f.Statuses) + "::int[])"
 	}
 	if len(f.RuleIDs) > 0 {
@@ -179,6 +184,12 @@ func alertWhere(a *sqlArgs, f biz.AlertFilter) (string, error) {
 			id = "00000000-0000-0000-0000-000000000000"
 		}
 		where += " AND (a.first_fire_time, a.id) > (" + a.add(f.FireAfter.FirstFireTime) + ", " + a.add(id) + "::uuid)"
+	}
+	if f.NewSince != nil {
+		// 上一条事件按结束时间找（idx_monitor_alert_resolve：status <> 1 的部分索引），范围只有该时刻之后结束的事件。
+		t := a.add(*f.NewSince)
+		where += fmt.Sprintf(` AND NOT EXISTS (SELECT 1 FROM monitor_alert p WHERE p.status <> %d AND p.resolve_time >= %s
+			AND p.first_fire_time < %s AND p.fingerprint = a.fingerprint)`, mc.AlertFiring, t, t)
 	}
 	if f.HistorySince != nil {
 		// 未给时间范围：活跃事件全量，历史事件只回看一段（走 (status, last_fire_time) 索引）。
@@ -239,6 +250,25 @@ func (r *alertRepo) query(ctx context.Context, tail string, args []any, capHint 
 	return items, rows.Err()
 }
 
+// listOrder 列表的排序：活跃事件在前、按首次触发时间倒序，其后是历史事件、按最近一次告警时间倒序。活跃事件
+// 不按 last_fire_time 排：引擎每隔一个心跳间隔就把它刷成当时的时刻，按它排的话活跃事件的先后一直在变，
+// OFFSET 翻页会重复、漏行。历史事件的 last_fire_time 不再变化。
+//
+// 混合状态时这是表达式排序，没有索引可用（对全部匹配行排序）；过滤条件只含一类状态时结果与单列排序相同，
+// 退回单列排序让索引取前 N 行：只看活跃 → first_fire_time（idx_monitor_alert_first_fire，以及按分组 / 规则 /
+// 资源 / 认领人过滤时各自以 first_fire_time DESC 结尾的复合索引）；只看历史 → last_fire_time
+// （idx_monitor_alert_status）。
+func listOrder(f biz.AlertFilter) string {
+	switch firing := slices.Contains(f.Statuses, mc.AlertFiring); {
+	case len(f.Statuses) == 1 && firing:
+		return " ORDER BY a.first_fire_time DESC, a.id DESC"
+	case len(f.Statuses) > 0 && !firing:
+		return " ORDER BY a.last_fire_time DESC, a.id DESC"
+	}
+	return fmt.Sprintf(` ORDER BY (a.status = %d) DESC,
+		CASE WHEN a.status = %d THEN a.first_fire_time ELSE a.last_fire_time END DESC, a.id DESC`, mc.AlertFiring, mc.AlertFiring)
+}
+
 // List implements biz.AlertRepo.
 func (r *alertRepo) List(ctx context.Context, filter biz.AlertFilter, page, pageSize int64) ([]*biz.Alert, int64, error) {
 	var a sqlArgs
@@ -251,7 +281,7 @@ func (r *alertRepo) List(ctx context.Context, filter biz.AlertFilter, page, page
 		return nil, 0, fmt.Errorf("count monitor alerts: %w", err)
 	}
 	limit, offset := a.add(pageSize), a.add((page-1)*pageSize)
-	items, err := r.query(ctx, where+" ORDER BY a.last_fire_time DESC, a.id DESC LIMIT "+limit+" OFFSET "+offset, a.args, pageSize)
+	items, err := r.query(ctx, where+listOrder(filter)+" LIMIT "+limit+" OFFSET "+offset, a.args, pageSize)
 	return items, total, err
 }
 
@@ -262,7 +292,7 @@ func (r *alertRepo) Scan(ctx context.Context, filter biz.AlertFilter, limit int)
 	if err != nil {
 		return nil, err
 	}
-	order := " ORDER BY a.last_fire_time DESC, a.id DESC"
+	order := listOrder(filter)
 	if filter.FireAfter != nil {
 		order = " ORDER BY a.first_fire_time, a.id"
 	}

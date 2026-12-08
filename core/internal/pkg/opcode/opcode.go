@@ -68,6 +68,7 @@ var Files = []protoreflect.FileDescriptor{
 	v1.File_system_v1_system_config_proto,
 	v1.File_system_v1_login_log_proto,
 	v1.File_system_v1_operation_log_proto,
+	v1.File_system_v1_status_proto,
 	notifyv1.File_notify_v1_channel_proto,
 	notifyv1.File_notify_v1_template_proto,
 	notifyv1.File_notify_v1_route_proto,

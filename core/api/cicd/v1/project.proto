@@ -114,6 +114,21 @@ service CicdProjectService {
     };
     option (system.v1.title) = "设置交付数据范围";
   }
+  // SetCicdProjectRoleScope 设置某个角色在单个项目上的档位（只动这一条，不影响该角色在其他项目的范围）。
+  rpc SetCicdProjectRoleScope(SetCicdProjectRoleScopeRequest) returns (SetCicdProjectRoleScopeResponse) {
+    option (system.v1.perm) = "cicd.project.set_cicd_project_role_scope";
+    option (google.api.http) = {
+      put: "/api/v1/cicd/role-scope/{role_id}/project/{project_id}"
+      body: "*"
+    };
+    option (system.v1.title) = "设置单个项目的交付数据范围";
+  }
+  // DeleteCicdProjectRoleScope 移除某个角色在单个项目上的档位（只动这一条；本来就没有时同样成功）。
+  rpc DeleteCicdProjectRoleScope(DeleteCicdProjectRoleScopeRequest) returns (DeleteCicdProjectRoleScopeResponse) {
+    option (system.v1.perm) = "cicd.project.delete_cicd_project_role_scope";
+    option (google.api.http) = {delete: "/api/v1/cicd/role-scope/{role_id}/project/{project_id}"};
+    option (system.v1.title) = "移除单个项目的交付数据范围";
+  }
 }
 
 // CicdProjectSpec 项目的可编辑内容。
@@ -397,3 +412,28 @@ message ReplaceCicdRoleScopeRequest {
 message ReplaceCicdRoleScopeResponse {
   repeated CicdRoleScopeItem items = 1;
 }
+
+message SetCicdProjectRoleScopeRequest {
+  // role_id 角色 ID。
+  string role_id = 1 [(buf.validate.field).string.uuid = true];
+  // project_id 项目 ID。
+  string project_id = 2 [(buf.validate.field).string.uuid = true];
+  // level 档位：1=查看 2=运行（含非生产环境发布） 3=发布（含生产类环境） 4=项目管理。
+  int32 level = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 4
+  }];
+}
+
+message SetCicdProjectRoleScopeResponse {
+  CicdRoleScopeItem item = 1;
+}
+
+message DeleteCicdProjectRoleScopeRequest {
+  // role_id 角色 ID。
+  string role_id = 1 [(buf.validate.field).string.uuid = true];
+  // project_id 项目 ID。
+  string project_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCicdProjectRoleScopeResponse {}

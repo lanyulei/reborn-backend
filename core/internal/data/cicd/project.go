@@ -64,8 +64,9 @@ func (r *projectRepo) List(ctx context.Context, ids []string, keyword string, pa
 }
 
 // Get implements biz.ProjectRepo.
+// 经 QueryerFrom：ctx 携带事务句柄（txrun.NewContext）时复用该事务的连接，不带句柄时行为不变。
 func (r *projectRepo) Get(ctx context.Context, id string) (*biz.Project, error) {
-	p, err := scanProject(r.data.Pool.QueryRow(ctx, "SELECT "+projectColumns+" FROM cicd_project p WHERE p.id = $1 AND p.delete_time IS NULL", id).Scan)
+	p, err := scanProject(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+projectColumns+" FROM cicd_project p WHERE p.id = $1 AND p.delete_time IS NULL", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrProjectNotFound, "get cicd project")
 	}
@@ -246,6 +247,40 @@ func (r *scopeRepo) Replace(ctx context.Context, roleID string, items []*biz.Rol
 	})
 }
 
+// Set implements biz.ScopeRepo：与 Replace 同一把角色级咨询锁（条数上限的判定与写入串行）。
+func (r *scopeRepo) Set(ctx context.Context, roleID, projectID string, level int32, limit int, actor string) error {
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "cicd_role_scope:"+roleID); err != nil {
+			return fmt.Errorf("lock cicd role scopes: %w", err)
+		}
+		var others int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM cicd_role_scope WHERE role_id = $1 AND project_id <> $2", roleID, projectID).Scan(&others); err != nil {
+			return fmt.Errorf("count cicd role scopes: %w", err)
+		}
+		if others >= limit {
+			return fmt.Errorf("%w: at most %d scope items per role", biz.ErrScopeInvalid, limit)
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO cicd_role_scope (role_id, project_id, level, update_user) VALUES ($1, $2, $3, $4)
+			 ON CONFLICT (role_id, project_id) DO UPDATE SET level = EXCLUDED.level, update_user = EXCLUDED.update_user, update_time = now()`,
+			roleID, projectID, level, dbx.NilIfEmpty(actor)); err != nil {
+			if dbx.IsForeignKeyViolation(err) {
+				return fmt.Errorf("%w: project %s does not exist", biz.ErrScopeInvalid, projectID)
+			}
+			return fmt.Errorf("set cicd role scope: %w", err)
+		}
+		return nil
+	})
+}
+
+// Remove implements biz.ScopeRepo.
+func (r *scopeRepo) Remove(ctx context.Context, roleID, projectID string) error {
+	if _, err := r.data.Pool.Exec(ctx, "DELETE FROM cicd_role_scope WHERE role_id = $1 AND project_id = $2", roleID, projectID); err != nil {
+		return fmt.Errorf("remove cicd role scope: %w", err)
+	}
+	return nil
+}
+
 // Grant implements biz.ScopeRepo.
 func (r *scopeRepo) Grant(ctx context.Context, roleID, projectID string, level int32, actor string) error {
 	_, err := r.data.Pool.Exec(ctx,
@@ -287,8 +322,9 @@ func scanEnv(scan func(dest ...any) error) (*biz.Environment, error) {
 }
 
 // List implements biz.EnvironmentRepo.
+// 经 QueryerFrom：ctx 携带事务句柄（txrun.NewContext）时复用该事务的连接，不带句柄时行为不变。
 func (r *environmentRepo) List(ctx context.Context, projectID string) ([]*biz.Environment, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+envColumns+" FROM cicd_environment WHERE project_id = $1 AND delete_time IS NULL ORDER BY position, create_time", projectID)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+envColumns+" FROM cicd_environment WHERE project_id = $1 AND delete_time IS NULL ORDER BY position, create_time", projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list cicd environments: %w", err)
 	}
@@ -305,8 +341,9 @@ func (r *environmentRepo) List(ctx context.Context, projectID string) ([]*biz.En
 }
 
 // Get implements biz.EnvironmentRepo.
+// 经 QueryerFrom：ctx 携带事务句柄（txrun.NewContext）时复用该事务的连接，不带句柄时行为不变。
 func (r *environmentRepo) Get(ctx context.Context, id string) (*biz.Environment, error) {
-	e, err := scanEnv(r.data.Pool.QueryRow(ctx, "SELECT "+envColumns+" FROM cicd_environment WHERE id = $1 AND delete_time IS NULL", id).Scan)
+	e, err := scanEnv(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+envColumns+" FROM cicd_environment WHERE id = $1 AND delete_time IS NULL", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrEnvNotFound, "get cicd environment")
 	}

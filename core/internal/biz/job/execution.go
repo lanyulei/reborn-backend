@@ -237,7 +237,7 @@ func (uc *ExecutionUsecase) RequireVisible(ctx context.Context, userID, id strin
 	if err != nil || all {
 		return err
 	}
-	e, err := uc.reader.Get(ctx, id)
+	e, err := uc.reader.GetHead(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -441,7 +441,7 @@ func (uc *ExecutionUsecase) ListHosts(ctx context.Context, id string, filter Exe
 	}
 	pageSize = min(pageSize, int64(maxHostPageSize))
 	// 先确认执行存在：不存在的执行应当是 404，而不是一张空表。
-	if _, err := uc.reader.Get(ctx, id); err != nil {
+	if _, err := uc.reader.GetHead(ctx, id); err != nil {
 		return nil, 0, err
 	}
 	filter.Keyword = strings.TrimSpace(filter.Keyword)
@@ -454,7 +454,7 @@ func (uc *ExecutionUsecase) ListHosts(ctx context.Context, id string, filter Exe
 // 以内的块此时都已可见。日志被截断后，超限的块只推进序号、不落内容；因此读不到更多块时把游标
 // 直接推到最大序号，避免客户端在一段不存在的序号上空转。
 func (uc *ExecutionUsecase) Log(ctx context.Context, id string, afterSeq int64) (*LogPage, error) {
-	e, err := uc.reader.Get(ctx, id)
+	e, err := uc.reader.GetHead(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -479,7 +479,7 @@ func (uc *ExecutionUsecase) Log(ctx context.Context, id string, afterSeq int64) 
 // 排队中的立即取消；执行中的通知执行节点终止；结果未知（节点失联）的登记取消请求——作业可能仍在运行，
 // 节点恢复连接后即终止。
 func (uc *ExecutionUsecase) Cancel(ctx context.Context, userID, id string) (*Execution, error) {
-	before, err := uc.reader.Get(ctx, id)
+	before, err := uc.reader.GetHead(ctx, id)
 	if err != nil {
 		return nil, err
 	}

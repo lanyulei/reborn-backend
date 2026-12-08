@@ -97,6 +97,21 @@ func (r *documentRepo) Update(ctx context.Context, d *biz.Document, expectedVers
 	return nil
 }
 
+// LockUnchanged implements biz.DocumentRepo。
+func (r *documentRepo) LockUnchanged(ctx context.Context, id string, base time.Time) error {
+	var cur time.Time
+	err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
+		`SELECT update_time FROM knowledge_document WHERE id=$1 AND delete_time IS NULL FOR UPDATE`, id).Scan(&cur)
+	if err != nil {
+		return dbx.OrNotFoundf(err, biz.ErrDocumentNotFound, "lock knowledge document")
+	}
+	// 库里是微秒精度，响应里的时间可能带纳秒：都截到微秒再比。
+	if !cur.Truncate(time.Microsecond).Equal(base.Truncate(time.Microsecond)) {
+		return biz.ErrDocumentConflict
+	}
+	return nil
+}
+
 // SetTags implements biz.DocumentRepo.
 func (r *documentRepo) SetTags(ctx context.Context, id string, tags []string) error {
 	n, err := execFrom(ctx, r.data).Exec(ctx, `UPDATE knowledge_document SET tags=$2 WHERE id=$1 AND delete_time IS NULL`, id, dbx.TextArray(tags))

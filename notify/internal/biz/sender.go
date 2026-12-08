@@ -29,7 +29,7 @@ func Backoff(attempt int32) time.Duration {
 }
 
 // 发送侧延后口径（不计尝试）：无令牌按桶缺口、熔断打开、渠道停用、secret 不可用、
-// 发送前瞬时错误（DB 抖动 / 渲染超时：放回而非烧掉 5 分钟租约 + 一次尝试）。
+// 发送前瞬时错误（DB 抖动 / 停机打断的渲染：放回而非烧掉 5 分钟租约 + 一次尝试）。
 const (
 	releaseMinDelay      = time.Second
 	releaseBreakerDelay  = 5 * time.Second
@@ -354,7 +354,13 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 		subject, body, format, err := uc.renderer.Render(ctx, tpl, ch.Type, RenderContextFor(event, content.Agg))
 		if err != nil {
 			if errors.Is(err, ErrRenderTimeout) {
-				return transient(fmt.Errorf("render: %w", err))
+				if ctx.Err() != nil {
+					// 停机 / 上层取消打断的渲染：不是模板的问题，不计尝试放回。
+					return transient(fmt.Errorf("render: %w", err))
+				}
+				// 模板自身跑不完：计一次尝试并按退避重试，次数用尽进死信——不计尝试地放回会让毒模板的任务
+				// 每隔几秒重渲染一次、永远停在 pending。
+				return finish(FinishResult{Retryable: true, Error: "render: " + err.Error(), RetryAfter: Backoff(d.Attempts)})
 			}
 			return finish(FinishResult{Retryable: false, Error: Truncate("render: "+err.Error(), 512)})
 		}

@@ -123,13 +123,15 @@ func TestNotifyChannelService_UpdateChannel(t *testing.T) {
 	}
 	id := created.GetChannel().GetId()
 
-	// 改名 + 停用 + 换配置（同 type）。
+	// 改名 + 停用 + 换配置（同 type；换 SMTP 服务器须同时重新提交口令）。
 	name := "email-corp-2"
 	enabled := false
+	secret := "smtp-password-2"
 	_, err = svc.UpdateChannel(ctx, &notifyv1.UpdateChannelRequest{
 		Id:      id,
 		Name:    &name,
 		Enabled: &enabled,
+		Secret:  &secret,
 		Detail: &notifyv1.UpdateChannelRequest_Email{Email: &notifyv1.EmailChannelConfig{
 			Host: "smtp2.example.com", Port: 587, FromAddr: "noreply@example.com", Starttls: true,
 		}},

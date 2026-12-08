@@ -575,7 +575,7 @@ func TestAdvanceRearmsADroppedRepeatNotification(t *testing.T) {
 	}
 }
 
-// E4：活跃告警行只在内容变化或到了心跳间隔时写，而不是每轮都写。
+// E4：活跃告警行只在状态变化（级别 / 屏蔽 / 抑制等）或到了心跳间隔时写，而不是每轮都写；取值变化不算。
 func TestAdvanceWritesAlertRowOnlyOnChange(t *testing.T) {
 	twoLevels := func(r *Rule) {
 		r.For, r.Interval = 0, 15*time.Second
@@ -611,12 +611,13 @@ func TestAdvanceWritesAlertRowOnlyOnChange(t *testing.T) {
 	if n := updates(75, warn(90)); n != 0 {
 		t.Fatalf("round after the heartbeat wrote again")
 	}
-	// 取值变化。
-	if n := updates(90, warn(91)); n != 1 || s.alert().Value != 91 {
+	// 只有取值变化：不写（真实指标的取值几乎每轮都变），新的取值随下一次写入带上。
+	if n := updates(90, warn(91)); n != 0 || s.alert().Value != 90 {
 		t.Fatalf("value change: updates = %d, alert = %+v", n, s.alert())
 	}
-	// 级别变化（取值不变）。
-	if n := updates(105, [][]promclient.Series{q(ser(91, "instance", "a")), q(ser(91, "instance", "a"))}); n != 1 || s.alert().Severity != monitorcontract.SeverityCritical {
+	// 级别变化：立即写，顺带带上当前取值。
+	if n := updates(105, [][]promclient.Series{q(ser(91, "instance", "a")), q(ser(91, "instance", "a"))}); n != 1 ||
+		s.alert().Severity != monitorcontract.SeverityCritical || s.alert().Value != 91 {
 		t.Fatalf("severity change: updates = %d, alert = %+v", n, s.alert())
 	}
 	if n := updates(110, [][]promclient.Series{q(ser(91, "instance", "a")), q(ser(91, "instance", "a"))}); n != 0 {
@@ -634,13 +635,15 @@ func TestAdvanceWritesAlertRowOnlyOnChange(t *testing.T) {
 	if n := updates(140, crit); n != 1 || s.alert().Muted {
 		t.Fatalf("mute end: updates = %d, alert = %+v", n, s.alert())
 	}
-	// NaN 不等于自身：取值恒为 NaN 的告警不得因此每轮都写。
+	// 取值变化不单独触发写入，到心跳（距上次写入 60s）时带上。
 	nan := [][]promclient.Series{q(ser(math.NaN(), "instance", "a")), q(ser(math.NaN(), "instance", "a"))}
-	if n := updates(145, nan); n != 1 {
-		t.Fatalf("value → NaN: updates = %d", n)
+	for _, sec := range []int{145, 150} {
+		if n := updates(sec, nan); n != 0 {
+			t.Fatalf("t+%d: a value change alone wrote the alert row", sec)
+		}
 	}
-	if n := updates(150, nan); n != 0 {
-		t.Fatalf("NaN → NaN wrote the alert row")
+	if n := updates(200, nan); n != 1 || !math.IsNaN(s.alert().Value) {
+		t.Fatalf("heartbeat after a value change: updates = %d, alert = %+v", n, s.alert())
 	}
 	// 长周期规则：心跳间隔 = 评估周期，每轮都到期（last_fire_time 不落后于评估）。
 	slow := newSim(t, baseRule(func(r *Rule) { r.For, r.Interval = 0, 5*time.Minute }))

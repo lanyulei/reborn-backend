@@ -130,6 +130,47 @@ func (r *deliveryRepo) Purge(ctx context.Context, retention time.Duration, limit
 	return int(tag.RowsAffected()), nil
 }
 
+// sqlClaimStamp 认领时刻的定宽写法（UTC）：定宽所以按 C 排序规则的字符串比较就是时间比较，FailStuck 不必解析。
+const sqlClaimStamp = `'YYYY-MM-DD"T"HH24:MI:SS"Z"'`
+
+// ClaimStuck implements biz.DeliveryRepo：时间窗两端都有界，走 idx_cicd_webhook_delivery_time。
+// 表上没有单独的认领时间列，认领时刻记在原因里（claimPrefix + 时刻 + "）"）。
+func (r *deliveryRepo) ClaimStuck(ctx context.Context, from, claimPrefix string, olderThan, window time.Duration, limit int) ([]*biz.WebhookDelivery, error) {
+	rows, err := r.data.Pool.Query(ctx,
+		`UPDATE cicd_webhook_delivery d SET reason = $2::text || to_char(now() AT TIME ZONE 'UTC', `+sqlClaimStamp+`) || '）' WHERE d.id IN (
+		   SELECT id FROM cicd_webhook_delivery WHERE result = $6 AND reason = $1
+		     AND create_time < now() - make_interval(secs => $3::float8) AND create_time > now() - make_interval(secs => $4::float8)
+		   ORDER BY create_time LIMIT $5 FOR UPDATE SKIP LOCKED)
+		 RETURNING `+deliveryColumns, from, claimPrefix, olderThan.Seconds(), window.Seconds(), limit, cc.DeliverySkipped)
+	if err != nil {
+		return nil, fmt.Errorf("claim stuck cicd webhook deliveries: %w", err)
+	}
+	defer rows.Close()
+	var out []*biz.WebhookDelivery
+	for rows.Next() {
+		d, err := scanDelivery(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// FailStuck implements biz.DeliveryRepo：按原因里的认领时刻判（不是登记时刻）——别的副本刚认领、还没轮到处理的投递不会被判失败。
+// create_time 的下界只为走时间索引。
+func (r *deliveryRepo) FailStuck(ctx context.Context, claimPrefix, message string, staleAfter, window time.Duration) (int, error) {
+	tag, err := r.data.Pool.Exec(ctx,
+		`UPDATE cicd_webhook_delivery SET result = $5, reason = $2
+		 WHERE result = $6 AND create_time > now() - make_interval(secs => $4::float8) AND left(reason, char_length($1::text)) = $1::text
+		   AND reason COLLATE "C" < ($1::text || to_char((now() - make_interval(secs => $3::float8)) AT TIME ZONE 'UTC', `+sqlClaimStamp+`)) COLLATE "C"`,
+		claimPrefix, message, staleAfter.Seconds(), window.Seconds(), cc.DeliveryFailed, cc.DeliverySkipped)
+	if err != nil {
+		return 0, fmt.Errorf("fail stuck cicd webhook deliveries: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // ---------------------------------------------------------------------------
 // 账号映射
 // ---------------------------------------------------------------------------
@@ -207,9 +248,10 @@ type settingRepo struct {
 func NewSettingRepo(data *basedata.Data) *settingRepo { return &settingRepo{data: data} }
 
 // Get implements biz.SettingRepo.
+// 经 QueryerFrom：ctx 携带事务句柄（txrun.NewContext）时复用该事务的连接，不带句柄时行为不变。
 func (r *settingRepo) Get(ctx context.Context) (*biz.Settings, error) {
 	var raw []byte
-	err := r.data.Pool.QueryRow(ctx, "SELECT value FROM cicd_setting WHERE key = $1", biz.SettingMaintenance).Scan(&raw)
+	err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT value FROM cicd_setting WHERE key = $1", biz.SettingMaintenance).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return &biz.Settings{}, nil
 	}

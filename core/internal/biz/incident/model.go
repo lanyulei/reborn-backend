@@ -217,6 +217,8 @@ const (
 	ActionProposalExec int32 = 2
 	ActionVerify       int32 = 3
 	ActionTicketNote   int32 = 4
+	// ActionAutoPropose 触发规则的自动处置：故障开出后由动作 worker 提出预案建议（ref_id=预案，迁移 0141）。
+	ActionAutoPropose int32 = 5
 )
 
 // 发件箱 / 动作状态。

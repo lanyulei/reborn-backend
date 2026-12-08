@@ -290,6 +290,8 @@ func (r *Runner[T]) runParallel(ctx context.Context, items []T) (int, error) {
 		stopErr error
 		done    int
 		held    []T
+		// interrupted 在途时被停机打断的条目（goroutine 里写，受 mu 保护；held 只在本 goroutine 里写）。
+		interrupted []T
 	)
 	sem := make(chan struct{}, r.p.Concurrency)
 	for _, it := range items {
@@ -317,12 +319,17 @@ func (r *Runner[T]) runParallel(ctx context.Context, items []T) (int, error) {
 				if stopErr == nil {
 					stopErr = err
 				}
+				if ctx.Err() != nil {
+					// 被停机打断的在途条目同样放回（与顺序模式一致）：否则它占着租约到期，这次尝试也白白计数。
+					interrupted = append(interrupted, it)
+				}
 				return
 			}
 			done++
 		}(it)
 	}
 	wg.Wait()
+	held = append(held, interrupted...)
 	if len(held) > 0 {
 		r.release(ctx, held)
 	}

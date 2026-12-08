@@ -21,11 +21,17 @@ var _ biz.ChunkRepo = (*chunkRepo)(nil)
 type chunkRepo struct {
 	data   *basedata.Data
 	vector bool
+	// iterative pgvector 是否支持 HNSW 迭代扫描（≥ 0.8.0）；仅在向量列可用时探测。
+	iterative bool
 }
 
-// NewChunkRepo new a chunkRepo；启动期探测向量列。
+// NewChunkRepo new a chunkRepo；启动期探测向量列与迭代扫描能力。
 func NewChunkRepo(data *basedata.Data, logger *slog.Logger) *chunkRepo {
-	return &chunkRepo{data: data, vector: probeVectorColumn(data, logger)}
+	r := &chunkRepo{data: data, vector: probeVectorColumn(data, logger)}
+	if r.vector {
+		r.iterative = probeIterativeScan(data, logger)
+	}
+	return r
 }
 
 // VectorAvailable implements biz.ChunkRepo.
@@ -179,17 +185,26 @@ func (r *chunkRepo) FullText(ctx context.Context, tsquery string, unrestricted b
 }
 
 // Vector implements biz.ChunkRepo：余弦距离，HNSW ef_search 临时调高以兼顾过滤后的召回。
-func (r *chunkRepo) Vector(ctx context.Context, vector []float32, unrestricted bool, spaceIDs, tags []string, limit int) ([]*biz.ChunkHit, error) {
+//
+// 空间 / 标签 / 模型条件是索引扫描之后的过滤：调用者只可见很小一部分空间时，全局最近的 ef_search 个候选可能
+// 大多被滤掉。pgvector ≥ 0.8.0 时开启迭代扫描（strict_order 保持按距离的精确顺序），候选不足会继续沿索引
+// 取下一批，直到凑满 LIMIT 或达到 hnsw.max_scan_tuples；更老的版本保持原行为。
+func (r *chunkRepo) Vector(ctx context.Context, vector []float32, model string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*biz.ChunkHit, error) {
 	if !r.vector {
 		return nil, nil
 	}
 	var a sqlArgs
 	v := a.add(vectorLiteral(vector))
-	where := "c.embedding IS NOT NULL" + scopeWhere(&a, unrestricted, spaceIDs, tags)
+	where := "c.embedding IS NOT NULL AND c.embedding_model = " + a.add(model) + scopeWhere(&a, unrestricted, spaceIDs, tags)
 	var items []*biz.ChunkHit
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('hnsw.ef_search', '100', true)`); err != nil {
 			return err
+		}
+		if r.iterative {
+			if _, err := tx.Exec(ctx, `SELECT set_config('hnsw.iterative_scan', 'strict_order', true)`); err != nil {
+				return err
+			}
 		}
 		// ORDER BY 只保留距离表达式：追加 c.id 作并列 tie-break 会让规划器放弃 HNSW 索引改为全表扫描 + 排序
 		//（索引只能提供按距离的顺序）。近似检索本就不保证并列项的稳定顺序，由上层融合排序兜底。
@@ -243,12 +258,14 @@ func (r *chunkRepo) Sections(ctx context.Context, keys []biz.SectionKey, maxChar
 		return out, nil
 	}
 	want := make(map[biz.SectionKey]struct{}, len(keys))
-	ids := make([]string, 0, len(keys))
+	ids, paths := make([]string, 0, len(keys)), make([]string, 0, len(keys))
 	for _, k := range keys {
 		want[k] = struct{}{}
-		ids = append(ids, k.DocumentID)
+		ids, paths = append(ids, k.DocumentID), append(paths, k.HeadingPath)
 	}
-	rows, err := r.data.Pool.Query(ctx, `SELECT document_id, heading_path, content FROM knowledge_chunk WHERE document_id = ANY($1::uuid[]) ORDER BY document_id, seq`, dbx.TextArray(ids))
+	// 标题路径在库里过滤：只读回命中的那几节，不把命中文档的全部分块正文都取回来。
+	rows, err := r.data.Pool.Query(ctx, `SELECT document_id, heading_path, content FROM knowledge_chunk
+		 WHERE (document_id, heading_path) IN (SELECT * FROM unnest($1::uuid[], $2::text[])) ORDER BY document_id, seq`, ids, paths)
 	if err != nil {
 		return nil, wrap("load knowledge sections", err)
 	}

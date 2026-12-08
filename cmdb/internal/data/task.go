@@ -243,6 +243,8 @@ func (r *schedulerRepo) EnqueueDue(ctx context.Context, now time.Time) (int, err
 }
 
 // MarkStale implements biz.SchedulerRepo（仅同步来源、未退役、未删除的资源）。
+// source <> 'manual' 与连接条件等价（'sync:…' 不可能是 'manual'），写出来是为了让规划器能用部分索引
+// idx_cmdb_ci_source（谓词含 source <> 'manual'），不必每分钟全表扫描 cmdb_ci。
 // 停用中的采集源不参与：停用是管理员的主动决定，其资源本来就不会再被同步确认，按周期整批标陈旧
 // 只会每小时发一次无从处理的 cmdb.sync.stale 告警。已删除的采集源照旧按周期判定陈旧（core 删除
 // 采集源时的既定语义），与它删除前是否启用无关。
@@ -250,7 +252,7 @@ func (r *schedulerRepo) MarkStale(ctx context.Context, multiplier int32) (int, e
 	tag, err := r.data.Pool.Exec(ctx,
 		`UPDATE cmdb_ci c SET stale = true, update_time = now()
 		 FROM cmdb_sync_source s
-		 WHERE c.source = 'sync:' || s.id::text AND c.delete_time IS NULL AND NOT c.stale AND c.status <> $1
+		 WHERE c.source = 'sync:' || s.id::text AND c.source <> 'manual' AND c.delete_time IS NULL AND NOT c.stale AND c.status <> $1
 		   AND (s.enabled OR s.delete_time IS NOT NULL)
 		   AND c.last_synced_at < now() - make_interval(secs => s.interval_seconds * $2)`,
 		cmdbcontract.CIStatusRetired, multiplier)

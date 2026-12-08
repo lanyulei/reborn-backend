@@ -238,11 +238,11 @@ func (v cmdbSyncTaskView) Create(_ context.Context, task *biz.SyncTask) error {
 
 type cmdbSyncRunView struct{ s *SyncStore }
 
-func (v cmdbSyncRunView) ListBySource(_ context.Context, sourceID string, page, pageSize int64) ([]*biz.SyncRun, int64, error) {
+func (v cmdbSyncRunView) ListBySource(_ context.Context, sourceID, status string, page, pageSize int64) ([]*biz.SyncRun, int64, error) {
 	v.s.mu.RLock()
 	items := make([]*biz.SyncRun, 0, 4)
 	for _, r := range v.s.runs {
-		if r.SourceID == sourceID {
+		if r.SourceID == sourceID && (status == "" || r.Status == status) {
 			cp := *r
 			items = append(items, &cp)
 		}

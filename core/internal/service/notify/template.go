@@ -164,7 +164,8 @@ func (s *NotifyTemplateService) RenderTemplate(_ context.Context, req *notifyv1.
 			sample.Severity = sp.GetSeverity()
 		}
 		if sp.Count != nil {
-			sample.Count = int(sp.GetCount())
+			// 预览里的 count 来自请求体，而模板可以对整数 range：钳到一个真实聚合到不了的上限。
+			sample.Count = int(min(sp.GetCount(), maxPreviewCount))
 		}
 		if sp.BizId != nil {
 			sample.BizID = sp.GetBizId()
@@ -179,3 +180,6 @@ func (s *NotifyTemplateService) RenderTemplate(_ context.Context, req *notifyv1.
 	}
 	return &notifyv1.RenderTemplateResponse{Subject: subject, Body: body}, nil
 }
+
+// maxPreviewCount 预览样例里聚合条数的上限。
+const maxPreviewCount = 10000

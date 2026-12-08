@@ -48,9 +48,12 @@ type Set struct {
 	Plugins *loop.Loop
 }
 
-// retention 保留期：未设置或 0 = 不删除（kitconf.Retention 的口径）。
+// retention 保留期（kitconf.Retention 的口径）：未设置 = 0（用例取缺省），显式 0 = 不删除（biz.RetainForever）。
 func retention(d *durationpb.Duration) time.Duration {
-	keep, _ := kitconf.Retention(d)
+	keep, set := kitconf.Retention(d)
+	if set && keep == 0 {
+		return biz.RetainForever
+	}
 	return keep
 }
 

@@ -195,6 +195,8 @@ type fireOptions struct {
 	OnlyAppID string
 	// Actor 非空时覆盖运行身份（放行人），否则为应用负责人。
 	Actor string
+	// RecoverSince 非零 = 恢复一条处理被打断的投递（其登记时间）：建运行前先查这次投递是否已经建过，建过的不再建。
+	RecoverSince time.Time
 }
 
 // holdFork 把派生仓库的合并请求登记为待放行并通知应用负责人（幂等：同 app + MR + 提交只记一条、只通知一次）。

@@ -22,6 +22,9 @@ type Retention struct {
 	AggGroup    time.Duration
 }
 
+// RetainForever Retention 字段的取值：不删除（配置里显式写 0）。零值表示「未配置，取缺省」。
+const RetainForever time.Duration = -1
+
 // MaintenanceRepo 维护仓储（分区 DDL / 行级清理）。实现须幂等：选主是优化而非
 // 正确性依赖（评审 #19）。
 type MaintenanceRepo interface {
@@ -70,10 +73,11 @@ func NewMaintenanceUsecase(repo MaintenanceRepo, logger *slog.Logger) *Maintenan
 	}
 }
 
-// WithRetention / WithPartitionsAhead 覆盖参数（零值保留缺省）。
+// WithRetention / WithPartitionsAhead 覆盖参数（零值保留缺省；RetainForever = 不删除）。
 func (uc *MaintenanceUsecase) WithRetention(r Retention) *MaintenanceUsecase {
+	// 负值（RetainForever）也要落进来：它表示「不删除」，RunOnce 据此跳过对应的清理。
 	set := func(dst *time.Duration, v time.Duration) {
-		if v > 0 {
+		if v != 0 {
 			*dst = v
 		}
 	}
@@ -81,7 +85,9 @@ func (uc *MaintenanceUsecase) WithRetention(r Retention) *MaintenanceUsecase {
 	set(&uc.retention.Dispatch, r.Dispatch)
 	set(&uc.retention.DeliveryLog, r.DeliveryLog)
 	set(&uc.retention.Dlq, r.Dlq)
-	set(&uc.retention.Dedup, r.Dedup)
+	if r.Dedup > 0 { // 去重门闩按各行自己的 expire_time 清理，没有「不删除」
+		uc.retention.Dedup = r.Dedup
+	}
 	set(&uc.retention.AggGroup, r.AggGroup)
 	return uc
 }
@@ -115,6 +121,9 @@ func (uc *MaintenanceUsecase) RunOnce(ctx context.Context, now time.Time) error 
 	for table, ret := range map[string]time.Duration{
 		"notify_event": uc.retention.Event, "notify_dispatch": uc.retention.Dispatch, "notify_delivery_log": uc.retention.DeliveryLog,
 	} {
+		if ret < 0 {
+			continue // 显式配置为不删除
+		}
 		n, err := uc.repo.DropPartitionsBefore(ctx, table, now.Add(-ret))
 		if err != nil {
 			uc.log.ErrorContext(ctx, "drop expired partitions failed", "table", table, "error", err)
@@ -144,12 +153,21 @@ func (uc *MaintenanceUsecase) RunOnce(ctx context.Context, now time.Time) error 
 	}
 	sweep("delete expired dedup", func(limit int) (int, error) { return uc.repo.DeleteExpiredDedup(ctx, limit) })
 	sweep("delete expired ingress replay", func(limit int) (int, error) { return uc.repo.DeleteExpiredReplay(ctx, limit) })
-	sweep("delete old dlq", func(limit int) (int, error) { return uc.repo.DeleteOldDlq(ctx, now.Add(-uc.retention.Dlq), limit) })
-	sweep("delete closed agg groups", func(limit int) (int, error) {
-		return uc.repo.DeleteClosedAggGroups(ctx, now.Add(-uc.retention.AggGroup), limit)
-	})
+	if uc.retention.Dlq >= 0 {
+		sweep("delete old dlq", func(limit int) (int, error) { return uc.repo.DeleteOldDlq(ctx, now.Add(-uc.retention.Dlq), limit) })
+	}
+	if uc.retention.AggGroup >= 0 {
+		sweep("delete closed agg groups", func(limit int) (int, error) {
+			return uc.repo.DeleteClosedAggGroups(ctx, now.Add(-uc.retention.AggGroup), limit)
+		})
+	}
+	// 渠道健康行借用聚合组的保留期；聚合组配成不删除时它仍按缺省 7 天清理（只是已关闭的熔断状态）。
+	healthKeep := uc.retention.AggGroup
+	if healthKeep < 0 {
+		healthKeep = 7 * 24 * time.Hour
+	}
 	sweep("delete stale channel health", func(limit int) (int, error) {
-		return uc.repo.DeleteStaleChannelHealth(ctx, now.Add(-uc.retention.AggGroup), limit)
+		return uc.repo.DeleteStaleChannelHealth(ctx, now.Add(-healthKeep), limit)
 	})
 	return first
 }

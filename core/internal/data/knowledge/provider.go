@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/knowledge"
@@ -109,6 +110,37 @@ func probeVectorColumn(data *basedata.Data, logger *slog.Logger) bool {
 		logger.Info("knowledge: pgvector column absent, search runs full-text only")
 	}
 	return ok
+}
+
+// probeIterativeScan 探测已安装的 pgvector 是否支持 HNSW 迭代扫描（hnsw.iterative_scan 自 0.8.0 起）。
+// 探测失败或版本不够都按不支持处理：向量检索保持「先近邻后过滤」的原行为。
+func probeIterativeScan(data *basedata.Data, logger *slog.Logger) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+	var ver string
+	if err := data.Pool.QueryRow(ctx, `SELECT extversion FROM pg_extension WHERE extname = 'vector'`).Scan(&ver); err != nil {
+		logger.Warn("knowledge: probe pgvector version failed, iterative scan disabled", "error", err)
+		return false
+	}
+	ok := iterativeScanSupported(ver)
+	if !ok {
+		logger.Info("knowledge: pgvector older than 0.8.0, filtered vector recall may be low for narrowly scoped users", "version", ver)
+	}
+	return ok
+}
+
+// iterativeScanSupported 报告 pgvector 版本号（major.minor[.patch]）是否 ≥ 0.8。
+func iterativeScanSupported(ver string) bool {
+	parts := strings.SplitN(ver, ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return major > 0 || minor >= 8
 }
 
 // vectorLiteral 把向量编码为 pgvector 文本字面量（[v1,v2,…]）。

@@ -1285,7 +1285,9 @@ type ListRunsRequest struct {
 	// page 页码，从 1 开始。
 	Page int64 `protobuf:"varint,2,opt,name=page,proto3" json:"page,omitempty"`
 	// page_size 每页数量，1-100。
-	PageSize      int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageSize int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// status 按运行状态过滤：running / succeeded / failed；留空 = 全部。
+	Status        string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1339,6 +1341,13 @@ func (x *ListRunsRequest) GetPageSize() int32 {
 		return x.PageSize
 	}
 	return 0
+}
+
+func (x *ListRunsRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
 }
 
 // ListRunsResponse 查询运行记录响应。
@@ -2043,11 +2052,12 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\x12TriggerSyncRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\".\n" +
 	"\x13TriggerSyncResponse\x12\x17\n" +
-	"\atask_id\x18\x01 \x01(\tR\x06taskId\"p\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\"\xad\x01\n" +
 	"\x0fListRunsRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\x1b\n" +
 	"\x04page\x18\x02 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
-	"\tpage_size\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\"P\n" +
+	"\tpage_size\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12;\n" +
+	"\x06status\x18\x04 \x01(\tB#\xbaH r\x1eR\x00R\arunningR\tsucceededR\x06failedR\x06status\"P\n" +
 	"\x10ListRunsResponse\x12&\n" +
 	"\x05items\x18\x01 \x03(\v2\x10.cmdb.v1.SyncRunR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"u\n" +

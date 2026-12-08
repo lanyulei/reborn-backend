@@ -617,6 +617,11 @@ func (s *Store) ListGrantsByRoles(_ context.Context, roleIDs []string) (biz.Gran
 	}, nil
 }
 
+// TouchRole implements biz.PermissionAdminRepo：内存桩不模拟并发版本核对。
+func (s *Store) TouchRole(context.Context, txrun.Tx, string, *time.Time) (time.Time, error) {
+	return time.Time{}, nil
+}
+
 // ReplaceForRole implements biz.PermissionAdminRepo：同一临界区内全量覆盖
 // 直接授权与物化策略（模拟 data 层同事务两表原子一致；事务句柄由用例层
 // 传入，内存桩无事务语义，直接生效）。

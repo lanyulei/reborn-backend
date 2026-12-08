@@ -711,6 +711,9 @@ func (uc *TrainUsecase) Cancel(ctx context.Context, userID, id string) (*Train, 
 	if err != nil {
 		return nil, err
 	}
+	// 通知要用的展示名在事务之前读好：Fill 走连接池，放在事务里会在持有事务连接时再取一条。
+	t.Items = items
+	uc.Fill(ctx, []*Train{t})
 	if err := uc.d.Txs.WithinTx(ctx, func(tx Tx) error {
 		cur, err := uc.d.Repo.GetTx(ctx, tx, id)
 		if err != nil {
@@ -722,8 +725,6 @@ func (uc *TrainUsecase) Cancel(ctx context.Context, userID, id string) (*Train, 
 		if err := uc.d.Repo.SetStatusTx(ctx, tx, id, cc.TrainCancelled, "已取消"); err != nil {
 			return err
 		}
-		t.Items = items
-		uc.Fill(ctx, []*Train{t})
 		return uc.notifyTrain(ctx, tx, t, cc.TrainCancelled, "已取消")
 	}); err != nil {
 		return nil, err

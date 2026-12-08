@@ -142,8 +142,9 @@ func (r *policyRepo) Delete(ctx context.Context, id, actor string) error {
 }
 
 // Applicable implements biz.PolicyRepo.
+// 经 QueryerFrom：ctx 携带事务句柄（txrun.NewContext）时复用该事务的连接，不带句柄时行为不变。
 func (r *policyRepo) Applicable(ctx context.Context, projectID, envClass string) ([]*biz.Policy, error) {
-	rows, err := r.data.Pool.Query(ctx,
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
 		`SELECT `+policyColumns+` FROM cicd_policy p WHERE p.delete_time IS NULL AND p.enabled
 		   AND (p.scope = 'global' OR (p.scope = 'project' AND p.project_id = $1::uuid) OR (p.scope = 'env_class' AND $2::text <> '' AND p.env_class = $2::text))
 		 ORDER BY p.scope, p.name`, dbx.NilIfEmpty(projectID), envClass)
@@ -262,11 +263,12 @@ func (r *exemptionRepo) Revoke(ctx context.Context, id, actor string) error {
 }
 
 // Active implements biz.ExemptionRepo.
+// 经 QueryerFrom：ctx 携带事务句柄（txrun.NewContext）时复用该事务的连接，不带句柄时行为不变。
 func (r *exemptionRepo) Active(ctx context.Context, policyIDs []string, projectID, appID, pipelineID string) ([]*biz.PolicyExemption, error) {
 	if len(policyIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := r.data.Pool.Query(ctx,
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
 		`SELECT `+exemptionColumns+` FROM `+exemptionFrom+`
 		 WHERE e.policy_id = ANY($1::uuid[]) AND NOT e.revoked AND e.expire_time > now()
 		   AND (e.project_id IS NULL OR e.project_id = $2::uuid) AND (e.app_id IS NULL OR e.app_id = $3::uuid) AND (e.pipeline_id IS NULL OR e.pipeline_id = $4::uuid)`,

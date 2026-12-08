@@ -1,13 +1,9 @@
 package biz
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	htmltemplate "html/template"
-	"io"
 	"regexp"
-	"text/template"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
@@ -171,18 +167,20 @@ func validateTemplateText(name, text string) error {
 // validateTemplateTextFormat 按输出格式选引擎：html 走 html/template（上下文感知
 // 自动转义，与管道渲染同引擎），其余 text/template。
 func validateTemplateTextFormat(name, text, format string) error {
-	exec, err := compileTemplate(name, text, format)
+	tpl, err := compileTemplate(name, text, format)
 	if err != nil {
 		return err
 	}
-	if err := exec(io.Discard, trialRenderContext()); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), trialRenderTimeout)
+	defer cancel()
+	if _, err := notifycontract.ExecuteSandboxed(ctx, tpl, trialRenderContext(), maxRenderBytes); err != nil {
 		if !lenientPayloadError.MatchString(err.Error()) {
 			return fmt.Errorf("%w: %s render: %v", ErrTemplateInvalid, name, err)
 		}
 		// 模板下钻了样例载荷里没有的键（如嵌套载荷 .Payload.labels.env；tag_match 支持这种点分路径）。
 		// 载荷有哪些字段属运行期语义（顶层严格、载荷宽松），不应拒绝——但执行在这里中断，模板后面的
 		// 部分还没校验：换成「任意深度下钻都不中断」的宽松上下文再跑一遍，只放行占位值引起的类型错误。
-		if lerr := exec(io.Discard, newLenientRenderContext()); lerr != nil && !lenientPayloadError.MatchString(lerr.Error()) &&
+		if _, lerr := notifycontract.ExecuteSandboxed(ctx, tpl, newLenientRenderContext(), maxRenderBytes); lerr != nil && !lenientPayloadError.MatchString(lerr.Error()) &&
 			!lenientPlaceholderTypeError.MatchString(lerr.Error()) {
 			return fmt.Errorf("%w: %s render: %v", ErrTemplateInvalid, name, lerr)
 		}
@@ -221,45 +219,30 @@ func newLenientRenderContext() lenientRenderContext {
 	}
 }
 
-// compileTemplate 解析模板为执行函数（text/html 引擎由 format 决定）。
-// 解析后拒绝嵌套的 range（规则见 kit/notifycontract.CheckRangeNesting）：嵌套 range 是指数级迭代，
-// 试渲染与预览没有超时，也不响应取消，一次请求就能留下一个占满 CPU 的 goroutine。
-func compileTemplate(name, text, format string) (func(w io.Writer, data any) error, error) {
+// trialRenderTimeout 写入校验的试渲染与控制台预览的时间上限（管道渲染是 100ms；这里在请求路径上，放宽到 1s）。
+const trialRenderTimeout = time.Second
+
+// compileTemplate 解析模板并套上沙箱（text/html 引擎由 format 决定；规则见 kit/notifycontract 的 sandbox.go：
+// 拒绝 define / template / block、嵌套 range 与可迭代的大数字面量，拼接类函数限长）。返回的模板只经
+// notifycontract.ExecuteSandboxed 执行——输出限长、到时即停。
+func compileTemplate(name, text, format string) (notifycontract.TemplateExecutor, error) {
+	var (
+		t   notifycontract.TemplateExecutor
+		err error
+	)
 	if format == notifycontract.TemplateFormatHTML {
-		t, err := htmltemplate.New(name).Funcs(notifycontract.TemplateFuncs()).Option("missingkey=zero").Parse(text)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %s parse: %v", ErrTemplateInvalid, name, err)
-		}
-		if err := notifycontract.CheckRangeNesting(notifycontract.HTMLTrees(t)); err != nil {
-			return nil, fmt.Errorf("%w: %s %v", ErrTemplateInvalid, name, err)
-		}
-		return t.Execute, nil
+		t, err = notifycontract.ParseSandboxedHTML(name, text, "zero", notifycontract.TemplateFuncs())
+	} else {
+		t, err = notifycontract.ParseSandboxedText(name, text, "zero", notifycontract.TemplateFuncs())
 	}
-	t, err := template.New(name).Funcs(notifycontract.TemplateFuncs()).Option("missingkey=zero").Parse(text)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s parse: %v", ErrTemplateInvalid, name, err)
 	}
-	if err := notifycontract.CheckRangeNesting(notifycontract.TextTrees(t)); err != nil {
-		return nil, fmt.Errorf("%w: %s %v", ErrTemplateInvalid, name, err)
-	}
-	return t.Execute, nil
+	return t, nil
 }
 
 // maxRenderBytes 预览渲染输出上限（与管道渲染同口径 64KB）。
 const maxRenderBytes = 64 * 1024
-
-// limitedWriter 超上限即报错中止执行。
-type limitedWriter struct {
-	buf bytes.Buffer
-	max int
-}
-
-func (w *limitedWriter) Write(p []byte) (int, error) {
-	if w.buf.Len()+len(p) > w.max {
-		return 0, fmt.Errorf("output exceeds %d bytes", w.max)
-	}
-	return w.buf.Write(p)
-}
 
 // Render 用样例上下文渲染 subject/body（控制台预览，不落库）：与写入校验同一
 // 解析/执行口径（零函数、missingkey=zero、顶层字段严格），输出各限 64KB；
@@ -282,15 +265,17 @@ func (uc *TemplateUsecase) Render(subject, body, format string, sample TrialRend
 }
 
 func renderText(name, text, format string, sample TrialRenderContext) (string, error) {
-	exec, err := compileTemplate(name, text, format)
+	tpl, err := compileTemplate(name, text, format)
 	if err != nil {
 		return "", err
 	}
-	w := &limitedWriter{max: maxRenderBytes}
-	if err := exec(w, sample); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), trialRenderTimeout)
+	defer cancel()
+	out, err := notifycontract.ExecuteSandboxed(ctx, tpl, sample, maxRenderBytes)
+	if err != nil {
 		return "", fmt.Errorf("%w: %s render: %v", ErrTemplateInvalid, name, err)
 	}
-	return w.buf.String(), nil
+	return out, nil
 }
 
 // TrialRenderContext 试渲染样例上下文：字段集 = 渲染白名单 templateVars（管道

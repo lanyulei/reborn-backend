@@ -102,9 +102,13 @@ func (r *refreshTokenRepo) FindByHash(ctx context.Context, tokenHash string) (*b
 }
 
 // Save implements biz.RefreshTokenWriter：插入新令牌，并同事务惰性清理该用户
-// 已过期的历史行（无后台清理任务）。
+// 已过期的历史行（无后台清理任务）。与吊销串行（共享锁，见 lockUserSessions）：否则条件 INSERT 用旧快照通过
+// 了口令核对但尚未提交时，「改密后吊销全部会话」的 DELETE 看不到这行，旧口令登录出的会话在重置之后存活。
 func (r *refreshTokenRepo) Save(ctx context.Context, token *biz.RefreshToken) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		if err := lockUserSessions(ctx, tx, token.UserID, false); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx,
 			"DELETE FROM system_refresh_token WHERE user_id = $1 AND expire_time < now()", token.UserID); err != nil {
 			return fmt.Errorf("purge expired refresh tokens: %w", err)

@@ -90,6 +90,10 @@ message Engine {
     google.protobuf.Duration command_interval = 10;
     // command_batch 每轮至多处理的事件指令数。缺省 100。
     int32 command_batch = 11;
+    // max_action_alerts 一条规则一轮评估里至多为多少个事件自动执行事件动作（自动建单 / 触发流程 / AI 摘要）；
+    // 超出的事件照常建立与通知，只是不执行动作（判定记录的 error、WARN 日志与
+    // monitor_actions_skipped_total 可见）。缺省 20。
+    int32 max_action_alerts = 12;
   }
   // Recorder 记录规则执行器参数（随 evaluator 角色运行；任务物化随 planner 角色）。
   message Recorder {

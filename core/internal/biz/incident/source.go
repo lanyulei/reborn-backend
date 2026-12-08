@@ -391,7 +391,7 @@ func (uc *OpenUsecase) Note(ctx context.Context, token, ip, id, text string) (*O
 	if text == "" || len(text) > maxCommentBytes {
 		return nil, invalid("text must be 1-%d bytes", maxCommentBytes)
 	}
-	inc, err := uc.inc.mutate(ctx, id, ActorSystem, "", func(m *mutation) error {
+	inc, err := uc.inc.mutate(ctx, id, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		if m.inc.Status == StatusMerged || m.inc.Status == StatusClosed {
 			return ErrStateInvalid
 		}
@@ -422,7 +422,7 @@ func (uc *OpenUsecase) Resolve(ctx context.Context, token, ip, id, note string) 
 	if note == "" {
 		note = "接入源「" + s.Name + "」报告已恢复"
 	}
-	inc, err := uc.inc.mutate(ctx, id, ActorSystem, "", func(m *mutation) error {
+	inc, err := uc.inc.mutate(ctx, id, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		if !IsActive(m.inc.Status) {
 			return ErrStateInvalid
 		}

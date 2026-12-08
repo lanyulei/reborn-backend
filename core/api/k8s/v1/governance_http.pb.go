@@ -18,7 +18,6 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationK8SGovernanceServiceCheckDebugContainer = "/k8s.v1.K8sGovernanceService/CheckDebugContainer"
-const OperationK8SGovernanceServiceGetAlertRuleTemplate = "/k8s.v1.K8sGovernanceService/GetAlertRuleTemplate"
 const OperationK8SGovernanceServiceGetExecRecord = "/k8s.v1.K8sGovernanceService/GetExecRecord"
 const OperationK8SGovernanceServiceGetInspectionRun = "/k8s.v1.K8sGovernanceService/GetInspectionRun"
 const OperationK8SGovernanceServiceIssueKubeconfig = "/k8s.v1.K8sGovernanceService/IssueKubeconfig"
@@ -32,8 +31,6 @@ type K8SGovernanceServiceHTTPServer interface {
 	// CheckDebugContainer CheckDebugContainer 持有本接口权限才能启动调试容器（打开终端时 kind = 2）：调试容器会改动 Pod
 	// （加入临时容器）并可使用允许清单内的任意调试镜像，与普通终端分开授权。接口本身只返回空对象。
 	CheckDebugContainer(context.Context, *CheckDebugContainerRequest) (*CheckDebugContainerResponse, error)
-	// GetAlertRuleTemplate GetAlertRuleTemplate K8s 告警规则模板（Prometheus 规则 YAML），供监控告警的规则导入使用。
-	GetAlertRuleTemplate(context.Context, *GetAlertRuleTemplateRequest) (*GetAlertRuleTemplateResponse, error)
 	// GetExecRecord GetExecRecord 终端录制回放内容（只有输出，不含输入）；每次读取记入审计。
 	GetExecRecord(context.Context, *GetExecRecordRequest) (*GetExecRecordResponse, error)
 	// GetInspectionRun GetInspectionRun 巡检详情：摘要与发现项。只返回当前用户数据范围内的命名空间的发现项。
@@ -64,7 +61,6 @@ func RegisterK8SGovernanceServiceHTTPServer(s *http.Server, srv K8SGovernanceSer
 	r.Handle("POST", "/api/v1/k8s/inspection", _K8SGovernanceService_RunInspection0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/k8s/exec-session/{id}/record", _K8SGovernanceService_GetExecRecord0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/k8s/debug-container", _K8SGovernanceService_CheckDebugContainer0_HTTP_Handler(srv))
-	r.Handle("GET", "/api/v1/k8s/alert-rule-template", _K8SGovernanceService_GetAlertRuleTemplate0_HTTP_Handler(srv))
 }
 
 func _K8SGovernanceService_IssueKubeconfig0_HTTP_Handler(srv K8SGovernanceServiceHTTPServer) func(ctx http.Context) error {
@@ -250,31 +246,10 @@ func _K8SGovernanceService_CheckDebugContainer0_HTTP_Handler(srv K8SGovernanceSe
 	}
 }
 
-func _K8SGovernanceService_GetAlertRuleTemplate0_HTTP_Handler(srv K8SGovernanceServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in GetAlertRuleTemplateRequest
-		if err := ctx.BindQuery(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationK8SGovernanceServiceGetAlertRuleTemplate)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.GetAlertRuleTemplate(ctx, req.(*GetAlertRuleTemplateRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*GetAlertRuleTemplateResponse)
-		return ctx.Result(200, reply)
-	}
-}
-
 type K8SGovernanceServiceHTTPClient interface {
 	// CheckDebugContainer CheckDebugContainer 持有本接口权限才能启动调试容器（打开终端时 kind = 2）：调试容器会改动 Pod
 	// （加入临时容器）并可使用允许清单内的任意调试镜像，与普通终端分开授权。接口本身只返回空对象。
 	CheckDebugContainer(ctx context.Context, req *CheckDebugContainerRequest, opts ...http.CallOption) (rsp *CheckDebugContainerResponse, err error)
-	// GetAlertRuleTemplate GetAlertRuleTemplate K8s 告警规则模板（Prometheus 规则 YAML），供监控告警的规则导入使用。
-	GetAlertRuleTemplate(ctx context.Context, req *GetAlertRuleTemplateRequest, opts ...http.CallOption) (rsp *GetAlertRuleTemplateResponse, err error)
 	// GetExecRecord GetExecRecord 终端录制回放内容（只有输出，不含输入）；每次读取记入审计。
 	GetExecRecord(ctx context.Context, req *GetExecRecordRequest, opts ...http.CallOption) (rsp *GetExecRecordResponse, err error)
 	// GetInspectionRun GetInspectionRun 巡检详情：摘要与发现项。只返回当前用户数据范围内的命名空间的发现项。
@@ -311,23 +286,6 @@ func (c *K8SGovernanceServiceHTTPClientImpl) CheckDebugContainer(ctx context.Con
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationK8SGovernanceServiceCheckDebugContainer),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAlertRuleTemplate GetAlertRuleTemplate K8s 告警规则模板（Prometheus 规则 YAML），供监控告警的规则导入使用。
-func (c *K8SGovernanceServiceHTTPClientImpl) GetAlertRuleTemplate(ctx context.Context, in *GetAlertRuleTemplateRequest, opts ...http.CallOption) (*GetAlertRuleTemplateResponse, error) {
-	var out GetAlertRuleTemplateResponse
-	pattern := "/api/v1/k8s/alert-rule-template"
-	path := http.BuildPath(pattern, in, http.WithQueryParams())
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.Operation(OperationK8SGovernanceServiceGetAlertRuleTemplate),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

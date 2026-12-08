@@ -55,6 +55,10 @@ const (
 	maxRecoveryQueries = 20
 	// recoveryConcurrency 恢复取值查询的并发数。
 	recoveryConcurrency = 4
+	// defaultMaxActionAlerts 一条规则一轮评估里至多为多少个事件入队事件动作的缺省值。
+	defaultMaxActionAlerts = 20
+	// actionLimitPrefix 有事件因超过每轮上限而没有执行事件动作时，任务 last_error 与判定记录 error 里那段说明的固定前缀。
+	actionLimitPrefix = "action limit: "
 )
 
 // EvaluatorOptions 评估器参数。
@@ -65,6 +69,8 @@ type EvaluatorOptions struct {
 	Lease time.Duration
 	// QueryTimeoutMax 单次查询超时的上限。
 	QueryTimeoutMax time.Duration
+	// MaxActionAlerts 一条规则一轮评估里至多为多少个事件入队事件动作（只对评估任务有意义）。
+	MaxActionAlerts int
 }
 
 // EvaluatorUsecase 评估器：领取到期任务 → 查询数据源 → 状态机 → 单事务落库。
@@ -98,12 +104,15 @@ func NewEvaluatorUsecase(tasks TaskRepo, rules RuleRepo, rounds RoundRepo, cache
 	return &EvaluatorUsecase{
 		tasks: tasks, rules: rules, rounds: rounds, cache: cache, inhibits: inhibits, stats: stats, obs: obs, log: log,
 		newID: idgen.NewID, render: renderAnnotations, breaker: newDSBreaker(nil),
-		opts: EvaluatorOptions{Batch: 10, Lease: time.Minute, QueryTimeoutMax: promclient.MaxTimeout},
+		opts: EvaluatorOptions{Batch: 10, Lease: time.Minute, QueryTimeoutMax: promclient.MaxTimeout, MaxActionAlerts: defaultMaxActionAlerts},
 	}
 }
 
 // WithOptions 注入参数（非法值保持缺省）。
 func (uc *EvaluatorUsecase) WithOptions(o EvaluatorOptions) *EvaluatorUsecase {
+	if o.MaxActionAlerts > 0 {
+		uc.opts.MaxActionAlerts = o.MaxActionAlerts
+	}
 	if o.Batch > 0 {
 		uc.opts.Batch = o.Batch
 	}
@@ -116,18 +125,28 @@ func (uc *EvaluatorUsecase) WithOptions(o EvaluatorOptions) *EvaluatorUsecase {
 	return uc
 }
 
-// RunOnce 领取一批到期任务并发评估（并发度即批大小；对单个数据源的并发另受其并发槽约束），
-// 返回领取数（> 0 时循环立即进入下一轮）。批内不串行：一个慢数据源上的任务不会让同批其余任务
-// 攥着租约排队。
+// RunOnce 领取一批到期任务并发评估，等它们全部结束后返回领取数（并发度即批大小；对单个数据源的并发另受其
+// 并发槽约束）。批内不串行：一个慢数据源上的任务不会让同批其余任务攥着租约排队。后台循环用的是 Pool：
+// 同样的领取与执行，但空出槽位就再领取，不等整批结束。
 //
 // 停机：ctx 在领取后已取消则整批归还（其他实例可立刻重领）；已开始的任务在不受取消的 ctx 上跑完
 // （受自身超时约束），避免把「被取消的查询」落成一轮查询错误。进程被强杀时租约到期即可被重领。
 func (uc *EvaluatorUsecase) RunOnce(ctx context.Context, token string) (int, error) {
-	if err := refreshCaches(ctx, uc.cache, uc.inhibits); err != nil || uc.inhibits.View() == nil {
-		// 启动瞬间另一条循环正在做首次加载（err 为 nil）：本轮空转，不算故障。
-		return 0, err
-	}
-	return claimAndRun(ctx, uc.tasks, token, uc.opts, uc.log, uc.evaluateOne)
+	p := uc.Pool(token)
+	n, err := p.fill(ctx, p)
+	p.Drain(context.WithoutCancel(ctx))
+	return n, err
+}
+
+// Pool 属主令牌为 token 的评估循环的工作池（须在 WithOptions 之后创建：槽数取批大小）。
+func (uc *EvaluatorUsecase) Pool(token string) *TaskPool {
+	return newTaskPool(uc.opts.Batch, func(ctx context.Context, p *TaskPool) (int, error) {
+		if err := refreshCaches(ctx, uc.cache, uc.inhibits); err != nil || uc.inhibits.View() == nil {
+			// 启动瞬间另一条循环正在做首次加载（err 为 nil）：本轮空转，不算故障。
+			return 0, err
+		}
+		return p.claimAndRun(ctx, uc.tasks, token, uc.opts, uc.log, uc.evaluateOne)
+	})
 }
 
 // refreshCaches 刷新配置缓存与（可选的）抑制快照。启动瞬间别的循环正在做首次加载时返回 nil：
@@ -143,29 +162,14 @@ func refreshCaches(ctx context.Context, cache *ConfigCache, inhibits *InhibitCac
 	return err
 }
 
-// claimAndRun 领取一批到期任务并发执行（评估任务与记录规则任务共用），返回领取数。
+// claimAndRun 领取一批到期任务并发执行并等它们全部结束（评估任务与记录规则任务共用），返回领取数。
 func claimAndRun(ctx context.Context, tasks TaskRepo, token string, o EvaluatorOptions, log *slog.Logger,
 	run func(ctx context.Context, task *Task),
 ) (int, error) {
-	claimed, err := tasks.Claim(ctx, token, o.Batch, o.Lease, o.QueryTimeoutMax, leaseMargin)
-	if err != nil {
-		return 0, fmt.Errorf("claim tasks: %w", err)
-	}
-	work := context.WithoutCancel(ctx)
-	if ctx.Err() != nil {
-		releaseTasks(work, tasks, token, claimed, 0, log)
-		return len(claimed), nil
-	}
-	var g errgroup.Group
-	for _, task := range claimed {
-		g.Go(func() error {
-			defer recoverTask(work, tasks, task, log)
-			run(work, task)
-			return nil
-		})
-	}
-	_ = g.Wait()
-	return len(claimed), nil
+	p := newTaskPool(o.Batch, nil)
+	n, err := p.claimAndRun(ctx, tasks, token, o, log, run)
+	p.Drain(context.WithoutCancel(ctx))
+	return n, err
 }
 
 // recoverTask 兜住单个任务执行中的 panic（须直接 defer）。errgroup 与 kit/loop 都不 recover：一条规则的脏配置 /
@@ -191,11 +195,17 @@ type queryPanic struct {
 // fanOut 并发执行 run(0..n-1) 并等全部返回。子 goroutine 里的 panic 不会被任务 goroutine 的 recover 兜住：
 // 在这里接住，等全部返回后回到调用方 goroutine 上重新抛出（带原始堆栈），交给 claimAndRun 的 recoverTask
 // 按引擎自身故障处理。
-func fanOut(n int, run func(i int)) {
+func fanOut(n int, run func(i int)) { fanOutLimit(n, 0, run) }
+
+// fanOutLimit 同 fanOut，至多同时执行 limit 个（≤ 0 = 不限）。
+func fanOutLimit(n, limit int, run func(i int)) {
 	var (
 		g        errgroup.Group
 		panicked atomic.Pointer[queryPanic]
 	)
+	if limit > 0 {
+		g.SetLimit(limit)
+	}
 	for i := range n {
 		g.Go(func() error {
 			defer func() {
@@ -341,9 +351,10 @@ func (uc *EvaluatorUsecase) evaluate(ctx context.Context, task *Task, start time
 		Rule: rule, DatasourceID: task.DatasourceID, Samples: mergeSamples(rule, task.DatasourceID, q.results, pipe, cis),
 		Incomplete: incomplete != "", LastStatus: task.LastStatus, LastEval: task.LastEval, Postponed: task.Postponed,
 		Mutes: uc.cache.Mutes(rule, task.DatasourceID, now), Inhibits: uc.inhibits.View(), CIs: cis,
-		Escalation: uc.cache.Escalation(rule.EscalationID), Now: now, NewID: uc.newID,
+		Escalation: uc.cache.Escalation(rule.EscalationID), Now: now, NewID: uc.newID, MaxActionAlerts: uc.opts.MaxActionAlerts,
 	}
-	round.Error = truncate(joinNotes(incomplete, labelLimitNote(in.Samples.Limited), dropErrorNote(in.Samples.DropErrors)), maxErrorBytes)
+	notes := joinNotes(incomplete, labelLimitNote(in.Samples.Limited), dropErrorNote(in.Samples.DropErrors))
+	round.Error = truncate(notes, maxErrorBytes)
 	// 任务此前处于连续查询错误：这一轮评估成了，随任务写回同事务写一条恢复事件（只在故障事件发过时才真的写入）。
 	if !task.ErrorSince.IsZero() {
 		if round.EngineEvent, err = ruleRecoveredEvent(uc.newID, task, rule.Name, h.Info.Name, now); err != nil {
@@ -361,6 +372,7 @@ func (uc *EvaluatorUsecase) evaluate(ctx context.Context, task *Task, start time
 				return nil, err
 			}
 			round.Transition = &out.Transition
+			round.Error = truncate(joinNotes(notes, actionLimitNote(out.Transition.ActionsSkipped, in.MaxActionAlerts)), maxErrorBytes)
 			round.Status = roundStatus(out.Transition.FiringCount, in.Samples.Series)
 			round.Series, round.Anomalies, round.Recovered = in.Samples.Series, out.Anomalies, out.Recovered
 			round.Detail.Points, round.Detail.Truncated = out.Points, out.Truncated
@@ -386,6 +398,13 @@ func (uc *EvaluatorUsecase) evaluate(ctx context.Context, task *Task, start time
 		return "", err
 	}
 	uc.logOutcome(ctx, task, rule, h, round)
+	if n := round.Transition.ActionsSkipped; n > 0 {
+		// 只在有新事件超限的那一轮出现，不会逐轮刷屏。
+		uc.obs.AddActionsSkipped(ctx, n)
+		uc.log.WarnContext(ctx, "rule fired more alerts in one round than the action limit: the rest got no ticket / workflow / AI summary",
+			"rule_id", task.RuleID, "rule_name", rule.Name, "datasource_id", task.DatasourceID, "datasource_name", h.Info.Name,
+			"skipped", n, "limit", in.MaxActionAlerts)
+	}
 	var kinds [monitorcontract.NotifyKindEscalation + 1]int
 	for i := range round.Transition.Outbox {
 		kinds[round.Transition.Outbox[i].Kind]++
@@ -449,6 +468,15 @@ func labelLimitNote(series int32) string {
 	return labelLimitPrefix + strconv.Itoa(int(series)) + " series exceeded the label limits (at most " +
 		strconv.Itoa(maxSeriesLabels) + " labels per series, " + strconv.Itoa(maxLabelNameBytes) + " bytes per name, " +
 		strconv.Itoa(maxLabelValueBytes) + " bytes per value); extra labels were dropped and long values truncated"
+}
+
+// actionLimitNote 说明有多少个事件因超过每轮上限而没有执行事件动作（事件照常建立与通知）；0 个时为空串。
+func actionLimitNote(skipped, limit int) string {
+	if skipped == 0 {
+		return ""
+	}
+	return actionLimitPrefix + strconv.Itoa(skipped) + " alerts beyond the per-round limit of " + strconv.Itoa(limit) +
+		" got no automatic ticket / workflow / AI summary"
 }
 
 // dropErrorNote 说明有多少条序列的条件丢弃表达式渲染失败（这些序列没有被丢弃，照常判定）；0 条时为空串。
@@ -581,24 +609,20 @@ func (uc *EvaluatorUsecase) recoveryValues(ctx context.Context, h *DatasourceHan
 	// 恢复取值整体（等槽 + 查询）不超过一个查询超时：没赶上的事件只是没有恢复值。
 	qctx, cancel := context.WithTimeout(ctx, h.Timeout()+time.Second)
 	defer cancel()
-	var g errgroup.Group
-	g.SetLimit(recoveryConcurrency)
-	for i, st := range due {
-		g.Go(func() error {
-			expr, rendered := renderRecoveryExpr(tpl, decodeLabels(st.Labels), st.Value)
-			if !rendered {
-				return nil
-			}
-			res, err := h.Query(qctx, time.Time{}, expr)
-			if err != nil || len(res.Series) == 0 || len(res.Series[0].Points) == 0 {
-				return nil
-			}
-			points := res.Series[0].Points
-			values[i], ok[i] = points[len(points)-1].Value, true
-			return nil
-		})
-	}
-	_ = g.Wait()
+	// 子 goroutine 里的 panic 同判定查询一样接回任务 goroutine（fanOut），由 recoverTask 归还任务，不带垮进程。
+	fanOutLimit(len(due), recoveryConcurrency, func(i int) {
+		st := due[i]
+		expr, rendered := renderRecoveryExpr(tpl, decodeLabels(st.Labels), st.Value)
+		if !rendered {
+			return
+		}
+		res, err := h.Query(qctx, time.Time{}, expr)
+		if err != nil || len(res.Series) == 0 || len(res.Series[0].Points) == 0 {
+			return
+		}
+		points := res.Series[0].Points
+		values[i], ok[i] = points[len(points)-1].Value, true
+	})
 	out := make(map[string]float64, len(due))
 	for i, st := range due {
 		if ok[i] {

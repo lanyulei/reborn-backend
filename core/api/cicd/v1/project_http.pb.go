@@ -21,6 +21,7 @@ const OperationCicdProjectServiceCreateCicdEnvironment = "/cicd.v1.CicdProjectSe
 const OperationCicdProjectServiceCreateCicdProject = "/cicd.v1.CicdProjectService/CreateCicdProject"
 const OperationCicdProjectServiceDeleteCicdEnvironment = "/cicd.v1.CicdProjectService/DeleteCicdEnvironment"
 const OperationCicdProjectServiceDeleteCicdProject = "/cicd.v1.CicdProjectService/DeleteCicdProject"
+const OperationCicdProjectServiceDeleteCicdProjectRoleScope = "/cicd.v1.CicdProjectService/DeleteCicdProjectRoleScope"
 const OperationCicdProjectServiceGetCicdProject = "/cicd.v1.CicdProjectService/GetCicdProject"
 const OperationCicdProjectServiceGetCicdRoleScope = "/cicd.v1.CicdProjectService/GetCicdRoleScope"
 const OperationCicdProjectServiceListCicdEnvironments = "/cicd.v1.CicdProjectService/ListCicdEnvironments"
@@ -28,6 +29,7 @@ const OperationCicdProjectServiceListCicdProjectOptions = "/cicd.v1.CicdProjectS
 const OperationCicdProjectServiceListCicdProjects = "/cicd.v1.CicdProjectService/ListCicdProjects"
 const OperationCicdProjectServiceLockCicdEnvironment = "/cicd.v1.CicdProjectService/LockCicdEnvironment"
 const OperationCicdProjectServiceReplaceCicdRoleScope = "/cicd.v1.CicdProjectService/ReplaceCicdRoleScope"
+const OperationCicdProjectServiceSetCicdProjectRoleScope = "/cicd.v1.CicdProjectService/SetCicdProjectRoleScope"
 const OperationCicdProjectServiceUpdateCicdEnvironment = "/cicd.v1.CicdProjectService/UpdateCicdEnvironment"
 const OperationCicdProjectServiceUpdateCicdProject = "/cicd.v1.CicdProjectService/UpdateCicdProject"
 
@@ -41,6 +43,8 @@ type CicdProjectServiceHTTPServer interface {
 	DeleteCicdEnvironment(context.Context, *DeleteCicdEnvironmentRequest) (*DeleteCicdEnvironmentResponse, error)
 	// DeleteCicdProject DeleteCicdProject 删除项目；仍有应用或流水线时返回 409 CICD_PROJECT_IN_USE。
 	DeleteCicdProject(context.Context, *DeleteCicdProjectRequest) (*DeleteCicdProjectResponse, error)
+	// DeleteCicdProjectRoleScope DeleteCicdProjectRoleScope 移除某个角色在单个项目上的档位（只动这一条；本来就没有时同样成功）。
+	DeleteCicdProjectRoleScope(context.Context, *DeleteCicdProjectRoleScopeRequest) (*DeleteCicdProjectRoleScopeResponse, error)
 	// GetCicdProject GetCicdProject 查询项目详情（含环境列表）。
 	GetCicdProject(context.Context, *GetCicdProjectRequest) (*GetCicdProjectResponse, error)
 	// GetCicdRoleScope GetCicdRoleScope 查询某个角色的项目数据范围。
@@ -56,6 +60,8 @@ type CicdProjectServiceHTTPServer interface {
 	LockCicdEnvironment(context.Context, *LockCicdEnvironmentRequest) (*LockCicdEnvironmentResponse, error)
 	// ReplaceCicdRoleScope ReplaceCicdRoleScope 整组替换某个角色的项目数据范围。
 	ReplaceCicdRoleScope(context.Context, *ReplaceCicdRoleScopeRequest) (*ReplaceCicdRoleScopeResponse, error)
+	// SetCicdProjectRoleScope SetCicdProjectRoleScope 设置某个角色在单个项目上的档位（只动这一条，不影响该角色在其他项目的范围）。
+	SetCicdProjectRoleScope(context.Context, *SetCicdProjectRoleScopeRequest) (*SetCicdProjectRoleScopeResponse, error)
 	// UpdateCicdEnvironment UpdateCicdEnvironment 编辑环境（整体替换；名称不可改）。
 	UpdateCicdEnvironment(context.Context, *UpdateCicdEnvironmentRequest) (*UpdateCicdEnvironmentResponse, error)
 	// UpdateCicdProject UpdateCicdProject 编辑项目（标识不可改）。version 不一致返回 409 CICD_VERSION_CONFLICT。
@@ -77,6 +83,8 @@ func RegisterCicdProjectServiceHTTPServer(s *http.Server, srv CicdProjectService
 	r.Handle("POST", "/api/v1/cicd/environment/{id}:lock", _CicdProjectService_LockCicdEnvironment0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cicd/role-scope/{role_id}", _CicdProjectService_GetCicdRoleScope0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/cicd/role-scope/{role_id}", _CicdProjectService_ReplaceCicdRoleScope0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/v1/cicd/role-scope/{role_id}/project/{project_id}", _CicdProjectService_SetCicdProjectRoleScope0_HTTP_Handler(srv))
+	r.Handle("DELETE", "/api/v1/cicd/role-scope/{role_id}/project/{project_id}", _CicdProjectService_DeleteCicdProjectRoleScope0_HTTP_Handler(srv))
 }
 
 func _CicdProjectService_ListCicdProjects0_HTTP_Handler(srv CicdProjectServiceHTTPServer) func(ctx http.Context) error {
@@ -356,6 +364,50 @@ func _CicdProjectService_ReplaceCicdRoleScope0_HTTP_Handler(srv CicdProjectServi
 	}
 }
 
+func _CicdProjectService_SetCicdProjectRoleScope0_HTTP_Handler(srv CicdProjectServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SetCicdProjectRoleScopeRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdProjectServiceSetCicdProjectRoleScope)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SetCicdProjectRoleScope(ctx, req.(*SetCicdProjectRoleScopeRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SetCicdProjectRoleScopeResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CicdProjectService_DeleteCicdProjectRoleScope0_HTTP_Handler(srv CicdProjectServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteCicdProjectRoleScopeRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdProjectServiceDeleteCicdProjectRoleScope)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteCicdProjectRoleScope(ctx, req.(*DeleteCicdProjectRoleScopeRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DeleteCicdProjectRoleScopeResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type CicdProjectServiceHTTPClient interface {
 	// CreateCicdEnvironment CreateCicdEnvironment 新建环境；名称重复返回 409 CICD_ENV_EXISTS。
 	CreateCicdEnvironment(ctx context.Context, req *CreateCicdEnvironmentRequest, opts ...http.CallOption) (rsp *CreateCicdEnvironmentResponse, err error)
@@ -366,6 +418,8 @@ type CicdProjectServiceHTTPClient interface {
 	DeleteCicdEnvironment(ctx context.Context, req *DeleteCicdEnvironmentRequest, opts ...http.CallOption) (rsp *DeleteCicdEnvironmentResponse, err error)
 	// DeleteCicdProject DeleteCicdProject 删除项目；仍有应用或流水线时返回 409 CICD_PROJECT_IN_USE。
 	DeleteCicdProject(ctx context.Context, req *DeleteCicdProjectRequest, opts ...http.CallOption) (rsp *DeleteCicdProjectResponse, err error)
+	// DeleteCicdProjectRoleScope DeleteCicdProjectRoleScope 移除某个角色在单个项目上的档位（只动这一条；本来就没有时同样成功）。
+	DeleteCicdProjectRoleScope(ctx context.Context, req *DeleteCicdProjectRoleScopeRequest, opts ...http.CallOption) (rsp *DeleteCicdProjectRoleScopeResponse, err error)
 	// GetCicdProject GetCicdProject 查询项目详情（含环境列表）。
 	GetCicdProject(ctx context.Context, req *GetCicdProjectRequest, opts ...http.CallOption) (rsp *GetCicdProjectResponse, err error)
 	// GetCicdRoleScope GetCicdRoleScope 查询某个角色的项目数据范围。
@@ -381,6 +435,8 @@ type CicdProjectServiceHTTPClient interface {
 	LockCicdEnvironment(ctx context.Context, req *LockCicdEnvironmentRequest, opts ...http.CallOption) (rsp *LockCicdEnvironmentResponse, err error)
 	// ReplaceCicdRoleScope ReplaceCicdRoleScope 整组替换某个角色的项目数据范围。
 	ReplaceCicdRoleScope(ctx context.Context, req *ReplaceCicdRoleScopeRequest, opts ...http.CallOption) (rsp *ReplaceCicdRoleScopeResponse, err error)
+	// SetCicdProjectRoleScope SetCicdProjectRoleScope 设置某个角色在单个项目上的档位（只动这一条，不影响该角色在其他项目的范围）。
+	SetCicdProjectRoleScope(ctx context.Context, req *SetCicdProjectRoleScopeRequest, opts ...http.CallOption) (rsp *SetCicdProjectRoleScopeResponse, err error)
 	// UpdateCicdEnvironment UpdateCicdEnvironment 编辑环境（整体替换；名称不可改）。
 	UpdateCicdEnvironment(ctx context.Context, req *UpdateCicdEnvironmentRequest, opts ...http.CallOption) (rsp *UpdateCicdEnvironmentResponse, err error)
 	// UpdateCicdProject UpdateCicdProject 编辑项目（标识不可改）。version 不一致返回 409 CICD_VERSION_CONFLICT。
@@ -457,6 +513,23 @@ func (c *CicdProjectServiceHTTPClientImpl) DeleteCicdProject(ctx context.Context
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationCicdProjectServiceDeleteCicdProject),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteCicdProjectRoleScope DeleteCicdProjectRoleScope 移除某个角色在单个项目上的档位（只动这一条；本来就没有时同样成功）。
+func (c *CicdProjectServiceHTTPClientImpl) DeleteCicdProjectRoleScope(ctx context.Context, in *DeleteCicdProjectRoleScopeRequest, opts ...http.CallOption) (*DeleteCicdProjectRoleScopeResponse, error) {
+	var out DeleteCicdProjectRoleScopeResponse
+	pattern := "/api/v1/cicd/role-scope/{role_id}/project/{project_id}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationCicdProjectServiceDeleteCicdProjectRoleScope),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
@@ -579,6 +652,24 @@ func (c *CicdProjectServiceHTTPClientImpl) ReplaceCicdRoleScope(ctx context.Cont
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationCicdProjectServiceReplaceCicdRoleScope),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetCicdProjectRoleScope SetCicdProjectRoleScope 设置某个角色在单个项目上的档位（只动这一条，不影响该角色在其他项目的范围）。
+func (c *CicdProjectServiceHTTPClientImpl) SetCicdProjectRoleScope(ctx context.Context, in *SetCicdProjectRoleScopeRequest, opts ...http.CallOption) (*SetCicdProjectRoleScopeResponse, error) {
+	var out SetCicdProjectRoleScopeResponse
+	pattern := "/api/v1/cicd/role-scope/{role_id}/project/{project_id}"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCicdProjectServiceSetCicdProjectRoleScope),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)

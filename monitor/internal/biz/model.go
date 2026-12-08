@@ -380,6 +380,8 @@ type Transition struct {
 	Actions []ActionInsert
 	// FiringCount 本轮之后持有活跃告警的序列数（告警中 + 留观中）。
 	FiringCount int32
+	// ActionsSkipped 本轮因超过每轮上限（RoundInput.MaxActionAlerts）而没有入队事件动作的事件数。
+	ActionsSkipped int
 }
 
 // Round 一轮评估的落库内容：判定记录 + 任务写回 +（可选的）状态变更。

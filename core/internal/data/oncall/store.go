@@ -559,12 +559,14 @@ func (t *txn) PurgeDeletedScheduleShifts(ctx context.Context, olderThan time.Dur
 
 // ListDueDigests implements biz.Tx：本地时刻在播报时刻之后 30 分钟内且当日未播报的启用
 // 值班表（窗口用于避免当天晚些时候才设置播报时刻时立刻补发）。
+// 「当日播报时刻」先按值班表时区换算回绝对时刻再与 now 相减：直接拿两个本地时间相减的话，夏令时拨快当天、播报
+// 时刻落在被跳过的那一小时里（如 02:10）时，差值一出现就超过 30 分钟，当天永远不命中；换算后该时刻顺延到拨快之后。
 func (t *txn) ListDueDigests(ctx context.Context, now time.Time, limit int) ([]*biz.Schedule, error) {
 	rows, err := t.tx.Query(ctx,
 		"SELECT "+scheduleSelectColumns+` FROM oncall_schedule sc
 		 WHERE sc.delete_time IS NULL AND sc.status = $3 AND sc.digest_time IS NOT NULL
 		   AND (sc.last_digest_date IS NULL OR sc.last_digest_date < ($1::timestamptz AT TIME ZONE sc.timezone)::date)
-		   AND ($1::timestamptz AT TIME ZONE sc.timezone) - (($1::timestamptz AT TIME ZONE sc.timezone)::date + sc.digest_time)
+		   AND $1::timestamptz - ((($1::timestamptz AT TIME ZONE sc.timezone)::date + sc.digest_time) AT TIME ZONE sc.timezone)
 		       BETWEEN interval '0' AND interval '30 minutes'
 		 ORDER BY sc.id LIMIT $2 FOR UPDATE OF sc SKIP LOCKED`, now, limit, biz.StatusEnabled)
 	if err != nil {

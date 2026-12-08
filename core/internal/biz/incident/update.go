@@ -104,7 +104,7 @@ func (uc *UpdateUsecase) Create(ctx context.Context, userID, incidentID string, 
 		return nil, err
 	}
 	var out *Update
-	_, err = uc.inc.userMutate(ctx, userID, incidentID, func(m *mutation, a access) error {
+	_, err = uc.inc.userMutate(ctx, userID, incidentID, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -308,7 +308,7 @@ func (uc *UpdateUsecase) CreateShare(ctx context.Context, userID, incidentID, na
 	if err := uc.r.Shares.Create(ctx, l); err != nil {
 		return nil, "", err
 	}
-	_, err = uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
+	_, err = uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
 		m.event(EventNotify, EventDetail{Text: "创建了只读分享链接「" + name + "」"})
 		return nil
 	})

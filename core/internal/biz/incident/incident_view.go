@@ -26,6 +26,11 @@ func (uc *IncidentUsecase) accessOf(ctx context.Context, userID string, inc *Inc
 	if err != nil {
 		return access{}, err
 	}
+	return roleOf(admin, userID, inc, members), nil
+}
+
+// roleOf 由超管标记与故障的指挥 / 成员得出角色（不读库）。
+func roleOf(admin bool, userID string, inc *Incident, members []*Member) access {
 	a := access{admin: admin, commander: inc.CommanderID != "" && inc.CommanderID == userID}
 	for _, m := range members {
 		if m.UserID != userID {
@@ -38,7 +43,7 @@ func (uc *IncidentUsecase) accessOf(ctx context.Context, userID string, inc *Inc
 			a.watcher = true
 		}
 	}
-	return a, nil
+	return a
 }
 
 // View 故障及其展示信息。

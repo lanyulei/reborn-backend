@@ -456,6 +456,9 @@ type DocumentRepo interface {
 	// 乐观锁：只命中 version 仍等于 expectedVersion（调用方读到的版本）的行，否则返回 ErrDocumentConflict。
 	// ctx 携带事务时在事务内执行。
 	Update(ctx context.Context, d *Document, expectedVersion int32) error
+	// LockUnchanged 事务内锁住文档行并核对 update_time 仍等于 base（按微秒比较）：不等返回 ErrDocumentConflict，
+	// 文档不存在返回 ErrDocumentNotFound。必须在 ctx 携带的事务内调用，随后的 Update 才与核对原子。
+	LockUnchanged(ctx context.Context, id string, base time.Time) error
 	// SetTags 覆盖用户标签（与 AI 标签写入互不覆盖的专用路径）；ctx 携带事务时在事务内执行。
 	SetTags(ctx context.Context, id string, tags []string) error
 	// Get 取未删除文档；不存在返回 ErrDocumentNotFound。ctx 携带事务时在事务内执行。
@@ -511,8 +514,8 @@ type ChunkRepo interface {
 	SetEmbeddings(ctx context.Context, items []EmbeddingUpdate) error
 	// FullText 全文召回：tsquery 为 to_tsquery('simple', …) 的表达式。
 	FullText(ctx context.Context, tsquery string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*ChunkHit, error)
-	// Vector 向量召回（余弦相似度）。
-	Vector(ctx context.Context, vector []float32, unrestricted bool, spaceIDs, tags []string, limit int) ([]*ChunkHit, error)
+	// Vector 向量召回（余弦相似度）：只比较由 model 生成的向量（换模型后尚未重建的旧向量与查询向量不在同一空间）。
+	Vector(ctx context.Context, vector []float32, model string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*ChunkHit, error)
 	// Titles 标题召回（trgm 相似度 / 包含）。
 	Titles(ctx context.Context, query string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*DocHit, error)
 	// Sections 取若干节的正文（同文档同标题路径的分块按序拼接，各节裁到 maxChars）。

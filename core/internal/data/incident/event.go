@@ -35,7 +35,7 @@ func scanEvent(scan func(dest ...any) error) (*biz.Event, error) {
 }
 
 func (r *eventRepo) query(ctx context.Context, what, tail string, args []any) ([]*biz.Event, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+eventColumns+" FROM incident_event e WHERE "+tail, args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+eventColumns+" FROM incident_event e WHERE "+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -76,7 +76,7 @@ func (r *eventRepo) List(ctx context.Context, incidentID string, f biz.TimelineF
 		where += " AND e.pinned"
 	}
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_event e WHERE "+where, a.args...).Scan(&total); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_event e WHERE "+where, a.args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count incident events: %w", err)
 	}
 	items, err := r.query(ctx, "list incident events", where+" ORDER BY e.create_time, e.id LIMIT "+a.add(pageSize)+" OFFSET "+a.add((page-1)*pageSize), a.args)
@@ -85,7 +85,7 @@ func (r *eventRepo) List(ctx context.Context, incidentID string, f biz.TimelineF
 
 // Get implements biz.EventRepo.
 func (r *eventRepo) Get(ctx context.Context, incidentID, eventID string) (*biz.Event, error) {
-	ev, err := scanEvent(r.data.Pool.QueryRow(ctx, "SELECT "+eventColumns+" FROM incident_event e WHERE e.incident_id = $1 AND e.id = $2", incidentID, eventID).Scan)
+	ev, err := scanEvent(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+eventColumns+" FROM incident_event e WHERE e.incident_id = $1 AND e.id = $2", incidentID, eventID).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrNotFound, "get incident event")
 	}

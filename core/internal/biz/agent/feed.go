@@ -1,14 +1,11 @@
 package biz
 
 import (
-	"bytes"
 	"context"
 	"slices"
 	"sort"
-	"text/template"
 	"time"
 
-	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
@@ -194,23 +191,11 @@ func (uc *TriggerUsecase) fireFeed(ctx context.Context, src feedSource, ft *Feed
 
 // renderFeedPrompt 用事件渲染提示模板（text/template，不开放函数之外的能力；引用不存在的字段报错）。
 func renderFeedPrompt(tpl string, ev *FeedEvent) (string, error) {
-	t, err := template.New("prompt").Option("missingkey=error").Parse(tpl)
-	if err != nil {
-		return "", agentInvalidf("prompt template is invalid: %v", err)
-	}
 	data := *ev
 	if data.Fields == nil {
 		data.Fields = map[string]string{}
 	}
-	var buf bytes.Buffer
-	if err := t.Execute(&buf, data); err != nil {
-		return "", agentInvalidf("prompt template failed to render: %v", err)
-	}
-	out := buf.String()
-	if len(out) > aicontract.AgentRunMaxPromptBytes {
-		return "", agentInvalidf("rendered prompt exceeds %d bytes", aicontract.AgentRunMaxPromptBytes)
-	}
-	return out, nil
+	return renderPrompt(tpl, data)
 }
 
 // validateFeedTrigger 事件流触发器的参数：来源可用、级别 1–4、冷却不低于下限、模板能渲染。

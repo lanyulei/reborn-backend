@@ -51,8 +51,11 @@ func NewMonitorChangeMarks(feed *bizcicd.ChangeFeedUsecase) []bizmonitor.ChangeM
 // ---------------------------------------------------------------------------
 
 const (
-	// cicdAlertScan 每个线索至多读取的告警数；cicdAlertNamespaces 至多查几个命名空间（环境的目标数上限）。
-	cicdAlertScan       = 50
+	// cicdAlertScan 每个线索每页读取的告警数；cicdAlertPages 每个线索至多翻几页（共享命名空间里别的应用的告警
+	// 再多，本应用的那条也不会被截掉；上限只防极端情况下无界地读）；cicdAlertNamespaces 至多查几个命名空间
+	// （环境的目标数上限）。
+	cicdAlertScan       = 200
+	cicdAlertPages      = 10
 	cicdAlertNamespaces = 10
 )
 
@@ -64,7 +67,10 @@ var cicdWorkloadLabels = []string{"deployment", "statefulset", "daemonset", "rol
 
 // cicdAlertProbe implements bizcicd.AlertProbe。归属口径见 cicdAlertMatches（监控告警与应用之间没有外键，只能靠标签）。
 //
-// 只看「告警中、未屏蔽、未被抑制、级别严重及以上、首次触发不早于 since」的事件；两类线索都走 labels 的 GIN 索引（@>）并限量。
+// 只看「告警中、未屏蔽、未被抑制、级别严重及以上、首次触发不早于 since」的事件，并排除发布前就已存在的问题
+// （AlertFilter.NewSince：同指纹的上一条事件在 since 之前触发、之后才被关闭 / 恢复——手动关闭、停用再启用规则
+// 后引擎重建的事件，首次触发时间虽新，却不是这次发布带来的）。两类线索都走 labels 的 GIN 索引（@>），
+// 按 (首次触发时间, ID) 游标翻页读完（有页数上限），归属判定在全部结果上做。
 type cicdAlertProbe struct {
 	alerts bizmonitor.AlertRepo
 }
@@ -76,20 +82,28 @@ func NewCicdAlertProbe(alerts bizmonitor.AlertRepo) bizcicd.AlertProbe {
 
 // FiringSince implements bizcicd.AlertProbe.
 func (p cicdAlertProbe) FiringSince(ctx context.Context, ref bizcicd.AlertAppRef, since time.Time) (int, string, error) {
-	unmuted := false
+	unmuted, uninhibited := false, false
 	matched := map[string]*bizmonitor.Alert{}
 	scan := func(labels map[string]string) error {
-		items, err := p.alerts.Scan(ctx, bizmonitor.AlertFilter{
-			Groups: bizmonitor.GroupFilter{All: true}, Statuses: []int32{mc.AlertFiring}, Severities: cicdAlertSeverities,
-			Muted: &unmuted, Labels: labels, FireStart: &since,
-		}, cicdAlertScan)
-		if err != nil {
-			return err
-		}
-		for _, a := range items {
-			if !a.Inhibited && cicdAlertMatches(a.Labels, ref) {
-				matched[a.ID] = a
+		cursor := &bizmonitor.AlertCursor{FirstFireTime: since}
+		for range cicdAlertPages {
+			items, err := p.alerts.Scan(ctx, bizmonitor.AlertFilter{
+				Groups: bizmonitor.GroupFilter{All: true}, Statuses: []int32{mc.AlertFiring}, Severities: cicdAlertSeverities,
+				Muted: &unmuted, Inhibited: &uninhibited, Labels: labels, FireStart: &since, NewSince: &since, FireAfter: cursor,
+			}, cicdAlertScan)
+			if err != nil {
+				return err
 			}
+			for _, a := range items {
+				if cicdAlertMatches(a.Labels, ref) {
+					matched[a.ID] = a
+				}
+			}
+			if len(items) < cicdAlertScan {
+				break
+			}
+			last := items[len(items)-1]
+			cursor = &bizmonitor.AlertCursor{FirstFireTime: last.FirstFireTime, ID: last.ID}
 		}
 		return nil
 	}

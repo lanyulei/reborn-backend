@@ -1,0 +1,12 @@
+apiVersion: v2
+name: reborn
+description: Reborn 运维平台（core / notify / cmdb / monitor / job / k8s / ai + 前端），附带评估用的 PostgreSQL（pgvector）与 NATS JetStream
+type: application
+# Chart 自身的版本；镜像版本由 values.yaml 的 image.tag 决定（与 docker compose 的 REBORN_VERSION 同义）。
+version: 0.1.0
+appVersion: "latest"
+kubeVersion: ">=1.23.0-0"
+keywords:
+  - reborn
+  - devops
+  - itsm

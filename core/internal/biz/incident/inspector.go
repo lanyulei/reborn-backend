@@ -121,7 +121,7 @@ func (uc *InspectorUsecase) escalateOne(ctx context.Context, inc *Incident, sett
 	if err != nil {
 		return err
 	}
-	_, err = uc.inc.mutate(ctx, inc.ID, ActorSystem, "", func(m *mutation) error {
+	_, err = uc.inc.mutate(ctx, inc.ID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		if m.inc.Status != StatusOpen {
 			return errNoOp
 		}
@@ -163,7 +163,7 @@ func (uc *InspectorUsecase) stale(ctx context.Context, settings *Settings) (int,
 			return done, err
 		}
 		for _, it := range items {
-			_, err := uc.inc.mutate(ctx, it.ID, ActorSystem, "", func(m *mutation) error {
+			_, err := uc.inc.mutate(ctx, it.ID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 				if m.inc.Status != StatusResponding && m.inc.Status != StatusMitigated {
 					return errNoOp
 				}
@@ -221,7 +221,7 @@ func (uc *InspectorUsecase) reviewDue(ctx context.Context, settings *Settings) (
 			return done, err
 		}
 		for _, it := range items {
-			_, err := uc.inc.mutate(ctx, it.ID, ActorSystem, "", func(m *mutation) error {
+			_, err := uc.inc.mutate(ctx, it.ID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 				if m.inc.ReviewRemind >= stage || m.inc.ReviewStatus == ReviewDone || m.inc.ReviewStatus == ReviewNone {
 					return errNoOp
 				}
@@ -254,7 +254,7 @@ func (uc *InspectorUsecase) autoClose(ctx context.Context, settings *Settings) (
 	}
 	done := 0
 	for _, it := range items {
-		_, err := uc.inc.mutate(ctx, it.ID, ActorSystem, "", func(m *mutation) error {
+		_, err := uc.inc.mutate(ctx, it.ID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 			if m.inc.Status != StatusResolved {
 				return errNoOp
 			}

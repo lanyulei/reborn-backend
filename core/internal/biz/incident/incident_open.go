@@ -9,6 +9,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 开故障
@@ -179,6 +180,8 @@ func (uc *IncidentUsecase) open(ctx context.Context, actorType int32, actorID st
 		inc.CreateUser = ""
 	}
 	err = uc.d.Txm.WithinTx(ctx, func(tx Tx) error {
+		// 同 mutate：事务里的读取（commit 的名称解析、Webhook 订阅等）都走本事务的连接，不再向连接池要第二条。
+		ctx := txrun.NewContext(ctx, tx)
 		number, err := uc.number(ctx, tx, now)
 		if err != nil {
 			return err
@@ -229,10 +232,10 @@ func (uc *IncidentUsecase) open(ctx context.Context, actorType int32, actorID st
 		if in.AISummary && uc.x.AI != nil && uc.x.AI.Available() {
 			m.action(ActionAISummary, "", nil)
 		}
+		// 触发规则的自动处置：与开故障同事务入动作发件箱，由动作 worker 在事务之外提出建议（见 autoPropose）
+		// ——组装建议要读别的域，不能放在本事务里；入箱与开单同提交，失败由 worker 退避重试，不会丢。
 		if in.Playbook != nil && in.Playbook.PlaybookID != "" && in.Playbook.Mode >= PlaybookPropose {
-			if err := uc.autoPropose(ctx, m, in.Playbook, settings); err != nil {
-				return err
-			}
+			m.action(ActionAutoPropose, in.Playbook.PlaybookID, map[string]any{"mode": in.Playbook.Mode})
 		}
 		return m.commit(ctx)
 	})

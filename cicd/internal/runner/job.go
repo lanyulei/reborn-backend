@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -71,6 +72,8 @@ type job struct {
 	cause    cause
 	cancelFn context.CancelFunc
 	services []string
+	// reportedSteps 上次成功上报的步骤状态（只在上报循环 / 收尾里读写，两者不并发）。
+	reportedSteps []cc.StepState
 	// cacheMisses 未命中的缓存步骤：步骤全部成功后按键打包上传（见 saveCaches）。只在执行 goroutine 里读写。
 	cacheMisses []cacheMiss
 }
@@ -717,10 +720,17 @@ func (j *job) reportLoop(hardCtx context.Context, done <-chan struct{}) {
 // reportOnce 一次上报。
 func (j *job) reportOnce(ctx context.Context) error {
 	chunks := j.buf.Pending(cc.MaxLogChunks, reportMaxBytes)
-	resp, err := j.eng.Report(ctx, &cc.ReportRequest{JobID: j.task.JobID, LeaseToken: j.task.LeaseToken, Steps: j.snapshot(), Chunks: chunks})
+	// 步骤状态与上次成功上报的一样时不带（引擎对空值保留原样）：有输出的作业约每秒上报一次，不必每次都让引擎重写整组步骤。
+	snap := j.snapshot()
+	steps := snap
+	if j.reportedSteps != nil && sameSteps(j.reportedSteps, snap) {
+		steps = nil
+	}
+	resp, err := j.eng.Report(ctx, &cc.ReportRequest{JobID: j.task.JobID, LeaseToken: j.task.LeaseToken, Steps: steps, Chunks: chunks})
 	if err != nil {
 		return err
 	}
+	j.reportedSteps = snap
 	j.buf.Ack(resp.AckSeq)
 	if resp.Truncated && !j.truncated.Swap(true) {
 		// 引擎已达日志总量上限、不再保存：之后的输出不必再占缓冲与带宽（步骤状态照常上报）。
@@ -731,6 +741,20 @@ func (j *job) reportOnce(ctx context.Context) error {
 		j.interrupt(causeCancel)
 	}
 	return nil
+}
+
+// sameSteps 两组步骤状态是否逐项相同。
+func sameSteps(a, b []cc.StepState) bool {
+	sameTime := func(x, y *time.Time) bool {
+		if x == nil || y == nil {
+			return x == y
+		}
+		return x.Equal(*y)
+	}
+	return slices.EqualFunc(a, b, func(x, y cc.StepState) bool {
+		return x.No == y.No && x.Name == y.Name && x.Status == y.Status && x.ExitCode == y.ExitCode &&
+			sameTime(x.StartTime, y.StartTime) && sameTime(x.FinishTime, y.FinishTime)
+	})
 }
 
 // finalize 收尾：把剩余日志全部交出（直到缓冲排空），再上报结束。持续失败退避重试；令牌被拒等永久性错误则放弃。

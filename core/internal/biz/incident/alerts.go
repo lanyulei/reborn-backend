@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -23,13 +24,67 @@ func (uc *IncidentUsecase) Attach(ctx context.Context, userID, id string, alertI
 	if err != nil {
 		return nil, err
 	}
-	res := &AttachResult{}
+	// 迁移会改动来源故障（移出告警、写时间线），来源故障也要加行锁，与它上面的并发写（合并、自动恢复判定）互斥。
+	// 来源是谁要读了告警归属才知道，而多条故障必须按 ID 顺序一起加锁（见 mutateWith）：事务之前先无锁读出
+	// 候选来源，事务里把目标与候选一并锁住后重读归属；归属在这期间变到候选之外的（并发关联 / 合并）重来一次，
+	// 仍不稳定就按「已被他人修改」返回 409，由用户重试。
+	var res *AttachResult
 	var inc *Incident
-	inc, err = uc.mutate(ctx, id, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
+	for attempt := 0; ; attempt++ {
+		var sources []string
+		if move {
+			if sources, err = uc.alertSources(ctx, refs, id); err != nil {
+				return nil, err
+			}
 		}
+		res = &AttachResult{}
+		inc, err = uc.attach(ctx, userID, id, refs, move, sources, res)
+		if err != errSourcesChanged {
+			break
+		}
+		if attempt >= attachRetries {
+			return nil, ErrVersionConflict
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, ref := range refs {
+		uc.noteAlert(ctx, ref.ID, userID, inc)
+	}
+	views, err := uc.views(ctx, userID, []*Incident{inc}, false)
+	if err != nil {
+		return nil, err
+	}
+	res.View = views[0]
+	return res, nil
+}
+
+// attachRetries 迁移告警时来源故障在加锁前后发生变化的重试次数。
+const attachRetries = 2
+
+// errSourcesChanged 内部控制流：锁内读到的来源故障不在已加锁的候选之内。
+var errSourcesChanged = errors.New("incident: alert sources changed")
+
+// alertSources 这些告警当前所属的其它活跃故障（无锁读取，作为加锁候选）。
+func (uc *IncidentUsecase) alertSources(ctx context.Context, refs []*AlertRef, targetID string) ([]string, error) {
+	var out []string
+	for _, ref := range refs {
+		other, err := uc.d.Links.ActiveIncident(ctx, ref.ID)
+		if err != nil {
+			return nil, err
+		}
+		if other != "" && other != targetID {
+			out = append(out, other)
+		}
+	}
+	return uniq(out), nil
+}
+
+// attach 在一个写事务里关联告警：锁住目标故障与 sources（迁移的候选来源）。
+func (uc *IncidentUsecase) attach(ctx context.Context, userID, id string, refs []*AlertRef, move bool, sources []string, res *AttachResult) (*Incident, error) {
+	return uc.mutateWith(ctx, id, sources, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		a := m.access()
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -44,6 +99,8 @@ func (uc *IncidentUsecase) Attach(ctx context.Context, userID, id string, alertI
 			return invalid("an incident can link at most %d alerts", maxAlertsPerIncident)
 		}
 		var attached []string
+		// checked 已校验过权限的来源故障（迁移时）。
+		checked := map[string]struct{}{}
 		for _, ref := range refs {
 			// 先查属主再写：告警属于别的活跃故障时，INSERT 会撞部分唯一索引 uk_incident_alert_active，
 			// PostgreSQL 事务随即进入 aborted 状态，此后的语句（移出、留痕、再关联）必然以 25P02
@@ -55,6 +112,22 @@ func (uc *IncidentUsecase) Attach(ctx context.Context, userID, id string, alertI
 			if other != "" && other != m.inc.ID {
 				if !move {
 					return ErrAlertLinked
+				}
+				// 迁移会改动来源故障（移出告警、写时间线）：来源故障须已在本事务里加锁，操作者对它也须是处理人以上
+				// ——此前只校验目标故障，目标故障的处理人可以把任意活跃故障的告警搬走。
+				src := m.locked[other]
+				if src == nil {
+					return errSourcesChanged
+				}
+				if _, ok := checked[other]; !ok {
+					srcMembers, err := uc.d.Members.List(ctx, other)
+					if err != nil {
+						return err
+					}
+					if !roleOf(m.admin, userID, src, srcMembers).canHandle() {
+						return ErrForbidden
+					}
+					checked[other] = struct{}{}
 				}
 				// 从原故障移出再关联到本故障，两侧都留痕。
 				if _, err := uc.d.Links.DetachTx(ctx, m.tx, other, ref.ID); err != nil {
@@ -86,23 +159,11 @@ func (uc *IncidentUsecase) Attach(ctx context.Context, userID, id string, alertI
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	for _, ref := range refs {
-		uc.noteAlert(ctx, ref.ID, userID, inc)
-	}
-	views, err := uc.views(ctx, userID, []*Incident{inc}, false)
-	if err != nil {
-		return nil, err
-	}
-	res.View = views[0]
-	return res, nil
 }
 
 // Detach 移出告警。
 func (uc *IncidentUsecase) Detach(ctx context.Context, userID, id, alertID string) (*View, error) {
-	return uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	return uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -442,7 +503,7 @@ func (uc *IncidentUsecase) onAlertsResolved(ctx context.Context, incidentID stri
 	if unresolved {
 		return nil // 仍有告警中的告警
 	}
-	_, err = uc.mutate(ctx, incidentID, ActorSystem, "", func(m *mutation) error {
+	_, err = uc.mutate(ctx, incidentID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		inc := m.inc
 		if !IsActive(inc.Status) {
 			return errNoOp
@@ -517,7 +578,7 @@ func (uc *IncidentUsecase) autoReopenIfNeeded(ctx context.Context, inc *Incident
 	if inc.Status != StatusResolved || inc.ResolveTime == nil || uc.now().Sub(*inc.ResolveTime) > 30*time.Minute {
 		return false, nil
 	}
-	_, err := uc.mutate(ctx, inc.ID, ActorSystem, "", func(m *mutation) error {
+	_, err := uc.mutate(ctx, inc.ID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		if m.inc.Status != StatusResolved {
 			return errNoOp
 		}

@@ -26,6 +26,8 @@ const (
 	cicdAdmitInterval = 5 * time.Second
 	// cicdTimeoutInterval 运行超时扫描。
 	cicdTimeoutInterval = 30 * time.Second
+	// cicdWebhookRecoverInterval 恢复停在「处理中」的 webhook 投递（进程重启打断的后台处理）。
+	cicdWebhookRecoverInterval = time.Minute
 	// cicdArchiveInterval 日志归档。
 	cicdArchiveInterval = 5 * time.Minute
 	// cicdProbeInterval 探针到期检查；cicdDriftInterval 漂移检测。
@@ -50,6 +52,8 @@ type CicdInsight struct {
 	Probe      *bizcicd.ProbeUsecase
 	Drift      *bizcicd.DriftUsecase
 	MRCommands *bizcicd.MRCommandUsecase
+	// Triggers 恢复处理被进程重启打断的 webhook 投递。
+	Triggers *bizcicd.TriggerUsecase
 }
 
 // CicdLoops 持续交付域后台循环与事件总线消费者。
@@ -93,6 +97,7 @@ func NewCicdLoops(pipelines *bizcicd.PipelineUsecase, platform *bizcicd.Platform
 			m, err := insight.MRCommands.Sweep(ctx)
 			return n + m, err
 		}),
+		loop.New("cicd-webhook-recover", cicdWebhookRecoverInterval, logger, rec, insight.Triggers.RecoverStuck),
 		loop.New("cicd-train", cicdTrainInterval, logger, rec, trains.Run),
 		loop.New("cicd-probe", cicdProbeInterval, logger, rec, insight.Probe.Tick),
 		loop.New("cicd-drift", cicdDriftInterval, logger, rec, insight.Drift.Tick),

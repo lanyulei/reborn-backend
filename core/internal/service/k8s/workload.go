@@ -131,8 +131,8 @@ func NewStreamService(planes *biz.PlaneUsecase, accounts biz.Accounts) *StreamSe
 	return &StreamService{planes: planes, accounts: accounts}
 }
 
-// Revalidate 长连接（日志跟随、资源监听、网页终端）期间定期复核调用者仍然可用：账号被停用 / 删除后连接
-// 不能再撑到硬上限（最长数小时）。ctx 须是预检后带身份的上下文。
+// Revalidate 长连接（日志跟随、资源监听）期间定期复核调用者仍然可用：账号被停用 / 删除后连接
+// 不能再撑到硬上限（最长数小时）。ctx 须是预检后带身份的上下文（网页终端是匿名路由，用 RevalidateExec）。
 func (s *StreamService) Revalidate(ctx context.Context) error {
 	userID, err := systemservice.UserIDFromContext(ctx)
 	if err != nil {
@@ -188,6 +188,13 @@ func (s *StreamService) DrainNode(ctx context.Context, req *v1.DrainNodeRequest)
 }
 
 // ConnectExec 核销终端票据并建立到数据面的终端连接。不依赖登录态：票据即凭据（一次性、30 秒有效）。
-func (s *StreamService) ConnectExec(ctx context.Context, ticket, clientIP string) (biz.ExecConn, error) {
+// 返回的 ExecGrant 是票据签发时记下的用户与集群，供连接期间的周期复核（RevalidateExec）使用。
+func (s *StreamService) ConnectExec(ctx context.Context, ticket, clientIP string) (biz.ExecConn, biz.ExecGrant, error) {
 	return s.planes.ConnectExec(ctx, ticket, clientIP)
+}
+
+// RevalidateExec 终端连接期间的周期复核：终端入口是匿名路由（票据认证），上下文里没有登录身份，
+// 所以按票据的签发用户复核（账号可用、集群启用且允许终端、仍有该集群的授权），而不是 Revalidate。
+func (s *StreamService) RevalidateExec(ctx context.Context, grant biz.ExecGrant) error {
+	return s.planes.RevalidateExec(ctx, grant)
 }

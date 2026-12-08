@@ -70,6 +70,13 @@ const (
 	ProviderVMware  = "vmware"
 	ProviderTencent = "tencent"
 	ProviderAWS     = "aws"
+	// 以下六家共用一种配置结构（CloudConfig）。
+	ProviderHuawei     = "huawei"
+	ProviderBaidu      = "baidu"
+	ProviderKsyun      = "ksyun"
+	ProviderCtyun      = "ctyun"
+	ProviderEcloud     = "ecloud"
+	ProviderVolcengine = "volcengine"
 )
 
 // 同步任务触发方式（cmdb_sync_task.trigger）。
@@ -93,7 +100,8 @@ func WebhookPath(sourceID string) string { return WebhookPathPrefix + sourceID }
 // MaskedValue 敏感属性读取时的占位值（写入时遇到该值视为"未修改"）。
 const MaskedValue = "******"
 
-// FieldMapKeyPattern 字段映射键/值（采集器输出键 → 模型字段编码）。
+// FieldMapKeyPattern 字段映射的值（模型字段编码），也是键里采集器输出键与资源类型编码各自的格式。
+// 键的写法见 validateFieldMap：<采集器输出键>，或 <资源类型编码>.<采集器输出键>。
 var FieldMapKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // 同步任务状态（cmdb_sync_task.status）：pending → running → succeeded | failed。
@@ -134,21 +142,55 @@ const (
 	ModelPhysicalServer = "physical_server"
 	ModelVirtualMachine = "virtual_machine"
 	ModelCloudHost      = "cloud_host"
+	ModelCloudDatabase  = "cloud_database"
+	ModelCloudDisk      = "cloud_disk"
+	ModelCloudVPC       = "cloud_vpc"
+	ModelCloudSubnet    = "cloud_subnet"
+	ModelCloudEIP       = "cloud_eip"
+	// ModelCloudSecurityGroup 安全组。
+	ModelCloudSecurityGroup = "cloud_security_group"
 )
 
 // 内置关系类型编码。
-const RelationHostRunsVM = "host_runs_vm"
+const (
+	RelationHostRunsVM   = "host_runs_vm"
+	RelationVPCHasSubnet = "vpc_has_subnet"
+	// RelationHostBindsEIP 云主机 → 弹性公网 IP。
+	RelationHostBindsEIP = "host_binds_eip"
+	// RelationSecurityGroupApplies 安全组 → 云主机。
+	RelationSecurityGroupApplies = "security_group_applies"
+)
 
 // Providers 全部提供方（顺序即展示顺序）。
 func Providers() []string {
-	return []string{ProviderAliyun, ProviderTencent, ProviderAWS, ProviderVMware}
+	return []string{
+		ProviderAliyun, ProviderTencent, ProviderHuawei, ProviderBaidu, ProviderVolcengine,
+		ProviderKsyun, ProviderCtyun, ProviderEcloud, ProviderAWS, ProviderVMware,
+	}
 }
 
-// ProviderModels 提供方写入的资源类型（core 展示用；数据面按此过滤陈旧判定范围）。
+// isCloudProvider 报告提供方是否用通用的云配置结构（CloudConfig）。
+func isCloudProvider(provider string) bool {
+	switch provider {
+	case ProviderHuawei, ProviderBaidu, ProviderKsyun, ProviderCtyun, ProviderEcloud, ProviderVolcengine:
+		return true
+	default:
+		return false
+	}
+}
+
+// ProviderModels 提供方能采集的全部资源类型（顺序即展示顺序）。三朵云的采集源各自从中选一部分
+// （配置 resources，缺省只有云主机）：一个采集源实际写入哪些类型取 SourceModels，不是这里。
+// 同一类资源各家产品名不同（云主机 = ECS / CVM / EC2，云数据库 = RDS / 云数据库 MySQL / RDS，
+// 云硬盘 = 云盘 / CBS / EBS，子网 = 交换机 / 子网 / Subnet），平台里一律按资源类型称呼。
 func ProviderModels(provider string) []string {
 	switch provider {
-	case ProviderAliyun, ProviderTencent, ProviderAWS:
-		return []string{ModelCloudHost}
+	case ProviderAliyun, ProviderTencent, ProviderAWS,
+		ProviderHuawei, ProviderBaidu, ProviderKsyun, ProviderCtyun, ProviderEcloud, ProviderVolcengine:
+		return []string{
+			ModelCloudHost, ModelCloudDatabase, ModelCloudDisk, ModelCloudVPC, ModelCloudSubnet,
+			ModelCloudEIP, ModelCloudSecurityGroup,
+		}
 	case ProviderVMware:
 		return []string{ModelPhysicalServer, ModelVirtualMachine}
 	default:
@@ -175,29 +217,60 @@ func IsSyncSource(source string) bool { return strings.HasPrefix(source, "sync:"
 type (
 	// AliyunConfig cmdb_sync_source.config（provider=aliyun）：ECS DescribeInstances。
 	// 凭据 AccessKeySecret 单独加密存 credential 列。
+	// 地域二选一：RegionID（单地域，沿用至今的写法）或 Regions（多地域，逐个地域拉取）；取用一律走 RegionList。
 	AliyunConfig struct {
-		RegionID    string `json:"region_id"`
-		AccessKeyID string `json:"access_key_id"`
-		// Endpoint 可选，缺省 https://ecs.aliyuncs.com（测试/私有化接入用）。
+		RegionID string   `json:"region_id,omitempty"`
+		Regions  []string `json:"regions,omitempty"`
+		// Resources 要采集的资源类型（ProviderModels 的子集），缺省只采云主机；取用一律走 ResourceList。
+		Resources   []string `json:"resources,omitempty"`
+		AccessKeyID string   `json:"access_key_id"`
+		// Endpoint 可选（测试/私有化接入用），设置后所有地域、所有资源类型的请求都发到这一个地址。缺省：云主机
+		// 与云硬盘（ECS 接口）单地域（RegionID）用 https://ecs.aliyuncs.com，多地域（Regions）逐个用
+		// https://ecs.<地域>.aliyuncs.com；云数据库、专有网络与子网一律用 https://<rds|vpc>.<地域>.aliyuncs.com。
 		Endpoint string `json:"endpoint,omitempty"`
-		// FieldMap 采集器输出键 → 模型字段编码的重命名映射，可选。
+		// FieldMap 采集器输出键 → 模型字段编码的重命名映射，可选。键可以带资源类型前缀只对该类型生效
+		// （cloud_database.instance_type），取用一律走 FieldMapFor。
 		FieldMap map[string]string `json:"field_map,omitempty"`
 	}
 	// TencentConfig cmdb_sync_source.config（provider=tencent）：CVM DescribeInstances。
 	// 凭据 SecretKey 单独加密存 credential 列。
+	// 地域二选一：Region（单地域）或 Regions（多地域），取用一律走 RegionList。
 	TencentConfig struct {
-		Region   string `json:"region"`
-		SecretID string `json:"secret_id"`
-		// Endpoint 可选，缺省 https://cvm.tencentcloudapi.com。
+		Region  string   `json:"region,omitempty"`
+		Regions []string `json:"regions,omitempty"`
+		// Resources 要采集的资源类型（ProviderModels 的子集），缺省只采云主机；取用一律走 ResourceList。
+		Resources []string `json:"resources,omitempty"`
+		SecretID  string   `json:"secret_id"`
+		// Endpoint 可选，设置后所有资源类型的请求都发到这一个地址；缺省按产品用
+		// https://<cvm|cdb|cbs|vpc>.tencentcloudapi.com（地域由请求头给出，所有地域同一个地址）。
 		Endpoint string            `json:"endpoint,omitempty"`
 		FieldMap map[string]string `json:"field_map,omitempty"`
 	}
 	// AWSConfig cmdb_sync_source.config（provider=aws）：EC2 DescribeInstances。
 	// 凭据 SecretAccessKey 单独加密存 credential 列。
+	// 地域二选一：Region（单地域）或 Regions（多地域），取用一律走 RegionList。
 	AWSConfig struct {
-		Region      string `json:"region"`
-		AccessKeyID string `json:"access_key_id"`
-		// Endpoint 可选，缺省 https://ec2.<region>.amazonaws.com。
+		Region  string   `json:"region,omitempty"`
+		Regions []string `json:"regions,omitempty"`
+		// Resources 要采集的资源类型（ProviderModels 的子集），缺省只采云主机；取用一律走 ResourceList。
+		Resources   []string `json:"resources,omitempty"`
+		AccessKeyID string   `json:"access_key_id"`
+		// Endpoint 可选，设置后所有地域、所有资源类型的请求都发到这一个地址；缺省逐个地域用
+		// https://<ec2|rds>.<region>.amazonaws.com（中国区 cn-* 为 .amazonaws.com.cn）。
+		Endpoint string            `json:"endpoint,omitempty"`
+		FieldMap map[string]string `json:"field_map,omitempty"`
+	}
+	// CloudConfig cmdb_sync_source.config（provider=huawei / baidu / ksyun / ctyun / ecloud / volcengine）：
+	// 六家的配置形状相同。凭据（各家的 Secret Access Key）单独加密存 credential 列。
+	CloudConfig struct {
+		// Regions 要采集的地域（各家自己的地域标识：华为云 cn-north-4、百度智能云 bj、金山云 cn-beijing-6、
+		// 天翼云的资源池 ID、移动云的资源池 ID、火山引擎 cn-beijing），至少一个，逐个地域拉取。
+		Regions []string `json:"regions"`
+		// Resources 要采集的资源类型（ProviderModels 的子集），缺省只采云主机；取用一律走 ResourceList。
+		Resources   []string `json:"resources,omitempty"`
+		AccessKeyID string   `json:"access_key_id"`
+		// Endpoint 可选（测试 / 私有化接入用），设置后所有地域、所有资源类型的请求都发到这一个地址；
+		// 缺省按各家的规则由产品与地域拼出接入地址。
 		Endpoint string            `json:"endpoint,omitempty"`
 		FieldMap map[string]string `json:"field_map,omitempty"`
 	}
@@ -272,7 +345,17 @@ func DecodeConfig(provider string, raw []byte) (any, error) {
 		}
 		return &c, nil
 	default:
-		return nil, fmt.Errorf("%w: unknown provider %q", ErrConfigInvalid, provider)
+		if !isCloudProvider(provider) {
+			return nil, fmt.Errorf("%w: unknown provider %q", ErrConfigInvalid, provider)
+		}
+		var c CloudConfig
+		if err := strictDecode(raw, &c); err != nil {
+			return nil, err
+		}
+		if err := c.Validate(provider); err != nil {
+			return nil, err
+		}
+		return &c, nil
 	}
 }
 
@@ -290,9 +373,10 @@ func strictDecode(raw []byte, out any) error {
 
 // Validate 校验阿里云配置。
 func (c *AliyunConfig) Validate() error {
+	if err := validateRegions("region_id", c.RegionID, c.Regions); err != nil {
+		return err
+	}
 	switch {
-	case c.RegionID == "" || len(c.RegionID) > 64:
-		return fmt.Errorf("%w: region_id is required (≤64)", ErrConfigInvalid)
 	case c.AccessKeyID == "" || len(c.AccessKeyID) > 128:
 		return fmt.Errorf("%w: access_key_id is required (≤128)", ErrConfigInvalid)
 	case c.Endpoint != "":
@@ -300,14 +384,18 @@ func (c *AliyunConfig) Validate() error {
 			return err
 		}
 	}
-	return validateFieldMap(c.FieldMap)
+	if err := validateResources(ProviderAliyun, c.Resources); err != nil {
+		return err
+	}
+	return validateFieldMap(ProviderAliyun, c.FieldMap)
 }
 
 // Validate 校验腾讯云配置。
 func (c *TencentConfig) Validate() error {
+	if err := validateRegions("region", c.Region, c.Regions); err != nil {
+		return err
+	}
 	switch {
-	case c.Region == "" || len(c.Region) > 64:
-		return fmt.Errorf("%w: region is required (≤64)", ErrConfigInvalid)
 	case c.SecretID == "" || len(c.SecretID) > 128:
 		return fmt.Errorf("%w: secret_id is required (≤128)", ErrConfigInvalid)
 	case c.Endpoint != "":
@@ -315,14 +403,18 @@ func (c *TencentConfig) Validate() error {
 			return err
 		}
 	}
-	return validateFieldMap(c.FieldMap)
+	if err := validateResources(ProviderTencent, c.Resources); err != nil {
+		return err
+	}
+	return validateFieldMap(ProviderTencent, c.FieldMap)
 }
 
 // Validate 校验 AWS 配置。
 func (c *AWSConfig) Validate() error {
+	if err := validateRegions("region", c.Region, c.Regions); err != nil {
+		return err
+	}
 	switch {
-	case c.Region == "" || len(c.Region) > 64:
-		return fmt.Errorf("%w: region is required (≤64)", ErrConfigInvalid)
 	case c.AccessKeyID == "" || len(c.AccessKeyID) > 128:
 		return fmt.Errorf("%w: access_key_id is required (≤128)", ErrConfigInvalid)
 	case c.Endpoint != "":
@@ -330,7 +422,44 @@ func (c *AWSConfig) Validate() error {
 			return err
 		}
 	}
-	return validateFieldMap(c.FieldMap)
+	if err := validateResources(ProviderAWS, c.Resources); err != nil {
+		return err
+	}
+	return validateFieldMap(ProviderAWS, c.FieldMap)
+}
+
+// Validate 校验通用云配置（provider 决定可采集的资源类型）。
+func (c *CloudConfig) Validate(provider string) error {
+	if len(c.Regions) == 0 {
+		return fmt.Errorf("%w: regions is required", ErrConfigInvalid)
+	}
+	if err := validateRegionList(c.Regions, cloudRegionPattern); err != nil {
+		return err
+	}
+	switch {
+	case c.AccessKeyID == "" || len(c.AccessKeyID) > 128:
+		return fmt.Errorf("%w: access_key_id is required (≤128)", ErrConfigInvalid)
+	case !accessKeyPattern.MatchString(c.AccessKeyID):
+		// 密钥 ID 会进签名与请求头：夹着空白或不可见字符（多半是复制时带上的）只会换来厂商一句看不懂的鉴权失败。
+		return fmt.Errorf("%w: access_key_id must be printable ASCII without spaces", ErrConfigInvalid)
+	case c.Endpoint != "":
+		if err := validateHTTPURL(c.Endpoint); err != nil {
+			return err
+		}
+		// 接入地址后面要拼接口路径与查询串、路径还要参与签名：自带查询串或片段的地址拼出来的请求是错的。
+		if u, err := url.Parse(c.Endpoint); err != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return fmt.Errorf("%w: endpoint must not carry a query string or fragment", ErrConfigInvalid)
+		}
+	}
+	// 百度智能云的接口不带地域参数，地域只体现在缺省接入地址的主机名里：自定义接入地址下多个地域的请求
+	// 发到同一处、分不出地域，同一批资源会被重复采成各个地域的，所以只允许配一个地域。
+	if provider == ProviderBaidu && c.Endpoint != "" && len(c.Regions) > 1 {
+		return fmt.Errorf("%w: baidu with a custom endpoint supports a single region only", ErrConfigInvalid)
+	}
+	if err := validateResources(provider, c.Resources); err != nil {
+		return err
+	}
+	return validateFieldMap(provider, c.FieldMap)
 }
 
 // Validate 校验 VMware 配置。
@@ -341,10 +470,149 @@ func (c *VMwareConfig) Validate() error {
 	if c.Username == "" || len(c.Username) > 128 {
 		return fmt.Errorf("%w: username is required (≤128)", ErrConfigInvalid)
 	}
-	return validateFieldMap(c.FieldMap)
+	return validateFieldMap(ProviderVMware, c.FieldMap)
 }
 
-// FieldMapOf 返回配置中的字段映射（任何提供方）；配置非法返回 nil。
+// MaxRegions 一个采集源至多配置的地域数（各地域在一次采集里顺序拉取，共用 collect_timeout）。
+const MaxRegions = 32
+
+// RegionAttr 云采集器写入地域的属性键（各云资源类型的字段编码）。多地域采集里某个地域的某类资源一条都
+// 没采到时，数据面按这个键判断库里该地域是否还有这类资源（见 backend/cmdb 的空地域保护）。
+const RegionAttr = "region"
+
+// regionPattern 多地域列表里单个地域的格式（小写字母、数字与连字符，如 cn-hangzhou / ap-guangzhou / us-east-1）：
+// 地域会拼进缺省接入地址的主机名，不允许其它字符。
+var regionPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// accessKeyPattern 通用云配置的密钥 ID：可见 ASCII 字符，不含空格。
+var accessKeyPattern = regexp.MustCompile(`^[!-~]+$`)
+
+// cloudRegionPattern 通用云配置（CloudConfig）的地域格式：比 regionPattern 多允许大写字母——移动云的资源池 ID
+// 是大写的（CIDC-RP-25）。同样只有字母、数字与连字符，可以安全地拼进主机名、路径与请求头。
+var cloudRegionPattern = regexp.MustCompile(`^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`)
+
+// validateRegions 校验「单地域 / 多地域」二选一：两个都给出有歧义，一律拒绝；列表不得为空串、重复或超出上限。
+// single 是沿用至今的单地域键（name 为它的 JSON 键名），校验口径不变（非空、≤64）。
+func validateRegions(name, single string, list []string) error {
+	if len(list) == 0 {
+		if single == "" || len(single) > 64 {
+			return fmt.Errorf("%w: %s is required (≤64)", ErrConfigInvalid, name)
+		}
+		return nil
+	}
+	if single != "" {
+		return fmt.Errorf("%w: set either %s or regions, not both", ErrConfigInvalid, name)
+	}
+	return validateRegionList(list, regionPattern)
+}
+
+// validateRegionList 校验地域列表：不得超出上限，每一项符合 pattern（≤64），不得重复。
+func validateRegionList(list []string, pattern *regexp.Regexp) error {
+	if len(list) > MaxRegions {
+		return fmt.Errorf("%w: regions has too many entries (≤%d)", ErrConfigInvalid, MaxRegions)
+	}
+	seen := make(map[string]struct{}, len(list))
+	for _, r := range list {
+		if len(r) > 64 || !pattern.MatchString(r) {
+			return fmt.Errorf("%w: region %q must match %s (≤64)", ErrConfigInvalid, r, pattern)
+		}
+		// 不分大小写判重：地域会拼进主机名（不分大小写），bj 与 BJ 是同一个地域，各采一遍会把同一批资源记成两份。
+		key := strings.ToLower(r)
+		if _, dup := seen[key]; dup {
+			return fmt.Errorf("%w: region %q is duplicated", ErrConfigInvalid, r)
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
+// regionList 生效的地域列表：多地域列表优先，否则是那一个单地域。配置须已通过 Validate。
+func regionList(single string, list []string) []string {
+	if len(list) > 0 {
+		return list
+	}
+	return []string{single}
+}
+
+// RegionList 本采集源要采集的地域（按配置顺序）。
+func (c *AliyunConfig) RegionList() []string { return regionList(c.RegionID, c.Regions) }
+
+// RegionList 本采集源要采集的地域（按配置顺序）。
+func (c *TencentConfig) RegionList() []string { return regionList(c.Region, c.Regions) }
+
+// RegionList 本采集源要采集的地域（按配置顺序）。
+func (c *AWSConfig) RegionList() []string { return regionList(c.Region, c.Regions) }
+
+// RegionList 本采集源要采集的地域（按配置顺序）。
+func (c *CloudConfig) RegionList() []string { return c.Regions }
+
+// ResourceList 本采集源要采集的资源类型（按配置顺序）；未配置时只采云主机。
+func (c *AliyunConfig) ResourceList() []string { return resourceList(c.Resources) }
+
+// ResourceList 本采集源要采集的资源类型（按配置顺序）；未配置时只采云主机。
+func (c *TencentConfig) ResourceList() []string { return resourceList(c.Resources) }
+
+// ResourceList 本采集源要采集的资源类型（按配置顺序）；未配置时只采云主机。
+func (c *AWSConfig) ResourceList() []string { return resourceList(c.Resources) }
+
+// ResourceList 本采集源要采集的资源类型（按配置顺序）；未配置时只采云主机。
+func (c *CloudConfig) ResourceList() []string { return resourceList(c.Resources) }
+
+func resourceList(list []string) []string {
+	if len(list) > 0 {
+		return list
+	}
+	return []string{ModelCloudHost}
+}
+
+// validateResources 校验要采集的资源类型：必须是该提供方能采集的类型，不得重复。不配置（缺省云主机）合法。
+func validateResources(provider string, list []string) error {
+	supported := ProviderModels(provider)
+	seen := make(map[string]struct{}, len(list))
+	for _, m := range list {
+		if !containsString(supported, m) {
+			return fmt.Errorf("%w: resource %q is not collectable by %s (supported: %s)", ErrConfigInvalid, m, provider, strings.Join(supported, ", "))
+		}
+		if _, dup := seen[m]; dup {
+			return fmt.Errorf("%w: resource %q is duplicated", ErrConfigInvalid, m)
+		}
+		seen[m] = struct{}{}
+	}
+	return nil
+}
+
+// SourceModels 一个采集源实际写入的资源类型：三朵云取配置里选的（缺省云主机），其余内置提供方取
+// ProviderModels；配置非法或不是内置提供方返回 nil。数据面按它确定「本次没有采到也要参与消失判定」的类型范围
+// ——没有选的类型不在其中，取消勾选后已采集的该类资源保持原样、不再更新，也不会被判定消失。
+func SourceModels(provider string, raw []byte) []string {
+	cfg, err := DecodeConfig(provider, raw)
+	if err != nil {
+		return nil
+	}
+	switch c := cfg.(type) {
+	case *AliyunConfig:
+		return c.ResourceList()
+	case *TencentConfig:
+		return c.ResourceList()
+	case *AWSConfig:
+		return c.ResourceList()
+	case *CloudConfig:
+		return c.ResourceList()
+	default:
+		return ProviderModels(provider)
+	}
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// FieldMapOf 返回配置中的字段映射（任何提供方）；配置非法返回 nil。键可能带资源类型前缀，按类型取用走 FieldMapFor。
 func FieldMapOf(provider string, raw []byte) map[string]string {
 	cfg, err := DecodeConfig(provider, raw)
 	if err != nil {
@@ -357,6 +625,8 @@ func FieldMapOf(provider string, raw []byte) map[string]string {
 		return c.FieldMap
 	case *AWSConfig:
 		return c.FieldMap
+	case *CloudConfig:
+		return c.FieldMap
 	case *VMwareConfig:
 		return c.FieldMap
 	default:
@@ -364,13 +634,44 @@ func FieldMapOf(provider string, raw []byte) map[string]string {
 	}
 }
 
-func validateFieldMap(m map[string]string) error {
+// FieldMapFor 字段映射里对资源类型 modelCode 生效的部分（采集器输出键 → 模型字段编码）。
+// 带类型前缀的键（<类型编码>.<输出键>）只对该类型生效；不带前缀的键对所有类型生效。同一个输出键两种写法
+// 都有时，以带前缀的为准——一个采集源采集多类资源时，同名的输出键可以按类型落到不同的字段上。
+func FieldMapFor(m map[string]string, modelCode string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		if !strings.Contains(k, ".") {
+			out[k] = v
+		}
+	}
+	prefix := modelCode + "."
+	for k, v := range m {
+		if strings.HasPrefix(k, prefix) {
+			out[strings.TrimPrefix(k, prefix)] = v
+		}
+	}
+	return out
+}
+
+// validateFieldMap 校验字段映射。键是采集器输出键，或 <资源类型编码>.<采集器输出键>（前缀必须是该提供方
+// 能采集的类型：写错的前缀不会对任何资源生效，直接拒绝好过悄悄不起作用）；值是模型字段编码。
+func validateFieldMap(provider string, m map[string]string) error {
 	if len(m) > 64 {
 		return fmt.Errorf("%w: field_map has too many entries (≤64)", ErrConfigInvalid)
 	}
 	for k, v := range m {
-		if !FieldMapKeyPattern.MatchString(k) || !FieldMapKeyPattern.MatchString(v) {
-			return fmt.Errorf("%w: field_map entry %q → %q must match %s", ErrConfigInvalid, k, v, FieldMapKeyPattern)
+		key := k
+		if model, attr, scoped := strings.Cut(k, "."); scoped {
+			if !containsString(ProviderModels(provider), model) {
+				return fmt.Errorf("%w: field_map entry %q: %q is not a resource type collectable by %s", ErrConfigInvalid, k, model, provider)
+			}
+			key = attr
+		}
+		if !FieldMapKeyPattern.MatchString(key) || !FieldMapKeyPattern.MatchString(v) {
+			return fmt.Errorf("%w: field_map entry %q → %q must match %s (the key may carry a resource type prefix)", ErrConfigInvalid, k, v, FieldMapKeyPattern)
 		}
 	}
 	return nil

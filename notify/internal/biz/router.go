@@ -241,7 +241,9 @@ func (uc *RouterUsecase) processBatch(ctx context.Context, tx RouterTx, snap *Sn
 		// 群机器人与外部 webhook。
 		testing := testedChannel(&payload)
 		aggKey := ""
-		if route.AggregateWindowS > 0 && ev.GroupKey != "" && testing == "" {
+		// 带显式收件人的事件不进聚合：汇总按路由解析目标（固定收件 / 订阅者），组里各条事件自己的收件人不会被
+		// 带上——点名发给申请人的结果通知会就此丢失。
+		if route.AggregateWindowS > 0 && ev.GroupKey != "" && testing == "" && len(ev.Recipients) == 0 {
 			aggKey = AggKey(ev.BizID, ev.GroupKey)
 		}
 		if len(aggKey) > maxAggKeyLen {

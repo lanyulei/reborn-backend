@@ -56,6 +56,17 @@ func (f *fakeDocumentRepo) Update(_ context.Context, d *Document, expectedVersio
 	return nil
 }
 
+func (f *fakeDocumentRepo) LockUnchanged(_ context.Context, id string, base time.Time) error {
+	d, ok := f.docs[id]
+	if !ok {
+		return ErrDocumentNotFound
+	}
+	if !d.UpdateTime.Equal(base) {
+		return ErrDocumentConflict
+	}
+	return nil
+}
+
 func (f *fakeDocumentRepo) SetTags(_ context.Context, id string, tags []string) error {
 	d, ok := f.docs[id]
 	if !ok {
@@ -190,7 +201,7 @@ func (fakeChunkRepo) FullText(context.Context, string, bool, []string, []string,
 	return nil, nil
 }
 
-func (fakeChunkRepo) Vector(context.Context, []float32, bool, []string, []string, int) ([]*ChunkHit, error) {
+func (fakeChunkRepo) Vector(context.Context, []float32, string, bool, []string, []string, int) ([]*ChunkHit, error) {
 	return nil, nil
 }
 

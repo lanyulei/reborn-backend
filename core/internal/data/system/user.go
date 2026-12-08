@@ -93,9 +93,10 @@ var userUniqueErrors = map[string]error{
 	"uk_system_user_phone":    biz.ErrUserPhoneExists,
 }
 
-// GetUser implements biz.UserReader.
+// GetUser implements biz.UserReader。经 QueryerFrom：ctx 携带事务句柄时复用该事务的连接（事务内解析主体，
+// 如 k8s 变更审批落批准时取发起人身份，不再向连接池另取一条），不带句柄时行为不变。
 func (r *userRepo) GetUser(ctx context.Context, id string) (*biz.User, error) {
-	row := r.data.Pool.QueryRow(ctx,
+	row := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
 		"SELECT "+userSelectColumns+" FROM \"system_user\" WHERE id = $1 AND delete_time IS NULL", id)
 	u, err := scanUser(row.Scan)
 	if err != nil {

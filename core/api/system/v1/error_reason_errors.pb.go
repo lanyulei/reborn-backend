@@ -452,3 +452,35 @@ func IsPasswordMismatch(err error) bool {
 func ErrorPasswordMismatch(format string, args ...interface{}) *errors.Error {
 	return errors.New(400, ErrorReason_PASSWORD_MISMATCH.String(), fmt.Sprintf(format, args...))
 }
+
+// ROLE_GRANT_CONFLICT 保存角色授权时带了 base_update_time，而角色或其授权已被他人修改，映射 HTTP 409。
+func IsRoleGrantConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_ROLE_GRANT_CONFLICT.String() && e.Code == 409
+}
+
+// ROLE_GRANT_CONFLICT 保存角色授权时带了 base_update_time，而角色或其授权已被他人修改，映射 HTTP 409。
+func ErrorRoleGrantConflict(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_ROLE_GRANT_CONFLICT.String(), fmt.Sprintf(format, args...))
+}
+
+// PASSWORD_CHANGE_REQUIRED 账号的口令仍是迁移预置的初始口令，且部署开启了强制改密
+// （security.force_password_change）：除当前登录者 / 修改本人密码 / 登出之外的接口一律拒绝，映射 HTTP 403；
+// 改密后立即解除。
+func IsPasswordChangeRequired(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PASSWORD_CHANGE_REQUIRED.String() && e.Code == 403
+}
+
+// PASSWORD_CHANGE_REQUIRED 账号的口令仍是迁移预置的初始口令，且部署开启了强制改密
+// （security.force_password_change）：除当前登录者 / 修改本人密码 / 登出之外的接口一律拒绝，映射 HTTP 403；
+// 改密后立即解除。
+func ErrorPasswordChangeRequired(format string, args ...interface{}) *errors.Error {
+	return errors.New(403, ErrorReason_PASSWORD_CHANGE_REQUIRED.String(), fmt.Sprintf(format, args...))
+}

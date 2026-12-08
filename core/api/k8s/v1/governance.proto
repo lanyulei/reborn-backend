@@ -80,12 +80,6 @@ service K8sGovernanceService {
     option (google.api.http) = {get: "/api/v1/k8s/debug-container"};
     option (system.v1.title) = "使用调试容器";
   }
-  // GetAlertRuleTemplate K8s 告警规则模板（Prometheus 规则 YAML），供监控告警的规则导入使用。
-  rpc GetAlertRuleTemplate(GetAlertRuleTemplateRequest) returns (GetAlertRuleTemplateResponse) {
-    option (system.v1.perm) = "k8s.governance.get_alert_rule_template";
-    option (google.api.http) = {get: "/api/v1/k8s/alert-rule-template"};
-    option (system.v1.title) = "获取 K8s 告警规则模板";
-  }
 }
 
 // K8sFileService 容器文件传输：请求体 / 响应体是文件原文，不走生成的处理函数，由 core 的转发层注册
@@ -350,17 +344,6 @@ message GetExecRecordResponse {
   bool truncated = 2;
   // duration_ms 录制的总时长（毫秒）。
   int64 duration_ms = 3;
-}
-
-// GetAlertRuleTemplateRequest 获取 K8s 告警规则模板请求。
-message GetAlertRuleTemplateRequest {}
-
-// GetAlertRuleTemplateResponse 获取 K8s 告警规则模板响应。
-message GetAlertRuleTemplateResponse {
-  // content Prometheus 规则 YAML。
-  string content = 1;
-  // rules 规则条数。
-  int32 rules = 2;
 }
 
 // DownloadPodFileRequest 从容器下载文件请求。

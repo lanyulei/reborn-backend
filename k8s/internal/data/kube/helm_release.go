@@ -512,6 +512,17 @@ func (h *helmOps) begin(clusterID string, timeout time.Duration) (context.Contex
 	}, nil
 }
 
+// busy 有在途操作的集群 ID。
+func (h *helmOps) busy() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ids := make([]string, 0, len(h.running))
+	for id := range h.running {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 // cancelCluster 取消某个集群上在途的操作（集群不再归本实例负责 / 被移除）。仅仅是连接配置重载不取消：
 // 操作持有的是旧连接的客户端，可以跑完。
 func (h *helmOps) cancelCluster(clusterID string) {

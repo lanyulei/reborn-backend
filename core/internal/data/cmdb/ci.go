@@ -161,7 +161,7 @@ func (r *ciRepo) GetByIDs(ctx context.Context, ids []string) ([]*biz.CI, error) 
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+ciSelectColumns+ciFrom+"WHERE c.id = ANY($1::uuid[]) AND c.delete_time IS NULL", dbx.TextArray(ids))
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+ciSelectColumns+ciFrom+"WHERE c.id = ANY($1::uuid[]) AND c.delete_time IS NULL", dbx.TextArray(ids))
 	if err != nil {
 		return nil, fmt.Errorf("get cmdb cis: %w", err)
 	}
@@ -244,7 +244,8 @@ func (r *ciRepo) List(ctx context.Context, filter biz.CIFilter, page, pageSize i
 		add("c.env = ?", filter.Env)
 	}
 	if filter.Tag != "" {
-		add("? = ANY(c.tags)", filter.Tag)
+		// @> 能用 GIN 索引 idx_cmdb_ci_tags；等价的 ? = ANY(c.tags) 不能。
+		add("c.tags @> ARRAY[?]::text[]", filter.Tag)
 	}
 	if filter.Owner != "" {
 		add("c.owner = ?", filter.Owner)

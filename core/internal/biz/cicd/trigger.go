@@ -50,6 +50,26 @@ const (
 	webhookPending        = 256
 )
 
+// 处理被打断（进程重启）或排队过久的投递的恢复：停在「处理中」超过 webhookStuckAfter 的投递由 RecoverStuck 认领后
+// 重新处理一次（带判重，不会重复建运行）。认领时把原因改成 webhookRecoveringPrefix + 认领时刻；恢复本身又被打断的
+// （认领后超过 webhookRecoverStale 仍停在恢复中——按认领时刻算，不是登记时刻）记为失败，留给人工重放。
+// 不变式一：webhookMaxQueueWait + webhookProcessTimeout < webhookStuckAfter —— 活着的进程里排队 / 处理中的投递
+// 一定在被认领之前结束（排队超过 webhookMaxQueueWait 的那条处理者直接放弃、留在「处理中」等认领），所以认领到的投递没有别的处理者。
+// 不变式二：一批认领的投递串行处理，webhookRecoverBatch ×（webhookProcessTimeout + 结果回写）< webhookRecoverBudget
+// < webhookRecoverStale —— 认领者还在处理的投递不会被别的副本判成「恢复中断」；超出预算的不再处理，留给判失败。
+// 只看 webhookRecoverWindow 以内登记的：更早的推送不再自动补触发。
+const (
+	webhookProcessing       = "处理中"
+	webhookRecoveringPrefix = "处理中（恢复中，认领于 "
+	webhookInterrupted      = "处理中断（服务重启），请重放"
+	webhookStuckAfter       = 15 * time.Minute
+	webhookMaxQueueWait     = 10 * time.Minute
+	webhookRecoverWindow    = 24 * time.Hour
+	webhookRecoverBatch     = 8
+	webhookRecoverBudget    = 20 * time.Minute
+	webhookRecoverStale     = 30 * time.Minute
+)
+
 // TriggerUsecase 外部触发：代码平台 webhook（推送 / 标签 / 合并请求）、开放接口（API 令牌）、投递重放。
 type TriggerUsecase struct {
 	d              TriggerDeps
@@ -450,7 +470,7 @@ func (uc *TriggerUsecase) process(ctx context.Context, src *ScmSource, deliveryI
 		return uc.record(ctx, src, deliveryID, event, parsed.Repo, parsed.Event.Ref, body, cc.DeliveryFailed, "无法识别仓库路径", nil)
 	}
 	// 幂等：同一投递只处理一次。
-	d := &WebhookDelivery{SourceID: src.ID, DeliveryID: deliveryID, Event: event, Repo: parsed.Repo, Ref: parsed.Event.Ref, Result: cc.DeliverySkipped, Reason: "处理中", Payload: body}
+	d := &WebhookDelivery{SourceID: src.ID, DeliveryID: deliveryID, Event: event, Repo: parsed.Repo, Ref: parsed.Event.Ref, Result: cc.DeliverySkipped, Reason: webhookProcessing, Payload: body}
 	created, err := uc.createDelivery(ctx, d)
 	if err != nil {
 		return nil, err
@@ -468,6 +488,7 @@ func (uc *TriggerUsecase) process(ctx context.Context, src *ScmSource, deliveryI
 	default:
 		return uc.finish(ctx, d, cc.DeliveryFailed, "处理队列已满，请稍后重放", nil)
 	}
+	queued := time.Now()
 	go func() {
 		defer func() { <-uc.webhookWaiting }()
 		// 先拿到处理名额再起计时：排队等待的时间不算在处理时限里，否则排得久的投递一开始就带着过期的 ctx。
@@ -475,9 +496,62 @@ func (uc *TriggerUsecase) process(ctx context.Context, src *ScmSource, deliveryI
 		defer func() { <-uc.webhookSem }()
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), webhookProcessTimeout)
 		defer cancel()
+		if time.Since(queued) > webhookMaxQueueWait {
+			// 排得太久：再处理就可能与 RecoverStuck 的认领重叠（见上面的不变式）。这里确定放弃、什么都不写，
+			// 投递留在「处理中」，到 webhookStuckAfter 后由 RecoverStuck 认领处理（代码平台已收到应答，不会重投）。
+			uc.d.Log.WarnContext(bg, "cicd: webhook delivery queued too long, left for recovery", "delivery", d.DeliveryID)
+			return
+		}
 		_, _ = uc.deliver(bg, src, d, parsed, opts)
 	}()
 	return d, nil
+}
+
+// RecoverStuck 恢复处理被打断 / 排队过久的投递（进程重启时在途的后台处理丢失，代码平台重投又命中幂等键被忽略）：
+// 认领是一条原子更新，多实例只有一个拿到；重新处理时每条流水线先查这次投递是否已经建过运行（fireOptions.RecoverSince），
+// 所以不会重复建运行。恢复不带放行信息：派生仓库的合并请求照常登记待放行。由后台循环调用（每个副本都跑），返回恢复条数。
+func (uc *TriggerUsecase) RecoverStuck(ctx context.Context) (int, error) {
+	if _, err := uc.d.Deliveries.FailStuck(ctx, webhookRecoveringPrefix, webhookInterrupted, webhookRecoverStale, webhookRecoverWindow+2*webhookRecoverStale); err != nil {
+		return 0, err
+	}
+	started := time.Now()
+	items, err := uc.d.Deliveries.ClaimStuck(ctx, webhookProcessing, webhookRecoveringPrefix, webhookStuckAfter, webhookRecoverWindow, webhookRecoverBatch)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, d := range items {
+		// 超出预算（或正在停机）的不再处理：它们停在恢复中，到 webhookRecoverStale 后被判失败，此时已确定没有处理者。
+		if ctx.Err() != nil || time.Since(started) > webhookRecoverBudget-webhookProcessTimeout {
+			break
+		}
+		dctx, cancel := context.WithTimeout(ctx, webhookProcessTimeout)
+		uc.recoverOne(dctx, d)
+		cancel()
+		n++
+	}
+	return n, nil
+}
+
+// recoverOne 重新处理一条已认领的投递；任何失败都落到投递记录上。
+func (uc *TriggerUsecase) recoverOne(ctx context.Context, d *WebhookDelivery) {
+	src, err := uc.d.Integration.GetSCM(ctx, d.SourceID)
+	if err == nil && !src.Enabled {
+		err = detail(ErrWebhookInvalid, "the scm source is disabled")
+	}
+	var parsed *parsedWebhook
+	if err == nil {
+		parsed, err = parse(src.Kind, replayHeaders(d.Event), d.Payload)
+	}
+	if err != nil {
+		if _, ferr := uc.finish(ctx, d, cc.DeliveryFailed, webhookInterrupted+"："+Message(err), nil); ferr != nil {
+			uc.d.Log.WarnContext(ctx, "cicd: record interrupted webhook delivery failed", "delivery", d.DeliveryID, "error", ferr)
+		}
+		return
+	}
+	if _, err := uc.deliver(ctx, src, d, parsed, fireOptions{RecoverSince: d.CreateTime}); err != nil {
+		uc.d.Log.WarnContext(ctx, "cicd: recover webhook delivery failed", "delivery", d.DeliveryID, "error", err)
+	}
 }
 
 // deliver 处理一条已登记的投递：匹配应用与流水线 → 建运行 → 回写结果。任何失败（包括 panic）都落为「失败」而不是
@@ -590,6 +664,18 @@ func (uc *TriggerUsecase) fireApp(ctx context.Context, app *Application, parsed 
 		if err != nil {
 			reasons = append(reasons, p.Name+": "+Message(err))
 			continue
+		}
+		if !opts.RecoverSince.IsZero() {
+			// 恢复被打断的投递：打断前已经为这条流水线建过运行的不再建。
+			existing, err := uc.d.Runs.d.Runs.TriggeredSince(ctx, p.ID, trigger, parsed.Event.SHA, parsed.Event.Ref, opts.RecoverSince.Add(-time.Minute))
+			if err != nil {
+				reasons = append(reasons, p.Name+": "+Message(err))
+				continue
+			}
+			if existing != "" {
+				runIDs = append(runIDs, existing)
+				continue
+			}
 		}
 		run, err := uc.d.Runs.Create(ctx, &CreateRunInput{
 			Pipeline: p, Project: project, App: app, Spec: spec, Trigger: trigger, TriggerRef: "", Actor: actor,

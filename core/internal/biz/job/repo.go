@@ -85,9 +85,13 @@ type ExecutionWriter interface {
 
 // ExecutionReader 执行记录读取。
 type ExecutionReader interface {
+	// List 列表项不带执行内容：Spec 里只有 Options.Check（列表要展示的「试运行」标记），其余为零值。
 	List(ctx context.Context, filter ExecutionFilter, page, pageSize int64) ([]*Execution, int64, error)
 	// Get 不存在返回 ErrExecutionNotFound。
 	Get(ctx context.Context, id string) (*Execution, error)
+	// GetHead 同 Get，但不带执行内容（Spec 同 List 的口径）：只需要状态、归属、日志序号等字段的路径
+	//（可见性判定、日志轮询、主机列表）用它，免得每次读出并解码整条 spec（含脚本全文，上限 256KB）。
+	GetHead(ctx context.Context, id string) (*Execution, error)
 	ListHosts(ctx context.Context, id string, filter ExecutionHostFilter, page, pageSize int64) ([]*ExecutionHost, int64, error)
 }
 

@@ -333,48 +333,6 @@ func TestDecodeRecording(t *testing.T) {
 	}
 }
 
-// TestAlertRuleTemplate 内置规则模板：是合法的 Prometheus 规则 YAML，规则名唯一，每条都有表达式、
-// 级别与摘要；按对象聚合的规则保留 cluster 标签（告警事件据此跳转到资源页）。
-func TestAlertRuleTemplate(t *testing.T) {
-	t.Parallel()
-	content, n := AlertRuleTemplate()
-	var file struct {
-		Groups []struct {
-			Name  string
-			Rules []struct {
-				Alert       string
-				Expr        string
-				For         string
-				Labels      map[string]string
-				Annotations map[string]string
-			}
-		}
-	}
-	if err := yaml.Unmarshal([]byte(content), &file); err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]bool{}
-	total := 0
-	for _, g := range file.Groups {
-		for _, r := range g.Rules {
-			total++
-			if r.Alert == "" || r.Expr == "" || r.Annotations["summary"] == "" || seen[r.Alert] {
-				t.Errorf("group %s: bad or duplicated rule %+v", g.Name, r)
-			}
-			seen[r.Alert] = true
-			if s := r.Labels["severity"]; s != "info" && s != "warning" && s != "critical" {
-				t.Errorf("%s: severity %q", r.Alert, s)
-			}
-			if strings.Contains(r.Expr, " by (") && !strings.Contains(r.Expr, "by (cluster") {
-				t.Errorf("%s: aggregation drops the cluster label: %s", r.Alert, r.Expr)
-			}
-		}
-	}
-	if total != n || total < 20 || len(file.Groups) != 5 {
-		t.Fatalf("rules = %d (reported %d), groups = %d", total, n, len(file.Groups))
-	}
-}
-
 // 并发连接上限：同一令牌在途的请求（watch、exec 等长连接）超过上限即拒绝，归还后恢复；Release 幂等。
 func TestKubeTokenConnectionCap(t *testing.T) {
 	t.Parallel()

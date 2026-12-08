@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// GovernanceService 实现 K8SGovernanceServiceHTTPServer：限时 kubeconfig、巡检、终端录制回放、告警规则模板；
+// GovernanceService 实现 K8SGovernanceServiceHTTPServer：限时 kubeconfig、巡检、终端录制回放；
 // 并为 server 层的集群代理与文件传输提供校验与路由。
 type GovernanceService struct {
 	uc *biz.GovernanceUsecase
@@ -172,12 +172,6 @@ func (s *GovernanceService) GetExecRecord(ctx context.Context, req *v1.GetExecRe
 		out.DurationMs = max(out.DurationMs, e.OffsetMS)
 	}
 	return out, nil
-}
-
-// GetAlertRuleTemplate implements proto K8sGovernanceService/GetAlertRuleTemplate.
-func (s *GovernanceService) GetAlertRuleTemplate(context.Context, *v1.GetAlertRuleTemplateRequest) (*v1.GetAlertRuleTemplateResponse, error) {
-	content, n := biz.AlertRuleTemplate()
-	return &v1.GetAlertRuleTemplateResponse{Content: content, Rules: int32(n)}, nil //nolint:gosec // 规则条数
 }
 
 // AuthorizeKube 校验集群代理的一个请求（server 层调用）。

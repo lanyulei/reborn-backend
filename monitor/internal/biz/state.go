@@ -45,6 +45,10 @@ type RoundInput struct {
 	Annotations map[string]map[string]string
 	// NewID 生成告警事件与发件箱行的主键。
 	NewID func() (string, error)
+	// MaxActionAlerts 一轮里至多为多少个事件入队事件动作（自动建单 / 触发流程 / AI 摘要）；≤ 0 = 不限。
+	// 通知按 group_key 聚合，动作却是逐事件的：一条规则一次触发上千条序列时，不设上限就是上千张工单、
+	// 上千次模型调用。超出的事件照常建立、照常通知，只是不自动执行动作（Transition.ActionsSkipped）。
+	MaxActionAlerts int
 }
 
 // Outcome 状态机一步的输出：落库变更 + 判定记录的统计与明细。
@@ -233,6 +237,8 @@ type advancer struct {
 	missing []*Sample
 	// updatesHint / eventsHint 告警更新行、时间线行第一次用到时分配的容量（本轮的上界 / 触发 + 恢复的上界）。
 	updatesHint, eventsHint int
+	// actionAlerts 本轮已入队事件动作的事件数（对照 RoundInput.MaxActionAlerts）。
+	actionAlerts int
 }
 
 // Advance 是评估状态机的纯函数：给定规则、上一轮状态、本轮样本（已过改写 / 富化 / 丢弃 / 范围过滤 /
@@ -477,9 +483,18 @@ func muteEvent(alertID, typ, muteID, ciID string) AlertEventInsert {
 
 // fireActions 事件第一次可以对外通知时（触发时未被屏蔽 / 抑制，或屏蔽 / 抑制解除时）按规则配置入队
 // 自动建单 / 触发流程 / AI 摘要。(alert_id, kind) 唯一：同一事件每类动作只会有一行，重复入队是空操作。
-// 被屏蔽、被抑制期间不入队：没人该被打扰的事件不自动建单。
+// 被屏蔽、被抑制期间不入队：没人该被打扰的事件不自动建单。一轮里入队的事件数有上限（MaxActionAlerts），
+// 超出的只计数、不入队。
 func (a *advancer) fireActions(alertID string) error {
 	act := &a.in.Rule.Actions
+	if !act.Ticket.Enabled && !act.Workflow.Enabled && !act.AISummary {
+		return nil
+	}
+	if a.in.MaxActionAlerts > 0 && a.actionAlerts >= a.in.MaxActionAlerts {
+		a.tr.ActionsSkipped++
+		return nil
+	}
+	a.actionAlerts++
 	queue := func(kind int32, payload monitorcontract.ActionPayload) error {
 		id, err := a.in.NewID()
 		if err != nil {
@@ -607,23 +622,17 @@ func (a *advancer) escalate(s *Sample, st *SeriesState, suppressed bool) (monito
 func (a *advancer) refresh(s *Sample, st *SeriesState) error {
 	p := a.suppress(s, st.AlertID)
 	muted, suppressed := p.muted(), p.any()
+	queued := len(a.tr.Outbox)
 	esc, err := a.escalate(s, st, suppressed)
 	if err != nil {
 		return err
 	}
-	// 告警行只在内容有变化或到了心跳间隔时写：每条活跃告警每轮都 UPDATE 会命中该表的全部索引。
-	if st.AlertSeverity != s.Severity || st.Muted != muted || st.MuteID != p.muteID || !sameValue(st.AlertValue, s.Value) ||
+	// 告警行只在状态有变化（级别、屏蔽、抑制、关联资源、升级级数）或到了心跳间隔时写：每条活跃告警每轮都
+	// UPDATE 会命中该表的全部索引。取值不算状态变化——真实指标的取值几乎每轮都变，把它算进去等于每轮都写；
+	// 新的取值随下一次写入带上（至多滞后一个心跳间隔），本轮有通知入队时也写（见本函数末尾）。
+	write := st.AlertSeverity != s.Severity || st.Muted != muted || st.MuteID != p.muteID ||
 		st.Inhibited != p.inhibited || st.Inhibit != p.hit || st.CIID != s.ciID() || st.EscalationLevel != esc.Level ||
-		a.in.Now.Sub(st.LastFireTime) >= alertHeartbeat(a.in.Rule) {
-		if a.tr.AlertUpdates == nil {
-			// 第一次用到才分配：内容没变的轮次（常态）一行都不写。
-			a.tr.AlertUpdates = make([]AlertUpdate, 0, a.updatesHint)
-		}
-		a.tr.AlertUpdates = append(a.tr.AlertUpdates, AlertUpdate{
-			ID: st.AlertID, Severity: s.Severity, QueryIndex: s.QueryIndex, Value: s.Value, Muted: muted, MuteID: p.muteID,
-			Inhibited: p.inhibited, Inhibit: p.hit, CIID: s.ciID(), EscalationLevel: esc.Level,
-		})
-	}
+		a.in.Now.Sub(st.LastFireTime) >= alertHeartbeat(a.in.Rule)
 	a.putState(s, st, monitorcontract.StateFiring, st.AlertID)
 	a.tr.FiringCount++
 	if st.Inhibited != p.inhibited {
@@ -685,6 +694,17 @@ func (a *advancer) refresh(s *Sample, st *SeriesState) error {
 	}
 	if err != nil {
 		return err
+	}
+	// 本轮为它写了通知（重复 / 升级 / 解除屏蔽后的新通知）且取值变了：通知读的是告警行，带上当前取值。
+	if write || (len(a.tr.Outbox) > queued && !sameValue(st.AlertValue, s.Value)) {
+		if a.tr.AlertUpdates == nil {
+			// 第一次用到才分配：状态没变的轮次（常态）一行都不写。
+			a.tr.AlertUpdates = make([]AlertUpdate, 0, a.updatesHint)
+		}
+		a.tr.AlertUpdates = append(a.tr.AlertUpdates, AlertUpdate{
+			ID: st.AlertID, Severity: s.Severity, QueryIndex: s.QueryIndex, Value: s.Value, Muted: muted, MuteID: p.muteID,
+			Inhibited: p.inhibited, Inhibit: p.hit, CIID: s.ciID(), EscalationLevel: esc.Level,
+		})
 	}
 	if a.points.want(false) {
 		a.points.add(false, a.point(s, p.step(monitorcontract.StepFiring), st.AlertID, &p))

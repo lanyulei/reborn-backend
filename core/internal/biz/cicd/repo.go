@@ -47,6 +47,10 @@ type ScopeRepo interface {
 	LevelsByRoles(ctx context.Context, roleIDs []string) (map[string]int32, error)
 	Get(ctx context.Context, roleID string) ([]*RoleScope, error)
 	Replace(ctx context.Context, roleID string, items []*RoleScope, actor string) error
+	// Set 把角色在单个项目上的档位设为 level（只动这一条；新增一条会让该角色超过 limit 条时返回 ErrScopeInvalid）。
+	Set(ctx context.Context, roleID, projectID string, level int32, limit int, actor string) error
+	// Remove 移除角色在单个项目上的档位（只动这一条；本来就没有时不报错）。
+	Remove(ctx context.Context, roleID, projectID string) error
 	// Grant 在同一角色上并入一条（已有且档位不低于它时不动）。
 	Grant(ctx context.Context, roleID, projectID string, level int32, actor string) error
 }
@@ -244,9 +248,14 @@ type RunRepo interface {
 	SetVersionTx(ctx context.Context, tx Tx, runID, versionID string) error
 	// SetReleaseTx 记下运行所属的发布。
 	SetReleaseTx(ctx context.Context, tx Tx, runID, releaseID string) error
+	// TriggeredSince 流水线自 since 起由同一事件（触发方式 + 提交 + 引用）建出的运行 ID；没有返回空串（投递恢复时去重）。
+	TriggeredSince(ctx context.Context, pipelineID string, trigger int32, sha, ref string, since time.Time) (string, error)
 	// ActiveCount 项目内未结束且未暂缓的运行数。
 	ActiveCount(ctx context.Context, tx Tx, projectID string) (int, error)
-	// ReleaseHeldTx 放行项目里最早的 n 条暂缓运行，返回放行数（与 ActiveCount 同一事务）。
+	// GroupActiveTx 并发组里是否还有未结束的运行（含暂缓的；与 ActiveCount 同一事务，建单时判是否排队）。
+	GroupActiveTx(ctx context.Context, tx Tx, group string) (bool, error)
+	// ReleaseHeldTx 放行项目里最早的 n 条暂缓运行，返回放行数（与 ActiveCount 同一事务）。排队型并发组
+	// （cancel_in_progress 为假）的运行要等同组没有在跑的运行、且自己是组内最早的暂缓运行才放行。
 	ReleaseHeldTx(ctx context.Context, tx Tx, projectID string, n int) (int, error)
 	// HeldProjects 有暂缓运行的项目及其配额。
 	HeldProjects(ctx context.Context) (map[string]int32, error)
@@ -257,8 +266,11 @@ type RunRepo interface {
 	// RecordNotifyFailure 收尾失败记一次并推后 backoff；达到 maxAttempts 即置为已处理（放弃）并报告。
 	RecordNotifyFailure(ctx context.Context, runID string, maxAttempts int, backoff time.Duration) (dropped bool, err error)
 	ClaimByIDTx(ctx context.Context, tx Tx, runID string) (*Run, error)
-	// Purge 按项目保留期删除过期的运行（级联作业）；返回条数。
-	Purge(ctx context.Context, limit int) (int, error)
+	// PurgeCandidates 按项目保留期选出过期的运行（至多 limit 条，仍有制品行的跳过）及其日志已归档的作业。
+	// exclude 里的运行不选（归档对象暂时删不掉的，免得它们每轮占满批量）。
+	PurgeCandidates(ctx context.Context, limit int, exclude []string) ([]PurgeCandidate, error)
+	// PurgeRuns 删除这些运行（级联作业；日志热表与调试会话一并删）；返回条数。
+	PurgeRuns(ctx context.Context, runIDs []string) (int, error)
 	// ByRelease 发布流水线的运行。
 	ByRelease(ctx context.Context, releaseID string) (*Run, error)
 }
@@ -335,6 +347,13 @@ type ReleaseRepo interface {
 	ListWindow(ctx context.Context, appIDs []string, from, to time.Time, limit int) ([]*Release, error)
 }
 
+// PurgeCandidate 一条待清理的运行；ArchivedJobs 为日志已归档到对象存储的作业 ID。
+type PurgeCandidate struct {
+	RunID        string
+	ProjectID    string
+	ArchivedJobs []string
+}
+
 // DeliveryRepo webhook 投递。
 type DeliveryRepo interface {
 	// CreateTx 幂等：(source_id, delivery_id) 已存在返回 created = false。
@@ -344,6 +363,12 @@ type DeliveryRepo interface {
 	List(ctx context.Context, filter DeliveryFilter, page, pageSize int64) ([]*WebhookDelivery, int64, error)
 	Get(ctx context.Context, id string) (*WebhookDelivery, error)
 	Purge(ctx context.Context, retention time.Duration, limit int) (int, error)
+	// ClaimStuck 原子地认领原因恰为 from、登记早于 olderThan 且不早于 window 的「跳过」投递，把原因改为
+	// claimPrefix + 认领时刻（数据库时钟，UTC，定宽）+ "）" 并返回它们（多实例并发只有一个拿到）；带载荷。
+	ClaimStuck(ctx context.Context, from, claimPrefix string, olderThan, window time.Duration, limit int) ([]*WebhookDelivery, error)
+	// FailStuck 把原因以 claimPrefix 开头、认领时刻（见 ClaimStuck）早于 staleAfter 的「跳过」投递置为失败（原因 message），
+	// 返回条数；只看 window 以内登记的。
+	FailStuck(ctx context.Context, claimPrefix, message string, staleAfter, window time.Duration) (int, error)
 }
 
 // IdentityRepo 账号映射。

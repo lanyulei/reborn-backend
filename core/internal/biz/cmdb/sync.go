@@ -11,6 +11,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
 )
@@ -118,7 +119,7 @@ type SyncTaskRepo interface {
 
 // SyncRunRepo 运行记录仓储接口（控制面只读）。
 type SyncRunRepo interface {
-	ListBySource(ctx context.Context, sourceID string, page, pageSize int64) ([]*SyncRun, int64, error)
+	ListBySource(ctx context.Context, sourceID, status string, page, pageSize int64) ([]*SyncRun, int64, error)
 	// ClaimConflict 把冲突行绑定到已有资源：资源的来源改为该采集源、外部标识改为冲突行的标识，
 	// 版本 +1、写历史并移除冲突行（一事务，与对账互斥）。冲突行不存在返回 ErrSourceInvalid；
 	// 资源不存在 / 不是该类型返回 ErrCINotFound；资源已由同步维护返回 ErrCIInvalid；
@@ -340,6 +341,9 @@ func (uc *SyncUsecase) Update(ctx context.Context, actor Actor, id string, expec
 		if sealed, err = uc.sealer.Seal(*credential); err != nil {
 			return nil, err
 		}
+	} else if cur.HasCredential && sourceTargetChanged(cur.Config, cfg) {
+		// 凭据只写不读，只属于已保存的地址：改了采集地址（或关掉证书校验）而不重填凭据，等于把旧凭据交给新地址。
+		return nil, detail(ErrSourceInvalid, "credential must be re-entered when the endpoint host changes or certificate verification is turned off")
 	}
 	now := time.Now()
 	cur.Name, cur.Config, cur.Env = upd.Name, cfg, upd.Env
@@ -353,6 +357,32 @@ func (uc *SyncUsecase) Update(ctx context.Context, actor Actor, id string, expec
 		return nil, err
 	}
 	return uc.sources.Get(ctx, id)
+}
+
+// sourceTarget 采集源配置里决定「凭据发往哪里」的部分：内置提供方的 endpoint（云厂商，可选覆盖）/ url（vCenter）
+// 与 insecure。插件采集源的配置由插件自己解释，这两个键只是惯例，没有就都为空（不触发校验）。
+type sourceTarget struct {
+	Endpoint string `json:"endpoint"`
+	URL      string `json:"url"`
+	Insecure bool   `json:"insecure"`
+}
+
+// sourceTargetChanged 报告配置更新是否换了采集目标：地址的协议 / 主机 / 端口变了（同主机改路径不算），
+// 或从校验证书改成不校验。解析不了的配置按未变处理（配置本身的合法性由 validateConfig 把关）。
+func sourceTargetChanged(prev, next []byte) bool {
+	var a, b sourceTarget
+	if json.Unmarshal(prev, &a) != nil || json.Unmarshal(next, &b) != nil {
+		return false
+	}
+	return !sameSourceOrigin(a.Endpoint, b.Endpoint) || !sameSourceOrigin(a.URL, b.URL) || (b.Insecure && !a.Insecure)
+}
+
+// sameSourceOrigin 两个地址是否指向同一个目标（kit/netguard.SameOrigin 的口径）；都为空（用厂商缺省地址）算相同。
+func sameSourceOrigin(a, b string) bool {
+	if a == b {
+		return true
+	}
+	return netguard.SameOrigin(a, b)
 }
 
 // Delete 软删采集源（已同步的资源保留，来源字面量不变，后续按周期判定陈旧）。
@@ -407,25 +437,25 @@ func (uc *SyncUsecase) DisableWebhook(ctx context.Context, id string) error {
 	return uc.sources.SetWebhookHash(ctx, id, nil)
 }
 
-// ListRuns 分页查询运行记录。
-func (uc *SyncUsecase) ListRuns(ctx context.Context, sourceID string, page, pageSize int64) ([]*SyncRun, int64, error) {
+// ListRuns 分页查询运行记录；status 非空时只返回该状态的记录。
+func (uc *SyncUsecase) ListRuns(ctx context.Context, sourceID, status string, page, pageSize int64) ([]*SyncRun, int64, error) {
 	if _, err := uc.sources.Get(ctx, sourceID); err != nil {
 		return nil, 0, err
 	}
 	page, pageSize = paging.Normalize(page, pageSize)
-	return uc.runs.ListBySource(ctx, sourceID, page, pageSize)
+	return uc.runs.ListBySource(ctx, sourceID, status, page, pageSize)
 }
 
 // ListRunsScoped 同 ListRuns，但受限调用者只看得到自己可见类型的失败明细（明细里是采集到的资源的名称与
 // 外部标识）；采集源的环境对其不可见时明细全部隐去。计数（发现 / 新建 / 失败数）是采集源自己的运行情况，
 // 照常返回。
-func (uc *SyncUsecase) ListRunsScoped(ctx context.Context, scope Scope, sourceID string, page, pageSize int64) ([]*SyncRun, int64, error) {
+func (uc *SyncUsecase) ListRunsScoped(ctx context.Context, scope Scope, sourceID, status string, page, pageSize int64) ([]*SyncRun, int64, error) {
 	src, err := uc.sources.Get(ctx, sourceID)
 	if err != nil {
 		return nil, 0, err
 	}
 	page, pageSize = paging.Normalize(page, pageSize)
-	runs, total, err := uc.runs.ListBySource(ctx, sourceID, page, pageSize)
+	runs, total, err := uc.runs.ListBySource(ctx, sourceID, status, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}

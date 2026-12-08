@@ -24,13 +24,24 @@ var (
 // logBatch 读日志时每批取的块数（单块至多 256KB）。
 const logBatch = 8
 
-// executionColumns 执行记录查询列序。领取令牌（lease_token）不读出：它只在引擎与节点之间使用。
-const executionColumns = `e.id::text, e.kind, COALESCE(e.template_id::text, ''), e.template_name, e.template_version, e.trigger,
-	e.trigger_ref, e.creator::text, COALESCE(e.request_id, ''), e.status, e.spec, e.runner_zone, e.exclusive, e.timeout_s,
+// executionColumns 执行记录查询列序（含完整 spec）。领取令牌（lease_token）不读出：它只在引擎与节点之间使用。
+const executionColumns = executionColumnsHead + "e.spec" + executionColumnsTail
+
+// executionHeadColumns 列序同 executionColumns，但 spec 一列只在库内取出列表要展示的「试运行」标记：
+// spec 含快速执行的脚本全文（上限 256KB），列表、日志轮询、可见性判定都用不到，不必整条读出再解码。
+const executionHeadColumns = executionColumnsHead +
+	`jsonb_build_object('options', jsonb_build_object('check', COALESCE(e.spec->'options'->'check', 'false'::jsonb)))` +
+	executionColumnsTail
+
+const (
+	executionColumnsHead = `e.id::text, e.kind, COALESCE(e.template_id::text, ''), e.template_name, e.template_version, e.trigger,
+	e.trigger_ref, e.creator::text, COALESCE(e.request_id, ''), e.status, `
+	executionColumnsTail = `, e.runner_zone, e.exclusive, e.timeout_s,
 	e.host_total, e.host_ok, e.host_failed, e.host_unreachable, e.commit_id, e.error,
 	e.cancel_requested, COALESCE(e.cancel_user::text, ''), COALESCE(e.runner_id::text, ''),
 	e.log_seq, e.log_truncated, e.create_time, e.start_time, e.finish_time,
 	COALESCE(e.group_id::text, ''), e.slice_no, e.slice_total, e.approval_reason, COALESCE(e.approval_instance_id::text, ''), e.risk_hits`
+)
 
 func scanExecution(scan func(dest ...any) error) (*biz.Execution, error) {
 	var e biz.Execution
@@ -201,7 +212,7 @@ func (r *executionRepo) ResolveApprovalTx(ctx context.Context, tx biz.Tx, busine
 	return n, nil
 }
 
-// List implements biz.ExecutionReader.
+// List implements biz.ExecutionReader。不读出完整 spec（见 executionHeadColumns）。
 func (r *executionRepo) List(ctx context.Context, filter biz.ExecutionFilter, page, pageSize int64) ([]*biz.Execution, int64, error) {
 	var a sqlArgs
 	where := "true"
@@ -246,8 +257,11 @@ func (r *executionRepo) List(ctx context.Context, filter biz.ExecutionFilter, pa
 		return nil, 0, fmt.Errorf("count job executions: %w", err)
 	}
 	limit, offset := a.add(pageSize), a.add((page-1)*pageSize)
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+executionColumns+" FROM job_execution e WHERE "+where+
-		" ORDER BY e.create_time DESC, e.id DESC LIMIT "+limit+" OFFSET "+offset, a.args...)
+	// 先在子查询里定出本页的行，再对这一页求值列表达式：取「试运行」标记要解压 spec，排序走 Sort 节点时
+	// 若写在同一层会对全部匹配行求值。
+	const order = " ORDER BY e.create_time DESC, e.id DESC"
+	rows, err := r.data.Pool.Query(ctx, "SELECT "+executionHeadColumns+" FROM (SELECT e.* FROM job_execution e WHERE "+where+
+		order+" LIMIT "+limit+" OFFSET "+offset+") e"+order, a.args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list job executions: %w", err)
 	}
@@ -266,6 +280,15 @@ func (r *executionRepo) List(ctx context.Context, filter biz.ExecutionFilter, pa
 // Get implements biz.ExecutionReader.
 func (r *executionRepo) Get(ctx context.Context, id string) (*biz.Execution, error) {
 	e, err := scanExecution(r.data.Pool.QueryRow(ctx, "SELECT "+executionColumns+" FROM job_execution e WHERE e.id = $1", id).Scan)
+	if err != nil {
+		return nil, dbx.OrNotFoundf(err, biz.ErrExecutionNotFound, "get job execution")
+	}
+	return e, nil
+}
+
+// GetHead implements biz.ExecutionReader.
+func (r *executionRepo) GetHead(ctx context.Context, id string) (*biz.Execution, error) {
+	e, err := scanExecution(r.data.Pool.QueryRow(ctx, "SELECT "+executionHeadColumns+" FROM job_execution e WHERE e.id = $1", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrExecutionNotFound, "get job execution")
 	}

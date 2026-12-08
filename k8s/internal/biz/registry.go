@@ -19,8 +19,9 @@ type InstanceRepo interface {
 
 // OwnershipRepo 集群归属（k8s_cluster_runtime 的租约列）。
 type OwnershipRepo interface {
-	// Renew 续租并返回本实例仍持有的集群 ID；已停用 / 删除的集群一并放弃。
-	Renew(ctx context.Context, instance string, lease time.Duration) ([]string, error)
+	// Renew 续租并返回本实例仍持有的集群 ID；已停用 / 删除的集群一并放弃。busy 是本实例上有在途工作
+	// （Helm 写操作、终端会话）的集群：均衡让出时跳过它们，等空闲了再让。
+	Renew(ctx context.Context, instance string, lease time.Duration, busy []string) ([]string, error)
 	// Claim 领取至多 limit 个无主或租约过期的已启用集群（缺运行行则补建），返回新领取的集群 ID。
 	Claim(ctx context.Context, instance string, lease time.Duration, limit int) ([]string, error)
 	// Release 放弃本实例持有的全部集群（正常退出）。
@@ -74,6 +75,8 @@ type Registry struct {
 	onScope []func()
 	// onDrop 放弃某集群时的回调（终端会话等随归属结束）。
 	onDrop []func(clusterID string)
+	// onBusy 报告「有在途工作」的集群（均衡让出时跳过）。
+	onBusy []func() []string
 	reload bool
 	// agents Agent 集群的归属来源（装配期设置；nil = 不接入 Agent 集群）。
 	agents AgentHolder
@@ -110,6 +113,21 @@ func (r *Registry) OnScopeChange(fn func()) { r.onScope = append(r.onScope, fn) 
 
 // OnDrop 登记放弃集群时的回调（装配期调用）。
 func (r *Registry) OnDrop(fn func(clusterID string)) { r.onDrop = append(r.onDrop, fn) }
+
+// OnBusy 登记「哪些集群上有在途工作」的来源（装配期调用）：均衡让出是自愿的，不该掐断在途的终端与 Helm 操作。
+func (r *Registry) OnBusy(fn func() []string) { r.onBusy = append(r.onBusy, fn) }
+
+// busyClusters 汇总有在途工作的集群 ID（可能有重复，恒非 nil）。
+func (r *Registry) busyClusters() []string {
+	busy := []string{}
+	if b, ok := r.conn.(interface{ BusyClusters() []string }); ok {
+		busy = append(busy, b.BusyClusters()...)
+	}
+	for _, fn := range r.onBusy {
+		busy = append(busy, fn()...)
+	}
+	return busy
+}
 
 // InstanceID 本实例 ID。
 func (r *Registry) InstanceID() string { return r.opts.InstanceID }
@@ -194,7 +212,7 @@ func (r *Registry) Sync(ctx context.Context) (int, error) {
 	if r.closed { // Shutdown 之后不再领取：否则在途的一轮会把刚放弃的集群又领回来
 		return 0, nil
 	}
-	held, err := r.ownership.Renew(ctx, r.opts.InstanceID, r.opts.Lease)
+	held, err := r.ownership.Renew(ctx, r.opts.InstanceID, r.opts.Lease, r.busyClusters())
 	if err != nil {
 		return 0, err
 	}

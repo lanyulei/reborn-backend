@@ -92,14 +92,16 @@ func (r *scheduleRepo) List(ctx context.Context, groupID string) ([]*biz.Schedul
 	return collectSchedules(ctx, r.data.Pool, rows)
 }
 
-// Get implements biz.ScheduleRepo.
+// Get implements biz.ScheduleRepo。经 QueryerFrom：ctx 携带事务句柄时复用该事务的连接（流程引擎在自己的事务里
+// 解析「值班人」处理人，经 DutyUsecase.OnDuty 走到这里，不能再向连接池另取一条），不带句柄时行为不变。
 func (r *scheduleRepo) Get(ctx context.Context, id string) (*biz.Schedule, error) {
-	rows, err := r.data.Pool.Query(ctx,
+	q := basedata.QueryerFrom(ctx, r.data.Pool)
+	rows, err := q.Query(ctx,
 		"SELECT "+scheduleSelectColumns+" FROM oncall_schedule sc WHERE sc.id = $1 AND sc.delete_time IS NULL", id)
 	if err != nil {
 		return nil, fmt.Errorf("get oncall schedule: %w", err)
 	}
-	items, err := collectSchedules(ctx, r.data.Pool, rows)
+	items, err := collectSchedules(ctx, q, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -284,6 +286,7 @@ func (r *shiftRepo) ListRange(ctx context.Context, from, to time.Time) ([]*biz.S
 }
 
 // ListRangeScoped implements biz.ShiftRepo：范围谓词下推（schedule_id / group_id / user_id 列均有索引可用）。
+// 经 QueryerFrom：ctx 携带事务句柄时复用该事务的连接（同 scheduleRepo.Get），不带句柄时行为不变。
 func (r *shiftRepo) ListRangeScoped(ctx context.Context, from, to time.Time, scope biz.ShiftScope) ([]*biz.Shift, error) {
 	cond := dbx.Where().And("sh.start_time < ? AND sh.end_time > ?", to, from)
 	if scope.GroupID != "" {
@@ -296,7 +299,7 @@ func (r *shiftRepo) ListRangeScoped(ctx context.Context, from, to time.Time, sco
 		cond.And("sh.user_id = ?", scope.UserID)
 	}
 	where, args := cond.Build()
-	rows, err := r.data.Pool.Query(ctx,
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
 		"SELECT "+shiftSelectColumns+shiftJoins+" WHERE "+where+" ORDER BY sh.start_time, sh.schedule_id, sh.role", args...)
 	if err != nil {
 		return nil, fmt.Errorf("list oncall shifts in scope: %w", err)

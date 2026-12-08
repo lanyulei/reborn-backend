@@ -173,6 +173,9 @@ func (m *Manager) Connect(_ context.Context, c *biz.Cluster) error {
 	return err
 }
 
+// BusyClusters 有在途 Helm 写操作的集群（biz.Registry 在均衡让出时跳过它们）。
+func (m *Manager) BusyClusters() []string { return m.helm.busy() }
+
 // Disconnect implements biz.Connector.
 func (m *Manager) Disconnect(clusterID string) {
 	m.mu.Lock()
@@ -263,6 +266,10 @@ type conn struct {
 	nodesMu                sync.Mutex
 	nodesTotal, nodesReady int
 	nodesAt                time.Time
+
+	// warnCursor Warning 事件采集的续读游标（上一轮读满上限时记下，见 Manager.Warnings）；空 = 从头读。
+	warnMu     sync.Mutex
+	warnCursor string
 
 	// ctx 连接的生命周期：断开时取消，缓存、日志流、终端随之结束。
 	ctx    context.Context

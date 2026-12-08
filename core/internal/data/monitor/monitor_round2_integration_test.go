@@ -292,7 +292,7 @@ func TestQueryIndexes_UsedOnPopulatedTables(t *testing.T) {
 		}
 		for what, sql := range map[string]string{
 			"count": "SELECT count(*) FROM monitor_alert a WHERE " + where,
-			"page":  "SELECT " + alertColumns + " FROM monitor_alert a WHERE " + where + " ORDER BY a.last_fire_time DESC, a.id DESC LIMIT 20",
+			"page":  "SELECT " + alertColumns + " FROM monitor_alert a WHERE " + where + listOrder(filter) + " LIMIT 20",
 		} {
 			plan := e.explain(sql, a.args...)
 			if !strings.Contains(plan, "idx_monitor_alert_first_fire") || strings.Contains(plan, "Seq Scan on monitor_alert") {

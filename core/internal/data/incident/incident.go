@@ -134,11 +134,11 @@ func (r *incidentRepo) List(ctx context.Context, f biz.IncidentFilter, page, pag
 	var a sqlArgs
 	where := incidentWhere(&a, f)
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_record i WHERE "+where, a.args...).Scan(&total); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_record i WHERE "+where, a.args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count incidents: %w", err)
 	}
 	limit, offset := a.add(pageSize), a.add((page-1)*pageSize)
-	items, err := r.query(ctx, r.data.Pool, "list incidents", where+" ORDER BY i.open_time DESC, i.id DESC LIMIT "+limit+" OFFSET "+offset, a.args)
+	items, err := r.query(ctx, basedata.QueryerFrom(ctx, r.data.Pool), "list incidents", where+" ORDER BY i.open_time DESC, i.id DESC LIMIT "+limit+" OFFSET "+offset, a.args)
 	return items, total, err
 }
 
@@ -147,7 +147,7 @@ func (r *incidentRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Inci
 	if len(ids) == 0 {
 		return []*biz.Incident{}, nil
 	}
-	return r.query(ctx, r.data.Pool, "list incidents by ids", "i.id = ANY($1::uuid[])", []any{textArray(ids)})
+	return r.query(ctx, basedata.QueryerFrom(ctx, r.data.Pool), "list incidents by ids", "i.id = ANY($1::uuid[])", []any{textArray(ids)})
 }
 
 // Inspect implements biz.IncidentReader.
@@ -193,12 +193,12 @@ func (r *incidentRepo) Inspect(ctx context.Context, q biz.InspectQuery, limit in
 	if q.ExcludeDrill {
 		where += " AND NOT i.is_drill"
 	}
-	return r.query(ctx, r.data.Pool, "inspect incidents", where+" ORDER BY i.open_time LIMIT "+a.add(limit), a.args)
+	return r.query(ctx, basedata.QueryerFrom(ctx, r.data.Pool), "inspect incidents", where+" ORDER BY i.open_time LIMIT "+a.add(limit), a.args)
 }
 
 // Search implements biz.IncidentReader：全文检索（tsvector）+ 标题相似度（pg_trgm）。
 func (r *incidentRepo) Search(ctx context.Context, query, excludeID string, limit int) ([]*biz.Incident, []float32, error) {
-	rows, err := r.data.Pool.Query(ctx,
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
 		"SELECT "+incidentColumns+`, (ts_rank(i.search, plainto_tsquery('simple', $1)) + similarity(i.title, $1))::float4 AS score
 		 FROM incident_record i
 		 WHERE i.status <> 6 AND ($2 = '' OR i.id <> $2::uuid)
@@ -233,7 +233,7 @@ func (r *incidentRepo) Search(ctx context.Context, query, excludeID string, limi
 // CountRecentByRule implements biz.IncidentReader.
 func (r *incidentRepo) CountRecentByRule(ctx context.Context, ruleID string, since time.Time) (int, error) {
 	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_record WHERE rule_id = $1 AND open_time >= $2", ruleID, since).Scan(&n); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_record WHERE rule_id = $1 AND open_time >= $2", ruleID, since).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count incidents by rule: %w", err)
 	}
 	return n, nil
@@ -241,7 +241,7 @@ func (r *incidentRepo) CountRecentByRule(ctx context.Context, ruleID string, sin
 
 // FindByExternalKey implements biz.IncidentReader.
 func (r *incidentRepo) FindByExternalKey(ctx context.Context, sourceID, externalKey string) (*biz.Incident, error) {
-	items, err := r.query(ctx, r.data.Pool, "find incident by external key", "i.source = 3 AND i.source_ref = $1 AND i.external_key = $2 LIMIT 1", []any{sourceID, externalKey})
+	items, err := r.query(ctx, basedata.QueryerFrom(ctx, r.data.Pool), "find incident by external key", "i.source = 3 AND i.source_ref = $1 AND i.external_key = $2 LIMIT 1", []any{sourceID, externalKey})
 	if err != nil || len(items) == 0 {
 		return nil, err
 	}
@@ -378,7 +378,7 @@ func (r *memberRepo) ListMany(ctx context.Context, incidentIDs []string) (map[st
 	if len(incidentIDs) == 0 {
 		return out, nil
 	}
-	items, err := r.query(ctx, r.data.Pool, "incident_id = ANY($1::uuid[])", textArray(incidentIDs))
+	items, err := r.query(ctx, basedata.QueryerFrom(ctx, r.data.Pool), "incident_id = ANY($1::uuid[])", textArray(incidentIDs))
 	if err != nil {
 		return nil, err
 	}

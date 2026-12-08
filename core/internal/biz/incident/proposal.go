@@ -186,36 +186,50 @@ func (uc *ProposalUsecase) Create(ctx context.Context, userID, incidentID string
 	if err != nil {
 		return nil, err
 	}
-	var created *Proposal
-	_, err = uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.inc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
-		}
-		actorType := ActorUser
-		if !a.canHandle() {
+	permitted := func(a access) error {
+		if !a.canHandle() || (in.Approve && !a.canManage()) {
 			return ErrForbidden
 		}
-		if in.Approve && !a.canManage() {
-			return ErrForbidden
-		}
-		p, err := uc.build(ctx, m.inc, in, actorType, userID, settings)
-		if err != nil {
+		return nil
+	}
+	// 组装建议要读监控 / CMDB / 作业 / 流程域，这些读取不能放在故障写事务里（见 mutate）：事务之前按当前快照
+	// 校验权限并组装，事务里（行锁下）再核对权限、故障仍活跃，自动批准的前提按锁下的故障重新确认。
+	snap, err := uc.d.Incidents.Get(ctx, incidentID)
+	if err != nil {
+		return nil, err
+	}
+	members, err := uc.d.Members.List(ctx, incidentID)
+	if err != nil {
+		return nil, err
+	}
+	a, err := uc.inc.accessOf(ctx, userID, snap, members)
+	if err != nil {
+		return nil, err
+	}
+	if err := permitted(a); err != nil {
+		return nil, err
+	}
+	p, err := uc.build(ctx, snap, in, ActorUser, userID, settings)
+	if err != nil {
+		return nil, err
+	}
+	_, err = uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		if err := permitted(m.access()); err != nil {
 			return err
 		}
-		if in.Approve && actorType == ActorUser {
+		if !IsActive(m.inc.Status) {
+			return ErrStateInvalid
+		}
+		p.Auto = p.Auto && autoAllowed(m.inc, settings)
+		if in.Approve {
 			p.Status, p.DecidedBy, p.DecidedTime = ProposalApproved, userID, ptr(m.now)
 		}
-		if err := uc.submit(ctx, m, p, settings); err != nil {
-			return err
-		}
-		created = p
-		return nil
+		return uc.submit(ctx, m, p, settings)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return uc.view(ctx, userID, created)
+	return uc.view(ctx, userID, p)
 }
 
 // build 组装一条建议（校验动作对象与靶标，计算风险与幂等键）。
@@ -318,13 +332,19 @@ func (uc *ProposalUsecase) build(ctx context.Context, inc *Incident, in Proposal
 // autoApproved 建议能否自动批准。两条规则都以「预案步骤不要求指挥审批 + 故障未熔断 + 等级允许自动批准（S1/S2 一律人工）」
 // 为前提：（1）任何提出者 + 低风险；（2）人提出 + 中风险以下——人已经看过预案，不必再等指挥。
 func autoApproved(approval, proposerType, risk int32, inc *Incident, settings *Settings) bool {
-	if approval == ApprovalCommander || !inc.AutoApprove || inc.Severity < SeverityS3 || !settings.Sev(inc.Severity).AllowAutoApprove {
+	if approval == ApprovalCommander || !autoAllowed(inc, settings) {
 		return false
 	}
 	if risk == RiskLow {
 		return true
 	}
 	return proposerType == ActorUser && risk <= RiskMedium
+}
+
+// autoAllowed 自动批准里取决于故障本身的前提：未熔断、等级允许（S1/S2 一律人工）。建议在故障写事务之外组装，
+// 落库前在行锁下用它再确认一次。
+func autoAllowed(inc *Incident, settings *Settings) bool {
+	return inc.AutoApprove && inc.Severity >= SeverityS3 && settings.Sev(inc.Severity).AllowAutoApprove
 }
 
 // actionName 动作对象是否可用（以执行人身份）。
@@ -379,39 +399,79 @@ func (uc *ProposalUsecase) submit(ctx context.Context, m *mutation, p *Proposal,
 	return nil
 }
 
-// autoPropose 触发规则配置的自动处置：开故障时按预案第一个可执行步骤提出一条建议（mode=3 且低风险时自动批准），
-// 后续步骤由处理人按预案手动推进；组装失败（靶标缺失、对象不可用等）的步骤跳过，取下一个。
-func (uc *IncidentUsecase) autoPropose(ctx context.Context, m *mutation, trig *playbookTrigger, settings *Settings) error {
-	pu := &ProposalUsecase{d: uc.d, x: uc.x, inc: uc, settings: uc.settings, now: uc.now}
+// autoPropose 触发规则配置的自动处置（动作 worker 执行 ActionAutoPropose 时调用）：按预案第一个可执行步骤提出
+// 一条建议（mode=3 且低风险时自动批准），后续步骤由处理人按预案手动推进。
+//
+// 不在开故障的事务里做：组装建议要读监控 / CMDB / 作业 / 流程域，这些读取不能放在故障写事务里（见 mutate）。
+// 返回错误即由 worker 退避重试；重复执行是幂等的——这条预案已有系统提出的建议就不再提。
+func (uc *ProposalUsecase) autoPropose(ctx context.Context, incidentID string, trig *playbookTrigger) error {
+	inc, err := uc.d.Incidents.Get(ctx, incidentID)
+	if err != nil {
+		return err
+	}
+	if !IsActive(inc.Status) {
+		return nil
+	}
+	existing, err := uc.d.Proposals.List(ctx, incidentID, 0)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(existing, func(p *Proposal) bool { return p.PlaybookID == trig.PlaybookID && p.ProposerType == ActorSystem }) {
+		return nil // 上一次执行已经提出（落账前被打断后的重放）
+	}
+	settings, err := uc.settings.Get(ctx)
+	if err != nil {
+		return err
+	}
+	p, err := uc.autoProposal(ctx, inc, trig, settings)
+	if err != nil || p == nil {
+		return err
+	}
+	_, err = uc.inc.mutate(ctx, inc.ID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
+		if !IsActive(m.inc.Status) {
+			return errNoOp
+		}
+		p.Auto = p.Auto && autoAllowed(m.inc, settings)
+		return uc.submit(ctx, m, p, settings)
+	})
+	if errors.Is(err, errNoOp) || ErrProposalDuplicate.Is(err) {
+		return nil // 同样的动作已有建议也算提出过
+	}
+	return err
+}
+
+// autoProposal 组装自动处置要提出的那条建议：预案第一个可执行步骤；组装失败（靶标缺失、对象不可用等）的步骤
+// 跳过，取下一个。预案不存在、已停用或没有可执行的步骤返回 (nil, nil)；预案读取失败返回错误。
+func (uc *ProposalUsecase) autoProposal(ctx context.Context, inc *Incident, trig *playbookTrigger, settings *Settings) (*Proposal, error) {
 	pb, err := uc.d.Playbooks.Get(ctx, trig.PlaybookID)
-	if err != nil || !pb.Spec.Enabled || len(pb.Spec.Steps) == 0 {
-		return nil // 预案不可用：只跳过自动处置，不影响开故障
+	if err != nil {
+		if isNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if !pb.Spec.Enabled || len(pb.Spec.Steps) == 0 {
+		return nil, nil // 预案不可用：只跳过自动处置
 	}
 	for i := range pb.Spec.Steps {
-		p, err := pu.build(ctx, m.inc, ProposalInput{PlaybookID: pb.ID, StepIndex: i32(i), Reason: "触发规则自动处置"}, ActorSystem, "", settings)
+		p, err := uc.build(ctx, inc, ProposalInput{PlaybookID: pb.ID, StepIndex: i32(i), Reason: "触发规则自动处置"}, ActorSystem, "", settings)
 		if err != nil {
-			uc.d.Logger.WarnContext(ctx, "incident: auto propose skipped", "incident", m.inc.ID, "playbook", pb.ID, "step", i, "error", err)
+			uc.d.Logger.WarnContext(ctx, "incident: auto propose skipped", "incident", inc.ID, "playbook", pb.ID, "step", i, "error", err)
 			continue
 		}
 		if trig.Mode != PlaybookAuto {
 			p.Auto = false
 		}
-		if err := pu.submit(ctx, m, p, settings); err != nil && !ErrProposalDuplicate.Is(err) {
-			return err
-		}
-		return nil // 同样的动作已有建议也算提出过：第一个可执行步骤只提一条
+		return p, nil // 第一个可执行步骤只提一条
 	}
-	return nil
+	return nil, nil
 }
 
 // Decide 指挥批准 / 拒绝。
 func (uc *ProposalUsecase) Decide(ctx context.Context, userID, incidentID, proposalID string, approved bool, note string) (*ProposalView, error) {
 	var out *Proposal
-	_, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.inc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
-		}
+	_, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		a := m.access()
 		if !a.canManage() {
 			return ErrForbidden
 		}
@@ -452,11 +512,8 @@ func (uc *ProposalUsecase) Decide(ctx context.Context, userID, incidentID, propo
 // Cancel 提出者（或指挥）撤回待审批的建议。
 func (uc *ProposalUsecase) Cancel(ctx context.Context, userID, incidentID, proposalID string) (*ProposalView, error) {
 	var out *Proposal
-	_, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.inc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
-		}
+	_, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		a := m.access()
 		p, err := uc.d.Proposals.LockTx(ctx, m.tx, proposalID)
 		if err != nil {
 			return err
@@ -486,7 +543,7 @@ func (uc *ProposalUsecase) Cancel(ctx context.Context, userID, incidentID, propo
 
 // ResetAutoApprove 指挥恢复自动批准（熔断后）。
 func (uc *ProposalUsecase) ResetAutoApprove(ctx context.Context, userID, incidentID string) error {
-	_, err := uc.inc.userMutate(ctx, userID, incidentID, func(m *mutation, a access) error {
+	_, err := uc.inc.userMutate(ctx, userID, incidentID, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canManage() {
 			return ErrForbidden
 		}
@@ -617,8 +674,11 @@ func (uc *ProposalUsecase) execute(ctx context.Context, proposalID string) error
 			return uc.finish(ctx, p, statusOf(exec.Succeeded), exec.Summary, nil)
 		}
 	case "workflow":
+		// 业务对象挂建议而不是故障：流程域同一业务对象只允许一个进行中的实例（uk_workflow_instance_business），
+		// 挂故障的话一条故障上已有流程在审批时，再执行另一条流程类建议必然 409 被记成「发起失败」，自动批准的
+		// 还会触发熔断。故障信息在流程变量里。
 		id, err := uc.x.Flows.Start(ctx, WorkflowStart{
-			DefinitionKey: p.Action.Ref, BusinessID: inc.ID, Title: inc.Number + " " + p.Title, Initiator: p.ExecUser, RequestID: requestID,
+			DefinitionKey: p.Action.Ref, BusinessID: p.ID, Title: inc.Number + " " + p.Title, Initiator: p.ExecUser, RequestID: requestID,
 			Variables: map[string]any{"incident_id": inc.ID, "incident_number": inc.Number, "incident_title": inc.Title, "severity": inc.Severity, "params": params},
 		})
 		if err != nil {
@@ -701,17 +761,19 @@ func (uc *ProposalUsecase) finish(ctx context.Context, p *Proposal, status int32
 		return err
 	}
 	from := p.Status
-	_, err = uc.inc.mutate(ctx, p.IncidentID, ActorSystem, "", func(m *mutation) error {
+	// 验证基线（当前活跃告警数）在事务之前读：它要读监控域的告警状态，不能放在故障写事务里（见 mutate）。
+	var baseline int32
+	if status == ProposalSucceeded && verify == nil {
+		if baseline, err = uc.inc.activeAlerts(ctx, p.IncidentID); err != nil {
+			return err
+		}
+	}
+	_, err = uc.inc.mutate(ctx, p.IncidentID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		p.Status, p.Result = status, truncate(result, 2000)
 		if status == ProposalSucceeded && verify == nil {
 			p.VerifyUntil = ptr(m.now.Add(time.Duration(settings.VerifyWindowMinutes) * time.Minute))
-			// 记录验证基线：当前活跃告警数。
-			n, err := uc.inc.activeAlerts(ctx, m.inc.ID)
-			if err != nil {
-				return err
-			}
 			p.VerifyResult = nil
-			m.action(ActionVerify, p.ID, map[string]any{"alerts_before": n})
+			m.action(ActionVerify, p.ID, map[string]any{"alerts_before": baseline})
 		}
 		if verify != nil {
 			p.VerifyResult = verify
@@ -754,7 +816,7 @@ func (uc *ProposalUsecase) verify(ctx context.Context, p *Proposal, before int32
 		return err
 	}
 	vr := &VerifyResult{AlertsBefore: before, AlertsAfter: after, Resolved: max(before-after, 0), NewAlerts: max(after-before, 0), Worse: after > before, CheckedTime: uc.now()}
-	_, err = uc.inc.mutate(ctx, p.IncidentID, ActorSystem, "", func(m *mutation) error {
+	_, err = uc.inc.mutate(ctx, p.IncidentID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		p.VerifyResult = vr
 		ok, err := uc.d.Proposals.SaveVerifiedTx(ctx, m.tx, p)
 		if err != nil {
@@ -779,7 +841,7 @@ func (uc *ProposalUsecase) verify(ctx context.Context, p *Proposal, before int32
 
 // expire 把过期的待审批建议置为已过期（巡检调用）。
 func (uc *ProposalUsecase) expire(ctx context.Context, p *Proposal) error {
-	_, err := uc.inc.mutate(ctx, p.IncidentID, ActorSystem, "", func(m *mutation) error {
+	_, err := uc.inc.mutate(ctx, p.IncidentID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		p.Status = ProposalExpired
 		ok, err := uc.d.Proposals.SaveTx(ctx, m.tx, p, ProposalPending)
 		if err != nil {
@@ -800,7 +862,7 @@ func (uc *ProposalUsecase) expire(ctx context.Context, p *Proposal) error {
 // cancelApproved 已批准但尚未开始执行的建议置为已取消（故障已不再活跃）：在故障写事务内重读并围栏在「已批准」，
 // 与 cancelPendingProposals 在同一把故障行锁下互斥；状态已变（已被取消或已在执行）则不动。
 func (uc *ProposalUsecase) cancelApproved(ctx context.Context, p *Proposal, reason string) error {
-	_, err := uc.inc.mutate(ctx, p.IncidentID, ActorSystem, "", func(m *mutation) error {
+	_, err := uc.inc.mutate(ctx, p.IncidentID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		cur, err := uc.d.Proposals.LockTx(ctx, m.tx, p.ID)
 		if err != nil {
 			return err

@@ -18,6 +18,7 @@ var templateFS embed.FS
 // 模板包类别。
 const (
 	TemplateCategoryHost       = "host"
+	TemplateCategoryContainer  = "container"
 	TemplateCategoryMiddleware = "middleware"
 	TemplateCategoryDatabase   = "database"
 	TemplateCategoryPlatform   = "platform"
@@ -55,8 +56,16 @@ var templateCatalog = []TemplatePack{
 		Description: "Linux 主机的 CPU、内存、磁盘、网络、文件描述符、时钟与 systemd 服务。依赖 node_exporter（node_* 指标）；「主机失联」按 job 名含 node 的 up 指标判断。",
 	},
 	{
+		Code: "kubernetes", Name: "Kubernetes（kube-state-metrics）", Category: TemplateCategoryContainer,
+		Description: "Kubernetes 的节点、工作负载、Pod 与容器、存储、控制面。依赖 kube-state-metrics（kube_* 指标）、kubelet / cAdvisor（container_*、kubelet_* 指标）、node_exporter 与 API Server 自身的指标；多集群共用时序库时各集群须带 cluster 标签（取值为平台里的集群名称），告警事件据此跳转到资源页。",
+	},
+	{
 		Code: "mysql", Name: "MySQL（mysqld_exporter）", Category: TemplateCategoryDatabase,
 		Description: "MySQL 的可用性、连接数、慢查询、主从复制与 InnoDB。依赖 mysqld_exporter（mysql_* 指标）。",
+	},
+	{
+		Code: "postgresql", Name: "PostgreSQL（postgres_exporter）", Category: TemplateCategoryDatabase,
+		Description: "PostgreSQL 的可用性、连接数、长事务与事务中空闲、死锁、回滚比例、排他锁、流复制延迟、临时文件与体积增长。依赖 postgres_exporter（pg_* 指标）；本平台自己的数据库也可以用这一包。",
 	},
 	{
 		Code: "redis", Name: "Redis（redis_exporter）", Category: TemplateCategoryMiddleware,

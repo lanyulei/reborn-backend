@@ -410,9 +410,12 @@ type SavePostmortemRequest struct {
 	// 故障 ID。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// 复盘内容（整体替换）。
-	Doc           *PostmortemDoc `protobuf:"bytes,2,opt,name=doc,proto3" json:"doc,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Doc *PostmortemDoc `protobuf:"bytes,2,opt,name=doc,proto3" json:"doc,omitempty"`
+	// base_update_time 编辑所基于的复盘 update_time（取自 GetPostmortem；当时还没有复盘记录则传 1970-01-01T00:00:00Z）；
+	// 提供时复盘若已被他人修改则返回 409 INCIDENT_VERSION_CONFLICT，不提供则不校验、直接保存。
+	BaseUpdateTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=base_update_time,json=baseUpdateTime,proto3,oneof" json:"base_update_time,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SavePostmortemRequest) Reset() {
@@ -455,6 +458,13 @@ func (x *SavePostmortemRequest) GetId() string {
 func (x *SavePostmortemRequest) GetDoc() *PostmortemDoc {
 	if x != nil {
 		return x.Doc
+	}
+	return nil
+}
+
+func (x *SavePostmortemRequest) GetBaseUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.BaseUpdateTime
 	}
 	return nil
 }
@@ -1529,10 +1539,12 @@ const file_incident_v1_postmortem_proto_rawDesc = "" +
 	"\x12PostmortemResponse\x127\n" +
 	"\n" +
 	"postmortem\x18\x01 \x01(\v2\x17.incident.v1.PostmortemR\n" +
-	"postmortem\"g\n" +
+	"postmortem\"\xc7\x01\n" +
 	"\x15SavePostmortemRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x124\n" +
-	"\x03doc\x18\x02 \x01(\v2\x1a.incident.v1.PostmortemDocB\x06\xbaH\x03\xc8\x01\x01R\x03doc\"S\n" +
+	"\x03doc\x18\x02 \x01(\v2\x1a.incident.v1.PostmortemDocB\x06\xbaH\x03\xc8\x01\x01R\x03doc\x12I\n" +
+	"\x10base_update_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x0ebaseUpdateTime\x88\x01\x01B\x13\n" +
+	"\x11_base_update_time\"S\n" +
 	"\x19CompletePostmortemRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\x1c\n" +
 	"\x04note\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x04note\"3\n" +
@@ -1673,44 +1685,45 @@ var file_incident_v1_postmortem_proto_depIdxs = []int32{
 	15, // 4: incident.v1.Postmortem.action_items:type_name -> incident.v1.ActionItem
 	2,  // 5: incident.v1.PostmortemResponse.postmortem:type_name -> incident.v1.Postmortem
 	1,  // 6: incident.v1.SavePostmortemRequest.doc:type_name -> incident.v1.PostmortemDoc
-	1,  // 7: incident.v1.PostmortemVersion.doc:type_name -> incident.v1.PostmortemDoc
-	23, // 8: incident.v1.PostmortemVersion.creator:type_name -> incident.v1.NamedRef
-	22, // 9: incident.v1.PostmortemVersion.create_time:type_name -> google.protobuf.Timestamp
-	8,  // 10: incident.v1.ListPostmortemVersionsResponse.items:type_name -> incident.v1.PostmortemVersion
-	1,  // 11: incident.v1.PostmortemDocResponse.doc:type_name -> incident.v1.PostmortemDoc
-	23, // 12: incident.v1.ActionItem.owner:type_name -> incident.v1.NamedRef
-	23, // 13: incident.v1.ActionItem.ticket:type_name -> incident.v1.NamedRef
-	22, // 14: incident.v1.ActionItem.create_time:type_name -> google.protobuf.Timestamp
-	22, // 15: incident.v1.ActionItem.update_time:type_name -> google.protobuf.Timestamp
-	15, // 16: incident.v1.ListActionItemsResponse.items:type_name -> incident.v1.ActionItem
-	15, // 17: incident.v1.ActionItemResponse.item:type_name -> incident.v1.ActionItem
-	3,  // 18: incident.v1.IncidentPostmortemService.GetPostmortem:input_type -> incident.v1.GetPostmortemRequest
-	5,  // 19: incident.v1.IncidentPostmortemService.SavePostmortem:input_type -> incident.v1.SavePostmortemRequest
-	6,  // 20: incident.v1.IncidentPostmortemService.CompletePostmortem:input_type -> incident.v1.CompletePostmortemRequest
-	7,  // 21: incident.v1.IncidentPostmortemService.RevisePostmortem:input_type -> incident.v1.RevisePostmortemRequest
-	9,  // 22: incident.v1.IncidentPostmortemService.ListPostmortemVersions:input_type -> incident.v1.ListPostmortemVersionsRequest
-	11, // 23: incident.v1.IncidentPostmortemService.DraftPostmortem:input_type -> incident.v1.DraftPostmortemRequest
-	13, // 24: incident.v1.IncidentPostmortemService.GenerateTimeline:input_type -> incident.v1.GenerateTimelineRequest
-	16, // 25: incident.v1.IncidentPostmortemService.ListActionItems:input_type -> incident.v1.ListActionItemsRequest
-	18, // 26: incident.v1.IncidentPostmortemService.SaveActionItem:input_type -> incident.v1.SaveActionItemRequest
-	19, // 27: incident.v1.IncidentPostmortemService.DeleteActionItem:input_type -> incident.v1.DeleteActionItemRequest
-	20, // 28: incident.v1.IncidentPostmortemService.CreateActionItemTicket:input_type -> incident.v1.CreateActionItemTicketRequest
-	4,  // 29: incident.v1.IncidentPostmortemService.GetPostmortem:output_type -> incident.v1.PostmortemResponse
-	4,  // 30: incident.v1.IncidentPostmortemService.SavePostmortem:output_type -> incident.v1.PostmortemResponse
-	4,  // 31: incident.v1.IncidentPostmortemService.CompletePostmortem:output_type -> incident.v1.PostmortemResponse
-	4,  // 32: incident.v1.IncidentPostmortemService.RevisePostmortem:output_type -> incident.v1.PostmortemResponse
-	10, // 33: incident.v1.IncidentPostmortemService.ListPostmortemVersions:output_type -> incident.v1.ListPostmortemVersionsResponse
-	12, // 34: incident.v1.IncidentPostmortemService.DraftPostmortem:output_type -> incident.v1.PostmortemDocResponse
-	14, // 35: incident.v1.IncidentPostmortemService.GenerateTimeline:output_type -> incident.v1.GenerateTimelineResponse
-	17, // 36: incident.v1.IncidentPostmortemService.ListActionItems:output_type -> incident.v1.ListActionItemsResponse
-	21, // 37: incident.v1.IncidentPostmortemService.SaveActionItem:output_type -> incident.v1.ActionItemResponse
-	0,  // 38: incident.v1.IncidentPostmortemService.DeleteActionItem:output_type -> incident.v1.EmptyPostmortemResponse
-	21, // 39: incident.v1.IncidentPostmortemService.CreateActionItemTicket:output_type -> incident.v1.ActionItemResponse
-	29, // [29:40] is the sub-list for method output_type
-	18, // [18:29] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	22, // 7: incident.v1.SavePostmortemRequest.base_update_time:type_name -> google.protobuf.Timestamp
+	1,  // 8: incident.v1.PostmortemVersion.doc:type_name -> incident.v1.PostmortemDoc
+	23, // 9: incident.v1.PostmortemVersion.creator:type_name -> incident.v1.NamedRef
+	22, // 10: incident.v1.PostmortemVersion.create_time:type_name -> google.protobuf.Timestamp
+	8,  // 11: incident.v1.ListPostmortemVersionsResponse.items:type_name -> incident.v1.PostmortemVersion
+	1,  // 12: incident.v1.PostmortemDocResponse.doc:type_name -> incident.v1.PostmortemDoc
+	23, // 13: incident.v1.ActionItem.owner:type_name -> incident.v1.NamedRef
+	23, // 14: incident.v1.ActionItem.ticket:type_name -> incident.v1.NamedRef
+	22, // 15: incident.v1.ActionItem.create_time:type_name -> google.protobuf.Timestamp
+	22, // 16: incident.v1.ActionItem.update_time:type_name -> google.protobuf.Timestamp
+	15, // 17: incident.v1.ListActionItemsResponse.items:type_name -> incident.v1.ActionItem
+	15, // 18: incident.v1.ActionItemResponse.item:type_name -> incident.v1.ActionItem
+	3,  // 19: incident.v1.IncidentPostmortemService.GetPostmortem:input_type -> incident.v1.GetPostmortemRequest
+	5,  // 20: incident.v1.IncidentPostmortemService.SavePostmortem:input_type -> incident.v1.SavePostmortemRequest
+	6,  // 21: incident.v1.IncidentPostmortemService.CompletePostmortem:input_type -> incident.v1.CompletePostmortemRequest
+	7,  // 22: incident.v1.IncidentPostmortemService.RevisePostmortem:input_type -> incident.v1.RevisePostmortemRequest
+	9,  // 23: incident.v1.IncidentPostmortemService.ListPostmortemVersions:input_type -> incident.v1.ListPostmortemVersionsRequest
+	11, // 24: incident.v1.IncidentPostmortemService.DraftPostmortem:input_type -> incident.v1.DraftPostmortemRequest
+	13, // 25: incident.v1.IncidentPostmortemService.GenerateTimeline:input_type -> incident.v1.GenerateTimelineRequest
+	16, // 26: incident.v1.IncidentPostmortemService.ListActionItems:input_type -> incident.v1.ListActionItemsRequest
+	18, // 27: incident.v1.IncidentPostmortemService.SaveActionItem:input_type -> incident.v1.SaveActionItemRequest
+	19, // 28: incident.v1.IncidentPostmortemService.DeleteActionItem:input_type -> incident.v1.DeleteActionItemRequest
+	20, // 29: incident.v1.IncidentPostmortemService.CreateActionItemTicket:input_type -> incident.v1.CreateActionItemTicketRequest
+	4,  // 30: incident.v1.IncidentPostmortemService.GetPostmortem:output_type -> incident.v1.PostmortemResponse
+	4,  // 31: incident.v1.IncidentPostmortemService.SavePostmortem:output_type -> incident.v1.PostmortemResponse
+	4,  // 32: incident.v1.IncidentPostmortemService.CompletePostmortem:output_type -> incident.v1.PostmortemResponse
+	4,  // 33: incident.v1.IncidentPostmortemService.RevisePostmortem:output_type -> incident.v1.PostmortemResponse
+	10, // 34: incident.v1.IncidentPostmortemService.ListPostmortemVersions:output_type -> incident.v1.ListPostmortemVersionsResponse
+	12, // 35: incident.v1.IncidentPostmortemService.DraftPostmortem:output_type -> incident.v1.PostmortemDocResponse
+	14, // 36: incident.v1.IncidentPostmortemService.GenerateTimeline:output_type -> incident.v1.GenerateTimelineResponse
+	17, // 37: incident.v1.IncidentPostmortemService.ListActionItems:output_type -> incident.v1.ListActionItemsResponse
+	21, // 38: incident.v1.IncidentPostmortemService.SaveActionItem:output_type -> incident.v1.ActionItemResponse
+	0,  // 39: incident.v1.IncidentPostmortemService.DeleteActionItem:output_type -> incident.v1.EmptyPostmortemResponse
+	21, // 40: incident.v1.IncidentPostmortemService.CreateActionItemTicket:output_type -> incident.v1.ActionItemResponse
+	30, // [30:41] is the sub-list for method output_type
+	19, // [19:30] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_incident_v1_postmortem_proto_init() }
@@ -1719,6 +1732,7 @@ func file_incident_v1_postmortem_proto_init() {
 		return
 	}
 	file_incident_v1_common_proto_init()
+	file_incident_v1_postmortem_proto_msgTypes[5].OneofWrappers = []any{}
 	file_incident_v1_postmortem_proto_msgTypes[16].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

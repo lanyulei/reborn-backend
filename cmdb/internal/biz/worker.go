@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -153,12 +154,13 @@ func (uc *WorkerUsecase) collectorFor(provider string) (Collector, bool) {
 	return pluginCollector{plugins: uc.plugins}, true
 }
 
-// providerModels 提供方可写的资源类型：内置提供方取契约里的固定清单，插件取登记表。
-func (uc *WorkerUsecase) providerModels(ctx context.Context, provider string) ([]string, error) {
-	if uc.plugins == nil || cmdbcontract.IsBuiltinProvider(provider) {
-		return cmdbcontract.ProviderModels(provider), nil
+// sourceModels 采集源写入的资源类型：内置提供方取契约（三朵云是采集源配置里选的那些，缺省云主机），
+// 插件取登记表。
+func (uc *WorkerUsecase) sourceModels(ctx context.Context, src *Source) ([]string, error) {
+	if uc.plugins == nil || cmdbcontract.IsBuiltinProvider(src.Provider) {
+		return cmdbcontract.SourceModels(src.Provider, src.Config), nil
 	}
-	return uc.plugins.Models(ctx, provider)
+	return uc.plugins.Models(ctx, src.Provider)
 }
 
 // RunOnce 领取并执行一个任务；无任务返回 0。任务级失败写入任务/运行终态后返回 nil
@@ -414,8 +416,9 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 		return counts, nil, err
 	}
 	staged := len(models) // models[:staged] 本次有暂存行；其后为补入的、本次 0 行的类型
-	// 本提供方可写但本次未出现的类型也要参与消失判定（如 VMware 全部虚拟机被删）。
-	writable, err := uc.providerModels(ctx, src.Provider)
+	// 本采集源写入但本次未出现的类型也要进入对账循环（走按类型的空集保护，见下）。三朵云只算采集源配置里
+	// 选的类型：没有选的类型不在其中，取消勾选后已采集的该类资源保持原样。
+	writable, err := uc.sourceModels(ctx, src)
 	if err != nil {
 		return counts, nil, err
 	}
@@ -425,6 +428,19 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 		}
 	}
 	var samples []cmdbcontract.RunError
+	// 按范围的空集保护：多地域采集里某个地域的某类资源一条都没采到、而库里该地域还有这个采集源的这类资源时，
+	// 这部分资源本轮不做消失判定（其余照常），并在运行记录里留一条说明。
+	var guards map[string]scopeGuard
+	if !skipDisappear && len(sink.emptyScopes) > 0 {
+		var guarded []cmdbcontract.RunError
+		if guards, guarded, err = uc.guardEmptyScopes(ctx, sink, source); err != nil {
+			return counts, nil, err
+		}
+		if len(guarded) > 0 {
+			log.WarnContext(ctx, "empty scope with active resources: disappearance check skipped for those resources", "scopes", len(guarded))
+			samples = appendSamples(samples, guarded)
+		}
+	}
 	for i, model := range models {
 		fields, err := uc.meta.Fields(ctx, model)
 		if err != nil {
@@ -434,7 +450,8 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 		// 停用/不存在（采集行在入暂存前已被丢弃）时，不做该类型的消失/退役判定——否则
 		// 只要别的类型有数据，这一类型的全部资源就会被标记消失并在宽限期后整批退役。
 		// 代价：某类型资源真的全部下线时不会自动退役（由陈旧标记体现，需人工处理）。
-		skip := skipDisappear
+		guard := guards[model]
+		skip := skipDisappear || guard.all
 		if !skip && (i >= staged || len(fields) == 0) {
 			skip = true
 			active, err := uc.reconcile.HasActive(ctx, model, source)
@@ -458,6 +475,7 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 		c, errs, err := uc.reconcile.ReconcileModel(ctx, ReconcileParams{
 			RunID: task.RunID, ModelCode: model, Source: source, Env: src.Env, Grace: grace,
 			ManualKeys: manual, SyncKeys: syncOwned, SkipDisappear: skip,
+			KeepScopeAttr: guard.attr, KeepScopeValues: guard.values,
 		})
 		if err != nil {
 			return counts, samples, fmt.Errorf("reconcile %s: %w", model, err)
@@ -469,6 +487,72 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 		return counts, samples, fmt.Errorf("reconcile relations: %w", err)
 	}
 	return counts, samples, nil
+}
+
+// scopeGuard 一个类型的按范围空集保护结果：values 是属性 attr 上受保护的取值（这些范围里的资源本轮不做
+// 消失判定）；all 表示无从按范围比对，整个类型本轮不做消失判定。
+type scopeGuard struct {
+	all    bool
+	attr   string
+	values []string
+}
+
+// guardEmptyScopes 按范围的空集保护：采集器报告的空范围（如多地域采集里某类资源一条都没采到的地域）里，库中
+// 这个采集源仍有该类未退役资源的那些——按类型汇总成 scopeGuard，并各返回一条写进运行记录的说明；从没有过
+// 资源的范围不在其中（不影响消失判定）。
+//
+// 为什么要保护：凭据失去某个地域的可见性（权限策略收窄）时，云厂商接口返回的是空列表而不是错误。按地域
+// 分别建采集源时这种情况由「整次为空不做消失判定」兜住；多个地域并进一个采集源后该类型整体不为空，不加这
+// 一层的话该地域的资源会被标记消失、过了宽限期整批退役。
+// 代价：某个地域的某类资源真的全部下线时，这些资源不会自动退役（之后由陈旧标记体现），需要人工退役，或把
+// 该地域从采集源里去掉——去掉即确认下线，下一轮起按正常的消失 / 宽限期流程处理。其它地域、其它类型的消失
+// 判定不受影响。
+//
+// 库里的资源按范围属性比对；这个属性不是该类型的可写字段（字段被删、停用或改成人工归属）时无从比对，
+// 保守地只要该类型下还有这个采集源的资源，就整个类型不做消失判定。
+func (uc *WorkerUsecase) guardEmptyScopes(ctx context.Context, sink *stagingSink, source string) (map[string]scopeGuard, []cmdbcontract.RunError, error) {
+	guards := map[string]scopeGuard{}
+	var out []cmdbcontract.RunError
+	for _, scope := range sink.emptyScopes {
+		guard := guards[scope.model]
+		if guard.all {
+			continue
+		}
+		fields, err := sink.fieldsOf(ctx, scope.model)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(fields) == 0 {
+			continue // 类型停用 / 不存在：已由按类型的空集保护覆盖
+		}
+		attr := sink.writtenAs(scope.model, fields, scope.attr)
+		// 同一类型的空范围应落在同一个属性上（内置采集器都是地域）；出现第二个属性时无法用一组取值表达，按整个类型保护。
+		scoped := attr != "" && (guard.attr == "" || guard.attr == attr)
+		var active bool
+		if scoped {
+			active, err = uc.reconcile.HasActiveScoped(ctx, scope.model, source, attr, scope.value)
+		} else {
+			active, err = uc.reconcile.HasActive(ctx, scope.model, source)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if !active {
+			continue
+		}
+		reason := fmt.Sprintf("nothing was discovered for %s %q while this source still has active resources of this type there: "+
+			"the disappearance check is skipped for them in this run; if they are really gone, retire them or remove it from the source", scope.attr, scope.value)
+		if scoped {
+			guard.attr, guard.values = attr, append(guard.values, scope.value)
+		} else {
+			guard.all = true
+			reason = fmt.Sprintf("nothing was discovered for %s %q and resources of this type cannot be told apart by it: "+
+				"the disappearance check is skipped for this type in this run", scope.attr, scope.value)
+		}
+		guards[scope.model] = guard
+		out = append(out, cmdbcontract.RunError{ModelCode: scope.model, Name: scope.attr + "=" + scope.value, Reason: reason})
+	}
+	return guards, out, nil
 }
 
 func appendSamples(dst, src []cmdbcontract.RunError) []cmdbcontract.RunError {
@@ -506,8 +590,75 @@ type stagingSink struct {
 	batch   int
 	buf     []*Resource
 	fields  map[string][]ModelField
-	// fieldMap 采集器输出键 → 模型字段编码（采集源配置 field_map），在字段过滤前应用。
+	// fieldMap 采集器输出键 → 模型字段编码（采集源配置 field_map），在字段过滤前应用。键可以带类型前缀，
+	// 按类型取用走 mapFor。
 	fieldMap map[string]string
+	// fieldMaps 各类型生效的字段映射（mapFor 的缓存）。
+	fieldMaps map[string]map[string]string
+	// emptyScopes 采集器报告的空范围（ScopeSink），按报告顺序、已去重。
+	emptyScopes []emptyScope
+}
+
+// emptyScope 一个本次为空的采集范围：类型，加采集器输出的属性键与取值（如 cloud_host 的 region = cn-hangzhou）。
+type emptyScope struct{ model, attr, value string }
+
+// maxEmptyScopes 单次运行记下的空范围上限（内置采集器至多 类型数 × cmdbcontract.MaxRegions 个；防无界上报）。
+const maxEmptyScopes = 512
+
+// EmptyScope implements ScopeSink。
+func (s *stagingSink) EmptyScope(modelCode, attr, value string) {
+	if modelCode == "" || attr == "" || value == "" || len(s.emptyScopes) >= maxEmptyScopes {
+		return
+	}
+	scope := emptyScope{model: modelCode, attr: attr, value: value}
+	if !slices.Contains(s.emptyScopes, scope) {
+		s.emptyScopes = append(s.emptyScopes, scope)
+	}
+}
+
+// fieldsOf 类型的字段（本次运行内缓存）；类型不存在或停用返回空。
+func (s *stagingSink) fieldsOf(ctx context.Context, modelCode string) ([]ModelField, error) {
+	fields, ok := s.fields[modelCode]
+	if !ok {
+		var err error
+		if fields, err = s.meta.Fields(ctx, modelCode); err != nil {
+			return nil, err
+		}
+		s.fields[modelCode] = fields
+	}
+	return fields, nil
+}
+
+// writtenAs 采集器输出的属性 attr 落到资源上用的字段编码：Put 把原键与 field_map 映射后的键都交给字段
+// 过滤，所以依次看原键、映射后的键哪个是该类型的可写字段（非人工归属）；都不是返回空串（该属性不落库）。
+func (s *stagingSink) writtenAs(modelCode string, fields []ModelField, attr string) string {
+	for _, code := range []string{attr, s.mapFor(modelCode)[attr]} {
+		if code == "" {
+			continue
+		}
+		for _, f := range fields {
+			if f.Code == code && f.Owner != cmdbcontract.FieldOwnerManual {
+				return code
+			}
+		}
+	}
+	return ""
+}
+
+// mapFor 对类型 modelCode 生效的字段映射（cmdbcontract.FieldMapFor，本次运行内缓存）。
+func (s *stagingSink) mapFor(modelCode string) map[string]string {
+	if len(s.fieldMap) == 0 {
+		return nil
+	}
+	m, ok := s.fieldMaps[modelCode]
+	if !ok {
+		if s.fieldMaps == nil {
+			s.fieldMaps = map[string]map[string]string{}
+		}
+		m = cmdbcontract.FieldMapFor(s.fieldMap, modelCode)
+		s.fieldMaps[modelCode] = m
+	}
+	return m
 }
 
 func newStagingSink(staging StagingRepo, meta MetaRepo, runID string, batch int) *stagingSink {
@@ -519,25 +670,21 @@ func (s *stagingSink) Put(ctx context.Context, r *Resource) error {
 	if r == nil || r.ModelCode == "" || r.ExternalID == "" {
 		return errors.New("resource model_code and external_id are required")
 	}
-	fields, ok := s.fields[r.ModelCode]
-	if !ok {
-		var err error
-		if fields, err = s.meta.Fields(ctx, r.ModelCode); err != nil {
-			return err
-		}
-		s.fields[r.ModelCode] = fields
+	fields, err := s.fieldsOf(ctx, r.ModelCode)
+	if err != nil {
+		return err
 	}
 	if len(fields) == 0 {
 		// 类型不存在/停用：丢弃（运行记录由 reconcile 阶段的 0 行自然体现）。
 		return nil
 	}
 	src := r.Attrs
-	if len(s.fieldMap) > 0 {
+	if fieldMap := s.mapFor(r.ModelCode); len(fieldMap) > 0 {
 		src = make(map[string]any, len(r.Attrs))
 		for k, v := range r.Attrs {
 			src[k] = v
 		}
-		for from, to := range s.fieldMap {
+		for from, to := range fieldMap {
 			if v, ok := r.Attrs[from]; ok {
 				src[to] = v
 			}

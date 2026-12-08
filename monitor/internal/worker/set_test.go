@@ -28,6 +28,7 @@ func (nopObserver) AddOutbox(context.Context, int32, int)                       
 func (nopObserver) AddMutesTruncated(context.Context)                                 {}
 func (nopObserver) AddTruncated(context.Context, string)                              {}
 func (nopObserver) AddInhibitCycles(context.Context, int)                             {}
+func (nopObserver) AddActionsSkipped(context.Context, int)                            {}
 func (nopObserver) ObserveRecord(context.Context, string, time.Duration, int)         {}
 func (nopObserver) AddCommand(context.Context, string)                                {}
 func (nopObserver) AddEngineEvents(context.Context, string, int)                      {}

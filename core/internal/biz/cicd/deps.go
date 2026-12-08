@@ -334,6 +334,8 @@ type SiteURL string
 type ArchiveStore interface {
 	Put(ctx context.Context, key string, data []byte) error
 	Get(ctx context.Context, key string) ([]byte, error)
+	// Delete 删除对象；不存在视为成功。
+	Delete(ctx context.Context, key string) error
 }
 
 // Clock 取当前时刻（测试可替换）。

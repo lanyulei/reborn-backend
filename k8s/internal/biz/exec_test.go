@@ -191,7 +191,9 @@ func (staticClusters) Scopes(context.Context, string) ([]Scope, error) { return 
 
 type ownAll struct{ ids []string }
 
-func (o ownAll) Renew(context.Context, string, time.Duration) ([]string, error) { return o.ids, nil }
+func (o ownAll) Renew(context.Context, string, time.Duration, []string) ([]string, error) {
+	return o.ids, nil
+}
 
 func (ownAll) Claim(context.Context, string, time.Duration, int) ([]string, error) { return nil, nil }
 func (ownAll) Release(context.Context, string) error                               { return nil }

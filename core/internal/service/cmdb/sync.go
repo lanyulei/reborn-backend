@@ -201,7 +201,7 @@ func (s *CmdbSyncService) ListRuns(ctx context.Context, req *v1.ListRunsRequest)
 	if err != nil {
 		return nil, err
 	}
-	items, total, err := s.uc.ListRunsScoped(ctx, scope, req.GetId(), req.GetPage(), int64(req.GetPageSize()))
+	items, total, err := s.uc.ListRunsScoped(ctx, scope, req.GetId(), req.GetStatus(), req.GetPage(), int64(req.GetPageSize()))
 	if err != nil {
 		return nil, err
 	}

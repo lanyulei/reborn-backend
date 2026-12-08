@@ -112,13 +112,12 @@ func TestAutoProposeSubmitsFirstStepOnly(t *testing.T) {
 	}}}
 	proposals := &fakeProposals{}
 	d := &testDeps{Playbooks: fakePlaybooks{pb: pb}, Links: fakeLinks{}, Flows: fakeFlows{}, Proposals: proposals, Logger: testLogger()}
-	uc := &IncidentUsecase{d: d.core(), x: d.integ(), settings: NewSettingsUsecase(fakeSettingRepo{}), now: time.Now}
-	m := &mutation{uc: uc, tx: fakeTx{}, inc: &Incident{ID: "i1", Status: StatusOpen, Severity: SeverityS3}, now: time.Now()}
+	inc := &IncidentUsecase{d: d.core(), x: d.integ(), settings: NewSettingsUsecase(fakeSettingRepo{}), now: time.Now}
+	uc := testProposalUsecase(d, inc, nil)
 
-	if err := uc.autoPropose(context.Background(), m, &playbookTrigger{PlaybookID: "pb", Mode: PlaybookPropose}, DefaultSettings()); err != nil {
-		t.Fatalf("autoPropose() error = %v", err)
-	}
-	if len(proposals.created) != 1 || proposals.created[0].StepIndex != 0 || proposals.created[0].Action.Ref != "w1" {
-		t.Fatalf("created = %d proposals (first step %+v), want exactly one for step 0", len(proposals.created), proposals.created)
+	p, err := uc.autoProposal(context.Background(), &Incident{ID: "i1", Status: StatusOpen, Severity: SeverityS3},
+		&playbookTrigger{PlaybookID: "pb", Mode: PlaybookPropose}, DefaultSettings())
+	if err != nil || p == nil || p.StepIndex != 0 || p.Action.Ref != "w1" {
+		t.Fatalf("autoProposal() = %+v, want the proposal for step 0", p)
 	}
 }

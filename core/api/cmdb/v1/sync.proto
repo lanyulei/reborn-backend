@@ -364,6 +364,8 @@ message ListRunsRequest {
     gte: 1
     lte: 100
   }];
+  // status 按运行状态过滤：running / succeeded / failed；留空 = 全部。
+  string status = 4 [(buf.validate.field).string = { in: ["", "running", "succeeded", "failed"] }];
 }
 
 // ListRunsResponse 查询运行记录响应。

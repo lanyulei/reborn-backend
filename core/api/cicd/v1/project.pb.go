@@ -1976,6 +1976,203 @@ func (x *ReplaceCicdRoleScopeResponse) GetItems() []*CicdRoleScopeItem {
 	return nil
 }
 
+type SetCicdProjectRoleScopeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// role_id 角色 ID。
+	RoleId string `protobuf:"bytes,1,opt,name=role_id,json=roleId,proto3" json:"role_id,omitempty"`
+	// project_id 项目 ID。
+	ProjectId string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// level 档位：1=查看 2=运行（含非生产环境发布） 3=发布（含生产类环境） 4=项目管理。
+	Level         int32 `protobuf:"varint,3,opt,name=level,proto3" json:"level,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetCicdProjectRoleScopeRequest) Reset() {
+	*x = SetCicdProjectRoleScopeRequest{}
+	mi := &file_cicd_v1_project_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetCicdProjectRoleScopeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetCicdProjectRoleScopeRequest) ProtoMessage() {}
+
+func (x *SetCicdProjectRoleScopeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_project_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetCicdProjectRoleScopeRequest.ProtoReflect.Descriptor instead.
+func (*SetCicdProjectRoleScopeRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_project_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *SetCicdProjectRoleScopeRequest) GetRoleId() string {
+	if x != nil {
+		return x.RoleId
+	}
+	return ""
+}
+
+func (x *SetCicdProjectRoleScopeRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *SetCicdProjectRoleScopeRequest) GetLevel() int32 {
+	if x != nil {
+		return x.Level
+	}
+	return 0
+}
+
+type SetCicdProjectRoleScopeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Item          *CicdRoleScopeItem     `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetCicdProjectRoleScopeResponse) Reset() {
+	*x = SetCicdProjectRoleScopeResponse{}
+	mi := &file_cicd_v1_project_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetCicdProjectRoleScopeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetCicdProjectRoleScopeResponse) ProtoMessage() {}
+
+func (x *SetCicdProjectRoleScopeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_project_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetCicdProjectRoleScopeResponse.ProtoReflect.Descriptor instead.
+func (*SetCicdProjectRoleScopeResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_project_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *SetCicdProjectRoleScopeResponse) GetItem() *CicdRoleScopeItem {
+	if x != nil {
+		return x.Item
+	}
+	return nil
+}
+
+type DeleteCicdProjectRoleScopeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// role_id 角色 ID。
+	RoleId string `protobuf:"bytes,1,opt,name=role_id,json=roleId,proto3" json:"role_id,omitempty"`
+	// project_id 项目 ID。
+	ProjectId     string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteCicdProjectRoleScopeRequest) Reset() {
+	*x = DeleteCicdProjectRoleScopeRequest{}
+	mi := &file_cicd_v1_project_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteCicdProjectRoleScopeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteCicdProjectRoleScopeRequest) ProtoMessage() {}
+
+func (x *DeleteCicdProjectRoleScopeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_project_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteCicdProjectRoleScopeRequest.ProtoReflect.Descriptor instead.
+func (*DeleteCicdProjectRoleScopeRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_project_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *DeleteCicdProjectRoleScopeRequest) GetRoleId() string {
+	if x != nil {
+		return x.RoleId
+	}
+	return ""
+}
+
+func (x *DeleteCicdProjectRoleScopeRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+type DeleteCicdProjectRoleScopeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteCicdProjectRoleScopeResponse) Reset() {
+	*x = DeleteCicdProjectRoleScopeResponse{}
+	mi := &file_cicd_v1_project_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteCicdProjectRoleScopeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteCicdProjectRoleScopeResponse) ProtoMessage() {}
+
+func (x *DeleteCicdProjectRoleScopeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_project_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteCicdProjectRoleScopeResponse.ProtoReflect.Descriptor instead.
+func (*DeleteCicdProjectRoleScopeResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_project_proto_rawDescGZIP(), []int{36}
+}
+
 var File_cicd_v1_project_proto protoreflect.FileDescriptor
 
 const file_cicd_v1_project_proto_rawDesc = "" +
@@ -2133,7 +2330,19 @@ const file_cicd_v1_project_proto_rawDesc = "" +
 	"\arole_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06roleId\x12;\n" +
 	"\x05items\x18\x02 \x03(\v2\x1a.cicd.v1.CicdRoleScopeItemB\t\xbaH\x06\x92\x01\x03\x10\xf4\x03R\x05items\"P\n" +
 	"\x1cReplaceCicdRoleScopeResponse\x120\n" +
-	"\x05items\x18\x01 \x03(\v2\x1a.cicd.v1.CicdRoleScopeItemR\x05items2\xaf\x14\n" +
+	"\x05items\x18\x01 \x03(\v2\x1a.cicd.v1.CicdRoleScopeItemR\x05items\"\x8d\x01\n" +
+	"\x1eSetCicdProjectRoleScopeRequest\x12!\n" +
+	"\arole_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06roleId\x12'\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\tprojectId\x12\x1f\n" +
+	"\x05level\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x04(\x01R\x05level\"Q\n" +
+	"\x1fSetCicdProjectRoleScopeResponse\x12.\n" +
+	"\x04item\x18\x01 \x01(\v2\x1a.cicd.v1.CicdRoleScopeItemR\x04item\"o\n" +
+	"!DeleteCicdProjectRoleScopeRequest\x12!\n" +
+	"\arole_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06roleId\x12'\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\tprojectId\"$\n" +
+	"\"DeleteCicdProjectRoleScopeResponse2\xcc\x18\n" +
 	"\x12CicdProjectService\x12\xae\x01\n" +
 	"\x10ListCicdProjects\x12 .cicd.v1.ListCicdProjectsRequest\x1a!.cicd.v1.ListCicdProjectsResponse\"U\xc2\xf3\x18\x12查询交付项目\xca\xf3\x18\x1fcicd.project.list_cicd_projects\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cicd/project\x12\xd4\x01\n" +
 	"\x16ListCicdProjectOptions\x12&.cicd.v1.ListCicdProjectOptionsRequest\x1a'.cicd.v1.ListCicdProjectOptionsResponse\"i\xc2\xf3\x18\x18查询交付项目选项\xca\xf3\x18&cicd.project.list_cicd_project_options\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/cicd/project-option\x12\xb1\x01\n" +
@@ -2147,7 +2356,9 @@ const file_cicd_v1_project_proto_rawDesc = "" +
 	"\x15DeleteCicdEnvironment\x12%.cicd.v1.DeleteCicdEnvironmentRequest\x1a&.cicd.v1.DeleteCicdEnvironmentResponse\"]\xc2\xf3\x18\f删除环境\xca\xf3\x18$cicd.project.delete_cicd_environment\x82\xd3\xe4\x93\x02\x1f*\x1d/api/v1/cicd/environment/{id}\x12\xce\x01\n" +
 	"\x13LockCicdEnvironment\x12#.cicd.v1.LockCicdEnvironmentRequest\x1a$.cicd.v1.LockCicdEnvironmentResponse\"l\xc2\xf3\x18\x15锁定 / 解锁环境\xca\xf3\x18\"cicd.project.lock_cicd_environment\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/cicd/environment/{id}:lock\x12\xc2\x01\n" +
 	"\x10GetCicdRoleScope\x12 .cicd.v1.GetCicdRoleScopeRequest\x1a!.cicd.v1.GetCicdRoleScopeResponse\"i\xc2\xf3\x18\x18查询交付数据范围\xca\xf3\x18 cicd.project.get_cicd_role_scope\x82\xd3\xe4\x93\x02#\x12!/api/v1/cicd/role-scope/{role_id}\x12\xd5\x01\n" +
-	"\x14ReplaceCicdRoleScope\x12$.cicd.v1.ReplaceCicdRoleScopeRequest\x1a%.cicd.v1.ReplaceCicdRoleScopeResponse\"p\xc2\xf3\x18\x18设置交付数据范围\xca\xf3\x18$cicd.project.replace_cicd_role_scope\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/cicd/role-scope/{role_id}B8Z6github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1b\x06proto3"
+	"\x14ReplaceCicdRoleScope\x12$.cicd.v1.ReplaceCicdRoleScopeRequest\x1a%.cicd.v1.ReplaceCicdRoleScopeResponse\"p\xc2\xf3\x18\x18设置交付数据范围\xca\xf3\x18$cicd.project.replace_cicd_role_scope\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/cicd/role-scope/{role_id}\x12\x87\x02\n" +
+	"\x17SetCicdProjectRoleScope\x12'.cicd.v1.SetCicdProjectRoleScopeRequest\x1a(.cicd.v1.SetCicdProjectRoleScopeResponse\"\x98\x01\xc2\xf3\x18'设置单个项目的交付数据范围\xca\xf3\x18(cicd.project.set_cicd_project_role_scope\x82\xd3\xe4\x93\x02;:\x01*\x1a6/api/v1/cicd/role-scope/{role_id}/project/{project_id}\x12\x90\x02\n" +
+	"\x1aDeleteCicdProjectRoleScope\x12*.cicd.v1.DeleteCicdProjectRoleScopeRequest\x1a+.cicd.v1.DeleteCicdProjectRoleScopeResponse\"\x98\x01\xc2\xf3\x18'移除单个项目的交付数据范围\xca\xf3\x18+cicd.project.delete_cicd_project_role_scope\x82\xd3\xe4\x93\x028*6/api/v1/cicd/role-scope/{role_id}/project/{project_id}B8Z6github.com/lanyulei/reborn/backend/core/api/cicd/v1;v1b\x06proto3"
 
 var (
 	file_cicd_v1_project_proto_rawDescOnce sync.Once
@@ -2161,56 +2372,60 @@ func file_cicd_v1_project_proto_rawDescGZIP() []byte {
 	return file_cicd_v1_project_proto_rawDescData
 }
 
-var file_cicd_v1_project_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_cicd_v1_project_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_cicd_v1_project_proto_goTypes = []any{
-	(*CicdProjectSpec)(nil),                // 0: cicd.v1.CicdProjectSpec
-	(*CicdProject)(nil),                    // 1: cicd.v1.CicdProject
-	(*CicdProjectOption)(nil),              // 2: cicd.v1.CicdProjectOption
-	(*DeployTarget)(nil),                   // 3: cicd.v1.DeployTarget
-	(*CicdEnvironmentSpec)(nil),            // 4: cicd.v1.CicdEnvironmentSpec
-	(*CicdEnvironment)(nil),                // 5: cicd.v1.CicdEnvironment
-	(*CicdRoleScopeItem)(nil),              // 6: cicd.v1.CicdRoleScopeItem
-	(*ListCicdProjectsRequest)(nil),        // 7: cicd.v1.ListCicdProjectsRequest
-	(*ListCicdProjectsResponse)(nil),       // 8: cicd.v1.ListCicdProjectsResponse
-	(*ListCicdProjectOptionsRequest)(nil),  // 9: cicd.v1.ListCicdProjectOptionsRequest
-	(*ListCicdProjectOptionsResponse)(nil), // 10: cicd.v1.ListCicdProjectOptionsResponse
-	(*GetCicdProjectRequest)(nil),          // 11: cicd.v1.GetCicdProjectRequest
-	(*GetCicdProjectResponse)(nil),         // 12: cicd.v1.GetCicdProjectResponse
-	(*CreateCicdProjectRequest)(nil),       // 13: cicd.v1.CreateCicdProjectRequest
-	(*CreateCicdProjectResponse)(nil),      // 14: cicd.v1.CreateCicdProjectResponse
-	(*UpdateCicdProjectRequest)(nil),       // 15: cicd.v1.UpdateCicdProjectRequest
-	(*UpdateCicdProjectResponse)(nil),      // 16: cicd.v1.UpdateCicdProjectResponse
-	(*DeleteCicdProjectRequest)(nil),       // 17: cicd.v1.DeleteCicdProjectRequest
-	(*DeleteCicdProjectResponse)(nil),      // 18: cicd.v1.DeleteCicdProjectResponse
-	(*ListCicdEnvironmentsRequest)(nil),    // 19: cicd.v1.ListCicdEnvironmentsRequest
-	(*ListCicdEnvironmentsResponse)(nil),   // 20: cicd.v1.ListCicdEnvironmentsResponse
-	(*CreateCicdEnvironmentRequest)(nil),   // 21: cicd.v1.CreateCicdEnvironmentRequest
-	(*CreateCicdEnvironmentResponse)(nil),  // 22: cicd.v1.CreateCicdEnvironmentResponse
-	(*UpdateCicdEnvironmentRequest)(nil),   // 23: cicd.v1.UpdateCicdEnvironmentRequest
-	(*UpdateCicdEnvironmentResponse)(nil),  // 24: cicd.v1.UpdateCicdEnvironmentResponse
-	(*DeleteCicdEnvironmentRequest)(nil),   // 25: cicd.v1.DeleteCicdEnvironmentRequest
-	(*DeleteCicdEnvironmentResponse)(nil),  // 26: cicd.v1.DeleteCicdEnvironmentResponse
-	(*LockCicdEnvironmentRequest)(nil),     // 27: cicd.v1.LockCicdEnvironmentRequest
-	(*LockCicdEnvironmentResponse)(nil),    // 28: cicd.v1.LockCicdEnvironmentResponse
-	(*GetCicdRoleScopeRequest)(nil),        // 29: cicd.v1.GetCicdRoleScopeRequest
-	(*GetCicdRoleScopeResponse)(nil),       // 30: cicd.v1.GetCicdRoleScopeResponse
-	(*ReplaceCicdRoleScopeRequest)(nil),    // 31: cicd.v1.ReplaceCicdRoleScopeRequest
-	(*ReplaceCicdRoleScopeResponse)(nil),   // 32: cicd.v1.ReplaceCicdRoleScopeResponse
-	nil,                                    // 33: cicd.v1.DeployTarget.ParamsEntry
-	nil,                                    // 34: cicd.v1.CicdEnvironmentSpec.VariablesEntry
-	(*timestamppb.Timestamp)(nil),          // 35: google.protobuf.Timestamp
+	(*CicdProjectSpec)(nil),                    // 0: cicd.v1.CicdProjectSpec
+	(*CicdProject)(nil),                        // 1: cicd.v1.CicdProject
+	(*CicdProjectOption)(nil),                  // 2: cicd.v1.CicdProjectOption
+	(*DeployTarget)(nil),                       // 3: cicd.v1.DeployTarget
+	(*CicdEnvironmentSpec)(nil),                // 4: cicd.v1.CicdEnvironmentSpec
+	(*CicdEnvironment)(nil),                    // 5: cicd.v1.CicdEnvironment
+	(*CicdRoleScopeItem)(nil),                  // 6: cicd.v1.CicdRoleScopeItem
+	(*ListCicdProjectsRequest)(nil),            // 7: cicd.v1.ListCicdProjectsRequest
+	(*ListCicdProjectsResponse)(nil),           // 8: cicd.v1.ListCicdProjectsResponse
+	(*ListCicdProjectOptionsRequest)(nil),      // 9: cicd.v1.ListCicdProjectOptionsRequest
+	(*ListCicdProjectOptionsResponse)(nil),     // 10: cicd.v1.ListCicdProjectOptionsResponse
+	(*GetCicdProjectRequest)(nil),              // 11: cicd.v1.GetCicdProjectRequest
+	(*GetCicdProjectResponse)(nil),             // 12: cicd.v1.GetCicdProjectResponse
+	(*CreateCicdProjectRequest)(nil),           // 13: cicd.v1.CreateCicdProjectRequest
+	(*CreateCicdProjectResponse)(nil),          // 14: cicd.v1.CreateCicdProjectResponse
+	(*UpdateCicdProjectRequest)(nil),           // 15: cicd.v1.UpdateCicdProjectRequest
+	(*UpdateCicdProjectResponse)(nil),          // 16: cicd.v1.UpdateCicdProjectResponse
+	(*DeleteCicdProjectRequest)(nil),           // 17: cicd.v1.DeleteCicdProjectRequest
+	(*DeleteCicdProjectResponse)(nil),          // 18: cicd.v1.DeleteCicdProjectResponse
+	(*ListCicdEnvironmentsRequest)(nil),        // 19: cicd.v1.ListCicdEnvironmentsRequest
+	(*ListCicdEnvironmentsResponse)(nil),       // 20: cicd.v1.ListCicdEnvironmentsResponse
+	(*CreateCicdEnvironmentRequest)(nil),       // 21: cicd.v1.CreateCicdEnvironmentRequest
+	(*CreateCicdEnvironmentResponse)(nil),      // 22: cicd.v1.CreateCicdEnvironmentResponse
+	(*UpdateCicdEnvironmentRequest)(nil),       // 23: cicd.v1.UpdateCicdEnvironmentRequest
+	(*UpdateCicdEnvironmentResponse)(nil),      // 24: cicd.v1.UpdateCicdEnvironmentResponse
+	(*DeleteCicdEnvironmentRequest)(nil),       // 25: cicd.v1.DeleteCicdEnvironmentRequest
+	(*DeleteCicdEnvironmentResponse)(nil),      // 26: cicd.v1.DeleteCicdEnvironmentResponse
+	(*LockCicdEnvironmentRequest)(nil),         // 27: cicd.v1.LockCicdEnvironmentRequest
+	(*LockCicdEnvironmentResponse)(nil),        // 28: cicd.v1.LockCicdEnvironmentResponse
+	(*GetCicdRoleScopeRequest)(nil),            // 29: cicd.v1.GetCicdRoleScopeRequest
+	(*GetCicdRoleScopeResponse)(nil),           // 30: cicd.v1.GetCicdRoleScopeResponse
+	(*ReplaceCicdRoleScopeRequest)(nil),        // 31: cicd.v1.ReplaceCicdRoleScopeRequest
+	(*ReplaceCicdRoleScopeResponse)(nil),       // 32: cicd.v1.ReplaceCicdRoleScopeResponse
+	(*SetCicdProjectRoleScopeRequest)(nil),     // 33: cicd.v1.SetCicdProjectRoleScopeRequest
+	(*SetCicdProjectRoleScopeResponse)(nil),    // 34: cicd.v1.SetCicdProjectRoleScopeResponse
+	(*DeleteCicdProjectRoleScopeRequest)(nil),  // 35: cicd.v1.DeleteCicdProjectRoleScopeRequest
+	(*DeleteCicdProjectRoleScopeResponse)(nil), // 36: cicd.v1.DeleteCicdProjectRoleScopeResponse
+	nil,                           // 37: cicd.v1.DeployTarget.ParamsEntry
+	nil,                           // 38: cicd.v1.CicdEnvironmentSpec.VariablesEntry
+	(*timestamppb.Timestamp)(nil), // 39: google.protobuf.Timestamp
 }
 var file_cicd_v1_project_proto_depIdxs = []int32{
 	0,  // 0: cicd.v1.CicdProject.spec:type_name -> cicd.v1.CicdProjectSpec
-	35, // 1: cicd.v1.CicdProject.create_time:type_name -> google.protobuf.Timestamp
-	35, // 2: cicd.v1.CicdProject.update_time:type_name -> google.protobuf.Timestamp
-	33, // 3: cicd.v1.DeployTarget.params:type_name -> cicd.v1.DeployTarget.ParamsEntry
+	39, // 1: cicd.v1.CicdProject.create_time:type_name -> google.protobuf.Timestamp
+	39, // 2: cicd.v1.CicdProject.update_time:type_name -> google.protobuf.Timestamp
+	37, // 3: cicd.v1.DeployTarget.params:type_name -> cicd.v1.DeployTarget.ParamsEntry
 	3,  // 4: cicd.v1.CicdEnvironmentSpec.targets:type_name -> cicd.v1.DeployTarget
-	34, // 5: cicd.v1.CicdEnvironmentSpec.variables:type_name -> cicd.v1.CicdEnvironmentSpec.VariablesEntry
+	38, // 5: cicd.v1.CicdEnvironmentSpec.variables:type_name -> cicd.v1.CicdEnvironmentSpec.VariablesEntry
 	4,  // 6: cicd.v1.CicdEnvironment.spec:type_name -> cicd.v1.CicdEnvironmentSpec
-	35, // 7: cicd.v1.CicdEnvironment.lock_time:type_name -> google.protobuf.Timestamp
-	35, // 8: cicd.v1.CicdEnvironment.create_time:type_name -> google.protobuf.Timestamp
-	35, // 9: cicd.v1.CicdEnvironment.update_time:type_name -> google.protobuf.Timestamp
+	39, // 7: cicd.v1.CicdEnvironment.lock_time:type_name -> google.protobuf.Timestamp
+	39, // 8: cicd.v1.CicdEnvironment.create_time:type_name -> google.protobuf.Timestamp
+	39, // 9: cicd.v1.CicdEnvironment.update_time:type_name -> google.protobuf.Timestamp
 	1,  // 10: cicd.v1.ListCicdProjectsResponse.items:type_name -> cicd.v1.CicdProject
 	2,  // 11: cicd.v1.ListCicdProjectOptionsResponse.items:type_name -> cicd.v1.CicdProjectOption
 	1,  // 12: cicd.v1.GetCicdProjectResponse.project:type_name -> cicd.v1.CicdProject
@@ -2228,37 +2443,42 @@ var file_cicd_v1_project_proto_depIdxs = []int32{
 	6,  // 24: cicd.v1.GetCicdRoleScopeResponse.items:type_name -> cicd.v1.CicdRoleScopeItem
 	6,  // 25: cicd.v1.ReplaceCicdRoleScopeRequest.items:type_name -> cicd.v1.CicdRoleScopeItem
 	6,  // 26: cicd.v1.ReplaceCicdRoleScopeResponse.items:type_name -> cicd.v1.CicdRoleScopeItem
-	7,  // 27: cicd.v1.CicdProjectService.ListCicdProjects:input_type -> cicd.v1.ListCicdProjectsRequest
-	9,  // 28: cicd.v1.CicdProjectService.ListCicdProjectOptions:input_type -> cicd.v1.ListCicdProjectOptionsRequest
-	11, // 29: cicd.v1.CicdProjectService.GetCicdProject:input_type -> cicd.v1.GetCicdProjectRequest
-	13, // 30: cicd.v1.CicdProjectService.CreateCicdProject:input_type -> cicd.v1.CreateCicdProjectRequest
-	15, // 31: cicd.v1.CicdProjectService.UpdateCicdProject:input_type -> cicd.v1.UpdateCicdProjectRequest
-	17, // 32: cicd.v1.CicdProjectService.DeleteCicdProject:input_type -> cicd.v1.DeleteCicdProjectRequest
-	19, // 33: cicd.v1.CicdProjectService.ListCicdEnvironments:input_type -> cicd.v1.ListCicdEnvironmentsRequest
-	21, // 34: cicd.v1.CicdProjectService.CreateCicdEnvironment:input_type -> cicd.v1.CreateCicdEnvironmentRequest
-	23, // 35: cicd.v1.CicdProjectService.UpdateCicdEnvironment:input_type -> cicd.v1.UpdateCicdEnvironmentRequest
-	25, // 36: cicd.v1.CicdProjectService.DeleteCicdEnvironment:input_type -> cicd.v1.DeleteCicdEnvironmentRequest
-	27, // 37: cicd.v1.CicdProjectService.LockCicdEnvironment:input_type -> cicd.v1.LockCicdEnvironmentRequest
-	29, // 38: cicd.v1.CicdProjectService.GetCicdRoleScope:input_type -> cicd.v1.GetCicdRoleScopeRequest
-	31, // 39: cicd.v1.CicdProjectService.ReplaceCicdRoleScope:input_type -> cicd.v1.ReplaceCicdRoleScopeRequest
-	8,  // 40: cicd.v1.CicdProjectService.ListCicdProjects:output_type -> cicd.v1.ListCicdProjectsResponse
-	10, // 41: cicd.v1.CicdProjectService.ListCicdProjectOptions:output_type -> cicd.v1.ListCicdProjectOptionsResponse
-	12, // 42: cicd.v1.CicdProjectService.GetCicdProject:output_type -> cicd.v1.GetCicdProjectResponse
-	14, // 43: cicd.v1.CicdProjectService.CreateCicdProject:output_type -> cicd.v1.CreateCicdProjectResponse
-	16, // 44: cicd.v1.CicdProjectService.UpdateCicdProject:output_type -> cicd.v1.UpdateCicdProjectResponse
-	18, // 45: cicd.v1.CicdProjectService.DeleteCicdProject:output_type -> cicd.v1.DeleteCicdProjectResponse
-	20, // 46: cicd.v1.CicdProjectService.ListCicdEnvironments:output_type -> cicd.v1.ListCicdEnvironmentsResponse
-	22, // 47: cicd.v1.CicdProjectService.CreateCicdEnvironment:output_type -> cicd.v1.CreateCicdEnvironmentResponse
-	24, // 48: cicd.v1.CicdProjectService.UpdateCicdEnvironment:output_type -> cicd.v1.UpdateCicdEnvironmentResponse
-	26, // 49: cicd.v1.CicdProjectService.DeleteCicdEnvironment:output_type -> cicd.v1.DeleteCicdEnvironmentResponse
-	28, // 50: cicd.v1.CicdProjectService.LockCicdEnvironment:output_type -> cicd.v1.LockCicdEnvironmentResponse
-	30, // 51: cicd.v1.CicdProjectService.GetCicdRoleScope:output_type -> cicd.v1.GetCicdRoleScopeResponse
-	32, // 52: cicd.v1.CicdProjectService.ReplaceCicdRoleScope:output_type -> cicd.v1.ReplaceCicdRoleScopeResponse
-	40, // [40:53] is the sub-list for method output_type
-	27, // [27:40] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	6,  // 27: cicd.v1.SetCicdProjectRoleScopeResponse.item:type_name -> cicd.v1.CicdRoleScopeItem
+	7,  // 28: cicd.v1.CicdProjectService.ListCicdProjects:input_type -> cicd.v1.ListCicdProjectsRequest
+	9,  // 29: cicd.v1.CicdProjectService.ListCicdProjectOptions:input_type -> cicd.v1.ListCicdProjectOptionsRequest
+	11, // 30: cicd.v1.CicdProjectService.GetCicdProject:input_type -> cicd.v1.GetCicdProjectRequest
+	13, // 31: cicd.v1.CicdProjectService.CreateCicdProject:input_type -> cicd.v1.CreateCicdProjectRequest
+	15, // 32: cicd.v1.CicdProjectService.UpdateCicdProject:input_type -> cicd.v1.UpdateCicdProjectRequest
+	17, // 33: cicd.v1.CicdProjectService.DeleteCicdProject:input_type -> cicd.v1.DeleteCicdProjectRequest
+	19, // 34: cicd.v1.CicdProjectService.ListCicdEnvironments:input_type -> cicd.v1.ListCicdEnvironmentsRequest
+	21, // 35: cicd.v1.CicdProjectService.CreateCicdEnvironment:input_type -> cicd.v1.CreateCicdEnvironmentRequest
+	23, // 36: cicd.v1.CicdProjectService.UpdateCicdEnvironment:input_type -> cicd.v1.UpdateCicdEnvironmentRequest
+	25, // 37: cicd.v1.CicdProjectService.DeleteCicdEnvironment:input_type -> cicd.v1.DeleteCicdEnvironmentRequest
+	27, // 38: cicd.v1.CicdProjectService.LockCicdEnvironment:input_type -> cicd.v1.LockCicdEnvironmentRequest
+	29, // 39: cicd.v1.CicdProjectService.GetCicdRoleScope:input_type -> cicd.v1.GetCicdRoleScopeRequest
+	31, // 40: cicd.v1.CicdProjectService.ReplaceCicdRoleScope:input_type -> cicd.v1.ReplaceCicdRoleScopeRequest
+	33, // 41: cicd.v1.CicdProjectService.SetCicdProjectRoleScope:input_type -> cicd.v1.SetCicdProjectRoleScopeRequest
+	35, // 42: cicd.v1.CicdProjectService.DeleteCicdProjectRoleScope:input_type -> cicd.v1.DeleteCicdProjectRoleScopeRequest
+	8,  // 43: cicd.v1.CicdProjectService.ListCicdProjects:output_type -> cicd.v1.ListCicdProjectsResponse
+	10, // 44: cicd.v1.CicdProjectService.ListCicdProjectOptions:output_type -> cicd.v1.ListCicdProjectOptionsResponse
+	12, // 45: cicd.v1.CicdProjectService.GetCicdProject:output_type -> cicd.v1.GetCicdProjectResponse
+	14, // 46: cicd.v1.CicdProjectService.CreateCicdProject:output_type -> cicd.v1.CreateCicdProjectResponse
+	16, // 47: cicd.v1.CicdProjectService.UpdateCicdProject:output_type -> cicd.v1.UpdateCicdProjectResponse
+	18, // 48: cicd.v1.CicdProjectService.DeleteCicdProject:output_type -> cicd.v1.DeleteCicdProjectResponse
+	20, // 49: cicd.v1.CicdProjectService.ListCicdEnvironments:output_type -> cicd.v1.ListCicdEnvironmentsResponse
+	22, // 50: cicd.v1.CicdProjectService.CreateCicdEnvironment:output_type -> cicd.v1.CreateCicdEnvironmentResponse
+	24, // 51: cicd.v1.CicdProjectService.UpdateCicdEnvironment:output_type -> cicd.v1.UpdateCicdEnvironmentResponse
+	26, // 52: cicd.v1.CicdProjectService.DeleteCicdEnvironment:output_type -> cicd.v1.DeleteCicdEnvironmentResponse
+	28, // 53: cicd.v1.CicdProjectService.LockCicdEnvironment:output_type -> cicd.v1.LockCicdEnvironmentResponse
+	30, // 54: cicd.v1.CicdProjectService.GetCicdRoleScope:output_type -> cicd.v1.GetCicdRoleScopeResponse
+	32, // 55: cicd.v1.CicdProjectService.ReplaceCicdRoleScope:output_type -> cicd.v1.ReplaceCicdRoleScopeResponse
+	34, // 56: cicd.v1.CicdProjectService.SetCicdProjectRoleScope:output_type -> cicd.v1.SetCicdProjectRoleScopeResponse
+	36, // 57: cicd.v1.CicdProjectService.DeleteCicdProjectRoleScope:output_type -> cicd.v1.DeleteCicdProjectRoleScopeResponse
+	43, // [43:58] is the sub-list for method output_type
+	28, // [28:43] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_cicd_v1_project_proto_init() }
@@ -2274,7 +2494,7 @@ func file_cicd_v1_project_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cicd_v1_project_proto_rawDesc), len(file_cicd_v1_project_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   35,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

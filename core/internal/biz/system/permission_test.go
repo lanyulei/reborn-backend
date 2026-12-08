@@ -97,6 +97,10 @@ func (s *adminPermStub) ListGrantsByRoles(_ context.Context, roleIDs []string) (
 	}, nil
 }
 
+func (s *adminPermStub) TouchRole(context.Context, txrun.Tx, string, *time.Time) (time.Time, error) {
+	return time.Time{}, nil
+}
+
 func (s *adminPermStub) ReplaceForRole(_ context.Context, _ txrun.Tx, roleID string, grants GrantSet, operations []string) error {
 	s.replaced = append(s.replaced, replacedRecord{
 		grants: GrantSet{

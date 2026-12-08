@@ -40,6 +40,13 @@ func (v monitorAlertView) match(a *biz.Alert, f biz.AlertFilter) bool {
 			return false
 		}
 	}
+	if f.NewSince != nil {
+		for _, p := range v.s.alerts {
+			if p.Fingerprint == a.Fingerprint && p.ResolveTime != nil && !p.ResolveTime.Before(*f.NewSince) && p.FirstFireTime.Before(*f.NewSince) {
+				return false
+			}
+		}
+	}
 	switch {
 	case f.CIID != "" && a.CIID != f.CIID,
 		f.Acked != nil && (a.AckUser != "") != *f.Acked,
@@ -69,7 +76,16 @@ func (v monitorAlertView) filtered(f biz.AlertFilter) []*biz.Alert {
 		if f.FireAfter != nil {
 			return cmp.Or(a.FirstFireTime.Compare(b.FirstFireTime), cmp.Compare(a.ID, b.ID))
 		}
-		return cmp.Or(b.LastFireTime.Compare(a.LastFireTime), cmp.Compare(b.ID, a.ID))
+		// 与 data 层的 listOrder 同一口径：活跃事件在前、按首次触发时间倒序，其后历史事件按最近告警时间倒序。
+		key := func(x *biz.Alert) (int, time.Time) {
+			if x.Status == mc.AlertFiring {
+				return 1, x.FirstFireTime
+			}
+			return 0, x.LastFireTime
+		}
+		af, at := key(a)
+		bf, bt := key(b)
+		return cmp.Or(cmp.Compare(bf, af), bt.Compare(at), cmp.Compare(b.ID, a.ID))
 	})
 	return out
 }

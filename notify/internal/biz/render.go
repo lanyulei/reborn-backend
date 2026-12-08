@@ -1,16 +1,13 @@
 package biz
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	htmltemplate "html/template"
 	"io"
 	"sync"
 	"text/template"
-	"text/template/parse"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
@@ -46,14 +43,14 @@ type RenderContext struct {
 // 内置默认模板（解析链全部缺失时使用）：邮件/webhook 多行完整版，群机器人紧凑版
 // （正文受平台字节上限约束）。载荷以 JSON 打印而非 Go map 字面量。
 var (
-	defaultSubject = template.Must(template.New("subject").Funcs(notifycontract.TemplateFuncs()).Parse(`[{{.BizID}}] {{.Title}}`))
-	defaultBody    = template.Must(template.New("body").Funcs(notifycontract.TemplateFuncs()).Parse(
-		"{{.Title}}\n级别：{{severity .Severity}}\n时间：{{fmtTime .EventTime}}\n" +
-			"{{if gt .Count 1}}聚合 {{.Count}} 条事件\n{{range .Samples}}- {{.title}}（{{fmtTime .create_time}}）\n{{end}}{{end}}" +
-			"{{if .Payload}}载荷：{{json .Payload}}\n{{end}}"))
-	defaultBodyCompact = template.Must(template.New("body").Funcs(notifycontract.TemplateFuncs()).Parse(
-		"{{.Title}}\n{{severity .Severity}} · {{fmtTime .EventTime}}{{if gt .Count 1}} · 聚合 {{.Count}} 条{{end}}" +
-			"{{if .Payload}}\n{{trunc (json .Payload) 500}}{{end}}"))
+	defaultSubject = template.Must(notifycontract.ParseSandboxedText("subject", `[{{.BizID}}] {{.Title}}`, "default", notifycontract.TemplateFuncs()))
+	defaultBody    = template.Must(notifycontract.ParseSandboxedText("body",
+		"{{.Title}}\n级别：{{severity .Severity}}\n时间：{{fmtTime .EventTime}}\n"+
+			"{{if gt .Count 1}}聚合 {{.Count}} 条事件\n{{range .Samples}}- {{.title}}（{{fmtTime .create_time}}）\n{{end}}{{end}}"+
+			"{{if .Payload}}载荷：{{json .Payload}}\n{{end}}", "default", notifycontract.TemplateFuncs()))
+	defaultBodyCompact = template.Must(notifycontract.ParseSandboxedText("body",
+		"{{.Title}}\n{{severity .Severity}} · {{fmtTime .EventTime}}{{if gt .Count 1}} · 聚合 {{.Count}} 条{{end}}"+
+			"{{if .Payload}}\n{{trunc (json .Payload) 500}}{{end}}", "default", notifycontract.TemplateFuncs()))
 )
 
 // defaultBodyFor 按渠道类型取缺省正文模板。
@@ -86,7 +83,7 @@ type templateKeyV struct {
 // parsedTemplate 解析结果：subject 恒 text 引擎；body 按 format 选 text/html 引擎
 // （html/template 上下文感知转义，载荷不会注入标签）。
 type parsedTemplate struct {
-	subject *template.Template
+	subject executor
 	body    executor
 	format  string
 }
@@ -120,30 +117,19 @@ func (r *Renderer) parse(tpl *Template) (parsedTemplate, error) {
 	if ok {
 		return pt, nil
 	}
-	subjT, err := template.New("subject").Funcs(notifycontract.TemplateFuncs()).Option("missingkey=zero").Parse(tpl.Subject)
+	// 解析即套沙箱（kit/notifycontract 的 sandbox.go，与 core 的写入校验同一套规则）：不合规的模板是
+	// 确定性错误，调用方按不可重试处理。
+	subjT, err := notifycontract.ParseSandboxedText("subject", tpl.Subject, "zero", notifycontract.TemplateFuncs())
 	if err != nil {
-		return parsedTemplate{}, fmt.Errorf("parse subject template %s: %w", tpl.ID, err)
-	}
-	// 嵌套 range 是指数级迭代，且渲染 goroutine 只在写出时才响应取消：与 core 的写入校验同一条规则，
-	// 在解析期拒绝（确定性错误，调用方按不可重试处理）。
-	if err := notifycontract.CheckRangeNesting(notifycontract.TextTrees(subjT)); err != nil {
 		return parsedTemplate{}, fmt.Errorf("parse subject template %s: %w", tpl.ID, err)
 	}
 	var bodyT executor
-	var trees []*parse.Tree
 	if tpl.Format == notifycontract.TemplateFormatHTML {
-		var htmlT *htmltemplate.Template
-		htmlT, err = htmltemplate.New("body").Funcs(notifycontract.TemplateFuncs()).Option("missingkey=zero").Parse(tpl.Body)
-		bodyT, trees = htmlT, notifycontract.HTMLTrees(htmlT)
+		bodyT, err = notifycontract.ParseSandboxedHTML("body", tpl.Body, "zero", notifycontract.TemplateFuncs())
 	} else {
-		var textT *template.Template
-		textT, err = template.New("body").Funcs(notifycontract.TemplateFuncs()).Option("missingkey=zero").Parse(tpl.Body)
-		bodyT, trees = textT, notifycontract.TextTrees(textT)
+		bodyT, err = notifycontract.ParseSandboxedText("body", tpl.Body, "zero", notifycontract.TemplateFuncs())
 	}
 	if err != nil {
-		return parsedTemplate{}, fmt.Errorf("parse body template %s: %w", tpl.ID, err)
-	}
-	if err := notifycontract.CheckRangeNesting(trees); err != nil {
 		return parsedTemplate{}, fmt.Errorf("parse body template %s: %w", tpl.ID, err)
 	}
 	pt = parsedTemplate{subject: subjT, body: bodyT, format: tpl.Format}
@@ -176,56 +162,29 @@ func (r *Renderer) Render(ctx context.Context, tpl *Template, channelType string
 		subjT, bodyT, format = pt.subject, pt.body, pt.format
 	}
 	format = notifycontract.EffectiveFormat(channelType, format)
-	type result struct {
-		subject, body string
-		err           error
+	// 同步执行：沙箱在每个动作之前检查 ctx，超时 / 取消后当场返回，不留后台协程。
+	if subject, err = execLimited(ctx, subjT, rc); err != nil {
+		return "", "", "", renderError("subject", err)
 	}
-	done := make(chan result, 1)
-	// 渲染协程随 ctx 中止：超时/取消后的下一次输出写入即报错返回，不再后台跑完。
-	go func() {
-		s, err := execLimited(ctx, subjT, rc)
-		if err != nil {
-			done <- result{err: fmt.Errorf("render subject: %w", err)}
-			return
-		}
-		b, err := execLimited(ctx, bodyT, rc)
-		if err != nil {
-			done <- result{err: fmt.Errorf("render body: %w", err)}
-			return
-		}
-		done <- result{subject: s, body: b}
-	}()
-	select {
-	case res := <-done:
-		return res.subject, res.body, format, res.err
-	case <-ctx.Done():
-		return "", "", "", ErrRenderTimeout
+	if body, err = execLimited(ctx, bodyT, rc); err != nil {
+		return "", "", "", renderError("body", err)
 	}
+	return subject, body, format, nil
 }
 
-// limitedWriter 超上限或 ctx 结束即报错中止执行。
-type limitedWriter struct {
-	ctx context.Context // 模板执行无 ctx 入口，只能经 Writer 传递取消
-	buf bytes.Buffer
-	max int
-}
-
-func (w *limitedWriter) Write(p []byte) (int, error) {
-	if err := w.ctx.Err(); err != nil {
-		return 0, err
+// renderError 把沙箱的超限错误换成本包的哨兵（调用方按 ErrRenderTimeout / ErrRenderTooLarge 分流）。
+func renderError(part string, err error) error {
+	switch {
+	case errors.Is(err, notifycontract.ErrTemplateTimeout):
+		return ErrRenderTimeout
+	case errors.Is(err, notifycontract.ErrTemplateOutputTooLarge):
+		return fmt.Errorf("render %s: %w", part, ErrRenderTooLarge)
 	}
-	if w.buf.Len()+len(p) > w.max {
-		return 0, ErrRenderTooLarge
-	}
-	return w.buf.Write(p)
+	return fmt.Errorf("render %s: %w", part, err)
 }
 
 func execLimited(ctx context.Context, t executor, rc RenderContext) (string, error) {
-	w := &limitedWriter{ctx: ctx, max: maxRenderBytes}
-	if err := t.Execute(w, rc); err != nil {
-		return "", err
-	}
-	return w.buf.String(), nil
+	return notifycontract.ExecuteSandboxed(ctx, t, rc, maxRenderBytes)
 }
 
 // RenderContextFor 由事件与聚合上下文构造渲染变量；Count 单事件为 1。

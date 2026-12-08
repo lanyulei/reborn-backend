@@ -93,6 +93,11 @@ message Data {
   kitconf.Database database = 1;
   // upload 上传文件配置。
   Upload upload = 2;
+  // schema_check 启动时核对数据库结构版本（golang-migrate 的 schema_migrations）与本二进制内嵌迁移的最高版本：
+  // off = 不查；warn（留空的缺省值）= 只打一行日志，照常启动；strict = 落后或 dirty 时拒绝启动并提示执行迁移
+  //（库比二进制新不拦：滚动发布时旧实例要能与新结构共存）。环境变量 REBORN_DATA_SCHEMA_CHECK。
+  // 只有 core 内嵌迁移脚本，所以这一项在 core 的 data 段，不在全部服务共用的 data.database 里。
+  string schema_check = 3;
 }
 
 // Security 是安全相关配置。
@@ -130,6 +135,12 @@ message Security {
   Jwt jwt = 2;
   // authz 接口授权参数。
   Authz authz = 3;
+  // force_password_change 强制修改迁移预置的初始口令："true" / "false"，留空 = false（只在登录应答与「当前登录者」里
+  // 提示）。为 true 时：口令仍是预置初始口令的账号可以登录，但除「当前登录者 / 修改本人密码 / 登出」（以及免登录的
+  // 登录、刷新令牌）之外的全部接口返回 403 PASSWORD_CHANGE_REQUIRED，改密后立即解除。
+  // 环境变量 REBORN_SECURITY_FORCE_PASSWORD_CHANGE。类型是字符串而不是 bool：环境变量经占位符注入的值恒为字符串，
+  // 配置加载不做类型转换（bool 字段收到 "true" 会解码失败）；取值在装配时解析，写错即启动失败。
+  string force_password_change = 4;
 }
 
 // Notify 是通知域配置。

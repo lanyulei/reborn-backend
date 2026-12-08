@@ -48,7 +48,10 @@ func (r *registryRepo) Remove(ctx context.Context, id string) error {
 
 // Renew implements biz.OwnershipRepo。只续租直连集群：Agent 集群的归属由持有隧道的实例经
 // agentRepo.Attach 维护。
-func (r *registryRepo) Renew(ctx context.Context, instance string, lease time.Duration) ([]string, error) {
+func (r *registryRepo) Renew(ctx context.Context, instance string, lease time.Duration, busy []string) ([]string, error) {
+	if busy == nil {
+		busy = []string{}
+	}
 	// 已停用 / 删除的集群：放弃归属（它们不会再被任何实例领取）。
 	if _, err := r.data.Pool.Exec(ctx,
 		`UPDATE k8s_cluster_runtime r SET owner_instance = '', lease_until = NULL
@@ -60,6 +63,8 @@ func (r *registryRepo) Renew(ctx context.Context, instance string, lease time.Du
 	// 让出超过公平份额的集群（每轮至多 2 个，平缓迁移）：数据库抖动后先恢复的实例会把所有集群都领走，
 	// 之后没有这一步就永远不会还回去。只在确有别的存活实例比份额空闲时才让，避免让出去没人接。
 	// 存活 = 心跳在一个租约之内；本实例恒算存活（心跳可能恰好落后）。
+	// 有在途工作的集群（busy：Helm 写操作、终端会话）不让：让出是自愿的，断开会把 Release 留在 pending
+	// 状态并掐断终端。它们排在份额内优先保留，超出份额的也只是推迟到空闲后的某一轮。
 	if _, err := r.data.Pool.Exec(ctx,
 		`WITH live AS (
 		     SELECT id, clusters FROM k8s_instance WHERE id <> $1 AND heartbeat_time > now() - make_interval(secs => $2)
@@ -67,14 +72,17 @@ func (r *registryRepo) Renew(ctx context.Context, instance string, lease time.Du
 		     SELECT ceil((SELECT count(*) FROM k8s_cluster WHERE enabled AND delete_time IS NULL AND access_mode <> 1)::numeric
 		                 / ((SELECT count(*) FROM live) + 1))::int AS n
 		 ), excess AS (
-		     SELECT rr.cluster_id FROM k8s_cluster_runtime rr JOIN k8s_cluster cc ON cc.id = rr.cluster_id
-		     WHERE rr.owner_instance = $1 AND cc.access_mode <> 1
-		       AND EXISTS (SELECT 1 FROM live WHERE live.clusters < (SELECT n FROM share))
-		     ORDER BY rr.cluster_id DESC OFFSET (SELECT n FROM share) LIMIT 2
+		     SELECT o.cluster_id FROM (
+		         SELECT rr.cluster_id, rr.cluster_id::text = ANY($3::text[]) AS busy
+		         FROM k8s_cluster_runtime rr JOIN k8s_cluster cc ON cc.id = rr.cluster_id
+		         WHERE rr.owner_instance = $1 AND cc.access_mode <> 1
+		           AND EXISTS (SELECT 1 FROM live WHERE live.clusters < (SELECT n FROM share))
+		         ORDER BY busy DESC, rr.cluster_id DESC OFFSET (SELECT n FROM share)
+		     ) o WHERE NOT o.busy ORDER BY o.cluster_id DESC LIMIT 2
 		 )
 		 UPDATE k8s_cluster_runtime r SET owner_instance = '', lease_until = NULL
 		 FROM excess WHERE r.cluster_id = excess.cluster_id AND r.owner_instance = $1`,
-		instance, lease.Seconds()); err != nil {
+		instance, lease.Seconds(), busy); err != nil {
 		return nil, fmt.Errorf("shed excess clusters: %w", err)
 	}
 	rows, err := r.data.Pool.Query(ctx,

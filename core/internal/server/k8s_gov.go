@@ -173,6 +173,9 @@ func registerK8sGovernance(srv *khttp.Server, gov *k8sservice.GovernanceService,
 		}
 		ctx, cancel := k8sDetach(base, w, r)
 		defer cancel()
+		// 长连接（exec -it / logs -f / watch）建立后每分钟复核一次：令牌被吊销或到期、账号停用、授权收回后
+		// 不能再用到硬上限。普通请求在第一次复核之前就结束了。
+		watchIdentity(ctx, cancel, ctx, route.Recheck, logger)
 		rp.ServeHTTP(w, r.WithContext(ctx))
 	}))
 

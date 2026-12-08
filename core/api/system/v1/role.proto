@@ -237,6 +237,8 @@ message GetRolePermissionsResponse {
   // apis 已授权的接口操作 code（32 位小写 md5 hex）直接绑定列表，即角色
   // 接口授权的全部来源（菜单/元素不级联产生接口授权）。
   repeated string apis = 3;
+  // update_time 角色的更新时间（授权保存也会刷新它）；保存授权时作为 base_update_time 回传即可检测并发修改。
+  google.protobuf.Timestamp update_time = 4;
 }
 
 // SetRolePermissionsRequest 全量覆盖角色权限请求；三类均传空表示清空授权。
@@ -282,10 +284,16 @@ message SetRolePermissionsRequest {
       }
     }
   }];
+  // base_update_time 编辑所基于的角色 update_time（取自 GetRolePermissions）；提供时角色或其授权若已被他人修改
+  // 则返回 409 ROLE_GRANT_CONFLICT，不提供则不校验、直接覆盖。
+  optional google.protobuf.Timestamp base_update_time = 5;
 }
 
 // SetRolePermissionsResponse 全量覆盖角色权限响应。
-message SetRolePermissionsResponse {}
+message SetRolePermissionsResponse {
+  // update_time 保存后角色的更新时间（下一次保存的 base_update_time）。
+  google.protobuf.Timestamp update_time = 1;
+}
 
 // ListOperationsRequest 枚举接口操作请求（无参数）。
 message ListOperationsRequest {}

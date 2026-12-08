@@ -352,6 +352,12 @@ func (uc *McpUsecase) Update(ctx context.Context, id string, upd McpServerUpdate
 		if err := uc.validateServer(&next); err != nil {
 			return nil, err
 		}
+		// 凭据只写不读，不跟着连接目标走：换了目标主机（或换了携带凭据的方式）而沿用旧凭据，等于把它发给
+		// 一个它没被授权给的地方——须同时重新提交凭据（或清除）。同主机改路径不受影响。
+		if len(current.Secret) > 0 && secret == nil && !upd.ClearSecret && next.AuthType != McpAuthNone &&
+			(!netguard.SameOrigin(next.URL, current.URL) || next.AuthType != current.AuthType || !strings.EqualFold(next.AuthHeader, current.AuthHeader)) {
+			return nil, mcpInvalidf("credential must be re-entered when the server host or auth method changes")
+		}
 		if err := requireCredential(&next); err != nil {
 			return nil, err
 		}

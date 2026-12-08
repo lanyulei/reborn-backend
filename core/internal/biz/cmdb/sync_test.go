@@ -72,7 +72,13 @@ func TestSyncUsecase_UpdateTriggerRuns(t *testing.T) {
 	if src.NextRunTime != nil {
 		t.Fatal("disabled source must not be scheduled")
 	}
-	upd := biz.SyncSourceUpdate{Name: "vc2", Config: []byte(`{"url":"https://vc2/sdk","username":"b","insecure":true}`), IntervalSeconds: 600, GracePeriodSeconds: 0, Enabled: true}
+	upd := biz.SyncSourceUpdate{Name: "vc2", Config: []byte(`{"url":"https://vc/sdk2","username":"b"}`), IntervalSeconds: 600, GracePeriodSeconds: 0, Enabled: true}
+	// 换了采集地址而不重填凭据：拒绝（旧凭据不跟着地址走）。
+	moved := upd
+	moved.Config = []byte(`{"url":"https://vc2/sdk","username":"b"}`)
+	if _, err := uc.Update(ctx, actor, src.ID, src.Version, moved, nil); !errors.Is(err, biz.ErrSourceInvalid) {
+		t.Fatalf("Update(host changed, no credential) error = %v, want ErrSourceInvalid", err)
+	}
 	// 版本不匹配。
 	if _, err := uc.Update(ctx, actor, src.ID, 99, upd, nil); !errors.Is(err, biz.ErrSourceVersionConflict) {
 		t.Fatalf("expected version conflict, got %v", err)
@@ -109,7 +115,7 @@ func TestSyncUsecase_UpdateTriggerRuns(t *testing.T) {
 	}
 	// 数据面完成 → 运行记录可见，可再次触发。
 	store.FinishTask(task.ID, &biz.SyncRun{ID: "r1", SourceID: src.ID, TaskID: task.ID, Status: cmdbcontract.RunSucceeded, Discovered: 3, Created: 3})
-	runs, total, err := uc.ListRuns(ctx, src.ID, 1, 10)
+	runs, total, err := uc.ListRuns(ctx, src.ID, "", 1, 10)
 	if err != nil || total != 1 || runs[0].Created != 3 {
 		t.Fatalf("ListRuns() = %+v total=%d err=%v", runs, total, err)
 	}
@@ -123,7 +129,7 @@ func TestSyncUsecase_UpdateTriggerRuns(t *testing.T) {
 	if _, err := uc.Get(ctx, src.ID); !errors.Is(err, biz.ErrSourceNotFound) {
 		t.Fatalf("expected not found after delete, got %v", err)
 	}
-	if _, _, err := uc.ListRuns(ctx, src.ID, 1, 10); !errors.Is(err, biz.ErrSourceNotFound) {
+	if _, _, err := uc.ListRuns(ctx, src.ID, "", 1, 10); !errors.Is(err, biz.ErrSourceNotFound) {
 		t.Fatalf("expected not found, got %v", err)
 	}
 }

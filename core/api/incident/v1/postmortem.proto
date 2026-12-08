@@ -158,6 +158,9 @@ message SavePostmortemRequest {
   string id = 1 [(buf.validate.field).string.uuid = true];
   // 复盘内容（整体替换）。
   PostmortemDoc doc = 2 [(buf.validate.field).required = true];
+  // base_update_time 编辑所基于的复盘 update_time（取自 GetPostmortem；当时还没有复盘记录则传 1970-01-01T00:00:00Z）；
+  // 提供时复盘若已被他人修改则返回 409 INCIDENT_VERSION_CONFLICT，不提供则不校验、直接保存。
+  optional google.protobuf.Timestamp base_update_time = 3;
 }
 
 message CompletePostmortemRequest {

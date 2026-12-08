@@ -149,8 +149,9 @@ func (uc *PostmortemUsecase) validateDoc(doc *PostmortemDoc, settings *Settings)
 	return nil
 }
 
-// Save 保存草稿（已完成的须先修订）。
-func (uc *PostmortemUsecase) Save(ctx context.Context, userID, incidentID string, doc PostmortemDoc) (*PostmortemView, error) {
+// Save 保存草稿（已完成的须先修订）。base 非 nil 时是编辑所基于的 update_time（零值 / Unix 零点 = 当时还没有复盘记录）：
+// 库里的复盘已不是那一份即返回 ErrVersionConflict；比对在故障行锁内，与写入之间没有窗口。
+func (uc *PostmortemUsecase) Save(ctx context.Context, userID, incidentID string, doc PostmortemDoc, base *time.Time) (*PostmortemView, error) {
 	settings, err := uc.settings.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -159,11 +160,8 @@ func (uc *PostmortemUsecase) Save(ctx context.Context, userID, incidentID string
 		return nil, err
 	}
 	var pm *Postmortem
-	inc, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.inc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
-		}
+	inc, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		a := m.access()
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -179,6 +177,9 @@ func (uc *PostmortemUsecase) Save(ctx context.Context, userID, incidentID string
 		}
 		if cur == nil {
 			cur = &Postmortem{IncidentID: incidentID}
+		}
+		if base != nil && !postmortemUnchanged(cur.UpdateTime, *base) {
+			return ErrVersionConflict
 		}
 		cur.Doc, cur.UpdateUser, cur.UpdateTime = doc, userID, m.now
 		if err := uc.r.Postmortems.SaveTx(ctx, m.tx, cur); err != nil {
@@ -200,14 +201,20 @@ func (uc *PostmortemUsecase) Save(ctx context.Context, userID, incidentID string
 	return uc.view(ctx, userID, inc, pm)
 }
 
+// postmortemUnchanged 库里的 update_time（没有记录时为零值）是否仍是调用方编辑所基于的那一个；按微秒比较，
+// base 为零值或 Unix 零点表示「基于空稿」。
+func postmortemUnchanged(cur, base time.Time) bool {
+	if base.IsZero() || base.Unix() <= 0 {
+		return cur.IsZero()
+	}
+	return cur.Truncate(time.Microsecond).Equal(base.Truncate(time.Microsecond))
+}
+
 // Complete 标记完成：生成版本 vN+1 并锁定。
 func (uc *PostmortemUsecase) Complete(ctx context.Context, userID, incidentID, note string) (*PostmortemView, error) {
 	var pm *Postmortem
-	inc, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.inc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
-		}
+	inc, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		a := m.access()
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -253,11 +260,8 @@ func (uc *PostmortemUsecase) Complete(ctx context.Context, userID, incidentID, n
 
 // Revise 进入修订：解锁为「复盘中」。
 func (uc *PostmortemUsecase) Revise(ctx context.Context, userID, incidentID string) (*PostmortemView, error) {
-	inc, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.inc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
-		}
+	inc, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		a := m.access()
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -544,11 +548,8 @@ func (uc *PostmortemUsecase) SaveItem(ctx context.Context, userID, incidentID st
 		}
 	}
 	var out *ActionItem
-	_, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.inc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
-		}
+	_, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		a := m.access()
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -596,11 +597,8 @@ func (uc *PostmortemUsecase) SaveItem(ctx context.Context, userID, incidentID st
 
 // DeleteItem 删除改进项。
 func (uc *PostmortemUsecase) DeleteItem(ctx context.Context, userID, incidentID, itemID string) error {
-	_, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
-		a, err := uc.inc.accessOf(ctx, userID, m.inc, m.members)
-		if err != nil {
-			return err
-		}
+	_, err := uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
+		a := m.access()
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -666,7 +664,7 @@ func (uc *PostmortemUsecase) CreateItemTicket(ctx context.Context, userID, incid
 	if err != nil {
 		return nil, err
 	}
-	_, err = uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(m *mutation) error {
+	_, err = uc.inc.mutate(ctx, incidentID, ActorUser, userID, func(ctx context.Context, m *mutation) error {
 		// 只写工单号：it 是建单之前读出的（建单是跨域调用，可达数秒），整体写回会把这期间的编辑覆盖成旧值。
 		if err := uc.r.Items.SetTicketTx(ctx, m.tx, it.ID, t.ID, t.Number); err != nil {
 			return err
@@ -721,7 +719,7 @@ func (uc *PostmortemUsecase) syncItemTickets(ctx context.Context) (int, error) {
 		if t == nil || !t.Finished {
 			continue
 		}
-		_, err = uc.inc.mutate(ctx, it.IncidentID, ActorSystem, "", func(m *mutation) error {
+		_, err = uc.inc.mutate(ctx, it.IncidentID, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 			// 只把状态置为已完成：it 是逐条查询工单状态之前读出的（一轮可达数秒），整体写回会把这期间
 			// 用户对这条改进项的编辑（标题 / 负责人 / 期限）覆盖成旧值。
 			marked, err := uc.r.Items.MarkDoneTx(ctx, m.tx, it.ID)

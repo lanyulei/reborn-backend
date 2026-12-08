@@ -193,7 +193,7 @@ func (uc *IncidentUsecase) MarkChange(ctx context.Context, userID, id string, re
 	}
 	ref.Summary = truncate(cleanText(ref.Summary), 255)
 	var out *ChangeRef
-	_, err := uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	_, err := uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -270,7 +270,7 @@ func (uc *IncidentUsecase) CreateTicket(ctx context.Context, userID, id, templat
 	if err != nil {
 		return nil, err
 	}
-	_, err = uc.mutate(ctx, id, ActorUser, userID, func(m *mutation) error {
+	_, err = uc.mutate(ctx, id, ActorUser, userID, func(ctx context.Context, m *mutation) error {
 		m.event(EventTicket, EventDetail{TicketID: t.ID, TicketNumber: t.Number, Text: t.Title})
 		return nil
 	})
@@ -460,7 +460,7 @@ func (uc *IncidentUsecase) summarize(ctx context.Context, id string) (string, er
 	if summary == "" {
 		return "", fmt.Errorf("ai summary: the model returned an empty answer")
 	}
-	_, err = uc.mutate(ctx, id, ActorSystem, "", func(m *mutation) error {
+	_, err = uc.mutate(ctx, id, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		m.inc.AISummary = summary
 		m.event(EventAISummary, EventDetail{})
 		return nil
@@ -473,7 +473,7 @@ func (uc *IncidentUsecase) RegenerateSummary(ctx context.Context, userID, id str
 	if uc.x.AI == nil || !uc.x.AI.Available() {
 		return nil, ErrAIUnavailable
 	}
-	return uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	return uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canHandle() {
 			return ErrForbidden
 		}

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
@@ -259,16 +260,20 @@ SELECT $1, $2, $3::int, now() WHERE $3::int > 0
 ON CONFLICT (source, model_code) DO UPDATE SET total = EXCLUDED.total, update_time = now()`
 
 // stmtDisappear 本源本类型中本次未出现的资源：首次标记消失时间（已标记的保留原时间）。
+// $5 / $6 按范围的空集保护（biz.ReconcileParams.KeepScopeAttr / KeepScopeValues）：属性 $5 取值在 $6 里的资源
+// 不标记；$6 为空数组时这个条件恒真（没有受保护的范围），资源上没有该属性时同样恒真。stmtRetire 的 $7 / $8 同。
 const stmtDisappear = `
 UPDATE cmdb_ci c SET missing_since = now()
 WHERE c.model_code = $2 AND c.source = $3 AND c.delete_time IS NULL AND c.missing_since IS NULL AND c.status <> $4
-  AND NOT EXISTS (SELECT 1 FROM cmdb_sync_staging s WHERE s.run_id = $1 AND s.model_code = $2 AND s.external_id = c.external_id)`
+  AND NOT EXISTS (SELECT 1 FROM cmdb_sync_staging s WHERE s.run_id = $1 AND s.model_code = $2 AND s.external_id = c.external_id)
+  AND NOT COALESCE(c.attrs ->> $5::text = ANY($6::text[]), false)`
 
 // stmtRetire 消失超过宽限期的资源退役并记历史。
 const stmtRetire = `
 WITH r AS (
     SELECT id, status FROM cmdb_ci
     WHERE model_code = $1 AND source = $2 AND delete_time IS NULL AND status <> $4 AND missing_since IS NOT NULL AND missing_since <= now() - $3::interval
+      AND NOT COALESCE(attrs ->> $7::text = ANY($8::text[]), false)
 ), upd AS (
     UPDATE cmdb_ci c SET status = $4, version = c.version + 1, update_time = now(), update_user = NULL FROM r WHERE c.id = r.id RETURNING c.id
 ), hist AS (
@@ -399,12 +404,14 @@ func (r *reconcileRepo) ReconcileModel(ctx context.Context, p biz.ReconcileParam
 		if p.SkipDisappear {
 			return nil
 		}
-		gone, err := tx.Exec(ctx, stmtDisappear, p.RunID, p.ModelCode, p.Source, cmdbcontract.CIStatusRetired)
+		keepValues := dbx.TextArray(p.KeepScopeValues)
+		gone, err := tx.Exec(ctx, stmtDisappear, p.RunID, p.ModelCode, p.Source, cmdbcontract.CIStatusRetired, p.KeepScopeAttr, keepValues)
 		if err != nil {
 			return fmt.Errorf("mark disappeared: %w", err)
 		}
 		counts.Disappeared = clampInt32(gone.RowsAffected())
-		retiredIDs, err := collectIDs(tx.Query(ctx, stmtRetire, p.ModelCode, p.Source, p.Grace, cmdbcontract.CIStatusRetired, p.RunID, cmdbcontract.ActionTransition))
+		retiredIDs, err := collectIDs(tx.Query(ctx, stmtRetire, p.ModelCode, p.Source, p.Grace, cmdbcontract.CIStatusRetired, p.RunID, cmdbcontract.ActionTransition,
+			p.KeepScopeAttr, keepValues))
 		if err != nil {
 			return fmt.Errorf("retire: %w", err)
 		}
@@ -432,6 +439,17 @@ func (r *reconcileRepo) HasActive(ctx context.Context, modelCode, source string)
 		"SELECT EXISTS (SELECT 1 FROM cmdb_ci WHERE model_code = $1 AND source = $2 AND delete_time IS NULL AND status <> $3)",
 		modelCode, source, cmdbcontract.CIStatusRetired).Scan(&active); err != nil {
 		return false, fmt.Errorf("check active resources: %w", err)
+	}
+	return active, nil
+}
+
+// HasActiveScoped implements biz.ReconcileRepo。属性键以实参传入（jsonb ->> 运算符），无 SQL 拼接。
+func (r *reconcileRepo) HasActiveScoped(ctx context.Context, modelCode, source, attr, value string) (bool, error) {
+	var active bool
+	if err := r.data.Pool.QueryRow(ctx,
+		"SELECT EXISTS (SELECT 1 FROM cmdb_ci WHERE model_code = $1 AND source = $2 AND delete_time IS NULL AND status <> $3 AND attrs ->> $4::text = $5)",
+		modelCode, source, cmdbcontract.CIStatusRetired, attr, value).Scan(&active); err != nil {
+		return false, fmt.Errorf("check active resources in scope: %w", err)
 	}
 	return active, nil
 }
@@ -487,19 +505,31 @@ CROSS JOIN LATERAL (
 
 // stmtRelationSides 列出待写关系中受基数约束的端（one_to_one 两端、one_to_many 的 dst 端），
 // 锁名与 core 手工建关系一致（cmdb_relation:<type>:<col>:<id>），两条写路径由此互斥。
+//
+// 只列库里尚不存在的关系：已存在的不会再插入，无需加锁。否则锁数等于本次声明的全部受约束关系数
+// （一个采集源几千台虚拟机 / 云盘就是几千把），每轮同步都如此，会撑满共享锁表（out of shared memory）。
 const stmtRelationSides = stmtRelationsCTE + `
-SELECT DISTINCT 'cmdb_relation:' || x.type_code || ':dst_id:' || x.dst_id::text
-FROM resolved x JOIN cmdb_relation_type t ON t.code = x.type_code AND t.delete_time IS NULL
-WHERE t.cardinality IN ('one_to_one', 'one_to_many')
+, missing AS (
+    SELECT DISTINCT x.type_code, x.src_id, x.dst_id, t.cardinality
+    FROM resolved x JOIN cmdb_relation_type t ON t.code = x.type_code AND t.delete_time IS NULL
+    WHERE t.cardinality IN ('one_to_one', 'one_to_many')
+      AND NOT EXISTS (SELECT 1 FROM cmdb_relation r WHERE r.type_code = x.type_code AND r.src_id = x.src_id AND r.dst_id = x.dst_id)
+)
+SELECT 'cmdb_relation:' || m.type_code || ':dst_id:' || m.dst_id::text FROM missing m
 UNION
-SELECT DISTINCT 'cmdb_relation:' || x.type_code || ':src_id:' || x.src_id::text
-FROM resolved x JOIN cmdb_relation_type t ON t.code = x.type_code AND t.delete_time IS NULL
-WHERE t.cardinality = 'one_to_one'
+SELECT 'cmdb_relation:' || m.type_code || ':src_id:' || m.src_id::text FROM missing m WHERE m.cardinality = 'one_to_one'
 ORDER BY 1`
+
+// stmtLockRelationSides 一条语句按传入顺序（键名升序，与 core 的加锁顺序一致，防死锁）取完全部事务级 advisory lock。
+const stmtLockRelationSides = `SELECT pg_advisory_xact_lock(u.k) FROM unnest($1::bigint[]) WITH ORDINALITY AS u(k, ord) ORDER BY u.ord`
 
 // stmtRelationsInsert 缺失的关系插入并记双向历史。受基数约束的端已有其它关系（如手工
 // 建立的）或同批重复声明时跳过该条——同步不破坏基数约束，也不因个别冲突整批失败。
+//
+// 受基数约束的关系只在其受约束端已加锁（$6，stmtRelationSides 的结果）时才插入：加锁前还存在、加锁后被
+// 并发删除的关系不在锁的保护范围内，留给下一轮同步补上，不无锁插入。
 const stmtRelationsInsert = stmtRelationsCTE + `
+, locked AS (SELECT DISTINCT k FROM unnest($6::text[]) AS k)
 , ins AS (
     INSERT INTO cmdb_relation (id, type_code, src_id, dst_id, source, create_time)
     SELECT gen_random_uuid(), c.type_code, c.src_id, c.dst_id, $2, now()
@@ -511,9 +541,11 @@ const stmtRelationsInsert = stmtRelationsCTE + `
         JOIN cmdb_relation_type t ON t.code = x.type_code AND t.delete_time IS NULL
     ) c
     WHERE (c.cardinality NOT IN ('one_to_one', 'one_to_many') OR (c.dst_rank = 1 AND NOT EXISTS (
-              SELECT 1 FROM cmdb_relation r WHERE r.type_code = c.type_code AND r.dst_id = c.dst_id AND r.src_id <> c.src_id)))
+              SELECT 1 FROM cmdb_relation r WHERE r.type_code = c.type_code AND r.dst_id = c.dst_id AND r.src_id <> c.src_id)
+              AND EXISTS (SELECT 1 FROM locked l WHERE l.k = 'cmdb_relation:' || c.type_code || ':dst_id:' || c.dst_id::text)))
       AND (c.cardinality <> 'one_to_one' OR (c.src_rank = 1 AND NOT EXISTS (
-              SELECT 1 FROM cmdb_relation r WHERE r.type_code = c.type_code AND r.src_id = c.src_id AND r.dst_id <> c.dst_id)))
+              SELECT 1 FROM cmdb_relation r WHERE r.type_code = c.type_code AND r.src_id = c.src_id AND r.dst_id <> c.dst_id)
+              AND EXISTS (SELECT 1 FROM locked l WHERE l.k = 'cmdb_relation:' || c.type_code || ':src_id:' || c.src_id::text)))
     ORDER BY c.type_code, c.src_id, c.dst_id
     ON CONFLICT (type_code, src_id, dst_id) DO NOTHING
     RETURNING type_code, src_id, dst_id
@@ -549,12 +581,19 @@ func (r *reconcileRepo) ReconcileRelations(ctx context.Context, runID, source st
 		if err != nil {
 			return fmt.Errorf("list relation sides: %w", err)
 		}
-		for _, side := range sides {
-			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", dbx.LockID(side)); err != nil {
+		if len(sides) > 0 {
+			// 按字节序重排：与 core（Go 侧排序）的加锁顺序严格一致，不依赖库的排序规则。
+			slices.Sort(sides)
+			keys := make([]int64, len(sides))
+			for i, side := range sides {
+				keys[i] = dbx.LockID(side)
+			}
+			if _, err := tx.Exec(ctx, stmtLockRelationSides, keys); err != nil {
 				return fmt.Errorf("lock relation side: %w", err)
 			}
 		}
-		if _, err := tx.Exec(ctx, stmtRelationsInsert, runID, source, cmdbcontract.DirectionOutgoing, cmdbcontract.ActionLink, cmdbcontract.DirectionIncoming); err != nil {
+		if _, err := tx.Exec(ctx, stmtRelationsInsert, runID, source, cmdbcontract.DirectionOutgoing, cmdbcontract.ActionLink, cmdbcontract.DirectionIncoming,
+			dbx.TextArray(sides)); err != nil {
 			return fmt.Errorf("insert relations: %w", err)
 		}
 		return nil

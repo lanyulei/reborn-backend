@@ -1,6 +1,10 @@
 package server
 
-import "testing"
+import (
+	"testing"
+
+	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
+)
 
 func TestAuditSecretFieldRegex(t *testing.T) {
 	t.Parallel()
@@ -23,5 +27,24 @@ func TestAuditSecretFieldRegex(t *testing.T) {
 		if auditSecretKey.MatchString(key) {
 			t.Errorf("map key %q must NOT be masked", key)
 		}
+	}
+}
+
+// 审计落 jsonb：NUL 转义必须去掉（PG 拒绝 \u0000，且整批 COPY 会被一行拖垮）；字面文本 `\\u0000` 不动。
+func TestStripNULEscape(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`{"a":"b"}`:                `{"a":"b"}`,
+		`{"a":"x\u0000y\u0000"}`:   `{"a":"xy"}`,
+		`{"a":"\\u0000"}`:          `{"a":"\\u0000"}`,
+		`{"a":"\\\u0000\"\u0001"}`: `{"a":"\\\"\u0001"}`,
+	} {
+		if got := string(stripNULEscape([]byte(in))); got != want {
+			t.Errorf("stripNULEscape(%s) = %s, want %s", in, got, want)
+		}
+	}
+	target, body := auditRequest(&v1.GetUserRequest{Id: "a\x00b"})
+	if target != "ab" || body != `{"id":"ab"}` {
+		t.Errorf("auditRequest(NUL id) = (%q, %s)", target, body)
 	}
 }

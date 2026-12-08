@@ -43,7 +43,7 @@ func scanWebhook(scan func(dest ...any) error) (*biz.Webhook, error) {
 }
 
 func (r *webhookRepo) query(ctx context.Context, tail string, args ...any) ([]*biz.Webhook, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+webhookColumns+" FROM incident_webhook w WHERE w.delete_time IS NULL"+tail, args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+webhookColumns+" FROM incident_webhook w WHERE w.delete_time IS NULL"+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list incident webhooks: %w", err)
 	}
@@ -71,7 +71,7 @@ func (r *webhookRepo) ListEnabled(ctx context.Context) ([]*biz.Webhook, error) {
 
 // Get implements biz.WebhookRepo.
 func (r *webhookRepo) Get(ctx context.Context, id string) (*biz.Webhook, error) {
-	w, err := scanWebhook(r.data.Pool.QueryRow(ctx, "SELECT "+webhookColumns+" FROM incident_webhook w WHERE w.id = $1 AND w.delete_time IS NULL", id).Scan)
+	w, err := scanWebhook(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+webhookColumns+" FROM incident_webhook w WHERE w.id = $1 AND w.delete_time IS NULL", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrWebhookNotFound, "get incident webhook")
 	}
@@ -171,7 +171,7 @@ func (r *outboxRepo) Retry(ctx context.Context, it *biz.OutboxItem, backoff time
 
 // Counts implements biz.OutboxRepo.
 func (r *outboxRepo) Counts(ctx context.Context) (map[string]int32, map[string]int32, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT webhook_id::text, count(*) FILTER (WHERE status = 1)::int, count(*) FILTER (WHERE status = 3)::int FROM incident_outbox GROUP BY webhook_id")
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT webhook_id::text, count(*) FILTER (WHERE status = 1)::int, count(*) FILTER (WHERE status = 3)::int FROM incident_outbox GROUP BY webhook_id")
 	if err != nil {
 		return nil, nil, fmt.Errorf("count incident outbox: %w", err)
 	}
@@ -268,7 +268,7 @@ func NewCursorRepo(data *basedata.Data) *cursorRepo { return &cursorRepo{data: d
 // Get implements biz.CursorRepo.
 func (r *cursorRepo) Get(ctx context.Context, name string) (int64, error) {
 	var seq int64
-	err := r.data.Pool.QueryRow(ctx, "SELECT seq FROM incident_cursor WHERE name = $1", name).Scan(&seq)
+	err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT seq FROM incident_cursor WHERE name = $1", name).Scan(&seq)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -303,7 +303,7 @@ func (r *cursorRepo) Seen(ctx context.Context, from, to int64) (map[int64]struct
 	if to <= from {
 		return out, nil
 	}
-	rows, err := r.data.Pool.Query(ctx, "SELECT seq FROM incident_feed_seen WHERE seq > $1 AND seq <= $2", from, to)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT seq FROM incident_feed_seen WHERE seq > $1 AND seq <= $2", from, to)
 	if err != nil {
 		return nil, fmt.Errorf("list incident feed seen: %w", err)
 	}

@@ -1,0 +1,24 @@
+{{- $up := .Values.core.uploads }}
+{{- if and $up.enabled (not $up.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "reborn.fullname" . }}-core-uploads
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "reborn.labels" (dict "ctx" . "component" "core") | nindent 4 }}
+  {{- if $up.keep }}
+  annotations:
+    # 卸载时保留用户上传的文件。
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes:
+    {{- toYaml $up.accessModes | nindent 4 }}
+  {{- if $up.storageClass }}
+  storageClassName: {{ $up.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $up.size | quote }}
+{{- end }}

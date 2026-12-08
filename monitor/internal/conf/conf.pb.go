@@ -493,9 +493,13 @@ type Engine_Evaluator struct {
 	// command_interval 事件指令（monitor_alert_cmd：手动关闭）的轮询周期。缺省 2s。
 	CommandInterval *durationpb.Duration `protobuf:"bytes,10,opt,name=command_interval,json=commandInterval,proto3" json:"command_interval,omitempty"`
 	// command_batch 每轮至多处理的事件指令数。缺省 100。
-	CommandBatch  int32 `protobuf:"varint,11,opt,name=command_batch,json=commandBatch,proto3" json:"command_batch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CommandBatch int32 `protobuf:"varint,11,opt,name=command_batch,json=commandBatch,proto3" json:"command_batch,omitempty"`
+	// max_action_alerts 一条规则一轮评估里至多为多少个事件自动执行事件动作（自动建单 / 触发流程 / AI 摘要）；
+	// 超出的事件照常建立与通知，只是不执行动作（判定记录的 error、WARN 日志与
+	// monitor_actions_skipped_total 可见）。缺省 20。
+	MaxActionAlerts int32 `protobuf:"varint,12,opt,name=max_action_alerts,json=maxActionAlerts,proto3" json:"max_action_alerts,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Engine_Evaluator) Reset() {
@@ -601,6 +605,13 @@ func (x *Engine_Evaluator) GetCommandInterval() *durationpb.Duration {
 func (x *Engine_Evaluator) GetCommandBatch() int32 {
 	if x != nil {
 		return x.CommandBatch
+	}
+	return 0
+}
+
+func (x *Engine_Evaluator) GetMaxActionAlerts() int32 {
+	if x != nil {
+		return x.MaxActionAlerts
 	}
 	return 0
 }
@@ -751,7 +762,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\"5\n" +
 	"\x04Data\x12-\n" +
-	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\xe6\r\n" +
+	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\x92\x0e\n" +
 	"\x06Engine\x12\x14\n" +
 	"\x05roles\x18\x01 \x03(\tR\x05roles\x12.\n" +
 	"\aplanner\x18\x02 \x01(\v2\x14.conf.Engine.PlannerR\aplanner\x124\n" +
@@ -767,7 +778,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x15datasource_down_after\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\x13datasourceDownAfter\x12G\n" +
 	"\x12rule_failing_after\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x10ruleFailingAfter\x129\n" +
 	"\x19rule_failing_min_failures\x18\a \x01(\x05R\x16ruleFailingMinFailures\x12K\n" +
-	"\x14instance_stale_after\x18\b \x01(\v2\x19.google.protobuf.DurationR\x12instanceStaleAfter\x1a\x9f\x04\n" +
+	"\x14instance_stale_after\x18\b \x01(\v2\x19.google.protobuf.DurationR\x12instanceStaleAfter\x1a\xcb\x04\n" +
 	"\tEvaluator\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12 \n" +
 	"\vconcurrency\x18\x02 \x01(\x05R\vconcurrency\x12\x14\n" +
@@ -781,7 +792,8 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x06max_ci\x18\t \x01(\x05R\x05maxCi\x12D\n" +
 	"\x10command_interval\x18\n" +
 	" \x01(\v2\x19.google.protobuf.DurationR\x0fcommandInterval\x12#\n" +
-	"\rcommand_batch\x18\v \x01(\x05R\fcommandBatch\x1aB\n" +
+	"\rcommand_batch\x18\v \x01(\x05R\fcommandBatch\x12*\n" +
+	"\x11max_action_alerts\x18\f \x01(\x05R\x0fmaxActionAlerts\x1aB\n" +
 	"\bRecorder\x12 \n" +
 	"\vconcurrency\x18\x01 \x01(\x05R\vconcurrency\x12\x14\n" +
 	"\x05batch\x18\x02 \x01(\x05R\x05batch\x1a\x82\x02\n" +

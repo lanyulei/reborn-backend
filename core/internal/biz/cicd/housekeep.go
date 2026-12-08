@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
@@ -19,6 +20,9 @@ const (
 	purgeBatch = 200
 	// deliveryRetention webhook 投递记录的保留期。
 	deliveryRetention = 7 * 24 * time.Hour
+	// purgeSkipFor 归档对象删不掉的运行隔多久再试（期间不再选它，免得占满批量挡住后面的运行）；purgeSkipMax 跳过集合的上限。
+	purgeSkipFor = 6 * time.Hour
+	purgeSkipMax = 5000
 	// timeoutBatch 一轮处理的超时运行数。
 	timeoutBatch = 50
 )
@@ -31,6 +35,9 @@ type HousekeepUsecase struct {
 	archive    ArchiveStore
 	deliveries DeliveryRepo
 	log        *slog.Logger
+	// purgeSkip 归档对象删不掉的运行 → 跳过到何时（进程内；重启后至多白试一轮）。
+	purgeMu   sync.Mutex
+	purgeSkip map[string]time.Time
 }
 
 // NewHousekeepUsecase new a HousekeepUsecase.
@@ -126,16 +133,74 @@ func (uc *HousekeepUsecase) Archive(ctx context.Context) (int, error) {
 }
 
 // Purge 按保留期删除过期的运行与投递记录。返回删除条数。
+// 运行的归档日志对象（正文 + 步骤索引）先删、行后删：对象删不掉的运行不删行（行在才知道有哪些对象），
+// purgeSkipFor 之后再试，期间不占批量；不影响其它运行与投递记录的清理。
 func (uc *HousekeepUsecase) Purge(ctx context.Context) (int, error) {
-	n, err := uc.runs.Purge(ctx, purgeBatch)
+	cands, err := uc.runs.PurgeCandidates(ctx, purgeBatch, uc.purgeSkipped())
 	if err != nil {
 		return 0, err
+	}
+	ids := make([]string, 0, len(cands))
+	for _, c := range cands {
+		if uc.dropArchive(ctx, c) {
+			ids = append(ids, c.RunID)
+		} else {
+			uc.skipPurge(c.RunID)
+		}
+	}
+	n := 0
+	if len(ids) > 0 {
+		if n, err = uc.runs.PurgeRuns(ctx, ids); err != nil {
+			return 0, err
+		}
 	}
 	m, err := uc.deliveries.Purge(ctx, deliveryRetention, purgeBatch)
 	if err != nil {
 		return n, err
 	}
 	return n + m, nil
+}
+
+// purgeSkipped 仍在跳过期内的运行 ID（顺带清掉到期的）。
+func (uc *HousekeepUsecase) purgeSkipped() []string {
+	uc.purgeMu.Lock()
+	defer uc.purgeMu.Unlock()
+	now := time.Now()
+	out := make([]string, 0, len(uc.purgeSkip))
+	for id, until := range uc.purgeSkip {
+		if now.After(until) {
+			delete(uc.purgeSkip, id)
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+// skipPurge 记下一条归档对象删不掉的运行；集合已满时不记（它下一轮照常被选中重试）。
+func (uc *HousekeepUsecase) skipPurge(runID string) {
+	uc.purgeMu.Lock()
+	defer uc.purgeMu.Unlock()
+	if uc.purgeSkip == nil {
+		uc.purgeSkip = map[string]time.Time{}
+	}
+	if len(uc.purgeSkip) < purgeSkipMax {
+		uc.purgeSkip[runID] = time.Now().Add(purgeSkipFor)
+	}
+}
+
+// dropArchive 删除一条运行的归档日志对象；全部删掉（或本来就没有）返回真。
+func (uc *HousekeepUsecase) dropArchive(ctx context.Context, c PurgeCandidate) bool {
+	for _, jobID := range c.ArchivedJobs {
+		j := &Job{ID: jobID, RunID: c.RunID, ProjectID: c.ProjectID}
+		for _, key := range []string{ArchiveKey(j), ArchiveIndexKey(j)} {
+			if err := uc.archive.Delete(ctx, key); err != nil {
+				uc.log.WarnContext(ctx, "cicd: delete archived log failed, run kept for the next purge", "run_id", c.RunID, "key", key, "error", err)
+				return false
+			}
+		}
+	}
+	return true
 }
 
 var _ = cc.RunQueued

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
@@ -135,7 +136,6 @@ func TestNotificationUsecase_NotifyEventInvalid(t *testing.T) {
 		{"severity below range", Notice{Payload: raw("a.b", ""), Severity: -1, Title: "t"}},
 		{"severity above range", Notice{Payload: raw("a.b", ""), Severity: 5, Title: "t"}},
 		{"empty title", Notice{Payload: raw("a.b", "")}},
-		{"title too long", Notice{Payload: raw("a.b", ""), Title: strings.Repeat("标", 128)}},
 		{"payload too large", Notice{Payload: events.RawJSON("a.b", make([]byte, 32*1024+1)), Title: "t"}},
 		{"group key too long", Notice{Payload: raw("a.b", ""), Title: "t", GroupKey: strings.Repeat("g", 129)}},
 		{"dedup key too long", Notice{Payload: raw("a.b", ""), Title: "t", DedupKey: strings.Repeat("d", 129)}},
@@ -151,6 +151,13 @@ func TestNotificationUsecase_NotifyEventInvalid(t *testing.T) {
 	if len(stub.inserted) != 0 {
 		t.Fatalf("invalid events must not insert, got %d", len(stub.inserted))
 	}
+
+	// 超长标题按字节截断（不切坏 UTF-8），而不是拒绝：调用方按字符限长，长中文标题不该让它的事务回滚。
+	if ev, err := uc.NotifyEvent(ctx, notifyTx{}, Notice{Payload: raw("a.b", ""), Title: strings.Repeat("标", 128)}); err != nil ||
+		len(ev.Title) > maxEventTitleLen || !utf8.ValidString(ev.Title) || !strings.HasSuffix(ev.Title, "…") {
+		t.Fatalf("NotifyEvent(long title) = %+v, %v; want a truncated title", ev, err)
+	}
+	stub.inserted = nil
 
 	// 直插原语失败原样透传（事务由调用方回滚）。
 	stub.fail = true

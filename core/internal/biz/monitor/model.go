@@ -437,6 +437,10 @@ type AlertFilter struct {
 	// FireAfter 键集游标：只取 (first_fire_time, id) 严格大于它的事件，且 Scan 改按 (first_fire_time, id) 升序
 	// 返回（后台消费者按首次触发时间顺序翻页用；列表接口不用）。ID 为空等价于该时刻之后的全部事件。
 	FireAfter *AlertCursor
+	// NewSince 非空时排除「同指纹的上一条事件在该时刻之前就已触发、到该时刻之后才结束（恢复 / 被关闭）」的事件：
+	// 手动关闭、停用再启用规则之后条件仍成立，引擎会重建一条首次触发时间很新的事件，它不是该时刻之后才出现的
+	// 新问题（发布后观察窗用）。
+	NewSince *time.Time
 	// RecipientID 非空时只返回通知过该用户的事件（monitor_notify_log.recipients）。
 	RecipientID string
 	// OrAckUser 与 RecipientID 一起用：通知过该用户的，或由该用户认领的（「我负责的」）。

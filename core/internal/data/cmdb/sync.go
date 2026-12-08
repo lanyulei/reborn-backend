@@ -291,10 +291,10 @@ type syncRunRepo struct {
 // NewSyncRunRepo new a syncRunRepo.
 func NewSyncRunRepo(data *basedata.Data) *syncRunRepo { return &syncRunRepo{data: data} }
 
-// ListBySource implements biz.SyncRunRepo（时间倒序）。
-func (r *syncRunRepo) ListBySource(ctx context.Context, sourceID string, page, pageSize int64) ([]*biz.SyncRun, int64, error) {
+// ListBySource implements biz.SyncRunRepo（时间倒序）；status 为空 = 不按状态过滤。
+func (r *syncRunRepo) ListBySource(ctx context.Context, sourceID, status string, page, pageSize int64) ([]*biz.SyncRun, int64, error) {
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM cmdb_sync_run WHERE source_id = $1", sourceID).Scan(&total); err != nil {
+	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM cmdb_sync_run WHERE source_id = $1 AND ($2 = '' OR status = $2)", sourceID, status).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count cmdb sync runs: %w", err)
 	}
 	if total == 0 {
@@ -302,7 +302,8 @@ func (r *syncRunRepo) ListBySource(ctx context.Context, sourceID string, page, p
 	}
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT id, source_id, task_id, status, discovered, created, updated, unchanged, disappeared, retired, failed, error, errors, start_time, finish_time
-		 FROM cmdb_sync_run WHERE source_id = $1 ORDER BY start_time DESC, id DESC LIMIT $2 OFFSET $3`, sourceID, pageSize, (page-1)*pageSize)
+		 FROM cmdb_sync_run WHERE source_id = $1 AND ($2 = '' OR status = $2)
+		 ORDER BY start_time DESC, id DESC LIMIT $3 OFFSET $4`, sourceID, status, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list cmdb sync runs: %w", err)
 	}

@@ -74,6 +74,28 @@ func TestContextWindow_RepairsDanglingToolCalls(t *testing.T) {
 
 // contextWindow 有界：超出条数/字节上限时丢弃最旧的单位，assistant 与其
 // tool 结果不拆分，窗口从用户消息起始，最新单位即使超限也保留。
+// 裁决备注落在同一块两个调用的结果之间：后一个调用的真实结果必须保留，备注排到结果之后。
+func TestContextWindow_NoteBetweenToolResults(t *testing.T) {
+	t.Parallel()
+	history := []*Message{
+		{Role: RoleUser, Content: "q1"},
+		{Role: RoleAssistant, ToolCalls: []ToolCallRef{{ID: "a", Name: "t"}, {ID: "b", Name: "t"}}},
+		{Role: RoleTool, ToolCallID: "a", Content: "ra"},
+		{Role: RoleUser, Content: "审批人备注：x"},
+		{Role: RoleTool, ToolCallID: "b", Content: "rb"},
+	}
+	got := contextWindow(history)
+	want := []string{"q1", "", "ra", "rb", "审批人备注：x"}
+	if len(got) != len(want) {
+		t.Fatalf("contextWindow() = %d messages, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		if got[i].Content != w {
+			t.Errorf("message %d content = %q, want %q", i, got[i].Content, w)
+		}
+	}
+}
+
 func TestContextWindow_Bounded(t *testing.T) {
 	t.Parallel()
 	history := make([]*Message, 0, 4*maxContextMessages)

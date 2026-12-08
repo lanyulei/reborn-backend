@@ -20,6 +20,7 @@ import (
 
 	"google.golang.org/genproto/googleapis/api/httpbody"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // MaxRequestBodyBytes HTTP 请求体上限（8 MiB）：Kratos 默认不限制且解码器整包
@@ -94,14 +95,81 @@ func DecodeRequest(r *http.Request, v any) error {
 		// 文本里的 NUL 字符（JSON 转义 \u0000）解码后落到 PostgreSQL 会被 22021 拒绝、对外成 500：在入口
 		// 统一按 400 拒绝。数据库的 text / varchar / jsonb 都存不下它，不存在能正常保存它的字段。
 		if hasNULEscape(data) {
-			return ErrBadRequest(errors.New(`text must not contain NUL characters (\u0000)`))
+			return errNULText()
 		}
 		if err := encoding.GetCodec("protojson").Unmarshal(data, msg); err != nil {
 			return ErrBadRequest(err)
 		}
 		return nil
 	}
-	return translateBodyLimit(kchttp.DefaultRequestDecoder(r, v))
+	if err := translateBodyLimit(kchttp.DefaultRequestDecoder(r, v)); err != nil {
+		return err
+	}
+	// 其它编码（form / xml / yaml / proto）没有统一的转义形态可在原文上识别：解码后在消息上查。
+	if msg, ok := v.(proto.Message); ok && messageHasNUL(msg.ProtoReflect()) {
+		return errNULText()
+	}
+	return nil
+}
+
+// DecodeRequestQuery 查询串绑定：先拒绝 NUL（%00），与 JSON 请求体同一口径（400 CODEC）。NUL 在查询串里只能以
+// %00 出现（net/url 拒绝 URL 里的裸控制字符）。
+func DecodeRequestQuery(r *http.Request, v any) error {
+	if strings.Contains(r.URL.RawQuery, "%00") {
+		return errNULText()
+	}
+	return kchttp.DefaultRequestQuery(r, v)
+}
+
+// DecodeRequestVars 路径变量绑定：路径里带 NUL（%00，解码后落在 URL.Path）即拒绝。
+func DecodeRequestVars(r *http.Request, v any) error {
+	if strings.IndexByte(r.URL.Path, 0) >= 0 {
+		return errNULText()
+	}
+	return kchttp.DefaultRequestVars(r, v)
+}
+
+func errNULText() error {
+	return ErrBadRequest(errors.New(`text must not contain NUL characters (\u0000)`))
+}
+
+// messageHasNUL 报告消息里是否有带 NUL 的字符串（含嵌套消息、列表、map 的键与值）；bytes 字段不算。
+func messageHasNUL(m protoreflect.Message) bool {
+	found := false
+	hasNUL := func(s string) bool { return strings.IndexByte(s, 0) >= 0 }
+	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		switch {
+		case fd.IsMap():
+			val := fd.MapValue()
+			v.Map().Range(func(k protoreflect.MapKey, mv protoreflect.Value) bool {
+				switch {
+				case fd.MapKey().Kind() == protoreflect.StringKind && hasNUL(k.String()):
+					found = true
+				case val.Kind() == protoreflect.StringKind:
+					found = hasNUL(mv.String())
+				case val.Kind() == protoreflect.MessageKind:
+					found = messageHasNUL(mv.Message())
+				}
+				return !found
+			})
+		case fd.IsList():
+			list := v.List()
+			for i := 0; i < list.Len() && !found; i++ {
+				switch fd.Kind() {
+				case protoreflect.StringKind:
+					found = hasNUL(list.Get(i).String())
+				case protoreflect.MessageKind, protoreflect.GroupKind:
+					found = messageHasNUL(list.Get(i).Message())
+				}
+			}
+		case fd.Kind() == protoreflect.StringKind:
+			found = hasNUL(v.String())
+		case fd.Kind() == protoreflect.MessageKind || fd.Kind() == protoreflect.GroupKind:
+			found = messageHasNUL(v.Message())
+		}
+		return !found
+	})
+	return found
 }
 
 // hasNULEscape 报告 JSON 文本里是否有 NUL 转义（\u0000）。只有「奇偶性上真正起转义作用」的反斜杠才算：

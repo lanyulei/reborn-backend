@@ -256,7 +256,12 @@ type Data struct {
 	// database 数据库配置。
 	Database *kitconf.Database `protobuf:"bytes,1,opt,name=database,proto3" json:"database,omitempty"`
 	// upload 上传文件配置。
-	Upload        *Data_Upload `protobuf:"bytes,2,opt,name=upload,proto3" json:"upload,omitempty"`
+	Upload *Data_Upload `protobuf:"bytes,2,opt,name=upload,proto3" json:"upload,omitempty"`
+	// schema_check 启动时核对数据库结构版本（golang-migrate 的 schema_migrations）与本二进制内嵌迁移的最高版本：
+	// off = 不查；warn（留空的缺省值）= 只打一行日志，照常启动；strict = 落后或 dirty 时拒绝启动并提示执行迁移
+	//（库比二进制新不拦：滚动发布时旧实例要能与新结构共存）。环境变量 REBORN_DATA_SCHEMA_CHECK。
+	// 只有 core 内嵌迁移脚本，所以这一项在 core 的 data 段，不在全部服务共用的 data.database 里。
+	SchemaCheck   string `protobuf:"bytes,3,opt,name=schema_check,json=schemaCheck,proto3" json:"schema_check,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -305,6 +310,13 @@ func (x *Data) GetUpload() *Data_Upload {
 	return nil
 }
 
+func (x *Data) GetSchemaCheck() string {
+	if x != nil {
+		return x.SchemaCheck
+	}
+	return ""
+}
+
 // Security 是安全相关配置。
 type Security struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -313,9 +325,15 @@ type Security struct {
 	// jwt 访问令牌签发与校验参数。
 	Jwt *Security_Jwt `protobuf:"bytes,2,opt,name=jwt,proto3" json:"jwt,omitempty"`
 	// authz 接口授权参数。
-	Authz         *Security_Authz `protobuf:"bytes,3,opt,name=authz,proto3" json:"authz,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Authz *Security_Authz `protobuf:"bytes,3,opt,name=authz,proto3" json:"authz,omitempty"`
+	// force_password_change 强制修改迁移预置的初始口令："true" / "false"，留空 = false（只在登录应答与「当前登录者」里
+	// 提示）。为 true 时：口令仍是预置初始口令的账号可以登录，但除「当前登录者 / 修改本人密码 / 登出」（以及免登录的
+	// 登录、刷新令牌）之外的全部接口返回 403 PASSWORD_CHANGE_REQUIRED，改密后立即解除。
+	// 环境变量 REBORN_SECURITY_FORCE_PASSWORD_CHANGE。类型是字符串而不是 bool：环境变量经占位符注入的值恒为字符串，
+	// 配置加载不做类型转换（bool 字段收到 "true" 会解码失败）；取值在装配时解析，写错即启动失败。
+	ForcePasswordChange string `protobuf:"bytes,4,opt,name=force_password_change,json=forcePasswordChange,proto3" json:"force_password_change,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Security) Reset() {
@@ -367,6 +385,13 @@ func (x *Security) GetAuthz() *Security_Authz {
 		return x.Authz
 	}
 	return nil
+}
+
+func (x *Security) GetForcePasswordChange() string {
+	if x != nil {
+		return x.ForcePasswordChange
+	}
+	return ""
 }
 
 // Notify 是通知域配置。
@@ -1508,10 +1533,11 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\x12\x14\n" +
 	"\x05loops\x18\x03 \x03(\tR\x05loops\x12'\n" +
-	"\x0ftrusted_proxies\x18\x04 \x03(\tR\x0etrustedProxies\"\x83\x03\n" +
+	"\x0ftrusted_proxies\x18\x04 \x03(\tR\x0etrustedProxies\"\xa6\x03\n" +
 	"\x04Data\x12-\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\x12)\n" +
-	"\x06upload\x18\x02 \x01(\v2\x11.conf.Data.UploadR\x06upload\x1a\xa0\x02\n" +
+	"\x06upload\x18\x02 \x01(\v2\x11.conf.Data.UploadR\x06upload\x12!\n" +
+	"\fschema_check\x18\x03 \x01(\tR\vschemaCheck\x1a\xa0\x02\n" +
 	"\x06Upload\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06driver\x18\x02 \x01(\tR\x06driver\x12$\n" +
@@ -1526,11 +1552,12 @@ const file_conf_conf_proto_rawDesc = "" +
 	"secret_key\x18\x05 \x01(\tR\tsecretKey\x12\x1d\n" +
 	"\n" +
 	"path_style\x18\x06 \x01(\bR\tpathStyle\x12\x16\n" +
-	"\x06prefix\x18\a \x01(\tR\x06prefix\"\xed\x03\n" +
+	"\x06prefix\x18\a \x01(\tR\x06prefix\"\xa1\x04\n" +
 	"\bSecurity\x123\n" +
 	"\bpassword\x18\x01 \x01(\v2\x17.conf.Security.PasswordR\bpassword\x12$\n" +
 	"\x03jwt\x18\x02 \x01(\v2\x12.conf.Security.JwtR\x03jwt\x12*\n" +
-	"\x05authz\x18\x03 \x01(\v2\x14.conf.Security.AuthzR\x05authz\x1aA\n" +
+	"\x05authz\x18\x03 \x01(\v2\x14.conf.Security.AuthzR\x05authz\x122\n" +
+	"\x15force_password_change\x18\x04 \x01(\tR\x13forcePasswordChange\x1aA\n" +
 	"\x05Authz\x128\n" +
 	"\n" +
 	"policy_ttl\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\tpolicyTtl\x1ai\n" +

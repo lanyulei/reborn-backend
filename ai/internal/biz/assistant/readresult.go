@@ -40,9 +40,19 @@ var readResultSpec = ToolSpec{
 	InputSchema: readResultSchema,
 }
 
-// externalizeOutput 回灌前的处理：超长输出保存完整内容、返回预览。调用方已脱敏。
-func externalizeOutput(tc *ToolCall, raw json.RawMessage) json.RawMessage {
-	if len(raw) <= maxToolOutputBytes {
+// stepToolOutputBudget 模型一步发出的全部工具调用合计回灌的字节上限。单条上限是 maxToolOutputBytes，但一步可以
+// 并行发出十几二十个读调用：合计几百 KB 的结果属于「最新一个单位」，窗口预算裁不掉，模型接口会直接拒绝这一轮。
+// 超出后的结果只回灌预览（完整内容照常保存，read_result 可读）。
+const stepToolOutputBudget = 128 << 10
+
+// outputLimit 本步剩余预算下，下一条工具结果原样回灌的上限（不低于两倍预览长度：小结果不值得外置）。
+func (r *run) outputLimit() int {
+	return max(min(maxToolOutputBytes, stepToolOutputBudget-r.stepOutputBytes), 2*fullOutputPreviewBytes)
+}
+
+// externalizeOutput 回灌前的处理：超过 limit 的输出保存完整内容、返回预览。调用方已脱敏。
+func externalizeOutput(tc *ToolCall, raw json.RawMessage, limit int) json.RawMessage {
+	if len(raw) <= limit {
 		return raw
 	}
 	full := raw

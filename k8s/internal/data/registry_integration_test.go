@@ -152,7 +152,7 @@ func TestClusterOwnership(t *testing.T) {
 	claimed("i1", 10, 0)
 	// 续租：返回仍持有的集群，租约前移。
 	e.exec(`UPDATE k8s_cluster_runtime SET lease_until = lease_until - interval '30 seconds' WHERE owner_instance = 'i1'`)
-	got, err := repo.Renew(ctx, "i1", lease)
+	got, err := repo.Renew(ctx, "i1", lease, nil)
 	if err != nil || !sameSet(got, direct) {
 		t.Fatalf("Renew(i1) = %v, %v; want %v", got, err, direct)
 	}
@@ -170,7 +170,7 @@ func TestClusterOwnership(t *testing.T) {
 	// i1 已无心跳（下线）：份额 = 3，i2 把最后一个也接管；i1 的续租不再返回任何集群。
 	e.exec(`UPDATE k8s_instance SET heartbeat_time = now() - interval '1 hour' WHERE id = 'i1'`)
 	claimed("i2", 10, 1)
-	if got, err = repo.Renew(ctx, "i1", lease); err != nil || len(got) != 0 || e.runtime(a).Owner != "i2" {
+	if got, err = repo.Renew(ctx, "i1", lease, nil); err != nil || len(got) != 0 || e.runtime(a).Owner != "i2" {
 		t.Fatalf("Renew(i1) after takeover = %v, %v; owner of a = %q", got, err, e.runtime(a).Owner)
 	}
 	// Release：只放开自己持有的；重复执行不报错。
@@ -193,7 +193,7 @@ func TestClusterOwnership(t *testing.T) {
 	claimed("i1", 10, 1)
 	// i2 回来且空闲：i1 续租时让出超过份额的那一个（每轮至多 2 个），i2 随即领走。
 	e.exec(`UPDATE k8s_instance SET heartbeat_time = now() WHERE id = 'i2'`)
-	if got, err = repo.Renew(ctx, "i1", lease); err != nil || len(got) != 2 {
+	if got, err = repo.Renew(ctx, "i1", lease, nil); err != nil || len(got) != 2 {
 		t.Fatalf("Renew(i1) with an idle peer = %v, %v; want 2 clusters kept", got, err)
 	}
 	var shed []string
@@ -213,7 +213,7 @@ func TestClusterOwnership(t *testing.T) {
 	e.exec(`UPDATE k8s_cluster SET enabled = false WHERE id = $1`, a)
 	e.exec(`UPDATE k8s_cluster SET delete_time = now() WHERE id = $1`, b)
 	for _, id := range []string{a, b} {
-		if got, err = repo.Renew(ctx, e.runtime(id).Owner, lease); err != nil || slices.Contains(got, id) {
+		if got, err = repo.Renew(ctx, e.runtime(id).Owner, lease, nil); err != nil || slices.Contains(got, id) {
 			t.Fatalf("Renew() of the owner of %s = %v, %v; it must give up the cluster", id, got, err)
 		}
 		if r := e.runtime(id); r.Owner != "" || r.LeaseEnds != nil {

@@ -1,0 +1,19 @@
+# 校验用：外部 PostgreSQL + 外部 NATS（口令由 Chart 写进 Secret）。
+postgresql:
+  enabled: false
+externalDatabase:
+  host: pg.example.internal
+  port: 5432
+  user: reborn
+  database: reborn
+  sslmode: require
+nats:
+  enabled: false
+externalNats:
+  url: nats://nats.example.internal:4222
+secret:
+  values:
+    POSTGRES_PASSWORD: examplepgpassword
+    NATS_PASSWORD_CORE: nexamplecore
+    NATS_PASSWORD_MONITOR: nexamplemonitor
+    NATS_PASSWORD_JOB: nexamplejob

@@ -89,7 +89,10 @@ func (r *ChangeRunner) Run(ctx context.Context) (int, error) {
 		if ch == nil {
 			return 0, nil
 		}
-		r.execute(ctx, ready[ch.ClusterID], ch)
+		if released := r.execute(ctx, ready[ch.ClusterID], ch); released {
+			// 放回队列的单子还排在最前面：本轮不再领取，下一轮再试（否则会连着把同一张单领回来）。
+			return 0, nil
+		}
 	}
 	return 0, nil
 }
@@ -116,10 +119,22 @@ func TransientChangeError(err error) bool {
 		return false
 	}
 	switch be.Reason {
-	case k8scontract.ReasonClusterOffline, k8scontract.ReasonNotOwner, k8scontract.ReasonCacheSyncing:
+	case k8scontract.ReasonClusterOffline, k8scontract.ReasonNotOwner, k8scontract.ReasonCacheSyncing,
+		// 并发名额暂满（如该集群的 Helm 写操作已达上限）：集群没有被改动，稍后重试。
+		k8scontract.ReasonTooManyStreams:
 		return true
 	}
 	return be.Code == http.StatusServiceUnavailable
+}
+
+// ctxInterrupted 报告 err 是否是「执行 ctx 结束」造成的。执行器返回的错误经过映射（data/kube 的 mapError）：
+// ctx 取消 / 超时被换成不带 Unwrap 的 502 上游错误，errors.Is 认不出，所以结合执行 ctx 的状态判定。
+func ctxInterrupted(ctxDone bool, err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var be *Error
+	return ctxDone && errors.As(err, &be) && be.Reason == k8scontract.ReasonUpstream
 }
 
 // ErrChangeInterrupted 执行在开始向集群提交之后中断：结果未知，不自动重跑。
@@ -131,7 +146,8 @@ const (
 	finishBackoff  = 2 * time.Second
 )
 
-func (r *ChangeRunner) execute(ctx context.Context, c *Cluster, ch *Change) {
+// execute 执行一张变更单并回写结果。released 为真表示它被放回了队列（集群没有被改动，稍后重试）。
+func (r *ChangeRunner) execute(ctx context.Context, c *Cluster, ch *Change) (released bool) {
 	id := ChangeIdentity(ch, r.now())
 	instance := r.registry.InstanceID()
 	started := false
@@ -149,6 +165,10 @@ func (r *ChangeRunner) execute(ctx context.Context, c *Cluster, ch *Change) {
 	}
 	ectx, cancel := context.WithTimeout(ctx, changeTimeout)
 	result, audits, err := r.exec.ExecuteChange(ectx, c, id, ch.Kind, ch.Exec, mark)
+	interrupted := err != nil && ctxInterrupted(ectx.Err() != nil, err)
+	// 停机（上层 ctx 结束）打断的才算「可放回」；单次执行自己超时（changeTimeout）不放回——反复超时的单子
+	// 会一直占着串行的执行位。
+	shutdown := interrupted && ctx.Err() != nil
 	cancel()
 	result.Started = started
 
@@ -156,12 +176,12 @@ func (r *ChangeRunner) execute(ctx context.Context, c *Cluster, ch *Change) {
 	release := false
 	switch {
 	case err == nil:
-	case TransientChangeError(err) && !started && len(result.Applied) == 0:
-		// 还没有动过集群：放回队列，稍后重试。
+	case (shutdown || TransientChangeError(err)) && !started && len(result.Applied) == 0:
+		// 还没有动过集群（含停机打断了比对与预检）：放回队列，稍后重试。
 		release = true
 		message = truncate(AuditErrorText(err), k8scontract.MaxChangeMessage)
 		r.log.Warn("change execution postponed: cluster unavailable", "change_id", ch.ID, "cluster", c.Name, "error", err)
-	case started && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
+	case started && interrupted:
 		status, message = k8scontract.ChangeFailed, changeInterruptedMessage
 	default:
 		status, message = k8scontract.ChangeFailed, truncate(AuditErrorText(err), k8scontract.MaxChangeMessage)
@@ -188,4 +208,5 @@ func (r *ChangeRunner) execute(ctx context.Context, c *Cluster, ch *Change) {
 		r.log.Error("write change result failed", "change_id", ch.ID, "cluster", c.Name, "error", werr)
 	}
 	r.auditor.Record(context.WithoutCancel(ctx), c, id, audits)
+	return release
 }

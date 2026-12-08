@@ -47,6 +47,8 @@ var (
 	ErrRoleCodeExists = errors.Conflict(v1.ErrorReason_ROLE_CODE_EXISTS.String(), "role code already exists")
 	// ErrRoleBuiltin 内置角色不可删除。
 	ErrRoleBuiltin = errors.BadRequest(v1.ErrorReason_ROLE_BUILTIN_PROTECTED.String(), "built-in role cannot be deleted")
+	// ErrRoleGrantConflict 保存授权时带了编辑基线（base_update_time），而角色或其授权已被他人修改。
+	ErrRoleGrantConflict = errors.Conflict(v1.ErrorReason_ROLE_GRANT_CONFLICT.String(), "role was modified by someone else; reload and retry")
 )
 
 // RoleReader 是角色只读仓储接口，由 data 层实现（依赖倒置）。

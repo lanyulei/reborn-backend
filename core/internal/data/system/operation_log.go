@@ -2,7 +2,10 @@ package data
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -41,7 +45,8 @@ func NewOperationLogRepo(data *basedata.Data) *operationLogRepo {
 
 var operationLogColumns = []string{"id", "user_id", "username", "operation", "code", "title", "target", "ip", "conversation_id", "status", "reason", "latency_ms", "request", "create_time"}
 
-// WriteOperationLogs implements biz.OperationLogWriter：一批一次 COPY。
+// WriteOperationLogs implements biz.OperationLogWriter：一批一次 COPY。COPY 是整批原子的——库因为某一行的数据
+// 拒绝（如 jsonb / text 存不下的内容）时退化为逐行写，坏行跳过并记日志，不让一行拖垮同批其它人的审计。
 func (r *operationLogRepo) WriteOperationLogs(ctx context.Context, logs []*biz.OperationLog) error {
 	if len(logs) == 0 {
 		return nil
@@ -58,11 +63,46 @@ func (r *operationLogRepo) WriteOperationLogs(ctx context.Context, logs []*biz.O
 			dbx.NilIfEmpty(l.ConversationID), l.Status, l.Reason, int32(l.Latency / time.Millisecond), request, l.CreateTime, //nolint:gosec // 毫秒数远小于 int32 上限
 		})
 	}
-	if _, err := r.data.Pool.CopyFrom(ctx, pgx.Identifier{"system_operation_log"}, operationLogColumns, pgx.CopyFromRows(rows)); err != nil {
+	_, err := r.data.Pool.CopyFrom(ctx, pgx.Identifier{"system_operation_log"}, operationLogColumns, pgx.CopyFromRows(rows))
+	if err == nil {
+		return nil
+	}
+	// 只有库明确拒绝数据（SQLSTATE 22 数据异常 / 23 约束）才逐行重写；连接、超时类故障逐行也写不进，原样上抛。
+	if !isRowRejection(err) {
+		return fmt.Errorf("copy operation logs: %w", err)
+	}
+	skipped := 0
+	for i, row := range rows {
+		_, rowErr := r.data.Pool.Exec(ctx, operationLogInsertSQL, row...)
+		if rowErr == nil {
+			continue
+		}
+		// 逐行途中的连接 / 超时类故障不是坏行：立即上抛，不把剩下的行当成「被库拒绝」悄悄跳过。
+		if !isRowRejection(rowErr) {
+			return fmt.Errorf("insert operation logs row by row after copy failure (%d of %d left): %w", len(rows)-i, len(rows), rowErr)
+		}
+		skipped++
+		slog.WarnContext(ctx, "operation log row rejected by database; skipped",
+			"id", logs[i].ID, "operation", logs[i].Operation, "user_id", logs[i].UserID, "error", rowErr)
+	}
+	if skipped == len(rows) {
 		return fmt.Errorf("copy operation logs: %w", err)
 	}
 	return nil
 }
+
+// isRowRejection 报告错误是否是库因这一行的数据而拒绝（SQLSTATE 22 数据异常 / 23 约束）。
+func isRowRejection(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23"))
+}
+
+// operationLogInsertSQL 逐行写入（COPY 失败后的退路）；列序同 operationLogColumns。主键已存在的行（这一批重写时
+// 已经落过的）静默跳过，不算坏行。
+const operationLogInsertSQL = `INSERT INTO system_operation_log
+	(id, user_id, username, operation, code, title, target, ip, conversation_id, status, reason, latency_ms, request, create_time)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	ON CONFLICT (id) DO NOTHING`
 
 func (r *operationLogRepo) maybePurge() {
 	now := time.Now().Unix()

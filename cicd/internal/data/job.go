@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -435,6 +436,8 @@ func (r *jobRepo) ExpireLeases(ctx context.Context, reason string, limit int) (i
 			return fmt.Errorf("expire cicd leases: %w", err)
 		}
 		n = len(runIDs)
+		// 按 ID 排序后逐条结算：多个引擎实例同时清扫时以同一顺序锁运行行，不会互相等成环。
+		slices.Sort(runIDs)
 		seen := map[string]bool{}
 		for _, id := range runIDs {
 			if seen[id] {

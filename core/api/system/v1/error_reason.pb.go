@@ -94,6 +94,12 @@ const (
 	// PASSWORD_MISMATCH 自助修改密码时提供的现密码不正确，映射 HTTP 400（已认证用户的自助接口，不走 401
 	// 以免客户端误判为令牌失效）。
 	ErrorReason_PASSWORD_MISMATCH ErrorReason = 30
+	// ROLE_GRANT_CONFLICT 保存角色授权时带了 base_update_time，而角色或其授权已被他人修改，映射 HTTP 409。
+	ErrorReason_ROLE_GRANT_CONFLICT ErrorReason = 31
+	// PASSWORD_CHANGE_REQUIRED 账号的口令仍是迁移预置的初始口令，且部署开启了强制改密
+	//（security.force_password_change）：除当前登录者 / 修改本人密码 / 登出之外的接口一律拒绝，映射 HTTP 403；
+	// 改密后立即解除。
+	ErrorReason_PASSWORD_CHANGE_REQUIRED ErrorReason = 32
 )
 
 // Enum value maps for ErrorReason.
@@ -130,39 +136,43 @@ var (
 		28: "DEPT_LIMIT_EXCEEDED",
 		29: "IMAGE_TYPE_INVALID",
 		30: "PASSWORD_MISMATCH",
+		31: "ROLE_GRANT_CONFLICT",
+		32: "PASSWORD_CHANGE_REQUIRED",
 	}
 	ErrorReason_value = map[string]int32{
-		"USER_UNSPECIFIED":       0,
-		"USER_NOT_FOUND":         1,
-		"USER_EXISTS":            2,
-		"USER_EMAIL_EXISTS":      3,
-		"USER_PHONE_EXISTS":      4,
-		"ROLE_UNSPECIFIED":       5,
-		"ROLE_NOT_FOUND":         6,
-		"ROLE_CODE_EXISTS":       7,
-		"AUTH_UNSPECIFIED":       8,
-		"INVALID_CREDENTIALS":    9,
-		"ACCOUNT_DISABLED":       10,
-		"TOKEN_INVALID":          11,
-		"TOKEN_EXPIRED":          12,
-		"PERMISSION_DENIED":      13,
-		"OPERATION_INVALID":      14,
-		"GRANT_INVALID":          15,
-		"LOGO_NOT_FOUND":         16,
-		"USER_SELF_OPERATION":    17,
-		"ROLE_BUILTIN_PROTECTED": 18,
-		"AVATAR_NOT_FOUND":       19,
-		"DEPT_UNSPECIFIED":       20,
-		"DEPT_NOT_FOUND":         21,
-		"DEPT_NAME_EXISTS":       22,
-		"DEPT_CODE_EXISTS":       23,
-		"DEPT_HAS_CHILDREN":      24,
-		"DEPT_HAS_MEMBERS":       25,
-		"DEPT_MOVE_INVALID":      26,
-		"DEPT_DEPTH_EXCEEDED":    27,
-		"DEPT_LIMIT_EXCEEDED":    28,
-		"IMAGE_TYPE_INVALID":     29,
-		"PASSWORD_MISMATCH":      30,
+		"USER_UNSPECIFIED":         0,
+		"USER_NOT_FOUND":           1,
+		"USER_EXISTS":              2,
+		"USER_EMAIL_EXISTS":        3,
+		"USER_PHONE_EXISTS":        4,
+		"ROLE_UNSPECIFIED":         5,
+		"ROLE_NOT_FOUND":           6,
+		"ROLE_CODE_EXISTS":         7,
+		"AUTH_UNSPECIFIED":         8,
+		"INVALID_CREDENTIALS":      9,
+		"ACCOUNT_DISABLED":         10,
+		"TOKEN_INVALID":            11,
+		"TOKEN_EXPIRED":            12,
+		"PERMISSION_DENIED":        13,
+		"OPERATION_INVALID":        14,
+		"GRANT_INVALID":            15,
+		"LOGO_NOT_FOUND":           16,
+		"USER_SELF_OPERATION":      17,
+		"ROLE_BUILTIN_PROTECTED":   18,
+		"AVATAR_NOT_FOUND":         19,
+		"DEPT_UNSPECIFIED":         20,
+		"DEPT_NOT_FOUND":           21,
+		"DEPT_NAME_EXISTS":         22,
+		"DEPT_CODE_EXISTS":         23,
+		"DEPT_HAS_CHILDREN":        24,
+		"DEPT_HAS_MEMBERS":         25,
+		"DEPT_MOVE_INVALID":        26,
+		"DEPT_DEPTH_EXCEEDED":      27,
+		"DEPT_LIMIT_EXCEEDED":      28,
+		"IMAGE_TYPE_INVALID":       29,
+		"PASSWORD_MISMATCH":        30,
+		"ROLE_GRANT_CONFLICT":      31,
+		"PASSWORD_CHANGE_REQUIRED": 32,
 	}
 )
 
@@ -197,7 +207,7 @@ var File_system_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_system_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1csystem/v1/error_reason.proto\x12\tsystem.v1\x1a\x13errors/errors.proto*\xe4\x06\n" +
+	"\x1csystem/v1/error_reason.proto\x12\tsystem.v1\x1a\x13errors/errors.proto*\xa7\a\n" +
 	"\vErrorReason\x12\x14\n" +
 	"\x10USER_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x0eUSER_NOT_FOUND\x10\x01\x1a\x04\xa8E\x94\x03\x12\x15\n" +
@@ -230,7 +240,9 @@ const file_system_v1_error_reason_proto_rawDesc = "" +
 	"\x13DEPT_DEPTH_EXCEEDED\x10\x1b\x1a\x04\xa8E\x90\x03\x12\x1d\n" +
 	"\x13DEPT_LIMIT_EXCEEDED\x10\x1c\x1a\x04\xa8E\x90\x03\x12\x1c\n" +
 	"\x12IMAGE_TYPE_INVALID\x10\x1d\x1a\x04\xa8E\x90\x03\x12\x1b\n" +
-	"\x11PASSWORD_MISMATCH\x10\x1e\x1a\x04\xa8E\x90\x03\x1a\x04\xa0E\xf4\x03B:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"\x11PASSWORD_MISMATCH\x10\x1e\x1a\x04\xa8E\x90\x03\x12\x1d\n" +
+	"\x13ROLE_GRANT_CONFLICT\x10\x1f\x1a\x04\xa8E\x99\x03\x12\"\n" +
+	"\x18PASSWORD_CHANGE_REQUIRED\x10 \x1a\x04\xa8E\x93\x03\x1a\x04\xa0E\xf4\x03B:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_error_reason_proto_rawDescOnce sync.Once

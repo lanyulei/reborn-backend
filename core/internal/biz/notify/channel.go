@@ -410,6 +410,21 @@ func mergeWebhookHeaders(next, cur *WebhookConfig) {
 	}
 }
 
+// sameMailHost 两个 SMTP 主机名是否相同（不区分大小写、忽略尾点）。
+func sameMailHost(a, b string) bool {
+	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
+}
+
+// hasMaskedHeader 报告请求头里是否有「保留原值」的取值（空 / 掩码）。
+func hasMaskedHeader(headers map[string]string) bool {
+	for _, value := range headers {
+		if strings.TrimSpace(value) == "" || value == WebhookHeaderMask {
+			return true
+		}
+	}
+	return false
+}
+
 // MaskWebhookHeaders 返回请求头取值全部替换为掩码的副本（Get/List 出参用；nil 原样返回）。
 func MaskWebhookHeaders(headers map[string]string) map[string]string {
 	if headers == nil {
@@ -463,8 +478,20 @@ func (uc *ChannelUsecase) Update(ctx context.Context, id string, upd ChannelUpda
 			return err
 		}
 		if upd.Config != nil {
-			if upd.Config.Webhook != nil && ch.Config != nil {
-				mergeWebhookHeaders(upd.Config.Webhook, ch.Config.Webhook)
+			// 只写不读的凭据不跟着地址走：否则改个地址、别的原样提交，就能让旧凭据发往新地址。
+			// webhook 换了目标主机时不再回填掩码请求头（留空 / 掩码的取值随后被校验拒绝，须重新填写）；
+			// 邮件换了 SMTP 服务器或关掉 STARTTLS 时须同时重新提交口令。HMAC 签名密钥与群机器人的 token 不随请求发往可配置地址，不受影响。
+			if upd.Config.Webhook != nil && ch.Config != nil && ch.Config.Webhook != nil {
+				if netguard.SameOrigin(upd.Config.Webhook.URL, ch.Config.Webhook.URL) {
+					mergeWebhookHeaders(upd.Config.Webhook, ch.Config.Webhook)
+				} else if hasMaskedHeader(upd.Config.Webhook.Headers) {
+					return fmt.Errorf("%w: header values must be re-entered when the webhook host changes", ErrChannelConfigInvalid)
+				}
+			}
+			if next, cur := upd.Config.Email, ch.Config; next != nil && cur != nil && cur.Email != nil && upd.Secret == nil &&
+				(!sameMailHost(next.Host, cur.Email.Host) || next.Port != cur.Email.Port || (cur.Email.StartTLS && !next.StartTLS)) {
+				// 关掉 STARTTLS 等于把口令改成明文发送，与换服务器同样要求重新提交。
+				return fmt.Errorf("%w: secret must be re-entered when the SMTP host or port changes or STARTTLS is turned off", ErrChannelConfigInvalid)
 			}
 			if err := uc.validateConfig(ctx, ch.Type, upd.Config); err != nil {
 				return err

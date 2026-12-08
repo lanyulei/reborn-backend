@@ -196,6 +196,16 @@ func (uc *PlatformUsecase) handle(ctx context.Context, j *Job) (workq.Finisher, 
 	if !ok {
 		return nil, workq.Permanent("invalid platform action %q", j.Spec.Uses)
 	}
+	// 已经落过外部动作（在等结果）的作业不再拦：只在动作发生之前判。
+	if j.ExternalRef == "" {
+		why, err := uc.mrBlocked(ctx, run, name)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			return uc.fail(j, cc.FailurePolicy, why), nil
+		}
+	}
 	switch name {
 	case cc.PlatformDeploy:
 		return uc.deploy(ctx, run, j)
@@ -213,6 +223,37 @@ func (uc *PlatformUsecase) handle(ctx context.Context, j *Job) (workq.Finisher, 
 		return uc.approval(ctx, run, j)
 	}
 	return nil, workq.Permanent("platform action %q is not supported yet", name)
+}
+
+// mrBlocked 合并请求触发的运行里，仓库文件来源的流水线不得执行以应用负责人（或放行人）身份落地的平台动作
+// （deploy / trigger / job）：这类运行的流水线定义取自合并请求的头部提交，能推分支的人就能改，而动作的权限判的是
+// 负责人。返回非空原因 = 拒绝。平台定义的流水线不受影响（定义由有编辑权限的人在平台上维护）；流水线已删除按拒绝处理。
+func (uc *PlatformUsecase) mrBlocked(ctx context.Context, run *Run, action string) (string, error) {
+	if run.Event.MR == nil || uc.d.Pipelines == nil {
+		return "", nil
+	}
+	if action != cc.PlatformDeploy && action != cc.PlatformTrigger && action != cc.PlatformJob {
+		return "", nil
+	}
+	// 按运行创建时冻结的定义来源判（系统变量 PIPELINE_SOURCE）：运行建好之后流水线被改成平台来源不会放行。
+	// 没有这个变量的是升级前建的运行，退回看流水线当前的来源。
+	var source string
+	if run.Spec != nil {
+		source = run.Spec.Variables[varPipelineSource]
+	}
+	if source == "" {
+		p, err := uc.d.Pipelines.Get(ctx, run.PipelineID)
+		if err != nil && !errorsIs(err, ErrPipelineNotFound) {
+			return "", err
+		}
+		if p != nil {
+			source = pipelineSourceName(p.Source)
+		}
+	}
+	if source == pipelineSourceName(cc.SourcePlatform) {
+		return "", nil
+	}
+	return fmt.Sprintf("合并请求触发的运行不能执行 platform/%s：流水线定义来自合并请求的提交，未经目标分支评审（合并后由目标分支的运行执行，或改用平台定义的流水线）", action), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -418,6 +459,14 @@ func (uc *PlatformUsecase) deployTarget(ctx context.Context, run *Run, j *Job) (
 				uc.notifyBatchWaiting(ctx, rel, next-1, total)
 				return nil, uc.wait(ctx, j, batchRef(next), outputs, batchPauseBackoff)
 			}
+		}
+		// 逐目标前复查取消：取消不会打断正在处理的作业（见 sqlCancelIdleJobs），在这里停下并带着进度落账。
+		if cur, err := uc.d.Runs.Get(ctx, run.ID); err != nil {
+			return nil, err
+		} else if cur.CancelRequested {
+			return func(ctx context.Context) error {
+				return uc.finish(ctx, j, cc.JobCancelled, "", "运行已取消", outputs)
+			}, nil
 		}
 		result, err := uc.applyTarget(ctx, rel, app, idx, t)
 		if err != nil {

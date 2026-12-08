@@ -43,7 +43,7 @@ func scanLink(scan func(dest ...any) error) (*biz.AlertLink, error) {
 }
 
 func (r *linkRepo) query(ctx context.Context, what, tail string, args ...any) ([]*biz.AlertLink, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+linkColumns+" FROM incident_alert l WHERE "+tail, args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+linkColumns+" FROM incident_alert l WHERE "+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -146,7 +146,7 @@ func (r *linkRepo) ReleaseAllTx(ctx context.Context, tx txrun.Tx, incidentID str
 // List implements biz.AlertLinkRepo.
 func (r *linkRepo) List(ctx context.Context, incidentID string, page, pageSize int64) ([]*biz.AlertLink, int64, error) {
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_alert WHERE incident_id = $1", incidentID).Scan(&total); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_alert WHERE incident_id = $1", incidentID).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count incident alerts: %w", err)
 	}
 	items, err := r.query(ctx, "list incident alerts", "l.incident_id = $1 ORDER BY l.attach_time DESC, l.alert_id LIMIT $2 OFFSET $3", incidentID, pageSize, (page-1)*pageSize)
@@ -178,7 +178,7 @@ func (r *linkRepo) ActiveIncident(ctx context.Context, alertID string) (string, 
 
 // IncidentIDsByAlert implements biz.AlertLinkRepo.
 func (r *linkRepo) IncidentIDsByAlert(ctx context.Context, alertID string) ([]string, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT incident_id::text FROM incident_alert WHERE alert_id = $1 ORDER BY attach_time DESC", alertID)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT incident_id::text FROM incident_alert WHERE alert_id = $1 ORDER BY attach_time DESC", alertID)
 	if err != nil {
 		return nil, fmt.Errorf("incidents of alert: %w", err)
 	}
@@ -230,7 +230,7 @@ func (r *changeRefRepo) UpsertTx(ctx context.Context, tx txrun.Tx, c *biz.Change
 
 // List implements biz.ChangeRefRepo.
 func (r *changeRefRepo) List(ctx context.Context, incidentID string) ([]*biz.ChangeRef, error) {
-	rows, err := r.data.Pool.Query(ctx,
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
 		`SELECT id::text, domain, kind, ref_id, summary, ref_time, relation, COALESCE(create_user::text, ''), create_time, update_time
 		 FROM incident_change_ref WHERE incident_id = $1 ORDER BY update_time DESC`, incidentID)
 	if err != nil {
@@ -307,7 +307,7 @@ func (r *candidateRepo) SetStatusTx(ctx context.Context, tx txrun.Tx, id string,
 
 // Get implements biz.CandidateRepo.
 func (r *candidateRepo) Get(ctx context.Context, id string) (*biz.Candidate, error) {
-	c, err := scanCandidate(r.data.Pool.QueryRow(ctx, "SELECT "+candidateColumns+" FROM incident_candidate c WHERE c.id = $1", id).Scan)
+	c, err := scanCandidate(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+candidateColumns+" FROM incident_candidate c WHERE c.id = $1", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrCandidateMissing, "get incident candidate")
 	}
@@ -322,10 +322,10 @@ func (r *candidateRepo) List(ctx context.Context, status int32, page, pageSize i
 		where += " AND c.status = " + a.add(status)
 	}
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_candidate c WHERE "+where, a.args...).Scan(&total); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_candidate c WHERE "+where, a.args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count incident candidates: %w", err)
 	}
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+candidateColumns+" FROM incident_candidate c WHERE "+where+" ORDER BY c.update_time DESC LIMIT "+a.add(pageSize)+" OFFSET "+a.add((page-1)*pageSize), a.args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+candidateColumns+" FROM incident_candidate c WHERE "+where+" ORDER BY c.update_time DESC LIMIT "+a.add(pageSize)+" OFFSET "+a.add((page-1)*pageSize), a.args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list incident candidates: %w", err)
 	}
@@ -353,7 +353,7 @@ func (r *candidateRepo) Expire(ctx context.Context, updateBefore time.Time) (int
 // Counts implements biz.CandidateRepo.
 func (r *candidateRepo) Counts(ctx context.Context, sr biz.StatsRange) (int, int, error) {
 	var total, promoted int
-	if err := r.data.Pool.QueryRow(ctx,
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
 		"SELECT count(*), count(*) FILTER (WHERE status = 2) FROM incident_candidate WHERE first_time >= $1 AND first_time < $2", sr.Start, sr.End).Scan(&total, &promoted); err != nil {
 		return 0, 0, fmt.Errorf("count incident candidates: %w", err)
 	}

@@ -2,11 +2,15 @@ package data
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // 编译期断言锁住 biz 契约。
@@ -120,6 +124,26 @@ func (r *permissionRepo) ListGrantsByRoles(ctx context.Context, roleIDs []string
 		}
 	}
 	return grants, rows.Err()
+}
+
+// TouchRole implements biz.PermissionAdminRepo：一条带条件的 UPDATE 同时完成版本核对与刷新。两个带同一基线的
+// 并发保存撞在同一行上：后到的等前者提交后按新行重新判断条件，不再命中，按冲突返回。
+func (r *permissionRepo) TouchRole(ctx context.Context, tx txrun.Tx, roleID string, base *time.Time) (time.Time, error) {
+	var at time.Time
+	err := tx.QueryRow(ctx,
+		`UPDATE system_role SET update_time = clock_timestamp()
+		 WHERE id = $1 AND delete_time IS NULL AND ($2::timestamptz IS NULL OR update_time = $2::timestamptz)
+		 RETURNING update_time`, roleID, base).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if base != nil {
+			return time.Time{}, biz.ErrRoleGrantConflict
+		}
+		return time.Time{}, biz.ErrRoleNotFound
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("touch role: %w", err)
+	}
+	return at, nil
 }
 
 // ReplaceForRole implements biz.PermissionAdminRepo：在调用方事务内全量替换

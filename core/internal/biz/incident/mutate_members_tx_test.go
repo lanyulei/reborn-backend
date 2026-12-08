@@ -29,7 +29,7 @@ func TestMutateReadsMembersOnTheTransaction(t *testing.T) {
 
 	ctx := context.Background()
 	var seen []*Member
-	if _, err := uc.mutate(ctx, "i1", ActorSystem, "", func(m *mutation) error {
+	if _, err := uc.mutate(ctx, "i1", ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		seen = m.members
 		return nil
 	}); err != nil {

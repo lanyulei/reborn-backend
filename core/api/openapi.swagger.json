@@ -399,6 +399,10 @@
       "description": "OperationLogService 操作日志（接口写操作审计）：所有非 GET、非只读的接口调用（含被拒绝的）都由授权\n中间件自动记一行——谁、何时、从哪里、调了哪个接口、针对哪个对象、带了什么参数（凭据字段已打码）、\n结果如何。append-only，本服务只供管理端检索。"
     },
     {
+      "name": "SystemStatusService",
+      "description": "SystemStatusService 系统状态与开箱引导（只读）：各依赖 / 数据面是否就绪、可选能力是否已配置、数据库结构版本，\n以及「装好之后还差哪几步」的引导清单。给管理员的状态页与首次使用引导用。"
+    },
+    {
       "name": "SystemConfigService",
       "description": "SystemConfigService 系统配置服务：全局展示配置（系统标题/子标题/logo/\n页脚文案）的单例读写。GetSystemConfig 匿名可读（登录页需在登录前拉取\n标题与 logo），UpdateSystemConfig 需登录且按接口授权判定（仅 admin 或\n被授权角色可调）。"
     },
@@ -5371,6 +5375,90 @@
         ]
       }
     },
+    "/api/v1/cicd/role-scope/{roleId}/project/{projectId}": {
+      "delete": {
+        "summary": "DeleteCicdProjectRoleScope 移除某个角色在单个项目上的档位（只动这一条；本来就没有时同样成功）。",
+        "operationId": "CicdProjectService_DeleteCicdProjectRoleScope",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteCicdProjectRoleScopeResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "roleId",
+            "description": "role_id 角色 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "projectId",
+            "description": "project_id 项目 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CicdProjectService"
+        ]
+      },
+      "put": {
+        "summary": "SetCicdProjectRoleScope 设置某个角色在单个项目上的档位（只动这一条，不影响该角色在其他项目的范围）。",
+        "operationId": "CicdProjectService_SetCicdProjectRoleScope",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SetCicdProjectRoleScopeResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "roleId",
+            "description": "role_id 角色 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "projectId",
+            "description": "project_id 项目 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetCicdProjectRoleScopeBody"
+            }
+          }
+        ],
+        "tags": [
+          "CicdProjectService"
+        ]
+      }
+    },
     "/api/v1/cicd/run": {
       "get": {
         "summary": "ListCicdRuns 分页查询运行，按创建时间倒序。",
@@ -9567,6 +9655,13 @@
             "required": false,
             "type": "integer",
             "format": "int32"
+          },
+          {
+            "name": "status",
+            "description": "status 按运行状态过滤：running / succeeded / failed；留空 = 全部。",
+            "in": "query",
+            "required": false,
+            "type": "string"
           }
         ],
         "tags": [
@@ -15251,29 +15346,6 @@
         ],
         "tags": [
           "JobTriggerService"
-        ]
-      }
-    },
-    "/api/v1/k8s/alert-rule-template": {
-      "get": {
-        "summary": "GetAlertRuleTemplate K8s 告警规则模板（Prometheus 规则 YAML），供监控告警的规则导入使用。",
-        "operationId": "K8sGovernanceService_GetAlertRuleTemplate",
-        "responses": {
-          "200": {
-            "description": "A successful response.",
-            "schema": {
-              "$ref": "#/definitions/GetAlertRuleTemplateResponse"
-            }
-          },
-          "default": {
-            "description": "An unexpected error response.",
-            "schema": {
-              "$ref": "#/definitions/Status"
-            }
-          }
-        },
-        "tags": [
-          "K8sGovernanceService"
         ]
       }
     },
@@ -29136,6 +29208,29 @@
         ]
       }
     },
+    "/api/v1/system/status/overview": {
+      "get": {
+        "summary": "GetSystemStatusOverview 系统状态总览。各项探测并发执行、整体限时（约 3 秒）：探不出来的项报 unknown，\n接口本身不因某个依赖不可用而失败。应答里不含任何地址、账号或底层错误原文，只有固定的状态与原因码。",
+        "operationId": "SystemStatusService_GetSystemStatusOverview",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetSystemStatusOverviewResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "SystemStatusService"
+        ]
+      }
+    },
     "/api/v1/system/user": {
       "get": {
         "summary": "ListUsers 分页查询用户，page_size 上限 100。",
@@ -42234,6 +42329,9 @@
     "DeleteCicdProjectResponse": {
       "type": "object"
     },
+    "DeleteCicdProjectRoleScopeResponse": {
+      "type": "object"
+    },
     "DeleteCicdRegistryResponse": {
       "type": "object"
     },
@@ -44551,21 +44649,6 @@
       },
       "title": "GetAlertResponse 查询告警事件详情响应。"
     },
-    "GetAlertRuleTemplateResponse": {
-      "type": "object",
-      "properties": {
-        "content": {
-          "type": "string",
-          "title": "content Prometheus 规则 YAML。"
-        },
-        "rules": {
-          "type": "integer",
-          "format": "int32",
-          "title": "rules 规则条数。"
-        }
-      },
-      "title": "GetAlertRuleTemplateResponse 获取 K8s 告警规则模板响应。"
-    },
     "GetAlertSubscriptionResponse": {
       "type": "object",
       "properties": {
@@ -46344,6 +46427,11 @@
             "type": "string"
           },
           "title": "apis 已授权的接口操作 code（32 位小写 md5 hex）直接绑定列表，即角色\n接口授权的全部来源（菜单/元素不级联产生接口授权）。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 角色的更新时间（授权保存也会刷新它）；保存授权时作为 base_update_time 回传即可检测并发修改。"
         }
       },
       "title": "GetRolePermissionsResponse 查询角色权限响应：三类直接授权的全量集合，\n与 SetRolePermissions 传入值同口径往返（保存时已归一化去重排序）。"
@@ -46595,6 +46683,44 @@
         }
       },
       "title": "GetSystemConfigResponse 查询系统配置响应。"
+    },
+    "GetSystemStatusOverviewResponse": {
+      "type": "object",
+      "properties": {
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/SystemComponent"
+          },
+          "title": "components 各依赖与数据面，顺序固定。"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/SystemFeature"
+          },
+          "title": "features 可选能力，顺序固定。"
+        },
+        "onboarding": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/OnboardingItem"
+          },
+          "title": "onboarding 引导清单，顺序固定。"
+        },
+        "schema": {
+          "$ref": "#/definitions/SchemaStatus",
+          "title": "schema 数据库结构版本。"
+        },
+        "forcePasswordChange": {
+          "type": "boolean",
+          "title": "force_password_change 部署是否开启了「强制修改预置初始口令」（security.force_password_change）。"
+        }
+      },
+      "title": "GetSystemStatusOverviewResponse 系统状态总览。"
     },
     "GetTicketResponse": {
       "type": "object",
@@ -54551,6 +54677,24 @@
       "default": "NULL_VALUE",
       "description": "Represents a JSON `null`.\n\n`NullValue` is a sentinel, using an enum with only one value to represent\nthe null value for the `Value` type union.\n\nA field of type `NullValue` with any value other than `0` is considered\ninvalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`\nset as a JSON `null` regardless of the integer value, and so will round trip\nto a `0` value.\n\n - NULL_VALUE: Null value."
     },
+    "OnboardingItem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "title": "key 检查项：admin_password_changed（没有启用的超级管理员还在用预置初始口令）/ users_created（除内置管理员外\n还有别的账号）/ dept_created（至少一个部门）/ notify_channel_enabled（至少一个启用的通知渠道）/\nnotify_delivered（最近的发送任务里至少有一条发送成功）/ monitor_datasource_added（至少一个监控数据源）/\nk8s_cluster_added（至少一个集群）/ cmdb_populated（至少一个资源同步源，或已有资源）/\noncall_schedule_created（至少一张值班表）。"
+        },
+        "done": {
+          "type": "boolean",
+          "title": "done 是否已完成；unknown 为 true 时无意义。"
+        },
+        "unknown": {
+          "type": "boolean",
+          "title": "unknown 本次没查出来（查询失败或超时）。"
+        }
+      },
+      "title": "OnboardingItem 引导清单的一项。"
+    },
     "OncallGroupOption": {
       "type": "object",
       "properties": {
@@ -59438,6 +59582,11 @@
         "doc": {
           "$ref": "#/definitions/PostmortemDoc",
           "title": "复盘内容（整体替换）。"
+        },
+        "baseUpdateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "base_update_time 编辑所基于的复盘 update_time（取自 GetPostmortem；当时还没有复盘记录则传 1970-01-01T00:00:00Z）；\n提供时复盘若已被他人修改则返回 409 INCIDENT_VERSION_CONFLICT，不提供则不校验、直接保存。"
         }
       }
     },
@@ -59596,6 +59745,35 @@
         }
       },
       "title": "ScheduleMember 轮转名单成员。"
+    },
+    "SchemaStatus": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "title": "state 结论：ok / behind（有迁移还没执行）/ dirty（上次迁移中途失败）/ ahead（数据库比程序新）/ unknown。"
+        },
+        "dbVersion": {
+          "type": "string",
+          "format": "int64",
+          "title": "db_version 数据库当前版本；从未迁移过为 0。"
+        },
+        "binaryVersion": {
+          "type": "string",
+          "format": "int64",
+          "title": "binary_version 本程序内嵌迁移的最高版本。"
+        },
+        "pending": {
+          "type": "integer",
+          "format": "int32",
+          "title": "pending 尚未执行的迁移个数。"
+        },
+        "dirty": {
+          "type": "boolean",
+          "title": "dirty 版本表的 dirty 标记。"
+        }
+      },
+      "title": "SchemaStatus 数据库结构版本与本程序内嵌迁移的比对。"
     },
     "SearchCIsResponse": {
       "type": "object",
@@ -59961,6 +60139,24 @@
         }
       }
     },
+    "SetCicdProjectRoleScopeBody": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "int32",
+          "title": "level 档位：1=查看 2=运行（含非生产环境发布） 3=发布（含生产类环境） 4=项目管理。"
+        }
+      }
+    },
+    "SetCicdProjectRoleScopeResponse": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/definitions/CicdRoleScopeItem"
+        }
+      }
+    },
     "SetFavoriteBody": {
       "type": "object",
       "properties": {
@@ -60050,12 +60246,24 @@
             "type": "string"
           },
           "title": "apis 接口操作 code（32 位小写 md5 hex，取自 ListOperations）直接授权\n全量集合，上限 2048 条；元素须在 ListOperations 枚举范围内（service 层\n校验）。统一用 code 而非 name 定位接口，规避字符集兼容问题。上限须大于\n可授权接口总数。"
+        },
+        "baseUpdateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "base_update_time 编辑所基于的角色 update_time（取自 GetRolePermissions）；提供时角色或其授权若已被他人修改\n则返回 409 ROLE_GRANT_CONFLICT，不提供则不校验、直接覆盖。"
         }
       },
       "title": "SetRolePermissionsRequest 全量覆盖角色权限请求；三类均传空表示清空授权。"
     },
     "SetRolePermissionsResponse": {
       "type": "object",
+      "properties": {
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 保存后角色的更新时间（下一次保存的 base_update_time）。"
+        }
+      },
       "title": "SetRolePermissionsResponse 全量覆盖角色权限响应。"
     },
     "SetRoleScopeBody": {
@@ -61777,6 +61985,24 @@
       },
       "title": "SyncSource 采集源（出参；凭据永不返回）。"
     },
+    "SystemComponent": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 组件：database（数据库）/ event_bus（事件总线）/ notify（通知管道）/ cmdb（资源同步数据面）/\nmonitor（告警评估引擎）/ job（作业引擎）/ k8s（容器平台数据面）/ ai（AI 数据面）。"
+        },
+        "state": {
+          "type": "string",
+          "title": "state 状态：ok（可用）/ down（已配置或应当在跑，但探测不到）/ not_configured（未配置，对应功能关闭）/\nunknown（core 没有探测它的手段，或本次探测超时）。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 原因码（state 为 ok 时为空）：unreachable / disconnected / no_live_instance / internal_key_missing /\naddr_or_key_missing / url_missing / no_probe / probe_failed。"
+        }
+      },
+      "title": "SystemComponent 一个依赖或数据面的状态。"
+    },
     "SystemConfig": {
       "type": "object",
       "properties": {
@@ -61798,6 +62024,24 @@
         }
       },
       "title": "SystemConfig 系统配置实体（出参）。"
+    },
+    "SystemFeature": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 能力：llm（对话模型：智能助手、AI 摘要、智能体）/ knowledge_embedding（知识库向量检索）/\nknowledge_rerank（知识库检索重排）。"
+        },
+        "state": {
+          "type": "string",
+          "title": "state 状态：enabled / disabled / unknown（取决于 AI 数据面而它当前不可达）。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 原因码（state 为 enabled 时为空）：ai_not_configured / ai_unreachable / model_not_configured /\napi_key_missing / pgvector_missing / not_configured / probe_failed。"
+        }
+      },
+      "title": "SystemFeature 一项可选能力是否已配置。"
     },
     "Task": {
       "type": "object",
@@ -63994,6 +64238,11 @@
         "clearReviewAt": {
           "type": "boolean",
           "title": "clear_review_at 清除复审时间。"
+        },
+        "baseUpdateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "base_update_time 编辑所基于的文档 update_time（取自 GetDocument）；提供时文档若已被他人修改则返回 409\nKNOWLEDGE_DOCUMENT_CONFLICT，不提供则不校验、直接保存。"
         }
       },
       "title": "UpdateDocumentRequest 保存草稿请求（未提供的字段不改）。"

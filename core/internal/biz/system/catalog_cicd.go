@@ -314,6 +314,8 @@ var catalogCicd = []MenuSpec{
 				Ops: []string{
 					"/cicd.v1.CicdProjectService/GetCicdRoleScope",
 					"/cicd.v1.CicdProjectService/ReplaceCicdRoleScope",
+					"/cicd.v1.CicdProjectService/SetCicdProjectRoleScope",
+					"/cicd.v1.CicdProjectService/DeleteCicdProjectRoleScope",
 					"/system.v1.RoleService/ListRoles",
 				},
 			},

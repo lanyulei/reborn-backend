@@ -697,6 +697,9 @@ message UpdateDocumentRequest {
   optional google.protobuf.Timestamp review_at = 7;
   // clear_review_at 清除复审时间。
   bool clear_review_at = 8;
+  // base_update_time 编辑所基于的文档 update_time（取自 GetDocument）；提供时文档若已被他人修改则返回 409
+  // KNOWLEDGE_DOCUMENT_CONFLICT，不提供则不校验、直接保存。
+  optional google.protobuf.Timestamp base_update_time = 9;
 }
 
 // TagList 标签列表（整组替换时使用；为空消息 = 清空）。

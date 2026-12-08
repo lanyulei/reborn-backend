@@ -5,10 +5,12 @@ import (
 	"html"
 	"log/slog"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/zhtext"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -250,7 +252,7 @@ func (uc *SearchUsecase) retrieve(ctx context.Context, query string, unrestricte
 			uc.logger.WarnContext(ctx, "knowledge: embed query failed, degrading to full-text", "error", err)
 			res.Degraded = true
 		} else {
-			hits, err := uc.chunks.Vector(ctx, vec, unrestricted, spaceIDs, tags, candidateLimit)
+			hits, err := uc.chunks.Vector(ctx, vec, uc.embedder.Model(), unrestricted, spaceIDs, tags, candidateLimit)
 			if err != nil {
 				return err
 			}
@@ -428,22 +430,29 @@ func makeSnippet(content string, terms []string) string {
 }
 
 // markTerms 对窗口文本做 HTML 转义并把命中词元包进 <mark>（按出现位置，不重叠）。
+//
+// 匹配与切片都按 rune 下标进行：大小写折叠会改变部分字符的 UTF-8 字节长度（Ⱥ 2→3 字节、K 开尔文符号 3→1 字节），
+// 用小写串的字节偏移去切原串会越界或切坏字符；逐 rune 折叠则与原串一一对应。
 func markTerms(window string, terms []string) string {
-	lower := strings.ToLower(window)
+	orig := []rune(window)
+	lower := make([]rune, len(orig))
+	for i, r := range orig {
+		lower[i] = unicode.ToLower(r)
+	}
 	type span struct{ s, e int }
 	var spans []span
 	for _, t := range terms {
-		if t == "" {
+		tr := []rune(t)
+		if len(tr) == 0 {
 			continue
 		}
-		from := 0
-		for {
-			i := strings.Index(lower[from:], t)
-			if i < 0 {
-				break
+		for from := 0; from+len(tr) <= len(lower); {
+			if !slices.Equal(lower[from:from+len(tr)], tr) {
+				from++
+				continue
 			}
-			spans = append(spans, span{from + i, from + i + len(t)})
-			from += i + len(t)
+			spans = append(spans, span{from, from + len(tr)})
+			from += len(tr)
 		}
 	}
 	if len(spans) == 0 {
@@ -465,11 +474,11 @@ func markTerms(window string, terms []string) string {
 	var b strings.Builder
 	pos := 0
 	for _, sp := range merged {
-		b.WriteString(html.EscapeString(window[pos:sp.s]))
-		b.WriteString("<mark>" + html.EscapeString(window[sp.s:sp.e]) + "</mark>")
+		b.WriteString(html.EscapeString(string(orig[pos:sp.s])))
+		b.WriteString("<mark>" + html.EscapeString(string(orig[sp.s:sp.e])) + "</mark>")
 		pos = sp.e
 	}
-	b.WriteString(html.EscapeString(window[pos:]))
+	b.WriteString(html.EscapeString(string(orig[pos:])))
 	return b.String()
 }
 

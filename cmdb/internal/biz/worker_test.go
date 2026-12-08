@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,10 +34,13 @@ type fakeStore struct {
 	renewErr  error
 	renewFail int             // 前 N 次续约返回瞬时错误
 	active    map[string]bool // 类型 → 该来源下仍有未退役资源
-	scopes    []ClaimScope    // 每次领取时带的范围
-	finished  []finishCall
-	deferred  []deferCall
-	staging   map[string][]*Resource
+	// scopedActive 「类型|属性|取值」→ 该来源在这个范围里仍有未退役资源；scopedQueries 记下查过的键。
+	scopedActive  map[string]bool
+	scopedQueries []string
+	scopes        []ClaimScope // 每次领取时带的范围
+	finished      []finishCall
+	deferred      []deferCall
+	staging       map[string][]*Resource
 	// statsRefreshed 对账前刷新暂存表统计的次数。
 	statsRefreshed int
 	cleared        []string
@@ -48,9 +53,10 @@ type fakeStore struct {
 }
 
 type finishCall struct {
-	status string
-	counts Counts
-	err    string
+	status  string
+	counts  Counts
+	err     string
+	samples []cmdbcontract.RunError
 }
 
 type deferCall struct {
@@ -99,10 +105,10 @@ func (f *fakeStore) Renew(context.Context, *Task, time.Duration) error {
 	return f.renewErr
 }
 
-func (f *fakeStore) Finish(_ context.Context, _ *Task, status string, counts Counts, runErr string, _ []cmdbcontract.RunError) error {
+func (f *fakeStore) Finish(_ context.Context, _ *Task, status string, counts Counts, runErr string, samples []cmdbcontract.RunError) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.finished = append(f.finished, finishCall{status, counts, runErr})
+	f.finished = append(f.finished, finishCall{status, counts, runErr, samples})
 	return nil
 }
 
@@ -171,6 +177,14 @@ func (f *fakeStore) HasActive(_ context.Context, model, _ string) (bool, error) 
 	return f.active[model], nil
 }
 
+func (f *fakeStore) HasActiveScoped(_ context.Context, model, _, attr, value string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := model + "|" + attr + "|" + value
+	f.scopedQueries = append(f.scopedQueries, key)
+	return f.scopedActive[key], nil
+}
+
 func (f *fakeStore) ReconcileRelations(_ context.Context, runID, source string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -188,6 +202,16 @@ type fakeCollector struct {
 	err      error
 	gotCred  string
 	block    bool
+	// emptyRegions 采集结束时经 ReportEmptyScope 报告的空地域；emptyModel 是报告所针对的类型（缺省云主机）。
+	emptyRegions []string
+	emptyModel   string
+}
+
+func firstNonEmptyModel(m string) string {
+	if m == "" {
+		return cmdbcontract.ModelCloudHost
+	}
+	return m
 }
 
 func (c *fakeCollector) Provider() string { return c.provider }
@@ -202,6 +226,9 @@ func (c *fakeCollector) Discover(ctx context.Context, _ *Source, credential stri
 		if err := sink.Put(ctx, r); err != nil {
 			return err
 		}
+	}
+	for _, region := range c.emptyRegions {
+		ReportEmptyScope(sink, firstNonEmptyModel(c.emptyModel), cmdbcontract.RegionAttr, region)
 	}
 	return c.err
 }
@@ -228,7 +255,7 @@ func newWorkerWithNotifier(store *fakeStore, n Notifier, collectors ...Collector
 }
 
 func aliyunSource() *Source {
-	return &Source{ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"), Env: "prod", GracePeriodSeconds: 60}
+	return &Source{ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"), Config: []byte(`{"regions":["cn-hangzhou","cn-beijing","cn-shenzhen"],"access_key_id":"ak"}`), Env: "prod", GracePeriodSeconds: 60}
 }
 
 // ---- 用例 ----
@@ -315,7 +342,7 @@ func TestWorker_SinkFiltering(t *testing.T) {
 func TestWorker_EmptyDiscoverySkipsDisappear(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore()
-	store.source = &Source{ID: "src-1", Provider: cmdbcontract.ProviderVMware, Credential: []byte("ct")}
+	store.source = &Source{ID: "src-1", Provider: cmdbcontract.ProviderVMware, Credential: []byte("ct"), Config: []byte(`{"url":"https://vcenter.example.com/sdk","username":"u"}`)}
 	store.task = &Task{ID: "t1", SourceID: "src-1"}
 	uc := newWorker(store, &fakeCollector{provider: cmdbcontract.ProviderVMware})
 	if _, err := uc.RunOnce(context.Background(), "w"); err != nil {
@@ -335,7 +362,7 @@ func TestWorker_EmptyDiscoverySkipsDisappear(t *testing.T) {
 func TestWorker_PerModelEmptyGuard(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore()
-	store.source = &Source{ID: "src-1", Provider: cmdbcontract.ProviderVMware, Credential: []byte("ct")}
+	store.source = &Source{ID: "src-1", Provider: cmdbcontract.ProviderVMware, Credential: []byte("ct"), Config: []byte(`{"url":"https://vcenter.example.com/sdk","username":"u"}`)}
 	store.task = &Task{ID: "t1", SourceID: "src-1"}
 	store.active = map[string]bool{cmdbcontract.ModelVirtualMachine: true}
 	delete(store.fields, cmdbcontract.ModelVirtualMachine) // 类型停用：采集行在入暂存前被丢弃
@@ -356,6 +383,249 @@ func TestWorker_PerModelEmptyGuard(t *testing.T) {
 	}
 	if store.finished[0].status != cmdbcontract.TaskSucceeded || store.finished[0].counts.Discovered != 1 {
 		t.Fatalf("finished = %+v", store.finished)
+	}
+}
+
+// 多地域采集里某个地域一台都没采到（凭据失去该地域的可见性时云厂商返回空列表而不是错误）：库里该地域
+// 还有这个采集源的资源时，这个地域的资源本轮不做消失判定（其它地域照常），并在运行记录里留一条说明；
+// 运行本身仍是成功。
+func TestWorker_EmptyRegionWithActiveResourcesSkipsDisappear(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	store.fields[cmdbcontract.ModelCloudHost] = append(store.fields[cmdbcontract.ModelCloudHost], ModelField{Code: "region", Owner: "both"})
+	store.source = &Source{ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"), Config: []byte(`{"regions":["cn-hangzhou","cn-beijing","cn-shenzhen"],"access_key_id":"ak"}`)}
+	store.task = &Task{ID: "t1", SourceID: "src-1"}
+	store.scopedActive = map[string]bool{cmdbcontract.ModelCloudHost + "|region|cn-beijing": true}
+	col := &fakeCollector{provider: cmdbcontract.ProviderAliyun, emptyRegions: []string{"cn-shenzhen", "cn-beijing", "cn-beijing"}, items: []*Resource{
+		{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: "i-1", Attrs: map[string]any{"instance_id": "i-1", "region": "cn-hangzhou"}},
+	}}
+	if _, err := newWorker(store, col).RunOnce(context.Background(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.reconcile) != 1 {
+		t.Fatalf("reconcile = %+v", store.reconcile)
+	}
+	if p := store.reconcile[0]; p.SkipDisappear || p.KeepScopeAttr != "region" || !slices.Equal(p.KeepScopeValues, []string{"cn-beijing"}) {
+		t.Fatalf("reconcile = %+v", p)
+	}
+	// 重复上报只查一次；两个空地域各查一次。
+	if want := []string{cmdbcontract.ModelCloudHost + "|region|cn-shenzhen", cmdbcontract.ModelCloudHost + "|region|cn-beijing"}; !slices.Equal(store.scopedQueries, want) {
+		t.Fatalf("scoped queries = %v", store.scopedQueries)
+	}
+	fin := store.finished[0]
+	if fin.status != cmdbcontract.TaskSucceeded || fin.counts.Discovered != 1 || fin.err != "" {
+		t.Fatalf("finished = %+v", fin)
+	}
+	// 只为库里还有资源的那个地域留说明。
+	if len(fin.samples) != 1 || fin.samples[0].ModelCode != cmdbcontract.ModelCloudHost || fin.samples[0].Name != "region=cn-beijing" ||
+		!strings.Contains(fin.samples[0].Reason, "disappearance check is skipped") {
+		t.Fatalf("samples = %+v", fin.samples)
+	}
+}
+
+// 空地域在库里没有这个采集源的资源（从没用过的地域）：不影响消失判定，也不留说明。
+func TestWorker_EmptyRegionWithoutResourcesKeepsDisappear(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	store.fields[cmdbcontract.ModelCloudHost] = append(store.fields[cmdbcontract.ModelCloudHost], ModelField{Code: "region", Owner: "both"})
+	store.source = &Source{ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"), Config: []byte(`{"regions":["cn-hangzhou","cn-beijing","cn-shenzhen"],"access_key_id":"ak"}`)}
+	store.task = &Task{ID: "t1", SourceID: "src-1"}
+	store.active = map[string]bool{cmdbcontract.ModelCloudHost: true} // 别的地域有资源：不能因此误保护
+	col := &fakeCollector{provider: cmdbcontract.ProviderAliyun, emptyRegions: []string{"cn-shenzhen"}, items: []*Resource{
+		{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: "i-1", Attrs: map[string]any{"instance_id": "i-1", "region": "cn-hangzhou"}},
+	}}
+	if _, err := newWorker(store, col).RunOnce(context.Background(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.reconcile) != 1 || store.reconcile[0].SkipDisappear || len(store.reconcile[0].KeepScopeValues) != 0 {
+		t.Fatalf("reconcile = %+v", store.reconcile)
+	}
+	if len(store.scopedQueries) != 1 || len(store.finished[0].samples) != 0 {
+		t.Fatalf("scoped queries = %v, samples = %+v", store.scopedQueries, store.finished[0].samples)
+	}
+}
+
+// 地域属性不落库（类型上没有 region 字段，或它是人工归属）时无从按地域比对：只要该类型下还有这个采集源的
+// 资源，就整个类型不做消失判定；一个都没有则不保护。
+func TestWorker_EmptyRegionWithoutRegionFieldFallsBackToModel(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		fields []ModelField
+		active bool
+		skip   bool
+	}{
+		{"no region field, active resources", nil, true, true},
+		{"no region field, nothing active", nil, false, false},
+		{"manual region field, active resources", []ModelField{{Code: "region", Owner: "manual"}}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newFakeStore()
+			store.fields[cmdbcontract.ModelCloudHost] = append(store.fields[cmdbcontract.ModelCloudHost], tc.fields...)
+			store.source = &Source{ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"), Config: []byte(`{"regions":["cn-hangzhou","cn-beijing","cn-shenzhen"],"access_key_id":"ak"}`)}
+			store.task = &Task{ID: "t1", SourceID: "src-1"}
+			store.active = map[string]bool{cmdbcontract.ModelCloudHost: tc.active}
+			col := &fakeCollector{provider: cmdbcontract.ProviderAliyun, emptyRegions: []string{"cn-beijing"}, items: []*Resource{
+				{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: "i-1", Attrs: map[string]any{"instance_id": "i-1"}},
+			}}
+			if _, err := newWorker(store, col).RunOnce(context.Background(), "w"); err != nil {
+				t.Fatal(err)
+			}
+			if len(store.reconcile) != 1 || store.reconcile[0].SkipDisappear != tc.skip || len(store.scopedQueries) != 0 {
+				t.Fatalf("reconcile = %+v, scoped queries = %v", store.reconcile, store.scopedQueries)
+			}
+			if got := len(store.finished[0].samples); (got == 1) != tc.skip {
+				t.Fatalf("samples = %+v", store.finished[0].samples)
+			}
+		})
+	}
+}
+
+// field_map 把 region 改名写到别的字段时，按改名后的字段比对库里的资源。
+func TestWorker_EmptyRegionFollowsFieldMap(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	store.fields[cmdbcontract.ModelCloudHost] = append(store.fields[cmdbcontract.ModelCloudHost], ModelField{Code: "area", Owner: "sync"})
+	store.source = &Source{
+		ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"),
+		Config: []byte(`{"regions":["cn-hangzhou","cn-beijing"],"access_key_id":"ak","field_map":{"region":"area"}}`),
+	}
+	store.task = &Task{ID: "t1", SourceID: "src-1"}
+	store.scopedActive = map[string]bool{cmdbcontract.ModelCloudHost + "|area|cn-beijing": true}
+	col := &fakeCollector{provider: cmdbcontract.ProviderAliyun, emptyRegions: []string{"cn-beijing"}, items: []*Resource{
+		{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: "i-1", Attrs: map[string]any{"instance_id": "i-1", "region": "cn-hangzhou"}},
+	}}
+	if _, err := newWorker(store, col).RunOnce(context.Background(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.reconcile) != 1 || len(store.finished[0].samples) != 1 {
+		t.Fatalf("reconcile = %+v, samples = %+v", store.reconcile, store.finished[0].samples)
+	}
+	if p := store.reconcile[0]; p.SkipDisappear || p.KeepScopeAttr != "area" || !slices.Equal(p.KeepScopeValues, []string{"cn-beijing"}) {
+		t.Fatalf("reconcile = %+v", p)
+	}
+}
+
+// 多类资源：空范围只保护报告的那个类型在那个地域的资源；别的类型、别的地域照常做消失判定。没有选的类型
+// 不进入对账。
+func TestWorker_EmptyScopeIsPerModel(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	region := ModelField{Code: "region", Owner: "both"}
+	store.fields[cmdbcontract.ModelCloudHost] = append(store.fields[cmdbcontract.ModelCloudHost], region)
+	store.fields[cmdbcontract.ModelCloudDatabase] = []ModelField{{Code: "instance_id", Owner: "both"}, region}
+	store.fields[cmdbcontract.ModelCloudDisk] = []ModelField{{Code: "instance_id", Owner: "both"}, region}
+	store.source = &Source{
+		ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"),
+		Config: []byte(`{"regions":["cn-hangzhou","cn-beijing"],"resources":["cloud_host","cloud_database"],"access_key_id":"ak"}`),
+	}
+	store.task = &Task{ID: "t1", SourceID: "src-1"}
+	store.scopedActive = map[string]bool{
+		cmdbcontract.ModelCloudDatabase + "|region|cn-beijing": true,
+		cmdbcontract.ModelCloudHost + "|region|cn-beijing":     true, // 没有被报告为空：不该被查到，也不该被保护
+	}
+	col := &fakeCollector{provider: cmdbcontract.ProviderAliyun, emptyModel: cmdbcontract.ModelCloudDatabase, emptyRegions: []string{"cn-beijing"}, items: []*Resource{
+		{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: "i-1", Attrs: map[string]any{"instance_id": "i-1", "region": "cn-hangzhou"}},
+		{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: "i-2", Attrs: map[string]any{"instance_id": "i-2", "region": "cn-beijing"}},
+		{ModelCode: cmdbcontract.ModelCloudDatabase, ExternalID: "rm-1", Attrs: map[string]any{"instance_id": "rm-1", "region": "cn-hangzhou"}},
+	}}
+	if _, err := newWorker(store, col).RunOnce(context.Background(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.reconcile) != 2 {
+		t.Fatalf("reconcile = %+v", store.reconcile)
+	}
+	for _, p := range store.reconcile {
+		switch p.ModelCode {
+		case cmdbcontract.ModelCloudHost:
+			if p.SkipDisappear || len(p.KeepScopeValues) != 0 {
+				t.Fatalf("cloud_host reconcile = %+v", p)
+			}
+		case cmdbcontract.ModelCloudDatabase:
+			if p.SkipDisappear || p.KeepScopeAttr != "region" || !slices.Equal(p.KeepScopeValues, []string{"cn-beijing"}) {
+				t.Fatalf("cloud_database reconcile = %+v", p)
+			}
+		default:
+			t.Fatalf("unexpected model reconciled: %+v", p)
+		}
+	}
+	if want := []string{cmdbcontract.ModelCloudDatabase + "|region|cn-beijing"}; !slices.Equal(store.scopedQueries, want) {
+		t.Fatalf("scoped queries = %v", store.scopedQueries)
+	}
+	if fin := store.finished[0]; len(fin.samples) != 1 || fin.samples[0].ModelCode != cmdbcontract.ModelCloudDatabase {
+		t.Fatalf("samples = %+v", fin.samples)
+	}
+}
+
+// 采集源选了某类资源、本次这一类一条都没采到（整类为空）：进入对账但不做消失判定；没有选的类型即使库里
+// 有这个采集源以前采的资源也不进入对账（保持原样）。
+func TestWorker_SelectedResourcesDecideReconciledModels(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	store.fields[cmdbcontract.ModelCloudDatabase] = []ModelField{{Code: "instance_id", Owner: "both"}}
+	store.fields[cmdbcontract.ModelCloudDisk] = []ModelField{{Code: "instance_id", Owner: "both"}}
+	store.source = &Source{
+		ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"),
+		Config: []byte(`{"region_id":"cn-hangzhou","resources":["cloud_host","cloud_database"],"access_key_id":"ak"}`),
+	}
+	store.task = &Task{ID: "t1", SourceID: "src-1"}
+	store.active = map[string]bool{cmdbcontract.ModelCloudDatabase: true, cmdbcontract.ModelCloudDisk: true}
+	col := &fakeCollector{provider: cmdbcontract.ProviderAliyun, items: []*Resource{
+		{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: "i-1", Attrs: map[string]any{"instance_id": "i-1"}},
+	}}
+	if _, err := newWorker(store, col).RunOnce(context.Background(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, p := range store.reconcile {
+		got[p.ModelCode] = p.SkipDisappear
+	}
+	if want := map[string]bool{cmdbcontract.ModelCloudHost: false, cmdbcontract.ModelCloudDatabase: true}; !maps.Equal(got, want) {
+		t.Fatalf("reconciled models (→ SkipDisappear) = %v, want %v", got, want)
+	}
+}
+
+// 字段映射带类型前缀时只对该类型生效，并盖过同名的不带前缀的写法。
+func TestStagingSink_FieldMapPerModel(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	store.fields[cmdbcontract.ModelCloudHost] = []ModelField{{Code: "flavor", Owner: "both"}, {Code: "db_class", Owner: "both"}, {Code: "az", Owner: "both"}}
+	store.fields[cmdbcontract.ModelCloudDatabase] = []ModelField{{Code: "flavor", Owner: "both"}, {Code: "db_class", Owner: "both"}, {Code: "az", Owner: "both"}}
+	sink := newStagingSink(store, store, "run-1", 10)
+	sink.fieldMap = map[string]string{"instance_type": "flavor", "zone": "az", "cloud_database.instance_type": "db_class"}
+	for _, model := range []string{cmdbcontract.ModelCloudHost, cmdbcontract.ModelCloudDatabase} {
+		if err := sink.Put(context.Background(), &Resource{ModelCode: model, ExternalID: "x", Attrs: map[string]any{"instance_type": "c6.large", "zone": "h"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sink.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]map[string]any{}
+	for _, r := range store.staging["run-1"] {
+		got[r.ModelCode] = r.Attrs
+	}
+	if want := map[string]any{"flavor": "c6.large", "az": "h"}; !maps.Equal(got[cmdbcontract.ModelCloudHost], want) {
+		t.Errorf("cloud_host attrs = %v, want %v", got[cmdbcontract.ModelCloudHost], want)
+	}
+	if want := map[string]any{"db_class": "c6.large", "az": "h"}; !maps.Equal(got[cmdbcontract.ModelCloudDatabase], want) {
+		t.Errorf("cloud_database attrs = %v, want %v", got[cmdbcontract.ModelCloudDatabase], want)
+	}
+}
+
+// 整次采集为空时已由整体的空集保护覆盖：不再逐地域查库，也不留说明。
+func TestWorker_EmptyRegionsOnEmptyDiscovery(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore()
+	store.source = &Source{ID: "src-1", Provider: cmdbcontract.ProviderAliyun, Credential: []byte("ct"), Config: []byte(`{"regions":["cn-hangzhou","cn-beijing","cn-shenzhen"],"access_key_id":"ak"}`)}
+	store.task = &Task{ID: "t1", SourceID: "src-1"}
+	col := &fakeCollector{provider: cmdbcontract.ProviderAliyun, emptyRegions: []string{"cn-hangzhou", "cn-beijing"}}
+	if _, err := newWorker(store, col).RunOnce(context.Background(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.reconcile) != 1 || !store.reconcile[0].SkipDisappear || len(store.scopedQueries) != 0 || len(store.finished[0].samples) != 0 {
+		t.Fatalf("reconcile = %+v, scoped queries = %v, samples = %+v", store.reconcile, store.scopedQueries, store.finished[0].samples)
 	}
 }
 

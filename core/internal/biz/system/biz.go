@@ -5,4 +5,6 @@ package biz
 import "github.com/google/wire"
 
 // ProviderSet is system 域 biz providers.
-var ProviderSet = wire.NewSet(NewUserUsecase, NewRoleUsecase, NewDeptUsecase, NewDirectoryUsecase, NewAdminDirectory, NewSystemConfigUsecase, NewPermissionUsecase, NewAuthzUsecase, NewPasswordHasher, NewTokenSigner, wire.Struct(new(AuthDeps), "*"), NewAuthUsecase, NewAuthorizer, NewLoginLogUsecase, NewAvatarUsecase, NewOperationRegistryUsecase, NewOperationLogUsecase, NewOperationLogRecorder)
+var ProviderSet = wire.NewSet(NewUserUsecase, NewRoleUsecase, NewDeptUsecase, NewDirectoryUsecase, NewAdminDirectory, NewSystemConfigUsecase, NewPermissionUsecase, NewAuthzUsecase, NewPasswordHasher, NewTokenSigner, wire.Struct(new(AuthDeps), "*"), NewAuthUsecase, NewAuthorizer, NewLoginLogUsecase, NewAvatarUsecase, NewOperationRegistryUsecase, NewOperationLogUsecase, NewOperationLogRecorder,
+	// 强制修改预置初始口令的开关与判定；系统状态总览（依赖 / 可选能力 / 结构版本 / 引导清单）。
+	NewPasswordChangeGate, wire.Struct(new(StatusDeps), "*"), NewStatusUsecase)

@@ -46,6 +46,9 @@ var ProviderSet = wire.NewSet(
 	// 插件登记：各分组的引用检查器由持有引用的业务域实现（单向依赖 plugin ← 各域）。
 	bizplugin.ProviderSet,
 	NewPluginUsageCheckers,
+	// 系统状态页：AI 数据面探测与配置开关（system_adapters_aiplane.go）。
+	NewAIPlaneProbe,
+	NewStatusSettings,
 	NewCmdbPluginCatalog,
 	NewNotifyPluginCatalog,
 	// 提供域的端口（每个提供域一份，消费域的窄接口由它或它的一行转发满足；见 ports_*.go）。

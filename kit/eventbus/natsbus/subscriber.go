@@ -194,6 +194,10 @@ func (s *Subscriber) handle(ctx context.Context, m jetstream.Msg) {
 		s.dead(ctx, m, "undecodable event: "+err.Error(), deliveries)
 		return
 	}
+	// 一批消息的 AckWait 从投递时起算，而处理时限（下面的 hctx）从轮到它时起算：排在批尾的消息等前面的处理完
+	// 已经耗掉一截，不重置的话还在处理中就到期重投（重复处理、NumDelivered 虚增）。开始处理前把计时器重置一次；
+	// 失败无妨（照旧按原计时器）。
+	_ = m.InProgress()
 	hctx, cancel := context.WithTimeout(ctx, s.spec.AckWait)
 	err = s.safeHandle(hctx, ev)
 	cancel()

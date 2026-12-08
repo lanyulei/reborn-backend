@@ -91,7 +91,7 @@ func droppedBytes(messages, window []*Message) int {
 	return total
 }
 
-// renderTranscript 把消息渲染成给摘要器看的纯文本（尾部优先：超过上限时丢最早的）。
+// renderTranscript 把消息渲染成给摘要器看的纯文本（尾部优先：超过上限时丢最早的，但上一版摘要恒保留）。
 func renderTranscript(messages []*Message) string {
 	lines := make([]string, 0, len(messages))
 	for _, m := range messages {
@@ -110,11 +110,17 @@ func renderTranscript(messages []*Message) string {
 			lines = append(lines, "  结果："+truncateRunes(m.Content, 600))
 		}
 	}
-	text := strings.Join(lines, "\n")
-	if len(text) > compactInputBytes {
-		text = strings.ToValidUTF8(text[len(text)-compactInputBytes:], "")
+	// 上一版摘要（applySummary 放在最前面的合成消息）恒保留：尾部截断只作用于其后的记录，否则更早的目标、约束、
+	// 被拒绝的操作会在这一次压缩里永久丢失。
+	head := ""
+	if len(messages) > 0 && messages[0].Role == RoleUser && messages[0].Seq == 0 && strings.HasPrefix(messages[0].Content, summaryPrefix) {
+		head, lines = lines[0]+"\n", lines[1:]
 	}
-	return text
+	text := strings.Join(lines, "\n")
+	if limit := max(compactInputBytes-len(head), compactInputBytes/2); len(text) > limit {
+		text = strings.ToValidUTF8(text[len(text)-limit:], "")
+	}
+	return head + text
 }
 
 // maybeCompact 第二级压缩：本轮正常结束、租约释放之后，若窗口丢弃的早期消息超过阈值、且剩余时间够，就把「上一次的

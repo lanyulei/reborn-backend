@@ -355,7 +355,8 @@ func EffectiveRateLimit(channelType string, configured RateLimit) RateLimit {
 }
 
 // TemplateFuncs 模板白名单函数（core 写入校验与管道渲染同一集合注册，两端一致）：
-// 全部为纯函数、无 IO、无反射逃逸——沙箱约束不变。
+// 全部为纯函数、无 IO、无反射逃逸——沙箱约束不变。解析与执行一律走 ParseSandboxed* / ExecuteSandboxed
+// （见 sandbox.go），它们会再叠加限长版的内建拼接函数。
 //   - fmtTime t "2006-01-02 15:04:05"：按布局格式化时间（布局可省略）
 //   - severity n：1-4 → info/warning/critical/fatal（提示 / 警告 / 严重 / 致命）
 //   - json v：紧凑 JSON 文本（载荷/样本打印）
@@ -365,7 +366,7 @@ func TemplateFuncs() map[string]any {
 	return map[string]any{
 		"fmtTime":  fmtTime,
 		"severity": SeverityLabel,
-		"json":     jsonText,
+		"json":     jsonCapped,
 		"trunc":    truncRunes,
 		"upper":    strings.ToUpper,
 		"lower":    strings.ToLower,
@@ -388,13 +389,26 @@ func SeverityLabel(n int32) string {
 	return fmt.Sprintf("%d", n)
 }
 
-func fmtTime(t time.Time, layout ...string) string {
+// maxTimeLayoutBytes fmtTime 布局串的上限。布局里的数字会被格式化成时间分量（"4" → 分钟，可能是两位）：
+// 把结果再当布局套进去每层都可能翻倍，不限长就是指数膨胀。
+const maxTimeLayoutBytes = 64
+
+func fmtTime(t time.Time, layout ...string) (string, error) {
 	l := "2006-01-02 15:04:05"
 	if len(layout) > 0 && layout[0] != "" {
 		l = layout[0]
 	}
-	return t.Format(l)
+	if len(l) > maxTimeLayoutBytes {
+		return "", fmt.Errorf("fmtTime: layout longer than %d bytes", maxTimeLayoutBytes)
+	}
+	return t.Format(l), nil
 }
+
+// maxJSONValueBytes json 函数结果的上限：载荷至多 32KB，JSON 转义（< > & 各 6 字节）最多放大 6 倍；
+// 设上限是为了拦 `{{$a = json $a}}` 这类自套（每轮反斜杠翻倍）。
+const maxJSONValueBytes = 256 << 10
+
+func jsonCapped(v any) (string, error) { return capValue(jsonText(v), maxJSONValueBytes) }
 
 func jsonText(v any) string {
 	raw, err := json.Marshal(v)

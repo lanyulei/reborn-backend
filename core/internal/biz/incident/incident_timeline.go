@@ -16,7 +16,7 @@ func (uc *IncidentUsecase) AddComment(ctx context.Context, userID, id, text stri
 		return nil, invalid("comment must be 1-%d bytes", maxCommentBytes)
 	}
 	var out *Event
-	_, err := uc.mutate(ctx, id, ActorUser, userID, func(m *mutation) error {
+	_, err := uc.mutate(ctx, id, ActorUser, userID, func(ctx context.Context, m *mutation) error {
 		if m.inc.Status == StatusMerged {
 			return ErrStateInvalid
 		}
@@ -41,7 +41,7 @@ func (uc *IncidentUsecase) AddSystemNote(ctx context.Context, id, text string) e
 	if text == "" {
 		return invalid("note is empty")
 	}
-	_, err := uc.mutate(ctx, id, ActorSystem, "", func(m *mutation) error {
+	_, err := uc.mutate(ctx, id, ActorSystem, "", func(ctx context.Context, m *mutation) error {
 		if m.inc.Status == StatusMerged {
 			return ErrStateInvalid
 		}
@@ -58,7 +58,7 @@ func (uc *IncidentUsecase) PinEvent(ctx context.Context, userID, id, eventID str
 	if err != nil {
 		return nil, err
 	}
-	_, err = uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	_, err = uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canHandle() {
 			return ErrForbidden
 		}

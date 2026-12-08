@@ -71,21 +71,32 @@ type cacheRepo struct {
 // NewCacheRepo new a cacheRepo.
 func NewCacheRepo(data *Data) *cacheRepo { return &cacheRepo{data: data} }
 
-// Project implements biz.CacheRepo：一条语句完成令牌围栏（与 Report 同一口径：执行中、属于该节点、令牌一致）并取项目配额。
-func (r *cacheRepo) Project(ctx context.Context, jobID, runnerID, leaseToken string) (string, int32, error) {
-	var projectID string
-	var quota int32
+// Project implements biz.CacheRepo：一条语句完成令牌围栏（与 Report 同一口径：执行中、属于该节点、令牌一致）并取项目配额
+// 与运行的来源（触发方式、事件、应用缺省分支）。
+func (r *cacheRepo) Project(ctx context.Context, jobID, runnerID, leaseToken string) (*biz.CacheAccess, error) {
+	var a biz.CacheAccess
+	var appID, branch *string
 	err := r.data.Pool.QueryRow(ctx,
-		`SELECT j.project_id::text, p.cache_quota_mib FROM cicd_run_job j JOIN cicd_project p ON p.id = j.project_id
+		`SELECT j.project_id::text, p.cache_quota_mib, r.trigger, r.event, r.app_id::text, a.default_branch
+		 FROM cicd_run_job j JOIN cicd_project p ON p.id = j.project_id JOIN cicd_run r ON r.id = j.run_id
+		 LEFT JOIN cicd_application a ON a.id = r.app_id AND a.delete_time IS NULL
 		 WHERE j.id = $1 AND j.runner_id = $2 AND j.lease_token = $3 AND j.lease_token <> '' AND j.status = `+sqlRunning,
-		jobID, runnerID, leaseToken).Scan(&projectID, &quota)
+		jobID, runnerID, leaseToken).Scan(&a.ProjectID, &a.QuotaMiB, &a.Trigger, &a.Event, &appID, &branch)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", 0, biz.ErrLeaseLost
+		return nil, biz.ErrLeaseLost
 	}
 	if err != nil {
-		return "", 0, fmt.Errorf("resolve cache project: %w", err)
+		return nil, fmt.Errorf("resolve cache project: %w", err)
 	}
-	return projectID, quota, nil
+	if appID != nil && *appID != "" {
+		a.AppID = *appID
+		if a.HasApp = branch != nil; a.HasApp {
+			a.DefaultBranch = *branch
+		} else {
+			a.AppMissing = true
+		}
+	}
+	return &a, nil
 }
 
 // Lookup implements biz.CacheRepo.

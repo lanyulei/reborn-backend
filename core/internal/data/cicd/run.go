@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -268,11 +269,15 @@ func (r *runRepo) CancelTx(ctx context.Context, tx biz.Tx, runID, actor string) 
 	return cancelRunTx(ctx, tx, runID, actor, "运行已取消")
 }
 
-// sqlCancelIdleJobs 把没有节点在跑的作业置为已取消：排队中的 runner / 平台作业，以及执行中 / 等待外部的平台作业。
+// sqlCancelIdleJobs 把没有节点在跑的作业置为已取消：排队中的 runner / 平台作业，以及没有被平台循环持有的平台作业——
+// 等待外部且未被领取（WaitTx 把 attempt 归零，Claim 加一），或租约（next_time）已过期的执行中 / 等待外部作业。
+// 正被平台循环处理的平台作业（租约未过期）不在这里动：处理期间不持有行锁，直接置终态会让它随后的进度（targets_applied 等）
+// 写不回来；它在下一个检查点（逐目标前、转入等待时、下次领取时）得知取消并自己落账。
 // 用 SKIP LOCKED 子查询：被引擎领取或平台循环正在开始的作业（它们锁着作业行、随后要锁运行行）跳过不等——
 // 它们提交后会从 Report / handle 的取消检查得知；这样这里无论在运行锁之前还是之后执行都不会与它们形成等待环。
 var sqlCancelIdleJobs = `UPDATE cicd_run_job SET status = ` + strconv.Itoa(int(cc.JobCancelled)) + `, error = $2, finish_time = now()
- WHERE id IN (SELECT id FROM cicd_run_job WHERE run_id = $1 AND (status = ` + sqlJobQueued + ` OR (kind = ` + sqlJobKindPlat + ` AND status IN (` + sqlJobRunning + `, ` + sqlJobWaitingX + `)))
+ WHERE id IN (SELECT id FROM cicd_run_job WHERE run_id = $1 AND (status = ` + sqlJobQueued + ` OR (kind = ` + sqlJobKindPlat + ` AND status IN (` + sqlJobRunning + `, ` + sqlJobWaitingX + `)
+                AND (next_time <= now() OR (status = ` + sqlJobWaitingX + ` AND attempt = 0))))
               FOR UPDATE SKIP LOCKED)`
 
 // cancelRunTx 登记取消一条运行并把没有节点在跑的作业直接置为已取消；返回运行是否仍在进行中（已结束为假）。
@@ -310,6 +315,8 @@ func (e pgxExecer) Exec(ctx context.Context, sql string, args ...any) (int64, er
 
 // cancelRunsTx 取消一批运行并结算（删流水线 / 应用时用；保证运行能到终态、释放并发配额）。
 func cancelRunsTx(ctx context.Context, tx pgx.Tx, runIDs []string, actor, reason string) error {
+	// 按 ID 排序：与其它一次结算多条运行的路径以同一顺序锁运行行。
+	runIDs = slices.Sorted(slices.Values(runIDs))
 	for _, id := range runIDs {
 		changed, err := cancelRunTx(ctx, pgxExecer{tx}, id, actor, reason)
 		if err != nil {
@@ -336,7 +343,7 @@ func (r *runRepo) CancelGroupTx(ctx context.Context, tx biz.Tx, group, exceptRun
 		return 0, err
 	}
 	rows, err := ptx.Query(ctx,
-		`SELECT id::text FROM cicd_run WHERE concurrency_group = $1 AND id <> $2 AND status IN (`+cc.SQLActiveRunStatuses+`) AND NOT cancel_requested`, group, exceptRunID)
+		`SELECT id::text FROM cicd_run WHERE concurrency_group = $1 AND id <> $2 AND status IN (`+cc.SQLActiveRunStatuses+`) AND NOT cancel_requested ORDER BY id`, group, exceptRunID)
 	if err != nil {
 		return 0, fmt.Errorf("cancel cicd concurrency group: %w", err)
 	}
@@ -377,6 +384,22 @@ func (r *runRepo) SetReleaseTx(ctx context.Context, tx biz.Tx, runID, releaseID 
 	return nil
 }
 
+// TriggeredSince implements biz.RunRepo（只在投递恢复时调用，按流水线 + 时间收窄）。
+func (r *runRepo) TriggeredSince(ctx context.Context, pipelineID string, trigger int32, sha, ref string, since time.Time) (string, error) {
+	var id string
+	err := r.data.Pool.QueryRow(ctx,
+		`SELECT id::text FROM cicd_run WHERE pipeline_id = $1 AND trigger = $2 AND create_time >= $5
+		   AND COALESCE(event->>'sha', '') = $3 AND COALESCE(event->>'ref', '') = $4 ORDER BY create_time LIMIT 1`,
+		pipelineID, trigger, sha, ref, since).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("find cicd run by event: %w", err)
+	}
+	return id, nil
+}
+
 // ActiveCount implements biz.RunRepo.
 func (r *runRepo) ActiveCount(ctx context.Context, tx biz.Tx, projectID string) (int, error) {
 	// 先锁项目行：并发建单 / 放行各自读到「配额 − 1」会一起越过并发上限，锁住后同一项目的判定串行。
@@ -390,10 +413,25 @@ func (r *runRepo) ActiveCount(ctx context.Context, tx biz.Tx, projectID string) 
 	return n, nil
 }
 
+// GroupActiveTx implements biz.RunRepo（走 idx_cicd_run_group）。
+func (r *runRepo) GroupActiveTx(ctx context.Context, tx biz.Tx, group string) (bool, error) {
+	var busy bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM cicd_run WHERE concurrency_group = $1 AND concurrency_group <> '' AND status IN ("+cc.SQLActiveRunStatuses+"))", group).Scan(&busy); err != nil {
+		return false, fmt.Errorf("check cicd concurrency group: %w", err)
+	}
+	return busy, nil
+}
+
 // ReleaseHeldTx implements biz.RunRepo（与 ActiveCount 同一事务：计数时持有的项目行锁要一直保持到放行提交）。
+// 排队型并发组（规格里 cancel_in_progress 为假）的暂缓运行多一个条件：同组没有已放行未结束的运行，也没有更早的暂缓运行
+// ——每组每轮至多放行最早的一条，下一条等它结束后的下一轮。
 func (r *runRepo) ReleaseHeldTx(ctx context.Context, tx biz.Tx, projectID string, n int) (int, error) {
 	affected, err := tx.Exec(ctx,
-		`UPDATE cicd_run SET held = false WHERE id IN (SELECT id FROM cicd_run WHERE project_id = $1 AND held AND status IN (`+cc.SQLActiveRunStatuses+`) ORDER BY create_time LIMIT $2 FOR UPDATE SKIP LOCKED)`,
+		`UPDATE cicd_run SET held = false WHERE id IN (SELECT r.id FROM cicd_run r WHERE r.project_id = $1 AND r.held AND r.status IN (`+cc.SQLActiveRunStatuses+`)
+		   AND (r.concurrency_group = '' OR COALESCE(r.spec->'concurrency'->>'cancel_in_progress', 'false') = 'true' OR NOT EXISTS (
+		     SELECT 1 FROM cicd_run o WHERE o.concurrency_group = r.concurrency_group AND o.concurrency_group <> '' AND o.id <> r.id AND o.status IN (`+cc.SQLActiveRunStatuses+`)
+		       AND (NOT o.held OR (o.create_time, o.id) < (r.create_time, r.id))))
+		   ORDER BY r.create_time LIMIT $2 FOR UPDATE OF r SKIP LOCKED)`,
 		projectID, n)
 	if err != nil {
 		return 0, fmt.Errorf("release held cicd runs: %w", err)
@@ -522,18 +560,49 @@ func (r *runRepo) ClaimByIDTx(ctx context.Context, tx biz.Tx, runID string) (*bi
 	return run, nil
 }
 
-// Purge implements biz.RunRepo：按项目保留期删除已结束的运行（作业级联；日志先删热表）。
+// PurgeCandidates implements biz.RunRepo：逐项目取 finish_time 早于该项目保留期的已结束运行（合并请求触发的用 retention_days_mr）。
+// 外层项目、内层按 (project_id, finish_time) 取最早的几条——有 idx_cicd_run_project_finished（迁移 0139）时每个项目只读到过期的行，
+// 没有时退回 idx_cicd_run_finished 加过滤，结果相同。
 // 仍有制品行的运行先跳过：制品对象只由引擎的清理循环按 cicd_artifact 行删除（到期后删对象 + 行），行没了这里才删运行，
 // 否则运行级联删掉制品行会让对象存储里的 tgz 漏删（保留天数短于制品保留期时尤其如此）。
-func (r *runRepo) Purge(ctx context.Context, limit int) (int, error) {
+func (r *runRepo) PurgeCandidates(ctx context.Context, limit int, exclude []string) ([]biz.PurgeCandidate, error) {
+	if exclude == nil {
+		exclude = []string{}
+	}
+	rows, err := r.data.Pool.Query(ctx,
+		`SELECT x.id::text, p.id::text,
+		        COALESCE((SELECT array_agg(j.id::text) FROM cicd_run_job j WHERE j.run_id = x.id AND j.log_archived), '{}')
+		 FROM cicd_project p CROSS JOIN LATERAL (
+		   SELECT r.id FROM cicd_run r
+		   WHERE r.project_id = p.id AND r.status >= `+sqlRunSucceeded+`
+		     AND r.finish_time < now() - make_interval(days => LEAST(p.retention_days, p.retention_days_mr))
+		     AND r.finish_time < now() - make_interval(days => CASE WHEN r.trigger = `+strconv.Itoa(int(cc.TriggerMergeRequest))+` THEN p.retention_days_mr ELSE p.retention_days END)
+		     AND NOT EXISTS (SELECT 1 FROM cicd_artifact a WHERE a.run_id = r.id) AND r.id <> ALL($2::uuid[])
+		   ORDER BY r.finish_time LIMIT $1
+		 ) x LIMIT $1`, limit, exclude)
+	if err != nil {
+		return nil, fmt.Errorf("list cicd runs to purge: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (biz.PurgeCandidate, error) {
+		var c biz.PurgeCandidate
+		err := row.Scan(&c.RunID, &c.ProjectID, &c.ArchivedJobs)
+		return c, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list cicd runs to purge: %w", err)
+	}
+	return out, nil
+}
+
+// PurgeRuns implements biz.RunRepo：删除选出的运行（作业级联；日志先删热表）。已结束与「没有制品行」在这里重判一次。
+func (r *runRepo) PurgeRuns(ctx context.Context, runIDs []string) (int, error) {
 	tag, err := r.data.Pool.Exec(ctx,
 		`WITH old AS (
-		   SELECT r.id FROM cicd_run r JOIN cicd_project p ON p.id = r.project_id
-		   WHERE r.status >= `+sqlRunSucceeded+` AND r.finish_time < now() - make_interval(days => CASE WHEN r.trigger = `+strconv.Itoa(int(cc.TriggerMergeRequest))+` THEN p.retention_days_mr ELSE p.retention_days END)
-		     AND NOT EXISTS (SELECT 1 FROM cicd_artifact a WHERE a.run_id = r.id) LIMIT $1
+		   SELECT r.id FROM cicd_run r WHERE r.id = ANY($1::uuid[]) AND r.status >= `+sqlRunSucceeded+`
+		     AND NOT EXISTS (SELECT 1 FROM cicd_artifact a WHERE a.run_id = r.id)
 		 ), logs AS (DELETE FROM cicd_step_log WHERE job_id IN (SELECT id FROM cicd_run_job WHERE run_id IN (SELECT id FROM old))),
 		 debug AS (DELETE FROM cicd_debug_session WHERE run_id IN (SELECT id FROM old))
-		 DELETE FROM cicd_run WHERE id IN (SELECT id FROM old)`, limit)
+		 DELETE FROM cicd_run WHERE id IN (SELECT id FROM old)`, runIDs)
 	if err != nil {
 		return 0, fmt.Errorf("purge cicd runs: %w", err)
 	}
@@ -614,6 +683,14 @@ func (r *platformJobRepo) WaitTx(ctx context.Context, tx biz.Tx, jobID, external
 		`UPDATE cicd_run_job SET status = $2, external_ref = $3, outputs = COALESCE($4::jsonb, outputs), attempt = 0, next_time = `+next+`
 		 WHERE id = $1 AND status < `+sqlJobSucceeded, jobID, cc.JobWaitingExternal, externalRef, out, backoff.Seconds()); err != nil {
 		return fmt.Errorf("wait cicd platform job: %w", err)
+	}
+	// 处理期间运行被取消（取消时本作业正被持有，没有被直接置终态）：立刻到期，下一轮领取时由 handle 的取消检查落账，
+	// 否则要等到退避结束，批间停放的作业更是永远不会再被领取。锁运行行（顺序「作业 → 运行」，与结算一致）：
+	// 取消要么已提交、这里读得到；要么排在本事务之后，它拿到运行锁后的第二遍清理会看到本作业已是空闲等待。
+	if _, err := tx.Exec(ctx,
+		`UPDATE cicd_run_job SET next_time = now() WHERE id = $1 AND status = `+sqlJobWaitingX+`
+		   AND (SELECT r.cancel_requested FROM cicd_run r WHERE r.id = cicd_run_job.run_id FOR UPDATE)`, jobID); err != nil {
+		return fmt.Errorf("wake cancelled cicd platform job: %w", err)
 	}
 	return nil
 }

@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package system.v1;
+
+import "google/api/annotations.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
+
+// SystemStatusService 系统状态与开箱引导（只读）：各依赖 / 数据面是否就绪、可选能力是否已配置、数据库结构版本，
+// 以及「装好之后还差哪几步」的引导清单。给管理员的状态页与首次使用引导用。
+service SystemStatusService {
+  // GetSystemStatusOverview 系统状态总览。各项探测并发执行、整体限时（约 3 秒）：探不出来的项报 unknown，
+  // 接口本身不因某个依赖不可用而失败。应答里不含任何地址、账号或底层错误原文，只有固定的状态与原因码。
+  rpc GetSystemStatusOverview(GetSystemStatusOverviewRequest) returns (GetSystemStatusOverviewResponse) {
+    option (system.v1.perm) = "system.status.get_overview";
+    option (google.api.http) = {
+      get: "/api/v1/system/status/overview"
+    };
+    option (system.v1.title) = "查看系统状态";
+  }
+}
+
+// SystemComponent 一个依赖或数据面的状态。
+message SystemComponent {
+  // name 组件：database（数据库）/ event_bus（事件总线）/ notify（通知管道）/ cmdb（资源同步数据面）/
+  // monitor（告警评估引擎）/ job（作业引擎）/ k8s（容器平台数据面）/ ai（AI 数据面）。
+  string name = 1;
+  // state 状态：ok（可用）/ down（已配置或应当在跑，但探测不到）/ not_configured（未配置，对应功能关闭）/
+  // unknown（core 没有探测它的手段，或本次探测超时）。
+  string state = 2;
+  // reason 原因码（state 为 ok 时为空）：unreachable / disconnected / no_live_instance / internal_key_missing /
+  // addr_or_key_missing / url_missing / no_probe / probe_failed。
+  string reason = 3;
+}
+
+// SystemFeature 一项可选能力是否已配置。
+message SystemFeature {
+  // name 能力：llm（对话模型：智能助手、AI 摘要、智能体）/ knowledge_embedding（知识库向量检索）/
+  // knowledge_rerank（知识库检索重排）。
+  string name = 1;
+  // state 状态：enabled / disabled / unknown（取决于 AI 数据面而它当前不可达）。
+  string state = 2;
+  // reason 原因码（state 为 enabled 时为空）：ai_not_configured / ai_unreachable / model_not_configured /
+  // api_key_missing / pgvector_missing / not_configured / probe_failed。
+  string reason = 3;
+}
+
+// OnboardingItem 引导清单的一项。
+message OnboardingItem {
+  // key 检查项：admin_password_changed（没有启用的超级管理员还在用预置初始口令）/ users_created（除内置管理员外
+  // 还有别的账号）/ dept_created（至少一个部门）/ notify_channel_enabled（至少一个启用的通知渠道）/
+  // notify_delivered（最近的发送任务里至少有一条发送成功）/ monitor_datasource_added（至少一个监控数据源）/
+  // k8s_cluster_added（至少一个集群）/ cmdb_populated（至少一个资源同步源，或已有资源）/
+  // oncall_schedule_created（至少一张值班表）。
+  string key = 1;
+  // done 是否已完成；unknown 为 true 时无意义。
+  bool done = 2;
+  // unknown 本次没查出来（查询失败或超时）。
+  bool unknown = 3;
+}
+
+// SchemaStatus 数据库结构版本与本程序内嵌迁移的比对。
+message SchemaStatus {
+  // state 结论：ok / behind（有迁移还没执行）/ dirty（上次迁移中途失败）/ ahead（数据库比程序新）/ unknown。
+  string state = 1;
+  // db_version 数据库当前版本；从未迁移过为 0。
+  int64 db_version = 2;
+  // binary_version 本程序内嵌迁移的最高版本。
+  int64 binary_version = 3;
+  // pending 尚未执行的迁移个数。
+  int32 pending = 4;
+  // dirty 版本表的 dirty 标记。
+  bool dirty = 5;
+}
+
+// GetSystemStatusOverviewRequest 系统状态总览请求（无参数）。
+message GetSystemStatusOverviewRequest {}
+
+// GetSystemStatusOverviewResponse 系统状态总览。
+message GetSystemStatusOverviewResponse {
+  // components 各依赖与数据面，顺序固定。
+  repeated SystemComponent components = 1;
+  // features 可选能力，顺序固定。
+  repeated SystemFeature features = 2;
+  // onboarding 引导清单，顺序固定。
+  repeated OnboardingItem onboarding = 3;
+  // schema 数据库结构版本。
+  SchemaStatus schema = 4;
+  // force_password_change 部署是否开启了「强制修改预置初始口令」（security.force_password_change）。
+  bool force_password_change = 5;
+}

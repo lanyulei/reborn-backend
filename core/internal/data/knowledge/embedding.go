@@ -66,7 +66,7 @@ func (c *EmbeddingClient) Enabled() bool { return c.enabled }
 // Model implements biz.Embedder.
 func (c *EmbeddingClient) Model() string { return c.model }
 
-// Embed implements biz.Embedder：先带 dimensions=1024 请求；端点拒绝该参数时去掉重试并记住。
+// Embed implements biz.Embedder：先带 dimensions=1024 请求；端点以 400 / 422 拒绝时去掉该参数重试，重试得到期望维度才记住。
 func (c *EmbeddingClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	if !c.enabled {
 		return nil, errors.New("knowledge: embedding not configured")
@@ -89,12 +89,29 @@ func (c *EmbeddingClient) Embed(ctx context.Context, texts []string) ([][]float3
 	withDims := !c.noDims.Load()
 	out, err := c.call(ctx, inputs, withDims)
 	var apiErr *openai.Error
-	if err != nil && withDims && errors.As(err, &apiErr) && apiErr.StatusCode >= 400 && apiErr.StatusCode < 500 {
-		if out, err = c.call(ctx, inputs, false); err == nil {
+	if err != nil && withDims && errors.As(err, &apiErr) && rejectsDimensions(apiErr.StatusCode) {
+		// 只有去掉参数后确实拿到了期望维度的向量，才认定端点不支持 dimensions 并记住；否则下次仍带参数请求。
+		if out, err = c.call(ctx, inputs, false); err == nil && hasDimensions(out, biz.EmbeddingDimensions) {
 			c.noDims.Store(true)
 		}
 	}
 	return out, err
+}
+
+// rejectsDimensions 报告状态码是否表示「请求参数不被接受」（400 / 422）。限流（429）、超时（408）、鉴权（401 / 403）
+// 等与 dimensions 参数无关，不触发去参重试，更不能据此永久停用该参数。
+func rejectsDimensions(status int) bool {
+	return status == http.StatusBadRequest || status == http.StatusUnprocessableEntity
+}
+
+// hasDimensions 报告返回的向量是否全部为期望维度。
+func hasDimensions(vecs [][]float32, dims int) bool {
+	for _, v := range vecs {
+		if len(v) != dims {
+			return false
+		}
+	}
+	return len(vecs) > 0
 }
 
 func (c *EmbeddingClient) call(ctx context.Context, inputs []string, withDims bool) ([][]float32, error) {

@@ -100,6 +100,26 @@ func (uc *IntegrationUsecase) validateBaseURL(raw string, base interface{ Error(
 	return raw, nil
 }
 
+// sameOrigin 报告两个实例地址是否指向同一个目标（协议 + 主机 + 端口；主机不区分大小写，缺省端口按协议补齐）。
+// 解析不了按不同处理。
+func sameOrigin(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" {
+		return false
+	}
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		if strings.EqualFold(u.Scheme, "http") {
+			return "80"
+		}
+		return "443"
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Hostname(), ub.Hostname()) && port(ua) == port(ub)
+}
+
 func (uc *IntegrationUsecase) normalizeSCM(in *ScmSourceInput, create bool) error {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Description = strings.TrimSpace(in.Description)
@@ -181,6 +201,9 @@ func (uc *IntegrationUsecase) UpdateSCM(ctx context.Context, userID, id string, 
 			return nil, err
 		}
 		token = SecretChange{Set: true, Sealed: sealed}
+	} else if cur.HasToken && !sameOrigin(cur.BaseURL, in.BaseURL) {
+		// 已保存的令牌只属于已保存的实例：改了协议 / 主机 / 端口而不重填令牌，等于把令牌发给新地址。同主机改路径不受影响。
+		return nil, detail(ErrSCMInvalid, "access token: re-enter the access token when the scheme, host or port of base_url changes")
 	}
 	if in.WebhookSecret != nil && *in.WebhookSecret != "" {
 		sealed, err := uc.sealer.Seal(*in.WebhookSecret)
@@ -366,7 +389,8 @@ func (uc *IntegrationUsecase) CreateRegistry(ctx context.Context, userID string,
 
 // UpdateRegistry 编辑镜像仓库。
 func (uc *IntegrationUsecase) UpdateRegistry(ctx context.Context, userID, id string, in RegistryInput, version int32) (*Registry, error) {
-	if _, err := uc.registries.Get(ctx, id); err != nil {
+	cur, err := uc.registries.Get(ctx, id)
+	if err != nil {
 		return nil, err
 	}
 	if err := uc.normalizeRegistry(&in); err != nil {
@@ -379,6 +403,10 @@ func (uc *IntegrationUsecase) UpdateRegistry(ctx context.Context, userID, id str
 			return nil, err
 		}
 		change = SecretChange{Set: true, Sealed: sealed}
+	} else if cur.HasSecret && (!strings.EqualFold(cur.Server, in.Server) || (in.Insecure && !cur.Insecure)) {
+		// 已保存的口令只属于已保存的仓库地址：改了主机 / 端口、或从 HTTPS 改成明文（insecure）而不重填口令，
+		// 等于把口令发给新地址 / 改走明文。改前缀、账号、名称不受影响。
+		return nil, detail(ErrRegistryInvalid, "secret: re-enter the password or token when the server changes or insecure is turned on")
 	}
 	r := &Registry{ID: id, Name: in.Name, Kind: in.Kind, Server: in.Server, Prefix: in.Prefix, Username: in.Username, Insecure: in.Insecure, Enabled: in.Enabled, Description: in.Description}
 	if err := uc.registries.Update(ctx, r, change, version, userID); err != nil {

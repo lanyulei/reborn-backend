@@ -65,7 +65,7 @@ func scanRule(scan func(dest ...any) error) (*biz.Rule, error) {
 }
 
 func (r *ruleRepo) query(ctx context.Context, what, tail string, args []any) ([]*biz.Rule, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+ruleColumns+" FROM incident_rule r WHERE r.delete_time IS NULL"+tail, args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+ruleColumns+" FROM incident_rule r WHERE r.delete_time IS NULL"+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -93,7 +93,7 @@ func (r *ruleRepo) List(ctx context.Context, keyword string, enabled *bool, page
 		where += " AND r.enabled = " + a.add(*enabled)
 	}
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_rule r WHERE r.delete_time IS NULL"+where, a.args...).Scan(&total); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_rule r WHERE r.delete_time IS NULL"+where, a.args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count incident rules: %w", err)
 	}
 	items, err := r.query(ctx, "list incident rules", where+" ORDER BY r.sort, r.create_time LIMIT "+a.add(pageSize)+" OFFSET "+a.add((page-1)*pageSize), a.args)
@@ -107,7 +107,7 @@ func (r *ruleRepo) ListEnabled(ctx context.Context) ([]*biz.Rule, error) {
 
 // Get implements biz.RuleRepo.
 func (r *ruleRepo) Get(ctx context.Context, id string) (*biz.Rule, error) {
-	ru, err := scanRule(r.data.Pool.QueryRow(ctx, "SELECT "+ruleColumns+" FROM incident_rule r WHERE r.id = $1 AND r.delete_time IS NULL", id).Scan)
+	ru, err := scanRule(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+ruleColumns+" FROM incident_rule r WHERE r.id = $1 AND r.delete_time IS NULL", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrRuleNotFound, "get incident rule")
 	}
@@ -119,7 +119,7 @@ func (r *ruleRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Rule, er
 	if len(ids) == 0 {
 		return []*biz.Rule{}, nil
 	}
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+ruleColumns+" FROM incident_rule r WHERE r.id = ANY($1::uuid[])", textArray(ids))
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+ruleColumns+" FROM incident_rule r WHERE r.id = ANY($1::uuid[])", textArray(ids))
 	if err != nil {
 		return nil, fmt.Errorf("list incident rules by ids: %w", err)
 	}
@@ -181,7 +181,7 @@ func (r *ruleRepo) Delete(ctx context.Context, id string, expectVersion int32, a
 // CountPlaybookRefs implements biz.RuleRepo.
 func (r *ruleRepo) CountPlaybookRefs(ctx context.Context, playbookID string) (int, error) {
 	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_rule WHERE delete_time IS NULL AND spec->'action'->>'playbook_id' = $1", playbookID).Scan(&n); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_rule WHERE delete_time IS NULL AND spec->'action'->>'playbook_id' = $1", playbookID).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count rule playbook refs: %w", err)
 	}
 	return n, nil
@@ -190,7 +190,7 @@ func (r *ruleRepo) CountPlaybookRefs(ctx context.Context, playbookID string) (in
 // CountBusinessRefs implements biz.RuleRepo.
 func (r *ruleRepo) CountBusinessRefs(ctx context.Context, businessID string) (int, error) {
 	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_rule WHERE delete_time IS NULL AND spec->'incident'->>'business_id' = $1", businessID).Scan(&n); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_rule WHERE delete_time IS NULL AND spec->'incident'->>'business_id' = $1", businessID).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count rule business refs: %w", err)
 	}
 	return n, nil
@@ -220,7 +220,7 @@ func scanBusiness(scan func(dest ...any) error) (*biz.Business, error) {
 }
 
 func (r *businessRepo) query(ctx context.Context, what, tail string, args []any) ([]*biz.Business, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.delete_time IS NULL"+tail, args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.delete_time IS NULL"+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -248,7 +248,7 @@ func (r *businessRepo) List(ctx context.Context, keyword string, enabled *bool, 
 		where += " AND b.enabled = " + a.add(*enabled)
 	}
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_business b WHERE b.delete_time IS NULL"+where, a.args...).Scan(&total); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_business b WHERE b.delete_time IS NULL"+where, a.args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count incident businesses: %w", err)
 	}
 	items, err := r.query(ctx, "list incident businesses", where+" ORDER BY b.sort, b.name LIMIT "+a.add(pageSize)+" OFFSET "+a.add((page-1)*pageSize), a.args)
@@ -262,7 +262,7 @@ func (r *businessRepo) ListAll(ctx context.Context) ([]*biz.Business, error) {
 
 // Get implements biz.BusinessRepo（含已删除：历史故障仍要显示业务名）。
 func (r *businessRepo) Get(ctx context.Context, id string) (*biz.Business, error) {
-	b, err := scanBusiness(r.data.Pool.QueryRow(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.id = $1", id).Scan)
+	b, err := scanBusiness(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.id = $1", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrBusinessNotFound, "get incident business")
 	}
@@ -274,7 +274,7 @@ func (r *businessRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Busi
 	if len(ids) == 0 {
 		return []*biz.Business{}, nil
 	}
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.id = ANY($1::uuid[])", textArray(ids))
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.id = ANY($1::uuid[])", textArray(ids))
 	if err != nil {
 		return nil, fmt.Errorf("list incident businesses by ids: %w", err)
 	}
@@ -292,7 +292,7 @@ func (r *businessRepo) ListByIDs(ctx context.Context, ids []string) ([]*biz.Busi
 
 // GetByCode implements biz.BusinessRepo.
 func (r *businessRepo) GetByCode(ctx context.Context, code string) (*biz.Business, error) {
-	b, err := scanBusiness(r.data.Pool.QueryRow(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.code = $1 AND b.delete_time IS NULL", code).Scan)
+	b, err := scanBusiness(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+businessColumns+" FROM incident_business b WHERE b.code = $1 AND b.delete_time IS NULL", code).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrBusinessNotFound, "get incident business by code")
 	}
@@ -337,7 +337,7 @@ func (r *businessRepo) Delete(ctx context.Context, id string, expectVersion int3
 // InUse implements biz.BusinessRepo：被活跃 / 已恢复的故障引用的数量（已关闭的不算）。
 func (r *businessRepo) InUse(ctx context.Context, id string) (int, error) {
 	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_record WHERE business_id = $1 AND status <= 4", id).Scan(&n); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_record WHERE business_id = $1 AND status <= 4", id).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count business refs: %w", err)
 	}
 	return n, nil
@@ -374,7 +374,7 @@ func scanPlaybook(scan func(dest ...any) error) (*biz.Playbook, error) {
 }
 
 func (r *playbookRepo) query(ctx context.Context, what, tail string, args []any) ([]*biz.Playbook, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+playbookColumns+" FROM incident_playbook p WHERE "+tail, args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+playbookColumns+" FROM incident_playbook p WHERE "+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -402,7 +402,7 @@ func (r *playbookRepo) List(ctx context.Context, keyword string, enabled *bool, 
 		where += " AND p.enabled = " + a.add(*enabled)
 	}
 	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_playbook p WHERE "+where, a.args...).Scan(&total); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_playbook p WHERE "+where, a.args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count incident playbooks: %w", err)
 	}
 	items, err := r.query(ctx, "list incident playbooks", where+" ORDER BY p.name LIMIT "+a.add(pageSize)+" OFFSET "+a.add((page-1)*pageSize), a.args)
@@ -416,7 +416,7 @@ func (r *playbookRepo) ListEnabled(ctx context.Context) ([]*biz.Playbook, error)
 
 // Get implements biz.PlaybookRepo.
 func (r *playbookRepo) Get(ctx context.Context, id string) (*biz.Playbook, error) {
-	pb, err := scanPlaybook(r.data.Pool.QueryRow(ctx, "SELECT "+playbookColumns+" FROM incident_playbook p WHERE p.id = $1 AND p.delete_time IS NULL", id).Scan)
+	pb, err := scanPlaybook(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+playbookColumns+" FROM incident_playbook p WHERE p.id = $1 AND p.delete_time IS NULL", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrPlaybookNotFound, "get incident playbook")
 	}
@@ -515,7 +515,7 @@ func scanSource(scan func(dest ...any) error) (*biz.Source, error) {
 
 // List implements biz.SourceRepo.
 func (r *sourceRepo) List(ctx context.Context) ([]*biz.Source, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT "+sourceColumns+" FROM incident_source s WHERE s.delete_time IS NULL ORDER BY s.name")
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, "SELECT "+sourceColumns+" FROM incident_source s WHERE s.delete_time IS NULL ORDER BY s.name")
 	if err != nil {
 		return nil, fmt.Errorf("list incident sources: %w", err)
 	}
@@ -533,7 +533,7 @@ func (r *sourceRepo) List(ctx context.Context) ([]*biz.Source, error) {
 
 // Get implements biz.SourceRepo（含已删除：历史故障仍要显示来源名）。
 func (r *sourceRepo) Get(ctx context.Context, id string) (*biz.Source, error) {
-	s, err := scanSource(r.data.Pool.QueryRow(ctx, "SELECT "+sourceColumns+" FROM incident_source s WHERE s.id = $1", id).Scan)
+	s, err := scanSource(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+sourceColumns+" FROM incident_source s WHERE s.id = $1", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrSourceNotFound, "get incident source")
 	}
@@ -542,7 +542,7 @@ func (r *sourceRepo) Get(ctx context.Context, id string) (*biz.Source, error) {
 
 // FindByHash implements biz.SourceRepo.
 func (r *sourceRepo) FindByHash(ctx context.Context, hash []byte) (*biz.Source, error) {
-	s, err := scanSource(r.data.Pool.QueryRow(ctx, "SELECT "+sourceColumns+" FROM incident_source s WHERE s.token_hash = $1 AND s.delete_time IS NULL", hash).Scan)
+	s, err := scanSource(basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT "+sourceColumns+" FROM incident_source s WHERE s.token_hash = $1 AND s.delete_time IS NULL", hash).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrSourceUnauthorized, "find incident source by token")
 	}
@@ -618,7 +618,7 @@ func (r *sourceRepo) Touch(ctx context.Context, id string) error {
 // CountBusinessRefs implements biz.SourceRepo.
 func (r *sourceRepo) CountBusinessRefs(ctx context.Context, businessID string) (int, error) {
 	var n int
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM incident_source WHERE delete_time IS NULL AND business_id = $1", businessID).Scan(&n); err != nil {
+	if err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT count(*) FROM incident_source WHERE delete_time IS NULL AND business_id = $1", businessID).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count source business refs: %w", err)
 	}
 	return n, nil
@@ -639,7 +639,7 @@ func NewSettingRepo(data *basedata.Data) *settingRepo { return &settingRepo{data
 func (r *settingRepo) Get(ctx context.Context) (*biz.Settings, error) {
 	var raw []byte
 	var version int32
-	err := r.data.Pool.QueryRow(ctx, "SELECT spec, version FROM incident_setting WHERE id = 1").Scan(&raw, &version)
+	err := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx, "SELECT spec, version FROM incident_setting WHERE id = 1").Scan(&raw, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return &biz.Settings{Version: 0}, nil
 	}

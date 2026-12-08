@@ -70,6 +70,8 @@ type Observer interface {
 	AddMutesTruncated(ctx context.Context)
 	// AddTruncated 一次缓存加载因超过上限被截断；what 取 Truncated* 常量。
 	AddTruncated(ctx context.Context, what string)
+	// AddActionsSkipped 一轮评估里因超过每轮上限而没有入队事件动作（自动建单 / 触发流程 / AI 摘要）的事件数。
+	AddActionsSkipped(ctx context.Context, n int)
 	// AddInhibitCycles 一次抑制快照里因抑制关系成环而被钉为「未被抑制」的告警数。
 	AddInhibitCycles(ctx context.Context, n int)
 	// ObserveRecord 一次记录规则执行：result 取 Result* 常量；series = 写回的序列数。

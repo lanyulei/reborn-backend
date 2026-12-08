@@ -270,12 +270,15 @@ func TestDocumentChunkSearchFlow(t *testing.T) {
 		}
 		q := make([]float32, biz.EmbeddingDimensions)
 		q[target] = 1
-		vh, err := r.chunks.Vector(ctx, q, false, []string{space.ID}, nil, 3)
+		vh, err := r.chunks.Vector(ctx, q, "m", false, []string{space.ID}, nil, 3)
 		if err != nil || len(vh) == 0 || !strings.Contains(vh[0].Content, "连接池") || vh[0].Score < 0.99 {
 			t.Fatalf("vector hits = %+v, %v", vh, err)
 		}
-		if vh, err = r.chunks.Vector(ctx, q, false, []string{mustID(t)}, nil, 3); err != nil || len(vh) != 0 {
+		if vh, err = r.chunks.Vector(ctx, q, "m", false, []string{mustID(t)}, nil, 3); err != nil || len(vh) != 0 {
 			t.Fatalf("vector outside scope = %v, %v", vh, err)
+		}
+		if vh, err = r.chunks.Vector(ctx, q, "other-model", false, []string{space.ID}, nil, 3); err != nil || len(vh) != 0 {
+			t.Fatalf("vectors of another model must not be compared = %v, %v", vh, err)
 		}
 		// 重发布同样内容：摘要相同的分块复用向量，不需要重新向量化。
 		again := biz.Split(doc.Title, content)
@@ -289,7 +292,7 @@ func TestDocumentChunkSearchFlow(t *testing.T) {
 			t.Fatalf("vectors must be reused after republish: %d left, %v", len(left), err)
 		}
 		wantEmbedded = int64(len(chunks))
-	} else if _, err := r.chunks.Vector(ctx, nil, true, nil, nil, 5); err != nil {
+	} else if _, err := r.chunks.Vector(ctx, nil, "m", true, nil, nil, 5); err != nil {
 		t.Fatalf("vector without pgvector must be a no-op: %v", err)
 	}
 	total2, embedded, err := r.chunks.Counts(ctx)

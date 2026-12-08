@@ -26,6 +26,8 @@ type run struct {
 	tools    []ToolSpec           // 本用户可用工具
 	system   string
 	awaiting bool
+	// stepOutputBytes 当前这一步已回灌的工具结果字节数（见 stepToolOutputBudget）。
+	stepOutputBytes int
 	// routed 工具按模块加载（可用工具很多时）：modules 为可加载的模块，active 为已加载的。
 	routed  bool
 	modules []string
@@ -385,6 +387,7 @@ func (r *run) loop(ctx context.Context) error {
 			}
 			return r.emit(r.done(DoneCompleted))
 		}
+		r.stepOutputBytes = 0
 		for _, ref := range completion.ToolCalls {
 			if err := r.dispatch(ctx, assistant, ref); err != nil {
 				return r.fail(ctx, err)

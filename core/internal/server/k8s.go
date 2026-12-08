@@ -301,10 +301,8 @@ func k8sExecHandler(base context.Context, streams *k8sservice.StreamService, all
 		stopOnShutdown := context.AfterFunc(base, cancel)
 		defer stopOnShutdown()
 
-		watchIdentity(runCtx, cancel, authed, streams.Revalidate, logger)
-
 		connectCtx, connectCancel := context.WithTimeout(runCtx, k8sExecConnectTimeout)
-		plane, err := streams.ConnectExec(connectCtx, ticket, clientIP)
+		plane, grant, err := streams.ConnectExec(connectCtx, ticket, clientIP)
 		connectCancel()
 		if err != nil {
 			ke := kerrors.FromError(err)
@@ -322,6 +320,10 @@ func k8sExecHandler(base context.Context, streams *k8sservice.StreamService, all
 			return nil
 		}
 		defer func() { _ = plane.Close() }()
+
+		// 本入口是匿名路由，authed 里没有登录身份：周期复核按票据签发时记下的用户与集群做
+		// （账号停用、集群停用 / 禁止终端、授权收回都会断开）。
+		watchIdentity(runCtx, cancel, authed, func(c context.Context) error { return streams.RevalidateExec(c, grant) }, logger)
 
 		relayExec(runCtx, cancel, client, plane)
 		_ = client.Close(websocket.StatusNormalClosure, "")

@@ -62,10 +62,17 @@ const (
 	hasExpiredRecordsSQL    = `SELECT EXISTS (SELECT 1 FROM k8s_exec_record WHERE session_id IN (SELECT id FROM k8s_exec_session WHERE ` + expiredByEndTime + `))`
 	purgeExpiredTokensSQL   = `DELETE FROM k8s_agent_token WHERE id IN (SELECT id FROM k8s_agent_token WHERE ` + expiredByExpireTime + ` LIMIT $1)`
 	purgeExpiredSessionsSQL = `DELETE FROM k8s_exec_session WHERE id IN (SELECT id FROM k8s_exec_session WHERE ` + expiredByEndTimePlusGap + ` LIMIT $3)`
-	purgeExpiredRecordsSQL  = `DELETE FROM k8s_exec_record WHERE (session_id, seq) IN (
+	// 通知发件箱：已派发（2）/ 已丢弃（3）且结束超过保留期的行。$1 保留期（秒），$2 批大小。
+	outboxDone             = `status IN (2, 3) AND done_time < now() - make_interval(secs => $1)`
+	hasExpiredOutboxSQL    = `SELECT EXISTS (SELECT 1 FROM k8s_notify_outbox WHERE ` + outboxDone + `)`
+	purgeExpiredOutboxSQL  = `DELETE FROM k8s_notify_outbox WHERE id IN (SELECT id FROM k8s_notify_outbox WHERE ` + outboxDone + ` LIMIT $2)`
+	purgeExpiredRecordsSQL = `DELETE FROM k8s_exec_record WHERE (session_id, seq) IN (
 	   SELECT session_id, seq FROM k8s_exec_record
 	   WHERE session_id IN (SELECT id FROM k8s_exec_session WHERE ` + expiredByEndTime + `) LIMIT $2)`
 )
+
+// outboxRetention 通知发件箱里已派发 / 已丢弃行的保留期。
+const outboxRetention = 30 * 24 * time.Hour
 
 // maintenanceRepo 下线实例清理、审计分区维护与过期数据清理。全部语句幂等，时间取数据库时钟。
 type maintenanceRepo struct {
@@ -158,6 +165,12 @@ func (r *maintenanceRepo) PurgeExpired(ctx context.Context, retention time.Durat
 		return total, fmt.Errorf("reap orphaned exec sessions: %w", err)
 	}
 	total += int(tag.RowsAffected())
+	// 通知发件箱是派发队列不是历史记录：已派发 / 已丢弃的行留 outboxRetention 供排查，之后删除
+	// （与审计保留期无关，恒清理）。幂等键都带时间戳或一次性的 ID，删掉旧行不会让同一事件重发。
+	if purged, _, err = r.deleteExpired(ctx, "purge notify outbox", hasExpiredOutboxSQL, purgeExpiredOutboxSQL, []any{outboxRetention.Seconds()}, deadline); err != nil {
+		return total, err
+	}
+	total += int(purged)
 	if retention <= 0 {
 		return total, nil
 	}

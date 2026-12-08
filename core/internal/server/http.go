@@ -79,6 +79,8 @@ type Services struct {
 	// AIPlane core 对 AI 数据面开放的内部接口（nil = 不挂）；Tools 委托令牌可调用的操作集合（工具目录）。
 	AIPlane *aiplaneservice.PlaneService
 	Tools   DelegationScope
+	// PasswordChange 强制修改预置初始口令的判定（security.force_password_change）；nil 或未开启 = 不拦。
+	PasswordChange *biz.PasswordChangeGate
 }
 
 // AgentServices 智能体域。
@@ -126,6 +128,8 @@ type SystemServices struct {
 	LoginLog *service.LoginLogService
 	// OperationLog 操作日志（接口写操作审计）的检索。
 	OperationLog *service.OperationLogService
+	// Status 系统状态总览（依赖 / 可选能力 / 结构版本 / 引导清单）。
+	Status *service.SystemStatusService
 }
 
 // NotifyServices 通知域。
@@ -240,7 +244,7 @@ var ServicesProviderSet = wire.NewSet(
 
 // NewHTTPServer new an HTTP server.
 // 中间件顺序固定：recovery → tracing → logging → validate →
-// rate-limit → auth → authz → 业务。auth 在 rate-limit 之后：登录含 Argon2id
+// rate-limit → auth → authz → 强制改密（缺省关闭）→ 业务。auth 在 rate-limit 之后：登录含 Argon2id
 // （单次几十毫秒的显著 CPU 成本），限流必须先于认证与密码校验执行以防 DoS；
 // authz 在 auth 之后：授权判定依赖鉴权注入的 claims（deny-by-default）。
 func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *biz.TokenSigner, authzUC *biz.AuthzUsecase,
@@ -257,6 +261,8 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 			operatorMiddleware(),
 			auditMiddleware(audit, logger), // 写操作审计：在 authz 之前，被拒绝的调用也留痕
 			authzMiddleware(authzUC, svc.Tools, logger),
+			// 强制改密在 authz 之后：令牌无效 / 账号停用 / 无权限照旧各报各的，通过了才看口令是不是还是预置的。
+			passwordChangeMiddleware(svc.PasswordChange, logger),
 		),
 		// kratos 缺省把没匹配到的路径交给 http.DefaultServeMux；进程里只要有包 import 了 net/http/pprof（kit/httpx 为
 		// 数据面挂 pprof 就 import 了），/debug/pprof/* 就会不经鉴权暴露出去。切断回退：没注册的路径一律 404。
@@ -267,6 +273,8 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 		//   bodyLimitFilter   通用 8MiB；接口专用上限 / 流式透传由 proto 的 body_limit_bytes 声明（见 bodylimit.go）
 		//   clientIPFilter    来源地址判定一次、放进 ctx（可信代理清单 server.trusted_proxies）
 		http.Filter(bodyLimitFilter, clientIPFilter(proxies)),
+		http.RequestVarsDecoder(httpx.DecodeRequestVars),
+		http.RequestQueryDecoder(httpx.DecodeRequestQuery),
 		http.RequestDecoder(httpx.DecodeRequest),
 		http.ResponseEncoder(httpx.EncodeResponse),
 	}
@@ -298,6 +306,7 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	v1.RegisterSystemConfigServiceHTTPServer(srv, svc.System.Config)
 	v1.RegisterLoginLogServiceHTTPServer(srv, svc.System.LoginLog)
 	v1.RegisterOperationLogServiceHTTPServer(srv, svc.System.OperationLog)
+	v1.RegisterSystemStatusServiceHTTPServer(srv, svc.System.Status)
 	notifyv1.RegisterNotifyChannelServiceHTTPServer(srv, svc.Notify.Channel)
 	notifyv1.RegisterNotifyTemplateServiceHTTPServer(srv, svc.Notify.Template)
 	notifyv1.RegisterNotifyRouteServiceHTTPServer(srv, svc.Notify.Route)

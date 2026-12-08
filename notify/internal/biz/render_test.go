@@ -5,8 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"text/template"
 	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 )
 
 func TestRendererDefaultAndCustom(t *testing.T) {
@@ -140,19 +141,22 @@ func TestRendererFormat(t *testing.T) {
 	}
 }
 
-// TestRendererStopsAfterCancel ctx 结束后模板执行在下一次输出写入处中止（渲染协程不在
-// 超时后继续跑完）。
+// TestRendererStopsAfterCancel ctx 结束后模板执行在下一个动作处中止（没有输出的循环体也一样）。
 func TestRendererStopsAfterCancel(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	tpl, err := template.New("t").Parse("{{range .Samples}}x{{end}}")
+	tpl, err := notifycontract.ParseSandboxedText("t", "{{range .Samples}}x{{end}}", "zero", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rc := RenderContext{Samples: make([]map[string]any, 100)}
-	if _, err := execLimited(ctx, tpl, rc); !errors.Is(err, context.Canceled) {
-		t.Fatalf("execLimited(cancelled) error = %v, want context.Canceled", err)
+	if _, err := execLimited(ctx, tpl, rc); !errors.Is(err, notifycontract.ErrTemplateTimeout) {
+		t.Fatalf("execLimited(cancelled) error = %v, want ErrTemplateTimeout", err)
+	}
+	silent := &Template{ID: "silent", Version: 1, Subject: "s", Body: "{{range .Samples}}{{$x := json $.Payload}}{{end}}"}
+	if _, _, _, err := NewRenderer().Render(ctx, silent, ChannelTypeEmail, rc); !errors.Is(err, ErrRenderTimeout) {
+		t.Fatalf("Render(cancelled, silent loop) error = %v, want ErrRenderTimeout", err)
 	}
 	if out, err := execLimited(context.Background(), tpl, rc); err != nil || len(out) != 100 {
 		t.Fatalf("execLimited() = %d bytes, %v", len(out), err)

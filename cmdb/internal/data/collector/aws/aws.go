@@ -1,5 +1,10 @@
-// Package aws AWS EC2 采集器：DescribeInstances（2016-11-15）Query API，SigV4 签名，NextToken 分页。
-// 只用标准库（encoding/xml 解析响应）。输出固定映射到内置类型 cloud_host。
+// Package aws AWS 采集器：Query API（XML 响应），SigV4 签名，令牌分页。只用标准库（encoding/xml 解析响应）。
+//
+// 采集哪些资源由采集源配置的 resources 决定（缺省只有云主机），各自映射到一个内置类型（见 resources.go）：
+// 云主机 cloud_host（EC2 DescribeInstances）、云数据库 cloud_database（RDS DescribeDBInstances）、
+// 云硬盘 cloud_disk（EC2 DescribeVolumes）、专有网络 cloud_vpc（EC2 DescribeVpcs）、子网 cloud_subnet
+// （EC2 DescribeSubnets）、弹性公网 IP cloud_eip（EC2 DescribeAddresses）、
+// 安全组 cloud_security_group（EC2 DescribeSecurityGroups）。
 package aws
 
 import (
@@ -20,12 +25,18 @@ import (
 )
 
 const (
-	service    = "ec2"
-	apiVersion = "2016-11-15"
 	pageSize   = "1000"
 	maxPages   = 10000
 	maxRetries = 3
 	maxBody    = 16 << 20
+)
+
+// product 一个云产品的接口：服务名（缺省接入地址的主机名前缀，也是签名里的服务名）与 API 版本。
+type product struct{ service, version string }
+
+var (
+	ec2 = product{service: "ec2", version: "2016-11-15"}
+	rds = product{service: "rds", version: "2014-10-31"}
 )
 
 // Collector implements biz.Collector（provider=aws）。
@@ -75,6 +86,10 @@ type (
 			ThreadsPerCore int `xml:"threadsPerCore"`
 		} `xml:"cpuOptions"`
 		Tags []tagItem `xml:"tagSet>item"`
+		// Groups 实例所在的安全组（只在采集源也采集安全组时用来声明关系）。
+		Groups []struct {
+			ID string `xml:"groupId"`
+		} `xml:"groupSet>item"`
 	}
 	describeResponse struct {
 		XMLName      xml.Name      `xml:"DescribeInstancesResponse"`
@@ -84,16 +99,20 @@ type (
 	reservation struct {
 		Instances []instanceItem `xml:"instancesSet>item"`
 	}
+	apiError struct {
+		Code    string `xml:"Code"`
+		Message string `xml:"Message"`
+	}
+	// errorResponse 失败响应：EC2 是 <Response><Errors><Error>，RDS 是 <ErrorResponse><Error>，两种都认。
 	errorResponse struct {
-		XMLName xml.Name `xml:"Response"`
-		Errors  []struct {
-			Code    string `xml:"Code"`
-			Message string `xml:"Message"`
-		} `xml:"Errors>Error"`
+		Errors []apiError `xml:"Errors>Error"`
+		Error  *apiError  `xml:"Error"`
 	}
 )
 
-// Discover implements biz.Collector.
+// Discover implements biz.Collector：逐个地域、逐类资源按页拉取。任何一个地域的任何一类资源失败整次即失败
+// （不进入对账）——把失败的当成「没有」会让那些资源被判消失。多地域里某类资源一条都没采到的地域报给 sink
+// （biz.ScopeSink），由执行器做按地域的空集保护。
 func (c *Collector) Discover(ctx context.Context, src *biz.Source, credential string, sink biz.Sink) error {
 	cfg, err := cmdbcontract.DecodeConfig(cmdbcontract.ProviderAWS, src.Config)
 	if err != nil {
@@ -103,29 +122,88 @@ func (c *Collector) Discover(ctx context.Context, src *biz.Source, credential st
 	if !ok {
 		return errors.New("aws: unexpected config type")
 	}
-	endpoint := ac.Endpoint
-	if endpoint == "" {
-		endpoint = "https://ec2." + ac.Region + ".amazonaws.com"
-	}
-	token := ""
-	for page := 0; page < maxPages; page++ {
-		resp, err := c.describe(ctx, endpoint, ac, credential, token)
-		if err != nil {
-			return err
-		}
-		for i := range resp.Reservations {
-			for j := range resp.Reservations[i].Instances {
-				if err := sink.Put(ctx, toResource(&resp.Reservations[i].Instances[j], ac.Region)); err != nil {
-					return err
+	regions := ac.RegionList()
+	for _, region := range regions {
+		for _, model := range ac.ResourceList() {
+			list, ok := listers[model]
+			if !ok {
+				return fmt.Errorf("aws: resource type %q is not supported", model)
+			}
+			seen, err := list(ctx, c, ac, region, credential, sink)
+			if err != nil {
+				// 错误里带上出错的范围；没有配置多地域 / 资源类型的采集源保持原来的错误文本。
+				if len(ac.Resources) > 0 {
+					err = fmt.Errorf("%s: %w", model, err)
 				}
+				if len(ac.Regions) > 0 {
+					err = fmt.Errorf("region %s: %w", region, err)
+				}
+				return err
+			}
+			if seen == 0 && len(regions) > 1 {
+				biz.ReportEmptyScope(sink, model, cmdbcontract.RegionAttr, region)
 			}
 		}
-		if resp.NextToken == "" {
-			return nil
-		}
-		token = resp.NextToken
 	}
-	return fmt.Errorf("aws: too many pages (>%d)", maxPages)
+	return nil
+}
+
+// endpointFor 某个产品在某个地域的接入地址：配置了 endpoint 就都发到它；否则按产品与地域拼（中国区 cn-* 的
+// 域名是 amazonaws.com.cn）。
+func endpointFor(cfg *cmdbcontract.AWSConfig, p product, region string) string {
+	if cfg.Endpoint != "" {
+		return cfg.Endpoint
+	}
+	if strings.HasPrefix(region, "cn-") {
+		return "https://" + p.service + "." + region + ".amazonaws.com.cn"
+	}
+	return "https://" + p.service + "." + region + ".amazonaws.com"
+}
+
+// listing 一类资源的分页列表接口：产品、动作、每页条数与分页参数名，怎么从一页响应里取出条目与下一页的令牌，
+// 怎么把一条转成资源。
+type listing[T any] struct {
+	product product
+	action  string
+	// sizeParam / size 每页条数的参数名与取值；tokenParam 翻页令牌的参数名（EC2 是 MaxResults / NextToken，
+	// RDS 是 MaxRecords / Marker）。不分页的接口（一次返回全部）三者都留空。
+	sizeParam, size, tokenParam string
+	items                       func(raw []byte) ([]T, string, error)
+	convert                     func(item *T, region string) *biz.Resource
+}
+
+// run 拉取一个地域的全部条目并写入 sink，返回条数。
+func run[T any](ctx context.Context, c *Collector, l listing[T], cfg *cmdbcontract.AWSConfig, region, secret string, sink biz.Sink) (int, error) {
+	endpoint := endpointFor(cfg, l.product, region)
+	seen, token := 0, ""
+	for page := 0; page < maxPages; page++ {
+		form := url.Values{"Action": {l.action}, "Version": {l.product.version}}
+		if l.sizeParam != "" {
+			form.Set(l.sizeParam, l.size)
+		}
+		if token != "" {
+			form.Set(l.tokenParam, token)
+		}
+		raw, err := c.call(ctx, endpoint, cfg, region, secret, l.product, form)
+		if err != nil {
+			return seen, err
+		}
+		items, next, err := l.items(raw)
+		if err != nil {
+			return seen, fmt.Errorf("aws: decode response: %w", err)
+		}
+		for i := range items {
+			if err := sink.Put(ctx, l.convert(&items[i], region)); err != nil {
+				return seen, err
+			}
+			seen++
+		}
+		if next == "" {
+			return seen, nil
+		}
+		token = next
+	}
+	return seen, fmt.Errorf("aws: too many pages (>%d)", maxPages)
 }
 
 func toResource(in *instanceItem, region string) *biz.Resource {
@@ -151,7 +229,8 @@ func toResource(in *instanceItem, region string) *biz.Resource {
 	return &biz.Resource{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.InstanceID, Name: name, Attrs: attrs}
 }
 
-func (c *Collector) describe(ctx context.Context, endpoint string, cfg *cmdbcontract.AWSConfig, secret, token string) (*describeResponse, error) {
+// call 调一次接口，返回响应体；5xx / 网络错误 / 限流重试 ≤ maxRetries 次。
+func (c *Collector) call(ctx context.Context, endpoint string, cfg *cmdbcontract.AWSConfig, region, secret string, p product, form url.Values) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		if attempt > 0 {
@@ -161,9 +240,9 @@ func (c *Collector) describe(ctx context.Context, endpoint string, cfg *cmdbcont
 			case <-time.After(time.Duration(attempt) * 500 * time.Millisecond):
 			}
 		}
-		resp, retry, err := c.describeOnce(ctx, endpoint, cfg, secret, token)
+		raw, retry, err := c.callOnce(ctx, endpoint, cfg, region, secret, p, form)
 		if err == nil {
-			return resp, nil
+			return raw, nil
 		}
 		lastErr = err
 		if !retry || ctx.Err() != nil {
@@ -173,11 +252,7 @@ func (c *Collector) describe(ctx context.Context, endpoint string, cfg *cmdbcont
 	return nil, lastErr
 }
 
-func (c *Collector) describeOnce(ctx context.Context, endpoint string, cfg *cmdbcontract.AWSConfig, secret, token string) (*describeResponse, bool, error) {
-	form := url.Values{"Action": {"DescribeInstances"}, "Version": {apiVersion}, "MaxResults": {pageSize}}
-	if token != "" {
-		form.Set("NextToken", token)
-	}
+func (c *Collector) callOnce(ctx context.Context, endpoint string, cfg *cmdbcontract.AWSConfig, region, secret string, p product, form url.Values) ([]byte, bool, error) {
 	body := form.Encode()
 	u, err := url.Parse(endpoint)
 	if err != nil {
@@ -189,7 +264,7 @@ func (c *Collector) describeOnce(ctx context.Context, endpoint string, cfg *cmdb
 		"host":         u.Host,
 		"x-amz-date":   now.Format("20060102T150405Z"),
 	}
-	auth := Authorization(http.MethodPost, "/", "", headers, sha256Hex([]byte(body)), now, cfg.Region, service, cfg.AccessKeyID, secret)
+	auth := Authorization(http.MethodPost, "/", "", headers, sha256Hex([]byte(body)), now, region, p.service, cfg.AccessKeyID, secret)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(endpoint, "/")+"/", strings.NewReader(body))
 	if err != nil {
 		return nil, false, err
@@ -209,17 +284,18 @@ func (c *Collector) describeOnce(ctx context.Context, endpoint string, cfg *cmdb
 	if resp.StatusCode != http.StatusOK {
 		var er errorResponse
 		code, msg := "", ""
-		if xml.Unmarshal(raw, &er) == nil && len(er.Errors) > 0 {
-			code, msg = er.Errors[0].Code, er.Errors[0].Message
+		if xml.Unmarshal(raw, &er) == nil {
+			switch {
+			case len(er.Errors) > 0:
+				code, msg = er.Errors[0].Code, er.Errors[0].Message
+			case er.Error != nil:
+				code, msg = er.Error.Code, er.Error.Message
+			}
 		}
-		retry := resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || code == "RequestLimitExceeded"
+		retry := resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || code == "RequestLimitExceeded" || code == "Throttling"
 		return nil, retry, fmt.Errorf("aws: %s (%s) status %d", code, msg, resp.StatusCode)
 	}
-	var out describeResponse
-	if err := xml.Unmarshal(raw, &out); err != nil {
-		return nil, false, fmt.Errorf("aws: decode response: %w", err)
-	}
-	return &out, false, nil
+	return raw, false, nil
 }
 
 func sha256Hex(b []byte) string { return sigv4.HashHex(b) }

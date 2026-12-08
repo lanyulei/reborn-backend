@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"regexp"
@@ -122,13 +123,39 @@ func auditRequest(req any) (target, body string) {
 	if err != nil {
 		return "", ""
 	}
+	// NUL 进不了 jsonb / text 列（PG 拒绝 \u0000），而审计是整批 COPY：一行带 NUL 就让同批其它人的审计一起丢。
+	// 入口已经拒绝 NUL，这里是兜底——审计不能依赖入口没有漏网的编码。
+	raw = stripNULEscape(raw)
 	if len(raw) > maxAuditRequestBytes {
 		// 截断后不再是合法 JSON：包成字符串对象，保留头部便于排查。
 		cut := strings.ToValidUTF8(string(raw[:maxAuditRequestBytes]), "")
 		truncated, _ := protojsonString(cut + "…(truncated)")
 		raw = []byte(`{"_truncated":` + truncated + `}`)
 	}
-	return auditTarget(clone.ProtoReflect()), string(raw)
+	return strings.ReplaceAll(auditTarget(clone.ProtoReflect()), "\x00", ""), string(raw)
+}
+
+// stripNULEscape 去掉 JSON 文本里的 NUL 转义（\u0000）。按转义对从左到右扫，`\\u0000`（转义的反斜杠 + 字面
+// u0000）不动；去掉后仍是合法 JSON。
+func stripNULEscape(raw []byte) []byte {
+	esc := []byte(`\u0000`)
+	if !bytes.Contains(raw, esc) {
+		return raw
+	}
+	out := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); {
+		switch {
+		case bytes.HasPrefix(raw[i:], esc):
+			i += len(esc)
+		case raw[i] == '\\' && i+1 < len(raw):
+			out = append(out, raw[i], raw[i+1])
+			i += 2
+		default:
+			out = append(out, raw[i])
+			i++
+		}
+	}
+	return out
 }
 
 // auditTarget 对象标识：顶层字符串字段 id，否则第一个以 _id 结尾的顶层字符串字段。

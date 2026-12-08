@@ -47,7 +47,7 @@ func (uc *IncidentUsecase) Update(ctx context.Context, userID, id string, in Upd
 	if err := uc.checkAffected(ctx, userID, checked); err != nil {
 		return nil, err
 	}
-	return uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	return uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canHandle() {
 			return ErrForbidden
 		}
@@ -106,7 +106,7 @@ func (uc *IncidentUsecase) ChangeSeverity(ctx context.Context, userID, id string
 	if err != nil {
 		return nil, err
 	}
-	return uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	return uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		if !a.canManage() {
 			return ErrForbidden
 		}
@@ -200,7 +200,7 @@ func (uc *IncidentUsecase) Transition(ctx context.Context, userID, id string, in
 		return nil, err
 	}
 	in.Note = cleanText(in.Note)
-	return uc.userMutate(ctx, userID, id, func(m *mutation, a access) error {
+	return uc.userMutate(ctx, userID, id, func(ctx context.Context, m *mutation, a access) error {
 		return uc.transition(ctx, m, a, in, settings)
 	})
 }

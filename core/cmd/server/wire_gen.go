@@ -36,10 +36,11 @@ import (
 	data10 "github.com/lanyulei/reborn/backend/core/internal/data/job"
 	data8 "github.com/lanyulei/reborn/backend/core/internal/data/k8s"
 	data12 "github.com/lanyulei/reborn/backend/core/internal/data/knowledge"
-	data15 "github.com/lanyulei/reborn/backend/core/internal/data/monitor"
+	data14 "github.com/lanyulei/reborn/backend/core/internal/data/monitor"
 	data3 "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	data9 "github.com/lanyulei/reborn/backend/core/internal/data/oncall"
-	data14 "github.com/lanyulei/reborn/backend/core/internal/data/plugin"
+	data15 "github.com/lanyulei/reborn/backend/core/internal/data/plugin"
+	"github.com/lanyulei/reborn/backend/core/internal/data/statusfacts"
 	data2 "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	data5 "github.com/lanyulei/reborn/backend/core/internal/data/ticket"
 	data6 "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
@@ -377,6 +378,59 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	operationLogRepo := data2.NewOperationLogRepo(dataData)
 	operationLogUsecase := biz.NewOperationLogUsecase(operationLogRepo)
 	operationLogService := service.NewOperationLogService(operationLogUsecase)
+	natsbusBus, cleanup2, err := data.NewBus(bus, logger)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	healthProbe := data.NewHealthProbe(dataData, natsbusBus)
+	statusFacts := data2.NewStatusFacts()
+	dataStatusFacts := data3.NewStatusFacts()
+	statusFacts2 := data14.NewStatusFacts()
+	statusFacts3 := data8.NewStatusFacts()
+	statusFacts4 := data7.NewStatusFacts()
+	statusFacts5 := data9.NewStatusFacts()
+	statusFacts6 := data12.NewStatusFacts()
+	deps := statusfacts.Deps{
+		System:    statusFacts,
+		Notify:    dataStatusFacts,
+		Monitor:   statusFacts2,
+		K8s:       statusFacts3,
+		Cmdb:      statusFacts4,
+		Oncall:    statusFacts5,
+		Knowledge: statusFacts6,
+	}
+	v := statusfacts.Collect(deps)
+	statusFactsRepo, err := data.NewStatusFactsRepo(dataData, v)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	aiplaneClient, err := aiplane.New(ai, logger)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	aiPlaneProbe := biz3.NewAIPlaneProbe(aiplaneClient)
+	passwordChangeGate, err := biz.NewPasswordChangeGate(security, userRepo)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	statusSettings := biz3.NewStatusSettings(k8S, knowledge)
+	statusDeps := biz.StatusDeps{
+		Infra:    healthProbe,
+		Facts:    statusFactsRepo,
+		AI:       aiPlaneProbe,
+		Gate:     passwordChangeGate,
+		Settings: statusSettings,
+		Logger:   logger,
+	}
+	statusUsecase := biz.NewStatusUsecase(statusDeps)
+	systemStatusService := service.NewSystemStatusService(statusUsecase)
 	systemServices := server.SystemServices{
 		User:         userService,
 		Role:         roleService,
@@ -385,14 +439,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Config:       systemConfigService,
 		LoginLog:     loginLogService,
 		OperationLog: operationLogService,
+		Status:       systemStatusService,
 	}
 	secretBox := data3.NewSecretBox(box)
 	channelRepo := data3.NewChannelRepo(dataData, secretBox)
 	routeRepo := data3.NewRouteRepo(dataData)
-	bundleRepo := data14.NewBundleRepo(dataData)
+	bundleRepo := data15.NewBundleRepo(dataData)
 	syncSourceRepo := data7.NewSyncSourceRepo(dataData)
-	v := biz3.NewPluginUsageCheckers(syncSourceRepo, channelRepo)
-	bundleUsecase := biz14.NewBundleUsecase(bundleRepo, v)
+	v2 := biz3.NewPluginUsageCheckers(syncSourceRepo, channelRepo)
+	bundleUsecase := biz14.NewBundleUsecase(bundleRepo, v2)
 	pluginCatalog := biz3.NewNotifyPluginCatalog(bundleUsecase)
 	channelUsecase := biz2.NewPluginChannelUsecase(channelRepo, eventRepo, routeRepo, pluginCatalog, policy)
 	channelHealthRepo := data3.NewChannelHealthRepo(dataData)
@@ -435,11 +490,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Dispatch:     notifyDispatchService,
 		DeliveryLog:  notifyDeliveryLogService,
 		DeadLetter:   notifyDeadLetterService,
-	}
-	aiplaneClient, err := aiplane.New(ai, logger)
-	if err != nil {
-		cleanup()
-		return nil, nil, err
 	}
 	accounts := biz3.NewAIAccounts(userUsecase)
 	chunkRepo := data12.NewChunkRepo(dataData, logger)
@@ -494,6 +544,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	webhookSender := data13.NewWebhookSender(policy)
 	siteURL, err := biz3.NewIncidentSiteURL(monitor)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -525,11 +576,11 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Site:       siteURL,
 		Logger:     logger,
 	}
-	alertFeedRepo := data15.NewAlertFeedRepo(dataData)
-	alertRepo := data15.NewAlertRepo(dataData)
-	alertOpsRepo := data15.NewAlertOpsRepo(dataData)
-	roleScopeRepo := data15.NewRoleScopeRepo(dataData)
-	groupRepo2 := data15.NewGroupRepo(dataData)
+	alertFeedRepo := data14.NewAlertFeedRepo(dataData)
+	alertRepo := data14.NewAlertRepo(dataData)
+	alertOpsRepo := data14.NewAlertOpsRepo(dataData)
+	roleScopeRepo := data14.NewRoleScopeRepo(dataData)
+	groupRepo2 := data14.NewGroupRepo(dataData)
 	scopeUsecase2 := biz15.NewScopeUsecase(authzUsecase, roleScopeRepo, groupRepo2)
 	alerts := biz3.NewIncidentAlerts(alertFeedRepo, alertRepo, alertOpsRepo, scopeUsecase2)
 	matcherCompiler := biz3.NewIncidentMatchers()
@@ -623,6 +674,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	catalogUsecase, err := biz4.NewCatalogUsecase(catalogDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -641,7 +693,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Actions:   ticketRepo,
 		Handlers:  actionHandlers,
 	}
-	deps := biz4.Deps{
+	bizDeps := biz4.Deps{
 		Catalog:  catalogRepo,
 		Store:    ticketRepo,
 		Reader:   ticketRepo,
@@ -653,8 +705,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Txs:      txManager,
 		Ext:      extensions,
 	}
-	bizUsecase, err := biz4.NewUsecase(deps)
+	bizUsecase, err := biz4.NewUsecase(bizDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -724,6 +777,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	triggerUsecase, err := biz16.NewTriggerUsecase(triggerDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -749,6 +803,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	settingsUsecase := biz12.NewSettingsUsecase(dataSettingRepo)
 	incidentUsecase, err := biz12.NewIncidentUsecase(coreDeps, bizIntegrationDeps, settingsUsecase)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -764,11 +819,13 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	mcpUsecase, err := biz16.NewMcpUsecase(mcpDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	catalog, err := service3.NewToolCatalog()
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -856,9 +913,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Catalog: catalogService,
 		Ticket:  ticketService,
 	}
-	datasourceRepo := data15.NewDatasourceRepo(dataData)
-	dataSecretBox := data15.NewSecretBox(box)
-	queryClient := data15.NewQueryClient(monitor, policy)
+	datasourceRepo := data14.NewDatasourceRepo(dataData)
+	dataSecretBox := data14.NewSecretBox(box)
+	queryClient := data14.NewQueryClient(monitor, policy)
 	permissions2 := permissionGates.Monitor
 	datasourceDeps := biz15.DatasourceDeps{
 		Repo:   datasourceRepo,
@@ -872,10 +929,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	bizRoleDirectory := roleDirectories.Monitor
 	bizGroupUsecase := biz15.NewGroupUsecase(scopeUsecase2, groupRepo2, roleScopeRepo, bizRoleDirectory, directoryUsecase)
 	ruleGroupService := service10.NewRuleGroupService(bizGroupUsecase)
-	dataRuleRepo := data15.NewRuleRepo(dataData)
-	ruleVersionRepo := data15.NewRuleVersionRepo(dataData)
-	evalRepo := data15.NewEvalRepo(dataData)
-	escalationRepo := data15.NewEscalationRepo(dataData)
+	dataRuleRepo := data14.NewRuleRepo(dataData)
+	ruleVersionRepo := data14.NewRuleVersionRepo(dataData)
+	evalRepo := data14.NewEvalRepo(dataData)
+	escalationRepo := data14.NewEscalationRepo(dataData)
 	bizTickets := biz3.NewMonitorTickets(ticketPort)
 	bizWorkflows := biz3.NewMonitorWorkflows(workflowPort)
 	ruleDeps := biz15.RuleDeps{
@@ -895,13 +952,13 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	targetSource := biz3.NewMonitorTargets(oncallPort, deptUsecase, directoryUsecase)
 	bizTargetUsecase := biz15.NewTargetUsecase(targetSource)
 	bizCMDB := biz3.NewMonitorCMDB(ciPort, modelUsecase)
-	ciIndexRepo := data15.NewCIIndexRepo(dataData)
+	ciIndexRepo := data14.NewCIIndexRepo(dataData)
 	bizSummarizer := biz3.NewMonitorSummarizer(completer)
 	ruleOptionUsecase := biz15.NewRuleOptionUsecase(bizTickets, bizWorkflows, bizCMDB, ciIndexRepo, bizSummarizer, monitor)
-	muteRepo := data15.NewMuteRepo(dataData)
-	inhibitRepo := data15.NewInhibitRepo(dataData)
-	calendarRepo := data15.NewCalendarRepo(dataData)
-	dataSubscriptionRepo := data15.NewSubscriptionRepo(dataData)
+	muteRepo := data14.NewMuteRepo(dataData)
+	inhibitRepo := data14.NewInhibitRepo(dataData)
+	calendarRepo := data14.NewCalendarRepo(dataData)
+	dataSubscriptionRepo := data14.NewSubscriptionRepo(dataData)
 	oncallGroups := biz3.NewMonitorOncallGroups(oncallPort)
 	routeProbe := biz3.NewMonitorRouteProbe(previewUsecase)
 	simulateDeps := biz15.SimulateDeps{
@@ -926,11 +983,12 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	simulateUsecase, err := biz15.NewSimulateUsecase(simulateDeps, logger, monitor)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	ruleService := service10.ProvideRuleService(ruleUsecase, bizTargetUsecase, ruleOptionUsecase, simulateUsecase)
-	notifyLogRepo := data15.NewNotifyLogRepo(dataData)
+	notifyLogRepo := data14.NewNotifyLogRepo(dataData)
 	alertDecorator := biz15.NewAlertDecorator(directoryUsecase, inhibitRepo, ciIndexRepo, alertOpsRepo)
 	alertDetailDeps := biz15.AlertDetailDeps{
 		Events:   alertOpsRepo,
@@ -1012,20 +1070,20 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	inhibitUsecase := biz15.NewInhibitUsecase(inhibitDeps)
 	inhibitService := service10.NewInhibitService(inhibitUsecase)
-	recordRuleRepo := data15.NewRecordRuleRepo(dataData)
+	recordRuleRepo := data14.NewRecordRuleRepo(dataData)
 	recordRuleUsecase := biz15.NewRecordRuleUsecase(scopeUsecase2, recordRuleRepo, datasourceRepo, directoryUsecase)
 	recordRuleService := service10.NewRecordRuleService(recordRuleUsecase)
-	alertViewRepo := data15.NewAlertViewRepo(dataData)
+	alertViewRepo := data14.NewAlertViewRepo(dataData)
 	alertViewUsecase := biz15.NewAlertViewUsecase(scopeUsecase2, alertViewRepo, directoryUsecase)
 	insightRepo := data11.NewInsightRepo(dataData)
 	changeFeedUsecase := biz10.NewChangeFeedUsecase(insightRepo, releaseUsecase)
-	v2 := biz3.NewMonitorChangeMarks(changeFeedUsecase)
-	changeMarkUsecase := biz15.NewChangeMarkUsecase(v2, logger)
+	v3 := biz3.NewMonitorChangeMarks(changeFeedUsecase)
+	changeMarkUsecase := biz15.NewChangeMarkUsecase(v3, logger)
 	alertViewService := service10.NewAlertViewService(alertViewUsecase, changeMarkUsecase)
-	dataStatsRepo := data15.NewStatsRepo(dataData)
+	dataStatsRepo := data14.NewStatsRepo(dataData)
 	statsUsecase := biz15.NewStatsUsecase(scopeUsecase2, dataStatsRepo, dataRuleRepo, ciIndexRepo)
 	statsService := service10.NewStatsService(statsUsecase)
-	engineRepo := data15.NewEngineRepo(dataData)
+	engineRepo := data14.NewEngineRepo(dataData)
 	engineUsecase := biz15.NewEngineUsecase(scopeUsecase2, engineRepo, ciIndexRepo)
 	engineService := service10.NewEngineService(engineUsecase)
 	p2Services := service10.P2Services{
@@ -1217,32 +1275,38 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	incidentService := service14.NewIncidentService(incidentUsecase)
 	bizRuleUsecase, err := biz12.NewRuleUsecase(coreDeps, bizIntegrationDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	businessUsecase, err := biz12.NewBusinessUsecase(coreDeps, bizIntegrationDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	playbookUsecase, err := biz12.NewPlaybookUsecase(coreDeps, bizIntegrationDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	sourceUsecase, err := biz12.NewSourceUsecase(coreDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	bizWebhookUsecase, err := biz12.NewWebhookUsecase(coreDeps, incidentUsecase)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	serviceConfigService := service14.NewConfigService(bizRuleUsecase, businessUsecase, playbookUsecase, sourceUsecase, bizWebhookUsecase, settingsUsecase, incidentUsecase)
 	proposalUsecase, err := biz12.NewProposalUsecase(coreDeps, bizIntegrationDeps, incidentUsecase, settingsUsecase)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -1259,24 +1323,28 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	updateUsecase, err := biz12.NewUpdateUsecase(coreDeps, bizIntegrationDeps, reviewDeps, incidentUsecase, settingsUsecase)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	updateService := service14.NewUpdateService(updateUsecase)
 	postmortemUsecase, err := biz12.NewPostmortemUsecase(coreDeps, bizIntegrationDeps, reviewDeps, incidentUsecase, settingsUsecase)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	postmortemService := service14.NewPostmortemService(postmortemUsecase)
 	bizStatsUsecase, err := biz12.NewStatsUsecase(coreDeps, reviewDeps, settingsUsecase)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	serviceStatsService := service14.NewStatsService(bizStatsUsecase)
 	bizOpenUsecase, err := biz12.NewOpenUsecase(coreDeps, bizIntegrationDeps, incidentUsecase, settingsUsecase)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -1310,6 +1378,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	bizRunUsecase, err := biz16.NewRunUsecase(bizRunDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -1320,6 +1389,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	distillUsecase, err := biz16.NewDistillUsecase(distillDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -1334,12 +1404,14 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	bizDefinitionUsecase, err := biz16.NewDefinitionUsecase(definitionDeps)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	followupRepo := data16.NewFollowupRepo(dataData)
 	followupUsecase, err := biz16.NewFollowupUsecase(followupRepo)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -1571,6 +1643,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	debugRepo := data11.NewDebugRepo(dataData)
 	cicdplaneClient, err := cicdplane.New(cicd, logger)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -1612,39 +1685,34 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	planeService := service3.NewPlaneService(ai, aiplanePlaneUsecase, bizRunUsecase, logger)
 	serverServices := &server.Services{
-		System:    systemServices,
-		Notify:    notifyServices,
-		Assistant: assistantServices,
-		Cmdb:      cmdbServices,
-		Oncall:    oncallServices,
-		File:      fileService,
-		Workflow:  workflowServices,
-		Ticket:    ticketServices,
-		Monitor:   monitorServices,
-		Job:       jobServices,
-		K8s:       k8sServices,
-		Knowledge: knowledgeServices,
-		Incident:  services,
-		Plugin:    pluginBundleService,
-		Agent:     agentServices,
-		Cicd:      cicdServices,
-		AIPlane:   planeService,
-		Tools:     catalog,
+		System:         systemServices,
+		Notify:         notifyServices,
+		Assistant:      assistantServices,
+		Cmdb:           cmdbServices,
+		Oncall:         oncallServices,
+		File:           fileService,
+		Workflow:       workflowServices,
+		Ticket:         ticketServices,
+		Monitor:        monitorServices,
+		Job:            jobServices,
+		K8s:            k8sServices,
+		Knowledge:      knowledgeServices,
+		Incident:       services,
+		Plugin:         pluginBundleService,
+		Agent:          agentServices,
+		Cicd:           cicdServices,
+		AIPlane:        planeService,
+		Tools:          catalog,
+		PasswordChange: passwordChangeGate,
 	}
-	natsbusBus, cleanup2, err := data.NewBus(bus, logger)
-	if err != nil {
-		cleanup()
-		return nil, nil, err
-	}
-	healthProbe := data.NewHealthProbe(dataData, natsbusBus)
 	tableStatsRepo := data.NewTableStatsRepo(dataData)
 	dataBacklogs := data5.NewBacklogs(ticketRepo)
 	backlogs2 := data13.NewBacklogs(actionRepo, outboxRepo)
-	dataActionRepo := data15.NewActionRepo(dataData)
-	dataOutboxRepo := data15.NewOutboxRepo(dataData)
+	dataActionRepo := data14.NewActionRepo(dataData)
+	dataOutboxRepo := data14.NewOutboxRepo(dataData)
 	busEnabled := data.NewBusEnabled(natsbusBus)
-	engineEventRepo := data15.NewEngineEventRepo(dataData, busEnabled)
-	backlogs3 := data15.NewBacklogs(dataActionRepo, dataOutboxRepo, engineEventRepo)
+	engineEventRepo := data14.NewEngineEventRepo(dataData, busEnabled)
+	backlogs3 := data14.NewBacklogs(dataActionRepo, dataOutboxRepo, engineEventRepo)
 	backlogs4 := data12.NewBacklogs(ingestRepo, indexRepo)
 	backlogs5 := data10.NewBacklogs(fireRepo, statsRepo, dataScheduleRepo)
 	backlogs6 := data8.NewBacklogs(changeRepo)
@@ -1662,8 +1730,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Agent:     backlogs8,
 		Cicd:      backlogs9,
 	}
-	v3 := backlogs.Collect(backlogsDeps)
-	backlogStatsRepo, err := data.NewBacklogStatsRepo(dataData, v3)
+	v4 := backlogs.Collect(backlogsDeps)
+	backlogStatsRepo, err := data.NewBacklogStatsRepo(dataData, v4)
 	if err != nil {
 		cleanup2()
 		cleanup()
@@ -1930,6 +1998,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Probe:      probeUsecase,
 		Drift:      driftUsecase,
 		MRCommands: mrCommandUsecase,
+		Triggers:   triggerUsecase2,
 	}
 	alertProbe := biz3.NewCicdAlertProbe(alertRepo)
 	autoRollbackDeps := biz10.AutoRollbackDeps{

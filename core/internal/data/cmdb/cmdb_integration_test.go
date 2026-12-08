@@ -349,9 +349,13 @@ func TestIntegration_CmdbSyncRepos(t *testing.T) {
 			t.Fatalf("insert run: %v", err)
 		}
 	}
-	list, total, err := runs.ListBySource(ctx, src.ID, 1, 10)
+	list, total, err := runs.ListBySource(ctx, src.ID, "", 1, 10)
 	if err != nil || total != 2 || list[0].Status != "succeeded" || list[0].Discovered != 2 || len(list[0].Errors) != 1 || list[0].Errors[0].Reason != "conflict" {
 		t.Fatalf("list runs = %+v total=%d err=%v", list, total, err)
+	}
+	list, total, err = runs.ListBySource(ctx, src.ID, "failed", 1, 10)
+	if err != nil || total != 1 || len(list) != 1 || list[0].Status != "failed" {
+		t.Fatalf("list failed runs = %+v total=%d err=%v", list, total, err)
 	}
 	if err := sources.SoftDelete(ctx, src.ID, time.Now()); err != nil {
 		t.Fatalf("soft delete: %v", err)

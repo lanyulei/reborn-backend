@@ -769,7 +769,9 @@ type GetRolePermissionsResponse struct {
 	Elements []string `protobuf:"bytes,2,rep,name=elements,proto3" json:"elements,omitempty"`
 	// apis 已授权的接口操作 code（32 位小写 md5 hex）直接绑定列表，即角色
 	// 接口授权的全部来源（菜单/元素不级联产生接口授权）。
-	Apis          []string `protobuf:"bytes,3,rep,name=apis,proto3" json:"apis,omitempty"`
+	Apis []string `protobuf:"bytes,3,rep,name=apis,proto3" json:"apis,omitempty"`
+	// update_time 角色的更新时间（授权保存也会刷新它）；保存授权时作为 base_update_time 回传即可检测并发修改。
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -825,6 +827,13 @@ func (x *GetRolePermissionsResponse) GetApis() []string {
 	return nil
 }
 
+func (x *GetRolePermissionsResponse) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
 // SetRolePermissionsRequest 全量覆盖角色权限请求；三类均传空表示清空授权。
 type SetRolePermissionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -841,9 +850,12 @@ type SetRolePermissionsRequest struct {
 	// 全量集合，上限 2048 条；元素须在 ListOperations 枚举范围内（service 层
 	// 校验）。统一用 code 而非 name 定位接口，规避字符集兼容问题。上限须大于
 	// 可授权接口总数。
-	Apis          []string `protobuf:"bytes,4,rep,name=apis,proto3" json:"apis,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Apis []string `protobuf:"bytes,4,rep,name=apis,proto3" json:"apis,omitempty"`
+	// base_update_time 编辑所基于的角色 update_time（取自 GetRolePermissions）；提供时角色或其授权若已被他人修改
+	// 则返回 409 ROLE_GRANT_CONFLICT，不提供则不校验、直接覆盖。
+	BaseUpdateTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=base_update_time,json=baseUpdateTime,proto3,oneof" json:"base_update_time,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SetRolePermissionsRequest) Reset() {
@@ -904,9 +916,18 @@ func (x *SetRolePermissionsRequest) GetApis() []string {
 	return nil
 }
 
+func (x *SetRolePermissionsRequest) GetBaseUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.BaseUpdateTime
+	}
+	return nil
+}
+
 // SetRolePermissionsResponse 全量覆盖角色权限响应。
 type SetRolePermissionsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// update_time 保存后角色的更新时间（下一次保存的 base_update_time）。
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -939,6 +960,13 @@ func (x *SetRolePermissionsResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SetRolePermissionsResponse.ProtoReflect.Descriptor instead.
 func (*SetRolePermissionsResponse) Descriptor() ([]byte, []int) {
 	return file_system_v1_role_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *SetRolePermissionsResponse) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
 }
 
 // ListOperationsRequest 枚举接口操作请求（无参数）。
@@ -1391,17 +1419,23 @@ const file_system_v1_role_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x0f.system.v1.RoleR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"5\n" +
 	"\x19GetRolePermissionsRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"b\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x9f\x01\n" +
 	"\x1aGetRolePermissionsResponse\x12\x14\n" +
 	"\x05menus\x18\x01 \x03(\tR\x05menus\x12\x1a\n" +
 	"\belements\x18\x02 \x03(\tR\belements\x12\x12\n" +
-	"\x04apis\x18\x03 \x03(\tR\x04apis\"\x80\x02\n" +
+	"\x04apis\x18\x03 \x03(\tR\x04apis\x12;\n" +
+	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\"\xe0\x02\n" +
 	"\x19SetRolePermissionsRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12;\n" +
 	"\x05menus\x18\x02 \x03(\tB%\xbaH\"\x92\x01\x1f\x10\x80\x02\"\x1ar\x18\x10\x02\x18@2\x12^[a-z0-9_.]{2,64}$R\x05menus\x12A\n" +
 	"\belements\x18\x03 \x03(\tB%\xbaH\"\x92\x01\x1f\x10\x80\b\"\x1ar\x18\x10\x02\x18@2\x12^[a-z0-9_.]{2,64}$R\belements\x12I\n" +
-	"\x04apis\x18\x04 \x03(\tB5\xbaH2\x92\x01/\x10\x80\x10\"*r(\x10\x05\x18\x80\x012!^[a-z][a-z0-9]*(\\.[a-z0-9_]+){2}$R\x04apis\"\x1c\n" +
-	"\x1aSetRolePermissionsResponse\"\x17\n" +
+	"\x04apis\x18\x04 \x03(\tB5\xbaH2\x92\x01/\x10\x80\x10\"*r(\x10\x05\x18\x80\x012!^[a-z][a-z0-9]*(\\.[a-z0-9_]+){2}$R\x04apis\x12I\n" +
+	"\x10base_update_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x0ebaseUpdateTime\x88\x01\x01B\x13\n" +
+	"\x11_base_update_time\"Y\n" +
+	"\x1aSetRolePermissionsResponse\x12;\n" +
+	"\vupdate_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\"\x17\n" +
 	"\x15ListOperationsRequest\"u\n" +
 	"\tOperation\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
@@ -1487,34 +1521,37 @@ var file_system_v1_role_proto_depIdxs = []int32{
 	1,  // 3: system.v1.UpdateRoleRequest.biz_scope:type_name -> system.v1.BizScope
 	0,  // 4: system.v1.GetRoleResponse.role:type_name -> system.v1.Role
 	0,  // 5: system.v1.ListRolesResponse.items:type_name -> system.v1.Role
-	17, // 6: system.v1.ListOperationsResponse.operations:type_name -> system.v1.Operation
-	17, // 7: system.v1.CatalogElement.operations:type_name -> system.v1.Operation
-	17, // 8: system.v1.CatalogMenu.default_operations:type_name -> system.v1.Operation
-	20, // 9: system.v1.CatalogMenu.elements:type_name -> system.v1.CatalogElement
-	21, // 10: system.v1.ListPermissionCatalogResponse.menus:type_name -> system.v1.CatalogMenu
-	2,  // 11: system.v1.RoleService.CreateRole:input_type -> system.v1.CreateRoleRequest
-	4,  // 12: system.v1.RoleService.UpdateRole:input_type -> system.v1.UpdateRoleRequest
-	6,  // 13: system.v1.RoleService.DeleteRole:input_type -> system.v1.DeleteRoleRequest
-	8,  // 14: system.v1.RoleService.GetRole:input_type -> system.v1.GetRoleRequest
-	10, // 15: system.v1.RoleService.ListRoles:input_type -> system.v1.ListRolesRequest
-	12, // 16: system.v1.RoleService.GetRolePermissions:input_type -> system.v1.GetRolePermissionsRequest
-	14, // 17: system.v1.RoleService.SetRolePermissions:input_type -> system.v1.SetRolePermissionsRequest
-	16, // 18: system.v1.RoleService.ListOperations:input_type -> system.v1.ListOperationsRequest
-	19, // 19: system.v1.RoleService.ListPermissionCatalog:input_type -> system.v1.ListPermissionCatalogRequest
-	3,  // 20: system.v1.RoleService.CreateRole:output_type -> system.v1.CreateRoleResponse
-	5,  // 21: system.v1.RoleService.UpdateRole:output_type -> system.v1.UpdateRoleResponse
-	7,  // 22: system.v1.RoleService.DeleteRole:output_type -> system.v1.DeleteRoleResponse
-	9,  // 23: system.v1.RoleService.GetRole:output_type -> system.v1.GetRoleResponse
-	11, // 24: system.v1.RoleService.ListRoles:output_type -> system.v1.ListRolesResponse
-	13, // 25: system.v1.RoleService.GetRolePermissions:output_type -> system.v1.GetRolePermissionsResponse
-	15, // 26: system.v1.RoleService.SetRolePermissions:output_type -> system.v1.SetRolePermissionsResponse
-	18, // 27: system.v1.RoleService.ListOperations:output_type -> system.v1.ListOperationsResponse
-	22, // 28: system.v1.RoleService.ListPermissionCatalog:output_type -> system.v1.ListPermissionCatalogResponse
-	20, // [20:29] is the sub-list for method output_type
-	11, // [11:20] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	23, // 6: system.v1.GetRolePermissionsResponse.update_time:type_name -> google.protobuf.Timestamp
+	23, // 7: system.v1.SetRolePermissionsRequest.base_update_time:type_name -> google.protobuf.Timestamp
+	23, // 8: system.v1.SetRolePermissionsResponse.update_time:type_name -> google.protobuf.Timestamp
+	17, // 9: system.v1.ListOperationsResponse.operations:type_name -> system.v1.Operation
+	17, // 10: system.v1.CatalogElement.operations:type_name -> system.v1.Operation
+	17, // 11: system.v1.CatalogMenu.default_operations:type_name -> system.v1.Operation
+	20, // 12: system.v1.CatalogMenu.elements:type_name -> system.v1.CatalogElement
+	21, // 13: system.v1.ListPermissionCatalogResponse.menus:type_name -> system.v1.CatalogMenu
+	2,  // 14: system.v1.RoleService.CreateRole:input_type -> system.v1.CreateRoleRequest
+	4,  // 15: system.v1.RoleService.UpdateRole:input_type -> system.v1.UpdateRoleRequest
+	6,  // 16: system.v1.RoleService.DeleteRole:input_type -> system.v1.DeleteRoleRequest
+	8,  // 17: system.v1.RoleService.GetRole:input_type -> system.v1.GetRoleRequest
+	10, // 18: system.v1.RoleService.ListRoles:input_type -> system.v1.ListRolesRequest
+	12, // 19: system.v1.RoleService.GetRolePermissions:input_type -> system.v1.GetRolePermissionsRequest
+	14, // 20: system.v1.RoleService.SetRolePermissions:input_type -> system.v1.SetRolePermissionsRequest
+	16, // 21: system.v1.RoleService.ListOperations:input_type -> system.v1.ListOperationsRequest
+	19, // 22: system.v1.RoleService.ListPermissionCatalog:input_type -> system.v1.ListPermissionCatalogRequest
+	3,  // 23: system.v1.RoleService.CreateRole:output_type -> system.v1.CreateRoleResponse
+	5,  // 24: system.v1.RoleService.UpdateRole:output_type -> system.v1.UpdateRoleResponse
+	7,  // 25: system.v1.RoleService.DeleteRole:output_type -> system.v1.DeleteRoleResponse
+	9,  // 26: system.v1.RoleService.GetRole:output_type -> system.v1.GetRoleResponse
+	11, // 27: system.v1.RoleService.ListRoles:output_type -> system.v1.ListRolesResponse
+	13, // 28: system.v1.RoleService.GetRolePermissions:output_type -> system.v1.GetRolePermissionsResponse
+	15, // 29: system.v1.RoleService.SetRolePermissions:output_type -> system.v1.SetRolePermissionsResponse
+	18, // 30: system.v1.RoleService.ListOperations:output_type -> system.v1.ListOperationsResponse
+	22, // 31: system.v1.RoleService.ListPermissionCatalog:output_type -> system.v1.ListPermissionCatalogResponse
+	23, // [23:32] is the sub-list for method output_type
+	14, // [14:23] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_system_v1_role_proto_init() }
@@ -1526,6 +1563,7 @@ func file_system_v1_role_proto_init() {
 	file_system_v1_role_proto_msgTypes[2].OneofWrappers = []any{}
 	file_system_v1_role_proto_msgTypes[4].OneofWrappers = []any{}
 	file_system_v1_role_proto_msgTypes[10].OneofWrappers = []any{}
+	file_system_v1_role_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -160,6 +160,29 @@ func TestMakeSnippet(t *testing.T) {
 	}
 }
 
+// 大小写折叠后 UTF-8 字节长度变化的字符（Ⱥ 变长、K 开尔文符号变短）不得越界，也不得让高亮错位。
+func TestMarkTermsCaseFoldByteLength(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, window string
+		terms        []string
+		want         string
+	}{
+		{"lower grows", "ȺȺȺȺ foo", []string{"foo"}, "ȺȺȺȺ <mark>foo</mark>"},
+		{"lower shrinks", "\u212a\u212a\u212a foo bar", []string{"foo"}, "\u212a\u212a\u212a <mark>foo</mark> bar"},
+		{"match the folded rune", "xȺy", []string{"ⱥ"}, "x<mark>Ⱥ</mark>y"},
+		{"ascii case", "Nginx 502", []string{"nginx", "502"}, "<mark>Nginx</mark> <mark>502</mark>"},
+		{"invalid utf8", "a\xffb foo", []string{"foo"}, "a\ufffdb <mark>foo</mark>"},
+		{"no hit escapes", "<b>Ⱥ", []string{"zz"}, "&lt;b&gt;Ⱥ"},
+	}
+	for _, c := range cases {
+		if got := markTerms(c.window, c.terms); got != c.want {
+			t.Errorf("%s: markTerms(%q) = %q, want %q", c.name, c.window, got, c.want)
+		}
+		_ = makeSnippet(c.window, c.terms)
+	}
+}
+
 func TestEmbedGuard(t *testing.T) {
 	t.Parallel()
 	g := NewEmbedGuard()

@@ -80,6 +80,21 @@ type Sink interface {
 	Put(ctx context.Context, r *Resource) error
 }
 
+// ScopeSink Sink 的可选能力：采集器把一次采集拆成多个范围（如云厂商的多个地域）逐个拉取时，用它报告
+// 「这个范围里某类资源一条都没采到」。执行器据此做按范围的空集保护（见 WorkerUsecase.guardEmptyScopes）：
+// 该类型整体非空时，单个范围的空结果分不清是「资源真的下线了」还是「凭据失去了这个范围的可见性」。
+type ScopeSink interface {
+	// EmptyScope 报告类型 modelCode 在属性 attr 取值为 value 的范围里本次为空（attr 是采集器输出的属性键，如 region）。
+	EmptyScope(modelCode, attr, value string)
+}
+
+// ReportEmptyScope 向 sink 报告一个空范围；sink 不支持该能力时什么都不做。
+func ReportEmptyScope(sink Sink, modelCode, attr, value string) {
+	if s, ok := sink.(ScopeSink); ok {
+		s.EmptyScope(modelCode, attr, value)
+	}
+}
+
 // Collector 采集器接口：每个提供方一个实现（data/collector/<provider>），注册即可用。
 type Collector interface {
 	Provider() string
@@ -176,6 +191,8 @@ type ReconcileRepo interface {
 	ReconcileModel(ctx context.Context, p ReconcileParams) (Counts, []cmdbcontract.RunError, error)
 	// HasActive 报告该来源在该类型下是否仍有未退役、未删除的资源（按类型空集保护的告警依据）。
 	HasActive(ctx context.Context, modelCode, source string) (bool, error)
+	// HasActiveScoped 同 HasActive，但只看属性 attr 取值为 value 的资源（按范围空集保护的判定依据）。
+	HasActiveScoped(ctx context.Context, modelCode, source, attr, value string) (bool, error)
 	// ReconcileRelations 按暂存声明同步关系：同源同类型多余关系删除、缺失关系插入（一事务）。
 	ReconcileRelations(ctx context.Context, runID, source string) error
 }
@@ -193,6 +210,11 @@ type ReconcileParams struct {
 	SyncKeys []string
 	// SkipDisappear 为真时不做消失/退役判定（本次采集整体或该类型为空集、类型停用时的保护）。
 	SkipDisappear bool
+	// KeepScopeAttr / KeepScopeValues 按范围的空集保护：属性 KeepScopeAttr 取值在 KeepScopeValues 里的资源
+	// 本次不做消失 / 退役判定，其余照常（如多地域采集里一条都没采到、而库里还有资源的那些地域）。
+	// KeepScopeValues 为空表示没有受保护的范围。
+	KeepScopeAttr   string
+	KeepScopeValues []string
 }
 
 // CredentialOpener 凭据解密器（data 层以 kit/secretbox 实现；只读）。

@@ -284,15 +284,42 @@ func (r *triggerRepo) TryFireTx(ctx context.Context, tx txrun.Tx, triggerID stri
 	return n == 1, nil
 }
 
-// FireFeed implements biz.TriggerFirer。
+// feedMaxPages 一轮里按 id 翻页处理触发器的页数上限（每页一个事务）。
+const feedMaxPages = 20
+
+// FireFeed implements biz.TriggerFirer：按 id 翻页，一页（limit 个触发器）一个事务，一轮走完全部启用的触发器——
+// 只取 id 最小的一页的话，同类触发器超过一页时后面的永远轮不到。
 func (r *triggerRepo) FireFeed(ctx context.Context, kind string, limit int, fire func(t *biz.FeedTrigger) (*biz.FeedFire, error)) (int, error) {
-	fired := 0
+	fired, after := 0, ""
 	var first error
-	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+	for range feedMaxPages {
+		n, last, got, ferr, err := r.fireFeedPage(ctx, kind, limit, after, fire)
+		if err != nil {
+			return fired, err
+		}
+		fired += n
+		if first == nil {
+			first = ferr
+		}
+		if got < limit {
+			break
+		}
+		after = last
+	}
+	return fired, first
+}
+
+// fireFeedPage 处理 id 在 after 之后的一页触发器：返回入队数、本页最后一个触发器的 id、本页取到的个数、
+// 首个触发器级错误（不中断本页）与事务错误。
+func (r *triggerRepo) fireFeedPage(ctx context.Context, kind string, limit int, after string,
+	fire func(t *biz.FeedTrigger) (*biz.FeedFire, error),
+) (fired int, last string, got int, first, err error) {
+	err = dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx,
 			"SELECT "+triggerColumns+", d.name, t.cursor_time, COALESCE(t.cursor_id::text, '') FROM agent_trigger t"+
 				" JOIN agent_definition d ON d.id = t.agent_id AND d.delete_time IS NULL AND d.enabled"+
-				" WHERE t.enabled AND t.kind = $1 ORDER BY t.id LIMIT $2 FOR UPDATE OF t SKIP LOCKED", kind, limit)
+				" WHERE t.enabled AND t.kind = $1 AND ($3 = '' OR t.id > NULLIF($3, '')::uuid)"+
+				" ORDER BY t.id LIMIT $2 FOR UPDATE OF t SKIP LOCKED", kind, limit, after)
 		if err != nil {
 			return fmt.Errorf("claim %s agent triggers: %w", kind, err)
 		}
@@ -325,7 +352,9 @@ func (r *triggerRepo) FireFeed(ctx context.Context, kind string, limit int, fire
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("claim %s agent triggers: %w", kind, err)
 		}
+		got = len(triggers)
 		for _, ft := range triggers {
+			last = ft.Trigger.ID
 			f, err := fire(ft)
 			if err != nil {
 				if first == nil {
@@ -355,9 +384,10 @@ func (r *triggerRepo) FireFeed(ctx context.Context, kind string, limit int, fire
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		// 事务回滚：本页入队的运行没有落库。
+		return 0, last, got, first, err
 	}
-	return fired, first
+	return fired, last, got, first, nil
 }
 
 var (

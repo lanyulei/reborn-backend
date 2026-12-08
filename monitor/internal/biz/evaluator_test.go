@@ -330,10 +330,12 @@ type fakeObserver struct {
 	// 第二期：各类缓存截断次数、成环的告警数、记录规则的结果、指令的结果、自监控事件数。
 	truncated map[string]int
 	cycles    int
-	records   []string
-	written   int
-	commands  map[string]int
-	engineEvs map[string]int
+	// actionsSkipped 因超过每轮上限而没有入队事件动作的事件数。
+	actionsSkipped int
+	records        []string
+	written        int
+	commands       map[string]int
+	engineEvs      map[string]int
 }
 
 func (o *fakeObserver) AddTruncated(_ context.Context, what string) {
@@ -343,6 +345,12 @@ func (o *fakeObserver) AddTruncated(_ context.Context, what string) {
 		o.truncated = map[string]int{}
 	}
 	o.truncated[what]++
+}
+
+func (o *fakeObserver) AddActionsSkipped(_ context.Context, n int) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.actionsSkipped += n
 }
 
 func (o *fakeObserver) AddInhibitCycles(_ context.Context, n int) {
@@ -461,6 +469,8 @@ func (h *harness) runTasks(ctx context.Context, now time.Time, datasourceIDs ...
 		h.store.due = append(h.store.due, &Task{RuleID: testRuleID, DatasourceID: id})
 	}
 	h.store.mu.Unlock()
+	// 测试仓储的 Claim 不看领取上限：批大小放到够用（真实仓储按空闲槽数 LIMIT）。
+	h.uc.WithOptions(EvaluatorOptions{Batch: max(h.uc.opts.Batch, len(datasourceIDs))})
 	n, err := h.uc.RunOnce(ctx, "tok")
 	if err != nil {
 		h.t.Fatalf("RunOnce() error = %v", err)

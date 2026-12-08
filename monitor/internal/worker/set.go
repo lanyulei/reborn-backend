@@ -19,6 +19,7 @@ import (
 	"github.com/lanyulei/reborn/backend/monitor/internal/biz"
 	"github.com/lanyulei/reborn/backend/monitor/internal/conf"
 
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/google/wire"
 )
 
@@ -33,6 +34,30 @@ type Set struct {
 	Evaluators []*loop.Loop
 	// Always 不分角色、每个实例都跑的循环：心跳。
 	Always []*loop.Loop
+	// pools 评估循环与记录规则循环各自的工作池：循环返回时池里可能还有在途任务，停机要等它们（见 Server）。
+	pools map[*loop.Loop]*biz.TaskPool
+}
+
+// Server 把一条循环交给 kratos 托管时用的 Server：带工作池的循环（评估、记录规则）停机时先停循环（不再领取），
+// 再等池里的在途任务跑完或停机期限到——与「在途迭代跑完再退出」同一口径；其余循环原样返回。
+func (s *Set) Server(l *loop.Loop) transport.Server {
+	if p := s.pools[l]; p != nil {
+		return pooled{Loop: l, pool: p}
+	}
+	return l
+}
+
+// pooled 带工作池的循环。
+type pooled struct {
+	*loop.Loop
+	pool *biz.TaskPool
+}
+
+// Stop implements transport.Server.
+func (p pooled) Stop(ctx context.Context) error {
+	err := p.Loop.Stop(ctx)
+	p.pool.Drain(ctx)
+	return err
 }
 
 // conf.proto 注明的缺省值。
@@ -60,6 +85,7 @@ const (
 	defaultMaxCI               = 100000
 	defaultCommandInterval     = 2 * time.Second
 	defaultCommandBatch        = 100
+	defaultMaxActionAlerts     = 20
 	defaultRecorderConcurrency = 1
 	defaultHeartbeatInterval   = 10 * time.Second
 	// probeLockKey 探活循环的选主锁键（派生自契约的 planner 锁键，仅引擎使用）。
@@ -109,6 +135,7 @@ func NewSet(c *conf.Engine, info biz.InstanceInfo, uc *Usecases, locker loop.Loc
 	planner.WithOptions(biz.PlannerOptions{ProbeTimeout: kitconf.Dur(pc.GetProbeTimeout(), defaultProbeTimeout)})
 	evalOpts := biz.EvaluatorOptions{
 		Batch: kitconf.Num(ec.GetBatch(), defaultBatch), Lease: kitconf.Dur(ec.GetLease(), defaultLease), QueryTimeoutMax: queryTimeoutMax,
+		MaxActionAlerts: kitconf.Num(ec.GetMaxActionAlerts(), defaultMaxActionAlerts),
 	}
 	evaluator.WithOptions(evalOpts)
 	recOpts := evalOpts
@@ -171,16 +198,12 @@ func NewSet(c *conf.Engine, info biz.InstanceInfo, uc *Usecases, locker loop.Loc
 	}
 	poll := kitconf.Dur(ec.GetPollInterval(), defaultPollInterval)
 	for i := range kitconf.Num(ec.GetConcurrency(), defaultConcurrency) {
-		token := fmt.Sprintf("%s-%d", prefix, i)
-		s.Evaluators = append(s.Evaluators, loop.New(fmt.Sprintf("evaluator-%d", i), poll, logger, rec, func(ctx context.Context) (int, error) {
-			return evaluator.RunOnce(ctx, token)
-		}))
+		pool := evaluator.Pool(fmt.Sprintf("%s-%d", prefix, i))
+		s.addPooled(loop.New(fmt.Sprintf("evaluator-%d", i), poll, logger, rec, pool.RunOnce), pool)
 	}
 	for i := range kitconf.Num(rc.GetConcurrency(), defaultRecorderConcurrency) {
-		token := fmt.Sprintf("%s-r%d", prefix, i)
-		s.Evaluators = append(s.Evaluators, loop.New(fmt.Sprintf("recorder-%d", i), poll, logger, rec, func(ctx context.Context) (int, error) {
-			return uc.Records.RunOnce(ctx, token)
-		}))
+		pool := uc.Records.Pool(fmt.Sprintf("%s-r%d", prefix, i))
+		s.addPooled(loop.New(fmt.Sprintf("recorder-%d", i), poll, logger, rec, pool.RunOnce), pool)
 	}
 	// 事件指令不选主：每个评估器实例一条循环，指令行以 SKIP LOCKED 互斥。
 	s.Evaluators = append(s.Evaluators, loop.New("command", kitconf.Dur(ec.GetCommandInterval(), defaultCommandInterval), logger, rec,
@@ -195,6 +218,15 @@ func NewSet(c *conf.Engine, info biz.InstanceInfo, uc *Usecases, locker loop.Loc
 		s.Planner = append(s.Planner, loop.New("event-relay", busRelayInterval, logger, rec, relay))
 	}
 	return s, nil
+}
+
+// addPooled 登记一条带工作池的评估器角色循环。
+func (s *Set) addPooled(l *loop.Loop, p *biz.TaskPool) {
+	if s.pools == nil {
+		s.pools = make(map[*loop.Loop]*biz.TaskPool)
+	}
+	s.pools[l] = p
+	s.Evaluators = append(s.Evaluators, l)
 }
 
 // BusRelay 事件总线的 relay 依赖（未接入总线时 Bus 为 nil）。

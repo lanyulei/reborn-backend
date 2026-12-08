@@ -115,6 +115,31 @@ func (uc *ScopeUsecase) Replace(ctx context.Context, actor, roleID string, items
 	return uc.repo.Get(ctx, roleID)
 }
 
+// SetProject 设置某个角色在单个项目上的档位：只动这一条，不读出再整份写回——与其他管理员并发修改同一角色在
+// 别的项目上的范围互不覆盖。
+func (uc *ScopeUsecase) SetProject(ctx context.Context, actor, roleID, projectID string, level int32) (*RoleScope, error) {
+	if !cc.ValidLevel(level) {
+		return nil, detail(ErrScopeInvalid, "level must be 1-4")
+	}
+	names, err := uc.projects.Names(ctx, []string{projectID})
+	if err != nil {
+		return nil, err
+	}
+	name, ok := names[projectID]
+	if !ok {
+		return nil, detail(ErrScopeInvalid, "project %s does not exist", projectID)
+	}
+	if err := uc.repo.Set(ctx, roleID, projectID, level, maxRoleScopes, actor); err != nil {
+		return nil, err
+	}
+	return &RoleScope{ProjectID: projectID, ProjectName: name, Level: level}, nil
+}
+
+// RemoveProject 移除某个角色在单个项目上的档位（只动这一条；本来就没有时同样成功）。
+func (uc *ScopeUsecase) RemoveProject(ctx context.Context, roleID, projectID string) error {
+	return uc.repo.Remove(ctx, roleID, projectID)
+}
+
 // GrantCreator 新建项目的人自动获得该项目的管理档位：经其专属角色并入一条范围。
 func (uc *ScopeUsecase) GrantCreator(ctx context.Context, userID, projectID string) error {
 	roleID, err := uc.self.Ensure(ctx, userID)

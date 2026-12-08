@@ -269,6 +269,7 @@ func NewExecManager(registry *Registry, prober *Prober, scopes *ScopeSyncer, she
 		limits: defaultExecLimits(), sessions: map[string]*session{},
 	}
 	registry.OnDrop(m.dropCluster)
+	registry.OnBusy(m.busyClusters)
 	return m
 }
 
@@ -523,6 +524,17 @@ func (m *ExecManager) expired(s *session, now time.Time) string {
 		return k8scontract.ExecEndDetachTimeout
 	}
 	return ""
+}
+
+// busyClusters 有终端会话（含断线保留中）的集群：均衡让出时跳过。
+func (m *ExecManager) busyClusters() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ids := make([]string, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		ids = append(ids, s.clusterID)
+	}
+	return ids
 }
 
 // dropCluster 归属转移或集群移除：结束其上的全部会话。

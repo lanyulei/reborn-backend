@@ -156,6 +156,10 @@ func (f *fakeExecutions) Get(context.Context, string) (*Execution, error) {
 	return &e, nil
 }
 
+func (f *fakeExecutions) GetHead(ctx context.Context, id string) (*Execution, error) {
+	return f.Get(ctx, id)
+}
+
 func (f *fakeExecutions) ListHosts(context.Context, string, ExecutionHostFilter, int64, int64) ([]*ExecutionHost, int64, error) {
 	return nil, 0, nil
 }

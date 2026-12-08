@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"slices"
+	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
@@ -259,14 +260,15 @@ func (s *RoleService) ListRoles(ctx context.Context, req *v1.ListRolesRequest) (
 // GetRolePermissions implements proto RoleService/GetRolePermissions：
 // 返回三类直接授权（菜单/页面元素/接口码）。
 func (s *RoleService) GetRolePermissions(ctx context.Context, req *v1.GetRolePermissionsRequest) (*v1.GetRolePermissionsResponse, error) {
-	grants, err := s.perm.GetGrants(ctx, req.GetId())
+	grants, updateTime, err := s.perm.GetGrantsVersioned(ctx, req.GetId())
 	if err != nil {
 		return nil, err
 	}
 	return &v1.GetRolePermissionsResponse{
-		Menus:    grants.Menus,
-		Elements: grants.Elements,
-		Apis:     grants.Apis,
+		Menus:      grants.Menus,
+		Elements:   grants.Elements,
+		Apis:       grants.Apis,
+		UpdateTime: timestamppb.New(updateTime),
 	}, nil
 }
 
@@ -295,10 +297,16 @@ func (s *RoleService) SetRolePermissions(ctx context.Context, req *v1.SetRolePer
 	if err := s.guardGrantCeiling(ctx, req.GetId(), grants); err != nil {
 		return nil, err
 	}
-	if err := s.perm.SetGrants(ctx, req.GetId(), grants, operator); err != nil {
+	var base *time.Time
+	if req.BaseUpdateTime != nil {
+		t := req.GetBaseUpdateTime().AsTime()
+		base = &t
+	}
+	updateTime, err := s.perm.SetGrantsIfUnchanged(ctx, req.GetId(), grants, operator, base)
+	if err != nil {
 		return nil, err
 	}
-	return &v1.SetRolePermissionsResponse{}, nil
+	return &v1.SetRolePermissionsResponse{UpdateTime: timestamppb.New(updateTime)}, nil
 }
 
 // ListOperations implements proto RoleService/ListOperations。

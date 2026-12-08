@@ -183,6 +183,8 @@ type DocumentPatch struct {
 	OwnerID       *string
 	ReviewAt      *time.Time
 	ClearReviewAt bool
+	// BaseUpdateTime 编辑所基于的 update_time；非 nil 时文档已被他人修改（update_time 不同）即返回 ErrDocumentConflict。
+	BaseUpdateTime *time.Time
 }
 
 // Update 保存草稿：已发布文档的标题 / 正文改动只落草稿字段，其它元数据即时生效；归档文档不可改。
@@ -256,6 +258,12 @@ func (uc *DocumentUsecase) Update(ctx context.Context, userID, id string, p Docu
 	doc.UpdateTime = uc.now()
 	err = uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
 		tctx := txrun.NewContext(ctx, tx)
+		if p.BaseUpdateTime != nil {
+			// 行锁 + 比对与下面的写入同一事务：其间不会再有别的保存插进来。
+			if err := uc.docs.LockUnchanged(tctx, doc.ID, *p.BaseUpdateTime); err != nil {
+				return err
+			}
+		}
 		if err := uc.docs.Update(tctx, doc, doc.Version); err != nil {
 			return err
 		}

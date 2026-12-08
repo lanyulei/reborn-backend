@@ -135,7 +135,8 @@ func (r *run) settle(ctx context.Context, tc *ToolCall, status string, output js
 	if output != nil {
 		// 先脱敏再外置 / 截断：超长的完整内容存进审计记录供 read_result 分页读取，回灌的是预览；预览是普通字符串，
 		// 按键名的脱敏对它不再生效，所以脱敏必须在前。
-		tc.Output = externalizeOutput(tc, MaskJSON(output))
+		tc.Output = externalizeOutput(tc, MaskJSON(output), r.outputLimit())
+		r.stepOutputBytes += len(tc.Output)
 	}
 	r.noteStreak(ctx, status)
 	if r.noteToolOutcome(tc.ToolName, status) {
@@ -347,9 +348,22 @@ func contextWindowWithin(messages []*Message, maxBytes int) []*Message {
 		case RoleAssistant:
 			unit := []*Message{m}
 			results := make(map[string]*Message, len(m.ToolCalls))
-			for i+1 < len(messages) && messages[i+1].Role == RoleTool {
+			// 一条 assistant 消息带多个待确认调用时，裁决是逐个进行的，裁决人的备注（user 消息）会落在两个
+			// 调用的结果之间：assistant(A,B) → tool(A) → user(备注) → tool(B)。备注后面还有本块调用的结果时
+			// 把备注挪到结果之后，否则 B 的真实结果会被当成孤儿丢掉、模型看到的是「B 已取消」而重发同一个写操作。
+			var notes []*Message
+			for i+1 < len(messages) {
+				next := messages[i+1]
+				if next.Role == RoleUser && resultFollows(messages[i+2:], m.ToolCalls, results) {
+					notes = append(notes, next)
+					i++
+					continue
+				}
+				if next.Role != RoleTool {
+					break
+				}
 				i++
-				results[messages[i].ToolCallID] = messages[i]
+				results[next.ToolCallID] = next
 			}
 			for _, ref := range m.ToolCalls {
 				res, ok := results[ref.ID]
@@ -359,6 +373,9 @@ func contextWindowWithin(messages []*Message, maxBytes int) []*Message {
 				unit = append(unit, res)
 			}
 			units = append(units, unit)
+			for _, note := range notes {
+				units = append(units, []*Message{note})
+			}
 		default:
 			units = append(units, []*Message{m})
 		}
@@ -390,6 +407,26 @@ func contextWindowWithin(messages []*Message, maxBytes int) []*Message {
 		out = append(out, unit...)
 	}
 	return out
+}
+
+// resultFollows 报告 rest（到下一条 assistant 消息为止）里是否还有 calls 中尚未取得结果的调用的 tool 消息。
+func resultFollows(rest []*Message, calls []ToolCallRef, got map[string]*Message) bool {
+	for _, m := range rest {
+		switch m.Role {
+		case RoleAssistant:
+			return false
+		case RoleTool:
+			if _, done := got[m.ToolCallID]; done {
+				continue
+			}
+			for _, ref := range calls {
+				if ref.ID == m.ToolCallID {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // append 追加消息并落库（仓储分配 seq / ID 由此处生成）。

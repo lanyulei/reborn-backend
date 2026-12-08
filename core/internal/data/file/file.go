@@ -191,6 +191,9 @@ func (r *fileRepo) ReleaseFilesTx(ctx context.Context, tx txrun.Tx, bizType, biz
 //     一批坏行（驱动被下线、权限错误）会每轮都排在最前，把后面的文件永远挡住。
 //
 // 任一步中途失败都安全：领取标记到期后重领，对象删除幂等。
+//
+// 领取条件的第三个分支带上 delete_time IS NOT NULL：purge_time 只在第 1 步与 delete_time 一起写入，二者等价；
+// 写出来三个分支才都能落在部分索引上（idx_file_object_temp / idx_file_object_deleted），否则只能全表扫描。
 func (r *fileRepo) PurgeExpired(ctx context.Context, tempBefore, deletedBefore time.Time, retryAfter time.Duration, limit int, remove func(ctx context.Context, f *biz.File) error) (int, error) {
 	var files []*biz.File
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
@@ -198,7 +201,7 @@ func (r *fileRepo) PurgeExpired(ctx context.Context, tempBefore, deletedBefore t
 			`SELECT id, driver, object_key FROM file_object
 			 WHERE ((status = 1 AND delete_time IS NULL AND create_time < $1)
 			    OR (delete_time IS NOT NULL AND delete_time < $2)
-			    OR purge_time IS NOT NULL)
+			    OR (delete_time IS NOT NULL AND purge_time IS NOT NULL))
 			   AND (purge_time IS NULL OR purge_time < now() - make_interval(secs => $4))
 			 ORDER BY id LIMIT $3 FOR UPDATE SKIP LOCKED`, tempBefore, deletedBefore, limit, retryAfter.Seconds())
 		if err != nil {

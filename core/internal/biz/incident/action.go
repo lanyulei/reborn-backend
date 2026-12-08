@@ -11,7 +11,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/workq"
 )
 
-// 动作发件箱 worker（功能设计 §11.3）：AI 摘要、执行已批准的建议、验证窗口检查、恢复时回写工单。
+// 动作发件箱 worker（功能设计 §11.3）：AI 摘要、执行已批准的建议、验证窗口检查、恢复时回写工单、规则自动处置。
 // SKIP LOCKED 领取、租约、退避；落账独立超时。
 
 const (
@@ -159,6 +159,16 @@ func (uc *ActionUsecase) execute(ctx context.Context, a *Action) error {
 		return uc.verify(ctx, a)
 	case ActionTicketNote:
 		return uc.ticketNote(ctx, a)
+	case ActionAutoPropose:
+		var payload struct {
+			Mode int32 `json:"mode"`
+		}
+		_ = json.Unmarshal(a.Payload, &payload)
+		err := uc.proposals.autoPropose(ctx, a.IncidentID, &playbookTrigger{PlaybookID: a.RefID, Mode: payload.Mode})
+		if isNotFound(err) {
+			return permanent("故障不存在")
+		}
+		return err
 	}
 	return permanent("unknown action kind %d", a.Kind)
 }

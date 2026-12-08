@@ -130,6 +130,10 @@ func (v jobExecutionView) Get(_ context.Context, id string) (*biz.Execution, err
 	return &c, nil
 }
 
+func (v jobExecutionView) GetHead(ctx context.Context, id string) (*biz.Execution, error) {
+	return v.Get(ctx, id)
+}
+
 func (v jobExecutionView) ListHosts(_ context.Context, id string, f biz.ExecutionHostFilter, page, pageSize int64) ([]*biz.ExecutionHost, int64, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()

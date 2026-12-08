@@ -44,6 +44,19 @@ func TestTemplatePacks_EveryRuleConverts(t *testing.T) {
 	}
 }
 
+// Kubernetes 模板包：聚合不能丢掉 cluster 标签（多集群共用时序库时按它区分集群，告警事件据此跳转到资源页）。
+func TestTemplatePacks_KubernetesKeepsClusterLabel(t *testing.T) {
+	d, err := (&RuleUsecase{}).TemplatePack("kubernetes")
+	if err != nil || len(d.Rules) < 20 {
+		t.Fatalf("TemplatePack(kubernetes) = %+v, %v", d, err)
+	}
+	for _, r := range d.Rules {
+		if strings.Contains(r.Expr, " by (") && !strings.Contains(r.Expr, "by (cluster") {
+			t.Errorf("%s: aggregation drops the cluster label: %s", r.Name, r.Expr)
+		}
+	}
+}
+
 func TestTemplatePacks_SortedAndCopied(t *testing.T) {
 	uc := &RuleUsecase{}
 	packs := uc.TemplatePacks()

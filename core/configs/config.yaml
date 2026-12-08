@@ -43,7 +43,18 @@ data:
       path_style: false
       # 对象键前缀，可空。
       prefix: ""
+  # 启动时核对数据库结构版本与本二进制内嵌迁移的最高版本（只有 core 内嵌迁移脚本）：
+  #   off    不查
+  #   warn   只打一行日志（up to date / behind by N / dirty / database newer than binary），照常启动（缺省）
+  #   strict 落后或 dirty 时拒绝启动，并提示执行 make migrate；库比二进制新不拦（滚动发布时旧实例要能共存）
+  # 环境变量 REBORN_DATA_SCHEMA_CHECK 覆盖。
+  schema_check: ${DATA_SCHEMA_CHECK:warn}
 security:
+  # 强制修改迁移预置的初始口令（缺省 false：只在登录应答与「当前登录者」里提示）。为 true 时，口令仍是预置初始口令的
+  # 账号登录后除「当前登录者 / 修改本人密码 / 登出」之外的接口一律返回 403 PASSWORD_CHANGE_REQUIRED，改密后立即解除。
+  #   export REBORN_SECURITY_FORCE_PASSWORD_CHANGE=true
+  # 取值是字符串 "true" / "false"（直接写在这里时请带引号）；写错即启动失败。
+  force_password_change: "${SECURITY_FORCE_PASSWORD_CHANGE:false}"
   password:
     # Argon2id 参数；构造时校验不得低于 OWASP 下限（memory_kb≥19456, iterations≥2, parallelism≥1）。
     memory_kb: 65536

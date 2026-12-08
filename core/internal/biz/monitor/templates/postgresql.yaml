@@ -1,0 +1,93 @@
+# PostgreSQL（postgres_exporter）。
+groups:
+  - name: PostgreSQL
+    interval: 1m
+    rules:
+      - alert: PostgreSQL 实例不可用
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 无法连接"
+      - alert: PostgreSQL 近期重启
+        expr: time() - pg_postmaster_start_time_seconds < 300
+        labels:
+          severity: info
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 在最近 5 分钟内重启过"
+      - alert: PostgreSQL 连接数过高
+        expr: 100 * sum by (instance) (pg_stat_activity_count) / max by (instance) (pg_settings_max_connections) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 连接数已用 {{ printf \"%.1f\" $value }}%"
+      - alert: PostgreSQL 连接数即将耗尽
+        expr: 100 * sum by (instance) (pg_stat_activity_count) / max by (instance) (pg_settings_max_connections) > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 连接数已用 {{ printf \"%.1f\" $value }}%，新连接即将被拒绝"
+      - alert: PostgreSQL 事务中空闲的连接过多
+        expr: sum by (instance) (pg_stat_activity_count{state="idle in transaction"}) > 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 有 {{ $value }} 个连接停在事务中未提交，会挡住清理并持有锁"
+      - alert: PostgreSQL 存在长事务
+        expr: max by (instance, datname) (pg_stat_activity_max_tx_duration{state=~"active|idle in transaction"}) > 1800
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 数据库 {{ $labels.datname }} 有事务已运行 {{ printf \"%.0f\" $value }} 秒"
+      - alert: PostgreSQL 出现死锁
+        expr: increase(pg_stat_database_deadlocks{datname!~"template.*"}[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 数据库 {{ $labels.datname }} 最近 5 分钟出现 {{ printf \"%.0f\" $value }} 次死锁"
+      - alert: PostgreSQL 事务回滚比例过高
+        expr: 100 * rate(pg_stat_database_xact_rollback{datname!~"template.*|postgres"}[5m]) / (rate(pg_stat_database_xact_commit{datname!~"template.*|postgres"}[5m]) + rate(pg_stat_database_xact_rollback{datname!~"template.*|postgres"}[5m])) > 10 and rate(pg_stat_database_xact_commit{datname!~"template.*|postgres"}[5m]) + rate(pg_stat_database_xact_rollback{datname!~"template.*|postgres"}[5m]) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 数据库 {{ $labels.datname }} 事务回滚比例 {{ printf \"%.1f\" $value }}%"
+      - alert: PostgreSQL 排他锁过多
+        expr: sum by (instance, datname) (pg_locks_count{mode=~"accessexclusivelock|exclusivelock"}) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 数据库 {{ $labels.datname }} 持有 {{ $value }} 个排他锁"
+      - alert: PostgreSQL 复制延迟过大
+        expr: pg_replication_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL 备库 {{ $labels.instance }} 落后主库 {{ printf \"%.0f\" $value }} 秒"
+      - alert: PostgreSQL 复制延迟严重
+        expr: pg_replication_lag_seconds > 600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL 备库 {{ $labels.instance }} 落后主库 {{ printf \"%.0f\" $value }} 秒，切换会丢失这段数据"
+      - alert: PostgreSQL 临时文件写入过多
+        expr: rate(pg_stat_database_temp_bytes{datname!~"template.*"}[5m]) / 1048576 > 100
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 数据库 {{ $labels.datname }} 每秒写临时文件 {{ printf \"%.0f\" $value }} MiB，可能有排序或哈希超出 work_mem"
+      - alert: PostgreSQL 数据库体积增长过快
+        expr: delta(pg_database_size_bytes{datname!~"template.*"}[1h]) / 1073741824 > 10
+        labels:
+          severity: info
+        annotations:
+          summary: "PostgreSQL 实例 {{ $labels.instance }} 数据库 {{ $labels.datname }} 一小时内增长 {{ printf \"%.1f\" $value }} GiB"

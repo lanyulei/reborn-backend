@@ -77,6 +77,7 @@ type Metrics struct {
 	mutesCut metric.Int64Counter
 	cacheCut metric.Int64Counter
 	cycles   metric.Int64Counter
+	actCut   metric.Int64Counter
 	records  metric.Int64Counter
 	recTime  metric.Float64Histogram
 	recOut   metric.Int64Counter
@@ -128,6 +129,10 @@ func NewMetrics() (*Metrics, func(), error) {
 		metric.WithDescription("alerts treated as not inhibited because inhibit rules form a cycle, summed over snapshot refreshes")); err != nil {
 		return nil, nil, err
 	}
+	if m.actCut, err = meter.Int64Counter("monitor_actions_skipped_total",
+		metric.WithDescription("alerts that got no automatic ticket / workflow / AI summary because their rule fired more alerts in one round than the limit")); err != nil {
+		return nil, nil, err
+	}
 	if m.records, err = meter.Int64Counter("monitor_record_runs_total", metric.WithDescription("record rule runs by result")); err != nil {
 		return nil, nil, err
 	}
@@ -171,6 +176,9 @@ func (m *Metrics) AddMutesTruncated(ctx context.Context) { m.mutesCut.Add(ctx, 1
 func (m *Metrics) AddTruncated(ctx context.Context, what string) {
 	m.cacheCut.Add(ctx, 1, metric.WithAttributes(attribute.String("cache", what)))
 }
+
+// AddActionsSkipped implements biz.Observer.
+func (m *Metrics) AddActionsSkipped(ctx context.Context, n int) { m.actCut.Add(ctx, int64(n)) }
 
 // AddInhibitCycles implements biz.Observer.
 func (m *Metrics) AddInhibitCycles(ctx context.Context, n int) { m.cycles.Add(ctx, int64(n)) }
@@ -217,7 +225,7 @@ func NewServers(roles Roles, logger *slog.Logger, hs *khttp.Server, workers *wor
 	}
 	if roles.Has(RoleEvaluator) {
 		for _, l := range workers.Evaluators {
-			servers = append(servers, l)
+			servers = append(servers, workers.Server(l))
 		}
 		evaluators = len(workers.Evaluators)
 	}

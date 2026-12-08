@@ -1,13 +1,11 @@
 package biz
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
-	"text/template"
 	"time"
 	"unicode/utf8"
 
@@ -15,6 +13,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
@@ -424,24 +423,32 @@ func parseCron(expr, timezone string) (cron.Schedule, *time.Location, error) {
 	return sched, loc, nil
 }
 
-// incidentPromptFuncs 模板里不开放任何函数（只做字段替换）。
-var incidentPromptFuncs = template.FuncMap{}
+// promptRenderTimeout 一次提示模板渲染的时间上限（正常模板是微秒级；故障触发器在故障域的事务里渲染）。
+const promptRenderTimeout = 250 * time.Millisecond
 
-// renderIncidentPrompt 用故障事件渲染提示模板（text/template，缺字段报错）。
-func renderIncidentPrompt(tpl string, ev IncidentOpened) (string, error) {
-	t, err := template.New("prompt").Funcs(incidentPromptFuncs).Option("missingkey=error").Parse(tpl)
+// renderPrompt 渲染触发器的提示模板：与通知模板同一套沙箱（kit/notifycontract 的 sandbox.go——拒绝
+// define / template / block、嵌套 range 与可迭代的大数字面量，拼接类内建限长，输出限长、到时即停）。
+// 不开放自定义函数，引用不存在的字段报错。
+func renderPrompt(tpl string, data any) (string, error) {
+	t, err := notifycontract.ParseSandboxedText("prompt", tpl, "error", nil)
 	if err != nil {
 		return "", agentInvalidf("prompt template is invalid: %v", err)
 	}
-	var buf bytes.Buffer
-	if err := t.Execute(&buf, ev); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), promptRenderTimeout)
+	defer cancel()
+	out, err := notifycontract.ExecuteSandboxed(ctx, t, data, aicontract.AgentRunMaxPromptBytes)
+	switch {
+	case errors.Is(err, notifycontract.ErrTemplateOutputTooLarge):
+		return "", agentInvalidf("rendered prompt exceeds %d bytes", aicontract.AgentRunMaxPromptBytes)
+	case err != nil:
 		return "", agentInvalidf("prompt template failed to render: %v", err)
 	}
-	out := buf.String()
-	if len(out) > aicontract.AgentRunMaxPromptBytes {
-		return "", agentInvalidf("rendered prompt exceeds %d bytes", aicontract.AgentRunMaxPromptBytes)
-	}
 	return out, nil
+}
+
+// renderIncidentPrompt 用故障事件渲染提示模板。
+func renderIncidentPrompt(tpl string, ev IncidentOpened) (string, error) {
+	return renderPrompt(tpl, ev)
 }
 
 // FireSchedules 后台循环：领取到期的定时触发器，各入队一次运行并推进下次时间。返回入队数（n>0 立即续跑）。

@@ -1,10 +1,13 @@
 package data
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
@@ -62,8 +65,15 @@ func (r *ingressRepo) SaveEvents(ctx context.Context, producer *biz.Producer, ev
 				winners[i] = true
 				continue
 			}
-			gate.Queue(notifycontract.DedupGateSQL, ev.BizID, ev.DedupKey, ev.ID, dedupTTL)
 			gated = append(gated, i)
+		}
+		// 门闩按键序加锁：两个并发批次带着相同的键而顺序相反时，各自先锁住对方接下来要的那一行就会死锁。
+		// 稳定排序：同一批里重复的键仍是先出现的那条胜出。
+		slices.SortStableFunc(gated, func(a, b int) int {
+			return cmp.Or(strings.Compare(events[a].BizID, events[b].BizID), strings.Compare(events[a].DedupKey, events[b].DedupKey))
+		})
+		for _, i := range gated {
+			gate.Queue(notifycontract.DedupGateSQL, events[i].BizID, events[i].DedupKey, events[i].ID, dedupTTL)
 		}
 		if len(gated) > 0 {
 			res := tx.SendBatch(ctx, gate)

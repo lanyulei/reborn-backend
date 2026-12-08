@@ -140,32 +140,56 @@ func (uc *PlaneUsecase) OpenExecTicket(ctx context.Context, caller Caller, clust
 	return ticket, nil
 }
 
+// ExecGrant 一次终端连接的归属：票据签发时记下的用户与集群。终端入口是票据认证的匿名路由，请求上下文里
+// 没有登录身份，连接期间的周期复核（RevalidateExec）以它为准。
+type ExecGrant struct {
+	UserID    string
+	ClusterID string
+}
+
 // ConnectExec 核销票据并建立到数据面的终端连接。票据只能用一次；身份按票据的签发用户在此刻重新
 // 解析：账号已停用或已删除、集群已停用或已禁止终端，一律拒绝。
-func (uc *PlaneUsecase) ConnectExec(ctx context.Context, ticket, clientIP string) (ExecConn, error) {
+func (uc *PlaneUsecase) ConnectExec(ctx context.Context, ticket, clientIP string) (ExecConn, ExecGrant, error) {
 	if len(ticket) < 32 || len(ticket) > 128 {
-		return nil, ErrTicketInvalid
+		return nil, ExecGrant{}, ErrTicketInvalid
 	}
 	t, err := uc.tickets.Redeem(ctx, kc.HashSecret(ticket))
 	if err != nil {
-		return nil, err
+		return nil, ExecGrant{}, err
 	}
-	active, err := uc.accounts.Active(ctx, t.UserID)
+	grant := ExecGrant{UserID: t.UserID, ClusterID: t.ClusterID}
+	id, err := uc.execIdentity(ctx, grant, clientIP)
+	if err != nil {
+		return nil, ExecGrant{}, err
+	}
+	conn, err := uc.plane.DialExec(ctx, id, t.ClusterID, t.Params)
+	if err != nil {
+		return nil, ExecGrant{}, err
+	}
+	return conn, grant, nil
+}
+
+// RevalidateExec 终端连接期间的周期复核，口径与建连时一致：账号仍可用、集群仍启用且未禁止终端、用户在该
+// 集群上仍有授权。不再满足时返回 4xx（调用方据此断开）；库暂时不可用等返回 5xx（调用方保留连接、下轮再查）。
+func (uc *PlaneUsecase) RevalidateExec(ctx context.Context, grant ExecGrant) error {
+	_, err := uc.execIdentity(ctx, grant, "")
+	return err
+}
+
+// execIdentity 按票据的签发用户解析终端身份（建连与周期复核共用）。
+func (uc *PlaneUsecase) execIdentity(ctx context.Context, grant ExecGrant, clientIP string) (kc.Identity, error) {
+	active, err := uc.accounts.Active(ctx, grant.UserID)
 	if err != nil {
 		if kerrors.FromError(err).Code == 500 {
-			return nil, err
+			return kc.Identity{}, err
 		}
-		return nil, ErrTicketInvalid
+		return kc.Identity{}, ErrTicketInvalid
 	}
 	if !active {
-		return nil, ErrTicketInvalid
+		return kc.Identity{}, ErrTicketInvalid
 	}
-	if err := uc.execCluster(ctx, t.ClusterID); err != nil {
-		return nil, err
+	if err := uc.execCluster(ctx, grant.ClusterID); err != nil {
+		return kc.Identity{}, err
 	}
-	id, err := uc.identity(ctx, Caller{UserID: t.UserID, ClientIP: clientIP}, t.ClusterID)
-	if err != nil {
-		return nil, err
-	}
-	return uc.plane.DialExec(ctx, id, t.ClusterID, t.Params)
+	return uc.identity(ctx, Caller{UserID: grant.UserID, ClientIP: clientIP}, grant.ClusterID)
 }

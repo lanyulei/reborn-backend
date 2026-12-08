@@ -12,6 +12,7 @@ import (
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 读取上限。
@@ -135,10 +136,23 @@ func (uc *RunUsecase) systemVars(in *CreateRunInput, number int64, image string,
 		vars["APP"] = in.App.Name
 		vars["IMAGE"] = image
 	}
+	// 定义来源随运行冻结（系统变量优先级最高，定义里的 variables 盖不掉）：平台作业按运行创建时的来源判定，
+	// 不受之后流水线被改成别的来源影响（见 PlatformUsecase.mrBlocked）。重跑经 Extra 沿用原运行的值。
+	vars[varPipelineSource] = pipelineSourceName(in.Pipeline.Source)
 	for k, v := range in.Extra {
 		vars[k] = v
 	}
 	return vars
+}
+
+// varPipelineSource 系统变量：运行创建时流水线的定义来源（repo = 仓库文件，platform = 平台定义）。
+const varPipelineSource = "PIPELINE_SOURCE"
+
+func pipelineSourceName(source int32) string {
+	if source == cc.SourceRepo {
+		return "repo"
+	}
+	return "platform"
 }
 
 // mergeVars 变量按优先级合并（低 → 高）：应用 → 流水线 → 定义里的 variables → 系统变量；输入以 INPUT_<CODE> 注入。
@@ -208,6 +222,8 @@ func cloneSpec(s *cc.Spec) (*cc.Spec, error) {
 // CreateTx 在调用方事务里建单：编号、冻结规格、求值条件、展开变量、并发组、配额；之后结算一次让根作业排队。
 // 返回的运行只带基本字段（调用方需要完整视图再 Get）。
 func (uc *RunUsecase) CreateTx(ctx context.Context, tx Tx, in *CreateRunInput) (*Run, error) {
+	// 事务里的只读查询（设置 / 策略 / 豁免）复用本事务的连接，不再向连接池另取一条。
+	ctx = txrun.NewContext(ctx, tx)
 	if !in.SkipMaintenance {
 		if s, err := uc.d.Settings.Get(ctx); err != nil {
 			return nil, err
@@ -321,6 +337,14 @@ func (uc *RunUsecase) CreateTx(ctx context.Context, tx Tx, in *CreateRunInput) (
 		if _, err := uc.d.Runs.CancelGroupTx(ctx, tx, group, runID); err != nil {
 			return nil, err
 		}
+	} else if group != "" && !held && in.Trigger != cc.TriggerRelease {
+		// 排队型并发组：同组还有未结束的运行时暂缓，由准入循环在前一条结束后按建单顺序放行
+		// （上面的 ActiveCount 已锁住项目行，同一项目的建单与放行串行，不会两条同时判为「组内空闲」）。
+		busy, err := uc.d.Runs.GroupActiveTx(ctx, tx, group)
+		if err != nil {
+			return nil, err
+		}
+		held = busy
 	}
 	timeout := spec.TimeoutS
 	if timeout <= 0 {
@@ -481,11 +505,12 @@ func (uc *RunUsecase) Log(ctx context.Context, userID, runID, jobID string, afte
 	}
 	page := &LogPage{Status: job.Status, Truncated: job.LogTruncated, Archived: job.LogArchived}
 	if job.LogArchived {
-		raw, err := uc.d.Archive.Get(ctx, ArchiveKey(job))
-		if err != nil {
-			return nil, fmt.Errorf("read archived log: %w", err)
-		}
+		// 归档日志整块返回：只有从头读（afterSeq == 0）才取对象，跟随请求不白取一次全量。
 		if afterSeq == 0 {
+			raw, err := uc.d.Archive.Get(ctx, ArchiveKey(job))
+			if err != nil {
+				return nil, fmt.Errorf("read archived log: %w", err)
+			}
 			index, _ := uc.d.Archive.Get(ctx, ArchiveIndexKey(job))
 			page.Chunks = splitArchive(raw, index, job.LogSeq)
 		}
@@ -655,7 +680,7 @@ func (uc *RunUsecase) Rerun(ctx context.Context, userID, id string, failedOnly b
 		return nil, err
 	}
 	extra := map[string]string{}
-	for _, k := range []string{"IMAGE", "VERSION"} {
+	for _, k := range []string{"IMAGE", "VERSION", varPipelineSource} {
 		if v, ok := run.Spec.Variables[k]; ok {
 			extra[k] = v
 		}

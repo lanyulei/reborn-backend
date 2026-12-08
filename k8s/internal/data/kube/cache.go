@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"runtime/metrics"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -250,6 +251,45 @@ type cacheEntry struct {
 	cancel context.CancelFunc
 	last   atomic.Int64 // 最近一次访问（UnixNano）
 	subs   atomic.Int64 // 活跃订阅数：有订阅时不因空闲释放
+	// lastErr 最近一次 list / watch 失败的原因（成功后清空）。reflector 的失败只进 klog；首次同步一直不成功
+	// （平台凭据对该资源无权限、大列表超时等）时，get 据此把真实原因告诉调用方，而不是让每个请求空等到超时。
+	lastErr atomic.Pointer[string]
+}
+
+// note 记录一次 list / watch 的结果。
+func (e *cacheEntry) note(err error) {
+	if err == nil {
+		e.lastErr.Store(nil)
+		return
+	}
+	msg := err.Error()
+	e.lastErr.Store(&msg)
+}
+
+// noteCtx 同 note；ctx 已结束（缓存被停掉）造成的失败不记。
+func (e *cacheEntry) noteCtx(ctx context.Context, err error) {
+	if err != nil && ctx.Err() != nil {
+		return
+	}
+	e.note(err)
+}
+
+// syncErr 首次同步尚未完成且最近一次 list / watch 失败时，返回带原因的错误；否则 nil。
+// Reason 仍是「缓存构建中」（reflector 还在退避重试，调用方的重试语义不变），只是消息里带上真实原因。
+func (e *cacheEntry) syncErr(resource string) error {
+	if msg := e.lastErr.Load(); msg != nil {
+		return biz.ErrCacheSyncing("the %s cache cannot be built yet: %s", resource, truncateCause(*msg))
+	}
+	return nil
+}
+
+// truncateCause 限制原因的长度（集群返回的错误可能很长）。
+func truncateCause(s string) string {
+	const limit = 300
+	if len(s) <= limit {
+		return s
+	}
+	return strings.ToValidUTF8(s[:limit], "") + "…"
 }
 
 func newResourceCache(c *conn) *resourceCache {
@@ -294,17 +334,34 @@ func (rc *resourceCache) get(ctx context.Context, gvr k8scontract.GVR) (*cacheEn
 
 	timer := time.NewTimer(rc.c.m.opts.SyncTimeout)
 	defer timer.Stop()
-	select {
-	case <-e.store.ready:
-		return e, nil
-	case <-timer.C:
-		return nil, biz.ErrCacheSyncing("the %s cache is being built, retry shortly", gvr.Resource)
-	case <-ctx.Done():
-		return nil, biz.ErrCacheSyncing("the %s cache is being built, retry shortly", gvr.Resource)
-	case <-rc.c.ctx.Done():
-		return nil, biz.ErrClusterOffline("cluster connection closed")
+	// 等待期间定时看一眼 reflector 有没有报错：有就立刻带原因返回，不等满 SyncTimeout。
+	check := time.NewTicker(cacheSyncErrCheck)
+	defer check.Stop()
+	for {
+		select {
+		case <-e.store.ready:
+			return e, nil
+		default:
+		}
+		if err := e.syncErr(gvr.Resource); err != nil {
+			return nil, err
+		}
+		select {
+		case <-e.store.ready:
+			return e, nil
+		case <-check.C:
+		case <-timer.C:
+			return nil, biz.ErrCacheSyncing("the %s cache is being built, retry shortly", gvr.Resource)
+		case <-ctx.Done():
+			return nil, biz.ErrCacheSyncing("the %s cache is being built, retry shortly", gvr.Resource)
+		case <-rc.c.ctx.Done():
+			return nil, biz.ErrClusterOffline("cluster connection closed")
+		}
 	}
 }
+
+// cacheSyncErrCheck 等待首次同步期间检查 reflector 错误的间隔。
+const cacheSyncErrCheck = 500 * time.Millisecond
 
 // peek 已同步的缓存（不启动、不等待）；没有返回 nil。
 func (rc *resourceCache) peek(gvr k8scontract.GVR) *entryStore {
@@ -324,6 +381,7 @@ func (rc *resourceCache) peek(gvr k8scontract.GVR) *entryStore {
 
 func (rc *resourceCache) start(gvr k8scontract.GVR) *cacheEntry {
 	store := newEntryStore(gvr)
+	e := &cacheEntry{store: store}
 	sgvr := schema.GroupVersionResource{Group: gvr.Group, Version: gvr.Version, Resource: gvr.Resource}
 	var (
 		lw       cache.ListerWatcher
@@ -334,18 +392,30 @@ func (rc *resourceCache) start(gvr k8scontract.GVR) *cacheEntry {
 		// 否则任何人一打开 Secret 列表，全集群的 Secret 明文就会流经数据面的内存。
 		res := rc.c.platMeta.Resource(sgvr)
 		lw = cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
-			ListWithContextFunc: func(ctx context.Context, o metav1.ListOptions) (runtime.Object, error) { return res.List(ctx, o) },
+			ListWithContextFunc: func(ctx context.Context, o metav1.ListOptions) (runtime.Object, error) {
+				l, err := res.List(ctx, o)
+				e.noteCtx(ctx, err)
+				return l, err
+			},
 			WatchFuncWithContext: func(ctx context.Context, o metav1.ListOptions) (watch.Interface, error) {
-				return res.Watch(ctx, o)
+				w, err := res.Watch(ctx, o)
+				e.noteCtx(ctx, err)
+				return w, err
 			},
 		}, rc.c.platMeta)
 		expected = &metav1.PartialObjectMetadata{}
 	} else {
 		res := rc.c.platDyn.Resource(sgvr)
 		lw = cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
-			ListWithContextFunc: func(ctx context.Context, o metav1.ListOptions) (runtime.Object, error) { return res.List(ctx, o) },
+			ListWithContextFunc: func(ctx context.Context, o metav1.ListOptions) (runtime.Object, error) {
+				l, err := res.List(ctx, o)
+				e.noteCtx(ctx, err)
+				return l, err
+			},
 			WatchFuncWithContext: func(ctx context.Context, o metav1.ListOptions) (watch.Interface, error) {
-				return res.Watch(ctx, o)
+				w, err := res.Watch(ctx, o)
+				e.noteCtx(ctx, err)
+				return w, err
 			},
 		}, rc.c.platDyn)
 	}
@@ -353,7 +423,7 @@ func (rc *resourceCache) start(gvr k8scontract.GVR) *cacheEntry {
 		Name: "reborn/" + rc.c.cluster.Name + "/" + gvr.Resource,
 	})
 	ctx, cancel := context.WithCancel(rc.c.ctx)
-	e := &cacheEntry{store: store, cancel: cancel}
+	e.cancel = cancel
 	go ref.RunWithContext(ctx) // 退出路径：cancel（空闲释放）或连接断开
 	return e
 }

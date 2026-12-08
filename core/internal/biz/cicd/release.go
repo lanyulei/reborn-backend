@@ -10,6 +10,7 @@ import (
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
 // 工单流程的终态：与 workflow 域的实例状态同值（组合根有编译期断言），监听器把实例状态原样传入。
@@ -40,6 +41,9 @@ type releaseStarter struct {
 // startTx 发布进入执行：建发布流水线的运行（Trigger=Release，以发布人身份），记到发布上并置为执行中。
 // recheckPolicy 为真（审批通过后、距创建已过去一段时间）时重新判定发布阶段策略：被拦截则发布置为审批未通过（记策略说明）而不启动。
 func (s *releaseStarter) startTx(ctx context.Context, tx Tx, rel *Release, recheckPolicy bool) error {
+	// 事务里的只读查询（项目 / 环境 / 版本 / 设置 / 策略）复用本事务的连接：事务里再向连接池取一条，在连接池
+	// 打满时会互相等死（审批通过时这里跑在流程引擎的事务里）。
+	ctx = txrun.NewContext(ctx, tx)
 	pipeline, err := s.pipelines.ReleasePipeline(ctx, tx, rel.ProjectID)
 	if err != nil {
 		return err
