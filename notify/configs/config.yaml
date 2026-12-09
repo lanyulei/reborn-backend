@@ -11,6 +11,9 @@ server:
     # pprof: true     # 在同一监听上挂出 /debug/pprof/*（只应答本机回环地址）；缺省关闭
   # roles 为空 = 全部角色；部署时用 SERVER_ROLES=api,router 等覆盖。（旧键 pipeline.roles 仍被读取，启动时 WARN）
   roles: []
+  # 可信的前置代理清单（CIDR / IP，逗号分隔亦可；环境变量 REBORN_TRUSTED_PROXIES 注入）：ingress 前面有反向代理时设置，
+  # 认证失败限量的来源才取 X-Forwarded-For 的最后一跳；留空 = 只认连接的对端地址。
+  trusted_proxies: ["${TRUSTED_PROXIES:}"]
 data:
   database:
     # 与 core 同库（配置表只读、运行表读写）；生产环境的账号用 notify_pipe_role 成员（见 core/migrations/0021）。

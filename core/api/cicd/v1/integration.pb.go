@@ -610,11 +610,16 @@ type CicdScmSourceSpec struct {
 	// webhook_secret webhook 签名密钥；不传且首次创建 = 平台随机生成。
 	WebhookSecret *string `protobuf:"bytes,5,opt,name=webhook_secret,json=webhookSecret,proto3,oneof" json:"webhook_secret,omitempty"`
 	// ca_cert 自签 CA（PEM），可选。
-	CaCert        string `protobuf:"bytes,6,opt,name=ca_cert,json=caCert,proto3" json:"ca_cert,omitempty"`
-	Enabled       bool   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	Description   string `protobuf:"bytes,8,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CaCert      string `protobuf:"bytes,6,opt,name=ca_cert,json=caCert,proto3" json:"ca_cert,omitempty"`
+	Enabled     bool   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Description string `protobuf:"bytes,8,opt,name=description,proto3" json:"description,omitempty"`
+	// oauth_client_id 账号绑定验证用的 OAuth 应用 ID，可选；留空 = 不配置（用户只能手填登录名绑定，标为未验证）。
+	// 授权 / 令牌 / 用户接口的地址由类型与 base_url 推出，不接受另填。
+	OauthClientId string `protobuf:"bytes,9,opt,name=oauth_client_id,json=oauthClientId,proto3" json:"oauth_client_id,omitempty"`
+	// oauth_client_secret OAuth 应用密钥明文，只写不读；编辑时不传 = 保留原值（改了应用 ID 或实例地址时必须重填）。
+	OauthClientSecret *string `protobuf:"bytes,10,opt,name=oauth_client_secret,json=oauthClientSecret,proto3,oneof" json:"oauth_client_secret,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *CicdScmSourceSpec) Reset() {
@@ -703,6 +708,20 @@ func (x *CicdScmSourceSpec) GetDescription() string {
 	return ""
 }
 
+func (x *CicdScmSourceSpec) GetOauthClientId() string {
+	if x != nil {
+		return x.OauthClientId
+	}
+	return ""
+}
+
+func (x *CicdScmSourceSpec) GetOauthClientSecret() string {
+	if x != nil && x.OauthClientSecret != nil {
+		return *x.OauthClientSecret
+	}
+	return ""
+}
+
 type CicdScmSource struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -717,8 +736,12 @@ type CicdScmSource struct {
 	UpdateTime     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	UpdateUserId   string                 `protobuf:"bytes,9,opt,name=update_user_id,json=updateUserId,proto3" json:"update_user_id,omitempty"`
 	UpdateUserName string                 `protobuf:"bytes,10,opt,name=update_user_name,json=updateUserName,proto3" json:"update_user_name,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// has_oauth_secret 已保存 OAuth 应用密钥。
+	HasOauthSecret bool `protobuf:"varint,11,opt,name=has_oauth_secret,json=hasOauthSecret,proto3" json:"has_oauth_secret,omitempty"`
+	// identity_callback_url 在代码平台登记 OAuth 应用时填的回调地址；站点地址未配置时为空（此时授权绑定不可用）。
+	IdentityCallbackUrl string `protobuf:"bytes,12,opt,name=identity_callback_url,json=identityCallbackUrl,proto3" json:"identity_callback_url,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *CicdScmSource) Reset() {
@@ -817,6 +840,20 @@ func (x *CicdScmSource) GetUpdateUserId() string {
 func (x *CicdScmSource) GetUpdateUserName() string {
 	if x != nil {
 		return x.UpdateUserName
+	}
+	return ""
+}
+
+func (x *CicdScmSource) GetHasOauthSecret() bool {
+	if x != nil {
+		return x.HasOauthSecret
+	}
+	return false
+}
+
+func (x *CicdScmSource) GetIdentityCallbackUrl() string {
+	if x != nil {
+		return x.IdentityCallbackUrl
 	}
 	return ""
 }
@@ -2223,7 +2260,7 @@ const file_cicd_v1_integration_proto_rawDesc = "" +
 	"credential\"7\n" +
 	"\x1bDeleteCicdCredentialRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x1e\n" +
-	"\x1cDeleteCicdCredentialResponse\"\xda\x02\n" +
+	"\x1cDeleteCicdCredentialResponse\"\xe3\x03\n" +
 	"\x11CicdScmSourceSpec\x12\x1d\n" +
 	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12\x1d\n" +
 	"\x04kind\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x04(\x01R\x04kind\x12%\n" +
@@ -2233,9 +2270,13 @@ const file_cicd_v1_integration_proto_rawDesc = "" +
 	"\x0ewebhook_secret\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02H\x01R\rwebhookSecret\x88\x01\x01\x12\"\n" +
 	"\aca_cert\x18\x06 \x01(\tB\t\xbaH\x06r\x04\x18\x80\x80\x01R\x06caCert\x12\x18\n" +
 	"\aenabled\x18\a \x01(\bR\aenabled\x12*\n" +
-	"\vdescription\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescriptionB\b\n" +
+	"\vdescription\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x120\n" +
+	"\x0foauth_client_id\x18\t \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\roauthClientId\x12=\n" +
+	"\x13oauth_client_secret\x18\n" +
+	" \x01(\tB\b\xbaH\x05r\x03\x18\x80\bH\x02R\x11oauthClientSecret\x88\x01\x01B\b\n" +
 	"\x06_tokenB\x11\n" +
-	"\x0f_webhook_secret\"\x8e\x03\n" +
+	"\x0f_webhook_secretB\x16\n" +
+	"\x14_oauth_client_secret\"\xec\x03\n" +
 	"\rCicdScmSource\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
 	"\x04spec\x18\x02 \x01(\v2\x1a.cicd.v1.CicdScmSourceSpecR\x04spec\x12\x1b\n" +
@@ -2250,7 +2291,9 @@ const file_cicd_v1_integration_proto_rawDesc = "" +
 	"updateTime\x12$\n" +
 	"\x0eupdate_user_id\x18\t \x01(\tR\fupdateUserId\x12(\n" +
 	"\x10update_user_name\x18\n" +
-	" \x01(\tR\x0eupdateUserName\"O\n" +
+	" \x01(\tR\x0eupdateUserName\x12(\n" +
+	"\x10has_oauth_secret\x18\v \x01(\bR\x0ehasOauthSecret\x122\n" +
+	"\x15identity_callback_url\x18\f \x01(\tR\x13identityCallbackUrl\"O\n" +
 	"\x19ListCicdScmSourcesRequest\x12&\n" +
 	"\akeyword\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01B\n" +
 	"\n" +

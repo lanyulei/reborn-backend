@@ -22,7 +22,7 @@ var catalogJob = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "job.adhoc.run",
-				Name: "执行",
+				Name: "快速执行（命令 / 脚本 / 分发文件）",
 				// 提交后跳到执行详情：能执行的人也要能看到自己这次执行的状态、主机结果与日志。
 				Ops: []string{
 					"/job.v1.JobExecutionService/SubmitJobAdhoc",
@@ -143,7 +143,7 @@ var catalogJob = []MenuSpec{
 			},
 			{
 				Code: "job.trigger.token",
-				Name: "重置令牌",
+				Name: "重置触发器令牌",
 				Ops: []string{
 					"/job.v1.JobTriggerService/ResetJobTriggerToken",
 				},
@@ -198,7 +198,7 @@ var catalogJob = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "job.template.create",
-				Name: "新建模板",
+				Name: "新建作业模板",
 				Ops: []string{
 					"/job.v1.JobTemplateService/CreateJobTemplate",
 					"/job.v1.JobTemplateService/PreviewJobTarget",
@@ -212,7 +212,7 @@ var catalogJob = []MenuSpec{
 			},
 			{
 				Code: "job.template.edit",
-				Name: "编辑模板",
+				Name: "编辑 / 启停作业模板",
 				Ops: []string{
 					"/job.v1.JobTemplateService/UpdateJobTemplate",
 					"/job.v1.JobTemplateService/PreviewJobTarget",
@@ -226,7 +226,7 @@ var catalogJob = []MenuSpec{
 			},
 			{
 				Code: "job.template.delete",
-				Name: "删除模板",
+				Name: "删除作业模板",
 				Ops: []string{
 					"/job.v1.JobTemplateService/DeleteJobTemplate",
 				},
@@ -339,28 +339,28 @@ var catalogJob = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "job.runner.create",
-				Name: "登记节点",
+				Name: "登记执行节点",
 				Ops: []string{
 					"/job.v1.JobRunnerService/CreateJobRunner",
 				},
 			},
 			{
 				Code: "job.runner.edit",
-				Name: "编辑节点",
+				Name: "编辑 / 启停执行节点",
 				Ops: []string{
 					"/job.v1.JobRunnerService/UpdateJobRunner",
 				},
 			},
 			{
 				Code: "job.runner.delete",
-				Name: "删除节点",
+				Name: "删除执行节点",
 				Ops: []string{
 					"/job.v1.JobRunnerService/DeleteJobRunner",
 				},
 			},
 			{
 				Code: "job.runner.token",
-				Name: "重置令牌",
+				Name: "重置执行节点令牌",
 				Ops: []string{
 					"/job.v1.JobRunnerService/ResetJobRunnerToken",
 				},

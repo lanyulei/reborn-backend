@@ -231,6 +231,17 @@ func (uc *DispatchUsecase) process(ctx context.Context, tx txrun.Tx, item *Outbo
 		return err
 	}
 
+	// 重复通知：发之前锁住事件行再确认一次仍在告警中。前面那次判断读的是没加锁的快照——多实例时，另一个实例
+	// 可能就在这之间把恢复通知发了出去，这里再发「仍在告警」就成了用户看到的最后一条。
+	if item.Kind == mc.NotifyKindRepeat {
+		if stale, gone, err := uc.lockFiring(ctx, tx, alert); err != nil {
+			return err
+		} else if gone {
+			return drop(dropAlertGone)
+		} else if stale {
+			return drop(dropStaleRepeat)
+		}
+	}
 	d, err := uc.newDispatch(ctx, tx, item, alert, rule, item.Seq)
 	if err != nil {
 		return err
@@ -266,6 +277,16 @@ func (uc *DispatchUsecase) process(ctx context.Context, tx txrun.Tx, item *Outbo
 		}
 	}
 	return uc.outbox.FinishTx(ctx, tx, item.ID, mc.OutboxDone, "")
+}
+
+// lockFiring 锁住事件行（到事务结束）并把 alert.Status 刷新为此刻的值；stale = 已不在告警中，gone = 事件已不存在。
+func (uc *DispatchUsecase) lockFiring(ctx context.Context, tx txrun.Tx, alert *Alert) (stale, gone bool, err error) {
+	status, found, err := uc.outbox.LockAlertTx(ctx, tx, alert.ID)
+	if err != nil || !found {
+		return false, !found && err == nil, err
+	}
+	alert.Status = status
+	return status != mc.AlertFiring, false, nil
 }
 
 // dispatch 一行发件箱的派发上下文。

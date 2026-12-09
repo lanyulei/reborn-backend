@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -311,10 +312,10 @@ func (uc *TemplateVersionUsecase) Update(ctx context.Context, userID, id string,
 		return nil, detail(ErrTemplateState, "only a draft can be edited; derive a new version instead")
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 64 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 64 {
 		return nil, detail(ErrTemplateInvalid, "name must be 1-64 characters")
 	}
-	if len(in.Description) > 255 {
+	if utf8.RuneCountInString(in.Description) > 255 {
 		return nil, detail(ErrTemplateInvalid, "description is too long")
 	}
 	langs := make([]string, 0, len(in.Languages))

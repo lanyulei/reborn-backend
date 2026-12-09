@@ -1,6 +1,7 @@
 package biz
 
 import (
+	"context"
 	"errors"
 	"testing"
 )
@@ -37,6 +38,7 @@ func TestValidateSettings(t *testing.T) {
 		{"unknown personal event", func(s *Settings) { s.PersonalEvents = []string{"nope"} }},
 		{"storm threshold", func(s *Settings) { s.StormThreshold = 0 }},
 		{"verify window", func(s *Settings) { s.VerifyWindowMinutes = 121 }},
+		{"change lookback above the query cap", func(s *Settings) { s.ChangeLookbackHours = maxChangeLookbackHours + 1 }},
 	}
 	for _, c := range bad {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,5 +64,35 @@ func TestSettingsMerge(t *testing.T) {
 	}
 	if len(s.RootCauses) == 0 {
 		t.Fatal("merge dropped default root causes")
+	}
+}
+
+// savedSettingRepo 设置桩：Get 恒返回给定的已保存内容。
+type savedSettingRepo struct {
+	SettingRepo
+	saved *Settings
+}
+
+func (r savedSettingRepo) Get(context.Context) (*Settings, error) { return r.saved, nil }
+
+// 变更回看的上限与 ListChanges 的 lookback_h 一致（72）：上限值可以保存；上限收紧之前存下的更大的值
+// 读取时按上限返回——界面拿到的值原样保存不会被拒绝，查询也照常工作。
+func TestChangeLookbackCappedOnRead(t *testing.T) {
+	t.Parallel()
+	s := DefaultSettings()
+	s.ChangeLookbackHours = maxChangeLookbackHours
+	if err := validateSettings(s); err != nil {
+		t.Fatalf("validateSettings() at the cap = %v, want nil", err)
+	}
+	uc := NewSettingsUsecase(savedSettingRepo{saved: &Settings{ChangeLookbackHours: 168, Version: 4}})
+	got, err := uc.Get(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ChangeLookbackHours != maxChangeLookbackHours || got.Version != 4 {
+		t.Fatalf("Get() = lookback %d version %d, want %d and 4", got.ChangeLookbackHours, got.Version, maxChangeLookbackHours)
+	}
+	if err := validateSettings(got); err != nil {
+		t.Fatalf("settings read back must be saveable: %v", err)
 	}
 }

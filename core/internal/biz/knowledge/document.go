@@ -22,6 +22,9 @@ const (
 	EventReviewPending = events.KnowledgeReviewPendingEvent
 	// EventReviewDue 文档复审到期（前 7 天与到期后），通知文档负责人（载荷 events.KnowledgeReviewDue）。
 	EventReviewDue = events.KnowledgeReviewDueEvent
+	// EventReviewRejected / EventReviewApproved 审核结果，通知提交人与文档负责人（载荷 events.KnowledgeReviewResult）。
+	EventReviewRejected = events.KnowledgeReviewRejectedEvent
+	EventReviewApproved = events.KnowledgeReviewApprovedEvent
 	// NotifyBizID 通知事件的业务标识。
 	NotifyBizID = "knowledge"
 )
@@ -357,7 +360,8 @@ func (uc *DocumentUsecase) decorate(ctx context.Context, docs []*Document, acc *
 		d.OwnerName = names[d.OwnerID]
 		d.Level = acc.Level(d.SpaceID)
 		if d.Level < LevelWrite {
-			d.DraftContent, d.DraftTitle = nil, nil
+			// 审核意见（提交说明 / 驳回原因）与草稿同口径：只给能编辑的人。
+			d.DraftContent, d.DraftTitle, d.ReviewNote = nil, nil, ""
 		}
 	}
 	return nil
@@ -384,6 +388,36 @@ func (uc *DocumentUsecase) notifyReviewPending(ctx context.Context, doc *Documen
 			BizID: NotifyBizID, Severity: 1,
 			Title: "知识文档待审核：" + doc.Title, Payload: payload, Recipients: []string{space.OwnerID},
 			DedupKey: EventReviewPending + ":" + doc.ID + ":" + uc.now().Format("2006-01-02"),
+		})
+		return err
+	})
+}
+
+// notifyReviewResult 审核结果通知提交人与文档负责人（审核人自己除外；失败只记录，不影响主流程；通知写在
+// 独立事务）。submitter 取审核前文档的最后修改人：提交审核时即提交人，待审核期间别人又改过则是那个人。
+func (uc *DocumentUsecase) notifyReviewResult(ctx context.Context, doc *Document, space *Space, reviewer, submitter string, approved bool, note string) {
+	recipients := make([]string, 0, 2)
+	for _, id := range []string{submitter, doc.OwnerID} {
+		if id != "" && id != reviewer && !slices.Contains(recipients, id) {
+			recipients = append(recipients, id)
+		}
+	}
+	if len(recipients) == 0 {
+		return
+	}
+	payload := events.KnowledgeReviewResult{
+		DocumentID: doc.ID, Title: doc.Title, Space: space.Name, Reviewer: reviewer, Approved: approved, Note: note,
+		Path: "/knowledge/doc/" + doc.ID,
+	}
+	title := "知识文档审核被驳回：" + doc.Title
+	if approved {
+		title = "知识文档审核通过：" + doc.Title
+	}
+	_ = uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
+		_, err := uc.notify.NotifyEvent(ctx, tx, biznotify.Notice{
+			BizID: NotifyBizID, Severity: 1, Title: title, Payload: payload, Recipients: recipients,
+			// 同一篇文档可以在一天内被多次驳回 / 通过，每次都要通知：去重键带到秒。
+			DedupKey: payload.EventName() + ":" + doc.ID + ":" + uc.now().UTC().Format("20060102T150405"),
 		})
 		return err
 	})

@@ -61,6 +61,14 @@ func (uc *DispatchUsecase) processEscalation(ctx context.Context, tx txrun.Tx, i
 	if err := rs.load(ctx, uc.matcher.scopes); err != nil {
 		return err
 	}
+	// 发之前锁住事件行再确认一次仍在告警中（同重复通知，见 lockFiring）。
+	if stale, gone, err := uc.lockFiring(ctx, tx, alert); err != nil {
+		return err
+	} else if gone {
+		return drop(dropAlertGone)
+	} else if stale {
+		return drop(dropEscalationNotFiring)
+	}
 	d, err := uc.newDispatch(ctx, tx, item, alert, rule, levelSeq)
 	if err != nil {
 		return err

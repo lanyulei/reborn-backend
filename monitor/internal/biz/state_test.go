@@ -334,16 +334,39 @@ func TestAdvanceScenarios(t *testing.T) {
 		},
 		// ---- E9：计时只累计观察到的时间 ----
 		{
-			name: "query error between rounds: for_s restarts instead of counting the outage",
+			name: "a few query errors between rounds are bridged: for_s keeps counting from the first sight",
+			rule: baseRule(),
+			rounds: []round{
+				{at: 0, results: one, wantState: pending, wantSteps: []string{"pending"}},
+				{at: 20, skip: monitorcontract.EvalError},
+				{at: 40, skip: monitorcontract.EvalError},
+				// 两轮查询失败按瞬时故障对待（多实例里个别实例连不上数据源时就是这种节奏）：计时不清零，满 for_s 即触发。
+				{at: 60, results: one, wantState: firing, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"fired"}, wantFiring: 1},
+			},
+		},
+		{
+			name: "a long run of query errors: for_s restarts instead of counting the outage",
 			rule: baseRule(),
 			rounds: []round{
 				{at: 0, results: one, wantState: pending, wantSteps: []string{"pending"}},
 				{at: 60, skip: monitorcontract.EvalError},
 				{at: 120, skip: monitorcontract.EvalError},
-				// 距首次出现已 180s ≥ for_s，但其间两轮没有观察：不触发，从本轮重新计时。
-				{at: 180, results: one, wantState: pending, wantSteps: []string{"pending"}},
-				{at: 210, results: one, wantState: pending, wantSteps: []string{"pending"}},
-				{at: 240, results: one, wantState: firing, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"fired"}, wantFiring: 1},
+				{at: 180, skip: monitorcontract.EvalError},
+				{at: 240, skip: monitorcontract.EvalError},
+				// 连续四轮没有观察，超出容忍：不触发，从本轮重新计时。
+				{at: 300, results: one, wantState: pending, wantSteps: []string{"pending"}},
+				{at: 330, results: one, wantState: pending, wantSteps: []string{"pending"}},
+				{at: 360, results: one, wantState: firing, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"fired"}, wantFiring: 1},
+			},
+		},
+		{
+			name: "a series that vanished before the query errors does not inherit the old timer",
+			rule: baseRule(),
+			rounds: []round{
+				{at: 0, results: one, wantState: pending, wantSteps: []string{"pending"}},
+				{at: 30, wantSteps: []string{}},
+				{at: 60, skip: monitorcontract.EvalError},
+				{at: 90, results: one, wantState: pending, wantSteps: []string{"pending"}},
 			},
 		},
 		{
@@ -357,14 +380,27 @@ func TestAdvanceScenarios(t *testing.T) {
 			},
 		},
 		{
-			name: "query error while recovering: the outage does not count as observed-healthy time",
+			name: "a few query errors while recovering are bridged: the observation period keeps counting",
 			rule: baseRule(withFor(0), func(r *Rule) { r.Recover = 120 * time.Second }),
 			rounds: []round{
 				{at: 0, results: one, dispatch: true, wantState: firing, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"fired"}, wantFiring: 1},
 				{at: 60, wantState: recovering, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"recovering"}, wantFiring: 1},
 				{at: 120, skip: monitorcontract.EvalError},
+				{at: 150, skip: monitorcontract.EvalError},
+				{at: 180, wantAlerts: "2", wantOutbox: []string{"1/1", "3/2"}, wantSteps: []string{"resolved"}},
+			},
+		},
+		{
+			name: "a long run of query errors while recovering: the outage does not count as observed-healthy time",
+			rule: baseRule(withFor(0), func(r *Rule) { r.Recover = 120 * time.Second }),
+			rounds: []round{
+				{at: 0, results: one, dispatch: true, wantState: firing, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"fired"}, wantFiring: 1},
+				{at: 60, wantState: recovering, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"recovering"}, wantFiring: 1},
+				{at: 90, skip: monitorcontract.EvalError},
+				{at: 120, skip: monitorcontract.EvalError},
+				{at: 150, skip: monitorcontract.EvalError},
 				{at: 180, skip: monitorcontract.EvalError},
-				// 距进入留观已 180s ≥ recover_s，但其间没有观察：留观从本轮重新起算。
+				// 距进入留观已 180s ≥ recover_s，但其间连续四轮没有观察：留观从本轮重新起算。
 				{at: 240, wantState: recovering, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"recovering"}, wantFiring: 1},
 				{at: 300, wantState: recovering, wantAlerts: "1", wantOutbox: []string{"1/1"}, wantSteps: []string{"recovering"}, wantFiring: 1},
 				{at: 360, wantAlerts: "2", wantOutbox: []string{"1/1", "3/2"}, wantSteps: []string{"resolved"}},

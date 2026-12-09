@@ -51,6 +51,8 @@ const defaultMaxSendTimeout = 10 * time.Second
 // ClaimedDispatch 已声明的任务（含围栏令牌 Attempts：声明时 +1 后的值）。
 type ClaimedDispatch struct {
 	Dispatch
+	// leaseEnd 本次声明的租约到期时刻（本机时钟，按声明之前的时刻起算，只会偏早）；零值 = 不检查。
+	leaseEnd time.Time
 }
 
 // FinishResult 一次尝试的落账结果。
@@ -211,12 +213,16 @@ func (uc *SenderUsecase) SendOnce(ctx context.Context, limit int) (int, error) {
 		return 0, errors.New("config snapshot not loaded")
 	}
 	uc.breaker.Refresh(ctx)
+	leaseEnd := time.Now().Add(uc.opts.Lease)
 	claimed, err := uc.repo.Claim(ctx, limit, uc.opts.Lease, uc.pausedChannels())
 	if err != nil {
 		return 0, err
 	}
 	if len(claimed) == 0 {
 		return 0, nil
+	}
+	for _, d := range claimed {
+		d.leaseEnd = leaseEnd
 	}
 	events, err := uc.loadEvents(ctx, claimed)
 	if err != nil {
@@ -295,6 +301,17 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writebackTimeout)
 		defer cancel()
 		return fn(wctx)
+	}
+	if ch == nil {
+		// 本实例的配置快照里没有这个渠道，不等于渠道被删了：多实例时别的实例先看到新建的渠道、已为它生成投递，
+		// 本实例的快照可能还没跟上（最长一个刷新周期，刷新失败时更久）。先核对一次版本；核对不了就放回
+		// （不计尝试），不能把有效的通知直接判成「渠道已删除」送进死信。
+		if err := uc.cfg.Refresh(ctx); err != nil {
+			uc.observer.ObserveDispatch("unknown", ObserveReleased)
+			return writeback(func(c context.Context) error { return uc.repo.Release(c, d, releaseTransientDelay) })
+		}
+		snap = uc.cfg.Current()
+		ch = snap.Channel(d.ChannelID)
 	}
 	if ch == nil {
 		uc.observer.ObserveDispatch("unknown", ObserveDead)
@@ -394,6 +411,13 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 		uc.pause(ch.ID, wait)
 		return release(wait)
 	}
+	// 真正发出去之前确认租约还够用：一批任务排队处理，前面的慢（数据库抖动、渠道超时）时轮到这条可能已接近
+	// 或超过租约——回收器会把它判为超时、别的实例重新声明并发送，这里再发就是重复投递。来不及的放回
+	// （不计尝试；围栏未命中说明已被回收，什么都不用做），宁可晚发不重发。
+	if uc.leaseTooShort(d, ch) {
+		uc.cancelProbe(ctx, probe, ch.ID)
+		return release(releaseMinDelay)
+	}
 	msg := RenderedMessage{
 		EventID: event.ID, BizID: event.BizID, EventType: event.EventType, Severity: event.Severity,
 		Title: event.Title, Subject: content.Subject, Body: content.Body, Format: content.Format, Payload: event.Payload,
@@ -454,6 +478,16 @@ func (uc *SenderUsecase) sendTimeout(ch *Channel) time.Duration {
 		return min(time.Duration(ch.Webhook.TimeoutS)*time.Second, uc.opts.MaxSendTimeout)
 	}
 	return uc.opts.SendTimeout
+}
+
+// leaseTooShort 这条任务剩下的租约是否已不够「发送 + 落账」。余量至多取租约的一半：租约配得比发送超时
+// 还短时不至于一条都发不出去。
+func (uc *SenderUsecase) leaseTooShort(d *ClaimedDispatch, ch *Channel) bool {
+	if d.leaseEnd.IsZero() {
+		return false
+	}
+	margin := min(uc.sendTimeout(ch)+writebackTimeout, uc.opts.Lease/2)
+	return time.Until(d.leaseEnd) < margin
 }
 
 // cancelProbe 归还这次放行领到的半开探测名额；普通放行（probe=false）什么都不做——归还的会是别的调用正在用的名额。

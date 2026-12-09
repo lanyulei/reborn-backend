@@ -820,15 +820,29 @@ func (r *logRepo) ArchiveCandidates(ctx context.Context, age time.Duration, limi
 	return collectJobs(rows)
 }
 
-// MarkArchived implements biz.LogRepo.
-func (r *logRepo) MarkArchived(ctx context.Context, jobID string) error {
-	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+// ArchiveLocked implements biz.LogRepo.
+func (r *logRepo) ArchiveLocked(ctx context.Context, jobID string, write func(ctx context.Context) error) (bool, error) {
+	done := false
+	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		var id string
+		err := tx.QueryRow(ctx, "SELECT id FROM cicd_run_job WHERE id = $1 AND NOT log_archived FOR UPDATE SKIP LOCKED", jobID).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock cicd job for archive: %w", err)
+		}
+		if err := write(ctx); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "UPDATE cicd_run_job SET log_archived = true WHERE id = $1", jobID); err != nil {
 			return fmt.Errorf("mark cicd log archived: %w", err)
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM cicd_step_log WHERE job_id = $1", jobID); err != nil {
 			return fmt.Errorf("delete cicd archived log: %w", err)
 		}
+		done = true
 		return nil
 	})
+	return done, err
 }

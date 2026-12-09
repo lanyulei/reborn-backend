@@ -21,6 +21,12 @@ const (
 	LoginResultAccountDisabled int32 = 4
 	// LoginResultTokenIssueFailed 凭据全部验证通过但令牌签发/落库失败。
 	LoginResultTokenIssueFailed int32 = 5
+	// LoginResultThrottled 失败次数过多被临时锁定后的登录尝试：没有做口令校验（凭据对错未知）。
+	// 每轮锁定只记一条（见 loginLimiter.blockedOnce），不是每次被拒都记。
+	LoginResultThrottled int32 = 6
+	// LoginResultExternalFailed 三方登录（跳转授权）没有完成：授权状态无效 / 过期 / 已用过，或向身份源换取身份失败。
+	// 这时还不知道是谁（没有登录名）；对外统一 EXTERNAL_AUTH_FAILED。
+	LoginResultExternalFailed int32 = 7
 )
 
 // LoginLog 是登录日志领域模型（DO）：append-only 审计，仅由 AuthUsecase.Login

@@ -6,7 +6,7 @@ package biz
 var catalogCmdb = []MenuSpec{
 	{
 		Code: "cmdb.model",
-		Name: "资源模型",
+		Name: "模型管理",
 		DefaultOps: []string{
 			"/cmdb.v1.CmdbModelService/ListModels",
 			"/cmdb.v1.CmdbModelService/GetModel",
@@ -53,7 +53,7 @@ var catalogCmdb = []MenuSpec{
 	},
 	{
 		Code: "cmdb.ci",
-		Name: "资源管理",
+		Name: "资源实例",
 		DefaultOps: []string{
 			"/cmdb.v1.CmdbCIService/ListCIs",
 			"/cmdb.v1.CmdbCIService/GetCI",
@@ -83,6 +83,8 @@ var catalogCmdb = []MenuSpec{
 			{Code: "cmdb.ci.edit", Name: "编辑资源", Ops: []string{"/cmdb.v1.CmdbCIService/UpdateCI", "/cmdb.v1.CmdbCIService/BatchUpdateCIs", "/cmdb.v1.CmdbCIService/UnclaimCI"}},
 			{Code: "cmdb.ci.transition", Name: "变更资源状态", Ops: []string{"/cmdb.v1.CmdbCIService/TransitionCI", "/cmdb.v1.CmdbCIService/BatchTransitionCIs"}},
 			{Code: "cmdb.ci.delete", Name: "删除资源", Ops: []string{"/cmdb.v1.CmdbCIService/DeleteCI", "/cmdb.v1.CmdbCIService/BatchDeleteCIs", "/cmdb.v1.CmdbCIService/RestoreCI"}},
+			// 物理删除回收站里的资源，不可恢复：单独一项，不随「删除资源」授予；预置角色都不带。
+			{Code: "cmdb.ci.purge", Name: "彻底删除资源", Ops: []string{"/cmdb.v1.CmdbCIService/PurgeCIs"}},
 			{Code: "cmdb.ci.import", Name: "导入资源", Ops: []string{"/cmdb.v1.CmdbCIService/ImportCIs"}},
 			{Code: "cmdb.ci.export", Name: "导出资源", Ops: []string{"/cmdb.v1.CmdbCIService/ExportCIs"}},
 			{

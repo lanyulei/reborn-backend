@@ -94,3 +94,10 @@ func (w *Window) Fail(key string) {
 	defer w.mu.Unlock()
 	w.window(key).failures++
 }
+
+// Keys 表里当前的键数（含已过期但尚未清理的）；测试与诊断用。
+func (w *Window) Keys() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.entries)
+}

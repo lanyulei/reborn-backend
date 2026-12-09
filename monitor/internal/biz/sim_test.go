@@ -98,6 +98,9 @@ type sim struct {
 	// lastStatus / lastEval 任务行记录的上一轮结果与时刻。
 	lastStatus int32
 	lastEval   time.Time
+	// errorCount / lastOK 任务行记录的连续查询错误轮数与最近一次完成的评估的时刻（写回口径同 data 层）。
+	errorCount int32
+	lastOK     time.Time
 	// renders 附加信息渲染的批次数（渲染在 Advance 之外）。
 	renders int
 	// rearmed 已丢弃的发件箱行被重新置为待派发的次数。
@@ -176,6 +179,7 @@ func (s *sim) input(now time.Time, results ...[]promclient.Series) *RoundInput {
 	return &RoundInput{
 		Rule: s.rule, DatasourceID: testDSID, Prev: s.prev(), Samples: mergeSamples(s.rule, testDSID, results, pipe, s.cis),
 		Incomplete: s.incomplete, LastStatus: s.lastStatus, LastEval: s.lastEval, Postponed: s.postponed,
+		ErrorCount: s.errorCount, LastOK: s.lastOK,
 		Mutes: newMuteSet(compileMutes(s.mutes), s.rule, testDSID, now), Now: now, Recovery: s.recovery, NewID: s.newID,
 		Inhibits: s.inhibits, CIs: s.cis, Escalation: s.escalation,
 	}
@@ -203,12 +207,21 @@ func (s *sim) step(now time.Time, results ...[]promclient.Series) *Outcome {
 	}
 	s.apply(now, &out.Transition)
 	s.lastStatus, s.lastEval, s.postponed = roundStatus(out.Transition.FiringCount, in.Samples.Series), now, false
+	s.errorCount, s.lastOK = 0, now
 	return out
 }
 
 // skip 记一轮没有走到状态机的评估（查询错误 / 不在生效时间）：只有任务行的上一轮结果变了。
 func (s *sim) skip(now time.Time, status int32) {
 	s.lastStatus, s.lastEval, s.postponed = status, now, false
+	switch status {
+	case monitorcontract.EvalError:
+		s.errorCount++
+	case monitorcontract.EvalInactive:
+		s.lastOK = time.Time{}
+	default:
+		s.errorCount, s.lastOK = 0, now
+	}
 }
 
 // postpone 记一轮被顺延的评估（排不上数据源并发槽）：任务行的上一轮结果与时刻都不变，只留下标记。

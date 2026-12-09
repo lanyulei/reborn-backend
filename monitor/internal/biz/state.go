@@ -28,6 +28,9 @@ type RoundInput struct {
 	// Postponed 上一轮完成的评估之后，这个任务被领取过但没有评估成（排不上数据源并发槽而顺延）：
 	// 那一轮同样什么都没观察到，与上一轮查询错误 / 不在生效时间同等对待。
 	Postponed bool
+	// ErrorCount / LastOK 上一轮是查询错误时，连续查询错误的轮数与此前最近一次完成的评估的时刻（见 bridged）。
+	ErrorCount int32
+	LastOK     time.Time
 	// Mutes 对该任务此刻生效的屏蔽规则；nil = 没有。
 	Mutes *MuteSet
 	// Inhibits 规则间抑制 / 拓扑抑制的结论（活跃告警快照上算好的，见 inhibit.go）；nil = 不抑制。
@@ -84,16 +87,36 @@ func alertHeartbeat(rule *Rule) time.Duration { return max(minAlertHeartbeat, ru
 // sameValue 两个样本值是否相同（NaN 与 NaN 视为相同：否则取值为 NaN 的告警每轮都要写）。
 func sameValue(a, b float64) bool { return a == b || (math.IsNaN(a) && math.IsNaN(b)) }
 
-// skipped 上一个该评估的轮次什么都没观察到：没有完成评估（查询错误 / 不在生效时间），或者被顺延了。
+// maxBridgedErrorRounds 计时可以跨过的连续查询错误轮数：不超过这么多轮的查询失败按瞬时故障对待，
+// 待触发 / 留观的计时接着此前完成的那一轮继续算；更多就是数据源真的不可用了，计时从头起算。
+const maxBridgedErrorRounds = 3
+
+// bridged 上一轮是查询错误，但连续的查询错误还在容忍之内：计时接着最近一次完成的评估（LastOK）继续。
+// 不这样的话一次查询超时就让持续时长归零；多实例里个别实例连不上数据源时，任务在实例间轮转，
+// 「持续 N 分钟」的规则要等连续 N 分钟都轮到连得通的实例才会触发。
+func (in *RoundInput) bridged() bool {
+	return in.LastStatus == monitorcontract.EvalError && !in.Postponed && !in.LastOK.IsZero() &&
+		in.ErrorCount > 0 && in.ErrorCount <= maxBridgedErrorRounds
+}
+
+// skipped 上一个该评估的轮次什么都没观察到：没有完成评估（查询错误且已超出容忍 / 不在生效时间），或者被顺延了。
 func (in *RoundInput) skipped() bool {
-	return in.LastStatus == monitorcontract.EvalError || in.LastStatus == monitorcontract.EvalInactive || in.Postponed
+	if in.LastStatus == monitorcontract.EvalError {
+		return !in.bridged()
+	}
+	return in.LastStatus == monitorcontract.EvalInactive || in.Postponed
 }
 
 // unobserved 报告一个待触发状态是否在上一个该评估的轮次没被观察到（查询错误 / 不在生效时间 / 被顺延，
 // 或上一轮结果不完整且没见到它）：正常的一轮要么刷新它的 last_seen，要么删掉它。此时持续时长从本轮
 // 重新起算。
 func (in *RoundInput) unobserved(st *SeriesState) bool {
-	return st.State == monitorcontract.StatePending && (st.LastSeen.Before(in.LastEval) || in.Postponed)
+	// 容忍之内的查询错误：与最近一次完成的评估比（那一轮见到它才算数），而不是与出错的那一轮比。
+	ref := in.LastEval
+	if in.bridged() {
+		ref = in.LastOK
+	}
+	return st.State == monitorcontract.StatePending && (st.LastSeen.Before(ref) || in.Postponed)
 }
 
 // fireDue 报告一个本轮出现、尚无活跃告警的序列是否已满持续时长；st 为 nil = 本轮新出现。
@@ -276,6 +299,7 @@ type advancer struct {
 // 计时只累计观察到的时间：待触发状态上一轮没被观察到（查询错误 / 不在生效时间 / 结果不完整且没见到它）
 // 时持续时长从本轮重新起算；留观中的状态跨过查询错误 / 不在生效时间的轮次后留观从本轮重新起算。
 // 被顺延的轮次（排不上数据源并发槽，Postponed）与查询错误 / 不在生效时间的轮次同等对待。
+// 例外：连续不超过 maxBridgedErrorRounds 轮的查询错误按瞬时故障对待，计时不重新起算（见 bridged）。
 //
 // 规则参数中途变更不重置已有状态：下一轮直接按新参数继续判定。
 func Advance(in *RoundInput) (*Outcome, error) {

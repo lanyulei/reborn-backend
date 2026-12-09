@@ -33,7 +33,10 @@ type LoginLog struct {
 	UserId string `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	// username 尝试的登录名原文。
 	Username string `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
-	// result 登录结果：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败。
+	// result 登录结果：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 6=登录被锁定
+	// 6=登录被锁定（失败次数过多的锁定期内的尝试，每轮锁定记一条）。
+	// 7=三方登录未完成（跳转授权的状态无效 / 过期，或向身份源换取身份失败；这时没有登录名）。
+	// 三方登录时外部账号没有对应的本地用户记 2，登录名为外部账号的登录名。
 	// 对外登录接口 2/3 统一口径防枚举，细分值仅供审计检索。
 	Result int32 `protobuf:"varint,4,opt,name=result,proto3" json:"result,omitempty"`
 	// ip 客户端 IP，未取到为空。
@@ -134,7 +137,7 @@ type ListLoginLogsRequest struct {
 	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// username 登录名，可选；模糊匹配。
 	Username *string `protobuf:"bytes,3,opt,name=username,proto3,oneof" json:"username,omitempty"`
-	// result 登录结果过滤，可选：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败。
+	// result 登录结果过滤，可选：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 6=登录被锁定 7=三方登录未完成。
 	Result *int32 `protobuf:"varint,4,opt,name=result,proto3,oneof" json:"result,omitempty"`
 	// start_time 起始时间（含），可选；RFC3339 格式。
 	StartTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=start_time,json=startTime,proto3,oneof" json:"start_time,omitempty"`
@@ -285,13 +288,12 @@ const file_system_v1_login_log_proto_rawDesc = "" +
 	"\n" +
 	"user_agent\x18\x06 \x01(\tR\tuserAgent\x12;\n" +
 	"\vcreate_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xe3\x02\n" +
+	"createTime\"\xe7\x02\n" +
 	"\x14ListLoginLogsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12(\n" +
-	"\busername\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\busername\x88\x01\x01\x12,\n" +
-	"\x06result\x18\x04 \x01(\x05B\x0f\xbaH\f\x1a\n" +
-	"0\x010\x020\x030\x040\x05H\x01R\x06result\x88\x01\x01\x12>\n" +
+	"\busername\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\busername\x88\x01\x01\x120\n" +
+	"\x06result\x18\x04 \x01(\x05B\x13\xbaH\x10\x1a\x0e0\x010\x020\x030\x040\x050\x060\aH\x01R\x06result\x88\x01\x01\x12>\n" +
 	"\n" +
 	"start_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x02R\tstartTime\x88\x01\x01\x12:\n" +
 	"\bend_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x03R\aendTime\x88\x01\x01B\v\n" +

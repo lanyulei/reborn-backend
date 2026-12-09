@@ -276,6 +276,8 @@ type ActionRepo interface {
 	// EnqueueTx 入箱；同一 (incident, kind, ref) 已有待执行行时忽略。
 	EnqueueTx(ctx context.Context, tx Tx, a *Action) error
 	Claim(ctx context.Context, limit int, lease time.Duration) ([]*Action, error)
+	// Renew 续租（围栏同 FinishTx：仍待执行且尝试次数等于领取时的值）；未命中返回 false。
+	Renew(ctx context.Context, a *Action, lease time.Duration) (bool, error)
 	FinishTx(ctx context.Context, tx Tx, a *Action, status int32, note string) (bool, error)
 	// Retry 记失败并按退避重排；backoff 为 0 且原因为空即收回租约（下次可领取时间拉回现在，尝试次数不动）。
 	Retry(ctx context.Context, a *Action, backoff time.Duration, reason string) error

@@ -57,6 +57,48 @@ service CicdStatsService {
     };
     option (system.v1.title) = "绑定我的代码平台账号";
   }
+  // StartMyCicdIdentityBind 发起授权绑定（自助）：返回代码平台的授权地址，浏览器整页跳过去；授权后代码平台跳回
+  // 个人设置页，由页面调用 CompleteMyCicdIdentityBind。代码源未配置 OAuth 应用返回 400。
+  rpc StartMyCicdIdentityBind(StartMyCicdIdentityBindRequest) returns (StartMyCicdIdentityBindResponse) {
+    option (system.v1.perm) = "cicd.stats.start_my_cicd_identity_bind";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true; // 账号绑定只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/cicd/my-identity/authorize"
+      body: "*"
+    };
+    option (system.v1.title) = "发起代码平台账号授权绑定";
+  }
+  // CompleteMyCicdIdentityBind 授权回调（自助）：state 必须是当前用户自己发起的；没有完成返回 400 CICD_IDENTITY_AUTH_FAILED
+  // （不区分原因），账号已被别人验证绑定返回 409 CICD_IDENTITY_TAKEN。
+  rpc CompleteMyCicdIdentityBind(CompleteMyCicdIdentityBindRequest) returns (CompleteMyCicdIdentityBindResponse) {
+    option (system.v1.perm) = "cicd.stats.complete_my_cicd_identity_bind";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true; // 账号绑定只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/cicd/my-identity/callback"
+      body: "*"
+    };
+    option (system.v1.title) = "完成代码平台账号授权绑定";
+  }
+  // ListCicdIdentities 分页查询代码平台账号绑定（管理端）：谁绑定了哪个代码源的哪个登录名、是否验证过。
+  rpc ListCicdIdentities(ListCicdIdentitiesRequest) returns (ListCicdIdentitiesResponse) {
+    option (system.v1.perm) = "cicd.stats.list_cicd_identities";
+    option (system.v1.read_only) = true;
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {get: "/api/v1/cicd/identity"};
+    option (system.v1.title) = "查询代码平台账号绑定";
+  }
+  // ReleaseCicdIdentity 解除一条代码平台账号绑定（管理端）。只解除，不代为绑定；不存在返回 404 CICD_IDENTITY_NOT_FOUND。
+  rpc ReleaseCicdIdentity(ReleaseCicdIdentityRequest) returns (ReleaseCicdIdentityResponse) {
+    option (system.v1.perm) = "cicd.stats.release_cicd_identity";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cicd/identity:release"
+      body: "*"
+    };
+    option (system.v1.title) = "解除代码平台账号绑定";
+  }
   // GetCicdFeatures 功能开关（管理端）：全部开关键及其当前状态（未设置 = 开启）。
   rpc GetCicdFeatures(GetCicdFeaturesRequest) returns (GetCicdFeaturesResponse) {
     option (system.v1.perm) = "cicd.stats.get_cicd_features";
@@ -292,7 +334,76 @@ message CicdIdentity {
   string login = 3;
   string email = 4;
   bool manual = 5;
+  // verified 经代码平台授权登录验证过归属。
+  bool verified = 6;
+  // oauth 所属代码源配置了 OAuth 应用：绑定须走授权验证，评论命令只认已验证的绑定。
+  bool oauth = 7;
+  // user_id / user_name 绑定的平台用户（管理端列表返回）。
+  string user_id = 8;
+  string user_name = 9;
+  // update_time 绑定 / 最近一次变更的时间。
+  google.protobuf.Timestamp update_time = 10;
 }
+
+message StartMyCicdIdentityBindRequest {
+  // source_id 代码源 ID。
+  string source_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message StartMyCicdIdentityBindResponse {
+  // url 代码平台的授权地址。
+  string url = 1;
+}
+
+message CompleteMyCicdIdentityBindRequest {
+  // state 代码平台跳回时带回的 state。
+  string state = 1 [(buf.validate.field).string = {
+    min_len: 16
+    max_len: 128
+  }];
+  // code 代码平台跳回时带回的授权码。
+  string code = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 2048
+  }];
+}
+
+message CompleteMyCicdIdentityBindResponse {
+  repeated CicdIdentity items = 1;
+}
+
+message ListCicdIdentitiesRequest {
+  // page 页码，从 1 起。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // source_id 按代码源过滤。
+  optional string source_id = 3 [(buf.validate.field).string.uuid = true];
+  // user_id 按平台用户过滤。
+  optional string user_id = 4 [(buf.validate.field).string.uuid = true];
+  // login 代码平台登录名（模糊匹配）。
+  optional string login = 5 [(buf.validate.field).string.max_len = 255];
+}
+
+message ListCicdIdentitiesResponse {
+  repeated CicdIdentity items = 1;
+  int64 total = 2;
+}
+
+message ReleaseCicdIdentityRequest {
+  // source_id 代码源 ID。
+  string source_id = 1 [(buf.validate.field).string.uuid = true];
+  // login 代码平台登录名。
+  string login = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+}
+
+message ReleaseCicdIdentityResponse {}
 
 message ListMyCicdIdentitiesRequest {}
 

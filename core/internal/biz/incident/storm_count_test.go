@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 )
 
 // singleIncidents 故障读取桩：List 恒返回给定的那一条（风暴归并按规则找最近开出的活跃故障）。
@@ -71,6 +73,10 @@ func TestStormNotificationCountsAlertsAttachedInThisMutation(t *testing.T) {
 	}
 	var payload struct {
 		AlertCount int `json:"alert_count"`
+	}
+	// 预置的路由、模板与渠道都在缺省命名空间下，路由按命名空间匹配：写进别处就没有路由可走。
+	if got := notify.events[0].BizID; got != biznotify.DefaultBizID {
+		t.Fatalf("notify biz = %q, want %q", got, biznotify.DefaultBizID)
 	}
 	if err := json.Unmarshal(notify.events[0].Payload, &payload); err != nil {
 		t.Fatalf("payload = %s: %v", notify.events[0].Payload, err)

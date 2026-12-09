@@ -79,8 +79,9 @@ func ClassifyRecipients(recipients []string, users map[string]string) *ExplicitR
 //   - 渠道缺失（已删除）/ 停用 → 跳过（停用实例被路由跳过，§5.1.1）；
 //   - email：显式邮箱非空时以其替代策略；否则 fixed + 订阅者邮箱；
 //   - webhook：收件 = 实例 url（显式/fixed/订阅均不适用；超过列宽时截断）；
-//   - 群机器人：显式群标识非空时以其替代策略；否则 fixed → 订阅者该类型目标群
-//     → 实例隐含 "$bot"。
+//   - 内置群机器人（钉钉 / 企业微信 / 飞书）：恒为一个隐含目标 "$bot"——消息发往渠道凭据对应的那个群，
+//     发送端不看收件标识，按收件人各建一条任务只会让同一条消息在群里重复出现；
+//   - 插件渠道：显式群标识非空时以其替代策略；否则 fixed → 订阅者该类型目标 → 隐含 "$bot"。
 //
 // explicit 为 nil 表示事件无显式收件；subscribers 仅在策略 subscription=true 时需要。
 func ResolveTargets(snap *Snapshot, route *Route, explicit *ExplicitRecipients, subscribers []Subscriber) []Target {
@@ -128,7 +129,9 @@ func ResolveTargets(snap *Snapshot, route *Route, explicit *ExplicitRecipients, 
 				// 待路由队列最前，全局路由随之停摆——按列宽截断落库。
 				add(id, Truncate(ch.Webhook.URL, maxRecipientLen))
 			}
-		default: // 群机器人；插件渠道同此（收件由路由固定收件 / 订阅者目标给出，否则是渠道配置决定的缺省目标）
+		case ChannelTypeDingtalk, ChannelTypeWecom, ChannelTypeFeishu:
+			add(id, robotTarget)
+		default: // 插件渠道：收件由显式群标识 / 路由固定收件 / 订阅者目标给出，否则是渠道配置决定的缺省目标
 			if explicit != nil && len(explicit.Groups) > 0 {
 				for _, r := range explicit.Groups {
 					add(id, r)

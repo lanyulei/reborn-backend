@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/idgen"
 	jc "github.com/lanyulei/reborn/backend/kit/jobcontract"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 )
@@ -408,16 +409,7 @@ func (uc *ExecutionUsecase) fillNames(ctx context.Context, items []*Execution) e
 			return err
 		}
 	}
-	var schedules, triggers []string
-	for _, e := range items {
-		switch {
-		case e.TriggerRef == "":
-		case e.Trigger == jc.TriggerSchedule:
-			schedules = append(schedules, e.TriggerRef)
-		default:
-			triggers = append(triggers, e.TriggerRef)
-		}
-	}
+	schedules, triggers := triggerSourceRefs(items)
 	sourceNames := map[string]string{}
 	if len(schedules)+len(triggers) > 0 {
 		if sourceNames, err = uc.ext.Sources.SourceNames(ctx, uniq(schedules), uniq(triggers)); err != nil {
@@ -429,6 +421,22 @@ func (uc *ExecutionUsecase) fillNames(ctx context.Context, items []*Execution) e
 		e.TriggerName = sourceNames[e.TriggerRef]
 	}
 	return nil
+}
+
+// triggerSourceRefs 取出要查名称的触发来源对象 ID：定时作业、触发器各一组。
+// 只收 UUID：持续交付提交的执行（jc.TriggerCICD）在 TriggerRef 里放的是幂等键（如 release:<id>:0），
+// 不是定时作业 / 触发器的 ID，拿去按 uuid 查名称会让整页执行记录查询失败。
+func triggerSourceRefs(items []*Execution) (schedules, triggers []string) {
+	for _, e := range items {
+		switch {
+		case !idgen.IsUUID(e.TriggerRef):
+		case e.Trigger == jc.TriggerSchedule:
+			schedules = append(schedules, e.TriggerRef)
+		default:
+			triggers = append(triggers, e.TriggerRef)
+		}
+	}
+	return schedules, triggers
 }
 
 // ListHosts 分页查询一次执行的主机。

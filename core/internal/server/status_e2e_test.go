@@ -20,12 +20,7 @@ import (
 type statusOverviewJSON struct {
 	Components []struct{ Name, State, Reason string } `json:"components"`
 	Features   []struct{ Name, State, Reason string } `json:"features"`
-	Onboarding []struct {
-		Key     string `json:"key"`
-		Done    bool   `json:"done"`
-		Unknown bool   `json:"unknown"`
-	} `json:"onboarding"`
-	Schema struct {
+	Schema     struct {
 		State         string `json:"state"`
 		DBVersion     string `json:"dbVersion"`
 		BinaryVersion string `json:"binaryVersion"`
@@ -43,7 +38,6 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 		BusConfigured: true,
 		BusErr:        context.DeadlineExceeded,
 		Facts: map[string]bool{
-			biz.OnboardingAdminPasswordChanged: true, biz.OnboardingUsersCreated: true, biz.OnboardingDeptCreated: false,
 			biz.FactMonitorEngineLive: true, biz.FactK8sPlaneLive: false, biz.FactPgvectorInstalled: true,
 		},
 		Schema: migrations.Evaluate(2, false, true),
@@ -76,16 +70,15 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatalf("decode %q: %v", body, err)
 	}
-	if len(got.Components) != 8 || len(got.Features) != 3 || len(got.Onboarding) != 9 {
-		t.Fatalf("shape = %d components / %d features / %d onboarding items, want 8 / 3 / 9; body %q",
-			len(got.Components), len(got.Features), len(got.Onboarding), body)
+	if len(got.Components) != 12 || len(got.Features) != 3 {
+		t.Fatalf("shape = %d components / %d features, want 12 / 3; body %q", len(got.Components), len(got.Features), body)
 	}
 	states := map[string]string{}
 	for _, c := range got.Components {
 		states[c.Name] = c.State + "/" + c.Reason
 	}
 	for name, want := range map[string]string{
-		"database": "ok/", "event_bus": "down/disconnected", "notify": "unknown/no_probe", "monitor": "ok/",
+		"database": "ok/", "event_bus": "down/disconnected", "notify": "down/no_live_instance", "monitor": "ok/",
 		"k8s": "down/no_live_instance", "ai": "ok/",
 	} {
 		if states[name] != want {
@@ -95,11 +88,11 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 	if got.Features[0].Name != "llm" || got.Features[0].State != "disabled" || got.Features[0].Reason != "model_not_configured" {
 		t.Errorf("llm feature = %+v", got.Features[0])
 	}
-	if got.Onboarding[0].Key != "admin_password_changed" || !got.Onboarding[0].Done || got.Onboarding[2].Done || !got.Onboarding[3].Unknown {
-		t.Errorf("onboarding = %+v", got.Onboarding)
-	}
 	if got.Schema.State != "behind" || got.Schema.DBVersion != "2" || got.Schema.Pending == 0 || got.ForcePasswordChange {
 		t.Errorf("schema = %+v force = %v", got.Schema, got.ForcePasswordChange)
+	}
+	if strings.Contains(body, "onboarding") {
+		t.Errorf("the response still carries the removed onboarding checklist: %q", body)
 	}
 	if strings.Contains(body, "deadline") {
 		t.Errorf("the response leaks an underlying error text: %q", body)

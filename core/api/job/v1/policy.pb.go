@@ -748,7 +748,7 @@ type JobPolicy struct {
 	ProtectedEnvs []string `protobuf:"bytes,1,rep,name=protected_envs,json=protectedEnvs,proto3" json:"protected_envs,omitempty"`
 	// approval_workflow_key 审批所用的流程定义标识；空表示未配置，此时需要审批的提交一律被拒绝
 	// （409 JOB_APPROVAL_UNAVAILABLE）。流程里可用的变量：kind（作业类型 1-4）、name、host_count、
-	// envs（主机环境列表）、reason（需要审批的原因）、check（是否预检）、trigger（触发来源 1-4）。
+	// envs（主机环境列表）、reason（需要审批的原因）、check（是否预检）、trigger（触发来源 1-5）。
 	ApprovalWorkflowKey string `protobuf:"bytes,2,opt,name=approval_workflow_key,json=approvalWorkflowKey,proto3" json:"approval_workflow_key,omitempty"`
 	// adhoc_approval 快速执行是否一律须审批。
 	AdhocApproval bool `protobuf:"varint,3,opt,name=adhoc_approval,json=adhocApproval,proto3" json:"adhoc_approval,omitempty"`

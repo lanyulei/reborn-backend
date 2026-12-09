@@ -51,26 +51,28 @@ func monitorPages[T any](list func(page, pageSize int64) ([]T, int64, error)) ([
 // ---------------------------------------------------------------------------
 
 type monitorEngineAudience struct {
-	dir   *bizsystem.DirectoryUsecase
-	roles []string
+	dir    *bizsystem.DirectoryUsecase
+	admins *bizsystem.AdminDirectory
+	roles  []string
 }
 
 // NewMonitorEngineAudience 构造平台自监控通知的收件人解析器：部署配置 monitor.engine_notify_roles 里各角色的
-// 可用成员；没有配置时不指定收件人。
-func NewMonitorEngineAudience(dir *bizsystem.DirectoryUsecase, c *conf.Monitor) bizmonitor.EngineAudience {
+// 可用成员；没有配置时取全部可用的超级管理员——全新部署不改配置也有人收到「数据源不可用 / 引擎评估失败」。
+func NewMonitorEngineAudience(dir *bizsystem.DirectoryUsecase, admins *bizsystem.AdminDirectory, c *conf.Monitor) bizmonitor.EngineAudience {
 	var roles []string
 	for _, code := range c.GetEngineNotifyRoles() {
 		if code = strings.TrimSpace(code); code != "" && !slices.Contains(roles, code) {
 			roles = append(roles, code)
 		}
 	}
-	return monitorEngineAudience{dir: dir, roles: roles}
+	return monitorEngineAudience{dir: dir, admins: admins, roles: roles}
 }
 
-// UserIDs implements bizmonitor.EngineAudience.
+// UserIDs implements bizmonitor.EngineAudience：配置了角色就只按角色取（哪怕角色下暂时没有可用成员，
+// 也不回退——显式配置优先）；没有配置才回退到超级管理员。
 func (m monitorEngineAudience) UserIDs(ctx context.Context) ([]string, error) {
 	if len(m.roles) == 0 {
-		return nil, nil
+		return m.admins.AdminUserIDs(ctx)
 	}
 	return m.dir.UserIDsByRoles(ctx, m.roles)
 }

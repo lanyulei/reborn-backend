@@ -237,7 +237,7 @@ type CreateUpdateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 故障 ID。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// 公告类型：1=进展 2=缓解 3=解决。
+	// 公告类型：1=开启 2=进展 3=恢复。
 	Kind int32 `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// 内容。
 	Content       string `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
@@ -345,7 +345,7 @@ type DraftUpdateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 故障 ID。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// 公告类型：1=进展 2=缓解 3=解决。
+	// 公告类型：1=开启 2=进展 3=恢复。
 	Kind          int32 `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -10,13 +10,11 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/data"
-	datacmdb "github.com/lanyulei/reborn/backend/core/internal/data/cmdb"
+	datacicd "github.com/lanyulei/reborn/backend/core/internal/data/cicd"
+	datajob "github.com/lanyulei/reborn/backend/core/internal/data/job"
 	datak8s "github.com/lanyulei/reborn/backend/core/internal/data/k8s"
 	dataknowledge "github.com/lanyulei/reborn/backend/core/internal/data/knowledge"
 	datamonitor "github.com/lanyulei/reborn/backend/core/internal/data/monitor"
-	datanotify "github.com/lanyulei/reborn/backend/core/internal/data/notify"
-	dataoncall "github.com/lanyulei/reborn/backend/core/internal/data/oncall"
-	datasystem "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 )
@@ -31,13 +29,11 @@ func TestIntegration_StatusFacts(t *testing.T) {
 	}
 	t.Cleanup(cleanup)
 	repo, err := data.NewStatusFactsRepo(d, Collect(Deps{
-		System:    datasystem.NewStatusFacts(),
-		Notify:    datanotify.NewStatusFacts(),
 		Monitor:   datamonitor.NewStatusFacts(),
 		K8s:       datak8s.NewStatusFacts(),
-		Cmdb:      datacmdb.NewStatusFacts(),
-		Oncall:    dataoncall.NewStatusFacts(),
 		Knowledge: dataknowledge.NewStatusFacts(),
+		Job:       datajob.NewStatusFacts(),
+		Cicd:      datacicd.NewStatusFacts(),
 	}))
 	if err != nil {
 		t.Fatalf("NewStatusFactsRepo() error = %v", err)

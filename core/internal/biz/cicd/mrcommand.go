@@ -24,6 +24,9 @@ import (
 //     注销后被别人重新注册，不能继承原主人的权限；不一致时要求重新绑定；
 //   - 评论人必须在个人设置里手动绑定过这个代码源的账号（cicd_identity.manual）。按邮箱 / 用户名自动匹配出来的映射只用于
 //     通知，不能用来授权——代码平台上的登录名谁都可以起，公开仓库的合并请求谁都可以评论；
+//   - 代码源配置了 OAuth 应用时只认经代码平台授权验证过的绑定（cicd_identity.verified）：手填的登录名只是声明，
+//     谁都可以抢先填别人的。未配置时沿用手填的绑定（标为未验证）；
+//   - 找绑定时先按评论人不可变的用户 ID 找，再按登录名找：改过登录名的人仍对得上自己的绑定，接手旧登录名的人对不上；
 //   - 以绑定的平台用户身份显式判权：重跑 / 取消须持有运行流水线的接口权限 + 项目开发档（PipelineUsecase.canRunIn），
 //     再交给 RunUsecase.Rerun / Cancel；发布走 ReleaseUsecase.Create（档位、策略、审批、环境锁、晋级顺序照常），
 //     且只允许开发 / 测试类环境，派生仓库的合并请求不能发布；
@@ -114,6 +117,8 @@ type mrCommandFacts struct {
 	Active bool
 	// Renamed 绑定记下的代码平台用户 ID 与评论人的不一致（登录名已易主）。
 	Renamed bool
+	// Unverified 代码源要求授权验证，而这条绑定只是手填的声明。
+	Unverified bool
 	// Fork 合并请求来自派生仓库。
 	Fork bool
 }
@@ -132,6 +137,11 @@ func mrCommandGate(f mrCommandFacts) (result, message string) {
 		return cc.MRCommandIgnored, "派生仓库合并请求里未绑定账号的评论人"
 	case !f.Mapped:
 		return cc.MRCommandRejected, "你还没有绑定平台账号：请先在平台的个人设置里绑定你在这个代码平台的账号"
+	case f.Unverified && f.Fork:
+		// 未验证的绑定不能证明评论人就是绑定的人：在派生仓库的合并请求里与陌生人同等对待。
+		return cc.MRCommandIgnored, "派生仓库合并请求里绑定未经验证的评论人"
+	case f.Unverified:
+		return cc.MRCommandRejected, "这个代码平台账号的绑定还没有经过验证：请在平台的个人设置里对这个代码源重新绑定（到代码平台授权）"
 	case f.Renamed:
 		return cc.MRCommandRejected, "这个登录名绑定的不是你现在的代码平台账号（登录名可能改过名或被重新注册）：请在平台的个人设置里重新绑定"
 	case !f.Active:
@@ -140,6 +150,17 @@ func mrCommandGate(f mrCommandFacts) (result, message string) {
 		return cc.MRCommandRejected, "来自派生仓库的合并请求不能用评论命令发布"
 	}
 	return cc.MRCommandAccepted, ""
+}
+
+// mrBindingUnverified 这条绑定在该代码源上是否不被采信：代码源配置了 OAuth 应用（oauth）而绑定没有经过授权验证。
+func mrBindingUnverified(oauth bool, b *Identity) bool { return oauth && !b.Verified }
+
+// applyBinding 把评论人对应的绑定折算成准入事实。pinned 为绑定上记下（或刚记下）的代码平台用户 ID，
+// authorID 为评论人在代码平台上不可变的用户 ID。
+func (f *mrCommandFacts) applyBinding(oauth bool, b *Identity, pinned, authorID string) {
+	f.Mapped = true
+	f.Unverified = mrBindingUnverified(oauth, b)
+	f.Renamed = pinned != authorID
 }
 
 // MRCommand 一条评论命令的记录（cicd_mr_command）。
@@ -175,8 +196,9 @@ type MRCommandRepo interface {
 	// Finish 回写处理结果（映射到的用户、结果、说明、运行 / 发布）。
 	Finish(ctx context.Context, c *MRCommand) error
 	List(ctx context.Context, filter MRCommandFilter, page, pageSize int64) ([]*MRCommand, int64, error)
-	// BoundUser 手动绑定了这个代码平台登录名的平台用户，及绑定上记下的代码平台用户 ID（尚未核实为空）；没有绑定返回空串。
-	BoundUser(ctx context.Context, sourceID, login string) (userID, externalID string, err error)
+	// BoundUser 评论人对应的手动 / 授权绑定：先按代码平台上不可变的用户 ID 找（改过登录名的人仍对得上自己的绑定），
+	// 找不到再按登录名找。没有绑定返回 nil。
+	BoundUser(ctx context.Context, sourceID, login, externalID string) (*Identity, error)
 	// PinIdentity 给手动绑定记下代码平台用户 ID（只在尚未记过时写入），返回写入后的值；绑定已不存在返回空串。
 	PinIdentity(ctx context.Context, sourceID, login, userID, externalID string) (pinned string, err error)
 	// Sweep 把停在「处理中」的旧记录收口为拒绝，并分批删除超过保留期的记录；返回删除条数。
@@ -432,7 +454,7 @@ func (uc *MRCommandUsecase) process(ctx context.Context, rec *MRCommand, args []
 		}
 	}()
 	rec.Result = cc.MRCommandRejected
-	_, client, err := uc.d.Integration.Client(ctx, rec.SourceID)
+	src, client, err := uc.d.Integration.Client(ctx, rec.SourceID)
 	if err != nil {
 		rec.Message = "代码源不可用：" + uc.publicMessage(ctx, rec, err)
 		return
@@ -464,21 +486,22 @@ func (uc *MRCommandUsecase) process(ctx context.Context, rec *MRCommand, args []
 	}
 	sha := ""
 	if !facts.Self && facts.HasApp && rec.Command != cc.MRCommandHelp {
-		pinned := ""
-		if rec.UserID, pinned, err = uc.d.Repo.BoundUser(ctx, rec.SourceID, note.AuthorLogin); err != nil {
-			rec.UserID, rec.Message = "", uc.publicMessage(ctx, rec, err)
+		bound, err := uc.d.Repo.BoundUser(ctx, rec.SourceID, note.AuthorLogin, note.AuthorID)
+		if err != nil {
+			rec.Message = uc.publicMessage(ctx, rec, err)
 			return
 		}
-		facts.Mapped = rec.UserID != ""
-		if facts.Mapped {
-			// 首次核实时记下评论人不可变的用户 ID，此后只认它。
-			if pinned == "" {
-				if pinned, err = uc.d.Repo.PinIdentity(ctx, rec.SourceID, note.AuthorLogin, rec.UserID, note.AuthorID); err != nil {
+		if bound != nil {
+			rec.UserID = bound.UserID
+			pinned := bound.ExternalID
+			// 首次核实时记下评论人不可变的用户 ID，此后只认它。要求授权验证的代码源上，未验证的绑定不记（它本来就不被采信）。
+			if pinned == "" && !mrBindingUnverified(src.OAuthEnabled(), bound) {
+				if pinned, err = uc.d.Repo.PinIdentity(ctx, rec.SourceID, bound.Login, rec.UserID, note.AuthorID); err != nil {
 					rec.Message = uc.publicMessage(ctx, rec, err)
 					return
 				}
 			}
-			facts.Renamed = pinned != note.AuthorID
+			facts.applyBinding(src.OAuthEnabled(), bound, pinned, note.AuthorID)
 			facts.Active, _ = uc.d.Accounts.Active(ctx, rec.UserID)
 		}
 		if sha, _, _, facts.Fork, err = client.MergeRequestHead(ctx, rec.Repo, rec.MRIID); err != nil {

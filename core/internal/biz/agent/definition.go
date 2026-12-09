@@ -206,6 +206,8 @@ type AccountInfo struct {
 	Nickname string
 	Enabled  bool
 	IsAdmin  bool
+	// PasswordStamp 当前口令的指纹（system 域 PasswordStamp）：写进运行的委托令牌，口令改写后令牌失效。
+	PasswordStamp string
 }
 
 // McpServerNames 同域的 MCP 服务名查询（McpUsecase 实现）：校验白名单里的服务确实存在。

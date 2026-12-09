@@ -531,3 +531,75 @@ func runIndex(ctx context.Context, uc *IndexUsecase, job *IndexJob) {
 		panic(err)
 	}
 }
+
+// capturedNotices 记下发出的通知。
+type capturedNotices struct{ items []biznotify.Notice }
+
+func (c *capturedNotices) NotifyEvent(_ context.Context, _ txrun.Tx, n biznotify.Notice) (*biznotify.Event, error) {
+	c.items = append(c.items, n)
+	return nil, nil
+}
+
+// 驳回：审核意见留在文档上，只给有写权限的人看（只读成员看不到）；提交人收到驳回通知（审核人自己不收）；
+// 再次提交后驳回意见不再返回；审核通过后清空并通知提交人。
+func TestReviewRejectNoteAndNotice(t *testing.T) {
+	t.Parallel()
+	spaces, spaceRepo := newSpaceUsecaseForTest()
+	docs := newFakeDocumentRepo()
+	notices := &capturedNotices{}
+	uc := NewDocumentUsecase(DocumentDeps{
+		Spaces: spaces, Docs: docs, Versions: &fakeVersionRepo{}, Chunks: fakeChunkRepo{}, Links: fakeLinkRepo{},
+		Index: fakeIndexRepo{}, Txm: fakeTxm{}, Notify: notices, Dir: fakeDirectory{},
+	})
+	ctx := context.Background()
+	spaceRepo.spaces[tPriv].ReviewRequired = true
+	// tReader 在受限空间有写权限、不是管理者：发布进入待审核。
+	doc, err := uc.Create(ctx, tReader, CreateDocumentInput{SpaceID: tPriv, Title: "手册", Content: "初稿"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitted, pending, err := uc.Publish(ctx, tReader, doc.ID, "请审核")
+	if err != nil || !pending {
+		t.Fatalf("Publish() pending = %v err = %v", pending, err)
+	}
+	if submitted.RejectNote() != "" {
+		t.Fatalf("a pending document must not expose its submit note as a reject note: %q", submitted.RejectNote())
+	}
+	notices.items = nil
+
+	if _, err := uc.Review(ctx, tOwner, doc.ID, false, "缺少回滚步骤"); err != nil {
+		t.Fatalf("Review(reject) error = %v", err)
+	}
+	if len(notices.items) != 1 {
+		t.Fatalf("reject notices = %d, want 1", len(notices.items))
+	}
+	n := notices.items[0]
+	if n.EventType() != EventReviewRejected || n.BizID != NotifyBizID || len(n.Recipients) != 1 || n.Recipients[0] != tReader {
+		t.Fatalf("reject notice = %s to %v", n.EventType(), n.Recipients)
+	}
+	got, err := uc.Get(ctx, tReader, doc.ID, "")
+	if err != nil || got.RejectNote() != "缺少回滚步骤" {
+		t.Fatalf("submitter must see the reject note: %q err = %v", got.RejectNote(), err)
+	}
+	// 只有读权限的人（文档已不在待审核，这里直接降级权限来验证隐藏）。
+	stored := docs.docs[doc.ID]
+	cp := *stored
+	cp.Level = 0
+	if err := uc.decorate(ctx, []*Document{&cp}, &Access{levels: map[string]int32{tPriv: LevelRead}}); err != nil || cp.RejectNote() != "" {
+		t.Fatalf("a reader must not get the reject note: %q err = %v", cp.RejectNote(), err)
+	}
+
+	// 再次提交：驳回意见被提交说明覆盖，不再作为驳回意见返回。
+	resubmitted, _, err := uc.Publish(ctx, tReader, doc.ID, "已补充")
+	if err != nil || resubmitted.RejectNote() != "" {
+		t.Fatalf("resubmitted document reject note = %q err = %v", resubmitted.RejectNote(), err)
+	}
+	notices.items = nil
+	approved, err := uc.Review(ctx, tOwner, doc.ID, true, "")
+	if err != nil || approved.RejectNote() != "" || docs.docs[doc.ID].ReviewNote != "" {
+		t.Fatalf("approved document must carry no note: %q err = %v", docs.docs[doc.ID].ReviewNote, err)
+	}
+	if len(notices.items) != 1 || notices.items[0].EventType() != EventReviewApproved || notices.items[0].Recipients[0] != tReader {
+		t.Fatalf("approve notices = %+v", notices.items)
+	}
+}

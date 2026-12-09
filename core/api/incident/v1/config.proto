@@ -307,7 +307,7 @@ message RuleResponseSpec {
   ];
   // responder_backup 值班表备班加为处理人。
   bool responder_backup = 3;
-  // 把该值班组当前值班人加为处理人。
+  // responder_oncall_group_id 把该值班分组的管理员加为处理人；同时是未响应升级第 2 级的通知对象。
   string responder_oncall_group_id = 4 [
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
@@ -570,7 +570,7 @@ message PlaybookStep {
       string: {max_len: 1024}
     }
   }];
-  // approval 1=直接执行 2=指挥批准后执行 3=走既有审批（提交即由作业 / 流程自身的审批决定）。
+  // approval 1=直接执行（可按风险自动通过）2=指挥批准后执行 3=走既有审批（保留值：判定与 1 相同，界面不再提供，已保存的预案仍可读写）。
   int32 approval = 5 [(buf.validate.field).int32 = {
     gte: 1
     lte: 3
@@ -618,7 +618,7 @@ message PlaybookSpec {
   }];
   // 说明。
   string description = 2 [(buf.validate.field).string.max_len = 255];
-  // doc 处置手册（Markdown），至多 64 KiB。
+  // doc 处置手册（纯文本，界面按原文展示、网址显示为链接），至多 64 KiB。
   string doc = 3 [(buf.validate.field).string.max_bytes = 65536];
   // 步骤（按顺序）。
   repeated PlaybookStep steps = 4 [(buf.validate.field).repeated.max_items = 20];

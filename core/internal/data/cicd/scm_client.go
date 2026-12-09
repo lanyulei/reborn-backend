@@ -57,24 +57,32 @@ func NewSCMFactory(policy netguard.Policy) *SCMFactory {
 	return &SCMFactory{dialer: netguard.NewDialer(policy, 5*time.Second)}
 }
 
-// Client implements biz.SCMFactory.
-func (f *SCMFactory) Client(src *biz.ScmSource, token string) (biz.SCMClient, error) {
+// httpClient 某代码源的出站客户端（出站策略拨号、自签 CA、不跟随跳转）与解析后的实例地址。
+func (f *SCMFactory) httpClient(src *biz.ScmSource) (*http.Client, *url.URL, error) {
 	base, err := url.Parse(strings.TrimRight(src.BaseURL, "/"))
 	if err != nil || base.Host == "" {
-		return nil, fmt.Errorf("%w: invalid base url", biz.ErrSCMInvalid)
+		return nil, nil, fmt.Errorf("%w: invalid base url", biz.ErrSCMInvalid)
 	}
 	var tlsCfg *tls.Config
 	if src.CACert != "" {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(src.CACert)) {
-			return nil, fmt.Errorf("%w: invalid ca certificate", biz.ErrSCMInvalid)
+			return nil, nil, fmt.Errorf("%w: invalid ca certificate", biz.ErrSCMInvalid)
 		}
 		tlsCfg = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
-	hc := &http.Client{
+	return &http.Client{
 		Timeout:       scmTimeout,
 		Transport:     f.transport(tlsCfg, base.String()+"\x00"+src.CACert),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, base, nil
+}
+
+// Client implements biz.SCMFactory.
+func (f *SCMFactory) Client(src *biz.ScmSource, token string) (biz.SCMClient, error) {
+	hc, base, err := f.httpClient(src)
+	if err != nil {
+		return nil, err
 	}
 	h := &restClient{http: hc, base: base.String(), token: token}
 	switch src.Kind {

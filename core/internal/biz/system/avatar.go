@@ -107,8 +107,11 @@ func (uc *AvatarUsecase) Upload(ctx context.Context, userID string, data []byte)
 
 // Get 读取用户头像二进制与 MIME；未设置返回 ErrAvatarNotFound。对象存储里没有时退回旧位置，
 // 读到即顺手导入（仅在仍然没有时写入，不会盖掉并发的新上传；导入失败不影响这次读取）。
-func (uc *AvatarUsecase) Get(ctx context.Context, userID string) ([]byte, string, error) {
-	if data, mime, ok := uc.cache.get(userID); ok {
+//
+// version 是请求地址里的内容指纹（?v=，可空）。多实例时别的实例刚换过头像，本实例的短缓存还是旧图：
+// 指纹对不上就不用缓存、重新读一次，免得把旧图挂在新地址下发出去。
+func (uc *AvatarUsecase) Get(ctx context.Context, userID, version string) ([]byte, string, error) {
+	if data, mime, ok := uc.cache.get(userID); ok && (version == "" || LogoVersion(data) == version) {
 		return data, mime, nil
 	}
 	data, mime, found, err := uc.files.ReadSingleton(ctx, FileBizAvatar, userID)

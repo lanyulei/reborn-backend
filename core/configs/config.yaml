@@ -133,7 +133,7 @@ monitor:
   ci_match_attrs: ["ip"]
   # 拓扑抑制与影响面所用的 CMDB 关系类型，"<关系类型编码>:<上游一侧 src|dst>"（上游影响下游）。
   topology_relations: ["host_runs_vm:src", "uplink:dst"]
-  # 平台自监控通知（数据源持续不可用、规则持续评估失败）的收件角色编码；留空 = 交由通知路由的固定收件人与订阅者。
+  # 平台自监控通知（数据源持续不可用、规则持续评估失败）的收件角色编码；留空 = 发给全部可用的超级管理员。
   engine_notify_roles: []
   # 生成一条 AI 摘要的时间上限（AI 数据面未部署时不生成摘要）。
   ai_summary_timeout: 30s

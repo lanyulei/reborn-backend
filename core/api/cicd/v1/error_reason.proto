@@ -179,4 +179,13 @@ enum ErrorReason {
   CICD_GITOPS_FORBIDDEN = 162 [(errors.code) = 403];
   // CICD_GITOPS_FILE_NOT_FOUND 配置文件或目标分支不存在，映射 HTTP 404。
   CICD_GITOPS_FILE_NOT_FOUND = 163 [(errors.code) = 404];
+
+  // CICD_IDENTITY_TAKEN 这个代码平台账号已被其他平台用户绑定，映射 HTTP 409。
+  CICD_IDENTITY_TAKEN = 170 [(errors.code) = 409];
+  // CICD_IDENTITY_VERIFY_REQUIRED 代码源配置了授权验证，不能手填登录名绑定，映射 HTTP 400。
+  CICD_IDENTITY_VERIFY_REQUIRED = 171 [(errors.code) = 400];
+  // CICD_IDENTITY_AUTH_FAILED 授权绑定没有完成：授权状态无效 / 过期 / 已用过，或向代码平台换取身份失败（不区分具体原因），映射 HTTP 400。
+  CICD_IDENTITY_AUTH_FAILED = 172 [(errors.code) = 400];
+  // CICD_IDENTITY_NOT_FOUND 没有这条代码平台账号绑定，映射 HTTP 404。
+  CICD_IDENTITY_NOT_FOUND = 173 [(errors.code) = 404];
 }

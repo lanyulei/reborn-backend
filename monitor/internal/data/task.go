@@ -29,7 +29,7 @@ type leaseTable struct {
 
 // newLeaseTable 拼出一张任务表的语句。keys 是主键列（逗号分隔）；join 把 due 关联到数据源（别名 d）；
 // match / matchKey 是「任务行 t 与 due / 与归还参数 k 是同一行」的条件；rule / datasource / errors 是返回的
-// 规则 ID、数据源 ID（文本，可为空串）与连续查询错误两列的表达式。
+// 规则 ID、数据源 ID（文本，可为空串）与连续查询错误两列、最近完成评估时刻的表达式。
 func newLeaseTable(table, keys, join, match, matchKey, rule, datasource, errors string) leaseTable {
 	return leaseTable{
 		claim: `WITH due AS MATERIALIZED (
@@ -58,13 +58,13 @@ var (
 		"LEFT JOIN monitor_datasource d ON d.id = due.datasource_id",
 		"t.rule_id = due.rule_id AND t.datasource_id = due.datasource_id",
 		"t.rule_id = k.rule_id AND t.datasource_id = k.datasource_id::uuid",
-		"t.rule_id::text", "t.datasource_id::text", "t.error_since, t.error_count")
+		"t.rule_id::text", "t.datasource_id::text", "t.error_since, t.error_count, t.last_ok_time")
 	recordTasks = newLeaseTable("monitor_record_task", "record_rule_id",
 		`LEFT JOIN monitor_record_rule rr ON rr.id = due.record_rule_id
 		 LEFT JOIN monitor_datasource d ON d.id = rr.datasource_id`,
 		"t.record_rule_id = due.record_rule_id",
 		"t.record_rule_id = k.rule_id",
-		"t.record_rule_id::text", "COALESCE(rr.datasource_id::text, '')", "NULL::timestamptz, 0")
+		"t.record_rule_id::text", "COALESCE(rr.datasource_id::text, '')", "NULL::timestamptz, 0, NULL::timestamptz")
 )
 
 // taskRepo 任务的领取与租约（评估任务与记录规则任务各一个实例，语句见 leaseTable）。
@@ -97,10 +97,10 @@ func (r *taskRepo) Claim(ctx context.Context, token string, limit int, lease, ma
 	for rows.Next() {
 		t := &biz.Task{Token: token}
 		var (
-			lag                  float64
-			lastEval, errorSince *time.Time
+			lag                          float64
+			lastEval, errorSince, lastOK *time.Time
 		)
-		if err := rows.Scan(&t.RuleID, &t.DatasourceID, &lag, &t.LastStatus, &lastEval, &t.Postponed, &errorSince, &t.ErrorCount); err != nil {
+		if err := rows.Scan(&t.RuleID, &t.DatasourceID, &lag, &t.LastStatus, &lastEval, &t.Postponed, &errorSince, &t.ErrorCount, &lastOK); err != nil {
 			return nil, fmt.Errorf("scan claimed task: %w", err)
 		}
 		t.Lag = time.Duration(lag * float64(time.Second))
@@ -109,6 +109,9 @@ func (r *taskRepo) Claim(ctx context.Context, token string, limit int, lease, ma
 		}
 		if errorSince != nil {
 			t.ErrorSince = *errorSince
+		}
+		if lastOK != nil {
+			t.LastOK = *lastOK
 		}
 		tasks = append(tasks, t)
 	}

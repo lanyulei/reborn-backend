@@ -284,5 +284,5 @@ func (a testAIAccounts) Describe(ctx context.Context, id string) (*bizaiplane.Ac
 		}
 		return nil, err
 	}
-	return &bizaiplane.Account{ID: u.ID, Username: u.Username, Nickname: u.Nickname, IsAdmin: u.IsAdmin, Enabled: u.Status == biz.StatusEnabled}, nil
+	return &bizaiplane.Account{ID: u.ID, Username: u.Username, Nickname: u.Nickname, IsAdmin: u.IsAdmin, Enabled: u.Status == biz.StatusEnabled, PasswordStamp: u.PasswordStamp}, nil
 }

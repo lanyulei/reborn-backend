@@ -348,26 +348,26 @@ func TestAvatarUsecase_LegacyAvatar(t *testing.T) {
 	if err := store.CreateUser(ctx, u); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
-	if _, _, err := uc.Get(ctx, u.ID); !errors.Is(err, biz.ErrAvatarNotFound) {
+	if _, _, err := uc.Get(ctx, u.ID, ""); !errors.Is(err, biz.ErrAvatarNotFound) {
 		t.Fatalf("Get(no avatar) error = %v, want ErrAvatarNotFound", err)
 	}
 	newPNG := []byte("\x89PNG\r\n\x1a\nnew-avatar")
 	legacy.SetLegacyAvatar(u.ID, []byte("old-webp"), "image/webp")
 	for range 2 {
-		if data, mime, err := uc.Get(ctx, u.ID); err != nil || mime != "image/webp" || string(data) != "old-webp" {
+		if data, mime, err := uc.Get(ctx, u.ID, ""); err != nil || mime != "image/webp" || string(data) != "old-webp" {
 			t.Fatalf("Get(legacy) = %q, %q, %v", data, mime, err)
 		}
 	}
 	// 已导入：旧位置上的文件变了也不影响读取。
 	legacy.SetLegacyAvatar(u.ID, []byte("changed-on-disk"), "image/png")
-	if data, _, err := uc.Get(ctx, u.ID); err != nil || string(data) != "old-webp" {
+	if data, _, err := uc.Get(ctx, u.ID, ""); err != nil || string(data) != "old-webp" {
 		t.Fatalf("Get(after import) = %q, %v; want the imported copy", data, err)
 	}
 	url, err := uc.Upload(ctx, u.ID, newPNG)
 	if err != nil || url != biz.AvatarURL(u.ID, biz.LogoVersion(newPNG)) {
 		t.Fatalf("Upload() = %q, %v", url, err)
 	}
-	if data, mime, err := uc.Get(ctx, u.ID); err != nil || mime != "image/png" || string(data) != string(newPNG) {
+	if data, mime, err := uc.Get(ctx, u.ID, ""); err != nil || mime != "image/png" || string(data) != string(newPNG) {
 		t.Fatalf("Get(after upload) = %q, %q, %v", data, mime, err)
 	}
 	// 类型按内容判定：不是允许的图片即拒绝，原头像不动。
@@ -376,7 +376,7 @@ func TestAvatarUsecase_LegacyAvatar(t *testing.T) {
 			t.Errorf("Upload(%s) error = %v, want ErrImageTypeInvalid", name, err)
 		}
 	}
-	if data, _, err := uc.Get(ctx, u.ID); err != nil || string(data) != string(newPNG) {
+	if data, _, err := uc.Get(ctx, u.ID, ""); err != nil || string(data) != string(newPNG) {
 		t.Fatalf("rejected uploads must not replace the avatar: %q, %v", data, err)
 	}
 	if got, err := store.GetUser(ctx, u.ID); err != nil || got.Avatar != url {

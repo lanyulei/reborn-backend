@@ -10,6 +10,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
+	"github.com/lanyulei/reborn/backend/kit/workq"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -71,7 +72,11 @@ func (r *ticketRepo) Finish(ctx context.Context, a *biz.Action, status int32, me
 		if err != nil {
 			return fmt.Errorf("finish ticket action: %w", err)
 		}
-		if !ok || comment == "" || userID == "" {
+		if !ok {
+			// 已不归本次领取所有（租约过期被别的实例重新领走，或已终结）：告诉调用方，免得它再发一次失败通知。
+			return workq.ErrFenceLost
+		}
+		if comment == "" || userID == "" {
 			return nil
 		}
 		id, err := idgen.NewID()

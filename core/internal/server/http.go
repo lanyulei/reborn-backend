@@ -131,7 +131,7 @@ type SystemServices struct {
 	ExternalAuth     *service.ExternalAuthService
 	// OperationLog 操作日志（接口写操作审计）的检索。
 	OperationLog *service.OperationLogService
-	// Status 系统状态总览（依赖 / 可选能力 / 结构版本 / 引导清单）。
+	// Status 系统状态总览（依赖 / 可选能力 / 结构版本）。
 	Status *service.SystemStatusService
 }
 

@@ -44,6 +44,8 @@ const (
 	ActionLink       = "link"
 	ActionUnlink     = "unlink"
 	ActionRestore    = "restore"
+	// ActionPurge 彻底删除（回收站里的资源被物理删除）：diff.before 只含基本信息，不含属性值。
+	ActionPurge = "purge"
 )
 
 // 关系端通配（cmdb_relation_type.src_model / dst_model）。

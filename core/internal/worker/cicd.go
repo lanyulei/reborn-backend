@@ -39,6 +39,10 @@ const (
 	cicdAutoRollbackInterval = 15 * time.Second
 	// cicdAutoRollbackLock 自动回滚循环的选主锁：每轮都要查监控告警，多实例各查一遍没有意义（动作本身幂等）。
 	cicdAutoRollbackLock = "cicd-auto-rollback"
+	// cicdProbeLock / cicdDriftLock 探针与漂移检测的选主锁：两者都是「读状态、判断、再写回」且没有逐条领取，
+	// 多实例同时跑会各发起一次探针运行、各发一次漂移通知，集群也被重复读取。
+	cicdProbeLock = "cicd-probe"
+	cicdDriftLock = "cicd-drift"
 )
 
 // CicdAutoRollback 发布后自动回滚循环的依赖。
@@ -82,6 +86,14 @@ func NewCicdLoops(pipelines *bizcicd.PipelineUsecase, platform *bizcicd.Platform
 	cb CicdBus, insight CicdInsight, logger *slog.Logger, rec loop.Recorder, trains *bizcicd.TrainUsecase, autoRB CicdAutoRollback,
 ) (*CicdLoops, error) {
 	autoRBLeader := loop.NewLeader(cicdAutoRollbackLock, autoRB.Locker, logger)
+	probeLeader := loop.NewLeader(cicdProbeLock, autoRB.Locker, logger)
+	driftLeader := loop.NewLeader(cicdDriftLock, autoRB.Locker, logger)
+	once := func(fn func(ctx context.Context) (int, error)) func(ctx context.Context) (int, error) {
+		return func(ctx context.Context) (int, error) {
+			_, err := fn(ctx)
+			return 0, err
+		}
+	}
 	l := &CicdLoops{loops: []*loop.Loop{
 		loop.New("cicd-schedule", cicdScheduleInterval, logger, rec, pipelines.RunSchedules),
 		loop.New("cicd-platform", cicdPlatformInterval, logger, rec, platform.Run),
@@ -98,9 +110,15 @@ func NewCicdLoops(pipelines *bizcicd.PipelineUsecase, platform *bizcicd.Platform
 			return n + m, err
 		}),
 		loop.New("cicd-webhook-recover", cicdWebhookRecoverInterval, logger, rec, insight.Triggers.RecoverStuck),
-		loop.New("cicd-train", cicdTrainInterval, logger, rec, trains.Run),
-		loop.New("cicd-probe", cicdProbeInterval, logger, rec, insight.Probe.Tick),
-		loop.New("cicd-drift", cicdDriftInterval, logger, rec, insight.Drift.Tick),
+		// 发布单推进与漂移检测按周期轮询：执行中的发布单、已发布的绑定每轮都会被处理到（返回非零），
+		// 照「有活就立刻再跑」的语义会不停空转（每个实例都如此），所以一律等下一个周期。
+		loop.New("cicd-train", cicdTrainInterval, logger, rec, once(trains.Run)),
+		loop.New("cicd-probe", cicdProbeInterval, logger, rec, func(ctx context.Context) (int, error) {
+			return probeLeader.Run(ctx, insight.Probe.Tick)
+		}),
+		loop.New("cicd-drift", cicdDriftInterval, logger, rec, func(ctx context.Context) (int, error) {
+			return driftLeader.Run(ctx, once(insight.Drift.Tick))
+		}),
 		loop.New("cicd-auto-rollback", cicdAutoRollbackInterval, logger, rec, func(ctx context.Context) (int, error) {
 			return autoRBLeader.Run(ctx, autoRB.Usecase.Run)
 		}),

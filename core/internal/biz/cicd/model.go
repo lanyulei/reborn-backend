@@ -200,6 +200,9 @@ type ScmSource struct {
 	CACert      string
 	Enabled     bool
 	Description string
+	// OAuthClientID 账号绑定验证用的 OAuth 应用 ID（空 = 未配置）；HasOAuthSecret 已保存应用密钥（密文不出库）。
+	OAuthClientID  string
+	HasOAuthSecret bool
 	// AppCount 引用本代码源的应用数（列表查询填充）。
 	AppCount       int32
 	Version        int32
@@ -209,16 +212,22 @@ type ScmSource struct {
 	UpdateUserName string
 }
 
-// ScmSourceInput 新建 / 编辑代码源的入参。Token / WebhookSecret 为 nil 表示保留原值。
+// OAuthEnabled 代码源是否配置了账号绑定验证用的 OAuth 应用：配置后绑定必须经代码平台授权，评论命令只认已验证的绑定。
+func (s *ScmSource) OAuthEnabled() bool { return s != nil && s.OAuthClientID != "" && s.HasOAuthSecret }
+
+// ScmSourceInput 新建 / 编辑代码源的入参。Token / WebhookSecret / OAuthClientSecret 为 nil 表示保留原值；
+// OAuthClientID 为空表示不配置（已保存的应用密钥随之清除）。
 type ScmSourceInput struct {
-	Name          string
-	Kind          int32
-	BaseURL       string
-	Token         *string
-	WebhookSecret *string
-	CACert        string
-	Enabled       bool
-	Description   string
+	OAuthClientID     string
+	OAuthClientSecret *string
+	Name              string
+	Kind              int32
+	BaseURL           string
+	Token             *string
+	WebhookSecret     *string
+	CACert            string
+	Enabled           bool
+	Description       string
 }
 
 // Registry 镜像仓库（不含密文）。
@@ -867,7 +876,43 @@ type Identity struct {
 	Login      string
 	Email      string
 	UserID     string
+	UserName   string
 	Manual     bool
+	// Verified 经代码平台授权登录验证过归属；ExternalID 代码平台上不可变的用户 ID（未核实为空）。
+	Verified   bool
+	ExternalID string
+	// OAuth 所属代码源配置了 OAuth 应用（绑定须授权验证）；由用例填充。
+	OAuth      bool
+	UpdateTime time.Time
+}
+
+// IdentityFilter 绑定列表（管理端）的过滤条件；只列手动 / 授权绑定，不含自动匹配出来的通知映射。
+type IdentityFilter struct {
+	SourceID string
+	UserID   string
+	Login    string
+}
+
+// IdentityState 授权绑定的中间状态（一次性）。Hash 为 state 原文的 SHA-256。
+type IdentityState struct {
+	Hash         []byte
+	SourceID     string
+	UserID       string
+	CodeVerifier string
+	ExpireTime   time.Time
+}
+
+// SCMAccount 代码平台确认过的当前用户：ID 为平台上不可变的用户 ID，Login 为登录名。
+type SCMAccount struct {
+	ID    string
+	Login string
+}
+
+// OAuthApp 代码源上登记的 OAuth 应用（Secret 为解密后的明文：只进出站请求，不得写进日志、错误或返回值）。
+type OAuthApp struct {
+	ClientID    string
+	Secret      string
+	RedirectURI string
 }
 
 // Settings 全局设置。

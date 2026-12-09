@@ -303,3 +303,64 @@ func TestIntegration_ClaimConflict(t *testing.T) {
 		t.Fatalf("rejected claim must not change the resource: %+v", b)
 	}
 }
+
+// 彻底删除（真实 PG）：只删回收站里的行；删除与历史同一事务（历史写不进去则删除回滚）；删除后回收站计数归零
+// （类型删除的前置检查随之放行）；此前的历史行保留在表里，但全局审计只给出那条 purge 留痕，名称 / 类型取自留痕。
+func TestIntegration_Purge(t *testing.T) {
+	fx := newUniqueFixture(t, "pg_host", "ip")
+	ctx := context.Background()
+	hists, models := NewHistoryRepo(fx.d), NewModelRepo(fx.d)
+	purgeHist := func(ci *biz.CI) *biz.History {
+		h := hist(t, ci.ID, biz.ActionPurge)
+		h.Diff = map[string]any{"modelCode": ci.ModelCode, "env": ci.Env, "before": map[string]any{"name": ci.Name}}
+		return h
+	}
+
+	a := fx.mustCreate("a", map[string]any{"ip": "1.1.1.1"})
+	if err := fx.cis.Purge(ctx, a.ID, purgeHist(a)); !errors.Is(err, biz.ErrCINotFound) {
+		t.Fatalf("purge a live ci: %v", err)
+	}
+	if _, err := fx.cis.Get(ctx, a.ID); err != nil {
+		t.Fatalf("a live ci must survive purge: %v", err)
+	}
+	if err := fx.cis.SoftDelete(ctx, a.ID, time.Now(), hist(t, a.ID, "delete")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 历史写入失败（非法的历史 ID）：整个事务回滚，资源仍在回收站。
+	bad := purgeHist(a)
+	bad.ID = "not-a-uuid"
+	if err := fx.cis.Purge(ctx, a.ID, bad); err == nil {
+		t.Fatal("purge with an unwritable history must fail")
+	}
+	if _, err := fx.cis.GetDeleted(ctx, a.ID); err != nil {
+		t.Fatalf("failed purge must leave the ci in the bin: %v", err)
+	}
+
+	if err := fx.cis.Purge(ctx, a.ID, purgeHist(a)); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if _, err := fx.cis.GetDeleted(ctx, a.ID); !errors.Is(err, biz.ErrCINotFound) {
+		t.Fatalf("purged ci still in the bin: %v", err)
+	}
+	if n, err := models.DeletedCICount(ctx, fx.model); err != nil || n != 0 {
+		t.Fatalf("deleted ci count after purge = %d err=%v", n, err)
+	}
+	if err := fx.cis.Purge(ctx, a.ID, purgeHist(a)); !errors.Is(err, biz.ErrCINotFound) {
+		t.Fatalf("purge twice: %v", err)
+	}
+
+	// 历史行都还在（create / delete / purge），全局审计只出 purge。
+	var kept int
+	if err := fx.d.Pool.QueryRow(ctx, "SELECT count(*) FROM cmdb_ci_history WHERE ci_id = $1", a.ID).Scan(&kept); err != nil || kept != 3 {
+		t.Fatalf("history rows kept = %d err=%v, want 3", kept, err)
+	}
+	items, total, err := hists.List(ctx, biz.HistoryFilter{CIIDs: []string{a.ID}}, 1, 10)
+	if err != nil || total != 1 || len(items) != 1 || items[0].Action != biz.ActionPurge || items[0].CIName != "a" || items[0].ModelCode != fx.model {
+		t.Fatalf("global audit after purge = %+v total=%d err=%v", items, total, err)
+	}
+	// 按资源列筛选（类型 / 数据范围）时不出现：与受限调用者看不到它同一条路径。
+	if _, total, err := hists.List(ctx, biz.HistoryFilter{CIIDs: []string{a.ID}, ModelCodes: []string{fx.model}}, 1, 10); err != nil || total != 0 {
+		t.Fatalf("purge record under a resource-column filter: total=%d err=%v", total, err)
+	}
+}

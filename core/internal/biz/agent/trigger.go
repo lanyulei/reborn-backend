@@ -465,7 +465,13 @@ func (uc *TriggerUsecase) FireSchedules(ctx context.Context) (int, error) {
 		if t.NextTime != nil {
 			scheduled = *t.NextTime
 		}
-		next := sched.Next(now.In(loc))
+		// 下一次从「本机时钟」与「刚到期的那个时刻」里较晚的往后算：到期按数据库时钟判定，本机时钟落后几秒时
+		// 只按本机算会得到刚触发过的同一个时刻，立刻又到期、重复入队。
+		after := now
+		if scheduled.After(after) {
+			after = scheduled
+		}
+		next := sched.Next(after.In(loc))
 		if now.Sub(scheduled) > scheduleCatchUpWindow {
 			return &ScheduleFire{TriggerID: t.ID, NextTime: next}, nil
 		}

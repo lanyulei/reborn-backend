@@ -193,6 +193,10 @@ func TryAdvisoryLock(ctx context.Context, pool *pgxpool.Pool, key string) (relea
 		return nil, false, nil
 	}
 	raw := conn.Hijack()
+	// 让数据库尽快发现持锁方已经不在：持锁实例的主机直接掉电或网络被切断时没有 FIN / RST，会话（和锁）要等
+	// 服务端 TCP 保活判死才释放，按系统缺省约两小时，期间谁都当不了主。这里把本会话的保活调到一分钟以内。
+	// 尽力而为：平台不支持、或中间隔着连接代理时设置不上，不影响持锁。
+	_, _ = raw.Exec(ctx, "SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3")
 	if p := probe.LockFromContext(ctx); p != nil {
 		p.Check = raw.Ping
 	}

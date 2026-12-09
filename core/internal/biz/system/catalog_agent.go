@@ -6,7 +6,7 @@ package biz
 var catalogAgent = []MenuSpec{
 	{
 		Code: "agent.skill",
-		Name: "智能体技能",
+		Name: "技能",
 		DefaultOps: []string{
 			"/agent.v1.AgentSkillService/ListSkills",
 			"/agent.v1.AgentSkillService/GetSkill",
@@ -99,7 +99,7 @@ var catalogAgent = []MenuSpec{
 	},
 	{
 		Code: "agent.run",
-		Name: "Agent 运行",
+		Name: "运行记录",
 		DefaultOps: []string{
 			"/agent.v1.AgentService/ListRuns",
 			"/agent.v1.AgentService/GetRun",
@@ -126,7 +126,7 @@ var catalogAgent = []MenuSpec{
 	},
 	{
 		Code: "agent.memory",
-		Name: "助手记忆",
+		Name: "记忆复核",
 		DefaultOps: []string{
 			"/agent.v1.AgentMemoryService/ListMemories",
 		},

@@ -125,6 +125,7 @@ func (uc *DocumentUsecase) Review(ctx context.Context, userID, id string, approv
 	if doc.ReviewState != ReviewPending {
 		return nil, ErrInvalidState
 	}
+	submitter := doc.UpdateUser
 	if approved {
 		title, content := doc.Title, doc.Content
 		if doc.DraftTitle != nil {
@@ -143,6 +144,7 @@ func (uc *DocumentUsecase) Review(ctx context.Context, userID, id string, approv
 			return nil, err
 		}
 	}
+	uc.notifyReviewResult(ctx, doc, space, userID, submitter, approved, note)
 	return uc.decorateOne(ctx, doc, acc)
 }
 

@@ -95,22 +95,33 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, pinger biz.Pinger) *khtt
 }
 
 // runnerSourceKey 执行节点协议监听的认证失败来源键。Bearer 令牌能解析出节点 ID（kit/jobcontract 的「<id>.<secret>」
-// 形态）时按节点计：node:<id>（再带上来源地址——同一节点 ID 只能被它自己的地址封住，别处伪造 ID 狂刷不会把真节点
-// 锁在门外）；解析不出来（没带令牌 / 形态不对）才退回按连接对端地址计。此前只按对端地址计，同一 NAT 出口后面的
-// 多个节点里有一个令牌被重置就会把其余节点一起封掉。
-func runnerSourceKey(r *http.Request) string {
-	ip := httpx.SourceKey(nil)(r)
-	const prefix = "bearer "
-	h := r.Header.Get("Authorization")
-	if len(h) > len(prefix) && strings.EqualFold(h[:len(prefix)], prefix) {
-		if id, _, ok := jobcontract.ParseRunnerToken(strings.TrimSpace(h[len(prefix):])); ok {
-			if ip == "" {
-				return "node:" + id
-			}
-			return "node:" + id + "@" + ip
+// 形态）且该节点真实存在（known，见 biz.RunnerUsecase.KnownRunner）时按节点计：node:<id>（再带上来源地址——同一节点 ID
+// 只能被它自己的地址封住，别处伪造 ID 狂刷不会把真节点锁在门外）；解析不出来（没带令牌 / 形态不对）或节点不存在，
+// 退回按连接对端地址计。此前只按对端地址计，同一 NAT 出口后面的多个节点里有一个令牌被重置就会把其余节点一起封掉；
+// 而不查节点是否存在的话，轮换伪造的节点 ID 既能换来无限额度，又能撑满窗口的有界表、整表清空后放过所有人。
+func runnerSourceKey(known func(ctx context.Context, id string) bool) func(*http.Request) string {
+	source := httpx.SourceKey(nil)
+	return func(r *http.Request) string {
+		ip := source(r)
+		const prefix = "bearer "
+		h := r.Header.Get("Authorization")
+		if len(h) <= len(prefix) || !strings.EqualFold(h[:len(prefix)], prefix) {
+			return ip
 		}
+		id, _, ok := jobcontract.ParseRunnerToken(strings.TrimSpace(h[len(prefix):]))
+		if !ok || known == nil {
+			return ip
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if !known(ctx, id) {
+			return ip
+		}
+		if ip == "" {
+			return "node:" + id
+		}
+		return "node:" + id + "@" + ip
 	}
-	return ip
 }
 
 // RunnerAPIServer 引擎面向执行节点的协议监听（独立端口，可单独对执行节点所在网络开放）。
@@ -143,8 +154,8 @@ func NewRunnerAPIServer(roles conf.Roles, c *conf.Server, svc *service.RunnerSer
 		khttp.NotFoundHandler(http.NotFoundHandler()),
 		khttp.MethodNotAllowedHandler(http.NotFoundHandler()),
 		// 按来源的接入令牌失败窗口（kit/httpx：20 次 / 分钟 / 来源，之后一分钟内 429）：只计 401；403 是令牌正确
-		// 但节点被停用，节点据此停止领取，不算失败。来源键见 runnerSourceKey（节点 ID 优先，不按 IP 连坐同 NAT 的节点）。
-		khttp.Filter(httpx.AuthFailureFilter(authFailures, runnerSourceKey, http.StatusUnauthorized), httpx.LimitRequestBody),
+		// 但节点被停用，节点据此停止领取，不算失败。来源键见 runnerSourceKey（真实节点的 ID 优先，不按 IP 连坐同 NAT 的节点）。
+		khttp.Filter(httpx.AuthFailureFilter(authFailures, runnerSourceKey(svc.KnownRunner), http.StatusUnauthorized), httpx.LimitRequestBody),
 	}
 	if rc.GetNetwork() != "" {
 		opts = append(opts, khttp.Network(rc.GetNetwork()))

@@ -231,7 +231,7 @@ message ActionItem {
   string incident_number = 3;
   // 标题。
   string title = 4;
-  // kind 1=修复 2=预防 3=检测 4=流程。
+  // kind 1=修复 2=预防 3=监控 4=流程。
   int32 kind = 5;
   // 负责人。
   NamedRef owner = 6;
@@ -261,7 +261,7 @@ message ListActionItemsRequest {
   }];
   // 故障 ID。
   optional string incident_id = 3 [(buf.validate.field).string.uuid = true];
-  // 状态：1=待办 2=进行中 3=已完成 4=已取消。
+  // 状态：1=待完成 2=已完成。
   optional int32 status = 4 [(buf.validate.field).int32 = {
     in: [
       1,
@@ -309,7 +309,7 @@ message SaveActionItemRequest {
     (buf.validate.field).string.pattern = "^\\d{4}-\\d{2}-\\d{2}$",
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
   ];
-  // 状态：1=待办 2=进行中 3=已完成 4=已取消。
+  // 状态：1=待完成 2=已完成；0 = 不改（新建时为待完成）。
   int32 status = 7 [(buf.validate.field).int32 = {
     gte: 0
     lte: 2

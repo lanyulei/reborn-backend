@@ -26,6 +26,9 @@ type Task struct {
 	// 记录规则的任务没有这两项。
 	ErrorSince time.Time
 	ErrorCount int32
+	// LastOK 领取时任务行记录的最近一次完成的评估（不是查询错误）的时刻；零值 = 没有，或其后经过了不在生效
+	// 时间的轮次。状态机据此跨过少数几轮连续的查询错误（见 RoundInput.bridged）。
+	LastOK time.Time
 }
 
 // Rule 告警规则的引擎视图（monitor_rule 一行 + 所属分组的物化路径）。

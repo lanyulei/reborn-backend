@@ -85,6 +85,7 @@ func (uc *HousekeepUsecase) Timeouts(ctx context.Context) (int, error) {
 }
 
 // Archive 把已结束一段时间的作业日志压缩写入对象存储并删除热表行。返回归档的作业数。
+// 每个作业在行锁内完成（见 LogRepo.ArchiveLocked）：多实例同时归档时一个作业只由一个实例处理。
 func (uc *HousekeepUsecase) Archive(ctx context.Context) (int, error) {
 	jobs, err := uc.logs.ArchiveCandidates(ctx, archiveAge, archiveBatch)
 	if err != nil {
@@ -92,44 +93,52 @@ func (uc *HousekeepUsecase) Archive(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, j := range jobs {
-		var b strings.Builder
-		var segments []ArchiveSegment
-		after := int64(0)
-		for {
-			chunks, err := uc.logs.Read(ctx, j.ID, after, 4<<20)
-			if err != nil {
-				return n, err
-			}
-			if len(chunks) == 0 {
-				break
-			}
-			for _, c := range chunks {
-				b.WriteString(c.Content)
-				if k := len(segments); k > 0 && segments[k-1].Step == c.Step {
-					segments[k-1].Bytes += len(c.Content)
-				} else {
-					segments = append(segments, ArchiveSegment{Step: c.Step, Bytes: len(c.Content)})
-				}
-				after = c.Seq
-			}
-		}
-		if err := uc.archive.Put(ctx, ArchiveKey(j), []byte(b.String())); err != nil {
-			uc.log.WarnContext(ctx, "cicd: archive log failed", "job_id", j.ID, "error", err)
+		done, err := uc.logs.ArchiveLocked(ctx, j.ID, func(ctx context.Context) error { return uc.archiveJob(ctx, j) })
+		if err != nil {
 			return n, err
 		}
-		// 步骤边界另存一份索引：归档正文保持纯文本可直接下载，按步骤查看时据索引切分。
-		if idx, err := json.Marshal(segments); err == nil {
-			if err := uc.archive.Put(ctx, ArchiveIndexKey(j), idx); err != nil {
-				uc.log.WarnContext(ctx, "cicd: archive log index failed", "job_id", j.ID, "error", err)
-				return n, err
-			}
+		if done {
+			n++
 		}
-		if err := uc.logs.MarkArchived(ctx, j.ID); err != nil {
-			return n, err
-		}
-		n++
 	}
 	return n, nil
+}
+
+// archiveJob 读出一个作业的全部日志，写入归档正文与步骤索引。
+func (uc *HousekeepUsecase) archiveJob(ctx context.Context, j *Job) error {
+	var b strings.Builder
+	var segments []ArchiveSegment
+	after := int64(0)
+	for {
+		chunks, err := uc.logs.Read(ctx, j.ID, after, 4<<20)
+		if err != nil {
+			return err
+		}
+		if len(chunks) == 0 {
+			break
+		}
+		for _, c := range chunks {
+			b.WriteString(c.Content)
+			if k := len(segments); k > 0 && segments[k-1].Step == c.Step {
+				segments[k-1].Bytes += len(c.Content)
+			} else {
+				segments = append(segments, ArchiveSegment{Step: c.Step, Bytes: len(c.Content)})
+			}
+			after = c.Seq
+		}
+	}
+	if err := uc.archive.Put(ctx, ArchiveKey(j), []byte(b.String())); err != nil {
+		uc.log.WarnContext(ctx, "cicd: archive log failed", "job_id", j.ID, "error", err)
+		return err
+	}
+	// 步骤边界另存一份索引：归档正文保持纯文本可直接下载，按步骤查看时据索引切分。
+	if idx, err := json.Marshal(segments); err == nil {
+		if err := uc.archive.Put(ctx, ArchiveIndexKey(j), idx); err != nil {
+			uc.log.WarnContext(ctx, "cicd: archive log index failed", "job_id", j.ID, "error", err)
+			return err
+		}
+	}
+	return nil
 }
 
 // Purge 按保留期删除过期的运行与投递记录。返回删除条数。

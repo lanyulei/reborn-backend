@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -336,26 +337,54 @@ func TestRunnerAPIAuthFailureKeyedByNode(t *testing.T) {
 	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, tokenA); code != http.StatusOK {
 		t.Fatalf("node A after the window: status %d, want 200", code)
 	}
+	// 伪造的节点 ID（形态合法但不存在）不给单独的桶：同一地址轮换伪造 ID 刷 401，全部落在该地址的共用桶里——第 21 次起
+	// 429，窗口的表里也不会每个伪造 ID 多出一个键；真实节点 B 仍不受影响。
+	keysBefore := window.Keys()
+	for i := range httpx.AuthFailureLimit {
+		fake := fmt.Sprintf("018f0000-0000-7000-8000-%012x.%s", i+1, strings.Repeat("x", 43))
+		if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, fake); code != http.StatusUnauthorized {
+			t.Fatalf("fake id %d: status %d, want 401", i+1, code)
+		}
+	}
+	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, "018f0000-0000-7000-8000-ffffffffffff."+strings.Repeat("x", 43)); code != http.StatusTooManyRequests {
+		t.Fatalf("rotating fake ids after 20 failures: status %d, want 429 (shared address bucket)", code)
+	}
+	if got := window.Keys(); got > keysBefore+1 {
+		t.Fatalf("window keys grew from %d to %d: fake ids must not get their own buckets", keysBefore, got)
+	}
+	if code, _ := do(t, http.MethodPost, ts.URL+jobcontract.RunnerPathHeartbeat, tokenB); code != http.StatusOK {
+		t.Fatalf("node B must still pass while fake ids are throttled: status %d", code)
+	}
 }
 
 func TestRunnerSourceKey(t *testing.T) {
 	t.Parallel()
 	const id = "018f0000-0000-7000-8000-0000000000a1"
+	const unknown = "018f0000-0000-7000-8000-0000000000ff"
+	known := func(_ context.Context, got string) bool { return got == id }
+	key := runnerSourceKey(known)
 	req := httptest.NewRequest(http.MethodPost, "/x", nil)
 	req.RemoteAddr = "203.0.113.9:4000"
-	if got := runnerSourceKey(req); got != "203.0.113.9" {
+	if got := key(req); got != "203.0.113.9" {
 		t.Fatalf("no token: key = %q, want the source address", got)
 	}
 	req.Header.Set("Authorization", "Bearer not-a-token")
-	if got := runnerSourceKey(req); got != "203.0.113.9" {
+	if got := key(req); got != "203.0.113.9" {
 		t.Fatalf("unparsable token: key = %q, want the source address", got)
 	}
+	req.Header.Set("Authorization", "bearer "+unknown+"."+strings.Repeat("s", 43))
+	if got := key(req); got != "203.0.113.9" {
+		t.Fatalf("unknown runner id: key = %q, want the source address", got)
+	}
 	req.Header.Set("Authorization", "bearer "+id+"."+strings.Repeat("s", 43))
-	if got := runnerSourceKey(req); got != "node:"+id+"@203.0.113.9" {
+	if got := key(req); got != "node:"+id+"@203.0.113.9" {
 		t.Fatalf("runner token: key = %q", got)
 	}
+	if got := runnerSourceKey(nil)(req); got != "203.0.113.9" {
+		t.Fatalf("without a lookup: key = %q, want the source address", got)
+	}
 	req.RemoteAddr = ""
-	if got := runnerSourceKey(req); got != "node:"+id {
+	if got := key(req); got != "node:"+id {
 		t.Fatalf("runner token without address: key = %q", got)
 	}
 }

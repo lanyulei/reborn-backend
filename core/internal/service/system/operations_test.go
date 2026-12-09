@@ -211,6 +211,7 @@ func TestIsAuthzExempt(t *testing.T) {
 		// 调试终端 WebSocket：凭 OpenCicdDebugSession 签发的一次性票据认证（签发接口不免检）
 		opcode.CicdDebugConnect,
 		cicdv1.OperationCicdStatsServiceListMyCicdIdentities, cicdv1.OperationCicdStatsServiceBindMyCicdIdentity,
+		cicdv1.OperationCicdStatsServiceStartMyCicdIdentityBind, cicdv1.OperationCicdStatsServiceCompleteMyCicdIdentityBind,
 		// 三方登录：登录页的身份源清单、跳转授权的发起与回调、LDAP 口令登录是匿名入口（凭一次性 state / 账号口令认证，
 		// 按来源限量）；本人的绑定情况、发起 / 完成绑定、解绑是自助接口（仍须 JWT）。身份源的管理接口不免检
 		v1.OperationExternalAuthServiceListLoginProviders,

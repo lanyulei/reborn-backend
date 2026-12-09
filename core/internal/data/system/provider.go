@@ -22,6 +22,8 @@ var ProviderSet = wire.NewSet(
 	NewAvatarStore,
 	NewAuditRetention,
 	NewLoginLogRepo,
+	NewLoginThrottleRepo,
+	wire.Bind(new(biz.LoginThrottleStore), new(*loginThrottleRepo)),
 	NewIdentityRepo,
 	NewIdentityGateway,
 	NewOperationRepo,

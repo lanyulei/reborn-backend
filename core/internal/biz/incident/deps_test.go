@@ -136,3 +136,14 @@ func (s stubSchedules) Schedules(ctx context.Context) ([]Named, error) { return 
 func (s stubSchedules) ScheduleNames(ctx context.Context, ids []string) (map[string]string, error) {
 	return s.sched.ScheduleNames(ctx, ids)
 }
+
+// 详情链接要落在前端路由 /incident/detail/:id 上（通知、Webhook、开放接口、工单描述都用它）。
+func TestSiteURLIncidentURL(t *testing.T) {
+	t.Parallel()
+	if got := SiteURL("https://ops.example.com").IncidentURL("abc"); got != "https://ops.example.com/incident/detail/abc" {
+		t.Fatalf("IncidentURL() = %s", got)
+	}
+	if got := SiteURL("").IncidentURL("abc"); got != "/incident/detail/abc" {
+		t.Fatalf("IncidentURL(no site) = %s", got)
+	}
+}

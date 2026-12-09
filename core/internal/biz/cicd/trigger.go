@@ -572,6 +572,7 @@ func (uc *TriggerUsecase) deliver(ctx context.Context, src *ScmSource, d *Webhoo
 	if len(apps) == 0 {
 		return uc.finish(ctx, d, cc.DeliverySkipped, "没有应用绑定这个仓库", nil)
 	}
+	markWebhookReceived(ctx, uc.d.Apps, apps)
 	// 账号映射：提交人 → 平台用户（通知与「我的运行」用）。
 	if parsed.Event.Author != "" || parsed.Event.AuthorEmail != "" {
 		if uid, err := uc.d.Identities.Resolve(ctx, src.ID, parsed.Event.Author, parsed.Event.AuthorEmail); err == nil && uid != "" {
@@ -603,6 +604,19 @@ func (uc *TriggerUsecase) deliver(ctx context.Context, src *ScmSource, d *Webhoo
 		result = cc.DeliveryTriggered
 	}
 	return uc.finish(ctx, d, result, strings.Join(reasons, "；"), runIDs)
+}
+
+// markWebhookReceived 收到一条验签通过的投递即证明仓库上的 webhook 是通的：把绑定这个仓库、状态还停在
+// 待创建 / 需手动配置 / 创建失败的应用标为已连接（手动配置的 webhook 没有别的途径回报状态）。写失败不影响触发。
+func markWebhookReceived(ctx context.Context, repo ApplicationRepo, apps []*Application) {
+	for _, app := range apps {
+		if app.WebhookState == WebhookOK {
+			continue
+		}
+		if err := repo.SetWebhookState(ctx, app.ID, WebhookOK); err == nil {
+			app.WebhookState = WebhookOK
+		}
+	}
 }
 
 // anyUnder 是否有改动落在目录下。

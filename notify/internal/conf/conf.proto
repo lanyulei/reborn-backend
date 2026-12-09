@@ -31,6 +31,10 @@ message Server {
   // roles 启用的组件角色：api / router / sender / dlqworker / maintenance / relay（relay 仅 backbone=nats 时有意义）；
   // 环境变量 SERVER_ROLES（逗号分隔）优先于本项；两者皆空 = 全部角色（nats 下含 relay）。全部服务统一用 server.roles。
   repeated string roles = 2;
+  // trusted_proxies 可信的前置代理清单（CIDR 或单个 IP；一项里也可以写逗号分隔的多个，便于用环境变量
+  // REBORN_TRUSTED_PROXIES 注入）。ingress 前面有反向代理 / 负载均衡时设置：对端地址落在其中时，认证失败限量的
+  // 来源取 X-Forwarded-For 的最后一跳；留空 = 只认连接的对端地址（X-Forwarded-For 可被伪造，不采信）。
+  repeated string trusted_proxies = 3;
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入。

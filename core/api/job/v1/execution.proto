@@ -15,7 +15,7 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/job/v1;v1";
 // JobExecutionService 作业执行：提交执行、查看执行记录与实时日志、取消。
 //
 // 执行状态：1=排队中 2=执行中 3=成功 4=失败 5=部分失败 6=已取消 7=超时 8=结果未知 9=待审批 10=审批未通过。
-// 作业类型：1=作业模板 2=执行命令 3=执行脚本 4=分发文件。触发来源：1=手动 2=定时作业 3=开放接口 4=告警。
+// 作业类型：1=作业模板 2=执行命令 3=执行脚本 4=分发文件。触发来源：1=手动 2=定时作业 3=开放接口 4=告警 5=持续交付。
 // 「结果未知」表示执行节点失联：作业可能仍在运行，也可能已中断；平台不会自动重跑，由人工确认后决定。
 // 主机结果：0=未执行 1=成功 2=成功且有变更 3=失败 4=不可达 5=已跳过。
 service JobExecutionService {
@@ -107,7 +107,7 @@ message JobExecution {
   string template_name = 3;
   // template_version 提交时的模板版本号。
   int32 template_version = 4;
-  // trigger 触发来源：1=手动。
+  // trigger 触发来源：1=手动 2=定时作业 3=开放接口 4=告警 5=持续交付。
   int32 trigger = 5;
   // creator_id 执行人。
   string creator_id = 6;
@@ -149,7 +149,7 @@ message JobExecution {
   bool check = 24;
   // kind 作业类型：1=作业模板 2=执行命令 3=执行脚本 4=分发文件。template_name 对快速执行是其显示名。
   int32 kind = 25;
-  // trigger_ref 触发来源的对象 ID（定时作业 / 触发器）；手动为空。
+  // trigger_ref 触发来源的对象 ID（定时作业 / 触发器）；手动为空；持续交付为其提交用的幂等键（不是对象 ID）。
   string trigger_ref = 26;
   // trigger_name 触发来源的对象名称；对象已被删除时为空。
   string trigger_name = 27;
@@ -443,12 +443,12 @@ message ListJobExecutionsRequest {
   }];
   // triggers 触发来源过滤，可选，可多个。
   repeated int32 triggers = 12 [(buf.validate.field).repeated = {
-    max_items: 4
+    max_items: 5
     unique: true
     items: {
       int32: {
         gte: 1
-        lte: 4
+        lte: 5
       }
     }
   }];

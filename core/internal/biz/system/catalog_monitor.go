@@ -22,7 +22,7 @@ var catalogMonitor = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "monitor.alert.ack",
-				Name: "认领 / 转交",
+				Name: "认领 / 转交告警",
 				Ops: []string{
 					"/monitor.v1.MonitorAlertService/AckAlert",
 					"/monitor.v1.MonitorAlertService/UnackAlert",
@@ -33,14 +33,14 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.alert.comment",
-				Name: "备注",
+				Name: "备注告警",
 				Ops: []string{
 					"/monitor.v1.MonitorAlertService/CommentAlert",
 				},
 			},
 			{
 				Code: "monitor.alert.close",
-				Name: "手动关闭",
+				Name: "手动关闭告警",
 				Ops: []string{
 					"/monitor.v1.MonitorAlertService/CloseAlert",
 					"/monitor.v1.MonitorAlertService/BatchCloseAlerts",
@@ -48,7 +48,7 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.alert.ticket",
-				Name: "转工单",
+				Name: "告警转工单",
 				Ops: []string{
 					"/monitor.v1.MonitorAlertService/CreateAlertTicket",
 					"/monitor.v1.MonitorRuleService/ListMonitorRuleOptions",
@@ -56,7 +56,7 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.alert.view",
-				Name: "保存视图",
+				Name: "保存聚合视图",
 				Ops: []string{
 					"/monitor.v1.MonitorAlertViewService/CreateAlertView",
 					"/monitor.v1.MonitorAlertViewService/UpdateAlertView",
@@ -80,7 +80,7 @@ var catalogMonitor = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "monitor.rule.create",
-				Name: "新建规则",
+				Name: "新建告警规则",
 				Ops: []string{
 					"/monitor.v1.MonitorRuleService/CreateRule",
 					"/monitor.v1.MonitorRuleService/CloneRule",
@@ -97,7 +97,7 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.rule.edit",
-				Name: "编辑规则",
+				Name: "编辑 / 克隆 / 移动 / 回滚告警规则",
 				Ops: []string{
 					"/monitor.v1.MonitorRuleService/UpdateRule",
 					"/monitor.v1.MonitorRuleService/BatchRules",
@@ -115,21 +115,21 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.rule.delete",
-				Name: "删除规则",
+				Name: "删除告警规则",
 				Ops: []string{
 					"/monitor.v1.MonitorRuleService/DeleteRule",
 				},
 			},
 			{
 				Code: "monitor.rule.toggle",
-				Name: "启停规则",
+				Name: "启用 / 停用告警规则",
 				Ops: []string{
 					"/monitor.v1.MonitorRuleService/ToggleRule",
 				},
 			},
 			{
 				Code: "monitor.rule.import",
-				Name: "导入规则",
+				Name: "导入告警规则",
 				Ops: []string{
 					"/monitor.v1.MonitorRuleService/PreviewImportRules",
 					"/monitor.v1.MonitorRuleService/ImportRules",
@@ -140,14 +140,14 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.rule.export",
-				Name: "导出规则",
+				Name: "导出告警规则",
 				Ops: []string{
 					"/monitor.v1.MonitorRuleService/ExportRules",
 				},
 			},
 			{
 				Code: "monitor.rule.group",
-				Name: "分组维护",
+				Name: "维护规则分组",
 				Ops: []string{
 					"/monitor.v1.MonitorRuleGroupService/CreateRuleGroup",
 					"/monitor.v1.MonitorRuleGroupService/UpdateRuleGroup",
@@ -164,7 +164,7 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.rule.simulate",
-				Name: "模拟触发",
+				Name: "模拟触发告警规则",
 				Ops: []string{
 					"/monitor.v1.MonitorRuleService/SimulateRule",
 					"/monitor.v1.MonitorDatasourceService/ListDatasourceOptions",
@@ -247,7 +247,7 @@ var catalogMonitor = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "monitor.subscription.create",
-				Name: "新建订阅",
+				Name: "新建告警订阅",
 				Ops: []string{
 					"/monitor.v1.MonitorSubscriptionService/CreateAlertSubscription",
 					"/monitor.v1.MonitorSubscriptionService/PreviewAlertSubscription",
@@ -256,7 +256,7 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.subscription.edit",
-				Name: "编辑订阅",
+				Name: "编辑 / 启停告警订阅",
 				Ops: []string{
 					"/monitor.v1.MonitorSubscriptionService/UpdateAlertSubscription",
 					"/monitor.v1.MonitorSubscriptionService/PreviewAlertSubscription",
@@ -265,7 +265,7 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.subscription.delete",
-				Name: "删除订阅",
+				Name: "删除告警订阅",
 				Ops: []string{
 					"/monitor.v1.MonitorSubscriptionService/DeleteAlertSubscription",
 				},
@@ -335,7 +335,7 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.record.edit",
-				Name: "编辑记录规则",
+				Name: "编辑 / 启停记录规则",
 				Ops: []string{
 					"/monitor.v1.MonitorRecordRuleService/UpdateRecordRule",
 					"/monitor.v1.MonitorRecordRuleService/ToggleRecordRule",
@@ -358,7 +358,7 @@ var catalogMonitor = []MenuSpec{
 	},
 	{
 		Code: "monitor.datasource",
-		Name: "数据源",
+		Name: "数据源管理",
 		DefaultOps: []string{
 			"/monitor.v1.MonitorDatasourceService/ListDatasources",
 			"/monitor.v1.MonitorDatasourceService/GetDatasource",
@@ -389,7 +389,7 @@ var catalogMonitor = []MenuSpec{
 			},
 			{
 				Code: "monitor.datasource.test",
-				Name: "测试连接",
+				Name: "测试数据源连接",
 				Ops: []string{
 					"/monitor.v1.MonitorDatasourceService/TestDatasource",
 				},

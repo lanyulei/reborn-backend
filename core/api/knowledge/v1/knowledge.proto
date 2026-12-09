@@ -515,6 +515,8 @@ message Document {
   google.protobuf.Timestamp update_time = 27;
   // publish_time 最近发布时间。
   google.protobuf.Timestamp publish_time = 28;
+  // reject_note 最近一次驳回时填写的审核意见（纯文本）；再次提交审核、发布或归档后为空。仅详情且有写权限时返回。
+  string reject_note = 29;
 }
 
 // Link 文档与运维对象的关联。

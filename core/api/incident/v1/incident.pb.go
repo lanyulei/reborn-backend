@@ -36,11 +36,11 @@ type Incident struct {
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// severity 1-4（S1-S4）。
 	Severity int32 `protobuf:"varint,4,opt,name=severity,proto3" json:"severity,omitempty"`
-	// 状态：1=待响应 2=处理中 3=已缓解 4=已解决 5=已关闭 6=已合并。
+	// 状态：1=待响应 2=处理中 3=已缓解 4=已恢复 5=已关闭 6=已合并。
 	Status int32 `protobuf:"varint,5,opt,name=status,proto3" json:"status,omitempty"`
-	// 复盘状态：0=无需 1=待复盘 2=进行中 3=已完成。
+	// 复盘状态：0=不需要 1=待复盘 2=复盘中 3=已完成。
 	ReviewStatus int32 `protobuf:"varint,6,opt,name=review_status,json=reviewStatus,proto3" json:"review_status,omitempty"`
-	// 来源：1=手工 2=规则 3=开放接口。
+	// 来源：1=手动 2=触发规则 3=开放接口。
 	Source int32 `protobuf:"varint,7,opt,name=source,proto3" json:"source,omitempty"`
 	// source_ref 来源对象（触发规则 / 接入源）。
 	SourceRef *NamedRef `protobuf:"bytes,8,opt,name=source_ref,json=sourceRef,proto3" json:"source_ref,omitempty"`
@@ -472,7 +472,7 @@ type ListIncidentsRequest struct {
 	Mine *bool `protobuf:"varint,9,opt,name=mine,proto3,oneof" json:"mine,omitempty"`
 	// 只看演练或非演练。
 	IsDrill *bool `protobuf:"varint,10,opt,name=is_drill,json=isDrill,proto3,oneof" json:"is_drill,omitempty"`
-	// 复盘状态：1=待复盘 2=进行中 3=已完成。
+	// 复盘状态：1=待复盘 2=复盘中 3=已完成。
 	ReviewStatus *int32 `protobuf:"varint,11,opt,name=review_status,json=reviewStatus,proto3,oneof" json:"review_status,omitempty"`
 	// review_overdue 复盘已超期。
 	ReviewOverdue *bool `protobuf:"varint,12,opt,name=review_overdue,json=reviewOverdue,proto3,oneof" json:"review_overdue,omitempty"`
@@ -2309,7 +2309,7 @@ type IncidentAlert struct {
 	FirstFireTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=first_fire_time,json=firstFireTime,proto3" json:"first_fire_time,omitempty"`
 	// 恢复时间。
 	ResolveTime *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=resolve_time,json=resolveTime,proto3" json:"resolve_time,omitempty"`
-	// 关联方式：1=规则 2=手工 3=合并。
+	// 关联方式：1=规则归并 2=手动关联 4=合并带入（3 未使用）。
 	Method int32 `protobuf:"varint,9,opt,name=method,proto3" json:"method,omitempty"`
 	// 关联时间。
 	AttachTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=attach_time,json=attachTime,proto3" json:"attach_time,omitempty"`
@@ -3006,7 +3006,7 @@ type ListChangesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 故障 ID。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// lookback_h 回看小时数，0 = 设置缺省（24），上限 72。
+	// lookback_h 回看小时数，0 = 取设置里的 change_lookback_h（缺省 24），上限 72。
 	LookbackH     int32 `protobuf:"varint,2,opt,name=lookback_h,json=lookbackH,proto3" json:"lookback_h,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3126,7 +3126,7 @@ type MarkChangeRequest struct {
 	Summary string `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
 	// 变更时间（RFC3339）。
 	RefTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=ref_time,json=refTime,proto3,oneof" json:"ref_time,omitempty"`
-	// 关联关系：1=疑似原因 2=已排除 3=修复操作。
+	// 关联关系：1=疑似原因 2=已确认原因 3=无关。
 	Relation      int32 `protobuf:"varint,7,opt,name=relation,proto3" json:"relation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3408,7 +3408,7 @@ type IncidentUpdateBrief struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 公告 ID。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// 公告类型：1=进展 2=缓解 3=解决。
+	// 公告类型：1=开启 2=进展 3=恢复。
 	Kind int32 `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// 内容。
 	Content string `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`

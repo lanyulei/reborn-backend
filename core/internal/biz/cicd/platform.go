@@ -468,6 +468,13 @@ func (uc *PlatformUsecase) deployTarget(ctx context.Context, run *Run, j *Job) (
 				return uc.finish(ctx, j, cc.JobCancelled, "", "运行已取消", outputs)
 			}, nil
 		}
+		// 逐目标前续租：目标多、渲染或集群慢时一条作业会跑过租约，别的实例重新领走后从落库的进度重做，
+		// 两边同时写同一批目标。续租未命中即已不归本次领取所有：停下，什么都不落账。
+		if held, err := uc.d.Jobs.Renew(ctx, j.ID, j.Attempt, platformLease); err != nil {
+			return nil, err
+		} else if !held {
+			return func(context.Context) error { return workq.ErrFenceLost }, nil
+		}
 		result, err := uc.applyTarget(ctx, rel, app, idx, t)
 		if err != nil {
 			if Rejected(err) || errors.Is(err, ErrWorkloadNotFound) {

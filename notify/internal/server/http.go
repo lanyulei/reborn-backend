@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/httpx"
@@ -13,6 +15,7 @@ import (
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
 	"github.com/lanyulei/reborn/backend/notify/internal/conf"
 	"github.com/lanyulei/reborn/backend/notify/internal/service"
+	"github.com/lanyulei/reborn/backend/notify/pkg/ingressauth"
 
 	"github.com/go-kratos/kratos/v3/middleware"
 	"github.com/go-kratos/kratos/v3/middleware/logging"
@@ -26,10 +29,45 @@ var ingressOperations = map[string]struct{}{
 	ingressv1.OperationNotifyIngressServiceBatchSend: {},
 }
 
-// ingressAuthFailureFilter 来源 = 连接对端地址（ingress 监听前没有可信代理的配置；经代理部署时限量落在代理地址上，
-// 等于只限总量）。
-func ingressAuthFailureFilter(window *throttle.Window) khttp.FilterFunc {
-	return httpx.AuthFailureFilter(window, httpx.SourceKey(nil), http.StatusUnauthorized)
+// ingressFailureKey ingress 认证失败窗口的键。只按来源地址计时，同一出口（自带网关、NAT）后面的全部生产者共用
+// 一份额度：一个配错令牌的生产者一分钟失败 20 次，其余生产者跟着 429。所以 Authorization 头里声明的生产者是
+// 已登记的生产者时，按（来源地址, 生产者）单独计；头解析不出来、或声明的 ID 不存在，一律落在该地址的共用桶里——
+// 单独的桶只给真实存在的生产者，轮换伪造 ID 换不来新额度，一个地址的桶数也以生产者数 + 1 为界。
+// 对任何一个（地址, 生产者）而言额度与原先相同（20 次 / 分钟）。
+func ingressFailureKey(trusted []netip.Prefix, known func(producerID string) bool) func(*http.Request) string {
+	source := httpx.SourceKey(trusted)
+	return func(r *http.Request) string {
+		addr := source(r)
+		if addr == "" {
+			return ""
+		}
+		if cred, err := ingressauth.Parse(r.Header.Get("Authorization")); err == nil && known(cred.ProducerID) {
+			return addr + "|" + cred.ProducerID
+		}
+		return addr
+	}
+}
+
+// parseTrustedProxies 解析 server.trusted_proxies：每项是 CIDR 或单个 IP（按 /32、/128 计），一项里也可以写逗号
+// 分隔的多个（与 core 共用环境变量 REBORN_TRUSTED_PROXIES）；空项忽略，写错的报错而不是悄悄忽略。
+func parseTrustedProxies(items []string) ([]netip.Prefix, error) {
+	var cidrs []string
+	for _, item := range items {
+		for c := range strings.SplitSeq(item, ",") {
+			c = strings.TrimSpace(c)
+			if addr, err := netip.ParseAddr(c); err == nil {
+				c = netip.PrefixFrom(addr, addr.BitLen()).String()
+			}
+			cidrs = append(cidrs, c)
+		}
+	}
+	return httpx.ParseTrustedProxies(cidrs)
+}
+
+// ingressAuthFailureFilter ingress 的认证失败限量：只计 401（验签失败、重放）；403 是验签通过但事件不在生产者
+// scope 内，不算。来源地址缺省是连接对端；server.trusted_proxies 声明了前置代理时取它追加的 X-Forwarded-For 最后一跳。
+func ingressAuthFailureFilter(window *throttle.Window, trusted []netip.Prefix, known func(producerID string) bool) khttp.FilterFunc {
+	return httpx.AuthFailureFilter(window, ingressFailureKey(trusted, known), http.StatusUnauthorized)
 }
 
 // NewHTTPServer HTTP 服务器（kit/httpx.NewPlaneServer：/healthz /livez /metrics、限体、超时加固、pprof 开关）；
@@ -37,7 +75,11 @@ func ingressAuthFailureFilter(window *throttle.Window) khttp.FilterFunc {
 // rate-limit → hmac（仅 ingress 操作）；过滤器：按来源的认证失败窗口 → 限体。
 func NewHTTPServer(c *conf.Server, roles Roles, logger *slog.Logger, auth *biz.ProducerAuth,
 	ingress *service.IngressService, metrics *Metrics, health *Health,
-) *khttp.Server {
+) (*khttp.Server, error) {
+	trusted, err := parseTrustedProxies(c.GetTrustedProxies())
+	if err != nil {
+		return nil, errors.New("server.trusted_proxies: " + err.Error())
+	}
 	isIngress := func(_ context.Context, operation string) bool {
 		_, ok := ingressOperations[operation]
 		return ok
@@ -49,15 +91,14 @@ func NewHTTPServer(c *conf.Server, roles Roles, logger *slog.Logger, auth *biz.P
 			selector.Server(ingressLogging(logger, ingressLogSampleEvery, metrics.ObserveIngressRequest)).Match(isIngress).Build(),
 		),
 		Middleware: []middleware.Middleware{selector.Server(hmacMiddleware(auth)).Match(isIngress).Build()},
-		// 按来源的认证失败窗口（kit/httpx：20 次 / 分钟 / 来源，之后一分钟内 429）：只计 401（验签失败、重放）；
-		// 403 是验签通过但事件不在生产者 scope 内，不算。
-		Filters: []khttp.FilterFunc{ingressAuthFailureFilter(httpx.NewAuthFailureWindow())},
+		// 认证失败窗口（kit/httpx：20 次 / 分钟，之后一分钟内 429），按（来源地址, 生产者）计，见 ingressFailureKey。
+		Filters: []khttp.FilterFunc{ingressAuthFailureFilter(httpx.NewAuthFailureWindow(), trusted, auth.KnownProducer)},
 		Probes:  health.Probes(),
 	})
 	if roles.Has(RoleAPI) {
 		ingressv1.RegisterNotifyIngressServiceHTTPServer(srv, ingress)
 	}
-	return srv
+	return srv, nil
 }
 
 // Health /healthz 的就绪探针：配置快照已加载、刷新未长期失败、数据库可达、骨干可达即 200。

@@ -12,10 +12,11 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 )
 
-// 通知事件：biz_id=incident，event_type = incident.<s1|s2|s3|s4>.<动作>（等级编入第二段，订阅 / 路由可按等级匹配）。
+// 通知事件：biz_id=default（与迁移 0080 预置的路由、模板，以及 oncall / monitor / ticket 一致——路由按业务命名空间
+// 匹配，写进别的命名空间就没有路由可走），event_type = incident.<s1|s2|s3|s4>.<动作>（等级编入第二段，订阅 / 路由可按等级匹配）。
 // 事件名与载荷 struct 定义在 biz/notify/events（IncidentEventType / Incident*）。
 const (
-	notifyBizID = events.IncidentBizID
+	notifyBizID = biznotify.DefaultBizID
 	// maxEventRecipients 单个通知事件的显式收件上限（notify 入参约束），超出拆成多个事件。
 	maxEventRecipients = 20
 	// maxTitleBytes 通知标题字节上限（notify varchar(255)）。

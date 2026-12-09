@@ -29,9 +29,9 @@ import (
 // monitor_engine_event，这里把它派发为 monitor.engine.* 通知事件。
 
 const (
-	// enginePagePath 引擎状态页（数据源类事件的详情链接）；规则类事件链接到规则详情。
+	// enginePagePath 引擎状态页（数据源类事件的详情链接）；规则类事件链接到规则页并打开该规则（前端路由 /monitor/rule?ruleId=）。
 	enginePagePath = "/monitor/engine"
-	rulePathPrefix = "/monitor/rule/"
+	rulePathPrefix = "/monitor/rule?ruleId="
 	// engineDedupPrefix / engineGroupPrefix 通知事件的去重键与聚合键前缀。
 	engineDedupPrefix = "monitor:engine:"
 	engineGroupPrefix = "monitor:engine:"

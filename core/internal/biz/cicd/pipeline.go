@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -249,13 +250,13 @@ func (uc *PipelineUsecase) normalize(ctx context.Context, userID string, in *Pip
 		in.Owner = userID
 	}
 	switch {
-	case in.Name == "" || len(in.Name) > 64:
+	case in.Name == "" || utf8.RuneCountInString(in.Name) > 64:
 		return nil, detail(ErrPipelineInvalid, "name must be 1-64 characters")
 	case !cc.ValidSource(in.Source):
 		return nil, detail(ErrPipelineInvalid, "unknown source")
 	case len(in.Tags) > 10:
 		return nil, detail(ErrPipelineInvalid, "at most 10 tags")
-	case len(in.GroupName) > 64:
+	case utf8.RuneCountInString(in.GroupName) > 64:
 		return nil, detail(ErrPipelineInvalid, "group name is too long")
 	}
 	tags := make([]string, 0, len(in.Tags))
@@ -796,7 +797,24 @@ func (uc *PipelineUsecase) RunSchedules(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	fired := 0
-	for _, p := range due {
+	for i, p := range due {
+		// 领取时数据库的时刻（Due 把 next_time 写成了「当时 + 租约」）。
+		claimedAt := uc.d.Clock()
+		if p.NextTime != nil {
+			if i > 0 {
+				// 同批靠后的先续租：前面的触发要调代码平台，慢的时候租约可能已过、别的实例已重新领走，
+				// 不确认就触发会让同一个时刻跑两次。未命中即跳过，由拿到租约的实例负责。
+				renewed, ok, rerr := uc.d.Repo.RenewDue(ctx, p.ID, *p.NextTime, scheduleLease)
+				if rerr != nil {
+					return fired, rerr
+				}
+				if !ok {
+					continue
+				}
+				p.NextTime = &renewed
+			}
+			claimedAt = p.NextTime.Add(-scheduleLease)
+		}
 		// 触发后立刻写回下一次时间（每条独立，一条失败不影响其它）；仓库内定义的流水线按本次解析到的规格算。
 		spec, err := uc.fireSchedule(ctx, p)
 		if err != nil {
@@ -807,7 +825,13 @@ func (uc *PipelineUsecase) RunSchedules(ctx context.Context) (int, error) {
 		if spec == nil {
 			spec = p.Spec
 		}
-		next, nerr := nextSchedule(spec, uc.d.Clock())
+		// 下一次从「本机时钟」与「领取时的数据库时钟」里较晚的那个往后算：到期是按数据库时钟判的，本机时钟
+		// 落后几秒时只按本机算会得到刚触发过的那个时刻，立刻又到期、重复触发。
+		after := uc.d.Clock()
+		if claimedAt.After(after) {
+			after = claimedAt
+		}
+		next, nerr := nextSchedule(spec, after)
 		if nerr != nil || next == nil {
 			// 规格里已没有（合法的）定时：清掉，不再到期。解析规格失败的保留租约时间，租约到期再试。
 			if err == nil || spec != nil {

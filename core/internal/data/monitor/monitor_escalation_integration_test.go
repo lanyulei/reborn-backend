@@ -550,7 +550,7 @@ func TestEngineEventDispatch_RealPG(t *testing.T) {
 		t.Fatalf("notify events = %d, want 3", len(events))
 	}
 	want := map[string]ev{
-		mc.EventEngineRuleFailing:    {title: "告警规则持续评估失败：cpu-high", url: "https://ops.example.com/monitor/rule/" + rule, severity: 3},
+		mc.EventEngineRuleFailing:    {title: "告警规则持续评估失败：cpu-high", url: "https://ops.example.com/monitor/rule?ruleId=" + rule, severity: 3},
 		mc.EventEngineDatasourceDown: {title: "数据源持续不可用：vm-prod", url: "https://ops.example.com/monitor/engine", severity: 3},
 		mc.EventEngineDatasourceUp:   {title: "数据源已恢复：vm-prod", url: "https://ops.example.com/monitor/engine", severity: 1},
 	}

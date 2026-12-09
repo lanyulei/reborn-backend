@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	stderrors "errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -16,8 +17,8 @@ import (
 // 中间件（kratos ratelimit）同口径，不新增 proto ErrorReason。
 var ErrLoginThrottled = errors.New(429, "RATELIMIT", "too many failed login attempts, please try again later")
 
-// 登录失败限速参数：按（用户名, 来源 IP）对、按来源 IP、按用户名三级计数（纯内存、
-// 单实例口径，多实例部署时阈值按实例数放大）。主阈值挂在（用户名, IP）对上：别人
+// 登录失败限速参数：按（用户名, 来源 IP）对、按来源 IP、按用户名三级计数（计数在共享存储里，
+// 多实例共用同一份阈值；见 loginLimiter）。主阈值挂在（用户名, IP）对上：别人
 // 从其它地址输错密码不会把正主锁在门外（否则任何人都能持续锁定指定账号）。IP 阈值
 // 高于它：NAT 出口后多个用户共享同一 IP。用户名全局阈值最高，只兜分布式爆破。
 const (
@@ -28,6 +29,8 @@ const (
 	loginFailureWindow = 10 * time.Minute
 	// loginLockout 达到阈值后的锁定时长。
 	loginLockout = time.Minute
+	// loginThrottleWriteTimeout 写共享计数的独立时限（不随请求取消）。
+	loginThrottleWriteTimeout = 3 * time.Second
 	// loginLimiterMaxEntries 计数表容量上限（防随机用户名撑爆内存）。
 	loginLimiterMaxEntries = 10000
 )
@@ -47,11 +50,32 @@ type loginAttempt struct {
 	failures    int
 	lastFailure time.Time
 	lockedUntil time.Time
+	// lockLogged 本轮锁定是否已经落过一条「锁定期内的尝试」审计（见 blockedOnce）。
+	lockLogged bool
+}
+
+// LoginThrottleStore 登录失败计数的共享存储（各实例共用一份，实现见 data 层 system_login_throttle）。
+// 键是 loginLimiterKeys 给出的（用户名, IP）对键 / 用户名键 / IP 键；时间一律取存储侧的时钟。
+type LoginThrottleStore interface {
+	// Locked 这些键里有没有处于锁定期的；record 报告这次被拒要不要落审计（每轮锁定只报告一次 true）。
+	Locked(ctx context.Context, keys []string) (blocked, record bool, err error)
+	// Fail 给每个键记一次失败（limits 与 keys 一一对应）：距上次失败超过 window 重新累计；达到阈值即锁定
+	// lockout 并清零。
+	Fail(ctx context.Context, keys []string, limits []int, window, lockout time.Duration) error
+	// Clear 清掉一个键的计数（登录成功之后）。
+	Clear(ctx context.Context, key string) error
 }
 
 // loginLimiter 登录失败限速器：阈值内的连续失败触发短时锁定，锁定期内的
-// 登录在密码校验前直接拒绝（不再消耗 Argon2id）。有界 map + 惰性过期。
+// 登录在密码校验前直接拒绝（不再消耗 Argon2id）。
+//
+// 计数放在共享存储里（store，多实例共用一份阈值与锁定）；存储不可用时退回本进程的内存计数
+// （有界 map + 惰性过期）——数据库抖动期间限速按单实例口径继续生效，不因此放开也不因此拒绝登录。
+// store 为 nil（单元测试）时只用内存计数。并发闸（gate）始终是每进程的：它保护的是本进程的口令派生槽位。
 type loginLimiter struct {
+	store LoginThrottleStore
+	log   *slog.Logger
+
 	mu      sync.Mutex
 	entries map[string]*loginAttempt
 	// gate 按来源 IP 的并发闸（kit/throttle）。
@@ -65,6 +89,16 @@ func newLoginLimiter() *loginLimiter {
 		gate:    throttle.NewGate(throttle.GateOptions{MaxInflight: loginMaxInflightPerIP, MaxQueued: loginMaxQueuedPerIP}),
 		now:     time.Now,
 	}
+}
+
+// shared 接上共享存储与日志（store 为 nil 时保持只用内存计数）。
+func (l *loginLimiter) shared(store LoginThrottleStore, log *slog.Logger) *loginLimiter {
+	// 接口里装着 nil 指针也算没有（wire 之外的手工装配）。
+	if store != nil {
+		l.store = store
+	}
+	l.log = log
+	return l
 }
 
 // enter 在开始口令校验前过来源的并发闸：在途的已满就等，等的也满了返回 ErrLoginThrottled；等待期间
@@ -89,6 +123,63 @@ func loginLimiterKeys(username, ip string) (pairKey, userKey, ipKey string) {
 	return pairKey, userKey, ipKey
 }
 
+// check 登录前的锁定检查（语义同 blockedOnce）：先问共享存储，存储不可用时用内存计数。
+func (l *loginLimiter) check(ctx context.Context, username, ip string) (blocked, record bool) {
+	if l.store != nil {
+		pairKey, userKey, ipKey := loginLimiterKeys(username, ip)
+		keys := []string{pairKey, userKey}
+		if ipKey != "" {
+			keys = append(keys, ipKey)
+		}
+		blocked, record, err := l.store.Locked(ctx, keys)
+		if err == nil {
+			return blocked, record
+		}
+		l.warn(ctx, "login throttle store unavailable, using in-process counters", err)
+	}
+	return l.blockedOnce(username, ip)
+}
+
+// failed 记一次凭据失败（语义同 fail）：记到共享存储，存储不可用时记到内存计数。
+func (l *loginLimiter) failed(ctx context.Context, username, ip string) {
+	if l.store != nil {
+		pairKey, userKey, ipKey := loginLimiterKeys(username, ip)
+		keys, limits := []string{pairKey, userKey}, []int{loginMaxFailuresPerUser, loginMaxFailuresPerUserGlobal}
+		if ipKey != "" {
+			keys, limits = append(keys, ipKey), append(limits, loginMaxFailuresPerIP)
+		}
+		// 请求被放弃也要把这次失败记下来：否则掐断连接就能绕过计数。
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loginThrottleWriteTimeout)
+		err := l.store.Fail(sctx, keys, limits, loginFailureWindow, loginLockout)
+		cancel()
+		if err == nil {
+			return
+		}
+		l.warn(ctx, "login throttle store unavailable, counting the failure in process", err)
+	}
+	l.fail(username, ip)
+}
+
+// passed 登录成功后清零该（用户名, IP）对的失败计数（语义同 succeed）。清不掉只是这一对的计数等窗口自然过期。
+func (l *loginLimiter) passed(ctx context.Context, username, ip string) {
+	l.succeed(username, ip)
+	if l.store == nil {
+		return
+	}
+	pairKey, _, _ := loginLimiterKeys(username, ip)
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loginThrottleWriteTimeout)
+	defer cancel()
+	if err := l.store.Clear(sctx, pairKey); err != nil {
+		l.warn(ctx, "clear login throttle failed", err)
+	}
+}
+
+func (l *loginLimiter) warn(ctx context.Context, msg string, err error) {
+	if l.log != nil {
+		l.log.WarnContext(ctx, msg, "error", err)
+	}
+}
+
 // blocked 报告（用户名, IP）对、用户名全局或 IP 是否处于锁定期。
 func (l *loginLimiter) blocked(username, ip string) bool {
 	pairKey, userKey, ipKey := loginLimiterKeys(username, ip)
@@ -101,6 +192,25 @@ func (l *loginLimiter) blocked(username, ip string) bool {
 		}
 	}
 	return false
+}
+
+// blockedOnce 同 blocked，另报告这次被拒要不要落审计：每轮锁定只报告一次 true（命中的锁定里有
+// 还没落过审计的），之后同一轮锁定里的尝试都是 false。锁定期内的请求不做口令校验、几乎没有成本，
+// 逐条落库等于让人随意刷登录日志表；每轮锁定一条则不超过触发锁定的失败次数。
+func (l *loginLimiter) blockedOnce(username, ip string) (blocked, record bool) {
+	pairKey, userKey, ipKey := loginLimiterKeys(username, ip)
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, key := range []string{pairKey, userKey, ipKey} {
+		if e, ok := l.entries[key]; ok && now.Before(e.lockedUntil) {
+			blocked = true
+			if !e.lockLogged {
+				e.lockLogged, record = true, true
+			}
+		}
+	}
+	return blocked, record
 }
 
 // fail 记一次失败；达到阈值即锁定并清零计数（锁定结束后重新累计）。
@@ -142,6 +252,7 @@ func (l *loginLimiter) bump(key string, limit int, now time.Time) {
 	if e.failures >= limit {
 		e.failures = 0
 		e.lockedUntil = now.Add(loginLockout)
+		e.lockLogged = false
 	}
 }
 

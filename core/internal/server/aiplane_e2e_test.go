@@ -191,6 +191,16 @@ func TestAIPlane_ForwardStreamAndDelegatedToken(t *testing.T) {
 	if code != http.StatusConflict || !strings.Contains(body, "ASSISTANT_CONFIRMATION_NOT_PENDING") {
 		t.Fatalf("confirm = %d %s", code, body)
 	}
+	// 用户口令被管理员重置：这一轮签发的委托令牌随之失效（数据面的回环调用被拒），与用户自己的访问令牌同一口径。
+	if claims.PasswordStamp == "" {
+		t.Fatal("delegated token carries no password stamp")
+	}
+	if code, body := doRequestWithToken(t, http.MethodPost, ts.URL+"/api/v1/system/user/"+user.Id+"/password", admin, `{"password":"reset-secret-1"}`); code != http.StatusOK {
+		t.Fatalf("reset password = %d %s", code, body)
+	}
+	if code, body := doRequestWithToken(t, http.MethodGet, ts.URL+"/api/v1/system/user?page=1&page_size=10", delegated, ""); code != http.StatusUnauthorized {
+		t.Fatalf("delegated ListUsers after password reset = %d %s, want 401", code, body)
+	}
 }
 
 // core 对数据面开放的内部接口：只认数据面的签名身份。

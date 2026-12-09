@@ -651,6 +651,7 @@ func toProtoDocument(d *biz.Document, detail bool) *v1.Document {
 	}
 	if detail {
 		out.Content = d.Content
+		out.RejectNote = d.RejectNote() // 无写权限时 biz 已清空
 		if d.DraftContent != nil {
 			out.DraftContent = *d.DraftContent
 		}

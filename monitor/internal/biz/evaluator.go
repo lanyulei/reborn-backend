@@ -350,6 +350,7 @@ func (uc *EvaluatorUsecase) evaluate(ctx context.Context, task *Task, start time
 	in := &RoundInput{
 		Rule: rule, DatasourceID: task.DatasourceID, Samples: mergeSamples(rule, task.DatasourceID, q.results, pipe, cis),
 		Incomplete: incomplete != "", LastStatus: task.LastStatus, LastEval: task.LastEval, Postponed: task.Postponed,
+		ErrorCount: task.ErrorCount, LastOK: task.LastOK,
 		Mutes: uc.cache.Mutes(rule, task.DatasourceID, now), Inhibits: uc.inhibits.View(), CIs: cis,
 		Escalation: uc.cache.Escalation(rule.EscalationID), Now: now, NewID: uc.newID, MaxActionAlerts: uc.opts.MaxActionAlerts,
 	}

@@ -293,6 +293,18 @@ func (v cmdbCIView) Restore(_ context.Context, ci *biz.CI, at time.Time, h *biz.
 	return nil
 }
 
+func (v cmdbCIView) Purge(_ context.Context, id string, h *biz.History) error {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	e, ok := v.s.cis[id]
+	if !ok || !e.deleted {
+		return biz.ErrCINotFound
+	}
+	delete(v.s.cis, id)
+	v.s.histories = append(v.s.histories, h)
+	return nil
+}
+
 // Owners 返回负责人目录（内存桩：固定两名用户）。
 func (s *CmdbStore) Owners() biz.OwnerDirectory { return cmdbOwnerView{} }
 

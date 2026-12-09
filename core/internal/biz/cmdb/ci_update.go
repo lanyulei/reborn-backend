@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -329,6 +330,40 @@ func (uc *CIUsecase) Restore(ctx context.Context, actor Actor, id string) (*CI, 
 		return nil, err
 	}
 	return uc.getMasked(ctx, id)
+}
+
+// Purge 彻底删除回收站里的资源（物理删除，不可恢复）：只接受已软删的资源，未删除或不存在返回 ErrCINotFound。
+// 与软删同口径，仍被别的资源的引用字段指着时拒绝；关系数由仓储在删除事务内锁住资源行后复核。
+// 同一事务写一条 purge 历史作为留痕：只含名称 / 类型 / 状态 / 环境 / 负责人 / 标签 / 外部标识，不含属性值
+// （属性里可能有敏感字段，而字段定义此后可能变化、类型也可能被删，读取时已无从按定义脱敏）。
+// 该资源此前的变更历史不随之删除（历史表 append-only，由数据面按保留期清理）；全局变更审计里只有这条
+// purge 记录仍可见（见仓储 historyRepo.List）。
+func (uc *CIUsecase) Purge(ctx context.Context, actor Actor, id string) error {
+	ci, err := uc.cis.GetDeleted(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := uc.checkReferencedBy(ctx, ci); err != nil {
+		return err
+	}
+	h, err := newHistory(actor, id, ActionPurge, purgeDiff(ci))
+	if err != nil {
+		return err
+	}
+	return uc.cis.Purge(ctx, id, h)
+}
+
+// purgeDiff 彻底删除的留痕：基本信息快照，不带 attrs。顶层的 modelCode / env 供全局审计在资源行已不存在时
+// 取类型与环境（仓储 historyRepo.List 按这两个键读）。
+func purgeDiff(ci *CI) map[string]any {
+	return map[string]any{
+		"modelCode": ci.ModelCode,
+		"env":       ci.Env,
+		"before": map[string]any{
+			"name": ci.Name, "status": ci.Status, "env": ci.Env, "owner": ci.Owner,
+			"tags": slices.Clone(ci.Tags), "externalId": ci.ExternalID,
+		},
+	}
 }
 
 // ListOwnerCandidates 可选负责人。

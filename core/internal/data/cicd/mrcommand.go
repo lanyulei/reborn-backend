@@ -87,21 +87,24 @@ func (r *mrCommandRepo) Sweep(ctx context.Context, s biz.MRCommandSweep) (int, e
 	return int(tag.RowsAffected()), nil
 }
 
-// BoundUser implements biz.MRCommandRepo：只认手动绑定（manual）的映射。
-func (r *mrCommandRepo) BoundUser(ctx context.Context, sourceID, login string) (string, string, error) {
+// BoundUser implements biz.MRCommandRepo：只认手动 / 授权绑定（manual）。先按代码平台上不可变的用户 ID 找，再按登录名找。
+func (r *mrCommandRepo) BoundUser(ctx context.Context, sourceID, login, externalID string) (*biz.Identity, error) {
 	if login == "" {
-		return "", "", nil
+		return nil, nil
 	}
-	var userID, externalID string
-	err := r.data.Pool.QueryRow(ctx, "SELECT user_id::text, COALESCE(external_id, '') FROM cicd_identity WHERE source_id = $1 AND login = $2 AND manual", sourceID, login).
-		Scan(&userID, &externalID)
+	it := biz.Identity{SourceID: sourceID, Manual: true}
+	err := r.data.Pool.QueryRow(ctx,
+		`SELECT login, user_id::text, verified, COALESCE(external_id, '') FROM cicd_identity
+		 WHERE source_id = $1 AND manual AND (login = $2 OR ($3 <> '' AND external_id = $3))
+		 ORDER BY ($3 <> '' AND external_id IS NOT DISTINCT FROM $3) DESC, verified DESC LIMIT 1`, sourceID, login, externalID).
+		Scan(&it.Login, &it.UserID, &it.Verified, &it.ExternalID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", "", fmt.Errorf("find bound cicd identity: %w", err)
+		return nil, fmt.Errorf("find bound cicd identity: %w", err)
 	}
-	return userID, externalID, nil
+	return &it, nil
 }
 
 // PinIdentity implements biz.MRCommandRepo：只在尚未记过时写入；返回写入后的值（并发时以先写入的为准）。

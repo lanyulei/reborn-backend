@@ -401,7 +401,7 @@ func (uc *ApplicationUsecase) createWebhook(ctx context.Context, client SCMClien
 	url := uc.d.Integration.WebhookURL(app.ScmSourceID)
 	if err := client.CreateWebhook(ctx, app.Repo, url, secret); err != nil {
 		if errors.Is(err, ErrSCMForbidden) {
-			return fmt.Sprintf("代码源令牌没有仓库管理权限，请在仓库设置里手动添加 webhook：地址 %s，密钥见代码源配置，事件：推送、标签、合并请求", url), WebhookManual
+			return fmt.Sprintf("代码源令牌没有仓库管理权限，请在仓库设置里手动添加 webhook：地址 %s，密钥见代码源配置，事件：推送、标签、合并请求、评论", url), WebhookManual
 		}
 		return fmt.Sprintf("创建 webhook 失败（%s），可在仓库设置里手动添加：地址 %s", Message(err), url), WebhookFailed
 	}

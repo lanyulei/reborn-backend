@@ -387,13 +387,13 @@ func relationLabel(r int32) string {
 	case RelationUnrelated:
 		return "无关"
 	}
-	return "未标注"
+	return "未标记"
 }
 
 func proposalStatusLabel(s int32) string {
 	switch s {
 	case ProposalApproved:
-		return "已批准"
+		return "已通过"
 	case ProposalRejected:
 		return "已拒绝"
 	case ProposalRunning:
@@ -405,7 +405,7 @@ func proposalStatusLabel(s int32) string {
 	case ProposalExpired:
 		return "已过期"
 	case ProposalCancelled:
-		return "已撤回"
+		return "已取消"
 	}
 	return "待审批"
 }
@@ -690,7 +690,7 @@ func itemKindLabel(k int32) string {
 	case ItemPrevent:
 		return "预防"
 	case ItemDetect:
-		return "检测"
+		return "监控"
 	}
 	return "流程"
 }

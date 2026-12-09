@@ -66,6 +66,9 @@ type User struct {
 	// PasswordChangeRequired 口令仍是迁移预置的初始口令（见 PresetAdminPasswordHash）。只由认证链路
 	// （AuthUsecase.Login / Profile）回填，其余读路径恒为 false；纯提示，不参与任何放行判定。
 	PasswordChangeRequired bool
+	// PasswordStamp 当前口令的指纹（见 PasswordStamp 函数）：只由按 ID 的读路径（UserReader.GetUser）回填，
+	// 供授权判定与刷新令牌换发比对 / 绑定访问令牌；不是口令也不是哈希，不对外输出。
+	PasswordStamp string
 	// Depts 所属部门：仅创建链路携带（与建号同事务写入）；读路径不回填，
 	// 所属部门经 DeptUsecase.UserDepts 批量查询。
 	Depts      *UserDeptAssignment
@@ -123,7 +126,7 @@ var (
 
 // UserReader 是用户只读仓储接口，由 data 层实现（依赖倒置）。
 type UserReader interface {
-	// GetUser 按 ID 查询未删除用户，不返回密码；不存在返回 ErrUserNotFound。
+	// GetUser 按 ID 查询未删除用户，不返回密码（只回填口令指纹 PasswordStamp）；不存在返回 ErrUserNotFound。
 	GetUser(ctx context.Context, id string) (*User, error)
 	// GetUserByUsername 按用户名查询未删除用户，出参包含 password 哈希 ——
 	// 全部读路径中的唯一例外，仅供认证链路（AuthUsecase.Login）消费；
@@ -270,7 +273,7 @@ func (uc *UserUsecase) UpdateStatus(ctx context.Context, id string, status int32
 
 // ResetPassword 重置用户密码：解码（b64$/明文）后哈希落库，并吊销该用户
 // 全部刷新令牌（账号失陷场景下重置密码必须逐出在线会话）；不存在返回
-// ErrUserNotFound。
+// ErrUserNotFound。此前签发的访问令牌随口令指纹改变立即失效（AuthzUsecase.PasswordChanged）。
 func (uc *UserUsecase) ResetPassword(ctx context.Context, id, password string) error {
 	plain, err := decodePassword(password)
 	if err != nil {
@@ -287,7 +290,8 @@ func (uc *UserUsecase) ResetPassword(ctx context.Context, id, password string) e
 }
 
 // ChangeMyPassword 本人修改密码：核对现密码（Argon2id，等代价比较）后哈希落库，并吊销该用户全部刷新令牌
-// （其它在线会话一并登出；当前会话的访问令牌到期后需重新登录）。现密码不正确返回
+// （含当前会话在内的全部会话立即登出：此前签发的访问令牌随口令指纹改变立即失效，见
+// AuthzUsecase.PasswordChanged；前端改密成功后直接回登录页）。现密码不正确返回
 // ErrPasswordMismatch；不存在返回 ErrUserNotFound。管理员重置他人密码走 ResetPassword。
 //
 // 按用户限量（ErrPasswordChangeThrottled）：登录侧的失败限速套不到这里——拿着有效访问令牌的人（被盗令牌、

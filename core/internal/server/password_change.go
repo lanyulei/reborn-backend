@@ -22,7 +22,8 @@ var passwordChangeAllowed = map[string]struct{}{
 
 // passwordChangeMiddleware 强制修改预置初始口令（挂 authzMiddleware 之后；security.force_password_change，缺省关闭）。
 // 开启后，口令仍是迁移预置初始口令的账号可以登录，但 passwordChangeAllowed 之外的接口一律 403
-// PASSWORD_CHANGE_REQUIRED；判定每请求现查库里的当前口令，改密提交后的下一个请求即放行（多实例一致，无进程内状态）。
+// PASSWORD_CHANGE_REQUIRED；判定每请求现查库里的当前口令，改密提交后即不再受限（多实例一致，无进程内状态；改密前
+// 签发的访问令牌随口令改变而失效，用新口令重新登录）。
 // 判定失败（读库出错）fail closed：500，不放行。
 //
 // 未开启（或测试装配没给判定器）时原样返回下游 handler：不多一次判断、不读库，行为与没有这个中间件时完全一致。

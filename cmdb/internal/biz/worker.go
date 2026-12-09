@@ -473,7 +473,7 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 			}
 		}
 		c, errs, err := uc.reconcile.ReconcileModel(ctx, ReconcileParams{
-			RunID: task.RunID, ModelCode: model, Source: source, Env: src.Env, Grace: grace,
+			RunID: task.RunID, TaskID: task.ID, Token: task.Token, ModelCode: model, Source: source, Env: src.Env, Grace: grace,
 			ManualKeys: manual, SyncKeys: syncOwned, SkipDisappear: skip,
 			KeepScopeAttr: guard.attr, KeepScopeValues: guard.values,
 		})

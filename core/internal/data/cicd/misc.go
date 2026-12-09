@@ -212,30 +212,237 @@ func (r *identityRepo) Put(ctx context.Context, id *biz.Identity) error {
 	return nil
 }
 
-// Delete implements biz.IdentityRepo.
-func (r *identityRepo) Delete(ctx context.Context, sourceID, userID string) error {
-	if _, err := r.data.Pool.Exec(ctx, "DELETE FROM cicd_identity WHERE source_id = $1 AND user_id = $2", sourceID, userID); err != nil {
-		return fmt.Errorf("delete cicd identity: %w", err)
+// logIdentity 记一条绑定变更（与变更同一事务）。
+func logIdentity(ctx context.Context, tx pgx.Tx, sourceID, login, externalID, action, userID, prevUserID, actor string) error {
+	id, err := idgen.NewID()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO cicd_identity_log (id, source_id, login, external_id, action, user_id, prev_user_id, actor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		id, sourceID, login, dbx.NilIfEmpty(externalID), action, dbx.NilIfEmpty(userID), dbx.NilIfEmpty(prevUserID), dbx.NilIfEmpty(actor)); err != nil {
+		return fmt.Errorf("log cicd identity change: %w", err)
 	}
 	return nil
 }
 
-// ByUser implements biz.IdentityRepo.
-func (r *identityRepo) ByUser(ctx context.Context, userID string) ([]*biz.Identity, error) {
-	rows, err := r.data.Pool.Query(ctx, "SELECT source_id::text, login, email, user_id::text, manual FROM cicd_identity WHERE user_id = $1 ORDER BY source_id", userID)
+// Bind implements biz.IdentityRepo（手填绑定，未验证）。同一事务里：先写入（登录名已被别的用户手动 / 授权绑定则不写、返回
+// ErrIdentityTaken；自动匹配出来的映射可以被覆盖），再解除该用户在这个代码源的其它绑定。并发绑定同一登录名时后到的
+// 一方等行锁后按已提交的行判定，同样被拒绝。
+func (r *identityRepo) Bind(ctx context.Context, sourceID, login, userID string) error {
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			`INSERT INTO cicd_identity (source_id, login, email, user_id, manual) VALUES ($1, $2, '', $3, true)
+			 ON CONFLICT (source_id, login) DO UPDATE SET email = '', user_id = EXCLUDED.user_id, manual = true, verified = false,
+			   update_time = now(), external_id = NULL
+			 WHERE NOT cicd_identity.manual OR cicd_identity.user_id = EXCLUDED.user_id`, sourceID, login, userID)
+		if err != nil {
+			return fmt.Errorf("bind cicd identity: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return biz.ErrIdentityTaken
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM cicd_identity WHERE source_id = $1 AND user_id = $3 AND manual AND login <> $2", sourceID, login, userID); err != nil {
+			return fmt.Errorf("release previous cicd identity: %w", err)
+		}
+		return logIdentity(ctx, tx, sourceID, login, "", "bind", userID, "", userID)
+	})
+}
+
+// BindVerified implements biz.IdentityRepo。同一事务里锁住相关的行再判定：
+//   - 这个登录名上别人的绑定：已验证且记的是另一个代码平台用户 → 拒绝；未验证（手填的声明）→ 顶替；
+//   - 这个代码平台用户 ID 名下的旧绑定（改过登录名，或换了平台用户重新验证）、该用户在这个代码源的其它绑定 → 解除。
+//
+// 并发写入撞上主键或「一个代码平台用户一条已验证绑定」的唯一索引时按已被占用返回。
+func (r *identityRepo) BindVerified(ctx context.Context, sourceID string, account biz.SCMAccount, userID string) (string, error) {
+	displaced := ""
+	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx,
+			`SELECT login, user_id::text, manual, verified, COALESCE(external_id, '') FROM cicd_identity
+			 WHERE source_id = $1 AND (login = $2 OR (verified AND external_id = $3) OR (user_id = $4 AND manual)) FOR UPDATE`,
+			sourceID, account.Login, account.ID, userID)
+		if err != nil {
+			return fmt.Errorf("lock cicd identities: %w", err)
+		}
+		type held struct {
+			login, userID, externalID string
+			manual, verified          bool
+		}
+		var locked []held
+		for rows.Next() {
+			var h held
+			if err := rows.Scan(&h.login, &h.userID, &h.manual, &h.verified, &h.externalID); err != nil {
+				rows.Close()
+				return err
+			}
+			locked = append(locked, h)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		action, prev := "verify", ""
+		for _, h := range locked {
+			if h.userID == userID {
+				continue
+			}
+			sameAccount := h.verified && h.externalID == account.ID
+			switch {
+			case sameAccount:
+				prev = h.userID // 同一个代码平台账号换了平台用户重新验证
+			case h.login != account.Login:
+			case h.verified:
+				return biz.ErrIdentityTaken
+			case h.manual:
+				action, prev, displaced = "takeover", h.userID, h.userID
+			}
+		}
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM cicd_identity WHERE source_id = $1 AND (login = $2 OR (verified AND external_id = $3) OR (user_id = $4 AND manual))`,
+			sourceID, account.Login, account.ID, userID); err != nil {
+			return fmt.Errorf("replace cicd identities: %w", err)
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO cicd_identity (source_id, login, email, user_id, manual, verified, external_id) VALUES ($1, $2, '', $3, true, true, $4)`,
+			sourceID, account.Login, userID, account.ID); err != nil {
+			if dbx.IsUniqueViolation(err) {
+				return biz.ErrIdentityTaken
+			}
+			return fmt.Errorf("insert verified cicd identity: %w", err)
+		}
+		return logIdentity(ctx, tx, sourceID, account.Login, account.ID, action, userID, prev, userID)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("list cicd identities: %w", err)
+		return "", err
 	}
+	return displaced, nil
+}
+
+// Delete implements biz.IdentityRepo.
+func (r *identityRepo) Delete(ctx context.Context, sourceID, userID string) error {
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx,
+			"DELETE FROM cicd_identity WHERE source_id = $1 AND user_id = $2 RETURNING login, manual, COALESCE(external_id, '')", sourceID, userID)
+		if err != nil {
+			return fmt.Errorf("delete cicd identity: %w", err)
+		}
+		type gone struct{ login, externalID string }
+		var removed []gone
+		for rows.Next() {
+			var (
+				g      gone
+				manual bool
+			)
+			if err := rows.Scan(&g.login, &manual, &g.externalID); err != nil {
+				rows.Close()
+				return err
+			}
+			if manual {
+				removed = append(removed, g)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, g := range removed {
+			if err := logIdentity(ctx, tx, sourceID, g.login, g.externalID, "unbind", userID, "", userID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Release implements biz.IdentityRepo.
+func (r *identityRepo) Release(ctx context.Context, sourceID, login, actor string) error {
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		var userID, externalID string
+		err := tx.QueryRow(ctx,
+			"DELETE FROM cicd_identity WHERE source_id = $1 AND login = $2 AND manual RETURNING user_id::text, COALESCE(external_id, '')", sourceID, login).
+			Scan(&userID, &externalID)
+		if err != nil {
+			return dbx.OrNotFoundf(err, biz.ErrIdentityNotFound, "release cicd identity")
+		}
+		return logIdentity(ctx, tx, sourceID, login, externalID, "release", userID, "", actor)
+	})
+}
+
+const identityColumns = `source_id::text, login, email, user_id::text, manual, verified, COALESCE(external_id, ''), update_time`
+
+func scanIdentities(rows pgx.Rows) ([]*biz.Identity, error) {
 	defer rows.Close()
 	var items []*biz.Identity
 	for rows.Next() {
 		var it biz.Identity
-		if err := rows.Scan(&it.SourceID, &it.Login, &it.Email, &it.UserID, &it.Manual); err != nil {
+		if err := rows.Scan(&it.SourceID, &it.Login, &it.Email, &it.UserID, &it.Manual, &it.Verified, &it.ExternalID, &it.UpdateTime); err != nil {
 			return nil, err
 		}
 		items = append(items, &it)
 	}
 	return items, rows.Err()
+}
+
+// ByUser implements biz.IdentityRepo.
+func (r *identityRepo) ByUser(ctx context.Context, userID string) ([]*biz.Identity, error) {
+	rows, err := r.data.Pool.Query(ctx, "SELECT "+identityColumns+" FROM cicd_identity WHERE user_id = $1 ORDER BY source_id, verified DESC, update_time DESC", userID)
+	if err != nil {
+		return nil, fmt.Errorf("list cicd identities: %w", err)
+	}
+	return scanIdentities(rows)
+}
+
+// List implements biz.IdentityRepo（只列手动 / 授权绑定）。
+func (r *identityRepo) List(ctx context.Context, filter biz.IdentityFilter, page, pageSize int64) ([]*biz.Identity, int64, error) {
+	cond := dbx.Where().Raw("manual")
+	if filter.SourceID != "" {
+		cond.And("source_id = ?", filter.SourceID)
+	}
+	if filter.UserID != "" {
+		cond.And("user_id = ?", filter.UserID)
+	}
+	if filter.Login != "" {
+		cond.And("login ILIKE ?", dbx.LikeContains(filter.Login))
+	}
+	where, args := cond.Build()
+	var total int64
+	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*) FROM cicd_identity WHERE "+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count cicd identities: %w", err)
+	}
+	args = append(args, pageSize, (page-1)*pageSize)
+	rows, err := r.data.Pool.Query(ctx, fmt.Sprintf("SELECT "+identityColumns+" FROM cicd_identity WHERE "+where+
+		" ORDER BY update_time DESC, source_id, login LIMIT $%d OFFSET $%d", len(args)-1, len(args)), args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list cicd identities: %w", err)
+	}
+	items, err := scanIdentities(rows)
+	return items, total, err
+}
+
+// SaveState implements biz.IdentityRepo：插入状态并清理过期行（同一条语句，表不会无限增长）。
+func (r *identityRepo) SaveState(ctx context.Context, st *biz.IdentityState) error {
+	if _, err := r.data.Pool.Exec(ctx,
+		`WITH expired AS (DELETE FROM cicd_identity_state WHERE expire_time < now())
+		 INSERT INTO cicd_identity_state (state_hash, source_id, user_id, code_verifier, expire_time) VALUES ($1, $2, $3, $4, $5)`,
+		st.Hash, st.SourceID, st.UserID, st.CodeVerifier, st.ExpireTime); err != nil {
+		return fmt.Errorf("insert cicd identity state: %w", err)
+	}
+	return nil
+}
+
+// ConsumeState implements biz.IdentityRepo：DELETE … RETURNING 保证一条 state 只被取走一次；已过期的行删掉但不返回。
+func (r *identityRepo) ConsumeState(ctx context.Context, hash []byte) (*biz.IdentityState, error) {
+	st := biz.IdentityState{Hash: hash}
+	err := r.data.Pool.QueryRow(ctx,
+		"DELETE FROM cicd_identity_state WHERE state_hash = $1 RETURNING source_id::text, user_id::text, code_verifier, expire_time", hash).
+		Scan(&st.SourceID, &st.UserID, &st.CodeVerifier, &st.ExpireTime)
+	if err != nil {
+		return nil, dbx.OrNotFoundf(err, biz.ErrIdentityStateNotFound, "consume cicd identity state")
+	}
+	if !st.ExpireTime.After(time.Now()) {
+		return nil, biz.ErrIdentityStateNotFound
+	}
+	return &st, nil
 }
 
 // ---------------------------------------------------------------------------

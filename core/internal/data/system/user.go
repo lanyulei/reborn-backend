@@ -96,12 +96,15 @@ var userUniqueErrors = map[string]error{
 // GetUser implements biz.UserReader。经 QueryerFrom：ctx 携带事务句柄时复用该事务的连接（事务内解析主体，
 // 如 k8s 变更审批落批准时取发起人身份，不再向连接池另取一条），不带句柄时行为不变。
 func (r *userRepo) GetUser(ctx context.Context, id string) (*biz.User, error) {
+	// 多取 password 列只为算口令指纹（授权中间件据此让改密前签发的访问令牌失效）：哈希不出本函数。
 	row := basedata.QueryerFrom(ctx, r.data.Pool).QueryRow(ctx,
-		"SELECT "+userSelectColumns+" FROM \"system_user\" WHERE id = $1 AND delete_time IS NULL", id)
-	u, err := scanUser(row.Scan)
+		"SELECT "+userSelectColumns+", password FROM \"system_user\" WHERE id = $1 AND delete_time IS NULL", id)
+	var password string
+	u, err := scanUser(func(dest ...any) error { return row.Scan(append(dest, &password)...) })
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrUserNotFound, "get user")
 	}
+	u.PasswordStamp = biz.PasswordStamp(password)
 	return u, nil
 }
 

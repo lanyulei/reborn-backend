@@ -208,7 +208,7 @@ message JobPolicy {
   }];
   // approval_workflow_key 审批所用的流程定义标识；空表示未配置，此时需要审批的提交一律被拒绝
   // （409 JOB_APPROVAL_UNAVAILABLE）。流程里可用的变量：kind（作业类型 1-4）、name、host_count、
-  // envs（主机环境列表）、reason（需要审批的原因）、check（是否预检）、trigger（触发来源 1-4）。
+  // envs（主机环境列表）、reason（需要审批的原因）、check（是否预检）、trigger（触发来源 1-5）。
   string approval_workflow_key = 2 [(buf.validate.field).string = {pattern: "^([a-z][a-z0-9_-]{1,63})?$"}];
   // adhoc_approval 快速执行是否一律须审批。
   bool adhoc_approval = 3;

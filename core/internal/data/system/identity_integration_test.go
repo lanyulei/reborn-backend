@@ -90,8 +90,10 @@ func TestIntegration_IdentityRepo(t *testing.T) {
 
 	// 授权状态：取走一次即失效；过期的取不到。
 	hash := func(s string) []byte { sum := sha256.Sum256([]byte(s)); return sum[:] }
-	live := &biz.AuthState{Hash: hash("live"), ProviderID: providerA, RedirectURI: "https://ops.example.com/user/login/callback",
-		Nonce: "n", CodeVerifier: "v", BindUserID: userA, ExpireTime: now.Add(time.Minute)}
+	live := &biz.AuthState{
+		Hash: hash("live"), ProviderID: providerA, RedirectURI: "https://ops.example.com/user/login/callback",
+		Nonce: "n", CodeVerifier: "v", BindUserID: userA, ExpireTime: now.Add(time.Minute),
+	}
 	stale := &biz.AuthState{Hash: hash("stale"), ProviderID: providerA, RedirectURI: live.RedirectURI, ExpireTime: now.Add(-time.Minute)}
 	for _, st := range []*biz.AuthState{stale, live} {
 		if err := repo.SaveState(ctx, st); err != nil {

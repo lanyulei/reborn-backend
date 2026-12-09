@@ -634,6 +634,13 @@ func (s *CmdbCIService) RestoreCI(ctx context.Context, req *v1.RestoreCIRequest)
 // batch 逐条执行批量操作：每条先读取并校验数据范围，再执行 fn；单条失败不影响其它条，
 // 原因随结果返回（与导入的逐行结果同口径）。数据范围只解析一次。
 func (s *CmdbCIService) batch(ctx context.Context, ids []string, fn func(actor biz.Actor, scope biz.Scope, ci *biz.CI) error) (*v1.BatchCIsResponse, error) {
+	return s.batchOf(ctx, ids, s.uc.GetByID, fn)
+}
+
+// batchOf 同 batch，资源由 get 读取（回收站里的资源用 GetDeleted）。
+func (s *CmdbCIService) batchOf(ctx context.Context, ids []string, get func(context.Context, string) (*biz.CI, error),
+	fn func(actor biz.Actor, scope biz.Scope, ci *biz.CI) error,
+) (*v1.BatchCIsResponse, error) {
 	actor, err := actorFromContext(ctx)
 	if err != nil {
 		return nil, err
@@ -649,7 +656,7 @@ func (s *CmdbCIService) batch(ctx context.Context, ids []string, fn func(actor b
 			return nil, err
 		}
 		res := &v1.BatchCIResult{Id: id}
-		ci, err := s.uc.GetByID(ctx, id)
+		ci, err := get(ctx, id)
 		if err == nil {
 			if !scope.Allows(ci.ModelCode, ci.Env) {
 				err = biz.ErrScopeForbidden
@@ -728,6 +735,14 @@ func (s *CmdbCIService) BatchTransitionCIs(ctx context.Context, req *v1.BatchTra
 func (s *CmdbCIService) BatchDeleteCIs(ctx context.Context, req *v1.BatchDeleteCIsRequest) (*v1.BatchCIsResponse, error) {
 	return s.batch(ctx, req.GetIds(), func(actor biz.Actor, _ biz.Scope, ci *biz.CI) error {
 		return s.uc.Delete(ctx, actor, ci.ID)
+	})
+}
+
+// PurgeCIs implements proto CmdbCIService/PurgeCIs：只处理回收站里的资源（在册资源按不存在返回），
+// 数据范围逐条校验，口径同恢复。
+func (s *CmdbCIService) PurgeCIs(ctx context.Context, req *v1.PurgeCIsRequest) (*v1.BatchCIsResponse, error) {
+	return s.batchOf(ctx, req.GetIds(), s.uc.GetDeleted, func(actor biz.Actor, _ biz.Scope, ci *biz.CI) error {
+		return s.uc.Purge(ctx, actor, ci.ID)
 	})
 }
 

@@ -6,7 +6,7 @@ package biz
 var catalogTicket = []MenuSpec{
 	{
 		Code: "ticket.mine",
-		Name: "我的工单",
+		Name: "工单列表",
 		// 个人视图：提单、我提交的、待我处理的；处理动作走流程引擎的任务接口，随页面默认授权。
 		DefaultOps: []string{
 			"/ticket.v1.TicketService/ListMyTickets",
@@ -54,7 +54,7 @@ var catalogTicket = []MenuSpec{
 	},
 	{
 		Code: "ticket.catalog",
-		Name: "服务目录",
+		Name: "工单模板",
 		// 管理页看完整目录（含已停用的模板）。
 		DefaultOps: []string{
 			"/ticket.v1.TicketCatalogService/ListManagedCatalog",

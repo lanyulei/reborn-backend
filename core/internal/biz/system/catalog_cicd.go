@@ -148,7 +148,7 @@ var catalogCicd = []MenuSpec{
 			},
 			{
 				Code: "cicd.pipeline.fork_approve",
-				Name: "放行派生合并请求",
+				Name: "放行 / 拒绝派生合并请求",
 				// 来自派生仓库的合并请求缺省不触发；有此权限且在项目有开发档的人逐次放行 / 拒绝。
 				Ops: []string{
 					"/cicd.v1.CicdForkService/ListCicdForkRequests",
@@ -216,7 +216,7 @@ var catalogCicd = []MenuSpec{
 			},
 			{
 				Code: "cicd.release.resume",
-				Name: "分批发布放行",
+				Name: "继续分批发布",
 				Ops:  []string{"/cicd.v1.CicdReleaseService/ResumeCicdRelease"},
 			},
 			{
@@ -231,7 +231,7 @@ var catalogCicd = []MenuSpec{
 			},
 			{
 				Code: "cicd.release.train",
-				Name: "发布单（建 / 提 / 续 / 取消 / 回滚）",
+				Name: "管理发布单",
 				// 建单要选应用与版本；预览复用发布预览。
 				Ops: []string{
 					"/cicd.v1.CicdReleaseTrainService/CreateCicdReleaseTrain",
@@ -368,6 +368,15 @@ var catalogCicd = []MenuSpec{
 					"/cicd.v1.CicdRunService/ReplayCicdWebhookDelivery",
 				},
 			},
+			{
+				Code: "cicd.integration.identity",
+				Name: "管理代码平台账号绑定",
+				// 查看谁绑定了哪个代码平台账号，并解除绑定（只解除，不代为绑定）。
+				Ops: []string{
+					"/cicd.v1.CicdStatsService/ListCicdIdentities",
+					"/cicd.v1.CicdStatsService/ReleaseCicdIdentity",
+				},
+			},
 		},
 	},
 	{
@@ -416,7 +425,7 @@ var catalogCicd = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "cicd.policy.edit",
-				Name: "编辑策略",
+				Name: "新建 / 编辑 / 删除策略",
 				Ops: []string{
 					"/cicd.v1.CicdPolicyService/CreateCicdPolicy",
 					"/cicd.v1.CicdPolicyService/UpdateCicdPolicy",
@@ -425,7 +434,7 @@ var catalogCicd = []MenuSpec{
 			},
 			{
 				Code: "cicd.policy.exempt",
-				Name: "策略豁免",
+				Name: "新增 / 撤销豁免",
 				// 新建豁免要选应用 / 流水线。
 				Ops: []string{
 					"/cicd.v1.CicdPolicyService/CreateCicdPolicyExemption",
@@ -464,7 +473,7 @@ var catalogCicd = []MenuSpec{
 	},
 	{
 		Code: "cicd.template",
-		Name: "流水线模板",
+		Name: "模板版本",
 		// 管理端：版本列表 / 详情 / 比较；渲染预览与 lint 复用流水线接口；灰度项目要选项目。
 		DefaultOps: []string{
 			"/cicd.v1.CicdTemplateService/ListCicdTemplateVersions",
@@ -478,7 +487,7 @@ var catalogCicd = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "cicd.template.edit",
-				Name: "维护模板版本",
+				Name: "管理模板版本",
 				Ops: []string{
 					"/cicd.v1.CicdTemplateService/CreateCicdTemplateVersion",
 					"/cicd.v1.CicdTemplateService/UpdateCicdTemplateVersion",

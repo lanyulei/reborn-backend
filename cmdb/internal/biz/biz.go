@@ -199,7 +199,12 @@ type ReconcileRepo interface {
 
 // ReconcileParams 单类型对账参数。
 type ReconcileParams struct {
-	RunID      string
+	RunID string
+	// TaskID / Token 发起本次对账的任务与领取令牌（围栏）：非空时对账事务开头确认任务仍由该令牌持有、租约未过期，
+	// 否则返回 ErrLeaseLost。进程长时间停顿（宿主机暂停）后任务已被别的实例重领、本轮暂存行已被清掉，
+	// 这时再做消失判定会把整类资源标为消失。
+	TaskID     string
+	Token      string
 	ModelCode  string
 	Source     string
 	Env        string

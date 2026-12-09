@@ -13,7 +13,24 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/core/migrations"
+	"github.com/lanyulei/reborn/backend/kit/heartbeat"
 )
+
+// allInstances 每个服务各有在线实例（core 两个：一个只跑接口，一个兼跑后台循环；通知管道两个版本）。
+func allInstances() []heartbeat.Instance {
+	return []heartbeat.Instance{
+		{Service: "core", Version: "1.2.0", Roles: []string{"api"}},
+		{Service: "core", Version: "1.2.0", Roles: []string{"api", "worker"}},
+		{Service: "notify", Version: "1.2.0"},
+		{Service: "notify", Version: "1.1.9"},
+		{Service: "cmdb", Version: "1.2.0"},
+		{Service: "monitor", Version: "1.2.0"},
+		{Service: "job", Version: "1.2.0", Roles: []string{"engine"}},
+		{Service: "k8s", Version: "1.2.0"},
+		{Service: "cicd", Version: "1.2.0", Roles: []string{"engine"}},
+		{Service: "ai", Version: "1.2.0"},
+	}
+}
 
 func newStatusUsecase(t *testing.T, probe *testfake.StatusProbe, settings biz.StatusSettings, force bool) *biz.StatusUsecase {
 	t.Helper()
@@ -51,17 +68,17 @@ func allFacts(v bool) map[string]bool {
 	return out
 }
 
-// 全部就绪：组件 ok（没有探测手段的三个恒为 unknown / no_probe）、能力 enabled、清单全部完成，顺序固定。
+// 全部就绪：组件 ok 并带上版本与在线实例数、能力 enabled，顺序固定。
 func TestStatusUsecase_AllReady(t *testing.T) {
 	t.Parallel()
 	probe := &testfake.StatusProbe{
-		BusConfigured: true, Facts: allFacts(true),
+		BusConfigured: true, Facts: allFacts(true), DBVersion: "PostgreSQL 18.0", Instances: allInstances(),
 		AI: biz.AIPlaneState{Configured: true, Reachable: true, ModelEnabled: true},
 	}
-	uc := newStatusUsecase(t, probe, biz.StatusSettings{K8sConfigured: true, EmbeddingConfigured: true, RerankConfigured: true}, true)
+	uc := newStatusUsecase(t, probe, biz.StatusSettings{K8sConfigured: true, EmbeddingConfigured: true, RerankConfigured: true, AppVersion: "1.2.0"}, true)
 	o := uc.Overview(context.Background())
 
-	wantOrder := []string{"database", "event_bus", "notify", "cmdb", "monitor", "job", "k8s", "ai"}
+	wantOrder := []string{"core", "database", "event_bus", "notify", "cmdb", "monitor", "job", "job_runner", "k8s", "cicd", "cicd_runner", "ai"}
 	if len(o.Components) != len(wantOrder) {
 		t.Fatalf("components = %+v, want %d entries", o.Components, len(wantOrder))
 	}
@@ -69,16 +86,23 @@ func TestStatusUsecase_AllReady(t *testing.T) {
 		if c.Name != wantOrder[i] {
 			t.Fatalf("component[%d] = %s, want %s", i, c.Name, wantOrder[i])
 		}
-		switch c.Name {
-		case "notify", "cmdb", "job":
-			if c.State != biz.ComponentUnknown || c.Reason != biz.ReasonNoProbe {
-				t.Errorf("%s = %+v, want unknown / no_probe (core has no way to probe it)", c.Name, c)
-			}
-		default:
-			if c.State != biz.ComponentOK || c.Reason != "" {
-				t.Errorf("%s = %+v, want ok with an empty reason", c.Name, c)
-			}
+		if c.State != biz.ComponentOK || c.Reason != "" {
+			t.Errorf("%s = %+v, want ok with an empty reason", c.Name, c)
 		}
+	}
+	comps := componentsByName(o)
+	if got := comps["core"]; got.Instances != 2 || got.Version != "1.2.0" {
+		t.Errorf("core = %+v, want 2 instances of version 1.2.0", got)
+	}
+	// 实例之间版本不一致（滚动升级中）：都列出来。
+	if got := comps["notify"]; got.Instances != 2 || got.Version != "1.2.0, 1.1.9" {
+		t.Errorf("notify = %+v, want 2 instances and both versions", got)
+	}
+	if got := comps["database"]; got.Version != "PostgreSQL 18.0" || got.Instances != 0 {
+		t.Errorf("database = %+v, want the server version", got)
+	}
+	if o.AppVersion != "1.2.0" || o.DatabaseVersion != "PostgreSQL 18.0" {
+		t.Errorf("versions = %q / %q", o.AppVersion, o.DatabaseVersion)
 	}
 	for _, f := range o.Features {
 		if f.State != biz.FeatureEnabled || f.Reason != "" {
@@ -87,18 +111,6 @@ func TestStatusUsecase_AllReady(t *testing.T) {
 	}
 	if len(o.Features) != 3 || o.Features[0].Name != biz.FeatureLLM {
 		t.Fatalf("features = %+v", o.Features)
-	}
-	wantKeys := []string{
-		"admin_password_changed", "users_created", "dept_created", "notify_channel_enabled", "notify_delivered",
-		"monitor_datasource_added", "k8s_cluster_added", "cmdb_populated", "oncall_schedule_created",
-	}
-	if len(o.Onboarding) != len(wantKeys) {
-		t.Fatalf("onboarding = %+v, want %d items", o.Onboarding, len(wantKeys))
-	}
-	for i, it := range o.Onboarding {
-		if it.Key != wantKeys[i] || !it.Done || it.Unknown {
-			t.Errorf("onboarding[%d] = %+v, want %s done", i, it, wantKeys[i])
-		}
 	}
 	if o.Schema.State != migrations.StateOK || o.Schema.BinaryVersion != migrations.Latest() {
 		t.Errorf("schema = %+v, want ok", o.Schema)
@@ -123,6 +135,13 @@ func TestStatusUsecase_FreshInstall(t *testing.T) {
 		"monitor":   {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
 		"k8s":       {State: biz.ComponentNotConfigured, Reason: biz.ReasonInternalKeyMiss},
 		"ai":        {State: biz.ComponentNotConfigured, Reason: biz.ReasonAddrOrKeyMissing},
+		// 只凭实例登记判定的数据面：没有在线实例就是 down；一个执行节点都没登记是「未配置」。
+		"notify":      {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
+		"cicd":        {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
+		"job_runner":  {State: biz.ComponentNotConfigured, Reason: biz.ReasonNoRunnerRegister},
+		"cicd_runner": {State: biz.ComponentNotConfigured, Reason: biz.ReasonNoRunnerRegister},
+		// 没有任何 core 实例登记了 worker 角色：后台循环没人跑。
+		"core": {State: biz.ComponentDown, Reason: biz.ReasonNoWorkerInstance},
 	} {
 		if got := comps[name]; got.State != want.State || got.Reason != want.Reason {
 			t.Errorf("%s = %+v, want %s / %s", name, got, want.State, want.Reason)
@@ -136,11 +155,6 @@ func TestStatusUsecase_FreshInstall(t *testing.T) {
 	} {
 		if got := feats[name]; got.State != want.State || got.Reason != want.Reason {
 			t.Errorf("%s = %+v, want %s / %s", name, got, want.State, want.Reason)
-		}
-	}
-	for _, it := range o.Onboarding {
-		if it.Done || it.Unknown {
-			t.Errorf("onboarding %+v, want not done", it)
 		}
 	}
 	if o.Schema.State != migrations.StateBehind || o.Schema.Pending == 0 {
@@ -157,20 +171,25 @@ func TestStatusUsecase_Degraded(t *testing.T) {
 	facts := allFacts(true)
 	facts[biz.FactK8sPlaneLive] = false
 	facts[biz.FactPgvectorInstalled] = false
+	facts[biz.FactJobRunnerLive] = false
 	delete(facts, biz.FactMonitorEngineLive)
-	delete(facts, biz.OnboardingOncallScheduleCreated)
 	probe := &testfake.StatusProbe{
+		// 登记表读不出来（迁移未执行）：凭登记判定的项是 unknown 而不是 down，core 仍报自己可用。
+		InstancesErr:  errors.New(`relation "system_service_instance" does not exist`),
 		BusConfigured: true, BusErr: errors.New("nats: connection closed to nats://10.0.0.5:4222"),
-		Facts: facts, FactsErr: errors.New("status fact oncall_schedule_created: relation does not exist"),
+		Facts: facts, FactsErr: errors.New("status fact monitor_engine_live: relation does not exist"),
 		AI: biz.AIPlaneState{Configured: true},
 	}
 	o := newStatusUsecase(t, probe, biz.StatusSettings{K8sConfigured: true, EmbeddingConfigured: true}, false).Overview(context.Background())
 	comps := componentsByName(o)
 	for name, want := range map[string]biz.SystemComponent{
-		"event_bus": {State: biz.ComponentDown, Reason: biz.ReasonDisconnected},
-		"monitor":   {State: biz.ComponentUnknown, Reason: biz.ReasonProbeFailed},
-		"k8s":       {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
-		"ai":        {State: biz.ComponentDown, Reason: biz.ReasonUnreachable},
+		"event_bus":  {State: biz.ComponentDown, Reason: biz.ReasonDisconnected},
+		"monitor":    {State: biz.ComponentUnknown, Reason: biz.ReasonProbeFailed},
+		"k8s":        {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
+		"ai":         {State: biz.ComponentDown, Reason: biz.ReasonUnreachable},
+		"core":       {State: biz.ComponentOK},
+		"job":        {State: biz.ComponentUnknown, Reason: biz.ReasonProbeFailed},
+		"job_runner": {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
 	} {
 		if got := comps[name]; got.State != want.State || got.Reason != want.Reason {
 			t.Errorf("%s = %+v, want %s / %s", name, got, want.State, want.Reason)
@@ -182,12 +201,6 @@ func TestStatusUsecase_Degraded(t *testing.T) {
 	}
 	if got := feats[biz.FeatureKnowledgeEmbedding]; got.State != biz.FeatureDisabled || got.Reason != biz.ReasonPgvectorMissing {
 		t.Errorf("knowledge_embedding = %+v, want disabled / pgvector_missing", got)
-	}
-	for _, it := range o.Onboarding {
-		wantUnknown := it.Key == biz.OnboardingOncallScheduleCreated
-		if it.Unknown != wantUnknown || it.Done == wantUnknown {
-			t.Errorf("onboarding %+v, want unknown=%v", it, wantUnknown)
-		}
 	}
 	// 模型未配置：数据面可达但报告没有模型。
 	probe.AI = biz.AIPlaneState{Configured: true, Reachable: true}
@@ -221,11 +234,6 @@ func TestStatusUsecase_DatabaseDown(t *testing.T) {
 	if got := featuresByName(o)[biz.FeatureKnowledgeEmbedding]; got.State != biz.FeatureUnknown {
 		t.Errorf("knowledge_embedding = %+v, want unknown", got)
 	}
-	for _, it := range o.Onboarding {
-		if !it.Unknown || it.Done {
-			t.Errorf("onboarding %+v, want unknown", it)
-		}
-	}
 }
 
 // 依赖卡住：整体在时限内返回（约 3 秒的承诺），卡住的项报 unknown / down，不把请求拖死。
@@ -245,10 +253,5 @@ func TestStatusUsecase_BoundedByTimeout(t *testing.T) {
 	}
 	if got := comps["ai"]; got.State != biz.ComponentDown || got.Reason != biz.ReasonUnreachable {
 		t.Errorf("ai = %+v, want down / unreachable when the probe timed out", got)
-	}
-	for _, it := range o.Onboarding {
-		if !it.Unknown {
-			t.Errorf("onboarding %+v, want unknown on timeout", it)
-		}
 	}
 }

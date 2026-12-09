@@ -371,7 +371,7 @@ func TestEngineEvent_Dispatch(t *testing.T) {
 	p = mc.EngineEventPayload{}
 	_ = json.Unmarshal(up[0].Payload, &p)
 	// 引擎没有填对象类型 / ID 时按事件类型与行上的对象补齐。
-	if p.URL != "https://ops.example.com/monitor/rule/"+ruleID || p.ObjectType != mc.EngineObjectRule || p.ObjectID != ruleID {
+	if p.URL != "https://ops.example.com/monitor/rule?ruleId="+ruleID || p.ObjectType != mc.EngineObjectRule || p.ObjectID != ruleID {
 		t.Fatalf("rule payload = %+v", p)
 	}
 	if box.Row("ev-1").Status != mc.OutboxDone || box.Row("ev-2").Status != mc.OutboxDone {
@@ -405,7 +405,7 @@ func TestEngineEvent_NoAudienceDropsAndFailures(t *testing.T) {
 	}
 	var p mc.EngineEventPayload
 	_ = json.Unmarshal(events[0].Payload, &p)
-	if p.URL != "/monitor/rule/"+obj || p.Failures != 7 {
+	if p.URL != "/monitor/rule?ruleId="+obj || p.Failures != 7 {
 		t.Fatalf("payload = %+v", p)
 	}
 	if box.Row("bad-type").Status != mc.OutboxDropped || box.Row("bad-json").Status != mc.OutboxDropped {

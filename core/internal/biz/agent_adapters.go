@@ -48,7 +48,7 @@ func (a agentAccounts) Describe(ctx context.Context, id string) (*bizagent.Accou
 		}
 		return nil, err
 	}
-	return &bizagent.AccountInfo{Username: u.Username, Nickname: u.Nickname, Enabled: u.Status == bizsystem.StatusEnabled, IsAdmin: u.IsAdmin}, nil
+	return &bizagent.AccountInfo{Username: u.Username, Nickname: u.Nickname, Enabled: u.Status == bizsystem.StatusEnabled, IsAdmin: u.IsAdmin, PasswordStamp: u.PasswordStamp}, nil
 }
 
 // ---------------------------------------------------------------------------

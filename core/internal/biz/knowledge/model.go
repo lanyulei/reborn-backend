@@ -220,6 +220,15 @@ type Document struct {
 // HasDraft 已发布文档是否有未发布修改。
 func (d *Document) HasDraft() bool { return d.Draft || d.DraftContent != nil || d.DraftTitle != nil }
 
+// RejectNote 最近一次驳回时的审核意见。review_note 一列两用：待审核时是提交说明，驳回时写入驳回意见并退出
+// 待审核；再次提交会被新的提交说明覆盖，发布 / 归档时清空。所以「不在待审核且非空」就是尚未处理的驳回意见。
+func (d *Document) RejectNote() string {
+	if d.ReviewState != ReviewNone {
+		return ""
+	}
+	return d.ReviewNote
+}
+
 // ReviewOverdue 是否超期未复审（只对已发布文档有意义）。
 func (d *Document) ReviewOverdue(now time.Time) bool {
 	return d.Status == DocStatusPublished && d.ReviewAt != nil && d.ReviewAt.Before(now)

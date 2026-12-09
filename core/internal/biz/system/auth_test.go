@@ -728,3 +728,57 @@ func TestLoginLimiter_IPAndBound(t *testing.T) {
 		t.Fatalf("limiter entries = %d, want <= %d", len(l.entries), loginLimiterMaxEntries)
 	}
 }
+
+// TestAuthUsecase_LoginThrottleAudit 锁定期内的登录尝试要留审计：每轮锁定只落一条
+// LoginResultThrottled（不带用户 ID——没有做口令校验），同一轮里再被拒的不落；对外仍是
+// ErrLoginThrottled。锁定到期后再次触发锁定，重新落一条。
+func TestAuthUsecase_LoginThrottleAudit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	uc, stub, _, loginLogs := newAuthUsecase(t)
+	seedLoginUser(t, stub, "alice", StatusEnabled)
+	now := time.Now()
+	uc.limiter.now = func() time.Time { return now }
+
+	throttled := func() int {
+		n := 0
+		for _, e := range loginLogs.entries {
+			if e.Result == LoginResultThrottled {
+				n++
+			}
+		}
+		return n
+	}
+	lock := func() {
+		for range loginMaxFailuresPerUser {
+			_, _, _ = uc.Login(ctx, "alice", "wrong-secret", "10.0.0.8", "ua")
+		}
+	}
+
+	lock()
+	if got := throttled(); got != 0 {
+		t.Fatalf("throttled entries before any blocked attempt = %d, want 0", got)
+	}
+	for i := range 3 {
+		if _, _, err := uc.Login(ctx, "alice", "plain-secret", "10.0.0.8", "ua"); !errors.Is(err, ErrLoginThrottled) {
+			t.Fatalf("Login(locked #%d) error = %v, want ErrLoginThrottled", i+1, err)
+		}
+	}
+	if got := throttled(); got != 1 {
+		t.Fatalf("throttled entries within one lockout = %d, want 1", got)
+	}
+	last := loginLogs.entries[len(loginLogs.entries)-1]
+	if last.Result != LoginResultThrottled || last.Username != "alice" || last.UserID != "" || last.IP != "10.0.0.8" || last.UserAgent != "ua" {
+		t.Fatalf("throttled entry = %+v, want username/ip/ua recorded without user id", last)
+	}
+
+	// 锁定到期后再触发一轮：新的一轮重新落一条。
+	now = now.Add(loginLockout + time.Second)
+	lock()
+	if _, _, err := uc.Login(ctx, "alice", "plain-secret", "10.0.0.8", "ua"); !errors.Is(err, ErrLoginThrottled) {
+		t.Fatalf("Login(second lockout) error = %v, want ErrLoginThrottled", err)
+	}
+	if got := throttled(); got != 2 {
+		t.Fatalf("throttled entries after second lockout = %d, want 2", got)
+	}
+}

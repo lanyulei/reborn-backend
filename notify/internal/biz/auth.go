@@ -62,6 +62,13 @@ func (a *ProducerAuth) WithClockSkew(d time.Duration) *ProducerAuth {
 	return a
 }
 
+// KnownProducer 当前配置快照里有没有这个生产者（不论启用与否）。ingress 的认证失败限量用它决定一个声明的
+// 生产者 ID 能否单独计数；生产者 ID 不是秘密。
+func (a *ProducerAuth) KnownProducer(id string) bool {
+	snap := a.cfg.Current()
+	return snap != nil && snap.Producers[id] != nil
+}
+
 // Admission 一次验签通过的请求。
 type Admission struct {
 	Producer *Producer

@@ -31,6 +31,7 @@ const OperationCmdbCIServiceListCIHistory = "/cmdb.v1.CmdbCIService/ListCIHistor
 const OperationCmdbCIServiceListCIs = "/cmdb.v1.CmdbCIService/ListCIs"
 const OperationCmdbCIServiceListHistory = "/cmdb.v1.CmdbCIService/ListHistory"
 const OperationCmdbCIServiceListOwnerCandidates = "/cmdb.v1.CmdbCIService/ListOwnerCandidates"
+const OperationCmdbCIServicePurgeCIs = "/cmdb.v1.CmdbCIService/PurgeCIs"
 const OperationCmdbCIServiceRestoreCI = "/cmdb.v1.CmdbCIService/RestoreCI"
 const OperationCmdbCIServiceSearchCIs = "/cmdb.v1.CmdbCIService/SearchCIs"
 const OperationCmdbCIServiceTransitionCI = "/cmdb.v1.CmdbCIService/TransitionCI"
@@ -65,6 +66,9 @@ type CmdbCIServiceHTTPServer interface {
 	ListHistory(context.Context, *ListHistoryRequest) (*ListHistoryResponse, error)
 	// ListOwnerCandidates ListOwnerCandidates 可选负责人（启用的系统用户，仅 ID 与显示名）；供资源表单与筛选使用。
 	ListOwnerCandidates(context.Context, *ListOwnerCandidatesRequest) (*ListOwnerCandidatesResponse, error)
+	// PurgeCIs PurgeCIs 彻底删除回收站里的资源（物理删除，不可恢复）；只接受已在回收站的资源，逐条执行、逐条返回结果。
+	// 每条的删除与一条 purge 变更历史（只含名称 / 类型 / 环境等基本信息，不含属性值）在同一事务内。
+	PurgeCIs(context.Context, *PurgeCIsRequest) (*BatchCIsResponse, error)
 	// RestoreCI RestoreCI 从回收站恢复已删除的资源；名称或唯一规则已被其它资源占用时 409。
 	RestoreCI(context.Context, *RestoreCIRequest) (*RestoreCIResponse, error)
 	// SearchCIs SearchCIs 全局搜索：名称 / 外部标识 / 标签 / 任意属性值模糊匹配，跨类型返回前 N 条。
@@ -90,6 +94,7 @@ func RegisterCmdbCIServiceHTTPServer(s *http.Server, srv CmdbCIServiceHTTPServer
 	r.Handle("POST", "/api/v1/cmdb/ci:batchUpdate", _CmdbCIService_BatchUpdateCIs0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cmdb/ci:batchTransition", _CmdbCIService_BatchTransitionCIs0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cmdb/ci:batchDelete", _CmdbCIService_BatchDeleteCIs0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cmdb/ci:purge", _CmdbCIService_PurgeCIs0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cmdb/owner-candidate", _CmdbCIService_ListOwnerCandidates0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cmdb/ci/{id}/history", _CmdbCIService_ListCIHistory0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cmdb/ci/{id}:unclaim", _CmdbCIService_UnclaimCI0_HTTP_Handler(srv))
@@ -305,6 +310,25 @@ func _CmdbCIService_BatchDeleteCIs0_HTTP_Handler(srv CmdbCIServiceHTTPServer) fu
 	}
 }
 
+func _CmdbCIService_PurgeCIs0_HTTP_Handler(srv CmdbCIServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in PurgeCIsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbCIServicePurgeCIs)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.PurgeCIs(ctx, req.(*PurgeCIsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*BatchCIsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _CmdbCIService_ListOwnerCandidates0_HTTP_Handler(srv CmdbCIServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListOwnerCandidatesRequest
@@ -494,6 +518,9 @@ type CmdbCIServiceHTTPClient interface {
 	ListHistory(ctx context.Context, req *ListHistoryRequest, opts ...http.CallOption) (rsp *ListHistoryResponse, err error)
 	// ListOwnerCandidates ListOwnerCandidates 可选负责人（启用的系统用户，仅 ID 与显示名）；供资源表单与筛选使用。
 	ListOwnerCandidates(ctx context.Context, req *ListOwnerCandidatesRequest, opts ...http.CallOption) (rsp *ListOwnerCandidatesResponse, err error)
+	// PurgeCIs PurgeCIs 彻底删除回收站里的资源（物理删除，不可恢复）；只接受已在回收站的资源，逐条执行、逐条返回结果。
+	// 每条的删除与一条 purge 变更历史（只含名称 / 类型 / 环境等基本信息，不含属性值）在同一事务内。
+	PurgeCIs(ctx context.Context, req *PurgeCIsRequest, opts ...http.CallOption) (rsp *BatchCIsResponse, err error)
 	// RestoreCI RestoreCI 从回收站恢复已删除的资源；名称或唯一规则已被其它资源占用时 409。
 	RestoreCI(ctx context.Context, req *RestoreCIRequest, opts ...http.CallOption) (rsp *RestoreCIResponse, err error)
 	// SearchCIs SearchCIs 全局搜索：名称 / 外部标识 / 标签 / 任意属性值模糊匹配，跨类型返回前 N 条。
@@ -736,6 +763,25 @@ func (c *CmdbCIServiceHTTPClientImpl) ListOwnerCandidates(ctx context.Context, i
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PurgeCIs PurgeCIs 彻底删除回收站里的资源（物理删除，不可恢复）；只接受已在回收站的资源，逐条执行、逐条返回结果。
+// 每条的删除与一条 purge 变更历史（只含名称 / 类型 / 环境等基本信息，不含属性值）在同一事务内。
+func (c *CmdbCIServiceHTTPClientImpl) PurgeCIs(ctx context.Context, in *PurgeCIsRequest, opts ...http.CallOption) (*BatchCIsResponse, error) {
+	var out BatchCIsResponse
+	pattern := "/api/v1/cmdb/ci:purge"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCmdbCIServicePurgeCIs),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

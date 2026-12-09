@@ -186,7 +186,18 @@ func (r *agentRepo) Attach(ctx context.Context, instance, clusterID, agentVersio
 	if err != nil {
 		return false, err
 	}
-	return tag.RowsAffected() == 1, nil
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
+	// 没领到（原主实例的租约还没过期）：Agent 的隧道确实连在本实例上，照样记一次「见过」。原主异常退出时
+	// agent_last_seen 停在它最后一次续租，等租约到期就已经超过离线宽限，离线清扫会抢在本实例领取之前把
+	// 集群误判为不可达、发一次不可达通知，几秒后又恢复。
+	if _, err := r.data.Pool.Exec(ctx,
+		`UPDATE k8s_cluster_runtime r SET agent_last_seen = now() FROM k8s_cluster c
+		 WHERE c.id = r.cluster_id AND r.cluster_id = $1 AND c.enabled AND c.delete_time IS NULL AND c.access_mode = 1`, clusterID); err != nil {
+		return false, fmt.Errorf("record agent seen: %w", err)
+	}
+	return false, nil
 }
 
 // Detach implements biz.AgentRuntimeRepo.

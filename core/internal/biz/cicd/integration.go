@@ -44,6 +44,57 @@ func NewIntegrationUsecase(d IntegrationDeps) *IntegrationUsecase {
 	return &IntegrationUsecase{scm: d.Scm, registries: d.Registries, sealer: d.Sealer, opener: d.Opener, factory: d.Factory, dir: d.Dir, outbound: d.Outbound, site: strings.TrimRight(string(d.Site), "/")}
 }
 
+// identityCallbackPath 授权绑定的回调页：个人设置页（固定的站内路径，不接受调用方传入的地址）。
+const identityCallbackPath = "/account/settings"
+
+// IdentityCallbackURL 在代码平台登记 OAuth 应用时填的回调地址；站点地址未配置返回空串。
+func (uc *IntegrationUsecase) IdentityCallbackURL() string {
+	if uc.site == "" {
+		return ""
+	}
+	return uc.site + identityCallbackPath
+}
+
+// oauthApp 取代码源上登记的 OAuth 应用（解密应用密钥）。未配置、站点地址未配置或主密钥不可用都返回错误。
+func (uc *IntegrationUsecase) oauthApp(ctx context.Context, sourceID string) (*ScmSource, OAuthApp, error) {
+	src, err := uc.scm.Get(ctx, sourceID)
+	if err != nil {
+		return nil, OAuthApp{}, err
+	}
+	redirect := uc.IdentityCallbackURL()
+	if !src.OAuthEnabled() || redirect == "" {
+		return nil, OAuthApp{}, detail(ErrSCMInvalid, "authorization binding is not configured for this code source")
+	}
+	sealed, err := uc.scm.OAuthSecret(ctx, sourceID)
+	if err != nil {
+		return nil, OAuthApp{}, err
+	}
+	secret, err := uc.opener.Open(sealed)
+	if err != nil {
+		return nil, OAuthApp{}, detail(ErrSecretUnavailable, "the oauth client secret could not be decrypted: master key missing or changed")
+	}
+	return src, OAuthApp{ClientID: src.OAuthClientID, Secret: secret, RedirectURI: redirect}, nil
+}
+
+// OAuthAuthorizeURL 某代码源的授权地址。
+func (uc *IntegrationUsecase) OAuthAuthorizeURL(ctx context.Context, sourceID, state, challenge string) (string, error) {
+	src, app, err := uc.oauthApp(ctx, sourceID)
+	if err != nil {
+		return "", err
+	}
+	app.Secret = "" // 授权地址经浏览器，用不到也不应接触应用密钥
+	return uc.factory.OAuthAuthorizeURL(src, app, state, challenge)
+}
+
+// OAuthAccount 用授权码向代码平台换取当前用户（访问令牌用完即弃）。
+func (uc *IntegrationUsecase) OAuthAccount(ctx context.Context, sourceID, code, verifier string) (*SCMAccount, error) {
+	src, app, err := uc.oauthApp(ctx, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	return uc.factory.OAuthAccount(ctx, src, app, code, verifier)
+}
+
 // WebhookURL 代码平台应投递到的地址。
 func (uc *IntegrationUsecase) WebhookURL(sourceID string) string {
 	return uc.site + "/api/v1/open/cicd/webhook/" + sourceID
@@ -134,6 +185,17 @@ func (uc *IntegrationUsecase) normalizeSCM(in *ScmSourceInput, create bool) erro
 	case in.Token != nil && strings.ContainsAny(*in.Token, " \t\r\n"):
 		return detail(ErrSCMInvalid, "access token must not contain whitespace")
 	}
+	in.OAuthClientID = strings.TrimSpace(in.OAuthClientID)
+	switch {
+	case len(in.OAuthClientID) > 255 || strings.ContainsAny(in.OAuthClientID, " \t\r\n"):
+		return detail(ErrSCMInvalid, "oauth client id must be at most 255 characters without whitespace")
+	case in.OAuthClientSecret != nil && strings.ContainsAny(*in.OAuthClientSecret, " \t\r\n"):
+		return detail(ErrSCMInvalid, "oauth client secret must not contain whitespace")
+	case in.OAuthClientID == "" && in.OAuthClientSecret != nil && *in.OAuthClientSecret != "":
+		return detail(ErrSCMInvalid, "oauth client id is required with the oauth client secret")
+	case create && in.OAuthClientID != "" && (in.OAuthClientSecret == nil || *in.OAuthClientSecret == ""):
+		return detail(ErrSCMInvalid, "oauth client secret is required with the oauth client id")
+	}
 	if in.Kind == cc.SCMGitHub && strings.TrimSpace(in.BaseURL) == "" {
 		in.BaseURL = "https://github.com"
 	}
@@ -177,8 +239,17 @@ func (uc *IntegrationUsecase) CreateSCM(ctx context.Context, userID string, in S
 	if err != nil {
 		return nil, err
 	}
-	s := &ScmSource{ID: id, Name: in.Name, Kind: in.Kind, BaseURL: in.BaseURL, CACert: in.CACert, Enabled: in.Enabled, Description: in.Description}
-	if err := uc.scm.Create(ctx, s, token, sealedSecret, userID); err != nil {
+	var oauthSecret []byte
+	if in.OAuthClientID != "" {
+		if oauthSecret, err = uc.sealer.Seal(*in.OAuthClientSecret); err != nil {
+			return nil, err
+		}
+	}
+	s := &ScmSource{
+		ID: id, Name: in.Name, Kind: in.Kind, BaseURL: in.BaseURL, CACert: in.CACert, Enabled: in.Enabled, Description: in.Description,
+		OAuthClientID: in.OAuthClientID,
+	}
+	if err := uc.scm.Create(ctx, s, token, sealedSecret, oauthSecret, userID); err != nil {
 		return nil, err
 	}
 	return uc.scm.Get(ctx, id)
@@ -212,8 +283,25 @@ func (uc *IntegrationUsecase) UpdateSCM(ctx context.Context, userID, id string, 
 		}
 		secret = SecretChange{Set: true, Sealed: sealed}
 	}
-	s := &ScmSource{ID: id, Name: in.Name, Kind: cur.Kind, BaseURL: in.BaseURL, CACert: in.CACert, Enabled: in.Enabled, Description: in.Description}
-	if err := uc.scm.Update(ctx, s, token, secret, version, userID); err != nil {
+	var oauthSecret SecretChange
+	switch {
+	case in.OAuthClientID == "":
+		oauthSecret = SecretChange{Set: true} // 不配置：清除已保存的应用密钥
+	case in.OAuthClientSecret != nil && *in.OAuthClientSecret != "":
+		sealed, err := uc.sealer.Seal(*in.OAuthClientSecret)
+		if err != nil {
+			return nil, err
+		}
+		oauthSecret = SecretChange{Set: true, Sealed: sealed}
+	case !cur.HasOAuthSecret || cur.OAuthClientID != in.OAuthClientID || !sameOrigin(cur.BaseURL, in.BaseURL):
+		// 已保存的应用密钥只属于已保存的那个应用和实例：换了应用 ID 或实例地址而不重填，等于把密钥发给别处。
+		return nil, detail(ErrSCMInvalid, "oauth client secret: enter the client secret when the client id or the scheme, host or port of base_url changes")
+	}
+	s := &ScmSource{
+		ID: id, Name: in.Name, Kind: cur.Kind, BaseURL: in.BaseURL, CACert: in.CACert, Enabled: in.Enabled, Description: in.Description,
+		OAuthClientID: in.OAuthClientID,
+	}
+	if err := uc.scm.Update(ctx, s, token, secret, oauthSecret, version, userID); err != nil {
 		return nil, err
 	}
 	return uc.scm.Get(ctx, id)

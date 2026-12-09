@@ -27,7 +27,7 @@ llm:
   llm_connect_timeout: 3s
   tool_timeout: 5s
   max_steps: 20
-  max_concurrent_runs: 8
+  max_concurrent_runs: 8          # 每个实例同时进行的对话数上限（保护本进程，不是全集群合计；N 个实例即 N 倍）
   # disable_compaction: true   # 关闭长会话的上下文摘要压缩（窗口装不下的早期轮次由模型摘要成一段保存）；缺省开启
   # fast_model: deepseek-flash  # 快速档模型（摘要 / 执行说明 / 子代理 / 技能蒸馏 / 结论核验），与 model 同一端点；为空时全部用 model
   # disable_intent_summary: true  # 关闭写操作挂起前的「执行说明」
@@ -55,7 +55,7 @@ embedding:
 complete:
   daily_prompt_token_budget: 500000
   daily_completion_token_budget: 100000
-  max_concurrent: 2
+  max_concurrent: 2               # 同上：每个实例的并发上限；每日 token 预算在数据库里，全部实例共用
 # 出站地址策略（kit/netguard）：模型接口（llm.base_url）缺省只允许公网地址——私网、回环与链路本地（云元数据）在每次
 # 建连时按解析结果拒绝。自建的内网模型服务要打开 allow_private（或用 allow_cidrs 收窄到具体网段）；经 HTTPS_PROXY
 # 出站时判定的是代理的地址。core 的地址（plane.core_addr）不受这一段约束。开发配置放行私网与回环（本机模型服务）。

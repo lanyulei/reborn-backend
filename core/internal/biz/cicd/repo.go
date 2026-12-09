@@ -91,8 +91,11 @@ type ScmSourceRepo interface {
 	Get(ctx context.Context, id string) (*ScmSource, error)
 	// Secrets 读令牌与 webhook 密钥的密文（core 出站与校验签名时解密）。
 	Secrets(ctx context.Context, id string) (token, webhookSecret []byte, err error)
-	Create(ctx context.Context, s *ScmSource, token, webhookSecret []byte, actor string) error
-	Update(ctx context.Context, s *ScmSource, token, webhookSecret SecretChange, expectVersion int32, actor string) error
+	// OAuthSecret 读 OAuth 应用密钥的密文；未配置返回空。
+	OAuthSecret(ctx context.Context, id string) ([]byte, error)
+	// Create / Update 连同 s.OAuthClientID 一起保存；oauthSecret 为 OAuth 应用密钥的密文（Set 且 Sealed 为空 = 清除）。
+	Create(ctx context.Context, s *ScmSource, token, webhookSecret, oauthSecret []byte, actor string) error
+	Update(ctx context.Context, s *ScmSource, token, webhookSecret, oauthSecret SecretChange, expectVersion int32, actor string) error
 	// Delete 仍被应用引用返回 ErrSCMInUse。
 	Delete(ctx context.Context, id, actor string) error
 }
@@ -201,6 +204,9 @@ type PipelineRepo interface {
 	// SetLint 记最近一次编译结果（仓库文件来源在触发时编译）。
 	SetLint(ctx context.Context, id, lintError string) error
 	SetNextTime(ctx context.Context, id string, next *time.Time) error
+	// RenewDue 续上 Due 领取时的租约（围栏：next_time 仍是领取时写下的 claimed）。返回续租后的 next_time；
+	// 未命中（租约已过、被别的实例重新领走，或定时被改过）返回 false。
+	RenewDue(ctx context.Context, id string, claimed time.Time, lease time.Duration) (time.Time, bool, error)
 	// Due 到期的定时流水线（next_time <= now），并以 CAS 把 next_time 推到 next；返回推进成功的。
 	Due(ctx context.Context, limit int, lease time.Duration) ([]*Pipeline, error)
 	Delete(ctx context.Context, id, actor string) error
@@ -304,8 +310,10 @@ type LogRepo interface {
 	Read(ctx context.Context, jobID string, afterSeq int64, maxBytes int) ([]LogChunk, error)
 	// ArchiveCandidates 已结束、超过 age、尚未归档的作业。
 	ArchiveCandidates(ctx context.Context, age time.Duration, limit int) ([]*Job, error)
-	// MarkArchived 标记已归档并删除热表行。
-	MarkArchived(ctx context.Context, jobID string) error
+	// ArchiveLocked 独占一个作业完成归档：锁住作业行并确认仍未归档后调用 write（读日志、写对象存储），
+	// write 成功则在同一事务内标记已归档并删除热表行。作业正被别的实例归档或已归档时不调用 write，
+	// 返回 false——否则晚一步的实例会读到已删空的热表，拿空内容盖掉归档。
+	ArchiveLocked(ctx context.Context, jobID string, write func(ctx context.Context) error) (bool, error)
 }
 
 // ---------------------------------------------------------------------------
@@ -377,8 +385,25 @@ type IdentityRepo interface {
 	Resolve(ctx context.Context, sourceID, login, email string) (userID string, err error)
 	// Put 写入 / 覆盖（manual 为真的不被自动匹配覆盖）。
 	Put(ctx context.Context, id *Identity) error
+	// Bind 手动绑定：登录名已被别的用户手动绑定时返回 ErrIdentityTaken（不抢占）；成功后该用户在这个代码源
+	// 原先手动绑定的其它登录名一并解除（一个代码源只认一个登录名），已记下的代码平台用户 ID 清空待重新核实。
+	Bind(ctx context.Context, sourceID, login, userID string) error
+	// BindVerified 授权验证后的绑定（account 来自代码平台的当前用户接口）。规则：
+	//   - 登录名被别人已验证的绑定占着，且那条绑定记的不是同一个代码平台用户 ID → ErrIdentityTaken；
+	//   - 登录名被别人未验证地占着（手填的声明）→ 顶替，返回被顶替的用户（displaced）；
+	//   - 该用户在这个代码源的其它绑定、以及这个代码平台用户 ID 名下的其它绑定一并解除。
+	BindVerified(ctx context.Context, sourceID string, account SCMAccount, userID string) (displaced string, err error)
+	// Delete 本人解除在某代码源的绑定（连同自动匹配出来的映射）。
 	Delete(ctx context.Context, sourceID, userID string) error
+	// Release 管理员解除一条绑定（只解除，不代为绑定）；没有这条绑定返回 ErrIdentityNotFound。
+	Release(ctx context.Context, sourceID, login, actor string) error
 	ByUser(ctx context.Context, userID string) ([]*Identity, error)
+	// List 绑定列表（管理端，新在前）。
+	List(ctx context.Context, filter IdentityFilter, page, pageSize int64) ([]*Identity, int64, error)
+	// SaveState 存一条授权中间状态，并顺手清理已过期的行。
+	SaveState(ctx context.Context, st *IdentityState) error
+	// ConsumeState 原子地删除并取回未过期的状态（一次性）；不存在 / 已过期 / 已用过返回 ErrIdentityStateNotFound。
+	ConsumeState(ctx context.Context, hash []byte) (*IdentityState, error)
 }
 
 // SettingRepo 全局设置。

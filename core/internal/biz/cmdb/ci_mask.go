@@ -37,7 +37,8 @@ func (uc *CIUsecase) maskAll(ctx context.Context, items []*CI) error {
 func (uc *CIUsecase) maskHistories(ctx context.Context, scope Scope, items []*History) error {
 	byModel := map[string][]string{}
 	for _, h := range items {
-		if h == nil || h.ModelCode == "" {
+		// purge 留痕不含属性值，且它所属的类型可能已被删除：不取字段定义。
+		if h == nil || h.ModelCode == "" || h.Action == ActionPurge {
 			continue
 		}
 		codes, ok := byModel[h.ModelCode]

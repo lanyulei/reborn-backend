@@ -126,3 +126,39 @@ func TestParseNote(t *testing.T) {
 		}
 	}
 }
+
+// TestMRCommandBindingMatrix 评论人的绑定能不能授权命令：代码源是否配置 OAuth 应用 × 绑定是否验证过 × 记下的代码平台
+// 用户 ID 与评论人是否一致。
+func TestMRCommandBindingMatrix(t *testing.T) {
+	const author = "42"
+	cases := []struct {
+		name     string
+		oauth    bool
+		verified bool
+		pinned   string
+		fork     bool
+		want     string
+	}{
+		{"未配置 OAuth：手填的绑定照旧可用", false, false, author, false, cc.MRCommandAccepted},
+		{"未配置 OAuth：已验证的绑定可用", false, true, author, false, cc.MRCommandAccepted},
+		{"未配置 OAuth：登录名已易主", false, false, "7", false, cc.MRCommandRejected},
+		{"配置了 OAuth：已验证的绑定可用", true, true, author, false, cc.MRCommandAccepted},
+		{"配置了 OAuth：手填的绑定不被采信", true, false, author, false, cc.MRCommandRejected},
+		{"配置了 OAuth：手填且还没记过用户 ID 的绑定不被采信", true, false, "", false, cc.MRCommandRejected},
+		{"配置了 OAuth：已验证但评论人不是那个代码平台用户", true, true, "7", false, cc.MRCommandRejected},
+		{"配置了 OAuth：派生仓库里未验证的绑定不回复", true, false, author, true, cc.MRCommandIgnored},
+		{"配置了 OAuth：派生仓库里已验证的人可以重跑", true, true, author, true, cc.MRCommandAccepted},
+	}
+	for _, c := range cases {
+		f := mrCommandFacts{Cmd: cc.MRCommandRetest, HasApp: true, Active: true, Fork: c.fork}
+		b := &Identity{Login: "alice", UserID: "u1", Manual: true, Verified: c.verified, ExternalID: c.pinned}
+		f.applyBinding(c.oauth, b, c.pinned, author)
+		if got, msg := mrCommandGate(f); got != c.want {
+			t.Errorf("%s: got %s (%s), want %s", c.name, got, msg, c.want)
+		}
+		// 不被采信的绑定不能借首次评论把评论人的用户 ID 记到自己名下。
+		if want := c.oauth && !c.verified; mrBindingUnverified(c.oauth, b) != want {
+			t.Errorf("%s: mrBindingUnverified = %v, want %v", c.name, !want, want)
+		}
+	}
+}

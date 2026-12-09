@@ -8,13 +8,17 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/lanyulei/reborn/backend/core/internal/biz"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/server"
 	"github.com/lanyulei/reborn/backend/core/internal/worker"
 	"github.com/lanyulei/reborn/backend/kit/bootstrap"
+	"github.com/lanyulei/reborn/backend/kit/buildinfo"
+	"github.com/lanyulei/reborn/backend/kit/heartbeat"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
 	"github.com/lanyulei/reborn/backend/kit/keycheck"
+	kitroles "github.com/lanyulei/reborn/backend/kit/roles"
 
 	"github.com/go-kratos/kratos/v3"
 	"github.com/go-kratos/kratos/v3/log"
@@ -108,11 +112,18 @@ func main() {
 	if bc.GetAi().GetAddr() != "" && bc.GetBus().GetUrl() == "" {
 		logger.Error("ai.addr is configured but bus.url is empty: incident-driven agent tasks and AI runner alerts need the event bus (set REBORN_BUS_URL)")
 	}
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, bc.Outbound, bc.Cicd, logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, bc.Outbound, bc.Cicd, biz.AppVersion(buildinfo.Version(Version)), logger)
 	if err != nil {
 		panic(err)
 	}
 	defer cleanup()
+
+	// 实例登记：系统状态页据此得知 core 有几个实例在跑、各是什么版本、有没有实例承担 worker 角色
+	//（旁路，失败只记日志）。角色解析出错在上面的装配里已经中止启动，这里取不到时只是不展示角色。
+	roles, _, _ := kitroles.Resolve(bc.GetServer().GetRoles(), server.RoleAPI, server.RoleWorker)
+	defer heartbeat.Start(logger, bc.GetData().GetDatabase().GetSource(), heartbeat.Info{
+		Service: heartbeat.ServiceCore, Version: buildinfo.Version(Version), Roles: roles.List(server.RoleAPI, server.RoleWorker),
+	})()
 
 	// start and wait for stop signal
 	if err := app.Run(); err != nil {

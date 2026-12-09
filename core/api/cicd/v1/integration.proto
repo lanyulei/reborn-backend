@@ -248,6 +248,11 @@ message CicdScmSourceSpec {
   string ca_cert = 6 [(buf.validate.field).string.max_len = 16384];
   bool enabled = 7;
   string description = 8 [(buf.validate.field).string.max_len = 255];
+  // oauth_client_id 账号绑定验证用的 OAuth 应用 ID，可选；留空 = 不配置（用户只能手填登录名绑定，标为未验证）。
+  // 授权 / 令牌 / 用户接口的地址由类型与 base_url 推出，不接受另填。
+  string oauth_client_id = 9 [(buf.validate.field).string.max_len = 255];
+  // oauth_client_secret OAuth 应用密钥明文，只写不读；编辑时不传 = 保留原值（改了应用 ID 或实例地址时必须重填）。
+  optional string oauth_client_secret = 10 [(buf.validate.field).string.max_len = 1024];
 }
 
 message CicdScmSource {
@@ -263,6 +268,10 @@ message CicdScmSource {
   google.protobuf.Timestamp update_time = 8;
   string update_user_id = 9;
   string update_user_name = 10;
+  // has_oauth_secret 已保存 OAuth 应用密钥。
+  bool has_oauth_secret = 11;
+  // identity_callback_url 在代码平台登记 OAuth 应用时填的回调地址；站点地址未配置时为空（此时授权绑定不可用）。
+  string identity_callback_url = 12;
 }
 
 message ListCicdScmSourcesRequest {

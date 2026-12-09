@@ -111,9 +111,11 @@ type AlertSignal struct {
 type Alerts interface {
 	// Feed seq 之后的告警事件（按 seq 升序），至多 limit 条。
 	Feed(ctx context.Context, afterSeq int64, limit int) ([]*AlertSignal, error)
-	// FeedRange seq 在 (afterSeq, untilSeq] 内的事件（与 Feed 同一组类型，按 seq 升序），至多 limit 条；
-	// 关联器回看窗口用，已处理的序号由关联器自行去重。
-	FeedRange(ctx context.Context, afterSeq, untilSeq int64, limit int) ([]*AlertSignal, error)
+	// FeedRange seq 在 (afterSeq, untilSeq] 内、不在 exclude 里的事件（与 Feed 同一组类型，按 seq 升序），至多 limit 条；
+	// 关联器回看窗口用，exclude 是它已处理过的序号。
+	FeedRange(ctx context.Context, afterSeq, untilSeq int64, exclude []int64, limit int) ([]*AlertSignal, error)
+	// FeedSeqOlderThan (untilSeq - span, untilSeq] 里写入时间早于 age 之前的最大序号；没有返回 untilSeq - span（不小于 0）。
+	FeedSeqOlderThan(ctx context.Context, untilSeq int64, age time.Duration, span int64) (int64, error)
 	// Get 不存在返回 ErrAlertNotFound。
 	Get(ctx context.Context, id string) (*AlertRef, error)
 	// ListByIDs 批量取（不存在的不在结果中）。
@@ -358,8 +360,8 @@ type WebhookSender interface {
 // SiteURL 前端站点地址（通知与 Webhook 里的链接前缀；为空则是站内相对路径）。
 type SiteURL string
 
-// IncidentURL 故障详情页的路径。
-func (s SiteURL) IncidentURL(id string) string { return string(s) + "/incident/" + id }
+// IncidentURL 故障详情页的路径（前端路由 /incident/detail/:id）。
+func (s SiteURL) IncidentURL(id string) string { return string(s) + "/incident/detail/" + id }
 
 // PublicURL 公开公告页的路径。
 func (s SiteURL) PublicURL(token string) string { return string(s) + "/public/incident/" + token }

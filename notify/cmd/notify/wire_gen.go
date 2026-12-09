@@ -59,7 +59,13 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 	}
 	backbone := data.NewBackboneStatus(pipeline, natsBackbone)
 	health := server.NewHealth(configCache, dataData, backbone, logger)
-	httpServer := server.NewHTTPServer(confServer, v, logger, producerAuth, ingressService, metrics, health)
+	httpServer, err := server.NewHTTPServer(confServer, v, logger, producerAuth, ingressService, metrics, health)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
 	eventRepo := data.NewEventRepo(dataData)
 	eventSource := data.NewEventSource(pipeline, eventRepo, natsBackbone)
 	routerUsecase := biz.NewRouterUsecase(eventSource, configCache, logger)

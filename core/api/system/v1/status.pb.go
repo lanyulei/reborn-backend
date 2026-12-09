@@ -25,15 +25,21 @@ const (
 // SystemComponent 一个依赖或数据面的状态。
 type SystemComponent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// name 组件：database（数据库）/ event_bus（事件总线）/ notify（通知管道）/ cmdb（资源同步数据面）/
-	// monitor（告警评估引擎）/ job（作业引擎）/ k8s（容器平台数据面）/ ai（AI 数据面）。
+	// name 组件：core（平台服务）/ database（数据库）/ event_bus（事件总线）/ notify（通知管道）/
+	// cmdb（资源同步数据面）/ monitor（告警评估引擎）/ job（作业引擎）/ job_runner（作业执行节点）/
+	// k8s（容器平台数据面）/ cicd（持续交付引擎）/ cicd_runner（持续交付执行节点）/ ai（AI 数据面）。
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// state 状态：ok（可用）/ down（已配置或应当在跑，但探测不到）/ not_configured（未配置，对应功能关闭）/
-	// unknown（core 没有探测它的手段，或本次探测超时）。
+	// unknown（本次探测失败或超时）。
 	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
-	// reason 原因码（state 为 ok 时为空）：unreachable / disconnected / no_live_instance / internal_key_missing /
-	// addr_or_key_missing / url_missing / no_probe / probe_failed。
-	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// reason 原因码（state 为 ok 时为空）：unreachable / disconnected / no_live_instance / no_worker_instance /
+	// no_runner_registered / internal_key_missing / addr_or_key_missing / url_missing / probe_failed。
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// version 版本：数据库是服务端版本（如 PostgreSQL 18.0）；服务是在线实例登记的程序版本，实例之间版本不一致时
+	// 以「, 」连接（滚动升级中）。取不到为空。
+	Version string `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	// instances 在线实例数（心跳在存活窗口内）；不按实例登记的组件（数据库、事件总线、执行节点）为 0。
+	Instances     int32 `protobuf:"varint,5,opt,name=instances,proto3" json:"instances,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -87,6 +93,20 @@ func (x *SystemComponent) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *SystemComponent) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *SystemComponent) GetInstances() int32 {
+	if x != nil {
+		return x.Instances
+	}
+	return 0
 }
 
 // SystemFeature 一项可选能力是否已配置。
@@ -155,74 +175,6 @@ func (x *SystemFeature) GetReason() string {
 	return ""
 }
 
-// OnboardingItem 引导清单的一项。
-type OnboardingItem struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key 检查项：admin_password_changed（没有启用的超级管理员还在用预置初始口令）/ users_created（除内置管理员外
-	// 还有别的账号）/ dept_created（至少一个部门）/ notify_channel_enabled（至少一个启用的通知渠道）/
-	// notify_delivered（最近的发送任务里至少有一条发送成功）/ monitor_datasource_added（至少一个监控数据源）/
-	// k8s_cluster_added（至少一个集群）/ cmdb_populated（至少一个资源同步源，或已有资源）/
-	// oncall_schedule_created（至少一张值班表）。
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// done 是否已完成；unknown 为 true 时无意义。
-	Done bool `protobuf:"varint,2,opt,name=done,proto3" json:"done,omitempty"`
-	// unknown 本次没查出来（查询失败或超时）。
-	Unknown       bool `protobuf:"varint,3,opt,name=unknown,proto3" json:"unknown,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *OnboardingItem) Reset() {
-	*x = OnboardingItem{}
-	mi := &file_system_v1_status_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *OnboardingItem) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*OnboardingItem) ProtoMessage() {}
-
-func (x *OnboardingItem) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_status_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use OnboardingItem.ProtoReflect.Descriptor instead.
-func (*OnboardingItem) Descriptor() ([]byte, []int) {
-	return file_system_v1_status_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *OnboardingItem) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *OnboardingItem) GetDone() bool {
-	if x != nil {
-		return x.Done
-	}
-	return false
-}
-
-func (x *OnboardingItem) GetUnknown() bool {
-	if x != nil {
-		return x.Unknown
-	}
-	return false
-}
-
 // SchemaStatus 数据库结构版本与本程序内嵌迁移的比对。
 type SchemaStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -242,7 +194,7 @@ type SchemaStatus struct {
 
 func (x *SchemaStatus) Reset() {
 	*x = SchemaStatus{}
-	mi := &file_system_v1_status_proto_msgTypes[3]
+	mi := &file_system_v1_status_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -254,7 +206,7 @@ func (x *SchemaStatus) String() string {
 func (*SchemaStatus) ProtoMessage() {}
 
 func (x *SchemaStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_status_proto_msgTypes[3]
+	mi := &file_system_v1_status_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -267,7 +219,7 @@ func (x *SchemaStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchemaStatus.ProtoReflect.Descriptor instead.
 func (*SchemaStatus) Descriptor() ([]byte, []int) {
-	return file_system_v1_status_proto_rawDescGZIP(), []int{3}
+	return file_system_v1_status_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SchemaStatus) GetState() string {
@@ -314,7 +266,7 @@ type GetSystemStatusOverviewRequest struct {
 
 func (x *GetSystemStatusOverviewRequest) Reset() {
 	*x = GetSystemStatusOverviewRequest{}
-	mi := &file_system_v1_status_proto_msgTypes[4]
+	mi := &file_system_v1_status_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -326,7 +278,7 @@ func (x *GetSystemStatusOverviewRequest) String() string {
 func (*GetSystemStatusOverviewRequest) ProtoMessage() {}
 
 func (x *GetSystemStatusOverviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_status_proto_msgTypes[4]
+	mi := &file_system_v1_status_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -339,7 +291,7 @@ func (x *GetSystemStatusOverviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSystemStatusOverviewRequest.ProtoReflect.Descriptor instead.
 func (*GetSystemStatusOverviewRequest) Descriptor() ([]byte, []int) {
-	return file_system_v1_status_proto_rawDescGZIP(), []int{4}
+	return file_system_v1_status_proto_rawDescGZIP(), []int{3}
 }
 
 // GetSystemStatusOverviewResponse 系统状态总览。
@@ -349,19 +301,21 @@ type GetSystemStatusOverviewResponse struct {
 	Components []*SystemComponent `protobuf:"bytes,1,rep,name=components,proto3" json:"components,omitempty"`
 	// features 可选能力，顺序固定。
 	Features []*SystemFeature `protobuf:"bytes,2,rep,name=features,proto3" json:"features,omitempty"`
-	// onboarding 引导清单，顺序固定。
-	Onboarding []*OnboardingItem `protobuf:"bytes,3,rep,name=onboarding,proto3" json:"onboarding,omitempty"`
 	// schema 数据库结构版本。
 	Schema *SchemaStatus `protobuf:"bytes,4,opt,name=schema,proto3" json:"schema,omitempty"`
 	// force_password_change 部署是否开启了「强制修改预置初始口令」（security.force_password_change）。
 	ForcePasswordChange bool `protobuf:"varint,5,opt,name=force_password_change,json=forcePasswordChange,proto3" json:"force_password_change,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// app_version 应答本次请求的 core 实例的程序版本（构建时注入的版本号；没有注入时为提交号或 dev）。
+	AppVersion string `protobuf:"bytes,6,opt,name=app_version,json=appVersion,proto3" json:"app_version,omitempty"`
+	// database_version 数据库服务端版本，如 PostgreSQL 18.0；读不到为空。
+	DatabaseVersion string `protobuf:"bytes,7,opt,name=database_version,json=databaseVersion,proto3" json:"database_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetSystemStatusOverviewResponse) Reset() {
 	*x = GetSystemStatusOverviewResponse{}
-	mi := &file_system_v1_status_proto_msgTypes[5]
+	mi := &file_system_v1_status_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -373,7 +327,7 @@ func (x *GetSystemStatusOverviewResponse) String() string {
 func (*GetSystemStatusOverviewResponse) ProtoMessage() {}
 
 func (x *GetSystemStatusOverviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_status_proto_msgTypes[5]
+	mi := &file_system_v1_status_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -386,7 +340,7 @@ func (x *GetSystemStatusOverviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSystemStatusOverviewResponse.ProtoReflect.Descriptor instead.
 func (*GetSystemStatusOverviewResponse) Descriptor() ([]byte, []int) {
-	return file_system_v1_status_proto_rawDescGZIP(), []int{5}
+	return file_system_v1_status_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetSystemStatusOverviewResponse) GetComponents() []*SystemComponent {
@@ -399,13 +353,6 @@ func (x *GetSystemStatusOverviewResponse) GetComponents() []*SystemComponent {
 func (x *GetSystemStatusOverviewResponse) GetFeatures() []*SystemFeature {
 	if x != nil {
 		return x.Features
-	}
-	return nil
-}
-
-func (x *GetSystemStatusOverviewResponse) GetOnboarding() []*OnboardingItem {
-	if x != nil {
-		return x.Onboarding
 	}
 	return nil
 }
@@ -424,23 +371,35 @@ func (x *GetSystemStatusOverviewResponse) GetForcePasswordChange() bool {
 	return false
 }
 
+func (x *GetSystemStatusOverviewResponse) GetAppVersion() string {
+	if x != nil {
+		return x.AppVersion
+	}
+	return ""
+}
+
+func (x *GetSystemStatusOverviewResponse) GetDatabaseVersion() string {
+	if x != nil {
+		return x.DatabaseVersion
+	}
+	return ""
+}
+
 var File_system_v1_status_proto protoreflect.FileDescriptor
 
 const file_system_v1_status_proto_rawDesc = "" +
 	"\n" +
-	"\x16system/v1/status.proto\x12\tsystem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bsystem/v1/annotations.proto\"S\n" +
+	"\x16system/v1/status.proto\x12\tsystem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bsystem/v1/annotations.proto\"\x8b\x01\n" +
 	"\x0fSystemComponent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"Q\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x12\x1c\n" +
+	"\tinstances\x18\x05 \x01(\x05R\tinstances\"Q\n" +
 	"\rSystemFeature\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"P\n" +
-	"\x0eOnboardingItem\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04done\x18\x02 \x01(\bR\x04done\x12\x18\n" +
-	"\aunknown\x18\x03 \x01(\bR\aunknown\"\x9a\x01\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\x9a\x01\n" +
 	"\fSchemaStatus\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x1d\n" +
 	"\n" +
@@ -448,17 +407,18 @@ const file_system_v1_status_proto_rawDesc = "" +
 	"\x0ebinary_version\x18\x03 \x01(\x03R\rbinaryVersion\x12\x18\n" +
 	"\apending\x18\x04 \x01(\x05R\apending\x12\x14\n" +
 	"\x05dirty\x18\x05 \x01(\bR\x05dirty\" \n" +
-	"\x1eGetSystemStatusOverviewRequest\"\xb3\x02\n" +
+	"\x1eGetSystemStatusOverviewRequest\"\xd6\x02\n" +
 	"\x1fGetSystemStatusOverviewResponse\x12:\n" +
 	"\n" +
 	"components\x18\x01 \x03(\v2\x1a.system.v1.SystemComponentR\n" +
 	"components\x124\n" +
-	"\bfeatures\x18\x02 \x03(\v2\x18.system.v1.SystemFeatureR\bfeatures\x129\n" +
-	"\n" +
-	"onboarding\x18\x03 \x03(\v2\x19.system.v1.OnboardingItemR\n" +
-	"onboarding\x12/\n" +
+	"\bfeatures\x18\x02 \x03(\v2\x18.system.v1.SystemFeatureR\bfeatures\x12/\n" +
 	"\x06schema\x18\x04 \x01(\v2\x17.system.v1.SchemaStatusR\x06schema\x122\n" +
-	"\x15force_password_change\x18\x05 \x01(\bR\x13forcePasswordChange2\xe4\x01\n" +
+	"\x15force_password_change\x18\x05 \x01(\bR\x13forcePasswordChange\x12\x1f\n" +
+	"\vapp_version\x18\x06 \x01(\tR\n" +
+	"appVersion\x12)\n" +
+	"\x10database_version\x18\a \x01(\tR\x0fdatabaseVersionJ\x04\b\x03\x10\x04R\n" +
+	"onboarding2\xe4\x01\n" +
 	"\x13SystemStatusService\x12\xcc\x01\n" +
 	"\x17GetSystemStatusOverview\x12).system.v1.GetSystemStatusOverviewRequest\x1a*.system.v1.GetSystemStatusOverviewResponse\"Z\xc2\xf3\x18\x12查看系统状态\xca\xf3\x18\x1asystem.status.get_overview\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/system/status/overviewB:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
@@ -474,27 +434,25 @@ func file_system_v1_status_proto_rawDescGZIP() []byte {
 	return file_system_v1_status_proto_rawDescData
 }
 
-var file_system_v1_status_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_system_v1_status_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_system_v1_status_proto_goTypes = []any{
 	(*SystemComponent)(nil),                 // 0: system.v1.SystemComponent
 	(*SystemFeature)(nil),                   // 1: system.v1.SystemFeature
-	(*OnboardingItem)(nil),                  // 2: system.v1.OnboardingItem
-	(*SchemaStatus)(nil),                    // 3: system.v1.SchemaStatus
-	(*GetSystemStatusOverviewRequest)(nil),  // 4: system.v1.GetSystemStatusOverviewRequest
-	(*GetSystemStatusOverviewResponse)(nil), // 5: system.v1.GetSystemStatusOverviewResponse
+	(*SchemaStatus)(nil),                    // 2: system.v1.SchemaStatus
+	(*GetSystemStatusOverviewRequest)(nil),  // 3: system.v1.GetSystemStatusOverviewRequest
+	(*GetSystemStatusOverviewResponse)(nil), // 4: system.v1.GetSystemStatusOverviewResponse
 }
 var file_system_v1_status_proto_depIdxs = []int32{
 	0, // 0: system.v1.GetSystemStatusOverviewResponse.components:type_name -> system.v1.SystemComponent
 	1, // 1: system.v1.GetSystemStatusOverviewResponse.features:type_name -> system.v1.SystemFeature
-	2, // 2: system.v1.GetSystemStatusOverviewResponse.onboarding:type_name -> system.v1.OnboardingItem
-	3, // 3: system.v1.GetSystemStatusOverviewResponse.schema:type_name -> system.v1.SchemaStatus
-	4, // 4: system.v1.SystemStatusService.GetSystemStatusOverview:input_type -> system.v1.GetSystemStatusOverviewRequest
-	5, // 5: system.v1.SystemStatusService.GetSystemStatusOverview:output_type -> system.v1.GetSystemStatusOverviewResponse
-	5, // [5:6] is the sub-list for method output_type
-	4, // [4:5] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	2, // 2: system.v1.GetSystemStatusOverviewResponse.schema:type_name -> system.v1.SchemaStatus
+	3, // 3: system.v1.SystemStatusService.GetSystemStatusOverview:input_type -> system.v1.GetSystemStatusOverviewRequest
+	4, // 4: system.v1.SystemStatusService.GetSystemStatusOverview:output_type -> system.v1.GetSystemStatusOverviewResponse
+	4, // [4:5] is the sub-list for method output_type
+	3, // [3:4] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_system_v1_status_proto_init() }
@@ -509,7 +467,7 @@ func file_system_v1_status_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_system_v1_status_proto_rawDesc), len(file_system_v1_status_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

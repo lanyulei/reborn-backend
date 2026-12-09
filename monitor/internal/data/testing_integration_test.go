@@ -322,7 +322,7 @@ func (e *env) age(d time.Duration) {
 	e.exec("UPDATE monitor_alert_escalation SET last_notify_time = last_notify_time - $1::interval", d)
 	e.exec("UPDATE monitor_notify_outbox SET done_time = done_time - $1::interval WHERE done_time IS NOT NULL", d)
 	// 任务行记录的上一轮时刻一并前移：状态机拿它与状态行的 last_seen 比较。
-	e.exec("UPDATE monitor_eval_task SET last_eval_time = last_eval_time - $1::interval", d)
+	e.exec("UPDATE monitor_eval_task SET last_eval_time = last_eval_time - $1::interval, last_ok_time = last_ok_time - $1::interval", d)
 }
 
 // asCore 以 core 的 DB 角色（monitor_core_role）执行一条语句：模拟 core 的写入时只能用到它被授权的表与列，

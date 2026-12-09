@@ -18,19 +18,26 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationCicdStatsServiceBindMyCicdIdentity = "/cicd.v1.CicdStatsService/BindMyCicdIdentity"
+const OperationCicdStatsServiceCompleteMyCicdIdentityBind = "/cicd.v1.CicdStatsService/CompleteMyCicdIdentityBind"
 const OperationCicdStatsServiceGetCicdFeatures = "/cicd.v1.CicdStatsService/GetCicdFeatures"
 const OperationCicdStatsServiceGetCicdOverview = "/cicd.v1.CicdStatsService/GetCicdOverview"
 const OperationCicdStatsServiceGetCicdProbe = "/cicd.v1.CicdStatsService/GetCicdProbe"
 const OperationCicdStatsServiceGetCicdStats = "/cicd.v1.CicdStatsService/GetCicdStats"
 const OperationCicdStatsServiceGetCicdWorkbench = "/cicd.v1.CicdStatsService/GetCicdWorkbench"
+const OperationCicdStatsServiceListCicdIdentities = "/cicd.v1.CicdStatsService/ListCicdIdentities"
 const OperationCicdStatsServiceListMyCicdIdentities = "/cicd.v1.CicdStatsService/ListMyCicdIdentities"
+const OperationCicdStatsServiceReleaseCicdIdentity = "/cicd.v1.CicdStatsService/ReleaseCicdIdentity"
 const OperationCicdStatsServiceSetCicdFeatures = "/cicd.v1.CicdStatsService/SetCicdFeatures"
 const OperationCicdStatsServiceSetCicdMaintenance = "/cicd.v1.CicdStatsService/SetCicdMaintenance"
 const OperationCicdStatsServiceSetCicdProbe = "/cicd.v1.CicdStatsService/SetCicdProbe"
+const OperationCicdStatsServiceStartMyCicdIdentityBind = "/cicd.v1.CicdStatsService/StartMyCicdIdentityBind"
 
 type CicdStatsServiceHTTPServer interface {
 	// BindMyCicdIdentity BindMyCicdIdentity 手动绑定我在某代码源的账号（登录名）。
 	BindMyCicdIdentity(context.Context, *BindMyCicdIdentityRequest) (*BindMyCicdIdentityResponse, error)
+	// CompleteMyCicdIdentityBind CompleteMyCicdIdentityBind 授权回调（自助）：state 必须是当前用户自己发起的；没有完成返回 400 CICD_IDENTITY_AUTH_FAILED
+	// （不区分原因），账号已被别人验证绑定返回 409 CICD_IDENTITY_TAKEN。
+	CompleteMyCicdIdentityBind(context.Context, *CompleteMyCicdIdentityBindRequest) (*CompleteMyCicdIdentityBindResponse, error)
 	// GetCicdFeatures GetCicdFeatures 功能开关（管理端）：全部开关键及其当前状态（未设置 = 开启）。
 	GetCicdFeatures(context.Context, *GetCicdFeaturesRequest) (*GetCicdFeaturesResponse, error)
 	// GetCicdOverview GetCicdOverview 平台总览（管理端）：队列、节点、近期 infra 失败、发布成功率、维护模式。
@@ -41,14 +48,21 @@ type CicdStatsServiceHTTPServer interface {
 	GetCicdStats(context.Context, *GetCicdStatsRequest) (*GetCicdStatsResponse, error)
 	// GetCicdWorkbench GetCicdWorkbench 工作台：我负责的应用、我收藏的流水线、待我处理（待审批的发布、我触发的失败运行）。
 	GetCicdWorkbench(context.Context, *GetCicdWorkbenchRequest) (*GetCicdWorkbenchResponse, error)
+	// ListCicdIdentities ListCicdIdentities 分页查询代码平台账号绑定（管理端）：谁绑定了哪个代码源的哪个登录名、是否验证过。
+	ListCicdIdentities(context.Context, *ListCicdIdentitiesRequest) (*ListCicdIdentitiesResponse, error)
 	// ListMyCicdIdentities ListMyCicdIdentities 我在各代码源的账号映射（自助）。
 	ListMyCicdIdentities(context.Context, *ListMyCicdIdentitiesRequest) (*ListMyCicdIdentitiesResponse, error)
+	// ReleaseCicdIdentity ReleaseCicdIdentity 解除一条代码平台账号绑定（管理端）。只解除，不代为绑定；不存在返回 404 CICD_IDENTITY_NOT_FOUND。
+	ReleaseCicdIdentity(context.Context, *ReleaseCicdIdentityRequest) (*ReleaseCicdIdentityResponse, error)
 	// SetCicdFeatures SetCicdFeatures 设置功能开关：关闭的功能隐藏入口并拒绝相关操作（kubernetes 执行器、策略、调试终端、表单清单、发布单、AI、探针）。
 	SetCicdFeatures(context.Context, *SetCicdFeaturesRequest) (*SetCicdFeaturesResponse, error)
 	// SetCicdMaintenance SetCicdMaintenance 开关维护模式：开启后不接受新的触发（手动 / webhook / 定时 / API 都被拒并提示），在途运行照常。
 	SetCicdMaintenance(context.Context, *SetCicdMaintenanceRequest) (*SetCicdMaintenanceResponse, error)
 	// SetCicdProbe SetCicdProbe 设置探针：选一条极小的流水线，按间隔以其负责人身份运行，先于用户发现平台问题；总览展示结果。
 	SetCicdProbe(context.Context, *SetCicdProbeRequest) (*SetCicdProbeResponse, error)
+	// StartMyCicdIdentityBind StartMyCicdIdentityBind 发起授权绑定（自助）：返回代码平台的授权地址，浏览器整页跳过去；授权后代码平台跳回
+	// 个人设置页，由页面调用 CompleteMyCicdIdentityBind。代码源未配置 OAuth 应用返回 400。
+	StartMyCicdIdentityBind(context.Context, *StartMyCicdIdentityBindRequest) (*StartMyCicdIdentityBindResponse, error)
 }
 
 func RegisterCicdStatsServiceHTTPServer(s *http.Server, srv CicdStatsServiceHTTPServer) {
@@ -59,6 +73,10 @@ func RegisterCicdStatsServiceHTTPServer(s *http.Server, srv CicdStatsServiceHTTP
 	r.Handle("GET", "/api/v1/cicd/workbench", _CicdStatsService_GetCicdWorkbench0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cicd/my-identity", _CicdStatsService_ListMyCicdIdentities0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/cicd/my-identity", _CicdStatsService_BindMyCicdIdentity0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cicd/my-identity/authorize", _CicdStatsService_StartMyCicdIdentityBind0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cicd/my-identity/callback", _CicdStatsService_CompleteMyCicdIdentityBind0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/cicd/identity", _CicdStatsService_ListCicdIdentities0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cicd/identity:release", _CicdStatsService_ReleaseCicdIdentity0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cicd/features", _CicdStatsService_GetCicdFeatures0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/cicd/features", _CicdStatsService_SetCicdFeatures0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cicd/probe", _CicdStatsService_GetCicdProbe0_HTTP_Handler(srv))
@@ -179,6 +197,82 @@ func _CicdStatsService_BindMyCicdIdentity0_HTTP_Handler(srv CicdStatsServiceHTTP
 	}
 }
 
+func _CicdStatsService_StartMyCicdIdentityBind0_HTTP_Handler(srv CicdStatsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in StartMyCicdIdentityBindRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdStatsServiceStartMyCicdIdentityBind)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.StartMyCicdIdentityBind(ctx, req.(*StartMyCicdIdentityBindRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*StartMyCicdIdentityBindResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CicdStatsService_CompleteMyCicdIdentityBind0_HTTP_Handler(srv CicdStatsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CompleteMyCicdIdentityBindRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdStatsServiceCompleteMyCicdIdentityBind)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CompleteMyCicdIdentityBind(ctx, req.(*CompleteMyCicdIdentityBindRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CompleteMyCicdIdentityBindResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CicdStatsService_ListCicdIdentities0_HTTP_Handler(srv CicdStatsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListCicdIdentitiesRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdStatsServiceListCicdIdentities)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListCicdIdentities(ctx, req.(*ListCicdIdentitiesRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListCicdIdentitiesResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CicdStatsService_ReleaseCicdIdentity0_HTTP_Handler(srv CicdStatsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ReleaseCicdIdentityRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCicdStatsServiceReleaseCicdIdentity)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ReleaseCicdIdentity(ctx, req.(*ReleaseCicdIdentityRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ReleaseCicdIdentityResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _CicdStatsService_GetCicdFeatures0_HTTP_Handler(srv CicdStatsServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in GetCicdFeaturesRequest
@@ -258,6 +352,9 @@ func _CicdStatsService_SetCicdProbe0_HTTP_Handler(srv CicdStatsServiceHTTPServer
 type CicdStatsServiceHTTPClient interface {
 	// BindMyCicdIdentity BindMyCicdIdentity 手动绑定我在某代码源的账号（登录名）。
 	BindMyCicdIdentity(ctx context.Context, req *BindMyCicdIdentityRequest, opts ...http.CallOption) (rsp *BindMyCicdIdentityResponse, err error)
+	// CompleteMyCicdIdentityBind CompleteMyCicdIdentityBind 授权回调（自助）：state 必须是当前用户自己发起的；没有完成返回 400 CICD_IDENTITY_AUTH_FAILED
+	// （不区分原因），账号已被别人验证绑定返回 409 CICD_IDENTITY_TAKEN。
+	CompleteMyCicdIdentityBind(ctx context.Context, req *CompleteMyCicdIdentityBindRequest, opts ...http.CallOption) (rsp *CompleteMyCicdIdentityBindResponse, err error)
 	// GetCicdFeatures GetCicdFeatures 功能开关（管理端）：全部开关键及其当前状态（未设置 = 开启）。
 	GetCicdFeatures(ctx context.Context, req *GetCicdFeaturesRequest, opts ...http.CallOption) (rsp *GetCicdFeaturesResponse, err error)
 	// GetCicdOverview GetCicdOverview 平台总览（管理端）：队列、节点、近期 infra 失败、发布成功率、维护模式。
@@ -268,14 +365,21 @@ type CicdStatsServiceHTTPClient interface {
 	GetCicdStats(ctx context.Context, req *GetCicdStatsRequest, opts ...http.CallOption) (rsp *GetCicdStatsResponse, err error)
 	// GetCicdWorkbench GetCicdWorkbench 工作台：我负责的应用、我收藏的流水线、待我处理（待审批的发布、我触发的失败运行）。
 	GetCicdWorkbench(ctx context.Context, req *GetCicdWorkbenchRequest, opts ...http.CallOption) (rsp *GetCicdWorkbenchResponse, err error)
+	// ListCicdIdentities ListCicdIdentities 分页查询代码平台账号绑定（管理端）：谁绑定了哪个代码源的哪个登录名、是否验证过。
+	ListCicdIdentities(ctx context.Context, req *ListCicdIdentitiesRequest, opts ...http.CallOption) (rsp *ListCicdIdentitiesResponse, err error)
 	// ListMyCicdIdentities ListMyCicdIdentities 我在各代码源的账号映射（自助）。
 	ListMyCicdIdentities(ctx context.Context, req *ListMyCicdIdentitiesRequest, opts ...http.CallOption) (rsp *ListMyCicdIdentitiesResponse, err error)
+	// ReleaseCicdIdentity ReleaseCicdIdentity 解除一条代码平台账号绑定（管理端）。只解除，不代为绑定；不存在返回 404 CICD_IDENTITY_NOT_FOUND。
+	ReleaseCicdIdentity(ctx context.Context, req *ReleaseCicdIdentityRequest, opts ...http.CallOption) (rsp *ReleaseCicdIdentityResponse, err error)
 	// SetCicdFeatures SetCicdFeatures 设置功能开关：关闭的功能隐藏入口并拒绝相关操作（kubernetes 执行器、策略、调试终端、表单清单、发布单、AI、探针）。
 	SetCicdFeatures(ctx context.Context, req *SetCicdFeaturesRequest, opts ...http.CallOption) (rsp *SetCicdFeaturesResponse, err error)
 	// SetCicdMaintenance SetCicdMaintenance 开关维护模式：开启后不接受新的触发（手动 / webhook / 定时 / API 都被拒并提示），在途运行照常。
 	SetCicdMaintenance(ctx context.Context, req *SetCicdMaintenanceRequest, opts ...http.CallOption) (rsp *SetCicdMaintenanceResponse, err error)
 	// SetCicdProbe SetCicdProbe 设置探针：选一条极小的流水线，按间隔以其负责人身份运行，先于用户发现平台问题；总览展示结果。
 	SetCicdProbe(ctx context.Context, req *SetCicdProbeRequest, opts ...http.CallOption) (rsp *SetCicdProbeResponse, err error)
+	// StartMyCicdIdentityBind StartMyCicdIdentityBind 发起授权绑定（自助）：返回代码平台的授权地址，浏览器整页跳过去；授权后代码平台跳回
+	// 个人设置页，由页面调用 CompleteMyCicdIdentityBind。代码源未配置 OAuth 应用返回 400。
+	StartMyCicdIdentityBind(ctx context.Context, req *StartMyCicdIdentityBindRequest, opts ...http.CallOption) (rsp *StartMyCicdIdentityBindResponse, err error)
 }
 
 type CicdStatsServiceHTTPClientImpl struct {
@@ -298,6 +402,25 @@ func (c *CicdStatsServiceHTTPClientImpl) BindMyCicdIdentity(ctx context.Context,
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CompleteMyCicdIdentityBind CompleteMyCicdIdentityBind 授权回调（自助）：state 必须是当前用户自己发起的；没有完成返回 400 CICD_IDENTITY_AUTH_FAILED
+// （不区分原因），账号已被别人验证绑定返回 409 CICD_IDENTITY_TAKEN。
+func (c *CicdStatsServiceHTTPClientImpl) CompleteMyCicdIdentityBind(ctx context.Context, in *CompleteMyCicdIdentityBindRequest, opts ...http.CallOption) (*CompleteMyCicdIdentityBindResponse, error) {
+	var out CompleteMyCicdIdentityBindResponse
+	pattern := "/api/v1/cicd/my-identity/callback"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCicdStatsServiceCompleteMyCicdIdentityBind),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +512,23 @@ func (c *CicdStatsServiceHTTPClientImpl) GetCicdWorkbench(ctx context.Context, i
 	return &out, nil
 }
 
+// ListCicdIdentities ListCicdIdentities 分页查询代码平台账号绑定（管理端）：谁绑定了哪个代码源的哪个登录名、是否验证过。
+func (c *CicdStatsServiceHTTPClientImpl) ListCicdIdentities(ctx context.Context, in *ListCicdIdentitiesRequest, opts ...http.CallOption) (*ListCicdIdentitiesResponse, error) {
+	var out ListCicdIdentitiesResponse
+	pattern := "/api/v1/cicd/identity"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationCicdStatsServiceListCicdIdentities),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListMyCicdIdentities ListMyCicdIdentities 我在各代码源的账号映射（自助）。
 func (c *CicdStatsServiceHTTPClientImpl) ListMyCicdIdentities(ctx context.Context, in *ListMyCicdIdentitiesRequest, opts ...http.CallOption) (*ListMyCicdIdentitiesResponse, error) {
 	var out ListMyCicdIdentitiesResponse
@@ -400,6 +540,24 @@ func (c *CicdStatsServiceHTTPClientImpl) ListMyCicdIdentities(ctx context.Contex
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReleaseCicdIdentity ReleaseCicdIdentity 解除一条代码平台账号绑定（管理端）。只解除，不代为绑定；不存在返回 404 CICD_IDENTITY_NOT_FOUND。
+func (c *CicdStatsServiceHTTPClientImpl) ReleaseCicdIdentity(ctx context.Context, in *ReleaseCicdIdentityRequest, opts ...http.CallOption) (*ReleaseCicdIdentityResponse, error) {
+	var out ReleaseCicdIdentityResponse
+	pattern := "/api/v1/cicd/identity:release"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCicdStatsServiceReleaseCicdIdentity),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -454,6 +612,25 @@ func (c *CicdStatsServiceHTTPClientImpl) SetCicdProbe(ctx context.Context, in *S
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StartMyCicdIdentityBind StartMyCicdIdentityBind 发起授权绑定（自助）：返回代码平台的授权地址，浏览器整页跳过去；授权后代码平台跳回
+// 个人设置页，由页面调用 CompleteMyCicdIdentityBind。代码源未配置 OAuth 应用返回 400。
+func (c *CicdStatsServiceHTTPClientImpl) StartMyCicdIdentityBind(ctx context.Context, in *StartMyCicdIdentityBindRequest, opts ...http.CallOption) (*StartMyCicdIdentityBindResponse, error) {
+	var out StartMyCicdIdentityBindResponse
+	pattern := "/api/v1/cicd/my-identity/authorize"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCicdStatsServiceStartMyCicdIdentityBind),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

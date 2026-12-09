@@ -159,9 +159,10 @@ type Authz interface {
 	EffectiveOperations(ctx context.Context, userID string) ([]string, error)
 }
 
-// Delegator 跨域窄接口：为机器账号签委托令牌（system 域 TokenSigner）。
+// Delegator 跨域窄接口：为机器账号签委托令牌（system 域 TokenSigner）；passwordStamp 是账号当前口令的指纹
+// （AccountInfo.PasswordStamp），口令改写后令牌失效。
 type Delegator interface {
-	SignDelegated(userID, username, conversationID string, now time.Time, ttl time.Duration) (string, error)
+	SignDelegated(userID, username, passwordStamp, conversationID string, now time.Time, ttl time.Duration) (string, error)
 }
 
 // McpScope 同域：机器账号可用的 MCP 服务名（McpUsecase.AllowedServers）。
@@ -426,7 +427,8 @@ func (uc *RunUsecase) Spec(ctx context.Context, runID string) (*aicontract.Agent
 		}
 	}
 	timeout := time.Duration(def.RunTimeoutSeconds) * time.Second
-	token, err := uc.d.Delegator.SignDelegated(def.UserID, acc.Username, run.ConversationID, uc.now(), timeout+runTokenGrace)
+	// 委托令牌带签发时的口令指纹：机器账号的口令在运行期间被重置，数据面的回环调用随之被拒（运行在下一次工具调用时失败）。
+	token, err := uc.d.Delegator.SignDelegated(def.UserID, acc.Username, acc.PasswordStamp, run.ConversationID, uc.now(), timeout+runTokenGrace)
 	if err != nil {
 		return nil, err
 	}

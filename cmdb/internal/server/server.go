@@ -6,12 +6,15 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
 
 	webhookv1 "github.com/lanyulei/reborn/backend/cmdb/api/webhook/v1"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/conf"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/service"
 	"github.com/lanyulei/reborn/backend/cmdb/internal/worker"
+	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
 	"github.com/lanyulei/reborn/backend/kit/loop"
 	"github.com/lanyulei/reborn/backend/kit/obs"
@@ -69,19 +72,48 @@ func NewMetrics(stats biz.TableStats) (*Metrics, func(), error) {
 	return &Metrics{Meter: base}, cleanup, nil
 }
 
-// webhookAuthFailureFilter 来源 = 连接对端地址（回调监听前没有可信代理的配置）。
-func webhookAuthFailureFilter(window *throttle.Window) khttp.FilterFunc {
-	return httpx.AuthFailureFilter(window, httpx.SourceKey(nil), http.StatusUnauthorized)
+// webhookFailureKey 回调监听认证失败窗口的键。来源 = 连接对端地址（回调监听前没有可信代理的配置）。只按地址计时，
+// 同一出口（NAT、自带网关）后面的全部采集源共用一份额度：一个配错令牌的源一分钟失败 20 次，其余源跟着 429。所以
+// 路径里的源 ID 是真实存在且启用了回调的源时，按（来源地址, 源）单独计；源不存在 / 未启用（它们只会得到 404，本就不计
+// 失败）或 ID 形态不对，一律落在该地址的共用桶里——单独的桶只给真实的源，轮换伪造 ID 换不来新额度、也撑不满窗口的表。
+// known 为 nil（未启用 webhook 角色）时只按地址计。
+func webhookFailureKey(known func(ctx context.Context, sourceID string) bool) func(*http.Request) string {
+	source := httpx.SourceKey(nil)
+	return func(r *http.Request) string {
+		addr := source(r)
+		if addr == "" || known == nil {
+			return addr
+		}
+		id, ok := strings.CutPrefix(r.URL.Path, cmdbcontract.WebhookPathPrefix)
+		if !ok || id == "" || strings.Contains(id, "/") {
+			return addr
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if known(ctx, id) {
+			return addr + "|" + id
+		}
+		return addr
+	}
+}
+
+// webhookAuthFailureFilter 认证失败窗口过滤器（kit/httpx：20 次 / 分钟 / 键，之后一分钟内 429）；键见 webhookFailureKey。
+func webhookAuthFailureFilter(window *throttle.Window, known func(ctx context.Context, sourceID string) bool) khttp.FilterFunc {
+	return httpx.AuthFailureFilter(window, webhookFailureKey(known), http.StatusUnauthorized)
 }
 
 // NewHTTPServer HTTP 服务器（kit/httpx.NewPlaneServer：/healthz /livez /metrics、限体、超时加固、pprof 开关）；
 // 回调接入仅 webhook 角色。中间件：recovery → tracing → logging → validate → rate-limit；过滤器：认证失败窗口 → 限体。
 func NewHTTPServer(c *conf.Server, roles Roles, logger *slog.Logger, pinger biz.Pinger, webhook *service.WebhookService, authFailures *throttle.Window) *khttp.Server {
+	var known func(ctx context.Context, sourceID string) bool
+	if webhook != nil && roles.Has(RoleWebhook) {
+		known = webhook.Known
+	}
 	srv := httpx.NewPlaneServer(c.GetHttp(), httpx.PlaneOptions{
 		Logger: logger,
 		// 回调令牌的认证失败窗口（kit/httpx：20 次 / 分钟 / 来源，之后一分钟内 429）：只计 401（令牌不匹配）；
-		// 404（源不存在 / 未启用）与 429（触发过于频繁）不算。
-		Filters: []khttp.FilterFunc{webhookAuthFailureFilter(authFailures)},
+		// 404（源不存在 / 未启用）与 429（触发过于频繁）不算。来源键见 webhookFailureKey（真实的源单独计）。
+		Filters: []khttp.FilterFunc{webhookAuthFailureFilter(authFailures, known)},
 		Probes:  []httpx.Probe{{Name: "database", Check: func(context.Context) error { return pinger.Ping() }}},
 	})
 	if roles.Has(RoleWebhook) {

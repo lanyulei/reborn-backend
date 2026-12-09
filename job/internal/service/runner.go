@@ -35,6 +35,11 @@ func NewRunnerService(uc *biz.RunnerUsecase, logger *slog.Logger) *RunnerService
 	return &RunnerService{uc: uc, log: logger}
 }
 
+// KnownRunner 节点 ID 是否真实存在（监听层认证失败窗口的分桶依据，见 biz.RunnerUsecase.KnownRunner）。
+func (s *RunnerService) KnownRunner(ctx context.Context, id string) bool {
+	return s.uc.KnownRunner(ctx, id)
+}
+
 // Routes 返回协议路径到处理器的映射（server 层据此注册路由）。
 func (s *RunnerService) Routes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{

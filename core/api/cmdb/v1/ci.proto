@@ -101,6 +101,17 @@ service CmdbCIService {
     };
     option (system.v1.title) = "批量删除资源";
   }
+  // PurgeCIs 彻底删除回收站里的资源（物理删除，不可恢复）；只接受已在回收站的资源，逐条执行、逐条返回结果。
+  // 每条的删除与一条 purge 变更历史（只含名称 / 类型 / 环境等基本信息，不含属性值）在同一事务内。
+  rpc PurgeCIs(PurgeCIsRequest) returns (BatchCIsResponse) {
+    option (system.v1.perm) = "cmdb.ci.purge_cis";
+    option (system.v1.no_tool) = true;  // 不可恢复的物理删除，必须由人在界面上确认操作
+    option (google.api.http) = {
+      post: "/api/v1/cmdb/ci:purge"
+      body: "*"
+    };
+    option (system.v1.title) = "彻底删除资源";
+  }
   // ListOwnerCandidates 可选负责人（启用的系统用户，仅 ID 与显示名）；供资源表单与筛选使用。
   rpc ListOwnerCandidates(ListOwnerCandidatesRequest) returns (ListOwnerCandidatesResponse) {
     option (system.v1.perm) = "cmdb.ci.list_owner_candidates";
@@ -376,7 +387,7 @@ message CmdbHistory {
   string id = 1;
   // ci_id 资源标识。
   string ci_id = 2;
-  // action 动作：create / update / transition / delete / link / unlink。
+  // action 动作：create / update / transition / delete / restore / purge / link / unlink。
   string action = 3;
   // diff 差异：{before:{...}, after:{...}}。
   google.protobuf.Struct diff = 4;
@@ -407,7 +418,7 @@ message ListHistoryRequest {
   optional string model_code = 3 [(buf.validate.field).string.max_len = 64];
   // action 动作过滤，可选。
   optional string action = 4 [(buf.validate.field).string = {
-    in: ["create", "update", "transition", "delete", "restore", "link", "unlink"]
+    in: ["create", "update", "transition", "delete", "restore", "purge", "link", "unlink"]
   }];
   // operator 操作者（用户 ID）过滤，可选。
   optional string operator = 5 [(buf.validate.field).string.max_len = 64];
@@ -709,6 +720,19 @@ message BatchTransitionCIsRequest {
 // BatchDeleteCIsRequest 批量删除请求。
 message BatchDeleteCIsRequest {
   // ids 资源标识，1-100 个且不重复。
+  repeated string ids = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 100
+    unique: true
+    items: {
+      string: {uuid: true}
+    }
+  }];
+}
+
+// PurgeCIsRequest 彻底删除请求。
+message PurgeCIsRequest {
+  // ids 回收站中的资源标识，1-100 个且不重复。
   repeated string ids = 1 [(buf.validate.field).repeated = {
     min_items: 1
     max_items: 100

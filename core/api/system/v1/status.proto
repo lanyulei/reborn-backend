@@ -7,8 +7,8 @@ import "system/v1/annotations.proto";
 
 option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
 
-// SystemStatusService 系统状态与开箱引导（只读）：各依赖 / 数据面是否就绪、可选能力是否已配置、数据库结构版本，
-// 以及「装好之后还差哪几步」的引导清单。给管理员的状态页与首次使用引导用。
+// SystemStatusService 系统状态（只读）：各依赖 / 数据面是否就绪、可选能力是否已配置、数据库结构版本。
+// 给管理员的状态页用。
 service SystemStatusService {
   // GetSystemStatusOverview 系统状态总览。各项探测并发执行、整体限时（约 3 秒）：探不出来的项报 unknown，
   // 接口本身不因某个依赖不可用而失败。应答里不含任何地址、账号或底层错误原文，只有固定的状态与原因码。
@@ -23,15 +23,21 @@ service SystemStatusService {
 
 // SystemComponent 一个依赖或数据面的状态。
 message SystemComponent {
-  // name 组件：database（数据库）/ event_bus（事件总线）/ notify（通知管道）/ cmdb（资源同步数据面）/
-  // monitor（告警评估引擎）/ job（作业引擎）/ k8s（容器平台数据面）/ ai（AI 数据面）。
+  // name 组件：core（平台服务）/ database（数据库）/ event_bus（事件总线）/ notify（通知管道）/
+  // cmdb（资源同步数据面）/ monitor（告警评估引擎）/ job（作业引擎）/ job_runner（作业执行节点）/
+  // k8s（容器平台数据面）/ cicd（持续交付引擎）/ cicd_runner（持续交付执行节点）/ ai（AI 数据面）。
   string name = 1;
   // state 状态：ok（可用）/ down（已配置或应当在跑，但探测不到）/ not_configured（未配置，对应功能关闭）/
-  // unknown（core 没有探测它的手段，或本次探测超时）。
+  // unknown（本次探测失败或超时）。
   string state = 2;
-  // reason 原因码（state 为 ok 时为空）：unreachable / disconnected / no_live_instance / internal_key_missing /
-  // addr_or_key_missing / url_missing / no_probe / probe_failed。
+  // reason 原因码（state 为 ok 时为空）：unreachable / disconnected / no_live_instance / no_worker_instance /
+  // no_runner_registered / internal_key_missing / addr_or_key_missing / url_missing / probe_failed。
   string reason = 3;
+  // version 版本：数据库是服务端版本（如 PostgreSQL 18.0）；服务是在线实例登记的程序版本，实例之间版本不一致时
+  // 以「, 」连接（滚动升级中）。取不到为空。
+  string version = 4;
+  // instances 在线实例数（心跳在存活窗口内）；不按实例登记的组件（数据库、事件总线、执行节点）为 0。
+  int32 instances = 5;
 }
 
 // SystemFeature 一项可选能力是否已配置。
@@ -44,20 +50,6 @@ message SystemFeature {
   // reason 原因码（state 为 enabled 时为空）：ai_not_configured / ai_unreachable / model_not_configured /
   // api_key_missing / pgvector_missing / not_configured / probe_failed。
   string reason = 3;
-}
-
-// OnboardingItem 引导清单的一项。
-message OnboardingItem {
-  // key 检查项：admin_password_changed（没有启用的超级管理员还在用预置初始口令）/ users_created（除内置管理员外
-  // 还有别的账号）/ dept_created（至少一个部门）/ notify_channel_enabled（至少一个启用的通知渠道）/
-  // notify_delivered（最近的发送任务里至少有一条发送成功）/ monitor_datasource_added（至少一个监控数据源）/
-  // k8s_cluster_added（至少一个集群）/ cmdb_populated（至少一个资源同步源，或已有资源）/
-  // oncall_schedule_created（至少一张值班表）。
-  string key = 1;
-  // done 是否已完成；unknown 为 true 时无意义。
-  bool done = 2;
-  // unknown 本次没查出来（查询失败或超时）。
-  bool unknown = 3;
 }
 
 // SchemaStatus 数据库结构版本与本程序内嵌迁移的比对。
@@ -83,10 +75,15 @@ message GetSystemStatusOverviewResponse {
   repeated SystemComponent components = 1;
   // features 可选能力，顺序固定。
   repeated SystemFeature features = 2;
-  // onboarding 引导清单，顺序固定。
-  repeated OnboardingItem onboarding = 3;
+  // 3 原为引导清单（已移除），编号与字段名保留不再使用。
+  reserved 3;
+  reserved "onboarding";
   // schema 数据库结构版本。
   SchemaStatus schema = 4;
   // force_password_change 部署是否开启了「强制修改预置初始口令」（security.force_password_change）。
   bool force_password_change = 5;
+  // app_version 应答本次请求的 core 实例的程序版本（构建时注入的版本号；没有注入时为提交号或 dev）。
+  string app_version = 6;
+  // database_version 数据库服务端版本，如 PostgreSQL 18.0；读不到为空。
+  string database_version = 7;
 }

@@ -235,11 +235,11 @@ message Incident {
   string title = 3;
   // severity 1-4（S1-S4）。
   int32 severity = 4;
-  // 状态：1=待响应 2=处理中 3=已缓解 4=已解决 5=已关闭 6=已合并。
+  // 状态：1=待响应 2=处理中 3=已缓解 4=已恢复 5=已关闭 6=已合并。
   int32 status = 5;
-  // 复盘状态：0=无需 1=待复盘 2=进行中 3=已完成。
+  // 复盘状态：0=不需要 1=待复盘 2=复盘中 3=已完成。
   int32 review_status = 6;
-  // 来源：1=手工 2=规则 3=开放接口。
+  // 来源：1=手动 2=触发规则 3=开放接口。
   int32 source = 7;
   // source_ref 来源对象（触发规则 / 接入源）。
   NamedRef source_ref = 8;
@@ -356,7 +356,7 @@ message ListIncidentsRequest {
   optional bool mine = 9;
   // 只看演练或非演练。
   optional bool is_drill = 10;
-  // 复盘状态：1=待复盘 2=进行中 3=已完成。
+  // 复盘状态：1=待复盘 2=复盘中 3=已完成。
   optional int32 review_status = 11 [(buf.validate.field).int32 = {
     gte: 0
     lte: 3
@@ -768,7 +768,7 @@ message IncidentAlert {
   google.protobuf.Timestamp first_fire_time = 7;
   // 恢复时间。
   google.protobuf.Timestamp resolve_time = 8;
-  // 关联方式：1=规则 2=手工 3=合并。
+  // 关联方式：1=规则归并 2=手动关联 4=合并带入（3 未使用）。
   int32 method = 9;
   // 关联时间。
   google.protobuf.Timestamp attach_time = 10;
@@ -880,7 +880,7 @@ message ChangeRef {
 message ListChangesRequest {
   // 故障 ID。
   string id = 1 [(buf.validate.field).string.uuid = true];
-  // lookback_h 回看小时数，0 = 设置缺省（24），上限 72。
+  // lookback_h 回看小时数，0 = 取设置里的 change_lookback_h（缺省 24），上限 72。
   int32 lookback_h = 2 [(buf.validate.field).int32 = {
     gte: 0
     lte: 72
@@ -924,7 +924,7 @@ message MarkChangeRequest {
   string summary = 5 [(buf.validate.field).string.max_len = 255];
   // 变更时间（RFC3339）。
   optional google.protobuf.Timestamp ref_time = 6;
-  // 关联关系：1=疑似原因 2=已排除 3=修复操作。
+  // 关联关系：1=疑似原因 2=已确认原因 3=无关。
   int32 relation = 7 [(buf.validate.field).int32 = {
     gte: 0
     lte: 3
@@ -971,7 +971,7 @@ message CreateIncidentTicketResponse {
 message IncidentUpdateBrief {
   // 公告 ID。
   string id = 1;
-  // 公告类型：1=进展 2=缓解 3=解决。
+  // 公告类型：1=开启 2=进展 3=恢复。
   int32 kind = 2;
   // 内容。
   string content = 3;

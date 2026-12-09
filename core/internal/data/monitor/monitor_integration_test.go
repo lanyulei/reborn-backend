@@ -2084,6 +2084,9 @@ func exerciseAsCoreRole(t *testing.T, admin *dispatchEnv, d *basedata.Data) {
 		if err := e.outbox.InsertLogTx(ctx, tx, &biz.NotifyLog{ID: newID(t), AlertID: alertID, Kind: 1, Seq: 1, Source: 1, Recipients: []string{uAlice}}); err != nil {
 			return err
 		}
+		if _, found, err := e.outbox.LockAlertTx(ctx, tx, alertID); err != nil || !found {
+			return fmt.Errorf("LockAlertTx as core role: found = %v, %w", found, err)
+		}
 		if err := e.outbox.TouchAlertTx(ctx, tx, alertID, 1); err != nil {
 			return err
 		}

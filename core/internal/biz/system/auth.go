@@ -121,7 +121,9 @@ type AuthDeps struct {
 	Hasher         *PasswordHasher
 	Signer         *TokenSigner
 	LoginLogWriter LoginLogWriter
-	Logger         *slog.Logger
+	// LoginThrottle 登录失败计数的共享存储；nil = 只用进程内计数（单元测试）。
+	LoginThrottle LoginThrottleStore
+	Logger        *slog.Logger
 }
 
 // NewAuthUsecase new an AuthUsecase. 构造时预生成占位哈希（一次 Argon2id 开销），
@@ -141,7 +143,7 @@ func NewAuthUsecase(d AuthDeps) (*AuthUsecase, error) {
 		loginLogWriter: d.LoginLogWriter,
 		log:            d.Logger,
 		dummyHash:      dummyHash,
-		limiter:        newLoginLimiter(),
+		limiter:        newLoginLimiter().shared(d.LoginThrottle, d.Logger),
 	}, nil
 }
 
@@ -156,14 +158,18 @@ func NewAuthUsecase(d AuthDeps) (*AuthUsecase, error) {
 // 不变防枚举）；密码格式拒绝与用户查询的基础设施错误不记录（无凭据尝试语义
 // /认证结果未知）。审计写入尽力而为，失败仅告警不阻塞登录。
 // 防爆破：用户名/来源 IP 的凭据失败累计到阈值后短时锁定（见 loginLimiter），
-// 锁定期内在密码校验前直接返回 ErrLoginThrottled（不落审计，防刷表）。
+// 锁定期内在密码校验前直接返回 ErrLoginThrottled；每轮锁定只落一条「登录被锁定」的审计
+// （LoginResultThrottled，见 loginLimiter.blockedOnce），其余被拒的尝试不落，防刷表。对外响应不变。
 func (uc *AuthUsecase) Login(ctx context.Context, username, password, ip, userAgent string) (*User, *TokenPair, error) {
 	password, err := decodePassword(password)
 	if err != nil {
 		return nil, nil, err
 	}
-	if uc.limiter.blocked(username, ip) {
+	if blocked, record := uc.limiter.check(ctx, username, ip); blocked {
 		uc.log.WarnContext(ctx, "login throttled after repeated failures", "username", username, "ip", ip)
+		if record {
+			uc.recordLogin(ctx, &LoginLog{Username: username, Result: LoginResultThrottled, IP: ip, UserAgent: userAgent})
+		}
 		return nil, nil, ErrLoginThrottled
 	}
 	// 同一来源同时在校验口令的登录数有上限（见 loginLimiter.enter）：超出的先等，等的也满了才拒绝。
@@ -183,7 +189,7 @@ func (uc *AuthUsecase) Login(ctx context.Context, username, password, ip, userAg
 		if _, err := uc.hasher.VerifyContext(ctx, password, uc.dummyHash); err != nil {
 			return nil, nil, err // 请求已被放弃：没有做校验，不计失败
 		}
-		uc.limiter.fail(username, ip)
+		uc.limiter.failed(ctx, username, ip)
 		uc.recordLogin(ctx, &LoginLog{Username: username, Result: LoginResultUserNotFound, IP: ip, UserAgent: userAgent})
 		return nil, nil, ErrInvalidCredentials
 	}
@@ -192,11 +198,11 @@ func (uc *AuthUsecase) Login(ctx context.Context, username, password, ip, userAg
 		return nil, nil, err // 请求已被放弃：没有做校验，不计失败
 	}
 	if !matched {
-		uc.limiter.fail(username, ip)
+		uc.limiter.failed(ctx, username, ip)
 		uc.recordLogin(ctx, &LoginLog{UserID: u.ID, Username: username, Result: LoginResultWrongPassword, IP: ip, UserAgent: userAgent})
 		return nil, nil, ErrInvalidCredentials
 	}
-	uc.limiter.succeed(username, ip)
+	uc.limiter.passed(ctx, username, ip)
 	if u.Status != StatusEnabled {
 		uc.recordLogin(ctx, &LoginLog{UserID: u.ID, Username: username, Result: LoginResultAccountDisabled, IP: ip, UserAgent: userAgent})
 		return nil, nil, ErrAccountDisabled
@@ -280,7 +286,7 @@ func (uc *AuthUsecase) Refresh(ctx context.Context, raw string) (*TokenPair, err
 	// 先签发（无状态、失败无害）后轮换：轮换成功前旧令牌始终有效，失败可重试；
 	// 并发轮换的败者由 Rotate 返回 ErrTokenInvalid（仅败者本次请求失败）。
 	now := time.Now()
-	access, expiresIn, err := uc.signer.SignAccess(u.ID, u.Username, now)
+	access, expiresIn, err := uc.signer.SignUserAccess(u.ID, u.Username, u.PasswordStamp, now)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +321,8 @@ func (uc *AuthUsecase) Refresh(ctx context.Context, raw string) (*TokenPair, err
 }
 
 // Logout 吊销当前用户全部刷新令牌。access token 无状态不做吊销，其剩余有效期
-// （典型 ≤15m）为登出后的固有残留窗口，由短 access_ttl 缓解。
+// （典型 ≤15m）为登出后的固有残留窗口，由短 access_ttl 缓解。（口令重置 / 修改不在此列：
+// 访问令牌绑定口令指纹，改写后立即失效，见 AuthzUsecase.PasswordChanged。）
 func (uc *AuthUsecase) Logout(ctx context.Context, userID string) error {
 	if err := uc.refreshWriter.DeleteByUser(ctx, userID); err != nil {
 		return fmt.Errorf("revoke refresh tokens: %w", err)
@@ -357,7 +364,8 @@ func (uc *AuthUsecase) presetPassword(ctx context.Context, u *User) bool {
 
 // issueTokens 签发 access + refresh 双令牌并落库刷新令牌哈希。
 func (uc *AuthUsecase) issueTokens(ctx context.Context, u *User, now time.Time) (*TokenPair, error) {
-	access, expiresIn, err := uc.signer.SignAccess(u.ID, u.Username, now)
+	// u 来自按用户名的认证读路径（带口令哈希）：访问令牌绑定这一刻的口令指纹。
+	access, expiresIn, err := uc.signer.SignUserAccess(u.ID, u.Username, PasswordStamp(u.Password), now)
 	if err != nil {
 		return nil, err
 	}

@@ -259,13 +259,18 @@ func TestMonitorTicketAdapters_OnRealTables(t *testing.T) {
 	if def, err := e.flows.Definition(ctx, "monp2_nope"); err != nil || def != nil {
 		t.Fatalf("Definition(missing) = %+v, %v; want nil", def, err)
 	}
-	// 自监控通知的收件人：配置的角色里的可用成员（Carol 已停用，不在其中）；未配置返回空。
-	if ids, err := topbiz.NewMonitorEngineAudience(e.dir, &conf.Monitor{EngineNotifyRoles: []string{a2RoleCode, " "}}).UserIDs(ctx); err != nil ||
+	// 自监控通知的收件人：配置的角色里的可用成员（Carol 已停用，不在其中）；未配置回退到全部可用的超级管理员。
+	admins := bizsystem.NewAdminDirectory(datasystem.NewDirectoryRepo(e.d))
+	if ids, err := topbiz.NewMonitorEngineAudience(e.dir, admins, &conf.Monitor{EngineNotifyRoles: []string{a2RoleCode, " "}}).UserIDs(ctx); err != nil ||
 		!slices.Equal(ids, []string{uAlice}) {
 		t.Fatalf("EngineAudience.UserIDs() = %v, %v; want only Alice", ids, err)
 	}
-	if ids, err := topbiz.NewMonitorEngineAudience(e.dir, &conf.Monitor{}).UserIDs(ctx); err != nil || ids != nil {
-		t.Fatalf("EngineAudience.UserIDs(no roles) = %v, %v", ids, err)
+	wantAdmins, err := admins.AdminUserIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := topbiz.NewMonitorEngineAudience(e.dir, admins, &conf.Monitor{}).UserIDs(ctx); err != nil || !slices.Equal(ids, wantAdmins) {
+		t.Fatalf("EngineAudience.UserIDs(no roles) = %v, %v; want the active super admins %v", ids, err, wantAdmins)
 	}
 
 	// 工单：创建、按幂等键重放、查看权限、评论去重。

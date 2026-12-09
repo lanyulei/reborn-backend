@@ -55,7 +55,7 @@ import (
 // 各域 data ProviderSet 在此显式列出；biz/service 顶层已聚合。
 // service 层消费的 biz 窄接口（AdminResolver ← UserUsecase）在组合根绑定，避免 biz 反向依赖 service。
 // server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats、循环积压 BacklogStats）同在此绑定：两层互不 import。
-func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Oncall, *kitconf.Bus, *kitconf.Outbound, *conf.Cicd, *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Oncall, *kitconf.Bus, *kitconf.Outbound, *conf.Cicd, biz.AppVersion, *slog.Logger) (*kratos.App, func(), error) {
 	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, pkgaiplane.ProviderSet, pkgcicdplane.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataplugin.ProviderSet, dataagent.ProviderSet, datacicd.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
 		wire.Bind(new(servicesystem.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceoncall.AdminResolver), new(*bizsystem.UserUsecase)),

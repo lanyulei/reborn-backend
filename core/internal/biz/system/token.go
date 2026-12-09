@@ -34,6 +34,17 @@ type AccessClaims struct {
 	// ConversationID 委托令牌（aud=ai-loopback）所属的助手会话：AI 数据面以它回环调 core 的工具接口，审计据此
 	// 关联到会话。普通访问令牌没有。
 	ConversationID string `json:"cid,omitempty"`
+	// PasswordStamp 签发时该用户口令的指纹（见 PasswordStamp）：授权中间件每请求拿它与库里当前口令的指纹比对，
+	// 口令一经重置 / 修改，此前签发的访问令牌立即失效。用户令牌与委托令牌都带；升级前签发的令牌没有这一项（不参与比对）。
+	PasswordStamp string `json:"pwd,omitempty"`
+}
+
+// PasswordStamp 口令哈希（Argon2id PHC 串）的指纹：SHA-256 的前 16 字节 hex。只用来判断「口令是否还是签发令牌时
+// 的那一个」——PHC 串自带随机盐，每次改写（哪怕新旧口令相同）指纹都不同；指纹不可逆推出哈希，更推不出口令。
+// 用指纹而不是时间戳比对：不依赖各实例与数据库的时钟，也没有同一秒内先后难分的问题。
+func PasswordStamp(passwordHash string) string {
+	sum := sha256.Sum256([]byte(passwordHash))
+	return hex.EncodeToString(sum[:16])
 }
 
 // Delegated 是否委托令牌（aud 含 ai-loopback）：只放行工具目录内的操作，不能登出、刷新或走自助接口。
@@ -99,9 +110,23 @@ func (s *TokenSigner) SignAccess(userID, username string, now time.Time) (string
 	return token, int64(s.accessTTL / time.Second), nil
 }
 
+// SignUserAccess 为登录 / 刷新签发访问令牌：在 SignAccess 之上带上口令指纹（AccessClaims.PasswordStamp），
+// 口令被重置或修改后该令牌立即失效。登录与刷新一律走这里。
+func (s *TokenSigner) SignUserAccess(userID, username, passwordStamp string, now time.Time) (string, int64, error) {
+	token, err := s.signAccess(userID, username, passwordStamp, now, s.accessTTL)
+	if err != nil {
+		return "", 0, err
+	}
+	return token, int64(s.accessTTL / time.Second), nil
+}
+
 // SignAccessWithTTL 以指定有效期签发访问令牌（同密钥、同 claims 结构）；
-// 人类登录一律走 SignAccess（配置的 access_ttl）。
+// 人类登录一律走 SignUserAccess（配置的 access_ttl，带口令指纹）。
 func (s *TokenSigner) SignAccessWithTTL(userID, username string, now time.Time, ttl time.Duration) (string, error) {
+	return s.signAccess(userID, username, "", now, ttl)
+}
+
+func (s *TokenSigner) signAccess(userID, username, passwordStamp string, now time.Time, ttl time.Duration) (string, error) {
 	claims := AccessClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    s.issuer,
@@ -110,7 +135,8 @@ func (s *TokenSigner) SignAccessWithTTL(userID, username string, now time.Time, 
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 		},
-		Username: username,
+		Username:      username,
+		PasswordStamp: passwordStamp,
 	}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 	if err != nil {
@@ -119,9 +145,11 @@ func (s *TokenSigner) SignAccessWithTTL(userID, username string, now time.Time, 
 	return token, nil
 }
 
-// SignDelegated 为助手的一轮对话签发委托令牌（实现 aiplane.Delegator）：同密钥同 claims 结构，aud=ai-loopback、
-// cid=会话 ID；AI 数据面以它回环调 core 的工具接口。有效期由调用方给出（流式一轮 5 分钟）。
-func (s *TokenSigner) SignDelegated(userID, username, conversationID string, now time.Time, ttl time.Duration) (string, error) {
+// SignDelegated 为助手的一轮对话 / Agent 的一次运行签发委托令牌（实现 aiplane.Delegator、agent.Delegator）：同密钥同
+// claims 结构，aud=ai-loopback、cid=会话 ID；AI 数据面以它回环调 core 的工具接口。有效期由调用方给出（流式一轮 5 分钟，
+// Agent 运行为超时加宽限）。passwordStamp 是签发时该账号口令的指纹（PasswordStamp 函数）：与用户令牌同一口径，账号
+// 口令一经重置 / 修改，此前签发的委托令牌立即失效——否则助手会话 / Agent 运行里的回环调用会以旧身份继续到令牌过期。
+func (s *TokenSigner) SignDelegated(userID, username, passwordStamp, conversationID string, now time.Time, ttl time.Duration) (string, error) {
 	claims := AccessClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    s.issuer,
@@ -133,6 +161,7 @@ func (s *TokenSigner) SignDelegated(userID, username, conversationID string, now
 		},
 		Username:       username,
 		ConversationID: conversationID,
+		PasswordStamp:  passwordStamp,
 	}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 	if err != nil {

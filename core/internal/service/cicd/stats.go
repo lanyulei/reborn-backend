@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/cicd/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -15,11 +17,27 @@ type StatsService struct {
 	uc       *biz.StatsUsecase
 	features *biz.FeatureUsecase
 	probe    *biz.ProbeUsecase
+	// bindStarts 发起授权绑定的窗口；bindFailures 授权回调失败的窗口。按用户与来源地址各计一份
+	// （纯内存、单实例口径，与三方登录回调的限量同一量级）。
+	bindStarts   *throttle.Window
+	bindFailures *throttle.Window
 }
+
+// 授权绑定的限量。
+const (
+	// identityStartsPerMinute 一个用户 / 来源一分钟内可发起的授权绑定次数（每次发起落一行中间状态）。
+	identityStartsPerMinute = 30
+	// identityFailuresPerMinute 一个用户 / 来源一分钟内允许的回调失败次数（state 无效 / 换取失败）。
+	identityFailuresPerMinute = 20
+)
 
 // NewStatsService new a StatsService.
 func NewStatsService(uc *biz.StatsUsecase, features *biz.FeatureUsecase, probe *biz.ProbeUsecase) *StatsService {
-	return &StatsService{uc: uc, features: features, probe: probe}
+	return &StatsService{
+		uc: uc, features: features, probe: probe,
+		bindStarts:   throttle.NewWindow(throttle.WindowOptions{MaxFailures: identityStartsPerMinute}),
+		bindFailures: throttle.NewWindow(throttle.WindowOptions{MaxFailures: identityFailuresPerMinute}),
+	}
 }
 
 func toProtoCounts(items []biz.NamedCount) []*v1.CicdNamedCount {
@@ -105,9 +123,96 @@ func (s *StatsService) GetCicdWorkbench(ctx context.Context, _ *v1.GetCicdWorkbe
 func toProtoIdentities(items []*biz.Identity) []*v1.CicdIdentity {
 	out := make([]*v1.CicdIdentity, 0, len(items))
 	for _, it := range items {
-		out = append(out, &v1.CicdIdentity{SourceId: it.SourceID, SourceName: it.SourceName, Login: it.Login, Email: it.Email, Manual: it.Manual})
+		out = append(out, &v1.CicdIdentity{
+			SourceId: it.SourceID, SourceName: it.SourceName, Login: it.Login, Email: it.Email, Manual: it.Manual,
+			Verified: it.Verified, Oauth: it.OAuth,
+		})
 	}
 	return out
+}
+
+// throttleKeys 授权绑定限量的键：用户与来源地址各一份（换账号或换地址都绕不过另一份）。
+func throttleKeys(ctx context.Context, userID string) []string {
+	keys := []string{"u:" + userID}
+	if ip := systemservice.ClientIP(ctx); ip != "" {
+		keys = append(keys, "i:"+ip)
+	}
+	return keys
+}
+
+// StartMyCicdIdentityBind implements proto CicdStatsService/StartMyCicdIdentityBind.
+func (s *StatsService) StartMyCicdIdentityBind(ctx context.Context, req *v1.StartMyCicdIdentityBindRequest) (*v1.StartMyCicdIdentityBindResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys := throttleKeys(ctx, userID)
+	for _, k := range keys {
+		if !s.bindStarts.Allow(k) {
+			return nil, ErrOpenThrottled
+		}
+	}
+	for _, k := range keys {
+		s.bindStarts.Fail(k)
+	}
+	authURL, err := s.uc.StartIdentityBind(ctx, userID, req.GetSourceId())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.StartMyCicdIdentityBindResponse{Url: authURL}, nil
+}
+
+// CompleteMyCicdIdentityBind implements proto CicdStatsService/CompleteMyCicdIdentityBind。
+func (s *StatsService) CompleteMyCicdIdentityBind(ctx context.Context, req *v1.CompleteMyCicdIdentityBindRequest) (*v1.CompleteMyCicdIdentityBindResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys := throttleKeys(ctx, userID)
+	for _, k := range keys {
+		if !s.bindFailures.Allow(k) {
+			return nil, ErrOpenThrottled
+		}
+	}
+	items, err := s.uc.CompleteIdentityBind(ctx, userID, req.GetState(), req.GetCode())
+	if err != nil {
+		if errors.Is(err, biz.ErrIdentityAuthFailed) {
+			for _, k := range keys {
+				s.bindFailures.Fail(k)
+			}
+		}
+		return nil, err
+	}
+	return &v1.CompleteMyCicdIdentityBindResponse{Items: toProtoIdentities(items)}, nil
+}
+
+// ListCicdIdentities implements proto CicdStatsService/ListCicdIdentities（管理端）。
+func (s *StatsService) ListCicdIdentities(ctx context.Context, req *v1.ListCicdIdentitiesRequest) (*v1.ListCicdIdentitiesResponse, error) {
+	filter := biz.IdentityFilter{SourceID: req.GetSourceId(), UserID: req.GetUserId(), Login: req.GetLogin()}
+	items, total, err := s.uc.ListIdentities(ctx, filter, req.GetPage(), int64(req.GetPageSize()))
+	if err != nil {
+		return nil, err
+	}
+	resp := &v1.ListCicdIdentitiesResponse{Items: make([]*v1.CicdIdentity, 0, len(items)), Total: total}
+	for _, it := range items {
+		resp.Items = append(resp.Items, &v1.CicdIdentity{
+			SourceId: it.SourceID, SourceName: it.SourceName, Login: it.Login, Manual: it.Manual, Verified: it.Verified, Oauth: it.OAuth,
+			UserId: it.UserID, UserName: it.UserName, UpdateTime: timestamppb.New(it.UpdateTime),
+		})
+	}
+	return resp, nil
+}
+
+// ReleaseCicdIdentity implements proto CicdStatsService/ReleaseCicdIdentity（管理端：只解除，不代为绑定）。
+func (s *StatsService) ReleaseCicdIdentity(ctx context.Context, req *v1.ReleaseCicdIdentityRequest) (*v1.ReleaseCicdIdentityResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.uc.ReleaseIdentity(ctx, userID, req.GetSourceId(), req.GetLogin()); err != nil {
+		return nil, err
+	}
+	return &v1.ReleaseCicdIdentityResponse{}, nil
 }
 
 // ListMyCicdIdentities implements proto CicdStatsService/ListMyCicdIdentities.

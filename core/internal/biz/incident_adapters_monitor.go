@@ -50,12 +50,16 @@ func (m incidentAlerts) Feed(ctx context.Context, afterSeq int64, limit int) ([]
 	return signalsOf(items), nil
 }
 
-func (m incidentAlerts) FeedRange(ctx context.Context, afterSeq, untilSeq int64, limit int) ([]*bizincident.AlertSignal, error) {
-	items, err := m.feed.ListBetween(ctx, afterSeq, untilSeq, limit)
+func (m incidentAlerts) FeedRange(ctx context.Context, afterSeq, untilSeq int64, exclude []int64, limit int) ([]*bizincident.AlertSignal, error) {
+	items, err := m.feed.ListBetween(ctx, afterSeq, untilSeq, exclude, limit)
 	if err != nil {
 		return nil, err
 	}
 	return signalsOf(items), nil
+}
+
+func (m incidentAlerts) FeedSeqOlderThan(ctx context.Context, untilSeq int64, age time.Duration, span int64) (int64, error) {
+	return m.feed.LastSeqOlderThan(ctx, untilSeq, age, span)
 }
 
 func signalsOf(items []*bizmonitor.AlertFeedItem) []*bizincident.AlertSignal {

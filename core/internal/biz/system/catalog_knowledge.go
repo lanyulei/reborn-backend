@@ -6,7 +6,7 @@ package biz
 var catalogKnowledge = []MenuSpec{
 	{
 		Code: "knowledge",
-		Name: "知识库",
+		Name: "知识库首页",
 		// 首页 / 搜索 / 空间与文档浏览 / 版本 / 相关知识 / 检索反馈：进知识库即需要。
 		DefaultOps: []string{
 			"/knowledge.v1.KnowledgeSpaceService/ListSpaces",

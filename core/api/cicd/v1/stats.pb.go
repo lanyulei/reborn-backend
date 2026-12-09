@@ -1481,12 +1481,21 @@ func (x *GetCicdWorkbenchResponse) GetFeatures() map[string]bool {
 
 // CicdIdentity 一条账号映射。
 type CicdIdentity struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SourceId      string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
-	SourceName    string                 `protobuf:"bytes,2,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`
-	Login         string                 `protobuf:"bytes,3,opt,name=login,proto3" json:"login,omitempty"`
-	Email         string                 `protobuf:"bytes,4,opt,name=email,proto3" json:"email,omitempty"`
-	Manual        bool                   `protobuf:"varint,5,opt,name=manual,proto3" json:"manual,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	SourceId   string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	SourceName string                 `protobuf:"bytes,2,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`
+	Login      string                 `protobuf:"bytes,3,opt,name=login,proto3" json:"login,omitempty"`
+	Email      string                 `protobuf:"bytes,4,opt,name=email,proto3" json:"email,omitempty"`
+	Manual     bool                   `protobuf:"varint,5,opt,name=manual,proto3" json:"manual,omitempty"`
+	// verified 经代码平台授权登录验证过归属。
+	Verified bool `protobuf:"varint,6,opt,name=verified,proto3" json:"verified,omitempty"`
+	// oauth 所属代码源配置了 OAuth 应用：绑定须走授权验证，评论命令只认已验证的绑定。
+	Oauth bool `protobuf:"varint,7,opt,name=oauth,proto3" json:"oauth,omitempty"`
+	// user_id / user_name 绑定的平台用户（管理端列表返回）。
+	UserId   string `protobuf:"bytes,8,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	UserName string `protobuf:"bytes,9,opt,name=user_name,json=userName,proto3" json:"user_name,omitempty"`
+	// update_time 绑定 / 最近一次变更的时间。
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1556,6 +1565,452 @@ func (x *CicdIdentity) GetManual() bool {
 	return false
 }
 
+func (x *CicdIdentity) GetVerified() bool {
+	if x != nil {
+		return x.Verified
+	}
+	return false
+}
+
+func (x *CicdIdentity) GetOauth() bool {
+	if x != nil {
+		return x.Oauth
+	}
+	return false
+}
+
+func (x *CicdIdentity) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *CicdIdentity) GetUserName() string {
+	if x != nil {
+		return x.UserName
+	}
+	return ""
+}
+
+func (x *CicdIdentity) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+type StartMyCicdIdentityBindRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// source_id 代码源 ID。
+	SourceId      string `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartMyCicdIdentityBindRequest) Reset() {
+	*x = StartMyCicdIdentityBindRequest{}
+	mi := &file_cicd_v1_stats_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartMyCicdIdentityBindRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartMyCicdIdentityBindRequest) ProtoMessage() {}
+
+func (x *StartMyCicdIdentityBindRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_stats_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartMyCicdIdentityBindRequest.ProtoReflect.Descriptor instead.
+func (*StartMyCicdIdentityBindRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *StartMyCicdIdentityBindRequest) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
+type StartMyCicdIdentityBindResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// url 代码平台的授权地址。
+	Url           string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartMyCicdIdentityBindResponse) Reset() {
+	*x = StartMyCicdIdentityBindResponse{}
+	mi := &file_cicd_v1_stats_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartMyCicdIdentityBindResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartMyCicdIdentityBindResponse) ProtoMessage() {}
+
+func (x *StartMyCicdIdentityBindResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_stats_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartMyCicdIdentityBindResponse.ProtoReflect.Descriptor instead.
+func (*StartMyCicdIdentityBindResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *StartMyCicdIdentityBindResponse) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+type CompleteMyCicdIdentityBindRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// state 代码平台跳回时带回的 state。
+	State string `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// code 代码平台跳回时带回的授权码。
+	Code          string `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteMyCicdIdentityBindRequest) Reset() {
+	*x = CompleteMyCicdIdentityBindRequest{}
+	mi := &file_cicd_v1_stats_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteMyCicdIdentityBindRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteMyCicdIdentityBindRequest) ProtoMessage() {}
+
+func (x *CompleteMyCicdIdentityBindRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_stats_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteMyCicdIdentityBindRequest.ProtoReflect.Descriptor instead.
+func (*CompleteMyCicdIdentityBindRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *CompleteMyCicdIdentityBindRequest) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *CompleteMyCicdIdentityBindRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+type CompleteMyCicdIdentityBindResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*CicdIdentity        `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteMyCicdIdentityBindResponse) Reset() {
+	*x = CompleteMyCicdIdentityBindResponse{}
+	mi := &file_cicd_v1_stats_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteMyCicdIdentityBindResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteMyCicdIdentityBindResponse) ProtoMessage() {}
+
+func (x *CompleteMyCicdIdentityBindResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_stats_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteMyCicdIdentityBindResponse.ProtoReflect.Descriptor instead.
+func (*CompleteMyCicdIdentityBindResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *CompleteMyCicdIdentityBindResponse) GetItems() []*CicdIdentity {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type ListCicdIdentitiesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// page 页码，从 1 起。
+	Page int64 `protobuf:"varint,1,opt,name=page,proto3" json:"page,omitempty"`
+	// page_size 每页数量，1-100。
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// source_id 按代码源过滤。
+	SourceId *string `protobuf:"bytes,3,opt,name=source_id,json=sourceId,proto3,oneof" json:"source_id,omitempty"`
+	// user_id 按平台用户过滤。
+	UserId *string `protobuf:"bytes,4,opt,name=user_id,json=userId,proto3,oneof" json:"user_id,omitempty"`
+	// login 代码平台登录名（模糊匹配）。
+	Login         *string `protobuf:"bytes,5,opt,name=login,proto3,oneof" json:"login,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCicdIdentitiesRequest) Reset() {
+	*x = ListCicdIdentitiesRequest{}
+	mi := &file_cicd_v1_stats_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCicdIdentitiesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCicdIdentitiesRequest) ProtoMessage() {}
+
+func (x *ListCicdIdentitiesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_stats_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCicdIdentitiesRequest.ProtoReflect.Descriptor instead.
+func (*ListCicdIdentitiesRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ListCicdIdentitiesRequest) GetPage() int64 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+func (x *ListCicdIdentitiesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListCicdIdentitiesRequest) GetSourceId() string {
+	if x != nil && x.SourceId != nil {
+		return *x.SourceId
+	}
+	return ""
+}
+
+func (x *ListCicdIdentitiesRequest) GetUserId() string {
+	if x != nil && x.UserId != nil {
+		return *x.UserId
+	}
+	return ""
+}
+
+func (x *ListCicdIdentitiesRequest) GetLogin() string {
+	if x != nil && x.Login != nil {
+		return *x.Login
+	}
+	return ""
+}
+
+type ListCicdIdentitiesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*CicdIdentity        `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Total         int64                  `protobuf:"varint,2,opt,name=total,proto3" json:"total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCicdIdentitiesResponse) Reset() {
+	*x = ListCicdIdentitiesResponse{}
+	mi := &file_cicd_v1_stats_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCicdIdentitiesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCicdIdentitiesResponse) ProtoMessage() {}
+
+func (x *ListCicdIdentitiesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_stats_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCicdIdentitiesResponse.ProtoReflect.Descriptor instead.
+func (*ListCicdIdentitiesResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListCicdIdentitiesResponse) GetItems() []*CicdIdentity {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListCicdIdentitiesResponse) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+type ReleaseCicdIdentityRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// source_id 代码源 ID。
+	SourceId string `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	// login 代码平台登录名。
+	Login         string `protobuf:"bytes,2,opt,name=login,proto3" json:"login,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseCicdIdentityRequest) Reset() {
+	*x = ReleaseCicdIdentityRequest{}
+	mi := &file_cicd_v1_stats_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseCicdIdentityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseCicdIdentityRequest) ProtoMessage() {}
+
+func (x *ReleaseCicdIdentityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_stats_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseCicdIdentityRequest.ProtoReflect.Descriptor instead.
+func (*ReleaseCicdIdentityRequest) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ReleaseCicdIdentityRequest) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
+func (x *ReleaseCicdIdentityRequest) GetLogin() string {
+	if x != nil {
+		return x.Login
+	}
+	return ""
+}
+
+type ReleaseCicdIdentityResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseCicdIdentityResponse) Reset() {
+	*x = ReleaseCicdIdentityResponse{}
+	mi := &file_cicd_v1_stats_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseCicdIdentityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseCicdIdentityResponse) ProtoMessage() {}
+
+func (x *ReleaseCicdIdentityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_stats_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseCicdIdentityResponse.ProtoReflect.Descriptor instead.
+func (*ReleaseCicdIdentityResponse) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{29}
+}
+
 type ListMyCicdIdentitiesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1564,7 +2019,7 @@ type ListMyCicdIdentitiesRequest struct {
 
 func (x *ListMyCicdIdentitiesRequest) Reset() {
 	*x = ListMyCicdIdentitiesRequest{}
-	mi := &file_cicd_v1_stats_proto_msgTypes[22]
+	mi := &file_cicd_v1_stats_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1576,7 +2031,7 @@ func (x *ListMyCicdIdentitiesRequest) String() string {
 func (*ListMyCicdIdentitiesRequest) ProtoMessage() {}
 
 func (x *ListMyCicdIdentitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_stats_proto_msgTypes[22]
+	mi := &file_cicd_v1_stats_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1589,7 +2044,7 @@ func (x *ListMyCicdIdentitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyCicdIdentitiesRequest.ProtoReflect.Descriptor instead.
 func (*ListMyCicdIdentitiesRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{22}
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{30}
 }
 
 type ListMyCicdIdentitiesResponse struct {
@@ -1602,7 +2057,7 @@ type ListMyCicdIdentitiesResponse struct {
 
 func (x *ListMyCicdIdentitiesResponse) Reset() {
 	*x = ListMyCicdIdentitiesResponse{}
-	mi := &file_cicd_v1_stats_proto_msgTypes[23]
+	mi := &file_cicd_v1_stats_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1614,7 +2069,7 @@ func (x *ListMyCicdIdentitiesResponse) String() string {
 func (*ListMyCicdIdentitiesResponse) ProtoMessage() {}
 
 func (x *ListMyCicdIdentitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_stats_proto_msgTypes[23]
+	mi := &file_cicd_v1_stats_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1627,7 +2082,7 @@ func (x *ListMyCicdIdentitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyCicdIdentitiesResponse.ProtoReflect.Descriptor instead.
 func (*ListMyCicdIdentitiesResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{23}
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListMyCicdIdentitiesResponse) GetItems() []*CicdIdentity {
@@ -1649,7 +2104,7 @@ type BindMyCicdIdentityRequest struct {
 
 func (x *BindMyCicdIdentityRequest) Reset() {
 	*x = BindMyCicdIdentityRequest{}
-	mi := &file_cicd_v1_stats_proto_msgTypes[24]
+	mi := &file_cicd_v1_stats_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1661,7 +2116,7 @@ func (x *BindMyCicdIdentityRequest) String() string {
 func (*BindMyCicdIdentityRequest) ProtoMessage() {}
 
 func (x *BindMyCicdIdentityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_stats_proto_msgTypes[24]
+	mi := &file_cicd_v1_stats_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1674,7 +2129,7 @@ func (x *BindMyCicdIdentityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BindMyCicdIdentityRequest.ProtoReflect.Descriptor instead.
 func (*BindMyCicdIdentityRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{24}
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *BindMyCicdIdentityRequest) GetSourceId() string {
@@ -1700,7 +2155,7 @@ type BindMyCicdIdentityResponse struct {
 
 func (x *BindMyCicdIdentityResponse) Reset() {
 	*x = BindMyCicdIdentityResponse{}
-	mi := &file_cicd_v1_stats_proto_msgTypes[25]
+	mi := &file_cicd_v1_stats_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1712,7 +2167,7 @@ func (x *BindMyCicdIdentityResponse) String() string {
 func (*BindMyCicdIdentityResponse) ProtoMessage() {}
 
 func (x *BindMyCicdIdentityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_stats_proto_msgTypes[25]
+	mi := &file_cicd_v1_stats_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1725,7 +2180,7 @@ func (x *BindMyCicdIdentityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BindMyCicdIdentityResponse.ProtoReflect.Descriptor instead.
 func (*BindMyCicdIdentityResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{25}
+	return file_cicd_v1_stats_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *BindMyCicdIdentityResponse) GetItems() []*CicdIdentity {
@@ -1868,14 +2323,51 @@ const file_cicd_v1_stats_proto_rawDesc = "" +
 	"\bfeatures\x18\a \x03(\v2/.cicd.v1.GetCicdWorkbenchResponse.FeaturesEntryR\bfeatures\x1a;\n" +
 	"\rFeaturesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"\x90\x01\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"\xb5\x02\n" +
 	"\fCicdIdentity\x12\x1b\n" +
 	"\tsource_id\x18\x01 \x01(\tR\bsourceId\x12\x1f\n" +
 	"\vsource_name\x18\x02 \x01(\tR\n" +
 	"sourceName\x12\x14\n" +
 	"\x05login\x18\x03 \x01(\tR\x05login\x12\x14\n" +
 	"\x05email\x18\x04 \x01(\tR\x05email\x12\x16\n" +
-	"\x06manual\x18\x05 \x01(\bR\x06manual\"\x1d\n" +
+	"\x06manual\x18\x05 \x01(\bR\x06manual\x12\x1a\n" +
+	"\bverified\x18\x06 \x01(\bR\bverified\x12\x14\n" +
+	"\x05oauth\x18\a \x01(\bR\x05oauth\x12\x17\n" +
+	"\auser_id\x18\b \x01(\tR\x06userId\x12\x1b\n" +
+	"\tuser_name\x18\t \x01(\tR\buserName\x12;\n" +
+	"\vupdate_time\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\"G\n" +
+	"\x1eStartMyCicdIdentityBindRequest\x12%\n" +
+	"\tsource_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\bsourceId\"3\n" +
+	"\x1fStartMyCicdIdentityBindResponse\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"e\n" +
+	"!CompleteMyCicdIdentityBindRequest\x12 \n" +
+	"\x05state\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x10\x18\x80\x01R\x05state\x12\x1e\n" +
+	"\x04code\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x10R\x04code\"Q\n" +
+	"\"CompleteMyCicdIdentityBindResponse\x12+\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.cicd.v1.CicdIdentityR\x05items\"\xfd\x01\n" +
+	"\x19ListCicdIdentitiesRequest\x12\x1b\n" +
+	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
+	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12*\n" +
+	"\tsource_id\x18\x03 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\bsourceId\x88\x01\x01\x12&\n" +
+	"\auser_id\x18\x04 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x01R\x06userId\x88\x01\x01\x12#\n" +
+	"\x05login\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01H\x02R\x05login\x88\x01\x01B\f\n" +
+	"\n" +
+	"_source_idB\n" +
+	"\n" +
+	"\b_user_idB\b\n" +
+	"\x06_login\"_\n" +
+	"\x1aListCicdIdentitiesResponse\x12+\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.cicd.v1.CicdIdentityR\x05items\x12\x14\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total\"e\n" +
+	"\x1aReleaseCicdIdentityRequest\x12%\n" +
+	"\tsource_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\bsourceId\x12 \n" +
+	"\x05login\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x05login\"\x1d\n" +
+	"\x1bReleaseCicdIdentityResponse\"\x1d\n" +
 	"\x1bListMyCicdIdentitiesRequest\"K\n" +
 	"\x1cListMyCicdIdentitiesResponse\x12+\n" +
 	"\x05items\x18\x01 \x03(\v2\x15.cicd.v1.CicdIdentityR\x05items\"b\n" +
@@ -1883,14 +2375,18 @@ const file_cicd_v1_stats_proto_rawDesc = "" +
 	"\tsource_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\bsourceId\x12\x1e\n" +
 	"\x05login\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x05login\"I\n" +
 	"\x1aBindMyCicdIdentityResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.cicd.v1.CicdIdentityR\x05items2\x9a\x0e\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.cicd.v1.CicdIdentityR\x05items2\xba\x15\n" +
 	"\x10CicdStatsService\x12\x9a\x01\n" +
 	"\fGetCicdStats\x12\x1c.cicd.v1.GetCicdStatsRequest\x1a\x1d.cicd.v1.GetCicdStatsResponse\"M\xc2\xf3\x18\x12查询交付统计\xca\xf3\x18\x19cicd.stats.get_cicd_stats\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/cicd/stats\x12\xa9\x01\n" +
 	"\x0fGetCicdOverview\x12\x1f.cicd.v1.GetCicdOverviewRequest\x1a .cicd.v1.GetCicdOverviewResponse\"S\xc2\xf3\x18\x12查询交付总览\xca\xf3\x18\x1ccicd.stats.get_cicd_overview\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cicd/overview\x12\xc1\x01\n" +
 	"\x12SetCicdMaintenance\x12\".cicd.v1.SetCicdMaintenanceRequest\x1a#.cicd.v1.SetCicdMaintenanceResponse\"b\xc2\xf3\x18\x18设置交付维护模式\xca\xf3\x18\x1fcicd.stats.set_cicd_maintenance\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/cicd/maintenance\x12\xb1\x01\n" +
 	"\x10GetCicdWorkbench\x12 .cicd.v1.GetCicdWorkbenchRequest\x1a!.cicd.v1.GetCicdWorkbenchResponse\"X\xc2\xf3\x18\x15查询交付工作台\xca\xf3\x18\x1dcicd.stats.get_cicd_workbench\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/cicd/workbench\x12\xd1\x01\n" +
 	"\x14ListMyCicdIdentities\x12$.cicd.v1.ListMyCicdIdentitiesRequest\x1a%.cicd.v1.ListMyCicdIdentitiesResponse\"l\xc2\xf3\x18\x1e查询我的代码平台账号\xca\xf3\x18\"cicd.stats.list_my_cicd_identities\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/cicd/my-identity\x12\xcc\x01\n" +
-	"\x12BindMyCicdIdentity\x12\".cicd.v1.BindMyCicdIdentityRequest\x1a#.cicd.v1.BindMyCicdIdentityResponse\"m\xc2\xf3\x18\x1e绑定我的代码平台账号\xca\xf3\x18 cicd.stats.bind_my_cicd_identity\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/cicd/my-identity\x12\xaf\x01\n" +
+	"\x12BindMyCicdIdentity\x12\".cicd.v1.BindMyCicdIdentityRequest\x1a#.cicd.v1.BindMyCicdIdentityResponse\"m\xc2\xf3\x18\x1e绑定我的代码平台账号\xca\xf3\x18 cicd.stats.bind_my_cicd_identity\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/cicd/my-identity\x12\xf6\x01\n" +
+	"\x17StartMyCicdIdentityBind\x12'.cicd.v1.StartMyCicdIdentityBindRequest\x1a(.cicd.v1.StartMyCicdIdentityBindResponse\"\x87\x01\xc2\xf3\x18$发起代码平台账号授权绑定\xca\xf3\x18&cicd.stats.start_my_cicd_identity_bind\xd0\xf3\x18\x01\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/cicd/my-identity/authorize\x12\x81\x02\n" +
+	"\x1aCompleteMyCicdIdentityBind\x12*.cicd.v1.CompleteMyCicdIdentityBindRequest\x1a+.cicd.v1.CompleteMyCicdIdentityBindResponse\"\x89\x01\xc2\xf3\x18$完成代码平台账号授权绑定\xca\xf3\x18)cicd.stats.complete_my_cicd_identity_bind\xd0\xf3\x18\x01\x80\xf4\x18\x01\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/cicd/my-identity/callback\x12\xc9\x01\n" +
+	"\x12ListCicdIdentities\x12\".cicd.v1.ListCicdIdentitiesRequest\x1a#.cicd.v1.ListCicdIdentitiesResponse\"j\xc2\xf3\x18\x1e查询代码平台账号绑定\xca\xf3\x18\x1fcicd.stats.list_cicd_identities\xd0\xf3\x18\x01\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cicd/identity\x12\xd4\x01\n" +
+	"\x13ReleaseCicdIdentity\x12#.cicd.v1.ReleaseCicdIdentityRequest\x1a$.cicd.v1.ReleaseCicdIdentityResponse\"r\xc2\xf3\x18\x1e解除代码平台账号绑定\xca\xf3\x18 cicd.stats.release_cicd_identity\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/cicd/identity:release\x12\xaf\x01\n" +
 	"\x0fGetCicdFeatures\x12\x1f.cicd.v1.GetCicdFeaturesRequest\x1a .cicd.v1.GetCicdFeaturesResponse\"Y\xc2\xf3\x18\x18查询交付功能开关\xca\xf3\x18\x1ccicd.stats.get_cicd_features\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cicd/features\x12\xb2\x01\n" +
 	"\x0fSetCicdFeatures\x12\x1f.cicd.v1.SetCicdFeaturesRequest\x1a .cicd.v1.SetCicdFeaturesResponse\"\\\xc2\xf3\x18\x18设置交付功能开关\xca\xf3\x18\x1ccicd.stats.set_cicd_features\x82\xd3\xe4\x93\x02\x1a:\x01*\x1a\x15/api/v1/cicd/features\x12\x9a\x01\n" +
 	"\fGetCicdProbe\x12\x1c.cicd.v1.GetCicdProbeRequest\x1a\x1d.cicd.v1.GetCicdProbeResponse\"M\xc2\xf3\x18\x12查询交付探针\xca\xf3\x18\x19cicd.stats.get_cicd_probe\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/cicd/probe\x12\x9d\x01\n" +
@@ -1908,41 +2404,49 @@ func file_cicd_v1_stats_proto_rawDescGZIP() []byte {
 	return file_cicd_v1_stats_proto_rawDescData
 }
 
-var file_cicd_v1_stats_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_cicd_v1_stats_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_cicd_v1_stats_proto_goTypes = []any{
-	(*CicdTrendPoint)(nil),               // 0: cicd.v1.CicdTrendPoint
-	(*CicdNamedCount)(nil),               // 1: cicd.v1.CicdNamedCount
-	(*GetCicdStatsRequest)(nil),          // 2: cicd.v1.GetCicdStatsRequest
-	(*GetCicdStatsResponse)(nil),         // 3: cicd.v1.GetCicdStatsResponse
-	(*GetCicdOverviewRequest)(nil),       // 4: cicd.v1.GetCicdOverviewRequest
-	(*GetCicdOverviewResponse)(nil),      // 5: cicd.v1.GetCicdOverviewResponse
-	(*CicdProbeStatus)(nil),              // 6: cicd.v1.CicdProbeStatus
-	(*GetCicdFeaturesRequest)(nil),       // 7: cicd.v1.GetCicdFeaturesRequest
-	(*GetCicdFeaturesResponse)(nil),      // 8: cicd.v1.GetCicdFeaturesResponse
-	(*SetCicdFeaturesRequest)(nil),       // 9: cicd.v1.SetCicdFeaturesRequest
-	(*SetCicdFeaturesResponse)(nil),      // 10: cicd.v1.SetCicdFeaturesResponse
-	(*GetCicdProbeRequest)(nil),          // 11: cicd.v1.GetCicdProbeRequest
-	(*GetCicdProbeResponse)(nil),         // 12: cicd.v1.GetCicdProbeResponse
-	(*SetCicdProbeRequest)(nil),          // 13: cicd.v1.SetCicdProbeRequest
-	(*SetCicdProbeResponse)(nil),         // 14: cicd.v1.SetCicdProbeResponse
-	(*SetCicdMaintenanceRequest)(nil),    // 15: cicd.v1.SetCicdMaintenanceRequest
-	(*SetCicdMaintenanceResponse)(nil),   // 16: cicd.v1.SetCicdMaintenanceResponse
-	(*CicdWorkbenchApp)(nil),             // 17: cicd.v1.CicdWorkbenchApp
-	(*CicdPendingItem)(nil),              // 18: cicd.v1.CicdPendingItem
-	(*GetCicdWorkbenchRequest)(nil),      // 19: cicd.v1.GetCicdWorkbenchRequest
-	(*GetCicdWorkbenchResponse)(nil),     // 20: cicd.v1.GetCicdWorkbenchResponse
-	(*CicdIdentity)(nil),                 // 21: cicd.v1.CicdIdentity
-	(*ListMyCicdIdentitiesRequest)(nil),  // 22: cicd.v1.ListMyCicdIdentitiesRequest
-	(*ListMyCicdIdentitiesResponse)(nil), // 23: cicd.v1.ListMyCicdIdentitiesResponse
-	(*BindMyCicdIdentityRequest)(nil),    // 24: cicd.v1.BindMyCicdIdentityRequest
-	(*BindMyCicdIdentityResponse)(nil),   // 25: cicd.v1.BindMyCicdIdentityResponse
-	nil,                                  // 26: cicd.v1.GetCicdFeaturesResponse.FeaturesEntry
-	nil,                                  // 27: cicd.v1.SetCicdFeaturesRequest.FeaturesEntry
-	nil,                                  // 28: cicd.v1.SetCicdFeaturesResponse.FeaturesEntry
-	nil,                                  // 29: cicd.v1.GetCicdWorkbenchResponse.FeaturesEntry
-	(*timestamppb.Timestamp)(nil),        // 30: google.protobuf.Timestamp
-	(*CicdApplication)(nil),              // 31: cicd.v1.CicdApplication
-	(*CicdRelease)(nil),                  // 32: cicd.v1.CicdRelease
+	(*CicdTrendPoint)(nil),                     // 0: cicd.v1.CicdTrendPoint
+	(*CicdNamedCount)(nil),                     // 1: cicd.v1.CicdNamedCount
+	(*GetCicdStatsRequest)(nil),                // 2: cicd.v1.GetCicdStatsRequest
+	(*GetCicdStatsResponse)(nil),               // 3: cicd.v1.GetCicdStatsResponse
+	(*GetCicdOverviewRequest)(nil),             // 4: cicd.v1.GetCicdOverviewRequest
+	(*GetCicdOverviewResponse)(nil),            // 5: cicd.v1.GetCicdOverviewResponse
+	(*CicdProbeStatus)(nil),                    // 6: cicd.v1.CicdProbeStatus
+	(*GetCicdFeaturesRequest)(nil),             // 7: cicd.v1.GetCicdFeaturesRequest
+	(*GetCicdFeaturesResponse)(nil),            // 8: cicd.v1.GetCicdFeaturesResponse
+	(*SetCicdFeaturesRequest)(nil),             // 9: cicd.v1.SetCicdFeaturesRequest
+	(*SetCicdFeaturesResponse)(nil),            // 10: cicd.v1.SetCicdFeaturesResponse
+	(*GetCicdProbeRequest)(nil),                // 11: cicd.v1.GetCicdProbeRequest
+	(*GetCicdProbeResponse)(nil),               // 12: cicd.v1.GetCicdProbeResponse
+	(*SetCicdProbeRequest)(nil),                // 13: cicd.v1.SetCicdProbeRequest
+	(*SetCicdProbeResponse)(nil),               // 14: cicd.v1.SetCicdProbeResponse
+	(*SetCicdMaintenanceRequest)(nil),          // 15: cicd.v1.SetCicdMaintenanceRequest
+	(*SetCicdMaintenanceResponse)(nil),         // 16: cicd.v1.SetCicdMaintenanceResponse
+	(*CicdWorkbenchApp)(nil),                   // 17: cicd.v1.CicdWorkbenchApp
+	(*CicdPendingItem)(nil),                    // 18: cicd.v1.CicdPendingItem
+	(*GetCicdWorkbenchRequest)(nil),            // 19: cicd.v1.GetCicdWorkbenchRequest
+	(*GetCicdWorkbenchResponse)(nil),           // 20: cicd.v1.GetCicdWorkbenchResponse
+	(*CicdIdentity)(nil),                       // 21: cicd.v1.CicdIdentity
+	(*StartMyCicdIdentityBindRequest)(nil),     // 22: cicd.v1.StartMyCicdIdentityBindRequest
+	(*StartMyCicdIdentityBindResponse)(nil),    // 23: cicd.v1.StartMyCicdIdentityBindResponse
+	(*CompleteMyCicdIdentityBindRequest)(nil),  // 24: cicd.v1.CompleteMyCicdIdentityBindRequest
+	(*CompleteMyCicdIdentityBindResponse)(nil), // 25: cicd.v1.CompleteMyCicdIdentityBindResponse
+	(*ListCicdIdentitiesRequest)(nil),          // 26: cicd.v1.ListCicdIdentitiesRequest
+	(*ListCicdIdentitiesResponse)(nil),         // 27: cicd.v1.ListCicdIdentitiesResponse
+	(*ReleaseCicdIdentityRequest)(nil),         // 28: cicd.v1.ReleaseCicdIdentityRequest
+	(*ReleaseCicdIdentityResponse)(nil),        // 29: cicd.v1.ReleaseCicdIdentityResponse
+	(*ListMyCicdIdentitiesRequest)(nil),        // 30: cicd.v1.ListMyCicdIdentitiesRequest
+	(*ListMyCicdIdentitiesResponse)(nil),       // 31: cicd.v1.ListMyCicdIdentitiesResponse
+	(*BindMyCicdIdentityRequest)(nil),          // 32: cicd.v1.BindMyCicdIdentityRequest
+	(*BindMyCicdIdentityResponse)(nil),         // 33: cicd.v1.BindMyCicdIdentityResponse
+	nil,                                        // 34: cicd.v1.GetCicdFeaturesResponse.FeaturesEntry
+	nil,                                        // 35: cicd.v1.SetCicdFeaturesRequest.FeaturesEntry
+	nil,                                        // 36: cicd.v1.SetCicdFeaturesResponse.FeaturesEntry
+	nil,                                        // 37: cicd.v1.GetCicdWorkbenchResponse.FeaturesEntry
+	(*timestamppb.Timestamp)(nil),              // 38: google.protobuf.Timestamp
+	(*CicdApplication)(nil),                    // 39: cicd.v1.CicdApplication
+	(*CicdRelease)(nil),                        // 40: cicd.v1.CicdRelease
 }
 var file_cicd_v1_stats_proto_depIdxs = []int32{
 	0,  // 0: cicd.v1.GetCicdStatsResponse.trend:type_name -> cicd.v1.CicdTrendPoint
@@ -1950,45 +2454,56 @@ var file_cicd_v1_stats_proto_depIdxs = []int32{
 	1,  // 2: cicd.v1.GetCicdStatsResponse.top_failed_jobs:type_name -> cicd.v1.CicdNamedCount
 	1,  // 3: cicd.v1.GetCicdStatsResponse.by_trigger:type_name -> cicd.v1.CicdNamedCount
 	6,  // 4: cicd.v1.GetCicdOverviewResponse.probe:type_name -> cicd.v1.CicdProbeStatus
-	30, // 5: cicd.v1.CicdProbeStatus.last_time:type_name -> google.protobuf.Timestamp
-	26, // 6: cicd.v1.GetCicdFeaturesResponse.features:type_name -> cicd.v1.GetCicdFeaturesResponse.FeaturesEntry
-	27, // 7: cicd.v1.SetCicdFeaturesRequest.features:type_name -> cicd.v1.SetCicdFeaturesRequest.FeaturesEntry
-	28, // 8: cicd.v1.SetCicdFeaturesResponse.features:type_name -> cicd.v1.SetCicdFeaturesResponse.FeaturesEntry
+	38, // 5: cicd.v1.CicdProbeStatus.last_time:type_name -> google.protobuf.Timestamp
+	34, // 6: cicd.v1.GetCicdFeaturesResponse.features:type_name -> cicd.v1.GetCicdFeaturesResponse.FeaturesEntry
+	35, // 7: cicd.v1.SetCicdFeaturesRequest.features:type_name -> cicd.v1.SetCicdFeaturesRequest.FeaturesEntry
+	36, // 8: cicd.v1.SetCicdFeaturesResponse.features:type_name -> cicd.v1.SetCicdFeaturesResponse.FeaturesEntry
 	6,  // 9: cicd.v1.GetCicdProbeResponse.probe:type_name -> cicd.v1.CicdProbeStatus
 	6,  // 10: cicd.v1.SetCicdProbeResponse.probe:type_name -> cicd.v1.CicdProbeStatus
-	31, // 11: cicd.v1.CicdWorkbenchApp.app:type_name -> cicd.v1.CicdApplication
-	30, // 12: cicd.v1.CicdPendingItem.time:type_name -> google.protobuf.Timestamp
+	39, // 11: cicd.v1.CicdWorkbenchApp.app:type_name -> cicd.v1.CicdApplication
+	38, // 12: cicd.v1.CicdPendingItem.time:type_name -> google.protobuf.Timestamp
 	17, // 13: cicd.v1.GetCicdWorkbenchResponse.apps:type_name -> cicd.v1.CicdWorkbenchApp
 	18, // 14: cicd.v1.GetCicdWorkbenchResponse.pending:type_name -> cicd.v1.CicdPendingItem
-	32, // 15: cicd.v1.GetCicdWorkbenchResponse.recent_releases:type_name -> cicd.v1.CicdRelease
-	29, // 16: cicd.v1.GetCicdWorkbenchResponse.features:type_name -> cicd.v1.GetCicdWorkbenchResponse.FeaturesEntry
-	21, // 17: cicd.v1.ListMyCicdIdentitiesResponse.items:type_name -> cicd.v1.CicdIdentity
-	21, // 18: cicd.v1.BindMyCicdIdentityResponse.items:type_name -> cicd.v1.CicdIdentity
-	2,  // 19: cicd.v1.CicdStatsService.GetCicdStats:input_type -> cicd.v1.GetCicdStatsRequest
-	4,  // 20: cicd.v1.CicdStatsService.GetCicdOverview:input_type -> cicd.v1.GetCicdOverviewRequest
-	15, // 21: cicd.v1.CicdStatsService.SetCicdMaintenance:input_type -> cicd.v1.SetCicdMaintenanceRequest
-	19, // 22: cicd.v1.CicdStatsService.GetCicdWorkbench:input_type -> cicd.v1.GetCicdWorkbenchRequest
-	22, // 23: cicd.v1.CicdStatsService.ListMyCicdIdentities:input_type -> cicd.v1.ListMyCicdIdentitiesRequest
-	24, // 24: cicd.v1.CicdStatsService.BindMyCicdIdentity:input_type -> cicd.v1.BindMyCicdIdentityRequest
-	7,  // 25: cicd.v1.CicdStatsService.GetCicdFeatures:input_type -> cicd.v1.GetCicdFeaturesRequest
-	9,  // 26: cicd.v1.CicdStatsService.SetCicdFeatures:input_type -> cicd.v1.SetCicdFeaturesRequest
-	11, // 27: cicd.v1.CicdStatsService.GetCicdProbe:input_type -> cicd.v1.GetCicdProbeRequest
-	13, // 28: cicd.v1.CicdStatsService.SetCicdProbe:input_type -> cicd.v1.SetCicdProbeRequest
-	3,  // 29: cicd.v1.CicdStatsService.GetCicdStats:output_type -> cicd.v1.GetCicdStatsResponse
-	5,  // 30: cicd.v1.CicdStatsService.GetCicdOverview:output_type -> cicd.v1.GetCicdOverviewResponse
-	16, // 31: cicd.v1.CicdStatsService.SetCicdMaintenance:output_type -> cicd.v1.SetCicdMaintenanceResponse
-	20, // 32: cicd.v1.CicdStatsService.GetCicdWorkbench:output_type -> cicd.v1.GetCicdWorkbenchResponse
-	23, // 33: cicd.v1.CicdStatsService.ListMyCicdIdentities:output_type -> cicd.v1.ListMyCicdIdentitiesResponse
-	25, // 34: cicd.v1.CicdStatsService.BindMyCicdIdentity:output_type -> cicd.v1.BindMyCicdIdentityResponse
-	8,  // 35: cicd.v1.CicdStatsService.GetCicdFeatures:output_type -> cicd.v1.GetCicdFeaturesResponse
-	10, // 36: cicd.v1.CicdStatsService.SetCicdFeatures:output_type -> cicd.v1.SetCicdFeaturesResponse
-	12, // 37: cicd.v1.CicdStatsService.GetCicdProbe:output_type -> cicd.v1.GetCicdProbeResponse
-	14, // 38: cicd.v1.CicdStatsService.SetCicdProbe:output_type -> cicd.v1.SetCicdProbeResponse
-	29, // [29:39] is the sub-list for method output_type
-	19, // [19:29] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	40, // 15: cicd.v1.GetCicdWorkbenchResponse.recent_releases:type_name -> cicd.v1.CicdRelease
+	37, // 16: cicd.v1.GetCicdWorkbenchResponse.features:type_name -> cicd.v1.GetCicdWorkbenchResponse.FeaturesEntry
+	38, // 17: cicd.v1.CicdIdentity.update_time:type_name -> google.protobuf.Timestamp
+	21, // 18: cicd.v1.CompleteMyCicdIdentityBindResponse.items:type_name -> cicd.v1.CicdIdentity
+	21, // 19: cicd.v1.ListCicdIdentitiesResponse.items:type_name -> cicd.v1.CicdIdentity
+	21, // 20: cicd.v1.ListMyCicdIdentitiesResponse.items:type_name -> cicd.v1.CicdIdentity
+	21, // 21: cicd.v1.BindMyCicdIdentityResponse.items:type_name -> cicd.v1.CicdIdentity
+	2,  // 22: cicd.v1.CicdStatsService.GetCicdStats:input_type -> cicd.v1.GetCicdStatsRequest
+	4,  // 23: cicd.v1.CicdStatsService.GetCicdOverview:input_type -> cicd.v1.GetCicdOverviewRequest
+	15, // 24: cicd.v1.CicdStatsService.SetCicdMaintenance:input_type -> cicd.v1.SetCicdMaintenanceRequest
+	19, // 25: cicd.v1.CicdStatsService.GetCicdWorkbench:input_type -> cicd.v1.GetCicdWorkbenchRequest
+	30, // 26: cicd.v1.CicdStatsService.ListMyCicdIdentities:input_type -> cicd.v1.ListMyCicdIdentitiesRequest
+	32, // 27: cicd.v1.CicdStatsService.BindMyCicdIdentity:input_type -> cicd.v1.BindMyCicdIdentityRequest
+	22, // 28: cicd.v1.CicdStatsService.StartMyCicdIdentityBind:input_type -> cicd.v1.StartMyCicdIdentityBindRequest
+	24, // 29: cicd.v1.CicdStatsService.CompleteMyCicdIdentityBind:input_type -> cicd.v1.CompleteMyCicdIdentityBindRequest
+	26, // 30: cicd.v1.CicdStatsService.ListCicdIdentities:input_type -> cicd.v1.ListCicdIdentitiesRequest
+	28, // 31: cicd.v1.CicdStatsService.ReleaseCicdIdentity:input_type -> cicd.v1.ReleaseCicdIdentityRequest
+	7,  // 32: cicd.v1.CicdStatsService.GetCicdFeatures:input_type -> cicd.v1.GetCicdFeaturesRequest
+	9,  // 33: cicd.v1.CicdStatsService.SetCicdFeatures:input_type -> cicd.v1.SetCicdFeaturesRequest
+	11, // 34: cicd.v1.CicdStatsService.GetCicdProbe:input_type -> cicd.v1.GetCicdProbeRequest
+	13, // 35: cicd.v1.CicdStatsService.SetCicdProbe:input_type -> cicd.v1.SetCicdProbeRequest
+	3,  // 36: cicd.v1.CicdStatsService.GetCicdStats:output_type -> cicd.v1.GetCicdStatsResponse
+	5,  // 37: cicd.v1.CicdStatsService.GetCicdOverview:output_type -> cicd.v1.GetCicdOverviewResponse
+	16, // 38: cicd.v1.CicdStatsService.SetCicdMaintenance:output_type -> cicd.v1.SetCicdMaintenanceResponse
+	20, // 39: cicd.v1.CicdStatsService.GetCicdWorkbench:output_type -> cicd.v1.GetCicdWorkbenchResponse
+	31, // 40: cicd.v1.CicdStatsService.ListMyCicdIdentities:output_type -> cicd.v1.ListMyCicdIdentitiesResponse
+	33, // 41: cicd.v1.CicdStatsService.BindMyCicdIdentity:output_type -> cicd.v1.BindMyCicdIdentityResponse
+	23, // 42: cicd.v1.CicdStatsService.StartMyCicdIdentityBind:output_type -> cicd.v1.StartMyCicdIdentityBindResponse
+	25, // 43: cicd.v1.CicdStatsService.CompleteMyCicdIdentityBind:output_type -> cicd.v1.CompleteMyCicdIdentityBindResponse
+	27, // 44: cicd.v1.CicdStatsService.ListCicdIdentities:output_type -> cicd.v1.ListCicdIdentitiesResponse
+	29, // 45: cicd.v1.CicdStatsService.ReleaseCicdIdentity:output_type -> cicd.v1.ReleaseCicdIdentityResponse
+	8,  // 46: cicd.v1.CicdStatsService.GetCicdFeatures:output_type -> cicd.v1.GetCicdFeaturesResponse
+	10, // 47: cicd.v1.CicdStatsService.SetCicdFeatures:output_type -> cicd.v1.SetCicdFeaturesResponse
+	12, // 48: cicd.v1.CicdStatsService.GetCicdProbe:output_type -> cicd.v1.GetCicdProbeResponse
+	14, // 49: cicd.v1.CicdStatsService.SetCicdProbe:output_type -> cicd.v1.SetCicdProbeResponse
+	36, // [36:50] is the sub-list for method output_type
+	22, // [22:36] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_cicd_v1_stats_proto_init() }
@@ -1999,13 +2514,14 @@ func file_cicd_v1_stats_proto_init() {
 	file_cicd_v1_application_proto_init()
 	file_cicd_v1_release_proto_init()
 	file_cicd_v1_stats_proto_msgTypes[2].OneofWrappers = []any{}
+	file_cicd_v1_stats_proto_msgTypes[26].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cicd_v1_stats_proto_rawDesc), len(file_cicd_v1_stats_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

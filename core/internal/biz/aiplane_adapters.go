@@ -47,7 +47,7 @@ func (a aiAccounts) Describe(ctx context.Context, id string) (*bizaiplane.Accoun
 		}
 		return nil, err
 	}
-	return &bizaiplane.Account{ID: u.ID, Username: u.Username, Nickname: u.Nickname, IsAdmin: u.IsAdmin, Enabled: u.Status == bizsystem.StatusEnabled}, nil
+	return &bizaiplane.Account{ID: u.ID, Username: u.Username, Nickname: u.Nickname, IsAdmin: u.IsAdmin, Enabled: u.Status == bizsystem.StatusEnabled, PasswordStamp: u.PasswordStamp}, nil
 }
 
 // ---------------------------------------------------------------------------

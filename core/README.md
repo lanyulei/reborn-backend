@@ -84,8 +84,9 @@ build / vet / lint / 单测，`make integration` 跑全仓集成测试。没有 
 `scripts/dev-env.sh`）；有 `.env` 则以它为准——注意它里面的 `REBORN_DATA_DATABASE_SOURCE` 指向哪个库，迁移就打到哪个库。
 以下是手工步骤。
 
-部署与运维文档：[安装](../docs/install.md)、[配置参考](../docs/configuration.md)、[升级](../docs/upgrade.md)、
-[备份与恢复](../docs/backup-restore.md)。
+部署与运维文档在前端仓库的 `frontend/deploy/docs/`：[安装](../../frontend/deploy/docs/install.md)、
+[配置参考](../../frontend/deploy/docs/configuration.md)、[升级](../../frontend/deploy/docs/upgrade.md)、
+[备份与恢复](../../frontend/deploy/docs/backup-restore.md)。
 
 ```bash
 # 1. 安装依赖与锁定版本的工具链

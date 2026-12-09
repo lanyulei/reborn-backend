@@ -40,7 +40,7 @@ var catalogIncident = []MenuSpec{
 			},
 			{
 				Code: "incident.list.handle",
-				Name: "处置",
+				Name: "处置故障",
 				// 状态流转、改等级、改指挥官 / 成员、评论、关联告警与变更、合并、开工单、重生成 AI 摘要；
 				// 是否有权操作这一条由故障域按角色（指挥官 / 处理人 / 管理员）再判一次。
 				Ops: []string{

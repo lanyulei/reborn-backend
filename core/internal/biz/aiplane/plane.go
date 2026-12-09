@@ -41,21 +41,22 @@ func (uc *PlaneUsecase) identity(caller Caller) planeid.Identity {
 	return planeid.Identity{UserID: caller.UserID, Username: caller.Username, Service: aicontract.ServiceCore, ClientIP: caller.ClientIP, IssuedAt: uc.now().Unix()}
 }
 
-// envelope 一元请求的信封：只带请求与操作者（一元接口不回环、不需要工具）。
-func (uc *PlaneUsecase) envelope(ctx context.Context, caller Caller, req proto.Message) (*aicontract.Envelope, error) {
+// envelope 一元请求的信封：只带请求与操作者（一元接口不回环、不需要工具）。同时返回操作者账号（nil = 账号已不存在），
+// 流式转发据此签委托令牌。
+func (uc *PlaneUsecase) envelope(ctx context.Context, caller Caller, req proto.Message) (*aicontract.Envelope, *Account, error) {
 	raw, err := protojson.Marshal(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	env := &aicontract.Envelope{Request: raw, CatalogVersion: uc.d.Catalog.Version()}
 	acc, err := uc.d.Accounts.Describe(ctx, caller.UserID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if acc != nil {
 		env.Actor = &aicontract.Actor{Username: acc.Username, Nickname: acc.Nickname, IsAdmin: acc.IsAdmin}
 	}
-	return env, nil
+	return env, acc, nil
 }
 
 // Forward 一元转发：返回响应消息的 protojson（service 层解到具体类型）。
@@ -63,7 +64,7 @@ func (uc *PlaneUsecase) Forward(ctx context.Context, caller Caller, operation st
 	if !uc.d.Plane.Configured() {
 		return nil, ErrPlaneUnavailable
 	}
-	env, err := uc.envelope(ctx, caller, req)
+	env, _, err := uc.envelope(ctx, caller, req)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +110,7 @@ func (uc *PlaneUsecase) Stream(ctx context.Context, caller Caller, in StreamInpu
 	if !uc.d.Plane.Configured() {
 		return nil, ErrPlaneUnavailable
 	}
-	env, err := uc.envelope(ctx, caller, in.Request)
+	env, acc, err := uc.envelope(ctx, caller, in.Request)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +135,8 @@ func (uc *PlaneUsecase) Stream(ctx context.Context, caller Caller, in StreamInpu
 		}
 		env.Context = &aicontract.ContextText{Module: module, Text: text}
 	}
-	token, err := uc.d.Delegator.SignDelegated(caller.UserID, caller.Username, in.ConversationID, uc.now(), aicontract.DelegatedStreamTTL)
+	// 委托令牌带签发时的口令指纹：用户口令在这一轮里被重置 / 修改，数据面的回环调用随之被拒。
+	token, err := uc.d.Delegator.SignDelegated(caller.UserID, caller.Username, acc.PasswordStamp, in.ConversationID, uc.now(), aicontract.DelegatedStreamTTL)
 	if err != nil {
 		return nil, err
 	}

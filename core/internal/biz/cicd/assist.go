@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -100,7 +101,7 @@ func (uc *AssistUsecase) Generate(ctx context.Context, userID string, in Generat
 		return nil, err
 	}
 	in.Description = strings.TrimSpace(in.Description)
-	if in.Description == "" || len(in.Description) > assistMaxDescLen {
+	if in.Description == "" || utf8.RuneCountInString(in.Description) > assistMaxDescLen {
 		return nil, detail(ErrInputsInvalid, "description must be 1-%d characters", assistMaxDescLen)
 	}
 	var app *Application

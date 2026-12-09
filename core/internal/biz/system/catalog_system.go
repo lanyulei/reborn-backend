@@ -33,12 +33,12 @@ var catalogSystem = []MenuSpec{
 			},
 			{
 				Code: "system.user.reset_password",
-				Name: "重置用户密码",
+				Name: "重置密码",
 				Ops:  []string{"/system.v1.UserService/ResetUserPassword"},
 			},
 			{
 				Code: "system.user.bind_role",
-				Name: "绑定用户角色",
+				Name: "角色绑定",
 				Ops: []string{
 					"/system.v1.UserService/ListUserRoles",
 					"/system.v1.UserService/BindUserRoles",
@@ -143,7 +143,7 @@ var catalogSystemAdmin = []MenuSpec{
 		DefaultOps: []string{
 			"/system.v1.SystemStatusService/GetSystemStatusOverview",
 		},
-		// 只读总览（依赖 / 可选能力 / 结构版本 / 引导清单），页内无功能元素
+		// 只读总览（依赖 / 可选能力 / 结构版本），页内无功能元素
 	},
 	{
 		Code: "system.config",
@@ -173,22 +173,22 @@ var catalogSystemAdmin = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "system.identity.create",
-				Name: "新建身份源",
+				Name: "新建登录方式",
 				Ops:  []string{"/system.v1.IdentityProviderService/CreateIdentityProvider"},
 			},
 			{
 				Code: "system.identity.edit",
-				Name: "编辑身份源",
+				Name: "编辑登录方式",
 				Ops:  []string{"/system.v1.IdentityProviderService/UpdateIdentityProvider"},
 			},
 			{
 				Code: "system.identity.status",
-				Name: "启停身份源",
+				Name: "启停登录方式",
 				Ops:  []string{"/system.v1.IdentityProviderService/SetIdentityProviderEnabled"},
 			},
 			{
 				Code: "system.identity.delete",
-				Name: "删除身份源",
+				Name: "删除登录方式",
 				Ops:  []string{"/system.v1.IdentityProviderService/DeleteIdentityProvider"},
 			},
 		},

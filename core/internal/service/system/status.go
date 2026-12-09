@@ -23,7 +23,6 @@ func (s *SystemStatusService) GetSystemStatusOverview(ctx context.Context, _ *v1
 	resp := &v1.GetSystemStatusOverviewResponse{
 		Components: make([]*v1.SystemComponent, 0, len(o.Components)),
 		Features:   make([]*v1.SystemFeature, 0, len(o.Features)),
-		Onboarding: make([]*v1.OnboardingItem, 0, len(o.Onboarding)),
 		Schema: &v1.SchemaStatus{
 			State:         o.Schema.State,
 			DbVersion:     int64(o.Schema.DBVersion),     //nolint:gosec // 版本号来自版本表的 bigint 列（非负），不会超出 int64
@@ -32,15 +31,17 @@ func (s *SystemStatusService) GetSystemStatusOverview(ctx context.Context, _ *v1
 			Dirty:         o.Schema.Dirty,
 		},
 		ForcePasswordChange: o.ForcePasswordChange,
+		AppVersion:          o.AppVersion,
+		DatabaseVersion:     o.DatabaseVersion,
 	}
 	for _, c := range o.Components {
-		resp.Components = append(resp.Components, &v1.SystemComponent{Name: c.Name, State: c.State, Reason: c.Reason})
+		resp.Components = append(resp.Components, &v1.SystemComponent{
+			Name: c.Name, State: c.State, Reason: c.Reason, Version: c.Version,
+			Instances: int32(c.Instances), //nolint:gosec // 在线实例数有上限（data 层一次最多取 500 行）
+		})
 	}
 	for _, f := range o.Features {
 		resp.Features = append(resp.Features, &v1.SystemFeature{Name: f.Name, State: f.State, Reason: f.Reason})
-	}
-	for _, it := range o.Onboarding {
-		resp.Onboarding = append(resp.Onboarding, &v1.OnboardingItem{Key: it.Key, Done: it.Done, Unknown: it.Unknown})
 	}
 	return resp, nil
 }

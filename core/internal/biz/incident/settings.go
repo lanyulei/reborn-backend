@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// maxChangeLookbackHours 变更关联回看小时数的上限：设置项与 ListChanges 的 lookback_h 同一个上限。
+const maxChangeLookbackHours = 72
+
 // settingsTTL 设置缓存时长：后台循环每轮都要读设置，不必每次查库；界面修改后至多延迟这么久生效。
 const settingsTTL = 30 * time.Second
 
@@ -153,7 +156,7 @@ func validateSettings(s *Settings) error {
 		{"auto_close_days", s.AutoCloseDays, 1, 90},
 		{"proposal_ttl_m", s.ProposalTTLMinutes, 5, 1440},
 		{"verify_window_m", s.VerifyWindowMinutes, 1, 120},
-		{"change_lookback_h", s.ChangeLookbackHours, 1, 168},
+		{"change_lookback_h", s.ChangeLookbackHours, 1, maxChangeLookbackHours},
 	}
 	for _, b := range bounds {
 		if b.v < b.lo || b.v > b.hi {
@@ -193,6 +196,8 @@ func (uc *SettingsUsecase) Get(ctx context.Context) (*Settings, error) {
 	}
 	s := DefaultSettings()
 	s.merge(saved)
+	// 上限由 168 收到 72 之前保存的值：读取时按上限返回，界面拿到的值可以原样保存。
+	s.ChangeLookbackHours = min(s.ChangeLookbackHours, maxChangeLookbackHours)
 	uc.mu.Lock()
 	uc.cached, uc.expires = s, uc.now().Add(settingsTTL)
 	uc.mu.Unlock()

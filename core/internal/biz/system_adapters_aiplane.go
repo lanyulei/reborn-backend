@@ -37,16 +37,21 @@ func (p aiPlaneProbe) AIPlaneState(ctx context.Context) bizsystem.AIPlaneState {
 	return bizsystem.AIPlaneState{Configured: true, Reachable: true, ModelEnabled: st.ModelEnabled}
 }
 
+// AppVersion 本进程的程序版本（cmd/server 的 main 给出；具名类型是为了让 wire 注入一个字符串）。
+type AppVersion string
+
 // NewStatusSettings 从配置读出系统状态页要展示的开关：
 //   - 容器平台：内部密钥合法（至少 32 字节，与数据面客户端同一判定）才算已配置；
 //   - 知识库向量化：api_key 非空（为空即不向量化）；
 //   - 知识库重排：api_key 与 model 都非空（任一为空即不重排）。
-func NewStatusSettings(k8s *conf.K8S, knowledge *conf.Knowledge) bizsystem.StatusSettings {
+//   - 程序版本：组合根给出（构建注入的版本号，见 kit/buildinfo）。
+func NewStatusSettings(k8s *conf.K8S, knowledge *conf.Knowledge, version AppVersion) bizsystem.StatusSettings {
 	keys, err := planeid.ParseKeyring(k8s.GetInternalKey())
 	rerank := knowledge.GetRerank()
 	return bizsystem.StatusSettings{
 		K8sConfigured:       err == nil && !keys.Empty(),
 		EmbeddingConfigured: knowledge.GetEmbedding().GetApiKey() != "",
 		RerankConfigured:    rerank.GetApiKey() != "" && rerank.GetModel() != "",
+		AppVersion:          string(version),
 	}
 }

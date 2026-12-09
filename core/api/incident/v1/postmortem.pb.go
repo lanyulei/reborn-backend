@@ -940,7 +940,7 @@ type ActionItem struct {
 	IncidentNumber string `protobuf:"bytes,3,opt,name=incident_number,json=incidentNumber,proto3" json:"incident_number,omitempty"`
 	// 标题。
 	Title string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
-	// kind 1=修复 2=预防 3=检测 4=流程。
+	// kind 1=修复 2=预防 3=监控 4=流程。
 	Kind int32 `protobuf:"varint,5,opt,name=kind,proto3" json:"kind,omitempty"`
 	// 负责人。
 	Owner *NamedRef `protobuf:"bytes,6,opt,name=owner,proto3" json:"owner,omitempty"`
@@ -1091,7 +1091,7 @@ type ListActionItemsRequest struct {
 	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// 故障 ID。
 	IncidentId *string `protobuf:"bytes,3,opt,name=incident_id,json=incidentId,proto3,oneof" json:"incident_id,omitempty"`
-	// 状态：1=待办 2=进行中 3=已完成 4=已取消。
+	// 状态：1=待完成 2=已完成。
 	Status *int32 `protobuf:"varint,4,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// 负责人用户 ID。
 	OwnerId *string `protobuf:"bytes,5,opt,name=owner_id,json=ownerId,proto3,oneof" json:"owner_id,omitempty"`
@@ -1241,7 +1241,7 @@ type SaveActionItemRequest struct {
 	OwnerId string `protobuf:"bytes,5,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
 	// 截止日期（YYYY-MM-DD）。
 	DueDate string `protobuf:"bytes,6,opt,name=due_date,json=dueDate,proto3" json:"due_date,omitempty"`
-	// 状态：1=待办 2=进行中 3=已完成 4=已取消。
+	// 状态：1=待完成 2=已完成；0 = 不改（新建时为待完成）。
 	Status        int32 `protobuf:"varint,7,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

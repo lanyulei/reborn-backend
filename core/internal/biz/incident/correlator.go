@@ -17,9 +17,12 @@ import (
 // 候选故障或开新故障；恢复事件触发「关联告警全部恢复」的检查；风暴保护。全部写幂等，崩溃后从游标重放不重复开故障。
 
 const (
-	feedCursor       = "alert_feed"
-	feedBatch        = 500
-	feedLookback     = 1000
+	feedCursor   = "alert_feed"
+	feedBatch    = 500
+	feedLookback = 1000
+	// feedLookbackAge / feedLookbackSpan 回看至少覆盖最近这么久写入的事件，至多回看这么多个序号（见 Run）。
+	feedLookbackAge  = 5 * time.Minute
+	feedLookbackSpan = 50000
 	ruleCacheTTL     = 30 * time.Second
 	stormWindow      = time.Minute
 	feedLagThreshold = 10 * time.Minute
@@ -92,7 +95,9 @@ func (uc *CorrelatorUsecase) loadRules(ctx context.Context) ([]*compiledRule, er
 
 // Run 处理一批告警事件，返回处理条数。由 loop.Leader 保证单实例执行。
 //
-// 两段读取：先回看游标之前 feedLookback 个序号内的事件（覆盖「取号早、提交晚」的事务），只处理 incident_feed_seen
+// 两段读取：先回看游标之前的事件（覆盖「取号早、提交晚」的事务）——至少 feedLookback 个序号，并且覆盖最近
+// feedLookbackAge 内写入的全部事件（封顶 feedLookbackSpan 个序号）。只按条数回看的话，告警风暴里一个提交得晚的
+// 事务等它提交时序号早已滑出窗口，那条触发 / 恢复就再也读不到了。只处理 incident_feed_seen
 // 里没有记录的序号——否则每轮重放会把解除关联的告警重新归并、把已关闭的故障重开、重建已忽略的候选并不断刷新候选的
 // update_time 让它永不过期；再向前读游标之后的全部事件并据此推进游标——回看段不参与推进，否则回看窗口里堆满事件时
 // 游标会原地不动。前向处理过的序号与游标在同一事务里记为已处理；回看补处理的逐条记录；滑出回看窗口的记录每轮清理。
@@ -112,7 +117,21 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 	lookbackFrom := max(cursor-feedLookback, 0)
 	readLookback := len(forward) > 0 || uc.idleRounds >= lookbackIdleEvery-1
 	if readLookback {
-		if lookback, err = uc.x.Alerts.FeedRange(ctx, lookbackFrom, cursor, feedLookback); err != nil {
+		older, err := uc.x.Alerts.FeedSeqOlderThan(ctx, cursor, feedLookbackAge, feedLookbackSpan)
+		if err != nil {
+			return 0, err
+		}
+		lookbackFrom = max(min(lookbackFrom, older), 0)
+		// 已处理的序号交给读取去排除：窗口里绝大多数都处理过，limit 只该数没处理的。
+		seen, err := uc.d.Cursor.Seen(ctx, lookbackFrom, cursor)
+		if err != nil {
+			return 0, err
+		}
+		exclude := make([]int64, 0, len(seen))
+		for seq := range seen {
+			exclude = append(exclude, seq)
+		}
+		if lookback, err = uc.x.Alerts.FeedRange(ctx, lookbackFrom, cursor, exclude, feedLookback); err != nil {
 			return 0, err
 		}
 	}
@@ -125,12 +144,6 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	uc.idleRounds = 0
-	var seen map[int64]struct{}
-	if len(lookback) > 0 {
-		if seen, err = uc.d.Cursor.Seen(ctx, lookbackFrom, cursor); err != nil {
-			return 0, err
-		}
-	}
 	rules, err := uc.loadRules(ctx)
 	if err != nil {
 		return 0, err
@@ -144,9 +157,6 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 	var runErr error
 	var stuck *AlertSignal
 	for _, s := range lookback {
-		if _, ok := seen[s.Seq]; ok {
-			continue
-		}
 		if err := uc.handle(ctx, s, rules, settings); err != nil {
 			uc.d.Logger.ErrorContext(ctx, "incident correlator: handle signal", "seq", s.Seq, "alert", s.Alert.ID, "kind", s.Kind, "error", err)
 			// 回看段的失败不挡住前向段：这条没记为已处理，下一轮照样重试；此前直接返回，一条迟到事件持续失败时
@@ -180,7 +190,9 @@ func (uc *CorrelatorUsecase) Run(ctx context.Context) (int, error) {
 			return processed, err
 		}
 	}
-	if below := maxSeq - feedLookback; below > 0 {
+	// 只清已滑出回看窗口的记录：窗口起点按时间算（lookbackFrom），按条数清会把窗口里还要用的记录删掉。
+	// 没读回看段的轮次 lookbackFrom 是按条数的保守值，可能高于真实起点，所以只在读了回看段时清理。
+	if below := lookbackFrom; readLookback && below > 0 {
 		if err := uc.d.Cursor.PruneBelow(ctx, below); err != nil {
 			uc.d.Logger.WarnContext(ctx, "incident correlator: prune feed seen", "error", err)
 		}
@@ -464,7 +476,7 @@ func (uc *CorrelatorUsecase) storm(ctx context.Context, rule *Rule, a *AlertRef,
 			}
 		}
 		m.alerts = existing + linked
-		m.event(EventStorm, EventDetail{AlertCount: i32(len(c.AlertIDs)), Text: fmt.Sprintf("规则「%s」1 分钟内开出的故障超过 %d 条，后续告警归并到本故障", rule.Spec.Name, settings.StormThreshold)})
+		m.event(EventStorm, EventDetail{AlertCount: i32(len(c.AlertIDs)), Text: fmt.Sprintf("规则「%s」1 分钟内开出的故障已达 %d 条，后续告警归并到本故障", rule.Spec.Name, settings.StormThreshold)})
 		m.notify(notice{
 			body: &events.IncidentStorm{RuleName: rule.Spec.Name}, dedup: fmt.Sprint(uc.now().Truncate(10 * time.Minute).Unix()),
 			noGroups: true, users: uniq([]string{m.inc.CommanderID}),

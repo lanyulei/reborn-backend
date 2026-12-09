@@ -356,6 +356,21 @@ func (r *pipelineRepo) SetNextTime(ctx context.Context, id string, next *time.Ti
 	return nil
 }
 
+// RenewDue implements biz.PipelineRepo.
+func (r *pipelineRepo) RenewDue(ctx context.Context, id string, claimed time.Time, lease time.Duration) (time.Time, bool, error) {
+	var next time.Time
+	err := r.data.Pool.QueryRow(ctx,
+		"UPDATE cicd_pipeline SET next_time = now() + make_interval(secs => $3::float8) WHERE id = $1 AND next_time = $2 RETURNING next_time",
+		id, claimed, lease.Seconds()).Scan(&next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("renew cicd pipeline schedule lease: %w", err)
+	}
+	return next, true, nil
+}
+
 // Due implements biz.PipelineRepo：到期的定时流水线，领取时把 next_time 推后一个租约（防止多实例重复触发；调用方
 // 触发后重新计算写回）。不置 NULL：进程在写回之前崩溃时，置 NULL 会让这条定时永久静默，推后只会在租约到期后再触发一次。
 func (r *pipelineRepo) Due(ctx context.Context, limit int, lease time.Duration) ([]*biz.Pipeline, error) {

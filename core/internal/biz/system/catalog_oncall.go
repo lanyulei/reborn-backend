@@ -18,7 +18,7 @@ var catalogOncall = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "oncall.calendar.override",
-				Name: "替班",
+				Name: "替班 / 撤销替班",
 				Ops: []string{
 					"/oncall.v1.OncallScheduleService/CreateOverride",
 					"/oncall.v1.OncallScheduleService/RevokeOverride",
@@ -26,7 +26,7 @@ var catalogOncall = []MenuSpec{
 			},
 			{
 				Code: "oncall.calendar.share",
-				Name: "我的公共地址",
+				Name: "管理我的公共地址",
 				Ops: []string{
 					"/oncall.v1.OncallShareService/ListShareLinks",
 					"/oncall.v1.OncallShareService/CreateShareLink",
@@ -58,7 +58,7 @@ var catalogOncall = []MenuSpec{
 			{Code: "oncall.group.delete", Name: "删除分组", Ops: []string{"/oncall.v1.OncallGroupService/DeleteGroup"}},
 			{
 				Code: "oncall.group.member",
-				Name: "管理成员",
+				Name: "管理分组成员",
 				Ops: []string{
 					"/oncall.v1.OncallGroupService/ListUserCandidates",
 					"/oncall.v1.OncallGroupService/AddGroupMembers",

@@ -79,9 +79,20 @@ type fakeAlerts struct {
 	feedCalls  []feedCall
 }
 
-func (a *fakeAlerts) FeedRange(_ context.Context, after, until int64, limit int) ([]*AlertSignal, error) {
+// FeedSeqOlderThan 回看窗口里没有近期写入的事件：起点由条数决定。
+func (a *fakeAlerts) FeedSeqOlderThan(_ context.Context, until int64, _ time.Duration, _ int64) (int64, error) {
+	return until, nil
+}
+
+func (a *fakeAlerts) FeedRange(_ context.Context, after, until int64, exclude []int64, limit int) ([]*AlertSignal, error) {
 	a.rangeCalls = append(a.rangeCalls, feedCall{after: after, until: until, limit: limit})
-	return a.lookback, nil
+	out := make([]*AlertSignal, 0, len(a.lookback))
+	for _, s := range a.lookback {
+		if !slices.Contains(exclude, s.Seq) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 func (a *fakeAlerts) Feed(_ context.Context, after int64, limit int) ([]*AlertSignal, error) {
@@ -493,6 +504,10 @@ func (a *claimActions) Claim(context.Context, int, time.Duration) ([]*Action, er
 	return a.items, nil
 }
 func (a *claimActions) EnqueueTx(context.Context, Tx, *Action) error { return nil }
+
+// Renew 续租总是命中（没有别的实例来抢）。
+func (a *claimActions) Renew(context.Context, *Action, time.Duration) (bool, error) { return true, nil }
+
 func (a *claimActions) FinishTx(_ context.Context, _ Tx, act *Action, _ int32, _ string) (bool, error) {
 	if err := a.failDone[act.ID]; err != nil {
 		return false, err

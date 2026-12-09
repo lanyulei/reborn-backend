@@ -292,9 +292,15 @@ func (uc *ExternalAuthUsecase) exchange(ctx context.Context, state, code, wantBi
 }
 
 // Complete 登录回调：换取外部身份 → 找到（或按配置关联 / 新建）本地用户 → 签发双令牌。
+// 没有完成（state 无效 / 过期 / 已用过、身份源拒绝或出错）落一条 LoginResultExternalFailed 的登录日志：只有来源
+// 与结果，不落 state、授权码与身份源的应答。本接口免登录——这类失败由 service 层按来源 IP 限量
+// （ExternalAuthService.guard，超出后在进到这里之前就被拒），刷不了表。
 func (uc *ExternalAuthUsecase) Complete(ctx context.Context, state, code, ip, userAgent string) (*User, *TokenPair, error) {
 	p, profile, err := uc.exchange(ctx, state, code, "")
 	if err != nil {
+		if stderrors.Is(err, ErrExternalAuthFailed) {
+			uc.d.Auth.recordLogin(ctx, &LoginLog{Result: LoginResultExternalFailed, IP: ip, UserAgent: userAgent})
+		}
 		return nil, nil, err
 	}
 	return uc.signIn(ctx, p, profile, ip, userAgent)
@@ -353,8 +359,11 @@ func (uc *ExternalAuthUsecase) ldapAuth(ctx context.Context, code, username, pas
 		return nil, nil, ErrInvalidCredentials
 	}
 	limiter, key := uc.d.Auth.limiter, p.Code+"/"+username
-	if limiter.blocked(key, ip) {
+	if blocked, record := limiter.check(ctx, key, ip); blocked {
 		uc.d.Logger.WarnContext(ctx, "ldap login throttled after repeated failures", "provider", p.Code, "ip", ip)
+		if record {
+			uc.d.Auth.recordLogin(ctx, &LoginLog{Username: truncateRunes(username, 64), Result: LoginResultThrottled, IP: ip, UserAgent: userAgent})
+		}
 		return nil, nil, ErrLoginThrottled
 	}
 	leave, err := limiter.enter(ctx, ip)
@@ -369,7 +378,7 @@ func (uc *ExternalAuthUsecase) ldapAuth(ctx context.Context, code, username, pas
 	profile, err := uc.d.Gateway.PasswordAuth(ctx, p, secret, username, password)
 	if err != nil {
 		if stderrors.Is(err, ErrInvalidCredentials) {
-			limiter.fail(key, ip)
+			limiter.failed(ctx, key, ip)
 			uc.d.Auth.recordLogin(ctx, &LoginLog{Username: truncateRunes(username, 64), Result: LoginResultWrongPassword, IP: ip, UserAgent: userAgent})
 			return nil, nil, ErrInvalidCredentials
 		}
@@ -383,20 +392,42 @@ func (uc *ExternalAuthUsecase) ldapAuth(ctx context.Context, code, username, pas
 		uc.d.Logger.WarnContext(ctx, "ldap identity is unusable", "provider", p.Code, "error", err)
 		return nil, nil, ErrExternalAuthFailed
 	}
-	limiter.succeed(key, ip)
+	limiter.passed(ctx, key, ip)
 	return p, profile, nil
 }
 
-// signIn 外部身份已确认：定位本地用户并签发令牌。
+// signIn 外部身份已确认：定位本地用户并签发令牌。外部账号没有对应的本地用户（未绑定且不自动建号，或绑定的
+// 用户刚被删除）落一条 LoginResultUserNotFound 的登录日志，登录名记外部账号的登录名（见 externalLoginName）。
 func (uc *ExternalAuthUsecase) signIn(ctx context.Context, p *IdentityProvider, profile *ExternalProfile, ip, userAgent string) (*User, *TokenPair, error) {
 	userID, err := uc.resolveUser(ctx, p, profile)
 	if err != nil {
 		if stderrors.Is(err, ErrExternalAccountUnbound) {
 			uc.d.Logger.InfoContext(ctx, "external account is not bound", "provider", p.Code)
+			uc.recordUnbound(ctx, profile, ip, userAgent)
 		}
 		return nil, nil, err
 	}
-	return uc.d.Auth.loginResolved(ctx, userID, ip, userAgent)
+	user, pair, err := uc.d.Auth.loginResolved(ctx, userID, ip, userAgent)
+	if stderrors.Is(err, ErrExternalAccountUnbound) {
+		uc.recordUnbound(ctx, profile, ip, userAgent)
+	}
+	return user, pair, err
+}
+
+// recordUnbound 落「外部账号没有对应的本地用户」的登录日志。
+func (uc *ExternalAuthUsecase) recordUnbound(ctx context.Context, profile *ExternalProfile, ip, userAgent string) {
+	uc.d.Auth.recordLogin(ctx, &LoginLog{Username: externalLoginName(profile), Result: LoginResultUserNotFound, IP: ip, UserAgent: userAgent})
+}
+
+// externalLoginName 登录日志里记的外部账号登录名：外部登录名 → 邮箱 → 显示名，截到登录名列的长度。
+// 外部唯一标识（subject）不落登录日志。
+func externalLoginName(p *ExternalProfile) string {
+	for _, s := range []string{p.Username, p.Email, p.Name} {
+		if s = strings.TrimSpace(s); s != "" {
+			return truncateRunes(s, 64)
+		}
+	}
+	return ""
 }
 
 // resolveUser 外部身份 → 本地用户 ID。顺序：已有绑定 → 按已验证邮箱关联（身份源开启时）→ 自动建号（身份源开启时）

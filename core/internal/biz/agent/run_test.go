@@ -407,8 +407,8 @@ func (a authzStub) EffectiveOperations(_ context.Context, userID string) ([]stri
 
 type delegatorStub struct{}
 
-func (delegatorStub) SignDelegated(userID, _, conversationID string, _ time.Time, ttl time.Duration) (string, error) {
-	return "tok:" + userID + ":" + conversationID + ":" + ttl.String(), nil
+func (delegatorStub) SignDelegated(userID, _, passwordStamp, conversationID string, _ time.Time, ttl time.Duration) (string, error) {
+	return "tok:" + userID + ":" + passwordStamp + ":" + conversationID + ":" + ttl.String(), nil
 }
 
 type mcpScopeStub []string

@@ -273,7 +273,7 @@ func buildPod(cfg *Config, task *cc.Task, namespace, pullSecret, envSecret strin
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: kubePodName(task.JobID), Namespace: namespace,
-			Labels: map[string]string{labelJob: task.JobID, labelRunner: cfg.RunnerID},
+			Labels: map[string]string{labelJob: task.JobID, labelRunner: cfg.RunnerID, labelInstance: runnerInstance()},
 		},
 		Spec: corev1.PodSpec{
 			RestartPolicy:                 corev1.RestartPolicyNever,
@@ -381,7 +381,7 @@ func kubeRegistrySecret(task *cc.Task, namespace, runnerID string) (*corev1.Secr
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: kubeSecretName(task.JobID), Namespace: namespace,
-			Labels: map[string]string{labelJob: task.JobID, labelRunner: runnerID},
+			Labels: map[string]string{labelJob: task.JobID, labelRunner: runnerID, labelInstance: runnerInstance()},
 		},
 		Type: corev1.SecretTypeDockerConfigJson,
 		Data: map[string][]byte{corev1.DockerConfigJsonKey: raw},
@@ -412,7 +412,7 @@ func kubeEnvSecret(task *cc.Task, namespace, runnerID string) (*corev1.Secret, e
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: kubeEnvSecretName(task.JobID), Namespace: namespace,
-			Labels: map[string]string{labelJob: task.JobID, labelRunner: runnerID},
+			Labels: map[string]string{labelJob: task.JobID, labelRunner: runnerID, labelInstance: runnerInstance()},
 		},
 		Type: corev1.SecretTypeOpaque,
 		Data: data,

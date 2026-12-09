@@ -8,7 +8,7 @@ var catalogK8s = []MenuSpec{
 	// 由集群按用户的数据范围判定（数据范围在「角色授权」里配置）。通用的预检 / 提交 / 删除接口被多个页面的元素共用。
 	{
 		Code: "k8s.cluster",
-		Name: "集群管理",
+		Name: "集群列表",
 		// 集群列表与详情，以及节点、命名空间两个页签的列表与详情。
 		DefaultOps: []string{
 			"/k8s.v1.K8sClusterService/ListClusters",
@@ -61,7 +61,7 @@ var catalogK8s = []MenuSpec{
 			},
 			{
 				Code: "k8s.cluster.agent",
-				Name: "管理 Agent",
+				Name: "安装 / 吊销 Agent",
 				// 生成安装命令（含一次性的注册令牌）与吊销令牌。
 				Ops: []string{
 					"/k8s.v1.K8sClusterService/InstallAgent",
@@ -70,7 +70,7 @@ var catalogK8s = []MenuSpec{
 			},
 			{
 				Code: "k8s.cluster.node_schedule",
-				Name: "节点调度开关",
+				Name: "停止 / 恢复节点调度",
 				Ops: []string{
 					"/k8s.v1.K8sWorkloadService/CordonNode",
 				},
@@ -85,7 +85,7 @@ var catalogK8s = []MenuSpec{
 			},
 			{
 				Code: "k8s.cluster.node_edit",
-				Name: "编辑节点",
+				Name: "编辑节点（标签与污点）",
 				// 标签与污点。
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/PreviewObject",
@@ -143,17 +143,20 @@ var catalogK8s = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "k8s.workload.create",
-				Name: "新建工作负载",
+				Name: "创建工作负载 / 触发 CronJob",
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/PreviewObject",
 					"/k8s.v1.K8sResourceService/ApplyObject",
 					"/k8s.v1.K8sResourceService/PreviewManifest",
 					"/k8s.v1.K8sResourceService/ApplyManifest",
+					// 手动触发 = 从 CronJob 模板创建一个 Job，与页面按钮的权限码一致；
+					// 同时保留在 k8s.workload.edit 下，已有授权不受影响。
+					"/k8s.v1.K8sWorkloadService/TriggerCronJob",
 				},
 			},
 			{
 				Code: "k8s.workload.edit",
-				Name: "编辑工作负载",
+				Name: "编辑工作负载（YAML、镜像、暂停发布）",
 				// 编辑 YAML、更新镜像、暂停 / 恢复发布、CronJob 的暂停与手动触发。
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/PreviewObject",
@@ -166,7 +169,7 @@ var catalogK8s = []MenuSpec{
 			},
 			{
 				Code: "k8s.workload.delete",
-				Name: "删除工作负载",
+				Name: "删除工作负载 / 驱逐 Pod",
 				// 含删除与驱逐 Pod。
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/DeleteObject",
@@ -233,7 +236,7 @@ var catalogK8s = []MenuSpec{
 	},
 	{
 		Code: "k8s.config",
-		Name: "网络与配置",
+		Name: "配置",
 		// Service / Ingress / ConfigMap / Secret / 存储的列表与详情（Secret 的值恒为掩码）。
 		DefaultOps: []string{
 			"/k8s.v1.K8sClusterService/ListClusterOptions",
@@ -249,7 +252,7 @@ var catalogK8s = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "k8s.config.create",
-				Name: "新建网络与配置",
+				Name: "创建网络与配置资源",
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/PreviewObject",
 					"/k8s.v1.K8sResourceService/ApplyObject",
@@ -259,7 +262,7 @@ var catalogK8s = []MenuSpec{
 			},
 			{
 				Code: "k8s.config.edit",
-				Name: "编辑网络与配置",
+				Name: "编辑网络与配置资源",
 				// 修改配置后可重启引用它的工作负载。
 				Ops: []string{
 					"/k8s.v1.K8sWorkloadService/RestartWorkload",
@@ -270,7 +273,7 @@ var catalogK8s = []MenuSpec{
 			},
 			{
 				Code: "k8s.config.delete",
-				Name: "删除网络与配置",
+				Name: "删除网络与配置资源",
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/DeleteObject",
 				},
@@ -303,7 +306,7 @@ var catalogK8s = []MenuSpec{
 		Elements: []ElementSpec{
 			{
 				Code: "k8s.resource.create",
-				Name: "新建资源",
+				Name: "创建其它资源",
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/PreviewObject",
 					"/k8s.v1.K8sResourceService/ApplyObject",
@@ -313,7 +316,7 @@ var catalogK8s = []MenuSpec{
 			},
 			{
 				Code: "k8s.resource.edit",
-				Name: "编辑资源",
+				Name: "编辑其它资源",
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/PreviewObject",
 					"/k8s.v1.K8sResourceService/ApplyObject",
@@ -321,7 +324,7 @@ var catalogK8s = []MenuSpec{
 			},
 			{
 				Code: "k8s.resource.delete",
-				Name: "删除资源",
+				Name: "删除其它资源",
 				Ops: []string{
 					"/k8s.v1.K8sResourceService/DeleteObject",
 				},

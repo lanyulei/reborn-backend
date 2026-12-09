@@ -192,7 +192,7 @@ message Settings {
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
   ];
-  // storm_threshold 同一规则 1 分钟内开出的故障数超过它即风暴归并。
+  // storm_threshold 同一规则 1 分钟内开出的故障数达到它即风暴归并（后续告警归并到最近开出的故障，不再新开）。
   int32 storm_threshold = 4 [(buf.validate.field).int32 = {
     gte: 1
     lte: 100
@@ -229,10 +229,10 @@ message Settings {
     gte: 1
     lte: 120
   }];
-  // change_lookback_h 变更关联回看小时数。
+  // change_lookback_h 变更关联回看小时数，上限 72（与 ListChangesRequest.lookback_h 一致）；此前保存的更大的值读取时按 72 返回。
   int32 change_lookback_h = 11 [(buf.validate.field).int32 = {
     gte: 1
-    lte: 168
+    lte: 72
   }];
   // version 乐观锁版本号（读取时返回；保存时原样传回）。
   int32 version = 20;

@@ -108,7 +108,7 @@ message ListUpdatesResponse {
 message CreateUpdateRequest {
   // 故障 ID。
   string id = 1 [(buf.validate.field).string.uuid = true];
-  // 公告类型：1=进展 2=缓解 3=解决。
+  // 公告类型：1=开启 2=进展 3=恢复。
   int32 kind = 2 [(buf.validate.field).int32 = {
     gte: 1
     lte: 3
@@ -128,7 +128,7 @@ message UpdateResponse {
 message DraftUpdateRequest {
   // 故障 ID。
   string id = 1 [(buf.validate.field).string.uuid = true];
-  // 公告类型：1=进展 2=缓解 3=解决。
+  // 公告类型：1=开启 2=进展 3=恢复。
   int32 kind = 2 [(buf.validate.field).int32 = {
     gte: 1
     lte: 3

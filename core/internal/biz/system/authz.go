@@ -191,11 +191,32 @@ func (uc *AuthzUsecase) Active(ctx context.Context, userID string) (bool, error)
 	return subject.enabled, nil
 }
 
+// PasswordChanged 报告访问令牌签发之后该用户的口令是否已被改写（管理员重置 / 本人修改）：令牌里的口令指纹
+// （AccessClaims.PasswordStamp）与库里当前口令的指纹不一致即为真，调用方按无效令牌拒绝。每请求实时读库
+// （与账号停用、撤销超管同一次读，经 WithRequestCache 复用），多实例天然一致、不依赖时钟。
+// tokenStamp 为空（委托令牌、升级前签发的令牌）不比对；用户不存在返回 false，由后续判定按既有口径收口。
+// error 仅仓储故障，调用方 fail closed。
+func (uc *AuthzUsecase) PasswordChanged(ctx context.Context, userID, tokenStamp string) (bool, error) {
+	if tokenStamp == "" {
+		return false, nil
+	}
+	subject, err := uc.resolve(ctx, userID)
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return subject.passwordStamp != tokenStamp, nil
+}
+
 // authzSubject 是一次判定所需的主体快照：账号是否可用、是否超管、启用角色。
 type authzSubject struct {
 	enabled bool
 	isAdmin bool
 	roles   []*Role
+	// passwordStamp 当前口令的指纹（User.PasswordStamp）。
+	passwordStamp string
 }
 
 // authzCacheKey 是请求级主体缓存的 context 键。
@@ -236,7 +257,7 @@ func (uc *AuthzUsecase) resolve(ctx context.Context, userID string) (*authzSubje
 	if err != nil {
 		return nil, err
 	}
-	subject := &authzSubject{enabled: user.Status == StatusEnabled}
+	subject := &authzSubject{enabled: user.Status == StatusEnabled, passwordStamp: user.PasswordStamp}
 	if subject.enabled {
 		subject.isAdmin = user.IsAdmin
 	}

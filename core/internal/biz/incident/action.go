@@ -75,6 +75,9 @@ var errRescheduled = errors.New("incident action: rescheduled")
 func (uc *ActionUsecase) Run(ctx context.Context) (int, error) {
 	runner, err := workq.New[*Action](actionQueue{uc: uc}, uc.handle, workq.Policy[*Action]{
 		Name: "incident-action", Batch: actionBatch, Lease: actionLease,
+		// 同批靠后的动作开始前先续租：一批最多 10 条、AI 摘要一条最长 60 秒，排在后面的可能已过了租约，
+		// 不续租的话别的实例会重新领走，同一条动作执行两遍（重复的工单评论、摘要）。
+		Renew:         true,
 		Attempts:      func(a *Action) int32 { return a.Attempts },
 		MaxAttempts:   func(a *Action) int32 { return maxAttempts(a.Kind) },
 		Permanent:     func(err error) bool { var p *actionPermanent; return errors.As(err, &p) },
@@ -110,6 +113,10 @@ type actionQueue struct{ uc *ActionUsecase }
 
 func (q actionQueue) Claim(ctx context.Context, limit int, lease time.Duration) ([]*Action, error) {
 	return q.uc.d.Actions.Claim(ctx, limit, lease)
+}
+
+func (q actionQueue) Renew(ctx context.Context, a *Action, lease time.Duration) (bool, error) {
+	return q.uc.d.Actions.Renew(ctx, a, lease)
 }
 
 func (q actionQueue) Done(ctx context.Context, a *Action) error {

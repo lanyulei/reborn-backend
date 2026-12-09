@@ -144,7 +144,12 @@ func (r *historyRepo) List(ctx context.Context, filter biz.HistoryFilter, page, 
 	if filter.RequestID != "" {
 		add("h.request_id = ?", filter.RequestID)
 	}
-	from := " FROM cmdb_ci_history h JOIN cmdb_ci c ON c.id = h.ci_id WHERE " + strings.Join(where, " AND ")
+	// 资源被彻底删除后资源行不在了：只有那条 purge 留痕仍出现在全局审计里（名称 / 类型取自它的 diff，其中
+	// 不含属性值）；它此前的历史不再展示——那些 diff 带属性快照，资源与字段定义都没了就无从脱敏。
+	// 上面按资源列（类型 / 环境 / 名称 / 数据范围）的条件对已不存在的资源恒不成立：带这些条件的查询与受限
+	// 调用者看不到 purge 记录，行为与改动前的内连接一致。
+	where = append(where, "(c.id IS NOT NULL OR h.action = '"+biz.ActionPurge+"')")
+	from := " FROM cmdb_ci_history h LEFT JOIN cmdb_ci c ON c.id = h.ci_id WHERE " + strings.Join(where, " AND ")
 	// 总数只数到上限：全局审计不带时间条件时是对整张历史表的计数，每翻一页数一次、越积越慢；超过上限的
 	// 分页显示「historyCountCap+」即可，翻到那之后的页没有意义。
 	var total int64
@@ -156,7 +161,8 @@ func (r *historyRepo) List(ctx context.Context, filter biz.HistoryFilter, page, 
 	}
 	args = append(args, pageSize, (page-1)*pageSize)
 	rows, err := r.data.Pool.Query(ctx,
-		"SELECT h.id, h.ci_id, c.name, c.model_code, h.action, h.diff, h.operator, h.source, h.request_id, h.create_time"+from+
+		"SELECT h.id, h.ci_id, COALESCE(c.name, h.diff -> 'before' ->> 'name', ''), COALESCE(c.model_code, h.diff ->> 'modelCode', ''),"+
+			" h.action, h.diff, h.operator, h.source, h.request_id, h.create_time"+from+
 			" ORDER BY h.create_time DESC, h.id DESC LIMIT $"+strconv.Itoa(len(args)-1)+" OFFSET $"+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list cmdb history: %w", err)

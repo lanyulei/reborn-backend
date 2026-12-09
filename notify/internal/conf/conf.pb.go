@@ -122,9 +122,13 @@ type Server struct {
 	Http *kitconf.HTTP `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
 	// roles 启用的组件角色：api / router / sender / dlqworker / maintenance / relay（relay 仅 backbone=nats 时有意义）；
 	// 环境变量 SERVER_ROLES（逗号分隔）优先于本项；两者皆空 = 全部角色（nats 下含 relay）。全部服务统一用 server.roles。
-	Roles         []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Roles []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
+	// trusted_proxies 可信的前置代理清单（CIDR 或单个 IP；一项里也可以写逗号分隔的多个，便于用环境变量
+	// REBORN_TRUSTED_PROXIES 注入）。ingress 前面有反向代理 / 负载均衡时设置：对端地址落在其中时，认证失败限量的
+	// 来源取 X-Forwarded-For 的最后一跳；留空 = 只认连接的对端地址（X-Forwarded-For 可被伪造，不采信）。
+	TrustedProxies []string `protobuf:"bytes,3,rep,name=trusted_proxies,json=trustedProxies,proto3" json:"trusted_proxies,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Server) Reset() {
@@ -167,6 +171,13 @@ func (x *Server) GetHttp() *kitconf.HTTP {
 func (x *Server) GetRoles() []string {
 	if x != nil {
 		return x.Roles
+	}
+	return nil
+}
+
+func (x *Server) GetTrustedProxies() []string {
+	if x != nil {
+		return x.TrustedProxies
 	}
 	return nil
 }
@@ -960,10 +971,11 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\bpipeline\x18\x03 \x01(\v2\x0e.conf.PipelineR\bpipeline\x12$\n" +
 	"\x06notify\x18\x04 \x01(\v2\f.conf.NotifyR\x06notify\x12'\n" +
 	"\x06plugin\x18\x05 \x01(\v2\x0f.kitconf.PluginR\x06plugin\x12-\n" +
-	"\boutbound\x18\x06 \x01(\v2\x11.kitconf.OutboundR\boutbound\"A\n" +
+	"\boutbound\x18\x06 \x01(\v2\x11.kitconf.OutboundR\boutbound\"j\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
-	"\x05roles\x18\x02 \x03(\tR\x05roles\"5\n" +
+	"\x05roles\x18\x02 \x03(\tR\x05roles\x12'\n" +
+	"\x0ftrusted_proxies\x18\x03 \x03(\tR\x0etrustedProxies\"5\n" +
 	"\x04Data\x12-\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\xe4\x10\n" +
 	"\bPipeline\x12\x14\n" +

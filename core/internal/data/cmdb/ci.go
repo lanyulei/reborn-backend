@@ -538,6 +538,36 @@ func (r *ciRepo) Restore(ctx context.Context, ci *biz.CI, at time.Time, h *biz.H
 	return r.explainDuplicate(ctx, err, ci)
 }
 
+// Purge implements biz.CIRepo：物理删除回收站里的资源，删除与历史同一事务。先锁住资源行并确认它仍在回收站
+// （并发的恢复 / 另一次彻底删除在此串行），再数关系：软删时已要求无关系、关联写入也只接受未删除的资源
+// （lockLiveCIs），这里是兜底——cmdb_relation 的外键是 RESTRICT，不先判就只能得到一条外键错误。
+// cmdb_ci_unique 的键在软删时已由触发器移除（外键 CASCADE 兜底）。其它域按 ID 的弱引用（工单关联资源、
+// 作业执行主机、监控资源索引、故障 / 告警快照、应用绑定、知识库关联）没有外键，对已软删的资源本来就按
+// 「不存在」处理，物理删除不改变它们看到的结果。
+func (r *ciRepo) Purge(ctx context.Context, id string, h *biz.History) error {
+	return mapDeadlock(dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		var one int
+		if err := tx.QueryRow(ctx, "SELECT 1 FROM cmdb_ci WHERE id = $1 AND delete_time IS NOT NULL FOR UPDATE", id).Scan(&one); err != nil {
+			return dbx.OrNotFoundf(err, biz.ErrCINotFound, "lock deleted cmdb ci")
+		}
+		var relations int64
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM cmdb_relation WHERE src_id = $1 OR dst_id = $1", id).Scan(&relations); err != nil {
+			return fmt.Errorf("count cmdb relations: %w", err)
+		}
+		if relations > 0 {
+			return biz.CIInUse(relations)
+		}
+		tag, err := tx.Exec(ctx, "DELETE FROM cmdb_ci WHERE id = $1 AND delete_time IS NOT NULL", id)
+		if err != nil {
+			return fmt.Errorf("purge cmdb ci: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return biz.ErrCINotFound
+		}
+		return insertHistories(ctx, tx, []*biz.History{h})
+	}))
+}
+
 // ListOwnerCandidates implements biz.OwnerDirectory（只取 ID 与显示名）。
 func (r *ciRepo) ListOwnerCandidates(ctx context.Context, keyword string, limit int) ([]biz.OwnerCandidate, error) {
 	rows, err := r.data.Pool.Query(ctx,

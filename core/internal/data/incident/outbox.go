@@ -235,6 +235,11 @@ func (r *actionRepo) Claim(ctx context.Context, limit int, lease time.Duration) 
 	return out, nil
 }
 
+// Renew implements biz.ActionRepo（围栏未命中返回 false）。
+func (r *actionRepo) Renew(ctx context.Context, a *biz.Action, lease time.Duration) (bool, error) {
+	return actionQueue.Renew(ctx, r.data.Pool, a.ID, a.Attempts, lease)
+}
+
 // FinishTx implements biz.ActionRepo（围栏未命中返回 false）。
 func (r *actionRepo) FinishTx(ctx context.Context, tx txrun.Tx, a *biz.Action, status int32, note string) (bool, error) {
 	return actionQueue.Finish(ctx, basedata.Execer(tx), a.ID, a.Attempts, status, note)

@@ -136,7 +136,7 @@ type Proposal struct {
 	StepIndex int32 `protobuf:"varint,8,opt,name=step_index,json=stepIndex,proto3" json:"step_index,omitempty"`
 	// 风险：1=低 2=中 3=高。
 	Risk int32 `protobuf:"varint,9,opt,name=risk,proto3" json:"risk,omitempty"`
-	// 状态：1=待审批 2=已通过 3=已拒绝 4=执行中 5=成功 6=失败 7=已取消 8=已过期。
+	// 状态：1=待审批 2=已通过 3=已拒绝 4=执行中 5=成功 6=失败 7=已过期 8=已取消。
 	Status int32 `protobuf:"varint,10,opt,name=status,proto3" json:"status,omitempty"`
 	// 是否自动通过。
 	Auto bool `protobuf:"varint,11,opt,name=auto,proto3" json:"auto,omitempty"`

@@ -357,7 +357,8 @@ func TestPartialResultNeverResolves(t *testing.T) {
 	}
 }
 
-// E9：待触发 / 留观计时跨过查询错误的轮次后从头起算（落库的 active_since / recover_since 被重置）。
+// E9：待触发 / 留观计时跨过一长串查询错误的轮次后从头起算（落库的 active_since / recover_since 被重置）；
+// 连续不超过 3 轮的查询错误按瞬时故障对待，计时接着此前完成的那一轮继续（任务行的 last_ok_time）。
 func TestTimersRestartAfterUnevaluatedRounds(t *testing.T) {
 	e := newEnv(t)
 	prom := promtest.New(t)
@@ -366,6 +367,17 @@ func TestTimersRestartAfterUnevaluatedRounds(t *testing.T) {
 	g := e.engine("")
 	g.materialize()
 	up := func() { prom.Set(upDown, promtest.S(0, "instance", "a")) }
+	// outage 数据源连续故障 rounds 轮，其间一共过去 total。
+	outage := func(rounds int, total time.Duration) {
+		t.Helper()
+		prom.SetError(upDown, 503, "unavailable", "down")
+		step := total / time.Duration(rounds+1)
+		for range rounds {
+			e.age(step)
+			g.evalDue()
+		}
+		e.age(total - step*time.Duration(rounds))
+	}
 	sinceAgo := func(column string) float64 {
 		t.Helper()
 		var ago float64
@@ -377,11 +389,8 @@ func TestTimersRestartAfterUnevaluatedRounds(t *testing.T) {
 	}
 	up()
 	g.evalDue()
-	// 数据源故障一轮；其间过去了 61s（超过 for_s）。
-	prom.SetError(upDown, 503, "unavailable", "down")
-	e.age(30 * time.Second)
-	g.evalDue()
-	e.age(31 * time.Second)
+	// 数据源故障四轮（超出容忍）；其间过去了 61s（超过 for_s）。
+	outage(4, 61*time.Second)
 	up()
 	g.evalDue()
 	if len(e.alerts(ruleID)) != 0 {
@@ -390,19 +399,17 @@ func TestTimersRestartAfterUnevaluatedRounds(t *testing.T) {
 	if ago := sinceAgo("active_since"); ago > 5 {
 		t.Fatalf("active_since must restart at the first observed round after the outage, is %.0fs old", ago)
 	}
-	// 连续观察满 for_s 才触发。
-	e.age(61 * time.Second)
+	// 再故障一轮（瞬时故障，容忍之内）：计时不清零，距上面那一轮满 for_s 即触发。
+	outage(1, 61*time.Second)
+	up()
 	g.evalDue()
 	a := e.oneAlert(ruleID)
 	e.dispatch()
 
-	// 进入留观后数据源故障；其间过去了 130s（超过 recover_s）。
+	// 进入留观后数据源故障四轮；其间过去了 130s（超过 recover_s）。
 	prom.Set(upDown)
 	g.evalDue()
-	prom.SetError(upDown, 503, "unavailable", "down")
-	e.age(65 * time.Second)
-	g.evalDue()
-	e.age(65 * time.Second)
+	outage(4, 130*time.Second)
 	prom.Set(upDown)
 	g.evalDue()
 	if cur := e.oneAlert(ruleID); cur.Status != 1 || cur.ID != a.ID {
@@ -411,10 +418,12 @@ func TestTimersRestartAfterUnevaluatedRounds(t *testing.T) {
 	if ago := sinceAgo("recover_since"); ago > 5 {
 		t.Fatalf("recover_since must restart after the outage, is %.0fs old", ago)
 	}
-	e.age(121 * time.Second)
+	// 再故障一轮（容忍之内）：留观不重新起算，满 recover_s 即恢复。
+	outage(1, 121*time.Second)
+	prom.Set(upDown)
 	g.evalDue()
 	if cur := e.oneAlert(ruleID); cur.Status != 2 {
-		t.Fatalf("alert must resolve after a full observed recover_s: %+v", cur)
+		t.Fatalf("alert must resolve after recover_s when only a brief outage interrupted it: %+v", cur)
 	}
 }
 

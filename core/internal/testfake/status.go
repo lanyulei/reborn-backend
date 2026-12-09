@@ -6,6 +6,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/migrations"
+	"github.com/lanyulei/reborn/backend/kit/heartbeat"
 )
 
 // HasPresetPassword implements biz.PresetPasswordReader：语义对齐 data 层（账号不存在为 false；口令只做相等比较）。
@@ -17,7 +18,7 @@ func (s *Store) HasPresetPassword(_ context.Context, userID string) (bool, error
 }
 
 // StatusProbe 系统状态用例三路依赖的可编程桩：实现 biz.InfraProbe / biz.StatusFactReader / biz.AIPlaneProbe。
-// 零值 = 数据库连通、未接入总线、结构版本一致、没有任何事实、AI 数据面未配置。
+// 零值 = 数据库连通、未接入总线、结构版本一致、没有在线实例、没有任何事实、AI 数据面未配置。
 type StatusProbe struct {
 	mu sync.Mutex
 	// PingErr 数据库探活的结果；BusConfigured / BusErr 事件总线；Schema 结构版本（零值按 ok 返回）。
@@ -25,6 +26,10 @@ type StatusProbe struct {
 	BusConfigured bool
 	BusErr        error
 	Schema        migrations.Status
+	// DBVersion 数据库服务端版本；Instances 在线的服务实例，InstancesErr 非 nil 表示登记表读不出来。
+	DBVersion    string
+	Instances    []heartbeat.Instance
+	InstancesErr error
 	// Facts 布尔事实；FactsErr 非 nil 时与 Facts 一并返回（部分失败）。
 	Facts    map[string]bool
 	FactsErr error
@@ -70,6 +75,20 @@ func (p *StatusProbe) SchemaStatus(context.Context) migrations.Status {
 		return migrations.Evaluate(migrations.Latest(), false, true)
 	}
 	return p.Schema
+}
+
+// DatabaseVersion implements biz.InfraProbe.
+func (p *StatusProbe) DatabaseVersion(context.Context) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.DBVersion
+}
+
+// ServiceInstances implements biz.InfraProbe.
+func (p *StatusProbe) ServiceInstances(context.Context) ([]heartbeat.Instance, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]heartbeat.Instance(nil), p.Instances...), p.InstancesErr
 }
 
 // StatusFacts implements biz.StatusFactReader.

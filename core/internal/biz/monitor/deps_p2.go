@@ -168,9 +168,9 @@ type Summarizer interface {
 	Summarize(ctx context.Context, system, prompt string) (string, error)
 }
 
-// EngineAudience 平台自监控通知的收件人（system 域 DirectoryUsecase 按配置的角色编码适配）。
+// EngineAudience 平台自监控通知的收件人（system 域按配置的角色编码适配；未配置时取超级管理员）。
 type EngineAudience interface {
-	// UserIDs 可用用户；未配置收件角色返回空（事件不带收件人，交由通知路由）。
+	// UserIDs 可用用户：配置的收件角色的成员，未配置则是全部可用的超级管理员；为空时事件不带收件人，交由通知路由。
 	UserIDs(ctx context.Context) ([]string, error)
 }
 

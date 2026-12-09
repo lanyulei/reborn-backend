@@ -3,6 +3,8 @@ package runner
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,6 +23,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
@@ -46,7 +50,23 @@ type kubeClient struct {
 	cs   *kubernetes.Clientset
 	rest *rest.Config
 	ns   string
+	// home 节点进程自己所在的命名空间（in-cluster 时才知道；用 kubeconfig 连接时为空）。
+	home string
 }
+
+// labelInstance 作业 Pod / Secret 上标记「由哪个节点进程创建」的标签（值为进程所在主机名，in-cluster 即节点 Pod 名）。
+// 同一个节点令牌可能同时有多个进程：Deployment 滚动更新时新旧 Pod 并存，或者副本数大于 1。
+const labelInstance = "reborn.cicd.runner-instance"
+
+// runnerInstance 本进程的实例标识：主机名；取不到或不是合法的标签值时用它的摘要。
+var runnerInstance = sync.OnceValue(func() string {
+	host, _ := os.Hostname()
+	if host != "" && len(validation.IsValidLabelValue(host)) == 0 {
+		return host
+	}
+	sum := sha256.Sum256([]byte(host))
+	return "h-" + hex.EncodeToString(sum[:8])
+})
 
 // newKubeClient 按配置连接集群：kubeconfig 非空用它，否则 in-cluster。
 func newKubeClient(k *KubeConfig) (*kubeClient, error) {
@@ -73,21 +93,32 @@ func newKubeClient(k *KubeConfig) (*kubeClient, error) {
 			ns = "default"
 		}
 	}
-	return &kubeClient{cs: cs, rest: cfg, ns: ns}, nil
+	home := ""
+	if k.Kubeconfig == "" {
+		if raw, err := os.ReadFile(inClusterNamespaceFile); err == nil {
+			home = strings.TrimSpace(string(raw))
+		}
+	}
+	return &kubeClient{cs: cs, rest: cfg, ns: ns, home: home}, nil
 }
 
 // startup 节点启动：确认集群可达，并删掉上次进程留下的、带本节点标签的 Pod 与 Secret。
+// 只删确实没人管的：别的节点进程（同一令牌、还活着）创建的不动，见 orphaned。
 func (k *kubeClient) startup(ctx context.Context, runnerID string, log *slog.Logger) error {
 	if _, err := k.cs.Discovery().ServerVersion(); err != nil {
 		return fmt.Errorf("kubernetes api is not reachable: %w", err)
 	}
 	selector := metav1.ListOptions{LabelSelector: labelRunner + "=" + runnerID}
 	zero := int64(0)
+	alive := map[string]bool{}
 	pods, err := k.cs.CoreV1().Pods(k.ns).List(ctx, selector)
 	if err != nil {
 		return fmt.Errorf("list runner pods in namespace %s: %w", k.ns, err)
 	}
 	for _, p := range pods.Items {
+		if !k.orphaned(ctx, p.Labels, alive, log) {
+			continue
+		}
 		if err := k.cs.CoreV1().Pods(k.ns).Delete(ctx, p.Name, metav1.DeleteOptions{GracePeriodSeconds: &zero}); err != nil && !apierrors.IsNotFound(err) {
 			log.Error("delete stale job pod failed", "pod", p.Name, "error", err)
 			continue
@@ -99,11 +130,42 @@ func (k *kubeClient) startup(ctx context.Context, runnerID string, log *slog.Log
 		return fmt.Errorf("list runner secrets in namespace %s: %w", k.ns, err)
 	}
 	for _, s := range secrets.Items {
+		if !k.orphaned(ctx, s.Labels, alive, log) {
+			continue
+		}
 		if err := k.cs.CoreV1().Secrets(k.ns).Delete(ctx, s.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 			log.Error("delete stale job secret failed", "secret", s.Name, "error", err)
 		}
 	}
 	return nil
+}
+
+// orphaned 一个带本节点标签的 Pod / Secret 是不是没人管了、可以在启动时清掉：
+//   - 没有实例标签（旧版本创建的）或实例就是本进程（同名重启）：是；
+//   - 别的实例创建的：只有确认那个节点 Pod 已经不存在才是。正在退出的旧 Pod 手里可能还有在跑的作业
+//     （滚动更新），不能动；查不了（不在集群内运行、没有读取权限、接口出错）也不动，留给创建它的进程自己清理。
+//
+// alive 缓存一次启动里查过的实例。
+func (k *kubeClient) orphaned(ctx context.Context, labels map[string]string, alive map[string]bool, log *slog.Logger) bool {
+	owner := labels[labelInstance]
+	if owner == "" || owner == runnerInstance() {
+		return true
+	}
+	if live, ok := alive[owner]; ok {
+		return !live
+	}
+	live := true
+	if k.home != "" {
+		_, err := k.cs.CoreV1().Pods(k.home).Get(ctx, owner, metav1.GetOptions{})
+		switch {
+		case apierrors.IsNotFound(err):
+			live = false
+		case err != nil:
+			log.Warn("cannot tell whether another runner process is still alive, leaving its job pods alone", "instance", owner, "error", err)
+		}
+	}
+	alive[owner] = live
+	return !live
 }
 
 // exec 在 Pod 的某个容器里执行一条命令（stdin 可为 nil），返回标准输出；命令失败时错误里带标准错误尾巴。

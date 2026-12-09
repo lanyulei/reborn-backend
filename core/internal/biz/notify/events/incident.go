@@ -1,12 +1,12 @@
 package events
 
 // ---------------------------------------------------------------------------
-// incident 域（biz_id=incident）：event_type = incident.<s1|s2|s3|s4>.<动作>，等级编入第二段，
+// incident 域（biz_id=default）：event_type = incident.<s1|s2|s3|s4>.<动作>，等级编入第二段，
 // 订阅 / 路由可按等级匹配。
 // ---------------------------------------------------------------------------
 
-// IncidentBizID 故障事件的业务命名空间。
-const IncidentBizID = "incident"
+// incidentEventPrefix 故障事件名的第一段（不是业务命名空间：故障事件写在缺省命名空间下）。
+const incidentEventPrefix = "incident"
 
 // 动作段。
 const (
@@ -34,7 +34,7 @@ func IncidentSeverityCode(severity int32) string {
 
 // IncidentEventType 故障通知事件名：incident.<s1-s4>.<动作>。
 func IncidentEventType(severity int32, action string) string {
-	return IncidentBizID + "." + IncidentSeverityCode(severity) + "." + action
+	return incidentEventPrefix + "." + IncidentSeverityCode(severity) + "." + action
 }
 
 // IncidentBase 故障通知内容体的公共字段（除 IncidentEngine 外每种故障通知都带）。

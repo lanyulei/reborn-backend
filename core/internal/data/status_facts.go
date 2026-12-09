@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// 系统状态页用的「布尔事实」：引导清单的每一项（有没有通知渠道、有没有集群……）与数据面实例是否存活，各是一条
+// 系统状态页用的「布尔事实」：数据面实例是否存活、数据库扩展是否安装，各是一条
 // 只读的 EXISTS 查询，由拥有那张表的域自报（StatusFact），本包只负责把它们放进一个 pgx.Batch 一次往返取回。
 // 与积压指标（backlog_stats.go）同一做法：各域只查自己的表，没有跨域 JOIN；组合根在 internal/data/statusfacts。
 //

@@ -39,9 +39,10 @@ type Plane interface {
 	Status(ctx context.Context, id planeid.Identity) (*aicontract.PlaneStatus, error)
 }
 
-// Delegator 委托令牌签发（system 域 TokenSigner）：sub=用户、aud=ai-loopback、cid=会话。
+// Delegator 委托令牌签发（system 域 TokenSigner）：sub=用户、aud=ai-loopback、cid=会话、pwd=签发时的口令指纹
+// （Account.PasswordStamp；口令改写后令牌失效）。
 type Delegator interface {
-	SignDelegated(userID, username, conversationID string, now time.Time, ttl time.Duration) (string, error)
+	SignDelegated(userID, username, passwordStamp, conversationID string, now time.Time, ttl time.Duration) (string, error)
 }
 
 // Authz 接口授权（system 域 AuthzUsecase）。
@@ -59,6 +60,8 @@ type Account struct {
 	Nickname string
 	IsAdmin  bool
 	Enabled  bool
+	// PasswordStamp 当前口令的指纹（system 域 PasswordStamp）：写进委托令牌，口令改写后令牌失效。
+	PasswordStamp string
 }
 
 // Accounts 账号（system 域）。

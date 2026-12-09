@@ -37,6 +37,10 @@ func TestNewToolCatalog(t *testing.T) {
 		if strings.Contains(spec.Operation, "Assistant") {
 			t.Fatalf("assistant own rpc must be excluded: %s", spec.Operation)
 		}
+		// 不可恢复的物理删除不交给模型：CMDB 彻底删除只能由人在界面上确认。
+		if strings.HasSuffix(spec.Operation, "/PurgeCIs") {
+			t.Fatalf("irreversible purge must not be a tool: %s", spec.Operation)
+		}
 	}
 	cases := map[string]struct {
 		write      bool

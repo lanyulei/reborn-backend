@@ -195,7 +195,7 @@ message Monitor {
   // 上联的网络设备是接入它的设备的上游。
   repeated string topology_relations = 4;
   // engine_notify_roles 平台自监控通知（monitor.engine.*）的收件角色编码：持有其中任一角色的可用用户。
-  // 留空 = 不指定收件人，交由通知路由的固定收件人与订阅者决定。
+  // 留空 = 发给全部可用的超级管理员（通知路由的固定收件人与订阅者照常生效）。
   repeated string engine_notify_roles = 5;
   // ai_summary_timeout 生成一条 AI 摘要的时间上限；缺省 30s，至多 120s。
   google.protobuf.Duration ai_summary_timeout = 6;

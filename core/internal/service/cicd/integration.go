@@ -116,15 +116,19 @@ func toScmInput(spec *v1.CicdScmSourceSpec) biz.ScmSourceInput {
 	return biz.ScmSourceInput{
 		Name: spec.GetName(), Kind: spec.GetKind(), BaseURL: spec.GetBaseUrl(), Token: spec.Token, WebhookSecret: spec.WebhookSecret,
 		CACert: spec.GetCaCert(), Enabled: spec.GetEnabled(), Description: spec.GetDescription(),
+		OAuthClientID: spec.GetOauthClientId(), OAuthClientSecret: spec.OauthClientSecret,
 	}
 }
 
+// toProto 令牌、webhook 密钥与 OAuth 应用密钥只写不读：响应里不含。
 func (s *ScmSourceService) toProto(src *biz.ScmSource) *v1.CicdScmSource {
 	return &v1.CicdScmSource{
 		Id: src.ID,
 		Spec: &v1.CicdScmSourceSpec{
 			Name: src.Name, Kind: src.Kind, BaseUrl: src.BaseURL, CaCert: src.CACert, Enabled: src.Enabled, Description: src.Description,
+			OauthClientId: src.OAuthClientID,
 		},
+		HasOauthSecret: src.HasOAuthSecret, IdentityCallbackUrl: s.uc.IdentityCallbackURL(),
 		HasToken: src.HasToken, WebhookUrl: s.uc.WebhookURL(src.ID), AppCount: src.AppCount, Version: src.Version,
 		CreateTime: timestamppb.New(src.CreateTime), UpdateTime: timestamppb.New(src.UpdateTime), UpdateUserId: src.UpdateUser, UpdateUserName: src.UpdateUserName,
 	}

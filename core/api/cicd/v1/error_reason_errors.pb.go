@@ -1088,3 +1088,59 @@ func IsCicdGitopsFileNotFound(err error) bool {
 func ErrorCicdGitopsFileNotFound(format string, args ...interface{}) *errors.Error {
 	return errors.New(404, ErrorReason_CICD_GITOPS_FILE_NOT_FOUND.String(), fmt.Sprintf(format, args...))
 }
+
+// CICD_IDENTITY_TAKEN 这个代码平台账号已被其他平台用户绑定，映射 HTTP 409。
+func IsCicdIdentityTaken(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_IDENTITY_TAKEN.String() && e.Code == 409
+}
+
+// CICD_IDENTITY_TAKEN 这个代码平台账号已被其他平台用户绑定，映射 HTTP 409。
+func ErrorCicdIdentityTaken(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_CICD_IDENTITY_TAKEN.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_IDENTITY_VERIFY_REQUIRED 代码源配置了授权验证，不能手填登录名绑定，映射 HTTP 400。
+func IsCicdIdentityVerifyRequired(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_IDENTITY_VERIFY_REQUIRED.String() && e.Code == 400
+}
+
+// CICD_IDENTITY_VERIFY_REQUIRED 代码源配置了授权验证，不能手填登录名绑定，映射 HTTP 400。
+func ErrorCicdIdentityVerifyRequired(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_CICD_IDENTITY_VERIFY_REQUIRED.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_IDENTITY_AUTH_FAILED 授权绑定没有完成：授权状态无效 / 过期 / 已用过，或向代码平台换取身份失败（不区分具体原因），映射 HTTP 400。
+func IsCicdIdentityAuthFailed(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_IDENTITY_AUTH_FAILED.String() && e.Code == 400
+}
+
+// CICD_IDENTITY_AUTH_FAILED 授权绑定没有完成：授权状态无效 / 过期 / 已用过，或向代码平台换取身份失败（不区分具体原因），映射 HTTP 400。
+func ErrorCicdIdentityAuthFailed(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_CICD_IDENTITY_AUTH_FAILED.String(), fmt.Sprintf(format, args...))
+}
+
+// CICD_IDENTITY_NOT_FOUND 没有这条代码平台账号绑定，映射 HTTP 404。
+func IsCicdIdentityNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CICD_IDENTITY_NOT_FOUND.String() && e.Code == 404
+}
+
+// CICD_IDENTITY_NOT_FOUND 没有这条代码平台账号绑定，映射 HTTP 404。
+func ErrorCicdIdentityNotFound(format string, args ...interface{}) *errors.Error {
+	return errors.New(404, ErrorReason_CICD_IDENTITY_NOT_FOUND.String(), fmt.Sprintf(format, args...))
+}

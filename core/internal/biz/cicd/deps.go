@@ -137,6 +137,11 @@ type MRNote struct {
 // SCMFactory 按代码源构造客户端（token 为解密后的明文）。
 type SCMFactory interface {
 	Client(src *ScmSource, token string) (SCMClient, error)
+	// OAuthAuthorizeURL 代码平台的授权地址（账号绑定验证）：端点由代码源的类型与实例地址推出，只申请读取当前用户
+	// 所需的最小权限；challenge 为 PKCE 的 S256 挑战值（不支持 PKCE 的平台忽略）。
+	OAuthAuthorizeURL(src *ScmSource, app OAuthApp, state, challenge string) (string, error)
+	// OAuthAccount 用授权码换取访问令牌，再读取当前用户。访问令牌只在这次调用里使用，不返回、不保存、不进日志。
+	OAuthAccount(ctx context.Context, src *ScmSource, app OAuthApp, code, verifier string) (*SCMAccount, error)
 }
 
 // ---------------------------------------------------------------------------

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/buildinfo"
+	"github.com/lanyulei/reborn/backend/kit/heartbeat"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
 	"github.com/lanyulei/reborn/backend/kit/keycheck"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
@@ -39,8 +41,10 @@ type Options struct {
 
 // Plan 配置加载之后、由服务给出的装配计划。
 type Plan struct {
-	// DSN 共享密钥核对用的数据库连接串；空 = 不连库（纯执行节点这类不连库的角色）。
+	// DSN 共享密钥核对与实例登记（kit/heartbeat）用的数据库连接串；空 = 不连库（纯执行节点这类不连库的角色）。
 	DSN string
+	// Roles 本进程启用的角色（实例登记里展示，如 engine、runner）；没有角色之分的服务留空。
+	Roles []string
 	// Keys 待核对的共享密钥（与 core 登记的指纹比对，不一致直接中止启动）。nil = 取配置类型 SharedKeys() 的声明
 	//（缺省，各服务不用在 main 里手列）；显式给空切片 = 跳过核对。
 	Keys []keycheck.Key
@@ -116,6 +120,8 @@ func Run[B any, PB interface {
 	if cleanup != nil {
 		defer cleanup()
 	}
+	// 实例登记：系统状态页据此得知这个服务在跑、跑的是哪个版本（旁路，失败只记日志）。
+	defer heartbeat.Start(logger, p.DSN, heartbeat.Info{Service: o.Name, Version: buildinfo.Version(o.Version), Roles: p.Roles})()
 	o.StopTimeout = stopTimeout(o, p)
 	if err := NewApp(o, id, logger, servers).Run(); err != nil {
 		panic(err)

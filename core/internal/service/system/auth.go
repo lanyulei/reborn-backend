@@ -160,6 +160,16 @@ func UsernameFromContext(ctx context.Context) string {
 	return ""
 }
 
+// PasswordStampFromContext 当前请求访问令牌里的口令指纹（没有 claims 或令牌不带这一项返回空）。
+func PasswordStampFromContext(ctx context.Context) string {
+	if claims, ok := jwtx.FromContext(ctx); ok {
+		if ac, ok := claims.(*biz.AccessClaims); ok {
+			return ac.PasswordStamp
+		}
+	}
+	return ""
+}
+
 // DelegationFromContext 当前请求是否以委托令牌（AI 数据面回环）发起，以及所属会话 ID。
 func DelegationFromContext(ctx context.Context) (conversationID string, delegated bool) {
 	if claims, ok := jwtx.FromContext(ctx); ok {
@@ -261,7 +271,11 @@ func (s *AuthService) UploadMyAvatar(ctx context.Context, req *v1.UploadMyAvatar
 // GetUserAvatar implements proto AuthService/GetUserAvatar：以 HttpBody 返回头像
 // （<img> 直载，匿名可读）。nosniff + CSP sandbox 与 logo 同口径防御。
 func (s *AuthService) GetUserAvatar(ctx context.Context, req *v1.GetUserAvatarRequest) (*httpbody.HttpBody, error) {
-	data, mime, err := s.avatar.Get(ctx, req.GetId())
+	version := ""
+	if r, ok := khttp.RequestFromServerContext(ctx); ok {
+		version = r.URL.Query().Get("v")
+	}
+	data, mime, err := s.avatar.Get(ctx, req.GetId(), version)
 	if err != nil {
 		if errors.Is(err, biz.ErrAvatarNotFound) {
 			return nil, v1.ErrorAvatarNotFound("用户未设置头像")
@@ -271,7 +285,13 @@ func (s *AuthService) GetUserAvatar(ctx context.Context, req *v1.GetUserAvatarRe
 	if tr, ok := transport.FromServerContext(ctx); ok {
 		tr.ReplyHeader().Set("X-Content-Type-Options", "nosniff")
 		tr.ReplyHeader().Set("Content-Security-Policy", "sandbox")
-		tr.ReplyHeader().Set("Cache-Control", "public, max-age=31536000, immutable")
+		// 只有内容确实是地址里那个版本时才让浏览器长期缓存：对不上（旧地址、没带版本）就每次回源，
+		// 否则一张旧图会在新地址下被缓存一年。
+		cache := "no-cache"
+		if version != "" && biz.LogoVersion(data) == version {
+			cache = "public, max-age=31536000, immutable"
+		}
+		tr.ReplyHeader().Set("Cache-Control", cache)
 	}
 	return &httpbody.HttpBody{ContentType: mime, Data: data}, nil
 }

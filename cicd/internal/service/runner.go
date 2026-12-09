@@ -47,6 +47,11 @@ func NewRunnerService(uc *biz.RunnerUsecase, cache *biz.CacheUsecase, artifacts 
 	return &RunnerService{uc: uc, cache: cache, artifacts: artifacts, debug: debug, log: logger, stopping: make(chan struct{})}
 }
 
+// KnownRunner 节点 ID 是否真实存在（监听层认证失败窗口的分桶依据，见 biz.RunnerUsecase.KnownRunner）。
+func (s *RunnerService) KnownRunner(ctx context.Context, id string) bool {
+	return s.uc.KnownRunner(ctx, id)
+}
+
 // BeginStop 通知在途的长轮询尽快返回、在途的调试会话以 shutdown 结束（server 层停机时调用，幂等）。
 func (s *RunnerService) BeginStop() {
 	s.stopOnce.Do(func() {

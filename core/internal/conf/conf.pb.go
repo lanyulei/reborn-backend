@@ -544,7 +544,7 @@ type Monitor struct {
 	// 上联的网络设备是接入它的设备的上游。
 	TopologyRelations []string `protobuf:"bytes,4,rep,name=topology_relations,json=topologyRelations,proto3" json:"topology_relations,omitempty"`
 	// engine_notify_roles 平台自监控通知（monitor.engine.*）的收件角色编码：持有其中任一角色的可用用户。
-	// 留空 = 不指定收件人，交由通知路由的固定收件人与订阅者决定。
+	// 留空 = 发给全部可用的超级管理员（通知路由的固定收件人与订阅者照常生效）。
 	EngineNotifyRoles []string `protobuf:"bytes,5,rep,name=engine_notify_roles,json=engineNotifyRoles,proto3" json:"engine_notify_roles,omitempty"`
 	// ai_summary_timeout 生成一条 AI 摘要的时间上限；缺省 30s，至多 120s。
 	AiSummaryTimeout *durationpb.Duration `protobuf:"bytes,6,opt,name=ai_summary_timeout,json=aiSummaryTimeout,proto3" json:"ai_summary_timeout,omitempty"`

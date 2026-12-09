@@ -494,6 +494,17 @@ func (v monitorOutboxView) InsertLogTx(_ context.Context, _ txrun.Tx, l *biz.Not
 	return nil
 }
 
+// LockAlertTx implements biz.OutboxRepo（内存实现没有并发的引擎，只读回状态）。
+func (v monitorOutboxView) LockAlertTx(_ context.Context, _ txrun.Tx, alertID string) (int32, bool, error) {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	a, ok := v.s.alerts[alertID]
+	if !ok {
+		return 0, false, nil
+	}
+	return a.Status, true, nil
+}
+
 func (v monitorOutboxView) TouchAlertTx(_ context.Context, _ txrun.Tx, alertID string, seq int32) error {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()

@@ -86,8 +86,9 @@ func TestCorrelatorRunPrunesSeenBelowLookback(t *testing.T) {
 	if _, err := uc.Run(context.Background()); err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if !slices.Equal(cursor.pruned, []int64{2001 - feedLookback}) {
-		t.Fatalf("prune calls = %v, want [%d]", cursor.pruned, 2001-feedLookback)
+	// 清到本轮回看窗口的起点（读取时的游标 - 回看窗口）为止。
+	if !slices.Equal(cursor.pruned, []int64{2000 - feedLookback}) {
+		t.Fatalf("prune calls = %v, want [%d]", cursor.pruned, 2000-feedLookback)
 	}
 }
 

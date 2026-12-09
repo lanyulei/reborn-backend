@@ -478,7 +478,8 @@ func writeRound(ctx context.Context, tx pgx.Tx, task *biz.Task, round *biz.Round
 		     last_status = $6::int4, last_error = $7, last_duration_ms = $8, firing_count = COALESCE($9, firing_count),
 		     error_since = CASE WHEN $6::int4 = $10::int4 THEN COALESCE(error_since, $5::timestamptz)
 		                        WHEN $6::int4 = $11::int4 THEN error_since END,
-		     error_count = CASE WHEN $6::int4 = $10::int4 THEN error_count + 1 WHEN $6::int4 = $11::int4 THEN error_count ELSE 0 END
+		     error_count = CASE WHEN $6::int4 = $10::int4 THEN error_count + 1 WHEN $6::int4 = $11::int4 THEN error_count ELSE 0 END,
+		     last_ok_time = CASE WHEN $6::int4 = $10::int4 THEN last_ok_time WHEN $6::int4 = $11::int4 THEN NULL ELSE $5::timestamptz END
 		 WHERE rule_id = $1 AND datasource_id = $2 AND lease_owner = $3`,
 		task.RuleID, task.DatasourceID, task.Token, round.Interval, round.Now, round.Status, round.Error, durationMS, firing,
 		monitorcontract.EvalError, monitorcontract.EvalInactive)

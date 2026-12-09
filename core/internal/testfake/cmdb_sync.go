@@ -416,6 +416,23 @@ func (v cmdbHistoryView) List(_ context.Context, filter biz.HistoryFilter, page,
 		}
 		e, ok := v.s.cis[h.CIID]
 		if !ok {
+			// 资源已被彻底删除：只有 purge 留痕可见，且按资源列的条件恒不成立（口径同 data 的 LEFT JOIN）。
+			if h.Action != biz.ActionPurge || len(filter.ModelCodes) > 0 || len(filter.Envs) > 0 || len(filter.Grants) > 0 ||
+				filter.ModelCode != "" || filter.Keyword != "" ||
+				(filter.Action != "" && h.Action != filter.Action) ||
+				(filter.RequestID != "" && h.RequestID != filter.RequestID) ||
+				(filter.Operator != "" && h.Operator != filter.Operator) ||
+				(filter.From != nil && h.CreateTime.Before(*filter.From)) ||
+				(filter.To != nil && h.CreateTime.After(*filter.To)) {
+				continue
+			}
+			cp := *h
+			cp.Diff = cloneDiff(h.Diff)
+			cp.ModelCode, _ = cp.Diff["modelCode"].(string)
+			if before, ok := cp.Diff["before"].(map[string]any); ok {
+				cp.CIName, _ = before["name"].(string)
+			}
+			items = append(items, &cp)
 			continue
 		}
 		ci := e.ci

@@ -6,7 +6,9 @@ import (
 
 	v1 "github.com/lanyulei/reborn/backend/cmdb/api/webhook/v1"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/secretbox"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 
 	"github.com/go-kratos/kratos/v3/errors"
 )
@@ -38,10 +40,27 @@ type WebhookRepo interface {
 // WebhookUsecase 回调触发：鉴权（常量时间比较）→ 限流 → 入队。
 type WebhookUsecase struct {
 	repo WebhookRepo
+	// known 「采集源存在且启用了回调」的正向缓存（kit/throttle.Known），给监听层的认证失败窗口按源分桶用。
+	known *throttle.Known
 }
 
 // NewWebhookUsecase new a WebhookUsecase.
-func NewWebhookUsecase(repo WebhookRepo) *WebhookUsecase { return &WebhookUsecase{repo: repo} }
+func NewWebhookUsecase(repo WebhookRepo) *WebhookUsecase {
+	return &WebhookUsecase{repo: repo, known: throttle.NewKnown(throttle.KnownOptions{})}
+}
+
+// Known 这个采集源是否存在且启用了回调（会对错误令牌应答 401 的那种源）。监听层的认证失败窗口用它决定一个
+// 请求路径里的源 ID 能否单独计数：真实的源按（来源地址, 源）计，伪造的源 ID 落在来源地址的共用桶里。
+// 结论缓存一分钟（只缓存存在的）；查库出错按不存在处理（退回按地址计，不放宽）。
+func (uc *WebhookUsecase) Known(ctx context.Context, sourceID string) bool {
+	if !idgen.IsUUID(sourceID) {
+		return false
+	}
+	return uc.known.Check(sourceID, func() bool {
+		target, err := uc.repo.GetWebhook(ctx, sourceID)
+		return err == nil && target.Enabled && len(target.TokenHash) > 0
+	})
+}
 
 // Trigger 处理一次回调。统一在"源不存在 / 未启用 / 已停用"时返回 404，令牌不匹配 401。
 func (uc *WebhookUsecase) Trigger(ctx context.Context, sourceID, token string) (string, bool, error) {

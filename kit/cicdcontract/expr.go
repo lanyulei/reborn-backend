@@ -17,6 +17,7 @@ import (
 //	cmp     := primary ( ('==' | '!=' | '<' | '<=' | '>' | '>=') primary )?
 //	primary := literal | path | call | '(' expr ')'
 //	path    := ident ( '.' ident )*            event / ref / branch / tag / sha / inputs.x / vars.x
+//	                                            顶层变量名不区分大小写（event 与 EVENT 等价）；inputs.x / vars.x 的 x 按原样匹配
 //	call    := always() | failure() | success() | contains(a, b) | startsWith(a, b) | endsWith(a, b)
 //	literal := 'str' | "str" | number | true | false | null
 //
@@ -331,7 +332,7 @@ func (p *exprParser) parseCall(name string) (any, error) {
 	return nil, fmt.Errorf("%w: unknown function %s", ErrExprInvalid, name)
 }
 
-// lookup 解析路径：inputs.x → 输入；vars.x → 变量；其余为顶层变量。未知为 null。
+// lookup 解析路径：inputs.x → 输入；vars.x → 变量；其余为顶层变量（名字不区分大小写）。未知为 null。
 func (p *exprParser) lookup(path string) any {
 	if p.ctx == nil {
 		return nil
@@ -363,7 +364,12 @@ func (p *exprParser) lookup(path string) any {
 	if p.ctx.Values == nil {
 		return nil
 	}
+	// 顶层变量名不区分大小写：系统变量以大写登记（EVENT / BRANCH …），表达式里习惯写小写（event / branch）。
+	// 先按原样找，找不到再按全大写找——只有这两步，结果是确定的。
 	v, ok := p.ctx.Values[head]
+	if !ok {
+		v, ok = p.ctx.Values[strings.ToUpper(head)]
+	}
 	if !ok {
 		return nil
 	}

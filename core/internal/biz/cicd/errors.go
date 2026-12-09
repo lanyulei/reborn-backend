@@ -1,6 +1,7 @@
 package biz
 
 import (
+	stderrors "errors"
 	"fmt"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/cicd/v1"
@@ -98,6 +99,21 @@ var (
 	ErrRolloutState = errors.Conflict(v1.ErrorReason_CICD_ROLLOUT_STATE.String(), "the release cannot be promoted or aborted in its current state")
 	// ErrRolloutsNotInstalled 目标集群没有安装 Argo Rollouts。
 	ErrRolloutsNotInstalled = errors.BadRequest(v1.ErrorReason_CICD_ROLLOUTS_NOT_INSTALLED.String(), "集群未安装 Argo Rollouts")
+)
+
+// 代码平台账号绑定。
+var (
+	// ErrIdentityTaken 这个代码平台账号已被别的平台用户绑定（不抢占；已验证的归属人可以顶替未验证的声明）。
+	ErrIdentityTaken = errors.Conflict(v1.ErrorReason_CICD_IDENTITY_TAKEN.String(), "this code platform account is already bound to another platform user")
+	// ErrIdentityVerifyRequired 代码源配置了 OAuth 应用：绑定必须经代码平台授权验证，不接受手填的登录名。
+	ErrIdentityVerifyRequired = errors.BadRequest(v1.ErrorReason_CICD_IDENTITY_VERIFY_REQUIRED.String(), "this code source requires binding through authorization on the code platform")
+	// ErrIdentityAuthFailed 授权绑定没有完成。对外不区分具体原因（细节只记服务端日志），不把代码平台侧的报错透给调用方。
+	// 调用方已登录，所以是 400 而不是 401（401 会被客户端当作令牌失效）。
+	ErrIdentityAuthFailed = errors.BadRequest(v1.ErrorReason_CICD_IDENTITY_AUTH_FAILED.String(), "binding through the code platform did not complete")
+	// ErrIdentityNotFound 没有这条绑定。
+	ErrIdentityNotFound = errors.NotFound(v1.ErrorReason_CICD_IDENTITY_NOT_FOUND.String(), "code platform account binding not found")
+	// ErrIdentityStateNotFound 授权中间状态不存在 / 已过期 / 已用过（仓储内部哨兵，对外统一 ErrIdentityAuthFailed）。
+	ErrIdentityStateNotFound = stderrors.New("identity state not found")
 )
 
 // detail 以哨兵错误的 code/reason 构造带具体说明的错误（errors.Is 按 code+reason 匹配，前端按 message 展示原因）。

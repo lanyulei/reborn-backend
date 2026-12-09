@@ -605,7 +605,7 @@ type Settings struct {
 	RootCauses []*RootCause `protobuf:"bytes,2,rep,name=root_causes,json=rootCauses,proto3" json:"root_causes,omitempty"`
 	// fallback_schedule_id 兜底值班表：业务未绑值班表或值班表空档时的指挥来源。
 	FallbackScheduleId string `protobuf:"bytes,3,opt,name=fallback_schedule_id,json=fallbackScheduleId,proto3" json:"fallback_schedule_id,omitempty"`
-	// storm_threshold 同一规则 1 分钟内开出的故障数超过它即风暴归并。
+	// storm_threshold 同一规则 1 分钟内开出的故障数达到它即风暴归并（后续告警归并到最近开出的故障，不再新开）。
 	StormThreshold int32 `protobuf:"varint,4,opt,name=storm_threshold,json=stormThreshold,proto3" json:"storm_threshold,omitempty"`
 	// candidate_ttl_m 候选故障保留时长（分钟）。
 	CandidateTtlM int32 `protobuf:"varint,5,opt,name=candidate_ttl_m,json=candidateTtlM,proto3" json:"candidate_ttl_m,omitempty"`
@@ -619,7 +619,7 @@ type Settings struct {
 	ProposalTtlM int32 `protobuf:"varint,9,opt,name=proposal_ttl_m,json=proposalTtlM,proto3" json:"proposal_ttl_m,omitempty"`
 	// verify_window_m 动作执行后的验证窗口（分钟）。
 	VerifyWindowM int32 `protobuf:"varint,10,opt,name=verify_window_m,json=verifyWindowM,proto3" json:"verify_window_m,omitempty"`
-	// change_lookback_h 变更关联回看小时数。
+	// change_lookback_h 变更关联回看小时数，上限 72（与 ListChangesRequest.lookback_h 一致）；此前保存的更大的值读取时按 72 返回。
 	ChangeLookbackH int32 `protobuf:"varint,11,opt,name=change_lookback_h,json=changeLookbackH,proto3" json:"change_lookback_h,omitempty"`
 	// version 乐观锁版本号（读取时返回；保存时原样传回）。
 	Version       int32 `protobuf:"varint,20,opt,name=version,proto3" json:"version,omitempty"`
@@ -802,7 +802,7 @@ const file_incident_v1_common_proto_rawDesc = "" +
 	"\x12allow_auto_approve\x18\x06 \x01(\bR\x10allowAutoApprove\"]\n" +
 	"\tRootCause\x121\n" +
 	"\x04code\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,31}$R\x04code\x12\x1d\n" +
-	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\"\xef\x05\n" +
+	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\"\xee\x05\n" +
 	"\bSettings\x12E\n" +
 	"\n" +
 	"severities\x18\x01 \x03(\v2%.incident.v1.Settings.SeveritiesEntryR\n" +
@@ -820,9 +820,8 @@ const file_incident_v1_common_proto_rawDesc = "" +
 	"\x0eproposal_ttl_m\x18\t \x01(\x05B\n" +
 	"\xbaH\a\x1a\x05\x18\xa0\v(\x05R\fproposalTtlM\x121\n" +
 	"\x0fverify_window_m\x18\n" +
-	" \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\rverifyWindowM\x126\n" +
-	"\x11change_lookback_h\x18\v \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\xa8\x01(\x01R\x0fchangeLookbackH\x12\x18\n" +
+	" \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\rverifyWindowM\x125\n" +
+	"\x11change_lookback_h\x18\v \x01(\x05B\t\xbaH\x06\x1a\x04\x18H(\x01R\x0fchangeLookbackH\x12\x18\n" +
 	"\aversion\x18\x14 \x01(\x05R\aversion\x1a[\n" +
 	"\x0fSeveritiesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x05R\x03key\x122\n" +

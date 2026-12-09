@@ -133,11 +133,13 @@ type scmSourceRepo struct {
 func NewScmSourceRepo(data *basedata.Data) *scmSourceRepo { return &scmSourceRepo{data: data} }
 
 const scmColumns = `s.id::text, s.name, s.kind, s.base_url, s.token IS NOT NULL, s.ca_cert, s.enabled, s.description, s.version, s.create_time, s.update_time,
-	COALESCE(s.update_user::text, ''), (SELECT count(*) FROM cicd_application a WHERE a.scm_source_id = s.id AND a.delete_time IS NULL)`
+	COALESCE(s.update_user::text, ''), (SELECT count(*) FROM cicd_application a WHERE a.scm_source_id = s.id AND a.delete_time IS NULL),
+	s.oauth_client_id, s.oauth_client_secret IS NOT NULL`
 
 func scanSCM(scan func(dest ...any) error) (*biz.ScmSource, error) {
 	var s biz.ScmSource
-	if err := scan(&s.ID, &s.Name, &s.Kind, &s.BaseURL, &s.HasToken, &s.CACert, &s.Enabled, &s.Description, &s.Version, &s.CreateTime, &s.UpdateTime, &s.UpdateUser, &s.AppCount); err != nil {
+	if err := scan(&s.ID, &s.Name, &s.Kind, &s.BaseURL, &s.HasToken, &s.CACert, &s.Enabled, &s.Description, &s.Version, &s.CreateTime, &s.UpdateTime, &s.UpdateUser, &s.AppCount,
+		&s.OAuthClientID, &s.HasOAuthSecret); err != nil {
 		return nil, err
 	}
 	return &s, nil
@@ -180,12 +182,23 @@ func (r *scmSourceRepo) Secrets(ctx context.Context, id string) (token, webhookS
 	return token, webhookSecret, nil
 }
 
+// OAuthSecret implements biz.ScmSourceRepo.
+func (r *scmSourceRepo) OAuthSecret(ctx context.Context, id string) ([]byte, error) {
+	var sealed []byte
+	if err := r.data.Pool.QueryRow(ctx, "SELECT oauth_client_secret FROM cicd_scm_source WHERE id = $1 AND delete_time IS NULL", id).Scan(&sealed); err != nil {
+		return nil, dbx.OrNotFoundf(err, biz.ErrSCMNotFound, "read cicd scm oauth secret")
+	}
+	return sealed, nil
+}
+
 // Create implements biz.ScmSourceRepo.
-func (r *scmSourceRepo) Create(ctx context.Context, s *biz.ScmSource, token, webhookSecret []byte, actor string) error {
+func (r *scmSourceRepo) Create(ctx context.Context, s *biz.ScmSource, token, webhookSecret, oauthSecret []byte, actor string) error {
 	_, err := r.data.Pool.Exec(ctx,
-		`INSERT INTO cicd_scm_source (id, name, kind, base_url, token, webhook_secret, ca_cert, enabled, description, create_user, update_user)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
-		s.ID, s.Name, s.Kind, s.BaseURL, token, webhookSecret, s.CACert, s.Enabled, s.Description, dbx.NilIfEmpty(actor))
+		`INSERT INTO cicd_scm_source (id, name, kind, base_url, token, webhook_secret, ca_cert, enabled, description, create_user, update_user,
+		   oauth_client_id, oauth_client_secret)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12)`,
+		s.ID, s.Name, s.Kind, s.BaseURL, token, webhookSecret, s.CACert, s.Enabled, s.Description, dbx.NilIfEmpty(actor),
+		s.OAuthClientID, nilIfNoBytes(oauthSecret))
 	if err != nil {
 		if dbx.IsUniqueViolation(err, "uk_cicd_scm_source_name") {
 			return biz.ErrSCMExists
@@ -196,7 +209,7 @@ func (r *scmSourceRepo) Create(ctx context.Context, s *biz.ScmSource, token, web
 }
 
 // Update implements biz.ScmSourceRepo.
-func (r *scmSourceRepo) Update(ctx context.Context, s *biz.ScmSource, token, webhookSecret biz.SecretChange, expectVersion int32, actor string) error {
+func (r *scmSourceRepo) Update(ctx context.Context, s *biz.ScmSource, token, webhookSecret, oauthSecret biz.SecretChange, expectVersion int32, actor string) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if err := lockVersion(ctx, tx, "cicd_scm_source", s.ID, expectVersion, biz.ErrSCMNotFound); err != nil {
 			return err
@@ -204,8 +217,10 @@ func (r *scmSourceRepo) Update(ctx context.Context, s *biz.ScmSource, token, web
 		_, err := tx.Exec(ctx,
 			`UPDATE cicd_scm_source SET name = $2, base_url = $3, ca_cert = $4, enabled = $5, description = $6,
 			   token = CASE WHEN $7 THEN $8 ELSE token END, webhook_secret = CASE WHEN $9 THEN $10 ELSE webhook_secret END,
+			   oauth_client_id = $12, oauth_client_secret = CASE WHEN $13 THEN $14 ELSE oauth_client_secret END,
 			   version = version + 1, update_time = now(), update_user = $11 WHERE id = $1`,
-			s.ID, s.Name, s.BaseURL, s.CACert, s.Enabled, s.Description, token.Set, token.Sealed, webhookSecret.Set, webhookSecret.Sealed, dbx.NilIfEmpty(actor))
+			s.ID, s.Name, s.BaseURL, s.CACert, s.Enabled, s.Description, token.Set, token.Sealed, webhookSecret.Set, webhookSecret.Sealed, dbx.NilIfEmpty(actor),
+			s.OAuthClientID, oauthSecret.Set, nilIfNoBytes(oauthSecret.Sealed))
 		if err != nil {
 			if dbx.IsUniqueViolation(err, "uk_cicd_scm_source_name") {
 				return biz.ErrSCMExists
@@ -226,7 +241,7 @@ func (r *scmSourceRepo) Delete(ctx context.Context, id, actor string) error {
 		if n > 0 {
 			return fmt.Errorf("%w: %d application(s)", biz.ErrSCMInUse, n)
 		}
-		tag, err := tx.Exec(ctx, "UPDATE cicd_scm_source SET delete_time = now(), delete_user = $2, token = NULL, webhook_secret = NULL, version = version + 1 WHERE id = $1 AND delete_time IS NULL", id, dbx.NilIfEmpty(actor))
+		tag, err := tx.Exec(ctx, "UPDATE cicd_scm_source SET delete_time = now(), delete_user = $2, token = NULL, webhook_secret = NULL, oauth_client_secret = NULL, version = version + 1 WHERE id = $1 AND delete_time IS NULL", id, dbx.NilIfEmpty(actor))
 		if err != nil {
 			return fmt.Errorf("delete cicd scm source: %w", err)
 		}
@@ -235,6 +250,14 @@ func (r *scmSourceRepo) Delete(ctx context.Context, id, actor string) error {
 		}
 		return nil
 	})
+}
+
+// nilIfNoBytes 空密文落 NULL（列语义：NULL = 未配置）。
+func nilIfNoBytes(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
 }
 
 // ---------------------------------------------------------------------------

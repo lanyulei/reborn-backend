@@ -308,7 +308,7 @@ type RuleResponseSpec struct {
 	CommanderUserId string `protobuf:"bytes,2,opt,name=commander_user_id,json=commanderUserId,proto3" json:"commander_user_id,omitempty"`
 	// responder_backup 值班表备班加为处理人。
 	ResponderBackup bool `protobuf:"varint,3,opt,name=responder_backup,json=responderBackup,proto3" json:"responder_backup,omitempty"`
-	// 把该值班组当前值班人加为处理人。
+	// responder_oncall_group_id 把该值班分组的管理员加为处理人；同时是未响应升级第 2 级的通知对象。
 	ResponderOncallGroupId string `protobuf:"bytes,4,opt,name=responder_oncall_group_id,json=responderOncallGroupId,proto3" json:"responder_oncall_group_id,omitempty"`
 	// 把受影响资源的负责人加为处理人。
 	ResponderCiOwner bool `protobuf:"varint,5,opt,name=responder_ci_owner,json=responderCiOwner,proto3" json:"responder_ci_owner,omitempty"`
@@ -1666,7 +1666,7 @@ type PlaybookStep struct {
 	Ref string `protobuf:"bytes,3,opt,name=ref,proto3" json:"ref,omitempty"`
 	// params 参数映射：参数名 → 值或引用（{{severity}} {{business}} {{labels.xxx}} {{ci.attrs.xxx}}）。
 	Params map[string]string `protobuf:"bytes,4,rep,name=params,proto3" json:"params,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// approval 1=直接执行 2=指挥批准后执行 3=走既有审批（提交即由作业 / 流程自身的审批决定）。
+	// approval 1=直接执行（可按风险自动通过）2=指挥批准后执行 3=走既有审批（保留值：判定与 1 相同，界面不再提供，已保存的预案仍可读写）。
 	Approval int32 `protobuf:"varint,5,opt,name=approval,proto3" json:"approval,omitempty"`
 	// risk 1=低 2=中 3=高。
 	Risk int32 `protobuf:"varint,6,opt,name=risk,proto3" json:"risk,omitempty"`
@@ -1826,7 +1826,7 @@ type PlaybookSpec struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// 说明。
 	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// doc 处置手册（Markdown），至多 64 KiB。
+	// doc 处置手册（纯文本，界面按原文展示、网址显示为链接），至多 64 KiB。
 	Doc string `protobuf:"bytes,3,opt,name=doc,proto3" json:"doc,omitempty"`
 	// 步骤（按顺序）。
 	Steps []*PlaybookStep `protobuf:"bytes,4,rep,name=steps,proto3" json:"steps,omitempty"`

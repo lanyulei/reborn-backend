@@ -23,6 +23,11 @@ type WebhookService struct {
 // NewWebhookService new a WebhookService.
 func NewWebhookService(uc *biz.WebhookUsecase) *WebhookService { return &WebhookService{uc: uc} }
 
+// Known 采集源是否存在且启用了回调（监听层认证失败窗口的分桶依据，见 biz.WebhookUsecase.Known）。
+func (s *WebhookService) Known(ctx context.Context, sourceID string) bool {
+	return s.uc.Known(ctx, sourceID)
+}
+
 // Trigger implements proto CmdbWebhookService/Trigger（令牌取自请求头；回调体只作记录不解析）。
 func (s *WebhookService) Trigger(ctx context.Context, req *v1.TriggerRequest) (*v1.TriggerResponse, error) {
 	token := ""

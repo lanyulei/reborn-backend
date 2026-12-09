@@ -57,6 +57,15 @@ func authzMiddleware(uc *biz.AuthzUsecase, tools DelegationScope, logger *slog.L
 			}
 			// 请求级主体缓存：本次判定与 handler 内的后续授权查询共享一次读库。
 			ctx = biz.WithRequestCache(ctx)
+			// 口令在令牌签发后被重置 / 修改：此前签发的访问令牌立即失效（不等它过期），与刷新令牌被吊销同步。
+			changed, err := uc.PasswordChanged(ctx, userID, service.PasswordStampFromContext(ctx))
+			if err != nil {
+				logger.ErrorContext(ctx, "authz check failed", "error", err)
+				return nil, v1.ErrorAuthUnspecified("authorization check failed")
+			}
+			if changed {
+				return nil, biz.ErrTokenInvalid
+			}
 			if exempt {
 				// 免授权但需登录的自助接口（/me、登出、头像上传）：不判接口
 				// 权限，但已停用/已删除账号的未过期 access token 同样拒绝。

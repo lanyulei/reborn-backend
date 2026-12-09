@@ -90,7 +90,7 @@ func (uc *IncidentUsecase) Changes(ctx context.Context, userID, id string, lookb
 	if lookbackH <= 0 {
 		lookbackH = int(settings.ChangeLookbackHours)
 	}
-	lookbackH = min(lookbackH, 72)
+	lookbackH = min(lookbackH, maxChangeLookbackHours)
 	marked, err := uc.d.Changes.List(ctx, id)
 	if err != nil {
 		return nil, nil, err

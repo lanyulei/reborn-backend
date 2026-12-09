@@ -28,6 +28,7 @@ const (
 	ActionLink       = cmdbcontract.ActionLink
 	ActionUnlink     = cmdbcontract.ActionUnlink
 	ActionRestore    = cmdbcontract.ActionRestore
+	ActionPurge      = cmdbcontract.ActionPurge
 )
 
 // transitions 状态机：允许的 from → to。
@@ -237,6 +238,9 @@ type CIRepo interface {
 	// Restore 恢复已删除的资源（版本 +1，历史同事务）：名称 / 唯一规则 / 同源外部标识已被
 	// 其它未删除资源占用时返回 ErrCIDuplicate。
 	Restore(ctx context.Context, ci *CI, at time.Time, h *History) error
+	// Purge 彻底删除回收站里的资源（物理删除）并在同一事务内写入历史：不在回收站（不存在或未删除）返回
+	// ErrCINotFound；仍有关系返回 ErrCIInUse。
+	Purge(ctx context.Context, id string, h *History) error
 	// ExistsInModel 报告资源是否存在且属于该类型（ref 字段校验）。
 	ExistsInModel(ctx context.Context, modelCode, id string) (bool, error)
 	// Search 名称 / 外部标识 / 标签 / 属性值子串匹配；名称命中优先，其次更新时间倒序。

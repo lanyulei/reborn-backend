@@ -196,4 +196,7 @@ type OutboxRepo interface {
 	// TouchAlertTx 回写事件的通知计数与最近通知时间（core 仅有这两列的写权限）：把 notify_count 抬到
 	// 本次的通知序号。只为确实派发了的触发 / 重复通知调用。
 	TouchAlertTx(ctx context.Context, tx txrun.Tx, alertID string, seq int32) error
+	// LockAlertTx 锁住事件行并返回它此刻的状态；事件不存在返回 found = false。发重复通知 / 升级通知之前
+	// 调用：锁到事务结束，引擎要把事件置为已恢复就得等这条通知先提交，恢复通知不会抢在它前面发出。
+	LockAlertTx(ctx context.Context, tx txrun.Tx, alertID string) (status int32, found bool, err error)
 }

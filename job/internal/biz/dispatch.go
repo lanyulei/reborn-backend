@@ -17,6 +17,7 @@ import (
 	"github.com/lanyulei/reborn/backend/job/internal/pkg/textx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/jobcontract"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
 )
 
 const (
@@ -79,6 +80,8 @@ type RunnerUsecase struct {
 	log       *slog.Logger
 	lease     time.Duration
 	clock     func() time.Time
+	// knownRunners 「节点存在」的正向缓存（kit/throttle.Known），给协议监听的认证失败窗口按节点分桶用。
+	knownRunners *throttle.Known
 
 	// mu 保护 stalls：各执行连续组装失败的次数与首次失败时刻。只是本进程的计数（多实例各记各的），
 	// 不承担正确性：它只决定「何时不再把一条组装不出来的执行放回队首」。
@@ -94,7 +97,21 @@ func NewRunnerUsecase(runners RunnerRepo, queue QueueRepo, materials MaterialRep
 		runners: runners, queue: queue, materials: materials, payloads: payloads, progress: progress,
 		secrets: secrets, obs: obs, log: logger, lease: DefaultLease,
 		clock: time.Now, stalls: map[string]stall{},
+		knownRunners: throttle.NewKnown(throttle.KnownOptions{}),
 	}
+}
+
+// KnownRunner 这个节点 ID 是否真实存在（不论启用与否）。协议监听的认证失败窗口用它决定令牌里声明的节点 ID 能否单独
+// 计数：真实节点按（节点, 来源地址）计，伪造的 ID 落在来源地址的共用桶里。结论缓存一分钟（只缓存存在的）；
+// 查库出错按不存在处理（退回按地址计，不放宽）。节点 ID 不是秘密（令牌形态是「<id>.<secret>」）。
+func (uc *RunnerUsecase) KnownRunner(ctx context.Context, id string) bool {
+	if !idgen.IsUUID(id) {
+		return false
+	}
+	return uc.knownRunners.Check(id, func() bool {
+		_, err := uc.runners.Find(ctx, id)
+		return err == nil
+	})
 }
 
 // WithOptions 注入参数（装配阶段调用一次，非并发安全）。

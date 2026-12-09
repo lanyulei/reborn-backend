@@ -641,3 +641,80 @@ func TestCmdb_CIViews(t *testing.T) {
 		t.Fatalf("save a view in scope: %d", code)
 	}
 }
+
+// 彻底删除（HTTP 全链路）：只处理回收站里的资源；数据范围与恢复同口径；需要单独的接口权限（有删除 / 恢复
+// 权限也不行）；删除后不可恢复，全局审计留下一条不含属性值的 purge 记录。
+func TestCmdb_Purge(t *testing.T) {
+	t.Parallel()
+	ts, svc := newTestHTTPServerWithServices(t)
+	admin := testBearer(t, svc.signer, e2eActorID)
+	cmdbSetup(t, ts, admin)
+	mustOK := func(method, url, body string) string {
+		t.Helper()
+		code, resp := doRequestWithToken(t, method, ts.URL+url, admin, body)
+		if code != http.StatusOK {
+			t.Fatalf("%s %s: status = %d body = %s", method, url, code, resp)
+		}
+		return resp
+	}
+	purge := func(bearer string, ids ...string) (int, batchJSON) {
+		t.Helper()
+		code, resp := doRequestWithToken(t, http.MethodPost, ts.URL+"/api/v1/cmdb/ci:purge", bearer, `{"ids":["`+strings.Join(ids, `","`)+`"]}`)
+		var b batchJSON
+		_ = json.Unmarshal([]byte(resp), &b)
+		return code, b
+	}
+	live := createCI(t, ts, admin, `{"modelCode":"switch","name":"sw-live"}`)
+	gone := createCI(t, ts, admin, `{"modelCode":"switch","name":"sw-gone","env":"prod"}`)
+	mustOK(http.MethodDelete, "/api/v1/cmdb/ci/"+gone.ID, "")
+
+	// ---- 授权：有删除 / 恢复接口权限、但没有彻底删除权限的角色被拒。
+	deleter := createUser(t, ts, admin, "purge_deleter")
+	db := testBearer(t, svc.signer, deleter.Id)
+	drole := createRole(t, ts, admin, "资源删除", "purge_deleter")
+	apis := make([]string, 0, 4)
+	for _, op := range []string{"ListCIs", "DeleteCI", "BatchDeleteCIs", "RestoreCI"} {
+		apis = append(apis, `"`+opCode("/cmdb.v1.CmdbCIService/"+op)+`"`)
+	}
+	mustOK(http.MethodPut, "/api/v1/system/role/"+drole.Id+"/permission", `{"menus":["cmdb.ci"],"elements":["cmdb.ci.delete"],"apis":[`+strings.Join(apis, ",")+`]}`)
+	mustOK(http.MethodPut, "/api/v1/system/user/"+deleter.Id+"/role", `{"role_ids":["`+drole.Id+`"]}`)
+	if code, _ := purge(db, gone.ID); code != http.StatusForbidden {
+		t.Fatalf("purge without the purge permission: status = %d, want 403", code)
+	}
+
+	// ---- 数据范围：有彻底删除权限但范围只含 part 的用户，对 switch 的回收站资源逐条失败且不带出名称。
+	scoped := createUser(t, ts, admin, "purge_scoped")
+	sb := testBearer(t, svc.signer, scoped.Id)
+	srole := createRole(t, ts, admin, "配件清理", "purge_scoped")
+	mustOK(http.MethodPut, "/api/v1/system/role/"+srole.Id+"/permission",
+		`{"menus":["cmdb.ci"],"elements":["cmdb.ci.purge"],"apis":["`+opCode("/cmdb.v1.CmdbCIService/ListCIs")+`","`+opCode("/cmdb.v1.CmdbCIService/PurgeCIs")+`"]}`)
+	mustOK(http.MethodPut, "/api/v1/system/user/"+scoped.Id+"/role", `{"role_ids":["`+srole.Id+`"]}`)
+	mustOK(http.MethodPut, "/api/v1/cmdb/scope/role/"+srole.Id, `{"modelCodes":["part"]}`)
+	if code, b := purge(sb, gone.ID); code != http.StatusOK || b.Failed != 1 || b.Results[0].Ok || b.Results[0].Name != "" {
+		t.Fatalf("out-of-scope purge must fail per item without leaking the name: %d %+v", code, b)
+	}
+	if bin := mustOK(http.MethodGet, "/api/v1/cmdb/ci?page=1&pageSize=20&deleted=true&modelCode=switch", ""); !strings.Contains(bin, `"total":"1"`) {
+		t.Fatalf("rejected purges must leave the recycle bin untouched: %s", bin)
+	}
+
+	// ---- 只处理回收站里的资源：在册资源按不存在失败、仍在册；回收站里的被删除。
+	code, b := purge(admin, live.ID, gone.ID)
+	if code != http.StatusOK || b.Succeeded != 1 || b.Failed != 1 || b.Results[0].Ok || !b.Results[1].Ok || b.Results[1].Name != "sw-gone" {
+		t.Fatalf("purge live + deleted = %d %+v", code, b)
+	}
+	if code, _ := doRequestWithToken(t, http.MethodGet, ts.URL+"/api/v1/cmdb/ci/"+live.ID, admin, ""); code != http.StatusOK {
+		t.Fatalf("a live resource must survive purge: status = %d", code)
+	}
+	if code, _ := doRequestWithToken(t, http.MethodPost, ts.URL+"/api/v1/cmdb/ci/"+gone.ID+":restore", admin, `{}`); code != http.StatusNotFound {
+		t.Fatalf("restore after purge: status = %d, want 404", code)
+	}
+	if code, b := purge(admin, gone.ID); code != http.StatusOK || b.Failed != 1 {
+		t.Fatalf("purge twice = %d %+v", code, b)
+	}
+
+	// ---- 留痕：全局审计里有这条 purge 记录（名称 / 类型取自记录本身），不含属性。
+	hist := mustOK(http.MethodGet, "/api/v1/cmdb/history?page=1&pageSize=20&action=purge", "")
+	if !strings.Contains(hist, `"total":"1"`) || !strings.Contains(hist, `"ciName":"sw-gone"`) || !strings.Contains(hist, `"modelCode":"switch"`) || strings.Contains(hist, `"attrs"`) {
+		t.Fatalf("purge audit record: %s", hist)
+	}
+}

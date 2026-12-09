@@ -1125,7 +1125,9 @@ type Document struct {
 	// update_time 更新时间。
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,27,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// publish_time 最近发布时间。
-	PublishTime   *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=publish_time,json=publishTime,proto3" json:"publish_time,omitempty"`
+	PublishTime *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=publish_time,json=publishTime,proto3" json:"publish_time,omitempty"`
+	// reject_note 最近一次驳回时填写的审核意见（纯文本）；再次提交审核、发布或归档后为空。仅详情且有写权限时返回。
+	RejectNote    string `protobuf:"bytes,29,opt,name=reject_note,json=rejectNote,proto3" json:"reject_note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1354,6 +1356,13 @@ func (x *Document) GetPublishTime() *timestamppb.Timestamp {
 		return x.PublishTime
 	}
 	return nil
+}
+
+func (x *Document) GetRejectNote() string {
+	if x != nil {
+		return x.RejectNote
+	}
+	return ""
 }
 
 // Link 文档与运维对象的关联。
@@ -5394,7 +5403,7 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x127\n" +
 	"\x05items\x18\x02 \x03(\v2\x16.knowledge.v1.AclEntryB\t\xbaH\x06\x92\x01\x03\x10\xc8\x01R\x05items\"C\n" +
 	"\x13SetSpaceAclResponse\x12,\n" +
-	"\x05items\x18\x01 \x03(\v2\x16.knowledge.v1.AclEntryR\x05items\"\xa8\a\n" +
+	"\x05items\x18\x01 \x03(\v2\x16.knowledge.v1.AclEntryR\x05items\"\xc9\a\n" +
 	"\bDocument\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bspace_id\x18\x02 \x01(\tR\aspaceId\x12\x1d\n" +
@@ -5431,7 +5440,9 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\x1b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12=\n" +
-	"\fpublish_time\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\vpublishTime\"\xb2\x01\n" +
+	"\fpublish_time\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\vpublishTime\x12\x1f\n" +
+	"\vreject_note\x18\x1d \x01(\tR\n" +
+	"rejectNote\"\xb2\x01\n" +
 	"\x04Link\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vtarget_type\x18\x02 \x01(\tR\n" +

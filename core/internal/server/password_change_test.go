@@ -58,7 +58,7 @@ func loginPresetAdmin(t *testing.T, ts *httptest.Server) presetLoginJSON {
 }
 
 // 开关开启：仍是预置初始口令的账号能登录，但只有「当前登录者 / 改本人密码 / 登出 / 刷新令牌」可用，其余一律
-// 403 PASSWORD_CHANGE_REQUIRED；改密后同一个访问令牌立即恢复；别的账号不受影响。
+// 403 PASSWORD_CHANGE_REQUIRED；改密后旧访问令牌随即失效（口令已变），用新口令重新登录即不再受限；别的账号不受影响。
 func TestHTTPServer_ForcePasswordChange(t *testing.T) {
 	t.Parallel()
 	ts, svc := newPasswordGateServer(t, true)
@@ -115,7 +115,16 @@ func TestHTTPServer_ForcePasswordChange(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("change password: status = %d body = %q, want 200", code, body)
 	}
-	// 同一个访问令牌，下一个请求即放行；提示位同时消失。
+	// 改密前签发的访问令牌随即失效（前端改密成功后回登录页）；用新口令重新登录后放行，提示位同时消失。
+	if code, body := doRequestWithToken(t, http.MethodGet, ts.URL+listUsers, token, ""); code != http.StatusUnauthorized || !strings.Contains(body, "TOKEN_INVALID") {
+		t.Fatalf("old token after the change: status = %d body = %q, want 401 TOKEN_INVALID", code, body)
+	}
+	code, body = doRequest(t, http.MethodPost, ts.URL+"/api/v1/login", `{"username":"admin","password":"N3w-Passw0rd!"}`)
+	var relogin presetLoginJSON
+	if err := json.Unmarshal([]byte(body), &relogin); code != http.StatusOK || err != nil || relogin.PasswordChangeRequired {
+		t.Fatalf("login with the new password: status = %d body = %q err = %v, want 200 without the hint", code, body, err)
+	}
+	token = relogin.AccessToken
 	if code, body := doRequestWithToken(t, http.MethodGet, ts.URL+listUsers, token, ""); code != http.StatusOK {
 		t.Fatalf("after the change: status = %d body = %q, want 200", code, body)
 	}

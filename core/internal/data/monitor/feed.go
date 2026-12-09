@@ -2,13 +2,17 @@ package data
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // alertFeedRepo 按 seq tail 告警时间线（idx_monitor_alert_event_seq），连同告警当前状态一起返回。
@@ -28,11 +32,33 @@ func (r *alertFeedRepo) ListAfter(ctx context.Context, seq int64, limit int) ([]
 }
 
 // ListBetween implements biz.AlertFeedRepo.
-func (r *alertFeedRepo) ListBetween(ctx context.Context, afterSeq, untilSeq int64, limit int) ([]*biz.AlertFeedItem, error) {
+func (r *alertFeedRepo) ListBetween(ctx context.Context, afterSeq, untilSeq int64, exclude []int64, limit int) ([]*biz.AlertFeedItem, error) {
 	if untilSeq <= afterSeq {
 		return []*biz.AlertFeedItem{}, nil
 	}
-	return r.feed(ctx, "WHERE e.seq > $1 AND e.seq <= $2 AND e.type = ANY($3::text[]) ORDER BY e.seq LIMIT $4", afterSeq, untilSeq, feedTypes, limit)
+	if exclude == nil {
+		exclude = []int64{}
+	}
+	return r.feed(ctx, `WHERE e.seq > $1 AND e.seq <= $2 AND e.type = ANY($3::text[])
+		  AND NOT EXISTS (SELECT 1 FROM unnest($5::bigint[]) AS x(seq) WHERE x.seq = e.seq)
+		ORDER BY e.seq LIMIT $4`, afterSeq, untilSeq, feedTypes, limit, exclude)
+}
+
+// LastSeqOlderThan implements biz.AlertFeedRepo。沿 seq 索引从 untilSeq 往回找，至多看 span 个序号。
+func (r *alertFeedRepo) LastSeqOlderThan(ctx context.Context, untilSeq int64, age time.Duration, span int64) (int64, error) {
+	floor := max(untilSeq-span, 0)
+	var seq int64
+	err := r.data.Pool.QueryRow(ctx,
+		`SELECT seq FROM monitor_alert_event
+		 WHERE seq <= $1 AND seq > $2 AND create_time < now() - make_interval(secs => $3::float8)
+		 ORDER BY seq DESC LIMIT 1`, untilSeq, floor, age.Seconds()).Scan(&seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return floor, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("find monitor alert feed lookback start: %w", err)
+	}
+	return seq, nil
 }
 
 func (r *alertFeedRepo) feed(ctx context.Context, tail string, args ...any) ([]*biz.AlertFeedItem, error) {

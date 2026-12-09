@@ -26,6 +26,10 @@ const (
 	KnowledgeReviewPendingEvent = "knowledge.review_pending"
 	// KnowledgeReviewDueEvent 文档复审到期（到期前与超期），通知文档负责人。
 	KnowledgeReviewDueEvent = "knowledge.review_due"
+	// KnowledgeReviewRejectedEvent 待审核的文档被驳回，通知提交人与文档负责人。
+	KnowledgeReviewRejectedEvent = "knowledge.review_rejected"
+	// KnowledgeReviewApprovedEvent 待审核的文档审核通过并发布，通知提交人与文档负责人。
+	KnowledgeReviewApprovedEvent = "knowledge.review_approved"
 )
 
 // KnowledgeReviewPending knowledge.review_pending 的载荷。
@@ -61,6 +65,31 @@ type KnowledgeReviewDue struct {
 }
 
 func (KnowledgeReviewDue) EventName() string { return KnowledgeReviewDueEvent }
+
+// KnowledgeReviewResult knowledge.review_rejected / knowledge.review_approved 的载荷（事件名由 Approved 决定）。
+type KnowledgeReviewResult struct {
+	// DocumentID 文档 ID。
+	DocumentID string `json:"documentId"`
+	// Title 文档标题。
+	Title string `json:"title"`
+	// Space 所属空间名称。
+	Space string `json:"space"`
+	// Reviewer 审核人的用户 ID。
+	Reviewer string `json:"reviewer"`
+	// Approved 审核通过（false = 驳回）。
+	Approved bool `json:"approved"`
+	// Note 审核意见（驳回必填，通过时可为空）。
+	Note string `json:"note"`
+	// Path 站内相对路径（/knowledge/doc/<id>）。
+	Path string `json:"path"`
+}
+
+func (p KnowledgeReviewResult) EventName() string {
+	if p.Approved {
+		return KnowledgeReviewApprovedEvent
+	}
+	return KnowledgeReviewRejectedEvent
+}
 
 // ---------------------------------------------------------------------------
 // workflow 域（biz_id=default）

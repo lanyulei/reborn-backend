@@ -30,7 +30,10 @@ message LoginLog {
   string user_id = 2;
   // username 尝试的登录名原文。
   string username = 3;
-  // result 登录结果：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败。
+  // result 登录结果：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 6=登录被锁定
+  // 6=登录被锁定（失败次数过多的锁定期内的尝试，每轮锁定记一条）。
+  // 7=三方登录未完成（跳转授权的状态无效 / 过期，或向身份源换取身份失败；这时没有登录名）。
+  // 三方登录时外部账号没有对应的本地用户记 2，登录名为外部账号的登录名。
   // 对外登录接口 2/3 统一口径防枚举，细分值仅供审计检索。
   int32 result = 4;
   // ip 客户端 IP，未取到为空。
@@ -52,8 +55,8 @@ message ListLoginLogsRequest {
   }];
   // username 登录名，可选；模糊匹配。
   optional string username = 3 [(buf.validate.field).string.max_len = 64];
-  // result 登录结果过滤，可选：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败。
-  optional int32 result = 4 [(buf.validate.field).int32 = { in: [1, 2, 3, 4, 5] }];
+  // result 登录结果过滤，可选：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 6=登录被锁定 7=三方登录未完成。
+  optional int32 result = 4 [(buf.validate.field).int32 = { in: [1, 2, 3, 4, 5, 6, 7] }];
   // start_time 起始时间（含），可选；RFC3339 格式。
   optional google.protobuf.Timestamp start_time = 5;
   // end_time 截止时间（含），可选；RFC3339 格式。

@@ -95,6 +95,8 @@ func Catalog() []Payload {
 		PermissionChange{},
 		KnowledgeReviewPending{},
 		KnowledgeReviewDue{},
+		KnowledgeReviewResult{},
+		KnowledgeReviewResult{Approved: true},
 		WorkflowTaskAssigned{},
 		WorkflowTaskCC{},
 		WorkflowInstanceFinished{},

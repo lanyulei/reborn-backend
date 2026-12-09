@@ -144,7 +144,9 @@ func (s *Store) GetUser(_ context.Context, id string) (*biz.User, error) {
 	if !ok {
 		return nil, biz.ErrUserNotFound
 	}
-	return cloneUser(u), nil
+	cp := cloneUser(u)
+	cp.PasswordStamp = biz.PasswordStamp(u.Password) // 对齐 data 层：按 ID 的读路径回填口令指纹
+	return cp, nil
 }
 
 // GetUserByUsername implements biz.UserReader：认证链路专用，出参包含 password

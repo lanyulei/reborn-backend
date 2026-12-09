@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	notifyevents "github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
@@ -21,10 +22,17 @@ const trainBatch = 20
 
 // Run 推进执行中的发布单（后台循环）。
 func (uc *TrainUsecase) Run(ctx context.Context) (int, error) {
+	// seen 本轮已推进过的发布单：推进一步之后发布单多半仍是执行中（在等本批发布结束），不排除的话同一张单
+	// 会在一轮里被反复领取到批量上限。
+	var seen []string
 	return workq.Drain(ctx, uc.d.Txs.WithinTx, workq.DrainOptions{Name: "cicd release train", Batch: trainBatch, MaxConsecutiveFailures: 3},
 		workq.RowHandler[Train, Tx]{
 			Claim: func(ctx context.Context, tx Tx, exclude []string) (*Train, error) {
-				return uc.d.Repo.ClaimRunningTx(ctx, tx, exclude)
+				t, err := uc.d.Repo.ClaimRunningTx(ctx, tx, append(slices.Clone(exclude), seen...))
+				if t != nil {
+					seen = append(seen, t.ID)
+				}
+				return t, err
 			},
 			ID:      func(t *Train) string { return t.ID },
 			Process: uc.advance,

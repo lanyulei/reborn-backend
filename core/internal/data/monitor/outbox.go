@@ -140,6 +140,20 @@ func (r *outboxRepo) InsertLogTx(ctx context.Context, tx txrun.Tx, l *biz.Notify
 	return nil
 }
 
+// LockAlertTx implements biz.OutboxRepo。FOR NO KEY UPDATE 与随后 TouchAlertTx 的更新是同一级别的锁（不必升级），
+// 与引擎改事件状态的更新互斥。
+func (r *outboxRepo) LockAlertTx(ctx context.Context, tx txrun.Tx, alertID string) (int32, bool, error) {
+	var status int32
+	err := tx.QueryRow(ctx, "SELECT status FROM monitor_alert WHERE id = $1 FOR NO KEY UPDATE", alertID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("lock monitor alert: %w", err)
+	}
+	return status, true, nil
+}
+
 // TouchAlertTx implements biz.OutboxRepo。core 对 monitor_alert 只有这两列的写权限。
 // notify_count 抬到本次的通知序号（幂等，重复执行不会多加）。
 func (r *outboxRepo) TouchAlertTx(ctx context.Context, tx txrun.Tx, alertID string, seq int32) error {

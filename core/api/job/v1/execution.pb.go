@@ -37,7 +37,7 @@ type JobExecution struct {
 	TemplateName string `protobuf:"bytes,3,opt,name=template_name,json=templateName,proto3" json:"template_name,omitempty"`
 	// template_version 提交时的模板版本号。
 	TemplateVersion int32 `protobuf:"varint,4,opt,name=template_version,json=templateVersion,proto3" json:"template_version,omitempty"`
-	// trigger 触发来源：1=手动。
+	// trigger 触发来源：1=手动 2=定时作业 3=开放接口 4=告警 5=持续交付。
 	Trigger int32 `protobuf:"varint,5,opt,name=trigger,proto3" json:"trigger,omitempty"`
 	// creator_id 执行人。
 	CreatorId string `protobuf:"bytes,6,opt,name=creator_id,json=creatorId,proto3" json:"creator_id,omitempty"`
@@ -79,7 +79,7 @@ type JobExecution struct {
 	Check bool `protobuf:"varint,24,opt,name=check,proto3" json:"check,omitempty"`
 	// kind 作业类型：1=作业模板 2=执行命令 3=执行脚本 4=分发文件。template_name 对快速执行是其显示名。
 	Kind int32 `protobuf:"varint,25,opt,name=kind,proto3" json:"kind,omitempty"`
-	// trigger_ref 触发来源的对象 ID（定时作业 / 触发器）；手动为空。
+	// trigger_ref 触发来源的对象 ID（定时作业 / 触发器）；手动为空；持续交付为其提交用的幂等键（不是对象 ID）。
 	TriggerRef string `protobuf:"bytes,26,opt,name=trigger_ref,json=triggerRef,proto3" json:"trigger_ref,omitempty"`
 	// trigger_name 触发来源的对象名称；对象已被删除时为空。
 	TriggerName string `protobuf:"bytes,27,opt,name=trigger_name,json=triggerName,proto3" json:"trigger_name,omitempty"`
@@ -2465,7 +2465,7 @@ const file_job_v1_execution_proto_rawDesc = "" +
 	"\x05ci_id\x18\n" +
 	" \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x03R\x04ciId\x88\x01\x01\x12(\n" +
 	"\x05kinds\x18\v \x03(\x05B\x12\xbaH\x0f\x92\x01\f\x10\x04\x18\x01\"\x06\x1a\x04\x18\x04(\x01R\x05kinds\x12.\n" +
-	"\btriggers\x18\f \x03(\x05B\x12\xbaH\x0f\x92\x01\f\x10\x04\x18\x01\"\x06\x1a\x04\x18\x04(\x01R\btriggers\x12(\n" +
+	"\btriggers\x18\f \x03(\x05B\x12\xbaH\x0f\x92\x01\f\x10\x05\x18\x01\"\x06\x1a\x04\x18\x05(\x01R\btriggers\x12(\n" +
 	"\bgroup_id\x18\r \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x04R\agroupId\x88\x01\x01\x12.\n" +
 	"\vtrigger_ref\x18\x0e \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x05R\n" +
 	"triggerRef\x88\x01\x01B\x0e\n" +

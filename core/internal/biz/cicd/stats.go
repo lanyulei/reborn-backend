@@ -2,11 +2,11 @@ package biz
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
-	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
 
 // StatsUsecase 统计、总览、维护模式、工作台、账号映射。
@@ -24,6 +24,7 @@ type StatsUsecase struct {
 	clock       Clock
 	probe       *ProbeUsecase
 	forks       ForkRepo
+	log         *slog.Logger
 }
 
 // StatsDeps 统计用例的依赖。
@@ -42,6 +43,7 @@ type StatsDeps struct {
 	Probe       *ProbeUsecase
 	// Forks 派生合并请求放行记录（工作台待处理）；可为 nil。
 	Forks ForkRepo
+	Log   *slog.Logger
 }
 
 // NewStatsUsecase new a StatsUsecase.
@@ -49,9 +51,12 @@ func NewStatsUsecase(d StatsDeps) *StatsUsecase {
 	if d.Clock == nil {
 		d.Clock = time.Now
 	}
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
 	return &StatsUsecase{
 		stats: d.Stats, settings: d.Settings, scopes: d.Scopes, apps: d.Apps, appEnvs: d.AppEnvs, releases: d.Releases,
-		pipelines: d.Pipelines, identities: d.Identities, integration: d.Integration, dir: d.Dir, clock: d.Clock, probe: d.Probe, forks: d.Forks,
+		pipelines: d.Pipelines, identities: d.Identities, integration: d.Integration, dir: d.Dir, clock: d.Clock, probe: d.Probe, forks: d.Forks, log: d.Log,
 	}
 }
 
@@ -268,42 +273,4 @@ func itoa(n int64) string {
 		b = append([]byte{'-'}, b...)
 	}
 	return string(b)
-}
-
-// MyIdentities 我在各代码源的账号映射。
-func (uc *StatsUsecase) MyIdentities(ctx context.Context, userID string) ([]*Identity, error) {
-	items, err := uc.identities.ByUser(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	for _, it := range items {
-		if src, err := uc.integration.GetSCM(ctx, it.SourceID); err == nil {
-			it.SourceName = src.Name
-		}
-	}
-	return items, nil
-}
-
-// BindIdentity 手动绑定 / 解除我在某代码源的账号。
-func (uc *StatsUsecase) BindIdentity(ctx context.Context, userID, sourceID, login string) ([]*Identity, error) {
-	if !idgen.IsUUID(sourceID) {
-		return nil, detail(ErrSCMInvalid, "invalid scm source")
-	}
-	if _, err := uc.integration.GetSCM(ctx, sourceID); err != nil {
-		return nil, err
-	}
-	login = strings.TrimSpace(login)
-	if login == "" {
-		if err := uc.identities.Delete(ctx, sourceID, userID); err != nil {
-			return nil, err
-		}
-		return uc.MyIdentities(ctx, userID)
-	}
-	if len(login) > 255 || strings.ContainsAny(login, " \t\r\n") {
-		return nil, detail(ErrSCMInvalid, "invalid login")
-	}
-	if err := uc.identities.Put(ctx, &Identity{SourceID: sourceID, Login: login, UserID: userID, Manual: true}); err != nil {
-		return nil, err
-	}
-	return uc.MyIdentities(ctx, userID)
 }
