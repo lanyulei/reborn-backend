@@ -9,8 +9,9 @@ require (
 	buf.build/go/protovalidate v1.4.1
 	cel.dev/cel-go v0.33.4
 	github.com/VictoriaMetrics/metricsql v0.87.6
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/go-kratos/kratos/contrib/middleware/jwt/v3 v3.0.0-20261123032133-56cfd65deee9
 	github.com/go-kratos/kratos/contrib/otel/v3 v3.0.0-20261123032133-56cfd65deee9
 	github.com/go-kratos/kratos/v3 v3.0.0
@@ -32,10 +33,10 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.48.0
 	go.uber.org/automaxprocs v1.6.0
 	golang.org/x/crypto v0.60.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
-	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972
+	google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -50,7 +51,6 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/go-asn1-ber/asn1-ber v1.5.8 // indirect
-	github.com/go-jose/go-jose/v4 v4.1.8 // indirect
 	github.com/go-kratos/kratos/cmd/protoc-gen-go-errors/v3 v3.0.0-20261123032133-56cfd65deee9 // indirect
 	github.com/go-kratos/kratos/cmd/protoc-gen-go-http/v3 v3.0.0-20261123032133-56cfd65deee9 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
