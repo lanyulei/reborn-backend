@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -285,6 +286,50 @@ func (uc *ApplicationUsecase) normalize(ctx context.Context, userID string, in *
 	return nil
 }
 
+// normalizeProtectedTags 规整并校验受保护标签规则；不涉及这一项时返回 (false, nil)。改它须项目管理档：这是「哪些标签
+// 拿得到受保护凭据」的边界，不随应用的日常编辑权（开发档 / 负责人）下放。
+//
+// cur 是应用当前的规则（新建时为 nil）。提交的规则与当前一致不算修改：编辑页把读到的应用内容原样带回时，没有管理档的
+// 负责人 / 开发档照常能保存别的字段。
+func (uc *ApplicationUsecase) normalizeProtectedTags(ctx context.Context, userID, projectID string, in *ApplicationInput, cur *[]string) (bool, error) {
+	if in.ProtectedTags == nil && !in.ClearProtectedTags {
+		return false, nil
+	}
+	if in.ProtectedTags != nil && in.ClearProtectedTags {
+		return false, detail(ErrAppInvalid, "protected_tags and clear_protected_tags cannot be set together")
+	}
+	if in.ProtectedTags == nil {
+		if cur == nil {
+			return false, nil
+		}
+		if _, err := uc.d.Scopes.Require(ctx, userID, projectID, cc.LevelAdmin); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	if len(*in.ProtectedTags) > cc.MaxProtectedTagPatterns {
+		return false, detail(ErrAppInvalid, "at most %d protected tag patterns", cc.MaxProtectedTagPatterns)
+	}
+	out := make([]string, 0, len(*in.ProtectedTags))
+	for _, p := range *in.ProtectedTags {
+		p = strings.TrimSpace(p)
+		if p == "" || len(p) > 128 || strings.ContainsAny(p, " \t\r\n") || strings.HasPrefix(p, "-") {
+			return false, detail(ErrAppInvalid, "invalid protected tag pattern %q", p)
+		}
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	in.ProtectedTags = &out
+	if cur != nil && slices.Equal(*cur, out) {
+		return false, nil
+	}
+	if _, err := uc.d.Scopes.Require(ctx, userID, projectID, cc.LevelAdmin); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // Create 接入应用。流程：校验 → 读仓库信息 → 建应用 → 建主流水线 → 绑定环境 → 创建 webhook → （可选）立即运行。
 // 后面几步任一失败不回滚已建的应用（用户可在设置里补），错误原样返回给向导展示。
 func (uc *ApplicationUsecase) Create(ctx context.Context, userID string, in CreateApplicationInput) (*CreateResult, error) {
@@ -292,6 +337,10 @@ func (uc *ApplicationUsecase) Create(ctx context.Context, userID string, in Crea
 		return nil, err
 	}
 	if err := uc.normalize(ctx, userID, &in.App); err != nil {
+		return nil, err
+	}
+	setTags, err := uc.normalizeProtectedTags(ctx, userID, in.App.ProjectID, &in.App, nil)
+	if err != nil {
 		return nil, err
 	}
 	sources := 0
@@ -332,6 +381,12 @@ func (uc *ApplicationUsecase) Create(ctx context.Context, userID string, in Crea
 	}
 	if err := uc.d.Repo.Create(ctx, app, userID); err != nil {
 		return nil, err
+	}
+	if setTags {
+		if err := uc.d.Repo.SetProtectedTags(ctx, app.ID, in.App.ProtectedTags, userID); err != nil {
+			return nil, err
+		}
+		app.ProtectedTags = in.App.ProtectedTags
 	}
 	// 主流水线。
 	var mainID string
@@ -421,6 +476,10 @@ func (uc *ApplicationUsecase) Update(ctx context.Context, userID, id string, in 
 	if err := uc.normalize(ctx, userID, &in); err != nil {
 		return nil, err
 	}
+	setTags, err := uc.normalizeProtectedTags(ctx, userID, cur.ProjectID, &in, cur.ProtectedTags)
+	if err != nil {
+		return nil, err
+	}
 	a := &Application{
 		ID: id, ProjectID: cur.ProjectID, Name: in.Name, Kind: in.Kind, ScmSourceID: cur.ScmSourceID, Repo: cur.Repo, RepoURL: cur.RepoURL,
 		DefaultBranch: in.DefaultBranch, Subdir: in.Subdir, Owner: in.Owner, CmdbCIID: in.CmdbCIID, RegistryID: in.RegistryID,
@@ -428,6 +487,11 @@ func (uc *ApplicationUsecase) Update(ctx context.Context, userID, id string, in 
 	}
 	if err := uc.d.Repo.Update(ctx, a, version, userID); err != nil {
 		return nil, err
+	}
+	if setTags {
+		if err := uc.d.Repo.SetProtectedTags(ctx, id, in.ProtectedTags, userID); err != nil {
+			return nil, err
+		}
 	}
 	updated, err := uc.d.Repo.Get(ctx, id)
 	if err != nil {

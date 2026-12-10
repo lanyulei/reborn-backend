@@ -397,6 +397,12 @@ func (uc *DefinitionUsecase) Update(ctx context.Context, id string, upd Definiti
 		if err := uc.validate(ctx, &next); err != nil {
 			return nil, err
 		}
+		if next.UserID == current.UserID && delegationChanged(current, &next) {
+			// 没换账号、但改了「这个账号替人做什么」：与换绑同一个口径（换了账号的上面已经核过）。
+			if err := uc.checkBinder(ctx, next.UserID); err != nil {
+				return nil, err
+			}
+		}
 		changed := next.Title != current.Title || next.Description != current.Description || next.Instructions != current.Instructions ||
 			next.UserID != current.UserID || !slices.Equal(next.Tools, current.Tools) || !sameSkills(next.Skills, current.Skills) ||
 			!slices.Equal(next.MCPServers, current.MCPServers) || next.WritePolicy != current.WritePolicy || next.MaxSteps != current.MaxSteps ||
@@ -641,19 +647,34 @@ func normalizeNotifyEvents(events []string) ([]string, error) {
 // checkBinder 谁能把 Agent 绑到某个账号上：运行以该账号的权限调工具，绑定等于取得它的权限。账号没有「机器账号」
 // 标记，任何非超管用户都能被填进来——所以只有超管能绑定别人的账号，其余操作者只能绑定自己的账号（不产生越权）。
 // 没有操作者的上下文（非请求路径）不限制。
+//
+// 同一个口径也用在「不换账号、但改变它替人做什么」的修改上（任务说明、工具 / 技能 / MCP 白名单、自动放行清单、写操作
+// 策略，以及触发器的新建与修改）：否则有编辑权限的人不必换绑，改一句任务说明就能借别人的账号做事。
 func (uc *DefinitionUsecase) checkBinder(ctx context.Context, userID string) error {
+	return checkBinder(ctx, uc.d.Accounts, userID)
+}
+
+// checkBinder 见 DefinitionUsecase.checkBinder（定义与触发器两个用例共用）。
+func checkBinder(ctx context.Context, accounts AccountSource, userID string) error {
 	op := strings.ToLower(operator.FromContext(ctx))
 	if op == "" || op == userID {
 		return nil
 	}
-	acc, err := uc.d.Accounts.Describe(ctx, op)
+	acc, err := accounts.Describe(ctx, op)
 	if err != nil {
 		return err
 	}
 	if acc == nil || !acc.IsAdmin {
-		return agentInvalidf("only a super administrator can bind an agent to another user's account; bind your own account instead")
+		return agentInvalidf("only a super administrator can bind an agent to another user's account or change what an agent bound to another user's account does (instructions, tools, skills, MCP servers, auto-approve list, write policy, triggers); use an agent bound to your own account instead")
 	}
 	return nil
+}
+
+// delegationChanged 这次修改有没有改变「机器账号替人做什么」：任务说明、工具 / 技能 / MCP 白名单、自动放行清单、写操作策略。
+// 标题、说明、通知、步数 / 时限 / 预算、跟进次数这些运行参数不算。在 validate 之后比较（缺省值已补齐）。
+func delegationChanged(current, next *Definition) bool {
+	return next.Instructions != current.Instructions || !slices.Equal(next.Tools, current.Tools) || !sameSkills(next.Skills, current.Skills) ||
+		!slices.Equal(next.MCPServers, current.MCPServers) || !slices.Equal(next.AutoTools, current.AutoTools) || next.WritePolicy != current.WritePolicy
 }
 
 // checkAccount 机器账号必须存在、可用且不是超管（超管账号会让 Agent 拿到全部权限，与「只收窄」的口径相悖）。

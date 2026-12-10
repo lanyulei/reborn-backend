@@ -139,15 +139,20 @@ func validateTask(t *jobcontract.Task) error {
 	return nil
 }
 
-// sshCommonArgs 连接目标主机与 Git 服务器共用的 ssh 选项：首次连接自动记录主机公钥，
-// 之后公钥变化即拒绝连接；公钥记在节点持久化的 known_hosts 里。
-func sshCommonArgs(knownHosts string) string {
-	return "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=" + knownHosts
+// sshCommonArgs 连接目标主机与 Git 服务器共用的 ssh 选项。缺省（strict = false）首次连接自动记录主机公钥，
+// 之后公钥变化即拒绝连接；strict（runner.strict_host_key）时只认 known_hosts 里已有的公钥，不认识的主机
+// 一律拒绝。公钥记在节点持久化的 known_hosts 里。
+func sshCommonArgs(knownHosts string, strict bool) string {
+	policy := "accept-new"
+	if strict {
+		policy = "yes"
+	}
+	return "-o StrictHostKeyChecking=" + policy + " -o UserKnownHostsFile=" + knownHosts
 }
 
 // buildInventory 生成 Ansible 清单（YAML 流式写法，见 encodeVars）：all.hosts 下每台主机带连接地址、
 // 端口与平台注入的 cmdb_* 变量；all.vars 带登录用户、ssh 选项与提权设置。凭据不在清单里。
-func buildInventory(t *jobcontract.Task, knownHosts string) ([]byte, error) {
+func buildInventory(t *jobcontract.Task, knownHosts string, strictHostKey bool) ([]byte, error) {
 	hosts := make(map[string]any, len(t.Hosts))
 	for _, h := range t.Hosts {
 		vars := map[string]any{"ansible_host": plain(h.Address), "ansible_port": h.Port}
@@ -158,7 +163,7 @@ func buildInventory(t *jobcontract.Task, knownHosts string) ([]byte, error) {
 	}
 	vars := map[string]any{
 		"ansible_user":            t.Credential.Username,
-		"ansible_ssh_common_args": plain(sshCommonArgs(knownHosts)),
+		"ansible_ssh_common_args": plain(sshCommonArgs(knownHosts, strictHostKey)),
 	}
 	if t.Options.Become {
 		method := t.Credential.BecomeMethod
@@ -314,7 +319,7 @@ func gitEnv(cfg *Config, jobDir string, auth jobcontract.GitAuth, agentSock stri
 		"GIT_ALLOW_PROTOCOL="+cfg.GitAllowProtocols,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_SSH_COMMAND=ssh "+sshCommonArgs(cfg.KnownHosts)+" -o BatchMode=yes",
+		"GIT_SSH_COMMAND=ssh "+sshCommonArgs(cfg.KnownHosts, cfg.StrictHostKey)+" -o BatchMode=yes",
 	)
 	if auth.Type == jobcontract.GitAuthToken {
 		env = append(env,

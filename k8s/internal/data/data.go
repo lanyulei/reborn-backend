@@ -57,15 +57,25 @@ func NewTunnelHub(logger *slog.Logger) (*tunnel.Hub, func()) {
 func NewTunnelDialer(h *tunnel.Hub) kube.TunnelDialer { return h }
 
 // NewKubeManager 构造集群连接注册表；cleanup 断开全部连接。
-func NewKubeManager(c *conf.Plane, box *SecretBox, clusters *clusterRepo, tunnel kube.TunnelDialer, outbound netguard.Policy, logger *slog.Logger) (*kube.Manager, func()) {
+// plane.workload_guard 取值不认识时返回错误（启动失败）：写错了字的开关不能悄悄当成关闭。
+func NewKubeManager(c *conf.Plane, box *SecretBox, clusters *clusterRepo, tunnel kube.TunnelDialer, outbound netguard.Policy, logger *slog.Logger) (*kube.Manager, func(), error) {
+	guard, err := kube.ParseWorkloadGuard(c.GetWorkloadGuard())
+	if err != nil {
+		return nil, nil, err
+	}
+	if guard {
+		logger.Info("workload guard is enforced: privileged pod specs from non cluster admins are rejected")
+	}
 	m := kube.NewManager(box, clusters, clusters, tunnel, kube.Options{
 		QPS: c.GetQps(), Burst: int(c.GetBurst()),
 		CacheIdle: c.GetCacheIdle().AsDuration(), SyncTimeout: c.GetCacheSyncTimeout().AsDuration(),
 		MemoryLimit: uint64(max(c.GetMemoryLimitMb(), 0)) << 20,
 		Outbound:    outbound,
+		// 工作负载守卫（plane.workload_guard = enforce）；缺省关闭。
+		WorkloadGuard: guard,
 	}, logger)
 	m.EnableApps(clusters)
-	return m, m.Close
+	return m, m.Close, nil
 }
 
 // dataPingTimeout 启动连通性检查超时。

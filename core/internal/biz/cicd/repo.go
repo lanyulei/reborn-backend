@@ -144,6 +144,8 @@ type ApplicationRepo interface {
 	// Create 名称重复返回 ErrAppExists。
 	Create(ctx context.Context, a *Application, actor string) error
 	Update(ctx context.Context, a *Application, expectVersion int32, actor string) error
+	// SetProtectedTags 设置受保护标签规则（nil = 改回未配置）。单独一条语句：不动这项的增改不碰这一列。
+	SetProtectedTags(ctx context.Context, id string, tags *[]string, actor string) error
 	SetWebhookState(ctx context.Context, id, state string) error
 	SetMainPipeline(ctx context.Context, tx Tx, id, pipelineID string) error
 	Delete(ctx context.Context, id, actor string) error

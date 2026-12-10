@@ -36,7 +36,7 @@ type Backlogs struct {
 const runColumns = "r.id::text, r.agent_id::text, d.name, COALESCE(r.trigger_id::text, ''), r.kind, r.status, r.next_time > now() AND r.last_error = '', r.prompt, r.anchor_type, r.anchor_id, " +
 	"r.dedup_key, COALESCE(r.conversation_id::text, ''), r.pending_tool, r.decision, r.result, r.result_json, r.last_error, r.attempts, r.steps, r.prompt_tokens, r.completion_tokens, " +
 	"COALESCE(r.requested_by::text, ''), COALESCE(r.decided_by::text, ''), r.decide_time, r.create_time, r.update_time, r.finish_time, r.verify_status, r.verify_issues, " +
-	"COALESCE(r.root_run_id::text, ''), r.followup_seq, r.chain_depth, COALESCE(r.source_run_id::text, ''), r.input_tainted, r.anchor_posted"
+	"COALESCE(r.root_run_id::text, ''), r.followup_seq, r.chain_depth, COALESCE(r.source_run_id::text, ''), r.input_tainted, r.anchor_posted, r.input_untrusted"
 
 func scanRun(scan func(dest ...any) error) (*biz.Run, error) {
 	var (
@@ -46,7 +46,7 @@ func scanRun(scan func(dest ...any) error) (*biz.Run, error) {
 	if err := scan(&run.ID, &run.AgentID, &run.AgentName, &run.TriggerID, &run.Kind, &run.Status, &run.Running, &run.Prompt, &run.AnchorType, &run.AnchorID,
 		&run.DedupKey, &run.ConversationID, &pending, &decided, &run.Result, &resultJ, &run.LastError, &run.Attempts, &run.Steps, &run.PromptTokens, &run.CompletionTokens,
 		&run.RequestedBy, &run.DecidedBy, &run.DecideTime, &run.CreateTime, &run.UpdateTime, &run.FinishTime, &run.VerifyStatus, &issues,
-		&run.RootRunID, &run.FollowupSeq, &run.ChainDepth, &run.SourceRunID, &run.InputTainted, &run.AnchorPosted); err != nil {
+		&run.RootRunID, &run.FollowupSeq, &run.ChainDepth, &run.SourceRunID, &run.InputTainted, &run.AnchorPosted, &run.InputUntrusted); err != nil {
 		return nil, err
 	}
 	if issues != nil {
@@ -128,11 +128,11 @@ func (r *runRepo) PurgeFinished(ctx context.Context, keep time.Duration, limit i
 func insertRun(ctx context.Context, exec dbx.Execer, run *biz.Run) (bool, error) {
 	tag, err := exec.Exec(ctx,
 		`INSERT INTO agent_run (id, agent_id, trigger_id, kind, status, prompt, anchor_type, anchor_id, dedup_key, requested_by, next_time, create_time, update_time,
-		   root_run_id, followup_seq, chain_depth, source_run_id, input_tainted)
-		 VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10::uuid, now(), now(), now(), $11::uuid, $12, $13, $14::uuid, $15)
+		   root_run_id, followup_seq, chain_depth, source_run_id, input_tainted, input_untrusted)
+		 VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10::uuid, now(), now(), now(), $11::uuid, $12, $13, $14::uuid, $15, $16)
 		 ON CONFLICT (agent_id, dedup_key) WHERE dedup_key <> '' AND status IN ('pending', 'waiting') DO NOTHING`,
 		run.ID, run.AgentID, dbx.NilIfEmpty(run.TriggerID), run.Kind, biz.RunPending, run.Prompt, run.AnchorType, run.AnchorID, run.DedupKey, dbx.NilIfEmpty(run.RequestedBy),
-		dbx.NilIfEmpty(run.RootRunID), run.FollowupSeq, run.ChainDepth, dbx.NilIfEmpty(run.SourceRunID), run.InputTainted)
+		dbx.NilIfEmpty(run.RootRunID), run.FollowupSeq, run.ChainDepth, dbx.NilIfEmpty(run.SourceRunID), run.InputTainted, run.InputUntrusted)
 	if err != nil {
 		return false, fmt.Errorf("insert agent run: %w", err)
 	}

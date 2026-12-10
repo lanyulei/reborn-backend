@@ -14,6 +14,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/deps"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
+	"github.com/lanyulei/reborn/backend/kit/operator"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/go-kratos/kratos/v3/errors"
@@ -198,6 +199,8 @@ type TriggerDeps struct {
 	// Chain / Edges Agent 接力的事件来源与成环检查（可选：nil = 没有 agent 触发器）。
 	Chain FinishedRunFeed
 	Edges TriggerEdges
+	// Accounts 机器账号（可选：nil = 不做「谁能改别人账号上的触发器」的核对）。
+	Accounts AccountSource
 }
 
 // TriggerUsecase 触发器用例：管理 + 两种自动触发。
@@ -219,7 +222,12 @@ func (uc *TriggerUsecase) Create(ctx context.Context, in TriggerInput) (*Trigger
 	if !idgen.IsUUIDFold(in.AgentID) {
 		return nil, ErrAgentNotFound
 	}
-	if _, err := uc.d.Defs.Get(ctx, in.AgentID); err != nil {
+	def, err := uc.d.Defs.Get(ctx, in.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	// 触发器决定机器账号在什么时候、带着什么提示去做事：与修改任务说明同一个口径。
+	if err := uc.checkBinder(ctx, def.UserID); err != nil {
 		return nil, err
 	}
 	t := &Trigger{
@@ -230,7 +238,6 @@ func (uc *TriggerUsecase) Create(ctx context.Context, in TriggerInput) (*Trigger
 	if err := uc.validate(ctx, t); err != nil {
 		return nil, err
 	}
-	var err error
 	if t.ID, err = idgen.NewID(); err != nil {
 		return nil, err
 	}
@@ -247,7 +254,11 @@ func (uc *TriggerUsecase) Update(ctx context.Context, id string, upd TriggerUpda
 	if !idgen.IsUUIDFold(id) {
 		return nil, ErrTriggerNotFound
 	}
-	err := uc.d.Repo.Mutate(ctx, id, func(current *Trigger) (*TriggerMutation, error) {
+	owner, err := uc.triggerOwner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	err = uc.d.Repo.Mutate(ctx, id, func(current *Trigger) (*TriggerMutation, error) {
 		next := *current
 		next.Severities, next.BusinessIDs = slices.Clone(current.Severities), slices.Clone(current.BusinessIDs)
 		if upd.Name != nil {
@@ -297,12 +308,50 @@ func (uc *TriggerUsecase) Update(ctx context.Context, id string, upd TriggerUpda
 		changed := next.Name != current.Name || next.Prompt != current.Prompt || rescheduled || !slices.Equal(next.Severities, current.Severities) ||
 			!slices.Equal(next.BusinessIDs, current.BusinessIDs) || next.CooldownSeconds != current.CooldownSeconds || next.Enabled != current.Enabled ||
 			!maps.Equal(next.Match, current.Match) || next.RequireVerified != current.RequireVerified
+		// 只核对「改变机器账号何时、带着什么去做事」的修改；改名、启停、冷却时间与定义的启停同一个口径，不核对。
+		delegation := next.Prompt != current.Prompt || next.Cron != current.Cron || next.Timezone != current.Timezone ||
+			!slices.Equal(next.Severities, current.Severities) || !slices.Equal(next.BusinessIDs, current.BusinessIDs) ||
+			!maps.Equal(next.Match, current.Match) || next.RequireVerified != current.RequireVerified
+		if delegation && owner != "" {
+			if err := uc.checkBinder(ctx, owner); err != nil {
+				return nil, err
+			}
+		}
 		return &TriggerMutation{Next: &next, Skip: !changed}, nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return uc.d.Repo.Get(ctx, id)
+}
+
+// checkBinder 操作者能不能动绑在 userID 这个账号上的 Agent 的触发器（口径见 DefinitionUsecase.checkBinder）。
+// 没装配 Accounts 时不核对。
+func (uc *TriggerUsecase) checkBinder(ctx context.Context, userID string) error {
+	if uc.d.Accounts == nil {
+		return nil
+	}
+	return checkBinder(ctx, uc.d.Accounts, userID)
+}
+
+// triggerOwner 触发器所属 Agent 绑定的账号（修改前取一次，供 checkBinder 用）。不需要核对（没装配 Accounts、没有操作者
+// 上下文）或所属 Agent 已删除时返回空串；触发器不存在返回 ErrTriggerNotFound。
+func (uc *TriggerUsecase) triggerOwner(ctx context.Context, id string) (string, error) {
+	if uc.d.Accounts == nil || operator.FromContext(ctx) == "" {
+		return "", nil
+	}
+	t, err := uc.d.Repo.Get(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	def, err := uc.d.Defs.Get(ctx, t.AgentID)
+	if err != nil {
+		if errors.Is(err, ErrAgentNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	return def.UserID, nil
 }
 
 // Delete 硬删触发器。
@@ -526,6 +575,8 @@ func (uc *TriggerUsecase) OnIncidentOpened(ctx context.Context, tx txrun.Tx, ev 
 		run := &Run{
 			ID: id, AgentID: t.AgentID, TriggerID: t.ID, Kind: TriggerIncident, Status: RunPending, Prompt: prompt,
 			AnchorType: "incident", AnchorID: ev.ID, DedupKey: "incident:" + ev.ID + ":" + t.ID,
+			// 提示里渲染了故障标题（开故障的人或告警规则写的）：与告警 / 工单触发同一个口径，写操作不自动放行。
+			InputUntrusted: true,
 		}
 		if _, err := uc.d.Runs.CreateTx(ctx, tx, run); err != nil {
 			return err

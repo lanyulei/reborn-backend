@@ -25,6 +25,8 @@ enum ErrorReason {
   JOB_CREDENTIAL_INVALID = 12 [(errors.code) = 400];
   // JOB_CREDENTIAL_IN_USE 凭据仍被作业模板使用，不可删除，映射 HTTP 409。
   JOB_CREDENTIAL_IN_USE = 13 [(errors.code) = 409];
+  // JOB_CREDENTIAL_FORBIDDEN 凭据配置了使用范围（允许的角色），提交人不在其中，映射 HTTP 403。
+  JOB_CREDENTIAL_FORBIDDEN = 14 [(errors.code) = 403];
 
   // JOB_PROJECT_NOT_FOUND 项目不存在，映射 HTTP 404。
   JOB_PROJECT_NOT_FOUND = 20 [(errors.code) = 404];

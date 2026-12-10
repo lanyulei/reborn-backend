@@ -45,7 +45,10 @@ type JobCredentialSpec struct {
 	// 传空字符串表示清除。
 	BecomeSecret *string `protobuf:"bytes,7,opt,name=become_secret,json=becomeSecret,proto3,oneof" json:"become_secret,omitempty"`
 	// description 说明，可选。
-	Description   string `protobuf:"bytes,8,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,8,opt,name=description,proto3" json:"description,omitempty"`
+	// usage 使用范围，可选。新建时不传 = 不限制；编辑时不传 = 保留已保存的范围（不改动）。
+	// 响应里恒返回当前的范围。
+	Usage         *JobCredentialUsage `protobuf:"bytes,9,opt,name=usage,proto3" json:"usage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -136,6 +139,61 @@ func (x *JobCredentialSpec) GetDescription() string {
 	return ""
 }
 
+func (x *JobCredentialSpec) GetUsage() *JobCredentialUsage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
+}
+
+// JobCredentialUsage 凭据的使用范围：谁可以用它提交执行。
+type JobCredentialUsage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// role_ids 允许使用本凭据提交执行（快速执行、按模板执行、定时作业、触发器）的角色 ID，至多 64 个。
+	// 空 = 不限制（任何持有相应接口权限的人都可使用）；非空时提交人须是超级管理员或持有其中任一启用的角色，
+	// 否则提交被拒绝（403 JOB_CREDENTIAL_FORBIDDEN）。
+	RoleIds       []string `protobuf:"bytes,1,rep,name=role_ids,json=roleIds,proto3" json:"role_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobCredentialUsage) Reset() {
+	*x = JobCredentialUsage{}
+	mi := &file_job_v1_credential_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobCredentialUsage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobCredentialUsage) ProtoMessage() {}
+
+func (x *JobCredentialUsage) ProtoReflect() protoreflect.Message {
+	mi := &file_job_v1_credential_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobCredentialUsage.ProtoReflect.Descriptor instead.
+func (*JobCredentialUsage) Descriptor() ([]byte, []int) {
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *JobCredentialUsage) GetRoleIds() []string {
+	if x != nil {
+		return x.RoleIds
+	}
+	return nil
+}
+
 // JobCredential 作业凭据。
 type JobCredential struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -165,7 +223,7 @@ type JobCredential struct {
 
 func (x *JobCredential) Reset() {
 	*x = JobCredential{}
-	mi := &file_job_v1_credential_proto_msgTypes[1]
+	mi := &file_job_v1_credential_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -177,7 +235,7 @@ func (x *JobCredential) String() string {
 func (*JobCredential) ProtoMessage() {}
 
 func (x *JobCredential) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[1]
+	mi := &file_job_v1_credential_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -190,7 +248,7 @@ func (x *JobCredential) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobCredential.ProtoReflect.Descriptor instead.
 func (*JobCredential) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{1}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *JobCredential) GetId() string {
@@ -280,7 +338,7 @@ type ListJobCredentialsRequest struct {
 
 func (x *ListJobCredentialsRequest) Reset() {
 	*x = ListJobCredentialsRequest{}
-	mi := &file_job_v1_credential_proto_msgTypes[2]
+	mi := &file_job_v1_credential_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -292,7 +350,7 @@ func (x *ListJobCredentialsRequest) String() string {
 func (*ListJobCredentialsRequest) ProtoMessage() {}
 
 func (x *ListJobCredentialsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[2]
+	mi := &file_job_v1_credential_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -305,7 +363,7 @@ func (x *ListJobCredentialsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobCredentialsRequest.ProtoReflect.Descriptor instead.
 func (*ListJobCredentialsRequest) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{2}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListJobCredentialsRequest) GetPage() int64 {
@@ -349,7 +407,7 @@ type ListJobCredentialsResponse struct {
 
 func (x *ListJobCredentialsResponse) Reset() {
 	*x = ListJobCredentialsResponse{}
-	mi := &file_job_v1_credential_proto_msgTypes[3]
+	mi := &file_job_v1_credential_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -361,7 +419,7 @@ func (x *ListJobCredentialsResponse) String() string {
 func (*ListJobCredentialsResponse) ProtoMessage() {}
 
 func (x *ListJobCredentialsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[3]
+	mi := &file_job_v1_credential_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -374,7 +432,7 @@ func (x *ListJobCredentialsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobCredentialsResponse.ProtoReflect.Descriptor instead.
 func (*ListJobCredentialsResponse) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{3}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListJobCredentialsResponse) GetItems() []*JobCredential {
@@ -402,7 +460,7 @@ type GetJobCredentialRequest struct {
 
 func (x *GetJobCredentialRequest) Reset() {
 	*x = GetJobCredentialRequest{}
-	mi := &file_job_v1_credential_proto_msgTypes[4]
+	mi := &file_job_v1_credential_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -414,7 +472,7 @@ func (x *GetJobCredentialRequest) String() string {
 func (*GetJobCredentialRequest) ProtoMessage() {}
 
 func (x *GetJobCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[4]
+	mi := &file_job_v1_credential_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -427,7 +485,7 @@ func (x *GetJobCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetJobCredentialRequest.ProtoReflect.Descriptor instead.
 func (*GetJobCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{4}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetJobCredentialRequest) GetId() string {
@@ -448,7 +506,7 @@ type GetJobCredentialResponse struct {
 
 func (x *GetJobCredentialResponse) Reset() {
 	*x = GetJobCredentialResponse{}
-	mi := &file_job_v1_credential_proto_msgTypes[5]
+	mi := &file_job_v1_credential_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -460,7 +518,7 @@ func (x *GetJobCredentialResponse) String() string {
 func (*GetJobCredentialResponse) ProtoMessage() {}
 
 func (x *GetJobCredentialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[5]
+	mi := &file_job_v1_credential_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -473,7 +531,7 @@ func (x *GetJobCredentialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetJobCredentialResponse.ProtoReflect.Descriptor instead.
 func (*GetJobCredentialResponse) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{5}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetJobCredentialResponse) GetCredential() *JobCredential {
@@ -494,7 +552,7 @@ type CreateJobCredentialRequest struct {
 
 func (x *CreateJobCredentialRequest) Reset() {
 	*x = CreateJobCredentialRequest{}
-	mi := &file_job_v1_credential_proto_msgTypes[6]
+	mi := &file_job_v1_credential_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -506,7 +564,7 @@ func (x *CreateJobCredentialRequest) String() string {
 func (*CreateJobCredentialRequest) ProtoMessage() {}
 
 func (x *CreateJobCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[6]
+	mi := &file_job_v1_credential_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -519,7 +577,7 @@ func (x *CreateJobCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateJobCredentialRequest.ProtoReflect.Descriptor instead.
 func (*CreateJobCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{6}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateJobCredentialRequest) GetSpec() *JobCredentialSpec {
@@ -540,7 +598,7 @@ type CreateJobCredentialResponse struct {
 
 func (x *CreateJobCredentialResponse) Reset() {
 	*x = CreateJobCredentialResponse{}
-	mi := &file_job_v1_credential_proto_msgTypes[7]
+	mi := &file_job_v1_credential_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -552,7 +610,7 @@ func (x *CreateJobCredentialResponse) String() string {
 func (*CreateJobCredentialResponse) ProtoMessage() {}
 
 func (x *CreateJobCredentialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[7]
+	mi := &file_job_v1_credential_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -565,7 +623,7 @@ func (x *CreateJobCredentialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateJobCredentialResponse.ProtoReflect.Descriptor instead.
 func (*CreateJobCredentialResponse) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{7}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CreateJobCredentialResponse) GetCredential() *JobCredential {
@@ -590,7 +648,7 @@ type UpdateJobCredentialRequest struct {
 
 func (x *UpdateJobCredentialRequest) Reset() {
 	*x = UpdateJobCredentialRequest{}
-	mi := &file_job_v1_credential_proto_msgTypes[8]
+	mi := &file_job_v1_credential_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -602,7 +660,7 @@ func (x *UpdateJobCredentialRequest) String() string {
 func (*UpdateJobCredentialRequest) ProtoMessage() {}
 
 func (x *UpdateJobCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[8]
+	mi := &file_job_v1_credential_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -615,7 +673,7 @@ func (x *UpdateJobCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobCredentialRequest.ProtoReflect.Descriptor instead.
 func (*UpdateJobCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{8}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UpdateJobCredentialRequest) GetId() string {
@@ -650,7 +708,7 @@ type UpdateJobCredentialResponse struct {
 
 func (x *UpdateJobCredentialResponse) Reset() {
 	*x = UpdateJobCredentialResponse{}
-	mi := &file_job_v1_credential_proto_msgTypes[9]
+	mi := &file_job_v1_credential_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -662,7 +720,7 @@ func (x *UpdateJobCredentialResponse) String() string {
 func (*UpdateJobCredentialResponse) ProtoMessage() {}
 
 func (x *UpdateJobCredentialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[9]
+	mi := &file_job_v1_credential_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -675,7 +733,7 @@ func (x *UpdateJobCredentialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobCredentialResponse.ProtoReflect.Descriptor instead.
 func (*UpdateJobCredentialResponse) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{9}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *UpdateJobCredentialResponse) GetCredential() *JobCredential {
@@ -696,7 +754,7 @@ type DeleteJobCredentialRequest struct {
 
 func (x *DeleteJobCredentialRequest) Reset() {
 	*x = DeleteJobCredentialRequest{}
-	mi := &file_job_v1_credential_proto_msgTypes[10]
+	mi := &file_job_v1_credential_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -708,7 +766,7 @@ func (x *DeleteJobCredentialRequest) String() string {
 func (*DeleteJobCredentialRequest) ProtoMessage() {}
 
 func (x *DeleteJobCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[10]
+	mi := &file_job_v1_credential_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -721,7 +779,7 @@ func (x *DeleteJobCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteJobCredentialRequest.ProtoReflect.Descriptor instead.
 func (*DeleteJobCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{10}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteJobCredentialRequest) GetId() string {
@@ -740,7 +798,7 @@ type DeleteJobCredentialResponse struct {
 
 func (x *DeleteJobCredentialResponse) Reset() {
 	*x = DeleteJobCredentialResponse{}
-	mi := &file_job_v1_credential_proto_msgTypes[11]
+	mi := &file_job_v1_credential_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -752,7 +810,7 @@ func (x *DeleteJobCredentialResponse) String() string {
 func (*DeleteJobCredentialResponse) ProtoMessage() {}
 
 func (x *DeleteJobCredentialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[11]
+	mi := &file_job_v1_credential_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -765,7 +823,7 @@ func (x *DeleteJobCredentialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteJobCredentialResponse.ProtoReflect.Descriptor instead.
 func (*DeleteJobCredentialResponse) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{11}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{12}
 }
 
 // ListJobCredentialOptionsRequest 查询凭据选项请求。
@@ -777,7 +835,7 @@ type ListJobCredentialOptionsRequest struct {
 
 func (x *ListJobCredentialOptionsRequest) Reset() {
 	*x = ListJobCredentialOptionsRequest{}
-	mi := &file_job_v1_credential_proto_msgTypes[12]
+	mi := &file_job_v1_credential_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -789,7 +847,7 @@ func (x *ListJobCredentialOptionsRequest) String() string {
 func (*ListJobCredentialOptionsRequest) ProtoMessage() {}
 
 func (x *ListJobCredentialOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[12]
+	mi := &file_job_v1_credential_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -802,7 +860,7 @@ func (x *ListJobCredentialOptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobCredentialOptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListJobCredentialOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{12}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{13}
 }
 
 // JobCredentialOption 凭据选项。
@@ -824,7 +882,7 @@ type JobCredentialOption struct {
 
 func (x *JobCredentialOption) Reset() {
 	*x = JobCredentialOption{}
-	mi := &file_job_v1_credential_proto_msgTypes[13]
+	mi := &file_job_v1_credential_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -836,7 +894,7 @@ func (x *JobCredentialOption) String() string {
 func (*JobCredentialOption) ProtoMessage() {}
 
 func (x *JobCredentialOption) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[13]
+	mi := &file_job_v1_credential_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -849,7 +907,7 @@ func (x *JobCredentialOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobCredentialOption.ProtoReflect.Descriptor instead.
 func (*JobCredentialOption) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{13}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *JobCredentialOption) GetId() string {
@@ -898,7 +956,7 @@ type ListJobCredentialOptionsResponse struct {
 
 func (x *ListJobCredentialOptionsResponse) Reset() {
 	*x = ListJobCredentialOptionsResponse{}
-	mi := &file_job_v1_credential_proto_msgTypes[14]
+	mi := &file_job_v1_credential_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -910,7 +968,7 @@ func (x *ListJobCredentialOptionsResponse) String() string {
 func (*ListJobCredentialOptionsResponse) ProtoMessage() {}
 
 func (x *ListJobCredentialOptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_job_v1_credential_proto_msgTypes[14]
+	mi := &file_job_v1_credential_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -923,7 +981,7 @@ func (x *ListJobCredentialOptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobCredentialOptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListJobCredentialOptionsResponse) Descriptor() ([]byte, []int) {
-	return file_job_v1_credential_proto_rawDescGZIP(), []int{14}
+	return file_job_v1_credential_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListJobCredentialOptionsResponse) GetItems() []*JobCredentialOption {
@@ -937,7 +995,7 @@ var File_job_v1_credential_proto protoreflect.FileDescriptor
 
 const file_job_v1_credential_proto_rawDesc = "" +
 	"\n" +
-	"\x17job/v1/credential.proto\x12\x06job.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xc8\x03\n" +
+	"\x17job/v1/credential.proto\x12\x06job.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xfa\x03\n" +
 	"\x11JobCredentialSpec\x12\x1d\n" +
 	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12\x1d\n" +
 	"\x04type\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x040\x010\x02R\x04type\x12F\n" +
@@ -947,9 +1005,12 @@ const file_job_v1_credential_proto_rawDesc = "" +
 	"\vbecome_user\x18\x06 \x01(\tB-\xbaH*r(2&^([A-Za-z0-9_.][A-Za-z0-9_.-]{0,63})?$R\n" +
 	"becomeUser\x122\n" +
 	"\rbecome_secret\x18\a \x01(\tB\b\xbaH\x05r\x03\x18\x80\bH\x01R\fbecomeSecret\x88\x01\x01\x12*\n" +
-	"\vdescription\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescriptionB\t\n" +
+	"\vdescription\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x120\n" +
+	"\x05usage\x18\t \x01(\v2\x1a.job.v1.JobCredentialUsageR\x05usageB\t\n" +
 	"\a_secretB\x10\n" +
-	"\x0e_become_secret\"\xa7\x03\n" +
+	"\x0e_become_secret\"B\n" +
+	"\x12JobCredentialUsage\x12,\n" +
+	"\brole_ids\x18\x01 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10@\x18\x01\"\x05r\x03\xb0\x01\x01R\aroleIds\"\xa7\x03\n" +
 	"\rJobCredential\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12-\n" +
 	"\x04spec\x18\x02 \x01(\v2\x19.job.v1.JobCredentialSpecR\x04spec\x12*\n" +
@@ -1027,53 +1088,55 @@ func file_job_v1_credential_proto_rawDescGZIP() []byte {
 	return file_job_v1_credential_proto_rawDescData
 }
 
-var file_job_v1_credential_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_job_v1_credential_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_job_v1_credential_proto_goTypes = []any{
 	(*JobCredentialSpec)(nil),                // 0: job.v1.JobCredentialSpec
-	(*JobCredential)(nil),                    // 1: job.v1.JobCredential
-	(*ListJobCredentialsRequest)(nil),        // 2: job.v1.ListJobCredentialsRequest
-	(*ListJobCredentialsResponse)(nil),       // 3: job.v1.ListJobCredentialsResponse
-	(*GetJobCredentialRequest)(nil),          // 4: job.v1.GetJobCredentialRequest
-	(*GetJobCredentialResponse)(nil),         // 5: job.v1.GetJobCredentialResponse
-	(*CreateJobCredentialRequest)(nil),       // 6: job.v1.CreateJobCredentialRequest
-	(*CreateJobCredentialResponse)(nil),      // 7: job.v1.CreateJobCredentialResponse
-	(*UpdateJobCredentialRequest)(nil),       // 8: job.v1.UpdateJobCredentialRequest
-	(*UpdateJobCredentialResponse)(nil),      // 9: job.v1.UpdateJobCredentialResponse
-	(*DeleteJobCredentialRequest)(nil),       // 10: job.v1.DeleteJobCredentialRequest
-	(*DeleteJobCredentialResponse)(nil),      // 11: job.v1.DeleteJobCredentialResponse
-	(*ListJobCredentialOptionsRequest)(nil),  // 12: job.v1.ListJobCredentialOptionsRequest
-	(*JobCredentialOption)(nil),              // 13: job.v1.JobCredentialOption
-	(*ListJobCredentialOptionsResponse)(nil), // 14: job.v1.ListJobCredentialOptionsResponse
-	(*timestamppb.Timestamp)(nil),            // 15: google.protobuf.Timestamp
+	(*JobCredentialUsage)(nil),               // 1: job.v1.JobCredentialUsage
+	(*JobCredential)(nil),                    // 2: job.v1.JobCredential
+	(*ListJobCredentialsRequest)(nil),        // 3: job.v1.ListJobCredentialsRequest
+	(*ListJobCredentialsResponse)(nil),       // 4: job.v1.ListJobCredentialsResponse
+	(*GetJobCredentialRequest)(nil),          // 5: job.v1.GetJobCredentialRequest
+	(*GetJobCredentialResponse)(nil),         // 6: job.v1.GetJobCredentialResponse
+	(*CreateJobCredentialRequest)(nil),       // 7: job.v1.CreateJobCredentialRequest
+	(*CreateJobCredentialResponse)(nil),      // 8: job.v1.CreateJobCredentialResponse
+	(*UpdateJobCredentialRequest)(nil),       // 9: job.v1.UpdateJobCredentialRequest
+	(*UpdateJobCredentialResponse)(nil),      // 10: job.v1.UpdateJobCredentialResponse
+	(*DeleteJobCredentialRequest)(nil),       // 11: job.v1.DeleteJobCredentialRequest
+	(*DeleteJobCredentialResponse)(nil),      // 12: job.v1.DeleteJobCredentialResponse
+	(*ListJobCredentialOptionsRequest)(nil),  // 13: job.v1.ListJobCredentialOptionsRequest
+	(*JobCredentialOption)(nil),              // 14: job.v1.JobCredentialOption
+	(*ListJobCredentialOptionsResponse)(nil), // 15: job.v1.ListJobCredentialOptionsResponse
+	(*timestamppb.Timestamp)(nil),            // 16: google.protobuf.Timestamp
 }
 var file_job_v1_credential_proto_depIdxs = []int32{
-	0,  // 0: job.v1.JobCredential.spec:type_name -> job.v1.JobCredentialSpec
-	15, // 1: job.v1.JobCredential.create_time:type_name -> google.protobuf.Timestamp
-	15, // 2: job.v1.JobCredential.update_time:type_name -> google.protobuf.Timestamp
-	1,  // 3: job.v1.ListJobCredentialsResponse.items:type_name -> job.v1.JobCredential
-	1,  // 4: job.v1.GetJobCredentialResponse.credential:type_name -> job.v1.JobCredential
-	0,  // 5: job.v1.CreateJobCredentialRequest.spec:type_name -> job.v1.JobCredentialSpec
-	1,  // 6: job.v1.CreateJobCredentialResponse.credential:type_name -> job.v1.JobCredential
-	0,  // 7: job.v1.UpdateJobCredentialRequest.spec:type_name -> job.v1.JobCredentialSpec
-	1,  // 8: job.v1.UpdateJobCredentialResponse.credential:type_name -> job.v1.JobCredential
-	13, // 9: job.v1.ListJobCredentialOptionsResponse.items:type_name -> job.v1.JobCredentialOption
-	2,  // 10: job.v1.JobCredentialService.ListJobCredentials:input_type -> job.v1.ListJobCredentialsRequest
-	4,  // 11: job.v1.JobCredentialService.GetJobCredential:input_type -> job.v1.GetJobCredentialRequest
-	6,  // 12: job.v1.JobCredentialService.CreateJobCredential:input_type -> job.v1.CreateJobCredentialRequest
-	8,  // 13: job.v1.JobCredentialService.UpdateJobCredential:input_type -> job.v1.UpdateJobCredentialRequest
-	10, // 14: job.v1.JobCredentialService.DeleteJobCredential:input_type -> job.v1.DeleteJobCredentialRequest
-	12, // 15: job.v1.JobCredentialService.ListJobCredentialOptions:input_type -> job.v1.ListJobCredentialOptionsRequest
-	3,  // 16: job.v1.JobCredentialService.ListJobCredentials:output_type -> job.v1.ListJobCredentialsResponse
-	5,  // 17: job.v1.JobCredentialService.GetJobCredential:output_type -> job.v1.GetJobCredentialResponse
-	7,  // 18: job.v1.JobCredentialService.CreateJobCredential:output_type -> job.v1.CreateJobCredentialResponse
-	9,  // 19: job.v1.JobCredentialService.UpdateJobCredential:output_type -> job.v1.UpdateJobCredentialResponse
-	11, // 20: job.v1.JobCredentialService.DeleteJobCredential:output_type -> job.v1.DeleteJobCredentialResponse
-	14, // 21: job.v1.JobCredentialService.ListJobCredentialOptions:output_type -> job.v1.ListJobCredentialOptionsResponse
-	16, // [16:22] is the sub-list for method output_type
-	10, // [10:16] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	1,  // 0: job.v1.JobCredentialSpec.usage:type_name -> job.v1.JobCredentialUsage
+	0,  // 1: job.v1.JobCredential.spec:type_name -> job.v1.JobCredentialSpec
+	16, // 2: job.v1.JobCredential.create_time:type_name -> google.protobuf.Timestamp
+	16, // 3: job.v1.JobCredential.update_time:type_name -> google.protobuf.Timestamp
+	2,  // 4: job.v1.ListJobCredentialsResponse.items:type_name -> job.v1.JobCredential
+	2,  // 5: job.v1.GetJobCredentialResponse.credential:type_name -> job.v1.JobCredential
+	0,  // 6: job.v1.CreateJobCredentialRequest.spec:type_name -> job.v1.JobCredentialSpec
+	2,  // 7: job.v1.CreateJobCredentialResponse.credential:type_name -> job.v1.JobCredential
+	0,  // 8: job.v1.UpdateJobCredentialRequest.spec:type_name -> job.v1.JobCredentialSpec
+	2,  // 9: job.v1.UpdateJobCredentialResponse.credential:type_name -> job.v1.JobCredential
+	14, // 10: job.v1.ListJobCredentialOptionsResponse.items:type_name -> job.v1.JobCredentialOption
+	3,  // 11: job.v1.JobCredentialService.ListJobCredentials:input_type -> job.v1.ListJobCredentialsRequest
+	5,  // 12: job.v1.JobCredentialService.GetJobCredential:input_type -> job.v1.GetJobCredentialRequest
+	7,  // 13: job.v1.JobCredentialService.CreateJobCredential:input_type -> job.v1.CreateJobCredentialRequest
+	9,  // 14: job.v1.JobCredentialService.UpdateJobCredential:input_type -> job.v1.UpdateJobCredentialRequest
+	11, // 15: job.v1.JobCredentialService.DeleteJobCredential:input_type -> job.v1.DeleteJobCredentialRequest
+	13, // 16: job.v1.JobCredentialService.ListJobCredentialOptions:input_type -> job.v1.ListJobCredentialOptionsRequest
+	4,  // 17: job.v1.JobCredentialService.ListJobCredentials:output_type -> job.v1.ListJobCredentialsResponse
+	6,  // 18: job.v1.JobCredentialService.GetJobCredential:output_type -> job.v1.GetJobCredentialResponse
+	8,  // 19: job.v1.JobCredentialService.CreateJobCredential:output_type -> job.v1.CreateJobCredentialResponse
+	10, // 20: job.v1.JobCredentialService.UpdateJobCredential:output_type -> job.v1.UpdateJobCredentialResponse
+	12, // 21: job.v1.JobCredentialService.DeleteJobCredential:output_type -> job.v1.DeleteJobCredentialResponse
+	15, // 22: job.v1.JobCredentialService.ListJobCredentialOptions:output_type -> job.v1.ListJobCredentialOptionsResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_job_v1_credential_proto_init() }
@@ -1082,14 +1145,14 @@ func file_job_v1_credential_proto_init() {
 		return
 	}
 	file_job_v1_credential_proto_msgTypes[0].OneofWrappers = []any{}
-	file_job_v1_credential_proto_msgTypes[2].OneofWrappers = []any{}
+	file_job_v1_credential_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_job_v1_credential_proto_rawDesc), len(file_job_v1_credential_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

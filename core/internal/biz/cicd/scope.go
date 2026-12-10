@@ -75,17 +75,39 @@ func levelName(level int32) string {
 	return fmt.Sprint(level)
 }
 
-// Get 读取某个角色的数据范围。
-func (uc *ScopeUsecase) Get(ctx context.Context, roleID string) ([]*RoleScope, error) {
-	return uc.repo.Get(ctx, roleID)
+// 角色数据范围的维护口径：超级管理员不限；其余调用者只能动自己具备管理档的项目上的条目（项目详情页的「数据范围」
+// 页签就是给项目管理档用的）。接口权限码只决定「能不能进这组接口」，不代表能给任意角色划任意项目的档位——
+// 否则持有权限码的人可以把自己的角色写成任意项目的管理档。
+
+// Get 读取某个角色的数据范围。非超管只看得到自己具备管理档的项目上的条目（别的项目是否存在、谁有档位不外露）。
+func (uc *ScopeUsecase) Get(ctx context.Context, actor, roleID string) ([]*RoleScope, error) {
+	access, err := uc.Resolve(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	items, err := uc.repo.Get(ctx, roleID)
+	if err != nil {
+		return nil, err
+	}
+	if access.Unrestricted() {
+		return items, nil
+	}
+	out := make([]*RoleScope, 0, len(items))
+	for _, it := range items {
+		if it != nil && access.Allows(it.ProjectID, cc.LevelAdmin) {
+			out = append(out, it)
+		}
+	}
+	return out, nil
 }
 
-// Replace 整组替换某个角色的数据范围。
+// Replace 整组替换某个角色的数据范围。非超管提交的结果里，与现状不同的条目（新增、移除、改档位）必须全部落在
+// 自己具备管理档的项目上；没动的条目原样保留不受限。
 func (uc *ScopeUsecase) Replace(ctx context.Context, actor, roleID string, items []*RoleScope) ([]*RoleScope, error) {
 	if len(items) > maxRoleScopes {
 		return nil, detail(ErrScopeInvalid, "at most %d scope items per role", maxRoleScopes)
 	}
-	seen := make(map[string]struct{}, len(items))
+	seen := make(map[string]int32, len(items))
 	ids := make([]string, 0, len(items))
 	for _, it := range items {
 		switch {
@@ -97,8 +119,34 @@ func (uc *ScopeUsecase) Replace(ctx context.Context, actor, roleID string, items
 		if _, dup := seen[it.ProjectID]; dup {
 			return nil, detail(ErrScopeInvalid, "duplicate project %s", it.ProjectID)
 		}
-		seen[it.ProjectID] = struct{}{}
+		seen[it.ProjectID] = it.Level
 		ids = append(ids, it.ProjectID)
+	}
+	access, err := uc.Resolve(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	if !access.Unrestricted() {
+		current, err := uc.repo.Get(ctx, roleID)
+		if err != nil {
+			return nil, err
+		}
+		before := make(map[string]int32, len(current))
+		for _, it := range current {
+			if it != nil {
+				before[it.ProjectID] = it.Level
+			}
+		}
+		for id, level := range seen {
+			if before[id] != level && !access.Allows(id, cc.LevelAdmin) {
+				return nil, detail(ErrForbidden, "changing a role's scope requires level %d (%s) in the project", cc.LevelAdmin, levelName(cc.LevelAdmin))
+			}
+		}
+		for id := range before {
+			if _, kept := seen[id]; !kept && !access.Allows(id, cc.LevelAdmin) {
+				return nil, detail(ErrForbidden, "changing a role's scope requires level %d (%s) in the project", cc.LevelAdmin, levelName(cc.LevelAdmin))
+			}
+		}
 	}
 	names, err := uc.projects.Names(ctx, ids)
 	if err != nil {
@@ -116,10 +164,13 @@ func (uc *ScopeUsecase) Replace(ctx context.Context, actor, roleID string, items
 }
 
 // SetProject 设置某个角色在单个项目上的档位：只动这一条，不读出再整份写回——与其他管理员并发修改同一角色在
-// 别的项目上的范围互不覆盖。
+// 别的项目上的范围互不覆盖。调用者须是超管或该项目的管理档。
 func (uc *ScopeUsecase) SetProject(ctx context.Context, actor, roleID, projectID string, level int32) (*RoleScope, error) {
 	if !cc.ValidLevel(level) {
 		return nil, detail(ErrScopeInvalid, "level must be 1-4")
+	}
+	if _, err := uc.Require(ctx, actor, projectID, cc.LevelAdmin); err != nil {
+		return nil, err
 	}
 	names, err := uc.projects.Names(ctx, []string{projectID})
 	if err != nil {
@@ -135,8 +186,11 @@ func (uc *ScopeUsecase) SetProject(ctx context.Context, actor, roleID, projectID
 	return &RoleScope{ProjectID: projectID, ProjectName: name, Level: level}, nil
 }
 
-// RemoveProject 移除某个角色在单个项目上的档位（只动这一条；本来就没有时同样成功）。
-func (uc *ScopeUsecase) RemoveProject(ctx context.Context, roleID, projectID string) error {
+// RemoveProject 移除某个角色在单个项目上的档位（只动这一条；本来就没有时同样成功）。调用者须是超管或该项目的管理档。
+func (uc *ScopeUsecase) RemoveProject(ctx context.Context, actor, roleID, projectID string) error {
+	if _, err := uc.Require(ctx, actor, projectID, cc.LevelAdmin); err != nil {
+		return err
+	}
 	return uc.repo.Remove(ctx, roleID, projectID)
 }
 

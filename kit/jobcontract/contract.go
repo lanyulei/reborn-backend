@@ -388,6 +388,10 @@ func ValidFileMode(mode string) bool { return fileModePattern.MatchString(mode) 
 
 // NormalizeAddress 校验并规范化主机连接地址：IP（v4 / v6，规范化文本）或主机名。
 // 不合法返回 ok = false——地址会进入 Ansible 清单与 SSH 命令行，不接受空白、引号与以 - 开头的值。
+//
+// 指向执行节点邻近元数据服务或没有意义的 IP 不接受：链路本地（169.254.0.0/16、fe80::/10）、未指定地址（0.0.0.0、::），
+// 以及它们的 IPv4 映射形式（::ffff:169.254.169.254 等）。回环地址（127.0.0.0/8、::1）仍然接受——单机部署里
+// 以 127.0.0.1 管理本机是现有的合法用法。主机名不做解析（解析结果随时间与节点而变）。
 func NormalizeAddress(raw string) (string, bool) {
 	s := strings.TrimSpace(raw)
 	if s == "" || len(s) > 253 {
@@ -395,6 +399,10 @@ func NormalizeAddress(raw string) (string, bool) {
 	}
 	if ip, err := netip.ParseAddr(s); err == nil {
 		if ip.Zone() != "" {
+			return "", false
+		}
+		// Unmap 把 ::ffff:a.b.c.d 还原成 IPv4 再判：映射形式不能绕过下面的网段限制。
+		if u := ip.Unmap(); u.IsLinkLocalUnicast() || u.IsLinkLocalMulticast() || u.IsUnspecified() {
 			return "", false
 		}
 		return ip.String(), true

@@ -139,6 +139,8 @@ type session struct {
 	id        string
 	userID    string
 	clusterID string
+	// namespace 会话所在的命名空间：接回时票据里的命名空间须与它一致（core 按票据的命名空间复核授权）。
+	namespace string
 	started   time.Time
 
 	stdinW *io.PipeWriter
@@ -280,7 +282,7 @@ func (m *ExecManager) WithLimits(l ExecLimits) { m.limits = l }
 // （ready / resumed），接回时随后回放断线期间的输出。
 func (m *ExecManager) Attach(ctx context.Context, clusterID string, id Identity, p k8scontract.ExecParams, sink Sink) (*ExecHandle, error) {
 	if p.SessionID != "" {
-		return m.resume(clusterID, id, p.SessionID, sink)
+		return m.resume(clusterID, id, p, sink)
 	}
 	c, err := m.registry.Owned(clusterID)
 	if err != nil {
@@ -344,7 +346,7 @@ func (m *ExecManager) Attach(ctx context.Context, clusterID string, id Identity,
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx)) // 会话生命周期独立于建立它的那条连接
 	stdinR, stdinW := io.Pipe()
 	s := &session{
-		id: sid, userID: id.UserID, clusterID: c.ID, started: time.Now(),
+		id: sid, userID: id.UserID, clusterID: c.ID, namespace: p.Namespace, started: time.Now(),
 		stdinW: stdinW, resize: make(chan k8scontract.ExecResize, 4), cancel: cancel, done: make(chan struct{}),
 		ring: NewRing(k8scontract.ExecReplayBytes), sink: sink, attach: 1,
 	}
@@ -402,12 +404,17 @@ func (m *ExecManager) Attach(ctx context.Context, clusterID string, id Identity,
 	return &ExecHandle{s: s, attach: 1}, nil
 }
 
-func (m *ExecManager) resume(clusterID string, id Identity, sessionID string, sink Sink) (*ExecHandle, error) {
+func (m *ExecManager) resume(clusterID string, id Identity, p k8scontract.ExecParams, sink Sink) (*ExecHandle, error) {
 	m.mu.Lock()
-	s := m.sessions[sessionID]
+	s := m.sessions[p.SessionID]
 	m.mu.Unlock()
 	// 不存在、不属于该用户、不在该集群，一律按不存在应答：不泄露他人会话是否存在。
 	if s == nil || s.userID != id.UserID || s.clusterID != clusterID {
+		return nil, ErrNotFound("terminal session not found or already closed")
+	}
+	// 票据里的命名空间须是会话所在的命名空间：core 按票据的命名空间复核授权，填一个自己还有授权的别的命名空间
+	// 不能用来接回授权已被收回的命名空间里的会话。没带命名空间的（旧版本 core 的调用方）按旧口径不比对。
+	if p.Namespace != "" && p.Namespace != s.namespace {
 		return nil, ErrNotFound("terminal session not found or already closed")
 	}
 	s.mu.Lock()

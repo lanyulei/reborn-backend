@@ -575,10 +575,7 @@ func (uc *PipelineUsecase) ResolveSpec(ctx context.Context, p *Pipeline, app *Ap
 	if err != nil {
 		return nil, err
 	}
-	path := p.RepoPath
-	if app.Subdir != "" && !strings.HasPrefix(path, app.Subdir+"/") {
-		path = app.Subdir + "/" + path
-	}
+	path := repoPipelinePath(p, app)
 	raw, err := client.GetFile(ctx, app.Repo, ref, path)
 	if err != nil {
 		if errorsIs(err, ErrFileNotFound) || err == ErrFileNotFound {
@@ -599,6 +596,40 @@ func (uc *PipelineUsecase) ResolveSpec(ctx context.Context, p *Pipeline, app *Ap
 	}
 	_ = uc.d.Repo.SetLint(ctx, p.ID, "")
 	return spec, nil
+}
+
+// repoPipelinePath 仓库来源流水线的定义文件在仓库里的路径（应用配了子目录时落在子目录下）。
+func repoPipelinePath(p *Pipeline, app *Application) string {
+	path := p.RepoPath
+	if app.Subdir != "" && !strings.HasPrefix(path, app.Subdir+"/") {
+		path = app.Subdir + "/" + path
+	}
+	return path
+}
+
+// defaultBranchSpec 读缺省分支上的流水线定义并编译，供平台动作的核对用（见 platform_ref_guard.go）。只读：不记校验结果、
+// 不判功能开关——那些是「这次要运行的定义」的事。定义不存在或编译不过返回 (nil, 原因, nil)；代码平台读不到返回 error。
+func (uc *PipelineUsecase) defaultBranchSpec(ctx context.Context, p *Pipeline, app *Application) (*cc.Spec, string, error) {
+	if app.DefaultBranch == "" {
+		return nil, "应用没有配置缺省分支", nil
+	}
+	_, client, err := uc.d.Integration.Client(ctx, app.ScmSourceID)
+	if err != nil {
+		return nil, "", err
+	}
+	path := repoPipelinePath(p, app)
+	raw, err := client.GetFile(ctx, app.Repo, app.DefaultBranch, path)
+	if err != nil {
+		if errorsIs(err, ErrFileNotFound) || err == ErrFileNotFound {
+			return nil, fmt.Sprintf("缺省分支上没有流水线文件 %s", path), nil
+		}
+		return nil, "", err
+	}
+	spec, issues := uc.Compile(ctx, includeScope{ProjectID: p.ProjectID}, string(raw))
+	if len(issues) > 0 {
+		return nil, "缺省分支上的流水线定义编译不通过：" + issues[0].Error(), nil
+	}
+	return spec, "", nil
 }
 
 // requireExecutors 功能开关：kubernetes 执行器关闭时拒绝 runs_on.executor: kubernetes 的规格（编译是纯函数，开关在这里判；Settings 未装配不判）。

@@ -38,6 +38,8 @@ type run struct {
 	skills  []SkillSummary
 	policy  string
 	tainted bool
+	// untrusted 本会话读过平台内用户可写的自由文本，或任务输入带这类内容（之后的写操作不再自动放行；见 markUntrusted）。
+	untrusted bool
 	// windowStart 最近一次送给模型的窗口在 messages 里的起点；dropped 窗口外（更早）的消息字节数——二者驱动摘要压缩。
 	windowStart int
 	dropped     int
@@ -114,7 +116,7 @@ func nowText(t time.Time) string {
 func (r *run) done(status string) Event {
 	r.outcome = status
 	return Event{Type: EventDone, Payload: DonePayload{
-		Status: status, Steps: r.steps, PromptTokens: r.promptTokens, CompletionTokens: r.completionTokens, Tainted: r.tainted,
+		Status: status, Steps: r.steps, PromptTokens: r.promptTokens, CompletionTokens: r.completionTokens, Tainted: r.tainted, Untrusted: r.untrusted,
 		TurnID: r.turnID, Structured: r.structured, Verification: r.verification,
 	}}
 }
@@ -133,6 +135,23 @@ func (r *run) markTainted(ctx context.Context) {
 	}
 }
 
+// markUntrusted 记下本会话读过用户内容（平台内任何有权限的人都能写进去的自由文本：工单正文 / 评论、故障时间线、知识库
+// 正文、对象作用域的记忆），或任务输入本身带这类内容：之后的写操作不再自动放行，一律交给人裁决（见 gate）。与 markTainted
+// 的区别：不拦写记忆、不拦登记跟进、不改工具输出的形态——读这类数据是平台内的日常，按外部数据的口径处理会让几乎每次
+// 自主运行都失去这些能力。交互式对话的写操作本来就逐个由用户确认，这个标记对它没有可见影响。持久化失败只记日志
+// （本轮仍按已标记处理）。
+func (r *run) markUntrusted(ctx context.Context) {
+	if r.untrusted {
+		return
+	}
+	r.untrusted = true
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	if err := r.uc.convs.MarkUntrusted(wctx, r.conv.ID); err != nil {
+		r.uc.logger.ErrorContext(ctx, "assistant: mark conversation untrusted", "conversation", r.conv.ID, "error", err)
+	}
+}
+
 // load 加载最近历史（至多 historyLoadLimit 条，套用已有摘要）、工具目录（按权限过滤）、技能索引与
 // system prompt。
 func (r *run) load(ctx context.Context) error {
@@ -146,6 +165,11 @@ func (r *run) load(ctx context.Context) error {
 	if r.in.Spec != nil && r.in.Spec.Tainted {
 		// 输入里带有不可信来源的内容（上游运行读过外部数据）：开局即标记，并落到会话上。
 		r.markTainted(ctx)
+	}
+	r.untrusted = r.conv.Untrusted
+	if r.in.Spec != nil && r.in.Spec.Untrusted {
+		// 任务输入由告警 / 工单 / 故障事件或他人自定义的提示构造（或上游运行读过用户内容）：开局即标记，并落到会话上。
+		r.markUntrusted(ctx)
 	}
 	r.loadPlan()
 	r.policy = writePolicy(r.in.Spec)
@@ -201,6 +225,7 @@ func (r *run) load(ctx context.Context) error {
 			truncateRunes(r.in.Spec.Instructions, maxInstructionsRunes) + "\n</instructions>\n"
 	}
 	if memories := r.recallMemories(ctx); memories != "" {
+		// 对象作用域的记忆在 recallMemories 里另行按不可信内容包装，并让本会话记下「读过用户内容」。
 		r.system += "\n<memory>\n" + memories + "</memory>\n"
 	}
 	if r.in.Context != nil {

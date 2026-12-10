@@ -47,12 +47,16 @@ func TestIntegration_AgentContinuity(t *testing.T) {
 	}
 
 	// ---- 一次成功的运行（带锚点、会话已污染）----
-	if _, err := d.Pool.Exec(ctx, "INSERT INTO assistant_conversation (id, user_id, title, tainted) VALUES ($1, $2, 't', true)", convID, userID); err != nil {
+	if _, err := d.Pool.Exec(ctx, "INSERT INTO assistant_conversation (id, user_id, title, tainted, untrusted) VALUES ($1, $2, 't', true, true)", convID, userID); err != nil {
 		t.Fatal(err)
 	}
 	root := &biz.Run{ID: rootID, AgentID: upID, Kind: biz.TriggerManual, Prompt: "初判 alt-1", AnchorType: "incident", AnchorID: "i1"}
 	if _, err := runs.Create(ctx, root); err != nil {
 		t.Fatal(err)
+	}
+	// 缺省不带「输入不可信」标记（存量与普通运行）。
+	if got, err := runs.Get(ctx, rootID); err != nil || got.InputUntrusted || got.InputTainted {
+		t.Fatalf("a plain run must not be marked: %+v, %v", got, err)
 	}
 	if _, err := d.Pool.Exec(ctx,
 		`UPDATE agent_run SET status = 'succeeded', result = '建议升级', result_json = '{"suggested_level":"escalate"}', verify_status = 'verified',
@@ -84,7 +88,7 @@ func TestIntegration_AgentContinuity(t *testing.T) {
 	if err != nil || n != 0 || seen == nil {
 		t.Fatalf("postpone: n=%d err=%v", n, err)
 	}
-	if !seen.AgentEnabled || seen.MaxFollowups != 3 || seen.OriginStatus != biz.RunSucceeded || seen.OriginResult != "建议升级" || !seen.OriginTainted ||
+	if !seen.AgentEnabled || seen.MaxFollowups != 3 || seen.OriginStatus != biz.RunSucceeded || seen.OriginResult != "建议升级" || !seen.OriginTainted || !seen.OriginUntrusted ||
 		seen.RootPrompt != "初判 alt-1" || seen.RootCreateTime.IsZero() || seen.Followup.AgentName != "triage" {
 		t.Fatalf("due context = %+v", seen)
 	}
@@ -101,7 +105,7 @@ func TestIntegration_AgentContinuity(t *testing.T) {
 	n, err = followups.FireDue(ctx, 10, func(due *biz.DueFollowup) (*biz.FollowupOutcome, error) {
 		return &biz.FollowupOutcome{Run: &biz.Run{
 			ID: followRun, AgentID: upID, Kind: biz.TriggerFollowup, Prompt: "跟进", AnchorType: "incident", AnchorID: "i1", DedupKey: "followup:" + due.Followup.ID,
-			RootRunID: rootID, FollowupSeq: 1, SourceRunID: rootID, InputTainted: true,
+			RootRunID: rootID, FollowupSeq: 1, SourceRunID: rootID, InputTainted: true, InputUntrusted: true,
 		}}, nil
 	})
 	if err != nil || n != 1 {
@@ -110,7 +114,7 @@ func TestIntegration_AgentContinuity(t *testing.T) {
 	fired, _ := followups.Get(ctx, f1)
 	run, err := runs.Get(ctx, followRun)
 	if err != nil || fired.Status != biz.FollowupFired || fired.FiredRunID != followRun || run.Kind != biz.TriggerFollowup || run.RootRunID != rootID ||
-		run.FollowupSeq != 1 || run.SourceRunID != rootID || !run.InputTainted {
+		run.FollowupSeq != 1 || run.SourceRunID != rootID || !run.InputTainted || !run.InputUntrusted {
 		t.Fatalf("fired follow-up = %+v, run = %+v, %v", fired, run, err)
 	}
 	// 关闭、人工取消、停用即取消。
@@ -168,7 +172,7 @@ func TestIntegration_AgentContinuity(t *testing.T) {
 		t.Fatalf("FinishedAfter = %+v, %v", finishedRuns, err)
 	}
 	fr := finishedRuns[0]
-	if fr.ID != rootID || fr.AgentName != "triage" || fr.Result != "建议升级" || string(fr.ResultJSON) == "" || fr.VerifyStatus != "verified" || !fr.Tainted || fr.AnchorID != "i1" {
+	if fr.ID != rootID || fr.AgentName != "triage" || fr.Result != "建议升级" || string(fr.ResultJSON) == "" || fr.VerifyStatus != "verified" || !fr.Tainted || !fr.Untrusted || fr.AnchorID != "i1" {
 		t.Fatalf("finished run = %+v", fr)
 	}
 	if rest, _ := runs.FinishedAfter(ctx, upID, biz.FeedCursor{Time: fr.FinishTime, ID: fr.ID}, 10); len(rest) != 0 {

@@ -34,6 +34,8 @@ var (
 	ErrExecDisabled      = errors.Forbidden(v1.ErrorReason_K8S_EXEC_DISABLED.String(), "terminal is disabled on this cluster")
 	ErrPlaneUnavailable  = errors.ServiceUnavailable(v1.ErrorReason_K8S_PLANE_UNAVAILABLE.String(), "no k8s data plane instance is available")
 	ErrInvalidArgument   = errors.BadRequest(v1.ErrorReason_K8S_INVALID_ARGUMENT.String(), "invalid argument")
+	// ErrExecRevoked 终端所在命名空间的授权已被收回（周期复核 / 接回会话时）。
+	ErrExecRevoked = errors.Forbidden(v1.ErrorReason_K8S_FORBIDDEN.String(), "your access to this namespace has been revoked")
 )
 
 // detail 以哨兵错误的 code/reason 构造带具体说明的错误（errors.Is 按 code+reason 匹配，

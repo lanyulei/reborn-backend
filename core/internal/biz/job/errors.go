@@ -27,6 +27,8 @@ var (
 	ErrCredentialNameExists = errors.Conflict(v1.ErrorReason_JOB_CREDENTIAL_NAME_EXISTS.String(), "credential name already exists")
 	ErrCredentialInvalid    = errors.BadRequest(v1.ErrorReason_JOB_CREDENTIAL_INVALID.String(), "invalid credential")
 	ErrCredentialInUse      = errors.Conflict(v1.ErrorReason_JOB_CREDENTIAL_IN_USE.String(), "credential is still used by job templates")
+	// ErrCredentialForbidden 凭据配置了使用范围，提交人不在允许的角色里。
+	ErrCredentialForbidden = errors.Forbidden(v1.ErrorReason_JOB_CREDENTIAL_FORBIDDEN.String(), "this credential is restricted to specific roles and you are not allowed to run jobs with it")
 
 	ErrProjectNotFound   = errors.NotFound(v1.ErrorReason_JOB_PROJECT_NOT_FOUND.String(), "project not found")
 	ErrProjectNameExists = errors.Conflict(v1.ErrorReason_JOB_PROJECT_NAME_EXISTS.String(), "project name already exists")

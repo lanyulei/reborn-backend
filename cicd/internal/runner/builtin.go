@@ -295,6 +295,11 @@ func (j *job) buildImage(ctx context.Context, stepNo int32, st *cc.StepSpec, out
 		if !cc.ValidImage(t) {
 			return 1, nil, fmt.Errorf("镜像引用不合法：%s", t)
 		}
+		// 节点上各项目的作业共用一个本机镜像库：不能把构建结果打成节点自己要运行的工具镜像的名字（扫描、签名、清理
+		// 这些容器会拿到别的项目的仓库口令与签名私钥）。
+		if j.reservedImage(t) {
+			return 1, nil, fmt.Errorf("镜像引用 %s 与执行节点使用的工具镜像同名，不能作为构建标签", t)
+		}
 	}
 	// 先构建到本作业独有的本地标签，再打成用户标签：并发作业若用同一个用户标签，构建期间不会互相覆盖对方的镜像。
 	local := fmt.Sprintf("reborn-build-%s:%d", shortID(j.task.JobID), stepNo)
@@ -316,10 +321,13 @@ func (j *job) buildImage(ctx context.Context, stepNo int32, st *cc.StepSpec, out
 	if err := j.streamCmd(ctx, stepNo, j.cfg.Docker, args, j.dock.env(nil)); err != nil {
 		return 1, nil, fmt.Errorf("镜像构建失败：%w", err)
 	}
+	// 用户标签只为推送而存在：不管推没推、推没推成，步骤结束时一律从本机删掉（只删标签，镜像层留在缓存里）。
+	// 留在本机的用户标签会被同节点上别的作业当成「本机已有的镜像」直接运行——那等于让一个项目替换另一个项目的镜像。
 	for _, t := range tags {
 		if _, err := j.dock.cmdOutput(ctx, "tag", local, t); err != nil {
 			return 1, nil, fmt.Errorf("镜像打标签失败：%w", err)
 		}
+		defer rmi(t)
 	}
 	push := strings.ToLower(firstNonEmpty(st.With["push"], "true")) != "false"
 	digest := ""
@@ -344,10 +352,6 @@ func (j *job) buildImage(ctx context.Context, stepNo int32, st *cc.StepSpec, out
 				}
 			}
 		}
-		// 已推送：本地的用户标签不再需要，顺手删掉。
-		for _, t := range tags {
-			rmi(t)
-		}
 	}
 	outputs[cc.OutputImage] = tags[0]
 	if digest != "" {
@@ -358,6 +362,52 @@ func (j *job) buildImage(ctx context.Context, stepNo int32, st *cc.StepSpec, out
 		outputs[cc.OutputVersion] = v
 	}
 	return 0, nil, nil
+}
+
+// reservedImage 报告镜像引用是否与本节点会直接运行的工具镜像同仓库名（不看标签与摘要）：引擎下发的内置步骤镜像、
+// 它们的兜底缺省值、清理 / 检出用的辅助镜像。
+func (j *job) reservedImage(ref string) bool {
+	repo := imageRepository(ref)
+	reserved := []string{"aquasec/trivy:0.58.0", defaultCosignImage, defaultImage, defaultGitImage, defaultHelperImage, j.cfg.DefaultImage}
+	for _, img := range j.task.Builtin {
+		reserved = append(reserved, img)
+	}
+	if j.cfg.Kube != nil {
+		reserved = append(reserved, j.cfg.Kube.GitImage, j.cfg.Kube.HelperImage)
+	}
+	for _, img := range reserved {
+		if img != "" && imageRepository(img) == repo {
+			return true
+		}
+	}
+	return false
+}
+
+// imageRepository 镜像引用的规范仓库名：去掉标签与摘要，Docker Hub 的几种写法归一（docker.io/、index.docker.io/、
+// 省略 library/ 的官方镜像），主机名小写。只用来判断两个引用是不是同一个仓库。
+func imageRepository(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if i := strings.Index(ref, "@"); i >= 0 {
+		ref = ref[:i]
+	}
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		ref = ref[:i]
+	}
+	host, rest := "", ref
+	if i := strings.Index(ref, "/"); i >= 0 {
+		// 第一段含 . 或 : 或为 localhost 才是仓库主机，否则是 Docker Hub 上的命名空间。
+		if first := ref[:i]; strings.ContainsAny(first, ".:") || first == "localhost" {
+			host, rest = strings.ToLower(first), ref[i+1:]
+		}
+	}
+	switch host {
+	case "", "docker.io", "index.docker.io", "registry-1.docker.io":
+		host = "docker.io"
+		if !strings.Contains(rest, "/") {
+			rest = "library/" + rest
+		}
+	}
+	return host + "/" + rest
 }
 
 // stepEnv 步骤可见的变量：作业环境 + 步骤环境（不含密文）。

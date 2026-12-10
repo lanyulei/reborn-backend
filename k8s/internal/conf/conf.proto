@@ -89,6 +89,16 @@ message Plane {
   google.protobuf.Duration inspection_interval = 15;
   // inspection_disabled 关闭定时巡检（手动触发仍可用）。
   bool inspection_disabled = 16;
+  // workload_guard 工作负载守卫：off（缺省，空串同）= 不检查，与未引入本项时一致；enforce = 非集群管理员
+  // （平台超级管理员、在该集群持有「集群管理员」档位的角色之外的人）经平台创建 / 更新 Pod 及带 Pod 模板的
+  // 工作负载（Deployment / StatefulSet / DaemonSet / ReplicaSet / ReplicationController / Job / CronJob）时，
+  // Pod 规格里出现 privileged 容器、hostPath 卷、hostNetwork / hostPID / hostIPC、或添加 Pod Security Standards
+  // baseline 清单之外的 capabilities 即拒绝（403，说明命中的字段）。覆盖清单应用（单对象 / 多文档 YAML，含已批准
+  // 变更的执行）与限时 kubeconfig 透传；透传的请求体无法可靠解析（protobuf / CBOR / 压缩、JSON 重复键、
+  // JSON Patch 的 copy / move）时对上述资源同样拒绝。对本实例负责的全部集群生效。
+  // 这是平台侧的补充，只管经平台提交的请求与上述字段：推荐同时在集群侧启用 Pod Security Admission
+  // （命名空间打 pod-security.kubernetes.io/enforce=baseline 或 restricted 标签）。其它取值启动失败。
+  string workload_guard = 17;
 }
 
 // Notify 与通知管道共享的加密主密钥（解密集群凭据）。

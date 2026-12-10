@@ -91,6 +91,11 @@ func (u *userClients) prepare(ref k8scontract.Ref, obj *unstructured.Unstructure
 	if ref.Name == "" {
 		create = true // generateName：只能是创建
 	}
+	// 工作负载守卫（缺省关闭）：非集群管理员不得提交带特权字段的 Pod 规格。预览、提交、多文档清单、已批准
+	// 变更的执行都经过这里。
+	if err := u.c.guardObject(u.ctx, u.id, ref, res.Kind, obj.Object); err != nil {
+		return nil, err
+	}
 	rc, _, err := u.resource(ref)
 	if err != nil {
 		return nil, err

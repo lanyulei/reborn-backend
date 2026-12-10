@@ -41,6 +41,8 @@ const (
 	ErrorReason_JOB_CREDENTIAL_INVALID ErrorReason = 12
 	// JOB_CREDENTIAL_IN_USE 凭据仍被作业模板使用，不可删除，映射 HTTP 409。
 	ErrorReason_JOB_CREDENTIAL_IN_USE ErrorReason = 13
+	// JOB_CREDENTIAL_FORBIDDEN 凭据配置了使用范围（允许的角色），提交人不在其中，映射 HTTP 403。
+	ErrorReason_JOB_CREDENTIAL_FORBIDDEN ErrorReason = 14
 	// JOB_PROJECT_NOT_FOUND 项目不存在，映射 HTTP 404。
 	ErrorReason_JOB_PROJECT_NOT_FOUND ErrorReason = 20
 	// JOB_PROJECT_NAME_EXISTS 项目名称已被占用，映射 HTTP 409。
@@ -126,6 +128,7 @@ var (
 		11: "JOB_CREDENTIAL_NAME_EXISTS",
 		12: "JOB_CREDENTIAL_INVALID",
 		13: "JOB_CREDENTIAL_IN_USE",
+		14: "JOB_CREDENTIAL_FORBIDDEN",
 		20: "JOB_PROJECT_NOT_FOUND",
 		21: "JOB_PROJECT_NAME_EXISTS",
 		22: "JOB_PROJECT_INVALID",
@@ -171,6 +174,7 @@ var (
 		"JOB_CREDENTIAL_NAME_EXISTS": 11,
 		"JOB_CREDENTIAL_INVALID":     12,
 		"JOB_CREDENTIAL_IN_USE":      13,
+		"JOB_CREDENTIAL_FORBIDDEN":   14,
 		"JOB_PROJECT_NOT_FOUND":      20,
 		"JOB_PROJECT_NAME_EXISTS":    21,
 		"JOB_PROJECT_INVALID":        22,
@@ -241,7 +245,7 @@ var File_job_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_job_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x19job/v1/error_reason.proto\x12\x06job.v1\x1a\x13errors/errors.proto*\x90\v\n" +
+	"\x19job/v1/error_reason.proto\x12\x06job.v1\x1a\x13errors/errors.proto*\xb4\v\n" +
 	"\vErrorReason\x12\x13\n" +
 	"\x0fJOB_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x14JOB_VERSION_CONFLICT\x10\x01\x1a\x04\xa8E\x99\x03\x12 \n" +
@@ -250,7 +254,8 @@ const file_job_v1_error_reason_proto_rawDesc = "" +
 	"\x1a\x04\xa8E\x94\x03\x12$\n" +
 	"\x1aJOB_CREDENTIAL_NAME_EXISTS\x10\v\x1a\x04\xa8E\x99\x03\x12 \n" +
 	"\x16JOB_CREDENTIAL_INVALID\x10\f\x1a\x04\xa8E\x90\x03\x12\x1f\n" +
-	"\x15JOB_CREDENTIAL_IN_USE\x10\r\x1a\x04\xa8E\x99\x03\x12\x1f\n" +
+	"\x15JOB_CREDENTIAL_IN_USE\x10\r\x1a\x04\xa8E\x99\x03\x12\"\n" +
+	"\x18JOB_CREDENTIAL_FORBIDDEN\x10\x0e\x1a\x04\xa8E\x93\x03\x12\x1f\n" +
 	"\x15JOB_PROJECT_NOT_FOUND\x10\x14\x1a\x04\xa8E\x94\x03\x12!\n" +
 	"\x17JOB_PROJECT_NAME_EXISTS\x10\x15\x1a\x04\xa8E\x99\x03\x12\x1d\n" +
 	"\x13JOB_PROJECT_INVALID\x10\x16\x1a\x04\xa8E\x90\x03\x12\x1c\n" +

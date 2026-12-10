@@ -360,6 +360,8 @@ type Application struct {
 	Version    int32
 	CreateTime time.Time
 	UpdateTime time.Time
+	// ProtectedTags 受保护标签规则（nil = 未配置，所有标签受保护；空 = 没有标签受保护）。见 cc.TagProtected。
+	ProtectedTags *[]string
 }
 
 // webhook 状态（cicd_application.webhook_state）。
@@ -386,6 +388,10 @@ type ApplicationInput struct {
 	Variables     map[string]string
 	Enabled       bool
 	Description   string
+	// ProtectedTags 受保护标签规则：nil = 不改（新建时即未配置，所有标签受保护）；非 nil = 设为这组通配（空 = 没有标签受保护）。
+	// ClearProtectedTags 为真 = 改回未配置。两者都须项目管理档。
+	ProtectedTags      *[]string
+	ClearProtectedTags bool
 }
 
 // ApplicationFilter 应用列表过滤。

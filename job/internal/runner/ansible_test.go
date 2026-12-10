@@ -50,7 +50,7 @@ func newRealAnsible(t *testing.T, task *jobcontract.Task, playbookBody string) *
 	} else if r.playbook, err = writeAdhocFiles(task, dir); err != nil {
 		t.Fatal(err)
 	}
-	inventory, err := buildInventory(task, filepath.Join(dir, "known_hosts"))
+	inventory, err := buildInventory(task, filepath.Join(dir, "known_hosts"), false)
 	if err != nil {
 		t.Fatal(err)
 	}

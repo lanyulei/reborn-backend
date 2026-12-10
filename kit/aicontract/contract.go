@@ -146,7 +146,7 @@ type RunSpec struct {
 	// Anchor 本次运行围绕的对象（记忆的 object 作用域键，形如 incident:<id>）；空 = 无。
 	Anchor string `json:"anchor,omitempty"`
 	// AutoApprove 自主运行里不必等人裁决、直接执行的低风险写工具名（core 按 Agent 定义与 AutoApprovable 算好；
-	// 空 = 全部写操作都等人）。读过外部数据的运行不适用（仍一律交给人）。
+	// 空 = 全部写操作都等人）。读过外部数据或用户内容的运行不适用（仍一律交给人，见 Tainted / Untrusted / ToolSpec.UserContent）。
 	AutoApprove []string `json:"autoApprove,omitempty"`
 	// StrongSteps 本次运行里强档模型的步数预算：0 = 取数据面配置；负数 = 不升级。
 	StrongSteps int `json:"strongSteps,omitempty"`
@@ -157,6 +157,10 @@ type RunSpec struct {
 	// Tainted 本次运行的输入里带有不可信来源的内容（上游运行读过外部数据）：数据面开局即按「读过外部数据」对待——
 	// 写操作一律交给人、不能写记忆、不能登记跟进。
 	Tainted bool `json:"tainted,omitempty"`
+	// Untrusted 本次运行的输入里带有平台内任何人都可能写进去的自由文本（由告警 / 工单 / 故障事件构造的任务提示、
+	// 非绑定账号本人自定义的手动提示、上游运行读过这类内容）：数据面开局即按「读过用户内容」对待——写操作不再自动放行，
+	// 一律交给人裁决。比 Tainted 轻：读工具、写记忆（自主运行里本来就是待复核）、登记跟进不受影响。
+	Untrusted bool `json:"untrusted,omitempty"`
 }
 
 // 跟进事项的边界（core 校验 Agent 定义、数据面校验模型入参，两边用同一组数）。
@@ -202,6 +206,50 @@ var autoApproveTools = map[string]struct{}{
 	"KnowledgeService_CreateDocument": {}, "KnowledgeService_AddLink": {},
 	// 通知：重放死信。
 	"NotifyDeadLetterService_ReplayDeadLetter": {},
+}
+
+// 返回「用户可写的自由文本」的读工具（ToolSpec.UserContent）。这些接口的返回里有平台内任何有相应权限的人都能写进去的
+// 长文本（工单的标题 / 描述 / 表单 / 评论、故障的描述 / 时间线 / 公告 / 复盘、知识库文档的正文与检索片段）：对模型来说
+// 它们与外部数据一样可能夹带指令。读过其中任何一个的运行，之后的写操作不再自动放行、一律交给人裁决（读操作、写记忆、
+// 登记跟进不受影响——比外部数据的口径轻，否则几乎每次自主运行都会失去这些能力）。
+//
+// 与自动放行清单同样逐个工具点名、两端共用：core 生成工具目录时据此置 UserContent，数据面执行后再按名字判一次
+// （目录来自旧版 core 时仍然生效）。清单从紧：只收「正文 / 评论 / 时间线」这类成段自由文本的读取入口，只带标题的列表
+// （工单列表、故障列表、文档列表）、告警事件（标签来自规则与数据源）、资源与配置类查询不收。往里加工具只会让更多运行
+// 的写操作等人，不会放宽任何东西。
+var userContentTools = map[string]struct{}{
+	// 工单：详情（标题、描述、表单值）、评论；工单背后的流程实例详情（表单值、审批意见）。
+	"TicketService_GetTicket": {}, "TicketService_ListTicketComments": {}, "WorkflowInstanceService_GetInstance": {},
+	// 故障：详情（描述）、上下文汇总（含时间线与公告）、时间线、公告、复盘正文与由时间线生成的复盘时间线。
+	"IncidentService_GetIncident": {}, "IncidentService_GetIncidentContext": {}, "IncidentService_ListTimeline": {},
+	"IncidentUpdateService_ListUpdates": {}, "IncidentPostmortemService_GetPostmortem": {}, "IncidentPostmortemService_GenerateTimeline": {},
+	// 知识库：文档正文、历史版本正文、检索命中片段、对象相关文档的摘要片段。
+	"KnowledgeService_GetDocument": {}, "KnowledgeService_GetVersion": {}, "KnowledgeService_Search": {}, "KnowledgeService_ListRelated": {},
+}
+
+// UserContentTool 该名字的平台工具是否在「返回用户可写自由文本」的点名清单里（core 生成目录时用）。
+func UserContentTool(name string) bool {
+	_, ok := userContentTools[name]
+	return ok
+}
+
+// ReturnsUserContent 一个工具的输出是否按用户内容对待：目录里标了 UserContent，或者是点名清单里的平台读工具。
+// 写工具、MCP 工具（外部数据，另按 External 处理）、内置工具都不算。
+func ReturnsUserContent(t ToolSpec) bool {
+	if t.Write || t.External || (t.Source != "" && t.Source != ToolSourcePlatform) {
+		return false
+	}
+	return t.UserContent || UserContentTool(t.Name)
+}
+
+// UserContentTools 点名清单里的工具名（升序；文档与守护测试用）。
+func UserContentTools() []string {
+	out := make([]string, 0, len(userContentTools))
+	for name := range userContentTools {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // AutoApproveMaxPerRun 一次运行里自动放行的写操作次数上限（超过的照常等人裁决）。
@@ -386,6 +434,9 @@ type ToolSpec struct {
 	Source string `json:"source,omitempty"`
 	// External 输出是外部数据（如 MCP）：回灌模型前标记为不可信，读过外部数据的运行其后的写操作强制人工裁决。
 	External bool `json:"external,omitempty"`
+	// UserContent 输出里有平台内用户可写的自由文本（工单正文 / 评论、故障时间线、知识库正文等，见 UserContentTool）：
+	// 读过它的运行其后的写操作不再自动放行、一律交给人裁决。
+	UserContent bool `json:"userContent,omitempty"`
 	// HTTPMethod / PathTemplate / PathFields / BodyAll 回环调用的编码方式。
 	HTTPMethod   string   `json:"httpMethod"`
 	PathTemplate string   `json:"pathTemplate"`

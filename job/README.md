@@ -199,7 +199,7 @@ HTTP + JSON，全部 POST，`Authorization: Bearer <节点 ID>.<密钥>`；结�
 | 子进程环境 | 从零构造，不继承节点的环境（其中有接入令牌）；Git 令牌只出现在 `git clone` 的环境里 |
 | 命令行 | 凭据与参数取值都不进 argv；参数经变量文件传递，不做任何字符串拼接 |
 | 模板注入 | 变量文件与清单里来自任务的字符串（参数取值、CMDB 名称、用户名、口令）一律带 `!unsafe` 标记，Ansible 不会把它们当 Jinja2 模板求值——否则只有执行权限的用户可以用 `{{ lookup('pipe', …) }}` 在节点上执行命令 |
-| 主机公钥 | `StrictHostKeyChecking=accept-new` + 节点持久化的 `known_hosts`：首次连接自动记录，之后公钥变化即拒绝。目标主机与 Git 服务器同此 |
+| 主机公钥 | 缺省 `StrictHostKeyChecking=accept-new` + 节点持久化的 `known_hosts`：首次连接自动记录，之后公钥变化即拒绝。目标主机与 Git 服务器同此。`runner.strict_host_key: true` 时改为 `StrictHostKeyChecking=yes`：只连接 `known_hosts` 里已有公钥的主机，须事先登记公钥 |
 | 日志掩码 | 输出进入缓冲之前，私钥的每一行、密码、提权密码、Git 令牌及其 Basic 编码、它们的 JSON 转义与 URL 编码形式都替换为 `********`（短于 4 个字符的不参与；PEM 的 `-----BEGIN/END …-----` 标记行不掩码；相互重叠的凭据合并成一段掩码）；上报给引擎的 `error` 同样掩码 |
 | 指标 | 标签只有固定枚举值，不含执行 ID、节点 ID |
 | 结束上报 | 引擎只接受本次执行主机快照里的地址，终态与统计都按它们计算 |
@@ -230,6 +230,7 @@ HTTP + JSON，全部 POST，`Authorization: Bearer <节点 ID>.<密钥>`；结�
 | `runner.capacity` | 2 | 可同时执行的作业数 |
 | `runner.ansible_playbook` / `git` / `ssh_agent` / `ssh_add` | 按名称在 `PATH` 中查找 | |
 | `runner.known_hosts` | `<work_dir>/known_hosts` | |
+| `runner.strict_host_key` | false | true = 只连接 `known_hosts` 里已有公钥的主机（不再自动记录首次连接的公钥）；开启前先登记目标主机与 SSH 协议 Git 服务器的公钥，并把 `known_hosts` 放到持久化路径 |
 | `runner.ca_file` | 空 | 校验引擎证书的 CA；空 = 系统根证书 |
 | `runner.insecure_skip_verify` | false | 仅限开发 |
 | `runner.poll_interval` | 2s | 没有任务时的领取周期 |

@@ -351,6 +351,10 @@ func (uc *ExecutionUsecase) SubmitAdhoc(ctx context.Context, userID string, in A
 	if err != nil {
 		return nil, err
 	}
+	// 快速执行由提交人自选凭据：凭据配了使用范围而提交人不在其中，直接拒绝。
+	if err := uc.requireCredential(ctx, userID, credential); err != nil {
+		return nil, err
+	}
 	pf, policy, name, payload, err := uc.adhocPreflight(ctx, userID, &in, true)
 	if err != nil {
 		return nil, err

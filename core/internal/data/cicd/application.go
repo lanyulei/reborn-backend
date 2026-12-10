@@ -34,19 +34,21 @@ func NewApplicationRepo(data *basedata.Data) *applicationRepo { return &applicat
 const appColumns = `a.id::text, a.project_id::text, p.name, p.code, a.name, a.kind, a.scm_source_id::text, a.repo, a.repo_url, a.default_branch, a.subdir,
 	a.owner::text, COALESCE(a.cmdb_ci_id::text, ''), COALESCE(a.registry_id::text, ''), a.image_repo, a.variables, a.webhook_state, a.enabled, a.description,
 	COALESCE((SELECT l.id::text FROM cicd_pipeline l WHERE l.app_id = a.id AND l.is_main AND l.delete_time IS NULL LIMIT 1), ''),
-	a.version, a.create_time, a.update_time`
+	a.version, a.create_time, a.update_time, to_jsonb(a) -> 'protected_tags'`
 
 const appFrom = "cicd_application a JOIN cicd_project p ON p.id = a.project_id"
 
 func scanApp(scan func(dest ...any) error) (*biz.Application, error) {
 	var a biz.Application
-	var vars []byte
+	var vars, tags []byte
 	if err := scan(&a.ID, &a.ProjectID, &a.ProjectName, &a.ProjectCode, &a.Name, &a.Kind, &a.ScmSourceID, &a.Repo, &a.RepoURL, &a.DefaultBranch, &a.Subdir,
 		&a.Owner, &a.CmdbCIID, &a.RegistryID, &a.ImageRepo, &vars, &a.WebhookState, &a.Enabled, &a.Description, &a.MainPipelineID,
-		&a.Version, &a.CreateTime, &a.UpdateTime); err != nil {
+		&a.Version, &a.CreateTime, &a.UpdateTime, &tags); err != nil {
 		return nil, err
 	}
 	a.Variables = decodeMap(vars)
+	// protected_tags 经 to_jsonb(行) 取：库结构落后于程序（列还没加）时是 NULL = 未配置，读路径不因此报错。
+	a.ProtectedTags, _ = cc.DecodeProtectedTags(tags)
 	return &a, nil
 }
 
@@ -160,6 +162,24 @@ func (r *applicationRepo) ByRepo(ctx context.Context, sourceID, repo string) ([]
 		items = append(items, a)
 	}
 	return items, rows.Err()
+}
+
+// SetProtectedTags implements biz.ApplicationRepo.
+func (r *applicationRepo) SetProtectedTags(ctx context.Context, id string, tags *[]string, actor string) error {
+	var value any
+	if tags != nil {
+		value = dbx.TextArray(*tags)
+	}
+	tag, err := r.data.Pool.Exec(ctx,
+		`UPDATE cicd_application SET protected_tags = $2::text[], version = version + 1, update_time = now(), update_user = $3
+		 WHERE id = $1 AND delete_time IS NULL`, id, value, dbx.NilIfEmpty(actor))
+	if err != nil {
+		return fmt.Errorf("set cicd application protected tags: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return biz.ErrAppNotFound
+	}
+	return nil
 }
 
 // Create implements biz.ApplicationRepo.

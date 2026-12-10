@@ -421,6 +421,8 @@ const (
 	adminUser = "018f3e1a-0000-7000-8000-0000000000ad"
 	offUser   = "018f3e1a-0000-7000-8000-0000000000ff"
 	humanUser = "018f3e1a-0000-7000-8000-0000000000aa"
+	// readerUser 只有读权限的普通用户（裁决 / 改定义的越权用例）。
+	readerUser = "018f3e1a-0000-7000-8000-0000000000ab"
 )
 
 type agentHarness struct {
@@ -450,13 +452,13 @@ func newAgentHarness(t *testing.T) *agentHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	triggers, err := NewTriggerUsecase(&TriggerDeps{Repo: trigRepo, Runs: runRepo, Defs: defRepo, Feeds: EventFeeds{TriggerAlert: alerts}})
+	triggers, err := NewTriggerUsecase(&TriggerDeps{Repo: trigRepo, Runs: runRepo, Defs: defRepo, Feeds: EventFeeds{TriggerAlert: alerts}, Accounts: accounts})
 	if err != nil {
 		t.Fatal(err)
 	}
 	runs, err := NewRunUsecase(&RunDeps{
 		Repo: runRepo, Defs: defRepo, Triggers: trigRepo, Accounts: accounts,
-		Authz:   authzStub{botUser: {"T_Read", "T_Write"}},
+		Authz:   authzStub{botUser: {"T_Read", "T_Write"}, humanUser: {"T_Read", "T_Write"}, readerUser: {"T_Read"}},
 		Catalog: catalog, Delegator: delegatorStub{}, Mcp: mcpScopeStub{"demo", "other"},
 	})
 	if err != nil {

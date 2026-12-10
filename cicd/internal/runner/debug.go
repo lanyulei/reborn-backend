@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -49,6 +50,9 @@ type retainedWorkspace struct {
 	image   string
 	workdir string
 	until   time.Time
+	// cpuMillis / memoryMiB 作业声明的资源上限（0 = 没声明）：调试容器沿用，不比它调试的那条作业占得更多。
+	cpuMillis int32
+	memoryMiB int32
 }
 
 // debugDialer 接入一条调试会话（client.dialDebug）。
@@ -260,8 +264,14 @@ func (s *debugSession) serve(ctx context.Context) {
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "1024", "--network", network,
 		"--volume", w.dir + ":" + workspaceMount, "--workdir", w.workdir,
 		"--env", "REBORN_DEBUG=1", "--env", "TERM=xterm-256color",
-		w.image, "sh", "-c", debugShell,
 	}
+	if w.cpuMillis > 0 {
+		args = append(args, "--cpus", fmt.Sprintf("%.2f", float64(w.cpuMillis)/1000))
+	}
+	if w.memoryMiB > 0 {
+		args = append(args, "--memory", fmt.Sprintf("%dm", w.memoryMiB))
+	}
+	args = append(args, w.image, "sh", "-c", debugShell)
 	cmd := exec.Command(s.k.dock.bin, args...) //nolint:gosec // 参数来自配置与契约校验过的作业 / 会话 ID
 	cmd.Env = s.k.dock.env(nil)
 	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 24, Cols: 80})

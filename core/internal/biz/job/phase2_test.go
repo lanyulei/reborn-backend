@@ -184,6 +184,8 @@ func (denyRuns) CanRun(context.Context, string) (bool, error) { return false, ni
 
 func (denyRuns) CanViewAll(context.Context, string) (bool, error) { return false, nil }
 
+func (denyRuns) Roles(context.Context, string) (bool, []string, error) { return false, nil, nil }
+
 // 没有「执行作业」权限的人：不能保存定时作业 / 触发器；已有的定时作业在负责人失去权限后触发即被拒。
 func TestOwnerNeedsRunPermission(t *testing.T) {
 	t.Parallel()
@@ -390,6 +392,8 @@ type testAllow struct{}
 func (testAllow) CanRun(context.Context, string) (bool, error) { return true, nil }
 
 func (testAllow) CanViewAll(context.Context, string) (bool, error) { return true, nil }
+
+func (testAllow) Roles(context.Context, string) (bool, []string, error) { return false, nil, nil }
 
 // 审查发现的几处加固：模板版本钉住、参数里的 NUL、Cron 时区前缀。
 func TestHardening(t *testing.T) {

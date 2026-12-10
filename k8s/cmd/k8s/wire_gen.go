@@ -48,7 +48,12 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, no
 		cleanup()
 		return nil, nil, err
 	}
-	manager, cleanup3 := data.NewKubeManager(plane, secretBox, clusterRepo, tunnelDialer, policy, logger)
+	manager, cleanup3, err := data.NewKubeManager(plane, secretBox, clusterRepo, tunnelDialer, policy, logger)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
 	registry := biz.NewRegistry(registryRepo, registryRepo, clusterRepo, manager, logger)
 	runtimeRepo := data.NewRuntimeRepo(dataData)
 	prober := biz.NewProber(registry, manager, runtimeRepo, runtimeRepo, logger)

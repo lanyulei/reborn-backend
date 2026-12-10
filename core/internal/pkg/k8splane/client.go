@@ -118,10 +118,12 @@ func (c *Client) target(ctx context.Context, clusterID string) (*url.URL, error)
 	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
 }
 
-// headers 身份头与集群头；每次请求现签，签名绑定方法、请求 URI 与请求体摘要（planeid.NoBody = 不绑定请求体）。
+// headers 身份头与集群头；每次请求现签，签名绑定目标集群、方法、请求 URI 与请求体摘要（planeid.NoBody = 不绑定请求体）。
 func (c *Client) headers(id kc.Identity, clusterID, method, requestURI string, body planeid.BodyHash) (http.Header, error) {
 	h := http.Header{}
 	id.IssuedAt = c.now().Unix()
+	// 目标集群进签名载荷：集群头本身不在签名里，数据面核对两者一致，改头转投别的集群即失效。
+	id.Cluster = clusterID
 	if err := kc.SignIdentity(h, c.signer, id, method, requestURI, body); err != nil {
 		return nil, biz.PlaneUnavailable("sign identity: %s", err)
 	}

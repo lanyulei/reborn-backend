@@ -29,6 +29,8 @@ type Credential struct {
 	UpdateTime      time.Time
 	UpdateUser      string
 	UpdateUserName  string
+	// AllowedRoleIDs 使用范围：允许用本凭据提交执行的角色 ID。空 = 不限制。
+	AllowedRoleIDs []string
 }
 
 // CredentialInput 新建 / 编辑凭据的入参。Secret / BecomeSecret 为 nil 表示保留原值；
@@ -42,6 +44,9 @@ type CredentialInput struct {
 	BecomeUser   string
 	BecomeSecret *string
 	Description  string
+	// AllowedRoleIDs 使用范围（允许的角色 ID）。nil = 不传：新建时不限制，编辑时保留已保存的；
+	// 指向空切片 = 清除限制。
+	AllowedRoleIDs *[]string
 }
 
 // CredentialFilter 凭据列表过滤；零值不过滤。

@@ -137,11 +137,14 @@ func (uc *PlaneUsecase) OpenExecTicket(ctx context.Context, caller Caller, clust
 	return ticket, nil
 }
 
-// ExecGrant 一次终端连接的归属：票据签发时记下的用户与集群。终端入口是票据认证的匿名路由，请求上下文里
-// 没有登录身份，连接期间的周期复核（RevalidateExec）以它为准。
+// ExecGrant 一次终端连接的归属：票据签发时记下的用户、集群与会话所在的命名空间。终端入口是票据认证的匿名
+// 路由，请求上下文里没有登录身份，连接期间的周期复核（RevalidateExec）以它为准。
 type ExecGrant struct {
 	UserID    string
 	ClusterID string
+	// Namespace 终端所在的命名空间（票据参数）。非空时复核按它判定用户是否仍有覆盖该命名空间的授权；
+	// 为空（旧票据 / 调用方没有带）时按旧口径：在该集群上有任意授权即可。
+	Namespace string
 }
 
 // ConnectExec 核销票据并建立到数据面的终端连接。票据只能用一次；身份按票据的签发用户在此刻重新
@@ -154,10 +157,18 @@ func (uc *PlaneUsecase) ConnectExec(ctx context.Context, ticket, clientIP string
 	if err != nil {
 		return nil, ExecGrant{}, err
 	}
-	grant := ExecGrant{UserID: t.UserID, ClusterID: t.ClusterID}
+	grant := ExecGrant{UserID: t.UserID, ClusterID: t.ClusterID, Namespace: t.Params.Namespace}
 	id, err := uc.execIdentity(ctx, grant, clientIP)
 	if err != nil {
 		return nil, ExecGrant{}, err
+	}
+	// 接回已有会话不经过集群的权限判定（会话早已建立）：这里按会话所在的命名空间确认授权仍在，否则被收回
+	// 授权的人可以靠反复接回把旧终端一直续下去。新建会话照旧由集群按用户身份判定。数据面另行核对票据里的
+	// 命名空间就是会话所在的命名空间。
+	if t.Params.SessionID != "" {
+		if err := uc.execNamespace(ctx, id, grant); err != nil {
+			return nil, ExecGrant{}, err
+		}
 	}
 	conn, err := uc.plane.DialExec(ctx, id, t.ClusterID, t.Params)
 	if err != nil {
@@ -166,11 +177,32 @@ func (uc *PlaneUsecase) ConnectExec(ctx context.Context, ticket, clientIP string
 	return conn, grant, nil
 }
 
-// RevalidateExec 终端连接期间的周期复核，口径与建连时一致：账号仍可用、集群仍启用且未禁止终端、用户在该
-// 集群上仍有授权。不再满足时返回 4xx（调用方据此断开）；库暂时不可用等返回 5xx（调用方保留连接、下轮再查）。
+// RevalidateExec 终端连接期间的周期复核：账号仍可用、集群仍启用且未禁止终端、用户仍有覆盖终端所在命名空间
+// 的授权（该命名空间的授权，或该集群「全部命名空间」的授权；超管不受限）。只在集群上别的命名空间还有授权
+// 不算——否则某个命名空间的授权被收回后，已经打开的终端还能一直用到会话上限。
+// 不再满足时返回 4xx（调用方据此断开）；库暂时不可用等返回 5xx（调用方保留连接、下轮再查）。
 func (uc *PlaneUsecase) RevalidateExec(ctx context.Context, grant ExecGrant) error {
-	_, err := uc.execIdentity(ctx, grant, "")
-	return err
+	id, err := uc.execIdentity(ctx, grant, "")
+	if err != nil {
+		return err
+	}
+	return uc.execNamespace(ctx, id, grant)
+}
+
+// execNamespace 确认 id 的角色仍有覆盖 grant.Namespace 的授权。grant.Namespace 为空按旧口径（execIdentity 已确认
+// 在该集群上有任意授权）。只看平台的授权行、不看档位：能否进入容器在建连时已由集群判定过。
+func (uc *PlaneUsecase) execNamespace(ctx context.Context, id kc.Identity, grant ExecGrant) error {
+	if uc.access == nil || grant.Namespace == "" || id.IsAdmin {
+		return nil
+	}
+	access, err := uc.access.forRoles(ctx, false, id.RoleIDs)
+	if err != nil {
+		return err
+	}
+	if !access.AllowsNamespace(grant.ClusterID, grant.Namespace) {
+		return ErrExecRevoked
+	}
+	return nil
 }
 
 // execIdentity 按票据的签发用户解析终端身份（建连与周期复核共用）。

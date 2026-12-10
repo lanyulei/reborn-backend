@@ -413,7 +413,7 @@ func (r *triggerRepo) AgentEdges(ctx context.Context, excludeTriggerID string) (
 }
 
 // FinishedAfter implements biz.FinishedRunFeed：某 Agent 成功结束、(结束时间, ID) 在游标之后的运行，按该序升序。
-// 「读过外部数据」= 任务输入本就不可信，或运行的会话被标记为已污染。走 idx_agent_run_agent_time 过滤 Agent 后按时间取。
+// 「读过外部数据」= 任务输入本就不可信，或运行的会话被标记为已污染；「读过用户内容」同理（input_untrusted / untrusted）。走 idx_agent_run_agent_time 过滤 Agent 后按时间取。
 func (r *runRepo) FinishedAfter(ctx context.Context, agentID string, cursor biz.FeedCursor, limit int) ([]*biz.FinishedRun, error) {
 	cursorID := cursor.ID
 	if cursorID == "" {
@@ -421,7 +421,7 @@ func (r *runRepo) FinishedAfter(ctx context.Context, agentID string, cursor biz.
 	}
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT r.id::text, d.name, r.finish_time, r.result, r.result_json, r.verify_status, r.chain_depth,
-		        r.input_tainted OR COALESCE(c.tainted, false), r.anchor_type, r.anchor_id
+		        r.input_tainted OR COALESCE(c.tainted, false), r.input_untrusted OR COALESCE(c.untrusted, false), r.anchor_type, r.anchor_id
 		 FROM agent_run r
 		 JOIN agent_definition d ON d.id = r.agent_id
 		 LEFT JOIN assistant_conversation c ON c.id = r.conversation_id
@@ -435,7 +435,7 @@ func (r *runRepo) FinishedAfter(ctx context.Context, agentID string, cursor biz.
 			f       biz.FinishedRun
 			resultJ []byte
 		)
-		if err := row.Scan(&f.ID, &f.AgentName, &f.FinishTime, &f.Result, &resultJ, &f.VerifyStatus, &f.ChainDepth, &f.Tainted, &f.AnchorType, &f.AnchorID); err != nil {
+		if err := row.Scan(&f.ID, &f.AgentName, &f.FinishTime, &f.Result, &resultJ, &f.VerifyStatus, &f.ChainDepth, &f.Tainted, &f.Untrusted, &f.AnchorType, &f.AnchorID); err != nil {
 			return nil, err
 		}
 		f.ResultJSON = resultJ

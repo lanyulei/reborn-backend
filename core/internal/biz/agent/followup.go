@@ -78,6 +78,8 @@ type DueFollowup struct {
 	OriginChainDepth int32
 	OriginTriggerID  string
 	OriginTainted    bool
+	// OriginUntrusted 来源运行的输入或读到的数据带用户内容（见 Run.InputUntrusted）：同样沿用给跟进运行。
+	OriginUntrusted bool
 	// RootPrompt / RootCreateTime 跟进链起点运行的任务提示与创建时间（提示用起点的，避免每跟进一次嵌套一层）。
 	RootPrompt     string
 	RootCreateTime time.Time
@@ -162,6 +164,7 @@ func (uc *FollowupUsecase) decide(due *DueFollowup) (*FollowupOutcome, error) {
 		ID: id, AgentID: f.AgentID, TriggerID: due.OriginTriggerID, Kind: TriggerFollowup, Status: RunPending,
 		Prompt: followupPrompt(due), AnchorType: f.AnchorType, AnchorID: f.AnchorID, DedupKey: "followup:" + f.ID,
 		RootRunID: f.RootRunID, FollowupSeq: f.Seq, ChainDepth: due.OriginChainDepth, SourceRunID: f.RunID, InputTainted: due.OriginTainted,
+		InputUntrusted: due.OriginUntrusted,
 	}}, nil
 }
 

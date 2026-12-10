@@ -317,7 +317,8 @@ type Runner struct {
 	Git             string `protobuf:"bytes,6,opt,name=git,proto3" json:"git,omitempty"`
 	SshAgent        string `protobuf:"bytes,7,opt,name=ssh_agent,json=sshAgent,proto3" json:"ssh_agent,omitempty"`
 	SshAdd          string `protobuf:"bytes,8,opt,name=ssh_add,json=sshAdd,proto3" json:"ssh_add,omitempty"`
-	// known_hosts 持久化的主机公钥文件（首次连接自动记录，之后公钥变化即拒绝连接）。缺省 <work_dir>/known_hosts。
+	// known_hosts 持久化的主机公钥文件（缺省策略下首次连接自动记录，之后公钥变化即拒绝连接；见 strict_host_key）。
+	// 缺省 <work_dir>/known_hosts。
 	KnownHosts string `protobuf:"bytes,9,opt,name=known_hosts,json=knownHosts,proto3" json:"known_hosts,omitempty"`
 	// ca_file 校验引擎 TLS 证书的 CA 文件（PEM）；留空使用系统根证书。
 	CaFile string `protobuf:"bytes,10,opt,name=ca_file,json=caFile,proto3" json:"ca_file,omitempty"`
@@ -333,8 +334,14 @@ type Runner struct {
 	DrainTimeout *durationpb.Duration `protobuf:"bytes,15,opt,name=drain_timeout,json=drainTimeout,proto3" json:"drain_timeout,omitempty"`
 	// git_allow_protocols 允许 git 使用的传输协议（GIT_ALLOW_PROTOCOL）。缺省 http:https:ssh，不建议放宽。
 	GitAllowProtocols string `protobuf:"bytes,16,opt,name=git_allow_protocols,json=gitAllowProtocols,proto3" json:"git_allow_protocols,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// strict_host_key 主机公钥策略。缺省 false：首次连接自动记录主机公钥（StrictHostKeyChecking=accept-new），
+	// 之后公钥变化即拒绝。true：只连接 known_hosts 里已有公钥的主机（StrictHostKeyChecking=yes），不认识的
+	// 主机一律拒绝——需要事先把目标主机与（SSH 协议的）Git 服务器的公钥写进 known_hosts（如 ssh-keyscan 后核对
+	// 指纹，或由配置管理下发），并把 known_hosts 指到持久化的路径。开启后「把地址指到自己控制的机器上骗走
+	// SSH 密码」这条路被堵死；代价是新主机要先登记公钥才能执行作业。
+	StrictHostKey bool `protobuf:"varint,17,opt,name=strict_host_key,json=strictHostKey,proto3" json:"strict_host_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Runner) Reset() {
@@ -477,6 +484,13 @@ func (x *Runner) GetGitAllowProtocols() string {
 		return x.GitAllowProtocols
 	}
 	return ""
+}
+
+func (x *Runner) GetStrictHostKey() bool {
+	if x != nil {
+		return x.StrictHostKey
+	}
+	return false
 }
 
 // Notify 是凭据解密配置（复用通知域主密钥：作业凭据与仓库令牌由 core 用同一密钥加密）。
@@ -646,7 +660,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x05lease\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x05lease\x12@\n" +
 	"\x0esweep_interval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\rsweepInterval\x12>\n" +
 	"\rlog_retention\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\flogRetention\x12G\n" +
-	"\x12log_purge_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x10logPurgeInterval\"\x8b\x05\n" +
+	"\x12log_purge_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x10logPurgeInterval\"\xb3\x05\n" +
 	"\x06Runner\x12\x1d\n" +
 	"\n" +
 	"engine_url\x18\x01 \x01(\tR\tengineUrl\x12\x14\n" +
@@ -666,7 +680,8 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x12heartbeat_interval\x18\r \x01(\v2\x19.google.protobuf.DurationR\x11heartbeatInterval\x12<\n" +
 	"\fcancel_grace\x18\x0e \x01(\v2\x19.google.protobuf.DurationR\vcancelGrace\x12>\n" +
 	"\rdrain_timeout\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\fdrainTimeout\x12.\n" +
-	"\x13git_allow_protocols\x18\x10 \x01(\tR\x11gitAllowProtocols\"1\n" +
+	"\x13git_allow_protocols\x18\x10 \x01(\tR\x11gitAllowProtocols\x12&\n" +
+	"\x0fstrict_host_key\x18\x11 \x01(\bR\rstrictHostKey\"1\n" +
 	"\x06Notify\x12'\n" +
 	"\x06master\x18\x01 \x01(\v2\x0f.kitconf.MasterR\x06masterB;Z9github.com/lanyulei/reborn/backend/job/internal/conf;confb\x06proto3"
 

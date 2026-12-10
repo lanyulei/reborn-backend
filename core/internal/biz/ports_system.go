@@ -62,6 +62,7 @@ func NewPermissionGates(authz *bizsystem.AuthzUsecase) PermissionGates {
 		Job: jobGates{
 			run:     authz.Gate(jobv1.OperationJobExecutionServiceSubmitJobExecution),
 			viewAll: authz.Gate(jobv1.OperationJobExecutionServiceListJobExecutions),
+			roles:   authz.EnabledRoleIDs,
 		},
 		Incident: incidentGates{read: authz.Gate(incidentv1.OperationIncidentServiceGetIncident)},
 	}
@@ -105,13 +106,20 @@ func (g k8sGates) CanDebug(ctx context.Context, userID string) (bool, error) {
 	return g.debug(ctx, userID)
 }
 
-// jobGates 作业中心：按模板提交执行、查看全部执行记录。
-type jobGates struct{ run, viewAll bizsystem.PermissionGate }
+// jobGates 作业中心：按模板提交执行、查看全部执行记录；roles 取用户的超管标记与启用角色（凭据使用范围的判定）。
+type jobGates struct {
+	run, viewAll bizsystem.PermissionGate
+	roles        func(ctx context.Context, userID string) (bool, []string, error)
+}
 
 func (g jobGates) CanRun(ctx context.Context, userID string) (bool, error) { return g.run(ctx, userID) }
 
 func (g jobGates) CanViewAll(ctx context.Context, userID string) (bool, error) {
 	return g.viewAll(ctx, userID)
+}
+
+func (g jobGates) Roles(ctx context.Context, userID string) (bool, []string, error) {
+	return g.roles(ctx, userID)
 }
 
 // incidentGates 故障域：查询故障详情（附件访问与免接口授权的「按告警查故障」用）。

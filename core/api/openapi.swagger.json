@@ -36276,6 +36276,14 @@
         },
         "description": {
           "type": "string"
+        },
+        "protectedTags": {
+          "$ref": "#/definitions/CicdProtectedTags",
+          "title": "protected_tags 受保护标签规则，可选。不传 = 不改动（新建时即未配置）；未配置时所有标签都按受保护引用对待（缺省行为）。\n传了就以其中的通配规则为准：只有匹配的标签才拿得到受保护的凭据与环境，patterns 为空表示所有标签都不受保护。\n修改须具备项目管理档。响应里未配置时不返回本字段。"
+        },
+        "clearProtectedTags": {
+          "type": "boolean",
+          "title": "clear_protected_tags 为 true 时清除已配置的规则、恢复缺省（所有标签受保护）；不能与 protected_tags 同时传。只写。"
         }
       },
       "title": "CicdApplicationSpec 应用的可编辑内容。"
@@ -37717,6 +37725,19 @@
         }
       },
       "title": "CicdProjectSpec 项目的可编辑内容。"
+    },
+    "CicdProtectedTags": {
+      "type": "object",
+      "properties": {
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "patterns 标签通配规则（* 匹配任意一段字符，如 v*、release-*），至多 20 条。"
+        }
+      },
+      "title": "CicdProtectedTags 受保护标签规则。"
     },
     "CicdProvenanceBuild": {
       "type": "object",
@@ -49999,9 +50020,26 @@
         "description": {
           "type": "string",
           "title": "description 说明，可选。"
+        },
+        "usage": {
+          "$ref": "#/definitions/JobCredentialUsage",
+          "title": "usage 使用范围，可选。新建时不传 = 不限制；编辑时不传 = 保留已保存的范围（不改动）。\n响应里恒返回当前的范围。"
         }
       },
       "title": "JobCredentialSpec 凭据的可编辑内容（新建与编辑共用）。"
+    },
+    "JobCredentialUsage": {
+      "type": "object",
+      "properties": {
+        "roleIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "role_ids 允许使用本凭据提交执行（快速执行、按模板执行、定时作业、触发器）的角色 ID，至多 64 个。\n空 = 不限制（任何持有相应接口权限的人都可使用）；非空时提交人须是超级管理员或持有其中任一启用的角色，\n否则提交被拒绝（403 JOB_CREDENTIAL_FORBIDDEN）。"
+        }
+      },
+      "title": "JobCredentialUsage 凭据的使用范围：谁可以用它提交执行。"
     },
     "JobExecution": {
       "type": "object",

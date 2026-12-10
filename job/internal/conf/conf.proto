@@ -85,7 +85,8 @@ message Runner {
   string git = 6;
   string ssh_agent = 7;
   string ssh_add = 8;
-  // known_hosts 持久化的主机公钥文件（首次连接自动记录，之后公钥变化即拒绝连接）。缺省 <work_dir>/known_hosts。
+  // known_hosts 持久化的主机公钥文件（缺省策略下首次连接自动记录，之后公钥变化即拒绝连接；见 strict_host_key）。
+  // 缺省 <work_dir>/known_hosts。
   string known_hosts = 9;
   // ca_file 校验引擎 TLS 证书的 CA 文件（PEM）；留空使用系统根证书。
   string ca_file = 10;
@@ -101,6 +102,12 @@ message Runner {
   google.protobuf.Duration drain_timeout = 15;
   // git_allow_protocols 允许 git 使用的传输协议（GIT_ALLOW_PROTOCOL）。缺省 http:https:ssh，不建议放宽。
   string git_allow_protocols = 16;
+  // strict_host_key 主机公钥策略。缺省 false：首次连接自动记录主机公钥（StrictHostKeyChecking=accept-new），
+  // 之后公钥变化即拒绝。true：只连接 known_hosts 里已有公钥的主机（StrictHostKeyChecking=yes），不认识的
+  // 主机一律拒绝——需要事先把目标主机与（SSH 协议的）Git 服务器的公钥写进 known_hosts（如 ssh-keyscan 后核对
+  // 指纹，或由配置管理下发），并把 known_hosts 指到持久化的路径。开启后「把地址指到自己控制的机器上骗走
+  // SSH 密码」这条路被堵死；代价是新主机要先登记公钥才能执行作业。
+  bool strict_host_key = 17;
 }
 
 // Notify 是凭据解密配置（复用通知域主密钥：作业凭据与仓库令牌由 core 用同一密钥加密）。

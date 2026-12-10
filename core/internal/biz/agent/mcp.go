@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"slices"
@@ -278,6 +279,9 @@ func (uc *McpUsecase) Create(ctx context.Context, in McpServerInput) (*McpServer
 	if err := uc.validateServer(s); err != nil {
 		return nil, err
 	}
+	if err := requireSecureTransport(s); err != nil {
+		return nil, err
+	}
 	roles, err := normalizeRoleIDs(in.RoleIDs)
 	if err != nil {
 		return nil, err
@@ -351,6 +355,12 @@ func (uc *McpUsecase) Update(ctx context.Context, id string, upd McpServerUpdate
 		}
 		if err := uc.validateServer(&next); err != nil {
 			return nil, err
+		}
+		// 带凭据的明文地址只在「连接目标、认证方式或凭据本身变了」时拒绝：存量的 http 配置改标题 / 说明 / 角色范围照常保存。
+		if next.URL != current.URL || next.AuthType != current.AuthType || !strings.EqualFold(next.AuthHeader, current.AuthHeader) || secret != nil {
+			if err := requireSecureTransport(&next); err != nil {
+				return nil, err
+			}
 		}
 		// 凭据只写不读，不跟着连接目标走：换了目标主机（或换了携带凭据的方式）而沿用旧凭据，等于把它发给
 		// 一个它没被授权给的地方——须同时重新提交凭据（或清除）。同主机改路径不受影响。
@@ -553,6 +563,31 @@ func (uc *McpUsecase) validateServer(s *McpServer) error {
 		return mcpInvalidf("auth_type must be none / bearer / header")
 	}
 	return nil
+}
+
+// requireSecureTransport 带凭据（Bearer / 自定义头）的服务地址必须是 https：http 会把凭据明文发到网络上。回环地址
+// （localhost / 127.0.0.0/8 / ::1，本机开发）的 http 允许——流量不出本机；能不能连回环另由出站策略决定。只在保存时
+// 校验（新建，或修改了地址 / 认证方式 / 凭据）：存量的 http 配置读取与运行不受影响。须在 validateServer 之后调用
+// （地址已确认可解析、认证方式已规整）。
+func requireSecureTransport(s *McpServer) error {
+	if s.AuthType == McpAuthNone {
+		return nil
+	}
+	u, err := url.Parse(s.URL)
+	if err != nil || u.Scheme != "http" || loopbackHost(u.Hostname()) {
+		return nil
+	}
+	return mcpInvalidf("url must use https when the server carries a credential (auth_type %s): the credential would be sent in clear text over http", s.AuthType)
+}
+
+// loopbackHost 主机名是否指向本机回环：localhost（含 .localhost 子域）或回环 IP 字面量。不做 DNS 解析。
+func loopbackHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // requireCredential 认证方式不是 none 时必须有凭据；是 none 时不保留凭据。

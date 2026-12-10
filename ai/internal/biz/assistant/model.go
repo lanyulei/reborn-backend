@@ -138,6 +138,9 @@ type Conversation struct {
 	// Tainted 本会话读过外部数据（MCP 等外部来源的工具结果）：之后的写操作一律交给人、不能写记忆。会话级持久化，
 	// 不随截断 / 摘要 / 历史窗口丢失。
 	Tainted bool
+	// Untrusted 本会话读过平台内用户可写的自由文本（工单正文 / 评论、故障时间线、知识库正文、对象作用域的记忆等），或任务
+	// 输入本身就带这类内容：之后的写操作不再自动放行、一律交给人裁决。比 Tainted 轻（不影响写记忆与登记跟进）；同样会话级持久化。
+	Untrusted bool
 	// Plan 模型维护的计划清单（JSON [{title,status}]；空 = 没有）。
 	Plan json.RawMessage
 }
@@ -252,6 +255,8 @@ type DonePayload struct {
 	CompletionTokens int64 `json:"completionTokens,omitempty"`
 	// Tainted 本轮结束时会话已读过外部数据（父运行据此继承子代理的污染标记）。
 	Tainted bool `json:"tainted,omitempty"`
+	// Untrusted 本轮结束时会话已读过用户内容（父运行据此继承子代理的标记；见 Conversation.Untrusted）。
+	Untrusted bool `json:"untrusted,omitempty"`
 	// TurnID 本轮的度量记录标识（客户端据此提交反馈）。
 	TurnID string `json:"turnId,omitempty"`
 	// Structured 按技能 schema 校验通过的结构化结论（自主运行）。
@@ -293,6 +298,8 @@ type ConversationRepo interface {
 	SaveSummary(ctx context.Context, id, summary string, upToSeq int32) error
 	// MarkTainted 记下会话读过外部数据（幂等）。
 	MarkTainted(ctx context.Context, id string) error
+	// MarkUntrusted 记下会话读过用户内容（幂等；见 Conversation.Untrusted）。
+	MarkUntrusted(ctx context.Context, id string) error
 	// SavePlan 保存计划清单（nil = 清空）。
 	SavePlan(ctx context.Context, id string, plan json.RawMessage) error
 }

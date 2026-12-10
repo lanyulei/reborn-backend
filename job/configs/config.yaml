@@ -56,6 +56,10 @@ runner:
   ssh_agent: ""
   ssh_add: ""
   known_hosts: ""               # 空 = <work_dir>/known_hosts
+  # 主机公钥策略。false（缺省）= 首次连接自动记录公钥（accept-new），之后公钥变化即拒绝；
+  # true = 只连接 known_hosts 里已有公钥的主机（StrictHostKeyChecking=yes），目标主机与 SSH 协议的 Git 服务器
+  # 都须事先登记公钥，并把 known_hosts 指到持久化的路径（tmpfs 重启即清空）。
+  strict_host_key: false
   ca_file: ""
   insecure_skip_verify: false
   poll_interval: 2s

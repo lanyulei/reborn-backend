@@ -77,6 +77,12 @@ func (m *Manager) KubeHandler(cl *biz.Cluster, id biz.Identity) (http.Handler, e
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 工作负载守卫（缺省关闭）：拒绝的请求不会离开本进程；审计由调用方按响应状态码记录。
+		if err := c.guardProxied(r, id); err != nil {
+			be := biz.AsError(err)
+			writeKubeStatus(w, be.Code, be.Message)
+			return
+		}
 		// 生命周期：跟随请求，也跟随集群连接（断开集群时在途的 watch / exec 随之结束）。
 		ctx, cancel := context.WithCancel(context.WithValue(r.Context(), identityKey{}, id))
 		defer cancel()

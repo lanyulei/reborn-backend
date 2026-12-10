@@ -94,6 +94,8 @@ type Options struct {
 	MemoryLimit uint64
 	// Outbound Helm 仓库地址（含索引里的下载地址与重定向目标）的出站策略（配置 outbound，kit/netguard）。
 	Outbound netguard.Policy
+	// WorkloadGuard 工作负载守卫（配置 plane.workload_guard = enforce；见 guard.go）。缺省 false = 不检查。
+	WorkloadGuard bool
 }
 
 func (o Options) withDefaults() Options {

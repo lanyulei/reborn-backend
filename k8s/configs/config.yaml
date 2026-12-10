@@ -46,6 +46,12 @@ plane:
   exec_record_max_mb: 8         # 单个会话录制的输出上限
   inspection_interval: 86400s   # 定时巡检间隔
   inspection_disabled: false    # true = 只保留手动触发
+  # 工作负载守卫：off（缺省）= 不检查；enforce = 非集群管理员经平台（清单应用、限时 kubeconfig 透传）创建 / 更新
+  # Pod 及带 Pod 模板的工作负载时，拒绝 privileged 容器、hostPath 卷、hostNetwork / hostPID / hostIPC 与危险的
+  # capabilities（403，说明命中的字段）；透传里无法可靠解析的请求体（protobuf 等）对这些资源同样拒绝。
+  # 这只是平台侧的补充：推荐同时在集群侧启用 Pod Security Admission（给命名空间打
+  # pod-security.kubernetes.io/enforce=baseline 标签），由集群对所有来源的请求统一把关。
+  workload_guard: "off"
 # 出站地址策略（kit/netguard）：Helm 仓库（地址、索引里的下载地址、重定向目标）缺省只允许公网地址——私网、回环与
 # 链路本地（云元数据）在每次建连时按解析结果拒绝。内网的 Chart 仓库是常态：生产按实际部署打开 allow_private，
 # 或用 allow_cidrs 收窄到具体网段。开发配置放行私网与回环（本机仓库；原 K8S_HELM_ALLOW_LOOPBACK=1）。

@@ -179,6 +179,10 @@ func (r *run) runSubagent(ctx context.Context, assistant *Message, ref ToolCallR
 		if col.tainted {
 			r.markTainted(ctx)
 		}
+		if col.untrusted {
+			// 子代理读过用户内容，它的摘要回到父运行：父运行同样视为读过。
+			r.markUntrusted(ctx)
+		}
 		results[i].ConversationID, results[i].Status = col.conversationID, col.status
 		switch {
 		case errs[i] != nil:
@@ -249,6 +253,7 @@ type subagentCollector struct {
 	status         string
 	failure        string
 	tainted        bool
+	untrusted      bool
 	// steps / promptTokens / completionTokens 子运行的用量（计入父运行）。
 	steps                          int
 	promptTokens, completionTokens int64
@@ -276,6 +281,9 @@ func (c *subagentCollector) emit(ev Event) error {
 			c.steps, c.promptTokens, c.completionTokens = p.Steps, p.PromptTokens, p.CompletionTokens
 			if p.Tainted {
 				c.tainted = true
+			}
+			if p.Untrusted {
+				c.untrusted = true
 			}
 		}
 	case EventError:

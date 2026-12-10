@@ -117,6 +117,10 @@ func (uc *ExecutionUsecase) Submit(ctx context.Context, userID string, in Submit
 	if err != nil {
 		return nil, missingAs(err, ErrCredentialNotFound, "the template's credential no longer exists")
 	}
+	// 凭据配了使用范围：手动执行按提交人、定时作业 / 触发器按负责人此刻的角色判定。
+	if err := uc.requireCredential(ctx, userID, credential); err != nil {
+		return nil, err
+	}
 	vars, err := resolveParams(tpl.Params, in.Params)
 	if err != nil {
 		return nil, err
@@ -216,6 +220,31 @@ func paramRiskText(values map[string]any) string {
 	}
 	walk(values, 0)
 	return b.String()
+}
+
+// requireCredential 凭据配置了使用范围（允许的角色）时，提交人须是超级管理员或持有其中任一启用的角色，否则
+// 返回 ErrCredentialForbidden。没有配置范围的凭据（缺省）不做任何判定、不多读库。
+// 角色取自 system 域（与接口授权同一口径：停用的账号、停用的角色不算）。
+func (uc *ExecutionUsecase) requireCredential(ctx context.Context, userID string, c *Credential) error {
+	if len(c.AllowedRoleIDs) == 0 {
+		return nil
+	}
+	if userID == "" {
+		return ErrCredentialForbidden
+	}
+	isAdmin, roleIDs, err := uc.ext.Runs.Roles(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if isAdmin {
+		return nil
+	}
+	for _, id := range roleIDs {
+		if slices.Contains(c.AllowedRoleIDs, strings.ToLower(id)) {
+			return nil
+		}
+	}
+	return ErrCredentialForbidden
 }
 
 // RequireRun 用户须持有「执行作业」的接口权限，否则返回 ErrRunForbidden。

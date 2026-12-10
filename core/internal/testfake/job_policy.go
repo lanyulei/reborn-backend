@@ -161,8 +161,12 @@ func (v jobPolicyView) Update(_ context.Context, p *biz.Policy, actor string) er
 	return nil
 }
 
-// JobRuns 「执行作业」权限的测试替身：Denied 里的用户没有权限。
-type JobRuns struct{ Denied, OwnOnly map[string]bool }
+// JobRuns 「执行作业」权限的测试替身：Denied 里的用户没有权限；Admins 里的是超级管理员，UserRoles 是各用户
+// 启用的角色 ID（凭据使用范围的判定用）。
+type JobRuns struct {
+	Denied, OwnOnly, Admins map[string]bool
+	UserRoles               map[string][]string
+}
 
 // CanRun implements biz.RunPermission.
 func (r JobRuns) CanRun(_ context.Context, userID string) (bool, error) {
@@ -172,6 +176,14 @@ func (r JobRuns) CanRun(_ context.Context, userID string) (bool, error) {
 // CanViewAll implements biz.RunPermission（OwnOnly 里的用户只能看自己的执行）。
 func (r JobRuns) CanViewAll(_ context.Context, userID string) (bool, error) {
 	return !r.OwnOnly[userID], nil
+}
+
+// Roles implements biz.RunPermission.
+func (r JobRuns) Roles(_ context.Context, userID string) (bool, []string, error) {
+	if r.Admins[userID] {
+		return true, nil, nil
+	}
+	return false, r.UserRoles[userID], nil
 }
 
 // JobSources 触发来源名称的测试替身（恒为空）。

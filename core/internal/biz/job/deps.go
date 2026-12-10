@@ -139,6 +139,9 @@ type RunPermission interface {
 	CanRun(ctx context.Context, userID string) (bool, error)
 	// CanViewAll 报告用户是否持有「执行记录」列表的接口权限（能看全部执行）。
 	CanViewAll(ctx context.Context, userID string) (bool, error)
+	// Roles 用户此刻的身份：是否可用状态的超级管理员、启用的角色 ID（超管不枚举角色；用户被停用 / 不存在为
+	// false 与空）。凭据配置了使用范围时据此判定提交人能否使用（ExecutionUsecase.requireCredential）。
+	Roles(ctx context.Context, userID string) (isAdmin bool, roleIDs []string, err error)
 }
 
 // AlertRules 告警规则名称（组合根适配 monitor 域的规则仓储）。

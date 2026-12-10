@@ -10,6 +10,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/cicd/internal/biz"
 	"github.com/lanyulei/reborn/backend/cicd/internal/conf"
+	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/storage/blobstore"
 
@@ -76,12 +77,13 @@ func NewCacheRepo(data *Data) *cacheRepo { return &cacheRepo{data: data} }
 func (r *cacheRepo) Project(ctx context.Context, jobID, runnerID, leaseToken string) (*biz.CacheAccess, error) {
 	var a biz.CacheAccess
 	var appID, branch *string
+	var tags []byte
 	err := r.data.Pool.QueryRow(ctx,
-		`SELECT j.project_id::text, p.cache_quota_mib, r.trigger, r.event, r.app_id::text, a.default_branch
+		`SELECT j.project_id::text, p.cache_quota_mib, r.trigger, r.event, r.app_id::text, a.default_branch, to_jsonb(a) -> 'protected_tags'
 		 FROM cicd_run_job j JOIN cicd_project p ON p.id = j.project_id JOIN cicd_run r ON r.id = j.run_id
 		 LEFT JOIN cicd_application a ON a.id = r.app_id AND a.delete_time IS NULL
 		 WHERE j.id = $1 AND j.runner_id = $2 AND j.lease_token = $3 AND j.lease_token <> '' AND j.status = `+sqlRunning,
-		jobID, runnerID, leaseToken).Scan(&a.ProjectID, &a.QuotaMiB, &a.Trigger, &a.Event, &appID, &branch)
+		jobID, runnerID, leaseToken).Scan(&a.ProjectID, &a.QuotaMiB, &a.Trigger, &a.Event, &appID, &branch, &tags)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrLeaseLost
 	}
@@ -92,6 +94,9 @@ func (r *cacheRepo) Project(ctx context.Context, jobID, runnerID, leaseToken str
 		a.AppID = *appID
 		if a.HasApp = branch != nil; a.HasApp {
 			a.DefaultBranch = *branch
+			if a.ProtectedTags, err = cc.DecodeProtectedTags(tags); err != nil {
+				return nil, fmt.Errorf("decode protected tags: %w", err)
+			}
 		} else {
 			a.AppMissing = true
 		}

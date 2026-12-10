@@ -21,11 +21,17 @@ func NewCredentialService(uc *biz.CredentialUsecase) *CredentialService {
 }
 
 func toCredentialInput(spec *v1.JobCredentialSpec) biz.CredentialInput {
-	return biz.CredentialInput{
+	in := biz.CredentialInput{
 		Name: spec.GetName(), Type: spec.GetType(), Username: spec.GetUsername(), Secret: spec.Secret,
 		BecomeMethod: spec.GetBecomeMethod(), BecomeUser: spec.GetBecomeUser(), BecomeSecret: spec.BecomeSecret,
 		Description: spec.GetDescription(),
 	}
+	// usage 不传 = 不动使用范围（新建时不限制）；传了（哪怕 role_ids 为空）= 以它为准。
+	if u := spec.GetUsage(); u != nil {
+		ids := append([]string{}, u.GetRoleIds()...)
+		in.AllowedRoleIDs = &ids
+	}
+	return in
 }
 
 // toProtoCredential 密文只写不读：响应里只有 has_become_secret 与公钥指纹。
@@ -35,6 +41,7 @@ func toProtoCredential(c *biz.Credential) *v1.JobCredential {
 		Spec: &v1.JobCredentialSpec{
 			Name: c.Name, Type: c.Type, Username: c.Username,
 			BecomeMethod: c.BecomeMethod, BecomeUser: c.BecomeUser, Description: c.Description,
+			Usage: &v1.JobCredentialUsage{RoleIds: c.AllowedRoleIDs},
 		},
 		HasBecomeSecret: c.HasBecomeSecret, Fingerprint: c.Fingerprint, TemplateCount: c.TemplateCount, Version: c.Version,
 		CreateTime: timestamppb.New(c.CreateTime), UpdateTime: timestamppb.New(c.UpdateTime),

@@ -109,6 +109,20 @@ func ErrorJobCredentialInUse(format string, args ...interface{}) *errors.Error {
 	return errors.New(409, ErrorReason_JOB_CREDENTIAL_IN_USE.String(), fmt.Sprintf(format, args...))
 }
 
+// JOB_CREDENTIAL_FORBIDDEN 凭据配置了使用范围（允许的角色），提交人不在其中，映射 HTTP 403。
+func IsJobCredentialForbidden(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_JOB_CREDENTIAL_FORBIDDEN.String() && e.Code == 403
+}
+
+// JOB_CREDENTIAL_FORBIDDEN 凭据配置了使用范围（允许的角色），提交人不在其中，映射 HTTP 403。
+func ErrorJobCredentialForbidden(format string, args ...interface{}) *errors.Error {
+	return errors.New(403, ErrorReason_JOB_CREDENTIAL_FORBIDDEN.String(), fmt.Sprintf(format, args...))
+}
+
 // JOB_PROJECT_NOT_FOUND 项目不存在，映射 HTTP 404。
 func IsJobProjectNotFound(err error) bool {
 	if err == nil {

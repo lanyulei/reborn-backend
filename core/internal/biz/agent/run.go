@@ -76,6 +76,10 @@ type Run struct {
 	ChainDepth   int32
 	SourceRunID  string
 	InputTainted bool
+	// InputUntrusted 任务输入里带有平台内用户可写的自由文本：由告警 / 工单 / 故障事件构造的提示、非绑定账号本人（且非超管）
+	// 自定义的手动提示、上游运行（接力 / 跟进）读过这类内容。数据面据此开局即不自动放行写操作（一律交给人裁决）；比
+	// InputTainted 轻，不影响读工具、写记忆与登记跟进。
+	InputUntrusted bool
 	// AnchorPosted 结论已写回关联对象。
 	AnchorPosted     bool
 	LastError        string
@@ -243,7 +247,8 @@ func (uc *RunUsecase) Start(ctx context.Context, userID, agentID, prompt string)
 	if !def.Enabled {
 		return nil, agentInvalidf("agent %s is disabled", def.Name)
 	}
-	if strings.TrimSpace(prompt) == "" {
+	custom := strings.TrimSpace(prompt) != ""
+	if !custom {
 		if prompt, err = uc.d.Triggers.ManualPrompt(ctx, agentID); err != nil {
 			return nil, err
 		}
@@ -251,15 +256,36 @@ func (uc *RunUsecase) Start(ctx context.Context, userID, agentID, prompt string)
 	if err := validPrompt(prompt); err != nil {
 		return nil, err
 	}
+	untrusted := false
+	if custom {
+		// 自定义提示等于让机器账号按发起人的话做事。发起人不是绑定账号本人、也不是超管时，这段提示按不可信输入对待：
+		// 运行照常进行，只是写操作不再自动放行、一律等人裁决（裁决人又须自己有权做该操作，见 Decide）。用手动触发器的
+		// 缺省提示（只有绑定账号本人或超管能改）发起的不受影响。
+		if untrusted, err = uc.foreignRequester(ctx, userID, def.UserID); err != nil {
+			return nil, err
+		}
+	}
 	id, err := idgen.NewID()
 	if err != nil {
 		return nil, err
 	}
-	run := &Run{ID: id, AgentID: agentID, Kind: TriggerManual, Status: RunPending, Prompt: prompt, RequestedBy: userID}
+	run := &Run{ID: id, AgentID: agentID, Kind: TriggerManual, Status: RunPending, Prompt: prompt, RequestedBy: userID, InputUntrusted: untrusted}
 	if _, err := uc.d.Repo.Create(ctx, run); err != nil {
 		return nil, err
 	}
 	return uc.Get(ctx, id)
+}
+
+// foreignRequester 发起人是不是「外人」：既不是 Agent 绑定的账号本人，也不是超管。
+func (uc *RunUsecase) foreignRequester(ctx context.Context, userID, boundUserID string) (bool, error) {
+	if strings.EqualFold(userID, boundUserID) {
+		return false, nil
+	}
+	acc, err := uc.d.Accounts.Describe(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return acc == nil || !acc.IsAdmin, nil
 }
 
 // Decide 对挂起的写操作裁决：须 waiting 且工具调用标识一致。
@@ -274,6 +300,12 @@ func (uc *RunUsecase) Decide(ctx context.Context, userID, runID, toolCallID stri
 	if utf8.RuneCountInString(note) > maxDecisionNoteLen {
 		return nil, agentInvalidf("note must be at most %d characters", maxDecisionNoteLen)
 	}
+	if approved {
+		// 批准 = 让机器账号把这个写操作做出去：裁决人自己得有权做它。拒绝只是不让它发生，不需要。
+		if err := uc.checkApprover(ctx, userID, runID, toolCallID); err != nil {
+			return nil, err
+		}
+	}
 	ok, err := uc.d.Repo.Decide(ctx, runID, aicontract.AgentRunDecision{ToolCallID: toolCallID, Approved: approved, Note: note}, userID)
 	if err != nil {
 		return nil, err
@@ -285,6 +317,68 @@ func (uc *RunUsecase) Decide(ctx context.Context, userID, runID, toolCallID stri
 		return nil, ErrRunState
 	}
 	return uc.Get(ctx, runID)
+}
+
+// checkApprover 批准挂起的写操作之前，核对裁决人对该操作本身具备权限——否则「能进运行页面」就等于「能借机器账号做
+// 任何它能做的事」。口径与工具可用性一致：
+//   - 超管直通；
+//   - 平台工具：裁决人的有效授权 ∩ 工具目录里有这个工具（与数据面给交互式对话算可用工具是同一个换算）；
+//   - MCP 工具（mcp__<服务>__<工具>）：该服务在裁决人的可用范围内（启用 + 角色范围）；
+//   - 换算不出来的（工具已下线、不认识的来源）：不放行——这类调用批准了数据面也不会执行，只能拒绝或取消运行。
+//
+// 运行不在 waiting、或挂起的不是这个调用时不在这里判（返回 nil），交给后面的条件更新给出 409，口径不变。
+// 核对与落库之间挂起的调用不会被换成别的：条件更新仍要求 pending_tool 的标识一致。
+func (uc *RunUsecase) checkApprover(ctx context.Context, userID, runID, toolCallID string) error {
+	run, err := uc.d.Repo.Get(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if run.Status != RunWaiting || len(run.PendingTool) == 0 {
+		return nil
+	}
+	var pt PendingTool
+	if err := json.Unmarshal(run.PendingTool, &pt); err != nil || pt.ID != toolCallID {
+		return nil
+	}
+	acc, err := uc.d.Accounts.Describe(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if acc != nil && acc.IsAdmin {
+		return nil
+	}
+	if strings.HasPrefix(pt.Tool, aicontract.MCPToolPrefix) {
+		if uc.d.Mcp == nil {
+			return errDecideForbidden(pt.Tool)
+		}
+		servers, err := uc.d.Mcp.AllowedServers(ctx, userID)
+		if err != nil {
+			return err
+		}
+		for _, s := range servers {
+			if strings.HasPrefix(pt.Tool, aicontract.MCPToolPrefix+s+aicontract.MCPToolSeparator) {
+				return nil
+			}
+		}
+		return errDecideForbidden(pt.Tool)
+	}
+	codes, err := uc.d.Authz.EffectiveOperations(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if pt.Tool == "" || !slices.Contains(uc.d.Catalog.NamesForCodes(codes), pt.Tool) {
+		return errDecideForbidden(pt.Tool)
+	}
+	return nil
+}
+
+// reasonRunDecideForbidden 裁决人对被批准的操作没有权限（403）。
+const reasonRunDecideForbidden = "AGENT_RUN_DECIDE_FORBIDDEN"
+
+// errDecideForbidden 无权批准该操作。
+func errDecideForbidden(tool string) error {
+	return errors.Forbidden(reasonRunDecideForbidden,
+		"you do not have permission to perform "+tool+" yourself, so you cannot approve it; reject it or ask someone who has the permission")
 }
 
 // Cancel 取消未结束的运行。
@@ -390,7 +484,7 @@ func (uc *RunUsecase) Spec(ctx context.Context, runID string) (*aicontract.Agent
 	allowed := uc.d.Catalog.NamesForCodes(codes)
 	spec := aicontract.RunSpec{
 		WritePolicy: def.WritePolicy, Skills: def.Skills, MaxSteps: int(def.MaxSteps), Instructions: def.Instructions, AgentID: def.ID,
-		RunID: run.ID, StrongSteps: int(def.StrongSteps), Tainted: run.InputTainted,
+		RunID: run.ID, StrongSteps: int(def.StrongSteps), Tainted: run.InputTainted, Untrusted: run.InputUntrusted,
 	}
 	if def.MaxFollowups > 0 {
 		// 跟进链上的位置：数据面据此决定还提不提供登记跟进的工具（到了最后一次不再提供）。

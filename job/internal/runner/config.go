@@ -73,6 +73,7 @@ type Config struct {
 	SSHAgent           string
 	SSHAdd             string
 	KnownHosts         string
+	StrictHostKey      bool // 只连接 known_hosts 里已有公钥的主机（缺省 false = 首次连接自动记录）
 	CAFile             string
 	InsecureSkipVerify bool
 	PollInterval       time.Duration
@@ -135,6 +136,7 @@ func NewConfig(c *conf.Runner, version AgentVersion) (*Config, error) {
 		SSHAgent:           str(c.GetSshAgent(), "ssh-agent"),
 		SSHAdd:             str(c.GetSshAdd(), "ssh-add"),
 		KnownHosts:         strings.TrimSpace(c.GetKnownHosts()),
+		StrictHostKey:      c.GetStrictHostKey(),
 		CAFile:             strings.TrimSpace(c.GetCaFile()),
 		InsecureSkipVerify: c.GetInsecureSkipVerify(),
 		PollInterval:       dur(c.GetPollInterval(), defaultPollInterval),

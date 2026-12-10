@@ -23,12 +23,12 @@ var (
 )
 
 // conversationSelectColumns 会话查询列序，与 scanConversation 一一对应。
-const conversationSelectColumns = "id, user_id, COALESCE(parent_id::text, ''), title, create_time, update_time, COALESCE(summary, ''), summary_seq, tainted, plan"
+const conversationSelectColumns = "id, user_id, COALESCE(parent_id::text, ''), title, create_time, update_time, COALESCE(summary, ''), summary_seq, tainted, untrusted, plan"
 
 func scanConversation(scan func(dest ...any) error) (*biz.Conversation, error) {
 	var c biz.Conversation
 	var plan []byte
-	if err := scan(&c.ID, &c.UserID, &c.ParentID, &c.Title, &c.CreateTime, &c.UpdateTime, &c.Summary, &c.SummarySeq, &c.Tainted, &plan); err != nil {
+	if err := scan(&c.ID, &c.UserID, &c.ParentID, &c.Title, &c.CreateTime, &c.UpdateTime, &c.Summary, &c.SummarySeq, &c.Tainted, &c.Untrusted, &plan); err != nil {
 		return nil, err
 	}
 	if plan != nil {
@@ -192,6 +192,15 @@ func (r *conversationRepo) MarkTainted(ctx context.Context, id string) error {
 	if _, err := r.data.Pool.Exec(ctx,
 		"UPDATE assistant_conversation SET tainted = true WHERE id = $1 AND NOT tainted", id); err != nil {
 		return fmt.Errorf("mark assistant conversation tainted: %w", err)
+	}
+	return nil
+}
+
+// MarkUntrusted implements biz.ConversationRepo（幂等）。
+func (r *conversationRepo) MarkUntrusted(ctx context.Context, id string) error {
+	if _, err := r.data.Pool.Exec(ctx,
+		"UPDATE assistant_conversation SET untrusted = true WHERE id = $1 AND NOT untrusted", id); err != nil {
+		return fmt.Errorf("mark assistant conversation untrusted: %w", err)
 	}
 	return nil
 }

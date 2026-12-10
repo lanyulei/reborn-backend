@@ -1,6 +1,7 @@
 package cicdcontract
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -644,6 +645,37 @@ func MatchGlob(patterns []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// MaxProtectedTagPatterns 应用的受保护标签规则至多多少条。
+const MaxProtectedTagPatterns = 20
+
+// TagProtected 标签上的运行是否算受保护引用。patterns 是应用的受保护标签规则：nil = 未配置，所有标签受保护
+// （缺省）；空 = 没有标签受保护；否则须匹配其中任一通配。core（来源证明）与引擎（受保护凭据 / 缓存）同用这一份判定。
+func TagProtected(patterns *[]string, tag string) bool {
+	if tag == "" {
+		return false
+	}
+	if patterns == nil {
+		return true
+	}
+	if len(*patterns) == 0 {
+		return false
+	}
+	return MatchGlob(*patterns, tag)
+}
+
+// DecodeProtectedTags 解出库里的受保护标签规则（to_jsonb(行) -> 'protected_tags' 的结果）：SQL NULL、JSON null 或
+// 该列还不存在（库结构落后于程序）都是 nil = 未配置。解不出来按未配置处理并返回 error 供调用方记日志。
+func DecodeProtectedTags(raw []byte) (*[]string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	out := []string{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // globMatch 单个通配匹配（递归回溯，模式与输入都短）。

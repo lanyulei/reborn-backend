@@ -248,6 +248,15 @@ func (v conversationView) MarkTainted(_ context.Context, id string) error {
 	return nil
 }
 
+func (v conversationView) MarkUntrusted(_ context.Context, id string) error {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	if e, ok := v.s.conversations[id]; ok {
+		e.conv.Untrusted = true
+	}
+	return nil
+}
+
 // SkillStore 是 biz.SkillStore 的内存实现：按名字登记技能，停用的不可见。
 type SkillStore struct {
 	mu     sync.RWMutex

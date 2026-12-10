@@ -652,7 +652,7 @@ json.dump(tag(yaml.load(sys.stdin.read(), Loader=yaml.SafeLoader)), sys.stdout)
 	task.ExtraVars["nasty"] = "del\x7f nel\u0085 ls\u2028 quote\" back\\ {{ x }} 😀 \ufffe"
 	task.ExtraVars["exp"] = json.Number("1e+21")
 	task.ExtraVars["yes"] = "yes"
-	inventory, err := buildInventory(task, "/kh")
+	inventory, err := buildInventory(task, "/kh", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -700,7 +700,7 @@ json.dump(tag(yaml.load(sys.stdin.read(), Loader=yaml.SafeLoader)), sys.stdout)
 }
 
 func TestBuildInventory(t *testing.T) {
-	raw, err := buildInventory(sampleTask(), "/var/lib/runner/known_hosts")
+	raw, err := buildInventory(sampleTask(), "/var/lib/runner/known_hosts", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -735,12 +735,12 @@ func TestBuildInventory(t *testing.T) {
 	// 不提权：没有任何 become 变量；提权但凭据未指定方式 / 用户：sudo 到 root。
 	task := sampleTask()
 	task.Options.Become = false
-	raw, _ = buildInventory(task, "/kh")
+	raw, _ = buildInventory(task, "/kh", false)
 	if strings.Contains(string(raw), "become") {
 		t.Fatalf("become vars present when become is off: %s", raw)
 	}
 	task.Options.Become, task.Credential.BecomeMethod, task.Credential.BecomeUser = true, "", ""
-	raw, _ = buildInventory(task, "/kh")
+	raw, _ = buildInventory(task, "/kh", false)
 	vars := decodeVars(t, raw)["all"].(map[string]any)["vars"].(map[string]any)
 	if vars["ansible_become_method"] != "sudo" || !reflect.DeepEqual(vars["ansible_become_user"], unsafeOf("root")) {
 		t.Fatalf("become defaults: %#v", vars)

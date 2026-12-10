@@ -225,13 +225,18 @@ func (r *jobRepo) Release(ctx context.Context, jobID, leaseToken string) error {
 func (r *jobRepo) Application(ctx context.Context, id string) (*biz.Application, error) {
 	var a biz.Application
 	var reg *string
-	err := r.data.Pool.QueryRow(ctx, "SELECT id::text, scm_source_id::text, repo_url, default_branch, subdir, registry_id::text FROM cicd_application WHERE id = $1 AND delete_time IS NULL", id).
-		Scan(&a.ID, &a.ScmSourceID, &a.RepoURL, &a.DefaultBranch, &a.Subdir, &reg)
+	var tags []byte
+	// protected_tags 经 to_jsonb(行) 取：库结构落后于程序（列还没加）时得到 NULL = 未配置，而不是查询报错。
+	err := r.data.Pool.QueryRow(ctx, "SELECT a.id::text, a.scm_source_id::text, a.repo_url, a.default_branch, a.subdir, a.registry_id::text, to_jsonb(a) -> 'protected_tags' FROM cicd_application a WHERE a.id = $1 AND a.delete_time IS NULL", id).
+		Scan(&a.ID, &a.ScmSourceID, &a.RepoURL, &a.DefaultBranch, &a.Subdir, &reg, &tags)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load cicd application: %w", err)
+	}
+	if a.ProtectedTags, err = cc.DecodeProtectedTags(tags); err != nil {
+		return nil, fmt.Errorf("decode protected tags of application %s: %w", id, err)
 	}
 	if reg != nil {
 		a.RegistryID = *reg

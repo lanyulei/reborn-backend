@@ -2,6 +2,8 @@ package biz
 
 import (
 	"context"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -9,8 +11,35 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/paging"
 )
 
+// maxCredentialRoles 一把凭据的使用范围里至多列出的角色数。
+const maxCredentialRoles = 64
+
+// roleIDPattern 角色 ID（UUID 文本形式）。
+var roleIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// normalizeRoleIDs 规整使用范围里的角色 ID：去空白、转小写、去重（保持顺序）；格式不对或超过上限返回错误。
+func normalizeRoleIDs(ids []string) ([]string, error) {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if !roleIDPattern.MatchString(id) {
+			return nil, detail(ErrCredentialInvalid, "usage role ids must be role UUIDs")
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	if len(out) > maxCredentialRoles {
+		return nil, detail(ErrCredentialInvalid, "at most %d roles can be listed in the usage scope", maxCredentialRoles)
+	}
+	return out, nil
+}
+
 // CredentialUsecase 凭据用例。凭据是全局资源：谁能维护、谁能在模板里引用由接口授权决定
 // （job.credential 菜单及其元素、模板编辑相关接口）。密文只写不读。
+//
+// 使用范围（Credential.AllowedRoleIDs）是可选的收紧：缺省为空 = 不限制；配了之后只有超级管理员与持有其中
+// 任一角色的人能用它提交执行（ExecutionUsecase.requireCredential）。
 type CredentialUsecase struct {
 	reader CredentialReader
 	writer CredentialWriter
@@ -90,6 +119,13 @@ func (in *CredentialInput) normalize() error {
 		empty := ""
 		in.BecomeSecret = &empty
 	}
+	if in.AllowedRoleIDs != nil {
+		ids, err := normalizeRoleIDs(*in.AllowedRoleIDs)
+		if err != nil {
+			return err
+		}
+		in.AllowedRoleIDs = &ids
+	}
 	return nil
 }
 
@@ -150,13 +186,16 @@ func (uc *CredentialUsecase) Create(ctx context.Context, userID string, in Crede
 	}
 	c := &Credential{ID: id, Fingerprint: fingerprint}
 	in.apply(c)
+	if in.AllowedRoleIDs != nil {
+		c.AllowedRoleIDs = *in.AllowedRoleIDs
+	}
 	if err := uc.writer.Create(ctx, c, sealed, become.Sealed, userID); err != nil {
 		return nil, err
 	}
 	return uc.Get(ctx, id)
 }
 
-// Update 编辑凭据（整体替换）。不传密文 = 保留已保存的；更换类型时必须重新填写密文
+// Update 编辑凭据（整体替换）。不传密文 = 保留已保存的；不传使用范围 = 保留已保存的；更换类型时必须重新填写密文
 // （私钥与密码不可互相沿用）。
 func (uc *CredentialUsecase) Update(ctx context.Context, userID, id string, in CredentialInput, version int32) (*Credential, error) {
 	cur, err := uc.reader.Get(ctx, id)
@@ -168,6 +207,12 @@ func (uc *CredentialUsecase) Update(ctx context.Context, userID, id string, in C
 	}
 	c := &Credential{ID: id, Fingerprint: cur.Fingerprint}
 	in.apply(c)
+	// 使用范围不传 = 保留已保存的（不认识这个字段的旧前端整体替换时不会把它清掉）。并发修改由版本号把关：
+	// cur 与写入之间范围被别人改过，writer.Update 的版本比对会失败。
+	c.AllowedRoleIDs = cur.AllowedRoleIDs
+	if in.AllowedRoleIDs != nil {
+		c.AllowedRoleIDs = *in.AllowedRoleIDs
+	}
 	var secret SecretChange
 	switch {
 	case in.Secret != nil:

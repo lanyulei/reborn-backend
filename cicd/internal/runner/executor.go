@@ -174,6 +174,7 @@ func (d *dockerExecutor) cleanup(hardCtx context.Context) {
 		until := time.Now().Add(j.cfg.DebugRetention)
 		j.keeper.retain(retainedWorkspace{
 			jobID: j.task.JobID, dir: j.dir, image: firstNonEmpty(j.task.Job.Image, j.cfg.DefaultImage), workdir: j.stepWorkdir(&cc.StepSpec{}), until: until,
+			cpuMillis: j.task.Job.Resources.CPUMillis, memoryMiB: j.task.Job.Resources.MemoryMiB,
 		})
 		j.log.Info("job workspace retained for the debug terminal", "until", until.Format(time.RFC3339))
 	} else {

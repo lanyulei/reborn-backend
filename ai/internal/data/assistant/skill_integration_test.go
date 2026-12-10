@@ -97,7 +97,7 @@ func TestIntegration_ConversationSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := repo.Get(ctx, conv.ID, conv.UserID)
-	if err != nil || got.Summary != "first" || got.SummarySeq != 5 || got.Tainted {
+	if err != nil || got.Summary != "first" || got.SummarySeq != 5 || got.Tainted || got.Untrusted {
 		t.Fatalf("Get = %+v, %v", got, err)
 	}
 	if err := repo.SaveSummary(ctx, conv.ID, "further", 9); err != nil {
@@ -111,8 +111,17 @@ func TestIntegration_ConversationSummary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, _ = repo.Get(ctx, conv.ID, conv.UserID); !got.Tainted {
-		t.Fatal("tainted flag must persist")
+	if got, _ = repo.Get(ctx, conv.ID, conv.UserID); !got.Tainted || got.Untrusted {
+		t.Fatalf("tainted flag must persist (and must not set untrusted): %+v", got)
+	}
+	// 「读过用户内容」是独立的一列：幂等、持久。
+	for range 2 {
+		if err := repo.MarkUntrusted(ctx, conv.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ = repo.Get(ctx, conv.ID, conv.UserID); !got.Untrusted || !got.Tainted {
+		t.Fatalf("untrusted flag must persist: %+v", got)
 	}
 	// 租约：续租只对持有者有效；物理清理只删软删超过保留期的会话及其消息。
 	if ok, _ := repo.AcquireLease(ctx, conv.ID, conv.UserID, "018f3e1a-0000-7000-8000-0000000000bb", time.Minute); !ok {

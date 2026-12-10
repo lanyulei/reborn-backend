@@ -290,7 +290,7 @@ func cacheScopes(a *CacheAccess) (write string, read []string) {
 	}
 	var app *Application
 	if a.HasApp {
-		app = &Application{DefaultBranch: a.DefaultBranch}
+		app = &Application{DefaultBranch: a.DefaultBranch, ProtectedTags: a.ProtectedTags}
 	}
 	if !a.AppMissing && protectedRun(&ev, a.Trigger, app) {
 		return cacheScopeProtected, []string{cacheScopeProtected}

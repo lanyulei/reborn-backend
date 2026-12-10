@@ -482,7 +482,7 @@ func (j *job) execute(ctx context.Context) outcome {
 		workDir, title = j.dir, adhocTitle(t)
 	}
 
-	inventory, err := buildInventory(t, j.cfg.KnownHosts)
+	inventory, err := buildInventory(t, j.cfg.KnownHosts, j.cfg.StrictHostKey)
 	if err != nil {
 		return j.failure(ctx, "生成主机清单失败")
 	}

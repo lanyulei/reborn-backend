@@ -48,6 +48,7 @@ func (r *followupRepo) FireDue(ctx context.Context, limit int, decide func(due *
 			        COALESCE(d.enabled AND d.delete_time IS NULL, false), COALESCE(d.max_followups, 0),
 			        COALESCE(o.status, ''), COALESCE(o.result, ''), COALESCE(o.chain_depth, 0), COALESCE(o.trigger_id::text, ''),
 			        COALESCE(o.input_tainted, false) OR COALESCE(c.tainted, false),
+			        COALESCE(o.input_untrusted, false) OR COALESCE(c.untrusted, false),
 			        COALESCE(root.prompt, ''), root.create_time
 			 FROM agent_followup f
 			 LEFT JOIN agent_definition d ON d.id = f.agent_id
@@ -67,7 +68,7 @@ func (r *followupRepo) FireDue(ctx context.Context, limit int, decide func(due *
 				scanErr error
 			)
 			f, scanErr := scanFollowup(rows.Scan, &due.AgentEnabled, &due.MaxFollowups, &due.OriginStatus, &due.OriginResult, &due.OriginChainDepth,
-				&due.OriginTriggerID, &due.OriginTainted, &due.RootPrompt, &rootAt)
+				&due.OriginTriggerID, &due.OriginTainted, &due.OriginUntrusted, &due.RootPrompt, &rootAt)
 			if scanErr != nil {
 				rows.Close()
 				return fmt.Errorf("scan due agent follow-up: %w", scanErr)

@@ -804,13 +804,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	dataRunRepo := data16.NewRunRepo(dataData)
 	dataDefinitionRepo := data16.NewDefinitionRepo(dataData)
 	eventFeeds := biz.NewAgentEventFeeds(alertRepo, ticketRepo)
+	accountSource := biz.NewAgentAccounts(userUsecase)
 	triggerDeps := &biz16.TriggerDeps{
-		Repo:  dataTriggerRepo,
-		Runs:  dataRunRepo,
-		Defs:  dataDefinitionRepo,
-		Feeds: eventFeeds,
-		Chain: dataRunRepo,
-		Edges: dataTriggerRepo,
+		Repo:     dataTriggerRepo,
+		Runs:     dataRunRepo,
+		Defs:     dataDefinitionRepo,
+		Feeds:    eventFeeds,
+		Chain:    dataRunRepo,
+		Edges:    dataTriggerRepo,
+		Accounts: accountSource,
 	}
 	triggerUsecase, err := biz16.NewTriggerUsecase(triggerDeps)
 	if err != nil {
@@ -1399,7 +1401,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	skillRepo := data16.NewSkillRepo(dataData)
 	toolCatalog := biz.NewAgentToolCatalog(catalog)
 	skillUsecase := biz16.NewSkillUsecase(skillRepo, toolCatalog, directoryUsecase)
-	accountSource := biz.NewAgentAccounts(userUsecase)
 	runMessages := biz.NewAgentRunMessages(aiplanePlaneUsecase)
 	bizRunDeps := &biz16.RunDeps{
 		Repo:      dataRunRepo,
@@ -1599,6 +1600,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Clock:       clock,
 		Probe:       probeUsecase,
 		Forks:       forkRepo,
+		Log:         logger,
 	}
 	statsUsecase2 := biz10.NewStatsUsecase(statsDeps)
 	featureUsecase := biz10.NewFeatureUsecase(settingRepo)

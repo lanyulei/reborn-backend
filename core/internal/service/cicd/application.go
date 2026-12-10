@@ -21,11 +21,26 @@ func NewApplicationService(uc *biz.ApplicationUsecase) *ApplicationService {
 }
 
 func toApplicationInput(spec *v1.CicdApplicationSpec) biz.ApplicationInput {
-	return biz.ApplicationInput{
+	in := biz.ApplicationInput{
 		ProjectID: spec.GetProjectId(), Name: spec.GetName(), Kind: spec.GetKind(), ScmSourceID: spec.GetScmSourceId(), Repo: spec.GetRepo(),
 		DefaultBranch: spec.GetDefaultBranch(), Subdir: spec.GetSubdir(), Owner: spec.GetOwnerId(), CmdbCIID: spec.GetCmdbCiId(),
 		RegistryID: spec.GetRegistryId(), ImageRepo: spec.GetImageRepo(), Variables: spec.GetVariables(), Enabled: spec.GetEnabled(), Description: spec.GetDescription(),
+		ClearProtectedTags: spec.GetClearProtectedTags(),
 	}
+	if pt := spec.GetProtectedTags(); pt != nil {
+		// 传了包装消息才算「要设置」：patterns 为空也是一个明确的取值（所有标签都不受保护）。
+		patterns := append([]string{}, pt.GetPatterns()...)
+		in.ProtectedTags = &patterns
+	}
+	return in
+}
+
+// toProtoProtectedTags 未配置（nil）时不返回字段。
+func toProtoProtectedTags(tags *[]string) *v1.CicdProtectedTags {
+	if tags == nil {
+		return nil
+	}
+	return &v1.CicdProtectedTags{Patterns: *tags}
 }
 
 func toProtoRunBrief(b *biz.RunBrief) *v1.CicdRunBrief {
@@ -41,6 +56,7 @@ func toProtoApplication(a *biz.Application) *v1.CicdApplication {
 		Spec: &v1.CicdApplicationSpec{
 			ProjectId: a.ProjectID, Name: a.Name, Kind: a.Kind, ScmSourceId: a.ScmSourceID, Repo: a.Repo, DefaultBranch: a.DefaultBranch, Subdir: a.Subdir,
 			OwnerId: a.Owner, RegistryId: a.RegistryID, ImageRepo: a.ImageRepo, CmdbCiId: a.CmdbCIID, Variables: a.Variables, Enabled: a.Enabled, Description: a.Description,
+			ProtectedTags: toProtoProtectedTags(a.ProtectedTags),
 		},
 		ProjectName: a.ProjectName, ProjectCode: a.ProjectCode, ScmSourceName: a.ScmSourceName, RepoUrl: a.RepoURL, OwnerName: a.OwnerName,
 		RegistryName: a.RegistryName, WebhookState: a.WebhookState, MainPipelineId: a.MainPipelineID, LastRun: toProtoRunBrief(a.LastRun),

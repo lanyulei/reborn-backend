@@ -260,8 +260,18 @@ type Plane struct {
 	InspectionInterval *durationpb.Duration `protobuf:"bytes,15,opt,name=inspection_interval,json=inspectionInterval,proto3" json:"inspection_interval,omitempty"`
 	// inspection_disabled 关闭定时巡检（手动触发仍可用）。
 	InspectionDisabled bool `protobuf:"varint,16,opt,name=inspection_disabled,json=inspectionDisabled,proto3" json:"inspection_disabled,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// workload_guard 工作负载守卫：off（缺省，空串同）= 不检查，与未引入本项时一致；enforce = 非集群管理员
+	// （平台超级管理员、在该集群持有「集群管理员」档位的角色之外的人）经平台创建 / 更新 Pod 及带 Pod 模板的
+	// 工作负载（Deployment / StatefulSet / DaemonSet / ReplicaSet / ReplicationController / Job / CronJob）时，
+	// Pod 规格里出现 privileged 容器、hostPath 卷、hostNetwork / hostPID / hostIPC、或添加 Pod Security Standards
+	// baseline 清单之外的 capabilities 即拒绝（403，说明命中的字段）。覆盖清单应用（单对象 / 多文档 YAML，含已批准
+	// 变更的执行）与限时 kubeconfig 透传；透传的请求体无法可靠解析（protobuf / CBOR / 压缩、JSON 重复键、
+	// JSON Patch 的 copy / move）时对上述资源同样拒绝。对本实例负责的全部集群生效。
+	// 这是平台侧的补充，只管经平台提交的请求与上述字段：推荐同时在集群侧启用 Pod Security Admission
+	// （命名空间打 pod-security.kubernetes.io/enforce=baseline 或 restricted 标签）。其它取值启动失败。
+	WorkloadGuard string `protobuf:"bytes,17,opt,name=workload_guard,json=workloadGuard,proto3" json:"workload_guard,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Plane) Reset() {
@@ -404,6 +414,13 @@ func (x *Plane) GetInspectionDisabled() bool {
 		return x.InspectionDisabled
 	}
 	return false
+}
+
+func (x *Plane) GetWorkloadGuard() string {
+	if x != nil {
+		return x.WorkloadGuard
+	}
+	return ""
 }
 
 // Notify 与通知管道共享的加密主密钥（解密集群凭据）。
@@ -567,7 +584,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x0ftrusted_proxies\x18\x05 \x03(\tR\x0etrustedProxies\x12'\n" +
 	"\x0fallow_plaintext\x18\x06 \x01(\bR\x0eallowPlaintext\"5\n" +
 	"\x04Data\x12-\n" +
-	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\xf6\x05\n" +
+	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\x9d\x06\n" +
 	"\x05Plane\x12!\n" +
 	"\finternal_key\x18\x01 \x01(\tR\vinternalKey\x12/\n" +
 	"\x05lease\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x05lease\x12@\n" +
@@ -586,7 +603,8 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x14exec_record_disabled\x18\r \x01(\bR\x12execRecordDisabled\x12+\n" +
 	"\x12exec_record_max_mb\x18\x0e \x01(\x05R\x0fexecRecordMaxMb\x12J\n" +
 	"\x13inspection_interval\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\x12inspectionInterval\x12/\n" +
-	"\x13inspection_disabled\x18\x10 \x01(\bR\x12inspectionDisabled\"1\n" +
+	"\x13inspection_disabled\x18\x10 \x01(\bR\x12inspectionDisabled\x12%\n" +
+	"\x0eworkload_guard\x18\x11 \x01(\tR\rworkloadGuard\"1\n" +
 	"\x06Notify\x12'\n" +
 	"\x06master\x18\x01 \x01(\v2\x0f.kitconf.MasterR\x06masterB;Z9github.com/lanyulei/reborn/backend/k8s/internal/conf;confb\x06proto3"
 

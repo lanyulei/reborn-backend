@@ -36,6 +36,7 @@ const (
 	chainFieldVerify     = "verify_status"
 	chainFieldDepth      = "chain_depth"
 	chainFieldTainted    = "tainted"
+	chainFieldUntrusted  = "untrusted"
 	chainFieldAnchorType = "anchor_type"
 	chainFieldAnchorID   = "anchor_id"
 	chainFieldAgentName  = "agent_name"
@@ -52,8 +53,10 @@ type FinishedRun struct {
 	VerifyStatus string
 	ChainDepth   int32
 	Tainted      bool
-	AnchorType   string
-	AnchorID     string
+	// Untrusted 这次运行的输入或读到的数据带用户内容（见 Run.InputUntrusted）。
+	Untrusted  bool
+	AnchorType string
+	AnchorID   string
 }
 
 // FinishedRunFeed 某个 Agent 成功结束的运行，按 (结束时间, ID) 升序键集翻页（data 层实现）。
@@ -82,6 +85,9 @@ func (r *FinishedRun) toFeedEvent() *FeedEvent {
 	}
 	if r.Tainted {
 		fields[chainFieldTainted] = "1"
+	}
+	if r.Untrusted {
+		fields[chainFieldUntrusted] = "1"
 	}
 	return &FeedEvent{ID: r.ID, Time: r.FinishTime, Title: r.AgentName, Fields: fields}
 }
@@ -158,6 +164,7 @@ func chainRun(t *Trigger, ev *FeedEvent) (*Run, error) {
 		ID: id, AgentID: t.AgentID, TriggerID: t.ID, Kind: TriggerAgent, Status: RunPending, Prompt: b.String(),
 		AnchorType: ev.Fields[chainFieldAnchorType], AnchorID: ev.Fields[chainFieldAnchorID], DedupKey: "agent:" + ev.ID + ":" + t.ID,
 		ChainDepth: int32(depth) + 1, SourceRunID: ev.ID, InputTainted: ev.Fields[chainFieldTainted] != "", //nolint:gosec // depth < maxChainDepth
+		InputUntrusted: ev.Fields[chainFieldUntrusted] != "",
 	}, nil
 }
 

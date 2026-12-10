@@ -115,7 +115,8 @@ func (uc *TriggerUsecase) sourceFor(kind string) feedSource {
 	}
 }
 
-// feedRun 由一条业务事件构造运行：提示模板渲染、锚点为该事件。
+// feedRun 由一条业务事件构造运行：提示模板渲染、锚点为该事件。提示里渲染了事件的标题与字段（告警的规则名与标签、工单的
+// 标题与模板名）——这些文字是平台内别的用户或被监控的系统写的，所以运行一创建就标记为输入不可信：写操作不自动放行。
 func feedRun(t *Trigger, ev *FeedEvent) (*Run, error) {
 	prompt, err := renderFeedPrompt(t.Prompt, ev)
 	if err != nil {
@@ -128,6 +129,7 @@ func feedRun(t *Trigger, ev *FeedEvent) (*Run, error) {
 	return &Run{
 		ID: id, AgentID: t.AgentID, TriggerID: t.ID, Kind: t.Kind, Status: RunPending, Prompt: prompt,
 		AnchorType: t.Kind, AnchorID: ev.ID, DedupKey: t.Kind + ":" + ev.ID + ":" + t.ID,
+		InputUntrusted: true,
 	}, nil
 }
 

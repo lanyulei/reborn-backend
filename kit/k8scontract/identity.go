@@ -35,6 +35,10 @@ type Identity struct {
 	Emergency bool `json:"emergency,omitempty"`
 	// ChangeID 关联的变更单（数据面执行已批准的变更时由其自行构造，不经 core 转发）。
 	ChangeID string `json:"changeId,omitempty"`
+	// Cluster 本次请求的目标集群 ID：由签名方（core）在签名前填入，与 ClusterHeader 同值，使签名绑定目标集群——
+	// 头在签名之外，单改头会被 VerifyIdentity 拒绝。旧版本 core 签出的身份没有这个字段，校验方照旧接受
+	// （滚动发布期间新旧版本并存）；校验通过后该字段被清空，不参与后续业务。
+	Cluster string `json:"cluster,omitempty"`
 }
 
 // 身份校验错误。
@@ -75,13 +79,19 @@ func SignRequest(req *http.Request, signer *planeid.Signer, id Identity, body []
 	return nil
 }
 
-// VerifyIdentity 校验请求里的身份：签名正确（含方法、URI、请求体）、结构合法、在时效内、未重放。任何失败都应以
+// VerifyIdentity 校验请求里的身份：签名正确（含方法、URI、请求体）、结构合法、在时效内、未重放、目标集群与
+// 集群头一致（身份里带了集群时）。任何失败都应以
 // 同一个 401 应答，细节只进日志。绑定了请求体时请求体会被读入内存核对后放回 r.Body。
 func VerifyIdentity(r *http.Request, v *planeid.Verifier) (Identity, error) {
 	var id Identity
 	if err := v.Verify(r, &id); err != nil {
 		return Identity{}, translate(err)
 	}
+	// 目标集群绑定：身份里带了集群（新版本 core）就必须与集群头一致；没带的是旧版本签名，按旧口径接受。
+	if id.Cluster != "" && id.Cluster != r.Header.Get(ClusterHeader) {
+		return Identity{}, ErrIdentityInvalid
+	}
+	id.Cluster = ""
 	return id, nil
 }
 

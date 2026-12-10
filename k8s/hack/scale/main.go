@@ -476,6 +476,7 @@ func (c *client) post(ctx context.Context, id k8scontract.Identity, path string,
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.url+path, bytes.NewReader(raw))
 	id.IssuedAt = time.Now().Unix()
+	id.Cluster = clusterID
 	if err := k8scontract.SignRequest(req, c.signer, id, raw); err != nil {
 		return nil, err
 	}

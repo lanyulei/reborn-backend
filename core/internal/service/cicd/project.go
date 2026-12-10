@@ -244,7 +244,11 @@ func toProtoScopes(items []*biz.RoleScope) []*v1.CicdRoleScopeItem {
 
 // GetCicdRoleScope implements proto CicdProjectService/GetCicdRoleScope.
 func (s *ProjectService) GetCicdRoleScope(ctx context.Context, req *v1.GetCicdRoleScopeRequest) (*v1.GetCicdRoleScopeResponse, error) {
-	items, err := s.scopes.Get(ctx, req.GetRoleId())
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.scopes.Get(ctx, userID, req.GetRoleId())
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +287,11 @@ func (s *ProjectService) SetCicdProjectRoleScope(ctx context.Context, req *v1.Se
 
 // DeleteCicdProjectRoleScope implements proto CicdProjectService/DeleteCicdProjectRoleScope.
 func (s *ProjectService) DeleteCicdProjectRoleScope(ctx context.Context, req *v1.DeleteCicdProjectRoleScopeRequest) (*v1.DeleteCicdProjectRoleScopeResponse, error) {
-	if err := s.scopes.RemoveProject(ctx, req.GetRoleId(), req.GetProjectId()); err != nil {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.scopes.RemoveProject(ctx, userID, req.GetRoleId(), req.GetProjectId()); err != nil {
 		return nil, err
 	}
 	return &v1.DeleteCicdProjectRoleScopeResponse{}, nil

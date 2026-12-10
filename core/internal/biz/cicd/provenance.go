@@ -225,13 +225,16 @@ func buildJob(jobs []*Job, digest string) *Job {
 	return nil
 }
 
-// protectedSource 构建引用是否受保护：与引擎下发受保护凭据的口径一致（合并请求不算；标签与应用缺省分支算）。
+// protectedSource 构建引用是否受保护：与引擎下发受保护凭据的口径一致（合并请求不算；应用缺省分支算；标签按应用的受保护标签规则，未配置 = 都算）。
 func protectedSource(run *Run, app *Application) bool {
 	ev := &run.Event
 	if ev.MR != nil {
 		return false
 	}
-	return ev.Tag != "" || (ev.Branch != "" && ev.Branch == app.DefaultBranch)
+	if ev.Tag != "" {
+		return cc.TagProtected(app.ProtectedTags, ev.Tag)
+	}
+	return ev.Branch != "" && ev.Branch == app.DefaultBranch
 }
 
 // provenanceFacts 由登记的事实拼出来源证明的输入（纯函数）。run / job 可为 nil（记录已清除）：对应字段留空。

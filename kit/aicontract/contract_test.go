@@ -93,3 +93,71 @@ func TestFollowupSpecCanSchedule(t *testing.T) {
 		}
 	}
 }
+
+// 用户内容的口径：点名清单里的平台读工具，或目录里标了 UserContent 的平台读工具；写工具、MCP / 内置工具、清单外的不算。
+func TestReturnsUserContent(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		spec ToolSpec
+		want bool
+	}{
+		{ToolSpec{Name: "TicketService_GetTicket", HTTPMethod: "GET"}, true},
+		{ToolSpec{Name: "TicketService_ListTicketComments", HTTPMethod: "GET", Source: ToolSourcePlatform}, true},
+		{ToolSpec{Name: "IncidentService_ListTimeline", HTTPMethod: "GET"}, true},
+		{ToolSpec{Name: "KnowledgeService_Search", HTTPMethod: "POST"}, true},
+		{ToolSpec{Name: "KnowledgeService_GetDocument", HTTPMethod: "GET"}, true},
+		// 目录显式标注的（清单之外，新版 core 追加）：照样算。
+		{ToolSpec{Name: "SomeService_GetNote", HTTPMethod: "GET", UserContent: true}, true},
+		// 清单外的读工具：不算。
+		{ToolSpec{Name: "TicketService_ListTickets", HTTPMethod: "GET"}, false},
+		{ToolSpec{Name: "MonitorAlertService_ListAlerts", HTTPMethod: "GET"}, false},
+		{ToolSpec{Name: "CmdbCIService_SearchCIs", HTTPMethod: "GET"}, false},
+		// 写工具、非平台来源：不算（MCP 另按 External 处理）。
+		{ToolSpec{Name: "TicketService_GetTicket", HTTPMethod: "POST", Write: true}, false},
+		{ToolSpec{Name: "TicketService_GetTicket", Source: ToolSourceMCP, External: true}, false},
+		{ToolSpec{Name: "TicketService_GetTicket", Source: ToolSourceBuiltin}, false},
+	}
+	for _, c := range cases {
+		if got := ReturnsUserContent(c.spec); got != c.want {
+			t.Errorf("ReturnsUserContent(%s, source=%q, write=%v) = %v, want %v", c.spec.Name, c.spec.Source, c.spec.Write, got, c.want)
+		}
+	}
+	names := UserContentTools()
+	if len(names) == 0 || !sort.StringsAreSorted(names) {
+		t.Fatalf("UserContentTools() = %v, want a non-empty sorted list", names)
+	}
+	for _, n := range names {
+		if !UserContentTool(n) {
+			t.Errorf("UserContentTool(%q) = false for a listed tool", n)
+		}
+		// 两张清单不相交：自动放行的是写工具，用户内容的是读工具。
+		if AutoApprovable(ToolSpec{Name: n, Write: true, HTTPMethod: "POST"}) {
+			t.Errorf("%q is on both the auto-approve list and the user-content list", n)
+		}
+	}
+}
+
+// 运行规格的 Untrusted / 工具的 UserContent 都是可省略字段：旧版对端发来的 JSON 没有它们时为 false，为 false 时不出现在线上。
+func TestUntrustedFieldsAreOptionalOnTheWire(t *testing.T) {
+	t.Parallel()
+	var spec RunSpec
+	if err := json.Unmarshal([]byte(`{"writePolicy":"propose","skills":null,"tainted":true}`), &spec); err != nil || spec.Untrusted || !spec.Tainted {
+		t.Fatalf("legacy RunSpec = %+v, %v", spec, err)
+	}
+	raw, _ := json.Marshal(RunSpec{WritePolicy: WritePolicyPropose})
+	if strings.Contains(string(raw), "untrusted") {
+		t.Fatalf("zero RunSpec must not carry untrusted: %s", raw)
+	}
+	raw, _ = json.Marshal(RunSpec{Untrusted: true})
+	if !strings.Contains(string(raw), `"untrusted":true`) {
+		t.Fatalf("RunSpec{Untrusted} = %s", raw)
+	}
+	var tool ToolSpec
+	if err := json.Unmarshal([]byte(`{"name":"A_B","httpMethod":"GET"}`), &tool); err != nil || tool.UserContent {
+		t.Fatalf("legacy ToolSpec = %+v, %v", tool, err)
+	}
+	raw, _ = json.Marshal(ToolSpec{Name: "A_B"})
+	if strings.Contains(string(raw), "userContent") {
+		t.Fatalf("zero ToolSpec must not carry userContent: %s", raw)
+	}
+}

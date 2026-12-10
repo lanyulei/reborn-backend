@@ -205,6 +205,13 @@ func (uc *PlatformUsecase) handle(ctx context.Context, j *Job) (workq.Finisher, 
 		if why != "" {
 			return uc.fail(j, cc.FailurePolicy, why), nil
 		}
+		why, err = uc.refBlocked(ctx, run, j, name)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			return uc.fail(j, cc.FailurePolicy, why), nil
+		}
 	}
 	switch name {
 	case cc.PlatformDeploy:

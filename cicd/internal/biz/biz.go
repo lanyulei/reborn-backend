@@ -100,6 +100,8 @@ type Application struct {
 	DefaultBranch string
 	Subdir        string
 	RegistryID    string
+	// ProtectedTags 受保护标签规则（cicd_application.protected_tags）：nil = 未配置，所有标签受保护。见 cc.TagProtected。
+	ProtectedTags *[]string
 }
 
 // ScmSource 代码源（令牌为密文）。
@@ -243,6 +245,8 @@ type CacheAccess struct {
 	HasApp        bool
 	AppMissing    bool
 	DefaultBranch string
+	// ProtectedTags 应用的受保护标签规则（nil = 未配置，所有标签受保护）。
+	ProtectedTags *[]string
 }
 
 // CacheRepo 依赖缓存的元数据：条目表与项目配额。

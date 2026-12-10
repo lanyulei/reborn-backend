@@ -433,6 +433,18 @@ func (u *userClients) helmPreview(req k8scontract.HelmApplyRequest) (k8scontract
 	if err != nil {
 		return out, err
 	}
+	// 工作负载守卫（缺省关闭）：预检时就把会被拒绝的清单指出来（这里连 hook 一并看；提交时由后渲染器把关）。
+	if guard, gerr := u.c.helmGuard(u.ctx, u.id); gerr != nil {
+		return out, gerr
+	} else if guard != nil {
+		manifests := []string{rel.Manifest}
+		for _, h := range rel.Hooks {
+			manifests = append(manifests, h.Manifest)
+		}
+		if _, err := guard.Run(bytes.NewBufferString(strings.Join(manifests, "\n---\n"))); err != nil {
+			return out, err
+		}
+	}
 	if cur := in.current; cur != nil {
 		cr := toRelease(cur)
 		out.CurrentManifest, out.CurrentValues, out.CurrentChart = maskManifestSecrets(cur.Manifest), valuesYAML(biz.MaskValues(cur.Config)), cr.Chart+"-"+cr.ChartVersion
@@ -657,6 +669,17 @@ func (u *userClients) helmApply(req k8scontract.HelmApplyRequest, upgrade bool) 
 		patch["previous"] = map[string]any{"chart": cr.Chart, "version": cr.ChartVersion, "revision": cr.Revision, "values": biz.MaskValues(in.current.Config)}
 	}
 	fitHelmAuditPatch(patch)
+	// 工作负载守卫（缺省关闭，guard 为 nil）：渲染出的清单在提交前先过检查。
+	guard, err := u.c.helmGuard(u.ctx, u.id)
+	if err != nil {
+		return nil, nil, err
+	}
+	guarded := func(r helmResult) helmResult {
+		if guard != nil && guard.denied != nil {
+			r.err = guard.denied
+		}
+		return r
+	}
 	return u.helmAsync(helmAudit(act, req.Namespace, req.Name, patch), func(ctx context.Context, ou *userClients) helmResult {
 		cfg, cerr := ou.helmConfig(req.Namespace)
 		if cerr != nil {
@@ -665,11 +688,17 @@ func (u *userClients) helmApply(req k8scontract.HelmApplyRequest, upgrade bool) 
 		if upgrade {
 			up := action.NewUpgrade(cfg)
 			up.Namespace, up.Timeout, up.MaxHistory = req.Namespace, k8scontract.HelmOpTimeout, 10
-			return releaseResult(up.RunWithContext(ctx, req.Name, ch, vals))
+			if guard != nil {
+				up.PostRenderer = guard
+			}
+			return guarded(releaseResult(up.RunWithContext(ctx, req.Name, ch, vals)))
 		}
 		in := action.NewInstall(cfg)
 		in.ReleaseName, in.Namespace, in.Timeout = req.Name, req.Namespace, k8scontract.HelmOpTimeout
-		return releaseResult(in.RunWithContext(ctx, ch, vals))
+		if guard != nil {
+			in.PostRenderer = guard
+		}
+		return guarded(releaseResult(in.RunWithContext(ctx, ch, vals)))
 	})
 }
 

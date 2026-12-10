@@ -48,11 +48,17 @@ type CicdApplicationSpec struct {
 	// cmdb_ci_id 关联的 CMDB 资源，可选。
 	CmdbCiId string `protobuf:"bytes,11,opt,name=cmdb_ci_id,json=cmdbCiId,proto3" json:"cmdb_ci_id,omitempty"`
 	// variables 应用变量（非密文）。
-	Variables     map[string]string `protobuf:"bytes,12,rep,name=variables,proto3" json:"variables,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Enabled       bool              `protobuf:"varint,13,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	Description   string            `protobuf:"bytes,14,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Variables   map[string]string `protobuf:"bytes,12,rep,name=variables,proto3" json:"variables,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Enabled     bool              `protobuf:"varint,13,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Description string            `protobuf:"bytes,14,opt,name=description,proto3" json:"description,omitempty"`
+	// protected_tags 受保护标签规则，可选。不传 = 不改动（新建时即未配置）；未配置时所有标签都按受保护引用对待（缺省行为）。
+	// 传了就以其中的通配规则为准：只有匹配的标签才拿得到受保护的凭据与环境，patterns 为空表示所有标签都不受保护。
+	// 修改须具备项目管理档。响应里未配置时不返回本字段。
+	ProtectedTags *CicdProtectedTags `protobuf:"bytes,15,opt,name=protected_tags,json=protectedTags,proto3" json:"protected_tags,omitempty"`
+	// clear_protected_tags 为 true 时清除已配置的规则、恢复缺省（所有标签受保护）；不能与 protected_tags 同时传。只写。
+	ClearProtectedTags bool `protobuf:"varint,16,opt,name=clear_protected_tags,json=clearProtectedTags,proto3" json:"clear_protected_tags,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CicdApplicationSpec) Reset() {
@@ -183,6 +189,66 @@ func (x *CicdApplicationSpec) GetDescription() string {
 	return ""
 }
 
+func (x *CicdApplicationSpec) GetProtectedTags() *CicdProtectedTags {
+	if x != nil {
+		return x.ProtectedTags
+	}
+	return nil
+}
+
+func (x *CicdApplicationSpec) GetClearProtectedTags() bool {
+	if x != nil {
+		return x.ClearProtectedTags
+	}
+	return false
+}
+
+// CicdProtectedTags 受保护标签规则。
+type CicdProtectedTags struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// patterns 标签通配规则（* 匹配任意一段字符，如 v*、release-*），至多 20 条。
+	Patterns      []string `protobuf:"bytes,1,rep,name=patterns,proto3" json:"patterns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CicdProtectedTags) Reset() {
+	*x = CicdProtectedTags{}
+	mi := &file_cicd_v1_application_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CicdProtectedTags) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CicdProtectedTags) ProtoMessage() {}
+
+func (x *CicdProtectedTags) ProtoReflect() protoreflect.Message {
+	mi := &file_cicd_v1_application_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CicdProtectedTags.ProtoReflect.Descriptor instead.
+func (*CicdProtectedTags) Descriptor() ([]byte, []int) {
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CicdProtectedTags) GetPatterns() []string {
+	if x != nil {
+		return x.Patterns
+	}
+	return nil
+}
+
 // CicdApplication 应用。
 type CicdApplication struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -209,7 +275,7 @@ type CicdApplication struct {
 
 func (x *CicdApplication) Reset() {
 	*x = CicdApplication{}
-	mi := &file_cicd_v1_application_proto_msgTypes[1]
+	mi := &file_cicd_v1_application_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -221,7 +287,7 @@ func (x *CicdApplication) String() string {
 func (*CicdApplication) ProtoMessage() {}
 
 func (x *CicdApplication) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[1]
+	mi := &file_cicd_v1_application_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -234,7 +300,7 @@ func (x *CicdApplication) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdApplication.ProtoReflect.Descriptor instead.
 func (*CicdApplication) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{1}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *CicdApplication) GetId() string {
@@ -351,7 +417,7 @@ type CicdRunBrief struct {
 
 func (x *CicdRunBrief) Reset() {
 	*x = CicdRunBrief{}
-	mi := &file_cicd_v1_application_proto_msgTypes[2]
+	mi := &file_cicd_v1_application_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -363,7 +429,7 @@ func (x *CicdRunBrief) String() string {
 func (*CicdRunBrief) ProtoMessage() {}
 
 func (x *CicdRunBrief) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[2]
+	mi := &file_cicd_v1_application_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -376,7 +442,7 @@ func (x *CicdRunBrief) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdRunBrief.ProtoReflect.Descriptor instead.
 func (*CicdRunBrief) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{2}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CicdRunBrief) GetId() string {
@@ -444,7 +510,7 @@ type WorkloadRef struct {
 
 func (x *WorkloadRef) Reset() {
 	*x = WorkloadRef{}
-	mi := &file_cicd_v1_application_proto_msgTypes[3]
+	mi := &file_cicd_v1_application_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -456,7 +522,7 @@ func (x *WorkloadRef) String() string {
 func (*WorkloadRef) ProtoMessage() {}
 
 func (x *WorkloadRef) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[3]
+	mi := &file_cicd_v1_application_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -469,7 +535,7 @@ func (x *WorkloadRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkloadRef.ProtoReflect.Descriptor instead.
 func (*WorkloadRef) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{3}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WorkloadRef) GetKind() string {
@@ -512,7 +578,7 @@ type DeployConfig struct {
 
 func (x *DeployConfig) Reset() {
 	*x = DeployConfig{}
-	mi := &file_cicd_v1_application_proto_msgTypes[4]
+	mi := &file_cicd_v1_application_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -524,7 +590,7 @@ func (x *DeployConfig) String() string {
 func (*DeployConfig) ProtoMessage() {}
 
 func (x *DeployConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[4]
+	mi := &file_cicd_v1_application_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -537,7 +603,7 @@ func (x *DeployConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployConfig.ProtoReflect.Descriptor instead.
 func (*DeployConfig) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{4}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *DeployConfig) GetWorkload() *WorkloadRef {
@@ -615,7 +681,7 @@ type GitOpsDeploy struct {
 
 func (x *GitOpsDeploy) Reset() {
 	*x = GitOpsDeploy{}
-	mi := &file_cicd_v1_application_proto_msgTypes[5]
+	mi := &file_cicd_v1_application_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -627,7 +693,7 @@ func (x *GitOpsDeploy) String() string {
 func (*GitOpsDeploy) ProtoMessage() {}
 
 func (x *GitOpsDeploy) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[5]
+	mi := &file_cicd_v1_application_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -640,7 +706,7 @@ func (x *GitOpsDeploy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitOpsDeploy.ProtoReflect.Descriptor instead.
 func (*GitOpsDeploy) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{5}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GitOpsDeploy) GetScmSourceId() string {
@@ -759,7 +825,7 @@ type DeployStrategy struct {
 
 func (x *DeployStrategy) Reset() {
 	*x = DeployStrategy{}
-	mi := &file_cicd_v1_application_proto_msgTypes[6]
+	mi := &file_cicd_v1_application_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +837,7 @@ func (x *DeployStrategy) String() string {
 func (*DeployStrategy) ProtoMessage() {}
 
 func (x *DeployStrategy) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[6]
+	mi := &file_cicd_v1_application_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +850,7 @@ func (x *DeployStrategy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployStrategy.ProtoReflect.Descriptor instead.
 func (*DeployStrategy) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{6}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DeployStrategy) GetKind() string {
@@ -828,7 +894,7 @@ type DeployStrategyStep struct {
 
 func (x *DeployStrategyStep) Reset() {
 	*x = DeployStrategyStep{}
-	mi := &file_cicd_v1_application_proto_msgTypes[7]
+	mi := &file_cicd_v1_application_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -840,7 +906,7 @@ func (x *DeployStrategyStep) String() string {
 func (*DeployStrategyStep) ProtoMessage() {}
 
 func (x *DeployStrategyStep) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[7]
+	mi := &file_cicd_v1_application_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -853,7 +919,7 @@ func (x *DeployStrategyStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployStrategyStep.ProtoReflect.Descriptor instead.
 func (*DeployStrategyStep) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{7}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DeployStrategyStep) GetSetWeight() int32 {
@@ -897,7 +963,7 @@ type FormDeploy struct {
 
 func (x *FormDeploy) Reset() {
 	*x = FormDeploy{}
-	mi := &file_cicd_v1_application_proto_msgTypes[8]
+	mi := &file_cicd_v1_application_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -909,7 +975,7 @@ func (x *FormDeploy) String() string {
 func (*FormDeploy) ProtoMessage() {}
 
 func (x *FormDeploy) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[8]
+	mi := &file_cicd_v1_application_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -922,7 +988,7 @@ func (x *FormDeploy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FormDeploy.ProtoReflect.Descriptor instead.
 func (*FormDeploy) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{8}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FormDeploy) GetReplicas() int32 {
@@ -1008,7 +1074,7 @@ type HelmDeploy struct {
 
 func (x *HelmDeploy) Reset() {
 	*x = HelmDeploy{}
-	mi := &file_cicd_v1_application_proto_msgTypes[9]
+	mi := &file_cicd_v1_application_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1020,7 +1086,7 @@ func (x *HelmDeploy) String() string {
 func (*HelmDeploy) ProtoMessage() {}
 
 func (x *HelmDeploy) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[9]
+	mi := &file_cicd_v1_application_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1033,7 +1099,7 @@ func (x *HelmDeploy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HelmDeploy.ProtoReflect.Descriptor instead.
 func (*HelmDeploy) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{9}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HelmDeploy) GetChartPath() string {
@@ -1100,7 +1166,7 @@ type CicdAppEnvSpec struct {
 
 func (x *CicdAppEnvSpec) Reset() {
 	*x = CicdAppEnvSpec{}
-	mi := &file_cicd_v1_application_proto_msgTypes[10]
+	mi := &file_cicd_v1_application_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1112,7 +1178,7 @@ func (x *CicdAppEnvSpec) String() string {
 func (*CicdAppEnvSpec) ProtoMessage() {}
 
 func (x *CicdAppEnvSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[10]
+	mi := &file_cicd_v1_application_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1125,7 +1191,7 @@ func (x *CicdAppEnvSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdAppEnvSpec.ProtoReflect.Descriptor instead.
 func (*CicdAppEnvSpec) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{10}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CicdAppEnvSpec) GetMethod() int32 {
@@ -1181,7 +1247,7 @@ type CicdAppEnv struct {
 
 func (x *CicdAppEnv) Reset() {
 	*x = CicdAppEnv{}
-	mi := &file_cicd_v1_application_proto_msgTypes[11]
+	mi := &file_cicd_v1_application_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1259,7 @@ func (x *CicdAppEnv) String() string {
 func (*CicdAppEnv) ProtoMessage() {}
 
 func (x *CicdAppEnv) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[11]
+	mi := &file_cicd_v1_application_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1272,7 @@ func (x *CicdAppEnv) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdAppEnv.ProtoReflect.Descriptor instead.
 func (*CicdAppEnv) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{11}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CicdAppEnv) GetEnvId() string {
@@ -1327,7 +1393,7 @@ type DeployTargetBrief struct {
 
 func (x *DeployTargetBrief) Reset() {
 	*x = DeployTargetBrief{}
-	mi := &file_cicd_v1_application_proto_msgTypes[12]
+	mi := &file_cicd_v1_application_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1339,7 +1405,7 @@ func (x *DeployTargetBrief) String() string {
 func (*DeployTargetBrief) ProtoMessage() {}
 
 func (x *DeployTargetBrief) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[12]
+	mi := &file_cicd_v1_application_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1352,7 +1418,7 @@ func (x *DeployTargetBrief) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployTargetBrief.ProtoReflect.Descriptor instead.
 func (*DeployTargetBrief) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{12}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DeployTargetBrief) GetClusterId() string {
@@ -1395,7 +1461,7 @@ type CicdReleaseBrief struct {
 
 func (x *CicdReleaseBrief) Reset() {
 	*x = CicdReleaseBrief{}
-	mi := &file_cicd_v1_application_proto_msgTypes[13]
+	mi := &file_cicd_v1_application_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1407,7 +1473,7 @@ func (x *CicdReleaseBrief) String() string {
 func (*CicdReleaseBrief) ProtoMessage() {}
 
 func (x *CicdReleaseBrief) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[13]
+	mi := &file_cicd_v1_application_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1420,7 +1486,7 @@ func (x *CicdReleaseBrief) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdReleaseBrief.ProtoReflect.Descriptor instead.
 func (*CicdReleaseBrief) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{13}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CicdReleaseBrief) GetId() string {
@@ -1528,7 +1594,7 @@ type CicdVersion struct {
 
 func (x *CicdVersion) Reset() {
 	*x = CicdVersion{}
-	mi := &file_cicd_v1_application_proto_msgTypes[14]
+	mi := &file_cicd_v1_application_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1540,7 +1606,7 @@ func (x *CicdVersion) String() string {
 func (*CicdVersion) ProtoMessage() {}
 
 func (x *CicdVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[14]
+	mi := &file_cicd_v1_application_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1553,7 +1619,7 @@ func (x *CicdVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CicdVersion.ProtoReflect.Descriptor instead.
 func (*CicdVersion) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{14}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CicdVersion) GetId() string {
@@ -1721,7 +1787,7 @@ type ListCicdApplicationsRequest struct {
 
 func (x *ListCicdApplicationsRequest) Reset() {
 	*x = ListCicdApplicationsRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[15]
+	mi := &file_cicd_v1_application_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1733,7 +1799,7 @@ func (x *ListCicdApplicationsRequest) String() string {
 func (*ListCicdApplicationsRequest) ProtoMessage() {}
 
 func (x *ListCicdApplicationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[15]
+	mi := &file_cicd_v1_application_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1746,7 +1812,7 @@ func (x *ListCicdApplicationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCicdApplicationsRequest.ProtoReflect.Descriptor instead.
 func (*ListCicdApplicationsRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{15}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListCicdApplicationsRequest) GetPage() int64 {
@@ -1794,7 +1860,7 @@ type ListCicdApplicationsResponse struct {
 
 func (x *ListCicdApplicationsResponse) Reset() {
 	*x = ListCicdApplicationsResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[16]
+	mi := &file_cicd_v1_application_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1806,7 +1872,7 @@ func (x *ListCicdApplicationsResponse) String() string {
 func (*ListCicdApplicationsResponse) ProtoMessage() {}
 
 func (x *ListCicdApplicationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[16]
+	mi := &file_cicd_v1_application_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1819,7 +1885,7 @@ func (x *ListCicdApplicationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCicdApplicationsResponse.ProtoReflect.Descriptor instead.
 func (*ListCicdApplicationsResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{16}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListCicdApplicationsResponse) GetItems() []*CicdApplication {
@@ -1846,7 +1912,7 @@ type GetCicdApplicationRequest struct {
 
 func (x *GetCicdApplicationRequest) Reset() {
 	*x = GetCicdApplicationRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[17]
+	mi := &file_cicd_v1_application_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1858,7 +1924,7 @@ func (x *GetCicdApplicationRequest) String() string {
 func (*GetCicdApplicationRequest) ProtoMessage() {}
 
 func (x *GetCicdApplicationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[17]
+	mi := &file_cicd_v1_application_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1871,7 +1937,7 @@ func (x *GetCicdApplicationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCicdApplicationRequest.ProtoReflect.Descriptor instead.
 func (*GetCicdApplicationRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{17}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetCicdApplicationRequest) GetId() string {
@@ -1892,7 +1958,7 @@ type GetCicdApplicationResponse struct {
 
 func (x *GetCicdApplicationResponse) Reset() {
 	*x = GetCicdApplicationResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[18]
+	mi := &file_cicd_v1_application_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1904,7 +1970,7 @@ func (x *GetCicdApplicationResponse) String() string {
 func (*GetCicdApplicationResponse) ProtoMessage() {}
 
 func (x *GetCicdApplicationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[18]
+	mi := &file_cicd_v1_application_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1917,7 +1983,7 @@ func (x *GetCicdApplicationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCicdApplicationResponse.ProtoReflect.Descriptor instead.
 func (*GetCicdApplicationResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{18}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetCicdApplicationResponse) GetApp() *CicdApplication {
@@ -1945,7 +2011,7 @@ type AppEnvBinding struct {
 
 func (x *AppEnvBinding) Reset() {
 	*x = AppEnvBinding{}
-	mi := &file_cicd_v1_application_proto_msgTypes[19]
+	mi := &file_cicd_v1_application_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1957,7 +2023,7 @@ func (x *AppEnvBinding) String() string {
 func (*AppEnvBinding) ProtoMessage() {}
 
 func (x *AppEnvBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[19]
+	mi := &file_cicd_v1_application_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1970,7 +2036,7 @@ func (x *AppEnvBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppEnvBinding.ProtoReflect.Descriptor instead.
 func (*AppEnvBinding) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{19}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AppEnvBinding) GetEnvId() string {
@@ -2009,7 +2075,7 @@ type CreateCicdApplicationRequest struct {
 
 func (x *CreateCicdApplicationRequest) Reset() {
 	*x = CreateCicdApplicationRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[20]
+	mi := &file_cicd_v1_application_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2021,7 +2087,7 @@ func (x *CreateCicdApplicationRequest) String() string {
 func (*CreateCicdApplicationRequest) ProtoMessage() {}
 
 func (x *CreateCicdApplicationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[20]
+	mi := &file_cicd_v1_application_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2034,7 +2100,7 @@ func (x *CreateCicdApplicationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCicdApplicationRequest.ProtoReflect.Descriptor instead.
 func (*CreateCicdApplicationRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{20}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CreateCicdApplicationRequest) GetSpec() *CicdApplicationSpec {
@@ -2099,7 +2165,7 @@ type CreateCicdApplicationResponse struct {
 
 func (x *CreateCicdApplicationResponse) Reset() {
 	*x = CreateCicdApplicationResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[21]
+	mi := &file_cicd_v1_application_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2111,7 +2177,7 @@ func (x *CreateCicdApplicationResponse) String() string {
 func (*CreateCicdApplicationResponse) ProtoMessage() {}
 
 func (x *CreateCicdApplicationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[21]
+	mi := &file_cicd_v1_application_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2124,7 +2190,7 @@ func (x *CreateCicdApplicationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCicdApplicationResponse.ProtoReflect.Descriptor instead.
 func (*CreateCicdApplicationResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{21}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CreateCicdApplicationResponse) GetApp() *CicdApplication {
@@ -2162,7 +2228,7 @@ type UpdateCicdApplicationRequest struct {
 
 func (x *UpdateCicdApplicationRequest) Reset() {
 	*x = UpdateCicdApplicationRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[22]
+	mi := &file_cicd_v1_application_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2174,7 +2240,7 @@ func (x *UpdateCicdApplicationRequest) String() string {
 func (*UpdateCicdApplicationRequest) ProtoMessage() {}
 
 func (x *UpdateCicdApplicationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[22]
+	mi := &file_cicd_v1_application_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2187,7 +2253,7 @@ func (x *UpdateCicdApplicationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCicdApplicationRequest.ProtoReflect.Descriptor instead.
 func (*UpdateCicdApplicationRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{22}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UpdateCicdApplicationRequest) GetId() string {
@@ -2220,7 +2286,7 @@ type UpdateCicdApplicationResponse struct {
 
 func (x *UpdateCicdApplicationResponse) Reset() {
 	*x = UpdateCicdApplicationResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[23]
+	mi := &file_cicd_v1_application_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2232,7 +2298,7 @@ func (x *UpdateCicdApplicationResponse) String() string {
 func (*UpdateCicdApplicationResponse) ProtoMessage() {}
 
 func (x *UpdateCicdApplicationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[23]
+	mi := &file_cicd_v1_application_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2245,7 +2311,7 @@ func (x *UpdateCicdApplicationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCicdApplicationResponse.ProtoReflect.Descriptor instead.
 func (*UpdateCicdApplicationResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{23}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UpdateCicdApplicationResponse) GetApp() *CicdApplication {
@@ -2265,7 +2331,7 @@ type DeleteCicdApplicationRequest struct {
 
 func (x *DeleteCicdApplicationRequest) Reset() {
 	*x = DeleteCicdApplicationRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[24]
+	mi := &file_cicd_v1_application_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2277,7 +2343,7 @@ func (x *DeleteCicdApplicationRequest) String() string {
 func (*DeleteCicdApplicationRequest) ProtoMessage() {}
 
 func (x *DeleteCicdApplicationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[24]
+	mi := &file_cicd_v1_application_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2290,7 +2356,7 @@ func (x *DeleteCicdApplicationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCicdApplicationRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCicdApplicationRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{24}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *DeleteCicdApplicationRequest) GetId() string {
@@ -2308,7 +2374,7 @@ type DeleteCicdApplicationResponse struct {
 
 func (x *DeleteCicdApplicationResponse) Reset() {
 	*x = DeleteCicdApplicationResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[25]
+	mi := &file_cicd_v1_application_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2320,7 +2386,7 @@ func (x *DeleteCicdApplicationResponse) String() string {
 func (*DeleteCicdApplicationResponse) ProtoMessage() {}
 
 func (x *DeleteCicdApplicationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[25]
+	mi := &file_cicd_v1_application_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2333,7 +2399,7 @@ func (x *DeleteCicdApplicationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCicdApplicationResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCicdApplicationResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{25}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{26}
 }
 
 type DetectCicdRepoRequest struct {
@@ -2352,7 +2418,7 @@ type DetectCicdRepoRequest struct {
 
 func (x *DetectCicdRepoRequest) Reset() {
 	*x = DetectCicdRepoRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[26]
+	mi := &file_cicd_v1_application_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2364,7 +2430,7 @@ func (x *DetectCicdRepoRequest) String() string {
 func (*DetectCicdRepoRequest) ProtoMessage() {}
 
 func (x *DetectCicdRepoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[26]
+	mi := &file_cicd_v1_application_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2377,7 +2443,7 @@ func (x *DetectCicdRepoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetectCicdRepoRequest.ProtoReflect.Descriptor instead.
 func (*DetectCicdRepoRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{26}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DetectCicdRepoRequest) GetScmSourceId() string {
@@ -2425,7 +2491,7 @@ type DetectCicdRepoResponse struct {
 
 func (x *DetectCicdRepoResponse) Reset() {
 	*x = DetectCicdRepoResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[27]
+	mi := &file_cicd_v1_application_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2437,7 +2503,7 @@ func (x *DetectCicdRepoResponse) String() string {
 func (*DetectCicdRepoResponse) ProtoMessage() {}
 
 func (x *DetectCicdRepoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[27]
+	mi := &file_cicd_v1_application_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2450,7 +2516,7 @@ func (x *DetectCicdRepoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetectCicdRepoResponse.ProtoReflect.Descriptor instead.
 func (*DetectCicdRepoResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{27}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DetectCicdRepoResponse) GetLanguage() string {
@@ -2509,7 +2575,7 @@ type PutCicdAppEnvRequest struct {
 
 func (x *PutCicdAppEnvRequest) Reset() {
 	*x = PutCicdAppEnvRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[28]
+	mi := &file_cicd_v1_application_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2521,7 +2587,7 @@ func (x *PutCicdAppEnvRequest) String() string {
 func (*PutCicdAppEnvRequest) ProtoMessage() {}
 
 func (x *PutCicdAppEnvRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[28]
+	mi := &file_cicd_v1_application_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2534,7 +2600,7 @@ func (x *PutCicdAppEnvRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutCicdAppEnvRequest.ProtoReflect.Descriptor instead.
 func (*PutCicdAppEnvRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{28}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PutCicdAppEnvRequest) GetAppId() string {
@@ -2567,7 +2633,7 @@ type PutCicdAppEnvResponse struct {
 
 func (x *PutCicdAppEnvResponse) Reset() {
 	*x = PutCicdAppEnvResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[29]
+	mi := &file_cicd_v1_application_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2579,7 +2645,7 @@ func (x *PutCicdAppEnvResponse) String() string {
 func (*PutCicdAppEnvResponse) ProtoMessage() {}
 
 func (x *PutCicdAppEnvResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[29]
+	mi := &file_cicd_v1_application_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2592,7 +2658,7 @@ func (x *PutCicdAppEnvResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutCicdAppEnvResponse.ProtoReflect.Descriptor instead.
 func (*PutCicdAppEnvResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{29}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *PutCicdAppEnvResponse) GetEnv() *CicdAppEnv {
@@ -2614,7 +2680,7 @@ type DeleteCicdAppEnvRequest struct {
 
 func (x *DeleteCicdAppEnvRequest) Reset() {
 	*x = DeleteCicdAppEnvRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[30]
+	mi := &file_cicd_v1_application_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2626,7 +2692,7 @@ func (x *DeleteCicdAppEnvRequest) String() string {
 func (*DeleteCicdAppEnvRequest) ProtoMessage() {}
 
 func (x *DeleteCicdAppEnvRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[30]
+	mi := &file_cicd_v1_application_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2639,7 +2705,7 @@ func (x *DeleteCicdAppEnvRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCicdAppEnvRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCicdAppEnvRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{30}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *DeleteCicdAppEnvRequest) GetAppId() string {
@@ -2664,7 +2730,7 @@ type DeleteCicdAppEnvResponse struct {
 
 func (x *DeleteCicdAppEnvResponse) Reset() {
 	*x = DeleteCicdAppEnvResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[31]
+	mi := &file_cicd_v1_application_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2676,7 +2742,7 @@ func (x *DeleteCicdAppEnvResponse) String() string {
 func (*DeleteCicdAppEnvResponse) ProtoMessage() {}
 
 func (x *DeleteCicdAppEnvResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[31]
+	mi := &file_cicd_v1_application_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2689,7 +2755,7 @@ func (x *DeleteCicdAppEnvResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCicdAppEnvResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCicdAppEnvResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{31}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{32}
 }
 
 type CheckCicdExternalGitopsRepoRequest struct {
@@ -2706,7 +2772,7 @@ type CheckCicdExternalGitopsRepoRequest struct {
 
 func (x *CheckCicdExternalGitopsRepoRequest) Reset() {
 	*x = CheckCicdExternalGitopsRepoRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[32]
+	mi := &file_cicd_v1_application_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2718,7 +2784,7 @@ func (x *CheckCicdExternalGitopsRepoRequest) String() string {
 func (*CheckCicdExternalGitopsRepoRequest) ProtoMessage() {}
 
 func (x *CheckCicdExternalGitopsRepoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[32]
+	mi := &file_cicd_v1_application_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2731,7 +2797,7 @@ func (x *CheckCicdExternalGitopsRepoRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use CheckCicdExternalGitopsRepoRequest.ProtoReflect.Descriptor instead.
 func (*CheckCicdExternalGitopsRepoRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{32}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *CheckCicdExternalGitopsRepoRequest) GetScmSourceId() string {
@@ -2765,7 +2831,7 @@ type CheckCicdExternalGitopsRepoResponse struct {
 
 func (x *CheckCicdExternalGitopsRepoResponse) Reset() {
 	*x = CheckCicdExternalGitopsRepoResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[33]
+	mi := &file_cicd_v1_application_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2777,7 +2843,7 @@ func (x *CheckCicdExternalGitopsRepoResponse) String() string {
 func (*CheckCicdExternalGitopsRepoResponse) ProtoMessage() {}
 
 func (x *CheckCicdExternalGitopsRepoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[33]
+	mi := &file_cicd_v1_application_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2790,7 +2856,7 @@ func (x *CheckCicdExternalGitopsRepoResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use CheckCicdExternalGitopsRepoResponse.ProtoReflect.Descriptor instead.
 func (*CheckCicdExternalGitopsRepoResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{33}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *CheckCicdExternalGitopsRepoResponse) GetSha() string {
@@ -2814,7 +2880,7 @@ type ListCicdVersionsRequest struct {
 
 func (x *ListCicdVersionsRequest) Reset() {
 	*x = ListCicdVersionsRequest{}
-	mi := &file_cicd_v1_application_proto_msgTypes[34]
+	mi := &file_cicd_v1_application_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2826,7 +2892,7 @@ func (x *ListCicdVersionsRequest) String() string {
 func (*ListCicdVersionsRequest) ProtoMessage() {}
 
 func (x *ListCicdVersionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[34]
+	mi := &file_cicd_v1_application_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2839,7 +2905,7 @@ func (x *ListCicdVersionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCicdVersionsRequest.ProtoReflect.Descriptor instead.
 func (*ListCicdVersionsRequest) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{34}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ListCicdVersionsRequest) GetAppId() string {
@@ -2873,7 +2939,7 @@ type ListCicdVersionsResponse struct {
 
 func (x *ListCicdVersionsResponse) Reset() {
 	*x = ListCicdVersionsResponse{}
-	mi := &file_cicd_v1_application_proto_msgTypes[35]
+	mi := &file_cicd_v1_application_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2885,7 +2951,7 @@ func (x *ListCicdVersionsResponse) String() string {
 func (*ListCicdVersionsResponse) ProtoMessage() {}
 
 func (x *ListCicdVersionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cicd_v1_application_proto_msgTypes[35]
+	mi := &file_cicd_v1_application_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2898,7 +2964,7 @@ func (x *ListCicdVersionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCicdVersionsResponse.ProtoReflect.Descriptor instead.
 func (*ListCicdVersionsResponse) Descriptor() ([]byte, []int) {
-	return file_cicd_v1_application_proto_rawDescGZIP(), []int{35}
+	return file_cicd_v1_application_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ListCicdVersionsResponse) GetItems() []*CicdVersion {
@@ -2919,7 +2985,7 @@ var File_cicd_v1_application_proto protoreflect.FileDescriptor
 
 const file_cicd_v1_application_proto_rawDesc = "" +
 	"\n" +
-	"\x19cicd/v1/application.proto\x12\acicd.v1\x1a\x1bbuf/validate/validate.proto\x1a\x13cicd/v1/drift.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x8f\x05\n" +
+	"\x19cicd/v1/application.proto\x12\acicd.v1\x1a\x1bbuf/validate/validate.proto\x1a\x13cicd/v1/drift.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x84\x06\n" +
 	"\x13CicdApplicationSpec\x12'\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\tprojectId\x121\n" +
@@ -2941,10 +3007,14 @@ const file_cicd_v1_application_proto_rawDesc = "" +
 	"cmdb_ci_id\x18\v \x01(\tR\bcmdbCiId\x12S\n" +
 	"\tvariables\x18\f \x03(\v2+.cicd.v1.CicdApplicationSpec.VariablesEntryB\b\xbaH\x05\x9a\x01\x02\x10dR\tvariables\x12\x18\n" +
 	"\aenabled\x18\r \x01(\bR\aenabled\x12*\n" +
-	"\vdescription\x18\x0e \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x1a<\n" +
+	"\vdescription\x18\x0e \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x12A\n" +
+	"\x0eprotected_tags\x18\x0f \x01(\v2\x1a.cicd.v1.CicdProtectedTagsR\rprotectedTags\x120\n" +
+	"\x14clear_protected_tags\x18\x10 \x01(\bR\x12clearProtectedTags\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb5\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"B\n" +
+	"\x11CicdProtectedTags\x12-\n" +
+	"\bpatterns\x18\x01 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x14\"\ar\x05\x10\x01\x18\x80\x01R\bpatterns\"\xb5\x04\n" +
 	"\x0fCicdApplication\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x120\n" +
 	"\x04spec\x18\x02 \x01(\v2\x1c.cicd.v1.CicdApplicationSpecR\x04spec\x12!\n" +
@@ -3226,114 +3296,116 @@ func file_cicd_v1_application_proto_rawDescGZIP() []byte {
 	return file_cicd_v1_application_proto_rawDescData
 }
 
-var file_cicd_v1_application_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_cicd_v1_application_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_cicd_v1_application_proto_goTypes = []any{
 	(*CicdApplicationSpec)(nil),                 // 0: cicd.v1.CicdApplicationSpec
-	(*CicdApplication)(nil),                     // 1: cicd.v1.CicdApplication
-	(*CicdRunBrief)(nil),                        // 2: cicd.v1.CicdRunBrief
-	(*WorkloadRef)(nil),                         // 3: cicd.v1.WorkloadRef
-	(*DeployConfig)(nil),                        // 4: cicd.v1.DeployConfig
-	(*GitOpsDeploy)(nil),                        // 5: cicd.v1.GitOpsDeploy
-	(*DeployStrategy)(nil),                      // 6: cicd.v1.DeployStrategy
-	(*DeployStrategyStep)(nil),                  // 7: cicd.v1.DeployStrategyStep
-	(*FormDeploy)(nil),                          // 8: cicd.v1.FormDeploy
-	(*HelmDeploy)(nil),                          // 9: cicd.v1.HelmDeploy
-	(*CicdAppEnvSpec)(nil),                      // 10: cicd.v1.CicdAppEnvSpec
-	(*CicdAppEnv)(nil),                          // 11: cicd.v1.CicdAppEnv
-	(*DeployTargetBrief)(nil),                   // 12: cicd.v1.DeployTargetBrief
-	(*CicdReleaseBrief)(nil),                    // 13: cicd.v1.CicdReleaseBrief
-	(*CicdVersion)(nil),                         // 14: cicd.v1.CicdVersion
-	(*ListCicdApplicationsRequest)(nil),         // 15: cicd.v1.ListCicdApplicationsRequest
-	(*ListCicdApplicationsResponse)(nil),        // 16: cicd.v1.ListCicdApplicationsResponse
-	(*GetCicdApplicationRequest)(nil),           // 17: cicd.v1.GetCicdApplicationRequest
-	(*GetCicdApplicationResponse)(nil),          // 18: cicd.v1.GetCicdApplicationResponse
-	(*AppEnvBinding)(nil),                       // 19: cicd.v1.AppEnvBinding
-	(*CreateCicdApplicationRequest)(nil),        // 20: cicd.v1.CreateCicdApplicationRequest
-	(*CreateCicdApplicationResponse)(nil),       // 21: cicd.v1.CreateCicdApplicationResponse
-	(*UpdateCicdApplicationRequest)(nil),        // 22: cicd.v1.UpdateCicdApplicationRequest
-	(*UpdateCicdApplicationResponse)(nil),       // 23: cicd.v1.UpdateCicdApplicationResponse
-	(*DeleteCicdApplicationRequest)(nil),        // 24: cicd.v1.DeleteCicdApplicationRequest
-	(*DeleteCicdApplicationResponse)(nil),       // 25: cicd.v1.DeleteCicdApplicationResponse
-	(*DetectCicdRepoRequest)(nil),               // 26: cicd.v1.DetectCicdRepoRequest
-	(*DetectCicdRepoResponse)(nil),              // 27: cicd.v1.DetectCicdRepoResponse
-	(*PutCicdAppEnvRequest)(nil),                // 28: cicd.v1.PutCicdAppEnvRequest
-	(*PutCicdAppEnvResponse)(nil),               // 29: cicd.v1.PutCicdAppEnvResponse
-	(*DeleteCicdAppEnvRequest)(nil),             // 30: cicd.v1.DeleteCicdAppEnvRequest
-	(*DeleteCicdAppEnvResponse)(nil),            // 31: cicd.v1.DeleteCicdAppEnvResponse
-	(*CheckCicdExternalGitopsRepoRequest)(nil),  // 32: cicd.v1.CheckCicdExternalGitopsRepoRequest
-	(*CheckCicdExternalGitopsRepoResponse)(nil), // 33: cicd.v1.CheckCicdExternalGitopsRepoResponse
-	(*ListCicdVersionsRequest)(nil),             // 34: cicd.v1.ListCicdVersionsRequest
-	(*ListCicdVersionsResponse)(nil),            // 35: cicd.v1.ListCicdVersionsResponse
-	nil,                                         // 36: cicd.v1.CicdApplicationSpec.VariablesEntry
-	nil,                                         // 37: cicd.v1.FormDeploy.EnvEntry
-	nil,                                         // 38: cicd.v1.CicdAppEnvSpec.VariablesEntry
-	nil,                                         // 39: cicd.v1.CreateCicdApplicationRequest.TemplateParamsEntry
-	(*timestamppb.Timestamp)(nil),               // 40: google.protobuf.Timestamp
-	(*CicdDrift)(nil),                           // 41: cicd.v1.CicdDrift
+	(*CicdProtectedTags)(nil),                   // 1: cicd.v1.CicdProtectedTags
+	(*CicdApplication)(nil),                     // 2: cicd.v1.CicdApplication
+	(*CicdRunBrief)(nil),                        // 3: cicd.v1.CicdRunBrief
+	(*WorkloadRef)(nil),                         // 4: cicd.v1.WorkloadRef
+	(*DeployConfig)(nil),                        // 5: cicd.v1.DeployConfig
+	(*GitOpsDeploy)(nil),                        // 6: cicd.v1.GitOpsDeploy
+	(*DeployStrategy)(nil),                      // 7: cicd.v1.DeployStrategy
+	(*DeployStrategyStep)(nil),                  // 8: cicd.v1.DeployStrategyStep
+	(*FormDeploy)(nil),                          // 9: cicd.v1.FormDeploy
+	(*HelmDeploy)(nil),                          // 10: cicd.v1.HelmDeploy
+	(*CicdAppEnvSpec)(nil),                      // 11: cicd.v1.CicdAppEnvSpec
+	(*CicdAppEnv)(nil),                          // 12: cicd.v1.CicdAppEnv
+	(*DeployTargetBrief)(nil),                   // 13: cicd.v1.DeployTargetBrief
+	(*CicdReleaseBrief)(nil),                    // 14: cicd.v1.CicdReleaseBrief
+	(*CicdVersion)(nil),                         // 15: cicd.v1.CicdVersion
+	(*ListCicdApplicationsRequest)(nil),         // 16: cicd.v1.ListCicdApplicationsRequest
+	(*ListCicdApplicationsResponse)(nil),        // 17: cicd.v1.ListCicdApplicationsResponse
+	(*GetCicdApplicationRequest)(nil),           // 18: cicd.v1.GetCicdApplicationRequest
+	(*GetCicdApplicationResponse)(nil),          // 19: cicd.v1.GetCicdApplicationResponse
+	(*AppEnvBinding)(nil),                       // 20: cicd.v1.AppEnvBinding
+	(*CreateCicdApplicationRequest)(nil),        // 21: cicd.v1.CreateCicdApplicationRequest
+	(*CreateCicdApplicationResponse)(nil),       // 22: cicd.v1.CreateCicdApplicationResponse
+	(*UpdateCicdApplicationRequest)(nil),        // 23: cicd.v1.UpdateCicdApplicationRequest
+	(*UpdateCicdApplicationResponse)(nil),       // 24: cicd.v1.UpdateCicdApplicationResponse
+	(*DeleteCicdApplicationRequest)(nil),        // 25: cicd.v1.DeleteCicdApplicationRequest
+	(*DeleteCicdApplicationResponse)(nil),       // 26: cicd.v1.DeleteCicdApplicationResponse
+	(*DetectCicdRepoRequest)(nil),               // 27: cicd.v1.DetectCicdRepoRequest
+	(*DetectCicdRepoResponse)(nil),              // 28: cicd.v1.DetectCicdRepoResponse
+	(*PutCicdAppEnvRequest)(nil),                // 29: cicd.v1.PutCicdAppEnvRequest
+	(*PutCicdAppEnvResponse)(nil),               // 30: cicd.v1.PutCicdAppEnvResponse
+	(*DeleteCicdAppEnvRequest)(nil),             // 31: cicd.v1.DeleteCicdAppEnvRequest
+	(*DeleteCicdAppEnvResponse)(nil),            // 32: cicd.v1.DeleteCicdAppEnvResponse
+	(*CheckCicdExternalGitopsRepoRequest)(nil),  // 33: cicd.v1.CheckCicdExternalGitopsRepoRequest
+	(*CheckCicdExternalGitopsRepoResponse)(nil), // 34: cicd.v1.CheckCicdExternalGitopsRepoResponse
+	(*ListCicdVersionsRequest)(nil),             // 35: cicd.v1.ListCicdVersionsRequest
+	(*ListCicdVersionsResponse)(nil),            // 36: cicd.v1.ListCicdVersionsResponse
+	nil,                                         // 37: cicd.v1.CicdApplicationSpec.VariablesEntry
+	nil,                                         // 38: cicd.v1.FormDeploy.EnvEntry
+	nil,                                         // 39: cicd.v1.CicdAppEnvSpec.VariablesEntry
+	nil,                                         // 40: cicd.v1.CreateCicdApplicationRequest.TemplateParamsEntry
+	(*timestamppb.Timestamp)(nil),               // 41: google.protobuf.Timestamp
+	(*CicdDrift)(nil),                           // 42: cicd.v1.CicdDrift
 }
 var file_cicd_v1_application_proto_depIdxs = []int32{
-	36, // 0: cicd.v1.CicdApplicationSpec.variables:type_name -> cicd.v1.CicdApplicationSpec.VariablesEntry
-	0,  // 1: cicd.v1.CicdApplication.spec:type_name -> cicd.v1.CicdApplicationSpec
-	2,  // 2: cicd.v1.CicdApplication.last_run:type_name -> cicd.v1.CicdRunBrief
-	40, // 3: cicd.v1.CicdApplication.create_time:type_name -> google.protobuf.Timestamp
-	40, // 4: cicd.v1.CicdApplication.update_time:type_name -> google.protobuf.Timestamp
-	40, // 5: cicd.v1.CicdRunBrief.create_time:type_name -> google.protobuf.Timestamp
-	40, // 6: cicd.v1.CicdRunBrief.finish_time:type_name -> google.protobuf.Timestamp
-	3,  // 7: cicd.v1.DeployConfig.workload:type_name -> cicd.v1.WorkloadRef
-	9,  // 8: cicd.v1.DeployConfig.helm:type_name -> cicd.v1.HelmDeploy
-	8,  // 9: cicd.v1.DeployConfig.form:type_name -> cicd.v1.FormDeploy
-	5,  // 10: cicd.v1.DeployConfig.gitops:type_name -> cicd.v1.GitOpsDeploy
-	7,  // 11: cicd.v1.DeployStrategy.steps:type_name -> cicd.v1.DeployStrategyStep
-	37, // 12: cicd.v1.FormDeploy.env:type_name -> cicd.v1.FormDeploy.EnvEntry
-	6,  // 13: cicd.v1.FormDeploy.strategy:type_name -> cicd.v1.DeployStrategy
-	4,  // 14: cicd.v1.CicdAppEnvSpec.config:type_name -> cicd.v1.DeployConfig
-	38, // 15: cicd.v1.CicdAppEnvSpec.variables:type_name -> cicd.v1.CicdAppEnvSpec.VariablesEntry
-	10, // 16: cicd.v1.CicdAppEnv.spec:type_name -> cicd.v1.CicdAppEnvSpec
-	13, // 17: cicd.v1.CicdAppEnv.current:type_name -> cicd.v1.CicdReleaseBrief
-	13, // 18: cicd.v1.CicdAppEnv.active:type_name -> cicd.v1.CicdReleaseBrief
-	12, // 19: cicd.v1.CicdAppEnv.targets:type_name -> cicd.v1.DeployTargetBrief
-	41, // 20: cicd.v1.CicdAppEnv.drift:type_name -> cicd.v1.CicdDrift
-	40, // 21: cicd.v1.CicdReleaseBrief.create_time:type_name -> google.protobuf.Timestamp
-	40, // 22: cicd.v1.CicdReleaseBrief.finish_time:type_name -> google.protobuf.Timestamp
-	40, // 23: cicd.v1.CicdVersion.create_time:type_name -> google.protobuf.Timestamp
-	1,  // 24: cicd.v1.ListCicdApplicationsResponse.items:type_name -> cicd.v1.CicdApplication
-	1,  // 25: cicd.v1.GetCicdApplicationResponse.app:type_name -> cicd.v1.CicdApplication
-	11, // 26: cicd.v1.GetCicdApplicationResponse.envs:type_name -> cicd.v1.CicdAppEnv
-	10, // 27: cicd.v1.AppEnvBinding.spec:type_name -> cicd.v1.CicdAppEnvSpec
-	0,  // 28: cicd.v1.CreateCicdApplicationRequest.spec:type_name -> cicd.v1.CicdApplicationSpec
-	39, // 29: cicd.v1.CreateCicdApplicationRequest.template_params:type_name -> cicd.v1.CreateCicdApplicationRequest.TemplateParamsEntry
-	19, // 30: cicd.v1.CreateCicdApplicationRequest.envs:type_name -> cicd.v1.AppEnvBinding
-	1,  // 31: cicd.v1.CreateCicdApplicationResponse.app:type_name -> cicd.v1.CicdApplication
-	0,  // 32: cicd.v1.UpdateCicdApplicationRequest.spec:type_name -> cicd.v1.CicdApplicationSpec
-	1,  // 33: cicd.v1.UpdateCicdApplicationResponse.app:type_name -> cicd.v1.CicdApplication
-	10, // 34: cicd.v1.PutCicdAppEnvRequest.spec:type_name -> cicd.v1.CicdAppEnvSpec
-	11, // 35: cicd.v1.PutCicdAppEnvResponse.env:type_name -> cicd.v1.CicdAppEnv
-	14, // 36: cicd.v1.ListCicdVersionsResponse.items:type_name -> cicd.v1.CicdVersion
-	15, // 37: cicd.v1.CicdApplicationService.ListCicdApplications:input_type -> cicd.v1.ListCicdApplicationsRequest
-	17, // 38: cicd.v1.CicdApplicationService.GetCicdApplication:input_type -> cicd.v1.GetCicdApplicationRequest
-	20, // 39: cicd.v1.CicdApplicationService.CreateCicdApplication:input_type -> cicd.v1.CreateCicdApplicationRequest
-	22, // 40: cicd.v1.CicdApplicationService.UpdateCicdApplication:input_type -> cicd.v1.UpdateCicdApplicationRequest
-	24, // 41: cicd.v1.CicdApplicationService.DeleteCicdApplication:input_type -> cicd.v1.DeleteCicdApplicationRequest
-	26, // 42: cicd.v1.CicdApplicationService.DetectCicdRepo:input_type -> cicd.v1.DetectCicdRepoRequest
-	28, // 43: cicd.v1.CicdApplicationService.PutCicdAppEnv:input_type -> cicd.v1.PutCicdAppEnvRequest
-	30, // 44: cicd.v1.CicdApplicationService.DeleteCicdAppEnv:input_type -> cicd.v1.DeleteCicdAppEnvRequest
-	32, // 45: cicd.v1.CicdApplicationService.CheckCicdExternalGitopsRepo:input_type -> cicd.v1.CheckCicdExternalGitopsRepoRequest
-	34, // 46: cicd.v1.CicdApplicationService.ListCicdVersions:input_type -> cicd.v1.ListCicdVersionsRequest
-	16, // 47: cicd.v1.CicdApplicationService.ListCicdApplications:output_type -> cicd.v1.ListCicdApplicationsResponse
-	18, // 48: cicd.v1.CicdApplicationService.GetCicdApplication:output_type -> cicd.v1.GetCicdApplicationResponse
-	21, // 49: cicd.v1.CicdApplicationService.CreateCicdApplication:output_type -> cicd.v1.CreateCicdApplicationResponse
-	23, // 50: cicd.v1.CicdApplicationService.UpdateCicdApplication:output_type -> cicd.v1.UpdateCicdApplicationResponse
-	25, // 51: cicd.v1.CicdApplicationService.DeleteCicdApplication:output_type -> cicd.v1.DeleteCicdApplicationResponse
-	27, // 52: cicd.v1.CicdApplicationService.DetectCicdRepo:output_type -> cicd.v1.DetectCicdRepoResponse
-	29, // 53: cicd.v1.CicdApplicationService.PutCicdAppEnv:output_type -> cicd.v1.PutCicdAppEnvResponse
-	31, // 54: cicd.v1.CicdApplicationService.DeleteCicdAppEnv:output_type -> cicd.v1.DeleteCicdAppEnvResponse
-	33, // 55: cicd.v1.CicdApplicationService.CheckCicdExternalGitopsRepo:output_type -> cicd.v1.CheckCicdExternalGitopsRepoResponse
-	35, // 56: cicd.v1.CicdApplicationService.ListCicdVersions:output_type -> cicd.v1.ListCicdVersionsResponse
-	47, // [47:57] is the sub-list for method output_type
-	37, // [37:47] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	37, // 0: cicd.v1.CicdApplicationSpec.variables:type_name -> cicd.v1.CicdApplicationSpec.VariablesEntry
+	1,  // 1: cicd.v1.CicdApplicationSpec.protected_tags:type_name -> cicd.v1.CicdProtectedTags
+	0,  // 2: cicd.v1.CicdApplication.spec:type_name -> cicd.v1.CicdApplicationSpec
+	3,  // 3: cicd.v1.CicdApplication.last_run:type_name -> cicd.v1.CicdRunBrief
+	41, // 4: cicd.v1.CicdApplication.create_time:type_name -> google.protobuf.Timestamp
+	41, // 5: cicd.v1.CicdApplication.update_time:type_name -> google.protobuf.Timestamp
+	41, // 6: cicd.v1.CicdRunBrief.create_time:type_name -> google.protobuf.Timestamp
+	41, // 7: cicd.v1.CicdRunBrief.finish_time:type_name -> google.protobuf.Timestamp
+	4,  // 8: cicd.v1.DeployConfig.workload:type_name -> cicd.v1.WorkloadRef
+	10, // 9: cicd.v1.DeployConfig.helm:type_name -> cicd.v1.HelmDeploy
+	9,  // 10: cicd.v1.DeployConfig.form:type_name -> cicd.v1.FormDeploy
+	6,  // 11: cicd.v1.DeployConfig.gitops:type_name -> cicd.v1.GitOpsDeploy
+	8,  // 12: cicd.v1.DeployStrategy.steps:type_name -> cicd.v1.DeployStrategyStep
+	38, // 13: cicd.v1.FormDeploy.env:type_name -> cicd.v1.FormDeploy.EnvEntry
+	7,  // 14: cicd.v1.FormDeploy.strategy:type_name -> cicd.v1.DeployStrategy
+	5,  // 15: cicd.v1.CicdAppEnvSpec.config:type_name -> cicd.v1.DeployConfig
+	39, // 16: cicd.v1.CicdAppEnvSpec.variables:type_name -> cicd.v1.CicdAppEnvSpec.VariablesEntry
+	11, // 17: cicd.v1.CicdAppEnv.spec:type_name -> cicd.v1.CicdAppEnvSpec
+	14, // 18: cicd.v1.CicdAppEnv.current:type_name -> cicd.v1.CicdReleaseBrief
+	14, // 19: cicd.v1.CicdAppEnv.active:type_name -> cicd.v1.CicdReleaseBrief
+	13, // 20: cicd.v1.CicdAppEnv.targets:type_name -> cicd.v1.DeployTargetBrief
+	42, // 21: cicd.v1.CicdAppEnv.drift:type_name -> cicd.v1.CicdDrift
+	41, // 22: cicd.v1.CicdReleaseBrief.create_time:type_name -> google.protobuf.Timestamp
+	41, // 23: cicd.v1.CicdReleaseBrief.finish_time:type_name -> google.protobuf.Timestamp
+	41, // 24: cicd.v1.CicdVersion.create_time:type_name -> google.protobuf.Timestamp
+	2,  // 25: cicd.v1.ListCicdApplicationsResponse.items:type_name -> cicd.v1.CicdApplication
+	2,  // 26: cicd.v1.GetCicdApplicationResponse.app:type_name -> cicd.v1.CicdApplication
+	12, // 27: cicd.v1.GetCicdApplicationResponse.envs:type_name -> cicd.v1.CicdAppEnv
+	11, // 28: cicd.v1.AppEnvBinding.spec:type_name -> cicd.v1.CicdAppEnvSpec
+	0,  // 29: cicd.v1.CreateCicdApplicationRequest.spec:type_name -> cicd.v1.CicdApplicationSpec
+	40, // 30: cicd.v1.CreateCicdApplicationRequest.template_params:type_name -> cicd.v1.CreateCicdApplicationRequest.TemplateParamsEntry
+	20, // 31: cicd.v1.CreateCicdApplicationRequest.envs:type_name -> cicd.v1.AppEnvBinding
+	2,  // 32: cicd.v1.CreateCicdApplicationResponse.app:type_name -> cicd.v1.CicdApplication
+	0,  // 33: cicd.v1.UpdateCicdApplicationRequest.spec:type_name -> cicd.v1.CicdApplicationSpec
+	2,  // 34: cicd.v1.UpdateCicdApplicationResponse.app:type_name -> cicd.v1.CicdApplication
+	11, // 35: cicd.v1.PutCicdAppEnvRequest.spec:type_name -> cicd.v1.CicdAppEnvSpec
+	12, // 36: cicd.v1.PutCicdAppEnvResponse.env:type_name -> cicd.v1.CicdAppEnv
+	15, // 37: cicd.v1.ListCicdVersionsResponse.items:type_name -> cicd.v1.CicdVersion
+	16, // 38: cicd.v1.CicdApplicationService.ListCicdApplications:input_type -> cicd.v1.ListCicdApplicationsRequest
+	18, // 39: cicd.v1.CicdApplicationService.GetCicdApplication:input_type -> cicd.v1.GetCicdApplicationRequest
+	21, // 40: cicd.v1.CicdApplicationService.CreateCicdApplication:input_type -> cicd.v1.CreateCicdApplicationRequest
+	23, // 41: cicd.v1.CicdApplicationService.UpdateCicdApplication:input_type -> cicd.v1.UpdateCicdApplicationRequest
+	25, // 42: cicd.v1.CicdApplicationService.DeleteCicdApplication:input_type -> cicd.v1.DeleteCicdApplicationRequest
+	27, // 43: cicd.v1.CicdApplicationService.DetectCicdRepo:input_type -> cicd.v1.DetectCicdRepoRequest
+	29, // 44: cicd.v1.CicdApplicationService.PutCicdAppEnv:input_type -> cicd.v1.PutCicdAppEnvRequest
+	31, // 45: cicd.v1.CicdApplicationService.DeleteCicdAppEnv:input_type -> cicd.v1.DeleteCicdAppEnvRequest
+	33, // 46: cicd.v1.CicdApplicationService.CheckCicdExternalGitopsRepo:input_type -> cicd.v1.CheckCicdExternalGitopsRepoRequest
+	35, // 47: cicd.v1.CicdApplicationService.ListCicdVersions:input_type -> cicd.v1.ListCicdVersionsRequest
+	17, // 48: cicd.v1.CicdApplicationService.ListCicdApplications:output_type -> cicd.v1.ListCicdApplicationsResponse
+	19, // 49: cicd.v1.CicdApplicationService.GetCicdApplication:output_type -> cicd.v1.GetCicdApplicationResponse
+	22, // 50: cicd.v1.CicdApplicationService.CreateCicdApplication:output_type -> cicd.v1.CreateCicdApplicationResponse
+	24, // 51: cicd.v1.CicdApplicationService.UpdateCicdApplication:output_type -> cicd.v1.UpdateCicdApplicationResponse
+	26, // 52: cicd.v1.CicdApplicationService.DeleteCicdApplication:output_type -> cicd.v1.DeleteCicdApplicationResponse
+	28, // 53: cicd.v1.CicdApplicationService.DetectCicdRepo:output_type -> cicd.v1.DetectCicdRepoResponse
+	30, // 54: cicd.v1.CicdApplicationService.PutCicdAppEnv:output_type -> cicd.v1.PutCicdAppEnvResponse
+	32, // 55: cicd.v1.CicdApplicationService.DeleteCicdAppEnv:output_type -> cicd.v1.DeleteCicdAppEnvResponse
+	34, // 56: cicd.v1.CicdApplicationService.CheckCicdExternalGitopsRepo:output_type -> cicd.v1.CheckCicdExternalGitopsRepoResponse
+	36, // 57: cicd.v1.CicdApplicationService.ListCicdVersions:output_type -> cicd.v1.ListCicdVersionsResponse
+	48, // [48:58] is the sub-list for method output_type
+	38, // [38:48] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_cicd_v1_application_proto_init() }
@@ -3342,15 +3414,15 @@ func file_cicd_v1_application_proto_init() {
 		return
 	}
 	file_cicd_v1_drift_proto_init()
-	file_cicd_v1_application_proto_msgTypes[7].OneofWrappers = []any{}
-	file_cicd_v1_application_proto_msgTypes[15].OneofWrappers = []any{}
+	file_cicd_v1_application_proto_msgTypes[8].OneofWrappers = []any{}
+	file_cicd_v1_application_proto_msgTypes[16].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cicd_v1_application_proto_rawDesc), len(file_cicd_v1_application_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   40,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

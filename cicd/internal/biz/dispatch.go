@@ -406,7 +406,8 @@ func (uc *RunnerUsecase) buildTask(ctx context.Context, c *Claimed, leaseToken s
 	return task, "", nil
 }
 
-// protectedRun 报告运行是否来自受保护的引用：发布运行恒受保护；合并请求不受保护；标签与应用缺省分支受保护；
+// protectedRun 报告运行是否来自受保护的引用：发布运行恒受保护；合并请求不受保护；应用缺省分支受保护；标签按应用的
+// 受保护标签规则判（未配置 = 所有标签受保护，见 cc.TagProtected）；
 // 没有应用的工具流水线按手动 / 定时 / API 触发视为受保护（只有有权限的人能触发）。
 func protectedRun(ev *cc.Event, trigger int32, app *Application) bool {
 	if trigger == cc.TriggerRelease {
@@ -418,7 +419,10 @@ func protectedRun(ev *cc.Event, trigger int32, app *Application) bool {
 	if app == nil {
 		return trigger == cc.TriggerManual || trigger == cc.TriggerSchedule || trigger == cc.TriggerAPI
 	}
-	return ev.Tag != "" || (ev.Branch != "" && ev.Branch == app.DefaultBranch)
+	if ev.Tag != "" {
+		return cc.TagProtected(app.ProtectedTags, ev.Tag)
+	}
+	return ev.Branch != "" && ev.Branch == app.DefaultBranch
 }
 
 // gitUserFor 令牌认证用的用户名：GitLab 用 oauth2，其余平台只看令牌。

@@ -23,12 +23,13 @@ var (
 const credentialColumns = `c.id::text, c.name, c.type, c.username, c.become_method, c.become_user, c.become_secret IS NOT NULL,
 	c.fingerprint, c.description,
 	(SELECT count(*) FROM job_template t WHERE t.credential_id = c.id AND t.delete_time IS NULL),
-	c.version, c.create_time, c.update_time, COALESCE(c.update_user::text, '')`
+	c.version, c.create_time, c.update_time, COALESCE(c.update_user::text, ''), c.allowed_role_ids::text[]`
 
 func scanCredential(scan func(dest ...any) error) (*biz.Credential, error) {
 	var c biz.Credential
 	if err := scan(&c.ID, &c.Name, &c.Type, &c.Username, &c.BecomeMethod, &c.BecomeUser, &c.HasBecomeSecret,
-		&c.Fingerprint, &c.Description, &c.TemplateCount, &c.Version, &c.CreateTime, &c.UpdateTime, &c.UpdateUser); err != nil {
+		&c.Fingerprint, &c.Description, &c.TemplateCount, &c.Version, &c.CreateTime, &c.UpdateTime, &c.UpdateUser,
+		&c.AllowedRoleIDs); err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -104,6 +105,14 @@ func (r *credentialRepo) ListOptions(ctx context.Context) ([]*biz.Credential, er
 	return items, rows.Err()
 }
 
+// roleIDs 使用范围的入库形式：nil 也写成空数组（列为 NOT NULL）。
+func roleIDs(ids []string) []string {
+	if ids == nil {
+		return []string{}
+	}
+	return ids
+}
+
 func credentialWriteErr(err error, what string) error {
 	if dbx.IsUniqueViolation(err, "uk_job_credential_name") {
 		return biz.ErrCredentialNameExists
@@ -115,10 +124,10 @@ func credentialWriteErr(err error, what string) error {
 func (r *credentialRepo) Create(ctx context.Context, c *biz.Credential, secret, becomeSecret []byte, actor string) error {
 	_, err := r.data.Pool.Exec(ctx,
 		`INSERT INTO job_credential (id, name, type, username, secret, become_method, become_user, become_secret,
-		   fingerprint, description, create_user, update_user)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
+		   fingerprint, description, create_user, update_user, allowed_role_ids)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12::uuid[])`,
 		c.ID, c.Name, c.Type, c.Username, secret, c.BecomeMethod, c.BecomeUser, dbx.NilIfEmptyBytes(becomeSecret),
-		c.Fingerprint, c.Description, dbx.NilIfEmpty(actor))
+		c.Fingerprint, c.Description, dbx.NilIfEmpty(actor), roleIDs(c.AllowedRoleIDs))
 	if err != nil {
 		return credentialWriteErr(err, "insert")
 	}
@@ -138,10 +147,11 @@ func (r *credentialRepo) Update(ctx context.Context, c *biz.Credential, secret, 
 			`UPDATE job_credential SET name = $2, type = $3, username = $4,
 			   secret = CASE WHEN $5 THEN $6::bytea ELSE secret END, become_method = $7, become_user = $8,
 			   become_secret = CASE WHEN $9 THEN $10::bytea ELSE become_secret END, fingerprint = $11, description = $12,
-			   version = version + 1, update_time = now(), update_user = $13
+			   allowed_role_ids = $14::uuid[], version = version + 1, update_time = now(), update_user = $13
 			 WHERE id = $1`,
 			c.ID, c.Name, c.Type, c.Username, secret.Set, dbx.NilIfEmptyBytes(secret.Sealed), c.BecomeMethod, c.BecomeUser,
-			becomeSecret.Set, dbx.NilIfEmptyBytes(becomeSecret.Sealed), c.Fingerprint, c.Description, dbx.NilIfEmpty(actor)); err != nil {
+			becomeSecret.Set, dbx.NilIfEmptyBytes(becomeSecret.Sealed), c.Fingerprint, c.Description, dbx.NilIfEmpty(actor),
+			roleIDs(c.AllowedRoleIDs)); err != nil {
 			return credentialWriteErr(err, "update")
 		}
 		return nil

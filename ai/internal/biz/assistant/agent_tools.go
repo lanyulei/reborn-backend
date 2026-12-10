@@ -64,6 +64,10 @@ func (r *run) execute(ctx context.Context, tc *ToolCall) error {
 			// 外部数据：先脱敏再包装（包装后的整包在 settle 里还会按上限截断），并记下本会话已读过外部数据。
 			out = wrapExternal(MaskJSON(out))
 			r.markTainted(ctx)
+		} else if aicontract.ReturnsUserContent(*spec) {
+			// 返回里有用户可写的自由文本（工单正文 / 评论、故障时间线、知识库正文等）：输出原样回灌，只记下本会话读过
+			// 用户内容——之后的写操作不再自动放行。
+			r.markUntrusted(ctx)
 		}
 		return r.settle(ctx, tc, ToolStatusSucceeded, out, "")
 	case res.StatusCode == http.StatusUnauthorized:

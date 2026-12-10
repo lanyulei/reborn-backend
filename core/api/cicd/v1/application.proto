@@ -132,6 +132,26 @@ message CicdApplicationSpec {
   map<string, string> variables = 12 [(buf.validate.field).map.max_pairs = 100];
   bool enabled = 13;
   string description = 14 [(buf.validate.field).string.max_len = 255];
+  // protected_tags 受保护标签规则，可选。不传 = 不改动（新建时即未配置）；未配置时所有标签都按受保护引用对待（缺省行为）。
+  // 传了就以其中的通配规则为准：只有匹配的标签才拿得到受保护的凭据与环境，patterns 为空表示所有标签都不受保护。
+  // 修改须具备项目管理档。响应里未配置时不返回本字段。
+  CicdProtectedTags protected_tags = 15;
+  // clear_protected_tags 为 true 时清除已配置的规则、恢复缺省（所有标签受保护）；不能与 protected_tags 同时传。只写。
+  bool clear_protected_tags = 16;
+}
+
+// CicdProtectedTags 受保护标签规则。
+message CicdProtectedTags {
+  // patterns 标签通配规则（* 匹配任意一段字符，如 v*、release-*），至多 20 条。
+  repeated string patterns = 1 [(buf.validate.field).repeated = {
+    max_items: 20
+    items: {
+      string: {
+        min_len: 1
+        max_len: 128
+      }
+    }
+  }];
 }
 
 // CicdApplication 应用。
