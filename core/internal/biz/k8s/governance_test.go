@@ -98,6 +98,22 @@ func (r govTokenRepo) Revoke(_ context.Context, id, owner, _ string, _ *AuditEnt
 	return n, nil
 }
 
+func (r govTokenRepo) CreateSession(_ context.Context, t *KubeToken, hash []byte) error {
+	r.f.created = append(r.f.created, t)
+	r.f.tokens[t.ID] = &KubeTokenAuth{
+		ID: t.ID, UserID: t.UserID, ClusterID: t.ClusterID, Hash: hash, ExpireTime: t.ExpireTime, ClusterEnabled: true, Kind: t.Kind,
+	}
+	return nil
+}
+
+func (r govTokenRepo) RevokeSession(_ context.Context, id string) error {
+	if t := r.f.tokens[id]; t != nil {
+		t.Revoked = true
+		r.f.revoked = append(r.f.revoked, id)
+	}
+	return nil
+}
+
 func newGov(t *testing.T) (*GovernanceUsecase, *govFakes, *time.Time) {
 	t.Helper()
 	f := &govFakes{
@@ -364,5 +380,83 @@ func TestKubeTokenConnectionCap(t *testing.T) {
 	}
 	if _, err := uc.AuthorizeKube(ctx, out.Secret, govCluster, "GET", "/api/v1/pods", ""); !isReason(err, v1.ErrorReason_K8S_TOO_MANY_STREAMS) {
 		t.Fatalf("double release must free only one slot: err = %v", err)
+	}
+}
+
+// 集群终端的会话令牌：按集群与全局配置取镜像和平台地址；经它发起的请求带上「终端」来路；会话结束（令牌
+// 被判为已吊销）后立即失效。容器终端的开票接口不能开出集群终端的票据。
+func TestClusterTerminalToken(t *testing.T) {
+	uc, f, _ := newGov(t)
+	ctx := context.Background()
+	c := f.clusters[govCluster]
+	id := kc.Identity{UserID: govUser, Username: "alice"}
+
+	spec, err := uc.issueShell(ctx, id, c)
+	if err != nil {
+		t.Fatalf("issueShell: %v", err)
+	}
+	if spec.Image != kc.DefaultShellImage || spec.Server != "https://ops.example.com"+KubeProxyPath(govCluster) || spec.ClusterName != c.Name {
+		t.Fatalf("unexpected defaults: %+v", spec)
+	}
+	if got := f.created[len(f.created)-1]; got.Kind != kc.KubeTokenTerminal || got.ID != spec.TokenID {
+		t.Fatalf("session token must be of the terminal kind: %+v", got)
+	}
+
+	withOverride := *c
+	withOverride.ShellImage, withOverride.ShellPullSecret, withOverride.ShellServerURL = "registry.local/tools/kubectl:1.33", "regcred", "https://ops.internal:8000"
+	over, err := uc.issueShell(ctx, id, &withOverride)
+	if err != nil {
+		t.Fatalf("issueShell with overrides: %v", err)
+	}
+	if over.Image != withOverride.ShellImage || over.PullSecret != "regcred" || over.Server != "https://ops.internal:8000"+KubeProxyPath(govCluster) {
+		t.Fatalf("cluster overrides not applied: %+v", over)
+	}
+
+	route, err := uc.AuthorizeKube(ctx, spec.Token, govCluster, http.MethodGet, "/api/v1/pods", "10.0.0.9")
+	if err != nil {
+		t.Fatalf("AuthorizeKube: %v", err)
+	}
+	h, err := route.Sign(http.MethodGet, "/x")
+	route.Release()
+	if err != nil || h.Get(kc.KubeViaHeader) != kc.AuditViaTerminal || h.Get(kc.KubeTokenHeader) != spec.TokenID {
+		t.Fatalf("terminal requests must be marked: %v %v", h, err)
+	}
+
+	uc.revokeShell(ctx, spec.TokenID)
+	if _, err := uc.AuthorizeKube(ctx, spec.Token, govCluster, http.MethodGet, "/api/v1/pods", "10.0.0.9"); err == nil {
+		t.Fatal("a session token must stop working once the session is over")
+	}
+
+	if _, err := uc.planes.OpenExecTicket(ctx, Caller{UserID: govUser}, govCluster, kc.ExecParams{Namespace: "default", Pod: "p", Kind: kc.ExecKindCluster}); err == nil {
+		t.Fatal("the pod terminal endpoint must not issue cluster terminal tickets")
+	}
+
+	uc.opts.ServerURL = ""
+	if _, err := uc.shellServer(c); err != ErrShellUnconfigured {
+		t.Fatalf("want ErrShellUnconfigured, got %v", err)
+	}
+	// 明文 HTTP 的平台地址也接受：令牌由工具容器里的本地转发带上。
+	uc.opts.ServerURL = "http://ops.example.com/"
+	if got, err := uc.shellServer(c); err != nil || got != "http://ops.example.com" {
+		t.Fatalf("a plain-http platform address must be accepted, got %q %v", got, err)
+	}
+}
+
+func TestNormalizeShell(t *testing.T) {
+	ok := ClusterInput{ShellImage: " harbor.local:5000/ops/k8s-shell:v1@sha256:abc ", ShellPullSecret: "regcred", ShellServerURL: "https://ops.internal/"}
+	if err := ok.normalizeShell(); err != nil || ok.ShellServerURL != "https://ops.internal" || strings.HasPrefix(ok.ShellImage, " ") {
+		t.Fatalf("valid settings rejected or not normalised: %v %+v", err, ok)
+	}
+	for _, bad := range []ClusterInput{
+		{ShellImage: "busybox; rm -rf /"},
+		{ShellImage: "a b"},
+		{ShellPullSecret: "Not_A_Name"},
+		{ShellServerURL: "ftp://ops"},
+		{ShellServerURL: "https://user:pw@ops"},
+		{ShellServerURL: "https://ops/?x=1"},
+	} {
+		if err := bad.normalizeShell(); err == nil {
+			t.Errorf("accepted invalid terminal settings: %+v", bad)
+		}
 	}
 }

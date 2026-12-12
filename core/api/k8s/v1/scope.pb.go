@@ -310,10 +310,10 @@ const file_k8s_v1_scope_proto_rawDesc = "" +
 	"\arole_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06roleId\x126\n" +
 	"\x05items\x18\x02 \x03(\v2\x15.k8s.v1.RoleScopeItemB\t\xbaH\x06\x92\x01\x03\x10\xf4\x03R\x05items\"G\n" +
 	"\x18ReplaceRoleScopeResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.k8s.v1.RoleScopeItemR\x05items2\xf8\x02\n" +
-	"\x0fK8sScopeService\x12\xa7\x01\n" +
-	"\fGetRoleScope\x12\x1b.k8s.v1.GetRoleScopeRequest\x1a\x1c.k8s.v1.GetRoleScopeResponse\"\\\xc2\xf3\x18\x1e查看容器平台数据范围\xca\xf3\x18\x18k8s.scope.get_role_scope\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/role-scope\x12\xba\x01\n" +
-	"\x10ReplaceRoleScope\x12\x1f.k8s.v1.ReplaceRoleScopeRequest\x1a .k8s.v1.ReplaceRoleScopeResponse\"c\xc2\xf3\x18\x1e配置容器平台数据范围\xca\xf3\x18\x1ck8s.scope.replace_role_scope\x82\xd3\xe4\x93\x02\x1b:\x01*\x1a\x16/api/v1/k8s/role-scopeB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
+	"\x05items\x18\x01 \x03(\v2\x15.k8s.v1.RoleScopeItemR\x05items2\x80\x03\n" +
+	"\x0fK8sScopeService\x12\xab\x01\n" +
+	"\fGetRoleScope\x12\x1b.k8s.v1.GetRoleScopeRequest\x1a\x1c.k8s.v1.GetRoleScopeResponse\"`\xc2\xf3\x18\x1e查看容器平台数据范围\xca\xf3\x18\x18k8s.scope.get_role_scope\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/role-scope\x12\xbe\x01\n" +
+	"\x10ReplaceRoleScope\x12\x1f.k8s.v1.ReplaceRoleScopeRequest\x1a .k8s.v1.ReplaceRoleScopeResponse\"g\xc2\xf3\x18\x1e配置容器平台数据范围\xca\xf3\x18\x1ck8s.scope.replace_role_scope\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1b:\x01*\x1a\x16/api/v1/k8s/role-scopeB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
 
 var (
 	file_k8s_v1_scope_proto_rawDescOnce sync.Once

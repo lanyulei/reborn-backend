@@ -1974,15 +1974,15 @@ const file_k8s_v1_governance_proto_rawDesc = "" +
 	"\x15UploadPodFileResponse\x12\x12\n" +
 	"\x04size\x18\x01 \x01(\x03R\x04size\"\x1c\n" +
 	"\x1aCheckDebugContainerRequest\"\x1d\n" +
-	"\x1bCheckDebugContainerResponse2\xcf\r\n" +
+	"\x1bCheckDebugContainerResponse2\xe7\r\n" +
 	"\x14K8sGovernanceService\x12\xcc\x01\n" +
-	"\x0fIssueKubeconfig\x12\x1e.k8s.v1.IssueKubeconfigRequest\x1a\x1f.k8s.v1.IssueKubeconfigResponse\"x\xc2\xf3\x18\x17签发限时 kubeconfig\xca\xf3\x18\x1fk8s.governance.issue_kubeconfig\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x020:\x01*\"+/api/v1/k8s/cluster/{cluster_id}/kubeconfig\x12\xad\x01\n" +
-	"\x0eListKubeTokens\x12\x1d.k8s.v1.ListKubeTokensRequest\x1a\x1e.k8s.v1.ListKubeTokensResponse\"\\\xc2\xf3\x18\x17查询限时 kubeconfig\xca\xf3\x18\x1fk8s.governance.list_kube_tokens\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/kube-token\x12\xc0\x01\n" +
-	"\x0fRevokeKubeToken\x12\x1e.k8s.v1.RevokeKubeTokenRequest\x1a\x1f.k8s.v1.RevokeKubeTokenResponse\"l\xc2\xf3\x18\x17吊销限时 kubeconfig\xca\xf3\x18 k8s.governance.revoke_kube_token\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/k8s/kube-token/{id}:revoke\x12\xe5\x01\n" +
-	"\x14RevokeUserKubeTokens\x12#.k8s.v1.RevokeUserKubeTokensRequest\x1a$.k8s.v1.RevokeUserKubeTokensResponse\"\x81\x01\xc2\xf3\x18&吊销用户的全部限时 kubeconfig\xca\xf3\x18&k8s.governance.revoke_user_kube_tokens\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/k8s/kube-token:revoke-user\x12\xb8\x01\n" +
-	"\x12ListInspectionRuns\x12!.k8s.v1.ListInspectionRunsRequest\x1a\".k8s.v1.ListInspectionRunsResponse\"[\xc2\xf3\x18\x12查询巡检记录\xca\xf3\x18#k8s.governance.list_inspection_runs\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/inspection\x12\xb5\x01\n" +
-	"\x10GetInspectionRun\x12\x1f.k8s.v1.GetInspectionRunRequest\x1a .k8s.v1.GetInspectionRunResponse\"^\xc2\xf3\x18\x12查看巡检记录\xca\xf3\x18!k8s.governance.get_inspection_run\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/k8s/inspection/{id}\x12\xa0\x01\n" +
-	"\rRunInspection\x12\x1c.k8s.v1.RunInspectionRequest\x1a\x1d.k8s.v1.RunInspectionResponse\"R\xc2\xf3\x18\f执行巡检\xca\xf3\x18\x1dk8s.governance.run_inspection\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/k8s/inspection\x12\xb2\x01\n" +
+	"\x0fIssueKubeconfig\x12\x1e.k8s.v1.IssueKubeconfigRequest\x1a\x1f.k8s.v1.IssueKubeconfigResponse\"x\xc2\xf3\x18\x17签发限时 kubeconfig\xca\xf3\x18\x1fk8s.governance.issue_kubeconfig\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x020:\x01*\"+/api/v1/k8s/cluster/{cluster_id}/kubeconfig\x12\xb1\x01\n" +
+	"\x0eListKubeTokens\x12\x1d.k8s.v1.ListKubeTokensRequest\x1a\x1e.k8s.v1.ListKubeTokensResponse\"`\xc2\xf3\x18\x17查询限时 kubeconfig\xca\xf3\x18\x1fk8s.governance.list_kube_tokens\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/kube-token\x12\xc4\x01\n" +
+	"\x0fRevokeKubeToken\x12\x1e.k8s.v1.RevokeKubeTokenRequest\x1a\x1f.k8s.v1.RevokeKubeTokenResponse\"p\xc2\xf3\x18\x17吊销限时 kubeconfig\xca\xf3\x18 k8s.governance.revoke_kube_token\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/k8s/kube-token/{id}:revoke\x12\xe9\x01\n" +
+	"\x14RevokeUserKubeTokens\x12#.k8s.v1.RevokeUserKubeTokensRequest\x1a$.k8s.v1.RevokeUserKubeTokensResponse\"\x85\x01\xc2\xf3\x18&吊销用户的全部限时 kubeconfig\xca\xf3\x18&k8s.governance.revoke_user_kube_tokens\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/k8s/kube-token:revoke-user\x12\xbc\x01\n" +
+	"\x12ListInspectionRuns\x12!.k8s.v1.ListInspectionRunsRequest\x1a\".k8s.v1.ListInspectionRunsResponse\"_\xc2\xf3\x18\x12查询巡检记录\xca\xf3\x18#k8s.governance.list_inspection_runs\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/inspection\x12\xb9\x01\n" +
+	"\x10GetInspectionRun\x12\x1f.k8s.v1.GetInspectionRunRequest\x1a .k8s.v1.GetInspectionRunResponse\"b\xc2\xf3\x18\x12查看巡检记录\xca\xf3\x18!k8s.governance.get_inspection_run\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/k8s/inspection/{id}\x12\xa4\x01\n" +
+	"\rRunInspection\x12\x1c.k8s.v1.RunInspectionRequest\x1a\x1d.k8s.v1.RunInspectionResponse\"V\xc2\xf3\x18\f执行巡检\xca\xf3\x18\x1dk8s.governance.run_inspection\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/v1/k8s/inspection\x12\xb2\x01\n" +
 	"\rGetExecRecord\x12\x1c.k8s.v1.GetExecRecordRequest\x1a\x1d.k8s.v1.GetExecRecordResponse\"d\xc2\xf3\x18\x12回放终端录制\xca\xf3\x18\x1ek8s.governance.get_exec_record\x82\xd3\xe4\x93\x02&\x12$/api/v1/k8s/exec-session/{id}/record\x12\xc1\x01\n" +
 	"\x13CheckDebugContainer\x12\".k8s.v1.CheckDebugContainerRequest\x1a#.k8s.v1.CheckDebugContainerResponse\"a\xc2\xf3\x18\x12使用调试容器\xca\xf3\x18$k8s.governance.check_debug_container\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/k8s/debug-container2\xa3\x03\n" +
 	"\x0eK8sFileService\x12\xc5\x01\n" +

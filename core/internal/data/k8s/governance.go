@@ -26,7 +26,10 @@ var (
 
 // NewGovOptions 治理类配置（k8s.kubeconfig）。
 func NewGovOptions(c *conf.K8S) biz.GovOptions {
-	return biz.GovOptions{ServerURL: c.GetKubeconfig().GetServerUrl(), MaxTTL: c.GetKubeconfig().GetMaxTtl().AsDuration()}
+	return biz.GovOptions{
+		ServerURL: c.GetKubeconfig().GetServerUrl(), MaxTTL: c.GetKubeconfig().GetMaxTtl().AsDuration(),
+		CACert: c.GetKubeconfig().GetCaCert(), ShellImage: c.GetShell().GetImage(),
+	}
 }
 
 // govRepo 限时 kubeconfig 令牌（k8s_kube_token）。
@@ -46,26 +49,58 @@ func (r *govRepo) Create(ctx context.Context, t *biz.KubeToken, hash []byte, lim
 		}
 		var n int
 		if err := tx.QueryRow(ctx,
-			"SELECT count(*) FROM k8s_kube_token WHERE user_id = $1 AND revoke_time IS NULL AND expire_time > now()", t.UserID).Scan(&n); err != nil {
+			"SELECT count(*) FROM k8s_kube_token WHERE user_id = $1 AND kind = $2 AND revoke_time IS NULL AND expire_time > now()",
+			t.UserID, kc.KubeTokenKubeconfig).Scan(&n); err != nil {
 			return fmt.Errorf("count kube tokens: %w", err)
 		}
 		if n >= limit {
 			return biz.ErrKubeTokenLimit
 		}
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO k8s_kube_token (id, user_id, username, cluster_id, token_hash, note, expire_time, create_time)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			t.ID, t.UserID, t.Username, t.ClusterID, hash, t.Note, t.ExpireTime, t.CreateTime); err != nil {
+			`INSERT INTO k8s_kube_token (id, user_id, username, cluster_id, token_hash, note, expire_time, create_time, kind)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			t.ID, t.UserID, t.Username, t.ClusterID, hash, t.Note, t.ExpireTime, t.CreateTime, kc.KubeTokenKubeconfig); err != nil {
 			return fmt.Errorf("insert kube token: %w", err)
 		}
 		return insertAudit(ctx, tx, audit, t.ClusterID, t.ClusterName, t.ID)
 	})
 }
 
-// List implements biz.KubeTokenRepo.
+// CreateSession implements biz.KubeTokenRepo。
+func (r *govRepo) CreateSession(ctx context.Context, t *biz.KubeToken, hash []byte) error {
+	if _, err := r.data.Pool.Exec(ctx,
+		`INSERT INTO k8s_kube_token (id, user_id, username, cluster_id, token_hash, note, expire_time, create_time, kind)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		t.ID, t.UserID, clipRunes(t.Username, 64), t.ClusterID, hash, t.Note, t.ExpireTime, t.CreateTime, kc.KubeTokenTerminal); err != nil {
+		return fmt.Errorf("insert terminal session token: %w", err)
+	}
+	// 顺手清掉过期的会话令牌：它们不出现在任何列表里，每开一次终端就多一行，不清会一直涨。过期的令牌本来就
+	// 通不过校验，删掉不影响任何会话；审计与会话记录里留着的只是它的 ID。清理失败不影响本次签发。
+	_, _ = r.data.Pool.Exec(ctx, "DELETE FROM k8s_kube_token WHERE kind = $1 AND expire_time < now()", kc.KubeTokenTerminal)
+	return nil
+}
+
+// RevokeSession implements biz.KubeTokenRepo。
+func (r *govRepo) RevokeSession(ctx context.Context, id string) error {
+	if _, err := r.data.Pool.Exec(ctx,
+		"UPDATE k8s_kube_token SET revoke_time = now() WHERE id = $1 AND kind = $2 AND revoke_time IS NULL", id, kc.KubeTokenTerminal); err != nil {
+		return fmt.Errorf("revoke terminal session token: %w", err)
+	}
+	return nil
+}
+
+// clipRunes 按字符截断（冗余的用户名列有长度上限）。
+func clipRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// List implements biz.KubeTokenRepo。只列限时 kubeconfig：集群终端的会话令牌随会话生灭，不是用户管理的凭证。
 func (r *govRepo) List(ctx context.Context, f biz.KubeTokenFilter, page, pageSize int64) ([]*biz.KubeToken, int64, error) {
 	var a sqlArgs
-	where := []string{"true"}
+	where := []string{"t.kind = " + a.add(kc.KubeTokenKubeconfig)}
 	if f.UserID != "" {
 		where = append(where, "t.user_id = "+a.add(f.UserID))
 	}
@@ -128,10 +163,14 @@ func (r *govRepo) Revoke(ctx context.Context, id, ownerID, by string, audit *biz
 func (r *govRepo) Lookup(ctx context.Context, id string) (*biz.KubeTokenAuth, error) {
 	var a biz.KubeTokenAuth
 	err := r.data.Pool.QueryRow(ctx,
-		`SELECT t.id::text, t.user_id::text, t.cluster_id::text, t.token_hash, t.expire_time, t.revoke_time IS NOT NULL,
-		        c.enabled AND c.delete_time IS NULL, c.approval_template_id IS NOT NULL
-		 FROM k8s_kube_token t JOIN k8s_cluster c ON c.id = t.cluster_id WHERE t.id = $1`, id).
-		Scan(&a.ID, &a.UserID, &a.ClusterID, &a.Hash, &a.ExpireTime, &a.Revoked, &a.ClusterEnabled, &a.ApprovalRequired)
+		// 会话令牌（kind = 2）只在对应的终端会话进行期间有效：没有「进行中」的会话记录即视为已吊销——会话结束、
+		// 数据面实例丢失后被收尾（end_reason = instance_lost）、会话记录没写成，都落在这一条上。
+		`SELECT t.id::text, t.user_id::text, t.cluster_id::text, t.token_hash, t.expire_time,
+		        t.revoke_time IS NOT NULL OR (t.kind = $2 AND NOT EXISTS (
+		          SELECT 1 FROM k8s_exec_session s WHERE s.kube_token_id = t.id AND s.end_time IS NULL)),
+		        c.enabled AND c.delete_time IS NULL, c.approval_template_id IS NOT NULL, t.kind
+		 FROM k8s_kube_token t JOIN k8s_cluster c ON c.id = t.cluster_id WHERE t.id = $1`, id, kc.KubeTokenTerminal).
+		Scan(&a.ID, &a.UserID, &a.ClusterID, &a.Hash, &a.ExpireTime, &a.Revoked, &a.ClusterEnabled, &a.ApprovalRequired, &a.Kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

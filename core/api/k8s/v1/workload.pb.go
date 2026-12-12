@@ -1795,22 +1795,22 @@ const file_k8s_v1_workload_proto_rawDesc = "" +
 	"\fCursorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x1b\n" +
-	"\x19StreamWorkloadLogResponse2\xad\x13\n" +
-	"\x12K8sWorkloadService\x12\xb4\x01\n" +
-	"\rScaleWorkload\x12\x1c.k8s.v1.ScaleWorkloadRequest\x1a\x14.google.api.HttpBody\"o\xc2\xf3\x18\x12伸缩工作负载\xca\xf3\x18\x1bk8s.workload.scale_workload\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/k8s/cluster/{cluster_id}/workload:scale\x12\xbc\x01\n" +
-	"\x0fRestartWorkload\x12\x1e.k8s.v1.RestartWorkloadRequest\x1a\x14.google.api.HttpBody\"s\xc2\xf3\x18\x12重启工作负载\xca\xf3\x18\x1dk8s.workload.restart_workload\x82\xd3\xe4\x93\x026:\x01*\"1/api/v1/k8s/cluster/{cluster_id}/workload:restart\x12\xc8\x01\n" +
-	"\x10SetWorkloadImage\x12\x1f.k8s.v1.SetWorkloadImageRequest\x1a\x14.google.api.HttpBody\"}\xc2\xf3\x18\x18更新工作负载镜像\xca\xf3\x18\x1fk8s.workload.set_workload_image\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/k8s/cluster/{cluster_id}/workload:set-image\x12\xde\x01\n" +
-	"\x15ListWorkloadRevisions\x12$.k8s.v1.ListWorkloadRevisionsRequest\x1a\x14.google.api.HttpBody\"\x88\x01\xc2\xf3\x18\x1e查看工作负载历史版本\xca\xf3\x18$k8s.workload.list_workload_revisions\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x024\x122/api/v1/k8s/cluster/{cluster_id}/workload/revision\x12\xc0\x01\n" +
-	"\x10RollbackWorkload\x12\x1f.k8s.v1.RollbackWorkloadRequest\x1a\x14.google.api.HttpBody\"u\xc2\xf3\x18\x12回滚工作负载\xca\xf3\x18\x1ek8s.workload.rollback_workload\x82\xd3\xe4\x93\x027:\x01*\"2/api/v1/k8s/cluster/{cluster_id}/workload:rollback\x12\xb7\x01\n" +
-	"\rPauseWorkload\x12\x1c.k8s.v1.PauseWorkloadRequest\x1a\x14.google.api.HttpBody\"r\xc2\xf3\x18\x15暂停或恢复发布\xca\xf3\x18\x1bk8s.workload.pause_workload\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/k8s/cluster/{cluster_id}/workload:pause\x12\xbb\x01\n" +
-	"\x0eTriggerCronJob\x12\x1d.k8s.v1.TriggerCronJobRequest\x1a\x14.google.api.HttpBody\"t\xc2\xf3\x18\x14手动触发 CronJob\xca\xf3\x18\x1dk8s.workload.trigger_cron_job\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/k8s/cluster/{cluster_id}/cronjob:trigger\x12\xbe\x01\n" +
-	"\x0eSuspendCronJob\x12\x1d.k8s.v1.SuspendCronJobRequest\x1a\x14.google.api.HttpBody\"w\xc2\xf3\x18\x17暂停或恢复 CronJob\xca\xf3\x18\x1dk8s.workload.suspend_cron_job\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/k8s/cluster/{cluster_id}/cronjob:suspend\x12\x98\x01\n" +
-	"\bEvictPod\x12\x17.k8s.v1.EvictPodRequest\x1a\x14.google.api.HttpBody\"]\xc2\xf3\x18\n" +
-	"驱逐 Pod\xca\xf3\x18\x16k8s.workload.evict_pod\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/k8s/cluster/{cluster_id}/pod:evict\x12\xa3\x01\n" +
-	"\tResizePod\x12\x18.k8s.v1.ResizePodRequest\x1a\x14.google.api.HttpBody\"f\xc2\xf3\x18\x11调整 Pod 资源\xca\xf3\x18\x17k8s.workload.resize_pod\x82\xd3\xe4\x93\x020:\x01*\"+/api/v1/k8s/cluster/{cluster_id}/pod:resize\x12\xb1\x01\n" +
+	"\x19StreamWorkloadLogResponse2\xde\x13\n" +
+	"\x12K8sWorkloadService\x12\xb8\x01\n" +
+	"\rScaleWorkload\x12\x1c.k8s.v1.ScaleWorkloadRequest\x1a\x14.google.api.HttpBody\"s\xc2\xf3\x18\x12伸缩工作负载\xca\xf3\x18\x1bk8s.workload.scale_workload\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/k8s/cluster/{cluster_id}/workload:scale\x12\xc0\x01\n" +
+	"\x0fRestartWorkload\x12\x1e.k8s.v1.RestartWorkloadRequest\x1a\x14.google.api.HttpBody\"w\xc2\xf3\x18\x12重启工作负载\xca\xf3\x18\x1dk8s.workload.restart_workload\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x026:\x01*\"1/api/v1/k8s/cluster/{cluster_id}/workload:restart\x12\xcd\x01\n" +
+	"\x10SetWorkloadImage\x12\x1f.k8s.v1.SetWorkloadImageRequest\x1a\x14.google.api.HttpBody\"\x81\x01\xc2\xf3\x18\x18更新工作负载镜像\xca\xf3\x18\x1fk8s.workload.set_workload_image\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/k8s/cluster/{cluster_id}/workload:set-image\x12\xde\x01\n" +
+	"\x15ListWorkloadRevisions\x12$.k8s.v1.ListWorkloadRevisionsRequest\x1a\x14.google.api.HttpBody\"\x88\x01\xc2\xf3\x18\x1e查看工作负载历史版本\xca\xf3\x18$k8s.workload.list_workload_revisions\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x024\x122/api/v1/k8s/cluster/{cluster_id}/workload/revision\x12\xc4\x01\n" +
+	"\x10RollbackWorkload\x12\x1f.k8s.v1.RollbackWorkloadRequest\x1a\x14.google.api.HttpBody\"y\xc2\xf3\x18\x12回滚工作负载\xca\xf3\x18\x1ek8s.workload.rollback_workload\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x027:\x01*\"2/api/v1/k8s/cluster/{cluster_id}/workload:rollback\x12\xbb\x01\n" +
+	"\rPauseWorkload\x12\x1c.k8s.v1.PauseWorkloadRequest\x1a\x14.google.api.HttpBody\"v\xc2\xf3\x18\x15暂停或恢复发布\xca\xf3\x18\x1bk8s.workload.pause_workload\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/k8s/cluster/{cluster_id}/workload:pause\x12\xbf\x01\n" +
+	"\x0eTriggerCronJob\x12\x1d.k8s.v1.TriggerCronJobRequest\x1a\x14.google.api.HttpBody\"x\xc2\xf3\x18\x14手动触发 CronJob\xca\xf3\x18\x1dk8s.workload.trigger_cron_job\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/k8s/cluster/{cluster_id}/cronjob:trigger\x12\xc2\x01\n" +
+	"\x0eSuspendCronJob\x12\x1d.k8s.v1.SuspendCronJobRequest\x1a\x14.google.api.HttpBody\"{\xc2\xf3\x18\x17暂停或恢复 CronJob\xca\xf3\x18\x1dk8s.workload.suspend_cron_job\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/k8s/cluster/{cluster_id}/cronjob:suspend\x12\x9c\x01\n" +
+	"\bEvictPod\x12\x17.k8s.v1.EvictPodRequest\x1a\x14.google.api.HttpBody\"a\xc2\xf3\x18\n" +
+	"驱逐 Pod\xca\xf3\x18\x16k8s.workload.evict_pod\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/k8s/cluster/{cluster_id}/pod:evict\x12\xa7\x01\n" +
+	"\tResizePod\x12\x18.k8s.v1.ResizePodRequest\x1a\x14.google.api.HttpBody\"j\xc2\xf3\x18\x11调整 Pod 资源\xca\xf3\x18\x17k8s.workload.resize_pod\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x020:\x01*\"+/api/v1/k8s/cluster/{cluster_id}/pod:resize\x12\xb5\x01\n" +
 	"\n" +
-	"CordonNode\x12\x19.k8s.v1.CordonNodeRequest\x1a\x14.google.api.HttpBody\"r\xc2\xf3\x18\x1b停止或恢复节点调度\xca\xf3\x18\x18k8s.workload.cordon_node\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/k8s/cluster/{cluster_id}/node:cordon\x12\xc2\x01\n" +
-	"\x10PreviewDrainNode\x12\x1f.k8s.v1.PreviewDrainNodeRequest\x1a\x14.google.api.HttpBody\"w\xc2\xf3\x18\x12预览节点排空\xca\xf3\x18\x1fk8s.workload.preview_drain_node\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/k8s/cluster/{cluster_id}/node/drain:preview\x12\xbe\x01\n" +
+	"CordonNode\x12\x19.k8s.v1.CordonNodeRequest\x1a\x14.google.api.HttpBody\"v\xc2\xf3\x18\x1b停止或恢复节点调度\xca\xf3\x18\x18k8s.workload.cordon_node\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/k8s/cluster/{cluster_id}/node:cordon\x12\xca\x01\n" +
+	"\x10PreviewDrainNode\x12\x1f.k8s.v1.PreviewDrainNodeRequest\x1a\x14.google.api.HttpBody\"\x7f\xc2\xf3\x18\x12预览节点排空\xca\xf3\x18\x1fk8s.workload.preview_drain_node\xe0\xf3\x18\x01\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x028:\x01*\"3/api/v1/k8s/cluster/{cluster_id}/node/drain:preview\x12\xbe\x01\n" +
 	"\x0eOpenExecTicket\x12\x1d.k8s.v1.OpenExecTicketRequest\x1a\x1e.k8s.v1.OpenExecTicketResponse\"m\xc2\xf3\x18\x11打开 Web 终端\xca\xf3\x18\x1dk8s.workload.open_exec_ticket\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/k8s/cluster/{cluster_id}/exec-ticket2\xf5\x05\n" +
 	"\x10K8sStreamService\x12\xb6\x01\n" +
 	"\x0eWatchResources\x12\x1d.k8s.v1.WatchResourcesRequest\x1a\x1e.k8s.v1.WatchResourcesResponse\"e\xc2\xf3\x18\x12订阅资源变更\xca\xf3\x18\x1ak8s.stream.watch_resources\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/k8s/cluster/{cluster_id}/watch\x12\xb0\x01\n" +

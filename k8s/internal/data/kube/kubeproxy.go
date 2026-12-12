@@ -21,7 +21,7 @@ var _ biz.KubeProxier = (*Manager)(nil)
 // 平台内部头与浏览器上下文头与集群无关。
 var kubeProxyDropHeaders = []string{
 	"Authorization", "Cookie", "Proxy-Authorization",
-	k8scontract.IdentityHeader, k8scontract.SignatureHeader, k8scontract.ClusterHeader, k8scontract.KubeTokenHeader,
+	k8scontract.IdentityHeader, k8scontract.SignatureHeader, k8scontract.ClusterHeader, k8scontract.KubeTokenHeader, k8scontract.KubeViaHeader,
 	"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Real-Ip",
 	"X-Remote-User", "X-Remote-Group",
 }

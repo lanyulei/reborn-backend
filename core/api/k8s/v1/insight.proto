@@ -42,18 +42,21 @@ service K8sInsightService {
   // LocateHost 按内网 IP 在调用者数据范围内的各集群查找节点，返回节点及其上的工作负载（CMDB 主机详情页用）。响应：{items:[{clusterId,clusterName,displayName,node,state,status,pods,workloads:[{namespace,kind,name,pods}],truncated}]}。
   rpc LocateHost(LocateHostRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.insight.locate_host";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/host-location"};
     option (system.v1.title) = "定位主机所在集群";
   }
   // GetNodeHost 按内网 IP 查找 CMDB 中对应的主机资源（受调用者的 CMDB 数据范围约束）。响应：{items:[{id,name,modelCode,modelName,env,status,owner,ownerName}]}。
   rpc GetNodeHost(GetNodeHostRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.insight.get_node_host";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/node-host"};
     option (system.v1.title) = "查看节点对应的主机资源";
   }
   // GetPodSelector 工作负载 / Service 选中 Pod 的标签选择器（含 matchExpressions）。响应：k8scontract.SelectorResponse。
   rpc GetPodSelector(GetPodSelectorRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.insight.get_pod_selector";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{cluster_id}/selector"};
     option (system.v1.title) = "查看 Pod 选择器";
   }

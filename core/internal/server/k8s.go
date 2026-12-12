@@ -342,6 +342,14 @@ func relayExec(ctx context.Context, cancel context.CancelFunc, client *websocket
 		for {
 			typ, data, err := client.Read(ctx)
 			if err != nil {
+				// 用户主动关掉终端（浏览器以 1000 关闭）：把「正常关闭」如实转给数据面，它据此立即结束会话。
+				// 否则数据面只看到连接断了，会按断线保留会话 60 秒等待接回——集群终端的工具容器组与会话令牌
+				// 也跟着多留 60 秒。必须赶在 cancel 之前发：ctx 一取消，到数据面的连接就被直接掐断了。
+				if websocket.CloseStatus(err) == websocket.StatusNormalClosure {
+					if nc, ok := plane.(interface{ CloseNormal() error }); ok {
+						_ = nc.CloseNormal()
+					}
+				}
 				return
 			}
 			if typ != websocket.MessageBinary || len(data) == 0 {

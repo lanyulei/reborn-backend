@@ -1187,7 +1187,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Schedule:   scheduleService,
 		Trigger:    triggerService,
 	}
-	clusterService := service12.NewClusterService(clusterUsecase)
+	clusterService := service12.NewClusterService(clusterUsecase, planeUsecase)
 	scopeRepo2 := data8.NewScopeRepo(dataData)
 	scopeUsecase3 := biz7.NewScopeUsecase(scopeRepo2, directoryUsecase)
 	scopeService := service12.NewScopeService(scopeUsecase3)

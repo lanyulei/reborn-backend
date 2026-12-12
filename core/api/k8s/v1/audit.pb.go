@@ -591,7 +591,7 @@ type ExecSession struct {
 	Pod string `protobuf:"bytes,8,opt,name=pod,proto3" json:"pod,omitempty"`
 	// container 容器名称。
 	Container string `protobuf:"bytes,9,opt,name=container,proto3" json:"container,omitempty"`
-	// kind 类型：1=容器终端 2=调试容器。
+	// kind 类型：1=容器终端 2=调试容器 3=集群终端。
 	Kind int32 `protobuf:"varint,10,opt,name=kind,proto3" json:"kind,omitempty"`
 	// start_time 开始时间。
 	StartTime *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
@@ -1015,12 +1015,12 @@ const file_k8s_v1_audit_proto_rawDesc = "" +
 	"\b_keyword\"[\n" +
 	"\x18ListExecSessionsResponse\x12)\n" +
 	"\x05items\x18\x01 \x03(\v2\x13.k8s.v1.ExecSessionR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\xfc\x03\n" +
-	"\x0fK8sAuditService\x12\x99\x01\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total2\x88\x04\n" +
+	"\x0fK8sAuditService\x12\x9d\x01\n" +
 	"\n" +
-	"ListAudits\x12\x19.k8s.v1.ListAuditsRequest\x1a\x1a.k8s.v1.ListAuditsResponse\"T\xc2\xf3\x18\x1e查询容器平台操作审计\xca\xf3\x18\x15k8s.audit.list_audits\x82\xd3\xe4\x93\x02\x13\x12\x11/api/v1/k8s/audit\x12\x96\x01\n" +
-	"\bGetAudit\x12\x17.k8s.v1.GetAuditRequest\x1a\x18.k8s.v1.GetAuditResponse\"W\xc2\xf3\x18\x1e查看容器平台操作审计\xca\xf3\x18\x13k8s.audit.get_audit\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/audit/{id}\x12\xb3\x01\n" +
-	"\x10ListExecSessions\x12\x1f.k8s.v1.ListExecSessionsRequest\x1a .k8s.v1.ListExecSessionsResponse\"\\\xc2\xf3\x18\x18查询终端会话记录\xca\xf3\x18\x1ck8s.audit.list_exec_sessions\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/k8s/exec-sessionB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
+	"ListAudits\x12\x19.k8s.v1.ListAuditsRequest\x1a\x1a.k8s.v1.ListAuditsResponse\"X\xc2\xf3\x18\x1e查询容器平台操作审计\xca\xf3\x18\x15k8s.audit.list_audits\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x13\x12\x11/api/v1/k8s/audit\x12\x9a\x01\n" +
+	"\bGetAudit\x12\x17.k8s.v1.GetAuditRequest\x1a\x18.k8s.v1.GetAuditResponse\"[\xc2\xf3\x18\x1e查看容器平台操作审计\xca\xf3\x18\x13k8s.audit.get_audit\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/k8s/audit/{id}\x12\xb7\x01\n" +
+	"\x10ListExecSessions\x12\x1f.k8s.v1.ListExecSessionsRequest\x1a .k8s.v1.ListExecSessionsResponse\"`\xc2\xf3\x18\x18查询终端会话记录\xca\xf3\x18\x1ck8s.audit.list_exec_sessions\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/k8s/exec-sessionB7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
 
 var (
 	file_k8s_v1_audit_proto_rawDescOnce sync.Once

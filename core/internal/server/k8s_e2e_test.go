@@ -78,7 +78,7 @@ func newK8sServices(store *testfake.Store, authz *biz.AuthzUsecase) k8sServices 
 			Cluster:  clusterUC,
 		}), planes),
 		insights: insights,
-		cluster:  k8sservice.NewClusterService(clusterUC),
+		cluster:  k8sservice.NewClusterService(clusterUC, planes),
 		scope:    k8sservice.NewScopeService(bizk8s.NewScopeUsecase(ks.Scopes(), users)),
 		audit:    k8sservice.NewAuditService(bizk8s.NewAuditUsecase(ks.AuditReader(), access)),
 		resource: k8sservice.NewResourceService(planes),

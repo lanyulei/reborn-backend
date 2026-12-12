@@ -137,6 +137,9 @@ func (in *ClusterInput) normalize() error {
 	default:
 		return detail(ErrClusterInvalid, "access mode must be agent (1) or direct (2)")
 	}
+	if err := in.normalizeShell(); err != nil {
+		return err
+	}
 	return in.normalizeInsight()
 }
 
@@ -270,6 +273,7 @@ func clusterAuditDetail(in ClusterInput, credentialChanged bool) json.RawMessage
 		"agentLocation": in.AgentLocation, "apiServer": in.APIServer, "hasProxy": in.ProxyURL != "", "hasCaCert": in.CACert != "",
 		"execDisabled": in.ExecDisabled, "enabled": in.Enabled, "description": in.Description, "credentialChanged": credentialChanged,
 		"datasourceId": in.DatasourceID, "eventReasons": in.EventReasons, "approvalTemplateId": in.ApprovalTemplateID,
+		"shellImage": in.ShellImage, "shellPullSecret": in.ShellPullSecret, "shellServerUrl": in.ShellServerURL,
 	})
 	return raw
 }
@@ -294,6 +298,7 @@ func fromInput(id string, in ClusterInput) *Cluster {
 		APIServer: in.APIServer, ProxyURL: in.ProxyURL, CACert: in.CACert, ExecDisabled: in.ExecDisabled,
 		Description: in.Description, Enabled: in.Enabled, DatasourceID: in.DatasourceID, EventReasons: in.EventReasons,
 		ApprovalTemplateID: in.ApprovalTemplateID,
+		ShellImage:         in.ShellImage, ShellPullSecret: in.ShellPullSecret, ShellServerURL: in.ShellServerURL,
 	}
 }
 

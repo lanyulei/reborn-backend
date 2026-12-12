@@ -24,8 +24,12 @@ type Cluster struct {
 	EventReasons []string
 	// ApprovalTemplateID 变更审批所用的工单模板（空 = 变更不需审批）。
 	ApprovalTemplateID string
-	HasCredential      bool
-	Runtime            ClusterRuntime
+	// ShellImage / ShellPullSecret / ShellServerURL 集群终端的设置（见 shell.go）；空 = 用全局配置。
+	ShellImage      string
+	ShellPullSecret string
+	ShellServerURL  string
+	HasCredential   bool
+	Runtime         ClusterRuntime
 	// AgentTokens 已签发的长期 Agent 令牌数。
 	AgentTokens int32
 	Version     int32
@@ -66,6 +70,10 @@ type ClusterInput struct {
 	EventReasons  []string
 	// ApprovalTemplateID 变更审批所用的工单模板（空 = 变更不需审批）。
 	ApprovalTemplateID string
+	// ShellImage / ShellPullSecret / ShellServerURL 集群终端的设置；空 = 用全局配置。
+	ShellImage      string
+	ShellPullSecret string
+	ShellServerURL  string
 }
 
 // CredentialInput 直连凭据（明文，只在请求处理期间存在）。

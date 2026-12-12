@@ -17,18 +17,21 @@ service K8sChangeService {
   // ListChanges 分页查询变更单。scope = mine 只看自己提交的；all 看数据范围内集群上的全部（超管看全部集群）。
   rpc ListChanges(ListChangesRequest) returns (ListChangesResponse) {
     option (system.v1.perm) = "k8s.change.list_changes";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/change"};
     option (system.v1.title) = "查询变更单";
   }
   // GetChange 变更单详情：提交时与预检后的对象、涉及的字段、执行结果。发起人本人或对该集群有数据范围的用户可见。
   rpc GetChange(GetChangeRequest) returns (GetChangeResponse) {
     option (system.v1.perm) = "k8s.change.get_change";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/change/{id}"};
     option (system.v1.title) = "查看变更单";
   }
   // CancelChange 撤回待审批的变更单（仅发起人本人或超管）：变更单置为已撤回，审批流程一并撤销。
   rpc CancelChange(CancelChangeRequest) returns (CancelChangeResponse) {
     option (system.v1.perm) = "k8s.change.cancel_change";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/change/{id}:cancel"
       body: "*"
@@ -45,12 +48,14 @@ service K8sChangeService {
   // GetChangeSettings 自助申请所用的工单模板（空 = 未开放）。
   rpc GetChangeSettings(GetChangeSettingsRequest) returns (GetChangeSettingsResponse) {
     option (system.v1.perm) = "k8s.change.get_change_settings";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/change-setting"};
     option (system.v1.title) = "查看变更审批设置";
   }
   // UpdateChangeSettings 设置自助申请所用的工单模板；须为已启用的模板，空 = 关闭该申请入口。
   rpc UpdateChangeSettings(UpdateChangeSettingsRequest) returns (UpdateChangeSettingsResponse) {
     option (system.v1.perm) = "k8s.change.update_change_settings";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       put: "/api/v1/k8s/change-setting"
       body: "*"
@@ -60,6 +65,7 @@ service K8sChangeService {
   // ListRequestClusters 可申请权限的集群（全部已启用的集群的名称与环境，不含连接信息）；未开放权限申请时为空。
   rpc ListRequestClusters(ListRequestClustersRequest) returns (ListRequestClustersResponse) {
     option (system.v1.perm) = "k8s.change.list_request_clusters";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/request-cluster"};
     option (system.v1.title) = "查询可申请权限的集群";
   }
@@ -67,6 +73,7 @@ service K8sChangeService {
   // ResourceQuota / LimitRange（只会创建这三种对象）。
   rpc RequestNamespace(RequestNamespaceRequest) returns (RequestNamespaceResponse) {
     option (system.v1.perm) = "k8s.change.request_namespace";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/namespace-request"
       body: "*"
@@ -76,6 +83,7 @@ service K8sChangeService {
   // RequestPermission 申请集群权限：生成变更单与工单；审批通过后授予申请人（记在平台为其维护的专属角色上）。
   rpc RequestPermission(RequestPermissionRequest) returns (RequestPermissionResponse) {
     option (system.v1.perm) = "k8s.change.request_permission";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/permission-request"
       body: "*"

@@ -15,12 +15,14 @@ service K8sClusterService {
   // ListClusters 分页查询集群（含运行状态）。
   rpc ListClusters(ListClustersRequest) returns (ListClustersResponse) {
     option (system.v1.perm) = "k8s.cluster.list_clusters";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster"};
     option (system.v1.title) = "查询集群";
   }
   // GetCluster 集群详情。
   rpc GetCluster(GetClusterRequest) returns (GetClusterResponse) {
     option (system.v1.perm) = "k8s.cluster.get_cluster";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/cluster/{id}"};
     option (system.v1.title) = "查看集群";
   }
@@ -85,6 +87,16 @@ service K8sClusterService {
     };
     option (system.v1.title) = "吊销 Agent 令牌";
   }
+  // OpenClusterTerminal 签发一次性的集群终端票据。集群终端在目标集群里临时起一个带 kubectl 的工具容器组并进入，
+  // 其中的 kubectl 经平台的集群代理以调用者身份访问集群。随后以票据建立 WebSocket：GET /api/v1/k8s/exec?ticket=…
+  rpc OpenClusterTerminal(OpenClusterTerminalRequest) returns (OpenClusterTerminalResponse) {
+    option (system.v1.perm) = "k8s.cluster.open_cluster_terminal";
+    option (google.api.http) = {
+      post: "/api/v1/k8s/cluster/{id}:terminal"
+      body: "*"
+    };
+    option (system.v1.title) = "打开集群终端";
+  }
   // ListClusterOptions 当前用户数据范围内的已启用集群（集群切换器用）；超管返回全部。
   rpc ListClusterOptions(ListClusterOptionsRequest) returns (ListClusterOptionsResponse) {
     option (system.v1.perm) = "k8s.cluster.list_cluster_options";
@@ -148,6 +160,14 @@ message ClusterSpec {
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
   ];
+  // shell_image 集群终端的工具镜像，可选；空 = 用平台的全局配置。镜像须带 /bin/sh 与 kubectl，能以非 root、
+  // 只读根文件系统运行。集群只能访问内网镜像仓库时在这里填内网地址。
+  string shell_image = 15 [(buf.validate.field).string.max_len = 255];
+  // shell_pull_secret 拉取工具镜像用的 Secret 名称（须已存在于集群的 reborn-system 命名空间），可选。
+  string shell_pull_secret = 16 [(buf.validate.field).string.max_len = 253];
+  // shell_server_url 集群终端里的 kubectl 访问平台用的地址（http / https），可选；空 = 用平台的对外地址。
+  // 集群里解析不到平台的对外域名时填一个集群能访问到的地址。
+  string shell_server_url = 17 [(buf.validate.field).string.max_len = 512];
 }
 
 // ClusterCredential 直连集群的凭据（只写）：令牌，或客户端证书与私钥。
@@ -387,6 +407,27 @@ message RevokeAgentRequest {
 
 // RevokeAgentResponse 吊销 Agent 令牌响应。
 message RevokeAgentResponse {}
+
+// OpenClusterTerminalRequest 打开集群终端请求。
+message OpenClusterTerminalRequest {
+  // id 集群唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // session_id 接回已有会话（断线续接）；空 = 新建会话。
+  string session_id = 2 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // cols 终端列数。
+  uint32 cols = 3 [(buf.validate.field).uint32.lte = 1000];
+  // rows 终端行数。
+  uint32 rows = 4 [(buf.validate.field).uint32.lte = 1000];
+}
+
+// OpenClusterTerminalResponse 打开集群终端响应。
+message OpenClusterTerminalResponse {
+  // ticket 一次性票据，30 秒内有效。
+  string ticket = 1;
+}
 
 // ListClusterOptionsRequest 查询可用集群请求。
 message ListClusterOptionsRequest {}

@@ -58,6 +58,9 @@ func (m *Manager) Open(ctx context.Context, cl *biz.Cluster, id biz.Identity, p 
 	if err != nil {
 		return nil, err
 	}
+	if p.Kind == k8scontract.ExecKindCluster {
+		return c.openClusterShell(id, p)
+	}
 	u, err := c.asUser(ctx, id)
 	if err != nil {
 		return nil, err
@@ -87,30 +90,41 @@ func (m *Manager) Open(ctx context.Context, cl *biz.Cluster, id biz.Identity, p 
 		"stdin": {"true"}, "stdout": {"true"}, "stderr": {"false"}, "tty": {"true"}, // TTY 模式下 stderr 并入 stdout
 	})
 
-	// 连接的生命周期跟随集群连接（c.ctx），不跟随建立它的请求；握手超时由定时器另行约束。
-	dctx, cancel := context.WithCancel(context.WithValue(c.ctx, identityKey{}, id))
-	// 调试容器已经启动：之后终端建不起来（集群拒绝 exec、握手失败或超时、协议不符）就得把它拆掉，
-	// 否则它会空转到会话时长上限，一直占着目标容器的资源。
-	fail := func(err error) error {
-		cancel()
+	ws, err := c.dialShell(c.userH1, &id, target)
+	if err != nil {
+		// 调试容器已经启动：之后终端建不起来（集群拒绝 exec、握手失败或超时、协议不符）就得把它拆掉，
+		// 否则它会空转到会话时长上限，一直占着目标容器的资源。
 		if debug != "" {
 			u.stopDebug(p.Namespace, p.Pod, debug)
 		}
-		return err
+		return nil, err
 	}
+	return ws, nil
+}
+
+// dialShell 与容器建立 TTY 终端连接。id 非空 = 以该用户身份（rt 须是用户身份的传输层），nil = 平台身份。
+// 连接的生命周期跟随集群连接（c.ctx），不跟随建立它的请求；握手超时由定时器另行约束。
+func (c *conn) dialShell(rt http.RoundTripper, id *biz.Identity, target string) (*shellConn, error) {
+	base := c.ctx
+	if id != nil {
+		base = context.WithValue(base, identityKey{}, *id)
+	}
+	dctx, cancel := context.WithCancel(base)
 	timer := time.AfterFunc(execDialTimeout, cancel)
 	ws, resp, err := websocket.Dial(dctx, target, &websocket.DialOptions{
-		HTTPClient: &http.Client{Transport: c.userH1}, Subprotocols: []string{execProtocol},
+		HTTPClient: &http.Client{Transport: rt}, Subprotocols: []string{execProtocol},
 	})
 	if !timer.Stop() && err == nil {
 		err = lateHandshakeError(ws)
 	}
 	if err != nil {
-		return nil, fail(dialError(resp, err))
+		cancel()
+		return nil, dialError(resp, err)
 	}
 	if ws.Subprotocol() != execProtocol {
 		_ = ws.Close(websocket.StatusProtocolError, "")
-		return nil, fail(biz.ErrUnsupported("cluster does not support the %s terminal protocol (kubernetes >= 1.32 required)", execProtocol))
+		cancel()
+		return nil, biz.ErrUnsupported("cluster does not support the %s terminal protocol (kubernetes >= 1.32 required)", execProtocol)
 	}
 	ws.SetReadLimit(execReadLimit)
 	// 握手之后 WebSocket 不再跟随 dctx：集群连接被替换（配置变更：换了凭据、禁用了终端）或断开时，

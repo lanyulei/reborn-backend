@@ -69,6 +69,15 @@ var catalogK8s = []MenuSpec{
 				},
 			},
 			{
+				Code: "k8s.cluster.terminal",
+				Name: "集群终端",
+				// 在集群里临时起一个带 kubectl 的工具容器并进入；其中每条命令仍按用户的数据范围判定。
+				// 与容器终端（k8s.workload.exec）是两项权限，互不连带。
+				Ops: []string{
+					"/k8s.v1.K8sClusterService/OpenClusterTerminal",
+				},
+			},
+			{
 				Code: "k8s.cluster.node_schedule",
 				Name: "停止 / 恢复节点调度",
 				Ops: []string{

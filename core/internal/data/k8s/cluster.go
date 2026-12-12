@@ -24,7 +24,7 @@ var (
 const clusterSelect = `SELECT c.id::text, c.name, c.display_name, c.env, c.access_mode, c.agent_location, c.api_server,
 	c.proxy_url, c.ca_cert, c.exec_disabled, c.description, c.enabled, c.credential IS NOT NULL,
 	c.version, c.create_time, c.update_time, COALESCE(c.datasource_id::text, ''), c.event_reasons,
-	COALESCE(c.approval_template_id::text, ''),
+	COALESCE(c.approval_template_id::text, ''), c.shell_image, c.shell_pull_secret, c.shell_server_url,
 	COALESCE(r.status, 0), r.status_since, COALESCE(r.k8s_version, ''), COALESCE(r.node_total, 0), COALESCE(r.node_ready, 0),
 	COALESCE(r.agent_version, ''), r.agent_last_seen, COALESCE(r.last_error, ''), r.probe_time, COALESCE(r.scope_error, ''),
 	COALESCE(r.scope_version, 0) >= COALESCE((SELECT version FROM k8s_cfg_version WHERE name = $1), 0),
@@ -36,6 +36,7 @@ func scanCluster(scan func(dest ...any) error) (*biz.Cluster, error) {
 	if err := scan(&c.ID, &c.Name, &c.DisplayName, &c.Env, &c.AccessMode, &c.AgentLocation, &c.APIServer,
 		&c.ProxyURL, &c.CACert, &c.ExecDisabled, &c.Description, &c.Enabled, &c.HasCredential,
 		&c.Version, &c.CreateTime, &c.UpdateTime, &c.DatasourceID, &c.EventReasons, &c.ApprovalTemplateID,
+		&c.ShellImage, &c.ShellPullSecret, &c.ShellServerURL,
 		&c.Runtime.Status, &c.Runtime.StatusSince, &c.Runtime.K8sVersion, &c.Runtime.NodeTotal, &c.Runtime.NodeReady,
 		&c.Runtime.AgentVersion, &c.Runtime.AgentLastSeen, &c.Runtime.LastError, &c.Runtime.ProbeTime, &c.Runtime.ScopeError,
 		&c.Runtime.ScopeSynced, &c.AgentTokens); err != nil {
@@ -142,11 +143,12 @@ func (r *clusterRepo) Create(ctx context.Context, c *biz.Cluster, credential []b
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO k8s_cluster (id, name, display_name, env, access_mode, agent_location, api_server, proxy_url, ca_cert,
 			   credential, exec_disabled, description, enabled, create_user, update_user, datasource_id, event_reasons,
-			   approval_template_id)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15, $16, $17)`,
+			   approval_template_id, shell_image, shell_pull_secret, shell_server_url)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15, $16, $17, $18, $19, $20)`,
 			c.ID, c.Name, c.DisplayName, c.Env, c.AccessMode, c.AgentLocation, c.APIServer, c.ProxyURL, c.CACert,
 			dbx.NilIfEmptyBytes(credential), c.ExecDisabled, c.Description, c.Enabled, dbx.NilIfEmpty(actor),
-			dbx.NilIfEmpty(c.DatasourceID), dbx.TextArray(c.EventReasons), dbx.NilIfEmpty(c.ApprovalTemplateID)); err != nil {
+			dbx.NilIfEmpty(c.DatasourceID), dbx.TextArray(c.EventReasons), dbx.NilIfEmpty(c.ApprovalTemplateID),
+			c.ShellImage, c.ShellPullSecret, c.ShellServerURL); err != nil {
 			if dbx.IsUniqueViolation(err, "uk_k8s_cluster_name") {
 				return biz.ErrClusterNameExists
 			}
@@ -189,11 +191,13 @@ func (r *clusterRepo) Update(ctx context.Context, c *biz.Cluster, credential []b
 			`UPDATE k8s_cluster SET display_name = $2, env = $3, agent_location = $4, api_server = $5, proxy_url = $6, ca_cert = $7,
 			   credential = CASE WHEN access_mode = $8 THEN NULL ELSE COALESCE($9, credential) END,
 			   exec_disabled = $10, description = $11, enabled = $12, datasource_id = $14, event_reasons = $15,
-			   approval_template_id = $16, version = version + 1, update_time = now(), update_user = $13
+			   approval_template_id = $16, shell_image = $17, shell_pull_secret = $18, shell_server_url = $19,
+			   version = version + 1, update_time = now(), update_user = $13
 			 WHERE id = $1`,
 			c.ID, c.DisplayName, c.Env, c.AgentLocation, c.APIServer, c.ProxyURL, c.CACert, kc.AccessAgent,
 			dbx.NilIfEmptyBytes(credential), c.ExecDisabled, c.Description, c.Enabled, dbx.NilIfEmpty(actor),
-			dbx.NilIfEmpty(c.DatasourceID), dbx.TextArray(c.EventReasons), dbx.NilIfEmpty(c.ApprovalTemplateID)); err != nil {
+			dbx.NilIfEmpty(c.DatasourceID), dbx.TextArray(c.EventReasons), dbx.NilIfEmpty(c.ApprovalTemplateID),
+			c.ShellImage, c.ShellPullSecret, c.ShellServerURL); err != nil {
 			return fmt.Errorf("update k8s cluster: %w", err)
 		}
 		if err := bumpCfg(ctx, tx, kc.CfgCluster); err != nil {

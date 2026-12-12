@@ -27,8 +27,10 @@ func callerFrom(ctx context.Context) (biz.Caller, error) {
 		return biz.Caller{}, err
 	}
 	caller := biz.Caller{UserID: userID, ClientIP: systemservice.ClientIP(ctx)}
-	// 紧急变更的意愿由请求头表达；是否允许在 biz 层按接口授权判定。
-	if tr, ok := transport.FromServerContext(ctx); ok && tr.RequestHeader().Get(kc.EmergencyHeader) == "1" {
+	// 紧急变更的意愿由请求头表达；是否允许在 biz 层按接口授权判定。助手（委托令牌）发起的调用不认这个请求头：
+	// 需审批的集群上，助手的写操作一律走变更单。
+	_, delegated := systemservice.DelegationFromContext(ctx)
+	if tr, ok := transport.FromServerContext(ctx); ok && !delegated && tr.RequestHeader().Get(kc.EmergencyHeader) == "1" {
 		caller.Emergency = true
 	}
 	return caller, nil

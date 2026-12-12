@@ -108,4 +108,13 @@ enum ErrorReason {
   K8S_APPROVAL_REQUIRED = 88 [(errors.code) = 403];
   // K8S_ROLLOUTS_NOT_INSTALLED 集群没有安装 Argo Rollouts（CRD rollouts.argoproj.io 不存在），映射 HTTP 400。
   K8S_ROLLOUTS_NOT_INSTALLED = 89 [(errors.code) = 400];
+  // K8S_SHELL_UNCONFIGURED 集群终端不可用：没有配置工具容器访问平台用的地址（k8s.kubeconfig.server_url，
+  // 或集群上的「平台访问地址」），映射 HTTP 503。
+  K8S_SHELL_UNCONFIGURED = 90 [(errors.code) = 503];
+  // K8S_SHELL_IMAGE_PULL 集群终端启动失败：集群拉不到工具镜像，映射 HTTP 422。
+  K8S_SHELL_IMAGE_PULL = 91 [(errors.code) = 422];
+  // K8S_SHELL_START_FAILED 集群终端启动失败：工具容器组没能创建或启动（准入拒绝、调度不上、镜像缺少 /bin/sh 等），映射 HTTP 502。
+  K8S_SHELL_START_FAILED = 92 [(errors.code) = 502];
+  // K8S_SHELL_PLATFORM_UNREACHABLE 集群终端启动失败：工具容器里的 kubectl 连不到平台地址，映射 HTTP 502。
+  K8S_SHELL_PLATFORM_UNREACHABLE = 93 [(errors.code) = 502];
 }

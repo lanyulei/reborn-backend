@@ -252,6 +252,14 @@ func (c *Client) DialExec(ctx context.Context, id kc.Identity, clusterID string,
 		if err != nil {
 			return nil, err
 		}
+		if params.Shell != nil {
+			// 集群终端的启动参数带着会话令牌：不进请求 URI（会进访问日志），单独放在请求头里。
+			spec, err := json.Marshal(params.Shell)
+			if err != nil {
+				return nil, err
+			}
+			h.Set(kc.ShellSpecHeader, base64.RawURLEncoding.EncodeToString(spec))
+		}
 		dialCtx, cancel := context.WithTimeout(ctx, streamHeaderTimeout)
 		conn, resp, err := websocket.Dial(dialCtx, base.String(), &websocket.DialOptions{HTTPClient: c.stream, HTTPHeader: h})
 		cancel()
@@ -298,6 +306,12 @@ func (e *execConn) Read(ctx context.Context) ([]byte, error) {
 // Write implements biz.ExecConn.
 func (e *execConn) Write(ctx context.Context, frame []byte) error {
 	return e.conn.Write(ctx, websocket.MessageBinary, frame)
+}
+
+// CloseNormal 以「正常关闭」结束连接：数据面据此认定用户主动关掉了终端并结束会话（Close 是直接断开，
+// 数据面会保留会话等待接回）。
+func (e *execConn) CloseNormal() error {
+	return e.conn.Close(websocket.StatusNormalClosure, "")
 }
 
 // Close implements biz.ExecConn.

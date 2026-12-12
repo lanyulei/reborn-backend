@@ -25,6 +25,11 @@ var _ biz.FileStore = (*Manager)(nil)
 // execPipe 以用户身份在容器里运行一条非交互命令：stdin 来自 in（nil = 不接），stdout 写给 out，
 // 返回 stderr 的前 4KB。命令以非零码退出返回 *execExit。协议同终端（v5.channel.k8s.io，无 TTY）。
 func (u *userClients) execPipe(ctx context.Context, namespace, pod, container string, cmd []string, in io.Reader, out io.Writer) (string, error) {
+	return u.c.execPipe(context.WithValue(ctx, identityKey{}, u.id), u.c.userH1, namespace, pod, container, cmd, in, out)
+}
+
+// execPipe 在容器里运行一条非交互命令。身份由 rt 与 ctx 决定：用户身份的传输层要求 ctx 带身份，平台身份的不看。
+func (c *conn) execPipe(ctx context.Context, rt http.RoundTripper, namespace, pod, container string, cmd []string, in io.Reader, out io.Writer) (string, error) {
 	q := url.Values{}
 	if container != "" {
 		q.Set("container", container)
@@ -36,15 +41,15 @@ func (u *userClients) execPipe(ctx context.Context, namespace, pod, container st
 	q.Set("stdout", "true")
 	q.Set("stderr", "true")
 	q.Set("tty", "false")
-	target := fmt.Sprintf("%s/api/v1/namespaces/%s/pods/%s/exec?%s", u.c.host, url.PathEscape(namespace), url.PathEscape(pod), q.Encode())
+	target := fmt.Sprintf("%s/api/v1/namespaces/%s/pods/%s/exec?%s", c.host, url.PathEscape(namespace), url.PathEscape(pod), q.Encode())
 
-	ctx, cancel := context.WithCancel(context.WithValue(ctx, identityKey{}, u.id))
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stop := context.AfterFunc(u.c.ctx, cancel)
+	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
 	dctx, dcancel := context.WithTimeout(ctx, execDialTimeout)
 	ws, resp, err := websocket.Dial(dctx, target, &websocket.DialOptions{
-		HTTPClient: &http.Client{Transport: u.c.userH1}, Subprotocols: []string{execProtocol},
+		HTTPClient: &http.Client{Transport: rt}, Subprotocols: []string{execProtocol},
 	})
 	dcancel()
 	if err != nil {

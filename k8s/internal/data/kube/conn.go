@@ -249,6 +249,8 @@ type conn struct {
 	userRT http.RoundTripper
 	platRT http.RoundTripper
 	userH1 http.RoundTripper
+	// platH1 平台身份的协议升级传输层：集群终端进入平台自己创建的工具容器组（用户在那个命名空间没有权限）。
+	platH1 http.RoundTripper
 	idle   []*http.Transport
 
 	userDyn  dynamic.Interface
@@ -339,6 +341,7 @@ func (m *Manager) build(c *biz.Cluster, spec *directSpec) (*conn, error) {
 	nc.userRT = userRoundTripper{next: bearerRoundTripper{token: token, next: base2}}
 	nc.userH1 = userRoundTripper{next: bearerRoundTripper{token: token, next: base1}}
 	nc.platRT = platformRoundTripper{next: bearerRoundTripper{token: token, next: base2}}
+	nc.platH1 = platformRoundTripper{next: bearerRoundTripper{token: token, next: base1}}
 
 	userCfg := &rest.Config{Host: host, Transport: nc.userRT, QPS: m.opts.QPS, Burst: m.opts.Burst, UserAgent: userAgent}
 	platCfg := &rest.Config{Host: host, Transport: nc.platRT, QPS: m.opts.QPS, Burst: m.opts.Burst, UserAgent: userAgent}

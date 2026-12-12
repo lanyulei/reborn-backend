@@ -156,7 +156,8 @@ var (
 	//
 	// optional bool secret_response = 51003;
 	E_SecretResponse = &file_system_v1_annotations_proto_extTypes[7]
-	// tool_allowed 对缺省不开放给助手的域（容器平台：助手只诊断、不动手）逐个放行；其它域不需要。
+	// tool_allowed 对缺省不开放给助手的域（容器平台）逐个放行；其它域不需要。放行的写接口照常要人确认；
+	// 返回或接收凭据的、终端、文件传输、流式接口不放行（清单见 service/aiplane/catalog.go）。
 	//
 	// optional bool tool_allowed = 51004;
 	E_ToolAllowed = &file_system_v1_annotations_proto_extTypes[8]

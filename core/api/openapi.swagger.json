@@ -18586,6 +18586,46 @@
         ]
       }
     },
+    "/api/v1/k8s/cluster/{id}:terminal": {
+      "post": {
+        "summary": "OpenClusterTerminal 签发一次性的集群终端票据。集群终端在目标集群里临时起一个带 kubectl 的工具容器组并进入，\n其中的 kubectl 经平台的集群代理以调用者身份访问集群。随后以票据建立 WebSocket：GET /api/v1/k8s/exec?ticket=…",
+        "operationId": "K8sClusterService_OpenClusterTerminal",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/OpenClusterTerminalResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 集群唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/OpenClusterTerminalBody"
+            }
+          }
+        ],
+        "tags": [
+          "K8sClusterService"
+        ]
+      }
+    },
     "/api/v1/k8s/cluster:parse-kubeconfig": {
       "post": {
         "summary": "ParseKubeconfig 解析 kubeconfig，返回可填入表单的连接信息；依赖外部命令取凭据的 kubeconfig 不支持。",
@@ -39791,6 +39831,18 @@
         "approvalTemplateId": {
           "type": "string",
           "title": "approval_template_id 变更审批所用的工单模板，可选；须为已启用的模板。设置后该集群上的写操作不立即执行：\n生成变更单与工单，审批通过后由系统以发起人身份执行。空 = 变更不需审批。"
+        },
+        "shellImage": {
+          "type": "string",
+          "title": "shell_image 集群终端的工具镜像，可选；空 = 用平台的全局配置。镜像须带 /bin/sh 与 kubectl，能以非 root、\n只读根文件系统运行。集群只能访问内网镜像仓库时在这里填内网地址。"
+        },
+        "shellPullSecret": {
+          "type": "string",
+          "title": "shell_pull_secret 拉取工具镜像用的 Secret 名称（须已存在于集群的 reborn-system 命名空间），可选。"
+        },
+        "shellServerUrl": {
+          "type": "string",
+          "title": "shell_server_url 集群终端里的 kubectl 访问平台用的地址（http / https），可选；空 = 用平台的对外地址。\n集群里解析不到平台的对外域名时填一个集群能访问到的地址。"
         }
       },
       "title": "ClusterSpec 集群的可编辑内容（新建与编辑共用）。"
@@ -44868,7 +44920,7 @@
         "kind": {
           "type": "integer",
           "format": "int32",
-          "title": "kind 类型：1=容器终端 2=调试容器。"
+          "title": "kind 类型：1=容器终端 2=调试容器 3=集群终端。"
         },
         "startTime": {
           "type": "string",
@@ -55969,6 +56021,36 @@
           "title": "ticket 一次性票据（30 秒内有效），只用于紧接着的 WebSocket 建连。"
         }
       }
+    },
+    "OpenClusterTerminalBody": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "title": "session_id 接回已有会话（断线续接）；空 = 新建会话。"
+        },
+        "cols": {
+          "type": "integer",
+          "format": "int64",
+          "title": "cols 终端列数。"
+        },
+        "rows": {
+          "type": "integer",
+          "format": "int64",
+          "title": "rows 终端行数。"
+        }
+      },
+      "title": "OpenClusterTerminalRequest 打开集群终端请求。"
+    },
+    "OpenClusterTerminalResponse": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "title": "ticket 一次性票据，30 秒内有效。"
+        }
+      },
+      "title": "OpenClusterTerminalResponse 打开集群终端响应。"
     },
     "OpenCreateIncidentRequest": {
       "type": "object",

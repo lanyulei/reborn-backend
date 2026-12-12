@@ -280,6 +280,17 @@ func (s *InternalService) serveExec(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, biz.ErrInvalid("malformed exec params"))
 		return
 	}
+	params.Shell = nil
+	if params.Kind == k8scontract.ExecKindCluster && params.SessionID == "" {
+		// 集群终端的启动参数带着会话令牌：不放在请求 URI 里（会进访问日志），由 core 经请求头给出。
+		spec, derr := base64.RawURLEncoding.DecodeString(r.Header.Get(k8scontract.ShellSpecHeader))
+		var shell k8scontract.ClusterShell
+		if derr != nil || len(spec) == 0 || json.Unmarshal(spec, &shell) != nil {
+			s.writeError(w, biz.ErrInvalid("malformed cluster terminal parameters"))
+			return
+		}
+		params.Shell = &shell
+	}
 	// 只有 core 会连这里（身份头已校验），不是浏览器：不做 Origin 校验。
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {

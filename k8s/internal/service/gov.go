@@ -122,7 +122,7 @@ func (s *GovService) serveKube(w http.ResponseWriter, r *http.Request) {
 	out := r.Clone(ctx)
 	out.URL.Path = strings.TrimPrefix(r.URL.Path, k8scontract.InternalKubePath)
 	out.URL.RawPath = ""
-	if err := s.gateway.Serve(w, out, r.Header.Get(k8scontract.ClusterHeader), id, r.Header.Get(k8scontract.KubeTokenHeader)); err != nil {
+	if err := s.gateway.Serve(w, out, r.Header.Get(k8scontract.ClusterHeader), id, r.Header.Get(k8scontract.KubeTokenHeader), r.Header.Get(k8scontract.KubeViaHeader)); err != nil {
 		writeKubeStatus(w, err)
 	}
 }

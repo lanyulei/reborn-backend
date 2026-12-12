@@ -25,12 +25,14 @@ service K8sGovernanceService {
   // ListKubeTokens 查询限时 kubeconfig 令牌：缺省只看自己的；超管可看全部或指定用户的。
   rpc ListKubeTokens(ListKubeTokensRequest) returns (ListKubeTokensResponse) {
     option (system.v1.perm) = "k8s.governance.list_kube_tokens";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/kube-token"};
     option (system.v1.title) = "查询限时 kubeconfig";
   }
   // RevokeKubeToken 吊销一个限时 kubeconfig 令牌（自己的，或超管吊销任何人的）。
   rpc RevokeKubeToken(RevokeKubeTokenRequest) returns (RevokeKubeTokenResponse) {
     option (system.v1.perm) = "k8s.governance.revoke_kube_token";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/kube-token/{id}:revoke"
       body: "*"
@@ -40,6 +42,7 @@ service K8sGovernanceService {
   // RevokeUserKubeTokens 吊销某个用户的全部限时 kubeconfig 令牌（仅超管）。
   rpc RevokeUserKubeTokens(RevokeUserKubeTokensRequest) returns (RevokeUserKubeTokensResponse) {
     option (system.v1.perm) = "k8s.governance.revoke_user_kube_tokens";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/kube-token:revoke-user"
       body: "*"
@@ -49,18 +52,21 @@ service K8sGovernanceService {
   // ListInspectionRuns 分页查询某个集群的巡检记录（新的在前）。
   rpc ListInspectionRuns(ListInspectionRunsRequest) returns (ListInspectionRunsResponse) {
     option (system.v1.perm) = "k8s.governance.list_inspection_runs";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/inspection"};
     option (system.v1.title) = "查询巡检记录";
   }
   // GetInspectionRun 巡检详情：摘要与发现项。只返回当前用户数据范围内的命名空间的发现项。
   rpc GetInspectionRun(GetInspectionRunRequest) returns (GetInspectionRunResponse) {
     option (system.v1.perm) = "k8s.governance.get_inspection_run";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/inspection/{id}"};
     option (system.v1.title) = "查看巡检记录";
   }
   // RunInspection 立即对某个集群执行一次巡检；已有待执行或执行中的巡检时返回 409 K8S_INSPECTION_BUSY。
   rpc RunInspection(RunInspectionRequest) returns (RunInspectionResponse) {
     option (system.v1.perm) = "k8s.governance.run_inspection";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/inspection"
       body: "*"

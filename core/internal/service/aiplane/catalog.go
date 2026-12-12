@@ -23,13 +23,18 @@ var pathVarPattern = regexp.MustCompile(`\{([a-zA-Z0-9_.]+)(?:=[^}]*)?\}`)
 //
 //   - no_tool：不作为工具（助手自身接口、二进制 HttpBody、必须由人在界面上操作的入口），原因在 rpc 注释里；
 //   - secret_response：响应含明文凭据，永不进入目录——守护测试按响应字段名核对标注齐全（TestToolCatalog_SecretResponses）；
-//   - tool_allowed：容器平台域缺省整体不开放（助手只诊断、不动手），确认只读且不返回凭据 / Secret 明文的接口逐个放行；
+//   - tool_allowed：容器平台域缺省不开放，逐个放行——新加的容器平台接口不会自动变成工具。已放行：查询与诊断、
+//     资源 / 工作负载 / Helm Release 的变更、变更单与自助申请、巡检、令牌吊销、数据范围。响应里的 Secret 内容与
+//     Helm values 由数据面掩码。不放行：返回或接收凭据的（kubeconfig、Secret 明文、集群与 Helm 仓库的登记 / 编辑 /
+//     连接测试、Agent 安装）、移除集群、终端与调试容器（票据、录制回放）、文件传输、流式接口（日志、监听、节点排空）、
+//     免审批的紧急变更；
 //   - read_only：POST 承载但无副作用，按读工具处理（不需要确认）；没标的非 GET 一律按写处理；
 //   - resident：常驻工具。
 //
 // 规则在这里只有一份：加新 RPC 时在 proto 上标注，不在 Go 里维护清单。
 
-// k8sModulePrefix 容器平台域的 proto 包前缀（缺省不开放，须 tool_allowed）。
+// k8sModulePrefix 容器平台域的 proto 包前缀（缺省不开放，须 tool_allowed）。写操作与其它域一样：对话里当场交给用户
+// 确认，自主运行里挂起等人裁决；不在自动放行清单里（TestToolCatalog_K8sWritesNeedHuman）。
 const k8sModulePrefix = "/k8s.v1."
 
 // toolEligible 报告一个可授权 RPC 是否进入工具目录。

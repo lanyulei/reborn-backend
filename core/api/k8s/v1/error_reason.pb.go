@@ -121,6 +121,15 @@ const (
 	ErrorReason_K8S_APPROVAL_REQUIRED ErrorReason = 88
 	// K8S_ROLLOUTS_NOT_INSTALLED 集群没有安装 Argo Rollouts（CRD rollouts.argoproj.io 不存在），映射 HTTP 400。
 	ErrorReason_K8S_ROLLOUTS_NOT_INSTALLED ErrorReason = 89
+	// K8S_SHELL_UNCONFIGURED 集群终端不可用：没有配置工具容器访问平台用的地址（k8s.kubeconfig.server_url，
+	// 或集群上的「平台访问地址」），映射 HTTP 503。
+	ErrorReason_K8S_SHELL_UNCONFIGURED ErrorReason = 90
+	// K8S_SHELL_IMAGE_PULL 集群终端启动失败：集群拉不到工具镜像，映射 HTTP 422。
+	ErrorReason_K8S_SHELL_IMAGE_PULL ErrorReason = 91
+	// K8S_SHELL_START_FAILED 集群终端启动失败：工具容器组没能创建或启动（准入拒绝、调度不上、镜像缺少 /bin/sh 等），映射 HTTP 502。
+	ErrorReason_K8S_SHELL_START_FAILED ErrorReason = 92
+	// K8S_SHELL_PLATFORM_UNREACHABLE 集群终端启动失败：工具容器里的 kubectl 连不到平台地址，映射 HTTP 502。
+	ErrorReason_K8S_SHELL_PLATFORM_UNREACHABLE ErrorReason = 93
 )
 
 // Enum value maps for ErrorReason.
@@ -171,6 +180,10 @@ var (
 		87: "K8S_FILE_TOO_LARGE",
 		88: "K8S_APPROVAL_REQUIRED",
 		89: "K8S_ROLLOUTS_NOT_INSTALLED",
+		90: "K8S_SHELL_UNCONFIGURED",
+		91: "K8S_SHELL_IMAGE_PULL",
+		92: "K8S_SHELL_START_FAILED",
+		93: "K8S_SHELL_PLATFORM_UNREACHABLE",
 	}
 	ErrorReason_value = map[string]int32{
 		"K8S_UNSPECIFIED":                 0,
@@ -218,6 +231,10 @@ var (
 		"K8S_FILE_TOO_LARGE":              87,
 		"K8S_APPROVAL_REQUIRED":           88,
 		"K8S_ROLLOUTS_NOT_INSTALLED":      89,
+		"K8S_SHELL_UNCONFIGURED":          90,
+		"K8S_SHELL_IMAGE_PULL":            91,
+		"K8S_SHELL_START_FAILED":          92,
+		"K8S_SHELL_PLATFORM_UNREACHABLE":  93,
 	}
 )
 
@@ -252,7 +269,7 @@ var File_k8s_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_k8s_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x19k8s/v1/error_reason.proto\x12\x06k8s.v1\x1a\x13errors/errors.proto*\xa8\v\n" +
+	"\x19k8s/v1/error_reason.proto\x12\x06k8s.v1\x1a\x13errors/errors.proto*\xb6\f\n" +
 	"\vErrorReason\x12\x13\n" +
 	"\x0fK8S_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x14K8S_VERSION_CONFLICT\x10\x01\x1a\x04\xa8E\x99\x03\x12 \n" +
@@ -299,7 +316,11 @@ const file_k8s_v1_error_reason_proto_rawDesc = "" +
 	"\x10K8S_FILE_INVALID\x10V\x1a\x04\xa8E\x90\x03\x12\x1c\n" +
 	"\x12K8S_FILE_TOO_LARGE\x10W\x1a\x04\xa8E\x9d\x03\x12\x1f\n" +
 	"\x15K8S_APPROVAL_REQUIRED\x10X\x1a\x04\xa8E\x93\x03\x12$\n" +
-	"\x1aK8S_ROLLOUTS_NOT_INSTALLED\x10Y\x1a\x04\xa8E\x90\x03\x1a\x04\xa0E\xf4\x03B7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
+	"\x1aK8S_ROLLOUTS_NOT_INSTALLED\x10Y\x1a\x04\xa8E\x90\x03\x12 \n" +
+	"\x16K8S_SHELL_UNCONFIGURED\x10Z\x1a\x04\xa8E\xf7\x03\x12\x1e\n" +
+	"\x14K8S_SHELL_IMAGE_PULL\x10[\x1a\x04\xa8E\xa6\x03\x12 \n" +
+	"\x16K8S_SHELL_START_FAILED\x10\\\x1a\x04\xa8E\xf6\x03\x12(\n" +
+	"\x1eK8S_SHELL_PLATFORM_UNREACHABLE\x10]\x1a\x04\xa8E\xf6\x03\x1a\x04\xa0E\xf4\x03B7Z5github.com/lanyulei/reborn/backend/core/api/k8s/v1;v1b\x06proto3"
 
 var (
 	file_k8s_v1_error_reason_proto_rawDescOnce sync.Once

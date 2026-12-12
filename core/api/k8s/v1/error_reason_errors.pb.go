@@ -644,3 +644,61 @@ func IsK8sRolloutsNotInstalled(err error) bool {
 func ErrorK8sRolloutsNotInstalled(format string, args ...interface{}) *errors.Error {
 	return errors.New(400, ErrorReason_K8S_ROLLOUTS_NOT_INSTALLED.String(), fmt.Sprintf(format, args...))
 }
+
+// K8S_SHELL_UNCONFIGURED 集群终端不可用：没有配置工具容器访问平台用的地址（k8s.kubeconfig.server_url，
+// 或集群上的「平台访问地址」），映射 HTTP 503。
+func IsK8sShellUnconfigured(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_K8S_SHELL_UNCONFIGURED.String() && e.Code == 503
+}
+
+// K8S_SHELL_UNCONFIGURED 集群终端不可用：没有配置工具容器访问平台用的地址（k8s.kubeconfig.server_url，
+// 或集群上的「平台访问地址」），映射 HTTP 503。
+func ErrorK8sShellUnconfigured(format string, args ...interface{}) *errors.Error {
+	return errors.New(503, ErrorReason_K8S_SHELL_UNCONFIGURED.String(), fmt.Sprintf(format, args...))
+}
+
+// K8S_SHELL_IMAGE_PULL 集群终端启动失败：集群拉不到工具镜像，映射 HTTP 422。
+func IsK8sShellImagePull(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_K8S_SHELL_IMAGE_PULL.String() && e.Code == 422
+}
+
+// K8S_SHELL_IMAGE_PULL 集群终端启动失败：集群拉不到工具镜像，映射 HTTP 422。
+func ErrorK8sShellImagePull(format string, args ...interface{}) *errors.Error {
+	return errors.New(422, ErrorReason_K8S_SHELL_IMAGE_PULL.String(), fmt.Sprintf(format, args...))
+}
+
+// K8S_SHELL_START_FAILED 集群终端启动失败：工具容器组没能创建或启动（准入拒绝、调度不上、镜像缺少 /bin/sh 等），映射 HTTP 502。
+func IsK8sShellStartFailed(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_K8S_SHELL_START_FAILED.String() && e.Code == 502
+}
+
+// K8S_SHELL_START_FAILED 集群终端启动失败：工具容器组没能创建或启动（准入拒绝、调度不上、镜像缺少 /bin/sh 等），映射 HTTP 502。
+func ErrorK8sShellStartFailed(format string, args ...interface{}) *errors.Error {
+	return errors.New(502, ErrorReason_K8S_SHELL_START_FAILED.String(), fmt.Sprintf(format, args...))
+}
+
+// K8S_SHELL_PLATFORM_UNREACHABLE 集群终端启动失败：工具容器里的 kubectl 连不到平台地址，映射 HTTP 502。
+func IsK8sShellPlatformUnreachable(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_K8S_SHELL_PLATFORM_UNREACHABLE.String() && e.Code == 502
+}
+
+// K8S_SHELL_PLATFORM_UNREACHABLE 集群终端启动失败：工具容器里的 kubectl 连不到平台地址，映射 HTTP 502。
+func ErrorK8sShellPlatformUnreachable(format string, args ...interface{}) *errors.Error {
+	return errors.New(502, ErrorReason_K8S_SHELL_PLATFORM_UNREACHABLE.String(), fmt.Sprintf(format, args...))
+}

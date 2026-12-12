@@ -139,7 +139,11 @@ func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 // Serve 处理一个集群 API 请求。r.URL.Path 须已是集群 API 的路径；tokenID 为发起请求的限时 kubeconfig
 // 令牌（写入审计）。策略拒绝与集群不可用以 error 返回（调用方写出错误体）；其余由代理直接写出响应。
-func (g *KubeGateway) Serve(w http.ResponseWriter, r *http.Request, clusterID string, id Identity, tokenID string) error {
+// via 为请求的来路（k8scontract.AuditVia*，写入审计）；不认识的取值按限时 kubeconfig 记。
+func (g *KubeGateway) Serve(w http.ResponseWriter, r *http.Request, clusterID string, id Identity, tokenID, via string) error {
+	if via != k8scontract.AuditViaTerminal {
+		via = k8scontract.AuditViaKubeconfig
+	}
 	c, err := gate(g.registry, g.prober, g.scopes, clusterID)
 	if err != nil {
 		return err
@@ -172,7 +176,7 @@ func (g *KubeGateway) Serve(w http.ResponseWriter, r *http.Request, clusterID st
 			},
 			Action: act.Audit,
 			Patch: map[string]any{
-				"via": k8scontract.AuditViaKubeconfig, "method": r.Method, "subresource": act.Target.Subresource, "tokenId": tokenID,
+				"via": via, "method": r.Method, "subresource": act.Target.Subresource, "tokenId": tokenID,
 			},
 		}
 		if sw.code >= 400 {

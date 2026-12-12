@@ -323,11 +323,19 @@ func clip(s string, n int) string { return biz.Truncate(s, n) }
 // Start implements biz.ExecRepo.
 func (r *auditRepo) Start(ctx context.Context, s *biz.ExecSession) error {
 	_, err := r.data.Pool.Exec(ctx,
-		`INSERT INTO k8s_exec_session (id, user_id, username, client_ip, cluster_id, cluster_name, namespace, pod, container, kind)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		`INSERT INTO k8s_exec_session (id, user_id, username, client_ip, cluster_id, cluster_name, namespace, pod, container, kind, kube_token_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::uuid)`,
 		s.ID, s.Identity.UserID, clip(s.Identity.Username, 64), clip(s.Identity.ClientIP, 64), s.ClusterID, s.ClusterName,
-		s.Params.Namespace, s.Params.Pod, s.Params.Container, s.Params.Kind)
+		s.Params.Namespace, s.Params.Pod, s.Params.Container, s.Params.Kind, shellTokenID(s))
 	return err
+}
+
+// shellTokenID 集群终端的会话令牌 ID（其余终端为空）：core 据此在会话结束后拒绝该令牌。
+func shellTokenID(s *biz.ExecSession) string {
+	if s.Params.Shell == nil {
+		return ""
+	}
+	return s.Params.Shell.TokenID
 }
 
 // Finish implements biz.ExecRepo.

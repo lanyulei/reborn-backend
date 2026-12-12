@@ -26,6 +26,8 @@ type PlaneUsecase struct {
 	access *AccessResolver
 	// debug 调试容器权限判定；由 ChangeUsecase 在装配期注入（nil = 不检查，仅单元测试）。
 	debug BypassChecker
+	// shell 集群终端的启动参数来源；由 GovernanceUsecase 在装配期注入（nil = 集群终端不可用）。
+	shell shellIssuer
 	// gate 写操作的审批关口；由 ChangeUsecase 在装配期注入（nil = 不拦截，仅单元测试）。
 	gate writeGate
 }
@@ -118,6 +120,10 @@ func (uc *PlaneUsecase) OpenExecTicket(ctx context.Context, caller Caller, clust
 	if params.Kind == 0 {
 		params.Kind = kc.ExecKindShell
 	}
+	if params.Kind != kc.ExecKindShell && params.Kind != kc.ExecKindDebug {
+		// 集群终端有自己的接口与权限（OpenClusterTerminal），不能经这里开票。
+		return "", ErrInvalidArgument
+	}
 	if params.Kind == kc.ExecKindDebug && uc.debug != nil {
 		ok, err := uc.debug.CanDebug(ctx, caller.UserID)
 		if err != nil {
@@ -170,8 +176,14 @@ func (uc *PlaneUsecase) ConnectExec(ctx context.Context, ticket, clientIP string
 			return nil, ExecGrant{}, err
 		}
 	}
+	if err := uc.prepareShell(ctx, id, t.ClusterID, &t.Params); err != nil {
+		return nil, ExecGrant{}, err
+	}
 	conn, err := uc.plane.DialExec(ctx, id, t.ClusterID, t.Params)
 	if err != nil {
+		if t.Params.Shell != nil {
+			uc.shell.revokeShell(ctx, t.Params.Shell.TokenID)
+		}
 		return nil, ExecGrant{}, err
 	}
 	return conn, grant, nil

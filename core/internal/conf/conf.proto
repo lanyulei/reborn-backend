@@ -237,9 +237,20 @@ message K8s {
     string server_url = 1;
     // max_ttl 最长有效期，缺省且上限 7 天。
     google.protobuf.Duration max_ttl = 2;
+    // ca_cert 平台对外地址所用证书的 CA（PEM），写进签发的 kubeconfig 与集群终端里的 kubeconfig；
+    // 证书由公共 CA 签发时留空。
+    string ca_cert = 3;
   }
   // kubeconfig 限时 kubeconfig 参数。
   Kubeconfig kubeconfig = 5;
+  // Shell 集群终端的参数。
+  message Shell {
+    // image 工具镜像（须带 /bin/sh 与 kubectl）；空 = ghcr.io/lanyulei/reborn/k8s-shell:latest。
+    // 可在集群上单独覆盖。
+    string image = 1;
+  }
+  // shell 集群终端参数。
+  Shell shell = 6;
 }
 
 // Knowledge 是知识库域配置；整段可省略（省略时知识库可用，检索退化为纯全文）。

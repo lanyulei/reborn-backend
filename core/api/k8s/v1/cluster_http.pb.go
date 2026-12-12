@@ -23,6 +23,7 @@ const OperationK8SClusterServiceGetCluster = "/k8s.v1.K8sClusterService/GetClust
 const OperationK8SClusterServiceInstallAgent = "/k8s.v1.K8sClusterService/InstallAgent"
 const OperationK8SClusterServiceListClusterOptions = "/k8s.v1.K8sClusterService/ListClusterOptions"
 const OperationK8SClusterServiceListClusters = "/k8s.v1.K8sClusterService/ListClusters"
+const OperationK8SClusterServiceOpenClusterTerminal = "/k8s.v1.K8sClusterService/OpenClusterTerminal"
 const OperationK8SClusterServiceParseKubeconfig = "/k8s.v1.K8sClusterService/ParseKubeconfig"
 const OperationK8SClusterServiceRevokeAgent = "/k8s.v1.K8sClusterService/RevokeAgent"
 const OperationK8SClusterServiceTestCluster = "/k8s.v1.K8sClusterService/TestCluster"
@@ -41,6 +42,9 @@ type K8SClusterServiceHTTPServer interface {
 	ListClusterOptions(context.Context, *ListClusterOptionsRequest) (*ListClusterOptionsResponse, error)
 	// ListClusters ListClusters 分页查询集群（含运行状态）。
 	ListClusters(context.Context, *ListClustersRequest) (*ListClustersResponse, error)
+	// OpenClusterTerminal OpenClusterTerminal 签发一次性的集群终端票据。集群终端在目标集群里临时起一个带 kubectl 的工具容器组并进入，
+	// 其中的 kubectl 经平台的集群代理以调用者身份访问集群。随后以票据建立 WebSocket：GET /api/v1/k8s/exec?ticket=…
+	OpenClusterTerminal(context.Context, *OpenClusterTerminalRequest) (*OpenClusterTerminalResponse, error)
 	// ParseKubeconfig ParseKubeconfig 解析 kubeconfig，返回可填入表单的连接信息；依赖外部命令取凭据的 kubeconfig 不支持。
 	ParseKubeconfig(context.Context, *ParseKubeconfigRequest) (*ParseKubeconfigResponse, error)
 	// RevokeAgent RevokeAgent 吊销该集群的全部 Agent 令牌：已连接的 Agent 立即断开，需重新安装才能接入。
@@ -62,6 +66,7 @@ func RegisterK8SClusterServiceHTTPServer(s *http.Server, srv K8SClusterServiceHT
 	r.Handle("POST", "/api/v1/k8s/cluster:test", _K8SClusterService_TestCluster0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/k8s/cluster/{id}:agent-install", _K8SClusterService_InstallAgent0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/k8s/cluster/{id}:agent-revoke", _K8SClusterService_RevokeAgent0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/k8s/cluster/{id}:terminal", _K8SClusterService_OpenClusterTerminal0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/k8s/cluster-option", _K8SClusterService_ListClusterOptions0_HTTP_Handler(srv))
 }
 
@@ -251,6 +256,28 @@ func _K8SClusterService_RevokeAgent0_HTTP_Handler(srv K8SClusterServiceHTTPServe
 	}
 }
 
+func _K8SClusterService_OpenClusterTerminal0_HTTP_Handler(srv K8SClusterServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in OpenClusterTerminalRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationK8SClusterServiceOpenClusterTerminal)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.OpenClusterTerminal(ctx, req.(*OpenClusterTerminalRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OpenClusterTerminalResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _K8SClusterService_ListClusterOptions0_HTTP_Handler(srv K8SClusterServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListClusterOptionsRequest
@@ -283,6 +310,9 @@ type K8SClusterServiceHTTPClient interface {
 	ListClusterOptions(ctx context.Context, req *ListClusterOptionsRequest, opts ...http.CallOption) (rsp *ListClusterOptionsResponse, err error)
 	// ListClusters ListClusters 分页查询集群（含运行状态）。
 	ListClusters(ctx context.Context, req *ListClustersRequest, opts ...http.CallOption) (rsp *ListClustersResponse, err error)
+	// OpenClusterTerminal OpenClusterTerminal 签发一次性的集群终端票据。集群终端在目标集群里临时起一个带 kubectl 的工具容器组并进入，
+	// 其中的 kubectl 经平台的集群代理以调用者身份访问集群。随后以票据建立 WebSocket：GET /api/v1/k8s/exec?ticket=…
+	OpenClusterTerminal(ctx context.Context, req *OpenClusterTerminalRequest, opts ...http.CallOption) (rsp *OpenClusterTerminalResponse, err error)
 	// ParseKubeconfig ParseKubeconfig 解析 kubeconfig，返回可填入表单的连接信息；依赖外部命令取凭据的 kubeconfig 不支持。
 	ParseKubeconfig(ctx context.Context, req *ParseKubeconfigRequest, opts ...http.CallOption) (rsp *ParseKubeconfigResponse, err error)
 	// RevokeAgent RevokeAgent 吊销该集群的全部 Agent 令牌：已连接的 Agent 立即断开，需重新安装才能接入。
@@ -399,6 +429,25 @@ func (c *K8SClusterServiceHTTPClientImpl) ListClusters(ctx context.Context, in *
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// OpenClusterTerminal OpenClusterTerminal 签发一次性的集群终端票据。集群终端在目标集群里临时起一个带 kubectl 的工具容器组并进入，
+// 其中的 kubectl 经平台的集群代理以调用者身份访问集群。随后以票据建立 WebSocket：GET /api/v1/k8s/exec?ticket=…
+func (c *K8SClusterServiceHTTPClientImpl) OpenClusterTerminal(ctx context.Context, in *OpenClusterTerminalRequest, opts ...http.CallOption) (*OpenClusterTerminalResponse, error) {
+	var out OpenClusterTerminalResponse
+	pattern := "/api/v1/k8s/cluster/{id}:terminal"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationK8SClusterServiceOpenClusterTerminal),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

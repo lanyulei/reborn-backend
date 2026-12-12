@@ -104,6 +104,11 @@ const (
 	ReasonIdentity        = "K8S_IDENTITY_INVALID"    // 401：身份头缺失、签名错误或过期
 	ReasonUpstream        = "K8S_UPSTREAM_ERROR"      // 502：集群返回了未归类的错误
 	ReasonPlaneDown       = "K8S_PLANE_UNAVAILABLE"   // 503：没有可用的数据面实例（仅 core 产生）
+
+	// 集群终端启动失败的原因（随 ExecStatus.Code 给到前端，用来给出对应的处理提示）。
+	ReasonShellImage       = "K8S_SHELL_IMAGE_PULL"           // 422：集群拉不到工具镜像
+	ReasonShellStart       = "K8S_SHELL_START_FAILED"         // 502：工具容器组没能创建或启动
+	ReasonShellUnreachable = "K8S_SHELL_PLATFORM_UNREACHABLE" // 502：工具容器组连不到平台地址
 )
 
 // Empty 空请求 / 空响应。

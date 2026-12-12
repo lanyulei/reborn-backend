@@ -19,6 +19,13 @@ type ShellIO struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Resize <-chan k8scontract.ExecResize
+	// Progress 报告启动进度（集群终端：起容器、拉镜像要一段时间）；可为 nil。phase 取 k8scontract.ShellPhase*。
+	Progress func(phase string)
+}
+
+// ShellTarget 由实现自己决定落点的终端连接（集群终端的工具容器组）：会话记录与审计用它给出的位置。
+type ShellTarget interface {
+	Target() (namespace, pod, container string)
 }
 
 // ShellConn 一条已与集群建立的终端连接。
@@ -141,7 +148,9 @@ type session struct {
 	clusterID string
 	// namespace 会话所在的命名空间：接回时票据里的命名空间须与它一致（core 按票据的命名空间复核授权）。
 	namespace string
-	started   time.Time
+	// cluster 集群终端（工具容器组）：接回时票据的类型须一致。
+	cluster bool
+	started time.Time
 
 	stdinW *io.PipeWriter
 	resize chan k8scontract.ExecResize
@@ -179,6 +188,18 @@ func (s *session) Write(p []byte) (int, error) {
 	}
 	s.ring.Write(p)
 	return len(p), nil
+}
+
+// progress 把启动进度告诉已接入的客户端（没有接入时丢弃：进度不值得进回放缓冲）。
+func (s *session) progress(phase string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sink == nil {
+		return
+	}
+	if err := sendStatus(s.sink, k8scontract.ExecStatus{State: k8scontract.ExecStarting, SessionID: s.id, Reason: phase}); err != nil {
+		s.sink, s.detachedAt = nil, time.Now()
+	}
 }
 
 func (s *session) end(reason string) {
@@ -298,13 +319,22 @@ func (m *ExecManager) Attach(ctx context.Context, clusterID string, id Identity,
 	if c.ExecDisabled {
 		return nil, errExecDisabled
 	}
-	if p.Namespace == "" || p.Pod == "" {
-		return nil, errInvalid("namespace and pod are required")
-	}
 	if p.Kind == 0 {
 		p.Kind = k8scontract.ExecKindShell
 	}
-	if p.Kind != k8scontract.ExecKindShell && p.Kind != k8scontract.ExecKindDebug {
+	switch p.Kind {
+	case k8scontract.ExecKindShell, k8scontract.ExecKindDebug:
+		if p.Namespace == "" || p.Pod == "" {
+			return nil, errInvalid("namespace and pod are required")
+		}
+		p.Shell = nil
+	case k8scontract.ExecKindCluster:
+		if p.Shell == nil {
+			return nil, errInvalid("cluster terminal parameters are missing")
+		}
+		// 落点由数据面决定：调用方给的位置一律不采纳。
+		p.Namespace, p.Pod, p.Container = "", "", ""
+	default:
 		return nil, ErrUnsupported("unsupported terminal kind %d", p.Kind)
 	}
 	m.mu.Lock()
@@ -341,14 +371,26 @@ func (m *ExecManager) Attach(ctx context.Context, clusterID string, id Identity,
 		m.auditor.Record(ctx, c, id, []*AuditEvent{audit})
 		return nil, err
 	}
+	clusterShell := p.Kind == k8scontract.ExecKindCluster
+	if t, ok := conn.(ShellTarget); ok {
+		p.Namespace, p.Pod, p.Container = t.Target()
+		audit.Ref.Namespace, audit.Ref.Name = p.Namespace, p.Pod
+	}
 	audit.Patch = map[string]any{"container": p.Container, "sessionId": sid}
+	if clusterShell {
+		audit.Patch = map[string]any{"container": p.Container, "sessionId": sid, "clusterTerminal": true, "image": p.Shell.Image}
+	}
 
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx)) // 会话生命周期独立于建立它的那条连接
 	stdinR, stdinW := io.Pipe()
 	s := &session{
-		id: sid, userID: id.UserID, clusterID: c.ID, namespace: p.Namespace, started: time.Now(),
+		id: sid, userID: id.UserID, clusterID: c.ID, namespace: p.Namespace, cluster: clusterShell, started: time.Now(),
 		stdinW: stdinW, resize: make(chan k8scontract.ExecResize, 4), cancel: cancel, done: make(chan struct{}),
 		ring: NewRing(k8scontract.ExecReplayBytes), sink: sink, attach: 1,
+	}
+	if clusterShell {
+		// 接回时不比对命名空间：工具容器组所在的命名空间不是用户的数据范围，core 按「在该集群上仍有授权」复核。
+		s.namespace = ""
 	}
 	s.lastActive.Store(time.Now().UnixNano())
 	if m.limits.RecordMax > 0 {
@@ -391,14 +433,20 @@ func (m *ExecManager) Attach(ctx context.Context, clusterID string, id Identity,
 	// 会话记录的写入有时限：数据库卡顿时不能卡在这里——会话已登记，却没有管理循环（空闲 / 最长时长靠它收尾）。
 	wctx, cancel := context.WithTimeout(sctx, 5*time.Second)
 	defer cancel()
-	if err := m.repo.Start(wctx, rec); err != nil {
-		m.log.Error("write exec session failed", "session", sid, "error", err)
+	startErr := m.repo.Start(wctx, rec)
+	if startErr != nil {
+		m.log.Error("write exec session failed", "session", sid, "error", startErr)
 	}
 	m.obs.StreamDelta("exec", 1)
 	if err := sendStatus(sink, k8scontract.ExecStatus{State: k8scontract.ExecReady, SessionID: sid}); err != nil {
 		s.mu.Lock()
 		s.sink, s.detachedAt = nil, time.Now()
 		s.mu.Unlock()
+	}
+	if startErr != nil && clusterShell {
+		// 集群终端的会话令牌以会话记录为准（没有进行中的记录即无效）：记录没写成，容器里的 kubectl 一条命令也
+		// 发不出去，不如现在就结束。run 照常启动，由它走完收尾。
+		s.end(k8scontract.ExecEndError)
 	}
 	go m.run(sctx, s, conn, stdinR) // 退出路径：shell 结束、限制到期或 Shutdown 取消 sctx；wg 在 Shutdown 中收齐
 	return &ExecHandle{s: s, attach: 1}, nil
@@ -415,6 +463,10 @@ func (m *ExecManager) resume(clusterID string, id Identity, p k8scontract.ExecPa
 	// 票据里的命名空间须是会话所在的命名空间：core 按票据的命名空间复核授权，填一个自己还有授权的别的命名空间
 	// 不能用来接回授权已被收回的命名空间里的会话。没带命名空间的（旧版本 core 的调用方）按旧口径不比对。
 	if p.Namespace != "" && p.Namespace != s.namespace {
+		return nil, ErrNotFound("terminal session not found or already closed")
+	}
+	// 集群终端与容器终端的开票权限不同：只能用同一类票据接回。
+	if (p.Kind == k8scontract.ExecKindCluster) != s.cluster {
 		return nil, ErrNotFound("terminal session not found or already closed")
 	}
 	s.mu.Lock()
@@ -462,7 +514,7 @@ func (m *ExecManager) run(ctx context.Context, s *session, conn ShellConn, stdin
 				result <- NewError(500, k8scontract.ReasonUnspecified, "terminal session failed unexpectedly")
 			}
 		}()
-		result <- conn.Run(ctx, ShellIO{Stdin: stdin, Stdout: s, Resize: s.resize})
+		result <- conn.Run(ctx, ShellIO{Stdin: stdin, Stdout: s, Resize: s.resize, Progress: s.progress})
 	}()
 	ticker := time.NewTicker(m.limits.Tick)
 	defer ticker.Stop()
@@ -498,7 +550,8 @@ loop:
 	if sink != nil {
 		st := k8scontract.ExecStatus{State: k8scontract.ExecClosed, SessionID: s.id, Reason: reason}
 		if runErr != nil && reason == k8scontract.ExecEndError {
-			st.Message = AsErrorMessage(runErr)
+			be := AsError(runErr)
+			st.Message, st.Code = be.Message, be.Reason
 		}
 		_ = sendStatus(sink, st)
 	}

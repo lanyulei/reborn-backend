@@ -145,9 +145,9 @@ k8s:
   internal_key: ${K8S_INTERNAL_KEY:}
   agent:
     # 数据面 Agent 隧道入口的对外地址（所有集群都要能访问到），如 https://k8s-tunnel.example.com
-    server_url: ""
+    server_url: "http://host.docker.internal:8061"   # 开发配置：本机 Docker Desktop 集群经宿主机别名连回数据面（明文，仅限开发）
     # Agent 镜像
-    image: ""
+    image: "reborn-k8s-agent:dev"   # 开发配置：cd k8s && make agent-image AGENT_VERSION=dev
   # Web 终端 WebSocket 额外允许的 Origin 主机（同源恒允许）；本地开发时加上前端开发服务器。
   allowed_origins: ["localhost:8000"]
   plane_timeout: 30s
@@ -156,6 +156,14 @@ k8s:
     server_url: ""
     # 限时 kubeconfig 的最长有效期（上限 7 天）
     max_ttl: 604800s
+    # 平台对外地址所用证书的 CA（PEM 原文），写进签发的 kubeconfig 与集群终端里的 kubeconfig；公共 CA 签发的证书留空。
+    ca_cert: ""
+  shell:
+    # 集群终端的工具镜像（须带 /bin/sh 与 kubectl）；留空用 ghcr.io/lanyulei/reborn/k8s-shell:latest。
+    # 集群拉不到它时改成自己的仓库地址，也可以在单个集群的设置里覆盖。集群终端还要求上面的
+    # kubeconfig.server_url（或集群上的「平台访问地址」）已配置：工具容器里的 kubectl 经它访问平台。
+    # http 与 https 都可以；http 时会话令牌在容器组与平台之间明文传输，生产环境建议 https。
+    image: ""
 cicd:
   # 持续交付引擎（backend/cicd）内部接口：只有调试终端要 core 直连引擎（浏览器 → core → 引擎 → 执行节点）。
   # 两边读同一个密钥；为空时调试终端返回 409 CICD_DEBUG_UNAVAILABLE，其余持续交付功能不受影响：

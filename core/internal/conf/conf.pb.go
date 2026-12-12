@@ -695,7 +695,9 @@ type K8S struct {
 	// plane_timeout 普通请求转发到数据面的超时；缺省 30s。
 	PlaneTimeout *durationpb.Duration `protobuf:"bytes,4,opt,name=plane_timeout,json=planeTimeout,proto3" json:"plane_timeout,omitempty"`
 	// kubeconfig 限时 kubeconfig 参数。
-	Kubeconfig    *K8S_Kubeconfig `protobuf:"bytes,5,opt,name=kubeconfig,proto3" json:"kubeconfig,omitempty"`
+	Kubeconfig *K8S_Kubeconfig `protobuf:"bytes,5,opt,name=kubeconfig,proto3" json:"kubeconfig,omitempty"`
+	// shell 集群终端参数。
+	Shell         *K8S_Shell `protobuf:"bytes,6,opt,name=shell,proto3" json:"shell,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -761,6 +763,13 @@ func (x *K8S) GetPlaneTimeout() *durationpb.Duration {
 func (x *K8S) GetKubeconfig() *K8S_Kubeconfig {
 	if x != nil {
 		return x.Kubeconfig
+	}
+	return nil
+}
+
+func (x *K8S) GetShell() *K8S_Shell {
+	if x != nil {
+		return x.Shell
 	}
 	return nil
 }
@@ -1377,7 +1386,10 @@ type K8S_Kubeconfig struct {
 	// 为空时由前端按当前站点地址拼接。kubectl 须能访问到它。
 	ServerUrl string `protobuf:"bytes,1,opt,name=server_url,json=serverUrl,proto3" json:"server_url,omitempty"`
 	// max_ttl 最长有效期，缺省且上限 7 天。
-	MaxTtl        *durationpb.Duration `protobuf:"bytes,2,opt,name=max_ttl,json=maxTtl,proto3" json:"max_ttl,omitempty"`
+	MaxTtl *durationpb.Duration `protobuf:"bytes,2,opt,name=max_ttl,json=maxTtl,proto3" json:"max_ttl,omitempty"`
+	// ca_cert 平台对外地址所用证书的 CA（PEM），写进签发的 kubeconfig 与集群终端里的 kubeconfig；
+	// 证书由公共 CA 签发时留空。
+	CaCert        string `protobuf:"bytes,3,opt,name=ca_cert,json=caCert,proto3" json:"ca_cert,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1426,6 +1438,60 @@ func (x *K8S_Kubeconfig) GetMaxTtl() *durationpb.Duration {
 	return nil
 }
 
+func (x *K8S_Kubeconfig) GetCaCert() string {
+	if x != nil {
+		return x.CaCert
+	}
+	return ""
+}
+
+// Shell 集群终端的参数。
+type K8S_Shell struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// image 工具镜像（须带 /bin/sh 与 kubectl）；空 = ghcr.io/lanyulei/reborn/k8s-shell:latest。
+	// 可在集群上单独覆盖。
+	Image         string `protobuf:"bytes,1,opt,name=image,proto3" json:"image,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *K8S_Shell) Reset() {
+	*x = K8S_Shell{}
+	mi := &file_conf_conf_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *K8S_Shell) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*K8S_Shell) ProtoMessage() {}
+
+func (x *K8S_Shell) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use K8S_Shell.ProtoReflect.Descriptor instead.
+func (*K8S_Shell) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{8, 2}
+}
+
+func (x *K8S_Shell) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
 // Embedding 是向量化服务（OpenAI 兼容 /v1/embeddings）接入参数；与 assistant 的对话模型分离，
 // 二者通常不是同一供应商。api_key 为空即不向量化。
 type Knowledge_Embedding struct {
@@ -1448,7 +1514,7 @@ type Knowledge_Embedding struct {
 
 func (x *Knowledge_Embedding) Reset() {
 	*x = Knowledge_Embedding{}
-	mi := &file_conf_conf_proto_msgTypes[19]
+	mi := &file_conf_conf_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1460,7 +1526,7 @@ func (x *Knowledge_Embedding) String() string {
 func (*Knowledge_Embedding) ProtoMessage() {}
 
 func (x *Knowledge_Embedding) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[19]
+	mi := &file_conf_conf_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1529,7 +1595,7 @@ type Knowledge_Rerank struct {
 
 func (x *Knowledge_Rerank) Reset() {
 	*x = Knowledge_Rerank{}
-	mi := &file_conf_conf_proto_msgTypes[20]
+	mi := &file_conf_conf_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1541,7 +1607,7 @@ func (x *Knowledge_Rerank) String() string {
 func (*Knowledge_Rerank) ProtoMessage() {}
 
 func (x *Knowledge_Rerank) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[20]
+	mi := &file_conf_conf_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1673,7 +1739,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04Cicd\x12\x1f\n" +
 	"\vengine_addr\x18\x01 \x01(\tR\n" +
 	"engineAddr\x12!\n" +
-	"\finternal_key\x18\x02 \x01(\tR\vinternalKey\"\x8d\x03\n" +
+	"\finternal_key\x18\x02 \x01(\tR\vinternalKey\"\xec\x03\n" +
 	"\x03K8s\x12!\n" +
 	"\finternal_key\x18\x01 \x01(\tR\vinternalKey\x12%\n" +
 	"\x05agent\x18\x02 \x01(\v2\x0f.conf.K8s.AgentR\x05agent\x12'\n" +
@@ -1681,16 +1747,20 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\rplane_timeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\fplaneTimeout\x124\n" +
 	"\n" +
 	"kubeconfig\x18\x05 \x01(\v2\x14.conf.K8s.KubeconfigR\n" +
-	"kubeconfig\x1a<\n" +
+	"kubeconfig\x12%\n" +
+	"\x05shell\x18\x06 \x01(\v2\x0f.conf.K8s.ShellR\x05shell\x1a<\n" +
 	"\x05Agent\x12\x1d\n" +
 	"\n" +
 	"server_url\x18\x01 \x01(\tR\tserverUrl\x12\x14\n" +
-	"\x05image\x18\x02 \x01(\tR\x05image\x1a_\n" +
+	"\x05image\x18\x02 \x01(\tR\x05image\x1ax\n" +
 	"\n" +
 	"Kubeconfig\x12\x1d\n" +
 	"\n" +
 	"server_url\x18\x01 \x01(\tR\tserverUrl\x122\n" +
-	"\amax_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\"\xf1\x04\n" +
+	"\amax_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\x12\x17\n" +
+	"\aca_cert\x18\x03 \x01(\tR\x06caCert\x1a\x1d\n" +
+	"\x05Shell\x12\x14\n" +
+	"\x05image\x18\x01 \x01(\tR\x05image\"\xf1\x04\n" +
 	"\tKnowledge\x127\n" +
 	"\tembedding\x18\x01 \x01(\v2\x19.conf.Knowledge.EmbeddingR\tembedding\x12K\n" +
 	"\x14search_log_retention\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x12searchLogRetention\x12+\n" +
@@ -1724,7 +1794,7 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: conf.Bootstrap
 	(*Server)(nil),              // 1: conf.Server
@@ -1745,14 +1815,15 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Security_Jwt)(nil),        // 16: conf.Security.Jwt
 	(*K8S_Agent)(nil),           // 17: conf.K8s.Agent
 	(*K8S_Kubeconfig)(nil),      // 18: conf.K8s.Kubeconfig
-	(*Knowledge_Embedding)(nil), // 19: conf.Knowledge.Embedding
-	(*Knowledge_Rerank)(nil),    // 20: conf.Knowledge.Rerank
-	(*kitconf.Bus)(nil),         // 21: kitconf.Bus
-	(*kitconf.Outbound)(nil),    // 22: kitconf.Outbound
-	(*kitconf.HTTP)(nil),        // 23: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 24: kitconf.Database
-	(*kitconf.Master)(nil),      // 25: kitconf.Master
-	(*durationpb.Duration)(nil), // 26: google.protobuf.Duration
+	(*K8S_Shell)(nil),           // 19: conf.K8s.Shell
+	(*Knowledge_Embedding)(nil), // 20: conf.Knowledge.Embedding
+	(*Knowledge_Rerank)(nil),    // 21: conf.Knowledge.Rerank
+	(*kitconf.Bus)(nil),         // 22: kitconf.Bus
+	(*kitconf.Outbound)(nil),    // 23: kitconf.Outbound
+	(*kitconf.HTTP)(nil),        // 24: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 25: kitconf.Database
+	(*kitconf.Master)(nil),      // 26: kitconf.Master
+	(*durationpb.Duration)(nil), // 27: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
@@ -1764,43 +1835,44 @@ var file_conf_conf_proto_depIdxs = []int32{
 	8,  // 6: conf.Bootstrap.k8s:type_name -> conf.K8s
 	9,  // 7: conf.Bootstrap.knowledge:type_name -> conf.Knowledge
 	10, // 8: conf.Bootstrap.oncall:type_name -> conf.Oncall
-	21, // 9: conf.Bootstrap.bus:type_name -> kitconf.Bus
-	22, // 10: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
+	22, // 9: conf.Bootstrap.bus:type_name -> kitconf.Bus
+	23, // 10: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
 	7,  // 11: conf.Bootstrap.cicd:type_name -> conf.Cicd
-	23, // 12: conf.Server.http:type_name -> kitconf.HTTP
-	24, // 13: conf.Data.database:type_name -> kitconf.Database
+	24, // 12: conf.Server.http:type_name -> kitconf.HTTP
+	25, // 13: conf.Data.database:type_name -> kitconf.Database
 	11, // 14: conf.Data.upload:type_name -> conf.Data.Upload
 	12, // 15: conf.Data.audit_retention:type_name -> conf.Data.AuditRetention
 	15, // 16: conf.Security.password:type_name -> conf.Security.Password
 	16, // 17: conf.Security.jwt:type_name -> conf.Security.Jwt
 	14, // 18: conf.Security.authz:type_name -> conf.Security.Authz
-	25, // 19: conf.Notify.master:type_name -> kitconf.Master
-	26, // 20: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
-	26, // 21: conf.AI.timeout:type_name -> google.protobuf.Duration
-	26, // 22: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
+	26, // 19: conf.Notify.master:type_name -> kitconf.Master
+	27, // 20: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
+	27, // 21: conf.AI.timeout:type_name -> google.protobuf.Duration
+	27, // 22: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
 	17, // 23: conf.K8s.agent:type_name -> conf.K8s.Agent
-	26, // 24: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
+	27, // 24: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
 	18, // 25: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
-	19, // 26: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
-	26, // 27: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
-	26, // 28: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
-	20, // 29: conf.Knowledge.rerank:type_name -> conf.Knowledge.Rerank
-	26, // 30: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
-	13, // 31: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
-	26, // 32: conf.Data.AuditRetention.operation_log:type_name -> google.protobuf.Duration
-	26, // 33: conf.Data.AuditRetention.login_log:type_name -> google.protobuf.Duration
-	26, // 34: conf.Data.AuditRetention.config_change:type_name -> google.protobuf.Duration
-	26, // 35: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
-	26, // 36: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
-	26, // 37: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
-	26, // 38: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
-	26, // 39: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
-	26, // 40: conf.Knowledge.Rerank.timeout:type_name -> google.protobuf.Duration
-	41, // [41:41] is the sub-list for method output_type
-	41, // [41:41] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	19, // 26: conf.K8s.shell:type_name -> conf.K8s.Shell
+	20, // 27: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
+	27, // 28: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
+	27, // 29: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
+	21, // 30: conf.Knowledge.rerank:type_name -> conf.Knowledge.Rerank
+	27, // 31: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
+	13, // 32: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
+	27, // 33: conf.Data.AuditRetention.operation_log:type_name -> google.protobuf.Duration
+	27, // 34: conf.Data.AuditRetention.login_log:type_name -> google.protobuf.Duration
+	27, // 35: conf.Data.AuditRetention.config_change:type_name -> google.protobuf.Duration
+	27, // 36: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
+	27, // 37: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
+	27, // 38: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
+	27, // 39: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
+	27, // 40: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
+	27, // 41: conf.Knowledge.Rerank.timeout:type_name -> google.protobuf.Duration
+	42, // [42:42] is the sub-list for method output_type
+	42, // [42:42] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -1814,7 +1886,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

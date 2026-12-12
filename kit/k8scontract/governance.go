@@ -1,6 +1,8 @@
 package k8scontract
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"path"
 	"strings"
 	"time"
@@ -24,6 +26,8 @@ const (
 
 	// KubeTokenHeader 发起请求的限时 kubeconfig 令牌 ID（写入审计）。
 	KubeTokenHeader = "X-Reborn-Kube-Token" //nolint:gosec // 请求头的名称，不是凭据
+	// KubeViaHeader 请求的来路（AuditVia*，写入审计）；缺省 = 限时 kubeconfig。
+	KubeViaHeader = "X-Reborn-Kube-Via"
 )
 
 // 文件传输的查询参数。
@@ -123,7 +127,36 @@ const (
 // AuditViaKubeconfig 经限时 kubeconfig（kubectl）发起的写操作在审计 patch 里的 via 取值。
 const AuditViaKubeconfig = "kubeconfig"
 
+// AuditViaTerminal 经集群终端里的 kubectl 发起的写操作在审计 patch 里的 via 取值。
+const AuditViaTerminal = "terminal"
+
+// 令牌类型（k8s_kube_token.kind）。
+const (
+	KubeTokenKubeconfig int32 = 1 // 用户签发的限时 kubeconfig
+	KubeTokenTerminal   int32 = 2 // 集群终端的会话令牌：随会话结束失效，不计入每用户上限，不出现在令牌列表里
+)
+
 // ---- 限时 kubeconfig ----
+
+// RenderKubeconfig 生成指向平台集群代理的 kubeconfig 文本。名称只含集群名（已由登记时的正则约束）与固定前缀，
+// 无需转义；server 与 token 以 JSON 字符串写出（YAML 的双引号标量与之兼容）。caPEM 非空时写入
+// certificate-authority-data（平台用私有 CA 签发的证书时 kubectl 才能校验通过）。
+func RenderKubeconfig(clusterName, server, token, caPEM string) string {
+	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	name := "reborn-" + clusterName
+	ca := ""
+	if strings.TrimSpace(caPEM) != "" {
+		ca = "    certificate-authority-data: " + base64.StdEncoding.EncodeToString([]byte(caPEM)) + "\n"
+	}
+	head := "apiVersion: v1\nkind: Config\ncurrent-context: " + name + "\n" +
+		"clusters:\n- name: " + name + "\n  cluster:\n    server: " + q(server) + "\n" + ca
+	if token == "" { // 不带凭据：集群终端经容器里的本地转发访问平台时，令牌由转发带上
+		return head + "contexts:\n- name: " + name + "\n  context:\n    cluster: " + name + "\n"
+	}
+	return head +
+		"users:\n- name: " + name + "\n  user:\n    token: " + q(token) + "\n" +
+		"contexts:\n- name: " + name + "\n  context:\n    cluster: " + name + "\n    user: " + name + "\n"
+}
 
 // 限时 kubeconfig 的有效期范围。
 const (

@@ -41,16 +41,22 @@ type GovOptions struct {
 	ServerURL string
 	// MaxTTL 限时 kubeconfig 的最长有效期；≤0 取 7 天。
 	MaxTTL time.Duration
+	// CACert 平台对外地址所用证书的 CA（PEM）；写进签发的 kubeconfig。空 = 公共 CA，不写。
+	CACert string
+	// ShellImage 集群终端的工具镜像；空 = kc.DefaultShellImage。集群上可以单独覆盖。
+	ShellImage string
 }
 
 // KubeToken 限时 kubeconfig 令牌（k8s_kube_token）。
 type KubeToken struct {
-	ID           string
-	UserID       string
-	Username     string
-	ClusterID    string
-	ClusterName  string
-	Note         string
+	ID          string
+	UserID      string
+	Username    string
+	ClusterID   string
+	ClusterName string
+	Note        string
+	// Kind 令牌类型（kc.KubeToken*）：限时 kubeconfig，或集群终端的会话令牌。
+	Kind         int32
 	CreateTime   time.Time
 	ExpireTime   time.Time
 	LastUsedTime *time.Time
@@ -78,6 +84,10 @@ type KubeTokenRepo interface {
 	// Revoke 吊销未失效的令牌：id 非空 = 该令牌（ownerID 非空时还须属于该用户），否则 = ownerID 的全部令牌。
 	// 返回吊销的条数。同事务写审计。
 	Revoke(ctx context.Context, id, ownerID, by string, audit *AuditEntry) (int, error)
+	// CreateSession 写入一枚集群终端的会话令牌：不计入每用户上限，不写审计（会话本身有审计）。
+	CreateSession(ctx context.Context, t *KubeToken, hash []byte) error
+	// RevokeSession 作废一枚会话令牌（只作用于会话令牌）。
+	RevokeSession(ctx context.Context, id string) error
 }
 
 // KubeTokenAuth 校验一个请求所需的令牌与集群状态（每次都读库，短暂缓存见 GovernanceUsecase）。
@@ -90,6 +100,8 @@ type KubeTokenAuth struct {
 	Revoked          bool
 	ClusterEnabled   bool
 	ApprovalRequired bool
+	// Kind 令牌类型（kc.KubeToken*）。会话令牌在会话结束后 Revoked 即为 true。
+	Kind int32
 }
 
 // KubeTokenAuthRepo 代理入口校验令牌用。
@@ -343,11 +355,20 @@ func NewGovernanceUsecase(d GovDeps) *GovernanceUsecase {
 	if d.Opts.MaxTTL <= 0 || d.Opts.MaxTTL > kc.DefaultMaxKubeToken {
 		d.Opts.MaxTTL = kc.DefaultMaxKubeToken
 	}
+	d.Opts.CACert = strings.TrimSpace(d.Opts.CACert)
+	if d.Opts.CACert != "" {
+		d.Opts.CACert += "\n"
+	}
 	d.Opts.ServerURL = strings.TrimRight(strings.TrimSpace(d.Opts.ServerURL), "/")
-	return &GovernanceUsecase{
+	uc := &GovernanceUsecase{
 		tokens: d.Tokens, auths: d.Auths, inspects: d.Inspects, records: d.Records, grants: d.Grants, clusters: d.Clusters, roles: d.Roles,
 		accounts: d.Accounts, dir: d.Dir, planes: d.Planes, router: d.Router, opts: d.Opts, now: time.Now, sessions: map[string]*kubeSession{},
 	}
+	if d.Planes != nil {
+		// 集群终端的会话令牌由本用例签发：装配期注入，PlaneUsecase 不反向依赖治理用例的其余部分。
+		d.Planes.shell = uc
+	}
+	return uc
 }
 
 // access 解析调用者的数据范围。
@@ -399,17 +420,6 @@ type IssuedKubeconfig struct {
 	Kubeconfig string
 }
 
-// RenderKubeconfig 生成 kubeconfig 文本。名称只含集群名（已由登记时的正则约束）与固定前缀，无需转义；
-// server 与 token 以 JSON 字符串写出（YAML 的双引号标量与之兼容）。
-func RenderKubeconfig(clusterName, server, token string) string {
-	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
-	name := "reborn-" + clusterName
-	return "apiVersion: v1\nkind: Config\ncurrent-context: " + name + "\n" +
-		"clusters:\n- name: " + name + "\n  cluster:\n    server: " + q(server) + "\n" +
-		"users:\n- name: " + name + "\n  user:\n    token: " + q(token) + "\n" +
-		"contexts:\n- name: " + name + "\n  context:\n    cluster: " + name + "\n    user: " + name + "\n"
-}
-
 // IssueKubeconfig 为调用者签发限时 kubeconfig。集群须在其数据范围内；令牌不携带任何权限——
 // 每个请求都按该用户当时的角色经数据面访问集群。
 func (uc *GovernanceUsecase) IssueKubeconfig(ctx context.Context, caller Caller, clusterID string, ttl time.Duration, note string) (*IssuedKubeconfig, error) {
@@ -440,7 +450,7 @@ func (uc *GovernanceUsecase) IssueKubeconfig(ctx context.Context, caller Caller,
 		return nil, err
 	}
 	server := uc.opts.ServerURL + KubeProxyPath(c.ID)
-	return &IssuedKubeconfig{Token: t, Secret: secret, Server: server, Kubeconfig: RenderKubeconfig(c.Name, server, secret)}, nil
+	return &IssuedKubeconfig{Token: t, Secret: secret, Server: server, Kubeconfig: kc.RenderKubeconfig(c.Name, server, secret, uc.opts.CACert)}, nil
 }
 
 // ListKubeTokens 查询令牌：非超管只能看自己的。
@@ -624,6 +634,7 @@ func (uc *GovernanceUsecase) AuthorizeKube(ctx context.Context, bearer, clusterI
 		s.touched = now
 	}
 	id := s.identity
+	terminal := s.auth.Kind == kc.KubeTokenTerminal
 	uc.mu.Unlock()
 	if limited {
 		return nil, errKubeTooManyRequests
@@ -665,6 +676,9 @@ func (uc *GovernanceUsecase) AuthorizeKube(ctx context.Context, bearer, clusterI
 			return nil, err
 		}
 		header.Set(kc.KubeTokenHeader, tokenID)
+		if terminal {
+			header.Set(kc.KubeViaHeader, kc.AuditViaTerminal)
+		}
 		return header, nil
 	}
 	recheck := func(ctx context.Context) error { return uc.recheckKube(ctx, tokenID, clusterID) }
@@ -773,7 +787,7 @@ func (uc *GovernanceUsecase) RunInspection(ctx context.Context, caller Caller, c
 
 // ExecRecord 回放终端录制：返回按时间排序的事件；每次读取记一条审计。
 func (uc *GovernanceUsecase) ExecRecord(ctx context.Context, caller Caller, sessionID string) ([]ExecRecordEvent, bool, error) {
-	access, _, err := uc.access(ctx, caller.UserID)
+	access, isAdmin, err := uc.access(ctx, caller.UserID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -783,6 +797,11 @@ func (uc *GovernanceUsecase) ExecRecord(ctx context.Context, caller Caller, sess
 	}
 	// 录像里是别人在容器里看到的全部输出：只有数据范围覆盖该命名空间的人能回放（范围外按不存在处理）。
 	if !access.AllowsObject(rec.Session.ClusterID, rec.Session.Namespace) {
+		return nil, false, ErrExecRecordNotFound
+	}
+	// 集群终端的录像是 kubectl 的输出，内容随发起人的权限而定，可能远超回放者自己能看到的范围（工具容器组
+	// 所在的命名空间并不代表其中内容的范围）：只有超管与发起人本人能回放。
+	if rec.Session.Kind == kc.ExecKindCluster && !isAdmin && rec.Session.UserID != caller.UserID {
 		return nil, false, ErrExecRecordNotFound
 	}
 	events, err := DecodeRecording(rec.Chunks)

@@ -16,6 +16,7 @@ service K8sWorkloadService {
   // ScaleWorkload 调整副本数（Deployment / StatefulSet / ReplicaSet）。
   rpc ScaleWorkload(ScaleWorkloadRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.scale_workload";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/workload:scale"
       body: "*"
@@ -25,6 +26,7 @@ service K8sWorkloadService {
   // RestartWorkload 滚动重启（Deployment / StatefulSet / DaemonSet）。
   rpc RestartWorkload(RestartWorkloadRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.restart_workload";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/workload:restart"
       body: "*"
@@ -34,6 +36,7 @@ service K8sWorkloadService {
   // SetWorkloadImage 更新某个容器的镜像。
   rpc SetWorkloadImage(SetWorkloadImageRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.set_workload_image";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/workload:set-image"
       body: "*"
@@ -50,6 +53,7 @@ service K8sWorkloadService {
   // RollbackWorkload 回滚到指定的历史版本。
   rpc RollbackWorkload(RollbackWorkloadRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.rollback_workload";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/workload:rollback"
       body: "*"
@@ -59,6 +63,7 @@ service K8sWorkloadService {
   // PauseWorkload 暂停 / 恢复 Deployment 的发布。
   rpc PauseWorkload(PauseWorkloadRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.pause_workload";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/workload:pause"
       body: "*"
@@ -68,6 +73,7 @@ service K8sWorkloadService {
   // TriggerCronJob 按 CronJob 的模板立即创建一个 Job。响应：k8scontract.ApplyResponse。
   rpc TriggerCronJob(TriggerCronJobRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.trigger_cron_job";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/cronjob:trigger"
       body: "*"
@@ -77,6 +83,7 @@ service K8sWorkloadService {
   // SuspendCronJob 暂停 / 恢复 CronJob 的调度。
   rpc SuspendCronJob(SuspendCronJobRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.suspend_cron_job";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/cronjob:suspend"
       body: "*"
@@ -86,6 +93,7 @@ service K8sWorkloadService {
   // EvictPod 驱逐 Pod（遵守 PodDisruptionBudget）。
   rpc EvictPod(EvictPodRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.evict_pod";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/pod:evict"
       body: "*"
@@ -96,6 +104,7 @@ service K8sWorkloadService {
   // 经 Pod 的 resize 子资源执行，需要 Kubernetes 1.33+；集群接受后由 kubelet 异步生效。
   rpc ResizePod(ResizePodRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.resize_pod";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/pod:resize"
       body: "*"
@@ -105,6 +114,7 @@ service K8sWorkloadService {
   // CordonNode 停止 / 恢复节点调度。
   rpc CordonNode(CordonNodeRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.cordon_node";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/node:cordon"
       body: "*"
@@ -114,6 +124,8 @@ service K8sWorkloadService {
   // PreviewDrainNode 排空预览：将被驱逐、跳过与阻止排空的 Pod。响应：k8scontract.DrainPreviewResponse。
   rpc PreviewDrainNode(PreviewDrainNodeRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.workload.preview_drain_node";
+    option (system.v1.tool_allowed) = true;
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/node/drain:preview"
       body: "*"

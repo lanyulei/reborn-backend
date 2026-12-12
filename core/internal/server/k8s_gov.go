@@ -43,7 +43,7 @@ func k8sRawTransport() *http.Transport {
 // k8sDropHeaders 不转给数据面的请求头：用户的凭据到 core 为止；身份只由 core 签名的头表达。
 var k8sDropHeaders = []string{
 	"Authorization", "Cookie", "Proxy-Authorization", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
-	"X-Real-Ip", kc.IdentityHeader, kc.SignatureHeader, kc.ClusterHeader, kc.KubeTokenHeader,
+	"X-Real-Ip", kc.IdentityHeader, kc.SignatureHeader, kc.ClusterHeader, kc.KubeTokenHeader, kc.KubeViaHeader, kc.ShellSpecHeader,
 }
 
 // k8sRawProxy 把请求不缓冲地转给数据面的 base + path（查询串沿用入站请求），带上 core 签名的身份头。

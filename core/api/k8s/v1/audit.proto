@@ -14,18 +14,21 @@ service K8sAuditService {
   // ListAudits 分页查询审计记录。缺省只回看 7 天，跨度上限 90 天。
   rpc ListAudits(ListAuditsRequest) returns (ListAuditsResponse) {
     option (system.v1.perm) = "k8s.audit.list_audits";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/audit"};
     option (system.v1.title) = "查询容器平台操作审计";
   }
   // GetAudit 审计详情：含变更前后的对象（YAML）。
   rpc GetAudit(GetAuditRequest) returns (GetAuditResponse) {
     option (system.v1.perm) = "k8s.audit.get_audit";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/audit/{id}"};
     option (system.v1.title) = "查看容器平台操作审计";
   }
   // ListExecSessions 分页查询终端会话记录。缺省只回看 7 天，跨度上限 90 天。
   rpc ListExecSessions(ListExecSessionsRequest) returns (ListExecSessionsResponse) {
     option (system.v1.perm) = "k8s.audit.list_exec_sessions";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {get: "/api/v1/k8s/exec-session"};
     option (system.v1.title) = "查询终端会话记录";
   }
@@ -159,7 +162,7 @@ message ExecSession {
   string pod = 8;
   // container 容器名称。
   string container = 9;
-  // kind 类型：1=容器终端 2=调试容器。
+  // kind 类型：1=容器终端 2=调试容器 3=集群终端。
   int32 kind = 10;
   // start_time 开始时间。
   google.protobuf.Timestamp start_time = 11;

@@ -14,11 +14,14 @@ import (
 
 // ClusterService 实现 K8SClusterServiceHTTPServer。
 type ClusterService struct {
-	uc *biz.ClusterUsecase
+	uc     *biz.ClusterUsecase
+	planes *biz.PlaneUsecase
 }
 
 // NewClusterService new a ClusterService.
-func NewClusterService(uc *biz.ClusterUsecase) *ClusterService { return &ClusterService{uc: uc} }
+func NewClusterService(uc *biz.ClusterUsecase, planes *biz.PlaneUsecase) *ClusterService {
+	return &ClusterService{uc: uc, planes: planes}
+}
 
 func toClusterInput(s *v1.ClusterSpec) biz.ClusterInput {
 	return biz.ClusterInput{
@@ -26,6 +29,7 @@ func toClusterInput(s *v1.ClusterSpec) biz.ClusterInput {
 		AgentLocation: s.GetAgentLocation(), APIServer: s.GetApiServer(), ProxyURL: s.GetProxyUrl(), CACert: s.GetCaCert(),
 		ExecDisabled: s.GetExecDisabled(), Description: s.GetDescription(), Enabled: s.GetEnabled(),
 		DatasourceID: s.GetDatasourceId(), EventReasons: s.GetEventReasons(), ApprovalTemplateID: s.GetApprovalTemplateId(),
+		ShellImage: s.GetShellImage(), ShellPullSecret: s.GetShellPullSecret(), ShellServerURL: s.GetShellServerUrl(),
 	}
 }
 
@@ -45,6 +49,7 @@ func toProtoCluster(c *biz.Cluster) *v1.Cluster {
 			ApiServer: c.APIServer, ProxyUrl: biz.MaskProxyURL(c.ProxyURL), CaCert: c.CACert, ExecDisabled: c.ExecDisabled,
 			Description: c.Description, Enabled: c.Enabled, DatasourceId: c.DatasourceID, EventReasons: c.EventReasons,
 			ApprovalTemplateId: c.ApprovalTemplateID,
+			ShellImage:         c.ShellImage, ShellPullSecret: c.ShellPullSecret, ShellServerUrl: c.ShellServerURL,
 		},
 		HasCredential: c.HasCredential,
 		Runtime: &v1.ClusterRuntime{
@@ -181,6 +186,20 @@ func (s *ClusterService) RevokeAgent(ctx context.Context, req *v1.RevokeAgentReq
 		return nil, err
 	}
 	return &v1.RevokeAgentResponse{}, nil
+}
+
+// OpenClusterTerminal implements proto K8sClusterService/OpenClusterTerminal。票据明文只在这里返回一次。
+func (s *ClusterService) OpenClusterTerminal(ctx context.Context, req *v1.OpenClusterTerminalRequest) (*v1.OpenClusterTerminalResponse, error) {
+	caller, err := callerFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ticket, err := s.planes.OpenClusterTerminal(ctx, caller, req.GetId(), req.GetSessionId(),
+		uint16(min(req.GetCols(), 1000)), uint16(min(req.GetRows(), 1000)))
+	if err != nil {
+		return nil, err
+	}
+	return &v1.OpenClusterTerminalResponse{Ticket: ticket}, nil
 }
 
 // ListClusterOptions implements proto K8sClusterService/ListClusterOptions.

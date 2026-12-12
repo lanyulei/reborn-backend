@@ -7,6 +7,7 @@ import (
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
+	"github.com/lanyulei/reborn/backend/kit/aicontract"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -57,10 +58,59 @@ func TestToolCatalog_SecretResponses(t *testing.T) {
 		"/oncall.v1.OncallShareService/GetShareLinkToken",
 		"/incident.v1.IncidentUpdateService/GetShareLinkToken",
 		"/k8s.v1.K8sGovernanceService/IssueKubeconfig",
+		// 容器平台：凭据、Secret 明文、终端、紧急变更与集群接入管理不交给模型。
+		"/k8s.v1.K8sResourceService/RevealSecret",
+		"/k8s.v1.K8sClusterService/CreateCluster",
+		"/k8s.v1.K8sClusterService/UpdateCluster",
+		"/k8s.v1.K8sClusterService/DeleteCluster",
+		"/k8s.v1.K8sClusterService/InstallAgent",
+		"/k8s.v1.K8sClusterService/OpenClusterTerminal",
+		"/k8s.v1.K8sWorkloadService/OpenExecTicket",
+		"/k8s.v1.K8sGovernanceService/GetExecRecord",
+		"/k8s.v1.K8sChangeService/CheckChangeBypass",
+		"/k8s.v1.K8sHelmRepoService/CreateHelmRepo",
+		"/k8s.v1.K8sHelmRepoService/UpdateHelmRepo",
 	} {
 		if inCatalog[op] {
 			t.Errorf("%s must not be a tool", op)
 		}
+	}
+}
+
+// TestToolCatalog_K8sWritesNeedHuman 守护：容器平台的写工具都要人确认——目录里确实有写工具（放行没有被悄悄撤掉），
+// 预检按读处理，且没有一个写工具能登记为自主运行的自动放行。
+func TestToolCatalog_K8sWritesNeedHuman(t *testing.T) {
+	t.Parallel()
+	cat, err := NewToolCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := 0
+	for _, spec := range cat.Tools() {
+		if spec.Module != "k8s" {
+			continue
+		}
+		if strings.Contains(spec.Name, "_Preview") {
+			if spec.Write {
+				t.Errorf("%s is a dry-run and must be a read tool", spec.Name)
+			}
+			continue
+		}
+		if !spec.Write {
+			continue
+		}
+		writes++
+		if aicontract.AutoApprovable(spec) {
+			t.Errorf("%s is a container-platform write and must never be auto-approvable", spec.Name)
+		}
+	}
+	for _, name := range []string{"K8sWorkloadService_ScaleWorkload", "K8sResourceService_ApplyManifest", "K8sHelmReleaseService_UpgradeHelmRelease"} {
+		if spec := cat.Find(name); spec == nil || !spec.Write {
+			t.Errorf("%s should be a write tool in the catalog", name)
+		}
+	}
+	if writes < 20 {
+		t.Errorf("only %d container-platform write tools in the catalog", writes)
 	}
 }
 

@@ -53,6 +53,8 @@ service K8sResourceService {
   // PreviewObject 预检创建或更新（服务端 dry-run），返回当前与变更后的 YAML。响应：k8scontract.PreviewResponse。
   rpc PreviewObject(PreviewObjectRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.resource.preview_object";
+    option (system.v1.tool_allowed) = true;
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/object:preview"
       body: "*"
@@ -62,6 +64,7 @@ service K8sResourceService {
   // ApplyObject 提交创建或更新。响应：k8scontract.ApplyResponse。
   rpc ApplyObject(ApplyObjectRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.resource.apply_object";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/object:apply"
       body: "*"
@@ -71,6 +74,7 @@ service K8sResourceService {
   // DeleteObject 删除对象。响应：空对象。
   rpc DeleteObject(DeleteObjectRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.resource.delete_object";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/object:delete"
       body: "*"
@@ -80,6 +84,8 @@ service K8sResourceService {
   // PreviewManifest 预检多文档 YAML（逐个对象 dry-run）。响应：k8scontract.ManifestResponse。
   rpc PreviewManifest(PreviewManifestRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.resource.preview_manifest";
+    option (system.v1.tool_allowed) = true;
+    option (system.v1.read_only) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/manifest:preview"
       body: "*"
@@ -89,6 +95,7 @@ service K8sResourceService {
   // ApplyManifest 提交多文档 YAML：顺序执行，遇错即停。响应：k8scontract.ManifestResponse。
   rpc ApplyManifest(ApplyManifestRequest) returns (google.api.HttpBody) {
     option (system.v1.perm) = "k8s.resource.apply_manifest";
+    option (system.v1.tool_allowed) = true;
     option (google.api.http) = {
       post: "/api/v1/k8s/cluster/{cluster_id}/manifest:apply"
       body: "*"
