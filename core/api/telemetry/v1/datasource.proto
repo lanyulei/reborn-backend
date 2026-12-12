@@ -1,0 +1,528 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+import "telemetry/v1/common.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetryDatasourceService 日志 / 链路数据源：登记 Elasticsearch（含 OpenSearch）、Loki、ClickHouse、Jaeger、Tempo
+// 的查询地址，或只做跳转的外链型数据源。凭据只写不读；健康状态由日志链路数据面每 60 秒探活一次。
+// rpc 与消息名带 Telemetry：与监控数据源的同名 rpc / 消息区分（全部域合并成一份接口文档，按名字去重）。
+service TelemetryDatasourceService {
+  // ListTelemetryDatasources 分页查询数据源。
+  rpc ListTelemetryDatasources(ListTelemetryDatasourcesRequest) returns (ListTelemetryDatasourcesResponse) {
+    option (system.v1.perm) = "telemetry.datasource.list_datasources";
+    option (google.api.http) = {get: "/api/v1/telemetry/datasource"};
+    option (system.v1.title) = "查询日志链路数据源";
+  }
+  // GetTelemetryDatasource 查询数据源详情。
+  rpc GetTelemetryDatasource(GetTelemetryDatasourceRequest) returns (GetTelemetryDatasourceResponse) {
+    option (system.v1.perm) = "telemetry.datasource.get_datasource";
+    option (google.api.http) = {get: "/api/v1/telemetry/datasource/{id}"};
+    option (system.v1.title) = "查询日志链路数据源详情";
+  }
+  // CreateTelemetryDatasource 新建数据源；名称重复返回 409 TELEMETRY_DATASOURCE_NAME_EXISTS。
+  rpc CreateTelemetryDatasource(CreateTelemetryDatasourceRequest) returns (CreateTelemetryDatasourceResponse) {
+    option (system.v1.perm) = "telemetry.datasource.create_datasource";
+    option (system.v1.no_tool) = true; // 数据源凭据（密码 / 令牌 / 请求头值）明文不经过模型
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/datasource"
+      body: "*"
+    };
+    option (system.v1.title) = "新建日志链路数据源";
+  }
+  // UpdateTelemetryDatasource 编辑数据源（整体替换；凭据不传则保留原值）。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。
+  rpc UpdateTelemetryDatasource(UpdateTelemetryDatasourceRequest) returns (UpdateTelemetryDatasourceResponse) {
+    option (system.v1.perm) = "telemetry.datasource.update_datasource";
+    option (system.v1.no_tool) = true; // 数据源凭据（密码 / 令牌 / 请求头值）明文不经过模型
+    option (google.api.http) = {
+      put: "/api/v1/telemetry/datasource/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑日志链路数据源";
+  }
+  // DeleteTelemetryDatasource 删除数据源；仍被范围规则 / 关联规则 / 保存的查询引用时拒绝（409 TELEMETRY_DATASOURCE_IN_USE）。
+  rpc DeleteTelemetryDatasource(DeleteTelemetryDatasourceRequest) returns (DeleteTelemetryDatasourceResponse) {
+    option (system.v1.perm) = "telemetry.datasource.delete_datasource";
+    option (google.api.http) = {delete: "/api/v1/telemetry/datasource/{id}"};
+    option (system.v1.title) = "删除日志链路数据源";
+  }
+  // TestTelemetryDatasourceConfig 测试尚未保存的配置（新建 / 编辑表单里的「测试连接」）：由数据面对后端执行一次轻量请求。
+  // 连接失败不报错，结果在响应的 ok / error 里。地址被出站策略拒绝返回 400 TELEMETRY_DATASOURCE_ADDRESS_BLOCKED；
+  // 数据面未部署返回 503 TELEMETRY_PLANE_UNAVAILABLE。外链型数据源不需要测试（400 TELEMETRY_UNSUPPORTED）。
+  rpc TestTelemetryDatasourceConfig(TestTelemetryDatasourceConfigRequest) returns (TestTelemetryDatasourceConfigResponse) {
+    option (system.v1.perm) = "telemetry.datasource.test_datasource_config";
+    option (system.v1.no_tool) = true; // 数据源凭据（密码 / 令牌 / 请求头值）明文不经过模型
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/datasource:test"
+      body: "*"
+    };
+    option (system.v1.title) = "测试日志链路数据源配置";
+  }
+  // TestTelemetryDatasource 测试已保存的数据源能否连通（数据面随后把结果写入健康状态）。
+  rpc TestTelemetryDatasource(TestTelemetryDatasourceRequest) returns (TestTelemetryDatasourceResponse) {
+    option (system.v1.perm) = "telemetry.datasource.test_datasource";
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/datasource/{id}:test"
+      body: "*"
+    };
+    option (system.v1.title) = "测试日志链路数据源连接";
+  }
+  // ListTelemetryDatasourceOptions 数据源下拉选项：只返回已启用、且调用者在其上有数据范围的数据源（不含地址与认证信息），
+  // 附类型能力、健康状态与查询限额，供日志 / 链路检索页与关联跳转使用。
+  rpc ListTelemetryDatasourceOptions(ListTelemetryDatasourceOptionsRequest) returns (ListTelemetryDatasourceOptionsResponse) {
+    option (system.v1.perm) = "telemetry.datasource.list_datasource_options";
+    option (google.api.http) = {get: "/api/v1/telemetry/datasource-option"};
+    option (system.v1.title) = "查询日志链路数据源选项";
+  }
+}
+
+// TelemetryConnection 数据源的连接配置。
+message TelemetryConnection {
+  // url 后端根地址，仅 http / https，不含查询接口路径，可带路径前缀，至多 512 字符。
+  string url = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+    pattern: "^https?://[^\\s]+$"
+  }];
+  // auth_type 认证方式：1=无 2=Basic（用户名 + 密码） 3=Bearer（令牌）。
+  int32 auth_type = 2 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2,
+      3
+    ]
+  }];
+  // username Basic 认证的用户名，auth_type=2 时必填（ClickHouse 的用户名也填这里）。
+  string username = 3 [(buf.validate.field).string.max_len = 128];
+  // secret Basic 密码或 Bearer 令牌，只写不读（响应中恒不返回，是否已配置见 has_secret）。新建时按认证方式必填；
+  // 编辑或测试已有数据源时不传表示沿用已保存的凭据——仅当 url 的协议、主机、端口与已保存的一致时才允许沿用，
+  // 否则返回 400 TELEMETRY_SECRET_REQUIRED，须重新填写。
+  optional string secret = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 4096
+  }];
+  // headers 自定义请求头，至多 20 个；不允许 Authorization / Cookie / Host / Content-Type 等凭据与逐跳头。
+  // 请求头的值可能是密钥（如 X-API-Key），加密保存，响应中一律以掩码 `******`（6 个星号）返回，键名原样返回。
+  // 编辑或测试已有数据源时把掩码原样传回表示沿用该请求头已保存的值（要改就传新值，要删就去掉这个键）；可以逐个
+  // 决定：一部分沿用、一部分换新值、再新增几个。与 secret 一样，只要有任何一个请求头沿用，url 的协议、主机、端口
+  // 就必须与已保存的一致，否则返回 400 TELEMETRY_SECRET_REQUIRED。
+  map<string, string> headers = 5 [(buf.validate.field).map = {
+    max_pairs: 20
+    keys: {
+      string: {
+        min_len: 1
+        max_len: 64
+        pattern: "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"
+      }
+    }
+    values: {
+      string: {max_len: 1024}
+    }
+  }];
+  // timeout_ms 单次请求超时毫秒，1000-30000；不传取 10000。
+  int32 timeout_ms = 6 [
+    (buf.validate.field).int32 = {
+      gte: 1000
+      lte: 30000
+    },
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // tls_skip_verify 是否跳过 TLS 证书校验（自签证书的内网后端）。
+  bool tls_skip_verify = 7;
+}
+
+// TelemetryMapping 标准字段 → 后端字段名；留空 = 未映射（该标准字段不可用于过滤、数据范围与关联跳转）。
+// 字段名：字母 / 下划线 / @ 开头，只含字母、数字与 _ . @ / -。链路数据源里 cluster / namespace / pod / host
+// 指 span 的 resource / attributes 键（如 k8s.namespace.name）。
+message TelemetryMapping {
+  // time 时间字段。
+  string time = 1 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+  // level 日志级别字段。
+  string level = 2 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+  // message 日志正文字段。
+  string message = 3 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+  // service 服务名字段。
+  string service = 4 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+  // cluster 集群名字段。
+  string cluster = 5 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+  // namespace 命名空间字段。
+  string namespace = 6 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+  // pod 容器组字段。
+  string pod = 7 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+  // host 主机字段。
+  string host = 8 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+  // trace_id 链路 ID 字段（日志跳链路用）。
+  string trace_id = 9 [(buf.validate.field).string.pattern = "^([A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127})?$"];
+}
+
+// TelemetryLimits 数据源的查询限额；各项不传（0）取缺省值。
+message TelemetryLimits {
+  // max_range_hours 单次查询的最大时间跨度（小时），1-8760，缺省 168。
+  int32 max_range_hours = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 8760
+  }];
+  // page_size 每页行数，1-500，缺省 100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 500
+  }];
+  // max_rows 一次检索（含翻页）最多能取到的行数，至多 100000，缺省 10000。
+  int32 max_rows = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100000
+  }];
+  // concurrency 该数据源同时进行的查询数，1-100，缺省 10。
+  int32 concurrency = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+}
+
+// TelemetryEsSpec Elasticsearch / OpenSearch 专属配置。
+message TelemetryEsSpec {
+  // index 索引模式，如 logs-*，至多 255 字符。
+  string index = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[A-Za-z0-9_.*,:<>{}+\\-]+$"
+  }];
+  // flavor 发行版：elasticsearch（缺省）| opensearch。
+  string flavor = 2 [(buf.validate.field).string = {
+    in: [
+      "",
+      "elasticsearch",
+      "opensearch"
+    ]
+  }];
+}
+
+// TelemetryLokiSpec Loki 专属配置。
+message TelemetryLokiSpec {
+  // parser 行解析器：none（缺省）| json | logfmt。
+  string parser = 1 [(buf.validate.field).string = {
+    in: [
+      "",
+      "none",
+      "json",
+      "logfmt"
+    ]
+  }];
+  // tenant 租户（X-Scope-OrgID 请求头），可空。
+  string tenant = 2 [(buf.validate.field).string = {
+    max_len: 128
+    pattern: "^[A-Za-z0-9_.|\\-]*$"
+  }];
+}
+
+// TelemetryClickhouseSpec ClickHouse 专属配置（用户名与密码在 connection 里，认证方式选 Basic）。
+message TelemetryClickhouseSpec {
+  // database 库名。
+  string database = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
+  }];
+  // table 表名。
+  string table = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
+  }];
+  // schema 表结构：otel（缺省，OpenTelemetry Collector 的 otel_logs 表）| custom（自建表，列名全部取自字段映射）。
+  string schema = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "otel",
+      "custom"
+    ]
+  }];
+  // attrs_column 日志属性的 Map 列名，可空。
+  string attrs_column = 4 [(buf.validate.field).string = {
+    max_len: 64
+    pattern: "^([A-Za-z_][A-Za-z0-9_]*)?$"
+  }];
+  // resource_column 资源属性的 Map 列名，可空。
+  string resource_column = 5 [(buf.validate.field).string = {
+    max_len: 64
+    pattern: "^([A-Za-z_][A-Za-z0-9_]*)?$"
+  }];
+}
+
+// TelemetryTempoSpec Tempo 专属配置。
+message TelemetryTempoSpec {
+  // tenant 租户（X-Scope-OrgID 请求头），可空。
+  string tenant = 1 [(buf.validate.field).string = {
+    max_len: 128
+    pattern: "^[A-Za-z0-9_.|\\-]*$"
+  }];
+}
+
+// TelemetryLinkSpec 外链型数据源：只渲染跳转地址，不经数据面查询。占位符 {from} {to}（Unix 毫秒）{ctx.<key>}
+// {traceId}，值做 URL 编码；地址须以 http:// 或 https:// 开头。
+message TelemetryLinkSpec {
+  // log_url_template 日志跳转地址模板，可空。
+  string log_url_template = 1 [(buf.validate.field).string = {
+    max_len: 2048
+    pattern: "^(https?://[^\\s]+)?$"
+  }];
+  // trace_url_template 链路跳转地址模板，可空。
+  string trace_url_template = 2 [(buf.validate.field).string = {
+    max_len: 2048
+    pattern: "^(https?://[^\\s]+)?$"
+  }];
+}
+
+// TelemetryDatasourceSpec 数据源的可编辑内容（新建与编辑共用）。
+message TelemetryDatasourceSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // kind 类型：elasticsearch（含 OpenSearch）| loki | clickhouse（日志）；jaeger | tempo（链路）；link（外链）。
+  // 新建后不可修改。
+  string kind = 2 [(buf.validate.field).string = {
+    in: [
+      "elasticsearch",
+      "loki",
+      "clickhouse",
+      "jaeger",
+      "tempo",
+      "link"
+    ]
+  }];
+  // connection 连接配置；外链型数据源不需要。
+  TelemetryConnection connection = 3;
+  // mapping 字段映射。
+  TelemetryMapping mapping = 4;
+  // limits 查询限额。
+  TelemetryLimits limits = 5;
+  // k8s_scope 是否把用户在容器平台的集群 / 命名空间范围并入授权：开启后，用户在容器平台能看哪些命名空间，
+  // 在这个数据源上就能查哪些命名空间的数据（要求映射了 namespace；未设置 k8s_cluster 时还要求映射 cluster）。
+  bool k8s_scope = 6;
+  // k8s_cluster 该数据源只装这一个集群的数据时填集群名称（容器平台里登记的名称）：范围里不再需要 cluster 字段。
+  string k8s_cluster = 7 [(buf.validate.field).string.max_len = 63];
+  // env 环境标签（如 prod / test），展示与筛选用。
+  string env = 8 [(buf.validate.field).string.max_len = 32];
+  // description 说明，可选。
+  string description = 9 [(buf.validate.field).string.max_len = 255];
+  // enabled 是否启用；停用后不能查询，也不再探活。
+  bool enabled = 10;
+  // es Elasticsearch / OpenSearch 专属配置，kind=elasticsearch 时必填。
+  TelemetryEsSpec es = 11;
+  // loki Loki 专属配置，kind=loki 时可选。
+  TelemetryLokiSpec loki = 12;
+  // clickhouse ClickHouse 专属配置，kind=clickhouse 时必填。
+  TelemetryClickhouseSpec clickhouse = 13;
+  // tempo Tempo 专属配置，kind=tempo 时可选。
+  TelemetryTempoSpec tempo = 14;
+  // link 外链配置，kind=link 时必填。
+  TelemetryLinkSpec link = 15;
+}
+
+// TelemetryDatasource 日志 / 链路数据源。
+message TelemetryDatasource {
+  // id 数据源唯一标识。
+  string id = 1;
+  // spec 数据源内容；其中 connection.secret 恒不返回，是否已配置见 has_secret；请求头的值恒为掩码。
+  TelemetryDatasourceSpec spec = 2;
+  // signal 信号类型（由 kind 决定）：1=日志 2=链路 3=外链。
+  int32 signal = 3;
+  // has_secret 是否已保存凭据（密码 / 令牌）。
+  bool has_secret = 4;
+  // health_status 健康状态：0=未知 1=正常 2=异常；数据面每 60 秒探活一次。
+  int32 health_status = 5;
+  // health_error 最近一次探活失败的原因。
+  string health_error = 6;
+  // health_latency_ms 最近一次探活的耗时毫秒。
+  int32 health_latency_ms = 7;
+  // health_time 最近一次探活时间。
+  google.protobuf.Timestamp health_time = 8;
+  // capabilities 该类型支持的能力。
+  TelemetryCapabilities capabilities = 9;
+  // version 乐观锁版本号，编辑时原样传回。
+  int32 version = 10;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 11;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 12;
+  // update_user_id 最近更新人。
+  string update_user_id = 13;
+  // update_user_name 最近更新人显示名。
+  string update_user_name = 14;
+}
+
+// ListTelemetryDatasourcesRequest 分页查询数据源请求。
+message ListTelemetryDatasourcesRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 名称 / 地址模糊匹配，可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+  // signal 信号类型过滤，可选：1=日志 2=链路 3=外链。
+  optional int32 signal = 4 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2,
+      3
+    ]
+  }];
+  // kind 类型过滤，可选。
+  optional string kind = 5 [(buf.validate.field).string = {
+    in: [
+      "elasticsearch",
+      "loki",
+      "clickhouse",
+      "jaeger",
+      "tempo",
+      "link"
+    ]
+  }];
+  // enabled 启用状态过滤，可选。
+  optional bool enabled = 6;
+}
+
+// ListTelemetryDatasourcesResponse 分页查询数据源响应。
+message ListTelemetryDatasourcesResponse {
+  // items 当前页数据。
+  repeated TelemetryDatasource items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetTelemetryDatasourceRequest 查询数据源详情请求。
+message GetTelemetryDatasourceRequest {
+  // id 数据源唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetTelemetryDatasourceResponse 查询数据源详情响应。
+message GetTelemetryDatasourceResponse {
+  // datasource 数据源。
+  TelemetryDatasource datasource = 1;
+}
+
+// CreateTelemetryDatasourceRequest 新建数据源请求。
+message CreateTelemetryDatasourceRequest {
+  // spec 数据源内容。
+  TelemetryDatasourceSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateTelemetryDatasourceResponse 新建数据源响应。
+message CreateTelemetryDatasourceResponse {
+  // datasource 新建的数据源。
+  TelemetryDatasource datasource = 1;
+}
+
+// UpdateTelemetryDatasourceRequest 编辑数据源请求。
+message UpdateTelemetryDatasourceRequest {
+  // id 数据源唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 数据源内容，整体替换；kind 不可修改；connection.secret 不传表示保留原凭据。
+  TelemetryDatasourceSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号，须与当前一致。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateTelemetryDatasourceResponse 编辑数据源响应。
+message UpdateTelemetryDatasourceResponse {
+  // datasource 更新后的数据源。
+  TelemetryDatasource datasource = 1;
+}
+
+// DeleteTelemetryDatasourceRequest 删除数据源请求。
+message DeleteTelemetryDatasourceRequest {
+  // id 数据源唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteTelemetryDatasourceResponse 删除数据源响应。
+message DeleteTelemetryDatasourceResponse {}
+
+// TestTelemetryDatasourceConfigRequest 测试连接配置请求。
+message TestTelemetryDatasourceConfigRequest {
+  // spec 待测试的数据源内容（name / description / enabled 不参与测试）。
+  TelemetryDatasourceSpec spec = 1 [(buf.validate.field).required = true];
+  // id 正在编辑的数据源，可选；给出且 connection.secret 未传（或有请求头的值为掩码 `******`）时，沿用该数据源
+  // 已保存的凭据 / 那些请求头的值，其余用本次传入的。沿用要求调用方有「编辑日志链路数据源」的接口权限、kind 与
+  // 认证方式没变，且 connection.url 的协议、主机、端口与已保存的一致；否则返回 400 TELEMETRY_SECRET_REQUIRED
+  // （不会用已保存的凭据去连别的地址）。
+  optional string id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// TestTelemetryDatasourceConfigResponse 测试连接配置响应。
+message TestTelemetryDatasourceConfigResponse {
+  // ok 是否连通。
+  bool ok = 1;
+  // latency_ms 本次请求耗时毫秒。
+  int32 latency_ms = 2;
+  // error 失败原因（不含凭据）；成功时为空。
+  string error = 3;
+}
+
+// TestTelemetryDatasourceRequest 测试已保存数据源请求。
+message TestTelemetryDatasourceRequest {
+  // id 数据源唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// TestTelemetryDatasourceResponse 测试已保存数据源响应。
+message TestTelemetryDatasourceResponse {
+  // ok 是否连通。
+  bool ok = 1;
+  // latency_ms 本次请求耗时毫秒。
+  int32 latency_ms = 2;
+  // error 失败原因（不含凭据）；成功时为空。
+  string error = 3;
+}
+
+// TelemetryDatasourceOption 数据源下拉选项。
+message TelemetryDatasourceOption {
+  // id 数据源唯一标识。
+  string id = 1;
+  // name 名称。
+  string name = 2;
+  // signal 信号类型：1=日志 2=链路 3=外链。
+  int32 signal = 3;
+  // kind 类型。
+  string kind = 4;
+  // env 环境标签。
+  string env = 5;
+  // capabilities 该类型支持的能力。
+  TelemetryCapabilities capabilities = 6;
+  // health_status 健康状态：0=未知 1=正常 2=异常。
+  int32 health_status = 7;
+  // limits 生效的查询限额（已填缺省值）。
+  TelemetryLimits limits = 8;
+  // mapped_fields 已映射的标准字段键（前端据此决定固定列与可用的快捷过滤）。
+  repeated string mapped_fields = 9;
+}
+
+// ListTelemetryDatasourceOptionsRequest 查询数据源选项请求。
+message ListTelemetryDatasourceOptionsRequest {
+  // signal 信号类型过滤，可选：1=日志 2=链路 3=外链。
+  optional int32 signal = 1 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2,
+      3
+    ]
+  }];
+}
+
+// ListTelemetryDatasourceOptionsResponse 查询数据源选项响应。
+message ListTelemetryDatasourceOptionsResponse {
+  // items 调用者有数据范围的已启用数据源（按名称排序）。
+  repeated TelemetryDatasourceOption items = 1;
+}

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -67,61 +68,42 @@ func scanRun(scan func(dest ...any) error) (*biz.Run, error) {
 	return &run, nil
 }
 
-// ConversationOwner implements biz.RunReader：会话的归属用户（历史运行的会话属于当时的机器账号，换账号后仍按会话归属取消息）。
-func (r *runRepo) ConversationOwner(ctx context.Context, conversationID string) (string, error) {
-	var userID string
-	if err := r.data.Pool.QueryRow(ctx, "SELECT user_id::text FROM assistant_conversation WHERE id = $1", conversationID).Scan(&userID); err != nil {
-		return "", dbx.OrNotFoundf(err, biz.ErrRunNotFound, "get conversation owner")
+// PurgeFinishedTx implements biz.RunPurger：一条语句选出并删除结束超过 keep 的运行（成功 / 失败 / 取消），至多 limit 条，
+// 跳过被别的实例锁住的行；返回删除数与它们承载的会话。会话的回收归会话运行时（assistant 域），由用例在同一事务里调用。
+func (r *runRepo) PurgeFinishedTx(ctx context.Context, tx txrun.Tx, keep time.Duration, limit int) (int, []string, error) {
+	// PgxTx：DELETE … RETURNING 是多行结果集。
+	ptx, ok := basedata.PgxTx(tx)
+	if !ok {
+		return 0, nil, errors.New("purge agent runs: transaction handle is not issued by the data layer")
 	}
-	return userID, nil
-}
-
-// PurgeFinished 清理结束超过 keep 的运行（成功 / 失败 / 取消），每次至多 limit 条；返回删除数。运行承载的会话同一事务里
-// 软删（消息与审计由 AI 数据面的 assistant-purge 循环按保留期物理清掉），否则机器账号名下的会话只增不减。
-func (r *runRepo) PurgeFinished(ctx context.Context, keep time.Duration, limit int) (int, error) {
-	var n int
-	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx,
-			`SELECT id, conversation_id FROM agent_run WHERE status IN ($1, $2, $3) AND finish_time < now() - make_interval(secs => $4::float8)
-			 ORDER BY finish_time LIMIT $5 FOR UPDATE SKIP LOCKED`,
-			biz.RunSucceeded, biz.RunFailed, biz.RunCancelled, keep.Seconds(), limit)
-		if err != nil {
-			return fmt.Errorf("select purgeable agent runs: %w", err)
+	rows, err := ptx.Query(ctx,
+		`DELETE FROM agent_run WHERE id IN (
+		   SELECT id FROM agent_run WHERE status IN ($1, $2, $3) AND finish_time < now() - make_interval(secs => $4::float8)
+		   ORDER BY finish_time LIMIT $5 FOR UPDATE SKIP LOCKED
+		 ) RETURNING COALESCE(conversation_id::text, '')`,
+		biz.RunSucceeded, biz.RunFailed, biz.RunCancelled, keep.Seconds(), limit)
+	if err != nil {
+		return 0, nil, fmt.Errorf("purge agent runs: %w", err)
+	}
+	defer rows.Close()
+	var (
+		n             int
+		conversations []string
+	)
+	for rows.Next() {
+		var conv string
+		if err := rows.Scan(&conv); err != nil {
+			return 0, nil, fmt.Errorf("scan purged agent run: %w", err)
 		}
-		var ids, convs []string
-		for rows.Next() {
-			var id string
-			var conv *string
-			if err := rows.Scan(&id, &conv); err != nil {
-				rows.Close()
-				return fmt.Errorf("scan purgeable agent run: %w", err)
-			}
-			ids = append(ids, id)
-			if conv != nil {
-				convs = append(convs, *conv)
-			}
+		n++
+		if conv != "" {
+			conversations = append(conversations, conv)
 		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("select purgeable agent runs: %w", err)
-		}
-		if len(ids) == 0 {
-			return nil
-		}
-		if len(convs) > 0 {
-			// 只软删仍属于这些运行的会话（每次运行新建会话，不会被别的运行复用）及其派生的子代理会话。
-			if _, err := tx.Exec(ctx,
-				"UPDATE assistant_conversation SET delete_time = now() WHERE (id = ANY($1::uuid[]) OR parent_id = ANY($1::uuid[])) AND delete_time IS NULL", convs); err != nil {
-				return fmt.Errorf("soft delete agent run conversations: %w", err)
-			}
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM agent_run WHERE id = ANY($1::uuid[])", ids); err != nil {
-			return fmt.Errorf("purge agent runs: %w", err)
-		}
-		n = len(ids)
-		return nil
-	})
-	return n, err
+	}
+	if err := rows.Err(); err != nil {
+		return 0, nil, fmt.Errorf("purge agent runs: %w", err)
+	}
+	return n, conversations, nil
 }
 
 // insertRun 入队（去重键冲突不插入）；exec 为连接池或事务。

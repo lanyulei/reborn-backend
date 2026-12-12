@@ -41,13 +41,14 @@ message NotifyDispatch {
   string event_id = 2;
   // channel_id 目标渠道实例标识（notify_channel.id）。
   string channel_id = 3;
-  // recipient 收件目标：邮箱/群标识/webhook url/用户ID。
+  // recipient 收件目标：邮箱 / 群标识 / webhook url / 手机号（短信与语音渠道）。
   string recipient = 4;
   // template_id 渲染用模板版本；未设置表示无模板（纯文本通知）。
   string template_id = 5;
   // content 渲染快照（排障复现用）；未设置表示无快照。
   google.protobuf.Struct content = 6;
-  // status 任务状态：1 pending / 2 sending / 3 sent / 4 failed（重试中）/ 5 dead（死信）。
+  // status 任务状态：1 pending / 2 sending / 3 sent / 4 failed（重试中）/ 5 dead（死信）/
+  // 6 skipped（已跳过：没有发出也不是故障——同一号码刚通知过，或事件已被认领 / 恢复；原因见 last_error）。
   int32 status = 7;
   // attempts 已尝试次数（失败重试累加）。
   int32 attempts = 8;
@@ -59,6 +60,34 @@ message NotifyDispatch {
   string send_key = 11;
   // create_time 生成时间（分区键）。
   google.protobuf.Timestamp create_time = 12;
+  // user_id 收件号码对应的平台用户（短信 / 语音渠道按用户解析出号码时有值）。
+  string user_id = 13;
+  // receipts 供应商回执（语音渠道：通话结果、按键），按时间升序；没有回执为空。
+  repeated NotifyReceipt receipts = 14;
+}
+
+// NotifyReceipt 一条供应商回执（notify_receipt 一行）。
+message NotifyReceipt {
+  // kind 回执种类：1 通话结果 / 2 按键。
+  int32 kind = 1;
+  // result 通话结果（kind=1）：1 已接听 / 2 无人接听 / 3 忙线 / 4 拒接 / 5 关机或不在服务区 / 6 空号 / 7 其它失败。
+  int32 result = 2;
+  // code 供应商返回的状态码原文。
+  string code = 3;
+  // detail 供应商返回的状态描述。
+  string detail = 4;
+  // duration_s 通话时长（秒）。
+  int32 duration_s = 5;
+  // digit 按键（kind=2）。
+  string digit = 6;
+  // action 这条回执要求的动作：空 = 无；ack = 认领（按了渠道配置的认领键）。
+  string action = 7;
+  // handled_time 动作的处理时间；未设置 = 待处理。
+  google.protobuf.Timestamp handled_time = 8;
+  // handle_note 处理结果说明。
+  string handle_note = 9;
+  // create_time 回执到达时间。
+  google.protobuf.Timestamp create_time = 10;
 }
 
 // ListDispatchesRequest 分页查询发送任务请求：事件下钻/渠道/状态/时间
@@ -81,10 +110,10 @@ message ListDispatchesRequest {
   optional string event_id = 3 [(buf.validate.field).string.uuid = true];
   // channel_id 目标渠道过滤，可选；精确匹配。
   optional string channel_id = 4 [(buf.validate.field).string.uuid = true];
-  // status 任务状态过滤，可选：1 pending / 2 sending / 3 sent / 4 failed / 5 dead。
+  // status 任务状态过滤，可选：1 pending / 2 sending / 3 sent / 4 failed / 5 dead / 6 skipped。
   optional int32 status = 5 [(buf.validate.field).int32 = {
     gte: 1
-    lte: 5
+    lte: 6
   }];
   // 时间窗口：create_time_start 缺省 = (create_time_end 或当前时间) 往前 7 天；
   // 两者跨度上限 90 天（400 NOTIFY_TIME_RANGE_INVALID）。分区表按时间裁剪，无界
@@ -93,7 +122,7 @@ message ListDispatchesRequest {
   optional google.protobuf.Timestamp create_time_start = 6;
   // create_time_end 生成时间上界（含），可选。
   optional google.protobuf.Timestamp create_time_end = 7;
-  // recipient 收件人精确过滤，可选（邮箱 / $群标识 / webhook URL）。
+  // recipient 收件人精确过滤，可选（邮箱 / $群标识 / webhook URL / E.164 手机号）。
   optional string recipient = 8 [(buf.validate.field).string.max_len = 255];
 }
 

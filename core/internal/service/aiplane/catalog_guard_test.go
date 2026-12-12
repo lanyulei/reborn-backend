@@ -20,10 +20,11 @@ var secretFieldPattern = regexp.MustCompile(`^(token|secret|become_secret|passwo
 // has_secret 之类的标志位代替），所以出现在响应里不算泄露。新加一个共用 spec 的凭据字段时要么保持只写并登记在此，
 // 要么给 rpc 标 secret_response。
 var writeOnlySpecFields = map[string]bool{
-	"job.v1.JobCredentialSpec.secret":        true, // service/job/credential.go toProtoCredential 不填
-	"job.v1.JobCredentialSpec.become_secret": true,
-	"job.v1.JobProjectSpec.secret":           true, // service/job/project.go toProtoProject 不填
-	"monitor.v1.DatasourceConnection.secret": true, // service/monitor/datasource.go toProtoDatasource 不填
+	"job.v1.JobCredentialSpec.secret":         true, // service/job/credential.go toProtoCredential 不填
+	"job.v1.JobCredentialSpec.become_secret":  true,
+	"job.v1.JobProjectSpec.secret":            true, // service/job/project.go toProtoProject 不填
+	"monitor.v1.DatasourceConnection.secret":  true, // service/monitor/datasource.go toProtoDatasource 不填
+	"telemetry.v1.TelemetryConnection.secret": true, // service/telemetry/datasource.go 的响应转换不得填（has_secret 代替）
 }
 
 // TestToolCatalog_SecretResponses 守护：响应顶层带凭据字段的 RPC 都标了 secret_response，且都不在工具目录里；

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Deploy Grafana Beyla as a DaemonSet. Nodes need Linux kernel 5.8+ with BTF enabled.
+set -eu
+
+kubectl create namespace {{sh .Namespace}} --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f beyla.yaml
+kubectl -n {{sh .Namespace}} rollout status daemonset/{{.Name}}-beyla

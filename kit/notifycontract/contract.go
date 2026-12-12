@@ -54,6 +54,9 @@ func EffectiveFormat(channelType, format string) string {
 			return TemplateFormatMarkdown
 		}
 		return TemplateFormatText
+	case ChannelTypeSMS, ChannelTypeVoice:
+		// 短信与语音只有纯文本（渲染结果填进供应商模板的变量 / 被朗读）。
+		return TemplateFormatText
 	}
 	switch format {
 	case TemplateFormatMarkdown, TemplateFormatHTML, TemplateFormatCard:

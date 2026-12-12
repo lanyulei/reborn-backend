@@ -10,8 +10,8 @@ import (
 
 // ProviderSet is agent 域 data providers.
 var ProviderSet = wire.NewSet(
-	NewSkillRepo, NewMcpRepo, NewDefinitionRepo, NewTriggerRepo, NewRunRepo, NewMemoryRepo, NewInsightRepo, NewFollowupRepo,
-	wire.Bind(new(biz.InsightRepo), new(*insightRepo)),
+	NewSkillRepo, NewMcpRepo, NewDefinitionRepo, NewTriggerRepo, NewRunRepo, NewMemoryRepo, NewCandidateRefs, NewFollowupRepo,
+	wire.Bind(new(biz.CandidateRefs), new(*candidateRefs)),
 	wire.Bind(new(biz.SkillRepo), new(*skillRepo)),
 	wire.Bind(new(biz.McpServerRepo), new(*mcpRepo)),
 	wire.Bind(new(biz.DefinitionRepo), new(*definitionRepo)), wire.Bind(new(biz.DefinitionReader), new(*definitionRepo)),

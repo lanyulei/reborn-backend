@@ -99,6 +99,9 @@ type DispatchUsecase struct {
 	// 第二、三期的可选协作者（未注入时升级通知按失败重试，事件不带关联资源）。
 	escalations EscalationRepo
 	cis         CIIndexRepo
+	// logs / receipts 事件恢复时撤回还没发出的短信与电话；任一为 nil 时不撤回。
+	logs     NotifyLogRepo
+	receipts NotifyReceipts
 }
 
 // DispatchDeps 通知派发用例的依赖。
@@ -122,6 +125,9 @@ type DispatchDeps struct {
 	// Roster / Groups 升级策略通知对象里的「仅备班」与值班分组管理员；nil 时解析不出任何人。
 	Roster DutyRoster
 	Groups OncallGroups
+	// Logs / Receipts 事件恢复时撤回此前还没发出的短信与电话（见 phone_ack.go）；任一为 nil 时不撤回。
+	Logs     NotifyLogRepo
+	Receipts NotifyReceipts
 }
 
 // NewDispatchUsecase new a DispatchUsecase.
@@ -134,7 +140,7 @@ func NewDispatchUsecase(d DispatchDeps) (*DispatchUsecase, error) {
 		txm: d.Txm, outbox: d.Outbox, alerts: d.Alerts, rules: d.Rules,
 		matcher: NewSubscriptionMatcher(d.Subs, d.Scopes, d.Logger), resolver: NewRecipientResolver(d.Dir, d.Duty, d.Roster, d.Groups),
 		events: d.Events, log: d.Logger, now: time.Now, siteURL: siteURL,
-		escalations: d.Escalations, cis: d.CIs,
+		escalations: d.Escalations, cis: d.CIs, logs: d.Logs, receipts: d.Receipts,
 	}, nil
 }
 
@@ -218,6 +224,11 @@ func (uc *DispatchUsecase) process(ctx context.Context, tx txrun.Tx, item *Outbo
 	if item.Kind == mc.NotifyKindResolved && alert.NotifyCount == 0 {
 		return drop(dropNeverFired)
 	}
+	if item.Kind == mc.NotifyKindResolved {
+		// 事件已恢复：此前「仍在告警」的通知里还没打出去的电话、没发出的短信不用再发（随后的恢复通知是新的
+		// 通知事件，不受影响）。
+		uc.recallFiring(ctx, alert.ID)
+	}
 	// 迟到的重复通知：事件已恢复，再发一条「仍在告警」只会误导（紧随其后的恢复通知照常发）。事件不会
 	// 从恢复回到告警中，所以这是不可逆的；触发通知不在此列——哪怕事件已恢复也要发，否则恢复通知也没了。
 	if item.Kind == mc.NotifyKindRepeat && alert.Status != mc.AlertFiring {
@@ -277,6 +288,21 @@ func (uc *DispatchUsecase) process(ctx context.Context, tx txrun.Tx, item *Outbo
 		}
 	}
 	return uc.outbox.FinishTx(ctx, tx, item.ID, mc.OutboxDone, "")
+}
+
+// recallFiring 撤回这条事件此前发出的通知事件（尽力而为，失败只记日志：最坏是多打一通电话）。撤回写在通知域
+// 自己的表里，不在本行的事务内——本行即使回滚重来，事件已恢复这一点也不会变。
+func (uc *DispatchUsecase) recallFiring(ctx context.Context, alertID string) {
+	if uc.logs == nil || uc.receipts == nil {
+		return
+	}
+	ids, err := uc.logs.NotifyEventIDs(ctx, alertID, uc.now().Add(-phoneAckLookback))
+	if err == nil && len(ids) > 0 {
+		err = uc.receipts.RecallEvents(ctx, ids, biznotify.RecallResolved)
+	}
+	if err != nil {
+		uc.log.WarnContext(ctx, "recall pending notifications failed", "alert_id", alertID, "error", err)
+	}
 }
 
 // lockFiring 锁住事件行（到事务结束）并把 alert.Status 刷新为此刻的值；stale = 已不在告警中，gone = 事件已不存在。

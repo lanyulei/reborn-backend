@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+import "telemetry/v1/common.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetryScopeService 数据范围规则：给角色划定它在日志 / 链路数据源上能看到哪些数据。一条规则 = 一组「标准字段
+// IN 取值」条件的合取；用户的有效范围 = 其全部启用角色的规则的并集（系统管理员不受限）。数据源开启「并入容器平台
+// 范围」时，用户在容器平台的集群 / 命名空间范围也计入。没有任何规则命中的用户在该数据源上无权查询。
+service TelemetryScopeService {
+  // ListScopeRules 分页查询范围规则。
+  rpc ListScopeRules(ListScopeRulesRequest) returns (ListScopeRulesResponse) {
+    option (system.v1.perm) = "telemetry.scope.list_scope_rules";
+    option (google.api.http) = {get: "/api/v1/telemetry/scope-rule"};
+    option (system.v1.title) = "查询日志链路范围规则";
+  }
+  // CreateScopeRule 新建范围规则。条件为空表示该角色在这个数据源（或全部数据源）上不受限。
+  rpc CreateScopeRule(CreateScopeRuleRequest) returns (CreateScopeRuleResponse) {
+    option (system.v1.perm) = "telemetry.scope.create_scope_rule";
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/scope-rule"
+      body: "*"
+    };
+    option (system.v1.title) = "新建日志链路范围规则";
+  }
+  // UpdateScopeRule 编辑范围规则（整体替换）。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。
+  rpc UpdateScopeRule(UpdateScopeRuleRequest) returns (UpdateScopeRuleResponse) {
+    option (system.v1.perm) = "telemetry.scope.update_scope_rule";
+    option (google.api.http) = {
+      put: "/api/v1/telemetry/scope-rule/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑日志链路范围规则";
+  }
+  // DeleteScopeRule 删除范围规则。
+  rpc DeleteScopeRule(DeleteScopeRuleRequest) returns (DeleteScopeRuleResponse) {
+    option (system.v1.perm) = "telemetry.scope.delete_scope_rule";
+    option (google.api.http) = {delete: "/api/v1/telemetry/scope-rule/{id}"};
+    option (system.v1.title) = "删除日志链路范围规则";
+  }
+}
+
+// ScopeRuleSpec 范围规则的可编辑内容。
+message ScopeRuleSpec {
+  // role_id 角色唯一标识。
+  string role_id = 1 [(buf.validate.field).string.uuid = true];
+  // datasource_id 作用的数据源；不传 = 全部数据源。
+  optional string datasource_id = 2 [(buf.validate.field).string.uuid = true];
+  // conditions 条件（全部满足），至多 5 个，同一字段只能出现一次；为空 = 不受限。
+  repeated ScopeCond conditions = 3 [(buf.validate.field).repeated.max_items = 5];
+  // description 说明，可选。
+  string description = 4 [(buf.validate.field).string.max_len = 255];
+  // enabled 是否启用。
+  bool enabled = 5;
+}
+
+// ScopeRule 范围规则。
+message ScopeRule {
+  // id 规则唯一标识。
+  string id = 1;
+  // spec 规则内容。
+  ScopeRuleSpec spec = 2;
+  // role_name 角色名称（角色已删除时为空）。
+  string role_name = 3;
+  // datasource_name 数据源名称（作用于全部数据源、或数据源已删除时为空）。
+  string datasource_name = 4;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 5;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 6;
+  // update_user_id 最近更新人。
+  string update_user_id = 7;
+  // update_user_name 最近更新人显示名。
+  string update_user_name = 8;
+  // version 乐观锁版本号，编辑时原样传回。
+  int32 version = 9;
+}
+
+// ListScopeRulesRequest 分页查询范围规则请求。
+message ListScopeRulesRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // role_id 按角色过滤，可选。
+  optional string role_id = 3 [(buf.validate.field).string.uuid = true];
+  // datasource_id 按数据源过滤，可选（同时返回作用于全部数据源的规则）。
+  optional string datasource_id = 4 [(buf.validate.field).string.uuid = true];
+  // enabled 启用状态过滤，可选。
+  optional bool enabled = 5;
+}
+
+// ListScopeRulesResponse 分页查询范围规则响应。
+message ListScopeRulesResponse {
+  // items 当前页数据。
+  repeated ScopeRule items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// CreateScopeRuleRequest 新建范围规则请求。
+message CreateScopeRuleRequest {
+  // spec 规则内容。
+  ScopeRuleSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateScopeRuleResponse 新建范围规则响应。
+message CreateScopeRuleResponse {
+  // rule 新建的规则。
+  ScopeRule rule = 1;
+}
+
+// UpdateScopeRuleRequest 编辑范围规则请求。
+message UpdateScopeRuleRequest {
+  // id 规则唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 规则内容，整体替换。
+  ScopeRuleSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号，须与当前一致（取自查询结果的 version）。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateScopeRuleResponse 编辑范围规则响应。
+message UpdateScopeRuleResponse {
+  // rule 更新后的规则。
+  ScopeRule rule = 1;
+}
+
+// DeleteScopeRuleRequest 删除范围规则请求。
+message DeleteScopeRuleRequest {
+  // id 规则唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteScopeRuleResponse 删除范围规则响应。
+message DeleteScopeRuleResponse {}

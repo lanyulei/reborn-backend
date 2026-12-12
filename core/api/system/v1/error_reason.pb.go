@@ -114,6 +114,24 @@ const (
 	// EXTERNAL_IDENTITY_BOUND 绑定冲突：这个外部账号已绑定其它本地用户，或当前用户在该身份源下已绑定别的外部账号，
 	// 映射 HTTP 409。
 	ErrorReason_EXTERNAL_IDENTITY_BOUND ErrorReason = 38
+	// MFA_CHALLENGE_INVALID 登录第二步的票据（mfa_token）无效 / 已过期 / 已用过 / 试错次数用尽，或第一步之后账号口令
+	// 被改过：须从第一步重新登录，映射 HTTP 401。
+	ErrorReason_MFA_CHALLENGE_INVALID ErrorReason = 39
+	// MFA_CODE_INVALID 二次验证没有通过：动态口令 / 恢复码不正确（或刚用过），通行密钥断言校验失败，映射 HTTP 400
+	//（不用 401：登录后的自助接口上 401 会被客户端当作令牌失效）。
+	ErrorReason_MFA_CODE_INVALID ErrorReason = 40
+	// MFA_ENROLLMENT_REQUIRED 部署要求开启二次验证（security.mfa.require）而该账号还没有开启：除当前登录者 /
+	// 修改本人密码 / 登出 / 二次验证自助接口之外一律拒绝，映射 HTTP 403；开启后立即解除。
+	ErrorReason_MFA_ENROLLMENT_REQUIRED ErrorReason = 41
+	// MFA_VERIFICATION_REQUIRED 管理二次验证（增加 / 移除验证方式、重新生成恢复码）须先用现有验证方式验证：
+	// ticket 缺失、无效或已过期，映射 HTTP 403。
+	ErrorReason_MFA_VERIFICATION_REQUIRED ErrorReason = 42
+	// MFA_UNAVAILABLE 这种验证方式在本部署不可用（未配置 WebAuthn 站点、未配置凭据加密主密钥），或该账号没有
+	// 这种验证方式，映射 HTTP 400。
+	ErrorReason_MFA_UNAVAILABLE ErrorReason = 43
+	// MFA_STATE_INVALID 当前状态下不能做这个操作：动态口令已开启 / 没有待确认的绑定、通行密钥数量已达上限或已登记过、
+	// 登记用的 challenge 无效或过期、账号没有开启二次验证，映射 HTTP 409。
+	ErrorReason_MFA_STATE_INVALID ErrorReason = 44
 )
 
 // Enum value maps for ErrorReason.
@@ -158,6 +176,12 @@ var (
 		36: "EXTERNAL_AUTH_FAILED",
 		37: "EXTERNAL_ACCOUNT_UNBOUND",
 		38: "EXTERNAL_IDENTITY_BOUND",
+		39: "MFA_CHALLENGE_INVALID",
+		40: "MFA_CODE_INVALID",
+		41: "MFA_ENROLLMENT_REQUIRED",
+		42: "MFA_VERIFICATION_REQUIRED",
+		43: "MFA_UNAVAILABLE",
+		44: "MFA_STATE_INVALID",
 	}
 	ErrorReason_value = map[string]int32{
 		"USER_UNSPECIFIED":              0,
@@ -199,6 +223,12 @@ var (
 		"EXTERNAL_AUTH_FAILED":          36,
 		"EXTERNAL_ACCOUNT_UNBOUND":      37,
 		"EXTERNAL_IDENTITY_BOUND":       38,
+		"MFA_CHALLENGE_INVALID":         39,
+		"MFA_CODE_INVALID":              40,
+		"MFA_ENROLLMENT_REQUIRED":       41,
+		"MFA_VERIFICATION_REQUIRED":     42,
+		"MFA_UNAVAILABLE":               43,
+		"MFA_STATE_INVALID":             44,
 	}
 )
 
@@ -233,7 +263,8 @@ var File_system_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_system_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1csystem/v1/error_reason.proto\x12\tsystem.v1\x1a\x13errors/errors.proto*\x83\t\n" +
+	"\x1csystem/v1/error_reason.proto\x12\tsystem.v1\x1a\x13errors/errors.proto*\xc0\n" +
+	"\n" +
 	"\vErrorReason\x12\x14\n" +
 	"\x10USER_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x0eUSER_NOT_FOUND\x10\x01\x1a\x04\xa8E\x94\x03\x12\x15\n" +
@@ -274,7 +305,13 @@ const file_system_v1_error_reason_proto_rawDesc = "" +
 	"\x19IDENTITY_PROVIDER_INVALID\x10#\x1a\x04\xa8E\x90\x03\x12\x1e\n" +
 	"\x14EXTERNAL_AUTH_FAILED\x10$\x1a\x04\xa8E\x91\x03\x12\"\n" +
 	"\x18EXTERNAL_ACCOUNT_UNBOUND\x10%\x1a\x04\xa8E\x93\x03\x12!\n" +
-	"\x17EXTERNAL_IDENTITY_BOUND\x10&\x1a\x04\xa8E\x99\x03\x1a\x04\xa0E\xf4\x03B:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
+	"\x17EXTERNAL_IDENTITY_BOUND\x10&\x1a\x04\xa8E\x99\x03\x12\x1f\n" +
+	"\x15MFA_CHALLENGE_INVALID\x10'\x1a\x04\xa8E\x91\x03\x12\x1a\n" +
+	"\x10MFA_CODE_INVALID\x10(\x1a\x04\xa8E\x90\x03\x12!\n" +
+	"\x17MFA_ENROLLMENT_REQUIRED\x10)\x1a\x04\xa8E\x93\x03\x12#\n" +
+	"\x19MFA_VERIFICATION_REQUIRED\x10*\x1a\x04\xa8E\x93\x03\x12\x19\n" +
+	"\x0fMFA_UNAVAILABLE\x10+\x1a\x04\xa8E\x90\x03\x12\x1b\n" +
+	"\x11MFA_STATE_INVALID\x10,\x1a\x04\xa8E\x99\x03\x1a\x04\xa0E\xf4\x03B:Z8github.com/lanyulei/reborn/backend/core/api/system/v1;v1b\x06proto3"
 
 var (
 	file_system_v1_error_reason_proto_rawDescOnce sync.Once

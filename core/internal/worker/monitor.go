@@ -36,12 +36,17 @@ func (l *MonitorLoops) Servers() []transport.Server {
 // monitorEngineNotifyInterval 平台自监控事件派发的轮询周期（行锁 SKIP LOCKED 领取，多实例无需选主）。
 const monitorEngineNotifyInterval = 5 * time.Second
 
+// monitorPhoneAckInterval 电话按键认领的轮询周期：按键之后几秒内告警显示为已认领（部分索引上的一次小查询）。
+const monitorPhoneAckInterval = 3 * time.Second
+
 // MonitorP2Usecases 第二、三期的后台用例：自监控事件派发、CMDB 资源索引同步、工作日历快照、事件动作。
 type MonitorP2Usecases struct {
 	Engine   *bizmonitor.EngineEventUsecase
 	CISync   *bizmonitor.CISyncUsecase
 	Calendar *bizmonitor.CalendarSyncUsecase
 	Actions  *bizmonitor.ActionUsecase
+	// PhoneAck 电话按键认领（语音通知里按键 → 认领告警）。
+	PhoneAck *bizmonitor.PhoneAckUsecase
 }
 
 // MonitorBus 监控域接在事件总线上的消费者（bus 为 nil 时不登记，相应链路退回轮询）。
@@ -58,6 +63,10 @@ func NewMonitorLoops(uc *bizmonitor.DispatchUsecase, p2 MonitorP2Usecases, mb Mo
 	loops := []*loop.Loop{
 		loop.New("monitor-notify", monitorNotifyInterval, logger, rec, uc.Run),
 		loop.New("monitor-engine-notify", monitorEngineNotifyInterval, logger, rec, p2.Engine.Run),
+	}
+	if p2.PhoneAck != nil {
+		// 电话按键认领：每个副本都跑，无需选主（认领是条件更新，回写处理结果是「未处理才写」）。
+		loops = append(loops, loop.New("monitor-phone-ack", monitorPhoneAckInterval, logger, rec, p2.PhoneAck.Run))
 	}
 	actionInterval := monitorActionInterval
 	if mb.Bus != nil {

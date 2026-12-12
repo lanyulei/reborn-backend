@@ -118,8 +118,6 @@ type RunReader interface {
 	Get(ctx context.Context, id string) (*Run, error)
 	// List 分页，按创建时间倒序。
 	List(ctx context.Context, filter RunFilter, page, pageSize int64) ([]*Run, int64, error)
-	// ConversationOwner 运行所在会话的归属用户（当时的机器账号）；不存在返回 ErrRunNotFound。
-	ConversationOwner(ctx context.Context, conversationID string) (string, error)
 }
 
 // RunWriter 运行写仓储（状态迁移都是条件更新，多实例安全）。
@@ -136,8 +134,17 @@ type RunWriter interface {
 
 // RunPurger 结束运行的清理（后台循环）。
 type RunPurger interface {
-	// PurgeFinished 删除结束超过 keep 的运行，至多 limit 条；返回删除数。
-	PurgeFinished(ctx context.Context, keep time.Duration, limit int) (int, error)
+	// PurgeFinishedTx 事务内删除结束超过 keep 的运行，至多 limit 条（跳过被别的实例锁住的行）；返回删除数与这些运行
+	// 承载的会话（没有会话的运行不列）。
+	PurgeFinishedTx(ctx context.Context, tx txrun.Tx, keep time.Duration, limit int) (int, []string, error)
+}
+
+// Conversations 运行所承载的会话（assistant 域；组合根绑定）。运行只持有会话 ID，会话的读写归会话运行时。
+type Conversations interface {
+	// Owner 会话的归属用户（当时的机器账号）；会话不存在返回空串。
+	Owner(ctx context.Context, conversationID string) (string, error)
+	// DiscardTx 事务内回收这些会话（连同派生的子代理会话）。
+	DiscardTx(ctx context.Context, tx txrun.Tx, conversationIDs []string) error
 }
 
 // RunRepo 运行仓储。
@@ -153,9 +160,25 @@ const (
 	runPurgeBatch = 1000
 )
 
-// Purge 后台循环：清理结束超过保留期的运行（幂等；多实例并发删同一批行只是无效更新）。
+// Purge 后台循环：清理结束超过保留期的运行，并在同一事务里回收它们承载的会话——否则机器账号名下的会话只增不减
+// （幂等；多实例并发时各删各锁到的行）。
 func (uc *RunUsecase) Purge(ctx context.Context) (int, error) {
-	return uc.d.Repo.PurgeFinished(ctx, runRetention, runPurgeBatch)
+	var n int
+	err := uc.d.Txs.WithinTx(ctx, func(tx txrun.Tx) error {
+		purged, conversations, err := uc.d.Repo.PurgeFinishedTx(ctx, tx, runRetention, runPurgeBatch)
+		if err != nil {
+			return err
+		}
+		if err := uc.d.Conversations.DiscardTx(ctx, tx, conversations); err != nil {
+			return err
+		}
+		n = purged
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // Authz 跨域窄接口：机器账号的有效授权操作码（system 域 AuthzUsecase）。
@@ -216,6 +239,9 @@ type RunDeps struct {
 	Mcp       McpScope
 	Messages  RunMessages
 	Dir       Directory
+	// Conversations 运行承载的会话（归属查询、随运行清理回收）；Txs 清理的事务边界。
+	Conversations Conversations
+	Txs           txrun.Manager
 }
 
 // RunUsecase 运行用例：发起 / 裁决 / 取消 / 查询，以及给数据面的运行规格。
@@ -229,6 +255,7 @@ func NewRunUsecase(d *RunDeps) (*RunUsecase, error) {
 	if err := deps.Require("agent run usecase", map[string]any{
 		"Repo": d.Repo, "Defs": d.Defs, "Triggers": d.Triggers, "Accounts": d.Accounts,
 		"Authz": d.Authz, "Catalog": d.Catalog, "Delegator": d.Delegator,
+		"Conversations": d.Conversations, "Txs": d.Txs,
 	}); err != nil {
 		return nil, err
 	}
@@ -443,9 +470,12 @@ func (uc *RunUsecase) Messages(ctx context.Context, runID string) ([]RunMessage,
 	if run.ConversationID == "" || uc.d.Messages == nil {
 		return []RunMessage{}, nil
 	}
-	userID, err := uc.d.Repo.ConversationOwner(ctx, run.ConversationID)
+	userID, err := uc.d.Conversations.Owner(ctx, run.ConversationID)
 	if err != nil {
 		return nil, err
+	}
+	if userID == "" {
+		return nil, ErrRunNotFound
 	}
 	return uc.d.Messages.ListMessages(ctx, userID, run.ConversationID)
 }

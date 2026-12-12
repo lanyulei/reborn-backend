@@ -23,16 +23,16 @@ func NewTurnRepo(data *basedata.Data) *turnRepo { return &turnRepo{data: data} }
 
 // Record implements biz.TurnRecorder。
 func (r *turnRepo) Record(ctx context.Context, t *biz.Turn) error {
-	var agentID any
-	if t.AgentID != "" {
-		agentID = t.AgentID
+	var originID any
+	if t.OriginID != "" {
+		originID = t.OriginID
 	}
 	if _, err := r.data.Pool.Exec(ctx,
-		`INSERT INTO assistant_turn (id, conversation_id, user_id, agent_id, kind, model, status, steps, prompt_tokens, completion_tokens,
+		`INSERT INTO assistant_turn (id, conversation_id, user_id, origin_id, kind, model, status, steps, prompt_tokens, completion_tokens,
 		   duration_ms, tool_calls, tool_failures, writes_approved, writes_rejected, compacted,
 		   strong_steps, fallback_steps, guard_blocks, auto_approved, verify_status)
 		 VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
-		t.ID, t.ConversationID, t.UserID, agentID, t.Kind, truncateBytes(t.Model, 64), t.Status, t.Steps, t.PromptTokens, t.CompletionToks,
+		t.ID, t.ConversationID, t.UserID, originID, t.Kind, truncateBytes(t.Model, 64), t.Status, t.Steps, t.PromptTokens, t.CompletionToks,
 		min(t.Duration.Milliseconds(), 1<<31-1), t.ToolCalls, t.ToolFailures, t.WritesApproved, t.WritesRejected, t.Compacted,
 		t.StrongSteps, t.FallbackSteps, t.GuardBlocks, t.AutoApproved, t.VerifyStatus); err != nil {
 		return fmt.Errorf("insert assistant turn: %w", err)

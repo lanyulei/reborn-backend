@@ -1,5 +1,5 @@
 // Package channel 实现 biz.ChannelSender 渠道适配器（出站 I/O 唯一落位）：
-// email（SMTP）、webhook（HTTPS + HMAC 签名）、群机器人（dingtalk / wecom / feishu），
+// email（SMTP）、webhook（HTTPS + HMAC 签名）、群机器人（dingtalk / wecom / feishu）、短信与语音电话（阿里云 / 腾讯云），
 // 以及交给渠道插件发送的插件渠道（plugin.go；出站 I/O 在插件进程里）。
 package channel
 
@@ -16,7 +16,7 @@ import (
 // 实例上它只会报「本实例发不了」，任务留给别的实例），内置渠道的适配器不受它影响。policy 是内置渠道出站
 // 目标的地址策略（配置 outbound，kit/netguard）；插件渠道的出站在插件进程里，不经它。
 func NewMux(plugin *PluginSender, policy netguard.Policy) biz.ChannelSender {
-	return biz.NewSenderMux(NewEmailSender(policy), NewWebhookSender(policy), NewRobotSender(policy), plugin)
+	return biz.NewSenderMux(NewEmailSender(policy), NewWebhookSender(policy), NewRobotSender(policy), NewTelecomSender(policy), plugin)
 }
 
 // scrubURLError 去掉 *url.Error 里的完整 URL，只留操作与根因。net/http 的出站错误文本

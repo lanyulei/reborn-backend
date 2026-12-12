@@ -22,4 +22,5 @@ var ProviderSet = wire.NewSet(
 	NewIngressUsecase,
 	NewProducerAuth,
 	NewRelayUsecase,
+	NewReceiptUsecase,
 )

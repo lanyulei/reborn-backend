@@ -35,13 +35,14 @@ type NotifyDispatch struct {
 	EventId string `protobuf:"bytes,2,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
 	// channel_id 目标渠道实例标识（notify_channel.id）。
 	ChannelId string `protobuf:"bytes,3,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
-	// recipient 收件目标：邮箱/群标识/webhook url/用户ID。
+	// recipient 收件目标：邮箱 / 群标识 / webhook url / 手机号（短信与语音渠道）。
 	Recipient string `protobuf:"bytes,4,opt,name=recipient,proto3" json:"recipient,omitempty"`
 	// template_id 渲染用模板版本；未设置表示无模板（纯文本通知）。
 	TemplateId string `protobuf:"bytes,5,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
 	// content 渲染快照（排障复现用）；未设置表示无快照。
 	Content *structpb.Struct `protobuf:"bytes,6,opt,name=content,proto3" json:"content,omitempty"`
-	// status 任务状态：1 pending / 2 sending / 3 sent / 4 failed（重试中）/ 5 dead（死信）。
+	// status 任务状态：1 pending / 2 sending / 3 sent / 4 failed（重试中）/ 5 dead（死信）/
+	// 6 skipped（已跳过：没有发出也不是故障——同一号码刚通知过，或事件已被认领 / 恢复；原因见 last_error）。
 	Status int32 `protobuf:"varint,7,opt,name=status,proto3" json:"status,omitempty"`
 	// attempts 已尝试次数（失败重试累加）。
 	Attempts int32 `protobuf:"varint,8,opt,name=attempts,proto3" json:"attempts,omitempty"`
@@ -52,7 +53,11 @@ type NotifyDispatch struct {
 	// send_key 对外幂等键 sha256(event|channel|recipient) 截断；接收端去重用。
 	SendKey string `protobuf:"bytes,11,opt,name=send_key,json=sendKey,proto3" json:"send_key,omitempty"`
 	// create_time 生成时间（分区键）。
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// user_id 收件号码对应的平台用户（短信 / 语音渠道按用户解析出号码时有值）。
+	UserId string `protobuf:"bytes,13,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// receipts 供应商回执（语音渠道：通话结果、按键），按时间升序；没有回执为空。
+	Receipts      []*NotifyReceipt `protobuf:"bytes,14,rep,name=receipts,proto3" json:"receipts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -171,6 +176,147 @@ func (x *NotifyDispatch) GetCreateTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *NotifyDispatch) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *NotifyDispatch) GetReceipts() []*NotifyReceipt {
+	if x != nil {
+		return x.Receipts
+	}
+	return nil
+}
+
+// NotifyReceipt 一条供应商回执（notify_receipt 一行）。
+type NotifyReceipt struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind 回执种类：1 通话结果 / 2 按键。
+	Kind int32 `protobuf:"varint,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// result 通话结果（kind=1）：1 已接听 / 2 无人接听 / 3 忙线 / 4 拒接 / 5 关机或不在服务区 / 6 空号 / 7 其它失败。
+	Result int32 `protobuf:"varint,2,opt,name=result,proto3" json:"result,omitempty"`
+	// code 供应商返回的状态码原文。
+	Code string `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
+	// detail 供应商返回的状态描述。
+	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	// duration_s 通话时长（秒）。
+	DurationS int32 `protobuf:"varint,5,opt,name=duration_s,json=durationS,proto3" json:"duration_s,omitempty"`
+	// digit 按键（kind=2）。
+	Digit string `protobuf:"bytes,6,opt,name=digit,proto3" json:"digit,omitempty"`
+	// action 这条回执要求的动作：空 = 无；ack = 认领（按了渠道配置的认领键）。
+	Action string `protobuf:"bytes,7,opt,name=action,proto3" json:"action,omitempty"`
+	// handled_time 动作的处理时间；未设置 = 待处理。
+	HandledTime *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=handled_time,json=handledTime,proto3" json:"handled_time,omitempty"`
+	// handle_note 处理结果说明。
+	HandleNote string `protobuf:"bytes,9,opt,name=handle_note,json=handleNote,proto3" json:"handle_note,omitempty"`
+	// create_time 回执到达时间。
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotifyReceipt) Reset() {
+	*x = NotifyReceipt{}
+	mi := &file_notify_v1_dispatch_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotifyReceipt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotifyReceipt) ProtoMessage() {}
+
+func (x *NotifyReceipt) ProtoReflect() protoreflect.Message {
+	mi := &file_notify_v1_dispatch_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotifyReceipt.ProtoReflect.Descriptor instead.
+func (*NotifyReceipt) Descriptor() ([]byte, []int) {
+	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *NotifyReceipt) GetKind() int32 {
+	if x != nil {
+		return x.Kind
+	}
+	return 0
+}
+
+func (x *NotifyReceipt) GetResult() int32 {
+	if x != nil {
+		return x.Result
+	}
+	return 0
+}
+
+func (x *NotifyReceipt) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *NotifyReceipt) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *NotifyReceipt) GetDurationS() int32 {
+	if x != nil {
+		return x.DurationS
+	}
+	return 0
+}
+
+func (x *NotifyReceipt) GetDigit() string {
+	if x != nil {
+		return x.Digit
+	}
+	return ""
+}
+
+func (x *NotifyReceipt) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *NotifyReceipt) GetHandledTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.HandledTime
+	}
+	return nil
+}
+
+func (x *NotifyReceipt) GetHandleNote() string {
+	if x != nil {
+		return x.HandleNote
+	}
+	return ""
+}
+
+func (x *NotifyReceipt) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
 // ListDispatchesRequest 分页查询发送任务请求：事件下钻/渠道/状态/时间
 // 四维过滤（设计 §6.1），状态维覆盖重试（failed）与死信（dead）。
 type ListDispatchesRequest struct {
@@ -183,7 +329,7 @@ type ListDispatchesRequest struct {
 	EventId *string `protobuf:"bytes,3,opt,name=event_id,json=eventId,proto3,oneof" json:"event_id,omitempty"`
 	// channel_id 目标渠道过滤，可选；精确匹配。
 	ChannelId *string `protobuf:"bytes,4,opt,name=channel_id,json=channelId,proto3,oneof" json:"channel_id,omitempty"`
-	// status 任务状态过滤，可选：1 pending / 2 sending / 3 sent / 4 failed / 5 dead。
+	// status 任务状态过滤，可选：1 pending / 2 sending / 3 sent / 4 failed / 5 dead / 6 skipped。
 	Status *int32 `protobuf:"varint,5,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// 时间窗口：create_time_start 缺省 = (create_time_end 或当前时间) 往前 7 天；
 	// 两者跨度上限 90 天（400 NOTIFY_TIME_RANGE_INVALID）。分区表按时间裁剪，无界
@@ -192,7 +338,7 @@ type ListDispatchesRequest struct {
 	CreateTimeStart *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=create_time_start,json=createTimeStart,proto3,oneof" json:"create_time_start,omitempty"`
 	// create_time_end 生成时间上界（含），可选。
 	CreateTimeEnd *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=create_time_end,json=createTimeEnd,proto3,oneof" json:"create_time_end,omitempty"`
-	// recipient 收件人精确过滤，可选（邮箱 / $群标识 / webhook URL）。
+	// recipient 收件人精确过滤，可选（邮箱 / $群标识 / webhook URL / E.164 手机号）。
 	Recipient     *string `protobuf:"bytes,8,opt,name=recipient,proto3,oneof" json:"recipient,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -200,7 +346,7 @@ type ListDispatchesRequest struct {
 
 func (x *ListDispatchesRequest) Reset() {
 	*x = ListDispatchesRequest{}
-	mi := &file_notify_v1_dispatch_proto_msgTypes[1]
+	mi := &file_notify_v1_dispatch_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -212,7 +358,7 @@ func (x *ListDispatchesRequest) String() string {
 func (*ListDispatchesRequest) ProtoMessage() {}
 
 func (x *ListDispatchesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_dispatch_proto_msgTypes[1]
+	mi := &file_notify_v1_dispatch_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -225,7 +371,7 @@ func (x *ListDispatchesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDispatchesRequest.ProtoReflect.Descriptor instead.
 func (*ListDispatchesRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{1}
+	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ListDispatchesRequest) GetPage() int64 {
@@ -297,7 +443,7 @@ type ListDispatchesResponse struct {
 
 func (x *ListDispatchesResponse) Reset() {
 	*x = ListDispatchesResponse{}
-	mi := &file_notify_v1_dispatch_proto_msgTypes[2]
+	mi := &file_notify_v1_dispatch_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -309,7 +455,7 @@ func (x *ListDispatchesResponse) String() string {
 func (*ListDispatchesResponse) ProtoMessage() {}
 
 func (x *ListDispatchesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_dispatch_proto_msgTypes[2]
+	mi := &file_notify_v1_dispatch_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -322,7 +468,7 @@ func (x *ListDispatchesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDispatchesResponse.ProtoReflect.Descriptor instead.
 func (*ListDispatchesResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{2}
+	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListDispatchesResponse) GetItems() []*NotifyDispatch {
@@ -350,7 +496,7 @@ type GetDispatchRequest struct {
 
 func (x *GetDispatchRequest) Reset() {
 	*x = GetDispatchRequest{}
-	mi := &file_notify_v1_dispatch_proto_msgTypes[3]
+	mi := &file_notify_v1_dispatch_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -362,7 +508,7 @@ func (x *GetDispatchRequest) String() string {
 func (*GetDispatchRequest) ProtoMessage() {}
 
 func (x *GetDispatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_dispatch_proto_msgTypes[3]
+	mi := &file_notify_v1_dispatch_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -375,7 +521,7 @@ func (x *GetDispatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDispatchRequest.ProtoReflect.Descriptor instead.
 func (*GetDispatchRequest) Descriptor() ([]byte, []int) {
-	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{3}
+	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetDispatchRequest) GetId() string {
@@ -396,7 +542,7 @@ type GetDispatchResponse struct {
 
 func (x *GetDispatchResponse) Reset() {
 	*x = GetDispatchResponse{}
-	mi := &file_notify_v1_dispatch_proto_msgTypes[4]
+	mi := &file_notify_v1_dispatch_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -408,7 +554,7 @@ func (x *GetDispatchResponse) String() string {
 func (*GetDispatchResponse) ProtoMessage() {}
 
 func (x *GetDispatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_notify_v1_dispatch_proto_msgTypes[4]
+	mi := &file_notify_v1_dispatch_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -421,7 +567,7 @@ func (x *GetDispatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDispatchResponse.ProtoReflect.Descriptor instead.
 func (*GetDispatchResponse) Descriptor() ([]byte, []int) {
-	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{4}
+	return file_notify_v1_dispatch_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetDispatchResponse) GetDispatch() *NotifyDispatch {
@@ -435,7 +581,7 @@ var File_notify_v1_dispatch_proto protoreflect.FileDescriptor
 
 const file_notify_v1_dispatch_proto_rawDesc = "" +
 	"\n" +
-	"\x18notify/v1/dispatch.proto\x12\tnotify.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\"\xbb\x03\n" +
+	"\x18notify/v1/dispatch.proto\x12\tnotify.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\"\x8a\x04\n" +
 	"\x0eNotifyDispatch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bevent_id\x18\x02 \x01(\tR\aeventId\x12\x1d\n" +
@@ -453,6 +599,23 @@ const file_notify_v1_dispatch_proto_rawDesc = "" +
 	" \x01(\tR\tlastError\x12\x19\n" +
 	"\bsend_key\x18\v \x01(\tR\asendKey\x12;\n" +
 	"\vcreate_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12\x17\n" +
+	"\auser_id\x18\r \x01(\tR\x06userId\x124\n" +
+	"\breceipts\x18\x0e \x03(\v2\x18.notify.v1.NotifyReceiptR\breceipts\"\xd1\x02\n" +
+	"\rNotifyReceipt\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\x05R\x04kind\x12\x16\n" +
+	"\x06result\x18\x02 \x01(\x05R\x06result\x12\x12\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code\x12\x16\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x1d\n" +
+	"\n" +
+	"duration_s\x18\x05 \x01(\x05R\tdurationS\x12\x14\n" +
+	"\x05digit\x18\x06 \x01(\tR\x05digit\x12\x16\n" +
+	"\x06action\x18\a \x01(\tR\x06action\x12=\n" +
+	"\fhandled_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vhandledTime\x12\x1f\n" +
+	"\vhandle_note\x18\t \x01(\tR\n" +
+	"handleNote\x12;\n" +
+	"\vcreate_time\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\"\xc1\x05\n" +
 	"\x15ListDispatchesRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
@@ -460,7 +623,7 @@ const file_notify_v1_dispatch_proto_rawDesc = "" +
 	"\bevent_id\x18\x03 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\aeventId\x88\x01\x01\x12,\n" +
 	"\n" +
 	"channel_id\x18\x04 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x01R\tchannelId\x88\x01\x01\x12&\n" +
-	"\x06status\x18\x05 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x05(\x01H\x02R\x06status\x88\x01\x01\x12K\n" +
+	"\x06status\x18\x05 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x06(\x01H\x02R\x06status\x88\x01\x01\x12K\n" +
 	"\x11create_time_start\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x03R\x0fcreateTimeStart\x88\x01\x01\x12G\n" +
 	"\x0fcreate_time_end\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x04R\rcreateTimeEnd\x88\x01\x01\x12+\n" +
 	"\trecipient\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01H\x05R\trecipient\x88\x01\x01:\xc0\x01\xbaH\xbc\x01\x1a\xb9\x01\n" +
@@ -495,33 +658,37 @@ func file_notify_v1_dispatch_proto_rawDescGZIP() []byte {
 	return file_notify_v1_dispatch_proto_rawDescData
 }
 
-var file_notify_v1_dispatch_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_notify_v1_dispatch_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_notify_v1_dispatch_proto_goTypes = []any{
 	(*NotifyDispatch)(nil),         // 0: notify.v1.NotifyDispatch
-	(*ListDispatchesRequest)(nil),  // 1: notify.v1.ListDispatchesRequest
-	(*ListDispatchesResponse)(nil), // 2: notify.v1.ListDispatchesResponse
-	(*GetDispatchRequest)(nil),     // 3: notify.v1.GetDispatchRequest
-	(*GetDispatchResponse)(nil),    // 4: notify.v1.GetDispatchResponse
-	(*structpb.Struct)(nil),        // 5: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),  // 6: google.protobuf.Timestamp
+	(*NotifyReceipt)(nil),          // 1: notify.v1.NotifyReceipt
+	(*ListDispatchesRequest)(nil),  // 2: notify.v1.ListDispatchesRequest
+	(*ListDispatchesResponse)(nil), // 3: notify.v1.ListDispatchesResponse
+	(*GetDispatchRequest)(nil),     // 4: notify.v1.GetDispatchRequest
+	(*GetDispatchResponse)(nil),    // 5: notify.v1.GetDispatchResponse
+	(*structpb.Struct)(nil),        // 6: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),  // 7: google.protobuf.Timestamp
 }
 var file_notify_v1_dispatch_proto_depIdxs = []int32{
-	5, // 0: notify.v1.NotifyDispatch.content:type_name -> google.protobuf.Struct
-	6, // 1: notify.v1.NotifyDispatch.next_retry_time:type_name -> google.protobuf.Timestamp
-	6, // 2: notify.v1.NotifyDispatch.create_time:type_name -> google.protobuf.Timestamp
-	6, // 3: notify.v1.ListDispatchesRequest.create_time_start:type_name -> google.protobuf.Timestamp
-	6, // 4: notify.v1.ListDispatchesRequest.create_time_end:type_name -> google.protobuf.Timestamp
-	0, // 5: notify.v1.ListDispatchesResponse.items:type_name -> notify.v1.NotifyDispatch
-	0, // 6: notify.v1.GetDispatchResponse.dispatch:type_name -> notify.v1.NotifyDispatch
-	1, // 7: notify.v1.NotifyDispatchService.ListDispatches:input_type -> notify.v1.ListDispatchesRequest
-	3, // 8: notify.v1.NotifyDispatchService.GetDispatch:input_type -> notify.v1.GetDispatchRequest
-	2, // 9: notify.v1.NotifyDispatchService.ListDispatches:output_type -> notify.v1.ListDispatchesResponse
-	4, // 10: notify.v1.NotifyDispatchService.GetDispatch:output_type -> notify.v1.GetDispatchResponse
-	9, // [9:11] is the sub-list for method output_type
-	7, // [7:9] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	6,  // 0: notify.v1.NotifyDispatch.content:type_name -> google.protobuf.Struct
+	7,  // 1: notify.v1.NotifyDispatch.next_retry_time:type_name -> google.protobuf.Timestamp
+	7,  // 2: notify.v1.NotifyDispatch.create_time:type_name -> google.protobuf.Timestamp
+	1,  // 3: notify.v1.NotifyDispatch.receipts:type_name -> notify.v1.NotifyReceipt
+	7,  // 4: notify.v1.NotifyReceipt.handled_time:type_name -> google.protobuf.Timestamp
+	7,  // 5: notify.v1.NotifyReceipt.create_time:type_name -> google.protobuf.Timestamp
+	7,  // 6: notify.v1.ListDispatchesRequest.create_time_start:type_name -> google.protobuf.Timestamp
+	7,  // 7: notify.v1.ListDispatchesRequest.create_time_end:type_name -> google.protobuf.Timestamp
+	0,  // 8: notify.v1.ListDispatchesResponse.items:type_name -> notify.v1.NotifyDispatch
+	0,  // 9: notify.v1.GetDispatchResponse.dispatch:type_name -> notify.v1.NotifyDispatch
+	2,  // 10: notify.v1.NotifyDispatchService.ListDispatches:input_type -> notify.v1.ListDispatchesRequest
+	4,  // 11: notify.v1.NotifyDispatchService.GetDispatch:input_type -> notify.v1.GetDispatchRequest
+	3,  // 12: notify.v1.NotifyDispatchService.ListDispatches:output_type -> notify.v1.ListDispatchesResponse
+	5,  // 13: notify.v1.NotifyDispatchService.GetDispatch:output_type -> notify.v1.GetDispatchResponse
+	12, // [12:14] is the sub-list for method output_type
+	10, // [10:12] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_notify_v1_dispatch_proto_init() }
@@ -529,14 +696,14 @@ func file_notify_v1_dispatch_proto_init() {
 	if File_notify_v1_dispatch_proto != nil {
 		return
 	}
-	file_notify_v1_dispatch_proto_msgTypes[1].OneofWrappers = []any{}
+	file_notify_v1_dispatch_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_notify_v1_dispatch_proto_rawDesc), len(file_notify_v1_dispatch_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

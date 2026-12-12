@@ -21,21 +21,22 @@ var dialerPattern = regexp.MustCompile(`\bnet\.Dialer\{|\bnet\.Dial(?:Timeout)?\
 // 引擎、Agent → 数据面、插件 unix socket）与纳管集群的 API Server（地址天然在私网，字面量在 core 保存时另查）。
 // 面向用户 / 管理员可配置地址的出站一律不得加进来——改用 netguard.NewClient / Transport / NewDialer。
 var bareClientAllowlist = map[string]string{
-	"core/internal/server/k8s_gov.go":        "core → k8s 数据面（平台内部地址）",
-	"core/internal/pkg/aiplane/client.go":    "core → ai 数据面（平台内部地址）",
-	"core/internal/pkg/k8splane/client.go":   "core → k8s 数据面（平台内部地址）",
-	"core/internal/pkg/cicdplane/client.go":  "core → 持续交付引擎（平台内部地址）",
-	"ai/internal/data/core/client.go":        "ai → core（平台内部地址）",
-	"ai/internal/data/assistant/loopback.go": "ai → core 工具回环（平台内部地址）",
-	"job/internal/runner/client.go":          "执行节点 → 引擎（平台内部地址）",
-	"cicd/internal/runner/client.go":         "持续交付执行节点 → 引擎（平台内部地址）",
-	"k8s/internal/agent/agent.go":            "Agent → k8s 数据面（平台内部地址）",
-	"k8s/internal/data/kube/conn.go":         "纳管集群的 API Server：地址天然在私网，字面量由 core 的 biz/k8s 保存时判定",
-	"k8s/internal/data/kube/shell.go":        "复用 conn.go 的集群传输层",
-	"k8s/internal/data/kube/file.go":         "复用 conn.go 的集群传输层",
-	"kit/plugin/host/process.go":             "宿主 → 插件进程的 unix socket",
-	"k8s/hack/scale/main.go":                 "压测工具，不随服务发布",
-	"notify/examples/channel-plugin/main.go": "插件示例，不随服务发布",
+	"core/internal/server/k8s_gov.go":            "core → k8s 数据面（平台内部地址）",
+	"core/internal/pkg/aiplane/client.go":        "core → ai 数据面（平台内部地址）",
+	"core/internal/pkg/k8splane/client.go":       "core → k8s 数据面（平台内部地址）",
+	"core/internal/pkg/cicdplane/client.go":      "core → 持续交付引擎（平台内部地址）",
+	"core/internal/pkg/telemetryplane/client.go": "core → 日志链路数据面（平台内部地址）",
+	"ai/internal/data/core/client.go":            "ai → core（平台内部地址）",
+	"ai/internal/data/assistant/loopback.go":     "ai → core 工具回环（平台内部地址）",
+	"job/internal/runner/client.go":              "执行节点 → 引擎（平台内部地址）",
+	"cicd/internal/runner/client.go":             "持续交付执行节点 → 引擎（平台内部地址）",
+	"k8s/internal/agent/agent.go":                "Agent → k8s 数据面（平台内部地址）",
+	"k8s/internal/data/kube/conn.go":             "纳管集群的 API Server：地址天然在私网，字面量由 core 的 biz/k8s 保存时判定",
+	"k8s/internal/data/kube/shell.go":            "复用 conn.go 的集群传输层",
+	"k8s/internal/data/kube/file.go":             "复用 conn.go 的集群传输层",
+	"kit/plugin/host/process.go":                 "宿主 → 插件进程的 unix socket",
+	"k8s/hack/scale/main.go":                     "压测工具，不随服务发布",
+	"notify/examples/channel-plugin/main.go":     "插件示例，不随服务发布",
 }
 
 // skipDirs 不扫描的目录名。

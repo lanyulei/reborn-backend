@@ -1,0 +1,783 @@
+package biz
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/breaker"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
+	tc "github.com/lanyulei/reborn/backend/kit/telemetrycontract"
+	"github.com/lanyulei/reborn/backend/kit/throttle"
+
+	kerrors "github.com/go-kratos/kratos/v3/errors"
+	"github.com/google/wire"
+)
+
+// ProviderSet is biz providers.
+var ProviderSet = wire.NewSet(NewMaskCache, NewQueryUsecase, NewHealthUsecase)
+
+// DatasourceRepo 数据源的读取（data 层实现：读库 + 解密 + 缓存）。
+type DatasourceRepo interface {
+	// Get 取一个未删除的数据源（含停用的）。不存在返回 ErrDatasourceNotFound。
+	Get(ctx context.Context, id string) (*Target, error)
+}
+
+// Observer 查询指标钩子（server.Metrics 实现）。
+type Observer interface {
+	// Query 一次操作结束：outcome 是 ok 或错误 reason。
+	Query(ctx context.Context, op, outcome string)
+	// Dropped 复核丢弃了 n 行 / n 条链路 / n 个 span。
+	Dropped(ctx context.Context, op string, n int)
+}
+
+// ErrDatasourceNotFound 数据源不存在（或已删除）。
+var ErrDatasourceNotFound = tc.Errorf(tc.ReasonDatasourceNotFound, "datasource not found")
+
+// maxQueryTimeout 单次查询的硬上限。
+const maxQueryTimeout = tc.MaxTimeoutMs * time.Millisecond
+
+// QueryUsecase 查询用例：取数据源 → 校验时间跨度与限额 → 每数据源并发闸 → 熔断 → 适配器（带超时）→ 复核 →
+// 脱敏 → 截断。它不做鉴权与审计（core 做），只认信封里 core 算好的 Scope 与 Unmask。
+type QueryUsecase struct {
+	ds    DatasourceRepo
+	masks *MaskCache
+	reg   *Registry
+	gates *datasourceGates
+	brk   *breaker.Breaker
+	obs   Observer
+	log   *slog.Logger
+}
+
+// NewQueryUsecase new a QueryUsecase。熔断按数据源 ID：连续 5 次「不可达 / 没有应答的超时」打开 30 秒，半开放一个
+// 探测；查询不合法、结果过大、后端自己报告「查询跑得太久」（tc.Error.SlowQuery）不计——后端是活的，否则一个写错的
+// 或太重的查询反复点几次，就能把整个数据源对所有人熔断掉。
+func NewQueryUsecase(ds DatasourceRepo, masks *MaskCache, reg *Registry, obs Observer, logger *slog.Logger) *QueryUsecase {
+	cfg := breaker.Default()
+	cfg.IsFailure = func(err error) bool {
+		var te *tc.Error
+		if !errors.As(err, &te) {
+			return false
+		}
+		return te.Reason == tc.ReasonDatasourceUnreachable || (te.Reason == tc.ReasonQueryTimeout && !te.SlowQuery)
+	}
+	cfg.Observer = breaker.LogObserver(logger)
+	return &QueryUsecase{ds: ds, masks: masks, reg: reg, gates: newDatasourceGates(), brk: breaker.New(cfg), obs: obs, log: logger}
+}
+
+// datasourceGates 每数据源的并发闸。kit/throttle.Gate 是「按键分闸、所有键同一个容量」，而各数据源的 concurrency
+// 可以不同，所以按容量各建一个 Gate、键是数据源 ID。数据源改了 concurrency 后新请求进新容量的闸；改动瞬间旧闸里
+// 在途的请求不计入新闸（短暂地可能略超），在途的结束后自然收敛。不排队：满了立即 429，由用户稍后重试——
+// 排队只会让后端更慢的时候堆更多请求。
+type datasourceGates struct {
+	mu    sync.Mutex
+	gates map[int32]*throttle.Gate
+}
+
+func newDatasourceGates() *datasourceGates {
+	return &datasourceGates{gates: map[int32]*throttle.Gate{}}
+}
+
+func (g *datasourceGates) enter(ctx context.Context, datasourceID string, concurrency int32) (func(), error) {
+	g.mu.Lock()
+	gate := g.gates[concurrency]
+	if gate == nil {
+		gate = throttle.NewGate(throttle.GateOptions{MaxInflight: int(concurrency)})
+		g.gates[concurrency] = gate
+	}
+	g.mu.Unlock()
+	return gate.Enter(ctx, datasourceID)
+}
+
+// Status 数据面的能力状态：已登记适配器的类型与能力。
+func (uc *QueryUsecase) Status() tc.PlaneStatus { return tc.PlaneStatus{Kinds: uc.reg.Capabilities()} }
+
+// Do 按操作名分发（内部接口的入口）：解码信封里的查询、执行、记指标。返回值是该操作的结果结构体；
+// 错误一律是带 TELEMETRY_* reason 的 kratos 错误（状态码取 tc.ReasonStatus）。
+func (uc *QueryUsecase) Do(ctx context.Context, op string, env *tc.Envelope) (any, error) {
+	out, err := uc.dispatch(ctx, op, env)
+	if err != nil {
+		te := uc.classify(ctx, op, err)
+		uc.obs.Query(ctx, op, te.Reason)
+		return nil, kerrors.New(te.Status(), te.Reason, te.Message)
+	}
+	uc.obs.Query(ctx, op, "ok")
+	return out, nil
+}
+
+func (uc *QueryUsecase) dispatch(ctx context.Context, op string, env *tc.Envelope) (any, error) {
+	switch op {
+	case tc.OpLogSearch:
+		return decodeAnd(env, func(q *tc.LogQuery) (any, error) { return uc.SearchLogs(ctx, env, q) })
+	case tc.OpLogHistogram:
+		return decodeAnd(env, func(q *tc.LogQuery) (any, error) { return uc.LogHistogram(ctx, env, q) })
+	case tc.OpLogFields:
+		return decodeAnd(env, func(q *tc.LogFieldsQuery) (any, error) { return uc.LogFields(ctx, env, q) })
+	case tc.OpLogFieldValues:
+		return decodeAnd(env, func(q *tc.LogFieldValuesQuery) (any, error) { return uc.LogFieldValues(ctx, env, q) })
+	case tc.OpLogContext:
+		return decodeAnd(env, func(q *tc.LogContextQuery) (any, error) { return uc.LogContext(ctx, env, q) })
+	case tc.OpTraceSearch:
+		return decodeAnd(env, func(q *tc.TraceQuery) (any, error) { return uc.SearchTraces(ctx, env, q) })
+	case tc.OpTraceGet:
+		return decodeAnd(env, func(q *tc.GetTraceQuery) (any, error) { return uc.GetTrace(ctx, env, q) })
+	case tc.OpTraceServices:
+		return decodeAnd(env, func(q *tc.TraceServicesQuery) (any, error) { return uc.TraceServices(ctx, env, q) })
+	case tc.OpTraceOperations:
+		return decodeAnd(env, func(q *tc.TraceOperationsQuery) (any, error) { return uc.TraceOperations(ctx, env, q) })
+	case tc.OpDatasourceTest:
+		return uc.TestDatasource(ctx, env)
+	}
+	return nil, tc.Errorf(tc.ReasonUnsupported, "unknown operation %q", op)
+}
+
+// decodeAnd 把信封里的查询解码成 T 后交给 fn。
+func decodeAnd[T any](env *tc.Envelope, fn func(*T) (any, error)) (any, error) {
+	q := new(T)
+	if len(env.Query) == 0 {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "query is required")
+	}
+	if err := json.Unmarshal(env.Query, q); err != nil {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "malformed query")
+	}
+	return fn(q)
+}
+
+// classify 把用例层的错误归成契约错误：已经是契约错误的原样；调用方取消 / 超时按超时；其余（读库失败等）
+// 按 500，原文只进日志。
+func (uc *QueryUsecase) classify(ctx context.Context, op string, err error) *tc.Error {
+	var te *tc.Error
+	switch {
+	case errors.As(err, &te):
+		return te
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return tc.Errorf(tc.ReasonQueryTimeout, "query timed out or was canceled")
+	}
+	uc.log.ErrorContext(ctx, "telemetry operation failed", "op", op, "error", err)
+	return tc.Errorf(tc.ReasonUnspecified, "internal error")
+}
+
+// adapterError 把适配器返回的错误归成契约错误（见 adapter.go 的错误约定）。原文可能带后端地址，只进日志。
+func (uc *QueryUsecase) adapterError(ctx context.Context, t *Target, op string, err error) error {
+	var te *tc.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(ctx.Err(), context.Canceled):
+		// 上层（core）取消了请求：原样返回，熔断不计。
+		return context.Canceled
+	case errors.As(err, &te):
+		return te
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return tc.Errorf(tc.ReasonQueryTimeout, "datasource did not answer in time")
+	case errors.Is(err, netguard.ErrHostBlocked):
+		return tc.Errorf(tc.ReasonDatasourceAddressBlocked, "datasource address is not allowed by the outbound policy")
+	}
+	uc.log.WarnContext(ctx, "telemetry adapter call failed", "datasource", t.ID, "kind", t.Kind, "op", op, "error", err)
+	return tc.Errorf(tc.ReasonDatasourceUnreachable, "datasource is unreachable or returned an unexpected response")
+}
+
+// timeoutOf 本次调用的超时：min(core 下发的超时, 数据源超时, 30s)。
+func timeoutOf(env *tc.Envelope, t *Target) time.Duration {
+	ms := t.Spec.Connection.Timeout()
+	if env.TimeoutMs > 0 && env.TimeoutMs < ms {
+		ms = env.TimeoutMs
+	}
+	return min(time.Duration(ms)*time.Millisecond, maxQueryTimeout)
+}
+
+// prepare 取数据源并做与操作无关的把关：只接受已保存的数据源、无权 403、信号要对得上、停用 409。
+func (uc *QueryUsecase) prepare(ctx context.Context, env *tc.Envelope, signal int32) (*Request, error) {
+	if env.Inline != nil {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "inline datasource is only accepted by datasource.test")
+	}
+	if !idgen.IsUUIDFold(env.DatasourceID) {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "datasource_id must be a uuid")
+	}
+	t, err := uc.ds.Get(ctx, env.DatasourceID)
+	if err != nil {
+		return nil, err
+	}
+	// core 不会把「无权」的范围发过来；真来了也不能当成不受限。先于数据源状态的判定（与 core 同一顺序）：
+	// 没有范围的调用者看不出数据源是停用还是类型不符。
+	if env.Scope.Denied() {
+		return nil, tc.Errorf(tc.ReasonScopeDenied, "no data scope on this datasource")
+	}
+	if t.Signal != signal {
+		return nil, tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support this operation", t.Kind)
+	}
+	if !t.Enabled {
+		return nil, tc.Errorf(tc.ReasonDatasourceDisabled, "datasource is disabled")
+	}
+	return &Request{Target: t, Scope: env.Scope, Limits: t.Spec.Limits.WithDefaults(), Timeout: timeoutOf(env, t)}, nil
+}
+
+func (uc *QueryUsecase) logAdapter(ctx context.Context, env *tc.Envelope) (*Request, LogAdapter, tc.Capabilities, error) {
+	req, err := uc.prepare(ctx, env, tc.SignalLog)
+	if err != nil {
+		return nil, nil, tc.Capabilities{}, err
+	}
+	a, ok := uc.reg.Log(req.Target.Kind)
+	if !ok {
+		return nil, nil, tc.Capabilities{}, tc.Errorf(tc.ReasonUnsupported, "no adapter is available for datasource kind %s", req.Target.Kind)
+	}
+	return req, a, tc.CapabilitiesOf(req.Target.Kind), nil
+}
+
+func (uc *QueryUsecase) traceAdapter(ctx context.Context, env *tc.Envelope) (*Request, TraceAdapter, tc.Capabilities, error) {
+	req, err := uc.prepare(ctx, env, tc.SignalTrace)
+	if err != nil {
+		return nil, nil, tc.Capabilities{}, err
+	}
+	a, ok := uc.reg.Trace(req.Target.Kind)
+	if !ok {
+		return nil, nil, tc.Capabilities{}, tc.Errorf(tc.ReasonUnsupported, "no adapter is available for datasource kind %s", req.Target.Kind)
+	}
+	return req, a, tc.CapabilitiesOf(req.Target.Kind), nil
+}
+
+// masker 本次查询用的脱敏器：Unmask（core 判过权限）时为 nil。在调用后端之前取：规则读不出来就不查了。
+func (uc *QueryUsecase) masker(ctx context.Context, env *tc.Envelope, t *Target) (*tc.Masker, error) {
+	if env.Unmask {
+		return nil, nil
+	}
+	return uc.masks.For(ctx, t.ID)
+}
+
+// run 在并发闸与熔断之内、带超时地调用适配器。
+func (uc *QueryUsecase) run(ctx context.Context, req *Request, op string, fn func(ctx context.Context) error) error {
+	t := req.Target
+	leave, err := uc.gates.enter(ctx, t.ID, req.Limits.Concurrency)
+	if err != nil {
+		if errors.Is(err, throttle.ErrGateFull) {
+			return tc.Errorf(tc.ReasonBusy, "too many concurrent queries on this datasource, retry later")
+		}
+		return err
+	}
+	defer leave()
+	err = uc.brk.Do(ctx, t.ID, func(ctx context.Context) error {
+		cctx, cancel := context.WithTimeout(ctx, req.Timeout)
+		defer cancel()
+		return uc.adapterError(cctx, t, op, fn(cctx))
+	})
+	if errors.Is(err, breaker.ErrOpen) {
+		return tc.Errorf(tc.ReasonDatasourceUnreachable, "datasource is failing repeatedly; queries are paused for a short while")
+	}
+	return err
+}
+
+// warnDropped 复核丢了数据：说明适配器的范围注入有漏洞或后端数据的标准字段不全。只记数量，不记内容。
+func (uc *QueryUsecase) warnDropped(ctx context.Context, t *Target, op string, n int32) {
+	if n <= 0 {
+		return
+	}
+	uc.obs.Dropped(ctx, op, int(n))
+	uc.log.WarnContext(ctx, "telemetry recheck dropped results outside the data scope", "datasource", t.ID, "kind", t.Kind, "op", op, "dropped", n)
+}
+
+// ---------------------------------------------------------------------------
+// 日志
+// ---------------------------------------------------------------------------
+
+// checkLogQuery 日志检索条件的校验与缺省值：形态、时间跨度、原生查询能力、Limit 缺省取数据源的 page_size。
+func checkLogQuery(req *Request, caps tc.Capabilities, q *tc.LogQuery) error {
+	if err := q.Validate(); err != nil {
+		return err
+	}
+	if err := tc.CheckRange(q.FromMs, q.ToMs, req.Limits.MaxRangeHours); err != nil {
+		return err
+	}
+	if q.Native != "" && !caps.Native {
+		return tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support native queries", req.Target.Kind)
+	}
+	if q.Limit == 0 {
+		q.Limit = req.Limits.PageSize
+	}
+	q.DatasourceID = req.Target.ID
+	return nil
+}
+
+// finishRows 检索结果的后处理：复核 → 脱敏 → 截断。
+func (uc *QueryUsecase) finishRows(ctx context.Context, req *Request, op string, res *tc.SearchLogsResult, m *tc.Masker, limit int, start time.Time) *tc.SearchLogsResult {
+	if res == nil {
+		res = &tc.SearchLogsResult{}
+	}
+	if limit > 0 && len(res.Rows) > limit {
+		res.Rows = res.Rows[:limit]
+	}
+	rows, dropped := recheckRows(req.Scope, res.Rows)
+	uc.warnDropped(ctx, req.Target, op, dropped)
+	maskRows(m, rows)
+	res.Truncated = truncateRows(rows)
+	if rows == nil {
+		rows = []tc.LogRow{}
+	}
+	res.Rows, res.Dropped = rows, dropped
+	res.TookMs = tookMs(start)
+	return res
+}
+
+func tookMs(start time.Time) int32 {
+	return int32(min(time.Since(start).Milliseconds(), 1<<30)) //nolint:gosec // 已夹紧
+}
+
+// SearchLogs 日志检索（log.search）。
+func (uc *QueryUsecase) SearchLogs(ctx context.Context, env *tc.Envelope, q *tc.LogQuery) (*tc.SearchLogsResult, error) {
+	req, a, caps, err := uc.logAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkLogQuery(req, caps, q); err != nil {
+		return nil, err
+	}
+	m, err := uc.masker(ctx, env, req.Target)
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	var res *tc.SearchLogsResult
+	if err := uc.run(ctx, req, tc.OpLogSearch, func(ctx context.Context) (err error) {
+		res, err = a.Search(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return uc.finishRows(ctx, req, tc.OpLogSearch, res, m, int(q.Limit), start), nil
+}
+
+// LogHistogram 数量分布（log.histogram）。聚合结果无法逐行复核，范围靠适配器注入。
+func (uc *QueryUsecase) LogHistogram(ctx context.Context, env *tc.Envelope, q *tc.LogQuery) (*tc.HistogramResult, error) {
+	req, a, caps, err := uc.logAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if !caps.Histogram {
+		return nil, tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support histograms", req.Target.Kind)
+	}
+	if err := checkLogQuery(req, caps, q); err != nil {
+		return nil, err
+	}
+	var res *tc.HistogramResult
+	if err := uc.run(ctx, req, tc.OpLogHistogram, func(ctx context.Context) (err error) {
+		res, err = a.Histogram(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if res == nil {
+		res = &tc.HistogramResult{}
+	}
+	if res.IntervalMs <= 0 {
+		res.IntervalMs = tc.HistogramInterval(q.FromMs, q.ToMs)
+	}
+	if res.Buckets == nil {
+		res.Buckets = []tc.HistogramBucket{}
+	}
+	return res, nil
+}
+
+// LogFields 字段列表（log.fields）：至多 500 个，按字段映射补上对应的标准字段键。
+func (uc *QueryUsecase) LogFields(ctx context.Context, env *tc.Envelope, q *tc.LogFieldsQuery) (*tc.FieldsResult, error) {
+	req, a, caps, err := uc.logAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if !caps.Fields {
+		return nil, tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support field listing", req.Target.Kind)
+	}
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	if err := tc.CheckRange(q.FromMs, q.ToMs, req.Limits.MaxRangeHours); err != nil {
+		return nil, err
+	}
+	q.DatasourceID = req.Target.ID
+	var res *tc.FieldsResult
+	if err := uc.run(ctx, req, tc.OpLogFields, func(ctx context.Context) (err error) {
+		res, err = a.Fields(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if res == nil {
+		res = &tc.FieldsResult{}
+	}
+	if len(res.Fields) > tc.MaxFieldCount {
+		res.Fields = res.Fields[:tc.MaxFieldCount]
+	}
+	mapping := req.Target.Mapping()
+	for i := range res.Fields {
+		if res.Fields[i].Std == "" {
+			res.Fields[i].Std = mapping.Std(res.Fields[i].Name)
+		}
+	}
+	if res.Fields == nil {
+		res.Fields = []tc.FieldInfo{}
+	}
+	return res, nil
+}
+
+// LogFieldValues 字段取值 Top N（log.field_values，N = q.Top()）：聚合结果靠注入约束范围；取值过脱敏。
+func (uc *QueryUsecase) LogFieldValues(ctx context.Context, env *tc.Envelope, q *tc.LogFieldValuesQuery) (*tc.FieldValuesResult, error) {
+	req, a, caps, err := uc.logAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if !caps.FieldValues {
+		return nil, tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support field values", req.Target.Kind)
+	}
+	if !tc.ValidFieldName(q.Field) {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "field %q is not a valid field name", q.Field)
+	}
+	if _, _, ok := tc.ResolveField(req.Target.Mapping(), q.Field); !ok {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "field %q is not mapped on this datasource", q.Field)
+	}
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	// Limit 在这里是取值个数（缺省 20，至多 500），不是行数：先取好，免得 checkLogQuery 把 0 换成数据源的 page_size。
+	top := q.Top()
+	if err := checkLogQuery(req, caps, &q.LogQuery); err != nil {
+		return nil, err
+	}
+	q.Limit = int32(top) //nolint:gosec // Top() ≤ tc.MaxFieldValues
+	m, err := uc.masker(ctx, env, req.Target)
+	if err != nil {
+		return nil, err
+	}
+	var res *tc.FieldValuesResult
+	if err := uc.run(ctx, req, tc.OpLogFieldValues, func(ctx context.Context) (err error) {
+		res, err = a.FieldValues(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if res == nil {
+		res = &tc.FieldValuesResult{}
+	}
+	if len(res.Values) > top {
+		res.Values = res.Values[:top]
+	}
+	// 标准字段的取值是标识（集群、命名空间、服务……），与行里的 Std 一样不脱敏；其余字段按规则脱敏。
+	if !tc.IsStdKey(q.Field) || q.Field == tc.StdMessage {
+		msg := req.Target.Mapping().Message
+		// 映射成日志消息的后端字段，或它的子字段（log.keyword / log.raw）。
+		isMessage := q.Field == tc.StdMessage || (msg != "" && (q.Field == msg || strings.HasPrefix(q.Field, msg+".") || strings.HasPrefix(msg, q.Field+".")))
+		res.Values = maskFieldValues(m, q.Field, isMessage, res.Values)
+	}
+	for i := range res.Values {
+		res.Values[i].Value, _ = truncateString(res.Values[i].Value, tc.MaxFieldValueBytes)
+	}
+	if res.Values == nil {
+		res.Values = []tc.FieldValue{}
+	}
+	return res, nil
+}
+
+// LogContext 一行日志的上下文（log.context）。
+func (uc *QueryUsecase) LogContext(ctx context.Context, env *tc.Envelope, q *tc.LogContextQuery) (*tc.SearchLogsResult, error) {
+	req, a, caps, err := uc.logAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if !caps.Context {
+		return nil, tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support log context", req.Target.Kind)
+	}
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	q.DatasourceID = req.Target.ID
+	m, err := uc.masker(ctx, env, req.Target)
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	var res *tc.SearchLogsResult
+	if err := uc.run(ctx, req, tc.OpLogContext, func(ctx context.Context) (err error) {
+		res, err = a.Context(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	// 上下文至多 before + after + 该行本身。
+	return uc.finishRows(ctx, req, tc.OpLogContext, res, m, int(q.Before+q.After)+1, start), nil
+}
+
+// ---------------------------------------------------------------------------
+// 链路
+// ---------------------------------------------------------------------------
+
+// SearchTraces 链路检索（trace.search）：只保留至少有一个范围内 span 的链路。
+func (uc *QueryUsecase) SearchTraces(ctx context.Context, env *tc.Envelope, q *tc.TraceQuery) (*tc.SearchTracesResult, error) {
+	req, a, _, err := uc.traceAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	if err := tc.CheckRange(q.FromMs, q.ToMs, req.Limits.MaxRangeHours); err != nil {
+		return nil, err
+	}
+	if q.Service != "" && !ServiceAllowed(req.Scope, q.Service) {
+		return nil, tc.Errorf(tc.ReasonScopeDenied, "service is outside your data scope")
+	}
+	if q.Limit == 0 {
+		q.Limit = tc.DefaultTraceSize
+	}
+	q.DatasourceID = req.Target.ID
+	start := time.Now()
+	var hits []TraceHit
+	if err := uc.run(ctx, req, tc.OpTraceSearch, func(ctx context.Context) (err error) {
+		hits, err = a.Search(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if len(hits) > int(q.Limit) {
+		hits = hits[:q.Limit]
+	}
+	traces, dropped := recheckHits(req.Scope, hits)
+	uc.warnDropped(ctx, req.Target, tc.OpTraceSearch, dropped)
+	return &tc.SearchTracesResult{Traces: traces, Dropped: dropped, TookMs: tookMs(start)}, nil
+}
+
+// GetTrace 链路详情（trace.get）：隐藏范围外的 span 并计数 → 截断 → 脱敏。截断标记 = 适配器报告的 || 这里截过的。
+func (uc *QueryUsecase) GetTrace(ctx context.Context, env *tc.Envelope, q *tc.GetTraceQuery) (*tc.GetTraceResult, error) {
+	req, a, _, err := uc.traceAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	q.DatasourceID = req.Target.ID
+	m, err := uc.masker(ctx, env, req.Target)
+	if err != nil {
+		return nil, err
+	}
+	var spans []tc.Span
+	// cut：后端的链路超过 span 上限、适配器丢掉了多出的。它发生在复核之前，所以不能靠复核之后剩下的 span 数判断——
+	// 范围隐藏掉几个 span 之后数量落回上限以内，截断就会漏报。
+	var cut bool
+	if err := uc.run(ctx, req, tc.OpTraceGet, func(ctx context.Context) (err error) {
+		spans, cut, err = a.Get(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	spans, hidden := recheckSpans(req.Scope, req.Target.Mapping(), spans)
+	uc.warnDropped(ctx, req.Target, tc.OpTraceGet, hidden)
+	// 先脱敏再截断（与日志行同序）：反过来的话，跨在截断点上的敏感内容不再匹配规则，前半截会原样放出去。
+	// 超出 span 上限的反正要丢，不必脱敏。
+	maskSpans(m, spans[:min(len(spans), tc.MaxTraceSpans)])
+	spans, truncated := truncateSpans(spans)
+	if spans == nil {
+		spans = []tc.Span{}
+	}
+	return &tc.GetTraceResult{TraceID: q.TraceID, Spans: spans, HiddenSpans: hidden, Truncated: truncated || cut}, nil
+}
+
+// TraceServices 服务列表（trace.services）：按范围里的 service 条件筛一遍（其余条件靠适配器注入），至多 500 个。
+func (uc *QueryUsecase) TraceServices(ctx context.Context, env *tc.Envelope, q *tc.TraceServicesQuery) (*tc.TraceServicesResult, error) {
+	req, a, caps, err := uc.traceAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if !caps.Services {
+		return nil, tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support service listing", req.Target.Kind)
+	}
+	if q.FromMs != 0 || q.ToMs != 0 {
+		if err := tc.CheckRange(q.FromMs, q.ToMs, req.Limits.MaxRangeHours); err != nil {
+			return nil, err
+		}
+	}
+	q.DatasourceID = req.Target.ID
+	var services []string
+	if err := uc.run(ctx, req, tc.OpTraceServices, func(ctx context.Context) (err error) {
+		services, err = a.Services(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(services))
+	for _, s := range services {
+		if s != "" && ServiceAllowed(req.Scope, s) {
+			out = append(out, s)
+		}
+	}
+	return &tc.TraceServicesResult{Services: sortedCapped(out, tc.MaxServices)}, nil
+}
+
+// TraceOperations 某服务的操作列表（trace.operations）：服务须在范围内，至多 500 个。
+func (uc *QueryUsecase) TraceOperations(ctx context.Context, env *tc.Envelope, q *tc.TraceOperationsQuery) (*tc.TraceOperationsResult, error) {
+	req, a, caps, err := uc.traceAdapter(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if !caps.Operations {
+		return nil, tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support operation listing", req.Target.Kind)
+	}
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	if !ServiceAllowed(req.Scope, q.Service) {
+		return nil, tc.Errorf(tc.ReasonScopeDenied, "service is outside your data scope")
+	}
+	q.DatasourceID = req.Target.ID
+	var ops []string
+	if err := uc.run(ctx, req, tc.OpTraceOperations, func(ctx context.Context) (err error) {
+		ops, err = a.Operations(ctx, req, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return &tc.TraceOperationsResult{Operations: sortedCapped(slices.Clone(ops), tc.MaxOperations)}, nil
+}
+
+// sortedCapped 排序、去重并截到至多 limit 个；nil 换成空切片（JSON 里是 [] 而不是 null）。
+func sortedCapped(items []string, limit int) []string {
+	slices.Sort(items)
+	items = slices.Compact(items)
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	if items == nil {
+		items = []string{}
+	}
+	return items
+}
+
+// ---------------------------------------------------------------------------
+// 连接测试与探活
+// ---------------------------------------------------------------------------
+
+// inlineTarget 把信封里未保存的配置换成 Target：类型须已知，地址须是不带 userinfo 的 http(s) 地址。
+// 配置要求沿用已保存的凭据（ReuseFrom）时读出那个数据源并合并，见 mergeReuse。
+func (uc *QueryUsecase) inlineTarget(ctx context.Context, in *tc.InlineDatasource) (*Target, error) {
+	signal, ok := tc.KindSignal(in.Kind)
+	if !ok {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "unknown datasource kind %q", in.Kind)
+	}
+	if signal != tc.SignalLink {
+		u, err := url.Parse(in.Spec.Connection.URL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+			return nil, tc.Errorf(tc.ReasonQueryInvalid, "datasource url must be an http(s) address without credentials")
+		}
+	}
+	if len(in.Headers)+len(in.ReuseHeaders) > tc.MaxHeaders {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "at most %d custom headers are supported", tc.MaxHeaders)
+	}
+	t := &Target{Kind: in.Kind, Signal: signal, Enabled: true, Spec: in.Spec, Secret: in.Secret, Headers: maps.Clone(in.Headers), Inline: true}
+	if in.ReuseFrom == "" {
+		if in.ReuseSecret || len(in.ReuseHeaders) > 0 {
+			return nil, tc.Errorf(tc.ReasonQueryInvalid, "reuse_from is required to reuse saved credentials")
+		}
+		return t, nil
+	}
+	if !idgen.IsUUIDFold(in.ReuseFrom) {
+		return nil, tc.Errorf(tc.ReasonQueryInvalid, "reuse_from must be a uuid")
+	}
+	saved, err := uc.ds.Get(ctx, in.ReuseFrom)
+	if err != nil {
+		return nil, err
+	}
+	return t, mergeReuse(t, in, saved)
+}
+
+// mergeReuse 把已保存数据源 saved 的凭据并进内联配置的 Target t（saved 在缓存里共享，只读）。core 已经判过沿用的
+// 前提，这里独立再核一遍——这一步是把解密后的凭据交给一个调用者指定的地址，不能只信上游：
+//   - 地址的协议、主机、端口必须与已保存的一致，类型必须相同；否则凭据会被发到别处；
+//   - 沿用密码 / 令牌要求认证方式一致且确实保存过，且这次没有另传明文；
+//   - 沿用的请求头必须确实保存过，且与这次传了明文的请求头不重名。
+//
+// 任何一项不满足都按请求不合法拒绝，不发出任何请求。
+func mergeReuse(t *Target, in *tc.InlineDatasource, saved *Target) error {
+	if saved.Kind != t.Kind || !netguard.SameOrigin(saved.Spec.Connection.URL, t.Spec.Connection.URL) {
+		return tc.Errorf(tc.ReasonQueryInvalid, "saved credentials can only be reused for the same kind and the same address (scheme, host and port)")
+	}
+	if in.ReuseSecret {
+		if in.Secret != "" || saved.Secret == "" || saved.Spec.Connection.AuthType != t.Spec.Connection.AuthType {
+			return tc.Errorf(tc.ReasonQueryInvalid, "no saved credential matches this auth type")
+		}
+		t.Secret = saved.Secret
+	}
+	for _, name := range in.ReuseHeaders {
+		value, ok := saved.Headers[name]
+		if _, dup := t.Headers[name]; !ok || dup {
+			return tc.Errorf(tc.ReasonQueryInvalid, "header %q has no saved value or is given twice", name)
+		}
+		if t.Headers == nil {
+			t.Headers = make(map[string]string, len(in.ReuseHeaders))
+		}
+		t.Headers[name] = value
+	}
+	return nil
+}
+
+// TestDatasource 连接测试（datasource.test）：信封带 Inline 时测未保存的配置（可沿用某个已保存数据源的凭据），
+// 否则测已保存的数据源（停用的也能测）。
+// 连接失败不报错，写在结果的 OK / Error 里（不含凭据）；只有「地址被出站策略拒绝」「类型没有可测的后端」
+// 这类配置问题才以错误返回。不经并发闸与熔断，也不改健康状态（健康状态只由探活循环写）。
+func (uc *QueryUsecase) TestDatasource(ctx context.Context, env *tc.Envelope) (*tc.TestResult, error) {
+	var t *Target
+	var err error
+	if env.Inline != nil {
+		t, err = uc.inlineTarget(ctx, env.Inline)
+	} else if !idgen.IsUUIDFold(env.DatasourceID) {
+		err = tc.Errorf(tc.ReasonQueryInvalid, "datasource_id must be a uuid")
+	} else {
+		t, err = uc.ds.Get(ctx, env.DatasourceID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if t.Signal == tc.SignalLink {
+		return nil, tc.Errorf(tc.ReasonUnsupported, "link datasources have no backend to test")
+	}
+	latency, err := uc.probe(ctx, t, timeoutOf(env, t))
+	res := &tc.TestResult{OK: err == nil, LatencyMs: latency}
+	if err != nil {
+		var te *tc.Error
+		if !errors.As(err, &te) {
+			return nil, err
+		}
+		if te.Reason == tc.ReasonDatasourceAddressBlocked {
+			return nil, te
+		}
+		res.Error = te.Message
+	}
+	return res, nil
+}
+
+// probe 对数据源做一次连接测试，返回耗时毫秒；失败返回契约错误（或调用方取消的 ctx 错误）。
+func (uc *QueryUsecase) probe(ctx context.Context, t *Target, timeout time.Duration) (int32, error) {
+	req := &Request{Target: t, Scope: tc.Unrestricted(), Limits: t.Spec.Limits.WithDefaults(), Timeout: timeout}
+	var test func(context.Context, *Request) error
+	switch t.Signal {
+	case tc.SignalLog:
+		if a, ok := uc.reg.Log(t.Kind); ok {
+			test = a.Test
+		}
+	case tc.SignalTrace:
+		if a, ok := uc.reg.Trace(t.Kind); ok {
+			test = a.Test
+		}
+	}
+	if test == nil {
+		return 0, tc.Errorf(tc.ReasonUnsupported, "adapter not available for datasource kind %s", t.Kind)
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	start := time.Now()
+	err := uc.adapterError(cctx, t, tc.OpDatasourceTest, test(cctx, req))
+	return tookMs(start), err
+}

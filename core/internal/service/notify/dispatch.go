@@ -38,6 +38,17 @@ func toProtoDispatch(dispatch *biz.Dispatch) (*notifyv1.NotifyDispatch, error) {
 		LastError:  dispatch.LastError,
 		SendKey:    dispatch.SendKey,
 		CreateTime: timestamppb.New(dispatch.CreateTime),
+		UserId:     dispatch.UserID,
+	}
+	for _, r := range dispatch.Receipts {
+		item := &notifyv1.NotifyReceipt{
+			Kind: r.Kind, Result: r.Result, Code: r.Code, Detail: r.Detail, DurationS: r.DurationS, Digit: r.Digit,
+			Action: r.Action, HandleNote: r.HandleNote, CreateTime: timestamppb.New(r.CreateTime),
+		}
+		if r.HandledTime != nil {
+			item.HandledTime = timestamppb.New(*r.HandledTime)
+		}
+		out.Receipts = append(out.Receipts, item)
 	}
 	if dispatch.NextRetry != nil {
 		out.NextRetryTime = timestamppb.New(*dispatch.NextRetry)

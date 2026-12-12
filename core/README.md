@@ -63,7 +63,11 @@
 | `system_user` | 用户：id(UUIDv7)/username/password(Argon2id)/nickname/email/phone/gender/is_admin/status（1=可用 2=停用 3=暂停 4=离职） |
 | `system_role` | 角色：id/name/code(不可改)/status |
 | `system_user_role` | 绑定关系：id/user_id/role_id + create_time/create_user（物理删除） |
-| `system_login_log` | 登录日志（append-only 审计）：id/user_id(可空，无外键)/username/result（1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败）/ip/user_agent/create_time |
+| `system_login_log` | 登录日志（append-only 审计）：id/user_id(可空，无外键)/username/result（1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 … 8=二次验证未通过，完整取值见 login_log.proto）/ip/user_agent/create_time |
+| `system_mfa_totp` | 登录二次验证·动态口令（迁移 0159，一个用户至多一行）：user_id/secret（secretbox 密文）/confirm_time（NULL=未确认）/last_step（只接受更大的时间步，防重放） |
+| `system_mfa_passkey` | 登录二次验证·通行密钥（WebAuthn，单用户 ≤10）：id/user_id/name/credential_id（全局唯一）/credential（jsonb：公钥、签名计数等，每次验证后写回）/last_used_time |
+| `system_mfa_recovery_code` | 登录二次验证·一次性恢复码（一组 10 个，只存 SHA-256）：user_id/code_hash/used_time |
+| `system_mfa_challenge` | 登录二次验证的票据（只存 SHA-256，过期行在新建时清理）：token_hash/user_id/purpose（1=登录第二步 2=登记通行密钥 3=管理前通行密钥验证 4=管理票据）/password_stamp/session/attempts/expire_time |
 | `system_dept` | 部门（组织架构树，软删）：id/parent_id/path（物化路径，层级 ≤10）/name（同一上级下唯一）/code（可空，唯一）/sort/status（1=启用 0=停用）/description；总数 ≤2000 |
 | `system_dept_leader` | 部门负责人（一个部门可多人，按 sort 排序，物理删除）：id/dept_id/user_id/sort；负责人不要求是本部门成员 |
 | `system_user_dept` | 用户所属部门（一个用户可属多个部门，至多一个主部门，物理删除）：id/user_id/dept_id/is_primary；单用户 ≤20 个部门 |
@@ -158,6 +162,12 @@ go test ./...               -race -shuffle=on
   `${NOTIFY_MASTER_KEY}`；`openssl rand -hex 32` 生成）。AES-256-GCM 加密落库；
   **留空时服务照常启动**，仅在写入带 secret 的渠道处报 `NOTIFY_SECRET_UNAVAILABLE`
   （不阻断未启用通知能力的部署），webhook 等 secret 渠道不受影响。
+- 登录二次验证 `security.mfa`（迁移 0159）：动态口令（TOTP，RFC 6238）、通行密钥（WebAuthn）与一次性恢复码，口令 / LDAP / 三方登录
+  一律生效。`require`（`REBORN_SECURITY_MFA_REQUIRE`：`off` 缺省 / `admin` / `all`）决定谁必须开启——被要求而未开启的账号除
+  「当前登录者 / 改密 / 登出 / 二次验证自助」外一律 403 `MFA_ENROLLMENT_REQUIRED`（每请求查库，无进程内状态）；`issuer` 是验证器 App
+  里显示的名称；通行密钥要同时配置 `rp_id`（站点域名）与 `rp_origins`（浏览器来源，须 https，主机等于 rp_id 或其子域），留空 = 不启用。
+  这几项写错即启动失败。动态口令密钥用凭据加密主密钥（`REBORN_NOTIFY_MASTER_KEY`）加密落库，没有主密钥时不能绑定动态口令。
+  访问日志与操作审计对二次验证请求里的验证码 / 恢复码 / 票据 / 浏览器凭据一律打码（`api/system/v1/mfa_redact.go`、`server/audit.go`）。
 - 容器平台 kube 代理入口的认证失败限速以来源地址为键。缺省（`server.trusted_proxies` 为空时）对端是
   回环 / 私网地址就采信 `X-Forwarded-For`——部署在会改写该头的反向代理后面时，直连的调用方可以伪造它换限速键。
   配置项 `server.trusted_proxies`（可信代理清单：CIDR 或 IP，一项里可逗号分隔多个；`configs/config.yaml` 用占位符接
@@ -173,6 +183,7 @@ go test ./...               -race -shuffle=on
   PUT    /api/v1/system/user/{id}                更新资料（可选字段；username 不可改）
   POST   /api/v1/system/user/{id}/status         变更状态（1=可用 2=停用 3=暂停 4=离职）
   POST   /api/v1/system/user/{id}/password       管理员重置密码
+  POST   /api/v1/system/user/{id}/mfa/reset      管理员重置二次验证（守卫同重置密码；清空验证方式 / 恢复码 / 票据与失败锁定，吊销刷新令牌）
   DELETE /api/v1/system/user/{id}                删除（软删，级联清绑定）
   GET    /api/v1/system/user/{id}                详情（绝不返回密码）
   GET    /api/v1/system/user                     分页列表（keyword/status 过滤，page_size ≤ 100）
@@ -181,6 +192,26 @@ go test ./...               -race -shuffle=on
   守卫（service 层，身份取 claims）：授予/撤销 is_admin、停用/删除/重置超管账号须由超管操作（否则 403
   PERMISSION_DENIED）；不能停用/删除自己、不能改自己的 is_admin（400 USER_SELF_OPERATION）；
   重置密码/停用/撤销超管后吊销该用户全部刷新令牌，停用账号的 access token 立即失去授权。
+
+登录二次验证（迁移 0159；自助接口只需登录，不需要授权）：
+  POST   /api/v1/login/mfa/passkey               （匿名）登录第二步：凭 mfa_token 取通行密钥断言选项
+  POST   /api/v1/login/mfa                       （匿名）登录第二步：mfa_token + code（动态口令 / 恢复码）或 credential（通行密钥断言）换双令牌
+  GET    /api/v1/me/mfa                          本人的二次验证状态
+  POST   /api/v1/me/mfa/verify/passkey           管理前验证：取通行密钥断言选项（返回一次性 challenge）
+  POST   /api/v1/me/mfa/verify                   管理前验证：用现有验证方式换管理票据 ticket（10 分钟内可多次使用；不接受口令）
+  POST   /api/v1/me/mfa/totp                     开始绑定动态口令（返回密钥与 otpauth 地址，仅此一次）
+  POST   /api/v1/me/mfa/totp/confirm             确认绑定；是账号第一种验证方式时返回恢复码（仅此一次）
+  POST   /api/v1/me/mfa/totp/remove              移除动态口令
+  POST   /api/v1/me/mfa/passkey                  开始登记通行密钥（返回一次性 challenge 与创建选项）
+  POST   /api/v1/me/mfa/passkey/confirm          完成登记；是账号第一种验证方式时返回恢复码
+  POST   /api/v1/me/mfa/passkey/{id}/remove      移除通行密钥
+  POST   /api/v1/me/mfa/recovery-codes           重新生成恢复码（旧的全部作废）
+  口径：账号开启后，登录 / 外部登录 / LDAP 登录的应答改为 mfa_required + mfa_token（5 分钟、至多试 5 次、口令被改即作废），不含令牌；
+  账号还没有验证方式时开启第一种不需要 ticket，之后的增加 / 移除 / 重新生成都要；删掉最后一种即关闭（恢复码与票据一并清除）。
+  同一账号 15 分钟内累计失败 5 次，之后 15 分钟一律 429（登录第二步与管理前验证共用计数，存 system_login_throttle，多实例一致）。
+  动态口令的时间步、恢复码、票据的消耗都是单条条件语句（并发 / 多实例下只成功一次）；验证方式的增删按用户加事务级 advisory lock，
+  「账号还没有验证方式所以不需要 ticket」也在这把锁里复核（与第一种验证方式生效互斥，并发下不能绕过 ticket）。
+  一个用户同一用途的未过期票据至多保留 20 张（再多挤掉最早的），过期行在新建票据时清理。
 
 部门（组织架构；迁移 0056。树结构写——新建/移动/删除——经同一把事务级 advisory lock 跨实例串行）：
   POST   /api/v1/system/dept                     创建部门（可带 parent_id / code / sort / leader_ids；同一上级下名称唯一，层级 ≤10）
@@ -457,7 +488,9 @@ go test ./...               -race -shuffle=on
   POST   /api/v1/agent/run/{id}:cancel           取消（pending / waiting）
   内部接口 POST /internal/v1/plane/agent-run-spec（仅数据面身份）：运行规格 = 机器账号委托令牌（有效期 = 时限 + 2 分钟）+
   账号授权 ∩ 目录 + 定义白名单 + 任务提示或待执行的裁决。
-  洞察（`AgentInsightService`，只读聚合 `assistant_tool_call` / `assistant_turn`：工具失败与失败后重试、轮次用量与用户反馈）；
+  洞察（`AgentInsightService`：工具失败与失败后重试、轮次用量与用户反馈。度量属于会话运行时，查询在 assistant 域
+  `data/assistant` 的 `MetricsRepo`，智能体域经窄接口读取；评测候选里的 Agent 名与运行由智能体域按轮次的来源标识
+  `assistant_turn.origin_id` 与会话自己关联，迁移 0158）；
   技能蒸馏（`AgentSkillService/DistillSkill`：从成功运行的轨迹经一次性补全生成停用的技能草稿，来源 distilled）；
   技能的 `output_schema` / `modules`、运行的 `result_json`、裁决的 `note`（迁移 0121）。
   内置技能库（迁移 0123，名字以 builtin_ 开头、固定 ID、启用、来源 manual；可以改 / 停用 / 删除，重复执行迁移不覆盖）：

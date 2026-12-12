@@ -69,7 +69,8 @@ message NotifySubscription {
   string biz_id = 3;
   // event_pattern 事件匹配模式：精确 / 前缀通配（'monitor.alert.*'）/ 全匹配（'*'）。
   string event_pattern = 4;
-  // channel_prefs 渠道偏好：key 为可订阅渠道类型（email/dingtalk/wecom/feishu）。
+  // channel_prefs 渠道偏好：key 为可订阅渠道类型（email/dingtalk/wecom/feishu/sms/voice）。
+  // sms / voice 只有开关（号码取用户资料里的手机号）。
   map<string, SubscriptionPref> channel_prefs = 5;
   // enabled 启用状态；停用后订阅者解析跳过。
   bool enabled = 6;
@@ -96,11 +97,11 @@ message UpsertSubscriptionRequest {
     pattern: "^(\\*|[a-z0-9][a-z0-9._-]{0,127}|[a-z0-9][a-z0-9._-]{0,125}\\.\\*)$"
   }];
   // channel_prefs 渠道偏好，至少 1 项；key 限可订阅渠道类型
-  // （email/dingtalk/wecom/feishu，webhook 为系统目标非用户可达）。
+  // （email/dingtalk/wecom/feishu/sms/voice，webhook 为系统目标非用户可达）。sms / voice 只接受开关。
   map<string, SubscriptionPref> channel_prefs = 4 [(buf.validate.field).map = {
     min_pairs: 1
     max_pairs: 4
-    keys: {string: {pattern: "^(email|dingtalk|wecom|feishu)$"}}
+    keys: {string: {pattern: "^(email|dingtalk|wecom|feishu|sms|voice)$"}}
   }];
   // enabled 启用状态，可选；未指定默认启用。
   optional bool enabled = 5;

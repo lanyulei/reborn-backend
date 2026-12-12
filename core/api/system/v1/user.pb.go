@@ -50,7 +50,9 @@ type User struct {
 	// avatar 头像地址；空 = 未设置（前端回退首字母/图标）。
 	Avatar string `protobuf:"bytes,11,opt,name=avatar,proto3" json:"avatar,omitempty"`
 	// depts 所属部门（主部门在前）；仅用户详情与用户列表填充。
-	Depts         []*UserDept `protobuf:"bytes,12,rep,name=depts,proto3" json:"depts,omitempty"`
+	Depts []*UserDept `protobuf:"bytes,12,rep,name=depts,proto3" json:"depts,omitempty"`
+	// mfa_enabled 是否已开启登录二次验证；仅用户详情与用户列表填充。
+	MfaEnabled    bool `protobuf:"varint,13,opt,name=mfa_enabled,json=mfaEnabled,proto3" json:"mfa_enabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -167,6 +169,13 @@ func (x *User) GetDepts() []*UserDept {
 		return x.Depts
 	}
 	return nil
+}
+
+func (x *User) GetMfaEnabled() bool {
+	if x != nil {
+		return x.MfaEnabled
+	}
+	return false
 }
 
 // UserDeptAssignment 用户所属部门整组替换载荷（空列表 = 不属于任何部门）。
@@ -711,6 +720,89 @@ func (*ResetUserPasswordResponse) Descriptor() ([]byte, []int) {
 	return file_system_v1_user_proto_rawDescGZIP(), []int{9}
 }
 
+// ResetUserMfaRequest 重置用户二次验证请求。
+type ResetUserMfaRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 用户唯一标识，取自路径参数。
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResetUserMfaRequest) Reset() {
+	*x = ResetUserMfaRequest{}
+	mi := &file_system_v1_user_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetUserMfaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetUserMfaRequest) ProtoMessage() {}
+
+func (x *ResetUserMfaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_system_v1_user_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetUserMfaRequest.ProtoReflect.Descriptor instead.
+func (*ResetUserMfaRequest) Descriptor() ([]byte, []int) {
+	return file_system_v1_user_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ResetUserMfaRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// ResetUserMfaResponse 重置用户二次验证响应。
+type ResetUserMfaResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResetUserMfaResponse) Reset() {
+	*x = ResetUserMfaResponse{}
+	mi := &file_system_v1_user_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetUserMfaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetUserMfaResponse) ProtoMessage() {}
+
+func (x *ResetUserMfaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_system_v1_user_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetUserMfaResponse.ProtoReflect.Descriptor instead.
+func (*ResetUserMfaResponse) Descriptor() ([]byte, []int) {
+	return file_system_v1_user_proto_rawDescGZIP(), []int{11}
+}
+
 // DeleteUserRequest 删除用户请求。
 type DeleteUserRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -722,7 +814,7 @@ type DeleteUserRequest struct {
 
 func (x *DeleteUserRequest) Reset() {
 	*x = DeleteUserRequest{}
-	mi := &file_system_v1_user_proto_msgTypes[10]
+	mi := &file_system_v1_user_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -734,7 +826,7 @@ func (x *DeleteUserRequest) String() string {
 func (*DeleteUserRequest) ProtoMessage() {}
 
 func (x *DeleteUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[10]
+	mi := &file_system_v1_user_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -747,7 +839,7 @@ func (x *DeleteUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteUserRequest.ProtoReflect.Descriptor instead.
 func (*DeleteUserRequest) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{10}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DeleteUserRequest) GetId() string {
@@ -766,7 +858,7 @@ type DeleteUserResponse struct {
 
 func (x *DeleteUserResponse) Reset() {
 	*x = DeleteUserResponse{}
-	mi := &file_system_v1_user_proto_msgTypes[11]
+	mi := &file_system_v1_user_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -778,7 +870,7 @@ func (x *DeleteUserResponse) String() string {
 func (*DeleteUserResponse) ProtoMessage() {}
 
 func (x *DeleteUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[11]
+	mi := &file_system_v1_user_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -791,7 +883,7 @@ func (x *DeleteUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteUserResponse.ProtoReflect.Descriptor instead.
 func (*DeleteUserResponse) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{11}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{13}
 }
 
 // GetUserRequest 查询用户请求。
@@ -805,7 +897,7 @@ type GetUserRequest struct {
 
 func (x *GetUserRequest) Reset() {
 	*x = GetUserRequest{}
-	mi := &file_system_v1_user_proto_msgTypes[12]
+	mi := &file_system_v1_user_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -817,7 +909,7 @@ func (x *GetUserRequest) String() string {
 func (*GetUserRequest) ProtoMessage() {}
 
 func (x *GetUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[12]
+	mi := &file_system_v1_user_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -830,7 +922,7 @@ func (x *GetUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUserRequest.ProtoReflect.Descriptor instead.
 func (*GetUserRequest) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{12}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetUserRequest) GetId() string {
@@ -851,7 +943,7 @@ type GetUserResponse struct {
 
 func (x *GetUserResponse) Reset() {
 	*x = GetUserResponse{}
-	mi := &file_system_v1_user_proto_msgTypes[13]
+	mi := &file_system_v1_user_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -863,7 +955,7 @@ func (x *GetUserResponse) String() string {
 func (*GetUserResponse) ProtoMessage() {}
 
 func (x *GetUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[13]
+	mi := &file_system_v1_user_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -876,7 +968,7 @@ func (x *GetUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUserResponse.ProtoReflect.Descriptor instead.
 func (*GetUserResponse) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{13}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetUserResponse) GetUser() *User {
@@ -907,7 +999,7 @@ type ListUsersRequest struct {
 
 func (x *ListUsersRequest) Reset() {
 	*x = ListUsersRequest{}
-	mi := &file_system_v1_user_proto_msgTypes[14]
+	mi := &file_system_v1_user_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -919,7 +1011,7 @@ func (x *ListUsersRequest) String() string {
 func (*ListUsersRequest) ProtoMessage() {}
 
 func (x *ListUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[14]
+	mi := &file_system_v1_user_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -932,7 +1024,7 @@ func (x *ListUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsersRequest.ProtoReflect.Descriptor instead.
 func (*ListUsersRequest) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{14}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListUsersRequest) GetPage() int64 {
@@ -990,7 +1082,7 @@ type ListUsersResponse struct {
 
 func (x *ListUsersResponse) Reset() {
 	*x = ListUsersResponse{}
-	mi := &file_system_v1_user_proto_msgTypes[15]
+	mi := &file_system_v1_user_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1002,7 +1094,7 @@ func (x *ListUsersResponse) String() string {
 func (*ListUsersResponse) ProtoMessage() {}
 
 func (x *ListUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[15]
+	mi := &file_system_v1_user_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1015,7 +1107,7 @@ func (x *ListUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsersResponse.ProtoReflect.Descriptor instead.
 func (*ListUsersResponse) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{15}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListUsersResponse) GetItems() []*User {
@@ -1045,7 +1137,7 @@ type BindUserRolesRequest struct {
 
 func (x *BindUserRolesRequest) Reset() {
 	*x = BindUserRolesRequest{}
-	mi := &file_system_v1_user_proto_msgTypes[16]
+	mi := &file_system_v1_user_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1057,7 +1149,7 @@ func (x *BindUserRolesRequest) String() string {
 func (*BindUserRolesRequest) ProtoMessage() {}
 
 func (x *BindUserRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[16]
+	mi := &file_system_v1_user_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1070,7 +1162,7 @@ func (x *BindUserRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BindUserRolesRequest.ProtoReflect.Descriptor instead.
 func (*BindUserRolesRequest) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{16}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *BindUserRolesRequest) GetId() string {
@@ -1096,7 +1188,7 @@ type BindUserRolesResponse struct {
 
 func (x *BindUserRolesResponse) Reset() {
 	*x = BindUserRolesResponse{}
-	mi := &file_system_v1_user_proto_msgTypes[17]
+	mi := &file_system_v1_user_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1108,7 +1200,7 @@ func (x *BindUserRolesResponse) String() string {
 func (*BindUserRolesResponse) ProtoMessage() {}
 
 func (x *BindUserRolesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[17]
+	mi := &file_system_v1_user_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1121,7 +1213,7 @@ func (x *BindUserRolesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BindUserRolesResponse.ProtoReflect.Descriptor instead.
 func (*BindUserRolesResponse) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{17}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{19}
 }
 
 // ListUserRolesRequest 查询用户角色请求。
@@ -1135,7 +1227,7 @@ type ListUserRolesRequest struct {
 
 func (x *ListUserRolesRequest) Reset() {
 	*x = ListUserRolesRequest{}
-	mi := &file_system_v1_user_proto_msgTypes[18]
+	mi := &file_system_v1_user_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1147,7 +1239,7 @@ func (x *ListUserRolesRequest) String() string {
 func (*ListUserRolesRequest) ProtoMessage() {}
 
 func (x *ListUserRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[18]
+	mi := &file_system_v1_user_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1160,7 +1252,7 @@ func (x *ListUserRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUserRolesRequest.ProtoReflect.Descriptor instead.
 func (*ListUserRolesRequest) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{18}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListUserRolesRequest) GetId() string {
@@ -1181,7 +1273,7 @@ type ListUserRolesResponse struct {
 
 func (x *ListUserRolesResponse) Reset() {
 	*x = ListUserRolesResponse{}
-	mi := &file_system_v1_user_proto_msgTypes[19]
+	mi := &file_system_v1_user_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1285,7 @@ func (x *ListUserRolesResponse) String() string {
 func (*ListUserRolesResponse) ProtoMessage() {}
 
 func (x *ListUserRolesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_system_v1_user_proto_msgTypes[19]
+	mi := &file_system_v1_user_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1298,7 @@ func (x *ListUserRolesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUserRolesResponse.ProtoReflect.Descriptor instead.
 func (*ListUserRolesResponse) Descriptor() ([]byte, []int) {
-	return file_system_v1_user_proto_rawDescGZIP(), []int{19}
+	return file_system_v1_user_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListUserRolesResponse) GetItems() []*Role {
@@ -1220,7 +1312,7 @@ var File_system_v1_user_proto protoreflect.FileDescriptor
 
 const file_system_v1_user_proto_rawDesc = "" +
 	"\n" +
-	"\x14system/v1/user.proto\x12\tsystem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\x1a\x14system/v1/dept.proto\x1a\x14system/v1/role.proto\"\x82\x03\n" +
+	"\x14system/v1/user.proto\x12\tsystem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\x1a\x14system/v1/dept.proto\x1a\x14system/v1/role.proto\"\xa3\x03\n" +
 	"\x04User\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
@@ -1236,7 +1328,9 @@ const file_system_v1_user_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12\x16\n" +
 	"\x06avatar\x18\v \x01(\tR\x06avatar\x12)\n" +
-	"\x05depts\x18\f \x03(\v2\x13.system.v1.UserDeptR\x05depts\"\xa1\x02\n" +
+	"\x05depts\x18\f \x03(\v2\x13.system.v1.UserDeptR\x05depts\x12\x1f\n" +
+	"\vmfa_enabled\x18\r \x01(\bR\n" +
+	"mfaEnabled\"\xa1\x02\n" +
 	"\x12UserDeptAssignment\x12,\n" +
 	"\bdept_ids\x18\x01 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x14\x18\x01\"\x05r\x03\xb0\x01\x01R\adeptIds\x125\n" +
 	"\x0fprimary_dept_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\rprimaryDeptId\x88\x01\x01:\x91\x01\xbaH\x8d\x01\x1a\x8a\x01\n" +
@@ -1285,7 +1379,10 @@ const file_system_v1_user_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12&\n" +
 	"\bpassword\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\b\x18\x80\x02R\bpassword\"\x1b\n" +
-	"\x19ResetUserPasswordResponse\"-\n" +
+	"\x19ResetUserPasswordResponse\"/\n" +
+	"\x13ResetUserMfaRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x16\n" +
+	"\x14ResetUserMfaResponse\"-\n" +
 	"\x11DeleteUserRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x14\n" +
 	"\x12DeleteUserResponse\"*\n" +
@@ -1316,14 +1413,15 @@ const file_system_v1_user_proto_rawDesc = "" +
 	"\x14ListUserRolesRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\">\n" +
 	"\x15ListUserRolesResponse\x12%\n" +
-	"\x05items\x18\x01 \x03(\v2\x0f.system.v1.RoleR\x05items2\xf7\v\n" +
+	"\x05items\x18\x01 \x03(\v2\x0f.system.v1.RoleR\x05items2\xb6\r\n" +
 	"\vUserService\x12\x94\x01\n" +
 	"\n" +
 	"CreateUser\x12\x1c.system.v1.CreateUserRequest\x1a\x1d.system.v1.CreateUserResponse\"I\xc2\xf3\x18\f创建用户\xca\xf3\x18\x17system.user.create_user\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/api/v1/system/user\x12\x9f\x01\n" +
 	"\n" +
 	"UpdateUser\x12\x1c.system.v1.UpdateUserRequest\x1a\x1d.system.v1.UpdateUserResponse\"T\xc2\xf3\x18\x12更新用户资料\xca\xf3\x18\x17system.user.update_user\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/system/user/{id}\x12\xbf\x01\n" +
 	"\x10UpdateUserStatus\x12\".system.v1.UpdateUserStatusRequest\x1a#.system.v1.UpdateUserStatusResponse\"b\xc2\xf3\x18\x12变更用户状态\xca\xf3\x18\x1esystem.user.update_user_status\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/system/user/{id}/status\x12\xc5\x01\n" +
-	"\x11ResetUserPassword\x12#.system.v1.ResetUserPasswordRequest\x1a$.system.v1.ResetUserPasswordResponse\"e\xc2\xf3\x18\x12重置用户密码\xca\xf3\x18\x1fsystem.user.reset_user_password\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/system/user/{id}/password\x12\x96\x01\n" +
+	"\x11ResetUserPassword\x12#.system.v1.ResetUserPasswordRequest\x1a$.system.v1.ResetUserPasswordResponse\"e\xc2\xf3\x18\x12重置用户密码\xca\xf3\x18\x1fsystem.user.reset_user_password\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/system/user/{id}/password\x12\xbc\x01\n" +
+	"\fResetUserMfa\x12\x1e.system.v1.ResetUserMfaRequest\x1a\x1f.system.v1.ResetUserMfaResponse\"k\xc2\xf3\x18\x18重置用户二次验证\xca\xf3\x18\x1asystem.user.reset_user_mfa\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/system/user/{id}/mfa/reset\x12\x96\x01\n" +
 	"\n" +
 	"DeleteUser\x12\x1c.system.v1.DeleteUserRequest\x1a\x1d.system.v1.DeleteUserResponse\"K\xc2\xf3\x18\f删除用户\xca\xf3\x18\x17system.user.delete_user\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/system/user/{id}\x12\x90\x01\n" +
 	"\aGetUser\x12\x19.system.v1.GetUserRequest\x1a\x1a.system.v1.GetUserResponse\"N\xc2\xf3\x18\x12查询用户详情\xca\xf3\x18\x14system.user.get_user\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/system/user/{id}\x12\x93\x01\n" +
@@ -1343,7 +1441,7 @@ func file_system_v1_user_proto_rawDescGZIP() []byte {
 	return file_system_v1_user_proto_rawDescData
 }
 
-var file_system_v1_user_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_system_v1_user_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_system_v1_user_proto_goTypes = []any{
 	(*User)(nil),                      // 0: system.v1.User
 	(*UserDeptAssignment)(nil),        // 1: system.v1.UserDeptAssignment
@@ -1355,50 +1453,54 @@ var file_system_v1_user_proto_goTypes = []any{
 	(*UpdateUserStatusResponse)(nil),  // 7: system.v1.UpdateUserStatusResponse
 	(*ResetUserPasswordRequest)(nil),  // 8: system.v1.ResetUserPasswordRequest
 	(*ResetUserPasswordResponse)(nil), // 9: system.v1.ResetUserPasswordResponse
-	(*DeleteUserRequest)(nil),         // 10: system.v1.DeleteUserRequest
-	(*DeleteUserResponse)(nil),        // 11: system.v1.DeleteUserResponse
-	(*GetUserRequest)(nil),            // 12: system.v1.GetUserRequest
-	(*GetUserResponse)(nil),           // 13: system.v1.GetUserResponse
-	(*ListUsersRequest)(nil),          // 14: system.v1.ListUsersRequest
-	(*ListUsersResponse)(nil),         // 15: system.v1.ListUsersResponse
-	(*BindUserRolesRequest)(nil),      // 16: system.v1.BindUserRolesRequest
-	(*BindUserRolesResponse)(nil),     // 17: system.v1.BindUserRolesResponse
-	(*ListUserRolesRequest)(nil),      // 18: system.v1.ListUserRolesRequest
-	(*ListUserRolesResponse)(nil),     // 19: system.v1.ListUserRolesResponse
-	(*timestamppb.Timestamp)(nil),     // 20: google.protobuf.Timestamp
-	(*UserDept)(nil),                  // 21: system.v1.UserDept
-	(*Role)(nil),                      // 22: system.v1.Role
+	(*ResetUserMfaRequest)(nil),       // 10: system.v1.ResetUserMfaRequest
+	(*ResetUserMfaResponse)(nil),      // 11: system.v1.ResetUserMfaResponse
+	(*DeleteUserRequest)(nil),         // 12: system.v1.DeleteUserRequest
+	(*DeleteUserResponse)(nil),        // 13: system.v1.DeleteUserResponse
+	(*GetUserRequest)(nil),            // 14: system.v1.GetUserRequest
+	(*GetUserResponse)(nil),           // 15: system.v1.GetUserResponse
+	(*ListUsersRequest)(nil),          // 16: system.v1.ListUsersRequest
+	(*ListUsersResponse)(nil),         // 17: system.v1.ListUsersResponse
+	(*BindUserRolesRequest)(nil),      // 18: system.v1.BindUserRolesRequest
+	(*BindUserRolesResponse)(nil),     // 19: system.v1.BindUserRolesResponse
+	(*ListUserRolesRequest)(nil),      // 20: system.v1.ListUserRolesRequest
+	(*ListUserRolesResponse)(nil),     // 21: system.v1.ListUserRolesResponse
+	(*timestamppb.Timestamp)(nil),     // 22: google.protobuf.Timestamp
+	(*UserDept)(nil),                  // 23: system.v1.UserDept
+	(*Role)(nil),                      // 24: system.v1.Role
 }
 var file_system_v1_user_proto_depIdxs = []int32{
-	20, // 0: system.v1.User.create_time:type_name -> google.protobuf.Timestamp
-	20, // 1: system.v1.User.update_time:type_name -> google.protobuf.Timestamp
-	21, // 2: system.v1.User.depts:type_name -> system.v1.UserDept
+	22, // 0: system.v1.User.create_time:type_name -> google.protobuf.Timestamp
+	22, // 1: system.v1.User.update_time:type_name -> google.protobuf.Timestamp
+	23, // 2: system.v1.User.depts:type_name -> system.v1.UserDept
 	1,  // 3: system.v1.CreateUserRequest.depts:type_name -> system.v1.UserDeptAssignment
 	0,  // 4: system.v1.CreateUserResponse.user:type_name -> system.v1.User
 	1,  // 5: system.v1.UpdateUserRequest.depts:type_name -> system.v1.UserDeptAssignment
 	0,  // 6: system.v1.GetUserResponse.user:type_name -> system.v1.User
 	0,  // 7: system.v1.ListUsersResponse.items:type_name -> system.v1.User
-	22, // 8: system.v1.ListUserRolesResponse.items:type_name -> system.v1.Role
+	24, // 8: system.v1.ListUserRolesResponse.items:type_name -> system.v1.Role
 	2,  // 9: system.v1.UserService.CreateUser:input_type -> system.v1.CreateUserRequest
 	4,  // 10: system.v1.UserService.UpdateUser:input_type -> system.v1.UpdateUserRequest
 	6,  // 11: system.v1.UserService.UpdateUserStatus:input_type -> system.v1.UpdateUserStatusRequest
 	8,  // 12: system.v1.UserService.ResetUserPassword:input_type -> system.v1.ResetUserPasswordRequest
-	10, // 13: system.v1.UserService.DeleteUser:input_type -> system.v1.DeleteUserRequest
-	12, // 14: system.v1.UserService.GetUser:input_type -> system.v1.GetUserRequest
-	14, // 15: system.v1.UserService.ListUsers:input_type -> system.v1.ListUsersRequest
-	16, // 16: system.v1.UserService.BindUserRoles:input_type -> system.v1.BindUserRolesRequest
-	18, // 17: system.v1.UserService.ListUserRoles:input_type -> system.v1.ListUserRolesRequest
-	3,  // 18: system.v1.UserService.CreateUser:output_type -> system.v1.CreateUserResponse
-	5,  // 19: system.v1.UserService.UpdateUser:output_type -> system.v1.UpdateUserResponse
-	7,  // 20: system.v1.UserService.UpdateUserStatus:output_type -> system.v1.UpdateUserStatusResponse
-	9,  // 21: system.v1.UserService.ResetUserPassword:output_type -> system.v1.ResetUserPasswordResponse
-	11, // 22: system.v1.UserService.DeleteUser:output_type -> system.v1.DeleteUserResponse
-	13, // 23: system.v1.UserService.GetUser:output_type -> system.v1.GetUserResponse
-	15, // 24: system.v1.UserService.ListUsers:output_type -> system.v1.ListUsersResponse
-	17, // 25: system.v1.UserService.BindUserRoles:output_type -> system.v1.BindUserRolesResponse
-	19, // 26: system.v1.UserService.ListUserRoles:output_type -> system.v1.ListUserRolesResponse
-	18, // [18:27] is the sub-list for method output_type
-	9,  // [9:18] is the sub-list for method input_type
+	10, // 13: system.v1.UserService.ResetUserMfa:input_type -> system.v1.ResetUserMfaRequest
+	12, // 14: system.v1.UserService.DeleteUser:input_type -> system.v1.DeleteUserRequest
+	14, // 15: system.v1.UserService.GetUser:input_type -> system.v1.GetUserRequest
+	16, // 16: system.v1.UserService.ListUsers:input_type -> system.v1.ListUsersRequest
+	18, // 17: system.v1.UserService.BindUserRoles:input_type -> system.v1.BindUserRolesRequest
+	20, // 18: system.v1.UserService.ListUserRoles:input_type -> system.v1.ListUserRolesRequest
+	3,  // 19: system.v1.UserService.CreateUser:output_type -> system.v1.CreateUserResponse
+	5,  // 20: system.v1.UserService.UpdateUser:output_type -> system.v1.UpdateUserResponse
+	7,  // 21: system.v1.UserService.UpdateUserStatus:output_type -> system.v1.UpdateUserStatusResponse
+	9,  // 22: system.v1.UserService.ResetUserPassword:output_type -> system.v1.ResetUserPasswordResponse
+	11, // 23: system.v1.UserService.ResetUserMfa:output_type -> system.v1.ResetUserMfaResponse
+	13, // 24: system.v1.UserService.DeleteUser:output_type -> system.v1.DeleteUserResponse
+	15, // 25: system.v1.UserService.GetUser:output_type -> system.v1.GetUserResponse
+	17, // 26: system.v1.UserService.ListUsers:output_type -> system.v1.ListUsersResponse
+	19, // 27: system.v1.UserService.BindUserRoles:output_type -> system.v1.BindUserRolesResponse
+	21, // 28: system.v1.UserService.ListUserRoles:output_type -> system.v1.ListUserRolesResponse
+	19, // [19:29] is the sub-list for method output_type
+	9,  // [9:19] is the sub-list for method input_type
 	9,  // [9:9] is the sub-list for extension type_name
 	9,  // [9:9] is the sub-list for extension extendee
 	0,  // [0:9] is the sub-list for field type_name
@@ -1415,14 +1517,14 @@ func file_system_v1_user_proto_init() {
 	file_system_v1_user_proto_msgTypes[1].OneofWrappers = []any{}
 	file_system_v1_user_proto_msgTypes[2].OneofWrappers = []any{}
 	file_system_v1_user_proto_msgTypes[4].OneofWrappers = []any{}
-	file_system_v1_user_proto_msgTypes[14].OneofWrappers = []any{}
+	file_system_v1_user_proto_msgTypes[16].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_system_v1_user_proto_rawDesc), len(file_system_v1_user_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

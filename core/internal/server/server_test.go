@@ -25,6 +25,7 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
+	"github.com/lanyulei/reborn/backend/kit/secretbox"
 
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -71,11 +72,17 @@ type testServices struct {
 	syncData     *testfake.SyncStore
 	cmdbData     *testfake.CmdbStore
 	store        *testfake.Store
-	monitor      monitorServices
-	job          jobServices
-	k8s          k8sServices
-	authz        *biz.AuthzUsecase
-	signer       *biz.TokenSigner
+	// 登录二次验证：真实的用例 + 内存仓储；通行密钥协议以替身代替（"ok:<凭据 ID>" 通过）。
+	mfa         *service.MfaService
+	mfaUC       *biz.MfaUsecase
+	mfaStore    *testfake.MfaStore
+	mfaThrottle *testfake.MfaThrottle
+	mfaPasskeys *testfake.MfaPasskeys
+	monitor     monitorServices
+	job         jobServices
+	k8s         k8sServices
+	authz       *biz.AuthzUsecase
+	signer      *biz.TokenSigner
 }
 
 // newTestServices 组装真实依赖链（biz 用例 + 内存仓储）下的 service 与签发器。
@@ -108,7 +115,15 @@ func newTestServices(t *testing.T) testServices {
 	if err := store.CreateUser(context.Background(), actor); err != nil {
 		t.Fatalf("seed e2e actor: %v", err)
 	}
+	authzUC := biz.NewAuthzUsecase(store, store, store, authorizer)
+	// 登录二次验证：缺省不强制（security.mfa.require=off）；没有开启的账号登录行为不变。
+	mfaSettings, err := biz.NewMfaSettings(&conf.Security{})
+	if err != nil {
+		t.Fatalf("biz.NewMfaSettings() error = %v", err)
+	}
+	mfaStore, mfaThrottle, mfaPasskeys := testfake.NewMfaStore(), testfake.NewMfaThrottle(), &testfake.MfaPasskeys{Site: true}
 	authUC, err := biz.NewAuthUsecase(biz.AuthDeps{
+		Mfa:            biz.NewMfaGate(mfaSettings, mfaStore, mfaStore, mfaPasskeys, authzUC),
 		UserReader:     store,
 		Roles:          store,
 		RefreshReader:  store,
@@ -121,13 +136,23 @@ func newTestServices(t *testing.T) testServices {
 	if err != nil {
 		t.Fatalf("biz.NewAuthUsecase() error = %v", err)
 	}
+	mfaBox, err := secretbox.New("e2e-test-master-key")
+	if err != nil {
+		t.Fatalf("secretbox.New() error = %v", err)
+	}
+	mfaUC, err := biz.NewMfaUsecase(&biz.MfaDeps{
+		Settings: mfaSettings, Factors: mfaStore, Challenges: mfaStore, Passkeys: mfaPasskeys, Box: mfaBox, Throttle: mfaThrottle,
+		Auth: authUC, Users: store, Sessions: store, Logger: testLogger(),
+	})
+	if err != nil {
+		t.Fatalf("biz.NewMfaUsecase() error = %v", err)
+	}
 	userUC := biz.NewUserUsecase(store, store, store, store, hasher, store)
 	deptUC := biz.NewDeptUsecase(store, store, store, store, store)
 	fileUC, _, _, err := testfake.NewFileUsecase(nil)
 	if err != nil {
 		t.Fatalf("testfake.NewFileUsecase() error = %v", err)
 	}
-	authzUC := biz.NewAuthzUsecase(store, store, store, authorizer)
 	// 插件登记：独立的内存仓储，未登记引用检查器；通知渠道经它校验渠道插件（与生产装配同一个适配器）。
 	pluginBundleUC := bizplugin.NewBundleUsecase(pluginStore, nil)
 	channelUC := biznotify.NewPluginChannelUsecase(store, store, store, corebiz.NewNotifyPluginCatalog(pluginBundleUC), netguard.Strict()).WithTestEventCooldown(0)
@@ -190,7 +215,7 @@ func newTestServices(t *testing.T) testServices {
 		aiPlane:       aiPlane,
 		planeUC:       planeUC,
 		aiPlaneSvc:    aiplaneservice.NewPlaneService(&conf.AI{InternalKey: testAIInternalKey}, planeUC, nil, testLogger()),
-		user:          service.NewUserService(userUC, deptUC),
+		user:          service.NewUserService(userUC, deptUC, mfaUC),
 		dept:          service.NewDeptService(deptUC),
 		file:          fileservice.NewFileService(fileUC),
 		role:          service.NewRoleService(biz.NewRoleUsecase(store, store, authorizer), biz.NewPermissionUsecase(store, store, authorizer, biznotify.NewNotificationUsecase(store, nil), testfake.NewTxManager()), userUC),
@@ -213,6 +238,11 @@ func newTestServices(t *testing.T) testServices {
 			biznotify.NewDeliveryLogUsecase(store), channelUC, authzUC),
 		deadLetter: notifyservice.NewNotifyDeadLetterService(
 			biznotify.NewDeadLetterUsecase(store), channelUC, authzUC),
+		mfa:          service.NewMfaService(mfaUC),
+		mfaUC:        mfaUC,
+		mfaStore:     mfaStore,
+		mfaThrottle:  mfaThrottle,
+		mfaPasskeys:  mfaPasskeys,
 		store:        store, // 事件/任务/明细/死信等运行数据用例经 Seed* 预置
 		pluginBundle: pluginservice.NewPluginBundleService(pluginBundleUC),
 		pluginStore:  pluginStore,
@@ -258,7 +288,7 @@ func TestNewHTTPServerWithOptions(t *testing.T) {
 // services 把测试装配产物按域填进 Services（没装配的域留零值：那些接口由 data 集成测试覆盖）。
 func (svc testServices) services() *Services {
 	return &Services{
-		System:    SystemServices{User: svc.user, Role: svc.role, Dept: svc.dept, Auth: svc.auth, Config: svc.syscfg, LoginLog: svc.loginLog, OperationLog: svc.operationLog},
+		System:    SystemServices{User: svc.user, Role: svc.role, Dept: svc.dept, Auth: svc.auth, Mfa: svc.mfa, Config: svc.syscfg, LoginLog: svc.loginLog, OperationLog: svc.operationLog},
 		Notify:    NotifyServices{Channel: svc.notify, Template: svc.template, Route: svc.route, Silence: svc.silence, Subscription: svc.subscription, Producer: svc.producer, Event: svc.event, Dispatch: svc.dispatch, DeliveryLog: svc.deliveryLog, DeadLetter: svc.deadLetter},
 		Assistant: AssistantServices{Assistant: svc.assistant, Chat: svc.assistantChat},
 		Cmdb:      CmdbServices{Model: svc.cmdbModel, CI: svc.cmdbCI, Relation: svc.cmdbRelation, Scope: svc.cmdbScope, Sync: svc.cmdbSync, Insight: svc.cmdbInsight},

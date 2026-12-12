@@ -35,6 +35,8 @@ var templateChannelTypes = map[string]struct{}{
 	ChannelTypeWecom:    {},
 	ChannelTypeFeishu:   {},
 	ChannelTypePlugin:   {},
+	ChannelTypeSMS:      {},
+	ChannelTypeVoice:    {},
 }
 
 // templateVars 是渲染注入变量白名单（设计文档 §6.3；管道侧按同一集合注入，

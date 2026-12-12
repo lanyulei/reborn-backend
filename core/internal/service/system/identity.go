@@ -196,10 +196,14 @@ func (s *ExternalAuthService) CompleteExternalLogin(ctx context.Context, req *v1
 		user, pair, err = s.uc.Complete(ctx, req.GetState(), req.GetCode(), ip, userAgent(ctx))
 		return err
 	}); err != nil {
+		if pending, ok := biz.AsMfaRequired(err); ok {
+			return &v1.CompleteExternalLoginResponse{MfaRequired: true, MfaToken: pending.Token, MfaMethods: pending.Methods}, nil
+		}
 		return nil, err
 	}
 	return &v1.CompleteExternalLoginResponse{
 		AccessToken: pair.AccessToken, ExpiresIn: pair.ExpiresIn, RefreshToken: pair.RefreshToken, User: toProtoUser(user),
+		MfaEnrollmentRequired: user.MfaEnrollmentRequired,
 	}, nil
 }
 
@@ -207,10 +211,14 @@ func (s *ExternalAuthService) CompleteExternalLogin(ctx context.Context, req *v1
 func (s *ExternalAuthService) LdapLogin(ctx context.Context, req *v1.LdapLoginRequest) (*v1.LdapLoginResponse, error) {
 	user, pair, err := s.uc.LdapLogin(ctx, req.GetProvider(), req.GetUsername(), req.GetPassword(), clientIP(ctx), userAgent(ctx))
 	if err != nil {
+		if pending, ok := biz.AsMfaRequired(err); ok {
+			return &v1.LdapLoginResponse{MfaRequired: true, MfaToken: pending.Token, MfaMethods: pending.Methods}, nil
+		}
 		return nil, err
 	}
 	return &v1.LdapLoginResponse{
 		AccessToken: pair.AccessToken, ExpiresIn: pair.ExpiresIn, RefreshToken: pair.RefreshToken, User: toProtoUser(user),
+		MfaEnrollmentRequired: user.MfaEnrollmentRequired,
 	}, nil
 }
 

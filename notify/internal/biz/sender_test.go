@@ -81,12 +81,13 @@ type senderStub struct {
 	sent      []RenderedMessage
 	err       error
 	retryable bool
+	uncertain bool
 }
 
 func (s *senderStub) Supports(channelType string) bool { return channelType != ChannelTypeDingtalk }
 func (s *senderStub) Send(_ context.Context, _ *Channel, msg RenderedMessage) (SendResult, error) {
 	s.sent = append(s.sent, msg)
-	return SendResult{ProviderMsgID: "p-1", Retryable: s.retryable}, s.err
+	return SendResult{ProviderMsgID: "p-1", Retryable: s.retryable, Uncertain: s.uncertain}, s.err
 }
 
 func claimed(id, channelID string) *ClaimedDispatch {

@@ -386,6 +386,16 @@ message CompleteExternalLoginResponse {
   string refresh_token = 3;
   // user 登录用户实体（不含密码）。
   User user = 4;
+  // mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token
+  // 调 MfaService/CompleteMfaLogin 完成第二步。
+  bool mfa_required = 5;
+  // mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。
+  string mfa_token = 6;
+  // mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。
+  repeated string mfa_methods = 7;
+  // mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用
+  // 「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。
+  bool mfa_enrollment_required = 8;
 }
 
 // LdapLoginRequest LDAP 口令登录请求。
@@ -417,6 +427,16 @@ message LdapLoginResponse {
   string refresh_token = 3;
   // user 登录用户实体（不含密码）。
   User user = 4;
+  // mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token
+  // 调 MfaService/CompleteMfaLogin 完成第二步。
+  bool mfa_required = 5;
+  // mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。
+  string mfa_token = 6;
+  // mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。
+  repeated string mfa_methods = 7;
+  // mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用
+  // 「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。
+  bool mfa_enrollment_required = 8;
 }
 
 // MyIdentity 当前用户在一个身份源下的绑定情况。

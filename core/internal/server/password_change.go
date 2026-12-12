@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
+	telemetryv1 "github.com/lanyulei/reborn/backend/core/api/telemetry/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
 
@@ -18,6 +19,8 @@ var passwordChangeAllowed = map[string]struct{}{
 	v1.OperationAuthServiceGetLoginProfile:  {},
 	v1.OperationAuthServiceChangeMyPassword: {},
 	v1.OperationAuthServiceLogout:           {},
+	// 日志链路模块是否可用：前端启动时与登录态并行取它决定菜单显隐，只返回几个开关，不涉及业务数据。
+	telemetryv1.OperationTelemetrySettingServiceGetTelemetryStatus: {},
 }
 
 // passwordChangeMiddleware 强制修改预置初始口令（挂 authzMiddleware 之后；security.force_password_change，缺省关闭）。

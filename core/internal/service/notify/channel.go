@@ -10,6 +10,7 @@ import (
 
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
+	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -36,6 +37,8 @@ var channelTypeEnum = map[notifyv1.NotifyChannelType]string{
 	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_WECOM:    biz.ChannelTypeWecom,
 	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_FEISHU:   biz.ChannelTypeFeishu,
 	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_PLUGIN:   biz.ChannelTypePlugin,
+	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_SMS:      biz.ChannelTypeSMS,
+	notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_VOICE:    biz.ChannelTypeVoice,
 }
 
 // channelTypeString 是落库类型字符串 → proto 枚举映射（与 channelTypeEnum 互逆）。
@@ -46,6 +49,69 @@ var channelTypeString = map[string]notifyv1.NotifyChannelType{
 	biz.ChannelTypeWecom:    notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_WECOM,
 	biz.ChannelTypeFeishu:   notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_FEISHU,
 	biz.ChannelTypePlugin:   notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_PLUGIN,
+	biz.ChannelTypeSMS:      notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_SMS,
+	biz.ChannelTypeVoice:    notifyv1.NotifyChannelType_NOTIFY_CHANNEL_TYPE_VOICE,
+}
+
+// telecomFromProto 将 proto 短信 / 语音配置转为 DO。没有填写的限制项在这里补缺省值（显式填 0 = 不限，原样保留）：
+// 每日上限 1000；同一号码每小时上限语音 10、短信 30；语音同一号码最小间隔 120 秒。只在语音渠道上有意义的项
+// （播报次数、重拨间隔）由 biz 的缺省补全处理。
+func telecomFromProto(channelType string, p *notifyv1.TelecomChannelConfig) *biz.TelecomConfig {
+	if p == nil {
+		return nil
+	}
+	voice := channelType == biz.ChannelTypeVoice
+	out := &biz.TelecomConfig{
+		Provider: p.GetProvider(), AccessKeyID: p.GetAccessKeyId(), Region: p.GetRegion(), AppID: p.GetAppId(),
+		SignName: p.GetSignName(), TemplateCode: p.GetTemplateCode(), CountryCode: p.GetCountryCode(),
+		ShowNumber: p.GetShowNumber(), PlayTimes: p.GetPlayTimes(), AckKey: p.GetAckKey(),
+		Redial: p.GetRedial(), RedialIntervalS: p.GetRedialIntervalS(),
+		DailyLimit: notifycontract.TelecomDefaultDailyLimit,
+	}
+	if p.DailyLimit != nil {
+		out.DailyLimit = p.GetDailyLimit()
+	}
+	switch {
+	case p.RecipientIntervalS != nil:
+		out.RecipientIntervalS = p.GetRecipientIntervalS()
+	case voice:
+		out.RecipientIntervalS = notifycontract.TelecomDefaultVoiceInterval
+	}
+	switch {
+	case p.RecipientHourlyLimit != nil:
+		out.RecipientHourlyLimit = p.GetRecipientHourlyLimit()
+	case voice:
+		out.RecipientHourlyLimit = notifycontract.TelecomDefaultVoiceHourly
+	default:
+		out.RecipientHourlyLimit = notifycontract.TelecomDefaultSMSHourly
+	}
+	for _, param := range p.GetParams() {
+		out.Params = append(out.Params, biz.TelecomParam{Name: param.GetName(), Source: param.GetSource(), MaxLen: param.GetMaxLen()})
+	}
+	return out
+}
+
+// telecomToProto 将 DO 短信 / 语音配置转为 proto（AccessKey ID 不是密钥，原样回显；密钥在 secret 列，不读出）。
+func telecomToProto(c *biz.TelecomConfig) *notifyv1.TelecomChannelConfig {
+	if c == nil {
+		return nil
+	}
+	out := &notifyv1.TelecomChannelConfig{
+		Provider: c.Provider, AccessKeyId: c.AccessKeyID, Region: c.Region, AppId: c.AppID,
+		SignName: c.SignName, TemplateCode: c.TemplateCode, CountryCode: c.CountryCode,
+		ShowNumber: c.ShowNumber, AckKey: c.AckKey, Redial: c.Redial,
+		DailyLimit: &c.DailyLimit, RecipientIntervalS: &c.RecipientIntervalS, RecipientHourlyLimit: &c.RecipientHourlyLimit,
+	}
+	if c.PlayTimes > 0 {
+		out.PlayTimes = &c.PlayTimes
+	}
+	if c.RedialIntervalS > 0 {
+		out.RedialIntervalS = &c.RedialIntervalS
+	}
+	for _, param := range c.Params {
+		out.Params = append(out.Params, &notifyv1.TelecomTemplateParam{Name: param.Name, Source: param.Source, MaxLen: param.MaxLen})
+	}
+	return out
 }
 
 // emailFromProto 将 proto 邮件配置转为 DO。
@@ -173,6 +239,8 @@ func configFromCreateDetail(req *notifyv1.CreateChannelRequest) (*biz.ChannelCon
 		return &biz.ChannelConfig{Webhook: webhookFromProto(v.Webhook)}, nil
 	case *notifyv1.CreateChannelRequest_Robot:
 		return &biz.ChannelConfig{Robot: robotFromProto(v.Robot)}, nil
+	case *notifyv1.CreateChannelRequest_Telecom:
+		return &biz.ChannelConfig{Telecom: telecomFromProto(channelTypeEnum[req.GetType()], v.Telecom)}, nil
 	case *notifyv1.CreateChannelRequest_Plugin:
 		plugin, err := pluginFromProto(v.Plugin)
 		if err != nil {
@@ -183,8 +251,9 @@ func configFromCreateDetail(req *notifyv1.CreateChannelRequest) (*biz.ChannelCon
 	return nil, nil
 }
 
-// configFromUpdateDetail 将更新请求的类型化 oneof 转为 DO 配置。
-func configFromUpdateDetail(req *notifyv1.UpdateChannelRequest) (*biz.ChannelConfig, error) {
+// configFromUpdateDetail 将更新请求的类型化 oneof 转为 DO 配置；channelType 是渠道现有的类型
+// （更新请求不带类型，短信 / 语音的缺省值按它区分）。
+func configFromUpdateDetail(req *notifyv1.UpdateChannelRequest, channelType string) (*biz.ChannelConfig, error) {
 	switch v := req.GetDetail().(type) {
 	case *notifyv1.UpdateChannelRequest_Email:
 		return &biz.ChannelConfig{Email: emailFromProto(v.Email)}, nil
@@ -192,6 +261,8 @@ func configFromUpdateDetail(req *notifyv1.UpdateChannelRequest) (*biz.ChannelCon
 		return &biz.ChannelConfig{Webhook: webhookFromProto(v.Webhook)}, nil
 	case *notifyv1.UpdateChannelRequest_Robot:
 		return &biz.ChannelConfig{Robot: robotFromProto(v.Robot)}, nil
+	case *notifyv1.UpdateChannelRequest_Telecom:
+		return &biz.ChannelConfig{Telecom: telecomFromProto(channelType, v.Telecom)}, nil
 	case *notifyv1.UpdateChannelRequest_Plugin:
 		plugin, err := pluginFromProto(v.Plugin)
 		if err != nil {
@@ -214,14 +285,15 @@ func rateLimitFromProto(p *notifyv1.NotifyRateLimit) *biz.RateLimit {
 // （落库的插件配置解不成 Struct）。
 func toProtoChannel(ch *biz.Channel) (*notifyv1.NotifyChannel, error) {
 	out := &notifyv1.NotifyChannel{
-		Id:         ch.ID,
-		BizId:      ch.BizID,
-		Type:       channelTypeString[ch.Type],
-		Name:       ch.Name,
-		RateLimit:  &notifyv1.NotifyRateLimit{Qps: ch.RateLimit.QPS, Burst: ch.RateLimit.Burst, PerMinute: ch.RateLimit.PerMinute},
-		Enabled:    ch.Enabled,
-		CreateTime: timestamppb.New(ch.CreateTime),
-		UpdateTime: timestamppb.New(ch.UpdateTime),
+		Id:            ch.ID,
+		BizId:         ch.BizID,
+		Type:          channelTypeString[ch.Type],
+		Name:          ch.Name,
+		RateLimit:     &notifyv1.NotifyRateLimit{Qps: ch.RateLimit.QPS, Burst: ch.RateLimit.Burst, PerMinute: ch.RateLimit.PerMinute},
+		Enabled:       ch.Enabled,
+		HasSignSecret: ch.HasSignSecret,
+		CreateTime:    timestamppb.New(ch.CreateTime),
+		UpdateTime:    timestamppb.New(ch.UpdateTime),
 	}
 	switch {
 	case ch.Config == nil:
@@ -231,6 +303,11 @@ func toProtoChannel(ch *biz.Channel) (*notifyv1.NotifyChannel, error) {
 		out.Detail = &notifyv1.NotifyChannel_Webhook{Webhook: webhookToProto(ch.Config.Webhook)}
 	case ch.Config.Robot != nil:
 		out.Detail = &notifyv1.NotifyChannel_Robot{Robot: robotToProto(ch.Config.Robot)}
+	case ch.Config.Telecom != nil:
+		out.Detail = &notifyv1.NotifyChannel_Telecom{Telecom: telecomToProto(ch.Config.Telecom)}
+		if ch.Type == biz.ChannelTypeVoice {
+			out.CallbackPath = notifycontract.VoiceCallbackPath(ch.Config.Telecom.Provider, ch.ID)
+		}
 	case ch.Config.Plugin != nil:
 		plugin, err := pluginToProto(ch.Config.Plugin)
 		if err != nil {
@@ -284,15 +361,24 @@ func (s *NotifyChannelService) UpdateChannel(ctx context.Context, req *notifyv1.
 		Secret:     req.Secret,
 		SignSecret: req.SignSecret,
 	}
+	if err := s.guard.requireRow(ctx, s.bizOf(ctx, req.GetId())); err != nil {
+		return nil, err
+	}
 	if req.GetDetail() != nil {
-		cfg, err := configFromUpdateDetail(req)
+		channelType := ""
+		if req.GetTelecom() != nil {
+			// 短信 / 语音的缺省值按渠道现有类型区分，更新请求里没有类型：读一次（在数据范围守卫之后）。
+			cur, err := s.uc.Get(ctx, req.GetId())
+			if err != nil {
+				return nil, err
+			}
+			channelType = cur.Type
+		}
+		cfg, err := configFromUpdateDetail(req, channelType)
 		if err != nil {
 			return nil, err
 		}
 		upd.Config = cfg
-	}
-	if err := s.guard.requireRow(ctx, s.bizOf(ctx, req.GetId())); err != nil {
-		return nil, err
 	}
 	if err := s.uc.Update(ctx, req.GetId(), upd); err != nil {
 		return nil, err

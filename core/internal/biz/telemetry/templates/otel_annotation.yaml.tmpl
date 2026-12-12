@@ -1,0 +1,7 @@
+# Add this annotation to the pod template of each {{.Language}} workload (Deployment / StatefulSet / DaemonSet),
+# then restart the workload: injection happens when pods are created.
+spec:
+  template:
+    metadata:
+      annotations:
+        instrumentation.opentelemetry.io/inject-{{.Language}}: {{q .Target}}

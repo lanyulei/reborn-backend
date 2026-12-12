@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/notifycontract"
+
 	"golang.org/x/sync/errgroup"
 )
 
@@ -69,6 +71,11 @@ type FinishResult struct {
 	// 落账同事务写入，省一次发送前的独立往返。
 	Content    []byte
 	TemplateID string
+	// Skipped 没有发出、也不是故障（事件已撤回 / 同一号码刚通知过）：任务记为已跳过，原因在 Error；
+	// 不重试、不进死信。
+	Skipped bool
+	// CallRef 记下「供应商通话标识 → 本任务」的对照（语音外呼成功时）：回调里没带回任务标识时凭它对回。
+	CallRef bool
 }
 
 // DispatchRepo 发送任务仓储（sender 侧）。所有写语句以 (id, create_time, status=2,
@@ -117,6 +124,7 @@ const (
 	ObserveRetry    = "retry"
 	ObserveDead     = "dead"
 	ObserveReleased = "released"
+	ObserveSkipped  = "skipped"
 )
 
 type noopObserver struct{}
@@ -146,8 +154,10 @@ type SenderUsecase struct {
 	breaker  *SharedBreaker
 	renderer *Renderer
 	observer SendObserver
-	opts     SenderOptions
-	log      *slog.Logger
+	// guard 短信 / 语音渠道的发送守卫（撤回 / 配额 / 同号码间隔）；nil 时这两类渠道不发送（宁可不发，也不无限制地打）。
+	guard TelecomGuard
+	opts  SenderOptions
+	log   *slog.Logger
 
 	pausedMu sync.Mutex
 	paused   map[string]time.Time // channel → 跳过至（限流/熔断期间不再声明该渠道）
@@ -200,6 +210,12 @@ func (uc *SenderUsecase) WithObserver(o SendObserver) *SenderUsecase {
 // WithHealth 注入共享熔断仓储（nil = 纯进程内熔断）。
 func (uc *SenderUsecase) WithHealth(repo ChannelHealthRepo) *SenderUsecase {
 	uc.breaker = NewSharedBreaker(repo, uc.log)
+	return uc
+}
+
+// WithTelecomGuard 注入短信 / 语音渠道的发送守卫。
+func (uc *SenderUsecase) WithTelecomGuard(g TelecomGuard) *SenderUsecase {
+	uc.guard = g
 	return uc
 }
 
@@ -321,6 +337,8 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 	}
 	finish := func(res FinishResult) error {
 		switch {
+		case res.Skipped:
+			uc.observer.ObserveDispatch(ch.Type, ObserveSkipped)
 		case res.OK:
 			uc.observer.ObserveDispatch(ch.Type, ObserveSent)
 		case res.Retryable && d.Attempts < uc.opts.MaxAttempts:
@@ -354,6 +372,9 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 		return release(releaseSecretDelay)
 	case !uc.sender.Supports(ch.Type):
 		return finish(FinishResult{Retryable: false, Error: ErrChannelTypeUnsupported.Error()})
+	case notifycontract.IsTelecomChannel(ch.Type) && (ch.Telecom == nil || uc.guard == nil):
+		// 配置缺失或守卫没装配：没有配额与同号码间隔的保护就不外呼。
+		return finish(FinishResult{Retryable: false, Error: "telecom channel is not configured on this pipeline"})
 	}
 	event, ok := events[d.EventID]
 	if !ok {
@@ -418,15 +439,43 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 		uc.cancelProbe(ctx, probe, ch.ID)
 		return release(releaseMinDelay)
 	}
+	// 短信 / 语音：外呼之前过撤回、当日配额、同号码间隔三道检查（见 telecom.go）。放在限流与租约检查之后、
+	// 紧挨着发送：占到的名额只有真正要发的任务才持有。
+	var hold *telecomHold
+	if notifycontract.IsTelecomChannel(ch.Type) {
+		var skip string
+		hold, skip, err = admitTelecom(ctx, uc.guard, ch, d, uc.log)
+		switch {
+		case errors.Is(err, errTelecomQuota):
+			uc.cancelProbe(ctx, probe, ch.ID)
+			uc.log.WarnContext(ctx, "telecom channel daily limit reached, dispatch dead-lettered", "channel_id", ch.ID, "dispatch_id", d.ID)
+			return finish(FinishResult{Retryable: false, Error: err.Error(), Content: snapshot, TemplateID: content.TemplateID})
+		case err != nil:
+			uc.cancelProbe(ctx, probe, ch.ID)
+			return transient(err)
+		case skip != "":
+			uc.cancelProbe(ctx, probe, ch.ID)
+			return finish(FinishResult{Skipped: true, Error: skip, Content: snapshot, TemplateID: content.TemplateID})
+		}
+	}
 	msg := RenderedMessage{
 		EventID: event.ID, BizID: event.BizID, EventType: event.EventType, Severity: event.Severity,
 		Title: event.Title, Subject: content.Subject, Body: content.Body, Format: content.Format, Payload: event.Payload,
-		Recipient: d.Recipient, SendKey: d.SendKey, Agg: content.Agg,
+		Recipient: d.Recipient, SendKey: d.SendKey, Agg: content.Agg, DispatchID: d.ID, EventTime: event.CreateTime,
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, uc.sendTimeout(ch))
 	start := time.Now()
 	res, sendErr := uc.sender.Send(sendCtx, ch, msg)
 	cancel()
+	if sendErr != nil && hold != nil && !res.Uncertain {
+		// 没发出去：把占用的配额与同号码名额退回，重试时重新占。短信超时这类「不确定发没发出去」的失败同样退回——
+		// 同一事件的重试本就不受间隔限制，退回只影响别的事件，而别的事件该不该通知这个人不应由一次失败决定。
+		// 语音的不确定失败（res.Uncertain）不退：电话可能已经拨出，名额照算，间隔从这一次起计。
+		_ = writeback(func(c context.Context) error {
+			hold.release(c, uc.log)
+			return nil
+		})
+	}
 	if errors.Is(sendErr, ErrChannelNotReady) {
 		// 不是渠道的问题，是本实例做不了（插件没加载 / 已停用）：没有真正发出去——归还半开探测名额，
 		// 放回任务（不计尝试），并让本实例暂时跳过这个渠道，留给做得了的实例。
@@ -446,7 +495,7 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 	// 把健康渠道熔断；此时只归还这次可能领到的半开探测名额。
 	_ = writeback(func(c context.Context) error {
 		switch {
-		case sendErr == nil || res.Retryable:
+		case sendErr == nil || res.Retryable || res.Uncertain:
 			if probe {
 				uc.breaker.ReportProbe(c, ch.ID, sendErr == nil)
 			} else {
@@ -460,6 +509,7 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 	// 渠道侧消息标识来自对端（webhook 的 X-Request-Id 响应头长度不受控）：不截断则落账语句以 22001
 	// 失败，已送达的这条会停在 sending、租约到期后被当作失败重发。统一在落账前按列宽截断。
 	fr := FinishResult{OK: sendErr == nil, ProviderMsgID: Truncate(res.ProviderMsgID, maxProviderMsgIDLen), LatencyMs: latency, Content: snapshot, TemplateID: content.TemplateID}
+	fr.CallRef = fr.OK && ch.Type == ChannelTypeVoice && fr.ProviderMsgID != ""
 	if sendErr != nil {
 		fr.Retryable = res.Retryable
 		fr.Error = Truncate(sendErr.Error(), 512)
@@ -476,6 +526,9 @@ func (uc *SenderUsecase) handle(ctx context.Context, snap *Snapshot, d *ClaimedD
 func (uc *SenderUsecase) sendTimeout(ch *Channel) time.Duration {
 	if ch.Webhook != nil && ch.Webhook.TimeoutS > 0 {
 		return min(time.Duration(ch.Webhook.TimeoutS)*time.Second, uc.opts.MaxSendTimeout)
+	}
+	if notifycontract.IsTelecomChannel(ch.Type) {
+		return min(max(uc.opts.SendTimeout, telecomSendTimeout), max(uc.opts.MaxSendTimeout, uc.opts.SendTimeout))
 	}
 	return uc.opts.SendTimeout
 }

@@ -572,3 +572,99 @@ func IsExternalIdentityBound(err error) bool {
 func ErrorExternalIdentityBound(format string, args ...interface{}) *errors.Error {
 	return errors.New(409, ErrorReason_EXTERNAL_IDENTITY_BOUND.String(), fmt.Sprintf(format, args...))
 }
+
+// MFA_CHALLENGE_INVALID 登录第二步的票据（mfa_token）无效 / 已过期 / 已用过 / 试错次数用尽，或第一步之后账号口令
+// 被改过：须从第一步重新登录，映射 HTTP 401。
+func IsMfaChallengeInvalid(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_MFA_CHALLENGE_INVALID.String() && e.Code == 401
+}
+
+// MFA_CHALLENGE_INVALID 登录第二步的票据（mfa_token）无效 / 已过期 / 已用过 / 试错次数用尽，或第一步之后账号口令
+// 被改过：须从第一步重新登录，映射 HTTP 401。
+func ErrorMfaChallengeInvalid(format string, args ...interface{}) *errors.Error {
+	return errors.New(401, ErrorReason_MFA_CHALLENGE_INVALID.String(), fmt.Sprintf(format, args...))
+}
+
+// MFA_CODE_INVALID 二次验证没有通过：动态口令 / 恢复码不正确（或刚用过），通行密钥断言校验失败，映射 HTTP 400
+// （不用 401：登录后的自助接口上 401 会被客户端当作令牌失效）。
+func IsMfaCodeInvalid(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_MFA_CODE_INVALID.String() && e.Code == 400
+}
+
+// MFA_CODE_INVALID 二次验证没有通过：动态口令 / 恢复码不正确（或刚用过），通行密钥断言校验失败，映射 HTTP 400
+// （不用 401：登录后的自助接口上 401 会被客户端当作令牌失效）。
+func ErrorMfaCodeInvalid(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_MFA_CODE_INVALID.String(), fmt.Sprintf(format, args...))
+}
+
+// MFA_ENROLLMENT_REQUIRED 部署要求开启二次验证（security.mfa.require）而该账号还没有开启：除当前登录者 /
+// 修改本人密码 / 登出 / 二次验证自助接口之外一律拒绝，映射 HTTP 403；开启后立即解除。
+func IsMfaEnrollmentRequired(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_MFA_ENROLLMENT_REQUIRED.String() && e.Code == 403
+}
+
+// MFA_ENROLLMENT_REQUIRED 部署要求开启二次验证（security.mfa.require）而该账号还没有开启：除当前登录者 /
+// 修改本人密码 / 登出 / 二次验证自助接口之外一律拒绝，映射 HTTP 403；开启后立即解除。
+func ErrorMfaEnrollmentRequired(format string, args ...interface{}) *errors.Error {
+	return errors.New(403, ErrorReason_MFA_ENROLLMENT_REQUIRED.String(), fmt.Sprintf(format, args...))
+}
+
+// MFA_VERIFICATION_REQUIRED 管理二次验证（增加 / 移除验证方式、重新生成恢复码）须先用现有验证方式验证：
+// ticket 缺失、无效或已过期，映射 HTTP 403。
+func IsMfaVerificationRequired(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_MFA_VERIFICATION_REQUIRED.String() && e.Code == 403
+}
+
+// MFA_VERIFICATION_REQUIRED 管理二次验证（增加 / 移除验证方式、重新生成恢复码）须先用现有验证方式验证：
+// ticket 缺失、无效或已过期，映射 HTTP 403。
+func ErrorMfaVerificationRequired(format string, args ...interface{}) *errors.Error {
+	return errors.New(403, ErrorReason_MFA_VERIFICATION_REQUIRED.String(), fmt.Sprintf(format, args...))
+}
+
+// MFA_UNAVAILABLE 这种验证方式在本部署不可用（未配置 WebAuthn 站点、未配置凭据加密主密钥），或该账号没有
+// 这种验证方式，映射 HTTP 400。
+func IsMfaUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_MFA_UNAVAILABLE.String() && e.Code == 400
+}
+
+// MFA_UNAVAILABLE 这种验证方式在本部署不可用（未配置 WebAuthn 站点、未配置凭据加密主密钥），或该账号没有
+// 这种验证方式，映射 HTTP 400。
+func ErrorMfaUnavailable(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_MFA_UNAVAILABLE.String(), fmt.Sprintf(format, args...))
+}
+
+// MFA_STATE_INVALID 当前状态下不能做这个操作：动态口令已开启 / 没有待确认的绑定、通行密钥数量已达上限或已登记过、
+// 登记用的 challenge 无效或过期、账号没有开启二次验证，映射 HTTP 409。
+func IsMfaStateInvalid(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_MFA_STATE_INVALID.String() && e.Code == 409
+}
+
+// MFA_STATE_INVALID 当前状态下不能做这个操作：动态口令已开启 / 没有待确认的绑定、通行密钥数量已达上限或已登记过、
+// 登记用的 challenge 无效或过期、账号没有开启二次验证，映射 HTTP 409。
+func ErrorMfaStateInvalid(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_MFA_STATE_INVALID.String(), fmt.Sprintf(format, args...))
+}

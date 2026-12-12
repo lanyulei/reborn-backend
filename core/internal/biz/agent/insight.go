@@ -6,7 +6,8 @@ import (
 )
 
 // 洞察：工具调用与轮次度量的聚合（只读）。用来发现描述不清的工具（失败 / 失败后立即重试多的）、看回答质量（用户反馈）
-// 与成本（按模型 / 轮次种类的用量）。数据来自 assistant_tool_call 与 assistant_turn，不另建表。
+// 与成本（按模型 / 轮次种类的用量）。度量属于会话运行时（assistant 域），本域经 Metrics 窄接口读取、不直接查它的表；
+// 评测候选里「是哪个 Agent、哪次运行」由本域按轮次的来源标识与会话自己关联。
 const (
 	insightDefaultDays = 7
 	insightMaxDays     = 90
@@ -95,42 +96,110 @@ type EvalCandidate struct {
 	CreateTime   time.Time
 }
 
-// InsightRepo 聚合查询（data 层实现）。
-type InsightRepo interface {
+// FlaggedTurn 会话运行时给出的一轮「结果不理想」的轮次（元数据）。OriginID 是发起方标识：本域发起的自主运行填的是
+// Agent 定义 ID，交互对话为空。
+type FlaggedTurn struct {
+	TurnID         string
+	ConversationID string
+	UserID         string
+	OriginID       string
+	Kind           string
+	Model          string
+	FeedbackNote   string
+	CreateTime     time.Time
+	FeedbackDown   bool
+	WriteRejected  bool
+	Unverified     bool
+	Failed         bool
+}
+
+// reasons 入选原因（顺序固定：反馈、被拒、核验、失败）。
+func (t *FlaggedTurn) reasons() []string {
+	var out []string
+	for _, f := range []struct {
+		on     bool
+		reason string
+	}{{t.FeedbackDown, CandidateFeedbackDown}, {t.WriteRejected, CandidateWriteRejected}, {t.Unverified, CandidateUnverified}, {t.Failed, CandidateFailed}} {
+		if f.on {
+			out = append(out, f.reason)
+		}
+	}
+	return out
+}
+
+// Metrics 会话运行时的度量聚合（assistant 域；组合根适配）。
+type Metrics interface {
 	ToolStats(ctx context.Context, since time.Time, limit int) ([]ToolStat, error)
 	TurnStats(ctx context.Context, since time.Time) ([]TurnKindStat, []ModelStat, error)
-	// EvalCandidates 窗口内值得补成评测用例的轮次，最近的在前，至多 limit 条。
-	EvalCandidates(ctx context.Context, since time.Time, limit int) ([]EvalCandidate, error)
+	// FlaggedTurns 窗口内结果不理想的轮次，最近的在前，至多 limit 条（不含子代理的轮次）。
+	FlaggedTurns(ctx context.Context, since time.Time, limit int) ([]FlaggedTurn, error)
+}
+
+// CandidateRefs 评测候选在本域的关联（data 层实现）。
+type CandidateRefs interface {
+	// AgentNames 这些 Agent 定义的标识名（含已删除的：历史轮次仍要显示当时的 Agent）；找不到的不在结果里。
+	AgentNames(ctx context.Context, agentIDs []string) (map[string]string, error)
+	// RunsByConversation 这些会话各自承载的运行（一次运行一个会话；万一有多条取最近创建的）；没有运行的不在结果里。
+	RunsByConversation(ctx context.Context, conversationIDs []string) (map[string]string, error)
 }
 
 // InsightUsecase 洞察用例。
 type InsightUsecase struct {
-	repo InsightRepo
-	dir  Directory
-	now  func() time.Time
+	metrics Metrics
+	refs    CandidateRefs
+	dir     Directory
+	now     func() time.Time
 }
 
 // NewInsightUsecase new an InsightUsecase（dir 可为 nil：候选不带用户显示名）。
-func NewInsightUsecase(repo InsightRepo, dir Directory) *InsightUsecase {
-	return &InsightUsecase{repo: repo, dir: dir, now: time.Now}
+func NewInsightUsecase(metrics Metrics, refs CandidateRefs, dir Directory) *InsightUsecase {
+	return &InsightUsecase{metrics: metrics, refs: refs, dir: dir, now: time.Now}
 }
 
-// EvalCandidates 近 days 天值得补成评测用例的轮次（带用户显示名）。
+// EvalCandidates 近 days 天值得补成评测用例的轮次（带 Agent 名、运行与用户显示名）。
 func (uc *InsightUsecase) EvalCandidates(ctx context.Context, days int32) ([]EvalCandidate, error) {
-	items, err := uc.repo.EvalCandidates(ctx, uc.window(days), evalCandidateLimit)
-	if err != nil || len(items) == 0 || uc.dir == nil {
-		return items, err
-	}
-	ids := make([]string, 0, len(items))
-	for _, it := range items {
-		ids = append(ids, it.UserID)
-	}
-	names, err := uc.dir.UserNames(ctx, dedupe(ids))
+	turns, err := uc.metrics.FlaggedTurns(ctx, uc.window(days), evalCandidateLimit)
 	if err != nil {
 		return nil, err
 	}
-	for i := range items {
-		items[i].UserName = names[items[i].UserID]
+	if len(turns) == 0 {
+		return []EvalCandidate{}, nil
+	}
+	// 来源标识非空的轮次是本域发起的自主运行：按它取 Agent 名，按会话取运行。
+	var agentIDs, conversationIDs, userIDs []string
+	for i := range turns {
+		userIDs = append(userIDs, turns[i].UserID)
+		if turns[i].OriginID != "" {
+			agentIDs = append(agentIDs, turns[i].OriginID)
+			conversationIDs = append(conversationIDs, turns[i].ConversationID)
+		}
+	}
+	var agentNames, runs map[string]string
+	if len(agentIDs) > 0 {
+		if agentNames, err = uc.refs.AgentNames(ctx, dedupe(agentIDs)); err != nil {
+			return nil, err
+		}
+		if runs, err = uc.refs.RunsByConversation(ctx, dedupe(conversationIDs)); err != nil {
+			return nil, err
+		}
+	}
+	var userNames map[string]string
+	if uc.dir != nil {
+		if userNames, err = uc.dir.UserNames(ctx, dedupe(userIDs)); err != nil {
+			return nil, err
+		}
+	}
+	items := make([]EvalCandidate, 0, len(turns))
+	for i := range turns {
+		t := &turns[i]
+		c := EvalCandidate{
+			TurnID: t.TurnID, Kind: t.Kind, Model: t.Model, Reasons: t.reasons(), UserID: t.UserID, UserName: userNames[t.UserID],
+			FeedbackNote: t.FeedbackNote, CreateTime: t.CreateTime,
+		}
+		if t.OriginID != "" {
+			c.AgentName, c.RunID = agentNames[t.OriginID], runs[t.ConversationID]
+		}
+		items = append(items, c)
 	}
 	return items, nil
 }
@@ -156,10 +225,10 @@ func (uc *InsightUsecase) ToolStats(ctx context.Context, days, limit int32) ([]T
 	if n > insightMaxTop {
 		n = insightMaxTop
 	}
-	return uc.repo.ToolStats(ctx, uc.window(days), n)
+	return uc.metrics.ToolStats(ctx, uc.window(days), n)
 }
 
 // TurnStats 近 days 天的轮次统计。
 func (uc *InsightUsecase) TurnStats(ctx context.Context, days int32) ([]TurnKindStat, []ModelStat, error) {
-	return uc.repo.TurnStats(ctx, uc.window(days))
+	return uc.metrics.TurnStats(ctx, uc.window(days))
 }

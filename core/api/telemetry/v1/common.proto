@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// LogFilter 一个过滤条件。
+message LogFilter {
+  // field 字段名：标准字段键（time level message service cluster namespace pod host trace_id），或后端原始字段名
+  // （字母 / 下划线 / @ 开头，只含字母、数字与 _ . @ / -，至多 128 字符）。
+  string field = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+    pattern: "^[A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127}$"
+  }];
+  // op 操作符：eq ne in not_in contains not_contains regex not_regex exists not_exists。
+  string op = 2 [(buf.validate.field).string = {
+    in: [
+      "eq",
+      "ne",
+      "in",
+      "not_in",
+      "contains",
+      "not_contains",
+      "regex",
+      "not_regex",
+      "exists",
+      "not_exists"
+    ]
+  }];
+  // values 取值：eq / ne / contains / not_contains / regex / not_regex 恰一个，in / not_in 1-100 个，
+  // exists / not_exists 不带。单个取值至多 1024 字节。
+  repeated string values = 3 [(buf.validate.field).repeated = {
+    max_items: 100
+    items: {
+      string: {max_len: 1024}
+    }
+  }];
+}
+
+// ScopeCond 数据范围的一个条件：标准字段 field 的值在 values 之内。
+message ScopeCond {
+  // field 标准字段键：cluster namespace service host pod 之一。
+  string field = 1 [(buf.validate.field).string = {
+    in: [
+      "cluster",
+      "namespace",
+      "service",
+      "host",
+      "pod"
+    ]
+  }];
+  // values 允许的取值，1-500 个，每个 1-253 字符。
+  repeated string values = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 500
+    items: {
+      string: {
+        min_len: 1
+        max_len: 253
+      }
+    }
+  }];
+}
+
+// TelemetryCapabilities 一类数据源支持的能力（按类型固定），前端按它显隐入口。
+message TelemetryCapabilities {
+  // native 原生查询（Elasticsearch query_string、LogQL、ClickHouse 过滤条件片段）。
+  bool native = 1;
+  // histogram 按时间分桶的数量分布。
+  bool histogram = 2;
+  // fields 字段列表。
+  bool fields = 3;
+  // field_values 字段取值 Top N。
+  bool field_values = 4;
+  // context 一行日志的上下文。
+  bool context = 5;
+  // tail 实时追踪。
+  bool tail = 6;
+  // services 链路的服务列表。
+  bool services = 7;
+  // operations 某服务的操作列表。
+  bool operations = 8;
+  // tags 链路按标签过滤。
+  bool tags = 9;
+}

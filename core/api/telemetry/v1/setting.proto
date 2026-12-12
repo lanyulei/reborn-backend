@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetrySettingService 模块设置与可用状态。
+service TelemetrySettingService {
+  // GetTelemetrySettings 查看模块设置（限额）。
+  rpc GetTelemetrySettings(GetTelemetrySettingsRequest) returns (GetTelemetrySettingsResponse) {
+    option (system.v1.perm) = "telemetry.setting.get_telemetry_settings";
+    option (google.api.http) = {get: "/api/v1/telemetry/setting"};
+    option (system.v1.title) = "查看日志链路设置";
+  }
+  // UpdateTelemetrySettings 修改模块设置（整体替换）。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。
+  rpc UpdateTelemetrySettings(UpdateTelemetrySettingsRequest) returns (UpdateTelemetrySettingsResponse) {
+    option (system.v1.perm) = "telemetry.setting.update_telemetry_settings";
+    option (google.api.http) = {
+      put: "/api/v1/telemetry/setting"
+      body: "*"
+    };
+    option (system.v1.title) = "修改日志链路设置";
+  }
+  // GetTelemetryStatus 模块是否可用：日志链路数据面是否已部署、调用者有没有可查的日志 / 链路数据源。任何登录用户
+  // 可调（免接口授权）：其它模块的页面据此决定是否渲染「查看日志 / 链路」的入口，前端据此显隐菜单。
+  rpc GetTelemetryStatus(GetTelemetryStatusRequest) returns (GetTelemetryStatusResponse) {
+    option (system.v1.perm) = "telemetry.setting.get_telemetry_status";
+    option (system.v1.self_service) = true;
+    option (google.api.http) = {get: "/api/v1/telemetry/status"};
+    option (system.v1.title) = "查看日志链路可用状态";
+  }
+}
+
+// TelemetrySettings 模块设置。
+message TelemetrySettings {
+  // default_range_minutes 检索页缺省的时间范围（分钟），1-10080，缺省 15。
+  int32 default_range_minutes = 1 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 10080
+  }];
+  // query_timeout_seconds 单次查询的超时（秒），1-30，缺省 30。
+  int32 query_timeout_seconds = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 30
+  }];
+  // user_concurrency 每个用户同时进行的查询数，1-20，缺省 3。
+  int32 user_concurrency = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 20
+  }];
+  // export_max_rows 一次导出的总行数上限，1000-1000000，缺省 50000。
+  int32 export_max_rows = 4 [(buf.validate.field).int32 = {
+    gte: 1000
+    lte: 1000000
+  }];
+  // audit_retention_days 查询审计的保留天数，7-3650，缺省 180。
+  int32 audit_retention_days = 5 [(buf.validate.field).int32 = {
+    gte: 7
+    lte: 3650
+  }];
+  // tail_max_minutes 实时追踪最长持续多久（分钟），1-240，缺省 30。
+  int32 tail_max_minutes = 6 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 240
+  }];
+}
+
+// GetTelemetrySettingsRequest 查看模块设置请求。
+message GetTelemetrySettingsRequest {}
+
+// GetTelemetrySettingsResponse 查看模块设置响应。
+message GetTelemetrySettingsResponse {
+  // settings 当前设置。
+  TelemetrySettings settings = 1;
+  // version 乐观锁版本号，修改时原样传回。
+  int32 version = 2;
+  // update_time 最近修改时间。
+  google.protobuf.Timestamp update_time = 3;
+  // update_user_id 最近修改人。
+  string update_user_id = 4;
+  // update_user_name 最近修改人显示名。
+  string update_user_name = 5;
+}
+
+// UpdateTelemetrySettingsRequest 修改模块设置请求。
+message UpdateTelemetrySettingsRequest {
+  // settings 新的设置，整体替换。
+  TelemetrySettings settings = 1 [(buf.validate.field).required = true];
+  // version 乐观锁版本号，须与当前一致。
+  int32 version = 2 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateTelemetrySettingsResponse 修改模块设置响应。
+message UpdateTelemetrySettingsResponse {
+  // settings 更新后的设置。
+  TelemetrySettings settings = 1;
+  // version 新的版本号。
+  int32 version = 2;
+}
+
+// GetTelemetryStatusRequest 查看可用状态请求。
+message GetTelemetryStatusRequest {}
+
+// GetTelemetryStatusResponse 查看可用状态响应。
+message GetTelemetryStatusResponse {
+  // available 日志链路数据面是否已部署（telemetry.addr 与内部密钥已配置）。false 时前端隐藏菜单与入口。
+  bool available = 1;
+  // has_log 调用者是否有可查的日志数据源（已启用、有数据范围；外链型也算）。
+  bool has_log = 2;
+  // has_trace 调用者是否有可查的链路数据源（已启用、有数据范围；外链型也算）。
+  bool has_trace = 3;
+  // default_range_minutes 检索页缺省的时间范围（分钟）。
+  int32 default_range_minutes = 4;
+  // export_max_rows 一次导出的总行数上限。
+  int32 export_max_rows = 5;
+  // tail_max_minutes 实时追踪最长持续多久（分钟）。
+  int32 tail_max_minutes = 6;
+}

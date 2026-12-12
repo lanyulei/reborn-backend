@@ -38,7 +38,8 @@ type AuthServiceHTTPServer interface {
 	// GetUserAvatar GetUserAvatar 以原始字节流返回用户头像（HttpBody），供 <img> 直载；匿名可读
 	// （静态资源语义，路径含不可枚举的用户 UUID）。未设置返回 AVATAR_NOT_FOUND。
 	GetUserAvatar(context.Context, *GetUserAvatarRequest) (*httpbody.HttpBody, error)
-	// Login Login 登录：校验用户名密码，签发 access + refresh 双令牌。
+	// Login Login 登录：校验用户名密码，签发 access + refresh 双令牌。账号开启了二次验证时不签发令牌，
+	// 返回 mfa_required 与 mfa_token，第二步见 MfaService/CompleteMfaLogin。
 	// 用户不存在与密码错误统一返回 INVALID_CREDENTIALS，不区分口径以防枚举。
 	Login(context.Context, *LoginRequest) (*LoginResponse, error)
 	// Logout Logout 登出：吊销当前用户全部刷新令牌；用户身份取自 Bearer token。
@@ -209,7 +210,8 @@ type AuthServiceHTTPClient interface {
 	// GetUserAvatar GetUserAvatar 以原始字节流返回用户头像（HttpBody），供 <img> 直载；匿名可读
 	// （静态资源语义，路径含不可枚举的用户 UUID）。未设置返回 AVATAR_NOT_FOUND。
 	GetUserAvatar(ctx context.Context, req *GetUserAvatarRequest, opts ...http.CallOption) (rsp *httpbody.HttpBody, err error)
-	// Login Login 登录：校验用户名密码，签发 access + refresh 双令牌。
+	// Login Login 登录：校验用户名密码，签发 access + refresh 双令牌。账号开启了二次验证时不签发令牌，
+	// 返回 mfa_required 与 mfa_token，第二步见 MfaService/CompleteMfaLogin。
 	// 用户不存在与密码错误统一返回 INVALID_CREDENTIALS，不区分口径以防枚举。
 	Login(ctx context.Context, req *LoginRequest, opts ...http.CallOption) (rsp *LoginResponse, err error)
 	// Logout Logout 登出：吊销当前用户全部刷新令牌；用户身份取自 Bearer token。
@@ -286,7 +288,8 @@ func (c *AuthServiceHTTPClientImpl) GetUserAvatar(ctx context.Context, in *GetUs
 	return &out, nil
 }
 
-// Login Login 登录：校验用户名密码，签发 access + refresh 双令牌。
+// Login Login 登录：校验用户名密码，签发 access + refresh 双令牌。账号开启了二次验证时不签发令牌，
+// 返回 mfa_required 与 mfa_token，第二步见 MfaService/CompleteMfaLogin。
 // 用户不存在与密码错误统一返回 INVALID_CREDENTIALS，不区分口径以防枚举。
 func (c *AuthServiceHTTPClientImpl) Login(ctx context.Context, in *LoginRequest, opts ...http.CallOption) (*LoginResponse, error) {
 	var out LoginResponse

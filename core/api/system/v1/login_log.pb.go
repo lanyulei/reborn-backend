@@ -137,7 +137,7 @@ type ListLoginLogsRequest struct {
 	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// username 登录名，可选；模糊匹配。
 	Username *string `protobuf:"bytes,3,opt,name=username,proto3,oneof" json:"username,omitempty"`
-	// result 登录结果过滤，可选：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 6=登录被锁定 7=三方登录未完成。
+	// result 登录结果过滤，可选：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 6=登录被锁定 7=三方登录未完成 8=二次验证未通过。
 	Result *int32 `protobuf:"varint,4,opt,name=result,proto3,oneof" json:"result,omitempty"`
 	// start_time 起始时间（含），可选；RFC3339 格式。
 	StartTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=start_time,json=startTime,proto3,oneof" json:"start_time,omitempty"`
@@ -288,12 +288,12 @@ const file_system_v1_login_log_proto_rawDesc = "" +
 	"\n" +
 	"user_agent\x18\x06 \x01(\tR\tuserAgent\x12;\n" +
 	"\vcreate_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xe7\x02\n" +
+	"createTime\"\xe9\x02\n" +
 	"\x14ListLoginLogsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12(\n" +
-	"\busername\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\busername\x88\x01\x01\x120\n" +
-	"\x06result\x18\x04 \x01(\x05B\x13\xbaH\x10\x1a\x0e0\x010\x020\x030\x040\x050\x060\aH\x01R\x06result\x88\x01\x01\x12>\n" +
+	"\busername\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\busername\x88\x01\x01\x122\n" +
+	"\x06result\x18\x04 \x01(\x05B\x15\xbaH\x12\x1a\x100\x010\x020\x030\x040\x050\x060\a0\bH\x01R\x06result\x88\x01\x01\x12>\n" +
 	"\n" +
 	"start_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x02R\tstartTime\x88\x01\x01\x12:\n" +
 	"\bend_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x03R\aendTime\x88\x01\x01B\v\n" +

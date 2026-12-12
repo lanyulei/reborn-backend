@@ -21,7 +21,8 @@ type Turn struct {
 	ID             string
 	ConversationID string
 	UserID         string
-	AgentID        string
+	// OriginID 发起方标识（不带语义，本包不解释）：自主运行为运行规格里的 Agent；交互对话为空。
+	OriginID       string
 	Kind           string
 	Model          string
 	Status         string
@@ -79,7 +80,7 @@ func (r *run) recordTurn(ctx context.Context) {
 		t.VerifyStatus = r.verification.Status
 	}
 	if r.in.Spec != nil {
-		t.AgentID = r.in.Spec.AgentID
+		t.OriginID = r.in.Spec.AgentID
 	}
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()

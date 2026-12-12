@@ -85,3 +85,26 @@ func (s *Store) SeedDispatch(dispatch *biz.Dispatch) {
 	}
 	s.dispatches = append(s.dispatches, cloneDispatch(dispatch))
 }
+
+// ReceiptsOf implements biz.DispatchRepo：按任务取 Receipts 里登记的回执。
+func (s *Store) ReceiptsOf(_ context.Context, dispatchIDs []string) (map[string][]*biz.Receipt, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[string][]*biz.Receipt{}
+	for _, id := range dispatchIDs {
+		if rs := s.receipts[id]; len(rs) > 0 {
+			out[id] = slices.Clone(rs)
+		}
+	}
+	return out, nil
+}
+
+// SeedReceipt 预置一条供应商回执（挂在 DispatchID 对应的任务上）。
+func (s *Store) SeedReceipt(r *biz.Receipt) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.receipts == nil {
+		s.receipts = map[string][]*biz.Receipt{}
+	}
+	s.receipts[r.DispatchID] = append(s.receipts[r.DispatchID], r)
+}

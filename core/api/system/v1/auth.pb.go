@@ -94,8 +94,18 @@ type LoginResponse struct {
 	// password_change_required 当前口令是系统预置的初始口令（内置超管从未改过密码）：前端应在登录后
 	// 提示并引导用户立即修改。仅为提示，不限制接口调用。
 	PasswordChangeRequired bool `protobuf:"varint,5,opt,name=password_change_required,json=passwordChangeRequired,proto3" json:"password_change_required,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token
+	// 调 MfaService/CompleteMfaLogin 完成第二步。
+	MfaRequired bool `protobuf:"varint,6,opt,name=mfa_required,json=mfaRequired,proto3" json:"mfa_required,omitempty"`
+	// mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。
+	MfaToken string `protobuf:"bytes,7,opt,name=mfa_token,json=mfaToken,proto3" json:"mfa_token,omitempty"`
+	// mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。
+	MfaMethods []string `protobuf:"bytes,8,rep,name=mfa_methods,json=mfaMethods,proto3" json:"mfa_methods,omitempty"`
+	// mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用
+	// 「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。
+	MfaEnrollmentRequired bool `protobuf:"varint,9,opt,name=mfa_enrollment_required,json=mfaEnrollmentRequired,proto3" json:"mfa_enrollment_required,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *LoginResponse) Reset() {
@@ -159,6 +169,34 @@ func (x *LoginResponse) GetUser() *User {
 func (x *LoginResponse) GetPasswordChangeRequired() bool {
 	if x != nil {
 		return x.PasswordChangeRequired
+	}
+	return false
+}
+
+func (x *LoginResponse) GetMfaRequired() bool {
+	if x != nil {
+		return x.MfaRequired
+	}
+	return false
+}
+
+func (x *LoginResponse) GetMfaToken() string {
+	if x != nil {
+		return x.MfaToken
+	}
+	return ""
+}
+
+func (x *LoginResponse) GetMfaMethods() []string {
+	if x != nil {
+		return x.MfaMethods
+	}
+	return nil
+}
+
+func (x *LoginResponse) GetMfaEnrollmentRequired() bool {
+	if x != nil {
+		return x.MfaEnrollmentRequired
 	}
 	return false
 }
@@ -408,8 +446,12 @@ type GetLoginProfileResponse struct {
 	BizUnrestricted bool `protobuf:"varint,7,opt,name=biz_unrestricted,json=bizUnrestricted,proto3" json:"biz_unrestricted,omitempty"`
 	// password_change_required 同 LoginResponse.password_change_required：当前口令仍是系统预置的初始口令。
 	PasswordChangeRequired bool `protobuf:"varint,8,opt,name=password_change_required,json=passwordChangeRequired,proto3" json:"password_change_required,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// mfa_enabled 当前用户是否已开启二次验证。
+	MfaEnabled bool `protobuf:"varint,9,opt,name=mfa_enabled,json=mfaEnabled,proto3" json:"mfa_enabled,omitempty"`
+	// mfa_enrollment_required 同 LoginResponse.mfa_enrollment_required。
+	MfaEnrollmentRequired bool `protobuf:"varint,10,opt,name=mfa_enrollment_required,json=mfaEnrollmentRequired,proto3" json:"mfa_enrollment_required,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *GetLoginProfileResponse) Reset() {
@@ -494,6 +536,20 @@ func (x *GetLoginProfileResponse) GetBizUnrestricted() bool {
 func (x *GetLoginProfileResponse) GetPasswordChangeRequired() bool {
 	if x != nil {
 		return x.PasswordChangeRequired
+	}
+	return false
+}
+
+func (x *GetLoginProfileResponse) GetMfaEnabled() bool {
+	if x != nil {
+		return x.MfaEnabled
+	}
+	return false
+}
+
+func (x *GetLoginProfileResponse) GetMfaEnrollmentRequired() bool {
+	if x != nil {
+		return x.MfaEnrollmentRequired
 	}
 	return false
 }
@@ -746,14 +802,19 @@ const file_system_v1_auth_proto_rawDesc = "" +
 	"\fLoginRequest\x128\n" +
 	"\busername\x18\x01 \x01(\tB\x1c\xbaH\x19r\x172\x15^[a-zA-Z0-9_-]{3,64}$R\busername\x12&\n" +
 	"\bpassword\x18\x02 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\b\x18\x80\x02R\bpassword\"\xd5\x01\n" +
+	"\xbaH\ar\x05\x10\b\x18\x80\x02R\bpassword\"\xee\x02\n" +
 	"\rLoginResponse\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\x1d\n" +
 	"\n" +
 	"expires_in\x18\x02 \x01(\x03R\texpiresIn\x12#\n" +
 	"\rrefresh_token\x18\x03 \x01(\tR\frefreshToken\x12#\n" +
 	"\x04user\x18\x04 \x01(\v2\x0f.system.v1.UserR\x04user\x128\n" +
-	"\x18password_change_required\x18\x05 \x01(\bR\x16passwordChangeRequired\"F\n" +
+	"\x18password_change_required\x18\x05 \x01(\bR\x16passwordChangeRequired\x12!\n" +
+	"\fmfa_required\x18\x06 \x01(\bR\vmfaRequired\x12\x1b\n" +
+	"\tmfa_token\x18\a \x01(\tR\bmfaToken\x12\x1f\n" +
+	"\vmfa_methods\x18\b \x03(\tR\n" +
+	"mfaMethods\x126\n" +
+	"\x17mfa_enrollment_required\x18\t \x01(\bR\x15mfaEnrollmentRequired\"F\n" +
 	"\x13RefreshTokenRequest\x12/\n" +
 	"\rrefresh_token\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\frefreshToken\"}\n" +
@@ -764,7 +825,7 @@ const file_system_v1_auth_proto_rawDesc = "" +
 	"\rrefresh_token\x18\x03 \x01(\tR\frefreshToken\"\x0f\n" +
 	"\rLogoutRequest\"\x10\n" +
 	"\x0eLogoutResponse\"\x18\n" +
-	"\x16GetLoginProfileRequest\"\xbb\x02\n" +
+	"\x16GetLoginProfileRequest\"\x94\x03\n" +
 	"\x17GetLoginProfileResponse\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.system.v1.UserR\x04user\x12%\n" +
 	"\x05roles\x18\x02 \x03(\v2\x0f.system.v1.RoleR\x05roles\x12 \n" +
@@ -773,7 +834,11 @@ const file_system_v1_auth_proto_rawDesc = "" +
 	"\belements\x18\x05 \x03(\tR\belements\x12\x1b\n" +
 	"\tbiz_scope\x18\x06 \x03(\tR\bbizScope\x12)\n" +
 	"\x10biz_unrestricted\x18\a \x01(\bR\x0fbizUnrestricted\x128\n" +
-	"\x18password_change_required\x18\b \x01(\bR\x16passwordChangeRequired\"v\n" +
+	"\x18password_change_required\x18\b \x01(\bR\x16passwordChangeRequired\x12\x1f\n" +
+	"\vmfa_enabled\x18\t \x01(\bR\n" +
+	"mfaEnabled\x126\n" +
+	"\x17mfa_enrollment_required\x18\n" +
+	" \x01(\bR\x15mfaEnrollmentRequired\"v\n" +
 	"\x15UploadMyAvatarRequest\x12\x1f\n" +
 	"\x04data\x18\x01 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80@R\x04data\x12<\n" +
 	"\x04mime\x18\x02 \x01(\tB(\xbaH%r#R\timage/pngR\n" +

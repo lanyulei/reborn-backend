@@ -100,4 +100,22 @@ enum ErrorReason {
   // EXTERNAL_IDENTITY_BOUND 绑定冲突：这个外部账号已绑定其它本地用户，或当前用户在该身份源下已绑定别的外部账号，
   // 映射 HTTP 409。
   EXTERNAL_IDENTITY_BOUND = 38 [(errors.code) = 409];
+  // MFA_CHALLENGE_INVALID 登录第二步的票据（mfa_token）无效 / 已过期 / 已用过 / 试错次数用尽，或第一步之后账号口令
+  // 被改过：须从第一步重新登录，映射 HTTP 401。
+  MFA_CHALLENGE_INVALID = 39 [(errors.code) = 401];
+  // MFA_CODE_INVALID 二次验证没有通过：动态口令 / 恢复码不正确（或刚用过），通行密钥断言校验失败，映射 HTTP 400
+  //（不用 401：登录后的自助接口上 401 会被客户端当作令牌失效）。
+  MFA_CODE_INVALID = 40 [(errors.code) = 400];
+  // MFA_ENROLLMENT_REQUIRED 部署要求开启二次验证（security.mfa.require）而该账号还没有开启：除当前登录者 /
+  // 修改本人密码 / 登出 / 二次验证自助接口之外一律拒绝，映射 HTTP 403；开启后立即解除。
+  MFA_ENROLLMENT_REQUIRED = 41 [(errors.code) = 403];
+  // MFA_VERIFICATION_REQUIRED 管理二次验证（增加 / 移除验证方式、重新生成恢复码）须先用现有验证方式验证：
+  // ticket 缺失、无效或已过期，映射 HTTP 403。
+  MFA_VERIFICATION_REQUIRED = 42 [(errors.code) = 403];
+  // MFA_UNAVAILABLE 这种验证方式在本部署不可用（未配置 WebAuthn 站点、未配置凭据加密主密钥），或该账号没有
+  // 这种验证方式，映射 HTTP 400。
+  MFA_UNAVAILABLE = 43 [(errors.code) = 400];
+  // MFA_STATE_INVALID 当前状态下不能做这个操作：动态口令已开启 / 没有待确认的绑定、通行密钥数量已达上限或已登记过、
+  // 登记用的 challenge 无效或过期、账号没有开启二次验证，映射 HTTP 409。
+  MFA_STATE_INVALID = 44 [(errors.code) = 409];
 }

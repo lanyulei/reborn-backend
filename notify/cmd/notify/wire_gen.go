@@ -59,7 +59,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 	}
 	backbone := data.NewBackboneStatus(pipeline, natsBackbone)
 	health := server.NewHealth(configCache, dataData, backbone, logger)
-	httpServer, err := server.NewHTTPServer(confServer, v, logger, producerAuth, ingressService, metrics, health)
+	telecomRepo := data.NewTelecomRepo(dataData)
+	telecomCallbackParser := channel.NewTelecomCallbackParser()
+	receiptUsecase := biz.NewReceiptUsecase(configCache, telecomRepo, telecomCallbackParser, logger)
+	httpServer, err := server.NewHTTPServer(confServer, v, logger, producerAuth, ingressService, metrics, health, receiptUsecase)
 	if err != nil {
 		cleanup3()
 		cleanup2()
@@ -102,7 +105,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, pipeline *conf.Pipeli
 	healthRepo := data.NewHealthRepo(dataData)
 	hooks := server.NewHooks(metrics)
 	pluginSyncer := data.NewPluginSyncer(host)
-	set, err := worker.NewSet(pipeline, configCache, routerUsecase, sweeperUsecase, senderUsecase, dlqUsecase, maintenanceUsecase, relayUsecase, locker, healthRepo, producerAuth, ingressUsecase, hooks, logger, plugin, pluginSyncer)
+	set, err := worker.NewSet(pipeline, configCache, routerUsecase, sweeperUsecase, senderUsecase, dlqUsecase, maintenanceUsecase, relayUsecase, locker, healthRepo, producerAuth, ingressUsecase, hooks, logger, plugin, pluginSyncer, telecomRepo)
 	if err != nil {
 		cleanup4()
 		cleanup3()

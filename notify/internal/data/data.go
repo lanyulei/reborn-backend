@@ -35,6 +35,8 @@ var ProviderSet = wire.NewSet(
 	NewHealthRepo, wire.Bind(new(biz.ChannelHealthRepo), new(*healthRepo)),
 	wire.Bind(new(biz.BacklogRepo), new(*Data)),
 	wire.Bind(new(biz.Pinger), new(*Data)),
+	NewTelecomRepo, wire.Bind(new(biz.TelecomGuard), new(*telecomRepo)), wire.Bind(new(biz.ReceiptRepo), new(*telecomRepo)),
+	channel.NewTelecomCallbackParser, wire.Bind(new(biz.ReceiptParser), new(channel.TelecomCallbackParser)),
 	NewPluginHost, channel.NewPluginSender, NewPluginSyncer,
 	channel.NewMux,
 )

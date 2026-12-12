@@ -129,6 +129,7 @@ type p2env struct {
 	desk    *fakeDesk
 	cmdb    *fakeCMDB
 	actions *biz.AlertActionUsecase
+	detail  *biz.AlertDetailUsecase
 	ids     map[string]string
 }
 
@@ -165,7 +166,7 @@ func newP2Env(t *testing.T) *p2env {
 		Scopes: e.scopes, Alerts: e.store.Alerts(), Logs: e.store.Logs(), Rules: e.store.Rules(), Mutes: e.store.Mutes(), Dir: e.org, Perms: e.org,
 		Decorator: decorator, Detail: detail,
 	})
-	p := &p2env{env: e, ops: ops, desk: desk, cmdb: cmdb, ids: seedAlerts(e)}
+	p := &p2env{env: e, ops: ops, desk: desk, cmdb: cmdb, detail: detail, ids: seedAlerts(e)}
 	p.actions = biz.NewAlertActionUsecase(biz.AlertActionDeps{
 		Alerts:  e.alerts,
 		Detail:  detail,

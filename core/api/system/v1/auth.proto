@@ -15,7 +15,8 @@ option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
 // 登录类路由独立于 /api/v1/system/ 域前缀（跨域入口）；除 Login/RefreshToken
 // 外的全部接口（含本服务的 Logout/GetLoginProfile）均要求 Bearer access token。
 service AuthService {
-  // Login 登录：校验用户名密码，签发 access + refresh 双令牌。
+  // Login 登录：校验用户名密码，签发 access + refresh 双令牌。账号开启了二次验证时不签发令牌，
+  // 返回 mfa_required 与 mfa_token，第二步见 MfaService/CompleteMfaLogin。
   // 用户不存在与密码错误统一返回 INVALID_CREDENTIALS，不区分口径以防枚举。
   rpc Login(LoginRequest) returns (LoginResponse) {
     option (system.v1.no_audit) = true;  // 登录尝试记在 system_login_log
@@ -116,6 +117,16 @@ message LoginResponse {
   // password_change_required 当前口令是系统预置的初始口令（内置超管从未改过密码）：前端应在登录后
   // 提示并引导用户立即修改。仅为提示，不限制接口调用。
   bool password_change_required = 5;
+  // mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token
+  // 调 MfaService/CompleteMfaLogin 完成第二步。
+  bool mfa_required = 6;
+  // mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。
+  string mfa_token = 7;
+  // mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。
+  repeated string mfa_methods = 8;
+  // mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用
+  // 「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。
+  bool mfa_enrollment_required = 9;
 }
 
 // RefreshTokenRequest 刷新令牌请求。
@@ -169,6 +180,10 @@ message GetLoginProfileResponse {
   bool biz_unrestricted = 7;
   // password_change_required 同 LoginResponse.password_change_required：当前口令仍是系统预置的初始口令。
   bool password_change_required = 8;
+  // mfa_enabled 当前用户是否已开启二次验证。
+  bool mfa_enabled = 9;
+  // mfa_enrollment_required 同 LoginResponse.mfa_enrollment_required。
+  bool mfa_enrollment_required = 10;
 }
 
 // UploadMyAvatarRequest 上传头像请求。

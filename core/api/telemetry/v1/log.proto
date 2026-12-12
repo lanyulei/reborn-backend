@@ -1,0 +1,327 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "system/v1/annotations.proto";
+import "telemetry/v1/common.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetryLogService 日志检索。每次查询都经过：校验 → 取数据源（停用 409）→ 细粒度权限 → 计算调用者在该数据源上的
+// 数据范围（没有范围 403 TELEMETRY_SCOPE_DENIED）→ 每用户并发闸（429 TELEMETRY_BUSY）→ 转给日志链路数据面执行
+// （范围注入查询并逐行复核、脱敏）→ 记查询审计。数据面未部署返回 503 TELEMETRY_PLANE_UNAVAILABLE。
+// 时间一律是 Unix 毫秒；行的时间戳是纳秒字符串。
+service TelemetryLogService {
+  // SearchLogs 检索日志。实时追踪用 direction=asc 加上一次的 next_cursor 轮询（tail=true）；导出用 export=true
+  // 按游标翻页。原生查询（native 非空）、导出、查看未脱敏内容（unmask=true）各需要单独的权限，缺少时返回
+  // 403 TELEMETRY_FORBIDDEN 并记一条「拒绝」审计。
+  rpc SearchLogs(SearchLogsRequest) returns (SearchLogsResponse) {
+    option (system.v1.perm) = "telemetry.log.search_logs";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/log/search"
+      body: "*"
+    };
+    option (system.v1.title) = "检索日志";
+  }
+  // GetLogHistogram 日志数量随时间的分布（约 60 个桶，按级别拆分），条件与 SearchLogs 相同。
+  rpc GetLogHistogram(GetLogHistogramRequest) returns (GetLogHistogramResponse) {
+    option (system.v1.perm) = "telemetry.log.get_log_histogram";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/log/histogram"
+      body: "*"
+    };
+    option (system.v1.title) = "查询日志数量分布";
+  }
+  // ListLogFields 数据源在时间范围内出现过的字段（至多 500 个），供过滤条件的字段选择。
+  rpc ListLogFields(ListLogFieldsRequest) returns (ListLogFieldsResponse) {
+    option (system.v1.perm) = "telemetry.log.list_log_fields";
+    option (google.api.http) = {get: "/api/v1/telemetry/log/field"};
+    option (system.v1.title) = "查询日志字段";
+  }
+  // ListLogFieldValues 某个字段在当前检索条件下出现次数最多的若干个取值（limit，缺省 20，至多 500）。
+  rpc ListLogFieldValues(ListLogFieldValuesRequest) returns (ListLogFieldValuesResponse) {
+    option (system.v1.perm) = "telemetry.log.list_log_field_values";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/log/field-values"
+      body: "*"
+    };
+    option (system.v1.title) = "查询日志字段取值";
+  }
+  // GetLogContext 一行日志的上下文：同一来源（同一容器 / 同一文件）里它前后的若干行。
+  rpc GetLogContext(GetLogContextRequest) returns (GetLogContextResponse) {
+    option (system.v1.perm) = "telemetry.log.get_log_context";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/log/context"
+      body: "*"
+    };
+    option (system.v1.title) = "查询日志上下文";
+  }
+  // CheckLogNative 持有本接口权限即可使用原生查询（SearchLogs 等接口的 native 非空）。接口本身只返回空对象。
+  rpc CheckLogNative(CheckLogNativeRequest) returns (CheckLogNativeResponse) {
+    option (system.v1.perm) = "telemetry.log.native";
+    option (system.v1.no_tool) = true; // 权限标记接口，调用它没有意义
+    option (google.api.http) = {get: "/api/v1/telemetry/log-native"};
+    option (system.v1.title) = "使用原生查询";
+  }
+  // CheckLogExport 持有本接口权限即可导出日志（SearchLogs 的 export=true）。接口本身只返回空对象。
+  rpc CheckLogExport(CheckLogExportRequest) returns (CheckLogExportResponse) {
+    option (system.v1.perm) = "telemetry.log.export";
+    option (system.v1.no_tool) = true; // 权限标记接口，调用它没有意义
+    option (google.api.http) = {get: "/api/v1/telemetry/log-export"};
+    option (system.v1.title) = "导出日志";
+  }
+}
+
+// LogRow 一行日志。
+message LogRow {
+  // id 行标识，同一查询内唯一。
+  string id = 1;
+  // ts_ns 时间戳，Unix 纳秒的十进制字符串。
+  string ts_ns = 2;
+  // level 级别（数据源未映射 level 时为空）。
+  string level = 3;
+  // message 日志正文（已脱敏；超过 8KB 截断）。
+  string message = 4;
+  // std 标准字段键 → 值（只含该数据源映射过且该行有值的键）。
+  map<string, string> std = 5;
+  // fields 其余字段（扁平化为点分键；值已脱敏，超过 8KB 截断；至多 200 个）。
+  map<string, string> fields = 6;
+  // context_key 上下文查询的定位键（不透明），原样传给 GetLogContext。
+  string context_key = 7;
+}
+
+// SearchLogsRequest 检索日志请求。
+message SearchLogsRequest {
+  option (buf.validate.message).cel = {
+    id: "telemetry.search_logs.time_range"
+    message: "to_ms must be after from_ms"
+    expression: "this.to_ms > this.from_ms"
+  };
+
+  // datasource_id 数据源唯一标识（日志类型）。
+  string datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // from_ms 开始时间（含），Unix 毫秒。
+  int64 from_ms = 2 [(buf.validate.field).int64.gt = 0];
+  // to_ms 结束时间（不含），Unix 毫秒；须晚于 from_ms，跨度不得超过数据源的 max_range_hours。
+  int64 to_ms = 3 [(buf.validate.field).int64.gt = 0];
+  // filters 过滤条件（全部满足），至多 20 个。
+  repeated LogFilter filters = 4 [(buf.validate.field).repeated.max_items = 20];
+  // keyword 全文包含的关键字，至多 512 字符。
+  string keyword = 5 [(buf.validate.field).string.max_len = 512];
+  // native 原生查询文本，至多 4096 字节；非空时忽略 filters 与 keyword。需要「使用原生查询」权限。
+  // Elasticsearch 是 query_string 语法，Loki 是 LogQL（只接受日志查询，不接受指标查询），ClickHouse 是 WHERE 条件片段。
+  string native = 6 [(buf.validate.field).string.max_bytes = 4096];
+  // limit 返回行数；不传取数据源的 page_size。至多 500，export=true 时至多 5000。
+  int32 limit = 7 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 5000
+  }];
+  // cursor 翻页游标：上一页响应的 next_cursor，原样传回；首页不传。
+  string cursor = 8 [(buf.validate.field).string.max_bytes = 4096];
+  // direction 排序方向：desc（缺省，新的在前）| asc（旧的在前，实时追踪用）。
+  string direction = 9 [(buf.validate.field).string = {
+    in: [
+      "",
+      "desc",
+      "asc"
+    ]
+  }];
+  // tail 本次调用是实时追踪的轮询，要求 direction=asc（否则 400）。带上它之后：每次都返回非空的 next_cursor
+  // （这次没有新行也返回，下一次从那里接着拿后来写入的行）；不受数据源 max_rows 的累计限制（由设置里的
+  // tail_max_minutes 限制时长）；同一用户同一数据源的轮询 60 秒内只记一条审计。
+  bool tail = 10;
+  // export 本次调用是导出（放宽 limit 上限；每次调用都记审计）。需要「导出日志」权限。
+  bool export = 11;
+  // unmask 返回未脱敏的内容。需要「查看未脱敏内容」权限。
+  bool unmask = 12;
+}
+
+// SearchLogsResponse 检索日志响应。
+message SearchLogsResponse {
+  // rows 日志行。
+  repeated LogRow rows = 1;
+  // next_cursor 下一页游标；空 = 没有更多。
+  string next_cursor = 2;
+  // dropped 因不在数据范围内被丢弃的行数（正常为 0；大于 0 说明数据源的字段映射与范围条件对不上）。
+  int32 dropped = 3;
+  // truncated 是否有消息或字段被截断。
+  bool truncated = 4;
+  // took_ms 查询耗时毫秒。
+  int32 took_ms = 5;
+}
+
+// GetLogHistogramRequest 查询日志数量分布请求。
+message GetLogHistogramRequest {
+  option (buf.validate.message).cel = {
+    id: "telemetry.log_histogram.time_range"
+    message: "to_ms must be after from_ms"
+    expression: "this.to_ms > this.from_ms"
+  };
+
+  // datasource_id 数据源唯一标识（日志类型）。
+  string datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // from_ms 开始时间（含），Unix 毫秒。
+  int64 from_ms = 2 [(buf.validate.field).int64.gt = 0];
+  // to_ms 结束时间（不含），Unix 毫秒。
+  int64 to_ms = 3 [(buf.validate.field).int64.gt = 0];
+  // filters 过滤条件（全部满足），至多 20 个。
+  repeated LogFilter filters = 4 [(buf.validate.field).repeated.max_items = 20];
+  // keyword 全文包含的关键字，至多 512 字符。
+  string keyword = 5 [(buf.validate.field).string.max_len = 512];
+  // native 原生查询文本，至多 4096 字节；非空时忽略 filters 与 keyword。需要「使用原生查询」权限。
+  string native = 6 [(buf.validate.field).string.max_bytes = 4096];
+}
+
+// LogHistogramBucket 一个时间桶。
+message LogHistogramBucket {
+  // ts_ms 桶的起始时间，Unix 毫秒。
+  int64 ts_ms = 1;
+  // total 桶内的日志行数。
+  int64 total = 2;
+  // by_level 各级别的行数（数据源未映射 level 时为空）。
+  map<string, int64> by_level = 3;
+}
+
+// GetLogHistogramResponse 查询日志数量分布响应。
+message GetLogHistogramResponse {
+  // interval_ms 桶宽毫秒。
+  int64 interval_ms = 1;
+  // buckets 各时间桶（按时间升序）。
+  repeated LogHistogramBucket buckets = 2;
+}
+
+// ListLogFieldsRequest 查询日志字段请求。
+message ListLogFieldsRequest {
+  option (buf.validate.message).cel = {
+    id: "telemetry.log_fields.time_range"
+    message: "to_ms must be after from_ms"
+    expression: "this.to_ms > this.from_ms"
+  };
+
+  // datasource_id 数据源唯一标识（日志类型）。
+  string datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // from_ms 开始时间（含），Unix 毫秒。
+  int64 from_ms = 2 [(buf.validate.field).int64.gt = 0];
+  // to_ms 结束时间（不含），Unix 毫秒。
+  int64 to_ms = 3 [(buf.validate.field).int64.gt = 0];
+}
+
+// LogField 一个字段。
+message LogField {
+  // name 字段名（后端原始字段名）。
+  string name = 1;
+  // type 后端的类型名（keyword / text / long / label 等），只作展示。
+  string type = 2;
+  // std 对应的标准字段键，没有则为空。
+  string std = 3;
+}
+
+// ListLogFieldsResponse 查询日志字段响应。
+message ListLogFieldsResponse {
+  // fields 字段列表（至多 500 个）。
+  repeated LogField fields = 1;
+}
+
+// ListLogFieldValuesRequest 查询日志字段取值请求。
+message ListLogFieldValuesRequest {
+  option (buf.validate.message).cel = {
+    id: "telemetry.log_field_values.time_range"
+    message: "to_ms must be after from_ms"
+    expression: "this.to_ms > this.from_ms"
+  };
+
+  // datasource_id 数据源唯一标识（日志类型）。
+  string datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // from_ms 开始时间（含），Unix 毫秒。
+  int64 from_ms = 2 [(buf.validate.field).int64.gt = 0];
+  // to_ms 结束时间（不含），Unix 毫秒。
+  int64 to_ms = 3 [(buf.validate.field).int64.gt = 0];
+  // field 要统计的字段：标准字段键或后端原始字段名。
+  string field = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+    pattern: "^[A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127}$"
+  }];
+  // filters 过滤条件（全部满足），至多 20 个。
+  repeated LogFilter filters = 5 [(buf.validate.field).repeated.max_items = 20];
+  // keyword 全文包含的关键字，至多 512 字符。
+  string keyword = 6 [(buf.validate.field).string.max_len = 512];
+  // native 原生查询文本，至多 4096 字节；非空时忽略 filters 与 keyword。需要「使用原生查询」权限。
+  string native = 7 [(buf.validate.field).string.max_bytes = 4096];
+  // unmask 返回未脱敏的取值。需要「查看未脱敏内容」权限。
+  bool unmask = 8;
+  // limit 返回的取值个数（按出现次数取前 N 个），0-500；0 或不传取 20。
+  int32 limit = 9 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 500
+  }];
+}
+
+// LogFieldValue 一个取值及其出现次数。
+message LogFieldValue {
+  // value 取值（已脱敏）。
+  string value = 1;
+  // count 出现次数。
+  int64 count = 2;
+}
+
+// ListLogFieldValuesResponse 查询日志字段取值响应。
+message ListLogFieldValuesResponse {
+  // values 取值（至多 20 个，按出现次数降序）。
+  repeated LogFieldValue values = 1;
+}
+
+// GetLogContextRequest 查询日志上下文请求。
+message GetLogContextRequest {
+  // datasource_id 数据源唯一标识（日志类型）。
+  string datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // context_key 目标行的定位键（LogRow.context_key），原样传回。
+  string context_key = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 2048
+  }];
+  // ts_ns 目标行的时间戳（LogRow.ts_ns）。
+  string ts_ns = 3 [(buf.validate.field).string.pattern = "^[0-9]{1,20}$"];
+  // id 目标行的行标识（LogRow.id）。
+  string id = 4 [(buf.validate.field).string.max_bytes = 512];
+  // before 目标行之前取多少行，0-100。
+  int32 before = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  // after 目标行之后取多少行，0-100。
+  int32 after = 6 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  // unmask 返回未脱敏的内容。需要「查看未脱敏内容」权限。
+  bool unmask = 7;
+}
+
+// GetLogContextResponse 查询日志上下文响应。
+message GetLogContextResponse {
+  // rows 上下文各行（按时间升序，含目标行）。
+  repeated LogRow rows = 1;
+  // dropped 因不在数据范围内被丢弃的行数。
+  int32 dropped = 2;
+  // truncated 是否有消息或字段被截断。
+  bool truncated = 3;
+}
+
+// CheckLogNativeRequest 原生查询权限检查请求。
+message CheckLogNativeRequest {}
+
+// CheckLogNativeResponse 原生查询权限检查响应。
+message CheckLogNativeResponse {}
+
+// CheckLogExportRequest 导出权限检查请求。
+message CheckLogExportRequest {}
+
+// CheckLogExportResponse 导出权限检查响应。
+message CheckLogExportResponse {}

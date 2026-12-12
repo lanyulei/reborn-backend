@@ -151,23 +151,27 @@ func (t *routerTx) ListSubscribers(ctx context.Context, bizID, eventType string)
 	return listSubscribers(ctx, t.tx, bizID, eventType)
 }
 
-// LookupUserEmails implements biz.RouterTx：显式收件里的平台用户 ID → 邮箱
-// （仅启用、未删、有邮箱的用户）。
-func (t *routerTx) LookupUserEmails(ctx context.Context, userIDs []string) (map[string]string, error) {
+// LookupUserContacts implements biz.RouterTx：显式收件里的平台用户 ID → 邮箱与手机号
+// （仅启用、未删、且两者至少有一个的用户）。
+func (t *routerTx) LookupUserContacts(ctx context.Context, userIDs []string) (map[string]biz.UserContact, error) {
 	rows, err := t.tx.Query(ctx,
-		`SELECT id::text, email FROM "system_user"
-		 WHERE id = ANY($1::uuid[]) AND delete_time IS NULL AND status = 1 AND email IS NOT NULL AND email <> ''`, userIDs)
+		`SELECT u.id::text, COALESCE(u.email, ''), COALESCE(u.phone, '') FROM "system_user" u
+		 WHERE u.id = ANY($1::uuid[]) AND u.delete_time IS NULL AND u.status = 1
+		   AND (COALESCE(u.email, '') <> '' OR COALESCE(u.phone, '') <> '')`, userIDs)
 	if err != nil {
-		return nil, fmt.Errorf("lookup user emails: %w", err)
+		return nil, fmt.Errorf("lookup user contacts: %w", err)
 	}
 	defer rows.Close()
-	out := make(map[string]string, len(userIDs))
+	out := make(map[string]biz.UserContact, len(userIDs))
 	for rows.Next() {
-		var id, email string
-		if err := rows.Scan(&id, &email); err != nil {
-			return nil, fmt.Errorf("scan user email: %w", err)
+		var (
+			id string
+			c  biz.UserContact
+		)
+		if err := rows.Scan(&id, &c.Email, &c.Phone); err != nil {
+			return nil, fmt.Errorf("scan user contact: %w", err)
 		}
-		out[id] = email
+		out[id] = c
 	}
 	return out, rows.Err()
 }
@@ -180,11 +184,11 @@ func insertDispatches(ctx context.Context, tx pgx.Tx, dispatches []*biz.Dispatch
 		return nil
 	}
 	const q = `INSERT INTO notify_dispatch (id, event_id, channel_id, recipient, template_id, content, status, attempts,
-		next_retry_time, last_error, send_key, create_time) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),$9,$10,now())`
+		next_retry_time, last_error, send_key, create_time, user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),$9,$10,now(),$11)`
 	batch := &pgx.Batch{}
 	for _, d := range dispatches {
 		batch.Queue(q, d.ID, d.EventID, d.ChannelID, d.Recipient, dbx.NilIfEmpty(d.TemplateID), dbx.NilIfEmptyBytes(d.Content),
-			d.Status, d.Attempts, dbx.NilIfEmpty(d.LastError), d.SendKey)
+			d.Status, d.Attempts, dbx.NilIfEmpty(d.LastError), d.SendKey, dbx.NilIfEmpty(d.UserID))
 	}
 	res := tx.SendBatch(ctx, batch)
 	for range dispatches {
@@ -200,7 +204,7 @@ func insertDispatches(ctx context.Context, tx pgx.Tx, dispatches []*biz.Dispatch
 // 事件模式匹配在 SQL 内完成（'*' / 精确 / 前缀通配）。
 func listSubscribers(ctx context.Context, tx pgx.Tx, bizID, eventType string) ([]biz.Subscriber, error) {
 	rows, err := tx.Query(ctx,
-		`SELECT s.user_id, COALESCE(u.email, ''), s.channel_prefs
+		`SELECT s.user_id, COALESCE(u.email, ''), COALESCE(u.phone, ''), s.channel_prefs
 		 FROM notify_subscription s
 		 JOIN "system_user" u ON u.id = s.user_id AND u.delete_time IS NULL AND u.status = 1
 		 WHERE s.biz_id = $1 AND s.enabled AND s.delete_time IS NULL
@@ -217,7 +221,7 @@ func listSubscribers(ctx context.Context, tx pgx.Tx, bizID, eventType string) ([
 			s   biz.Subscriber
 			raw []byte
 		)
-		if err := rows.Scan(&s.UserID, &s.Email, &raw); err != nil {
+		if err := rows.Scan(&s.UserID, &s.Email, &s.Phone, &raw); err != nil {
 			return nil, fmt.Errorf("scan subscriber: %w", err)
 		}
 		if err := json.Unmarshal(raw, &s.Prefs); err != nil {

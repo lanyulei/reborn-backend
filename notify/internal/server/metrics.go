@@ -27,6 +27,8 @@ type Metrics struct {
 	SendLatency metric.Float64Histogram
 	// IngressRequests 接入请求结果（result=ok|unauthorized|replayed|invalid|quota_exceeded|error）。
 	IngressRequests metric.Int64Counter
+	// Receipts 语音供应商回调的处理结果。
+	Receipts metric.Int64Counter
 	// IngressEvents 接入事件结果（result=accepted|deduplicated）。
 	IngressEvents metric.Int64Counter
 
@@ -64,6 +66,18 @@ func (m *Metrics) ObserveIngress(result string, n int) {
 	m.IngressEvents.Add(context.Background(), int64(n), metric.WithAttributes(attribute.String("result", result)))
 }
 
+// ObserveReceipt implements biz.ReceiptObserver：语音回调的处理结果计数。
+func (m *Metrics) ObserveReceipt(provider, result string) {
+	if m.Receipts == nil {
+		return
+	}
+	// provider 来自匿名请求的地址：只认已知的两家，其余归为 other，不让标签基数被外部撑大。
+	if provider != "aliyun" && provider != "tencent" {
+		provider = "other"
+	}
+	m.Receipts.Add(context.Background(), 1, metric.WithAttributes(attribute.String("provider", provider), attribute.String("result", result)))
+}
+
 // ObserveIngressRequest 接入请求结果计数（server 中间件调用）。
 func (m *Metrics) ObserveIngressRequest(result string) {
 	if m.IngressRequests == nil {
@@ -98,6 +112,9 @@ func NewMetrics(backlog biz.BacklogRepo, cfg *biz.ConfigCache) (*Metrics, func()
 		return nil, nil, err
 	}
 	if m.IngressEvents, err = meter.Int64Counter("notify_ingress_events_total", metric.WithDescription("ingress events by result (accepted|deduplicated)")); err != nil {
+		return nil, nil, err
+	}
+	if m.Receipts, err = meter.Int64Counter("notify_voice_receipts_total", metric.WithDescription("voice provider callbacks by provider and result (recorded|ack|redial|ignored|denied|malformed|error)")); err != nil {
 		return nil, nil, err
 	}
 	if err := m.registerGauges(meter, backlog, cfg); err != nil {

@@ -62,9 +62,9 @@ func retention(d *durationpb.Duration) time.Duration {
 func NewSet(c *conf.Pipeline, cfg *biz.ConfigCache, router *biz.RouterUsecase, sweeper *biz.SweeperUsecase,
 	sender *biz.SenderUsecase, dlq *biz.DlqUsecase, maintenance *biz.MaintenanceUsecase, relay *biz.RelayUsecase, locker biz.Locker,
 	health biz.ChannelHealthRepo, producerAuth *biz.ProducerAuth, ingress *biz.IngressUsecase, hooks *Hooks, logger *slog.Logger,
-	pc *kitconf.Plugin, plugins biz.PluginSyncer,
+	pc *kitconf.Plugin, plugins biz.PluginSyncer, telecom biz.TelecomGuard,
 ) (*Set, error) {
-	sender.WithHealth(health)
+	sender.WithHealth(health).WithTelecomGuard(telecom)
 	if err := cfg.Load(context.Background()); err != nil {
 		return nil, fmt.Errorf("initial config load: %w", err)
 	}

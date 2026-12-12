@@ -1,0 +1,366 @@
+syntax = "proto3";
+
+package system.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+import "buf/validate/validate.proto";
+import "system/v1/user.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/system/v1;v1";
+
+// MfaService 登录二次验证：动态口令（TOTP，RFC 6238）、通行密钥 / 安全密钥（WebAuthn）与一次性恢复码。
+//
+// 登录：口令登录、LDAP 登录、三方登录在第一步通过后，账号开启了二次验证时不签发令牌，而是返回 mfa_required 与一次性的
+// mfa_token（五分钟有效、至多试五次）；浏览器再凭 mfa_token 加一种验证方式调 CompleteMfaLogin 换取令牌。
+//
+// 管理：本人在「账号设置」里开启 / 移除验证方式。账号还没有任何验证方式时可以直接开启第一种；已经开启之后，
+// 增加、移除验证方式与重新生成恢复码都要先用现有的验证方式做一次验证（VerifyMyMfa）换取十分钟有效的 ticket。
+// 管理员可以重置他人的二次验证（UserService/ResetUserMfa），不能替他人开启。
+service MfaService {
+  // StartMfaLoginPasskey 登录第二步用通行密钥：凭 mfa_token 取 WebAuthn 断言选项（navigator.credentials.get 的入参）。
+  // mfa_token 无效 / 过期返回 MFA_CHALLENGE_INVALID；账号没有通行密钥或服务端未配置 WebAuthn 返回 MFA_UNAVAILABLE。
+  rpc StartMfaLoginPasskey(StartMfaLoginPasskeyRequest) returns (StartMfaLoginPasskeyResponse) {
+    option (system.v1.no_audit) = true;  // 匿名入口；登录结果记在 system_login_log
+    option (system.v1.perm) = "system.mfa.start_mfa_login_passkey";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 登录流程不经助手
+    option (google.api.http) = {
+      post: "/api/v1/login/mfa/passkey"
+      body: "*"
+    };
+  }
+  // CompleteMfaLogin 登录第二步：凭 mfa_token 与一种验证方式（动态口令 / 恢复码 / 通行密钥断言）换取双令牌。
+  // 验证不通过返回 MFA_CODE_INVALID（同一 mfa_token 还可再试，至多五次）；mfa_token 无效 / 过期 / 次数用尽 /
+  // 第一步之后口令被改过返回 MFA_CHALLENGE_INVALID（须从第一步重新登录）；失败次数过多返回 429。
+  rpc CompleteMfaLogin(CompleteMfaLoginRequest) returns (CompleteMfaLoginResponse) {
+    option (system.v1.no_audit) = true;  // 登录尝试记在 system_login_log
+    option (system.v1.perm) = "system.mfa.complete_mfa_login";
+    option (system.v1.anonymous) = true;
+    option (system.v1.no_tool) = true;  // 登录流程不经助手
+    option (google.api.http) = {
+      post: "/api/v1/login/mfa"
+      body: "*"
+    };
+  }
+  // GetMyMfa 当前登录用户的二次验证状态（自助接口）：已开启的验证方式、剩余恢复码数、部署是否要求开启。
+  rpc GetMyMfa(GetMyMfaRequest) returns (GetMyMfaResponse) {
+    option (system.v1.perm) = "system.mfa.get_my_mfa";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (google.api.http) = {
+      get: "/api/v1/me/mfa"
+    };
+  }
+  // StartMfaVerification 用通行密钥做管理前的验证：取 WebAuthn 断言选项与一次性 challenge（自助接口）。
+  rpc StartMfaVerification(StartMfaVerificationRequest) returns (StartMfaVerificationResponse) {
+    option (system.v1.perm) = "system.mfa.start_mfa_verification";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/verify/passkey"
+      body: "*"
+    };
+  }
+  // VerifyMyMfa 管理前的验证（自助接口）：用现有的一种验证方式换取十分钟有效的 ticket，之后的管理操作带上它。
+  // 验证不通过返回 MFA_CODE_INVALID；失败次数过多返回 429。
+  rpc VerifyMyMfa(VerifyMyMfaRequest) returns (VerifyMyMfaResponse) {
+    option (system.v1.perm) = "system.mfa.verify_my_mfa";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/verify"
+      body: "*"
+    };
+  }
+  // StartTotpEnrollment 开始绑定动态口令（自助接口）：生成密钥并返回 otpauth 地址（供验证器 App 扫码）；
+  // 此时还没有生效，须用 ConfirmTotpEnrollment 提交一次验证码确认。重复调用会换一个新密钥。已开启动态口令
+  // 返回 MFA_STATE_INVALID（先移除再重新绑定）；账号已有别的验证方式时须带 ticket。
+  rpc StartTotpEnrollment(StartTotpEnrollmentRequest) returns (StartTotpEnrollmentResponse) {
+    option (system.v1.perm) = "system.mfa.start_totp_enrollment";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/totp"
+      body: "*"
+    };
+  }
+  // ConfirmTotpEnrollment 确认绑定动态口令（自助接口）：提交验证器 App 上的当前验证码，通过后生效。
+  // 这是账号的第一种验证方式时，同时生成并返回恢复码（只在这一次应答里出现）。
+  rpc ConfirmTotpEnrollment(ConfirmTotpEnrollmentRequest) returns (ConfirmTotpEnrollmentResponse) {
+    option (system.v1.perm) = "system.mfa.confirm_totp_enrollment";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/totp/confirm"
+      body: "*"
+    };
+  }
+  // RemoveTotp 移除动态口令（自助接口，须带 ticket）。移除的是最后一种验证方式时，恢复码一并作废（二次验证关闭）。
+  rpc RemoveTotp(RemoveTotpRequest) returns (RemoveTotpResponse) {
+    option (system.v1.perm) = "system.mfa.remove_totp";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/totp/remove"
+      body: "*"
+    };
+  }
+  // StartPasskeyRegistration 开始登记通行密钥（自助接口）：返回 WebAuthn 创建选项（navigator.credentials.create
+  // 的入参）与一次性 challenge。服务端未配置 WebAuthn 返回 MFA_UNAVAILABLE；账号已有验证方式时须带 ticket；
+  // 一个账号至多登记 10 个。
+  rpc StartPasskeyRegistration(StartPasskeyRegistrationRequest) returns (StartPasskeyRegistrationResponse) {
+    option (system.v1.perm) = "system.mfa.start_passkey_registration";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/passkey"
+      body: "*"
+    };
+  }
+  // ConfirmPasskeyRegistration 完成登记通行密钥（自助接口）：提交浏览器返回的凭据。这是账号的第一种验证方式时，
+  // 同时生成并返回恢复码（只在这一次应答里出现）。
+  rpc ConfirmPasskeyRegistration(ConfirmPasskeyRegistrationRequest) returns (ConfirmPasskeyRegistrationResponse) {
+    option (system.v1.perm) = "system.mfa.confirm_passkey_registration";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/passkey/confirm"
+      body: "*"
+    };
+  }
+  // RemovePasskey 移除一个通行密钥（自助接口，须带 ticket）；不存在时同样成功。移除的是最后一种验证方式时，
+  // 恢复码一并作废（二次验证关闭）。
+  rpc RemovePasskey(RemovePasskeyRequest) returns (RemovePasskeyResponse) {
+    option (system.v1.perm) = "system.mfa.remove_passkey";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/passkey/{id}/remove"
+      body: "*"
+    };
+  }
+  // RegenerateRecoveryCodes 重新生成恢复码（自助接口，须带 ticket）：旧的全部作废，新的只在这一次应答里出现。
+  // 账号没有开启二次验证返回 MFA_STATE_INVALID。
+  rpc RegenerateRecoveryCodes(RegenerateRecoveryCodesRequest) returns (RegenerateRecoveryCodesResponse) {
+    option (system.v1.perm) = "system.mfa.regenerate_recovery_codes";
+    option (system.v1.self_service) = true;
+    option (system.v1.no_tool) = true;  // 二次验证只由本人在界面上操作
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/me/mfa/recovery-codes"
+      body: "*"
+    };
+  }
+}
+
+// StartMfaLoginPasskeyRequest 登录第二步取通行密钥断言选项的请求。
+message StartMfaLoginPasskeyRequest {
+  // mfa_token 登录第一步返回的一次性票据。
+  string mfa_token = 1 [(buf.validate.field).string = { min_len: 1, max_len: 128 }];
+}
+
+// StartMfaLoginPasskeyResponse 通行密钥断言选项。
+message StartMfaLoginPasskeyResponse {
+  // options WebAuthn 断言选项的 JSON 文本（PublicKeyCredentialRequestOptions 的 JSON 形态，二进制字段为 base64url）：
+  // 前端解析后交给 navigator.credentials.get({ publicKey })。
+  string options = 1;
+}
+
+// CompleteMfaLoginRequest 登录第二步请求：code 与 credential 恰好给一个。
+message CompleteMfaLoginRequest {
+  option (buf.validate.message).cel = {
+    id: "mfa.login.one_factor"
+    message: "exactly one of code and credential is required"
+    expression: "(this.code != '') != (this.credential != '')"
+  };
+
+  // mfa_token 登录第一步返回的一次性票据。
+  string mfa_token = 1 [(buf.validate.field).string = { min_len: 1, max_len: 128 }];
+  // code 验证器 App 上的 6 位动态口令，或一个恢复码（形如 xxxx-xxxx-xxxx-xxxx，大小写与中划线、空格不敏感）。
+  string code = 2 [(buf.validate.field).string.max_len = 64];
+  // credential 通行密钥断言的 JSON 文本（navigator.credentials.get 返回的 PublicKeyCredential 的 JSON 形态）。
+  string credential = 3 [(buf.validate.field).string.max_len = 16384];
+}
+
+// CompleteMfaLoginResponse 登录第二步响应（与 LoginResponse 同口径）。
+message CompleteMfaLoginResponse {
+  // access_token 短效访问令牌。
+  string access_token = 1;
+  // expires_in access_token 有效期，单位秒。
+  int64 expires_in = 2;
+  // refresh_token 刷新令牌原文，仅本次响应返回一次。
+  string refresh_token = 3;
+  // user 登录用户实体（不含密码）。
+  User user = 4;
+  // password_change_required 同 LoginResponse.password_change_required。
+  bool password_change_required = 5;
+  // recovery_codes_left 用恢复码登录时返回剩余可用的恢复码数（前端据此提醒补生成）；其它方式为 -1。
+  int32 recovery_codes_left = 6;
+}
+
+// Passkey 一个已登记的通行密钥 / 安全密钥。
+message Passkey {
+  // id 记录标识（移除时用）。
+  string id = 1;
+  // name 登记时起的名字（便于区分多把密钥）。
+  string name = 2;
+  // create_time 登记时间。
+  google.protobuf.Timestamp create_time = 3;
+  // last_used_time 最近一次用它通过验证的时间；从未用过为空。
+  google.protobuf.Timestamp last_used_time = 4;
+}
+
+// GetMyMfaRequest 查询本人二次验证状态的请求。
+message GetMyMfaRequest {}
+
+// GetMyMfaResponse 本人二次验证状态。
+message GetMyMfaResponse {
+  // enabled 是否已开启二次验证（至少有一种已生效的验证方式）。
+  bool enabled = 1;
+  // totp_enabled 是否已开启动态口令。
+  bool totp_enabled = 2;
+  // totp_time 动态口令的开启时间；未开启为空。
+  google.protobuf.Timestamp totp_time = 3;
+  // passkeys 已登记的通行密钥，按登记时间升序。
+  repeated Passkey passkeys = 4;
+  // recovery_codes_left 剩余可用的恢复码数。
+  int32 recovery_codes_left = 5;
+  // required 部署是否要求本账号开启二次验证（security.mfa.require）。
+  bool required = 6;
+  // totp_available 服务端是否可以绑定动态口令（需要配置了凭据加密主密钥）。
+  bool totp_available = 7;
+  // passkey_available 服务端是否配置了 WebAuthn（security.mfa.rp_id / rp_origins）；浏览器是否支持由前端自行判断。
+  bool passkey_available = 8;
+}
+
+// StartMfaVerificationRequest 用通行密钥做管理前验证的请求。
+message StartMfaVerificationRequest {}
+
+// StartMfaVerificationResponse 通行密钥断言选项与一次性 challenge。
+message StartMfaVerificationResponse {
+  // challenge 一次性票据（五分钟有效）：VerifyMyMfa 时与 credential 一起提交。
+  string challenge = 1;
+  // options WebAuthn 断言选项的 JSON 文本，同 StartMfaLoginPasskeyResponse.options。
+  string options = 2;
+}
+
+// VerifyMyMfaRequest 管理前验证的请求：code，或 challenge + credential，恰好给一种。
+message VerifyMyMfaRequest {
+  option (buf.validate.message).cel = {
+    id: "mfa.verify.one_factor"
+    message: "exactly one of code and (challenge + credential) is required"
+    expression: "(this.code != '') != (this.credential != '') && ((this.credential != '') == (this.challenge != ''))"
+  };
+
+  // code 6 位动态口令，或一个恢复码（用掉即作废）。
+  string code = 1 [(buf.validate.field).string.max_len = 64];
+  // challenge StartMfaVerification 返回的一次性票据。
+  string challenge = 2 [(buf.validate.field).string.max_len = 128];
+  // credential 通行密钥断言的 JSON 文本。
+  string credential = 3 [(buf.validate.field).string.max_len = 16384];
+}
+
+// VerifyMyMfaResponse 管理前验证的响应。
+message VerifyMyMfaResponse {
+  // ticket 管理票据：有效期内可用于多次管理操作；只在本次应答里出现。
+  string ticket = 1;
+  // expires_in ticket 有效期，单位秒。
+  int64 expires_in = 2;
+}
+
+// StartTotpEnrollmentRequest 开始绑定动态口令的请求。
+message StartTotpEnrollmentRequest {
+  // ticket 账号已有别的验证方式时必填（VerifyMyMfa 取得）。
+  string ticket = 1 [(buf.validate.field).string.max_len = 128];
+}
+
+// StartTotpEnrollmentResponse 待确认的动态口令密钥。
+message StartTotpEnrollmentResponse {
+  // secret 密钥的 Base32 文本（不能扫码时手工输入验证器 App）。
+  string secret = 1;
+  // uri otpauth://totp/… 地址：前端据此渲染二维码。
+  string uri = 2;
+}
+
+// ConfirmTotpEnrollmentRequest 确认绑定动态口令的请求。
+message ConfirmTotpEnrollmentRequest {
+  // code 验证器 App 上的当前 6 位验证码。
+  string code = 1 [(buf.validate.field).string.pattern = "^[0-9]{6}$"];
+}
+
+// ConfirmTotpEnrollmentResponse 确认绑定动态口令的响应。
+message ConfirmTotpEnrollmentResponse {
+  // recovery_codes 这是第一种验证方式时新生成的恢复码（只出现这一次，前端须提示用户保存）；否则为空。
+  repeated string recovery_codes = 1;
+}
+
+// RemoveTotpRequest 移除动态口令的请求。
+message RemoveTotpRequest {
+  // ticket 管理票据（VerifyMyMfa 取得）。
+  string ticket = 1 [(buf.validate.field).string = { min_len: 1, max_len: 128 }];
+}
+
+// RemoveTotpResponse 移除动态口令的响应。
+message RemoveTotpResponse {}
+
+// StartPasskeyRegistrationRequest 开始登记通行密钥的请求。
+message StartPasskeyRegistrationRequest {
+  // ticket 账号已有验证方式时必填（VerifyMyMfa 取得）。
+  string ticket = 1 [(buf.validate.field).string.max_len = 128];
+}
+
+// StartPasskeyRegistrationResponse WebAuthn 创建选项与一次性 challenge。
+message StartPasskeyRegistrationResponse {
+  // challenge 一次性票据（五分钟有效）：ConfirmPasskeyRegistration 时与 credential 一起提交。
+  string challenge = 1;
+  // options WebAuthn 创建选项的 JSON 文本（PublicKeyCredentialCreationOptions 的 JSON 形态，二进制字段为
+  // base64url）：前端解析后交给 navigator.credentials.create({ publicKey })。
+  string options = 2;
+}
+
+// ConfirmPasskeyRegistrationRequest 完成登记通行密钥的请求。
+message ConfirmPasskeyRegistrationRequest {
+  // challenge StartPasskeyRegistration 返回的一次性票据。
+  string challenge = 1 [(buf.validate.field).string = { min_len: 1, max_len: 128 }];
+  // credential 浏览器返回的凭据的 JSON 文本（navigator.credentials.create 返回的 PublicKeyCredential 的 JSON 形态）。
+  string credential = 2 [(buf.validate.field).string = { min_len: 1, max_len: 16384 }];
+  // name 给这把密钥起的名字，1-64 个字符。
+  string name = 3 [(buf.validate.field).string = { min_len: 1, max_len: 64 }];
+}
+
+// ConfirmPasskeyRegistrationResponse 完成登记通行密钥的响应。
+message ConfirmPasskeyRegistrationResponse {
+  // passkey 新登记的通行密钥。
+  Passkey passkey = 1;
+  // recovery_codes 这是第一种验证方式时新生成的恢复码（只出现这一次）；否则为空。
+  repeated string recovery_codes = 2;
+}
+
+// RemovePasskeyRequest 移除通行密钥的请求。
+message RemovePasskeyRequest {
+  // id 通行密钥记录标识，取自路径参数。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // ticket 管理票据（VerifyMyMfa 取得）。
+  string ticket = 2 [(buf.validate.field).string = { min_len: 1, max_len: 128 }];
+}
+
+// RemovePasskeyResponse 移除通行密钥的响应。
+message RemovePasskeyResponse {}
+
+// RegenerateRecoveryCodesRequest 重新生成恢复码的请求。
+message RegenerateRecoveryCodesRequest {
+  // ticket 管理票据（VerifyMyMfa 取得）。
+  string ticket = 1 [(buf.validate.field).string = { min_len: 1, max_len: 128 }];
+}
+
+// RegenerateRecoveryCodesResponse 新的恢复码。
+message RegenerateRecoveryCodesResponse {
+  // recovery_codes 新生成的恢复码（只出现这一次）。
+  repeated string recovery_codes = 1;
+}

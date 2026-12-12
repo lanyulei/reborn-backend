@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deps-update.sh — 各模块的依赖升级（make deps-update）。
-#   scripts/deps-update.sh [模块目录 ...]      缺省：kit core notify cmdb monitor job k8s ai（kit 先于其它模块）
+#   scripts/deps-update.sh [模块目录 ...]      缺省：kit core notify cmdb monitor job k8s ai telemetry（kit 先于其它模块）
 #   DEPS_UPDATE_MODE=all scripts/deps-update.sh  先尝试 go get -u -t ./...（连间接依赖一起升），不行再退回缺省做法
 #   DEPS_UPDATE_RETRIES=4                        网络抖动（代理连接重置 / 超时）的重试次数，间隔 5s 递增
 #   DEPS_UPDATE_PARALLEL=3                       kit 之后的模块并行升级的路数（1 = 串行）。kit 必须先升完：其它模块经
@@ -16,7 +16,7 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-modules=("$@"); (( ${#modules[@]} )) || modules=(kit core notify cmdb monitor job k8s ai)
+modules=("$@"); (( ${#modules[@]} )) || modules=(kit core notify cmdb monitor job k8s ai telemetry)
 MODE=${DEPS_UPDATE_MODE:-direct}
 
 # transient 报错是不是网络抖动（代理连接被重置 / 超时 / 握手失败）：这类错误重试几次就过，不算升级失败。

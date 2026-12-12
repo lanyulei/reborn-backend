@@ -27,6 +27,9 @@ const (
 	// LoginResultExternalFailed 三方登录（跳转授权）没有完成：授权状态无效 / 过期 / 已用过，或向身份源换取身份失败。
 	// 这时还不知道是谁（没有登录名）；对外统一 EXTERNAL_AUTH_FAILED。
 	LoginResultExternalFailed int32 = 7
+	// LoginResultMfaFailed 第一步（口令 / LDAP / 三方）已通过，第二步的二次验证没有通过（动态口令 / 恢复码不对，
+	// 或通行密钥断言校验失败）。
+	LoginResultMfaFailed int32 = 8
 )
 
 // LoginLog 是登录日志领域模型（DO）：append-only 审计，仅由 AuthUsecase.Login

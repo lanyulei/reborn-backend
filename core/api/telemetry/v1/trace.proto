@@ -1,0 +1,226 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetryTraceService 链路检索。鉴权、数据范围、并发闸、审计的顺序与日志检索相同；数据范围对链路的含义是：
+// 列表里只出现至少有一个范围内 span 的链路，详情里范围外的 span 被隐藏（hidden_spans 给出数量）。
+service TelemetryTraceService {
+  // SearchTraces 检索链路（按开始时间倒序）。
+  rpc SearchTraces(SearchTracesRequest) returns (SearchTracesResponse) {
+    option (system.v1.perm) = "telemetry.trace.search_traces";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/trace/search"
+      body: "*"
+    };
+    option (system.v1.title) = "检索链路";
+  }
+  // GetTrace 查询一条链路的全部 span（至多 5000 个）。链路不存在或没有任何范围内的 span 返回 404
+  // TELEMETRY_NOT_FOUND（两者不区分，不泄露链路是否存在）。
+  rpc GetTrace(GetTraceRequest) returns (GetTraceResponse) {
+    option (system.v1.perm) = "telemetry.trace.get_trace";
+    option (google.api.http) = {get: "/api/v1/telemetry/trace/{trace_id}"};
+    option (system.v1.title) = "查询链路详情";
+  }
+  // ListTraceServices 数据源里出现过的服务名（至多 500 个；受数据范围约束：范围按 service 限定时只返回范围内的）。
+  rpc ListTraceServices(ListTraceServicesRequest) returns (ListTraceServicesResponse) {
+    option (system.v1.perm) = "telemetry.trace.list_trace_services";
+    option (google.api.http) = {get: "/api/v1/telemetry/trace-service"};
+    option (system.v1.title) = "查询链路服务列表";
+  }
+  // ListTraceOperations 某个服务的操作名（至多 500 个）。
+  rpc ListTraceOperations(ListTraceOperationsRequest) returns (ListTraceOperationsResponse) {
+    option (system.v1.perm) = "telemetry.trace.list_trace_operations";
+    option (google.api.http) = {get: "/api/v1/telemetry/trace-operation"};
+    option (system.v1.title) = "查询链路操作列表";
+  }
+}
+
+// SearchTracesRequest 检索链路请求。
+message SearchTracesRequest {
+  option (buf.validate.message).cel = {
+    id: "telemetry.search_traces.time_range"
+    message: "to_ms must be after from_ms"
+    expression: "this.to_ms > this.from_ms"
+  };
+
+  // datasource_id 数据源唯一标识（链路类型）。
+  string datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // from_ms 开始时间（含），Unix 毫秒。
+  int64 from_ms = 2 [(buf.validate.field).int64.gt = 0];
+  // to_ms 结束时间（不含），Unix 毫秒；跨度不得超过数据源的 max_range_hours。
+  int64 to_ms = 3 [(buf.validate.field).int64.gt = 0];
+  // service 服务名，可选。
+  string service = 4 [(buf.validate.field).string.max_bytes = 255];
+  // operation 操作名，可选。
+  string operation = 5 [(buf.validate.field).string.max_bytes = 1024];
+  // min_duration_ms 最短耗时毫秒，可选。
+  int64 min_duration_ms = 6 [(buf.validate.field).int64.gte = 0];
+  // max_duration_ms 最长耗时毫秒，可选；给出时不得小于 min_duration_ms。
+  int64 max_duration_ms = 7 [(buf.validate.field).int64.gte = 0];
+  // status 状态过滤：0=全部 1=仅含错误的链路。
+  int32 status = 8 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      1
+    ]
+  }];
+  // tags 标签过滤（全部满足），至多 10 个；键是 span 的属性名。
+  map<string, string> tags = 9 [(buf.validate.field).map = {
+    max_pairs: 10
+    keys: {
+      string: {
+        min_len: 1
+        max_len: 128
+        pattern: "^[A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127}$"
+      }
+    }
+    values: {
+      string: {max_bytes: 1024}
+    }
+  }];
+  // limit 返回条数；不传取 20，至多 100。
+  int32 limit = 10 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+}
+
+// TraceServiceCount 链路里一个服务的 span 数。
+message TraceServiceCount {
+  // name 服务名。
+  string name = 1;
+  // span_count span 数。
+  int32 span_count = 2;
+}
+
+// TraceSummary 链路摘要。
+message TraceSummary {
+  // trace_id 链路 ID。
+  string trace_id = 1;
+  // root_service 根 span 的服务名。
+  string root_service = 2;
+  // root_operation 根 span 的操作名。
+  string root_operation = 3;
+  // start_ns 开始时间，Unix 纳秒的十进制字符串。
+  string start_ns = 4;
+  // duration_ns 总耗时纳秒的十进制字符串。
+  string duration_ns = 5;
+  // span_count span 总数。
+  int32 span_count = 6;
+  // error_count 出错的 span 数。
+  int32 error_count = 7;
+  // services 各服务的 span 数。
+  repeated TraceServiceCount services = 8;
+}
+
+// SearchTracesResponse 检索链路响应。
+message SearchTracesResponse {
+  // traces 链路摘要。
+  repeated TraceSummary traces = 1;
+  // dropped 因没有任何范围内 span 被丢弃的链路数。
+  int32 dropped = 2;
+  // took_ms 查询耗时毫秒。
+  int32 took_ms = 3;
+}
+
+// TraceSpanEvent span 上的事件。
+message TraceSpanEvent {
+  // ts_ns 事件时间，Unix 纳秒的十进制字符串。
+  string ts_ns = 1;
+  // name 事件名。
+  string name = 2;
+  // attributes 事件属性（值已脱敏）。
+  map<string, string> attributes = 3;
+}
+
+// TraceSpan 一个 span。
+message TraceSpan {
+  // span_id span ID。
+  string span_id = 1;
+  // parent_span_id 父 span ID；根 span 为空（父 span 被隐藏时前端按孤儿节点展示）。
+  string parent_span_id = 2;
+  // service 服务名。
+  string service = 3;
+  // operation 操作名。
+  string operation = 4;
+  // start_ns 开始时间，Unix 纳秒的十进制字符串。
+  string start_ns = 5;
+  // duration_ns 耗时纳秒的十进制字符串。
+  string duration_ns = 6;
+  // error 是否出错。
+  bool error = 7;
+  // kind span 类型：server / client / producer / consumer / internal。
+  string kind = 8;
+  // attributes span 属性（值已脱敏）。
+  map<string, string> attributes = 9;
+  // resource 资源属性（值已脱敏）。
+  map<string, string> resource = 10;
+  // events 事件。
+  repeated TraceSpanEvent events = 11;
+}
+
+// GetTraceRequest 查询链路详情请求。
+message GetTraceRequest {
+  // trace_id 链路 ID，1-64 位十六进制。
+  string trace_id = 1 [(buf.validate.field).string.pattern = "^[0-9a-fA-F]{1,64}$"];
+  // datasource_id 数据源唯一标识（链路类型）。
+  string datasource_id = 2 [(buf.validate.field).string.uuid = true];
+  // from_ms 查找范围的开始时间，Unix 毫秒，可选（给出可以加快 Tempo 的查找）。
+  int64 from_ms = 3 [(buf.validate.field).int64.gte = 0];
+  // to_ms 查找范围的结束时间，Unix 毫秒，可选。
+  int64 to_ms = 4 [(buf.validate.field).int64.gte = 0];
+  // unmask 返回未脱敏的属性。需要「查看未脱敏内容」权限。
+  bool unmask = 5;
+}
+
+// GetTraceResponse 查询链路详情响应。
+message GetTraceResponse {
+  // trace_id 链路 ID。
+  string trace_id = 1;
+  // spans 范围内的 span（至多 5000 个）。
+  repeated TraceSpan spans = 2;
+  // hidden_spans 因不在数据范围内被隐藏的 span 数。
+  int32 hidden_spans = 3;
+  // truncated span 数是否超过上限被截断。
+  bool truncated = 4;
+}
+
+// ListTraceServicesRequest 查询链路服务列表请求。
+message ListTraceServicesRequest {
+  // datasource_id 数据源唯一标识（链路类型）。
+  string datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // from_ms 开始时间，Unix 毫秒，可选（Jaeger 不支持按时间过滤服务列表，会忽略）。
+  int64 from_ms = 2 [(buf.validate.field).int64.gte = 0];
+  // to_ms 结束时间，Unix 毫秒，可选。
+  int64 to_ms = 3 [(buf.validate.field).int64.gte = 0];
+}
+
+// ListTraceServicesResponse 查询链路服务列表响应。
+message ListTraceServicesResponse {
+  // services 服务名（字典序）。
+  repeated string services = 1;
+}
+
+// ListTraceOperationsRequest 查询链路操作列表请求。
+message ListTraceOperationsRequest {
+  // datasource_id 数据源唯一标识（链路类型）。
+  string datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // service 服务名。
+  string service = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 255
+  }];
+}
+
+// ListTraceOperationsResponse 查询链路操作列表响应。
+message ListTraceOperationsResponse {
+  // operations 操作名（字典序）。
+  repeated string operations = 1;
+}

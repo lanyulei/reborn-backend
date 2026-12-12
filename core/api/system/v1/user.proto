@@ -49,6 +49,18 @@ service UserService {
     };
     option (system.v1.title) = "重置用户密码";
   }
+  // ResetUserMfa 管理员重置用户的登录二次验证：清除其全部验证方式与恢复码，并登出其全部会话（用户丢失验证器 /
+  // 密钥且恢复码用尽时的找回途径）。口径与重置密码相同：不接受对本人操作；重置超级管理员须由超级管理员操作；
+  // 非超管只能重置「权限不高于自己」的账号。部署要求开启二次验证时，该用户下次登录后须重新开启。
+  rpc ResetUserMfa(ResetUserMfaRequest) returns (ResetUserMfaResponse) {
+    option (system.v1.perm) = "system.user.reset_user_mfa";
+    option (system.v1.no_tool) = true;  // 降低他人账号的登录保护：只由管理员在界面上操作
+    option (google.api.http) = {
+      post: "/api/v1/system/user/{id}/mfa/reset"
+      body: "*"
+    };
+    option (system.v1.title) = "重置用户二次验证";
+  }
   // DeleteUser 删除用户（软删），并物理删除其全部角色绑定。
   rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse) {
     option (system.v1.perm) = "system.user.delete_user";
@@ -118,6 +130,8 @@ message User {
   string avatar = 11;
   // depts 所属部门（主部门在前）；仅用户详情与用户列表填充。
   repeated UserDept depts = 12;
+  // mfa_enabled 是否已开启登录二次验证；仅用户详情与用户列表填充。
+  bool mfa_enabled = 13;
 }
 
 // UserDeptAssignment 用户所属部门整组替换载荷（空列表 = 不属于任何部门）。
@@ -248,6 +262,15 @@ message ResetUserPasswordRequest {
 
 // ResetUserPasswordResponse 重置用户密码响应。
 message ResetUserPasswordResponse {}
+
+// ResetUserMfaRequest 重置用户二次验证请求。
+message ResetUserMfaRequest {
+  // id 用户唯一标识，取自路径参数。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// ResetUserMfaResponse 重置用户二次验证响应。
+message ResetUserMfaResponse {}
 
 // DeleteUserRequest 删除用户请求。
 message DeleteUserRequest {

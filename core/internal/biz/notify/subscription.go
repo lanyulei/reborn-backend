@@ -20,6 +20,9 @@ var subscribableChannelTypes = map[string]struct{}{
 	ChannelTypeDingtalk: {},
 	ChannelTypeWecom:    {},
 	ChannelTypeFeishu:   {},
+	// 短信 / 语音：只有开关，号码取用户资料里的手机号（不接受自填号码——否则可以借平台给任意号码发短信、打电话）。
+	ChannelTypeSMS:   {},
+	ChannelTypeVoice: {},
 }
 
 // SubscriptionPref 单渠道订阅偏好：恰其一为「正取值」——Subscribed=true
@@ -123,6 +126,10 @@ func validateChannelPrefs(prefs ChannelPrefs) error {
 		// email 地址取用户资料，无目标群概念。
 		if channelType == ChannelTypeEmail && pref.Target != "" {
 			return fmt.Errorf("%w: email pref does not take a target", ErrSubscriptionInvalid)
+		}
+		// 短信 / 语音同样只有开关：号码取用户资料里的手机号，不接受自填。
+		if IsTelecomChannel(channelType) && pref.Target != "" {
+			return fmt.Errorf("%w: %s pref does not take a target (the number comes from the user profile)", ErrSubscriptionInvalid, channelType)
 		}
 	}
 	return nil

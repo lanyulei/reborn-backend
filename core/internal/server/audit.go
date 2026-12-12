@@ -57,6 +57,22 @@ var auditSecretField = regexp.MustCompile(`(?i)^(password|passwd|secret|secrets|
 	`access_token|refresh_token|bearer_token|id_token|client_secret|become_secret|webhook_secret|plain|plaintext)$|` +
 	`(_password|_passwd|_secret|_token)$`)
 
+// auditMfaFile / auditMfaSecretField 二次验证接口（system/v1/mfa.proto）的请求里另有三个要打码的字段：code 可能是
+// 恢复码，ticket 在有效期内可重复使用，challenge 是一次性凭证。这几个名字在别的接口里是业务字段（部门编码等），所以
+// 只对这个文件里的消息生效，不并进上面的通用清单。由 TestAuditMasksMfaRequests 把关：该服务的请求里新加字符串字段时
+// 要么打码、要么显式列为可记录。
+const auditMfaFile = "system/v1/mfa.proto"
+
+var auditMfaSecretField = map[protoreflect.Name]bool{"code": true, "ticket": true, "challenge": true}
+
+// auditSecret 这个字段的取值是否不得进审计。
+func auditSecret(fd protoreflect.FieldDescriptor) bool {
+	if auditSecretField.MatchString(string(fd.Name())) {
+		return true
+	}
+	return auditMfaSecretField[fd.Name()] && fd.ParentFile().Path() == auditMfaFile
+}
+
 // auditSecretKey map 键名（请求头、Struct 字段、extra 配置）的打码规则：键名风格不定（X-API-Key / PRIVATE-TOKEN /
 // apiKey），按连字符 / 下划线 / 点分段，任一段像凭据就整条打码；宁可多打。
 var auditSecretKey = regexp.MustCompile(`(?i)(^|[_\-.])(api[_-]?key|key|token|secret|password|passwd|auth|authorization|credential|credentials|signature|sign|cookie)([_\-.]|$)`)
@@ -188,7 +204,7 @@ func maskMessage(m protoreflect.Message) {
 			}
 			return true
 		}
-		if auditSecretField.MatchString(string(fd.Name())) {
+		if auditSecret(fd) {
 			switch {
 			case fd.IsList():
 				m.Clear(fd)

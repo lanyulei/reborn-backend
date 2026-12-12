@@ -29,6 +29,7 @@ import (
 	oncallv1 "github.com/lanyulei/reborn/backend/core/api/oncall/v1"
 	pluginv1 "github.com/lanyulei/reborn/backend/core/api/plugin/v1"
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
+	telemetryv1 "github.com/lanyulei/reborn/backend/core/api/telemetry/v1"
 	ticketv1 "github.com/lanyulei/reborn/backend/core/api/ticket/v1"
 	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
 
@@ -68,6 +69,7 @@ var Files = []protoreflect.FileDescriptor{
 	v1.File_system_v1_system_config_proto,
 	v1.File_system_v1_login_log_proto,
 	v1.File_system_v1_identity_proto,
+	v1.File_system_v1_mfa_proto,
 	v1.File_system_v1_operation_log_proto,
 	v1.File_system_v1_status_proto,
 	notifyv1.File_notify_v1_channel_proto,
@@ -155,6 +157,16 @@ var Files = []protoreflect.FileDescriptor{
 	cicdv1.File_cicd_v1_drift_proto,
 	cicdv1.File_cicd_v1_assist_proto,
 	cicdv1.File_cicd_v1_debug_proto,
+	telemetryv1.File_telemetry_v1_datasource_proto,
+	telemetryv1.File_telemetry_v1_log_proto,
+	telemetryv1.File_telemetry_v1_trace_proto,
+	telemetryv1.File_telemetry_v1_scope_proto,
+	telemetryv1.File_telemetry_v1_link_proto,
+	telemetryv1.File_telemetry_v1_mask_proto,
+	telemetryv1.File_telemetry_v1_saved_query_proto,
+	telemetryv1.File_telemetry_v1_audit_proto,
+	telemetryv1.File_telemetry_v1_setting_proto,
+	telemetryv1.File_telemetry_v1_collect_proto,
 }
 
 // Entry 一个接口操作。

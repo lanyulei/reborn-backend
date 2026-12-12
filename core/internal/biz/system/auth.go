@@ -110,6 +110,7 @@ type AuthUsecase struct {
 	log            *slog.Logger
 	dummyHash      string // 防枚举时序对齐用的占位 PHC 串，构造时一次性生成
 	limiter        *loginLimiter
+	mfa            *MfaGate
 }
 
 // AuthDeps 登录认证用例的依赖。
@@ -123,7 +124,9 @@ type AuthDeps struct {
 	LoginLogWriter LoginLogWriter
 	// LoginThrottle 登录失败计数的共享存储；nil = 只用进程内计数（单元测试）。
 	LoginThrottle LoginThrottleStore
-	Logger        *slog.Logger
+	// Mfa 登录二次验证的判定；nil = 没有二次验证（单元测试）：第一步通过即签发令牌。
+	Mfa    *MfaGate
+	Logger *slog.Logger
 }
 
 // NewAuthUsecase new an AuthUsecase. 构造时预生成占位哈希（一次 Argon2id 开销），
@@ -144,6 +147,7 @@ func NewAuthUsecase(d AuthDeps) (*AuthUsecase, error) {
 		log:            d.Logger,
 		dummyHash:      dummyHash,
 		limiter:        newLoginLimiter().shared(d.LoginThrottle, d.Logger),
+		mfa:            d.Mfa,
 	}, nil
 }
 
@@ -152,6 +156,9 @@ func NewAuthUsecase(d AuthDeps) (*AuthUsecase, error) {
 // 密码错误统一 ErrInvalidCredentials（用户不存在时仍执行一次等代价的 Argon2id
 // 校验对齐时序）；凭据正确但账号非可用状态返回 ErrAccountDisabled。
 // 出参任何路径不落密码与令牌。
+// 账号开启了二次验证时不签发令牌：返回的 error 是 *MfaRequired（AsMfaRequired 取出，带第二步用的票据），登录日志
+// 留到第二步完成时再落（见 MfaUsecase.CompleteLogin）。部署要求开启二次验证而账号还没有开启时照常签发，并回填
+// User.MfaEnrollmentRequired（拦截在授权链路上，见 MfaGate.Required）。
 // 口令仍是迁移预置的初始口令时回填 User.PasswordChangeRequired（仅提示前端引导改密，不影响登录成败）。
 // ip/userAgent 由 service 层从传输上下文提取后传入（本层不触 transport）。
 // 登录审计：成功与各认证失败路径均落登录日志（细分结果仅存审计表，对外口径
@@ -207,6 +214,11 @@ func (uc *AuthUsecase) Login(ctx context.Context, username, password, ip, userAg
 		uc.recordLogin(ctx, &LoginLog{UserID: u.ID, Username: username, Result: LoginResultAccountDisabled, IP: ip, UserAgent: userAgent})
 		return nil, nil, ErrAccountDisabled
 	}
+	if pending, err := uc.mfa.begin(ctx, u); err != nil {
+		return nil, nil, err
+	} else if pending != nil {
+		return nil, nil, pending
+	}
 	pair, err := uc.issueTokens(ctx, u, time.Now())
 	if err != nil {
 		uc.recordLogin(ctx, &LoginLog{UserID: u.ID, Username: username, Result: LoginResultTokenIssueFailed, IP: ip, UserAgent: userAgent})
@@ -214,6 +226,8 @@ func (uc *AuthUsecase) Login(ctx context.Context, username, password, ip, userAg
 	}
 	uc.recordLogin(ctx, &LoginLog{UserID: u.ID, Username: username, Result: LoginResultSuccess, IP: ip, UserAgent: userAgent})
 	u.PasswordChangeRequired = isPresetPassword(u.Password)
+	// 走到这里的账号没有开启二次验证（开启了的已在上面转入第二步）：只看强制范围是否涵盖它。
+	u.MfaEnrollmentRequired = uc.mfa.Enforced() && uc.mfa.settings.appliesTo(u.IsAdmin)
 	u.Password = ""
 	return u, pair, nil
 }
@@ -333,13 +347,19 @@ func (uc *AuthUsecase) Logout(ctx context.Context, userID string) error {
 // Profile 查询当前登录用户信息及绑定角色；用户不存在返回 ErrUserNotFound。
 // 有效授权并集由 AuthzUsecase（接口操作）与 PermissionUsecase（菜单/元素
 // 直接授权）口径提供，认证域不再自行计算。
-// 口令仍是迁移预置的初始口令时回填 User.PasswordChangeRequired（与 Login 同口径）。
+// 口令仍是迁移预置的初始口令时回填 User.PasswordChangeRequired（与 Login 同口径）；同时回填二次验证的两个提示位。
 func (uc *AuthUsecase) Profile(ctx context.Context, userID string) (*User, []*Role, error) {
 	u, err := uc.userReader.GetUser(ctx, userID)
 	if err != nil {
 		return nil, nil, err
 	}
 	u.PasswordChangeRequired = uc.presetPassword(ctx, u)
+	// 提示位：读不到时按「否」并记日志（真正的拦截在授权链路上，见 MfaGate.Required），不拖垮本接口。
+	if enabled, required, merr := uc.mfa.state(ctx, u); merr != nil {
+		uc.log.WarnContext(ctx, "read mfa state failed", "error", merr, "user_id", u.ID)
+	} else {
+		u.MfaEnabled, u.MfaEnrollmentRequired = enabled, required
+	}
 	roles, err := uc.roles.ListUserRoles(ctx, userID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list user roles: %w", err)

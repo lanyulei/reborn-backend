@@ -23,6 +23,8 @@ const (
 	DispatchStatusFailed = notifycontract.DispatchFailed
 	// DispatchStatusDead 重试超限转死信（终态，可重放）。
 	DispatchStatusDead = notifycontract.DispatchDead
+	// DispatchStatusSkipped 已跳过（终态）：没有发出也不是故障——同一号码刚通知过，或事件已被认领 / 恢复。
+	DispatchStatusSkipped = notifycontract.DispatchSkipped
 )
 
 // Dispatch 发送任务领域模型（DO）：notify_dispatch 运行表一行的排障视图
@@ -44,6 +46,10 @@ type Dispatch struct {
 	LastError  string
 	SendKey    string
 	CreateTime time.Time
+	// UserID 收件号码对应的平台用户（短信 / 语音渠道按用户解析出号码时有值）。
+	UserID string
+	// Receipts 供应商回执（语音渠道的通话结果与按键），按时间升序；用例层回填。
+	Receipts []*Receipt
 }
 
 // DispatchFilter 发送任务过滤条件（设计 §6.1：事件下钻/渠道/状态/时间
@@ -68,6 +74,8 @@ type DispatchRepo interface {
 	ListDispatches(ctx context.Context, filter DispatchFilter, page, pageSize int64) ([]*Dispatch, int64, error)
 	// GetDispatch 按 ID 查询发送任务；不存在返回 ErrDispatchNotFound。
 	GetDispatch(ctx context.Context, id string) (*Dispatch, error)
+	// ReceiptsOf 一批任务的供应商回执（一条查询；没有回执的任务不在结果里），各自按时间升序。
+	ReceiptsOf(ctx context.Context, dispatchIDs []string) (map[string][]*Receipt, error)
 }
 
 // DispatchUsecase 发送任务查询用例：纯读编排（分页规整后委托仓储）。
@@ -82,11 +90,38 @@ func NewDispatchUsecase(repo DispatchRepo) *DispatchUsecase {
 
 // Get 查询发送任务详情。
 func (uc *DispatchUsecase) Get(ctx context.Context, id string) (*Dispatch, error) {
-	return uc.repo.GetDispatch(ctx, id)
+	d, err := uc.repo.GetDispatch(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return d, uc.fillReceipts(ctx, []*Dispatch{d})
+}
+
+// fillReceipts 给一页任务回填供应商回执（一条查询，不逐行查）。
+func (uc *DispatchUsecase) fillReceipts(ctx context.Context, items []*Dispatch) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, len(items))
+	for i, d := range items {
+		ids[i] = d.ID
+	}
+	receipts, err := uc.repo.ReceiptsOf(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, d := range items {
+		d.Receipts = receipts[d.ID]
+	}
+	return nil
 }
 
 // List 分页查询发送任务；分页参数先规整再委托仓储。
 func (uc *DispatchUsecase) List(ctx context.Context, filter DispatchFilter, page, pageSize int64) ([]*Dispatch, int64, error) {
 	page, pageSize = paging.Normalize(page, pageSize)
-	return uc.repo.ListDispatches(ctx, filter, page, pageSize)
+	items, total, err := uc.repo.ListDispatches(ctx, filter, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, uc.fillReceipts(ctx, items)
 }

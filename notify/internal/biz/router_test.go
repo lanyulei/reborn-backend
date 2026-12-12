@@ -19,6 +19,7 @@ type routerTxStub struct {
 	subsErr     error
 	subsCalls   int
 	users       map[string]string // 用户ID → 邮箱（显式收件解析）
+	phones      map[string]string // 用户ID → 手机号
 	// failedGroups 记录 FailAggregatedEvents 调用（汇总发不出去的聚合组）。
 	failedGroups []failedGroup
 }
@@ -68,11 +69,11 @@ func (s *routerTxStub) ListSubscribers(context.Context, string, string) ([]Subsc
 	return s.subscribers, s.subsErr
 }
 
-func (s *routerTxStub) LookupUserEmails(_ context.Context, ids []string) (map[string]string, error) {
-	out := map[string]string{}
+func (s *routerTxStub) LookupUserContacts(_ context.Context, ids []string) (map[string]UserContact, error) {
+	out := map[string]UserContact{}
 	for _, id := range ids {
-		if email, ok := s.users[id]; ok {
-			out[id] = email
+		if c := (UserContact{Email: s.users[id], Phone: s.phones[id]}); c.Email != "" || c.Phone != "" {
+			out[id] = c
 		}
 	}
 	return out, nil

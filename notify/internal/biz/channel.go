@@ -22,6 +22,10 @@ type RenderedMessage struct {
 	Recipient string
 	SendKey   string
 	Agg       *AggContext
+	// DispatchID 发送任务 ID（短信 / 语音渠道把它带给供应商，回执凭它对回任务）。
+	DispatchID string
+	// EventTime 事件产生时间。
+	EventTime time.Time
 }
 
 // SendResult 适配器返回：ProviderMsgID 渠道侧标识（可空）；Retryable=false
@@ -31,6 +35,9 @@ type SendResult struct {
 	Retryable     bool
 	// RetryAfter 对端建议的重试间隔（HTTP Retry-After；0 = 无建议），仅 Retryable 时有意义。
 	RetryAfter time.Duration
+	// Uncertain 请求已经发给对端但没拿到应答（超时 / 连接中断）：发没发出去不确定。只有「重复一次比漏一次更糟」的
+	// 渠道（语音外呼）会置它——此时 Retryable 为 false（不自动重试，进死信等人处理），但仍计入渠道健康（熔断）。
+	Uncertain bool
 }
 
 // ChannelSender 渠道适配器窄接口（设计 §4.6）：biz 定义，data/channel 实现；

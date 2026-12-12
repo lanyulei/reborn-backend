@@ -22,6 +22,8 @@ var ProviderSet = wire.NewSet(
 	NewDeliveryLogRepo,
 	NewDeadLetterRepo,
 	NewChannelHealthRepo,
+	NewReceiptRepo,
+	wire.Bind(new(biz.ReceiptRepo), new(*receiptRepo)),
 	wire.Bind(new(biz.ChannelRepo), new(*channelRepo)),
 	wire.Bind(new(biz.PluginUsageRepo), new(*channelRepo)),
 	wire.Bind(new(biz.ChannelHealthRepo), new(*channelHealthRepo)),

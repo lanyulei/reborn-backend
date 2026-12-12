@@ -651,7 +651,8 @@ func (uc *ExternalAuthUsecase) Unbind(ctx context.Context, userID, code string) 
 }
 
 // loginResolved 身份已由外部身份源确认：按用户 ID 签发双令牌并落登录日志。账号状态与令牌落库的并发保护
-// 与口令登录同口径（issueTokens 以当前口令哈希为条件插入）。
+// 与口令登录同口径（issueTokens 以当前口令哈希为条件插入）。账号开启了二次验证时不签发令牌，返回 *MfaRequired
+// （与 Login 同口径）。
 func (uc *AuthUsecase) loginResolved(ctx context.Context, userID, ip, userAgent string) (*User, *TokenPair, error) {
 	u, err := uc.userReader.GetUser(ctx, userID)
 	if err != nil {
@@ -672,6 +673,12 @@ func (uc *AuthUsecase) loginResolved(ctx context.Context, userID, ip, userAgent 
 		uc.recordLogin(ctx, &LoginLog{UserID: cred.ID, Username: cred.Username, Result: LoginResultAccountDisabled, IP: ip, UserAgent: userAgent})
 		return nil, nil, ErrAccountDisabled
 	}
+	// 外部身份源确认的只是第一步：账号开启了二次验证时同样转入第二步（不按身份源豁免）。
+	if pending, err := uc.mfa.begin(ctx, cred); err != nil {
+		return nil, nil, err
+	} else if pending != nil {
+		return nil, nil, pending
+	}
 	pair, err := uc.issueTokens(ctx, cred, time.Now())
 	if err != nil {
 		uc.recordLogin(ctx, &LoginLog{UserID: cred.ID, Username: cred.Username, Result: LoginResultTokenIssueFailed, IP: ip, UserAgent: userAgent})
@@ -682,6 +689,7 @@ func (uc *AuthUsecase) loginResolved(ctx context.Context, userID, ip, userAgent 
 		return nil, nil, err
 	}
 	uc.recordLogin(ctx, &LoginLog{UserID: cred.ID, Username: cred.Username, Result: LoginResultSuccess, IP: ip, UserAgent: userAgent})
+	cred.MfaEnrollmentRequired = uc.mfa.Enforced() && uc.mfa.settings.appliesTo(cred.IsAdmin)
 	cred.Password = ""
 	return cred, pair, nil
 }

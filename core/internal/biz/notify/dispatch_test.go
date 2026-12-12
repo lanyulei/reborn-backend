@@ -10,6 +10,7 @@ import (
 // 过滤 + 分页透传）。
 type dispatchRepoStub struct {
 	dispatches []*Dispatch
+	receipts   map[string][]*Receipt
 }
 
 func (s *dispatchRepoStub) ListDispatches(_ context.Context, filter DispatchFilter, page, pageSize int64) ([]*Dispatch, int64, error) {
@@ -122,4 +123,14 @@ func (s *dispatchRepoStub) GetDispatch(_ context.Context, id string) (*Dispatch,
 		}
 	}
 	return nil, ErrDispatchNotFound
+}
+
+func (s *dispatchRepoStub) ReceiptsOf(_ context.Context, ids []string) (map[string][]*Receipt, error) {
+	out := map[string][]*Receipt{}
+	for _, id := range ids {
+		if rs := s.receipts[id]; len(rs) > 0 {
+			out[id] = rs
+		}
+	}
+	return out, nil
 }

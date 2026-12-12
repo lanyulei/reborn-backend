@@ -315,5 +315,12 @@ func (r *userRepo) DeleteUser(ctx context.Context, id string) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM system_dept_leader WHERE user_id = $1", id); err != nil {
 		return fmt.Errorf("delete user dept leaderships: %w", err)
 	}
+	// 登录二次验证的密钥 / 通行密钥 / 恢复码 / 票据随账号一并清除（表上没有外键：用户是软删）。
+	if err := lockUserMfa(ctx, tx, id); err != nil {
+		return err
+	}
+	if err := deleteUserMfa(ctx, tx, id); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }

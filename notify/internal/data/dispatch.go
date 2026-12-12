@@ -26,7 +26,7 @@ type dispatchRepo struct {
 func NewDispatchRepo(data *Data) *dispatchRepo { return &dispatchRepo{data: data} }
 
 const claimedColumns = "d.id, d.event_id, d.channel_id, d.recipient, COALESCE(d.template_id::text, ''), d.content, d.status, d.attempts, " +
-	"d.next_retry_time, COALESCE(d.last_error, ''), d.send_key, d.create_time"
+	"d.next_retry_time, COALESCE(d.last_error, ''), d.send_key, d.create_time, COALESCE(d.user_id::text, '')"
 
 func scanClaimed(scan func(dest ...any) error) (*biz.ClaimedDispatch, error) {
 	var (
@@ -34,7 +34,7 @@ func scanClaimed(scan func(dest ...any) error) (*biz.ClaimedDispatch, error) {
 		status int16
 	)
 	if err := scan(&d.ID, &d.EventID, &d.ChannelID, &d.Recipient, &d.TemplateID, &d.Content, &status, &d.Attempts,
-		&d.NextRetryTime, &d.LastError, &d.SendKey, &d.CreateTime); err != nil {
+		&d.NextRetryTime, &d.LastError, &d.SendKey, &d.CreateTime, &d.UserID); err != nil {
 		return nil, err
 	}
 	d.Status = int32(status)
@@ -79,6 +79,7 @@ var (
 	sqlDispatchSent    = strconv.Itoa(int(biz.DispatchSent))
 	sqlDispatchFailed  = strconv.Itoa(int(biz.DispatchFailed))
 	sqlDispatchDead    = strconv.Itoa(int(biz.DispatchDead))
+	sqlDispatchSkipped = strconv.Itoa(int(biz.DispatchSkipped))
 )
 
 var fence = " WHERE id = $1 AND create_time = $2 AND status = " + sqlDispatchSending + " AND attempts = $3"
@@ -148,8 +149,12 @@ func finishDispatch(ctx context.Context, tx pgx.Tx, id string, createTime time.T
 	// 快照列：本次未渲染（NULL 实参）保持原值。
 	const snapshotSet = ", content = COALESCE($4, content), template_id = COALESCE($5, template_id)"
 	snapshot, tplID := dbx.NilIfEmptyBytes(res.Content), dbx.NilIfEmpty(res.TemplateID)
-	dead := !res.OK && (!res.Retryable || attempts >= maxAttempts)
+	dead := !res.OK && !res.Skipped && (!res.Retryable || attempts >= maxAttempts)
 	switch {
+	case res.Skipped:
+		// 已跳过：终态，原因留在 last_error（投递明细里同一句），不进死信。
+		batch.Queue("UPDATE notify_dispatch SET status = "+sqlDispatchSkipped+", next_retry_time = NULL, last_error = $6"+snapshotSet+fence,
+			id, createTime, attempts, snapshot, tplID, dbx.NilIfEmpty(res.Error))
 	case res.OK:
 		batch.Queue("UPDATE notify_dispatch SET status = "+sqlDispatchSent+", next_retry_time = NULL, last_error = NULL"+snapshotSet+fence,
 			id, createTime, attempts, snapshot, tplID)
@@ -166,6 +171,12 @@ func finishDispatch(ctx context.Context, tx pgx.Tx, id string, createTime time.T
 			`INSERT INTO notify_dlq (id, dispatch_id, event_id, channel_id, recipient, last_error, attempts, replay_state, create_time, update_time)
 			 VALUES ($1, $1, $2, $3, $4, $5, $6, 1, now(), now()) ON CONFLICT (id) DO NOTHING`,
 			id, eventID, channelID, recipient, dbx.NilIfEmpty(res.Error), attempts)
+	}
+	callRef := res.CallRef && res.OK && res.ProviderMsgID != ""
+	if callRef {
+		batch.Queue(
+			`INSERT INTO notify_call_ref (channel_id, provider_msg_id, dispatch_id, create_time) VALUES ($1, $2, $3, now())
+			 ON CONFLICT (channel_id, provider_msg_id) DO NOTHING`, channelID, res.ProviderMsgID, id)
 	}
 	br := tx.SendBatch(ctx, batch)
 	if _, err := br.Exec(); err != nil {
@@ -185,6 +196,12 @@ func finishDispatch(ctx context.Context, tx pgx.Tx, id string, createTime time.T
 		if _, err := br.Exec(); err != nil {
 			_ = br.Close()
 			return fmt.Errorf("insert dead letter: %w", err)
+		}
+	}
+	if callRef {
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			return fmt.Errorf("insert call ref: %w", err)
 		}
 	}
 	return br.Close()
@@ -214,7 +231,11 @@ func (r *dispatchRepo) ReapExpired(ctx context.Context, limit int, maxAttempts i
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if err := reapDispatches(ctx, tx, expired, maxAttempts, backoff); err != nil {
+		voice, err := voiceChannels(ctx, tx, expired)
+		if err != nil {
+			return err
+		}
+		if err := reapDispatches(ctx, tx, expired, voice, maxAttempts, backoff); err != nil {
 			return err
 		}
 		n = len(expired)
@@ -226,6 +247,42 @@ func (r *dispatchRepo) ReapExpired(ctx context.Context, limit int, maxAttempts i
 // leaseExpiredError 租约回收写入 delivery_log.error / dispatch.last_error / dlq.last_error 的原因。
 const leaseExpiredError = "lease expired (sender crashed or stalled mid-send)"
 
+// leaseExpiredVoiceError 语音任务的租约回收原因：电话可能已经拨出（崩溃在拨出之后、或拨通了但结果没能落账），
+// 再拨一次就是同一个人接到两通电话。不自动重试，直接进死信；确认没拨出去的可以在死信里手工重放。
+const leaseExpiredVoiceError = "lease expired mid-call; outcome unknown, not retried to avoid a duplicate call (replay manually if needed)"
+
+// voiceChannels 这批过期任务里哪些渠道是语音渠道（渠道 ID 集合）。渠道已删的不在其中——按普通任务回收。
+func voiceChannels(ctx context.Context, tx pgx.Tx, expired []*biz.ClaimedDispatch) (map[string]bool, error) {
+	if len(expired) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(expired))
+	ids := make([]string, 0, len(expired))
+	for _, d := range expired {
+		if !seen[d.ChannelID] {
+			seen[d.ChannelID] = true
+			ids = append(ids, d.ChannelID)
+		}
+	}
+	rows, err := tx.Query(ctx, "SELECT id::text FROM notify_channel WHERE id = ANY($1::uuid[]) AND type = $2", ids, biz.ChannelTypeVoice)
+	if err != nil {
+		return nil, fmt.Errorf("look up voice channels: %w", err)
+	}
+	defer rows.Close()
+	voice := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("look up voice channels: %w", err)
+		}
+		voice[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("look up voice channels: %w", err)
+	}
+	return voice, nil
+}
+
 // reapDispatches 一批过期租约的落账：与逐行 finishDispatch(OK=false, Retryable=true) 同一状态机
 // （attempts ≥ maxAttempts → dead + dlq，否则 failed + now()+backoff），合并成 delivery_log /
 // dispatch / dlq 各一条 unnest 语句、一个 pgx.Batch 一次往返（AGENTS §13.7）。此前每行一个
@@ -233,7 +290,9 @@ const leaseExpiredError = "lease expired (sender crashed or stalled mid-send)"
 //
 // dup: 与 finishDispatch 是同一落账口径的单行 / 多行两个形态——单行形态是 sender 热路径且带渲染
 // 快照列，不为合并而改它的语句；改动任一处的状态机必须同步另一处。
-func reapDispatches(ctx context.Context, tx pgx.Tx, expired []*biz.ClaimedDispatch, maxAttempts int32, backoff func(int32) time.Duration) error {
+//
+// voice 里的渠道（语音）不走退避重试：电话可能已经拨出，一律转 dead（见 leaseExpiredVoiceError）。
+func reapDispatches(ctx context.Context, tx pgx.Tx, expired []*biz.ClaimedDispatch, voice map[string]bool, maxAttempts int32, backoff func(int32) time.Duration) error {
 	if len(expired) == 0 {
 		return nil
 	}
@@ -246,9 +305,11 @@ func reapDispatches(ctx context.Context, tx pgx.Tx, expired []*biz.ClaimedDispat
 		attempts    = make([]int32, n)
 		deads       = make([]bool, n)
 		retryMicros = make([]int64, n)
+		reasons     = make([]string, n)
 		// 死信子集（与上面同序）。
 		deadIDs, deadEvents, deadChannels, deadRecipients []string
 		deadAttempts                                      []int32
+		deadReasons                                       []string
 	)
 	for i, d := range expired {
 		logID, err := idgen.NewID()
@@ -258,8 +319,13 @@ func reapDispatches(ctx context.Context, tx pgx.Tx, expired []*biz.ClaimedDispat
 		logIDs[i], ids[i], createTimes[i], channelIDs[i], attempts[i] = logID, d.ID, d.CreateTime, d.ChannelID, d.Attempts
 		// 间隔按微秒整数传：与 pgx 把 time.Duration 编码为 interval 的精度（纳秒截断到微秒）一致。
 		retryMicros[i] = backoff(d.Attempts).Microseconds()
-		if d.Attempts >= maxAttempts {
+		reasons[i] = leaseExpiredError
+		if voice[d.ChannelID] {
+			reasons[i] = leaseExpiredVoiceError
+		}
+		if d.Attempts >= maxAttempts || voice[d.ChannelID] {
 			deads[i] = true
+			deadReasons = append(deadReasons, reasons[i])
 			deadIDs, deadEvents = append(deadIDs, d.ID), append(deadEvents, d.EventID)
 			deadChannels, deadRecipients = append(deadChannels, d.ChannelID), append(deadRecipients, d.Recipient)
 			deadAttempts = append(deadAttempts, d.Attempts)
@@ -268,26 +334,26 @@ func reapDispatches(ctx context.Context, tx pgx.Tx, expired []*biz.ClaimedDispat
 	batch := &pgx.Batch{}
 	batch.Queue(
 		`INSERT INTO notify_delivery_log (id, dispatch_id, channel_id, attempt, ok, latency_ms, provider_msg_id, error, create_time)
-		 SELECT m.id, m.dispatch_id, m.channel_id, m.attempt, false, 0, NULL, $5::varchar, now()
-		 FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::int[]) AS m(id, dispatch_id, channel_id, attempt)`,
-		logIDs, ids, channelIDs, attempts, leaseExpiredError)
+		 SELECT m.id, m.dispatch_id, m.channel_id, m.attempt, false, 0, NULL, m.reason, now()
+		 FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::int[], $5::varchar[]) AS m(id, dispatch_id, channel_id, attempt, reason)`,
+		logIDs, ids, channelIDs, attempts, reasons)
 	// 围栏与单行形态相同：主键 + 分区键 + 仍为 sending + 声明时的 attempts。快照列不动
 	// （单行形态此时传 NULL，COALESCE 后同样保持原值）。
 	batch.Queue(
 		`UPDATE notify_dispatch d SET
 		   status = CASE WHEN m.dead THEN `+sqlDispatchDead+` ELSE `+sqlDispatchFailed+` END,
 		   next_retry_time = CASE WHEN m.dead THEN NULL ELSE now() + m.retry_us * interval '1 microsecond' END,
-		   last_error = $6::varchar
-		 FROM unnest($1::uuid[], $2::timestamptz[], $3::int[], $4::boolean[], $5::bigint[]) AS m(id, create_time, attempts, dead, retry_us)
+		   last_error = m.reason
+		 FROM unnest($1::uuid[], $2::timestamptz[], $3::int[], $4::boolean[], $5::bigint[], $6::varchar[]) AS m(id, create_time, attempts, dead, retry_us, reason)
 		 WHERE d.id = m.id AND d.create_time = m.create_time AND d.status = `+sqlDispatchSending+` AND d.attempts = m.attempts`,
-		ids, createTimes, attempts, deads, retryMicros, leaseExpiredError)
+		ids, createTimes, attempts, deads, retryMicros, reasons)
 	if len(deadIDs) > 0 {
 		batch.Queue(
 			`INSERT INTO notify_dlq (id, dispatch_id, event_id, channel_id, recipient, last_error, attempts, replay_state, create_time, update_time)
-			 SELECT m.id, m.id, m.event_id, m.channel_id, m.recipient, $6::varchar, m.attempts, 1, now(), now()
-			 FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::varchar[], $5::int[]) AS m(id, event_id, channel_id, recipient, attempts)
+			 SELECT m.id, m.id, m.event_id, m.channel_id, m.recipient, m.reason, m.attempts, 1, now(), now()
+			 FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::varchar[], $5::int[], $6::varchar[]) AS m(id, event_id, channel_id, recipient, attempts, reason)
 			 ON CONFLICT (id) DO NOTHING`,
-			deadIDs, deadEvents, deadChannels, deadRecipients, deadAttempts, leaseExpiredError)
+			deadIDs, deadEvents, deadChannels, deadRecipients, deadAttempts, deadReasons)
 	}
 	br := tx.SendBatch(ctx, batch)
 	if _, err := br.Exec(); err != nil {

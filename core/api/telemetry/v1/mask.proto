@@ -1,0 +1,220 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetryMaskService 脱敏规则：一条规则是一个正则（Go RE2 语法）加替换方式，日志链路数据面在返回结果前对日志
+// 正文、字段值与 span 属性应用。规则至多 50 条；内置规则（手机号、身份证号、邮箱、令牌等）可以停用，不能删除。
+// 规则变更后至多 30 秒在数据面生效。
+service TelemetryMaskService {
+  // ListMaskRules 查询全部脱敏规则（内置规则在前）。
+  rpc ListMaskRules(ListMaskRulesRequest) returns (ListMaskRulesResponse) {
+    option (system.v1.perm) = "telemetry.mask.list_mask_rules";
+    option (google.api.http) = {get: "/api/v1/telemetry/mask-rule"};
+    option (system.v1.title) = "查询脱敏规则";
+  }
+  // CreateMaskRule 新建脱敏规则；正则不合法返回 400 TELEMETRY_INVALID_ARGUMENT，名称重复返回 409 TELEMETRY_NAME_EXISTS。
+  rpc CreateMaskRule(CreateMaskRuleRequest) returns (CreateMaskRuleResponse) {
+    option (system.v1.perm) = "telemetry.mask.create_mask_rule";
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/mask-rule"
+      body: "*"
+    };
+    option (system.v1.title) = "新建脱敏规则";
+  }
+  // UpdateMaskRule 编辑脱敏规则（整体替换）；内置规则只能改启用状态。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。
+  rpc UpdateMaskRule(UpdateMaskRuleRequest) returns (UpdateMaskRuleResponse) {
+    option (system.v1.perm) = "telemetry.mask.update_mask_rule";
+    option (google.api.http) = {
+      put: "/api/v1/telemetry/mask-rule/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑脱敏规则";
+  }
+  // DeleteMaskRule 删除脱敏规则；内置规则不可删除（400 TELEMETRY_INVALID_ARGUMENT）。
+  rpc DeleteMaskRule(DeleteMaskRuleRequest) returns (DeleteMaskRuleResponse) {
+    option (system.v1.perm) = "telemetry.mask.delete_mask_rule";
+    option (google.api.http) = {delete: "/api/v1/telemetry/mask-rule/{id}"};
+    option (system.v1.title) = "删除脱敏规则";
+  }
+  // TestMaskRule 用一段样例文本试一条规则（不保存）：返回脱敏后的文本，与数据面的结果一致。
+  rpc TestMaskRule(TestMaskRuleRequest) returns (TestMaskRuleResponse) {
+    option (system.v1.perm) = "telemetry.mask.test_mask_rule";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/mask-rule:test"
+      body: "*"
+    };
+    option (system.v1.title) = "测试脱敏规则";
+  }
+  // CheckUnmask 持有本接口权限即可查看未脱敏的内容（各查询接口的 unmask=true）。接口本身只返回空对象。
+  rpc CheckUnmask(CheckUnmaskRequest) returns (CheckUnmaskResponse) {
+    option (system.v1.perm) = "telemetry.mask.unmask";
+    option (system.v1.no_tool) = true; // 权限标记接口，调用它没有意义
+    option (google.api.http) = {get: "/api/v1/telemetry/unmask"};
+    option (system.v1.title) = "查看未脱敏内容";
+  }
+}
+
+// MaskRuleSpec 脱敏规则的可编辑内容。
+message MaskRuleSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // pattern 正则表达式（Go RE2 语法，不支持前后断言），1-512 字符；不得匹配空串。
+  string pattern = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+  // mode 替换方式：1=命中的片段整体替换为 *** 2=保留首 keep_head、尾 keep_tail 个字符，中间每个字符换成 *。
+  int32 mode = 3 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // keep_head 保留开头的字符数，0-32；仅 mode=2 有意义。
+  int32 keep_head = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 32
+  }];
+  // keep_tail 保留结尾的字符数，0-32；仅 mode=2 有意义。
+  int32 keep_tail = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 32
+  }];
+  // datasource_ids 作用的数据源，至多 100 个；为空 = 全部数据源。
+  repeated string datasource_ids = 6 [(buf.validate.field).repeated = {
+    max_items: 100
+    unique: true
+    items: {
+      string: {uuid: true}
+    }
+  }];
+  // fields 作用的字段名，至多 50 个（message 指日志正文，其余是字段 / 属性键）；为空 = 日志正文与全部字段值。
+  repeated string fields = 7 [(buf.validate.field).repeated = {
+    max_items: 50
+    unique: true
+    items: {
+      string: {pattern: "^[A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127}$"}
+    }
+  }];
+  // enabled 是否启用。
+  bool enabled = 8;
+}
+
+// MaskRule 脱敏规则。
+message MaskRule {
+  // id 规则唯一标识。
+  string id = 1;
+  // spec 规则内容。
+  MaskRuleSpec spec = 2;
+  // builtin 是否内置规则（只能改启用状态，不能删除）。
+  bool builtin = 3;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 4;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 5;
+  // update_user_id 最近更新人。
+  string update_user_id = 6;
+  // update_user_name 最近更新人显示名。
+  string update_user_name = 7;
+  // version 乐观锁版本号，编辑时原样传回。
+  int32 version = 8;
+}
+
+// ListMaskRulesRequest 查询脱敏规则请求。
+message ListMaskRulesRequest {}
+
+// ListMaskRulesResponse 查询脱敏规则响应。
+message ListMaskRulesResponse {
+  // items 全部规则（内置规则在前，其余按创建时间升序——也是应用顺序）。
+  repeated MaskRule items = 1;
+}
+
+// CreateMaskRuleRequest 新建脱敏规则请求。
+message CreateMaskRuleRequest {
+  // spec 规则内容。
+  MaskRuleSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateMaskRuleResponse 新建脱敏规则响应。
+message CreateMaskRuleResponse {
+  // rule 新建的规则。
+  MaskRule rule = 1;
+}
+
+// UpdateMaskRuleRequest 编辑脱敏规则请求。
+message UpdateMaskRuleRequest {
+  // id 规则唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 规则内容，整体替换；内置规则只有 enabled 生效。
+  MaskRuleSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号，须与当前一致（取自查询结果的 version）。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateMaskRuleResponse 编辑脱敏规则响应。
+message UpdateMaskRuleResponse {
+  // rule 更新后的规则。
+  MaskRule rule = 1;
+}
+
+// DeleteMaskRuleRequest 删除脱敏规则请求。
+message DeleteMaskRuleRequest {
+  // id 规则唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteMaskRuleResponse 删除脱敏规则响应。
+message DeleteMaskRuleResponse {}
+
+// TestMaskRuleRequest 测试脱敏规则请求。
+message TestMaskRuleRequest {
+  // pattern 正则表达式（Go RE2 语法），1-512 字符。
+  string pattern = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+  // mode 替换方式：1=整体替换为 *** 2=保留首尾。
+  int32 mode = 2 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // keep_head 保留开头的字符数，0-32。
+  int32 keep_head = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 32
+  }];
+  // keep_tail 保留结尾的字符数，0-32。
+  int32 keep_tail = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 32
+  }];
+  // sample 样例文本，至多 8192 字节。
+  string sample = 5 [(buf.validate.field).string.max_bytes = 8192];
+}
+
+// TestMaskRuleResponse 测试脱敏规则响应。
+message TestMaskRuleResponse {
+  // masked 脱敏后的文本。
+  string masked = 1;
+  // matches 命中的片段数。
+  int32 matches = 2;
+}
+
+// CheckUnmaskRequest 查看未脱敏内容的权限检查请求。
+message CheckUnmaskRequest {}
+
+// CheckUnmaskResponse 查看未脱敏内容的权限检查响应。
+message CheckUnmaskResponse {}

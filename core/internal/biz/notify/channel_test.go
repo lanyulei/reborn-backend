@@ -34,6 +34,7 @@ func (s *channelRepoStub) CreateChannel(_ context.Context, ch *Channel) error {
 		}
 	}
 	cp := *ch
+	cp.HasSignSecret = cp.SignSecret != "" // 仓储的读路径回填「是否已配置」
 	s.channels[cp.ID] = &cp
 	return nil
 }
@@ -57,6 +58,9 @@ func (s *channelRepoStub) UpdateChannel(_ context.Context, id string, upd Channe
 	}
 	if upd.Secret != nil {
 		ch.Secret = *upd.Secret
+	}
+	if upd.SignSecret != nil {
+		ch.SignSecret, ch.HasSignSecret = *upd.SignSecret, *upd.SignSecret != ""
 	}
 	return nil
 }

@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
+
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 func TestAuditSecretFieldRegex(t *testing.T) {
@@ -46,5 +48,39 @@ func TestStripNULEscape(t *testing.T) {
 	target, body := auditRequest(&v1.GetUserRequest{Id: "a\x00b"})
 	if target != "ab" || body != `{"id":"ab"}` {
 		t.Errorf("auditRequest(NUL id) = (%q, %s)", target, body)
+	}
+}
+
+// 二次验证接口的请求里，除了显式列出的展示性字段，其余字符串字段（验证码 / 恢复码 / 票据 / 浏览器凭据）都必须打码：
+// 审计日志的读者不该从里面拿到还能用的票据或恢复码。新加字段时在这里做出选择。
+func TestAuditMasksMfaRequests(t *testing.T) {
+	t.Parallel()
+	recordable := map[string]bool{"ConfirmPasskeyRegistrationRequest.name": true, "RemovePasskeyRequest.id": true}
+	svc := v1.File_system_v1_mfa_proto.Services().ByName("MfaService")
+	if svc == nil {
+		t.Fatal("MfaService not found")
+	}
+	checked := 0
+	for i := range svc.Methods().Len() {
+		in := svc.Methods().Get(i).Input()
+		for j := range in.Fields().Len() {
+			fd := in.Fields().Get(j)
+			if fd.Kind() != protoreflect.StringKind {
+				t.Errorf("%s.%s: non-string request field, decide whether it may be recorded", in.Name(), fd.Name())
+				continue
+			}
+			checked++
+			key := string(in.Name()) + "." + string(fd.Name())
+			if auditSecret(fd) == recordable[key] {
+				t.Errorf("%s: masked=%v, want %v", key, auditSecret(fd), !recordable[key])
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no request fields checked")
+	}
+	// 同名字段在别的接口里是业务字段，不受影响。
+	if fd := (&v1.CreateDeptRequest{}).ProtoReflect().Descriptor().Fields().ByName("code"); fd == nil || auditSecret(fd) {
+		t.Errorf("CreateDeptRequest.code must stay recordable (fd=%v)", fd)
 	}
 }

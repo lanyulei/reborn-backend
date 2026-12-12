@@ -37,6 +37,11 @@ var catalogSystem = []MenuSpec{
 				Ops:  []string{"/system.v1.UserService/ResetUserPassword"},
 			},
 			{
+				Code: "system.user.reset_mfa",
+				Name: "重置二次验证",
+				Ops:  []string{"/system.v1.UserService/ResetUserMfa"},
+			},
+			{
 				Code: "system.user.bind_role",
 				Name: "角色绑定",
 				Ops: []string{

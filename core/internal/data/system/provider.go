@@ -26,6 +26,8 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.LoginThrottleStore), new(*loginThrottleRepo)),
 	NewIdentityRepo,
 	NewIdentityGateway,
+	NewMfaRepo,
+	NewPasskeyEngine,
 	NewOperationRepo,
 	NewOperationLogRepo,
 	wire.Bind(new(biz.OperationLogWriter), new(*operationLogRepo)),
@@ -57,4 +59,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.UserIdentityRepo), new(*identityRepo)),
 	wire.Bind(new(biz.AuthStateRepo), new(*identityRepo)),
 	wire.Bind(new(biz.IdentityGateway), new(*identityGateway)),
+	wire.Bind(new(biz.MfaFactorRepo), new(*mfaRepo)),
+	wire.Bind(new(biz.MfaChallengeRepo), new(*mfaRepo)),
+	wire.Bind(new(biz.PasskeyEngine), new(*passkeyEngine)),
 )

@@ -52,7 +52,7 @@ func init() {
 // HTTP 服务器恒有（非 api 角色时只剩探活与指标端点）。
 func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *http.Server, oncall *worker.OncallLoops, files *worker.FileLoops,
 	workflows *worker.WorkflowLoops, tickets *worker.TicketLoops, monitors *worker.MonitorLoops, k8s *worker.K8sLoops, jobs *worker.JobLoops,
-	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, agents *worker.AgentLoops, cicd *worker.CicdLoops, bus *worker.BusLoops,
+	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, agents *worker.AgentLoops, cicd *worker.CicdLoops, telemetry *worker.TelemetryLoops, bus *worker.BusLoops,
 	operations *bizsystem.OperationRegistryUsecase, audit *bizsystem.OperationLogRecorder,
 ) *kratos.App {
 	servers := []transport.Server{hs}
@@ -63,7 +63,8 @@ func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *h
 			worker.Named{Group: worker.GroupMonitor, Loops: monitors}, worker.Named{Group: worker.GroupK8s, Loops: k8s},
 			worker.Named{Group: worker.GroupJob, Loops: jobs}, worker.Named{Group: worker.GroupKnowledge, Loops: knowledge},
 			worker.Named{Group: worker.GroupIncident, Loops: incidents}, worker.Named{Group: worker.GroupAgent, Loops: agents},
-			worker.Named{Group: worker.GroupCicd, Loops: cicd}, worker.Named{Group: worker.GroupBus, Loops: bus},
+			worker.Named{Group: worker.GroupCicd, Loops: cicd}, worker.Named{Group: worker.GroupTelemetry, Loops: telemetry},
+			worker.Named{Group: worker.GroupBus, Loops: bus},
 		)...)
 	}
 	return kratos.New(
@@ -112,7 +113,7 @@ func main() {
 	if bc.GetAi().GetAddr() != "" && bc.GetBus().GetUrl() == "" {
 		logger.Error("ai.addr is configured but bus.url is empty: incident-driven agent tasks and AI runner alerts need the event bus (set REBORN_BUS_URL)")
 	}
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, bc.Outbound, bc.Cicd, biz.AppVersion(buildinfo.Version(Version)), logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Security, bc.Notify, bc.Ai, bc.Monitor, bc.K8S, bc.Knowledge, bc.Oncall, bc.Bus, bc.Outbound, bc.Cicd, bc.Telemetry, biz.AppVersion(buildinfo.Version(Version)), logger)
 	if err != nil {
 		panic(err)
 	}

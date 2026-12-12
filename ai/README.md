@@ -18,7 +18,7 @@ Kratos v3 单二进制。承载智能助手（对话、工具回环、写操作�
 | 内部接口监听（8070，仅 core 可达） | `POST /internal/v1/ai/op/<proto full method>`（一元，信封 → 响应 protojson）、`POST /internal/v1/ai/stream/<…>`（Chat / Confirm 的 SSE）、`POST /internal/v1/ai/complete`（一次性补全）、`GET /internal/v1/ai/status`、`/healthz`、`/metrics` |
 | `catalog-refresh` 循环（60s） | 按版本号（ETag）刷新 core 的工具目录；请求带来的版本与缓存不一致时同步刷新一次 |
 | MCP 工具发现（`POST /internal/v1/ai/mcp/discover`，仅 core 服务身份） | 连上 core 登记的 MCP 服务（`agent_mcp_server`，凭据用主密钥自行解密）列出工具，供 core 登记快照 |
-| `agent-run` 循环（10s，`biz/runner`） | 自主运行宿主：用 `kit/workq` 从 `agent_run` 领取运行（租约 2 分钟、执行中每 40 秒续租，续租丢失即中止），向 core `/internal/v1/plane/agent-run-spec` 换取运行规格与机器账号的委托令牌，用对话内核跑一轮；写操作挂起时运行置 `waiting`（挂起的工具写回），人在 core 裁决后回到队列续跑（Confirm）；结论、步数与用量（含子代理的）写回运行，用量另计入 `assistant_usage`（scope=agent）做日预算；时限按运行规格的 `run_timeout_seconds`；会话租约按 2 分钟窗口签发、执行中每 40 秒续租（崩溃后别的实例最多等一个窗口即可接手）；租约丢失以带原因的取消结束本轮，仍发出带用量的结束事件。失败判定按 reason：对话内核的「会话忙 / 并发满」（上一实例的会话租约未过期、名额被占）是暂时的，运行推后 30 秒再领且不计一次尝试；core 的 `AGENT_RUN_STATE` / 400 / 404 才永久失败。裁决后的续跑由 core 把领取计数清零；暂时性重试保留裁决（失败可能发生在应用之前）；裁决已应用过的续跑由运行器按「调用已不是待确认」改为中断续跑；失败的轮次同样记用量；助手未配置时不领取 |
+| `agent-run` 循环（10s，`biz/runner`；存储在 `data/runner`） | 自主运行宿主：用 `kit/workq` 从 `agent_run` 领取运行（租约 2 分钟、执行中每 40 秒续租，续租丢失即中止），向 core `/internal/v1/plane/agent-run-spec` 换取运行规格与机器账号的委托令牌，用对话内核跑一轮；写操作挂起时运行置 `waiting`（挂起的工具写回），人在 core 裁决后回到队列续跑（Confirm）；结论、步数与用量（含子代理的）写回运行，用量另计入 `assistant_usage`（scope=agent）做日预算；时限按运行规格的 `run_timeout_seconds`；会话租约按 2 分钟窗口签发、执行中每 40 秒续租（崩溃后别的实例最多等一个窗口即可接手）；租约丢失以带原因的取消结束本轮，仍发出带用量的结束事件。失败判定按 reason：对话内核的「会话忙 / 并发满」（上一实例的会话租约未过期、名额被占）是暂时的，运行推后 30 秒再领且不计一次尝试；core 的 `AGENT_RUN_STATE` / 400 / 404 才永久失败。裁决后的续跑由 core 把领取计数清零；暂时性重试保留裁决（失败可能发生在应用之前）；裁决已应用过的续跑由运行器按「调用已不是待确认」改为中断续跑；失败的轮次同样记用量；助手未配置时不领取 |
 | `assistant-purge` 循环（1h） | 物理清理软删超过 7 天的会话及其消息、工具调用审计（每批 200，SKIP LOCKED）；自主运行的会话由 core 清理运行记录时软删 |
 
 角色：`server.roles` / `SERVER_ROLES`（`api` 内部接口；`worker` 以上循环；空 = 全部）。
@@ -60,6 +60,10 @@ Kratos v3 单二进制。承载智能助手（对话、工具回环、写操作�
 
 - 轮次度量（`turn.go`，表 `assistant_turn`）：每轮对话 / 自主运行记一行（模型、步数、用量、耗时、工具与写操作计数、是否压缩），
   用户经 `AssistantService/Feedback` 评价（有帮助 / 没帮助）。core 的「智能体洞察」页按工具与轮次聚合。
+  发起方只记不带语义的来源标识 `origin_id`（自主运行填运行规格里的 Agent、交互对话为空；迁移 0158，旧列 `agent_id` 停用待删），
+  会话内核不解释它。
+- 包的分工：`data/assistant` 是会话运行时与能力配置（会话 / 消息 / 工具调用 / 轮次 / 技能 / MCP / 记忆）的存储；自主运行
+  编排的存储（运行队列 `agent_run`、跟进事项 `agent_followup`）在 `data/runner`，不读写 `assistant_*` 表。
 - 计划清单（`plan.go`，内置 `update_plan`）：多步任务先列计划再做，清单存会话 `plan` 列、始终渲染在系统提示末尾，不随摘要丢失；
   中断续跑从清单接着做。客户端收 `plan` 事件。
 - 执行说明（`intent.go`）：写操作挂起前用快速档模型生成一句「对谁做什么、依据是什么」，随 `tool_confirm_required` 与审计记录

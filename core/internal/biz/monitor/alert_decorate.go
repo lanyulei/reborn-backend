@@ -11,7 +11,7 @@ import (
 // AlertP2ProviderSet 告警事件第二、三期（事件操作、时间线、展示名）的 biz providers。
 var AlertP2ProviderSet = wire.NewSet(
 	NewAlertDecorator, wire.Bind(new(AlertViewDecorator), new(*AlertDecorator)),
-	wire.Struct(new(AlertDetailDeps), "*"), NewAlertDetailUsecase, wire.Struct(new(AlertActionDeps), "*"), NewAlertActionUsecase, wire.Struct(new(AlertDeps), "*"), NewAlertUsecase,
+	wire.Struct(new(AlertDetailDeps), "*"), NewAlertDetailUsecase, wire.Struct(new(AlertActionDeps), "*"), NewAlertActionUsecase, wire.Struct(new(PhoneAckDeps), "*"), NewPhoneAckUsecase, wire.Struct(new(AlertDeps), "*"), NewAlertUsecase,
 )
 
 // AlertDecorator 批量补齐事件视图里第二、三期的展示名（implements AlertViewDecorator）：每类名称

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/core/internal/testfake"
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
@@ -134,10 +135,52 @@ func (r *memRunRepo) Decide(_ context.Context, id string, d aicontract.AgentRunD
 	return true, nil
 }
 
-func (r *memRunRepo) ConversationOwner(context.Context, string) (string, error) { return botUser, nil }
+// PurgeFinishedTx 删掉结束时间早于 keep 的运行，返回它们承载的会话。
+func (r *memRunRepo) PurgeFinishedTx(_ context.Context, _ txrun.Tx, keep time.Duration, _ int) (int, []string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var n int
+	var conversations []string
+	for id, run := range r.runs {
+		if run.FinishTime == nil || time.Since(*run.FinishTime) < keep {
+			continue
+		}
+		if run.ConversationID != "" {
+			conversations = append(conversations, run.ConversationID)
+		}
+		delete(r.runs, id)
+		n++
+	}
+	return n, conversations, nil
+}
 
-func (r *memRunRepo) PurgeFinished(_ context.Context, _ time.Duration, _ int) (int, error) {
-	return 0, nil
+// conversationsStub 会话运行时的桩：owners 是会话 → 归属用户；discarded 记下被回收的会话；failDiscard 让回收失败。
+type conversationsStub struct {
+	owners      map[string]string
+	discarded   []string
+	failDiscard error
+}
+
+func (c *conversationsStub) Owner(_ context.Context, id string) (string, error) {
+	return c.owners[id], nil
+}
+
+func (c *conversationsStub) DiscardTx(_ context.Context, _ txrun.Tx, ids []string) error {
+	if c.failDiscard != nil {
+		return c.failDiscard
+	}
+	c.discarded = append(c.discarded, ids...)
+	return nil
+}
+
+// messagesStub 记下取消息时用的身份。
+type messagesStub struct {
+	userID, conversationID string
+}
+
+func (m *messagesStub) ListMessages(_ context.Context, userID, conversationID string) ([]RunMessage, error) {
+	m.userID, m.conversationID = userID, conversationID
+	return []RunMessage{{Role: "assistant", Content: "done"}}, nil
 }
 
 func (r *memRunRepo) Cancel(_ context.Context, id string) (bool, error) {
@@ -433,6 +476,9 @@ type agentHarness struct {
 	trigRepo *memTriggerRepo
 	runRepo  *memRunRepo
 	alerts   *feedStub
+	// conversations / messages 会话运行时与消息转发的桩。
+	conversations *conversationsStub
+	messages      *messagesStub
 }
 
 func newAgentHarness(t *testing.T) *agentHarness {
@@ -456,15 +502,20 @@ func newAgentHarness(t *testing.T) *agentHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	conversations, messages := &conversationsStub{owners: map[string]string{}}, &messagesStub{}
 	runs, err := NewRunUsecase(&RunDeps{
 		Repo: runRepo, Defs: defRepo, Triggers: trigRepo, Accounts: accounts,
 		Authz:   authzStub{botUser: {"T_Read", "T_Write"}, humanUser: {"T_Read", "T_Write"}, readerUser: {"T_Read"}},
 		Catalog: catalog, Delegator: delegatorStub{}, Mcp: mcpScopeStub{"demo", "other"},
+		Conversations: conversations, Messages: messages, Txs: testfake.NewTxManager(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &agentHarness{defs: defs, triggers: triggers, runs: runs, defRepo: defRepo, trigRepo: trigRepo, runRepo: runRepo, alerts: alerts}
+	return &agentHarness{
+		defs: defs, triggers: triggers, runs: runs, defRepo: defRepo, trigRepo: trigRepo, runRepo: runRepo, alerts: alerts,
+		conversations: conversations, messages: messages,
+	}
 }
 
 func (h *agentHarness) enabledAgent(t *testing.T, in DefinitionInput) *Definition {
@@ -752,5 +803,60 @@ func TestDefinitionUsecase_ChangeMachineAccount(t *testing.T) {
 	}
 	if got, err := h.defs.Update(ctx, d.ID, DefinitionUpdate{UserID: &other}); err != nil || got.UserID != other {
 		t.Fatalf("changing account while disabled = %+v, %v", got, err)
+	}
+}
+
+// 清理：结束超过保留期的运行删除，承载它们的会话在同一事务里交给会话运行时回收（没有会话的运行不列）；回收失败整体失败。
+func TestRunUsecase_PurgeDiscardsConversations(t *testing.T) {
+	t.Parallel()
+	h := newAgentHarness(t)
+	ctx := context.Background()
+	old, recent := time.Now().Add(-runRetention-time.Hour), time.Now().Add(-time.Hour)
+	const (
+		oldWithConv = "018f3e1a-0000-7000-8000-00000000e101"
+		oldNoConv   = "018f3e1a-0000-7000-8000-00000000e102"
+		fresh       = "018f3e1a-0000-7000-8000-00000000e103"
+		conv        = "018f3e1a-0000-7000-8000-00000000cc11"
+	)
+	h.runRepo.runs[oldWithConv] = &Run{ID: oldWithConv, Status: RunSucceeded, ConversationID: conv, FinishTime: &old}
+	h.runRepo.runs[oldNoConv] = &Run{ID: oldNoConv, Status: RunFailed, FinishTime: &old}
+	h.runRepo.runs[fresh] = &Run{ID: fresh, Status: RunSucceeded, ConversationID: "018f3e1a-0000-7000-8000-00000000cc12", FinishTime: &recent}
+	n, err := h.runs.Purge(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("Purge = %d, %v", n, err)
+	}
+	if !slices.Equal(h.conversations.discarded, []string{conv}) {
+		t.Fatalf("discarded conversations = %v", h.conversations.discarded)
+	}
+	if _, ok := h.runRepo.runs[fresh]; !ok || len(h.runRepo.runs) != 1 {
+		t.Fatalf("runs inside the retention window must survive: %v", h.runRepo.runs)
+	}
+	// 回收失败：整次清理报错（事务回滚由事务管理器负责），不报已清理的条数。
+	h.runRepo.runs[oldWithConv] = &Run{ID: oldWithConv, Status: RunSucceeded, ConversationID: conv, FinishTime: &old}
+	h.conversations.failDiscard = errors.New("boom")
+	if n, err := h.runs.Purge(ctx); err == nil || n != 0 {
+		t.Fatalf("Purge with failing discard = %d, %v", n, err)
+	}
+}
+
+// 运行消息：按会话当时的归属用户（机器账号）向数据面取；会话已不存在按运行不存在处理。
+func TestRunUsecase_MessagesUseConversationOwner(t *testing.T) {
+	t.Parallel()
+	h := newAgentHarness(t)
+	ctx := context.Background()
+	const (
+		runID   = "018f3e1a-0000-7000-8000-00000000e201"
+		goneRun = "018f3e1a-0000-7000-8000-00000000e202"
+		conv    = "018f3e1a-0000-7000-8000-00000000cc21"
+	)
+	h.runRepo.runs[runID] = &Run{ID: runID, Status: RunSucceeded, ConversationID: conv}
+	h.runRepo.runs[goneRun] = &Run{ID: goneRun, Status: RunSucceeded, ConversationID: "018f3e1a-0000-7000-8000-00000000cc22"}
+	h.conversations.owners[conv] = botUser2
+	msgs, err := h.runs.Messages(ctx, runID)
+	if err != nil || len(msgs) != 1 || h.messages.userID != botUser2 || h.messages.conversationID != conv {
+		t.Fatalf("Messages = %v, %v (as %q on %q)", msgs, err, h.messages.userID, h.messages.conversationID)
+	}
+	if _, err := h.runs.Messages(ctx, goneRun); !errors.Is(err, ErrRunNotFound) {
+		t.Fatalf("messages of a run whose conversation is gone error = %v", err)
 	}
 }

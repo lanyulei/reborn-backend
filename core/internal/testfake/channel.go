@@ -135,6 +135,7 @@ func (s *Store) GetChannel(_ context.Context, id string) (*biz.Channel, error) {
 		return nil, biz.ErrChannelNotFound
 	}
 	cp := cloneChannel(e.ch)
+	cp.HasSignSecret = cp.SignSecret != ""
 	cp.Secret, cp.SignSecret = "", ""
 	return cp, nil
 }
@@ -162,6 +163,7 @@ func (s *Store) ListChannelsByIDs(_ context.Context, ids []string) ([]*biz.Chann
 			continue
 		}
 		cp := cloneChannel(e.ch)
+		cp.HasSignSecret = cp.SignSecret != ""
 		cp.Secret, cp.SignSecret = "", ""
 		items = append(items, cp)
 	}
@@ -190,6 +192,7 @@ func (s *Store) ListChannels(_ context.Context, filter biz.ChannelFilter, page, 
 			continue
 		}
 		cp := cloneChannel(e.ch)
+		cp.HasSignSecret = cp.SignSecret != ""
 		cp.Secret, cp.SignSecret = "", ""
 		items = append(items, cp)
 	}

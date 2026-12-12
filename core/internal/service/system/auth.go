@@ -45,6 +45,10 @@ const refreshMaxFailuresPerMinute = 20
 func (s *AuthService) Login(ctx context.Context, req *v1.LoginRequest) (*v1.LoginResponse, error) {
 	user, pair, err := s.uc.Login(ctx, req.GetUsername(), req.GetPassword(), clientIP(ctx), userAgent(ctx))
 	if err != nil {
+		if pending, ok := biz.AsMfaRequired(err); ok {
+			// 第一步已通过、账号开启了二次验证：没有令牌，只把第二步用的票据交给浏览器。
+			return &v1.LoginResponse{MfaRequired: true, MfaToken: pending.Token, MfaMethods: pending.Methods}, nil
+		}
 		return nil, err
 	}
 	return &v1.LoginResponse{
@@ -54,6 +58,7 @@ func (s *AuthService) Login(ctx context.Context, req *v1.LoginRequest) (*v1.Logi
 		User:         toProtoUser(user),
 		// 仅提示前端引导改密（口令仍是预置初始口令）；登录本身照常成功。
 		PasswordChangeRequired: user.PasswordChangeRequired,
+		MfaEnrollmentRequired:  user.MfaEnrollmentRequired,
 	}, nil
 }
 
@@ -128,6 +133,8 @@ func (s *AuthService) GetLoginProfile(ctx context.Context, _ *v1.GetLoginProfile
 		BizUnrestricted: unrestricted,
 		// 与登录应答同口径：刷新页面后前端仍能据此提示改密。
 		PasswordChangeRequired: user.PasswordChangeRequired,
+		MfaEnabled:             user.MfaEnabled,
+		MfaEnrollmentRequired:  user.MfaEnrollmentRequired,
 	}
 	for _, r := range roles {
 		resp.Roles = append(resp.Roles, toProtoRole(r))

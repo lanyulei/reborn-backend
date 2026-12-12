@@ -66,6 +66,11 @@ type User struct {
 	// PasswordChangeRequired 口令仍是迁移预置的初始口令（见 PresetAdminPasswordHash）。只由认证链路
 	// （AuthUsecase.Login / Profile）回填，其余读路径恒为 false；纯提示，不参与任何放行判定。
 	PasswordChangeRequired bool
+	// MfaEnabled 是否已开启登录二次验证；MfaEnrollmentRequired 部署要求开启而还没有开启。两项都只由认证链路
+	// （AuthUsecase.Login / Profile、外部登录、MfaUsecase.CompleteLogin）回填，其余读路径恒为 false；纯提示，
+	// 拦截由授权链路上的 MfaGate.Required 现查库判定。
+	MfaEnabled            bool
+	MfaEnrollmentRequired bool
 	// PasswordStamp 当前口令的指纹（见 PasswordStamp 函数）：只由按 ID 的读路径（UserReader.GetUser）回填，
 	// 供授权判定与刷新令牌换发比对 / 绑定访问令牌；不是口令也不是哈希，不对外输出。
 	PasswordStamp string

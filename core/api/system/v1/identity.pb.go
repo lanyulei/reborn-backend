@@ -1233,9 +1233,19 @@ type CompleteExternalLoginResponse struct {
 	// refresh_token 刷新令牌原文，仅本次响应返回一次。
 	RefreshToken string `protobuf:"bytes,3,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"`
 	// user 登录用户实体（不含密码）。
-	User          *User `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	User *User `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
+	// mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token
+	// 调 MfaService/CompleteMfaLogin 完成第二步。
+	MfaRequired bool `protobuf:"varint,5,opt,name=mfa_required,json=mfaRequired,proto3" json:"mfa_required,omitempty"`
+	// mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。
+	MfaToken string `protobuf:"bytes,6,opt,name=mfa_token,json=mfaToken,proto3" json:"mfa_token,omitempty"`
+	// mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。
+	MfaMethods []string `protobuf:"bytes,7,rep,name=mfa_methods,json=mfaMethods,proto3" json:"mfa_methods,omitempty"`
+	// mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用
+	// 「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。
+	MfaEnrollmentRequired bool `protobuf:"varint,8,opt,name=mfa_enrollment_required,json=mfaEnrollmentRequired,proto3" json:"mfa_enrollment_required,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *CompleteExternalLoginResponse) Reset() {
@@ -1294,6 +1304,34 @@ func (x *CompleteExternalLoginResponse) GetUser() *User {
 		return x.User
 	}
 	return nil
+}
+
+func (x *CompleteExternalLoginResponse) GetMfaRequired() bool {
+	if x != nil {
+		return x.MfaRequired
+	}
+	return false
+}
+
+func (x *CompleteExternalLoginResponse) GetMfaToken() string {
+	if x != nil {
+		return x.MfaToken
+	}
+	return ""
+}
+
+func (x *CompleteExternalLoginResponse) GetMfaMethods() []string {
+	if x != nil {
+		return x.MfaMethods
+	}
+	return nil
+}
+
+func (x *CompleteExternalLoginResponse) GetMfaEnrollmentRequired() bool {
+	if x != nil {
+		return x.MfaEnrollmentRequired
+	}
+	return false
 }
 
 // LdapLoginRequest LDAP 口令登录请求。
@@ -1370,9 +1408,19 @@ type LdapLoginResponse struct {
 	// refresh_token 刷新令牌原文，仅本次响应返回一次。
 	RefreshToken string `protobuf:"bytes,3,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"`
 	// user 登录用户实体（不含密码）。
-	User          *User `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	User *User `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
+	// mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token
+	// 调 MfaService/CompleteMfaLogin 完成第二步。
+	MfaRequired bool `protobuf:"varint,5,opt,name=mfa_required,json=mfaRequired,proto3" json:"mfa_required,omitempty"`
+	// mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。
+	MfaToken string `protobuf:"bytes,6,opt,name=mfa_token,json=mfaToken,proto3" json:"mfa_token,omitempty"`
+	// mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。
+	MfaMethods []string `protobuf:"bytes,7,rep,name=mfa_methods,json=mfaMethods,proto3" json:"mfa_methods,omitempty"`
+	// mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用
+	// 「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。
+	MfaEnrollmentRequired bool `protobuf:"varint,8,opt,name=mfa_enrollment_required,json=mfaEnrollmentRequired,proto3" json:"mfa_enrollment_required,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *LdapLoginResponse) Reset() {
@@ -1431,6 +1479,34 @@ func (x *LdapLoginResponse) GetUser() *User {
 		return x.User
 	}
 	return nil
+}
+
+func (x *LdapLoginResponse) GetMfaRequired() bool {
+	if x != nil {
+		return x.MfaRequired
+	}
+	return false
+}
+
+func (x *LdapLoginResponse) GetMfaToken() string {
+	if x != nil {
+		return x.MfaToken
+	}
+	return ""
+}
+
+func (x *LdapLoginResponse) GetMfaMethods() []string {
+	if x != nil {
+		return x.MfaMethods
+	}
+	return nil
+}
+
+func (x *LdapLoginResponse) GetMfaEnrollmentRequired() bool {
+	if x != nil {
+		return x.MfaEnrollmentRequired
+	}
+	return false
 }
 
 // MyIdentity 当前用户在一个身份源下的绑定情况。
@@ -2101,25 +2177,35 @@ const file_system_v1_identity_proto_rawDesc = "" +
 	"\x05state\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x10\x18\x80\x01R\x05state\x12\x1e\n" +
 	"\x04code\x18\x02 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x10R\x04code\"\xab\x01\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x10R\x04code\"\xc4\x02\n" +
 	"\x1dCompleteExternalLoginResponse\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\x1d\n" +
 	"\n" +
 	"expires_in\x18\x02 \x01(\x03R\texpiresIn\x12#\n" +
 	"\rrefresh_token\x18\x03 \x01(\tR\frefreshToken\x12#\n" +
-	"\x04user\x18\x04 \x01(\v2\x0f.system.v1.UserR\x04user\"\x89\x01\n" +
+	"\x04user\x18\x04 \x01(\v2\x0f.system.v1.UserR\x04user\x12!\n" +
+	"\fmfa_required\x18\x05 \x01(\bR\vmfaRequired\x12\x1b\n" +
+	"\tmfa_token\x18\x06 \x01(\tR\bmfaToken\x12\x1f\n" +
+	"\vmfa_methods\x18\a \x03(\tR\n" +
+	"mfaMethods\x126\n" +
+	"\x17mfa_enrollment_required\x18\b \x01(\bR\x15mfaEnrollmentRequired\"\x89\x01\n" +
 	"\x10LdapLoginRequest\x12%\n" +
 	"\bprovider\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x02\x18 R\bprovider\x12&\n" +
 	"\busername\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\busername\x12&\n" +
 	"\bpassword\x18\x03 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\bpassword\"\x9f\x01\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\bpassword\"\xb8\x02\n" +
 	"\x11LdapLoginResponse\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\x1d\n" +
 	"\n" +
 	"expires_in\x18\x02 \x01(\x03R\texpiresIn\x12#\n" +
 	"\rrefresh_token\x18\x03 \x01(\tR\frefreshToken\x12#\n" +
-	"\x04user\x18\x04 \x01(\v2\x0f.system.v1.UserR\x04user\"\x86\x02\n" +
+	"\x04user\x18\x04 \x01(\v2\x0f.system.v1.UserR\x04user\x12!\n" +
+	"\fmfa_required\x18\x05 \x01(\bR\vmfaRequired\x12\x1b\n" +
+	"\tmfa_token\x18\x06 \x01(\tR\bmfaToken\x12\x1f\n" +
+	"\vmfa_methods\x18\a \x03(\tR\n" +
+	"mfaMethods\x126\n" +
+	"\x17mfa_enrollment_required\x18\b \x01(\bR\x15mfaEnrollmentRequired\"\x86\x02\n" +
 	"\n" +
 	"MyIdentity\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x12\n" +

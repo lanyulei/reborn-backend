@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetryCollectService 采集接入：生成往集群里装采集组件的清单，以及查看哪些服务已经有日志 / 链路数据。
+// 平台只生成清单，不替用户安装——清单由用户在集群里自行应用。
+service TelemetryCollectService {
+  // RenderCollectManifest 按参数生成采集接入清单（纯生成，不访问任何集群）。otel_operator：OpenTelemetry Collector +
+  // 自动注入（Instrumentation）+ 各语言的注入注解 + Helm 安装命令；ebpf：Grafana Beyla DaemonSet（含 RBAC 与安全上下文）。
+  rpc RenderCollectManifest(RenderCollectManifestRequest) returns (RenderCollectManifestResponse) {
+    option (system.v1.perm) = "telemetry.collect.render_collect_manifest";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/collect:render"
+      body: "*"
+    };
+    option (system.v1.title) = "生成采集接入清单";
+  }
+  // ListCollectCoverage 采集覆盖度：时间范围内哪些服务有日志、哪些有链路（至多 500 个服务）。受调用者的数据范围约束；
+  // 两个数据源至少给一个。
+  rpc ListCollectCoverage(ListCollectCoverageRequest) returns (ListCollectCoverageResponse) {
+    option (system.v1.perm) = "telemetry.collect.list_collect_coverage";
+    option (google.api.http) = {get: "/api/v1/telemetry/collect/coverage"};
+    option (system.v1.title) = "查询采集覆盖度";
+  }
+}
+
+// CollectResources 采集组件的资源配额；各项不传取保守的缺省值（request 100m / 128Mi，limit 500m / 512Mi）。
+message CollectResources {
+  // cpu_request CPU 请求量（Kubernetes 数量写法，如 100m）。
+  string cpu_request = 1 [(buf.validate.field).string.pattern = "^([0-9]+m?|[0-9]+\\.[0-9]+)?$"];
+  // cpu_limit CPU 上限。
+  string cpu_limit = 2 [(buf.validate.field).string.pattern = "^([0-9]+m?|[0-9]+\\.[0-9]+)?$"];
+  // memory_request 内存请求量（如 128Mi）。
+  string memory_request = 3 [(buf.validate.field).string.pattern = "^([0-9]+(Ki|Mi|Gi|K|M|G)?)?$"];
+  // memory_limit 内存上限。
+  string memory_limit = 4 [(buf.validate.field).string.pattern = "^([0-9]+(Ki|Mi|Gi|K|M|G)?)?$"];
+}
+
+// RenderCollectManifestRequest 生成采集接入清单请求。
+message RenderCollectManifestRequest {
+  // mode 接入方式：otel_operator（OpenTelemetry Operator 自动注入）| ebpf（Grafana Beyla，免改应用）。
+  string mode = 1 [(buf.validate.field).string = {
+    in: [
+      "otel_operator",
+      "ebpf"
+    ]
+  }];
+  // namespace 采集组件安装到的命名空间（DNS 标签）。
+  string namespace = 2 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  // traces_endpoint 链路的 OTLP 接收地址（如 http://tempo.observe:4318 或 tempo.observe:4317）。
+  string traces_endpoint = 3 [(buf.validate.field).string = {
+    max_len: 512
+    pattern: "^[^\\s]*$"
+  }];
+  // logs_endpoint 日志的 OTLP 接收地址，可空（空 = 不采集日志）。
+  string logs_endpoint = 4 [(buf.validate.field).string = {
+    max_len: 512
+    pattern: "^[^\\s]*$"
+  }];
+  // metrics_remote_write Prometheus Remote Write 地址，可空；非空时带上 spanmetrics（由链路生成 RED 指标）并写到这里。
+  string metrics_remote_write = 5 [(buf.validate.field).string = {
+    max_len: 512
+    pattern: "^(https?://[^\\s]+)?$"
+  }];
+  // sampling_ratio 采样比例，0-1；不传取 0.1。
+  optional double sampling_ratio = 6 [(buf.validate.field).double = {
+    gte: 0
+    lte: 1
+  }];
+  // languages 要自动注入的语言（仅 otel_operator）：java python nodejs dotnet。
+  repeated string languages = 7 [(buf.validate.field).repeated = {
+    max_items: 4
+    unique: true
+    items: {
+      string: {
+        in: [
+          "java",
+          "python",
+          "nodejs",
+          "dotnet"
+        ]
+      }
+    }
+  }];
+  // resources 采集组件的资源配额，可选。
+  CollectResources resources = 8;
+  // cluster_name 集群名称：写进采集数据的 k8s.cluster.name 属性，须与数据范围 / 关联规则里用的集群名一致。
+  string cluster_name = 9 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$|^$"
+  }];
+}
+
+// CollectFile 生成的一个文件 / 片段。
+message CollectFile {
+  // name 文件名（如 collector.yaml、install.sh）。
+  string name = 1;
+  // content 内容。
+  string content = 2;
+  // kind 类型：helm_values | manifest | annotation | command。
+  string kind = 3;
+}
+
+// RenderCollectManifestResponse 生成采集接入清单响应。
+message RenderCollectManifestResponse {
+  // files 生成的文件 / 片段，按应用顺序排列。
+  repeated CollectFile files = 1;
+  // notes 提示的文案键（如 restart_required、overhead、verify_non_prod），由前端翻译。
+  repeated string notes = 2;
+}
+
+// ListCollectCoverageRequest 查询采集覆盖度请求。
+message ListCollectCoverageRequest {
+  option (buf.validate.message).cel = {
+    id: "telemetry.collect_coverage.time_range"
+    message: "to_ms must be after from_ms"
+    expression: "this.to_ms > this.from_ms"
+  };
+  option (buf.validate.message).cel = {
+    id: "telemetry.collect_coverage.datasource"
+    message: "at least one of log_datasource_id and trace_datasource_id is required"
+    expression: "has(this.log_datasource_id) || has(this.trace_datasource_id)"
+  };
+
+  // log_datasource_id 日志数据源，可选（须映射了 service 字段）。
+  optional string log_datasource_id = 1 [(buf.validate.field).string.uuid = true];
+  // trace_datasource_id 链路数据源，可选。
+  optional string trace_datasource_id = 2 [(buf.validate.field).string.uuid = true];
+  // from_ms 开始时间（含），Unix 毫秒。
+  int64 from_ms = 3 [(buf.validate.field).int64.gt = 0];
+  // to_ms 结束时间（不含），Unix 毫秒。
+  int64 to_ms = 4 [(buf.validate.field).int64.gt = 0];
+}
+
+// CollectServiceCoverage 一个服务的覆盖情况。
+message CollectServiceCoverage {
+  // name 服务名。
+  string name = 1;
+  // has_logs 时间范围内是否有日志。
+  bool has_logs = 2;
+  // has_traces 时间范围内是否有链路。
+  bool has_traces = 3;
+}
+
+// ListCollectCoverageResponse 查询采集覆盖度响应。
+message ListCollectCoverageResponse {
+  // services 服务（按名称排序，至多 500 个）。
+  repeated CollectServiceCoverage services = 1;
+  // truncated 服务数是否超过上限被截断。
+  bool truncated = 2;
+}

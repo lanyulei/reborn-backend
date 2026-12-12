@@ -1,0 +1,31 @@
+# Auto-instrumentation settings. Workloads opt in with the annotation from annotations-<language>.yaml.
+apiVersion: opentelemetry.io/v1alpha1
+kind: Instrumentation
+metadata:
+  name: {{.Name}}
+  namespace: {{q .Namespace}}
+spec:
+  exporter:
+    # OTLP over http/protobuf: the default of the Java, Python and .NET agents.
+    endpoint: {{q .CollectorHTTP}}
+  propagators:
+    - tracecontext
+    - baggage
+  sampler:
+    type: parentbased_traceidratio
+    argument: {{q .SamplingRatio}}
+  env:
+    # The collector above has no pipeline for application metrics{{if not .Logs.Set}} or logs{{end}}.
+    - name: OTEL_METRICS_EXPORTER
+      value: none
+{{- if not .Logs.Set}}
+    - name: OTEL_LOGS_EXPORTER
+      value: none
+{{- end}}
+{{- if has .Languages "nodejs"}}
+  nodejs:
+    env:
+      # The Node.js agent exports OTLP over gRPC.
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: {{q .CollectorGRPC}}
+{{- end}}

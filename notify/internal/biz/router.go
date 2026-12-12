@@ -32,8 +32,8 @@ type RouterTx interface {
 	UpsertAggGroups(ctx context.Context, increments []AggIncrement) (map[string]AggVerdict, error)
 	// ListSubscribers 事务内解析订阅者。
 	ListSubscribers(ctx context.Context, bizID, eventType string) ([]Subscriber, error)
-	// LookupUserEmails 按用户 ID 集合取邮箱（显式收件里的用户 ID；停用/已删/无邮箱不返回）。
-	LookupUserEmails(ctx context.Context, userIDs []string) (map[string]string, error)
+	// LookupUserContacts 按用户 ID 集合取邮箱与手机号（显式收件里的用户 ID；停用 / 已删、或两者都没有的不返回）。
+	LookupUserContacts(ctx context.Context, userIDs []string) (map[string]UserContact, error)
 }
 
 // EventSource 待处理事件源（PG 骨干：FOR UPDATE SKIP LOCKED 声明一批 pending
@@ -208,10 +208,10 @@ func (uc *RouterUsecase) processBatch(ctx context.Context, tx RouterTx, snap *Sn
 	for _, ev := range events {
 		userIDs = append(userIDs, UserIDs(ev.Recipients)...)
 	}
-	users := map[string]string{}
+	users := map[string]UserContact{}
 	if len(userIDs) > 0 {
 		var err error
-		if users, err = tx.LookupUserEmails(ctx, userIDs); err != nil {
+		if users, err = tx.LookupUserContacts(ctx, userIDs); err != nil {
 			return fmt.Errorf("lookup recipient users: %w", err) // DB 级错误：整批回滚重试
 		}
 	}
@@ -286,7 +286,24 @@ func (uc *RouterUsecase) processBatch(ctx context.Context, tx RouterTx, snap *Sn
 		if explicit != nil && len(explicit.Unresolved) > 0 {
 			uc.log.WarnContext(ctx, "explicit recipients unresolved", "event_id", ev.ID, "recipients", explicit.Unresolved)
 		}
-		targets := onlyTestedChannel(testing, ResolveTargets(snap, route, explicit, subs))
+		// 测试事件先把路由收窄到被测渠道再解析：短信 / 语音按号码跨渠道去重，先解析再过滤的话，被测渠道排在同类型
+		// 渠道后面时它的目标已经被前面的渠道「去重」掉了。
+		resolveRoute := route
+		if testing != "" {
+			narrowed := *route
+			narrowed.ChannelIDs = nil
+			for _, id := range route.ChannelIDs {
+				if id == testing {
+					narrowed.ChannelIDs = []string{id}
+				}
+			}
+			resolveRoute = &narrowed
+		}
+		resolved, invalid := ResolveTargetsReport(snap, resolveRoute, explicit, subs)
+		if len(invalid) > 0 {
+			uc.log.WarnContext(ctx, "phone recipients skipped: not a valid number", "event_id", ev.ID, "route_id", route.ID, "numbers", invalid)
+		}
+		targets := onlyTestedChannel(testing, resolved)
 		if len(targets) == 0 {
 			uc.log.WarnContext(ctx, "route resolved no targets", "event_id", ev.ID, "route_id", route.ID)
 			mark(ev, EventStatusFailed)
@@ -361,7 +378,7 @@ func buildDispatches(eventID string, targets []Target, now time.Time, content *D
 			return nil, err
 		}
 		out = append(out, &Dispatch{
-			ID: id, EventID: eventID, ChannelID: t.ChannelID, Recipient: t.Recipient,
+			ID: id, EventID: eventID, ChannelID: t.ChannelID, Recipient: t.Recipient, UserID: t.UserID,
 			Content: raw, Status: DispatchPending, Attempts: 0, NextRetryTime: now,
 			SendKey: SendKey(eventID, t.ChannelID, t.Recipient, id), CreateTime: now,
 		})

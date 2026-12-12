@@ -1,0 +1,231 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+import "telemetry/v1/common.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetryLinkService 关联规则与跳转解析：其它模块的页面（容器组、主机、告警、故障……）带着上下文
+// （cluster / namespace / pod / host / service 等键值）跳到日志或链路检索时，由关联规则决定落到哪个数据源、
+// 上下文的键对应数据源的哪个字段。规则按优先级从大到小匹配，第一条命中的生效；匹配条件为空的规则是兜底规则。
+service TelemetryLinkService {
+  // ListLinkRules 查询全部关联规则（按优先级降序）。
+  rpc ListLinkRules(ListLinkRulesRequest) returns (ListLinkRulesResponse) {
+    option (system.v1.perm) = "telemetry.link.list_link_rules";
+    option (google.api.http) = {get: "/api/v1/telemetry/link-rule"};
+    option (system.v1.title) = "查询日志链路关联规则";
+  }
+  // CreateLinkRule 新建关联规则；名称重复返回 409 TELEMETRY_NAME_EXISTS。
+  rpc CreateLinkRule(CreateLinkRuleRequest) returns (CreateLinkRuleResponse) {
+    option (system.v1.perm) = "telemetry.link.create_link_rule";
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/link-rule"
+      body: "*"
+    };
+    option (system.v1.title) = "新建日志链路关联规则";
+  }
+  // UpdateLinkRule 编辑关联规则（整体替换）。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。
+  rpc UpdateLinkRule(UpdateLinkRuleRequest) returns (UpdateLinkRuleResponse) {
+    option (system.v1.perm) = "telemetry.link.update_link_rule";
+    option (google.api.http) = {
+      put: "/api/v1/telemetry/link-rule/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑日志链路关联规则";
+  }
+  // DeleteLinkRule 删除关联规则。
+  rpc DeleteLinkRule(DeleteLinkRuleRequest) returns (DeleteLinkRuleResponse) {
+    option (system.v1.perm) = "telemetry.link.delete_link_rule";
+    option (google.api.http) = {delete: "/api/v1/telemetry/link-rule/{id}"};
+    option (system.v1.title) = "删除日志链路关联规则";
+  }
+  // ResolveTelemetryLink 按上下文解析跳转目标：命中的数据源、换算好的过滤条件；外链型数据源返回渲染好的地址。
+  // 没有规则命中、数据源已停用、或调用者在命中的数据源上没有数据范围时 matched=false（不区分原因，不泄露数据源
+  // 是否存在）。
+  rpc ResolveTelemetryLink(ResolveTelemetryLinkRequest) returns (ResolveTelemetryLinkResponse) {
+    option (system.v1.perm) = "telemetry.link.resolve_telemetry_link";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/link:resolve"
+      body: "*"
+    };
+    option (system.v1.title) = "解析日志链路跳转";
+  }
+}
+
+// LinkMatch 关联规则的一个匹配条件：上下文键 key 的值在 values 之内。
+message LinkMatch {
+  // key 上下文键（如 cluster、namespace、env），小写字母开头，只含小写字母、数字、下划线，至多 32 字符。
+  string key = 1 [(buf.validate.field).string.pattern = "^[a-z][a-z0-9_]{0,31}$"];
+  // values 允许的取值，1-50 个。
+  repeated string values = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 50
+    items: {
+      string: {
+        min_len: 1
+        max_len: 253
+      }
+    }
+  }];
+}
+
+// LinkRuleSpec 关联规则的可编辑内容。
+message LinkRuleSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // signal 信号类型：1=日志 2=链路。
+  int32 signal = 2 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // priority 优先级，0-1000，大者优先；相同优先级按创建时间先后。
+  int32 priority = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1000
+  }];
+  // match 匹配条件（全部满足才命中），至多 10 个；为空 = 兜底规则。
+  repeated LinkMatch match = 4 [(buf.validate.field).repeated.max_items = 10];
+  // datasource_id 命中后使用的数据源（信号类型须与 signal 一致，或是外链型数据源）。
+  string datasource_id = 5 [(buf.validate.field).string.uuid = true];
+  // field_map 上下文键 → 数据源字段（标准字段键或后端原始字段名），至多 20 个。没有列出的上下文键，
+  // 与标准字段键同名的直接对应该标准字段，其余忽略。
+  map<string, string> field_map = 6 [(buf.validate.field).map = {
+    max_pairs: 20
+    keys: {
+      string: {pattern: "^[a-z][a-z0-9_]{0,31}$"}
+    }
+    values: {
+      string: {pattern: "^[A-Za-z_@][A-Za-z0-9_.@/\\-]{0,127}$"}
+    }
+  }];
+  // enabled 是否启用。
+  bool enabled = 7;
+}
+
+// LinkRule 关联规则。
+message LinkRule {
+  // id 规则唯一标识。
+  string id = 1;
+  // spec 规则内容。
+  LinkRuleSpec spec = 2;
+  // datasource_name 数据源名称（数据源已删除时为空）。
+  string datasource_name = 3;
+  // datasource_kind 数据源类型。
+  string datasource_kind = 4;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 5;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 6;
+  // update_user_id 最近更新人。
+  string update_user_id = 7;
+  // update_user_name 最近更新人显示名。
+  string update_user_name = 8;
+  // version 乐观锁版本号，编辑时原样传回。
+  int32 version = 9;
+}
+
+// ListLinkRulesRequest 查询关联规则请求。
+message ListLinkRulesRequest {
+  // signal 信号类型过滤，可选：1=日志 2=链路。
+  optional int32 signal = 1 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+}
+
+// ListLinkRulesResponse 查询关联规则响应。
+message ListLinkRulesResponse {
+  // items 全部规则（按优先级降序、创建时间升序）。
+  repeated LinkRule items = 1;
+}
+
+// CreateLinkRuleRequest 新建关联规则请求。
+message CreateLinkRuleRequest {
+  // spec 规则内容。
+  LinkRuleSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateLinkRuleResponse 新建关联规则响应。
+message CreateLinkRuleResponse {
+  // rule 新建的规则。
+  LinkRule rule = 1;
+}
+
+// UpdateLinkRuleRequest 编辑关联规则请求。
+message UpdateLinkRuleRequest {
+  // id 规则唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 规则内容，整体替换。
+  LinkRuleSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号，须与当前一致（取自查询结果的 version）。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateLinkRuleResponse 编辑关联规则响应。
+message UpdateLinkRuleResponse {
+  // rule 更新后的规则。
+  LinkRule rule = 1;
+}
+
+// DeleteLinkRuleRequest 删除关联规则请求。
+message DeleteLinkRuleRequest {
+  // id 规则唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteLinkRuleResponse 删除关联规则响应。
+message DeleteLinkRuleResponse {}
+
+// ResolveTelemetryLinkRequest 解析跳转请求。
+message ResolveTelemetryLinkRequest {
+  // signal 信号类型：1=日志 2=链路。
+  int32 signal = 1 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // context 上下文键值（如 cluster / namespace / pod / host / service），至多 20 个。
+  map<string, string> context = 2 [(buf.validate.field).map = {
+    max_pairs: 20
+    keys: {
+      string: {pattern: "^[a-z][a-z0-9_]{0,31}$"}
+    }
+    values: {
+      string: {max_len: 253}
+    }
+  }];
+  // from_ms 时间范围的开始，Unix 毫秒，可选（外链模板的 {from}）。
+  int64 from_ms = 3 [(buf.validate.field).int64.gte = 0];
+  // to_ms 时间范围的结束，Unix 毫秒，可选（外链模板的 {to}）。
+  int64 to_ms = 4 [(buf.validate.field).int64.gte = 0];
+  // trace_id 链路 ID，可选（外链模板的 {traceId}），1-64 位十六进制。
+  string trace_id = 5 [(buf.validate.field).string.pattern = "^[0-9a-fA-F]{0,64}$"];
+}
+
+// ResolveTelemetryLinkResponse 解析跳转响应。
+message ResolveTelemetryLinkResponse {
+  // matched 是否解析出可用的目标。
+  bool matched = 1;
+  // datasource_id 命中的数据源。
+  string datasource_id = 2;
+  // kind 数据源类型；link 表示外链型（用 external_url 跳转）。
+  string kind = 3;
+  // filters 由上下文换算出的过滤条件（field 是标准字段键或后端原始字段名，op 恒为 eq）。
+  repeated LogFilter filters = 4;
+  // external_url 外链型数据源渲染好的跳转地址；其它类型为空。
+  string external_url = 5;
+}

@@ -62,6 +62,26 @@ security:
   #   export REBORN_SECURITY_FORCE_PASSWORD_CHANGE=true
   # 取值是字符串 "true" / "false"（直接写在这里时请带引号）；写错即启动失败。
   force_password_change: "${SECURITY_FORCE_PASSWORD_CHANGE:false}"
+  mfa:
+    # 登录二次验证（动态口令 TOTP / 通行密钥 WebAuthn / 恢复码）。用户在「账号设置 → 安全设置」里自行开启；开启后
+    # 口令、LDAP、三方登录都要过第二步。
+    # require 强制范围：off（缺省，自愿开启）/ admin（超级管理员必须开启）/ all（所有账号必须开启）。被要求而未开启的
+    # 账号可以登录，但除「当前登录者 / 修改本人密码 / 登出 / 二次验证自助」之外的接口一律返回 403
+    # MFA_ENROLLMENT_REQUIRED，开启后立即解除。写错即启动失败。
+    #   export REBORN_SECURITY_MFA_REQUIRE=admin
+    require: "${SECURITY_MFA_REQUIRE:off}"
+    # issuer 验证器 App 里显示的签发方名称（不含冒号，至多 64 字符）；只影响之后新绑定的条目。
+    issuer: "${SECURITY_MFA_ISSUER:Reborn}"
+    # 通行密钥的站点：rp_id 是用户访问平台的域名（不带协议与端口，如 ops.example.com，或其上级域名）；rp_origins 是
+    # 浏览器地址栏里的来源清单（逗号分隔，须 https，主机等于 rp_id 或是它的子域；本机开发可用 rp_id=localhost +
+    # http://localhost:8000）。两项都留空 = 不启用通行密钥（动态口令不受影响）；只填一项即启动失败。
+    # rp_id 一旦有人登记过通行密钥就不要再改：改了之后已登记的通行密钥全部失效，只能用恢复码或由管理员重置。
+    #   export REBORN_SECURITY_MFA_RP_ID=ops.example.com
+    #   export REBORN_SECURITY_MFA_RP_ORIGINS=https://ops.example.com
+    rp_id: "${SECURITY_MFA_RP_ID:}"
+    rp_origins: "${SECURITY_MFA_RP_ORIGINS:}"
+    # 动态口令的密钥用凭据加密主密钥（REBORN_NOTIFY_MASTER_KEY）加密落库：没有配置主密钥时不能绑定动态口令；
+    # 主密钥丢失或更换后，已绑定的动态口令无法校验，只能用恢复码 / 通行密钥登录或由管理员重置。
   password:
     # Argon2id 参数；构造时校验不得低于 OWASP 下限（memory_kb≥19456, iterations≥2, parallelism≥1）。
     memory_kb: 65536
@@ -171,6 +191,16 @@ cicd:
   #   export REBORN_CICD_INTERNAL_KEY='<openssl rand -hex 32>'
   engine_addr: ${CICD_ENGINE_ADDR:}
   internal_key: ${CICD_INTERNAL_KEY:}
+telemetry:
+  # 日志链路数据面（backend/telemetry）：日志 / 链路的检索由它执行（把数据范围注入查询并逐行复核、脱敏、数据源探活），
+  # core 只做鉴权、算数据范围、转发与审计。addr 为空 = 未部署：查询类接口返回 503 TELEMETRY_PLANE_UNAVAILABLE，
+  # 前端隐藏日志与链路的菜单和入口；数据源、范围规则、脱敏规则等管理接口照常可用。
+  #   export REBORN_TELEMETRY_ADDR=http://127.0.0.1:8090
+  #   export REBORN_TELEMETRY_INTERNAL_KEY='<openssl rand -hex 32>'   # 与数据面读同一个变量；启动时按指纹核对
+  addr: ${TELEMETRY_ADDR:}
+  internal_key: ${TELEMETRY_INTERNAL_KEY:}
+  # 一次转发的超时上限：要比模块设置里的单次查询超时（query_timeout_seconds，至多 30s）略大，否则 core 先于数据面超时。
+  timeout: 35s
 bus:
   # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，REBORN_BUS_URL）；这里只放本服务的 NATS 用户。
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。

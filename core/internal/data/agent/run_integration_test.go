@@ -10,6 +10,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	dataassistant "github.com/lanyulei/reborn/backend/core/internal/data/assistant"
 	"github.com/lanyulei/reborn/backend/kit/aicontract"
 	"github.com/lanyulei/reborn/backend/kit/operator"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
@@ -154,8 +155,20 @@ func TestIntegration_AgentRunRepos(t *testing.T) {
 	if _, err := d.Pool.Exec(ctx, `INSERT INTO assistant_conversation (id, user_id, parent_id, title) VALUES ($1, $2, $3, 'sub')`, childConvID, userID, convID); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := runs.PurgeFinished(ctx, 90*24*time.Hour, 100); err != nil || n != 1 {
-		t.Fatalf("PurgeFinished = %d, %v", n, err)
+	// 与用例同样的编排：一个事务里删运行、把它们的会话交给会话运行时（assistant 域的仓储）回收。
+	conversations := dataassistant.NewConversationRepo(d)
+	var purged int
+	var purgedConvs []string
+	err = txm.WithinTx(ctx, func(tx txrun.Tx) error {
+		n, convs, err := runs.PurgeFinishedTx(ctx, tx, 90*24*time.Hour, 100)
+		if err != nil {
+			return err
+		}
+		purged, purgedConvs = n, convs
+		return conversations.DiscardTx(ctx, tx, convs)
+	})
+	if err != nil || purged != 1 || len(purgedConvs) != 1 || purgedConvs[0] != convID {
+		t.Fatalf("PurgeFinishedTx = %d %v, %v", purged, purgedConvs, err)
 	}
 	var convDeleted, childDeleted bool
 	if err := d.Pool.QueryRow(ctx, "SELECT delete_time IS NOT NULL FROM assistant_conversation WHERE id = $1", convID).Scan(&convDeleted); err != nil || !convDeleted {
@@ -163,9 +176,6 @@ func TestIntegration_AgentRunRepos(t *testing.T) {
 	}
 	if err := d.Pool.QueryRow(ctx, "SELECT delete_time IS NOT NULL FROM assistant_conversation WHERE id = $1", childConvID).Scan(&childDeleted); err != nil || !childDeleted {
 		t.Fatalf("purged run's subagent conversation must be soft-deleted: %v %v", childDeleted, err)
-	}
-	if owner, err := runs.ConversationOwner(ctx, convID); err != nil || owner != userID {
-		t.Fatalf("ConversationOwner = %q, %v", owner, err)
 	}
 	if _, total, _ = runs.List(ctx, biz.RunFilter{AgentID: agentID}, 1, 10); total != 2 {
 		t.Fatalf("open runs must survive purge, total = %d", total)
@@ -219,65 +229,5 @@ func TestIntegration_AgentRunRepos(t *testing.T) {
 	}
 	if err := triggers.Delete(ctx, inc.ID); !errors.Is(err, biz.ErrTriggerNotFound) {
 		t.Fatalf("double delete error = %v", err)
-	}
-}
-
-// 洞察聚合：工具统计（含失败后立即重试）与轮次统计（含反馈）按窗口聚合；裁决备注随 decision 落库。
-func TestIntegration_Insight(t *testing.T) {
-	d := newIntegrationAgentData(t)
-	ctx := context.Background()
-	if _, err := d.Pool.Exec(ctx, "TRUNCATE TABLE assistant_tool_call, assistant_turn"); err != nil {
-		t.Fatal(err)
-	}
-	const (
-		conv = "018f3e1a-0000-7000-8000-00000000c101"
-		user = "018f3e1a-0000-7000-8000-00000000c001"
-		msg  = "018f3e1a-0000-7000-8000-00000000c201"
-	)
-	rows := []struct {
-		id, tool, status string
-		write            bool
-		offset           string
-	}{
-		{"018f3e1a-0000-7000-8000-00000000c301", "T_Read", "failed", false, "1 second"},
-		{"018f3e1a-0000-7000-8000-00000000c302", "T_Read", "succeeded", false, "2 seconds"},
-		{"018f3e1a-0000-7000-8000-00000000c303", "T_Write", "rejected", true, "3 seconds"},
-		{"018f3e1a-0000-7000-8000-00000000c304", "T_Read", "succeeded", false, "4 seconds"},
-	}
-	for _, r := range rows {
-		if _, err := d.Pool.Exec(ctx,
-			`INSERT INTO assistant_tool_call (id, conversation_id, message_id, user_id, call_id, tool_name, title, operation, operation_code, write, input, status, duration_ms, create_time)
-			 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $1::text, $5::text, $5::text, '/t', 'c', $6, '{}', $7, 10, now() - interval '1 hour' + $8::interval)`,
-			r.id, conv, msg, user, r.tool, r.write, r.status, r.offset); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := d.Pool.Exec(ctx,
-		`INSERT INTO assistant_turn (id, conversation_id, user_id, kind, model, status, steps, prompt_tokens, completion_tokens, duration_ms, tool_calls, feedback)
-		 VALUES ('018f3e1a-0000-7000-8000-00000000c401', $1, $2, 'chat', 'm1', 'completed', 3, 100, 20, 1500, 2, 1),
-		        ('018f3e1a-0000-7000-8000-00000000c402', $1, $2, 'agent', 'm1', 'failed', 5, 300, 40, 9000, 4, NULL)`, conv, user); err != nil {
-		t.Fatal(err)
-	}
-	repo := NewInsightRepo(d)
-	since := time.Now().Add(-24 * time.Hour)
-	tools, err := repo.ToolStats(ctx, since, 10)
-	if err != nil || len(tools) != 2 {
-		t.Fatalf("ToolStats = %+v, %v", tools, err)
-	}
-	if tools[0].ToolName != "T_Read" || tools[0].Calls != 3 || tools[0].Failed != 1 || tools[0].Succeeded != 2 || tools[0].RetryAfterFailure != 1 {
-		t.Fatalf("T_Read stat = %+v", tools[0])
-	}
-	if tools[1].ToolName != "T_Write" || !tools[1].Write || tools[1].Rejected != 1 {
-		t.Fatalf("T_Write stat = %+v", tools[1])
-	}
-	kinds, models, err := repo.TurnStats(ctx, since)
-	if err != nil || len(kinds) != 2 || len(models) != 1 {
-		t.Fatalf("TurnStats = %+v / %+v, %v", kinds, models, err)
-	}
-	if kinds[0].Kind != "agent" || kinds[0].Failed != 1 || kinds[1].Kind != "chat" || kinds[1].FeedbackUp != 1 || kinds[1].PromptTokens != 100 {
-		t.Fatalf("kinds = %+v", kinds)
-	}
-	if models[0].Model != "m1" || models[0].Turns != 2 || models[0].PromptTokens != 400 {
-		t.Fatalf("models = %+v", models)
 	}
 }

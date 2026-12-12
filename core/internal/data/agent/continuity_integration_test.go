@@ -200,58 +200,18 @@ func TestIntegration_AgentContinuity(t *testing.T) {
 		t.Fatal("anchor_posted must be set")
 	}
 
-	// ---- 洞察：按模型的效果、评测候选 ----
-	turn := func(id, kind, model, status string, feedback any, extra string) {
-		t.Helper()
-		if _, err := d.Pool.Exec(ctx,
-			`INSERT INTO assistant_turn (id, conversation_id, user_id, agent_id, kind, model, status, steps, prompt_tokens, completion_tokens, duration_ms,
-			   tool_calls, tool_failures, writes_approved, writes_rejected, compacted, feedback`+extra+`)
-			 VALUES ($1, $2, $3, CASE WHEN $4 = 'agent' THEN $8::uuid END, $4, $5, $6, 4, 100, 20, 1000, 3, 1, 0, 0, false, $7`+valuesFor(extra)+`)`,
-			id, convID, userID, kind, model, status, feedback, upID); err != nil {
-			t.Fatal(err)
-		}
+	// ---- 评测候选在本域的关联：Agent 名（按来源标识）、会话承载的运行；不认识的不在结果里 ----
+	const unknownID = "018f3e1a-0000-7000-8000-00000000ffff"
+	refs := NewCandidateRefs(d)
+	names, err := refs.AgentNames(ctx, []string{upID, unknownID})
+	if err != nil || len(names) != 1 || names[upID] != "triage" {
+		t.Fatalf("AgentNames = %v, %v", names, err)
 	}
-	turn("018f3e1a-0000-7000-8000-000000001201", "chat", "small", "completed", 1, "")
-	turn("018f3e1a-0000-7000-8000-000000001202", "chat", "small", "completed", -1, "")
-	turn("018f3e1a-0000-7000-8000-000000001203", "agent", "big", "completed", nil, ", strong_steps, fallback_steps, guard_blocks, verify_status")
-	turn("018f3e1a-0000-7000-8000-000000001204", "chat", "small", "failed", nil, "")
-	turn("018f3e1a-0000-7000-8000-000000001205", "subagent", "small", "failed", nil, "")
-	insight := NewInsightRepo(d)
-	_, models, err := insight.TurnStats(ctx, time.Now().Add(-time.Hour))
-	if err != nil || len(models) != 2 {
-		t.Fatalf("model stats = %+v, %v", models, err)
+	byConv, err := refs.RunsByConversation(ctx, []string{convID, unknownID})
+	if err != nil || len(byConv) != 1 || byConv[convID] != rootID {
+		t.Fatalf("RunsByConversation = %v, %v", byConv, err)
 	}
-	small, big := models[0], models[1]
-	if small.Model != "small" || small.Turns != 4 || small.Completed != 2 || small.Failed != 2 || small.FeedbackUp != 1 || small.FeedbackDown != 1 || small.Steps != 16 || small.ToolFailures != 4 {
-		t.Fatalf("small = %+v", small)
+	if empty, err := refs.AgentNames(ctx, nil); err != nil || len(empty) != 0 {
+		t.Fatalf("AgentNames(nil) = %v, %v", empty, err)
 	}
-	if big.Model != "big" || big.Escalated != 1 || big.Fallback != 1 || big.GuardBlocks != 2 || big.Unverified != 1 {
-		t.Fatalf("big = %+v", big)
-	}
-	candidates, err := insight.EvalCandidates(ctx, time.Now().Add(-time.Hour), 10)
-	if err != nil || len(candidates) != 3 {
-		t.Fatalf("candidates = %+v, %v", candidates, err)
-	}
-	byID := map[string]biz.EvalCandidate{}
-	for _, c := range candidates {
-		byID[c.TurnID] = c
-	}
-	agentTurn := byID["018f3e1a-0000-7000-8000-000000001203"]
-	if len(agentTurn.Reasons) != 1 || agentTurn.Reasons[0] != biz.CandidateUnverified || agentTurn.AgentName != "triage" || agentTurn.RunID == "" {
-		t.Fatalf("agent candidate = %+v", agentTurn)
-	}
-	if c := byID["018f3e1a-0000-7000-8000-000000001202"]; len(c.Reasons) != 1 || c.Reasons[0] != biz.CandidateFeedbackDown || c.RunID != "" {
-		t.Fatalf("chat candidate = %+v", c)
-	}
-	if _, ok := byID["018f3e1a-0000-7000-8000-000000001205"]; ok {
-		t.Fatal("subagent turns are not candidates")
-	}
-}
-
-// valuesFor 给带模型层度量列的种子行补上取值。
-func valuesFor(extra string) string {
-	if extra == "" {
-		return ""
-	}
-	return ", 3, 1, 2, 'unverified'"
 }

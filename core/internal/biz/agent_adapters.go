@@ -24,7 +24,9 @@ import (
 // 「故障开启」监听由 agent 域的触发器用例实现。依赖单向：各域不感知 agent。
 
 // AgentProviderSet 上述适配器的构造函数，由 ProviderSet 聚合。
-var AgentProviderSet = wire.NewSet(NewAgentAccounts, NewAgentRunMessages, NewIncidentAgentListener, NewAgentToolCatalog, NewAgentEventFeeds, NewAgentSiteURL, NewAgentAnchorSinks)
+var AgentProviderSet = wire.NewSet(NewAgentAccounts, NewAgentRunMessages, NewIncidentAgentListener, NewAgentToolCatalog, NewAgentEventFeeds, NewAgentSiteURL, NewAgentAnchorSinks,
+	// 会话运行时（assistant 域）的度量聚合，见 agent_adapters_assistant.go。
+	NewAgentMetrics)
 
 // ---------------------------------------------------------------------------
 // system：机器账号

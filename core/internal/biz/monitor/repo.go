@@ -146,6 +146,10 @@ type NotifyLogRepo interface {
 	ListByAlert(ctx context.Context, alertID string, limit int) ([]*NotifyLog, error)
 	// IsRecipient 用户是否出现在该事件任一通知记录的接收方里。
 	IsRecipient(ctx context.Context, alertID, userID string) (bool, error)
+	// AlertOfNotifyEvent 某条通知事件（notify 域的事件 ID）属于哪个告警事件；since 之后的通知记录里找不到返回空串。
+	AlertOfNotifyEvent(ctx context.Context, notifyEventID string, since time.Time) (string, error)
+	// NotifyEventIDs 该告警事件 since 之后发出的全部通知事件 ID（去重）。
+	NotifyEventIDs(ctx context.Context, alertID string, since time.Time) ([]string, error)
 	// SubscriptionHits 各订阅最近一次命中时间与 since 之后的命中次数。
 	SubscriptionHits(ctx context.Context, subscriptionIDs []string, since time.Time) (map[string]SubscriptionHit, error)
 	// CountNotified 各窗口内通知到该用户的告警事件数（接收方含该用户、通知时间在窗口内；同一事件只计一次），

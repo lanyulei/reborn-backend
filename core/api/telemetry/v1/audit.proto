@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetryAuditService 查询审计：谁在什么时候对哪个数据源查了什么、返回多少行、是否被拒绝。每次日志 / 链路查询
+// （成功、失败、拒绝）都记一条；实时追踪的轮询同一用户同一数据源 60 秒内只记一条。保留期见模块设置。
+service TelemetryAuditService {
+  // ListQueryAudits 分页查询审计记录（最新在前）。
+  rpc ListQueryAudits(ListQueryAuditsRequest) returns (ListQueryAuditsResponse) {
+    option (system.v1.perm) = "telemetry.audit.list_query_audits";
+    option (google.api.http) = {get: "/api/v1/telemetry/query-audit"};
+    option (system.v1.title) = "查询日志链路查询审计";
+  }
+}
+
+// QueryAudit 一条查询审计。
+message QueryAudit {
+  // id 记录唯一标识。
+  string id = 1;
+  // time 查询时间。
+  google.protobuf.Timestamp time = 2;
+  // user_id 用户唯一标识。
+  string user_id = 3;
+  // username 用户名。
+  string username = 4;
+  // client_ip 来源 IP。
+  string client_ip = 5;
+  // datasource_id 数据源唯一标识。
+  string datasource_id = 6;
+  // datasource_name 数据源名称（查询当时的）。
+  string datasource_name = 7;
+  // signal 信号类型：1=日志 2=链路。
+  int32 signal = 8;
+  // op 操作：log.search log.histogram log.fields log.field_values log.context trace.search trace.get
+  // trace.services trace.operations。
+  string op = 9;
+  // query 查询内容（超过 4KB 时只保留开头并带 truncated 标记）。
+  google.protobuf.Struct query = 10;
+  // from_time 查询的时间范围开始。
+  google.protobuf.Timestamp from_time = 11;
+  // to_time 查询的时间范围结束。
+  google.protobuf.Timestamp to_time = 12;
+  // rows 返回的行数（链路为条数 / span 数）。
+  int32 rows = 13;
+  // dropped 因不在数据范围内被丢弃的行数。
+  int32 dropped = 14;
+  // duration_ms 耗时毫秒。
+  int32 duration_ms = 15;
+  // status 结果：1=成功 2=失败 3=拒绝。
+  int32 status = 16;
+  // reason 失败 / 拒绝的原因（错误码，如 TELEMETRY_SCOPE_DENIED）。
+  string reason = 17;
+  // export 是否导出。
+  bool export = 18;
+  // native 是否原生查询。
+  bool native = 19;
+}
+
+// ListQueryAuditsRequest 分页查询审计记录请求。
+message ListQueryAuditsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // start_time 查询时间的开始（含），可选。
+  optional google.protobuf.Timestamp start_time = 3;
+  // end_time 查询时间的结束（不含），可选。
+  optional google.protobuf.Timestamp end_time = 4;
+  // user_id 按用户过滤，可选。
+  optional string user_id = 5 [(buf.validate.field).string.uuid = true];
+  // datasource_id 按数据源过滤，可选。
+  optional string datasource_id = 6 [(buf.validate.field).string.uuid = true];
+  // signal 信号类型过滤，可选：1=日志 2=链路。
+  optional int32 signal = 7 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // status 结果过滤，可选：1=成功 2=失败 3=拒绝。
+  optional int32 status = 8 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2,
+      3
+    ]
+  }];
+  // export 只看导出，可选。
+  optional bool export = 9;
+  // native 只看原生查询，可选。
+  optional bool native = 10;
+  // keyword 用户名模糊匹配，可选。
+  optional string keyword = 11 [(buf.validate.field).string.max_len = 64];
+  // op 按操作过滤，可选：log.search log.histogram log.fields log.field_values log.context trace.search trace.get
+  // trace.services trace.operations。
+  optional string op = 12 [(buf.validate.field).string = {
+    in: [
+      "log.search",
+      "log.histogram",
+      "log.fields",
+      "log.field_values",
+      "log.context",
+      "trace.search",
+      "trace.get",
+      "trace.services",
+      "trace.operations"
+    ]
+  }];
+}
+
+// ListQueryAuditsResponse 分页查询审计记录响应。
+message ListQueryAuditsResponse {
+  // items 当前页数据。
+  repeated QueryAudit items = 1;
+  // total 总数。
+  int64 total = 2;
+}

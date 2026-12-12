@@ -74,7 +74,7 @@ func ingressAuthFailureFilter(window *throttle.Window, trusted []netip.Prefix, k
 // ingress 接口仅 api 角色。中间件：recovery → tracing → logging（ingress 操作走采样日志）→ validate →
 // rate-limit → hmac（仅 ingress 操作）；过滤器：按来源的认证失败窗口 → 限体。
 func NewHTTPServer(c *conf.Server, roles Roles, logger *slog.Logger, auth *biz.ProducerAuth,
-	ingress *service.IngressService, metrics *Metrics, health *Health,
+	ingress *service.IngressService, metrics *Metrics, health *Health, receipts *biz.ReceiptUsecase,
 ) (*khttp.Server, error) {
 	trusted, err := parseTrustedProxies(c.GetTrustedProxies())
 	if err != nil {
@@ -92,11 +92,17 @@ func NewHTTPServer(c *conf.Server, roles Roles, logger *slog.Logger, auth *biz.P
 		),
 		Middleware: []middleware.Middleware{selector.Server(hmacMiddleware(auth)).Match(isIngress).Build()},
 		// 认证失败窗口（kit/httpx：20 次 / 分钟，之后一分钟内 429），按（来源地址, 生产者）计，见 ingressFailureKey。
-		Filters: []khttp.FilterFunc{ingressAuthFailureFilter(httpx.NewAuthFailureWindow(), trusted, auth.KnownProducer)},
-		Probes:  health.Probes(),
+		// 语音回调入口另有一份窗口（按来源地址，只计 403），与 ingress 互不影响。
+		Filters: []khttp.FilterFunc{
+			ingressAuthFailureFilter(httpx.NewAuthFailureWindow(), trusted, auth.KnownProducer),
+			callbackFailureFilter(httpx.NewAuthFailureWindow(), trusted),
+		},
+		Probes: health.Probes(),
 	})
 	if roles.Has(RoleAPI) {
 		ingressv1.RegisterNotifyIngressServiceHTTPServer(srv, ingress)
+		// 语音供应商回调（匿名入口，凭地址里的令牌认证）：与 ingress 一样只在 api 角色上开。
+		srv.HandlePrefix(callbackPrefix, voiceCallbackHandler(receipts.WithObserver(metrics), logger))
 	}
 	return srv, nil
 }

@@ -14,6 +14,7 @@ import (
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
 	oncallv1 "github.com/lanyulei/reborn/backend/core/api/oncall/v1"
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
+	telemetryv1 "github.com/lanyulei/reborn/backend/core/api/telemetry/v1"
 	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/opcode"
@@ -51,7 +52,7 @@ func TestListOperations(t *testing.T) {
 			!strings.HasPrefix(svc, "assistant.v1.") && !strings.HasPrefix(svc, "cmdb.v1.") &&
 			!strings.HasPrefix(svc, "oncall.v1.") && !strings.HasPrefix(svc, "workflow.v1.") &&
 			!strings.HasPrefix(svc, "ticket.v1.") && !strings.HasPrefix(svc, "monitor.v1.") &&
-			!strings.HasPrefix(svc, "job.v1.") && !strings.HasPrefix(svc, "k8s.v1.") && !strings.HasPrefix(svc, "knowledge.v1.") && !strings.HasPrefix(svc, "incident.v1.") && !strings.HasPrefix(svc, "agent.v1.") && !strings.HasPrefix(svc, "plugin.v1.") && !strings.HasPrefix(svc, "cicd.v1.") {
+			!strings.HasPrefix(svc, "job.v1.") && !strings.HasPrefix(svc, "k8s.v1.") && !strings.HasPrefix(svc, "knowledge.v1.") && !strings.HasPrefix(svc, "incident.v1.") && !strings.HasPrefix(svc, "agent.v1.") && !strings.HasPrefix(svc, "plugin.v1.") && !strings.HasPrefix(svc, "cicd.v1.") && !strings.HasPrefix(svc, "telemetry.v1.") {
 			t.Fatalf("operation %q not in an authorized proto package", op.Name)
 		}
 		if op.Title == "" {
@@ -212,6 +213,8 @@ func TestIsAuthzExempt(t *testing.T) {
 		opcode.CicdDebugConnect,
 		cicdv1.OperationCicdStatsServiceListMyCicdIdentities, cicdv1.OperationCicdStatsServiceBindMyCicdIdentity,
 		cicdv1.OperationCicdStatsServiceStartMyCicdIdentityBind, cicdv1.OperationCicdStatsServiceCompleteMyCicdIdentityBind,
+		// 日志链路的可用状态：其它模块的页面据此决定入口显隐，任何登录用户可调（只返回布尔与三项限额，不含数据）
+		telemetryv1.OperationTelemetrySettingServiceGetTelemetryStatus,
 		// 三方登录：登录页的身份源清单、跳转授权的发起与回调、LDAP 口令登录是匿名入口（凭一次性 state / 账号口令认证，
 		// 按来源限量）；本人的绑定情况、发起 / 完成绑定、解绑是自助接口（仍须 JWT）。身份源的管理接口不免检
 		v1.OperationExternalAuthServiceListLoginProviders,
@@ -223,6 +226,20 @@ func TestIsAuthzExempt(t *testing.T) {
 		v1.OperationExternalAuthServiceCompleteIdentityBind,
 		v1.OperationExternalAuthServiceBindLdapIdentity,
 		v1.OperationExternalAuthServiceUnbindMyIdentity,
+		// 登录二次验证：登录第二步的两个接口是匿名入口（凭第一步签发的一次性票据认证，票据至多试 5 次、按来源与账号限量）；
+		// 其余是本人的自助接口（仍须 JWT；已开启之后的增删还要管理票据）。管理员的「重置二次验证」不免检
+		v1.OperationMfaServiceStartMfaLoginPasskey,
+		v1.OperationMfaServiceCompleteMfaLogin,
+		v1.OperationMfaServiceGetMyMfa,
+		v1.OperationMfaServiceStartMfaVerification,
+		v1.OperationMfaServiceVerifyMyMfa,
+		v1.OperationMfaServiceStartTotpEnrollment,
+		v1.OperationMfaServiceConfirmTotpEnrollment,
+		v1.OperationMfaServiceRemoveTotp,
+		v1.OperationMfaServiceStartPasskeyRegistration,
+		v1.OperationMfaServiceConfirmPasskeyRegistration,
+		v1.OperationMfaServiceRemovePasskey,
+		v1.OperationMfaServiceRegenerateRecoveryCodes,
 	}
 	exempt := map[string]bool{}
 	for _, e := range opcode.All() {

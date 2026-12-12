@@ -32,7 +32,7 @@ func NewDispatchRepo(data *basedata.Data) *dispatchRepo {
 
 // dispatchSelectColumns 是发送任务查询列序，与 scanDispatch 对应。
 const dispatchSelectColumns = "id, event_id, channel_id, recipient, template_id, content, " +
-	"status, attempts, next_retry_time, last_error, send_key, create_time"
+	"status, attempts, next_retry_time, last_error, send_key, create_time, COALESCE(user_id::text, '')"
 
 // scanDispatch 按列序扫描一行发送任务数据并解码为 DO（content 保留原始
 // JSON 字节；可空列 template_id/next_retry_time/last_error 经二级指针）。
@@ -43,11 +43,11 @@ func scanDispatch(scan func(dest ...any) error) (*biz.Dispatch, error) {
 		content                           []byte
 		status, attempts                  int32
 		nextRetry                         *time.Time
-		sendKey                           string
+		sendKey, userID                   string
 		createTime                        time.Time
 	)
 	if err := scan(&id, &eventID, &channelID, &recipient, &templateID, &content,
-		&status, &attempts, &nextRetry, &lastError, &sendKey, &createTime); err != nil {
+		&status, &attempts, &nextRetry, &lastError, &sendKey, &createTime, &userID); err != nil {
 		return nil, err
 	}
 	dispatch := &biz.Dispatch{
@@ -61,6 +61,7 @@ func scanDispatch(scan func(dest ...any) error) (*biz.Dispatch, error) {
 		NextRetry:  nextRetry,
 		SendKey:    sendKey,
 		CreateTime: createTime,
+		UserID:     userID,
 	}
 	if templateID != nil {
 		dispatch.TemplateID = *templateID

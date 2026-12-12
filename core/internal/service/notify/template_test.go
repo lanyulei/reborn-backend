@@ -80,7 +80,7 @@ func TestNotifyTemplateService_CreateErrors(t *testing.T) {
 	}
 
 	// 非法渠道类型值。
-	worse := newTemplateCreate("monitor.alert.resolved", "sms")
+	worse := newTemplateCreate("monitor.alert.resolved", "pager")
 	if _, err := svc.CreateTemplate(ctx, worse); !errors.Is(err, biz.ErrTemplateInvalid) {
 		t.Fatalf("CreateTemplate(bad channel) error = %v, want ErrTemplateInvalid", err)
 	}

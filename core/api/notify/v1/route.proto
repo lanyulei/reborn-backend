@@ -80,7 +80,8 @@ service NotifyRouteService {
 // 按渠道类型校验）；webhook 以实例 URL 为隐含收件、群机器人缺省投递到实例
 // 绑定的群，二者可整组留空。
 message RouteRecipient {
-  // fixed 固定收件人列表（email 地址/群标识；机器人与 webhook 实例自身隐含收件）。
+  // fixed 固定收件人列表（email 地址 / 群标识 / 手机号；机器人与 webhook 实例自身隐含收件）。手机号只给短信与语音
+  // 渠道用，邮箱只给邮件渠道用，写在一起互不影响；同一个号码的不同写法只算一个。
   repeated string fixed = 1 [(buf.validate.field).repeated = {
     min_items: 0
     max_items: 100

@@ -27,6 +27,7 @@ import (
 	bizoncall "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
+	biztelemetry "github.com/lanyulei/reborn/backend/core/internal/biz/telemetry"
 	bizticket "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
 	bizworkflow "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
@@ -126,6 +127,8 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(bizmonitor.Directory), new(*bizsystem.DirectoryUsecase)),
 	wire.Bind(new(bizmonitor.Duty), new(*bizoncall.DutyUsecase)),
 	NewMonitorTargets,
+	// 电话按键认领与通知撤回：监控域经 notify 的回执用例领取「按键认领」、撤回还没发出的短信与电话。
+	wire.Bind(new(bizmonitor.NotifyReceipts), new(*biznotify.ReceiptUsecase)),
 	// 监控告警域第二、三期：工单 / 流程 / CMDB / 值班 / 助手 / 通知路由的窄接口适配器（monitor_p2.go、monitor_route.go）。
 	MonitorP2ProviderSet,
 	NewMonitorRouteProbe,
@@ -169,6 +172,11 @@ var ProviderSet = wire.NewSet(
 	CicdProviderSet,
 	wire.Bind(new(bizcicd.Directory), new(*bizsystem.DirectoryUsecase)),
 	wire.Bind(new(bizcicd.RoleSource), new(*bizsystem.AuthzUsecase)),
+	// 日志链路域：角色与是否管理员、显示名、按钮权限由 system 域提供，用户可见的集群与命名空间由 k8s 域提供
+	// （适配器见 telemetry_adapters.go；单向依赖 telemetry → system / k8s）。
+	biztelemetry.ProviderSet,
+	TelemetryProviderSet,
+	wire.Bind(new(biztelemetry.RoleSource), new(*bizsystem.AuthzUsecase)),
 )
 
 // NewFileAccessCheckers 装配附件访问检查器（业务类型 → 检查器）：持有附件的业务域

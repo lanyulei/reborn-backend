@@ -16,6 +16,7 @@ import (
 	data2 "github.com/lanyulei/reborn/backend/ai/internal/data/assistant"
 	"github.com/lanyulei/reborn/backend/ai/internal/data/complete"
 	"github.com/lanyulei/reborn/backend/ai/internal/data/core"
+	data3 "github.com/lanyulei/reborn/backend/ai/internal/data/runner"
 	"github.com/lanyulei/reborn/backend/ai/internal/server"
 	"github.com/lanyulei/reborn/backend/ai/internal/service"
 	service2 "github.com/lanyulei/reborn/backend/ai/internal/service/assistant"
@@ -72,7 +73,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 		cleanup()
 		return nil, nil, err
 	}
-	followupStore := data2.NewFollowupStore(dataData)
+	followupStore := data3.NewFollowupStore(dataData)
 	agentConfig := biz.NewAgentConfig(llm)
 	agentDeps := biz.AgentDeps{
 		Convs:     conversationRepo,
@@ -111,7 +112,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, plane *conf.Plane, ll
 	internalService := service.NewInternalService(internalDeps)
 	window := httpx.NewAuthFailureWindow()
 	httpServer := server.NewHTTPServer(confServer, v, logger, health, internalService, window)
-	runStore := data2.NewRunStore(dataData)
+	runStore := data3.NewRunStore(dataData)
 	deps := &runner.Deps{
 		Store:  runStore,
 		Specs:  client,

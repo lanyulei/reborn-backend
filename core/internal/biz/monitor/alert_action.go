@@ -2,9 +2,11 @@ package biz
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
+	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
@@ -33,6 +35,9 @@ type AlertActionUsecase struct {
 	events  AlertEventRepo
 	tickets Tickets
 	cmdb    CMDB
+	// receipts 通知域的回执端口（认领 / 转交 / 关闭后撤回还没发出的短信与电话，见 phone_ack.go）；nil = 不撤回。
+	receipts NotifyReceipts
+	log      *slog.Logger
 }
 
 // AlertActionDeps 告警操作用例的依赖。
@@ -44,12 +49,16 @@ type AlertActionDeps struct {
 	Events  AlertEventRepo
 	Tickets Tickets
 	Cmdb    CMDB
+	// Receipts 通知域的回执端口：认领后撤回还没发出的短信 / 电话。nil = 不撤回。
+	Receipts NotifyReceipts
+	Logger   *slog.Logger
 }
 
 // NewAlertActionUsecase new an AlertActionUsecase.
 func NewAlertActionUsecase(d AlertActionDeps) *AlertActionUsecase {
 	return &AlertActionUsecase{
 		alerts: d.Alerts, detail: d.Detail, txm: d.Txm, ops: d.Ops, events: d.Events, tickets: d.Tickets, cmdb: d.Cmdb,
+		receipts: d.Receipts, log: d.Logger,
 	}
 }
 
@@ -142,8 +151,12 @@ func (uc *AlertActionUsecase) ack(ctx context.Context, a *Alert, userID string) 
 		}
 		ok, err := uc.write(ctx, &AlertEvent{AlertID: a.ID, Type: mc.AlertEventAck, Operator: userID},
 			func(tx txrun.Tx) (bool, error) { return uc.ops.AckTx(ctx, tx, a.ID, userID) })
-		if err != nil || ok {
+		if err != nil {
 			return err
+		}
+		if ok {
+			uc.recallNotifications(ctx, a.ID, biznotify.RecallAcked)
+			return nil
 		}
 		if a, err = uc.alerts.alerts.Get(ctx, a.ID); err != nil {
 			return err
@@ -233,6 +246,8 @@ func (uc *AlertActionUsecase) Transfer(ctx context.Context, userID, id, toUser, 
 			return nil, err
 		}
 		if ok {
+			// 转交即有人接手：与认领一样，还没打出去的电话不用再打。
+			uc.recallNotifications(ctx, id, biznotify.RecallAcked)
 			return uc.view(ctx, scope, id)
 		}
 		if a, err = uc.alerts.alerts.Get(ctx, id); err != nil {
@@ -276,6 +291,7 @@ func (uc *AlertActionUsecase) requestClose(ctx context.Context, a *Alert, userID
 	if !firing {
 		return ErrAlertNotFiring
 	}
+	uc.recallNotifications(ctx, a.ID, biznotify.RecallResolved)
 	return nil
 }
 

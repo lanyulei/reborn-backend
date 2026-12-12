@@ -118,19 +118,19 @@ func TestResolveTargets_PluginChannel(t *testing.T) {
 		explicit *ExplicitRecipients
 		want     []Target
 	}{
-		"implicit target": {&Route{ChannelIDs: []string{chPlugin}}, nil, []Target{{chPlugin, "$bot"}}},
+		"implicit target": {&Route{ChannelIDs: []string{chPlugin}}, nil, []Target{{ChannelID: chPlugin, Recipient: "$bot"}}},
 		"fixed": {
 			&Route{ChannelIDs: []string{chPlugin}, Recipient: RouteRecipient{Fixed: []string{"#alerts", "#oncall"}, Subscription: true}}, nil,
-			[]Target{{chPlugin, "#alerts"}, {chPlugin, "#oncall"}},
+			[]Target{{ChannelID: chPlugin, Recipient: "#alerts"}, {ChannelID: chPlugin, Recipient: "#oncall"}},
 		},
 		"subscription": {
 			&Route{ChannelIDs: []string{chPlugin}, Recipient: RouteRecipient{Subscription: true}}, nil,
-			[]Target{{chPlugin, "$group:ops"}, {chPlugin, "$bot"}},
+			[]Target{{ChannelID: chPlugin, Recipient: "$group:ops"}, {ChannelID: chPlugin, Recipient: "$bot"}},
 		},
 		"explicit group": {
 			&Route{ChannelIDs: []string{chPlugin}, Recipient: RouteRecipient{Fixed: []string{"#alerts"}}},
 			ClassifyRecipients([]string{"$group:incident", "a@example.com"}, nil),
-			[]Target{{chPlugin, "$group:incident"}},
+			[]Target{{ChannelID: chPlugin, Recipient: "$group:incident"}},
 		},
 	} {
 		if got := ResolveTargets(snap, tc.route, tc.explicit, subs); !reflect.DeepEqual(got, tc.want) {

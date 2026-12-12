@@ -172,3 +172,57 @@ func TestIntegration_ConversationSummary(t *testing.T) {
 		t.Fatalf("messages of purged conversation left = %d, %v", leftMsgs, err)
 	}
 }
+
+// 轮次度量：发起方只落不带语义的来源标识 origin_id（自主运行填、交互对话为空），不再写已停用的 agent_id；
+// 反馈只有本人能评，别人或不存在的轮次按会话不存在处理。
+func TestIntegration_TurnRepo(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	if _, err := d.Pool.Exec(ctx, "TRUNCATE TABLE assistant_turn"); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		conv      = "018f3e1a-0000-7000-8000-00000000c501"
+		user      = "018f3e1a-0000-7000-8000-00000000c502"
+		stranger  = "018f3e1a-0000-7000-8000-00000000c503"
+		origin    = "018f3e1a-0000-7000-8000-00000000a501"
+		agentTurn = "018f3e1a-0000-7000-8000-00000000d501"
+		chatTurn  = "018f3e1a-0000-7000-8000-00000000d502"
+	)
+	repo := NewTurnRepo(d)
+	if err := repo.Record(ctx, &biz.Turn{
+		ID: agentTurn, ConversationID: conv, UserID: user, OriginID: origin, Kind: biz.TurnKindAgent, Model: "m1", Status: "completed",
+		Steps: 3, PromptTokens: 100, CompletionToks: 20, Duration: 1500 * time.Millisecond, ToolCalls: 2, GuardBlocks: 1, VerifyStatus: "verified",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Record(ctx, &biz.Turn{ID: chatTurn, ConversationID: conv, UserID: user, Kind: biz.TurnKindChat, Status: "completed"}); err != nil {
+		t.Fatal(err)
+	}
+	var (
+		originID, legacy *string
+		steps, duration  int
+		verify           string
+	)
+	if err := d.Pool.QueryRow(ctx, "SELECT origin_id::text, agent_id::text, steps, duration_ms, verify_status FROM assistant_turn WHERE id = $1", agentTurn).
+		Scan(&originID, &legacy, &steps, &duration, &verify); err != nil {
+		t.Fatal(err)
+	}
+	if originID == nil || *originID != origin || legacy != nil || steps != 3 || duration != 1500 || verify != "verified" {
+		t.Fatalf("agent turn row = origin %v, agent_id %v, steps %d, duration %d, verify %q", originID, legacy, steps, duration, verify)
+	}
+	if err := d.Pool.QueryRow(ctx, "SELECT origin_id::text FROM assistant_turn WHERE id = $1", chatTurn).Scan(&originID); err != nil || originID != nil {
+		t.Fatalf("chat turn origin = %v, %v", originID, err)
+	}
+	if err := repo.Feedback(ctx, chatTurn, stranger, 1, "x"); !errors.Is(err, biz.ErrConversationNotFound) {
+		t.Fatalf("feedback by another user error = %v", err)
+	}
+	if err := repo.Feedback(ctx, chatTurn, user, -1, "答非所问"); err != nil {
+		t.Fatal(err)
+	}
+	var feedback int
+	var note string
+	if err := d.Pool.QueryRow(ctx, "SELECT feedback, feedback_note FROM assistant_turn WHERE id = $1", chatTurn).Scan(&feedback, &note); err != nil || feedback != -1 || note != "答非所问" {
+		t.Fatalf("feedback = %d %q, %v", feedback, note, err)
+	}
+}

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Install cert-manager (required by the operator's admission webhooks) and the OpenTelemetry Operator,
+# then apply the generated manifests. Skip the cert-manager step if it is already installed.
+set -eu
+
+helm repo add jetstack https://charts.jetstack.io
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+helm repo update
+
+helm upgrade --install cert-manager jetstack/cert-manager \
+  --namespace cert-manager --create-namespace \
+  --set crds.enabled=true --wait
+
+helm upgrade --install opentelemetry-operator open-telemetry/opentelemetry-operator \
+  --namespace {{sh .Namespace}} --create-namespace \
+  --set manager.collectorImage.repository=otel/opentelemetry-collector-contrib \
+  --set admissionWebhooks.certManager.enabled=true --wait
+
+kubectl apply -f collector.yaml
+kubectl apply -f instrumentation.yaml

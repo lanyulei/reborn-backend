@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// TelemetrySavedQueryService 保存的查询：把检索页当前的条件存下来以便再次打开。个人查询只有本人可见、可改、可删；
+// 公共查询所有人可见，只有系统管理员可以新建、修改与删除（403 TELEMETRY_FORBIDDEN）。
+service TelemetrySavedQueryService {
+  // ListSavedQueries 查询本人的个人查询与全部公共查询。
+  rpc ListSavedQueries(ListSavedQueriesRequest) returns (ListSavedQueriesResponse) {
+    option (system.v1.perm) = "telemetry.saved_query.list_saved_queries";
+    option (google.api.http) = {get: "/api/v1/telemetry/saved-query"};
+    option (system.v1.title) = "查询保存的日志链路查询";
+  }
+  // CreateSavedQuery 保存一个查询；同一范围内名称重复返回 409 TELEMETRY_NAME_EXISTS。每人至多 100 个个人查询。
+  rpc CreateSavedQuery(CreateSavedQueryRequest) returns (CreateSavedQueryResponse) {
+    option (system.v1.perm) = "telemetry.saved_query.create_saved_query";
+    option (google.api.http) = {
+      post: "/api/v1/telemetry/saved-query"
+      body: "*"
+    };
+    option (system.v1.title) = "保存日志链路查询";
+  }
+  // UpdateSavedQuery 修改保存的查询（整体替换）。
+  rpc UpdateSavedQuery(UpdateSavedQueryRequest) returns (UpdateSavedQueryResponse) {
+    option (system.v1.perm) = "telemetry.saved_query.update_saved_query";
+    option (google.api.http) = {
+      put: "/api/v1/telemetry/saved-query/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "修改保存的日志链路查询";
+  }
+  // DeleteSavedQuery 删除保存的查询。
+  rpc DeleteSavedQuery(DeleteSavedQueryRequest) returns (DeleteSavedQueryResponse) {
+    option (system.v1.perm) = "telemetry.saved_query.delete_saved_query";
+    option (google.api.http) = {delete: "/api/v1/telemetry/saved-query/{id}"};
+    option (system.v1.title) = "删除保存的日志链路查询";
+  }
+}
+
+// SavedQuerySpec 保存的查询的可编辑内容。
+message SavedQuerySpec {
+  // name 名称，1-64 字符；个人查询在本人范围内唯一，公共查询全局唯一（按信号类型分别计）。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // signal 信号类型：1=日志 2=链路。保存后不可修改。
+  int32 signal = 2 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // shared 是否公共查询（所有人可见）；只有系统管理员可以设为 true。
+  bool shared = 3;
+  // datasource_id 查询所用的数据源，可选（不绑定数据源的查询打开时用当前选中的数据源）。
+  optional string datasource_id = 4 [(buf.validate.field).string.uuid = true];
+  // query 检索条件（检索页的状态：过滤条件、关键字、原生查询、相对时间范围、展示列等），JSON 对象，序列化后至多 16KB。
+  // 内容由前端定义与解释，后端只校验大小。
+  google.protobuf.Struct query = 5 [(buf.validate.field).required = true];
+}
+
+// SavedQuery 保存的查询。
+message SavedQuery {
+  // id 唯一标识。
+  string id = 1;
+  // spec 内容。
+  SavedQuerySpec spec = 2;
+  // owner_id 所有者（创建人）。
+  string owner_id = 3;
+  // owner_name 所有者显示名。
+  string owner_name = 4;
+  // datasource_name 数据源名称（未绑定或数据源已删除时为空）。
+  string datasource_name = 5;
+  // editable 调用者能否修改 / 删除它。
+  bool editable = 6;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 7;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 8;
+}
+
+// ListSavedQueriesRequest 查询保存的查询请求。
+message ListSavedQueriesRequest {
+  // signal 信号类型过滤，可选：1=日志 2=链路。
+  optional int32 signal = 1 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+}
+
+// ListSavedQueriesResponse 查询保存的查询响应。
+message ListSavedQueriesResponse {
+  // items 本人的个人查询与全部公共查询（公共在前，其余按名称排序）。
+  repeated SavedQuery items = 1;
+}
+
+// CreateSavedQueryRequest 保存查询请求。
+message CreateSavedQueryRequest {
+  // spec 内容。
+  SavedQuerySpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateSavedQueryResponse 保存查询响应。
+message CreateSavedQueryResponse {
+  // query 新保存的查询。
+  SavedQuery query = 1;
+}
+
+// UpdateSavedQueryRequest 修改保存的查询请求。
+message UpdateSavedQueryRequest {
+  // id 唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 内容，整体替换；signal 不可修改。
+  SavedQuerySpec spec = 2 [(buf.validate.field).required = true];
+}
+
+// UpdateSavedQueryResponse 修改保存的查询响应。
+message UpdateSavedQueryResponse {
+  // query 更新后的查询。
+  SavedQuery query = 1;
+}
+
+// DeleteSavedQueryRequest 删除保存的查询请求。
+message DeleteSavedQueryRequest {
+  // id 唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteSavedQueryResponse 删除保存的查询响应。
+message DeleteSavedQueryResponse {}

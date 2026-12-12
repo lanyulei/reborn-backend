@@ -196,6 +196,34 @@ func (v monitorLogView) IsRecipient(_ context.Context, alertID, userID string) (
 	}), nil
 }
 
+func (v monitorLogView) AlertOfNotifyEvent(_ context.Context, notifyEventID string, since time.Time) (string, error) {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	for _, l := range v.s.logs {
+		if slices.Contains(l.NotifyEventIDs, notifyEventID) && !l.CreateTime.Before(since) {
+			return l.AlertID, nil
+		}
+	}
+	return "", nil
+}
+
+func (v monitorLogView) NotifyEventIDs(_ context.Context, alertID string, since time.Time) ([]string, error) {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	var out []string
+	for _, l := range v.s.logs {
+		if l.AlertID != alertID || l.CreateTime.Before(since) {
+			continue
+		}
+		for _, id := range l.NotifyEventIDs {
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out, nil
+}
+
 func (v monitorLogView) SubscriptionHits(_ context.Context, ids []string, since time.Time) (map[string]biz.SubscriptionHit, error) {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()

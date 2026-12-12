@@ -57,29 +57,30 @@ type Store struct {
 	mu            sync.RWMutex
 	users         map[string]*biz.User
 	roles         map[string]*biz.Role
-	bindings      map[string][]string            // userID -> roleIDs（无序）
-	refreshTokens map[string]*biz.RefreshToken   // tokenHash -> token
-	permissions   map[string]map[string]struct{} // roleID -> operation 集合（物化策略）
-	grants        map[string]biz.GrantSet        // roleID -> 直接授权（Store 持有所有权）
-	loginLogs     []*biz.LoginLog                // 追加即序（append-only，无删除）
-	channels      map[string]*channelEntry       // channelID -> 渠道条目（含软删标记）
-	templates     map[string]*templateEntry      // templateID -> 模板条目（含软删标记）
-	routes        map[string]*routeEntry         // routeID -> 路由条目（含软删标记）
-	silences      map[string]*silenceEntry       // silenceID -> 静默条目（含软删标记）
-	subscriptions map[string]*subscriptionEntry  // subscriptionID -> 订阅条目（含软删标记）
-	producers     map[string]*producerEntry      // producerID -> 生产者条目（含软删标记）
-	events        []*biznotify.Event             // 事件运行数据（append-only，经 SeedEvent 预置）
-	dispatches    []*biznotify.Dispatch          // 发送任务运行数据（append-only，经 SeedDispatch 预置）
-	deliveryLogs  []*biznotify.DeliveryLog       // 投递明细运行数据（append-only，经 SeedDeliveryLog 预置）
-	deadLetters   []*biznotify.DeadLetter        // 死信运行数据（sender 写入，经 SeedDeadLetter 预置）
-	channelHealth []*biznotify.ChannelHealth     // 渠道健康（管道 sender 写入，经 SeedChannelHealth 预置）
-	dedup         map[string]dedupEntry          // 直插去重门闩（biz|dedup_key → 首次事件）
-	systemConfig  *biz.SystemConfig              // 单例配置行（nil = 未配置）
-	logoFile      []byte                         // logo 文件内容（nil = 未上传）
-	logoMime      string                         // logo 文件 MIME
-	depts         map[string]*biz.Dept           // deptID -> 部门（软删即移除；Leaders/MemberCount 读时派生）
-	deptLeaders   map[string][]string            // deptID -> 负责人 userID（按配置顺序）
-	userDepts     map[string][]userDeptEntry     // userID -> 所属部门（按加入顺序）
+	bindings      map[string][]string             // userID -> roleIDs（无序）
+	refreshTokens map[string]*biz.RefreshToken    // tokenHash -> token
+	permissions   map[string]map[string]struct{}  // roleID -> operation 集合（物化策略）
+	grants        map[string]biz.GrantSet         // roleID -> 直接授权（Store 持有所有权）
+	loginLogs     []*biz.LoginLog                 // 追加即序（append-only，无删除）
+	receipts      map[string][]*biznotify.Receipt // dispatchID -> 供应商回执
+	channels      map[string]*channelEntry        // channelID -> 渠道条目（含软删标记）
+	templates     map[string]*templateEntry       // templateID -> 模板条目（含软删标记）
+	routes        map[string]*routeEntry          // routeID -> 路由条目（含软删标记）
+	silences      map[string]*silenceEntry        // silenceID -> 静默条目（含软删标记）
+	subscriptions map[string]*subscriptionEntry   // subscriptionID -> 订阅条目（含软删标记）
+	producers     map[string]*producerEntry       // producerID -> 生产者条目（含软删标记）
+	events        []*biznotify.Event              // 事件运行数据（append-only，经 SeedEvent 预置）
+	dispatches    []*biznotify.Dispatch           // 发送任务运行数据（append-only，经 SeedDispatch 预置）
+	deliveryLogs  []*biznotify.DeliveryLog        // 投递明细运行数据（append-only，经 SeedDeliveryLog 预置）
+	deadLetters   []*biznotify.DeadLetter         // 死信运行数据（sender 写入，经 SeedDeadLetter 预置）
+	channelHealth []*biznotify.ChannelHealth      // 渠道健康（管道 sender 写入，经 SeedChannelHealth 预置）
+	dedup         map[string]dedupEntry           // 直插去重门闩（biz|dedup_key → 首次事件）
+	systemConfig  *biz.SystemConfig               // 单例配置行（nil = 未配置）
+	logoFile      []byte                          // logo 文件内容（nil = 未上传）
+	logoMime      string                          // logo 文件 MIME
+	depts         map[string]*biz.Dept            // deptID -> 部门（软删即移除；Leaders/MemberCount 读时派生）
+	deptLeaders   map[string][]string             // deptID -> 负责人 userID（按配置顺序）
+	userDepts     map[string][]userDeptEntry      // userID -> 所属部门（按加入顺序）
 }
 
 // NewStore new a Store.

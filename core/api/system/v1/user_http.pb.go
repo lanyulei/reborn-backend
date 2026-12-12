@@ -23,6 +23,7 @@ const OperationUserServiceDeleteUser = "/system.v1.UserService/DeleteUser"
 const OperationUserServiceGetUser = "/system.v1.UserService/GetUser"
 const OperationUserServiceListUserRoles = "/system.v1.UserService/ListUserRoles"
 const OperationUserServiceListUsers = "/system.v1.UserService/ListUsers"
+const OperationUserServiceResetUserMfa = "/system.v1.UserService/ResetUserMfa"
 const OperationUserServiceResetUserPassword = "/system.v1.UserService/ResetUserPassword"
 const OperationUserServiceUpdateUser = "/system.v1.UserService/UpdateUser"
 const OperationUserServiceUpdateUserStatus = "/system.v1.UserService/UpdateUserStatus"
@@ -40,6 +41,10 @@ type UserServiceHTTPServer interface {
 	ListUserRoles(context.Context, *ListUserRolesRequest) (*ListUserRolesResponse, error)
 	// ListUsers ListUsers 分页查询用户，page_size 上限 100。
 	ListUsers(context.Context, *ListUsersRequest) (*ListUsersResponse, error)
+	// ResetUserMfa ResetUserMfa 管理员重置用户的登录二次验证：清除其全部验证方式与恢复码，并登出其全部会话（用户丢失验证器 /
+	// 密钥且恢复码用尽时的找回途径）。口径与重置密码相同：不接受对本人操作；重置超级管理员须由超级管理员操作；
+	// 非超管只能重置「权限不高于自己」的账号。部署要求开启二次验证时，该用户下次登录后须重新开启。
+	ResetUserMfa(context.Context, *ResetUserMfaRequest) (*ResetUserMfaResponse, error)
 	// ResetUserPassword ResetUserPassword 管理员重置用户密码。
 	ResetUserPassword(context.Context, *ResetUserPasswordRequest) (*ResetUserPasswordResponse, error)
 	// UpdateUser UpdateUser 更新用户资料（可选字段，传哪个改哪个）；username 不可改。
@@ -54,6 +59,7 @@ func RegisterUserServiceHTTPServer(s *http.Server, srv UserServiceHTTPServer) {
 	r.Handle("PUT", "/api/v1/system/user/{id}", _UserService_UpdateUser0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/system/user/{id}/status", _UserService_UpdateUserStatus0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/system/user/{id}/password", _UserService_ResetUserPassword0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/system/user/{id}/mfa/reset", _UserService_ResetUserMfa0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/v1/system/user/{id}", _UserService_DeleteUser0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/system/user/{id}", _UserService_GetUser0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/system/user", _UserService_ListUsers0_HTTP_Handler(srv))
@@ -142,6 +148,28 @@ func _UserService_ResetUserPassword0_HTTP_Handler(srv UserServiceHTTPServer) fun
 			return err
 		}
 		reply := out.(*ResetUserPasswordResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _UserService_ResetUserMfa0_HTTP_Handler(srv UserServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ResetUserMfaRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationUserServiceResetUserMfa)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ResetUserMfa(ctx, req.(*ResetUserMfaRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ResetUserMfaResponse)
 		return ctx.Result(200, reply)
 	}
 }
@@ -266,6 +294,10 @@ type UserServiceHTTPClient interface {
 	ListUserRoles(ctx context.Context, req *ListUserRolesRequest, opts ...http.CallOption) (rsp *ListUserRolesResponse, err error)
 	// ListUsers ListUsers 分页查询用户，page_size 上限 100。
 	ListUsers(ctx context.Context, req *ListUsersRequest, opts ...http.CallOption) (rsp *ListUsersResponse, err error)
+	// ResetUserMfa ResetUserMfa 管理员重置用户的登录二次验证：清除其全部验证方式与恢复码，并登出其全部会话（用户丢失验证器 /
+	// 密钥且恢复码用尽时的找回途径）。口径与重置密码相同：不接受对本人操作；重置超级管理员须由超级管理员操作；
+	// 非超管只能重置「权限不高于自己」的账号。部署要求开启二次验证时，该用户下次登录后须重新开启。
+	ResetUserMfa(ctx context.Context, req *ResetUserMfaRequest, opts ...http.CallOption) (rsp *ResetUserMfaResponse, err error)
 	// ResetUserPassword ResetUserPassword 管理员重置用户密码。
 	ResetUserPassword(ctx context.Context, req *ResetUserPasswordRequest, opts ...http.CallOption) (rsp *ResetUserPasswordResponse, err error)
 	// UpdateUser UpdateUser 更新用户资料（可选字段，传哪个改哪个）；username 不可改。
@@ -380,6 +412,26 @@ func (c *UserServiceHTTPClientImpl) ListUsers(ctx context.Context, in *ListUsers
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ResetUserMfa ResetUserMfa 管理员重置用户的登录二次验证：清除其全部验证方式与恢复码，并登出其全部会话（用户丢失验证器 /
+// 密钥且恢复码用尽时的找回途径）。口径与重置密码相同：不接受对本人操作；重置超级管理员须由超级管理员操作；
+// 非超管只能重置「权限不高于自己」的账号。部署要求开启二次验证时，该用户下次登录后须重新开启。
+func (c *UserServiceHTTPClientImpl) ResetUserMfa(ctx context.Context, in *ResetUserMfaRequest, opts ...http.CallOption) (*ResetUserMfaResponse, error) {
+	var out ResetUserMfaResponse
+	pattern := "/api/v1/system/user/{id}/mfa/reset"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationUserServiceResetUserMfa),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

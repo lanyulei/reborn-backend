@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package conf;
+
+import "kitconf/common.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/telemetry/internal/conf;conf";
+
+// Bootstrap 日志链路数据面（backend/telemetry）配置根。
+message Bootstrap {
+  Server server = 1;
+  Data data = 2;
+  // notify 凭据解密主密钥（与 core notify.master.key 同一密钥）：数据源的凭据由 core 加密写入，本服务解密后连接后端。
+  Notify notify = 3;
+  // outbound 出站地址策略（数据源的后端地址）：缺省拒绝私网、回环与链路本地地址。日志 / 链路后端通常在内网，
+  // 生产环境按实际网段用 allow_cidrs 放行，或打开 allow_private。
+  kitconf.Outbound outbound = 4;
+}
+
+// Server 监听配置。
+message Server {
+  // http 内部接口监听（仅 core 可达）：/internal/telemetry/v1/*、/healthz、/livez、/metrics。addr 缺省 0.0.0.0:8090；
+  // timeout 缺省 35s（单次查询的上限是 30s，留出应答的余量）。
+  kitconf.HTTP http = 1;
+  // roles 进程角色：api = 内部接口；worker = 后台循环（数据源探活）。
+  // 环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部。
+  repeated string roles = 2;
+  // internal_key core 与本服务之间的身份头签名密钥，至少 32 字节；与 core 的 telemetry.internal_key 必须一致
+  // （REBORN_TELEMETRY_INTERNAL_KEY）。逗号分隔多把：全部用于校验（轮换时两边同时配 `新,旧`）。
+  string internal_key = 3;
+}
+
+// Data 数据源配置。
+message Data {
+  kitconf.Database database = 1;
+}
+
+// Notify 凭据解密配置（复用通知域主密钥）。
+message Notify {
+  // master 主密钥。
+  kitconf.Master master = 1;
+}

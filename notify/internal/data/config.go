@@ -160,6 +160,18 @@ func decodeChannelConfig(ch *biz.Channel, raw []byte) error {
 	case biz.ChannelTypeDingtalk, biz.ChannelTypeWecom, biz.ChannelTypeFeishu:
 		ch.Robot = &biz.RobotConfig{}
 		return dec(ch.Robot)
+	case biz.ChannelTypeSMS, biz.ChannelTypeVoice:
+		cfg := &biz.TelecomConfig{}
+		if err := dec(cfg); err != nil {
+			return err
+		}
+		// 与 core 保存时同一套校验：库里被改坏的配置不拿去外呼（渠道按配置错误处理，其余渠道不受影响）。
+		// 回调令牌此时还没解封，按「已配置」校验：没有令牌的渠道开了按键认领 / 重拨也只是不会触发（回调入口不认它）。
+		if err := notifycontract.ValidateTelecomConfig(ch.Type, cfg, true); err != nil {
+			return err
+		}
+		ch.Telecom = cfg
+		return nil
 	case biz.ChannelTypePlugin:
 		cfg := &biz.PluginChannelConfig{}
 		if err := dec(cfg); err != nil {

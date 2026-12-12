@@ -1,0 +1,116 @@
+# Grafana Beyla: eBPF auto-instrumentation, no application changes. One pod per node.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{.Name}}-beyla
+  namespace: {{q .Namespace}}
+---
+# Read access used to decorate traces with Kubernetes metadata.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{.Name}}-beyla
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "nodes"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{.Name}}-beyla
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{.Name}}-beyla
+subjects:
+  - kind: ServiceAccount
+    name: {{.Name}}-beyla
+    namespace: {{q .Namespace}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{.Name}}-beyla
+  namespace: {{q .Namespace}}
+data:
+  beyla-config.yml: |
+    attributes:
+      kubernetes:
+        enable: true
+    routes:
+      unmatched: heuristic
+    discovery:
+      # Instrument every workload except the cluster's own components. Narrow this down as needed.
+      services:
+        - k8s_namespace: "."
+      exclude_services:
+        - k8s_namespace: "^(kube-system|kube-public|kube-node-lease|cert-manager)$"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{.Name}}-beyla
+  namespace: {{q .Namespace}}
+  labels:
+    app.kubernetes.io/name: {{.Name}}-beyla
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{.Name}}-beyla
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{.Name}}-beyla
+    spec:
+      serviceAccountName: {{.Name}}-beyla
+      # Required: Beyla inspects the processes of every pod on the node.
+      hostPID: true
+      containers:
+        - name: beyla
+          # Pin the version you have verified.
+          image: {{.BeylaImage}}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            # Required to load eBPF programs.
+            privileged: true
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+          env:
+            - name: BEYLA_CONFIG_PATH
+              value: /config/beyla-config.yml
+            - name: BEYLA_KUBE_METADATA_ENABLE
+              value: "true"
+{{- if .ClusterName}}
+            - name: BEYLA_KUBE_CLUSTER_NAME
+              value: {{q .ClusterName}}
+{{- end}}
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{q .Traces.BeylaEndpoint}}
+            - name: OTEL_EXPORTER_OTLP_TRACES_PROTOCOL
+              value: {{q .Traces.BeylaProtocol}}
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_traceidratio
+            - name: OTEL_TRACES_SAMPLER_ARG
+              value: {{q .SamplingRatio}}
+          resources:
+            requests:
+              cpu: {{q .CPURequest}}
+              memory: {{q .MemoryRequest}}
+            limits:
+              cpu: {{q .CPULimit}}
+              memory: {{q .MemoryLimit}}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: var-run-beyla
+              mountPath: /var/run/beyla
+      volumes:
+        - name: config
+          configMap:
+            name: {{.Name}}-beyla
+        - name: var-run-beyla
+          emptyDir: {}

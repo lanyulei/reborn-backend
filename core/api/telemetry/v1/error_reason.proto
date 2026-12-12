@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package telemetry.v1;
+
+import "errors/errors.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
+
+// ErrorReason 是日志与链路追踪域的业务错误码枚举，由 protoc-gen-go-errors 生成带 code 的错误构造器。
+// 枚举值沿用 Kratos 错误码惯例（域前缀），豁免 ENUM_VALUE_PREFIX。数据面返回的错误体用同一组字面量
+// （kit/telemetrycontract 的 Reason* 常量），core 原样还原后交给浏览器。
+enum ErrorReason {
+  option (errors.default_code) = 500;
+  // TELEMETRY_UNSPECIFIED 未指定的错误。
+  TELEMETRY_UNSPECIFIED = 0;
+  // TELEMETRY_PLANE_UNAVAILABLE 日志链路数据面未部署（telemetry.addr 为空）或不可达，映射 HTTP 503。
+  TELEMETRY_PLANE_UNAVAILABLE = 1 [(errors.code) = 503];
+  // TELEMETRY_FORBIDDEN 没有执行该操作的权限（原生查询、导出、查看未脱敏内容各需单独授权；公共查询只有管理员能维护），映射 HTTP 403。
+  TELEMETRY_FORBIDDEN = 2 [(errors.code) = 403];
+  // TELEMETRY_VERSION_CONFLICT 数据已被他人修改（version 不一致），请刷新后重试，映射 HTTP 409。
+  TELEMETRY_VERSION_CONFLICT = 3 [(errors.code) = 409];
+  // TELEMETRY_NOT_IMPLEMENTED 接口已定义但服务端尚未实现（功能逐步交付期间），映射 HTTP 501。
+  TELEMETRY_NOT_IMPLEMENTED = 4 [(errors.code) = 501];
+  // TELEMETRY_NOT_FOUND 范围规则 / 关联规则 / 脱敏规则 / 保存的查询不存在，映射 HTTP 404。
+  TELEMETRY_NOT_FOUND = 5 [(errors.code) = 404];
+  // TELEMETRY_INVALID_ARGUMENT 参数不合法（规则内容、设置取值、采集接入参数等），映射 HTTP 400。
+  TELEMETRY_INVALID_ARGUMENT = 6 [(errors.code) = 400];
+  // TELEMETRY_NAME_EXISTS 名称已被占用（关联规则、脱敏规则、保存的查询），映射 HTTP 409。
+  TELEMETRY_NAME_EXISTS = 7 [(errors.code) = 409];
+  // TELEMETRY_SECRET_UNAVAILABLE 加密主密钥未配置，无法保存或使用数据源凭据，映射 HTTP 503。
+  TELEMETRY_SECRET_UNAVAILABLE = 8 [(errors.code) = 503];
+  // TELEMETRY_SECRET_REQUIRED 不能沿用已保存的凭据或请求头值，须重新填写（地址的协议 / 主机 / 端口与已保存的不一致，
+  // 或掩码对应的键没有保存过的值），映射 HTTP 400。
+  TELEMETRY_SECRET_REQUIRED = 9 [(errors.code) = 400];
+
+  // TELEMETRY_DATASOURCE_NOT_FOUND 数据源不存在，映射 HTTP 404。
+  TELEMETRY_DATASOURCE_NOT_FOUND = 10 [(errors.code) = 404];
+  // TELEMETRY_DATASOURCE_NAME_EXISTS 数据源名称已被占用，映射 HTTP 409。
+  TELEMETRY_DATASOURCE_NAME_EXISTS = 11 [(errors.code) = 409];
+  // TELEMETRY_DATASOURCE_IN_USE 数据源仍被范围规则 / 关联规则 / 保存的查询引用，不可删除，映射 HTTP 409。
+  TELEMETRY_DATASOURCE_IN_USE = 12 [(errors.code) = 409];
+  // TELEMETRY_DATASOURCE_DISABLED 数据源已停用，不能查询，映射 HTTP 409。
+  TELEMETRY_DATASOURCE_DISABLED = 13 [(errors.code) = 409];
+  // TELEMETRY_DATASOURCE_UNREACHABLE 数据源不可达或返回了非预期的响应（连接失败、5xx、熔断中），映射 HTTP 502。
+  TELEMETRY_DATASOURCE_UNREACHABLE = 14 [(errors.code) = 502];
+  // TELEMETRY_DATASOURCE_ADDRESS_BLOCKED 数据源地址指向不允许访问的地址（出站地址策略拒绝），映射 HTTP 400。
+  TELEMETRY_DATASOURCE_ADDRESS_BLOCKED = 15 [(errors.code) = 400];
+
+  // TELEMETRY_QUERY_INVALID 查询不合法（过滤条件、原生查询语法、时间范围、游标等），映射 HTTP 400。
+  TELEMETRY_QUERY_INVALID = 20 [(errors.code) = 400];
+  // TELEMETRY_QUERY_TIMEOUT 查询超时，映射 HTTP 504。
+  TELEMETRY_QUERY_TIMEOUT = 21 [(errors.code) = 504];
+  // TELEMETRY_RANGE_TOO_LARGE 时间跨度超过数据源的上限，映射 HTTP 400。
+  TELEMETRY_RANGE_TOO_LARGE = 22 [(errors.code) = 400];
+  // TELEMETRY_SCOPE_DENIED 在该数据源上没有任何数据范围，映射 HTTP 403。
+  TELEMETRY_SCOPE_DENIED = 23 [(errors.code) = 403];
+  // TELEMETRY_SCOPE_TOO_COMPLEX 数据范围过于复杂（合并后的授权条数超过上限），请让管理员合并范围规则，映射 HTTP 400。
+  TELEMETRY_SCOPE_TOO_COMPLEX = 24 [(errors.code) = 400];
+  // TELEMETRY_BUSY 并发查询数已达上限（每用户或每数据源），请稍后重试，映射 HTTP 429。
+  TELEMETRY_BUSY = 25 [(errors.code) = 429];
+  // TELEMETRY_UNSUPPORTED 该类型的数据源不支持这项能力，映射 HTTP 400。
+  TELEMETRY_UNSUPPORTED = 26 [(errors.code) = 400];
+}

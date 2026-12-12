@@ -35,6 +35,8 @@ message Bootstrap {
   kitconf.Outbound outbound = 12;
   // cicd 持续交付引擎（backend/cicd）的接入：调试终端经引擎中继到执行节点。
   Cicd cicd = 13;
+  // telemetry 日志链路数据面（backend/telemetry）的接入：地址与内部密钥；addr 为空 = 未部署（查询类接口返回 503）。
+  Telemetry telemetry = 14;
 }
 
 // Server 是 HTTP 服务器配置（仅 HTTP 协议；gRPC 已停用）。
@@ -156,6 +158,24 @@ message Security {
   // 环境变量 REBORN_SECURITY_FORCE_PASSWORD_CHANGE。类型是字符串而不是 bool：环境变量经占位符注入的值恒为字符串，
   // 配置加载不做类型转换（bool 字段收到 "true" 会解码失败）；取值在装配时解析，写错即启动失败。
   string force_password_change = 4;
+  // Mfa 是登录二次验证（动态口令 TOTP / 通行密钥 WebAuthn / 恢复码）的部署参数；整段可省略（= 用户可自愿开启动态口令）。
+  message Mfa {
+    // require 谁必须开启二次验证："off"（缺省，留空同）= 自愿；"admin" = 超级管理员必须；"all" = 所有人必须。
+    // 必须开启而还没有开启的账号可以登录，但在开启之前除「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」之外
+    // 的全部接口返回 403 MFA_ENROLLMENT_REQUIRED。认不出的取值启动失败。环境变量 REBORN_SECURITY_MFA_REQUIRE。
+    string require = 1;
+    // issuer 动态口令在验证器 App 里显示的签发方名称，1-32 个字符，不能含冒号；缺省 Reborn。
+    string issuer = 2;
+    // rp_id WebAuthn 依赖方标识：站点域名（不带协议与端口，如 ops.example.com；可以是访问域名的上级可注册域）。
+    // 留空 = 不启用通行密钥。通行密钥与它绑定：改了之后已登记的通行密钥全部失效。环境变量 REBORN_SECURITY_MFA_RP_ID。
+    string rp_id = 3;
+    // rp_origins 允许发起 WebAuthn 的页面来源，逗号分隔的完整来源（协议 + 主机 + 非缺省端口，如
+    // https://ops.example.com）；配置了 rp_id 时必填，且主机须等于 rp_id 或是它的子域；除 localhost 外必须是 https。
+    // 环境变量 REBORN_SECURITY_MFA_RP_ORIGINS。
+    string rp_origins = 4;
+  }
+  // mfa 登录二次验证参数。
+  Mfa mfa = 5;
 }
 
 // Notify 是通知域配置。
@@ -199,6 +219,19 @@ message Monitor {
   repeated string engine_notify_roles = 5;
   // ai_summary_timeout 生成一条 AI 摘要的时间上限；缺省 30s，至多 120s。
   google.protobuf.Duration ai_summary_timeout = 6;
+}
+
+// Telemetry 是日志链路数据面（backend/telemetry）的接入参数。日志 / 链路的检索由数据面执行（范围注入与复核、脱敏、
+// 数据源探活），core 只做鉴权、算数据范围、转发与审计；数据源、范围规则等管理接口不依赖数据面。
+message Telemetry {
+  // addr 数据面的地址（Kubernetes 里是 Service 名，裸机是负载均衡地址），如 http://127.0.0.1:8090；
+  // 为空 = 未部署：查询类接口返回 503 TELEMETRY_PLANE_UNAVAILABLE，前端隐藏日志与链路入口，其余功能不受影响。
+  string addr = 1;
+  // internal_key core 与数据面之间的身份头签名密钥，至少 32 字节；一律经 REBORN_TELEMETRY_INTERNAL_KEY 环境变量注入，
+  // 须与数据面的 server.internal_key 相同。
+  string internal_key = 2;
+  // timeout 一次转发的超时上限，缺省 35s（单次查询的超时由模块设置 query_timeout_seconds 决定，至多 30s；这里要比它略大）。
+  google.protobuf.Duration timeout = 3;
 }
 
 // K8s 是容器平台域配置；整段可省略（省略时集群登记可用，资源类接口返回 503）。

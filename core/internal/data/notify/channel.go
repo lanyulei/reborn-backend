@@ -62,6 +62,8 @@ func encodeChannelConfig(cfg *biz.ChannelConfig) ([]byte, error) {
 		target = cfg.Webhook
 	case cfg.Robot != nil:
 		target = cfg.Robot
+	case cfg.Telecom != nil:
+		target = cfg.Telecom
 	case cfg.Plugin != nil:
 		// 插件自己定义的那部分恒落 JSON 对象（biz 已规整；这里兜住未经 biz 的调用）。
 		plugin := *cfg.Plugin
@@ -97,6 +99,9 @@ func decodeChannelConfig(channelType string, raw []byte) (*biz.ChannelConfig, er
 	case biz.ChannelTypeDingtalk, biz.ChannelTypeWecom, biz.ChannelTypeFeishu:
 		cfg.Robot = &biz.RobotConfig{}
 		err = dec.Decode(cfg.Robot)
+	case biz.ChannelTypeSMS, biz.ChannelTypeVoice:
+		cfg.Telecom = &biz.TelecomConfig{}
+		err = dec.Decode(cfg.Telecom)
 	case biz.ChannelTypePlugin:
 		cfg.Plugin = &biz.PluginChannelConfig{}
 		if err = dec.Decode(cfg.Plugin); err == nil {
@@ -116,17 +121,17 @@ func decodeChannelConfig(channelType string, raw []byte) (*biz.ChannelConfig, er
 }
 
 // channelSelectColumns 是渠道查询列序（不含 secret——只写不读），与 scanChannel 对应。
-const channelSelectColumns = "id, biz_id, type, name, config, rate_limit, enabled, create_time, update_time"
+const channelSelectColumns = "id, biz_id, type, name, config, rate_limit, enabled, create_time, update_time, sign_secret IS NOT NULL"
 
 // scanChannel 按列序扫描一行渠道数据并解码为 DO。
 func scanChannel(scan func(dest ...any) error) (*biz.Channel, error) {
 	var (
 		id, bizID, typ, name   string
 		cfgRaw, rlRaw          []byte
-		enabled                bool
+		enabled, hasSign       bool
 		createTime, updateTime time.Time
 	)
-	if err := scan(&id, &bizID, &typ, &name, &cfgRaw, &rlRaw, &enabled, &createTime, &updateTime); err != nil {
+	if err := scan(&id, &bizID, &typ, &name, &cfgRaw, &rlRaw, &enabled, &createTime, &updateTime, &hasSign); err != nil {
 		return nil, err
 	}
 	cfg, err := decodeChannelConfig(typ, cfgRaw)
@@ -138,15 +143,16 @@ func scanChannel(scan func(dest ...any) error) (*biz.Channel, error) {
 		return nil, fmt.Errorf("decode channel rate_limit: %w", err)
 	}
 	return &biz.Channel{
-		ID:         id,
-		BizID:      bizID,
-		Type:       typ,
-		Name:       name,
-		Config:     cfg,
-		RateLimit:  rl,
-		Enabled:    enabled,
-		CreateTime: createTime,
-		UpdateTime: updateTime,
+		ID:            id,
+		BizID:         bizID,
+		Type:          typ,
+		Name:          name,
+		Config:        cfg,
+		RateLimit:     rl,
+		Enabled:       enabled,
+		HasSignSecret: hasSign,
+		CreateTime:    createTime,
+		UpdateTime:    updateTime,
 	}, nil
 }
 

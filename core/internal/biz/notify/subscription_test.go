@@ -183,7 +183,9 @@ func TestSubscriptionUsecase_UpsertPrefsInvalid(t *testing.T) {
 	}{
 		{"empty", ChannelPrefs{}},
 		{"webhook not subscribable", ChannelPrefs{"webhook": SubscriptionPref{Subscribed: true}}},
-		{"unknown type", ChannelPrefs{"sms": SubscriptionPref{Subscribed: true}}},
+		{"unknown type", ChannelPrefs{"pager": SubscriptionPref{Subscribed: true}}},
+		{"sms with target", ChannelPrefs{"sms": SubscriptionPref{Target: "+8613800138000"}}},
+		{"voice with target", ChannelPrefs{"voice": SubscriptionPref{Target: "13800138000"}}},
 		{"negative pref", ChannelPrefs{"email": SubscriptionPref{}}},
 		{"both set", ChannelPrefs{"dingtalk": SubscriptionPref{Subscribed: true, Target: "$group:ops"}}},
 		{"email with target", ChannelPrefs{"email": SubscriptionPref{Target: "a@b.c"}}},

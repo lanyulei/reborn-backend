@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -11,6 +12,8 @@ import (
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
+
+	"github.com/jackc/pgx/v5"
 )
 
 var (
@@ -430,6 +433,46 @@ func (r *notifyLogRepo) IsRecipient(ctx context.Context, alertID, userID string)
 		return false, fmt.Errorf("check monitor notify recipient: %w", err)
 	}
 	return ok, nil
+}
+
+// AlertOfNotifyEvent implements biz.NotifyLogRepo：按通知事件 ID 反查告警事件。时间下界让扫描落在
+// idx_monitor_notify_log_time 的一小段上（电话认领只关心最近几天的通知）。
+func (r *notifyLogRepo) AlertOfNotifyEvent(ctx context.Context, notifyEventID string, since time.Time) (string, error) {
+	raw, err := json.Marshal([]string{notifyEventID})
+	if err != nil {
+		return "", fmt.Errorf("encode notify event filter: %w", err)
+	}
+	var alertID string
+	err = r.data.Pool.QueryRow(ctx,
+		`SELECT alert_id::text FROM monitor_notify_log
+		 WHERE create_time >= $2 AND notify_event_ids @> $1::jsonb ORDER BY create_time DESC LIMIT 1`, raw, since).Scan(&alertID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("find alert of notify event: %w", err)
+	}
+	return alertID, nil
+}
+
+// NotifyEventIDs implements biz.NotifyLogRepo：事件 since 之后发出的通知事件 ID（去重；走 (alert_id, create_time) 索引）。
+func (r *notifyLogRepo) NotifyEventIDs(ctx context.Context, alertID string, since time.Time) ([]string, error) {
+	rows, err := r.data.Pool.Query(ctx,
+		`SELECT DISTINCT e.id FROM monitor_notify_log l, jsonb_array_elements_text(l.notify_event_ids) AS e(id)
+		 WHERE l.alert_id = $1 AND l.create_time >= $2 LIMIT 1000`, alertID, since)
+	if err != nil {
+		return nil, fmt.Errorf("list notify events of alert: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan notify event id: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // SubscriptionHits implements biz.NotifyLogRepo。逐订阅走 (subscription_id, create_time DESC) 索引：

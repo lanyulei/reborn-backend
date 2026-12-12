@@ -38,7 +38,20 @@ const (
 	// ChannelTypePlugin 渠道插件：由登记在插件管理 notify 分组下的插件发送。全部插件渠道的类型都是这个
 	// 字面量，具体是哪个插件记在配置里（PluginChannelConfig.Plugin）。
 	ChannelTypePlugin = notifycontract.ChannelTypePlugin
+	// ChannelTypeSMS 短信（阿里云 / 腾讯云）。
+	ChannelTypeSMS = notifycontract.ChannelTypeSMS
+	// ChannelTypeVoice 语音电话（阿里云 / 腾讯云的语音通知）。
+	ChannelTypeVoice = notifycontract.ChannelTypeVoice
 )
+
+// TelecomConfig 短信 / 语音渠道配置（type=sms / voice）。
+type TelecomConfig = notifycontract.TelecomConfig
+
+// TelecomParam 供应商模板的一个变量。
+type TelecomParam = notifycontract.TelecomParam
+
+// IsTelecomChannel 报告渠道类型是否是短信 / 语音。
+func IsTelecomChannel(channelType string) bool { return notifycontract.IsTelecomChannel(channelType) }
 
 // DefaultBizID 默认业务租户标识。
 const DefaultBizID = notifycontract.DefaultBizID
@@ -61,12 +74,13 @@ type RobotConfig = notifycontract.RobotConfig
 type PluginChannelConfig = notifycontract.PluginChannelConfig
 
 // ChannelConfig 类型化渠道配置：恰好一个分支非 nil，且须与渠道 type 匹配
-// （email→Email、webhook→Webhook、三类群机器人→Robot、plugin→Plugin）。
+// （email→Email、webhook→Webhook、三类群机器人→Robot、plugin→Plugin、sms / voice→Telecom）。
 type ChannelConfig struct {
 	Email   *EmailConfig
 	Webhook *WebhookConfig
 	Robot   *RobotConfig
 	Plugin  *PluginChannelConfig
+	Telecom *TelecomConfig
 }
 
 // RateLimit 令牌桶限流参数；QPS=0 表示不限。
@@ -82,11 +96,13 @@ type Channel struct {
 	Name       string
 	Config     *ChannelConfig
 	Secret     string
-	SignSecret string // 机器人签名密钥（钉钉加签 / 飞书签名校验；插件渠道原样交给插件）；仅 dingtalk/feishu/plugin；只写不读
-	RateLimit  RateLimit
-	Enabled    bool
-	CreateTime time.Time
-	UpdateTime time.Time
+	SignSecret string // 机器人签名密钥（钉钉加签 / 飞书签名校验；插件渠道原样交给插件；语音渠道是供应商回调令牌）；仅 dingtalk/feishu/plugin/voice；只写不读
+	// HasSignSecret 是否已配置签名密钥 / 回调令牌（读路径回填；密钥本身不读出）。
+	HasSignSecret bool
+	RateLimit     RateLimit
+	Enabled       bool
+	CreateTime    time.Time
+	UpdateTime    time.Time
 }
 
 // ChannelFilter 渠道列表过滤条件；指针为 nil 表示不过滤。
@@ -177,7 +193,8 @@ type PluginUsageRepo interface {
 // "plugin" 本身），否则「渠道类型」与「插件名」在界面、日志里无法区分。
 func ReservedPluginName(name string) bool {
 	switch name {
-	case ChannelTypeEmail, ChannelTypeWebhook, ChannelTypeDingtalk, ChannelTypeWecom, ChannelTypeFeishu, ChannelTypePlugin:
+	case ChannelTypeEmail, ChannelTypeWebhook, ChannelTypeDingtalk, ChannelTypeWecom, ChannelTypeFeishu, ChannelTypePlugin,
+		ChannelTypeSMS, ChannelTypeVoice:
 		return true
 	}
 	return false
@@ -261,9 +278,39 @@ func secretRequired(channelType string) bool {
 	return channelType != ChannelTypeWebhook && channelType != ChannelTypePlugin
 }
 
-// signSecretAllowed 报告渠道类型是否支持签名密钥（钉钉加签、飞书签名校验；插件渠道原样交给插件）。
+// signSecretAllowed 报告渠道类型是否支持签名密钥（钉钉加签、飞书签名校验；插件渠道原样交给插件；
+// 语音渠道是供应商回调令牌）。
 func signSecretAllowed(channelType string) bool {
-	return channelType == ChannelTypeDingtalk || channelType == ChannelTypeFeishu || channelType == ChannelTypePlugin
+	return channelType == ChannelTypeDingtalk || channelType == ChannelTypeFeishu || channelType == ChannelTypePlugin ||
+		channelType == ChannelTypeVoice
+}
+
+// checkSignSecret 校验签名密钥的形态：语音渠道的回调令牌是匿名回调入口唯一的凭据，须足够长且只含 URL 安全字符。
+func checkSignSecret(channelType, signSecret string) error {
+	if signSecret == "" {
+		return nil
+	}
+	if !signSecretAllowed(channelType) {
+		return fmt.Errorf("%w: sign_secret not supported for type %q", ErrChannelConfigInvalid, channelType)
+	}
+	if channelType == ChannelTypeVoice {
+		if err := notifycontract.ValidateCallbackToken(signSecret); err != nil {
+			return fmt.Errorf("%w: %v", ErrChannelConfigInvalid, err)
+		}
+	}
+	return nil
+}
+
+// validateTelecom 校验短信 / 语音渠道配置（就地补缺省值）。hasToken 报告渠道（保存之后）有没有回调令牌。
+func validateTelecom(channelType string, cfg *ChannelConfig, hasToken bool) error {
+	if cfg == nil || cfg.Telecom == nil || cfg.Email != nil || cfg.Webhook != nil || cfg.Robot != nil || cfg.Plugin != nil {
+		return fmt.Errorf("%w: config kind mismatch for type %q", ErrChannelConfigInvalid, channelType)
+	}
+	notifycontract.ApplyTelecomDefaults(channelType, cfg.Telecom)
+	if err := notifycontract.ValidateTelecomConfig(channelType, cfg.Telecom, hasToken); err != nil {
+		return fmt.Errorf("%w: %v", ErrChannelConfigInvalid, err)
+	}
+	return nil
 }
 
 // validateConfig 校验 config 与渠道 type 匹配。插件渠道走 validatePluginConfig（要查插件登记）；
@@ -272,7 +319,7 @@ func (uc *ChannelUsecase) validateConfig(ctx context.Context, channelType string
 	if channelType == ChannelTypePlugin {
 		return uc.validatePluginConfig(ctx, cfg)
 	}
-	if cfg != nil && cfg.Plugin != nil {
+	if cfg != nil && (cfg.Plugin != nil || cfg.Telecom != nil) {
 		return fmt.Errorf("%w: config kind mismatch for type %q", ErrChannelConfigInvalid, channelType)
 	}
 	return validateConfigKind(channelType, cfg, uc.outbound)
@@ -282,7 +329,7 @@ func (uc *ChannelUsecase) validateConfig(ctx context.Context, channelType string
 // 插件自己定义的那部分是 JSON 对象（就地替换为去掉多余空白的规范形式）。目录出错原样上抛，
 // 不当作「未登记」。
 func (uc *ChannelUsecase) validatePluginConfig(ctx context.Context, cfg *ChannelConfig) error {
-	if cfg == nil || cfg.Plugin == nil || cfg.Email != nil || cfg.Webhook != nil || cfg.Robot != nil {
+	if cfg == nil || cfg.Plugin == nil || cfg.Email != nil || cfg.Webhook != nil || cfg.Robot != nil || cfg.Telecom != nil {
 		return fmt.Errorf("%w: config kind mismatch for type %q", ErrChannelConfigInvalid, ChannelTypePlugin)
 	}
 	if uc.plugins == nil {
@@ -440,14 +487,18 @@ func MaskWebhookHeaders(headers map[string]string) map[string]string {
 // Create 创建渠道：校验 type/config/secret 匹配，生成 ID 与审计时间后落库；
 // BizID 缺省 default；出参不携带 secret 明文。
 func (uc *ChannelUsecase) Create(ctx context.Context, ch *Channel) (*Channel, error) {
-	if err := uc.validateConfig(ctx, ch.Type, ch.Config); err != nil {
+	if IsTelecomChannel(ch.Type) {
+		if err := validateTelecom(ch.Type, ch.Config, ch.SignSecret != ""); err != nil {
+			return nil, err
+		}
+	} else if err := uc.validateConfig(ctx, ch.Type, ch.Config); err != nil {
 		return nil, err
 	}
 	if secretRequired(ch.Type) && ch.Secret == "" {
 		return nil, fmt.Errorf("%w: secret required for type %q", ErrChannelConfigInvalid, ch.Type)
 	}
-	if ch.SignSecret != "" && !signSecretAllowed(ch.Type) {
-		return nil, fmt.Errorf("%w: sign_secret not supported for type %q", ErrChannelConfigInvalid, ch.Type)
+	if err := checkSignSecret(ch.Type, ch.SignSecret); err != nil {
+		return nil, err
 	}
 	id, err := idgen.NewID()
 	if err != nil {
@@ -462,6 +513,7 @@ func (uc *ChannelUsecase) Create(ctx context.Context, ch *Channel) (*Channel, er
 	if err := uc.repo.CreateChannel(ctx, ch); err != nil {
 		return nil, err
 	}
+	ch.HasSignSecret = ch.SignSecret != ""
 	ch.Secret, ch.SignSecret = "", ""
 	return ch, nil
 }
@@ -472,12 +524,16 @@ func (uc *ChannelUsecase) Update(ctx context.Context, id string, upd ChannelUpda
 	if upd.Secret != nil && *upd.Secret == "" {
 		return fmt.Errorf("%w: secret must not be empty", ErrChannelConfigInvalid)
 	}
-	if upd.Config != nil || (upd.SignSecret != nil && *upd.SignSecret != "") {
+	if upd.Config != nil || upd.SignSecret != nil {
 		ch, err := uc.repo.GetChannel(ctx, id)
 		if err != nil {
 			return err
 		}
-		if upd.Config != nil {
+		if IsTelecomChannel(ch.Type) {
+			if err := checkTelecomUpdate(ch, upd); err != nil {
+				return err
+			}
+		} else if upd.Config != nil {
 			// 只写不读的凭据不跟着地址走：否则改个地址、别的原样提交，就能让旧凭据发往新地址。
 			// webhook 换了目标主机时不再回填掩码请求头（留空 / 掩码的取值随后被校验拒绝，须重新填写）；
 			// 邮件换了 SMTP 服务器或关掉 STARTTLS 时须同时重新提交口令。HMAC 签名密钥与群机器人的 token 不随请求发往可配置地址，不受影响。
@@ -501,11 +557,52 @@ func (uc *ChannelUsecase) Update(ctx context.Context, id string, upd ChannelUpda
 				return fmt.Errorf("%w: plugin of a plugin channel cannot be changed", ErrChannelConfigInvalid)
 			}
 		}
-		if upd.SignSecret != nil && *upd.SignSecret != "" && !signSecretAllowed(ch.Type) {
-			return fmt.Errorf("%w: sign_secret not supported for type %q", ErrChannelConfigInvalid, ch.Type)
+		if upd.SignSecret != nil {
+			if err := checkSignSecret(ch.Type, *upd.SignSecret); err != nil {
+				return err
+			}
 		}
 	}
 	return uc.repo.UpdateChannel(ctx, id, upd)
+}
+
+// checkTelecomUpdate 短信 / 语音渠道的更新校验：
+//   - 新配置按「保存之后有没有回调令牌」校验（本次带了令牌看本次，没带看现有）；
+//   - 只清除令牌而不改配置时，按现有配置复核——开着按键认领 / 重拨时不允许清除，否则配置看着生效、实际永远不触发；
+//   - 供应商不可改（与渠道类型不可改同理：换供应商等于换适配器、模板与密钥都不通用），须新建渠道；
+//   - 换了 AccessKey ID 须同时重新提交密钥（两者是一对，只换一个必然签名失败）。
+func checkTelecomUpdate(ch *Channel, upd ChannelUpdate) error {
+	hasToken := ch.HasSignSecret
+	if upd.SignSecret != nil {
+		hasToken = *upd.SignSecret != ""
+	}
+	cur := (*TelecomConfig)(nil)
+	if ch.Config != nil {
+		cur = ch.Config.Telecom
+	}
+	if upd.Config == nil {
+		if cur == nil {
+			return nil
+		}
+		check := *cur
+		if err := validateTelecom(ch.Type, &ChannelConfig{Telecom: &check}, hasToken); err != nil {
+			return err
+		}
+		return nil
+	}
+	if err := validateTelecom(ch.Type, upd.Config, hasToken); err != nil {
+		return err
+	}
+	if cur != nil {
+		next := upd.Config.Telecom
+		if next.Provider != cur.Provider {
+			return fmt.Errorf("%w: provider of a telecom channel cannot be changed", ErrChannelConfigInvalid)
+		}
+		if next.AccessKeyID != cur.AccessKeyID && upd.Secret == nil {
+			return fmt.Errorf("%w: secret must be re-entered when access_key_id changes", ErrChannelConfigInvalid)
+		}
+	}
+	return nil
 }
 
 // Delete 软删渠道；不存在返回 ErrChannelNotFound；仍被未删除路由引用返回
@@ -595,7 +692,20 @@ func (uc *ChannelUsecase) SendTestEvent(ctx context.Context, channelID string, s
 	if len(spec.Recipients) > maxEventRecipients {
 		return nil, fmt.Errorf("%w: recipients %d exceeds %d", ErrChannelConfigInvalid, len(spec.Recipients), maxEventRecipients)
 	}
-	if err := uc.checkTestRecipients(ctx, channel, spec.Recipients); err != nil {
+	if IsTelecomChannel(channel.Type) {
+		// 短信 / 语音的测试只发给操作者本人：测试会真的发短信、打电话，不能落到路由的固定号码或订阅者头上，
+		// 更不能指定别人的号码。留空即本人（号码取本人资料里的手机号）。
+		self := strings.ToLower(operator.FromContext(ctx))
+		if self == "" {
+			return nil, fmt.Errorf("%w: a telecom channel can only be tested by a signed-in user", ErrChannelConfigInvalid)
+		}
+		for _, r := range spec.Recipients {
+			if strings.ToLower(strings.TrimSpace(r)) != self {
+				return nil, fmt.Errorf("%w: an sms / voice channel test can only be sent to yourself", ErrChannelConfigInvalid)
+			}
+		}
+		spec.Recipients = []string{self}
+	} else if err := uc.checkTestRecipients(ctx, channel, spec.Recipients); err != nil {
 		return nil, err
 	}
 	payload, err := testEventPayload(channelID, spec.Payload)

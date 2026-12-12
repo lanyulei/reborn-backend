@@ -166,7 +166,7 @@ func TestTemplateUsecase_CreateSpecInvalid(t *testing.T) {
 		{"partial wildcard event", "monitor.*", ChannelTypeDingtalk},
 		{"leading dot event", ".alert", ChannelTypeDingtalk},
 		{"empty event", "", ChannelTypeDingtalk},
-		{"unknown channel", "monitor.alert.firing", "sms"},
+		{"unknown channel", "monitor.alert.firing", "pager"},
 		{"empty channel", "monitor.alert.firing", ""},
 	}
 	for _, tc := range cases {

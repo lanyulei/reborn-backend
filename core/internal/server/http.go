@@ -19,6 +19,7 @@ import (
 	oncallv1 "github.com/lanyulei/reborn/backend/core/api/oncall/v1"
 	pluginv1 "github.com/lanyulei/reborn/backend/core/api/plugin/v1"
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
+	telemetryv1 "github.com/lanyulei/reborn/backend/core/api/telemetry/v1"
 	ticketv1 "github.com/lanyulei/reborn/backend/core/api/ticket/v1"
 	workflowv1 "github.com/lanyulei/reborn/backend/core/api/workflow/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
@@ -39,6 +40,7 @@ import (
 	oncallservice "github.com/lanyulei/reborn/backend/core/internal/service/oncall"
 	pluginservice "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
+	telemetryservice "github.com/lanyulei/reborn/backend/core/internal/service/telemetry"
 	ticketservice "github.com/lanyulei/reborn/backend/core/internal/service/ticket"
 	workflowservice "github.com/lanyulei/reborn/backend/core/internal/service/workflow"
 	"github.com/lanyulei/reborn/backend/kit/httpx"
@@ -76,11 +78,15 @@ type Services struct {
 	Agent AgentServices
 	// Cicd 持续交付域。
 	Cicd CicdServices
+	// Telemetry 日志链路域。
+	Telemetry TelemetryServices
 	// AIPlane core 对 AI 数据面开放的内部接口（nil = 不挂）；Tools 委托令牌可调用的操作集合（工具目录）。
 	AIPlane *aiplaneservice.PlaneService
 	Tools   DelegationScope
 	// PasswordChange 强制修改预置初始口令的判定（security.force_password_change）；nil 或未开启 = 不拦。
 	PasswordChange *biz.PasswordChangeGate
+	// MfaEnrollment 强制开启登录二次验证的判定（security.mfa.require）；nil 或未开启 = 不拦。
+	MfaEnrollment *biz.MfaGate
 }
 
 // AgentServices 智能体域。
@@ -90,6 +96,20 @@ type AgentServices struct {
 	Agent   *agentservice.AgentService
 	Memory  *agentservice.AgentMemoryService
 	Insight *agentservice.AgentInsightService
+}
+
+// TelemetryServices 日志链路域。
+type TelemetryServices struct {
+	Datasource *telemetryservice.DatasourceService
+	Log        *telemetryservice.LogService
+	Trace      *telemetryservice.TraceService
+	Scope      *telemetryservice.ScopeService
+	Link       *telemetryservice.LinkService
+	Mask       *telemetryservice.MaskService
+	SavedQuery *telemetryservice.SavedQueryService
+	Audit      *telemetryservice.AuditService
+	Setting    *telemetryservice.SettingService
+	Collect    *telemetryservice.CollectService
 }
 
 // CicdServices 持续交付域。
@@ -129,6 +149,8 @@ type SystemServices struct {
 	// IdentityProvider 身份源管理；ExternalAuth 三方登录与账号绑定。
 	IdentityProvider *service.IdentityProviderService
 	ExternalAuth     *service.ExternalAuthService
+	// Mfa 登录二次验证：登录第二步与本人的验证方式管理。
+	Mfa *service.MfaService
 	// OperationLog 操作日志（接口写操作审计）的检索。
 	OperationLog *service.OperationLogService
 	// Status 系统状态总览（依赖 / 可选能力 / 结构版本）。
@@ -242,7 +264,7 @@ var ServicesProviderSet = wire.NewSet(
 	wire.Struct(new(CmdbServices), "*"), wire.Struct(new(OncallServices), "*"), wire.Struct(new(WorkflowServices), "*"),
 	wire.Struct(new(TicketServices), "*"), wire.Struct(new(MonitorServices), "*"), wire.Struct(new(JobServices), "*"),
 	wire.Struct(new(K8sServices), "*"), wire.Struct(new(KnowledgeServices), "*"), wire.Struct(new(AgentServices), "*"),
-	wire.Struct(new(CicdServices), "*"),
+	wire.Struct(new(CicdServices), "*"), wire.Struct(new(TelemetryServices), "*"),
 )
 
 // NewHTTPServer new an HTTP server.
@@ -266,6 +288,8 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 			authzMiddleware(authzUC, svc.Tools, logger),
 			// 强制改密在 authz 之后：令牌无效 / 账号停用 / 无权限照旧各报各的，通过了才看口令是不是还是预置的。
 			passwordChangeMiddleware(svc.PasswordChange, logger),
+			// 强制开启二次验证排在强制改密之后：先把人人可查的预置口令改掉，再谈第二因子。
+			mfaEnrollmentMiddleware(svc.MfaEnrollment, logger),
 		),
 		// kratos 缺省把没匹配到的路径交给 http.DefaultServeMux；进程里只要有包 import 了 net/http/pprof（kit/httpx 为
 		// 数据面挂 pprof 就 import 了），/debug/pprof/* 就会不经鉴权暴露出去。切断回退：没注册的路径一律 404。
@@ -310,6 +334,7 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	v1.RegisterLoginLogServiceHTTPServer(srv, svc.System.LoginLog)
 	v1.RegisterIdentityProviderServiceHTTPServer(srv, svc.System.IdentityProvider)
 	v1.RegisterExternalAuthServiceHTTPServer(srv, svc.System.ExternalAuth)
+	v1.RegisterMfaServiceHTTPServer(srv, svc.System.Mfa)
 	v1.RegisterOperationLogServiceHTTPServer(srv, svc.System.OperationLog)
 	v1.RegisterSystemStatusServiceHTTPServer(srv, svc.System.Status)
 	notifyv1.RegisterNotifyChannelServiceHTTPServer(srv, svc.Notify.Channel)
@@ -415,6 +440,16 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	cicdv1.RegisterCicdDriftServiceHTTPServer(srv, svc.Cicd.Drift)
 	cicdv1.RegisterCicdAssistServiceHTTPServer(srv, svc.Cicd.Assist)
 	cicdv1.RegisterCicdDebugServiceHTTPServer(srv, svc.Cicd.Debug)
+	telemetryv1.RegisterTelemetryDatasourceServiceHTTPServer(srv, svc.Telemetry.Datasource)
+	telemetryv1.RegisterTelemetryLogServiceHTTPServer(srv, svc.Telemetry.Log)
+	telemetryv1.RegisterTelemetryTraceServiceHTTPServer(srv, svc.Telemetry.Trace)
+	telemetryv1.RegisterTelemetryScopeServiceHTTPServer(srv, svc.Telemetry.Scope)
+	telemetryv1.RegisterTelemetryLinkServiceHTTPServer(srv, svc.Telemetry.Link)
+	telemetryv1.RegisterTelemetryMaskServiceHTTPServer(srv, svc.Telemetry.Mask)
+	telemetryv1.RegisterTelemetrySavedQueryServiceHTTPServer(srv, svc.Telemetry.SavedQuery)
+	telemetryv1.RegisterTelemetryAuditServiceHTTPServer(srv, svc.Telemetry.Audit)
+	telemetryv1.RegisterTelemetrySettingServiceHTTPServer(srv, svc.Telemetry.Setting)
+	telemetryv1.RegisterTelemetryCollectServiceHTTPServer(srv, svc.Telemetry.Collect)
 	// 开放入口（webhook 验签 / API 触发）、作业日志跟随（SSE）与调试终端（WebSocket）不经生成代码绑定，见 cicd.go。
 	registerCicdOpen(srv, svc.Cicd.Open)
 	registerCicdStream(srv, svc.Cicd.Stream, logger)

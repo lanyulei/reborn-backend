@@ -123,7 +123,8 @@ type NotifySubscription struct {
 	BizId string `protobuf:"bytes,3,opt,name=biz_id,json=bizId,proto3" json:"biz_id,omitempty"`
 	// event_pattern 事件匹配模式：精确 / 前缀通配（'monitor.alert.*'）/ 全匹配（'*'）。
 	EventPattern string `protobuf:"bytes,4,opt,name=event_pattern,json=eventPattern,proto3" json:"event_pattern,omitempty"`
-	// channel_prefs 渠道偏好：key 为可订阅渠道类型（email/dingtalk/wecom/feishu）。
+	// channel_prefs 渠道偏好：key 为可订阅渠道类型（email/dingtalk/wecom/feishu/sms/voice）。
+	// sms / voice 只有开关（号码取用户资料里的手机号）。
 	ChannelPrefs map[string]*SubscriptionPref `protobuf:"bytes,5,rep,name=channel_prefs,json=channelPrefs,proto3" json:"channel_prefs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// enabled 启用状态；停用后订阅者解析跳过。
 	Enabled bool `protobuf:"varint,6,opt,name=enabled,proto3" json:"enabled,omitempty"`
@@ -231,7 +232,7 @@ type UpsertSubscriptionRequest struct {
 	// event_pattern 事件匹配模式，与路由同式。
 	EventPattern string `protobuf:"bytes,3,opt,name=event_pattern,json=eventPattern,proto3" json:"event_pattern,omitempty"`
 	// channel_prefs 渠道偏好，至少 1 项；key 限可订阅渠道类型
-	// （email/dingtalk/wecom/feishu，webhook 为系统目标非用户可达）。
+	// （email/dingtalk/wecom/feishu/sms/voice，webhook 为系统目标非用户可达）。sms / voice 只接受开关。
 	ChannelPrefs map[string]*SubscriptionPref `protobuf:"bytes,4,rep,name=channel_prefs,json=channelPrefs,proto3" json:"channel_prefs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// enabled 启用状态，可选；未指定默认启用。
 	Enabled       *bool `protobuf:"varint,5,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
@@ -604,12 +605,12 @@ const file_notify_v1_subscription_proto_rawDesc = "" +
 	"updateTime\x1a\\\n" +
 	"\x11ChannelPrefsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
-	"\x05value\x18\x02 \x01(\v2\x1b.notify.v1.SubscriptionPrefR\x05value:\x028\x01\"\xa0\x04\n" +
+	"\x05value\x18\x02 \x01(\v2\x1b.notify.v1.SubscriptionPrefR\x05value:\x028\x01\"\xaa\x04\n" +
 	"\x19UpsertSubscriptionRequest\x12&\n" +
 	"\auser_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\x06userId\x88\x01\x01\x129\n" +
 	"\x06biz_id\x18\x02 \x01(\tB\x1d\xbaH\x1ar\x18\x10\x01\x18@2\x12^[a-z0-9_-]{1,64}$H\x01R\x05bizId\x88\x01\x01\x12q\n" +
-	"\revent_pattern\x18\x03 \x01(\tBL\xbaHIrG\x10\x01\x18\x80\x012@^(\\*|[a-z0-9][a-z0-9._-]{0,127}|[a-z0-9][a-z0-9._-]{0,125}\\.\\*)$R\feventPattern\x12\x8c\x01\n" +
-	"\rchannel_prefs\x18\x04 \x03(\v26.notify.v1.UpsertSubscriptionRequest.ChannelPrefsEntryB/\xbaH,\x9a\x01)\b\x01\x10\x04\"#r!2\x1f^(email|dingtalk|wecom|feishu)$R\fchannelPrefs\x12\x1d\n" +
+	"\revent_pattern\x18\x03 \x01(\tBL\xbaHIrG\x10\x01\x18\x80\x012@^(\\*|[a-z0-9][a-z0-9._-]{0,127}|[a-z0-9][a-z0-9._-]{0,125}\\.\\*)$R\feventPattern\x12\x96\x01\n" +
+	"\rchannel_prefs\x18\x04 \x03(\v26.notify.v1.UpsertSubscriptionRequest.ChannelPrefsEntryB9\xbaH6\x9a\x013\b\x01\x10\x04\"-r+2)^(email|dingtalk|wecom|feishu|sms|voice)$R\fchannelPrefs\x12\x1d\n" +
 	"\aenabled\x18\x05 \x01(\bH\x02R\aenabled\x88\x01\x01\x1a\\\n" +
 	"\x11ChannelPrefsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +

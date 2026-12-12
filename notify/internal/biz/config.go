@@ -20,7 +20,13 @@ const (
 	ChannelTypeFeishu   = notifycontract.ChannelTypeFeishu
 	// ChannelTypePlugin 由渠道插件发送的渠道（具体是哪个插件见 Channel.Plugin）。
 	ChannelTypePlugin = notifycontract.ChannelTypePlugin
+	// ChannelTypeSMS / ChannelTypeVoice 短信 / 语音电话（收件标识是 E.164 手机号）。
+	ChannelTypeSMS   = notifycontract.ChannelTypeSMS
+	ChannelTypeVoice = notifycontract.ChannelTypeVoice
 )
+
+// TelecomConfig notify_channel.config（type=sms / voice）的 jsonb 结构（契约类型）。
+type TelecomConfig = notifycontract.TelecomConfig
 
 // PluginChannelConfig notify_channel.config（type=plugin）的 jsonb 结构（契约类型）。
 type PluginChannelConfig = notifycontract.PluginChannelConfig
@@ -45,9 +51,11 @@ type Channel struct {
 	Webhook *WebhookConfig
 	Robot   *RobotConfig
 	// Plugin 插件渠道的配置（type=plugin）：插件名 + 插件自己定义的配置。
-	Plugin     *PluginChannelConfig
+	Plugin *PluginChannelConfig
+	// Telecom 短信 / 语音渠道的配置（type=sms / voice）。
+	Telecom    *TelecomConfig
 	Secret     string
-	SignSecret string // 机器人签名密钥（钉钉加签 / 飞书签名校验）；空 = 不签名
+	SignSecret string // 机器人签名密钥（钉钉加签 / 飞书签名校验）；语音渠道是供应商回调令牌；空 = 不签名 / 不接回调
 	SecretErr  error
 	RateLimit  RateLimit
 	Enabled    bool
@@ -119,7 +127,15 @@ type Producer struct {
 type Subscriber struct {
 	UserID string
 	Email  string
-	Prefs  map[string]any
+	// Phone 用户资料里的手机号（原样；短信 / 语音渠道解析目标时归一）。
+	Phone string
+	Prefs map[string]any
+}
+
+// UserContact 平台用户的联系方式（显式收件里的用户 ID 解析结果）。
+type UserContact struct {
+	Email string
+	Phone string
 }
 
 // ConfigVersions 是 notify_cfg_version 的 table_name → version 映射。

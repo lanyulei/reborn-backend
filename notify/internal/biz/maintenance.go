@@ -41,7 +41,21 @@ type MaintenanceRepo interface {
 	DeleteClosedAggGroups(ctx context.Context, before time.Time, limit int) (int, error)
 	// DeleteStaleChannelHealth 清理已关闭且久未更新的渠道健康行；返回删除数。
 	DeleteStaleChannelHealth(ctx context.Context, before time.Time, limit int) (int, error)
+	// 短信 / 语音渠道的运行表清理：久未使用的号码门闩、过期的渠道日用量、回执、事件撤回记录；返回删除数。
+	DeleteStaleRecipientGates(ctx context.Context, before time.Time, limit int) (int, error)
+	DeleteOldChannelUsage(ctx context.Context, before time.Time, limit int) (int, error)
+	DeleteOldReceipts(ctx context.Context, before time.Time, limit int) (int, error)
+	DeleteOldRecalls(ctx context.Context, before time.Time, limit int) (int, error)
+	DeleteOldCallRefs(ctx context.Context, before time.Time, limit int) (int, error)
 }
+
+// 短信 / 语音运行表的保留期。号码门闩只需盖住最长的判定窗口（间隔与计数窗口都不超过 1 小时）；日用量留 90 天
+// 供对账；回执随投递明细的保留期；撤回记录只在事件还可能有任务待发时有用，留 7 天。
+const (
+	recipientGateKeep = 24 * time.Hour
+	channelUsageKeep  = 90 * 24 * time.Hour
+	recallKeep        = 7 * 24 * time.Hour
+)
 
 // Locker 分布式互斥（PG advisory lock，专用连接会话级持有）：与各服务后台循环选主用的是
 // 同一个接口（kit/loop）。
@@ -169,6 +183,19 @@ func (uc *MaintenanceUsecase) RunOnce(ctx context.Context, now time.Time) error 
 	sweep("delete stale channel health", func(limit int) (int, error) {
 		return uc.repo.DeleteStaleChannelHealth(ctx, now.Add(-healthKeep), limit)
 	})
+	sweep("delete stale recipient gates", func(limit int) (int, error) {
+		return uc.repo.DeleteStaleRecipientGates(ctx, now.Add(-recipientGateKeep), limit)
+	})
+	sweep("delete old channel usage", func(limit int) (int, error) {
+		return uc.repo.DeleteOldChannelUsage(ctx, now.Add(-channelUsageKeep), limit)
+	})
+	if uc.retention.DeliveryLog >= 0 {
+		sweep("delete old receipts", func(limit int) (int, error) {
+			return uc.repo.DeleteOldReceipts(ctx, now.Add(-uc.retention.DeliveryLog), limit)
+		})
+	}
+	sweep("delete old recalls", func(limit int) (int, error) { return uc.repo.DeleteOldRecalls(ctx, now.Add(-recallKeep), limit) })
+	sweep("delete old call refs", func(limit int) (int, error) { return uc.repo.DeleteOldCallRefs(ctx, now.Add(-recallKeep), limit) })
 	return first
 }
 

@@ -403,6 +403,10 @@
       "description": "LoginLogService 登录日志服务：审计查询，append-only 无写接口。\n日志由登录链路（AuthService/Login）自动落库，本服务仅供管理端检索。"
     },
     {
+      "name": "MfaService",
+      "description": "MfaService 登录二次验证：动态口令（TOTP，RFC 6238）、通行密钥 / 安全密钥（WebAuthn）与一次性恢复码。\n\n登录：口令登录、LDAP 登录、三方登录在第一步通过后，账号开启了二次验证时不签发令牌，而是返回 mfa_required 与一次性的\nmfa_token（五分钟有效、至多试五次）；浏览器再凭 mfa_token 加一种验证方式调 CompleteMfaLogin 换取令牌。\n\n管理：本人在「账号设置」里开启 / 移除验证方式。账号还没有任何验证方式时可以直接开启第一种；已经开启之后，\n增加、移除验证方式与重新生成恢复码都要先用现有的验证方式做一次验证（VerifyMyMfa）换取十分钟有效的 ticket。\n管理员可以重置他人的二次验证（UserService/ResetUserMfa），不能替他人开启。"
+    },
+    {
       "name": "OperationLogService",
       "description": "OperationLogService 操作日志（接口写操作审计）：所有非 GET、非只读的接口调用（含被拒绝的）都由授权\n中间件自动记一行——谁、何时、从哪里、调了哪个接口、针对哪个对象、带了什么参数（凭据字段已打码）、\n结果如何。append-only，本服务只供管理端检索。"
     },
@@ -413,6 +417,46 @@
     {
       "name": "SystemConfigService",
       "description": "SystemConfigService 系统配置服务：全局展示配置（系统标题/子标题/logo/\n页脚文案）的单例读写。GetSystemConfig 匿名可读（登录页需在登录前拉取\n标题与 logo），UpdateSystemConfig 需登录且按接口授权判定（仅 admin 或\n被授权角色可调）。"
+    },
+    {
+      "name": "TelemetryAuditService",
+      "description": "TelemetryAuditService 查询审计：谁在什么时候对哪个数据源查了什么、返回多少行、是否被拒绝。每次日志 / 链路查询\n（成功、失败、拒绝）都记一条；实时追踪的轮询同一用户同一数据源 60 秒内只记一条。保留期见模块设置。"
+    },
+    {
+      "name": "TelemetryCollectService",
+      "description": "TelemetryCollectService 采集接入：生成往集群里装采集组件的清单，以及查看哪些服务已经有日志 / 链路数据。\n平台只生成清单，不替用户安装——清单由用户在集群里自行应用。"
+    },
+    {
+      "name": "TelemetryDatasourceService",
+      "description": "TelemetryDatasourceService 日志 / 链路数据源：登记 Elasticsearch（含 OpenSearch）、Loki、ClickHouse、Jaeger、Tempo\n的查询地址，或只做跳转的外链型数据源。凭据只写不读；健康状态由日志链路数据面每 60 秒探活一次。\nrpc 与消息名带 Telemetry：与监控数据源的同名 rpc / 消息区分（全部域合并成一份接口文档，按名字去重）。"
+    },
+    {
+      "name": "TelemetryLinkService",
+      "description": "TelemetryLinkService 关联规则与跳转解析：其它模块的页面（容器组、主机、告警、故障……）带着上下文\n（cluster / namespace / pod / host / service 等键值）跳到日志或链路检索时，由关联规则决定落到哪个数据源、\n上下文的键对应数据源的哪个字段。规则按优先级从大到小匹配，第一条命中的生效；匹配条件为空的规则是兜底规则。"
+    },
+    {
+      "name": "TelemetryLogService",
+      "description": "TelemetryLogService 日志检索。每次查询都经过：校验 → 取数据源（停用 409）→ 细粒度权限 → 计算调用者在该数据源上的\n数据范围（没有范围 403 TELEMETRY_SCOPE_DENIED）→ 每用户并发闸（429 TELEMETRY_BUSY）→ 转给日志链路数据面执行\n（范围注入查询并逐行复核、脱敏）→ 记查询审计。数据面未部署返回 503 TELEMETRY_PLANE_UNAVAILABLE。\n时间一律是 Unix 毫秒；行的时间戳是纳秒字符串。"
+    },
+    {
+      "name": "TelemetryMaskService",
+      "description": "TelemetryMaskService 脱敏规则：一条规则是一个正则（Go RE2 语法）加替换方式，日志链路数据面在返回结果前对日志\n正文、字段值与 span 属性应用。规则至多 50 条；内置规则（手机号、身份证号、邮箱、令牌等）可以停用，不能删除。\n规则变更后至多 30 秒在数据面生效。"
+    },
+    {
+      "name": "TelemetrySavedQueryService",
+      "description": "TelemetrySavedQueryService 保存的查询：把检索页当前的条件存下来以便再次打开。个人查询只有本人可见、可改、可删；\n公共查询所有人可见，只有系统管理员可以新建、修改与删除（403 TELEMETRY_FORBIDDEN）。"
+    },
+    {
+      "name": "TelemetryScopeService",
+      "description": "TelemetryScopeService 数据范围规则：给角色划定它在日志 / 链路数据源上能看到哪些数据。一条规则 = 一组「标准字段\nIN 取值」条件的合取；用户的有效范围 = 其全部启用角色的规则的并集（系统管理员不受限）。数据源开启「并入容器平台\n范围」时，用户在容器平台的集群 / 命名空间范围也计入。没有任何规则命中的用户在该数据源上无权查询。"
+    },
+    {
+      "name": "TelemetrySettingService",
+      "description": "TelemetrySettingService 模块设置与可用状态。"
+    },
+    {
+      "name": "TelemetryTraceService",
+      "description": "TelemetryTraceService 链路检索。鉴权、数据范围、并发闸、审计的顺序与日志检索相同；数据范围对链路的含义是：\n列表里只出现至少有一个范围内 span 的链路，详情里范围外的 span 被隐藏（hidden_spans 给出数量）。"
     },
     {
       "name": "TicketCatalogService",
@@ -20912,7 +20956,7 @@
     },
     "/api/v1/login": {
       "post": {
-        "summary": "Login 登录：校验用户名密码，签发 access + refresh 双令牌。\n用户不存在与密码错误统一返回 INVALID_CREDENTIALS，不区分口径以防枚举。",
+        "summary": "Login 登录：校验用户名密码，签发 access + refresh 双令牌。账号开启了二次验证时不签发令牌，\n返回 mfa_required 与 mfa_token，第二步见 MfaService/CompleteMfaLogin。\n用户不存在与密码错误统一返回 INVALID_CREDENTIALS，不区分口径以防枚举。",
         "operationId": "AuthService_Login",
         "responses": {
           "200": {
@@ -20940,6 +20984,72 @@
         ],
         "tags": [
           "AuthService"
+        ]
+      }
+    },
+    "/api/v1/login/mfa": {
+      "post": {
+        "summary": "CompleteMfaLogin 登录第二步：凭 mfa_token 与一种验证方式（动态口令 / 恢复码 / 通行密钥断言）换取双令牌。\n验证不通过返回 MFA_CODE_INVALID（同一 mfa_token 还可再试，至多五次）；mfa_token 无效 / 过期 / 次数用尽 /\n第一步之后口令被改过返回 MFA_CHALLENGE_INVALID（须从第一步重新登录）；失败次数过多返回 429。",
+        "operationId": "MfaService_CompleteMfaLogin",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CompleteMfaLoginResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CompleteMfaLoginRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/login/mfa/passkey": {
+      "post": {
+        "summary": "StartMfaLoginPasskey 登录第二步用通行密钥：凭 mfa_token 取 WebAuthn 断言选项（navigator.credentials.get 的入参）。\nmfa_token 无效 / 过期返回 MFA_CHALLENGE_INVALID；账号没有通行密钥或服务端未配置 WebAuthn 返回 MFA_UNAVAILABLE。",
+        "operationId": "MfaService_StartMfaLoginPasskey",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/StartMfaLoginPasskeyResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/StartMfaLoginPasskeyRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
         ]
       }
     },
@@ -21183,6 +21293,333 @@
         ],
         "tags": [
           "ExternalAuthService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa": {
+      "get": {
+        "summary": "GetMyMfa 当前登录用户的二次验证状态（自助接口）：已开启的验证方式、剩余恢复码数、部署是否要求开启。",
+        "operationId": "MfaService_GetMyMfa",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetMyMfaResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/passkey": {
+      "post": {
+        "summary": "StartPasskeyRegistration 开始登记通行密钥（自助接口）：返回 WebAuthn 创建选项（navigator.credentials.create\n的入参）与一次性 challenge。服务端未配置 WebAuthn 返回 MFA_UNAVAILABLE；账号已有验证方式时须带 ticket；\n一个账号至多登记 10 个。",
+        "operationId": "MfaService_StartPasskeyRegistration",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/StartPasskeyRegistrationResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/StartPasskeyRegistrationRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/passkey/confirm": {
+      "post": {
+        "summary": "ConfirmPasskeyRegistration 完成登记通行密钥（自助接口）：提交浏览器返回的凭据。这是账号的第一种验证方式时，\n同时生成并返回恢复码（只在这一次应答里出现）。",
+        "operationId": "MfaService_ConfirmPasskeyRegistration",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ConfirmPasskeyRegistrationResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ConfirmPasskeyRegistrationRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/passkey/{id}/remove": {
+      "post": {
+        "summary": "RemovePasskey 移除一个通行密钥（自助接口，须带 ticket）；不存在时同样成功。移除的是最后一种验证方式时，\n恢复码一并作废（二次验证关闭）。",
+        "operationId": "MfaService_RemovePasskey",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RemovePasskeyResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 通行密钥记录标识，取自路径参数。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RemovePasskeyBody"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/recovery-codes": {
+      "post": {
+        "summary": "RegenerateRecoveryCodes 重新生成恢复码（自助接口，须带 ticket）：旧的全部作废，新的只在这一次应答里出现。\n账号没有开启二次验证返回 MFA_STATE_INVALID。",
+        "operationId": "MfaService_RegenerateRecoveryCodes",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RegenerateRecoveryCodesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RegenerateRecoveryCodesRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/totp": {
+      "post": {
+        "summary": "StartTotpEnrollment 开始绑定动态口令（自助接口）：生成密钥并返回 otpauth 地址（供验证器 App 扫码）；\n此时还没有生效，须用 ConfirmTotpEnrollment 提交一次验证码确认。重复调用会换一个新密钥。已开启动态口令\n返回 MFA_STATE_INVALID（先移除再重新绑定）；账号已有别的验证方式时须带 ticket。",
+        "operationId": "MfaService_StartTotpEnrollment",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/StartTotpEnrollmentResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/StartTotpEnrollmentRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/totp/confirm": {
+      "post": {
+        "summary": "ConfirmTotpEnrollment 确认绑定动态口令（自助接口）：提交验证器 App 上的当前验证码，通过后生效。\n这是账号的第一种验证方式时，同时生成并返回恢复码（只在这一次应答里出现）。",
+        "operationId": "MfaService_ConfirmTotpEnrollment",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ConfirmTotpEnrollmentResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ConfirmTotpEnrollmentRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/totp/remove": {
+      "post": {
+        "summary": "RemoveTotp 移除动态口令（自助接口，须带 ticket）。移除的是最后一种验证方式时，恢复码一并作废（二次验证关闭）。",
+        "operationId": "MfaService_RemoveTotp",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RemoveTotpResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RemoveTotpRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/verify": {
+      "post": {
+        "summary": "VerifyMyMfa 管理前的验证（自助接口）：用现有的一种验证方式换取十分钟有效的 ticket，之后的管理操作带上它。\n验证不通过返回 MFA_CODE_INVALID；失败次数过多返回 429。",
+        "operationId": "MfaService_VerifyMyMfa",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/VerifyMyMfaResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/VerifyMyMfaRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
+        ]
+      }
+    },
+    "/api/v1/me/mfa/verify/passkey": {
+      "post": {
+        "summary": "StartMfaVerification 用通行密钥做管理前的验证：取 WebAuthn 断言选项与一次性 challenge（自助接口）。",
+        "operationId": "MfaService_StartMfaVerification",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/StartMfaVerificationResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/StartMfaVerificationRequest"
+            }
+          }
+        ],
+        "tags": [
+          "MfaService"
         ]
       }
     },
@@ -25174,7 +25611,7 @@
           },
           {
             "name": "type",
-            "description": "type 渠道类型过滤，可选。\n\n - NOTIFY_CHANNEL_TYPE_UNSPECIFIED: NOTIFY_CHANNEL_TYPE_UNSPECIFIED 未指定（拒绝）。\n - NOTIFY_CHANNEL_TYPE_EMAIL: NOTIFY_CHANNEL_TYPE_EMAIL 邮件（SMTP）。\n - NOTIFY_CHANNEL_TYPE_WEBHOOK: NOTIFY_CHANNEL_TYPE_WEBHOOK 通用 Webhook（仅 HTTPS）。\n - NOTIFY_CHANNEL_TYPE_DINGTALK: NOTIFY_CHANNEL_TYPE_DINGTALK 钉钉群机器人。\n - NOTIFY_CHANNEL_TYPE_WECOM: NOTIFY_CHANNEL_TYPE_WECOM 企业微信群机器人。\n - NOTIFY_CHANNEL_TYPE_FEISHU: NOTIFY_CHANNEL_TYPE_FEISHU 飞书群机器人。\n - NOTIFY_CHANNEL_TYPE_PLUGIN: NOTIFY_CHANNEL_TYPE_PLUGIN 渠道插件：由登记在「插件管理」notify 分组下的插件发送，\n具体是哪个插件记在配置里（PluginChannelConfig.plugin）。",
+            "description": "type 渠道类型过滤，可选。\n\n - NOTIFY_CHANNEL_TYPE_UNSPECIFIED: NOTIFY_CHANNEL_TYPE_UNSPECIFIED 未指定（拒绝）。\n - NOTIFY_CHANNEL_TYPE_EMAIL: NOTIFY_CHANNEL_TYPE_EMAIL 邮件（SMTP）。\n - NOTIFY_CHANNEL_TYPE_WEBHOOK: NOTIFY_CHANNEL_TYPE_WEBHOOK 通用 Webhook（仅 HTTPS）。\n - NOTIFY_CHANNEL_TYPE_DINGTALK: NOTIFY_CHANNEL_TYPE_DINGTALK 钉钉群机器人。\n - NOTIFY_CHANNEL_TYPE_WECOM: NOTIFY_CHANNEL_TYPE_WECOM 企业微信群机器人。\n - NOTIFY_CHANNEL_TYPE_FEISHU: NOTIFY_CHANNEL_TYPE_FEISHU 飞书群机器人。\n - NOTIFY_CHANNEL_TYPE_PLUGIN: NOTIFY_CHANNEL_TYPE_PLUGIN 渠道插件：由登记在「插件管理」notify 分组下的插件发送，\n具体是哪个插件记在配置里（PluginChannelConfig.plugin）。\n - NOTIFY_CHANNEL_TYPE_SMS: NOTIFY_CHANNEL_TYPE_SMS 短信（阿里云 / 腾讯云）；收件标识是手机号。\n - NOTIFY_CHANNEL_TYPE_VOICE: NOTIFY_CHANNEL_TYPE_VOICE 语音电话（阿里云 / 腾讯云的语音通知）；收件标识是手机号。",
             "in": "query",
             "required": false,
             "type": "string",
@@ -25185,7 +25622,9 @@
               "NOTIFY_CHANNEL_TYPE_DINGTALK",
               "NOTIFY_CHANNEL_TYPE_WECOM",
               "NOTIFY_CHANNEL_TYPE_FEISHU",
-              "NOTIFY_CHANNEL_TYPE_PLUGIN"
+              "NOTIFY_CHANNEL_TYPE_PLUGIN",
+              "NOTIFY_CHANNEL_TYPE_SMS",
+              "NOTIFY_CHANNEL_TYPE_VOICE"
             ],
             "default": "NOTIFY_CHANNEL_TYPE_UNSPECIFIED"
           },
@@ -25715,7 +26154,7 @@
           },
           {
             "name": "status",
-            "description": "status 任务状态过滤，可选：1 pending / 2 sending / 3 sent / 4 failed / 5 dead。",
+            "description": "status 任务状态过滤，可选：1 pending / 2 sending / 3 sent / 4 failed / 5 dead / 6 skipped。",
             "in": "query",
             "required": false,
             "type": "integer",
@@ -25739,7 +26178,7 @@
           },
           {
             "name": "recipient",
-            "description": "recipient 收件人精确过滤，可选（邮箱 / $群标识 / webhook URL）。",
+            "description": "recipient 收件人精确过滤，可选（邮箱 / $群标识 / webhook URL / E.164 手机号）。",
             "in": "query",
             "required": false,
             "type": "string"
@@ -29530,7 +29969,7 @@
           },
           {
             "name": "result",
-            "description": "result 登录结果过滤，可选：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 6=登录被锁定 7=三方登录未完成。",
+            "description": "result 登录结果过滤，可选：1=成功 2=用户不存在 3=密码错误 4=账号禁用 5=签发令牌失败 6=登录被锁定 7=三方登录未完成 8=二次验证未通过。",
             "in": "query",
             "required": false,
             "type": "integer",
@@ -30184,6 +30623,46 @@
         ]
       }
     },
+    "/api/v1/system/user/{id}/mfa/reset": {
+      "post": {
+        "summary": "ResetUserMfa 管理员重置用户的登录二次验证：清除其全部验证方式与恢复码，并登出其全部会话（用户丢失验证器 /\n密钥且恢复码用尽时的找回途径）。口径与重置密码相同：不接受对本人操作；重置超级管理员须由超级管理员操作；\n非超管只能重置「权限不高于自己」的账号。部署要求开启二次验证时，该用户下次登录后须重新开启。",
+        "operationId": "UserService_ResetUserMfa",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ResetUserMfaResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 用户唯一标识，取自路径参数。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ResetUserMfaBody"
+            }
+          }
+        ],
+        "tags": [
+          "UserService"
+        ]
+      }
+    },
     "/api/v1/system/user/{id}/password": {
       "post": {
         "summary": "ResetUserPassword 管理员重置用户密码。",
@@ -30331,6 +30810,1645 @@
         ],
         "tags": [
           "UserService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/collect/coverage": {
+      "get": {
+        "summary": "ListCollectCoverage 采集覆盖度：时间范围内哪些服务有日志、哪些有链路（至多 500 个服务）。受调用者的数据范围约束；\n两个数据源至少给一个。",
+        "operationId": "TelemetryCollectService_ListCollectCoverage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCollectCoverageResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "logDatasourceId",
+            "description": "log_datasource_id 日志数据源，可选（须映射了 service 字段）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "traceDatasourceId",
+            "description": "trace_datasource_id 链路数据源，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "fromMs",
+            "description": "from_ms 开始时间（含），Unix 毫秒。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "toMs",
+            "description": "to_ms 结束时间（不含），Unix 毫秒。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          }
+        ],
+        "tags": [
+          "TelemetryCollectService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/collect:render": {
+      "post": {
+        "summary": "RenderCollectManifest 按参数生成采集接入清单（纯生成，不访问任何集群）。otel_operator：OpenTelemetry Collector +\n自动注入（Instrumentation）+ 各语言的注入注解 + Helm 安装命令；ebpf：Grafana Beyla DaemonSet（含 RBAC 与安全上下文）。",
+        "operationId": "TelemetryCollectService_RenderCollectManifest",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RenderCollectManifestResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RenderCollectManifestRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryCollectService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/datasource": {
+      "get": {
+        "summary": "ListTelemetryDatasources 分页查询数据源。",
+        "operationId": "TelemetryDatasourceService_ListTelemetryDatasources",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListTelemetryDatasourcesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "keyword",
+            "description": "keyword 名称 / 地址模糊匹配，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "signal",
+            "description": "signal 信号类型过滤，可选：1=日志 2=链路 3=外链。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "kind",
+            "description": "kind 类型过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "enabled",
+            "description": "enabled 启用状态过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      },
+      "post": {
+        "summary": "CreateTelemetryDatasource 新建数据源；名称重复返回 409 TELEMETRY_DATASOURCE_NAME_EXISTS。",
+        "operationId": "TelemetryDatasourceService_CreateTelemetryDatasource",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateTelemetryDatasourceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateTelemetryDatasourceRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/datasource-option": {
+      "get": {
+        "summary": "ListTelemetryDatasourceOptions 数据源下拉选项：只返回已启用、且调用者在其上有数据范围的数据源（不含地址与认证信息），\n附类型能力、健康状态与查询限额，供日志 / 链路检索页与关联跳转使用。",
+        "operationId": "TelemetryDatasourceService_ListTelemetryDatasourceOptions",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListTelemetryDatasourceOptionsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "signal",
+            "description": "signal 信号类型过滤，可选：1=日志 2=链路 3=外链。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/datasource/{id}": {
+      "get": {
+        "summary": "GetTelemetryDatasource 查询数据源详情。",
+        "operationId": "TelemetryDatasourceService_GetTelemetryDatasource",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetTelemetryDatasourceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 数据源唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      },
+      "delete": {
+        "summary": "DeleteTelemetryDatasource 删除数据源；仍被范围规则 / 关联规则 / 保存的查询引用时拒绝（409 TELEMETRY_DATASOURCE_IN_USE）。",
+        "operationId": "TelemetryDatasourceService_DeleteTelemetryDatasource",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteTelemetryDatasourceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 数据源唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateTelemetryDatasource 编辑数据源（整体替换；凭据不传则保留原值）。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。",
+        "operationId": "TelemetryDatasourceService_UpdateTelemetryDatasource",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateTelemetryDatasourceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 数据源唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateTelemetryDatasourceBody"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/datasource/{id}:test": {
+      "post": {
+        "summary": "TestTelemetryDatasource 测试已保存的数据源能否连通（数据面随后把结果写入健康状态）。",
+        "operationId": "TelemetryDatasourceService_TestTelemetryDatasource",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/TestTelemetryDatasourceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 数据源唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/TestTelemetryDatasourceBody"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/datasource:test": {
+      "post": {
+        "summary": "TestTelemetryDatasourceConfig 测试尚未保存的配置（新建 / 编辑表单里的「测试连接」）：由数据面对后端执行一次轻量请求。\n连接失败不报错，结果在响应的 ok / error 里。地址被出站策略拒绝返回 400 TELEMETRY_DATASOURCE_ADDRESS_BLOCKED；\n数据面未部署返回 503 TELEMETRY_PLANE_UNAVAILABLE。外链型数据源不需要测试（400 TELEMETRY_UNSUPPORTED）。",
+        "operationId": "TelemetryDatasourceService_TestTelemetryDatasourceConfig",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/TestTelemetryDatasourceConfigResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/TestTelemetryDatasourceConfigRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/link-rule": {
+      "get": {
+        "summary": "ListLinkRules 查询全部关联规则（按优先级降序）。",
+        "operationId": "TelemetryLinkService_ListLinkRules",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListLinkRulesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "signal",
+            "description": "signal 信号类型过滤，可选：1=日志 2=链路。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "TelemetryLinkService"
+        ]
+      },
+      "post": {
+        "summary": "CreateLinkRule 新建关联规则；名称重复返回 409 TELEMETRY_NAME_EXISTS。",
+        "operationId": "TelemetryLinkService_CreateLinkRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateLinkRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateLinkRuleRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryLinkService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/link-rule/{id}": {
+      "delete": {
+        "summary": "DeleteLinkRule 删除关联规则。",
+        "operationId": "TelemetryLinkService_DeleteLinkRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteLinkRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 规则唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TelemetryLinkService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateLinkRule 编辑关联规则（整体替换）。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。",
+        "operationId": "TelemetryLinkService_UpdateLinkRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateLinkRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 规则唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateLinkRuleBody"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryLinkService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/link:resolve": {
+      "post": {
+        "summary": "ResolveTelemetryLink 按上下文解析跳转目标：命中的数据源、换算好的过滤条件；外链型数据源返回渲染好的地址。\n没有规则命中、数据源已停用、或调用者在命中的数据源上没有数据范围时 matched=false（不区分原因，不泄露数据源\n是否存在）。",
+        "operationId": "TelemetryLinkService_ResolveTelemetryLink",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ResolveTelemetryLinkResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ResolveTelemetryLinkRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryLinkService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/log-export": {
+      "get": {
+        "summary": "CheckLogExport 持有本接口权限即可导出日志（SearchLogs 的 export=true）。接口本身只返回空对象。",
+        "operationId": "TelemetryLogService_CheckLogExport",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CheckLogExportResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "TelemetryLogService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/log-native": {
+      "get": {
+        "summary": "CheckLogNative 持有本接口权限即可使用原生查询（SearchLogs 等接口的 native 非空）。接口本身只返回空对象。",
+        "operationId": "TelemetryLogService_CheckLogNative",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CheckLogNativeResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "TelemetryLogService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/log/context": {
+      "post": {
+        "summary": "GetLogContext 一行日志的上下文：同一来源（同一容器 / 同一文件）里它前后的若干行。",
+        "operationId": "TelemetryLogService_GetLogContext",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetLogContextResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/GetLogContextRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryLogService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/log/field": {
+      "get": {
+        "summary": "ListLogFields 数据源在时间范围内出现过的字段（至多 500 个），供过滤条件的字段选择。",
+        "operationId": "TelemetryLogService_ListLogFields",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListLogFieldsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "datasourceId",
+            "description": "datasource_id 数据源唯一标识（日志类型）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "fromMs",
+            "description": "from_ms 开始时间（含），Unix 毫秒。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "toMs",
+            "description": "to_ms 结束时间（不含），Unix 毫秒。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          }
+        ],
+        "tags": [
+          "TelemetryLogService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/log/field-values": {
+      "post": {
+        "summary": "ListLogFieldValues 某个字段在当前检索条件下出现次数最多的若干个取值（limit，缺省 20，至多 500）。",
+        "operationId": "TelemetryLogService_ListLogFieldValues",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListLogFieldValuesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ListLogFieldValuesRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryLogService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/log/histogram": {
+      "post": {
+        "summary": "GetLogHistogram 日志数量随时间的分布（约 60 个桶，按级别拆分），条件与 SearchLogs 相同。",
+        "operationId": "TelemetryLogService_GetLogHistogram",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetLogHistogramResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/GetLogHistogramRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryLogService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/log/search": {
+      "post": {
+        "summary": "SearchLogs 检索日志。实时追踪用 direction=asc 加上一次的 next_cursor 轮询（tail=true）；导出用 export=true\n按游标翻页。原生查询（native 非空）、导出、查看未脱敏内容（unmask=true）各需要单独的权限，缺少时返回\n403 TELEMETRY_FORBIDDEN 并记一条「拒绝」审计。",
+        "operationId": "TelemetryLogService_SearchLogs",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SearchLogsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SearchLogsRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryLogService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/mask-rule": {
+      "get": {
+        "summary": "ListMaskRules 查询全部脱敏规则（内置规则在前）。",
+        "operationId": "TelemetryMaskService_ListMaskRules",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListMaskRulesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "TelemetryMaskService"
+        ]
+      },
+      "post": {
+        "summary": "CreateMaskRule 新建脱敏规则；正则不合法返回 400 TELEMETRY_INVALID_ARGUMENT，名称重复返回 409 TELEMETRY_NAME_EXISTS。",
+        "operationId": "TelemetryMaskService_CreateMaskRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateMaskRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateMaskRuleRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryMaskService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/mask-rule/{id}": {
+      "delete": {
+        "summary": "DeleteMaskRule 删除脱敏规则；内置规则不可删除（400 TELEMETRY_INVALID_ARGUMENT）。",
+        "operationId": "TelemetryMaskService_DeleteMaskRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteMaskRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 规则唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TelemetryMaskService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateMaskRule 编辑脱敏规则（整体替换）；内置规则只能改启用状态。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。",
+        "operationId": "TelemetryMaskService_UpdateMaskRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateMaskRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 规则唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateMaskRuleBody"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryMaskService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/mask-rule:test": {
+      "post": {
+        "summary": "TestMaskRule 用一段样例文本试一条规则（不保存）：返回脱敏后的文本，与数据面的结果一致。",
+        "operationId": "TelemetryMaskService_TestMaskRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/TestMaskRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/TestMaskRuleRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryMaskService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/query-audit": {
+      "get": {
+        "summary": "ListQueryAudits 分页查询审计记录（最新在前）。",
+        "operationId": "TelemetryAuditService_ListQueryAudits",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListQueryAuditsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "startTime",
+            "description": "start_time 查询时间的开始（含），可选。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "endTime",
+            "description": "end_time 查询时间的结束（不含），可选。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "userId",
+            "description": "user_id 按用户过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "datasourceId",
+            "description": "datasource_id 按数据源过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "signal",
+            "description": "signal 信号类型过滤，可选：1=日志 2=链路。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "status",
+            "description": "status 结果过滤，可选：1=成功 2=失败 3=拒绝。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "export",
+            "description": "export 只看导出，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "native",
+            "description": "native 只看原生查询，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "keyword",
+            "description": "keyword 用户名模糊匹配，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "op",
+            "description": "op 按操作过滤，可选：log.search log.histogram log.fields log.field_values log.context trace.search trace.get\ntrace.services trace.operations。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TelemetryAuditService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/saved-query": {
+      "get": {
+        "summary": "ListSavedQueries 查询本人的个人查询与全部公共查询。",
+        "operationId": "TelemetrySavedQueryService_ListSavedQueries",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListSavedQueriesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "signal",
+            "description": "signal 信号类型过滤，可选：1=日志 2=链路。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "TelemetrySavedQueryService"
+        ]
+      },
+      "post": {
+        "summary": "CreateSavedQuery 保存一个查询；同一范围内名称重复返回 409 TELEMETRY_NAME_EXISTS。每人至多 100 个个人查询。",
+        "operationId": "TelemetrySavedQueryService_CreateSavedQuery",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateSavedQueryResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateSavedQueryRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetrySavedQueryService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/saved-query/{id}": {
+      "delete": {
+        "summary": "DeleteSavedQuery 删除保存的查询。",
+        "operationId": "TelemetrySavedQueryService_DeleteSavedQuery",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteSavedQueryResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TelemetrySavedQueryService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateSavedQuery 修改保存的查询（整体替换）。",
+        "operationId": "TelemetrySavedQueryService_UpdateSavedQuery",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateSavedQueryResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateSavedQueryBody"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetrySavedQueryService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/scope-rule": {
+      "get": {
+        "summary": "ListScopeRules 分页查询范围规则。",
+        "operationId": "TelemetryScopeService_ListScopeRules",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListScopeRulesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "roleId",
+            "description": "role_id 按角色过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "datasourceId",
+            "description": "datasource_id 按数据源过滤，可选（同时返回作用于全部数据源的规则）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "enabled",
+            "description": "enabled 启用状态过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "tags": [
+          "TelemetryScopeService"
+        ]
+      },
+      "post": {
+        "summary": "CreateScopeRule 新建范围规则。条件为空表示该角色在这个数据源（或全部数据源）上不受限。",
+        "operationId": "TelemetryScopeService_CreateScopeRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateScopeRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateScopeRuleRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryScopeService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/scope-rule/{id}": {
+      "delete": {
+        "summary": "DeleteScopeRule 删除范围规则。",
+        "operationId": "TelemetryScopeService_DeleteScopeRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteScopeRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 规则唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TelemetryScopeService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateScopeRule 编辑范围规则（整体替换）。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。",
+        "operationId": "TelemetryScopeService_UpdateScopeRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateScopeRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 规则唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateScopeRuleBody"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryScopeService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/setting": {
+      "get": {
+        "summary": "GetTelemetrySettings 查看模块设置（限额）。",
+        "operationId": "TelemetrySettingService_GetTelemetrySettings",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetTelemetrySettingsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "TelemetrySettingService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateTelemetrySettings 修改模块设置（整体替换）。version 不一致返回 409 TELEMETRY_VERSION_CONFLICT。",
+        "operationId": "TelemetrySettingService_UpdateTelemetrySettings",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateTelemetrySettingsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateTelemetrySettingsRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetrySettingService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/status": {
+      "get": {
+        "summary": "GetTelemetryStatus 模块是否可用：日志链路数据面是否已部署、调用者有没有可查的日志 / 链路数据源。任何登录用户\n可调（免接口授权）：其它模块的页面据此决定是否渲染「查看日志 / 链路」的入口，前端据此显隐菜单。",
+        "operationId": "TelemetrySettingService_GetTelemetryStatus",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetTelemetryStatusResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "TelemetrySettingService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/trace-operation": {
+      "get": {
+        "summary": "ListTraceOperations 某个服务的操作名（至多 500 个）。",
+        "operationId": "TelemetryTraceService_ListTraceOperations",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListTraceOperationsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "datasourceId",
+            "description": "datasource_id 数据源唯一标识（链路类型）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "service",
+            "description": "service 服务名。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TelemetryTraceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/trace-service": {
+      "get": {
+        "summary": "ListTraceServices 数据源里出现过的服务名（至多 500 个；受数据范围约束：范围按 service 限定时只返回范围内的）。",
+        "operationId": "TelemetryTraceService_ListTraceServices",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListTraceServicesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "datasourceId",
+            "description": "datasource_id 数据源唯一标识（链路类型）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "fromMs",
+            "description": "from_ms 开始时间，Unix 毫秒，可选（Jaeger 不支持按时间过滤服务列表，会忽略）。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "toMs",
+            "description": "to_ms 结束时间，Unix 毫秒，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          }
+        ],
+        "tags": [
+          "TelemetryTraceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/trace/search": {
+      "post": {
+        "summary": "SearchTraces 检索链路（按开始时间倒序）。",
+        "operationId": "TelemetryTraceService_SearchTraces",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SearchTracesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SearchTracesRequest"
+            }
+          }
+        ],
+        "tags": [
+          "TelemetryTraceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/trace/{traceId}": {
+      "get": {
+        "summary": "GetTrace 查询一条链路的全部 span（至多 5000 个）。链路不存在或没有任何范围内的 span 返回 404\nTELEMETRY_NOT_FOUND（两者不区分，不泄露链路是否存在）。",
+        "operationId": "TelemetryTraceService_GetTrace",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetTraceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "traceId",
+            "description": "trace_id 链路 ID，1-64 位十六进制。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "datasourceId",
+            "description": "datasource_id 数据源唯一标识（链路类型）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "fromMs",
+            "description": "from_ms 查找范围的开始时间，Unix 毫秒，可选（给出可以加快 Tempo 的查找）。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "toMs",
+            "description": "to_ms 查找范围的结束时间，Unix 毫秒，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "unmask",
+            "description": "unmask 返回未脱敏的属性。需要「查看未脱敏内容」权限。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "tags": [
+          "TelemetryTraceService"
+        ]
+      }
+    },
+    "/api/v1/telemetry/unmask": {
+      "get": {
+        "summary": "CheckUnmask 持有本接口权限即可查看未脱敏的内容（各查询接口的 unmask=true）。接口本身只返回空对象。",
+        "operationId": "TelemetryMaskService_CheckUnmask",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CheckUnmaskResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "TelemetryMaskService"
         ]
       }
     },
@@ -36050,6 +38168,14 @@
       },
       "title": "CheckJobAdhocResponse 检查快速执行响应。"
     },
+    "CheckLogExportResponse": {
+      "type": "object",
+      "title": "CheckLogExportResponse 导出权限检查响应。"
+    },
+    "CheckLogNativeResponse": {
+      "type": "object",
+      "title": "CheckLogNativeResponse 原生查询权限检查响应。"
+    },
     "CheckUniqueRuleBody": {
       "type": "object",
       "properties": {
@@ -36081,6 +38207,10 @@
         }
       },
       "title": "CheckUniqueRuleResponse 预检唯一规则响应。"
+    },
+    "CheckUnmaskResponse": {
+      "type": "object",
+      "title": "CheckUnmaskResponse 查看未脱敏内容的权限检查响应。"
     },
     "ChildInstance": {
       "type": "object",
@@ -40321,6 +42451,64 @@
       },
       "title": "CmdbUniqueRule 唯一规则：field_codes 这组字段的取值在类型内不可重复。\n任一字段为空（缺失 / null / 空串）的资源不受该规则约束。"
     },
+    "CollectFile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 文件名（如 collector.yaml、install.sh）。"
+        },
+        "content": {
+          "type": "string",
+          "title": "content 内容。"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 类型：helm_values | manifest | annotation | command。"
+        }
+      },
+      "title": "CollectFile 生成的一个文件 / 片段。"
+    },
+    "CollectResources": {
+      "type": "object",
+      "properties": {
+        "cpuRequest": {
+          "type": "string",
+          "title": "cpu_request CPU 请求量（Kubernetes 数量写法，如 100m）。"
+        },
+        "cpuLimit": {
+          "type": "string",
+          "title": "cpu_limit CPU 上限。"
+        },
+        "memoryRequest": {
+          "type": "string",
+          "title": "memory_request 内存请求量（如 128Mi）。"
+        },
+        "memoryLimit": {
+          "type": "string",
+          "title": "memory_limit 内存上限。"
+        }
+      },
+      "title": "CollectResources 采集组件的资源配额；各项不传取保守的缺省值（request 100m / 128Mi，limit 500m / 512Mi）。"
+    },
+    "CollectServiceCoverage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 服务名。"
+        },
+        "hasLogs": {
+          "type": "boolean",
+          "title": "has_logs 时间范围内是否有日志。"
+        },
+        "hasTraces": {
+          "type": "boolean",
+          "title": "has_traces 时间范围内是否有链路。"
+        }
+      },
+      "title": "CollectServiceCoverage 一个服务的覆盖情况。"
+    },
     "Comment": {
       "type": "object",
       "properties": {
@@ -40423,6 +42611,25 @@
         "user": {
           "$ref": "#/definitions/User",
           "title": "user 登录用户实体（不含密码）。"
+        },
+        "mfaRequired": {
+          "type": "boolean",
+          "title": "mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token\n调 MfaService/CompleteMfaLogin 完成第二步。"
+        },
+        "mfaToken": {
+          "type": "string",
+          "title": "mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。"
+        },
+        "mfaMethods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。"
+        },
+        "mfaEnrollmentRequired": {
+          "type": "boolean",
+          "title": "mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用\n「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。"
         }
       },
       "title": "CompleteExternalLoginResponse 回调换取令牌响应（与 LoginResponse 同口径）。"
@@ -40444,6 +42651,56 @@
     "CompleteIdentityBindResponse": {
       "type": "object",
       "title": "CompleteIdentityBindResponse 绑定回调响应。"
+    },
+    "CompleteMfaLoginRequest": {
+      "type": "object",
+      "properties": {
+        "mfaToken": {
+          "type": "string",
+          "title": "mfa_token 登录第一步返回的一次性票据。"
+        },
+        "code": {
+          "type": "string",
+          "title": "code 验证器 App 上的 6 位动态口令，或一个恢复码（形如 xxxx-xxxx-xxxx-xxxx，大小写与中划线、空格不敏感）。"
+        },
+        "credential": {
+          "type": "string",
+          "title": "credential 通行密钥断言的 JSON 文本（navigator.credentials.get 返回的 PublicKeyCredential 的 JSON 形态）。"
+        }
+      },
+      "title": "CompleteMfaLoginRequest 登录第二步请求：code 与 credential 恰好给一个。"
+    },
+    "CompleteMfaLoginResponse": {
+      "type": "object",
+      "properties": {
+        "accessToken": {
+          "type": "string",
+          "title": "access_token 短效访问令牌。"
+        },
+        "expiresIn": {
+          "type": "string",
+          "format": "int64",
+          "title": "expires_in access_token 有效期，单位秒。"
+        },
+        "refreshToken": {
+          "type": "string",
+          "title": "refresh_token 刷新令牌原文，仅本次响应返回一次。"
+        },
+        "user": {
+          "$ref": "#/definitions/User",
+          "title": "user 登录用户实体（不含密码）。"
+        },
+        "passwordChangeRequired": {
+          "type": "boolean",
+          "title": "password_change_required 同 LoginResponse.password_change_required。"
+        },
+        "recoveryCodesLeft": {
+          "type": "integer",
+          "format": "int32",
+          "title": "recovery_codes_left 用恢复码登录时返回剩余可用的恢复码数（前端据此提醒补生成）；其它方式为 -1。"
+        }
+      },
+      "title": "CompleteMfaLoginResponse 登录第二步响应（与 LoginResponse 同口径）。"
     },
     "CompleteMyCicdIdentityBindRequest": {
       "type": "object",
@@ -40493,6 +42750,41 @@
       },
       "title": "ConfirmDocumentReviewResponse 确认有效响应。"
     },
+    "ConfirmPasskeyRegistrationRequest": {
+      "type": "object",
+      "properties": {
+        "challenge": {
+          "type": "string",
+          "title": "challenge StartPasskeyRegistration 返回的一次性票据。"
+        },
+        "credential": {
+          "type": "string",
+          "title": "credential 浏览器返回的凭据的 JSON 文本（navigator.credentials.create 返回的 PublicKeyCredential 的 JSON 形态）。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 给这把密钥起的名字，1-64 个字符。"
+        }
+      },
+      "title": "ConfirmPasskeyRegistrationRequest 完成登记通行密钥的请求。"
+    },
+    "ConfirmPasskeyRegistrationResponse": {
+      "type": "object",
+      "properties": {
+        "passkey": {
+          "$ref": "#/definitions/Passkey",
+          "title": "passkey 新登记的通行密钥。"
+        },
+        "recoveryCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "recovery_codes 这是第一种验证方式时新生成的恢复码（只出现这一次）；否则为空。"
+        }
+      },
+      "title": "ConfirmPasskeyRegistrationResponse 完成登记通行密钥的响应。"
+    },
     "ConfirmRequest": {
       "type": "object",
       "properties": {
@@ -40514,6 +42806,29 @@
     "ConfirmResponse": {
       "type": "object",
       "title": "ConfirmResponse 占位：实际响应为 SSE 事件流，本消息不会被序列化返回。"
+    },
+    "ConfirmTotpEnrollmentRequest": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 验证器 App 上的当前 6 位验证码。"
+        }
+      },
+      "title": "ConfirmTotpEnrollmentRequest 确认绑定动态口令的请求。"
+    },
+    "ConfirmTotpEnrollmentResponse": {
+      "type": "object",
+      "properties": {
+        "recoveryCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "recovery_codes 这是第一种验证方式时新生成的恢复码（只出现这一次，前端须提示用户保存）；否则为空。"
+        }
+      },
+      "title": "ConfirmTotpEnrollmentResponse 确认绑定动态口令的响应。"
     },
     "ContainerResize": {
       "type": "object",
@@ -40879,6 +43194,10 @@
           "$ref": "#/definitions/PluginChannelConfig",
           "title": "plugin 渠道插件配置。"
         },
+        "telecom": {
+          "$ref": "#/definitions/TelecomChannelConfig",
+          "title": "telecom 短信 / 语音配置。"
+        },
         "rateLimit": {
           "$ref": "#/definitions/NotifyRateLimit",
           "title": "rate_limit 令牌桶限流，可选；未指定默认不限（qps=0/burst=0）。"
@@ -40889,11 +43208,11 @@
         },
         "secret": {
           "type": "string",
-          "title": "secret 渠道凭据明文（仅入参，AES-256-GCM 加密落库，任何响应不返回）；\nemail/群机器人必传，webhook / 渠道插件可选；1-512 位。"
+          "title": "secret 渠道凭据明文（仅入参，AES-256-GCM 加密落库，任何响应不返回）；\nemail / 群机器人 / 短信 / 语音必传，webhook / 渠道插件可选；1-512 位。"
         },
         "signSecret": {
           "type": "string",
-          "title": "sign_secret 机器人签名密钥（钉钉加签 / 飞书签名校验），可选、只写不读；\n仅 dingtalk/feishu/渠道插件类型接受。"
+          "title": "sign_secret 机器人签名密钥（钉钉加签 / 飞书签名校验），可选、只写不读；\n仅 dingtalk / feishu / 渠道插件 / 语音类型接受。语音渠道里它是供应商回调令牌：24–128 位字母、数字、- _，\n是回调入口唯一的凭据，须用随机串。"
         }
       },
       "title": "CreateChannelRequest 创建渠道请求。"
@@ -42004,6 +44323,46 @@
       },
       "title": "CreateJobTriggerResponse 新建触发器响应。"
     },
+    "CreateLinkRuleRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/LinkRuleSpec",
+          "title": "spec 规则内容。"
+        }
+      },
+      "title": "CreateLinkRuleRequest 新建关联规则请求。"
+    },
+    "CreateLinkRuleResponse": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "$ref": "#/definitions/LinkRule",
+          "title": "rule 新建的规则。"
+        }
+      },
+      "title": "CreateLinkRuleResponse 新建关联规则响应。"
+    },
+    "CreateMaskRuleRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/MaskRuleSpec",
+          "title": "spec 规则内容。"
+        }
+      },
+      "title": "CreateMaskRuleRequest 新建脱敏规则请求。"
+    },
+    "CreateMaskRuleResponse": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "$ref": "#/definitions/MaskRule",
+          "title": "rule 新建的规则。"
+        }
+      },
+      "title": "CreateMaskRuleResponse 新建脱敏规则响应。"
+    },
     "CreateMcpServerRequest": {
       "type": "object",
       "properties": {
@@ -42444,6 +44803,26 @@
       },
       "title": "CreateRuleResponse 新建规则响应。"
     },
+    "CreateSavedQueryRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/SavedQuerySpec",
+          "title": "spec 内容。"
+        }
+      },
+      "title": "CreateSavedQueryRequest 保存查询请求。"
+    },
+    "CreateSavedQueryResponse": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "$ref": "#/definitions/SavedQuery",
+          "title": "query 新保存的查询。"
+        }
+      },
+      "title": "CreateSavedQueryResponse 保存查询响应。"
+    },
     "CreateScheduleRequest": {
       "type": "object",
       "properties": {
@@ -42467,6 +44846,26 @@
         }
       },
       "title": "CreateScheduleResponse 新建值班表响应。"
+    },
+    "CreateScopeRuleRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/ScopeRuleSpec",
+          "title": "spec 规则内容。"
+        }
+      },
+      "title": "CreateScopeRuleRequest 新建范围规则请求。"
+    },
+    "CreateScopeRuleResponse": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "$ref": "#/definitions/ScopeRule",
+          "title": "rule 新建的规则。"
+        }
+      },
+      "title": "CreateScopeRuleResponse 新建范围规则响应。"
     },
     "CreateShareLinkResponse": {
       "type": "object",
@@ -42627,6 +45026,26 @@
         }
       },
       "title": "CreateSpaceResponse 新建空间响应。"
+    },
+    "CreateTelemetryDatasourceRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/TelemetryDatasourceSpec",
+          "title": "spec 数据源内容。"
+        }
+      },
+      "title": "CreateTelemetryDatasourceRequest 新建数据源请求。"
+    },
+    "CreateTelemetryDatasourceResponse": {
+      "type": "object",
+      "properties": {
+        "datasource": {
+          "$ref": "#/definitions/TelemetryDatasource",
+          "title": "datasource 新建的数据源。"
+        }
+      },
+      "title": "CreateTelemetryDatasourceResponse 新建数据源响应。"
     },
     "CreateTicketRequest": {
       "type": "object",
@@ -43405,6 +45824,14 @@
       "type": "object",
       "title": "DeleteJobTriggerResponse 删除触发器响应。"
     },
+    "DeleteLinkRuleResponse": {
+      "type": "object",
+      "title": "DeleteLinkRuleResponse 删除关联规则响应。"
+    },
+    "DeleteMaskRuleResponse": {
+      "type": "object",
+      "title": "DeleteMaskRuleResponse 删除脱敏规则响应。"
+    },
     "DeleteMcpServerResponse": {
       "type": "object",
       "title": "DeleteMcpServerResponse 删除响应。"
@@ -43471,9 +45898,17 @@
       "type": "object",
       "title": "DeleteRuleResponse 删除规则响应。"
     },
+    "DeleteSavedQueryResponse": {
+      "type": "object",
+      "title": "DeleteSavedQueryResponse 删除保存的查询响应。"
+    },
     "DeleteScheduleResponse": {
       "type": "object",
       "title": "DeleteScheduleResponse 删除值班表响应。"
+    },
+    "DeleteScopeRuleResponse": {
+      "type": "object",
+      "title": "DeleteScopeRuleResponse 删除范围规则响应。"
     },
     "DeleteShareLinkResponse": {
       "type": "object",
@@ -43498,6 +45933,10 @@
     "DeleteSubscriptionResponse": {
       "type": "object",
       "title": "DeleteSubscriptionResponse 删除订阅响应。"
+    },
+    "DeleteTelemetryDatasourceResponse": {
+      "type": "object",
+      "title": "DeleteTelemetryDatasourceResponse 删除数据源响应。"
     },
     "DeleteTriggerResponse": {
       "type": "object",
@@ -47104,6 +49543,120 @@
       },
       "title": "GetJobTemplateResponse 查询作业模板详情响应。"
     },
+    "GetLogContextRequest": {
+      "type": "object",
+      "properties": {
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 数据源唯一标识（日志类型）。"
+        },
+        "contextKey": {
+          "type": "string",
+          "title": "context_key 目标行的定位键（LogRow.context_key），原样传回。"
+        },
+        "tsNs": {
+          "type": "string",
+          "title": "ts_ns 目标行的时间戳（LogRow.ts_ns）。"
+        },
+        "id": {
+          "type": "string",
+          "title": "id 目标行的行标识（LogRow.id）。"
+        },
+        "before": {
+          "type": "integer",
+          "format": "int32",
+          "title": "before 目标行之前取多少行，0-100。"
+        },
+        "after": {
+          "type": "integer",
+          "format": "int32",
+          "title": "after 目标行之后取多少行，0-100。"
+        },
+        "unmask": {
+          "type": "boolean",
+          "title": "unmask 返回未脱敏的内容。需要「查看未脱敏内容」权限。"
+        }
+      },
+      "title": "GetLogContextRequest 查询日志上下文请求。"
+    },
+    "GetLogContextResponse": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogRow"
+          },
+          "title": "rows 上下文各行（按时间升序，含目标行）。"
+        },
+        "dropped": {
+          "type": "integer",
+          "format": "int32",
+          "title": "dropped 因不在数据范围内被丢弃的行数。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "title": "truncated 是否有消息或字段被截断。"
+        }
+      },
+      "title": "GetLogContextResponse 查询日志上下文响应。"
+    },
+    "GetLogHistogramRequest": {
+      "type": "object",
+      "properties": {
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 数据源唯一标识（日志类型）。"
+        },
+        "fromMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "from_ms 开始时间（含），Unix 毫秒。"
+        },
+        "toMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "to_ms 结束时间（不含），Unix 毫秒。"
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogFilter"
+          },
+          "title": "filters 过滤条件（全部满足），至多 20 个。"
+        },
+        "keyword": {
+          "type": "string",
+          "title": "keyword 全文包含的关键字，至多 512 字符。"
+        },
+        "native": {
+          "type": "string",
+          "title": "native 原生查询文本，至多 4096 字节；非空时忽略 filters 与 keyword。需要「使用原生查询」权限。"
+        }
+      },
+      "title": "GetLogHistogramRequest 查询日志数量分布请求。"
+    },
+    "GetLogHistogramResponse": {
+      "type": "object",
+      "properties": {
+        "intervalMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "interval_ms 桶宽毫秒。"
+        },
+        "buckets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogHistogramBucket"
+          },
+          "title": "buckets 各时间桶（按时间升序）。"
+        }
+      },
+      "title": "GetLogHistogramResponse 查询日志数量分布响应。"
+    },
     "GetLoginProfileResponse": {
       "type": "object",
       "properties": {
@@ -47154,6 +49707,14 @@
         "passwordChangeRequired": {
           "type": "boolean",
           "title": "password_change_required 同 LoginResponse.password_change_required：当前口令仍是系统预置的初始口令。"
+        },
+        "mfaEnabled": {
+          "type": "boolean",
+          "title": "mfa_enabled 当前用户是否已开启二次验证。"
+        },
+        "mfaEnrollmentRequired": {
+          "type": "boolean",
+          "title": "mfa_enrollment_required 同 LoginResponse.mfa_enrollment_required。"
         }
       },
       "title": "GetLoginProfileResponse 当前登录者信息响应。"
@@ -47233,6 +49794,50 @@
         }
       },
       "title": "GetMuteResponse 查询屏蔽规则详情响应。"
+    },
+    "GetMyMfaResponse": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否已开启二次验证（至少有一种已生效的验证方式）。"
+        },
+        "totpEnabled": {
+          "type": "boolean",
+          "title": "totp_enabled 是否已开启动态口令。"
+        },
+        "totpTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "totp_time 动态口令的开启时间；未开启为空。"
+        },
+        "passkeys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/Passkey"
+          },
+          "title": "passkeys 已登记的通行密钥，按登记时间升序。"
+        },
+        "recoveryCodesLeft": {
+          "type": "integer",
+          "format": "int32",
+          "title": "recovery_codes_left 剩余可用的恢复码数。"
+        },
+        "required": {
+          "type": "boolean",
+          "title": "required 部署是否要求本账号开启二次验证（security.mfa.require）。"
+        },
+        "totpAvailable": {
+          "type": "boolean",
+          "title": "totp_available 服务端是否可以绑定动态口令（需要配置了凭据加密主密钥）。"
+        },
+        "passkeyAvailable": {
+          "type": "boolean",
+          "title": "passkey_available 服务端是否配置了 WebAuthn（security.mfa.rp_id / rp_origins）；浏览器是否支持由前端自行判断。"
+        }
+      },
+      "title": "GetMyMfaResponse 本人二次验证状态。"
     },
     "GetMyScopeResponse": {
       "type": "object",
@@ -47706,6 +50311,77 @@
       },
       "title": "GetSystemStatusOverviewResponse 系统状态总览。"
     },
+    "GetTelemetryDatasourceResponse": {
+      "type": "object",
+      "properties": {
+        "datasource": {
+          "$ref": "#/definitions/TelemetryDatasource",
+          "title": "datasource 数据源。"
+        }
+      },
+      "title": "GetTelemetryDatasourceResponse 查询数据源详情响应。"
+    },
+    "GetTelemetrySettingsResponse": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "$ref": "#/definitions/TelemetrySettings",
+          "title": "settings 当前设置。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，修改时原样传回。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 最近修改时间。"
+        },
+        "updateUserId": {
+          "type": "string",
+          "title": "update_user_id 最近修改人。"
+        },
+        "updateUserName": {
+          "type": "string",
+          "title": "update_user_name 最近修改人显示名。"
+        }
+      },
+      "title": "GetTelemetrySettingsResponse 查看模块设置响应。"
+    },
+    "GetTelemetryStatusResponse": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean",
+          "title": "available 日志链路数据面是否已部署（telemetry.addr 与内部密钥已配置）。false 时前端隐藏菜单与入口。"
+        },
+        "hasLog": {
+          "type": "boolean",
+          "title": "has_log 调用者是否有可查的日志数据源（已启用、有数据范围；外链型也算）。"
+        },
+        "hasTrace": {
+          "type": "boolean",
+          "title": "has_trace 调用者是否有可查的链路数据源（已启用、有数据范围；外链型也算）。"
+        },
+        "defaultRangeMinutes": {
+          "type": "integer",
+          "format": "int32",
+          "title": "default_range_minutes 检索页缺省的时间范围（分钟）。"
+        },
+        "exportMaxRows": {
+          "type": "integer",
+          "format": "int32",
+          "title": "export_max_rows 一次导出的总行数上限。"
+        },
+        "tailMaxMinutes": {
+          "type": "integer",
+          "format": "int32",
+          "title": "tail_max_minutes 实时追踪最长持续多久（分钟）。"
+        }
+      },
+      "title": "GetTelemetryStatusResponse 查看可用状态响应。"
+    },
     "GetTicketResponse": {
       "type": "object",
       "properties": {
@@ -47855,6 +50531,33 @@
         }
       },
       "title": "GetToolStatsResponse 工具统计响应。"
+    },
+    "GetTraceResponse": {
+      "type": "object",
+      "properties": {
+        "traceId": {
+          "type": "string",
+          "title": "trace_id 链路 ID。"
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/TraceSpan"
+          },
+          "title": "spans 范围内的 span（至多 5000 个）。"
+        },
+        "hiddenSpans": {
+          "type": "integer",
+          "format": "int32",
+          "title": "hidden_spans 因不在数据范围内被隐藏的 span 数。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "title": "truncated span 数是否超过上限被截断。"
+        }
+      },
+      "title": "GetTraceResponse 查询链路详情响应。"
     },
     "GetTrendResponse": {
       "type": "object",
@@ -51402,6 +54105,25 @@
         "user": {
           "$ref": "#/definitions/User",
           "title": "user 登录用户实体（不含密码）。"
+        },
+        "mfaRequired": {
+          "type": "boolean",
+          "title": "mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token\n调 MfaService/CompleteMfaLogin 完成第二步。"
+        },
+        "mfaToken": {
+          "type": "string",
+          "title": "mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。"
+        },
+        "mfaMethods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。"
+        },
+        "mfaEnrollmentRequired": {
+          "type": "boolean",
+          "title": "mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用\n「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。"
         }
       },
       "title": "LdapLoginResponse LDAP 口令登录响应（与 LoginResponse 同口径）。"
@@ -51464,6 +54186,111 @@
         }
       },
       "title": "LinkCIsResponse 建立关系响应。"
+    },
+    "LinkMatch": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "title": "key 上下文键（如 cluster、namespace、env），小写字母开头，只含小写字母、数字、下划线，至多 32 字符。"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "values 允许的取值，1-50 个。"
+        }
+      },
+      "title": "LinkMatch 关联规则的一个匹配条件：上下文键 key 的值在 values 之内。"
+    },
+    "LinkRule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 规则唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/LinkRuleSpec",
+          "title": "spec 规则内容。"
+        },
+        "datasourceName": {
+          "type": "string",
+          "title": "datasource_name 数据源名称（数据源已删除时为空）。"
+        },
+        "datasourceKind": {
+          "type": "string",
+          "title": "datasource_kind 数据源类型。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 创建时间。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 更新时间。"
+        },
+        "updateUserId": {
+          "type": "string",
+          "title": "update_user_id 最近更新人。"
+        },
+        "updateUserName": {
+          "type": "string",
+          "title": "update_user_name 最近更新人显示名。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，编辑时原样传回。"
+        }
+      },
+      "title": "LinkRule 关联规则。"
+    },
+    "LinkRuleSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 名称，1-64 字符，全局唯一。"
+        },
+        "signal": {
+          "type": "integer",
+          "format": "int32",
+          "title": "signal 信号类型：1=日志 2=链路。"
+        },
+        "priority": {
+          "type": "integer",
+          "format": "int32",
+          "title": "priority 优先级，0-1000，大者优先；相同优先级按创建时间先后。"
+        },
+        "match": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LinkMatch"
+          },
+          "title": "match 匹配条件（全部满足才命中），至多 10 个；为空 = 兜底规则。"
+        },
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 命中后使用的数据源（信号类型须与 signal 一致，或是外链型数据源）。"
+        },
+        "fieldMap": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "field_map 上下文键 → 数据源字段（标准字段键或后端原始字段名），至多 20 个。没有列出的上下文键，\n与标准字段键同名的直接对应该标准字段，其余忽略。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        }
+      },
+      "title": "LinkRuleSpec 关联规则的可编辑内容。"
     },
     "LintCicdPipelineRequest": {
       "type": "object",
@@ -52242,6 +55069,24 @@
         }
       },
       "title": "ListClustersResponse 分页查询集群响应。"
+    },
+    "ListCollectCoverageResponse": {
+      "type": "object",
+      "properties": {
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CollectServiceCoverage"
+          },
+          "title": "services 服务（按名称排序，至多 500 个）。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "title": "truncated 服务数是否超过上限被截断。"
+        }
+      },
+      "title": "ListCollectCoverageResponse 查询采集覆盖度响应。"
     },
     "ListConflictsResponse": {
       "type": "object",
@@ -53269,6 +56114,97 @@
       },
       "title": "ListLabelValuesResponse 标签值列表（字典序）。"
     },
+    "ListLinkRulesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LinkRule"
+          },
+          "title": "items 全部规则（按优先级降序、创建时间升序）。"
+        }
+      },
+      "title": "ListLinkRulesResponse 查询关联规则响应。"
+    },
+    "ListLogFieldValuesRequest": {
+      "type": "object",
+      "properties": {
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 数据源唯一标识（日志类型）。"
+        },
+        "fromMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "from_ms 开始时间（含），Unix 毫秒。"
+        },
+        "toMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "to_ms 结束时间（不含），Unix 毫秒。"
+        },
+        "field": {
+          "type": "string",
+          "title": "field 要统计的字段：标准字段键或后端原始字段名。"
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogFilter"
+          },
+          "title": "filters 过滤条件（全部满足），至多 20 个。"
+        },
+        "keyword": {
+          "type": "string",
+          "title": "keyword 全文包含的关键字，至多 512 字符。"
+        },
+        "native": {
+          "type": "string",
+          "title": "native 原生查询文本，至多 4096 字节；非空时忽略 filters 与 keyword。需要「使用原生查询」权限。"
+        },
+        "unmask": {
+          "type": "boolean",
+          "title": "unmask 返回未脱敏的取值。需要「查看未脱敏内容」权限。"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "limit 返回的取值个数（按出现次数取前 N 个），0-500；0 或不传取 20。"
+        }
+      },
+      "title": "ListLogFieldValuesRequest 查询日志字段取值请求。"
+    },
+    "ListLogFieldValuesResponse": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogFieldValue"
+          },
+          "title": "values 取值（至多 20 个，按出现次数降序）。"
+        }
+      },
+      "title": "ListLogFieldValuesResponse 查询日志字段取值响应。"
+    },
+    "ListLogFieldsResponse": {
+      "type": "object",
+      "properties": {
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogField"
+          },
+          "title": "fields 字段列表（至多 500 个）。"
+        }
+      },
+      "title": "ListLogFieldsResponse 查询日志字段响应。"
+    },
     "ListLoginLogsResponse": {
       "type": "object",
       "properties": {
@@ -53301,6 +56237,20 @@
         }
       },
       "title": "ListLoginProvidersResponse 查询登录页身份源响应。"
+    },
+    "ListMaskRulesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/MaskRule"
+          },
+          "title": "items 全部规则（内置规则在前，其余按创建时间升序——也是应用顺序）。"
+        }
+      },
+      "title": "ListMaskRulesResponse 查询脱敏规则响应。"
     },
     "ListMcpServersResponse": {
       "type": "object",
@@ -53701,6 +56651,25 @@
         }
       }
     },
+    "ListQueryAuditsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/QueryAudit"
+          },
+          "title": "items 当前页数据。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListQueryAuditsResponse 分页查询审计记录响应。"
+    },
     "ListRecordRulesResponse": {
       "type": "object",
       "properties": {
@@ -53884,6 +56853,20 @@
       },
       "title": "ListRuleVersionsResponse 查询规则变更历史响应。"
     },
+    "ListSavedQueriesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/SavedQuery"
+          },
+          "title": "items 本人的个人查询与全部公共查询（公共在前，其余按名称排序）。"
+        }
+      },
+      "title": "ListSavedQueriesResponse 查询保存的查询响应。"
+    },
     "ListScheduleNotificationResultsResponse": {
       "type": "object",
       "properties": {
@@ -53930,6 +56913,25 @@
         }
       },
       "title": "ListSchemaAuditResponse 查询模型变更审计响应。"
+    },
+    "ListScopeRulesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ScopeRule"
+          },
+          "title": "items 当前页数据。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListScopeRulesResponse 分页查询范围规则响应。"
     },
     "ListSearchLogsResponse": {
       "type": "object",
@@ -54090,6 +57092,39 @@
       },
       "title": "ListTasksResponse 分页查询任务响应。"
     },
+    "ListTelemetryDatasourceOptionsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/TelemetryDatasourceOption"
+          },
+          "title": "items 调用者有数据范围的已启用数据源（按名称排序）。"
+        }
+      },
+      "title": "ListTelemetryDatasourceOptionsResponse 查询数据源选项响应。"
+    },
+    "ListTelemetryDatasourcesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/TelemetryDatasource"
+          },
+          "title": "items 当前页数据。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListTelemetryDatasourcesResponse 分页查询数据源响应。"
+    },
     "ListTemplatesResponse": {
       "type": "object",
       "properties": {
@@ -54160,6 +57195,32 @@
         }
       },
       "title": "ListTimelineResponse 时间线响应。"
+    },
+    "ListTraceOperationsResponse": {
+      "type": "object",
+      "properties": {
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "operations 操作名（字典序）。"
+        }
+      },
+      "title": "ListTraceOperationsResponse 查询链路操作列表响应。"
+    },
+    "ListTraceServicesResponse": {
+      "type": "object",
+      "properties": {
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "services 服务名（字典序）。"
+        }
+      },
+      "title": "ListTraceServicesResponse 查询链路服务列表响应。"
     },
     "ListUpdatesResponse": {
       "type": "object",
@@ -54256,6 +57317,124 @@
         }
       }
     },
+    "LogField": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 字段名（后端原始字段名）。"
+        },
+        "type": {
+          "type": "string",
+          "title": "type 后端的类型名（keyword / text / long / label 等），只作展示。"
+        },
+        "std": {
+          "type": "string",
+          "title": "std 对应的标准字段键，没有则为空。"
+        }
+      },
+      "title": "LogField 一个字段。"
+    },
+    "LogFieldValue": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "title": "value 取值（已脱敏）。"
+        },
+        "count": {
+          "type": "string",
+          "format": "int64",
+          "title": "count 出现次数。"
+        }
+      },
+      "title": "LogFieldValue 一个取值及其出现次数。"
+    },
+    "LogFilter": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "title": "field 字段名：标准字段键（time level message service cluster namespace pod host trace_id），或后端原始字段名\n（字母 / 下划线 / @ 开头，只含字母、数字与 _ . @ / -，至多 128 字符）。"
+        },
+        "op": {
+          "type": "string",
+          "title": "op 操作符：eq ne in not_in contains not_contains regex not_regex exists not_exists。"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "values 取值：eq / ne / contains / not_contains / regex / not_regex 恰一个，in / not_in 1-100 个，\nexists / not_exists 不带。单个取值至多 1024 字节。"
+        }
+      },
+      "title": "LogFilter 一个过滤条件。"
+    },
+    "LogHistogramBucket": {
+      "type": "object",
+      "properties": {
+        "tsMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "ts_ms 桶的起始时间，Unix 毫秒。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 桶内的日志行数。"
+        },
+        "byLevel": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "format": "int64"
+          },
+          "title": "by_level 各级别的行数（数据源未映射 level 时为空）。"
+        }
+      },
+      "title": "LogHistogramBucket 一个时间桶。"
+    },
+    "LogRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 行标识，同一查询内唯一。"
+        },
+        "tsNs": {
+          "type": "string",
+          "title": "ts_ns 时间戳，Unix 纳秒的十进制字符串。"
+        },
+        "level": {
+          "type": "string",
+          "title": "level 级别（数据源未映射 level 时为空）。"
+        },
+        "message": {
+          "type": "string",
+          "title": "message 日志正文（已脱敏；超过 8KB 截断）。"
+        },
+        "std": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "std 标准字段键 → 值（只含该数据源映射过且该行有值的键）。"
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "fields 其余字段（扁平化为点分键；值已脱敏，超过 8KB 截断；至多 200 个）。"
+        },
+        "contextKey": {
+          "type": "string",
+          "title": "context_key 上下文查询的定位键（不透明），原样传给 GetLogContext。"
+        }
+      },
+      "title": "LogRow 一行日志。"
+    },
     "LoginLog": {
       "type": "object",
       "properties": {
@@ -54347,6 +57526,25 @@
         "passwordChangeRequired": {
           "type": "boolean",
           "title": "password_change_required 当前口令是系统预置的初始口令（内置超管从未改过密码）：前端应在登录后\n提示并引导用户立即修改。仅为提示，不限制接口调用。"
+        },
+        "mfaRequired": {
+          "type": "boolean",
+          "title": "mfa_required 账号开启了二次验证：本次没有签发令牌（access_token / refresh_token / user 为空），须凭 mfa_token\n调 MfaService/CompleteMfaLogin 完成第二步。"
+        },
+        "mfaToken": {
+          "type": "string",
+          "title": "mfa_token 第二步用的一次性票据（五分钟有效、至多试五次）；仅 mfa_required 时非空。"
+        },
+        "mfaMethods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "mfa_methods 该账号可用的验证方式：totp（动态口令）/ passkey（通行密钥）/ recovery_code（恢复码）。"
+        },
+        "mfaEnrollmentRequired": {
+          "type": "boolean",
+          "title": "mfa_enrollment_required 部署要求开启二次验证而该账号还没有开启：令牌照常签发，但在开启之前只能调用\n「当前登录者 / 修改本人密码 / 登出 / 二次验证自助接口」，其余返回 403 MFA_ENROLLMENT_REQUIRED。"
         }
       },
       "title": "LoginResponse 登录响应：双令牌 + 用户信息（前端免二次拉取）。"
@@ -54400,6 +57598,94 @@
         }
       },
       "title": "MarkChangeResponse 标注响应。"
+    },
+    "MaskRule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 规则唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/MaskRuleSpec",
+          "title": "spec 规则内容。"
+        },
+        "builtin": {
+          "type": "boolean",
+          "title": "builtin 是否内置规则（只能改启用状态，不能删除）。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 创建时间。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 更新时间。"
+        },
+        "updateUserId": {
+          "type": "string",
+          "title": "update_user_id 最近更新人。"
+        },
+        "updateUserName": {
+          "type": "string",
+          "title": "update_user_name 最近更新人显示名。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，编辑时原样传回。"
+        }
+      },
+      "title": "MaskRule 脱敏规则。"
+    },
+    "MaskRuleSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 名称，1-64 字符，全局唯一。"
+        },
+        "pattern": {
+          "type": "string",
+          "title": "pattern 正则表达式（Go RE2 语法，不支持前后断言），1-512 字符；不得匹配空串。"
+        },
+        "mode": {
+          "type": "integer",
+          "format": "int32",
+          "title": "mode 替换方式：1=命中的片段整体替换为 *** 2=保留首 keep_head、尾 keep_tail 个字符，中间每个字符换成 *。"
+        },
+        "keepHead": {
+          "type": "integer",
+          "format": "int32",
+          "title": "keep_head 保留开头的字符数，0-32；仅 mode=2 有意义。"
+        },
+        "keepTail": {
+          "type": "integer",
+          "format": "int32",
+          "title": "keep_tail 保留结尾的字符数，0-32；仅 mode=2 有意义。"
+        },
+        "datasourceIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "datasource_ids 作用的数据源，至多 100 个；为空 = 全部数据源。"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "fields 作用的字段名，至多 50 个（message 指日志正文，其余是字段 / 属性键）；为空 = 日志正文与全部字段值。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        }
+      },
+      "title": "MaskRuleSpec 脱敏规则的可编辑内容。"
     },
     "McpServer": {
       "type": "object",
@@ -55291,6 +58577,18 @@
           "$ref": "#/definitions/PluginChannelConfig",
           "title": "plugin 渠道插件配置（type=PLUGIN 时返回）。"
         },
+        "telecom": {
+          "$ref": "#/definitions/TelecomChannelConfig",
+          "title": "telecom 短信 / 语音配置（type=SMS / VOICE 时返回）。"
+        },
+        "hasSignSecret": {
+          "type": "boolean",
+          "title": "has_sign_secret 是否已配置签名密钥（语音渠道：是否已配置回调令牌）。密钥本身不返回。"
+        },
+        "callbackPath": {
+          "type": "string",
+          "title": "callback_path 语音渠道的供应商回调地址（通知管道服务上的路径，不含令牌）：完整回调地址 =\n通知管道对外的域名 + 本路径 + \"/\" + 回调令牌。其它类型为空。"
+        },
         "rateLimit": {
           "$ref": "#/definitions/NotifyRateLimit",
           "title": "rate_limit 令牌桶限流参数。"
@@ -55389,10 +58687,12 @@
         "NOTIFY_CHANNEL_TYPE_DINGTALK",
         "NOTIFY_CHANNEL_TYPE_WECOM",
         "NOTIFY_CHANNEL_TYPE_FEISHU",
-        "NOTIFY_CHANNEL_TYPE_PLUGIN"
+        "NOTIFY_CHANNEL_TYPE_PLUGIN",
+        "NOTIFY_CHANNEL_TYPE_SMS",
+        "NOTIFY_CHANNEL_TYPE_VOICE"
       ],
       "default": "NOTIFY_CHANNEL_TYPE_UNSPECIFIED",
-      "description": "- NOTIFY_CHANNEL_TYPE_UNSPECIFIED: NOTIFY_CHANNEL_TYPE_UNSPECIFIED 未指定（拒绝）。\n - NOTIFY_CHANNEL_TYPE_EMAIL: NOTIFY_CHANNEL_TYPE_EMAIL 邮件（SMTP）。\n - NOTIFY_CHANNEL_TYPE_WEBHOOK: NOTIFY_CHANNEL_TYPE_WEBHOOK 通用 Webhook（仅 HTTPS）。\n - NOTIFY_CHANNEL_TYPE_DINGTALK: NOTIFY_CHANNEL_TYPE_DINGTALK 钉钉群机器人。\n - NOTIFY_CHANNEL_TYPE_WECOM: NOTIFY_CHANNEL_TYPE_WECOM 企业微信群机器人。\n - NOTIFY_CHANNEL_TYPE_FEISHU: NOTIFY_CHANNEL_TYPE_FEISHU 飞书群机器人。\n - NOTIFY_CHANNEL_TYPE_PLUGIN: NOTIFY_CHANNEL_TYPE_PLUGIN 渠道插件：由登记在「插件管理」notify 分组下的插件发送，\n具体是哪个插件记在配置里（PluginChannelConfig.plugin）。",
+      "description": "- NOTIFY_CHANNEL_TYPE_UNSPECIFIED: NOTIFY_CHANNEL_TYPE_UNSPECIFIED 未指定（拒绝）。\n - NOTIFY_CHANNEL_TYPE_EMAIL: NOTIFY_CHANNEL_TYPE_EMAIL 邮件（SMTP）。\n - NOTIFY_CHANNEL_TYPE_WEBHOOK: NOTIFY_CHANNEL_TYPE_WEBHOOK 通用 Webhook（仅 HTTPS）。\n - NOTIFY_CHANNEL_TYPE_DINGTALK: NOTIFY_CHANNEL_TYPE_DINGTALK 钉钉群机器人。\n - NOTIFY_CHANNEL_TYPE_WECOM: NOTIFY_CHANNEL_TYPE_WECOM 企业微信群机器人。\n - NOTIFY_CHANNEL_TYPE_FEISHU: NOTIFY_CHANNEL_TYPE_FEISHU 飞书群机器人。\n - NOTIFY_CHANNEL_TYPE_PLUGIN: NOTIFY_CHANNEL_TYPE_PLUGIN 渠道插件：由登记在「插件管理」notify 分组下的插件发送，\n具体是哪个插件记在配置里（PluginChannelConfig.plugin）。\n - NOTIFY_CHANNEL_TYPE_SMS: NOTIFY_CHANNEL_TYPE_SMS 短信（阿里云 / 腾讯云）；收件标识是手机号。\n - NOTIFY_CHANNEL_TYPE_VOICE: NOTIFY_CHANNEL_TYPE_VOICE 语音电话（阿里云 / 腾讯云的语音通知）；收件标识是手机号。",
       "title": "NotifyChannelType 渠道类型，决定管道侧适配器与 config 结构。"
     },
     "NotifyDeadLetter": {
@@ -55507,7 +58807,7 @@
         },
         "recipient": {
           "type": "string",
-          "title": "recipient 收件目标：邮箱/群标识/webhook url/用户ID。"
+          "title": "recipient 收件目标：邮箱 / 群标识 / webhook url / 手机号（短信与语音渠道）。"
         },
         "templateId": {
           "type": "string",
@@ -55520,7 +58820,7 @@
         "status": {
           "type": "integer",
           "format": "int32",
-          "title": "status 任务状态：1 pending / 2 sending / 3 sent / 4 failed（重试中）/ 5 dead（死信）。"
+          "title": "status 任务状态：1 pending / 2 sending / 3 sent / 4 failed（重试中）/ 5 dead（死信）/\n6 skipped（已跳过：没有发出也不是故障——同一号码刚通知过，或事件已被认领 / 恢复；原因见 last_error）。"
         },
         "attempts": {
           "type": "integer",
@@ -55544,6 +58844,18 @@
           "type": "string",
           "format": "date-time",
           "title": "create_time 生成时间（分区键）。"
+        },
+        "userId": {
+          "type": "string",
+          "title": "user_id 收件号码对应的平台用户（短信 / 语音渠道按用户解析出号码时有值）。"
+        },
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/NotifyReceipt"
+          },
+          "title": "receipts 供应商回执（语音渠道：通话结果、按键），按时间升序；没有回执为空。"
         }
       },
       "title": "NotifyDispatch 发送任务实体（notify_dispatch 一行的排障视图）。"
@@ -55697,6 +59009,57 @@
         }
       },
       "title": "NotifyRateLimit 令牌桶限流参数；qps=0 表示不限（适配器层仍受通道默认配额约束，\n如钉钉 20/min/机器人）。多实例渠道各自独立限流。"
+    },
+    "NotifyReceipt": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "integer",
+          "format": "int32",
+          "title": "kind 回执种类：1 通话结果 / 2 按键。"
+        },
+        "result": {
+          "type": "integer",
+          "format": "int32",
+          "title": "result 通话结果（kind=1）：1 已接听 / 2 无人接听 / 3 忙线 / 4 拒接 / 5 关机或不在服务区 / 6 空号 / 7 其它失败。"
+        },
+        "code": {
+          "type": "string",
+          "title": "code 供应商返回的状态码原文。"
+        },
+        "detail": {
+          "type": "string",
+          "title": "detail 供应商返回的状态描述。"
+        },
+        "durationS": {
+          "type": "integer",
+          "format": "int32",
+          "title": "duration_s 通话时长（秒）。"
+        },
+        "digit": {
+          "type": "string",
+          "title": "digit 按键（kind=2）。"
+        },
+        "action": {
+          "type": "string",
+          "title": "action 这条回执要求的动作：空 = 无；ack = 认领（按了渠道配置的认领键）。"
+        },
+        "handledTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "handled_time 动作的处理时间；未设置 = 待处理。"
+        },
+        "handleNote": {
+          "type": "string",
+          "title": "handle_note 处理结果说明。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 回执到达时间。"
+        }
+      },
+      "title": "NotifyReceipt 一条供应商回执（notify_receipt 一行）。"
     },
     "NotifyRoute": {
       "type": "object",
@@ -55854,7 +59217,7 @@
           "additionalProperties": {
             "$ref": "#/definitions/SubscriptionPref"
           },
-          "title": "channel_prefs 渠道偏好：key 为可订阅渠道类型（email/dingtalk/wecom/feishu）。"
+          "title": "channel_prefs 渠道偏好：key 为可订阅渠道类型（email/dingtalk/wecom/feishu/sms/voice）。\nsms / voice 只有开关（号码取用户资料里的手机号）。"
         },
         "enabled": {
           "type": "boolean",
@@ -55890,7 +59253,7 @@
         },
         "channelType": {
           "type": "string",
-          "title": "channel_type 渠道类型（email/webhook/dingtalk/wecom/feishu/plugin）或 '*' 通配。"
+          "title": "channel_type 渠道类型（email/webhook/dingtalk/wecom/feishu/plugin/sms/voice）或 '*' 通配。"
         },
         "subject": {
           "type": "string",
@@ -56442,6 +59805,30 @@
         }
       },
       "title": "ParseKubeconfigResponse 解析 kubeconfig 响应。"
+    },
+    "Passkey": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 记录标识（移除时用）。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 登记时起的名字（便于区分多把密钥）。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 登记时间。"
+        },
+        "lastUsedTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "last_used_time 最近一次用它通过验证的时间；从未用过为空。"
+        }
+      },
+      "title": "Passkey 一个已登记的通行密钥 / 安全密钥。"
     },
     "PauseWorkloadBody": {
       "type": "object",
@@ -58240,6 +61627,96 @@
       },
       "title": "QualityRow 一个模型的数据质量计数。"
     },
+    "QueryAudit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 记录唯一标识。"
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time",
+          "title": "time 查询时间。"
+        },
+        "userId": {
+          "type": "string",
+          "title": "user_id 用户唯一标识。"
+        },
+        "username": {
+          "type": "string",
+          "title": "username 用户名。"
+        },
+        "clientIp": {
+          "type": "string",
+          "title": "client_ip 来源 IP。"
+        },
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 数据源唯一标识。"
+        },
+        "datasourceName": {
+          "type": "string",
+          "title": "datasource_name 数据源名称（查询当时的）。"
+        },
+        "signal": {
+          "type": "integer",
+          "format": "int32",
+          "title": "signal 信号类型：1=日志 2=链路。"
+        },
+        "op": {
+          "type": "string",
+          "title": "op 操作：log.search log.histogram log.fields log.field_values log.context trace.search trace.get\ntrace.services trace.operations。"
+        },
+        "query": {
+          "type": "object",
+          "title": "query 查询内容（超过 4KB 时只保留开头并带 truncated 标记）。"
+        },
+        "fromTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "from_time 查询的时间范围开始。"
+        },
+        "toTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "to_time 查询的时间范围结束。"
+        },
+        "rows": {
+          "type": "integer",
+          "format": "int32",
+          "title": "rows 返回的行数（链路为条数 / span 数）。"
+        },
+        "dropped": {
+          "type": "integer",
+          "format": "int32",
+          "title": "dropped 因不在数据范围内被丢弃的行数。"
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "int32",
+          "title": "duration_ms 耗时毫秒。"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32",
+          "title": "status 结果：1=成功 2=失败 3=拒绝。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 失败 / 拒绝的原因（错误码，如 TELEMETRY_SCOPE_DENIED）。"
+        },
+        "export": {
+          "type": "boolean",
+          "title": "export 是否导出。"
+        },
+        "native": {
+          "type": "boolean",
+          "title": "native 是否原生查询。"
+        }
+      },
+      "title": "QueryAudit 一条查询审计。"
+    },
     "QueryCount": {
       "type": "object",
       "properties": {
@@ -58667,6 +62144,29 @@
       },
       "title": "RefreshTokenResponse 刷新令牌响应：新双令牌（旧刷新令牌已失效）。"
     },
+    "RegenerateRecoveryCodesRequest": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "title": "ticket 管理票据（VerifyMyMfa 取得）。"
+        }
+      },
+      "title": "RegenerateRecoveryCodesRequest 重新生成恢复码的请求。"
+    },
+    "RegenerateRecoveryCodesResponse": {
+      "type": "object",
+      "properties": {
+        "recoveryCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "recovery_codes 新生成的恢复码（只出现这一次）。"
+        }
+      },
+      "title": "RegenerateRecoveryCodesResponse 新的恢复码。"
+    },
     "RegenerateSummaryBody": {
       "type": "object",
       "title": "RegenerateSummaryRequest 重新生成 AI 摘要。"
@@ -58828,6 +62328,34 @@
       "type": "object",
       "title": "RemoveLinkResponse 移除关联响应。"
     },
+    "RemovePasskeyBody": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "title": "ticket 管理票据（VerifyMyMfa 取得）。"
+        }
+      },
+      "title": "RemovePasskeyRequest 移除通行密钥的请求。"
+    },
+    "RemovePasskeyResponse": {
+      "type": "object",
+      "title": "RemovePasskeyResponse 移除通行密钥的响应。"
+    },
+    "RemoveTotpRequest": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "title": "ticket 管理票据（VerifyMyMfa 取得）。"
+        }
+      },
+      "title": "RemoveTotpRequest 移除动态口令的请求。"
+    },
+    "RemoveTotpResponse": {
+      "type": "object",
+      "title": "RemoveTotpResponse 移除动态口令的响应。"
+    },
     "RenderCicdTemplateBody": {
       "type": "object",
       "properties": {
@@ -58858,6 +62386,73 @@
           "title": "ref 实际渲染的模板引用 \u003ckey\u003e@\u003cversion\u003e，保存流水线时写入 template_ref。"
         }
       }
+    },
+    "RenderCollectManifestRequest": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "title": "mode 接入方式：otel_operator（OpenTelemetry Operator 自动注入）| ebpf（Grafana Beyla，免改应用）。"
+        },
+        "namespace": {
+          "type": "string",
+          "title": "namespace 采集组件安装到的命名空间（DNS 标签）。"
+        },
+        "tracesEndpoint": {
+          "type": "string",
+          "title": "traces_endpoint 链路的 OTLP 接收地址（如 http://tempo.observe:4318 或 tempo.observe:4317）。"
+        },
+        "logsEndpoint": {
+          "type": "string",
+          "title": "logs_endpoint 日志的 OTLP 接收地址，可空（空 = 不采集日志）。"
+        },
+        "metricsRemoteWrite": {
+          "type": "string",
+          "title": "metrics_remote_write Prometheus Remote Write 地址，可空；非空时带上 spanmetrics（由链路生成 RED 指标）并写到这里。"
+        },
+        "samplingRatio": {
+          "type": "number",
+          "format": "double",
+          "title": "sampling_ratio 采样比例，0-1；不传取 0.1。"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "languages 要自动注入的语言（仅 otel_operator）：java python nodejs dotnet。"
+        },
+        "resources": {
+          "$ref": "#/definitions/CollectResources",
+          "title": "resources 采集组件的资源配额，可选。"
+        },
+        "clusterName": {
+          "type": "string",
+          "title": "cluster_name 集群名称：写进采集数据的 k8s.cluster.name 属性，须与数据范围 / 关联规则里用的集群名一致。"
+        }
+      },
+      "title": "RenderCollectManifestRequest 生成采集接入清单请求。"
+    },
+    "RenderCollectManifestResponse": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CollectFile"
+          },
+          "title": "files 生成的文件 / 片段，按应用顺序排列。"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "notes 提示的文案键（如 restart_required、overhead、verify_non_prod），由前端翻译。"
+        }
+      },
+      "title": "RenderCollectManifestResponse 生成采集接入清单响应。"
     },
     "RenderSample": {
       "type": "object",
@@ -59225,6 +62820,14 @@
     "ResetSourceTokenBody": {
       "type": "object"
     },
+    "ResetUserMfaBody": {
+      "type": "object",
+      "title": "ResetUserMfaRequest 重置用户二次验证请求。"
+    },
+    "ResetUserMfaResponse": {
+      "type": "object",
+      "title": "ResetUserMfaResponse 重置用户二次验证响应。"
+    },
     "ResetUserPasswordBody": {
       "type": "object",
       "properties": {
@@ -59270,6 +62873,68 @@
         }
       },
       "title": "ResizeQuantity CPU 与内存的数量（Kubernetes 数量写法，如 500m、256Mi）。不传 = 保持不变；不接受空串。"
+    },
+    "ResolveTelemetryLinkRequest": {
+      "type": "object",
+      "properties": {
+        "signal": {
+          "type": "integer",
+          "format": "int32",
+          "title": "signal 信号类型：1=日志 2=链路。"
+        },
+        "context": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "context 上下文键值（如 cluster / namespace / pod / host / service），至多 20 个。"
+        },
+        "fromMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "from_ms 时间范围的开始，Unix 毫秒，可选（外链模板的 {from}）。"
+        },
+        "toMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "to_ms 时间范围的结束，Unix 毫秒，可选（外链模板的 {to}）。"
+        },
+        "traceId": {
+          "type": "string",
+          "title": "trace_id 链路 ID，可选（外链模板的 {traceId}），1-64 位十六进制。"
+        }
+      },
+      "title": "ResolveTelemetryLinkRequest 解析跳转请求。"
+    },
+    "ResolveTelemetryLinkResponse": {
+      "type": "object",
+      "properties": {
+        "matched": {
+          "type": "boolean",
+          "title": "matched 是否解析出可用的目标。"
+        },
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 命中的数据源。"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 数据源类型；link 表示外链型（用 external_url 跳转）。"
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogFilter"
+          },
+          "title": "filters 由上下文换算出的过滤条件（field 是标准字段键或后端原始字段名，op 恒为 eq）。"
+        },
+        "externalUrl": {
+          "type": "string",
+          "title": "external_url 外链型数据源渲染好的跳转地址；其它类型为空。"
+        }
+      },
+      "title": "ResolveTelemetryLinkResponse 解析跳转响应。"
     },
     "ResourceRef": {
       "type": "object",
@@ -60918,6 +64583,73 @@
         }
       }
     },
+    "SavedQuery": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/SavedQuerySpec",
+          "title": "spec 内容。"
+        },
+        "ownerId": {
+          "type": "string",
+          "title": "owner_id 所有者（创建人）。"
+        },
+        "ownerName": {
+          "type": "string",
+          "title": "owner_name 所有者显示名。"
+        },
+        "datasourceName": {
+          "type": "string",
+          "title": "datasource_name 数据源名称（未绑定或数据源已删除时为空）。"
+        },
+        "editable": {
+          "type": "boolean",
+          "title": "editable 调用者能否修改 / 删除它。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 创建时间。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 更新时间。"
+        }
+      },
+      "title": "SavedQuery 保存的查询。"
+    },
+    "SavedQuerySpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 名称，1-64 字符；个人查询在本人范围内唯一，公共查询全局唯一（按信号类型分别计）。"
+        },
+        "signal": {
+          "type": "integer",
+          "format": "int32",
+          "title": "signal 信号类型：1=日志 2=链路。保存后不可修改。"
+        },
+        "shared": {
+          "type": "boolean",
+          "title": "shared 是否公共查询（所有人可见）；只有系统管理员可以设为 true。"
+        },
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 查询所用的数据源，可选（不绑定数据源的查询打开时用当前选中的数据源）。"
+        },
+        "query": {
+          "type": "object",
+          "title": "query 检索条件（检索页的状态：过滤条件、关键字、原生查询、相对时间范围、展示列等），JSON 对象，序列化后至多 16KB。\n内容由前端定义与解释，后端只校验大小。"
+        }
+      },
+      "title": "SavedQuerySpec 保存的查询的可编辑内容。"
+    },
     "ScaleWorkloadBody": {
       "type": "object",
       "properties": {
@@ -61103,6 +64835,98 @@
       },
       "title": "SchemaStatus 数据库结构版本与本程序内嵌迁移的比对。"
     },
+    "ScopeCond": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "title": "field 标准字段键：cluster namespace service host pod 之一。"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "values 允许的取值，1-500 个，每个 1-253 字符。"
+        }
+      },
+      "title": "ScopeCond 数据范围的一个条件：标准字段 field 的值在 values 之内。"
+    },
+    "ScopeRule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 规则唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/ScopeRuleSpec",
+          "title": "spec 规则内容。"
+        },
+        "roleName": {
+          "type": "string",
+          "title": "role_name 角色名称（角色已删除时为空）。"
+        },
+        "datasourceName": {
+          "type": "string",
+          "title": "datasource_name 数据源名称（作用于全部数据源、或数据源已删除时为空）。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 创建时间。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 更新时间。"
+        },
+        "updateUserId": {
+          "type": "string",
+          "title": "update_user_id 最近更新人。"
+        },
+        "updateUserName": {
+          "type": "string",
+          "title": "update_user_name 最近更新人显示名。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，编辑时原样传回。"
+        }
+      },
+      "title": "ScopeRule 范围规则。"
+    },
+    "ScopeRuleSpec": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "type": "string",
+          "title": "role_id 角色唯一标识。"
+        },
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 作用的数据源；不传 = 全部数据源。"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ScopeCond"
+          },
+          "title": "conditions 条件（全部满足），至多 5 个，同一字段只能出现一次；为空 = 不受限。"
+        },
+        "description": {
+          "type": "string",
+          "title": "description 说明，可选。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        }
+      },
+      "title": "ScopeRuleSpec 范围规则的可编辑内容。"
+    },
     "SearchCIsResponse": {
       "type": "object",
       "properties": {
@@ -61193,6 +65017,99 @@
       },
       "title": "SearchLog 检索日志。"
     },
+    "SearchLogsRequest": {
+      "type": "object",
+      "properties": {
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 数据源唯一标识（日志类型）。"
+        },
+        "fromMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "from_ms 开始时间（含），Unix 毫秒。"
+        },
+        "toMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "to_ms 结束时间（不含），Unix 毫秒；须晚于 from_ms，跨度不得超过数据源的 max_range_hours。"
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogFilter"
+          },
+          "title": "filters 过滤条件（全部满足），至多 20 个。"
+        },
+        "keyword": {
+          "type": "string",
+          "title": "keyword 全文包含的关键字，至多 512 字符。"
+        },
+        "native": {
+          "type": "string",
+          "title": "native 原生查询文本，至多 4096 字节；非空时忽略 filters 与 keyword。需要「使用原生查询」权限。\nElasticsearch 是 query_string 语法，Loki 是 LogQL（只接受日志查询，不接受指标查询），ClickHouse 是 WHERE 条件片段。"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "limit 返回行数；不传取数据源的 page_size。至多 500，export=true 时至多 5000。"
+        },
+        "cursor": {
+          "type": "string",
+          "title": "cursor 翻页游标：上一页响应的 next_cursor，原样传回；首页不传。"
+        },
+        "direction": {
+          "type": "string",
+          "title": "direction 排序方向：desc（缺省，新的在前）| asc（旧的在前，实时追踪用）。"
+        },
+        "tail": {
+          "type": "boolean",
+          "title": "tail 本次调用是实时追踪的轮询，要求 direction=asc（否则 400）。带上它之后：每次都返回非空的 next_cursor\n（这次没有新行也返回，下一次从那里接着拿后来写入的行）；不受数据源 max_rows 的累计限制（由设置里的\ntail_max_minutes 限制时长）；同一用户同一数据源的轮询 60 秒内只记一条审计。"
+        },
+        "export": {
+          "type": "boolean",
+          "title": "export 本次调用是导出（放宽 limit 上限；每次调用都记审计）。需要「导出日志」权限。"
+        },
+        "unmask": {
+          "type": "boolean",
+          "title": "unmask 返回未脱敏的内容。需要「查看未脱敏内容」权限。"
+        }
+      },
+      "title": "SearchLogsRequest 检索日志请求。"
+    },
+    "SearchLogsResponse": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/LogRow"
+          },
+          "title": "rows 日志行。"
+        },
+        "nextCursor": {
+          "type": "string",
+          "title": "next_cursor 下一页游标；空 = 没有更多。"
+        },
+        "dropped": {
+          "type": "integer",
+          "format": "int32",
+          "title": "dropped 因不在数据范围内被丢弃的行数（正常为 0；大于 0 说明数据源的字段映射与范围条件对不上）。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "title": "truncated 是否有消息或字段被截断。"
+        },
+        "tookMs": {
+          "type": "integer",
+          "format": "int32",
+          "title": "took_ms 查询耗时毫秒。"
+        }
+      },
+      "title": "SearchLogsResponse 检索日志响应。"
+    },
     "SearchRequest": {
       "type": "object",
       "properties": {
@@ -61248,6 +65165,85 @@
         }
       },
       "title": "SearchResponse 检索响应。"
+    },
+    "SearchTracesRequest": {
+      "type": "object",
+      "properties": {
+        "datasourceId": {
+          "type": "string",
+          "title": "datasource_id 数据源唯一标识（链路类型）。"
+        },
+        "fromMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "from_ms 开始时间（含），Unix 毫秒。"
+        },
+        "toMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "to_ms 结束时间（不含），Unix 毫秒；跨度不得超过数据源的 max_range_hours。"
+        },
+        "service": {
+          "type": "string",
+          "title": "service 服务名，可选。"
+        },
+        "operation": {
+          "type": "string",
+          "title": "operation 操作名，可选。"
+        },
+        "minDurationMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "min_duration_ms 最短耗时毫秒，可选。"
+        },
+        "maxDurationMs": {
+          "type": "string",
+          "format": "int64",
+          "title": "max_duration_ms 最长耗时毫秒，可选；给出时不得小于 min_duration_ms。"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32",
+          "title": "status 状态过滤：0=全部 1=仅含错误的链路。"
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "tags 标签过滤（全部满足），至多 10 个；键是 span 的属性名。"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "limit 返回条数；不传取 20，至多 100。"
+        }
+      },
+      "title": "SearchTracesRequest 检索链路请求。"
+    },
+    "SearchTracesResponse": {
+      "type": "object",
+      "properties": {
+        "traces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/TraceSummary"
+          },
+          "title": "traces 链路摘要。"
+        },
+        "dropped": {
+          "type": "integer",
+          "format": "int32",
+          "title": "dropped 因没有任何范围内 span 被丢弃的链路数。"
+        },
+        "tookMs": {
+          "type": "integer",
+          "format": "int32",
+          "title": "took_ms 查询耗时毫秒。"
+        }
+      },
+      "title": "SearchTracesResponse 检索链路响应。"
     },
     "SelfCheckItem": {
       "type": "object",
@@ -61335,7 +65331,7 @@
           "items": {
             "type": "string"
           },
-          "title": "recipients 显式测试收件列表，可选；空 = 交路由解析。"
+          "title": "recipients 显式测试收件列表，可选；空 = 交路由解析。短信 / 语音渠道的测试只发给操作者本人\n（留空即本人；填别人会被拒绝）。"
         },
         "payload": {
           "type": "object",
@@ -62839,6 +66835,44 @@
       },
       "title": "StartInstanceResponse 发起流程响应。"
     },
+    "StartMfaLoginPasskeyRequest": {
+      "type": "object",
+      "properties": {
+        "mfaToken": {
+          "type": "string",
+          "title": "mfa_token 登录第一步返回的一次性票据。"
+        }
+      },
+      "title": "StartMfaLoginPasskeyRequest 登录第二步取通行密钥断言选项的请求。"
+    },
+    "StartMfaLoginPasskeyResponse": {
+      "type": "object",
+      "properties": {
+        "options": {
+          "type": "string",
+          "title": "options WebAuthn 断言选项的 JSON 文本（PublicKeyCredentialRequestOptions 的 JSON 形态，二进制字段为 base64url）：\n前端解析后交给 navigator.credentials.get({ publicKey })。"
+        }
+      },
+      "title": "StartMfaLoginPasskeyResponse 通行密钥断言选项。"
+    },
+    "StartMfaVerificationRequest": {
+      "type": "object",
+      "title": "StartMfaVerificationRequest 用通行密钥做管理前验证的请求。"
+    },
+    "StartMfaVerificationResponse": {
+      "type": "object",
+      "properties": {
+        "challenge": {
+          "type": "string",
+          "title": "challenge 一次性票据（五分钟有效）：VerifyMyMfa 时与 credential 一起提交。"
+        },
+        "options": {
+          "type": "string",
+          "title": "options WebAuthn 断言选项的 JSON 文本，同 StartMfaLoginPasskeyResponse.options。"
+        }
+      },
+      "title": "StartMfaVerificationResponse 通行密钥断言选项与一次性 challenge。"
+    },
     "StartMyCicdIdentityBindRequest": {
       "type": "object",
       "properties": {
@@ -62856,6 +66890,30 @@
           "title": "url 代码平台的授权地址。"
         }
       }
+    },
+    "StartPasskeyRegistrationRequest": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "title": "ticket 账号已有验证方式时必填（VerifyMyMfa 取得）。"
+        }
+      },
+      "title": "StartPasskeyRegistrationRequest 开始登记通行密钥的请求。"
+    },
+    "StartPasskeyRegistrationResponse": {
+      "type": "object",
+      "properties": {
+        "challenge": {
+          "type": "string",
+          "title": "challenge 一次性票据（五分钟有效）：ConfirmPasskeyRegistration 时与 credential 一起提交。"
+        },
+        "options": {
+          "type": "string",
+          "title": "options WebAuthn 创建选项的 JSON 文本（PublicKeyCredentialCreationOptions 的 JSON 形态，二进制字段为\nbase64url）：前端解析后交给 navigator.credentials.create({ publicKey })。"
+        }
+      },
+      "title": "StartPasskeyRegistrationResponse WebAuthn 创建选项与一次性 challenge。"
     },
     "StartRunBody": {
       "type": "object",
@@ -62876,6 +66934,30 @@
         }
       },
       "title": "StartRunResponse 手动发起运行响应。"
+    },
+    "StartTotpEnrollmentRequest": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "title": "ticket 账号已有别的验证方式时必填（VerifyMyMfa 取得）。"
+        }
+      },
+      "title": "StartTotpEnrollmentRequest 开始绑定动态口令的请求。"
+    },
+    "StartTotpEnrollmentResponse": {
+      "type": "object",
+      "properties": {
+        "secret": {
+          "type": "string",
+          "title": "secret 密钥的 Base32 文本（不能扫码时手工输入验证器 App）。"
+        },
+        "uri": {
+          "type": "string",
+          "title": "uri otpauth://totp/… 地址：前端据此渲染二维码。"
+        }
+      },
+      "title": "StartTotpEnrollmentResponse 待确认的动态口令密钥。"
     },
     "Status": {
       "type": "object",
@@ -63635,6 +67717,550 @@
       },
       "title": "TaskItem 待办 / 已办 / 抄送列表项。"
     },
+    "TelecomChannelConfig": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "title": "provider 供应商：aliyun / tencent。"
+        },
+        "accessKeyId": {
+          "type": "string",
+          "title": "access_key_id 阿里云 AccessKey ID / 腾讯云 SecretId。"
+        },
+        "region": {
+          "type": "string",
+          "title": "region 地域：腾讯云必填（如 ap-guangzhou）；阿里云可空。"
+        },
+        "appId": {
+          "type": "string",
+          "title": "app_id 腾讯云应用 ID（短信 SdkAppId / 语音 SdkAppId）；阿里云不用。"
+        },
+        "signName": {
+          "type": "string",
+          "title": "sign_name 短信签名（仅短信，必填）。"
+        },
+        "templateCode": {
+          "type": "string",
+          "title": "template_code 已报备的模板：阿里云 SMS_xxx / TTS_xxx，腾讯云模板 ID。"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/TelecomTemplateParam"
+          },
+          "title": "params 模板变量，按顺序，至多 16 个。"
+        },
+        "countryCode": {
+          "type": "string",
+          "title": "country_code 没带国际区号的号码按它补全，可选；缺省 86。"
+        },
+        "showNumber": {
+          "type": "string",
+          "title": "show_number 语音外呼显示的主叫号码（阿里云已购号码），可选；空 = 用公共号池。仅语音。"
+        },
+        "playTimes": {
+          "type": "integer",
+          "format": "int32",
+          "title": "play_times 语音播报次数 1–3，可选；缺省 2。仅语音。"
+        },
+        "ackKey": {
+          "type": "string",
+          "title": "ack_key 接听后按这个键即认领（单个数字），可选；空 = 不开启。仅语音，需要回调令牌。"
+        },
+        "redial": {
+          "type": "integer",
+          "format": "int32",
+          "title": "redial 没接到（无人接听 / 忙线 / 关机）时重拨的次数 0–3。仅语音，需要回调令牌。"
+        },
+        "redialIntervalS": {
+          "type": "integer",
+          "format": "int32",
+          "title": "redial_interval_s 两次重拨的间隔（秒，30–600），可选；开启重拨而未填时缺省 60。"
+        },
+        "dailyLimit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "daily_limit 本渠道每天（UTC）至多发出的条数 / 通话数，可选；未填缺省 1000，0 = 不限。\n到上限后当天的任务进死信（可次日重放）。"
+        },
+        "recipientIntervalS": {
+          "type": "integer",
+          "format": "int32",
+          "title": "recipient_interval_s 同一号码两次通知的最小间隔（秒，跨事件、跨同类型渠道），可选；\n未填时语音缺省 120、短信缺省 0；0 = 不限。同一事件的重试 / 重拨不受它限制。"
+        },
+        "recipientHourlyLimit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "recipient_hourly_limit 同一号码每小时至多收到的条数 / 通话数，可选；\n未填时语音缺省 10、短信缺省 30；0 = 不限。"
+        }
+      },
+      "title": "TelecomChannelConfig 短信 / 语音渠道配置（type=SMS / VOICE）。secret 为供应商密钥（阿里云 AccessKey Secret /\n腾讯云 SecretKey，必传）；sign_secret 为语音渠道的回调令牌（可选，开启按键认领 / 未接重拨时必须有）。"
+    },
+    "TelecomTemplateParam": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 变量名（阿里云按名字传；腾讯云按列表顺序传，名字只作标注）。"
+        },
+        "source": {
+          "type": "string",
+          "title": "source 取值来源：title（事件标题）/ subject / body（平台模板渲染出的标题 / 正文）/ severity（级别文字）/\ntime（事件时间）/ count（聚合条数）/ payload:\u003ca.b.c\u003e（事件载荷里的字段）/ const:\u003c文字\u003e（固定文字）。\n取值一律压成单行。"
+        },
+        "maxLen": {
+          "type": "integer",
+          "format": "int32",
+          "title": "max_len 取值按字符截断的长度，可选；0 = 按上限 500。供应商对变量长度有限制，超长会被拒发。"
+        }
+      },
+      "title": "TelecomTemplateParam 供应商模板的一个变量。国内短信 / 语音模板须先在供应商处报备，正文不是自由文本，\n平台只负责往报备好的模板里填变量。"
+    },
+    "TelemetryCapabilities": {
+      "type": "object",
+      "properties": {
+        "native": {
+          "type": "boolean",
+          "title": "native 原生查询（Elasticsearch query_string、LogQL、ClickHouse 过滤条件片段）。"
+        },
+        "histogram": {
+          "type": "boolean",
+          "title": "histogram 按时间分桶的数量分布。"
+        },
+        "fields": {
+          "type": "boolean",
+          "title": "fields 字段列表。"
+        },
+        "fieldValues": {
+          "type": "boolean",
+          "title": "field_values 字段取值 Top N。"
+        },
+        "context": {
+          "type": "boolean",
+          "title": "context 一行日志的上下文。"
+        },
+        "tail": {
+          "type": "boolean",
+          "title": "tail 实时追踪。"
+        },
+        "services": {
+          "type": "boolean",
+          "title": "services 链路的服务列表。"
+        },
+        "operations": {
+          "type": "boolean",
+          "title": "operations 某服务的操作列表。"
+        },
+        "tags": {
+          "type": "boolean",
+          "title": "tags 链路按标签过滤。"
+        }
+      },
+      "title": "TelemetryCapabilities 一类数据源支持的能力（按类型固定），前端按它显隐入口。"
+    },
+    "TelemetryClickhouseSpec": {
+      "type": "object",
+      "properties": {
+        "database": {
+          "type": "string",
+          "title": "database 库名。"
+        },
+        "table": {
+          "type": "string",
+          "title": "table 表名。"
+        },
+        "schema": {
+          "type": "string",
+          "title": "schema 表结构：otel（缺省，OpenTelemetry Collector 的 otel_logs 表）| custom（自建表，列名全部取自字段映射）。"
+        },
+        "attrsColumn": {
+          "type": "string",
+          "title": "attrs_column 日志属性的 Map 列名，可空。"
+        },
+        "resourceColumn": {
+          "type": "string",
+          "title": "resource_column 资源属性的 Map 列名，可空。"
+        }
+      },
+      "title": "TelemetryClickhouseSpec ClickHouse 专属配置（用户名与密码在 connection 里，认证方式选 Basic）。"
+    },
+    "TelemetryConnection": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "title": "url 后端根地址，仅 http / https，不含查询接口路径，可带路径前缀，至多 512 字符。"
+        },
+        "authType": {
+          "type": "integer",
+          "format": "int32",
+          "title": "auth_type 认证方式：1=无 2=Basic（用户名 + 密码） 3=Bearer（令牌）。"
+        },
+        "username": {
+          "type": "string",
+          "title": "username Basic 认证的用户名，auth_type=2 时必填（ClickHouse 的用户名也填这里）。"
+        },
+        "secret": {
+          "type": "string",
+          "title": "secret Basic 密码或 Bearer 令牌，只写不读（响应中恒不返回，是否已配置见 has_secret）。新建时按认证方式必填；\n编辑或测试已有数据源时不传表示沿用已保存的凭据——仅当 url 的协议、主机、端口与已保存的一致时才允许沿用，\n否则返回 400 TELEMETRY_SECRET_REQUIRED，须重新填写。"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "headers 自定义请求头，至多 20 个；不允许 Authorization / Cookie / Host / Content-Type 等凭据与逐跳头。\n请求头的值可能是密钥（如 X-API-Key），加密保存，响应中一律以掩码 `******`（6 个星号）返回，键名原样返回。\n编辑或测试已有数据源时把掩码原样传回表示沿用该请求头已保存的值（要改就传新值，要删就去掉这个键）；可以逐个\n决定：一部分沿用、一部分换新值、再新增几个。与 secret 一样，只要有任何一个请求头沿用，url 的协议、主机、端口\n就必须与已保存的一致，否则返回 400 TELEMETRY_SECRET_REQUIRED。"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "format": "int32",
+          "title": "timeout_ms 单次请求超时毫秒，1000-30000；不传取 10000。"
+        },
+        "tlsSkipVerify": {
+          "type": "boolean",
+          "title": "tls_skip_verify 是否跳过 TLS 证书校验（自签证书的内网后端）。"
+        }
+      },
+      "title": "TelemetryConnection 数据源的连接配置。"
+    },
+    "TelemetryDatasource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 数据源唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/TelemetryDatasourceSpec",
+          "title": "spec 数据源内容；其中 connection.secret 恒不返回，是否已配置见 has_secret；请求头的值恒为掩码。"
+        },
+        "signal": {
+          "type": "integer",
+          "format": "int32",
+          "title": "signal 信号类型（由 kind 决定）：1=日志 2=链路 3=外链。"
+        },
+        "hasSecret": {
+          "type": "boolean",
+          "title": "has_secret 是否已保存凭据（密码 / 令牌）。"
+        },
+        "healthStatus": {
+          "type": "integer",
+          "format": "int32",
+          "title": "health_status 健康状态：0=未知 1=正常 2=异常；数据面每 60 秒探活一次。"
+        },
+        "healthError": {
+          "type": "string",
+          "title": "health_error 最近一次探活失败的原因。"
+        },
+        "healthLatencyMs": {
+          "type": "integer",
+          "format": "int32",
+          "title": "health_latency_ms 最近一次探活的耗时毫秒。"
+        },
+        "healthTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "health_time 最近一次探活时间。"
+        },
+        "capabilities": {
+          "$ref": "#/definitions/TelemetryCapabilities",
+          "title": "capabilities 该类型支持的能力。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，编辑时原样传回。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 创建时间。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 更新时间。"
+        },
+        "updateUserId": {
+          "type": "string",
+          "title": "update_user_id 最近更新人。"
+        },
+        "updateUserName": {
+          "type": "string",
+          "title": "update_user_name 最近更新人显示名。"
+        }
+      },
+      "title": "TelemetryDatasource 日志 / 链路数据源。"
+    },
+    "TelemetryDatasourceOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 数据源唯一标识。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 名称。"
+        },
+        "signal": {
+          "type": "integer",
+          "format": "int32",
+          "title": "signal 信号类型：1=日志 2=链路 3=外链。"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 类型。"
+        },
+        "env": {
+          "type": "string",
+          "title": "env 环境标签。"
+        },
+        "capabilities": {
+          "$ref": "#/definitions/TelemetryCapabilities",
+          "title": "capabilities 该类型支持的能力。"
+        },
+        "healthStatus": {
+          "type": "integer",
+          "format": "int32",
+          "title": "health_status 健康状态：0=未知 1=正常 2=异常。"
+        },
+        "limits": {
+          "$ref": "#/definitions/TelemetryLimits",
+          "title": "limits 生效的查询限额（已填缺省值）。"
+        },
+        "mappedFields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "mapped_fields 已映射的标准字段键（前端据此决定固定列与可用的快捷过滤）。"
+        }
+      },
+      "title": "TelemetryDatasourceOption 数据源下拉选项。"
+    },
+    "TelemetryDatasourceSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 名称，1-64 字符，全局唯一。"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 类型：elasticsearch（含 OpenSearch）| loki | clickhouse（日志）；jaeger | tempo（链路）；link（外链）。\n新建后不可修改。"
+        },
+        "connection": {
+          "$ref": "#/definitions/TelemetryConnection",
+          "title": "connection 连接配置；外链型数据源不需要。"
+        },
+        "mapping": {
+          "$ref": "#/definitions/TelemetryMapping",
+          "title": "mapping 字段映射。"
+        },
+        "limits": {
+          "$ref": "#/definitions/TelemetryLimits",
+          "title": "limits 查询限额。"
+        },
+        "k8sScope": {
+          "type": "boolean",
+          "title": "k8s_scope 是否把用户在容器平台的集群 / 命名空间范围并入授权：开启后，用户在容器平台能看哪些命名空间，\n在这个数据源上就能查哪些命名空间的数据（要求映射了 namespace；未设置 k8s_cluster 时还要求映射 cluster）。"
+        },
+        "k8sCluster": {
+          "type": "string",
+          "title": "k8s_cluster 该数据源只装这一个集群的数据时填集群名称（容器平台里登记的名称）：范围里不再需要 cluster 字段。"
+        },
+        "env": {
+          "type": "string",
+          "title": "env 环境标签（如 prod / test），展示与筛选用。"
+        },
+        "description": {
+          "type": "string",
+          "title": "description 说明，可选。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用；停用后不能查询，也不再探活。"
+        },
+        "es": {
+          "$ref": "#/definitions/TelemetryEsSpec",
+          "title": "es Elasticsearch / OpenSearch 专属配置，kind=elasticsearch 时必填。"
+        },
+        "loki": {
+          "$ref": "#/definitions/TelemetryLokiSpec",
+          "title": "loki Loki 专属配置，kind=loki 时可选。"
+        },
+        "clickhouse": {
+          "$ref": "#/definitions/TelemetryClickhouseSpec",
+          "title": "clickhouse ClickHouse 专属配置，kind=clickhouse 时必填。"
+        },
+        "tempo": {
+          "$ref": "#/definitions/TelemetryTempoSpec",
+          "title": "tempo Tempo 专属配置，kind=tempo 时可选。"
+        },
+        "link": {
+          "$ref": "#/definitions/TelemetryLinkSpec",
+          "title": "link 外链配置，kind=link 时必填。"
+        }
+      },
+      "title": "TelemetryDatasourceSpec 数据源的可编辑内容（新建与编辑共用）。"
+    },
+    "TelemetryEsSpec": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "string",
+          "title": "index 索引模式，如 logs-*，至多 255 字符。"
+        },
+        "flavor": {
+          "type": "string",
+          "title": "flavor 发行版：elasticsearch（缺省）| opensearch。"
+        }
+      },
+      "title": "TelemetryEsSpec Elasticsearch / OpenSearch 专属配置。"
+    },
+    "TelemetryLimits": {
+      "type": "object",
+      "properties": {
+        "maxRangeHours": {
+          "type": "integer",
+          "format": "int32",
+          "title": "max_range_hours 单次查询的最大时间跨度（小时），1-8760，缺省 168。"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int32",
+          "title": "page_size 每页行数，1-500，缺省 100。"
+        },
+        "maxRows": {
+          "type": "integer",
+          "format": "int32",
+          "title": "max_rows 一次检索（含翻页）最多能取到的行数，至多 100000，缺省 10000。"
+        },
+        "concurrency": {
+          "type": "integer",
+          "format": "int32",
+          "title": "concurrency 该数据源同时进行的查询数，1-100，缺省 10。"
+        }
+      },
+      "title": "TelemetryLimits 数据源的查询限额；各项不传（0）取缺省值。"
+    },
+    "TelemetryLinkSpec": {
+      "type": "object",
+      "properties": {
+        "logUrlTemplate": {
+          "type": "string",
+          "title": "log_url_template 日志跳转地址模板，可空。"
+        },
+        "traceUrlTemplate": {
+          "type": "string",
+          "title": "trace_url_template 链路跳转地址模板，可空。"
+        }
+      },
+      "title": "TelemetryLinkSpec 外链型数据源：只渲染跳转地址，不经数据面查询。占位符 {from} {to}（Unix 毫秒）{ctx.\u003ckey\u003e}\n{traceId}，值做 URL 编码；地址须以 http:// 或 https:// 开头。"
+    },
+    "TelemetryLokiSpec": {
+      "type": "object",
+      "properties": {
+        "parser": {
+          "type": "string",
+          "title": "parser 行解析器：none（缺省）| json | logfmt。"
+        },
+        "tenant": {
+          "type": "string",
+          "title": "tenant 租户（X-Scope-OrgID 请求头），可空。"
+        }
+      },
+      "title": "TelemetryLokiSpec Loki 专属配置。"
+    },
+    "TelemetryMapping": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "string",
+          "title": "time 时间字段。"
+        },
+        "level": {
+          "type": "string",
+          "title": "level 日志级别字段。"
+        },
+        "message": {
+          "type": "string",
+          "title": "message 日志正文字段。"
+        },
+        "service": {
+          "type": "string",
+          "title": "service 服务名字段。"
+        },
+        "cluster": {
+          "type": "string",
+          "title": "cluster 集群名字段。"
+        },
+        "namespace": {
+          "type": "string",
+          "title": "namespace 命名空间字段。"
+        },
+        "pod": {
+          "type": "string",
+          "title": "pod 容器组字段。"
+        },
+        "host": {
+          "type": "string",
+          "title": "host 主机字段。"
+        },
+        "traceId": {
+          "type": "string",
+          "title": "trace_id 链路 ID 字段（日志跳链路用）。"
+        }
+      },
+      "title": "TelemetryMapping 标准字段 → 后端字段名；留空 = 未映射（该标准字段不可用于过滤、数据范围与关联跳转）。\n字段名：字母 / 下划线 / @ 开头，只含字母、数字与 _ . @ / -。链路数据源里 cluster / namespace / pod / host\n指 span 的 resource / attributes 键（如 k8s.namespace.name）。"
+    },
+    "TelemetrySettings": {
+      "type": "object",
+      "properties": {
+        "defaultRangeMinutes": {
+          "type": "integer",
+          "format": "int32",
+          "title": "default_range_minutes 检索页缺省的时间范围（分钟），1-10080，缺省 15。"
+        },
+        "queryTimeoutSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "title": "query_timeout_seconds 单次查询的超时（秒），1-30，缺省 30。"
+        },
+        "userConcurrency": {
+          "type": "integer",
+          "format": "int32",
+          "title": "user_concurrency 每个用户同时进行的查询数，1-20，缺省 3。"
+        },
+        "exportMaxRows": {
+          "type": "integer",
+          "format": "int32",
+          "title": "export_max_rows 一次导出的总行数上限，1000-1000000，缺省 50000。"
+        },
+        "auditRetentionDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "audit_retention_days 查询审计的保留天数，7-3650，缺省 180。"
+        },
+        "tailMaxMinutes": {
+          "type": "integer",
+          "format": "int32",
+          "title": "tail_max_minutes 实时追踪最长持续多久（分钟），1-240，缺省 30。"
+        }
+      },
+      "title": "TelemetrySettings 模块设置。"
+    },
+    "TelemetryTempoSpec": {
+      "type": "object",
+      "properties": {
+        "tenant": {
+          "type": "string",
+          "title": "tenant 租户（X-Scope-OrgID 请求头），可空。"
+        }
+      },
+      "title": "TelemetryTempoSpec Tempo 专属配置。"
+    },
     "Template": {
       "type": "object",
       "properties": {
@@ -64013,6 +68639,50 @@
       },
       "title": "TestJobRiskRulesResponse 测试高危命令规则响应。"
     },
+    "TestMaskRuleRequest": {
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "title": "pattern 正则表达式（Go RE2 语法），1-512 字符。"
+        },
+        "mode": {
+          "type": "integer",
+          "format": "int32",
+          "title": "mode 替换方式：1=整体替换为 *** 2=保留首尾。"
+        },
+        "keepHead": {
+          "type": "integer",
+          "format": "int32",
+          "title": "keep_head 保留开头的字符数，0-32。"
+        },
+        "keepTail": {
+          "type": "integer",
+          "format": "int32",
+          "title": "keep_tail 保留结尾的字符数，0-32。"
+        },
+        "sample": {
+          "type": "string",
+          "title": "sample 样例文本，至多 8192 字节。"
+        }
+      },
+      "title": "TestMaskRuleRequest 测试脱敏规则请求。"
+    },
+    "TestMaskRuleResponse": {
+      "type": "object",
+      "properties": {
+        "masked": {
+          "type": "string",
+          "title": "masked 脱敏后的文本。"
+        },
+        "matches": {
+          "type": "integer",
+          "format": "int32",
+          "title": "matches 命中的片段数。"
+        }
+      },
+      "title": "TestMaskRuleResponse 测试脱敏规则响应。"
+    },
     "TestRuleGroup": {
       "type": "object",
       "properties": {
@@ -64091,6 +68761,62 @@
           "title": "按聚合键分组的结果。"
         }
       }
+    },
+    "TestTelemetryDatasourceBody": {
+      "type": "object",
+      "title": "TestTelemetryDatasourceRequest 测试已保存数据源请求。"
+    },
+    "TestTelemetryDatasourceConfigRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/TelemetryDatasourceSpec",
+          "title": "spec 待测试的数据源内容（name / description / enabled 不参与测试）。"
+        },
+        "id": {
+          "type": "string",
+          "title": "id 正在编辑的数据源，可选；给出且 connection.secret 未传（或有请求头的值为掩码 `******`）时，沿用该数据源\n已保存的凭据 / 那些请求头的值，其余用本次传入的。沿用要求调用方有「编辑日志链路数据源」的接口权限、kind 与\n认证方式没变，且 connection.url 的协议、主机、端口与已保存的一致；否则返回 400 TELEMETRY_SECRET_REQUIRED\n（不会用已保存的凭据去连别的地址）。"
+        }
+      },
+      "title": "TestTelemetryDatasourceConfigRequest 测试连接配置请求。"
+    },
+    "TestTelemetryDatasourceConfigResponse": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "title": "ok 是否连通。"
+        },
+        "latencyMs": {
+          "type": "integer",
+          "format": "int32",
+          "title": "latency_ms 本次请求耗时毫秒。"
+        },
+        "error": {
+          "type": "string",
+          "title": "error 失败原因（不含凭据）；成功时为空。"
+        }
+      },
+      "title": "TestTelemetryDatasourceConfigResponse 测试连接配置响应。"
+    },
+    "TestTelemetryDatasourceResponse": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "title": "ok 是否连通。"
+        },
+        "latencyMs": {
+          "type": "integer",
+          "format": "int32",
+          "title": "latency_ms 本次请求耗时毫秒。"
+        },
+        "error": {
+          "type": "string",
+          "title": "error 失败原因（不含凭据）；成功时为空。"
+        }
+      },
+      "title": "TestTelemetryDatasourceResponse 测试已保存数据源响应。"
     },
     "Ticket": {
       "type": "object",
@@ -64516,6 +69242,146 @@
         }
       },
       "title": "TopologyNode 拓扑节点。"
+    },
+    "TraceServiceCount": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 服务名。"
+        },
+        "spanCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "span_count span 数。"
+        }
+      },
+      "title": "TraceServiceCount 链路里一个服务的 span 数。"
+    },
+    "TraceSpan": {
+      "type": "object",
+      "properties": {
+        "spanId": {
+          "type": "string",
+          "title": "span_id span ID。"
+        },
+        "parentSpanId": {
+          "type": "string",
+          "title": "parent_span_id 父 span ID；根 span 为空（父 span 被隐藏时前端按孤儿节点展示）。"
+        },
+        "service": {
+          "type": "string",
+          "title": "service 服务名。"
+        },
+        "operation": {
+          "type": "string",
+          "title": "operation 操作名。"
+        },
+        "startNs": {
+          "type": "string",
+          "title": "start_ns 开始时间，Unix 纳秒的十进制字符串。"
+        },
+        "durationNs": {
+          "type": "string",
+          "title": "duration_ns 耗时纳秒的十进制字符串。"
+        },
+        "error": {
+          "type": "boolean",
+          "title": "error 是否出错。"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind span 类型：server / client / producer / consumer / internal。"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "attributes span 属性（值已脱敏）。"
+        },
+        "resource": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "resource 资源属性（值已脱敏）。"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/TraceSpanEvent"
+          },
+          "title": "events 事件。"
+        }
+      },
+      "title": "TraceSpan 一个 span。"
+    },
+    "TraceSpanEvent": {
+      "type": "object",
+      "properties": {
+        "tsNs": {
+          "type": "string",
+          "title": "ts_ns 事件时间，Unix 纳秒的十进制字符串。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 事件名。"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "attributes 事件属性（值已脱敏）。"
+        }
+      },
+      "title": "TraceSpanEvent span 上的事件。"
+    },
+    "TraceSummary": {
+      "type": "object",
+      "properties": {
+        "traceId": {
+          "type": "string",
+          "title": "trace_id 链路 ID。"
+        },
+        "rootService": {
+          "type": "string",
+          "title": "root_service 根 span 的服务名。"
+        },
+        "rootOperation": {
+          "type": "string",
+          "title": "root_operation 根 span 的操作名。"
+        },
+        "startNs": {
+          "type": "string",
+          "title": "start_ns 开始时间，Unix 纳秒的十进制字符串。"
+        },
+        "durationNs": {
+          "type": "string",
+          "title": "duration_ns 总耗时纳秒的十进制字符串。"
+        },
+        "spanCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "span_count span 总数。"
+        },
+        "errorCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "error_count 出错的 span 数。"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/TraceServiceCount"
+          },
+          "title": "services 各服务的 span 数。"
+        }
+      },
+      "title": "TraceSummary 链路摘要。"
     },
     "TransferAlertBody": {
       "type": "object",
@@ -65205,6 +70071,10 @@
           "$ref": "#/definitions/PluginChannelConfig",
           "title": "plugin 渠道插件配置（plugin 插件名不可改，config 整体替换）。"
         },
+        "telecom": {
+          "$ref": "#/definitions/TelecomChannelConfig",
+          "title": "telecom 短信 / 语音配置（供应商不可改，换供应商须新建渠道）。"
+        },
         "rateLimit": {
           "$ref": "#/definitions/NotifyRateLimit",
           "title": "rate_limit 新令牌桶限流参数。"
@@ -65219,7 +70089,7 @@
         },
         "signSecret": {
           "type": "string",
-          "title": "sign_secret 机器人签名密钥：不传 = 保留；传非空 = 轮换；传空串 = 清除（停用签名）。"
+          "title": "sign_secret 机器人签名密钥 / 语音回调令牌：不传 = 保留；传非空 = 轮换；传空串 = 清除（停用签名；\n语音渠道开着按键认领或重拨时不能清除）。"
         }
       },
       "title": "UpdateChannelRequest 更新渠道请求，可选字段传哪个改哪个，至少传一个；\nconfig 按类型整体替换（不可部分更新）。"
@@ -66186,6 +71056,56 @@
       },
       "title": "UpdateJobTriggerResponse 编辑触发器响应。"
     },
+    "UpdateLinkRuleBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/LinkRuleSpec",
+          "title": "spec 规则内容，整体替换。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，须与当前一致（取自查询结果的 version）。"
+        }
+      },
+      "title": "UpdateLinkRuleRequest 编辑关联规则请求。"
+    },
+    "UpdateLinkRuleResponse": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "$ref": "#/definitions/LinkRule",
+          "title": "rule 更新后的规则。"
+        }
+      },
+      "title": "UpdateLinkRuleResponse 编辑关联规则响应。"
+    },
+    "UpdateMaskRuleBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/MaskRuleSpec",
+          "title": "spec 规则内容，整体替换；内置规则只有 enabled 生效。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，须与当前一致（取自查询结果的 version）。"
+        }
+      },
+      "title": "UpdateMaskRuleRequest 编辑脱敏规则请求。"
+    },
+    "UpdateMaskRuleResponse": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "$ref": "#/definitions/MaskRule",
+          "title": "rule 更新后的规则。"
+        }
+      },
+      "title": "UpdateMaskRuleResponse 编辑脱敏规则响应。"
+    },
     "UpdateMcpServerBody": {
       "type": "object",
       "properties": {
@@ -66593,6 +71513,26 @@
       },
       "title": "UpdateRuleResponse 编辑规则响应。"
     },
+    "UpdateSavedQueryBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/SavedQuerySpec",
+          "title": "spec 内容，整体替换；signal 不可修改。"
+        }
+      },
+      "title": "UpdateSavedQueryRequest 修改保存的查询请求。"
+    },
+    "UpdateSavedQueryResponse": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "$ref": "#/definitions/SavedQuery",
+          "title": "query 更新后的查询。"
+        }
+      },
+      "title": "UpdateSavedQueryResponse 修改保存的查询响应。"
+    },
     "UpdateScheduleBody": {
       "type": "object",
       "properties": {
@@ -66627,6 +71567,31 @@
     "UpdateScheduleStatusResponse": {
       "type": "object",
       "title": "UpdateScheduleStatusResponse 启停值班表响应。"
+    },
+    "UpdateScopeRuleBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/ScopeRuleSpec",
+          "title": "spec 规则内容，整体替换。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，须与当前一致（取自查询结果的 version）。"
+        }
+      },
+      "title": "UpdateScopeRuleRequest 编辑范围规则请求。"
+    },
+    "UpdateScopeRuleResponse": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "$ref": "#/definitions/ScopeRule",
+          "title": "rule 更新后的规则。"
+        }
+      },
+      "title": "UpdateScopeRuleResponse 编辑范围规则响应。"
     },
     "UpdateSettingsRequest": {
       "type": "object",
@@ -66799,6 +71764,61 @@
     "UpdateSystemConfigResponse": {
       "type": "object",
       "title": "UpdateSystemConfigResponse 全量覆盖系统配置响应。"
+    },
+    "UpdateTelemetryDatasourceBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/TelemetryDatasourceSpec",
+          "title": "spec 数据源内容，整体替换；kind 不可修改；connection.secret 不传表示保留原凭据。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，须与当前一致。"
+        }
+      },
+      "title": "UpdateTelemetryDatasourceRequest 编辑数据源请求。"
+    },
+    "UpdateTelemetryDatasourceResponse": {
+      "type": "object",
+      "properties": {
+        "datasource": {
+          "$ref": "#/definitions/TelemetryDatasource",
+          "title": "datasource 更新后的数据源。"
+        }
+      },
+      "title": "UpdateTelemetryDatasourceResponse 编辑数据源响应。"
+    },
+    "UpdateTelemetrySettingsRequest": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "$ref": "#/definitions/TelemetrySettings",
+          "title": "settings 新的设置，整体替换。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 乐观锁版本号，须与当前一致。"
+        }
+      },
+      "title": "UpdateTelemetrySettingsRequest 修改模块设置请求。"
+    },
+    "UpdateTelemetrySettingsResponse": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "$ref": "#/definitions/TelemetrySettings",
+          "title": "settings 更新后的设置。"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version 新的版本号。"
+        }
+      },
+      "title": "UpdateTelemetrySettingsResponse 修改模块设置响应。"
     },
     "UpdateTicketFormBody": {
       "type": "object",
@@ -67108,7 +72128,7 @@
           "additionalProperties": {
             "$ref": "#/definitions/SubscriptionPref"
           },
-          "title": "channel_prefs 渠道偏好，至少 1 项；key 限可订阅渠道类型\n（email/dingtalk/wecom/feishu，webhook 为系统目标非用户可达）。"
+          "title": "channel_prefs 渠道偏好，至少 1 项；key 限可订阅渠道类型\n（email/dingtalk/wecom/feishu/sms/voice，webhook 为系统目标非用户可达）。sms / voice 只接受开关。"
         },
         "enabled": {
           "type": "boolean",
@@ -67184,6 +72204,10 @@
             "$ref": "#/definitions/UserDept"
           },
           "title": "depts 所属部门（主部门在前）；仅用户详情与用户列表填充。"
+        },
+        "mfaEnabled": {
+          "type": "boolean",
+          "title": "mfa_enabled 是否已开启登录二次验证；仅用户详情与用户列表填充。"
         }
       },
       "title": "User 用户实体（出参，不含密码）。"
@@ -67303,6 +72327,39 @@
         }
       },
       "title": "ValidateRuleExprsResponse 校验规则表达式响应。"
+    },
+    "VerifyMyMfaRequest": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 6 位动态口令，或一个恢复码（用掉即作废）。"
+        },
+        "challenge": {
+          "type": "string",
+          "title": "challenge StartMfaVerification 返回的一次性票据。"
+        },
+        "credential": {
+          "type": "string",
+          "title": "credential 通行密钥断言的 JSON 文本。"
+        }
+      },
+      "title": "VerifyMyMfaRequest 管理前验证的请求：code，或 challenge + credential，恰好给一种。"
+    },
+    "VerifyMyMfaResponse": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "title": "ticket 管理票据：有效期内可用于多次管理操作；只在本次应答里出现。"
+        },
+        "expiresIn": {
+          "type": "string",
+          "format": "int64",
+          "title": "expires_in ticket 有效期，单位秒。"
+        }
+      },
+      "title": "VerifyMyMfaResponse 管理前验证的响应。"
     },
     "VerifyResult": {
       "type": "object",

@@ -17,6 +17,7 @@ import (
 	dataassistant "github.com/lanyulei/reborn/backend/ai/internal/data/assistant"
 	datacomplete "github.com/lanyulei/reborn/backend/ai/internal/data/complete"
 	datacore "github.com/lanyulei/reborn/backend/ai/internal/data/core"
+	datarunner "github.com/lanyulei/reborn/backend/ai/internal/data/runner"
 	"github.com/lanyulei/reborn/backend/ai/internal/server"
 	"github.com/lanyulei/reborn/backend/ai/internal/service"
 	"github.com/lanyulei/reborn/backend/ai/internal/worker"
@@ -33,7 +34,7 @@ func wireApp(*conf.Server, *conf.Data, *conf.Plane, *conf.LLM, *conf.Complete, *
 	panic(wire.Build(
 		server.ProviderSet, wire.Bind(new(loop.Recorder), new(*server.Metrics)), wire.Bind(new(bizcomplete.Metrics), new(*server.Metrics)),
 		wire.Bind(new(bizassistant.Metrics), new(*server.Metrics)),
-		data.ProviderSet, dataassistant.ProviderSet, datacomplete.ProviderSet, datacore.ProviderSet,
+		data.ProviderSet, dataassistant.ProviderSet, datarunner.ProviderSet, datacomplete.ProviderSet, datacore.ProviderSet,
 		wire.Bind(new(worker.CatalogRefresher), new(*datacore.Client)),
 		wire.Bind(new(data.CatalogVersioner), new(*datacore.Client)), wire.Bind(new(service.StatusSource), new(*data.Status)),
 		wire.Bind(new(service.MCPDiscoverer), new(*dataassistant.MCPClient)),

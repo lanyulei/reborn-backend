@@ -32,6 +32,8 @@ const (
 	DispatchSent    = notifycontract.DispatchSent
 	DispatchFailed  = notifycontract.DispatchFailed
 	DispatchDead    = notifycontract.DispatchDead
+	// DispatchSkipped 已跳过：没有发出也不是故障（同一号码刚通知过 / 业务方已撤回）。不进死信。
+	DispatchSkipped = notifycontract.DispatchSkipped
 )
 
 // 死信重放状态（notify_dlq.replay_state）。
@@ -99,10 +101,12 @@ func (e *Event) PayloadValue() any {
 // Dispatch 发送任务领域模型（notify_dispatch 一行）。TemplateID 空 = NULL；
 // Content 为 jsonb 快照（DispatchContent 编码），nil = 未渲染。
 type Dispatch struct {
-	ID            string
-	EventID       string
-	ChannelID     string
-	Recipient     string
+	ID        string
+	EventID   string
+	ChannelID string
+	Recipient string
+	// UserID 收件目标对应的平台用户（短信 / 语音渠道按用户解析出号码时记录）；空 = 无。
+	UserID        string
 	TemplateID    string
 	Content       []byte
 	Status        int32
@@ -122,6 +126,8 @@ type DispatchContent struct {
 	TemplateID      string      `json:"template_id,omitempty"`
 	TemplateVersion int32       `json:"template_version,omitempty"`
 	Agg             *AggContext `json:"agg,omitempty"`
+	// Redial 这是第几次重拨（语音渠道没接到时由回执生成的任务；0 = 首次外呼）。
+	Redial int32 `json:"redial,omitempty"`
 }
 
 // Rendered 报告快照是否已含渲染结果。

@@ -17,11 +17,13 @@ import (
 type UserService struct {
 	uc    *biz.UserUsecase
 	depts *biz.DeptUsecase
+	// mfa 登录二次验证：用户详情 / 列表回填是否已开启、管理员重置；nil（测试装配未提供）时不回填、重置不可用。
+	mfa *biz.MfaUsecase
 }
 
-// NewUserService new a UserService；depts 用于用户详情/列表批量填充所属部门。
-func NewUserService(uc *biz.UserUsecase, depts *biz.DeptUsecase) *UserService {
-	return &UserService{uc: uc, depts: depts}
+// NewUserService new a UserService；depts 用于用户详情/列表批量填充所属部门，mfa 用于二次验证状态与重置。
+func NewUserService(uc *biz.UserUsecase, depts *biz.DeptUsecase, mfa *biz.MfaUsecase) *UserService {
+	return &UserService{uc: uc, depts: depts, mfa: mfa}
 }
 
 // CreateUser implements proto UserService/CreateUser：创建超管账号须由超管
@@ -127,6 +129,29 @@ func (s *UserService) ResetUserPassword(ctx context.Context, req *v1.ResetUserPa
 	return &v1.ResetUserPasswordResponse{}, nil
 }
 
+// ResetUserMfa implements proto UserService/ResetUserMfa：清除目标用户的全部二次验证并登出其会话。
+// 守卫与重置密码完全相同——重置二次验证同样是「降低他人账号的登录保护」：不接受对本人操作（本人在账号设置里凭
+// 现有验证方式管理）；重置超管须由超管操作；非超管只能重置「权限不高于自己」的账号。
+func (s *UserService) ResetUserMfa(ctx context.Context, req *v1.ResetUserMfaRequest) (*v1.ResetUserMfaResponse, error) {
+	if s.mfa == nil {
+		return nil, biz.ErrMfaUnavailable
+	}
+	if err := s.guardMutation(ctx, req.GetId(), true); err != nil {
+		return nil, err
+	}
+	operator, err := UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.guardResetCeiling(ctx, operator, req.GetId()); err != nil {
+		return nil, err
+	}
+	if err := s.mfa.Reset(ctx, req.GetId()); err != nil {
+		return nil, err
+	}
+	return &v1.ResetUserMfaResponse{}, nil
+}
+
 // guardResetCeiling 非超管只能重置「权限不高于自己」的账号的密码：目标用户持有的角色必须全部
 // 是操作者自己也持有的。否则持「重置密码」权限的角色可以重置权限更高的用户（如容器平台管理员）
 // 的密码，再用对方的身份登录——绕开 guardRoleBinding 的全部上限守卫。超管不受限。
@@ -205,7 +230,7 @@ func (s *UserService) ListUsers(ctx context.Context, req *v1.ListUsersRequest) (
 	return resp, nil
 }
 
-// fillDepts 批量回填用户所属部门（单查询，无逐用户 N+1）。
+// fillDepts 批量回填用户所属部门与是否已开启二次验证（各一条查询，无逐用户 N+1）。
 func (s *UserService) fillDepts(ctx context.Context, users []*v1.User) error {
 	if len(users) == 0 {
 		return nil
@@ -220,6 +245,16 @@ func (s *UserService) fillDepts(ctx context.Context, users []*v1.User) error {
 	}
 	for _, u := range users {
 		u.Depts = toProtoUserDepts(depts[u.GetId()])
+	}
+	if s.mfa == nil {
+		return nil
+	}
+	enabled, err := s.mfa.EnabledUsers(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, u := range users {
+		u.MfaEnabled = enabled[u.GetId()]
 	}
 	return nil
 }
@@ -364,6 +399,7 @@ func toProtoUser(u *biz.User) *v1.User {
 		IsAdmin:    u.IsAdmin,
 		Status:     u.Status,
 		Avatar:     u.Avatar,
+		MfaEnabled: u.MfaEnabled,
 		CreateTime: timestamppb.New(u.CreateTime),
 		UpdateTime: timestamppb.New(u.UpdateTime),
 	}
