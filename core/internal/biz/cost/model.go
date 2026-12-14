@@ -10,6 +10,9 @@ import (
 const (
 	ProviderAliyun  = "aliyun"
 	ProviderTencent = "tencent"
+	// ProviderAWS AWS（国际站，Cost Explorer）；ProviderHuawei 华为云（国内站，费用中心）。迁移 0175。
+	ProviderAWS    = "aws"
+	ProviderHuawei = "huawei"
 	// ProviderFile 只接受账单文件导入的账号（其它云、线下合同、自建机房的分摊账单）。
 	ProviderFile = "file"
 )

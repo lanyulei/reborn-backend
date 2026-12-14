@@ -18,11 +18,28 @@ type CIDeps struct {
 	History    HistoryRepo
 	RelationUC *RelationUsecase
 	Owners     OwnerDirectory
+	// Envs 环境字典校验；nil = 不校验（测试替身）。严格模式下资源的环境必须取自字典的启用项。
+	Envs EnvChecker
+	// Retired 退役通知（cmdb.ci.retired）；nil = 不通知（测试替身）。
+	Retired RetireNotifier
+}
+
+// RetiredNotice 一条退役通知：人工退役的资源本身（Cascaded = false）或随它级联退役的下游资源。
+type RetiredNotice struct {
+	CI       *CI
+	Cascaded bool
+	Root     *CI
+	Operator string
+}
+
+// RetireNotifier 退役通知的出口（组合根用通知域的 NotificationWriter 实现）。退役已提交后调用，失败只记日志。
+type RetireNotifier interface {
+	NotifyRetired(ctx context.Context, notices []RetiredNotice) error
 }
 
 // 资源生命周期状态（字面量由 kit/cmdbcontract 统一，数据面对账写入同一取值）。
 func NewCIUsecase(d CIDeps) *CIUsecase {
-	return &CIUsecase{models: d.Models, fields: d.Fields, relTypes: d.RelTypes, cis: d.Cis, relations: d.Relations, history: d.History, relationUC: d.RelationUC, owners: d.Owners}
+	return &CIUsecase{models: d.Models, fields: d.Fields, relTypes: d.RelTypes, cis: d.Cis, relations: d.Relations, history: d.History, relationUC: d.RelationUC, owners: d.Owners, envs: d.Envs, retired: d.Retired}
 }
 
 // Create 创建资源：类型须启用；属性按字段定义全量校验；ref 字段指向存在且在调用者数据范围
@@ -46,11 +63,15 @@ func (uc *CIUsecase) create(ctx context.Context, actor Actor, scope Scope, ci *C
 	if m.Status != ModelStatusEnabled {
 		return nil, detail(ErrCIInvalid, "model %s is disabled", m.Code)
 	}
+	if err := uc.checkEnv(ctx, ci.Env); err != nil {
+		return nil, err
+	}
 	fields, err := uc.fields.ListByModel(ctx, ci.ModelCode)
 	if err != nil {
 		return nil, err
 	}
-	attrs, err := ValidateAttrs(fields, ci.Attrs, false)
+	// 创建时补字段缺省值（更新不补）；缺省值与其它属性一起校验归一。
+	attrs, err := ValidateAttrs(fields, applyDefaults(fields, ci.Attrs), false)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +226,7 @@ func (uc *CIUsecase) List(ctx context.Context, filter CIFilter, page, pageSize i
 				return nil, 0, detail(ErrCIInvalid, "field %q is sensitive and cannot be used as a filter", code)
 			}
 		}
+		normalizeAttrFilter(fields, filter.Attrs)
 	}
 	items, total, err := uc.cis.List(ctx, filter, page, pageSize)
 	if err != nil {

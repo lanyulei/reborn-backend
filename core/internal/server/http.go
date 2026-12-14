@@ -127,6 +127,8 @@ type CostServices struct {
 	Allocation *costservice.AllocationService
 	Budget     *costservice.BudgetService
 	Advisor    *costservice.AdvisorService
+	Anomaly    *costservice.AnomalyService
+	Digest     *costservice.DigestService
 }
 
 // CicdServices 持续交付域。
@@ -474,6 +476,8 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	costv1.RegisterCostAllocationServiceHTTPServer(srv, svc.Cost.Allocation)
 	costv1.RegisterCostBudgetServiceHTTPServer(srv, svc.Cost.Budget)
 	costv1.RegisterCostAdvisorServiceHTTPServer(srv, svc.Cost.Advisor)
+	costv1.RegisterCostAnomalyServiceHTTPServer(srv, svc.Cost.Anomaly)
+	costv1.RegisterCostDigestServiceHTTPServer(srv, svc.Cost.Digest)
 	// 开放入口（webhook 验签 / API 触发）、作业日志跟随（SSE）与调试终端（WebSocket）不经生成代码绑定，见 cicd.go。
 	registerCicdOpen(srv, svc.Cicd.Open)
 	registerCicdStream(srv, svc.Cicd.Stream, logger)

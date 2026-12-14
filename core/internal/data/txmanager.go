@@ -56,6 +56,9 @@ var (
 	_ txrun.Manager = (*TxManager)(nil)
 )
 
+// TxOf 把 data 层自己开的 pgx 事务包成 txrun.Tx：域仓储在自己的 dbx.WithTx 里要往发件箱写事件（Data.PublishTx）时用。
+func TxOf(tx pgx.Tx) txrun.Tx { return txHandle{tx: tx} }
+
 // PgxTx 在 data 层内取回事务句柄背后的 pgx.Tx：biz 只见窄视图（Exec / QueryRow），
 // 域仓储需要结果集查询或批量写时经此还原。句柄不是本包签发的（如测试桩）返回 false。
 //

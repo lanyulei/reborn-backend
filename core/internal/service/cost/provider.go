@@ -1,7 +1,7 @@
 // Package service 成本管理域 proto 接口实现：只做身份提取、参数编排与 proto ↔ 领域模型转换；数据范围与业务规则
 // 全部在 biz。任何响应都不含账号密钥（只有 has_secret）。金额在接口里是十进制文本，日期是 YYYY-MM-DD。
 //
-// 每个 proto 服务一个文件：account.go report.go allocation.go budget.go advisor.go。
+// 每个 proto 服务一个文件：account.go report.go allocation.go budget.go advisor.go anomaly.go digest.go。
 package service
 
 import (
@@ -14,7 +14,9 @@ import (
 )
 
 // ProviderSet is 成本管理域 service providers。
-var ProviderSet = wire.NewSet(NewAccountService, NewReportService, NewAllocationService, NewBudgetService, NewAdvisorService)
+var ProviderSet = wire.NewSet(
+	NewAccountService, NewReportService, NewAllocationService, NewBudgetService, NewAdvisorService, NewAnomalyService, NewDigestService,
+)
 
 // parseMonth 解析 YYYY-MM（格式已由 proto 校验）。
 func parseMonth(s string) (time.Time, error) {

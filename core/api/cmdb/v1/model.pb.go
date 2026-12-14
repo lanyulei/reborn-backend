@@ -12,6 +12,7 @@ import (
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	structpb "google.golang.org/protobuf/types/known/structpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -869,7 +870,11 @@ type FieldRule struct {
 	// min_len 最小长度（string）。
 	MinLen *int32 `protobuf:"varint,4,opt,name=min_len,json=minLen,proto3,oneof" json:"min_len,omitempty"`
 	// max_len 最大长度（string）。
-	MaxLen        *int32 `protobuf:"varint,5,opt,name=max_len,json=maxLen,proto3,oneof" json:"max_len,omitempty"`
+	MaxLen *int32 `protobuf:"varint,5,opt,name=max_len,json=maxLen,proto3,oneof" json:"max_len,omitempty"`
+	// default 新建资源时未提供该属性则填入的缺省值（只在新建时生效，不回填存量资源）。
+	// 取值须符合字段自身的类型与规则：string / ip / datetime 为字符串，int / float 为数字，bool 为布尔，
+	// enum 为某个枚举值，multi_enum 为枚举值的列表；json / ref 不支持缺省值。
+	Default       *structpb.Value `protobuf:"bytes,6,opt,name=default,proto3" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -937,6 +942,13 @@ func (x *FieldRule) GetMaxLen() int32 {
 		return *x.MaxLen
 	}
 	return 0
+}
+
+func (x *FieldRule) GetDefault() *structpb.Value {
+	if x != nil {
+		return x.Default
+	}
+	return nil
 }
 
 // CmdbField 类型字段定义。
@@ -1878,13 +1890,13 @@ type CreateFieldRequest struct {
 	Code string `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
 	// name 展示名，1-64 位。
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	// type 数据类型。
+	// type 数据类型；multi_enum 为多选枚举（取值为枚举值的列表）。
 	Type string `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
 	// required 必填，可选。
 	Required *bool `protobuf:"varint,5,opt,name=required,proto3,oneof" json:"required,omitempty"`
 	// unique 已停用：唯一约束改由唯一规则维护；传 true 返回 400（保留字段号，兼容仍传 false 的旧客户端）。
 	Unique *bool `protobuf:"varint,6,opt,name=unique,proto3,oneof" json:"unique,omitempty"`
-	// enum_values 枚举值（type=enum 必填），每项 1-64 位，≤100 项。
+	// enum_values 枚举值（type=enum / multi_enum 必填），每项 1-64 位，≤100 项。
 	EnumValues []string `protobuf:"bytes,7,rep,name=enum_values,json=enumValues,proto3" json:"enum_values,omitempty"`
 	// ref_model 引用类型编码（type=ref 必填）。
 	RefModel *string `protobuf:"bytes,8,opt,name=ref_model,json=refModel,proto3,oneof" json:"ref_model,omitempty"`
@@ -2109,7 +2121,7 @@ type UpdateFieldRequest struct {
 	Required *bool `protobuf:"varint,4,opt,name=required,proto3,oneof" json:"required,omitempty"`
 	// unique 已停用：唯一约束改由唯一规则维护；与当前派生值不同时返回 400。
 	Unique *bool `protobuf:"varint,5,opt,name=unique,proto3,oneof" json:"unique,omitempty"`
-	// enum_values 枚举值整组替换（type=enum）。
+	// enum_values 枚举值整组替换（type=enum / multi_enum）。
 	EnumValues []string `protobuf:"bytes,6,rep,name=enum_values,json=enumValues,proto3" json:"enum_values,omitempty"`
 	// rule 校验规则整组替换。
 	Rule *FieldRule `protobuf:"bytes,7,opt,name=rule,proto3" json:"rule,omitempty"`
@@ -3452,11 +3464,369 @@ func (*DeleteRelationTypeResponse) Descriptor() ([]byte, []int) {
 	return file_cmdb_v1_model_proto_rawDescGZIP(), []int{49}
 }
 
+// ExportSchemaRequest 导出模型定义请求。
+type ExportSchemaRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// codes 要导出的模型编码；空 = 全部未删除模型（含停用）。分组取被导出模型引用到的，
+	// 关系类型取两端都在导出范围内（或为通配 *）的。≤200 个。
+	Codes         []string `protobuf:"bytes,1,rep,name=codes,proto3" json:"codes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExportSchemaRequest) Reset() {
+	*x = ExportSchemaRequest{}
+	mi := &file_cmdb_v1_model_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExportSchemaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExportSchemaRequest) ProtoMessage() {}
+
+func (x *ExportSchemaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_model_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExportSchemaRequest.ProtoReflect.Descriptor instead.
+func (*ExportSchemaRequest) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_model_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *ExportSchemaRequest) GetCodes() []string {
+	if x != nil {
+		return x.Codes
+	}
+	return nil
+}
+
+// ExportSchemaResponse 导出模型定义响应。
+type ExportSchemaResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// bundle 模型定义包（version=1）：
+	// {version, exported_at, groups[{code,name,sort}], models[{code,name,category,icon,description,status,
+	//  fields[{code,name,type,required,enum_values,enum_labels,ref_model,rule,owner,list_visible,sort,description,indexed,sensitive}],
+	//  unique_rules[{name,field_codes}], view[ViewSection...]}], relation_types[{code,name,forward_name,backward_name,
+	//  src_model,dst_model,cardinality,on_delete,description}]}。不含 id、时间、计数、内置标记与已废弃字段。
+	Bundle        *structpb.Struct `protobuf:"bytes,1,opt,name=bundle,proto3" json:"bundle,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExportSchemaResponse) Reset() {
+	*x = ExportSchemaResponse{}
+	mi := &file_cmdb_v1_model_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExportSchemaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExportSchemaResponse) ProtoMessage() {}
+
+func (x *ExportSchemaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_model_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExportSchemaResponse.ProtoReflect.Descriptor instead.
+func (*ExportSchemaResponse) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_model_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *ExportSchemaResponse) GetBundle() *structpb.Struct {
+	if x != nil {
+		return x.Bundle
+	}
+	return nil
+}
+
+// ImportSchemaRequest 导入模型定义请求。
+type ImportSchemaRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// bundle 模型定义包，格式同 ExportSchemaResponse.bundle，version 必须为 1。
+	Bundle *structpb.Struct `protobuf:"bytes,1,opt,name=bundle,proto3" json:"bundle,omitempty"`
+	// dry_run 试运行：只校验并返回变更计划，不写入。
+	DryRun        bool `protobuf:"varint,2,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportSchemaRequest) Reset() {
+	*x = ImportSchemaRequest{}
+	mi := &file_cmdb_v1_model_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSchemaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSchemaRequest) ProtoMessage() {}
+
+func (x *ImportSchemaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_model_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSchemaRequest.ProtoReflect.Descriptor instead.
+func (*ImportSchemaRequest) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_model_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *ImportSchemaRequest) GetBundle() *structpb.Struct {
+	if x != nil {
+		return x.Bundle
+	}
+	return nil
+}
+
+func (x *ImportSchemaRequest) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
+}
+
+// SchemaChange 导入计划里的一项变更。
+type SchemaChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// target_type 对象类型：group / model / field / unique_rule / relation_type / view。
+	TargetType string `protobuf:"bytes,1,opt,name=target_type,json=targetType,proto3" json:"target_type,omitempty"`
+	// model_code 所属模型编码（分组、关系类型为空）。
+	ModelCode string `protobuf:"bytes,2,opt,name=model_code,json=modelCode,proto3" json:"model_code,omitempty"`
+	// code 对象编码；唯一规则为字段组（如 "ip+port"）；布局为模型编码。
+	Code string `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
+	// kind 变更种类：create 新建 / update 更新 / unchanged 不变 / conflict 冲突（不可改的属性不同，跳过）/ skipped 跳过（如字段已废弃）。
+	Kind string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
+	// changed 更新时变化的属性名（包格式里的字段名）。
+	Changed []string `protobuf:"bytes,5,rep,name=changed,proto3" json:"changed,omitempty"`
+	// reason 冲突 / 跳过的原因；执行失败时为错误信息。
+	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	// applied 执行阶段已写入（试运行恒为 false；unchanged / conflict / skipped 没有写入动作，也为 false）。
+	Applied       bool `protobuf:"varint,7,opt,name=applied,proto3" json:"applied,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchemaChange) Reset() {
+	*x = SchemaChange{}
+	mi := &file_cmdb_v1_model_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchemaChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchemaChange) ProtoMessage() {}
+
+func (x *SchemaChange) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_model_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchemaChange.ProtoReflect.Descriptor instead.
+func (*SchemaChange) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_model_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *SchemaChange) GetTargetType() string {
+	if x != nil {
+		return x.TargetType
+	}
+	return ""
+}
+
+func (x *SchemaChange) GetModelCode() string {
+	if x != nil {
+		return x.ModelCode
+	}
+	return ""
+}
+
+func (x *SchemaChange) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *SchemaChange) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *SchemaChange) GetChanged() []string {
+	if x != nil {
+		return x.Changed
+	}
+	return nil
+}
+
+func (x *SchemaChange) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *SchemaChange) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+// ImportSchemaResponse 导入模型定义响应。
+type ImportSchemaResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// applied 全部需要写入的变更都已执行（试运行为 false）。
+	Applied bool `protobuf:"varint,1,opt,name=applied,proto3" json:"applied,omitempty"`
+	// changes 变更清单，按执行顺序：分组 → 模型 → 字段 → 唯一规则 → 关系类型 → 详情布局。
+	Changes []*SchemaChange `protobuf:"bytes,2,rep,name=changes,proto3" json:"changes,omitempty"`
+	// created / updated / unchanged / conflicts / skipped 各种类的条数。
+	Created   int32 `protobuf:"varint,3,opt,name=created,proto3" json:"created,omitempty"`
+	Updated   int32 `protobuf:"varint,4,opt,name=updated,proto3" json:"updated,omitempty"`
+	Unchanged int32 `protobuf:"varint,5,opt,name=unchanged,proto3" json:"unchanged,omitempty"`
+	Conflicts int32 `protobuf:"varint,6,opt,name=conflicts,proto3" json:"conflicts,omitempty"`
+	Skipped   int32 `protobuf:"varint,7,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	// error 执行阶段的第一处错误（空 = 没有错误）。出错前已写入的变更保留（各项之间没有事务），
+	// 对应项的 applied 为真；修正后重新导入即可续上。
+	Error         string `protobuf:"bytes,8,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportSchemaResponse) Reset() {
+	*x = ImportSchemaResponse{}
+	mi := &file_cmdb_v1_model_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSchemaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSchemaResponse) ProtoMessage() {}
+
+func (x *ImportSchemaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_model_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSchemaResponse.ProtoReflect.Descriptor instead.
+func (*ImportSchemaResponse) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_model_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *ImportSchemaResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+func (x *ImportSchemaResponse) GetChanges() []*SchemaChange {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+func (x *ImportSchemaResponse) GetCreated() int32 {
+	if x != nil {
+		return x.Created
+	}
+	return 0
+}
+
+func (x *ImportSchemaResponse) GetUpdated() int32 {
+	if x != nil {
+		return x.Updated
+	}
+	return 0
+}
+
+func (x *ImportSchemaResponse) GetUnchanged() int32 {
+	if x != nil {
+		return x.Unchanged
+	}
+	return 0
+}
+
+func (x *ImportSchemaResponse) GetConflicts() int32 {
+	if x != nil {
+		return x.Conflicts
+	}
+	return 0
+}
+
+func (x *ImportSchemaResponse) GetSkipped() int32 {
+	if x != nil {
+		return x.Skipped
+	}
+	return 0
+}
+
+func (x *ImportSchemaResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 var File_cmdb_v1_model_proto protoreflect.FileDescriptor
 
 const file_cmdb_v1_model_proto_rawDesc = "" +
 	"\n" +
-	"\x13cmdb/v1/model.proto\x12\acmdb.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\"\xe9\x02\n" +
+	"\x13cmdb/v1/model.proto\x12\acmdb.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\"\xe9\x02\n" +
 	"\vViewSection\x12*\n" +
 	"\x04type\x18\x01 \x01(\tB\x16\xbaH\x13r\x11R\x05attrsR\brelationR\x04type\x12\"\n" +
 	"\x05title\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\x05title\x88\x01\x01\x12'\n" +
@@ -3525,13 +3895,14 @@ const file_cmdb_v1_model_proto_rawDesc = "" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"\xe4\x01\n" +
+	"updateTime\"\x96\x02\n" +
 	"\tFieldRule\x12'\n" +
 	"\apattern\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02H\x00R\apattern\x88\x01\x01\x12\x15\n" +
 	"\x03min\x18\x02 \x01(\x01H\x01R\x03min\x88\x01\x01\x12\x15\n" +
 	"\x03max\x18\x03 \x01(\x01H\x02R\x03max\x88\x01\x01\x12%\n" +
 	"\amin_len\x18\x04 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00H\x03R\x06minLen\x88\x01\x01\x12%\n" +
-	"\amax_len\x18\x05 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00H\x04R\x06maxLen\x88\x01\x01B\n" +
+	"\amax_len\x18\x05 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00H\x04R\x06maxLen\x88\x01\x01\x120\n" +
+	"\adefault\x18\x06 \x01(\v2\x16.google.protobuf.ValueR\adefaultB\n" +
 	"\n" +
 	"\b_patternB\x06\n" +
 	"\x04_minB\x06\n" +
@@ -3626,13 +3997,14 @@ const file_cmdb_v1_model_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\v2\x12.cmdb.v1.CmdbModelR\x05model\"3\n" +
 	"\x12DeleteModelRequest\x12\x1d\n" +
 	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04code\"\x15\n" +
-	"\x13DeleteModelResponse\"\xa3\a\n" +
+	"\x13DeleteModelResponse\"\xaf\a\n" +
 	"\x12CreateFieldRequest\x12(\n" +
 	"\n" +
 	"model_code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\tmodelCode\x121\n" +
 	"\x04code\x18\x02 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,63}$R\x04code\x12\x1d\n" +
-	"\x04name\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12R\n" +
-	"\x04type\x18\x04 \x01(\tB>\xbaH;r9R\x06stringR\x03intR\x05floatR\x04boolR\x04enumR\bdatetimeR\x04jsonR\x02ipR\x03refR\x04type\x12\x1f\n" +
+	"\x04name\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12^\n" +
+	"\x04type\x18\x04 \x01(\tBJ\xbaHGrER\x06stringR\x03intR\x05floatR\x04boolR\x04enumR\n" +
+	"multi_enumR\bdatetimeR\x04jsonR\x02ipR\x03refR\x04type\x12\x1f\n" +
 	"\brequired\x18\x05 \x01(\bH\x00R\brequired\x88\x01\x01\x12\x1b\n" +
 	"\x06unique\x18\x06 \x01(\bH\x01R\x06unique\x88\x01\x01\x121\n" +
 	"\venum_values\x18\a \x03(\tB\x10\xbaH\r\x92\x01\n" +
@@ -3791,7 +4163,33 @@ const file_cmdb_v1_model_proto_rawDesc = "" +
 	"\rrelation_type\x18\x01 \x01(\v2\x19.cmdb.v1.CmdbRelationTypeR\frelationType\":\n" +
 	"\x19DeleteRelationTypeRequest\x12\x1d\n" +
 	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04code\"\x1c\n" +
-	"\x1aDeleteRelationTypeResponse2\xda\x19\n" +
+	"\x1aDeleteRelationTypeResponse\"T\n" +
+	"\x13ExportSchemaRequest\x12=\n" +
+	"\x05codes\x18\x01 \x03(\tB'\xbaH$\x92\x01!\x10\xc8\x01\x18\x01\"\x1ar\x182\x16^[a-z][a-z0-9_]{1,63}$R\x05codes\"G\n" +
+	"\x14ExportSchemaResponse\x12/\n" +
+	"\x06bundle\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x06bundle\"g\n" +
+	"\x13ImportSchemaRequest\x127\n" +
+	"\x06bundle\x18\x01 \x01(\v2\x17.google.protobuf.StructB\x06\xbaH\x03\xc8\x01\x01R\x06bundle\x12\x17\n" +
+	"\adry_run\x18\x02 \x01(\bR\x06dryRun\"\xc2\x01\n" +
+	"\fSchemaChange\x12\x1f\n" +
+	"\vtarget_type\x18\x01 \x01(\tR\n" +
+	"targetType\x12\x1d\n" +
+	"\n" +
+	"model_code\x18\x02 \x01(\tR\tmodelCode\x12\x12\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code\x12\x12\n" +
+	"\x04kind\x18\x04 \x01(\tR\x04kind\x12\x18\n" +
+	"\achanged\x18\x05 \x03(\tR\achanged\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x18\n" +
+	"\aapplied\x18\a \x01(\bR\aapplied\"\x81\x02\n" +
+	"\x14ImportSchemaResponse\x12\x18\n" +
+	"\aapplied\x18\x01 \x01(\bR\aapplied\x12/\n" +
+	"\achanges\x18\x02 \x03(\v2\x15.cmdb.v1.SchemaChangeR\achanges\x12\x18\n" +
+	"\acreated\x18\x03 \x01(\x05R\acreated\x12\x18\n" +
+	"\aupdated\x18\x04 \x01(\x05R\aupdated\x12\x1c\n" +
+	"\tunchanged\x18\x05 \x01(\x05R\tunchanged\x12\x1c\n" +
+	"\tconflicts\x18\x06 \x01(\x05R\tconflicts\x12\x18\n" +
+	"\askipped\x18\a \x01(\x05R\askipped\x12\x14\n" +
+	"\x05error\x18\b \x01(\tR\x05error2\xac\x1c\n" +
 	"\x10CmdbModelService\x12\x97\x01\n" +
 	"\n" +
 	"ListModels\x12\x1a.cmdb.v1.ListModelsRequest\x1a\x1b.cmdb.v1.ListModelsResponse\"P\xc2\xf3\x18\x18查询资源类型列表\xca\xf3\x18\x16cmdb.model.list_models\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/cmdb/model\x12\x96\x01\n" +
@@ -3811,7 +4209,9 @@ const file_cmdb_v1_model_proto_rawDesc = "" +
 	"\x12UpdateRelationType\x12\".cmdb.v1.UpdateRelationTypeRequest\x1a#.cmdb.v1.UpdateRelationTypeResponse\"e\xc2\xf3\x18\x12更新关系类型\xca\xf3\x18\x1fcmdb.model.update_relation_type\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/cmdb/relation-type/{code}\x12\xc1\x01\n" +
 	"\x12DeleteRelationType\x12\".cmdb.v1.DeleteRelationTypeRequest\x1a#.cmdb.v1.DeleteRelationTypeResponse\"b\xc2\xf3\x18\x12删除关系类型\xca\xf3\x18\x1fcmdb.model.delete_relation_type\x82\xd3\xe4\x93\x02#*!/api/v1/cmdb/relation-type/{code}\x12\xac\x01\n" +
 	"\fGetModelView\x12\x1c.cmdb.v1.GetModelViewRequest\x1a\x1d.cmdb.v1.GetModelViewResponse\"_\xc2\xf3\x18\x12查询详情布局\xca\xf3\x18\x19cmdb.model.get_model_view\x82\xd3\xe4\x93\x02&\x12$/api/v1/cmdb/model/{model_code}/view\x12\xbb\x01\n" +
-	"\x0fUpdateModelView\x12\x1f.cmdb.v1.UpdateModelViewRequest\x1a .cmdb.v1.UpdateModelViewResponse\"e\xc2\xf3\x18\x12更新详情布局\xca\xf3\x18\x1ccmdb.model.update_model_view\x82\xd3\xe4\x93\x02):\x01*\x1a$/api/v1/cmdb/model/{model_code}/view2\x95\x04\n" +
+	"\x0fUpdateModelView\x12\x1f.cmdb.v1.UpdateModelViewRequest\x1a .cmdb.v1.UpdateModelViewResponse\"e\xc2\xf3\x18\x12更新详情布局\xca\xf3\x18\x1ccmdb.model.update_model_view\x82\xd3\xe4\x93\x02):\x01*\x1a$/api/v1/cmdb/model/{model_code}/view\x12\xa8\x01\n" +
+	"\fExportSchema\x12\x1c.cmdb.v1.ExportSchemaRequest\x1a\x1d.cmdb.v1.ExportSchemaResponse\"[\xc2\xf3\x18\x12导出模型定义\xca\xf3\x18\x18cmdb.model.export_schema\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/cmdb/models:export\x12\xa4\x01\n" +
+	"\fImportSchema\x12\x1c.cmdb.v1.ImportSchemaRequest\x1a\x1d.cmdb.v1.ImportSchemaResponse\"W\xc2\xf3\x18\x12导入模型定义\xca\xf3\x18\x18cmdb.model.import_schema\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/cmdb/models:import2\x95\x04\n" +
 	"\x10CmdbScopeService\x12\xad\x01\n" +
 	"\x0eListRoleScopes\x12\x1e.cmdb.v1.ListRoleScopesRequest\x1a\x1f.cmdb.v1.ListRoleScopesResponse\"Z\xc2\xf3\x18\x18查询角色数据范围\xca\xf3\x18\x1bcmdb.scope.list_role_scopes\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/cmdb/scope/role\x12\xb2\x01\n" +
 	"\fSetRoleScope\x12\x1c.cmdb.v1.SetRoleScopeRequest\x1a\x1d.cmdb.v1.SetRoleScopeResponse\"e\xc2\xf3\x18\x18设置角色数据范围\xca\xf3\x18\x19cmdb.scope.set_role_scope\x82\xd3\xe4\x93\x02&:\x01*\x1a!/api/v1/cmdb/scope/role/{role_id}\x12\x9b\x01\n" +
@@ -3830,7 +4230,7 @@ func file_cmdb_v1_model_proto_rawDescGZIP() []byte {
 	return file_cmdb_v1_model_proto_rawDescData
 }
 
-var file_cmdb_v1_model_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
+var file_cmdb_v1_model_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
 var file_cmdb_v1_model_proto_goTypes = []any{
 	(*ViewSection)(nil),                // 0: cmdb.v1.ViewSection
 	(*GetModelViewRequest)(nil),        // 1: cmdb.v1.GetModelViewRequest
@@ -3882,10 +4282,17 @@ var file_cmdb_v1_model_proto_goTypes = []any{
 	(*UpdateRelationTypeResponse)(nil), // 47: cmdb.v1.UpdateRelationTypeResponse
 	(*DeleteRelationTypeRequest)(nil),  // 48: cmdb.v1.DeleteRelationTypeRequest
 	(*DeleteRelationTypeResponse)(nil), // 49: cmdb.v1.DeleteRelationTypeResponse
-	nil,                                // 50: cmdb.v1.CmdbField.EnumLabelsEntry
-	nil,                                // 51: cmdb.v1.CreateFieldRequest.EnumLabelsEntry
-	nil,                                // 52: cmdb.v1.UpdateFieldRequest.EnumLabelsEntry
-	(*timestamppb.Timestamp)(nil),      // 53: google.protobuf.Timestamp
+	(*ExportSchemaRequest)(nil),        // 50: cmdb.v1.ExportSchemaRequest
+	(*ExportSchemaResponse)(nil),       // 51: cmdb.v1.ExportSchemaResponse
+	(*ImportSchemaRequest)(nil),        // 52: cmdb.v1.ImportSchemaRequest
+	(*SchemaChange)(nil),               // 53: cmdb.v1.SchemaChange
+	(*ImportSchemaResponse)(nil),       // 54: cmdb.v1.ImportSchemaResponse
+	nil,                                // 55: cmdb.v1.CmdbField.EnumLabelsEntry
+	nil,                                // 56: cmdb.v1.CreateFieldRequest.EnumLabelsEntry
+	nil,                                // 57: cmdb.v1.UpdateFieldRequest.EnumLabelsEntry
+	(*timestamppb.Timestamp)(nil),      // 58: google.protobuf.Timestamp
+	(*structpb.Value)(nil),             // 59: google.protobuf.Value
+	(*structpb.Struct)(nil),            // 60: google.protobuf.Struct
 }
 var file_cmdb_v1_model_proto_depIdxs = []int32{
 	0,  // 0: cmdb.v1.GetModelViewResponse.sections:type_name -> cmdb.v1.ViewSection
@@ -3893,78 +4300,86 @@ var file_cmdb_v1_model_proto_depIdxs = []int32{
 	0,  // 2: cmdb.v1.UpdateModelViewResponse.sections:type_name -> cmdb.v1.ViewSection
 	5,  // 3: cmdb.v1.ListRoleScopesResponse.items:type_name -> cmdb.v1.RoleScope
 	5,  // 4: cmdb.v1.SetRoleScopeResponse.scope:type_name -> cmdb.v1.RoleScope
-	53, // 5: cmdb.v1.CmdbModel.create_time:type_name -> google.protobuf.Timestamp
-	53, // 6: cmdb.v1.CmdbModel.update_time:type_name -> google.protobuf.Timestamp
-	50, // 7: cmdb.v1.CmdbField.enum_labels:type_name -> cmdb.v1.CmdbField.EnumLabelsEntry
-	13, // 8: cmdb.v1.CmdbField.rule:type_name -> cmdb.v1.FieldRule
-	12, // 9: cmdb.v1.ListModelsResponse.items:type_name -> cmdb.v1.CmdbModel
-	12, // 10: cmdb.v1.GetModelResponse.model:type_name -> cmdb.v1.CmdbModel
-	14, // 11: cmdb.v1.GetModelResponse.fields:type_name -> cmdb.v1.CmdbField
-	15, // 12: cmdb.v1.GetModelResponse.relation_types:type_name -> cmdb.v1.CmdbRelationType
-	32, // 13: cmdb.v1.GetModelResponse.unique_rules:type_name -> cmdb.v1.CmdbUniqueRule
-	12, // 14: cmdb.v1.CreateModelResponse.model:type_name -> cmdb.v1.CmdbModel
-	12, // 15: cmdb.v1.UpdateModelResponse.model:type_name -> cmdb.v1.CmdbModel
-	13, // 16: cmdb.v1.CreateFieldRequest.rule:type_name -> cmdb.v1.FieldRule
-	51, // 17: cmdb.v1.CreateFieldRequest.enum_labels:type_name -> cmdb.v1.CreateFieldRequest.EnumLabelsEntry
-	14, // 18: cmdb.v1.CreateFieldResponse.field:type_name -> cmdb.v1.CmdbField
-	13, // 19: cmdb.v1.UpdateFieldRequest.rule:type_name -> cmdb.v1.FieldRule
-	52, // 20: cmdb.v1.UpdateFieldRequest.enum_labels:type_name -> cmdb.v1.UpdateFieldRequest.EnumLabelsEntry
-	14, // 21: cmdb.v1.UpdateFieldResponse.field:type_name -> cmdb.v1.CmdbField
-	53, // 22: cmdb.v1.CmdbUniqueRule.create_time:type_name -> google.protobuf.Timestamp
-	53, // 23: cmdb.v1.CmdbUniqueRule.update_time:type_name -> google.protobuf.Timestamp
-	32, // 24: cmdb.v1.CreateUniqueRuleResponse.rule:type_name -> cmdb.v1.CmdbUniqueRule
-	32, // 25: cmdb.v1.UpdateUniqueRuleResponse.rule:type_name -> cmdb.v1.CmdbUniqueRule
-	33, // 26: cmdb.v1.CheckUniqueRuleResponse.samples:type_name -> cmdb.v1.UniqueConflict
-	15, // 27: cmdb.v1.ListRelationTypesResponse.items:type_name -> cmdb.v1.CmdbRelationType
-	15, // 28: cmdb.v1.CreateRelationTypeResponse.relation_type:type_name -> cmdb.v1.CmdbRelationType
-	15, // 29: cmdb.v1.UpdateRelationTypeResponse.relation_type:type_name -> cmdb.v1.CmdbRelationType
-	16, // 30: cmdb.v1.CmdbModelService.ListModels:input_type -> cmdb.v1.ListModelsRequest
-	18, // 31: cmdb.v1.CmdbModelService.GetModel:input_type -> cmdb.v1.GetModelRequest
-	20, // 32: cmdb.v1.CmdbModelService.CreateModel:input_type -> cmdb.v1.CreateModelRequest
-	22, // 33: cmdb.v1.CmdbModelService.UpdateModel:input_type -> cmdb.v1.UpdateModelRequest
-	24, // 34: cmdb.v1.CmdbModelService.DeleteModel:input_type -> cmdb.v1.DeleteModelRequest
-	26, // 35: cmdb.v1.CmdbModelService.CreateField:input_type -> cmdb.v1.CreateFieldRequest
-	28, // 36: cmdb.v1.CmdbModelService.UpdateField:input_type -> cmdb.v1.UpdateFieldRequest
-	30, // 37: cmdb.v1.CmdbModelService.DeleteField:input_type -> cmdb.v1.DeleteFieldRequest
-	34, // 38: cmdb.v1.CmdbModelService.CreateUniqueRule:input_type -> cmdb.v1.CreateUniqueRuleRequest
-	36, // 39: cmdb.v1.CmdbModelService.UpdateUniqueRule:input_type -> cmdb.v1.UpdateUniqueRuleRequest
-	38, // 40: cmdb.v1.CmdbModelService.DeleteUniqueRule:input_type -> cmdb.v1.DeleteUniqueRuleRequest
-	40, // 41: cmdb.v1.CmdbModelService.CheckUniqueRule:input_type -> cmdb.v1.CheckUniqueRuleRequest
-	42, // 42: cmdb.v1.CmdbModelService.ListRelationTypes:input_type -> cmdb.v1.ListRelationTypesRequest
-	44, // 43: cmdb.v1.CmdbModelService.CreateRelationType:input_type -> cmdb.v1.CreateRelationTypeRequest
-	46, // 44: cmdb.v1.CmdbModelService.UpdateRelationType:input_type -> cmdb.v1.UpdateRelationTypeRequest
-	48, // 45: cmdb.v1.CmdbModelService.DeleteRelationType:input_type -> cmdb.v1.DeleteRelationTypeRequest
-	1,  // 46: cmdb.v1.CmdbModelService.GetModelView:input_type -> cmdb.v1.GetModelViewRequest
-	3,  // 47: cmdb.v1.CmdbModelService.UpdateModelView:input_type -> cmdb.v1.UpdateModelViewRequest
-	6,  // 48: cmdb.v1.CmdbScopeService.ListRoleScopes:input_type -> cmdb.v1.ListRoleScopesRequest
-	8,  // 49: cmdb.v1.CmdbScopeService.SetRoleScope:input_type -> cmdb.v1.SetRoleScopeRequest
-	10, // 50: cmdb.v1.CmdbScopeService.GetMyScope:input_type -> cmdb.v1.GetMyScopeRequest
-	17, // 51: cmdb.v1.CmdbModelService.ListModels:output_type -> cmdb.v1.ListModelsResponse
-	19, // 52: cmdb.v1.CmdbModelService.GetModel:output_type -> cmdb.v1.GetModelResponse
-	21, // 53: cmdb.v1.CmdbModelService.CreateModel:output_type -> cmdb.v1.CreateModelResponse
-	23, // 54: cmdb.v1.CmdbModelService.UpdateModel:output_type -> cmdb.v1.UpdateModelResponse
-	25, // 55: cmdb.v1.CmdbModelService.DeleteModel:output_type -> cmdb.v1.DeleteModelResponse
-	27, // 56: cmdb.v1.CmdbModelService.CreateField:output_type -> cmdb.v1.CreateFieldResponse
-	29, // 57: cmdb.v1.CmdbModelService.UpdateField:output_type -> cmdb.v1.UpdateFieldResponse
-	31, // 58: cmdb.v1.CmdbModelService.DeleteField:output_type -> cmdb.v1.DeleteFieldResponse
-	35, // 59: cmdb.v1.CmdbModelService.CreateUniqueRule:output_type -> cmdb.v1.CreateUniqueRuleResponse
-	37, // 60: cmdb.v1.CmdbModelService.UpdateUniqueRule:output_type -> cmdb.v1.UpdateUniqueRuleResponse
-	39, // 61: cmdb.v1.CmdbModelService.DeleteUniqueRule:output_type -> cmdb.v1.DeleteUniqueRuleResponse
-	41, // 62: cmdb.v1.CmdbModelService.CheckUniqueRule:output_type -> cmdb.v1.CheckUniqueRuleResponse
-	43, // 63: cmdb.v1.CmdbModelService.ListRelationTypes:output_type -> cmdb.v1.ListRelationTypesResponse
-	45, // 64: cmdb.v1.CmdbModelService.CreateRelationType:output_type -> cmdb.v1.CreateRelationTypeResponse
-	47, // 65: cmdb.v1.CmdbModelService.UpdateRelationType:output_type -> cmdb.v1.UpdateRelationTypeResponse
-	49, // 66: cmdb.v1.CmdbModelService.DeleteRelationType:output_type -> cmdb.v1.DeleteRelationTypeResponse
-	2,  // 67: cmdb.v1.CmdbModelService.GetModelView:output_type -> cmdb.v1.GetModelViewResponse
-	4,  // 68: cmdb.v1.CmdbModelService.UpdateModelView:output_type -> cmdb.v1.UpdateModelViewResponse
-	7,  // 69: cmdb.v1.CmdbScopeService.ListRoleScopes:output_type -> cmdb.v1.ListRoleScopesResponse
-	9,  // 70: cmdb.v1.CmdbScopeService.SetRoleScope:output_type -> cmdb.v1.SetRoleScopeResponse
-	11, // 71: cmdb.v1.CmdbScopeService.GetMyScope:output_type -> cmdb.v1.GetMyScopeResponse
-	51, // [51:72] is the sub-list for method output_type
-	30, // [30:51] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	58, // 5: cmdb.v1.CmdbModel.create_time:type_name -> google.protobuf.Timestamp
+	58, // 6: cmdb.v1.CmdbModel.update_time:type_name -> google.protobuf.Timestamp
+	59, // 7: cmdb.v1.FieldRule.default:type_name -> google.protobuf.Value
+	55, // 8: cmdb.v1.CmdbField.enum_labels:type_name -> cmdb.v1.CmdbField.EnumLabelsEntry
+	13, // 9: cmdb.v1.CmdbField.rule:type_name -> cmdb.v1.FieldRule
+	12, // 10: cmdb.v1.ListModelsResponse.items:type_name -> cmdb.v1.CmdbModel
+	12, // 11: cmdb.v1.GetModelResponse.model:type_name -> cmdb.v1.CmdbModel
+	14, // 12: cmdb.v1.GetModelResponse.fields:type_name -> cmdb.v1.CmdbField
+	15, // 13: cmdb.v1.GetModelResponse.relation_types:type_name -> cmdb.v1.CmdbRelationType
+	32, // 14: cmdb.v1.GetModelResponse.unique_rules:type_name -> cmdb.v1.CmdbUniqueRule
+	12, // 15: cmdb.v1.CreateModelResponse.model:type_name -> cmdb.v1.CmdbModel
+	12, // 16: cmdb.v1.UpdateModelResponse.model:type_name -> cmdb.v1.CmdbModel
+	13, // 17: cmdb.v1.CreateFieldRequest.rule:type_name -> cmdb.v1.FieldRule
+	56, // 18: cmdb.v1.CreateFieldRequest.enum_labels:type_name -> cmdb.v1.CreateFieldRequest.EnumLabelsEntry
+	14, // 19: cmdb.v1.CreateFieldResponse.field:type_name -> cmdb.v1.CmdbField
+	13, // 20: cmdb.v1.UpdateFieldRequest.rule:type_name -> cmdb.v1.FieldRule
+	57, // 21: cmdb.v1.UpdateFieldRequest.enum_labels:type_name -> cmdb.v1.UpdateFieldRequest.EnumLabelsEntry
+	14, // 22: cmdb.v1.UpdateFieldResponse.field:type_name -> cmdb.v1.CmdbField
+	58, // 23: cmdb.v1.CmdbUniqueRule.create_time:type_name -> google.protobuf.Timestamp
+	58, // 24: cmdb.v1.CmdbUniqueRule.update_time:type_name -> google.protobuf.Timestamp
+	32, // 25: cmdb.v1.CreateUniqueRuleResponse.rule:type_name -> cmdb.v1.CmdbUniqueRule
+	32, // 26: cmdb.v1.UpdateUniqueRuleResponse.rule:type_name -> cmdb.v1.CmdbUniqueRule
+	33, // 27: cmdb.v1.CheckUniqueRuleResponse.samples:type_name -> cmdb.v1.UniqueConflict
+	15, // 28: cmdb.v1.ListRelationTypesResponse.items:type_name -> cmdb.v1.CmdbRelationType
+	15, // 29: cmdb.v1.CreateRelationTypeResponse.relation_type:type_name -> cmdb.v1.CmdbRelationType
+	15, // 30: cmdb.v1.UpdateRelationTypeResponse.relation_type:type_name -> cmdb.v1.CmdbRelationType
+	60, // 31: cmdb.v1.ExportSchemaResponse.bundle:type_name -> google.protobuf.Struct
+	60, // 32: cmdb.v1.ImportSchemaRequest.bundle:type_name -> google.protobuf.Struct
+	53, // 33: cmdb.v1.ImportSchemaResponse.changes:type_name -> cmdb.v1.SchemaChange
+	16, // 34: cmdb.v1.CmdbModelService.ListModels:input_type -> cmdb.v1.ListModelsRequest
+	18, // 35: cmdb.v1.CmdbModelService.GetModel:input_type -> cmdb.v1.GetModelRequest
+	20, // 36: cmdb.v1.CmdbModelService.CreateModel:input_type -> cmdb.v1.CreateModelRequest
+	22, // 37: cmdb.v1.CmdbModelService.UpdateModel:input_type -> cmdb.v1.UpdateModelRequest
+	24, // 38: cmdb.v1.CmdbModelService.DeleteModel:input_type -> cmdb.v1.DeleteModelRequest
+	26, // 39: cmdb.v1.CmdbModelService.CreateField:input_type -> cmdb.v1.CreateFieldRequest
+	28, // 40: cmdb.v1.CmdbModelService.UpdateField:input_type -> cmdb.v1.UpdateFieldRequest
+	30, // 41: cmdb.v1.CmdbModelService.DeleteField:input_type -> cmdb.v1.DeleteFieldRequest
+	34, // 42: cmdb.v1.CmdbModelService.CreateUniqueRule:input_type -> cmdb.v1.CreateUniqueRuleRequest
+	36, // 43: cmdb.v1.CmdbModelService.UpdateUniqueRule:input_type -> cmdb.v1.UpdateUniqueRuleRequest
+	38, // 44: cmdb.v1.CmdbModelService.DeleteUniqueRule:input_type -> cmdb.v1.DeleteUniqueRuleRequest
+	40, // 45: cmdb.v1.CmdbModelService.CheckUniqueRule:input_type -> cmdb.v1.CheckUniqueRuleRequest
+	42, // 46: cmdb.v1.CmdbModelService.ListRelationTypes:input_type -> cmdb.v1.ListRelationTypesRequest
+	44, // 47: cmdb.v1.CmdbModelService.CreateRelationType:input_type -> cmdb.v1.CreateRelationTypeRequest
+	46, // 48: cmdb.v1.CmdbModelService.UpdateRelationType:input_type -> cmdb.v1.UpdateRelationTypeRequest
+	48, // 49: cmdb.v1.CmdbModelService.DeleteRelationType:input_type -> cmdb.v1.DeleteRelationTypeRequest
+	1,  // 50: cmdb.v1.CmdbModelService.GetModelView:input_type -> cmdb.v1.GetModelViewRequest
+	3,  // 51: cmdb.v1.CmdbModelService.UpdateModelView:input_type -> cmdb.v1.UpdateModelViewRequest
+	50, // 52: cmdb.v1.CmdbModelService.ExportSchema:input_type -> cmdb.v1.ExportSchemaRequest
+	52, // 53: cmdb.v1.CmdbModelService.ImportSchema:input_type -> cmdb.v1.ImportSchemaRequest
+	6,  // 54: cmdb.v1.CmdbScopeService.ListRoleScopes:input_type -> cmdb.v1.ListRoleScopesRequest
+	8,  // 55: cmdb.v1.CmdbScopeService.SetRoleScope:input_type -> cmdb.v1.SetRoleScopeRequest
+	10, // 56: cmdb.v1.CmdbScopeService.GetMyScope:input_type -> cmdb.v1.GetMyScopeRequest
+	17, // 57: cmdb.v1.CmdbModelService.ListModels:output_type -> cmdb.v1.ListModelsResponse
+	19, // 58: cmdb.v1.CmdbModelService.GetModel:output_type -> cmdb.v1.GetModelResponse
+	21, // 59: cmdb.v1.CmdbModelService.CreateModel:output_type -> cmdb.v1.CreateModelResponse
+	23, // 60: cmdb.v1.CmdbModelService.UpdateModel:output_type -> cmdb.v1.UpdateModelResponse
+	25, // 61: cmdb.v1.CmdbModelService.DeleteModel:output_type -> cmdb.v1.DeleteModelResponse
+	27, // 62: cmdb.v1.CmdbModelService.CreateField:output_type -> cmdb.v1.CreateFieldResponse
+	29, // 63: cmdb.v1.CmdbModelService.UpdateField:output_type -> cmdb.v1.UpdateFieldResponse
+	31, // 64: cmdb.v1.CmdbModelService.DeleteField:output_type -> cmdb.v1.DeleteFieldResponse
+	35, // 65: cmdb.v1.CmdbModelService.CreateUniqueRule:output_type -> cmdb.v1.CreateUniqueRuleResponse
+	37, // 66: cmdb.v1.CmdbModelService.UpdateUniqueRule:output_type -> cmdb.v1.UpdateUniqueRuleResponse
+	39, // 67: cmdb.v1.CmdbModelService.DeleteUniqueRule:output_type -> cmdb.v1.DeleteUniqueRuleResponse
+	41, // 68: cmdb.v1.CmdbModelService.CheckUniqueRule:output_type -> cmdb.v1.CheckUniqueRuleResponse
+	43, // 69: cmdb.v1.CmdbModelService.ListRelationTypes:output_type -> cmdb.v1.ListRelationTypesResponse
+	45, // 70: cmdb.v1.CmdbModelService.CreateRelationType:output_type -> cmdb.v1.CreateRelationTypeResponse
+	47, // 71: cmdb.v1.CmdbModelService.UpdateRelationType:output_type -> cmdb.v1.UpdateRelationTypeResponse
+	49, // 72: cmdb.v1.CmdbModelService.DeleteRelationType:output_type -> cmdb.v1.DeleteRelationTypeResponse
+	2,  // 73: cmdb.v1.CmdbModelService.GetModelView:output_type -> cmdb.v1.GetModelViewResponse
+	4,  // 74: cmdb.v1.CmdbModelService.UpdateModelView:output_type -> cmdb.v1.UpdateModelViewResponse
+	51, // 75: cmdb.v1.CmdbModelService.ExportSchema:output_type -> cmdb.v1.ExportSchemaResponse
+	54, // 76: cmdb.v1.CmdbModelService.ImportSchema:output_type -> cmdb.v1.ImportSchemaResponse
+	7,  // 77: cmdb.v1.CmdbScopeService.ListRoleScopes:output_type -> cmdb.v1.ListRoleScopesResponse
+	9,  // 78: cmdb.v1.CmdbScopeService.SetRoleScope:output_type -> cmdb.v1.SetRoleScopeResponse
+	11, // 79: cmdb.v1.CmdbScopeService.GetMyScope:output_type -> cmdb.v1.GetMyScopeResponse
+	57, // [57:80] is the sub-list for method output_type
+	34, // [34:57] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_cmdb_v1_model_proto_init() }
@@ -3989,7 +4404,7 @@ func file_cmdb_v1_model_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cmdb_v1_model_proto_rawDesc), len(file_cmdb_v1_model_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   53,
+			NumMessages:   58,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

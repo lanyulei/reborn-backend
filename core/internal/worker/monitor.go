@@ -87,7 +87,14 @@ func NewMonitorLoops(uc *bizmonitor.DispatchUsecase, p2 MonitorP2Usecases, mb Mo
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range []transport.Server{engine, wake} {
+	ciChange, err := subscribe(mb.Bus, natsbus.Subscription{
+		Name: bizmonitor.CIChangeConsumerName, Filter: []string{eventbus.Subject(events.ProducerCore, events.TopicCmdbCIChanged)},
+		Handler: p2.CISync.OnCIChanged, AckWait: time.Minute, Batch: 100,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range []transport.Server{engine, wake, ciChange} {
 		if c != nil {
 			l.consumers = append(l.consumers, c)
 		}

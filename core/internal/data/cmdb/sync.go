@@ -57,14 +57,15 @@ const syncSourceColumns = `s.id, s.name, s.provider, s.config, s.credential IS N
 	s.enabled, s.next_run_time, s.last_run_id, s.last_run_time, s.last_status,
 	EXISTS (SELECT 1 FROM cmdb_sync_task t WHERE t.source_id = s.id AND t.status IN (` + cmdbcontract.SQLTaskActive + `)),
 	s.webhook_token_hash IS NOT NULL,
-	s.version, s.create_user, s.update_user, s.create_time, s.update_time`
+	s.version, s.create_user, s.update_user, s.create_time, s.update_time,
+	(SELECT count(*) FROM cmdb_ci c WHERE c.source = 'sync:' || s.id::text AND c.source <> 'manual' AND c.delete_time IS NULL AND c.stale)`
 
 func scanSyncSource(scan func(dest ...any) error) (*biz.SyncSource, error) {
 	var src biz.SyncSource
 	var lastRunID, createUser, updateUser *string
 	if err := scan(&src.ID, &src.Name, &src.Provider, &src.Config, &src.HasCredential, &src.Env, &src.IntervalSeconds, &src.GracePeriodSeconds,
 		&src.Enabled, &src.NextRunTime, &lastRunID, &src.LastRunTime, &src.LastStatus, &src.ActiveTask, &src.WebhookEnabled,
-		&src.Version, &createUser, &updateUser, &src.CreateTime, &src.UpdateTime); err != nil {
+		&src.Version, &createUser, &updateUser, &src.CreateTime, &src.UpdateTime, &src.StaleCount); err != nil {
 		return nil, err
 	}
 	if lastRunID != nil {
@@ -437,7 +438,7 @@ func (r *syncRunRepo) claimConflict(ctx context.Context, c *biz.ConflictClaim) e
 				"after":  map[string]any{"source": source, "externalId": c.ExternalID},
 			},
 		}
-		if err := insertHistories(ctx, tx, []*biz.History{h}); err != nil {
+		if err := insertHistories(ctx, r.data, tx, []*biz.History{h}); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM cmdb_sync_conflict WHERE source = $1 AND model_code = $2 AND external_id = $3",

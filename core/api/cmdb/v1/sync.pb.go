@@ -228,8 +228,12 @@ type SyncSource struct {
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// webhook_enabled 是否已配置回调令牌。
 	WebhookEnabled bool `protobuf:"varint,17,opt,name=webhook_enabled,json=webhookEnabled,proto3" json:"webhook_enabled,omitempty"`
+	// stale_count 由该采集源同步、当前标记为陈旧且未删除的资源数。
+	StaleCount int64 `protobuf:"varint,19,opt,name=stale_count,json=staleCount,proto3" json:"stale_count,omitempty"`
 	// webhook_path 数据面回调路径（拼接数据面公网地址使用）。
-	WebhookPath   string `protobuf:"bytes,18,opt,name=webhook_path,json=webhookPath,proto3" json:"webhook_path,omitempty"`
+	WebhookPath string `protobuf:"bytes,18,opt,name=webhook_path,json=webhookPath,proto3" json:"webhook_path,omitempty"`
+	// push_path 推送型采集源（provider = push）接收全量快照的路径（回调路径 + /resources）；其它提供方为空。
+	PushPath      string `protobuf:"bytes,20,opt,name=push_path,json=pushPath,proto3" json:"push_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -383,9 +387,23 @@ func (x *SyncSource) GetWebhookEnabled() bool {
 	return false
 }
 
+func (x *SyncSource) GetStaleCount() int64 {
+	if x != nil {
+		return x.StaleCount
+	}
+	return 0
+}
+
 func (x *SyncSource) GetWebhookPath() string {
 	if x != nil {
 		return x.WebhookPath
+	}
+	return ""
+}
+
+func (x *SyncSource) GetPushPath() string {
+	if x != nil {
+		return x.PushPath
 	}
 	return ""
 }
@@ -793,6 +811,7 @@ type CreateSourceRequest struct {
 	// config 提供方配置（内置提供方的结构见 kit/cmdbcontract；插件提供方是插件自己定义的 JSON 对象，≤64KB；不含凭据）。
 	Config *structpb.Struct `protobuf:"bytes,3,opt,name=config,proto3" json:"config,omitempty"`
 	// credential 凭据明文（阿里云 AccessKeySecret / vCenter 密码），≤512；加密落库，任何响应不返回。
+	// 推送型采集源（provider = push）没有凭据，留空；其它提供方必填（业务层校验）。
 	Credential string `protobuf:"bytes,4,opt,name=credential,proto3" json:"credential,omitempty"`
 	// env 写入资源的缺省环境标识，可选。
 	Env *string `protobuf:"bytes,5,opt,name=env,proto3,oneof" json:"env,omitempty"`
@@ -1949,7 +1968,7 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\aenabled\x18\x05 \x01(\bR\aenabled\"\x1a\n" +
 	"\x18ListSyncProvidersRequest\"H\n" +
 	"\x19ListSyncProvidersResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.cmdb.v1.SyncProviderR\x05items\"\xcf\x05\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.cmdb.v1.SyncProviderR\x05items\"\x8d\x06\n" +
 	"\n" +
 	"SyncSource\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -1973,8 +1992,11 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12'\n" +
-	"\x0fwebhook_enabled\x18\x11 \x01(\bR\x0ewebhookEnabled\x12!\n" +
-	"\fwebhook_path\x18\x12 \x01(\tR\vwebhookPath\"\xec\x03\n" +
+	"\x0fwebhook_enabled\x18\x11 \x01(\bR\x0ewebhookEnabled\x12\x1f\n" +
+	"\vstale_count\x18\x13 \x01(\x03R\n" +
+	"staleCount\x12!\n" +
+	"\fwebhook_path\x18\x12 \x01(\tR\vwebhookPath\x12\x1b\n" +
+	"\tpush_path\x18\x14 \x01(\tR\bpushPath\"\xec\x03\n" +
 	"\aSyncRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tsource_id\x18\x02 \x01(\tR\bsourceId\x12\x17\n" +
@@ -2010,14 +2032,13 @@ const file_cmdb_v1_sync_proto_rawDesc = "" +
 	"\x10GetSourceRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"@\n" +
 	"\x11GetSourceResponse\x12+\n" +
-	"\x06source\x18\x01 \x01(\v2\x13.cmdb.v1.SyncSourceR\x06source\"\xd8\x03\n" +
+	"\x06source\x18\x01 \x01(\v2\x13.cmdb.v1.SyncSourceR\x06source\"\xd6\x03\n" +
 	"\x13CreateSourceRequest\x12\x1d\n" +
 	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x129\n" +
 	"\bprovider\x18\x02 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,63}$R\bprovider\x127\n" +
-	"\x06config\x18\x03 \x01(\v2\x17.google.protobuf.StructB\x06\xbaH\x03\xc8\x01\x01R\x06config\x12*\n" +
+	"\x06config\x18\x03 \x01(\v2\x17.google.protobuf.StructB\x06\xbaH\x03\xc8\x01\x01R\x06config\x12(\n" +
 	"\n" +
-	"credential\x18\x04 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\n" +
+	"credential\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\n" +
 	"credential\x12\x1e\n" +
 	"\x03env\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18 H\x00R\x03env\x88\x01\x01\x12<\n" +
 	"\x10interval_seconds\x18\x06 \x01(\x05B\f\xbaH\t\x1a\a\x18\x80\xf5$(\xac\x02H\x01R\x0fintervalSeconds\x88\x01\x01\x12C\n" +

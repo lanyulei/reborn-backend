@@ -41,6 +41,13 @@ func (svcDir) RoleNames(context.Context, []string) (map[string]string, error) {
 	return map[string]string{svcRole: "ops"}, nil
 }
 
+// svcRoles 调用者不是管理员、不持有任何角色（范围规则的自持角色检查放行）。
+type svcRoles struct{}
+
+func (svcRoles) EnabledRoleIDs(context.Context, string) (bool, []string, error) {
+	return false, nil, nil
+}
+
 type svcDatasources struct{ biz.DatasourceRepo }
 
 func (svcDatasources) Get(context.Context, string) (*biz.Datasource, error) {
@@ -104,9 +111,9 @@ func (r *svcMaskRules) Get(context.Context, string) (*biz.MaskRule, error) {
 // 范围规则 / 关联规则 / 脱敏规则的编辑带乐观锁：请求的 version 送到仓储，过期的版本得到冲突，成功后响应里是新版本。
 func TestRuleUpdatesCarryVersion(t *testing.T) {
 	t.Parallel()
-	scopes := NewScopeService(biz.NewScopeRuleUsecase(&svcScopeRules{svcVersioned: svcVersioned{current: 4}}, svcDatasources{}, svcDir{}))
-	links := NewLinkService(biz.NewLinkUsecase(&svcLinkRules{svcVersioned: svcVersioned{current: 4}}, svcDatasources{}, nil, svcDir{}))
-	masks := NewMaskService(biz.NewMaskUsecase(&svcMaskRules{svcVersioned: svcVersioned{current: 4}}, svcDir{}))
+	scopes := NewScopeService(biz.NewScopeRuleUsecase(&svcScopeRules{svcVersioned: svcVersioned{current: 4}}, svcDatasources{}, svcDir{}, svcRoles{}, nil))
+	links := NewLinkService(biz.NewLinkUsecase(&svcLinkRules{svcVersioned: svcVersioned{current: 4}}, svcDatasources{}, nil, svcDir{}, nil))
+	masks := NewMaskService(biz.NewMaskUsecase(&svcMaskRules{svcVersioned: svcVersioned{current: 4}}, svcDir{}, svcDatasources{}, nil))
 
 	updates := map[string]func(version int32) (int32, error){
 		"scope": func(version int32) (int32, error) {

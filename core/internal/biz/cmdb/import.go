@@ -324,7 +324,8 @@ func (uc *CIUsecase) importRow(ctx context.Context, actor Actor, scope Scope, m 
 		}
 	}
 	if existing == nil {
-		attrs, err := ValidateAttrs(fields, row.Attrs, false)
+		// 新建行补字段缺省值（与手工新建一致）；更新行不补。
+		attrs, err := ValidateAttrs(fields, applyDefaults(fields, row.Attrs), false)
 		if err != nil {
 			return ImportActionError, "", err
 		}
@@ -408,6 +409,11 @@ func (uc *CIUsecase) applyUpdate(ctx context.Context, actor Actor, scope Scope, 
 		next.Name = *upd.Name
 	}
 	if upd.Env != nil {
+		if *upd.Env != cur.Env {
+			if err := uc.checkEnv(ctx, *upd.Env); err != nil {
+				return nil, false, err
+			}
+		}
 		next.Env = *upd.Env
 	}
 	if upd.Owner != nil {
@@ -473,6 +479,7 @@ func (uc *CIUsecase) Export(ctx context.Context, filter CIFilter) ([]*CI, []*Fie
 			return nil, nil, false, detail(ErrCIInvalid, "field %q is sensitive and cannot be used as a filter", code)
 		}
 	}
+	normalizeAttrFilter(fields, filter.Attrs)
 	// 键集游标遍历、不逐页计数：OFFSET 翻页在大表上越翻越慢，且每页各跑一次 count(*)
 	filter.NoCount = true
 	filter.Cursor = ""

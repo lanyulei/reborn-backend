@@ -37,6 +37,9 @@ type CloudAsset struct {
 	// Synced 属性是否由采集得来且够新：非人工录入、没有被标成失联、最近几天同步过。人工录入的资源状态
 	// 没人维护，不能据此判断闲置。
 	Synced bool
+	// PrivateIP / PublicIP 云主机的内网 / 公网 IP 原文（属性 private_ip / public_ip，没填为空；可能是逗号分隔的多个）。
+	PrivateIP string
+	PublicIP  string
 }
 
 // CloudAssetIndex 按主键游标遍历指定模型的在用资源（未删除、未退役），不做数据范围过滤——只给平台自己的

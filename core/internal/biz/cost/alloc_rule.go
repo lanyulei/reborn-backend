@@ -32,7 +32,29 @@ const (
 	MaxAllocRules      = 200
 	maxConditions      = 10
 	maxConditionValues = 100
+	// maxShares 一条共享规则至多分给的部门数；maxShareWeight 固定比例的权重上限。
+	maxShares      = 20
+	maxShareWeight = 10000
 )
+
+// 分摊方式。
+const (
+	// ShareSingle 命中的资源整体归到一个部门。
+	ShareSingle int32 = 0
+	// ShareFixed 按固定权重拆给几个部门（权重归一化）。
+	ShareFixed int32 = 1
+	// ShareProportional 按候选部门在同一账号、同一账单月份里的直接成本（单一归属资源的费用）比例拆；都没有时平均分。
+	ShareProportional int32 = 2
+)
+
+// Share 共享规则里的一个部门（cost_alloc_rule.shares 的元素；json 标签是落库契约，发布后不改）。
+type Share struct {
+	DeptID string `json:"dept_id"`
+	// Weight 固定比例的权重（1-10000）；按比例分时忽略（落库为 0）。
+	Weight int32 `json:"weight,omitempty"`
+	// DeptName 部门名称（列表时填，不落库）。
+	DeptName string `json:"-"`
+}
 
 // Condition 一个匹配条件（cost_alloc_rule.conditions 的元素；json 标签是落库契约，发布后不改）。
 type Condition struct {
@@ -44,13 +66,16 @@ type Condition struct {
 
 // AllocRule 分摊规则。
 type AllocRule struct {
-	ID          string
-	Name        string
-	Priority    int32
-	Enabled     bool
-	Conditions  []Condition
+	ID         string
+	Name       string
+	Priority   int32
+	Enabled    bool
+	Conditions []Condition
+	// DeptID 命中后归到的部门；共享规则（ShareMode ≠ ShareSingle）为空，费用按 Shares 拆给多个部门。
 	DeptID      string
 	DeptName    string
+	ShareMode   int32
+	Shares      []Share
 	Description string
 	// ResourceCount 当前归在这条规则下的资源数（列表时填）。
 	ResourceCount int64
@@ -119,6 +144,42 @@ func validateConditions(conds []Condition) error {
 			c.Values = slices.Compact(c.Values)
 		default:
 			return Detail(ErrInvalidArgument, "condition %d: unknown op %q", i+1, c.Op)
+		}
+	}
+	return nil
+}
+
+// validateShares 校验共享规则的分摊方式与部门列表（部门是否存在由用例层查）。
+func validateShares(mode int32, shares []Share) error {
+	switch mode {
+	case ShareSingle:
+		if len(shares) != 0 {
+			return Detail(ErrInvalidArgument, "a single-department rule has no shares")
+		}
+		return nil
+	case ShareFixed, ShareProportional:
+	default:
+		return Detail(ErrInvalidArgument, "unknown share mode %d", mode)
+	}
+	if len(shares) < 2 || len(shares) > maxShares {
+		return Detail(ErrInvalidArgument, "a shared rule needs 2 to %d departments", maxShares)
+	}
+	seen := make(map[string]bool, len(shares))
+	for i := range shares {
+		sh := &shares[i]
+		if sh.DeptID == "" {
+			return Detail(ErrInvalidArgument, "share %d: department is required", i+1)
+		}
+		if seen[sh.DeptID] {
+			return Detail(ErrInvalidArgument, "share %d: the department appears more than once", i+1)
+		}
+		seen[sh.DeptID] = true
+		if mode == ShareFixed {
+			if sh.Weight < 1 || sh.Weight > maxShareWeight {
+				return Detail(ErrInvalidArgument, "share %d: weight must be 1 to %d", i+1, maxShareWeight)
+			}
+		} else {
+			sh.Weight = 0
 		}
 	}
 	return nil
@@ -244,7 +305,7 @@ func (rs *RuleSet) Match(s AllocSubject) *AllocRule {
 	return nil
 }
 
-// Apply 给一批资源填上归属（DeptID / RuleID）；未命中的清空。
+// Apply 给一批资源填上归属（DeptID / RuleID）；未命中的清空。共享规则命中的资源 DeptID 为空、RuleID 指向规则。
 func (rs *RuleSet) Apply(accountID string, dims []*ResourceDim) {
 	for _, d := range dims {
 		d.DeptID, d.RuleID = "", ""

@@ -25,6 +25,7 @@ import (
 // 在组合根 internal/biz 绑定（telemetry_adapters.go）。
 var ProviderSet = wire.NewSet(
 	// 管理面
+	NewChangeLog,
 	wire.Struct(new(DatasourceDeps), "*"), NewDatasourceUsecase,
 	NewScopeRuleUsecase,
 	NewLinkUsecase,

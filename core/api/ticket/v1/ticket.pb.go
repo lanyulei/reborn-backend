@@ -825,12 +825,16 @@ func (x *Template) GetCompleteAction() *CompleteAction {
 // CompleteAction 流程通过后的自动动作：流程以「已完成」结束后由后台执行，结果以系统评论写在工单上。
 type CompleteAction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// kind 动作类型（ListFieldSources.action_kinds 之一；bind_role = 给人绑定平台角色）；空 = 没有动作。
+	// kind 动作类型（ListFieldSources.action_kinds 之一；bind_role = 给人绑定平台角色，cmdb_transition = 变更资源状态）；空 = 没有动作。
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// role_field 绑定角色：取哪个表单字段里选的角色（须是数据来源为角色的平台数据字段）。
 	RoleField string `protobuf:"bytes,2,opt,name=role_field,json=roleField,proto3" json:"role_field,omitempty"`
 	// user_field 绑定角色：给哪个表单字段里选的人绑定（须是人员字段）；空 = 给提单人。
-	UserField     string `protobuf:"bytes,3,opt,name=user_field,json=userField,proto3" json:"user_field,omitempty"`
+	UserField string `protobuf:"bytes,3,opt,name=user_field,json=userField,proto3" json:"user_field,omitempty"`
+	// ci_field 变更资源状态：取哪个表单字段里选的资源（须是数据来源为资源的平台数据字段）。
+	CiField string `protobuf:"bytes,4,opt,name=ci_field,json=ciField,proto3" json:"ci_field,omitempty"`
+	// target_status 变更资源状态：切到哪个状态（active / maintenance / retired）。
+	TargetStatus  string `protobuf:"bytes,5,opt,name=target_status,json=targetStatus,proto3" json:"target_status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -882,6 +886,20 @@ func (x *CompleteAction) GetRoleField() string {
 func (x *CompleteAction) GetUserField() string {
 	if x != nil {
 		return x.UserField
+	}
+	return ""
+}
+
+func (x *CompleteAction) GetCiField() string {
+	if x != nil {
+		return x.CiField
+	}
+	return ""
+}
+
+func (x *CompleteAction) GetTargetStatus() string {
+	if x != nil {
+		return x.TargetStatus
 	}
 	return ""
 }
@@ -3750,7 +3768,7 @@ type ListFieldSourcesResponse struct {
 	Models []*FieldOption `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
 	// roles 可供角色字段限定的角色（value = 角色 ID，description = 角色标识）。
 	Roles []*FieldOption `protobuf:"bytes,3,rep,name=roles,proto3" json:"roles,omitempty"`
-	// action_kinds 可配置的「流程通过后的自动动作」类型（已登记的处理器；bind_role = 绑定角色）。
+	// action_kinds 可配置的「流程通过后的自动动作」类型（已登记的处理器；bind_role = 绑定角色，cmdb_transition = 变更资源状态）。
 	ActionKinds   []string `protobuf:"bytes,4,rep,name=action_kinds,json=actionKinds,proto3" json:"action_kinds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4046,13 +4064,15 @@ const file_ticket_v1_ticket_proto_rawDesc = "" +
 	"\x0fcomplete_action\x18\x13 \x01(\v2\x19.ticket.v1.CompleteActionR\x0ecompleteAction\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd4\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe3\x02\n" +
 	"\x0eCompleteAction\x124\n" +
 	"\x04kind\x18\x01 \x01(\tB \xbaH\x1dr\x1b2\x19^([a-z][a-z0-9_]{0,31})?$R\x04kind\x12E\n" +
 	"\n" +
 	"role_field\x18\x02 \x01(\tB&\xbaH#r!2\x1f^([a-zA-Z][a-zA-Z0-9_]{0,31})?$R\troleField\x12E\n" +
 	"\n" +
-	"user_field\x18\x03 \x01(\tB&\xbaH#r!2\x1f^([a-zA-Z][a-zA-Z0-9_]{0,31})?$R\tuserField\"\x14\n" +
+	"user_field\x18\x03 \x01(\tB&\xbaH#r!2\x1f^([a-zA-Z][a-zA-Z0-9_]{0,31})?$R\tuserField\x12A\n" +
+	"\bci_field\x18\x04 \x01(\tB&\xbaH#r!2\x1f^([a-zA-Z][a-zA-Z0-9_]{0,31})?$R\aciField\x12J\n" +
+	"\rtarget_status\x18\x05 \x01(\tB%\xbaH\"r R\x00R\x06activeR\vmaintenanceR\aretiredR\ftargetStatus\"\x14\n" +
 	"\x12ListCatalogRequest\"\x1b\n" +
 	"\x19ListManagedCatalogRequest\"@\n" +
 	"\x13ListCatalogResponse\x12)\n" +

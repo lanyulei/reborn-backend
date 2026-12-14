@@ -1,0 +1,172 @@
+syntax = "proto3";
+
+package cost.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cost/v1;v1";
+
+// CostDigestService 定期成本报告：按计划的周期（每周 / 每月）把一段时间的成本汇总（金额与环比、增长最多的产品、
+// 部门构成、未分摊、预算进度、异常数）发给收件人。每周的报告在下周二发上一周（周一到周日）的；每月的在 7 日发
+// 上个月的（等月结重拉完成后账单才齐）。报告是全局的管理功能，不按查看者的部门范围裁剪。
+service CostDigestService {
+  // ListCostReportPlans 查询全部报告计划（按名称）。
+  rpc ListCostReportPlans(ListCostReportPlansRequest) returns (ListCostReportPlansResponse) {
+    option (system.v1.perm) = "cost.digest.list_plans";
+    option (google.api.http) = {get: "/api/v1/cost/report-plan"};
+    option (system.v1.title) = "查询成本报告计划";
+  }
+  // CreateCostReportPlan 新建报告计划。至多 50 个。
+  rpc CreateCostReportPlan(CreateCostReportPlanRequest) returns (CreateCostReportPlanResponse) {
+    option (system.v1.perm) = "cost.digest.create_plan";
+    option (google.api.http) = {
+      post: "/api/v1/cost/report-plan"
+      body: "*"
+    };
+    option (system.v1.title) = "新建成本报告计划";
+  }
+  // UpdateCostReportPlan 修改报告计划（整体替换）。
+  rpc UpdateCostReportPlan(UpdateCostReportPlanRequest) returns (UpdateCostReportPlanResponse) {
+    option (system.v1.perm) = "cost.digest.update_plan";
+    option (google.api.http) = {
+      put: "/api/v1/cost/report-plan/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "修改成本报告计划";
+  }
+  // DeleteCostReportPlan 删除报告计划。
+  rpc DeleteCostReportPlan(DeleteCostReportPlanRequest) returns (DeleteCostReportPlanResponse) {
+    option (system.v1.perm) = "cost.digest.delete_plan";
+    option (google.api.http) = {delete: "/api/v1/cost/report-plan/{id}"};
+    option (system.v1.title) = "删除成本报告计划";
+  }
+  // SendCostReportPlan 立即按这个计划发一封最近一个已结束周期的报告（不影响例行的发送）。
+  rpc SendCostReportPlan(SendCostReportPlanRequest) returns (SendCostReportPlanResponse) {
+    option (system.v1.perm) = "cost.digest.send_plan";
+    option (google.api.http) = {
+      post: "/api/v1/cost/report-plan/{id}:send"
+      body: "*"
+    };
+    option (system.v1.title) = "立即发送成本报告";
+  }
+}
+
+// CostReportPlanSpec 报告计划的可编辑内容。
+message CostReportPlanSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // period 周期：1 每周 / 2 每月。
+  int32 period = 2 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // scope_kind 范围：1 全部成本 / 2 部门（含下级部门）。
+  int32 scope_kind = 3 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // scope_id 部门 ID（scope_kind = 1 时留空）。
+  string scope_id = 4 [(buf.validate.field).string = {pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$"}];
+  // currency 币种（ISO 4217），缺省 CNY；只统计该币种的账单。
+  string currency = 5 [(buf.validate.field).string = {pattern: "^([A-Z]{3})?$"}];
+  // recipient_ids 收件人（用户 ID，至多 20 个）；为空时交给通知路由决定。
+  repeated string recipient_ids = 6 [(buf.validate.field).repeated = {
+    max_items: 20
+    items: {
+      string: {uuid: true}
+    }
+  }];
+  // enabled 是否启用。
+  bool enabled = 7;
+  // description 备注，至多 255 字符。
+  string description = 8 [(buf.validate.field).string.max_len = 255];
+}
+
+// CostReportPlan 报告计划。
+message CostReportPlan {
+  // id 唯一标识。
+  string id = 1;
+  // spec 内容。
+  CostReportPlanSpec spec = 2;
+  // scope_name 部门名（范围是部门时；已删除为空）。
+  string scope_name = 3;
+  // last_period 最近一次已发出的周期的起始日（YYYY-MM-DD；从未发过为空）；last_send_time 发出时间。
+  string last_period = 4;
+  google.protobuf.Timestamp last_send_time = 5;
+  // next_period 下一个要发的周期的起始日；next_send_day 预计的发送日。
+  string next_period = 6;
+  string next_send_day = 7;
+  // version 乐观锁版本号。
+  int64 version = 8;
+  // update_time 最近修改时间。
+  google.protobuf.Timestamp update_time = 9;
+}
+
+// ListCostReportPlansRequest 是查询报告计划的请求。
+message ListCostReportPlansRequest {}
+
+// ListCostReportPlansResponse 是查询报告计划的响应。
+message ListCostReportPlansResponse {
+  // items 计划列表（按名称）。
+  repeated CostReportPlan items = 1;
+}
+
+// CreateCostReportPlanRequest 是新建报告计划的请求。
+message CreateCostReportPlanRequest {
+  // spec 内容。
+  CostReportPlanSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateCostReportPlanResponse 是新建报告计划的响应。
+message CreateCostReportPlanResponse {
+  // plan 新建的计划。
+  CostReportPlan plan = 1;
+}
+
+// UpdateCostReportPlanRequest 是修改报告计划的请求。
+message UpdateCostReportPlanRequest {
+  // id 计划 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 内容。
+  CostReportPlanSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号。
+  int64 version = 3 [(buf.validate.field).int64.gte = 1];
+}
+
+// UpdateCostReportPlanResponse 是修改报告计划的响应。
+message UpdateCostReportPlanResponse {
+  // plan 修改后的计划。
+  CostReportPlan plan = 1;
+}
+
+// DeleteCostReportPlanRequest 是删除报告计划的请求。
+message DeleteCostReportPlanRequest {
+  // id 计划 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteCostReportPlanResponse 是删除报告计划的响应。
+message DeleteCostReportPlanResponse {}
+
+// SendCostReportPlanRequest 是立即发送报告的请求。
+message SendCostReportPlanRequest {
+  // id 计划 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// SendCostReportPlanResponse 是立即发送报告的响应。
+message SendCostReportPlanResponse {
+  // period 发出的周期的起始日（YYYY-MM-DD）；period_text 周期的说明。
+  string period = 1;
+  string period_text = 2;
+}

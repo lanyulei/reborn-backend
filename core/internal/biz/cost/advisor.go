@@ -44,6 +44,12 @@ type AdvisorSetting struct {
 	Kinds         []int32
 	Notify        bool
 	NotifyUserIDs []string
+	// 低利用率的云主机：数据源（空 = 不识别）、阈值（百分比）、观察天数、表达式（空用内置）与主机地址标签。
+	UtilDatasourceID string
+	UtilCPUPercent   int32
+	UtilDays         int32
+	UtilExpr         string
+	UtilLabel        string
 	// LastScanTime 最近一次扫描完成的时间。
 	LastScanTime *time.Time
 	Version      int64
@@ -94,6 +100,8 @@ type Finding struct {
 	DeptName     string
 	IgnoreReason string
 	IgnoreTime   *time.Time
+	// UtilPercent 低利用率：最近一次命中时的 CPU 平均使用率（百分比）；其它类型为 nil。
+	UtilPercent *float64
 }
 
 // FindingInput 扫描得出的一条（写入时的快照）。
@@ -105,6 +113,8 @@ type FindingInput struct {
 	ResourceRef string
 	MonthlyCost Amount
 	Currency    string
+	// UtilPercent 低利用率条目的 CPU 平均使用率；其它类型为 nil。
+	UtilPercent *float64
 }
 
 // CICostRef 一个 CMDB 资源在账单里的近期费用。
@@ -157,6 +167,8 @@ type DigestItem struct {
 	HasCost    bool
 	Cost       Amount
 	Currency   string
+	// UtilPercent 低利用率条目的 CPU 平均使用率；其它类型为 nil。
+	UtilPercent *float64
 }
 
 // CloudAssets 云上资源的遍历（cmdb 域；组合根绑定）。按资源 ID 升序的游标分页，afterID 为空从头开始。
@@ -177,8 +189,9 @@ type AdvisorRepo interface {
 	CostByCI(ctx context.Context, tz string, days int, ciIDs []string) (map[string]CICostRef, error)
 	// Upsert 写入本轮命中的条目：新的插入；已有的刷新快照并打上本轮序号；已解决的重新打开（观察期与提醒从头算）。
 	Upsert(ctx context.Context, seq int64, rows []FindingInput) error
-	// FinishScan 完整扫完一轮后：本轮没再命中的条目标为已解决，过期的已解决条目清掉，记下扫描完成时间。
-	FinishScan(ctx context.Context, seq int64, retainDays int) (resolved int64, err error)
+	// FinishScan 完整扫完一轮后：本轮没再命中的条目标为已解决（keepKinds 里的类型除外——这一轮没能判断它们），
+	// 过期的已解决条目清掉，记下扫描完成时间。
+	FinishScan(ctx context.Context, seq int64, retainDays int, keepKinds []int32) (resolved int64, err error)
 	List(ctx context.Context, q FindingQuery, page, pageSize int64) ([]*Finding, int64, error)
 	Summary(ctx context.Context, q FindingQuery, soonDays int) (*FindingSummary, error)
 	// Get 取一条未解决的条目（带归属部门）；不存在或已解决返回 ErrNotFound。
@@ -194,6 +207,7 @@ type AdvisorRepo interface {
 type AdvisorDeps struct {
 	Advisor  AdvisorRepo
 	Assets   CloudAssets
+	Metrics  Metrics
 	Perms    Permissions
 	Depts    Depts
 	Notifier biznotify.NotificationWriter
@@ -211,7 +225,7 @@ type AdvisorUsecase struct{ d AdvisorDeps }
 // NewAdvisorUsecase new an AdvisorUsecase.
 func NewAdvisorUsecase(d AdvisorDeps) (*AdvisorUsecase, error) {
 	if err := deps.Require("cost advisor usecase", map[string]any{
-		"Advisor": d.Advisor, "Assets": d.Assets, "Perms": d.Perms, "Depts": d.Depts,
+		"Advisor": d.Advisor, "Assets": d.Assets, "Metrics": d.Metrics, "Perms": d.Perms, "Depts": d.Depts,
 		"Notifier": d.Notifier, "Txs": d.Txs, "Log": d.Log,
 	}); err != nil {
 		return nil, err
@@ -233,6 +247,10 @@ func (uc *AdvisorUsecase) Scan(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	util, keep, err := uc.utilization(ctx)
+	if err != nil {
+		return 0, err
+	}
 	found, after := 0, ""
 	for {
 		if err := ctx.Err(); err != nil {
@@ -246,7 +264,7 @@ func (uc *AdvisorUsecase) Scan(ctx context.Context) (int, error) {
 			break
 		}
 		after = assets[len(assets)-1].CIID
-		rows, err := uc.findingsOf(ctx, assets, now)
+		rows, err := uc.findingsOf(ctx, assets, now, util)
 		if err != nil {
 			return found, err
 		}
@@ -255,7 +273,7 @@ func (uc *AdvisorUsecase) Scan(ctx context.Context) (int, error) {
 		}
 		found += len(rows)
 	}
-	resolved, err := uc.d.Advisor.FinishScan(ctx, seq, findingRetainDays)
+	resolved, err := uc.d.Advisor.FinishScan(ctx, seq, findingRetainDays, keep)
 	if err != nil {
 		return found, err
 	}
@@ -263,14 +281,49 @@ func (uc *AdvisorUsecase) Scan(ctx context.Context) (int, error) {
 	return found, nil
 }
 
+// utilization 这一轮的主机利用率：设置里启用了低利用率并选了数据源时查一次指标。查询失败只记日志、这一轮不判断
+// 低利用率，并让 FinishScan 保留已有的低利用率条目（否则监控抖一下就把它们全标成已解决）。
+type utilization struct {
+	values    map[string]float64
+	threshold float64
+}
+
+func (uc *AdvisorUsecase) utilization(ctx context.Context) (*utilization, []int32, error) {
+	setting, err := uc.d.Advisor.Setting(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !setting.utilEnabled() {
+		return nil, nil, nil
+	}
+	values, truncated, err := uc.d.Metrics.ByHost(ctx, setting.UtilDatasourceID, setting.utilExpr(), setting.UtilLabel)
+	if err != nil {
+		uc.d.Log.WarnContext(ctx, "cost advisor: utilization query failed; skipping low-utilization detection this round",
+			"datasource", setting.UtilDatasourceID, "err", err)
+		return nil, []int32{FindingLowUtilHost}, nil
+	}
+	if truncated {
+		uc.d.Log.WarnContext(ctx, "cost advisor: utilization query returned too many series; some hosts are not evaluated",
+			"datasource", setting.UtilDatasourceID, "hosts", len(values))
+	}
+	return &utilization{values: values, threshold: float64(setting.UtilCPUPercent)}, nil, nil
+}
+
 // findingsOf 一页资源里命中的条目，配好账单里的近期费用。
-func (uc *AdvisorUsecase) findingsOf(ctx context.Context, assets []CloudAsset, now time.Time) ([]FindingInput, error) {
+func (uc *AdvisorUsecase) findingsOf(ctx context.Context, assets []CloudAsset, now time.Time, util *utilization) ([]FindingInput, error) {
 	var (
 		rows []FindingInput
 		ids  []string
 	)
 	for _, a := range assets {
 		kinds := detect(a, now)
+		var utilPercent *float64
+		if util != nil {
+			if v, ok := hostUtil(a, util.values); ok && v < util.threshold {
+				kinds = append(kinds, FindingLowUtilHost)
+				utilPercent = &v
+			}
+		}
 		if len(kinds) == 0 {
 			continue
 		}
@@ -283,7 +336,11 @@ func (uc *AdvisorUsecase) findingsOf(ctx context.Context, assets []CloudAsset, n
 			a.Name, a.State = truncate(a.Name, 128), truncate(a.State, 64)
 			a.Provider, a.Region, a.ExternalID = truncate(a.Provider, 32), truncate(a.Region, 64), truncate(a.ExternalID, 128)
 			a.Env, a.Owner, a.ChargeType = truncate(a.Env, 32), truncate(a.Owner, 64), truncate(a.ChargeType, 16)
-			rows = append(rows, FindingInput{ID: id, Kind: k, CloudAsset: a})
+			row := FindingInput{ID: id, Kind: k, CloudAsset: a}
+			if k == FindingLowUtilHost {
+				row.UtilPercent = utilPercent
+			}
+			rows = append(rows, row)
 		}
 	}
 	if len(rows) == 0 {
@@ -426,6 +483,9 @@ func (uc *AdvisorUsecase) UpdateSetting(ctx context.Context, userID string, in *
 	if len(in.NotifyUserIDs) > 20 {
 		return nil, Detail(ErrInvalidArgument, "at most 20 users to notify")
 	}
+	if err := validateUtil(in); err != nil {
+		return nil, err
+	}
 	in.ExpireDays = slices.Compact(slices.Sorted(slices.Values(in.ExpireDays)))
 	slices.Reverse(in.ExpireDays)
 	in.Kinds = slices.Compact(slices.Sorted(slices.Values(in.Kinds)))
@@ -449,6 +509,8 @@ func settingSnapshot(s *AdvisorSetting) map[string]any {
 	return map[string]any{
 		"expire_days": anySlice(s.ExpireDays), "idle_days": s.IdleDays, "kinds": anySlice(s.Kinds),
 		"notify": s.Notify, "notify_user_ids": anySlice(s.NotifyUserIDs),
+		"util_datasource_id": s.UtilDatasourceID, "util_cpu_percent": s.UtilCPUPercent, "util_days": s.UtilDays,
+		"util_expr": s.UtilExpr, "util_label": s.UtilLabel,
 	}
 }
 
@@ -571,6 +633,9 @@ func digestLine(it DigestItem) string {
 		return fmt.Sprintf("%s 将于 %s 到期，还有 %d 天", head, it.ExpireDay, it.DaysLeft)
 	}
 	line := fmt.Sprintf("%s 已闲置 %d 天", head, it.IdleDays)
+	if it.Kind == FindingLowUtilHost && it.UtilPercent != nil {
+		line = fmt.Sprintf("%s CPU 平均使用率 %.1f%%，已持续 %d 天", head, *it.UtilPercent, it.IdleDays)
+	}
 	if it.HasCost {
 		line += fmt.Sprintf("，近 %d 天费用 %s %s", findingCostDays, it.Cost.String(), it.Currency)
 	}
@@ -588,6 +653,8 @@ func findingKindText(kind int32) string {
 		return "未绑定的弹性公网 IP"
 	case FindingStoppedHost:
 		return "已停机的云主机"
+	case FindingLowUtilHost:
+		return "低利用率的云主机"
 	}
 	return "其它"
 }

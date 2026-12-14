@@ -1920,6 +1920,180 @@ func (x *ListTelemetryDatasourceOptionsResponse) GetItems() []*TelemetryDatasour
 	return nil
 }
 
+// TelemetryDatasourceName 数据源名称清单里的一项（不含地址、认证与健康信息）。
+type TelemetryDatasourceName struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 数据源 ID。
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// name 名称。
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// signal 信号类型：1=日志 2=链路 3=外链。
+	Signal int32 `protobuf:"varint,3,opt,name=signal,proto3" json:"signal,omitempty"`
+	// kind 类型：elasticsearch / loki / clickhouse / jaeger / tempo / link。
+	Kind string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
+	// enabled 是否启用。
+	Enabled       bool `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TelemetryDatasourceName) Reset() {
+	*x = TelemetryDatasourceName{}
+	mi := &file_telemetry_v1_datasource_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryDatasourceName) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryDatasourceName) ProtoMessage() {}
+
+func (x *TelemetryDatasourceName) ProtoReflect() protoreflect.Message {
+	mi := &file_telemetry_v1_datasource_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryDatasourceName.ProtoReflect.Descriptor instead.
+func (*TelemetryDatasourceName) Descriptor() ([]byte, []int) {
+	return file_telemetry_v1_datasource_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *TelemetryDatasourceName) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TelemetryDatasourceName) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TelemetryDatasourceName) GetSignal() int32 {
+	if x != nil {
+		return x.Signal
+	}
+	return 0
+}
+
+func (x *TelemetryDatasourceName) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *TelemetryDatasourceName) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+// ListTelemetryDatasourceNamesRequest 查询数据源名称清单请求。
+type ListTelemetryDatasourceNamesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// signal 信号类型过滤，可选：1=日志 2=链路 3=外链。
+	Signal        *int32 `protobuf:"varint,1,opt,name=signal,proto3,oneof" json:"signal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTelemetryDatasourceNamesRequest) Reset() {
+	*x = ListTelemetryDatasourceNamesRequest{}
+	mi := &file_telemetry_v1_datasource_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTelemetryDatasourceNamesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTelemetryDatasourceNamesRequest) ProtoMessage() {}
+
+func (x *ListTelemetryDatasourceNamesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_telemetry_v1_datasource_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTelemetryDatasourceNamesRequest.ProtoReflect.Descriptor instead.
+func (*ListTelemetryDatasourceNamesRequest) Descriptor() ([]byte, []int) {
+	return file_telemetry_v1_datasource_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ListTelemetryDatasourceNamesRequest) GetSignal() int32 {
+	if x != nil && x.Signal != nil {
+		return *x.Signal
+	}
+	return 0
+}
+
+// ListTelemetryDatasourceNamesResponse 查询数据源名称清单响应。
+type ListTelemetryDatasourceNamesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 全部未删除的数据源（按名称排序，至多 1000 个）。
+	Items         []*TelemetryDatasourceName `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTelemetryDatasourceNamesResponse) Reset() {
+	*x = ListTelemetryDatasourceNamesResponse{}
+	mi := &file_telemetry_v1_datasource_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTelemetryDatasourceNamesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTelemetryDatasourceNamesResponse) ProtoMessage() {}
+
+func (x *ListTelemetryDatasourceNamesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_telemetry_v1_datasource_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTelemetryDatasourceNamesResponse.ProtoReflect.Descriptor instead.
+func (*ListTelemetryDatasourceNamesResponse) Descriptor() ([]byte, []int) {
+	return file_telemetry_v1_datasource_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ListTelemetryDatasourceNamesResponse) GetItems() []*TelemetryDatasourceName {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 var File_telemetry_v1_datasource_proto protoreflect.FileDescriptor
 
 const file_telemetry_v1_datasource_proto_rawDesc = "" +
@@ -2087,7 +2261,18 @@ const file_telemetry_v1_datasource_proto_rawDesc = "" +
 	"\x06signal\x18\x01 \x01(\x05B\v\xbaH\b\x1a\x060\x010\x020\x03H\x00R\x06signal\x88\x01\x01B\t\n" +
 	"\a_signal\"g\n" +
 	"&ListTelemetryDatasourceOptionsResponse\x12=\n" +
-	"\x05items\x18\x01 \x03(\v2'.telemetry.v1.TelemetryDatasourceOptionR\x05items2\xf1\x0f\n" +
+	"\x05items\x18\x01 \x03(\v2'.telemetry.v1.TelemetryDatasourceOptionR\x05items\"\x83\x01\n" +
+	"\x17TelemetryDatasourceName\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06signal\x18\x03 \x01(\x05R\x06signal\x12\x12\n" +
+	"\x04kind\x18\x04 \x01(\tR\x04kind\x12\x18\n" +
+	"\aenabled\x18\x05 \x01(\bR\aenabled\"Z\n" +
+	"#ListTelemetryDatasourceNamesRequest\x12(\n" +
+	"\x06signal\x18\x01 \x01(\x05B\v\xbaH\b\x1a\x060\x010\x020\x03H\x00R\x06signal\x88\x01\x01B\t\n" +
+	"\a_signal\"c\n" +
+	"$ListTelemetryDatasourceNamesResponse\x12;\n" +
+	"\x05items\x18\x01 \x03(\v2%.telemetry.v1.TelemetryDatasourceNameR\x05items2\xf7\x11\n" +
 	"\x1aTelemetryDatasourceService\x12\xe7\x01\n" +
 	"\x18ListTelemetryDatasources\x12-.telemetry.v1.ListTelemetryDatasourcesRequest\x1a..telemetry.v1.ListTelemetryDatasourcesResponse\"l\xc2\xf3\x18\x1b查询日志链路数据源\xca\xf3\x18%telemetry.datasource.list_datasources\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/telemetry/datasource\x12\xea\x01\n" +
 	"\x16GetTelemetryDatasource\x12+.telemetry.v1.GetTelemetryDatasourceRequest\x1a,.telemetry.v1.GetTelemetryDatasourceResponse\"u\xc2\xf3\x18!查询日志链路数据源详情\xca\xf3\x18#telemetry.datasource.get_datasource\x82\xd3\xe4\x93\x02#\x12!/api/v1/telemetry/datasource/{id}\x12\xf2\x01\n" +
@@ -2096,7 +2281,8 @@ const file_telemetry_v1_datasource_proto_rawDesc = "" +
 	"\x19DeleteTelemetryDatasource\x12..telemetry.v1.DeleteTelemetryDatasourceRequest\x1a/.telemetry.v1.DeleteTelemetryDatasourceResponse\"r\xc2\xf3\x18\x1b删除日志链路数据源\xca\xf3\x18&telemetry.datasource.delete_datasource\x82\xd3\xe4\x93\x02#*!/api/v1/telemetry/datasource/{id}\x12\x8f\x02\n" +
 	"\x1dTestTelemetryDatasourceConfig\x122.telemetry.v1.TestTelemetryDatasourceConfigRequest\x1a3.telemetry.v1.TestTelemetryDatasourceConfigResponse\"\x84\x01\xc2\xf3\x18!测试日志链路数据源配置\xca\xf3\x18+telemetry.datasource.test_datasource_config\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/telemetry/datasource:test\x12\xf6\x01\n" +
 	"\x17TestTelemetryDatasource\x12,.telemetry.v1.TestTelemetryDatasourceRequest\x1a-.telemetry.v1.TestTelemetryDatasourceResponse\"~\xc2\xf3\x18!测试日志链路数据源连接\xca\xf3\x18$telemetry.datasource.test_datasource\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/telemetry/datasource/{id}:test\x12\x8e\x02\n" +
-	"\x1eListTelemetryDatasourceOptions\x123.telemetry.v1.ListTelemetryDatasourceOptionsRequest\x1a4.telemetry.v1.ListTelemetryDatasourceOptionsResponse\"\x80\x01\xc2\xf3\x18!查询日志链路数据源选项\xca\xf3\x18,telemetry.datasource.list_datasource_options\x82\xd3\xe4\x93\x02%\x12#/api/v1/telemetry/datasource-optionB=Z;github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1b\x06proto3"
+	"\x1eListTelemetryDatasourceOptions\x123.telemetry.v1.ListTelemetryDatasourceOptionsRequest\x1a4.telemetry.v1.ListTelemetryDatasourceOptionsResponse\"\x80\x01\xc2\xf3\x18!查询日志链路数据源选项\xca\xf3\x18,telemetry.datasource.list_datasource_options\x82\xd3\xe4\x93\x02%\x12#/api/v1/telemetry/datasource-option\x12\x83\x02\n" +
+	"\x1cListTelemetryDatasourceNames\x121.telemetry.v1.ListTelemetryDatasourceNamesRequest\x1a2.telemetry.v1.ListTelemetryDatasourceNamesResponse\"|\xc2\xf3\x18!查询日志链路数据源名称\xca\xf3\x18*telemetry.datasource.list_datasource_names\x82\xd3\xe4\x93\x02#\x12!/api/v1/telemetry/datasource-nameB=Z;github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1b\x06proto3"
 
 var (
 	file_telemetry_v1_datasource_proto_rawDescOnce sync.Once
@@ -2110,7 +2296,7 @@ func file_telemetry_v1_datasource_proto_rawDescGZIP() []byte {
 	return file_telemetry_v1_datasource_proto_rawDescData
 }
 
-var file_telemetry_v1_datasource_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_telemetry_v1_datasource_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_telemetry_v1_datasource_proto_goTypes = []any{
 	(*TelemetryConnection)(nil),                    // 0: telemetry.v1.TelemetryConnection
 	(*TelemetryMapping)(nil),                       // 1: telemetry.v1.TelemetryMapping
@@ -2139,12 +2325,15 @@ var file_telemetry_v1_datasource_proto_goTypes = []any{
 	(*TelemetryDatasourceOption)(nil),              // 24: telemetry.v1.TelemetryDatasourceOption
 	(*ListTelemetryDatasourceOptionsRequest)(nil),  // 25: telemetry.v1.ListTelemetryDatasourceOptionsRequest
 	(*ListTelemetryDatasourceOptionsResponse)(nil), // 26: telemetry.v1.ListTelemetryDatasourceOptionsResponse
-	nil,                           // 27: telemetry.v1.TelemetryConnection.HeadersEntry
-	(*timestamppb.Timestamp)(nil), // 28: google.protobuf.Timestamp
-	(*TelemetryCapabilities)(nil), // 29: telemetry.v1.TelemetryCapabilities
+	(*TelemetryDatasourceName)(nil),                // 27: telemetry.v1.TelemetryDatasourceName
+	(*ListTelemetryDatasourceNamesRequest)(nil),    // 28: telemetry.v1.ListTelemetryDatasourceNamesRequest
+	(*ListTelemetryDatasourceNamesResponse)(nil),   // 29: telemetry.v1.ListTelemetryDatasourceNamesResponse
+	nil,                           // 30: telemetry.v1.TelemetryConnection.HeadersEntry
+	(*timestamppb.Timestamp)(nil), // 31: google.protobuf.Timestamp
+	(*TelemetryCapabilities)(nil), // 32: telemetry.v1.TelemetryCapabilities
 }
 var file_telemetry_v1_datasource_proto_depIdxs = []int32{
-	27, // 0: telemetry.v1.TelemetryConnection.headers:type_name -> telemetry.v1.TelemetryConnection.HeadersEntry
+	30, // 0: telemetry.v1.TelemetryConnection.headers:type_name -> telemetry.v1.TelemetryConnection.HeadersEntry
 	0,  // 1: telemetry.v1.TelemetryDatasourceSpec.connection:type_name -> telemetry.v1.TelemetryConnection
 	1,  // 2: telemetry.v1.TelemetryDatasourceSpec.mapping:type_name -> telemetry.v1.TelemetryMapping
 	2,  // 3: telemetry.v1.TelemetryDatasourceSpec.limits:type_name -> telemetry.v1.TelemetryLimits
@@ -2154,10 +2343,10 @@ var file_telemetry_v1_datasource_proto_depIdxs = []int32{
 	6,  // 7: telemetry.v1.TelemetryDatasourceSpec.tempo:type_name -> telemetry.v1.TelemetryTempoSpec
 	7,  // 8: telemetry.v1.TelemetryDatasourceSpec.link:type_name -> telemetry.v1.TelemetryLinkSpec
 	8,  // 9: telemetry.v1.TelemetryDatasource.spec:type_name -> telemetry.v1.TelemetryDatasourceSpec
-	28, // 10: telemetry.v1.TelemetryDatasource.health_time:type_name -> google.protobuf.Timestamp
-	29, // 11: telemetry.v1.TelemetryDatasource.capabilities:type_name -> telemetry.v1.TelemetryCapabilities
-	28, // 12: telemetry.v1.TelemetryDatasource.create_time:type_name -> google.protobuf.Timestamp
-	28, // 13: telemetry.v1.TelemetryDatasource.update_time:type_name -> google.protobuf.Timestamp
+	31, // 10: telemetry.v1.TelemetryDatasource.health_time:type_name -> google.protobuf.Timestamp
+	32, // 11: telemetry.v1.TelemetryDatasource.capabilities:type_name -> telemetry.v1.TelemetryCapabilities
+	31, // 12: telemetry.v1.TelemetryDatasource.create_time:type_name -> google.protobuf.Timestamp
+	31, // 13: telemetry.v1.TelemetryDatasource.update_time:type_name -> google.protobuf.Timestamp
 	9,  // 14: telemetry.v1.ListTelemetryDatasourcesResponse.items:type_name -> telemetry.v1.TelemetryDatasource
 	9,  // 15: telemetry.v1.GetTelemetryDatasourceResponse.datasource:type_name -> telemetry.v1.TelemetryDatasource
 	8,  // 16: telemetry.v1.CreateTelemetryDatasourceRequest.spec:type_name -> telemetry.v1.TelemetryDatasourceSpec
@@ -2165,30 +2354,33 @@ var file_telemetry_v1_datasource_proto_depIdxs = []int32{
 	8,  // 18: telemetry.v1.UpdateTelemetryDatasourceRequest.spec:type_name -> telemetry.v1.TelemetryDatasourceSpec
 	9,  // 19: telemetry.v1.UpdateTelemetryDatasourceResponse.datasource:type_name -> telemetry.v1.TelemetryDatasource
 	8,  // 20: telemetry.v1.TestTelemetryDatasourceConfigRequest.spec:type_name -> telemetry.v1.TelemetryDatasourceSpec
-	29, // 21: telemetry.v1.TelemetryDatasourceOption.capabilities:type_name -> telemetry.v1.TelemetryCapabilities
+	32, // 21: telemetry.v1.TelemetryDatasourceOption.capabilities:type_name -> telemetry.v1.TelemetryCapabilities
 	2,  // 22: telemetry.v1.TelemetryDatasourceOption.limits:type_name -> telemetry.v1.TelemetryLimits
 	24, // 23: telemetry.v1.ListTelemetryDatasourceOptionsResponse.items:type_name -> telemetry.v1.TelemetryDatasourceOption
-	10, // 24: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasources:input_type -> telemetry.v1.ListTelemetryDatasourcesRequest
-	12, // 25: telemetry.v1.TelemetryDatasourceService.GetTelemetryDatasource:input_type -> telemetry.v1.GetTelemetryDatasourceRequest
-	14, // 26: telemetry.v1.TelemetryDatasourceService.CreateTelemetryDatasource:input_type -> telemetry.v1.CreateTelemetryDatasourceRequest
-	16, // 27: telemetry.v1.TelemetryDatasourceService.UpdateTelemetryDatasource:input_type -> telemetry.v1.UpdateTelemetryDatasourceRequest
-	18, // 28: telemetry.v1.TelemetryDatasourceService.DeleteTelemetryDatasource:input_type -> telemetry.v1.DeleteTelemetryDatasourceRequest
-	20, // 29: telemetry.v1.TelemetryDatasourceService.TestTelemetryDatasourceConfig:input_type -> telemetry.v1.TestTelemetryDatasourceConfigRequest
-	22, // 30: telemetry.v1.TelemetryDatasourceService.TestTelemetryDatasource:input_type -> telemetry.v1.TestTelemetryDatasourceRequest
-	25, // 31: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasourceOptions:input_type -> telemetry.v1.ListTelemetryDatasourceOptionsRequest
-	11, // 32: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasources:output_type -> telemetry.v1.ListTelemetryDatasourcesResponse
-	13, // 33: telemetry.v1.TelemetryDatasourceService.GetTelemetryDatasource:output_type -> telemetry.v1.GetTelemetryDatasourceResponse
-	15, // 34: telemetry.v1.TelemetryDatasourceService.CreateTelemetryDatasource:output_type -> telemetry.v1.CreateTelemetryDatasourceResponse
-	17, // 35: telemetry.v1.TelemetryDatasourceService.UpdateTelemetryDatasource:output_type -> telemetry.v1.UpdateTelemetryDatasourceResponse
-	19, // 36: telemetry.v1.TelemetryDatasourceService.DeleteTelemetryDatasource:output_type -> telemetry.v1.DeleteTelemetryDatasourceResponse
-	21, // 37: telemetry.v1.TelemetryDatasourceService.TestTelemetryDatasourceConfig:output_type -> telemetry.v1.TestTelemetryDatasourceConfigResponse
-	23, // 38: telemetry.v1.TelemetryDatasourceService.TestTelemetryDatasource:output_type -> telemetry.v1.TestTelemetryDatasourceResponse
-	26, // 39: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasourceOptions:output_type -> telemetry.v1.ListTelemetryDatasourceOptionsResponse
-	32, // [32:40] is the sub-list for method output_type
-	24, // [24:32] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	27, // 24: telemetry.v1.ListTelemetryDatasourceNamesResponse.items:type_name -> telemetry.v1.TelemetryDatasourceName
+	10, // 25: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasources:input_type -> telemetry.v1.ListTelemetryDatasourcesRequest
+	12, // 26: telemetry.v1.TelemetryDatasourceService.GetTelemetryDatasource:input_type -> telemetry.v1.GetTelemetryDatasourceRequest
+	14, // 27: telemetry.v1.TelemetryDatasourceService.CreateTelemetryDatasource:input_type -> telemetry.v1.CreateTelemetryDatasourceRequest
+	16, // 28: telemetry.v1.TelemetryDatasourceService.UpdateTelemetryDatasource:input_type -> telemetry.v1.UpdateTelemetryDatasourceRequest
+	18, // 29: telemetry.v1.TelemetryDatasourceService.DeleteTelemetryDatasource:input_type -> telemetry.v1.DeleteTelemetryDatasourceRequest
+	20, // 30: telemetry.v1.TelemetryDatasourceService.TestTelemetryDatasourceConfig:input_type -> telemetry.v1.TestTelemetryDatasourceConfigRequest
+	22, // 31: telemetry.v1.TelemetryDatasourceService.TestTelemetryDatasource:input_type -> telemetry.v1.TestTelemetryDatasourceRequest
+	25, // 32: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasourceOptions:input_type -> telemetry.v1.ListTelemetryDatasourceOptionsRequest
+	28, // 33: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasourceNames:input_type -> telemetry.v1.ListTelemetryDatasourceNamesRequest
+	11, // 34: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasources:output_type -> telemetry.v1.ListTelemetryDatasourcesResponse
+	13, // 35: telemetry.v1.TelemetryDatasourceService.GetTelemetryDatasource:output_type -> telemetry.v1.GetTelemetryDatasourceResponse
+	15, // 36: telemetry.v1.TelemetryDatasourceService.CreateTelemetryDatasource:output_type -> telemetry.v1.CreateTelemetryDatasourceResponse
+	17, // 37: telemetry.v1.TelemetryDatasourceService.UpdateTelemetryDatasource:output_type -> telemetry.v1.UpdateTelemetryDatasourceResponse
+	19, // 38: telemetry.v1.TelemetryDatasourceService.DeleteTelemetryDatasource:output_type -> telemetry.v1.DeleteTelemetryDatasourceResponse
+	21, // 39: telemetry.v1.TelemetryDatasourceService.TestTelemetryDatasourceConfig:output_type -> telemetry.v1.TestTelemetryDatasourceConfigResponse
+	23, // 40: telemetry.v1.TelemetryDatasourceService.TestTelemetryDatasource:output_type -> telemetry.v1.TestTelemetryDatasourceResponse
+	26, // 41: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasourceOptions:output_type -> telemetry.v1.ListTelemetryDatasourceOptionsResponse
+	29, // 42: telemetry.v1.TelemetryDatasourceService.ListTelemetryDatasourceNames:output_type -> telemetry.v1.ListTelemetryDatasourceNamesResponse
+	34, // [34:43] is the sub-list for method output_type
+	25, // [25:34] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_telemetry_v1_datasource_proto_init() }
@@ -2201,13 +2393,14 @@ func file_telemetry_v1_datasource_proto_init() {
 	file_telemetry_v1_datasource_proto_msgTypes[10].OneofWrappers = []any{}
 	file_telemetry_v1_datasource_proto_msgTypes[20].OneofWrappers = []any{}
 	file_telemetry_v1_datasource_proto_msgTypes[25].OneofWrappers = []any{}
+	file_telemetry_v1_datasource_proto_msgTypes[28].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_telemetry_v1_datasource_proto_rawDesc), len(file_telemetry_v1_datasource_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

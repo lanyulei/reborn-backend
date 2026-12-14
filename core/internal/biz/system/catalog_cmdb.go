@@ -13,9 +13,10 @@ var catalogCmdb = []MenuSpec{
 			"/cmdb.v1.CmdbModelService/ListRelationTypes",
 			"/cmdb.v1.CmdbModelService/GetModelView",
 			"/cmdb.v1.CmdbInsightService/ListModelGroups",
+			"/cmdb.v1.CmdbInsightService/ListEnvs",
 		},
 		Elements: []ElementSpec{
-			{Code: "cmdb.model.create", Name: "新建资源类型", Ops: []string{"/cmdb.v1.CmdbModelService/CreateModel", "/cmdb.v1.CmdbInsightService/CreateModelGroup"}},
+			{Code: "cmdb.model.create", Name: "新建资源类型", Ops: []string{"/cmdb.v1.CmdbModelService/CreateModel", "/cmdb.v1.CmdbInsightService/CreateModelGroup", "/cmdb.v1.CmdbInsightService/CreateEnv"}},
 			{Code: "cmdb.model.view", Name: "配置详情布局", Ops: []string{"/cmdb.v1.CmdbModelService/UpdateModelView"}},
 			{
 				Code: "cmdb.model.scope",
@@ -25,8 +26,8 @@ var catalogCmdb = []MenuSpec{
 					"/cmdb.v1.CmdbScopeService/SetRoleScope",
 				},
 			},
-			{Code: "cmdb.model.edit", Name: "编辑资源类型", Ops: []string{"/cmdb.v1.CmdbModelService/UpdateModel", "/cmdb.v1.CmdbInsightService/UpdateModelGroup"}},
-			{Code: "cmdb.model.delete", Name: "删除资源类型", Ops: []string{"/cmdb.v1.CmdbModelService/DeleteModel", "/cmdb.v1.CmdbInsightService/DeleteModelGroup"}},
+			{Code: "cmdb.model.edit", Name: "编辑资源类型", Ops: []string{"/cmdb.v1.CmdbModelService/UpdateModel", "/cmdb.v1.CmdbInsightService/UpdateModelGroup", "/cmdb.v1.CmdbInsightService/UpdateEnv"}},
+			{Code: "cmdb.model.delete", Name: "删除资源类型", Ops: []string{"/cmdb.v1.CmdbModelService/DeleteModel", "/cmdb.v1.CmdbInsightService/DeleteModelGroup", "/cmdb.v1.CmdbInsightService/DeleteEnv"}},
 			{
 				Code: "cmdb.model.field",
 				Name: "维护类型字段",
@@ -49,6 +50,8 @@ var catalogCmdb = []MenuSpec{
 					"/cmdb.v1.CmdbModelService/DeleteRelationType",
 				},
 			},
+			{Code: "cmdb.model.export", Name: "导出模型定义", Ops: []string{"/cmdb.v1.CmdbModelService/ExportSchema"}},
+			{Code: "cmdb.model.import", Name: "导入模型定义", Ops: []string{"/cmdb.v1.CmdbModelService/ImportSchema"}},
 		},
 	},
 	{
@@ -77,6 +80,8 @@ var catalogCmdb = []MenuSpec{
 			"/cmdb.v1.CmdbInsightService/DeleteCIView",
 			"/cmdb.v1.CmdbInsightService/GetOverview",
 			"/cmdb.v1.CmdbInsightService/GetQuality",
+			"/cmdb.v1.CmdbInsightService/ListEnvs",
+			"/cmdb.v1.CmdbInsightService/ListTagSuggestions",
 		},
 		Elements: []ElementSpec{
 			{Code: "cmdb.ci.create", Name: "新建资源", Ops: []string{"/cmdb.v1.CmdbCIService/CreateCI"}},
@@ -108,6 +113,7 @@ var catalogCmdb = []MenuSpec{
 			"/cmdb.v1.CmdbSyncService/ListConflicts",
 			"/cmdb.v1.CmdbSyncService/ListSyncProviders",
 			"/cmdb.v1.CmdbModelService/ListModels",
+			"/cmdb.v1.CmdbInsightService/ListEnvs",
 		},
 		Elements: []ElementSpec{
 			{Code: "cmdb.sync.create", Name: "新建采集源", Ops: []string{"/cmdb.v1.CmdbSyncService/CreateSource"}},

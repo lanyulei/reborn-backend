@@ -26,6 +26,8 @@ type DatasourceDeps struct {
 	// Outbound 出站地址策略（配置 outbound）：数据源地址里的字面 IP / localhost 在保存时就按它拒绝。
 	// 数据面用它自己配置里的同一段 outbound 在每次建立连接时再查解析出的真实地址。
 	Outbound netguard.Policy
+	// Changes 统一变更记录（可为 nil：不记）。
+	Changes *ChangeLog
 }
 
 // DatasourceUsecase 数据源管理（管理面）。
@@ -201,6 +203,7 @@ func (uc *DatasourceUsecase) Create(ctx context.Context, caller Caller, in Datas
 	if err := uc.d.Repo.Create(ctx, ds, secrets, caller.UserID); err != nil {
 		return nil, err
 	}
+	uc.d.Changes.record(ctx, auditObjectDatasource, id, ds.Name, auditCreate, nil, datasourceSnapshot(ds))
 	return uc.Get(ctx, id)
 }
 
@@ -234,6 +237,9 @@ func (uc *DatasourceUsecase) Update(ctx context.Context, caller Caller, id strin
 	if err := uc.d.Repo.Update(ctx, ds, secrets, caller.UserID); err != nil {
 		return nil, err
 	}
+	// 快照里的 has_secret 按保存后的状态算：认证方式不是「无」，且这次传了凭据或沿用了已保存的。
+	ds.HasSecret = cur.Signal != tc.SignalLink && in.Spec.Connection.AuthType != tc.AuthNone && (in.Secret != nil || cur.HasSecret)
+	uc.d.Changes.record(ctx, auditObjectDatasource, id, ds.Name, auditUpdate, datasourceSnapshot(cur), datasourceSnapshot(ds))
 	return uc.Get(ctx, id)
 }
 
@@ -368,7 +374,24 @@ func (uc *DatasourceUsecase) updatedSecrets(ctx context.Context, cur *Datasource
 // Delete 删除数据源；仍被范围规则 / 关联规则 / 保存的查询引用时返回 ErrDatasourceInUse（说明被谁引用）。
 // 引用检查与删除在仓储的同一个事务里。
 func (uc *DatasourceUsecase) Delete(ctx context.Context, caller Caller, id string) error {
-	return uc.d.Repo.Delete(ctx, id, caller.UserID)
+	cur, err := uc.d.Repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := uc.d.Repo.Delete(ctx, id, caller.UserID); err != nil {
+		return err
+	}
+	uc.d.Changes.record(ctx, auditObjectDatasource, id, cur.Name, auditDelete, datasourceSnapshot(cur), nil)
+	return nil
+}
+
+// Names 数据源名称清单：全部未删除的数据源（含停用的，不受调用者数据范围限制），只有 id、名称、信号、类型与启用状态；
+// signal 为 0 不过滤。给配置页（范围规则、关联规则、脱敏规则、查询审计）的下拉用。
+func (uc *DatasourceUsecase) Names(ctx context.Context, signal int32) ([]*DatasourceName, error) {
+	if signal != 0 && !tc.ValidSignal(signal) {
+		return nil, invalid("signal must be 1 (log), 2 (trace) or 3 (link)")
+	}
+	return uc.d.Repo.ListNames(ctx, signal)
 }
 
 // TestConfig 测试尚未保存的配置：做与 Create 相同的校验后，以内联数据源（tc.InlineDatasource）经数据面的

@@ -8,6 +8,7 @@ import (
 	bizoncall "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
+	biztelemetry "github.com/lanyulei/reborn/backend/core/internal/biz/telemetry"
 )
 
 // NewAuditModules 接入统一变更记录（audit_event）的全部模块：审计中心「变更记录」页的模块筛选项、对象类型与
@@ -29,5 +30,6 @@ func NewAuditModules() bizaudit.Modules {
 		bizoncall.AuditModule(),
 		bizcicd.AuditModule(),
 		bizcost.AuditModule(),
+		biztelemetry.AuditModule(),
 	}
 }

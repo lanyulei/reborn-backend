@@ -18,11 +18,12 @@ type SavedQueryUsecase struct {
 	dir         Directory
 	datasources DatasourceRepo
 	scopes      *ScopeCalculator
+	changes     *ChangeLog
 }
 
 // NewSavedQueryUsecase new a SavedQueryUsecase.
-func NewSavedQueryUsecase(repo SavedQueryRepo, roles RoleSource, dir Directory, datasources DatasourceRepo, scopes *ScopeCalculator) *SavedQueryUsecase {
-	return &SavedQueryUsecase{repo: repo, roles: roles, dir: dir, datasources: datasources, scopes: scopes}
+func NewSavedQueryUsecase(repo SavedQueryRepo, roles RoleSource, dir Directory, datasources DatasourceRepo, scopes *ScopeCalculator, changes *ChangeLog) *SavedQueryUsecase {
+	return &SavedQueryUsecase{repo: repo, roles: roles, dir: dir, datasources: datasources, scopes: scopes, changes: changes}
 }
 
 const maxSavedQueryNameRunes = 64
@@ -183,6 +184,7 @@ func (uc *SavedQueryUsecase) Create(ctx context.Context, caller Caller, q *Saved
 	if err := uc.repo.Create(ctx, q); err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectSavedQuery, id, q.Name, auditCreate, nil, savedQuerySnapshot(q))
 	return uc.reload(ctx, id, caller.UserID, admin)
 }
 
@@ -232,13 +234,19 @@ func (uc *SavedQueryUsecase) Update(ctx context.Context, caller Caller, q *Saved
 	if err := uc.repo.Update(ctx, q); err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectSavedQuery, q.ID, q.Name, auditUpdate, savedQuerySnapshot(cur), savedQuerySnapshot(q))
 	return uc.reload(ctx, q.ID, caller.UserID, admin)
 }
 
 // Delete 删除保存的查询；权限口径同 Update。
 func (uc *SavedQueryUsecase) Delete(ctx context.Context, caller Caller, id string) error {
-	if _, _, err := uc.editable(ctx, caller.UserID, id); err != nil {
+	cur, _, err := uc.editable(ctx, caller.UserID, id)
+	if err != nil {
 		return err
 	}
-	return uc.repo.Delete(ctx, id)
+	if err := uc.repo.Delete(ctx, id); err != nil {
+		return err
+	}
+	uc.changes.record(ctx, auditObjectSavedQuery, id, cur.Name, auditDelete, savedQuerySnapshot(cur), nil)
+	return nil
 }

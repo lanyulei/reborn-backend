@@ -21,6 +21,7 @@ var auditModule = auditevent.MustModule("cmdb", "资源管理",
 		{Type: AuditTargetField, Name: "模型字段"},
 		{Type: AuditTargetRelationType, Name: "关系类型"},
 		{Type: AuditTargetUniqueRule, Name: "唯一校验规则"},
+		{Type: AuditTargetEnv, Name: "环境"},
 	},
 	[]auditevent.Action{
 		{Code: AuditActionCreate, Name: "新建"},
@@ -38,6 +39,7 @@ const (
 	AuditTargetField        = "field"
 	AuditTargetRelationType = "relation_type"
 	AuditTargetUniqueRule   = "unique_rule"
+	AuditTargetEnv          = "env"
 
 	AuditActionCreate = "create"
 	AuditActionUpdate = "update"
@@ -167,6 +169,9 @@ func fieldAuditMap(f *Field) map[string]any {
 	}
 	if f.Rule.MaxLen != nil {
 		rule["maxLen"] = *f.Rule.MaxLen
+	}
+	if f.Rule.Default != nil {
+		rule["default"] = cloneValue(f.Rule.Default)
 	}
 	return map[string]any{
 		"name": f.Name, "type": f.Type, "required": f.Required, "unique": f.Unique,

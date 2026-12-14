@@ -3,6 +3,7 @@ package biz
 import (
 	"cmp"
 	"context"
+	"math/big"
 	"slices"
 	"time"
 
@@ -24,11 +25,12 @@ const (
 	maxTrendMonths = 36
 	maxRangeDays   = 366
 	// maxResourceDays 资源成本的范围更小：它按明细汇总（不走按天汇总表），范围越大扫的行越多。
-	maxResourceDays   = 92
-	defaultTrendLimit = 8
-	defaultBreakLimit = 20
-	defaultCIMonths   = 6
-	forecastWindow    = 7
+	maxResourceDays     = 92
+	defaultTrendLimit   = 8
+	defaultBreakLimit   = 20
+	defaultCompareLimit = 20
+	defaultCIMonths     = 6
+	forecastWindow      = 7
 	// ExportMaxRows 一次导出资源成本至多的行数。
 	ExportMaxRows = 10000
 )
@@ -47,12 +49,13 @@ type Filter struct {
 
 // ReportDeps 报表用例的依赖。
 type ReportDeps struct {
-	Reports  ReportRepo
-	Accounts AccountRepo
-	Periods  PeriodRepo
-	Perms    Permissions
-	Depts    Depts
-	Txs      txrun.Manager
+	Reports   ReportRepo
+	Accounts  AccountRepo
+	Periods   PeriodRepo
+	Anomalies AnomalyRepo
+	Perms     Permissions
+	Depts     Depts
+	Txs       txrun.Manager
 }
 
 // ReportUsecase 成本报表。
@@ -64,7 +67,8 @@ type ReportUsecase struct{ d ReportDeps }
 // NewReportUsecase new a ReportUsecase.
 func NewReportUsecase(d ReportDeps) (*ReportUsecase, error) {
 	if err := deps.Require("cost report usecase", map[string]any{
-		"Reports": d.Reports, "Accounts": d.Accounts, "Periods": d.Periods, "Perms": d.Perms, "Depts": d.Depts, "Txs": d.Txs,
+		"Reports": d.Reports, "Accounts": d.Accounts, "Periods": d.Periods, "Anomalies": d.Anomalies, "Perms": d.Perms,
+		"Depts": d.Depts, "Txs": d.Txs,
 	}); err != nil {
 		return nil, err
 	}
@@ -182,6 +186,8 @@ type Overview struct {
 	MissingDays int32
 	// Locked 这个月的账期已锁定。
 	Locked bool
+	// Anomalies 这个月里待处理的费用异常数（按调用者的数据范围）。
+	Anomalies int64
 }
 
 // Overview 某个月（零值 = 当前月）的概览。
@@ -218,6 +224,13 @@ func (uc *ReportUsecase) Overview(ctx context.Context, userID string, month time
 		return nil, err
 	}
 	out.Locked = len(locked) > 0
+	aq := AnomalyQuery{Status: AnomalyOpen, Start: month, End: monthEnd}
+	if !sc.all {
+		aq.Dims, aq.DeptKeys = []int32{DimDept}, sc.deptKeys()
+	}
+	if out.Anomalies, err = uc.d.Anomalies.Count(ctx, aq); err != nil {
+		return nil, err
+	}
 	q, err := uc.query(ctx, sc, Filter{Currency: currency}, month, month.AddDate(0, 1, -1))
 	if err != nil {
 		return nil, err
@@ -264,12 +277,21 @@ func (uc *ReportUsecase) Overview(ctx context.Context, userID string, month time
 	return out, nil
 }
 
-// forecastMonth 月末预测 = 月初至今 + 最近至多 forecastWindow 天「用量类」费用的日均 × 剩余天数。
-// 只用用量类：包年包月的购买、退款、调账是一次性的，摊进日均会把预测带偏。q 是整月的查询条件。
+// forecastMonth 月末预测。两种算法，按上个月有没有可参照的数据选：
+//   - 按上月曲线形状：上月同样到 dataDay 这一天为止的用量类费用占上月用量类全月的比例 r，本月月初至今的用量类
+//     费用 ÷ r 就是本月用量类的全月估计，再加上本月已发生的非用量类费用。月内有固定节奏（周末低、月中结算）的
+//     账单比日均外推准；要求上月完整、到这一天为止的部分至少占全月的 forecastShapeMinShare，且本月已有
+//     forecastShapeMinDays 天数据，否则比例太不稳。
+//   - 日均外推（退路）：月初至今 + 最近至多 forecastWindow 天用量类费用的日均 × 剩余天数。
+//
+// 两种都只用用量类费用外推：包年包月的购买、退款、调账是一次性的，摊进去会把预测带偏。q 是整月的查询条件。
 func forecastMonth(ctx context.Context, reports ReportRepo, q Query, dataDay time.Time, mtd Amount) (Amount, error) {
 	remaining := q.End.Day() - dataDay.Day()
 	if remaining <= 0 {
 		return mtd, nil
+	}
+	if fc, ok, err := forecastByShape(ctx, reports, q, dataDay, mtd); err != nil || ok {
+		return fc, err
 	}
 	w := q
 	w.ChargeUsageOnly = true
@@ -285,6 +307,50 @@ func forecastMonth(ctx context.Context, reports ReportRepo, q Query, dataDay tim
 		usage = 0
 	}
 	return mtd + usage/Amount(daysBetween(w.Start, w.End))*Amount(remaining), nil
+}
+
+const (
+	// forecastShapeMinDays 按上月形状预测至少要有这么多天的本月数据。
+	forecastShapeMinDays = 3
+	// forecastShapeMinShare 上月到同一天为止的用量类费用至少占上月全月的百分比，低于它不用形状法。
+	forecastShapeMinShare = 25
+)
+
+// forecastByShape 按上月曲线形状预测；ok=false 表示条件不满足（上月没有数据、比例太小、本月数据太少）。
+func forecastByShape(ctx context.Context, reports ReportRepo, q Query, dataDay time.Time, mtd Amount) (Amount, bool, error) {
+	if dataDay.Day() < forecastShapeMinDays {
+		return 0, false, nil
+	}
+	prev := q
+	prev.ChargeUsageOnly = true
+	prev.Start = q.Start.AddDate(0, -1, 0)
+	prev.End = q.Start.AddDate(0, 0, -1)
+	prevTotal, err := reports.Sum(ctx, prev)
+	if err != nil || prevTotal <= 0 {
+		return 0, false, err
+	}
+	toDay := prev
+	if toDay.End = prev.Start.AddDate(0, 0, dataDay.Day()-1); toDay.End.After(prev.End) {
+		toDay.End = prev.End
+	}
+	prevToDay, err := reports.Sum(ctx, toDay)
+	if err != nil || prevToDay <= 0 || percentOf(prevToDay, prevTotal) < forecastShapeMinShare || prevToDay >= prevTotal {
+		return 0, false, err
+	}
+	cur := q
+	cur.ChargeUsageOnly = true
+	cur.End = dataDay
+	usage, err := reports.Sum(ctx, cur)
+	if err != nil || usage <= 0 {
+		return 0, false, err
+	}
+	// 本月用量类全月估计 = usage × prevTotal / prevToDay；用大数算，金额相乘会超出 int64。
+	est := new(big.Int).Mul(big.NewInt(int64(usage)), big.NewInt(int64(prevTotal)))
+	est.Quo(est, big.NewInt(int64(prevToDay)))
+	if !est.IsInt64() {
+		return 0, false, nil
+	}
+	return mtd - usage + Amount(est.Int64()), true, nil
 }
 
 // Point 走势里的一个点。
@@ -528,6 +594,120 @@ func (uc *ReportUsecase) Breakdown(ctx context.Context, userID string, start, en
 	return out, nil
 }
 
+// 对比期的取法。
+const (
+	ComparePrevious  int32 = 1
+	CompareLastMonth int32 = 2
+	CompareLastYear  int32 = 3
+)
+
+// CompareItem 期间对比里的一项。
+type CompareItem struct {
+	Key    string
+	Name   string
+	Amount Amount
+	Base   Amount
+}
+
+// Compare 期间对比的结果。
+type Compare struct {
+	Currency           string
+	BaseStart, BaseEnd time.Time
+	Items              []CompareItem
+	Total, BaseTotal   Amount
+}
+
+// basePeriod 对比期：紧邻的前一个等长周期；或起止各往前一个月 / 一年（整月的范围保持整月，日期不存在时取月末）。
+func basePeriod(start, end time.Time, mode int32) (time.Time, time.Time) {
+	switch mode {
+	case CompareLastMonth, CompareLastYear:
+		months := -1
+		if mode == CompareLastYear {
+			months = -12
+		}
+		wholeMonths := start.Day() == 1 && end.AddDate(0, 0, 1).Day() == 1
+		bs := shiftMonths(start, months)
+		be := shiftMonths(end, months)
+		if wholeMonths {
+			be = MonthStart(end).AddDate(0, months+1, -1)
+		}
+		return bs, be
+	}
+	n := daysBetween(start, end)
+	return start.AddDate(0, 0, -n), start.AddDate(0, 0, -1)
+}
+
+// shiftMonths 往前 / 后 months 个月；目标月没有这一天时取目标月的月末（time.AddDate 会溢出到下个月）。
+func shiftMonths(d time.Time, months int) time.Time {
+	m := MonthStart(d).AddDate(0, months, 0)
+	last := m.AddDate(0, 1, -1)
+	if d.Day() > last.Day() {
+		return last
+	}
+	return time.Date(m.Year(), m.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// Compare 按一个维度把本期与对比期的金额并排，变化额的绝对值大的在前；前 limit 项之外合并成 KeyOther，
+// 保证各项之和恒等于合计。
+func (uc *ReportUsecase) Compare(ctx context.Context, userID string, start, end time.Time, dim, mode int32, limit int, f Filter) (*Compare, error) {
+	sc, err := uc.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRange(start, end, maxRangeDays); err != nil {
+		return nil, err
+	}
+	if dim == DimAccount && !sc.all {
+		return nil, ErrForbidden
+	}
+	if mode == 0 {
+		mode = ComparePrevious
+	}
+	q, err := uc.query(ctx, sc, f, start, end)
+	if err != nil {
+		return nil, err
+	}
+	base := q
+	base.Start, base.End = basePeriod(start, end, mode)
+	if limit <= 0 {
+		limit = defaultCompareLimit
+	}
+	out := &Compare{Currency: q.Currency, BaseStart: base.Start, BaseEnd: base.End}
+	if out.Total, err = uc.d.Reports.Sum(ctx, q); err != nil {
+		return nil, err
+	}
+	if out.BaseTotal, err = uc.d.Reports.Sum(ctx, base); err != nil {
+		return nil, err
+	}
+	rows, err := uc.d.Reports.Compare(ctx, q, base, dim, limit)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(rows))
+	for _, r := range rows {
+		keys = append(keys, r.Key)
+	}
+	names, err := uc.names(ctx, dim, keys)
+	if err != nil {
+		return nil, err
+	}
+	out.Items = make([]CompareItem, 0, len(rows)+1)
+	rest, baseRest := out.Total, out.BaseTotal
+	for _, r := range rows {
+		name := names[r.Key]
+		if name == "" {
+			name = r.Name
+		}
+		out.Items = append(out.Items, CompareItem{Key: outputKey(dim, r.Key), Name: name, Amount: r.Amount, Base: r.Base})
+		rest -= r.Amount
+		baseRest -= r.Base
+	}
+	if len(rows) >= limit && (rest != 0 || baseRest != 0) {
+		out.Items = append(out.Items, CompareItem{Key: KeyOther, Amount: rest, Base: baseRest})
+	}
+	return out, nil
+}
+
 // ResourceRow 资源成本列表的一行。
 type ResourceRow struct {
 	ResourceCost
@@ -672,4 +852,109 @@ func (uc *ReportUsecase) Options(ctx context.Context, userID string) (*FilterOpt
 // CanViewAll 报告调用者能否看全部成本。
 func (uc *ReportUsecase) CanViewAll(ctx context.Context, userID string) (bool, error) {
 	return uc.d.Perms.CanViewAll(ctx, userID)
+}
+
+// 未分摊分析每个拆分维度、资源列表与标签键的条数上限与缺省值。
+const (
+	defaultUnallocatedLimit = 10
+	maxUnallocatedLimit     = 50
+)
+
+// Unallocated 未分摊分析的结果。
+type Unallocated struct {
+	Currency string
+	// Total 未分摊金额；AllTotal 同期全部成本。
+	Total, AllTotal Amount
+	// Resources 范围内有费用的未分摊资源数。
+	Resources int64
+	// ByAccount / ByService / ByRegion 未分摊金额的拆分（超出上限的合并成 KeyOther）。
+	ByAccount, ByService, ByRegion []BreakdownItem
+	// TopResources 金额最高的未分摊资源。
+	TopResources []ResourceRow
+	// Tags 未分摊资源上出现的云标签键。
+	Tags []TagKeyCount
+}
+
+// Unallocated 未分摊分析：没有归到任何部门的成本从哪些账号 / 产品 / 地域来、落在哪些资源上、这些资源带什么标签，
+// 用来决定该补哪条分摊规则。只有「查看全部成本」的人能看（未分摊的部分不属于任何部门范围）。
+// 拆分查按天汇总表；资源与标签键按明细汇总，范围与资源成本一样至多 maxResourceDays 天。
+func (uc *ReportUsecase) Unallocated(ctx context.Context, userID string, start, end time.Time, currency string, limit int) (*Unallocated, error) {
+	sc, err := uc.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !sc.all {
+		return nil, ErrForbidden
+	}
+	if err := checkRange(start, end, maxResourceDays); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = defaultUnallocatedLimit
+	}
+	limit = min(limit, maxUnallocatedLimit)
+	q, err := uc.query(ctx, sc, Filter{Currency: currency, Unallocated: true}, start, end)
+	if err != nil {
+		return nil, err
+	}
+	out := &Unallocated{Currency: q.Currency}
+	if out.Total, err = uc.d.Reports.Sum(ctx, q); err != nil {
+		return nil, err
+	}
+	all := q
+	all.DeptKeys = nil
+	if out.AllTotal, err = uc.d.Reports.Sum(ctx, all); err != nil {
+		return nil, err
+	}
+	for _, g := range []struct {
+		dim int32
+		dst *[]BreakdownItem
+	}{{DimAccount, &out.ByAccount}, {DimService, &out.ByService}, {DimRegion, &out.ByRegion}} {
+		if *g.dst, err = uc.breakdownItems(ctx, q, g.dim, limit, out.Total); err != nil {
+			return nil, err
+		}
+	}
+	items, total, err := uc.d.Reports.Resources(ctx, q, "", 1, int64(limit))
+	if err != nil {
+		return nil, err
+	}
+	out.Resources = total
+	out.TopResources = make([]ResourceRow, len(items))
+	for i, it := range items {
+		out.TopResources[i] = ResourceRow{ResourceCost: *it}
+	}
+	if out.Tags, err = uc.d.Reports.UnallocatedTagKeys(ctx, q, limit); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// breakdownItems q 范围内按 dim 拆分的前 limit 项（带展示名），其余合并成 KeyOther，各项之和恒等于 total。
+func (uc *ReportUsecase) breakdownItems(ctx context.Context, q Query, dim int32, limit int, total Amount) ([]BreakdownItem, error) {
+	rows, _, err := uc.d.Reports.Breakdown(ctx, q, dim, limit)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(rows))
+	for _, r := range rows {
+		keys = append(keys, r.Key)
+	}
+	names, err := uc.names(ctx, dim, keys)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BreakdownItem, 0, len(rows)+1)
+	rest := total
+	for _, r := range rows {
+		name := names[r.Key]
+		if name == "" {
+			name = r.Name
+		}
+		out = append(out, BreakdownItem{Key: outputKey(dim, r.Key), Name: name, Amount: r.Amount})
+		rest -= r.Amount
+	}
+	if len(rows) >= limit && rest != 0 {
+		out = append(out, BreakdownItem{Key: KeyOther, Amount: rest})
+	}
+	return out, nil
 }

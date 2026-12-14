@@ -47,7 +47,7 @@ func (c collectorCatalogStub) Collectors(context.Context) ([]biz.CollectorPlugin
 // newProviderService 组装只用于「可用提供方」的同步 service（该接口不碰资源与数据范围）。
 func newProviderService(plugins biz.PluginCatalog) *CmdbSyncService {
 	store := testfake.NewSyncStore()
-	uc := biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), &testfake.FakeSealer{Enabled: true}, plugins)
+	uc := biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), &testfake.FakeSealer{Enabled: true}, plugins, nil)
 	return NewCmdbSyncService(uc, nil, nil)
 }
 

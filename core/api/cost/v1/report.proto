@@ -38,6 +38,28 @@ service CostReportService {
     };
     option (system.v1.title) = "查询成本构成";
   }
+  // QueryCostCompare 期间对比：一段日期内按一个维度的金额与对比期（前一个等长周期 / 上月同期 / 去年同期）的金额，
+  // 按变化额的绝对值从大到小列出前几项，其余合并为「其它」。用来回答「这段时间的钱比上期多在哪里」。
+  rpc QueryCostCompare(QueryCostCompareRequest) returns (QueryCostCompareResponse) {
+    option (system.v1.perm) = "cost.report.query_compare";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cost/compare:query"
+      body: "*"
+    };
+    option (system.v1.title) = "查询成本期间对比";
+  }
+  // QueryCostUnallocated 未分摊分析：一段日期内没有归到任何部门的成本按账号 / 产品 / 地域的拆分、金额最高的未分摊资源
+  // 与这些资源上出现的云标签键。需要「查看全部成本」。用来找出该补哪条分摊规则。
+  rpc QueryCostUnallocated(QueryCostUnallocatedRequest) returns (QueryCostUnallocatedResponse) {
+    option (system.v1.perm) = "cost.report.query_unallocated";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cost/unallocated:query"
+      body: "*"
+    };
+    option (system.v1.title) = "查询未分摊成本";
+  }
   // ListCostResources 一段日期内各资源的成本（金额高的在前）。日期范围至多 92 天。
   rpc ListCostResources(ListCostResourcesRequest) returns (ListCostResourcesResponse) {
     option (system.v1.perm) = "cost.report.list_resources";
@@ -171,6 +193,8 @@ message GetCostOverviewResponse {
   int32 missing_days = 12;
   // locked 这个月的账期已锁定（数字与部门归属不再变化）。
   bool locked = 13;
+  // anomalies 这个月里待处理的费用异常数（按调用者的数据范围：没有「查看全部成本」的只算本人部门维度的）。
+  int32 anomalies = 14;
 }
 
 // QueryCostTrendRequest 是查询成本走势的请求。
@@ -269,6 +293,102 @@ message QueryCostBreakdownResponse {
   // total 本期全部合计（含没有列出的项）；prev_total 上一个等长周期的合计。
   string total = 3;
   string prev_total = 4;
+}
+
+// QueryCostCompareRequest 是查询期间对比的请求。
+message QueryCostCompareRequest {
+  // start 起始计费日（YYYY-MM-DD，含）。
+  string start = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // end 结束计费日（YYYY-MM-DD，含）；至多 366 天。
+  string end = 2 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // group_by 维度：1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式。
+  int32 group_by = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 7
+  }];
+  // compare 对比期：1 紧邻的前一个等长周期（缺省）/ 2 上月同期（起止各往前一个月）/ 3 去年同期（起止各往前一年）。
+  int32 compare = 4 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      1,
+      2,
+      3
+    ]
+  }];
+  // limit 返回变化最大的前几项（1-200，缺省 20），其余合并为一项，key 为 "__other__"。
+  int32 limit = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }];
+  // filter 筛选条件。
+  CostFilter filter = 6;
+}
+
+// CostCompareItem 期间对比里的一项。
+message CostCompareItem {
+  // key 维度取值；name 展示名。
+  string key = 1;
+  string name = 2;
+  // amount 本期金额；base_amount 对比期金额；delta 变化额（amount - base_amount）。
+  string amount = 3;
+  string base_amount = 4;
+  string delta = 5;
+}
+
+// QueryCostCompareResponse 是查询期间对比的响应。
+message QueryCostCompareResponse {
+  // currency 本次统计的币种。
+  string currency = 1;
+  // base_start / base_end 对比期的起止计费日。
+  string base_start = 2;
+  string base_end = 3;
+  // items 各项（变化额的绝对值从大到小）。
+  repeated CostCompareItem items = 4;
+  // total 本期全部合计；base_total 对比期全部合计。
+  string total = 5;
+  string base_total = 6;
+}
+
+// QueryCostUnallocatedRequest 是未分摊分析的请求。
+message QueryCostUnallocatedRequest {
+  // start 起始计费日（YYYY-MM-DD，含）。
+  string start = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // end 结束计费日（YYYY-MM-DD，含）；至多 92 天（资源部分按明细汇总）。
+  string end = 2 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // currency 币种；缺省取金额最大的那个币种。
+  string currency = 3 [(buf.validate.field).string = {pattern: "^([A-Z]{3})?$"}];
+  // limit 每个拆分维度、资源列表与标签键各返回前几项（1-50，缺省 10）。
+  int32 limit = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 50
+  }];
+}
+
+// CostUnallocatedTag 未分摊资源上出现的一个云标签键。
+message CostUnallocatedTag {
+  // key 标签键。
+  string key = 1;
+  // resources 带这个标签键的未分摊资源数。
+  int64 resources = 2;
+}
+
+// QueryCostUnallocatedResponse 是未分摊分析的响应。
+message QueryCostUnallocatedResponse {
+  // currency 本次统计的币种。
+  string currency = 1;
+  // total 未分摊金额；all_total 同期全部成本（算占比用）。
+  string total = 2;
+  string all_total = 3;
+  // resources 未分摊的资源数（范围内有费用的）。
+  int64 resources = 4;
+  // by_account / by_service / by_region 未分摊金额按账单账号 / 产品 / 地域的拆分（金额高的在前，超出 limit 的合并为 "__other__"）。
+  repeated CostBreakdownItem by_account = 5;
+  repeated CostBreakdownItem by_service = 6;
+  repeated CostBreakdownItem by_region = 7;
+  // top_resources 金额最高的未分摊资源。
+  repeated CostResource top_resources = 8;
+  // tags 未分摊资源上出现的云标签键（带该键的资源数多的在前）：按标签建规则时参考。
+  repeated CostUnallocatedTag tags = 9;
 }
 
 // ListCostResourcesRequest 是查询资源成本的请求。

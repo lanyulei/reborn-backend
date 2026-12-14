@@ -36,7 +36,7 @@ type CostBudgetSpec struct {
 	ScopeId string `protobuf:"bytes,3,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
 	// currency 币种（ISO 4217），缺省 CNY；只统计该币种的账单。
 	Currency string `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
-	// amount 月度额度（十进制文本，大于 0，至多 6 位小数）。
+	// amount 一个周期的额度（十进制文本，大于 0，至多 6 位小数）。
 	Amount string `protobuf:"bytes,5,opt,name=amount,proto3" json:"amount,omitempty"`
 	// thresholds 告警阈值（占预算的百分比，1-1000，至多 5 档），缺省 80 与 100。
 	Thresholds []int32 `protobuf:"varint,6,rep,packed,name=thresholds,proto3" json:"thresholds,omitempty"`
@@ -47,7 +47,9 @@ type CostBudgetSpec struct {
 	// enabled 是否启用。
 	Enabled bool `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	// description 备注，至多 255 字符。
-	Description   string `protobuf:"bytes,10,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,10,opt,name=description,proto3" json:"description,omitempty"`
+	// period 预算周期：1 按月（缺省）/ 2 按季度（自然季度）/ 3 按年（自然年）；额度按周期计。创建后不可修改。
+	Period        int32 `protobuf:"varint,11,opt,name=period,proto3" json:"period,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -152,6 +154,13 @@ func (x *CostBudgetSpec) GetDescription() string {
 	return ""
 }
 
+func (x *CostBudgetSpec) GetPeriod() int32 {
+	if x != nil {
+		return x.Period
+	}
+	return 0
+}
+
 // CostBudget 预算。
 type CostBudget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -161,16 +170,20 @@ type CostBudget struct {
 	Spec *CostBudgetSpec `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
 	// scope_name 范围的展示名（账号名 / 部门名；对象已删除时为空）。
 	ScopeName string `protobuf:"bytes,3,opt,name=scope_name,json=scopeName,proto3" json:"scope_name,omitempty"`
-	// month 统计的月份（YYYY-MM，当前月）；data_day 数据截至的计费日。
+	// month 本期的起始月份（YYYY-MM）；data_day 数据截至的计费日。
 	Month   string `protobuf:"bytes,4,opt,name=month,proto3" json:"month,omitempty"`
 	DataDay string `protobuf:"bytes,5,opt,name=data_day,json=dataDay,proto3" json:"data_day,omitempty"`
-	// spent 当月已发生的应付金额；forecast 月末预测。
+	// spent 本期已发生的应付金额；forecast 期末预测。
 	Spent    string `protobuf:"bytes,6,opt,name=spent,proto3" json:"spent,omitempty"`
 	Forecast string `protobuf:"bytes,7,opt,name=forecast,proto3" json:"forecast,omitempty"`
 	// version 乐观锁版本号。
 	Version int64 `protobuf:"varint,8,opt,name=version,proto3" json:"version,omitempty"`
 	// update_time 最近修改时间。
-	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	// period_start 本期第一天（YYYY-MM-DD）。
+	PeriodStart string `protobuf:"bytes,10,opt,name=period_start,json=periodStart,proto3" json:"period_start,omitempty"`
+	// period_end 本期最后一天（YYYY-MM-DD）。
+	PeriodEnd     string `protobuf:"bytes,11,opt,name=period_end,json=periodEnd,proto3" json:"period_end,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -266,6 +279,20 @@ func (x *CostBudget) GetUpdateTime() *timestamppb.Timestamp {
 		return x.UpdateTime
 	}
 	return nil
+}
+
+func (x *CostBudget) GetPeriodStart() string {
+	if x != nil {
+		return x.PeriodStart
+	}
+	return ""
+}
+
+func (x *CostBudget) GetPeriodEnd() string {
+	if x != nil {
+		return x.PeriodEnd
+	}
+	return ""
 }
 
 // ListCostBudgetsRequest 是查询预算的请求。
@@ -640,7 +667,7 @@ var File_cost_v1_budget_proto protoreflect.FileDescriptor
 
 const file_cost_v1_budget_proto_rawDesc = "" +
 	"\n" +
-	"\x14cost/v1/budget.proto\x12\acost.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x86\x04\n" +
+	"\x14cost/v1/budget.proto\x12\acost.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xad\x04\n" +
 	"\x0eCostBudgetSpec\x12\x1d\n" +
 	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12*\n" +
 	"\n" +
@@ -655,7 +682,9 @@ const file_cost_v1_budget_proto_rawDesc = "" +
 	"\x0fnotify_user_ids\x18\b \x03(\tB\x0f\xbaH\f\x92\x01\t\x10\x14\"\x05r\x03\xb0\x01\x01R\rnotifyUserIds\x12\x18\n" +
 	"\aenabled\x18\t \x01(\bR\aenabled\x12*\n" +
 	"\vdescription\x18\n" +
-	" \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\"\xa2\x02\n" +
+	" \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x12%\n" +
+	"\x06period\x18\v \x01(\x05B\r\xbaH\n" +
+	"\x1a\b0\x000\x010\x020\x03R\x06period\"\xe4\x02\n" +
 	"\n" +
 	"CostBudget\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12+\n" +
@@ -668,7 +697,11 @@ const file_cost_v1_budget_proto_rawDesc = "" +
 	"\bforecast\x18\a \x01(\tR\bforecast\x12\x18\n" +
 	"\aversion\x18\b \x01(\x03R\aversion\x12;\n" +
 	"\vupdate_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"\x18\n" +
+	"updateTime\x12!\n" +
+	"\fperiod_start\x18\n" +
+	" \x01(\tR\vperiodStart\x12\x1d\n" +
+	"\n" +
+	"period_end\x18\v \x01(\tR\tperiodEnd\"\x18\n" +
 	"\x16ListCostBudgetsRequest\"D\n" +
 	"\x17ListCostBudgetsResponse\x12)\n" +
 	"\x05items\x18\x01 \x03(\v2\x13.cost.v1.CostBudgetR\x05items\"N\n" +

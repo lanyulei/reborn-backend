@@ -17,7 +17,7 @@ const (
 )
 
 // uniqueRuleFieldTypes 可作为唯一字段的数据类型：取值有稳定文本形式的标量。
-// float（精度）、bool（只有两个取值）、json（非标量）不允许。
+// float（精度）、bool（只有两个取值）、json / multi_enum（非标量）不允许。
 var uniqueRuleFieldTypes = map[string]bool{
 	FieldTypeString: true, FieldTypeInt: true, FieldTypeEnum: true,
 	FieldTypeDatetime: true, FieldTypeIP: true, FieldTypeRef: true,

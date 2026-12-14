@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -25,12 +26,66 @@ func withActor(ctx context.Context) context.Context {
 // CmdbInsightService 实现 CmdbInsightServiceServer：模型分组、收藏、运营概览、模型变更审计。
 type CmdbInsightService struct {
 	uc    *biz.InsightUsecase
+	envs  *biz.EnvUsecase
 	guard scopeGuard
+	log   *slog.Logger
 }
 
 // NewCmdbInsightService new a CmdbInsightService.
-func NewCmdbInsightService(uc *biz.InsightUsecase, scopes *biz.ScopeUsecase) *CmdbInsightService {
-	return &CmdbInsightService{uc: uc, guard: newScopeGuard(scopes)}
+func NewCmdbInsightService(uc *biz.InsightUsecase, envs *biz.EnvUsecase, scopes *biz.ScopeUsecase, logger *slog.Logger) *CmdbInsightService {
+	return &CmdbInsightService{uc: uc, envs: envs, guard: newScopeGuard(scopes), log: logger}
+}
+
+// ListEnvs implements proto CmdbInsightService/ListEnvs.
+func (s *CmdbInsightService) ListEnvs(ctx context.Context, req *v1.ListEnvsRequest) (*v1.ListEnvsResponse, error) {
+	items, err := s.envs.List(ctx, req.GetEnabledOnly())
+	if err != nil {
+		return nil, err
+	}
+	resp := &v1.ListEnvsResponse{Items: make([]*v1.CmdbEnv, 0, len(items)), Strict: s.envs.Strict()}
+	for _, e := range items {
+		resp.Items = append(resp.Items, toProtoEnv(e))
+	}
+	return resp, nil
+}
+
+// CreateEnv implements proto CmdbInsightService/CreateEnv.
+func (s *CmdbInsightService) CreateEnv(ctx context.Context, req *v1.CreateEnvRequest) (*v1.CreateEnvResponse, error) {
+	e, err := s.envs.Create(withActor(ctx), &biz.Env{Code: req.GetCode(), Name: req.GetName(), Sort: req.GetSort()})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CreateEnvResponse{Env: toProtoEnv(e)}, nil
+}
+
+// UpdateEnv implements proto CmdbInsightService/UpdateEnv.
+func (s *CmdbInsightService) UpdateEnv(ctx context.Context, req *v1.UpdateEnvRequest) (*v1.UpdateEnvResponse, error) {
+	e, err := s.envs.Update(withActor(ctx), req.GetCode(), biz.EnvUpdate{Name: req.Name, Sort: req.Sort, Enabled: req.Enabled})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.UpdateEnvResponse{Env: toProtoEnv(e)}, nil
+}
+
+// DeleteEnv implements proto CmdbInsightService/DeleteEnv.
+func (s *CmdbInsightService) DeleteEnv(ctx context.Context, req *v1.DeleteEnvRequest) (*v1.DeleteEnvResponse, error) {
+	if err := s.envs.Delete(withActor(ctx), req.GetCode()); err != nil {
+		return nil, err
+	}
+	return &v1.DeleteEnvResponse{}, nil
+}
+
+// ListTagSuggestions implements proto CmdbInsightService/ListTagSuggestions.
+func (s *CmdbInsightService) ListTagSuggestions(ctx context.Context, req *v1.ListTagSuggestionsRequest) (*v1.ListTagSuggestionsResponse, error) {
+	tags, err := s.envs.TagSuggestions(ctx, req.GetModelCode(), req.GetKeyword())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListTagSuggestionsResponse{Tags: tags}, nil
+}
+
+func toProtoEnv(e *biz.Env) *v1.CmdbEnv {
+	return &v1.CmdbEnv{Code: e.Code, Name: e.Name, Sort: e.Sort, Enabled: e.Enabled, CiCount: e.CICount, SourceCount: e.SourceCount, ClusterCount: e.ClusterCount}
 }
 
 // ListModelGroups implements proto CmdbInsightService/ListModelGroups.
@@ -151,11 +206,22 @@ func (s *CmdbInsightService) GetQuality(ctx context.Context, _ *v1.GetQualityReq
 		}
 		return strings.Compare(a.ModelCode, b.ModelCode)
 	})
-	resp := &v1.GetQualityResponse{Items: make([]*v1.QualityRow, 0, len(rows)), OutdatedDays: biz.QualityOutdatedDays}
+	resp := &v1.GetQualityResponse{Items: make([]*v1.QualityRow, 0, len(rows)), OutdatedDays: biz.QualityOutdatedDays, UnregisteredDays: biz.UnregisteredDays}
 	for _, q := range rows {
 		resp.Items = append(resp.Items, &v1.QualityRow{
 			ModelCode: q.ModelCode, ModelName: q.ModelName, Total: q.Total, MissingRequired: q.MissingRequired,
 			NoOwner: q.NoOwner, Orphan: q.Orphan, Stale: q.Stale, Outdated: q.Outdated,
+		})
+	}
+	// 登记完整性核对是附加信息：监控域查不到（表不存在、超时）不影响数据质量本身，只记日志。
+	unregistered, err := s.uc.Unregistered(ctx)
+	if err != nil {
+		s.log.WarnContext(ctx, "cmdb quality: unregistered targets unavailable", "error", err)
+	}
+	for _, u := range unregistered {
+		resp.Unregistered = append(resp.Unregistered, &v1.UnregisteredTarget{
+			Label: u.Label, Value: u.Value, ByName: u.ByName, Attr: u.Attr, Alerts: u.Alerts, RuleNames: u.RuleNames,
+			FirstTime: timestamppb.New(u.FirstTime), LastTime: timestamppb.New(u.LastTime),
 		})
 	}
 	return resp, nil

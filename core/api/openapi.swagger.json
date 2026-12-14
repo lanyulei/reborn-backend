@@ -155,8 +155,16 @@
       "description": "CostAllocationService 分摊规则：决定账单里的每个资源归到哪个部门。规则按优先级（数值小的先）逐条匹配，第一条\n命中的生效；都不命中的是「未分摊」。规则增删改后由后台重算全部资源的归属并重建汇总（对历史数据同样生效，\n已锁定的账期除外）。\n\n账期锁定：锁定一个已经结束的月份后，这个月的金额与部门归属定格——不再接受重拉与导入，之后规则或 CMDB 属性\n的变化也不改它。解锁后按当前规则重算。"
     },
     {
+      "name": "CostAnomalyService",
+      "description": "CostAnomalyService 成本异常：平台每小时取最近一个账单已齐的计费日，按账单账号 / 产品 / 部门把当天的应付金额与\n之前若干天的日金额中位数比较，偏离超过阈值且差额超过最小金额的记为一条异常，一天一封提醒。\n数据范围与成本报表一致：没有「查看全部成本」的人只看到本人所在或负责的部门（含下级）这个维度的异常。"
+    },
+    {
       "name": "CostBudgetService",
       "description": "CostBudgetService 月度预算：给全部成本、一个账单账号或一个部门设月度额度。每次账单入库后核对：实际金额越过某一档\n阈值、或按当前速度预测月末超出预算时通知一次（同一预算同一个月同一档只通知一次）。"
+    },
+    {
+      "name": "CostDigestService",
+      "description": "CostDigestService 定期成本报告：按计划的周期（每周 / 每月）把一段时间的成本汇总（金额与环比、增长最多的产品、\n部门构成、未分摊、预算进度、异常数）发给收件人。每周的报告在下周二发上一周（周一到周日）的；每月的在 7 日发\n上个月的（等月结重拉完成后账单才齐）。报告是全局的管理功能，不按查看者的部门范围裁剪。"
     },
     {
       "name": "CostReportService",
@@ -7624,6 +7632,20 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "source",
+            "description": "source 来源筛选：采集源 ID（由该采集源同步的资源）或 manual（人工录入），可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "stale",
+            "description": "stale 陈旧筛选：true 只看陈旧的、false 只看不陈旧的；不传不过滤。与 issue=stale 不同：不限在册状态。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -8525,6 +8547,20 @@
             "in": "query",
             "required": false,
             "type": "boolean"
+          },
+          {
+            "name": "source",
+            "description": "source 来源筛选（与列表一致），可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "stale",
+            "description": "stale 陈旧筛选（与列表一致），可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -8635,6 +8671,139 @@
         ],
         "tags": [
           "CmdbCIService"
+        ]
+      }
+    },
+    "/api/v1/cmdb/env": {
+      "get": {
+        "summary": "ListEnvs 查询环境字典（按 sort、标识升序，含各环境下的资源 / 采集源 / 容器集群数）。",
+        "operationId": "CmdbInsightService_ListEnvs",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListEnvsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "enabledOnly",
+            "description": "enabled_only 只返回启用项（录入表单的候选）；缺省全部。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "tags": [
+          "CmdbInsightService"
+        ]
+      },
+      "post": {
+        "summary": "CreateEnv 新增环境。",
+        "operationId": "CmdbInsightService_CreateEnv",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateEnvResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateEnvRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CmdbInsightService"
+        ]
+      }
+    },
+    "/api/v1/cmdb/env/{code}": {
+      "delete": {
+        "summary": "DeleteEnv 删除环境（仍有资源 / 采集源 / 容器集群使用时 409）。",
+        "operationId": "CmdbInsightService_DeleteEnv",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteEnvResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "description": "code 目标环境标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CmdbInsightService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateEnv 更新环境的名称、顺序与启用状态（标识不可改）。",
+        "operationId": "CmdbInsightService_UpdateEnv",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateEnvResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "description": "code 目标环境标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateEnvBody"
+            }
+          }
+        ],
+        "tags": [
+          "CmdbInsightService"
         ]
       }
     },
@@ -9460,6 +9629,72 @@
             "required": true,
             "schema": {
               "$ref": "#/definitions/UpdateModelViewBody"
+            }
+          }
+        ],
+        "tags": [
+          "CmdbModelService"
+        ]
+      }
+    },
+    "/api/v1/cmdb/models:export": {
+      "post": {
+        "summary": "ExportSchema 导出模型定义：分组、模型（字段、唯一规则、详情布局）与关系类型打成一份 JSON 包，\n用于在环境之间搬运或备份；不含 id、时间、计数、内置标记与已废弃字段。",
+        "operationId": "CmdbModelService_ExportSchema",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ExportSchemaResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ExportSchemaRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CmdbModelService"
+        ]
+      }
+    },
+    "/api/v1/cmdb/models:import": {
+      "post": {
+        "summary": "ImportSchema 导入模型定义：按编码对照本环境，只新增与更新，从不删除或废弃；dry_run 为真只返回变更计划。\n执行阶段逐项写入、遇错即停（各项之间没有事务），结果里标出已生效的项与失败原因。",
+        "operationId": "CmdbModelService_ImportSchema",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ImportSchemaResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ImportSchemaRequest"
             }
           }
         ],
@@ -10342,6 +10577,45 @@
         ]
       }
     },
+    "/api/v1/cmdb/tag-suggestion": {
+      "get": {
+        "summary": "ListTagSuggestions 查询某个模型的资源上已出现过的标签（按使用次数降序），供录入时补全。",
+        "operationId": "CmdbInsightService_ListTagSuggestions",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListTagSuggestionsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "modelCode",
+            "description": "model_code 模型编码；为空 = 全部模型。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "keyword",
+            "description": "keyword 标签前缀（可选，区分大小写）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CmdbInsightService"
+        ]
+      }
+    },
     "/api/v1/cost/account": {
       "get": {
         "summary": "ListCostAccounts 分页查询账单账号。",
@@ -10891,6 +11165,211 @@
         ]
       }
     },
+    "/api/v1/cost/anomaly": {
+      "get": {
+        "summary": "ListCostAnomalies 查询异常（按计费日倒序）。",
+        "operationId": "CostAnomalyService_ListCostAnomalies",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostAnomaliesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "description": "status 状态：0 不限 / 1 待处理 / 2 已处理。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "dim",
+            "description": "dim 维度：0 不限 / 1 账单账号 / 2 产品 / 5 部门。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "start",
+            "description": "start 计费日范围的起点（YYYY-MM-DD，含）；缺省最近 31 天。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "end",
+            "description": "end 计费日范围的终点（YYYY-MM-DD，含）；缺省今天。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "page",
+            "description": "page 页码（从 1 起）。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页条数（1-200，缺省 20）。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "CostAnomalyService"
+        ]
+      }
+    },
+    "/api/v1/cost/anomaly/setting": {
+      "get": {
+        "summary": "GetCostAnomalySetting 读取检测与提醒的设置。",
+        "operationId": "CostAnomalyService_GetCostAnomalySetting",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetCostAnomalySettingResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostAnomalyService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateCostAnomalySetting 修改检测与提醒的设置；对之后的检测生效，已检出的异常不变。",
+        "operationId": "CostAnomalyService_UpdateCostAnomalySetting",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateCostAnomalySettingResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateCostAnomalySettingRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostAnomalyService"
+        ]
+      }
+    },
+    "/api/v1/cost/anomaly/{id}/handle": {
+      "post": {
+        "summary": "HandleCostAnomaly 标记一条异常为已处理，可附处理说明。",
+        "operationId": "CostAnomalyService_HandleCostAnomaly",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/HandleCostAnomalyResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 异常 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/HandleCostAnomalyBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAnomalyService"
+        ]
+      }
+    },
+    "/api/v1/cost/anomaly/{id}/reopen": {
+      "post": {
+        "summary": "ReopenCostAnomaly 把已处理的异常改回待处理。",
+        "operationId": "CostAnomalyService_ReopenCostAnomaly",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ReopenCostAnomalyResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 异常 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ReopenCostAnomalyBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAnomalyService"
+        ]
+      }
+    },
     "/api/v1/cost/breakdown:query": {
       "post": {
         "summary": "QueryCostBreakdown 一段日期内按一个维度的成本构成，附上一个等长周期的金额以便比较。",
@@ -11088,6 +11567,39 @@
         ]
       }
     },
+    "/api/v1/cost/compare:query": {
+      "post": {
+        "summary": "QueryCostCompare 期间对比：一段日期内按一个维度的金额与对比期（前一个等长周期 / 上月同期 / 去年同期）的金额，\n按变化额的绝对值从大到小列出前几项，其余合并为「其它」。用来回答「这段时间的钱比上期多在哪里」。",
+        "operationId": "CostReportService_QueryCostCompare",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/QueryCostCompareResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/QueryCostCompareRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
     "/api/v1/cost/filter-option": {
       "get": {
         "summary": "ListCostFilterOptions 报表筛选项：本人可见范围内出现过的账号、产品、地域、项目、部门与币种。",
@@ -11140,7 +11652,7 @@
           },
           {
             "name": "kind",
-            "description": "kind 闲置的具体类型（2 / 3 / 4），0 = 不限。",
+            "description": "kind 闲置的具体类型（2 / 3 / 4 / 5），0 = 不限。",
             "in": "query",
             "required": false,
             "type": "integer",
@@ -11435,6 +11947,170 @@
         ]
       }
     },
+    "/api/v1/cost/report-plan": {
+      "get": {
+        "summary": "ListCostReportPlans 查询全部报告计划（按名称）。",
+        "operationId": "CostDigestService_ListCostReportPlans",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostReportPlansResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostDigestService"
+        ]
+      },
+      "post": {
+        "summary": "CreateCostReportPlan 新建报告计划。至多 50 个。",
+        "operationId": "CostDigestService_CreateCostReportPlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateCostReportPlanResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateCostReportPlanRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostDigestService"
+        ]
+      }
+    },
+    "/api/v1/cost/report-plan/{id}": {
+      "delete": {
+        "summary": "DeleteCostReportPlan 删除报告计划。",
+        "operationId": "CostDigestService_DeleteCostReportPlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteCostReportPlanResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 计划 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CostDigestService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateCostReportPlan 修改报告计划（整体替换）。",
+        "operationId": "CostDigestService_UpdateCostReportPlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateCostReportPlanResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 计划 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateCostReportPlanBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostDigestService"
+        ]
+      }
+    },
+    "/api/v1/cost/report-plan/{id}:send": {
+      "post": {
+        "summary": "SendCostReportPlan 立即按这个计划发一封最近一个已结束周期的报告（不影响例行的发送）。",
+        "operationId": "CostDigestService_SendCostReportPlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SendCostReportPlanResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 计划 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SendCostReportPlanBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostDigestService"
+        ]
+      }
+    },
     "/api/v1/cost/resource:export": {
       "post": {
         "summary": "ExportCostResources 导出资源成本：与 ListCostResources 同样的条件与数据范围，一次返回金额最高的至多 10000 个\n资源（不分页），超出时 truncated = true。每次导出记一条变更记录。",
@@ -11582,6 +12258,39 @@
             "required": true,
             "schema": {
               "$ref": "#/definitions/QueryCostTrendRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
+    "/api/v1/cost/unallocated:query": {
+      "post": {
+        "summary": "QueryCostUnallocated 未分摊分析：一段日期内没有归到任何部门的成本按账号 / 产品 / 地域的拆分、金额最高的未分摊资源\n与这些资源上出现的云标签键。需要「查看全部成本」。用来找出该补哪条分摊规则。",
+        "operationId": "CostReportService_QueryCostUnallocated",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/QueryCostUnallocatedResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/QueryCostUnallocatedRequest"
             }
           }
         ],
@@ -32440,6 +33149,39 @@
         ]
       }
     },
+    "/api/v1/telemetry/datasource-name": {
+      "get": {
+        "summary": "ListTelemetryDatasourceNames 数据源名称清单：全部未删除的数据源（含停用的，不受调用者数据范围限制），只有 id、名称、\n信号、类型与启用状态，不含地址、认证与健康信息。给访问范围、关联规则、脱敏规则与查询审计页面的数据源下拉用。",
+        "operationId": "TelemetryDatasourceService_ListTelemetryDatasourceNames",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListTelemetryDatasourceNamesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "signal",
+            "description": "signal 信号类型过滤，可选：1=日志 2=链路 3=外链。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "TelemetryDatasourceService"
+        ]
+      }
+    },
     "/api/v1/telemetry/datasource-option": {
       "get": {
         "summary": "ListTelemetryDatasourceOptions 数据源下拉选项：只返回已启用、且调用者在其上有数据范围的数据源（不含地址与认证信息），\n附类型能力、健康状态与查询限额，供日志 / 链路检索页与关联跳转使用。",
@@ -43516,9 +44258,55 @@
           "type": "string",
           "format": "date-time",
           "title": "delete_time 删除时间；仅回收站列表（deleted=true）返回。"
+        },
+        "sourceEnabled": {
+          "type": "boolean",
+          "title": "source_enabled 同步来源的采集源是否启用（manual / 采集源已删除时为 false）。"
+        },
+        "sourceLastStatus": {
+          "type": "string",
+          "title": "source_last_status 同步来源的采集源最近一次同步状态（never / running / success / failed；manual 为空）。"
         }
       },
       "title": "CmdbCI 资源实体。"
+    },
+    "CmdbEnv": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 环境标识（资源、采集源、容器集群「环境」字段的取值，原样匹配）。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 展示名。"
+        },
+        "sort": {
+          "type": "integer",
+          "format": "int32",
+          "title": "sort 展示顺序（升序）。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用：停用后不再作为候选项，严格模式下不能再选；已有资源不受影响。"
+        },
+        "ciCount": {
+          "type": "string",
+          "format": "int64",
+          "title": "ci_count 使用该环境的未删除资源数。"
+        },
+        "sourceCount": {
+          "type": "string",
+          "format": "int64",
+          "title": "source_count 使用该环境的采集源数。"
+        },
+        "clusterCount": {
+          "type": "string",
+          "format": "int64",
+          "title": "cluster_count 使用该环境的容器集群数。"
+        }
+      },
+      "title": "CmdbEnv 环境字典的一项。"
     },
     "CmdbField": {
       "type": "object",
@@ -44014,7 +44802,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "title": "kind 动作类型（ListFieldSources.action_kinds 之一；bind_role = 给人绑定平台角色）；空 = 没有动作。"
+          "title": "kind 动作类型（ListFieldSources.action_kinds 之一；bind_role = 给人绑定平台角色，cmdb_transition = 变更资源状态）；空 = 没有动作。"
         },
         "roleField": {
           "type": "string",
@@ -44023,6 +44811,14 @@
         "userField": {
           "type": "string",
           "title": "user_field 绑定角色：给哪个表单字段里选的人绑定（须是人员字段）；空 = 给提单人。"
+        },
+        "ciField": {
+          "type": "string",
+          "title": "ci_field 变更资源状态：取哪个表单字段里选的资源（须是数据来源为资源的平台数据字段）。"
+        },
+        "targetStatus": {
+          "type": "string",
+          "title": "target_status 变更资源状态：切到哪个状态（active / maintenance / retired）。"
         }
       },
       "title": "CompleteAction 流程通过后的自动动作：流程以「已完成」结束后由后台执行，结果以系统评论写在工单上。"
@@ -44392,11 +45188,11 @@
         },
         "provider": {
           "type": "string",
-          "title": "provider 云厂商：aliyun / tencent 按接口拉取；file 只接受账单文件导入。创建后不可修改。"
+          "title": "provider 云厂商：aliyun / tencent / aws / huawei 按接口拉取；file 只接受账单文件导入。创建后不可修改。"
         },
         "accessKeyId": {
           "type": "string",
-          "title": "access_key_id AccessKey ID（阿里云）/ SecretId（腾讯云）；file 账号留空。"
+          "title": "access_key_id AccessKey ID（阿里云 / 华为云）/ SecretId（腾讯云）/ Access key ID（AWS）；file 账号留空。"
         },
         "currency": {
           "type": "string",
@@ -44439,7 +45235,7 @@
             "type": "integer",
             "format": "int32"
           },
-          "title": "kinds 启用的类型（1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机）；没列出的类型不展示也不提醒。"
+          "title": "kinds 启用的类型（1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机 / 5 低利用率的云主机）；\n没列出的类型不展示也不提醒。启用 5 必须同时填 util_datasource_id。"
         },
         "notify": {
           "type": "boolean",
@@ -44461,6 +45257,28 @@
           "type": "string",
           "format": "date-time",
           "title": "update_time 最近修改时间。"
+        },
+        "utilDatasourceId": {
+          "type": "string",
+          "title": "util_datasource_id 低利用率识别用的监控数据源（Prometheus 兼容）；为空 = 不识别低利用率。"
+        },
+        "utilCpuPercent": {
+          "type": "integer",
+          "format": "int32",
+          "title": "util_cpu_percent 低利用率的阈值：近 util_days 天 CPU 平均使用率低于这个百分比（1-100，缺省 10）。"
+        },
+        "utilDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "util_days 低利用率看最近多少天的平均（1-30，缺省 7）。"
+        },
+        "utilExpr": {
+          "type": "string",
+          "title": "util_expr 取各主机 CPU 使用率（百分比）的 PromQL，每台主机一条序列，{days} 会替换成 util_days；\n为空用内置表达式（node_exporter 的 node_cpu_seconds_total）。至多 1024 字符。"
+        },
+        "utilLabel": {
+          "type": "string",
+          "title": "util_label 序列里标明主机地址的标签名（取值形如 ip 或 ip:port，与 CMDB 云主机的内网 / 公网 IP 对照）；缺省 instance。"
         }
       },
       "title": "CostAdvisorSetting 识别与提醒的设置。"
@@ -44503,7 +45321,7 @@
         },
         "deptName": {
           "type": "string",
-          "title": "dept_name 部门名称（部门已删除时为空）。"
+          "title": "dept_name 部门名称（部门已删除时为空；共享规则为空，各部门的名称在 spec.shares 里）。"
         },
         "resourceCount": {
           "type": "string",
@@ -44549,14 +45367,169 @@
         },
         "deptId": {
           "type": "string",
-          "title": "dept_id 命中后归到的部门。"
+          "title": "dept_id 命中后归到的部门（share_mode = 0 时必填；共享规则留空）。"
         },
         "description": {
           "type": "string",
           "title": "description 备注，至多 255 字符。"
+        },
+        "shareMode": {
+          "type": "integer",
+          "format": "int32",
+          "title": "share_mode 分摊方式：0 单一部门（缺省）/ 1 固定比例（shares 按权重拆）/ 2 按直接成本比例（shares 里的部门按它们在同一账号、\n同一账单月份里单一归属资源的费用比例拆，都没有时平均分）。"
+        },
+        "shares": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostAllocShare"
+          },
+          "title": "shares 共享的部门（share_mode ≠ 0 时 2-20 个，部门不重复）；单一部门时留空。"
         }
       },
       "title": "CostAllocRuleSpec 分摊规则的可编辑内容。"
+    },
+    "CostAllocShare": {
+      "type": "object",
+      "properties": {
+        "deptId": {
+          "type": "string",
+          "title": "dept_id 部门。"
+        },
+        "weight": {
+          "type": "integer",
+          "format": "int32",
+          "title": "weight 固定比例的权重（1-10000，按权重归一化）；按直接成本比例时忽略。"
+        },
+        "deptName": {
+          "type": "string",
+          "title": "dept_name 部门名称（只在响应里填；部门已删除时为空）。"
+        }
+      },
+      "title": "CostAllocShare 共享规则里的一个部门。"
+    },
+    "CostAnomaly": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "billingDay": {
+          "type": "string",
+          "title": "billing_day 计费日（YYYY-MM-DD）。"
+        },
+        "dim": {
+          "type": "integer",
+          "format": "int32",
+          "title": "dim 维度：1 账单账号 / 2 产品 / 5 部门。"
+        },
+        "key": {
+          "type": "string",
+          "title": "key 维度取值：账号 ID / 产品代码 / 部门 ID；部门维度的未分摊为 \"__unallocated__\"。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 展示名（账号名 / 产品名称 / 部门名；对象已删除时为空）。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency 币种。"
+        },
+        "actual": {
+          "type": "string",
+          "title": "actual 当天的应付金额；expected 基线（之前若干天日金额的中位数）。"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "deviationPercent": {
+          "type": "integer",
+          "format": "int32",
+          "title": "deviation_percent 偏离基线的百分比（上升为正、下降为负；基线为 0 时为 0）。"
+        },
+        "direction": {
+          "type": "integer",
+          "format": "int32",
+          "title": "direction 1 上升 / 2 下降。"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32",
+          "title": "status 1 待处理 / 2 已处理。"
+        },
+        "detectTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "detect_time 检出时间。"
+        },
+        "handleNote": {
+          "type": "string",
+          "title": "handle_note 处理说明；handle_time 处理时间。"
+        },
+        "handleTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "CostAnomaly 一条费用异常。"
+    },
+    "CostAnomalySetting": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否检测。"
+        },
+        "dims": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": "dims 检测的维度：1 账单账号 / 2 产品 / 5 部门。"
+        },
+        "baselineDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "baseline_days 基线：与之前多少天的日金额中位数比较（7-90）。"
+        },
+        "thresholdPercent": {
+          "type": "integer",
+          "format": "int32",
+          "title": "threshold_percent 偏离基线超过这个百分比才算异常（5-1000）。"
+        },
+        "minAmount": {
+          "type": "string",
+          "title": "min_amount 与基线的差额至少这么多才算异常（十进制文本，大于等于 0，至多 6 位小数）。"
+        },
+        "notify": {
+          "type": "boolean",
+          "title": "notify 检出异常时是否发提醒（一天至多一封）。"
+        },
+        "notifyUserIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "notify_user_ids 提醒对象（用户 ID，至多 20 个）；为空时交给通知路由决定。"
+        },
+        "lastDetectDay": {
+          "type": "string",
+          "title": "last_detect_day 已经检测到的最后一个计费日（只读）。"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 最近修改时间。"
+        }
+      },
+      "title": "CostAnomalySetting 异常检测的设置（全局一份）。"
     },
     "CostBreakdownItem": {
       "type": "object",
@@ -44595,14 +45568,14 @@
         },
         "month": {
           "type": "string",
-          "title": "month 统计的月份（YYYY-MM，当前月）；data_day 数据截至的计费日。"
+          "title": "month 本期的起始月份（YYYY-MM）；data_day 数据截至的计费日。"
         },
         "dataDay": {
           "type": "string"
         },
         "spent": {
           "type": "string",
-          "title": "spent 当月已发生的应付金额；forecast 月末预测。"
+          "title": "spent 本期已发生的应付金额；forecast 期末预测。"
         },
         "forecast": {
           "type": "string"
@@ -44616,6 +45589,14 @@
           "type": "string",
           "format": "date-time",
           "title": "update_time 最近修改时间。"
+        },
+        "periodStart": {
+          "type": "string",
+          "title": "period_start 本期第一天（YYYY-MM-DD）。"
+        },
+        "periodEnd": {
+          "type": "string",
+          "title": "period_end 本期最后一天（YYYY-MM-DD）。"
         }
       },
       "title": "CostBudget 预算。"
@@ -44642,7 +45623,7 @@
         },
         "amount": {
           "type": "string",
-          "title": "amount 月度额度（十进制文本，大于 0，至多 6 位小数）。"
+          "title": "amount 一个周期的额度（十进制文本，大于 0，至多 6 位小数）。"
         },
         "thresholds": {
           "type": "array",
@@ -44670,9 +45651,37 @@
         "description": {
           "type": "string",
           "title": "description 备注，至多 255 字符。"
+        },
+        "period": {
+          "type": "integer",
+          "format": "int32",
+          "title": "period 预算周期：1 按月（缺省）/ 2 按季度（自然季度）/ 3 按年（自然年）；额度按周期计。创建后不可修改。"
         }
       },
       "title": "CostBudgetSpec 预算的可编辑内容。"
+    },
+    "CostCompareItem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "title": "key 维度取值；name 展示名。"
+        },
+        "name": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "string",
+          "title": "amount 本期金额；base_amount 对比期金额；delta 变化额（amount - base_amount）。"
+        },
+        "baseAmount": {
+          "type": "string"
+        },
+        "delta": {
+          "type": "string"
+        }
+      },
+      "title": "CostCompareItem 期间对比里的一项。"
     },
     "CostFilter": {
       "type": "object",
@@ -44738,7 +45747,7 @@
         "kind": {
           "type": "integer",
           "format": "int32",
-          "title": "kind 类型：1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机。"
+          "title": "kind 类型：1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机 / 5 低利用率的云主机。"
         },
         "status": {
           "type": "integer",
@@ -44833,6 +45842,10 @@
           "type": "string",
           "format": "date-time",
           "title": "ignore_time 忽略时间。"
+        },
+        "utilPercent": {
+          "type": "string",
+          "title": "util_percent 低利用率的云主机：最近一次扫描时近几天的 CPU 平均使用率（百分比，十进制文本）；其它类型为空。"
         }
       },
       "title": "CostFinding 一条到期或闲置的资源。"
@@ -44843,7 +45856,7 @@
         "kind": {
           "type": "integer",
           "format": "int32",
-          "title": "kind 类型（2 / 3 / 4）。"
+          "title": "kind 类型（2 / 3 / 4 / 5）。"
         },
         "count": {
           "type": "string",
@@ -44974,6 +45987,92 @@
         }
       },
       "title": "CostPoint 一个时间点的金额。"
+    },
+    "CostReportPlan": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/CostReportPlanSpec",
+          "title": "spec 内容。"
+        },
+        "scopeName": {
+          "type": "string",
+          "title": "scope_name 部门名（范围是部门时；已删除为空）。"
+        },
+        "lastPeriod": {
+          "type": "string",
+          "title": "last_period 最近一次已发出的周期的起始日（YYYY-MM-DD；从未发过为空）；last_send_time 发出时间。"
+        },
+        "lastSendTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "nextPeriod": {
+          "type": "string",
+          "title": "next_period 下一个要发的周期的起始日；next_send_day 预计的发送日。"
+        },
+        "nextSendDay": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 最近修改时间。"
+        }
+      },
+      "title": "CostReportPlan 报告计划。"
+    },
+    "CostReportPlanSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 名称，1-64 字符，全局唯一。"
+        },
+        "period": {
+          "type": "integer",
+          "format": "int32",
+          "title": "period 周期：1 每周 / 2 每月。"
+        },
+        "scopeKind": {
+          "type": "integer",
+          "format": "int32",
+          "title": "scope_kind 范围：1 全部成本 / 2 部门（含下级部门）。"
+        },
+        "scopeId": {
+          "type": "string",
+          "title": "scope_id 部门 ID（scope_kind = 1 时留空）。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency 币种（ISO 4217），缺省 CNY；只统计该币种的账单。"
+        },
+        "recipientIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "recipient_ids 收件人（用户 ID，至多 20 个）；为空时交给通知路由决定。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        },
+        "description": {
+          "type": "string",
+          "title": "description 备注，至多 255 字符。"
+        }
+      },
+      "title": "CostReportPlanSpec 报告计划的可编辑内容。"
     },
     "CostResource": {
       "type": "object",
@@ -45121,6 +46220,21 @@
         }
       },
       "title": "CostSyncTask 一个计费日的拉取任务。"
+    },
+    "CostUnallocatedTag": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "title": "key 标签键。"
+        },
+        "resources": {
+          "type": "string",
+          "format": "int64",
+          "title": "resources 带这个标签键的未分摊资源数。"
+        }
+      },
+      "title": "CostUnallocatedTag 未分摊资源上出现的一个云标签键。"
     },
     "CreateActionItemTicketBody": {
       "type": "object",
@@ -45912,6 +47026,26 @@
       },
       "title": "CreateCostBudgetResponse 是新建预算的响应。"
     },
+    "CreateCostReportPlanRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/CostReportPlanSpec",
+          "title": "spec 内容。"
+        }
+      },
+      "title": "CreateCostReportPlanRequest 是新建报告计划的请求。"
+    },
+    "CreateCostReportPlanResponse": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "$ref": "#/definitions/CostReportPlan",
+          "title": "plan 新建的计划。"
+        }
+      },
+      "title": "CreateCostReportPlanResponse 是新建报告计划的响应。"
+    },
     "CreateDatasourceRequest": {
       "type": "object",
       "properties": {
@@ -46101,6 +47235,35 @@
       },
       "title": "CreateDocumentResponse 新建文档响应。"
     },
+    "CreateEnvRequest": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 环境标识：1-32 位，不含空白字符；创建后不能修改。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 展示名，1-64 位。"
+        },
+        "sort": {
+          "type": "integer",
+          "format": "int32",
+          "title": "sort 展示顺序，缺省 500。"
+        }
+      },
+      "title": "CreateEnvRequest 新增环境请求。"
+    },
+    "CreateEnvResponse": {
+      "type": "object",
+      "properties": {
+        "env": {
+          "$ref": "#/definitions/CmdbEnv",
+          "title": "env 创建后的环境。"
+        }
+      },
+      "title": "CreateEnvResponse 新增环境响应。"
+    },
     "CreateEscalationRequest": {
       "type": "object",
       "properties": {
@@ -46134,7 +47297,7 @@
         },
         "type": {
           "type": "string",
-          "title": "type 数据类型。"
+          "title": "type 数据类型；multi_enum 为多选枚举（取值为枚举值的列表）。"
         },
         "required": {
           "type": "boolean",
@@ -46149,7 +47312,7 @@
           "items": {
             "type": "string"
           },
-          "title": "enum_values 枚举值（type=enum 必填），每项 1-64 位，≤100 项。"
+          "title": "enum_values 枚举值（type=enum / multi_enum 必填），每项 1-64 位，≤100 项。"
         },
         "refModel": {
           "type": "string",
@@ -48084,6 +49247,10 @@
       "type": "object",
       "title": "DeleteCostBudgetResponse 是删除预算的响应。"
     },
+    "DeleteCostReportPlanResponse": {
+      "type": "object",
+      "title": "DeleteCostReportPlanResponse 是删除报告计划的响应。"
+    },
     "DeleteDatasourceResponse": {
       "type": "object",
       "title": "DeleteDatasourceResponse 删除数据源响应。"
@@ -48103,6 +49270,10 @@
     "DeleteDocumentResponse": {
       "type": "object",
       "title": "DeleteDocumentResponse 删除响应。"
+    },
+    "DeleteEnvResponse": {
+      "type": "object",
+      "title": "DeleteEnvResponse 删除环境响应。"
     },
     "DeleteEscalationResponse": {
       "type": "object",
@@ -49910,6 +51081,29 @@
       },
       "title": "ExportRulesResponse 导出告警规则响应。"
     },
+    "ExportSchemaRequest": {
+      "type": "object",
+      "properties": {
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "codes 要导出的模型编码；空 = 全部未删除模型（含停用）。分组取被导出模型引用到的，\n关系类型取两端都在导出范围内（或为通配 *）的。≤200 个。"
+        }
+      },
+      "title": "ExportSchemaRequest 导出模型定义请求。"
+    },
+    "ExportSchemaResponse": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "type": "object",
+          "title": "bundle 模型定义包（version=1）：\n{version, exported_at, groups[{code,name,sort}], models[{code,name,category,icon,description,status,\n fields[{code,name,type,required,enum_values,enum_labels,ref_model,rule,owner,list_visible,sort,description,indexed,sensitive}],\n unique_rules[{name,field_codes}], view[ViewSection...]}], relation_types[{code,name,forward_name,backward_name,\n src_model,dst_model,cardinality,on_delete,description}]}。不含 id、时间、计数、内置标记与已废弃字段。"
+        }
+      },
+      "title": "ExportSchemaResponse 导出模型定义响应。"
+    },
     "FavoriteCicdPipelineBody": {
       "type": "object",
       "properties": {
@@ -49989,6 +51183,9 @@
           "type": "integer",
           "format": "int32",
           "title": "max_len 最大长度（string）。"
+        },
+        "default": {
+          "title": "default 新建资源时未提供该属性则填入的缺省值（只在新建时生效，不回填存量资源）。\n取值须符合字段自身的类型与规则：string / ip / datetime 为字符串，int / float 为数字，bool 为布尔，\nenum 为某个枚举值，multi_enum 为枚举值的列表；json / ref 不支持缺省值。"
         }
       },
       "title": "FieldRule 字段校验规则；未设置的项不校验。"
@@ -51218,6 +52415,16 @@
       },
       "title": "GetCostAdvisorSettingResponse 是读取设置的响应。"
     },
+    "GetCostAnomalySettingResponse": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "$ref": "#/definitions/CostAnomalySetting",
+          "title": "setting 当前设置。"
+        }
+      },
+      "title": "GetCostAnomalySettingResponse 是读取设置的响应。"
+    },
     "GetCostFindingSummaryResponse": {
       "type": "object",
       "properties": {
@@ -51363,6 +52570,11 @@
         "locked": {
           "type": "boolean",
           "title": "locked 这个月的账期已锁定（数字与部门归属不再变化）。"
+        },
+        "anomalies": {
+          "type": "integer",
+          "format": "int32",
+          "title": "anomalies 这个月里待处理的费用异常数（按调用者的数据范围：没有「查看全部成本」的只算本人部门维度的）。"
         }
       },
       "title": "GetCostOverviewResponse 是查询成本概览的响应。"
@@ -52591,6 +53803,19 @@
           "type": "integer",
           "format": "int32",
           "title": "outdated_days \"长期未更新\"的天数阈值。"
+        },
+        "unregistered": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/UnregisteredTarget"
+          },
+          "title": "unregistered 登记完整性核对：在监控里出现、CMDB 里没有登记的对象（告警多的在前，至多 200 个；\n监控模块未部署或没有告警时为空）。不受数据范围约束。"
+        },
+        "unregisteredDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "unregistered_days 核对回看的天数。"
         }
       },
       "title": "GetQualityResponse 查询数据质量响应。"
@@ -53447,6 +54672,20 @@
       },
       "title": "GroupRoleScopeItem 待设置的一条角色授权。"
     },
+    "HandleCostAnomalyBody": {
+      "type": "object",
+      "properties": {
+        "note": {
+          "type": "string",
+          "title": "note 处理说明，至多 255 字符。"
+        }
+      },
+      "title": "HandleCostAnomalyRequest 是处理异常的请求。"
+    },
+    "HandleCostAnomalyResponse": {
+      "type": "object",
+      "title": "HandleCostAnomalyResponse 是处理异常的响应。"
+    },
     "HandoverTasksRequest": {
       "type": "object",
       "properties": {
@@ -54224,6 +55463,63 @@
         }
       },
       "title": "ImportRulesResponse 导入告警规则响应。"
+    },
+    "ImportSchemaRequest": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "type": "object",
+          "title": "bundle 模型定义包，格式同 ExportSchemaResponse.bundle，version 必须为 1。"
+        },
+        "dryRun": {
+          "type": "boolean",
+          "title": "dry_run 试运行：只校验并返回变更计划，不写入。"
+        }
+      },
+      "title": "ImportSchemaRequest 导入模型定义请求。"
+    },
+    "ImportSchemaResponse": {
+      "type": "object",
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "title": "applied 全部需要写入的变更都已执行（试运行为 false）。"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/SchemaChange"
+          },
+          "title": "changes 变更清单，按执行顺序：分组 → 模型 → 字段 → 唯一规则 → 关系类型 → 详情布局。"
+        },
+        "created": {
+          "type": "integer",
+          "format": "int32",
+          "title": "created / updated / unchanged / conflicts / skipped 各种类的条数。"
+        },
+        "updated": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "unchanged": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "conflicts": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "skipped": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "error": {
+          "type": "string",
+          "title": "error 执行阶段的第一处错误（空 = 没有错误）。出错前已写入的变更保留（各项之间没有事务），\n对应项的 applied 为真；修正后重新导入即可续上。"
+        }
+      },
+      "title": "ImportSchemaResponse 导入模型定义响应。"
     },
     "Incident": {
       "type": "object",
@@ -57851,6 +59147,38 @@
       },
       "title": "ListCostAllocRulesResponse 是查询分摊规则的响应。"
     },
+    "ListCostAnomaliesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostAnomaly"
+          },
+          "title": "items 异常列表。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 符合条件的总数。"
+        },
+        "openCount": {
+          "type": "string",
+          "format": "int64",
+          "title": "open_count 范围内待处理的条数（不受 status 筛选影响）。"
+        },
+        "restricted": {
+          "type": "boolean",
+          "title": "restricted 本人只能看到部门维度的异常。"
+        },
+        "lastDetectDay": {
+          "type": "string",
+          "title": "last_detect_day 已经检测到的最后一个计费日（YYYY-MM-DD；从未检测为空）。"
+        }
+      },
+      "title": "ListCostAnomaliesResponse 是查询异常的响应。"
+    },
     "ListCostBudgetsResponse": {
       "type": "object",
       "properties": {
@@ -57973,6 +59301,20 @@
         }
       },
       "title": "ListCostPeriodsResponse 是查询成本账期的响应。"
+    },
+    "ListCostReportPlansResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostReportPlan"
+          },
+          "title": "items 计划列表（按名称）。"
+        }
+      },
+      "title": "ListCostReportPlansResponse 是查询报告计划的响应。"
     },
     "ListCostResourcesRequest": {
       "type": "object",
@@ -58237,6 +59579,24 @@
       },
       "title": "ListDocumentsResponse 分页查询文档响应。"
     },
+    "ListEnvsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CmdbEnv"
+          },
+          "title": "items 全部环境。"
+        },
+        "strict": {
+          "type": "boolean",
+          "title": "strict 当前是否为严格模式（cmdb.env_strict）：资源与采集源的环境必须取自启用项。"
+        }
+      },
+      "title": "ListEnvsResponse 查询环境字典响应。"
+    },
     "ListEscalationOptionsResponse": {
       "type": "object",
       "properties": {
@@ -58355,7 +59715,7 @@
           "items": {
             "type": "string"
           },
-          "title": "action_kinds 可配置的「流程通过后的自动动作」类型（已登记的处理器；bind_role = 绑定角色）。"
+          "title": "action_kinds 可配置的「流程通过后的自动动作」类型（已登记的处理器；bind_role = 绑定角色，cmdb_transition = 变更资源状态）。"
         }
       },
       "title": "ListFieldSourcesResponse 查询表单字段的数据来源响应。"
@@ -59986,6 +61346,19 @@
       },
       "title": "ListSyncProvidersResponse 查询可用提供方响应。"
     },
+    "ListTagSuggestionsResponse": {
+      "type": "object",
+      "properties": {
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "tags 按使用次数降序的标签，至多 50 个。"
+        }
+      },
+      "title": "ListTagSuggestionsResponse 查询标签候选响应。"
+    },
     "ListTasksResponse": {
       "type": "object",
       "properties": {
@@ -60004,6 +61377,20 @@
         }
       },
       "title": "ListTasksResponse 分页查询任务响应。"
+    },
+    "ListTelemetryDatasourceNamesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/TelemetryDatasourceName"
+          },
+          "title": "items 全部未删除的数据源（按名称排序，至多 1000 个）。"
+        }
+      },
+      "title": "ListTelemetryDatasourceNamesResponse 查询数据源名称清单响应。"
     },
     "ListTelemetryDatasourceOptionsResponse": {
       "type": "object",
@@ -64805,6 +66192,71 @@
       },
       "title": "QueryCostBreakdownResponse 是查询成本构成的响应。"
     },
+    "QueryCostCompareRequest": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "title": "start 起始计费日（YYYY-MM-DD，含）。"
+        },
+        "end": {
+          "type": "string",
+          "title": "end 结束计费日（YYYY-MM-DD，含）；至多 366 天。"
+        },
+        "groupBy": {
+          "type": "integer",
+          "format": "int32",
+          "title": "group_by 维度：1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式。"
+        },
+        "compare": {
+          "type": "integer",
+          "format": "int32",
+          "title": "compare 对比期：1 紧邻的前一个等长周期（缺省）/ 2 上月同期（起止各往前一个月）/ 3 去年同期（起止各往前一年）。"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "limit 返回变化最大的前几项（1-200，缺省 20），其余合并为一项，key 为 \"__other__\"。"
+        },
+        "filter": {
+          "$ref": "#/definitions/CostFilter",
+          "title": "filter 筛选条件。"
+        }
+      },
+      "title": "QueryCostCompareRequest 是查询期间对比的请求。"
+    },
+    "QueryCostCompareResponse": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 本次统计的币种。"
+        },
+        "baseStart": {
+          "type": "string",
+          "title": "base_start / base_end 对比期的起止计费日。"
+        },
+        "baseEnd": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostCompareItem"
+          },
+          "title": "items 各项（变化额的绝对值从大到小）。"
+        },
+        "total": {
+          "type": "string",
+          "title": "total 本期全部合计；base_total 对比期全部合计。"
+        },
+        "baseTotal": {
+          "type": "string"
+        }
+      },
+      "title": "QueryCostCompareResponse 是查询期间对比的响应。"
+    },
     "QueryCostTrendRequest": {
       "type": "object",
       "properties": {
@@ -64859,6 +66311,89 @@
         }
       },
       "title": "QueryCostTrendResponse 是查询成本走势的响应。"
+    },
+    "QueryCostUnallocatedRequest": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "title": "start 起始计费日（YYYY-MM-DD，含）。"
+        },
+        "end": {
+          "type": "string",
+          "title": "end 结束计费日（YYYY-MM-DD，含）；至多 92 天（资源部分按明细汇总）。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency 币种；缺省取金额最大的那个币种。"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "limit 每个拆分维度、资源列表与标签键各返回前几项（1-50，缺省 10）。"
+        }
+      },
+      "title": "QueryCostUnallocatedRequest 是未分摊分析的请求。"
+    },
+    "QueryCostUnallocatedResponse": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 本次统计的币种。"
+        },
+        "total": {
+          "type": "string",
+          "title": "total 未分摊金额；all_total 同期全部成本（算占比用）。"
+        },
+        "allTotal": {
+          "type": "string"
+        },
+        "resources": {
+          "type": "string",
+          "format": "int64",
+          "title": "resources 未分摊的资源数（范围内有费用的）。"
+        },
+        "byAccount": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostBreakdownItem"
+          },
+          "title": "by_account / by_service / by_region 未分摊金额按账单账号 / 产品 / 地域的拆分（金额高的在前，超出 limit 的合并为 \"__other__\"）。"
+        },
+        "byService": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostBreakdownItem"
+          }
+        },
+        "byRegion": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostBreakdownItem"
+          }
+        },
+        "topResources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostResource"
+          },
+          "title": "top_resources 金额最高的未分摊资源。"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostUnallocatedTag"
+          },
+          "title": "tags 未分摊资源上出现的云标签键（带该键的资源数多的在前）：按标签建规则时参考。"
+        }
+      },
+      "title": "QueryCostUnallocatedResponse 是未分摊分析的响应。"
     },
     "QueryCount": {
       "type": "object",
@@ -65660,6 +67195,14 @@
         }
       },
       "title": "RenderTemplateResponse 模板预览响应。"
+    },
+    "ReopenCostAnomalyBody": {
+      "type": "object",
+      "title": "ReopenCostAnomalyRequest 是重新打开异常的请求。"
+    },
+    "ReopenCostAnomalyResponse": {
+      "type": "object",
+      "title": "ReopenCostAnomalyResponse 是重新打开异常的响应。"
     },
     "ReplaceCicdRoleScopeBody": {
       "type": "object",
@@ -67957,6 +69500,43 @@
       },
       "title": "ScheduleMember 轮转名单成员。"
     },
+    "SchemaChange": {
+      "type": "object",
+      "properties": {
+        "targetType": {
+          "type": "string",
+          "title": "target_type 对象类型：group / model / field / unique_rule / relation_type / view。"
+        },
+        "modelCode": {
+          "type": "string",
+          "title": "model_code 所属模型编码（分组、关系类型为空）。"
+        },
+        "code": {
+          "type": "string",
+          "title": "code 对象编码；唯一规则为字段组（如 \"ip+port\"）；布局为模型编码。"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 变更种类：create 新建 / update 更新 / unchanged 不变 / conflict 冲突（不可改的属性不同，跳过）/ skipped 跳过（如字段已废弃）。"
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "changed 更新时变化的属性名（包格式里的字段名）。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 冲突 / 跳过的原因；执行失败时为错误信息。"
+        },
+        "applied": {
+          "type": "boolean",
+          "title": "applied 执行阶段已写入（试运行恒为 false；unchanged / conflict / skipped 没有写入动作，也为 false）。"
+        }
+      },
+      "title": "SchemaChange 导入计划里的一项变更。"
+    },
     "SchemaStatus": {
       "type": "object",
       "properties": {
@@ -68428,6 +70008,23 @@
           "title": "run_id 自测运行 ID。"
         }
       }
+    },
+    "SendCostReportPlanBody": {
+      "type": "object",
+      "title": "SendCostReportPlanRequest 是立即发送报告的请求。"
+    },
+    "SendCostReportPlanResponse": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string",
+          "title": "period 发出的周期的起始日（YYYY-MM-DD）；period_text 周期的说明。"
+        },
+        "periodText": {
+          "type": "string"
+        }
+      },
+      "title": "SendCostReportPlanResponse 是立即发送报告的响应。"
     },
     "SendScheduleNotificationBody": {
       "type": "object",
@@ -70652,9 +72249,18 @@
           "type": "boolean",
           "title": "webhook_enabled 是否已配置回调令牌。"
         },
+        "staleCount": {
+          "type": "string",
+          "format": "int64",
+          "title": "stale_count 由该采集源同步、当前标记为陈旧且未删除的资源数。"
+        },
         "webhookPath": {
           "type": "string",
           "title": "webhook_path 数据面回调路径（拼接数据面公网地址使用）。"
+        },
+        "pushPath": {
+          "type": "string",
+          "title": "push_path 推送型采集源（provider = push）接收全量快照的路径（回调路径 + /resources）；其它提供方为空。"
         }
       },
       "title": "SyncSource 采集源（出参；凭据永不返回）。"
@@ -71167,6 +72773,33 @@
         }
       },
       "title": "TelemetryDatasource 日志 / 链路数据源。"
+    },
+    "TelemetryDatasourceName": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 数据源 ID。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 名称。"
+        },
+        "signal": {
+          "type": "integer",
+          "format": "int32",
+          "title": "signal 信号类型：1=日志 2=链路 3=外链。"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 类型：elasticsearch / loki / clickhouse / jaeger / tempo / link。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        }
+      },
+      "title": "TelemetryDatasourceName 数据源名称清单里的一项（不含地址、认证与健康信息）。"
     },
     "TelemetryDatasourceOption": {
       "type": "object",
@@ -72948,6 +74581,49 @@
       "type": "object",
       "title": "UnlockCostPeriodResponse 是解锁成本账期的响应。"
     },
+    "UnregisteredTarget": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "title": "label 取值来自告警的哪个标签（instance / ident / 规则自定义的标签）。"
+        },
+        "value": {
+          "type": "string",
+          "title": "value 归一后的取值（地址或名称：去首尾空白、小写、去端口）。"
+        },
+        "byName": {
+          "type": "boolean",
+          "title": "by_name 按资源名称核对；false = 按属性 attr 核对（登记时把取值填进这个属性）。"
+        },
+        "attr": {
+          "type": "string",
+          "title": "attr 核对的属性编码（by_name = false 时有值，缺省 ip）。"
+        },
+        "alerts": {
+          "type": "string",
+          "format": "int64",
+          "title": "alerts 回看期内涉及的告警数。"
+        },
+        "ruleNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "rule_names 涉及的规则名（至多 5 个）。"
+        },
+        "firstTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "first_time / last_time 最早与最近一次告警时间。"
+        },
+        "lastTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "UnregisteredTarget 在监控里出现（最近 unregistered_days 天内告过警）、CMDB 里没有登记的对象。"
+    },
     "UpdateAgentBody": {
       "type": "object",
       "properties": {
@@ -73682,6 +75358,26 @@
       },
       "title": "UpdateCostAllocRuleResponse 是修改分摊规则的响应。"
     },
+    "UpdateCostAnomalySettingRequest": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "$ref": "#/definitions/CostAnomalySetting",
+          "title": "setting 新设置。"
+        }
+      },
+      "title": "UpdateCostAnomalySettingRequest 是修改设置的请求（整体替换，须带读到的 version）。"
+    },
+    "UpdateCostAnomalySettingResponse": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "$ref": "#/definitions/CostAnomalySetting",
+          "title": "setting 修改后的设置。"
+        }
+      },
+      "title": "UpdateCostAnomalySettingResponse 是修改设置的响应。"
+    },
     "UpdateCostBudgetBody": {
       "type": "object",
       "properties": {
@@ -73706,6 +75402,31 @@
         }
       },
       "title": "UpdateCostBudgetResponse 是修改预算的响应。"
+    },
+    "UpdateCostReportPlanBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/CostReportPlanSpec",
+          "title": "spec 内容。"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        }
+      },
+      "title": "UpdateCostReportPlanRequest 是修改报告计划的请求。"
+    },
+    "UpdateCostReportPlanResponse": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "$ref": "#/definitions/CostReportPlan",
+          "title": "plan 修改后的计划。"
+        }
+      },
+      "title": "UpdateCostReportPlanResponse 是修改报告计划的响应。"
     },
     "UpdateDatasourceBody": {
       "type": "object",
@@ -73857,6 +75578,35 @@
       },
       "title": "UpdateDocumentResponse 保存草稿响应。"
     },
+    "UpdateEnvBody": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 展示名。"
+        },
+        "sort": {
+          "type": "integer",
+          "format": "int32",
+          "title": "sort 展示顺序。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        }
+      },
+      "title": "UpdateEnvRequest 更新环境请求；未传字段不更新。"
+    },
+    "UpdateEnvResponse": {
+      "type": "object",
+      "properties": {
+        "env": {
+          "$ref": "#/definitions/CmdbEnv",
+          "title": "env 更新后的环境。"
+        }
+      },
+      "title": "UpdateEnvResponse 更新环境响应。"
+    },
     "UpdateEscalationBody": {
       "type": "object",
       "properties": {
@@ -73902,7 +75652,7 @@
           "items": {
             "type": "string"
           },
-          "title": "enum_values 枚举值整组替换（type=enum）。"
+          "title": "enum_values 枚举值整组替换（type=enum / multi_enum）。"
         },
         "rule": {
           "$ref": "#/definitions/FieldRule",
@@ -75952,7 +77702,7 @@
         },
         "credential": {
           "type": "string",
-          "title": "credential 凭据明文（阿里云 AccessKeySecret / vCenter 密码），≤512；加密落库，任何响应不返回。"
+          "title": "credential 凭据明文（阿里云 AccessKeySecret / vCenter 密码），≤512；加密落库，任何响应不返回。\n推送型采集源（provider = push）没有凭据，留空；其它提供方必填（业务层校验）。"
         },
         "env": {
           "type": "string",

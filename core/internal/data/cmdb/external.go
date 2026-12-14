@@ -49,7 +49,8 @@ func (r *ciRepo) ListCloudAssets(ctx context.Context, models []string, afterID s
 		        COALESCE(CASE WHEN c.attrs ? 'power_state' THEN c.attrs->>'power_state' ELSE c.attrs->>'run_state' END, ''),
 		        COALESCE(c.attrs->>'charge_type', ''), COALESCE(c.attrs->>'expire_at', ''),
 		        (c.source <> 'manual' AND NOT c.stale AND c.last_synced_at IS NOT NULL
-		         AND c.last_synced_at > now() - make_interval(days => $4::int))
+		         AND c.last_synced_at > now() - make_interval(days => $4::int)),
+		        COALESCE(c.attrs->>'private_ip', ''), COALESCE(c.attrs->>'public_ip', '')
 		 FROM cmdb_ci c
 		 WHERE c.model_code = ANY($1::text[]) AND c.delete_time IS NULL AND c.status <> $5
 		   AND ($2::text = '' OR c.id > NULLIF($2::text, '')::uuid)
@@ -60,7 +61,7 @@ func (r *ciRepo) ListCloudAssets(ctx context.Context, models []string, afterID s
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (biz.CloudAsset, error) {
 		var a biz.CloudAsset
 		return a, row.Scan(&a.ID, &a.ModelCode, &a.Name, &a.ExternalID, &a.Env, &a.Owner, &a.Provider, &a.Region, &a.State,
-			&a.ChargeType, &a.ExpireAt, &a.Synced)
+			&a.ChargeType, &a.ExpireAt, &a.Synced, &a.PrivateIP, &a.PublicIP)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("scan cloud asset: %w", err)

@@ -1,0 +1,218 @@
+syntax = "proto3";
+
+package cost.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cost/v1;v1";
+
+// CostAnomalyService 成本异常：平台每小时取最近一个账单已齐的计费日，按账单账号 / 产品 / 部门把当天的应付金额与
+// 之前若干天的日金额中位数比较，偏离超过阈值且差额超过最小金额的记为一条异常，一天一封提醒。
+// 数据范围与成本报表一致：没有「查看全部成本」的人只看到本人所在或负责的部门（含下级）这个维度的异常。
+service CostAnomalyService {
+  // ListCostAnomalies 查询异常（按计费日倒序）。
+  rpc ListCostAnomalies(ListCostAnomaliesRequest) returns (ListCostAnomaliesResponse) {
+    option (system.v1.perm) = "cost.anomaly.list_anomalies";
+    option (google.api.http) = {get: "/api/v1/cost/anomaly"};
+    option (system.v1.title) = "查询成本异常";
+  }
+  // HandleCostAnomaly 标记一条异常为已处理，可附处理说明。
+  rpc HandleCostAnomaly(HandleCostAnomalyRequest) returns (HandleCostAnomalyResponse) {
+    option (system.v1.perm) = "cost.anomaly.handle_anomaly";
+    option (google.api.http) = {
+      post: "/api/v1/cost/anomaly/{id}/handle"
+      body: "*"
+    };
+    option (system.v1.title) = "处理成本异常";
+  }
+  // ReopenCostAnomaly 把已处理的异常改回待处理。
+  rpc ReopenCostAnomaly(ReopenCostAnomalyRequest) returns (ReopenCostAnomalyResponse) {
+    option (system.v1.perm) = "cost.anomaly.reopen_anomaly";
+    option (google.api.http) = {
+      post: "/api/v1/cost/anomaly/{id}/reopen"
+      body: "*"
+    };
+    option (system.v1.title) = "重新打开成本异常";
+  }
+  // GetCostAnomalySetting 读取检测与提醒的设置。
+  rpc GetCostAnomalySetting(GetCostAnomalySettingRequest) returns (GetCostAnomalySettingResponse) {
+    option (system.v1.perm) = "cost.anomaly.get_setting";
+    option (google.api.http) = {get: "/api/v1/cost/anomaly/setting"};
+    option (system.v1.title) = "查询成本异常设置";
+  }
+  // UpdateCostAnomalySetting 修改检测与提醒的设置；对之后的检测生效，已检出的异常不变。
+  rpc UpdateCostAnomalySetting(UpdateCostAnomalySettingRequest) returns (UpdateCostAnomalySettingResponse) {
+    option (system.v1.perm) = "cost.anomaly.update_setting";
+    option (google.api.http) = {
+      put: "/api/v1/cost/anomaly/setting"
+      body: "*"
+    };
+    option (system.v1.title) = "修改成本异常设置";
+  }
+}
+
+// CostAnomaly 一条费用异常。
+message CostAnomaly {
+  // id 唯一标识。
+  string id = 1;
+  // billing_day 计费日（YYYY-MM-DD）。
+  string billing_day = 2;
+  // dim 维度：1 账单账号 / 2 产品 / 5 部门。
+  int32 dim = 3;
+  // key 维度取值：账号 ID / 产品代码 / 部门 ID；部门维度的未分摊为 "__unallocated__"。
+  string key = 4;
+  // name 展示名（账号名 / 产品名称 / 部门名；对象已删除时为空）。
+  string name = 5;
+  // currency 币种。
+  string currency = 6;
+  // actual 当天的应付金额；expected 基线（之前若干天日金额的中位数）。
+  string actual = 7;
+  string expected = 8;
+  // deviation_percent 偏离基线的百分比（上升为正、下降为负；基线为 0 时为 0）。
+  int32 deviation_percent = 9;
+  // direction 1 上升 / 2 下降。
+  int32 direction = 10;
+  // status 1 待处理 / 2 已处理。
+  int32 status = 11;
+  // detect_time 检出时间。
+  google.protobuf.Timestamp detect_time = 12;
+  // handle_note 处理说明；handle_time 处理时间。
+  string handle_note = 13;
+  google.protobuf.Timestamp handle_time = 14;
+}
+
+// ListCostAnomaliesRequest 是查询异常的请求。
+message ListCostAnomaliesRequest {
+  // status 状态：0 不限 / 1 待处理 / 2 已处理。
+  int32 status = 1 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      1,
+      2
+    ]
+  }];
+  // dim 维度：0 不限 / 1 账单账号 / 2 产品 / 5 部门。
+  int32 dim = 2 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      1,
+      2,
+      5
+    ]
+  }];
+  // start 计费日范围的起点（YYYY-MM-DD，含）；缺省最近 31 天。
+  string start = 3 [(buf.validate.field).string = {pattern: "^(\\d{4}-\\d{2}-\\d{2})?$"}];
+  // end 计费日范围的终点（YYYY-MM-DD，含）；缺省今天。
+  string end = 4 [(buf.validate.field).string = {pattern: "^(\\d{4}-\\d{2}-\\d{2})?$"}];
+  // page 页码（从 1 起）。
+  int32 page = 5 [(buf.validate.field).int32.gte = 0];
+  // page_size 每页条数（1-200，缺省 20）。
+  int32 page_size = 6 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }];
+}
+
+// ListCostAnomaliesResponse 是查询异常的响应。
+message ListCostAnomaliesResponse {
+  // items 异常列表。
+  repeated CostAnomaly items = 1;
+  // total 符合条件的总数。
+  int64 total = 2;
+  // open_count 范围内待处理的条数（不受 status 筛选影响）。
+  int64 open_count = 3;
+  // restricted 本人只能看到部门维度的异常。
+  bool restricted = 4;
+  // last_detect_day 已经检测到的最后一个计费日（YYYY-MM-DD；从未检测为空）。
+  string last_detect_day = 5;
+}
+
+// HandleCostAnomalyRequest 是处理异常的请求。
+message HandleCostAnomalyRequest {
+  // id 异常 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // note 处理说明，至多 255 字符。
+  string note = 2 [(buf.validate.field).string.max_len = 255];
+}
+
+// HandleCostAnomalyResponse 是处理异常的响应。
+message HandleCostAnomalyResponse {}
+
+// ReopenCostAnomalyRequest 是重新打开异常的请求。
+message ReopenCostAnomalyRequest {
+  // id 异常 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// ReopenCostAnomalyResponse 是重新打开异常的响应。
+message ReopenCostAnomalyResponse {}
+
+// CostAnomalySetting 异常检测的设置（全局一份）。
+message CostAnomalySetting {
+  // enabled 是否检测。
+  bool enabled = 1;
+  // dims 检测的维度：1 账单账号 / 2 产品 / 5 部门。
+  repeated int32 dims = 2 [(buf.validate.field).repeated = {
+    max_items: 3
+    items: {
+      int32: {
+        in: [
+          1,
+          2,
+          5
+        ]
+      }
+    }
+  }];
+  // baseline_days 基线：与之前多少天的日金额中位数比较（7-90）。
+  int32 baseline_days = 3 [(buf.validate.field).int32 = {
+    gte: 7
+    lte: 90
+  }];
+  // threshold_percent 偏离基线超过这个百分比才算异常（5-1000）。
+  int32 threshold_percent = 4 [(buf.validate.field).int32 = {
+    gte: 5
+    lte: 1000
+  }];
+  // min_amount 与基线的差额至少这么多才算异常（十进制文本，大于等于 0，至多 6 位小数）。
+  string min_amount = 5 [(buf.validate.field).string = {pattern: "^\\d{1,12}(\\.\\d{1,6})?$"}];
+  // notify 检出异常时是否发提醒（一天至多一封）。
+  bool notify = 6;
+  // notify_user_ids 提醒对象（用户 ID，至多 20 个）；为空时交给通知路由决定。
+  repeated string notify_user_ids = 7 [(buf.validate.field).repeated = {
+    max_items: 20
+    items: {
+      string: {uuid: true}
+    }
+  }];
+  // last_detect_day 已经检测到的最后一个计费日（只读）。
+  string last_detect_day = 8;
+  // version 乐观锁版本号。
+  int64 version = 9;
+  // update_time 最近修改时间。
+  google.protobuf.Timestamp update_time = 10;
+}
+
+// GetCostAnomalySettingRequest 是读取设置的请求。
+message GetCostAnomalySettingRequest {}
+
+// GetCostAnomalySettingResponse 是读取设置的响应。
+message GetCostAnomalySettingResponse {
+  // setting 当前设置。
+  CostAnomalySetting setting = 1;
+}
+
+// UpdateCostAnomalySettingRequest 是修改设置的请求（整体替换，须带读到的 version）。
+message UpdateCostAnomalySettingRequest {
+  // setting 新设置。
+  CostAnomalySetting setting = 1 [(buf.validate.field).required = true];
+}
+
+// UpdateCostAnomalySettingResponse 是修改设置的响应。
+message UpdateCostAnomalySettingResponse {
+  // setting 修改后的设置。
+  CostAnomalySetting setting = 1;
+}

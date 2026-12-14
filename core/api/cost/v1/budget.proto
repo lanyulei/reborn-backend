@@ -63,7 +63,7 @@ message CostBudgetSpec {
   string scope_id = 3 [(buf.validate.field).string = {pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$"}];
   // currency 币种（ISO 4217），缺省 CNY；只统计该币种的账单。
   string currency = 4 [(buf.validate.field).string = {pattern: "^([A-Z]{3})?$"}];
-  // amount 月度额度（十进制文本，大于 0，至多 6 位小数）。
+  // amount 一个周期的额度（十进制文本，大于 0，至多 6 位小数）。
   string amount = 5 [(buf.validate.field).string = {pattern: "^\\d{1,12}(\\.\\d{1,6})?$"}];
   // thresholds 告警阈值（占预算的百分比，1-1000，至多 5 档），缺省 80 与 100。
   repeated int32 thresholds = 6 [(buf.validate.field).repeated = {
@@ -88,6 +88,15 @@ message CostBudgetSpec {
   bool enabled = 9;
   // description 备注，至多 255 字符。
   string description = 10 [(buf.validate.field).string.max_len = 255];
+  // period 预算周期：1 按月（缺省）/ 2 按季度（自然季度）/ 3 按年（自然年）；额度按周期计。创建后不可修改。
+  int32 period = 11 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      1,
+      2,
+      3
+    ]
+  }];
 }
 
 // CostBudget 预算。
@@ -98,16 +107,20 @@ message CostBudget {
   CostBudgetSpec spec = 2;
   // scope_name 范围的展示名（账号名 / 部门名；对象已删除时为空）。
   string scope_name = 3;
-  // month 统计的月份（YYYY-MM，当前月）；data_day 数据截至的计费日。
+  // month 本期的起始月份（YYYY-MM）；data_day 数据截至的计费日。
   string month = 4;
   string data_day = 5;
-  // spent 当月已发生的应付金额；forecast 月末预测。
+  // spent 本期已发生的应付金额；forecast 期末预测。
   string spent = 6;
   string forecast = 7;
   // version 乐观锁版本号。
   int64 version = 8;
   // update_time 最近修改时间。
   google.protobuf.Timestamp update_time = 9;
+  // period_start 本期第一天（YYYY-MM-DD）。
+  string period_start = 10;
+  // period_end 本期最后一天（YYYY-MM-DD）。
+  string period_end = 11;
 }
 
 // ListCostBudgetsRequest 是查询预算的请求。

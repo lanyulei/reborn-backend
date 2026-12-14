@@ -10,13 +10,15 @@ import (
 
 // MaskUsecase 脱敏规则管理（管理面）。规则由数据面读库后应用（至多 30 秒生效），core 不做脱敏。
 type MaskUsecase struct {
-	repo MaskRuleRepo
-	dir  Directory
+	repo        MaskRuleRepo
+	dir         Directory
+	datasources DatasourceRepo
+	changes     *ChangeLog
 }
 
 // NewMaskUsecase new a MaskUsecase.
-func NewMaskUsecase(repo MaskRuleRepo, dir Directory) *MaskUsecase {
-	return &MaskUsecase{repo: repo, dir: dir}
+func NewMaskUsecase(repo MaskRuleRepo, dir Directory, datasources DatasourceRepo, changes *ChangeLog) *MaskUsecase {
+	return &MaskUsecase{repo: repo, dir: dir, datasources: datasources, changes: changes}
 }
 
 const (
@@ -95,10 +97,31 @@ func (uc *MaskUsecase) reload(ctx context.Context, id string) (*MaskRule, error)
 	return rule, uc.fillNames(ctx, []*MaskRule{rule})
 }
 
-// Create 新建脱敏规则。校验见 normalizeMaskRule；规则总数不超过 tc.MaxMaskRules。名称重复返回 ErrNameExists。
-// 新建的规则恒为非内置。
+// checkDatasources 作用的数据源都要存在（未删除）：规则里留着一个不存在的 ID 永远不会命中任何数据，配了等于没配。
+// 不存在按参数不合法处理（400）。
+func (uc *MaskUsecase) checkDatasources(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	names, err := uc.datasources.Names(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, ok := names[id]; !ok {
+			return invalid("datasource %s does not exist", id)
+		}
+	}
+	return nil
+}
+
+// Create 新建脱敏规则。校验见 normalizeMaskRule，作用的数据源须存在；规则总数不超过 tc.MaxMaskRules。名称重复返回
+// ErrNameExists。新建的规则恒为非内置。
 func (uc *MaskUsecase) Create(ctx context.Context, caller Caller, rule *MaskRule) (*MaskRule, error) {
 	if err := normalizeMaskRule(&rule.MaskRule); err != nil {
+		return nil, err
+	}
+	if err := uc.checkDatasources(ctx, rule.DatasourceIDs); err != nil {
 		return nil, err
 	}
 	n, err := uc.repo.Count(ctx)
@@ -116,11 +139,12 @@ func (uc *MaskUsecase) Create(ctx context.Context, caller Caller, rule *MaskRule
 	if err := uc.repo.Create(ctx, rule, caller.UserID); err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectMaskRule, id, rule.Name, auditCreate, nil, maskRuleSnapshot(rule))
 	return uc.reload(ctx, id)
 }
 
 // Update 整体替换脱敏规则（rule.ID 必填）。内置规则只有启用状态可改：其余内容以库里的为准，传什么都不生效。
-// rule.Version 恒做乐观锁校验，不一致返回 ErrVersionConflict；调用方须带上读到的版本号。
+// 自定义规则作用的数据源须存在。rule.Version 恒做乐观锁校验，不一致返回 ErrVersionConflict；调用方须带上读到的版本号。
 func (uc *MaskUsecase) Update(ctx context.Context, caller Caller, rule *MaskRule) (*MaskRule, error) {
 	cur, err := uc.repo.Get(ctx, rule.ID)
 	if err != nil {
@@ -130,13 +154,19 @@ func (uc *MaskUsecase) Update(ctx context.Context, caller Caller, rule *MaskRule
 		enabled := rule.Enabled
 		rule.MaskRule = cur.MaskRule
 		rule.Enabled = enabled
-	} else if err := normalizeMaskRule(&rule.MaskRule); err != nil {
-		return nil, err
+	} else {
+		if err := normalizeMaskRule(&rule.MaskRule); err != nil {
+			return nil, err
+		}
+		if err := uc.checkDatasources(ctx, rule.DatasourceIDs); err != nil {
+			return nil, err
+		}
 	}
 	rule.Builtin = cur.Builtin
 	if err := uc.repo.Update(ctx, rule, caller.UserID); err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectMaskRule, rule.ID, rule.Name, auditUpdate, maskRuleSnapshot(cur), maskRuleSnapshot(rule))
 	return uc.reload(ctx, rule.ID)
 }
 
@@ -149,7 +179,11 @@ func (uc *MaskUsecase) Delete(ctx context.Context, _ Caller, id string) error {
 	if cur.Builtin {
 		return invalid("builtin mask rules cannot be deleted; disable the rule instead")
 	}
-	return uc.repo.Delete(ctx, id)
+	if err := uc.repo.Delete(ctx, id); err != nil {
+		return err
+	}
+	uc.changes.record(ctx, auditObjectMaskRule, id, cur.Name, auditDelete, maskRuleSnapshot(cur), nil)
+	return nil
 }
 
 // Test 用一条（未保存的）规则对样例文本试脱敏，返回脱敏后的文本与命中的片段数；纯计算，不读库，

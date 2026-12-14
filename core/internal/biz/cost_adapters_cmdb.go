@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,10 +51,25 @@ func (a costCloudAssets) List(ctx context.Context, afterID string, limit int) ([
 		out[i] = bizcost.CloudAsset{
 			CIID: c.ID, Model: c.ModelCode, Name: c.Name, ExternalID: c.ExternalID, Env: c.Env, Owner: c.Owner,
 			Provider: c.Provider, Region: c.Region, State: c.State, ChargeType: c.ChargeType,
-			ExpireAt: parseAttrTime(c.ExpireAt), Synced: c.Synced,
+			ExpireAt: parseAttrTime(c.ExpireAt), Synced: c.Synced, IPs: splitIPs(c.PrivateIP, c.PublicIP),
 		}
 	}
 	return out, nil
+}
+
+// splitIPs 把属性里的 IP 原文拆成清单：采集器写单个地址，人工录入可能用逗号、分号、空格或 JSON 数组写多个。
+func splitIPs(fields ...string) []string {
+	var out []string
+	for _, f := range fields {
+		for _, ip := range strings.FieldsFunc(f, func(r rune) bool {
+			return r == ',' || r == ';' || r == ' ' || r == '[' || r == ']' || r == '"' || r == '\'' || r == '\n' || r == '\t'
+		}) {
+			if ip != "" && !slices.Contains(out, ip) {
+				out = append(out, ip)
+			}
+		}
+	}
+	return out
 }
 
 // attrTimeLayouts 资源属性里时间的写法：采集器写 RFC3339；人工录入的可能只有日期或不带时区（按北京时间解释）。

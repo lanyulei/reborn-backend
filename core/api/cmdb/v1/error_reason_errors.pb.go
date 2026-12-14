@@ -528,3 +528,73 @@ func IsCmdbUniqueRuleBusy(err error) bool {
 func ErrorCmdbUniqueRuleBusy(format string, args ...interface{}) *errors.Error {
 	return errors.New(409, ErrorReason_CMDB_UNIQUE_RULE_BUSY.String(), fmt.Sprintf(format, args...))
 }
+
+// CMDB_ENV_NOT_FOUND 环境字典里没有这一项，映射 HTTP 404。
+func IsCmdbEnvNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CMDB_ENV_NOT_FOUND.String() && e.Code == 404
+}
+
+// CMDB_ENV_NOT_FOUND 环境字典里没有这一项，映射 HTTP 404。
+func ErrorCmdbEnvNotFound(format string, args ...interface{}) *errors.Error {
+	return errors.New(404, ErrorReason_CMDB_ENV_NOT_FOUND.String(), fmt.Sprintf(format, args...))
+}
+
+// CMDB_ENV_CODE_EXISTS 环境标识已存在，映射 HTTP 409。
+func IsCmdbEnvCodeExists(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CMDB_ENV_CODE_EXISTS.String() && e.Code == 409
+}
+
+// CMDB_ENV_CODE_EXISTS 环境标识已存在，映射 HTTP 409。
+func ErrorCmdbEnvCodeExists(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_CMDB_ENV_CODE_EXISTS.String(), fmt.Sprintf(format, args...))
+}
+
+// CMDB_ENV_IN_USE 仍有资源 / 采集源 / 容器集群使用这个环境，不可删除，映射 HTTP 409。
+func IsCmdbEnvInUse(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CMDB_ENV_IN_USE.String() && e.Code == 409
+}
+
+// CMDB_ENV_IN_USE 仍有资源 / 采集源 / 容器集群使用这个环境，不可删除，映射 HTTP 409。
+func ErrorCmdbEnvInUse(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_CMDB_ENV_IN_USE.String(), fmt.Sprintf(format, args...))
+}
+
+// CMDB_ENV_UNKNOWN 严格模式（cmdb.env_strict）下环境不在字典里或已停用，映射 HTTP 400。
+func IsCmdbEnvUnknown(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CMDB_ENV_UNKNOWN.String() && e.Code == 400
+}
+
+// CMDB_ENV_UNKNOWN 严格模式（cmdb.env_strict）下环境不在字典里或已停用，映射 HTTP 400。
+func ErrorCmdbEnvUnknown(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_CMDB_ENV_UNKNOWN.String(), fmt.Sprintf(format, args...))
+}
+
+// CMDB_SCHEMA_BUNDLE_INVALID 模型定义包不合法（版本不支持 / 编码或取值不合规 / 引用的分组、模型、字段既不在包内也不在本环境），映射 HTTP 400。
+func IsCmdbSchemaBundleInvalid(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_CMDB_SCHEMA_BUNDLE_INVALID.String() && e.Code == 400
+}
+
+// CMDB_SCHEMA_BUNDLE_INVALID 模型定义包不合法（版本不支持 / 编码或取值不合规 / 引用的分组、模型、字段既不在包内也不在本环境），映射 HTTP 400。
+func ErrorCmdbSchemaBundleInvalid(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_CMDB_SCHEMA_BUNDLE_INVALID.String(), fmt.Sprintf(format, args...))
+}

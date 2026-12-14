@@ -10,11 +10,20 @@ import (
 	jc "github.com/lanyulei/reborn/backend/kit/jobcontract"
 )
 
-// 内置脚本（迁移 0145）与内置高危规则（迁移 0075）的原文。
-const (
-	builtinScriptsMigration = "0145_job_builtin_scripts.up.sql"
-	builtinRulesMigration   = "0075_job_phase2.up.sql"
-)
+// 内置脚本（迁移 0145 的 7 条、0181 的 1 条）与内置高危规则（迁移 0075）的原文。
+const builtinRulesMigration = "0075_job_phase2.up.sql"
+
+// builtinScriptsMigrations 各迁移文件及其内置脚本条数。
+var builtinScriptsMigrations = []struct {
+	file  string
+	count int
+}{
+	{"0145_job_builtin_scripts.up.sql", 7},
+	{"0181_job_builtin_script_cmdb_report.up.sql", 1},
+}
+
+// reportingScripts 允许向平台发 HTTP POST 的内置脚本（curl 是它唯一的「写」动作，仍不许改动主机）。
+var reportingScripts = map[string]bool{"builtin_cmdb_report_host": true}
 
 var (
 	// builtinScriptPattern 迁移里一条内置脚本：固定 ID、名字、解释器、$script$ 包着的正文、说明。
@@ -37,17 +46,21 @@ type builtinScript struct {
 
 func loadBuiltinScripts(t *testing.T) []builtinScript {
 	t.Helper()
-	raw, err := migrations.FS.ReadFile(builtinScriptsMigration)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var out []builtinScript
-	for _, m := range builtinScriptPattern.FindAllStringSubmatch(string(raw), -1) {
-		out = append(out, builtinScript{id: m[1], name: m[2], interpreter: m[3], content: m[4], description: m[5]})
-	}
-	// 每条 INSERT 都得被上面的正则认出来：迁移改了写法而这里没跟上时直接报错，而不是悄悄少验几条。
-	if inserts := strings.Count(string(raw), "INSERT INTO job_script"); len(out) != inserts || len(out) != 7 {
-		t.Fatalf("parsed %d built-in scripts out of %d INSERTs, want 7", len(out), inserts)
+	for _, mig := range builtinScriptsMigrations {
+		raw, err := migrations.FS.ReadFile(mig.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parsed []builtinScript
+		for _, m := range builtinScriptPattern.FindAllStringSubmatch(string(raw), -1) {
+			parsed = append(parsed, builtinScript{id: m[1], name: m[2], interpreter: m[3], content: m[4], description: m[5]})
+		}
+		// 每条 INSERT 都得被上面的正则认出来：迁移改了写法而这里没跟上时直接报错，而不是悄悄少验几条。
+		if inserts := strings.Count(string(raw), "INSERT INTO job_script"); len(parsed) != inserts || len(parsed) != mig.count {
+			t.Fatalf("%s: parsed %d built-in scripts out of %d INSERTs, want %d", mig.file, len(parsed), inserts, mig.count)
+		}
+		out = append(out, parsed...)
 	}
 	return out
 }
@@ -109,6 +122,13 @@ func TestBuiltinScripts_ValidReadOnlyAndRiskFree(t *testing.T) {
 			t.Errorf("%s: hits built-in risk rule %q on %q", b.name, hits[0].Name, hits[0].Match)
 		}
 		code := stripShellComments(b.content)
+		if reportingScripts[b.name] {
+			// 上报脚本只许用 curl 向平台 POST；把它换掉后仍须不含任何改动主机的命令。
+			if !strings.Contains(code, "curl ") {
+				t.Errorf("%s: expected to report via curl", b.name)
+			}
+			code = strings.ReplaceAll(code, "curl ", "report ")
+		}
 		if m := mutatingCommand.FindString(code); m != "" {
 			t.Errorf("%s: contains a host-modifying command %q", b.name, strings.TrimSpace(m))
 		}

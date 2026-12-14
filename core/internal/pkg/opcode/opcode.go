@@ -175,6 +175,8 @@ var Files = []protoreflect.FileDescriptor{
 	costv1.File_cost_v1_allocation_proto,
 	costv1.File_cost_v1_budget_proto,
 	costv1.File_cost_v1_advisor_proto,
+	costv1.File_cost_v1_anomaly_proto,
+	costv1.File_cost_v1_digest_proto,
 }
 
 // Entry 一个接口操作。

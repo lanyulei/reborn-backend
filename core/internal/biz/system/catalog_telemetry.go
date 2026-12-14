@@ -134,7 +134,7 @@ var catalogTelemetry = []MenuSpec{
 		Name: "日志链路数据范围",
 		DefaultOps: []string{
 			"/telemetry.v1.TelemetryScopeService/ListScopeRules",
-			"/telemetry.v1.TelemetryDatasourceService/ListTelemetryDatasources",
+			"/telemetry.v1.TelemetryDatasourceService/ListTelemetryDatasourceNames",
 			"/system.v1.RoleService/ListRoles",
 		},
 		Elements: []ElementSpec{
@@ -153,12 +153,12 @@ var catalogTelemetry = []MenuSpec{
 	{
 		Code: "telemetry.setting",
 		Name: "日志链路设置",
-		// 三个页签：关联规则、脱敏规则、限额。
+		// 三个页签：关联规则、脱敏规则、限额。数据源下拉只要名称清单，不给数据源管理的完整列表。
 		DefaultOps: []string{
 			"/telemetry.v1.TelemetryLinkService/ListLinkRules",
 			"/telemetry.v1.TelemetryMaskService/ListMaskRules",
 			"/telemetry.v1.TelemetrySettingService/GetTelemetrySettings",
-			"/telemetry.v1.TelemetryDatasourceService/ListTelemetryDatasources",
+			"/telemetry.v1.TelemetryDatasourceService/ListTelemetryDatasourceNames",
 		},
 		Elements: []ElementSpec{
 			{

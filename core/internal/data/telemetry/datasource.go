@@ -134,6 +134,27 @@ func (r *datasourceRepo) Names(ctx context.Context, ids []string) (map[string]st
 	return out, rows.Err()
 }
 
+// ListNames implements biz.DatasourceRepo.
+func (r *datasourceRepo) ListNames(ctx context.Context, signal int32) ([]*biz.DatasourceName, error) {
+	rows, err := r.data.Pool.Query(ctx,
+		`SELECT id::text, name, signal, kind, enabled FROM telemetry_datasource
+		 WHERE delete_time IS NULL AND ($1::int = 0 OR signal = $1::int) ORDER BY name, id LIMIT $2`,
+		signal, maxEnabledDatasources)
+	if err != nil {
+		return nil, fmt.Errorf("list telemetry datasource names: %w", err)
+	}
+	defer rows.Close()
+	items := make([]*biz.DatasourceName, 0, 16)
+	for rows.Next() {
+		var d biz.DatasourceName
+		if err := rows.Scan(&d.ID, &d.Name, &d.Signal, &d.Kind, &d.Enabled); err != nil {
+			return nil, fmt.Errorf("scan telemetry datasource name: %w", err)
+		}
+		items = append(items, &d)
+	}
+	return items, rows.Err()
+}
+
 // Secrets implements biz.DatasourceRepo：唯一选出凭据两列的查询。
 func (r *datasourceRepo) Secrets(ctx context.Context, id string) (*biz.DatasourceSecrets, error) {
 	var s biz.DatasourceSecrets
@@ -254,6 +275,14 @@ func (r *datasourceRepo) Delete(ctx context.Context, id, userID string) error {
 		// 个人的保存查询解除绑定（打开时改用当前选中的数据源），不阻塞删除。
 		if _, err := tx.Exec(ctx, "UPDATE telemetry_saved_query SET datasource_id = NULL, update_time = now() WHERE datasource_id = $1 AND NOT shared", id); err != nil {
 			return fmt.Errorf("unbind personal saved queries of telemetry datasource: %w", err)
+		}
+		// 脱敏规则的作用数据源里去掉它：留着一个已删除的 ID 既没有意义，也让「作用数据源」的清单对不上。只剩它一个
+		// 的规则会变成作用于全部数据源——这是去掉一个限定条件的自然结果，与先手工把它从规则里去掉再删数据源一样。
+		// 版本号一并递增：正在编辑这条规则的人保存时会得到冲突，刷新后看到数据源已不在。
+		if _, err := tx.Exec(ctx,
+			`UPDATE telemetry_mask_rule SET datasource_ids = array_remove(datasource_ids, $1::uuid), version = version + 1, update_time = now()
+			 WHERE $1::uuid = ANY(datasource_ids)`, id); err != nil {
+			return fmt.Errorf("detach telemetry datasource from mask rules: %w", err)
 		}
 		return nil
 	})

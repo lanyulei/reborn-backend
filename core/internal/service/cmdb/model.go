@@ -3,7 +3,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"unicode/utf8"
 
@@ -13,6 +15,8 @@ import (
 	kitoperator "github.com/lanyulei/reborn/backend/kit/operator"
 
 	"github.com/go-kratos/kratos/v3/transport"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -313,6 +317,58 @@ func (s *CmdbModelService) UpdateModelView(ctx context.Context, req *v1.UpdateMo
 	return &v1.UpdateModelViewResponse{Sections: toProtoSections(saved)}, nil
 }
 
+// ExportSchema implements proto CmdbModelService/ExportSchema：模型定义包经 JSON 往返转成 Struct（json 标签即契约）。
+func (s *CmdbModelService) ExportSchema(ctx context.Context, req *v1.ExportSchemaRequest) (*v1.ExportSchemaResponse, error) {
+	bundle, err := s.uc.ExportSchema(ctx, req.GetCodes())
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(bundle)
+	if err != nil {
+		return nil, err
+	}
+	st := &structpb.Struct{}
+	if err := protojson.Unmarshal(raw, st); err != nil {
+		return nil, err
+	}
+	return &v1.ExportSchemaResponse{Bundle: st}, nil
+}
+
+// ImportSchema implements proto CmdbModelService/ImportSchema。包里未知的键一律拒绝：手工改坏的包（拼错键名）
+// 若静默忽略，会以「不变」的假象通过试运行。
+func (s *CmdbModelService) ImportSchema(ctx context.Context, req *v1.ImportSchemaRequest) (*v1.ImportSchemaResponse, error) {
+	actor, err := actorFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := protojson.Marshal(req.GetBundle())
+	if err != nil {
+		return nil, err
+	}
+	var bundle biz.SchemaBundle
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&bundle); err != nil {
+		return nil, biz.SchemaBundleMalformed(err)
+	}
+	res, err := s.uc.ImportSchema(ctx, actor, &bundle, req.GetDryRun())
+	if err != nil {
+		return nil, err
+	}
+	resp := &v1.ImportSchemaResponse{
+		Applied: res.Applied, Changes: make([]*v1.SchemaChange, 0, len(res.Changes)),
+		Created: res.Created, Updated: res.Updated, Unchanged: res.Unchanged,
+		Conflicts: res.Conflicts, Skipped: res.Skipped, Error: res.Error,
+	}
+	for _, c := range res.Changes {
+		resp.Changes = append(resp.Changes, &v1.SchemaChange{
+			TargetType: c.TargetType, ModelCode: c.ModelCode, Code: c.Code, Kind: c.Kind,
+			Changed: c.Changed, Reason: c.Reason, Applied: c.Applied,
+		})
+	}
+	return resp, nil
+}
+
 func toProtoSections(sections []biz.ViewSection) []*v1.ViewSection {
 	out := make([]*v1.ViewSection, 0, len(sections))
 	for _, sec := range sections {
@@ -368,12 +424,24 @@ func ruleFromProto(r *v1.FieldRule) biz.FieldRule {
 	if r == nil {
 		return biz.FieldRule{}
 	}
-	return biz.FieldRule{Pattern: r.Pattern, Min: r.Min, Max: r.Max, MinLen: r.MinLen, MaxLen: r.MaxLen}
+	rule := biz.FieldRule{Pattern: r.Pattern, Min: r.Min, Max: r.Max, MinLen: r.MinLen, MaxLen: r.MaxLen}
+	// 缺省值：JSON null 与未提供同义（= 不设缺省值）。
+	if r.Default != nil {
+		rule.Default = r.Default.AsInterface()
+	}
+	return rule
 }
 
 func ruleToProto(r biz.FieldRule) *v1.FieldRule {
-	if r == (biz.FieldRule{}) {
+	if r.IsZero() {
 		return nil
 	}
-	return &v1.FieldRule{Pattern: r.Pattern, Min: r.Min, Max: r.Max, MinLen: r.MinLen, MaxLen: r.MaxLen}
+	out := &v1.FieldRule{Pattern: r.Pattern, Min: r.Min, Max: r.Max, MinLen: r.MinLen, MaxLen: r.MaxLen}
+	if r.Default != nil {
+		// 落库的缺省值已是 JSON 形状（字段定义保存时校验过），转换失败只可能是坏数据：不带出，不中断响应。
+		if v, err := structpb.NewValue(r.Default); err == nil {
+			out.Default = v
+		}
+	}
+	return out
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -159,6 +160,7 @@ type costEnv struct {
 	billRepo     *billRepo
 	allocRepo    *allocRepo
 	periodRepo   *periodRepo
+	anomalyRepo  *anomalyRepo
 	accounts     *biz.AccountUsecase
 	periods      *biz.PeriodUsecase
 	sync         *biz.SyncUsecase
@@ -166,6 +168,8 @@ type costEnv struct {
 	alloc        *biz.AllocUsecase
 	reports      *biz.ReportUsecase
 	budgets      *biz.BudgetUsecase
+	anomaly      *biz.AnomalyUsecase
+	digest       *biz.DigestUsecase
 }
 
 func newCostEnv(t *testing.T) *costEnv {
@@ -183,7 +187,7 @@ func newCostEnv(t *testing.T) *costEnv {
 		t: t, d: d, source: &fakeSource{scale: map[string]int64{}}, cis: fakeCIs{}, notifier: &fakeNotifier{},
 		admin: itID(t), member: itID(t),
 		accountsRepo: NewAccountRepo(d), syncRepo: NewSyncRepo(d), billRepo: NewBillRepo(d), allocRepo: NewAllocRepo(d),
-		periodRepo: NewPeriodRepo(d),
+		periodRepo: NewPeriodRepo(d), anomalyRepo: NewAnomalyRepo(d),
 	}
 	e.depts = fakeDepts{names: map[string]string{}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -205,7 +209,11 @@ func newCostEnv(t *testing.T) *costEnv {
 	e.imports = biz.NewImportUsecase(e.accountsRepo, e.periodRepo, ingest, txs)
 	e.alloc, err = biz.NewAllocUsecase(biz.AllocDeps{Alloc: e.allocRepo, Depts: &e.depts, CIs: e.cis, Txs: txs, Log: log})
 	must(err)
-	e.reports, err = biz.NewReportUsecase(biz.ReportDeps{Reports: reportRepo, Accounts: e.accountsRepo, Periods: e.periodRepo, Perms: fakePerms{admin: e.admin}, Depts: &e.depts, Txs: txs})
+	e.reports, err = biz.NewReportUsecase(biz.ReportDeps{Reports: reportRepo, Accounts: e.accountsRepo, Periods: e.periodRepo, Anomalies: e.anomalyRepo, Perms: fakePerms{admin: e.admin}, Depts: &e.depts, Txs: txs})
+	must(err)
+	e.anomaly, err = biz.NewAnomalyUsecase(biz.AnomalyDeps{Anomalies: e.anomalyRepo, Reports: reportRepo, Periods: e.periodRepo, Accounts: e.accountsRepo, Perms: fakePerms{admin: e.admin}, Depts: &e.depts, Notifier: e.notifier, Txs: txs, Log: log})
+	must(err)
+	e.digest, err = biz.NewDigestUsecase(biz.DigestDeps{Plans: NewDigestRepo(d), Reports: reportRepo, Budgets: budgetRepo, Anomalies: e.anomalyRepo, Accounts: e.accountsRepo, Depts: &e.depts, Notifier: e.notifier, Txs: txs, Log: log})
 	must(err)
 	e.periods, err = biz.NewPeriodUsecase(biz.PeriodDeps{Periods: e.periodRepo, Alloc: e.allocRepo, Reports: reportRepo, Txs: txs, Log: log})
 	must(err)
@@ -226,6 +234,7 @@ func (e *costEnv) purge(accountID string) {
 		"DELETE FROM cost_resource WHERE account_id = $1", "DELETE FROM cost_sync_task WHERE account_id = $1",
 		"DELETE FROM cost_month_check WHERE account_id = $1", "DELETE FROM cost_day_state WHERE account_id = $1",
 		"DELETE FROM cost_period_alloc WHERE resource_ref IN (SELECT id FROM cost_resource WHERE account_id = $1)",
+		"DELETE FROM cost_anomaly WHERE dim = 1 AND dim_key = $1::text",
 		"DELETE FROM cost_account WHERE id = $1",
 	} {
 		if _, err := e.d.Pool.Exec(ctx, stmt, accountID); err != nil {
@@ -723,6 +732,16 @@ func TestIntegration_CostQueriesAndEdits(t *testing.T) {
 	un.Unallocated = true
 	if bd, err := e.reports.Breakdown(ctx, e.admin, yesterday, yesterday, biz.DimDept, 0, un); err != nil || bd.Total != units(16) {
 		t.Errorf("Breakdown(unallocated) = %+v, %v; want everything (no rules match)", bd, err)
+	}
+	// 未分摊分析：没有规则时全部未分摊；资源与标签键来自明细；受限的人看不到。
+	if ua, err := e.reports.Unallocated(ctx, e.admin, yesterday, yesterday, "CNY", 5); err != nil || ua.Total < units(16) || ua.AllTotal < ua.Total ||
+		ua.Resources < 2 || len(ua.ByService) == 0 || len(ua.ByAccount) == 0 || len(ua.TopResources) == 0 || ua.Currency != "CNY" {
+		t.Errorf("Unallocated(admin) = %+v, %v", ua, err)
+	} else if !slices.ContainsFunc(ua.Tags, func(k biz.TagKeyCount) bool { return k.Key == "team" && k.Resources >= 1 }) {
+		t.Errorf("Unallocated(admin).Tags = %+v, want the key \"team\"", ua.Tags)
+	}
+	if _, err := e.reports.Unallocated(ctx, e.member, yesterday, yesterday, "", 0); !errors.Is(err, biz.ErrForbidden) {
+		t.Errorf("Unallocated(member): error = %v, want ErrForbidden", err)
 	}
 	ov, err := e.reports.Overview(ctx, e.admin, time.Time{}, "CNY")
 	if err != nil || ov.Restricted || ov.Currency != "CNY" {

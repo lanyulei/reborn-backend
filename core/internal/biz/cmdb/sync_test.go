@@ -13,7 +13,7 @@ import (
 
 func newSyncUC(enabled bool) (*biz.SyncUsecase, *testfake.SyncStore) {
 	store := testfake.NewSyncStore()
-	return biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), &testfake.FakeSealer{Enabled: enabled}, nil), store
+	return biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), &testfake.FakeSealer{Enabled: enabled}, nil, nil), store
 }
 
 func TestSyncUsecase_CreateDefaultsAndValidation(t *testing.T) {
@@ -158,7 +158,7 @@ func TestSyncUsecase_PluginProvider(t *testing.T) {
 	t.Parallel()
 	store := testfake.NewSyncStore()
 	sealer := &testfake.FakeSealer{Enabled: true}
-	uc := biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), sealer, pluginCatalogStub{names: []string{"huawei_ecs"}})
+	uc := biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), sealer, pluginCatalogStub{names: []string{"huawei_ecs"}}, nil)
 	ctx, actor := context.Background(), biz.Actor{UserID: "u1"}
 
 	// 已登记的插件：配置是插件自己定义的 JSON 对象，落库前去掉多余空白。
@@ -197,7 +197,7 @@ func TestSyncUsecase_PluginProvider(t *testing.T) {
 	}
 	// 目录查询失败原样返回，不当成「未登记」。
 	want := errors.New("db down")
-	broken := biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), sealer, pluginCatalogStub{err: want})
+	broken := biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), sealer, pluginCatalogStub{err: want}, nil)
 	if _, err := broken.Create(ctx, actor, &biz.SyncSource{Name: "z", Provider: "huawei_ecs", Config: []byte(`{}`)}, "s"); !errors.Is(err, want) {
 		t.Fatalf("catalog failure: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestSyncUsecase_ListProviders(t *testing.T) {
 	sealer := &testfake.FakeSealer{Enabled: true}
 	ctx := context.Background()
 	newUC := func(plugins biz.PluginCatalog) *biz.SyncUsecase {
-		return biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), sealer, plugins)
+		return biz.NewSyncUsecase(store.Sources(), store.Tasks(), store.Runs(), sealer, plugins, nil)
 	}
 
 	// 未接插件目录：只有内置提供方。

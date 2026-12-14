@@ -216,7 +216,9 @@ type GetCostOverviewResponse struct {
 	// 大于 0 时这个月的数字不完整、偏低。
 	MissingDays int32 `protobuf:"varint,12,opt,name=missing_days,json=missingDays,proto3" json:"missing_days,omitempty"`
 	// locked 这个月的账期已锁定（数字与部门归属不再变化）。
-	Locked        bool `protobuf:"varint,13,opt,name=locked,proto3" json:"locked,omitempty"`
+	Locked bool `protobuf:"varint,13,opt,name=locked,proto3" json:"locked,omitempty"`
+	// anomalies 这个月里待处理的费用异常数（按调用者的数据范围：没有「查看全部成本」的只算本人部门维度的）。
+	Anomalies     int32 `protobuf:"varint,14,opt,name=anomalies,proto3" json:"anomalies,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -340,6 +342,13 @@ func (x *GetCostOverviewResponse) GetLocked() bool {
 		return x.Locked
 	}
 	return false
+}
+
+func (x *GetCostOverviewResponse) GetAnomalies() int32 {
+	if x != nil {
+		return x.Anomalies
+	}
+	return 0
 }
 
 // QueryCostTrendRequest 是查询成本走势的请求。
@@ -850,6 +859,508 @@ func (x *QueryCostBreakdownResponse) GetPrevTotal() string {
 	return ""
 }
 
+// QueryCostCompareRequest 是查询期间对比的请求。
+type QueryCostCompareRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// start 起始计费日（YYYY-MM-DD，含）。
+	Start string `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
+	// end 结束计费日（YYYY-MM-DD，含）；至多 366 天。
+	End string `protobuf:"bytes,2,opt,name=end,proto3" json:"end,omitempty"`
+	// group_by 维度：1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式。
+	GroupBy int32 `protobuf:"varint,3,opt,name=group_by,json=groupBy,proto3" json:"group_by,omitempty"`
+	// compare 对比期：1 紧邻的前一个等长周期（缺省）/ 2 上月同期（起止各往前一个月）/ 3 去年同期（起止各往前一年）。
+	Compare int32 `protobuf:"varint,4,opt,name=compare,proto3" json:"compare,omitempty"`
+	// limit 返回变化最大的前几项（1-200，缺省 20），其余合并为一项，key 为 "__other__"。
+	Limit int32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	// filter 筛选条件。
+	Filter        *CostFilter `protobuf:"bytes,6,opt,name=filter,proto3" json:"filter,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryCostCompareRequest) Reset() {
+	*x = QueryCostCompareRequest{}
+	mi := &file_cost_v1_report_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryCostCompareRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryCostCompareRequest) ProtoMessage() {}
+
+func (x *QueryCostCompareRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cost_v1_report_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryCostCompareRequest.ProtoReflect.Descriptor instead.
+func (*QueryCostCompareRequest) Descriptor() ([]byte, []int) {
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *QueryCostCompareRequest) GetStart() string {
+	if x != nil {
+		return x.Start
+	}
+	return ""
+}
+
+func (x *QueryCostCompareRequest) GetEnd() string {
+	if x != nil {
+		return x.End
+	}
+	return ""
+}
+
+func (x *QueryCostCompareRequest) GetGroupBy() int32 {
+	if x != nil {
+		return x.GroupBy
+	}
+	return 0
+}
+
+func (x *QueryCostCompareRequest) GetCompare() int32 {
+	if x != nil {
+		return x.Compare
+	}
+	return 0
+}
+
+func (x *QueryCostCompareRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *QueryCostCompareRequest) GetFilter() *CostFilter {
+	if x != nil {
+		return x.Filter
+	}
+	return nil
+}
+
+// CostCompareItem 期间对比里的一项。
+type CostCompareItem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// key 维度取值；name 展示名。
+	Key  string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// amount 本期金额；base_amount 对比期金额；delta 变化额（amount - base_amount）。
+	Amount        string `protobuf:"bytes,3,opt,name=amount,proto3" json:"amount,omitempty"`
+	BaseAmount    string `protobuf:"bytes,4,opt,name=base_amount,json=baseAmount,proto3" json:"base_amount,omitempty"`
+	Delta         string `protobuf:"bytes,5,opt,name=delta,proto3" json:"delta,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CostCompareItem) Reset() {
+	*x = CostCompareItem{}
+	mi := &file_cost_v1_report_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CostCompareItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CostCompareItem) ProtoMessage() {}
+
+func (x *CostCompareItem) ProtoReflect() protoreflect.Message {
+	mi := &file_cost_v1_report_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CostCompareItem.ProtoReflect.Descriptor instead.
+func (*CostCompareItem) Descriptor() ([]byte, []int) {
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *CostCompareItem) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *CostCompareItem) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CostCompareItem) GetAmount() string {
+	if x != nil {
+		return x.Amount
+	}
+	return ""
+}
+
+func (x *CostCompareItem) GetBaseAmount() string {
+	if x != nil {
+		return x.BaseAmount
+	}
+	return ""
+}
+
+func (x *CostCompareItem) GetDelta() string {
+	if x != nil {
+		return x.Delta
+	}
+	return ""
+}
+
+// QueryCostCompareResponse 是查询期间对比的响应。
+type QueryCostCompareResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// currency 本次统计的币种。
+	Currency string `protobuf:"bytes,1,opt,name=currency,proto3" json:"currency,omitempty"`
+	// base_start / base_end 对比期的起止计费日。
+	BaseStart string `protobuf:"bytes,2,opt,name=base_start,json=baseStart,proto3" json:"base_start,omitempty"`
+	BaseEnd   string `protobuf:"bytes,3,opt,name=base_end,json=baseEnd,proto3" json:"base_end,omitempty"`
+	// items 各项（变化额的绝对值从大到小）。
+	Items []*CostCompareItem `protobuf:"bytes,4,rep,name=items,proto3" json:"items,omitempty"`
+	// total 本期全部合计；base_total 对比期全部合计。
+	Total         string `protobuf:"bytes,5,opt,name=total,proto3" json:"total,omitempty"`
+	BaseTotal     string `protobuf:"bytes,6,opt,name=base_total,json=baseTotal,proto3" json:"base_total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryCostCompareResponse) Reset() {
+	*x = QueryCostCompareResponse{}
+	mi := &file_cost_v1_report_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryCostCompareResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryCostCompareResponse) ProtoMessage() {}
+
+func (x *QueryCostCompareResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cost_v1_report_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryCostCompareResponse.ProtoReflect.Descriptor instead.
+func (*QueryCostCompareResponse) Descriptor() ([]byte, []int) {
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *QueryCostCompareResponse) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *QueryCostCompareResponse) GetBaseStart() string {
+	if x != nil {
+		return x.BaseStart
+	}
+	return ""
+}
+
+func (x *QueryCostCompareResponse) GetBaseEnd() string {
+	if x != nil {
+		return x.BaseEnd
+	}
+	return ""
+}
+
+func (x *QueryCostCompareResponse) GetItems() []*CostCompareItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *QueryCostCompareResponse) GetTotal() string {
+	if x != nil {
+		return x.Total
+	}
+	return ""
+}
+
+func (x *QueryCostCompareResponse) GetBaseTotal() string {
+	if x != nil {
+		return x.BaseTotal
+	}
+	return ""
+}
+
+// QueryCostUnallocatedRequest 是未分摊分析的请求。
+type QueryCostUnallocatedRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// start 起始计费日（YYYY-MM-DD，含）。
+	Start string `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
+	// end 结束计费日（YYYY-MM-DD，含）；至多 92 天（资源部分按明细汇总）。
+	End string `protobuf:"bytes,2,opt,name=end,proto3" json:"end,omitempty"`
+	// currency 币种；缺省取金额最大的那个币种。
+	Currency string `protobuf:"bytes,3,opt,name=currency,proto3" json:"currency,omitempty"`
+	// limit 每个拆分维度、资源列表与标签键各返回前几项（1-50，缺省 10）。
+	Limit         int32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryCostUnallocatedRequest) Reset() {
+	*x = QueryCostUnallocatedRequest{}
+	mi := &file_cost_v1_report_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryCostUnallocatedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryCostUnallocatedRequest) ProtoMessage() {}
+
+func (x *QueryCostUnallocatedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cost_v1_report_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryCostUnallocatedRequest.ProtoReflect.Descriptor instead.
+func (*QueryCostUnallocatedRequest) Descriptor() ([]byte, []int) {
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *QueryCostUnallocatedRequest) GetStart() string {
+	if x != nil {
+		return x.Start
+	}
+	return ""
+}
+
+func (x *QueryCostUnallocatedRequest) GetEnd() string {
+	if x != nil {
+		return x.End
+	}
+	return ""
+}
+
+func (x *QueryCostUnallocatedRequest) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *QueryCostUnallocatedRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+// CostUnallocatedTag 未分摊资源上出现的一个云标签键。
+type CostUnallocatedTag struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// key 标签键。
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// resources 带这个标签键的未分摊资源数。
+	Resources     int64 `protobuf:"varint,2,opt,name=resources,proto3" json:"resources,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CostUnallocatedTag) Reset() {
+	*x = CostUnallocatedTag{}
+	mi := &file_cost_v1_report_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CostUnallocatedTag) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CostUnallocatedTag) ProtoMessage() {}
+
+func (x *CostUnallocatedTag) ProtoReflect() protoreflect.Message {
+	mi := &file_cost_v1_report_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CostUnallocatedTag.ProtoReflect.Descriptor instead.
+func (*CostUnallocatedTag) Descriptor() ([]byte, []int) {
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *CostUnallocatedTag) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *CostUnallocatedTag) GetResources() int64 {
+	if x != nil {
+		return x.Resources
+	}
+	return 0
+}
+
+// QueryCostUnallocatedResponse 是未分摊分析的响应。
+type QueryCostUnallocatedResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// currency 本次统计的币种。
+	Currency string `protobuf:"bytes,1,opt,name=currency,proto3" json:"currency,omitempty"`
+	// total 未分摊金额；all_total 同期全部成本（算占比用）。
+	Total    string `protobuf:"bytes,2,opt,name=total,proto3" json:"total,omitempty"`
+	AllTotal string `protobuf:"bytes,3,opt,name=all_total,json=allTotal,proto3" json:"all_total,omitempty"`
+	// resources 未分摊的资源数（范围内有费用的）。
+	Resources int64 `protobuf:"varint,4,opt,name=resources,proto3" json:"resources,omitempty"`
+	// by_account / by_service / by_region 未分摊金额按账单账号 / 产品 / 地域的拆分（金额高的在前，超出 limit 的合并为 "__other__"）。
+	ByAccount []*CostBreakdownItem `protobuf:"bytes,5,rep,name=by_account,json=byAccount,proto3" json:"by_account,omitempty"`
+	ByService []*CostBreakdownItem `protobuf:"bytes,6,rep,name=by_service,json=byService,proto3" json:"by_service,omitempty"`
+	ByRegion  []*CostBreakdownItem `protobuf:"bytes,7,rep,name=by_region,json=byRegion,proto3" json:"by_region,omitempty"`
+	// top_resources 金额最高的未分摊资源。
+	TopResources []*CostResource `protobuf:"bytes,8,rep,name=top_resources,json=topResources,proto3" json:"top_resources,omitempty"`
+	// tags 未分摊资源上出现的云标签键（带该键的资源数多的在前）：按标签建规则时参考。
+	Tags          []*CostUnallocatedTag `protobuf:"bytes,9,rep,name=tags,proto3" json:"tags,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryCostUnallocatedResponse) Reset() {
+	*x = QueryCostUnallocatedResponse{}
+	mi := &file_cost_v1_report_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryCostUnallocatedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryCostUnallocatedResponse) ProtoMessage() {}
+
+func (x *QueryCostUnallocatedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cost_v1_report_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryCostUnallocatedResponse.ProtoReflect.Descriptor instead.
+func (*QueryCostUnallocatedResponse) Descriptor() ([]byte, []int) {
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *QueryCostUnallocatedResponse) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *QueryCostUnallocatedResponse) GetTotal() string {
+	if x != nil {
+		return x.Total
+	}
+	return ""
+}
+
+func (x *QueryCostUnallocatedResponse) GetAllTotal() string {
+	if x != nil {
+		return x.AllTotal
+	}
+	return ""
+}
+
+func (x *QueryCostUnallocatedResponse) GetResources() int64 {
+	if x != nil {
+		return x.Resources
+	}
+	return 0
+}
+
+func (x *QueryCostUnallocatedResponse) GetByAccount() []*CostBreakdownItem {
+	if x != nil {
+		return x.ByAccount
+	}
+	return nil
+}
+
+func (x *QueryCostUnallocatedResponse) GetByService() []*CostBreakdownItem {
+	if x != nil {
+		return x.ByService
+	}
+	return nil
+}
+
+func (x *QueryCostUnallocatedResponse) GetByRegion() []*CostBreakdownItem {
+	if x != nil {
+		return x.ByRegion
+	}
+	return nil
+}
+
+func (x *QueryCostUnallocatedResponse) GetTopResources() []*CostResource {
+	if x != nil {
+		return x.TopResources
+	}
+	return nil
+}
+
+func (x *QueryCostUnallocatedResponse) GetTags() []*CostUnallocatedTag {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
 // ListCostResourcesRequest 是查询资源成本的请求。
 type ListCostResourcesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -871,7 +1382,7 @@ type ListCostResourcesRequest struct {
 
 func (x *ListCostResourcesRequest) Reset() {
 	*x = ListCostResourcesRequest{}
-	mi := &file_cost_v1_report_proto_msgTypes[10]
+	mi := &file_cost_v1_report_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -883,7 +1394,7 @@ func (x *ListCostResourcesRequest) String() string {
 func (*ListCostResourcesRequest) ProtoMessage() {}
 
 func (x *ListCostResourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[10]
+	mi := &file_cost_v1_report_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -896,7 +1407,7 @@ func (x *ListCostResourcesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCostResourcesRequest.ProtoReflect.Descriptor instead.
 func (*ListCostResourcesRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{10}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListCostResourcesRequest) GetStart() string {
@@ -975,7 +1486,7 @@ type CostResource struct {
 
 func (x *CostResource) Reset() {
 	*x = CostResource{}
-	mi := &file_cost_v1_report_proto_msgTypes[11]
+	mi := &file_cost_v1_report_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -987,7 +1498,7 @@ func (x *CostResource) String() string {
 func (*CostResource) ProtoMessage() {}
 
 func (x *CostResource) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[11]
+	mi := &file_cost_v1_report_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1000,7 +1511,7 @@ func (x *CostResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CostResource.ProtoReflect.Descriptor instead.
 func (*CostResource) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{11}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CostResource) GetId() string {
@@ -1123,7 +1634,7 @@ type ListCostResourcesResponse struct {
 
 func (x *ListCostResourcesResponse) Reset() {
 	*x = ListCostResourcesResponse{}
-	mi := &file_cost_v1_report_proto_msgTypes[12]
+	mi := &file_cost_v1_report_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1135,7 +1646,7 @@ func (x *ListCostResourcesResponse) String() string {
 func (*ListCostResourcesResponse) ProtoMessage() {}
 
 func (x *ListCostResourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[12]
+	mi := &file_cost_v1_report_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1148,7 +1659,7 @@ func (x *ListCostResourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCostResourcesResponse.ProtoReflect.Descriptor instead.
 func (*ListCostResourcesResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{12}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListCostResourcesResponse) GetCurrency() string {
@@ -1189,7 +1700,7 @@ type ExportCostResourcesRequest struct {
 
 func (x *ExportCostResourcesRequest) Reset() {
 	*x = ExportCostResourcesRequest{}
-	mi := &file_cost_v1_report_proto_msgTypes[13]
+	mi := &file_cost_v1_report_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +1712,7 @@ func (x *ExportCostResourcesRequest) String() string {
 func (*ExportCostResourcesRequest) ProtoMessage() {}
 
 func (x *ExportCostResourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[13]
+	mi := &file_cost_v1_report_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +1725,7 @@ func (x *ExportCostResourcesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportCostResourcesRequest.ProtoReflect.Descriptor instead.
 func (*ExportCostResourcesRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{13}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ExportCostResourcesRequest) GetStart() string {
@@ -1260,7 +1771,7 @@ type ExportCostResourcesResponse struct {
 
 func (x *ExportCostResourcesResponse) Reset() {
 	*x = ExportCostResourcesResponse{}
-	mi := &file_cost_v1_report_proto_msgTypes[14]
+	mi := &file_cost_v1_report_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1272,7 +1783,7 @@ func (x *ExportCostResourcesResponse) String() string {
 func (*ExportCostResourcesResponse) ProtoMessage() {}
 
 func (x *ExportCostResourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[14]
+	mi := &file_cost_v1_report_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1285,7 +1796,7 @@ func (x *ExportCostResourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportCostResourcesResponse.ProtoReflect.Descriptor instead.
 func (*ExportCostResourcesResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{14}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ExportCostResourcesResponse) GetCurrency() string {
@@ -1322,7 +1833,7 @@ type GetCostOfCIRequest struct {
 
 func (x *GetCostOfCIRequest) Reset() {
 	*x = GetCostOfCIRequest{}
-	mi := &file_cost_v1_report_proto_msgTypes[15]
+	mi := &file_cost_v1_report_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1334,7 +1845,7 @@ func (x *GetCostOfCIRequest) String() string {
 func (*GetCostOfCIRequest) ProtoMessage() {}
 
 func (x *GetCostOfCIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[15]
+	mi := &file_cost_v1_report_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1347,7 +1858,7 @@ func (x *GetCostOfCIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCostOfCIRequest.ProtoReflect.Descriptor instead.
 func (*GetCostOfCIRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{15}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetCostOfCIRequest) GetCiId() string {
@@ -1381,7 +1892,7 @@ type GetCostOfCIResponse struct {
 
 func (x *GetCostOfCIResponse) Reset() {
 	*x = GetCostOfCIResponse{}
-	mi := &file_cost_v1_report_proto_msgTypes[16]
+	mi := &file_cost_v1_report_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1393,7 +1904,7 @@ func (x *GetCostOfCIResponse) String() string {
 func (*GetCostOfCIResponse) ProtoMessage() {}
 
 func (x *GetCostOfCIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[16]
+	mi := &file_cost_v1_report_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1406,7 +1917,7 @@ func (x *GetCostOfCIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCostOfCIResponse.ProtoReflect.Descriptor instead.
 func (*GetCostOfCIResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{16}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetCostOfCIResponse) GetLinked() bool {
@@ -1449,7 +1960,7 @@ type CostOption struct {
 
 func (x *CostOption) Reset() {
 	*x = CostOption{}
-	mi := &file_cost_v1_report_proto_msgTypes[17]
+	mi := &file_cost_v1_report_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1461,7 +1972,7 @@ func (x *CostOption) String() string {
 func (*CostOption) ProtoMessage() {}
 
 func (x *CostOption) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[17]
+	mi := &file_cost_v1_report_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1474,7 +1985,7 @@ func (x *CostOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CostOption.ProtoReflect.Descriptor instead.
 func (*CostOption) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{17}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CostOption) GetKey() string {
@@ -1500,7 +2011,7 @@ type ListCostFilterOptionsRequest struct {
 
 func (x *ListCostFilterOptionsRequest) Reset() {
 	*x = ListCostFilterOptionsRequest{}
-	mi := &file_cost_v1_report_proto_msgTypes[18]
+	mi := &file_cost_v1_report_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1512,7 +2023,7 @@ func (x *ListCostFilterOptionsRequest) String() string {
 func (*ListCostFilterOptionsRequest) ProtoMessage() {}
 
 func (x *ListCostFilterOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[18]
+	mi := &file_cost_v1_report_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1525,7 +2036,7 @@ func (x *ListCostFilterOptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCostFilterOptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListCostFilterOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{18}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{24}
 }
 
 // ListCostFilterOptionsResponse 是查询成本筛选项的响应。
@@ -1549,7 +2060,7 @@ type ListCostFilterOptionsResponse struct {
 
 func (x *ListCostFilterOptionsResponse) Reset() {
 	*x = ListCostFilterOptionsResponse{}
-	mi := &file_cost_v1_report_proto_msgTypes[19]
+	mi := &file_cost_v1_report_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1561,7 +2072,7 @@ func (x *ListCostFilterOptionsResponse) String() string {
 func (*ListCostFilterOptionsResponse) ProtoMessage() {}
 
 func (x *ListCostFilterOptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[19]
+	mi := &file_cost_v1_report_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1574,7 +2085,7 @@ func (x *ListCostFilterOptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCostFilterOptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListCostFilterOptionsResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{19}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListCostFilterOptionsResponse) GetAccounts() []*CostOption {
@@ -1635,7 +2146,7 @@ type CheckCostViewAllRequest struct {
 
 func (x *CheckCostViewAllRequest) Reset() {
 	*x = CheckCostViewAllRequest{}
-	mi := &file_cost_v1_report_proto_msgTypes[20]
+	mi := &file_cost_v1_report_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1647,7 +2158,7 @@ func (x *CheckCostViewAllRequest) String() string {
 func (*CheckCostViewAllRequest) ProtoMessage() {}
 
 func (x *CheckCostViewAllRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[20]
+	mi := &file_cost_v1_report_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1660,7 +2171,7 @@ func (x *CheckCostViewAllRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckCostViewAllRequest.ProtoReflect.Descriptor instead.
 func (*CheckCostViewAllRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{20}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{26}
 }
 
 // CheckCostViewAllResponse 是「查看全部成本」权限标记接口的响应。
@@ -1672,7 +2183,7 @@ type CheckCostViewAllResponse struct {
 
 func (x *CheckCostViewAllResponse) Reset() {
 	*x = CheckCostViewAllResponse{}
-	mi := &file_cost_v1_report_proto_msgTypes[21]
+	mi := &file_cost_v1_report_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1684,7 +2195,7 @@ func (x *CheckCostViewAllResponse) String() string {
 func (*CheckCostViewAllResponse) ProtoMessage() {}
 
 func (x *CheckCostViewAllResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_report_proto_msgTypes[21]
+	mi := &file_cost_v1_report_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1697,7 +2208,7 @@ func (x *CheckCostViewAllResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckCostViewAllResponse.ProtoReflect.Descriptor instead.
 func (*CheckCostViewAllResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_report_proto_rawDescGZIP(), []int{21}
+	return file_cost_v1_report_proto_rawDescGZIP(), []int{27}
 }
 
 var File_cost_v1_report_proto protoreflect.FileDescriptor
@@ -1719,7 +2230,7 @@ const file_cost_v1_report_proto_rawDesc = "" +
 	"\vunallocated\x18\b \x01(\bR\vunallocated\"y\n" +
 	"\x16GetCostOverviewRequest\x12-\n" +
 	"\x05month\x18\x01 \x01(\tB\x17\xbaH\x14r\x122\x10^(\\d{4}-\\d{2})?$R\x05month\x120\n" +
-	"\bcurrency\x18\x02 \x01(\tB\x14\xbaH\x11r\x0f2\r^([A-Z]{3})?$R\bcurrency\"\xc0\x03\n" +
+	"\bcurrency\x18\x02 \x01(\tB\x14\xbaH\x11r\x0f2\r^([A-Z]{3})?$R\bcurrency\"\xde\x03\n" +
 	"\x17GetCostOverviewResponse\x12\x14\n" +
 	"\x05month\x18\x01 \x01(\tR\x05month\x12\x1a\n" +
 	"\bcurrency\x18\x02 \x01(\tR\bcurrency\x12\x1e\n" +
@@ -1738,7 +2249,8 @@ const file_cost_v1_report_proto_rawDesc = "" +
 	"restricted\x12'\n" +
 	"\x0ffailed_accounts\x18\v \x01(\x05R\x0efailedAccounts\x12!\n" +
 	"\fmissing_days\x18\f \x01(\x05R\vmissingDays\x12\x16\n" +
-	"\x06locked\x18\r \x01(\bR\x06locked\"\x98\x02\n" +
+	"\x06locked\x18\r \x01(\bR\x06locked\x12\x1c\n" +
+	"\tanomalies\x18\x0e \x01(\x05R\tanomalies\"\x98\x02\n" +
 	"\x15QueryCostTrendRequest\x120\n" +
 	"\x05start\x18\x01 \x01(\tB\x1a\xbaH\x17r\x152\x13^\\d{4}-\\d{2}-\\d{2}$R\x05start\x12,\n" +
 	"\x03end\x18\x02 \x01(\tB\x1a\xbaH\x17r\x152\x13^\\d{4}-\\d{2}-\\d{2}$R\x03end\x12+\n" +
@@ -1777,7 +2289,52 @@ const file_cost_v1_report_proto_rawDesc = "" +
 	"\x05items\x18\x02 \x03(\v2\x1a.cost.v1.CostBreakdownItemR\x05items\x12\x14\n" +
 	"\x05total\x18\x03 \x01(\tR\x05total\x12\x1d\n" +
 	"\n" +
-	"prev_total\x18\x04 \x01(\tR\tprevTotal\"\x90\x02\n" +
+	"prev_total\x18\x04 \x01(\tR\tprevTotal\"\x97\x02\n" +
+	"\x17QueryCostCompareRequest\x120\n" +
+	"\x05start\x18\x01 \x01(\tB\x1a\xbaH\x17r\x152\x13^\\d{4}-\\d{2}-\\d{2}$R\x05start\x12,\n" +
+	"\x03end\x18\x02 \x01(\tB\x1a\xbaH\x17r\x152\x13^\\d{4}-\\d{2}-\\d{2}$R\x03end\x12$\n" +
+	"\bgroup_by\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\a(\x01R\agroupBy\x12'\n" +
+	"\acompare\x18\x04 \x01(\x05B\r\xbaH\n" +
+	"\x1a\b0\x000\x010\x020\x03R\acompare\x12 \n" +
+	"\x05limit\x18\x05 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\xc8\x01(\x00R\x05limit\x12+\n" +
+	"\x06filter\x18\x06 \x01(\v2\x13.cost.v1.CostFilterR\x06filter\"\x86\x01\n" +
+	"\x0fCostCompareItem\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06amount\x18\x03 \x01(\tR\x06amount\x12\x1f\n" +
+	"\vbase_amount\x18\x04 \x01(\tR\n" +
+	"baseAmount\x12\x14\n" +
+	"\x05delta\x18\x05 \x01(\tR\x05delta\"\xd5\x01\n" +
+	"\x18QueryCostCompareResponse\x12\x1a\n" +
+	"\bcurrency\x18\x01 \x01(\tR\bcurrency\x12\x1d\n" +
+	"\n" +
+	"base_start\x18\x02 \x01(\tR\tbaseStart\x12\x19\n" +
+	"\bbase_end\x18\x03 \x01(\tR\abaseEnd\x12.\n" +
+	"\x05items\x18\x04 \x03(\v2\x18.cost.v1.CostCompareItemR\x05items\x12\x14\n" +
+	"\x05total\x18\x05 \x01(\tR\x05total\x12\x1d\n" +
+	"\n" +
+	"base_total\x18\x06 \x01(\tR\tbaseTotal\"\xd0\x01\n" +
+	"\x1bQueryCostUnallocatedRequest\x120\n" +
+	"\x05start\x18\x01 \x01(\tB\x1a\xbaH\x17r\x152\x13^\\d{4}-\\d{2}-\\d{2}$R\x05start\x12,\n" +
+	"\x03end\x18\x02 \x01(\tB\x1a\xbaH\x17r\x152\x13^\\d{4}-\\d{2}-\\d{2}$R\x03end\x120\n" +
+	"\bcurrency\x18\x03 \x01(\tB\x14\xbaH\x11r\x0f2\r^([A-Z]{3})?$R\bcurrency\x12\x1f\n" +
+	"\x05limit\x18\x04 \x01(\x05B\t\xbaH\x06\x1a\x04\x182(\x00R\x05limit\"D\n" +
+	"\x12CostUnallocatedTag\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1c\n" +
+	"\tresources\x18\x02 \x01(\x03R\tresources\"\xa7\x03\n" +
+	"\x1cQueryCostUnallocatedResponse\x12\x1a\n" +
+	"\bcurrency\x18\x01 \x01(\tR\bcurrency\x12\x14\n" +
+	"\x05total\x18\x02 \x01(\tR\x05total\x12\x1b\n" +
+	"\tall_total\x18\x03 \x01(\tR\ballTotal\x12\x1c\n" +
+	"\tresources\x18\x04 \x01(\x03R\tresources\x129\n" +
+	"\n" +
+	"by_account\x18\x05 \x03(\v2\x1a.cost.v1.CostBreakdownItemR\tbyAccount\x129\n" +
+	"\n" +
+	"by_service\x18\x06 \x03(\v2\x1a.cost.v1.CostBreakdownItemR\tbyService\x127\n" +
+	"\tby_region\x18\a \x03(\v2\x1a.cost.v1.CostBreakdownItemR\bbyRegion\x12:\n" +
+	"\rtop_resources\x18\b \x03(\v2\x15.cost.v1.CostResourceR\ftopResources\x12/\n" +
+	"\x04tags\x18\t \x03(\v2\x1b.cost.v1.CostUnallocatedTagR\x04tags\"\x90\x02\n" +
 	"\x18ListCostResourcesRequest\x120\n" +
 	"\x05start\x18\x01 \x01(\tB\x1a\xbaH\x17r\x152\x13^\\d{4}-\\d{2}-\\d{2}$R\x05start\x12,\n" +
 	"\x03end\x18\x02 \x01(\tB\x1a\xbaH\x17r\x152\x13^\\d{4}-\\d{2}-\\d{2}$R\x03end\x12+\n" +
@@ -1846,11 +2403,13 @@ const file_cost_v1_report_proto_rawDesc = "" +
 	"restricted\x18\a \x01(\bR\n" +
 	"restricted\"\x19\n" +
 	"\x17CheckCostViewAllRequest\"\x1a\n" +
-	"\x18CheckCostViewAllResponse2\xcf\v\n" +
+	"\x18CheckCostViewAllResponse2\xdc\x0e\n" +
 	"\x11CostReportService\x12\xa5\x01\n" +
 	"\x0fGetCostOverview\x12\x1f.cost.v1.GetCostOverviewRequest\x1a .cost.v1.GetCostOverviewResponse\"O\xc2\xf3\x18\x12查询成本概览\xca\xf3\x18\x18cost.report.get_overview\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cost/overview\x12\xab\x01\n" +
 	"\x0eQueryCostTrend\x12\x1e.cost.v1.QueryCostTrendRequest\x1a\x1f.cost.v1.QueryCostTrendResponse\"X\xc2\xf3\x18\x12查询成本走势\xca\xf3\x18\x17cost.report.query_trend\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/cost/trend:query\x12\xbf\x01\n" +
-	"\x12QueryCostBreakdown\x12\".cost.v1.QueryCostBreakdownRequest\x1a#.cost.v1.QueryCostBreakdownResponse\"`\xc2\xf3\x18\x12查询成本构成\xca\xf3\x18\x1bcost.report.query_breakdown\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cost/breakdown:query\x12\xba\x01\n" +
+	"\x12QueryCostBreakdown\x12\".cost.v1.QueryCostBreakdownRequest\x1a#.cost.v1.QueryCostBreakdownResponse\"`\xc2\xf3\x18\x12查询成本构成\xca\xf3\x18\x1bcost.report.query_breakdown\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cost/breakdown:query\x12\xbb\x01\n" +
+	"\x10QueryCostCompare\x12 .cost.v1.QueryCostCompareRequest\x1a!.cost.v1.QueryCostCompareResponse\"b\xc2\xf3\x18\x18查询成本期间对比\xca\xf3\x18\x19cost.report.query_compare\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/v1/cost/compare:query\x12\xcc\x01\n" +
+	"\x14QueryCostUnallocated\x12$.cost.v1.QueryCostUnallocatedRequest\x1a%.cost.v1.QueryCostUnallocatedResponse\"g\xc2\xf3\x18\x15查询未分摊成本\xca\xf3\x18\x1dcost.report.query_unallocated\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/cost/unallocated:query\x12\xba\x01\n" +
 	"\x11ListCostResources\x12!.cost.v1.ListCostResourcesRequest\x1a\".cost.v1.ListCostResourcesResponse\"^\xc2\xf3\x18\x12查询资源成本\xca\xf3\x18\x1acost.report.list_resources\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/api/v1/cost/resource:query\x12\xc7\x01\n" +
 	"\x13ExportCostResources\x12#.cost.v1.ExportCostResourcesRequest\x1a$.cost.v1.ExportCostResourcesResponse\"e\xc2\xf3\x18\x12导出资源成本\xca\xf3\x18\x1ccost.report.export_resources\xd0\xf3\x18\x01\xe8\xf3\x18\x01\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/cost/resource:export\x12\xa6\x01\n" +
 	"\vGetCostOfCI\x12\x1b.cost.v1.GetCostOfCIRequest\x1a\x1c.cost.v1.GetCostOfCIResponse\"\\\xc2\xf3\x18\x1b查询 CMDB 资源的成本\xca\xf3\x18\x1acost.report.get_cost_of_ci\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/cost/ci/{ci_id}\x12\xc6\x01\n" +
@@ -1869,7 +2428,7 @@ func file_cost_v1_report_proto_rawDescGZIP() []byte {
 	return file_cost_v1_report_proto_rawDescData
 }
 
-var file_cost_v1_report_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_cost_v1_report_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_cost_v1_report_proto_goTypes = []any{
 	(*CostFilter)(nil),                    // 0: cost.v1.CostFilter
 	(*GetCostOverviewRequest)(nil),        // 1: cost.v1.GetCostOverviewRequest
@@ -1881,19 +2440,25 @@ var file_cost_v1_report_proto_goTypes = []any{
 	(*QueryCostBreakdownRequest)(nil),     // 7: cost.v1.QueryCostBreakdownRequest
 	(*CostBreakdownItem)(nil),             // 8: cost.v1.CostBreakdownItem
 	(*QueryCostBreakdownResponse)(nil),    // 9: cost.v1.QueryCostBreakdownResponse
-	(*ListCostResourcesRequest)(nil),      // 10: cost.v1.ListCostResourcesRequest
-	(*CostResource)(nil),                  // 11: cost.v1.CostResource
-	(*ListCostResourcesResponse)(nil),     // 12: cost.v1.ListCostResourcesResponse
-	(*ExportCostResourcesRequest)(nil),    // 13: cost.v1.ExportCostResourcesRequest
-	(*ExportCostResourcesResponse)(nil),   // 14: cost.v1.ExportCostResourcesResponse
-	(*GetCostOfCIRequest)(nil),            // 15: cost.v1.GetCostOfCIRequest
-	(*GetCostOfCIResponse)(nil),           // 16: cost.v1.GetCostOfCIResponse
-	(*CostOption)(nil),                    // 17: cost.v1.CostOption
-	(*ListCostFilterOptionsRequest)(nil),  // 18: cost.v1.ListCostFilterOptionsRequest
-	(*ListCostFilterOptionsResponse)(nil), // 19: cost.v1.ListCostFilterOptionsResponse
-	(*CheckCostViewAllRequest)(nil),       // 20: cost.v1.CheckCostViewAllRequest
-	(*CheckCostViewAllResponse)(nil),      // 21: cost.v1.CheckCostViewAllResponse
-	nil,                                   // 22: cost.v1.CostResource.TagsEntry
+	(*QueryCostCompareRequest)(nil),       // 10: cost.v1.QueryCostCompareRequest
+	(*CostCompareItem)(nil),               // 11: cost.v1.CostCompareItem
+	(*QueryCostCompareResponse)(nil),      // 12: cost.v1.QueryCostCompareResponse
+	(*QueryCostUnallocatedRequest)(nil),   // 13: cost.v1.QueryCostUnallocatedRequest
+	(*CostUnallocatedTag)(nil),            // 14: cost.v1.CostUnallocatedTag
+	(*QueryCostUnallocatedResponse)(nil),  // 15: cost.v1.QueryCostUnallocatedResponse
+	(*ListCostResourcesRequest)(nil),      // 16: cost.v1.ListCostResourcesRequest
+	(*CostResource)(nil),                  // 17: cost.v1.CostResource
+	(*ListCostResourcesResponse)(nil),     // 18: cost.v1.ListCostResourcesResponse
+	(*ExportCostResourcesRequest)(nil),    // 19: cost.v1.ExportCostResourcesRequest
+	(*ExportCostResourcesResponse)(nil),   // 20: cost.v1.ExportCostResourcesResponse
+	(*GetCostOfCIRequest)(nil),            // 21: cost.v1.GetCostOfCIRequest
+	(*GetCostOfCIResponse)(nil),           // 22: cost.v1.GetCostOfCIResponse
+	(*CostOption)(nil),                    // 23: cost.v1.CostOption
+	(*ListCostFilterOptionsRequest)(nil),  // 24: cost.v1.ListCostFilterOptionsRequest
+	(*ListCostFilterOptionsResponse)(nil), // 25: cost.v1.ListCostFilterOptionsResponse
+	(*CheckCostViewAllRequest)(nil),       // 26: cost.v1.CheckCostViewAllRequest
+	(*CheckCostViewAllResponse)(nil),      // 27: cost.v1.CheckCostViewAllResponse
+	nil,                                   // 28: cost.v1.CostResource.TagsEntry
 }
 var file_cost_v1_report_proto_depIdxs = []int32{
 	0,  // 0: cost.v1.QueryCostTrendRequest.filter:type_name -> cost.v1.CostFilter
@@ -1901,36 +2466,47 @@ var file_cost_v1_report_proto_depIdxs = []int32{
 	5,  // 2: cost.v1.QueryCostTrendResponse.series:type_name -> cost.v1.CostSeries
 	0,  // 3: cost.v1.QueryCostBreakdownRequest.filter:type_name -> cost.v1.CostFilter
 	8,  // 4: cost.v1.QueryCostBreakdownResponse.items:type_name -> cost.v1.CostBreakdownItem
-	0,  // 5: cost.v1.ListCostResourcesRequest.filter:type_name -> cost.v1.CostFilter
-	22, // 6: cost.v1.CostResource.tags:type_name -> cost.v1.CostResource.TagsEntry
-	11, // 7: cost.v1.ListCostResourcesResponse.items:type_name -> cost.v1.CostResource
-	0,  // 8: cost.v1.ExportCostResourcesRequest.filter:type_name -> cost.v1.CostFilter
-	11, // 9: cost.v1.ExportCostResourcesResponse.items:type_name -> cost.v1.CostResource
-	4,  // 10: cost.v1.GetCostOfCIResponse.months:type_name -> cost.v1.CostPoint
-	17, // 11: cost.v1.ListCostFilterOptionsResponse.accounts:type_name -> cost.v1.CostOption
-	17, // 12: cost.v1.ListCostFilterOptionsResponse.services:type_name -> cost.v1.CostOption
-	17, // 13: cost.v1.ListCostFilterOptionsResponse.depts:type_name -> cost.v1.CostOption
-	1,  // 14: cost.v1.CostReportService.GetCostOverview:input_type -> cost.v1.GetCostOverviewRequest
-	3,  // 15: cost.v1.CostReportService.QueryCostTrend:input_type -> cost.v1.QueryCostTrendRequest
-	7,  // 16: cost.v1.CostReportService.QueryCostBreakdown:input_type -> cost.v1.QueryCostBreakdownRequest
-	10, // 17: cost.v1.CostReportService.ListCostResources:input_type -> cost.v1.ListCostResourcesRequest
-	13, // 18: cost.v1.CostReportService.ExportCostResources:input_type -> cost.v1.ExportCostResourcesRequest
-	15, // 19: cost.v1.CostReportService.GetCostOfCI:input_type -> cost.v1.GetCostOfCIRequest
-	18, // 20: cost.v1.CostReportService.ListCostFilterOptions:input_type -> cost.v1.ListCostFilterOptionsRequest
-	20, // 21: cost.v1.CostReportService.CheckCostViewAll:input_type -> cost.v1.CheckCostViewAllRequest
-	2,  // 22: cost.v1.CostReportService.GetCostOverview:output_type -> cost.v1.GetCostOverviewResponse
-	6,  // 23: cost.v1.CostReportService.QueryCostTrend:output_type -> cost.v1.QueryCostTrendResponse
-	9,  // 24: cost.v1.CostReportService.QueryCostBreakdown:output_type -> cost.v1.QueryCostBreakdownResponse
-	12, // 25: cost.v1.CostReportService.ListCostResources:output_type -> cost.v1.ListCostResourcesResponse
-	14, // 26: cost.v1.CostReportService.ExportCostResources:output_type -> cost.v1.ExportCostResourcesResponse
-	16, // 27: cost.v1.CostReportService.GetCostOfCI:output_type -> cost.v1.GetCostOfCIResponse
-	19, // 28: cost.v1.CostReportService.ListCostFilterOptions:output_type -> cost.v1.ListCostFilterOptionsResponse
-	21, // 29: cost.v1.CostReportService.CheckCostViewAll:output_type -> cost.v1.CheckCostViewAllResponse
-	22, // [22:30] is the sub-list for method output_type
-	14, // [14:22] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	0,  // 5: cost.v1.QueryCostCompareRequest.filter:type_name -> cost.v1.CostFilter
+	11, // 6: cost.v1.QueryCostCompareResponse.items:type_name -> cost.v1.CostCompareItem
+	8,  // 7: cost.v1.QueryCostUnallocatedResponse.by_account:type_name -> cost.v1.CostBreakdownItem
+	8,  // 8: cost.v1.QueryCostUnallocatedResponse.by_service:type_name -> cost.v1.CostBreakdownItem
+	8,  // 9: cost.v1.QueryCostUnallocatedResponse.by_region:type_name -> cost.v1.CostBreakdownItem
+	17, // 10: cost.v1.QueryCostUnallocatedResponse.top_resources:type_name -> cost.v1.CostResource
+	14, // 11: cost.v1.QueryCostUnallocatedResponse.tags:type_name -> cost.v1.CostUnallocatedTag
+	0,  // 12: cost.v1.ListCostResourcesRequest.filter:type_name -> cost.v1.CostFilter
+	28, // 13: cost.v1.CostResource.tags:type_name -> cost.v1.CostResource.TagsEntry
+	17, // 14: cost.v1.ListCostResourcesResponse.items:type_name -> cost.v1.CostResource
+	0,  // 15: cost.v1.ExportCostResourcesRequest.filter:type_name -> cost.v1.CostFilter
+	17, // 16: cost.v1.ExportCostResourcesResponse.items:type_name -> cost.v1.CostResource
+	4,  // 17: cost.v1.GetCostOfCIResponse.months:type_name -> cost.v1.CostPoint
+	23, // 18: cost.v1.ListCostFilterOptionsResponse.accounts:type_name -> cost.v1.CostOption
+	23, // 19: cost.v1.ListCostFilterOptionsResponse.services:type_name -> cost.v1.CostOption
+	23, // 20: cost.v1.ListCostFilterOptionsResponse.depts:type_name -> cost.v1.CostOption
+	1,  // 21: cost.v1.CostReportService.GetCostOverview:input_type -> cost.v1.GetCostOverviewRequest
+	3,  // 22: cost.v1.CostReportService.QueryCostTrend:input_type -> cost.v1.QueryCostTrendRequest
+	7,  // 23: cost.v1.CostReportService.QueryCostBreakdown:input_type -> cost.v1.QueryCostBreakdownRequest
+	10, // 24: cost.v1.CostReportService.QueryCostCompare:input_type -> cost.v1.QueryCostCompareRequest
+	13, // 25: cost.v1.CostReportService.QueryCostUnallocated:input_type -> cost.v1.QueryCostUnallocatedRequest
+	16, // 26: cost.v1.CostReportService.ListCostResources:input_type -> cost.v1.ListCostResourcesRequest
+	19, // 27: cost.v1.CostReportService.ExportCostResources:input_type -> cost.v1.ExportCostResourcesRequest
+	21, // 28: cost.v1.CostReportService.GetCostOfCI:input_type -> cost.v1.GetCostOfCIRequest
+	24, // 29: cost.v1.CostReportService.ListCostFilterOptions:input_type -> cost.v1.ListCostFilterOptionsRequest
+	26, // 30: cost.v1.CostReportService.CheckCostViewAll:input_type -> cost.v1.CheckCostViewAllRequest
+	2,  // 31: cost.v1.CostReportService.GetCostOverview:output_type -> cost.v1.GetCostOverviewResponse
+	6,  // 32: cost.v1.CostReportService.QueryCostTrend:output_type -> cost.v1.QueryCostTrendResponse
+	9,  // 33: cost.v1.CostReportService.QueryCostBreakdown:output_type -> cost.v1.QueryCostBreakdownResponse
+	12, // 34: cost.v1.CostReportService.QueryCostCompare:output_type -> cost.v1.QueryCostCompareResponse
+	15, // 35: cost.v1.CostReportService.QueryCostUnallocated:output_type -> cost.v1.QueryCostUnallocatedResponse
+	18, // 36: cost.v1.CostReportService.ListCostResources:output_type -> cost.v1.ListCostResourcesResponse
+	20, // 37: cost.v1.CostReportService.ExportCostResources:output_type -> cost.v1.ExportCostResourcesResponse
+	22, // 38: cost.v1.CostReportService.GetCostOfCI:output_type -> cost.v1.GetCostOfCIResponse
+	25, // 39: cost.v1.CostReportService.ListCostFilterOptions:output_type -> cost.v1.ListCostFilterOptionsResponse
+	27, // 40: cost.v1.CostReportService.CheckCostViewAll:output_type -> cost.v1.CheckCostViewAllResponse
+	31, // [31:41] is the sub-list for method output_type
+	21, // [21:31] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_cost_v1_report_proto_init() }
@@ -1944,7 +2520,7 @@ func file_cost_v1_report_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cost_v1_report_proto_rawDesc), len(file_cost_v1_report_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

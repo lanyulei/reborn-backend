@@ -111,10 +111,15 @@ type CostAllocRuleSpec struct {
 	Enabled bool `protobuf:"varint,3,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	// conditions 匹配条件，1-10 个，全部满足才命中。
 	Conditions []*CostAllocCondition `protobuf:"bytes,4,rep,name=conditions,proto3" json:"conditions,omitempty"`
-	// dept_id 命中后归到的部门。
+	// dept_id 命中后归到的部门（share_mode = 0 时必填；共享规则留空）。
 	DeptId string `protobuf:"bytes,5,opt,name=dept_id,json=deptId,proto3" json:"dept_id,omitempty"`
 	// description 备注，至多 255 字符。
-	Description   string `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
+	// share_mode 分摊方式：0 单一部门（缺省）/ 1 固定比例（shares 按权重拆）/ 2 按直接成本比例（shares 里的部门按它们在同一账号、
+	// 同一账单月份里单一归属资源的费用比例拆，都没有时平均分）。
+	ShareMode int32 `protobuf:"varint,7,opt,name=share_mode,json=shareMode,proto3" json:"share_mode,omitempty"`
+	// shares 共享的部门（share_mode ≠ 0 时 2-20 个，部门不重复）；单一部门时留空。
+	Shares        []*CostAllocShare `protobuf:"bytes,8,rep,name=shares,proto3" json:"shares,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -191,6 +196,84 @@ func (x *CostAllocRuleSpec) GetDescription() string {
 	return ""
 }
 
+func (x *CostAllocRuleSpec) GetShareMode() int32 {
+	if x != nil {
+		return x.ShareMode
+	}
+	return 0
+}
+
+func (x *CostAllocRuleSpec) GetShares() []*CostAllocShare {
+	if x != nil {
+		return x.Shares
+	}
+	return nil
+}
+
+// CostAllocShare 共享规则里的一个部门。
+type CostAllocShare struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// dept_id 部门。
+	DeptId string `protobuf:"bytes,1,opt,name=dept_id,json=deptId,proto3" json:"dept_id,omitempty"`
+	// weight 固定比例的权重（1-10000，按权重归一化）；按直接成本比例时忽略。
+	Weight int32 `protobuf:"varint,2,opt,name=weight,proto3" json:"weight,omitempty"`
+	// dept_name 部门名称（只在响应里填；部门已删除时为空）。
+	DeptName      string `protobuf:"bytes,3,opt,name=dept_name,json=deptName,proto3" json:"dept_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CostAllocShare) Reset() {
+	*x = CostAllocShare{}
+	mi := &file_cost_v1_allocation_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CostAllocShare) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CostAllocShare) ProtoMessage() {}
+
+func (x *CostAllocShare) ProtoReflect() protoreflect.Message {
+	mi := &file_cost_v1_allocation_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CostAllocShare.ProtoReflect.Descriptor instead.
+func (*CostAllocShare) Descriptor() ([]byte, []int) {
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CostAllocShare) GetDeptId() string {
+	if x != nil {
+		return x.DeptId
+	}
+	return ""
+}
+
+func (x *CostAllocShare) GetWeight() int32 {
+	if x != nil {
+		return x.Weight
+	}
+	return 0
+}
+
+func (x *CostAllocShare) GetDeptName() string {
+	if x != nil {
+		return x.DeptName
+	}
+	return ""
+}
+
 // CostAllocRule 分摊规则。
 type CostAllocRule struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -198,7 +281,7 @@ type CostAllocRule struct {
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// spec 内容。
 	Spec *CostAllocRuleSpec `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
-	// dept_name 部门名称（部门已删除时为空）。
+	// dept_name 部门名称（部门已删除时为空；共享规则为空，各部门的名称在 spec.shares 里）。
 	DeptName string `protobuf:"bytes,3,opt,name=dept_name,json=deptName,proto3" json:"dept_name,omitempty"`
 	// resource_count 当前归在这条规则下的资源数。
 	ResourceCount int64 `protobuf:"varint,4,opt,name=resource_count,json=resourceCount,proto3" json:"resource_count,omitempty"`
@@ -212,7 +295,7 @@ type CostAllocRule struct {
 
 func (x *CostAllocRule) Reset() {
 	*x = CostAllocRule{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[2]
+	mi := &file_cost_v1_allocation_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -224,7 +307,7 @@ func (x *CostAllocRule) String() string {
 func (*CostAllocRule) ProtoMessage() {}
 
 func (x *CostAllocRule) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[2]
+	mi := &file_cost_v1_allocation_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -237,7 +320,7 @@ func (x *CostAllocRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CostAllocRule.ProtoReflect.Descriptor instead.
 func (*CostAllocRule) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{2}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CostAllocRule) GetId() string {
@@ -291,7 +374,7 @@ type ListCostAllocRulesRequest struct {
 
 func (x *ListCostAllocRulesRequest) Reset() {
 	*x = ListCostAllocRulesRequest{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[3]
+	mi := &file_cost_v1_allocation_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -303,7 +386,7 @@ func (x *ListCostAllocRulesRequest) String() string {
 func (*ListCostAllocRulesRequest) ProtoMessage() {}
 
 func (x *ListCostAllocRulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[3]
+	mi := &file_cost_v1_allocation_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -316,7 +399,7 @@ func (x *ListCostAllocRulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCostAllocRulesRequest.ProtoReflect.Descriptor instead.
 func (*ListCostAllocRulesRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{3}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{4}
 }
 
 // ListCostAllocRulesResponse 是查询分摊规则的响应。
@@ -336,7 +419,7 @@ type ListCostAllocRulesResponse struct {
 
 func (x *ListCostAllocRulesResponse) Reset() {
 	*x = ListCostAllocRulesResponse{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[4]
+	mi := &file_cost_v1_allocation_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -348,7 +431,7 @@ func (x *ListCostAllocRulesResponse) String() string {
 func (*ListCostAllocRulesResponse) ProtoMessage() {}
 
 func (x *ListCostAllocRulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[4]
+	mi := &file_cost_v1_allocation_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -361,7 +444,7 @@ func (x *ListCostAllocRulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCostAllocRulesResponse.ProtoReflect.Descriptor instead.
 func (*ListCostAllocRulesResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{4}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListCostAllocRulesResponse) GetItems() []*CostAllocRule {
@@ -403,7 +486,7 @@ type CreateCostAllocRuleRequest struct {
 
 func (x *CreateCostAllocRuleRequest) Reset() {
 	*x = CreateCostAllocRuleRequest{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[5]
+	mi := &file_cost_v1_allocation_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -415,7 +498,7 @@ func (x *CreateCostAllocRuleRequest) String() string {
 func (*CreateCostAllocRuleRequest) ProtoMessage() {}
 
 func (x *CreateCostAllocRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[5]
+	mi := &file_cost_v1_allocation_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -428,7 +511,7 @@ func (x *CreateCostAllocRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCostAllocRuleRequest.ProtoReflect.Descriptor instead.
 func (*CreateCostAllocRuleRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{5}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateCostAllocRuleRequest) GetSpec() *CostAllocRuleSpec {
@@ -449,7 +532,7 @@ type CreateCostAllocRuleResponse struct {
 
 func (x *CreateCostAllocRuleResponse) Reset() {
 	*x = CreateCostAllocRuleResponse{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[6]
+	mi := &file_cost_v1_allocation_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -461,7 +544,7 @@ func (x *CreateCostAllocRuleResponse) String() string {
 func (*CreateCostAllocRuleResponse) ProtoMessage() {}
 
 func (x *CreateCostAllocRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[6]
+	mi := &file_cost_v1_allocation_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -474,7 +557,7 @@ func (x *CreateCostAllocRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCostAllocRuleResponse.ProtoReflect.Descriptor instead.
 func (*CreateCostAllocRuleResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{6}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateCostAllocRuleResponse) GetRule() *CostAllocRule {
@@ -499,7 +582,7 @@ type UpdateCostAllocRuleRequest struct {
 
 func (x *UpdateCostAllocRuleRequest) Reset() {
 	*x = UpdateCostAllocRuleRequest{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[7]
+	mi := &file_cost_v1_allocation_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -511,7 +594,7 @@ func (x *UpdateCostAllocRuleRequest) String() string {
 func (*UpdateCostAllocRuleRequest) ProtoMessage() {}
 
 func (x *UpdateCostAllocRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[7]
+	mi := &file_cost_v1_allocation_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -524,7 +607,7 @@ func (x *UpdateCostAllocRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCostAllocRuleRequest.ProtoReflect.Descriptor instead.
 func (*UpdateCostAllocRuleRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{7}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UpdateCostAllocRuleRequest) GetId() string {
@@ -559,7 +642,7 @@ type UpdateCostAllocRuleResponse struct {
 
 func (x *UpdateCostAllocRuleResponse) Reset() {
 	*x = UpdateCostAllocRuleResponse{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[8]
+	mi := &file_cost_v1_allocation_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -571,7 +654,7 @@ func (x *UpdateCostAllocRuleResponse) String() string {
 func (*UpdateCostAllocRuleResponse) ProtoMessage() {}
 
 func (x *UpdateCostAllocRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[8]
+	mi := &file_cost_v1_allocation_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -584,7 +667,7 @@ func (x *UpdateCostAllocRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCostAllocRuleResponse.ProtoReflect.Descriptor instead.
 func (*UpdateCostAllocRuleResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{8}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UpdateCostAllocRuleResponse) GetRule() *CostAllocRule {
@@ -605,7 +688,7 @@ type DeleteCostAllocRuleRequest struct {
 
 func (x *DeleteCostAllocRuleRequest) Reset() {
 	*x = DeleteCostAllocRuleRequest{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[9]
+	mi := &file_cost_v1_allocation_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -617,7 +700,7 @@ func (x *DeleteCostAllocRuleRequest) String() string {
 func (*DeleteCostAllocRuleRequest) ProtoMessage() {}
 
 func (x *DeleteCostAllocRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[9]
+	mi := &file_cost_v1_allocation_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -630,7 +713,7 @@ func (x *DeleteCostAllocRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCostAllocRuleRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCostAllocRuleRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{9}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteCostAllocRuleRequest) GetId() string {
@@ -649,7 +732,7 @@ type DeleteCostAllocRuleResponse struct {
 
 func (x *DeleteCostAllocRuleResponse) Reset() {
 	*x = DeleteCostAllocRuleResponse{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[10]
+	mi := &file_cost_v1_allocation_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -661,7 +744,7 @@ func (x *DeleteCostAllocRuleResponse) String() string {
 func (*DeleteCostAllocRuleResponse) ProtoMessage() {}
 
 func (x *DeleteCostAllocRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[10]
+	mi := &file_cost_v1_allocation_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -674,7 +757,7 @@ func (x *DeleteCostAllocRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCostAllocRuleResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCostAllocRuleResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{10}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{11}
 }
 
 // PreviewCostAllocRuleRequest 是试算分摊规则的请求。
@@ -688,7 +771,7 @@ type PreviewCostAllocRuleRequest struct {
 
 func (x *PreviewCostAllocRuleRequest) Reset() {
 	*x = PreviewCostAllocRuleRequest{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[11]
+	mi := &file_cost_v1_allocation_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -700,7 +783,7 @@ func (x *PreviewCostAllocRuleRequest) String() string {
 func (*PreviewCostAllocRuleRequest) ProtoMessage() {}
 
 func (x *PreviewCostAllocRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[11]
+	mi := &file_cost_v1_allocation_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -713,7 +796,7 @@ func (x *PreviewCostAllocRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewCostAllocRuleRequest.ProtoReflect.Descriptor instead.
 func (*PreviewCostAllocRuleRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{11}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PreviewCostAllocRuleRequest) GetConditions() []*CostAllocCondition {
@@ -738,7 +821,7 @@ type PreviewCostAllocRuleResponse struct {
 
 func (x *PreviewCostAllocRuleResponse) Reset() {
 	*x = PreviewCostAllocRuleResponse{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[12]
+	mi := &file_cost_v1_allocation_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -750,7 +833,7 @@ func (x *PreviewCostAllocRuleResponse) String() string {
 func (*PreviewCostAllocRuleResponse) ProtoMessage() {}
 
 func (x *PreviewCostAllocRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[12]
+	mi := &file_cost_v1_allocation_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -763,7 +846,7 @@ func (x *PreviewCostAllocRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewCostAllocRuleResponse.ProtoReflect.Descriptor instead.
 func (*PreviewCostAllocRuleResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{12}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PreviewCostAllocRuleResponse) GetResources() int64 {
@@ -809,7 +892,7 @@ type CostPeriodTotal struct {
 
 func (x *CostPeriodTotal) Reset() {
 	*x = CostPeriodTotal{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[13]
+	mi := &file_cost_v1_allocation_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -821,7 +904,7 @@ func (x *CostPeriodTotal) String() string {
 func (*CostPeriodTotal) ProtoMessage() {}
 
 func (x *CostPeriodTotal) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[13]
+	mi := &file_cost_v1_allocation_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -834,7 +917,7 @@ func (x *CostPeriodTotal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CostPeriodTotal.ProtoReflect.Descriptor instead.
 func (*CostPeriodTotal) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{13}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CostPeriodTotal) GetCurrency() string {
@@ -882,7 +965,7 @@ type CostPeriod struct {
 
 func (x *CostPeriod) Reset() {
 	*x = CostPeriod{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[14]
+	mi := &file_cost_v1_allocation_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -894,7 +977,7 @@ func (x *CostPeriod) String() string {
 func (*CostPeriod) ProtoMessage() {}
 
 func (x *CostPeriod) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[14]
+	mi := &file_cost_v1_allocation_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -907,7 +990,7 @@ func (x *CostPeriod) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CostPeriod.ProtoReflect.Descriptor instead.
 func (*CostPeriod) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{14}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CostPeriod) GetMonth() string {
@@ -975,7 +1058,7 @@ type ListCostPeriodsRequest struct {
 
 func (x *ListCostPeriodsRequest) Reset() {
 	*x = ListCostPeriodsRequest{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[15]
+	mi := &file_cost_v1_allocation_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -987,7 +1070,7 @@ func (x *ListCostPeriodsRequest) String() string {
 func (*ListCostPeriodsRequest) ProtoMessage() {}
 
 func (x *ListCostPeriodsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[15]
+	mi := &file_cost_v1_allocation_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1000,7 +1083,7 @@ func (x *ListCostPeriodsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCostPeriodsRequest.ProtoReflect.Descriptor instead.
 func (*ListCostPeriodsRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{15}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{16}
 }
 
 // ListCostPeriodsResponse 是查询成本账期的响应。
@@ -1018,7 +1101,7 @@ type ListCostPeriodsResponse struct {
 
 func (x *ListCostPeriodsResponse) Reset() {
 	*x = ListCostPeriodsResponse{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[16]
+	mi := &file_cost_v1_allocation_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1030,7 +1113,7 @@ func (x *ListCostPeriodsResponse) String() string {
 func (*ListCostPeriodsResponse) ProtoMessage() {}
 
 func (x *ListCostPeriodsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[16]
+	mi := &file_cost_v1_allocation_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1043,7 +1126,7 @@ func (x *ListCostPeriodsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCostPeriodsResponse.ProtoReflect.Descriptor instead.
 func (*ListCostPeriodsResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{16}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListCostPeriodsResponse) GetItems() []*CostPeriod {
@@ -1080,7 +1163,7 @@ type LockCostPeriodRequest struct {
 
 func (x *LockCostPeriodRequest) Reset() {
 	*x = LockCostPeriodRequest{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[17]
+	mi := &file_cost_v1_allocation_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1092,7 +1175,7 @@ func (x *LockCostPeriodRequest) String() string {
 func (*LockCostPeriodRequest) ProtoMessage() {}
 
 func (x *LockCostPeriodRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[17]
+	mi := &file_cost_v1_allocation_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1105,7 +1188,7 @@ func (x *LockCostPeriodRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LockCostPeriodRequest.ProtoReflect.Descriptor instead.
 func (*LockCostPeriodRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{17}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *LockCostPeriodRequest) GetMonth() string {
@@ -1133,7 +1216,7 @@ type LockCostPeriodResponse struct {
 
 func (x *LockCostPeriodResponse) Reset() {
 	*x = LockCostPeriodResponse{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[18]
+	mi := &file_cost_v1_allocation_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1145,7 +1228,7 @@ func (x *LockCostPeriodResponse) String() string {
 func (*LockCostPeriodResponse) ProtoMessage() {}
 
 func (x *LockCostPeriodResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[18]
+	mi := &file_cost_v1_allocation_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1158,7 +1241,7 @@ func (x *LockCostPeriodResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LockCostPeriodResponse.ProtoReflect.Descriptor instead.
 func (*LockCostPeriodResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{18}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *LockCostPeriodResponse) GetResources() int64 {
@@ -1179,7 +1262,7 @@ type UnlockCostPeriodRequest struct {
 
 func (x *UnlockCostPeriodRequest) Reset() {
 	*x = UnlockCostPeriodRequest{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[19]
+	mi := &file_cost_v1_allocation_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1191,7 +1274,7 @@ func (x *UnlockCostPeriodRequest) String() string {
 func (*UnlockCostPeriodRequest) ProtoMessage() {}
 
 func (x *UnlockCostPeriodRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[19]
+	mi := &file_cost_v1_allocation_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1204,7 +1287,7 @@ func (x *UnlockCostPeriodRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlockCostPeriodRequest.ProtoReflect.Descriptor instead.
 func (*UnlockCostPeriodRequest) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{19}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UnlockCostPeriodRequest) GetMonth() string {
@@ -1223,7 +1306,7 @@ type UnlockCostPeriodResponse struct {
 
 func (x *UnlockCostPeriodResponse) Reset() {
 	*x = UnlockCostPeriodResponse{}
-	mi := &file_cost_v1_allocation_proto_msgTypes[20]
+	mi := &file_cost_v1_allocation_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1235,7 +1318,7 @@ func (x *UnlockCostPeriodResponse) String() string {
 func (*UnlockCostPeriodResponse) ProtoMessage() {}
 
 func (x *UnlockCostPeriodResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cost_v1_allocation_proto_msgTypes[20]
+	mi := &file_cost_v1_allocation_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1248,7 +1331,7 @@ func (x *UnlockCostPeriodResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlockCostPeriodResponse.ProtoReflect.Descriptor instead.
 func (*UnlockCostPeriodResponse) Descriptor() ([]byte, []int) {
-	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{20}
+	return file_cost_v1_allocation_proto_rawDescGZIP(), []int{21}
 }
 
 var File_cost_v1_allocation_proto protoreflect.FileDescriptor
@@ -1260,7 +1343,7 @@ const file_cost_v1_allocation_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\tBz\xbaHwruR\aaccountR\vsub_accountR\aserviceR\x06regionR\aprojectR\vresource_idR\rresource_nameR\x03tagR\x06ci_envR\bci_ownerR\x06ci_tagR\bci_modelR\x05field\x12\x1a\n" +
 	"\x03key\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x03key\x12)\n" +
 	"\x02op\x18\x03 \x01(\tB\x19\xbaH\x16r\x14R\x02inR\x06prefixR\x06existsR\x02op\x12)\n" +
-	"\x06values\x18\x04 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10d\"\ar\x05\x10\x01\x18\xff\x01R\x06values\"\x8c\x02\n" +
+	"\x06values\x18\x04 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10d\"\ar\x05\x10\x01\x18\xff\x01R\x06values\"\xc2\x03\n" +
 	"\x11CostAllocRuleSpec\x12\x1d\n" +
 	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12&\n" +
 	"\bpriority\x18\x02 \x01(\x05B\n" +
@@ -1270,9 +1353,17 @@ const file_cost_v1_allocation_proto_rawDesc = "" +
 	"conditions\x18\x04 \x03(\v2\x1b.cost.v1.CostAllocConditionB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\n" +
 	"R\n" +
-	"conditions\x12!\n" +
-	"\adept_id\x18\x05 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06deptId\x12*\n" +
-	"\vdescription\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\"\xea\x01\n" +
+	"conditions\x12p\n" +
+	"\adept_id\x18\x05 \x01(\tBW\xbaHTrR2P^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$R\x06deptId\x12*\n" +
+	"\vdescription\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x12*\n" +
+	"\n" +
+	"share_mode\x18\a \x01(\x05B\v\xbaH\b\x1a\x060\x000\x010\x02R\tshareMode\x129\n" +
+	"\x06shares\x18\b \x03(\v2\x17.cost.v1.CostAllocShareB\b\xbaH\x05\x92\x01\x02\x10\x14R\x06shares\"t\n" +
+	"\x0eCostAllocShare\x12!\n" +
+	"\adept_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06deptId\x12\"\n" +
+	"\x06weight\x18\x02 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\x90N(\x00R\x06weight\x12\x1b\n" +
+	"\tdept_name\x18\x03 \x01(\tR\bdeptName\"\xea\x01\n" +
 	"\rCostAllocRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
 	"\x04spec\x18\x02 \x01(\v2\x1a.cost.v1.CostAllocRuleSpecR\x04spec\x12\x1b\n" +
@@ -1361,66 +1452,68 @@ func file_cost_v1_allocation_proto_rawDescGZIP() []byte {
 	return file_cost_v1_allocation_proto_rawDescData
 }
 
-var file_cost_v1_allocation_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_cost_v1_allocation_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_cost_v1_allocation_proto_goTypes = []any{
 	(*CostAllocCondition)(nil),           // 0: cost.v1.CostAllocCondition
 	(*CostAllocRuleSpec)(nil),            // 1: cost.v1.CostAllocRuleSpec
-	(*CostAllocRule)(nil),                // 2: cost.v1.CostAllocRule
-	(*ListCostAllocRulesRequest)(nil),    // 3: cost.v1.ListCostAllocRulesRequest
-	(*ListCostAllocRulesResponse)(nil),   // 4: cost.v1.ListCostAllocRulesResponse
-	(*CreateCostAllocRuleRequest)(nil),   // 5: cost.v1.CreateCostAllocRuleRequest
-	(*CreateCostAllocRuleResponse)(nil),  // 6: cost.v1.CreateCostAllocRuleResponse
-	(*UpdateCostAllocRuleRequest)(nil),   // 7: cost.v1.UpdateCostAllocRuleRequest
-	(*UpdateCostAllocRuleResponse)(nil),  // 8: cost.v1.UpdateCostAllocRuleResponse
-	(*DeleteCostAllocRuleRequest)(nil),   // 9: cost.v1.DeleteCostAllocRuleRequest
-	(*DeleteCostAllocRuleResponse)(nil),  // 10: cost.v1.DeleteCostAllocRuleResponse
-	(*PreviewCostAllocRuleRequest)(nil),  // 11: cost.v1.PreviewCostAllocRuleRequest
-	(*PreviewCostAllocRuleResponse)(nil), // 12: cost.v1.PreviewCostAllocRuleResponse
-	(*CostPeriodTotal)(nil),              // 13: cost.v1.CostPeriodTotal
-	(*CostPeriod)(nil),                   // 14: cost.v1.CostPeriod
-	(*ListCostPeriodsRequest)(nil),       // 15: cost.v1.ListCostPeriodsRequest
-	(*ListCostPeriodsResponse)(nil),      // 16: cost.v1.ListCostPeriodsResponse
-	(*LockCostPeriodRequest)(nil),        // 17: cost.v1.LockCostPeriodRequest
-	(*LockCostPeriodResponse)(nil),       // 18: cost.v1.LockCostPeriodResponse
-	(*UnlockCostPeriodRequest)(nil),      // 19: cost.v1.UnlockCostPeriodRequest
-	(*UnlockCostPeriodResponse)(nil),     // 20: cost.v1.UnlockCostPeriodResponse
-	(*timestamppb.Timestamp)(nil),        // 21: google.protobuf.Timestamp
+	(*CostAllocShare)(nil),               // 2: cost.v1.CostAllocShare
+	(*CostAllocRule)(nil),                // 3: cost.v1.CostAllocRule
+	(*ListCostAllocRulesRequest)(nil),    // 4: cost.v1.ListCostAllocRulesRequest
+	(*ListCostAllocRulesResponse)(nil),   // 5: cost.v1.ListCostAllocRulesResponse
+	(*CreateCostAllocRuleRequest)(nil),   // 6: cost.v1.CreateCostAllocRuleRequest
+	(*CreateCostAllocRuleResponse)(nil),  // 7: cost.v1.CreateCostAllocRuleResponse
+	(*UpdateCostAllocRuleRequest)(nil),   // 8: cost.v1.UpdateCostAllocRuleRequest
+	(*UpdateCostAllocRuleResponse)(nil),  // 9: cost.v1.UpdateCostAllocRuleResponse
+	(*DeleteCostAllocRuleRequest)(nil),   // 10: cost.v1.DeleteCostAllocRuleRequest
+	(*DeleteCostAllocRuleResponse)(nil),  // 11: cost.v1.DeleteCostAllocRuleResponse
+	(*PreviewCostAllocRuleRequest)(nil),  // 12: cost.v1.PreviewCostAllocRuleRequest
+	(*PreviewCostAllocRuleResponse)(nil), // 13: cost.v1.PreviewCostAllocRuleResponse
+	(*CostPeriodTotal)(nil),              // 14: cost.v1.CostPeriodTotal
+	(*CostPeriod)(nil),                   // 15: cost.v1.CostPeriod
+	(*ListCostPeriodsRequest)(nil),       // 16: cost.v1.ListCostPeriodsRequest
+	(*ListCostPeriodsResponse)(nil),      // 17: cost.v1.ListCostPeriodsResponse
+	(*LockCostPeriodRequest)(nil),        // 18: cost.v1.LockCostPeriodRequest
+	(*LockCostPeriodResponse)(nil),       // 19: cost.v1.LockCostPeriodResponse
+	(*UnlockCostPeriodRequest)(nil),      // 20: cost.v1.UnlockCostPeriodRequest
+	(*UnlockCostPeriodResponse)(nil),     // 21: cost.v1.UnlockCostPeriodResponse
+	(*timestamppb.Timestamp)(nil),        // 22: google.protobuf.Timestamp
 }
 var file_cost_v1_allocation_proto_depIdxs = []int32{
 	0,  // 0: cost.v1.CostAllocRuleSpec.conditions:type_name -> cost.v1.CostAllocCondition
-	1,  // 1: cost.v1.CostAllocRule.spec:type_name -> cost.v1.CostAllocRuleSpec
-	21, // 2: cost.v1.CostAllocRule.update_time:type_name -> google.protobuf.Timestamp
-	2,  // 3: cost.v1.ListCostAllocRulesResponse.items:type_name -> cost.v1.CostAllocRule
-	21, // 4: cost.v1.ListCostAllocRulesResponse.applied_time:type_name -> google.protobuf.Timestamp
-	1,  // 5: cost.v1.CreateCostAllocRuleRequest.spec:type_name -> cost.v1.CostAllocRuleSpec
-	2,  // 6: cost.v1.CreateCostAllocRuleResponse.rule:type_name -> cost.v1.CostAllocRule
-	1,  // 7: cost.v1.UpdateCostAllocRuleRequest.spec:type_name -> cost.v1.CostAllocRuleSpec
-	2,  // 8: cost.v1.UpdateCostAllocRuleResponse.rule:type_name -> cost.v1.CostAllocRule
-	0,  // 9: cost.v1.PreviewCostAllocRuleRequest.conditions:type_name -> cost.v1.CostAllocCondition
-	21, // 10: cost.v1.CostPeriod.lock_time:type_name -> google.protobuf.Timestamp
-	13, // 11: cost.v1.CostPeriod.totals:type_name -> cost.v1.CostPeriodTotal
-	14, // 12: cost.v1.ListCostPeriodsResponse.items:type_name -> cost.v1.CostPeriod
-	3,  // 13: cost.v1.CostAllocationService.ListCostAllocRules:input_type -> cost.v1.ListCostAllocRulesRequest
-	5,  // 14: cost.v1.CostAllocationService.CreateCostAllocRule:input_type -> cost.v1.CreateCostAllocRuleRequest
-	7,  // 15: cost.v1.CostAllocationService.UpdateCostAllocRule:input_type -> cost.v1.UpdateCostAllocRuleRequest
-	9,  // 16: cost.v1.CostAllocationService.DeleteCostAllocRule:input_type -> cost.v1.DeleteCostAllocRuleRequest
-	11, // 17: cost.v1.CostAllocationService.PreviewCostAllocRule:input_type -> cost.v1.PreviewCostAllocRuleRequest
-	15, // 18: cost.v1.CostAllocationService.ListCostPeriods:input_type -> cost.v1.ListCostPeriodsRequest
-	17, // 19: cost.v1.CostAllocationService.LockCostPeriod:input_type -> cost.v1.LockCostPeriodRequest
-	19, // 20: cost.v1.CostAllocationService.UnlockCostPeriod:input_type -> cost.v1.UnlockCostPeriodRequest
-	4,  // 21: cost.v1.CostAllocationService.ListCostAllocRules:output_type -> cost.v1.ListCostAllocRulesResponse
-	6,  // 22: cost.v1.CostAllocationService.CreateCostAllocRule:output_type -> cost.v1.CreateCostAllocRuleResponse
-	8,  // 23: cost.v1.CostAllocationService.UpdateCostAllocRule:output_type -> cost.v1.UpdateCostAllocRuleResponse
-	10, // 24: cost.v1.CostAllocationService.DeleteCostAllocRule:output_type -> cost.v1.DeleteCostAllocRuleResponse
-	12, // 25: cost.v1.CostAllocationService.PreviewCostAllocRule:output_type -> cost.v1.PreviewCostAllocRuleResponse
-	16, // 26: cost.v1.CostAllocationService.ListCostPeriods:output_type -> cost.v1.ListCostPeriodsResponse
-	18, // 27: cost.v1.CostAllocationService.LockCostPeriod:output_type -> cost.v1.LockCostPeriodResponse
-	20, // 28: cost.v1.CostAllocationService.UnlockCostPeriod:output_type -> cost.v1.UnlockCostPeriodResponse
-	21, // [21:29] is the sub-list for method output_type
-	13, // [13:21] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	2,  // 1: cost.v1.CostAllocRuleSpec.shares:type_name -> cost.v1.CostAllocShare
+	1,  // 2: cost.v1.CostAllocRule.spec:type_name -> cost.v1.CostAllocRuleSpec
+	22, // 3: cost.v1.CostAllocRule.update_time:type_name -> google.protobuf.Timestamp
+	3,  // 4: cost.v1.ListCostAllocRulesResponse.items:type_name -> cost.v1.CostAllocRule
+	22, // 5: cost.v1.ListCostAllocRulesResponse.applied_time:type_name -> google.protobuf.Timestamp
+	1,  // 6: cost.v1.CreateCostAllocRuleRequest.spec:type_name -> cost.v1.CostAllocRuleSpec
+	3,  // 7: cost.v1.CreateCostAllocRuleResponse.rule:type_name -> cost.v1.CostAllocRule
+	1,  // 8: cost.v1.UpdateCostAllocRuleRequest.spec:type_name -> cost.v1.CostAllocRuleSpec
+	3,  // 9: cost.v1.UpdateCostAllocRuleResponse.rule:type_name -> cost.v1.CostAllocRule
+	0,  // 10: cost.v1.PreviewCostAllocRuleRequest.conditions:type_name -> cost.v1.CostAllocCondition
+	22, // 11: cost.v1.CostPeriod.lock_time:type_name -> google.protobuf.Timestamp
+	14, // 12: cost.v1.CostPeriod.totals:type_name -> cost.v1.CostPeriodTotal
+	15, // 13: cost.v1.ListCostPeriodsResponse.items:type_name -> cost.v1.CostPeriod
+	4,  // 14: cost.v1.CostAllocationService.ListCostAllocRules:input_type -> cost.v1.ListCostAllocRulesRequest
+	6,  // 15: cost.v1.CostAllocationService.CreateCostAllocRule:input_type -> cost.v1.CreateCostAllocRuleRequest
+	8,  // 16: cost.v1.CostAllocationService.UpdateCostAllocRule:input_type -> cost.v1.UpdateCostAllocRuleRequest
+	10, // 17: cost.v1.CostAllocationService.DeleteCostAllocRule:input_type -> cost.v1.DeleteCostAllocRuleRequest
+	12, // 18: cost.v1.CostAllocationService.PreviewCostAllocRule:input_type -> cost.v1.PreviewCostAllocRuleRequest
+	16, // 19: cost.v1.CostAllocationService.ListCostPeriods:input_type -> cost.v1.ListCostPeriodsRequest
+	18, // 20: cost.v1.CostAllocationService.LockCostPeriod:input_type -> cost.v1.LockCostPeriodRequest
+	20, // 21: cost.v1.CostAllocationService.UnlockCostPeriod:input_type -> cost.v1.UnlockCostPeriodRequest
+	5,  // 22: cost.v1.CostAllocationService.ListCostAllocRules:output_type -> cost.v1.ListCostAllocRulesResponse
+	7,  // 23: cost.v1.CostAllocationService.CreateCostAllocRule:output_type -> cost.v1.CreateCostAllocRuleResponse
+	9,  // 24: cost.v1.CostAllocationService.UpdateCostAllocRule:output_type -> cost.v1.UpdateCostAllocRuleResponse
+	11, // 25: cost.v1.CostAllocationService.DeleteCostAllocRule:output_type -> cost.v1.DeleteCostAllocRuleResponse
+	13, // 26: cost.v1.CostAllocationService.PreviewCostAllocRule:output_type -> cost.v1.PreviewCostAllocRuleResponse
+	17, // 27: cost.v1.CostAllocationService.ListCostPeriods:output_type -> cost.v1.ListCostPeriodsResponse
+	19, // 28: cost.v1.CostAllocationService.LockCostPeriod:output_type -> cost.v1.LockCostPeriodResponse
+	21, // 29: cost.v1.CostAllocationService.UnlockCostPeriod:output_type -> cost.v1.UnlockCostPeriodResponse
+	22, // [22:30] is the sub-list for method output_type
+	14, // [14:22] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_cost_v1_allocation_proto_init() }
@@ -1434,7 +1527,7 @@ func file_cost_v1_allocation_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cost_v1_allocation_proto_rawDesc), len(file_cost_v1_allocation_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

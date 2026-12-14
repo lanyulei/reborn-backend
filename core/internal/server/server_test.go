@@ -199,15 +199,15 @@ func newTestServices(t *testing.T) testServices {
 		t.Fatal(err)
 	}
 	syncData := testfake.NewSyncStore()
-	cmdbSyncUC := bizcmdb.NewSyncUsecase(syncData.Sources(), syncData.Tasks(), syncData.Runs(), &testfake.FakeSealer{Enabled: true}, nil)
-	cmdbInsightUC := bizcmdb.NewInsightUsecase(cmdbData.Groups(), cmdbData.Favorites(), cmdbData.Overviews(), cmdbData.SchemaAudits(), cmdbData.Models(), cmdbData.CIViews())
+	cmdbSyncUC := bizcmdb.NewSyncUsecase(syncData.Sources(), syncData.Tasks(), syncData.Runs(), &testfake.FakeSealer{Enabled: true}, nil, nil)
+	cmdbInsightUC := bizcmdb.NewInsightUsecase(bizcmdb.InsightDeps{Groups: cmdbData.Groups(), Favorites: cmdbData.Favorites(), Overview: cmdbData.Overviews(), Audits: cmdbData.SchemaAudits(), Models: cmdbData.Models(), CIViews: cmdbData.CIViews()})
 	return testServices{
 		cmdbModel:     cmdbservice.NewCmdbModelService(cmdbModelUC, cmdbScopeUC),
 		cmdbCI:        cmdbservice.NewCmdbCIService(cmdbCIUC, cmdbScopeUC),
 		cmdbRelation:  cmdbservice.NewCmdbRelationService(cmdbRelationUC, cmdbCIUC, cmdbScopeUC),
 		cmdbScope:     cmdbservice.NewCmdbScopeService(cmdbScopeUC),
 		cmdbSync:      cmdbservice.NewCmdbSyncService(cmdbSyncUC, cmdbCIUC, cmdbScopeUC),
-		cmdbInsight:   cmdbservice.NewCmdbInsightService(cmdbInsightUC, cmdbScopeUC),
+		cmdbInsight:   cmdbservice.NewCmdbInsightService(cmdbInsightUC, bizcmdb.NewEnvUsecase(nil, nil, nil, bizcmdb.EnvPolicy{}), cmdbScopeUC, testLogger()),
 		syncData:      syncData,
 		cmdbData:      cmdbData,
 		assistant:     assistantservice.NewAssistantService(planeUC),

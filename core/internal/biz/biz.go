@@ -59,6 +59,7 @@ var ProviderSet = wire.NewSet(
 	NewNotifyPluginCatalog,
 	// 提供域的端口（每个提供域一份，消费域的窄接口由它或它的一行转发满足；见 ports_*.go）。
 	NewCIPort,
+	NewCmdbUnregisteredSource,
 	OncallPortSet,
 	TicketPortSet,
 	wire.Struct(new(WorkflowPort), "*"),
@@ -186,6 +187,9 @@ var ProviderSet = wire.NewSet(
 	// （适配器见 cost_adapters_*.go；单向依赖 cost → system / cmdb）。
 	bizcost.ProviderSet,
 	CostProviderSet,
+	NewCmdbEnvPolicy,
+	NewCmdbRetireNotifier,
+	NewCmdbContainerPlatform,
 )
 
 // NewFileAccessCheckers 装配附件访问检查器（业务类型 → 检查器）：持有附件的业务域
@@ -448,8 +452,9 @@ func (m monitorTargets) Users(ctx context.Context, keyword string, limit int64) 
 }
 
 // NewTicketActionHandlers 装配工单「流程通过后的自动动作」的处理器（动作类型 → 实现）。
-func NewTicketActionHandlers(users *bizsystem.UserUsecase, refs bizticket.RefSources, dir *bizsystem.DirectoryUsecase) bizticket.ActionHandlers {
+func NewTicketActionHandlers(users *bizsystem.UserUsecase, refs bizticket.RefSources, dir *bizsystem.DirectoryUsecase, cis *bizcmdb.CIUsecase) bizticket.ActionHandlers {
 	return bizticket.ActionHandlers{
-		bizticket.ActionBindRole: bizticket.NewBindRoleHandler(users, refs, dir),
+		bizticket.ActionBindRole:       bizticket.NewBindRoleHandler(users, refs, dir),
+		bizticket.ActionCmdbTransition: bizticket.NewCmdbTransitionHandler(NewTicketCITransitioner(cis)),
 	}
 }

@@ -30,9 +30,11 @@ func NewAdvisorRepo(data *basedata.Data) *advisorRepo { return &advisorRepo{data
 func (r *advisorRepo) Setting(ctx context.Context) (*biz.AdvisorSetting, error) {
 	var s biz.AdvisorSetting
 	err := r.data.Pool.QueryRow(ctx,
-		`SELECT expire_days, idle_days, kinds, notify, notify_user_ids::text[], last_scan_time, version, update_time
+		`SELECT expire_days, idle_days, kinds, notify, notify_user_ids::text[], COALESCE(util_datasource_id::text, ''),
+		        util_cpu_percent, util_days, util_expr, util_label, last_scan_time, version, update_time
 		 FROM cost_advisor_setting WHERE id`).
-		Scan(&s.ExpireDays, &s.IdleDays, &s.Kinds, &s.Notify, &s.NotifyUserIDs, &s.LastScanTime, &s.Version, &s.UpdateTime)
+		Scan(&s.ExpireDays, &s.IdleDays, &s.Kinds, &s.Notify, &s.NotifyUserIDs, &s.UtilDatasourceID, &s.UtilCPUPercent, &s.UtilDays,
+			&s.UtilExpr, &s.UtilLabel, &s.LastScanTime, &s.Version, &s.UpdateTime)
 	if err != nil {
 		return nil, fmt.Errorf("read cost advisor setting: %w", err)
 	}
@@ -43,10 +45,11 @@ func (r *advisorRepo) Setting(ctx context.Context) (*biz.AdvisorSetting, error) 
 func (r *advisorRepo) UpdateSetting(ctx context.Context, s *biz.AdvisorSetting, userID string) error {
 	tag, err := r.data.Pool.Exec(ctx,
 		`UPDATE cost_advisor_setting SET expire_days = $2::int[], idle_days = $3, kinds = $4::int[], notify = $5,
-		   notify_user_ids = $6::uuid[], version = version + 1, update_time = now(), update_user = $7
+		   notify_user_ids = $6::uuid[], util_datasource_id = $8::uuid, util_cpu_percent = $9, util_days = $10, util_expr = $11,
+		   util_label = $12, version = version + 1, update_time = now(), update_user = $7
 		 WHERE id AND version = $1`,
 		s.Version, nonNilInt32s(s.ExpireDays), s.IdleDays, nonNilInt32s(s.Kinds), s.Notify, dbx.TextArray(s.NotifyUserIDs),
-		dbx.NilIfEmpty(userID))
+		dbx.NilIfEmpty(userID), dbx.NilIfEmpty(s.UtilDatasourceID), s.UtilCPUPercent, s.UtilDays, s.UtilExpr, s.UtilLabel)
 	if err != nil {
 		return fmt.Errorf("update cost advisor setting: %w", err)
 	}
@@ -141,31 +144,34 @@ func (r *advisorRepo) Upsert(ctx context.Context, seq int64, rows []biz.FindingI
 		kinds                                                  = make([]int32, n)
 		costs                                                  = make([]int64, n)
 		expires                                                = make([]*time.Time, n)
+		utils                                                  = make([]*float64, n)
 	)
 	for i := range rows {
 		f := &rows[i]
 		ids[i], kinds[i], cis[i], names[i], models[i], providers[i], regions[i] = f.ID, f.Kind, f.CIID, f.Name, f.Model, f.Provider, f.Region
 		externals[i], envs[i], owners[i], states[i], charges[i] = f.ExternalID, f.Env, f.Owner, f.State, f.ChargeType
-		refs[i], costs[i], currencies[i] = f.ResourceRef, int64(f.MonthlyCost), f.Currency
+		refs[i], costs[i], currencies[i], utils[i] = f.ResourceRef, int64(f.MonthlyCost), f.Currency, f.UtilPercent
 		if f.Kind == biz.FindingExpiring && !f.ExpireAt.IsZero() {
 			expires[i] = &f.ExpireAt
 		}
 	}
 	_, err := r.data.Pool.Exec(ctx,
 		`INSERT INTO cost_finding (id, kind, ci_id, ci_name, model_code, provider, region, external_id, env, owner, state,
-		   charge_type, expire_at, resource_ref, monthly_cost, currency, scan_seq)
+		   charge_type, expire_at, resource_ref, monthly_cost, currency, scan_seq, util_percent)
 		 SELECT u.id, u.kind, u.ci_id, u.name, u.model, u.provider, u.region, u.external_id, u.env, u.owner, u.state,
 		        u.charge_type, u.expire_at, NULLIF(u.resource_ref, '')::uuid,
-		        CASE WHEN u.resource_ref <> '' THEN u.cost * 0.000001 END, u.currency, $17
+		        CASE WHEN u.resource_ref <> '' THEN u.cost * 0.000001 END, u.currency, $17, u.util
 		 FROM unnest($1::uuid[], $2::int[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[],
-		             $10::text[], $11::text[], $12::text[], $13::timestamptz[], $14::text[], $15::bigint[], $16::text[])
+		             $10::text[], $11::text[], $12::text[], $13::timestamptz[], $14::text[], $15::bigint[], $16::text[],
+		             $18::float8[])
 		   AS u(id, kind, ci_id, name, model, provider, region, external_id, env, owner, state, charge_type, expire_at,
-		        resource_ref, cost, currency)
+		        resource_ref, cost, currency, util)
 		 ON CONFLICT (kind, ci_id) DO UPDATE SET
 		   ci_name = EXCLUDED.ci_name, model_code = EXCLUDED.model_code, provider = EXCLUDED.provider, region = EXCLUDED.region,
 		   external_id = EXCLUDED.external_id, env = EXCLUDED.env, owner = EXCLUDED.owner, state = EXCLUDED.state,
 		   charge_type = EXCLUDED.charge_type, expire_at = EXCLUDED.expire_at, resource_ref = EXCLUDED.resource_ref,
 		   monthly_cost = EXCLUDED.monthly_cost, currency = EXCLUDED.currency, scan_seq = EXCLUDED.scan_seq, last_seen_time = now(),
+		   util_percent = EXCLUDED.util_percent,
 		   status = CASE WHEN cost_finding.status = 3 THEN 1 ELSE cost_finding.status END,
 		   first_seen_time = CASE WHEN cost_finding.status = 3 THEN now() ELSE cost_finding.first_seen_time END,
 		   notified_level = CASE WHEN cost_finding.status = 3
@@ -175,7 +181,7 @@ func (r *advisorRepo) Upsert(ctx context.Context, seq int64, rows []biz.FindingI
 		   ignore_user = CASE WHEN cost_finding.status = 3 THEN NULL ELSE cost_finding.ignore_user END,
 		   ignore_time = CASE WHEN cost_finding.status = 3 THEN NULL ELSE cost_finding.ignore_time END,
 		   resolved_time = NULL`,
-		ids, kinds, cis, names, models, providers, regions, externals, envs, owners, states, charges, expires, refs, costs, currencies, seq)
+		ids, kinds, cis, names, models, providers, regions, externals, envs, owners, states, charges, expires, refs, costs, currencies, seq, utils)
 	if err != nil {
 		return fmt.Errorf("upsert cost findings: %w", err)
 	}
@@ -183,11 +189,12 @@ func (r *advisorRepo) Upsert(ctx context.Context, seq int64, rows []biz.FindingI
 }
 
 // FinishScan implements biz.AdvisorRepo.
-func (r *advisorRepo) FinishScan(ctx context.Context, seq int64, retainDays int) (int64, error) {
+func (r *advisorRepo) FinishScan(ctx context.Context, seq int64, retainDays int, keepKinds []int32) (int64, error) {
 	var resolved int64
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx,
-			`UPDATE cost_finding SET status = 3, resolved_time = now() WHERE status IN (1, 2) AND scan_seq < $1`, seq)
+			`UPDATE cost_finding SET status = 3, resolved_time = now()
+			 WHERE status IN (1, 2) AND scan_seq < $1 AND NOT (kind = ANY($2::int[]))`, seq, nonNilInt32s(keepKinds))
 		if err != nil {
 			return fmt.Errorf("resolve cost findings: %w", err)
 		}
@@ -240,7 +247,7 @@ var findingColumns = `f.id::text, f.kind, f.status, f.ci_id::text, f.ci_name, f.
 	COALESCE(` + daysLeftExpr("f.expire_at") + `, 0),
 	floor(extract(epoch FROM now() - f.first_seen_time) / 86400)::int, f.first_seen_time,
 	f.monthly_cost IS NOT NULL, (COALESCE(f.monthly_cost, 0) * 1000000)::bigint, f.currency, COALESCE(r.dept_id::text, ''),
-	f.ignore_reason, f.ignore_time`
+	f.ignore_reason, f.ignore_time, f.util_percent::float8`
 
 func scanFinding(scan func(dest ...any) error, extra ...any) (*biz.Finding, error) {
 	var (
@@ -251,7 +258,7 @@ func scanFinding(scan func(dest ...any) error, extra ...any) (*biz.Finding, erro
 	dest := append([]any{
 		&f.ID, &kind, &status, &f.CIID, &f.CIName, &f.Model, &f.Provider, &f.Region, &f.ExternalID, &f.Env, &f.Owner, &f.State,
 		&f.ChargeType, &f.ExpireAt, &f.DaysLeft, &f.IdleDays, &f.FirstSeenTime, &f.HasCost, &cost, &f.Currency, &f.DeptID,
-		&f.IgnoreReason, &f.IgnoreTime,
+		&f.IgnoreReason, &f.IgnoreTime, &f.UtilPercent,
 	}, extra...)
 	if err := scan(dest...); err != nil {
 		return nil, err
@@ -412,14 +419,15 @@ func (r *advisorRepo) ClaimDigest(ctx context.Context, tx txrun.Tx, tz string, h
 		   UPDATE cost_finding f SET notified_level = due.lvl FROM due
 		   WHERE f.id = due.id AND f.status = 1 AND f.notified_level < due.lvl
 		   RETURNING f.kind, f.ci_name, f.model_code, f.provider, f.region, f.external_id, f.expire_at, f.first_seen_time,
-		             f.monthly_cost, f.currency
+		             f.monthly_cost, f.currency, f.util_percent
 		 )
 		 SELECT COALESCE(jsonb_agg(jsonb_build_object(
 		   'kind', kind, 'name', ci_name, 'model', model_code, 'provider', provider, 'region', region, 'external_id', external_id,
 		   'days_left', COALESCE(`+daysLeftExpr("expire_at")+`, 0),
 		   'expire_day', COALESCE(to_char(expire_at AT TIME ZONE $1, 'YYYY-MM-DD'), ''),
 		   'idle_days', floor(extract(epoch FROM now() - first_seen_time) / 86400)::int,
-		   'has_cost', monthly_cost IS NOT NULL, 'cost', (COALESCE(monthly_cost, 0) * 1000000)::bigint, 'currency', currency
+		   'has_cost', monthly_cost IS NOT NULL, 'cost', (COALESCE(monthly_cost, 0) * 1000000)::bigint, 'currency', currency,
+		   'util_percent', util_percent
 		 )), '[]'::jsonb) FROM upd`, args...).Scan(&items)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("claim cost findings to notify: %w", err)
@@ -429,7 +437,7 @@ func (r *advisorRepo) ClaimDigest(ctx context.Context, tx txrun.Tx, tz string, h
 		out[i] = biz.DigestItem{
 			Kind: it.Kind, Name: it.Name, Model: it.Model, Provider: it.Provider, Region: it.Region, ExternalID: it.ExternalID,
 			DaysLeft: it.DaysLeft, ExpireDay: it.ExpireDay, IdleDays: it.IdleDays, HasCost: it.HasCost, Cost: biz.Amount(it.Cost),
-			Currency: it.Currency,
+			Currency: it.Currency, UtilPercent: it.UtilPercent,
 		}
 	}
 	return out, day, true, nil
@@ -437,16 +445,17 @@ func (r *advisorRepo) ClaimDigest(ctx context.Context, tx txrun.Tx, tz string, h
 
 // digestRow ClaimDigest 里 jsonb_build_object 的行（键名是这条语句自己的约定，不落库）。
 type digestRow struct {
-	Kind       int32  `json:"kind"`
-	Name       string `json:"name"`
-	Model      string `json:"model"`
-	Provider   string `json:"provider"`
-	Region     string `json:"region"`
-	ExternalID string `json:"external_id"`
-	DaysLeft   int32  `json:"days_left"`
-	ExpireDay  string `json:"expire_day"`
-	IdleDays   int32  `json:"idle_days"`
-	HasCost    bool   `json:"has_cost"`
-	Cost       int64  `json:"cost"`
-	Currency   string `json:"currency"`
+	Kind        int32    `json:"kind"`
+	Name        string   `json:"name"`
+	Model       string   `json:"model"`
+	Provider    string   `json:"provider"`
+	Region      string   `json:"region"`
+	ExternalID  string   `json:"external_id"`
+	DaysLeft    int32    `json:"days_left"`
+	ExpireDay   string   `json:"expire_day"`
+	IdleDays    int32    `json:"idle_days"`
+	HasCost     bool     `json:"has_cost"`
+	Cost        int64    `json:"cost"`
+	Currency    string   `json:"currency"`
+	UtilPercent *float64 `json:"util_percent"`
 }

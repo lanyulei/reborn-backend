@@ -43,6 +43,10 @@ var (
 	ErrGroupNotFound          = errors.NotFound(v1.ErrorReason_CMDB_GROUP_NOT_FOUND.String(), "model group not found")
 	ErrGroupCodeExists        = errors.Conflict(v1.ErrorReason_CMDB_GROUP_CODE_EXISTS.String(), "model group code already exists")
 	ErrGroupInUse             = errors.Conflict(v1.ErrorReason_CMDB_GROUP_IN_USE.String(), "model group is builtin or still has models")
+	ErrEnvNotFound            = errors.NotFound(v1.ErrorReason_CMDB_ENV_NOT_FOUND.String(), "env not found")
+	ErrEnvCodeExists          = errors.Conflict(v1.ErrorReason_CMDB_ENV_CODE_EXISTS.String(), "env code already exists")
+	ErrEnvInUse               = errors.Conflict(v1.ErrorReason_CMDB_ENV_IN_USE.String(), "env is still used by cis, sync sources or clusters")
+	ErrEnvUnknown             = errors.BadRequest(v1.ErrorReason_CMDB_ENV_UNKNOWN.String(), "env is not in the dictionary or disabled")
 	ErrUniqueRuleNotFound     = errors.NotFound(v1.ErrorReason_CMDB_UNIQUE_RULE_NOT_FOUND.String(), "unique rule not found")
 	ErrUniqueRuleInvalid      = errors.BadRequest(v1.ErrorReason_CMDB_UNIQUE_RULE_INVALID.String(), "invalid unique rule")
 	ErrUniqueRuleExists       = errors.Conflict(v1.ErrorReason_CMDB_UNIQUE_RULE_EXISTS.String(), "a unique rule with the same name or fields already exists")
@@ -54,6 +58,7 @@ var (
 	ErrClaimWrongTarget       = errors.Conflict(v1.ErrorReason_CMDB_CI_DUPLICATE.String(), "the discovered name is held by a different resource; claim that resource instead")
 	ErrClaimNotManual         = errors.BadRequest(v1.ErrorReason_CMDB_CI_INVALID.String(), "only manually created resources can be claimed")
 	ErrFieldInUse             = errors.Conflict(v1.ErrorReason_CMDB_FIELD_IN_USE.String(), "field is referenced by a unique rule")
+	ErrSchemaBundleInvalid    = errors.BadRequest(v1.ErrorReason_CMDB_SCHEMA_BUNDLE_INVALID.String(), "invalid schema bundle")
 	// ErrRoleNotFound 复用 system 域错误码口径（角色不存在）。
 	ErrRoleNotFound = errors.NotFound("ROLE_NOT_FOUND", "role not found")
 )

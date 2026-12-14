@@ -10,10 +10,15 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/formschema"
+
+	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
 
-// testHandlers 只登记内置的「绑定角色」（校验不需要依赖）。
-var testHandlers = ActionHandlers{ActionBindRole: NewBindRoleHandler(nil, nil, nil)}
+// testHandlers 登记内置的「绑定角色」与「变更资源状态」（校验不需要依赖）。
+var testHandlers = ActionHandlers{
+	ActionBindRole:       NewBindRoleHandler(nil, nil, nil),
+	ActionCmdbTransition: NewCmdbTransitionHandler(nil),
+}
 
 // 自动动作的配置校验：没有动作时清成零值；绑定角色须引用一个来源为角色的平台数据字段，给谁绑定须是人员字段。
 func TestValidateCompleteAction(t *testing.T) {
@@ -37,6 +42,12 @@ func TestValidateCompleteAction(t *testing.T) {
 		"missing role field":   {CompleteAction{Kind: ActionBindRole, RoleField: "nope"}, CompleteAction{}, true},
 		"not a role field":     {CompleteAction{Kind: ActionBindRole, RoleField: "host"}, CompleteAction{}, true},
 		"user field not users": {CompleteAction{Kind: ActionBindRole, RoleField: "roles", UserField: "reason"}, CompleteAction{}, true},
+		"retire a resource":    {CompleteAction{Kind: ActionCmdbTransition, CIField: " host ", TargetStatus: "Retired"}, CompleteAction{Kind: ActionCmdbTransition, CIField: "host", TargetStatus: "retired"}, false},
+		"activate a resource":  {CompleteAction{Kind: ActionCmdbTransition, CIField: "host", TargetStatus: "active"}, CompleteAction{Kind: ActionCmdbTransition, CIField: "host", TargetStatus: "active"}, false},
+		"no ci field":          {CompleteAction{Kind: ActionCmdbTransition, TargetStatus: "retired"}, CompleteAction{}, true},
+		"not a ci field":       {CompleteAction{Kind: ActionCmdbTransition, CIField: "roles", TargetStatus: "retired"}, CompleteAction{}, true},
+		"planning as target":   {CompleteAction{Kind: ActionCmdbTransition, CIField: "host", TargetStatus: "planning"}, CompleteAction{}, true},
+		"unknown target":       {CompleteAction{Kind: ActionCmdbTransition, CIField: "host", TargetStatus: "gone"}, CompleteAction{}, true},
 	} {
 		tpl := &Template{Form: form, CompleteAction: c.in}
 		err := validateCompleteAction(testHandlers, tpl)
@@ -276,4 +287,78 @@ func (failingHandler) Validate(*Template) (string, error) { return "", nil }
 func (failingHandler) Strict() bool                       { return true }
 func (failingHandler) Execute(context.Context, *Ticket) (string, error) {
 	return "", context.DeadlineExceeded
+}
+
+// transitionRecorder 记录「变更资源状态」动作切换了哪些资源；每个资源有当前状态与类型，状态机与 cmdb 域一致。
+type transitionRecorder struct {
+	status map[string]string
+	model  map[string]string
+	moved  []string
+}
+
+func (r *transitionRecorder) TransitionCI(_ context.Context, _, _, id, to string) (string, error) {
+	cur, ok := r.status[id]
+	if !ok {
+		return "", kerrors.NotFound("CMDB_CI_NOT_FOUND", "resource not found")
+	}
+	if cur == to {
+		return r.model[id], nil
+	}
+	allowed := map[string][]string{"planning": {"active", "retired"}, "active": {"maintenance", "retired"}, "maintenance": {"active", "retired"}}
+	if !slices.Contains(allowed[cur], to) {
+		return "", kerrors.BadRequest("CMDB_CI_TRANSITION_INVALID", cur+" → "+to)
+	}
+	r.status[id] = to
+	r.moved = append(r.moved, id+"→"+to)
+	return r.model[id], nil
+}
+
+// 变更资源状态：逐个切换、已处于目标状态的跳过（重做幂等）；资源不存在、状态机不允许、类型不在字段限定之内都
+// 直接失败不重试；已切过的保持。
+func TestRunAction_CmdbTransition(t *testing.T) {
+	const a, b = "0190a000-0000-7000-8000-00000000000a", "0190a000-0000-7000-8000-00000000000b"
+	ticket := func(models []string, to string, picked ...any) *Ticket {
+		return &Ticket{
+			ID: "t1", Number: "OPS-20261214-0001", Creator: "u1",
+			Form:           []FormField{{Code: "host", Name: "主机", Type: formschema.TypeRef, Source: SourceCI, Multiple: true, RefModels: models}},
+			Data:           map[string]any{"host": picked},
+			RefLabels:      map[string]string{a: "web-01", b: "web-02"},
+			CompleteAction: CompleteAction{Kind: ActionCmdbTransition, CIField: "host", TargetStatus: to},
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		t      *Ticket
+		status map[string]string
+		want   int32
+		moved  int
+	}{
+		{"retire two active hosts", ticket(nil, "retired", a, b), map[string]string{a: "active", b: "active"}, ActionDone, 2},
+		{"one already retired: idempotent", ticket(nil, "retired", a, b), map[string]string{a: "retired", b: "active"}, ActionDone, 1},
+		{"planning to active", ticket([]string{"physical_server"}, "active", a), map[string]string{a: "planning"}, ActionDone, 1},
+		{"resource gone", ticket(nil, "retired", a, b), map[string]string{a: "active"}, ActionFailed, 1},
+		{"retired cannot go back to active", ticket(nil, "active", a), map[string]string{a: "retired"}, ActionFailed, 0},
+		{"model outside the field limit", ticket([]string{"cloud_host"}, "retired", a), map[string]string{a: "active"}, ActionFailed, 1},
+		{"nothing picked", ticket(nil, "retired"), map[string]string{a: "active"}, ActionFailed, 0},
+	} {
+		store := &finishRecorder{action: &Action{ID: "a1", TicketID: "t1", Kind: ActionCmdbTransition, Attempts: 1}}
+		rec := &transitionRecorder{status: c.status, model: map[string]string{a: "physical_server", b: "physical_server"}}
+		uc := &Usecase{
+			reader: oneTicket{t: c.t}, dir: namesStub{},
+			ext: Extensions{
+				Actions:  store,
+				Handlers: ActionHandlers{ActionCmdbTransition: NewCmdbTransitionHandler(rec)},
+				Log:      slog.New(slog.DiscardHandler),
+			},
+		}
+		if _, err := uc.RunActions(context.Background()); err != nil {
+			t.Fatalf("%s: RunActions() error = %v", c.name, err)
+		}
+		if store.status != c.want || len(rec.moved) != c.moved {
+			t.Errorf("%s: status = %d (%s), moved = %v; want status %d and %d transitions", c.name, store.status, store.message, rec.moved, c.want, c.moved)
+		}
+		if c.want == ActionDone && !strings.Contains(store.comment, "web-01") {
+			t.Errorf("%s: the system comment should name the resources, got %q", c.name, store.comment)
+		}
+	}
 }

@@ -180,8 +180,12 @@ message SyncSource {
   google.protobuf.Timestamp update_time = 16;
   // webhook_enabled 是否已配置回调令牌。
   bool webhook_enabled = 17;
+  // stale_count 由该采集源同步、当前标记为陈旧且未删除的资源数。
+  int64 stale_count = 19;
   // webhook_path 数据面回调路径（拼接数据面公网地址使用）。
   string webhook_path = 18;
+  // push_path 推送型采集源（provider = push）接收全量快照的路径（回调路径 + /resources）；其它提供方为空。
+  string push_path = 20;
 }
 
 // SyncRun 同步运行记录。
@@ -266,10 +270,8 @@ message CreateSourceRequest {
   // config 提供方配置（内置提供方的结构见 kit/cmdbcontract；插件提供方是插件自己定义的 JSON 对象，≤64KB；不含凭据）。
   google.protobuf.Struct config = 3 [(buf.validate.field).required = true];
   // credential 凭据明文（阿里云 AccessKeySecret / vCenter 密码），≤512；加密落库，任何响应不返回。
-  string credential = 4 [(buf.validate.field).string = {
-    min_len: 1
-    max_len: 512
-  }];
+  // 推送型采集源（provider = push）没有凭据，留空；其它提供方必填（业务层校验）。
+  string credential = 4 [(buf.validate.field).string.max_len = 512];
   // env 写入资源的缺省环境标识，可选。
   optional string env = 5 [(buf.validate.field).string.max_len = 32];
   // interval_seconds 同步周期（秒），300-604800，缺省 3600。

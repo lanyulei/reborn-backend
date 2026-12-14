@@ -8,13 +8,14 @@ import (
 
 // SettingUsecase 模块设置（管理面）。
 type SettingUsecase struct {
-	repo SettingRepo
-	dir  Directory
+	repo    SettingRepo
+	dir     Directory
+	changes *ChangeLog
 }
 
 // NewSettingUsecase new a SettingUsecase.
-func NewSettingUsecase(repo SettingRepo, dir Directory) *SettingUsecase {
-	return &SettingUsecase{repo: repo, dir: dir}
+func NewSettingUsecase(repo SettingRepo, dir Directory, changes *ChangeLog) *SettingUsecase {
+	return &SettingUsecase{repo: repo, dir: dir, changes: changes}
 }
 
 // settingRange 一项设置的取值范围（与 proto 的 TelemetrySettings 注释一致）。
@@ -67,9 +68,15 @@ func (uc *SettingUsecase) Update(ctx context.Context, caller Caller, settings tc
 	if err := ValidateSettings(settings); err != nil {
 		return nil, err
 	}
+	cur, err := uc.repo.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
 	st, err := uc.repo.Update(ctx, settings, version, caller.UserID)
 	if err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectSetting, tc.SettingID, "模块设置", auditUpdate,
+		settingSnapshot(cur.Settings.WithDefaults()), settingSnapshot(st.Settings.WithDefaults()))
 	return uc.fill(ctx, st)
 }

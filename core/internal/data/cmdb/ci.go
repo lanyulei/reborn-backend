@@ -13,6 +13,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
 	"github.com/jackc/pgx/v5"
@@ -29,7 +30,8 @@ var (
 const ciSelectColumns = `c.id, c.model_code, m.name, c.name, c.status, c.env, c.owner, c.tags, c.source, c.external_id,
 	c.attrs, c.last_synced_at, c.stale, c.version, c.create_user, c.update_user, c.create_time, c.update_time,
 	COALESCE(ss.name, ''), ss.delete_time IS NOT NULL,
-	COALESCE(NULLIF(ou.nickname, ''), ou.username, ''), c.delete_time`
+	COALESCE(NULLIF(ou.nickname, ''), ou.username, ''), c.delete_time,
+	COALESCE(ss.enabled AND ss.delete_time IS NULL, false), COALESCE(ss.last_status, '')`
 
 // ciJoinSource 同步来源采集源（source = sync:<uuid>）；manual 不命中。
 // 负责人（owner 存用户 ID 时）取显示名；已删除的用户不解析（展示 owner 原文）。
@@ -45,7 +47,8 @@ func scanCI(scan func(dest ...any) error) (*biz.CI, error) {
 	var createUser, updateUser *string
 	if err := scan(&ci.ID, &ci.ModelCode, &ci.ModelName, &ci.Name, &ci.Status, &ci.Env, &ci.Owner, &ci.Tags, &ci.Source,
 		&ci.ExternalID, &attrs, &ci.LastSyncedAt, &ci.Stale, &ci.Version, &createUser, &updateUser,
-		&ci.CreateTime, &ci.UpdateTime, &ci.SourceName, &ci.SourceDeleted, &ci.OwnerName, &ci.DeleteTime); err != nil {
+		&ci.CreateTime, &ci.UpdateTime, &ci.SourceName, &ci.SourceDeleted, &ci.OwnerName, &ci.DeleteTime,
+		&ci.SourceEnabled, &ci.SourceLastStatus); err != nil {
 		return nil, err
 	}
 	ci.Attrs = map[string]any{}
@@ -114,7 +117,7 @@ func (r *ciRepo) Create(ctx context.Context, ci *biz.CI, h *biz.History) error {
 			}
 			return fmt.Errorf("insert cmdb ci: %w", err)
 		}
-		return insertHistories(ctx, tx, []*biz.History{h})
+		return insertHistories(ctx, r.data, tx, []*biz.History{h})
 	})
 	return r.explainDuplicate(ctx, err, ci)
 }
@@ -250,6 +253,17 @@ func (r *ciRepo) List(ctx context.Context, filter biz.CIFilter, page, pageSize i
 	if filter.Owner != "" {
 		add("c.owner = ?", filter.Owner)
 	}
+	if filter.Source != "" {
+		// 采集源 ID 存成 sync:<id>；manual 原样。等值可走部分索引 idx_cmdb_ci_source（谓词 source <> 'manual'）。
+		source := filter.Source
+		if source != biz.SourceManual {
+			source = cmdbcontract.SourceOf(source)
+		}
+		add("c.source = ?", source)
+	}
+	if filter.Stale != nil {
+		add("c.stale = ?", *filter.Stale)
+	}
 	if cond, needTime := qualityCond(filter.Issue); cond != "" {
 		// 与数据质量看板同口径：只看在册（未退役）资源。
 		add("c.status <> ?", biz.CIStatusRetired)
@@ -266,7 +280,8 @@ func (r *ciRepo) List(ctx context.Context, filter biz.CIFilter, page, pageSize i
 			keys = append(keys, key)
 		}
 		add("NOT EXISTS (SELECT 1 FROM cmdb_model_field sf WHERE sf.model_code = c.model_code AND sf.sensitive AND sf.code = ANY(?))", dbx.TextArray(keys))
-		// 标量等值走 attrs ->> code = value（可命中 indexed 字段的表达式索引）；复合值走 @>（GIN）。
+		// 标量等值走 attrs ->> code = value（可命中 indexed 字段的表达式索引）；字符串列表走「任一匹配」
+		// （多选枚举：attrs -> code 的 jsonb 数组含列表里任一项，?| 运算符）；其它复合值走 @>（GIN）。
 		complex := map[string]any{}
 		for key, v := range filter.Attrs {
 			switch v.(type) {
@@ -277,6 +292,13 @@ func (r *ciRepo) List(ctx context.Context, filter biz.CIFilter, page, pageSize i
 				}
 				add("(c.attrs ->> '"+key+"') = ?", scalarText(v))
 			default:
+				if options, ok := stringList(v); ok {
+					if !identPattern.MatchString(key) {
+						return nil, 0, biz.InvalidAttrFilter("invalid attr filter key %q", key)
+					}
+					add("(c.attrs -> '"+key+"') ?| ?::text[]", dbx.TextArray(options))
+					continue
+				}
 				complex[key] = v
 			}
 		}
@@ -352,6 +374,23 @@ func (r *ciRepo) List(ctx context.Context, filter biz.CIFilter, page, pageSize i
 }
 
 // scalarText 标量过滤值 → 与 jsonb ->> 文本一致的形式（浮点不走科学计数法）。
+// stringList 报告 v 是否为非空的字符串列表（多选枚举的过滤值），是则返回各项。
+func stringList(v any) ([]string, bool) {
+	items, ok := v.([]any)
+	if !ok || len(items) == 0 {
+		return nil, false
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		s, ok := item.(string)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
 func scalarText(v any) string {
 	switch n := v.(type) {
 	case float64:
@@ -368,7 +407,7 @@ func scalarText(v any) string {
 // 同样映射为可重试错误。
 func (r *ciRepo) Update(ctx context.Context, ci *biz.CI, expectedVersion int64, h *biz.History) error {
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
-		return updateCI(ctx, tx, ci, expectedVersion, h)
+		return updateCI(ctx, r.data, tx, ci, expectedVersion, h)
 	})
 	return r.explainDuplicate(ctx, mapDeadlock(err), ci)
 }
@@ -383,7 +422,7 @@ func (r *ciRepo) UpdateBatch(ctx context.Context, items []*biz.CI, histories []*
 	slices.SortFunc(order, func(a, b int) int { return strings.Compare(items[a].ID, items[b].ID) })
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		for _, i := range order {
-			if err := updateCI(ctx, tx, items[i], items[i].Version-1, histories[i]); err != nil {
+			if err := updateCI(ctx, r.data, tx, items[i], items[i].Version-1, histories[i]); err != nil {
 				return err
 			}
 		}
@@ -393,7 +432,7 @@ func (r *ciRepo) UpdateBatch(ctx context.Context, items []*biz.CI, histories []*
 }
 
 // updateCI 事务内的单条乐观锁更新 + 历史。
-func updateCI(ctx context.Context, tx pgx.Tx, ci *biz.CI, expectedVersion int64, h *biz.History) error {
+func updateCI(ctx context.Context, d *basedata.Data, tx pgx.Tx, ci *biz.CI, expectedVersion int64, h *biz.History) error {
 	attrs, err := json.Marshal(ci.Attrs)
 	if err != nil {
 		return fmt.Errorf("marshal attrs: %w", err)
@@ -420,7 +459,7 @@ func updateCI(ctx context.Context, tx pgx.Tx, ci *biz.CI, expectedVersion int64,
 		}
 		return biz.ErrCIVersionConflict
 	}
-	return insertHistories(ctx, tx, []*biz.History{h})
+	return insertHistories(ctx, d, tx, []*biz.History{h})
 }
 
 // SoftDelete implements biz.CIRepo：先锁住资源行再数关系（并发的关联写入对两端资源行取共享锁，见
@@ -443,7 +482,7 @@ func (r *ciRepo) SoftDelete(ctx context.Context, id string, at time.Time, h *biz
 		if _, err := tx.Exec(ctx, "UPDATE cmdb_ci SET delete_time = $2, update_time = $2 WHERE id = $1", id, at); err != nil {
 			return fmt.Errorf("soft delete cmdb ci: %w", err)
 		}
-		return insertHistories(ctx, tx, []*biz.History{h})
+		return insertHistories(ctx, r.data, tx, []*biz.History{h})
 	}))
 }
 
@@ -480,7 +519,7 @@ func (r *ciRepo) unclaim(ctx context.Context, ci *biz.CI, actor biz.Actor, at ti
 			ci.ID, biz.SourceManual); err != nil {
 			return fmt.Errorf("detach cmdb relations: %w", err)
 		}
-		return insertHistories(ctx, tx, []*biz.History{{
+		return insertHistories(ctx, r.data, tx, []*biz.History{{
 			ID: historyID, CIID: ci.ID, Action: biz.ActionUpdate, Operator: actor.UserID, Source: biz.SourceManual,
 			RequestID: actor.RequestID, CreateTime: at,
 			Diff: map[string]any{
@@ -533,7 +572,7 @@ func (r *ciRepo) Restore(ctx context.Context, ci *biz.CI, at time.Time, h *biz.H
 		if tag.RowsAffected() == 0 {
 			return biz.ErrCINotFound
 		}
-		return insertHistories(ctx, tx, []*biz.History{h})
+		return insertHistories(ctx, r.data, tx, []*biz.History{h})
 	})
 	return r.explainDuplicate(ctx, err, ci)
 }
@@ -564,7 +603,7 @@ func (r *ciRepo) Purge(ctx context.Context, id string, h *biz.History) error {
 		if tag.RowsAffected() == 0 {
 			return biz.ErrCINotFound
 		}
-		return insertHistories(ctx, tx, []*biz.History{h})
+		return insertHistories(ctx, r.data, tx, []*biz.History{h})
 	}))
 }
 

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strconv"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/cost/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cost"
@@ -31,6 +32,9 @@ func toProtoFinding(f *biz.Finding) *v1.CostFinding {
 	}
 	if f.HasCost {
 		out.MonthlyCost = f.MonthlyCost.String()
+	}
+	if f.UtilPercent != nil {
+		out.UtilPercent = strconv.FormatFloat(*f.UtilPercent, 'f', 1, 64)
 	}
 	return out
 }
@@ -103,7 +107,8 @@ func (s *AdvisorService) RestoreCostFinding(ctx context.Context, req *v1.Restore
 func toProtoAdvisorSetting(s *biz.AdvisorSetting) *v1.CostAdvisorSetting {
 	return &v1.CostAdvisorSetting{
 		ExpireDays: s.ExpireDays, IdleDays: s.IdleDays, Kinds: s.Kinds, Notify: s.Notify, NotifyUserIds: s.NotifyUserIDs,
-		Version: s.Version, UpdateTime: timestamppb.New(s.UpdateTime),
+		UtilDatasourceId: s.UtilDatasourceID, UtilCpuPercent: s.UtilCPUPercent, UtilDays: s.UtilDays, UtilExpr: s.UtilExpr,
+		UtilLabel: s.UtilLabel, Version: s.Version, UpdateTime: timestamppb.New(s.UpdateTime),
 	}
 }
 
@@ -126,6 +131,8 @@ func (s *AdvisorService) UpdateCostAdvisorSetting(ctx context.Context, req *v1.U
 	setting, err := s.uc.UpdateSetting(ctx, userID, &biz.AdvisorSetting{
 		ExpireDays: append([]int32(nil), in.GetExpireDays()...), IdleDays: in.GetIdleDays(), Kinds: append([]int32(nil), in.GetKinds()...),
 		Notify: in.GetNotify(), NotifyUserIDs: append([]string(nil), in.GetNotifyUserIds()...), Version: in.GetVersion(),
+		UtilDatasourceID: in.GetUtilDatasourceId(), UtilCPUPercent: in.GetUtilCpuPercent(), UtilDays: in.GetUtilDays(),
+		UtilExpr: in.GetUtilExpr(), UtilLabel: in.GetUtilLabel(),
 	})
 	if err != nil {
 		return nil, err

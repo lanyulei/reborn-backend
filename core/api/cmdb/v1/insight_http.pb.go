@@ -17,24 +17,33 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationCmdbInsightServiceCreateEnv = "/cmdb.v1.CmdbInsightService/CreateEnv"
 const OperationCmdbInsightServiceCreateModelGroup = "/cmdb.v1.CmdbInsightService/CreateModelGroup"
 const OperationCmdbInsightServiceDeleteCIView = "/cmdb.v1.CmdbInsightService/DeleteCIView"
+const OperationCmdbInsightServiceDeleteEnv = "/cmdb.v1.CmdbInsightService/DeleteEnv"
 const OperationCmdbInsightServiceDeleteModelGroup = "/cmdb.v1.CmdbInsightService/DeleteModelGroup"
 const OperationCmdbInsightServiceGetOverview = "/cmdb.v1.CmdbInsightService/GetOverview"
 const OperationCmdbInsightServiceGetQuality = "/cmdb.v1.CmdbInsightService/GetQuality"
 const OperationCmdbInsightServiceListCIViews = "/cmdb.v1.CmdbInsightService/ListCIViews"
+const OperationCmdbInsightServiceListEnvs = "/cmdb.v1.CmdbInsightService/ListEnvs"
 const OperationCmdbInsightServiceListFavorites = "/cmdb.v1.CmdbInsightService/ListFavorites"
 const OperationCmdbInsightServiceListModelGroups = "/cmdb.v1.CmdbInsightService/ListModelGroups"
 const OperationCmdbInsightServiceListSchemaAudit = "/cmdb.v1.CmdbInsightService/ListSchemaAudit"
+const OperationCmdbInsightServiceListTagSuggestions = "/cmdb.v1.CmdbInsightService/ListTagSuggestions"
 const OperationCmdbInsightServiceSaveCIView = "/cmdb.v1.CmdbInsightService/SaveCIView"
 const OperationCmdbInsightServiceSetFavorite = "/cmdb.v1.CmdbInsightService/SetFavorite"
+const OperationCmdbInsightServiceUpdateEnv = "/cmdb.v1.CmdbInsightService/UpdateEnv"
 const OperationCmdbInsightServiceUpdateModelGroup = "/cmdb.v1.CmdbInsightService/UpdateModelGroup"
 
 type CmdbInsightServiceHTTPServer interface {
+	// CreateEnv CreateEnv 新增环境。
+	CreateEnv(context.Context, *CreateEnvRequest) (*CreateEnvResponse, error)
 	// CreateModelGroup CreateModelGroup 创建模型分组。
 	CreateModelGroup(context.Context, *CreateModelGroupRequest) (*CreateModelGroupResponse, error)
 	// DeleteCIView DeleteCIView 删除视图（幂等）。
 	DeleteCIView(context.Context, *DeleteCIViewRequest) (*DeleteCIViewResponse, error)
+	// DeleteEnv DeleteEnv 删除环境（仍有资源 / 采集源 / 容器集群使用时 409）。
+	DeleteEnv(context.Context, *DeleteEnvRequest) (*DeleteEnvResponse, error)
 	// DeleteModelGroup DeleteModelGroup 删除模型分组（内置分组或分组下仍有模型时 409）。
 	DeleteModelGroup(context.Context, *DeleteModelGroupRequest) (*DeleteModelGroupResponse, error)
 	// GetOverview GetOverview 运营概览：模型 / 资源 / 关系总数，按模型、状态、环境、来源的资源分布，
@@ -45,16 +54,22 @@ type CmdbInsightServiceHTTPServer interface {
 	GetQuality(context.Context, *GetQualityRequest) (*GetQualityResponse, error)
 	// ListCIViews ListCIViews 当前用户在某模型下保存的资源列表视图（命名的筛选条件）。
 	ListCIViews(context.Context, *ListCIViewsRequest) (*ListCIViewsResponse, error)
+	// ListEnvs ListEnvs 查询环境字典（按 sort、标识升序，含各环境下的资源 / 采集源 / 容器集群数）。
+	ListEnvs(context.Context, *ListEnvsRequest) (*ListEnvsResponse, error)
 	// ListFavorites ListFavorites 查询当前用户收藏的模型编码。
 	ListFavorites(context.Context, *ListFavoritesRequest) (*ListFavoritesResponse, error)
 	// ListModelGroups ListModelGroups 查询全部模型分组（按 sort、编码升序，含各分组的模型数）。
 	ListModelGroups(context.Context, *ListModelGroupsRequest) (*ListModelGroupsResponse, error)
 	// ListSchemaAudit ListSchemaAudit 模型变更审计：分组 / 模型 / 字段 / 关系类型的增删改记录（倒序）。
 	ListSchemaAudit(context.Context, *ListSchemaAuditRequest) (*ListSchemaAuditResponse, error)
+	// ListTagSuggestions ListTagSuggestions 查询某个模型的资源上已出现过的标签（按使用次数降序），供录入时补全。
+	ListTagSuggestions(context.Context, *ListTagSuggestionsRequest) (*ListTagSuggestionsResponse, error)
 	// SaveCIView SaveCIView 保存视图（同名覆盖）；每个模型至多 20 个。
 	SaveCIView(context.Context, *SaveCIViewRequest) (*SaveCIViewResponse, error)
 	// SetFavorite SetFavorite 收藏或取消收藏模型（幂等）。
 	SetFavorite(context.Context, *SetFavoriteRequest) (*SetFavoriteResponse, error)
+	// UpdateEnv UpdateEnv 更新环境的名称、顺序与启用状态（标识不可改）。
+	UpdateEnv(context.Context, *UpdateEnvRequest) (*UpdateEnvResponse, error)
 	// UpdateModelGroup UpdateModelGroup 更新模型分组的名称与顺序（编码不可改）。
 	UpdateModelGroup(context.Context, *UpdateModelGroupRequest) (*UpdateModelGroupResponse, error)
 }
@@ -65,6 +80,11 @@ func RegisterCmdbInsightServiceHTTPServer(s *http.Server, srv CmdbInsightService
 	r.Handle("POST", "/api/v1/cmdb/model-group", _CmdbInsightService_CreateModelGroup0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/cmdb/model-group/{code}", _CmdbInsightService_UpdateModelGroup0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/v1/cmdb/model-group/{code}", _CmdbInsightService_DeleteModelGroup0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/cmdb/env", _CmdbInsightService_ListEnvs0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cmdb/env", _CmdbInsightService_CreateEnv0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/v1/cmdb/env/{code}", _CmdbInsightService_UpdateEnv0_HTTP_Handler(srv))
+	r.Handle("DELETE", "/api/v1/cmdb/env/{code}", _CmdbInsightService_DeleteEnv0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/cmdb/tag-suggestion", _CmdbInsightService_ListTagSuggestions0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cmdb/favorite", _CmdbInsightService_ListFavorites0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/cmdb/favorite/{model_code}", _CmdbInsightService_SetFavorite0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cmdb/ci-view", _CmdbInsightService_ListCIViews0_HTTP_Handler(srv))
@@ -153,6 +173,107 @@ func _CmdbInsightService_DeleteModelGroup0_HTTP_Handler(srv CmdbInsightServiceHT
 			return err
 		}
 		reply := out.(*DeleteModelGroupResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CmdbInsightService_ListEnvs0_HTTP_Handler(srv CmdbInsightServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListEnvsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbInsightServiceListEnvs)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListEnvs(ctx, req.(*ListEnvsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListEnvsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CmdbInsightService_CreateEnv0_HTTP_Handler(srv CmdbInsightServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CreateEnvRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbInsightServiceCreateEnv)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CreateEnv(ctx, req.(*CreateEnvRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CreateEnvResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CmdbInsightService_UpdateEnv0_HTTP_Handler(srv CmdbInsightServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in UpdateEnvRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbInsightServiceUpdateEnv)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateEnv(ctx, req.(*UpdateEnvRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*UpdateEnvResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CmdbInsightService_DeleteEnv0_HTTP_Handler(srv CmdbInsightServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteEnvRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbInsightServiceDeleteEnv)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteEnv(ctx, req.(*DeleteEnvRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DeleteEnvResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CmdbInsightService_ListTagSuggestions0_HTTP_Handler(srv CmdbInsightServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListTagSuggestionsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbInsightServiceListTagSuggestions)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListTagSuggestions(ctx, req.(*ListTagSuggestionsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListTagSuggestionsResponse)
 		return ctx.Result(200, reply)
 	}
 }
@@ -313,10 +434,14 @@ func _CmdbInsightService_ListSchemaAudit0_HTTP_Handler(srv CmdbInsightServiceHTT
 }
 
 type CmdbInsightServiceHTTPClient interface {
+	// CreateEnv CreateEnv 新增环境。
+	CreateEnv(ctx context.Context, req *CreateEnvRequest, opts ...http.CallOption) (rsp *CreateEnvResponse, err error)
 	// CreateModelGroup CreateModelGroup 创建模型分组。
 	CreateModelGroup(ctx context.Context, req *CreateModelGroupRequest, opts ...http.CallOption) (rsp *CreateModelGroupResponse, err error)
 	// DeleteCIView DeleteCIView 删除视图（幂等）。
 	DeleteCIView(ctx context.Context, req *DeleteCIViewRequest, opts ...http.CallOption) (rsp *DeleteCIViewResponse, err error)
+	// DeleteEnv DeleteEnv 删除环境（仍有资源 / 采集源 / 容器集群使用时 409）。
+	DeleteEnv(ctx context.Context, req *DeleteEnvRequest, opts ...http.CallOption) (rsp *DeleteEnvResponse, err error)
 	// DeleteModelGroup DeleteModelGroup 删除模型分组（内置分组或分组下仍有模型时 409）。
 	DeleteModelGroup(ctx context.Context, req *DeleteModelGroupRequest, opts ...http.CallOption) (rsp *DeleteModelGroupResponse, err error)
 	// GetOverview GetOverview 运营概览：模型 / 资源 / 关系总数，按模型、状态、环境、来源的资源分布，
@@ -327,16 +452,22 @@ type CmdbInsightServiceHTTPClient interface {
 	GetQuality(ctx context.Context, req *GetQualityRequest, opts ...http.CallOption) (rsp *GetQualityResponse, err error)
 	// ListCIViews ListCIViews 当前用户在某模型下保存的资源列表视图（命名的筛选条件）。
 	ListCIViews(ctx context.Context, req *ListCIViewsRequest, opts ...http.CallOption) (rsp *ListCIViewsResponse, err error)
+	// ListEnvs ListEnvs 查询环境字典（按 sort、标识升序，含各环境下的资源 / 采集源 / 容器集群数）。
+	ListEnvs(ctx context.Context, req *ListEnvsRequest, opts ...http.CallOption) (rsp *ListEnvsResponse, err error)
 	// ListFavorites ListFavorites 查询当前用户收藏的模型编码。
 	ListFavorites(ctx context.Context, req *ListFavoritesRequest, opts ...http.CallOption) (rsp *ListFavoritesResponse, err error)
 	// ListModelGroups ListModelGroups 查询全部模型分组（按 sort、编码升序，含各分组的模型数）。
 	ListModelGroups(ctx context.Context, req *ListModelGroupsRequest, opts ...http.CallOption) (rsp *ListModelGroupsResponse, err error)
 	// ListSchemaAudit ListSchemaAudit 模型变更审计：分组 / 模型 / 字段 / 关系类型的增删改记录（倒序）。
 	ListSchemaAudit(ctx context.Context, req *ListSchemaAuditRequest, opts ...http.CallOption) (rsp *ListSchemaAuditResponse, err error)
+	// ListTagSuggestions ListTagSuggestions 查询某个模型的资源上已出现过的标签（按使用次数降序），供录入时补全。
+	ListTagSuggestions(ctx context.Context, req *ListTagSuggestionsRequest, opts ...http.CallOption) (rsp *ListTagSuggestionsResponse, err error)
 	// SaveCIView SaveCIView 保存视图（同名覆盖）；每个模型至多 20 个。
 	SaveCIView(ctx context.Context, req *SaveCIViewRequest, opts ...http.CallOption) (rsp *SaveCIViewResponse, err error)
 	// SetFavorite SetFavorite 收藏或取消收藏模型（幂等）。
 	SetFavorite(ctx context.Context, req *SetFavoriteRequest, opts ...http.CallOption) (rsp *SetFavoriteResponse, err error)
+	// UpdateEnv UpdateEnv 更新环境的名称、顺序与启用状态（标识不可改）。
+	UpdateEnv(ctx context.Context, req *UpdateEnvRequest, opts ...http.CallOption) (rsp *UpdateEnvResponse, err error)
 	// UpdateModelGroup UpdateModelGroup 更新模型分组的名称与顺序（编码不可改）。
 	UpdateModelGroup(ctx context.Context, req *UpdateModelGroupRequest, opts ...http.CallOption) (rsp *UpdateModelGroupResponse, err error)
 }
@@ -347,6 +478,24 @@ type CmdbInsightServiceHTTPClientImpl struct {
 
 func NewCmdbInsightServiceHTTPClient(client *http.Client) CmdbInsightServiceHTTPClient {
 	return &CmdbInsightServiceHTTPClientImpl{client}
+}
+
+// CreateEnv CreateEnv 新增环境。
+func (c *CmdbInsightServiceHTTPClientImpl) CreateEnv(ctx context.Context, in *CreateEnvRequest, opts ...http.CallOption) (*CreateEnvResponse, error) {
+	var out CreateEnvResponse
+	pattern := "/api/v1/cmdb/env"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCmdbInsightServiceCreateEnv),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // CreateModelGroup CreateModelGroup 创建模型分组。
@@ -379,6 +528,23 @@ func (c *CmdbInsightServiceHTTPClientImpl) DeleteCIView(ctx context.Context, in 
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteEnv DeleteEnv 删除环境（仍有资源 / 采集源 / 容器集群使用时 409）。
+func (c *CmdbInsightServiceHTTPClientImpl) DeleteEnv(ctx context.Context, in *DeleteEnvRequest, opts ...http.CallOption) (*DeleteEnvResponse, error) {
+	var out DeleteEnvResponse
+	pattern := "/api/v1/cmdb/env/{code}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationCmdbInsightServiceDeleteEnv),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -455,6 +621,23 @@ func (c *CmdbInsightServiceHTTPClientImpl) ListCIViews(ctx context.Context, in *
 	return &out, nil
 }
 
+// ListEnvs ListEnvs 查询环境字典（按 sort、标识升序，含各环境下的资源 / 采集源 / 容器集群数）。
+func (c *CmdbInsightServiceHTTPClientImpl) ListEnvs(ctx context.Context, in *ListEnvsRequest, opts ...http.CallOption) (*ListEnvsResponse, error) {
+	var out ListEnvsResponse
+	pattern := "/api/v1/cmdb/env"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationCmdbInsightServiceListEnvs),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListFavorites ListFavorites 查询当前用户收藏的模型编码。
 func (c *CmdbInsightServiceHTTPClientImpl) ListFavorites(ctx context.Context, in *ListFavoritesRequest, opts ...http.CallOption) (*ListFavoritesResponse, error) {
 	var out ListFavoritesResponse
@@ -506,6 +689,23 @@ func (c *CmdbInsightServiceHTTPClientImpl) ListSchemaAudit(ctx context.Context, 
 	return &out, nil
 }
 
+// ListTagSuggestions ListTagSuggestions 查询某个模型的资源上已出现过的标签（按使用次数降序），供录入时补全。
+func (c *CmdbInsightServiceHTTPClientImpl) ListTagSuggestions(ctx context.Context, in *ListTagSuggestionsRequest, opts ...http.CallOption) (*ListTagSuggestionsResponse, error) {
+	var out ListTagSuggestionsResponse
+	pattern := "/api/v1/cmdb/tag-suggestion"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationCmdbInsightServiceListTagSuggestions),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // SaveCIView SaveCIView 保存视图（同名覆盖）；每个模型至多 20 个。
 func (c *CmdbInsightServiceHTTPClientImpl) SaveCIView(ctx context.Context, in *SaveCIViewRequest, opts ...http.CallOption) (*SaveCIViewResponse, error) {
 	var out SaveCIViewResponse
@@ -533,6 +733,24 @@ func (c *CmdbInsightServiceHTTPClientImpl) SetFavorite(ctx context.Context, in *
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationCmdbInsightServiceSetFavorite),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateEnv UpdateEnv 更新环境的名称、顺序与启用状态（标识不可改）。
+func (c *CmdbInsightServiceHTTPClientImpl) UpdateEnv(ctx context.Context, in *UpdateEnvRequest, opts ...http.CallOption) (*UpdateEnvResponse, error) {
+	var out UpdateEnvResponse
+	pattern := "/api/v1/cmdb/env/{code}"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCmdbInsightServiceUpdateEnv),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)

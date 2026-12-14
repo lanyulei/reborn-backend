@@ -45,3 +45,16 @@ func TestMapDeadlock(t *testing.T) {
 		t.Fatal("nil must stay nil")
 	}
 }
+
+// 多选枚举的过滤值是字符串列表（任一匹配）；空列表、含非字符串项的列表不按此处理（走 @>）。
+func TestStringList(t *testing.T) {
+	t.Parallel()
+	if got, ok := stringList([]any{"a", "b"}); !ok || len(got) != 2 || got[1] != "b" {
+		t.Fatalf("stringList = %v, %v", got, ok)
+	}
+	for name, v := range map[string]any{"empty": []any{}, "mixed": []any{"a", 1}, "scalar": "a", "map": map[string]any{"a": 1}} {
+		if _, ok := stringList(v); ok {
+			t.Errorf("%s must not be a string list", name)
+		}
+	}
+}

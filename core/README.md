@@ -5,7 +5,7 @@
 后续新业务域（如 workflow）在同一服务内以 `internal/<layer>/<domain>/` 子包接入，不拆分部署。
 
 基于 [Kratos v3](https://github.com/go-kratos/kratos)。
-本仓库的行为契约见工作区共享的 [AGENTS.md](../notify/AGENTS.md)，优先级：稳定性 > 安全性 > 正确性 > 性能 > 可维护性 > 交付速度。
+本仓库的行为契约见根目录的 [AGENTS.md](../AGENTS.md) 与本模块的 [AGENTS.md](AGENTS.md)（§15），优先级：稳定性 > 安全性 > 正确性 > 性能 > 可维护性 > 交付速度。
 
 ## 技术栈
 

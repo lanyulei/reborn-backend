@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
+	"github.com/lanyulei/reborn/backend/kit/eventbus"
 	mc "github.com/lanyulei/reborn/backend/kit/monitorcontract"
 
 	"github.com/google/wire"
@@ -112,6 +113,40 @@ type CISyncUsecase struct {
 	// mu 保护 lastReconcile（本实例上次对账完成的时间；零值 = 还没对过账）。
 	mu            sync.Mutex
 	lastReconcile time.Time
+
+	// kickMu / kickTimer 变更事件触发的即时同步：一阵事件只触发一轮（ciChangeDebounce 内合并）。
+	kickMu    sync.Mutex
+	kickTimer *time.Timer
+}
+
+// CIChangeConsumerName 资源变更事件（reborn.core.cmdb.ci.changed）的消费者名。
+const CIChangeConsumerName = "core-monitor-ci-change"
+
+// ciChangeDebounce 收到变更事件后等多久再跑增量同步：批量操作一次发出上百条事件，合并成一轮。
+const ciChangeDebounce = time.Second
+
+// OnCIChanged 资源变更事件的处理器：只做唤醒（事件里没有可直接写索引的内容），ciChangeDebounce 内的事件合并成
+// 一轮增量同步；同步本身仍按水位读 CMDB，所以重复 / 乱序 / 丢失的事件都不影响正确性（轮询循环兜底）。
+func (uc *CISyncUsecase) OnCIChanged(context.Context, *eventbus.Event) error {
+	uc.Kick()
+	return nil
+}
+
+// Kick 请求尽快跑一轮同步（去抖）。用后台 ctx：事件处理器的 ctx 在 ack 后即结束，而一轮同步自己有时限。
+func (uc *CISyncUsecase) Kick() {
+	uc.kickMu.Lock()
+	defer uc.kickMu.Unlock()
+	if uc.kickTimer != nil {
+		return
+	}
+	uc.kickTimer = time.AfterFunc(ciChangeDebounce, func() {
+		uc.kickMu.Lock()
+		uc.kickTimer = nil
+		uc.kickMu.Unlock()
+		if _, err := uc.Run(context.Background()); err != nil {
+			uc.log.Warn("monitor ci sync: event-triggered run failed", "error", err)
+		}
+	})
 }
 
 var ciAttrRE = regexp.MustCompile(mc.CIAttrPattern)

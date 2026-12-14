@@ -62,7 +62,7 @@ func marshalEnumLabels(labels map[string]string) (any, error) {
 }
 
 func marshalRule(rule biz.FieldRule) (any, error) {
-	if rule == (biz.FieldRule{}) {
+	if rule.IsZero() {
 		return nil, nil
 	}
 	return json.Marshal(rule)
@@ -337,6 +337,10 @@ func cloneFields(items []*biz.Field) []*biz.Field {
 		cp.EnumValues = append([]string(nil), f.EnumValues...)
 		if f.EnumLabels != nil {
 			cp.EnumLabels = maps.Clone(f.EnumLabels)
+		}
+		// 缺省值可能是列表（multi_enum）：按值复制，调用方改它不影响缓存。
+		if list, ok := f.Rule.Default.([]any); ok {
+			cp.Rule.Default = append([]any(nil), list...)
 		}
 		out = append(out, &cp)
 	}

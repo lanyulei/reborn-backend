@@ -15,6 +15,7 @@ var catalogCost = []MenuSpec{
 			"/cost.v1.CostReportService/GetCostOverview",
 			"/cost.v1.CostReportService/QueryCostTrend",
 			"/cost.v1.CostReportService/QueryCostBreakdown",
+			"/cost.v1.CostReportService/QueryCostCompare",
 			"/cost.v1.CostReportService/ListCostFilterOptions",
 			"/cost.v1.CostReportService/GetCostOfCI",
 		},
@@ -74,6 +75,34 @@ var catalogCost = []MenuSpec{
 		},
 	},
 	{
+		Code: "cost.anomaly",
+		Name: "成本异常",
+		// 数据范围与成本报表一致：没有「查看全部成本」的人只看到部门维度里本人部门的异常。设置只读可见。
+		DefaultOps: []string{
+			"/cost.v1.CostAnomalyService/ListCostAnomalies",
+			"/cost.v1.CostAnomalyService/GetCostAnomalySetting",
+		},
+		Elements: []ElementSpec{
+			{
+				Code: "cost.anomaly.manage",
+				Name: "处理异常",
+				Ops: []string{
+					"/cost.v1.CostAnomalyService/HandleCostAnomaly",
+					"/cost.v1.CostAnomalyService/ReopenCostAnomaly",
+				},
+			},
+			{
+				Code: "cost.anomaly.setting",
+				Name: "修改设置",
+				// 选提醒对象要用户候选。
+				Ops: []string{
+					"/cost.v1.CostAnomalyService/UpdateCostAnomalySetting",
+					"/system.v1.DeptService/ListUserCandidates",
+				},
+			},
+		},
+	},
+	{
 		Code: "cost.budget",
 		Name: "成本预算",
 		// 预算是全局的管理视图：列表里的进度不按查看者的部门范围裁剪。
@@ -103,6 +132,8 @@ var catalogCost = []MenuSpec{
 		DefaultOps: []string{
 			"/cost.v1.CostAllocationService/ListCostAllocRules",
 			"/cost.v1.CostAllocationService/ListCostPeriods",
+			// 未分摊分析卡片（只有持「查看全部成本」的人看得到数据）。
+			"/cost.v1.CostReportService/QueryCostUnallocated",
 		},
 		Elements: []ElementSpec{
 			{
@@ -127,6 +158,29 @@ var catalogCost = []MenuSpec{
 					"/cost.v1.CostAllocationService/PreviewCostAllocRule",
 					"/cost.v1.CostAccountService/ListCostAccounts",
 					"/system.v1.DeptService/ListDepts",
+				},
+			},
+		},
+	},
+	{
+		Code: "cost.digest",
+		Name: "成本报告",
+		// 定期报告是全局的管理视图：内容按计划的范围算，不按查看者的部门范围裁剪，只该给能看全部成本的人。
+		DefaultOps: []string{
+			"/cost.v1.CostDigestService/ListCostReportPlans",
+		},
+		Elements: []ElementSpec{
+			{
+				Code: "cost.digest.manage",
+				Name: "维护报告计划",
+				// 选范围要部门树，选收件人要用户候选。
+				Ops: []string{
+					"/cost.v1.CostDigestService/CreateCostReportPlan",
+					"/cost.v1.CostDigestService/UpdateCostReportPlan",
+					"/cost.v1.CostDigestService/DeleteCostReportPlan",
+					"/cost.v1.CostDigestService/SendCostReportPlan",
+					"/system.v1.DeptService/ListDepts",
+					"/system.v1.DeptService/ListUserCandidates",
 				},
 			},
 		},

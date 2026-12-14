@@ -44,7 +44,8 @@ func toProtoSource(src *biz.SyncSource) (*v1.SyncSource, error) {
 		Id: src.ID, Name: src.Name, Provider: src.Provider, Config: cfg, HasCredential: src.HasCredential, Env: src.Env,
 		IntervalSeconds: src.IntervalSeconds, GracePeriodSeconds: src.GracePeriodSeconds, Enabled: src.Enabled,
 		NextRunTime: optionalTime(src.NextRunTime), LastRunTime: optionalTime(src.LastRunTime), LastStatus: src.LastStatus,
-		ActiveTask: src.ActiveTask, Version: src.Version, WebhookEnabled: src.WebhookEnabled, WebhookPath: cmdbcontract.WebhookPath(src.ID),
+		ActiveTask: src.ActiveTask, Version: src.Version, WebhookEnabled: src.WebhookEnabled, WebhookPath: cmdbcontract.WebhookPath(src.ID), PushPath: pushPathOf(src),
+		StaleCount: src.StaleCount,
 		CreateTime: timestamppb.New(src.CreateTime), UpdateTime: timestamppb.New(src.UpdateTime),
 	}, nil
 }
@@ -276,4 +277,12 @@ func (s *CmdbSyncService) ClaimConflict(ctx context.Context, req *v1.ClaimConfli
 		return nil, err
 	}
 	return &v1.ClaimConflictResponse{}, nil
+}
+
+// pushPathOf 推送型采集源的推送路径；其它提供方为空。
+func pushPathOf(src *biz.SyncSource) string {
+	if src.Provider != cmdbcontract.ProviderPush {
+		return ""
+	}
+	return cmdbcontract.PushPath(src.ID)
 }

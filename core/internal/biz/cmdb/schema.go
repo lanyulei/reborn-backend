@@ -19,11 +19,69 @@ func schemaFields(fields []*Field) []formschema.Field {
 			Type:       f.Type,
 			Required:   f.Required,
 			EnumValues: f.EnumValues,
-			Rule:       formschema.Rule(f.Rule),
+			Rule:       formschema.Rule{Pattern: f.Rule.Pattern, Min: f.Rule.Min, Max: f.Rule.Max, MinLen: f.Rule.MinLen, MaxLen: f.Rule.MaxLen},
 			Deprecated: f.Deprecated,
+		}
+		// 多选枚举 = formschema 的 enum + Multiple：取值为枚举值列表（去重、空列表视为未填）。
+		if f.Type == FieldTypeMultiEnum {
+			out[i].Type, out[i].Multiple = formschema.TypeEnum, true
 		}
 	}
 	return out
+}
+
+// applyDefaults 创建链路的缺省值：未提供（键不存在或为 nil）且字段未废弃、配置了缺省值的属性填入缺省值。
+// 只在创建时调用（手工新建、导入新建），更新不补缺省；返回新 map，不改入参。缺省值随后与其它属性一起
+// 过 ValidateAttrs（字段定义保存时已校验过，这里只是再归一一遍）。
+func applyDefaults(fields []*Field, attrs map[string]any) map[string]any {
+	out := make(map[string]any, len(attrs)+len(fields))
+	for k, v := range attrs {
+		out[k] = v
+	}
+	for _, f := range fields {
+		if f.Deprecated || f.Rule.Default == nil {
+			continue
+		}
+		if v, ok := out[f.Code]; !ok || v == nil {
+			out[f.Code] = cloneValue(f.Rule.Default)
+		}
+	}
+	return out
+}
+
+// cloneValue 复制 JSON 形状的值（列表 / 对象逐层复制），避免多条资源共享同一个缺省值切片。
+func cloneValue(v any) any {
+	switch t := v.(type) {
+	case []any:
+		out := make([]any, len(t))
+		for i := range t {
+			out[i] = cloneValue(t[i])
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, item := range t {
+			out[k] = cloneValue(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// normalizeAttrFilter 把多选枚举字段的过滤值归一为「任一匹配」的列表：请求里给单个值（列表筛选、
+// 保存的视图）时包成单元素列表，仓储据此走 jsonb 数组的包含判断（见 ciRepo.List）。其它字段不动。
+func normalizeAttrFilter(fields []*Field, attrs map[string]any) {
+	for _, f := range fields {
+		if f.Type != FieldTypeMultiEnum {
+			continue
+		}
+		if v, ok := attrs[f.Code]; ok {
+			if s, isStr := v.(string); isStr {
+				attrs[f.Code] = []any{s}
+			}
+		}
+	}
 }
 
 // attrError 把通用校验错误映射为 CMDB 业务错误（ErrCIInvalid，文案原样透出）。

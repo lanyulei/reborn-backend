@@ -18,6 +18,10 @@ const (
 	// 账期（对象标识是 YYYY-MM）、资源成本报表（导出）。
 	auditObjectPeriod       = "period"
 	auditObjectResourceCost = "resource_cost"
+	// 费用异常：一条条目、全局设置；定期报告的计划。
+	auditObjectAnomaly        = "anomaly"
+	auditObjectAnomalySetting = "anomaly_setting"
+	auditObjectReportPlan     = "report_plan"
 
 	auditCreate  = "create"
 	auditUpdate  = "update"
@@ -29,6 +33,9 @@ const (
 	auditLock    = "lock"
 	auditUnlock  = "unlock"
 	auditExport  = "export"
+	auditHandle  = "handle"
+	auditReopen  = "reopen"
+	auditSend    = "send"
 )
 
 var auditModule = auditevent.MustModule("cost", "成本管理",
@@ -40,6 +47,9 @@ var auditModule = auditevent.MustModule("cost", "成本管理",
 		{Type: auditObjectAdvisorSetting, Name: "到期与闲置设置"},
 		{Type: auditObjectPeriod, Name: "账期"},
 		{Type: auditObjectResourceCost, Name: "资源成本"},
+		{Type: auditObjectAnomaly, Name: "费用异常"},
+		{Type: auditObjectAnomalySetting, Name: "成本异常设置"},
+		{Type: auditObjectReportPlan, Name: "成本报告计划"},
 	},
 	[]auditevent.Action{
 		{Code: auditCreate, Name: "新建"},
@@ -52,6 +62,9 @@ var auditModule = auditevent.MustModule("cost", "成本管理",
 		{Code: auditLock, Name: "锁定"},
 		{Code: auditUnlock, Name: "解锁"},
 		{Code: auditExport, Name: "导出"},
+		{Code: auditHandle, Name: "标记已处理"},
+		{Code: auditReopen, Name: "重新打开"},
+		{Code: auditSend, Name: "立即发送"},
 	})
 
 // AuditModule 成本管理的变更记录模块声明（组合根据此登记进审计中心）。

@@ -474,6 +474,10 @@ type ExportCIsRequest struct {
 	Issue *string `protobuf:"bytes,12,opt,name=issue,proto3,oneof" json:"issue,omitempty"`
 	// with_relations 同时导出关联（CSV 为 rel:<关系类型>:<方向>[:<对端类型>] 列，与导入格式一致，可原样导回）。
 	WithRelations *bool `protobuf:"varint,21,opt,name=with_relations,json=withRelations,proto3,oneof" json:"with_relations,omitempty"`
+	// source 来源筛选（与列表一致），可选。
+	Source *string `protobuf:"bytes,22,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	// stale 陈旧筛选（与列表一致），可选。
+	Stale         *bool `protobuf:"varint,23,opt,name=stale,proto3,oneof" json:"stale,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -606,6 +610,20 @@ func (x *ExportCIsRequest) GetWithRelations() bool {
 	return false
 }
 
+func (x *ExportCIsRequest) GetSource() string {
+	if x != nil && x.Source != nil {
+		return *x.Source
+	}
+	return ""
+}
+
+func (x *ExportCIsRequest) GetStale() bool {
+	if x != nil && x.Stale != nil {
+		return *x.Stale
+	}
+	return false
+}
+
 // CmdbCI 资源实体。
 type CmdbCI struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -648,9 +666,13 @@ type CmdbCI struct {
 	// owner_name 负责人为系统用户（owner 存用户 ID）时的显示名；否则为空，展示 owner 原文。
 	OwnerName string `protobuf:"bytes,19,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
 	// delete_time 删除时间；仅回收站列表（deleted=true）返回。
-	DeleteTime    *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=delete_time,json=deleteTime,proto3" json:"delete_time,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DeleteTime *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=delete_time,json=deleteTime,proto3" json:"delete_time,omitempty"`
+	// source_enabled 同步来源的采集源是否启用（manual / 采集源已删除时为 false）。
+	SourceEnabled bool `protobuf:"varint,21,opt,name=source_enabled,json=sourceEnabled,proto3" json:"source_enabled,omitempty"`
+	// source_last_status 同步来源的采集源最近一次同步状态（never / running / success / failed；manual 为空）。
+	SourceLastStatus string `protobuf:"bytes,22,opt,name=source_last_status,json=sourceLastStatus,proto3" json:"source_last_status,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CmdbCI) Reset() {
@@ -821,6 +843,20 @@ func (x *CmdbCI) GetDeleteTime() *timestamppb.Timestamp {
 		return x.DeleteTime
 	}
 	return nil
+}
+
+func (x *CmdbCI) GetSourceEnabled() bool {
+	if x != nil {
+		return x.SourceEnabled
+	}
+	return false
+}
+
+func (x *CmdbCI) GetSourceLastStatus() string {
+	if x != nil {
+		return x.SourceLastStatus
+	}
+	return ""
 }
 
 // RelationSummary 资源在某个关系类型某个方向上的关联统计（详情页面板头）。
@@ -1239,7 +1275,11 @@ type ListCIsRequest struct {
 	// deleted 为真 = 查询回收站（已删除的资源）；缺省只查未删除。
 	Deleted *bool `protobuf:"varint,15,opt,name=deleted,proto3,oneof" json:"deleted,omitempty"`
 	// issue 数据质量问题筛选（与数据质量看板同口径，只含在册资源），可选。
-	Issue         *string `protobuf:"bytes,16,opt,name=issue,proto3,oneof" json:"issue,omitempty"`
+	Issue *string `protobuf:"bytes,16,opt,name=issue,proto3,oneof" json:"issue,omitempty"`
+	// source 来源筛选：采集源 ID（由该采集源同步的资源）或 manual（人工录入），可选。
+	Source *string `protobuf:"bytes,17,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	// stale 陈旧筛选：true 只看陈旧的、false 只看不陈旧的；不传不过滤。与 issue=stale 不同：不限在册状态。
+	Stale         *bool `protobuf:"varint,18,opt,name=stale,proto3,oneof" json:"stale,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1384,6 +1424,20 @@ func (x *ListCIsRequest) GetIssue() string {
 		return *x.Issue
 	}
 	return ""
+}
+
+func (x *ListCIsRequest) GetSource() string {
+	if x != nil && x.Source != nil {
+		return *x.Source
+	}
+	return ""
+}
+
+func (x *ListCIsRequest) GetStale() bool {
+	if x != nil && x.Stale != nil {
+		return *x.Stale
+	}
+	return false
 }
 
 // ListCIsResponse 分页查询资源响应。
@@ -3245,7 +3299,7 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\aupdated\x18\x03 \x01(\x05R\aupdated\x12\x18\n" +
 	"\askipped\x18\x04 \x01(\x05R\askipped\x12\x16\n" +
 	"\x06failed\x18\x05 \x01(\x05R\x06failed\x122\n" +
-	"\aresults\x18\x06 \x03(\v2\x18.cmdb.v1.ImportRowResultR\aresults\"\xce\x06\n" +
+	"\aresults\x18\x06 \x03(\v2\x18.cmdb.v1.ImportRowResultR\aresults\"\xfa\a\n" +
 	"\x10ExportCIsRequest\x12(\n" +
 	"\n" +
 	"model_code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\tmodelCode\x12'\n" +
@@ -3263,7 +3317,9 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\x06format\x18\x14 \x01(\tB\x10\xbaH\rr\vR\x03csvR\x04jsonH\tR\x06format\x88\x01\x01\x12U\n" +
 	"\x05issue\x18\f \x01(\tB:\xbaH7r5R\x10missing_requiredR\bno_ownerR\x06orphanR\x05staleR\boutdatedH\n" +
 	"R\x05issue\x88\x01\x01\x12*\n" +
-	"\x0ewith_relations\x18\x15 \x01(\bH\vR\rwithRelations\x88\x01\x01B\n" +
+	"\x0ewith_relations\x18\x15 \x01(\bH\vR\rwithRelations\x88\x01\x01\x12z\n" +
+	"\x06source\x18\x16 \x01(\tB]\xbaHZrX2V^(manual|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$H\fR\x06source\x88\x01\x01\x12\x19\n" +
+	"\x05stale\x18\x17 \x01(\bH\rR\x05stale\x88\x01\x01B\n" +
 	"\n" +
 	"\b_keywordB\t\n" +
 	"\a_statusB\x06\n" +
@@ -3276,7 +3332,9 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\x06_ownerB\t\n" +
 	"\a_formatB\b\n" +
 	"\x06_issueB\x11\n" +
-	"\x0f_with_relations\"\xb6\x05\n" +
+	"\x0f_with_relationsB\t\n" +
+	"\a_sourceB\b\n" +
+	"\x06_stale\"\x8b\x06\n" +
 	"\x06CmdbCI\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3306,7 +3364,9 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\n" +
 	"owner_name\x18\x13 \x01(\tR\townerName\x12;\n" +
 	"\vdelete_time\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"deleteTime\"\xa1\x01\n" +
+	"deleteTime\x12%\n" +
+	"\x0esource_enabled\x18\x15 \x01(\bR\rsourceEnabled\x12,\n" +
+	"\x12source_last_status\x18\x16 \x01(\tR\x10sourceLastStatus\"\xa1\x01\n" +
 	"\x0fRelationSummary\x12#\n" +
 	"\rrelation_type\x18\x01 \x01(\tR\frelationType\x12\x1c\n" +
 	"\tdirection\x18\x02 \x01(\tR\tdirection\x12\x12\n" +
@@ -3351,7 +3411,7 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\v_request_id\"W\n" +
 	"\x13ListHistoryResponse\x12*\n" +
 	"\x05items\x18\x01 \x03(\v2\x14.cmdb.v1.CmdbHistoryR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total\"\x87\a\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total\"\xb3\b\n" +
 	"\x0eListCIsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12+\n" +
@@ -3371,7 +3431,9 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\x05owner\x18\x0e \x01(\tB\a\xbaH\x04r\x02\x18@H\n" +
 	"R\x05owner\x88\x01\x01\x12\x1d\n" +
 	"\adeleted\x18\x0f \x01(\bH\vR\adeleted\x88\x01\x01\x12U\n" +
-	"\x05issue\x18\x10 \x01(\tB:\xbaH7r5R\x10missing_requiredR\bno_ownerR\x06orphanR\x05staleR\boutdatedH\fR\x05issue\x88\x01\x01B\r\n" +
+	"\x05issue\x18\x10 \x01(\tB:\xbaH7r5R\x10missing_requiredR\bno_ownerR\x06orphanR\x05staleR\boutdatedH\fR\x05issue\x88\x01\x01\x12z\n" +
+	"\x06source\x18\x11 \x01(\tB]\xbaHZrX2V^(manual|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$H\rR\x06source\x88\x01\x01\x12\x19\n" +
+	"\x05stale\x18\x12 \x01(\bH\x0eR\x05stale\x88\x01\x01B\r\n" +
 	"\v_model_codeB\n" +
 	"\n" +
 	"\b_keywordB\t\n" +
@@ -3386,7 +3448,9 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\x06_ownerB\n" +
 	"\n" +
 	"\b_deletedB\b\n" +
-	"\x06_issue\"o\n" +
+	"\x06_issueB\t\n" +
+	"\a_sourceB\b\n" +
+	"\x06_stale\"o\n" +
 	"\x0fListCIsResponse\x12%\n" +
 	"\x05items\x18\x01 \x03(\v2\x0f.cmdb.v1.CmdbCIR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\x12\x1f\n" +

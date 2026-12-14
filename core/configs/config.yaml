@@ -11,7 +11,7 @@ server:
   # 环境变量 SERVER_ROLES（逗号分隔）优先。分开部署时须保证至少有一个进程承担 worker 角色。
   roles: []
   # worker 角色要跑的后台循环分组（留空 = 全部）：oncall / file / workflow / ticket / monitor / k8s / job /
-  # knowledge / incident。环境变量 SERVER_LOOPS 优先。分开部署时每个分组都要有进程在跑。
+  # knowledge / incident / agent / cicd / telemetry / cost / cmdb / bus。环境变量 SERVER_LOOPS 优先。分开部署时每个分组都要有进程在跑。
   loops: []
   # 可信反向代理清单（CIDR / IP，逗号分隔亦可）：配置后只在对端属于清单时采信 X-Forwarded-For。
   # 环境变量 REBORN_TRUSTED_PROXIES 注入；留空 = 既有口径（对端为回环 / 私网地址时取最右一段）。
@@ -201,6 +201,15 @@ telemetry:
   internal_key: ${TELEMETRY_INTERNAL_KEY:}
   # 一次转发的超时上限：要比模块设置里的单次查询超时（query_timeout_seconds，至多 30s）略大，否则 core 先于数据面超时。
   timeout: 35s
+# 成本管理：账单明细（按资源 / 按天的行，按月分区）的保留期。不配置或 0s = 永久保留；非 0 时不得小于 8035200s（93 天），
+# 否则启动失败。早于保留期的整月分区由后台每小时整个删除；按天汇总不受影响，报表照常，只是资源成本页 / 导出查不到被删月份。
+# cost:
+#   line_retention: 65750400s   # 761 天（约 25 个月）
+# 资源管理：环境字典的严格模式。缺省 false：模型管理「环境」页签里的字典只给资源 / 采集源 / 容器集群的「环境」做候选项。
+# 为 true 时资源（新建 / 编辑 / 导入 / 批量编辑）与采集源的环境必须是字典里启用的项，否则 400 CMDB_ENV_UNKNOWN；
+# 容器集群不受约束。打开前先在「环境」页签把在用的标识补齐（升级迁移已把存量标识回填进字典）。
+# cmdb:
+#   env_strict: false
 bus:
   # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，REBORN_BUS_URL）；这里只放本服务的 NATS 用户。
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。

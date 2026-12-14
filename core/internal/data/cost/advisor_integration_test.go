@@ -81,7 +81,7 @@ func TestIntegration_CostAdvisor(t *testing.T) {
 	repo := NewAdvisorRepo(e.d)
 	txs := basedata.NewTxManager(e.d)
 	uc, err := biz.NewAdvisorUsecase(biz.AdvisorDeps{
-		Advisor: repo, Assets: assets, Perms: fakePerms{admin: e.admin}, Depts: &e.depts, Notifier: e.notifier, Txs: txs,
+		Advisor: repo, Assets: assets, Metrics: &fakeMetrics{}, Perms: fakePerms{admin: e.admin}, Depts: &e.depts, Notifier: e.notifier, Txs: txs,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {

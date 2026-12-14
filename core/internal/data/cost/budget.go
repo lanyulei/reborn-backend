@@ -21,20 +21,20 @@ type budgetRepo struct {
 // NewBudgetRepo new a budgetRepo.
 func NewBudgetRepo(data *basedata.Data) *budgetRepo { return &budgetRepo{data: data} }
 
-const budgetColumns = `id::text, name, scope_kind, COALESCE(scope_id::text, ''), currency, (amount * 1000000)::bigint, thresholds,
+const budgetColumns = `id::text, name, scope_kind, COALESCE(scope_id::text, ''), period, currency, (amount * 1000000)::bigint, thresholds,
 	forecast, notify_user_ids::text[], enabled, description, version, update_time`
 
 func scanBudget(scan func(dest ...any) error) (*biz.Budget, error) {
 	var (
-		b      biz.Budget
-		kind   int16
-		amount int64
+		b            biz.Budget
+		kind, period int16
+		amount       int64
 	)
-	if err := scan(&b.ID, &b.Name, &kind, &b.ScopeID, &b.Currency, &amount, &b.Thresholds, &b.Forecast, &b.NotifyUserIDs,
+	if err := scan(&b.ID, &b.Name, &kind, &b.ScopeID, &period, &b.Currency, &amount, &b.Thresholds, &b.Forecast, &b.NotifyUserIDs,
 		&b.Enabled, &b.Description, &b.Version, &b.UpdateTime); err != nil {
 		return nil, err
 	}
-	b.ScopeKind, b.Amount = int32(kind), biz.Amount(amount)
+	b.ScopeKind, b.Period, b.Amount = int32(kind), int32(period), biz.Amount(amount)
 	return &b, nil
 }
 
@@ -87,17 +87,17 @@ func (r *budgetRepo) Create(ctx context.Context, b *biz.Budget, userID string, l
 		}
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO cost_budget (id, name, scope_kind, scope_id, currency, amount, thresholds, forecast, notify_user_ids, enabled,
-			   description, create_user, update_user)
-			 VALUES ($1, $2, $3, $4, $5, $6`+microToNumeric+`, $7::int[], $8, $9::uuid[], $10, $11, $12, $12)`,
+			   description, create_user, update_user, period)
+			 VALUES ($1, $2, $3, $4, $5, $6`+microToNumeric+`, $7::int[], $8, $9::uuid[], $10, $11, $12, $12, $13)`,
 			b.ID, b.Name, b.ScopeKind, dbx.NilIfEmpty(b.ScopeID), b.Currency, int64(b.Amount), nonNilInt32s(b.Thresholds), b.Forecast,
-			dbx.TextArray(b.NotifyUserIDs), b.Enabled, b.Description, dbx.NilIfEmpty(userID)); err != nil {
+			dbx.TextArray(b.NotifyUserIDs), b.Enabled, b.Description, dbx.NilIfEmpty(userID), b.Period); err != nil {
 			return budgetWriteErr(err, "insert")
 		}
 		return nil
 	})
 }
 
-// Update implements biz.BudgetRepo（乐观锁；范围与币种不可改）。
+// Update implements biz.BudgetRepo（乐观锁；范围、币种与周期不可改）。
 func (r *budgetRepo) Update(ctx context.Context, b *biz.Budget, userID string) error {
 	tag, err := r.data.Pool.Exec(ctx,
 		`UPDATE cost_budget SET name = $3, amount = $4`+microToNumeric+`, thresholds = $5::int[], forecast = $6,

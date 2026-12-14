@@ -107,7 +107,7 @@ func toProtoTemplate(t *biz.Template, detail bool, labels map[string]string) *v1
 		out.Form, out.SlaEscalateTo, out.Labels = toProtoForm(t.Form), t.SLAEscalate, labels
 		out.HandlerDeptId = t.HandlerDept
 		if a := t.CompleteAction; a.Kind != "" {
-			out.CompleteAction = &v1.CompleteAction{Kind: a.Kind, RoleField: a.RoleField, UserField: a.UserField}
+			out.CompleteAction = &v1.CompleteAction{Kind: a.Kind, RoleField: a.RoleField, UserField: a.UserField, CiField: a.CIField, TargetStatus: a.TargetStatus}
 		}
 		for _, r := range t.SLA {
 			out.Sla = append(out.Sla, &v1.SlaRule{Priority: r.Priority, Response: toProtoDuration(r.Response), Resolve: toProtoDuration(r.Resolve)})
@@ -127,7 +127,7 @@ func specToTemplate(id string, spec *v1.TemplateSpec) *biz.Template {
 		HandlerDept: strings.ToLower(spec.GetHandlerDeptId()),
 	}
 	if a := spec.GetCompleteAction(); a != nil {
-		t.CompleteAction = biz.CompleteAction{Kind: a.GetKind(), RoleField: a.GetRoleField(), UserField: a.GetUserField()}
+		t.CompleteAction = biz.CompleteAction{Kind: a.GetKind(), RoleField: a.GetRoleField(), UserField: a.GetUserField(), CIField: a.GetCiField(), TargetStatus: a.GetTargetStatus()}
 	}
 	for _, id := range spec.GetSlaEscalateTo() {
 		t.SLAEscalate = append(t.SLAEscalate, strings.ToLower(id))

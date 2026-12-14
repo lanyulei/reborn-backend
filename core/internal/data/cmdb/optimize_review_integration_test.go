@@ -138,7 +138,7 @@ func TestIntegration_CmdbInsertHistoriesBatch(t *testing.T) {
 		mk(3, map[string]any{"after": map[string]any{"attrs": map[string]any{"n": float64(1), "s": "中文 'quote'"}}}),
 	}
 	for _, items := range [][]*biz.History{nil, {nil}, single, multi} {
-		if err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error { return insertHistories(ctx, tx, items) }); err != nil {
+		if err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error { return insertHistories(ctx, d, tx, items) }); err != nil {
 			t.Fatalf("insertHistories(%d items): %v", len(items), err)
 		}
 	}
@@ -176,7 +176,7 @@ func TestIntegration_CmdbInsertHistoriesBatch(t *testing.T) {
 	// 批内第二条主键冲突：整批不落库（含排在它前面的第一条）。
 	fresh := mk(4, map[string]any{"k": "v"})
 	dup := *multi[0]
-	err = dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error { return insertHistories(ctx, tx, []*biz.History{fresh, &dup, mk(5, nil)}) })
+	err = dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error { return insertHistories(ctx, d, tx, []*biz.History{fresh, &dup, mk(5, nil)}) })
 	if err == nil {
 		t.Fatal("duplicate history id within a batch must fail")
 	}

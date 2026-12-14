@@ -141,6 +141,10 @@ type BillRepo interface {
 	MonthsToCheck(ctx context.Context, tz string, closeDay, limit int) ([]MonthRef, error)
 	SaveMonthCheck(ctx context.Context, c *MonthCheck) error
 	ListMonthChecks(ctx context.Context, accountID string, limit int) ([]*MonthCheck, error)
+	// EnsureLinePartitions 确保明细表当月与之后 ahead 个月的分区都存在（幂等；多实例并发执行结果一致）。
+	EnsureLinePartitions(ctx context.Context, ahead int) error
+	// DropLinesBefore 整个删除上界不晚于 cutoff 的月分区，并清掉 DEFAULT 分区里早于 cutoff 的行；返回删掉的分区数。
+	DropLinesBefore(ctx context.Context, cutoff time.Time) (int, error)
 }
 
 // StoredResource 资源维表里的一行（重算归属用）。
@@ -244,6 +248,14 @@ type SeriesRow struct {
 	Amount Amount
 }
 
+// CompareRow 期间对比查询的一行。
+type CompareRow struct {
+	Key    string
+	Name   string
+	Amount Amount
+	Base   Amount
+}
+
 // KeyAmount 构成查询的一行。
 type KeyAmount struct {
 	Key    string
@@ -274,12 +286,23 @@ type ReportRepo interface {
 	Breakdown(ctx context.Context, q Query, dim int32, limit int) ([]KeyAmount, Amount, error)
 	// SumByKeys 这些维度取值在 q 范围内各自的金额。
 	SumByKeys(ctx context.Context, q Query, dim int32, keys []string) (map[string]Amount, error)
+	// Compare 按维度分组，本期（q 的范围）与对比期（base 的范围；其余条件与 q 相同）各自的金额，变化额的绝对值
+	// 最大的前 limit 项。
+	Compare(ctx context.Context, q, base Query, dim int32, limit int) ([]CompareRow, error)
 	// Resources 按（资源, 归属）汇总明细，金额高的在前。归属在已锁定的月份取锁定时的快照，其余取资源现在的归属。
 	Resources(ctx context.Context, q Query, keyword string, page, pageSize int64) ([]*ResourceCost, int64, error)
 	// CIMonthly 关联到某个 CMDB 资源的账单资源自 from 起各月的应付金额与币种；linked 报告有没有关联的资源。
 	CIMonthly(ctx context.Context, ciID string, from time.Time, deptKeys []string) (rows []SeriesRow, currency string, linked bool, err error)
 	// Options 可见范围内近期出现过的产品、地域、项目与部门键。
 	Options(ctx context.Context, deptKeys []string) (services []Option, regions, projects, depts []string, err error)
+	// UnallocatedTagKeys q 范围内（DeptKeys 已限定为未分摊）有费用的资源上出现的云标签键与各自的资源数，资源数多的在前。
+	UnallocatedTagKeys(ctx context.Context, q Query, limit int) ([]TagKeyCount, error)
+}
+
+// TagKeyCount 一个云标签键与带它的资源数。
+type TagKeyCount struct {
+	Key       string
+	Resources int64
 }
 
 // 预算的范围。
@@ -300,11 +323,13 @@ const MaxBudgets = 200
 
 // Budget 月度预算。
 type Budget struct {
-	ID            string
-	Name          string
-	ScopeKind     int32
-	ScopeID       string
-	ScopeName     string
+	ID        string
+	Name      string
+	ScopeKind int32
+	ScopeID   string
+	ScopeName string
+	// Period 预算周期：BudgetMonthly / BudgetQuarterly / BudgetYearly；额度按周期计。
+	Period        int32
 	Currency      string
 	Amount        Amount
 	Thresholds    []int32
@@ -314,8 +339,9 @@ type Budget struct {
 	Description   string
 	Version       int64
 	UpdateTime    time.Time
-	// 以下为列表时填的当月状态。
+	// 以下为列表时填的本期状态：Month 本期的起始月份 1 日，PeriodEnd 本期最后一天。
 	Month         time.Time
+	PeriodEnd     time.Time
 	DataDay       time.Time
 	Spent         Amount
 	ForecastValue Amount

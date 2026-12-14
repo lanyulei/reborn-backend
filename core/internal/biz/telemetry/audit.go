@@ -32,6 +32,10 @@ const (
 	// 时间范围恒有且有上限：审计表按月分区，查询只扫范围内的分区。
 	auditDefaultWindow = 7 * 24 * time.Hour
 	MaxAuditWindow     = 92 * 24 * time.Hour
+	// auditPurgeBatch 每批清掉的过期行数；auditPurgeMaxBatches 一轮维护至多清这么多批（上界 100 万行），其余留到下一轮，
+	// 不让一轮维护长时间占着连接。
+	auditPurgeBatch      = 10000
+	auditPurgeMaxBatches = 100
 )
 
 // AuditUsecase 查询审计：写入、检索与分区维护。
@@ -162,8 +166,10 @@ func (uc *AuditUsecase) List(ctx context.Context, filter AuditFilter, page, page
 	return uc.repo.List(ctx, filter, page, pageSize)
 }
 
-// Maintain 分区维护（worker 的 telemetry 分组定时调用）：预建当月与未来的分区，并按设置 audit_retention_days 删除
-// 过期分区。返回删掉的分区数。读不到设置时本轮不删（宁可多留）。
+// Maintain 分区维护（worker 的 telemetry 分组定时调用）：预建当月与未来的分区，并按设置 audit_retention_days 清理
+// 过期记录——整月都过期的分区整个删掉（快，不产生死元组），没整月过期的分区里早于保留期的行逐批删
+// （purgeExpired），记录一过保留期就被清掉，不用等到它所在的月份整个过期。返回删掉的分区数。读不到设置时本轮
+// 不删（宁可多留）。
 func (uc *AuditUsecase) Maintain(ctx context.Context) (int, error) {
 	now := time.Now()
 	if err := uc.repo.EnsurePartitions(ctx, now); err != nil {
@@ -174,11 +180,35 @@ func (uc *AuditUsecase) Maintain(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	days := st.Settings.WithDefaults().AuditRetentionDays
-	n, err := uc.repo.DropPartitionsBefore(ctx, now.AddDate(0, 0, -int(days)))
+	cutoff := now.AddDate(0, 0, -int(days))
+	n, err := uc.repo.DropPartitionsBefore(ctx, cutoff)
 	if n > 0 {
 		uc.log.InfoContext(ctx, "expired telemetry query audit partitions dropped", "partitions", n, "retention_days", days)
 	}
+	if err != nil {
+		return n, err
+	}
+	rows, err := uc.purgeExpired(ctx, cutoff)
+	if rows > 0 {
+		uc.log.InfoContext(ctx, "expired telemetry query audit rows purged", "rows", rows, "retention_days", days)
+	}
 	return n, err
+}
+
+// purgeExpired 逐批删除早于 cutoff 的行，直到一批不满（没有更多了）或达到本轮的批数上限；返回删掉的行数。
+func (uc *AuditUsecase) purgeExpired(ctx context.Context, cutoff time.Time) (int, error) {
+	total := 0
+	for range auditPurgeMaxBatches {
+		n, err := uc.repo.PurgeBefore(ctx, cutoff, auditPurgeBatch)
+		total += n
+		if err != nil {
+			return total, err
+		}
+		if n < auditPurgeBatch {
+			break
+		}
+	}
+	return total, nil
 }
 
 // tailDedup 实时追踪轮询的审计去重表：键 → 上一次记审计的时刻。有界（tailAuditMaxKeys），只有加锁的 map 读写。

@@ -26,7 +26,7 @@ func toBudget(spec *v1.CostBudgetSpec) (*biz.Budget, error) {
 		return nil, biz.Detail(biz.ErrInvalidArgument, "amount is not a valid amount")
 	}
 	return &biz.Budget{
-		Name: spec.GetName(), ScopeKind: spec.GetScopeKind(), ScopeID: spec.GetScopeId(), Currency: spec.GetCurrency(), Amount: amount,
+		Name: spec.GetName(), ScopeKind: spec.GetScopeKind(), ScopeID: spec.GetScopeId(), Period: spec.GetPeriod(), Currency: spec.GetCurrency(), Amount: amount,
 		Thresholds: append([]int32(nil), spec.GetThresholds()...), Forecast: spec.GetForecast(),
 		NotifyUserIDs: append([]string(nil), spec.GetNotifyUserIds()...), Enabled: spec.GetEnabled(), Description: spec.GetDescription(),
 	}, nil
@@ -36,10 +36,10 @@ func toProtoBudget(b *biz.Budget) *v1.CostBudget {
 	return &v1.CostBudget{
 		Id: b.ID,
 		Spec: &v1.CostBudgetSpec{
-			Name: b.Name, ScopeKind: b.ScopeKind, ScopeId: b.ScopeID, Currency: b.Currency, Amount: b.Amount.String(),
+			Name: b.Name, ScopeKind: b.ScopeKind, ScopeId: b.ScopeID, Period: b.Period, Currency: b.Currency, Amount: b.Amount.String(),
 			Thresholds: b.Thresholds, Forecast: b.Forecast, NotifyUserIds: b.NotifyUserIDs, Enabled: b.Enabled, Description: b.Description,
 		},
-		ScopeName: b.ScopeName, Month: biz.FormatMonth(b.Month), DataDay: biz.FormatDay(b.DataDay),
+		ScopeName: b.ScopeName, Month: biz.FormatMonth(b.Month), PeriodStart: biz.FormatDay(b.Month), PeriodEnd: biz.FormatDay(b.PeriodEnd), DataDay: biz.FormatDay(b.DataDay),
 		Spent: b.Spent.String(), Forecast: b.ForecastValue.String(), Version: b.Version, UpdateTime: timestamppb.New(b.UpdateTime),
 	}
 }

@@ -76,8 +76,11 @@ func (s *CmdbCIService) ExportCIs(ctx context.Context, req *v1.ExportCIsRequest)
 	// 与 ListCIs 同一组筛选条件：导出的就是当前列表看到的那批资源
 	filter := biz.CIFilter{
 		ModelCode: req.GetModelCode(), Keyword: req.GetKeyword(), Status: req.GetStatus(), Env: req.GetEnv(),
-		Tag: req.GetTag(), Attrs: req.GetAttrs().AsMap(), Owner: req.GetOwner(), Issue: req.GetIssue(),
+		Tag: req.GetTag(), Attrs: req.GetAttrs().AsMap(), Owner: req.GetOwner(), Issue: req.GetIssue(), Source: req.GetSource(),
 		RelType: req.GetRelType(), RelDirection: req.GetRelDirection(), RelTargetID: req.GetRelTargetId(), RelNone: req.GetRelNone(),
+	}
+	if req.Stale != nil {
+		filter.Stale = req.Stale
 	}
 	if filter.RelType != "" && filter.RelDirection == "" {
 		filter.RelDirection = biz.DirectionOutgoing
@@ -250,7 +253,7 @@ func exportCSV(items []*biz.CI, fields []*biz.Field, rels map[string][]biz.Impor
 			fmt.Sprint(ci.Version), ci.UpdateTime.UTC().Format("2006-01-02T15:04:05Z07:00"),
 		}
 		for _, f := range fields {
-			record = append(record, exportCell(ci.Attrs[f.Code]))
+			record = append(record, exportAttrCell(f, ci.Attrs[f.Code]))
 		}
 		if len(relCols) > 0 {
 			byKey := make(map[string][]string, 4)
@@ -329,6 +332,21 @@ func exportJSON(items []*biz.CI, fields []*biz.Field, rels map[string][]biz.Impo
 	return data, "application/json; charset=utf-8", nil
 }
 
+// exportAttrCell 按字段类型编码属性值：多选枚举写成分号分隔的枚举值（与导入端、标签列同一写法，
+// 导出文件可原样导回）；其余同 exportCell。
+func exportAttrCell(f *biz.Field, v any) string {
+	if f.Type == biz.FieldTypeMultiEnum {
+		if items, ok := v.([]any); ok {
+			parts := make([]string, 0, len(items))
+			for _, item := range items {
+				parts = append(parts, fmt.Sprint(item))
+			}
+			return csvSafe(strings.Join(parts, ";"))
+		}
+	}
+	return exportCell(v)
+}
+
 // exportCell 属性值 → CSV 单元格：标量直出，对象/数组 JSON 文本。
 func exportCell(v any) string {
 	switch t := v.(type) {
@@ -395,7 +413,10 @@ func (s *CmdbCIService) ListCIs(ctx context.Context, req *v1.ListCIsRequest) (*v
 		ModelCode: req.GetModelCode(), Keyword: req.GetKeyword(), Status: req.GetStatus(),
 		Env: req.GetEnv(), Tag: req.GetTag(), Attrs: req.GetAttrs().AsMap(), Cursor: req.GetCursor(),
 		RelType: req.GetRelType(), RelDirection: req.GetRelDirection(), RelTargetID: req.GetRelTargetId(), RelNone: req.GetRelNone(),
-		Owner: req.GetOwner(), Deleted: req.GetDeleted(), Issue: req.GetIssue(),
+		Owner: req.GetOwner(), Deleted: req.GetDeleted(), Issue: req.GetIssue(), Source: req.GetSource(),
+	}
+	if req.Stale != nil {
+		filter.Stale = req.Stale
 	}
 	if filter.RelType != "" && filter.RelDirection == "" {
 		filter.RelDirection = biz.DirectionOutgoing
@@ -849,6 +870,7 @@ func toProtoCI(ci *biz.CI) (*v1.CmdbCI, error) {
 		Owner: ci.Owner, Tags: ci.Tags, Source: ci.Source, ExternalId: ci.ExternalID, Attrs: attrs, Stale: ci.Stale,
 		Version: ci.Version, CreateTime: timestamppb.New(ci.CreateTime), UpdateTime: timestamppb.New(ci.UpdateTime),
 		SourceName: ci.SourceName, SourceDeleted: ci.SourceDeleted, OwnerName: ci.OwnerName,
+		SourceEnabled: ci.SourceEnabled, SourceLastStatus: ci.SourceLastStatus,
 	}
 	if ci.DeleteTime != nil {
 		p.DeleteTime = timestamppb.New(*ci.DeleteTime)

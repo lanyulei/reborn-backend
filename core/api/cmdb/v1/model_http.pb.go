@@ -26,8 +26,10 @@ const OperationCmdbModelServiceDeleteField = "/cmdb.v1.CmdbModelService/DeleteFi
 const OperationCmdbModelServiceDeleteModel = "/cmdb.v1.CmdbModelService/DeleteModel"
 const OperationCmdbModelServiceDeleteRelationType = "/cmdb.v1.CmdbModelService/DeleteRelationType"
 const OperationCmdbModelServiceDeleteUniqueRule = "/cmdb.v1.CmdbModelService/DeleteUniqueRule"
+const OperationCmdbModelServiceExportSchema = "/cmdb.v1.CmdbModelService/ExportSchema"
 const OperationCmdbModelServiceGetModel = "/cmdb.v1.CmdbModelService/GetModel"
 const OperationCmdbModelServiceGetModelView = "/cmdb.v1.CmdbModelService/GetModelView"
+const OperationCmdbModelServiceImportSchema = "/cmdb.v1.CmdbModelService/ImportSchema"
 const OperationCmdbModelServiceListModels = "/cmdb.v1.CmdbModelService/ListModels"
 const OperationCmdbModelServiceListRelationTypes = "/cmdb.v1.CmdbModelService/ListRelationTypes"
 const OperationCmdbModelServiceUpdateField = "/cmdb.v1.CmdbModelService/UpdateField"
@@ -56,10 +58,16 @@ type CmdbModelServiceHTTPServer interface {
 	DeleteRelationType(context.Context, *DeleteRelationTypeRequest) (*DeleteRelationTypeResponse, error)
 	// DeleteUniqueRule DeleteUniqueRule 删除唯一规则（解除该组字段的唯一约束）。
 	DeleteUniqueRule(context.Context, *DeleteUniqueRuleRequest) (*DeleteUniqueRuleResponse, error)
+	// ExportSchema ExportSchema 导出模型定义：分组、模型（字段、唯一规则、详情布局）与关系类型打成一份 JSON 包，
+	// 用于在环境之间搬运或备份；不含 id、时间、计数、内置标记与已废弃字段。
+	ExportSchema(context.Context, *ExportSchemaRequest) (*ExportSchemaResponse, error)
 	// GetModel GetModel 查询资源类型详情（含字段定义与适用的关系类型）。
 	GetModel(context.Context, *GetModelRequest) (*GetModelResponse, error)
 	// GetModelView GetModelView 查询类型的详情页布局；未配置时返回按字段与适用关系生成的缺省布局。
 	GetModelView(context.Context, *GetModelViewRequest) (*GetModelViewResponse, error)
+	// ImportSchema ImportSchema 导入模型定义：按编码对照本环境，只新增与更新，从不删除或废弃；dry_run 为真只返回变更计划。
+	// 执行阶段逐项写入、遇错即停（各项之间没有事务），结果里标出已生效的项与失败原因。
+	ImportSchema(context.Context, *ImportSchemaRequest) (*ImportSchemaResponse, error)
 	// ListModels ListModels 分页查询资源类型。
 	ListModels(context.Context, *ListModelsRequest) (*ListModelsResponse, error)
 	// ListRelationTypes ListRelationTypes 查询关系类型（可按资源类型过滤出适用的关系）。
@@ -96,6 +104,8 @@ func RegisterCmdbModelServiceHTTPServer(s *http.Server, srv CmdbModelServiceHTTP
 	r.Handle("DELETE", "/api/v1/cmdb/relation-type/{code}", _CmdbModelService_DeleteRelationType0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cmdb/model/{model_code}/view", _CmdbModelService_GetModelView0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/cmdb/model/{model_code}/view", _CmdbModelService_UpdateModelView0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cmdb/models:export", _CmdbModelService_ExportSchema0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cmdb/models:import", _CmdbModelService_ImportSchema0_HTTP_Handler(srv))
 }
 
 func _CmdbModelService_ListModels0_HTTP_Handler(srv CmdbModelServiceHTTPServer) func(ctx http.Context) error {
@@ -482,6 +492,44 @@ func _CmdbModelService_UpdateModelView0_HTTP_Handler(srv CmdbModelServiceHTTPSer
 	}
 }
 
+func _CmdbModelService_ExportSchema0_HTTP_Handler(srv CmdbModelServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ExportSchemaRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbModelServiceExportSchema)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ExportSchema(ctx, req.(*ExportSchemaRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ExportSchemaResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CmdbModelService_ImportSchema0_HTTP_Handler(srv CmdbModelServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ImportSchemaRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbModelServiceImportSchema)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ImportSchema(ctx, req.(*ImportSchemaRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ImportSchemaResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type CmdbModelServiceHTTPClient interface {
 	// CheckUniqueRule CheckUniqueRule 预检：按给定字段组统计存量资源中的重复（只读，不落库）。
 	CheckUniqueRule(ctx context.Context, req *CheckUniqueRuleRequest, opts ...http.CallOption) (rsp *CheckUniqueRuleResponse, err error)
@@ -502,10 +550,16 @@ type CmdbModelServiceHTTPClient interface {
 	DeleteRelationType(ctx context.Context, req *DeleteRelationTypeRequest, opts ...http.CallOption) (rsp *DeleteRelationTypeResponse, err error)
 	// DeleteUniqueRule DeleteUniqueRule 删除唯一规则（解除该组字段的唯一约束）。
 	DeleteUniqueRule(ctx context.Context, req *DeleteUniqueRuleRequest, opts ...http.CallOption) (rsp *DeleteUniqueRuleResponse, err error)
+	// ExportSchema ExportSchema 导出模型定义：分组、模型（字段、唯一规则、详情布局）与关系类型打成一份 JSON 包，
+	// 用于在环境之间搬运或备份；不含 id、时间、计数、内置标记与已废弃字段。
+	ExportSchema(ctx context.Context, req *ExportSchemaRequest, opts ...http.CallOption) (rsp *ExportSchemaResponse, err error)
 	// GetModel GetModel 查询资源类型详情（含字段定义与适用的关系类型）。
 	GetModel(ctx context.Context, req *GetModelRequest, opts ...http.CallOption) (rsp *GetModelResponse, err error)
 	// GetModelView GetModelView 查询类型的详情页布局；未配置时返回按字段与适用关系生成的缺省布局。
 	GetModelView(ctx context.Context, req *GetModelViewRequest, opts ...http.CallOption) (rsp *GetModelViewResponse, err error)
+	// ImportSchema ImportSchema 导入模型定义：按编码对照本环境，只新增与更新，从不删除或废弃；dry_run 为真只返回变更计划。
+	// 执行阶段逐项写入、遇错即停（各项之间没有事务），结果里标出已生效的项与失败原因。
+	ImportSchema(ctx context.Context, req *ImportSchemaRequest, opts ...http.CallOption) (rsp *ImportSchemaResponse, err error)
 	// ListModels ListModels 分页查询资源类型。
 	ListModels(ctx context.Context, req *ListModelsRequest, opts ...http.CallOption) (rsp *ListModelsResponse, err error)
 	// ListRelationTypes ListRelationTypes 查询关系类型（可按资源类型过滤出适用的关系）。
@@ -689,6 +743,25 @@ func (c *CmdbModelServiceHTTPClientImpl) DeleteUniqueRule(ctx context.Context, i
 	return &out, nil
 }
 
+// ExportSchema ExportSchema 导出模型定义：分组、模型（字段、唯一规则、详情布局）与关系类型打成一份 JSON 包，
+// 用于在环境之间搬运或备份；不含 id、时间、计数、内置标记与已废弃字段。
+func (c *CmdbModelServiceHTTPClientImpl) ExportSchema(ctx context.Context, in *ExportSchemaRequest, opts ...http.CallOption) (*ExportSchemaResponse, error) {
+	var out ExportSchemaResponse
+	pattern := "/api/v1/cmdb/models:export"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCmdbModelServiceExportSchema),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetModel GetModel 查询资源类型详情（含字段定义与适用的关系类型）。
 func (c *CmdbModelServiceHTTPClientImpl) GetModel(ctx context.Context, in *GetModelRequest, opts ...http.CallOption) (*GetModelResponse, error) {
 	var out GetModelResponse
@@ -717,6 +790,25 @@ func (c *CmdbModelServiceHTTPClientImpl) GetModelView(ctx context.Context, in *G
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ImportSchema ImportSchema 导入模型定义：按编码对照本环境，只新增与更新，从不删除或废弃；dry_run 为真只返回变更计划。
+// 执行阶段逐项写入、遇错即停（各项之间没有事务），结果里标出已生效的项与失败原因。
+func (c *CmdbModelServiceHTTPClientImpl) ImportSchema(ctx context.Context, in *ImportSchemaRequest, opts ...http.CallOption) (*ImportSchemaResponse, error) {
+	var out ImportSchemaResponse
+	pattern := "/api/v1/cmdb/models:import"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCmdbModelServiceImportSchema),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

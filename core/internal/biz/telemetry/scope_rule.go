@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	tc "github.com/lanyulei/reborn/backend/kit/telemetrycontract"
@@ -13,11 +14,13 @@ type ScopeRuleUsecase struct {
 	repo        ScopeRuleRepo
 	datasources DatasourceRepo
 	dir         Directory
+	roles       RoleSource
+	changes     *ChangeLog
 }
 
 // NewScopeRuleUsecase new a ScopeRuleUsecase.
-func NewScopeRuleUsecase(repo ScopeRuleRepo, datasources DatasourceRepo, dir Directory) *ScopeRuleUsecase {
-	return &ScopeRuleUsecase{repo: repo, datasources: datasources, dir: dir}
+func NewScopeRuleUsecase(repo ScopeRuleRepo, datasources DatasourceRepo, dir Directory, roles RoleSource, changes *ChangeLog) *ScopeRuleUsecase {
+	return &ScopeRuleUsecase{repo: repo, datasources: datasources, dir: dir, roles: roles, changes: changes}
 }
 
 // List 列出范围规则，回填角色名、数据源名与最近更新人显示名。
@@ -115,6 +118,25 @@ func (uc *ScopeRuleUsecase) validate(ctx context.Context, rule *ScopeRule) error
 	return checkScopeConds(rule.Conditions, ds)
 }
 
+// checkSelfGrant 不得给自己持有的角色定范围：有「维护数据范围」权限的人若能给自己所在的角色加一条不带条件的
+// 规则，就等于自己给自己放开了全部数据。系统管理员本就不受范围约束，不在此限。roleIDs 是要核对的角色
+// （新建时是目标角色；编辑时还包括规则原来的角色——把自己角色上的规则改到别的角色、或改宽它，同样算）。
+func (uc *ScopeRuleUsecase) checkSelfGrant(ctx context.Context, caller Caller, roleIDs ...string) error {
+	isAdmin, own, err := uc.roles.EnabledRoleIDs(ctx, caller.UserID)
+	if err != nil {
+		return err
+	}
+	if isAdmin {
+		return nil
+	}
+	for _, id := range roleIDs {
+		if id != "" && slices.Contains(own, id) {
+			return Detail(ErrForbidden, "you cannot create or change a scope rule for a role you hold yourself; ask a system administrator or someone outside that role")
+		}
+	}
+	return nil
+}
+
 func (uc *ScopeRuleUsecase) reload(ctx context.Context, id string) (*ScopeRule, error) {
 	rule, err := uc.repo.Get(ctx, id)
 	if err != nil {
@@ -125,9 +147,12 @@ func (uc *ScopeRuleUsecase) reload(ctx context.Context, id string) (*ScopeRule, 
 
 // Create 新建范围规则。校验：角色存在（Directory.RoleNames）、数据源存在（非空时）、条件合法（tc.ValidateConds：
 // 字段属于 tc.ScopeFields、同字段不重复、取值非空且不超上限）且在目标数据源上已映射。条件为空数组表示该角色在
-// 该数据源上不受限。
+// 该数据源上不受限。目标角色是调用者自己持有的角色时拒绝（ErrForbidden，系统管理员除外，见 checkSelfGrant）。
 func (uc *ScopeRuleUsecase) Create(ctx context.Context, caller Caller, rule *ScopeRule) (*ScopeRule, error) {
 	if err := uc.validate(ctx, rule); err != nil {
+		return nil, err
+	}
+	if err := uc.checkSelfGrant(ctx, caller, rule.RoleID); err != nil {
 		return nil, err
 	}
 	id, err := idgen.NewID()
@@ -138,22 +163,40 @@ func (uc *ScopeRuleUsecase) Create(ctx context.Context, caller Caller, rule *Sco
 	if err := uc.repo.Create(ctx, rule, caller.UserID); err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectScopeRule, id, rule.RoleID, auditCreate, nil, scopeRuleSnapshot(rule))
 	return uc.reload(ctx, id)
 }
 
-// Update 整体替换范围规则（rule.ID 必填）。rule.Version 大于 0 时做乐观锁校验，不一致返回 ErrVersionConflict；
-// 版本号恒校验（乐观锁），调用方须带上读到的版本号。不存在返回 ErrNotFound。
+// Update 整体替换范围规则（rule.ID 必填）。版本号恒校验（乐观锁），不一致返回 ErrVersionConflict；调用方须带上
+// 读到的版本号。不存在返回 ErrNotFound。规则原来的角色或新的角色是调用者自己持有的角色时拒绝（ErrForbidden，
+// 系统管理员除外）。
 func (uc *ScopeRuleUsecase) Update(ctx context.Context, caller Caller, rule *ScopeRule) (*ScopeRule, error) {
 	if err := uc.validate(ctx, rule); err != nil {
+		return nil, err
+	}
+	cur, err := uc.repo.Get(ctx, rule.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := uc.checkSelfGrant(ctx, caller, cur.RoleID, rule.RoleID); err != nil {
 		return nil, err
 	}
 	if err := uc.repo.Update(ctx, rule, caller.UserID); err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectScopeRule, rule.ID, rule.RoleID, auditUpdate, scopeRuleSnapshot(cur), scopeRuleSnapshot(rule))
 	return uc.reload(ctx, rule.ID)
 }
 
-// Delete 删除范围规则；不存在返回 ErrNotFound。
+// Delete 删除范围规则；不存在返回 ErrNotFound。删除只会收窄范围，不做自持角色的检查。
 func (uc *ScopeRuleUsecase) Delete(ctx context.Context, caller Caller, id string) error {
-	return uc.repo.Delete(ctx, id, caller.UserID)
+	cur, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := uc.repo.Delete(ctx, id, caller.UserID); err != nil {
+		return err
+	}
+	uc.changes.record(ctx, auditObjectScopeRule, id, cur.RoleID, auditDelete, scopeRuleSnapshot(cur), nil)
+	return nil
 }

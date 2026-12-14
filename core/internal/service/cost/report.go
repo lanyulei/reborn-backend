@@ -57,7 +57,7 @@ func (s *ReportService) GetCostOverview(ctx context.Context, req *v1.GetCostOver
 		Month: biz.FormatMonth(ov.Month), Currency: ov.Currency, Currencies: ov.Currencies, DataDay: biz.FormatDay(ov.DataDay),
 		MonthToDate: ov.MonthToDate.String(), PrevSamePeriod: ov.PrevSamePeriod.String(), PrevMonthTotal: ov.PrevMonthTotal.String(),
 		Unallocated: ov.Unallocated.String(), Restricted: ov.Restricted, FailedAccounts: ov.FailedAccounts,
-		MissingDays: ov.MissingDays, Locked: ov.Locked,
+		MissingDays: ov.MissingDays, Locked: ov.Locked, Anomalies: int32(min(ov.Anomalies, 1<<31-1)), //nolint:gosec // 已夹紧
 	}
 	if ov.Forecast != nil {
 		out.Forecast = ov.Forecast.String()
@@ -117,6 +117,32 @@ func (s *ReportService) QueryCostBreakdown(ctx context.Context, req *v1.QueryCos
 	}
 	for _, it := range b.Items {
 		out.Items = append(out.Items, &v1.CostBreakdownItem{Key: it.Key, Name: it.Name, Amount: it.Amount.String(), PrevAmount: it.Prev.String()})
+	}
+	return out, nil
+}
+
+// QueryCostCompare 期间对比。
+func (s *ReportService) QueryCostCompare(ctx context.Context, req *v1.QueryCostCompareRequest) (*v1.QueryCostCompareResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	from, to, err := rangeOf(req.GetStart(), req.GetEnd())
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.uc.Compare(ctx, userID, from, to, req.GetGroupBy(), req.GetCompare(), int(req.GetLimit()), toFilter(req.GetFilter()))
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.QueryCostCompareResponse{
+		Currency: c.Currency, BaseStart: biz.FormatDay(c.BaseStart), BaseEnd: biz.FormatDay(c.BaseEnd),
+		Total: c.Total.String(), BaseTotal: c.BaseTotal.String(), Items: make([]*v1.CostCompareItem, 0, len(c.Items)),
+	}
+	for _, it := range c.Items {
+		out.Items = append(out.Items, &v1.CostCompareItem{
+			Key: it.Key, Name: it.Name, Amount: it.Amount.String(), BaseAmount: it.Base.String(), Delta: (it.Amount - it.Base).String(),
+		})
 	}
 	return out, nil
 }
@@ -215,4 +241,37 @@ func (s *ReportService) ListCostFilterOptions(ctx context.Context, _ *v1.ListCos
 // CheckCostViewAll 权限标记接口：能调通即持有「查看全部成本」（判定在授权中间件，这里没有逻辑）。
 func (s *ReportService) CheckCostViewAll(context.Context, *v1.CheckCostViewAllRequest) (*v1.CheckCostViewAllResponse, error) {
 	return &v1.CheckCostViewAllResponse{}, nil
+}
+
+// QueryCostUnallocated 未分摊分析。
+func (s *ReportService) QueryCostUnallocated(ctx context.Context, req *v1.QueryCostUnallocatedRequest) (*v1.QueryCostUnallocatedResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	from, to, err := rangeOf(req.GetStart(), req.GetEnd())
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.uc.Unallocated(ctx, userID, from, to, req.GetCurrency(), int(req.GetLimit()))
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.QueryCostUnallocatedResponse{
+		Currency: u.Currency, Total: u.Total.String(), AllTotal: u.AllTotal.String(), Resources: u.Resources,
+		ByAccount: toProtoBreakdown(u.ByAccount), ByService: toProtoBreakdown(u.ByService), ByRegion: toProtoBreakdown(u.ByRegion),
+		TopResources: toProtoResources(u.TopResources), Tags: make([]*v1.CostUnallocatedTag, 0, len(u.Tags)),
+	}
+	for _, t := range u.Tags {
+		out.Tags = append(out.Tags, &v1.CostUnallocatedTag{Key: t.Key, Resources: t.Resources})
+	}
+	return out, nil
+}
+
+func toProtoBreakdown(items []biz.BreakdownItem) []*v1.CostBreakdownItem {
+	out := make([]*v1.CostBreakdownItem, 0, len(items))
+	for _, it := range items {
+		out = append(out, &v1.CostBreakdownItem{Key: it.Key, Name: it.Name, Amount: it.Amount.String(), PrevAmount: it.Prev.String()})
+	}
+	return out
 }

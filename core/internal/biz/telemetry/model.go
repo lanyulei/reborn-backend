@@ -69,6 +69,15 @@ type DatasourceSecrets struct {
 	HeadersSecret []byte
 }
 
+// DatasourceName 数据源名称清单里的一项（配置页的下拉用：全部未删除的数据源，含停用的；不含地址、认证与健康信息）。
+type DatasourceName struct {
+	ID      string
+	Name    string
+	Signal  int32
+	Kind    string
+	Enabled bool
+}
+
 // DatasourceOption 数据源下拉选项（不含地址与认证信息）。
 type DatasourceOption struct {
 	ID           string

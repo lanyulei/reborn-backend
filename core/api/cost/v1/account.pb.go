@@ -30,9 +30,9 @@ type CostAccountSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// name 名称，1-64 字符，全局唯一。
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// provider 云厂商：aliyun / tencent 按接口拉取；file 只接受账单文件导入。创建后不可修改。
+	// provider 云厂商：aliyun / tencent / aws / huawei 按接口拉取；file 只接受账单文件导入。创建后不可修改。
 	Provider string `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
-	// access_key_id AccessKey ID（阿里云）/ SecretId（腾讯云）；file 账号留空。
+	// access_key_id AccessKey ID（阿里云 / 华为云）/ SecretId（腾讯云）/ Access key ID（AWS）；file 账号留空。
 	AccessKeyId string `protobuf:"bytes,3,opt,name=access_key_id,json=accessKeyId,proto3" json:"access_key_id,omitempty"`
 	// currency 账单币种（ISO 4217，大写三位），缺省 CNY。创建后不可修改。
 	Currency string `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
@@ -1645,10 +1645,10 @@ var File_cost_v1_account_proto protoreflect.FileDescriptor
 
 const file_cost_v1_account_proto_rawDesc = "" +
 	"\n" +
-	"\x15cost/v1/account.proto\x12\acost.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xcc\x02\n" +
+	"\x15cost/v1/account.proto\x12\acost.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xd9\x02\n" +
 	"\x0fCostAccountSpec\x12\x1d\n" +
-	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x128\n" +
-	"\bprovider\x18\x02 \x01(\tB\x1c\xbaH\x19r\x17R\x06aliyunR\atencentR\x04fileR\bprovider\x12,\n" +
+	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12E\n" +
+	"\bprovider\x18\x02 \x01(\tB)\xbaH&r$R\x06aliyunR\atencentR\x03awsR\x06huaweiR\x04fileR\bprovider\x12,\n" +
 	"\raccess_key_id\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\vaccessKeyId\x120\n" +
 	"\bcurrency\x18\x04 \x01(\tB\x14\xbaH\x11r\x0f2\r^([A-Z]{3})?$R\bcurrency\x12\x18\n" +
 	"\aenabled\x18\x05 \x01(\bR\aenabled\x12*\n" +
@@ -1675,12 +1675,12 @@ const file_cost_v1_account_proto_rawDesc = "" +
 	"updateTime\x12!\n" +
 	"\fmissing_days\x18\r \x01(\x05R\vmissingDays\x12#\n" +
 	"\rmissing_first\x18\x0e \x01(\tR\fmissingFirst\x12!\n" +
-	"\fmissing_last\x18\x0f \x01(\tR\vmissingLast\"\xde\x01\n" +
+	"\fmissing_last\x18\x0f \x01(\tR\vmissingLast\"\xeb\x01\n" +
 	"\x17ListCostAccountsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +
-	"\akeyword\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01\x12=\n" +
-	"\bprovider\x18\x04 \x01(\tB\x1c\xbaH\x19r\x17R\x06aliyunR\atencentR\x04fileH\x01R\bprovider\x88\x01\x01B\n" +
+	"\akeyword\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01\x12J\n" +
+	"\bprovider\x18\x04 \x01(\tB)\xbaH&r$R\x06aliyunR\atencentR\x03awsR\x06huaweiR\x04fileH\x01R\bprovider\x88\x01\x01B\n" +
 	"\n" +
 	"\b_keywordB\v\n" +
 	"\t_provider\"\\\n" +

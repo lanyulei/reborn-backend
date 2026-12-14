@@ -155,7 +155,7 @@ func (r *relationRepo) CreateBatch(ctx context.Context, rels []*biz.Relation, hi
 		if err := checkCardinalitySides(ctx, tx, sides); err != nil {
 			return err
 		}
-		return insertHistories(ctx, tx, histories)
+		return insertHistories(ctx, r.data, tx, histories)
 	})
 }
 
@@ -176,7 +176,7 @@ func (r *relationRepo) Delete(ctx context.Context, typeCode, srcID, dstID string
 		if err := deleteRelation(ctx, tx, typeCode, srcID, dstID); err != nil {
 			return err
 		}
-		return insertHistories(ctx, tx, histories)
+		return insertHistories(ctx, r.data, tx, histories)
 	})
 }
 
@@ -199,7 +199,7 @@ func (r *relationRepo) Move(ctx context.Context, typeCode string, old, next *biz
 		if err := checkCardinalitySides(ctx, tx, sides); err != nil {
 			return err
 		}
-		return insertHistories(ctx, tx, histories)
+		return insertHistories(ctx, r.data, tx, histories)
 	})
 }
 

@@ -146,10 +146,34 @@ message CostAllocRuleSpec {
     min_items: 1
     max_items: 10
   }];
-  // dept_id 命中后归到的部门。
-  string dept_id = 5 [(buf.validate.field).string.uuid = true];
+  // dept_id 命中后归到的部门（share_mode = 0 时必填；共享规则留空）。
+  string dept_id = 5 [(buf.validate.field).string = {pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$"}];
   // description 备注，至多 255 字符。
   string description = 6 [(buf.validate.field).string.max_len = 255];
+  // share_mode 分摊方式：0 单一部门（缺省）/ 1 固定比例（shares 按权重拆）/ 2 按直接成本比例（shares 里的部门按它们在同一账号、
+  // 同一账单月份里单一归属资源的费用比例拆，都没有时平均分）。
+  int32 share_mode = 7 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      1,
+      2
+    ]
+  }];
+  // shares 共享的部门（share_mode ≠ 0 时 2-20 个，部门不重复）；单一部门时留空。
+  repeated CostAllocShare shares = 8 [(buf.validate.field).repeated.max_items = 20];
+}
+
+// CostAllocShare 共享规则里的一个部门。
+message CostAllocShare {
+  // dept_id 部门。
+  string dept_id = 1 [(buf.validate.field).string.uuid = true];
+  // weight 固定比例的权重（1-10000，按权重归一化）；按直接成本比例时忽略。
+  int32 weight = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+  // dept_name 部门名称（只在响应里填；部门已删除时为空）。
+  string dept_name = 3;
 }
 
 // CostAllocRule 分摊规则。
@@ -158,7 +182,7 @@ message CostAllocRule {
   string id = 1;
   // spec 内容。
   CostAllocRuleSpec spec = 2;
-  // dept_name 部门名称（部门已删除时为空）。
+  // dept_name 部门名称（部门已删除时为空；共享规则为空，各部门的名称在 spec.shares 里）。
   string dept_name = 3;
   // resource_count 当前归在这条规则下的资源数。
   int64 resource_count = 4;

@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/eventbus"
+	"github.com/lanyulei/reborn/backend/kit/eventbus/events"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
@@ -22,10 +25,49 @@ var _ biz.HistoryRepo = (*historyRepo)(nil)
 const stmtInsertHistory = `INSERT INTO cmdb_ci_history (id, ci_id, action, diff, operator, source, request_id, create_time)
 	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 
-// insertHistories 在事务内追加历史（资源/关系写操作同事务调用）。
+// insertHistories 在事务内追加历史（资源/关系写操作同事务调用），并同事务往发件箱写 reborn.core.cmdb.ci.changed
+// 事件（每个资源一条，关联变化按两端各一条）：历史落库 = 事件必然发出，任一失败整体回滚。
 // 多条时走 pgx.Batch 一次往返（批量关联 / 级联退役一次上百条）：语句与参数同单条路径逐字一致，
 // 只是不再逐行等应答；任一条失败即返回，由调用方的事务整体回滚。只有一条时保持原来的单次 Exec。
-func insertHistories(ctx context.Context, tx pgx.Tx, items []*biz.History) error {
+func insertHistories(ctx context.Context, d *basedata.Data, tx pgx.Tx, items []*biz.History) error {
+	if err := insertHistoryRows(ctx, tx, items); err != nil {
+		return err
+	}
+	return publishCIChanged(ctx, d, tx, items)
+}
+
+// publishCIChanged 按历史项往发件箱写变更事件：同一资源在一批里只发一条（取第一条的动作）。
+func publishCIChanged(ctx context.Context, d *basedata.Data, tx pgx.Tx, items []*biz.History) error {
+	if d == nil {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(items))
+	for _, h := range items {
+		if h == nil || h.CIID == "" {
+			continue
+		}
+		if _, dup := seen[h.CIID]; dup {
+			continue
+		}
+		seen[h.CIID] = struct{}{}
+		id, err := idgen.NewID()
+		if err != nil {
+			return fmt.Errorf("generate event id: %w", err)
+		}
+		raw, err := json.Marshal(events.CmdbCIChanged{CIID: h.CIID, Action: h.Action})
+		if err != nil {
+			return fmt.Errorf("marshal ci changed event: %w", err)
+		}
+		ev := &eventbus.Event{ID: id, Topic: events.TopicCmdbCIChanged, Key: h.CIID, Time: time.Now().UTC(), Payload: raw}
+		if err := d.PublishTx(ctx, basedata.TxOf(tx), ev); err != nil {
+			return fmt.Errorf("publish ci changed event: %w", err)
+		}
+	}
+	return nil
+}
+
+// insertHistoryRows 只写 cmdb_ci_history 的行。
+func insertHistoryRows(ctx context.Context, tx pgx.Tx, items []*biz.History) error {
 	batch := &pgx.Batch{}
 	for _, h := range items {
 		if h == nil {

@@ -80,6 +80,13 @@ service TelemetryDatasourceService {
     option (google.api.http) = {get: "/api/v1/telemetry/datasource-option"};
     option (system.v1.title) = "查询日志链路数据源选项";
   }
+  // ListTelemetryDatasourceNames 数据源名称清单：全部未删除的数据源（含停用的，不受调用者数据范围限制），只有 id、名称、
+  // 信号、类型与启用状态，不含地址、认证与健康信息。给访问范围、关联规则、脱敏规则与查询审计页面的数据源下拉用。
+  rpc ListTelemetryDatasourceNames(ListTelemetryDatasourceNamesRequest) returns (ListTelemetryDatasourceNamesResponse) {
+    option (system.v1.perm) = "telemetry.datasource.list_datasource_names";
+    option (google.api.http) = {get: "/api/v1/telemetry/datasource-name"};
+    option (system.v1.title) = "查询日志链路数据源名称";
+  }
 }
 
 // TelemetryConnection 数据源的连接配置。
@@ -525,4 +532,36 @@ message ListTelemetryDatasourceOptionsRequest {
 message ListTelemetryDatasourceOptionsResponse {
   // items 调用者有数据范围的已启用数据源（按名称排序）。
   repeated TelemetryDatasourceOption items = 1;
+}
+
+// TelemetryDatasourceName 数据源名称清单里的一项（不含地址、认证与健康信息）。
+message TelemetryDatasourceName {
+  // id 数据源 ID。
+  string id = 1;
+  // name 名称。
+  string name = 2;
+  // signal 信号类型：1=日志 2=链路 3=外链。
+  int32 signal = 3;
+  // kind 类型：elasticsearch / loki / clickhouse / jaeger / tempo / link。
+  string kind = 4;
+  // enabled 是否启用。
+  bool enabled = 5;
+}
+
+// ListTelemetryDatasourceNamesRequest 查询数据源名称清单请求。
+message ListTelemetryDatasourceNamesRequest {
+  // signal 信号类型过滤，可选：1=日志 2=链路 3=外链。
+  optional int32 signal = 1 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2,
+      3
+    ]
+  }];
+}
+
+// ListTelemetryDatasourceNamesResponse 查询数据源名称清单响应。
+message ListTelemetryDatasourceNamesResponse {
+  // items 全部未删除的数据源（按名称排序，至多 1000 个）。
+  repeated TelemetryDatasourceName items = 1;
 }

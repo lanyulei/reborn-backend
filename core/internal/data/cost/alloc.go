@@ -25,19 +25,33 @@ type allocRepo struct {
 // NewAllocRepo new an allocRepo.
 func NewAllocRepo(data *basedata.Data) *allocRepo { return &allocRepo{data: data} }
 
-const ruleColumns = `r.id::text, r.name, r.priority, r.enabled, r.conditions, r.dept_id::text, r.description, r.version, r.create_time, r.update_time`
+const ruleColumns = `r.id::text, r.name, r.priority, r.enabled, r.conditions, COALESCE(r.dept_id::text, ''), r.share_mode, r.shares,
+	r.description, r.version, r.create_time, r.update_time`
 
 func scanRule(scan func(dest ...any) error, extra ...any) (*biz.AllocRule, error) {
 	var (
-		r     biz.AllocRule
-		conds dbx.JSON[[]biz.Condition]
+		r      biz.AllocRule
+		conds  dbx.JSON[[]biz.Condition]
+		shares dbx.JSON[[]biz.Share]
+		mode   int16
 	)
-	dest := append([]any{&r.ID, &r.Name, &r.Priority, &r.Enabled, &conds, &r.DeptID, &r.Description, &r.Version, &r.CreateTime, &r.UpdateTime}, extra...)
+	dest := append([]any{&r.ID, &r.Name, &r.Priority, &r.Enabled, &conds, &r.DeptID, &mode, &shares, &r.Description, &r.Version, &r.CreateTime, &r.UpdateTime}, extra...)
 	if err := scan(dest...); err != nil {
 		return nil, err
 	}
-	r.Conditions = conds.V
+	r.Conditions, r.ShareMode, r.Shares = conds.V, int32(mode), shares.V
 	return &r, nil
+}
+
+func sharesJSON(shares []biz.Share) (string, error) {
+	if shares == nil {
+		shares = []biz.Share{}
+	}
+	bs, err := json.Marshal(shares)
+	if err != nil {
+		return "", fmt.Errorf("encode cost alloc shares: %w", err)
+	}
+	return string(bs), nil
 }
 
 // ListRules implements biz.AllocRepo：按生效顺序，带每条规则名下的资源数。
@@ -104,6 +118,10 @@ func (r *allocRepo) CreateRule(ctx context.Context, rule *biz.AllocRule, userID 
 	if err != nil {
 		return err
 	}
+	shares, err := sharesJSON(rule.Shares)
+	if err != nil {
+		return err
+	}
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if err := bumpVersion(ctx, tx); err != nil {
 			return err
@@ -116,18 +134,24 @@ func (r *allocRepo) CreateRule(ctx context.Context, rule *biz.AllocRule, userID 
 			return biz.Detail(biz.ErrInvalidArgument, "at most %d allocation rules", limit)
 		}
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO cost_alloc_rule (id, name, priority, enabled, conditions, dept_id, description, create_user, update_user)
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $8)`,
-			rule.ID, rule.Name, rule.Priority, rule.Enabled, conds, rule.DeptID, rule.Description, dbx.NilIfEmpty(userID)); err != nil {
+			`INSERT INTO cost_alloc_rule (id, name, priority, enabled, conditions, dept_id, share_mode, shares, description, create_user, update_user)
+			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, $9, $10, $10)`,
+			rule.ID, rule.Name, rule.Priority, rule.Enabled, conds, dbx.NilIfEmpty(rule.DeptID), rule.ShareMode, shares, rule.Description,
+			dbx.NilIfEmpty(userID)); err != nil {
 			return ruleWriteErr(err, "insert")
 		}
 		return nil
 	})
 }
 
-// UpdateRule implements biz.AllocRepo（乐观锁）。
+// UpdateRule implements biz.AllocRepo（乐观锁）。改的是共享规则（改前或改后）时，归在它名下的资源的账号标记为
+// 「汇总待重建」：占比变了资源的归属（部门 / 规则）没变，重算归属不会发现，汇总却要按新占比重拆。
 func (r *allocRepo) UpdateRule(ctx context.Context, rule *biz.AllocRule, userID string) error {
 	conds, err := conditionsJSON(rule.Conditions)
+	if err != nil {
+		return err
+	}
+	shares, err := sharesJSON(rule.Shares)
 	if err != nil {
 		return err
 	}
@@ -135,16 +159,28 @@ func (r *allocRepo) UpdateRule(ctx context.Context, rule *biz.AllocRule, userID 
 		if err := bumpVersion(ctx, tx); err != nil {
 			return err
 		}
+		var oldMode int16
+		if err := tx.QueryRow(ctx, "SELECT share_mode FROM cost_alloc_rule WHERE id = $1 AND delete_time IS NULL", rule.ID).Scan(&oldMode); err != nil {
+			return dbx.OrNotFoundf(err, biz.ErrNotFound, "get cost alloc rule")
+		}
 		tag, err := tx.Exec(ctx,
-			`UPDATE cost_alloc_rule SET name = $3, priority = $4, enabled = $5, conditions = $6::jsonb, dept_id = $7, description = $8,
-			   version = version + 1, update_time = now(), update_user = $9
+			`UPDATE cost_alloc_rule SET name = $3, priority = $4, enabled = $5, conditions = $6::jsonb, dept_id = $7, share_mode = $8,
+			   shares = $9::jsonb, description = $10, version = version + 1, update_time = now(), update_user = $11
 			 WHERE id = $1 AND version = $2 AND delete_time IS NULL`,
-			rule.ID, rule.Version, rule.Name, rule.Priority, rule.Enabled, conds, rule.DeptID, rule.Description, dbx.NilIfEmpty(userID))
+			rule.ID, rule.Version, rule.Name, rule.Priority, rule.Enabled, conds, dbx.NilIfEmpty(rule.DeptID), rule.ShareMode, shares,
+			rule.Description, dbx.NilIfEmpty(userID))
 		if err != nil {
 			return ruleWriteErr(err, "update")
 		}
 		if tag.RowsAffected() == 0 {
 			return dbx.MissingOrConflict(ctx, tx, "cost_alloc_rule", rule.ID, biz.ErrNotFound, biz.ErrVersionConflict)
+		}
+		if oldMode != 0 || rule.ShareMode != 0 {
+			if _, err := tx.Exec(ctx,
+				`UPDATE cost_account a SET alloc_seq = a.alloc_seq + 1
+				 WHERE EXISTS (SELECT 1 FROM cost_resource x WHERE x.account_id = a.id AND x.rule_id = $1)`, rule.ID); err != nil {
+				return fmt.Errorf("mark accounts of a shared rule dirty: %w", err)
+			}
 		}
 		return nil
 	})
@@ -173,7 +209,7 @@ func (r *allocRepo) DeleteRule(ctx context.Context, id, userID string) error {
 func (r *allocRepo) State(ctx context.Context) (biz.AllocState, error) {
 	var s biz.AllocState
 	err := r.data.Pool.QueryRow(ctx,
-		`SELECT version, applied_version, applied_time, (SELECT count(*) FROM cost_resource WHERE dept_id IS NULL)
+		`SELECT version, applied_version, applied_time, (SELECT count(*) FROM cost_resource WHERE dept_id IS NULL AND rule_id IS NULL)
 		 FROM cost_alloc_state WHERE id = 1`).Scan(&s.Version, &s.AppliedVersion, &s.AppliedTime, &s.Unallocated)
 	if err != nil {
 		return s, fmt.Errorf("get cost allocation state: %w", err)
@@ -248,8 +284,8 @@ func (r *allocRepo) ResourcesAfter(ctx context.Context, version int64, afterID s
 	return out, nil
 }
 
-// ApplyAllocations implements biz.AllocRepo：o 是语句开始前的快照，据此判断归属部门有没有变；变了的账号
-// 同事务把归属序号 +1（汇总待重建）。
+// ApplyAllocations implements biz.AllocRepo：o 是语句开始前的快照，据此判断归属（部门或规则）有没有变；变了的账号
+// 同事务把归属序号 +1（汇总待重建）。规则变了也算：共享资源的部门为空，换了规则就换了占比。
 func (r *allocRepo) ApplyAllocations(ctx context.Context, version int64, rows []biz.ResourceAlloc) (int, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -268,7 +304,7 @@ func (r *allocRepo) ApplyAllocations(ctx context.Context, version int64, rows []
 			     rule_id = NULLIF(i.rule_id, '')::uuid, alloc_version = $1, update_time = now()
 			   FROM input i JOIN cost_resource o ON o.id = i.id
 			   WHERE r.id = i.id AND r.alloc_version < $1
-			   RETURNING r.account_id, (o.dept_id IS DISTINCT FROM r.dept_id) AS moved
+			   RETURNING r.account_id, (o.dept_id IS DISTINCT FROM r.dept_id OR o.rule_id IS DISTINCT FROM r.rule_id) AS moved
 			 ), dirty AS (
 			   UPDATE cost_account a SET alloc_seq = a.alloc_seq + 1
 			   WHERE a.id IN (SELECT account_id FROM up WHERE moved)

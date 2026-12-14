@@ -14,6 +14,12 @@ import (
 // presetRolesMigration 预置角色的迁移（授权由权限目录生成后写成 SQL；生成脚本不入库）。
 const presetRolesMigration = "../../../migrations/0143_system_preset_roles.up.sql"
 
+// presetFollowUpMigrations 0143 之后给预置角色补授权的迁移（同样的 ('角色编码', 'api', '码') 行格式）：
+// 目录里新加了页面进页面即调用的读接口时，0143 不能改，补一个这样的迁移并登记在这里。
+var presetFollowUpMigrations = []string{
+	"../../../migrations/0182_system_preset_cmdb_read_ops.up.sql",
+}
+
 var (
 	// presetGrantRow 授权行：('角色编码', 'menu|element|api', '码')。
 	presetGrantRow = regexp.MustCompile(`\('(builtin_[a-z_]+)', '(menu|element|api)', '([^']+)'\)`)
@@ -59,6 +65,18 @@ func loadPresetRoleGrants(t *testing.T) (roles map[string]bool, grants []presetG
 			code = renamed
 		}
 		grants = append(grants, presetGrant{role: m[1], kind: m[2], code: code})
+	}
+	for _, file := range presetFollowUpMigrations {
+		extra, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read migration: %v", err)
+		}
+		for _, m := range presetGrantRow.FindAllStringSubmatch(string(extra), -1) {
+			if !roles[m[1]] {
+				t.Errorf("%s grants %s to %q, which 0143 does not define", file, m[3], m[1])
+			}
+			grants = append(grants, presetGrant{role: m[1], kind: m[2], code: m[3]})
+		}
 	}
 	return roles, grants
 }

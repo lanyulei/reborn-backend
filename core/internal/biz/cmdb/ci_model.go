@@ -61,6 +61,10 @@ type CI struct {
 	// SourceName / SourceDeleted 同步来源的采集源名称与是否已删除（manual 为空）。
 	SourceName    string
 	SourceDeleted bool
+	// SourceEnabled / SourceLastStatus 同步来源的采集源是否启用与最近一次同步状态（manual / 已删除时为零值）：
+	// 列表与详情据此说明资源为什么陈旧（采集源已删除 / 已停用 / 最近同步失败）。
+	SourceEnabled    bool
+	SourceLastStatus string
 	// OwnerName 负责人为系统用户（Owner 存用户 ID）时的显示名；否则为空。
 	OwnerName string
 	// DeleteTime 删除时间（仅回收站查询返回）。
@@ -103,6 +107,10 @@ type CIFilter struct {
 	Deleted bool
 	// Issue 数据质量问题（Issue* 常量）；与数据质量看板同口径，只含在册（未退役）资源。
 	Issue string
+	// Source 来源筛选：采集源 ID（资源的 source = sync:<ID>）或 manual；空不过滤。
+	Source string
+	// Stale 陈旧筛选：nil 不过滤；true 只看陈旧的，false 只看不陈旧的。与 Issue=stale 不同：不限在册状态。
+	Stale *bool
 }
 
 // 数据质量问题类别。
@@ -302,6 +310,18 @@ type CIUsecase struct {
 	history    HistoryRepo
 	relationUC *RelationUsecase
 	owners     OwnerDirectory
+	// envs 环境字典校验；nil = 不校验。
+	envs EnvChecker
+	// retired 退役通知；nil = 不通知。
+	retired RetireNotifier
+}
+
+// checkEnv 资源环境的字典校验（严格模式）；未接字典时恒通过。
+func (uc *CIUsecase) checkEnv(ctx context.Context, env string) error {
+	if uc.envs == nil {
+		return nil
+	}
+	return uc.envs.CheckEnv(ctx, env)
 }
 
 // OwnerCandidate 可选负责人（系统用户的最小投影：不含邮箱、手机号等）。

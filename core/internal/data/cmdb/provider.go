@@ -9,7 +9,10 @@ import (
 // ProviderSet is cmdb 域 data providers。
 var ProviderSet = wire.NewSet(
 	NewModelRepo, NewFieldRepo, NewRelationTypeRepo, NewCIRepo, NewRelationRepo, NewHistoryRepo, NewViewRepo, NewScopeRepo, NewSyncSourceRepo, NewSyncTaskRepo, NewSyncRunRepo, NewSyncSecretBox, NewAttrIndexer,
-	NewGroupRepo, NewFavoriteRepo, NewSchemaAuditRepo, NewOverviewRepo, NewUniqueRuleRepo, NewCIViewRepo,
+	NewGroupRepo, NewFavoriteRepo, NewSchemaAuditRepo, NewOverviewRepo, NewUniqueRuleRepo, NewCIViewRepo, NewEnvRepo, NewPushSnapshotRepo,
+	wire.Bind(new(biz.SnapshotStore), new(*pushSnapshotRepo)),
+	wire.Bind(new(biz.EnvRepo), new(*envRepo)),
+	wire.Bind(new(biz.TagVocabulary), new(*ciRepo)),
 	wire.Bind(new(biz.ModelRepo), new(*modelRepo)),
 	wire.Bind(new(biz.FieldRepo), new(*fieldRepo)),
 	wire.Bind(new(biz.RelationTypeRepo), new(*relationTypeRepo)),

@@ -147,6 +147,14 @@ type InsightUsecase struct {
 	audits    SchemaAuditRepo
 	models    ModelRepo
 	ciViews   CIViewRepo
+	// unregistered 登记完整性核对的来源（监控域）；nil = 不提供。
+	unregistered UnregisteredSource
+
+	// 未登记对象的短缓存（见 Unregistered）；与数据范围无关，只有一份。
+	unregisteredMu     sync.Mutex
+	unregisteredAt     time.Time
+	unregisteredItems  []*Unregistered
+	unregisteredFlight singleflight.Group
 
 	// 数据质量统计的短缓存（见 Quality）。
 	qualityMu sync.Mutex
@@ -165,8 +173,84 @@ type overviewCacheEntry struct {
 }
 
 // NewInsightUsecase new an InsightUsecase.
-func NewInsightUsecase(groups GroupRepo, favorites FavoriteRepo, overview OverviewRepo, audits SchemaAuditRepo, models ModelRepo, views CIViewRepo) *InsightUsecase {
-	return &InsightUsecase{groups: groups, favorites: favorites, overview: overview, audits: audits, models: models, ciViews: views}
+func NewInsightUsecase(d InsightDeps) *InsightUsecase {
+	return &InsightUsecase{groups: d.Groups, favorites: d.Favorites, overview: d.Overview, audits: d.Audits, models: d.Models, ciViews: d.CIViews, unregistered: d.Unregistered}
+}
+
+// InsightDeps InsightUsecase 的依赖（wire 按字段注入）。
+type InsightDeps struct {
+	Groups    GroupRepo
+	Favorites FavoriteRepo
+	Overview  OverviewRepo
+	Audits    SchemaAuditRepo
+	Models    ModelRepo
+	CIViews   CIViewRepo
+	// Unregistered 登记完整性核对的来源（监控域）；nil = 不提供。
+	Unregistered UnregisteredSource
+}
+
+// 登记完整性核对：在监控里出现（告警带着实例地址或名称）、CMDB 里却没有登记的对象。数据来自监控域
+// （UnregisteredSource），CMDB 这边只做展示与「一键登记」的入口；对象登记之后下次查询自然消失。
+
+const (
+	// UnregisteredDays 核对回看的天数：只看最近这些天内告过警的对象。
+	UnregisteredDays = 7
+	// UnregisteredLimit 最多返回的对象数。
+	UnregisteredLimit = 200
+)
+
+// Unregistered 在监控里出现、CMDB 里没有登记的对象。
+type Unregistered struct {
+	// Label 取值来自告警的哪个标签；Value 归一后的取值（地址或名称）。
+	Label string
+	Value string
+	// ByName 按资源名称核对（否则按属性 Attr 核对，登记时应把取值填进这个属性）。
+	ByName bool
+	Attr   string
+	// Alerts 回看期内涉及的告警数；RuleNames 涉及的规则名（至多几个）。
+	Alerts    int64
+	RuleNames []string
+	FirstTime time.Time
+	LastTime  time.Time
+}
+
+// UnregisteredSource 登记完整性核对的来源（监控域实现）。
+type UnregisteredSource interface {
+	// Unregistered since 之后告过警、此刻在 CMDB 里仍找不到的对象，至多 limit 个，告警多的在前。
+	Unregistered(ctx context.Context, since time.Time, limit int) ([]*Unregistered, error)
+}
+
+// Unregistered 登记完整性核对结果；没有来源返回空。结果缓存 qualityCacheTTL，并发未命中合并为一次计算。
+func (uc *InsightUsecase) Unregistered(ctx context.Context) ([]*Unregistered, error) {
+	if uc.unregistered == nil {
+		return nil, nil
+	}
+	uc.unregisteredMu.Lock()
+	if uc.unregisteredItems != nil && time.Since(uc.unregisteredAt) < qualityCacheTTL {
+		items := slices.Clone(uc.unregisteredItems)
+		uc.unregisteredMu.Unlock()
+		return items, nil
+	}
+	uc.unregisteredMu.Unlock()
+	v, err, _ := uc.unregisteredFlight.Do("unregistered", func() (any, error) {
+		qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), qualityQueryTimeout)
+		defer cancel()
+		items, err := uc.unregistered.Unregistered(qctx, time.Now().AddDate(0, 0, -UnregisteredDays), UnregisteredLimit)
+		if err != nil {
+			return nil, err
+		}
+		if items == nil {
+			items = []*Unregistered{}
+		}
+		uc.unregisteredMu.Lock()
+		uc.unregisteredAt, uc.unregisteredItems = time.Now(), items
+		uc.unregisteredMu.Unlock()
+		return items, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(v.([]*Unregistered)), nil
 }
 
 // ListGroups 全部模型分组。
@@ -176,20 +260,25 @@ func (uc *InsightUsecase) ListGroups(ctx context.Context) ([]*ModelGroup, error)
 
 // CreateGroup 创建模型分组（非内置；Sort 为 0 时取缺省顺序）。
 func (uc *InsightUsecase) CreateGroup(ctx context.Context, g *ModelGroup) (*ModelGroup, error) {
+	return createModelGroup(ctx, uc.groups, uc.audits, g)
+}
+
+// createModelGroup 分组创建的共同实现（手工新建与模型定义导入共用）：非内置、缺省顺序、变更记录。
+func createModelGroup(ctx context.Context, groups GroupRepo, audits SchemaAuditRepo, g *ModelGroup) (*ModelGroup, error) {
 	now := time.Now()
 	g.Builtin = false
 	if g.Sort == 0 {
 		g.Sort = DefaultGroupSort
 	}
 	g.CreateTime, g.UpdateTime = now, now
-	if err := uc.groups.Create(ctx, g); err != nil {
+	if err := groups.Create(ctx, g); err != nil {
 		return nil, err
 	}
-	created, err := uc.groups.Get(ctx, g.Code)
+	created, err := groups.Get(ctx, g.Code)
 	if err != nil {
 		return nil, err
 	}
-	recordSchemaAudit(ctx, uc.audits, AuditTargetGroup, created.Code, created.Name, "", AuditActionCreate, nil, groupAuditMap(created))
+	recordSchemaAudit(ctx, audits, AuditTargetGroup, created.Code, created.Name, "", AuditActionCreate, nil, groupAuditMap(created))
 	return created, nil
 }
 

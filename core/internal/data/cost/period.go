@@ -215,9 +215,24 @@ func (r *periodRepo) Lock(ctx context.Context, month time.Time, note, userID str
 		if tag.RowsAffected() == 0 {
 			return biz.LockedError([]time.Time{month})
 		}
+		// 快照：各资源的归属；共享资源把此刻解析出的占比一并存下（锁定月份不随规则改动）。
+		shared, err := sharedRulesExist(ctx, tx)
+		if err != nil {
+			return err
+		}
+		ctes, join := "", ` LEFT JOIN LATERAL (SELECT NULL::jsonb AS shares) sh ON true`
+		if shared {
+			ctes, join = shareCTEs("true", "true", "$1", "$1"), ` LEFT JOIN LATERAL (
+			  SELECT jsonb_agg(jsonb_build_object('dept_id', x.dept_id, 'frac', x.frac)) AS shares FROM (
+			    SELECT fs.dept_id, fs.frac FROM rule_share fs WHERE r.dept_id IS NULL AND fs.rule_id = r.rule_id
+			    UNION ALL
+			    SELECT ps.dept_id, ps.frac FROM prop_share ps
+			    WHERE r.dept_id IS NULL AND ps.rule_id = r.rule_id AND ps.account_id = r.account_id AND ps.m = $1::date
+			  ) x) sh ON true`
+		}
 		tag, err = tx.Exec(ctx,
-			`INSERT INTO cost_period_alloc (billing_month, resource_ref, dept_id, rule_id)
-			 SELECT $1::date, r.id, r.dept_id, r.rule_id FROM cost_resource r
+			withCTEs(ctes)+`INSERT INTO cost_period_alloc (billing_month, resource_ref, dept_id, rule_id, shares)
+			 SELECT $1::date, r.id, r.dept_id, r.rule_id, sh.shares FROM cost_resource r`+join+`
 			 WHERE EXISTS (SELECT 1 FROM cost_line l WHERE l.resource_ref = r.id AND l.billing_day BETWEEN $1::date AND $2::date)`,
 			month, month.AddDate(0, 1, -1))
 		if err != nil {

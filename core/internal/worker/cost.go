@@ -31,6 +31,15 @@ const (
 	costAdvisorNotifyInterval = 10 * time.Minute
 	// costAdvisorLock 到期与闲置的选主锁：扫描本身有会话级建议锁，选主只是避免各实例轮流各扫一遍。
 	costAdvisorLock = "cost-advisor"
+	// costAnomalyInterval 异常检测的周期（只检账单已齐的日子，一天最多新增一天的工作）；costAnomalyLock 它的选主锁。
+	costAnomalyInterval = time.Hour
+	costAnomalyLock     = "cost-anomaly"
+	// costDigestInterval 检查要不要发定期报告的周期（一个周期一封，由数据库里的条件更新保证）；costDigestLock 选主锁。
+	costDigestInterval = 10 * time.Minute
+	costDigestLock     = "cost-digest"
+	// costMaintainInterval 明细分区维护（预建未来分区、按保留期删过期分区）的周期；costMaintainLock 选主锁。
+	costMaintainInterval = time.Hour
+	costMaintainLock     = "cost-line-maintain"
 )
 
 // CostLoops 成本管理域后台循环。
@@ -48,12 +57,17 @@ func (l *CostLoops) Servers() []transport.Server {
 }
 
 // NewCostLoops 构造成本管理域后台循环。除月度对账选主外都靠数据库保证多实例安全：调度与领取是 SKIP LOCKED，
-// 重算归属抢会话级建议锁，预算告警有主键门闩；到期与闲置的扫描与提醒选主，另有会话级建议锁与日期门闩兜底。
+// 重算归属抢会话级建议锁，预算告警有主键门闩；到期与闲置的扫描与提醒、异常检测、定期报告选主，另有会话级建议锁、
+// 唯一键与条件更新兜底。
 func NewCostLoops(sync *bizcost.SyncUsecase, alloc *bizcost.AllocUsecase, budgets *bizcost.BudgetUsecase,
-	advisor *bizcost.AdvisorUsecase, locker loop.Locker, logger *slog.Logger, rec loop.Recorder,
+	advisor *bizcost.AdvisorUsecase, anomaly *bizcost.AnomalyUsecase, digest *bizcost.DigestUsecase,
+	maintain *bizcost.MaintainUsecase, locker loop.Locker, logger *slog.Logger, rec loop.Recorder,
 ) *CostLoops {
 	leader := loop.NewLeader(costCheckLock, locker, logger)
 	advisorLeader := loop.NewLeader(costAdvisorLock, locker, logger)
+	anomalyLeader := loop.NewLeader(costAnomalyLock, locker, logger)
+	digestLeader := loop.NewLeader(costDigestLock, locker, logger)
+	maintainLeader := loop.NewLeader(costMaintainLock, locker, logger)
 	return &CostLoops{loops: []*loop.Loop{
 		loop.New("cost-schedule", costScheduleInterval, logger, rec, sync.Schedule),
 		loop.New("cost-sync", costSyncInterval, logger, rec, sync.Run),
@@ -70,6 +84,20 @@ func NewCostLoops(sync *bizcost.SyncUsecase, alloc *bizcost.AllocUsecase, budget
 		}),
 		loop.New("cost-advisor-notify", costAdvisorNotifyInterval, logger, rec, func(ctx context.Context) (int, error) {
 			return advisorLeader.Run(ctx, advisor.Notify)
+		}),
+		loop.New("cost-anomaly-detect", costAnomalyInterval, logger, rec, func(ctx context.Context) (int, error) {
+			// 检出的条数不代表积压：返回 0，免得循环立刻再检一遍。
+			_, err := anomalyLeader.Run(ctx, anomaly.Detect)
+			return 0, err
+		}),
+		loop.New("cost-digest-send", costDigestInterval, logger, rec, func(ctx context.Context) (int, error) {
+			_, err := digestLeader.Run(ctx, digest.Send)
+			return 0, err
+		}),
+		loop.New("cost-line-maintain", costMaintainInterval, logger, rec, func(ctx context.Context) (int, error) {
+			// 删掉分区不代表还有活：返回 0，等下一个周期。
+			_, err := maintainLeader.Run(ctx, maintain.Maintain)
+			return 0, err
 		}),
 	}}
 }

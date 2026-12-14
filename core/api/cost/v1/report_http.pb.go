@@ -24,7 +24,9 @@ const OperationCostReportServiceGetCostOverview = "/cost.v1.CostReportService/Ge
 const OperationCostReportServiceListCostFilterOptions = "/cost.v1.CostReportService/ListCostFilterOptions"
 const OperationCostReportServiceListCostResources = "/cost.v1.CostReportService/ListCostResources"
 const OperationCostReportServiceQueryCostBreakdown = "/cost.v1.CostReportService/QueryCostBreakdown"
+const OperationCostReportServiceQueryCostCompare = "/cost.v1.CostReportService/QueryCostCompare"
 const OperationCostReportServiceQueryCostTrend = "/cost.v1.CostReportService/QueryCostTrend"
+const OperationCostReportServiceQueryCostUnallocated = "/cost.v1.CostReportService/QueryCostUnallocated"
 
 type CostReportServiceHTTPServer interface {
 	// CheckCostViewAll CheckCostViewAll 持有本接口权限即可查看全部成本（不受部门范围限制）。接口本身只返回空对象。
@@ -42,8 +44,14 @@ type CostReportServiceHTTPServer interface {
 	ListCostResources(context.Context, *ListCostResourcesRequest) (*ListCostResourcesResponse, error)
 	// QueryCostBreakdown QueryCostBreakdown 一段日期内按一个维度的成本构成，附上一个等长周期的金额以便比较。
 	QueryCostBreakdown(context.Context, *QueryCostBreakdownRequest) (*QueryCostBreakdownResponse, error)
+	// QueryCostCompare QueryCostCompare 期间对比：一段日期内按一个维度的金额与对比期（前一个等长周期 / 上月同期 / 去年同期）的金额，
+	// 按变化额的绝对值从大到小列出前几项，其余合并为「其它」。用来回答「这段时间的钱比上期多在哪里」。
+	QueryCostCompare(context.Context, *QueryCostCompareRequest) (*QueryCostCompareResponse, error)
 	// QueryCostTrend QueryCostTrend 一段日期内的成本走势（按天或按月），可按一个维度拆成多条线（金额最高的前几项，其余合并为「其它」）。
 	QueryCostTrend(context.Context, *QueryCostTrendRequest) (*QueryCostTrendResponse, error)
+	// QueryCostUnallocated QueryCostUnallocated 未分摊分析：一段日期内没有归到任何部门的成本按账号 / 产品 / 地域的拆分、金额最高的未分摊资源
+	// 与这些资源上出现的云标签键。需要「查看全部成本」。用来找出该补哪条分摊规则。
+	QueryCostUnallocated(context.Context, *QueryCostUnallocatedRequest) (*QueryCostUnallocatedResponse, error)
 }
 
 func RegisterCostReportServiceHTTPServer(s *http.Server, srv CostReportServiceHTTPServer) {
@@ -51,6 +59,8 @@ func RegisterCostReportServiceHTTPServer(s *http.Server, srv CostReportServiceHT
 	r.Handle("GET", "/api/v1/cost/overview", _CostReportService_GetCostOverview0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cost/trend:query", _CostReportService_QueryCostTrend0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cost/breakdown:query", _CostReportService_QueryCostBreakdown0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cost/compare:query", _CostReportService_QueryCostCompare0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/cost/unallocated:query", _CostReportService_QueryCostUnallocated0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cost/resource:query", _CostReportService_ListCostResources0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/cost/resource:export", _CostReportService_ExportCostResources0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/cost/ci/{ci_id}", _CostReportService_GetCostOfCI0_HTTP_Handler(srv))
@@ -111,6 +121,44 @@ func _CostReportService_QueryCostBreakdown0_HTTP_Handler(srv CostReportServiceHT
 			return err
 		}
 		reply := out.(*QueryCostBreakdownResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CostReportService_QueryCostCompare0_HTTP_Handler(srv CostReportServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in QueryCostCompareRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCostReportServiceQueryCostCompare)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.QueryCostCompare(ctx, req.(*QueryCostCompareRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*QueryCostCompareResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _CostReportService_QueryCostUnallocated0_HTTP_Handler(srv CostReportServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in QueryCostUnallocatedRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCostReportServiceQueryCostUnallocated)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.QueryCostUnallocated(ctx, req.(*QueryCostUnallocatedRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*QueryCostUnallocatedResponse)
 		return ctx.Result(200, reply)
 	}
 }
@@ -229,8 +277,14 @@ type CostReportServiceHTTPClient interface {
 	ListCostResources(ctx context.Context, req *ListCostResourcesRequest, opts ...http.CallOption) (rsp *ListCostResourcesResponse, err error)
 	// QueryCostBreakdown QueryCostBreakdown 一段日期内按一个维度的成本构成，附上一个等长周期的金额以便比较。
 	QueryCostBreakdown(ctx context.Context, req *QueryCostBreakdownRequest, opts ...http.CallOption) (rsp *QueryCostBreakdownResponse, err error)
+	// QueryCostCompare QueryCostCompare 期间对比：一段日期内按一个维度的金额与对比期（前一个等长周期 / 上月同期 / 去年同期）的金额，
+	// 按变化额的绝对值从大到小列出前几项，其余合并为「其它」。用来回答「这段时间的钱比上期多在哪里」。
+	QueryCostCompare(ctx context.Context, req *QueryCostCompareRequest, opts ...http.CallOption) (rsp *QueryCostCompareResponse, err error)
 	// QueryCostTrend QueryCostTrend 一段日期内的成本走势（按天或按月），可按一个维度拆成多条线（金额最高的前几项，其余合并为「其它」）。
 	QueryCostTrend(ctx context.Context, req *QueryCostTrendRequest, opts ...http.CallOption) (rsp *QueryCostTrendResponse, err error)
+	// QueryCostUnallocated QueryCostUnallocated 未分摊分析：一段日期内没有归到任何部门的成本按账号 / 产品 / 地域的拆分、金额最高的未分摊资源
+	// 与这些资源上出现的云标签键。需要「查看全部成本」。用来找出该补哪条分摊规则。
+	QueryCostUnallocated(ctx context.Context, req *QueryCostUnallocatedRequest, opts ...http.CallOption) (rsp *QueryCostUnallocatedResponse, err error)
 }
 
 type CostReportServiceHTTPClientImpl struct {
@@ -364,6 +418,25 @@ func (c *CostReportServiceHTTPClientImpl) QueryCostBreakdown(ctx context.Context
 	return &out, nil
 }
 
+// QueryCostCompare QueryCostCompare 期间对比：一段日期内按一个维度的金额与对比期（前一个等长周期 / 上月同期 / 去年同期）的金额，
+// 按变化额的绝对值从大到小列出前几项，其余合并为「其它」。用来回答「这段时间的钱比上期多在哪里」。
+func (c *CostReportServiceHTTPClientImpl) QueryCostCompare(ctx context.Context, in *QueryCostCompareRequest, opts ...http.CallOption) (*QueryCostCompareResponse, error) {
+	var out QueryCostCompareResponse
+	pattern := "/api/v1/cost/compare:query"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCostReportServiceQueryCostCompare),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // QueryCostTrend QueryCostTrend 一段日期内的成本走势（按天或按月），可按一个维度拆成多条线（金额最高的前几项，其余合并为「其它」）。
 func (c *CostReportServiceHTTPClientImpl) QueryCostTrend(ctx context.Context, in *QueryCostTrendRequest, opts ...http.CallOption) (*QueryCostTrendResponse, error) {
 	var out QueryCostTrendResponse
@@ -373,6 +446,25 @@ func (c *CostReportServiceHTTPClientImpl) QueryCostTrend(ctx context.Context, in
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationCostReportServiceQueryCostTrend),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// QueryCostUnallocated QueryCostUnallocated 未分摊分析：一段日期内没有归到任何部门的成本按账号 / 产品 / 地域的拆分、金额最高的未分摊资源
+// 与这些资源上出现的云标签键。需要「查看全部成本」。用来找出该补哪条分摊规则。
+func (c *CostReportServiceHTTPClientImpl) QueryCostUnallocated(ctx context.Context, in *QueryCostUnallocatedRequest, opts ...http.CallOption) (*QueryCostUnallocatedResponse, error) {
+	var out QueryCostUnallocatedResponse
+	pattern := "/api/v1/cost/unallocated:query"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCostReportServiceQueryCostUnallocated),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

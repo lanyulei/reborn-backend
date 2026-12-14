@@ -536,6 +536,16 @@ func (uc *DatasourceUsecase) Query(ctx context.Context, datasourceID, expr strin
 	})
 }
 
+// maxBulkQuerySeries 平台后台按主机逐一匹配的即时查询（成本管理的低利用率识别）允许的序列数，比接口查询的上限宽。
+const maxBulkQuerySeries = 20000
+
+// QueryBulk 即时查询，序列上限放宽到 maxBulkQuerySeries。只给平台自己的后台处理用，不经接口暴露。
+func (uc *DatasourceUsecase) QueryBulk(ctx context.Context, datasourceID, expr string, ts time.Time) (*QueryResult, error) {
+	return uc.query(ctx, datasourceID, func(ctx context.Context, conn Connection) (*QueryResult, error) {
+		return uc.client.Instant(ctx, conn, expr, ts, maxBulkQuerySeries)
+	})
+}
+
 // QueryRange 区间查询。
 func (uc *DatasourceUsecase) QueryRange(ctx context.Context, datasourceID, expr string, start, end time.Time, step time.Duration) (*QueryResult, error) {
 	if !start.Before(end) || step <= 0 {

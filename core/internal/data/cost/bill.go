@@ -29,6 +29,33 @@ type billRepo struct {
 // NewBillRepo new a billRepo.
 func NewBillRepo(data *basedata.Data) *billRepo { return &billRepo{data: data} }
 
+// linePartitions 明细表的月分区维护（迁移 0170；kit/dbx.Partitioner：独立建表 + CHECK、属主对齐父表、短事务 ATTACH）。
+// 分区键是 date 列，Partitioner 的时间戳字面量按 date 解释（'2026-02-01 00:00:00+00' → 2026-02-01）。
+var linePartitions = dbx.Partitioner{Table: "cost_line", Column: "billing_day", Granularity: dbx.Monthly}
+
+// linePurgeBatch DEFAULT 分区里过期行一轮至多删的行数（正常情况下 DEFAULT 分区是空的）。
+const linePurgeBatch = 10000
+
+// EnsureLinePartitions implements biz.BillRepo。「当月」按数据库时钟取，与写入同一时钟源。
+func (r *billRepo) EnsureLinePartitions(ctx context.Context, ahead int) error {
+	now, err := linePartitions.Current(ctx, r.data.Pool)
+	if err != nil {
+		return err
+	}
+	return linePartitions.EnsureAhead(ctx, r.data.Pool, now, ahead)
+}
+
+// DropLinesBefore implements biz.BillRepo：整月都早于 cutoff 的分区整个删掉（快，不产生死元组），再清 DEFAULT 分区里
+// 分区维护失效期间落进去、又已过保留期的行（不会再有分区为它们建出来）。保留期边界所在月份的分区整体保留。
+func (r *billRepo) DropLinesBefore(ctx context.Context, cutoff time.Time) (int, error) {
+	n, err := linePartitions.DropBefore(ctx, r.data.Pool, cutoff)
+	if err != nil {
+		return n, err
+	}
+	_, err = linePartitions.PurgeDefault(ctx, r.data.Pool, cutoff, linePurgeBatch)
+	return n, err
+}
+
 // mergedResource 一次入库里的一个资源：属性取最后一个计费日的，首末计费日取出现的范围。
 type mergedResource struct {
 	dim         *biz.ResourceDim
@@ -159,20 +186,30 @@ func insertLines(ctx context.Context, tx pgx.Tx, accountID string, days []time.T
 	return nil
 }
 
-// rebuildDaily 按现在的明细与资源归属重建一个账号 [from, to] 的按天汇总（调用方已持有账号锁）。
+// rebuildDaily 按现在的明细与资源归属重建一个账号 [from, to] 的按天汇总（调用方已持有账号锁）。共享资源的费用按
+// 规则的占比拆给各部门（share.go）；拆出来的金额各自按 6 位小数入库，几个部门之和与资源原额之间可能有微单位级的舍入差。
 func rebuildDaily(ctx context.Context, tx pgx.Tx, accountID, currency string, from, to time.Time) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM cost_daily WHERE account_id = $1 AND billing_day BETWEEN $2::date AND $3::date`,
 		accountID, from, to); err != nil {
 		return fmt.Errorf("clear cost daily: %w", err)
 	}
+	shared, err := sharedRulesExist(ctx, tx)
+	if err != nil {
+		return err
+	}
+	ctes, join := "", shareJoinNone
+	if shared {
+		ctes, join = shareCTEs("l.account_id = $1", "a.id = $1", "$2", "$3"), shareJoinLive
+	}
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO cost_daily (billing_day, account_id, service_code, region, project, dept_key, charge_category, pricing_category,
+		withCTEs(ctes)+`INSERT INTO cost_daily (billing_day, account_id, service_code, region, project, dept_key, charge_category, pricing_category,
 		                         currency, service_name, billed_cost, list_cost)
-		 SELECT l.billing_day, l.account_id, r.service_code, r.region, r.project, COALESCE(r.dept_id, $5::uuid),
-		        l.charge_category, l.pricing_category, $4, max(r.service_name), sum(l.billed_cost), sum(l.list_cost)
-		 FROM cost_line l JOIN cost_resource r ON r.id = l.resource_ref
+		 SELECT l.billing_day, l.account_id, r.service_code, r.region, r.project, COALESCE(sh.dept_id, r.dept_id, $5::uuid),
+		        l.charge_category, l.pricing_category, $4, max(r.service_name),
+		        sum(l.billed_cost * COALESCE(sh.frac, 1)), sum(l.list_cost * COALESCE(sh.frac, 1))
+		 FROM cost_line l JOIN cost_resource r ON r.id = l.resource_ref`+join+`
 		 WHERE l.account_id = $1 AND l.billing_day BETWEEN $2::date AND $3::date
-		 GROUP BY l.billing_day, l.account_id, r.service_code, r.region, r.project, COALESCE(r.dept_id, $5::uuid),
+		 GROUP BY l.billing_day, l.account_id, r.service_code, r.region, r.project, COALESCE(sh.dept_id, r.dept_id, $5::uuid),
 		          l.charge_category, l.pricing_category`,
 		accountID, from, to, currency, biz.UnallocatedKey); err != nil {
 		return fmt.Errorf("rebuild cost daily: %w", err)
@@ -274,8 +311,15 @@ func (r *billRepo) ReplaceDays(ctx context.Context, a *biz.Account, bills []*biz
 			return err
 		}
 
-		// 这些天按新明细重建汇总。计费日可能不连续（文件导入），逐段连续的日子重建。
-		for _, span := range daySpans(days) {
+		// 这些天按新明细重建汇总。计费日可能不连续（文件导入），逐段连续的日子重建。有按直接成本比例分的规则时，
+		// 一天的明细会改变整月的占比：按整月重建（这些月份上面已确认没锁定）。
+		spans := daySpans(days)
+		if proportional, err := proportionalRulesExist(ctx, tx); err != nil {
+			return err
+		} else if proportional {
+			spans = monthSpans(days)
+		}
+		for _, span := range spans {
 			if err := rebuildDaily(ctx, tx, a.ID, currency, span[0], span[1]); err != nil {
 				return err
 			}
@@ -303,6 +347,19 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// monthSpans 把升序的计费日所在的月份各作为一个区间 [月初, 月末]（去重）。
+func monthSpans(days []time.Time) [][2]time.Time {
+	var out [][2]time.Time
+	for _, d := range days {
+		m := biz.MonthStart(d)
+		if n := len(out); n > 0 && out[n-1][0].Equal(m) {
+			continue
+		}
+		out = append(out, [2]time.Time{m, m.AddDate(0, 1, -1)})
+	}
+	return out
 }
 
 // daySpans 把升序的计费日切成连续的区间 [from, to]。

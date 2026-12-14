@@ -19,11 +19,12 @@ type LinkUsecase struct {
 	datasources DatasourceRepo
 	scopes      *ScopeCalculator
 	dir         Directory
+	changes     *ChangeLog
 }
 
 // NewLinkUsecase new a LinkUsecase.
-func NewLinkUsecase(repo LinkRuleRepo, datasources DatasourceRepo, scopes *ScopeCalculator, dir Directory) *LinkUsecase {
-	return &LinkUsecase{repo: repo, datasources: datasources, scopes: scopes, dir: dir}
+func NewLinkUsecase(repo LinkRuleRepo, datasources DatasourceRepo, scopes *ScopeCalculator, dir Directory, changes *ChangeLog) *LinkUsecase {
+	return &LinkUsecase{repo: repo, datasources: datasources, scopes: scopes, dir: dir, changes: changes}
 }
 
 // 关联规则各项的边界。
@@ -329,6 +330,7 @@ func (uc *LinkUsecase) Create(ctx context.Context, caller Caller, rule *LinkRule
 	if err := uc.repo.Create(ctx, rule, caller.UserID); err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectLinkRule, id, rule.Name, auditCreate, nil, linkRuleSnapshot(rule))
 	return uc.reload(ctx, id)
 }
 
@@ -338,15 +340,28 @@ func (uc *LinkUsecase) Update(ctx context.Context, caller Caller, rule *LinkRule
 	if err := uc.validate(ctx, rule); err != nil {
 		return nil, err
 	}
+	cur, err := uc.repo.Get(ctx, rule.ID)
+	if err != nil {
+		return nil, err
+	}
 	if err := uc.repo.Update(ctx, rule, caller.UserID); err != nil {
 		return nil, err
 	}
+	uc.changes.record(ctx, auditObjectLinkRule, rule.ID, rule.Name, auditUpdate, linkRuleSnapshot(cur), linkRuleSnapshot(rule))
 	return uc.reload(ctx, rule.ID)
 }
 
 // Delete 删除关联规则；不存在返回 ErrNotFound。
 func (uc *LinkUsecase) Delete(ctx context.Context, caller Caller, id string) error {
-	return uc.repo.Delete(ctx, id, caller.UserID)
+	cur, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := uc.repo.Delete(ctx, id, caller.UserID); err != nil {
+		return err
+	}
+	uc.changes.record(ctx, auditObjectLinkRule, id, cur.Name, auditDelete, linkRuleSnapshot(cur), nil)
+	return nil
 }
 
 // checkLinkRequest 关联解析入参的形态。

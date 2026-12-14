@@ -30,7 +30,8 @@ type AllocDeps struct {
 
 // AllocUsecase 分摊规则的管理与归属重算。
 //
-// 归属是资源上的属性（部门 + 命中的规则），汇总表按它聚合。规则每次增删改都把规则集版本 +1；后台循环发现
+// 归属是资源上的属性（部门 + 命中的规则），汇总表按它聚合；共享规则命中的资源部门为空、规则非空，汇总时按规则的
+// 占比拆给多个部门（占比的解析在 data 层，见 share.go）。规则每次增删改都把规则集版本 +1；后台循环发现
 // 「版本 ≠ 已应用版本」就把全部资源按新规则重算一遍，再重建受影响账号的汇总。入库时也按当时的规则打归属
 // （见 Ingestor），所以平时不需要重算。CMDB 里资源的环境 / 负责人 / 标签变了不触发重算：下一次例行拉取
 // （最近几天有费用的资源）会重新关联并重算它的归属。
@@ -62,7 +63,12 @@ func (uc *AllocUsecase) List(ctx context.Context) ([]*AllocRule, AllocState, err
 func (uc *AllocUsecase) fillDeptNames(ctx context.Context, rules ...*AllocRule) error {
 	ids := make([]string, 0, len(rules))
 	for _, r := range rules {
-		ids = append(ids, r.DeptID)
+		if r.DeptID != "" {
+			ids = append(ids, r.DeptID)
+		}
+		for _, sh := range r.Shares {
+			ids = append(ids, sh.DeptID)
+		}
 	}
 	names, err := uc.d.Depts.Names(ctx, ids)
 	if err != nil {
@@ -70,11 +76,14 @@ func (uc *AllocUsecase) fillDeptNames(ctx context.Context, rules ...*AllocRule) 
 	}
 	for _, r := range rules {
 		r.DeptName = names[r.DeptID]
+		for i := range r.Shares {
+			r.Shares[i].DeptName = names[r.Shares[i].DeptID]
+		}
 	}
 	return nil
 }
 
-// normalize 整理并校验规则内容；目标部门必须存在。
+// normalize 整理并校验规则内容；目标部门（或共享的各部门）必须存在。
 func (uc *AllocUsecase) normalize(ctx context.Context, r *AllocRule) error {
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Name == "" {
@@ -82,6 +91,30 @@ func (uc *AllocUsecase) normalize(ctx context.Context, r *AllocRule) error {
 	}
 	if err := validateConditions(r.Conditions); err != nil {
 		return err
+	}
+	if err := validateShares(r.ShareMode, r.Shares); err != nil {
+		return err
+	}
+	if r.ShareMode != ShareSingle {
+		if r.DeptID != "" {
+			return Detail(ErrInvalidArgument, "a shared rule has no single target department")
+		}
+		ids := make([]string, len(r.Shares))
+		for i, sh := range r.Shares {
+			ids[i] = sh.DeptID
+		}
+		names, err := uc.d.Depts.Names(ctx, ids)
+		if err != nil {
+			return err
+		}
+		for i := range r.Shares {
+			name, ok := names[r.Shares[i].DeptID]
+			if !ok {
+				return Detail(ErrInvalidArgument, "share %d: the department does not exist", i+1)
+			}
+			r.Shares[i].DeptName = name
+		}
+		return nil
 	}
 	names, err := uc.d.Depts.Names(ctx, []string{r.DeptID})
 	if err != nil {
@@ -165,10 +198,18 @@ func ruleSnapshot(r *AllocRule) map[string]any {
 		}
 		conds = append(conds, m)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"name": r.Name, "priority": r.Priority, "enabled": r.Enabled, "conditions": conds,
 		"dept": r.DeptName, "dept_id": r.DeptID, "description": r.Description,
 	}
+	if r.ShareMode != ShareSingle {
+		shares := make([]any, 0, len(r.Shares))
+		for _, sh := range r.Shares {
+			shares = append(shares, map[string]any{"dept": sh.DeptName, "dept_id": sh.DeptID, "weight": sh.Weight})
+		}
+		out["share_mode"], out["shares"] = r.ShareMode, shares
+	}
+	return out
 }
 
 // Preview 预览一组条件能命中多少已有资源。

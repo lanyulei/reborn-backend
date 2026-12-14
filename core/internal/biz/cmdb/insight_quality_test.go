@@ -23,7 +23,7 @@ func (c *countingOverview) Quality(context.Context, OverviewFilter, time.Time) (
 func TestInsightUsecase_QualityCache(t *testing.T) {
 	t.Parallel()
 	repo := &countingOverview{}
-	uc := NewInsightUsecase(nil, nil, repo, nil, nil, nil)
+	uc := NewInsightUsecase(InsightDeps{Overview: repo})
 	ctx := context.Background()
 	a1, err := uc.Quality(ctx, OverviewFilter{})
 	if err != nil {
@@ -45,7 +45,7 @@ func TestInsightUsecase_QualityCache(t *testing.T) {
 	}
 	// 并发未命中合并为一次计算。
 	slow := &slowOverview{release: make(chan struct{})}
-	uc2 := NewInsightUsecase(nil, nil, slow, nil, nil, nil)
+	uc2 := NewInsightUsecase(InsightDeps{Overview: slow})
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)
@@ -87,7 +87,7 @@ func (s *slowOverview) Quality(context.Context, OverviewFilter, time.Time) ([]*Q
 func TestInsightUsecase_OverviewCache(t *testing.T) {
 	t.Parallel()
 	repo := &countingStats{}
-	uc := NewInsightUsecase(nil, nil, repo, nil, nil, nil)
+	uc := NewInsightUsecase(InsightDeps{Overview: repo})
 	ctx := context.Background()
 	a1, err := uc.Overview(ctx, OverviewFilter{}, 7, "")
 	if err != nil {

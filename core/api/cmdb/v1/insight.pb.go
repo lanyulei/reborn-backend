@@ -411,6 +411,620 @@ func (x *UpdateModelGroupResponse) GetGroup() *CmdbModelGroup {
 	return nil
 }
 
+// CmdbEnv 环境字典的一项。
+type CmdbEnv struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// code 环境标识（资源、采集源、容器集群「环境」字段的取值，原样匹配）。
+	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	// name 展示名。
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// sort 展示顺序（升序）。
+	Sort int32 `protobuf:"varint,3,opt,name=sort,proto3" json:"sort,omitempty"`
+	// enabled 是否启用：停用后不再作为候选项，严格模式下不能再选；已有资源不受影响。
+	Enabled bool `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// ci_count 使用该环境的未删除资源数。
+	CiCount int64 `protobuf:"varint,5,opt,name=ci_count,json=ciCount,proto3" json:"ci_count,omitempty"`
+	// source_count 使用该环境的采集源数。
+	SourceCount int64 `protobuf:"varint,6,opt,name=source_count,json=sourceCount,proto3" json:"source_count,omitempty"`
+	// cluster_count 使用该环境的容器集群数。
+	ClusterCount  int64 `protobuf:"varint,7,opt,name=cluster_count,json=clusterCount,proto3" json:"cluster_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CmdbEnv) Reset() {
+	*x = CmdbEnv{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CmdbEnv) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CmdbEnv) ProtoMessage() {}
+
+func (x *CmdbEnv) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CmdbEnv.ProtoReflect.Descriptor instead.
+func (*CmdbEnv) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CmdbEnv) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *CmdbEnv) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CmdbEnv) GetSort() int32 {
+	if x != nil {
+		return x.Sort
+	}
+	return 0
+}
+
+func (x *CmdbEnv) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *CmdbEnv) GetCiCount() int64 {
+	if x != nil {
+		return x.CiCount
+	}
+	return 0
+}
+
+func (x *CmdbEnv) GetSourceCount() int64 {
+	if x != nil {
+		return x.SourceCount
+	}
+	return 0
+}
+
+func (x *CmdbEnv) GetClusterCount() int64 {
+	if x != nil {
+		return x.ClusterCount
+	}
+	return 0
+}
+
+// ListEnvsRequest 查询环境字典请求。
+type ListEnvsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// enabled_only 只返回启用项（录入表单的候选）；缺省全部。
+	EnabledOnly   bool `protobuf:"varint,1,opt,name=enabled_only,json=enabledOnly,proto3" json:"enabled_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListEnvsRequest) Reset() {
+	*x = ListEnvsRequest{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListEnvsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListEnvsRequest) ProtoMessage() {}
+
+func (x *ListEnvsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListEnvsRequest.ProtoReflect.Descriptor instead.
+func (*ListEnvsRequest) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ListEnvsRequest) GetEnabledOnly() bool {
+	if x != nil {
+		return x.EnabledOnly
+	}
+	return false
+}
+
+// ListEnvsResponse 查询环境字典响应。
+type ListEnvsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 全部环境。
+	Items []*CmdbEnv `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// strict 当前是否为严格模式（cmdb.env_strict）：资源与采集源的环境必须取自启用项。
+	Strict        bool `protobuf:"varint,2,opt,name=strict,proto3" json:"strict,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListEnvsResponse) Reset() {
+	*x = ListEnvsResponse{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListEnvsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListEnvsResponse) ProtoMessage() {}
+
+func (x *ListEnvsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListEnvsResponse.ProtoReflect.Descriptor instead.
+func (*ListEnvsResponse) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ListEnvsResponse) GetItems() []*CmdbEnv {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListEnvsResponse) GetStrict() bool {
+	if x != nil {
+		return x.Strict
+	}
+	return false
+}
+
+// CreateEnvRequest 新增环境请求。
+type CreateEnvRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// code 环境标识：1-32 位，不含空白字符；创建后不能修改。
+	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	// name 展示名，1-64 位。
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// sort 展示顺序，缺省 500。
+	Sort          *int32 `protobuf:"varint,3,opt,name=sort,proto3,oneof" json:"sort,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateEnvRequest) Reset() {
+	*x = CreateEnvRequest{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateEnvRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateEnvRequest) ProtoMessage() {}
+
+func (x *CreateEnvRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateEnvRequest.ProtoReflect.Descriptor instead.
+func (*CreateEnvRequest) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *CreateEnvRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *CreateEnvRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateEnvRequest) GetSort() int32 {
+	if x != nil && x.Sort != nil {
+		return *x.Sort
+	}
+	return 0
+}
+
+// CreateEnvResponse 新增环境响应。
+type CreateEnvResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// env 创建后的环境。
+	Env           *CmdbEnv `protobuf:"bytes,1,opt,name=env,proto3" json:"env,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateEnvResponse) Reset() {
+	*x = CreateEnvResponse{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateEnvResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateEnvResponse) ProtoMessage() {}
+
+func (x *CreateEnvResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateEnvResponse.ProtoReflect.Descriptor instead.
+func (*CreateEnvResponse) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *CreateEnvResponse) GetEnv() *CmdbEnv {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+// UpdateEnvRequest 更新环境请求；未传字段不更新。
+type UpdateEnvRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// code 目标环境标识。
+	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	// name 展示名。
+	Name *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// sort 展示顺序。
+	Sort *int32 `protobuf:"varint,3,opt,name=sort,proto3,oneof" json:"sort,omitempty"`
+	// enabled 是否启用。
+	Enabled       *bool `protobuf:"varint,4,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateEnvRequest) Reset() {
+	*x = UpdateEnvRequest{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateEnvRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateEnvRequest) ProtoMessage() {}
+
+func (x *UpdateEnvRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateEnvRequest.ProtoReflect.Descriptor instead.
+func (*UpdateEnvRequest) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *UpdateEnvRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *UpdateEnvRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *UpdateEnvRequest) GetSort() int32 {
+	if x != nil && x.Sort != nil {
+		return *x.Sort
+	}
+	return 0
+}
+
+func (x *UpdateEnvRequest) GetEnabled() bool {
+	if x != nil && x.Enabled != nil {
+		return *x.Enabled
+	}
+	return false
+}
+
+// UpdateEnvResponse 更新环境响应。
+type UpdateEnvResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// env 更新后的环境。
+	Env           *CmdbEnv `protobuf:"bytes,1,opt,name=env,proto3" json:"env,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateEnvResponse) Reset() {
+	*x = UpdateEnvResponse{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateEnvResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateEnvResponse) ProtoMessage() {}
+
+func (x *UpdateEnvResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateEnvResponse.ProtoReflect.Descriptor instead.
+func (*UpdateEnvResponse) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *UpdateEnvResponse) GetEnv() *CmdbEnv {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+// DeleteEnvRequest 删除环境请求。
+type DeleteEnvRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// code 目标环境标识。
+	Code          string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteEnvRequest) Reset() {
+	*x = DeleteEnvRequest{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteEnvRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteEnvRequest) ProtoMessage() {}
+
+func (x *DeleteEnvRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteEnvRequest.ProtoReflect.Descriptor instead.
+func (*DeleteEnvRequest) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *DeleteEnvRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+// DeleteEnvResponse 删除环境响应。
+type DeleteEnvResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteEnvResponse) Reset() {
+	*x = DeleteEnvResponse{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteEnvResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteEnvResponse) ProtoMessage() {}
+
+func (x *DeleteEnvResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteEnvResponse.ProtoReflect.Descriptor instead.
+func (*DeleteEnvResponse) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{15}
+}
+
+// ListTagSuggestionsRequest 查询标签候选请求。
+type ListTagSuggestionsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// model_code 模型编码；为空 = 全部模型。
+	ModelCode string `protobuf:"bytes,1,opt,name=model_code,json=modelCode,proto3" json:"model_code,omitempty"`
+	// keyword 标签前缀（可选，区分大小写）。
+	Keyword       string `protobuf:"bytes,2,opt,name=keyword,proto3" json:"keyword,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTagSuggestionsRequest) Reset() {
+	*x = ListTagSuggestionsRequest{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTagSuggestionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTagSuggestionsRequest) ProtoMessage() {}
+
+func (x *ListTagSuggestionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTagSuggestionsRequest.ProtoReflect.Descriptor instead.
+func (*ListTagSuggestionsRequest) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListTagSuggestionsRequest) GetModelCode() string {
+	if x != nil {
+		return x.ModelCode
+	}
+	return ""
+}
+
+func (x *ListTagSuggestionsRequest) GetKeyword() string {
+	if x != nil {
+		return x.Keyword
+	}
+	return ""
+}
+
+// ListTagSuggestionsResponse 查询标签候选响应。
+type ListTagSuggestionsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// tags 按使用次数降序的标签，至多 50 个。
+	Tags          []string `protobuf:"bytes,1,rep,name=tags,proto3" json:"tags,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTagSuggestionsResponse) Reset() {
+	*x = ListTagSuggestionsResponse{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTagSuggestionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTagSuggestionsResponse) ProtoMessage() {}
+
+func (x *ListTagSuggestionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTagSuggestionsResponse.ProtoReflect.Descriptor instead.
+func (*ListTagSuggestionsResponse) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ListTagSuggestionsResponse) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
 // DeleteModelGroupRequest 删除模型分组请求。
 type DeleteModelGroupRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -422,7 +1036,7 @@ type DeleteModelGroupRequest struct {
 
 func (x *DeleteModelGroupRequest) Reset() {
 	*x = DeleteModelGroupRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[7]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -434,7 +1048,7 @@ func (x *DeleteModelGroupRequest) String() string {
 func (*DeleteModelGroupRequest) ProtoMessage() {}
 
 func (x *DeleteModelGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[7]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -447,7 +1061,7 @@ func (x *DeleteModelGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteModelGroupRequest.ProtoReflect.Descriptor instead.
 func (*DeleteModelGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{7}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DeleteModelGroupRequest) GetCode() string {
@@ -466,7 +1080,7 @@ type DeleteModelGroupResponse struct {
 
 func (x *DeleteModelGroupResponse) Reset() {
 	*x = DeleteModelGroupResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[8]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -478,7 +1092,7 @@ func (x *DeleteModelGroupResponse) String() string {
 func (*DeleteModelGroupResponse) ProtoMessage() {}
 
 func (x *DeleteModelGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[8]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -491,7 +1105,7 @@ func (x *DeleteModelGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteModelGroupResponse.ProtoReflect.Descriptor instead.
 func (*DeleteModelGroupResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{8}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{19}
 }
 
 // ListFavoritesRequest 查询收藏请求。
@@ -503,7 +1117,7 @@ type ListFavoritesRequest struct {
 
 func (x *ListFavoritesRequest) Reset() {
 	*x = ListFavoritesRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[9]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +1129,7 @@ func (x *ListFavoritesRequest) String() string {
 func (*ListFavoritesRequest) ProtoMessage() {}
 
 func (x *ListFavoritesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[9]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +1142,7 @@ func (x *ListFavoritesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFavoritesRequest.ProtoReflect.Descriptor instead.
 func (*ListFavoritesRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{9}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{20}
 }
 
 // ListFavoritesResponse 查询收藏响应。
@@ -542,7 +1156,7 @@ type ListFavoritesResponse struct {
 
 func (x *ListFavoritesResponse) Reset() {
 	*x = ListFavoritesResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[10]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -554,7 +1168,7 @@ func (x *ListFavoritesResponse) String() string {
 func (*ListFavoritesResponse) ProtoMessage() {}
 
 func (x *ListFavoritesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[10]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -567,7 +1181,7 @@ func (x *ListFavoritesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFavoritesResponse.ProtoReflect.Descriptor instead.
 func (*ListFavoritesResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{10}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListFavoritesResponse) GetModelCodes() []string {
@@ -590,7 +1204,7 @@ type SetFavoriteRequest struct {
 
 func (x *SetFavoriteRequest) Reset() {
 	*x = SetFavoriteRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[11]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -602,7 +1216,7 @@ func (x *SetFavoriteRequest) String() string {
 func (*SetFavoriteRequest) ProtoMessage() {}
 
 func (x *SetFavoriteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[11]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -615,7 +1229,7 @@ func (x *SetFavoriteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetFavoriteRequest.ProtoReflect.Descriptor instead.
 func (*SetFavoriteRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{11}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SetFavoriteRequest) GetModelCode() string {
@@ -641,7 +1255,7 @@ type SetFavoriteResponse struct {
 
 func (x *SetFavoriteResponse) Reset() {
 	*x = SetFavoriteResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[12]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -653,7 +1267,7 @@ func (x *SetFavoriteResponse) String() string {
 func (*SetFavoriteResponse) ProtoMessage() {}
 
 func (x *SetFavoriteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[12]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -666,7 +1280,7 @@ func (x *SetFavoriteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetFavoriteResponse.ProtoReflect.Descriptor instead.
 func (*SetFavoriteResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{12}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{23}
 }
 
 // OverviewCount 一个维度取值上的资源数。
@@ -684,7 +1298,7 @@ type OverviewCount struct {
 
 func (x *OverviewCount) Reset() {
 	*x = OverviewCount{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[13]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -696,7 +1310,7 @@ func (x *OverviewCount) String() string {
 func (*OverviewCount) ProtoMessage() {}
 
 func (x *OverviewCount) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[13]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -709,7 +1323,7 @@ func (x *OverviewCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverviewCount.ProtoReflect.Descriptor instead.
 func (*OverviewCount) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{13}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *OverviewCount) GetKey() string {
@@ -748,7 +1362,7 @@ type OverviewTrendPoint struct {
 
 func (x *OverviewTrendPoint) Reset() {
 	*x = OverviewTrendPoint{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[14]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -760,7 +1374,7 @@ func (x *OverviewTrendPoint) String() string {
 func (*OverviewTrendPoint) ProtoMessage() {}
 
 func (x *OverviewTrendPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[14]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -773,7 +1387,7 @@ func (x *OverviewTrendPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverviewTrendPoint.ProtoReflect.Descriptor instead.
 func (*OverviewTrendPoint) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{14}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *OverviewTrendPoint) GetDate() string {
@@ -810,7 +1424,7 @@ type GetOverviewRequest struct {
 
 func (x *GetOverviewRequest) Reset() {
 	*x = GetOverviewRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[15]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -822,7 +1436,7 @@ func (x *GetOverviewRequest) String() string {
 func (*GetOverviewRequest) ProtoMessage() {}
 
 func (x *GetOverviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[15]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -835,7 +1449,7 @@ func (x *GetOverviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOverviewRequest.ProtoReflect.Descriptor instead.
 func (*GetOverviewRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{15}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *GetOverviewRequest) GetDays() int32 {
@@ -881,7 +1495,7 @@ type GetOverviewResponse struct {
 
 func (x *GetOverviewResponse) Reset() {
 	*x = GetOverviewResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[16]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -893,7 +1507,7 @@ func (x *GetOverviewResponse) String() string {
 func (*GetOverviewResponse) ProtoMessage() {}
 
 func (x *GetOverviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[16]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -906,7 +1520,7 @@ func (x *GetOverviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOverviewResponse.ProtoReflect.Descriptor instead.
 func (*GetOverviewResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{16}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GetOverviewResponse) GetModelCount() int64 {
@@ -992,7 +1606,7 @@ type CIView struct {
 
 func (x *CIView) Reset() {
 	*x = CIView{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[17]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +1618,7 @@ func (x *CIView) String() string {
 func (*CIView) ProtoMessage() {}
 
 func (x *CIView) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[17]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,7 +1631,7 @@ func (x *CIView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CIView.ProtoReflect.Descriptor instead.
 func (*CIView) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{17}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CIView) GetName() string {
@@ -1045,7 +1659,7 @@ type ListCIViewsRequest struct {
 
 func (x *ListCIViewsRequest) Reset() {
 	*x = ListCIViewsRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[18]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1057,7 +1671,7 @@ func (x *ListCIViewsRequest) String() string {
 func (*ListCIViewsRequest) ProtoMessage() {}
 
 func (x *ListCIViewsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[18]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1070,7 +1684,7 @@ func (x *ListCIViewsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCIViewsRequest.ProtoReflect.Descriptor instead.
 func (*ListCIViewsRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{18}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListCIViewsRequest) GetModelCode() string {
@@ -1091,7 +1705,7 @@ type ListCIViewsResponse struct {
 
 func (x *ListCIViewsResponse) Reset() {
 	*x = ListCIViewsResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[19]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1103,7 +1717,7 @@ func (x *ListCIViewsResponse) String() string {
 func (*ListCIViewsResponse) ProtoMessage() {}
 
 func (x *ListCIViewsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[19]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1116,7 +1730,7 @@ func (x *ListCIViewsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCIViewsResponse.ProtoReflect.Descriptor instead.
 func (*ListCIViewsResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{19}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListCIViewsResponse) GetItems() []*CIView {
@@ -1141,7 +1755,7 @@ type SaveCIViewRequest struct {
 
 func (x *SaveCIViewRequest) Reset() {
 	*x = SaveCIViewRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[20]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1767,7 @@ func (x *SaveCIViewRequest) String() string {
 func (*SaveCIViewRequest) ProtoMessage() {}
 
 func (x *SaveCIViewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[20]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1780,7 @@ func (x *SaveCIViewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveCIViewRequest.ProtoReflect.Descriptor instead.
 func (*SaveCIViewRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{20}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SaveCIViewRequest) GetModelCode() string {
@@ -1199,7 +1813,7 @@ type SaveCIViewResponse struct {
 
 func (x *SaveCIViewResponse) Reset() {
 	*x = SaveCIViewResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[21]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1211,7 +1825,7 @@ func (x *SaveCIViewResponse) String() string {
 func (*SaveCIViewResponse) ProtoMessage() {}
 
 func (x *SaveCIViewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[21]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1224,7 +1838,7 @@ func (x *SaveCIViewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveCIViewResponse.ProtoReflect.Descriptor instead.
 func (*SaveCIViewResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{21}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{32}
 }
 
 // DeleteCIViewRequest 删除视图请求。
@@ -1240,7 +1854,7 @@ type DeleteCIViewRequest struct {
 
 func (x *DeleteCIViewRequest) Reset() {
 	*x = DeleteCIViewRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[22]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1252,7 +1866,7 @@ func (x *DeleteCIViewRequest) String() string {
 func (*DeleteCIViewRequest) ProtoMessage() {}
 
 func (x *DeleteCIViewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[22]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1265,7 +1879,7 @@ func (x *DeleteCIViewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCIViewRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCIViewRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{22}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *DeleteCIViewRequest) GetModelCode() string {
@@ -1291,7 +1905,7 @@ type DeleteCIViewResponse struct {
 
 func (x *DeleteCIViewResponse) Reset() {
 	*x = DeleteCIViewResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[23]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1303,7 +1917,7 @@ func (x *DeleteCIViewResponse) String() string {
 func (*DeleteCIViewResponse) ProtoMessage() {}
 
 func (x *DeleteCIViewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[23]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1316,7 +1930,7 @@ func (x *DeleteCIViewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCIViewResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCIViewResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{23}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{34}
 }
 
 // GetQualityRequest 查询数据质量请求。
@@ -1328,7 +1942,7 @@ type GetQualityRequest struct {
 
 func (x *GetQualityRequest) Reset() {
 	*x = GetQualityRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[24]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1340,7 +1954,7 @@ func (x *GetQualityRequest) String() string {
 func (*GetQualityRequest) ProtoMessage() {}
 
 func (x *GetQualityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[24]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1353,7 +1967,7 @@ func (x *GetQualityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetQualityRequest.ProtoReflect.Descriptor instead.
 func (*GetQualityRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{24}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{35}
 }
 
 // QualityRow 一个模型的数据质量计数。
@@ -1381,7 +1995,7 @@ type QualityRow struct {
 
 func (x *QualityRow) Reset() {
 	*x = QualityRow{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[25]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1393,7 +2007,7 @@ func (x *QualityRow) String() string {
 func (*QualityRow) ProtoMessage() {}
 
 func (x *QualityRow) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[25]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1406,7 +2020,7 @@ func (x *QualityRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityRow.ProtoReflect.Descriptor instead.
 func (*QualityRow) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{25}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *QualityRow) GetModelCode() string {
@@ -1465,20 +2079,133 @@ func (x *QualityRow) GetOutdated() int64 {
 	return 0
 }
 
+// UnregisteredTarget 在监控里出现（最近 unregistered_days 天内告过警）、CMDB 里没有登记的对象。
+type UnregisteredTarget struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// label 取值来自告警的哪个标签（instance / ident / 规则自定义的标签）。
+	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	// value 归一后的取值（地址或名称：去首尾空白、小写、去端口）。
+	Value string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	// by_name 按资源名称核对；false = 按属性 attr 核对（登记时把取值填进这个属性）。
+	ByName bool `protobuf:"varint,3,opt,name=by_name,json=byName,proto3" json:"by_name,omitempty"`
+	// attr 核对的属性编码（by_name = false 时有值，缺省 ip）。
+	Attr string `protobuf:"bytes,4,opt,name=attr,proto3" json:"attr,omitempty"`
+	// alerts 回看期内涉及的告警数。
+	Alerts int64 `protobuf:"varint,5,opt,name=alerts,proto3" json:"alerts,omitempty"`
+	// rule_names 涉及的规则名（至多 5 个）。
+	RuleNames []string `protobuf:"bytes,6,rep,name=rule_names,json=ruleNames,proto3" json:"rule_names,omitempty"`
+	// first_time / last_time 最早与最近一次告警时间。
+	FirstTime     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=first_time,json=firstTime,proto3" json:"first_time,omitempty"`
+	LastTime      *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last_time,json=lastTime,proto3" json:"last_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnregisteredTarget) Reset() {
+	*x = UnregisteredTarget{}
+	mi := &file_cmdb_v1_insight_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnregisteredTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnregisteredTarget) ProtoMessage() {}
+
+func (x *UnregisteredTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_insight_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnregisteredTarget.ProtoReflect.Descriptor instead.
+func (*UnregisteredTarget) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *UnregisteredTarget) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *UnregisteredTarget) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *UnregisteredTarget) GetByName() bool {
+	if x != nil {
+		return x.ByName
+	}
+	return false
+}
+
+func (x *UnregisteredTarget) GetAttr() string {
+	if x != nil {
+		return x.Attr
+	}
+	return ""
+}
+
+func (x *UnregisteredTarget) GetAlerts() int64 {
+	if x != nil {
+		return x.Alerts
+	}
+	return 0
+}
+
+func (x *UnregisteredTarget) GetRuleNames() []string {
+	if x != nil {
+		return x.RuleNames
+	}
+	return nil
+}
+
+func (x *UnregisteredTarget) GetFirstTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstTime
+	}
+	return nil
+}
+
+func (x *UnregisteredTarget) GetLastTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastTime
+	}
+	return nil
+}
+
 // GetQualityResponse 查询数据质量响应。
 type GetQualityResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// items 按模型（有在册资源的），问题总数降序。
 	Items []*QualityRow `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
 	// outdated_days "长期未更新"的天数阈值。
-	OutdatedDays  int32 `protobuf:"varint,2,opt,name=outdated_days,json=outdatedDays,proto3" json:"outdated_days,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OutdatedDays int32 `protobuf:"varint,2,opt,name=outdated_days,json=outdatedDays,proto3" json:"outdated_days,omitempty"`
+	// unregistered 登记完整性核对：在监控里出现、CMDB 里没有登记的对象（告警多的在前，至多 200 个；
+	// 监控模块未部署或没有告警时为空）。不受数据范围约束。
+	Unregistered []*UnregisteredTarget `protobuf:"bytes,3,rep,name=unregistered,proto3" json:"unregistered,omitempty"`
+	// unregistered_days 核对回看的天数。
+	UnregisteredDays int32 `protobuf:"varint,4,opt,name=unregistered_days,json=unregisteredDays,proto3" json:"unregistered_days,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetQualityResponse) Reset() {
 	*x = GetQualityResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[26]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1490,7 +2217,7 @@ func (x *GetQualityResponse) String() string {
 func (*GetQualityResponse) ProtoMessage() {}
 
 func (x *GetQualityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[26]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1503,7 +2230,7 @@ func (x *GetQualityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetQualityResponse.ProtoReflect.Descriptor instead.
 func (*GetQualityResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{26}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetQualityResponse) GetItems() []*QualityRow {
@@ -1516,6 +2243,20 @@ func (x *GetQualityResponse) GetItems() []*QualityRow {
 func (x *GetQualityResponse) GetOutdatedDays() int32 {
 	if x != nil {
 		return x.OutdatedDays
+	}
+	return 0
+}
+
+func (x *GetQualityResponse) GetUnregistered() []*UnregisteredTarget {
+	if x != nil {
+		return x.Unregistered
+	}
+	return nil
+}
+
+func (x *GetQualityResponse) GetUnregisteredDays() int32 {
+	if x != nil {
+		return x.UnregisteredDays
 	}
 	return 0
 }
@@ -1549,7 +2290,7 @@ type CmdbSchemaAudit struct {
 
 func (x *CmdbSchemaAudit) Reset() {
 	*x = CmdbSchemaAudit{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[27]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1561,7 +2302,7 @@ func (x *CmdbSchemaAudit) String() string {
 func (*CmdbSchemaAudit) ProtoMessage() {}
 
 func (x *CmdbSchemaAudit) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[27]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1574,7 +2315,7 @@ func (x *CmdbSchemaAudit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CmdbSchemaAudit.ProtoReflect.Descriptor instead.
 func (*CmdbSchemaAudit) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{27}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *CmdbSchemaAudit) GetId() string {
@@ -1675,7 +2416,7 @@ type ListSchemaAuditRequest struct {
 
 func (x *ListSchemaAuditRequest) Reset() {
 	*x = ListSchemaAuditRequest{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[28]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1687,7 +2428,7 @@ func (x *ListSchemaAuditRequest) String() string {
 func (*ListSchemaAuditRequest) ProtoMessage() {}
 
 func (x *ListSchemaAuditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[28]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1700,7 +2441,7 @@ func (x *ListSchemaAuditRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSchemaAuditRequest.ProtoReflect.Descriptor instead.
 func (*ListSchemaAuditRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{28}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListSchemaAuditRequest) GetPage() int64 {
@@ -1786,7 +2527,7 @@ type ListSchemaAuditResponse struct {
 
 func (x *ListSchemaAuditResponse) Reset() {
 	*x = ListSchemaAuditResponse{}
-	mi := &file_cmdb_v1_insight_proto_msgTypes[29]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1798,7 +2539,7 @@ func (x *ListSchemaAuditResponse) String() string {
 func (*ListSchemaAuditResponse) ProtoMessage() {}
 
 func (x *ListSchemaAuditResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_insight_proto_msgTypes[29]
+	mi := &file_cmdb_v1_insight_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1811,7 +2552,7 @@ func (x *ListSchemaAuditResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSchemaAuditResponse.ProtoReflect.Descriptor instead.
 func (*ListSchemaAuditResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{29}
+	return file_cmdb_v1_insight_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListSchemaAuditResponse) GetItems() []*CmdbSchemaAudit {
@@ -1857,7 +2598,47 @@ const file_cmdb_v1_insight_proto_rawDesc = "" +
 	"\x05_nameB\a\n" +
 	"\x05_sort\"I\n" +
 	"\x18UpdateModelGroupResponse\x12-\n" +
-	"\x05group\x18\x01 \x01(\v2\x17.cmdb.v1.CmdbModelGroupR\x05group\"8\n" +
+	"\x05group\x18\x01 \x01(\v2\x17.cmdb.v1.CmdbModelGroupR\x05group\"\xc2\x01\n" +
+	"\aCmdbEnv\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04sort\x18\x03 \x01(\x05R\x04sort\x12\x18\n" +
+	"\aenabled\x18\x04 \x01(\bR\aenabled\x12\x19\n" +
+	"\bci_count\x18\x05 \x01(\x03R\aciCount\x12!\n" +
+	"\fsource_count\x18\x06 \x01(\x03R\vsourceCount\x12#\n" +
+	"\rcluster_count\x18\a \x01(\x03R\fclusterCount\"4\n" +
+	"\x0fListEnvsRequest\x12!\n" +
+	"\fenabled_only\x18\x01 \x01(\bR\venabledOnly\"R\n" +
+	"\x10ListEnvsResponse\x12&\n" +
+	"\x05items\x18\x01 \x03(\v2\x10.cmdb.v1.CmdbEnvR\x05items\x12\x16\n" +
+	"\x06strict\x18\x02 \x01(\bR\x06strict\"\x8a\x01\n" +
+	"\x10CreateEnvRequest\x12(\n" +
+	"\x04code\x18\x01 \x01(\tB\x14\xbaH\x11r\x0f2\r^[^\\s]{1,32}$R\x04code\x12\x1d\n" +
+	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12$\n" +
+	"\x04sort\x18\x03 \x01(\x05B\v\xbaH\b\x1a\x06\x18\xa0\x8d\x06(\x00H\x00R\x04sort\x88\x01\x01B\a\n" +
+	"\x05_sort\"7\n" +
+	"\x11CreateEnvResponse\x12\"\n" +
+	"\x03env\x18\x01 \x01(\v2\x10.cmdb.v1.CmdbEnvR\x03env\"\xb8\x01\n" +
+	"\x10UpdateEnvRequest\x12\x1d\n" +
+	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\x04code\x12\"\n" +
+	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@H\x00R\x04name\x88\x01\x01\x12$\n" +
+	"\x04sort\x18\x03 \x01(\x05B\v\xbaH\b\x1a\x06\x18\xa0\x8d\x06(\x00H\x01R\x04sort\x88\x01\x01\x12\x1d\n" +
+	"\aenabled\x18\x04 \x01(\bH\x02R\aenabled\x88\x01\x01B\a\n" +
+	"\x05_nameB\a\n" +
+	"\x05_sortB\n" +
+	"\n" +
+	"\b_enabled\"7\n" +
+	"\x11UpdateEnvResponse\x12\"\n" +
+	"\x03env\x18\x01 \x01(\v2\x10.cmdb.v1.CmdbEnvR\x03env\"1\n" +
+	"\x10DeleteEnvRequest\x12\x1d\n" +
+	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\x04code\"\x13\n" +
+	"\x11DeleteEnvResponse\"f\n" +
+	"\x19ListTagSuggestionsRequest\x12&\n" +
+	"\n" +
+	"model_code\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x18@R\tmodelCode\x12!\n" +
+	"\akeyword\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@R\akeyword\"0\n" +
+	"\x1aListTagSuggestionsResponse\x12\x12\n" +
+	"\x04tags\x18\x01 \x03(\tR\x04tags\"8\n" +
 	"\x17DeleteModelGroupRequest\x12\x1d\n" +
 	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04code\"\x1a\n" +
 	"\x18DeleteModelGroupResponse\"\x16\n" +
@@ -1926,10 +2707,23 @@ const file_cmdb_v1_insight_proto_rawDesc = "" +
 	"\bno_owner\x18\x05 \x01(\x03R\anoOwner\x12\x16\n" +
 	"\x06orphan\x18\x06 \x01(\x03R\x06orphan\x12\x14\n" +
 	"\x05stale\x18\a \x01(\x03R\x05stale\x12\x1a\n" +
-	"\boutdated\x18\b \x01(\x03R\boutdated\"d\n" +
+	"\boutdated\x18\b \x01(\x03R\boutdated\"\x98\x02\n" +
+	"\x12UnregisteredTarget\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12\x17\n" +
+	"\aby_name\x18\x03 \x01(\bR\x06byName\x12\x12\n" +
+	"\x04attr\x18\x04 \x01(\tR\x04attr\x12\x16\n" +
+	"\x06alerts\x18\x05 \x01(\x03R\x06alerts\x12\x1d\n" +
+	"\n" +
+	"rule_names\x18\x06 \x03(\tR\truleNames\x129\n" +
+	"\n" +
+	"first_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tfirstTime\x127\n" +
+	"\tlast_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\blastTime\"\xd2\x01\n" +
 	"\x12GetQualityResponse\x12)\n" +
 	"\x05items\x18\x01 \x03(\v2\x13.cmdb.v1.QualityRowR\x05items\x12#\n" +
-	"\routdated_days\x18\x02 \x01(\x05R\foutdatedDays\"\xe0\x02\n" +
+	"\routdated_days\x18\x02 \x01(\x05R\foutdatedDays\x12?\n" +
+	"\funregistered\x18\x03 \x03(\v2\x1b.cmdb.v1.UnregisteredTargetR\funregistered\x12+\n" +
+	"\x11unregistered_days\x18\x04 \x01(\x05R\x10unregisteredDays\"\xe0\x02\n" +
 	"\x0fCmdbSchemaAudit\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vtarget_type\x18\x02 \x01(\tR\n" +
@@ -1974,12 +2768,17 @@ const file_cmdb_v1_insight_proto_rawDesc = "" +
 	"\v_request_id\"_\n" +
 	"\x17ListSchemaAuditResponse\x12.\n" +
 	"\x05items\x18\x01 \x03(\v2\x18.cmdb.v1.CmdbSchemaAuditR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total2\x8f\x10\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total2\x8d\x16\n" +
 	"\x12CmdbInsightService\x12\xae\x01\n" +
 	"\x0fListModelGroups\x12\x1f.cmdb.v1.ListModelGroupsRequest\x1a .cmdb.v1.ListModelGroupsResponse\"X\xc2\xf3\x18\x12查询模型分组\xca\xf3\x18\x1ecmdb.insight.list_model_groups\x82\xd3\xe4\x93\x02\x1a\x12\x18/api/v1/cmdb/model-group\x12\xb5\x01\n" +
 	"\x10CreateModelGroup\x12 .cmdb.v1.CreateModelGroupRequest\x1a!.cmdb.v1.CreateModelGroupResponse\"\\\xc2\xf3\x18\x12创建模型分组\xca\xf3\x18\x1fcmdb.insight.create_model_group\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/cmdb/model-group\x12\xbc\x01\n" +
 	"\x10UpdateModelGroup\x12 .cmdb.v1.UpdateModelGroupRequest\x1a!.cmdb.v1.UpdateModelGroupResponse\"c\xc2\xf3\x18\x12更新模型分组\xca\xf3\x18\x1fcmdb.insight.update_model_group\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/v1/cmdb/model-group/{code}\x12\xb9\x01\n" +
-	"\x10DeleteModelGroup\x12 .cmdb.v1.DeleteModelGroupRequest\x1a!.cmdb.v1.DeleteModelGroupResponse\"`\xc2\xf3\x18\x12删除模型分组\xca\xf3\x18\x1fcmdb.insight.delete_model_group\x82\xd3\xe4\x93\x02!*\x1f/api/v1/cmdb/model-group/{code}\x12\xa5\x01\n" +
+	"\x10DeleteModelGroup\x12 .cmdb.v1.DeleteModelGroupRequest\x1a!.cmdb.v1.DeleteModelGroupResponse\"`\xc2\xf3\x18\x12删除模型分组\xca\xf3\x18\x1fcmdb.insight.delete_model_group\x82\xd3\xe4\x93\x02!*\x1f/api/v1/cmdb/model-group/{code}\x12\x89\x01\n" +
+	"\bListEnvs\x12\x18.cmdb.v1.ListEnvsRequest\x1a\x19.cmdb.v1.ListEnvsResponse\"H\xc2\xf3\x18\x12查询环境字典\xca\xf3\x18\x16cmdb.insight.list_envs\x82\xd3\xe4\x93\x02\x12\x12\x10/api/v1/cmdb/env\x12\x8a\x01\n" +
+	"\tCreateEnv\x12\x19.cmdb.v1.CreateEnvRequest\x1a\x1a.cmdb.v1.CreateEnvResponse\"F\xc2\xf3\x18\f新增环境\xca\xf3\x18\x17cmdb.insight.create_env\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/api/v1/cmdb/env\x12\x91\x01\n" +
+	"\tUpdateEnv\x12\x19.cmdb.v1.UpdateEnvRequest\x1a\x1a.cmdb.v1.UpdateEnvResponse\"M\xc2\xf3\x18\f更新环境\xca\xf3\x18\x17cmdb.insight.update_env\x82\xd3\xe4\x93\x02\x1c:\x01*\x1a\x17/api/v1/cmdb/env/{code}\x12\x8e\x01\n" +
+	"\tDeleteEnv\x12\x19.cmdb.v1.DeleteEnvRequest\x1a\x1a.cmdb.v1.DeleteEnvResponse\"J\xc2\xf3\x18\f删除环境\xca\xf3\x18\x17cmdb.insight.delete_env\x82\xd3\xe4\x93\x02\x19*\x17/api/v1/cmdb/env/{code}\x12\xbd\x01\n" +
+	"\x12ListTagSuggestions\x12\".cmdb.v1.ListTagSuggestionsRequest\x1a#.cmdb.v1.ListTagSuggestionsResponse\"^\xc2\xf3\x18\x12查询标签候选\xca\xf3\x18!cmdb.insight.list_tag_suggestions\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/cmdb/tag-suggestion\x12\xa5\x01\n" +
 	"\rListFavorites\x12\x1d.cmdb.v1.ListFavoritesRequest\x1a\x1e.cmdb.v1.ListFavoritesResponse\"U\xc2\xf3\x18\x15查询收藏的模型\xca\xf3\x18\x1bcmdb.insight.list_favorites\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/cmdb/favorite\x12\xa4\x01\n" +
 	"\vSetFavorite\x12\x1b.cmdb.v1.SetFavoriteRequest\x1a\x1c.cmdb.v1.SetFavoriteResponse\"Z\xc2\xf3\x18\f收藏模型\xca\xf3\x18\x19cmdb.insight.set_favorite\x82\xd3\xe4\x93\x02':\x01*\x1a\"/api/v1/cmdb/favorite/{model_code}\x12\x9d\x01\n" +
 	"\vListCIViews\x12\x1b.cmdb.v1.ListCIViewsRequest\x1a\x1c.cmdb.v1.ListCIViewsResponse\"S\xc2\xf3\x18\x15查询保存的视图\xca\xf3\x18\x1acmdb.insight.list_ci_views\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/cmdb/ci-view\x12\x93\x01\n" +
@@ -2003,88 +2802,116 @@ func file_cmdb_v1_insight_proto_rawDescGZIP() []byte {
 	return file_cmdb_v1_insight_proto_rawDescData
 }
 
-var file_cmdb_v1_insight_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_cmdb_v1_insight_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_cmdb_v1_insight_proto_goTypes = []any{
-	(*CmdbModelGroup)(nil),           // 0: cmdb.v1.CmdbModelGroup
-	(*ListModelGroupsRequest)(nil),   // 1: cmdb.v1.ListModelGroupsRequest
-	(*ListModelGroupsResponse)(nil),  // 2: cmdb.v1.ListModelGroupsResponse
-	(*CreateModelGroupRequest)(nil),  // 3: cmdb.v1.CreateModelGroupRequest
-	(*CreateModelGroupResponse)(nil), // 4: cmdb.v1.CreateModelGroupResponse
-	(*UpdateModelGroupRequest)(nil),  // 5: cmdb.v1.UpdateModelGroupRequest
-	(*UpdateModelGroupResponse)(nil), // 6: cmdb.v1.UpdateModelGroupResponse
-	(*DeleteModelGroupRequest)(nil),  // 7: cmdb.v1.DeleteModelGroupRequest
-	(*DeleteModelGroupResponse)(nil), // 8: cmdb.v1.DeleteModelGroupResponse
-	(*ListFavoritesRequest)(nil),     // 9: cmdb.v1.ListFavoritesRequest
-	(*ListFavoritesResponse)(nil),    // 10: cmdb.v1.ListFavoritesResponse
-	(*SetFavoriteRequest)(nil),       // 11: cmdb.v1.SetFavoriteRequest
-	(*SetFavoriteResponse)(nil),      // 12: cmdb.v1.SetFavoriteResponse
-	(*OverviewCount)(nil),            // 13: cmdb.v1.OverviewCount
-	(*OverviewTrendPoint)(nil),       // 14: cmdb.v1.OverviewTrendPoint
-	(*GetOverviewRequest)(nil),       // 15: cmdb.v1.GetOverviewRequest
-	(*GetOverviewResponse)(nil),      // 16: cmdb.v1.GetOverviewResponse
-	(*CIView)(nil),                   // 17: cmdb.v1.CIView
-	(*ListCIViewsRequest)(nil),       // 18: cmdb.v1.ListCIViewsRequest
-	(*ListCIViewsResponse)(nil),      // 19: cmdb.v1.ListCIViewsResponse
-	(*SaveCIViewRequest)(nil),        // 20: cmdb.v1.SaveCIViewRequest
-	(*SaveCIViewResponse)(nil),       // 21: cmdb.v1.SaveCIViewResponse
-	(*DeleteCIViewRequest)(nil),      // 22: cmdb.v1.DeleteCIViewRequest
-	(*DeleteCIViewResponse)(nil),     // 23: cmdb.v1.DeleteCIViewResponse
-	(*GetQualityRequest)(nil),        // 24: cmdb.v1.GetQualityRequest
-	(*QualityRow)(nil),               // 25: cmdb.v1.QualityRow
-	(*GetQualityResponse)(nil),       // 26: cmdb.v1.GetQualityResponse
-	(*CmdbSchemaAudit)(nil),          // 27: cmdb.v1.CmdbSchemaAudit
-	(*ListSchemaAuditRequest)(nil),   // 28: cmdb.v1.ListSchemaAuditRequest
-	(*ListSchemaAuditResponse)(nil),  // 29: cmdb.v1.ListSchemaAuditResponse
-	(*structpb.Struct)(nil),          // 30: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),    // 31: google.protobuf.Timestamp
+	(*CmdbModelGroup)(nil),             // 0: cmdb.v1.CmdbModelGroup
+	(*ListModelGroupsRequest)(nil),     // 1: cmdb.v1.ListModelGroupsRequest
+	(*ListModelGroupsResponse)(nil),    // 2: cmdb.v1.ListModelGroupsResponse
+	(*CreateModelGroupRequest)(nil),    // 3: cmdb.v1.CreateModelGroupRequest
+	(*CreateModelGroupResponse)(nil),   // 4: cmdb.v1.CreateModelGroupResponse
+	(*UpdateModelGroupRequest)(nil),    // 5: cmdb.v1.UpdateModelGroupRequest
+	(*UpdateModelGroupResponse)(nil),   // 6: cmdb.v1.UpdateModelGroupResponse
+	(*CmdbEnv)(nil),                    // 7: cmdb.v1.CmdbEnv
+	(*ListEnvsRequest)(nil),            // 8: cmdb.v1.ListEnvsRequest
+	(*ListEnvsResponse)(nil),           // 9: cmdb.v1.ListEnvsResponse
+	(*CreateEnvRequest)(nil),           // 10: cmdb.v1.CreateEnvRequest
+	(*CreateEnvResponse)(nil),          // 11: cmdb.v1.CreateEnvResponse
+	(*UpdateEnvRequest)(nil),           // 12: cmdb.v1.UpdateEnvRequest
+	(*UpdateEnvResponse)(nil),          // 13: cmdb.v1.UpdateEnvResponse
+	(*DeleteEnvRequest)(nil),           // 14: cmdb.v1.DeleteEnvRequest
+	(*DeleteEnvResponse)(nil),          // 15: cmdb.v1.DeleteEnvResponse
+	(*ListTagSuggestionsRequest)(nil),  // 16: cmdb.v1.ListTagSuggestionsRequest
+	(*ListTagSuggestionsResponse)(nil), // 17: cmdb.v1.ListTagSuggestionsResponse
+	(*DeleteModelGroupRequest)(nil),    // 18: cmdb.v1.DeleteModelGroupRequest
+	(*DeleteModelGroupResponse)(nil),   // 19: cmdb.v1.DeleteModelGroupResponse
+	(*ListFavoritesRequest)(nil),       // 20: cmdb.v1.ListFavoritesRequest
+	(*ListFavoritesResponse)(nil),      // 21: cmdb.v1.ListFavoritesResponse
+	(*SetFavoriteRequest)(nil),         // 22: cmdb.v1.SetFavoriteRequest
+	(*SetFavoriteResponse)(nil),        // 23: cmdb.v1.SetFavoriteResponse
+	(*OverviewCount)(nil),              // 24: cmdb.v1.OverviewCount
+	(*OverviewTrendPoint)(nil),         // 25: cmdb.v1.OverviewTrendPoint
+	(*GetOverviewRequest)(nil),         // 26: cmdb.v1.GetOverviewRequest
+	(*GetOverviewResponse)(nil),        // 27: cmdb.v1.GetOverviewResponse
+	(*CIView)(nil),                     // 28: cmdb.v1.CIView
+	(*ListCIViewsRequest)(nil),         // 29: cmdb.v1.ListCIViewsRequest
+	(*ListCIViewsResponse)(nil),        // 30: cmdb.v1.ListCIViewsResponse
+	(*SaveCIViewRequest)(nil),          // 31: cmdb.v1.SaveCIViewRequest
+	(*SaveCIViewResponse)(nil),         // 32: cmdb.v1.SaveCIViewResponse
+	(*DeleteCIViewRequest)(nil),        // 33: cmdb.v1.DeleteCIViewRequest
+	(*DeleteCIViewResponse)(nil),       // 34: cmdb.v1.DeleteCIViewResponse
+	(*GetQualityRequest)(nil),          // 35: cmdb.v1.GetQualityRequest
+	(*QualityRow)(nil),                 // 36: cmdb.v1.QualityRow
+	(*UnregisteredTarget)(nil),         // 37: cmdb.v1.UnregisteredTarget
+	(*GetQualityResponse)(nil),         // 38: cmdb.v1.GetQualityResponse
+	(*CmdbSchemaAudit)(nil),            // 39: cmdb.v1.CmdbSchemaAudit
+	(*ListSchemaAuditRequest)(nil),     // 40: cmdb.v1.ListSchemaAuditRequest
+	(*ListSchemaAuditResponse)(nil),    // 41: cmdb.v1.ListSchemaAuditResponse
+	(*structpb.Struct)(nil),            // 42: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),      // 43: google.protobuf.Timestamp
 }
 var file_cmdb_v1_insight_proto_depIdxs = []int32{
 	0,  // 0: cmdb.v1.ListModelGroupsResponse.items:type_name -> cmdb.v1.CmdbModelGroup
 	0,  // 1: cmdb.v1.CreateModelGroupResponse.group:type_name -> cmdb.v1.CmdbModelGroup
 	0,  // 2: cmdb.v1.UpdateModelGroupResponse.group:type_name -> cmdb.v1.CmdbModelGroup
-	13, // 3: cmdb.v1.GetOverviewResponse.by_model:type_name -> cmdb.v1.OverviewCount
-	13, // 4: cmdb.v1.GetOverviewResponse.by_status:type_name -> cmdb.v1.OverviewCount
-	13, // 5: cmdb.v1.GetOverviewResponse.by_env:type_name -> cmdb.v1.OverviewCount
-	13, // 6: cmdb.v1.GetOverviewResponse.by_source:type_name -> cmdb.v1.OverviewCount
-	14, // 7: cmdb.v1.GetOverviewResponse.trend:type_name -> cmdb.v1.OverviewTrendPoint
-	30, // 8: cmdb.v1.CIView.filters:type_name -> google.protobuf.Struct
-	17, // 9: cmdb.v1.ListCIViewsResponse.items:type_name -> cmdb.v1.CIView
-	30, // 10: cmdb.v1.SaveCIViewRequest.filters:type_name -> google.protobuf.Struct
-	25, // 11: cmdb.v1.GetQualityResponse.items:type_name -> cmdb.v1.QualityRow
-	30, // 12: cmdb.v1.CmdbSchemaAudit.diff:type_name -> google.protobuf.Struct
-	31, // 13: cmdb.v1.CmdbSchemaAudit.create_time:type_name -> google.protobuf.Timestamp
-	31, // 14: cmdb.v1.ListSchemaAuditRequest.from:type_name -> google.protobuf.Timestamp
-	31, // 15: cmdb.v1.ListSchemaAuditRequest.to:type_name -> google.protobuf.Timestamp
-	27, // 16: cmdb.v1.ListSchemaAuditResponse.items:type_name -> cmdb.v1.CmdbSchemaAudit
-	1,  // 17: cmdb.v1.CmdbInsightService.ListModelGroups:input_type -> cmdb.v1.ListModelGroupsRequest
-	3,  // 18: cmdb.v1.CmdbInsightService.CreateModelGroup:input_type -> cmdb.v1.CreateModelGroupRequest
-	5,  // 19: cmdb.v1.CmdbInsightService.UpdateModelGroup:input_type -> cmdb.v1.UpdateModelGroupRequest
-	7,  // 20: cmdb.v1.CmdbInsightService.DeleteModelGroup:input_type -> cmdb.v1.DeleteModelGroupRequest
-	9,  // 21: cmdb.v1.CmdbInsightService.ListFavorites:input_type -> cmdb.v1.ListFavoritesRequest
-	11, // 22: cmdb.v1.CmdbInsightService.SetFavorite:input_type -> cmdb.v1.SetFavoriteRequest
-	18, // 23: cmdb.v1.CmdbInsightService.ListCIViews:input_type -> cmdb.v1.ListCIViewsRequest
-	20, // 24: cmdb.v1.CmdbInsightService.SaveCIView:input_type -> cmdb.v1.SaveCIViewRequest
-	22, // 25: cmdb.v1.CmdbInsightService.DeleteCIView:input_type -> cmdb.v1.DeleteCIViewRequest
-	15, // 26: cmdb.v1.CmdbInsightService.GetOverview:input_type -> cmdb.v1.GetOverviewRequest
-	24, // 27: cmdb.v1.CmdbInsightService.GetQuality:input_type -> cmdb.v1.GetQualityRequest
-	28, // 28: cmdb.v1.CmdbInsightService.ListSchemaAudit:input_type -> cmdb.v1.ListSchemaAuditRequest
-	2,  // 29: cmdb.v1.CmdbInsightService.ListModelGroups:output_type -> cmdb.v1.ListModelGroupsResponse
-	4,  // 30: cmdb.v1.CmdbInsightService.CreateModelGroup:output_type -> cmdb.v1.CreateModelGroupResponse
-	6,  // 31: cmdb.v1.CmdbInsightService.UpdateModelGroup:output_type -> cmdb.v1.UpdateModelGroupResponse
-	8,  // 32: cmdb.v1.CmdbInsightService.DeleteModelGroup:output_type -> cmdb.v1.DeleteModelGroupResponse
-	10, // 33: cmdb.v1.CmdbInsightService.ListFavorites:output_type -> cmdb.v1.ListFavoritesResponse
-	12, // 34: cmdb.v1.CmdbInsightService.SetFavorite:output_type -> cmdb.v1.SetFavoriteResponse
-	19, // 35: cmdb.v1.CmdbInsightService.ListCIViews:output_type -> cmdb.v1.ListCIViewsResponse
-	21, // 36: cmdb.v1.CmdbInsightService.SaveCIView:output_type -> cmdb.v1.SaveCIViewResponse
-	23, // 37: cmdb.v1.CmdbInsightService.DeleteCIView:output_type -> cmdb.v1.DeleteCIViewResponse
-	16, // 38: cmdb.v1.CmdbInsightService.GetOverview:output_type -> cmdb.v1.GetOverviewResponse
-	26, // 39: cmdb.v1.CmdbInsightService.GetQuality:output_type -> cmdb.v1.GetQualityResponse
-	29, // 40: cmdb.v1.CmdbInsightService.ListSchemaAudit:output_type -> cmdb.v1.ListSchemaAuditResponse
-	29, // [29:41] is the sub-list for method output_type
-	17, // [17:29] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	7,  // 3: cmdb.v1.ListEnvsResponse.items:type_name -> cmdb.v1.CmdbEnv
+	7,  // 4: cmdb.v1.CreateEnvResponse.env:type_name -> cmdb.v1.CmdbEnv
+	7,  // 5: cmdb.v1.UpdateEnvResponse.env:type_name -> cmdb.v1.CmdbEnv
+	24, // 6: cmdb.v1.GetOverviewResponse.by_model:type_name -> cmdb.v1.OverviewCount
+	24, // 7: cmdb.v1.GetOverviewResponse.by_status:type_name -> cmdb.v1.OverviewCount
+	24, // 8: cmdb.v1.GetOverviewResponse.by_env:type_name -> cmdb.v1.OverviewCount
+	24, // 9: cmdb.v1.GetOverviewResponse.by_source:type_name -> cmdb.v1.OverviewCount
+	25, // 10: cmdb.v1.GetOverviewResponse.trend:type_name -> cmdb.v1.OverviewTrendPoint
+	42, // 11: cmdb.v1.CIView.filters:type_name -> google.protobuf.Struct
+	28, // 12: cmdb.v1.ListCIViewsResponse.items:type_name -> cmdb.v1.CIView
+	42, // 13: cmdb.v1.SaveCIViewRequest.filters:type_name -> google.protobuf.Struct
+	43, // 14: cmdb.v1.UnregisteredTarget.first_time:type_name -> google.protobuf.Timestamp
+	43, // 15: cmdb.v1.UnregisteredTarget.last_time:type_name -> google.protobuf.Timestamp
+	36, // 16: cmdb.v1.GetQualityResponse.items:type_name -> cmdb.v1.QualityRow
+	37, // 17: cmdb.v1.GetQualityResponse.unregistered:type_name -> cmdb.v1.UnregisteredTarget
+	42, // 18: cmdb.v1.CmdbSchemaAudit.diff:type_name -> google.protobuf.Struct
+	43, // 19: cmdb.v1.CmdbSchemaAudit.create_time:type_name -> google.protobuf.Timestamp
+	43, // 20: cmdb.v1.ListSchemaAuditRequest.from:type_name -> google.protobuf.Timestamp
+	43, // 21: cmdb.v1.ListSchemaAuditRequest.to:type_name -> google.protobuf.Timestamp
+	39, // 22: cmdb.v1.ListSchemaAuditResponse.items:type_name -> cmdb.v1.CmdbSchemaAudit
+	1,  // 23: cmdb.v1.CmdbInsightService.ListModelGroups:input_type -> cmdb.v1.ListModelGroupsRequest
+	3,  // 24: cmdb.v1.CmdbInsightService.CreateModelGroup:input_type -> cmdb.v1.CreateModelGroupRequest
+	5,  // 25: cmdb.v1.CmdbInsightService.UpdateModelGroup:input_type -> cmdb.v1.UpdateModelGroupRequest
+	18, // 26: cmdb.v1.CmdbInsightService.DeleteModelGroup:input_type -> cmdb.v1.DeleteModelGroupRequest
+	8,  // 27: cmdb.v1.CmdbInsightService.ListEnvs:input_type -> cmdb.v1.ListEnvsRequest
+	10, // 28: cmdb.v1.CmdbInsightService.CreateEnv:input_type -> cmdb.v1.CreateEnvRequest
+	12, // 29: cmdb.v1.CmdbInsightService.UpdateEnv:input_type -> cmdb.v1.UpdateEnvRequest
+	14, // 30: cmdb.v1.CmdbInsightService.DeleteEnv:input_type -> cmdb.v1.DeleteEnvRequest
+	16, // 31: cmdb.v1.CmdbInsightService.ListTagSuggestions:input_type -> cmdb.v1.ListTagSuggestionsRequest
+	20, // 32: cmdb.v1.CmdbInsightService.ListFavorites:input_type -> cmdb.v1.ListFavoritesRequest
+	22, // 33: cmdb.v1.CmdbInsightService.SetFavorite:input_type -> cmdb.v1.SetFavoriteRequest
+	29, // 34: cmdb.v1.CmdbInsightService.ListCIViews:input_type -> cmdb.v1.ListCIViewsRequest
+	31, // 35: cmdb.v1.CmdbInsightService.SaveCIView:input_type -> cmdb.v1.SaveCIViewRequest
+	33, // 36: cmdb.v1.CmdbInsightService.DeleteCIView:input_type -> cmdb.v1.DeleteCIViewRequest
+	26, // 37: cmdb.v1.CmdbInsightService.GetOverview:input_type -> cmdb.v1.GetOverviewRequest
+	35, // 38: cmdb.v1.CmdbInsightService.GetQuality:input_type -> cmdb.v1.GetQualityRequest
+	40, // 39: cmdb.v1.CmdbInsightService.ListSchemaAudit:input_type -> cmdb.v1.ListSchemaAuditRequest
+	2,  // 40: cmdb.v1.CmdbInsightService.ListModelGroups:output_type -> cmdb.v1.ListModelGroupsResponse
+	4,  // 41: cmdb.v1.CmdbInsightService.CreateModelGroup:output_type -> cmdb.v1.CreateModelGroupResponse
+	6,  // 42: cmdb.v1.CmdbInsightService.UpdateModelGroup:output_type -> cmdb.v1.UpdateModelGroupResponse
+	19, // 43: cmdb.v1.CmdbInsightService.DeleteModelGroup:output_type -> cmdb.v1.DeleteModelGroupResponse
+	9,  // 44: cmdb.v1.CmdbInsightService.ListEnvs:output_type -> cmdb.v1.ListEnvsResponse
+	11, // 45: cmdb.v1.CmdbInsightService.CreateEnv:output_type -> cmdb.v1.CreateEnvResponse
+	13, // 46: cmdb.v1.CmdbInsightService.UpdateEnv:output_type -> cmdb.v1.UpdateEnvResponse
+	15, // 47: cmdb.v1.CmdbInsightService.DeleteEnv:output_type -> cmdb.v1.DeleteEnvResponse
+	17, // 48: cmdb.v1.CmdbInsightService.ListTagSuggestions:output_type -> cmdb.v1.ListTagSuggestionsResponse
+	21, // 49: cmdb.v1.CmdbInsightService.ListFavorites:output_type -> cmdb.v1.ListFavoritesResponse
+	23, // 50: cmdb.v1.CmdbInsightService.SetFavorite:output_type -> cmdb.v1.SetFavoriteResponse
+	30, // 51: cmdb.v1.CmdbInsightService.ListCIViews:output_type -> cmdb.v1.ListCIViewsResponse
+	32, // 52: cmdb.v1.CmdbInsightService.SaveCIView:output_type -> cmdb.v1.SaveCIViewResponse
+	34, // 53: cmdb.v1.CmdbInsightService.DeleteCIView:output_type -> cmdb.v1.DeleteCIViewResponse
+	27, // 54: cmdb.v1.CmdbInsightService.GetOverview:output_type -> cmdb.v1.GetOverviewResponse
+	38, // 55: cmdb.v1.CmdbInsightService.GetQuality:output_type -> cmdb.v1.GetQualityResponse
+	41, // 56: cmdb.v1.CmdbInsightService.ListSchemaAudit:output_type -> cmdb.v1.ListSchemaAuditResponse
+	40, // [40:57] is the sub-list for method output_type
+	23, // [23:40] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_cmdb_v1_insight_proto_init() }
@@ -2094,15 +2921,17 @@ func file_cmdb_v1_insight_proto_init() {
 	}
 	file_cmdb_v1_insight_proto_msgTypes[3].OneofWrappers = []any{}
 	file_cmdb_v1_insight_proto_msgTypes[5].OneofWrappers = []any{}
-	file_cmdb_v1_insight_proto_msgTypes[15].OneofWrappers = []any{}
-	file_cmdb_v1_insight_proto_msgTypes[28].OneofWrappers = []any{}
+	file_cmdb_v1_insight_proto_msgTypes[10].OneofWrappers = []any{}
+	file_cmdb_v1_insight_proto_msgTypes[12].OneofWrappers = []any{}
+	file_cmdb_v1_insight_proto_msgTypes[26].OneofWrappers = []any{}
+	file_cmdb_v1_insight_proto_msgTypes[40].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cmdb_v1_insight_proto_rawDesc), len(file_cmdb_v1_insight_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

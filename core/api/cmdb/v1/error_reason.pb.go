@@ -101,6 +101,16 @@ const (
 	ErrorReason_CMDB_FIELD_IN_USE ErrorReason = 35
 	// CMDB_UNIQUE_RULE_BUSY 该类型有在途的资源写入（如同步对账），规则变更暂不可进行，稍后重试即可，映射 HTTP 409。
 	ErrorReason_CMDB_UNIQUE_RULE_BUSY ErrorReason = 36
+	// CMDB_ENV_NOT_FOUND 环境字典里没有这一项，映射 HTTP 404。
+	ErrorReason_CMDB_ENV_NOT_FOUND ErrorReason = 37
+	// CMDB_ENV_CODE_EXISTS 环境标识已存在，映射 HTTP 409。
+	ErrorReason_CMDB_ENV_CODE_EXISTS ErrorReason = 38
+	// CMDB_ENV_IN_USE 仍有资源 / 采集源 / 容器集群使用这个环境，不可删除，映射 HTTP 409。
+	ErrorReason_CMDB_ENV_IN_USE ErrorReason = 39
+	// CMDB_ENV_UNKNOWN 严格模式（cmdb.env_strict）下环境不在字典里或已停用，映射 HTTP 400。
+	ErrorReason_CMDB_ENV_UNKNOWN ErrorReason = 40
+	// CMDB_SCHEMA_BUNDLE_INVALID 模型定义包不合法（版本不支持 / 编码或取值不合规 / 引用的分组、模型、字段既不在包内也不在本环境），映射 HTTP 400。
+	ErrorReason_CMDB_SCHEMA_BUNDLE_INVALID ErrorReason = 41
 )
 
 // Enum value maps for ErrorReason.
@@ -143,6 +153,11 @@ var (
 		34: "CMDB_UNIQUE_RULE_CONFLICT",
 		35: "CMDB_FIELD_IN_USE",
 		36: "CMDB_UNIQUE_RULE_BUSY",
+		37: "CMDB_ENV_NOT_FOUND",
+		38: "CMDB_ENV_CODE_EXISTS",
+		39: "CMDB_ENV_IN_USE",
+		40: "CMDB_ENV_UNKNOWN",
+		41: "CMDB_SCHEMA_BUNDLE_INVALID",
 	}
 	ErrorReason_value = map[string]int32{
 		"CMDB_UNSPECIFIED":               0,
@@ -182,6 +197,11 @@ var (
 		"CMDB_UNIQUE_RULE_CONFLICT":      34,
 		"CMDB_FIELD_IN_USE":              35,
 		"CMDB_UNIQUE_RULE_BUSY":          36,
+		"CMDB_ENV_NOT_FOUND":             37,
+		"CMDB_ENV_CODE_EXISTS":           38,
+		"CMDB_ENV_IN_USE":                39,
+		"CMDB_ENV_UNKNOWN":               40,
+		"CMDB_SCHEMA_BUNDLE_INVALID":     41,
 	}
 )
 
@@ -216,7 +236,8 @@ var File_cmdb_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_cmdb_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1acmdb/v1/error_reason.proto\x12\acmdb.v1\x1a\x13errors/errors.proto*\xd9\t\n" +
+	"\x1acmdb/v1/error_reason.proto\x12\acmdb.v1\x1a\x13errors/errors.proto*\xf4\n" +
+	"\n" +
 	"\vErrorReason\x12\x14\n" +
 	"\x10CMDB_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x14CMDB_MODEL_NOT_FOUND\x10\x01\x1a\x04\xa8E\x94\x03\x12 \n" +
@@ -255,7 +276,12 @@ const file_cmdb_v1_error_reason_proto_rawDesc = "" +
 	"\x17CMDB_UNIQUE_RULE_EXISTS\x10!\x1a\x04\xa8E\x99\x03\x12#\n" +
 	"\x19CMDB_UNIQUE_RULE_CONFLICT\x10\"\x1a\x04\xa8E\x99\x03\x12\x1b\n" +
 	"\x11CMDB_FIELD_IN_USE\x10#\x1a\x04\xa8E\x99\x03\x12\x1f\n" +
-	"\x15CMDB_UNIQUE_RULE_BUSY\x10$\x1a\x04\xa8E\x99\x03\x1a\x04\xa0E\xf4\x03B8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
+	"\x15CMDB_UNIQUE_RULE_BUSY\x10$\x1a\x04\xa8E\x99\x03\x12\x1c\n" +
+	"\x12CMDB_ENV_NOT_FOUND\x10%\x1a\x04\xa8E\x94\x03\x12\x1e\n" +
+	"\x14CMDB_ENV_CODE_EXISTS\x10&\x1a\x04\xa8E\x99\x03\x12\x19\n" +
+	"\x0fCMDB_ENV_IN_USE\x10'\x1a\x04\xa8E\x99\x03\x12\x1a\n" +
+	"\x10CMDB_ENV_UNKNOWN\x10(\x1a\x04\xa8E\x90\x03\x12$\n" +
+	"\x1aCMDB_SCHEMA_BUNDLE_INVALID\x10)\x1a\x04\xa8E\x90\x03\x1a\x04\xa0E\xf4\x03B8Z6github.com/lanyulei/reborn/backend/core/api/cmdb/v1;v1b\x06proto3"
 
 var (
 	file_cmdb_v1_error_reason_proto_rawDescOnce sync.Once

@@ -103,15 +103,17 @@ message CostAccountSpec {
     min_len: 1
     max_len: 64
   }];
-  // provider 云厂商：aliyun / tencent 按接口拉取；file 只接受账单文件导入。创建后不可修改。
+  // provider 云厂商：aliyun / tencent / aws / huawei 按接口拉取；file 只接受账单文件导入。创建后不可修改。
   string provider = 2 [(buf.validate.field).string = {
     in: [
       "aliyun",
       "tencent",
+      "aws",
+      "huawei",
       "file"
     ]
   }];
-  // access_key_id AccessKey ID（阿里云）/ SecretId（腾讯云）；file 账号留空。
+  // access_key_id AccessKey ID（阿里云 / 华为云）/ SecretId（腾讯云）/ Access key ID（AWS）；file 账号留空。
   string access_key_id = 3 [(buf.validate.field).string.max_len = 128];
   // currency 账单币种（ISO 4217，大写三位），缺省 CNY。创建后不可修改。
   string currency = 4 [(buf.validate.field).string = {pattern: "^([A-Z]{3})?$"}];
@@ -172,6 +174,8 @@ message ListCostAccountsRequest {
     in: [
       "aliyun",
       "tencent",
+      "aws",
+      "huawei",
       "file"
     ]
   }];

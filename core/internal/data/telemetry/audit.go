@@ -33,8 +33,6 @@ var auditPartitions = dbx.Partitioner{Table: "telemetry_query_audit", Column: "t
 const (
 	// auditPartitionsAhead 预建的未来分区数（当月之外）。
 	auditPartitionsAhead = 2
-	// auditDefaultPurgeBatch 每轮从 DEFAULT 分区里清掉的过期行数上限。
-	auditDefaultPurgeBatch = 10000
 )
 
 // auditInsertColumns 写入的列。不含 time：分区键取列的缺省值 now()（数据库时钟），各实例的时钟偏差不影响落在哪个分区。
@@ -220,15 +218,25 @@ func (r *auditRepo) EnsurePartitions(ctx context.Context, now time.Time) error {
 	return auditPartitions.EnsureAhead(ctx, r.data.Pool, now, auditPartitionsAhead)
 }
 
-// DropPartitionsBefore implements biz.AuditRepo：删除整月都早于 cutoff 的分区；顺带清掉 DEFAULT 分区里早于 cutoff
-// 的行（分区维护失效期间落进去、又已过保留期的行，不会再有分区为它们建出来）。返回删掉的分区数。
+// DropPartitionsBefore implements biz.AuditRepo：删除整月都早于 cutoff 的分区。返回删掉的分区数。
+// 没整月过期的分区（含 DEFAULT 分区）里早于 cutoff 的行由 PurgeBefore 逐批清。
 func (r *auditRepo) DropPartitionsBefore(ctx context.Context, cutoff time.Time) (int, error) {
-	n, err := auditPartitions.DropBefore(ctx, r.data.Pool, cutoff)
+	return auditPartitions.DropBefore(ctx, r.data.Pool, cutoff)
+}
+
+// PurgeBefore implements biz.AuditRepo。从父表删：time < cutoff 落在哪些分区由分区裁剪决定——保留期边界所在的
+// 那个月的分区，以及分区维护失效期间落进 DEFAULT 分区、又已过保留期的行（不会再有分区为它们建出来）。
+// 主键是 (id, time)，用它圈定这一批；两个子句都带 time 条件，分区裁剪才生效。
+func (r *auditRepo) PurgeBefore(ctx context.Context, cutoff time.Time, limit int) (int, error) {
+	if limit <= 0 {
+		return 0, errors.New("purge telemetry query audits: limit must be positive")
+	}
+	tag, err := r.data.Pool.Exec(ctx,
+		`DELETE FROM telemetry_query_audit a
+		 USING (SELECT id, time FROM telemetry_query_audit WHERE time < $1 ORDER BY time LIMIT $2) AS old
+		 WHERE a.id = old.id AND a.time = old.time AND a.time < $1`, cutoff, limit)
 	if err != nil {
-		return n, err
+		return 0, fmt.Errorf("purge telemetry query audits: %w", err)
 	}
-	if _, err := auditPartitions.PurgeDefault(ctx, r.data.Pool, cutoff, auditDefaultPurgeBatch); err != nil {
-		return n, err
-	}
-	return n, nil
+	return int(tag.RowsAffected()), nil
 }

@@ -37,6 +37,26 @@ message Bootstrap {
   Cicd cicd = 13;
   // telemetry 日志链路数据面（backend/telemetry）的接入：地址与内部密钥；addr 为空 = 未部署（查询类接口返回 503）。
   Telemetry telemetry = 14;
+  // cost 成本管理：账单明细的保留期；整段可省略（省略 = 永久保留）。
+  Cost cost = 15;
+  // cmdb 资源管理域配置（环境字典的严格模式）；整段可省略。
+  Cmdb cmdb = 16;
+}
+
+// Cmdb 资源管理域配置；整段可省略。
+message Cmdb {
+  // env_strict 环境字典严格模式：为 true 时资源（新建 / 编辑 / 导入 / 批量编辑）与采集源的「环境」必须是
+  // 环境字典里启用的项，否则 400 CMDB_ENV_UNKNOWN；缺省 false，字典只作为输入时的候选项。
+  // 容器集群的环境不受此约束。打开前请先在模型管理的「环境」页签把在用的环境标识补齐。
+  bool env_strict = 1;
+}
+
+// Cost 成本管理域配置。
+message Cost {
+  // line_retention 账单明细（cost_line，按资源 / 按天的行）的保留期：早于它的整月分区由 core 后台整个删除。
+  // 按天汇总（cost_daily，报表的数据来源）与资源维表不受影响，报表照常；只有资源成本页 / 导出 / 按资源下钻查不到
+  // 被删月份的明细。不配置或 0s = 永久保留；非 0 时不得小于 93 天（三个月），否则启动失败。已锁定的账期不豁免。
+  google.protobuf.Duration line_retention = 1;
 }
 
 // Server 是 HTTP 服务器配置（仅 HTTP 协议；gRPC 已停用）。

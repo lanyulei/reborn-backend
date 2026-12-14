@@ -20,6 +20,7 @@ const _ = http.SupportPackageIsVersion3
 const OperationTelemetryDatasourceServiceCreateTelemetryDatasource = "/telemetry.v1.TelemetryDatasourceService/CreateTelemetryDatasource"
 const OperationTelemetryDatasourceServiceDeleteTelemetryDatasource = "/telemetry.v1.TelemetryDatasourceService/DeleteTelemetryDatasource"
 const OperationTelemetryDatasourceServiceGetTelemetryDatasource = "/telemetry.v1.TelemetryDatasourceService/GetTelemetryDatasource"
+const OperationTelemetryDatasourceServiceListTelemetryDatasourceNames = "/telemetry.v1.TelemetryDatasourceService/ListTelemetryDatasourceNames"
 const OperationTelemetryDatasourceServiceListTelemetryDatasourceOptions = "/telemetry.v1.TelemetryDatasourceService/ListTelemetryDatasourceOptions"
 const OperationTelemetryDatasourceServiceListTelemetryDatasources = "/telemetry.v1.TelemetryDatasourceService/ListTelemetryDatasources"
 const OperationTelemetryDatasourceServiceTestTelemetryDatasource = "/telemetry.v1.TelemetryDatasourceService/TestTelemetryDatasource"
@@ -33,6 +34,9 @@ type TelemetryDatasourceServiceHTTPServer interface {
 	DeleteTelemetryDatasource(context.Context, *DeleteTelemetryDatasourceRequest) (*DeleteTelemetryDatasourceResponse, error)
 	// GetTelemetryDatasource GetTelemetryDatasource 查询数据源详情。
 	GetTelemetryDatasource(context.Context, *GetTelemetryDatasourceRequest) (*GetTelemetryDatasourceResponse, error)
+	// ListTelemetryDatasourceNames ListTelemetryDatasourceNames 数据源名称清单：全部未删除的数据源（含停用的，不受调用者数据范围限制），只有 id、名称、
+	// 信号、类型与启用状态，不含地址、认证与健康信息。给访问范围、关联规则、脱敏规则与查询审计页面的数据源下拉用。
+	ListTelemetryDatasourceNames(context.Context, *ListTelemetryDatasourceNamesRequest) (*ListTelemetryDatasourceNamesResponse, error)
 	// ListTelemetryDatasourceOptions ListTelemetryDatasourceOptions 数据源下拉选项：只返回已启用、且调用者在其上有数据范围的数据源（不含地址与认证信息），
 	// 附类型能力、健康状态与查询限额，供日志 / 链路检索页与关联跳转使用。
 	ListTelemetryDatasourceOptions(context.Context, *ListTelemetryDatasourceOptionsRequest) (*ListTelemetryDatasourceOptionsResponse, error)
@@ -58,6 +62,7 @@ func RegisterTelemetryDatasourceServiceHTTPServer(s *http.Server, srv TelemetryD
 	r.Handle("POST", "/api/v1/telemetry/datasource:test", _TelemetryDatasourceService_TestTelemetryDatasourceConfig0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/telemetry/datasource/{id}:test", _TelemetryDatasourceService_TestTelemetryDatasource0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/telemetry/datasource-option", _TelemetryDatasourceService_ListTelemetryDatasourceOptions0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/telemetry/datasource-name", _TelemetryDatasourceService_ListTelemetryDatasourceNames0_HTTP_Handler(srv))
 }
 
 func _TelemetryDatasourceService_ListTelemetryDatasources0_HTTP_Handler(srv TelemetryDatasourceServiceHTTPServer) func(ctx http.Context) error {
@@ -224,6 +229,25 @@ func _TelemetryDatasourceService_ListTelemetryDatasourceOptions0_HTTP_Handler(sr
 	}
 }
 
+func _TelemetryDatasourceService_ListTelemetryDatasourceNames0_HTTP_Handler(srv TelemetryDatasourceServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListTelemetryDatasourceNamesRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationTelemetryDatasourceServiceListTelemetryDatasourceNames)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListTelemetryDatasourceNames(ctx, req.(*ListTelemetryDatasourceNamesRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListTelemetryDatasourceNamesResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type TelemetryDatasourceServiceHTTPClient interface {
 	// CreateTelemetryDatasource CreateTelemetryDatasource 新建数据源；名称重复返回 409 TELEMETRY_DATASOURCE_NAME_EXISTS。
 	CreateTelemetryDatasource(ctx context.Context, req *CreateTelemetryDatasourceRequest, opts ...http.CallOption) (rsp *CreateTelemetryDatasourceResponse, err error)
@@ -231,6 +255,9 @@ type TelemetryDatasourceServiceHTTPClient interface {
 	DeleteTelemetryDatasource(ctx context.Context, req *DeleteTelemetryDatasourceRequest, opts ...http.CallOption) (rsp *DeleteTelemetryDatasourceResponse, err error)
 	// GetTelemetryDatasource GetTelemetryDatasource 查询数据源详情。
 	GetTelemetryDatasource(ctx context.Context, req *GetTelemetryDatasourceRequest, opts ...http.CallOption) (rsp *GetTelemetryDatasourceResponse, err error)
+	// ListTelemetryDatasourceNames ListTelemetryDatasourceNames 数据源名称清单：全部未删除的数据源（含停用的，不受调用者数据范围限制），只有 id、名称、
+	// 信号、类型与启用状态，不含地址、认证与健康信息。给访问范围、关联规则、脱敏规则与查询审计页面的数据源下拉用。
+	ListTelemetryDatasourceNames(ctx context.Context, req *ListTelemetryDatasourceNamesRequest, opts ...http.CallOption) (rsp *ListTelemetryDatasourceNamesResponse, err error)
 	// ListTelemetryDatasourceOptions ListTelemetryDatasourceOptions 数据源下拉选项：只返回已启用、且调用者在其上有数据范围的数据源（不含地址与认证信息），
 	// 附类型能力、健康状态与查询限额，供日志 / 链路检索页与关联跳转使用。
 	ListTelemetryDatasourceOptions(ctx context.Context, req *ListTelemetryDatasourceOptionsRequest, opts ...http.CallOption) (rsp *ListTelemetryDatasourceOptionsResponse, err error)
@@ -297,6 +324,24 @@ func (c *TelemetryDatasourceServiceHTTPClientImpl) GetTelemetryDatasource(ctx co
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationTelemetryDatasourceServiceGetTelemetryDatasource),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListTelemetryDatasourceNames ListTelemetryDatasourceNames 数据源名称清单：全部未删除的数据源（含停用的，不受调用者数据范围限制），只有 id、名称、
+// 信号、类型与启用状态，不含地址、认证与健康信息。给访问范围、关联规则、脱敏规则与查询审计页面的数据源下拉用。
+func (c *TelemetryDatasourceServiceHTTPClientImpl) ListTelemetryDatasourceNames(ctx context.Context, in *ListTelemetryDatasourceNamesRequest, opts ...http.CallOption) (*ListTelemetryDatasourceNamesResponse, error) {
+	var out ListTelemetryDatasourceNamesResponse
+	pattern := "/api/v1/telemetry/datasource-name"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationTelemetryDatasourceServiceListTelemetryDatasourceNames),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

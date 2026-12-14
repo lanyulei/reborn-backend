@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -107,7 +108,26 @@ func (uc *CIUsecase) Transition(ctx context.Context, actor Actor, scope Scope, i
 	if err := uc.updateAll(ctx, items, histories); err != nil {
 		return nil, err
 	}
+	if to == CIStatusRetired {
+		uc.notifyRetired(ctx, actor, targets)
+	}
 	return uc.getMasked(ctx, id)
+}
+
+// notifyRetired 退役已提交后给负责人发 cmdb.ci.retired（根资源一条、级联的每个下游各一条）。
+// 通知是事后旁路：写失败只记日志，不向调用方报错（退役已经生效）。
+func (uc *CIUsecase) notifyRetired(ctx context.Context, actor Actor, targets []*CI) {
+	if uc.retired == nil || len(targets) == 0 {
+		return
+	}
+	root := targets[0]
+	notices := make([]RetiredNotice, 0, len(targets))
+	for i, t := range targets {
+		notices = append(notices, RetiredNotice{CI: t, Cascaded: i > 0, Root: root, Operator: actor.UserID})
+	}
+	if err := uc.retired.NotifyRetired(ctx, notices); err != nil {
+		slog.WarnContext(ctx, "cmdb: notify retired cis", "root", root.ID, "count", len(notices), "error", err)
+	}
 }
 
 // updateAll 写入一组乐观锁更新：单条走 Update；多条优先同事务（CIBatchUpdater），

@@ -39,11 +39,13 @@ type SyncSource struct {
 	LastStatus         string
 	ActiveTask         bool
 	WebhookEnabled     bool
-	Version            int64
-	CreateUser         string
-	UpdateUser         string
-	CreateTime         time.Time
-	UpdateTime         time.Time
+	// StaleCount 由该采集源同步、当前陈旧且未删除的资源数（列表与详情展示；创建 / 更新时忽略）。
+	StaleCount int64
+	Version    int64
+	CreateUser string
+	UpdateUser string
+	CreateTime time.Time
+	UpdateTime time.Time
 }
 
 // SyncSourceFilter 采集源列表过滤。
@@ -216,11 +218,21 @@ type SyncUsecase struct {
 	sealer  CredentialSealer
 	// plugins 采集器插件目录；nil = 不支持插件提供方（只认内置提供方）。
 	plugins PluginCatalog
+	// envs 环境字典校验；nil = 不校验。严格模式下采集源的环境必须取自字典的启用项。
+	envs EnvChecker
 }
 
 // NewSyncUsecase new a SyncUsecase.
-func NewSyncUsecase(sources SyncSourceRepo, tasks SyncTaskRepo, runs SyncRunRepo, sealer CredentialSealer, plugins PluginCatalog) *SyncUsecase {
-	return &SyncUsecase{sources: sources, tasks: tasks, runs: runs, sealer: sealer, plugins: plugins}
+func NewSyncUsecase(sources SyncSourceRepo, tasks SyncTaskRepo, runs SyncRunRepo, sealer CredentialSealer, plugins PluginCatalog, envs EnvChecker) *SyncUsecase {
+	return &SyncUsecase{sources: sources, tasks: tasks, runs: runs, sealer: sealer, plugins: plugins, envs: envs}
+}
+
+// checkEnv 采集源环境的字典校验（严格模式）；未接字典时恒通过。
+func (uc *SyncUsecase) checkEnv(ctx context.Context, env string) error {
+	if uc.envs == nil {
+		return nil
+	}
+	return uc.envs.CheckEnv(ctx, env)
 }
 
 // ListProviders 列出采集源可用的提供方：内置提供方在前（cmdbcontract.Providers 的顺序），
@@ -281,16 +293,27 @@ func (uc *SyncUsecase) Create(ctx context.Context, actor Actor, src *SyncSource,
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := uc.sealer.Seal(credential)
-	if err != nil {
+	if err := uc.checkEnv(ctx, src.Env); err != nil {
 		return nil, err
+	}
+	// 按快照同步的采集源（推送型、容器平台）没有凭据；其它提供方必填。
+	var sealed []byte
+	if cmdbcontract.IsSnapshotProvider(src.Provider) {
+		credential = ""
+	} else if credential == "" {
+		return nil, detail(ErrSourceInvalid, "credential is required for provider %s", src.Provider)
+	}
+	if credential != "" {
+		if sealed, err = uc.sealer.Seal(credential); err != nil {
+			return nil, err
+		}
 	}
 	id, err := idgen.NewID()
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	src.ID, src.Config, src.HasCredential = id, cfg, true
+	src.ID, src.Config, src.HasCredential = id, cfg, credential != ""
 	if src.IntervalSeconds <= 0 {
 		src.IntervalSeconds = DefaultSyncIntervalSeconds
 	}
@@ -336,7 +359,15 @@ func (uc *SyncUsecase) Update(ctx context.Context, actor Actor, id string, expec
 	if err != nil {
 		return nil, err
 	}
+	if upd.Env != cur.Env {
+		if err := uc.checkEnv(ctx, upd.Env); err != nil {
+			return nil, err
+		}
+	}
 	var sealed []byte
+	if cmdbcontract.IsSnapshotProvider(cur.Provider) {
+		credential = nil // 按快照同步的采集源不存凭据
+	}
 	if credential != nil {
 		if sealed, err = uc.sealer.Seal(*credential); err != nil {
 			return nil, err
@@ -399,7 +430,7 @@ func (uc *SyncUsecase) Trigger(ctx context.Context, actor Actor, sourceID string
 	if err != nil {
 		return nil, err
 	}
-	if !src.HasCredential {
+	if !src.HasCredential && !cmdbcontract.IsSnapshotProvider(src.Provider) {
 		return nil, detail(ErrSourceInvalid, "credential is not configured")
 	}
 	id, err := idgen.NewID()

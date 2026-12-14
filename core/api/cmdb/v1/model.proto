@@ -3,6 +3,7 @@ syntax = "proto3";
 package cmdb.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "buf/validate/validate.proto";
 import "system/v1/annotations.proto";
@@ -167,6 +168,27 @@ service CmdbModelService {
       body: "*"
     };
     option (system.v1.title) = "更新详情布局";
+  }
+  // ExportSchema 导出模型定义：分组、模型（字段、唯一规则、详情布局）与关系类型打成一份 JSON 包，
+  // 用于在环境之间搬运或备份；不含 id、时间、计数、内置标记与已废弃字段。
+  rpc ExportSchema(ExportSchemaRequest) returns (ExportSchemaResponse) {
+    option (system.v1.perm) = "cmdb.model.export_schema";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cmdb/models:export"
+      body: "*"
+    };
+    option (system.v1.title) = "导出模型定义";
+  }
+  // ImportSchema 导入模型定义：按编码对照本环境，只新增与更新，从不删除或废弃；dry_run 为真只返回变更计划。
+  // 执行阶段逐项写入、遇错即停（各项之间没有事务），结果里标出已生效的项与失败原因。
+  rpc ImportSchema(ImportSchemaRequest) returns (ImportSchemaResponse) {
+    option (system.v1.perm) = "cmdb.model.import_schema";
+    option (google.api.http) = {
+      post: "/api/v1/cmdb/models:import"
+      body: "*"
+    };
+    option (system.v1.title) = "导入模型定义";
   }
 }
 
@@ -373,6 +395,10 @@ message FieldRule {
   optional int32 min_len = 4 [(buf.validate.field).int32.gte = 0];
   // max_len 最大长度（string）。
   optional int32 max_len = 5 [(buf.validate.field).int32.gte = 0];
+  // default 新建资源时未提供该属性则填入的缺省值（只在新建时生效，不回填存量资源）。
+  // 取值须符合字段自身的类型与规则：string / ip / datetime 为字符串，int / float 为数字，bool 为布尔，
+  // enum 为某个枚举值，multi_enum 为枚举值的列表；json / ref 不支持缺省值。
+  google.protobuf.Value default = 6;
 }
 
 // CmdbField 类型字段定义。
@@ -570,15 +596,15 @@ message CreateFieldRequest {
     min_len: 1
     max_len: 64
   }];
-  // type 数据类型。
+  // type 数据类型；multi_enum 为多选枚举（取值为枚举值的列表）。
   string type = 4 [(buf.validate.field).string = {
-    in: ["string", "int", "float", "bool", "enum", "datetime", "json", "ip", "ref"]
+    in: ["string", "int", "float", "bool", "enum", "multi_enum", "datetime", "json", "ip", "ref"]
   }];
   // required 必填，可选。
   optional bool required = 5;
   // unique 已停用：唯一约束改由唯一规则维护；传 true 返回 400（保留字段号，兼容仍传 false 的旧客户端）。
   optional bool unique = 6;
-  // enum_values 枚举值（type=enum 必填），每项 1-64 位，≤100 项。
+  // enum_values 枚举值（type=enum / multi_enum 必填），每项 1-64 位，≤100 项。
   repeated string enum_values = 7 [(buf.validate.field).repeated = {
     max_items: 100
     items: {
@@ -639,7 +665,7 @@ message UpdateFieldRequest {
   optional bool required = 4;
   // unique 已停用：唯一约束改由唯一规则维护；与当前派生值不同时返回 400。
   optional bool unique = 5;
-  // enum_values 枚举值整组替换（type=enum）。
+  // enum_values 枚举值整组替换（type=enum / multi_enum）。
   repeated string enum_values = 6 [(buf.validate.field).repeated = {
     max_items: 100
     items: {
@@ -923,3 +949,69 @@ message DeleteRelationTypeRequest {
 
 // DeleteRelationTypeResponse 删除关系类型响应。
 message DeleteRelationTypeResponse {}
+
+// ExportSchemaRequest 导出模型定义请求。
+message ExportSchemaRequest {
+  // codes 要导出的模型编码；空 = 全部未删除模型（含停用）。分组取被导出模型引用到的，
+  // 关系类型取两端都在导出范围内（或为通配 *）的。≤200 个。
+  repeated string codes = 1 [(buf.validate.field).repeated = {
+    max_items: 200
+    unique: true
+    items: {
+      string: {pattern: "^[a-z][a-z0-9_]{1,63}$"}
+    }
+  }];
+}
+
+// ExportSchemaResponse 导出模型定义响应。
+message ExportSchemaResponse {
+  // bundle 模型定义包（version=1）：
+  // {version, exported_at, groups[{code,name,sort}], models[{code,name,category,icon,description,status,
+  //  fields[{code,name,type,required,enum_values,enum_labels,ref_model,rule,owner,list_visible,sort,description,indexed,sensitive}],
+  //  unique_rules[{name,field_codes}], view[ViewSection...]}], relation_types[{code,name,forward_name,backward_name,
+  //  src_model,dst_model,cardinality,on_delete,description}]}。不含 id、时间、计数、内置标记与已废弃字段。
+  google.protobuf.Struct bundle = 1;
+}
+
+// ImportSchemaRequest 导入模型定义请求。
+message ImportSchemaRequest {
+  // bundle 模型定义包，格式同 ExportSchemaResponse.bundle，version 必须为 1。
+  google.protobuf.Struct bundle = 1 [(buf.validate.field).required = true];
+  // dry_run 试运行：只校验并返回变更计划，不写入。
+  bool dry_run = 2;
+}
+
+// SchemaChange 导入计划里的一项变更。
+message SchemaChange {
+  // target_type 对象类型：group / model / field / unique_rule / relation_type / view。
+  string target_type = 1;
+  // model_code 所属模型编码（分组、关系类型为空）。
+  string model_code = 2;
+  // code 对象编码；唯一规则为字段组（如 "ip+port"）；布局为模型编码。
+  string code = 3;
+  // kind 变更种类：create 新建 / update 更新 / unchanged 不变 / conflict 冲突（不可改的属性不同，跳过）/ skipped 跳过（如字段已废弃）。
+  string kind = 4;
+  // changed 更新时变化的属性名（包格式里的字段名）。
+  repeated string changed = 5;
+  // reason 冲突 / 跳过的原因；执行失败时为错误信息。
+  string reason = 6;
+  // applied 执行阶段已写入（试运行恒为 false；unchanged / conflict / skipped 没有写入动作，也为 false）。
+  bool applied = 7;
+}
+
+// ImportSchemaResponse 导入模型定义响应。
+message ImportSchemaResponse {
+  // applied 全部需要写入的变更都已执行（试运行为 false）。
+  bool applied = 1;
+  // changes 变更清单，按执行顺序：分组 → 模型 → 字段 → 唯一规则 → 关系类型 → 详情布局。
+  repeated SchemaChange changes = 2;
+  // created / updated / unchanged / conflicts / skipped 各种类的条数。
+  int32 created = 3;
+  int32 updated = 4;
+  int32 unchanged = 5;
+  int32 conflicts = 6;
+  int32 skipped = 7;
+  // error 执行阶段的第一处错误（空 = 没有错误）。出错前已写入的变更保留（各项之间没有事务），
+  // 对应项的 applied 为真；修正后重新导入即可续上。
+  string error = 8;
+}

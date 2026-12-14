@@ -22,15 +22,18 @@ const (
 // 字段数据类型（字面量即 DDL / proto 契约；取值校验实现见 internal/pkg/formschema，
 // 常量在此引用同一组定义，两处不会漂移）。
 const (
-	FieldTypeString   = formschema.TypeString
-	FieldTypeInt      = formschema.TypeInt
-	FieldTypeFloat    = formschema.TypeFloat
-	FieldTypeBool     = formschema.TypeBool
-	FieldTypeEnum     = formschema.TypeEnum
-	FieldTypeDatetime = formschema.TypeDatetime
-	FieldTypeJSON     = formschema.TypeJSON
-	FieldTypeIP       = formschema.TypeIP
-	FieldTypeRef      = formschema.TypeRef
+	FieldTypeString = formschema.TypeString
+	FieldTypeInt    = formschema.TypeInt
+	FieldTypeFloat  = formschema.TypeFloat
+	FieldTypeBool   = formschema.TypeBool
+	FieldTypeEnum   = formschema.TypeEnum
+	// FieldTypeMultiEnum 多选枚举：取值为枚举值（字符串）的列表，每项须属于 enum_values；空列表 = 未填。
+	// 取值校验复用 formschema 的 enum + Multiple（见 schemaFields），CMDB 以独立的类型字面量持久化。
+	FieldTypeMultiEnum = "multi_enum"
+	FieldTypeDatetime  = formschema.TypeDatetime
+	FieldTypeJSON      = formschema.TypeJSON
+	FieldTypeIP        = formschema.TypeIP
+	FieldTypeRef       = formschema.TypeRef
 )
 
 // 字段归属。
@@ -88,6 +91,19 @@ type FieldRule struct {
 	Max     *float64 `json:"max,omitempty"`
 	MinLen  *int32   `json:"minLen,omitempty"`
 	MaxLen  *int32   `json:"maxLen,omitempty"`
+	// Default 新建资源时未提供该属性则填入的缺省值（nil = 不设）。只在创建链路生效（手工新建、导入），
+	// 不回填存量资源，也不参与更新。取值经 JSON 往返：数字为 float64、列表为 []any。
+	Default any `json:"default,omitempty"`
+}
+
+// IsZero 报告规则是否为空（Default 可能持有切片，不能用 == 比较整个结构）。
+func (r FieldRule) IsZero() bool {
+	return r.Pattern == nil && r.Min == nil && r.Max == nil && r.MinLen == nil && r.MaxLen == nil && r.Default == nil
+}
+
+// isEnumType 报告类型是否带枚举值（单选 / 多选枚举）。
+func isEnumType(typ string) bool {
+	return typ == FieldTypeEnum || typ == FieldTypeMultiEnum
 }
 
 // Field 类型字段定义。
@@ -370,7 +386,7 @@ func (uc *ModelUsecase) CreateField(ctx context.Context, f *Field) (*Field, erro
 		f.Owner = FieldOwnerManual
 	}
 	// 非枚举字段不保存枚举值 / 展示值（与 UpdateField 一致：忽略而非落库）
-	if f.Type != FieldTypeEnum {
+	if !isEnumType(f.Type) {
 		f.EnumValues, f.EnumLabels = nil, nil
 	}
 	f.EnumLabels = dropEmptyLabels(f.EnumLabels)
@@ -409,7 +425,7 @@ func (uc *ModelUsecase) UpdateField(ctx context.Context, modelCode, id string, u
 		return nil, err
 	}
 	// 非枚举字段忽略枚举值 / 展示值；展示值只随枚举组整组替换（单独提供时忽略）。
-	if cur.Type != FieldTypeEnum || upd.EnumValues == nil {
+	if !isEnumType(cur.Type) || upd.EnumValues == nil {
 		upd.EnumValues, upd.EnumLabels = nil, nil
 	}
 	// 唯一约束经唯一规则维护：unique 与当前派生值一致时忽略（兼容旧客户端回传），不同则拒绝。
@@ -512,9 +528,9 @@ func dropEmptyLabels(labels map[string]string) map[string]string {
 // validateFieldDefinition 字段定义自洽性校验。
 func (uc *ModelUsecase) validateFieldDefinition(ctx context.Context, typ string, enumValues []string, enumLabels map[string]string, refModel string, rule FieldRule) error {
 	switch typ {
-	case FieldTypeEnum:
+	case FieldTypeEnum, FieldTypeMultiEnum:
 		if len(enumValues) == 0 {
-			return detail(ErrFieldInvalid, "enum field requires enum_values")
+			return detail(ErrFieldInvalid, "%s field requires enum_values", typ)
 		}
 		if len(slices.Compact(slices.Sorted(slices.Values(enumValues)))) != len(enumValues) {
 			return detail(ErrFieldInvalid, "duplicate enum values")
@@ -539,7 +555,7 @@ func (uc *ModelUsecase) validateFieldDefinition(ctx context.Context, typ string,
 	default:
 		return detail(ErrFieldInvalid, "unsupported type %s", typ)
 	}
-	if typ != FieldTypeEnum && len(enumLabels) > 0 {
+	if !isEnumType(typ) && len(enumLabels) > 0 {
 		return detail(ErrFieldInvalid, "enum_labels only applies to enum fields")
 	}
 	if rule.Pattern != nil && *rule.Pattern != "" {
@@ -561,6 +577,28 @@ func (uc *ModelUsecase) validateFieldDefinition(ctx context.Context, typ string,
 	}
 	if rule.MinLen != nil && rule.MaxLen != nil && *rule.MinLen > *rule.MaxLen {
 		return detail(ErrFieldInvalid, "min_len greater than max_len")
+	}
+	return validateFieldDefault(typ, enumValues, rule)
+}
+
+// validateFieldDefault 缺省值须符合字段自身的类型、枚举值与规则（复用取值校验），且不能是空值
+// （空串 / 空列表没有「缺省」的意义，直接不设）。json / ref 不支持缺省值：前者没有可校验的形状，
+// 后者的对端是否存在、是否在调用者范围内要到写入时才能判定。
+func validateFieldDefault(typ string, enumValues []string, rule FieldRule) error {
+	if rule.Default == nil {
+		return nil
+	}
+	if typ == FieldTypeJSON || typ == FieldTypeRef {
+		return detail(ErrFieldInvalid, "default is not supported for %s fields", typ)
+	}
+	const code = "default"
+	probe := &Field{Code: code, Type: typ, EnumValues: enumValues, Rule: FieldRule{Pattern: rule.Pattern, Min: rule.Min, Max: rule.Max, MinLen: rule.MinLen, MaxLen: rule.MaxLen}}
+	out, err := formschema.Validate(schemaFields([]*Field{probe}), map[string]any{code: rule.Default}, true)
+	if err != nil {
+		return detail(ErrFieldInvalid, "invalid default: %s", strings.TrimPrefix(err.Error(), "field \"default\" "))
+	}
+	if v, ok := out[code]; !ok || v == "" {
+		return detail(ErrFieldInvalid, "default must not be empty")
 	}
 	return nil
 }

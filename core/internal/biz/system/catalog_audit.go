@@ -70,6 +70,7 @@ var catalogAudit = []MenuSpec{
 		Name: "日志链路查询审计",
 		DefaultOps: []string{
 			"/telemetry.v1.TelemetryAuditService/ListQueryAudits",
+			"/telemetry.v1.TelemetryDatasourceService/ListTelemetryDatasourceNames",
 		},
 	},
 }

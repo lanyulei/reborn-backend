@@ -321,6 +321,12 @@ message ExportCIsRequest {
   }];
   // with_relations 同时导出关联（CSV 为 rel:<关系类型>:<方向>[:<对端类型>] 列，与导入格式一致，可原样导回）。
   optional bool with_relations = 21;
+  // source 来源筛选（与列表一致），可选。
+  optional string source = 22 [(buf.validate.field).string = {
+    pattern: "^(manual|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+  }];
+  // stale 陈旧筛选（与列表一致），可选。
+  optional bool stale = 23;
 }
 
 // CmdbCI 资源实体。
@@ -365,6 +371,10 @@ message CmdbCI {
   string owner_name = 19;
   // delete_time 删除时间；仅回收站列表（deleted=true）返回。
   google.protobuf.Timestamp delete_time = 20;
+  // source_enabled 同步来源的采集源是否启用（manual / 采集源已删除时为 false）。
+  bool source_enabled = 21;
+  // source_last_status 同步来源的采集源最近一次同步状态（never / running / success / failed；manual 为空）。
+  string source_last_status = 22;
 }
 
 // RelationSummary 资源在某个关系类型某个方向上的关联统计（详情页面板头）。
@@ -483,6 +493,12 @@ message ListCIsRequest {
   optional string issue = 16 [(buf.validate.field).string = {
     in: ["missing_required", "no_owner", "orphan", "stale", "outdated"]
   }];
+  // source 来源筛选：采集源 ID（由该采集源同步的资源）或 manual（人工录入），可选。
+  optional string source = 17 [(buf.validate.field).string = {
+    pattern: "^(manual|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+  }];
+  // stale 陈旧筛选：true 只看陈旧的、false 只看不陈旧的；不传不过滤。与 issue=stale 不同：不限在册状态。
+  optional bool stale = 18;
 }
 
 // ListCIsResponse 分页查询资源响应。

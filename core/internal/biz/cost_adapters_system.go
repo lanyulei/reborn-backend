@@ -10,11 +10,12 @@ import (
 	"github.com/google/wire"
 )
 
-// 成本域（cost）的跨域接线：system（「查看全部成本」的接口权限、部门树）与 cmdb（按资源标识查资源，
-// 见 cost_adapters_cmdb.go）。单向依赖 cost → system / cmdb；cost 不读其它域的表。
+// 成本域（cost）的跨域接线：system（「查看全部成本」的接口权限、部门树）、cmdb（按资源标识查资源，
+// 见 cost_adapters_cmdb.go）与 monitor（低利用率识别的指标查询，见 cost_adapters_monitor.go）。
+// 单向依赖 cost → system / cmdb / monitor；cost 不读其它域的表。
 
 // CostProviderSet 成本域的跨域适配器。
-var CostProviderSet = wire.NewSet(NewCostPermissions, NewCostDepts, NewCostCILookup, NewCostCloudAssets)
+var CostProviderSet = wire.NewSet(NewCostPermissions, NewCostDepts, NewCostCILookup, NewCostCloudAssets, NewCostMetrics, NewCostLineRetention)
 
 // costGates 成本域的接口权限：查看全部成本（权限标记接口）。
 type costGates struct{ viewAll bizsystem.PermissionGate }

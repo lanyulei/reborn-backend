@@ -35,6 +35,8 @@ func NewBillSources(outbound netguard.Policy) []biz.BillSource {
 	return []biz.BillSource{
 		&aliyunSource{endpoint: aliyunBillingEndpoint, client: client, now: time.Now},
 		&tencentSource{endpoint: tencentBillingEndpoint, host: tencentBillingHost, client: client, now: time.Now},
+		&awsSource{endpoint: awsCostExplorerEndpoint, host: awsCostExplorerHost, client: client, now: time.Now},
+		&huaweiSource{endpoint: huaweiBillingEndpoint, client: client, now: time.Now},
 	}
 }
 
@@ -71,7 +73,12 @@ func clip(s string) string {
 // postJSON 发一次 POST 并把应答体（限长）读出来。网络失败、超时归为暂时不可用；HTTP 状态交给调用方按各家的
 // 错误体判断。
 func postJSON(ctx context.Context, client *http.Client, provider, url string, header http.Header, body []byte) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	return doRequest(ctx, client, provider, http.MethodPost, url, header, body)
+}
+
+// doRequest 发一次请求并把应答体（限长）读出来（postJSON 的通用形式；GET 的 body 为空）。
+func doRequest(ctx context.Context, client *http.Client, provider, method, url string, header http.Header, body []byte) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, fmt.Errorf("build %s billing request: %w", provider, err)
 	}

@@ -1,6 +1,8 @@
 package biz
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -103,5 +105,75 @@ func TestLinkTemplate(t *testing.T) {
 	want := "https://logs.example.com/search?ns=pay%26admin%3D1%23frag&pod=a%2Fb%20c%3Fd&from=1700000000000&to=&t=abc123"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+// memLinkRules 关联规则仓储桩：List 按给定顺序返回。
+type memLinkRules struct {
+	LinkRuleRepo
+	rules []*LinkRule
+}
+
+func (m *memLinkRules) List(context.Context, int32) ([]*LinkRule, error) { return m.rules, nil }
+
+func newLinkUsecase(rules []*LinkRule, ds *Datasource, scopeRules []*ScopeRule) *LinkUsecase {
+	scopes := NewScopeCalculator(ScopeDeps{Roles: &fakeRoles{ids: []string{"r1"}}, Rules: &fakeRules{rules: scopeRules}, K8s: &fakeK8s{}})
+	return NewLinkUsecase(&memLinkRules{rules: rules}, ruleTestDatasources{ds: ds}, scopes, ruleTestDir{}, nil)
+}
+
+// 关联解析：没有规则命中、命中的数据源已删除 / 停用 / 信号不符、调用者无范围、外链型没配对应模板，一律返回
+// Matched=false 且不报错，也不往后找第二条规则；命中时过滤条件按数据源的映射翻译、外链型渲染地址。
+func TestLinkResolveNone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	caller := Caller{UserID: gwUser}
+	req := LinkRequest{Signal: tc.SignalLog, Context: map[string]string{"cluster": "prod", "namespace": "pay"}}
+	match := []tc.LinkMatch{{Key: "cluster", Values: []string{"prod"}}}
+	in := []*ScopeRule{rule("", cond(tc.StdNamespace, "pay"))}
+	ds := ruleTestDatasource()
+	link := &Datasource{ID: ruleTestDS, Name: "kibana", Kind: tc.KindLink, Signal: tc.SignalLink, Enabled: true,
+		Spec: tc.DatasourceSpec{Link: &tc.LinkSpec{TraceURLTemplate: "https://j.example.com/{traceId}"}}}
+
+	none := map[string]*LinkUsecase{
+		"no rule matches": newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: ruleTestDS, Match: []tc.LinkMatch{{Key: "cluster", Values: []string{"test"}}}}}, ds, in),
+		"rule disabled":   newLinkUsecase([]*LinkRule{{ID: "r", Enabled: false, DatasourceID: ruleTestDS, Match: match}}, ds, in),
+		"datasource gone": newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: "0198a2b0-0000-7000-8000-00000000d999", Match: match}}, ds, in),
+		"datasource disabled": newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: ruleTestDS, Match: match}},
+			scopeTestDS(func(d *Datasource) { *d = *ds; d.Enabled = false }), in),
+		"signal mismatch": newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: ruleTestDS, Match: match}},
+			scopeTestDS(func(d *Datasource) { *d = *ds; d.Signal = tc.SignalTrace }), in),
+		"no scope":                  newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: ruleTestDS, Match: match}}, ds, nil),
+		"link without log template": newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: ruleTestDS, Match: match}}, link, in),
+		// 命中的那条用不了时不往后找：第二条规则本可以命中。
+		"no fallback to next rule": newLinkUsecase([]*LinkRule{
+			{ID: "first", Enabled: true, DatasourceID: "0198a2b0-0000-7000-8000-00000000d999", Match: match},
+			{ID: "second", Enabled: true, DatasourceID: ruleTestDS},
+		}, ds, in),
+	}
+	for name, uc := range none {
+		res, err := uc.Resolve(ctx, caller, req)
+		if err != nil || res == nil || res.Matched {
+			t.Errorf("%s: res = %+v, err = %v; want Matched=false without error", name, res, err)
+		}
+	}
+
+	// 命中：按数据源映射翻译过滤条件（cluster 没映射，丢弃）。
+	hit := newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: ruleTestDS, Match: match}}, ds, in)
+	res, err := hit.Resolve(ctx, caller, req)
+	if err != nil || !res.Matched || res.DatasourceID != ruleTestDS || res.Kind != tc.KindElasticsearch {
+		t.Fatalf("hit: %+v %v", res, err)
+	}
+	if want := []tc.Filter{{Field: "namespace", Op: tc.OpEq, Values: []string{"pay"}}}; !reflect.DeepEqual(res.Filters, want) {
+		t.Fatalf("filters = %+v, want %+v", res.Filters, want)
+	}
+	// 外链型：配了这个信号的模板就渲染地址。外链型没有字段映射，带条件的规则在它上面强制不了，要有一条不带条件的规则。
+	ext := newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: ruleTestDS, Match: match}}, link, []*ScopeRule{rule("")})
+	res, err = ext.Resolve(ctx, caller, LinkRequest{Signal: tc.SignalTrace, Context: req.Context, TraceID: "abc"})
+	if err != nil || !res.Matched || res.ExternalURL != "https://j.example.com/abc" {
+		t.Fatalf("external: %+v %v", res, err)
+	}
+	// 入参形态不对是 400。
+	if _, err := hit.Resolve(ctx, caller, LinkRequest{Signal: 9}); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("bad signal: err = %v, want ErrInvalidArgument", err)
 	}
 }

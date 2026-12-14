@@ -29,6 +29,9 @@ import (
 const (
 	// ActionBindRole 给人绑定平台角色：角色取表单里的角色字段，人取表单里的人员字段（没有配置则是提单人）。
 	ActionBindRole = "bind_role"
+	// ActionCmdbTransition 把表单里选的资源切到指定状态（如审批通过后退役、从规划中转在用）：资源取表单里的
+	// 资源字段，目标状态在模板上配置。
+	ActionCmdbTransition = "cmdb_transition"
 )
 
 // 动作状态。
@@ -50,7 +53,7 @@ const (
 )
 
 // CompleteAction 流程通过后的自动动作配置（jsonb 持久化，json 标签即契约）；零值 = 不做任何事。
-// Kind 之外的字段是各处理器自己的配置（绑定角色用 RoleField / UserField）。
+// Kind 之外的字段是各处理器自己的配置（绑定角色用 RoleField / UserField，变更资源状态用 CIField / TargetStatus）。
 type CompleteAction struct {
 	// Kind 动作类型（处理器登记时的键，如 ActionBindRole）；空 = 没有动作。
 	Kind string `json:"kind,omitempty"`
@@ -58,6 +61,10 @@ type CompleteAction struct {
 	RoleField string `json:"roleField,omitempty"`
 	// UserField 绑定角色：给哪个表单字段里选的人绑定（人员字段）；空 = 给提单人。
 	UserField string `json:"userField,omitempty"`
+	// CIField 变更资源状态：取哪个表单字段里选的资源（平台数据字段，来源为资源）。
+	CIField string `json:"ciField,omitempty"`
+	// TargetStatus 变更资源状态：切到哪个状态（kit/cmdbcontract 的资源状态编码）。
+	TargetStatus string `json:"targetStatus,omitempty"`
 }
 
 // Action 一条登记了的自动动作。
@@ -116,6 +123,7 @@ func (h ActionHandlers) Kinds() []string {
 func validateCompleteAction(handlers ActionHandlers, t *Template) error {
 	a := &t.CompleteAction
 	a.Kind, a.RoleField, a.UserField = clean(a.Kind), clean(a.RoleField), clean(a.UserField)
+	a.CIField, a.TargetStatus = clean(a.CIField), clean(a.TargetStatus)
 	if a.Kind == "" {
 		*a = CompleteAction{}
 		return nil

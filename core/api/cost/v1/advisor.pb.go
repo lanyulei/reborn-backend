@@ -30,7 +30,7 @@ type CostFinding struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id 唯一标识。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// kind 类型：1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机。
+	// kind 类型：1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机 / 5 低利用率的云主机。
 	Kind int32 `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// status 状态：1 待处理 / 2 已忽略。
 	Status int32 `protobuf:"varint,3,opt,name=status,proto3" json:"status,omitempty"`
@@ -75,7 +75,9 @@ type CostFinding struct {
 	// ignore_reason 忽略原因。
 	IgnoreReason string `protobuf:"bytes,23,opt,name=ignore_reason,json=ignoreReason,proto3" json:"ignore_reason,omitempty"`
 	// ignore_time 忽略时间。
-	IgnoreTime    *timestamppb.Timestamp `protobuf:"bytes,24,opt,name=ignore_time,json=ignoreTime,proto3" json:"ignore_time,omitempty"`
+	IgnoreTime *timestamppb.Timestamp `protobuf:"bytes,24,opt,name=ignore_time,json=ignoreTime,proto3" json:"ignore_time,omitempty"`
+	// util_percent 低利用率的云主机：最近一次扫描时近几天的 CPU 平均使用率（百分比，十进制文本）；其它类型为空。
+	UtilPercent   string `protobuf:"bytes,25,opt,name=util_percent,json=utilPercent,proto3" json:"util_percent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -278,12 +280,19 @@ func (x *CostFinding) GetIgnoreTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *CostFinding) GetUtilPercent() string {
+	if x != nil {
+		return x.UtilPercent
+	}
+	return ""
+}
+
 // ListCostFindingsRequest 是查询到期或闲置资源的请求。
 type ListCostFindingsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// category 类别：1 即将到期（按到期时间从近到远）/ 2 闲置（按近 30 天费用从高到低）。
 	Category int32 `protobuf:"varint,1,opt,name=category,proto3" json:"category,omitempty"`
-	// kind 闲置的具体类型（2 / 3 / 4），0 = 不限。
+	// kind 闲置的具体类型（2 / 3 / 4 / 5），0 = 不限。
 	Kind int32 `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// status 状态：1 待处理（缺省）/ 2 已忽略。
 	Status int32 `protobuf:"varint,3,opt,name=status,proto3" json:"status,omitempty"`
@@ -473,7 +482,7 @@ func (*GetCostFindingSummaryRequest) Descriptor() ([]byte, []int) {
 // CostIdleKindCount 一类闲置资源的数量。
 type CostIdleKindCount struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// kind 类型（2 / 3 / 4）。
+	// kind 类型（2 / 3 / 4 / 5）。
 	Kind int32 `protobuf:"varint,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// count 待处理的数量。
 	Count         int64 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
@@ -843,7 +852,8 @@ type CostAdvisorSetting struct {
 	ExpireDays []int32 `protobuf:"varint,1,rep,packed,name=expire_days,json=expireDays,proto3" json:"expire_days,omitempty"`
 	// idle_days 闲置的观察天数（0-90）：连续闲置满这么多天才列出来并提醒；0 = 发现即列出。
 	IdleDays int32 `protobuf:"varint,2,opt,name=idle_days,json=idleDays,proto3" json:"idle_days,omitempty"`
-	// kinds 启用的类型（1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机）；没列出的类型不展示也不提醒。
+	// kinds 启用的类型（1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机 / 5 低利用率的云主机）；
+	// 没列出的类型不展示也不提醒。启用 5 必须同时填 util_datasource_id。
 	Kinds []int32 `protobuf:"varint,3,rep,packed,name=kinds,proto3" json:"kinds,omitempty"`
 	// notify 是否发送每日提醒。
 	Notify bool `protobuf:"varint,4,opt,name=notify,proto3" json:"notify,omitempty"`
@@ -852,7 +862,18 @@ type CostAdvisorSetting struct {
 	// version 乐观锁版本号（修改时带回）。
 	Version int64 `protobuf:"varint,6,opt,name=version,proto3" json:"version,omitempty"`
 	// update_time 最近修改时间。
-	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	// util_datasource_id 低利用率识别用的监控数据源（Prometheus 兼容）；为空 = 不识别低利用率。
+	UtilDatasourceId string `protobuf:"bytes,8,opt,name=util_datasource_id,json=utilDatasourceId,proto3" json:"util_datasource_id,omitempty"`
+	// util_cpu_percent 低利用率的阈值：近 util_days 天 CPU 平均使用率低于这个百分比（1-100，缺省 10）。
+	UtilCpuPercent int32 `protobuf:"varint,9,opt,name=util_cpu_percent,json=utilCpuPercent,proto3" json:"util_cpu_percent,omitempty"`
+	// util_days 低利用率看最近多少天的平均（1-30，缺省 7）。
+	UtilDays int32 `protobuf:"varint,10,opt,name=util_days,json=utilDays,proto3" json:"util_days,omitempty"`
+	// util_expr 取各主机 CPU 使用率（百分比）的 PromQL，每台主机一条序列，{days} 会替换成 util_days；
+	// 为空用内置表达式（node_exporter 的 node_cpu_seconds_total）。至多 1024 字符。
+	UtilExpr string `protobuf:"bytes,11,opt,name=util_expr,json=utilExpr,proto3" json:"util_expr,omitempty"`
+	// util_label 序列里标明主机地址的标签名（取值形如 ip 或 ip:port，与 CMDB 云主机的内网 / 公网 IP 对照）；缺省 instance。
+	UtilLabel     string `protobuf:"bytes,12,opt,name=util_label,json=utilLabel,proto3" json:"util_label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -934,6 +955,41 @@ func (x *CostAdvisorSetting) GetUpdateTime() *timestamppb.Timestamp {
 		return x.UpdateTime
 	}
 	return nil
+}
+
+func (x *CostAdvisorSetting) GetUtilDatasourceId() string {
+	if x != nil {
+		return x.UtilDatasourceId
+	}
+	return ""
+}
+
+func (x *CostAdvisorSetting) GetUtilCpuPercent() int32 {
+	if x != nil {
+		return x.UtilCpuPercent
+	}
+	return 0
+}
+
+func (x *CostAdvisorSetting) GetUtilDays() int32 {
+	if x != nil {
+		return x.UtilDays
+	}
+	return 0
+}
+
+func (x *CostAdvisorSetting) GetUtilExpr() string {
+	if x != nil {
+		return x.UtilExpr
+	}
+	return ""
+}
+
+func (x *CostAdvisorSetting) GetUtilLabel() string {
+	if x != nil {
+		return x.UtilLabel
+	}
+	return ""
 }
 
 // GetCostAdvisorSettingRequest 是读取设置的请求。
@@ -1115,7 +1171,7 @@ var File_cost_v1_advisor_proto protoreflect.FileDescriptor
 
 const file_cost_v1_advisor_proto_rawDesc = "" +
 	"\n" +
-	"\x15cost/v1/advisor.proto\x12\acost.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xf7\x05\n" +
+	"\x15cost/v1/advisor.proto\x12\acost.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x9a\x06\n" +
 	"\vCostFinding\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\x05R\x04kind\x12\x16\n" +
@@ -1146,11 +1202,12 @@ const file_cost_v1_advisor_proto_rawDesc = "" +
 	"\tdept_name\x18\x16 \x01(\tR\bdeptName\x12#\n" +
 	"\rignore_reason\x18\x17 \x01(\tR\fignoreReason\x12;\n" +
 	"\vignore_time\x18\x18 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"ignoreTime\"\x95\x02\n" +
+	"ignoreTime\x12!\n" +
+	"\futil_percent\x18\x19 \x01(\tR\vutilPercent\"\x97\x02\n" +
 	"\x17ListCostFindingsRequest\x12%\n" +
-	"\bcategory\x18\x01 \x01(\x05B\t\xbaH\x06\x1a\x040\x010\x02R\bcategory\x12!\n" +
-	"\x04kind\x18\x02 \x01(\x05B\r\xbaH\n" +
-	"\x1a\b0\x000\x020\x030\x04R\x04kind\x12#\n" +
+	"\bcategory\x18\x01 \x01(\x05B\t\xbaH\x06\x1a\x040\x010\x02R\bcategory\x12#\n" +
+	"\x04kind\x18\x02 \x01(\x05B\x0f\xbaH\f\x1a\n" +
+	"0\x000\x020\x030\x040\x05R\x04kind\x12#\n" +
 	"\x06status\x18\x03 \x01(\x05B\v\xbaH\b\x1a\x060\x000\x010\x02R\x06status\x12!\n" +
 	"\akeyword\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@R\akeyword\x12#\n" +
 	"\bprovider\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18 R\bprovider\x12\x1b\n" +
@@ -1185,18 +1242,25 @@ const file_cost_v1_advisor_proto_rawDesc = "" +
 	"\x19IgnoreCostFindingResponse\"5\n" +
 	"\x19RestoreCostFindingRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x1c\n" +
-	"\x1aRestoreCostFindingResponse\"\xc9\x02\n" +
+	"\x1aRestoreCostFindingResponse\"\x9c\x05\n" +
 	"\x12CostAdvisorSetting\x125\n" +
 	"\vexpire_days\x18\x01 \x03(\x05B\x14\xbaH\x11\x92\x01\x0e\b\x01\x10\x05\x18\x01\"\x06\x1a\x04\x18Z(\x01R\n" +
 	"expireDays\x12&\n" +
-	"\tidle_days\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18Z(\x00R\bidleDays\x12,\n" +
-	"\x05kinds\x18\x03 \x03(\x05B\x16\xbaH\x13\x92\x01\x10\x10\x04\x18\x01\"\n" +
-	"\x1a\b0\x010\x020\x030\x04R\x05kinds\x12\x16\n" +
+	"\tidle_days\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18Z(\x00R\bidleDays\x12.\n" +
+	"\x05kinds\x18\x03 \x03(\x05B\x18\xbaH\x15\x92\x01\x12\x10\x05\x18\x01\"\f\x1a\n" +
+	"0\x010\x020\x030\x040\x05R\x05kinds\x12\x16\n" +
 	"\x06notify\x18\x04 \x01(\bR\x06notify\x127\n" +
 	"\x0fnotify_user_ids\x18\x05 \x03(\tB\x0f\xbaH\f\x92\x01\t\x10\x14\"\x05r\x03\xb0\x01\x01R\rnotifyUserIds\x12\x18\n" +
 	"\aversion\x18\x06 \x01(\x03R\aversion\x12;\n" +
 	"\vupdate_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"\x1e\n" +
+	"updateTime\x12\x85\x01\n" +
+	"\x12util_datasource_id\x18\b \x01(\tBW\xbaHTrR2P^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$R\x10utilDatasourceId\x123\n" +
+	"\x10util_cpu_percent\x18\t \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\x0eutilCpuPercent\x12&\n" +
+	"\tutil_days\x18\n" +
+	" \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x1e(\x01R\butilDays\x12%\n" +
+	"\tutil_expr\x18\v \x01(\tB\b\xbaH\x05r\x03\x18\x80\bR\butilExpr\x12C\n" +
+	"\n" +
+	"util_label\x18\f \x01(\tB$\xbaH!r\x1f\x18@2\x1b^([A-Za-z_][A-Za-z0-9_]*)?$R\tutilLabel\"\x1e\n" +
 	"\x1cGetCostAdvisorSettingRequest\"V\n" +
 	"\x1dGetCostAdvisorSettingResponse\x125\n" +
 	"\asetting\x18\x01 \x01(\v2\x1b.cost.v1.CostAdvisorSettingR\asetting\"`\n" +

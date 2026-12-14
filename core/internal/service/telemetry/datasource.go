@@ -248,3 +248,16 @@ func (s *DatasourceService) ListTelemetryDatasourceOptions(ctx context.Context, 
 	}
 	return resp, nil
 }
+
+// ListTelemetryDatasourceNames implements proto TelemetryDatasourceService/ListTelemetryDatasourceNames.
+func (s *DatasourceService) ListTelemetryDatasourceNames(ctx context.Context, req *v1.ListTelemetryDatasourceNamesRequest) (*v1.ListTelemetryDatasourceNamesResponse, error) {
+	items, err := s.uc.Names(ctx, req.GetSignal())
+	if err != nil {
+		return nil, err
+	}
+	resp := &v1.ListTelemetryDatasourceNamesResponse{Items: make([]*v1.TelemetryDatasourceName, 0, len(items))}
+	for _, d := range items {
+		resp.Items = append(resp.Items, &v1.TelemetryDatasourceName{Id: d.ID, Name: d.Name, Signal: d.Signal, Kind: d.Kind, Enabled: d.Enabled})
+	}
+	return resp, nil
+}

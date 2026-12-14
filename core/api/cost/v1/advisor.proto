@@ -64,7 +64,7 @@ service CostAdvisorService {
 message CostFinding {
   // id 唯一标识。
   string id = 1;
-  // kind 类型：1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机。
+  // kind 类型：1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机 / 5 低利用率的云主机。
   int32 kind = 2;
   // status 状态：1 待处理 / 2 已忽略。
   int32 status = 3;
@@ -110,6 +110,8 @@ message CostFinding {
   string ignore_reason = 23;
   // ignore_time 忽略时间。
   google.protobuf.Timestamp ignore_time = 24;
+  // util_percent 低利用率的云主机：最近一次扫描时近几天的 CPU 平均使用率（百分比，十进制文本）；其它类型为空。
+  string util_percent = 25;
 }
 
 // ListCostFindingsRequest 是查询到期或闲置资源的请求。
@@ -121,13 +123,14 @@ message ListCostFindingsRequest {
       2
     ]
   }];
-  // kind 闲置的具体类型（2 / 3 / 4），0 = 不限。
+  // kind 闲置的具体类型（2 / 3 / 4 / 5），0 = 不限。
   int32 kind = 2 [(buf.validate.field).int32 = {
     in: [
       0,
       2,
       3,
-      4
+      4,
+      5
     ]
   }];
   // status 状态：1 待处理（缺省）/ 2 已忽略。
@@ -164,7 +167,7 @@ message GetCostFindingSummaryRequest {}
 
 // CostIdleKindCount 一类闲置资源的数量。
 message CostIdleKindCount {
-  // kind 类型（2 / 3 / 4）。
+  // kind 类型（2 / 3 / 4 / 5）。
   int32 kind = 1;
   // count 待处理的数量。
   int64 count = 2;
@@ -235,9 +238,10 @@ message CostAdvisorSetting {
     gte: 0
     lte: 90
   }];
-  // kinds 启用的类型（1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机）；没列出的类型不展示也不提醒。
+  // kinds 启用的类型（1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机 / 5 低利用率的云主机）；
+  // 没列出的类型不展示也不提醒。启用 5 必须同时填 util_datasource_id。
   repeated int32 kinds = 3 [(buf.validate.field).repeated = {
-    max_items: 4
+    max_items: 5
     unique: true
     items: {
       int32: {
@@ -245,7 +249,8 @@ message CostAdvisorSetting {
           1,
           2,
           3,
-          4
+          4,
+          5
         ]
       }
     }
@@ -263,6 +268,26 @@ message CostAdvisorSetting {
   int64 version = 6;
   // update_time 最近修改时间。
   google.protobuf.Timestamp update_time = 7;
+  // util_datasource_id 低利用率识别用的监控数据源（Prometheus 兼容）；为空 = 不识别低利用率。
+  string util_datasource_id = 8 [(buf.validate.field).string = {pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$"}];
+  // util_cpu_percent 低利用率的阈值：近 util_days 天 CPU 平均使用率低于这个百分比（1-100，缺省 10）。
+  int32 util_cpu_percent = 9 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // util_days 低利用率看最近多少天的平均（1-30，缺省 7）。
+  int32 util_days = 10 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 30
+  }];
+  // util_expr 取各主机 CPU 使用率（百分比）的 PromQL，每台主机一条序列，{days} 会替换成 util_days；
+  // 为空用内置表达式（node_exporter 的 node_cpu_seconds_total）。至多 1024 字符。
+  string util_expr = 11 [(buf.validate.field).string.max_len = 1024];
+  // util_label 序列里标明主机地址的标签名（取值形如 ip 或 ip:port，与 CMDB 云主机的内网 / 公网 IP 对照）；缺省 instance。
+  string util_label = 12 [(buf.validate.field).string = {
+    max_len: 64
+    pattern: "^([A-Za-z_][A-Za-z0-9_]*)?$"
+  }];
 }
 
 // GetCostAdvisorSettingRequest 是读取设置的请求。

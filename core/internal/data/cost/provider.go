@@ -4,7 +4,8 @@
 // cost_line 明细、cost_daily 按天汇总、cost_month_check 月度对账、cost_alloc_rule / cost_alloc_state 分摊规则
 // 与规则集版本、cost_budget / cost_budget_alert 预算与告警门闩；（迁移 0164）cost_finding 到期或闲置的资源、
 // cost_advisor_setting 识别与提醒设置；（迁移 0165）cost_day_state 按天入库记录、cost_period_lock / cost_period_alloc
-// 账期锁定与锁定时的归属快照。
+// 账期锁定与锁定时的归属快照；（迁移 0167）cost_anomaly / cost_anomaly_setting 费用异常与检测设置、cost_report_plan
+// 定期报告的计划。
 //
 // 约定：
 //   - 金额列是 numeric(20, 6)，进出都按微单位整数换算（写 $n::bigint * 0.000001、读 (列 * 1000000)::bigint），
@@ -35,6 +36,8 @@ var ProviderSet = wire.NewSet(
 	NewBudgetRepo, wire.Bind(new(biz.BudgetRepo), new(*budgetRepo)),
 	NewAdvisorRepo, wire.Bind(new(biz.AdvisorRepo), new(*advisorRepo)),
 	NewPeriodRepo, wire.Bind(new(biz.PeriodRepo), new(*periodRepo)),
+	NewAnomalyRepo, wire.Bind(new(biz.AnomalyRepo), new(*anomalyRepo)),
+	NewDigestRepo, wire.Bind(new(biz.ReportPlanRepo), new(*digestRepo)),
 	NewSecretBox, wire.Bind(new(biz.SecretBox), new(*SecretBox)),
 	NewBillSources,
 )

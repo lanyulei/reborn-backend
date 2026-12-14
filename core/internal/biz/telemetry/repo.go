@@ -23,6 +23,8 @@ type DatasourceRepo interface {
 	Get(ctx context.Context, id string) (*Datasource, error)
 	// Names 批量取名称（含已删除的不返回）。
 	Names(ctx context.Context, ids []string) (map[string]string, error)
+	// ListNames 全部未删除的数据源的名称清单（含停用的），按名称排序；signal 为 0 不过滤。
+	ListNames(ctx context.Context, signal int32) ([]*DatasourceName, error)
 	// Secrets 读出凭据密文（只给「沿用已保存凭据」用）；不存在返回 ErrDatasourceNotFound。
 	Secrets(ctx context.Context, id string) (*DatasourceSecrets, error)
 	// Create 新建；名称重复返回 ErrDatasourceNameExists。secrets 为已加密的密文（nil 字段 = 不存）。
@@ -30,7 +32,8 @@ type DatasourceRepo interface {
 	// Update 整体替换（kind / signal 不变）；version 不一致返回 ErrVersionConflict，名称重复返回
 	// ErrDatasourceNameExists。secrets 为 nil 表示凭据两列都不动；非 nil 时两列按给定值整体写入。
 	Update(ctx context.Context, ds *Datasource, secrets *DatasourceSecrets, userID string) error
-	// Delete 软删，并清掉它的健康状态行；不存在返回 ErrDatasourceNotFound。
+	// Delete 软删，并清掉它的健康状态行、把它从脱敏规则的作用数据源里去掉、解除个人保存查询的绑定；
+	// 仍被范围规则 / 关联规则 / 公共保存查询引用返回 ErrDatasourceInUse；不存在返回 ErrDatasourceNotFound。
 	Delete(ctx context.Context, id, userID string) error
 	// InUse 是否仍被范围规则 / 关联规则 / 保存的查询引用。
 	InUse(ctx context.Context, id string) (bool, error)
@@ -119,6 +122,9 @@ type AuditRepo interface {
 	EnsurePartitions(ctx context.Context, now time.Time) error
 	// DropPartitionsBefore 删除整月都早于 cutoff 的分区，返回删掉的分区数。
 	DropPartitionsBefore(ctx context.Context, cutoff time.Time) (int, error)
+	// PurgeBefore 删除 time 早于 cutoff 的行（至多 limit 行；落在尚未整月过期的分区与 DEFAULT 分区里的那些），
+	// 返回删掉的行数。
+	PurgeBefore(ctx context.Context, cutoff time.Time, limit int) (int, error)
 }
 
 // SecretSealer 凭据加密（data 层用 kit/secretbox 实现；主密钥同其它域的凭据）。core 只加密、不解密。
