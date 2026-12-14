@@ -24,6 +24,289 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// PushResource 快照里的一条资源（形状同 kit/cmdbcontract.PluginResource）。
+type PushResource struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// model_code 资源类型编码，必须在采集源登记的 models 之内。
+	ModelCode string `protobuf:"bytes,1,opt,name=model_code,json=modelCode,proto3" json:"model_code,omitempty"`
+	// external_id 外部系统里的唯一标识，同一采集源内稳定不变。
+	ExternalId string `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
+	// name 展示名。
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// attrs 属性：键为模型字段编码，模型未定义的键被丢弃。
+	Attrs *structpb.Struct `protobuf:"bytes,4,opt,name=attrs,proto3" json:"attrs,omitempty"`
+	// relations 与同一份快照里其他资源的关系。
+	Relations     []*PushRelation `protobuf:"bytes,5,rep,name=relations,proto3" json:"relations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushResource) Reset() {
+	*x = PushResource{}
+	mi := &file_webhook_v1_webhook_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushResource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushResource) ProtoMessage() {}
+
+func (x *PushResource) ProtoReflect() protoreflect.Message {
+	mi := &file_webhook_v1_webhook_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushResource.ProtoReflect.Descriptor instead.
+func (*PushResource) Descriptor() ([]byte, []int) {
+	return file_webhook_v1_webhook_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *PushResource) GetModelCode() string {
+	if x != nil {
+		return x.ModelCode
+	}
+	return ""
+}
+
+func (x *PushResource) GetExternalId() string {
+	if x != nil {
+		return x.ExternalId
+	}
+	return ""
+}
+
+func (x *PushResource) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PushResource) GetAttrs() *structpb.Struct {
+	if x != nil {
+		return x.Attrs
+	}
+	return nil
+}
+
+func (x *PushResource) GetRelations() []*PushRelation {
+	if x != nil {
+		return x.Relations
+	}
+	return nil
+}
+
+// PushRelation 一条关系。
+type PushRelation struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// type 关系类型编码。
+	Type string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	// direction outgoing（当前资源是源端）/ incoming（当前资源是目标端）。
+	Direction string `protobuf:"bytes,2,opt,name=direction,proto3" json:"direction,omitempty"`
+	// peer_model / peer_external_id 对端资源的类型与外部标识（须在同一份快照里）。
+	PeerModel      string `protobuf:"bytes,3,opt,name=peer_model,json=peerModel,proto3" json:"peer_model,omitempty"`
+	PeerExternalId string `protobuf:"bytes,4,opt,name=peer_external_id,json=peerExternalId,proto3" json:"peer_external_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PushRelation) Reset() {
+	*x = PushRelation{}
+	mi := &file_webhook_v1_webhook_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushRelation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushRelation) ProtoMessage() {}
+
+func (x *PushRelation) ProtoReflect() protoreflect.Message {
+	mi := &file_webhook_v1_webhook_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushRelation.ProtoReflect.Descriptor instead.
+func (*PushRelation) Descriptor() ([]byte, []int) {
+	return file_webhook_v1_webhook_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PushRelation) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *PushRelation) GetDirection() string {
+	if x != nil {
+		return x.Direction
+	}
+	return ""
+}
+
+func (x *PushRelation) GetPeerModel() string {
+	if x != nil {
+		return x.PeerModel
+	}
+	return ""
+}
+
+func (x *PushRelation) GetPeerExternalId() string {
+	if x != nil {
+		return x.PeerExternalId
+	}
+	return ""
+}
+
+// PushRequest 推送请求。
+type PushRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// source_id 采集源标识（路径参数）。
+	SourceId string `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	// resources 快照里的资源，至多 20000 条。full 模式是采集源登记的各类资源此刻的全部实例；merge 模式是要更新 / 新建的那些。
+	Resources []*PushResource `protobuf:"bytes,2,rep,name=resources,proto3" json:"resources,omitempty"`
+	// mode 快照模式：full（缺省）= 全量，没推的资源按消失处理；merge = 增量合并，只更新列出的资源、不做消失判定，
+	// 多份累积后在下一次同步里按接收顺序合并。
+	Mode          string `protobuf:"bytes,3,opt,name=mode,proto3" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushRequest) Reset() {
+	*x = PushRequest{}
+	mi := &file_webhook_v1_webhook_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushRequest) ProtoMessage() {}
+
+func (x *PushRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_webhook_v1_webhook_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushRequest.ProtoReflect.Descriptor instead.
+func (*PushRequest) Descriptor() ([]byte, []int) {
+	return file_webhook_v1_webhook_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *PushRequest) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
+func (x *PushRequest) GetResources() []*PushResource {
+	if x != nil {
+		return x.Resources
+	}
+	return nil
+}
+
+func (x *PushRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+// PushResponse 推送响应。
+type PushResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// task_id 已入队的任务标识（queued=false 时为当前未完成任务，快照会在它结束后由调度器入队）。
+	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// queued 本次是否新入队。
+	Queued bool `protobuf:"varint,2,opt,name=queued,proto3" json:"queued,omitempty"`
+	// accepted 快照里的资源数。
+	Accepted      int32 `protobuf:"varint,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushResponse) Reset() {
+	*x = PushResponse{}
+	mi := &file_webhook_v1_webhook_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushResponse) ProtoMessage() {}
+
+func (x *PushResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_webhook_v1_webhook_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushResponse.ProtoReflect.Descriptor instead.
+func (*PushResponse) Descriptor() ([]byte, []int) {
+	return file_webhook_v1_webhook_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *PushResponse) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *PushResponse) GetQueued() bool {
+	if x != nil {
+		return x.Queued
+	}
+	return false
+}
+
+func (x *PushResponse) GetAccepted() int32 {
+	if x != nil {
+		return x.Accepted
+	}
+	return 0
+}
+
 // TriggerRequest 回调请求。
 type TriggerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -37,7 +320,7 @@ type TriggerRequest struct {
 
 func (x *TriggerRequest) Reset() {
 	*x = TriggerRequest{}
-	mi := &file_webhook_v1_webhook_proto_msgTypes[0]
+	mi := &file_webhook_v1_webhook_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -49,7 +332,7 @@ func (x *TriggerRequest) String() string {
 func (*TriggerRequest) ProtoMessage() {}
 
 func (x *TriggerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_webhook_v1_webhook_proto_msgTypes[0]
+	mi := &file_webhook_v1_webhook_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62,7 +345,7 @@ func (x *TriggerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerRequest.ProtoReflect.Descriptor instead.
 func (*TriggerRequest) Descriptor() ([]byte, []int) {
-	return file_webhook_v1_webhook_proto_rawDescGZIP(), []int{0}
+	return file_webhook_v1_webhook_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *TriggerRequest) GetSourceId() string {
@@ -92,7 +375,7 @@ type TriggerResponse struct {
 
 func (x *TriggerResponse) Reset() {
 	*x = TriggerResponse{}
-	mi := &file_webhook_v1_webhook_proto_msgTypes[1]
+	mi := &file_webhook_v1_webhook_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -104,7 +387,7 @@ func (x *TriggerResponse) String() string {
 func (*TriggerResponse) ProtoMessage() {}
 
 func (x *TriggerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_webhook_v1_webhook_proto_msgTypes[1]
+	mi := &file_webhook_v1_webhook_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -117,7 +400,7 @@ func (x *TriggerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerResponse.ProtoReflect.Descriptor instead.
 func (*TriggerResponse) Descriptor() ([]byte, []int) {
-	return file_webhook_v1_webhook_proto_rawDescGZIP(), []int{1}
+	return file_webhook_v1_webhook_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TriggerResponse) GetTaskId() string {
@@ -138,15 +421,41 @@ var File_webhook_v1_webhook_proto protoreflect.FileDescriptor
 
 const file_webhook_v1_webhook_proto_rawDesc = "" +
 	"\n" +
-	"\x18webhook/v1/webhook.proto\x12\x0fcmdb.webhook.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1bbuf/validate/validate.proto\"j\n" +
+	"\x18webhook/v1/webhook.proto\x12\x0fcmdb.webhook.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1bbuf/validate/validate.proto\"\xf9\x01\n" +
+	"\fPushResource\x12(\n" +
+	"\n" +
+	"model_code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\tmodelCode\x12+\n" +
+	"\vexternal_id\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\n" +
+	"externalId\x12\x1c\n" +
+	"\x04name\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x04name\x12-\n" +
+	"\x05attrs\x18\x04 \x01(\v2\x17.google.protobuf.StructR\x05attrs\x12E\n" +
+	"\trelations\x18\x05 \x03(\v2\x1d.cmdb.webhook.v1.PushRelationB\b\xbaH\x05\x92\x01\x02\x10@R\trelations\"\xc6\x01\n" +
+	"\fPushRelation\x12\x1d\n" +
+	"\x04type\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04type\x127\n" +
+	"\tdirection\x18\x02 \x01(\tB\x19\xbaH\x16r\x14R\boutgoingR\bincomingR\tdirection\x12(\n" +
+	"\n" +
+	"peer_model\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\tpeerModel\x124\n" +
+	"\x10peer_external_id\x18\x04 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x0epeerExternalId\"\xa7\x01\n" +
+	"\vPushRequest\x12%\n" +
+	"\tsource_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\bsourceId\x12G\n" +
+	"\tresources\x18\x02 \x03(\v2\x1d.cmdb.webhook.v1.PushResourceB\n" +
+	"\xbaH\a\x92\x01\x04\x10\xa0\x9c\x01R\tresources\x12(\n" +
+	"\x04mode\x18\x03 \x01(\tB\x14\xbaH\x11r\x0fR\x00R\x04fullR\x05mergeR\x04mode\"[\n" +
+	"\fPushResponse\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x16\n" +
+	"\x06queued\x18\x02 \x01(\bR\x06queued\x12\x1a\n" +
+	"\baccepted\x18\x03 \x01(\x05R\baccepted\"j\n" +
 	"\x0eTriggerRequest\x12%\n" +
 	"\tsource_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\bsourceId\x121\n" +
 	"\apayload\x18\x02 \x01(\v2\x17.google.protobuf.StructR\apayload\"B\n" +
 	"\x0fTriggerResponse\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x16\n" +
-	"\x06queued\x18\x02 \x01(\bR\x06queued2\x97\x01\n" +
+	"\x06queued\x18\x02 \x01(\bR\x06queued2\x94\x02\n" +
 	"\x12CmdbWebhookService\x12\x80\x01\n" +
-	"\aTrigger\x12\x1f.cmdb.webhook.v1.TriggerRequest\x1a .cmdb.webhook.v1.TriggerResponse\"2\x82\xd3\xe4\x93\x02,:\apayload\"!/webhook/v1/cmdb/sync/{source_id}B;Z9github.com/lanyulei/reborn/backend/cmdb/api/webhook/v1;v1b\x06proto3"
+	"\aTrigger\x12\x1f.cmdb.webhook.v1.TriggerRequest\x1a .cmdb.webhook.v1.TriggerResponse\"2\x82\xd3\xe4\x93\x02,:\apayload\"!/webhook/v1/cmdb/sync/{source_id}\x12{\n" +
+	"\x04Push\x12\x1c.cmdb.webhook.v1.PushRequest\x1a\x1d.cmdb.webhook.v1.PushResponse\"6\x82\xd3\xe4\x93\x020:\x01*\"+/webhook/v1/cmdb/sync/{source_id}/resourcesB;Z9github.com/lanyulei/reborn/backend/cmdb/api/webhook/v1;v1b\x06proto3"
 
 var (
 	file_webhook_v1_webhook_proto_rawDescOnce sync.Once
@@ -160,21 +469,30 @@ func file_webhook_v1_webhook_proto_rawDescGZIP() []byte {
 	return file_webhook_v1_webhook_proto_rawDescData
 }
 
-var file_webhook_v1_webhook_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_webhook_v1_webhook_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_webhook_v1_webhook_proto_goTypes = []any{
-	(*TriggerRequest)(nil),  // 0: cmdb.webhook.v1.TriggerRequest
-	(*TriggerResponse)(nil), // 1: cmdb.webhook.v1.TriggerResponse
-	(*structpb.Struct)(nil), // 2: google.protobuf.Struct
+	(*PushResource)(nil),    // 0: cmdb.webhook.v1.PushResource
+	(*PushRelation)(nil),    // 1: cmdb.webhook.v1.PushRelation
+	(*PushRequest)(nil),     // 2: cmdb.webhook.v1.PushRequest
+	(*PushResponse)(nil),    // 3: cmdb.webhook.v1.PushResponse
+	(*TriggerRequest)(nil),  // 4: cmdb.webhook.v1.TriggerRequest
+	(*TriggerResponse)(nil), // 5: cmdb.webhook.v1.TriggerResponse
+	(*structpb.Struct)(nil), // 6: google.protobuf.Struct
 }
 var file_webhook_v1_webhook_proto_depIdxs = []int32{
-	2, // 0: cmdb.webhook.v1.TriggerRequest.payload:type_name -> google.protobuf.Struct
-	0, // 1: cmdb.webhook.v1.CmdbWebhookService.Trigger:input_type -> cmdb.webhook.v1.TriggerRequest
-	1, // 2: cmdb.webhook.v1.CmdbWebhookService.Trigger:output_type -> cmdb.webhook.v1.TriggerResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	6, // 0: cmdb.webhook.v1.PushResource.attrs:type_name -> google.protobuf.Struct
+	1, // 1: cmdb.webhook.v1.PushResource.relations:type_name -> cmdb.webhook.v1.PushRelation
+	0, // 2: cmdb.webhook.v1.PushRequest.resources:type_name -> cmdb.webhook.v1.PushResource
+	6, // 3: cmdb.webhook.v1.TriggerRequest.payload:type_name -> google.protobuf.Struct
+	4, // 4: cmdb.webhook.v1.CmdbWebhookService.Trigger:input_type -> cmdb.webhook.v1.TriggerRequest
+	2, // 5: cmdb.webhook.v1.CmdbWebhookService.Push:input_type -> cmdb.webhook.v1.PushRequest
+	5, // 6: cmdb.webhook.v1.CmdbWebhookService.Trigger:output_type -> cmdb.webhook.v1.TriggerResponse
+	3, // 7: cmdb.webhook.v1.CmdbWebhookService.Push:output_type -> cmdb.webhook.v1.PushResponse
+	6, // [6:8] is the sub-list for method output_type
+	4, // [4:6] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_webhook_v1_webhook_proto_init() }
@@ -188,7 +506,7 @@ func file_webhook_v1_webhook_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_webhook_v1_webhook_proto_rawDesc), len(file_webhook_v1_webhook_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

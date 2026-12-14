@@ -6,7 +6,7 @@ Kratos v3 单二进制，按 `SERVER_ROLES` 启用组件，与 core 共用 Postg
 自动建单 / 触发流程 / AI 摘要只往 `monitor_alert_action` 写一行，平台自监控事件只往 `monitor_engine_event` 写一行，
 同样由 core 执行。
 设计见 `backend/docs/monitor-tech-design.md` §2–§4、§7、`monitor-tech-design-p2p3.md` 与 `monitor-foundation-notes.md`；
-工程规范见 [`../notify/AGENTS.md`](../notify/AGENTS.md)。与 core 共享的只有表结构（`core/migrations/0069_monitor_init`、
+工程规范见 [`../AGENTS.md`](../AGENTS.md)。与 core 共享的只有表结构（`core/migrations/0069_monitor_init`、
 `0076_monitor_p2`）和 `backend/kit` 的三个包：数据契约 `monitorcontract`（jsonb 结构、状态字面量、指纹、匹配器、
 生效时间、工作日历）、事件流水线 `monitorpipeline`（标签改写、资源关联与富化、条件丢弃、资源范围、抑制、升级、
 模板——与 core 的模拟触发同一份实现）与查询 / 写入客户端 `promclient`。

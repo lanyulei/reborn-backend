@@ -157,6 +157,8 @@ func (a *Adapter) FieldValues(ctx context.Context, req *biz.Request, q *tc.LogFi
 
 // countedValues 一个流标签在时间范围内出现次数最多的取值：每个计划各发一条 topk(N, sum by (label) (count_over_time(sel[range])))
 // 即时查询（求值时刻 = 范围终点），结果相加、按次数降序取前 N 个。范围里限定了这个字段时，取值与允许的集合取交集。
+// 多个计划的结果相加——Grant 之间有重叠时（例如一个按集群、一个按命名空间），同时满足两者的行会被计两次
+// （已知局限，与 Histogram 相同：LogQL 表达不了析取）。
 func (a *Adapter) countedValues(ctx context.Context, t *biz.Target, src *source, plans []plan, label, std string, q *tc.LogFieldValuesQuery) ([]tc.FieldValue, error) {
 	top := q.Top()
 	rangeSec := max((q.ToMs-q.FromMs+999)/1000, 1)

@@ -247,6 +247,43 @@ T("NotifySilenceService_CreateSilence", "notify", "新建通知静默（时间�
 T("NotifyTemplateService_ListTemplates", "notify", "通知模板列表", {**PAGE, "keyword": S, "event_type": S, "channel_type": S},
   result={"total": 1, "items": [{"id": "tp-1", "name": "告警钉钉卡片", "event_type": "monitor.alert", "channel_type": "dingtalk"}]})
 
+# ---------------------------------------------------------------- telemetry（日志与链路；全部只读，时间是 Unix 毫秒，行时间戳 ts_ns 是纳秒字符串）
+LOKI = "6f1d2c3e-4a5b-4c6d-8e7f-90a1b2c3d4e5"
+TEMPO = "6f1d2c3e-4a5b-4c6d-8e7f-90a1b2c3d4e6"
+TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
+LOG_FILTER = {"type": "object", "properties": {"field": S, "op": S, "values": SA}}
+LOG_FILTERS = {"type": "array", "items": LOG_FILTER, "description": "过滤条件（全部满足），至多 20 个；field 是标准字段键（level service cluster namespace pod host trace_id）或原始字段名，op 取 eq / ne / in / not_in / contains / regex / exists 等"}
+TIME_WINDOW = {"from_ms": {"type": "integer", "description": "开始时间，Unix 毫秒"}, "to_ms": {"type": "integer", "description": "结束时间，Unix 毫秒"}}
+LOG_ROWS = [
+    {"id": "r-3", "ts_ns": "1796432790000000000", "level": "error", "message": "POST /order 500: dial tcp 10.0.3.5:3306: i/o timeout (pool exhausted, 50/50 in use)",
+     "std": {"service": "order-api", "namespace": "shop", "pod": "order-api-7d9f-abc", "trace_id": TRACE}, "context_key": "ck-3"},
+    {"id": "r-2", "ts_ns": "1796432760000000000", "level": "error", "message": "POST /order 500: dial tcp 10.0.3.5:3306: i/o timeout (pool exhausted, 50/50 in use)",
+     "std": {"service": "order-api", "namespace": "shop", "pod": "order-api-7d9f-abc", "trace_id": "9a1c0d2e3f4a5b6c7d8e9f0a1b2c3d4e"}, "context_key": "ck-2"},
+    {"id": "r-1", "ts_ns": "1796432700000000000", "level": "info", "message": "starting order-api 2.14.0, db pool size=50",
+     "std": {"service": "order-api", "namespace": "shop", "pod": "order-api-7d9f-abc"}, "context_key": "ck-1"},
+]
+T("TelemetryDatasourceService_ListTelemetryDatasourceOptions", "telemetry", "列出当前用户有数据范围的已启用日志 / 链路数据源（名称、类型、环境、健康状态、已映射字段）", {"signal": {"type": "integer", "description": "信号类型过滤：1=日志 2=链路 3=外链"}},
+  result={"items": [{"id": LOKI, "name": "prod-loki", "signal": 1, "kind": "loki", "env": "prod", "health_status": 1, "mapped_fields": ["time", "level", "message", "service", "namespace", "pod", "trace_id"]},
+                    {"id": TEMPO, "name": "prod-tempo", "signal": 2, "kind": "tempo", "env": "prod", "health_status": 1}]})
+T("TelemetryLinkService_ResolveTelemetryLink", "telemetry", "按上下文（cluster / namespace / pod / host / service）与时间窗解析出该用哪个日志 / 链路数据源及过滤条件；外链型数据源返回跳转地址", {"signal": {"type": "integer", "description": "1=日志 2=链路"}, "context": {"type": "object", "description": "上下文键值，至多 20 个"}, **TIME_WINDOW, "trace_id": S}, ["signal"],
+  result={"matched": True, "datasource_id": LOKI, "kind": "loki", "filters": [{"field": "namespace", "op": "eq", "values": ["shop"]}, {"field": "service", "op": "eq", "values": ["order-api"]}], "external_url": ""})
+T("TelemetryLogService_SearchLogs", "telemetry", "在日志数据源里按时间窗、过滤条件、关键字检索日志行（已脱敏）；unmask / export / tail 需要额外权限", {"datasource_id": S, **TIME_WINDOW, "filters": LOG_FILTERS, "keyword": S, "native": S, "limit": {"type": "integer", "description": "返回行数，至多 500"}, "cursor": S, "direction": S, "tail": B, "export": B, "unmask": B}, ["datasource_id", "from_ms", "to_ms"],
+  result={"rows": LOG_ROWS, "next_cursor": "", "dropped": 0, "truncated": False, "took_ms": 120})
+T("TelemetryLogService_GetLogHistogram", "telemetry", "日志行数随时间的分布（按级别分桶），判断报错是突增、持续还是零星", {"datasource_id": S, **TIME_WINDOW, "filters": LOG_FILTERS, "keyword": S, "native": S}, ["datasource_id", "from_ms", "to_ms"],
+  result={"interval_ms": 60000, "buckets": [{"ts_ms": 1796432400000, "total": 3, "by_level": {"info": 3}}, {"ts_ms": 1796432700000, "total": 121, "by_level": {"info": 3, "error": 118}}, {"ts_ms": 1796432760000, "total": 140, "by_level": {"error": 140}}]})
+T("TelemetryLogService_ListLogFieldValues", "telemetry", "某个字段在时间窗内出现最多的取值及次数（看报错集中在哪个 Pod / 主机 / 服务）", {"datasource_id": S, **TIME_WINDOW, "field": S, "filters": LOG_FILTERS, "keyword": S, "native": S, "unmask": B, "limit": {"type": "integer", "description": "取值个数，0-500，缺省 20"}}, ["datasource_id", "from_ms", "to_ms", "field"],
+  result={"values": [{"value": "order-api-7d9f-abc", "count": 256}, {"value": "order-api-7d9f-xyz", "count": 2}]})
+T("TelemetryLogService_GetLogContext", "telemetry", "取某一行日志前后的若干行（定位键、时间戳、行标识原样取自检索结果）", {"datasource_id": S, "context_key": S, "ts_ns": S, "id": S, "before": {"type": "integer", "description": "0-100"}, "after": {"type": "integer", "description": "0-100"}, "unmask": B}, ["datasource_id", "context_key"],
+  result={"rows": [{"id": "r-2a", "ts_ns": "1796432745000000000", "level": "warn", "message": "db pool: 48/50 in use, waiters=12", "std": {"service": "order-api", "pod": "order-api-7d9f-abc"}, "context_key": "ck-2a"},
+                   LOG_ROWS[1],
+                   {"id": "r-2b", "ts_ns": "1796432761000000000", "level": "error", "message": "POST /order 500: context deadline exceeded", "std": {"service": "order-api", "pod": "order-api-7d9f-abc"}, "context_key": "ck-2b"}], "dropped": 0, "truncated": False})
+T("TelemetryTraceService_SearchTraces", "telemetry", "在链路数据源里按服务、操作、耗时、是否含错误、标签检索链路摘要", {"datasource_id": S, **TIME_WINDOW, "service": S, "operation": S, "min_duration_ms": I, "max_duration_ms": I, "status": {"type": "integer", "description": "0=全部 1=仅含错误的链路"}, "tags": {"type": "object"}, "limit": {"type": "integer", "description": "至多 100，缺省 20"}}, ["datasource_id", "from_ms", "to_ms"],
+  result={"traces": [{"trace_id": TRACE, "root_service": "order-api", "root_operation": "POST /order", "start_ns": "1796432789000000000", "duration_ns": "5012000000", "span_count": 7, "error_count": 2, "services": [{"name": "order-api", "span_count": 4}, {"name": "mysql", "span_count": 3}]}], "dropped": 0, "took_ms": 80})
+T("TelemetryTraceService_GetTrace", "telemetry", "按链路 ID 取完整链路（各 span 的服务、操作、耗时、是否出错、属性）", {"trace_id": S, "datasource_id": S, **TIME_WINDOW, "unmask": B}, ["trace_id", "datasource_id"],
+  result={"trace_id": TRACE, "spans": [{"span_id": "a1", "parent_span_id": "", "service": "order-api", "operation": "POST /order", "start_ns": "1796432789000000000", "duration_ns": "5012000000", "error": True, "kind": "server"},
+                                        {"span_id": "b2", "parent_span_id": "a1", "service": "order-api", "operation": "mysql.query SELECT stock", "start_ns": "1796432789005000000", "duration_ns": "5000000000", "error": True, "kind": "client", "attributes": {"db.system": "mysql", "net.peer.name": "10.0.3.5", "error.message": "dial tcp 10.0.3.5:3306: i/o timeout"}}],
+          "hidden_spans": 0, "truncated": False})
+
 # ---------------------------------------------------------------- ticket
 T("TicketService_ListTickets", "ticket", "工单列表，可按状态、模板、优先级、关键字、是否逾期过滤", {**PAGE, "keyword": S, "status": S, "template_id": S, "priority": S, "overdue": B},
   result={"total": 2, "items": [{"id": "tk-88", "number": "TK-88", "title": "申请 prod 集群只读权限", "status": "approving", "priority": "normal", "overdue": True}, {"id": "tk-90", "number": "TK-90", "title": "web-01 磁盘扩容", "status": "processing", "priority": "high"}]})
@@ -264,3 +301,35 @@ T("TicketService_CreateTicket", "ticket", "按模板创建工单", {"template_id
 T("TicketService_UpdateTicketForm", "ticket", "修改工单表单数据", {"id": S, "data": {"type": "object"}}, ["id", "data"], write=True)
 T("WorkflowTaskService_ApproveTask", "workflow", "审批通过当前流程任务", {"id": S, "comment": S}, ["id"], write=True)
 T("WorkflowTaskService_RejectTask", "workflow", "驳回当前流程任务", {"id": S, "comment": S}, ["id"], write=True)
+
+# ---------------------------------------------------------------- cost（成本管理；报表全部只读，金额是十进制文本，日期 YYYY-MM-DD，部门口径由后端按数据范围裁剪）
+COST_FILTER = {"type": "object", "description": "筛选：currency 币种、metric 金额口径（1 应付 / 2 目录价）、account_ids、service_codes、regions、projects、dept_ids（含下级）、unallocated（只看未分摊）",
+               "properties": {"currency": S, "metric": I, "account_ids": SA, "service_codes": SA, "regions": SA, "projects": SA, "dept_ids": SA, "unallocated": B}}
+DATE_RANGE = {"start": {"type": "string", "description": "起始计费日 YYYY-MM-DD（含）"}, "end": {"type": "string", "description": "结束计费日 YYYY-MM-DD（含）"}}
+T("CostReportService_GetCostOverview", "cost", "成本概览：某个月的本月至今、上月同期、上月全月、月末预测、未分摊金额与数据截止日", {"month": {"type": "string", "description": "月份 YYYY-MM，缺省有数据的最近一个月"}, "currency": S},
+  result={"month": "2026-12", "currency": "CNY", "currencies": ["CNY"], "data_day": "2026-12-13", "month_to_date": "48210.55", "prev_same_period": "39870.10",
+          "prev_month_total": "95320.00", "forecast": "118400.00", "unallocated": "6120.30", "restricted": False})
+T("CostReportService_QueryCostTrend", "cost", "成本趋势：按天或按月的金额序列，可按账号 / 产品 / 地域 / 项目 / 部门 / 费用类别 / 计费方式拆分", {**DATE_RANGE, "granularity": {"type": "integer", "description": "1 按天 / 2 按月"}, "group_by": {"type": "integer", "description": "0 不拆 / 1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式"}, "limit": {"type": "integer", "description": "拆分时保留前几项，1-20"}, "filter": COST_FILTER}, ["start", "end", "granularity"],
+  result={"currency": "CNY", "total": "48210.55", "series": [{"key": "", "name": "", "points": [{"period": "2026-12-01", "amount": "3010.20"}, {"period": "2026-12-08", "amount": "3120.40"}, {"period": "2026-12-11", "amount": "5890.70"}, {"period": "2026-12-13", "amount": "5910.15"}]}]})
+T("CostReportService_QueryCostBreakdown", "cost", "成本构成：一段时间内按某个维度的金额占比，带上一个等长周期的金额", {**DATE_RANGE, "group_by": {"type": "integer", "description": "1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式"}, "limit": {"type": "integer", "description": "前几项，1-200"}, "filter": COST_FILTER}, ["start", "end", "group_by"],
+  result={"currency": "CNY", "total": "48210.55", "items": [{"key": "ecs", "name": "云服务器 ECS", "amount": "26410.00", "prev_amount": "24980.00"}, {"key": "oss", "name": "对象存储 OSS", "amount": "12800.55", "prev_amount": "4120.10"}, {"key": "rds", "name": "云数据库 RDS", "amount": "9000.00", "prev_amount": "9100.00"}]})
+T("CostReportService_QueryCostCompare", "cost", "期间对比：某个维度各项在本期与对比期（前一周期 / 上月同期 / 去年同期）的金额与变化，按变化从大到小", {**DATE_RANGE, "group_by": {"type": "integer", "description": "1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式"}, "compare": {"type": "integer", "description": "1 前一个等长周期 / 2 上月同期 / 3 去年同期"}, "limit": I, "filter": COST_FILTER}, ["start", "end", "group_by"],
+  result={"currency": "CNY", "total": "48210.55", "base_total": "39870.10", "items": [{"key": "oss", "name": "对象存储 OSS", "amount": "12800.55", "base": "4120.10"}, {"key": "ecs", "name": "云服务器 ECS", "amount": "26410.00", "base": "24980.00"}, {"key": "rds", "name": "云数据库 RDS", "amount": "9000.00", "base": "9100.00"}]})
+T("CostReportService_QueryCostUnallocated", "cost", "未分摊分析：没有被任何分摊规则命中的成本来自哪些账号 / 产品 / 地域、落在哪些资源上、这些资源带什么标签键（需要查看全部成本的权限）", {**DATE_RANGE, "currency": S, "limit": {"type": "integer", "description": "每类前几项，1-50"}}, ["start", "end"],
+  result={"currency": "CNY", "total": "6120.30", "all_total": "48210.55", "resources": 37, "by_service": [{"key": "oss", "name": "对象存储 OSS", "amount": "5200.00"}], "by_account": [{"key": "acct-1", "name": "阿里云-主账号", "amount": "6120.30"}],
+          "top_resources": [{"id": "r-1", "resource_id": "oss-bucket-logs-archive", "service_name": "对象存储 OSS", "amount": "4980.00", "tags": {"team": "data"}}], "tags": [{"key": "team", "resources": 29}]})
+T("CostReportService_ListCostResources", "cost", "资源成本排行：一段时间内各资源的金额（从高到低）、归属部门与命中的分摊规则，可按关键字搜索", {**DATE_RANGE, "filter": COST_FILTER, "keyword": S, "page": I, "page_size": {"type": "integer", "description": "每页条数，1-100"}}, ["start", "end"],
+  result={"currency": "CNY", "total": 3, "items": [{"id": "r-1", "resource_id": "oss-bucket-logs-archive", "resource_name": "logs-archive", "service_name": "对象存储 OSS", "region": "cn-hangzhou", "amount": "4980.00", "dept_name": "", "tags": {"team": "data"}},
+                                                    {"id": "r-2", "resource_id": "i-bp1web01", "resource_name": "web-01", "service_name": "云服务器 ECS", "region": "cn-hangzhou", "amount": "2210.00", "dept_name": "商城研发部"}]})
+T("CostAnomalyService_ListCostAnomalies", "cost", "费用异常：某个计费日某个账号 / 产品 / 部门的金额明显偏离此前的基线（中位数），带偏离倍数与状态", {"status": {"type": "integer", "description": "0 不限 / 1 待处理 / 2 已处理"}, "dim": {"type": "integer", "description": "0 不限 / 1 账单账号 / 2 产品 / 5 部门"}, **DATE_RANGE, "page": I, "page_size": {"type": "integer", "description": "每页条数，1-200"}},
+  result={"total": 1, "items": [{"id": "an-1", "billing_day": "2026-12-11", "dim": 2, "dim_key": "oss", "dim_name": "对象存储 OSS", "amount": "2890.00", "baseline": "410.00", "ratio": "7.05", "status": 1}]})
+T("CostAnomalyService_HandleCostAnomaly", "cost", "把一条费用异常标为已处理并写处理说明", {"id": S, "note": S}, ["id"], write=True)
+T("CostBudgetService_ListCostBudgets", "cost", "预算列表：每个预算的额度、周期、本期已用、期末预测与告警阈值", {},
+  result={"items": [{"id": "b-1", "spec": {"name": "商城研发部-月度", "amount": "60000.00", "period": 1, "thresholds": [80, 100]}, "spent": "41200.00", "forecast": "101500.00", "period_start": "2026-12-01", "period_end": "2026-12-31", "currency": "CNY"}]})
+T("CostBudgetService_UpdateCostBudget", "cost", "修改预算（额度、阈值、提醒对象；带 version 乐观锁）", {"id": S, "version": S, "spec": {"type": "object"}}, ["id", "version", "spec"], write=True)
+T("CostAdvisorService_GetCostFindingSummary", "cost", "到期与闲置的汇总：即将到期 / 已过期 / 闲置资源数、闲置资源近 30 天费用、观察中与已忽略数", {},
+  result={"expiring": 3, "expiring_soon": 1, "expired": 0, "idle": 4, "idle_kinds": [{"kind": 2, "count": 2}, {"kind": 5, "count": 2}], "idle_cost": "1860.00", "currency": "CNY", "observing": 1, "ignored": 0, "restricted": False})
+T("CostAdvisorService_ListCostFindings", "cost", "到期或闲置的资源清单：1 即将到期（按到期时间）/ 2 闲置（按近 30 天费用；kind 2 未挂载云硬盘 / 3 未绑定 EIP / 4 已停机云主机 / 5 低利用率云主机）", {"category": {"type": "integer", "description": "1 即将到期 / 2 闲置"}, "kind": {"type": "integer", "description": "闲置的具体类型，0 不限"}, "status": {"type": "integer", "description": "1 待处理 / 2 已忽略"}, "keyword": S, "page": I, "page_size": {"type": "integer", "description": "每页条数，≤ 100"}}, ["category"],
+  result={"total": 2, "items": [{"id": "f-1", "kind": 5, "ci_name": "batch-02", "model_code": "cloud_host", "external_id": "i-bp1batch02", "state": "Running", "util_percent": "2.1", "idle_days": 9, "has_cost": True, "monthly_cost": "1260.00", "currency": "CNY", "dept_name": "数据部"},
+                                 {"id": "f-2", "kind": 2, "ci_name": "disk-old-01", "model_code": "cloud_disk", "external_id": "d-bp1old01", "state": "Available", "idle_days": 21, "has_cost": True, "monthly_cost": "600.00", "currency": "CNY", "dept_name": ""}]})
+T("CostAllocationService_CreateCostAllocRule", "cost", "新建分摊规则：把命中条件的资源归到某个部门或按比例分给几个部门", {"spec": {"type": "object"}}, ["spec"], write=True)

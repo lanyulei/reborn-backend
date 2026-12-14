@@ -17,6 +17,7 @@ sync:
     poll_interval: 10s
     stale_multiplier: 3
     staging_retention: 86400s
+    # stale_notify_cycles: 6   # 资源连续 N 个周期未同步到即提醒负责人（cmdb.ci.stale）；0 = 不发
   worker:
     poll_interval: 2s
     concurrency: 2

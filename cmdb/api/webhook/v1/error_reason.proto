@@ -19,4 +19,10 @@ enum ErrorReason {
   WEBHOOK_SOURCE_NOT_FOUND = 2 [(errors.code) = 404];
   // WEBHOOK_RATE_LIMITED 同源 60s 内已触发过，映射 HTTP 429。
   WEBHOOK_RATE_LIMITED = 3 [(errors.code) = 429];
+  // WEBHOOK_PUSH_INVALID 推送的快照不合法（类型不在采集源登记范围内、资源形状不对、超过条数上限），映射 HTTP 400。
+  WEBHOOK_PUSH_INVALID = 4 [(errors.code) = 400];
+  // WEBHOOK_NOT_PUSH_SOURCE 采集源不是推送型，不接受快照，映射 HTTP 400。
+  WEBHOOK_NOT_PUSH_SOURCE = 5 [(errors.code) = 400];
+  // WEBHOOK_PUSH_BACKLOG 同源尚未消费的增量快照已达上限（1000），映射 HTTP 429。
+  WEBHOOK_PUSH_BACKLOG = 6 [(errors.code) = 429];
 }

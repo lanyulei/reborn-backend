@@ -148,7 +148,7 @@ func TestDiscover_DefaultCollectsHostsOnly(t *testing.T) {
 func TestDiscover_MultipleResources(t *testing.T) {
 	t.Parallel()
 	a := &apiServer{secret: "sk", pages: map[string]string{
-		"DescribeInstances|us-east-1|": `<DescribeInstancesResponse><reservationSet><item><instancesSet><item><instanceId>i-1</instanceId></item></instancesSet></item></reservationSet></DescribeInstancesResponse>`,
+		"DescribeInstances|us-east-1|": `<DescribeInstancesResponse><reservationSet><item><instancesSet><item><instanceId>i-1</instanceId><subnetId>subnet-1</subnetId></item></instancesSet></item></reservationSet></DescribeInstancesResponse>`,
 		"DescribeDBInstances|us-east-1|": `<DescribeDBInstancesResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><DescribeDBInstancesResult><DBInstances>
 			<DBInstance><DBInstanceIdentifier>orders</DBInstanceIdentifier><DbiResourceId>db-AAA</DbiResourceId><DBInstanceClass>db.m6g.large</DBInstanceClass>
 			<Engine>aurora-postgresql</Engine><EngineVersion>15.4</EngineVersion><DBInstanceStatus>available</DBInstanceStatus><AvailabilityZone>us-east-1a</AvailabilityZone>
@@ -231,9 +231,18 @@ func TestDiscover_MultipleResources(t *testing.T) {
 			t.Errorf("%s: attrs = %v\nwant %v", id, a, want.attrs)
 		}
 	}
-	wantRel := []cmdbcontract.StagingRelation{{Type: "vpc_has_subnet", Direction: cmdbcontract.DirectionIncoming, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}}
-	if rel := got["cloud_subnet/subnet-1"].Relations; !reflect.DeepEqual(rel, wantRel) {
-		t.Errorf("subnet relations = %+v", rel)
+	// 子网声明所属的专有网络；云主机声明所在子网；云硬盘声明挂载的云主机；云数据库声明所属的专有网络。
+	in := cmdbcontract.DirectionIncoming
+	for id, want := range map[string][]cmdbcontract.StagingRelation{
+		"cloud_subnet/subnet-1": {{Type: "vpc_has_subnet", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}},
+		"cloud_host/i-1":        {{Type: "subnet_has_host", Direction: in, PeerModel: "cloud_subnet", PeerExternalID: "subnet-1"}},
+		"cloud_disk/vol-1":      {{Type: "host_attaches_disk", Direction: in, PeerModel: "cloud_host", PeerExternalID: "i-1"}},
+		"cloud_database/db-AAA": {{Type: "vpc_has_database", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}},
+		"cloud_database/db-BBB": nil,
+	} {
+		if rel := got[id].Relations; !reflect.DeepEqual(rel, want) {
+			t.Errorf("%s: relations = %+v, want %+v", id, rel, want)
+		}
 	}
 }
 

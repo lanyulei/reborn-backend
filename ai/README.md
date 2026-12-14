@@ -9,7 +9,7 @@ Kratos v3 单二进制。承载智能助手（对话、工具回环、写操作�
 `agent_mcp_tool`（0112 / 0113），领取与更新运行队列 `agent_run`（0114；定义与触发器只读），读写记忆 `agent_memory`（0117；复核只经 core），会话污染标记 `assistant_conversation.tainted`（0118），轮次度量 `assistant_turn` 与计划 / 执行说明 / 大结果 / 向量列（0121），不 import core 的 `internal`；与 core 共享的是契约包
 `backend/kit/aicontract`（路由、信封、错误体、工具目录）与 core 的 api 生成包 `api/assistant/v1`（本服务是这些接口的
 实现方，经 `replace ../core` 引用）。设计见 `../docs/ai-plane-and-event-bus-design.md`，工程规范见
-[`../notify/AGENTS.md`](../notify/AGENTS.md)。
+[`../AGENTS.md`](../AGENTS.md)。
 
 ## 组件
 

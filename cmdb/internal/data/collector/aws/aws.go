@@ -75,7 +75,9 @@ type (
 		PlatformDetails string `xml:"platformDetails"`
 		PrivateIP       string `xml:"privateIpAddress"`
 		PublicIP        string `xml:"ipAddress"`
-		State           struct {
+		// SubnetID 实例所在的子网（只用来声明所在子网的关系）。
+		SubnetID string `xml:"subnetId"`
+		State    struct {
 			Name string `xml:"name"`
 		} `xml:"instanceState"`
 		Placement struct {
@@ -226,7 +228,11 @@ func toResource(in *instanceItem, region string) *biz.Resource {
 	if in.PublicIP != "" {
 		attrs["public_ip"] = in.PublicIP
 	}
-	return &biz.Resource{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.InstanceID, Name: name, Attrs: attrs}
+	return &biz.Resource{
+		ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.InstanceID, Name: name, Attrs: attrs,
+		// 所在子网（关系 subnet_has_host）：同一个采集源也采集了子网时才会生效。
+		Relations: boundTo(cmdbcontract.RelationSubnetHasHost, cmdbcontract.ModelCloudSubnet, in.SubnetID),
+	}
 }
 
 // call 调一次接口，返回响应体；5xx / 网络错误 / 限流重试 ≤ maxRetries 次。

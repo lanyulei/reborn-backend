@@ -107,9 +107,11 @@ func NewWebhookRepo(data *Data) *webhookRepo { return &webhookRepo{data: data} }
 // GetWebhook implements biz.WebhookRepo.
 func (r *webhookRepo) GetWebhook(ctx context.Context, sourceID string) (*biz.WebhookTarget, error) {
 	var t biz.WebhookTarget
+	// 按快照同步的采集源（推送型、容器平台）没有凭据：启用即可接收。
 	err := r.data.Pool.QueryRow(ctx,
-		"SELECT id, enabled AND credential IS NOT NULL, webhook_token_hash FROM cmdb_sync_source WHERE id = $1 AND delete_time IS NULL", sourceID).
-		Scan(&t.ID, &t.Enabled, &t.TokenHash)
+		`SELECT id, provider, config, enabled AND (credential IS NOT NULL OR provider = ANY($2::text[])), webhook_token_hash
+		   FROM cmdb_sync_source WHERE id = $1 AND delete_time IS NULL`, sourceID, cmdbcontract.SnapshotProviders()).
+		Scan(&t.ID, &t.Provider, &t.Config, &t.Enabled, &t.TokenHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrWebhookSourceNotFound
 	}
@@ -150,4 +152,118 @@ func (r *webhookRepo) EnqueueTask(ctx context.Context, sourceID, trigger string)
 		return "", false, fmt.Errorf("find active task: %w", err)
 	}
 	return current, false, nil
+}
+
+// pushRepo 推送快照仓储。
+type pushRepo struct {
+	data *Data
+}
+
+// NewPushRepo new a pushRepo.
+func NewPushRepo(data *Data) *pushRepo { return &pushRepo{data: data} }
+
+// Store implements biz.PushRepo：全量先删掉该源尚未消费的快照（不论模式）再插入；增量直接追加，未消费的增量达上限拒绝。
+func (r *pushRepo) Store(ctx context.Context, sourceID string, payload []byte, count int32, mode string) (string, error) {
+	id, err := idgen.NewID()
+	if err != nil {
+		return "", err
+	}
+	err = dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		if mode == cmdbcontract.PushModeMerge {
+			var pending int
+			if err := tx.QueryRow(ctx,
+				"SELECT count(*) FROM cmdb_sync_push WHERE source_id = $1 AND consumed_time IS NULL AND mode = $2", sourceID, mode).Scan(&pending); err != nil {
+				return fmt.Errorf("count pending merge snapshots: %w", err)
+			}
+			if pending >= cmdbcontract.PushMaxPendingMerges {
+				return biz.ErrWebhookPushBacklog
+			}
+		} else if _, err := tx.Exec(ctx, "DELETE FROM cmdb_sync_push WHERE source_id = $1 AND consumed_time IS NULL", sourceID); err != nil {
+			return fmt.Errorf("drop superseded snapshots: %w", err)
+		}
+		if _, err := tx.Exec(ctx,
+			"INSERT INTO cmdb_sync_push (id, source_id, resource_count, payload, mode, received_time) VALUES ($1, $2, $3, $4, $5, now())",
+			id, sourceID, count, payload, mode); err != nil {
+			return fmt.Errorf("store snapshot: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// Take implements biz.PushRepo：一个事务里取出该源尚未消费的快照（按接收顺序），从最新的全量起（更早的作废，一并标记
+// 消费）；只有增量时整批都是增量（Partial）。没有未消费的则重放最近一份已消费的全量。
+func (r *pushRepo) Take(ctx context.Context, sourceID string) (*biz.PushBatch, error) {
+	batch := &biz.PushBatch{}
+	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx,
+			`SELECT id, source_id, resource_count, mode, payload, received_time FROM cmdb_sync_push
+			  WHERE source_id = $1 AND consumed_time IS NULL ORDER BY received_time, id FOR UPDATE`, sourceID)
+		if err != nil {
+			return fmt.Errorf("take snapshots: %w", err)
+		}
+		var pending []*biz.PushSnapshot
+		for rows.Next() {
+			var p biz.PushSnapshot
+			if err := rows.Scan(&p.ID, &p.SourceID, &p.ResourceCount, &p.Mode, &p.Payload, &p.ReceivedTime); err != nil {
+				rows.Close()
+				return fmt.Errorf("scan snapshot: %w", err)
+			}
+			pending = append(pending, &p)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("take snapshots: %w", err)
+		}
+		if len(pending) == 0 {
+			var p biz.PushSnapshot
+			err := tx.QueryRow(ctx,
+				`SELECT id, source_id, resource_count, mode, payload, received_time FROM cmdb_sync_push
+				  WHERE source_id = $1 AND mode = $2 ORDER BY received_time DESC LIMIT 1`, sourceID, cmdbcontract.PushModeFull).
+				Scan(&p.ID, &p.SourceID, &p.ResourceCount, &p.Mode, &p.Payload, &p.ReceivedTime)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return biz.ErrPushNothing
+			}
+			if err != nil {
+				return fmt.Errorf("replay snapshot: %w", err)
+			}
+			batch.Snapshots = []*biz.PushSnapshot{&p}
+			return nil
+		}
+		start := 0
+		for i, p := range pending {
+			if p.Mode == cmdbcontract.PushModeFull {
+				start = i
+			}
+		}
+		batch.Partial = pending[start].Mode != cmdbcontract.PushModeFull
+		batch.Snapshots = pending[start:]
+		ids := make([]string, 0, len(pending))
+		for _, p := range pending {
+			ids = append(ids, p.ID)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE cmdb_sync_push SET consumed_time = now() WHERE id = ANY($1::uuid[])", ids); err != nil {
+			return fmt.Errorf("mark snapshots consumed: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return batch, nil
+}
+
+// Purge implements biz.PushRepo（每个源保留最近一份全量，其余已消费且早于阈值的删除）。
+func (r *pushRepo) Purge(ctx context.Context, olderThan time.Duration) (int, error) {
+	tag, err := r.data.Pool.Exec(ctx,
+		`DELETE FROM cmdb_sync_push p WHERE p.consumed_time IS NOT NULL AND p.received_time < now() - $1::interval
+		   AND p.id <> (SELECT id FROM cmdb_sync_push q WHERE q.source_id = p.source_id AND q.mode = $2 ORDER BY q.received_time DESC LIMIT 1)`,
+		olderThan, cmdbcontract.PushModeFull)
+	if err != nil {
+		return 0, fmt.Errorf("purge snapshots: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
 }

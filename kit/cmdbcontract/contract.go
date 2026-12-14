@@ -79,6 +79,11 @@ const (
 	ProviderCtyun      = "ctyun"
 	ProviderEcloud     = "ecloud"
 	ProviderVolcengine = "volcengine"
+	// ProviderPush 推送型：没有采集器，外部系统把全量快照推到数据面（见 PushPath）。
+	ProviderPush = "push"
+	// ProviderContainer 容器平台：集群与节点来自本平台的容器管理（k8s 域），由控制面按周期生成快照写入
+	// cmdb_sync_push，数据面像推送型一样消费；没有凭据、没有外部推送入口。
+	ProviderContainer = "container"
 )
 
 // 同步任务触发方式（cmdb_sync_task.trigger）。
@@ -86,6 +91,8 @@ const (
 	TriggerManual   = "manual"
 	TriggerSchedule = "schedule"
 	TriggerWebhook  = "webhook"
+	// TriggerPush 推送型采集源收到一份快照。
+	TriggerPush = "push"
 )
 
 // 回调触发（数据面入站）：路径 + 令牌头；令牌明文 64 位 hex，库中只存 SHA-256。
@@ -98,6 +105,94 @@ const (
 
 // WebhookPath 采集源的回调路径。
 func WebhookPath(sourceID string) string { return WebhookPathPrefix + sourceID }
+
+// 推送型采集源（ProviderPush）：没有采集器，由外部系统把全量快照 POST 到数据面（路径 = 回调路径 + PushPathSuffix，
+// 令牌同回调），数据面存下快照并入队一次同步；快照按 PluginResource 的形状，类型必须在采集源配置的 models 之内。
+const (
+	// PushPathSuffix 推送路径相对回调路径的后缀。
+	PushPathSuffix = "/resources"
+	// PushMaxResources 一份快照最多的资源数（请求体另受数据面的限体约束）。
+	PushMaxResources = 20000
+	// PushMaxModels 一个推送型采集源最多登记的资源类型数。
+	PushMaxModels = 32
+	// PushMinInterval 同一采集源两次全量推送的最小间隔（与回调触发共用门闩）。
+	PushMinInterval = 10 * time.Second
+	// PushModeFull 全量快照（缺省）：这份就是采集源此刻的全部资源，没推的按消失处理；新的全量作废尚未消费的旧快照。
+	PushModeFull = "full"
+	// PushModeMerge 增量合并：只更新 / 新建快照里列出的资源，不做消失判定；多份增量累积，与之后的全量一起在下一次
+	// 同步里按接收顺序合并（后到的同一条资源覆盖先到的）。不受 PushMinInterval 限制，供主机上的脚本各自上报。
+	PushModeMerge = "merge"
+	// PushMaxPendingMerges 同一采集源尚未消费的增量快照上限，超过拒绝（429）。
+	PushMaxPendingMerges = 1000
+)
+
+// PushPath 采集源的推送路径。
+func PushPath(sourceID string) string { return WebhookPath(sourceID) + PushPathSuffix }
+
+// PushConfig 推送型采集源的配置：登记它会写入的资源类型（快照里出现别的类型整次拒绝；登记了却没推的类型按
+// 「本次一条都没有」处理，走按类型的空集保护）。
+type PushConfig struct {
+	Models []string `json:"models"`
+}
+
+// Validate 校验推送配置。
+func (c *PushConfig) Validate() error {
+	if len(c.Models) == 0 {
+		return fmt.Errorf("%w: models is required for a push source", ErrConfigInvalid)
+	}
+	if len(c.Models) > PushMaxModels {
+		return fmt.Errorf("%w: at most %d models", ErrConfigInvalid, PushMaxModels)
+	}
+	seen := make(map[string]struct{}, len(c.Models))
+	for _, m := range c.Models {
+		if !FieldMapKeyPattern.MatchString(m) {
+			return fmt.Errorf("%w: invalid model code %q", ErrConfigInvalid, m)
+		}
+		if _, dup := seen[m]; dup {
+			return fmt.Errorf("%w: duplicate model %q", ErrConfigInvalid, m)
+		}
+		seen[m] = struct{}{}
+	}
+	return nil
+}
+
+// 容器平台采集源（ProviderContainer）：控制面每个同步周期把集群登记与各集群的节点列表做成一份快照写入
+// cmdb_sync_push，数据面按推送型的路径消费。
+const (
+	// ContainerMaxClusters 一个容器平台采集源最多圈定的集群数（空 = 全部已启用的集群）。
+	ContainerMaxClusters = 64
+	// ContainerNodeExternalIDSep 节点 external_id = <集群 ID> + 分隔符 + <节点名>：节点名只在集群内唯一。
+	ContainerNodeExternalIDSep = "/"
+)
+
+// ContainerConfig 容器平台采集源的配置。
+type ContainerConfig struct {
+	// ClusterIDs 只同步这些集群（容器管理里的集群 ID）；空 = 全部已启用的集群。
+	ClusterIDs []string `json:"cluster_ids,omitempty"`
+}
+
+// Validate 校验容器平台配置。
+func (c *ContainerConfig) Validate() error {
+	if len(c.ClusterIDs) > ContainerMaxClusters {
+		return fmt.Errorf("%w: at most %d clusters", ErrConfigInvalid, ContainerMaxClusters)
+	}
+	seen := make(map[string]struct{}, len(c.ClusterIDs))
+	for _, id := range c.ClusterIDs {
+		if id == "" || strings.TrimSpace(id) != id || len(id) > 64 {
+			return fmt.Errorf("%w: invalid cluster id %q", ErrConfigInvalid, id)
+		}
+		if _, dup := seen[id]; dup {
+			return fmt.Errorf("%w: duplicate cluster id %q", ErrConfigInvalid, id)
+		}
+		seen[id] = struct{}{}
+	}
+	return nil
+}
+
+// ContainerNodeExternalID 节点资源的 external_id。
+func ContainerNodeExternalID(clusterID, nodeName string) string {
+	return clusterID + ContainerNodeExternalIDSep + nodeName
+}
 
 // MaskedValue 敏感属性读取时的占位值（写入时遇到该值视为"未修改"）。
 const MaskedValue = "******"
@@ -151,6 +246,9 @@ const (
 	ModelCloudEIP       = "cloud_eip"
 	// ModelCloudSecurityGroup 安全组。
 	ModelCloudSecurityGroup = "cloud_security_group"
+	// ModelContainerCluster / ModelContainerNode 容器集群与节点（迁移 0179 预置；容器平台采集源写入）。
+	ModelContainerCluster = "container_cluster"
+	ModelContainerNode    = "container_node"
 )
 
 // 内置关系类型编码。
@@ -161,14 +259,30 @@ const (
 	RelationHostBindsEIP = "host_binds_eip"
 	// RelationSecurityGroupApplies 安全组 → 云主机。
 	RelationSecurityGroupApplies = "security_group_applies"
+	// RelationHostAttachesDisk 云主机 → 云硬盘（迁移 0098 预置）。
+	RelationHostAttachesDisk = "host_attaches_disk"
+	// RelationSubnetHasHost 子网 → 云主机（迁移 0098 预置）。
+	RelationSubnetHasHost = "subnet_has_host"
+	// RelationVPCHasDatabase 专有网络 → 云数据库（迁移 0178 预置）。
+	RelationVPCHasDatabase = "vpc_has_database"
+	// RelationClusterHasNode 容器集群 → 容器节点（迁移 0179 预置；节点随集群级联退役）。
+	RelationClusterHasNode = "cluster_has_node"
 )
 
 // Providers 全部提供方（顺序即展示顺序）。
 func Providers() []string {
 	return []string{
 		ProviderAliyun, ProviderTencent, ProviderHuawei, ProviderBaidu, ProviderVolcengine,
-		ProviderKsyun, ProviderCtyun, ProviderEcloud, ProviderAWS, ProviderVMware,
+		ProviderKsyun, ProviderCtyun, ProviderEcloud, ProviderAWS, ProviderVMware, ProviderContainer, ProviderPush,
 	}
+}
+
+// SnapshotProviders 不主动采集、只消费 cmdb_sync_push 里快照的提供方：推送型（外部系统推）与容器平台（控制面生成）。
+func SnapshotProviders() []string { return []string{ProviderPush, ProviderContainer} }
+
+// IsSnapshotProvider 报告提供方是否按快照同步（没有凭据、由快照到达触发任务）。
+func IsSnapshotProvider(provider string) bool {
+	return provider == ProviderPush || provider == ProviderContainer
 }
 
 // isCloudProvider 报告提供方是否用通用的云配置结构（CloudConfig）。
@@ -195,6 +309,8 @@ func ProviderModels(provider string) []string {
 		}
 	case ProviderVMware:
 		return []string{ModelPhysicalServer, ModelVirtualMachine}
+	case ProviderContainer:
+		return []string{ModelContainerCluster, ModelContainerNode}
 	default:
 		return nil
 	}
@@ -339,6 +455,24 @@ func DecodeConfig(provider string, raw []byte) (any, error) {
 		return &c, nil
 	case ProviderAWS:
 		var c AWSConfig
+		if err := strictDecode(raw, &c); err != nil {
+			return nil, err
+		}
+		if err := c.Validate(); err != nil {
+			return nil, err
+		}
+		return &c, nil
+	case ProviderPush:
+		var c PushConfig
+		if err := strictDecode(raw, &c); err != nil {
+			return nil, err
+		}
+		if err := c.Validate(); err != nil {
+			return nil, err
+		}
+		return &c, nil
+	case ProviderContainer:
+		var c ContainerConfig
 		if err := strictDecode(raw, &c); err != nil {
 			return nil, err
 		}
@@ -600,6 +734,8 @@ func SourceModels(provider string, raw []byte) []string {
 		return c.ResourceList()
 	case *CloudConfig:
 		return c.ResourceList()
+	case *PushConfig:
+		return append([]string(nil), c.Models...)
 	default:
 		return ProviderModels(provider)
 	}

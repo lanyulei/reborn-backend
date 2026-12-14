@@ -7,7 +7,7 @@ Kratos v3 单二进制。持有到各集群 API Server 的连接，执行 core �
 本服务**只读写 `k8s_*` 表**，不 import core / notify / cmdb / monitor / job。与 core 共享的只有表结构
 （`core/migrations/0072_k8s_init`）与契约包 `backend/kit/k8scontract`（内部接口的路径与请求 / 响应结构、
 身份头的签名与校验、状态字面量、档位到集群角色的映射）。设计见 `../docs/k8s-tech-design.md`，
-工程规范见 [`../notify/AGENTS.md`](../notify/AGENTS.md)。
+工程规范见 [`../AGENTS.md`](../AGENTS.md)。
 
 ## 组件
 

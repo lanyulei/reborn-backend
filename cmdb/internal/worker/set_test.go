@@ -63,7 +63,7 @@ func TestNewSet_InjectsRetention(t *testing.T) {
 		maintenance := biz.NewMaintenanceUsecase(repo, repo, testLogger())
 		if _, err := NewSet(&conf.Sync{Maintenance: &conf.Sync_Maintenance{HistoryRetention: tc.history, RunRetention: tc.run}},
 			biz.NewSchedulerUsecase(nil, nil, testLogger()), biz.NewWorkerUsecase(nil, nil, nil, nil, nil, nil, nil, nil, testLogger()),
-			maintenance, nil, nil, testLogger(), nil, nil); err != nil {
+			maintenance, nil, nil, testLogger(), nil, nil, nil); err != nil {
 			t.Fatalf("%s: NewSet() error = %v", tc.name, err)
 		}
 		if err := maintenance.RunOnce(ctx, now); err != nil {
@@ -96,7 +96,7 @@ func TestNewSetPluginLoop(t *testing.T) {
 		repo := &setMaintenanceRepo{}
 		s, err := NewSet(&conf.Sync{}, biz.NewSchedulerUsecase(nil, nil, testLogger()),
 			biz.NewWorkerUsecase(nil, nil, nil, nil, nil, nil, nil, nil, testLogger()),
-			biz.NewMaintenanceUsecase(repo, repo, testLogger()), nil, nil, testLogger(), nil, plugins)
+			biz.NewMaintenanceUsecase(repo, repo, testLogger()), nil, nil, testLogger(), nil, plugins, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

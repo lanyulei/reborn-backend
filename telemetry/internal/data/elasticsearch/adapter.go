@@ -153,7 +153,7 @@ func (a *Adapter) do(ctx context.Context, t *biz.Target, call data.Call, out any
 }
 
 // search 发一次 _search，并把「部分成功」当作失败：超时或有分片失败时 ES 仍返回 200 与不完整的结果，
-// 照单全收会让翻页漏行、聚合少算而用户无从得知。
+// 照单全收会让翻页漏行、聚合少算而用户无从得知。分片失败的归类见 shardFailure。
 func (a *Adapter) search(ctx context.Context, req *biz.Request, index string, body obj) (*searchResponse, error) {
 	body["timeout"] = esTimeout(req.Timeout)
 	var resp searchResponse
@@ -165,13 +165,45 @@ func (a *Adapter) search(ctx context.Context, req *biz.Request, index string, bo
 		return nil, tc.SlowQueryf("datasource did not finish the query in time; narrow the time range or add filters")
 	}
 	if resp.Shards.Failed > 0 {
-		reason := ""
-		if len(resp.Shards.Failures) > 0 {
-			reason = resp.Shards.Failures[0].Reason.Reason
-		}
-		return nil, tc.Errorf(tc.ReasonQueryInvalid, "%d of %d shards failed the query: %s", resp.Shards.Failed, resp.Shards.Total, clip(reason))
+		return nil, shardFailure(&resp)
 	}
 	return &resp, nil
+}
+
+// invalidShardTypes 分片失败里「查询本身写得不对」的异常类型：解析错误、非法参数、字段类型不支持这种操作
+// （regexp 落在 text 字段上、query_string 的语法错误都包在 query_shard_exception 里）。
+var invalidShardTypes = map[string]bool{
+	"query_shard_exception":      true,
+	"query_parsing_exception":    true,
+	"search_parse_exception":     true,
+	"parse_exception":            true,
+	"x_content_parse_exception":  true,
+	"illegal_argument_exception": true,
+	"number_format_exception":    true,
+	"too_many_clauses":           true,
+}
+
+// shardFailure 分片失败 → 契约错误。只有「全部分片都失败、且失败原因都是查询不合法」才是用户的问题
+// （400 TELEMETRY_QUERY_INVALID，用户改查询就能好）；部分分片失败、分片不可用、节点断开、断路器拦截这类集群自己的
+// 问题按后端异常（502 TELEMETRY_DATASOURCE_UNREACHABLE；后端还在应答，不计入熔断），免得把临时故障报成「查询写错了」。
+// 两种都带 ES 给的原因摘要（ES 按原因归并失败，failures 里每种原因一条）。
+func shardFailure(resp *searchResponse) error {
+	s := &resp.Shards
+	reason := ""
+	if len(s.Failures) > 0 {
+		reason = s.Failures[0].Reason.Reason
+	}
+	invalid := s.Failed >= s.Total && len(s.Failures) > 0
+	for _, f := range s.Failures {
+		if !invalidShardTypes[f.Reason.Type] {
+			invalid = false
+			break
+		}
+	}
+	if invalid {
+		return tc.Errorf(tc.ReasonQueryInvalid, "datasource rejected the query on all %d shards: %s", s.Total, clip(reason))
+	}
+	return tc.Errorf(tc.ReasonDatasourceUnreachable, "%d of %d shards failed the query: %s", s.Failed, s.Total, clip(reason))
 }
 
 // statusError 非 2xx → 契约错误。400 取 ES 给的 error.root_cause[0].reason 作说明（用户要靠它改查询；

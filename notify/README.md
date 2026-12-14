@@ -3,7 +3,7 @@
 Kratos v3 单二进制，按 `SERVER_ROLES` 启用组件，与 core 共用 PostgreSQL（配置表只读、
 运行表读写），P1 骨干为 **PG 队列**（`FOR UPDATE SKIP LOCKED` + 条件更新状态机），
 NATS JetStream 为可切换骨干（`pipeline.backbone: nats`，见「NATS 骨干」）；PG 在两种骨干下都是事实源与状态机。
-行为契约见 [AGENTS.md](AGENTS.md)，设计见 `backend/docs/notify-design.md`。
+行为契约见根目录的 [AGENTS.md](../AGENTS.md) 与本模块的 [AGENTS.md](AGENTS.md)（§13），设计见 `backend/docs/notify-design.md`。
 与 core 共用的基础代码在同仓 `backend/kit`（`replace ../kit`）：传输装配 `httpx`、数据访问 `dbx`、
 凭据 `secretbox`（管道只 Open）、`idgen`，以及**数据契约** `notifycontract`——jsonb 结构体、状态常量、
 事件类型/模式正则与匹配语义、`notify_event` INSERT 与 dedup 门闩 SQL 两端同源，改契约只改 kit。

@@ -250,7 +250,10 @@ var databaseListing = listing[dbInstance]{
 		a.Str("charge_type", chargeType(in.ChargeInfo.ChargeMode))
 		a.Time("created_at", in.Created, time.UTC, timeLayouts...)
 		a.Time("expire_at", in.ExpirationTime, time.UTC, timeLayouts...)
-		return &biz.Resource{ModelCode: cmdbcontract.ModelCloudDatabase, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+		return &biz.Resource{
+			ModelCode: cmdbcontract.ModelCloudDatabase, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+			Relations: boundTo(cmdbcontract.RelationVPCHasDatabase, cmdbcontract.ModelCloudVPC, in.VpcID),
+		}
 	},
 }
 
@@ -341,8 +344,10 @@ var diskListing = listing[volume]{
 		a.Int("size_gb", int(in.Size))
 		a.Str("run_state", in.Status)
 		// 共享盘可以挂到多台云主机，模型里只有一个位置：取第一条挂载。
+		var attached string
 		if len(in.Attachments) > 0 {
-			a.Str("attached_instance_id", in.Attachments[0].ServerID)
+			attached = in.Attachments[0].ServerID
+			a.Str("attached_instance_id", attached)
 			a.Str("device", in.Attachments[0].Device)
 		}
 		if in.IOPS != nil {
@@ -354,7 +359,10 @@ var diskListing = listing[volume]{
 			a["charge_type"] = "postpaid"
 		}
 		a.Time("created_at", in.CreatedAt, time.UTC, timeLayouts...)
-		return &biz.Resource{ModelCode: cmdbcontract.ModelCloudDisk, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+		return &biz.Resource{
+			ModelCode: cmdbcontract.ModelCloudDisk, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+			Relations: boundTo(cmdbcontract.RelationHostAttachesDisk, cmdbcontract.ModelCloudHost, attached),
+		}
 	},
 }
 
@@ -457,7 +465,9 @@ func securityGroupRelations(groups []serverSecurityGroup) []cmdbcontract.Staging
 	return out
 }
 
-// boundTo 弹性公网 IP 绑定到的云主机（relation：host_binds_eip）。同一个采集源也采集了云主机时才会生效。
+// boundTo 当前资源作为 dst 端、对端作为 src 端的一条关系声明（弹性公网 IP → 云主机 host_binds_eip、云硬盘 → 云主机
+// host_attaches_disk、云数据库 → 专有网络 vpc_has_database）。同一个采集源也采集了对端那类资源时才会生效，对端不存在的
+// 声明在对账时自然落空。云主机 → 子网 subnet_has_host 这里没有：ECS 云服务器详情不给子网 ID。
 func boundTo(relation, peerModel, peerID string) []cmdbcontract.StagingRelation {
 	if peerID == "" {
 		return nil

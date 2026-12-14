@@ -306,6 +306,23 @@ func TestDiscover_MultipleResources(t *testing.T) {
 			t.Errorf("%s attrs =\n  %v\nwant\n  %v", key, a, w.attrs)
 		}
 	}
+	// 云主机声明所在子网（主网卡的），再接各网卡上的安全组（去重，保持出现顺序）；云硬盘声明挂载的云主机；
+	// 云数据库声明所属的专有网络。没有对端标识的不声明。
+	in := cmdbcontract.DirectionIncoming
+	for key, wantRel := range map[string][]cmdbcontract.StagingRelation{
+		"cloud_host/i-1": {
+			{Type: "subnet_has_host", Direction: in, PeerModel: "cloud_subnet", PeerExternalID: "subnet-1"},
+			{Type: "security_group_applies", Direction: in, PeerModel: "cloud_security_group", PeerExternalID: "sg-2"},
+			{Type: "security_group_applies", Direction: in, PeerModel: "cloud_security_group", PeerExternalID: "sg-1"},
+		},
+		"cloud_disk/vol-1":       {{Type: "host_attaches_disk", Direction: in, PeerModel: "cloud_host", PeerExternalID: "i-1"}},
+		"cloud_database/mysql-1": {{Type: "vpc_has_database", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}},
+		"cloud_database/mysql-2": nil,
+	} {
+		if rel := got[key].Relations; !reflect.DeepEqual(rel, wantRel) {
+			t.Errorf("%s relations = %+v, want %+v", key, rel, wantRel)
+		}
+	}
 }
 
 // 关系：子网 → 所属专有网络；绑在云主机上的弹性公网 IP → 云主机；云主机 → 各网卡上的安全组（去重）。

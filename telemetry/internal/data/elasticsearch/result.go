@@ -19,6 +19,8 @@ type searchResponse struct {
 		Failed   int `json:"failed"`
 		Failures []struct {
 			Reason struct {
+				// Type 异常类型（query_shard_exception、circuit_breaking_exception……）；Reason 说明文字。
+				Type   string `json:"type"`
 				Reason string `json:"reason"`
 			} `json:"reason"`
 		} `json:"failures"`

@@ -128,7 +128,7 @@ func TestDiscover_DefaultCollectsHostsOnly(t *testing.T) {
 func TestDiscover_MultipleResources(t *testing.T) {
 	t.Parallel()
 	a := &apiServer{secret: "sk", pages: map[string][]string{
-		"DescribeInstances|ap-guangzhou": {`{"Response":{"TotalCount":1,"InstanceSet":[{"InstanceId":"ins-1","InstanceName":"web"}]}}`},
+		"DescribeInstances|ap-guangzhou": {`{"Response":{"TotalCount":1,"InstanceSet":[{"InstanceId":"ins-1","InstanceName":"web","VirtualPrivateCloud":{"SubnetId":"subnet-1"}}]}}`},
 		"DescribeDBInstances|ap-guangzhou": {
 			`{"Response":{"TotalCount":2,"Items":[{"InstanceId":"cdb-1","InstanceName":"orders","Status":1,"EngineVersion":"8.0","InstanceType":1,
 			  "DeviceType":"UNIVERSAL","Cpu":2,"Memory":4000,"Volume":200,"DiskType":"CLOUD_SSD","Vip":"10.0.0.8","Vport":3306,"WanStatus":1,
@@ -206,9 +206,18 @@ func TestDiscover_MultipleResources(t *testing.T) {
 			t.Errorf("%s: attrs = %v\nwant %v", id, a, want.attrs)
 		}
 	}
-	wantRel := []cmdbcontract.StagingRelation{{Type: "vpc_has_subnet", Direction: cmdbcontract.DirectionIncoming, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}}
-	if rel := got["cloud_subnet/subnet-1"].Relations; !reflect.DeepEqual(rel, wantRel) {
-		t.Errorf("subnet relations = %+v", rel)
+	// 子网声明所属的专有网络；云主机声明所在子网；云硬盘声明挂载的云主机；云数据库声明所属的专有网络。
+	in := cmdbcontract.DirectionIncoming
+	for id, want := range map[string][]cmdbcontract.StagingRelation{
+		"cloud_subnet/subnet-1": {{Type: "vpc_has_subnet", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}},
+		"cloud_host/ins-1":      {{Type: "subnet_has_host", Direction: in, PeerModel: "cloud_subnet", PeerExternalID: "subnet-1"}},
+		"cloud_disk/disk-1":     {{Type: "host_attaches_disk", Direction: in, PeerModel: "cloud_host", PeerExternalID: "ins-1"}},
+		"cloud_database/cdb-1":  {{Type: "vpc_has_database", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}},
+		"cloud_database/cdb-2":  nil,
+	} {
+		if rel := got[id].Relations; !reflect.DeepEqual(rel, want) {
+			t.Errorf("%s: relations = %+v, want %+v", id, rel, want)
+		}
 	}
 }
 

@@ -143,7 +143,8 @@ func (r fieldRef) value(row *rawRow) string {
 var stdRowKeys = []string{tc.StdLevel, tc.StdService, tc.StdCluster, tc.StdNamespace, tc.StdPod, tc.StdHost, tc.StdTraceID}
 
 // toLogRow 一行结果 → 契约里的日志行。Std 只放映射过且这一行有值的键（数据范围的复核只看它）；
-// Fields 是其余各列与 Map 的各个键（「Map 列名.键」），空值不放。
+// Fields 是其余各列与 Map 的各个键（「Map 列名.键」），空值不放。充当消息的 Map 键不放：消息要过脱敏与截断，
+// Fields 里留一份原文会绕过按 message 字段圈定的脱敏规则（与消息是普通列时不进 Fields 同一口径）。
 func toLogRow(t *table, row *rawRow) tc.LogRow {
 	out := tc.LogRow{
 		ID:   rowID(row.pos),
@@ -167,7 +168,7 @@ func toLogRow(t *table, row *rawRow) tc.LogRow {
 		case t.stdCols[c.idx]:
 		case c.kind == colMap:
 			for k, v := range row.maps[c.idx] {
-				if v != "" {
+				if v != "" && !t.isMessageKey(c, k) {
 					out.Fields[c.name+"."+k] = v
 				}
 			}
@@ -177,4 +178,11 @@ func toLogRow(t *table, row *rawRow) tc.LogRow {
 	}
 	out.ContextKey = encodeContextKey(contextSource(out.Std))
 	return out
+}
+
+// isMessageKey 报告 Map 列 c 的键 key 是否充当日志消息（消息映射到「Map 列名.键」，或没写明是哪个 Map 的键时
+// 日志属性列与资源属性列里的同名键都算）。
+func (t *table) isMessageKey(c *column, key string) bool {
+	ref, ok := t.std[tc.StdMessage]
+	return ok && ref.isKey && ref.key == key && (ref.col == c || ref.alt == c)
 }

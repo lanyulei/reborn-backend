@@ -251,12 +251,9 @@ func (a *Adapter) FieldValues(ctx context.Context, req *biz.Request, q *tc.LogFi
 	return res, nil
 }
 
-// contextWindow 上下文往前 / 往后各找多远。给时间列一个界，查询才能裁剪分区；同一来源一小时内没有相邻的日志，
-// 再远的也算不上「上下文」了。
-const contextWindow = time.Hour
-
 // Context 一行日志的上下文：同一来源（定位键里的 pod+namespace+cluster / host / service）里，按（时间, 次序键）
-// 排在该行之前的 Before 行、该行本身与之后的 After 行，升序返回。数据范围照常注入。
+// 排在该行之前的 Before 行、该行本身与之后的 After 行，升序返回。数据范围照常注入。时间界取 biz.ContextWindow
+// （各日志适配器同一个口径），有了界查询才能裁剪分区。
 func (a *Adapter) Context(ctx context.Context, req *biz.Request, q *tc.LogContextQuery) (*tc.SearchLogsResult, error) {
 	t, err := a.table(ctx, req)
 	if err != nil {
@@ -268,34 +265,17 @@ func (a *Adapter) Context(ctx context.Context, req *biz.Request, q *tc.LogContex
 	}
 	ts, err := strconv.ParseInt(q.TsNs, 10, 64)
 	h, okID := parseRowID(q.ID)
-	window := contextWindow.Nanoseconds()
+	window := biz.ContextWindow(req).Nanoseconds()
 	if err != nil || !okID || ts <= window || ts > 1<<62 {
 		return nil, tc.Errorf(tc.ReasonQueryInvalid, "ts_ns / id do not identify a log row of this datasource")
 	}
-	// 一侧的查询：时间界 + 来源 + 定位 + 数据范围。
+	// 一侧的查询。
 	side := func(asc bool, limit int) ([]rawRow, error) {
 		b := &binder{}
-		c := conds{scope: scopeSQL(t, b, req.Scope)}
-		if asc {
-			c.time = timeBounds(t, b, ts, ts+window, true)
-		} else {
-			c.time = timeBounds(t, b, ts-window, ts, true)
+		c, err := contextConds(t, b, src, req.Scope, ts, h, window, asc)
+		if err != nil {
+			return nil, err
 		}
-		parts := make([]string, 0, len(src))
-		for _, k := range contextFields {
-			v, has := src[k]
-			if !has {
-				continue
-			}
-			ref, mapped := t.std[k]
-			if !mapped {
-				return nil, tc.Errorf(tc.ReasonQueryInvalid, "context_key does not belong to this datasource")
-			}
-			parts = append(parts, ref.sql(b)+" = "+b.str(v))
-		}
-		c.user = "(" + strings.Join(parts, " AND ") + ")"
-		// 往后的一侧含该行本身，往前的一侧不含。
-		c.extra = []string{seekSQL(t, b, ts, h, asc, asc)}
 		return a.rows(ctx, req, t, rowsSQL(t, c, asc, limit, 0), b)
 	}
 	var before []rawRow
@@ -310,6 +290,33 @@ func (a *Adapter) Context(ctx context.Context, req *biz.Request, q *tc.LogContex
 		return nil, err
 	}
 	return &tc.SearchLogsResult{Rows: logRows(t, append(before, after...))}, nil
+}
+
+// contextConds 上下文一侧的查询条件：时间界（锚点 ± window 纳秒）+ 来源 + 定位 + 数据范围。来源 src 来自客户端的
+// 定位键（可被改写），它只决定「哪个来源」的行；范围照常注入在最外层的合取上，伪造的键换不来范围外的行。
+// 往后的一侧（asc）含该行本身，往前的一侧不含。
+func contextConds(t *table, b *binder, src map[string]string, scope tc.Scope, ts int64, h uint64, window int64, asc bool) (conds, error) {
+	c := conds{scope: scopeSQL(t, b, scope)}
+	if asc {
+		c.time = timeBounds(t, b, ts, ts+window, true)
+	} else {
+		c.time = timeBounds(t, b, ts-window, ts, true)
+	}
+	parts := make([]string, 0, len(src))
+	for _, k := range contextFields {
+		v, has := src[k]
+		if !has {
+			continue
+		}
+		ref, mapped := t.std[k]
+		if !mapped {
+			return conds{}, tc.Errorf(tc.ReasonQueryInvalid, "context_key does not belong to this datasource")
+		}
+		parts = append(parts, ref.sql(b)+" = "+b.str(v))
+	}
+	c.user = "(" + strings.Join(parts, " AND ") + ")"
+	c.extra = []string{seekSQL(t, b, ts, h, asc, asc)}
+	return c, nil
 }
 
 // Test 连接测试：SELECT 1 确认地址与认证；对目标表做一次 LIMIT 0 查询确认库表存在且可读；再取一次表结构，

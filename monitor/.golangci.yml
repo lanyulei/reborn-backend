@@ -1,6 +1,6 @@
 # golangci-lint v2 配置：默认规则集（errcheck/govet/ineffassign/staticcheck/unused）
 # 叠加安全与拼写检查；格式化统一走 gofumpt。
-# 分层契约（../notify/AGENTS.md §1）由 depguard 在构建期强制：评估引擎没有 service 层，
+# 分层契约（../AGENTS.md §1）由 depguard 在构建期强制：评估引擎没有 service 层，
 # 依赖方向为 server → worker → biz ← data（biz 定义仓储接口，data 实现）。
 version: "2"
 
@@ -76,5 +76,5 @@ linters:
               desc: "评估引擎禁止 import cmdb 数据面"
 
 issues:
-  # nolint 指令必须写明理由与豁免范围（../notify/AGENTS.md §9）。
+  # nolint 指令必须写明理由与豁免范围（../AGENTS.md §9）。
   exclusions: []

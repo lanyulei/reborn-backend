@@ -138,7 +138,7 @@ func TestDiscover_DefaultCollectsHostsOnly(t *testing.T) {
 func TestDiscover_MultipleResources(t *testing.T) {
 	t.Parallel()
 	a := &apiServer{secret: "sk", pages: map[string][]string{
-		"DescribeInstances|cn-hangzhou": {`{"TotalCount":1,"Instances":{"Instance":[{"InstanceId":"i-1","InstanceName":"web"}]}}`},
+		"DescribeInstances|cn-hangzhou": {`{"TotalCount":1,"Instances":{"Instance":[{"InstanceId":"i-1","InstanceName":"web","VpcAttributes":{"VSwitchId":"vsw-1"}}]}}`},
 		"DescribeDBInstances|cn-hangzhou": {
 			`{"TotalRecordCount":2,"Items":{"DBInstance":[{"DBInstanceId":"rm-1","DBInstanceDescription":"orders","Engine":"MySQL","EngineVersion":"8.0",
 			  "DBInstanceStatus":"Running","DBInstanceType":"Primary","Category":"HighAvailability","DBInstanceClass":"mysql.n2.medium.2c","DBInstanceCPU":"2",
@@ -217,9 +217,17 @@ func TestDiscover_MultipleResources(t *testing.T) {
 		}
 	}
 	// 子网声明所属的专有网络。
-	wantRel := []cmdbcontract.StagingRelation{{Type: "vpc_has_subnet", Direction: cmdbcontract.DirectionIncoming, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}}
-	if rel := got["cloud_subnet/vsw-1"].Relations; !reflect.DeepEqual(rel, wantRel) {
-		t.Errorf("subnet relations = %+v", rel)
+	in := cmdbcontract.DirectionIncoming
+	for id, want := range map[string][]cmdbcontract.StagingRelation{
+		"cloud_subnet/vsw-1":   {{Type: "vpc_has_subnet", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}},
+		"cloud_host/i-1":       {{Type: "subnet_has_host", Direction: in, PeerModel: "cloud_subnet", PeerExternalID: "vsw-1"}},
+		"cloud_disk/d-1":       {{Type: "host_attaches_disk", Direction: in, PeerModel: "cloud_host", PeerExternalID: "i-1"}},
+		"cloud_database/rm-1":  {{Type: "vpc_has_database", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-1"}},
+		"cloud_database/pgm-2": nil,
+	} {
+		if rel := got[id].Relations; !reflect.DeepEqual(rel, want) {
+			t.Errorf("%s: relations = %+v, want %+v", id, rel, want)
+		}
 	}
 }
 

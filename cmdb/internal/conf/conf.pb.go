@@ -344,8 +344,12 @@ type Sync_Scheduler struct {
 	StaleMultiplier int32 `protobuf:"varint,2,opt,name=stale_multiplier,json=staleMultiplier,proto3" json:"stale_multiplier,omitempty"`
 	// staging_retention 遗留暂存行（运行异常中止）清理阈值，缺省 24h。
 	StagingRetention *durationpb.Duration `protobuf:"bytes,3,opt,name=staging_retention,json=stagingRetention,proto3" json:"staging_retention,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// stale_notify_cycles 陈旧提醒：资源连续多少个同步周期未被同步到就给负责人发一次 cmdb.ci.stale 事件
+	// （之后每满这么多周期再提醒一次，直到被同步到或退役）；缺省 0 = 不发，只有按小时聚合的 cmdb.sync.stale。
+	// 取值不小于 stale_multiplier（小于时按 stale_multiplier 计）。
+	StaleNotifyCycles int32 `protobuf:"varint,4,opt,name=stale_notify_cycles,json=staleNotifyCycles,proto3" json:"stale_notify_cycles,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Sync_Scheduler) Reset() {
@@ -397,6 +401,13 @@ func (x *Sync_Scheduler) GetStagingRetention() *durationpb.Duration {
 		return x.StagingRetention
 	}
 	return nil
+}
+
+func (x *Sync_Scheduler) GetStaleNotifyCycles() int32 {
+	if x != nil {
+		return x.StaleNotifyCycles
+	}
+	return 0
 }
 
 // Worker 任务执行器参数。
@@ -582,16 +593,17 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\"5\n" +
 	"\x04Data\x12-\n" +
-	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\xbb\a\n" +
+	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\xeb\a\n" +
 	"\x04Sync\x12\x14\n" +
 	"\x05roles\x18\x01 \x03(\tR\x05roles\x122\n" +
 	"\tscheduler\x18\x02 \x01(\v2\x14.conf.Sync.SchedulerR\tscheduler\x12)\n" +
 	"\x06worker\x18\x03 \x01(\v2\x11.conf.Sync.WorkerR\x06worker\x128\n" +
-	"\vmaintenance\x18\x04 \x01(\v2\x16.conf.Sync.MaintenanceR\vmaintenance\x1a\xbe\x01\n" +
+	"\vmaintenance\x18\x04 \x01(\v2\x16.conf.Sync.MaintenanceR\vmaintenance\x1a\xee\x01\n" +
 	"\tScheduler\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12)\n" +
 	"\x10stale_multiplier\x18\x02 \x01(\x05R\x0fstaleMultiplier\x12F\n" +
-	"\x11staging_retention\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x10stagingRetention\x1a\xc8\x02\n" +
+	"\x11staging_retention\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x10stagingRetention\x12.\n" +
+	"\x13stale_notify_cycles\x18\x04 \x01(\x05R\x11staleNotifyCycles\x1a\xc8\x02\n" +
 	"\x06Worker\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12 \n" +
 	"\vconcurrency\x18\x02 \x01(\x05R\vconcurrency\x12/\n" +

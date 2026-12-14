@@ -38,6 +38,15 @@ func (n *notifier) Notify(ctx context.Context, event biz.SyncEvent) error {
 		}
 		payload = raw
 	}
+	// 显式收件（用户 ID）：notify_event.recipients 为 jsonb 字符串数组；空 = NULL（交路由）。
+	var recipients any
+	if len(event.Recipients) > 0 {
+		raw, err := json.Marshal(event.Recipients)
+		if err != nil {
+			return fmt.Errorf("encode event recipients: %w", err)
+		}
+		recipients = raw
+	}
 	return dbx.WithTx(ctx, n.data.Pool, func(tx pgx.Tx) error {
 		if event.DedupKey != "" && event.DedupTTL > 0 {
 			var winner string
@@ -50,7 +59,7 @@ func (n *notifier) Notify(ctx context.Context, event biz.SyncEvent) error {
 		}
 		_, err := tx.Exec(ctx, notifycontract.InsertEventSQL,
 			id, notifycontract.DefaultBizID, event.Type, event.Severity, event.Title, payload,
-			dbx.NilIfEmpty(event.DedupKey), nil, nil, notifycontract.EventSourceInternal,
+			dbx.NilIfEmpty(event.DedupKey), nil, recipients, notifycontract.EventSourceInternal,
 			notifycontract.EventStatusReceived, notifycontract.PublishPending, 0)
 		if err != nil {
 			return fmt.Errorf("insert notify event: %w", err)

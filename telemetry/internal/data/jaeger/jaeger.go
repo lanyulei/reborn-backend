@@ -82,17 +82,19 @@ func (a *Adapter) Search(ctx context.Context, req *biz.Request, q *tc.TraceQuery
 	return tracekit.SortHits(hits), nil
 }
 
-// searchOne 对一个服务发一次检索。
+// searchOne 对一个服务发一次检索。检索返回的是完整链路（与按 ID 取详情同形），几条大链路就能超过普通响应的上限：
+// 流式解码、上限放宽到 tc.MaxTraceResponseBytes，超过时报 biz.ErrTraceSearchTooLarge（用例层会减少条数重试）。
 func (a *Adapter) searchOne(ctx context.Context, req *biz.Request, params url.Values) ([]biz.TraceHit, error) {
-	status, raw, err := a.client.Do(ctx, req.Target, data.Call{Path: "/api/traces", Query: params})
+	status, body, err := a.client.Stream(ctx, req.Target, data.Call{Path: "/api/traces", Query: params}, tc.MaxTraceResponseBytes, biz.ErrTraceSearchTooLarge)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = body.Close() }()
 	if status != http.StatusOK {
-		return nil, statusError(status, raw)
+		return nil, statusError(status, data.ReadSnippet(body))
 	}
 	var hits []biz.TraceHit
-	err = decodeTraces(raw, func(traceID string, spans []tc.Span, _ bool) {
+	err = decodeTracesFrom(body, func(traceID string, spans []tc.Span, _ bool) {
 		if len(spans) > 0 {
 			hits = append(hits, tracekit.Hit(traceID, spans, req.Scope, req.Target.Mapping()))
 		}

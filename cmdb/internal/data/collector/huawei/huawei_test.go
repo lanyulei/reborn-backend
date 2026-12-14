@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/cloudsign"
+
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
@@ -47,17 +49,17 @@ func TestSign_SDKVectors(t *testing.T) {
 // 规范查询串：官方 SDK 的用例（TestSigner_canonicalQueryString）。
 func TestCanonicalQuery(t *testing.T) {
 	t.Parallel()
-	got := canonicalQuery(url.Values{
+	got := cloudsign.HuaweiCanonicalQuery(url.Values{
 		"limit": {"1"}, "enable": {"true"}, "test": {"一 (&=?!#%.*)"}, "path": {"/tmp/123"}, "multi": {"3", "1", "2"},
 	})
 	want := "enable=true&limit=1&multi=1&multi=2&multi=3&path=%2Ftmp%2F123&test=%E4%B8%80%20%28%26%3D%3F%21%23%25.%2A%29"
 	if got != want {
 		t.Fatalf("canonicalQuery = %s\nwant %s", got, want)
 	}
-	if got := canonicalURI("/v1/p 1/cloudservers/detail"); got != "/v1/p%201/cloudservers/detail/" {
+	if got := cloudsign.HuaweiCanonicalURI("/v1/p 1/cloudservers/detail"); got != "/v1/p%201/cloudservers/detail/" {
 		t.Fatalf("canonicalURI = %s", got)
 	}
-	if got := canonicalURI("/v3/projects/"); got != "/v3/projects/" {
+	if got := cloudsign.HuaweiCanonicalURI("/v3/projects/"); got != "/v3/projects/" {
 		t.Fatalf("canonicalURI = %s", got)
 	}
 }

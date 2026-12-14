@@ -85,6 +85,7 @@ func webhookFailureKey(known func(ctx context.Context, sourceID string) bool) fu
 			return addr
 		}
 		id, ok := strings.CutPrefix(r.URL.Path, cmdbcontract.WebhookPathPrefix)
+		id = strings.TrimSuffix(id, cmdbcontract.PushPathSuffix)
 		if !ok || id == "" || strings.Contains(id, "/") {
 			return addr
 		}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/telemetry/internal/biz"
@@ -40,6 +41,8 @@ type Adapter struct {
 	// noSettings 「这个数据源的账号是只读的，不允许改设置」的结论：命中后查询不再带保护性设置。
 	// 会过期：账号的权限改了之后，至多十分钟重新带上设置。
 	noSettings *ttlCache[bool]
+	// warned 已为「退化为不带保护性设置」告警过的数据源 ID（每进程每数据源只告警一次，不随 noSettings 过期重复）。
+	warned sync.Map
 }
 
 // New new an Adapter。
@@ -122,11 +125,27 @@ func (a *Adapter) query(ctx context.Context, req *biz.Request, sql string, b *bi
 		}
 		if !bare && isSettingsRefused(raw) {
 			a.noSettings.put(key, true)
+			a.warnBare(ctx, req.Target)
 			bare = true
 			continue
 		}
 		return nil, exceptionError(status, raw)
 	}
+}
+
+// warnBare 只读账号不许改设置、查询退化为不带保护性设置：告警一次让运维知道 max_execution_time / max_result_rows /
+// max_memory_usage 这几道保护在这个数据源上不生效（只剩 ClickHouse 用户 profile 里的限制兜底）。每进程每数据源一次，
+// 不随 noSettings 的过期重复；查询行为不变。
+func (a *Adapter) warnBare(ctx context.Context, t *biz.Target) {
+	id := t.ID
+	if t.Inline || id == "" {
+		id = "inline"
+	}
+	if _, seen := a.warned.LoadOrStore(id, struct{}{}); seen {
+		return
+	}
+	a.c.Logger().WarnContext(ctx, "clickhouse account refuses query settings in readonly mode; queries on this datasource run without max_execution_time, max_result_rows and max_memory_usage guards",
+		"datasource", t.ID, "name", t.Name)
 }
 
 // table 取数据源的表结构（带缓存）。

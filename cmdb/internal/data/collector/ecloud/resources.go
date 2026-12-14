@@ -210,7 +210,11 @@ func toHost(in *instance, region string) *biz.Resource {
 	a.Int("bandwidth_mbps", bandwidth)
 	a.Str("charge_type", chargeType(in.ChargeMode))
 	a.Time("created_at", in.Created, beijing, timeLayouts...)
-	return &biz.Resource{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+	return &biz.Resource{
+		ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+		// 所在子网（关系 subnet_has_host）：同一个采集源也采集了子网时才会生效。
+		Relations: boundTo(cmdbcontract.RelationSubnetHasHost, cmdbcontract.ModelCloudSubnet, subnetID),
+	}
 }
 
 // 云数据库：云数据库 MySQL「实例列表展示 V2」（只有 MySQL 这一个产品；其它引擎是各自独立的产品与接口，未采集）。
@@ -350,16 +354,21 @@ var diskListing = listing[disk]{
 		a.Int("size_gb", int(in.Size))
 		a.Str("run_state", in.Status)
 		// 共享盘可以挂多台，模型里只有一个字段：取第一台。
+		var attached string
 		for _, s := range in.Servers {
 			if s.ServerID != "" {
-				a["attached_instance_id"] = s.ServerID
+				attached = s.ServerID
+				a["attached_instance_id"] = attached
 				break
 			}
 		}
 		a.Int("iops", int(in.IOPS))
 		a.Str("charge_type", chargeType(in.Period))
 		a.Time("created_at", in.Created, beijing, timeLayouts...)
-		return &biz.Resource{ModelCode: cmdbcontract.ModelCloudDisk, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+		return &biz.Resource{
+			ModelCode: cmdbcontract.ModelCloudDisk, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+			Relations: boundTo(cmdbcontract.RelationHostAttachesDisk, cmdbcontract.ModelCloudHost, attached),
+		}
 	},
 }
 
@@ -456,7 +465,9 @@ func securityGroupRelations(ids []string) []cmdbcontract.StagingRelation {
 	return out
 }
 
-// boundTo 弹性公网 IP 绑定到的云主机（relation：host_binds_eip）。同一个采集源也采集了云主机时才会生效。
+// boundTo 当前资源作为 dst 端、对端作为 src 端的一条关系声明（弹性公网 IP → 云主机 host_binds_eip、云硬盘 → 云主机
+// host_attaches_disk、云主机 → 子网 subnet_has_host）。同一个采集源也采集了对端那类资源时才会生效，对端不存在的声明在
+// 对账时自然落空。云数据库 → 专有网络 vpc_has_database 这里没有：「实例列表展示 V2」不给专有网络 ID。
 func boundTo(relation, peerModel, peerID string) []cmdbcontract.StagingRelation {
 	if peerID == "" {
 		return nil

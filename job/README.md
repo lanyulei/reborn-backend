@@ -11,7 +11,7 @@ Kratos v3 单二进制，按 `SERVER_ROLES` 启用两种角色：
 触发器对引擎都不可见——执行内容在提交时已固化进 `job_execution.spec`（分发文件的内容固化在
 `job_execution_payload`）。与 core 共享的只有表结构（`core/migrations/0070_job_init`、`0075_job_phase2`）与契约包
 `backend/kit/jobcontract`（jsonb 结构、状态字面量、引擎 ↔ 节点协议、校验口径、终态判定、接入令牌）。
-工程规范见 [`../notify/AGENTS.md`](../notify/AGENTS.md)。
+工程规范见 [`../AGENTS.md`](../AGENTS.md)。
 
 ## 组件与角色
 

@@ -88,6 +88,19 @@ type ScopeSink interface {
 	EmptyScope(modelCode, attr, value string)
 }
 
+// PartialSink Sink 的可选能力：采集器声明本次采集只是增量（只含要更新的资源，不是全量清单），执行器据此
+// 不做消失判定。推送型采集源的 merge 快照用。
+type PartialSink interface {
+	MarkPartial()
+}
+
+// MarkPartial 向 sink 声明本次是增量；sink 不支持该能力时什么都不做。
+func MarkPartial(sink Sink) {
+	if p, ok := sink.(PartialSink); ok {
+		p.MarkPartial()
+	}
+}
+
 // ReportEmptyScope 向 sink 报告一个空范围；sink 不支持该能力时什么都不做。
 func ReportEmptyScope(sink Sink, modelCode, attr, value string) {
 	if s, ok := sink.(ScopeSink); ok {
@@ -133,8 +146,31 @@ type SchedulerRepo interface {
 	EnqueueDue(ctx context.Context, now time.Time) (int, error)
 	// MarkStale 把 last_synced_at 早于 now - interval×multiplier 的同步资源置 stale。返回行数。
 	MarkStale(ctx context.Context, multiplier int32) (int, error)
+	// ListStaleForNotify 列出需要提醒负责人的陈旧资源：已陈旧、未退役、未删除、有负责人，且 last_synced_at 早于
+	// now - interval×cycles；采集源的启用 / 删除口径与 MarkStale 相同。至多 limit 条（按 last_synced_at 自旧到新）。
+	// 提醒频次由通知去重门闩控制（见 SchedulerUsecase），这里不记状态。
+	ListStaleForNotify(ctx context.Context, cycles int32, limit int) ([]StaleCI, error)
 	// PurgeStaging 清理无对应 running 运行的遗留暂存行（运行异常中止）。
 	PurgeStaging(ctx context.Context, olderThan time.Duration) (int, error)
+}
+
+// StaleCI 待提醒的陈旧资源（ListStaleForNotify 的一行）。
+type StaleCI struct {
+	ID         string
+	Name       string
+	ModelCode  string
+	Env        string
+	Owner      string
+	SourceID   string
+	SourceName string
+	// SourceDeleted / SourceEnabled 采集源是否已删除 / 启用（提醒正文据此说明原因）。
+	SourceDeleted bool
+	SourceEnabled bool
+	// SourceLastStatus 采集源最近一次同步状态。
+	SourceLastStatus string
+	// IntervalSeconds 采集源的同步周期（提醒去重的有效期按它计）。
+	IntervalSeconds int32
+	LastSyncedAt    time.Time
 }
 
 // ClaimScope 本实例能做哪些任务。各实例的采集能力可以不同（插件文件只发布到了一部分实例、有的实例
@@ -195,6 +231,14 @@ type ReconcileRepo interface {
 	HasActiveScoped(ctx context.Context, modelCode, source, attr, value string) (bool, error)
 	// ReconcileRelations 按暂存声明同步关系：同源同类型多余关系删除、缺失关系插入（一事务）。
 	ReconcileRelations(ctx context.Context, runID, source string) error
+}
+
+// RetiredLister 对账仓储的可选能力：列出某次运行里被自动退役（含级联）的资源，供逐资源提醒负责人。
+// 生产仓储实现；内存桩可以不实现（这时不发逐资源事件，只有按运行汇总的 cmdb.sync.disappeared）。
+type RetiredLister interface {
+	// RetiredInRun 本次运行退役的、负责人是平台用户的资源，至多 limit 条。Cascaded 表示资源不属于本采集源
+	// （随上游级联退役）；同源的级联退役资源分不出来，按消失退役报告。
+	RetiredInRun(ctx context.Context, runID, source string, limit int) ([]RetiredCI, error)
 }
 
 // ReconcileParams 单类型对账参数。

@@ -148,7 +148,11 @@ func toHost(in *instance, region string) *biz.Resource {
 	}
 	a.Time("created_at", in.CreatedAt, time.UTC, timeLayouts...)
 	a.Time("expire_at", in.ExpiredAt, time.UTC, timeLayouts...)
-	return &biz.Resource{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+	return &biz.Resource{
+		ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+		// 所在子网（关系 subnet_has_host，取主网卡的子网）：同一个采集源也采集了子网时才会生效。
+		Relations: boundTo(cmdbcontract.RelationSubnetHasHost, cmdbcontract.ModelCloudSubnet, subnetID),
+	}
 }
 
 // 云数据库：RDS MySQL DescribeDBInstances（只有 MySQL；其它引擎是各自独立的产品接口，未采集）。
@@ -215,7 +219,10 @@ var databaseListing = listing[dbInstance]{
 		a.Str("charge_type", chargeType(in.Charge.Type))
 		a.Time("created_at", in.CreateTime, time.UTC, timeLayouts...)
 		a.Time("expire_at", in.Charge.EndTime, time.UTC, timeLayouts...)
-		return &biz.Resource{ModelCode: cmdbcontract.ModelCloudDatabase, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+		return &biz.Resource{
+			ModelCode: cmdbcontract.ModelCloudDatabase, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+			Relations: boundTo(cmdbcontract.RelationVPCHasDatabase, cmdbcontract.ModelCloudVPC, in.VpcID),
+		}
 	},
 }
 
@@ -304,7 +311,10 @@ var diskListing = listing[volume]{
 		a.Str("charge_type", chargeType(in.PayType))
 		a.Time("created_at", in.CreatedAt, time.UTC, timeLayouts...)
 		a.Time("expire_at", in.ExpiredTime, time.UTC, timeLayouts...)
-		return &biz.Resource{ModelCode: cmdbcontract.ModelCloudDisk, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+		return &biz.Resource{
+			ModelCode: cmdbcontract.ModelCloudDisk, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+			Relations: boundTo(cmdbcontract.RelationHostAttachesDisk, cmdbcontract.ModelCloudHost, in.InstanceID),
+		}
 	},
 }
 
@@ -414,7 +424,9 @@ func securityGroupRelations(ids []string) []cmdbcontract.StagingRelation {
 	return out
 }
 
-// boundTo 弹性公网 IP 绑定到的云主机（relation：host_binds_eip）。同一个采集源也采集了云主机时才会生效。
+// boundTo 当前资源作为 dst 端、对端作为 src 端的一条关系声明（弹性公网 IP → 云主机 host_binds_eip、云硬盘 → 云主机
+// host_attaches_disk、云主机 → 子网 subnet_has_host、云数据库 → 专有网络 vpc_has_database）。同一个采集源也采集了
+// 对端那类资源时才会生效，对端不存在的声明在对账时自然落空。
 func boundTo(relation, peerModel, peerID string) []cmdbcontract.StagingRelation {
 	if peerID == "" {
 		return nil

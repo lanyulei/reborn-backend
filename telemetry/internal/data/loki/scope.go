@@ -18,14 +18,15 @@ type plan struct {
 
 func (p plan) scope() string { return joinMatchers(p.matchers) }
 
-// scopePlans 把数据范围换成查询计划：
+// scopePlans 把数据范围换成查询计划。输入是用例层规整过的 Scope（biz.Request.Scope：tc.NormalizeScope 的结果，
+// 没有空条件的 Grant、取值已去重排序、被包含的 Grant 已去掉），这里不再规整：
 //
 //   - 不受限 → 一个空计划（不注入）；
 //   - 条件里的字段在该数据源没有映射成合法的标签名 → 这个 Grant 无法强制，丢弃（让它匹配不到任何行，
 //     而不是忽略条件）。「单集群数据源」（k8s_cluster）省去 cluster 条件是 core 算范围时做的，下发的范围里
-//     已经没有这类条件，这里不认识 k8s_cluster：只按收到的范围强制；
-//   - 丢弃后重新规整，再用 MergeLokiGrants 合并；
-//   - 合并后仍多于 tc.LokiMaxGrants 个返回 TELEMETRY_SCOPE_TOO_COMPLEX。
+//     已经没有这类条件，这里不认识 k8s_cluster：只按收到的范围强制。从规整过的集合里去掉几个 Grant，剩下的
+//     仍是规整的（不会冒出空 Grant，也不会出现新的包含关系）；
+//   - 用 MergeLokiGrants 合并；合并后仍多于 tc.LokiMaxGrants 个返回 TELEMETRY_SCOPE_TOO_COMPLEX。
 //
 // 返回空切片表示范围匹配不到任何数据：调用方直接返回空结果，不查后端。
 //
@@ -41,14 +42,7 @@ func scopePlans(spec *tc.DatasourceSpec, s tc.Scope) ([]plan, error) {
 			resolved = append(resolved, g)
 		}
 	}
-	norm, err := tc.NormalizeScope(resolved)
-	if err != nil {
-		return nil, err
-	}
-	if norm.Unrestricted {
-		return []plan{{}}, nil
-	}
-	grants, err := biz.MergeLokiGrants(norm)
+	grants, err := biz.MergeLokiGrants(tc.Scope{Grants: resolved})
 	if err != nil {
 		return nil, err
 	}

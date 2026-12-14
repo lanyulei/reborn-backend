@@ -246,7 +246,8 @@ func TestDiscover_AllResources(t *testing.T) {
 		"cloud_security_group/sg-3": {"norules", map[string]any{"provider": "ctyun", "instance_id": "sg-3", "region": "pool1", "vpc_id": "vpc-2"}},
 	})
 
-	// 关系：子网 → 所属专有网络；绑定到云主机的弹性公网 IP → 云主机；云主机 → 关联的安全组（本采集源也采集了安全组）。
+	// 关系：子网 → 所属专有网络；绑定到云主机的弹性公网 IP → 云主机；云主机 → 所在子网，再接关联的安全组（本采集源也采集了安全组）；
+	// 云硬盘 → 挂载的云主机；云数据库 → 所属专有网络。没有对端标识的不声明。
 	for key, want := range map[string][]string{
 		"cloud_subnet/subnet-aaa":  {"vpc_has_subnet|incoming|cloud_vpc|vpc-prod-id"},
 		"cloud_subnet/subnet-full": {},
@@ -254,13 +255,17 @@ func TestDiscover_AllResources(t *testing.T) {
 		"cloud_eip/eip-2":          {},
 		"cloud_eip/eip-3":          {},
 		"cloud_host/" + hostID: {
+			"subnet_has_host|incoming|cloud_subnet|subnet-aaa",
 			"security_group_applies|incoming|cloud_security_group|sg-tolywxbe1f", "security_group_applies|incoming|cloud_security_group|sg-2",
 		},
-		"cloud_host/i-od":                    {},
-		"cloud_disk/d-1":                     {},
+		"cloud_host/i-od":                    {"subnet_has_host|incoming|cloud_subnet|subnet-bbb"},
+		"cloud_disk/d-1":                     {"host_attaches_disk|incoming|cloud_host|" + hostID},
+		"cloud_disk/d-sys":                   {"host_attaches_disk|incoming|cloud_host|i-od"},
+		"cloud_disk/d-x":                     {},
 		"cloud_vpc/vpc-prod-id":              {},
 		"cloud_security_group/sg-tolywxbe1f": {},
-		"cloud_database/a1b2c3d4e5f6":        {},
+		"cloud_database/a1b2c3d4e5f6":        {"vpc_has_database|incoming|cloud_vpc|vpc-prod-id"},
+		"cloud_database/ro-1":                {},
 	} {
 		if r := got[key]; r == nil || !slices.Equal(relations(r), want) {
 			t.Errorf("%s relations = %v, want %v", key, relations(r), want)

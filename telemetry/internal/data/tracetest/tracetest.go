@@ -27,6 +27,7 @@ func (r repo) Get(context.Context, string) (*biz.Target, error) { return r.targe
 func (repo) ListEnabled(context.Context) ([]tc.MaskRule, error) { return nil, nil }
 func (repo) Query(context.Context, string, string)              {}
 func (repo) Dropped(context.Context, string, int)               {}
+func (repo) Hidden(context.Context, string, int)                {}
 
 func check(t *testing.T, err error) {
 	t.Helper()

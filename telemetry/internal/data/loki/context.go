@@ -5,21 +5,17 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"time"
 
 	tc "github.com/lanyulei/reborn/backend/kit/telemetrycontract"
 	"github.com/lanyulei/reborn/backend/telemetry/internal/biz"
 )
-
-// contextWindow 上下文查询在锚点前后各看多远。Loki 的查询必须给时间范围；同一条流里前后 100 行
-// 通常就在几分钟之内，两小时足够，也不至于在稀疏的流上扫太多。
-const contextWindow = 2 * time.Hour
 
 // contextTieSlack 上下文向后查询多取的行数：用来在与锚点同一纳秒的行里找到锚点本身（并列的行多于它时找不到，
 // 顺序照 Loki 给的）。
 const contextTieSlack = 100
 
 // Context 一行日志的上下文：定位键里是该行所在流的完整流标签，以锚点时间为界向前、向后各查一次同一条流。
+// Loki 的查询必须给时间范围：锚点前后各看 biz.ContextWindow（各日志适配器同一个口径）。
 //
 // 定位键来自客户端、不可信：先用它带的标签算出标准字段，找到一个允许这条流的范围计划（找不到 = 这条流不在
 // 范围内，返回空），再把该计划的匹配器照常注入选择器——即便键是伪造的，查到的也只能是范围内的流。
@@ -63,7 +59,7 @@ func (a *Adapter) Context(ctx context.Context, req *biz.Request, q *tc.LogContex
 	if p := parserOf(spec); p != tc.LokiParserNone {
 		expr += " | " + p
 	}
-	window := int64(min(contextWindow, time.Duration(req.Limits.MaxRangeHours)*time.Hour))
+	window := int64(biz.ContextWindow(req))
 	rm := &rowMaker{spec: spec, restricted: !req.Scope.Unrestricted, labels: func() map[string]bool {
 		// 只有老版本 Loki（不分类返回）才用得到；取不到就把返回的标签全部当作流标签。
 		known, _ := a.labelNames(ctx, req.Target, (ts-window)/nsPerMs, (ts+window)/nsPerMs)

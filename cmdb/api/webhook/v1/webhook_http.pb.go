@@ -17,9 +17,13 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationCmdbWebhookServicePush = "/cmdb.webhook.v1.CmdbWebhookService/Push"
 const OperationCmdbWebhookServiceTrigger = "/cmdb.webhook.v1.CmdbWebhookService/Trigger"
 
 type CmdbWebhookServiceHTTPServer interface {
+	// Push Push 推送一份全量快照（只对推送型采集源）：鉴权同 Trigger；同源 10 秒内最多一次；快照里的资源类型必须在
+	// 采集源登记的范围内，任何一条不合格整份拒绝。已有未完成任务时快照仍被存下（queued=false），由调度器随后入队。
+	Push(context.Context, *PushRequest) (*PushResponse, error)
 	// Trigger Trigger 触发采集源同步。
 	Trigger(context.Context, *TriggerRequest) (*TriggerResponse, error)
 }
@@ -27,6 +31,7 @@ type CmdbWebhookServiceHTTPServer interface {
 func RegisterCmdbWebhookServiceHTTPServer(s *http.Server, srv CmdbWebhookServiceHTTPServer) {
 	r := s.Route("/")
 	r.Handle("POST", "/webhook/v1/cmdb/sync/{source_id}", _CmdbWebhookService_Trigger0_HTTP_Handler(srv))
+	r.Handle("POST", "/webhook/v1/cmdb/sync/{source_id}/resources", _CmdbWebhookService_Push0_HTTP_Handler(srv))
 }
 
 func _CmdbWebhookService_Trigger0_HTTP_Handler(srv CmdbWebhookServiceHTTPServer) func(ctx http.Context) error {
@@ -54,7 +59,32 @@ func _CmdbWebhookService_Trigger0_HTTP_Handler(srv CmdbWebhookServiceHTTPServer)
 	}
 }
 
+func _CmdbWebhookService_Push0_HTTP_Handler(srv CmdbWebhookServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in PushRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationCmdbWebhookServicePush)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.Push(ctx, req.(*PushRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*PushResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type CmdbWebhookServiceHTTPClient interface {
+	// Push Push 推送一份全量快照（只对推送型采集源）：鉴权同 Trigger；同源 10 秒内最多一次；快照里的资源类型必须在
+	// 采集源登记的范围内，任何一条不合格整份拒绝。已有未完成任务时快照仍被存下（queued=false），由调度器随后入队。
+	Push(ctx context.Context, req *PushRequest, opts ...http.CallOption) (rsp *PushResponse, err error)
 	// Trigger Trigger 触发采集源同步。
 	Trigger(ctx context.Context, req *TriggerRequest, opts ...http.CallOption) (rsp *TriggerResponse, err error)
 }
@@ -65,6 +95,25 @@ type CmdbWebhookServiceHTTPClientImpl struct {
 
 func NewCmdbWebhookServiceHTTPClient(client *http.Client) CmdbWebhookServiceHTTPClient {
 	return &CmdbWebhookServiceHTTPClientImpl{client}
+}
+
+// Push Push 推送一份全量快照（只对推送型采集源）：鉴权同 Trigger；同源 10 秒内最多一次；快照里的资源类型必须在
+// 采集源登记的范围内，任何一条不合格整份拒绝。已有未完成任务时快照仍被存下（queued=false），由调度器随后入队。
+func (c *CmdbWebhookServiceHTTPClientImpl) Push(ctx context.Context, in *PushRequest, opts ...http.CallOption) (*PushResponse, error) {
+	var out PushResponse
+	pattern := "/webhook/v1/cmdb/sync/{source_id}/resources"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationCmdbWebhookServicePush),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Trigger Trigger 触发采集源同步。

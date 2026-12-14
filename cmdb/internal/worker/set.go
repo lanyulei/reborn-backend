@@ -33,7 +33,7 @@ type Set struct {
 
 // NewSet 构造循环并注入 conf 参数到各用例。属主令牌 = 实例 ID（主机名 + 启动随机串，kit/instance）+ 循环序号。
 func NewSet(c *conf.Sync, scheduler *biz.SchedulerUsecase, worker *biz.WorkerUsecase, maintenance *biz.MaintenanceUsecase,
-	locker loop.Locker, rec loop.Recorder, logger *slog.Logger, pc *kitconf.Plugin, plugins biz.PluginProvider,
+	locker loop.Locker, rec loop.Recorder, logger *slog.Logger, pc *kitconf.Plugin, plugins biz.PluginProvider, pushes biz.PushRepo,
 ) (*Set, error) {
 	sc, wc, mc := c.GetScheduler(), c.GetWorker(), c.GetMaintenance()
 	maintenance.WithOptions(biz.MaintenanceOptions{
@@ -42,11 +42,15 @@ func NewSet(c *conf.Sync, scheduler *biz.SchedulerUsecase, worker *biz.WorkerUse
 		HistoryRetention: kitconf.RetentionOr(mc.GetHistoryRetention(), 365*24*time.Hour),
 		RunRetention:     kitconf.RetentionOr(mc.GetRunRetention(), biz.DefaultRunRetention),
 	})
-	scheduler.WithOptions(biz.SchedulerOptions{StaleMultiplier: sc.GetStaleMultiplier(), StagingRetention: kitconf.Dur(sc.GetStagingRetention(), 24*time.Hour)})
+	scheduler.WithOptions(biz.SchedulerOptions{
+		StaleMultiplier: sc.GetStaleMultiplier(), StagingRetention: kitconf.Dur(sc.GetStagingRetention(), 24*time.Hour),
+		StaleNotifyCycles: sc.GetStaleNotifyCycles(),
+	})
 	worker.WithOptions(biz.WorkerOptions{
 		Lease: kitconf.Dur(wc.GetLease(), 5*time.Minute), CollectTimeout: kitconf.Dur(wc.GetCollectTimeout(), 10*time.Minute), StagingBatch: kitconf.Num(wc.GetStagingBatch(), 500),
 	})
 	worker.WithPlugins(plugins)
+	worker.WithPushes(pushes)
 	prefix := instance.ID(0)
 
 	leader := loop.NewLeader(cmdbcontract.LockScheduler, locker, logger)

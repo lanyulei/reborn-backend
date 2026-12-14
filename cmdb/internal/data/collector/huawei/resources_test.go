@@ -292,6 +292,20 @@ func TestDiscover_ComputeResources(t *testing.T) {
 		}},
 		"cloud_disk/vol-3": {"vol-3", map[string]any{"provider": "huawei", "instance_id": "vol-3", "region": "cn-north-4", "encrypted": false, "charge_type": "postpaid"}},
 	})
+	// 云硬盘声明挂载的云主机（取第一条挂载）；云数据库声明所属的专有网络；云服务器详情不给子网 ID，云主机不声明子网。
+	in := cmdbcontract.DirectionIncoming
+	got := byID(sink.items)
+	for id, want := range map[string][]cmdbcontract.StagingRelation{
+		"cloud_host/s-1":      nil,
+		"cloud_database/db-1": {{Type: "vpc_has_database", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-a"}},
+		"cloud_database/db-2": nil,
+		"cloud_disk/vol-1":    {{Type: "host_attaches_disk", Direction: in, PeerModel: "cloud_host", PeerExternalID: "s-1"}},
+		"cloud_disk/vol-2":    nil,
+	} {
+		if rel := got[id].Relations; !reflect.DeepEqual(rel, want) {
+			t.Errorf("%s: relations = %+v, want %+v", id, rel, want)
+		}
+	}
 }
 
 // 专有网络、子网、弹性公网 IP、安全组；子网声明所属的专有网络，选了安全组时云主机声明自己关联的安全组，

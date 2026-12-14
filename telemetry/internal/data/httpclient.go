@@ -123,6 +123,12 @@ func (c *Client) Stream(ctx context.Context, t *biz.Target, call Call, limit int
 	return resp.StatusCode, body, nil
 }
 
+// Logger 数据面日志（适配器记运维告警用；凭据与地址的处理规则同本文件）。
+func (c *Client) Logger() *slog.Logger { return c.log }
+
+// InFlight 此刻在途的出站请求数（含还没 Close 的流式响应）。
+func (c *Client) InFlight() int { return len(c.slots) }
+
 // ReadSnippet 读响应体的开头一段（错误信息摘要用），最多 64 KiB。
 func ReadSnippet(r io.Reader) []byte {
 	raw, _ := io.ReadAll(io.LimitReader(r, 64<<10))
@@ -209,6 +215,11 @@ func (c *Client) open(ctx context.Context, t *biz.Target, call Call) (resp *http
 	hc := c.verified
 	if t.Spec.Connection.TLSSkipVerify {
 		hc = c.insecure
+	}
+	// ctx 已经到期（调用方的超时在排队前就用完了）：按 ctx 的错误返回，由用例层归成超时。不能进下面的 select——
+	// 额度恰好有空时它会随机选中哪个分支，到期的请求可能被报成「数据面忙」。
+	if err := ctx.Err(); err != nil {
+		return nil, "", nil, err
 	}
 	select {
 	case c.slots <- struct{}{}:

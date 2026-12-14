@@ -66,3 +66,45 @@ func IsWebhookRateLimited(err error) bool {
 func ErrorWebhookRateLimited(format string, args ...interface{}) *errors.Error {
 	return errors.New(429, ErrorReason_WEBHOOK_RATE_LIMITED.String(), fmt.Sprintf(format, args...))
 }
+
+// WEBHOOK_PUSH_INVALID 推送的快照不合法（类型不在采集源登记范围内、资源形状不对、超过条数上限），映射 HTTP 400。
+func IsWebhookPushInvalid(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_WEBHOOK_PUSH_INVALID.String() && e.Code == 400
+}
+
+// WEBHOOK_PUSH_INVALID 推送的快照不合法（类型不在采集源登记范围内、资源形状不对、超过条数上限），映射 HTTP 400。
+func ErrorWebhookPushInvalid(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_WEBHOOK_PUSH_INVALID.String(), fmt.Sprintf(format, args...))
+}
+
+// WEBHOOK_NOT_PUSH_SOURCE 采集源不是推送型，不接受快照，映射 HTTP 400。
+func IsWebhookNotPushSource(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_WEBHOOK_NOT_PUSH_SOURCE.String() && e.Code == 400
+}
+
+// WEBHOOK_NOT_PUSH_SOURCE 采集源不是推送型，不接受快照，映射 HTTP 400。
+func ErrorWebhookNotPushSource(format string, args ...interface{}) *errors.Error {
+	return errors.New(400, ErrorReason_WEBHOOK_NOT_PUSH_SOURCE.String(), fmt.Sprintf(format, args...))
+}
+
+// WEBHOOK_PUSH_BACKLOG 同源尚未消费的增量快照已达上限（1000），映射 HTTP 429。
+func IsWebhookPushBacklog(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_WEBHOOK_PUSH_BACKLOG.String() && e.Code == 429
+}
+
+// WEBHOOK_PUSH_BACKLOG 同源尚未消费的增量快照已达上限（1000），映射 HTTP 429。
+func ErrorWebhookPushBacklog(format string, args ...interface{}) *errors.Error {
+	return errors.New(429, ErrorReason_WEBHOOK_PUSH_BACKLOG.String(), fmt.Sprintf(format, args...))
+}

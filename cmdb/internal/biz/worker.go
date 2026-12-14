@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -47,6 +48,8 @@ type WorkerUsecase struct {
 	collectors map[string]Collector
 	// plugins 插件采集器；nil = 未启用插件运行时。
 	plugins PluginProvider
+	// pushes 推送快照仓储；nil = 不处理推送型采集源。
+	pushes PushRepo
 	// breaker 按「提供方:采集源」的采集熔断（kit/breaker 缺省：连续 5 次采集失败打开 30s，半开放一个探测）：
 	// 一直超时的采集源不再每次都挂满 collect_timeout 才判失败。只有超时 / 传输类失败计入（见 collectIsFailure）——
 	// 凭据 / 配置错这类快失败不耽误别人，也不该被它放大成「暂停采集」。打开期间不把任务判失败、不发通知，而是把
@@ -108,6 +111,60 @@ func (uc *WorkerUsecase) WithOptions(o WorkerOptions) *WorkerUsecase {
 	return uc
 }
 
+// WithPushes 接入推送快照仓储（推送型采集源的「采集」= 取最新快照）。
+func (uc *WorkerUsecase) WithPushes(p PushRepo) *WorkerUsecase {
+	uc.pushes = p
+	return uc
+}
+
+// pushCollector 按快照同步的提供方（推送型、容器平台）的采集器：从快照仓储取最新一份快照写入 sink。
+type pushCollector struct {
+	pushes PushRepo
+	// provider 所服务的提供方；空 = 推送型。
+	provider string
+}
+
+// Provider implements Collector。
+func (c pushCollector) Provider() string {
+	if c.provider == "" {
+		return cmdbcontract.ProviderPush
+	}
+	return c.provider
+}
+
+// Discover implements Collector：快照存入时已经逐条校验过（类型在登记范围内、形状合法），这里按登记范围再核一遍
+// （配置可能在推送之后改过），不合格整次失败。一批里的快照按接收顺序写入 sink，同一条资源后到的覆盖先到的（暂存表
+// 按 (run, 类型, external_id) 更新）；批里没有全量时向 sink 声明本次是增量，执行器不做消失判定。
+func (c pushCollector) Discover(ctx context.Context, src *Source, _ string, sink Sink) error {
+	batch, err := c.pushes.Take(ctx, src.ID)
+	if err != nil {
+		return err
+	}
+	if batch.Partial {
+		MarkPartial(sink)
+	}
+	models := cmdbcontract.SourceModels(src.Provider, src.Config)
+	for _, snap := range batch.Snapshots {
+		var resources []cmdbcontract.PluginResource
+		if err := json.Unmarshal(snap.Payload, &resources); err != nil {
+			return fmt.Errorf("decode pushed snapshot %s: %w", snap.ID, err)
+		}
+		for i := range resources {
+			r := &resources[i]
+			if !contains(models, r.ModelCode) {
+				return fmt.Errorf("pushed snapshot has a resource of model %q, which this source is not registered for", r.ModelCode)
+			}
+			if err := r.Validate(); err != nil {
+				return fmt.Errorf("pushed snapshot has an invalid resource: %w", err)
+			}
+			if err := sink.Put(ctx, &Resource{ModelCode: r.ModelCode, ExternalID: r.ExternalID, Name: r.Name, Attrs: r.Attrs, Relations: r.Relations}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // WithPlugins 接入插件采集器（nil = 不接入：内置提供方之外的 provider 一律按未知处理）。
 func (uc *WorkerUsecase) WithPlugins(p PluginProvider) *WorkerUsecase {
 	uc.plugins = p
@@ -140,6 +197,9 @@ func (uc *WorkerUsecase) claimScope() ClaimScope {
 	if uc.plugins != nil {
 		providers = append(providers, uc.plugins.Loaded()...)
 	}
+	if uc.pushes != nil {
+		providers = append(providers, cmdbcontract.SnapshotProviders()...)
+	}
 	return ClaimScope{Providers: providers, Grace: DefaultClaimGrace}
 }
 
@@ -147,6 +207,12 @@ func (uc *WorkerUsecase) claimScope() ClaimScope {
 func (uc *WorkerUsecase) collectorFor(provider string) (Collector, bool) {
 	if c, ok := uc.collectors[provider]; ok {
 		return c, true
+	}
+	if cmdbcontract.IsSnapshotProvider(provider) {
+		if uc.pushes == nil {
+			return nil, false
+		}
+		return pushCollector{pushes: uc.pushes, provider: provider}, true
 	}
 	if uc.plugins == nil || cmdbcontract.IsBuiltinProvider(provider) {
 		return nil, false
@@ -290,12 +356,36 @@ func (uc *WorkerUsecase) emit(ctx context.Context, src *Source, task *Task, coun
 		if counts.Disappeared > 0 || counts.Retired > 0 {
 			events = append(events, disappearedEvent(src, task.RunID, counts))
 		}
+		if counts.Retired > 0 {
+			events = append(events, uc.retiredEvents(ctx, src, task, log)...)
+		}
 	}
 	for _, e := range events {
 		if err := uc.notifier.Notify(ctx, e); err != nil {
 			log.ErrorContext(ctx, "emit sync event failed", "event_type", e.Type, "error", err)
 		}
 	}
+}
+
+// retiredNotifyLimit 一次运行至多逐资源提醒的退役数：整批退役（凭据失效一类的事故）靠汇总事件，不刷屏。
+const retiredNotifyLimit = 200
+
+// retiredEvents 本次运行自动退役资源的逐资源提醒（发给负责人）；仓储不具备列举能力时为空。
+func (uc *WorkerUsecase) retiredEvents(ctx context.Context, src *Source, task *Task, log *slog.Logger) []SyncEvent {
+	lister, ok := uc.reconcile.(RetiredLister)
+	if !ok {
+		return nil
+	}
+	items, err := lister.RetiredInRun(ctx, task.RunID, cmdbcontract.SourceOf(src.ID), retiredNotifyLimit)
+	if err != nil {
+		log.ErrorContext(ctx, "list retired resources failed", "error", err)
+		return nil
+	}
+	events := make([]SyncEvent, 0, len(items))
+	for _, ci := range items {
+		events = append(events, ciRetiredEvent(src, task.RunID, ci))
+	}
+	return events
 }
 
 // execute 任务主体：续约协程与采集/对账并行，任一失败即取消另一方。返回的 src 供通知使用（可能为 nil）。
@@ -313,12 +403,17 @@ func (uc *WorkerUsecase) run(ctx context.Context, task *Task, src *Source, log *
 	if !ok {
 		return Counts{}, nil, fmt.Errorf("%w: %s", ErrProviderUnknown, src.Provider)
 	}
-	if len(src.Credential) == 0 {
-		return Counts{}, nil, ErrCredentialMissing
-	}
-	credential, err := uc.opener.Open(src.Credential)
-	if err != nil {
-		return Counts{}, nil, fmt.Errorf("open credential: %w", err)
+	var credential string
+	if !cmdbcontract.IsSnapshotProvider(src.Provider) {
+		// 按快照同步的采集源没有凭据（推送方持有令牌；容器平台的快照由控制面生成）。
+		if len(src.Credential) == 0 {
+			return Counts{}, nil, ErrCredentialMissing
+		}
+		opened, err := uc.opener.Open(src.Credential)
+		if err != nil {
+			return Counts{}, nil, fmt.Errorf("open credential: %w", err)
+		}
+		credential = opened
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -405,9 +500,13 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 		log.WarnContext(ctx, "refresh staging stats failed: reconcile may be slow on large batches", "error", err)
 	}
 	// 空集保护：采集成功但一条资源都没有时，不做消失判定（避免凭据/权限变更导致整批退役）。
-	skipDisappear := discovered == 0
-	if skipDisappear {
+	// 增量快照（推送型的 merge 模式）只更新列出的资源，同样不做消失判定。
+	skipDisappear := discovered == 0 || sink.partial
+	switch {
+	case discovered == 0:
 		log.WarnContext(ctx, "empty discovery: disappearance check skipped")
+	case sink.partial:
+		log.InfoContext(ctx, "partial (merge) snapshot: disappearance check skipped")
 	}
 	source := cmdbcontract.SourceOf(src.ID)
 	grace := time.Duration(src.GracePeriodSeconds) * time.Second
@@ -597,7 +696,12 @@ type stagingSink struct {
 	fieldMaps map[string]map[string]string
 	// emptyScopes 采集器报告的空范围（ScopeSink），按报告顺序、已去重。
 	emptyScopes []emptyScope
+	// partial 采集器声明本次只是增量（PartialSink）：不做消失判定。
+	partial bool
 }
+
+// MarkPartial implements PartialSink。
+func (s *stagingSink) MarkPartial() { s.partial = true }
 
 // emptyScope 一个本次为空的采集范围：类型，加采集器输出的属性键与取值（如 cloud_host 的 region = cn-hangzhou）。
 type emptyScope struct{ model, attr, value string }

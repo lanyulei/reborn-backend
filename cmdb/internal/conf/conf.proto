@@ -48,6 +48,10 @@ message Sync {
     int32 stale_multiplier = 2;
     // staging_retention 遗留暂存行（运行异常中止）清理阈值，缺省 24h。
     google.protobuf.Duration staging_retention = 3;
+    // stale_notify_cycles 陈旧提醒：资源连续多少个同步周期未被同步到就给负责人发一次 cmdb.ci.stale 事件
+    // （之后每满这么多周期再提醒一次，直到被同步到或退役）；缺省 0 = 不发，只有按小时聚合的 cmdb.sync.stale。
+    // 取值不小于 stale_multiplier（小于时按 stale_multiplier 计）。
+    int32 stale_notify_cycles = 4;
   }
   // Worker 任务执行器参数。
   message Worker {

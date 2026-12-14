@@ -143,8 +143,10 @@ func toHost(in *instance, region string) *biz.Resource {
 	private, public := in.ips()
 	a.Str("private_ip", private)
 	a.Str("public_ip", public)
+	var subnetID string
 	if len(in.NetworkInfo) > 0 {
-		a.Str("subnet_id", in.NetworkInfo[0].SubnetID)
+		subnetID = in.NetworkInfo[0].SubnetID
+		a.Str("subnet_id", subnetID)
 	}
 	if in.OnDemand != nil {
 		if *in.OnDemand {
@@ -155,7 +157,11 @@ func toHost(in *instance, region string) *biz.Resource {
 	}
 	a.Time("created_at", in.CreatedTime, time.UTC, timeLayouts...)
 	a.Time("expire_at", in.ExpiredTime, time.UTC, timeLayouts...)
-	return &biz.Resource{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.ID, Name: firstNonEmpty(in.DisplayName, in.Name, in.ID), Attrs: a}
+	return &biz.Resource{
+		ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.ID, Name: firstNonEmpty(in.DisplayName, in.Name, in.ID), Attrs: a,
+		// 所在子网（关系 subnet_has_host）：同一个采集源也采集了子网时才会生效。
+		Relations: boundTo(cmdbcontract.RelationSubnetHasHost, cmdbcontract.ModelCloudSubnet, subnetID),
+	}
 }
 
 // ips 实例的内网与公网 IPv4：内网优先取主网卡上的，没有地址列表时退回网卡信息里的第一个。
@@ -262,7 +268,10 @@ var databaseListing = listing[dbInstance]{
 		}
 		epochTime(a, "created_at", in.CreateTime)
 		epochTime(a, "expire_at", in.ExpireTime)
-		return &biz.Resource{ModelCode: cmdbcontract.ModelCloudDatabase, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+		return &biz.Resource{
+			ModelCode: cmdbcontract.ModelCloudDatabase, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+			Relations: boundTo(cmdbcontract.RelationVPCHasDatabase, cmdbcontract.ModelCloudVPC, in.VpcID),
+		}
 	},
 }
 
@@ -355,7 +364,10 @@ var diskListing = listing[disk]{
 		}
 		epochTime(a, "created_at", in.CreateTime)
 		epochTime(a, "expire_at", in.ExpireTime)
-		return &biz.Resource{ModelCode: cmdbcontract.ModelCloudDisk, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
+		return &biz.Resource{
+			ModelCode: cmdbcontract.ModelCloudDisk, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a,
+			Relations: boundTo(cmdbcontract.RelationHostAttachesDisk, cmdbcontract.ModelCloudHost, attached),
+		}
 	},
 }
 
@@ -444,7 +456,9 @@ func securityGroupRelations(ids []string) []cmdbcontract.StagingRelation {
 	return out
 }
 
-// boundTo 弹性公网 IP 绑定到的云主机（relation：host_binds_eip）。同一个采集源也采集了云主机时才会生效。
+// boundTo 当前资源作为 dst 端、对端作为 src 端的一条关系声明（弹性公网 IP → 云主机 host_binds_eip、云硬盘 → 云主机
+// host_attaches_disk、云主机 → 子网 subnet_has_host、云数据库 → 专有网络 vpc_has_database）。同一个采集源也采集了
+// 对端那类资源时才会生效，对端不存在的声明在对账时自然落空。
 func boundTo(relation, peerModel, peerID string) []cmdbcontract.StagingRelation {
 	if peerID == "" {
 		return nil

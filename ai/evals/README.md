@@ -92,13 +92,14 @@ REBORN_LLM_API_KEY=sk-… REBORN_LLM_BASE_URL=https://… REBORN_LLM_MODEL=… m
 
 `gen/` 下是生成脚本（Python，仓库自带，不依赖第三方库）：
 
-- `gen/tools.py`：用例可引用的工具库（132 个真实工具名、参数、说明、缺省桩结果；参数按 proto 原名写，生成时换成线上目录
+- `gen/tools.py`：用例可引用的工具库（140 个真实工具名、参数、说明、缺省桩结果；参数按 proto 原名写，生成时换成线上目录
   用的 JSON 名）。
 - `gen/cases.py`：`ts_` / `adv_` / `bnd_` / `skill_` / `mt_` 用例的定义。
-- `gen/skills.py`：6 个内置技能（`builtin_*`）的唯一事实源。正文不用加粗（生成时会检查）：模型会照着手册的排版写回答。
-- `gen/gen_all.py [迁移编号]`：重新生成全部 `ts_/adv_/bnd_/skill_/mt_/hard_*.json`，并生成 core 的内置技能迁移
+- `gen/skills.py`：9 个内置技能（`builtin_*`）的唯一事实源。正文不用加粗（生成时会检查）：模型会照着手册的排版写回答。
+- `gen/gen_all.py [迁移编号] [正文刷新迁移编号]`：重新生成全部 `ts_/adv_/bnd_/skill_/mt_/hard_*.json`，并生成 core 的内置技能迁移
   `core/migrations/<编号>_agent_builtin_skills.{up,down}.sql`。技能正文改了要同时重新生成两边；已发布的迁移不能改，
-  改技能内容要写新迁移（UPDATE … WHERE name = … AND version = 1 之类）。
+  改技能内容要写新迁移（UPDATE … WHERE name = … AND version = 1 之类）。首批之后新增的技能在 `skills.py` 里带 `migration`
+  （追加迁移的文件名前缀），生成器为它们各写一条只插入新技能的追加迁移，首批迁移与正文刷新迁移的内容不变。
 
 内置技能一览（全部只读、带 `outputSchema`，自主运行时产出结构化结论写进 `agent_run.result_json`）：
 
@@ -110,3 +111,5 @@ REBORN_LLM_API_KEY=sk-… REBORN_LLM_BASE_URL=https://… REBORN_LLM_MODEL=… m
 | `builtin_credential_expiry` 凭据与令牌到期检查 | 证书、限时 kubeconfig、作业凭据、公开日历链接 | k8s, job, oncall, cmdb |
 | `builtin_shift_handover` 值班交接摘要 | 本班告警 / 故障 / 变更 / 失败作业 / 待跟进事项 | oncall, monitor, incident, k8s, job |
 | `builtin_incident_context` 故障背景收集 | 影响面、关联告警、近期变更、拓扑、相似故障、带证据的假设 | incident, monitor, cmdb, k8s, knowledge |
+| `builtin_log_trace_investigation` 日志与链路排查（迁移 0168 追加） | 按对象 / 时间窗解析数据源，检索日志与链路，带时间戳与 trace_id 的证据；不带 unmask / export | telemetry |
+| `builtin_cost_review` 成本分析与节省建议（迁移 0177 追加） | 概览 → 期间对比找涨在哪 → 下钻资源 → 异常 / 预算 / 未分摊 / 闲置；节省动作只写建议 | cost |

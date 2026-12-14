@@ -13,7 +13,36 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var _ biz.ReconcileRepo = (*reconcileRepo)(nil)
+var (
+	_ biz.ReconcileRepo = (*reconcileRepo)(nil)
+	_ biz.RetiredLister = (*reconcileRepo)(nil)
+)
+
+// RetiredInRun implements biz.RetiredLister：本次运行写入的退役历史（request_id = 运行 ID，退役语句写的是
+// transition 动作、after.status = retired），回查资源当前仍为退役且负责人是平台用户的那些。
+func (r *reconcileRepo) RetiredInRun(ctx context.Context, runID, source string, limit int) ([]biz.RetiredCI, error) {
+	rows, err := r.data.Pool.Query(ctx,
+		`SELECT DISTINCT ON (c.id) c.id, c.name, c.model_code, c.env, c.owner, c.source <> $2
+		 FROM cmdb_ci_history h JOIN cmdb_ci c ON c.id = h.ci_id
+		 WHERE h.request_id = $1 AND h.action = $3 AND h.diff -> 'after' ->> 'status' = $4
+		   AND c.delete_time IS NULL AND c.status = $4
+		   AND c.owner ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+		 ORDER BY c.id LIMIT $5`,
+		runID, source, cmdbcontract.ActionTransition, cmdbcontract.CIStatusRetired, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list retired in run: %w", err)
+	}
+	defer rows.Close()
+	items := make([]biz.RetiredCI, 0, 16)
+	for rows.Next() {
+		var ci biz.RetiredCI
+		if err := rows.Scan(&ci.ID, &ci.Name, &ci.ModelCode, &ci.Env, &ci.Owner, &ci.Cascaded); err != nil {
+			return nil, fmt.Errorf("scan retired in run: %w", err)
+		}
+		items = append(items, ci)
+	}
+	return items, rows.Err()
+}
 
 // reconcileRepo 集合 SQL 对账：全部语句以 (run_id, model_code, source) 为范围，参数绑定，
 // 动态字段名（人工字段、唯一字段）一律以 text[] 实参经 jsonb 运算符处理，无 SQL 拼接。

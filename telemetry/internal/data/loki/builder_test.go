@@ -208,7 +208,12 @@ func TestScopePlans(t *testing.T) {
 		{"single-cluster datasource: a cluster condition is not interpreted here", single, []tc.Grant{grant("cluster", "c1", "namespace", "a")}, []string{}},
 	}
 	for _, c := range cases {
-		plans, err := scopePlans(c.spec, tc.Scope{Grants: c.grants})
+		// 适配器收到的是用例层规整过的范围（biz.Request.Scope）：测试同样先规整。
+		scope, err := tc.NormalizeScope(c.grants)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		plans, err := scopePlans(c.spec, scope)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}

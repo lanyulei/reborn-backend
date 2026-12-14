@@ -12,6 +12,7 @@ option go_package = "github.com/lanyulei/reborn/backend/cmdb/api/webhook/v1;v1";
 // 回调本接口即时触发一次同步。鉴权：请求头 X-Cmdb-Webhook-Token 与采集源令牌（core 轮换、
 // 库中只存 SHA-256）比对；同源 60s 内最多触发一次；已有未完成任务时返回 queued=false。
 // 请求体为厂商任意 JSON（只做记录，不解析语义）。
+// 推送型采集源（provider = push）走 Push：请求体是全量快照，数据面存下快照并入队一次同步。
 service CmdbWebhookService {
   // Trigger 触发采集源同步。
   rpc Trigger(TriggerRequest) returns (TriggerResponse) {
@@ -20,6 +21,75 @@ service CmdbWebhookService {
       body: "payload"
     };
   }
+  // Push 推送一份全量快照（只对推送型采集源）：鉴权同 Trigger；同源 10 秒内最多一次；快照里的资源类型必须在
+  // 采集源登记的范围内，任何一条不合格整份拒绝。已有未完成任务时快照仍被存下（queued=false），由调度器随后入队。
+  rpc Push(PushRequest) returns (PushResponse) {
+    option (google.api.http) = {
+      post: "/webhook/v1/cmdb/sync/{source_id}/resources"
+      body: "*"
+    };
+  }
+}
+
+// PushResource 快照里的一条资源（形状同 kit/cmdbcontract.PluginResource）。
+message PushResource {
+  // model_code 资源类型编码，必须在采集源登记的 models 之内。
+  string model_code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // external_id 外部系统里的唯一标识，同一采集源内稳定不变。
+  string external_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // name 展示名。
+  string name = 3 [(buf.validate.field).string.max_len = 128];
+  // attrs 属性：键为模型字段编码，模型未定义的键被丢弃。
+  google.protobuf.Struct attrs = 4;
+  // relations 与同一份快照里其他资源的关系。
+  repeated PushRelation relations = 5 [(buf.validate.field).repeated.max_items = 64];
+}
+
+// PushRelation 一条关系。
+message PushRelation {
+  // type 关系类型编码。
+  string type = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // direction outgoing（当前资源是源端）/ incoming（当前资源是目标端）。
+  string direction = 2 [(buf.validate.field).string = {in: ["outgoing", "incoming"]}];
+  // peer_model / peer_external_id 对端资源的类型与外部标识（须在同一份快照里）。
+  string peer_model = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  string peer_external_id = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+// PushRequest 推送请求。
+message PushRequest {
+  // source_id 采集源标识（路径参数）。
+  string source_id = 1 [(buf.validate.field).string.uuid = true];
+  // resources 快照里的资源，至多 20000 条。full 模式是采集源登记的各类资源此刻的全部实例；merge 模式是要更新 / 新建的那些。
+  repeated PushResource resources = 2 [(buf.validate.field).repeated.max_items = 20000];
+  // mode 快照模式：full（缺省）= 全量，没推的资源按消失处理；merge = 增量合并，只更新列出的资源、不做消失判定，
+  // 多份累积后在下一次同步里按接收顺序合并。
+  string mode = 3 [(buf.validate.field).string = {in: ["", "full", "merge"]}];
+}
+
+// PushResponse 推送响应。
+message PushResponse {
+  // task_id 已入队的任务标识（queued=false 时为当前未完成任务，快照会在它结束后由调度器入队）。
+  string task_id = 1;
+  // queued 本次是否新入队。
+  bool queued = 2;
+  // accepted 快照里的资源数。
+  int32 accepted = 3;
 }
 
 // TriggerRequest 回调请求。

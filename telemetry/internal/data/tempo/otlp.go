@@ -173,6 +173,8 @@ func decodeTraceFrom(r io.Reader) (spans []tc.Span, truncated bool, err error) {
 }
 
 // decodeEnvelope 解码外层对象：batches / resourceSpans 是批次数组，trace 是再包了一层的同形对象。
+// v2 接口另带 status：PARTIAL 表示 Tempo 按 max_bytes_per_trace 截掉了一部分 span（message 里是说明），
+// 与超过 span 上限一样报告为截断——用户要知道看到的不是整条链路。
 func decodeEnvelope(dec *json.Decoder, sink *spanSink) error {
 	return tracekit.Object(dec, func(key string) error {
 		switch key {
@@ -180,10 +182,22 @@ func decodeEnvelope(dec *json.Decoder, sink *spanSink) error {
 			return decodeEnvelope(dec, sink)
 		case "batches", "resourceSpans":
 			return tracekit.Array(dec, func() error { return decodeBatch(dec, sink) })
+		case "status":
+			var status flex
+			if err := dec.Decode(&status); err != nil {
+				return err
+			}
+			if strings.EqualFold(string(status), statusPartial) {
+				sink.truncated = true
+			}
+			return nil
 		}
 		return tracekit.Skip(dec)
 	})
 }
+
+// statusPartial v2 接口 status 里「链路被截掉了一部分」的取值。
+const statusPartial = "PARTIAL"
 
 // decodeBatch 解码一个 ResourceSpans：其中的 span 共用一份资源属性。resource 通常排在 span 前面，但不依赖
 // 这个顺序——span 先收下，整个批次读完再补服务名与资源属性。

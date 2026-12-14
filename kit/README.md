@@ -30,7 +30,7 @@
 | `txrun` | 事务句柄的窄视图（`Tx.Exec/QueryRow`）与 `Manager.WithinTx`；各服务 data 层以 pgx 适配，biz 用例跨域同事务写业务与事件 | biz / data |
 | `planeid` | core 与各数据面之间的签名身份头：`Identity`（用户身份或服务身份）、`Signer` / `Verifier`（HMAC-SHA256，签名覆盖身份 + 请求方法 + 请求 URI + 请求体摘要 + 一次性 nonce，60 秒有效；校验方记住窗口内的 nonce，重放即拒）；密钥环 `ParseKeyring`（配置值逗号分隔多把：第一把签名、全部校验，轮换时两边同时配 `新,旧`）；`k8scontract` 的身份校验经它实现 | server / service / data |
 | `aicontract` | core ↔ AI 数据面（`backend/ai`）的协议：内部路由、信封（protojson 请求 + 委托令牌 + 可用工具 + 操作者 + 页内上下文）、错误体、工具目录、core 对数据面开放的内部接口的请求 / 响应 | biz / service / data |
-| `eventbus` / `eventbus/natsbus` / `eventbus/pgoutbox` / `eventbus/events` | 事件总线（见 AGENTS.md 13.6）。`pgoutbox.NewRelay(…, RelayOptions{Ordered})`：`Ordered: true` 时 relay 内部选主单实例（`Locker` + `LockKey` 必填）、一批内按入箱顺序发布、某条失败就停在它那里（它退避重试、后面的放回不越过）——同一对象的先后事件要按写入顺序到达时用（monitor）；`Ordered: false`（core / job）多实例并发、失败条目单独退避，调用方须注释为什么消费者不依赖顺序 | biz（信封）/ data、worker（骨干） |
+| `eventbus` / `eventbus/natsbus` / `eventbus/pgoutbox` / `eventbus/events` | 事件总线（见 [AGENTS.md](AGENTS.md) 13.6）。`pgoutbox.NewRelay(…, RelayOptions{Ordered})`：`Ordered: true` 时 relay 内部选主单实例（`Locker` + `LockKey` 必填）、一批内按入箱顺序发布、某条失败就停在它那里（它退避重试、后面的放回不越过）——同一对象的先后事件要按写入顺序到达时用（monitor）；`Ordered: false`（core / job）多实例并发、失败条目单独退避，调用方须注释为什么消费者不依赖顺序 | biz（信封）/ data、worker（骨干） |
 | `cmd/busctl` | 总线运维工具：死信查看 / 重放、消费者积压 | 命令行 |
 | `cmd/pluginctl` | 插件发布工具：`keygen`（生成 ed25519 密钥对）、`sign`（写出 `<文件>.sig`）、`verify`（按宿主的规则自检摘要、清单、签名） | 命令行 |
 

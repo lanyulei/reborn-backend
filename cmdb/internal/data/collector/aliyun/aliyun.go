@@ -103,6 +103,7 @@ type instance struct {
 	ExpiredTime        string `json:"ExpiredTime"`
 	VpcAttributes      struct {
 		PrivateIPAddress ipList `json:"PrivateIpAddress"`
+		VSwitchID        string `json:"VSwitchId"`
 	} `json:"VpcAttributes"`
 	// SecurityGroupIDs 实例所在的安全组（只在采集源也采集安全组时用来声明关系）。
 	SecurityGroupIDs struct {
@@ -229,7 +230,11 @@ func toResource(in *instance, region string) *biz.Resource {
 			}
 		}
 	}
-	return &biz.Resource{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.InstanceID, Name: firstNonEmpty(in.InstanceName, in.InstanceID), Attrs: attrs}
+	return &biz.Resource{
+		ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.InstanceID, Name: firstNonEmpty(in.InstanceName, in.InstanceID), Attrs: attrs,
+		// 所在子网（关系 subnet_has_host）：同一个采集源也采集了子网时才会生效。
+		Relations: boundTo(cmdbcontract.RelationSubnetHasHost, cmdbcontract.ModelCloudSubnet, in.VpcAttributes.VSwitchID),
+	}
 }
 
 // redactQuery 去掉 *url.Error 里请求 URL 的 query。V1 签名的 AccessKeyId / Signature / SignatureNonce

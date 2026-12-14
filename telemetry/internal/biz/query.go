@@ -53,8 +53,36 @@ var ErrResponseTooLarge = tc.Errorf(tc.ReasonQueryInvalid,
 // ErrTraceTooLarge 一条链路的响应超过 tc.MaxTraceResponseBytes，无法展示。
 var ErrTraceTooLarge = tc.Errorf(tc.ReasonQueryInvalid, "trace is larger than %d MiB and cannot be displayed", tc.MaxTraceResponseBytes>>20)
 
+// ErrTraceSearchTooLarge 链路检索一次响应超过 tc.MaxTraceResponseBytes（Jaeger 的检索接口返回完整链路，上限与链路
+// 详情相同）。与 ErrResponseTooLarge 一样是这条查询的问题（熔断不计），检索遇到它会把条数减半重试（见 SearchTraces）。
+var ErrTraceSearchTooLarge = tc.Errorf(tc.ReasonQueryInvalid,
+	"trace search response is larger than %d MiB; narrow the time range, add conditions or request fewer traces", tc.MaxTraceResponseBytes>>20)
+
 // minShrinkLimit 响应过大时页大小减半重试的下限：再小就不值得（行本身就超大），把错误交给用户。
 const minShrinkLimit = 50
+
+// minTraceShrinkLimit 链路检索响应过大时条数减半重试的下限（链路本身很大时，几条就能撑满上限）。
+const minTraceShrinkLimit = 5
+
+// tooLarge 报告适配器的错误是否「响应过大」（检索类操作据此缩小一页再试）。
+func tooLarge(err error) bool {
+	return errors.Is(err, ErrResponseTooLarge) || errors.Is(err, ErrTraceSearchTooLarge)
+}
+
+// contextWindow 日志上下文在锚点前后各找多远的缺省值。各适配器都要给后端一个时间范围（ES 据此跳过不相干的索引、
+// ClickHouse 裁剪分区、Loki 的查询必须带范围），三者用同一个数，用户在不同类型的数据源上看到的上下文口径才一致：
+// 同一来源两小时内没有相邻的日志，再远的也算不上「上下文」。
+const contextWindow = 2 * time.Hour
+
+// ContextWindow 本次上下文查询在锚点前后各找多远：min(contextWindow, 数据源的 max_range_hours)。
+// 日志适配器的 Context 一律用它取时间范围，不各自定常量。
+func ContextWindow(req *Request) time.Duration {
+	window := contextWindow
+	if h := req.Limits.MaxRangeHours; h > 0 {
+		window = min(window, time.Duration(h)*time.Hour)
+	}
+	return window
+}
 
 // maxQueryTimeout 单次查询的硬上限。
 const maxQueryTimeout = tc.MaxTimeoutMs * time.Millisecond
@@ -213,6 +241,7 @@ func timeoutOf(env *tc.Envelope, t *Target) time.Duration {
 }
 
 // prepare 取数据源并做与操作无关的把关：只接受已保存的数据源、无权 403、信号要对得上、停用 409。
+// 范围在这里规整一次（normalizeScope），适配器与复核拿到的都是规整过的 Scope。
 func (uc *QueryUsecase) prepare(ctx context.Context, env *tc.Envelope, signal int32) (*Request, error) {
 	if env.Inline != nil {
 		return nil, tc.Errorf(tc.ReasonQueryInvalid, "inline datasource is only accepted by datasource.test")
@@ -226,8 +255,9 @@ func (uc *QueryUsecase) prepare(ctx context.Context, env *tc.Envelope, signal in
 	}
 	// core 不会把「无权」的范围发过来；真来了也不能当成不受限。先于数据源状态的判定（与 core 同一顺序）：
 	// 没有范围的调用者看不出数据源是停用还是类型不符。
-	if env.Scope.Denied() {
-		return nil, tc.Errorf(tc.ReasonScopeDenied, "no data scope on this datasource")
+	scope, err := normalizeScope(env.Scope)
+	if err != nil {
+		return nil, err
 	}
 	if t.Signal != signal {
 		return nil, tc.Errorf(tc.ReasonUnsupported, "datasource kind %s does not support this operation", t.Kind)
@@ -235,7 +265,28 @@ func (uc *QueryUsecase) prepare(ctx context.Context, env *tc.Envelope, signal in
 	if !t.Enabled {
 		return nil, tc.Errorf(tc.ReasonDatasourceDisabled, "datasource is disabled")
 	}
-	return &Request{Target: t, Scope: env.Scope, Limits: t.Spec.Limits.WithDefaults(), Timeout: timeoutOf(env, t)}, nil
+	return &Request{Target: t, Scope: scope, Limits: t.Spec.Limits.WithDefaults(), Timeout: timeoutOf(env, t)}, nil
+}
+
+// normalizeScope 把信封里的范围规整成适配器要的形态（tc.NormalizeScope：空条件的 Grant = 不受限、取值去重排序、
+// 去掉被包含的 Grant），让各适配器的注入与 MergeLokiGrants 这类要求规整输入的函数拿到同一份。「无权」照旧 403：
+// 信封里本来就没有 Grant，或规整后一个都不剩（条件的取值全是空串、字段不是范围字段）——后者也不能当成不受限。
+func normalizeScope(s tc.Scope) (tc.Scope, error) {
+	if s.Unrestricted {
+		return tc.Unrestricted(), nil
+	}
+	denied := tc.Errorf(tc.ReasonScopeDenied, "no data scope on this datasource")
+	if s.Denied() {
+		return tc.Scope{}, denied
+	}
+	norm, err := tc.NormalizeScope(s.Grants)
+	if err != nil {
+		return tc.Scope{}, err
+	}
+	if norm.Denied() {
+		return tc.Scope{}, denied
+	}
+	return norm, nil
 }
 
 func (uc *QueryUsecase) logAdapter(ctx context.Context, env *tc.Envelope) (*Request, LogAdapter, tc.Capabilities, error) {
@@ -394,7 +445,7 @@ func (uc *QueryUsecase) SearchLogs(ctx context.Context, env *tc.Envelope, q *tc.
 		// 一页的响应超过上限（行特别大、或导出的 5000 行一页）：页大小减半再试，游标不变，调用方照常续取。
 		for {
 			res, err = a.Search(ctx, req, q)
-			if err == nil || !errors.Is(err, ErrResponseTooLarge) || q.Limit < 2*minShrinkLimit || ctx.Err() != nil {
+			if err == nil || !tooLarge(err) || q.Limit < 2*minShrinkLimit || ctx.Err() != nil {
 				return err
 			}
 			q.Limit /= 2
@@ -595,16 +646,25 @@ func (uc *QueryUsecase) SearchTraces(ctx context.Context, env *tc.Envelope, q *t
 	start := time.Now()
 	var hits []TraceHit
 	if err := uc.run(ctx, req, tc.OpTraceSearch, func(ctx context.Context) (err error) {
-		hits, err = a.Search(ctx, req, q)
-		return err
+		// 响应超过上限（Jaeger 的检索返回完整链路，几条大链路就能撑满）：条数减半再试，与日志检索同一个办法。
+		for {
+			hits, err = a.Search(ctx, req, q)
+			if err == nil || !tooLarge(err) || q.Limit < 2*minTraceShrinkLimit || ctx.Err() != nil {
+				return err
+			}
+			q.Limit /= 2
+			uc.log.InfoContext(ctx, "telemetry trace search response too large, retrying with fewer traces", "datasource", req.Target.ID, "limit", q.Limit)
+		}
 	}); err != nil {
 		return nil, err
 	}
 	hits = filterHitsByDuration(hits, q.MinDurationMs, q.MaxDurationMs)
-	if len(hits) > int(q.Limit) {
-		hits = hits[:q.Limit]
-	}
+	// 先复核再截到 limit：范围只靠复核强制的后端（Jaeger）会把范围外的链路也返回，先截的话受限用户的一页
+	// 会被它们占掉、永远填不满。
 	traces, dropped := recheckHits(req.Scope, hits)
+	if len(traces) > int(q.Limit) {
+		traces = traces[:q.Limit]
+	}
 	if caps.ScopedCatalog {
 		uc.warnDropped(ctx, req.Target, tc.OpTraceSearch, dropped)
 	} else {

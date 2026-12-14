@@ -89,20 +89,27 @@ func hostAttrs() map[string]any {
 	}
 }
 
-// 云主机：没选安全组的采集源不声明关系；空值、不足 1 GB 的内存不写。
+// hostSubnetRelation 示例里第一台云主机所在的子网（IPv4 的那个子网 ID）。
+var hostSubnetRelation = cmdbcontract.StagingRelation{
+	Type: cmdbcontract.RelationSubnetHasHost, Direction: cmdbcontract.DirectionIncoming,
+	PeerModel: cmdbcontract.ModelCloudSubnet, PeerExternalID: "4aff321b-v4",
+}
+
+// 云主机：声明所在子网；没选安全组的采集源不声明安全组关系；空值、不足 1 GB 的内存不写；没有网卡的不声明关系。
 func TestHostMapping(t *testing.T) {
 	t.Parallel()
 	items := discover(t, map[string]string{hostPath: hostFixture})
 	if len(items) != 2 {
 		t.Fatalf("items = %d", len(items))
 	}
-	assertResource(t, items[0], cmdbcontract.ModelCloudHost, "623f9990-fca2-4816-a5b3-a7dc111cf158", "API-fciMonthUpdate", hostAttrs(), nil)
+	assertResource(t, items[0], cmdbcontract.ModelCloudHost, "623f9990-fca2-4816-a5b3-a7dc111cf158", "API-fciMonthUpdate", hostAttrs(),
+		[]cmdbcontract.StagingRelation{hostSubnetRelation})
 	assertResource(t, items[1], cmdbcontract.ModelCloudHost, "i-bare", "i-bare", map[string]any{
 		"provider": "ecloud", "instance_id": "i-bare", "region": pool, "cpu_cores": 4, "power_state": "stopped", "charge_type": "postpaid",
 	}, nil)
 }
 
-// 同时采集安全组时，云主机声明各网卡上的安全组（去重）。
+// 同时采集安全组时，云主机在子网之后声明各网卡上的安全组（去重）。
 func TestHostSecurityGroupRelations(t *testing.T) {
 	t.Parallel()
 	items := discover(t, map[string]string{hostPath: hostFixture, securityGroupPath: okPage(0)},
@@ -117,7 +124,7 @@ func TestHostSecurityGroupRelations(t *testing.T) {
 		}
 	}
 	assertResource(t, items[0], cmdbcontract.ModelCloudHost, "623f9990-fca2-4816-a5b3-a7dc111cf158", "API-fciMonthUpdate",
-		hostAttrs(), []cmdbcontract.StagingRelation{rel("sg-a"), rel("sg-b"), rel("sg-c")})
+		hostAttrs(), []cmdbcontract.StagingRelation{hostSubnetRelation, rel("sg-a"), rel("sg-b"), rel("sg-c")})
 	if len(items[1].Relations) != 0 {
 		t.Fatalf("host without ports must not declare relations: %+v", items[1].Relations)
 	}
@@ -175,7 +182,8 @@ func TestDatabasePagingParams(t *testing.T) {
 	}
 }
 
-// 云硬盘：字段名取自帮助中心「硬盘列表带挂载主机信息」；已删除的不采集；每页条数用 size 显式给（缺省是 1）。
+// 云硬盘：字段名取自帮助中心「硬盘列表带挂载主机信息」；已删除的不采集；每页条数用 size 显式给（缺省是 1）；
+// 挂载了云主机的声明 host_attaches_disk（取第一台）。
 func TestDiskMapping(t *testing.T) {
 	t.Parallel()
 	var query map[string]string
@@ -204,7 +212,10 @@ func TestDiskMapping(t *testing.T) {
 		"provider": "ecloud", "instance_id": "vol-1", "region": pool, "category": "ssdebs", "size_gb": 100,
 		"run_state": "in-use", "attached_instance_id": "i-1", "iops": 3000, "charge_type": "prepaid",
 		"created_at": "2025-03-03T21:06:07Z",
-	}, nil)
+	}, []cmdbcontract.StagingRelation{{
+		Type: cmdbcontract.RelationHostAttachesDisk, Direction: cmdbcontract.DirectionIncoming,
+		PeerModel: cmdbcontract.ModelCloudHost, PeerExternalID: "i-1",
+	}})
 	assertResource(t, sink.items[1], cmdbcontract.ModelCloudDisk, "vol-2", "vol-2", map[string]any{
 		"provider": "ecloud", "instance_id": "vol-2", "region": pool, "category": "capebs", "size_gb": 40, "run_state": "available",
 	}, nil)

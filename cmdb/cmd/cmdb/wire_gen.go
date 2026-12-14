@@ -34,7 +34,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 		return nil, nil, err
 	}
 	webhookRepo := data.NewWebhookRepo(dataData)
-	webhookUsecase := biz.NewWebhookUsecase(webhookRepo)
+	pushRepo := data.NewPushRepo(dataData)
+	webhookUsecase := biz.NewWebhookUsecase(webhookRepo, pushRepo)
 	webhookService := service.NewWebhookService(webhookUsecase)
 	window := httpx.NewAuthFailureWindow()
 	httpServer := server.NewHTTPServer(confServer, v, logger, dataData, webhookService, window)
@@ -74,7 +75,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 		return nil, nil, err
 	}
 	pluginProvider := data.NewPluginProvider(host, dataData)
-	set, err := worker.NewSet(sync, schedulerUsecase, workerUsecase, maintenanceUsecase, locker, metrics, logger, plugin, pluginProvider)
+	set, err := worker.NewSet(sync, schedulerUsecase, workerUsecase, maintenanceUsecase, locker, metrics, logger, plugin, pluginProvider, pushRepo)
 	if err != nil {
 		cleanup3()
 		cleanup2()

@@ -201,8 +201,13 @@ func (r *schedulerRepo) EnqueueDue(ctx context.Context, now time.Time) (int, err
 	var n int
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx,
-			`SELECT id FROM cmdb_sync_source WHERE enabled AND delete_time IS NULL AND credential IS NOT NULL AND next_run_time <= $1
-			 ORDER BY next_run_time FOR UPDATE SKIP LOCKED LIMIT 100`, now)
+			// 按快照同步的采集源（推送型、容器平台）不按周期跑：只在有未消费的快照时入队（推送型通常推送时已入队，
+			// 这里兜住「推送时已有任务在跑」的情况；容器平台的快照由控制面写入，全靠这里入队）。
+			`SELECT s.id FROM cmdb_sync_source s WHERE s.enabled AND s.delete_time IS NULL
+			    AND ((s.provider <> ALL($2::text[]) AND s.credential IS NOT NULL AND s.next_run_time <= $1)
+			      OR (s.provider = ANY($2::text[]) AND EXISTS (SELECT 1 FROM cmdb_sync_push p WHERE p.source_id = s.id AND p.consumed_time IS NULL)
+			          AND NOT EXISTS (SELECT 1 FROM cmdb_sync_task t WHERE t.source_id = s.id AND t.status IN (`+cmdbcontract.SQLTaskActive+`))))
+			 ORDER BY s.next_run_time FOR UPDATE SKIP LOCKED LIMIT 100`, now, cmdbcontract.SnapshotProviders())
 		if err != nil {
 			return fmt.Errorf("select due sources: %w", err)
 		}
@@ -262,6 +267,39 @@ func (r *schedulerRepo) MarkStale(ctx context.Context, multiplier int32) (int, e
 	return int(tag.RowsAffected()), nil
 }
 
+// ListStaleForNotify implements biz.SchedulerRepo：与 MarkStale 同一组谓词（同步来源、未删除、未退役、采集源启用或
+// 已删除），再加上已陈旧、负责人是平台用户（uuid）、last_synced_at 早于 now - interval×cycles。按最旧的在前。
+func (r *schedulerRepo) ListStaleForNotify(ctx context.Context, cycles int32, limit int) ([]biz.StaleCI, error) {
+	rows, err := r.data.Pool.Query(ctx,
+		`SELECT c.id, c.name, c.model_code, c.env, c.owner, s.id, s.name, s.delete_time IS NOT NULL, s.enabled, s.last_status,
+		        s.interval_seconds, c.last_synced_at
+		 FROM cmdb_ci c JOIN cmdb_sync_source s ON c.source = 'sync:' || s.id::text
+		 WHERE c.source <> 'manual' AND c.delete_time IS NULL AND c.stale AND c.status <> $1
+		   AND c.owner ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+		   AND (s.enabled OR s.delete_time IS NOT NULL)
+		   AND c.last_synced_at < now() - make_interval(secs => s.interval_seconds * $2)
+		 ORDER BY c.last_synced_at, c.id LIMIT $3`,
+		cmdbcontract.CIStatusRetired, cycles, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list stale resources: %w", err)
+	}
+	defer rows.Close()
+	items := make([]biz.StaleCI, 0, 32)
+	for rows.Next() {
+		var ci biz.StaleCI
+		var syncedAt *time.Time
+		if err := rows.Scan(&ci.ID, &ci.Name, &ci.ModelCode, &ci.Env, &ci.Owner, &ci.SourceID, &ci.SourceName, &ci.SourceDeleted,
+			&ci.SourceEnabled, &ci.SourceLastStatus, &ci.IntervalSeconds, &syncedAt); err != nil {
+			return nil, fmt.Errorf("scan stale resource: %w", err)
+		}
+		if syncedAt != nil {
+			ci.LastSyncedAt = *syncedAt
+		}
+		items = append(items, ci)
+	}
+	return items, rows.Err()
+}
+
 // PurgeStaging implements biz.SchedulerRepo：运行已终态（或不存在）且开始时间早于阈值的暂存行。
 // 在途与否以任务租约为准：运行所属任务仍 running 且租约未过期时一律保留，无论它开始了多久——
 // 只按开始时间判定的话，staging_retention 一旦小于一次采集 + 对账的总耗时，调度器会在运行中途
@@ -278,4 +316,9 @@ func (r *schedulerRepo) PurgeStaging(ctx context.Context, olderThan time.Duratio
 		return 0, fmt.Errorf("purge staging: %w", err)
 	}
 	return int(tag.RowsAffected()), nil
+}
+
+// PurgePushes implements biz.PushPurger（推送快照的保留期清理，见 pushRepo.Purge）。
+func (r *schedulerRepo) PurgePushes(ctx context.Context, olderThan time.Duration) (int, error) {
+	return (&pushRepo{data: r.data}).Purge(ctx, olderThan)
 }

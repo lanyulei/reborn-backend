@@ -59,7 +59,7 @@ func TestWebhookAuthFailureKeyedBySource(t *testing.T) {
 	}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	window := throttle.NewWindow(throttle.WindowOptions{Per: httpx.AuthFailureWindow, MaxFailures: httpx.AuthFailureLimit, Now: func() time.Time { return now }})
-	srv := NewHTTPServer(&conf.Server{}, roles, testLogger(), pinger{}, service.NewWebhookService(biz.NewWebhookUsecase(repo)), window)
+	srv := NewHTTPServer(&conf.Server{}, roles, testLogger(), pinger{}, service.NewWebhookService(biz.NewWebhookUsecase(repo, nil)), window)
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 

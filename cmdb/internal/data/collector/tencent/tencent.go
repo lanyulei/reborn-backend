@@ -85,6 +85,10 @@ type instance struct {
 	Placement        struct {
 		Zone string `json:"Zone"`
 	} `json:"Placement"`
+	// VirtualPrivateCloud 实例所在的私有网络 / 子网（只用来声明所在子网的关系）。
+	VirtualPrivateCloud struct {
+		SubnetID string `json:"SubnetId"`
+	} `json:"VirtualPrivateCloud"`
 }
 
 type describeResponse struct {
@@ -213,7 +217,11 @@ func toResource(in *instance, region string) *biz.Resource {
 	if name == "" {
 		name = in.InstanceID
 	}
-	return &biz.Resource{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.InstanceID, Name: name, Attrs: attrs}
+	return &biz.Resource{
+		ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.InstanceID, Name: name, Attrs: attrs,
+		// 所在子网（关系 subnet_has_host）：同一个采集源也采集了子网时才会生效。
+		Relations: boundTo(cmdbcontract.RelationSubnetHasHost, cmdbcontract.ModelCloudSubnet, in.VirtualPrivateCloud.SubnetID),
+	}
 }
 
 // call 调一次列表接口的一页，返回响应体；单页 5xx / 网络错误 / 限流重试 ≤ maxRetries 次。

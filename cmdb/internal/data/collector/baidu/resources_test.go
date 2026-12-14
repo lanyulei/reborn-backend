@@ -297,16 +297,22 @@ func TestDiscover_MultipleResources(t *testing.T) {
 			"provider": "baidu", "instance_id": "sbn-full", "region": "bj", "zone": "cn-bj-b", "cidr": "192.168.16.0/28", "available_ips": 0.0,
 		}},
 	})
-	// 子网声明所属的专有网络；没选安全组，云主机不声明安全组关系。
-	wantRel := []cmdbcontract.StagingRelation{{Type: "vpc_has_subnet", Direction: cmdbcontract.DirectionIncoming, PeerModel: "cloud_vpc", PeerExternalID: "vpc-IyWRtII7"}}
-	if rel := got["cloud_subnet/sbn-IyWRnII7"].Relations; !reflect.DeepEqual(rel, wantRel) {
-		t.Errorf("subnet relations = %+v", rel)
-	}
-	if rel := got["cloud_subnet/sbn-full"].Relations; rel != nil {
-		t.Errorf("subnet without vpc: relations = %+v", rel)
-	}
-	if rel := got["cloud_host/i-zadG8d4l"].Relations; len(rel) != 0 {
-		t.Errorf("host relations = %+v", rel)
+	// 子网声明所属的专有网络；云主机声明所在子网（没选安全组，不声明安全组关系）；云硬盘声明挂载的云主机；
+	// 云数据库声明所属的专有网络。没有对端标识的不声明。
+	in := cmdbcontract.DirectionIncoming
+	for id, want := range map[string][]cmdbcontract.StagingRelation{
+		"cloud_subnet/sbn-IyWRnII7":   {{Type: "vpc_has_subnet", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-IyWRtII7"}},
+		"cloud_subnet/sbn-full":       nil,
+		"cloud_host/i-zadG8d4l":       {{Type: "subnet_has_host", Direction: in, PeerModel: "cloud_subnet", PeerExternalID: "sbn-2escuever5fi"}},
+		"cloud_host/i-spot":           nil,
+		"cloud_disk/v-8CM91d5U":       {{Type: "host_attaches_disk", Direction: in, PeerModel: "cloud_host", PeerExternalID: "i-zadG8d4l"}},
+		"cloud_disk/v-sys":            nil,
+		"cloud_database/rds-4xSw4VMK": {{Type: "vpc_has_database", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "vpc-IyrqYIQ7"}},
+		"cloud_database/rds-ro":       nil,
+	} {
+		if rel := got[id].Relations; !reflect.DeepEqual(rel, want) {
+			t.Errorf("%s: relations = %+v, want %+v", id, rel, want)
+		}
 	}
 }
 

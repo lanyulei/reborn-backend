@@ -34,6 +34,12 @@ const (
 	ErrorReason_WEBHOOK_SOURCE_NOT_FOUND ErrorReason = 2
 	// WEBHOOK_RATE_LIMITED 同源 60s 内已触发过，映射 HTTP 429。
 	ErrorReason_WEBHOOK_RATE_LIMITED ErrorReason = 3
+	// WEBHOOK_PUSH_INVALID 推送的快照不合法（类型不在采集源登记范围内、资源形状不对、超过条数上限），映射 HTTP 400。
+	ErrorReason_WEBHOOK_PUSH_INVALID ErrorReason = 4
+	// WEBHOOK_NOT_PUSH_SOURCE 采集源不是推送型，不接受快照，映射 HTTP 400。
+	ErrorReason_WEBHOOK_NOT_PUSH_SOURCE ErrorReason = 5
+	// WEBHOOK_PUSH_BACKLOG 同源尚未消费的增量快照已达上限（1000），映射 HTTP 429。
+	ErrorReason_WEBHOOK_PUSH_BACKLOG ErrorReason = 6
 )
 
 // Enum value maps for ErrorReason.
@@ -43,12 +49,18 @@ var (
 		1: "WEBHOOK_UNAUTHORIZED",
 		2: "WEBHOOK_SOURCE_NOT_FOUND",
 		3: "WEBHOOK_RATE_LIMITED",
+		4: "WEBHOOK_PUSH_INVALID",
+		5: "WEBHOOK_NOT_PUSH_SOURCE",
+		6: "WEBHOOK_PUSH_BACKLOG",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED": 0,
 		"WEBHOOK_UNAUTHORIZED":     1,
 		"WEBHOOK_SOURCE_NOT_FOUND": 2,
 		"WEBHOOK_RATE_LIMITED":     3,
+		"WEBHOOK_PUSH_INVALID":     4,
+		"WEBHOOK_NOT_PUSH_SOURCE":  5,
+		"WEBHOOK_PUSH_BACKLOG":     6,
 	}
 )
 
@@ -83,12 +95,15 @@ var File_webhook_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_webhook_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1dwebhook/v1/error_reason.proto\x12\x0fcmdb.webhook.v1\x1a\x13errors/errors.proto*\x95\x01\n" +
+	"\x1dwebhook/v1/error_reason.proto\x12\x0fcmdb.webhook.v1\x1a\x13errors/errors.proto*\xf8\x01\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x14WEBHOOK_UNAUTHORIZED\x10\x01\x1a\x04\xa8E\x91\x03\x12\"\n" +
 	"\x18WEBHOOK_SOURCE_NOT_FOUND\x10\x02\x1a\x04\xa8E\x94\x03\x12\x1e\n" +
-	"\x14WEBHOOK_RATE_LIMITED\x10\x03\x1a\x04\xa8E\xad\x03\x1a\x04\xa0E\xf4\x03B;Z9github.com/lanyulei/reborn/backend/cmdb/api/webhook/v1;v1b\x06proto3"
+	"\x14WEBHOOK_RATE_LIMITED\x10\x03\x1a\x04\xa8E\xad\x03\x12\x1e\n" +
+	"\x14WEBHOOK_PUSH_INVALID\x10\x04\x1a\x04\xa8E\x90\x03\x12!\n" +
+	"\x17WEBHOOK_NOT_PUSH_SOURCE\x10\x05\x1a\x04\xa8E\x90\x03\x12\x1e\n" +
+	"\x14WEBHOOK_PUSH_BACKLOG\x10\x06\x1a\x04\xa8E\xad\x03\x1a\x04\xa0E\xf4\x03B;Z9github.com/lanyulei/reborn/backend/cmdb/api/webhook/v1;v1b\x06proto3"
 
 var (
 	file_webhook_v1_error_reason_proto_rawDescOnce sync.Once

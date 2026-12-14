@@ -24,6 +24,9 @@ const (
 	TopicJobExecutionFinished = "execution.finished"
 	// TopicCicdRunFinished 持续交付的运行到达终态（引擎在最后一个 runner 作业结算时发；core 自己结算的发布运行由 core 发）。
 	TopicCicdRunFinished = "run.finished"
+	// TopicCmdbCIChanged 资源实例在 core 里发生了变更（新建 / 更新 / 状态流转 / 删除 / 恢复 / 彻底删除 / 关联变化），
+	// 与 cmdb_ci_history 同事务发出；只做唤醒（消费方按需回查），同步服务写入的变更不经此主题（消费方保留轮询兜底）。
+	TopicCmdbCIChanged = "cmdb.ci.changed"
 )
 
 // MonitorEngineEvent reborn.monitor.engine.event 的载荷：即 monitor_engine_event 的一行。
@@ -40,6 +43,12 @@ type MonitorEngineEvent struct {
 type JobExecutionFinished struct {
 	ExecutionID string `json:"executionId"`
 	Status      int32  `json:"status"`
+}
+
+// CmdbCIChanged reborn.core.cmdb.ci.changed 的载荷：只带资源 ID 与动作（cmdb_ci_history.action 的取值）。
+type CmdbCIChanged struct {
+	CIID   string `json:"ciId"`
+	Action string `json:"action"`
 }
 
 // CicdRunFinished reborn.cicd.run.finished / reborn.core.run.finished 的载荷。只带标识与发布时的状态：消费方按 ID 回查并以

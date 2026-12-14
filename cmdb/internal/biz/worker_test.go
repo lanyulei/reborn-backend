@@ -877,11 +877,21 @@ func (c *slowCollector) Discover(ctx context.Context, _ *Source, _ string, _ Sin
 type fakeScheduler struct {
 	enq, stale, purge int
 	err               error
+	// staleItems ListStaleForNotify 的返回；listed 记录调用次数与最近一次的周期数。
+	staleItems   []StaleCI
+	listed       int
+	listedCycles int32
 }
 
 func (f *fakeScheduler) EnqueueDue(context.Context, time.Time) (int, error) { f.enq++; return 2, f.err }
 
 func (f *fakeScheduler) MarkStale(context.Context, int32) (int, error) { f.stale++; return 1, nil }
+
+func (f *fakeScheduler) ListStaleForNotify(_ context.Context, cycles int32, _ int) ([]StaleCI, error) {
+	f.listed++
+	f.listedCycles = cycles
+	return f.staleItems, nil
+}
 
 func (f *fakeScheduler) PurgeStaging(context.Context, time.Duration) (int, error) {
 	f.purge++
@@ -907,12 +917,54 @@ func TestScheduler_TickOnce(t *testing.T) {
 	if len(notifier.events) != 1 || notifier.events[0].Type != EventSyncStale || notifier.events[0].DedupKey == "" {
 		t.Fatalf("stale event = %+v", notifier.events)
 	}
+	// 未配置逐资源提醒：不查、不发。
+	if repo.listed != 0 {
+		t.Fatalf("stale notify must be off by default: listed=%d", repo.listed)
+	}
 	if _, err := uc.TickOnce(context.Background(), now.Add(2*time.Minute)); err != nil || repo.stale != 2 {
 		t.Fatalf("maintenance must run again after a minute: stale=%d err=%v", repo.stale, err)
 	}
 	repo.err = errors.New("db down")
 	if _, err := uc.TickOnce(context.Background(), now.Add(3*time.Minute)); err == nil {
 		t.Fatal("enqueue error must propagate")
+	}
+}
+
+func TestScheduler_NotifiesStaleOwners(t *testing.T) {
+	t.Parallel()
+	owner := "0f9c2d6e-7b1a-4c3d-9e8f-123456789abc"
+	repo := &fakeScheduler{staleItems: []StaleCI{
+		{ID: "ci-1", Name: "web-01", ModelCode: "cloud_host", Owner: owner, SourceID: "s1", SourceName: "阿里云", SourceDeleted: true, IntervalSeconds: 600, LastSyncedAt: time.Now().Add(-48 * time.Hour)},
+		{ID: "ci-2", Name: "web-02", ModelCode: "cloud_host", Owner: owner, SourceID: "s2", SourceName: "腾讯云", SourceEnabled: true, SourceLastStatus: "failed", IntervalSeconds: 60, LastSyncedAt: time.Now().Add(-2 * time.Hour)},
+	}}
+	notifier := &fakeNotifier{}
+	// 周期数小于陈旧倍数时按陈旧倍数计（资源先得是陈旧的）。
+	uc := NewSchedulerUsecase(repo, notifier, testLogger()).WithOptions(SchedulerOptions{StaleMultiplier: 3, StaleNotifyCycles: 2})
+	if _, err := uc.TickOnce(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if repo.listed != 1 || repo.listedCycles != 3 {
+		t.Fatalf("listed=%d cycles=%d", repo.listed, repo.listedCycles)
+	}
+	var perCI []SyncEvent
+	for _, e := range notifier.events {
+		if e.Type == EventCIStale {
+			perCI = append(perCI, e)
+		}
+	}
+	if len(perCI) != 2 {
+		t.Fatalf("ci stale events = %+v", notifier.events)
+	}
+	first := perCI[0]
+	if first.DedupKey != EventCIStale+":ci-1" || len(first.Recipients) != 1 || first.Recipients[0] != owner {
+		t.Fatalf("event = %+v", first)
+	}
+	// 去重有效期 = 周期 × 周期数，不短于一小时（600s × 3 = 30 分钟 → 一小时）。
+	if first.DedupTTL != time.Hour {
+		t.Fatalf("dedup ttl = %v", first.DedupTTL)
+	}
+	if first.Payload["reason"] != "采集源已被删除" || perCI[1].Payload["reason"] != "采集源最近一次同步失败" {
+		t.Fatalf("reasons = %v / %v", first.Payload["reason"], perCI[1].Payload["reason"])
 	}
 }
 
@@ -1075,7 +1127,7 @@ func TestWebhookUsecase_Trigger(t *testing.T) {
 	t.Parallel()
 	sum := sha256.Sum256([]byte("tok"))
 	repo := &fakeWebhook{target: &WebhookTarget{ID: "s", Enabled: true, TokenHash: sum[:]}, queued: true}
-	uc := NewWebhookUsecase(repo)
+	uc := NewWebhookUsecase(repo, nil)
 	if _, _, err := uc.Trigger(context.Background(), "s", "bad"); !errors.Is(err, ErrWebhookUnauthorized) || repo.touches != 0 {
 		t.Fatalf("bad token: err=%v touches=%d", err, repo.touches)
 	}

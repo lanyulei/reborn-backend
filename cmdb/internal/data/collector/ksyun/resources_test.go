@@ -531,6 +531,27 @@ func TestDiscover_MultipleResources(t *testing.T) {
 		}},
 		"cloud_security_group/sg-norules": {"bare", map[string]any{"provider": "ksyun", "instance_id": "sg-norules", "region": region}},
 	})
+	// 云主机声明所在子网（实例上的 SubnetId 优先，没有时取主网卡的），再接各网卡关联的安全组；云硬盘声明挂载的云主机；
+	// 云数据库声明所属的专有网络。没有对端标识的不声明。
+	got := byID(sink.items)
+	in := cmdbcontract.DirectionIncoming
+	for id, want := range map[string][]cmdbcontract.StagingRelation{
+		"cloud_host/be606849-bc74-49e4-9461-ad086c068": {
+			{Type: "subnet_has_host", Direction: in, PeerModel: "cloud_subnet", PeerExternalID: "c3a6af8c-b6c2-493c-847d-edc568d2a6"},
+			{Type: "security_group_applies", Direction: in, PeerModel: "cloud_security_group", PeerExternalID: "3979e763-a2a1-4b52-b6c0-bbc3c393b2"},
+			{Type: "security_group_applies", Direction: in, PeerModel: "cloud_security_group", PeerExternalID: "3979e763-a2a1-4b52-b6c0-bc543c33b2"},
+		},
+		"cloud_host/i-eip": {{Type: "subnet_has_host", Direction: in, PeerModel: "cloud_subnet", PeerExternalID: "subnet-1"}},
+		"cloud_disk/162460f4-176a-4729-9b6e-750e3fee13b2":     {{Type: "host_attaches_disk", Direction: in, PeerModel: "cloud_host", PeerExternalID: "1e00e3ca-52e3-46d2-891d-e07088cfa2ea"}},
+		"cloud_disk/vol-data":                                 nil,
+		"cloud_disk/vol-attached":                             {{Type: "host_attaches_disk", Direction: in, PeerModel: "cloud_host", PeerExternalID: "i-9"}},
+		"cloud_database/c76d46ee-fe4e-42e2-be70-2ddd3123eac5": {{Type: "vpc_has_database", Direction: in, PeerModel: "cloud_vpc", PeerExternalID: "3c12ccdf-9b8f-4d9b-8aa6-a523897e97a1"}},
+		"cloud_database/db-ha":                                nil,
+	} {
+		if rel := got[id].Relations; !reflect.DeepEqual(rel, want) {
+			t.Errorf("%s: relations = %+v, want %+v", id, rel, want)
+		}
+	}
 }
 
 // 关系：子网 → 所属专有网络；绑定到主机（Ipfwd）的弹性公网 IP → 云主机，绑到负载均衡的、没绑的不声明；

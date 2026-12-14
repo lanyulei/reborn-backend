@@ -1,6 +1,6 @@
 # golangci-lint v2 配置：默认规则集（errcheck/govet/ineffassign/staticcheck/unused）
 # 叠加安全与拼写检查；格式化统一走 gofumpt。
-# 分层契约（../notify/AGENTS.md §1）由 depguard 在构建期强制：依赖方向为
+# 分层契约（../AGENTS.md §1）由 depguard 在构建期强制：依赖方向为
 # server → service / worker → biz ← data（biz 定义仓储接口，data 实现）；service 只做执行节点
 # 协议的 HTTP 编排；runner（执行节点）不连接数据库，禁止 import biz / data 与驱动。
 version: "2"
@@ -113,7 +113,7 @@ linters:
     rules:
       # 测试要真的起子进程（git、ssh-keygen、假的 ansible-playbook、pgrep、python3）、用 CGI 包一层
       # git-http-backend 充当测试仓库、并使用写死的假凭据来断言掩码——这几条 gosec 规则在测试文件里
-      # 只会误报。生产代码不豁免：那里的每一处 nolint 都单独写明理由（../notify/AGENTS.md §9）。
+      # 只会误报。生产代码不豁免：那里的每一处 nolint 都单独写明理由（../AGENTS.md §9）。
       - path: _test\.go
         linters:
           - gosec

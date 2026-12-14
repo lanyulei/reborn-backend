@@ -183,7 +183,7 @@ func TestLoop_RecoversFromPanic(t *testing.T) {
 	}
 }
 
-// Stop 关闭准入后，在途迭代须在未被取消的 ctx 上跑完（AGENTS.md 13.7「处理完在途 → 退出」），且不再开始新迭代。
+// Stop 关闭准入后，在途迭代须在未被取消的 ctx 上跑完（notify/AGENTS.md 13.7「处理完在途 → 退出」），且不再开始新迭代。
 func TestLoop_StopDrainsInFlight(t *testing.T) {
 	t.Parallel()
 	var runs atomic.Int32

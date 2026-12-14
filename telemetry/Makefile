@@ -3,7 +3,7 @@ GOFLAGS?=
 -include ../.env
 export $(filter REBORN_% KRATOS_% SERVER_ROLES,$(.VARIABLES))
 
-# 工具版本锁定：禁止 @latest（依赖治理，契约见 ../notify/AGENTS.md）。
+# 工具版本锁定：禁止 @latest（依赖治理，契约见 ../AGENTS.md）。
 GOLANGCI_LINT_VERSION:=v2.15.0
 GOVULNCHECK_VERSION:=v1.9.0
 GOFUMPT_VERSION:=v0.12.0

@@ -62,7 +62,7 @@ func TestWebhook_Trigger(t *testing.T) {
 		targets: map[string]*biz.WebhookTarget{src: {ID: src, Enabled: true, TokenHash: sum[:]}, off: {ID: off, Enabled: false, TokenHash: sum[:]}},
 		touched: map[string]time.Time{}, active: map[string]string{},
 	}
-	svc := service.NewWebhookService(biz.NewWebhookUsecase(repo))
+	svc := service.NewWebhookService(biz.NewWebhookUsecase(repo, nil))
 	srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, Roles{RoleWebhook: {}}, testLogger(), pinger{}, svc, httpx.NewAuthFailureWindow())
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
