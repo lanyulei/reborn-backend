@@ -1,8 +1,10 @@
 package jaeger
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"strconv"
 	"strings"
@@ -64,7 +66,12 @@ const (
 // decodeTraces 流式解码响应体里的链路，每读完一条就交给 fn（fn 用完即可丢弃，不积压）。每条链路至多保留
 // tracekit.MaxDecodeSpans 个 span，超出的逐个跳过，此时交给 fn 的 truncated 为 true。
 func decodeTraces(raw []byte, fn func(traceID string, spans []tc.Span, truncated bool)) error {
-	dec := tracekit.NewDecoder(raw)
+	return decodeTracesFrom(bytes.NewReader(raw), fn)
+}
+
+// decodeTracesFrom 同 decodeTraces，直接从响应体读（链路详情可达几十 MiB，不整段进内存）。
+func decodeTracesFrom(r io.Reader, fn func(traceID string, spans []tc.Span, truncated bool)) error {
+	dec := tracekit.NewReaderDecoder(r)
 	err := tracekit.Object(dec, func(key string) error {
 		if key != "data" {
 			return tracekit.Skip(dec)
@@ -79,7 +86,7 @@ func decodeTraces(raw []byte, fn func(traceID string, spans []tc.Span, truncated
 		})
 	})
 	if err != nil {
-		return tracekit.ParseError()
+		return tracekit.ParseErrorOf(err)
 	}
 	return nil
 }

@@ -2,13 +2,13 @@ package data
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
@@ -460,19 +460,21 @@ func (t *txn) CountShareLinks(ctx context.Context, scopeType int32, scopeID stri
 	return n, nil
 }
 
-// InsertChangeLog implements biz.Tx.
+// InsertChangeLog implements biz.Tx：写进统一变更记录表（audit_event，module = oncall），与业务变更同事务。
+// 针对某张值班表的记录对象是值班表，其余对象是值班组；scope 恒为值班组。记录标识与时间由 kit/auditevent / 库补齐。
 func (t *txn) InsertChangeLog(ctx context.Context, l *biz.ChangeLog) error {
-	detail := l.Detail
-	if detail == nil {
-		detail = map[string]any{}
+	entry := auditevent.Entry{
+		ObjectType: biz.AuditObjectGroup, ObjectID: l.GroupID, Scope: l.GroupID,
+		Action: l.Action, Summary: l.Summary, Detail: l.Detail, OperatorID: l.OperatorID,
 	}
-	raw, err := json.Marshal(detail)
+	if l.ScheduleID != "" {
+		entry.ObjectType, entry.ObjectID = biz.AuditObjectSchedule, l.ScheduleID
+	}
+	sql, args, err := biz.AuditModule().Statement(ctx, entry)
 	if err != nil {
-		return fmt.Errorf("marshal oncall change log detail: %w", err)
+		return fmt.Errorf("build oncall change log: %w", err)
 	}
-	_, err = t.exec(ctx, "insert oncall change log",
-		"INSERT INTO oncall_change_log (id, group_id, schedule_id, action, summary, detail, create_user) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-		l.ID, l.GroupID, dbx.NilIfEmpty(l.ScheduleID), l.Action, l.Summary, raw, dbx.NilIfEmpty(l.OperatorID))
+	_, err = t.exec(ctx, "insert oncall change log", sql, args...)
 	return err
 }
 

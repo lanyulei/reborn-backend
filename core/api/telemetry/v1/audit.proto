@@ -11,7 +11,8 @@ import "system/v1/annotations.proto";
 option go_package = "github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1";
 
 // TelemetryAuditService 查询审计：谁在什么时候对哪个数据源查了什么、返回多少行、是否被拒绝。每次日志 / 链路查询
-// （成功、失败、拒绝）都记一条；实时追踪的轮询同一用户同一数据源 60 秒内只记一条。保留期见模块设置。
+// （成功、失败、拒绝）都记一条；实时追踪的轮询同一用户同一数据源同一条件 60 秒内只记一条。导出与查看未脱敏内容的
+// 查询同步落库，写不进则查询不予返回。保留期见模块设置。
 service TelemetryAuditService {
   // ListQueryAudits 分页查询审计记录（最新在前）。
   rpc ListQueryAudits(ListQueryAuditsRequest) returns (ListQueryAuditsResponse) {
@@ -62,6 +63,8 @@ message QueryAudit {
   bool export = 18;
   // native 是否原生查询。
   bool native = 19;
+  // unmask 是否查看了未脱敏内容。
+  bool unmask = 20;
 }
 
 // ListQueryAuditsRequest 分页查询审计记录请求。
@@ -102,6 +105,8 @@ message ListQueryAuditsRequest {
   optional bool native = 10;
   // keyword 用户名模糊匹配，可选。
   optional string keyword = 11 [(buf.validate.field).string.max_len = 64];
+  // unmask 只看查看未脱敏内容的查询，可选。
+  optional bool unmask = 13;
   // op 按操作过滤，可选：log.search log.histogram log.fields log.field_values log.context trace.search trace.get
   // trace.services trace.operations。
   optional string op = 12 [(buf.validate.field).string = {

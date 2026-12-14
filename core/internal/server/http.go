@@ -7,8 +7,10 @@ import (
 
 	agentv1 "github.com/lanyulei/reborn/backend/core/api/agent/v1"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
+	auditv1 "github.com/lanyulei/reborn/backend/core/api/audit/v1"
 	cicdv1 "github.com/lanyulei/reborn/backend/core/api/cicd/v1"
 	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
+	costv1 "github.com/lanyulei/reborn/backend/core/api/cost/v1"
 	filev1 "github.com/lanyulei/reborn/backend/core/api/file/v1"
 	incidentv1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
 	jobv1 "github.com/lanyulei/reborn/backend/core/api/job/v1"
@@ -28,8 +30,10 @@ import (
 	agentservice "github.com/lanyulei/reborn/backend/core/internal/service/agent"
 	aiplaneservice "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	assistantservice "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
+	auditservice "github.com/lanyulei/reborn/backend/core/internal/service/audit"
 	cicdservice "github.com/lanyulei/reborn/backend/core/internal/service/cicd"
 	cmdbservice "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
+	costservice "github.com/lanyulei/reborn/backend/core/internal/service/cost"
 	fileservice "github.com/lanyulei/reborn/backend/core/internal/service/file"
 	incidentservice "github.com/lanyulei/reborn/backend/core/internal/service/incident"
 	jobservice "github.com/lanyulei/reborn/backend/core/internal/service/job"
@@ -74,12 +78,16 @@ type Services struct {
 	Knowledge KnowledgeServices
 	Incident  incidentservice.Services
 	Plugin    *pluginservice.PluginBundleService
+	// Audit 审计域：统一变更记录的检索。
+	Audit *auditservice.AuditEventService
 	// Agent 智能体域（技能、MCP 服务登记）。
 	Agent AgentServices
 	// Cicd 持续交付域。
 	Cicd CicdServices
 	// Telemetry 日志链路域。
 	Telemetry TelemetryServices
+	// Cost 成本管理域。
+	Cost CostServices
 	// AIPlane core 对 AI 数据面开放的内部接口（nil = 不挂）；Tools 委托令牌可调用的操作集合（工具目录）。
 	AIPlane *aiplaneservice.PlaneService
 	Tools   DelegationScope
@@ -110,6 +118,15 @@ type TelemetryServices struct {
 	Audit      *telemetryservice.AuditService
 	Setting    *telemetryservice.SettingService
 	Collect    *telemetryservice.CollectService
+}
+
+// CostServices 成本管理域。
+type CostServices struct {
+	Account    *costservice.AccountService
+	Report     *costservice.ReportService
+	Allocation *costservice.AllocationService
+	Budget     *costservice.BudgetService
+	Advisor    *costservice.AdvisorService
 }
 
 // CicdServices 持续交付域。
@@ -265,6 +282,7 @@ var ServicesProviderSet = wire.NewSet(
 	wire.Struct(new(TicketServices), "*"), wire.Struct(new(MonitorServices), "*"), wire.Struct(new(JobServices), "*"),
 	wire.Struct(new(K8sServices), "*"), wire.Struct(new(KnowledgeServices), "*"), wire.Struct(new(AgentServices), "*"),
 	wire.Struct(new(CicdServices), "*"), wire.Struct(new(TelemetryServices), "*"),
+	wire.Struct(new(CostServices), "*"),
 )
 
 // NewHTTPServer new an HTTP server.
@@ -416,6 +434,7 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	incidentv1.RegisterIncidentStatsServiceHTTPServer(srv, svc.Incident.Stats)
 	incidentv1.RegisterIncidentOpenServiceHTTPServer(srv, svc.Incident.Open)
 	pluginv1.RegisterPluginBundleServiceHTTPServer(srv, svc.Plugin)
+	auditv1.RegisterAuditEventServiceHTTPServer(srv, svc.Audit)
 	agentv1.RegisterAgentSkillServiceHTTPServer(srv, svc.Agent.Skill)
 	agentv1.RegisterAgentMcpServiceHTTPServer(srv, svc.Agent.Mcp)
 	agentv1.RegisterAgentServiceHTTPServer(srv, svc.Agent.Agent)
@@ -450,6 +469,11 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	telemetryv1.RegisterTelemetryAuditServiceHTTPServer(srv, svc.Telemetry.Audit)
 	telemetryv1.RegisterTelemetrySettingServiceHTTPServer(srv, svc.Telemetry.Setting)
 	telemetryv1.RegisterTelemetryCollectServiceHTTPServer(srv, svc.Telemetry.Collect)
+	costv1.RegisterCostAccountServiceHTTPServer(srv, svc.Cost.Account)
+	costv1.RegisterCostReportServiceHTTPServer(srv, svc.Cost.Report)
+	costv1.RegisterCostAllocationServiceHTTPServer(srv, svc.Cost.Allocation)
+	costv1.RegisterCostBudgetServiceHTTPServer(srv, svc.Cost.Budget)
+	costv1.RegisterCostAdvisorServiceHTTPServer(srv, svc.Cost.Advisor)
 	// 开放入口（webhook 验签 / API 触发）、作业日志跟随（SSE）与调试终端（WebSocket）不经生成代码绑定，见 cicd.go。
 	registerCicdOpen(srv, svc.Cicd.Open)
 	registerCicdStream(srv, svc.Cicd.Stream, logger)

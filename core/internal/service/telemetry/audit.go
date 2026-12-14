@@ -46,7 +46,7 @@ func (s *AuditService) ListQueryAudits(ctx context.Context, req *v1.ListQueryAud
 	items, total, err := s.uc.List(ctx, biz.AuditFilter{
 		Start: timeOf(req.GetStartTime()), End: timeOf(req.GetEndTime()),
 		UserID: req.UserId, DatasourceID: req.DatasourceId, Signal: req.Signal, Op: req.Op, Status: req.Status,
-		Export: req.Export, Native: req.Native, Keyword: req.Keyword,
+		Export: req.Export, Native: req.Native, Unmask: req.Unmask, Keyword: req.Keyword,
 	}, req.GetPage(), int64(req.GetPageSize()))
 	if err != nil {
 		return nil, err
@@ -63,7 +63,7 @@ func (s *AuditService) ListQueryAudits(ctx context.Context, req *v1.ListQueryAud
 			DatasourceId: a.DatasourceID, DatasourceName: a.DatasourceName, Signal: a.Signal, Op: a.Op, Query: query,
 			FromTime: timestampOf(a.FromTime), ToTime: timestampOf(a.ToTime),
 			Rows: a.Rows, Dropped: a.Dropped, DurationMs: a.DurationMs, Status: a.Status, Reason: a.Reason,
-			Export: a.Export, Native: a.Native,
+			Export: a.Export, Native: a.Native, Unmask: a.Unmask,
 		})
 	}
 	return out, nil

@@ -334,3 +334,17 @@ func IsTelemetryUnsupported(err error) bool {
 func ErrorTelemetryUnsupported(format string, args ...interface{}) *errors.Error {
 	return errors.New(400, ErrorReason_TELEMETRY_UNSUPPORTED.String(), fmt.Sprintf(format, args...))
 }
+
+// TELEMETRY_AUDIT_UNAVAILABLE 导出 / 查看未脱敏内容的查询审计没能落库，查询结果不予返回，映射 HTTP 503。
+func IsTelemetryAuditUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_TELEMETRY_AUDIT_UNAVAILABLE.String() && e.Code == 503
+}
+
+// TELEMETRY_AUDIT_UNAVAILABLE 导出 / 查看未脱敏内容的查询审计没能落库，查询结果不予返回，映射 HTTP 503。
+func ErrorTelemetryAuditUnavailable(format string, args ...interface{}) *errors.Error {
+	return errors.New(503, ErrorReason_TELEMETRY_AUDIT_UNAVAILABLE.String(), fmt.Sprintf(format, args...))
+}

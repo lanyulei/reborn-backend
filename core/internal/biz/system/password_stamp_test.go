@@ -39,7 +39,7 @@ func TestPasswordChangeInvalidatesAccessTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAuthUsecase() error = %v", err)
 	}
-	userUC := NewUserUsecase(users, stub, stub, stub, testHasher(t), refresh)
+	userUC := NewUserUsecase(UserDeps{Reader: users, Writer: stub, Roles: stub, RoleReader: stub, Hasher: testHasher(t), Tokens: refresh})
 	authz := NewAuthzUsecase(users, stub, stub, nil)
 	alice := seedLoginUser(t, stub, "alice", StatusEnabled)
 	bob := seedLoginUser(t, stub, "bob", StatusEnabled)

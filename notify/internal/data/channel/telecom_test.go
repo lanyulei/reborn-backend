@@ -35,9 +35,6 @@ func TestAliyunSignature_OfficialVector(t *testing.T) {
 	if got := AliyunSignature(http.MethodGet, params, "testSecret"); got != "zJDF+Lrzhj/ThnlvIToysFRq6t4=" {
 		t.Fatalf("AliyunSignature (with Signature present) = %q", got)
 	}
-	if aliyunEscape("a b*c~d/e+f") != "a%20b%2Ac~d%2Fe%2Bf" {
-		t.Fatalf("aliyunEscape = %q", aliyunEscape("a b*c~d/e+f"))
-	}
 }
 
 // 腾讯云官方文档的 TC3 签名示例（CVM DescribeInstances）。

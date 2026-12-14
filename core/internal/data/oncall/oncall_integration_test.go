@@ -64,7 +64,11 @@ func newEnv(t testing.TB) *env {
 	}
 	t.Cleanup(cleanup)
 	ctx := context.Background()
-	if _, err := d.Pool.Exec(ctx, `TRUNCATE TABLE oncall_change_log, oncall_share_link, oncall_shift, oncall_schedule_member,
+	// 变更记录在统一变更记录表里，与别的模块共用：只清本模块的行。
+	if _, err := d.Pool.Exec(ctx, "DELETE FROM audit_event WHERE module = 'oncall'"); err != nil {
+		t.Fatalf("clear oncall audit events: %v", err)
+	}
+	if _, err := d.Pool.Exec(ctx, `TRUNCATE TABLE oncall_share_link, oncall_shift, oncall_schedule_member,
 		oncall_schedule, oncall_group_member, oncall_group, notify_event, notify_dedup,
 		system_permission, system_grant, system_refresh_token, system_user_role,
 		system_dept_leader, system_user_dept, "system_user"`); err != nil {
@@ -270,6 +274,31 @@ func TestIntegration_GroupMembership(t *testing.T) {
 	logs, total, err := e.groups.ListChangeLogs(ctx, g.ID, "", 1, 50)
 	if err != nil || total < 5 || logs[0].OperatorName == "" {
 		t.Errorf("change logs total = %d, err = %v", total, err)
+	}
+	// 变更记录落在统一变更记录表里：每条都归在本值班组名下、动作是模块声明过的；按值班表筛只剩那张表的记录。
+	scheduleLogs := 0
+	for _, l := range logs {
+		if l.GroupID != g.ID || l.ID == "" || l.CreateTime.IsZero() {
+			t.Errorf("change log = %+v", l)
+		}
+		object := biz.AuditObjectGroup
+		if l.ScheduleID != "" {
+			object = biz.AuditObjectSchedule
+			scheduleLogs++
+			if l.ScheduleID != s.ID {
+				t.Errorf("change log schedule = %s, want %s", l.ScheduleID, s.ID)
+			}
+		}
+		if !biz.AuditModule().Knows(object, l.Action) {
+			t.Errorf("action %q on %s not declared by the audit module", l.Action, object)
+		}
+	}
+	bySchedule, scheduleTotal, err := e.groups.ListChangeLogs(ctx, g.ID, s.ID, 1, 50)
+	if err != nil || scheduleLogs == 0 || int(scheduleTotal) != scheduleLogs || len(bySchedule) != scheduleLogs {
+		t.Errorf("change logs by schedule = %d (total %d), want %d, err = %v", len(bySchedule), scheduleTotal, scheduleLogs, err)
+	}
+	if other, n, err := e.groups.ListChangeLogs(ctx, "018f3e1a-1100-7000-8000-0000000000ff", "", 1, 50); err != nil || n != 0 || len(other) != 0 {
+		t.Errorf("change logs of another group = %d, err = %v", n, err)
 	}
 }
 
@@ -986,7 +1015,7 @@ func TestIntegration_ManualNotification(t *testing.T) {
 		t.Errorf("disabled schedule send error = %v", err)
 	}
 	var logs int
-	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM oncall_change_log WHERE schedule_id = $1 AND action = $2", s.ID, biz.ActionScheduleNotify).Scan(&logs); err != nil || logs != 3 {
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_event WHERE module = 'oncall' AND object_type = 'schedule' AND object_id = $1 AND action = $2", s.ID, biz.ActionScheduleNotify).Scan(&logs); err != nil || logs != 3 {
 		t.Errorf("notify change logs = %d, %v, want 3", logs, err)
 	}
 	e.assertTemplatesRender(t, biz.EventShiftRemind, biz.EventDailyDigest)

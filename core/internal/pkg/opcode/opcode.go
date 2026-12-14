@@ -17,8 +17,10 @@ import (
 
 	agentv1 "github.com/lanyulei/reborn/backend/core/api/agent/v1"
 	assistantv1 "github.com/lanyulei/reborn/backend/core/api/assistant/v1"
+	auditv1 "github.com/lanyulei/reborn/backend/core/api/audit/v1"
 	cicdv1 "github.com/lanyulei/reborn/backend/core/api/cicd/v1"
 	cmdbv1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
+	costv1 "github.com/lanyulei/reborn/backend/core/api/cost/v1"
 	filev1 "github.com/lanyulei/reborn/backend/core/api/file/v1"
 	incidentv1 "github.com/lanyulei/reborn/backend/core/api/incident/v1"
 	jobv1 "github.com/lanyulei/reborn/backend/core/api/job/v1"
@@ -72,6 +74,7 @@ var Files = []protoreflect.FileDescriptor{
 	v1.File_system_v1_mfa_proto,
 	v1.File_system_v1_operation_log_proto,
 	v1.File_system_v1_status_proto,
+	auditv1.File_audit_v1_event_proto,
 	notifyv1.File_notify_v1_channel_proto,
 	notifyv1.File_notify_v1_template_proto,
 	notifyv1.File_notify_v1_route_proto,
@@ -167,6 +170,11 @@ var Files = []protoreflect.FileDescriptor{
 	telemetryv1.File_telemetry_v1_audit_proto,
 	telemetryv1.File_telemetry_v1_setting_proto,
 	telemetryv1.File_telemetry_v1_collect_proto,
+	costv1.File_cost_v1_account_proto,
+	costv1.File_cost_v1_report_proto,
+	costv1.File_cost_v1_allocation_proto,
+	costv1.File_cost_v1_budget_proto,
+	costv1.File_cost_v1_advisor_proto,
 }
 
 // Entry 一个接口操作。

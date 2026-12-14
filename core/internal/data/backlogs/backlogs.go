@@ -7,6 +7,7 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/data"
 	dataagent "github.com/lanyulei/reborn/backend/core/internal/data/agent"
 	datacicd "github.com/lanyulei/reborn/backend/core/internal/data/cicd"
+	datacost "github.com/lanyulei/reborn/backend/core/internal/data/cost"
 	dataincident "github.com/lanyulei/reborn/backend/core/internal/data/incident"
 	datajob "github.com/lanyulei/reborn/backend/core/internal/data/job"
 	datak8s "github.com/lanyulei/reborn/backend/core/internal/data/k8s"
@@ -29,13 +30,14 @@ type Deps struct {
 	Oncall    dataoncall.Backlogs
 	Agent     dataagent.Backlogs
 	Cicd      datacicd.Backlogs
+	Cost      datacost.Backlogs
 }
 
 // Collect 汇总全部队列（含 data 根包自己的事件总线发件箱）。
 func Collect(d Deps) []data.BacklogSource {
 	var out []data.BacklogSource
 	for _, group := range [][]data.BacklogSource{
-		d.Ticket.Sources, d.Incident.Sources, d.Monitor.Sources, d.Knowledge.Sources, d.Job.Sources, d.K8s.Sources, d.Oncall.Sources, d.Agent.Sources, d.Cicd.Sources,
+		d.Ticket.Sources, d.Incident.Sources, d.Monitor.Sources, d.Knowledge.Sources, d.Job.Sources, d.K8s.Sources, d.Oncall.Sources, d.Agent.Sources, d.Cicd.Sources, d.Cost.Sources,
 	} {
 		out = append(out, group...)
 	}
@@ -45,6 +47,6 @@ func Collect(d Deps) []data.BacklogSource {
 // ProviderSet 积压指标的装配：各域的 NewBacklogs、汇总、数据源。
 var ProviderSet = wire.NewSet(
 	dataticket.NewBacklogs, dataincident.NewBacklogs, datamonitor.NewBacklogs, dataknowledge.NewBacklogs,
-	datajob.NewBacklogs, datak8s.NewBacklogs, dataoncall.NewBacklogs, dataagent.NewBacklogs, datacicd.NewBacklogs,
+	datajob.NewBacklogs, datak8s.NewBacklogs, dataoncall.NewBacklogs, dataagent.NewBacklogs, datacicd.NewBacklogs, datacost.NewBacklogs,
 	wire.Struct(new(Deps), "*"), Collect, data.NewBacklogStatsRepo,
 )

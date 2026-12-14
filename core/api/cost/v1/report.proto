@@ -1,0 +1,407 @@
+syntax = "proto3";
+
+package cost.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cost/v1;v1";
+
+// CostReportService 成本报表（只读）。数据范围：持有「查看全部成本」（CheckCostViewAll 的接口权限）的人看到全部；
+// 其余的人只看到自己所在或负责的部门（含下级部门）名下的成本，未分摊的成本与账号维度对他们不可见。
+// 金额一律是十进制文本（不经浮点），币种随查询给出；不同币种的账号不混算。
+service CostReportService {
+  // GetCostOverview 某个月的概览：本月至今、上月同期、上月全月、月末预测、未分摊金额。
+  rpc GetCostOverview(GetCostOverviewRequest) returns (GetCostOverviewResponse) {
+    option (system.v1.perm) = "cost.report.get_overview";
+    option (google.api.http) = {get: "/api/v1/cost/overview"};
+    option (system.v1.title) = "查询成本概览";
+  }
+  // QueryCostTrend 一段日期内的成本走势（按天或按月），可按一个维度拆成多条线（金额最高的前几项，其余合并为「其它」）。
+  rpc QueryCostTrend(QueryCostTrendRequest) returns (QueryCostTrendResponse) {
+    option (system.v1.perm) = "cost.report.query_trend";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cost/trend:query"
+      body: "*"
+    };
+    option (system.v1.title) = "查询成本走势";
+  }
+  // QueryCostBreakdown 一段日期内按一个维度的成本构成，附上一个等长周期的金额以便比较。
+  rpc QueryCostBreakdown(QueryCostBreakdownRequest) returns (QueryCostBreakdownResponse) {
+    option (system.v1.perm) = "cost.report.query_breakdown";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cost/breakdown:query"
+      body: "*"
+    };
+    option (system.v1.title) = "查询成本构成";
+  }
+  // ListCostResources 一段日期内各资源的成本（金额高的在前）。日期范围至多 92 天。
+  rpc ListCostResources(ListCostResourcesRequest) returns (ListCostResourcesResponse) {
+    option (system.v1.perm) = "cost.report.list_resources";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cost/resource:query"
+      body: "*"
+    };
+    option (system.v1.title) = "查询资源成本";
+  }
+  // ExportCostResources 导出资源成本：与 ListCostResources 同样的条件与数据范围，一次返回金额最高的至多 10000 个
+  // 资源（不分页），超出时 truncated = true。每次导出记一条变更记录。
+  rpc ExportCostResources(ExportCostResourcesRequest) returns (ExportCostResourcesResponse) {
+    option (system.v1.perm) = "cost.report.export_resources";
+    option (system.v1.read_only) = true;
+    option (system.v1.no_tool) = true; // 大批量载荷不适合作为对话工具
+    option (google.api.http) = {
+      post: "/api/v1/cost/resource:export"
+      body: "*"
+    };
+    option (system.v1.title) = "导出资源成本";
+  }
+  // GetCostOfCI 一个 CMDB 资源最近几个月的成本（供资源详情页展示）。
+  rpc GetCostOfCI(GetCostOfCIRequest) returns (GetCostOfCIResponse) {
+    option (system.v1.perm) = "cost.report.get_cost_of_ci";
+    option (google.api.http) = {get: "/api/v1/cost/ci/{ci_id}"};
+    option (system.v1.title) = "查询 CMDB 资源的成本";
+  }
+  // ListCostFilterOptions 报表筛选项：本人可见范围内出现过的账号、产品、地域、项目、部门与币种。
+  rpc ListCostFilterOptions(ListCostFilterOptionsRequest) returns (ListCostFilterOptionsResponse) {
+    option (system.v1.perm) = "cost.report.list_filter_options";
+    option (google.api.http) = {get: "/api/v1/cost/filter-option"};
+    option (system.v1.title) = "查询成本筛选项";
+  }
+  // CheckCostViewAll 持有本接口权限即可查看全部成本（不受部门范围限制）。接口本身只返回空对象。
+  rpc CheckCostViewAll(CheckCostViewAllRequest) returns (CheckCostViewAllResponse) {
+    option (system.v1.perm) = "cost.report.view_all";
+    option (system.v1.no_tool) = true; // 权限标记接口，调用它没有意义
+    option (google.api.http) = {get: "/api/v1/cost/view-all"};
+    option (system.v1.title) = "查看全部成本";
+  }
+}
+
+// CostFilter 报表的筛选条件；各项之间是「且」，同一项内是「或」。
+message CostFilter {
+  // currency 币种；缺省取金额最大的那个币种。
+  string currency = 1 [(buf.validate.field).string = {pattern: "^([A-Z]{3})?$"}];
+  // metric 金额口径：1 应付金额（缺省）/ 2 目录价金额。
+  int32 metric = 2 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      1,
+      2
+    ]
+  }];
+  // account_ids 账单账号。
+  repeated string account_ids = 3 [(buf.validate.field).repeated = {
+    max_items: 50
+    items: {
+      string: {uuid: true}
+    }
+  }];
+  // service_codes 产品代码。
+  repeated string service_codes = 4 [(buf.validate.field).repeated = {
+    max_items: 50
+    items: {
+      string: {
+        min_len: 1
+        max_len: 64
+      }
+    }
+  }];
+  // regions 地域。
+  repeated string regions = 5 [(buf.validate.field).repeated = {
+    max_items: 50
+    items: {
+      string: {max_len: 64}
+    }
+  }];
+  // projects 云上的项目 / 资源组。
+  repeated string projects = 6 [(buf.validate.field).repeated = {
+    max_items: 50
+    items: {
+      string: {max_len: 128}
+    }
+  }];
+  // dept_ids 归属部门（各自含下级部门）。
+  repeated string dept_ids = 7 [(buf.validate.field).repeated = {
+    max_items: 50
+    items: {
+      string: {uuid: true}
+    }
+  }];
+  // unallocated 只看未分摊的成本（与 dept_ids 互斥；需要「查看全部成本」）。
+  bool unallocated = 8;
+}
+
+// GetCostOverviewRequest 是查询成本概览的请求。
+message GetCostOverviewRequest {
+  // month 月份（YYYY-MM），缺省为有数据的最近一个月。
+  string month = 1 [(buf.validate.field).string = {pattern: "^(\\d{4}-\\d{2})?$"}];
+  // currency 币种，缺省取金额最大的那个。
+  string currency = 2 [(buf.validate.field).string = {pattern: "^([A-Z]{3})?$"}];
+}
+
+// GetCostOverviewResponse 是查询成本概览的响应。
+message GetCostOverviewResponse {
+  // month 月份（YYYY-MM）。
+  string month = 1;
+  // currency 本次统计的币种；currencies 可选的币种。
+  string currency = 2;
+  repeated string currencies = 3;
+  // data_day 数据截至的计费日（YYYY-MM-DD；没有数据时为空）。
+  string data_day = 4;
+  // month_to_date 本月至 data_day 的应付金额。
+  string month_to_date = 5;
+  // prev_same_period 上个月同样天数内的应付金额。
+  string prev_same_period = 6;
+  // prev_month_total 上个月全月的应付金额。
+  string prev_month_total = 7;
+  // forecast 按最近 7 天的日均预测的月末金额（已结束的月份等于 month_to_date）。
+  string forecast = 8;
+  // unallocated 本月至今未分摊的金额（没有「查看全部成本」时为空）。
+  string unallocated = 9;
+  // restricted 本人只能看到部门范围内的成本。
+  bool restricted = 10;
+  // failed_accounts 最近一次拉取失败的账单账号数（没有「查看全部成本」时为 0）。
+  int32 failed_accounts = 11;
+  // missing_days 这个月里还没有成功入库的计费日数（各启用的、按接口拉取的账号相加；只算前天及以前的日子）。
+  // 大于 0 时这个月的数字不完整、偏低。
+  int32 missing_days = 12;
+  // locked 这个月的账期已锁定（数字与部门归属不再变化）。
+  bool locked = 13;
+}
+
+// QueryCostTrendRequest 是查询成本走势的请求。
+message QueryCostTrendRequest {
+  // start 起始计费日（YYYY-MM-DD，含）。
+  string start = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // end 结束计费日（YYYY-MM-DD，含）；按天至多 92 天，按月至多 36 个月。
+  string end = 2 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // granularity 粒度：1 按天 / 2 按月。
+  int32 granularity = 3 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // group_by 拆分维度，0 = 不拆（一条总线）：1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式。
+  int32 group_by = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 7
+  }];
+  // limit 拆分时保留金额最高的前几项（1-20，缺省 8），其余合并为「其它」。
+  int32 limit = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 20
+  }];
+  // filter 筛选条件。
+  CostFilter filter = 6;
+}
+
+// CostPoint 一个时间点的金额。
+message CostPoint {
+  // period 计费日（YYYY-MM-DD）或月份（YYYY-MM）。
+  string period = 1;
+  // amount 金额（十进制文本）。
+  string amount = 2;
+}
+
+// CostSeries 走势图里的一条线。
+message CostSeries {
+  // key 维度取值（账号 ID、产品代码、部门 ID……）；总线为空串，合并项为 "__other__"。
+  string key = 1;
+  // name 展示名。
+  string name = 2;
+  // total 整个范围内的合计。
+  string total = 3;
+  // points 各时间点（范围内每个时间点都有，没有费用的为 0）。
+  repeated CostPoint points = 4;
+}
+
+// QueryCostTrendResponse 是查询成本走势的响应。
+message QueryCostTrendResponse {
+  // currency 本次统计的币种。
+  string currency = 1;
+  // series 各条线（金额高的在前，「其它」在最后）。
+  repeated CostSeries series = 2;
+  // total 全部合计。
+  string total = 3;
+}
+
+// QueryCostBreakdownRequest 是查询成本构成的请求。
+message QueryCostBreakdownRequest {
+  // start 起始计费日（YYYY-MM-DD，含）。
+  string start = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // end 结束计费日（YYYY-MM-DD，含）；至多 366 天。
+  string end = 2 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // group_by 维度：1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式。
+  int32 group_by = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 7
+  }];
+  // limit 返回金额最高的前几项（1-200，缺省 50），其余合并为一项，key 为 "__other__"。
+  int32 limit = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }];
+  // filter 筛选条件。
+  CostFilter filter = 5;
+}
+
+// CostBreakdownItem 成本构成里的一项。
+message CostBreakdownItem {
+  // key 维度取值；name 展示名。
+  string key = 1;
+  string name = 2;
+  // amount 本期金额；prev_amount 上一个等长周期的金额。
+  string amount = 3;
+  string prev_amount = 4;
+}
+
+// QueryCostBreakdownResponse 是查询成本构成的响应。
+message QueryCostBreakdownResponse {
+  // currency 本次统计的币种。
+  string currency = 1;
+  // items 各项（金额高的在前）。
+  repeated CostBreakdownItem items = 2;
+  // total 本期全部合计（含没有列出的项）；prev_total 上一个等长周期的合计。
+  string total = 3;
+  string prev_total = 4;
+}
+
+// ListCostResourcesRequest 是查询资源成本的请求。
+message ListCostResourcesRequest {
+  // start 起始计费日（YYYY-MM-DD，含）。
+  string start = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // end 结束计费日（YYYY-MM-DD，含）；至多 92 天。
+  string end = 2 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // filter 筛选条件。
+  CostFilter filter = 3;
+  // keyword 资源标识 / 资源名称模糊匹配，可选。
+  string keyword = 4 [(buf.validate.field).string.max_len = 128];
+  // page 页码，从 1 开始。
+  int64 page = 5 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 6 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+}
+
+// CostResource 一个资源在查询范围内的成本。
+message CostResource {
+  // id 成本域里的资源标识。
+  string id = 1;
+  // account_id / account_name 账单账号。
+  string account_id = 2;
+  string account_name = 3;
+  // service_code / service_name 产品。
+  string service_code = 4;
+  string service_name = 5;
+  // region 地域；project 云上的项目 / 资源组。
+  string region = 6;
+  string project = 7;
+  // resource_id / resource_name 云厂商侧的资源标识与名称（不落到具体资源的费用为空）。
+  string resource_id = 8;
+  string resource_name = 9;
+  // tags 云标签。
+  map<string, string> tags = 10;
+  // ci_id 关联的 CMDB 资源（没匹配上为空）。
+  string ci_id = 11;
+  // dept_id / dept_name 归属部门（未分摊为空）；rule_name 命中的分摊规则。查询范围跨已锁定与未锁定的月份、
+  // 而资源在两边的归属不同时，同一个资源按归属各占一行。
+  string dept_id = 12;
+  string dept_name = 13;
+  string rule_name = 14;
+  // amount 范围内的金额（十进制文本）。
+  string amount = 15;
+}
+
+// ListCostResourcesResponse 是查询资源成本的响应。
+message ListCostResourcesResponse {
+  // currency 本次统计的币种。
+  string currency = 1;
+  // items 资源列表。
+  repeated CostResource items = 2;
+  // total 符合条件的资源数。
+  int64 total = 3;
+}
+
+// ExportCostResourcesRequest 是导出资源成本的请求。
+message ExportCostResourcesRequest {
+  // start 起始计费日（YYYY-MM-DD，含）。
+  string start = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // end 结束计费日（YYYY-MM-DD，含）；至多 92 天。
+  string end = 2 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}];
+  // filter 筛选条件。
+  CostFilter filter = 3;
+  // keyword 资源标识 / 资源名称模糊匹配，可选。
+  string keyword = 4 [(buf.validate.field).string.max_len = 128];
+}
+
+// ExportCostResourcesResponse 是导出资源成本的响应。
+message ExportCostResourcesResponse {
+  // currency 本次统计的币种。
+  string currency = 1;
+  // items 资源列表（金额高的在前，至多 10000 个）。
+  repeated CostResource items = 2;
+  // truncated 符合条件的资源超过 10000 个，只返回了金额最高的那部分。
+  bool truncated = 3;
+}
+
+// GetCostOfCIRequest 是查询 CMDB 资源成本的请求。
+message GetCostOfCIRequest {
+  // ci_id CMDB 资源 ID。
+  string ci_id = 1 [(buf.validate.field).string.uuid = true];
+  // months 最近几个月（1-12，缺省 6）。
+  int32 months = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 12
+  }];
+}
+
+// GetCostOfCIResponse 是查询 CMDB 资源成本的响应。
+message GetCostOfCIResponse {
+  // linked 账单里是否有资源关联到了这个 CMDB 资源。
+  bool linked = 1;
+  // currency 币种。
+  string currency = 2;
+  // months 各月的应付金额（旧的在前，没有费用的月份为 0）。
+  repeated CostPoint months = 3;
+  // total 合计。
+  string total = 4;
+}
+
+// CostOption 一个筛选项。
+message CostOption {
+  // key 取值；name 展示名。
+  string key = 1;
+  string name = 2;
+}
+
+// ListCostFilterOptionsRequest 是查询成本筛选项的请求。
+message ListCostFilterOptionsRequest {}
+
+// ListCostFilterOptionsResponse 是查询成本筛选项的响应。
+message ListCostFilterOptionsResponse {
+  // accounts 账单账号（没有「查看全部成本」时为空）。
+  repeated CostOption accounts = 1;
+  // services 产品；regions 地域；projects 项目。
+  repeated CostOption services = 2;
+  repeated string regions = 3;
+  repeated string projects = 4;
+  // depts 可见的部门。
+  repeated CostOption depts = 5;
+  // currencies 币种。
+  repeated string currencies = 6;
+  // restricted 本人只能看到部门范围内的成本。
+  bool restricted = 7;
+}
+
+// CheckCostViewAllRequest 是「查看全部成本」权限标记接口的请求。
+message CheckCostViewAllRequest {}
+
+// CheckCostViewAllResponse 是「查看全部成本」权限标记接口的响应。
+message CheckCostViewAllResponse {}

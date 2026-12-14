@@ -7,11 +7,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 )
 
-// 操作记录的动作（plugin_audit.action，与迁移 0097 的 CHECK 一致）。
+// 操作记录的动作（audit_event.action，module = plugin）。
 const (
 	// AuditCreate 登记了插件包。
 	AuditCreate = "create"
@@ -29,7 +30,26 @@ const (
 	AuditDelete = "delete"
 )
 
-// AuditDetail 操作记录的变更摘要（plugin_audit.detail 的 jsonb 结构）；随动作只填其中一部分，
+// AuditObjectBundle 操作记录的对象类型：插件包（对象标识是包的 ID，scope 是所属分组）。
+const AuditObjectBundle = "bundle"
+
+// auditModule 插件管理在统一变更记录（audit_event）里的模块声明。
+var auditModule = auditevent.MustModule("plugin", "插件管理",
+	[]auditevent.Object{{Type: AuditObjectBundle, Name: "插件包"}},
+	[]auditevent.Action{
+		{Code: AuditCreate, Name: "登记"},
+		{Code: AuditUpgrade, Name: "升级"},
+		{Code: AuditUpdate, Name: "修改"},
+		{Code: AuditEnable, Name: "启用"},
+		{Code: AuditDisable, Name: "停用"},
+		{Code: AuditRestart, Name: "重启"},
+		{Code: AuditDelete, Name: "删除"},
+	})
+
+// AuditModule 插件管理的变更记录模块声明（组合根据此登记进审计中心）。
+func AuditModule() auditevent.Module { return auditModule }
+
+// AuditDetail 操作记录的变更摘要（audit_event.detail 的 jsonb 结构）；随动作只填其中一部分，
 // 全空即 {}。
 type AuditDetail struct {
 	// Version / SHA256 / FileName 变更后的版本号、摘要、文件名（create / upgrade）。

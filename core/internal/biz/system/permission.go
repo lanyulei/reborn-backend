@@ -7,6 +7,7 @@ import (
 
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	"github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
@@ -139,13 +140,21 @@ func (uc *PermissionUsecase) SetGrants(ctx context.Context, roleID string, grant
 // SetGrantsIfUnchanged 同 SetGrants，并返回保存后角色的 update_time。base 非 nil 时是编辑所基于的角色
 // update_time：角色或其授权此后被他人改过即返回 ErrRoleGrantConflict（核对与写入同一事务）。
 func (uc *PermissionUsecase) SetGrantsIfUnchanged(ctx context.Context, roleID string, grants GrantSet, operator string, base *time.Time) (time.Time, error) {
-	if _, err := uc.roles.GetRole(ctx, roleID); err != nil {
+	role, err := uc.roles.GetRole(ctx, roleID)
+	if err != nil {
 		return time.Time{}, err
 	}
 	if err := ValidateGrantCodes(grants.Menus, grants.Elements); err != nil {
 		return time.Time{}, err
 	}
 	grants = grants.normalized()
+	// 改动前的授权只用于变更记录，在事务之外读（事务里再向连接池要第二条连接会互相等待）：与并发保存交错时
+	// 「改动前」可能是稍早的状态，带基线的保存（授权页）此时本来就会被判冲突。
+	previous, err := uc.admin.ListGrantsByRole(ctx, roleID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	auditDetail, grantsChanged := grantAuditDetail(previous.normalized(), grants)
 
 	event := biznotify.Notice{
 		BizID:    notifyBizCore,
@@ -165,6 +174,15 @@ func (uc *PermissionUsecase) SetGrantsIfUnchanged(ctx context.Context, roleID st
 		}
 		if _, err := uc.notify.NotifyEvent(ctx, tx, event); err != nil {
 			return err
+		}
+		// 变更记录与授权同事务：授权生效则记录必然落库。原样保存（没有任何增减）不记。
+		if grantsChanged {
+			if err := auditModule.Record(ctx, tx, auditevent.Entry{
+				ObjectType: AuditObjectRole, ObjectID: roleID, ObjectName: role.Name, Action: AuditActionGrant,
+				Detail: auditDetail, OperatorID: operator,
+			}); err != nil {
+				return err
+			}
 		}
 		updated = at
 		return nil

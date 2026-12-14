@@ -266,7 +266,7 @@ func (s *userStoreStub) ListGrantsByRoles(_ context.Context, roleIDs []string) (
 func newUserUsecase(t *testing.T) (*UserUsecase, *userStoreStub) {
 	t.Helper()
 	stub := newUserStoreStub()
-	return NewUserUsecase(stub, stub, stub, stub, testHasher(t), stub), stub
+	return NewUserUsecase(UserDeps{Reader: stub, Writer: stub, Roles: stub, RoleReader: stub, Hasher: testHasher(t), Tokens: stub}), stub
 }
 
 func TestUserUsecase_Create(t *testing.T) {

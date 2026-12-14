@@ -120,8 +120,8 @@ func TestIntegration_K8sSelfRolesEnsureConcurrent(t *testing.T) {
 	bindings := NewUserRoleRepo(d)
 	ctx := context.Background()
 
-	userUC := biz.NewUserUsecase(userRepo, userRepo, bindings, roleRepo, nil, nil)
-	self := rootbiz.NewK8sSelfRoles(biz.NewRoleUsecase(roleRepo, roleRepo, nil), userUC)
+	userUC := biz.NewUserUsecase(biz.UserDeps{Reader: userRepo, Writer: userRepo, Roles: bindings, RoleReader: roleRepo, Hasher: nil, Tokens: nil})
+	self := rootbiz.NewK8sSelfRoles(biz.NewRoleUsecase(roleRepo, roleRepo, nil, nil), userUC)
 
 	user := newTestUser("018f3e1a-0032-7000-8000-000000000001", "alice")
 	if err := userRepo.CreateUser(ctx, user); err != nil {

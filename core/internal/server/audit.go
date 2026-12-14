@@ -12,6 +12,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/opcode"
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	kitoperator "github.com/lanyulei/reborn/backend/kit/operator"
 
@@ -48,14 +49,10 @@ var auditedOperations = func() map[string]opcode.Entry {
 	return out
 }()
 
-// auditSecretField 请求里要打码的字段名（与日志脱敏同一口径再加凭据类）。
-// auditSecretField 请求消息里要打码的字段名（proto 字段名，snake_case）：显式清单 + 几个后缀；不用宽泛的 `*_key` /
-// `*credential*`——`definition_key`、`workflow_key`、`credential_id`、`token_prefix` 这类是业务标识，抹掉它们审计就看不出
-// 「改了哪个流程 / 用了哪个凭据」。新加凭据字段时要么按这些命名，要么追加到清单。
-var auditSecretField = regexp.MustCompile(`(?i)^(password|passwd|secret|secrets|token|tokens|credential|credentials|kubeconfig|authorization|headers|cookie|` +
-	`api_key|apikey|access_key|secret_key|private_key|ssh_key|client_key|send_key|sign_key|signing_key|sign_secret|encryption_key|master_key|` +
-	`access_token|refresh_token|bearer_token|id_token|client_secret|become_secret|webhook_secret|plain|plaintext)$|` +
-	`(_password|_passwd|_secret|_token)$`)
+// 请求消息里要打码的字段名（proto 字段名，snake_case）由 kit/auditevent.SecretField 判定：接口操作日志的请求打码
+// 与各模块变更记录的明细打码共用同一份清单（显式清单 + 几个后缀；不用宽泛的 `*_key` / `*credential*`——
+// `definition_key`、`workflow_key`、`credential_id`、`token_prefix` 这类是业务标识，抹掉它们审计就看不出
+// 「改了哪个流程 / 用了哪个凭据」）。新加凭据字段时要么按那些名字起，要么追加到清单。
 
 // auditMfaFile / auditMfaSecretField 二次验证接口（system/v1/mfa.proto）的请求里另有三个要打码的字段：code 可能是
 // 恢复码，ticket 在有效期内可重复使用，challenge 是一次性凭证。这几个名字在别的接口里是业务字段（部门编码等），所以
@@ -67,7 +64,7 @@ var auditMfaSecretField = map[protoreflect.Name]bool{"code": true, "ticket": tru
 
 // auditSecret 这个字段的取值是否不得进审计。
 func auditSecret(fd protoreflect.FieldDescriptor) bool {
-	if auditSecretField.MatchString(string(fd.Name())) {
+	if auditevent.SecretField(string(fd.Name())) {
 		return true
 	}
 	return auditMfaSecretField[fd.Name()] && fd.ParentFile().Path() == auditMfaFile

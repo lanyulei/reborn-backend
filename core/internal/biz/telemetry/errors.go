@@ -29,13 +29,14 @@ var (
 	ErrDatasourceUnreachable    = errors.New(502, v1.ErrorReason_TELEMETRY_DATASOURCE_UNREACHABLE.String(), "datasource is unreachable")
 	ErrDatasourceAddressBlocked = errors.BadRequest(v1.ErrorReason_TELEMETRY_DATASOURCE_ADDRESS_BLOCKED.String(), "datasource address is blocked by the outbound policy")
 
-	ErrQueryInvalid    = errors.BadRequest(v1.ErrorReason_TELEMETRY_QUERY_INVALID.String(), "invalid query")
-	ErrQueryTimeout    = errors.New(504, v1.ErrorReason_TELEMETRY_QUERY_TIMEOUT.String(), "query timed out")
-	ErrRangeTooLarge   = errors.BadRequest(v1.ErrorReason_TELEMETRY_RANGE_TOO_LARGE.String(), "time range is too large")
-	ErrScopeDenied     = errors.Forbidden(v1.ErrorReason_TELEMETRY_SCOPE_DENIED.String(), "you have no data scope on this datasource")
-	ErrScopeTooComplex = errors.BadRequest(v1.ErrorReason_TELEMETRY_SCOPE_TOO_COMPLEX.String(), "data scope is too complex")
-	ErrBusy            = errors.New(429, v1.ErrorReason_TELEMETRY_BUSY.String(), "too many concurrent queries")
-	ErrUnsupported     = errors.BadRequest(v1.ErrorReason_TELEMETRY_UNSUPPORTED.String(), "not supported by this datasource")
+	ErrQueryInvalid     = errors.BadRequest(v1.ErrorReason_TELEMETRY_QUERY_INVALID.String(), "invalid query")
+	ErrQueryTimeout     = errors.New(504, v1.ErrorReason_TELEMETRY_QUERY_TIMEOUT.String(), "query timed out")
+	ErrRangeTooLarge    = errors.BadRequest(v1.ErrorReason_TELEMETRY_RANGE_TOO_LARGE.String(), "time range is too large")
+	ErrScopeDenied      = errors.Forbidden(v1.ErrorReason_TELEMETRY_SCOPE_DENIED.String(), "you have no data scope on this datasource")
+	ErrScopeTooComplex  = errors.BadRequest(v1.ErrorReason_TELEMETRY_SCOPE_TOO_COMPLEX.String(), "data scope is too complex")
+	ErrBusy             = errors.New(429, v1.ErrorReason_TELEMETRY_BUSY.String(), "too many concurrent queries")
+	ErrUnsupported      = errors.BadRequest(v1.ErrorReason_TELEMETRY_UNSUPPORTED.String(), "not supported by this datasource")
+	ErrAuditUnavailable = errors.ServiceUnavailable(v1.ErrorReason_TELEMETRY_AUDIT_UNAVAILABLE.String(), "the query audit could not be recorded, so the result is not served; retry later")
 )
 
 // Detail 复制哨兵并换上具体说明（reason 与状态码不变，errors.Is 仍然成立）。

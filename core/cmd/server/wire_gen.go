@@ -11,8 +11,10 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/biz"
 	biz16 "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
 	aiplane2 "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
+	biz17 "github.com/lanyulei/reborn/backend/core/internal/biz/audit"
 	biz10 "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	biz6 "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
+	biz19 "github.com/lanyulei/reborn/backend/core/internal/biz/cost"
 	biz13 "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	biz12 "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	biz9 "github.com/lanyulei/reborn/backend/core/internal/biz/job"
@@ -23,16 +25,18 @@ import (
 	biz8 "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	biz14 "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	biz2 "github.com/lanyulei/reborn/backend/core/internal/biz/system"
-	biz17 "github.com/lanyulei/reborn/backend/core/internal/biz/telemetry"
+	biz18 "github.com/lanyulei/reborn/backend/core/internal/biz/telemetry"
 	biz4 "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
 	biz5 "github.com/lanyulei/reborn/backend/core/internal/biz/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/data"
 	data16 "github.com/lanyulei/reborn/backend/core/internal/data/agent"
-	data17 "github.com/lanyulei/reborn/backend/core/internal/data/assistant"
+	data18 "github.com/lanyulei/reborn/backend/core/internal/data/assistant"
+	data17 "github.com/lanyulei/reborn/backend/core/internal/data/audit"
 	"github.com/lanyulei/reborn/backend/core/internal/data/backlogs"
 	data11 "github.com/lanyulei/reborn/backend/core/internal/data/cicd"
 	data7 "github.com/lanyulei/reborn/backend/core/internal/data/cmdb"
+	data20 "github.com/lanyulei/reborn/backend/core/internal/data/cost"
 	data4 "github.com/lanyulei/reborn/backend/core/internal/data/file"
 	data13 "github.com/lanyulei/reborn/backend/core/internal/data/incident"
 	data10 "github.com/lanyulei/reborn/backend/core/internal/data/job"
@@ -44,7 +48,7 @@ import (
 	data15 "github.com/lanyulei/reborn/backend/core/internal/data/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/data/statusfacts"
 	data2 "github.com/lanyulei/reborn/backend/core/internal/data/system"
-	data18 "github.com/lanyulei/reborn/backend/core/internal/data/telemetry"
+	data19 "github.com/lanyulei/reborn/backend/core/internal/data/telemetry"
 	data5 "github.com/lanyulei/reborn/backend/core/internal/data/ticket"
 	data6 "github.com/lanyulei/reborn/backend/core/internal/data/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/aiplane"
@@ -52,11 +56,13 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/k8splane"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/telemetryplane"
 	"github.com/lanyulei/reborn/backend/core/internal/server"
-	service16 "github.com/lanyulei/reborn/backend/core/internal/service/agent"
+	service17 "github.com/lanyulei/reborn/backend/core/internal/service/agent"
 	service3 "github.com/lanyulei/reborn/backend/core/internal/service/aiplane"
 	service4 "github.com/lanyulei/reborn/backend/core/internal/service/assistant"
-	service17 "github.com/lanyulei/reborn/backend/core/internal/service/cicd"
+	service16 "github.com/lanyulei/reborn/backend/core/internal/service/audit"
+	service18 "github.com/lanyulei/reborn/backend/core/internal/service/cicd"
 	service5 "github.com/lanyulei/reborn/backend/core/internal/service/cmdb"
+	service20 "github.com/lanyulei/reborn/backend/core/internal/service/cost"
 	service7 "github.com/lanyulei/reborn/backend/core/internal/service/file"
 	service14 "github.com/lanyulei/reborn/backend/core/internal/service/incident"
 	service11 "github.com/lanyulei/reborn/backend/core/internal/service/job"
@@ -67,7 +73,7 @@ import (
 	service6 "github.com/lanyulei/reborn/backend/core/internal/service/oncall"
 	service15 "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
 	"github.com/lanyulei/reborn/backend/core/internal/service/system"
-	service18 "github.com/lanyulei/reborn/backend/core/internal/service/telemetry"
+	service19 "github.com/lanyulei/reborn/backend/core/internal/service/telemetry"
 	service9 "github.com/lanyulei/reborn/backend/core/internal/service/ticket"
 	service8 "github.com/lanyulei/reborn/backend/core/internal/service/workflow"
 	"github.com/lanyulei/reborn/backend/core/internal/worker"
@@ -110,7 +116,17 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		return nil, nil, err
 	}
 	refreshTokenRepo := data2.NewRefreshTokenRepo(dataData)
-	userUsecase := biz2.NewUserUsecase(userRepo, userRepo, userRoleRepo, roleRepo, passwordHasher, refreshTokenRepo)
+	txManager := data.NewTxManager(dataData)
+	userDeps := biz2.UserDeps{
+		Reader:     userRepo,
+		Writer:     userRepo,
+		Roles:      userRoleRepo,
+		RoleReader: roleRepo,
+		Hasher:     passwordHasher,
+		Tokens:     refreshTokenRepo,
+		Txs:        txManager,
+	}
+	userUsecase := biz2.NewUserUsecase(userDeps)
 	deptRepo := data2.NewDeptRepo(dataData)
 	deptUsecase := biz2.NewDeptUsecase(deptRepo, deptRepo, deptRepo, deptRepo, userRepo)
 	mfaSettings, err := biz2.NewMfaSettings(security)
@@ -184,10 +200,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		return nil, nil, err
 	}
 	userService := service.NewUserService(userUsecase, deptUsecase, mfaUsecase)
-	roleUsecase := biz2.NewRoleUsecase(roleRepo, roleRepo, authorizer)
+	roleUsecase := biz2.NewRoleUsecase(roleRepo, roleRepo, authorizer, txManager)
 	eventRepo := data3.NewEventRepo(dataData)
 	notificationUsecase := biz3.NewNotificationUsecase(eventRepo, notify)
-	txManager := data.NewTxManager(dataData)
 	permissionUsecase := biz2.NewPermissionUsecase(roleRepo, permissionRepo, authorizer, notificationUsecase, txManager)
 	roleService := service.NewRoleService(roleUsecase, permissionUsecase, userUsecase)
 	deptService := service.NewDeptService(deptUsecase)
@@ -1439,11 +1454,20 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Open:       serviceOpenService,
 	}
 	pluginBundleService := service15.NewPluginBundleService(bundleUsecase)
+	eventRepo2 := data17.NewEventRepo(dataData)
+	modules := biz.NewAuditModules()
+	bizEventUsecase, err := biz17.NewEventUsecase(eventRepo2, modules)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	auditEventService := service16.NewAuditEventService(bizEventUsecase)
 	skillRepo := data16.NewSkillRepo(dataData)
 	toolCatalog := biz.NewAgentToolCatalog(catalog)
 	skillUsecase := biz16.NewSkillUsecase(skillRepo, toolCatalog, directoryUsecase)
 	runMessages := biz.NewAgentRunMessages(aiplanePlaneUsecase)
-	conversationRepo := data17.NewConversationRepo(dataData)
+	conversationRepo := data18.NewConversationRepo(dataData)
 	bizRunDeps := &biz16.RunDeps{
 		Repo:          dataRunRepo,
 		Defs:          dataDefinitionRepo,
@@ -1475,8 +1499,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	agentSkillService := service16.NewAgentSkillService(skillUsecase, distillUsecase)
-	agentMcpService := service16.NewAgentMcpService(mcpUsecase)
+	agentSkillService := service17.NewAgentSkillService(skillUsecase, distillUsecase)
+	agentMcpService := service17.NewAgentMcpService(mcpUsecase)
 	definitionDeps := &biz16.DefinitionDeps{
 		Repo:     dataDefinitionRepo,
 		Accounts: accountSource,
@@ -1497,15 +1521,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	agentService := service16.NewAgentService(bizDefinitionUsecase, triggerUsecase, bizRunUsecase, followupUsecase)
+	agentService := service17.NewAgentService(bizDefinitionUsecase, triggerUsecase, bizRunUsecase, followupUsecase)
 	memoryRepo := data16.NewMemoryRepo(dataData)
 	memoryUsecase := biz16.NewMemoryUsecase(memoryRepo, directoryUsecase)
-	agentMemoryService := service16.NewAgentMemoryService(memoryUsecase)
-	metricsRepo := data17.NewMetricsRepo(dataData)
+	agentMemoryService := service17.NewAgentMemoryService(memoryUsecase)
+	metricsRepo := data18.NewMetricsRepo(dataData)
 	metrics := biz.NewAgentMetrics(metricsRepo)
 	candidateRefs := data16.NewCandidateRefs(dataData)
 	insightUsecase2 := biz16.NewInsightUsecase(metrics, candidateRefs, directoryUsecase)
-	agentInsightService := service16.NewAgentInsightService(insightUsecase2)
+	agentInsightService := service17.NewAgentInsightService(insightUsecase2)
 	agentServices := server.AgentServices{
 		Skill:   agentSkillService,
 		Mcp:     agentMcpService,
@@ -1525,14 +1549,14 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		HostJobs:  hostJobs,
 	}
 	bizProjectUsecase := biz10.NewProjectUsecase(projectDeps)
-	serviceProjectService := service17.NewProjectService(bizProjectUsecase, bizScopeUsecase)
+	serviceProjectService := service18.NewProjectService(bizProjectUsecase, bizScopeUsecase)
 	dataCredentialRepo := data11.NewCredentialRepo(dataData)
 	bizCredentialUsecase := biz10.NewCredentialUsecase(dataCredentialRepo, bizScopeUsecase, dataSecretSealer, directoryUsecase, projectRepo)
-	serviceCredentialService := service17.NewCredentialService(bizCredentialUsecase)
-	scmSourceService := service17.NewScmSourceService(integrationUsecase)
-	registryService := service17.NewRegistryService(integrationUsecase)
+	serviceCredentialService := service18.NewCredentialService(bizCredentialUsecase)
+	scmSourceService := service18.NewScmSourceService(integrationUsecase)
+	registryService := service18.NewRegistryService(integrationUsecase)
 	bizRunnerUsecase := biz10.NewRunnerUsecase(runnerRepo, projectRepo)
-	serviceRunnerService := service17.NewRunnerService(bizRunnerUsecase)
+	serviceRunnerService := service18.NewRunnerService(bizRunnerUsecase)
 	bizAccounts := biz.NewCicdAccounts(authzUsecase, userUsecase)
 	driftRepo := data11.NewDriftRepo(dataData)
 	applicationDeps := biz10.ApplicationDeps{
@@ -1555,8 +1579,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Drifts:       driftRepo,
 	}
 	applicationUsecase := biz10.NewApplicationUsecase(applicationDeps)
-	applicationService := service17.NewApplicationService(applicationUsecase)
-	pipelineService := service17.NewPipelineService(pipelineUsecase)
+	applicationService := service18.NewApplicationService(applicationUsecase)
+	pipelineService := service18.NewPipelineService(pipelineUsecase)
 	deliveryRepo := data11.NewDeliveryRepo(dataData)
 	forkRepo := data11.NewForkRepo(dataData)
 	bizNotifier := biz.NewCicdNotifier(notificationUsecase)
@@ -1596,10 +1620,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		MRCommands:  mrCommandUsecase,
 	}
 	triggerUsecase2 := biz10.NewTriggerUsecase(triggerDeps2)
-	runService := service17.NewRunService(runUsecase, triggerUsecase2, mrCommandUsecase)
-	serviceStreamService := service17.NewStreamService(runUsecase, bizAccounts)
-	openService2 := service17.NewOpenService(triggerUsecase2)
-	releaseService := service17.NewReleaseService(releaseUsecase)
+	runService := service18.NewRunService(runUsecase, triggerUsecase2, mrCommandUsecase)
+	serviceStreamService := service18.NewStreamService(runUsecase, bizAccounts)
+	openService2 := service18.NewOpenService(triggerUsecase2)
+	releaseService := service18.NewReleaseService(releaseUsecase)
 	trainDeps := biz10.TrainDeps{
 		Txs:       txManager,
 		Repo:      trainRepo,
@@ -1620,7 +1644,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Clock:     clock,
 	}
 	trainUsecase := biz10.NewTrainUsecase(trainDeps)
-	trainService := service17.NewTrainService(trainUsecase)
+	trainService := service18.NewTrainService(trainUsecase)
 	statsRepo3 := data11.NewStatsRepo(dataData)
 	probeDeps := biz10.ProbeDeps{
 		Settings:  settingRepo,
@@ -1650,10 +1674,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	statsUsecase2 := biz10.NewStatsUsecase(statsDeps)
 	featureUsecase := biz10.NewFeatureUsecase(settingRepo)
-	statsService2 := service17.NewStatsService(statsUsecase2, featureUsecase, probeUsecase)
+	statsService2 := service18.NewStatsService(statsUsecase2, featureUsecase, probeUsecase)
 	doraRepo := data11.NewDoraRepo(dataData)
 	doraUsecase := biz10.NewDoraUsecase(doraRepo, settingRepo, bizScopeUsecase, clock)
-	doraService := service17.NewDoraService(doraUsecase)
+	doraService := service18.NewDoraService(doraUsecase)
 	provenanceRepo := data11.NewProvenanceRepo(dataData)
 	provenanceDeps := biz10.ProvenanceDeps{
 		Repo:      provenanceRepo,
@@ -1667,9 +1691,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Dir:       directoryUsecase,
 	}
 	provenanceUsecase := biz10.NewProvenanceUsecase(provenanceDeps)
-	provenanceService := service17.NewProvenanceService(provenanceUsecase)
-	badgeService := service17.NewBadgeService(pipelineUsecase)
-	servicePolicyService := service17.NewPolicyService(policyUsecase)
+	provenanceService := service18.NewProvenanceService(provenanceUsecase)
+	badgeService := service18.NewBadgeService(pipelineUsecase)
+	servicePolicyService := service18.NewPolicyService(policyUsecase)
 	forkDeps := biz10.ForkDeps{
 		Repo:       forkRepo,
 		Deliveries: deliveryRepo,
@@ -1680,7 +1704,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Trigger:    triggerUsecase2,
 	}
 	forkUsecase := biz10.NewForkUsecase(forkDeps)
-	forkService := service17.NewForkService(forkUsecase)
+	forkService := service18.NewForkService(forkUsecase)
 	templateVersionDeps := biz10.TemplateVersionDeps{
 		Txs:       txManager,
 		Repo:      templateRepo2,
@@ -1695,7 +1719,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Log:       logger,
 	}
 	templateVersionUsecase := biz10.NewTemplateVersionUsecase(templateVersionDeps)
-	serviceTemplateService := service17.NewTemplateService(templateVersionUsecase)
+	serviceTemplateService := service18.NewTemplateService(templateVersionUsecase)
 	driftDeps := biz10.DriftDeps{
 		Repo:     driftRepo,
 		Apps:     applicationRepo,
@@ -1710,7 +1734,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Log:      logger,
 	}
 	driftUsecase := biz10.NewDriftUsecase(driftDeps)
-	driftService := service17.NewDriftService(driftUsecase)
+	driftService := service18.NewDriftService(driftUsecase)
 	advisor := biz.NewCicdAdvisor(completer)
 	assistDeps := biz10.AssistDeps{
 		Advisor:  advisor,
@@ -1724,7 +1748,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Log:      logger,
 	}
 	assistUsecase := biz10.NewAssistUsecase(assistDeps)
-	assistService := service17.NewAssistService(assistUsecase)
+	assistService := service18.NewAssistService(assistUsecase)
 	debugRepo := data11.NewDebugRepo(dataData)
 	cicdplaneClient, err := cicdplane.New(cicd, logger)
 	if err != nil {
@@ -1743,7 +1767,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Log:      logger,
 	}
 	debugUsecase := biz10.NewDebugUsecase(debugDeps)
-	debugService := service17.NewDebugService(debugUsecase)
+	debugService := service18.NewDebugService(debugUsecase)
 	cicdServices := server.CicdServices{
 		Project:     serviceProjectService,
 		Credential:  serviceCredentialService,
@@ -1768,8 +1792,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Assist:      assistService,
 		Debug:       debugService,
 	}
-	dataDatasourceRepo := data18.NewDatasourceRepo(dataData)
-	secretSealer3 := data18.NewSecretSealer(box)
+	dataDatasourceRepo := data19.NewDatasourceRepo(dataData)
+	secretSealer3 := data19.NewSecretSealer(box)
 	telemetryplaneClient, err := telemetryplane.New(telemetry, logger)
 	if err != nil {
 		cleanup2()
@@ -1778,15 +1802,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	bizDirectory := biz.NewTelemetryDirectory(directoryUsecase, roleUsecase)
 	permissions3 := biz.NewTelemetryPermissions(authzUsecase)
-	scopeRuleRepo := data18.NewScopeRuleRepo(dataData)
+	scopeRuleRepo := data19.NewScopeRuleRepo(dataData)
 	k8sScopeSource := biz.NewTelemetryK8sScopes(authzUsecase, dataInsightRepo)
-	scopeDeps := biz17.ScopeDeps{
+	scopeDeps := biz18.ScopeDeps{
 		Roles: authzUsecase,
 		Rules: scopeRuleRepo,
 		K8s:   k8sScopeSource,
 	}
-	scopeCalculator := biz17.NewScopeCalculator(scopeDeps)
-	bizDatasourceDeps := biz17.DatasourceDeps{
+	scopeCalculator := biz18.NewScopeCalculator(scopeDeps)
+	bizDatasourceDeps := biz18.DatasourceDeps{
 		Repo:     dataDatasourceRepo,
 		Sealer:   secretSealer3,
 		Plane:    telemetryplaneClient,
@@ -1795,13 +1819,13 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Scopes:   scopeCalculator,
 		Outbound: policy,
 	}
-	bizDatasourceUsecase := biz17.NewDatasourceUsecase(bizDatasourceDeps)
-	serviceDatasourceService := service18.NewDatasourceService(bizDatasourceUsecase)
-	settingRepo3 := data18.NewSettingRepo(dataData)
-	settingCache := biz17.NewSettingCache(settingRepo3)
-	dataAuditRepo := data18.NewAuditRepo(dataData)
-	bizAuditUsecase, cleanup3 := biz17.NewAuditUsecase(dataAuditRepo, settingRepo3, logger)
-	gatewayDeps := biz17.GatewayDeps{
+	bizDatasourceUsecase := biz18.NewDatasourceUsecase(bizDatasourceDeps)
+	serviceDatasourceService := service19.NewDatasourceService(bizDatasourceUsecase)
+	settingRepo3 := data19.NewSettingRepo(dataData)
+	settingCache := biz18.NewSettingCache(settingRepo3)
+	dataAuditRepo := data19.NewAuditRepo(dataData)
+	bizAuditUsecase, cleanup3 := biz18.NewAuditUsecase(dataAuditRepo, settingRepo3, logger)
+	gatewayDeps := biz18.GatewayDeps{
 		Datasources: dataDatasourceRepo,
 		Scopes:      scopeCalculator,
 		Plane:       telemetryplaneClient,
@@ -1810,29 +1834,29 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Audits:      bizAuditUsecase,
 		Log:         logger,
 	}
-	gateway := biz17.NewGateway(gatewayDeps)
-	logQueryUsecase := biz17.NewLogQueryUsecase(gateway)
-	logService := service18.NewLogService(logQueryUsecase)
-	traceQueryUsecase := biz17.NewTraceQueryUsecase(gateway)
-	traceService := service18.NewTraceService(traceQueryUsecase)
-	scopeRuleUsecase := biz17.NewScopeRuleUsecase(scopeRuleRepo, dataDatasourceRepo, bizDirectory)
-	serviceScopeService := service18.NewScopeService(scopeRuleUsecase)
-	linkRuleRepo := data18.NewLinkRuleRepo(dataData)
-	linkUsecase := biz17.NewLinkUsecase(linkRuleRepo, dataDatasourceRepo, scopeCalculator, bizDirectory)
-	linkService := service18.NewLinkService(linkUsecase)
-	maskRuleRepo := data18.NewMaskRuleRepo(dataData)
-	maskUsecase := biz17.NewMaskUsecase(maskRuleRepo, bizDirectory)
-	maskService := service18.NewMaskService(maskUsecase)
-	savedQueryRepo := data18.NewSavedQueryRepo(dataData)
-	savedQueryUsecase := biz17.NewSavedQueryUsecase(savedQueryRepo, authzUsecase, bizDirectory, dataDatasourceRepo, scopeCalculator)
-	savedQueryService := service18.NewSavedQueryService(savedQueryUsecase)
-	serviceAuditService := service18.NewAuditService(bizAuditUsecase)
-	settingUsecase := biz17.NewSettingUsecase(settingRepo3, bizDirectory)
-	bizStatusUsecase := biz17.NewStatusUsecase(telemetryplaneClient, dataDatasourceRepo, scopeCalculator, settingCache)
-	settingService := service18.NewSettingService(settingUsecase, bizStatusUsecase)
-	collectUsecase := biz17.NewCollectUsecase()
-	coverageUsecase := biz17.NewCoverageUsecase(logQueryUsecase, traceQueryUsecase)
-	collectService := service18.NewCollectService(collectUsecase, coverageUsecase)
+	gateway := biz18.NewGateway(gatewayDeps)
+	logQueryUsecase := biz18.NewLogQueryUsecase(gateway)
+	logService := service19.NewLogService(logQueryUsecase)
+	traceQueryUsecase := biz18.NewTraceQueryUsecase(gateway)
+	traceService := service19.NewTraceService(traceQueryUsecase)
+	scopeRuleUsecase := biz18.NewScopeRuleUsecase(scopeRuleRepo, dataDatasourceRepo, bizDirectory)
+	serviceScopeService := service19.NewScopeService(scopeRuleUsecase)
+	linkRuleRepo := data19.NewLinkRuleRepo(dataData)
+	linkUsecase := biz18.NewLinkUsecase(linkRuleRepo, dataDatasourceRepo, scopeCalculator, bizDirectory)
+	linkService := service19.NewLinkService(linkUsecase)
+	maskRuleRepo := data19.NewMaskRuleRepo(dataData)
+	maskUsecase := biz18.NewMaskUsecase(maskRuleRepo, bizDirectory)
+	maskService := service19.NewMaskService(maskUsecase)
+	savedQueryRepo := data19.NewSavedQueryRepo(dataData)
+	savedQueryUsecase := biz18.NewSavedQueryUsecase(savedQueryRepo, authzUsecase, bizDirectory, dataDatasourceRepo, scopeCalculator)
+	savedQueryService := service19.NewSavedQueryService(savedQueryUsecase)
+	serviceAuditService := service19.NewAuditService(bizAuditUsecase)
+	settingUsecase := biz18.NewSettingUsecase(settingRepo3, bizDirectory)
+	bizStatusUsecase := biz18.NewStatusUsecase(telemetryplaneClient, dataDatasourceRepo, scopeCalculator, settingCache)
+	settingService := service19.NewSettingService(settingUsecase, bizStatusUsecase)
+	collectUsecase := biz18.NewCollectUsecase()
+	coverageUsecase := biz18.NewCoverageUsecase(logQueryUsecase, traceQueryUsecase)
+	collectService := service19.NewCollectService(collectUsecase, coverageUsecase)
 	telemetryServices := server.TelemetryServices{
 		Datasource: serviceDatasourceService,
 		Log:        logService,
@@ -1844,6 +1868,126 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Audit:      serviceAuditService,
 		Setting:    settingService,
 		Collect:    collectService,
+	}
+	accountRepo := data20.NewAccountRepo(dataData)
+	syncRepo := data20.NewSyncRepo(dataData)
+	billRepo := data20.NewBillRepo(dataData)
+	periodRepo := data20.NewPeriodRepo(dataData)
+	secretBox2 := data20.NewSecretBox(box)
+	v4 := data20.NewBillSources(policy)
+	accountDeps := biz19.AccountDeps{
+		Accounts: accountRepo,
+		Sync:     syncRepo,
+		Bills:    billRepo,
+		Periods:  periodRepo,
+		Box:      secretBox2,
+		Sources:  v4,
+		Txs:      txManager,
+		Log:      logger,
+	}
+	accountUsecase, err := biz19.NewAccountUsecase(accountDeps)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	allocRepo := data20.NewAllocRepo(dataData)
+	ciLookup := biz.NewCostCILookup(ciRepo)
+	ingestor := biz19.NewIngestor(billRepo, allocRepo, ciLookup)
+	importUsecase := biz19.NewImportUsecase(accountRepo, periodRepo, ingestor, txManager)
+	accountService := service20.NewAccountService(accountUsecase, importUsecase)
+	reportRepo := data20.NewReportRepo(dataData)
+	permissions4 := biz.NewCostPermissions(authzUsecase)
+	depts := biz.NewCostDepts(deptUsecase)
+	reportDeps := biz19.ReportDeps{
+		Reports:  reportRepo,
+		Accounts: accountRepo,
+		Periods:  periodRepo,
+		Perms:    permissions4,
+		Depts:    depts,
+		Txs:      txManager,
+	}
+	reportUsecase, err := biz19.NewReportUsecase(reportDeps)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	reportService := service20.NewReportService(reportUsecase)
+	allocDeps := biz19.AllocDeps{
+		Alloc: allocRepo,
+		Depts: depts,
+		CIs:   ciLookup,
+		Txs:   txManager,
+		Log:   logger,
+	}
+	allocUsecase, err := biz19.NewAllocUsecase(allocDeps)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	periodDeps := biz19.PeriodDeps{
+		Periods: periodRepo,
+		Alloc:   allocRepo,
+		Reports: reportRepo,
+		Txs:     txManager,
+		Log:     logger,
+	}
+	periodUsecase, err := biz19.NewPeriodUsecase(periodDeps)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	allocationService := service20.NewAllocationService(allocUsecase, periodUsecase)
+	budgetRepo := data20.NewBudgetRepo(dataData)
+	budgetDeps := biz19.BudgetDeps{
+		Budgets:  budgetRepo,
+		Reports:  reportRepo,
+		Accounts: accountRepo,
+		Depts:    depts,
+		Notifier: notificationUsecase,
+		Txs:      txManager,
+		Log:      logger,
+	}
+	budgetUsecase, err := biz19.NewBudgetUsecase(budgetDeps)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	budgetService := service20.NewBudgetService(budgetUsecase)
+	advisorRepo := data20.NewAdvisorRepo(dataData)
+	cloudAssets := biz.NewCostCloudAssets(ciRepo)
+	advisorDeps := biz19.AdvisorDeps{
+		Advisor:  advisorRepo,
+		Assets:   cloudAssets,
+		Perms:    permissions4,
+		Depts:    depts,
+		Notifier: notificationUsecase,
+		Txs:      txManager,
+		Log:      logger,
+	}
+	advisorUsecase, err := biz19.NewAdvisorUsecase(advisorDeps)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	advisorService := service20.NewAdvisorService(advisorUsecase)
+	costServices := server.CostServices{
+		Account:    accountService,
+		Report:     reportService,
+		Allocation: allocationService,
+		Budget:     budgetService,
+		Advisor:    advisorService,
 	}
 	planeService := service3.NewPlaneService(ai, aiplanePlaneUsecase, bizRunUsecase, logger)
 	serverServices := &server.Services{
@@ -1861,9 +2005,11 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Knowledge:      knowledgeServices,
 		Incident:       services,
 		Plugin:         pluginBundleService,
+		Audit:          auditEventService,
 		Agent:          agentServices,
 		Cicd:           cicdServices,
 		Telemetry:      telemetryServices,
+		Cost:           costServices,
 		AIPlane:        planeService,
 		Tools:          catalog,
 		PasswordChange: passwordChangeGate,
@@ -1883,6 +2029,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	backlogs7 := data9.NewBacklogs(store)
 	backlogs8 := data16.NewBacklogs()
 	backlogs9 := data11.NewBacklogs(platformJobRepo, runRepo)
+	backlogs10 := data20.NewBacklogs(syncRepo)
 	backlogsDeps := backlogs.Deps{
 		Ticket:    dataBacklogs,
 		Incident:  backlogs2,
@@ -1893,16 +2040,17 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Oncall:    backlogs7,
 		Agent:     backlogs8,
 		Cicd:      backlogs9,
+		Cost:      backlogs10,
 	}
-	v4 := backlogs.Collect(backlogsDeps)
-	backlogStatsRepo, err := data.NewBacklogStatsRepo(dataData, v4)
+	v5 := backlogs.Collect(backlogsDeps)
+	backlogStatsRepo, err := data.NewBacklogStatsRepo(dataData, v5)
 	if err != nil {
 		cleanup3()
 		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
-	serverMetrics, cleanup4, err := server.NewMetrics(jobRepo, tableStatsRepo, backlogStatsRepo)
+	serverMetrics, cleanup4, err := server.NewMetrics(jobRepo, tableStatsRepo, backlogStatsRepo, bizAuditUsecase)
 	if err != nil {
 		cleanup3()
 		cleanup2()
@@ -2219,6 +2367,24 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		return nil, nil, err
 	}
 	telemetryLoops := worker.NewTelemetryLoops(bizAuditUsecase, locker, logger, serverMetrics)
+	syncDeps := biz19.SyncDeps{
+		Accounts: accountRepo,
+		Sync:     syncRepo,
+		Bills:    billRepo,
+		Box:      secretBox2,
+		Sources:  v4,
+		Ingest:   ingestor,
+		Log:      logger,
+	}
+	bizSyncUsecase, err := biz19.NewSyncUsecase(syncDeps)
+	if err != nil {
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	costLoops := worker.NewCostLoops(bizSyncUsecase, allocUsecase, budgetUsecase, advisorUsecase, locker, logger, serverMetrics)
 	pgoutboxStore := data.NewCoreOutbox(dataData)
 	busLoops, err := worker.NewBusLoops(natsbusBus, pgoutboxStore, dataData, logger, serverMetrics)
 	if err != nil {
@@ -2230,7 +2396,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	operationRepo := data2.NewOperationRepo(dataData)
 	operationRegistryUsecase := biz2.NewOperationRegistryUsecase(operationRepo, logger)
-	app := newApp(logger, roles, groups, httpServer, oncallLoops, fileLoops, workflowLoops, ticketLoops, monitorLoops, k8sLoops, jobLoops, knowledgeLoops, incidentLoops, agentLoops, cicdLoops, telemetryLoops, busLoops, operationRegistryUsecase, operationLogRecorder)
+	app := newApp(logger, roles, groups, httpServer, oncallLoops, fileLoops, workflowLoops, ticketLoops, monitorLoops, k8sLoops, jobLoops, knowledgeLoops, incidentLoops, agentLoops, cicdLoops, telemetryLoops, costLoops, busLoops, operationRegistryUsecase, operationLogRecorder)
 	return app, func() {
 		cleanup4()
 		cleanup3()

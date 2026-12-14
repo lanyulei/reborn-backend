@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -21,6 +22,8 @@ const (
 	auditQueue = 4096
 	// auditCloseTimeout 停机时把缓冲里剩下的写完的时限。
 	auditCloseTimeout = 10 * time.Second
+	// auditSyncTimeout 同步落库（RecordNow）的时限。
+	auditSyncTimeout = 5 * time.Second
 	// tailAuditWindow 实时追踪的轮询在这个时间窗内同一用户同一数据源只记一条审计。
 	tailAuditWindow = 60 * time.Second
 	// tailAuditMaxKeys 轮询去重表的键数上界：满了先清掉过期的，还满就不去重（多记几条，不会少记）。
@@ -38,6 +41,8 @@ type AuditUsecase struct {
 	log      *slog.Logger
 	buf      *audit.Buffer[*QueryAudit]
 	tails    tailDedup
+
+	syncWritten, syncFailed atomic.Int64
 }
 
 // NewAuditUsecase new an AuditUsecase，并启动审计缓冲（kit/audit：有界队列 + 后台按批落库）。
@@ -100,8 +105,33 @@ func (uc *AuditUsecase) RecordTail(ctx context.Context, a *QueryAudit, queryKey 
 	uc.Record(ctx, a)
 }
 
+// RecordNow 同步记一条审计并等落库完成：导出与查看未脱敏内容是最该留痕的两类查询，不走「满了就丢」的缓冲；
+// 写不进返回错误，调用方据此拒绝返回数据。落库不受调用方取消的影响（有自己的时限）。
+func (uc *AuditUsecase) RecordNow(ctx context.Context, a *QueryAudit) error {
+	if a == nil {
+		return nil
+	}
+	cp := *a
+	cp.Query = clipAuditQuery(a.Query)
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditSyncTimeout)
+	defer cancel()
+	if err := uc.repo.InsertBatch(wctx, []*QueryAudit{&cp}); err != nil {
+		uc.log.ErrorContext(ctx, "telemetry query audit could not be written synchronously", "op", a.Op, "user_id", a.UserID, "error", err)
+		uc.syncFailed.Add(1)
+		return err
+	}
+	uc.syncWritten.Add(1)
+	return nil
+}
+
 // Stats 审计缓冲的计数：已写、丢弃（队列满）、写失败（条）。
 func (uc *AuditUsecase) Stats() (written, dropped, failed int64) { return uc.buf.Stats() }
+
+// AuditBufferStats 全部审计写入的计数（缓冲 + 同步）：已写、丢弃（队列满）、写失败（条）。给指标用。
+func (uc *AuditUsecase) AuditBufferStats() (written, dropped, failed int64) {
+	written, dropped, failed = uc.buf.Stats()
+	return written + uc.syncWritten.Load(), dropped, failed + uc.syncFailed.Load()
+}
 
 // List 分页查询审计记录，最新在前。时间范围恒有：没给结束时间取此刻，没给开始时间取结束前 auditDefaultWindow；
 // 跨度超过 MaxAuditWindow 返回 ErrInvalidArgument。

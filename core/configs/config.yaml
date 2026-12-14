@@ -194,7 +194,7 @@ cicd:
 telemetry:
   # 日志链路数据面（backend/telemetry）：日志 / 链路的检索由它执行（把数据范围注入查询并逐行复核、脱敏、数据源探活），
   # core 只做鉴权、算数据范围、转发与审计。addr 为空 = 未部署：查询类接口返回 503 TELEMETRY_PLANE_UNAVAILABLE，
-  # 前端隐藏日志与链路的菜单和入口；数据源、范围规则、脱敏规则等管理接口照常可用。
+  # 日志检索与链路检索页提示服务不可用、其它页面上的「查看日志 / 查看链路」入口隐藏（菜单照常显示）；数据源、范围规则、脱敏规则等管理接口照常可用。
   #   export REBORN_TELEMETRY_ADDR=http://127.0.0.1:8090
   #   export REBORN_TELEMETRY_INTERNAL_KEY='<openssl rand -hex 32>'   # 与数据面读同一个变量；启动时按指纹核对
   addr: ${TELEMETRY_ADDR:}

@@ -138,6 +138,38 @@ func (r *mgmtRepo) Update(_ context.Context, _ *Datasource, secrets *DatasourceS
 	return nil
 }
 
+func (r *mgmtRepo) Create(_ context.Context, ds *Datasource, secrets DatasourceSecrets, _ string) error {
+	r.saved, r.wrote = ds, &secrets
+	return nil
+}
+
+// 新建带后端的数据源要求调用者的数据范围不受限：在现有数据源上范围受限的人另建一个指向同一后端的数据源，
+// 换个映射 / 索引 / 并入容器平台范围就能越过原范围。
+func TestDatasourceCreateRequiresUnrestrictedScope(t *testing.T) {
+	t.Parallel()
+	run := func(admin bool, rules []*ScopeRule) error {
+		repo := &mgmtRepo{saved: mgmtSaved(t)}
+		scopes := NewScopeCalculator(ScopeDeps{
+			Roles: &fakeRoles{admin: admin, ids: []string{"r1"}}, K8s: &fakeK8s{}, Rules: &fakeRules{rules: rules},
+		})
+		uc := NewDatasourceUsecase(DatasourceDeps{Repo: repo, Sealer: mgmtSealer{}, Dir: mgmtDir{}, Scopes: scopes, Outbound: netguard.Strict()})
+		_, err := uc.Create(context.Background(), Caller{UserID: "u"}, mgmtESInput(func(in *DatasourceInput) { in.Spec.K8sScope = true }))
+		return err
+	}
+	if err := run(false, []*ScopeRule{rule("", cond(tc.StdNamespace, "a"))}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("restricted user: err = %v, want ErrForbidden", err)
+	}
+	if err := run(false, nil); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("user without scope: err = %v, want ErrForbidden", err)
+	}
+	if err := run(false, []*ScopeRule{rule("")}); err != nil {
+		t.Fatalf("unconditional rule on all datasources: %v", err)
+	}
+	if err := run(true, nil); err != nil {
+		t.Fatalf("admin: %v", err)
+	}
+}
+
 type mgmtSealer struct{}
 
 func (mgmtSealer) Seal(plain string) ([]byte, error) { return []byte("sealed:" + plain), nil }
@@ -420,7 +452,7 @@ func TestDatasourceInUseMessage(t *testing.T) {
 	if !errors.Is(err, ErrDatasourceInUse) {
 		t.Fatalf("got %v", err)
 	}
-	for _, want := range []string{"2 scope rule(s)", "3 link rule(s) (a, b, ...)", "1 saved query(ies)"} {
+	for _, want := range []string{"2 scope rule(s)", "3 link rule(s) (a, b, ...)", "1 public saved query(ies)"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("message %q lacks %q", err.Error(), want)
 		}

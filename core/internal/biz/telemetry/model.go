@@ -217,6 +217,8 @@ type QueryAudit struct {
 	Reason         string
 	Export         bool
 	Native         bool
+	// Unmask 查看了未脱敏内容。
+	Unmask bool
 }
 
 // AuditFilter 审计列表的过滤条件；指针为 nil 表示不过滤。
@@ -230,6 +232,7 @@ type AuditFilter struct {
 	Status       *int32
 	Export       *bool
 	Native       *bool
+	Unmask       *bool
 	Keyword      *string
 }
 

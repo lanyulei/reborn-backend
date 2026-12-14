@@ -147,7 +147,7 @@ func newTestServices(t *testing.T) testServices {
 	if err != nil {
 		t.Fatalf("biz.NewMfaUsecase() error = %v", err)
 	}
-	userUC := biz.NewUserUsecase(store, store, store, store, hasher, store)
+	userUC := biz.NewUserUsecase(biz.UserDeps{Reader: store, Writer: store, Roles: store, RoleReader: store, Hasher: hasher, Tokens: store})
 	deptUC := biz.NewDeptUsecase(store, store, store, store, store)
 	fileUC, _, _, err := testfake.NewFileUsecase(nil)
 	if err != nil {
@@ -170,7 +170,7 @@ func newTestServices(t *testing.T) testServices {
 	})
 	// CMDB：内存仓储，模型/资源/关系/历史语义对齐 data 层。
 	cmdbData := testfake.NewCmdbStore()
-	roleUC := biz.NewRoleUsecase(store, store, authorizer)
+	roleUC := biz.NewRoleUsecase(store, store, authorizer, nil)
 	cmdbModelUC := bizcmdb.NewModelUsecase(bizcmdb.ModelDeps{
 		Models:      cmdbData.Models(),
 		Fields:      cmdbData.Fields(),
@@ -218,7 +218,7 @@ func newTestServices(t *testing.T) testServices {
 		user:          service.NewUserService(userUC, deptUC, mfaUC),
 		dept:          service.NewDeptService(deptUC),
 		file:          fileservice.NewFileService(fileUC),
-		role:          service.NewRoleService(biz.NewRoleUsecase(store, store, authorizer), biz.NewPermissionUsecase(store, store, authorizer, biznotify.NewNotificationUsecase(store, nil), testfake.NewTxManager()), userUC),
+		role:          service.NewRoleService(biz.NewRoleUsecase(store, store, authorizer, nil), biz.NewPermissionUsecase(store, store, authorizer, biznotify.NewNotificationUsecase(store, nil), testfake.NewTxManager()), userUC),
 		auth:          service.NewAuthService(authUC, authzUC, biz.NewAvatarUsecase(store, store, fileUC, testfake.NewAvatarStore()), userUC),
 		syscfg:        service.NewSystemConfigService(biz.NewSystemConfigUsecase(store, fileUC)),
 		loginLog:      service.NewLoginLogService(biz.NewLoginLogUsecase(store)),

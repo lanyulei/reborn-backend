@@ -37,6 +37,13 @@ const (
 	envelopeSlack = 4 << 10
 	// auditReasonCanceled 调用方取消请求时审计里的原因（不是对外的错误码）。
 	auditReasonCanceled = "CANCELED"
+	// exportLedgerTTL 导出进度（同一用户、同一数据源、同一条件已导出的行数）的保留时长：翻页间隔超过它视为新的导出。
+	exportLedgerTTL = 30 * time.Minute
+	// exportLedgerMaxKeys 导出进度表的键数上界：满了先清过期的，还满就不记（放行，不拒绝）。
+	exportLedgerMaxKeys = 10000
+	// tailWindowSlack 实时追踪允许回看的余量：前端打开追踪时从「此刻往前 1 分钟」起，时间范围的起点之后不再变，
+	// 所以起点至多落后「追踪最长时长 + 1 分钟」，再加一点时钟误差。
+	tailWindowSlack = 3 * time.Minute
 )
 
 // SettingCache 模块设置的短缓存（查询网关与可用状态共用）：请求路径上不必每次读库。读库失败时沿用上一次读到的值，
@@ -112,6 +119,73 @@ func (u *userGates) enter(ctx context.Context, userID string, limit int) (leave 
 	}
 }
 
+// exportLedger 导出的服务端计数：同一用户、同一数据源、同一条件的导出（exportKey）从第一页起累计返回的行数，
+// 超过设置 export_max_rows 后不再放行——否则「单次导出行数上限」只是前端的自觉，直接调接口不受限。第一页
+// （没带游标）重置计数：导出失败后重来不必等保留期过去。纯内存、每实例各算各的（与并发闸同一口径）。
+type exportLedger struct {
+	mu sync.Mutex
+	m  map[string]exportProgress
+}
+
+type exportProgress struct {
+	rows int64
+	at   time.Time
+}
+
+// check 一页导出之前：第一页重置，之后累计已超上限的拒绝。
+func (l *exportLedger) check(key string, first bool, limit int64, now time.Time) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.m == nil {
+		l.m = map[string]exportProgress{}
+	}
+	p, ok := l.m[key]
+	if !ok && len(l.m) >= exportLedgerMaxKeys {
+		for k, v := range l.m {
+			if now.Sub(v.at) > exportLedgerTTL {
+				delete(l.m, k)
+			}
+		}
+		if len(l.m) >= exportLedgerMaxKeys {
+			return nil
+		}
+	}
+	if first || now.Sub(p.at) > exportLedgerTTL {
+		p = exportProgress{}
+	}
+	if limit > 0 && p.rows >= limit {
+		return Detail(ErrQueryInvalid, "the export limit of %d rows has been reached; narrow the time range and export in parts", limit)
+	}
+	p.at = now
+	l.m[key] = p
+	return nil
+}
+
+// add 一页导出返回了 n 行。
+func (l *exportLedger) add(key string, n int, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if p, ok := l.m[key]; ok {
+		p.rows += int64(n)
+		p.at = now
+		l.m[key] = p
+	}
+}
+
+// checkTailWindow 实时追踪的时间范围必须贴着此刻：结束时间不早于此刻 tailLiveSlack，起点不早于此刻
+// 「tail_max_minutes + tailWindowSlack」。tail 标记是调用者自己填的——它免去 max_rows 的累计、审计也按 60 秒
+// 归并，不限定时间范围的话，带着 tail=true 翻页就能把整个时间窗的日志拉走而只留一条审计。
+func checkTailWindow(fromMs, toMs int64, maxMinutes int32, now time.Time) error {
+	if toMs < now.Add(-tailLiveSlack).UnixMilli() {
+		return Detail(ErrQueryInvalid, "a live tail must end at the current time; use a normal search for past time ranges")
+	}
+	window := time.Duration(maxMinutes)*time.Minute + tailWindowSlack
+	if fromMs < now.Add(-window).UnixMilli() {
+		return Detail(ErrQueryInvalid, "a live tail can only look back %d minutes; use a normal search or export for older logs", maxMinutes)
+	}
+	return nil
+}
+
 // GatewayDeps 查询网关的依赖。
 type GatewayDeps struct {
 	Datasources DatasourceRepo
@@ -125,8 +199,9 @@ type GatewayDeps struct {
 
 // Gateway 查询网关：日志与链路两个用例共用同一个实例（并发闸按用户算，不分信号）。
 type Gateway struct {
-	d     GatewayDeps
-	gates userGates
+	d       GatewayDeps
+	gates   userGates
+	exports exportLedger
 }
 
 // NewGateway new a Gateway.
@@ -143,8 +218,13 @@ type queryCall struct {
 	fromMs, toMs int64
 	// native / export / unmask 请求要的三项能力，各需对应的接口权限。
 	native, export, unmask bool
-	// tailKey 非空表示这是实时追踪的轮询，值是审计的归并键（见 tailAuditKey）；只影响审计归并。
+	// tail 实时追踪的轮询：时间范围须贴着此刻（checkTailWindow）。
+	tail bool
+	// tailKey 非空表示这次轮询的审计按它归并（见 tailAuditKey）；只影响审计归并。
 	tailKey string
+	// exportKey 导出的进度键（exportKeyOf）；exportFirst 这是导出的第一页（重置进度）。
+	exportKey   string
+	exportFirst bool
 	// query 查询体：放进信封转发，同时作为审计里的查询内容（不含任何凭据：只有调用者自己填的条件）。
 	query any
 	// validate 与数据源无关的形态校验（tc 的各 Validate）；可空。
@@ -161,7 +241,12 @@ func runQuery[R any](ctx context.Context, g *Gateway, caller Caller, c queryCall
 	}
 	start := time.Now()
 	rec := g.newAudit(caller, c)
-	defer func() { g.finishAudit(ctx, rec, c.tailKey, start, err) }()
+	defer func() {
+		// 导出与查看未脱敏内容的审计同步落库，写不进就不给结果（fail closed）；其余走缓冲。
+		if aerr := g.finishAudit(ctx, rec, c, start, err); aerr != nil {
+			res, err = nil, ErrAuditUnavailable
+		}
+	}()
 
 	ds, scope, err := g.authorize(ctx, caller, c, rec)
 	if err != nil {
@@ -170,6 +255,18 @@ func runQuery[R any](ctx context.Context, g *Gateway, caller Caller, c queryCall
 	st, err := g.d.Settings.Get(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if c.tail {
+		if err := checkTailWindow(c.fromMs, c.toMs, st.TailMaxMinutes, start); err != nil {
+			return nil, err
+		}
+	}
+	exportKey := ""
+	if c.export && c.exportKey != "" {
+		exportKey = caller.UserID + "|" + c.exportKey
+		if err := g.exports.check(exportKey, c.exportFirst, int64(st.ExportMaxRows), start); err != nil {
+			return nil, err
+		}
 	}
 	leave, err := g.gates.enter(ctx, caller.UserID, int(st.UserConcurrency))
 	if err != nil {
@@ -188,6 +285,9 @@ func runQuery[R any](ctx context.Context, g *Gateway, caller Caller, c queryCall
 	}
 	rows, dropped := count(out)
 	rec.Rows, rec.Dropped = clampInt32(rows), clampInt32(dropped)
+	if exportKey != "" {
+		g.exports.add(exportKey, rows, time.Now())
+	}
 	return out, nil
 }
 
@@ -313,8 +413,8 @@ func (g *Gateway) sanitize(ctx context.Context, op, datasourceID string, err err
 func (g *Gateway) newAudit(caller Caller, c queryCall) *QueryAudit {
 	rec := &QueryAudit{
 		UserID: caller.UserID, Username: caller.Username, ClientIP: caller.ClientIP,
-		Signal: c.signal, Op: c.op, Export: c.export, Native: c.native,
-		Query: auditQuery(c.query, c.unmask),
+		Signal: c.signal, Op: c.op, Export: c.export, Native: c.native, Unmask: c.unmask,
+		Query: auditQuery(c.query),
 	}
 	if idgen.IsUUID(c.datasourceID) {
 		rec.DatasourceID = c.datasourceID
@@ -326,15 +426,20 @@ func (g *Gateway) newAudit(caller Caller, c queryCall) *QueryAudit {
 	return rec
 }
 
-// finishAudit 补上结果并交给审计缓冲（异步落库，不阻塞请求）。
-func (g *Gateway) finishAudit(ctx context.Context, rec *QueryAudit, tailKey string, start time.Time, err error) {
+// finishAudit 补上结果并记审计：导出与查看未脱敏内容同步落库（返回写入错误）；轮询按归并键去重；其余交给缓冲
+// （异步落库，不阻塞请求）。
+func (g *Gateway) finishAudit(ctx context.Context, rec *QueryAudit, c queryCall, start time.Time, err error) error {
 	rec.Status, rec.Reason = auditOutcome(err)
 	rec.DurationMs = clampInt32(int(time.Since(start) / time.Millisecond))
-	if tailKey != "" {
-		g.d.Audits.RecordTail(ctx, rec, tailKey)
-		return
+	switch {
+	case c.export || c.unmask:
+		return g.d.Audits.RecordNow(ctx, rec)
+	case c.tailKey != "":
+		g.d.Audits.RecordTail(ctx, rec, c.tailKey)
+	default:
+		g.d.Audits.Record(ctx, rec)
 	}
-	g.d.Audits.Record(ctx, rec)
+	return nil
 }
 
 // auditOutcome 由查询的结局得出审计的结果与原因：无权（没有数据范围、缺少细粒度权限）是「拒绝」，其余错误是「失败」。
@@ -354,19 +459,23 @@ func auditOutcome(err error) (status int32, reason string) {
 	return tc.AuditFailed, reason
 }
 
-// auditQuery 审计里的查询内容：查询体的 JSON；要求了不脱敏时补一个 unmask 标记（审计表没有单独的列）。
-func auditQuery(query any, unmask bool) json.RawMessage {
+// auditQuery 审计里的查询内容：查询体的 JSON，去掉游标与上下文定位键——它们是不透明串（各至多几 KB），
+// 既不是「查了什么」，还会把真正的条件挤出 4KB 的预算。
+func auditQuery(query any) json.RawMessage {
 	raw, err := json.Marshal(query)
 	if err != nil || len(raw) < 2 || raw[0] != '{' {
-		raw = []byte("{}")
+		return json.RawMessage("{}")
 	}
-	if !unmask {
-		return raw
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return json.RawMessage("{}")
 	}
-	if len(raw) == 2 {
-		return json.RawMessage(`{"unmask":true}`)
+	delete(fields, "cursor")
+	delete(fields, "context_key")
+	if out, err := json.Marshal(fields); err == nil {
+		return out
 	}
-	return append([]byte(`{"unmask":true,`), raw[1:]...)
+	return raw
 }
 
 // scopeBytes 范围序列化后的大致字节数（只为判断装不装得进信封，不求精确）。

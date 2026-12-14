@@ -11,7 +11,7 @@ import (
 	"github.com/lanyulei/reborn/backend/telemetry/internal/biz"
 )
 
-// 一行日志的上下文：同一来源（pod + namespace + cluster，或 host）里，排序键紧挨着锚点行的前后若干行。
+// 一行日志的上下文：同一来源（pod + namespace + cluster，或 host，再或 service）里，排序键紧挨着锚点行的前后若干行。
 
 // contextWindow 上下文只在锚点前后这么长的时间里找：给查询一个时间范围，ES 才能跳过不相干的索引。
 const contextWindow = 24 * time.Hour

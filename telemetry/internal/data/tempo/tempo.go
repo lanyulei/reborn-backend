@@ -9,6 +9,7 @@ package tempo
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -45,6 +46,11 @@ func header(t *biz.Target) http.Header {
 // get 发一次 GET，返回状态码与响应体。
 func (a *Adapter) get(ctx context.Context, req *biz.Request, path string, query url.Values) (int, []byte, error) {
 	return a.client.Do(ctx, req.Target, data.Call{Path: path, Query: query, Header: header(req.Target)})
+}
+
+// stream 发一次 GET，响应体流式读取（链路详情：上限 tc.MaxTraceResponseBytes）。调用方必须 Close。
+func (a *Adapter) stream(ctx context.Context, req *biz.Request, path string, query url.Values) (int, io.ReadCloser, error) {
+	return a.client.Stream(ctx, req.Target, data.Call{Path: path, Query: query, Header: header(req.Target)}, tc.MaxTraceResponseBytes, biz.ErrTraceTooLarge)
 }
 
 // statusError 把 Tempo 的非 200 响应换成契约错误。401 / 403 单独说明：多租户的 Tempo 在租户头缺失或不被
@@ -99,21 +105,23 @@ func (a *Adapter) Get(ctx context.Context, req *biz.Request, q *tc.GetTraceQuery
 	params := url.Values{}
 	timeRange(params, q.FromMs, q.ToMs)
 	id := url.PathEscape(q.TraceID)
-	status, raw, err := a.get(ctx, req, "/api/v2/traces/"+id, params)
+	status, body, err := a.stream(ctx, req, "/api/v2/traces/"+id, params)
 	if err == nil && status == http.StatusNotFound {
 		// 404 可能是旧版本没有这个路由，也可能是链路不存在：用 v1 再问一次才能分清。
-		status, raw, err = a.get(ctx, req, "/api/traces/"+id, params)
+		_ = body.Close()
+		status, body, err = a.stream(ctx, req, "/api/traces/"+id, params)
 	}
 	if err != nil {
 		return nil, false, err
 	}
+	defer func() { _ = body.Close() }()
 	if status == http.StatusNotFound {
 		return nil, false, nil
 	}
 	if status != http.StatusOK {
-		return nil, false, statusError(status, raw)
+		return nil, false, statusError(status, data.ReadSnippet(body))
 	}
-	return decodeTrace(raw)
+	return decodeTraceFrom(body)
 }
 
 // Services 服务列表：resource.service.name 的取值，按范围过滤。

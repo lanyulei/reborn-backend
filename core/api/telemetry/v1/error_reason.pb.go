@@ -75,6 +75,8 @@ const (
 	ErrorReason_TELEMETRY_BUSY ErrorReason = 25
 	// TELEMETRY_UNSUPPORTED 该类型的数据源不支持这项能力，映射 HTTP 400。
 	ErrorReason_TELEMETRY_UNSUPPORTED ErrorReason = 26
+	// TELEMETRY_AUDIT_UNAVAILABLE 导出 / 查看未脱敏内容的查询审计没能落库，查询结果不予返回，映射 HTTP 503。
+	ErrorReason_TELEMETRY_AUDIT_UNAVAILABLE ErrorReason = 27
 )
 
 // Enum value maps for ErrorReason.
@@ -103,6 +105,7 @@ var (
 		24: "TELEMETRY_SCOPE_TOO_COMPLEX",
 		25: "TELEMETRY_BUSY",
 		26: "TELEMETRY_UNSUPPORTED",
+		27: "TELEMETRY_AUDIT_UNAVAILABLE",
 	}
 	ErrorReason_value = map[string]int32{
 		"TELEMETRY_UNSPECIFIED":                0,
@@ -128,6 +131,7 @@ var (
 		"TELEMETRY_SCOPE_TOO_COMPLEX":          24,
 		"TELEMETRY_BUSY":                       25,
 		"TELEMETRY_UNSUPPORTED":                26,
+		"TELEMETRY_AUDIT_UNAVAILABLE":          27,
 	}
 )
 
@@ -162,7 +166,7 @@ var File_telemetry_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_telemetry_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1ftelemetry/v1/error_reason.proto\x12\ftelemetry.v1\x1a\x13errors/errors.proto*\xe3\x06\n" +
+	"\x1ftelemetry/v1/error_reason.proto\x12\ftelemetry.v1\x1a\x13errors/errors.proto*\x8a\a\n" +
 	"\vErrorReason\x12\x19\n" +
 	"\x15TELEMETRY_UNSPECIFIED\x10\x00\x12%\n" +
 	"\x1bTELEMETRY_PLANE_UNAVAILABLE\x10\x01\x1a\x04\xa8E\xf7\x03\x12\x1d\n" +
@@ -187,7 +191,8 @@ const file_telemetry_v1_error_reason_proto_rawDesc = "" +
 	"\x16TELEMETRY_SCOPE_DENIED\x10\x17\x1a\x04\xa8E\x93\x03\x12%\n" +
 	"\x1bTELEMETRY_SCOPE_TOO_COMPLEX\x10\x18\x1a\x04\xa8E\x90\x03\x12\x18\n" +
 	"\x0eTELEMETRY_BUSY\x10\x19\x1a\x04\xa8E\xad\x03\x12\x1f\n" +
-	"\x15TELEMETRY_UNSUPPORTED\x10\x1a\x1a\x04\xa8E\x90\x03\x1a\x04\xa0E\xf4\x03B=Z;github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1b\x06proto3"
+	"\x15TELEMETRY_UNSUPPORTED\x10\x1a\x1a\x04\xa8E\x90\x03\x12%\n" +
+	"\x1bTELEMETRY_AUDIT_UNAVAILABLE\x10\x1b\x1a\x04\xa8E\xf7\x03\x1a\x04\xa0E\xf4\x03B=Z;github.com/lanyulei/reborn/backend/core/api/telemetry/v1;v1b\x06proto3"
 
 var (
 	file_telemetry_v1_error_reason_proto_rawDescOnce sync.Once

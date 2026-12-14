@@ -634,3 +634,36 @@ func TestMaskerQueriedValue(t *testing.T) {
 		}
 	}
 }
+
+// 规则里写的是别名（phone.keyword、user.phone）、行里是规范名（phone、LogAttributes.user.phone）时也要遮；
+// 操作名与事件名按不限定字段的规则遮。
+func TestMaskerLooseFieldMatch(t *testing.T) {
+	t.Parallel()
+	m, invalid := NewMasker([]MaskRule{
+		{ID: "phone", Pattern: `1[3-9]\d{9}`, Mode: MaskModeReplace, Fields: []string{"phone.keyword"}, Enabled: true},
+		{ID: "user", Pattern: `secret`, Mode: MaskModeReplace, Fields: []string{"user.phone"}, Enabled: true},
+		{ID: "any", Pattern: `tok_[a-z0-9]+`, Mode: MaskModeReplace, Enabled: true},
+		{ID: "op-only", Pattern: `card`, Mode: MaskModeReplace, Fields: []string{MaskFieldOperation}, Enabled: true},
+	}, "ds1")
+	if len(invalid) != 0 {
+		t.Fatalf("invalid = %v", invalid)
+	}
+	row := LogRow{Message: "card", Fields: map[string]string{
+		"phone": "13812345678", "LogAttributes.user.phone": "secret", "note": "13812345678", "phone.raw": "13812345678",
+	}}
+	m.Row(&row)
+	if row.Fields["phone"] != "***" || row.Fields["LogAttributes.user.phone"] != "***" || row.Fields["phone.raw"] != "***" {
+		t.Fatalf("aliases must be masked: %v", row.Fields)
+	}
+	if row.Fields["note"] != "13812345678" || row.Message != "card" {
+		t.Fatalf("unrelated fields must not be masked: %v %q", row.Fields, row.Message)
+	}
+	sp := Span{Operation: "GET /card tok_abc", Events: []SpanEvent{{Name: "tok_evt card"}}}
+	m.Span(&sp)
+	if sp.Operation != "GET /*** ***" || sp.Events[0].Name != "*** card" {
+		t.Fatalf("span = %+v", sp)
+	}
+	if m.Operation("tok_x") != "***" {
+		t.Fatal("Operation() must apply field-less rules")
+	}
+}

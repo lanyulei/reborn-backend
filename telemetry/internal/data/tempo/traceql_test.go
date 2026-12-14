@@ -126,7 +126,7 @@ func TestSearchQuery(t *testing.T) {
 		Service: `check"out`, Operation: "POST /checkout", MinDurationMs: 100, MaxDurationMs: 2000,
 		Status: tc.TraceStatusError, Tags: map[string]string{"tenant.id": "t-1", "http.status_code": "500"},
 	}
-	want := `{ resource.service.name = "check\"out" && name = "POST /checkout" && duration >= 100ms && duration <= 2000ms` +
+	want := `{ resource.service.name = "check\"out" && name = "POST /checkout" && traceDuration >= 100ms && traceDuration <= 2000ms` +
 		` && status = error && (.http.status_code = "500" || .http.status_code = 500) && .tenant.id = "t-1" }`
 	if got, _ := searchQuery(q, tc.Unrestricted(), testMapping); got != want {
 		t.Errorf("unrestricted:\n got %s\nwant %s", got, want)

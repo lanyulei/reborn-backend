@@ -91,7 +91,7 @@ func newRefEnv(t *testing.T) *refEnv {
 		}
 	}
 	authz := bizsystem.NewAuthzUsecase(store, store, store, authorizer)
-	roles := bizsystem.NewRoleUsecase(store, store, authorizer)
+	roles := bizsystem.NewRoleUsecase(store, store, authorizer, nil)
 	cmdb := testfake.NewCmdbStore()
 	models := bizcmdb.NewModelUsecase(bizcmdb.ModelDeps{
 		Models:      cmdb.Models(),

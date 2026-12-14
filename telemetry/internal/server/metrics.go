@@ -18,6 +18,7 @@ type Metrics struct {
 	*obs.Meter
 	queries metric.Int64Counter
 	dropped metric.Int64Counter
+	hidden  metric.Int64Counter
 }
 
 var (
@@ -37,7 +38,11 @@ func NewMetrics() (*Metrics, func(), error) {
 		return nil, nil, err
 	}
 	if m.dropped, err = meter.Int64Counter("telemetry_recheck_dropped_total",
-		metric.WithDescription("rows / traces / spans dropped by the data scope recheck; non-zero means an adapter's scope injection leaks")); err != nil {
+		metric.WithDescription("rows / traces / spans dropped by the data scope recheck where the adapter injects the scope; non-zero means the injection leaks or the field mapping is off")); err != nil {
+		return nil, nil, err
+	}
+	if m.hidden, err = meter.Int64Counter("telemetry_scope_hidden_total",
+		metric.WithDescription("traces / spans hidden by the data scope on paths that filter by recheck only (trace details, Jaeger search); expected for restricted users")); err != nil {
 		return nil, nil, err
 	}
 	return m, cleanup, nil
@@ -51,4 +56,9 @@ func (m *Metrics) Query(ctx context.Context, op, outcome string) {
 // Dropped implements biz.Observer.
 func (m *Metrics) Dropped(ctx context.Context, op string, n int) {
 	m.dropped.Add(ctx, int64(n), metric.WithAttributes(attribute.String("op", op)))
+}
+
+// Hidden implements biz.Observer.
+func (m *Metrics) Hidden(ctx context.Context, op string, n int) {
+	m.hidden.Add(ctx, int64(n), metric.WithAttributes(attribute.String("op", op)))
 }

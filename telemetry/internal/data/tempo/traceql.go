@@ -155,11 +155,13 @@ func searchQuery(q *tc.TraceQuery, scope tc.Scope, m tc.Mapping) (string, bool) 
 	if q.Operation != "" {
 		conds = append(conds, "name = "+quote(q.Operation))
 	}
+	// 耗时范围是「链路总耗时」（与结果列表里的总耗时同一口径），用 trace 级内禀字段 traceDuration；span 级的
+	// duration 只要链路里有任一短 span 就命中，上限条件等于失效。
 	if q.MinDurationMs > 0 {
-		conds = append(conds, "duration >= "+strconv.FormatInt(q.MinDurationMs, 10)+"ms")
+		conds = append(conds, "traceDuration >= "+strconv.FormatInt(q.MinDurationMs, 10)+"ms")
 	}
 	if q.MaxDurationMs > 0 {
-		conds = append(conds, "duration <= "+strconv.FormatInt(q.MaxDurationMs, 10)+"ms")
+		conds = append(conds, "traceDuration <= "+strconv.FormatInt(q.MaxDurationMs, 10)+"ms")
 	}
 	if q.Status == tc.TraceStatusError {
 		conds = append(conds, "status = error")

@@ -103,19 +103,21 @@ func (a *Adapter) searchOne(ctx context.Context, req *biz.Request, params url.Va
 // Get 链路详情：GET /api/traces/{id}。链路不存在（404）返回空切片。span 超过上限时只留前 tc.MaxTraceSpans 个
 // 并报告截断。
 func (a *Adapter) Get(ctx context.Context, req *biz.Request, q *tc.GetTraceQuery) ([]tc.Span, bool, error) {
-	status, raw, err := a.client.Do(ctx, req.Target, data.Call{Path: "/api/traces/" + url.PathEscape(q.TraceID)})
+	// 一条链路取不了「下一页」：响应流式解码、上限放宽到 tc.MaxTraceResponseBytes，超过 span 上限的边读边丢。
+	status, body, err := a.client.Stream(ctx, req.Target, data.Call{Path: "/api/traces/" + url.PathEscape(q.TraceID)}, tc.MaxTraceResponseBytes, biz.ErrTraceTooLarge)
 	if err != nil {
 		return nil, false, err
 	}
+	defer func() { _ = body.Close() }()
 	if status == http.StatusNotFound {
 		return nil, false, nil
 	}
 	if status != http.StatusOK {
-		return nil, false, statusError(status, raw)
+		return nil, false, statusError(status, data.ReadSnippet(body))
 	}
 	var out []tc.Span
 	truncated := false
-	err = decodeTraces(raw, func(_ string, spans []tc.Span, cut bool) {
+	err = decodeTracesFrom(body, func(_ string, spans []tc.Span, cut bool) {
 		// 按 ID 取只会有一条；真有多条时合在一起，仍守住 span 数上限。
 		out = append(out, spans...)
 		truncated = truncated || cut

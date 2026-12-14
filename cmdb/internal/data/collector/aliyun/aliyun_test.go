@@ -26,14 +26,6 @@ func (s *memSink) Put(_ context.Context, r *biz.Resource) error {
 	return nil
 }
 
-// 文档示例向量：阿里云签名文档（AccessKeySecret=testsecret）给出的 StringToSign 编码规则。
-func TestPercentEncode(t *testing.T) {
-	t.Parallel()
-	if got := percentEncode("a b*c~d/e"); got != "a%20b%2Ac~d%2Fe" {
-		t.Fatalf("percentEncode = %q", got)
-	}
-}
-
 func TestSign_Deterministic(t *testing.T) {
 	t.Parallel()
 	params := map[string]string{"Action": "DescribeInstances", "RegionId": "cn-hangzhou", "Timestamp": "2026-01-01T00:00:00Z", "SignatureNonce": "n"}
@@ -162,5 +154,22 @@ func TestRedactQuery(t *testing.T) {
 	plain := &url.Error{Op: "Get", URL: "https://ecs.aliyuncs.com/", Err: inner}
 	if redactQuery(plain) != error(plain) || redactQuery(inner) != inner { //nolint:errorlint // 断言原样返回（同一指针）
 		t.Fatal("errors without a query must pass through unchanged")
+	}
+}
+
+// 云主机的付费方式与到期时间：包年包月写到期时间；按量实例的 ExpiredTime 是占位的远期日期，不写。
+func TestToResource_ChargeAndExpiry(t *testing.T) {
+	t.Parallel()
+	pre := toResource(&instance{InstanceID: "i-1", InstanceChargeType: "PrePaid", ExpiredTime: "2027-01-31T16:00Z"}, "cn-hangzhou")
+	if pre.Attrs["charge_type"] != "prepaid" || pre.Attrs["expire_at"] != "2027-01-31T16:00:00Z" {
+		t.Errorf("prepaid attrs = %v", pre.Attrs)
+	}
+	post := toResource(&instance{InstanceID: "i-2", InstanceChargeType: "PostPaid", ExpiredTime: "2099-12-31T15:59Z"}, "cn-hangzhou")
+	if _, ok := post.Attrs["expire_at"]; ok || post.Attrs["charge_type"] != "postpaid" {
+		t.Errorf("postpaid attrs = %v, want no expire_at", post.Attrs)
+	}
+	none := toResource(&instance{InstanceID: "i-3"}, "cn-hangzhou")
+	if _, ok := none.Attrs["charge_type"]; ok {
+		t.Errorf("attrs without a charge type = %v", none.Attrs)
 	}
 }

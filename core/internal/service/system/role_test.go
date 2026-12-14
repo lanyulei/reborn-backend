@@ -26,9 +26,9 @@ func newRoleService(t *testing.T) (*RoleService, *testfake.Store) {
 		t.Fatalf("testfake.NewHasher() error = %v", err)
 	}
 	return NewRoleService(
-		biz.NewRoleUsecase(store, store, authorizer),
+		biz.NewRoleUsecase(store, store, authorizer, nil),
 		biz.NewPermissionUsecase(store, store, authorizer, biznotify.NewNotificationUsecase(store, nil), testfake.NewTxManager()),
-		biz.NewUserUsecase(store, store, store, store, hasher, store),
+		biz.NewUserUsecase(biz.UserDeps{Reader: store, Writer: store, Roles: store, RoleReader: store, Hasher: hasher, Tokens: store}),
 	), store
 }
 

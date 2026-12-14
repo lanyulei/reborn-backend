@@ -194,13 +194,14 @@ type refsQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// datasourceRefs 统计仍引用该数据源的范围规则、关联规则（附前几个名字）、保存的查询。
+// datasourceRefs 统计仍引用该数据源的范围规则、关联规则（附前几个名字）、公共的保存查询。个人的保存查询不算：
+// 它们只有本人可见可删，管理员既看不到也清不掉，算进来会让数据源永远删不掉；删除数据源时把它们解除绑定。
 func datasourceRefs(ctx context.Context, q refsQuerier, id string) (biz.DatasourceRefs, error) {
 	var refs biz.DatasourceRefs
 	err := q.QueryRow(ctx,
 		`SELECT (SELECT count(*) FROM telemetry_scope_rule WHERE datasource_id = $1 AND delete_time IS NULL),
 		        (SELECT count(*) FROM telemetry_link_rule WHERE datasource_id = $1 AND delete_time IS NULL),
-		        (SELECT count(*) FROM telemetry_saved_query WHERE datasource_id = $1)`, id).
+		        (SELECT count(*) FROM telemetry_saved_query WHERE datasource_id = $1 AND shared)`, id).
 		Scan(&refs.ScopeRules, &refs.LinkRules, &refs.SavedQueries)
 	if err != nil {
 		return refs, fmt.Errorf("count references to telemetry datasource: %w", err)
@@ -249,6 +250,10 @@ func (r *datasourceRepo) Delete(ctx context.Context, id, userID string) error {
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM telemetry_datasource_health WHERE datasource_id = $1", id); err != nil {
 			return fmt.Errorf("delete telemetry datasource health: %w", err)
+		}
+		// 个人的保存查询解除绑定（打开时改用当前选中的数据源），不阻塞删除。
+		if _, err := tx.Exec(ctx, "UPDATE telemetry_saved_query SET datasource_id = NULL, update_time = now() WHERE datasource_id = $1 AND NOT shared", id); err != nil {
+			return fmt.Errorf("unbind personal saved queries of telemetry datasource: %w", err)
 		}
 		return nil
 	})

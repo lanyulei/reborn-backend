@@ -33,7 +33,8 @@ const (
 // 绑定的群，二者可整组留空。
 type RouteRecipient struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// fixed 固定收件人列表（email 地址/群标识；机器人与 webhook 实例自身隐含收件）。
+	// fixed 固定收件人列表（email 地址 / 群标识 / 手机号；机器人与 webhook 实例自身隐含收件）。手机号只给短信与语音
+	// 渠道用，邮箱只给邮件渠道用，写在一起互不影响；同一个号码的不同写法只算一个。
 	Fixed []string `protobuf:"bytes,1,rep,name=fixed,proto3" json:"fixed,omitempty"`
 	// subscription 是否追加订阅者（按用户 channel_prefs 与路由实例类型交集解析）。
 	Subscription  bool `protobuf:"varint,2,opt,name=subscription,proto3" json:"subscription,omitempty"`

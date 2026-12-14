@@ -164,8 +164,9 @@ func nextCursor(prev *cursor, keys []sortKey, hits []hit, asc bool, total int32)
 // contextKeyVersion 上下文定位键的版本。
 const contextKeyVersion = 1
 
-// sourceKeys 标识「同一来源」的标准字段：容器日志按 pod（连同它的 namespace、cluster），主机日志按 host。
-var sourceKeys = []string{tc.StdPod, tc.StdNamespace, tc.StdCluster, tc.StdHost}
+// sourceKeys 标识「同一来源」的标准字段：容器日志按 pod（连同它的 namespace、cluster），主机日志按 host，
+// 两者都没有时按 service（与 ClickHouse 适配器一致）。
+var sourceKeys = []string{tc.StdPod, tc.StdNamespace, tc.StdCluster, tc.StdHost, tc.StdService}
 
 // contextKey 上下文定位键：锚点行的排序键与它的来源。
 type contextKey struct {
@@ -175,7 +176,7 @@ type contextKey struct {
 	Source map[string]string `json:"s,omitempty"`
 }
 
-// sourceOf 从一行的标准字段里取来源：有 pod 用 pod + namespace + cluster（有值的那些），否则用 host。
+// sourceOf 从一行的标准字段里取来源：有 pod 用 pod + namespace + cluster（有值的那些），否则用 host，再否则用 service。
 func sourceOf(std map[string]string) map[string]string {
 	src := map[string]string{}
 	if std[tc.StdPod] != "" {
@@ -186,6 +187,8 @@ func sourceOf(std map[string]string) map[string]string {
 		}
 	} else if v := std[tc.StdHost]; v != "" {
 		src[tc.StdHost] = v
+	} else if v := std[tc.StdService]; v != "" {
+		src[tc.StdService] = v
 	}
 	return src
 }

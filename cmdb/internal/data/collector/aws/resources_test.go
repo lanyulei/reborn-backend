@@ -330,12 +330,12 @@ func TestDiscover_NetworkResources(t *testing.T) {
 		attrs map[string]any
 	}{
 		"cloud_eip/eipalloc-1": {"web", map[string]any{
-			"provider": "aws", "instance_id": "eipalloc-1", "region": "us-east-1", "ip_address": "52.0.0.1", "bound_instance_type": "instance", "bound_instance_id": "i-1",
+			"provider": "aws", "instance_id": "eipalloc-1", "region": "us-east-1", "ip_address": "52.0.0.1", "bound_instance_type": "instance", "bound_instance_id": "i-1", "run_state": "associated",
 		}},
 		"cloud_eip/eipalloc-2": {"52.0.0.2", map[string]any{
-			"provider": "aws", "instance_id": "eipalloc-2", "region": "us-east-1", "ip_address": "52.0.0.2", "bound_instance_type": "network-interface", "bound_instance_id": "eni-2",
+			"provider": "aws", "instance_id": "eipalloc-2", "region": "us-east-1", "ip_address": "52.0.0.2", "bound_instance_type": "network-interface", "bound_instance_id": "eni-2", "run_state": "associated",
 		}},
-		"cloud_eip/eipalloc-3":      {"52.0.0.3", map[string]any{"provider": "aws", "instance_id": "eipalloc-3", "region": "us-east-1", "ip_address": "52.0.0.3"}},
+		"cloud_eip/eipalloc-3":      {"52.0.0.3", map[string]any{"provider": "aws", "instance_id": "eipalloc-3", "region": "us-east-1", "ip_address": "52.0.0.3", "run_state": "unassociated"}},
 		"cloud_security_group/sg-1": {"web", map[string]any{"provider": "aws", "instance_id": "sg-1", "region": "us-east-1", "vpc_id": "vpc-1", "rule_count": 3.0}},
 		"cloud_security_group/sg-2": {"empty", map[string]any{"provider": "aws", "instance_id": "sg-2", "region": "us-east-1", "rule_count": 0.0}},
 	} {

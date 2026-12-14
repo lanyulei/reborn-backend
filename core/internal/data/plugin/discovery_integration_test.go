@@ -72,7 +72,7 @@ func cmdbManifest(bundle, version string, plugins ...string) string {
 	return `{"bundle":"` + bundle + `","group":"cmdb","version":"` + version + `","plugins":[` + strings.Join(parts, ",") + `]}`
 }
 
-// auditRow 是直接从 plugin_audit 读出的一行（按写入顺序）。
+// auditRow 是直接从 audit_event 读出的一行插件操作记录（按写入顺序）。
 type auditRow struct {
 	bundleID, group, name, action, detail string
 	operator                              *string
@@ -82,7 +82,7 @@ type auditRow struct {
 func readAudits(t *testing.T, d *basedata.Data) []auditRow {
 	t.Helper()
 	rows, err := d.Pool.Query(context.Background(),
-		"SELECT bundle_id::text, group_code, bundle_name, action, detail::text, operator::text FROM plugin_audit ORDER BY create_time, id")
+		"SELECT object_id, scope, object_name, action, detail::text, operator_id::text FROM audit_event WHERE module = 'plugin' AND object_type = 'bundle' ORDER BY create_time, id")
 	if err != nil {
 		t.Fatalf("read audits: %v", err)
 	}
@@ -651,8 +651,8 @@ func TestIntegration_ListAudits(t *testing.T) {
 	seed := func(id, bundleID, name, action, detail string, operatorID any, age string) {
 		t.Helper()
 		if _, err := d.Pool.Exec(ctx,
-			`INSERT INTO plugin_audit (id, bundle_id, group_code, bundle_name, action, detail, operator, create_time)
-			 VALUES ($1, $2, 'cmdb', $3, $4, $5::jsonb, $6, date_trunc('second', now()) - $7::interval)`,
+			`INSERT INTO audit_event (id, module, object_type, object_id, scope, object_name, action, detail, operator_id, create_time)
+			 VALUES ($1, 'plugin', 'bundle', $2, 'cmdb', $3, $4, $5::jsonb, $6, date_trunc('second', now()) - $7::interval)`,
 			id, bundleID, name, action, detail, operatorID, age); err != nil {
 			t.Fatalf("seed audit %s: %v", id, err)
 		}
@@ -729,8 +729,8 @@ func TestIntegration_PreviousDigests(t *testing.T) {
 		{a, "update", `{"changed":["limits"],"from_sha256":"not-an-upgrade"}`},
 		{b, "upgrade", `{"sha256":"t2","from_sha256":"t1"}`},
 	} {
-		if _, err := d.Pool.Exec(ctx, `INSERT INTO plugin_audit (id, bundle_id, group_code, bundle_name, action, detail)
-			VALUES ($1::uuid, $2::uuid, 'cmdb', 'p', $3, $4::jsonb)`, fmt.Sprintf("018f3e1a-0305-7000-8000-%012d", i+1), row.bundle, row.action, row.detail); err != nil {
+		if _, err := d.Pool.Exec(ctx, `INSERT INTO audit_event (id, module, object_type, object_id, scope, object_name, action, detail)
+			VALUES ($1::uuid, 'plugin', 'bundle', $2, 'cmdb', 'p', $3, $4::jsonb)`, fmt.Sprintf("018f3e1a-0305-7000-8000-%012d", i+1), row.bundle, row.action, row.detail); err != nil {
 			t.Fatal(err)
 		}
 	}

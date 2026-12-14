@@ -11,6 +11,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
 	"github.com/jackc/pgx/v5"
@@ -183,85 +184,74 @@ type schemaAuditRepo struct {
 // NewSchemaAuditRepo new a schemaAuditRepo.
 func NewSchemaAuditRepo(data *basedata.Data) *schemaAuditRepo { return &schemaAuditRepo{data: data} }
 
-// Insert implements biz.SchemaAuditRepo.
+// Insert implements biz.SchemaAuditRepo：写进统一变更记录表（audit_event，module = cmdb）。操作者与请求 ID 用
+// 记录里带的（请求 ID 可能取自客户端的请求头），登录名与来源 IP 由 kit/auditevent 从 ctx 补上；时间取数据库时钟。
 func (r *schemaAuditRepo) Insert(ctx context.Context, a *biz.SchemaAudit) error {
-	diff, err := json.Marshal(a.Diff)
+	sql, args, err := biz.AuditModule().Statement(ctx, auditevent.Entry{
+		ObjectType: a.TargetType, ObjectID: a.TargetCode, ObjectName: a.TargetName, Scope: a.ModelCode,
+		Action: a.Action, Detail: a.Diff, OperatorID: a.Operator, RequestID: a.RequestID,
+	})
 	if err != nil {
-		return fmt.Errorf("marshal schema audit diff: %w", err)
+		return fmt.Errorf("build cmdb schema audit: %w", err)
 	}
-	if _, err := r.data.Pool.Exec(ctx,
-		`INSERT INTO cmdb_schema_audit (id, target_type, target_code, target_name, model_code, action, diff, operator, request_id, create_time)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		a.ID, a.TargetType, a.TargetCode, a.TargetName, a.ModelCode, a.Action, diff, a.Operator, a.RequestID, a.CreateTime); err != nil {
+	if _, err := r.data.Pool.Exec(ctx, sql, args...); err != nil {
 		return fmt.Errorf("insert cmdb schema audit: %w", err)
 	}
 	return nil
 }
 
-// List implements biz.SchemaAuditRepo（时间倒序）。
+// List implements biz.SchemaAuditRepo（时间倒序）：读 audit_event 里本模块的记录。
 func (r *schemaAuditRepo) List(ctx context.Context, filter biz.SchemaAuditFilter, page, pageSize int64) ([]*biz.SchemaAudit, int64, error) {
-	where := []string{"true"}
-	args := make([]any, 0, 8)
-	add := func(cond string, value any) {
-		args = append(args, value)
-		where = append(where, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
-	}
+	cond := dbx.Where().And("module = ?", biz.AuditModule().Code())
 	if filter.TargetType != "" {
-		add("a.target_type = ?", filter.TargetType)
+		cond.And("object_type = ?", filter.TargetType)
 	}
 	if filter.ModelCode != "" {
-		add("a.model_code = ?", filter.ModelCode)
+		cond.And("scope = ?", filter.ModelCode)
 	}
 	if filter.Action != "" {
-		add("a.action = ?", filter.Action)
+		cond.And("action = ?", filter.Action)
 	}
 	if filter.Operator != "" {
-		add("a.operator = ?", filter.Operator)
+		// 操作者条件是用户 ID（页面按 ID 筛）；并入前的少量历史记录只有登录名，一并匹配。
+		p := cond.Add(filter.Operator)
+		cond.Raw("(operator_id::text = " + p + " OR operator_name = " + p + ")")
 	}
-	if filter.Keyword != "" {
-		add("(a.target_code ILIKE ? OR a.target_name ILIKE ?)", dbx.LikeContains(filter.Keyword))
-	}
+	cond.Keyword([]string{"object_id", "object_name"}, filter.Keyword)
 	if filter.From != nil {
-		add("a.create_time >= ?", *filter.From)
+		cond.And("create_time >= ?", *filter.From)
 	}
 	if filter.To != nil {
-		add("a.create_time <= ?", *filter.To)
+		cond.And("create_time <= ?", *filter.To)
 	}
 	if filter.RequestID != "" {
-		add("a.request_id = ?", filter.RequestID)
+		cond.And("request_id = ?", filter.RequestID)
 	}
-	from := " FROM cmdb_schema_audit a WHERE " + strings.Join(where, " AND ")
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx, "SELECT count(*)"+from, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count cmdb schema audit: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-	args = append(args, pageSize, (page-1)*pageSize)
-	rows, err := r.data.Pool.Query(ctx,
-		"SELECT a.id, a.target_type, a.target_code, a.target_name, a.model_code, a.action, a.diff, a.operator, a.request_id, a.create_time"+from+
-			" ORDER BY a.create_time DESC, a.id DESC LIMIT $"+strconv.Itoa(len(args)-1)+" OFFSET $"+strconv.Itoa(len(args)), args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list cmdb schema audit: %w", err)
-	}
-	defer rows.Close()
 	items := make([]*biz.SchemaAudit, 0, pageSize)
-	for rows.Next() {
-		var a biz.SchemaAudit
-		var diff []byte
-		if err := rows.Scan(&a.ID, &a.TargetType, &a.TargetCode, &a.TargetName, &a.ModelCode, &a.Action, &diff,
-			&a.Operator, &a.RequestID, &a.CreateTime); err != nil {
-			return nil, 0, fmt.Errorf("scan cmdb schema audit: %w", err)
-		}
-		if len(diff) > 0 {
-			if err := json.Unmarshal(diff, &a.Diff); err != nil {
-				return nil, 0, fmt.Errorf("decode schema audit diff: %w", err)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name:   "cmdb schema audit",
+		Select: "id::text, object_type, object_id, object_name, scope, action, detail, coalesce(operator_id::text, operator_name), request_id, create_time",
+		From:   auditevent.Table, Where: cond, Sort: dbx.NewestFirst, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			var a biz.SchemaAudit
+			var diff []byte
+			if err := rows.Scan(&a.ID, &a.TargetType, &a.TargetCode, &a.TargetName, &a.ModelCode, &a.Action, &diff,
+				&a.Operator, &a.RequestID, &a.CreateTime); err != nil {
+				return err
 			}
-		}
-		items = append(items, &a)
+			if len(diff) > 0 {
+				if err := json.Unmarshal(diff, &a.Diff); err != nil {
+					return fmt.Errorf("decode schema audit diff: %w", err)
+				}
+			}
+			items = append(items, &a)
+			return nil
+		},
+	})
+	if err != nil {
+		return nil, 0, err
 	}
-	return items, total, rows.Err()
+	return items, total, nil
 }
 
 // ---- 运营概览 ----

@@ -21,7 +21,7 @@ import (
 func TestMonitorAdapters_OnRealTables(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	if _, err := e.pool.Exec(ctx, `TRUNCATE TABLE oncall_change_log, oncall_share_link, oncall_shift, oncall_schedule_member,
+	if _, err := e.pool.Exec(ctx, `TRUNCATE TABLE oncall_share_link, oncall_shift, oncall_schedule_member,
 		oncall_schedule, oncall_group_member, oncall_group, system_dept_leader, system_user_dept, system_dept,
 		system_refresh_token, system_user_role, "system_user"`); err != nil {
 		t.Fatalf("truncate tables: %v", err)

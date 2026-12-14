@@ -91,3 +91,19 @@ func TestCollector_Discover(t *testing.T) {
 		t.Fatal("wrong secret must fail")
 	}
 }
+
+// 云主机的付费方式与到期时间：包年包月写到期时间（归一成 UTC），按量与竞价不写。
+func TestToResource_ChargeAndExpiry(t *testing.T) {
+	t.Parallel()
+	pre := toResource(&instance{InstanceID: "ins-1", InstanceChargeType: "PREPAID", ExpiredTime: "2027-01-31T16:00:00Z"}, "ap-guangzhou")
+	if pre.Attrs["charge_type"] != "prepaid" || pre.Attrs["expire_at"] != "2027-01-31T16:00:00Z" {
+		t.Errorf("prepaid attrs = %v", pre.Attrs)
+	}
+	post := toResource(&instance{InstanceID: "ins-2", InstanceChargeType: "POSTPAID_BY_HOUR"}, "ap-guangzhou")
+	if _, ok := post.Attrs["expire_at"]; ok || post.Attrs["charge_type"] != "postpaid" {
+		t.Errorf("postpaid attrs = %v", post.Attrs)
+	}
+	if spot := toResource(&instance{InstanceID: "ins-3", InstanceChargeType: "SPOTPAID"}, "ap-guangzhou"); spot.Attrs["charge_type"] != "spot" {
+		t.Errorf("spot attrs = %v", spot.Attrs)
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	cc "github.com/lanyulei/reborn/backend/kit/cicdcontract"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 	"github.com/lanyulei/reborn/backend/kit/eventbus"
@@ -212,15 +213,24 @@ func (r *identityRepo) Put(ctx context.Context, id *biz.Identity) error {
 	return nil
 }
 
-// logIdentity 记一条绑定变更（与变更同一事务）。
+// logIdentity 记一条绑定变更（与变更同一事务），写进统一变更记录表（audit_event，module = cicd）：对象是
+// 「某个代码源上的某个账号」，标识取账号名，scope 是代码源 ID；变更后的持有人、被顶替的原持有人、代码平台用户 ID
+// 进明细。actor 是操作人（评论命令触发的验证没有登录态，由调用方给出）。
 func logIdentity(ctx context.Context, tx pgx.Tx, sourceID, login, externalID, action, userID, prevUserID, actor string) error {
-	id, err := idgen.NewID()
-	if err != nil {
-		return err
+	detail := map[string]any{}
+	for key, value := range map[string]string{"external_id": externalID, "user_id": userID, "prev_user_id": prevUserID} {
+		if value != "" {
+			detail[key] = value
+		}
 	}
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO cicd_identity_log (id, source_id, login, external_id, action, user_id, prev_user_id, actor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		id, sourceID, login, dbx.NilIfEmpty(externalID), action, dbx.NilIfEmpty(userID), dbx.NilIfEmpty(prevUserID), dbx.NilIfEmpty(actor)); err != nil {
+	sql, args, err := biz.AuditModule().Statement(ctx, auditevent.Entry{
+		ObjectType: biz.AuditObjectIdentity, ObjectID: login, ObjectName: login, Scope: sourceID,
+		Action: action, Detail: detail, OperatorID: actor,
+	})
+	if err != nil {
+		return fmt.Errorf("build cicd identity change: %w", err)
+	}
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
 		return fmt.Errorf("log cicd identity change: %w", err)
 	}
 	return nil
@@ -245,7 +255,7 @@ func (r *identityRepo) Bind(ctx context.Context, sourceID, login, userID string)
 		if _, err := tx.Exec(ctx, "DELETE FROM cicd_identity WHERE source_id = $1 AND user_id = $3 AND manual AND login <> $2", sourceID, login, userID); err != nil {
 			return fmt.Errorf("release previous cicd identity: %w", err)
 		}
-		return logIdentity(ctx, tx, sourceID, login, "", "bind", userID, "", userID)
+		return logIdentity(ctx, tx, sourceID, login, "", biz.IdentityActionBind, userID, "", userID)
 	})
 }
 
@@ -281,7 +291,7 @@ func (r *identityRepo) BindVerified(ctx context.Context, sourceID string, accoun
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		action, prev := "verify", ""
+		action, prev := biz.IdentityActionVerify, ""
 		for _, h := range locked {
 			if h.userID == userID {
 				continue
@@ -294,7 +304,7 @@ func (r *identityRepo) BindVerified(ctx context.Context, sourceID string, accoun
 			case h.verified:
 				return biz.ErrIdentityTaken
 			case h.manual:
-				action, prev, displaced = "takeover", h.userID, h.userID
+				action, prev, displaced = biz.IdentityActionTakeover, h.userID, h.userID
 			}
 		}
 		if _, err := tx.Exec(ctx,
@@ -346,7 +356,7 @@ func (r *identityRepo) Delete(ctx context.Context, sourceID, userID string) erro
 			return err
 		}
 		for _, g := range removed {
-			if err := logIdentity(ctx, tx, sourceID, g.login, g.externalID, "unbind", userID, "", userID); err != nil {
+			if err := logIdentity(ctx, tx, sourceID, g.login, g.externalID, biz.IdentityActionUnbind, userID, "", userID); err != nil {
 				return err
 			}
 		}
@@ -364,7 +374,7 @@ func (r *identityRepo) Release(ctx context.Context, sourceID, login, actor strin
 		if err != nil {
 			return dbx.OrNotFoundf(err, biz.ErrIdentityNotFound, "release cicd identity")
 		}
-		return logIdentity(ctx, tx, sourceID, login, externalID, "release", userID, "", actor)
+		return logIdentity(ctx, tx, sourceID, login, externalID, biz.IdentityActionRelease, userID, "", actor)
 	})
 }
 

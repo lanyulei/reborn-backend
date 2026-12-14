@@ -122,9 +122,20 @@ func keepEnds(m string, head, tail int) string {
 	return b.String()
 }
 
-// appliesToField 规则是否作用于该字段名（message 指日志消息）。
+// appliesToField 规则是否作用于该字段名（message 指日志消息）。按 sameFieldLoosely 宽松匹配：行与 span 里的键是
+// 各后端的规范名（Elasticsearch 的 phone、ClickHouse 的 LogAttributes.user.phone、Loki 解析出的 phone），而管理员
+// 在字段列表里看到、写进规则的可能是别名（phone.keyword、user.phone）；按名字精确匹配的话，规则在字段取值统计里
+// 生效、在行里却漏遮。宁可多遮（phone 的规则也会遮 user.phone），不可漏遮。
 func (c *CompiledMaskRule) appliesToField(name string) bool {
-	return len(c.rule.Fields) == 0 || slices.Contains(c.rule.Fields, name)
+	if len(c.rule.Fields) == 0 {
+		return true
+	}
+	for _, f := range c.rule.Fields {
+		if f == name || sameFieldLoosely(f, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // Masker 一个数据源上生效的全部规则，按给定顺序依次应用。零值 / nil 不做任何替换。
@@ -226,14 +237,26 @@ func (m *Masker) Row(row *LogRow) {
 	m.Map(row.Fields)
 }
 
-// Span 就地脱敏一个 span：attributes / resource / 事件属性的值。
+// MaskFieldOperation / MaskFieldEventName 操作名与事件名在脱敏规则里的字段名：操作名常是带标识的 URL 路径
+// （GET /users/13812345678），不限定字段的规则对它们同样生效；限定了字段的规则写这两个名字可以只遮它们。
+const (
+	MaskFieldOperation = "operation"
+	MaskFieldEventName = "event.name"
+)
+
+// Span 就地脱敏一个 span：操作名、attributes / resource 的值、事件名与事件属性的值。
 func (m *Masker) Span(sp *Span) {
 	if m.Empty() {
 		return
 	}
+	sp.Operation = m.Value(MaskFieldOperation, sp.Operation)
 	m.Map(sp.Attributes)
 	m.Map(sp.Resource)
 	for i := range sp.Events {
+		sp.Events[i].Name = m.Value(MaskFieldEventName, sp.Events[i].Name)
 		m.Map(sp.Events[i].Attributes)
 	}
 }
+
+// Operation 脱敏一个操作名（链路摘要的根操作、操作列表）；与 Span 里对操作名的处理同一口径。
+func (m *Masker) Operation(s string) string { return m.Value(MaskFieldOperation, s) }

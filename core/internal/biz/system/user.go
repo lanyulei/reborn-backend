@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 	"github.com/lanyulei/reborn/backend/kit/throttle"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 
@@ -170,6 +172,8 @@ type UserUsecase struct {
 	// pwdFailures / pwdGate 自助改密的按用户限量（见 ChangeMyPassword）。
 	pwdFailures *throttle.Window
 	pwdGate     *throttle.Gate
+	// trail 变更记录（见 auditTrail）。
+	trail auditTrail
 }
 
 // 自助改密的限量参数（纯内存、单实例口径，与登录限速同一量级）：现密码一分钟内错 5 次，该窗口内不再校验；
@@ -182,12 +186,25 @@ const (
 // ErrPasswordChangeThrottled 自助改密被限量（429，reason 与登录限速同口径）。
 var ErrPasswordChangeThrottled = errors.New(429, "RATELIMIT", "too many password change attempts, please try again later")
 
+// UserDeps 用户用例的依赖（wire.Struct 填充）。
+type UserDeps struct {
+	Reader     UserReader
+	Writer     UserWriter
+	Roles      UserRoleRepo
+	RoleReader RoleReader
+	Hasher     *PasswordHasher
+	Tokens     RefreshTokenWriter
+	// Txs 写变更记录（audit_event）用的事务管理器；nil = 不记变更记录。
+	Txs txrun.Manager
+}
+
 // NewUserUsecase new a UserUsecase.
-func NewUserUsecase(reader UserReader, writer UserWriter, roles UserRoleRepo, roleReader RoleReader, hasher *PasswordHasher, tokens RefreshTokenWriter) *UserUsecase {
+func NewUserUsecase(d UserDeps) *UserUsecase {
 	return &UserUsecase{
-		reader: reader, writer: writer, roles: roles, roleReader: roleReader, hasher: hasher, tokens: tokens,
+		reader: d.Reader, writer: d.Writer, roles: d.Roles, roleReader: d.RoleReader, hasher: d.Hasher, tokens: d.Tokens,
 		pwdFailures: throttle.NewWindow(throttle.WindowOptions{MaxFailures: changePasswordMaxFailures}),
 		pwdGate:     throttle.NewGate(throttle.GateOptions{MaxInflight: 1, MaxQueued: changePasswordMaxQueued}),
+		trail:       auditTrail{txs: d.Txs},
 	}
 }
 
@@ -229,6 +246,10 @@ func (uc *UserUsecase) Create(ctx context.Context, user *User) (*User, error) {
 	}
 	user.Password = ""
 	user.Depts = nil
+	uc.trail.record(ctx, auditevent.Entry{
+		ObjectType: AuditObjectUser, ObjectID: user.ID, ObjectName: user.Username, Action: AuditActionCreate,
+		Detail: map[string]any{"after": userAuditMap(user)},
+	})
 	return user, nil
 }
 
@@ -237,16 +258,14 @@ func (uc *UserUsecase) Create(ctx context.Context, user *User) (*User, error) {
 // 登录（access token 剩余 ≤access_ttl 的残留窗口由 authz 实时读 is_admin
 // 覆盖）。
 func (uc *UserUsecase) Update(ctx context.Context, id string, upd UserUpdate) error {
+	// 改动前的资料：判定是否真的撤销了超管，也是变更记录里「改动前」的来源。
+	current, err := uc.reader.GetUser(ctx, id)
+	if err != nil {
+		return err
+	}
 	// 只有真正的撤销（true→false）才吊销会话：前端整表单提交会原样回填 is_admin=false，
 	// 值没变的普通用户不能因为管理员改了个昵称就被踢下线。
-	revoked := false
-	if upd.IsAdmin != nil && !*upd.IsAdmin {
-		was, err := uc.IsAdminUser(ctx, id)
-		if err != nil {
-			return err
-		}
-		revoked = was
-	}
+	revoked := upd.IsAdmin != nil && !*upd.IsAdmin && current.IsAdmin
 	if upd.Depts != nil {
 		depts, err := upd.Depts.normalized()
 		if err != nil {
@@ -254,8 +273,24 @@ func (uc *UserUsecase) Update(ctx context.Context, id string, upd UserUpdate) er
 		}
 		upd.Depts = &depts
 	}
+	// 快照在写入之前取：仓储返回的对象不保证与落库后的状态无关。
+	before, username := userAuditMap(current), current.Username
 	if err := uc.writer.UpdateUser(ctx, id, upd); err != nil {
 		return err
+	}
+	detail, changed := auditevent.Diff(before, applyUserUpdate(before, upd))
+	if upd.Depts != nil {
+		// 所属部门是整组替换，这里只留替换后的结果（改动前的归属不在用户资料里）。
+		if detail == nil {
+			detail = map[string]any{}
+		}
+		detail["depts"] = map[string]any{"dept_ids": upd.Depts.DeptIDs, "primary_dept_id": upd.Depts.PrimaryDeptID}
+		changed = true
+	}
+	if changed {
+		uc.trail.record(ctx, auditevent.Entry{
+			ObjectType: AuditObjectUser, ObjectID: id, ObjectName: username, Action: AuditActionUpdate, Detail: detail,
+		})
 	}
 	if revoked {
 		return uc.revokeSessions(ctx, id)
@@ -267,8 +302,30 @@ func (uc *UserUsecase) Update(ctx context.Context, id string, upd UserUpdate) er
 // 时吊销其全部刷新令牌：令牌失效与账号停用同步生效（authz 同时按实时
 // status 拒绝其尚未过期的 access token）。
 func (uc *UserUsecase) UpdateStatus(ctx context.Context, id string, status int32) error {
+	// 改动前的状态只用于变更记录（状态没变不记）：不记变更记录时不读，读失败交给下面的写入去报。
+	var before *User
+	if uc.trail.txs != nil {
+		before, _ = uc.reader.GetUser(ctx, id)
+	}
+	var (
+		name string
+		was  int32
+	)
+	if before != nil {
+		name, was = before.Username, before.Status
+	}
 	if err := uc.writer.UpdateUser(ctx, id, UserUpdate{Status: &status}); err != nil {
 		return err
+	}
+	if before != nil && was != status {
+		action := AuditActionEnable
+		if status != StatusEnabled {
+			action = AuditActionDisable
+		}
+		uc.trail.record(ctx, auditevent.Entry{
+			ObjectType: AuditObjectUser, ObjectID: id, ObjectName: name, Action: action,
+			Detail: map[string]any{"before": map[string]any{"status": was}, "after": map[string]any{"status": status}},
+		})
 	}
 	if status != StatusEnabled {
 		return uc.revokeSessions(ctx, id)
@@ -291,6 +348,9 @@ func (uc *UserUsecase) ResetPassword(ctx context.Context, id, password string) e
 	if err := uc.writer.UpdateUser(ctx, id, UserUpdate{PasswordHash: &hash}); err != nil {
 		return err
 	}
+	uc.trail.record(ctx, auditevent.Entry{
+		ObjectType: AuditObjectUser, ObjectID: id, ObjectName: uc.usernameOf(ctx, id), Action: AuditActionResetPassword,
+	})
 	return uc.revokeSessions(ctx, id)
 }
 
@@ -346,7 +406,23 @@ func (uc *UserUsecase) ChangeMyPassword(ctx context.Context, id, oldPassword, ne
 	if err := uc.writer.UpdateUser(ctx, id, UserUpdate{PasswordHash: &hash}); err != nil {
 		return err
 	}
+	uc.trail.record(ctx, auditevent.Entry{
+		ObjectType: AuditObjectUser, ObjectID: id, ObjectName: u.Username, Action: AuditActionChangePassword,
+	})
 	return uc.revokeSessions(ctx, id)
+}
+
+// usernameOf 取用户的登录名，只用于变更记录里的对象名称：取不到（不记变更记录的夹具、读失败）返回空串，
+// 不影响业务。
+func (uc *UserUsecase) usernameOf(ctx context.Context, id string) string {
+	if uc.trail.txs == nil {
+		return ""
+	}
+	u, err := uc.reader.GetUser(context.WithoutCancel(ctx), id)
+	if err != nil {
+		return ""
+	}
+	return u.Username
 }
 
 // revokeSessions 吊销用户全部刷新令牌。失败返回错误：主写已提交，但令牌
@@ -360,7 +436,13 @@ func (uc *UserUsecase) revokeSessions(ctx context.Context, id string) error {
 
 // Delete 软删用户并级联物理删除其角色绑定与刷新令牌；不存在返回 ErrUserNotFound。
 func (uc *UserUsecase) Delete(ctx context.Context, id string) error {
-	return uc.writer.DeleteUser(ctx, id)
+	// 删除之后就读不到了：登录名先取下来，留给变更记录。
+	name := uc.usernameOf(ctx, id)
+	if err := uc.writer.DeleteUser(ctx, id); err != nil {
+		return err
+	}
+	uc.trail.record(ctx, auditevent.Entry{ObjectType: AuditObjectUser, ObjectID: id, ObjectName: name, Action: AuditActionDelete})
+	return nil
 }
 
 // Get 查询用户详情，出参不含密码。
@@ -398,7 +480,8 @@ func (uc *UserUsecase) List(ctx context.Context, filter UserFilter, page, pageSi
 // BindRoles 全量覆盖用户角色绑定：用户或任一角色不存在返回对应哨兵错误；
 // roleIDs 为空表示清空绑定。
 func (uc *UserUsecase) BindRoles(ctx context.Context, userID string, roleIDs []string) error {
-	if _, err := uc.reader.GetUser(ctx, userID); err != nil {
+	user, err := uc.reader.GetUser(ctx, userID)
+	if err != nil {
 		return err
 	}
 	// 角色 ID 统一小写去重：同一个角色以大小写不同的写法出现两次，落库会撞唯一索引、回 500。
@@ -417,7 +500,29 @@ func (uc *UserUsecase) BindRoles(ctx context.Context, userID string, roleIDs []s
 	if err != nil {
 		return err
 	}
-	return uc.roles.BindUserRoles(ctx, userID, mergeRoleIDs(roleIDs, builtin))
+	before := uc.boundRoleCodes(ctx, userID)
+	if err := uc.roles.BindUserRoles(ctx, userID, mergeRoleIDs(roleIDs, builtin)); err != nil {
+		return err
+	}
+	if after := uc.boundRoleCodes(ctx, userID); before != nil && after != nil && !slices.Equal(before, after) {
+		uc.trail.record(ctx, auditevent.Entry{
+			ObjectType: AuditObjectUser, ObjectID: userID, ObjectName: user.Username, Action: AuditActionBindRoles,
+			Detail: map[string]any{"before": map[string]any{"roles": before}, "after": map[string]any{"roles": after}},
+		})
+	}
+	return nil
+}
+
+// boundRoleCodes 用户当前绑定的角色编码（升序），只用于变更记录：不记变更记录或读失败时返回 nil（不记）。
+func (uc *UserUsecase) boundRoleCodes(ctx context.Context, userID string) []string {
+	if uc.trail.txs == nil {
+		return nil
+	}
+	roles, err := uc.roles.ListUserRoles(context.WithoutCancel(ctx), userID)
+	if err != nil {
+		return nil
+	}
+	return roleCodes(roles)
 }
 
 // mergeRoleIDs 按出现顺序去重合并两组角色 ID。

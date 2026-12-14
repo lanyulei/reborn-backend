@@ -11,7 +11,7 @@ import (
 func TestRoleUsecase_Create(t *testing.T) {
 	t.Parallel()
 	stub := newUserStoreStub()
-	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute))
+	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute), nil)
 
 	role, err := uc.Create(context.Background(), &Role{Name: "管理员", Code: "admin"})
 	if err != nil {
@@ -31,7 +31,7 @@ func TestRoleUsecase_Create(t *testing.T) {
 func TestRoleUsecase_CreateDuplicateCode(t *testing.T) {
 	t.Parallel()
 	stub := newUserStoreStub()
-	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute))
+	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute), nil)
 	ctx := context.Background()
 
 	if _, err := uc.Create(ctx, &Role{Name: "管理员", Code: "admin"}); err != nil {
@@ -46,7 +46,7 @@ func TestRoleUsecase_CreateDuplicateCode(t *testing.T) {
 func TestRoleUsecase_Update(t *testing.T) {
 	t.Parallel()
 	stub := newUserStoreStub()
-	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute))
+	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute), nil)
 	ctx := context.Background()
 
 	role, err := uc.Create(ctx, &Role{Name: "管理员", Code: "admin"})
@@ -68,7 +68,7 @@ func TestRoleUsecase_Update(t *testing.T) {
 func TestRoleUsecase_Delete(t *testing.T) {
 	t.Parallel()
 	stub := newUserStoreStub()
-	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute))
+	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute), nil)
 	ctx := context.Background()
 
 	role, err := uc.Create(ctx, &Role{Name: "管理员", Code: "admin"})
@@ -89,7 +89,7 @@ func TestRoleUsecase_Delete(t *testing.T) {
 func TestRoleUsecase_GetAndList(t *testing.T) {
 	t.Parallel()
 	stub := newUserStoreStub()
-	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute))
+	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute), nil)
 	ctx := context.Background()
 
 	created, err := uc.Create(ctx, &Role{Name: "管理员", Code: "admin"})
@@ -120,7 +120,7 @@ func TestRoleUsecase_GetAndList(t *testing.T) {
 func TestRoleUsecase_DeleteBuiltin(t *testing.T) {
 	t.Parallel()
 	stub := newUserStoreStub()
-	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute))
+	uc := NewRoleUsecase(stub, stub, newTestAuthorizer(t, &policyStoreStub{}, time.Minute), nil)
 	stub.roles["role-default"] = &Role{ID: "role-default", Code: "default", Builtin: true}
 	stub.bindings["u1"] = []string{"role-default"}
 

@@ -107,8 +107,8 @@ message Data {
     google.protobuf.Duration operation_log = 1;
     // login_log 登录日志（system_login_log）。不配置 = 180 天。
     google.protobuf.Duration login_log = 2;
-    // config_change 配置变更留痕：资源模型变更审计（cmdb_schema_audit）、插件审计（plugin_audit）、
-    // 值班变更记录（oncall_change_log）。不配置 = 永久保留（这三张表此前从不清理，量也很小）。
+    // config_change 配置变更留痕：统一变更记录表 audit_event（审计中心「变更记录」里的全部模块：用户与角色、
+    // 资源模型、插件、值班、代码平台账号绑定……）。不配置 = 365 天。
     google.protobuf.Duration config_change = 3;
   }
   // audit_retention 审计类记录的保留期；整段不配置时各项取各自的缺省值（行为与没有这一项时完全一致）。

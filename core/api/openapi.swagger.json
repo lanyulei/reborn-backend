@@ -35,6 +35,10 @@
       "description": "AssistantService 智能助手会话管理：会话列表、历史消息、删除；仅限本人会话。"
     },
     {
+      "name": "AuditEventService",
+      "description": "AuditEventService 变更记录：各模块对配置类对象的增删改（谁、何时、从哪里、对哪个对象做了什么、改了哪些内容）\n统一落在 audit_event，由本服务检索。记录由各模块在改数据的同时写入（kit/auditevent），只增不改，\n本服务没有写接口。\n\n与操作日志的分工：操作日志按「接口调用」记（含被拒绝、失败的调用，带打码后的请求参数）；变更记录按「对象」记，\n只有真正生效的变更，带改动前后的内容。两边用请求 ID 互相对应。"
+    },
+    {
       "name": "CicdDriftService",
       "description": "CicdDriftService 漂移检测：把应用在各环境的当前发布镜像与集群实际运行的镜像比较。后台每 10 分钟扫一轮，\n结果记在应用环境绑定上（CicdAppEnv.drift）并在首次发现漂移时通知应用负责人；这里提供手动立即检测。"
     },
@@ -137,6 +141,26 @@
     {
       "name": "CmdbSyncService",
       "description": "CmdbSyncService 同步控制面：采集源（云账号 / 虚拟化平台）配置、手动触发、运行记录。\n采集与对账由独立的数据面进程（backend/cmdb）执行；本服务只写配置与任务、读结果。"
+    },
+    {
+      "name": "CostAccountService",
+      "description": "CostAccountService 账单账号：云账号的计费凭据（只读计费权限）与账单的拉取、导入、对账。\n密钥只写不读；账单由后台按天拉取，每次整天替换，云厂商事后修订的数字会被改正。"
+    },
+    {
+      "name": "CostAdvisorService",
+      "description": "CostAdvisorService 到期与闲置：平台每小时扫描一遍 CMDB 里的云上资源（云主机、云数据库、云硬盘、弹性公网 IP），\n找出包年包月即将到期的，以及看起来闲置的（未挂载的云硬盘、未绑定的弹性公网 IP、已停机的云主机），配上账单里\n这个资源近 30 天的费用。数据范围与成本报表一致：没有「查看全部成本」的人只看到归属在本人部门名下的资源。"
+    },
+    {
+      "name": "CostAllocationService",
+      "description": "CostAllocationService 分摊规则：决定账单里的每个资源归到哪个部门。规则按优先级（数值小的先）逐条匹配，第一条\n命中的生效；都不命中的是「未分摊」。规则增删改后由后台重算全部资源的归属并重建汇总（对历史数据同样生效，\n已锁定的账期除外）。\n\n账期锁定：锁定一个已经结束的月份后，这个月的金额与部门归属定格——不再接受重拉与导入，之后规则或 CMDB 属性\n的变化也不改它。解锁后按当前规则重算。"
+    },
+    {
+      "name": "CostBudgetService",
+      "description": "CostBudgetService 月度预算：给全部成本、一个账单账号或一个部门设月度额度。每次账单入库后核对：实际金额越过某一档\n阈值、或按当前速度预测月末超出预算时通知一次（同一预算同一个月同一档只通知一次）。"
+    },
+    {
+      "name": "CostReportService",
+      "description": "CostReportService 成本报表（只读）。数据范围：持有「查看全部成本」（CheckCostViewAll 的接口权限）的人看到全部；\n其余的人只看到自己所在或负责的部门（含下级部门）名下的成本，未分摊的成本与账号维度对他们不可见。\n金额一律是十进制文本（不经浮点），币种随查询给出；不同币种的账号不混算。"
     },
     {
       "name": "FileService",
@@ -420,7 +444,7 @@
     },
     {
       "name": "TelemetryAuditService",
-      "description": "TelemetryAuditService 查询审计：谁在什么时候对哪个数据源查了什么、返回多少行、是否被拒绝。每次日志 / 链路查询\n（成功、失败、拒绝）都记一条；实时追踪的轮询同一用户同一数据源 60 秒内只记一条。保留期见模块设置。"
+      "description": "TelemetryAuditService 查询审计：谁在什么时候对哪个数据源查了什么、返回多少行、是否被拒绝。每次日志 / 链路查询\n（成功、失败、拒绝）都记一条；实时追踪的轮询同一用户同一数据源同一条件 60 秒内只记一条。导出与查看未脱敏内容的\n查询同步落库，写不进则查询不予返回。保留期见模块设置。"
     },
     {
       "name": "TelemetryCollectService",
@@ -2134,6 +2158,149 @@
         ],
         "tags": [
           "AssistantService"
+        ]
+      }
+    },
+    "/api/v1/audit/event": {
+      "get": {
+        "summary": "ListEvents 分页查询变更记录，时间倒序，page_size 上限 100。",
+        "operationId": "AuditEventService_ListEvents",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/audit.v1.ListEventsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "module",
+            "description": "module 模块码，可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "objectType",
+            "description": "object_type 对象类型码，可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "objectId",
+            "description": "object_id 对象标识，可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "scope",
+            "description": "scope 对象所属的上一级，可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "action",
+            "description": "action 动作码，可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "operator",
+            "description": "operator 操作人登录名，可选；模糊匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "operatorId",
+            "description": "operator_id 操作人用户 ID，可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "keyword",
+            "description": "keyword 关键字，可选；在对象标识、对象名称、描述里模糊匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "startTime",
+            "description": "start_time 起始时间（含），可选；RFC3339 格式。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "endTime",
+            "description": "end_time 截止时间（含），可选；RFC3339 格式。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "requestId",
+            "description": "request_id 请求 ID（= 操作日志的日志 ID），可选；精确匹配。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "AuditEventService"
+        ]
+      }
+    },
+    "/api/v1/audit/module": {
+      "get": {
+        "summary": "ListModules 列出接入变更记录的模块及其对象类型、动作的显示名（筛选项与列表里的名称都取自这里）。",
+        "operationId": "AuditEventService_ListModules",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListModulesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "AuditEventService"
         ]
       }
     },
@@ -10172,6 +10339,1277 @@
         ],
         "tags": [
           "CmdbSyncService"
+        ]
+      }
+    },
+    "/api/v1/cost/account": {
+      "get": {
+        "summary": "ListCostAccounts 分页查询账单账号。",
+        "operationId": "CostAccountService_ListCostAccounts",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostAccountsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "keyword",
+            "description": "keyword 名称 / AccessKey ID 模糊匹配，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "provider",
+            "description": "provider 云厂商过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      },
+      "post": {
+        "summary": "CreateCostAccount 新建账单账号。按接口拉取的账号（aliyun / tencent）必须带密钥，并从 sync_from 起回填账单。",
+        "operationId": "CostAccountService_CreateCostAccount",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateCostAccountResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateCostAccountRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      }
+    },
+    "/api/v1/cost/account/{id}": {
+      "get": {
+        "summary": "GetCostAccount 查询账单账号详情。",
+        "operationId": "CostAccountService_GetCostAccount",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetCostAccountResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 账号 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      },
+      "delete": {
+        "summary": "DeleteCostAccount 删除账单账号，连同它的全部账单数据；仍被预算引用时返回 409 COST_ACCOUNT_IN_USE，\n在已锁定的月份有账单时返回 409 COST_PERIOD_LOCKED（先解锁，或改为停用账号）。",
+        "operationId": "CostAccountService_DeleteCostAccount",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteCostAccountResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 账号 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateCostAccount 修改账单账号（云厂商与币种不可改）。secret 不填 = 保留原密钥；改了 AccessKey ID 必须重填。",
+        "operationId": "CostAccountService_UpdateCostAccount",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateCostAccountResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 账号 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateCostAccountBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      }
+    },
+    "/api/v1/cost/account/{id}/month-check": {
+      "get": {
+        "summary": "ListCostMonthChecks 查询某账号各月的对账结果（最近的在前，至多 36 个月）。",
+        "operationId": "CostAccountService_ListCostMonthChecks",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostMonthChecksResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 账号 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      }
+    },
+    "/api/v1/cost/account/{id}:import": {
+      "post": {
+        "summary": "ImportCostBill 导入一份 FOCUS 格式的账单文件（CSV，UTF-8）。文件里出现的每个计费日整天替换；任何一行不合法则\n整份拒绝、什么都不写（400 COST_IMPORT_REJECTED）；文件里有已锁定月份的计费日同样整份拒绝（409 COST_PERIOD_LOCKED）。\ndry_run=true 只校验并返回统计。",
+        "operationId": "CostAccountService_ImportCostBill",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ImportCostBillResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 账号 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ImportCostBillBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      }
+    },
+    "/api/v1/cost/account/{id}:sync": {
+      "post": {
+        "summary": "SyncCostAccount 手动重拉一段日期的账单（至多 366 天，不早于 sync_from、不晚于昨天）。已在排队的日子不重复登记；\n范围里有已锁定的月份时返回 409 COST_PERIOD_LOCKED。",
+        "operationId": "CostAccountService_SyncCostAccount",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SyncCostAccountResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 账号 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SyncCostAccountBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      }
+    },
+    "/api/v1/cost/account/{id}:test": {
+      "post": {
+        "summary": "TestCostAccount 用已保存的凭据向云厂商发一次只读的账单查询，核对凭据与权限。",
+        "operationId": "CostAccountService_TestCostAccount",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/TestCostAccountResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 账号 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/TestCostAccountBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      }
+    },
+    "/api/v1/cost/advisor/setting": {
+      "get": {
+        "summary": "GetCostAdvisorSetting 读取识别与提醒的设置。",
+        "operationId": "CostAdvisorService_GetCostAdvisorSetting",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetCostAdvisorSettingResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostAdvisorService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateCostAdvisorSetting 修改识别与提醒的设置；对列表与汇总立即生效。",
+        "operationId": "CostAdvisorService_UpdateCostAdvisorSetting",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateCostAdvisorSettingResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateCostAdvisorSettingRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostAdvisorService"
+        ]
+      }
+    },
+    "/api/v1/cost/alloc-rule": {
+      "get": {
+        "summary": "ListCostAllocRules 查询全部分摊规则（按优先级）。",
+        "operationId": "CostAllocationService_ListCostAllocRules",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostAllocRulesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostAllocationService"
+        ]
+      },
+      "post": {
+        "summary": "CreateCostAllocRule 新建分摊规则。至多 200 条。",
+        "operationId": "CostAllocationService_CreateCostAllocRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateCostAllocRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateCostAllocRuleRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostAllocationService"
+        ]
+      }
+    },
+    "/api/v1/cost/alloc-rule/{id}": {
+      "delete": {
+        "summary": "DeleteCostAllocRule 删除分摊规则。",
+        "operationId": "CostAllocationService_DeleteCostAllocRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteCostAllocRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 规则 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CostAllocationService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateCostAllocRule 修改分摊规则（整体替换）。",
+        "operationId": "CostAllocationService_UpdateCostAllocRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateCostAllocRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 规则 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateCostAllocRuleBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAllocationService"
+        ]
+      }
+    },
+    "/api/v1/cost/alloc-rule:preview": {
+      "post": {
+        "summary": "PreviewCostAllocRule 试算一条规则：不保存，返回它单独匹配到的资源数与最近 30 天的金额。",
+        "operationId": "CostAllocationService_PreviewCostAllocRule",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/PreviewCostAllocRuleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PreviewCostAllocRuleRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostAllocationService"
+        ]
+      }
+    },
+    "/api/v1/cost/breakdown:query": {
+      "post": {
+        "summary": "QueryCostBreakdown 一段日期内按一个维度的成本构成，附上一个等长周期的金额以便比较。",
+        "operationId": "CostReportService_QueryCostBreakdown",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/QueryCostBreakdownResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/QueryCostBreakdownRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
+    "/api/v1/cost/budget": {
+      "get": {
+        "summary": "ListCostBudgets 查询全部预算，附当月的已发生金额与月末预测。",
+        "operationId": "CostBudgetService_ListCostBudgets",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostBudgetsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostBudgetService"
+        ]
+      },
+      "post": {
+        "summary": "CreateCostBudget 新建预算。至多 200 个。",
+        "operationId": "CostBudgetService_CreateCostBudget",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateCostBudgetResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateCostBudgetRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostBudgetService"
+        ]
+      }
+    },
+    "/api/v1/cost/budget/{id}": {
+      "delete": {
+        "summary": "DeleteCostBudget 删除预算。",
+        "operationId": "CostBudgetService_DeleteCostBudget",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteCostBudgetResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 预算 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CostBudgetService"
+        ]
+      },
+      "put": {
+        "summary": "UpdateCostBudget 修改预算（整体替换）。",
+        "operationId": "CostBudgetService_UpdateCostBudget",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UpdateCostBudgetResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 预算 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdateCostBudgetBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostBudgetService"
+        ]
+      }
+    },
+    "/api/v1/cost/ci/{ciId}": {
+      "get": {
+        "summary": "GetCostOfCI 一个 CMDB 资源最近几个月的成本（供资源详情页展示）。",
+        "operationId": "CostReportService_GetCostOfCI",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetCostOfCIResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "ciId",
+            "description": "ci_id CMDB 资源 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "months",
+            "description": "months 最近几个月（1-12，缺省 6）。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
+    "/api/v1/cost/filter-option": {
+      "get": {
+        "summary": "ListCostFilterOptions 报表筛选项：本人可见范围内出现过的账号、产品、地域、项目、部门与币种。",
+        "operationId": "CostReportService_ListCostFilterOptions",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostFilterOptionsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
+    "/api/v1/cost/finding": {
+      "get": {
+        "summary": "ListCostFindings 查询到期或闲置的资源。",
+        "operationId": "CostAdvisorService_ListCostFindings",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostFindingsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "category",
+            "description": "category 类别：1 即将到期（按到期时间从近到远）/ 2 闲置（按近 30 天费用从高到低）。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "kind",
+            "description": "kind 闲置的具体类型（2 / 3 / 4），0 = 不限。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "status",
+            "description": "status 状态：1 待处理（缺省）/ 2 已忽略。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "keyword",
+            "description": "keyword 按资源名称或云厂商侧的资源 ID 模糊匹配，至多 64 字符。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "provider",
+            "description": "provider 云厂商标识，空 = 不限。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页条数，至多 100，缺省 20。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          }
+        ],
+        "tags": [
+          "CostAdvisorService"
+        ]
+      }
+    },
+    "/api/v1/cost/finding-summary": {
+      "get": {
+        "summary": "GetCostFindingSummary 到期与闲置的汇总数字。",
+        "operationId": "CostAdvisorService_GetCostFindingSummary",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetCostFindingSummaryResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostAdvisorService"
+        ]
+      }
+    },
+    "/api/v1/cost/finding/{id}/ignore": {
+      "post": {
+        "summary": "IgnoreCostFinding 忽略一条：不再计入汇总，也不再提醒；资源恢复正常后再次出现时重新开始。",
+        "operationId": "CostAdvisorService_IgnoreCostFinding",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/IgnoreCostFindingResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 条目 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/IgnoreCostFindingBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAdvisorService"
+        ]
+      }
+    },
+    "/api/v1/cost/finding/{id}/restore": {
+      "post": {
+        "summary": "RestoreCostFinding 取消忽略。",
+        "operationId": "CostAdvisorService_RestoreCostFinding",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RestoreCostFindingResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 条目 ID。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RestoreCostFindingBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAdvisorService"
+        ]
+      }
+    },
+    "/api/v1/cost/overview": {
+      "get": {
+        "summary": "GetCostOverview 某个月的概览：本月至今、上月同期、上月全月、月末预测、未分摊金额。",
+        "operationId": "CostReportService_GetCostOverview",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetCostOverviewResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "month",
+            "description": "month 月份（YYYY-MM），缺省为有数据的最近一个月。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "currency",
+            "description": "currency 币种，缺省取金额最大的那个。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
+    "/api/v1/cost/period": {
+      "get": {
+        "summary": "ListCostPeriods 最近 24 个已结束的月份及其锁定状态，附带锁定前该看的几项：缺口天数、对账不一致的账号数、\n排队中的拉取任务数、各币种的金额与未分摊金额。",
+        "operationId": "CostAllocationService_ListCostPeriods",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostPeriodsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostAllocationService"
+        ]
+      }
+    },
+    "/api/v1/cost/period/{month}:lock": {
+      "post": {
+        "summary": "LockCostPeriod 锁定一个已经结束的月份。分摊规则还在重算、或这个月还有拉取任务排队时返回 409 COST_PERIOD_BUSY；\n已经锁定返回 409 COST_PERIOD_LOCKED。有缺口或对账不一致不拦（由调用方在锁定前确认）。",
+        "operationId": "CostAllocationService_LockCostPeriod",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/LockCostPeriodResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "month",
+            "description": "month 月份（YYYY-MM），必须是已经结束的月份。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/LockCostPeriodBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAllocationService"
+        ]
+      }
+    },
+    "/api/v1/cost/period/{month}:unlock": {
+      "post": {
+        "summary": "UnlockCostPeriod 解锁一个月份：这个月重新接受重拉与导入，后台按当前的分摊规则把它的部门归属重算一遍。",
+        "operationId": "CostAllocationService_UnlockCostPeriod",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/UnlockCostPeriodResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "month",
+            "description": "month 月份（YYYY-MM）。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UnlockCostPeriodBody"
+            }
+          }
+        ],
+        "tags": [
+          "CostAllocationService"
+        ]
+      }
+    },
+    "/api/v1/cost/resource:export": {
+      "post": {
+        "summary": "ExportCostResources 导出资源成本：与 ListCostResources 同样的条件与数据范围，一次返回金额最高的至多 10000 个\n资源（不分页），超出时 truncated = true。每次导出记一条变更记录。",
+        "operationId": "CostReportService_ExportCostResources",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ExportCostResourcesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ExportCostResourcesRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
+    "/api/v1/cost/resource:query": {
+      "post": {
+        "summary": "ListCostResources 一段日期内各资源的成本（金额高的在前）。日期范围至多 92 天。",
+        "operationId": "CostReportService_ListCostResources",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostResourcesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ListCostResourcesRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
+    "/api/v1/cost/sync-task": {
+      "get": {
+        "summary": "ListCostSyncTasks 分页查询拉取任务（最近的在前）。",
+        "operationId": "CostAccountService_ListCostSyncTasks",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListCostSyncTasksResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "accountId",
+            "description": "account_id 账号过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "description": "status 状态过滤，可选。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "CostAccountService"
+        ]
+      }
+    },
+    "/api/v1/cost/trend:query": {
+      "post": {
+        "summary": "QueryCostTrend 一段日期内的成本走势（按天或按月），可按一个维度拆成多条线（金额最高的前几项，其余合并为「其它」）。",
+        "operationId": "CostReportService_QueryCostTrend",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/QueryCostTrendResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/QueryCostTrendRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CostReportService"
+        ]
+      }
+    },
+    "/api/v1/cost/view-all": {
+      "get": {
+        "summary": "CheckCostViewAll 持有本接口权限即可查看全部成本（不受部门范围限制）。接口本身只返回空对象。",
+        "operationId": "CostReportService_CheckCostViewAll",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CheckCostViewAllResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "tags": [
+          "CostReportService"
         ]
       }
     },
@@ -26229,7 +27667,7 @@
           "200": {
             "description": "A successful response.",
             "schema": {
-              "$ref": "#/definitions/ListEventsResponse"
+              "$ref": "#/definitions/notify.v1.ListEventsResponse"
             }
           },
           "default": {
@@ -31859,6 +33297,13 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "unmask",
+            "description": "unmask 只看查看未脱敏内容的查询，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           },
           {
             "name": "op",
@@ -38099,6 +39544,10 @@
         }
       }
     },
+    "CheckCostViewAllResponse": {
+      "type": "object",
+      "title": "CheckCostViewAllResponse 是「查看全部成本」权限标记接口的响应。"
+    },
     "CheckDebugContainerResponse": {
       "type": "object",
       "title": "CheckDebugContainerResponse 调试容器权限检查响应。"
@@ -42862,6 +44311,817 @@
       },
       "title": "CordonNodeRequest 停止或恢复节点调度请求。"
     },
+    "CostAccount": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/CostAccountSpec",
+          "title": "spec 内容。"
+        },
+        "hasSecret": {
+          "type": "boolean",
+          "title": "has_secret 是否已保存密钥。"
+        },
+        "lastStatus": {
+          "type": "integer",
+          "format": "int32",
+          "title": "last_status 最近一次拉取：0 从未 / 1 成功 / 2 失败。"
+        },
+        "lastError": {
+          "type": "string",
+          "title": "last_error 最近一次失败的原因。"
+        },
+        "lastSyncTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "last_sync_time 最近一次拉取完成的时间。"
+        },
+        "nextSyncTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "next_sync_time 下一次例行拉取的时间（未调度时为空）。"
+        },
+        "lastBillDay": {
+          "type": "string",
+          "title": "last_bill_day 已入库的最新计费日（YYYY-MM-DD，没有数据时为空）。"
+        },
+        "pendingTasks": {
+          "type": "string",
+          "format": "int64",
+          "title": "pending_tasks 排队中的拉取任务数。"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time / update_time 创建与最近修改时间。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "missingDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "missing_days 缺口：从 sync_from 到前天，还没有成功入库过的计费日数（只统计启用的、按接口拉取的账号）。\n近 62 天内的缺口由后台自动补拉；更早的需要手动重拉。"
+        },
+        "missingFirst": {
+          "type": "string",
+          "title": "missing_first / missing_last 最早与最晚的缺口计费日（YYYY-MM-DD，没有缺口时为空）。"
+        },
+        "missingLast": {
+          "type": "string"
+        }
+      },
+      "title": "CostAccount 账单账号。"
+    },
+    "CostAccountSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 名称，1-64 字符，全局唯一。"
+        },
+        "provider": {
+          "type": "string",
+          "title": "provider 云厂商：aliyun / tencent 按接口拉取；file 只接受账单文件导入。创建后不可修改。"
+        },
+        "accessKeyId": {
+          "type": "string",
+          "title": "access_key_id AccessKey ID（阿里云）/ SecretId（腾讯云）；file 账号留空。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency 账单币种（ISO 4217，大写三位），缺省 CNY。创建后不可修改。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用（停用后不再例行拉取，已有数据保留）。"
+        },
+        "description": {
+          "type": "string",
+          "title": "description 备注，至多 255 字符。"
+        },
+        "syncFrom": {
+          "type": "string",
+          "title": "sync_from 最早拉取的计费日（YYYY-MM-DD），缺省为上个月 1 日；至多回溯 24 个月。创建后不可修改。"
+        }
+      },
+      "title": "CostAccountSpec 账单账号的可编辑内容。"
+    },
+    "CostAdvisorSetting": {
+      "type": "object",
+      "properties": {
+        "expireDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": "expire_days 到期提醒的提前天数（1-90，至多 5 档）：资源在最大的那一档之内到期就列出来，每越过一档提醒一次。"
+        },
+        "idleDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "idle_days 闲置的观察天数（0-90）：连续闲置满这么多天才列出来并提醒；0 = 发现即列出。"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": "kinds 启用的类型（1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机）；没列出的类型不展示也不提醒。"
+        },
+        "notify": {
+          "type": "boolean",
+          "title": "notify 是否发送每日提醒。"
+        },
+        "notifyUserIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "notify_user_ids 提醒的对象（用户 ID，至多 20 个）；为空时交给通知路由决定。"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号（修改时带回）。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 最近修改时间。"
+        }
+      },
+      "title": "CostAdvisorSetting 识别与提醒的设置。"
+    },
+    "CostAllocCondition": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "title": "field 匹配的属性：account（账单账号 ID）、sub_account（子账号）、service（产品代码）、region（地域）、\nproject（云上的项目 / 资源组）、resource_id、resource_name、tag（云标签，需给 key）、ci_env（关联 CMDB 资源的环境）、\nci_owner（负责人）、ci_tag（CMDB 标签）、ci_model（CMDB 资源类型）。"
+        },
+        "key": {
+          "type": "string",
+          "title": "key 云标签的键（field = tag 时必填，其余留空）。"
+        },
+        "op": {
+          "type": "string",
+          "title": "op 比较方式：in（等于其中之一）、prefix（以其中之一开头）、exists（有值；不需要 values）。"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "values 取值（in / prefix 至少一个，至多 100 个；区分大小写）。"
+        }
+      },
+      "title": "CostAllocCondition 一个匹配条件。"
+    },
+    "CostAllocRule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/CostAllocRuleSpec",
+          "title": "spec 内容。"
+        },
+        "deptName": {
+          "type": "string",
+          "title": "dept_name 部门名称（部门已删除时为空）。"
+        },
+        "resourceCount": {
+          "type": "string",
+          "format": "int64",
+          "title": "resource_count 当前归在这条规则下的资源数。"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 最近修改时间。"
+        }
+      },
+      "title": "CostAllocRule 分摊规则。"
+    },
+    "CostAllocRuleSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 名称，1-64 字符，全局唯一。"
+        },
+        "priority": {
+          "type": "integer",
+          "format": "int32",
+          "title": "priority 优先级，1-10000，数值小的先匹配；相同时按创建时间。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostAllocCondition"
+          },
+          "title": "conditions 匹配条件，1-10 个，全部满足才命中。"
+        },
+        "deptId": {
+          "type": "string",
+          "title": "dept_id 命中后归到的部门。"
+        },
+        "description": {
+          "type": "string",
+          "title": "description 备注，至多 255 字符。"
+        }
+      },
+      "title": "CostAllocRuleSpec 分摊规则的可编辑内容。"
+    },
+    "CostBreakdownItem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "title": "key 维度取值；name 展示名。"
+        },
+        "name": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "string",
+          "title": "amount 本期金额；prev_amount 上一个等长周期的金额。"
+        },
+        "prevAmount": {
+          "type": "string"
+        }
+      },
+      "title": "CostBreakdownItem 成本构成里的一项。"
+    },
+    "CostBudget": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "spec": {
+          "$ref": "#/definitions/CostBudgetSpec",
+          "title": "spec 内容。"
+        },
+        "scopeName": {
+          "type": "string",
+          "title": "scope_name 范围的展示名（账号名 / 部门名；对象已删除时为空）。"
+        },
+        "month": {
+          "type": "string",
+          "title": "month 统计的月份（YYYY-MM，当前月）；data_day 数据截至的计费日。"
+        },
+        "dataDay": {
+          "type": "string"
+        },
+        "spent": {
+          "type": "string",
+          "title": "spent 当月已发生的应付金额；forecast 月末预测。"
+        },
+        "forecast": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "update_time 最近修改时间。"
+        }
+      },
+      "title": "CostBudget 预算。"
+    },
+    "CostBudgetSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name 名称，1-64 字符，全局唯一。"
+        },
+        "scopeKind": {
+          "type": "integer",
+          "format": "int32",
+          "title": "scope_kind 范围：1 全部 / 2 账单账号 / 3 部门（含下级部门）。"
+        },
+        "scopeId": {
+          "type": "string",
+          "title": "scope_id 账号 ID 或部门 ID（scope_kind = 1 时留空）。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency 币种（ISO 4217），缺省 CNY；只统计该币种的账单。"
+        },
+        "amount": {
+          "type": "string",
+          "title": "amount 月度额度（十进制文本，大于 0，至多 6 位小数）。"
+        },
+        "thresholds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": "thresholds 告警阈值（占预算的百分比，1-1000，至多 5 档），缺省 80 与 100。"
+        },
+        "forecast": {
+          "type": "boolean",
+          "title": "forecast 按当前速度预测月末超出预算时是否也通知。"
+        },
+        "notifyUserIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "notify_user_ids 通知对象（用户 ID，至多 20 个）；为空时交给通知路由决定。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用。"
+        },
+        "description": {
+          "type": "string",
+          "title": "description 备注，至多 255 字符。"
+        }
+      },
+      "title": "CostBudgetSpec 预算的可编辑内容。"
+    },
+    "CostFilter": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 币种；缺省取金额最大的那个币种。"
+        },
+        "metric": {
+          "type": "integer",
+          "format": "int32",
+          "title": "metric 金额口径：1 应付金额（缺省）/ 2 目录价金额。"
+        },
+        "accountIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "account_ids 账单账号。"
+        },
+        "serviceCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "service_codes 产品代码。"
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "regions 地域。"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "projects 云上的项目 / 资源组。"
+        },
+        "deptIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "dept_ids 归属部门（各自含下级部门）。"
+        },
+        "unallocated": {
+          "type": "boolean",
+          "title": "unallocated 只看未分摊的成本（与 dept_ids 互斥；需要「查看全部成本」）。"
+        }
+      },
+      "title": "CostFilter 报表的筛选条件；各项之间是「且」，同一项内是「或」。"
+    },
+    "CostFinding": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "kind": {
+          "type": "integer",
+          "format": "int32",
+          "title": "kind 类型：1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机。"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32",
+          "title": "status 状态：1 待处理 / 2 已忽略。"
+        },
+        "ciId": {
+          "type": "string",
+          "title": "ci_id CMDB 资源 ID。"
+        },
+        "ciName": {
+          "type": "string",
+          "title": "ci_name 资源名称。"
+        },
+        "modelCode": {
+          "type": "string",
+          "title": "model_code 资源模型编码（cloud_host / cloud_database / cloud_disk / cloud_eip）。"
+        },
+        "provider": {
+          "type": "string",
+          "title": "provider 云厂商标识（与 CMDB 资源的 provider 属性一致，可能为空）。"
+        },
+        "region": {
+          "type": "string",
+          "title": "region 地域。"
+        },
+        "externalId": {
+          "type": "string",
+          "title": "external_id 云厂商侧的资源 ID。"
+        },
+        "env": {
+          "type": "string",
+          "title": "env 环境。"
+        },
+        "owner": {
+          "type": "string",
+          "title": "owner 负责人。"
+        },
+        "state": {
+          "type": "string",
+          "title": "state 云厂商返回的状态原文。"
+        },
+        "chargeType": {
+          "type": "string",
+          "title": "charge_type 付费方式：prepaid / postpaid / spot / other，未知为空。"
+        },
+        "expireTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "expire_time 到期时间（只有「即将到期」有）。"
+        },
+        "daysLeft": {
+          "type": "integer",
+          "format": "int32",
+          "title": "days_left 距到期还有几天（按自然日：今天到期为 0，明天为 1；负数 = 已经过期几天）。只有「即将到期」有意义。"
+        },
+        "firstSeenTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "first_seen_time 第一次发现的时间。"
+        },
+        "idleDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "idle_days 已经持续闲置几天（从第一次发现算起）。只有闲置类有意义。"
+        },
+        "hasCost": {
+          "type": "boolean",
+          "title": "has_cost 账单里是否找得到这个资源；找不到时 monthly_cost 没有意义。"
+        },
+        "monthlyCost": {
+          "type": "string",
+          "title": "monthly_cost 账单里这个资源近 30 天的应付金额（十进制文本）。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency 币种。"
+        },
+        "deptId": {
+          "type": "string",
+          "title": "dept_id 归属部门（分摊规则算出来的；未分摊或账单里没有这个资源时为空）。"
+        },
+        "deptName": {
+          "type": "string",
+          "title": "dept_name 归属部门名称。"
+        },
+        "ignoreReason": {
+          "type": "string",
+          "title": "ignore_reason 忽略原因。"
+        },
+        "ignoreTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "ignore_time 忽略时间。"
+        }
+      },
+      "title": "CostFinding 一条到期或闲置的资源。"
+    },
+    "CostIdleKindCount": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "integer",
+          "format": "int32",
+          "title": "kind 类型（2 / 3 / 4）。"
+        },
+        "count": {
+          "type": "string",
+          "format": "int64",
+          "title": "count 待处理的数量。"
+        }
+      },
+      "title": "CostIdleKindCount 一类闲置资源的数量。"
+    },
+    "CostMonthCheck": {
+      "type": "object",
+      "properties": {
+        "billingMonth": {
+          "type": "string",
+          "title": "billing_month 月份（YYYY-MM）。"
+        },
+        "providerTotal": {
+          "type": "string",
+          "title": "provider_total 云厂商给出的整月应付金额（十进制文本；取不到时为空）。"
+        },
+        "lineTotal": {
+          "type": "string",
+          "title": "line_total 本平台明细合计。"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32",
+          "title": "status 1 一致 / 2 不一致 / 3 无法核对。"
+        },
+        "message": {
+          "type": "string",
+          "title": "message 说明。"
+        },
+        "checkTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "check_time 核对时间。"
+        }
+      },
+      "title": "CostMonthCheck 一个月的对账结果。"
+    },
+    "CostOption": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "title": "key 取值；name 展示名。"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "title": "CostOption 一个筛选项。"
+    },
+    "CostPeriod": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "title": "month 月份（YYYY-MM）。"
+        },
+        "locked": {
+          "type": "boolean",
+          "title": "locked 是否已锁定。"
+        },
+        "lockTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "lock_time 锁定时间；note 锁定说明。"
+        },
+        "note": {
+          "type": "string"
+        },
+        "missingDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "missing_days 这个月里还没有成功入库的计费日数（各启用的、按接口拉取的账号相加）。"
+        },
+        "mismatchAccounts": {
+          "type": "integer",
+          "format": "int32",
+          "title": "mismatch_accounts 月度对账不一致的账号数。"
+        },
+        "pendingTasks": {
+          "type": "integer",
+          "format": "int32",
+          "title": "pending_tasks 这个月还在排队的拉取任务数（大于 0 时不能锁定）。"
+        },
+        "totals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostPeriodTotal"
+          },
+          "title": "totals 各币种的金额（没有账单的月份为空）。"
+        }
+      },
+      "title": "CostPeriod 一个账期（月份）。"
+    },
+    "CostPeriodTotal": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 币种。"
+        },
+        "billedCost": {
+          "type": "string",
+          "title": "billed_cost 应付金额合计（十进制文本）。"
+        },
+        "unallocated": {
+          "type": "string",
+          "title": "unallocated 其中未分摊的金额。"
+        }
+      },
+      "title": "CostPeriodTotal 一个月里一个币种的金额。"
+    },
+    "CostPoint": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string",
+          "title": "period 计费日（YYYY-MM-DD）或月份（YYYY-MM）。"
+        },
+        "amount": {
+          "type": "string",
+          "title": "amount 金额（十进制文本）。"
+        }
+      },
+      "title": "CostPoint 一个时间点的金额。"
+    },
+    "CostResource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 成本域里的资源标识。"
+        },
+        "accountId": {
+          "type": "string",
+          "title": "account_id / account_name 账单账号。"
+        },
+        "accountName": {
+          "type": "string"
+        },
+        "serviceCode": {
+          "type": "string",
+          "title": "service_code / service_name 产品。"
+        },
+        "serviceName": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string",
+          "title": "region 地域；project 云上的项目 / 资源组。"
+        },
+        "project": {
+          "type": "string"
+        },
+        "resourceId": {
+          "type": "string",
+          "title": "resource_id / resource_name 云厂商侧的资源标识与名称（不落到具体资源的费用为空）。"
+        },
+        "resourceName": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "tags 云标签。"
+        },
+        "ciId": {
+          "type": "string",
+          "title": "ci_id 关联的 CMDB 资源（没匹配上为空）。"
+        },
+        "deptId": {
+          "type": "string",
+          "title": "dept_id / dept_name 归属部门（未分摊为空）；rule_name 命中的分摊规则。查询范围跨已锁定与未锁定的月份、\n而资源在两边的归属不同时，同一个资源按归属各占一行。"
+        },
+        "deptName": {
+          "type": "string"
+        },
+        "ruleName": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "string",
+          "title": "amount 范围内的金额（十进制文本）。"
+        }
+      },
+      "title": "CostResource 一个资源在查询范围内的成本。"
+    },
+    "CostSeries": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "title": "key 维度取值（账号 ID、产品代码、部门 ID……）；总线为空串，合并项为 \"__other__\"。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 展示名。"
+        },
+        "total": {
+          "type": "string",
+          "title": "total 整个范围内的合计。"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostPoint"
+          },
+          "title": "points 各时间点（范围内每个时间点都有，没有费用的为 0）。"
+        }
+      },
+      "title": "CostSeries 走势图里的一条线。"
+    },
+    "CostSyncTask": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "accountId": {
+          "type": "string",
+          "title": "account_id / account_name 账单账号。"
+        },
+        "accountName": {
+          "type": "string"
+        },
+        "billingDay": {
+          "type": "string",
+          "title": "billing_day 计费日（YYYY-MM-DD）。"
+        },
+        "reason": {
+          "type": "integer",
+          "format": "int32",
+          "title": "reason 来由：1 例行 / 2 月结重拉 / 3 首次回填 / 4 手动重拉 / 5 补缺（后台自动补拉缺口）。"
+        },
+        "status": {
+          "type": "integer",
+          "format": "int32",
+          "title": "status 1 待处理 / 2 完成 / 3 失败。"
+        },
+        "attempts": {
+          "type": "integer",
+          "format": "int32",
+          "title": "attempts 已尝试次数。"
+        },
+        "lastError": {
+          "type": "string",
+          "title": "last_error 最近一次失败的原因。"
+        },
+        "lineCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "line_count 入库的明细行数。"
+        },
+        "billedCost": {
+          "type": "string",
+          "title": "billed_cost 当天应付金额合计（十进制文本）。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time / done_time 登记与结束时间。"
+        },
+        "doneTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "CostSyncTask 一个计费日的拉取任务。"
+    },
     "CreateActionItemTicketBody": {
       "type": "object",
       "properties": {
@@ -43587,6 +45847,70 @@
         }
       },
       "title": "CreateClusterResponse 登记集群响应。"
+    },
+    "CreateCostAccountRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/CostAccountSpec",
+          "title": "spec 内容。"
+        },
+        "secret": {
+          "type": "string",
+          "title": "secret AccessKey Secret / SecretKey；按接口拉取的账号必填，file 账号不填。"
+        }
+      },
+      "title": "CreateCostAccountRequest 是新建账单账号的请求。"
+    },
+    "CreateCostAccountResponse": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "$ref": "#/definitions/CostAccount",
+          "title": "account 新建的账号。"
+        }
+      },
+      "title": "CreateCostAccountResponse 是新建账单账号的响应。"
+    },
+    "CreateCostAllocRuleRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/CostAllocRuleSpec",
+          "title": "spec 内容。"
+        }
+      },
+      "title": "CreateCostAllocRuleRequest 是新建分摊规则的请求。"
+    },
+    "CreateCostAllocRuleResponse": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "$ref": "#/definitions/CostAllocRule",
+          "title": "rule 新建的规则。"
+        }
+      },
+      "title": "CreateCostAllocRuleResponse 是新建分摊规则的响应。"
+    },
+    "CreateCostBudgetRequest": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/CostBudgetSpec",
+          "title": "spec 内容。"
+        }
+      },
+      "title": "CreateCostBudgetRequest 是新建预算的请求。"
+    },
+    "CreateCostBudgetResponse": {
+      "type": "object",
+      "properties": {
+        "budget": {
+          "$ref": "#/definitions/CostBudget",
+          "title": "budget 新建的预算。"
+        }
+      },
+      "title": "CreateCostBudgetResponse 是新建预算的响应。"
     },
     "CreateDatasourceRequest": {
       "type": "object",
@@ -45748,6 +48072,18 @@
       "type": "object",
       "title": "DeleteConversationResponse 删除会话响应。"
     },
+    "DeleteCostAccountResponse": {
+      "type": "object",
+      "title": "DeleteCostAccountResponse 是删除账单账号的响应。"
+    },
+    "DeleteCostAllocRuleResponse": {
+      "type": "object",
+      "title": "DeleteCostAllocRuleResponse 是删除分摊规则的响应。"
+    },
+    "DeleteCostBudgetResponse": {
+      "type": "object",
+      "title": "DeleteCostBudgetResponse 是删除预算的响应。"
+    },
     "DeleteDatasourceResponse": {
       "type": "object",
       "title": "DeleteDatasourceResponse 删除数据源响应。"
@@ -47192,6 +49528,69 @@
       },
       "title": "EvalQueryDetail 一次评估中一条查询的执行情况。"
     },
+    "Event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 记录 ID（UUIDv7）。"
+        },
+        "module": {
+          "type": "string",
+          "title": "module 模块码（ListModules 里的一个；清单之外的码是已下线模块留下的历史记录）。"
+        },
+        "objectType": {
+          "type": "string",
+          "title": "object_type 对象类型码（模块声明的一种）。"
+        },
+        "objectId": {
+          "type": "string",
+          "title": "object_id 对象标识：主键或业务编码。"
+        },
+        "objectName": {
+          "type": "string",
+          "title": "object_name 对象名称（当时的快照）；可能为空。"
+        },
+        "scope": {
+          "type": "string",
+          "title": "scope 对象所属的上一级（如值班组 ID、模型编码、插件分组）；可能为空。"
+        },
+        "action": {
+          "type": "string",
+          "title": "action 动作码（模块声明的一种）。"
+        },
+        "summary": {
+          "type": "string",
+          "title": "summary 一句话描述；可能为空。"
+        },
+        "detail": {
+          "type": "object",
+          "title": "detail 变更明细：改动前后的内容通常是 {\"before\": {...}, \"after\": {...}}，只含变化的键；凭据类字段已打码。"
+        },
+        "operatorId": {
+          "type": "string",
+          "title": "operator_id 操作人用户 ID；后台任务产生的记录为空。"
+        },
+        "operatorName": {
+          "type": "string",
+          "title": "operator_name 操作人登录名（当时的快照）。"
+        },
+        "clientIp": {
+          "type": "string",
+          "title": "client_ip 来源 IP；可能为空。"
+        },
+        "requestId": {
+          "type": "string",
+          "title": "request_id 请求 ID：等于那次调用在操作日志里的日志 ID，据此可以找回是哪次接口调用；可能为空。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 发生时间。"
+        }
+      },
+      "title": "Event 一条变更记录。"
+    },
     "EventDetail": {
       "type": "object",
       "properties": {
@@ -47426,6 +49825,50 @@
           }
         }
       }
+    },
+    "ExportCostResourcesRequest": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "title": "start 起始计费日（YYYY-MM-DD，含）。"
+        },
+        "end": {
+          "type": "string",
+          "title": "end 结束计费日（YYYY-MM-DD，含）；至多 92 天。"
+        },
+        "filter": {
+          "$ref": "#/definitions/CostFilter",
+          "title": "filter 筛选条件。"
+        },
+        "keyword": {
+          "type": "string",
+          "title": "keyword 资源标识 / 资源名称模糊匹配，可选。"
+        }
+      },
+      "title": "ExportCostResourcesRequest 是导出资源成本的请求。"
+    },
+    "ExportCostResourcesResponse": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 本次统计的币种。"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostResource"
+          },
+          "title": "items 资源列表（金额高的在前，至多 10000 个）。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "title": "truncated 符合条件的资源超过 10000 个，只返回了金额最高的那部分。"
+        }
+      },
+      "title": "ExportCostResourcesResponse 是导出资源成本的响应。"
     },
     "ExportRulesRequest": {
       "type": "object",
@@ -48754,6 +51197,175 @@
         }
       },
       "title": "GetClusterResponse 集群详情响应。"
+    },
+    "GetCostAccountResponse": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "$ref": "#/definitions/CostAccount",
+          "title": "account 账号。"
+        }
+      },
+      "title": "GetCostAccountResponse 是查询账单账号详情的响应。"
+    },
+    "GetCostAdvisorSettingResponse": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "$ref": "#/definitions/CostAdvisorSetting",
+          "title": "setting 当前设置。"
+        }
+      },
+      "title": "GetCostAdvisorSettingResponse 是读取设置的响应。"
+    },
+    "GetCostFindingSummaryResponse": {
+      "type": "object",
+      "properties": {
+        "expiring": {
+          "type": "string",
+          "format": "int64",
+          "title": "expiring 即将到期（含已过期）的资源数。"
+        },
+        "expiringSoon": {
+          "type": "string",
+          "format": "int64",
+          "title": "expiring_soon 其中 7 天内到期的。"
+        },
+        "expired": {
+          "type": "string",
+          "format": "int64",
+          "title": "expired 其中已经过期的。"
+        },
+        "idle": {
+          "type": "string",
+          "format": "int64",
+          "title": "idle 闲置的资源数。"
+        },
+        "idleKinds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostIdleKindCount"
+          },
+          "title": "idle_kinds 各类闲置资源的数量。"
+        },
+        "idleCost": {
+          "type": "string",
+          "title": "idle_cost 闲置资源近 30 天的费用合计（只统计 currency 这个币种的；十进制文本）。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency idle_cost 的币种（闲置资源里费用最高的那个币种；没有费用数据时为空）。"
+        },
+        "observing": {
+          "type": "string",
+          "format": "int64",
+          "title": "observing 已经发现、但还没满观察天数的闲置资源数（暂不列出）。"
+        },
+        "ignored": {
+          "type": "string",
+          "format": "int64",
+          "title": "ignored 已忽略的条目数。"
+        },
+        "lastScanTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "last_scan_time 最近一次扫描完成的时间；还没有扫描过时为空。"
+        },
+        "restricted": {
+          "type": "boolean",
+          "title": "restricted 调用者是否只能看到本人部门名下的资源。"
+        }
+      },
+      "title": "GetCostFindingSummaryResponse 是查询汇总的响应。只统计待处理的、在调用者数据范围内的条目。"
+    },
+    "GetCostOfCIResponse": {
+      "type": "object",
+      "properties": {
+        "linked": {
+          "type": "boolean",
+          "title": "linked 账单里是否有资源关联到了这个 CMDB 资源。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency 币种。"
+        },
+        "months": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostPoint"
+          },
+          "title": "months 各月的应付金额（旧的在前，没有费用的月份为 0）。"
+        },
+        "total": {
+          "type": "string",
+          "title": "total 合计。"
+        }
+      },
+      "title": "GetCostOfCIResponse 是查询 CMDB 资源成本的响应。"
+    },
+    "GetCostOverviewResponse": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "title": "month 月份（YYYY-MM）。"
+        },
+        "currency": {
+          "type": "string",
+          "title": "currency 本次统计的币种；currencies 可选的币种。"
+        },
+        "currencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dataDay": {
+          "type": "string",
+          "title": "data_day 数据截至的计费日（YYYY-MM-DD；没有数据时为空）。"
+        },
+        "monthToDate": {
+          "type": "string",
+          "title": "month_to_date 本月至 data_day 的应付金额。"
+        },
+        "prevSamePeriod": {
+          "type": "string",
+          "title": "prev_same_period 上个月同样天数内的应付金额。"
+        },
+        "prevMonthTotal": {
+          "type": "string",
+          "title": "prev_month_total 上个月全月的应付金额。"
+        },
+        "forecast": {
+          "type": "string",
+          "title": "forecast 按最近 7 天的日均预测的月末金额（已结束的月份等于 month_to_date）。"
+        },
+        "unallocated": {
+          "type": "string",
+          "title": "unallocated 本月至今未分摊的金额（没有「查看全部成本」时为空）。"
+        },
+        "restricted": {
+          "type": "boolean",
+          "title": "restricted 本人只能看到部门范围内的成本。"
+        },
+        "failedAccounts": {
+          "type": "integer",
+          "format": "int32",
+          "title": "failed_accounts 最近一次拉取失败的账单账号数（没有「查看全部成本」时为 0）。"
+        },
+        "missingDays": {
+          "type": "integer",
+          "format": "int32",
+          "title": "missing_days 这个月里还没有成功入库的计费日数（各启用的、按接口拉取的账号相加；只算前天及以前的日子）。\n大于 0 时这个月的数字不完整、偏低。"
+        },
+        "locked": {
+          "type": "boolean",
+          "title": "locked 这个月的账期已锁定（数字与部门归属不再变化）。"
+        }
+      },
+      "title": "GetCostOverviewResponse 是查询成本概览的响应。"
     },
     "GetCurrentDutyResponse": {
       "type": "object",
@@ -51201,6 +53813,20 @@
       },
       "title": "IdentityProviderConfig 身份源的非密钥配置；各类型只用到其中一部分字段，其余留空。"
     },
+    "IgnoreCostFindingBody": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "title": "reason 忽略原因，至多 255 字符。"
+        }
+      },
+      "title": "IgnoreCostFindingRequest 是忽略一条的请求。"
+    },
+    "IgnoreCostFindingResponse": {
+      "type": "object",
+      "title": "IgnoreCostFindingResponse 是忽略一条的响应。"
+    },
     "ImpactNode": {
       "type": "object",
       "properties": {
@@ -51292,6 +53918,54 @@
         }
       },
       "title": "ImportCIsResponse 导入响应。"
+    },
+    "ImportCostBillBody": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "format": "byte",
+          "title": "content 文件内容（CSV，UTF-8，至多 32 MiB）。列名按 FOCUS 规范：必需 ChargePeriodStart、BilledCost、BillingCurrency、\nServiceName；可选 ListCost、ResourceId、ResourceName、RegionId、SubAccountId、ChargeCategory、PricingCategory、Tags、\nx_Project。"
+        },
+        "dryRun": {
+          "type": "boolean",
+          "title": "dry_run 只校验并返回统计，不写入。"
+        }
+      },
+      "title": "ImportCostBillRequest 是导入账单文件的请求。"
+    },
+    "ImportCostBillResponse": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "string",
+          "format": "int64",
+          "title": "rows 文件里的数据行数。"
+        },
+        "days": {
+          "type": "integer",
+          "format": "int32",
+          "title": "days 涉及的计费日数。"
+        },
+        "start": {
+          "type": "string",
+          "title": "start 文件里最早的计费日（YYYY-MM-DD）。"
+        },
+        "end": {
+          "type": "string",
+          "title": "end 文件里最晚的计费日（YYYY-MM-DD）。"
+        },
+        "lines": {
+          "type": "string",
+          "format": "int64",
+          "title": "lines 归并后入库的明细行数。"
+        },
+        "billedCost": {
+          "type": "string",
+          "title": "billed_cost 应付金额合计（十进制文本）。"
+        }
+      },
+      "title": "ImportCostBillResponse 是导入账单文件的响应。"
     },
     "ImportRelation": {
       "type": "object",
@@ -55130,6 +57804,250 @@
       },
       "title": "ListConversationsResponse 分页查询会话响应。"
     },
+    "ListCostAccountsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostAccount"
+          },
+          "title": "items 账号列表。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListCostAccountsResponse 是查询账单账号列表的响应。"
+    },
+    "ListCostAllocRulesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostAllocRule"
+          },
+          "title": "items 规则（按优先级）。"
+        },
+        "applying": {
+          "type": "boolean",
+          "title": "applying 规则有改动、后台还在重算归属（报表里的部门归属暂时是旧的）。"
+        },
+        "appliedTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "applied_time 最近一次重算完成的时间。"
+        },
+        "unallocatedResources": {
+          "type": "string",
+          "format": "int64",
+          "title": "unallocated_resources 当前未分摊的资源数。"
+        }
+      },
+      "title": "ListCostAllocRulesResponse 是查询分摊规则的响应。"
+    },
+    "ListCostBudgetsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostBudget"
+          },
+          "title": "items 预算列表（按名称）。"
+        }
+      },
+      "title": "ListCostBudgetsResponse 是查询预算的响应。"
+    },
+    "ListCostFilterOptionsResponse": {
+      "type": "object",
+      "properties": {
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostOption"
+          },
+          "title": "accounts 账单账号（没有「查看全部成本」时为空）。"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostOption"
+          },
+          "title": "services 产品；regions 地域；projects 项目。"
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "depts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostOption"
+          },
+          "title": "depts 可见的部门。"
+        },
+        "currencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "currencies 币种。"
+        },
+        "restricted": {
+          "type": "boolean",
+          "title": "restricted 本人只能看到部门范围内的成本。"
+        }
+      },
+      "title": "ListCostFilterOptionsResponse 是查询成本筛选项的响应。"
+    },
+    "ListCostFindingsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostFinding"
+          },
+          "title": "items 本页的条目。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 符合条件的总数。"
+        }
+      },
+      "title": "ListCostFindingsResponse 是查询到期或闲置资源的响应。"
+    },
+    "ListCostMonthChecksResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostMonthCheck"
+          },
+          "title": "items 各月结果。"
+        }
+      },
+      "title": "ListCostMonthChecksResponse 是查询月度对账的响应。"
+    },
+    "ListCostPeriodsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostPeriod"
+          },
+          "title": "items 各月（最近的在前）。"
+        },
+        "applying": {
+          "type": "boolean",
+          "title": "applying 分摊规则有改动、后台还在重算归属（此时不能锁定）。"
+        },
+        "lockedCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "locked_count 已锁定的月份总数（含 24 个月以前的）。"
+        }
+      },
+      "title": "ListCostPeriodsResponse 是查询成本账期的响应。"
+    },
+    "ListCostResourcesRequest": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "title": "start 起始计费日（YYYY-MM-DD，含）。"
+        },
+        "end": {
+          "type": "string",
+          "title": "end 结束计费日（YYYY-MM-DD，含）；至多 92 天。"
+        },
+        "filter": {
+          "$ref": "#/definitions/CostFilter",
+          "title": "filter 筛选条件。"
+        },
+        "keyword": {
+          "type": "string",
+          "title": "keyword 资源标识 / 资源名称模糊匹配，可选。"
+        },
+        "page": {
+          "type": "string",
+          "format": "int64",
+          "title": "page 页码，从 1 开始。"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int32",
+          "title": "page_size 每页数量，1-100。"
+        }
+      },
+      "title": "ListCostResourcesRequest 是查询资源成本的请求。"
+    },
+    "ListCostResourcesResponse": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 本次统计的币种。"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostResource"
+          },
+          "title": "items 资源列表。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 符合条件的资源数。"
+        }
+      },
+      "title": "ListCostResourcesResponse 是查询资源成本的响应。"
+    },
+    "ListCostSyncTasksResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostSyncTask"
+          },
+          "title": "items 任务列表。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListCostSyncTasksResponse 是查询拉取任务的响应。"
+    },
     "ListDatasourceOptionsResponse": {
       "type": "object",
       "properties": {
@@ -55351,25 +58269,6 @@
         }
       },
       "title": "ListEscalationsResponse 分页查询升级策略响应。"
-    },
-    "ListEventsResponse": {
-      "type": "object",
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "$ref": "#/definitions/NotifyEvent"
-          },
-          "title": "items 当前页数据。"
-        },
-        "total": {
-          "type": "string",
-          "format": "int64",
-          "title": "total 总数。"
-        }
-      },
-      "title": "ListEventsResponse 分页查询事件响应。"
     },
     "ListExecSessionsResponse": {
       "type": "object",
@@ -56349,6 +59248,20 @@
       },
       "title": "ListModelsResponse 分页查询资源类型响应。"
     },
+    "ListModulesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/Module"
+          },
+          "title": "items 全部模块，按模块码升序。"
+        }
+      },
+      "title": "ListModulesResponse 查询模块清单响应。"
+    },
     "ListMonitorChangeMarksResponse": {
       "type": "object",
       "properties": {
@@ -57317,6 +60230,27 @@
         }
       }
     },
+    "LockCostPeriodBody": {
+      "type": "object",
+      "properties": {
+        "note": {
+          "type": "string",
+          "title": "note 锁定说明，至多 255 字符。"
+        }
+      },
+      "title": "LockCostPeriodRequest 是锁定成本账期的请求。"
+    },
+    "LockCostPeriodResponse": {
+      "type": "object",
+      "properties": {
+        "resources": {
+          "type": "string",
+          "format": "int64",
+          "title": "resources 归属被定格的资源数（当月有费用的资源）。"
+        }
+      },
+      "title": "LockCostPeriodResponse 是锁定成本账期的响应。"
+    },
     "LogField": {
       "type": "object",
       "properties": {
@@ -58006,6 +60940,64 @@
         }
       },
       "title": "ModelStat 一个模型的用量。"
+    },
+    "Module": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 模块码。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 模块显示名。"
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ModuleObject"
+          },
+          "title": "objects 模块里会出现的对象类型。"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ModuleAction"
+          },
+          "title": "actions 模块里会出现的动作。"
+        }
+      },
+      "title": "Module 一个接入变更记录的模块。"
+    },
+    "ModuleAction": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 动作码。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 显示名。"
+        }
+      },
+      "title": "ModuleAction 动作及其显示名。"
+    },
+    "ModuleObject": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "title": "type 对象类型码。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 显示名。"
+        }
+      },
+      "title": "ModuleObject 对象类型及其显示名。"
     },
     "MonitorCIModelOption": {
       "type": "object",
@@ -60830,6 +63822,45 @@
         }
       }
     },
+    "PreviewCostAllocRuleRequest": {
+      "type": "object",
+      "properties": {
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostAllocCondition"
+          },
+          "title": "conditions 匹配条件。"
+        }
+      },
+      "title": "PreviewCostAllocRuleRequest 是试算分摊规则的请求。"
+    },
+    "PreviewCostAllocRuleResponse": {
+      "type": "object",
+      "properties": {
+        "resources": {
+          "type": "string",
+          "format": "int64",
+          "title": "resources 匹配到的资源数；scanned 检查过的资源数（至多 50000，超过的不检查，truncated 为 true）。"
+        },
+        "scanned": {
+          "type": "string",
+          "format": "int64"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "samples 匹配到的资源示例（至多 10 个，\"产品 / 资源标识\"）。"
+        }
+      },
+      "title": "PreviewCostAllocRuleResponse 是试算分摊规则的响应。"
+    },
     "PreviewDrainNodeBody": {
       "type": "object",
       "properties": {
@@ -61713,9 +64744,121 @@
         "native": {
           "type": "boolean",
           "title": "native 是否原生查询。"
+        },
+        "unmask": {
+          "type": "boolean",
+          "title": "unmask 是否查看了未脱敏内容。"
         }
       },
       "title": "QueryAudit 一条查询审计。"
+    },
+    "QueryCostBreakdownRequest": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "title": "start 起始计费日（YYYY-MM-DD，含）。"
+        },
+        "end": {
+          "type": "string",
+          "title": "end 结束计费日（YYYY-MM-DD，含）；至多 366 天。"
+        },
+        "groupBy": {
+          "type": "integer",
+          "format": "int32",
+          "title": "group_by 维度：1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式。"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "limit 返回金额最高的前几项（1-200，缺省 50），其余合并为一项，key 为 \"__other__\"。"
+        },
+        "filter": {
+          "$ref": "#/definitions/CostFilter",
+          "title": "filter 筛选条件。"
+        }
+      },
+      "title": "QueryCostBreakdownRequest 是查询成本构成的请求。"
+    },
+    "QueryCostBreakdownResponse": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 本次统计的币种。"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostBreakdownItem"
+          },
+          "title": "items 各项（金额高的在前）。"
+        },
+        "total": {
+          "type": "string",
+          "title": "total 本期全部合计（含没有列出的项）；prev_total 上一个等长周期的合计。"
+        },
+        "prevTotal": {
+          "type": "string"
+        }
+      },
+      "title": "QueryCostBreakdownResponse 是查询成本构成的响应。"
+    },
+    "QueryCostTrendRequest": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "title": "start 起始计费日（YYYY-MM-DD，含）。"
+        },
+        "end": {
+          "type": "string",
+          "title": "end 结束计费日（YYYY-MM-DD，含）；按天至多 92 天，按月至多 36 个月。"
+        },
+        "granularity": {
+          "type": "integer",
+          "format": "int32",
+          "title": "granularity 粒度：1 按天 / 2 按月。"
+        },
+        "groupBy": {
+          "type": "integer",
+          "format": "int32",
+          "title": "group_by 拆分维度，0 = 不拆（一条总线）：1 账号 / 2 产品 / 3 地域 / 4 项目 / 5 部门 / 6 费用类别 / 7 计费方式。"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int32",
+          "title": "limit 拆分时保留金额最高的前几项（1-20，缺省 8），其余合并为「其它」。"
+        },
+        "filter": {
+          "$ref": "#/definitions/CostFilter",
+          "title": "filter 筛选条件。"
+        }
+      },
+      "title": "QueryCostTrendRequest 是查询成本走势的请求。"
+    },
+    "QueryCostTrendResponse": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 本次统计的币种。"
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/CostSeries"
+          },
+          "title": "series 各条线（金额高的在前，「其它」在最后）。"
+        },
+        "total": {
+          "type": "string",
+          "title": "total 全部合计。"
+        }
+      },
+      "title": "QueryCostTrendResponse 是查询成本走势的响应。"
     },
     "QueryCount": {
       "type": "object",
@@ -63000,6 +66143,14 @@
       },
       "title": "RestoreCIResponse 恢复资源响应。"
     },
+    "RestoreCostFindingBody": {
+      "type": "object",
+      "title": "RestoreCostFindingRequest 是取消忽略的请求。"
+    },
+    "RestoreCostFindingResponse": {
+      "type": "object",
+      "title": "RestoreCostFindingResponse 是取消忽略的响应。"
+    },
     "RestoreDocumentBody": {
       "type": "object",
       "title": "RestoreDocumentRequest 恢复请求。"
@@ -63490,7 +66641,7 @@
           "items": {
             "type": "string"
           },
-          "title": "fixed 固定收件人列表（email 地址/群标识；机器人与 webhook 实例自身隐含收件）。"
+          "title": "fixed 固定收件人列表（email 地址 / 群标识 / 手机号；机器人与 webhook 实例自身隐含收件）。手机号只给短信与语音\n渠道用，邮箱只给邮件渠道用，写在一起互不影响；同一个号码的不同写法只算一个。"
         },
         "subscription": {
           "type": "boolean",
@@ -67277,6 +70428,31 @@
       },
       "title": "SyncConflict 一条未解决的同步冲突。"
     },
+    "SyncCostAccountBody": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "title": "start 起始计费日（YYYY-MM-DD，含）。"
+        },
+        "end": {
+          "type": "string",
+          "title": "end 结束计费日（YYYY-MM-DD，含）；一次至多 366 天。"
+        }
+      },
+      "title": "SyncCostAccountRequest 是重拉账单的请求。"
+    },
+    "SyncCostAccountResponse": {
+      "type": "object",
+      "properties": {
+        "enqueued": {
+          "type": "string",
+          "format": "int64",
+          "title": "enqueued 新登记的任务数（已在排队的日子不计）。"
+        }
+      },
+      "title": "SyncCostAccountResponse 是重拉账单的响应。"
+    },
     "SyncMcpServerToolsBody": {
       "type": "object",
       "title": "SyncMcpServerToolsRequest 同步请求。"
@@ -68533,6 +71709,24 @@
       },
       "title": "TestClusterResponse 测试集群连接响应。"
     },
+    "TestCostAccountBody": {
+      "type": "object",
+      "title": "TestCostAccountRequest 是测试账单账号的请求。"
+    },
+    "TestCostAccountResponse": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "title": "ok 是否通过。"
+        },
+        "message": {
+          "type": "string",
+          "title": "message 未通过时云厂商返回的错误码与说明。"
+        }
+      },
+      "title": "TestCostAccountResponse 是测试账单账号的响应。"
+    },
     "TestDatasourceBody": {
       "type": "object",
       "title": "TestDatasourceRequest 测试已保存数据源请求。"
@@ -69746,6 +72940,14 @@
       "type": "object",
       "title": "UnlinkCIResponse 解除关系响应。"
     },
+    "UnlockCostPeriodBody": {
+      "type": "object",
+      "title": "UnlockCostPeriodRequest 是解锁成本账期的请求。"
+    },
+    "UnlockCostPeriodResponse": {
+      "type": "object",
+      "title": "UnlockCostPeriodResponse 是解锁成本账期的响应。"
+    },
     "UpdateAgentBody": {
       "type": "object",
       "properties": {
@@ -70405,6 +73607,105 @@
         }
       },
       "title": "UpdateClusterResponse 编辑集群响应。"
+    },
+    "UpdateCostAccountBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/CostAccountSpec",
+          "title": "spec 内容（provider / currency / sync_from 不可改，须与现值一致或留空）。"
+        },
+        "secret": {
+          "type": "string",
+          "title": "secret 新密钥；不填 = 保留原密钥。"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        }
+      },
+      "title": "UpdateCostAccountRequest 是修改账单账号的请求。"
+    },
+    "UpdateCostAccountResponse": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "$ref": "#/definitions/CostAccount",
+          "title": "account 修改后的账号。"
+        }
+      },
+      "title": "UpdateCostAccountResponse 是修改账单账号的响应。"
+    },
+    "UpdateCostAdvisorSettingRequest": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "$ref": "#/definitions/CostAdvisorSetting",
+          "title": "setting 新的设置（整体替换；version 填读到的版本号）。"
+        }
+      },
+      "title": "UpdateCostAdvisorSettingRequest 是修改设置的请求。"
+    },
+    "UpdateCostAdvisorSettingResponse": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "$ref": "#/definitions/CostAdvisorSetting",
+          "title": "setting 修改后的设置。"
+        }
+      },
+      "title": "UpdateCostAdvisorSettingResponse 是修改设置的响应。"
+    },
+    "UpdateCostAllocRuleBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/CostAllocRuleSpec",
+          "title": "spec 内容。"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        }
+      },
+      "title": "UpdateCostAllocRuleRequest 是修改分摊规则的请求。"
+    },
+    "UpdateCostAllocRuleResponse": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "$ref": "#/definitions/CostAllocRule",
+          "title": "rule 修改后的规则。"
+        }
+      },
+      "title": "UpdateCostAllocRuleResponse 是修改分摊规则的响应。"
+    },
+    "UpdateCostBudgetBody": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/definitions/CostBudgetSpec",
+          "title": "spec 内容。"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64",
+          "title": "version 乐观锁版本号。"
+        }
+      },
+      "title": "UpdateCostBudgetRequest 是修改预算的请求。"
+    },
+    "UpdateCostBudgetResponse": {
+      "type": "object",
+      "properties": {
+        "budget": {
+          "$ref": "#/definitions/CostBudget",
+          "title": "budget 修改后的预算。"
+        }
+      },
+      "title": "UpdateCostBudgetResponse 是修改预算的响应。"
     },
     "UpdateDatasourceBody": {
       "type": "object",
@@ -72615,6 +75916,25 @@
       },
       "title": "ListRunsResponse 分页查询运行响应。"
     },
+    "audit.v1.ListEventsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/Event"
+          },
+          "title": "items 当前页数据。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListEventsResponse 分页查询变更记录响应。"
+    },
     "cmdb.v1.CreateSourceRequest": {
       "type": "object",
       "properties": {
@@ -73821,6 +77141,25 @@
         }
       },
       "title": "GetTemplateResponse 查询模板响应。"
+    },
+    "notify.v1.ListEventsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/NotifyEvent"
+          },
+          "title": "items 当前页数据。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListEventsResponse 分页查询事件响应。"
     },
     "notify.v1.UpdateTemplateResponse": {
       "type": "object",

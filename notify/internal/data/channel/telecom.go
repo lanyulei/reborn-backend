@@ -3,11 +3,7 @@ package channel
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // 阿里云 RPC 签名算法固定为 HMAC-SHA1（协议规定，非自选）
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,12 +12,12 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/cloudsign"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/notifycontract"
 	"github.com/lanyulei/reborn/backend/notify/internal/biz"
@@ -255,37 +251,9 @@ func aliyunTemplateParam(params []notifycontract.TelecomParam, values []string) 
 	return string(raw), nil
 }
 
-// AliyunSignature 阿里云 RPC 签名：参数按名字排序、各自百分号编码后以 & 连接；待签串 = METHOD&%2F&编码(规范化串)；
-// HMAC-SHA1（密钥 = AccessKeySecret + "&"）后 Base64。params 不含 Signature。
+// AliyunSignature 阿里云 RPC 签名（算法在 kit/cloudsign，三个服务共用一份）。params 不含 Signature。
 func AliyunSignature(method string, params map[string]string, secret string) string {
-	keys := make([]string, 0, len(params))
-	for k := range params {
-		if k != "Signature" {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	for i, k := range keys {
-		if i > 0 {
-			b.WriteByte('&')
-		}
-		b.WriteString(aliyunEscape(k))
-		b.WriteByte('=')
-		b.WriteString(aliyunEscape(params[k]))
-	}
-	stringToSign := method + "&" + aliyunEscape("/") + "&" + aliyunEscape(b.String())
-	mac := hmac.New(sha1.New, []byte(secret+"&"))
-	mac.Write([]byte(stringToSign))
-	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
-}
-
-// aliyunEscape RFC 3986 百分号编码（空格 %20、星号 %2A、波浪号不编码）。
-func aliyunEscape(s string) string {
-	e := url.QueryEscape(s)
-	e = strings.ReplaceAll(e, "+", "%20")
-	e = strings.ReplaceAll(e, "*", "%2A")
-	return strings.ReplaceAll(e, "%7E", "~")
+	return cloudsign.AliyunRPC(method, params, secret)
 }
 
 // aliyunRetryable 值得重试的错误码：服务端自身的问题与接口限流。业务侧的拒绝（号码非法、模板 / 签名不合规、
@@ -395,37 +363,9 @@ func (s *TelecomSender) sendTencent(ctx context.Context, endpoint string, ch *bi
 	return st.SerialNo, biz.SendResult{}, nil
 }
 
-// TencentAuthorization TC3-HMAC-SHA256 签名头。参与签名的头只有 content-type 与 host（协议要求的最小集合）。
+// TencentAuthorization TC3-HMAC-SHA256 签名头（算法在 kit/cloudsign）。参与签名的头只有 content-type 与 host。
 func TencentAuthorization(secretID, secretKey, service, host, contentType string, payload []byte, now time.Time) string {
-	const (
-		algorithm     = "TC3-HMAC-SHA256"
-		signedHeaders = "content-type;host"
-	)
-	date := now.UTC().Format("2006-01-02")
-	canonicalRequest := strings.Join([]string{
-		http.MethodPost, "/", "",
-		"content-type:" + contentType + "\nhost:" + host + "\n",
-		signedHeaders,
-		sha256Hex(payload),
-	}, "\n")
-	scope := date + "/" + service + "/tc3_request"
-	stringToSign := strings.Join([]string{algorithm, strconv.FormatInt(now.Unix(), 10), scope, sha256Hex([]byte(canonicalRequest))}, "\n")
-	key := hmacSHA256([]byte("TC3"+secretKey), date)
-	key = hmacSHA256(key, service)
-	key = hmacSHA256(key, "tc3_request")
-	signature := hex.EncodeToString(hmacSHA256(key, stringToSign))
-	return algorithm + " Credential=" + secretID + "/" + scope + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature
-}
-
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
-func hmacSHA256(key []byte, msg string) []byte {
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(msg))
-	return mac.Sum(nil)
+	return cloudsign.TC3{SecretID: secretID, SecretKey: secretKey, Service: service, Host: host, ContentType: contentType}.Authorization(payload, now)
 }
 
 // tencentRetryable 值得重试的错误码：服务端内部错误、接口频率限制、资源暂不可用。

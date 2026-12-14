@@ -15,6 +15,8 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.RelationTypeRepo), new(*relationTypeRepo)),
 	wire.Bind(new(biz.CIRepo), new(*ciRepo)),
 	wire.Bind(new(biz.OwnerDirectory), new(*ciRepo)),
+	wire.Bind(new(biz.ExternalIndex), new(*ciRepo)),
+	wire.Bind(new(biz.CloudAssetIndex), new(*ciRepo)),
 	wire.Bind(new(biz.RelationRepo), new(*relationRepo)),
 	wire.Bind(new(biz.HistoryRepo), new(*historyRepo)),
 	wire.Bind(new(biz.ViewRepo), new(*viewRepo)),

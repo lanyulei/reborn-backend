@@ -58,7 +58,7 @@ func TestAuthUsecase_PasswordChangeRequired(t *testing.T) {
 	}
 
 	// 改密：哪怕新口令与初始口令相同，盐重取后哈希也不同——提示消失。
-	users := NewUserUsecase(stub, stub, stub, stub, testHasher(t), stub)
+	users := NewUserUsecase(UserDeps{Reader: stub, Writer: stub, Roles: stub, RoleReader: stub, Hasher: testHasher(t), Tokens: stub})
 	if err := users.ChangeMyPassword(ctx, admin.ID, presetAdminPlain, "N3w-Passw0rd!"); err != nil {
 		t.Fatalf("ChangeMyPassword() error = %v", err)
 	}

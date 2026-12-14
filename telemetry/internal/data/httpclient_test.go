@@ -1,6 +1,7 @@
 package data
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -88,6 +89,55 @@ func TestClient(t *testing.T) {
 	strict := NewClient(netguard.Strict(), nil)
 	if err := strict.DoJSON(ctx, tgt, Call{}, nil); tc.ReasonOf(err) != tc.ReasonDatasourceAddressBlocked {
 		t.Fatalf("blocked = %v", err)
+	}
+}
+
+// 流式响应：上限之内读完整；超过上限由 Read 报调用方给的错误；整段读取的 Do 超过 tc.MaxResponseBytes 报 biz.ErrResponseTooLarge。
+func TestClientStream(t *testing.T) {
+	t.Parallel()
+	payload := bytes.Repeat([]byte("x"), 1<<20)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/huge" {
+			for range tc.MaxResponseBytes/len(payload) + 1 {
+				if _, err := w.Write(payload); err != nil {
+					return
+				}
+			}
+			return
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer ts.Close()
+	c := NewClient(netguard.Policy{}, nil)
+	ctx := context.Background()
+	tooLarge := tc.Errorf(tc.ReasonQueryInvalid, "too large")
+
+	status, body, err := c.Stream(ctx, target(ts.URL), Call{Path: "/ok"}, 2<<20, tooLarge)
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("stream = %d, %v", status, err)
+	}
+	got, err := io.ReadAll(body)
+	_ = body.Close()
+	if err != nil || len(got) != len(payload) {
+		t.Fatalf("read = %d bytes, %v", len(got), err)
+	}
+
+	_, body, err = c.Stream(ctx, target(ts.URL), Call{Path: "/ok"}, 512<<10, tooLarge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.ReadAll(body)
+	_ = body.Close()
+	if !errors.Is(err, tooLarge) {
+		t.Fatalf("over the limit = %v", err)
+	}
+
+	if _, _, err := c.Do(ctx, target(ts.URL), Call{Path: "/huge"}); !errors.Is(err, biz.ErrResponseTooLarge) {
+		t.Fatalf("Do over the limit = %v", err)
+	}
+	// 额度在 Close 时归还：之后的请求照常。
+	if _, _, err := c.Do(ctx, target(ts.URL), Call{Path: "/ok"}); err != nil {
+		t.Fatal(err)
 	}
 }
 

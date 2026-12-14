@@ -2,10 +2,14 @@ package biz
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 
@@ -89,11 +93,13 @@ type RoleUsecase struct {
 	reader RoleReader
 	writer RoleWriter
 	authz  *Authorizer
+	// trail 变更记录（见 auditTrail）。
+	trail auditTrail
 }
 
-// NewRoleUsecase new a RoleUsecase.
-func NewRoleUsecase(reader RoleReader, writer RoleWriter, authz *Authorizer) *RoleUsecase {
-	return &RoleUsecase{reader: reader, writer: writer, authz: authz}
+// NewRoleUsecase new a RoleUsecase。txs 是写变更记录（audit_event）用的事务管理器；nil = 不记变更记录。
+func NewRoleUsecase(reader RoleReader, writer RoleWriter, authz *Authorizer, txs txrun.Manager) *RoleUsecase {
+	return &RoleUsecase{reader: reader, writer: writer, authz: authz, trail: auditTrail{txs: txs}}
 }
 
 // Create 创建角色：生成 ID、填充审计时间后落库；返回完整角色实体。
@@ -108,12 +114,47 @@ func (uc *RoleUsecase) Create(ctx context.Context, role *Role) (*Role, error) {
 	if err := uc.writer.CreateRole(ctx, role); err != nil {
 		return nil, err
 	}
+	uc.trail.record(ctx, auditevent.Entry{
+		ObjectType: AuditObjectRole, ObjectID: role.ID, ObjectName: role.Name, Action: AuditActionCreate,
+		Detail: map[string]any{"after": roleAuditMap(role)},
+	})
 	return role, nil
 }
 
 // Update 部分更新角色（name/status）；不存在返回 ErrRoleNotFound。
 func (uc *RoleUsecase) Update(ctx context.Context, id string, upd RoleUpdate) error {
-	return uc.writer.UpdateRole(ctx, id, upd)
+	// 改动前的角色只用于变更记录：不记变更记录时不读，读失败（含不存在）交给下面的写入去报。快照在写入之前取。
+	var (
+		before map[string]any
+		name   string
+	)
+	if uc.trail.txs != nil {
+		if current, err := uc.reader.GetRole(ctx, id); err == nil {
+			before, name = roleAuditMap(current), current.Name
+		}
+	}
+	if err := uc.writer.UpdateRole(ctx, id, upd); err != nil {
+		return err
+	}
+	if before == nil {
+		return nil
+	}
+	after := maps.Clone(before)
+	if upd.Name != nil {
+		after["name"] = *upd.Name
+	}
+	if upd.Status != nil {
+		after["status"] = *upd.Status
+	}
+	if upd.BizScope != nil {
+		after["biz_scope"] = slices.Clone(*upd.BizScope)
+	}
+	if detail, changed := auditevent.Diff(before, after); changed {
+		uc.trail.record(ctx, auditevent.Entry{
+			ObjectType: AuditObjectRole, ObjectID: id, ObjectName: name, Action: AuditActionUpdate, Detail: detail,
+		})
+	}
+	return nil
 }
 
 // Delete 软删角色并级联物理删除其用户绑定；不存在返回 ErrRoleNotFound，
@@ -129,6 +170,10 @@ func (uc *RoleUsecase) Delete(ctx context.Context, id string) error {
 	if err := uc.writer.DeleteRole(ctx, id); err != nil {
 		return err
 	}
+	uc.trail.record(ctx, auditevent.Entry{
+		ObjectType: AuditObjectRole, ObjectID: id, ObjectName: role.Name, Action: AuditActionDelete,
+		Detail: map[string]any{"before": roleAuditMap(role)},
+	})
 	// 删角色级联清理其策略行，刷新本实例快照（WithoutCancel：删除已提交，
 	// 刷新不得随请求取消而跳过；刷新失败不回报 500——删除已成功，客户端
 	// 重试只会得到 404；其余实例在 policy_ttl 内收敛）。

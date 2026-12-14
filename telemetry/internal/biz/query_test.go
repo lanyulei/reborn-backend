@@ -30,6 +30,8 @@ type fakeLog struct {
 	top    int
 	// tested 连接测试收到的 Target。
 	tested *Target
+	// limits Search 每次收到的 q.Limit。
+	limits []int32
 }
 
 func (f *fakeLog) FieldValues(_ context.Context, _ *Request, q *tc.LogFieldValuesQuery) (*tc.FieldValuesResult, error) {
@@ -46,7 +48,8 @@ func (f *fakeLog) Test(_ context.Context, req *Request) error {
 	return nil
 }
 
-func (f *fakeLog) Search(ctx context.Context, _ *Request, _ *tc.LogQuery) (*tc.SearchLogsResult, error) {
+func (f *fakeLog) Search(ctx context.Context, _ *Request, q *tc.LogQuery) (*tc.SearchLogsResult, error) {
+	f.limits = append(f.limits, q.Limit)
 	return f.search(ctx)
 }
 
@@ -79,10 +82,11 @@ type fakeRules []tc.MaskRule
 
 func (f fakeRules) ListEnabled(context.Context) ([]tc.MaskRule, error) { return f, nil }
 
-type fakeObs struct{ dropped int }
+type fakeObs struct{ dropped, hidden int }
 
 func (*fakeObs) Query(context.Context, string, string)        {}
 func (o *fakeObs) Dropped(_ context.Context, _ string, n int) { o.dropped += n }
+func (o *fakeObs) Hidden(_ context.Context, _ string, n int)  { o.hidden += n }
 func scopeOf(t *testing.T, grants ...tc.Grant) tc.Scope {
 	t.Helper()
 	s, err := tc.NormalizeScope(grants)
@@ -271,8 +275,9 @@ func TestTraces_Recheck(t *testing.T) {
 	if len(got.Spans) != 1 || got.Spans[0].SpanID != "1" || got.HiddenSpans != 1 || got.Spans[0].Attributes["tel"] != "138****5678" {
 		t.Fatalf("get = %+v", got)
 	}
-	if obs.dropped != 3 {
-		t.Fatalf("observed dropped = %d", obs.dropped)
+	// Jaeger 检索与链路详情的范围都只靠复核：隐藏是正常现象，计 hidden 不计 dropped。
+	if obs.dropped != 0 || obs.hidden != 3 {
+		t.Fatalf("observed dropped = %d hidden = %d", obs.dropped, obs.hidden)
 	}
 }
 

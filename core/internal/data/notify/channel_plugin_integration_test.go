@@ -31,7 +31,7 @@ func newPluginChannelData(t *testing.T) *basedata.Data {
 	d := newIntegrationNotifyData(t)
 	clean := func() {
 		if _, err := d.Pool.Exec(context.Background(),
-			"TRUNCATE TABLE notify_channel, plugin_bundle, plugin_item, plugin_instance, plugin_audit CASCADE"); err != nil {
+			"TRUNCATE TABLE notify_channel, plugin_bundle, plugin_item, plugin_instance CASCADE"); err != nil {
 			t.Errorf("truncate channel and plugin tables: %v", err)
 		}
 	}

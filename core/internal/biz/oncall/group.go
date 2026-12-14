@@ -6,9 +6,44 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
 )
+
+// 变更记录的对象类型：针对某张值班表的记录对象是值班表，其余（成员、公共地址等）对象是值班组；
+// scope 恒为所属值班组的 ID。
+const (
+	AuditObjectGroup    = "group"
+	AuditObjectSchedule = "schedule"
+)
+
+// auditModule 值班管理在统一变更记录（audit_event）里的模块声明。动作码与 proto ChangeLog.action 的注释一致。
+var auditModule = auditevent.MustModule("oncall", "值班管理",
+	[]auditevent.Object{
+		{Type: AuditObjectGroup, Name: "值班组"},
+		{Type: AuditObjectSchedule, Name: "值班表"},
+	},
+	[]auditevent.Action{
+		{Code: ActionGroupCreate, Name: "新建值班组"},
+		{Code: ActionGroupUpdate, Name: "修改值班组"},
+		{Code: ActionMemberAdd, Name: "添加成员"},
+		{Code: ActionMemberUpdate, Name: "修改成员"},
+		{Code: ActionMemberRemove, Name: "移除成员"},
+		{Code: ActionScheduleCreate, Name: "新建值班表"},
+		{Code: ActionScheduleUpdate, Name: "修改值班表"},
+		{Code: ActionScheduleStatus, Name: "启停值班表"},
+		{Code: ActionScheduleDelete, Name: "删除值班表"},
+		{Code: ActionScheduleNotify, Name: "手动发送值班通知"},
+		{Code: ActionShiftOverride, Name: "替班"},
+		{Code: ActionShiftRevoke, Name: "撤销替班"},
+		{Code: ActionShareCreate, Name: "创建公共地址"},
+		{Code: ActionShareReset, Name: "重置公共地址"},
+		{Code: ActionShareDelete, Name: "删除公共地址"},
+	})
+
+// AuditModule 值班管理的变更记录模块声明（组合根据此登记进审计中心）。
+func AuditModule() auditevent.Module { return auditModule }
 
 // 变更记录操作码（与 proto ChangeLog.action 注释一致）。
 const (

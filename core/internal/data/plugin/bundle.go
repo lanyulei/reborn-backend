@@ -1,5 +1,5 @@
 // Package data 是插件域（plugin）的仓储实现：插件包登记表（plugin_bundle / plugin_item）
-// 的读写、操作记录（plugin_audit）的写入与查询，以及各宿主服务写入的事实表
+// 的读写、操作记录（audit_event 里 module = plugin 的行）的写入与查询，以及各宿主服务写入的事实表
 // （plugin_instance / plugin_host / plugin_discovery）的只读查询。
 package data
 
@@ -14,8 +14,8 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
-	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/pluginhost"
 
 	"github.com/jackc/pgx/v5"
@@ -181,23 +181,20 @@ func insertItems(ctx context.Context, tx pgx.Tx, bundleID, group string, items [
 	return nil
 }
 
-// writeAudit 在变更所在的事务里写一条操作记录；entry 为 nil 不写。
+// writeAudit 在变更所在的事务里写一条操作记录（统一变更记录表 audit_event，module = plugin）；entry 为 nil 不写。
+// 记录标识、操作者、请求 ID、时间由 kit/auditevent 补齐。
 func writeAudit(ctx context.Context, tx pgx.Tx, bundle *biz.Bundle, entry *biz.AuditEntry) error {
 	if entry == nil {
 		return nil
 	}
-	id, err := idgen.NewID()
+	sql, args, err := biz.AuditModule().Statement(ctx, auditevent.Entry{
+		ObjectType: biz.AuditObjectBundle, ObjectID: bundle.ID, ObjectName: bundle.Name, Scope: bundle.Group,
+		Action: entry.Action, Detail: entry.Detail,
+	})
 	if err != nil {
-		return err
+		return fmt.Errorf("build plugin audit: %w", err)
 	}
-	detail, err := json.Marshal(entry.Detail)
-	if err != nil {
-		return fmt.Errorf("encode plugin audit detail: %w", err)
-	}
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO plugin_audit (id, bundle_id, group_code, bundle_name, action, detail, operator)
-		 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
-		id, bundle.ID, bundle.Group, bundle.Name, entry.Action, string(detail), basedata.OperatorArg(ctx)); err != nil {
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
 		return fmt.Errorf("insert plugin audit: %w", err)
 	}
 	return nil

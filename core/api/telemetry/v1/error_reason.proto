@@ -60,4 +60,6 @@ enum ErrorReason {
   TELEMETRY_BUSY = 25 [(errors.code) = 429];
   // TELEMETRY_UNSUPPORTED 该类型的数据源不支持这项能力，映射 HTTP 400。
   TELEMETRY_UNSUPPORTED = 26 [(errors.code) = 400];
+  // TELEMETRY_AUDIT_UNAVAILABLE 导出 / 查看未脱敏内容的查询审计没能落库，查询结果不予返回，映射 HTTP 503。
+  TELEMETRY_AUDIT_UNAVAILABLE = 27 [(errors.code) = 503];
 }

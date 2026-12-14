@@ -7,6 +7,10 @@ import (
 	"strconv"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // discoveryAggregateSelect 按（分组、文件名、摘要）聚合发现行的列（与 scanDiscovery 对应）。
@@ -139,9 +143,10 @@ func (r *bundleRepo) FindBundles(ctx context.Context, sha256s, names []string) (
 // PreviousDigests implements biz.DiscoveryReader：升级记录里的 from_sha256。
 func (r *bundleRepo) PreviousDigests(ctx context.Context, bundleIDs []string) (map[string][]string, error) {
 	rows, err := r.data.Pool.Query(ctx,
-		`SELECT DISTINCT a.bundle_id::text, a.detail->>'from_sha256'
-		 FROM plugin_audit a
-		 WHERE a.action = 'upgrade' AND a.bundle_id = ANY($1::uuid[]) AND a.detail->>'from_sha256' IS NOT NULL`, bundleIDs)
+		`SELECT DISTINCT a.object_id, a.detail->>'from_sha256'
+		 FROM `+auditevent.Table+` a
+		 WHERE a.module = $1 AND a.action = $2 AND a.object_id = ANY($3::text[]) AND a.detail->>'from_sha256' IS NOT NULL`,
+		biz.AuditModule().Code(), biz.AuditUpgrade, bundleIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -184,50 +189,39 @@ func (r *bundleRepo) ListHosts(ctx context.Context, group string) ([]*biz.Host, 
 	return out, rows.Err()
 }
 
-// ListAudits implements biz.AuditReader：按发生时间倒序分页；操作者显示名取用户的昵称
-// （未设置则登录名），用户查不到为空。
+// ListAudits implements biz.AuditReader：按发生时间倒序分页，读 audit_event 里本模块的记录；操作者显示名取
+// 用户的昵称（未设置则登录名），用户查不到时退回记录里的登录名快照。
 func (r *bundleRepo) ListAudits(ctx context.Context, filter biz.AuditFilter, page, pageSize int64) ([]*biz.Audit, int64, error) {
-	where := "true"
-	args := make([]any, 0, 3)
+	cond := dbx.Where().And("a.module = ?", biz.AuditModule().Code())
 	if filter.BundleID != "" {
-		args = append(args, filter.BundleID)
-		where = "a.bundle_id = $1"
+		cond.And("a.object_id = ?", filter.BundleID)
 	}
-	var total int64
-	if err := r.data.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM plugin_audit a WHERE "+where, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count plugin audits: %w", err)
-	}
-	if total == 0 {
-		return nil, 0, nil
-	}
-	args = append(args, pageSize, (page-1)*pageSize)
-	rows, err := r.data.Pool.Query(ctx,
-		`SELECT a.id::text, a.bundle_id::text, a.group_code, a.bundle_name, a.action, a.detail,
-		        coalesce(a.operator::text, ''), coalesce(nullif(u.nickname, ''), u.username, ''), a.create_time
-		 FROM plugin_audit a
-		 LEFT JOIN "system_user" u ON u.id = a.operator
-		 WHERE `+where+`
-		 ORDER BY a.create_time DESC, a.id DESC
-		 LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
+	out := make([]*biz.Audit, 0, pageSize)
+	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
+		Name: "plugin audits",
+		Select: `a.id::text, a.object_id, a.scope, a.object_name, a.action, a.detail,
+		        coalesce(a.operator_id::text, ''), coalesce(nullif(u.nickname, ''), u.username, a.operator_name), a.create_time`,
+		From:      auditevent.Table + ` a LEFT JOIN "system_user" u ON u.id = a.operator_id`,
+		CountFrom: auditevent.Table + " a",
+		Where:     cond, Sort: dbx.Sort{"": "a.create_time DESC, a.id DESC"}, Page: page, Size: pageSize,
+		Scan: func(rows pgx.Rows) error {
+			var (
+				a      biz.Audit
+				detail []byte
+			)
+			if err := rows.Scan(&a.ID, &a.BundleID, &a.Group, &a.BundleName, &a.Action, &detail,
+				&a.OperatorID, &a.OperatorName, &a.CreateTime); err != nil {
+				return err
+			}
+			if err := json.Unmarshal(detail, &a.Detail); err != nil {
+				return fmt.Errorf("decode detail of plugin audit %s: %w", a.ID, err)
+			}
+			out = append(out, &a)
+			return nil
+		},
+	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("list plugin audits: %w", err)
+		return nil, 0, err
 	}
-	defer rows.Close()
-	var out []*biz.Audit
-	for rows.Next() {
-		var (
-			a      biz.Audit
-			detail []byte
-		)
-		if err := rows.Scan(&a.ID, &a.BundleID, &a.Group, &a.BundleName, &a.Action, &detail,
-			&a.OperatorID, &a.OperatorName, &a.CreateTime); err != nil {
-			return nil, 0, fmt.Errorf("scan plugin audit: %w", err)
-		}
-		if err := json.Unmarshal(detail, &a.Detail); err != nil {
-			return nil, 0, fmt.Errorf("decode detail of plugin audit %s: %w", a.ID, err)
-		}
-		out = append(out, &a)
-	}
-	return out, total, rows.Err()
+	return out, total, nil
 }

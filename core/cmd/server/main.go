@@ -52,7 +52,7 @@ func init() {
 // HTTP 服务器恒有（非 api 角色时只剩探活与指标端点）。
 func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *http.Server, oncall *worker.OncallLoops, files *worker.FileLoops,
 	workflows *worker.WorkflowLoops, tickets *worker.TicketLoops, monitors *worker.MonitorLoops, k8s *worker.K8sLoops, jobs *worker.JobLoops,
-	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, agents *worker.AgentLoops, cicd *worker.CicdLoops, telemetry *worker.TelemetryLoops, bus *worker.BusLoops,
+	knowledge *worker.KnowledgeLoops, incidents *worker.IncidentLoops, agents *worker.AgentLoops, cicd *worker.CicdLoops, telemetry *worker.TelemetryLoops, cost *worker.CostLoops, bus *worker.BusLoops,
 	operations *bizsystem.OperationRegistryUsecase, audit *bizsystem.OperationLogRecorder,
 ) *kratos.App {
 	servers := []transport.Server{hs}
@@ -64,6 +64,7 @@ func newApp(logger *slog.Logger, roles server.Roles, groups worker.Groups, hs *h
 			worker.Named{Group: worker.GroupJob, Loops: jobs}, worker.Named{Group: worker.GroupKnowledge, Loops: knowledge},
 			worker.Named{Group: worker.GroupIncident, Loops: incidents}, worker.Named{Group: worker.GroupAgent, Loops: agents},
 			worker.Named{Group: worker.GroupCicd, Loops: cicd}, worker.Named{Group: worker.GroupTelemetry, Loops: telemetry},
+			worker.Named{Group: worker.GroupCost, Loops: cost},
 			worker.Named{Group: worker.GroupBus, Loops: bus},
 		)...)
 	}

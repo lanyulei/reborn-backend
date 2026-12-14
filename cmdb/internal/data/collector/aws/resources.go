@@ -368,6 +368,7 @@ type address struct {
 	PublicIP           string    `xml:"publicIp"`
 	InstanceID         string    `xml:"instanceId"`
 	NetworkInterfaceID string    `xml:"networkInterfaceId"`
+	AssociationID      string    `xml:"associationId"`
 	Tags               []tagItem `xml:"tagSet>item"`
 }
 
@@ -385,11 +386,16 @@ var eipListing = listing[address]{
 		id := firstNonEmpty(in.AllocationID, in.PublicIP)
 		a := attrs.Map{"provider": cmdbcontract.ProviderAWS, "instance_id": id, "region": region}
 		a.Str("ip_address", in.PublicIP)
+		// AWS 的地址没有状态字段：按有没有关联对象给出 associated / unassociated（闲置识别靠它，解绑后
+		// bound_instance_id 会保留旧值，不能拿来判断）。
+		a["run_state"] = "unassociated"
 		switch {
 		case in.InstanceID != "":
-			a["bound_instance_type"], a["bound_instance_id"] = "instance", in.InstanceID
+			a["bound_instance_type"], a["bound_instance_id"], a["run_state"] = "instance", in.InstanceID, "associated"
 		case in.NetworkInterfaceID != "":
-			a["bound_instance_type"], a["bound_instance_id"] = "network-interface", in.NetworkInterfaceID
+			a["bound_instance_type"], a["bound_instance_id"], a["run_state"] = "network-interface", in.NetworkInterfaceID, "associated"
+		case in.AssociationID != "":
+			a["run_state"] = "associated"
 		}
 		res := &biz.Resource{ModelCode: cmdbcontract.ModelCloudEIP, ExternalID: id, Name: nameTag(in.Tags, firstNonEmpty(in.PublicIP, id)), Attrs: a}
 		res.Relations = boundTo(cmdbcontract.RelationHostBindsEIP, cmdbcontract.ModelCloudHost, in.InstanceID)

@@ -1064,8 +1064,8 @@ type Data_AuditRetention struct {
 	OperationLog *durationpb.Duration `protobuf:"bytes,1,opt,name=operation_log,json=operationLog,proto3" json:"operation_log,omitempty"`
 	// login_log 登录日志（system_login_log）。不配置 = 180 天。
 	LoginLog *durationpb.Duration `protobuf:"bytes,2,opt,name=login_log,json=loginLog,proto3" json:"login_log,omitempty"`
-	// config_change 配置变更留痕：资源模型变更审计（cmdb_schema_audit）、插件审计（plugin_audit）、
-	// 值班变更记录（oncall_change_log）。不配置 = 永久保留（这三张表此前从不清理，量也很小）。
+	// config_change 配置变更留痕：统一变更记录表 audit_event（审计中心「变更记录」里的全部模块：用户与角色、
+	// 资源模型、插件、值班、代码平台账号绑定……）。不配置 = 365 天。
 	ConfigChange  *durationpb.Duration `protobuf:"bytes,3,opt,name=config_change,json=configChange,proto3" json:"config_change,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

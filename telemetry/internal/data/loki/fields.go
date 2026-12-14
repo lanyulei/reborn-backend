@@ -1,6 +1,7 @@
 package loki
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,8 +36,13 @@ func (a *Adapter) Fields(ctx context.Context, req *biz.Request, q *tc.LogFieldsQ
 		var f found
 		if len(p.matchers) == 0 {
 			f.labels = slices.Collect(maps.Keys(all))
-		} else if f.labels, err = a.fetchLabels(ctx, req.Target, q.FromMs, q.ToMs, src.selector(p, true)); err != nil {
-			return f, err
+		} else {
+			// 局部变量：fanOut 并发跑多个计划，不能写外层函数的 err。
+			labels, err := a.fetchLabels(ctx, req.Target, q.FromMs, q.ToMs, src.selector(p, true))
+			if err != nil {
+				return f, err
+			}
+			f.labels = labels
 		}
 		params := rangeParams(q.FromMs*nsPerMs, q.ToMs*nsPerMs)
 		params.Set("query", src.selector(p, true))
@@ -93,9 +99,9 @@ type detectedField struct {
 	Type  string `json:"type"`
 }
 
-// FieldValues 字段取值。只支持流标签：走标签取值接口（带当前流选择器与时间范围，走索引、不扫日志）。
-// 这个接口只给取值、不给出现次数，所以 Count 一律为 0（未知），顺序是字典序而不是按次数降序；管道里的条件
-// （关键字、非标签字段的过滤）也不参与——它只认流选择器。
+// FieldValues 字段取值。只支持流标签。先用 topk 即时查询按行数统计（带数量、按次数降序）；Loki 不接受这条指标查询时
+// 退到标签取值接口（带当前流选择器与时间范围，走索引、不扫日志）——它只给取值不给次数，Count 一律为 0（未知）、
+// 顺序是字典序。两条路都只认流选择器：管道里的条件（关键字、非标签字段的过滤）不参与。
 func (a *Adapter) FieldValues(ctx context.Context, req *biz.Request, q *tc.LogFieldValuesQuery) (*tc.FieldValuesResult, error) {
 	res := &tc.FieldValuesResult{Values: []tc.FieldValue{}}
 	spec := &req.Target.Spec
@@ -118,6 +124,11 @@ func (a *Adapter) FieldValues(ctx context.Context, req *biz.Request, q *tc.LogFi
 	if !labels[label] {
 		return nil, tc.Errorf(tc.ReasonUnsupported,
 			"field %q is not a stream label; Loki can only list the values of stream labels", q.Field)
+	}
+	// 先按行数统计（topk 即时查询，带数量）；Loki 不接受这条指标查询（范围过长、版本过旧……）时退到只列取值、数量为 0。
+	if counted, err := a.countedValues(ctx, req.Target, src, plans, label, std, q); err == nil && len(counted) > 0 {
+		res.Values = counted
+		return res, nil
 	}
 	lists, err := fanOut(ctx, plans, func(ctx context.Context, p plan) ([]string, error) {
 		params := rangeParams(q.FromMs*nsPerMs, q.ToMs*nsPerMs)
@@ -142,4 +153,52 @@ func (a *Adapter) FieldValues(ctx context.Context, req *biz.Request, q *tc.LogFi
 	}
 	res.Values = mergeValues(lists)
 	return res, nil
+}
+
+// countedValues 一个流标签在时间范围内出现次数最多的取值：每个计划各发一条 topk(N, sum by (label) (count_over_time(sel[range])))
+// 即时查询（求值时刻 = 范围终点），结果相加、按次数降序取前 N 个。范围里限定了这个字段时，取值与允许的集合取交集。
+func (a *Adapter) countedValues(ctx context.Context, t *biz.Target, src *source, plans []plan, label, std string, q *tc.LogFieldValuesQuery) ([]tc.FieldValue, error) {
+	top := q.Top()
+	rangeSec := max((q.ToMs-q.FromMs+999)/1000, 1)
+	lists, err := fanOut(ctx, plans, func(ctx context.Context, p plan) ([]series, error) {
+		expr := fmt.Sprintf("topk(%d, sum by (%s) (count_over_time(%s[%ds])))", top, label, src.selector(p, true), rangeSec)
+		return a.queryMetric(ctx, t, expr, segment{instant: true, endMs: q.ToMs}, 0)
+	})
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int64{}
+	for i, list := range lists {
+		for _, s := range list {
+			v := s.Metric[label]
+			if v == "" || s.Value == nil || !grantAllows(plans[i], std, v) {
+				continue
+			}
+			counts[v] += sampleCount(s.Value[1])
+		}
+	}
+	out := make([]tc.FieldValue, 0, len(counts))
+	for v, n := range counts {
+		out = append(out, tc.FieldValue{Value: v, Count: n})
+	}
+	slices.SortFunc(out, func(x, y tc.FieldValue) int {
+		if x.Count != y.Count {
+			return cmp.Compare(y.Count, x.Count)
+		}
+		return cmp.Compare(x.Value, y.Value)
+	})
+	if len(out) > top {
+		out = out[:top]
+	}
+	return out, nil
+}
+
+// grantAllows 范围里限定了 std 字段时，取值必须在允许的集合里（后端忽略 query 参数的旧版本也列不出范围外的名字）。
+func grantAllows(p plan, std, value string) bool {
+	for _, c := range p.grant.Conds {
+		if c.Field == std && !slices.Contains(c.Values, value) {
+			return false
+		}
+	}
+	return true
 }

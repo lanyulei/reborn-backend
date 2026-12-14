@@ -113,6 +113,11 @@ func TestContextKey(t *testing.T) {
 	if !reflect.DeepEqual(got.Source, map[string]string{tc.StdHost: "vm-1"}) {
 		t.Fatalf("host key = %+v", got)
 	}
+	// 既没有 pod 也没有 host（应用直接写入的日志）：按 service。
+	got, _ = decodeContextKey(encodeContextKey(k, map[string]string{tc.StdService: "pay-api", tc.StdNamespace: "x"}))
+	if !reflect.DeepEqual(got.Source, map[string]string{tc.StdService: "pay-api"}) {
+		t.Fatalf("service key = %+v", got)
+	}
 	// 来源的值长到放不进定位键：不给定位键。
 	if s := encodeContextKey(k, map[string]string{tc.StdHost: strings.Repeat("h", tc.MaxContextKeyBytes)}); s != "" {
 		t.Errorf("oversized key = %d bytes", len(s))

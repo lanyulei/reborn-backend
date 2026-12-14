@@ -67,24 +67,39 @@ func (c *MaskCache) For(ctx context.Context, datasourceID string) (*tc.Masker, e
 	return m, nil
 }
 
-// maskRows 就地脱敏日志行。
-func maskRows(m *tc.Masker, rows []tc.LogRow) {
+// maskCheckEvery 脱敏每处理这么多行 / span 看一次 ctx：调用方已经走了就不再白扫。
+const maskCheckEvery = 64
+
+// maskRows 就地脱敏日志行；调用方取消时中途停下并返回 ctx 的错误。
+func maskRows(ctx context.Context, m *tc.Masker, rows []tc.LogRow) error {
 	if m.Empty() {
-		return
+		return nil
 	}
 	for i := range rows {
+		if i%maskCheckEvery == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 		m.Row(&rows[i])
 	}
+	return nil
 }
 
-// maskSpans 就地脱敏 span。
-func maskSpans(m *tc.Masker, spans []tc.Span) {
+// maskSpans 就地脱敏 span；调用方取消时中途停下并返回 ctx 的错误。
+func maskSpans(ctx context.Context, m *tc.Masker, spans []tc.Span) error {
 	if m.Empty() {
-		return
+		return nil
 	}
 	for i := range spans {
+		if i%maskCheckEvery == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 		m.Span(&spans[i])
 	}
+	return nil
 }
 
 // maskFieldValues 就地脱敏字段取值。field 是查询里给的字段名，可能只是规则里那个字段的别名，所以按

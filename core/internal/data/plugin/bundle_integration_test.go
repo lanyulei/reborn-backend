@@ -51,8 +51,12 @@ func newIntegrationPluginData(t *testing.T) *basedata.Data {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if _, err := d.Pool.Exec(ctx, "TRUNCATE TABLE plugin_bundle, plugin_item, plugin_instance, plugin_host, plugin_discovery, plugin_audit"); err != nil {
+	if _, err := d.Pool.Exec(ctx, "TRUNCATE TABLE plugin_bundle, plugin_item, plugin_instance, plugin_host, plugin_discovery"); err != nil {
 		t.Fatalf("truncate tables: %v", err)
+	}
+	// 操作记录在统一变更记录表里，与别的模块共用：只清本模块的行。
+	if _, err := d.Pool.Exec(ctx, "DELETE FROM audit_event WHERE module = 'plugin'"); err != nil {
+		t.Fatalf("clear plugin audit events: %v", err)
 	}
 	return d
 }

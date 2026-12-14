@@ -3,9 +3,19 @@ package biz
 // 权限目录的一部分：见 catalog.go 的 permissionCatalog（各模块的文件按同一顺序拼接）。
 
 // catalogAudit 审计中心的菜单与元素：各模块的审计查询页面收在这一个分组里（都是只读页面）。
-// 菜单 / 元素码原先分属 system / cmdb / k8s（system.operation_log、system.login_log、cmdb.audit、k8s.audit、
-// k8s.audit.replay），迁移 0147 把已有角色授权里的旧码改写成这里的码；接口权限码没有变。
+// 菜单 / 元素码原先分属 system / cmdb / k8s / telemetry（system.operation_log、system.login_log、cmdb.audit、
+// k8s.audit、k8s.audit.replay、telemetry.audit），迁移 0147 / 0162 把已有角色授权里的旧码改写成这里的码；
+// 接口权限码没有变。
 var catalogAudit = []MenuSpec{
+	{
+		Code: "audit.event",
+		Name: "变更记录",
+		// 各模块对配置类对象的增删改（统一变更记录表 audit_event）；一个权限看全部模块。
+		DefaultOps: []string{
+			"/audit.v1.AuditEventService/ListEvents",
+			"/audit.v1.AuditEventService/ListModules",
+		},
+	},
 	{
 		Code: "audit.operation_log",
 		Name: "操作日志",
@@ -53,6 +63,13 @@ var catalogAudit = []MenuSpec{
 					"/k8s.v1.K8sGovernanceService/GetExecRecord",
 				},
 			},
+		},
+	},
+	{
+		Code: "audit.telemetry",
+		Name: "日志链路查询审计",
+		DefaultOps: []string{
+			"/telemetry.v1.TelemetryAuditService/ListQueryAudits",
 		},
 	},
 }

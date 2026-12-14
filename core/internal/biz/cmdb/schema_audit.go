@@ -8,8 +8,28 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 )
+
+// auditModule 资源管理在统一变更记录（audit_event）里的模块声明：模型结构的增删改。对象标识是对象编码，
+// scope 是所属模型编码。资源实例的变更量大、要按实例查，仍在 cmdb_ci_history，不走这里。
+var auditModule = auditevent.MustModule("cmdb", "资源管理",
+	[]auditevent.Object{
+		{Type: AuditTargetGroup, Name: "模型分组"},
+		{Type: AuditTargetModel, Name: "模型"},
+		{Type: AuditTargetField, Name: "模型字段"},
+		{Type: AuditTargetRelationType, Name: "关系类型"},
+		{Type: AuditTargetUniqueRule, Name: "唯一校验规则"},
+	},
+	[]auditevent.Action{
+		{Code: AuditActionCreate, Name: "新建"},
+		{Code: AuditActionUpdate, Name: "修改"},
+		{Code: AuditActionDelete, Name: "删除"},
+	})
+
+// AuditModule 资源管理的变更记录模块声明（组合根据此登记进审计中心）。
+func AuditModule() auditevent.Module { return auditModule }
 
 // 模型变更审计的对象类型与动作。
 const (
@@ -24,16 +44,18 @@ const (
 	AuditActionDelete = "delete"
 )
 
-// SchemaAudit 模型变更审计记录（append-only）：分组 / 模型 / 字段 / 关系类型的增删改。
+// SchemaAudit 模型变更审计记录（append-only）：分组 / 模型 / 字段 / 关系类型的增删改。落在统一变更记录表
+// audit_event（module = cmdb）：TargetType / TargetCode / TargetName 对应对象类型 / 标识 / 名称，ModelCode 对应 scope。
 type SchemaAudit struct {
 	ID         string
 	TargetType string
 	TargetCode string
 	TargetName string
 	// ModelCode 所属模型（模型与字段有值；关系类型为源端模型，可能为通配）。
-	ModelCode  string
-	Action     string
-	Diff       map[string]any
+	ModelCode string
+	Action    string
+	Diff      map[string]any
+	// Operator 操作者用户 ID。
 	Operator   string
 	RequestID  string
 	CreateTime time.Time

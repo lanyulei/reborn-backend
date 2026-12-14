@@ -531,10 +531,25 @@ Kratos 四层：`api → service → biz → data`（非 DDD 四层）。
   没有漏标。core 启动时把注册表对齐到 `system_operation`，并把角色上已无 rpc 对应的孤儿码写进日志。
 - 写操作审计：所有非 GET、未标 `read_only` 的接口调用（含被授权拒绝的、匿名入口）由 `server/audit.go` 自动记进
   `system_operation_log`（`kit/audit` 异步缓冲，凭据字段打码），不要在各域再各写一份"操作记录"；需要与业务同事务的
-  变更留痕仍写各自的表。
+  变更留痕写统一的变更记录表（见下一条）。
+- 配置类对象的变更留痕（谁、何时、对哪个对象、改了什么）一律写统一表 `audit_event`（`kit/auditevent`，迁移 0162），
+  不得再为某个域新建留痕表：
+  - 域的 biz 包用 `auditevent.MustModule` 声明模块码、对象类型、动作及其中文名，导出 `AuditModule()`，并登记进
+    `core/internal/biz/audit_modules.go`（`audit_modules_test.go` 核对没有漏登记）。模块码、对象类型码、动作码发布后不改。
+  - 写入：与业务写入同一事务用 `Module.Record`；仓储自己开事务、用例层拿不到事务句柄时用 `Module.RecordDetached`
+    （提交后旁路写，失败只记日志，不影响业务结果）；数据层已持有 `pgx.Tx` 时用 `Module.Statement`。
+  - 操作人 ID / 登录名 / 来源 IP / 请求 ID 缺省取自 ctx（`kit/operator`），不要自己传；后台任务没有操作人与请求 ID。
+  - 明细用 `auditevent.Diff` 只记变化的键；凭据类字段由 `auditevent.SecretField` 打码，密码、密钥、令牌不得进明细。
+    内容没有变化的保存不写记录。
+  - 直连库的数据面进程（cmdb / cicd 等）要写时，在迁移里给它的数据库角色授 `INSERT`。
+  - 保留期统一由 `data.audit_retention.config_change` 管；审计中心的「变更记录」页与筛选项由模块清单驱动，前端不用改。
+  - 例外：量大或形态特殊的流水（资源实例变更历史、容器操作审计、日志链路查询审计）仍用各自的表，新增这类表须在
+    评审里说明为什么不能用 `audit_event`。
+  - 并入之前的四张旧表（`cmdb_schema_audit` / `plugin_audit` / `oncall_change_log` / `cicd_identity_log`）已停用，
+    只为滚动升级保留，不得再读写。
 - 各域变更留痕与操作日志的关联：审计中间件为每个写请求生成服务端请求 ID（= 那一行操作日志的主键），放在 ctx 里
-  （`kit/operator.RequestID`）。各域的变更留痕表要有 `request_id` 列并填它（资源变更历史、容器操作审计已如此），前端
-  据此从变更记录跳到操作日志（`/system/operation-log?id=`）。新的留痕表按同一口径取列：操作人 ID + 登录名快照 +
+  （`kit/operator.RequestID`）。各域的变更留痕表要有 `request_id` 列并填它（`audit_event`、资源变更历史、容器操作审计已如此），前端
+  据此从变更记录跳到操作日志（`/audit/operation-log?id=`）。上一条例外里的独立留痕表按同一口径取列：操作人 ID + 登录名快照 +
   来源 IP + `request_id` + 时间；后台任务产生的留痕没有请求 ID，留空或填任务标识，并用来源列区分。
 - core 与数据面之间的身份头（`kit/planeid`）签名绑定方法 + URI + 请求体摘要 + nonce，校验方拒绝重放；新的内部接口
   用 `Signer.SignRequest` / `Verifier.Verify`，不要自己拼头。凭据密文（`kit/secretbox`）带版本与 kid，主密钥与内部密钥

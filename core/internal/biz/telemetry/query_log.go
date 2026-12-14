@@ -32,9 +32,24 @@ func logCall(op string, q *tc.LogQuery, query any, validate func() error) queryC
 	return queryCall{
 		op: op, signal: tc.SignalLog, datasourceID: q.DatasourceID, fromMs: q.FromMs, toMs: q.ToMs,
 		// 导出的每次调用都要记审计，所以带了 export 的不算轮询。
-		native: q.Native != "", export: q.Export,
+		native: q.Native != "", export: q.Export, tail: q.Tail && !q.Export,
 		query: query, validate: validate,
 	}
+}
+
+// exportKeyOf 导出的进度键：数据源 + 条件 + 时间范围 + 方向（不含游标与页大小）。
+func exportKeyOf(q *tc.LogQuery) string {
+	cond, _ := json.Marshal(struct {
+		DS        string      `json:"ds"`
+		From      int64       `json:"from"`
+		To        int64       `json:"to"`
+		Filters   []tc.Filter `json:"filters"`
+		Keyword   string      `json:"keyword"`
+		Native    string      `json:"native"`
+		Direction string      `json:"direction"`
+	}{q.DatasourceID, q.FromMs, q.ToMs, q.Filters, q.Keyword, q.Native, q.Direction})
+	sum := sha256.Sum256(cond)
+	return hex.EncodeToString(sum[:12])
 }
 
 // tailLiveSlack 轮询的结束时间至多落后此刻这么久还算「在追最新的日志」。
@@ -71,6 +86,9 @@ func (uc *LogQueryUsecase) Search(ctx context.Context, caller Caller, q tc.LogQu
 	c.unmask = opt.Unmask
 	if !opt.Unmask {
 		c.tailKey = tailAuditKey(&q, time.Now())
+	}
+	if q.Export {
+		c.exportKey, c.exportFirst = exportKeyOf(&q), q.Cursor == ""
 	}
 	return runQuery(ctx, uc.g, caller, c, logRows)
 }

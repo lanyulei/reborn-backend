@@ -37,16 +37,18 @@ func authMiddleware(signer *biz.TokenSigner) middleware.Middleware {
 		Build())
 }
 
-// operatorMiddleware 把鉴权后的操作者 ID 注入中性上下文（internal/pkg/operator），
-// 供 data 层写配置表审计列（create_user/update_user/delete_user）：data 不触碰 JWT
-// claims，身份提取仍只有 UserIDFromContext 一处实现。匿名接口无 claims → 不注入。
+// operatorMiddleware 把鉴权后的操作者注入中性上下文（kit/operator）：操作者 ID 供 data 层写配置表审计列
+// （create_user/update_user/delete_user），登录名与来源 IP 供各模块写变更记录（kit/auditevent）。data 不触碰 JWT
+// claims，身份提取仍只有 UserIDFromContext 一处实现。匿名接口无 claims → 只注入来源 IP。
 func operatorMiddleware() middleware.Middleware {
 	return func(handler middleware.Handler) middleware.Handler {
 		return func(ctx context.Context, req any) (any, error) {
+			actor := operator.Actor{IP: systemservice.ClientIP(ctx)}
 			if id, err := systemservice.UserIDFromContext(ctx); err == nil {
 				ctx = operator.WithID(ctx, id)
+				actor.Name = systemservice.UsernameFromContext(ctx)
 			}
-			return handler(ctx, req)
+			return handler(operator.WithActor(ctx, actor), req)
 		}
 	}
 }

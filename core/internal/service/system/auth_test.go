@@ -55,7 +55,7 @@ func newAuthService(t *testing.T) (*AuthService, *biz.AuthUsecase, *testfake.Sto
 	if err != nil {
 		t.Fatalf("testfake.NewFileUsecase() error = %v", err)
 	}
-	users := biz.NewUserUsecase(store, store, store, store, hasher, store)
+	users := biz.NewUserUsecase(biz.UserDeps{Reader: store, Writer: store, Roles: store, RoleReader: store, Hasher: hasher, Tokens: store})
 	return NewAuthService(uc, authz, biz.NewAvatarUsecase(store, store, files, testfake.NewAvatarStore()), users), uc, store, authorizer
 }
 

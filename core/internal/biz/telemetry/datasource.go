@@ -67,7 +67,7 @@ func DatasourceInUse(refs DatasourceRefs) error {
 		parts = append(parts, part)
 	}
 	if refs.SavedQueries > 0 {
-		parts = append(parts, fmt.Sprintf("%d saved query(ies)", refs.SavedQueries))
+		parts = append(parts, fmt.Sprintf("%d public saved query(ies)", refs.SavedQueries))
 	}
 	return Detail(ErrDatasourceInUse, "datasource is still referenced by %s", strings.Join(parts, ", ")).WithMetadata(map[string]string{
 		"scope_rule_count":  strconv.Itoa(refs.ScopeRules),
@@ -179,6 +179,14 @@ func (uc *DatasourceUsecase) Create(ctx context.Context, caller Caller, in Datas
 	if err != nil {
 		return nil, err
 	}
+	id, err := idgen.NewID()
+	if err != nil {
+		return nil, err
+	}
+	ds := &Datasource{ID: id, Name: in.Name, Kind: in.Kind, Signal: signal, Spec: in.Spec, Enabled: in.Enabled, Description: in.Description}
+	if err := uc.checkReachNew(ctx, caller, ds); err != nil {
+		return nil, err
+	}
 	var secrets DatasourceSecrets
 	if secrets.Secret, err = uc.sealSecret(&in); err != nil {
 		return nil, err
@@ -190,11 +198,6 @@ func (uc *DatasourceUsecase) Create(ctx context.Context, caller Caller, in Datas
 	if secrets.HeadersSecret, err = tc.EncodeSealedHeaders(headers); err != nil {
 		return nil, err
 	}
-	id, err := idgen.NewID()
-	if err != nil {
-		return nil, err
-	}
-	ds := &Datasource{ID: id, Name: in.Name, Kind: in.Kind, Signal: signal, Spec: in.Spec, Enabled: in.Enabled, Description: in.Description}
 	if err := uc.d.Repo.Create(ctx, ds, secrets, caller.UserID); err != nil {
 		return nil, err
 	}
@@ -252,6 +255,28 @@ func (uc *DatasourceUsecase) checkReach(ctx context.Context, caller Caller, cur 
 	if !scope.Unrestricted {
 		return Detail(ErrForbidden, "your data scope on this datasource is restricted: its connection, field mapping, "+
 			"container platform scope and index / tenant / table settings can only be changed by someone with unrestricted scope on it")
+	}
+	return nil
+}
+
+// checkReachNew 新建带后端的数据源与编辑它的连接 / 映射是同一回事：在现有数据源上范围受限的人，另建一个指向同一个
+// 后端（无认证的集群内 Loki / Jaeger 很常见，或者凭据他自己知道）的数据源，换个映射、索引、租户，或借「并入容器
+// 平台的范围」，就读到了原范围之外的数据。所以新建时按这个（尚未保存的）数据源算一次调用者的范围，必须不受限：
+// 系统管理员，或所在角色有一条不带条件、对全部数据源生效的范围规则。外链型数据源不读数据，不受此限。
+func (uc *DatasourceUsecase) checkReachNew(ctx context.Context, caller Caller, ds *Datasource) error {
+	if ds.Signal == tc.SignalLink {
+		return nil
+	}
+	scope, err := uc.d.Scopes.For(ctx, caller.UserID, ds)
+	if errors.Is(err, ErrScopeTooComplex) {
+		err, scope = nil, tc.Scope{}
+	}
+	if err != nil {
+		return err
+	}
+	if !scope.Unrestricted {
+		return Detail(ErrForbidden, "creating a datasource that reads a log or trace backend requires unrestricted data scope "+
+			"(a system administrator, or a scope rule without conditions that applies to all datasources)")
 	}
 	return nil
 }

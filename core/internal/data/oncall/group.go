@@ -6,6 +6,7 @@ import (
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
 
 	"github.com/jackc/pgx/v5"
@@ -139,18 +140,20 @@ func (r *groupRepo) ListAdminIDs(ctx context.Context, groupID string) ([]string,
 	return ids, nil
 }
 
-// ListChangeLogs implements biz.GroupRepo（dbx.Page：计数只扫主表，页数据再 JOIN 用户表取操作者展示名）。
+// ListChangeLogs implements biz.GroupRepo：读 audit_event 里本模块、该值班组（scope）的记录（dbx.Page：计数只扫
+// 主表，页数据再 JOIN 用户表取操作者展示名，用户查不到时退回记录里的登录名快照）。
 func (r *groupRepo) ListChangeLogs(ctx context.Context, groupID, scheduleID string, page, pageSize int64) ([]*biz.ChangeLog, int64, error) {
-	cond := dbx.Where().And("l.group_id = ?", groupID)
-	sid := cond.Add(scheduleID)
-	cond.Raw("(" + sid + " = '' OR l.schedule_id = NULLIF(" + sid + ", '')::uuid)")
+	cond := dbx.Where().And("l.module = ?", biz.AuditModule().Code()).And("l.scope = ?", groupID)
+	if scheduleID != "" {
+		cond.And("l.object_type = ?", biz.AuditObjectSchedule).And("l.object_id = ?", scheduleID)
+	}
 	items := make([]*biz.ChangeLog, 0, pageSize)
 	total, err := dbx.Page(ctx, r.data.Pool, dbx.PageQuery{
 		Name: "oncall change logs",
-		Select: `l.id::text, l.group_id::text, COALESCE(l.schedule_id::text, ''), l.action, l.summary, l.detail,
-		        COALESCE(l.create_user::text, ''), COALESCE(NULLIF(u.nickname, ''), u.username, ''), l.create_time`,
-		From:      `oncall_change_log l LEFT JOIN "system_user" u ON u.id = l.create_user`,
-		CountFrom: "oncall_change_log l",
+		Select: `l.id::text, l.scope, CASE WHEN l.object_type = 'schedule' THEN l.object_id ELSE '' END, l.action, l.summary, l.detail,
+		        COALESCE(l.operator_id::text, ''), COALESCE(NULLIF(u.nickname, ''), u.username, l.operator_name), l.create_time`,
+		From:      auditevent.Table + ` l LEFT JOIN "system_user" u ON u.id = l.operator_id`,
+		CountFrom: auditevent.Table + " l",
 		Where:     cond, Sort: dbx.Sort{"": "l.create_time DESC, l.id DESC"}, Page: page, Size: pageSize,
 		Scan: func(rows pgx.Rows) error {
 			var l biz.ChangeLog

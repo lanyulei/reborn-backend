@@ -10,10 +10,7 @@ package aliyun
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // 阿里云 V1 签名算法规定 HMAC-SHA1，非用于密码学安全场景
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,12 +18,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
+	collectorattrs "github.com/lanyulei/reborn/backend/cmdb/internal/data/collector/attrs"
+	"github.com/lanyulei/reborn/backend/kit/cloudsign"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
@@ -91,16 +89,19 @@ type ipList struct {
 }
 
 type instance struct {
-	InstanceID    string `json:"InstanceId"`
-	InstanceName  string `json:"InstanceName"`
-	RegionID      string `json:"RegionId"`
-	ZoneID        string `json:"ZoneId"`
-	InstanceType  string `json:"InstanceType"`
-	CPU           int    `json:"Cpu"`
-	Memory        int    `json:"Memory"`
-	OSName        string `json:"OSName"`
-	Status        string `json:"Status"`
-	VpcAttributes struct {
+	InstanceID   string `json:"InstanceId"`
+	InstanceName string `json:"InstanceName"`
+	RegionID     string `json:"RegionId"`
+	ZoneID       string `json:"ZoneId"`
+	InstanceType string `json:"InstanceType"`
+	CPU          int    `json:"Cpu"`
+	Memory       int    `json:"Memory"`
+	OSName       string `json:"OSName"`
+	Status       string `json:"Status"`
+	// InstanceChargeType PrePaid（包年包月）/ PostPaid（按量）；ExpiredTime 到期时间（按量实例是一个很远的日期）。
+	InstanceChargeType string `json:"InstanceChargeType"`
+	ExpiredTime        string `json:"ExpiredTime"`
+	VpcAttributes      struct {
 		PrivateIPAddress ipList `json:"PrivateIpAddress"`
 	} `json:"VpcAttributes"`
 	// SecurityGroupIDs 实例所在的安全组（只在采集源也采集安全组时用来声明关系）。
@@ -219,6 +220,15 @@ func toResource(in *instance, region string) *biz.Resource {
 	if ip := firstIP(in.PublicIPAddress.IPAddress, []string{in.EipAddress.IPAddress}); ip != "" {
 		attrs["public_ip"] = ip
 	}
+	// 付费方式与到期时间：只有包年包月的实例写到期时间（按量实例的 ExpiredTime 是占位的远期日期，没有意义）。
+	if ct := chargeType(in.InstanceChargeType); ct != "" {
+		attrs["charge_type"] = ct
+		if ct == "prepaid" {
+			if t, ok := collectorattrs.ParseTime(in.ExpiredTime, time.UTC, timeLayouts...); ok {
+				attrs["expire_at"] = t.UTC().Format(time.RFC3339)
+			}
+		}
+	}
 	return &biz.Resource{ModelCode: cmdbcontract.ModelCloudHost, ExternalID: in.InstanceID, Name: firstNonEmpty(in.InstanceName, in.InstanceID), Attrs: attrs}
 }
 
@@ -319,44 +329,10 @@ func (c *Collector) callOnce(ctx context.Context, endpoint string, cfg *cmdbcont
 	return body, false, nil
 }
 
-// percentEncode 阿里云规范编码：RFC 3986（空格 %20、* %2A、~ 不编码）。
-func percentEncode(s string) string {
-	e := url.QueryEscape(s)
-	e = strings.ReplaceAll(e, "+", "%20")
-	e = strings.ReplaceAll(e, "*", "%2A")
-	return strings.ReplaceAll(e, "%7E", "~")
-}
+// Encode 按键排序编码为查询串（kit/cloudsign 的规范化编码）。
+func Encode(params map[string]string) string { return cloudsign.AliyunQuery(params) }
 
-// Encode 按键排序编码为查询串。
-func Encode(params map[string]string) string {
-	keys := make([]string, 0, len(params))
-	for k := range params {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	for i, k := range keys {
-		if i > 0 {
-			b.WriteByte('&')
-		}
-		b.WriteString(percentEncode(k))
-		b.WriteByte('=')
-		b.WriteString(percentEncode(params[k]))
-	}
-	return b.String()
-}
-
-// Sign 计算 V1 签名：base64(HMAC-SHA1(secret+"&", method&%2F&percentEncode(canonicalized)))。
-// params 不应包含 Signature 键。
+// Sign 计算 V1 签名（算法在 kit/cloudsign，三个服务共用一份）。params 里的 Signature 键不参与。
 func Sign(method string, params map[string]string, secret string) string {
-	canonical := make(map[string]string, len(params))
-	for k, v := range params {
-		if k != "Signature" {
-			canonical[k] = v
-		}
-	}
-	stringToSign := method + "&" + percentEncode("/") + "&" + percentEncode(Encode(canonical))
-	mac := hmac.New(sha1.New, []byte(secret+"&"))
-	mac.Write([]byte(stringToSign))
-	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return cloudsign.AliyunRPC(method, params, secret)
 }

@@ -28,7 +28,7 @@ func newPluginProviderData(t *testing.T) *basedata.Data {
 	d := openIntegrationCmdbData(t)
 	clean := func() {
 		if _, err := d.Pool.Exec(context.Background(),
-			"TRUNCATE TABLE cmdb_sync_source, plugin_bundle, plugin_item, plugin_instance, plugin_audit CASCADE"); err != nil {
+			"TRUNCATE TABLE cmdb_sync_source, plugin_bundle, plugin_item, plugin_instance CASCADE"); err != nil {
 			t.Errorf("truncate sync source and plugin tables: %v", err)
 		}
 	}

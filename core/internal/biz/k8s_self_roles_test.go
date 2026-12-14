@@ -30,8 +30,8 @@ func selfRolesEnv(t *testing.T) (k8sSelfRoles, *bizsystem.UserUsecase, *testfake
 	if err := store.BindUserRoles(ctx, userID, []string{"role-dev", "role-ops"}); err != nil {
 		t.Fatal(err)
 	}
-	users := bizsystem.NewUserUsecase(store, store, store, store, nil, store)
-	roles := bizsystem.NewRoleUsecase(store, store, nil)
+	users := bizsystem.NewUserUsecase(bizsystem.UserDeps{Reader: store, Writer: store, Roles: store, RoleReader: store, Hasher: nil, Tokens: store})
+	roles := bizsystem.NewRoleUsecase(store, store, nil, nil)
 	return k8sSelfRoles{roles: roles, users: users}, users, store, userID
 }
 

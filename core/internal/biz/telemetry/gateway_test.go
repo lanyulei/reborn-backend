@@ -93,11 +93,15 @@ type gwAudits struct {
 	AuditRepo
 	mu   sync.Mutex
 	rows []*QueryAudit
+	err  error
 }
 
 func (f *gwAudits) InsertBatch(_ context.Context, batch []*QueryAudit) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
 	f.rows = append(f.rows, batch...)
 	return nil
 }
@@ -111,6 +115,7 @@ type gwFixture struct {
 	gw     *Gateway
 	logs   *LogQueryUsecase
 	traces *TraceQueryUsecase
+	audits *gwAudits
 	flush  func() []*QueryAudit
 }
 
@@ -124,6 +129,7 @@ func newGateway(t *testing.T, settings tc.Settings) *gwFixture {
 		rules: &fakeRules{rules: []*ScopeRule{rule("", cond(tc.StdNamespace, "a"))}},
 	}
 	repo := &gwAudits{}
+	f.audits = repo
 	audits, closeAudits := NewAuditUsecase(repo, gwSettings{}, logger)
 	t.Cleanup(closeAudits)
 	f.flush = func() []*QueryAudit {
@@ -335,8 +341,105 @@ func TestGatewayGrantedFlags(t *testing.T) {
 		t.Fatalf("histogram must ignore export: %v", err)
 	}
 	rows := f.flush()
-	if len(rows) != 2 || !rows[0].Native || !rows[0].Export || !strings.Contains(string(rows[0].Query), `"unmask":true`) || rows[1].Export {
+	if len(rows) != 2 || !rows[0].Native || !rows[0].Export || !rows[0].Unmask || rows[1].Export || rows[1].Unmask {
 		t.Fatalf("audits = %+v", rows)
+	}
+}
+
+// 导出与查看未脱敏内容的审计同步落库：写不进则 503、不给结果；普通查询走缓冲不受影响。审计里的查询内容不含游标。
+func TestGatewayAuditSyncForExportAndUnmask(t *testing.T) {
+	f := newGateway(t, tc.Settings{})
+	f.perms.export, f.perms.unmask = true, true
+	q := gwQuery()
+	q.Cursor = "opaque-cursor"
+	f.audits.err = errors.New("db down")
+	for name, run := range map[string]func() error{
+		"export": func() error {
+			eq := q
+			eq.Export = true
+			_, err := f.logs.Search(context.Background(), gwCaller, eq, QueryOptions{})
+			return err
+		},
+		"unmask": func() error {
+			_, err := f.logs.Search(context.Background(), gwCaller, q, QueryOptions{Unmask: true})
+			return err
+		},
+	} {
+		if err := run(); !errors.Is(err, ErrAuditUnavailable) {
+			t.Fatalf("%s with audit down = %v, want ErrAuditUnavailable", name, err)
+		}
+	}
+	if _, err := f.logs.Search(context.Background(), gwCaller, q, QueryOptions{}); err != nil {
+		t.Fatalf("a plain query must not depend on the audit store: %v", err)
+	}
+	f.audits.err = nil
+	if _, err := f.logs.Search(context.Background(), gwCaller, q, QueryOptions{Unmask: true}); err != nil {
+		t.Fatal(err)
+	}
+	rows := f.flush()
+	if len(rows) != 2 { // 同步的那条 + 缓冲里的那条
+		t.Fatalf("audits = %d, want 2", len(rows))
+	}
+	for _, a := range rows {
+		if strings.Contains(string(a.Query), "opaque-cursor") {
+			t.Fatalf("audit query must not carry the cursor: %s", a.Query)
+		}
+	}
+	if !rows[0].Unmask || rows[1].Unmask {
+		t.Fatalf("unmask flags = %v / %v", rows[0].Unmask, rows[1].Unmask)
+	}
+}
+
+// 导出行数上限由服务端计数：同一条件的导出从第一页起累计，超过设置后拒绝；重新从第一页开始则重置。
+func TestGatewayExportLedger(t *testing.T) {
+	f := newGateway(t, tc.Settings{ExportMaxRows: 3})
+	f.perms.export = true
+	page := func(cursor string) error {
+		q := gwQuery()
+		q.Export, q.Cursor = true, cursor
+		_, err := f.logs.Search(context.Background(), gwCaller, q, QueryOptions{})
+		return err
+	}
+	if err := page(""); err != nil { // 2 行
+		t.Fatal(err)
+	}
+	if err := page("c1"); err != nil { // 累计 4 行：这一页之前还没到 3
+		t.Fatal(err)
+	}
+	if err := page("c2"); !errors.Is(err, ErrQueryInvalid) || !strings.Contains(err.Error(), "export limit") {
+		t.Fatalf("third page = %v, want the export limit error", err)
+	}
+	if err := page(""); err != nil {
+		t.Fatalf("restarting from the first page must reset the count: %v", err)
+	}
+	other := gwQuery()
+	other.Export, other.Cursor, other.Keyword = true, "c9", "another"
+	if _, err := f.logs.Search(context.Background(), gwCaller, other, QueryOptions{}); err != nil {
+		t.Fatalf("a different export must have its own count: %v", err)
+	}
+}
+
+// 实时追踪的时间范围必须贴着此刻：历史时间段、或起点早于「最长时长 + 余量」的 tail 请求被拒绝（带着 tail 标记
+// 翻页不能拉走整个时间窗）。
+func TestCheckTailWindow(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
+	cases := []struct {
+		name         string
+		fromMs, toMs int64
+		ok           bool
+	}{
+		{"刚打开：往前 1 分钟到此刻", ms(-time.Minute), ms(time.Minute), true},
+		{"追了 30 分钟", ms(-31 * time.Minute), ms(time.Minute), true},
+		{"起点太早", ms(-7 * 24 * time.Hour), ms(time.Minute), false},
+		{"结束时间不是此刻", ms(-time.Minute), ms(-10 * time.Minute), false},
+	}
+	for _, c := range cases {
+		err := checkTailWindow(c.fromMs, c.toMs, 30, now)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, ok want %v", c.name, err, c.ok)
+		}
 	}
 }
 
@@ -344,24 +447,24 @@ func TestGatewayGrantedFlags(t *testing.T) {
 // （标记是调用者填的，不能凭它少记审计）；数据面的 5xx 说明不透给调用者。
 func TestGatewayTailDedupAndSanitize(t *testing.T) {
 	f := newGateway(t, tc.Settings{})
-	search := func(q tc.LogQuery) {
+	search := func(q tc.LogQuery, want error) {
 		t.Helper()
 		q.Tail, q.Direction = true, tc.DirectionAsc
-		if _, err := f.logs.Search(context.Background(), gwCaller, q, QueryOptions{}); err != nil {
-			t.Fatal(err)
+		if _, err := f.logs.Search(context.Background(), gwCaller, q, QueryOptions{}); !errors.Is(err, want) {
+			t.Fatalf("err = %v, want %v", err, want)
 		}
 	}
 	live := gwQuery()
 	live.FromMs = time.Now().Add(-time.Minute).UnixMilli()
 	for i := range 3 { // 同一次追踪：结束时间往后推，条件与开始时间不变
 		live.ToMs = time.Now().Add(time.Duration(i+1) * time.Minute).UnixMilli()
-		search(live)
+		search(live, nil)
 	}
 	other := live
 	other.Keyword = "password"
-	search(other) // 换了条件
+	search(other, nil) // 换了条件
 	for range 2 {
-		search(gwQuery()) // 历史时间段
+		search(gwQuery(), ErrQueryInvalid) // 历史时间段：tail 只能追此刻，拒绝（各记一条失败的审计）
 	}
 	f.plane.err = PlaneError(502, ErrDatasourceUnreachable.Reason, "dial tcp 10.1.2.3:9200: connection refused")
 	_, err := f.logs.Search(context.Background(), gwCaller, gwQuery(), QueryOptions{})

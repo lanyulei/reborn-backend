@@ -4,8 +4,10 @@ package tracekit
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 
 	tc "github.com/lanyulei/reborn/backend/kit/telemetrycontract"
 )
@@ -24,9 +26,24 @@ func ParseError() error {
 
 // NewDecoder 响应体的流式解码器。数字保留原文（json.Number）：纳秒时间戳与 int64 属性值超出 float64 的精确范围。
 func NewDecoder(raw []byte) *json.Decoder {
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	return NewReaderDecoder(bytes.NewReader(raw))
+}
+
+// NewReaderDecoder 直接从响应体流式解码（链路详情：不把整段响应读进内存）。
+func NewReaderDecoder(r io.Reader) *json.Decoder {
+	dec := json.NewDecoder(r)
 	dec.UseNumber()
 	return dec
+}
+
+// ParseErrorOf 把解码失败换成契约错误。读响应体本身的失败（传输层、超过上限）已经是契约错误、调用方取消是
+// context 错误：这两类原样返回，其余按「响应无法解析」。
+func ParseErrorOf(err error) error {
+	var te *tc.Error
+	if errors.As(err, &te) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return ParseError()
 }
 
 // Object 逐键遍历解码器当前位置的 JSON 对象。fn 必须恰好消费掉该键的值（Decode、Skip 或继续用

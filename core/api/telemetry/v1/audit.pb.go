@@ -67,7 +67,9 @@ type QueryAudit struct {
 	// export 是否导出。
 	Export bool `protobuf:"varint,18,opt,name=export,proto3" json:"export,omitempty"`
 	// native 是否原生查询。
-	Native        bool `protobuf:"varint,19,opt,name=native,proto3" json:"native,omitempty"`
+	Native bool `protobuf:"varint,19,opt,name=native,proto3" json:"native,omitempty"`
+	// unmask 是否查看了未脱敏内容。
+	Unmask        bool `protobuf:"varint,20,opt,name=unmask,proto3" json:"unmask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -235,6 +237,13 @@ func (x *QueryAudit) GetNative() bool {
 	return false
 }
 
+func (x *QueryAudit) GetUnmask() bool {
+	if x != nil {
+		return x.Unmask
+	}
+	return false
+}
+
 // ListQueryAuditsRequest 分页查询审计记录请求。
 type ListQueryAuditsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -260,6 +269,8 @@ type ListQueryAuditsRequest struct {
 	Native *bool `protobuf:"varint,10,opt,name=native,proto3,oneof" json:"native,omitempty"`
 	// keyword 用户名模糊匹配，可选。
 	Keyword *string `protobuf:"bytes,11,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
+	// unmask 只看查看未脱敏内容的查询，可选。
+	Unmask *bool `protobuf:"varint,13,opt,name=unmask,proto3,oneof" json:"unmask,omitempty"`
 	// op 按操作过滤，可选：log.search log.histogram log.fields log.field_values log.context trace.search trace.get
 	// trace.services trace.operations。
 	Op            *string `protobuf:"bytes,12,opt,name=op,proto3,oneof" json:"op,omitempty"`
@@ -374,6 +385,13 @@ func (x *ListQueryAuditsRequest) GetKeyword() string {
 	return ""
 }
 
+func (x *ListQueryAuditsRequest) GetUnmask() bool {
+	if x != nil && x.Unmask != nil {
+		return *x.Unmask
+	}
+	return false
+}
+
 func (x *ListQueryAuditsRequest) GetOp() string {
 	if x != nil && x.Op != nil {
 		return *x.Op
@@ -440,7 +458,7 @@ var File_telemetry_v1_audit_proto protoreflect.FileDescriptor
 
 const file_telemetry_v1_audit_proto_rawDesc = "" +
 	"\n" +
-	"\x18telemetry/v1/audit.proto\x12\ftelemetry.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xe0\x04\n" +
+	"\x18telemetry/v1/audit.proto\x12\ftelemetry.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xf8\x04\n" +
 	"\n" +
 	"QueryAudit\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
@@ -463,7 +481,8 @@ const file_telemetry_v1_audit_proto_rawDesc = "" +
 	"\x06status\x18\x10 \x01(\x05R\x06status\x12\x16\n" +
 	"\x06reason\x18\x11 \x01(\tR\x06reason\x12\x16\n" +
 	"\x06export\x18\x12 \x01(\bR\x06export\x12\x16\n" +
-	"\x06native\x18\x13 \x01(\bR\x06native\"\x83\x06\n" +
+	"\x06native\x18\x13 \x01(\bR\x06native\x12\x16\n" +
+	"\x06unmask\x18\x14 \x01(\bR\x06unmask\"\xab\x06\n" +
 	"\x16ListQueryAuditsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12>\n" +
@@ -477,10 +496,12 @@ const file_telemetry_v1_audit_proto_rawDesc = "" +
 	"\x06export\x18\t \x01(\bH\x06R\x06export\x88\x01\x01\x12\x1b\n" +
 	"\x06native\x18\n" +
 	" \x01(\bH\aR\x06native\x88\x01\x01\x12&\n" +
-	"\akeyword\x18\v \x01(\tB\a\xbaH\x04r\x02\x18@H\bR\akeyword\x88\x01\x01\x12\x9e\x01\n" +
+	"\akeyword\x18\v \x01(\tB\a\xbaH\x04r\x02\x18@H\bR\akeyword\x88\x01\x01\x12\x1b\n" +
+	"\x06unmask\x18\r \x01(\bH\tR\x06unmask\x88\x01\x01\x12\x9e\x01\n" +
 	"\x02op\x18\f \x01(\tB\x88\x01\xbaH\x84\x01r\x81\x01R\n" +
 	"log.searchR\rlog.histogramR\n" +
-	"log.fieldsR\x10log.field_valuesR\vlog.contextR\ftrace.searchR\ttrace.getR\x0etrace.servicesR\x10trace.operationsH\tR\x02op\x88\x01\x01B\r\n" +
+	"log.fieldsR\x10log.field_valuesR\vlog.contextR\ftrace.searchR\ttrace.getR\x0etrace.servicesR\x10trace.operationsH\n" +
+	"R\x02op\x88\x01\x01B\r\n" +
 	"\v_start_timeB\v\n" +
 	"\t_end_timeB\n" +
 	"\n" +
@@ -491,7 +512,8 @@ const file_telemetry_v1_audit_proto_rawDesc = "" +
 	"\a_exportB\t\n" +
 	"\a_nativeB\n" +
 	"\n" +
-	"\b_keywordB\x05\n" +
+	"\b_keywordB\t\n" +
+	"\a_unmaskB\x05\n" +
 	"\x03_op\"_\n" +
 	"\x17ListQueryAuditsResponse\x12.\n" +
 	"\x05items\x18\x01 \x03(\v2\x18.telemetry.v1.QueryAuditR\x05items\x12\x14\n" +

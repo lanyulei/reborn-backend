@@ -54,6 +54,11 @@ type BacklogStats interface {
 	LoopBacklogs(ctx context.Context) (counts map[string]int64, oldestSeconds map[string]float64, err error)
 }
 
+// TelemetryAuditStats 日志链路查询审计的写入计数（biz/telemetry.AuditUsecase 实现，组合根 wire.Bind）。
+type TelemetryAuditStats interface {
+	AuditBufferStats() (written, dropped, failed int64)
+}
+
 // Metrics 可观测指标（OTel → Prometheus /metrics）：
 //   - core_loop_runs_total{loop,result} / core_loop_items_total{loop}：各后台循环的迭代次数与处理条数；
 //   - core_workflow_jobs_overdue：到期超过一分钟仍没人处理的流程作业数（worker 角色没起来或处理不过来时上涨）；
@@ -64,7 +69,9 @@ type BacklogStats interface {
 //     （loop 取值与 core_loop_runs_total 的 loop 标签一致，便于把"处理了多少"和"还剩多少"对着看）；
 //   - core_queue_outcomes_total{queue,outcome}：kit/workq 队列每条的处置结果（done / retried / dropped / released / skipped），
 //     放弃率上涨比积压上涨更早说明处理出了问题；
-//   - core_bus_published_total{producer,topic,result} / core_bus_consumed_total{consumer,outcome}：事件总线的发布与消费。
+//   - core_bus_published_total{producer,topic,result} / core_bus_consumed_total{consumer,outcome}：事件总线的发布与消费；
+//   - core_telemetry_audit_records_total{result}：日志链路查询审计的写入结果（written / dropped / failed），
+//     dropped 或 failed 上涨说明查询审计在丢。
 //
 // 底座是 kit/obs.Meter（core_loop_runs_total / core_loop_items_total / core_queue_outcomes_total 与 workq 进程级钩子），
 // 与各数据面同一份实现。
@@ -77,7 +84,7 @@ type Metrics struct {
 
 // NewMetrics 构造指标与导出器。积压指标与表增长观测指标在每次抓取时现查（前者一条走部分索引的聚合，
 // 后者一条只读系统目录的估算查询），查询失败则本次不上报该指标（不让抓取整体失败）。
-func NewMetrics(stats bizworkflow.JobStats, tables TableStats, backlogs BacklogStats) (*Metrics, func(), error) {
+func NewMetrics(stats bizworkflow.JobStats, tables TableStats, backlogs BacklogStats, audits TelemetryAuditStats) (*Metrics, func(), error) {
 	base, cleanup, err := obs.NewMeter("core")
 	if err != nil {
 		return nil, nil, err
@@ -126,6 +133,9 @@ func NewMetrics(stats bizworkflow.JobStats, tables TableStats, backlogs BacklogS
 	if err := registerLoopBacklogs(meter, backlogs); err != nil {
 		return nil, nil, err
 	}
+	if err := registerTelemetryAudit(meter, audits); err != nil {
+		return nil, nil, err
+	}
 	return m, func() {
 		eventbus.SetRecorder(nil)
 		cleanup()
@@ -158,6 +168,26 @@ func (m *Metrics) RecordOutcome(ctx context.Context, queue string, outcome workq
 		return
 	}
 	m.Meter.RecordOutcome(ctx, queue, outcome)
+}
+
+// registerTelemetryAudit 注册日志链路查询审计的写入计数：缓冲与同步写入合计，按结果分标签；纯内存读数，抓取不查库。
+func registerTelemetryAudit(meter metric.Meter, audits TelemetryAuditStats) error {
+	counter, err := meter.Int64ObservableCounter("core_telemetry_audit_records_total",
+		metric.WithDescription("telemetry query audit records by result (written / dropped / failed); dropped or failed rising means query audits are being lost"))
+	if err != nil {
+		return err
+	}
+	_, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+		if audits == nil {
+			return nil
+		}
+		written, dropped, failed := audits.AuditBufferStats()
+		o.ObserveInt64(counter, written, metric.WithAttributes(attribute.String("result", "written")))
+		o.ObserveInt64(counter, dropped, metric.WithAttributes(attribute.String("result", "dropped")))
+		o.ObserveInt64(counter, failed, metric.WithAttributes(attribute.String("result", "failed")))
+		return nil
+	}, counter)
+	return err
 }
 
 // tableRowsMetric 表增长观测指标名（标签 table = 表名）。

@@ -9,6 +9,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 	"github.com/lanyulei/reborn/backend/core/internal/data"
+	datacost "github.com/lanyulei/reborn/backend/core/internal/data/cost"
 	dataincident "github.com/lanyulei/reborn/backend/core/internal/data/incident"
 	datajob "github.com/lanyulei/reborn/backend/core/internal/data/job"
 	datak8s "github.com/lanyulei/reborn/backend/core/internal/data/k8s"
@@ -24,7 +25,7 @@ import (
 var expectedQueues = []string{
 	"ticket-action", "ticket-sla", "incident-action", "incident-webhook", "monitor-action", "monitor-action-ai", "monitor-notify",
 	"monitor-engine-notify", "knowledge-ingest", "knowledge-index", "job-signal", "job-notify", "job-schedule", "k8s-change",
-	"oncall-remind", "event-relay",
+	"oncall-remind", "event-relay", "cost-sync",
 }
 
 // newSources 按 wire 的装配方式收集全部队列的自报。
@@ -37,6 +38,7 @@ func newSources(d *data.Data) []data.BacklogSource {
 		Job:       datajob.NewBacklogs(datajob.NewFireRepo(d), datajob.NewStatsRepo(d), datajob.NewScheduleRepo(d)),
 		K8s:       datak8s.NewBacklogs(datak8s.NewChangeRepo(d)),
 		Oncall:    dataoncall.NewBacklogs(dataoncall.NewStore(d)),
+		Cost:      datacost.NewBacklogs(datacost.NewSyncRepo(d)),
 	})
 }
 

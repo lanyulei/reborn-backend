@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -39,8 +40,8 @@ type Client struct {
 	// log 传输层失败的原文（带后端地址）只写到这里，不进返回的错误。
 	log *slog.Logger
 	// slots 全进程同时在途的出站请求数上限。每数据源的并发闸数的是查询，而一次查询可以扇出多个后端请求
-	// （Loki 分片、Jaeger 多服务），每个响应整体读进内存、至多 tc.MaxResponseBytes：不设总闸的话，几个数据源同时
-	// 被大查询打满就可能把进程的内存撑爆。满了就等（受 ctx 的超时约束），不报错。
+	// （Loki 分片、Jaeger 多服务），每个响应整体读进内存、至多 tc.MaxResponseBytes（链路详情流式解码、不整段进内存）：
+	// 不设总闸的话，几个数据源同时被大查询打满就可能把进程的内存撑爆。满了就等（受 ctx 的超时约束），不报错。
 	slots chan struct{}
 }
 
@@ -93,11 +94,77 @@ type Call struct {
 }
 
 // Do 发一次请求，返回状态码与（不超过上限的）响应体。只有传输层失败才返回错误；非 2xx 的状态码由调用方
-// 自己判断，或交给 StatusError 换成契约错误。
+// 自己判断，或交给 StatusError 换成契约错误。响应体超过 tc.MaxResponseBytes 返回 biz.ErrResponseTooLarge。
 func (c *Client) Do(ctx context.Context, t *biz.Target, call Call) (int, []byte, error) {
+	resp, host, release, err := c.open(ctx, t, call)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer release()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, tc.MaxResponseBytes+1))
+	if err != nil {
+		return 0, nil, c.transportError(ctx, t, host, err)
+	}
+	if len(raw) > tc.MaxResponseBytes {
+		// 结果太大是这条查询的问题，不是数据源的故障：按查询不合法返回（熔断不计）。
+		return 0, nil, biz.ErrResponseTooLarge
+	}
+	return resp.StatusCode, raw, nil
+}
+
+// Stream 发一次请求，返回状态码与可流式读取的响应体：至多 limit 字节，超出时 Read 返回 tooLarge；读取中的传输层
+// 失败由 Read 以 Do 同样的契约错误返回。调用方必须 Close：响应体与出站额度在那时才释放。
+func (c *Client) Stream(ctx context.Context, t *biz.Target, call Call, limit int64, tooLarge error) (int, io.ReadCloser, error) {
+	resp, host, release, err := c.open(ctx, t, call)
+	if err != nil {
+		return 0, nil, err
+	}
+	body := &streamBody{c: c, ctx: ctx, t: t, host: host, r: io.LimitReader(resp.Body, limit+1), limit: limit, tooLarge: tooLarge, release: release}
+	return resp.StatusCode, body, nil
+}
+
+// ReadSnippet 读响应体的开头一段（错误信息摘要用），最多 64 KiB。
+func ReadSnippet(r io.Reader) []byte {
+	raw, _ := io.ReadAll(io.LimitReader(r, 64<<10))
+	return raw
+}
+
+// streamBody Stream 返回的响应体：计数、超限报错、传输层错误归类、Close 时归还额度。
+type streamBody struct {
+	c        *Client
+	ctx      context.Context
+	t        *biz.Target
+	host     string
+	r        io.Reader
+	limit    int64
+	read     int64
+	tooLarge error
+	release  func()
+	once     sync.Once
+}
+
+func (b *streamBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.read += int64(n)
+	if b.read > b.limit {
+		return 0, b.tooLarge
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, b.c.transportError(b.ctx, b.t, b.host, err)
+	}
+	return n, err
+}
+
+func (b *streamBody) Close() error {
+	b.once.Do(b.release)
+	return nil
+}
+
+// open 发请求、等到响应头。只有传输层失败才返回错误。release 关闭响应体并归还出站额度，调用方读完必须调用。
+func (c *Client) open(ctx context.Context, t *biz.Target, call Call) (resp *http.Response, host string, release func(), err error) {
 	u, err := url.Parse(t.Spec.Connection.URL)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return 0, nil, tc.Errorf(tc.ReasonDatasourceUnreachable, "datasource url is not a valid http(s) address")
+		return nil, "", nil, tc.Errorf(tc.ReasonDatasourceUnreachable, "datasource url is not a valid http(s) address")
 	}
 	// 凭据只走请求头；地址里即便带了 userinfo 也不用。
 	u.User = nil
@@ -110,7 +177,7 @@ func (c *Client) Do(ctx context.Context, t *biz.Target, call Call) (int, []byte,
 	body := call.Body
 	if call.JSON != nil {
 		if body, err = json.Marshal(call.JSON); err != nil {
-			return 0, nil, fmt.Errorf("encode request body: %w", err)
+			return nil, "", nil, fmt.Errorf("encode request body: %w", err)
 		}
 	}
 	method := call.Method
@@ -119,7 +186,7 @@ func (c *Client) Do(ctx context.Context, t *biz.Target, call Call) (int, []byte,
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, tc.Errorf(tc.ReasonDatasourceUnreachable, "datasource url is not a valid http(s) address")
+		return nil, "", nil, tc.Errorf(tc.ReasonDatasourceUnreachable, "datasource url is not a valid http(s) address")
 	}
 	if call.JSON != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -145,26 +212,19 @@ func (c *Client) Do(ctx context.Context, t *biz.Target, call Call) (int, []byte,
 	}
 	select {
 	case c.slots <- struct{}{}:
-		defer func() { <-c.slots }()
 	case <-ctx.Done():
 		// 没等到额度：是数据面自己忙，不是这个数据源的故障（按超时报的话会记到它的熔断上）。
-		return 0, nil, tc.Errorf(tc.ReasonBusy, "the telemetry data plane is busy, retry later")
+		return nil, "", nil, tc.Errorf(tc.ReasonBusy, "the telemetry data plane is busy, retry later")
 	}
-	resp, err := hc.Do(req)
+	resp, err = hc.Do(req)
 	if err != nil {
-		return 0, nil, c.transportError(ctx, t, u.Host, err)
+		<-c.slots
+		return nil, "", nil, c.transportError(ctx, t, u.Host, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, tc.MaxResponseBytes+1))
-	if err != nil {
-		return 0, nil, c.transportError(ctx, t, u.Host, err)
-	}
-	if len(raw) > tc.MaxResponseBytes {
-		// 结果太大是这条查询的问题，不是数据源的故障：按查询不合法返回（熔断不计）。
-		return 0, nil, tc.Errorf(tc.ReasonQueryInvalid,
-			"datasource response is larger than %d MiB; narrow the time range or add filters", tc.MaxResponseBytes>>20)
-	}
-	return resp.StatusCode, raw, nil
+	return resp, u.Host, func() {
+		_ = resp.Body.Close()
+		<-c.slots
+	}, nil
 }
 
 // DoJSON 发请求并把 2xx 的响应体解码进 out（out 为 nil 时不解码）；非 2xx 返回 StatusError 的结果。
@@ -247,9 +307,10 @@ func (c *Client) transportError(ctx context.Context, t *biz.Target, host string,
 	c.log.WarnContext(ctx, "telemetry datasource request failed", "datasource", t.ID, "kind", t.Kind, "host", host, "error", cause)
 	var ne net.Error
 	if errors.As(err, &ne) && ne.Timeout() {
-		return tc.Errorf(tc.ReasonQueryTimeout, "datasource did not answer in time")
+		// 传输层自己的超时（建连 / 握手 / 等响应头）而不是调用方的期限：按连接失败计入熔断。
+		return &tc.Error{Reason: tc.ReasonQueryTimeout, Message: "datasource did not answer in time", Connectivity: true}
 	}
-	return tc.Errorf(tc.ReasonDatasourceUnreachable, "cannot reach the datasource: %s", transportCategory(cause))
+	return tc.Unreachablef("cannot reach the datasource: %s", transportCategory(cause))
 }
 
 // transportCategory 传输层错误的类别：一句不含地址、主机名与端口的固定说明。认不出的归为「连接失败」，

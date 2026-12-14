@@ -1,0 +1,156 @@
+syntax = "proto3";
+
+package audit.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/audit/v1;v1";
+
+// AuditEventService 变更记录：各模块对配置类对象的增删改（谁、何时、从哪里、对哪个对象做了什么、改了哪些内容）
+// 统一落在 audit_event，由本服务检索。记录由各模块在改数据的同时写入（kit/auditevent），只增不改，
+// 本服务没有写接口。
+//
+// 与操作日志的分工：操作日志按「接口调用」记（含被拒绝、失败的调用，带打码后的请求参数）；变更记录按「对象」记，
+// 只有真正生效的变更，带改动前后的内容。两边用请求 ID 互相对应。
+service AuditEventService {
+  // ListEvents 分页查询变更记录，时间倒序，page_size 上限 100。
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse) {
+    option (system.v1.perm) = "audit.event.list_events";
+    option (system.v1.no_tool) = true;  // 明细里有各模块配置的前后内容，不给模型当工具
+    option (google.api.http) = {
+      get: "/api/v1/audit/event"
+    };
+    option (system.v1.title) = "查询变更记录";
+  }
+  // ListModules 列出接入变更记录的模块及其对象类型、动作的显示名（筛选项与列表里的名称都取自这里）。
+  rpc ListModules(ListModulesRequest) returns (ListModulesResponse) {
+    option (system.v1.perm) = "audit.event.list_modules";
+    option (google.api.http) = {
+      get: "/api/v1/audit/module"
+    };
+    option (system.v1.title) = "查询变更记录的模块清单";
+  }
+}
+
+// Event 一条变更记录。
+message Event {
+  // id 记录 ID（UUIDv7）。
+  string id = 1;
+  // module 模块码（ListModules 里的一个；清单之外的码是已下线模块留下的历史记录）。
+  string module = 2;
+  // object_type 对象类型码（模块声明的一种）。
+  string object_type = 3;
+  // object_id 对象标识：主键或业务编码。
+  string object_id = 4;
+  // object_name 对象名称（当时的快照）；可能为空。
+  string object_name = 5;
+  // scope 对象所属的上一级（如值班组 ID、模型编码、插件分组）；可能为空。
+  string scope = 6;
+  // action 动作码（模块声明的一种）。
+  string action = 7;
+  // summary 一句话描述；可能为空。
+  string summary = 8;
+  // detail 变更明细：改动前后的内容通常是 {"before": {...}, "after": {...}}，只含变化的键；凭据类字段已打码。
+  google.protobuf.Struct detail = 9;
+  // operator_id 操作人用户 ID；后台任务产生的记录为空。
+  string operator_id = 10;
+  // operator_name 操作人登录名（当时的快照）。
+  string operator_name = 11;
+  // client_ip 来源 IP；可能为空。
+  string client_ip = 12;
+  // request_id 请求 ID：等于那次调用在操作日志里的日志 ID，据此可以找回是哪次接口调用；可能为空。
+  string request_id = 13;
+  // create_time 发生时间。
+  google.protobuf.Timestamp create_time = 14;
+}
+
+// ListEventsRequest 分页查询变更记录请求。
+message ListEventsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // module 模块码，可选；精确匹配。
+  optional string module = 3 [(buf.validate.field).string = {
+    max_len: 32
+    pattern: "^[a-z][a-z0-9_]*$"
+  }];
+  // object_type 对象类型码，可选；精确匹配。
+  optional string object_type = 4 [(buf.validate.field).string = {
+    max_len: 32
+    pattern: "^[a-z][a-z0-9_]*$"
+  }];
+  // object_id 对象标识，可选；精确匹配。
+  optional string object_id = 5 [(buf.validate.field).string.max_len = 255];
+  // scope 对象所属的上一级，可选；精确匹配。
+  optional string scope = 6 [(buf.validate.field).string.max_len = 255];
+  // action 动作码，可选；精确匹配。
+  optional string action = 7 [(buf.validate.field).string = {
+    max_len: 64
+    pattern: "^[a-z][a-z0-9_.]*$"
+  }];
+  // operator 操作人登录名，可选；模糊匹配。
+  optional string operator = 8 [(buf.validate.field).string.max_len = 64];
+  // operator_id 操作人用户 ID，可选；精确匹配。
+  optional string operator_id = 9 [(buf.validate.field).string.uuid = true];
+  // keyword 关键字，可选；在对象标识、对象名称、描述里模糊匹配。
+  optional string keyword = 10 [(buf.validate.field).string.max_len = 128];
+  // start_time 起始时间（含），可选；RFC3339 格式。
+  optional google.protobuf.Timestamp start_time = 11;
+  // end_time 截止时间（含），可选；RFC3339 格式。
+  optional google.protobuf.Timestamp end_time = 12;
+  // request_id 请求 ID（= 操作日志的日志 ID），可选；精确匹配。
+  optional string request_id = 13 [(buf.validate.field).string.max_len = 64];
+}
+
+// ListEventsResponse 分页查询变更记录响应。
+message ListEventsResponse {
+  // items 当前页数据。
+  repeated Event items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// ListModulesRequest 查询模块清单请求。
+message ListModulesRequest {}
+
+// Module 一个接入变更记录的模块。
+message Module {
+  // code 模块码。
+  string code = 1;
+  // name 模块显示名。
+  string name = 2;
+  // objects 模块里会出现的对象类型。
+  repeated ModuleObject objects = 3;
+  // actions 模块里会出现的动作。
+  repeated ModuleAction actions = 4;
+}
+
+// ModuleObject 对象类型及其显示名。
+message ModuleObject {
+  // type 对象类型码。
+  string type = 1;
+  // name 显示名。
+  string name = 2;
+}
+
+// ModuleAction 动作及其显示名。
+message ModuleAction {
+  // code 动作码。
+  string code = 1;
+  // name 显示名。
+  string name = 2;
+}
+
+// ListModulesResponse 查询模块清单响应。
+message ListModulesResponse {
+  // items 全部模块，按模块码升序。
+  repeated Module items = 1;
+}

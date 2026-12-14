@@ -1,0 +1,287 @@
+syntax = "proto3";
+
+package cost.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cost/v1;v1";
+
+// CostAdvisorService 到期与闲置：平台每小时扫描一遍 CMDB 里的云上资源（云主机、云数据库、云硬盘、弹性公网 IP），
+// 找出包年包月即将到期的，以及看起来闲置的（未挂载的云硬盘、未绑定的弹性公网 IP、已停机的云主机），配上账单里
+// 这个资源近 30 天的费用。数据范围与成本报表一致：没有「查看全部成本」的人只看到归属在本人部门名下的资源。
+service CostAdvisorService {
+  // ListCostFindings 查询到期或闲置的资源。
+  rpc ListCostFindings(ListCostFindingsRequest) returns (ListCostFindingsResponse) {
+    option (system.v1.perm) = "cost.advisor.list_findings";
+    option (google.api.http) = {get: "/api/v1/cost/finding"};
+    option (system.v1.title) = "查询到期与闲置资源";
+  }
+  // GetCostFindingSummary 到期与闲置的汇总数字。
+  rpc GetCostFindingSummary(GetCostFindingSummaryRequest) returns (GetCostFindingSummaryResponse) {
+    option (system.v1.perm) = "cost.advisor.get_summary";
+    option (google.api.http) = {get: "/api/v1/cost/finding-summary"};
+    option (system.v1.title) = "查询到期与闲置汇总";
+  }
+  // IgnoreCostFinding 忽略一条：不再计入汇总，也不再提醒；资源恢复正常后再次出现时重新开始。
+  rpc IgnoreCostFinding(IgnoreCostFindingRequest) returns (IgnoreCostFindingResponse) {
+    option (system.v1.perm) = "cost.advisor.ignore_finding";
+    option (google.api.http) = {
+      post: "/api/v1/cost/finding/{id}/ignore"
+      body: "*"
+    };
+    option (system.v1.title) = "忽略到期或闲置资源";
+  }
+  // RestoreCostFinding 取消忽略。
+  rpc RestoreCostFinding(RestoreCostFindingRequest) returns (RestoreCostFindingResponse) {
+    option (system.v1.perm) = "cost.advisor.restore_finding";
+    option (google.api.http) = {
+      post: "/api/v1/cost/finding/{id}/restore"
+      body: "*"
+    };
+    option (system.v1.title) = "取消忽略到期或闲置资源";
+  }
+  // GetCostAdvisorSetting 读取识别与提醒的设置。
+  rpc GetCostAdvisorSetting(GetCostAdvisorSettingRequest) returns (GetCostAdvisorSettingResponse) {
+    option (system.v1.perm) = "cost.advisor.get_setting";
+    option (google.api.http) = {get: "/api/v1/cost/advisor/setting"};
+    option (system.v1.title) = "查询到期与闲置设置";
+  }
+  // UpdateCostAdvisorSetting 修改识别与提醒的设置；对列表与汇总立即生效。
+  rpc UpdateCostAdvisorSetting(UpdateCostAdvisorSettingRequest) returns (UpdateCostAdvisorSettingResponse) {
+    option (system.v1.perm) = "cost.advisor.update_setting";
+    option (google.api.http) = {
+      put: "/api/v1/cost/advisor/setting"
+      body: "*"
+    };
+    option (system.v1.title) = "修改到期与闲置设置";
+  }
+}
+
+// CostFinding 一条到期或闲置的资源。
+message CostFinding {
+  // id 唯一标识。
+  string id = 1;
+  // kind 类型：1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机。
+  int32 kind = 2;
+  // status 状态：1 待处理 / 2 已忽略。
+  int32 status = 3;
+  // ci_id CMDB 资源 ID。
+  string ci_id = 4;
+  // ci_name 资源名称。
+  string ci_name = 5;
+  // model_code 资源模型编码（cloud_host / cloud_database / cloud_disk / cloud_eip）。
+  string model_code = 6;
+  // provider 云厂商标识（与 CMDB 资源的 provider 属性一致，可能为空）。
+  string provider = 7;
+  // region 地域。
+  string region = 8;
+  // external_id 云厂商侧的资源 ID。
+  string external_id = 9;
+  // env 环境。
+  string env = 10;
+  // owner 负责人。
+  string owner = 11;
+  // state 云厂商返回的状态原文。
+  string state = 12;
+  // charge_type 付费方式：prepaid / postpaid / spot / other，未知为空。
+  string charge_type = 13;
+  // expire_time 到期时间（只有「即将到期」有）。
+  google.protobuf.Timestamp expire_time = 14;
+  // days_left 距到期还有几天（按自然日：今天到期为 0，明天为 1；负数 = 已经过期几天）。只有「即将到期」有意义。
+  int32 days_left = 15;
+  // first_seen_time 第一次发现的时间。
+  google.protobuf.Timestamp first_seen_time = 16;
+  // idle_days 已经持续闲置几天（从第一次发现算起）。只有闲置类有意义。
+  int32 idle_days = 17;
+  // has_cost 账单里是否找得到这个资源；找不到时 monthly_cost 没有意义。
+  bool has_cost = 18;
+  // monthly_cost 账单里这个资源近 30 天的应付金额（十进制文本）。
+  string monthly_cost = 19;
+  // currency 币种。
+  string currency = 20;
+  // dept_id 归属部门（分摊规则算出来的；未分摊或账单里没有这个资源时为空）。
+  string dept_id = 21;
+  // dept_name 归属部门名称。
+  string dept_name = 22;
+  // ignore_reason 忽略原因。
+  string ignore_reason = 23;
+  // ignore_time 忽略时间。
+  google.protobuf.Timestamp ignore_time = 24;
+}
+
+// ListCostFindingsRequest 是查询到期或闲置资源的请求。
+message ListCostFindingsRequest {
+  // category 类别：1 即将到期（按到期时间从近到远）/ 2 闲置（按近 30 天费用从高到低）。
+  int32 category = 1 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // kind 闲置的具体类型（2 / 3 / 4），0 = 不限。
+  int32 kind = 2 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      2,
+      3,
+      4
+    ]
+  }];
+  // status 状态：1 待处理（缺省）/ 2 已忽略。
+  int32 status = 3 [(buf.validate.field).int32 = {
+    in: [
+      0,
+      1,
+      2
+    ]
+  }];
+  // keyword 按资源名称或云厂商侧的资源 ID 模糊匹配，至多 64 字符。
+  string keyword = 4 [(buf.validate.field).string.max_len = 64];
+  // provider 云厂商标识，空 = 不限。
+  string provider = 5 [(buf.validate.field).string.max_len = 32];
+  // page 页码，从 1 开始。
+  int64 page = 6 [(buf.validate.field).int64.gte = 0];
+  // page_size 每页条数，至多 100，缺省 20。
+  int64 page_size = 7 [(buf.validate.field).int64 = {
+    gte: 0
+    lte: 100
+  }];
+}
+
+// ListCostFindingsResponse 是查询到期或闲置资源的响应。
+message ListCostFindingsResponse {
+  // items 本页的条目。
+  repeated CostFinding items = 1;
+  // total 符合条件的总数。
+  int64 total = 2;
+}
+
+// GetCostFindingSummaryRequest 是查询汇总的请求。
+message GetCostFindingSummaryRequest {}
+
+// CostIdleKindCount 一类闲置资源的数量。
+message CostIdleKindCount {
+  // kind 类型（2 / 3 / 4）。
+  int32 kind = 1;
+  // count 待处理的数量。
+  int64 count = 2;
+}
+
+// GetCostFindingSummaryResponse 是查询汇总的响应。只统计待处理的、在调用者数据范围内的条目。
+message GetCostFindingSummaryResponse {
+  // expiring 即将到期（含已过期）的资源数。
+  int64 expiring = 1;
+  // expiring_soon 其中 7 天内到期的。
+  int64 expiring_soon = 2;
+  // expired 其中已经过期的。
+  int64 expired = 3;
+  // idle 闲置的资源数。
+  int64 idle = 4;
+  // idle_kinds 各类闲置资源的数量。
+  repeated CostIdleKindCount idle_kinds = 5;
+  // idle_cost 闲置资源近 30 天的费用合计（只统计 currency 这个币种的；十进制文本）。
+  string idle_cost = 6;
+  // currency idle_cost 的币种（闲置资源里费用最高的那个币种；没有费用数据时为空）。
+  string currency = 7;
+  // observing 已经发现、但还没满观察天数的闲置资源数（暂不列出）。
+  int64 observing = 8;
+  // ignored 已忽略的条目数。
+  int64 ignored = 9;
+  // last_scan_time 最近一次扫描完成的时间；还没有扫描过时为空。
+  google.protobuf.Timestamp last_scan_time = 10;
+  // restricted 调用者是否只能看到本人部门名下的资源。
+  bool restricted = 11;
+}
+
+// IgnoreCostFindingRequest 是忽略一条的请求。
+message IgnoreCostFindingRequest {
+  // id 条目 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // reason 忽略原因，至多 255 字符。
+  string reason = 2 [(buf.validate.field).string.max_len = 255];
+}
+
+// IgnoreCostFindingResponse 是忽略一条的响应。
+message IgnoreCostFindingResponse {}
+
+// RestoreCostFindingRequest 是取消忽略的请求。
+message RestoreCostFindingRequest {
+  // id 条目 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// RestoreCostFindingResponse 是取消忽略的响应。
+message RestoreCostFindingResponse {}
+
+// CostAdvisorSetting 识别与提醒的设置。
+message CostAdvisorSetting {
+  // expire_days 到期提醒的提前天数（1-90，至多 5 档）：资源在最大的那一档之内到期就列出来，每越过一档提醒一次。
+  repeated int32 expire_days = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 5
+    unique: true
+    items: {
+      int32: {
+        gte: 1
+        lte: 90
+      }
+    }
+  }];
+  // idle_days 闲置的观察天数（0-90）：连续闲置满这么多天才列出来并提醒；0 = 发现即列出。
+  int32 idle_days = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 90
+  }];
+  // kinds 启用的类型（1 即将到期 / 2 未挂载的云硬盘 / 3 未绑定的弹性公网 IP / 4 已停机的云主机）；没列出的类型不展示也不提醒。
+  repeated int32 kinds = 3 [(buf.validate.field).repeated = {
+    max_items: 4
+    unique: true
+    items: {
+      int32: {
+        in: [
+          1,
+          2,
+          3,
+          4
+        ]
+      }
+    }
+  }];
+  // notify 是否发送每日提醒。
+  bool notify = 4;
+  // notify_user_ids 提醒的对象（用户 ID，至多 20 个）；为空时交给通知路由决定。
+  repeated string notify_user_ids = 5 [(buf.validate.field).repeated = {
+    max_items: 20
+    items: {
+      string: {uuid: true}
+    }
+  }];
+  // version 乐观锁版本号（修改时带回）。
+  int64 version = 6;
+  // update_time 最近修改时间。
+  google.protobuf.Timestamp update_time = 7;
+}
+
+// GetCostAdvisorSettingRequest 是读取设置的请求。
+message GetCostAdvisorSettingRequest {}
+
+// GetCostAdvisorSettingResponse 是读取设置的响应。
+message GetCostAdvisorSettingResponse {
+  // setting 当前设置。
+  CostAdvisorSetting setting = 1;
+}
+
+// UpdateCostAdvisorSettingRequest 是修改设置的请求。
+message UpdateCostAdvisorSettingRequest {
+  // setting 新的设置（整体替换；version 填读到的版本号）。
+  CostAdvisorSetting setting = 1 [(buf.validate.field).required = true];
+}
+
+// UpdateCostAdvisorSettingResponse 是修改设置的响应。
+message UpdateCostAdvisorSettingResponse {
+  // setting 修改后的设置。
+  CostAdvisorSetting setting = 1;
+}

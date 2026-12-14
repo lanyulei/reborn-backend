@@ -1,0 +1,305 @@
+syntax = "proto3";
+
+package cost.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cost/v1;v1";
+
+// CostAllocationService 分摊规则：决定账单里的每个资源归到哪个部门。规则按优先级（数值小的先）逐条匹配，第一条
+// 命中的生效；都不命中的是「未分摊」。规则增删改后由后台重算全部资源的归属并重建汇总（对历史数据同样生效，
+// 已锁定的账期除外）。
+//
+// 账期锁定：锁定一个已经结束的月份后，这个月的金额与部门归属定格——不再接受重拉与导入，之后规则或 CMDB 属性
+// 的变化也不改它。解锁后按当前规则重算。
+service CostAllocationService {
+  // ListCostAllocRules 查询全部分摊规则（按优先级）。
+  rpc ListCostAllocRules(ListCostAllocRulesRequest) returns (ListCostAllocRulesResponse) {
+    option (system.v1.perm) = "cost.allocation.list_rules";
+    option (google.api.http) = {get: "/api/v1/cost/alloc-rule"};
+    option (system.v1.title) = "查询成本分摊规则";
+  }
+  // CreateCostAllocRule 新建分摊规则。至多 200 条。
+  rpc CreateCostAllocRule(CreateCostAllocRuleRequest) returns (CreateCostAllocRuleResponse) {
+    option (system.v1.perm) = "cost.allocation.create_rule";
+    option (google.api.http) = {
+      post: "/api/v1/cost/alloc-rule"
+      body: "*"
+    };
+    option (system.v1.title) = "新建成本分摊规则";
+  }
+  // UpdateCostAllocRule 修改分摊规则（整体替换）。
+  rpc UpdateCostAllocRule(UpdateCostAllocRuleRequest) returns (UpdateCostAllocRuleResponse) {
+    option (system.v1.perm) = "cost.allocation.update_rule";
+    option (google.api.http) = {
+      put: "/api/v1/cost/alloc-rule/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "修改成本分摊规则";
+  }
+  // DeleteCostAllocRule 删除分摊规则。
+  rpc DeleteCostAllocRule(DeleteCostAllocRuleRequest) returns (DeleteCostAllocRuleResponse) {
+    option (system.v1.perm) = "cost.allocation.delete_rule";
+    option (google.api.http) = {delete: "/api/v1/cost/alloc-rule/{id}"};
+    option (system.v1.title) = "删除成本分摊规则";
+  }
+  // PreviewCostAllocRule 试算一条规则：不保存，返回它单独匹配到的资源数与最近 30 天的金额。
+  rpc PreviewCostAllocRule(PreviewCostAllocRuleRequest) returns (PreviewCostAllocRuleResponse) {
+    option (system.v1.perm) = "cost.allocation.preview_rule";
+    option (system.v1.read_only) = true;
+    option (google.api.http) = {
+      post: "/api/v1/cost/alloc-rule:preview"
+      body: "*"
+    };
+    option (system.v1.title) = "试算成本分摊规则";
+  }
+  // ListCostPeriods 最近 24 个已结束的月份及其锁定状态，附带锁定前该看的几项：缺口天数、对账不一致的账号数、
+  // 排队中的拉取任务数、各币种的金额与未分摊金额。
+  rpc ListCostPeriods(ListCostPeriodsRequest) returns (ListCostPeriodsResponse) {
+    option (system.v1.perm) = "cost.allocation.list_periods";
+    option (google.api.http) = {get: "/api/v1/cost/period"};
+    option (system.v1.title) = "查询成本账期";
+  }
+  // LockCostPeriod 锁定一个已经结束的月份。分摊规则还在重算、或这个月还有拉取任务排队时返回 409 COST_PERIOD_BUSY；
+  // 已经锁定返回 409 COST_PERIOD_LOCKED。有缺口或对账不一致不拦（由调用方在锁定前确认）。
+  rpc LockCostPeriod(LockCostPeriodRequest) returns (LockCostPeriodResponse) {
+    option (system.v1.perm) = "cost.allocation.lock_period";
+    option (google.api.http) = {
+      post: "/api/v1/cost/period/{month}:lock"
+      body: "*"
+    };
+    option (system.v1.title) = "锁定成本账期";
+  }
+  // UnlockCostPeriod 解锁一个月份：这个月重新接受重拉与导入，后台按当前的分摊规则把它的部门归属重算一遍。
+  rpc UnlockCostPeriod(UnlockCostPeriodRequest) returns (UnlockCostPeriodResponse) {
+    option (system.v1.perm) = "cost.allocation.unlock_period";
+    option (google.api.http) = {
+      post: "/api/v1/cost/period/{month}:unlock"
+      body: "*"
+    };
+    option (system.v1.title) = "解锁成本账期";
+  }
+}
+
+// CostAllocCondition 一个匹配条件。
+message CostAllocCondition {
+  // field 匹配的属性：account（账单账号 ID）、sub_account（子账号）、service（产品代码）、region（地域）、
+  // project（云上的项目 / 资源组）、resource_id、resource_name、tag（云标签，需给 key）、ci_env（关联 CMDB 资源的环境）、
+  // ci_owner（负责人）、ci_tag（CMDB 标签）、ci_model（CMDB 资源类型）。
+  string field = 1 [(buf.validate.field).string = {
+    in: [
+      "account",
+      "sub_account",
+      "service",
+      "region",
+      "project",
+      "resource_id",
+      "resource_name",
+      "tag",
+      "ci_env",
+      "ci_owner",
+      "ci_tag",
+      "ci_model"
+    ]
+  }];
+  // key 云标签的键（field = tag 时必填，其余留空）。
+  string key = 2 [(buf.validate.field).string.max_len = 128];
+  // op 比较方式：in（等于其中之一）、prefix（以其中之一开头）、exists（有值；不需要 values）。
+  string op = 3 [(buf.validate.field).string = {
+    in: [
+      "in",
+      "prefix",
+      "exists"
+    ]
+  }];
+  // values 取值（in / prefix 至少一个，至多 100 个；区分大小写）。
+  repeated string values = 4 [(buf.validate.field).repeated = {
+    max_items: 100
+    items: {
+      string: {
+        min_len: 1
+        max_len: 255
+      }
+    }
+  }];
+}
+
+// CostAllocRuleSpec 分摊规则的可编辑内容。
+message CostAllocRuleSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // priority 优先级，1-10000，数值小的先匹配；相同时按创建时间。
+  int32 priority = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 10000
+  }];
+  // enabled 是否启用。
+  bool enabled = 3;
+  // conditions 匹配条件，1-10 个，全部满足才命中。
+  repeated CostAllocCondition conditions = 4 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 10
+  }];
+  // dept_id 命中后归到的部门。
+  string dept_id = 5 [(buf.validate.field).string.uuid = true];
+  // description 备注，至多 255 字符。
+  string description = 6 [(buf.validate.field).string.max_len = 255];
+}
+
+// CostAllocRule 分摊规则。
+message CostAllocRule {
+  // id 唯一标识。
+  string id = 1;
+  // spec 内容。
+  CostAllocRuleSpec spec = 2;
+  // dept_name 部门名称（部门已删除时为空）。
+  string dept_name = 3;
+  // resource_count 当前归在这条规则下的资源数。
+  int64 resource_count = 4;
+  // version 乐观锁版本号。
+  int64 version = 5;
+  // update_time 最近修改时间。
+  google.protobuf.Timestamp update_time = 6;
+}
+
+// ListCostAllocRulesRequest 是查询分摊规则的请求。
+message ListCostAllocRulesRequest {}
+
+// ListCostAllocRulesResponse 是查询分摊规则的响应。
+message ListCostAllocRulesResponse {
+  // items 规则（按优先级）。
+  repeated CostAllocRule items = 1;
+  // applying 规则有改动、后台还在重算归属（报表里的部门归属暂时是旧的）。
+  bool applying = 2;
+  // applied_time 最近一次重算完成的时间。
+  google.protobuf.Timestamp applied_time = 3;
+  // unallocated_resources 当前未分摊的资源数。
+  int64 unallocated_resources = 4;
+}
+
+// CreateCostAllocRuleRequest 是新建分摊规则的请求。
+message CreateCostAllocRuleRequest {
+  // spec 内容。
+  CostAllocRuleSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateCostAllocRuleResponse 是新建分摊规则的响应。
+message CreateCostAllocRuleResponse {
+  // rule 新建的规则。
+  CostAllocRule rule = 1;
+}
+
+// UpdateCostAllocRuleRequest 是修改分摊规则的请求。
+message UpdateCostAllocRuleRequest {
+  // id 规则 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 内容。
+  CostAllocRuleSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号。
+  int64 version = 3 [(buf.validate.field).int64.gte = 1];
+}
+
+// UpdateCostAllocRuleResponse 是修改分摊规则的响应。
+message UpdateCostAllocRuleResponse {
+  // rule 修改后的规则。
+  CostAllocRule rule = 1;
+}
+
+// DeleteCostAllocRuleRequest 是删除分摊规则的请求。
+message DeleteCostAllocRuleRequest {
+  // id 规则 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteCostAllocRuleResponse 是删除分摊规则的响应。
+message DeleteCostAllocRuleResponse {}
+
+// PreviewCostAllocRuleRequest 是试算分摊规则的请求。
+message PreviewCostAllocRuleRequest {
+  // conditions 匹配条件。
+  repeated CostAllocCondition conditions = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 10
+  }];
+}
+
+// PreviewCostAllocRuleResponse 是试算分摊规则的响应。
+message PreviewCostAllocRuleResponse {
+  // resources 匹配到的资源数；scanned 检查过的资源数（至多 50000，超过的不检查，truncated 为 true）。
+  int64 resources = 1;
+  int64 scanned = 2;
+  bool truncated = 3;
+  // samples 匹配到的资源示例（至多 10 个，"产品 / 资源标识"）。
+  repeated string samples = 4;
+}
+
+// CostPeriodTotal 一个月里一个币种的金额。
+message CostPeriodTotal {
+  // currency 币种。
+  string currency = 1;
+  // billed_cost 应付金额合计（十进制文本）。
+  string billed_cost = 2;
+  // unallocated 其中未分摊的金额。
+  string unallocated = 3;
+}
+
+// CostPeriod 一个账期（月份）。
+message CostPeriod {
+  // month 月份（YYYY-MM）。
+  string month = 1;
+  // locked 是否已锁定。
+  bool locked = 2;
+  // lock_time 锁定时间；note 锁定说明。
+  google.protobuf.Timestamp lock_time = 3;
+  string note = 4;
+  // missing_days 这个月里还没有成功入库的计费日数（各启用的、按接口拉取的账号相加）。
+  int32 missing_days = 5;
+  // mismatch_accounts 月度对账不一致的账号数。
+  int32 mismatch_accounts = 6;
+  // pending_tasks 这个月还在排队的拉取任务数（大于 0 时不能锁定）。
+  int32 pending_tasks = 7;
+  // totals 各币种的金额（没有账单的月份为空）。
+  repeated CostPeriodTotal totals = 8;
+}
+
+// ListCostPeriodsRequest 是查询成本账期的请求。
+message ListCostPeriodsRequest {}
+
+// ListCostPeriodsResponse 是查询成本账期的响应。
+message ListCostPeriodsResponse {
+  // items 各月（最近的在前）。
+  repeated CostPeriod items = 1;
+  // applying 分摊规则有改动、后台还在重算归属（此时不能锁定）。
+  bool applying = 2;
+  // locked_count 已锁定的月份总数（含 24 个月以前的）。
+  int32 locked_count = 3;
+}
+
+// LockCostPeriodRequest 是锁定成本账期的请求。
+message LockCostPeriodRequest {
+  // month 月份（YYYY-MM），必须是已经结束的月份。
+  string month = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-(0[1-9]|1[0-2])$"}];
+  // note 锁定说明，至多 255 字符。
+  string note = 2 [(buf.validate.field).string.max_len = 255];
+}
+
+// LockCostPeriodResponse 是锁定成本账期的响应。
+message LockCostPeriodResponse {
+  // resources 归属被定格的资源数（当月有费用的资源）。
+  int64 resources = 1;
+}
+
+// UnlockCostPeriodRequest 是解锁成本账期的请求。
+message UnlockCostPeriodRequest {
+  // month 月份（YYYY-MM）。
+  string month = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-(0[1-9]|1[0-2])$"}];
+}
+
+// UnlockCostPeriodResponse 是解锁成本账期的响应。
+message UnlockCostPeriodResponse {}

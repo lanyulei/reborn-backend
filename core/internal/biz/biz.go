@@ -15,8 +15,10 @@ import (
 
 	bizagent "github.com/lanyulei/reborn/backend/core/internal/biz/agent"
 	bizaiplane "github.com/lanyulei/reborn/backend/core/internal/biz/aiplane"
+	bizaudit "github.com/lanyulei/reborn/backend/core/internal/biz/audit"
 	bizcicd "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	bizcmdb "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
+	bizcost "github.com/lanyulei/reborn/backend/core/internal/biz/cost"
 	bizfile "github.com/lanyulei/reborn/backend/core/internal/biz/file"
 	bizincident "github.com/lanyulei/reborn/backend/core/internal/biz/incident"
 	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
@@ -47,6 +49,9 @@ var ProviderSet = wire.NewSet(
 	// 插件登记：各分组的引用检查器由持有引用的业务域实现（单向依赖 plugin ← 各域）。
 	bizplugin.ProviderSet,
 	NewPluginUsageCheckers,
+	// 审计中心的统一变更记录：模块清单在 audit_modules.go 汇总（单向依赖 audit ← 各域的模块声明）。
+	bizaudit.ProviderSet,
+	NewAuditModules,
 	// 系统状态页：AI 数据面探测与配置开关（system_adapters_aiplane.go）。
 	NewAIPlaneProbe,
 	NewStatusSettings,
@@ -177,6 +182,10 @@ var ProviderSet = wire.NewSet(
 	biztelemetry.ProviderSet,
 	TelemetryProviderSet,
 	wire.Bind(new(biztelemetry.RoleSource), new(*bizsystem.AuthzUsecase)),
+	// 成本管理域：账单拉取与归一化、分摊、报表、预算。部门树与「查看全部成本」来自 system，资源关联来自 cmdb
+	// （适配器见 cost_adapters_*.go；单向依赖 cost → system / cmdb）。
+	bizcost.ProviderSet,
+	CostProviderSet,
 )
 
 // NewFileAccessCheckers 装配附件访问检查器（业务类型 → 检查器）：持有附件的业务域

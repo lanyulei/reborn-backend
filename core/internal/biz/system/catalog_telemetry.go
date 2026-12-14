@@ -149,13 +149,7 @@ var catalogTelemetry = []MenuSpec{
 			},
 		},
 	},
-	{
-		Code: "telemetry.audit",
-		Name: "查询审计",
-		DefaultOps: []string{
-			"/telemetry.v1.TelemetryAuditService/ListQueryAudits",
-		},
-	},
+	// 「查询审计」页面归在审计中心（catalog_audit.go 的 audit.telemetry）。
 	{
 		Code: "telemetry.setting",
 		Name: "日志链路设置",

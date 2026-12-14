@@ -54,7 +54,7 @@ func TestMonitorP2Adapters_OnRealTables(t *testing.T) {
 	}
 	exec(`TRUNCATE TABLE cmdb_relation, cmdb_ci CASCADE`)
 	exec(`TRUNCATE TABLE cmdb_role_scope`)
-	exec(`TRUNCATE TABLE oncall_change_log, oncall_share_link, oncall_shift, oncall_schedule_member, oncall_schedule,
+	exec(`TRUNCATE TABLE oncall_share_link, oncall_shift, oncall_schedule_member, oncall_schedule,
 		oncall_group_member, oncall_group, system_refresh_token, system_user_role, "system_user" CASCADE`)
 
 	// 用到的模型与关系类型由夹具自己补齐（已存在则不动）：别的用例可能已经清空了模型表。

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,15 +36,33 @@ type DatasourceRepo interface {
 type Observer interface {
 	// Query 一次操作结束：outcome 是 ok 或错误 reason。
 	Query(ctx context.Context, op, outcome string)
-	// Dropped 复核丢弃了 n 行 / n 条链路 / n 个 span。
+	// Dropped 复核丢弃了 n 行 / n 条链路 / n 个 span（范围由适配器注入的路径：非零说明注入有漏洞或字段映射不对）。
 	Dropped(ctx context.Context, op string, n int)
+	// Hidden 范围只靠复核的路径（链路详情、Jaeger 检索）隐藏了 n 条链路 / n 个 span：受限用户的正常现象。
+	Hidden(ctx context.Context, op string, n int)
 }
 
 // ErrDatasourceNotFound 数据源不存在（或已删除）。
 var ErrDatasourceNotFound = tc.Errorf(tc.ReasonDatasourceNotFound, "datasource not found")
 
+// ErrResponseTooLarge 后端一次响应超过 tc.MaxResponseBytes：是这条查询的问题而不是数据源的故障（熔断不计）。
+// 检索遇到它会把页大小减半重试（见 SearchLogs）。
+var ErrResponseTooLarge = tc.Errorf(tc.ReasonQueryInvalid,
+	"datasource response is larger than %d MiB; narrow the time range, add filters or reduce the page size", tc.MaxResponseBytes>>20)
+
+// ErrTraceTooLarge 一条链路的响应超过 tc.MaxTraceResponseBytes，无法展示。
+var ErrTraceTooLarge = tc.Errorf(tc.ReasonQueryInvalid, "trace is larger than %d MiB and cannot be displayed", tc.MaxTraceResponseBytes>>20)
+
+// minShrinkLimit 响应过大时页大小减半重试的下限：再小就不值得（行本身就超大），把错误交给用户。
+const minShrinkLimit = 50
+
 // maxQueryTimeout 单次查询的硬上限。
 const maxQueryTimeout = tc.MaxTimeoutMs * time.Millisecond
+
+// tailLag 实时追踪每次轮询的结束时间比此刻至少早这么久：日志从产生到在后端可见有延迟（Elasticsearch 的 refresh、
+// 采集端的批量发送、Loki 多个流的批次先后到达），游标是「最后一行之后」，一旦越过了晚到的行它们就永远不会再出现。
+// 留出几秒让一批里的行都落齐，代价是追踪比实际晚这么几秒。
+const tailLag = 5 * time.Second
 
 // QueryUsecase 查询用例：取数据源 → 校验时间跨度与限额 → 每数据源并发闸 → 熔断 → 适配器（带超时）→ 复核 →
 // 脱敏 → 截断。它不做鉴权与审计（core 做），只认信封里 core 算好的 Scope 与 Unmask。
@@ -57,17 +76,15 @@ type QueryUsecase struct {
 	log   *slog.Logger
 }
 
-// NewQueryUsecase new a QueryUsecase。熔断按数据源 ID：连续 5 次「不可达 / 没有应答的超时」打开 30 秒，半开放一个
-// 探测；查询不合法、结果过大、后端自己报告「查询跑得太久」（tc.Error.SlowQuery）不计——后端是活的，否则一个写错的
-// 或太重的查询反复点几次，就能把整个数据源对所有人熔断掉。
+// NewQueryUsecase new a QueryUsecase。熔断按数据源 ID：连续 5 次连接层面的失败（tc.Error.Connectivity：解析不到主机、
+// 连接被拒、TLS 失败、建连超时）打开 30 秒，半开放一个探测。后端活着时的任何失败都不计：查询不合法、结果过大、
+// 后端答复 5xx / 404、调用方期限内没等到结果（重查询）、后端自己报告「查询跑得太久」——否则一个写错的或太重的
+// 查询反复点几次，或后端对某类查询一直报 500，就能把整个数据源对所有人熔断掉。
 func NewQueryUsecase(ds DatasourceRepo, masks *MaskCache, reg *Registry, obs Observer, logger *slog.Logger) *QueryUsecase {
 	cfg := breaker.Default()
 	cfg.IsFailure = func(err error) bool {
 		var te *tc.Error
-		if !errors.As(err, &te) {
-			return false
-		}
-		return te.Reason == tc.ReasonDatasourceUnreachable || (te.Reason == tc.ReasonQueryTimeout && !te.SlowQuery)
+		return errors.As(err, &te) && te.Connectivity
 	}
 	cfg.Observer = breaker.LogObserver(logger)
 	return &QueryUsecase{ds: ds, masks: masks, reg: reg, gates: newDatasourceGates(), brk: breaker.New(cfg), obs: obs, log: logger}
@@ -182,7 +199,8 @@ func (uc *QueryUsecase) adapterError(ctx context.Context, t *Target, op string, 
 		return tc.Errorf(tc.ReasonDatasourceAddressBlocked, "datasource address is not allowed by the outbound policy")
 	}
 	uc.log.WarnContext(ctx, "telemetry adapter call failed", "datasource", t.ID, "kind", t.Kind, "op", op, "error", err)
-	return tc.Errorf(tc.ReasonDatasourceUnreachable, "datasource is unreachable or returned an unexpected response")
+	// 适配器没归类的错误（传输层、解析失败）：按连接失败计入熔断。
+	return tc.Unreachablef("datasource is unreachable or returned an unexpected response")
 }
 
 // timeoutOf 本次调用的超时：min(core 下发的超时, 数据源超时, 30s)。
@@ -283,6 +301,14 @@ func (uc *QueryUsecase) warnDropped(ctx context.Context, t *Target, op string, n
 	uc.log.WarnContext(ctx, "telemetry recheck dropped results outside the data scope", "datasource", t.ID, "kind", t.Kind, "op", op, "dropped", n)
 }
 
+// noteHidden 范围只靠复核强制的路径（链路详情按契约不过滤范围、Jaeger 检索只能按 service 注入）隐藏了数据：
+// 受限用户的正常现象，只计指标不告警，免得把「注入有漏洞」的信号淹没。
+func (uc *QueryUsecase) noteHidden(ctx context.Context, op string, n int32) {
+	if n > 0 {
+		uc.obs.Hidden(ctx, op, int(n))
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 日志
 // ---------------------------------------------------------------------------
@@ -305,8 +331,10 @@ func checkLogQuery(req *Request, caps tc.Capabilities, q *tc.LogQuery) error {
 	return nil
 }
 
-// finishRows 检索结果的后处理：复核 → 脱敏 → 截断。
-func (uc *QueryUsecase) finishRows(ctx context.Context, req *Request, op string, res *tc.SearchLogsResult, m *tc.Masker, limit int, start time.Time) *tc.SearchLogsResult {
+// finishRows 检索结果的后处理：复核 → 粗截 → 脱敏 → 精截。脱敏在截断之前（跨在截断点上的敏感内容截掉一半就
+// 不再匹配规则，前半截会原样放出去），但先按「上限 + 余量」粗截一遍再脱敏：后端一次能回 16MiB，正则扫描的输入
+// 必须有上界，否则几个大导出就把 CPU 打满；调用方走了（ctx 取消）就不再继续。
+func (uc *QueryUsecase) finishRows(ctx context.Context, req *Request, op string, res *tc.SearchLogsResult, m *tc.Masker, limit int, start time.Time) (*tc.SearchLogsResult, error) {
 	if res == nil {
 		res = &tc.SearchLogsResult{}
 	}
@@ -315,14 +343,29 @@ func (uc *QueryUsecase) finishRows(ctx context.Context, req *Request, op string,
 	}
 	rows, dropped := recheckRows(req.Scope, res.Rows)
 	uc.warnDropped(ctx, req.Target, op, dropped)
-	maskRows(m, rows)
-	res.Truncated = truncateRows(rows)
+	pre := truncateRowsTo(rows, tc.MaxFieldValueBytes+maskSlack)
+	if err := maskRows(ctx, m, rows); err != nil {
+		return nil, err
+	}
+	res.Truncated = truncateRows(rows) || pre
 	if rows == nil {
 		rows = []tc.LogRow{}
 	}
 	res.Rows, res.Dropped = rows, dropped
 	res.TookMs = tookMs(start)
-	return res
+	return res, nil
+}
+
+// prepareTail 实时追踪的轮询：结束时间收到「此刻 − tailLag」之前。收完范围为空（刚打开就追上了）时返回 false，
+// 调用方直接回空结果并把游标原样还回去。
+func prepareTail(q *tc.LogQuery, now time.Time) bool {
+	if !q.Tail {
+		return true
+	}
+	if edge := now.Add(-tailLag).UnixMilli(); q.ToMs > edge {
+		q.ToMs = edge
+	}
+	return q.ToMs > q.FromMs
 }
 
 func tookMs(start time.Time) int32 {
@@ -343,14 +386,24 @@ func (uc *QueryUsecase) SearchLogs(ctx context.Context, env *tc.Envelope, q *tc.
 		return nil, err
 	}
 	start := time.Now()
+	if !prepareTail(q, start) {
+		return &tc.SearchLogsResult{Rows: []tc.LogRow{}, NextCursor: q.Cursor, TookMs: tookMs(start)}, nil
+	}
 	var res *tc.SearchLogsResult
 	if err := uc.run(ctx, req, tc.OpLogSearch, func(ctx context.Context) (err error) {
-		res, err = a.Search(ctx, req, q)
-		return err
+		// 一页的响应超过上限（行特别大、或导出的 5000 行一页）：页大小减半再试，游标不变，调用方照常续取。
+		for {
+			res, err = a.Search(ctx, req, q)
+			if err == nil || !errors.Is(err, ErrResponseTooLarge) || q.Limit < 2*minShrinkLimit || ctx.Err() != nil {
+				return err
+			}
+			q.Limit /= 2
+			uc.log.InfoContext(ctx, "telemetry search response too large, retrying with a smaller page", "datasource", req.Target.ID, "limit", q.Limit)
+		}
 	}); err != nil {
 		return nil, err
 	}
-	return uc.finishRows(ctx, req, tc.OpLogSearch, res, m, int(q.Limit), start), nil
+	return uc.finishRows(ctx, req, tc.OpLogSearch, res, m, int(q.Limit), start)
 }
 
 // LogHistogram 数量分布（log.histogram）。聚合结果无法逐行复核，范围靠适配器注入。
@@ -508,16 +561,17 @@ func (uc *QueryUsecase) LogContext(ctx context.Context, env *tc.Envelope, q *tc.
 		return nil, err
 	}
 	// 上下文至多 before + after + 该行本身。
-	return uc.finishRows(ctx, req, tc.OpLogContext, res, m, int(q.Before+q.After)+1, start), nil
+	return uc.finishRows(ctx, req, tc.OpLogContext, res, m, int(q.Before+q.After)+1, start)
 }
 
 // ---------------------------------------------------------------------------
 // 链路
 // ---------------------------------------------------------------------------
 
-// SearchTraces 链路检索（trace.search）：只保留至少有一个范围内 span 的链路。
+// SearchTraces 链路检索（trace.search）：只保留至少有一个范围内 span 的链路；耗时范围按链路总耗时再筛一遍
+// （Jaeger 的 minDuration / maxDuration 是 span 级的）；摘要里的根操作名过脱敏。
 func (uc *QueryUsecase) SearchTraces(ctx context.Context, env *tc.Envelope, q *tc.TraceQuery) (*tc.SearchTracesResult, error) {
-	req, a, _, err := uc.traceAdapter(ctx, env)
+	req, a, caps, err := uc.traceAdapter(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -534,6 +588,10 @@ func (uc *QueryUsecase) SearchTraces(ctx context.Context, env *tc.Envelope, q *t
 		q.Limit = tc.DefaultTraceSize
 	}
 	q.DatasourceID = req.Target.ID
+	m, err := uc.masker(ctx, env, req.Target)
+	if err != nil {
+		return nil, err
+	}
 	start := time.Now()
 	var hits []TraceHit
 	if err := uc.run(ctx, req, tc.OpTraceSearch, func(ctx context.Context) (err error) {
@@ -542,12 +600,41 @@ func (uc *QueryUsecase) SearchTraces(ctx context.Context, env *tc.Envelope, q *t
 	}); err != nil {
 		return nil, err
 	}
+	hits = filterHitsByDuration(hits, q.MinDurationMs, q.MaxDurationMs)
 	if len(hits) > int(q.Limit) {
 		hits = hits[:q.Limit]
 	}
 	traces, dropped := recheckHits(req.Scope, hits)
-	uc.warnDropped(ctx, req.Target, tc.OpTraceSearch, dropped)
+	if caps.ScopedCatalog {
+		uc.warnDropped(ctx, req.Target, tc.OpTraceSearch, dropped)
+	} else {
+		uc.noteHidden(ctx, tc.OpTraceSearch, dropped) // Jaeger 只能按 service 注入，其余条件靠复核：丢弃是正常现象
+	}
+	if !m.Empty() {
+		for i := range traces {
+			traces[i].RootOperation = m.Operation(traces[i].RootOperation)
+		}
+	}
 	return &tc.SearchTracesResult{Traces: traces, Dropped: dropped, TookMs: tookMs(start)}, nil
+}
+
+// filterHitsByDuration 按链路总耗时筛（毫秒，含边界）；摘要里没有耗时的链路保留。
+func filterHitsByDuration(hits []TraceHit, minMs, maxMs int64) []TraceHit {
+	if minMs <= 0 && maxMs <= 0 {
+		return hits
+	}
+	out := hits[:0]
+	for _, h := range hits {
+		ns, err := strconv.ParseInt(h.Summary.DurationNs, 10, 64)
+		if err == nil {
+			ms := ns / int64(time.Millisecond)
+			if (minMs > 0 && ms < minMs) || (maxMs > 0 && ms > maxMs) {
+				continue
+			}
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 // GetTrace 链路详情（trace.get）：隐藏范围外的 span 并计数 → 截断 → 脱敏。截断标记 = 适配器报告的 || 这里截过的。
@@ -575,11 +662,19 @@ func (uc *QueryUsecase) GetTrace(ctx context.Context, env *tc.Envelope, q *tc.Ge
 		return nil, err
 	}
 	spans, hidden := recheckSpans(req.Scope, req.Target.Mapping(), spans)
-	uc.warnDropped(ctx, req.Target, tc.OpTraceGet, hidden)
+	uc.noteHidden(ctx, tc.OpTraceGet, hidden) // 详情按契约不过滤范围，隐藏是正常现象
 	// 先脱敏再截断（与日志行同序）：反过来的话，跨在截断点上的敏感内容不再匹配规则，前半截会原样放出去。
-	// 超出 span 上限的反正要丢，不必脱敏。
-	maskSpans(m, spans[:min(len(spans), tc.MaxTraceSpans)])
+	// 超出 span 上限的反正要丢，不必脱敏；脱敏前先按「上限 + 余量」粗截，正则扫描的输入要有上界。
+	if len(spans) > tc.MaxTraceSpans {
+		spans = spans[:tc.MaxTraceSpans]
+		cut = true
+	}
+	pre := truncateSpanValues(spans, tc.MaxFieldValueBytes+maskSlack)
+	if err := maskSpans(ctx, m, spans); err != nil {
+		return nil, err
+	}
 	spans, truncated := truncateSpans(spans)
+	truncated = truncated || pre
 	if spans == nil {
 		spans = []tc.Span{}
 	}
@@ -587,6 +682,8 @@ func (uc *QueryUsecase) GetTrace(ctx context.Context, env *tc.Envelope, q *tc.Ge
 }
 
 // TraceServices 服务列表（trace.services）：按范围里的 service 条件筛一遍（其余条件靠适配器注入），至多 500 个。
+// 后端的服务列表接口注入不了其它条件（Jaeger）时，只按命名空间等授权的用户仍能看到全部服务名：服务名本身
+// 不敏感，而且 Jaeger 的检索必须先选服务，不列就没法用；范围外链路的内容在检索与详情里仍看不到。
 func (uc *QueryUsecase) TraceServices(ctx context.Context, env *tc.Envelope, q *tc.TraceServicesQuery) (*tc.TraceServicesResult, error) {
 	req, a, caps, err := uc.traceAdapter(ctx, env)
 	if err != nil {
@@ -617,7 +714,10 @@ func (uc *QueryUsecase) TraceServices(ctx context.Context, env *tc.Envelope, q *
 	return &tc.TraceServicesResult{Services: sortedCapped(out, tc.MaxServices)}, nil
 }
 
-// TraceOperations 某服务的操作列表（trace.operations）：服务须在范围内，至多 500 个。
+// TraceOperations 某服务的操作列表（trace.operations）：服务须在范围内，至多 500 个；操作名过脱敏。
+// 操作名常带 URL 路径这类内容，比服务名敏感：后端注入不了 service 之外的条件（Jaeger）时，只有凭 service 条件就能
+// 断定在范围内的服务（ServiceAllowedStrict）才列，带命名空间等条件的授权在这里不算数——返回空列表而不是 403，
+// 检索仍可以不选操作。
 func (uc *QueryUsecase) TraceOperations(ctx context.Context, env *tc.Envelope, q *tc.TraceOperationsQuery) (*tc.TraceOperationsResult, error) {
 	req, a, caps, err := uc.traceAdapter(ctx, env)
 	if err != nil {
@@ -632,7 +732,14 @@ func (uc *QueryUsecase) TraceOperations(ctx context.Context, env *tc.Envelope, q
 	if !ServiceAllowed(req.Scope, q.Service) {
 		return nil, tc.Errorf(tc.ReasonScopeDenied, "service is outside your data scope")
 	}
+	if !caps.ScopedCatalog && !ServiceAllowedStrict(req.Scope, q.Service) {
+		return &tc.TraceOperationsResult{Operations: []string{}}, nil
+	}
 	q.DatasourceID = req.Target.ID
+	m, err := uc.masker(ctx, env, req.Target)
+	if err != nil {
+		return nil, err
+	}
 	var ops []string
 	if err := uc.run(ctx, req, tc.OpTraceOperations, func(ctx context.Context) (err error) {
 		ops, err = a.Operations(ctx, req, q)
@@ -640,7 +747,13 @@ func (uc *QueryUsecase) TraceOperations(ctx context.Context, env *tc.Envelope, q
 	}); err != nil {
 		return nil, err
 	}
-	return &tc.TraceOperationsResult{Operations: sortedCapped(slices.Clone(ops), tc.MaxOperations)}, nil
+	ops = slices.Clone(ops)
+	if !m.Empty() {
+		for i := range ops {
+			ops[i] = m.Operation(ops[i])
+		}
+	}
+	return &tc.TraceOperationsResult{Operations: sortedCapped(ops, tc.MaxOperations)}, nil
 }
 
 // sortedCapped 排序、去重并截到至多 limit 个；nil 换成空切片（JSON 里是 [] 而不是 null）。

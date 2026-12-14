@@ -110,6 +110,9 @@ const (
 	MaxHeaders = 20
 	// MaxResponseBytes 后端响应体上限（适配器读取时截断并报错）。
 	MaxResponseBytes = 16 << 20
+	// MaxTraceResponseBytes 链路详情响应体上限：一条链路取不了「下一页」，比普通响应放宽；适配器流式解码，
+	// 超过 MaxTraceSpans 的 span 边读边丢，不整段进内存。
+	MaxTraceResponseBytes = 64 << 20
 	// MaxEnvelopeBytes core → 数据面的请求体上限。
 	MaxEnvelopeBytes = 1 << 20
 )
@@ -406,6 +409,10 @@ type Capabilities struct {
 	Services   bool `json:"services"`
 	Operations bool `json:"operations"`
 	Tags       bool `json:"tags"`
+	// ScopedCatalog 服务 / 操作列表能把数据范围里 service 之外的条件（集群、命名空间……）注入到后端查询
+	// （Tempo 的取值接口接受 TraceQL 条件）。为 false 的类型（Jaeger）只能按 service 条件筛，含其它条件的授权
+	// 在操作列表上不生效，用例层按「只凭 service 条件能确定在范围内的服务」收紧。
+	ScopedCatalog bool `json:"scoped_catalog"`
 }
 
 // capabilities 各类型的能力表。Tempo 的原生 TraceQL 本期不做；外链型没有任何查询能力。
@@ -414,7 +421,7 @@ var capabilities = map[string]Capabilities{
 	KindLoki:          {Native: true, Histogram: true, Fields: true, FieldValues: true, Context: true, Tail: true},
 	KindClickHouse:    {Native: true, Histogram: true, Fields: true, FieldValues: true, Context: true, Tail: true},
 	KindJaeger:        {Services: true, Operations: true, Tags: true},
-	KindTempo:         {Services: true, Operations: true, Tags: true},
+	KindTempo:         {Services: true, Operations: true, Tags: true, ScopedCatalog: true},
 	KindLink:          {},
 }
 
@@ -677,10 +684,18 @@ type Error struct {
 	// SlowQuery 后端明确答复「这条查询跑得太久被停掉了」（区别于后端没有应答的超时）：后端是活的，问题在这条查询，
 	// 数据面的熔断不把它算作数据源故障。只在进程内使用，不随响应传出。
 	SlowQuery bool
+	// Connectivity 连接层面的失败（解析不到主机、连接被拒、TLS 握手失败、连接被重置、建连超时）：数据源整个不可达，
+	// 数据面的熔断只认这一类。后端活着但对这条查询答复 5xx / 404、或这条查询跑到超时，都不算。只在进程内使用。
+	Connectivity bool
 }
 
 // Error implements error.
 func (e *Error) Error() string { return e.Reason + ": " + e.Message }
+
+// Unreachablef 连接层面的失败（ReasonDatasourceUnreachable，Connectivity=true）。
+func Unreachablef(format string, args ...any) *Error {
+	return &Error{Reason: ReasonDatasourceUnreachable, Message: fmt.Sprintf(format, args...), Connectivity: true}
+}
 
 // SlowQueryf 后端自己报告的查询超时（ReasonQueryTimeout，SlowQuery=true）。
 func SlowQueryf(format string, args ...any) *Error {

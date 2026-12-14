@@ -1,0 +1,157 @@
+syntax = "proto3";
+
+package cost.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/cost/v1;v1";
+
+// CostBudgetService 月度预算：给全部成本、一个账单账号或一个部门设月度额度。每次账单入库后核对：实际金额越过某一档
+// 阈值、或按当前速度预测月末超出预算时通知一次（同一预算同一个月同一档只通知一次）。
+service CostBudgetService {
+  // ListCostBudgets 查询全部预算，附当月的已发生金额与月末预测。
+  rpc ListCostBudgets(ListCostBudgetsRequest) returns (ListCostBudgetsResponse) {
+    option (system.v1.perm) = "cost.budget.list_budgets";
+    option (google.api.http) = {get: "/api/v1/cost/budget"};
+    option (system.v1.title) = "查询成本预算";
+  }
+  // CreateCostBudget 新建预算。至多 200 个。
+  rpc CreateCostBudget(CreateCostBudgetRequest) returns (CreateCostBudgetResponse) {
+    option (system.v1.perm) = "cost.budget.create_budget";
+    option (google.api.http) = {
+      post: "/api/v1/cost/budget"
+      body: "*"
+    };
+    option (system.v1.title) = "新建成本预算";
+  }
+  // UpdateCostBudget 修改预算（整体替换）。
+  rpc UpdateCostBudget(UpdateCostBudgetRequest) returns (UpdateCostBudgetResponse) {
+    option (system.v1.perm) = "cost.budget.update_budget";
+    option (google.api.http) = {
+      put: "/api/v1/cost/budget/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "修改成本预算";
+  }
+  // DeleteCostBudget 删除预算。
+  rpc DeleteCostBudget(DeleteCostBudgetRequest) returns (DeleteCostBudgetResponse) {
+    option (system.v1.perm) = "cost.budget.delete_budget";
+    option (google.api.http) = {delete: "/api/v1/cost/budget/{id}"};
+    option (system.v1.title) = "删除成本预算";
+  }
+}
+
+// CostBudgetSpec 预算的可编辑内容。
+message CostBudgetSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // scope_kind 范围：1 全部 / 2 账单账号 / 3 部门（含下级部门）。
+  int32 scope_kind = 2 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      2,
+      3
+    ]
+  }];
+  // scope_id 账号 ID 或部门 ID（scope_kind = 1 时留空）。
+  string scope_id = 3 [(buf.validate.field).string = {pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$"}];
+  // currency 币种（ISO 4217），缺省 CNY；只统计该币种的账单。
+  string currency = 4 [(buf.validate.field).string = {pattern: "^([A-Z]{3})?$"}];
+  // amount 月度额度（十进制文本，大于 0，至多 6 位小数）。
+  string amount = 5 [(buf.validate.field).string = {pattern: "^\\d{1,12}(\\.\\d{1,6})?$"}];
+  // thresholds 告警阈值（占预算的百分比，1-1000，至多 5 档），缺省 80 与 100。
+  repeated int32 thresholds = 6 [(buf.validate.field).repeated = {
+    max_items: 5
+    items: {
+      int32: {
+        gte: 1
+        lte: 1000
+      }
+    }
+  }];
+  // forecast 按当前速度预测月末超出预算时是否也通知。
+  bool forecast = 7;
+  // notify_user_ids 通知对象（用户 ID，至多 20 个）；为空时交给通知路由决定。
+  repeated string notify_user_ids = 8 [(buf.validate.field).repeated = {
+    max_items: 20
+    items: {
+      string: {uuid: true}
+    }
+  }];
+  // enabled 是否启用。
+  bool enabled = 9;
+  // description 备注，至多 255 字符。
+  string description = 10 [(buf.validate.field).string.max_len = 255];
+}
+
+// CostBudget 预算。
+message CostBudget {
+  // id 唯一标识。
+  string id = 1;
+  // spec 内容。
+  CostBudgetSpec spec = 2;
+  // scope_name 范围的展示名（账号名 / 部门名；对象已删除时为空）。
+  string scope_name = 3;
+  // month 统计的月份（YYYY-MM，当前月）；data_day 数据截至的计费日。
+  string month = 4;
+  string data_day = 5;
+  // spent 当月已发生的应付金额；forecast 月末预测。
+  string spent = 6;
+  string forecast = 7;
+  // version 乐观锁版本号。
+  int64 version = 8;
+  // update_time 最近修改时间。
+  google.protobuf.Timestamp update_time = 9;
+}
+
+// ListCostBudgetsRequest 是查询预算的请求。
+message ListCostBudgetsRequest {}
+
+// ListCostBudgetsResponse 是查询预算的响应。
+message ListCostBudgetsResponse {
+  // items 预算列表（按名称）。
+  repeated CostBudget items = 1;
+}
+
+// CreateCostBudgetRequest 是新建预算的请求。
+message CreateCostBudgetRequest {
+  // spec 内容。
+  CostBudgetSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateCostBudgetResponse 是新建预算的响应。
+message CreateCostBudgetResponse {
+  // budget 新建的预算。
+  CostBudget budget = 1;
+}
+
+// UpdateCostBudgetRequest 是修改预算的请求。
+message UpdateCostBudgetRequest {
+  // id 预算 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 内容。
+  CostBudgetSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号。
+  int64 version = 3 [(buf.validate.field).int64.gte = 1];
+}
+
+// UpdateCostBudgetResponse 是修改预算的响应。
+message UpdateCostBudgetResponse {
+  // budget 修改后的预算。
+  CostBudget budget = 1;
+}
+
+// DeleteCostBudgetRequest 是删除预算的请求。
+message DeleteCostBudgetRequest {
+  // id 预算 ID。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteCostBudgetResponse 是删除预算的响应。
+message DeleteCostBudgetResponse {}

@@ -10,9 +10,6 @@ package tencent
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,10 +17,11 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
+	collectorattrs "github.com/lanyulei/reborn/backend/cmdb/internal/data/collector/attrs"
+	"github.com/lanyulei/reborn/backend/kit/cloudsign"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
 )
@@ -70,13 +68,16 @@ func New(timeout time.Duration, policy netguard.Policy) *Collector {
 func (c *Collector) Provider() string { return cmdbcontract.ProviderTencent }
 
 type instance struct {
-	InstanceID         string   `json:"InstanceId"`
-	InstanceName       string   `json:"InstanceName"`
-	InstanceType       string   `json:"InstanceType"`
-	CPU                int      `json:"CPU"`
-	Memory             int      `json:"Memory"`
-	OsName             string   `json:"OsName"`
-	InstanceState      string   `json:"InstanceState"`
+	InstanceID    string `json:"InstanceId"`
+	InstanceName  string `json:"InstanceName"`
+	InstanceType  string `json:"InstanceType"`
+	CPU           int    `json:"CPU"`
+	Memory        int    `json:"Memory"`
+	OsName        string `json:"OsName"`
+	InstanceState string `json:"InstanceState"`
+	// InstanceChargeType PREPAID / POSTPAID_BY_HOUR / SPOTPAID / CDHPAID；ExpiredTime 包年包月实例的到期时间（ISO 8601）。
+	InstanceChargeType string   `json:"InstanceChargeType"`
+	ExpiredTime        string   `json:"ExpiredTime"`
 	PrivateIPAddresses []string `json:"PrivateIpAddresses"`
 	PublicIPAddresses  []string `json:"PublicIpAddresses"`
 	// SecurityGroupIDs 实例所在的安全组（只在采集源也采集安全组时用来声明关系）。
@@ -197,6 +198,17 @@ func toResource(in *instance, region string) *biz.Resource {
 	if len(in.PublicIPAddresses) > 0 && in.PublicIPAddresses[0] != "" {
 		attrs["public_ip"] = in.PublicIPAddresses[0]
 	}
+	switch ct := chargeType(in.InstanceChargeType); {
+	case in.InstanceChargeType == "SPOTPAID":
+		attrs["charge_type"] = "spot"
+	case ct == "prepaid":
+		attrs["charge_type"] = ct
+		if t, ok := collectorattrs.ParseTime(in.ExpiredTime, beijing, timeLayouts...); ok {
+			attrs["expire_at"] = t.UTC().Format(time.RFC3339)
+		}
+	case ct != "":
+		attrs["charge_type"] = ct
+	}
 	name := in.InstanceName
 	if name == "" {
 		name = in.InstanceID
@@ -279,34 +291,16 @@ func (c *Collector) callOnce(ctx context.Context, endpoint string, cfg *cmdbcont
 	return body, false, nil
 }
 
-func hmacSHA256(key []byte, msg string) []byte {
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(msg))
-	return mac.Sum(nil)
-}
-
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
 // Authorization 云主机列表接口（CVM DescribeInstances）的 Authorization 头，见 Sign。
 func Authorization(secretID, secretKey, host string, payload []byte, now time.Time) string {
 	return Sign(secretID, secretKey, cvm.service, "DescribeInstances", host, payload, now)
 }
 
-// Sign 计算 TC3-HMAC-SHA256 的 Authorization 头（POST /，签名头 content-type;host;x-tc-action）；
+// Sign 计算 TC3-HMAC-SHA256 的 Authorization 头（POST /，签名头 content-type;host;x-tc-action；算法在 kit/cloudsign）；
 // service 是产品的服务名（cvm / cdb / cbs / vpc），action 是接口名。
 func Sign(secretID, secretKey, service, action, host string, payload []byte, now time.Time) string {
-	date := now.UTC().Format("2006-01-02")
-	canonicalRequest := "POST\n/\n\n" +
-		"content-type:application/json; charset=utf-8\nhost:" + host + "\nx-tc-action:" + strings.ToLower(action) + "\n\n" +
-		"content-type;host;x-tc-action\n" + sha256Hex(payload)
-	scope := date + "/" + service + "/tc3_request"
-	stringToSign := "TC3-HMAC-SHA256\n" + strconv.FormatInt(now.Unix(), 10) + "\n" + scope + "\n" + sha256Hex([]byte(canonicalRequest))
-	secretDate := hmacSHA256([]byte("TC3"+secretKey), date)
-	secretService := hmacSHA256(secretDate, service)
-	secretSigning := hmacSHA256(secretService, "tc3_request")
-	signature := hex.EncodeToString(hmacSHA256(secretSigning, stringToSign))
-	return "TC3-HMAC-SHA256 Credential=" + secretID + "/" + scope + ", SignedHeaders=content-type;host;x-tc-action, Signature=" + signature
+	return cloudsign.TC3{
+		SecretID: secretID, SecretKey: secretKey, Service: service, Host: host,
+		ContentType: "application/json; charset=utf-8", Action: action,
+	}.Authorization(payload, now)
 }

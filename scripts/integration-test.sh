@@ -52,6 +52,8 @@ UNITS=(
   "core|./internal/data/incident"
   "core|./internal/data/knowledge"
   "core|./internal/data/plugin"
+  "core|./internal/data/audit"
+  "core|./internal/data/cicd"
   "core|./internal/data/file"
   "ai|./internal/data/..."
   "job|./internal/data/..."

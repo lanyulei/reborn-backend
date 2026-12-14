@@ -2,11 +2,15 @@ package data
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
 
+	"github.com/jackc/pgerrcode"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -58,8 +62,12 @@ func NewAuditRetention(c *conf.Data) (*AuditRetention, error) {
 	return out, nil
 }
 
-// configChangeTables 配置变更留痕表（都有 id 主键与 create_time）。表名是这里的常量，不取自外部输入。
-var configChangeTables = []string{"cmdb_schema_audit", "plugin_audit", "oncall_change_log"}
+// configChangeTables 按配置变更留痕的保留期清理的表（都有 id 主键与 create_time）。表名是这里的常量，不取自外部输入。
+//   - audit_event：统一变更记录，各模块的配置变更都在这里；
+//   - 其余四张是并入 audit_event 之前各模块自己的留痕表（迁移 0162 起不再读写，只有尚未下线的旧版本经触发器
+//     转写）。它们留在库里期间照样按保留期清，过期数据不在旧表里滞留；以后的迁移删表之后这里自动跳过
+//     （表不存在不算错误），届时把它们从清单里拿掉即可。
+var configChangeTables = []string{auditevent.Table, "cmdb_schema_audit", "plugin_audit", "oncall_change_log", "cicd_identity_log"}
 
 // 配置变更留痕的清理参数：每张表每轮至多 configChangePurgeMaxBatches 批，批间不持锁。
 const (
@@ -81,8 +89,12 @@ func purgeConfigChanges(ctx context.Context, pool *pgxpool.Pool, retention time.
 				"DELETE FROM "+table+" WHERE id IN (SELECT id FROM "+table+" WHERE create_time < $1 ORDER BY create_time LIMIT $2)",
 				before, configChangePurgeBatch)
 			if err != nil {
-				if first == nil {
-					first = fmt.Errorf("purge %s: %w", table, err)
+				// 表不存在（旧留痕表已被后续迁移删除）不是故障。
+				var pgErr *pgconn.PgError
+				if !errors.As(err, &pgErr) || pgErr.Code != pgerrcode.UndefinedTable {
+					if first == nil {
+						first = fmt.Errorf("purge %s: %w", table, err)
+					}
 				}
 				break
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"maps"
 	"strconv"
 	"strings"
@@ -158,10 +159,15 @@ type spanSink struct {
 // decodeTrace 流式解码一条链路的 OTLP JSON。至多保留 tracekit.MaxDecodeSpans 个 span，超出的逐个跳过并报告
 // truncated。
 func decodeTrace(raw []byte) (spans []tc.Span, truncated bool, err error) {
-	dec := tracekit.NewDecoder(raw)
+	return decodeTraceFrom(bytes.NewReader(raw))
+}
+
+// decodeTraceFrom 同 decodeTrace，直接从响应体读（链路详情可达几十 MiB，不整段进内存）。
+func decodeTraceFrom(r io.Reader) (spans []tc.Span, truncated bool, err error) {
+	dec := tracekit.NewReaderDecoder(r)
 	var sink spanSink
 	if err := decodeEnvelope(dec, &sink); err != nil {
-		return nil, false, tracekit.ParseError()
+		return nil, false, tracekit.ParseErrorOf(err)
 	}
 	return sink.spans, sink.truncated, nil
 }

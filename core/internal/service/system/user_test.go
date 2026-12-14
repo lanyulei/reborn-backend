@@ -20,7 +20,7 @@ func newUserService(t *testing.T) (*UserService, *testfake.Store) {
 	if err != nil {
 		t.Fatalf("testfake.NewHasher() error = %v", err)
 	}
-	uc := biz.NewUserUsecase(store, store, store, store, hasher, store)
+	uc := biz.NewUserUsecase(biz.UserDeps{Reader: store, Writer: store, Roles: store, RoleReader: store, Hasher: hasher, Tokens: store})
 	return NewUserService(uc, biz.NewDeptUsecase(store, store, store, store, store), nil), store
 }
 
@@ -119,7 +119,7 @@ func TestUserService_BindAndListRoles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("testfake.NewAuthorizer() error = %v", err)
 	}
-	roleSvc := NewRoleService(biz.NewRoleUsecase(store, store, authorizer), biz.NewPermissionUsecase(store, store, authorizer, biznotify.NewNotificationUsecase(store, nil), testfake.NewTxManager()), userSvc.uc)
+	roleSvc := NewRoleService(biz.NewRoleUsecase(store, store, authorizer, nil), biz.NewPermissionUsecase(store, store, authorizer, biznotify.NewNotificationUsecase(store, nil), testfake.NewTxManager()), userSvc.uc)
 	seedUserRow(t, store, "u-admin", "root", true)
 	ctx := claimsContext("u-admin")
 

@@ -40,19 +40,19 @@ const (
 // auditInsertColumns 写入的列。不含 time：分区键取列的缺省值 now()（数据库时钟），各实例的时钟偏差不影响落在哪个分区。
 var auditInsertColumns = []string{
 	"id", "user_id", "username", "client_ip", "datasource_id", "datasource_name", "signal", "op", "query",
-	"from_time", "to_time", "rows", "dropped", "duration_ms", "status", "reason", "export", "native",
+	"from_time", "to_time", "rows", "dropped", "duration_ms", "status", "reason", "export", "native", "unmask",
 }
 
 // auditInsertSQL 逐行写入（COPY 被拒之后的退路）；列序同 auditInsertColumns。
 const auditInsertSQL = `INSERT INTO telemetry_query_audit
 	(id, user_id, username, client_ip, datasource_id, datasource_name, signal, op, query,
-	 from_time, to_time, rows, dropped, duration_ms, status, reason, export, native)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`
+	 from_time, to_time, rows, dropped, duration_ms, status, reason, export, native, unmask)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`
 
 // auditSelectColumns 列表的列序，与 scanAudit 对应。
 const auditSelectColumns = `id::text, time, COALESCE(user_id::text, ''), username, client_ip,
 	COALESCE(datasource_id::text, ''), datasource_name, signal, op, query, from_time, to_time,
-	rows, dropped, duration_ms, status, reason, export, native`
+	rows, dropped, duration_ms, status, reason, export, native, unmask`
 
 // auditSort 最新在前；同一批写入的行 time 相同，按 id（UUIDv7，生成顺序）定序。
 var auditSort = dbx.Sort{"": "time DESC, id DESC"}
@@ -123,7 +123,7 @@ func auditRow(a *biz.QueryAudit) ([]any, error) {
 	return []any{
 		id, uuidOrNil(a.UserID), clip(a.Username, 64), clip(a.ClientIP, 64), uuidOrNil(a.DatasourceID), clip(a.DatasourceName, 64),
 		int16(signal), clip(a.Op, 32), query, a.FromTime, a.ToTime, a.Rows, a.Dropped, a.DurationMs, int16(status),
-		clip(a.Reason, 64), a.Export, a.Native,
+		clip(a.Reason, 64), a.Export, a.Native, a.Unmask,
 	}, nil
 }
 
@@ -177,6 +177,9 @@ func (r *auditRepo) List(ctx context.Context, f biz.AuditFilter, page, pageSize 
 	if f.Native != nil {
 		cond.And("native = ?", *f.Native)
 	}
+	if f.Unmask != nil {
+		cond.And("unmask = ?", *f.Unmask)
+	}
 	if f.Keyword != nil {
 		cond.Keyword([]string{"username"}, *f.Keyword)
 	}
@@ -205,7 +208,7 @@ func scanAudit(row pgx.Row) (*biz.QueryAudit, error) {
 	)
 	if err := row.Scan(&a.ID, &a.Time, &a.UserID, &a.Username, &a.ClientIP, &a.DatasourceID, &a.DatasourceName,
 		&a.Signal, &a.Op, &query, &a.FromTime, &a.ToTime, &a.Rows, &a.Dropped, &a.DurationMs, &a.Status, &a.Reason,
-		&a.Export, &a.Native); err != nil {
+		&a.Export, &a.Native, &a.Unmask); err != nil {
 		return nil, err
 	}
 	a.Query = query

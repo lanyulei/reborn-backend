@@ -57,6 +57,27 @@ func ServiceAllowed(s tc.Scope, service string) bool {
 	return false
 }
 
+// ServiceAllowedStrict 只凭服务名就能断定在范围内：存在一个 Grant，它的条件全是 service 条件且包含该服务名。
+// 用于后端无法注入其它条件的目录接口（Jaeger 的操作列表）：带命名空间等条件的 Grant 在那里强制不了，不算数。
+func ServiceAllowedStrict(s tc.Scope, service string) bool {
+	if s.Unrestricted {
+		return true
+	}
+	for _, g := range s.Grants {
+		ok := len(g.Conds) > 0
+		for _, c := range g.Conds {
+			if c.Field != tc.StdService || !slices.Contains(c.Values, service) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
 // recheckRows 复核日志行：只保留范围内的行，返回保留的行与丢弃的行数。
 func recheckRows(s tc.Scope, rows []tc.LogRow) ([]tc.LogRow, int32) {
 	if s.Unrestricted {

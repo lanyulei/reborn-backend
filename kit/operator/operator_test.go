@@ -33,3 +33,18 @@ func TestRequestIDRoundtrip(t *testing.T) {
 		t.Fatalf("request id and operator id must not collide: %q %q", RequestID(ctx), FromContext(ctx))
 	}
 }
+
+func TestActorRoundtrip(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	if got := ActorFrom(ctx); got != (Actor{}) {
+		t.Fatalf("ActorFrom(empty) = %+v", got)
+	}
+	if WithActor(ctx, Actor{}) != ctx {
+		t.Fatal("zero actor must not be injected")
+	}
+	ctx = WithID(WithActor(ctx, Actor{Name: "alice", IP: "10.0.0.1"}), "u1")
+	if got := ActorFrom(ctx); got.Name != "alice" || got.IP != "10.0.0.1" || FromContext(ctx) != "u1" {
+		t.Fatalf("actor = %+v, operator = %q", got, FromContext(ctx))
+	}
+}
