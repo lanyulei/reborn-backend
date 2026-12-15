@@ -4,6 +4,7 @@ package dbx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -197,5 +198,34 @@ func TestIntegration_PartitionerDaily(t *testing.T) {
 	}
 	if !attached(t, pool, p, today) {
 		t.Fatal("today's partition must stay")
+	}
+}
+
+// 父表还不是分区表（改分区的迁移尚未执行）：返回 ErrNotPartitioned，且不留下同名的独立表——留下的话之后的迁移
+// 建同名分区会撞名失败。
+func TestIntegration_PartitionerParentNotPartitioned(t *testing.T) {
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dbtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	table := fmt.Sprintf("kit_plain_test_%d", time.Now().UnixNano()%1_000_000)
+	if _, err := pool.Exec(ctx, "CREATE TABLE "+table+" (id bigserial, create_time timestamptz NOT NULL DEFAULT now())"); err != nil {
+		t.Fatal(err)
+	}
+	p := Partitioner{Table: table, Column: "create_time"}
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	t.Cleanup(func() {
+		for i := 0; i <= 2; i++ {
+			_, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+p.Name(p.step(now, i)))
+		}
+		_, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+table)
+	})
+	if err := p.EnsureAhead(ctx, pool, now, 2); !errors.Is(err, ErrNotPartitioned) {
+		t.Fatalf("EnsureAhead on a plain table: got %v, want ErrNotPartitioned", err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM pg_class WHERE relkind = 'r' AND relname LIKE $1", table+`\_%`); n != 0 {
+		t.Fatalf("EnsureAhead left %d orphan tables behind", n)
 	}
 }

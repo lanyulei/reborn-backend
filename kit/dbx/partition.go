@@ -34,6 +34,9 @@ const (
 	sqlstateDuplicateObject = "42710"
 )
 
+// ErrNotPartitioned 父表不是分区表：通常是库结构落后于二进制（改分区的迁移尚未执行）。分区维护本轮放弃，迁移执行后自行恢复。
+var ErrNotPartitioned = errors.New("dbx: table is not partitioned (database schema is behind; run migrations)")
+
 // partitionIdentPattern 分区表名 / 分区键列名的白名单：只接受不带引号、不带模式前缀的小写标识符
 // （分区名、约束名由它拼出，带前缀会拼错）。
 var partitionIdentPattern = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
@@ -160,18 +163,25 @@ func (p Partitioner) EnsureAhead(ctx context.Context, pool *pgxpool.Pool, now ti
 }
 
 // Ensure 确保 at 所在期的分区存在并已挂在父表上（见类型说明）。已挂上的分区原样保留；只建了表还没挂上的
-// 半成品接着做完。
+// 半成品接着做完。父表不是分区表时返回 ErrNotPartitioned，不建任何表。
 func (p Partitioner) Ensure(ctx context.Context, pool *pgxpool.Pool, at time.Time) error {
 	if err := p.validate(); err != nil {
 		return err
 	}
 	lo, hi := p.Bounds(at)
 	name := p.Name(lo)
-	var attached bool
+	var partitioned, attached bool
 	if err := pool.QueryRow(ctx,
-		"SELECT EXISTS (SELECT 1 FROM pg_inherits WHERE inhparent = $1::regclass AND inhrelid = to_regclass($2))",
-		p.Table, name).Scan(&attached); err != nil {
+		`SELECT c.relkind = 'p',
+		        EXISTS (SELECT 1 FROM pg_inherits WHERE inhparent = c.oid AND inhrelid = to_regclass($2))
+		   FROM pg_class c WHERE c.oid = $1::regclass`,
+		p.Table, name).Scan(&partitioned, &attached); err != nil {
 		return fmt.Errorf("check partition %s: %w", name, err)
+	}
+	// 父表还不是分区表（库结构落后于本二进制：改分区的迁移尚未执行）时什么都不建。否则独立表建得出来、ATTACH 做不了，
+	// 留下的同名孤儿表会让之后的迁移撞名失败。
+	if !partitioned {
+		return fmt.Errorf("ensure partition %s: %w", name, ErrNotPartitioned)
 	}
 	if attached {
 		return nil

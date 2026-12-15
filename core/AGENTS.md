@@ -42,7 +42,8 @@
   `{{ .Payload.xxx }}` 的键，发布后不改；一个 struct 对应多个事件名时带 `Event` 字段并实现 `Validate`），各域经
   `NotificationWriter.NotifyEvent(ctx, tx, biznotify.Notice{Payload: 该 struct})` 写入，不再传裸 map / 字节；模板只引用
   struct 里有的键，`events` 包的守护测试核对迁移预置模板的键与事件名、以及 `events.Raw / RawJSON` 只出现在白名单入口。
-- 面向用户的接口只在 core：新的重活（模型、集群、作业执行）做成数据面服务，core 保留 proto、路由、鉴权、授权、校验、
+- 面向用户的接口只在 core：新功能缺省留在 core，只有确有性能瓶颈或会拖累 core 的重活（模型、集群、作业执行）才做成
+  数据面服务（判断标准见根 `AGENTS.md` §17.8）；拆出后 core 保留 proto、路由、鉴权、授权、校验、
   限流，service 层只做转发（样板 `biz/aiplane` + `service/aiplane.Forward`，身份头 `kit/planeid`，流式用 `relaySSE`）。
   数据面主动调 core 只有两类：以委托 / 机器令牌回环公开接口，带身份头调 `/internal/v1/plane/*`。用户的访问令牌不出 core。
 - AI 域（`backend/ai` 的 `biz/agent`、`biz/assistant`）的对抗性回归在 `adversarial_test.go`：模型读到的文字里夹带指令时，
