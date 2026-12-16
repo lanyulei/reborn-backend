@@ -111,7 +111,7 @@ func newEnv(t *testing.T) *env {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	e.runs = NewRunRepo(e.d)
 	states := NewStateRepo(e.d)
-	e.uc = biz.NewRunnerUsecase(NewRunnerRepo(e.d), e.runs, e.runs, e.cipher, e.obs, logger)
+	e.uc = biz.NewRunnerUsecase(biz.RunnerDeps{Runners: NewRunnerRepo(e.d), Queue: e.runs, Progress: e.runs, Cipher: e.cipher, Obs: e.obs, Logger: logger})
 	e.states = biz.NewStateUsecase(states, states, states, e.cipher, e.obs, logger)
 	e.house = biz.NewHousekeepUsecase(e.runs, e.runs, e.obs, logger)
 

@@ -85,9 +85,9 @@ message ProvisionAccountSpec {
       string: {max_len: 8192}
     }
   }];
-  // write_fenceable 写凭据是否是可按租约续取的短时临时凭据；长期密钥为 false。
+  // write_fenceable 写凭据是否可围栏（只出不进）：配置了临时凭据签发（write_sts）即为 true；请求里传的值被忽略。
   bool write_fenceable = 6;
-  // allow_production 是否允许生产环境的栈用本账号执行；写凭据不可围栏时须显式打开。
+  // allow_production 是否允许生产环境的栈用本账号执行；没有配置临时凭据签发（写凭据是长期密钥）时须显式打开。
   bool allow_production = 7;
   // max_concurrency 本账号同时进行的运行数上限，1-20；0 取缺省 3。
   int32 max_concurrency = 8 [(buf.validate.field).int32 = {
@@ -98,6 +98,35 @@ message ProvisionAccountSpec {
   bool paused = 9;
   // pause_reason 暂停原因。
   string pause_reason = 10 [(buf.validate.field).string.max_len = 255];
+  // write_sts 写凭据的临时凭据签发；不传 = 不签发，执行类运行直接拿到写凭据里的长期密钥。
+  // 配置之后，写凭据里的长期密钥只由引擎用来向云换取临时凭据，下发给执行节点的是只覆盖一次运行的临时凭据。
+  // 首次配置或更换签发方式时须同时提交写凭据（校验其中含有对应的访问密钥变量）。
+  ProvisionWriteSTS write_sts = 11;
+}
+
+// ProvisionWriteSTS 临时凭据签发配置（扮演角色）。
+message ProvisionWriteSTS {
+  // kind 签发方式：aliyun（阿里云 STS AssumeRole，写凭据须含 ALICLOUD_ACCESS_KEY / ALICLOUD_SECRET_KEY）、
+  // tencent（腾讯云 STS AssumeRole，写凭据须含 TENCENTCLOUD_SECRET_ID / TENCENTCLOUD_SECRET_KEY）。
+  string kind = 1 [(buf.validate.field).string = {
+    in: [
+      "aliyun",
+      "tencent"
+    ]
+  }];
+  // role_arn 要扮演的角色：阿里云 acs:ram::<账号 ID>:role/<角色名>；腾讯云 qcs::cam::uin/<主账号 UIN>:roleName/<角色名>。
+  string role_arn = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // max_duration_seconds 角色的最大会话时长（秒），900-43200，须与云上角色的设置一致；0 取缺省 3600。
+  // 运行时限加收尾宽限超过它的执行不会派发。
+  int32 max_duration_seconds = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 43200
+  }];
+  // region 腾讯云 STS 的接入地域（如 ap-guangzhou），腾讯云必填；阿里云留空。
+  string region = 4 [(buf.validate.field).string.max_len = 32];
 }
 
 // ProvisionAccount 云账号。

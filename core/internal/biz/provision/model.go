@@ -10,11 +10,14 @@ import (
 // Account 云账号（不含凭据：密文只写不读）。
 type Account struct {
 	ID, Name, Provider, Description string
+	// WriteFenceable 写凭据可围栏 = 配置了临时凭据签发（WriteSTS 非 nil）；由配置推导，不单独填写。
 	WriteFenceable, AllowProduction bool
-	MaxConcurrency                  int32
-	Paused                          bool
-	PauseReason                     string
-	Version                         int32
+	// WriteSTS 临时凭据签发配置；nil = 不签发（执行类运行直接拿到长期密钥）。
+	WriteSTS               *pc.WriteSTS
+	MaxConcurrency         int32
+	Paused                 bool
+	PauseReason            string
+	Version                int32
 	CreateTime, UpdateTime          time.Time
 }
 
@@ -22,10 +25,12 @@ type Account struct {
 type AccountInput struct {
 	Name, Provider, Description     string
 	ReadEnv, WriteEnv               map[string]string
-	WriteFenceable, AllowProduction bool
-	MaxConcurrency                  int32
-	Paused                          bool
-	PauseReason                     string
+	AllowProduction                 bool
+	// WriteSTS 临时凭据签发配置；nil = 不签发。
+	WriteSTS       *pc.WriteSTS
+	MaxConcurrency int32
+	Paused         bool
+	PauseReason    string
 }
 
 // AccountSecrets 两份凭据的密文；nil = 保留原值（仅编辑）。

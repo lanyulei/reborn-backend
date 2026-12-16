@@ -13,7 +13,7 @@ import (
 )
 
 func TestAdmit(t *testing.T) {
-	d := biz.NewDispatcher(biztest.NewCipher(), time.Minute)
+	d := biz.NewDispatcher(biztest.NewCipher(), time.Minute, 5*time.Minute)
 	base := func() *biz.Candidate {
 		return &biz.Candidate{
 			Run:     biz.QueuedRun{ID: runID(1), StackID: stackID, Kind: provisioncontract.RunApply, BaseSerial: 4, RecoveryEpoch: 2},

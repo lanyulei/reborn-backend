@@ -65,15 +65,17 @@ type RunRow struct {
 	LeaseUntil    time.Time
 	FenceToken    int64
 	Deadline      time.Time
-	Started       time.Time
-	Finished      time.Time
-	LogSeq        int64
-	LogBytes      int64
-	LogTruncated  bool
-	EventSeq      int64
-	Logs          map[int64]string
-	Events        []provisioncontract.ProgressEvent
-	seq           int
+	// CredExpire 这次运行拿到的临时凭据最迟何时失效；零值 = 没有签发。
+	CredExpire   time.Time
+	Started      time.Time
+	Finished     time.Time
+	LogSeq       int64
+	LogBytes     int64
+	LogTruncated bool
+	EventSeq     int64
+	Logs         map[int64]string
+	Events       []provisioncontract.ProgressEvent
+	seq          int
 }
 
 // VersionRow 内存里的一个状态版本。
@@ -449,9 +451,9 @@ func (s *Store) ClaimNext(_ context.Context, in biz.ClaimInput, d *biz.Dispatche
 			return res, errBroken
 		}
 		fail := adm.Fail
-		var task *provisioncontract.Task
+		var built *biz.Assignment
 		if fail == nil {
-			task, fail = d.Build(c, s.materials(r), in.LeaseToken)
+			built, fail = d.Build(c, s.materials(r), in.LeaseToken)
 		}
 		if fail != nil {
 			r.Status, r.Outcome, r.Error, r.Finished = provisioncontract.RunFailed, fail.Outcome, fail.Reason, s.now
@@ -464,8 +466,11 @@ func (s *Store) ClaimNext(_ context.Context, in biz.ClaimInput, d *biz.Dispatche
 		r.Status, r.RunnerID, r.LeaseToken, r.FenceToken = provisioncontract.RunRunning, in.RunnerID, in.LeaseToken, st.LockToken
 		r.LeaseUntil, r.Started = s.now.Add(in.Lease), s.now
 		r.Deadline = s.now.Add(time.Duration(r.TimeoutS)*time.Second + in.StopGrace)
-		task.FenceToken = st.LockToken
-		res.Verdict, res.Task = biz.ClaimDispatched, task
+		if built.Credential != nil {
+			r.CredExpire = s.now.Add(time.Duration(built.Credential.DurationSeconds+provisioncontract.STSExpiryMarginSeconds) * time.Second)
+		}
+		built.Task.FenceToken = st.LockToken
+		res.Verdict, res.Task, res.Credential = biz.ClaimDispatched, built.Task, built.Credential
 		return res, nil
 	}
 	return biz.ClaimResult{}, nil
@@ -762,6 +767,9 @@ func (s *Store) ExpireLeases(_ context.Context, reason string, limit int) (int, 
 			st.LockRunID, st.LockUntil = "", time.Time{}
 			if provisioncontract.RunWritesState(r.Kind) {
 				until := r.Deadline
+				if r.CredExpire.After(until) {
+					until = r.CredExpire
+				}
 				if s.now.After(until) {
 					until = s.now
 				}

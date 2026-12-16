@@ -52,7 +52,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	logger := discardLogger()
 	e := &env{t: t, store: biztest.NewStore(), cipher: biztest.NewCipher(), obs: biztest.NewObserver()}
-	e.uc = biz.NewRunnerUsecase(e.store, e.store, e.store, e.cipher, e.obs, logger)
+	e.uc = biz.NewRunnerUsecase(biz.RunnerDeps{Runners: e.store, Queue: e.store, Progress: e.store, Cipher: e.cipher, Obs: e.obs, Logger: logger})
 	e.states = biz.NewStateUsecase(e.store, e.store, e.store, e.cipher, e.obs, logger)
 	e.house = biz.NewHousekeepUsecase(e.store, e.store, e.obs, logger)
 	e.runner = &biz.Runner{ID: runnerID, Enabled: true, Contract: provisioncontract.ContractVersion}

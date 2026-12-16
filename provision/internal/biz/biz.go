@@ -31,7 +31,7 @@ import (
 )
 
 // ProviderSet is biz providers.
-var ProviderSet = wire.NewSet(NewRunnerUsecase, NewStateUsecase, NewHousekeepUsecase)
+var ProviderSet = wire.NewSet(wire.Struct(new(RunnerDeps), "*"), NewRunnerUsecase, NewStateUsecase, NewHousekeepUsecase)
 
 // Pinger 数据库连通性探测（健康检查）。
 type Pinger interface {
@@ -120,6 +120,8 @@ type Account struct {
 	WriteFenceable  bool
 	ReadEnv         []byte
 	WriteEnv        []byte
+	// WriteSTS 临时凭据签发的配置（provisioncontract.WriteSTS 的 JSON）；nil = 没有配置，执行类运行直接拿到写凭据。
+	WriteSTS []byte
 	// Running 该账号此刻执行中的运行数（在按账号互斥之后统计）。
 	Running int32
 }
@@ -232,6 +234,46 @@ type ClaimResult struct {
 	Reason string
 	// Task 仅 ClaimDispatched：已填好围栏令牌的任务。
 	Task *provisioncontract.Task
+	// Credential 仅 ClaimDispatched 且云账号配置了临时凭据签发的执行类运行：任务里还没有云凭据，
+	// 调用方须按它向云换取临时凭据并填进 Task.Env，换不到就把运行置为失败。
+	Credential *CredentialRequest
+}
+
+// CredentialRequest 一次临时凭据签发的入参。含写凭据的长期密钥明文：只存在于内存里，不落库、不进日志、不出引擎。
+type CredentialRequest struct {
+	// Config 签发配置（已校验）。
+	Config provisioncontract.WriteSTS
+	// KeyID / Secret 写凭据里的长期密钥，引擎用它调云厂商的 STS。
+	KeyID  string
+	Secret string
+	// DurationSeconds 申请的有效期：覆盖运行的最迟结束时间。
+	DurationSeconds int32
+	// SessionName 角色会话名（含运行 ID，云的操作审计里据此对到平台的运行）。
+	SessionName string
+}
+
+// TempCredential 云厂商签发的临时凭据。
+type TempCredential struct {
+	KeyID  string
+	Secret string
+	Token  string
+}
+
+// ErrCredentialRejected 云厂商明确拒绝了签发请求（密钥无效、无权扮演角色、角色不存在、有效期超过角色的上限……）：
+// 重试没有意义；以 %w 包装云返回的错误码与说明。其余错误（网络、超时、限流、服务端错误）视为暂时性的。
+var ErrCredentialRejected = errors.New("temporary credential request rejected")
+
+// CredentialIssuer 向云厂商换取临时凭据（data 层以各家的 STS 接口实现）。实现必须带超时，
+// 且不得把请求里的长期密钥写进错误或日志。
+type CredentialIssuer interface {
+	Issue(ctx context.Context, req CredentialRequest) (TempCredential, error)
+}
+
+// Assignment Dispatcher.Build 的产物：要下发的任务，以及（云账号配置了临时凭据签发的执行类运行）签发入参。
+type Assignment struct {
+	Task *provisioncontract.Task
+	// Credential 非 nil = Task.Env 里已经去掉长期密钥，等签发后填入临时凭据。
+	Credential *CredentialRequest
 }
 
 // DispatchRepo 运行队列的领取。

@@ -89,7 +89,7 @@ func newEnv(t *testing.T) *env {
 	e.states = &blockingStates{Store: e.store}
 	logger := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	obs := biztest.NewObserver()
-	uc := biz.NewRunnerUsecase(e.store, e.store, e.store, e.cipher, obs, logger)
+	uc := biz.NewRunnerUsecase(biz.RunnerDeps{Runners: e.store, Queue: e.store, Progress: e.store, Cipher: e.cipher, Obs: obs, Logger: logger})
 	states := biz.NewStateUsecase(e.states, e.store, e.store, e.cipher, obs, logger)
 	svc := service.NewRunnerService(uc, states, logger)
 	mux := http.NewServeMux()

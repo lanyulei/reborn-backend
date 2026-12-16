@@ -10,14 +10,14 @@ import (
 
 // ExpireLeases implements biz.SweepRepo。一条语句：选出租约到期的执行中的运行（SKIP LOCKED：正在处理上报、
 // 即将续租的不被误判，多实例并发清扫互不阻塞）→ 置为结果未知 → 释放它们的栈锁；会写状态的运行同时把栈的
-// 围栏期推到 max(运行的最迟结束时间, now())，不缩短已有的围栏期。到期判定与落库时间都取数据库时钟。
+// 围栏期推到 max(运行的最迟结束时间, 它拿到的临时凭据的到期时间, now())，不缩短已有的围栏期。到期判定与落库时间都取数据库时钟。
 // 选行放在 MATERIALIZED 的 CTE 里：写成 `WHERE id IN (SELECT … SKIP LOCKED LIMIT n)` 可能被规划成对外层
 // 每一行重新执行子查询，LIMIT 形同虚设。运行只会离开「执行中」，绝不回到队列。
 func (r *runRepo) ExpireLeases(ctx context.Context, reason string, limit int) (int, error) {
 	var n int
 	err := r.data.Pool.QueryRow(ctx, `
 		WITH expired AS MATERIALIZED (
-			SELECT id, stack_id, kind, deadline_time FROM provision_run
+			SELECT id, stack_id, kind, deadline_time, cred_expire_time FROM provision_run
 			WHERE status = `+sqlRunning+` AND lease_until < now()
 			ORDER BY lease_until
 			FOR UPDATE SKIP LOCKED
@@ -30,7 +30,7 @@ func (r *runRepo) ExpireLeases(ctx context.Context, reason string, limit int) (i
 			UPDATE provision_stack s
 			SET lock_run_id = NULL, lock_until = NULL,
 			    fence_until = CASE WHEN e.kind = ANY($3::text[])
-			                       THEN GREATEST(e.deadline_time, now(), s.fence_until)
+			                       THEN GREATEST(e.deadline_time, e.cred_expire_time, now(), s.fence_until)
 			                       ELSE s.fence_until END
 			FROM expired e
 			WHERE s.id = e.stack_id AND s.lock_run_id = e.id

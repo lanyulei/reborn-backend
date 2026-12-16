@@ -71,7 +71,7 @@ func newParts(t *testing.T) *parts {
 	}
 	store.AddRunner(biztest.RunnerRow{Runner: biz.Runner{ID: testRunnerID, Enabled: true, TokenHash: hash}})
 	p := &parts{store: store, token: token}
-	p.uc = biz.NewRunnerUsecase(store, store, store, cipher, obs, testLogger())
+	p.uc = biz.NewRunnerUsecase(biz.RunnerDeps{Runners: store, Queue: store, Progress: store, Cipher: cipher, Obs: obs, Logger: testLogger()})
 	p.states = biz.NewStateUsecase(store, store, store, cipher, obs, testLogger())
 	p.house = biz.NewHousekeepUsecase(store, store, obs, testLogger())
 	p.svc = service.NewRunnerService(p.uc, p.states, testLogger())

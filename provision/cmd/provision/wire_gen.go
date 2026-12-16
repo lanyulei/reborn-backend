@@ -38,12 +38,22 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		cleanup()
 		return nil, nil, err
 	}
+	credentialIssuer := data.NewCredentialIssuer()
 	metrics, cleanup2, err := server.NewMetrics()
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
-	runnerUsecase := biz.NewRunnerUsecase(runnerRepo, runRepo, runRepo, cipher, metrics, logger)
+	runnerDeps := biz.RunnerDeps{
+		Runners:  runnerRepo,
+		Queue:    runRepo,
+		Progress: runRepo,
+		Cipher:   cipher,
+		Issuer:   credentialIssuer,
+		Obs:      metrics,
+		Logger:   logger,
+	}
+	runnerUsecase := biz.NewRunnerUsecase(runnerDeps)
 	stateRepo := data.NewStateRepo(dataData)
 	stateUsecase := biz.NewStateUsecase(stateRepo, stateRepo, stateRepo, cipher, metrics, logger)
 	runnerService := service.NewRunnerService(runnerUsecase, stateUsecase, logger)

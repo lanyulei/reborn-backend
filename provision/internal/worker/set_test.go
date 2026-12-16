@@ -62,7 +62,7 @@ func TestNewSet(t *testing.T) {
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store, obs, cipher := biztest.NewStore(), biztest.NewObserver(), biztest.NewCipher()
-	uc := biz.NewRunnerUsecase(store, store, store, cipher, obs, logger)
+	uc := biz.NewRunnerUsecase(biz.RunnerDeps{Runners: store, Queue: store, Progress: store, Cipher: cipher, Obs: obs, Logger: logger})
 	states := biz.NewStateUsecase(store, store, store, cipher, obs, logger)
 	house := biz.NewHousekeepUsecase(store, store, obs, logger)
 	locker, rec := &stubLocker{}, &recorder{items: map[string]int{}, runs: map[string]int{}}
@@ -186,7 +186,7 @@ func TestNewSet(t *testing.T) {
 func TestNewSetDefaults(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store, obs, cipher := biztest.NewStore(), biztest.NewObserver(), biztest.NewCipher()
-	uc := biz.NewRunnerUsecase(store, store, store, cipher, obs, logger)
+	uc := biz.NewRunnerUsecase(biz.RunnerDeps{Runners: store, Queue: store, Progress: store, Cipher: cipher, Obs: obs, Logger: logger})
 	set := NewSet(nil, uc, biz.NewStateUsecase(store, store, store, cipher, obs, logger), biz.NewHousekeepUsecase(store, store, obs, logger), nil, nil, logger)
 	if len(set.Engine) != 3 || uc.Lease() != biz.DefaultLease {
 		t.Fatalf("defaults: %d loops, lease %v", len(set.Engine), uc.Lease())

@@ -60,13 +60,13 @@ func (r *runRepo) ClaimNext(ctx context.Context, in biz.ClaimInput, d *biz.Dispa
 			return nil
 		}
 		fail := adm.Fail
-		var task *provisioncontract.Task
+		var built *biz.Assignment
 		if fail == nil {
 			m, err := loadMaterials(ctx, tx, c)
 			if err != nil {
 				return err
 			}
-			task, fail = d.Build(c, m, in.LeaseToken)
+			built, fail = d.Build(c, m, in.LeaseToken)
 		}
 		if fail != nil {
 			res.Verdict, res.Reason = biz.ClaimFailed, fail.Reason
@@ -80,11 +80,15 @@ func (r *runRepo) ClaimNext(ctx context.Context, in biz.ClaimInput, d *biz.Dispa
 			res.Verdict, res.Reason = biz.ClaimSkipped, "stack lock not acquired"
 			return nil
 		}
-		if err := markRunning(ctx, tx, &c.Run, in, fence); err != nil {
+		var credSeconds int32
+		if built.Credential != nil {
+			credSeconds = built.Credential.DurationSeconds
+		}
+		if err := markRunning(ctx, tx, &c.Run, in, fence, credSeconds); err != nil {
 			return err
 		}
-		task.FenceToken = fence
-		res.Verdict, res.Task = biz.ClaimDispatched, task
+		built.Task.FenceToken = fence
+		res.Verdict, res.Task, res.Credential = biz.ClaimDispatched, built.Task, built.Credential
 		return nil
 	})
 	if err != nil {
@@ -139,10 +143,10 @@ func loadGates(ctx context.Context, tx pgx.Tx, c *biz.Candidate) error {
 	}
 	a := &c.Account
 	if err := tx.QueryRow(ctx, `
-		SELECT a.paused, a.max_concurrency, a.allow_production, a.write_fenceable, a.read_env, a.write_env,
+		SELECT a.paused, a.max_concurrency, a.allow_production, (a.write_sts IS NOT NULL), a.read_env, a.write_env, a.write_sts,
 		       (SELECT count(*) FROM provision_run x WHERE x.account_id = a.id AND x.status = `+sqlRunning+`)
 		FROM provision_account a WHERE a.id = $1`, c.Run.AccountID,
-	).Scan(&a.Paused, &a.MaxConcurrency, &a.AllowProduction, &a.WriteFenceable, &a.ReadEnv, &a.WriteEnv, &a.Running); err != nil {
+	).Scan(&a.Paused, &a.MaxConcurrency, &a.AllowProduction, &a.WriteFenceable, &a.ReadEnv, &a.WriteEnv, &a.WriteSTS, &a.Running); err != nil {
 		return fmt.Errorf("read account: %w", err)
 	}
 	s := &biz.StackGate{}
@@ -303,14 +307,18 @@ func lockStack(ctx context.Context, tx pgx.Tx, run *biz.QueuedRun, lease time.Du
 }
 
 // markRunning 把运行置为执行中：节点、领取令牌、租约、围栏令牌、开始时间与最迟结束时间（数据库时钟）。
-func markRunning(ctx context.Context, tx pgx.Tx, run *biz.QueuedRun, in biz.ClaimInput, fence int64) error {
+// credSeconds > 0 = 这次运行接下来会拿到一份有效期这么长的临时凭据：在同一事务里记下它最迟何时失效
+// （数据库时钟 + 有效期 + 余量），先于向云发出签发请求——之后无论引擎在哪一步出事，栈的围栏期都覆盖得到。
+func markRunning(ctx context.Context, tx pgx.Tx, run *biz.QueuedRun, in biz.ClaimInput, fence int64, credSeconds int32) error {
 	tag, err := tx.Exec(ctx, `
 		UPDATE provision_run
 		SET status = `+sqlRunning+`, runner_id = $2, lease_token = $3, fence_token = $4,
 		    lease_until = now() + $5 * interval '1 second', start_time = now(),
-		    deadline_time = now() + (timeout_s + $6) * interval '1 second'
+		    deadline_time = now() + (timeout_s + $6) * interval '1 second',
+		    cred_expire_time = CASE WHEN $7::int > 0 THEN now() + ($7::int + $8::int) * interval '1 second' END
 		WHERE id = $1 AND status = `+sqlQueued,
-		run.ID, in.RunnerID, in.LeaseToken, fence, seconds(in.Lease), seconds(in.StopGrace))
+		run.ID, in.RunnerID, in.LeaseToken, fence, seconds(in.Lease), seconds(in.StopGrace),
+		credSeconds, provisioncontract.STSExpiryMarginSeconds)
 	if err != nil {
 		return fmt.Errorf("mark run running: %w", err)
 	}

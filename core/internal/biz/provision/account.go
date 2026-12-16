@@ -9,6 +9,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/paging"
+	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
 )
 
@@ -63,6 +64,18 @@ func normalizeAccount(in *AccountInput, create bool) error {
 	case create && (len(in.ReadEnv) == 0 || len(in.WriteEnv) == 0):
 		return detail(ErrInvalid, "both the read-only and the write credentials are required")
 	}
+	if in.WriteSTS != nil {
+		sts := *in.WriteSTS // 不改调用方的对象
+		sts.Kind, sts.RoleARN, sts.Region = strings.TrimSpace(sts.Kind), strings.TrimSpace(sts.RoleARN), strings.TrimSpace(sts.Region)
+		sts.Normalize()
+		if err := sts.Validate(); err != nil {
+			return detail(ErrInvalid, "%s", strings.TrimPrefix(err.Error(), pc.ErrSTSInvalid.Error()+": "))
+		}
+		in.WriteSTS = &sts
+		if err := stsKeyPresent(&sts, in.WriteEnv); err != nil {
+			return err
+		}
+	}
 	for _, env := range []map[string]string{in.ReadEnv, in.WriteEnv} {
 		if len(env) > maxEnvEntries {
 			return detail(ErrInvalid, "at most %d environment variables per credential", maxEnvEntries)
@@ -77,6 +90,31 @@ func normalizeAccount(in *AccountInput, create bool) error {
 		}
 	}
 	return nil
+}
+
+// stsKeyPresent 配置了临时凭据签发时，提交的写凭据里须有签发要用的那对访问密钥变量（引擎用它调云的 STS）。
+// 没有提交写凭据（编辑时保留原值）不在这里判断，见 stsNeedsKey。
+func stsKeyPresent(sts *pc.WriteSTS, writeEnv map[string]string) error {
+	if len(writeEnv) == 0 {
+		return nil
+	}
+	names, _ := pc.STSEnvNames(sts.Kind)
+	if strings.TrimSpace(writeEnv[names.KeyID]) == "" || strings.TrimSpace(writeEnv[names.Secret]) == "" {
+		return detail(ErrInvalid, "with temporary credentials enabled the write credentials must contain %s and %s", names.KeyID, names.Secret)
+	}
+	return nil
+}
+
+// stsNeedsKey 编辑时没有提交写凭据：只有签发方式与原来相同才允许保留原值——首次配置或更换签发方式时，
+// 库里的写凭据是否含有对应的访问密钥无从核对（密文只写不读），必须一并提交。
+func stsNeedsKey(before *Account, in *AccountInput) error {
+	if in.WriteSTS == nil || len(in.WriteEnv) > 0 {
+		return nil
+	}
+	if before.WriteSTS != nil && before.WriteSTS.Kind == in.WriteSTS.Kind {
+		return nil
+	}
+	return detail(ErrInvalid, "submit the write credentials together when enabling temporary credentials or changing their kind")
 }
 
 // reservedEnvName 凭据里不许出现的环境变量名：执行器自己的开关（TF_ / TOFU_ 开头，能改插件目录、注入变量与命令行参数）
@@ -119,17 +157,24 @@ func (uc *AccountUsecase) seal(in AccountInput) (AccountSecrets, error) {
 
 // accountSnapshot 变更记录里的云账号快照（不含凭据；凭据只记「是否更换」）。
 func accountSnapshot(a *Account) map[string]any {
-	return map[string]any{
-		"name": a.Name, "provider": a.Provider, "description": a.Description, "write_fenceable": a.WriteFenceable,
+	snap := map[string]any{
+		"name": a.Name, "provider": a.Provider, "description": a.Description,
 		"allow_production": a.AllowProduction, "max_concurrency": a.MaxConcurrency, "paused": a.Paused,
 		"pause_reason": a.PauseReason,
+		// 签发配置不含密钥，逐项留痕；未配置时各项为空。
+		"write_sts_kind": "", "write_sts_role_arn": "", "write_sts_max_duration_seconds": int32(0), "write_sts_region": "",
 	}
+	if s := a.WriteSTS; s != nil {
+		snap["write_sts_kind"], snap["write_sts_role_arn"] = s.Kind, s.RoleARN
+		snap["write_sts_max_duration_seconds"], snap["write_sts_region"] = s.MaxDurationSeconds, s.Region
+	}
+	return snap
 }
 
 func accountOf(id string, in AccountInput) *Account {
 	return &Account{
-		ID: id, Name: in.Name, Provider: in.Provider, Description: in.Description, WriteFenceable: in.WriteFenceable,
-		AllowProduction: in.AllowProduction, MaxConcurrency: in.MaxConcurrency, Paused: in.Paused, PauseReason: in.PauseReason,
+		ID: id, Name: in.Name, Provider: in.Provider, Description: in.Description, WriteFenceable: in.WriteSTS != nil,
+		WriteSTS: in.WriteSTS, AllowProduction: in.AllowProduction, MaxConcurrency: in.MaxConcurrency, Paused: in.Paused, PauseReason: in.PauseReason,
 	}
 }
 
@@ -173,6 +218,9 @@ func (uc *AccountUsecase) Update(ctx context.Context, userID, id string, in Acco
 	err = uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
 		before, err := uc.k.Accounts.Get(ctx, id)
 		if err != nil {
+			return err
+		}
+		if err := stsNeedsKey(before, &in); err != nil {
 			return err
 		}
 		if err := uc.k.Accounts.Update(ctx, tx, a, sec, version, userID); err != nil {

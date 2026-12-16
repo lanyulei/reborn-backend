@@ -14,10 +14,11 @@ import (
 // presetRolesMigration 预置角色的迁移（授权由权限目录生成后写成 SQL；生成脚本不入库）。
 const presetRolesMigration = "../../../migrations/0143_system_preset_roles.up.sql"
 
-// presetFollowUpMigrations 0143 之后给预置角色补授权的迁移（同样的 ('角色编码', 'api', '码') 行格式）：
+// presetFollowUpMigrations 0143 之后给预置角色补授权的迁移（同样的 ('角色编码', 'menu|element|api', '码') 行格式）：
 // 目录里新加了页面进页面即调用的读接口时，0143 不能改，补一个这样的迁移并登记在这里。
 var presetFollowUpMigrations = []string{
 	"../../../migrations/0182_system_preset_cmdb_read_ops.up.sql",
+	"../../../migrations/0185_system_preset_provision.up.sql",
 }
 
 var (

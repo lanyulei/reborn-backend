@@ -18,7 +18,7 @@
 | `obs` | 指标底座 `NewMeter(service)`：一个 MeterProvider + `<svc>_loop_runs_total` / `<svc>_loop_items_total`（`loop.Recorder`）+ `<svc>_queue_outcomes_total`（`workq.Recorder`，装成进程级钩子）+ `Meter()` 给服务登记自己的指标；各服务的 `Metrics` 嵌入它 | server |
 | `instance` | 进程实例标识 `ID(maxLen)`：主机名 + 启动随机串（截长时保留随机串），做心跳主键 / 属主令牌前缀 / 实例登记 | server / worker |
 | `secretbox` | AES-256-GCM 凭据加密（key = sha256(主密钥)；密文 v2 = `SB`‖ver‖kid(4)‖nonce‖ct，旧格式 nonce‖ct 仍可 Open）；主密钥支持逗号分隔多把（"新,旧"）轮换，第一把用于 Seal、其余只 Open；`Sealer` / `Opener` 接口区分只写 / 只读面（core 只 Seal、数据面只 Open）；`HashToken` / `TokenMatches` / `ParseToken` 是接入令牌（`<id>.<secret>`，sha256 落库、常数时间比对）的公共工具 | data |
-| `secretmask` | 凭据掩码：`New(凭据…)` 得到 `Masker`，把文本里出现的凭据（含按行拆开的私钥、JSON 转义与 URL 编码变体）替换为 `********`；`Mask` 一次性处理完整文本（只读、可并发），`Write` / `Flush` 流式处理一条输出流（不把凭据或 UTF-8 字符切成两半）；短于 4 字节的值不掩码；`BasicAuth` 给出请求头里的编码供调用方列为掩码目标。哪些值算凭据由各域的执行节点自己给出（provision 已用；job / cicd 的同名实现待切换） | 任何层 |
+| `secretmask` | 凭据掩码：`New(凭据…)` 得到 `Masker`，把文本里出现的凭据（含按行拆开的私钥、JSON 转义与 URL 编码变体）替换为 `********`；`Mask` 一次性处理完整文本（只读、可并发），`Write` / `Flush` 流式处理一条输出流（不把凭据或 UTF-8 字符切成两半）；短于 4 字节的值不掩码；`BasicAuth` 给出请求头里的编码供调用方列为掩码目标。哪些值算凭据由各域的执行节点自己给出（job / cicd / provision 的执行节点共用） | 任何层 |
 | `idgen` / `paging` | UUIDv7；分页规整（缺省 20、上限 100、页码夹紧防 OFFSET 溢出） | biz |
 | `operator` | 请求上下文里的「当前操作者用户 ID」：传输层鉴权后 `WithID` 注入，data 层写审计列时 `FromContext` 读取；不依赖传输层与 JWT（core 的 `internal/pkg/operator` 已改为转发） | biz / data |
 | `deps` | 依赖结构体的必填校验 `Require(what, fields)`：构造函数参数超过六个改收 `Deps` 后，漏填不再被编译器发现，由它在启动时报出（core 的 `internal/pkg/deps` 已改为转发） | 任意层 |

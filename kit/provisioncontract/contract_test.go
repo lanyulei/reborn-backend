@@ -174,3 +174,72 @@ func TestOutputDigestIgnoresFormatting(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteSTSValidate(t *testing.T) {
+	t.Parallel()
+	ok := []WriteSTS{
+		{Kind: STSAliyun, RoleARN: "acs:ram::1234567890123456:role/reborn-provision", MaxDurationSeconds: 3600},
+		{Kind: STSTencent, RoleARN: "qcs::cam::uin/100000000001:roleName/reborn-provision", MaxDurationSeconds: 43200, Region: "ap-guangzhou"},
+	}
+	for _, c := range ok {
+		if err := c.Validate(); err != nil {
+			t.Errorf("%+v: unexpected error %v", c, err)
+		}
+	}
+	bad := []WriteSTS{
+		{},
+		{Kind: "aws", RoleARN: "arn:aws:iam::1:role/x", MaxDurationSeconds: 3600},
+		{Kind: STSAliyun, RoleARN: "qcs::cam::uin/1:roleName/x", MaxDurationSeconds: 3600},
+		{Kind: STSAliyun, RoleARN: "acs:ram::1:role/x", MaxDurationSeconds: 3600, Region: "cn-hangzhou"},
+		{Kind: STSAliyun, RoleARN: "acs:ram::1:role/x y", MaxDurationSeconds: 3600},
+		{Kind: STSAliyun, RoleARN: "acs:ram::1:role/x", MaxDurationSeconds: 899},
+		{Kind: STSAliyun, RoleARN: "acs:ram::1:role/x", MaxDurationSeconds: 43201},
+		{Kind: STSTencent, RoleARN: "qcs::cam::uin/1:roleName/x", MaxDurationSeconds: 3600},
+		{Kind: STSTencent, RoleARN: "qcs::cam::uin/1:roleName/x", MaxDurationSeconds: 3600, Region: "AP_GZ"},
+	}
+	for _, c := range bad {
+		if err := c.Validate(); !errors.Is(err, ErrSTSInvalid) {
+			t.Errorf("%+v: want ErrSTSInvalid, got %v", c, err)
+		}
+	}
+	var c WriteSTS
+	c.Normalize()
+	if c.MaxDurationSeconds != STSDefaultMaxDurationSeconds {
+		t.Fatalf("Normalize: got %d", c.MaxDurationSeconds)
+	}
+}
+
+func TestSTSDuration(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		need   int64
+		limit  int32
+		want   int32
+		wantOK bool
+	}{
+		{60, 3600, 900, true},      // 短运行抬到云接受的下限
+		{900, 900, 900, true},      // 恰好等于上限
+		{7500, 7500, 7500, true},   // 2 小时 + 5 分钟收尾
+		{7501, 7500, 0, false},     // 超过角色的最大会话时长：不签发
+		{1 << 40, 43200, 0, false}, // 不溢出
+		{-5, 3600, 900, true},
+	}
+	for _, c := range cases {
+		got, ok := STSDuration(c.need, c.limit)
+		if got != c.want || ok != c.wantOK {
+			t.Errorf("STSDuration(%d, %d) = %d, %v; want %d, %v", c.need, c.limit, got, ok, c.want, c.wantOK)
+		}
+	}
+	if _, ok := STSEnvNames("aws"); ok {
+		t.Fatal("unknown kind must not resolve")
+	}
+	for _, kind := range []string{STSAliyun, STSTencent} {
+		n, ok := STSEnvNames(kind)
+		if !ok || n.KeyID == "" || n.Secret == "" || n.Token == "" || n.KeyID == n.Secret || n.Secret == n.Token {
+			t.Errorf("%s: bad env names %+v", kind, n)
+		}
+	}
+	if got := STSSessionName("0198c0de-0000-7000-8000-000000000001"); len(got) > 64 || got != "reborn-0198c0de-0000-7000-8000-000000000001" {
+		t.Fatalf("session name %q", got)
+	}
+}

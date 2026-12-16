@@ -27,6 +27,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.Pinger), new(*Data)),
 	NewLocker, wire.Bind(new(loop.Locker), new(*locker)),
 	NewCipher, wire.Bind(new(biz.Cipher), new(*Cipher)),
+	NewCredentialIssuer, wire.Bind(new(biz.CredentialIssuer), new(*CredentialIssuer)),
 	NewRunnerRepo, wire.Bind(new(biz.RunnerRepo), new(*runnerRepo)),
 	NewRunRepo,
 	wire.Bind(new(biz.DispatchRepo), new(*runRepo)),

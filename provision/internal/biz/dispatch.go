@@ -15,6 +15,7 @@ import (
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	"github.com/lanyulei/reborn/backend/kit/provisioncontract"
+	"github.com/lanyulei/reborn/backend/kit/secretmask"
 	"github.com/lanyulei/reborn/backend/kit/throttle"
 )
 
@@ -27,6 +28,9 @@ const (
 	// maxClaimAttempts 一次领取请求里最多看多少条候选：候选在选出时已按可派发条件过滤，这里只为并发竞争
 	// 与「永远无法派发、置为失败」的情形留余量；用完仍没有可派发的就应答无任务，节点下一轮再来。
 	maxClaimAttempts = 10
+	// issueTimeout 一次领取里签发临时凭据的总时限（含重试）；settleTimeout 签发失败后把运行置为失败的时限。
+	issueTimeout  = 12 * time.Second
+	settleTimeout = 10 * time.Second
 	// 心跳列宽（provision_runner.agent_version / hostname）。
 	maxAgentVersionLen = 64
 	maxHostnameLen     = 255
@@ -44,6 +48,10 @@ const (
 	reasonFilesDigest     = "模板文件与登记的摘要不一致"
 	reasonDecrypt         = "凭据或敏感变量解密失败：引擎的主密钥与管理面不一致"
 	reasonEnvBad          = "云账号凭据的内容无法解析"
+	reasonSTSBad          = "云账号的临时凭据签发配置无法解析"
+	reasonSTSKeyMissing   = "云账号的写凭据里没有签发临时凭据要用的访问密钥"
+	reasonSTSTooShort     = "运行的时限加收尾宽限超过了云账号上登记的角色最大会话时长：调大角色的最大会话时长并同步到云账号，或调小运行时限"
+	reasonSTSFailed       = "临时凭据签发失败"
 	reasonPlanMissing     = "要执行的计划不存在"
 	reasonPlanNotApplying = "计划不处于执行中，或不是由这次运行执行"
 	reasonPlanEpoch       = "计划建立之后声明过灾难恢复，已作废"
@@ -76,13 +84,15 @@ type Failure struct {
 // Dispatcher 派发的判定规则：准入（Admit）与任务组装（Build）。两者都是纯计算（解密只用 CPU），
 // 由 DispatchRepo.ClaimNext 在领取事务里调用。零值不可用，经 NewDispatcher 构造。
 type Dispatcher struct {
-	cipher Cipher
-	lease  time.Duration
+	cipher    Cipher
+	lease     time.Duration
+	stopGrace time.Duration
 }
 
-// NewDispatcher new a Dispatcher；lease 是下发给节点的租约。
-func NewDispatcher(cipher Cipher, lease time.Duration) *Dispatcher {
-	return &Dispatcher{cipher: cipher, lease: lease}
+// NewDispatcher new a Dispatcher；lease 是下发给节点的租约，stopGrace 是节点收尾宽限（临时凭据的有效期要覆盖到
+// 运行的最迟结束时间 = 时限 + 它）。
+func NewDispatcher(cipher Cipher, lease, stopGrace time.Duration) *Dispatcher {
+	return &Dispatcher{cipher: cipher, lease: lease, stopGrace: stopGrace}
 }
 
 // Admit 判定候选运行此刻能否派发。顺序即优先级：恢复纪元 → 暂停 → 账号名额 → 栈锁 → 状态序号 → 生产环境许可。
@@ -118,9 +128,12 @@ func (d *Dispatcher) Admit(c *Candidate) Admission {
 
 // Build 由候选运行与只读材料组装任务（围栏令牌由仓储拿到栈锁后填入）。任何一块缺失或对不上都返回 Failure：
 // 绝不下发不完整的任务。返回的任务含凭据与敏感变量的明文，不得写入日志。
-func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*provisioncontract.Task, *Failure) {
+//
+// 云账号配置了临时凭据签发时，执行类运行的任务里不放写凭据的长期密钥：Assignment.Credential 带着签发入参返回，
+// 由调用方在事务之外向云换取临时凭据后填入（事务里不做网络调用）。
+func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*Assignment, *Failure) {
 	run := &c.Run
-	fail := func(outcome, reason string) (*provisioncontract.Task, *Failure) {
+	fail := func(outcome, reason string) (*Assignment, *Failure) {
 		return nil, &Failure{Outcome: outcome, Reason: reason}
 	}
 	if m.Revision == nil {
@@ -178,8 +191,9 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*prov
 	vars[provisioncontract.VarPlatformRegion] = region
 
 	// 只有会改动云上资源的运行拿写凭据。
+	writes := provisioncontract.RunWritesCloud(run.Kind)
 	sealedEnv := c.Account.ReadEnv
-	if provisioncontract.RunWritesCloud(run.Kind) {
+	if writes {
 		sealedEnv = c.Account.WriteEnv
 	}
 	plainEnv, err := d.cipher.Open(sealedEnv)
@@ -189,6 +203,13 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*prov
 	var env map[string]string
 	if decodeJSON([]byte(plainEnv), &env) != nil {
 		return fail(provisioncontract.OutcomeError, reasonEnvBad)
+	}
+	var cred *CredentialRequest
+	if writes && len(c.Account.WriteSTS) > 0 {
+		var f *Failure
+		if cred, f = d.credentialRequest(run, c.Account.WriteSTS, env); f != nil {
+			return nil, f
+		}
 	}
 
 	task := &provisioncontract.Task{
@@ -206,15 +227,48 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*prov
 		Env:                env,
 		AllowedProviders:   providers,
 	}
+	out := &Assignment{Task: task, Credential: cred}
 	if run.Kind != provisioncontract.RunApply {
-		return task, nil
+		return out, nil
 	}
 	plan, f := d.taskPlan(run, m.Plan)
 	if f != nil {
 		return nil, f
 	}
 	task.Plan = plan
-	return task, nil
+	return out, nil
+}
+
+// credentialRequest 由签发配置与解密后的写凭据组出签发入参，并把长期密钥从 env 里拿掉（任务里不带它）。
+// 配置读不出来、写凭据里没有那两个变量、运行所需的有效期超过角色的最大会话时长，都判为无法派发：
+// 宁可不执行，也不把长期密钥当作退路下发，或签发一份会在运行中途过期的凭据。
+func (d *Dispatcher) credentialRequest(run *QueuedRun, rawConfig []byte, env map[string]string) (*CredentialRequest, *Failure) {
+	fail := func(reason string) (*CredentialRequest, *Failure) {
+		return nil, &Failure{Outcome: provisioncontract.OutcomeError, Reason: reason}
+	}
+	var cfg provisioncontract.WriteSTS
+	if decodeJSON(rawConfig, &cfg) != nil || cfg.Validate() != nil {
+		return fail(reasonSTSBad)
+	}
+	names, ok := provisioncontract.STSEnvNames(cfg.Kind)
+	if !ok {
+		return fail(reasonSTSBad)
+	}
+	keyID, secret := env[names.KeyID], env[names.Secret]
+	if keyID == "" || secret == "" {
+		return fail(reasonSTSKeyMissing)
+	}
+	duration, ok := provisioncontract.STSDuration(int64(run.TimeoutS)+int64(d.stopGrace/time.Second), cfg.MaxDurationSeconds)
+	if !ok {
+		return fail(reasonSTSTooShort)
+	}
+	delete(env, names.KeyID)
+	delete(env, names.Secret)
+	delete(env, names.Token)
+	return &CredentialRequest{
+		Config: cfg, KeyID: keyID, Secret: secret, DurationSeconds: duration,
+		SessionName: provisioncontract.STSSessionName(run.ID),
+	}, nil
 }
 
 // taskPlan 核对并取出执行类运行要执行的计划：计划须处于执行中、由这次运行执行、恢复纪元未变，计划文件须
@@ -279,28 +333,44 @@ type RunnerOptions struct {
 	Lease time.Duration
 	// StopGrace 节点收尾宽限；≤0 取 DefaultStopGrace。
 	StopGrace time.Duration
+	// IssueBackoff 签发遇到暂时性错误时两次尝试之间的等待；nil 取缺省（300ms、1s）。测试用。
+	IssueBackoff []time.Duration
 }
 
 // RunnerUsecase 执行节点协议的用例：鉴权、心跳、领取、上报、结束。无跨请求状态，可多实例并发。
 type RunnerUsecase struct {
-	runners    RunnerRepo
-	queue      DispatchRepo
-	progress   ProgressRepo
-	cipher     Cipher
-	obs        Observer
-	log        *slog.Logger
-	lease      time.Duration
-	stopGrace  time.Duration
-	dispatcher *Dispatcher
+	runners      RunnerRepo
+	queue        DispatchRepo
+	progress     ProgressRepo
+	cipher       Cipher
+	obs          Observer
+	log          *slog.Logger
+	lease        time.Duration
+	stopGrace    time.Duration
+	dispatcher   *Dispatcher
+	issuer       CredentialIssuer
+	issueBackoff []time.Duration
 	// knownRunners 「节点存在」的正向缓存（kit/throttle.Known），给协议监听的认证失败窗口按节点分桶用；
 	// 只是缓存，不承担正确性。
 	knownRunners *throttle.Known
 }
 
+// RunnerDeps RunnerUsecase 的依赖（wire.Struct 填充）。Issuer 可选：nil = 本实例不能签发临时凭据，
+// 配置了签发的云账号上的执行类运行会被置为失败（不退回长期密钥）；其余必填。
+type RunnerDeps struct {
+	Runners  RunnerRepo
+	Queue    DispatchRepo
+	Progress ProgressRepo
+	Cipher   Cipher
+	Issuer   CredentialIssuer
+	Obs      Observer
+	Logger   *slog.Logger
+}
+
 // NewRunnerUsecase new a RunnerUsecase（租约与收尾宽限取缺省值，WithOptions 覆盖）。
-func NewRunnerUsecase(runners RunnerRepo, queue DispatchRepo, progress ProgressRepo, cipher Cipher, obs Observer, logger *slog.Logger) *RunnerUsecase {
+func NewRunnerUsecase(d RunnerDeps) *RunnerUsecase {
 	uc := &RunnerUsecase{
-		runners: runners, queue: queue, progress: progress, cipher: cipher, obs: obs, log: logger,
+		runners: d.Runners, queue: d.Queue, progress: d.Progress, cipher: d.Cipher, issuer: d.Issuer, obs: d.Obs, log: d.Logger,
 		knownRunners: throttle.NewKnown(throttle.KnownOptions{}),
 	}
 	uc.WithOptions(RunnerOptions{})
@@ -321,7 +391,11 @@ func (uc *RunnerUsecase) WithOptions(o RunnerOptions) {
 	if o.StopGrace > 0 {
 		uc.stopGrace = o.StopGrace
 	}
-	uc.dispatcher = NewDispatcher(uc.cipher, uc.lease)
+	uc.dispatcher = NewDispatcher(uc.cipher, uc.lease, uc.stopGrace)
+	uc.issueBackoff = o.IssueBackoff
+	if uc.issueBackoff == nil {
+		uc.issueBackoff = defaultIssueBackoff
+	}
 }
 
 // Lease 生效的运行租约。
@@ -426,8 +500,16 @@ func (uc *RunnerUsecase) Claim(ctx context.Context, r *Runner) (task *provisionc
 		}
 		switch res.Verdict {
 		case ClaimDispatched:
+			if res.Credential != nil {
+				if !uc.attachCredential(ctx, r, &res) {
+					// 已置为失败（或留给租约清扫）：这一条不下发，本次请求到此为止，节点下一轮再来。
+					uc.obs.AddRuns(ctx, EventDispatchFailed, 1)
+					return nil, nil
+				}
+			}
 			uc.obs.AddRuns(ctx, EventDispatched, 1)
-			uc.log.InfoContext(ctx, "run dispatched", "run_id", res.RunID, "runner_id", r.ID, "kind", res.Task.Kind, "fence_token", res.Task.FenceToken)
+			uc.log.InfoContext(ctx, "run dispatched", "run_id", res.RunID, "runner_id", r.ID, "kind", res.Task.Kind,
+				"fence_token", res.Task.FenceToken, "temporary_credential", res.Credential != nil)
 			return res.Task, nil
 		case ClaimFailed:
 			uc.obs.AddRuns(ctx, EventDispatchFailed, 1)
@@ -449,4 +531,86 @@ func newLeaseToken() (string, error) {
 		return "", fmt.Errorf("generate lease token: %w", err)
 	}
 	return hex.EncodeToString(buf), nil
+}
+
+// defaultIssueBackoff 签发遇到暂时性错误时的等待：共三次尝试。
+var defaultIssueBackoff = []time.Duration{300 * time.Millisecond, time.Second}
+
+// attachCredential 为已置为执行中的执行类运行换取临时凭据并填进任务；成功返回 true。
+//
+// 这一步在领取事务之外：事务里不做网络调用。凭据的到期时刻已经随「置为执行中」写进运行行（数据库时钟），
+// 所以无论这里在哪一步出事，节点失联后栈的围栏期都覆盖得到。换不到凭据时任务还没有离开引擎，
+// 把运行直接置为失败（未改动云上资源），不退回长期密钥，也不留给节点去跑一个注定鉴权失败的执行。
+// 落账用不随请求取消的 ctx：节点断开连接不应让这条运行悬在「执行中」直到租约到期。
+func (uc *RunnerUsecase) attachCredential(ctx context.Context, r *Runner, res *ClaimResult) bool {
+	req := res.Credential
+	res.Credential = &CredentialRequest{Config: req.Config, DurationSeconds: req.DurationSeconds, SessionName: req.SessionName}
+	masker := secretmask.New(req.KeyID, req.Secret)
+	cred, err := uc.issue(ctx, *req)
+	if err == nil {
+		names, _ := provisioncontract.STSEnvNames(req.Config.Kind)
+		if res.Task.Env == nil {
+			res.Task.Env = map[string]string{}
+		}
+		res.Task.Env[names.KeyID], res.Task.Env[names.Secret], res.Task.Env[names.Token] = cred.KeyID, cred.Secret, cred.Token
+		return true
+	}
+	detail := masker.Mask(err.Error())
+	uc.log.ErrorContext(ctx, "temporary credential not issued, run marked failed", "run_id", res.RunID, "runner_id", r.ID,
+		"sts_kind", req.Config.Kind, "rejected", errors.Is(err, ErrCredentialRejected), "error", detail)
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout) // 后台收尾：不随请求取消
+	defer cancel()
+	reason := column(reasonSTSFailed+"："+detail, provisioncontract.MaxErrorLen)
+	ferr := uc.progress.Finish(settleCtx, res.RunID, func(cur RunState) (*FinishMutation, error) {
+		if cur.Status != provisioncontract.RunRunning || !holdsLease(cur, r.ID, res.Task.LeaseToken) {
+			return nil, nil // 已被别处落账（撤销、清扫）：不覆盖
+		}
+		return &FinishMutation{Status: provisioncontract.RunFailed, Outcome: provisioncontract.OutcomeError, Error: reason}, nil
+	})
+	if ferr != nil {
+		// 落账也失败：运行留在「执行中」，没有节点在跑它，租约到期后由清扫判为结果未知。
+		uc.log.ErrorContext(settleCtx, "mark run failed after credential failure", "run_id", res.RunID, "error", ferr)
+	}
+	return false
+}
+
+// issue 调签发接口：云明确拒绝的不重试，暂时性错误按 issueBackoff 重试，总时限 issueTimeout。
+func (uc *RunnerUsecase) issue(ctx context.Context, req CredentialRequest) (TempCredential, error) {
+	if uc.issuer == nil {
+		return TempCredential{}, errors.New("this engine instance has no temporary credential issuer configured")
+	}
+	ctx, cancel := context.WithTimeout(ctx, issueTimeout)
+	defer cancel()
+	var last error
+	for attempt := 0; ; attempt++ {
+		cred, err := uc.issuer.Issue(ctx, req)
+		if err == nil {
+			if verr := validTempCredential(cred); verr != nil {
+				return TempCredential{}, verr
+			}
+			return cred, nil
+		}
+		last = err
+		if errors.Is(err, ErrCredentialRejected) || attempt >= len(uc.issueBackoff) {
+			return TempCredential{}, last
+		}
+		select {
+		case <-ctx.Done():
+			return TempCredential{}, fmt.Errorf("%w (gave up: %w)", last, ctx.Err())
+		case <-time.After(uc.issueBackoff[attempt]):
+		}
+	}
+}
+
+// maxTempCredentialLen 临时凭据单个字段的长度上限（会话令牌通常一两千字节）。
+const maxTempCredentialLen = 8192
+
+// validTempCredential 云的应答一律当作不可信：三个字段都要有，长度在限内，不含控制字符（它们会进环境变量）。
+func validTempCredential(c TempCredential) error {
+	for _, v := range []string{c.KeyID, c.Secret, c.Token} {
+		if v == "" || len(v) > maxTempCredentialLen || strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			return fmt.Errorf("%w: the response does not carry a usable credential", ErrCredentialRejected)
+		}
+	}
+	return nil
 }
