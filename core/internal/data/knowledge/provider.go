@@ -29,6 +29,7 @@ var ProviderSet = wire.NewSet(
 	NewSearchLogRepo,
 	NewEmbedder,
 	NewReranker,
+	NewHelpSource,
 	wire.Bind(new(biz.SpaceRepo), new(*spaceRepo)),
 	wire.Bind(new(biz.DocumentRepo), new(*documentRepo)),
 	wire.Bind(new(biz.VersionRepo), new(*versionRepo)),
@@ -39,6 +40,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.SearchLogRepo), new(*searchLogRepo)),
 	wire.Bind(new(biz.Embedder), new(*EmbeddingClient)),
 	wire.Bind(new(biz.Reranker), new(*RerankClient)),
+	wire.Bind(new(biz.HelpSource), new(*HelpClient)),
 )
 
 // sqlArgs 动态条件的实参收集器：add 追加一个实参并返回其占位符（$n）。

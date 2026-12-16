@@ -24,6 +24,7 @@ import (
 	servicenotify "github.com/lanyulei/reborn/backend/core/internal/service/notify"
 	serviceoncall "github.com/lanyulei/reborn/backend/core/internal/service/oncall"
 	serviceplugin "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
+	serviceprovision "github.com/lanyulei/reborn/backend/core/internal/service/provision"
 	servicesystem "github.com/lanyulei/reborn/backend/core/internal/service/system"
 	servicetelemetry "github.com/lanyulei/reborn/backend/core/internal/service/telemetry"
 	serviceticket "github.com/lanyulei/reborn/backend/core/internal/service/ticket"
@@ -31,4 +32,4 @@ import (
 )
 
 // ProviderSet 聚合各业务域的 service providers。
-var ProviderSet = wire.NewSet(servicesystem.ProviderSet, servicenotify.ProviderSet, serviceassistant.ProviderSet, servicecmdb.ProviderSet, serviceoncall.ProviderSet, servicefile.ProviderSet, serviceworkflow.ProviderSet, serviceticket.ProviderSet, servicemonitor.ProviderSet, servicejob.ProviderSet, servicek8s.ProviderSet, serviceknowledge.ProviderSet, serviceincident.ProviderSet, serviceaiplane.ProviderSet, serviceplugin.ProviderSet, serviceagent.ProviderSet, servicecicd.ProviderSet, servicetelemetry.ProviderSet, serviceaudit.ProviderSet, servicecost.ProviderSet)
+var ProviderSet = wire.NewSet(servicesystem.ProviderSet, servicenotify.ProviderSet, serviceassistant.ProviderSet, servicecmdb.ProviderSet, serviceoncall.ProviderSet, servicefile.ProviderSet, serviceworkflow.ProviderSet, serviceticket.ProviderSet, servicemonitor.ProviderSet, servicejob.ProviderSet, servicek8s.ProviderSet, serviceknowledge.ProviderSet, serviceincident.ProviderSet, serviceaiplane.ProviderSet, serviceplugin.ProviderSet, serviceagent.ProviderSet, servicecicd.ProviderSet, servicetelemetry.ProviderSet, serviceaudit.ProviderSet, servicecost.ProviderSet, serviceprovision.ProviderSet)

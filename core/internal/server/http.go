@@ -20,6 +20,7 @@ import (
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
 	oncallv1 "github.com/lanyulei/reborn/backend/core/api/oncall/v1"
 	pluginv1 "github.com/lanyulei/reborn/backend/core/api/plugin/v1"
+	provisionv1 "github.com/lanyulei/reborn/backend/core/api/provision/v1"
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	telemetryv1 "github.com/lanyulei/reborn/backend/core/api/telemetry/v1"
 	ticketv1 "github.com/lanyulei/reborn/backend/core/api/ticket/v1"
@@ -43,6 +44,7 @@ import (
 	notifyservice "github.com/lanyulei/reborn/backend/core/internal/service/notify"
 	oncallservice "github.com/lanyulei/reborn/backend/core/internal/service/oncall"
 	pluginservice "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
+	provisionservice "github.com/lanyulei/reborn/backend/core/internal/service/provision"
 	service "github.com/lanyulei/reborn/backend/core/internal/service/system"
 	telemetryservice "github.com/lanyulei/reborn/backend/core/internal/service/telemetry"
 	ticketservice "github.com/lanyulei/reborn/backend/core/internal/service/ticket"
@@ -88,6 +90,8 @@ type Services struct {
 	Telemetry TelemetryServices
 	// Cost 成本管理域。
 	Cost CostServices
+	// Provision 资源编排域。
+	Provision ProvisionServices
 	// AIPlane core 对 AI 数据面开放的内部接口（nil = 不挂）；Tools 委托令牌可调用的操作集合（工具目录）。
 	AIPlane *aiplaneservice.PlaneService
 	Tools   DelegationScope
@@ -118,6 +122,19 @@ type TelemetryServices struct {
 	Audit      *telemetryservice.AuditService
 	Setting    *telemetryservice.SettingService
 	Collect    *telemetryservice.CollectService
+}
+
+// ProvisionServices 资源编排域。
+type ProvisionServices struct {
+	Account      *provisionservice.AccountService
+	Runner       *provisionservice.RunnerService
+	Template     *provisionservice.TemplateService
+	Stack        *provisionservice.StackService
+	Run          *provisionservice.RunService
+	Plan         *provisionservice.PlanService
+	Permit       *provisionservice.PermitService
+	Control      *provisionservice.ControlService
+	PendingState *provisionservice.PendingStateService
 }
 
 // CostServices 成本管理域。
@@ -284,7 +301,7 @@ var ServicesProviderSet = wire.NewSet(
 	wire.Struct(new(TicketServices), "*"), wire.Struct(new(MonitorServices), "*"), wire.Struct(new(JobServices), "*"),
 	wire.Struct(new(K8sServices), "*"), wire.Struct(new(KnowledgeServices), "*"), wire.Struct(new(AgentServices), "*"),
 	wire.Struct(new(CicdServices), "*"), wire.Struct(new(TelemetryServices), "*"),
-	wire.Struct(new(CostServices), "*"),
+	wire.Struct(new(CostServices), "*"), wire.Struct(new(ProvisionServices), "*"),
 )
 
 // NewHTTPServer new an HTTP server.
@@ -478,6 +495,15 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	costv1.RegisterCostAdvisorServiceHTTPServer(srv, svc.Cost.Advisor)
 	costv1.RegisterCostAnomalyServiceHTTPServer(srv, svc.Cost.Anomaly)
 	costv1.RegisterCostDigestServiceHTTPServer(srv, svc.Cost.Digest)
+	provisionv1.RegisterProvisionAccountServiceHTTPServer(srv, svc.Provision.Account)
+	provisionv1.RegisterProvisionRunnerServiceHTTPServer(srv, svc.Provision.Runner)
+	provisionv1.RegisterProvisionTemplateServiceHTTPServer(srv, svc.Provision.Template)
+	provisionv1.RegisterProvisionStackServiceHTTPServer(srv, svc.Provision.Stack)
+	provisionv1.RegisterProvisionRunServiceHTTPServer(srv, svc.Provision.Run)
+	provisionv1.RegisterProvisionPlanServiceHTTPServer(srv, svc.Provision.Plan)
+	provisionv1.RegisterProvisionPermitServiceHTTPServer(srv, svc.Provision.Permit)
+	provisionv1.RegisterProvisionControlServiceHTTPServer(srv, svc.Provision.Control)
+	provisionv1.RegisterProvisionPendingStateServiceHTTPServer(srv, svc.Provision.PendingState)
 	// 开放入口（webhook 验签 / API 触发）、作业日志跟随（SSE）与调试终端（WebSocket）不经生成代码绑定，见 cicd.go。
 	registerCicdOpen(srv, svc.Cicd.Open)
 	registerCicdStream(srv, svc.Cicd.Stream, logger)

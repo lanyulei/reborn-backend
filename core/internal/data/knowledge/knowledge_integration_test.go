@@ -218,20 +218,20 @@ func TestDocumentChunkSearchFlow(t *testing.T) {
 
 	// 全文召回：查询与索引同一分词，二元组命中；范围过滤生效。
 	tsq := zhtext.Query("连接池耗尽 502")
-	hits, err := r.chunks.FullText(ctx, tsq, false, []string{space.ID}, nil, 10)
+	hits, err := r.chunks.FullText(ctx, tsq, biz.SearchScope{SpaceIDs: []string{space.ID}}, 10)
 	if err != nil || len(hits) == 0 {
 		t.Fatalf("fulltext = %v, %v", hits, err)
 	}
 	if hits[0].Title != doc.Title || hits[0].SpaceName != space.Name || !strings.Contains(hits[0].Content, "连接池") {
 		t.Fatalf("top hit = %+v", hits[0])
 	}
-	if hits, err = r.chunks.FullText(ctx, tsq, false, []string{mustID(t)}, nil, 10); err != nil || len(hits) != 0 {
+	if hits, err = r.chunks.FullText(ctx, tsq, biz.SearchScope{SpaceIDs: []string{mustID(t)}}, 10); err != nil || len(hits) != 0 {
 		t.Fatalf("fulltext outside scope = %v, %v", hits, err)
 	}
-	if hits, err = r.chunks.FullText(ctx, tsq, true, nil, []string{"other"}, 10); err != nil || len(hits) != 0 {
+	if hits, err = r.chunks.FullText(ctx, tsq, biz.SearchScope{Unrestricted: true, Tags: []string{"other"}}, 10); err != nil || len(hits) != 0 {
 		t.Fatalf("fulltext tag filter = %v, %v", hits, err)
 	}
-	titles, err := r.chunks.Titles(ctx, "nginx", true, nil, nil, 10)
+	titles, err := r.chunks.Titles(ctx, "nginx", biz.SearchScope{Unrestricted: true}, 10)
 	if err != nil || len(titles) != 1 || titles[0].DocumentID != doc.ID {
 		t.Fatalf("titles = %v, %v", titles, err)
 	}
@@ -270,14 +270,14 @@ func TestDocumentChunkSearchFlow(t *testing.T) {
 		}
 		q := make([]float32, biz.EmbeddingDimensions)
 		q[target] = 1
-		vh, err := r.chunks.Vector(ctx, q, "m", false, []string{space.ID}, nil, 3)
+		vh, err := r.chunks.Vector(ctx, q, "m", biz.SearchScope{SpaceIDs: []string{space.ID}}, 3)
 		if err != nil || len(vh) == 0 || !strings.Contains(vh[0].Content, "连接池") || vh[0].Score < 0.99 {
 			t.Fatalf("vector hits = %+v, %v", vh, err)
 		}
-		if vh, err = r.chunks.Vector(ctx, q, "m", false, []string{mustID(t)}, nil, 3); err != nil || len(vh) != 0 {
+		if vh, err = r.chunks.Vector(ctx, q, "m", biz.SearchScope{SpaceIDs: []string{mustID(t)}}, 3); err != nil || len(vh) != 0 {
 			t.Fatalf("vector outside scope = %v, %v", vh, err)
 		}
-		if vh, err = r.chunks.Vector(ctx, q, "other-model", false, []string{space.ID}, nil, 3); err != nil || len(vh) != 0 {
+		if vh, err = r.chunks.Vector(ctx, q, "other-model", biz.SearchScope{SpaceIDs: []string{space.ID}}, 3); err != nil || len(vh) != 0 {
 			t.Fatalf("vectors of another model must not be compared = %v, %v", vh, err)
 		}
 		// 重发布同样内容：摘要相同的分块复用向量，不需要重新向量化。
@@ -292,7 +292,7 @@ func TestDocumentChunkSearchFlow(t *testing.T) {
 			t.Fatalf("vectors must be reused after republish: %d left, %v", len(left), err)
 		}
 		wantEmbedded = int64(len(chunks))
-	} else if _, err := r.chunks.Vector(ctx, nil, "m", true, nil, nil, 5); err != nil {
+	} else if _, err := r.chunks.Vector(ctx, nil, "m", biz.SearchScope{Unrestricted: true}, 5); err != nil {
 		t.Fatalf("vector without pgvector must be a no-op: %v", err)
 	}
 	total2, embedded, err := r.chunks.Counts(ctx)

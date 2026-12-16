@@ -12,17 +12,35 @@ import (
 
 // Access 一个主体对全部空间的权限视图。
 type Access struct {
-	// Admin 超级管理员：全部空间管理级别。
+	// Admin 超级管理员：全部空间管理级别（帮助文档托管空间除外）。
 	Admin  bool
 	levels map[string]int32
+	// help 帮助文档托管空间（空间 ID → 语言）。
+	help map[string]string
 }
 
-// Level 对某空间的级别。
+// Level 对某空间的级别。帮助文档托管空间对任何人（含超级管理员）至多只读：其中的内容由同步任务维护，
+// 人工改动会在下一轮同步时被覆盖。所有写入口都以这个级别判定，所以只读约束收在这一处。
 func (a *Access) Level(spaceID string) int32 {
+	lv := a.levels[spaceID]
 	if a.Admin {
-		return LevelManage
+		lv = LevelManage
 	}
-	return a.levels[spaceID]
+	if _, ok := a.help[spaceID]; ok {
+		return min(lv, LevelRead)
+	}
+	return lv
+}
+
+// helpCount ids 里有几个是帮助文档托管空间。
+func (a *Access) helpCount(ids []string) int {
+	n := 0
+	for _, id := range ids {
+		if _, ok := a.help[id]; ok {
+			n++
+		}
+	}
+	return n
 }
 
 // Can 是否至少具备 level。
@@ -61,13 +79,18 @@ func NewSpaceUsecase(repo SpaceRepo, roles RoleSource, dir Directory, rdir RoleD
 }
 
 // Resolve 解析用户的权限视图：超管直通；否则按公开空间 / 负责人 / ACL（用户 + 启用角色）取最大级别。
+// 帮助文档托管空间每次都查（至多几行、走部分唯一索引）：只读约束不依赖进程内缓存，多实例下口径一致。
 func (uc *SpaceUsecase) Resolve(ctx context.Context, userID string) (*Access, error) {
 	isAdmin, roleIDs, err := uc.roles.EnabledRoleIDs(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
+	help, err := uc.repo.HelpLocales(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if isAdmin {
-		return &Access{Admin: true}, nil
+		return &Access{Admin: true, help: help}, nil
 	}
 	levels, err := uc.repo.Levels(ctx, userID, roleIDs)
 	if err != nil {
@@ -76,7 +99,7 @@ func (uc *SpaceUsecase) Resolve(ctx context.Context, userID string) (*Access, er
 	if levels == nil {
 		levels = map[string]int32{}
 	}
-	return &Access{levels: levels}, nil
+	return &Access{levels: levels, help: help}, nil
 }
 
 // Require 取空间并要求至少 level；不可见按不存在处理（不暴露存在性），可见但级别不足返回 ErrForbidden。

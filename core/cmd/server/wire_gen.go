@@ -24,6 +24,7 @@ import (
 	biz3 "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	biz8 "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	biz14 "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
+	biz20 "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
 	biz2 "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	biz18 "github.com/lanyulei/reborn/backend/core/internal/biz/telemetry"
 	biz4 "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
@@ -46,6 +47,7 @@ import (
 	data3 "github.com/lanyulei/reborn/backend/core/internal/data/notify"
 	data9 "github.com/lanyulei/reborn/backend/core/internal/data/oncall"
 	data15 "github.com/lanyulei/reborn/backend/core/internal/data/plugin"
+	data21 "github.com/lanyulei/reborn/backend/core/internal/data/provision"
 	"github.com/lanyulei/reborn/backend/core/internal/data/statusfacts"
 	data2 "github.com/lanyulei/reborn/backend/core/internal/data/system"
 	data19 "github.com/lanyulei/reborn/backend/core/internal/data/telemetry"
@@ -72,6 +74,7 @@ import (
 	service2 "github.com/lanyulei/reborn/backend/core/internal/service/notify"
 	service6 "github.com/lanyulei/reborn/backend/core/internal/service/oncall"
 	service15 "github.com/lanyulei/reborn/backend/core/internal/service/plugin"
+	service21 "github.com/lanyulei/reborn/backend/core/internal/service/provision"
 	"github.com/lanyulei/reborn/backend/core/internal/service/system"
 	service19 "github.com/lanyulei/reborn/backend/core/internal/service/telemetry"
 	service9 "github.com/lanyulei/reborn/backend/core/internal/service/ticket"
@@ -94,7 +97,7 @@ import (
 // 各域 data ProviderSet 在此显式列出；biz/service 顶层已聚合。
 // service 层消费的 biz 窄接口（AdminResolver ← UserUsecase）在组合根绑定，避免 biz 反向依赖 service。
 // server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats、循环积压 BacklogStats）同在此绑定：两层互不 import。
-func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Security, notify *conf.Notify, ai *conf.AI, monitor *conf.Monitor, k8S *conf.K8S, knowledge *conf.Knowledge, oncall *conf.Oncall, bus *kitconf.Bus, outbound *kitconf.Outbound, cicd *conf.Cicd, telemetry *conf.Telemetry, cost *conf.Cost, cmdb *conf.Cmdb, appVersion biz.AppVersion, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Security, notify *conf.Notify, ai *conf.AI, monitor *conf.Monitor, k8S *conf.K8S, knowledge *conf.Knowledge, oncall *conf.Oncall, bus *kitconf.Bus, outbound *kitconf.Outbound, cicd *conf.Cicd, telemetry *conf.Telemetry, cost *conf.Cost, cmdb *conf.Cmdb, provision *conf.Provision, appVersion biz.AppVersion, logger *slog.Logger) (*kratos.App, func(), error) {
 	roles, err := server.NewRoles(confServer, logger)
 	if err != nil {
 		return nil, nil, err
@@ -2054,6 +2057,85 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Anomaly:    anomalyService,
 		Digest:     digestService,
 	}
+	dataAccountRepo := data21.NewAccountRepo(dataData)
+	templateRepo3 := data21.NewTemplateRepo(dataData)
+	templateVersionRepo := data21.NewTemplateVersionRepo(dataData)
+	stackRepo := data21.NewStackRepo(dataData)
+	revisionRepo := data21.NewRevisionRepo(dataData)
+	referenceRepo := data21.NewReferenceRepo(dataData)
+	stateRepo := data21.NewStateRepo(dataData)
+	runRepo2 := data21.NewRunRepo(dataData)
+	planRepo := data21.NewPlanRepo(dataData)
+	approvalRepo := data21.NewApprovalRepo(dataData)
+	permitRepo := data21.NewPermitRepo(dataData)
+	controlRepo := data21.NewControlRepo(dataData)
+	pendingStateRepo := data21.NewPendingStateRepo(dataData)
+	runnerRepo2 := data21.NewRunnerRepo(dataData)
+	sealer := data21.NewSealer(box)
+	bizConfig, err := biz.NewProvisionConfig(provision)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	deps2 := biz20.Deps{
+		Accounts:      dataAccountRepo,
+		Templates:     templateRepo3,
+		Versions:      templateVersionRepo,
+		Stacks:        stackRepo,
+		Revisions:     revisionRepo,
+		References:    referenceRepo,
+		States:        stateRepo,
+		Runs:          runRepo2,
+		RunLogs:       runRepo2,
+		Plans:         planRepo,
+		Approvals:     approvalRepo,
+		Permits:       permitRepo,
+		Controls:      controlRepo,
+		PendingStates: pendingStateRepo,
+		Runners:       runnerRepo2,
+		Sealer:        sealer,
+		Txs:           txManager,
+		Config:        bizConfig,
+		Log:           logger,
+	}
+	kernel, err := biz20.NewKernel(deps2)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	bizAccountUsecase := biz20.NewAccountUsecase(kernel)
+	serviceAccountService := service21.NewAccountService(bizAccountUsecase)
+	runnerUsecase2 := biz20.NewRunnerUsecase(kernel)
+	runnerService2 := service21.NewRunnerService(runnerUsecase2)
+	templateUsecase2 := biz20.NewTemplateUsecase(kernel)
+	templateService2 := service21.NewTemplateService(templateUsecase2)
+	stackUsecase := biz20.NewStackUsecase(kernel)
+	stackService := service21.NewStackService(stackUsecase)
+	runUsecase2 := biz20.NewRunUsecase(kernel)
+	serviceRunService := service21.NewRunService(runUsecase2)
+	planUsecase := biz20.NewPlanUsecase(kernel)
+	planService := service21.NewPlanService(planUsecase)
+	permitUsecase := biz20.NewPermitUsecase(kernel)
+	permitService := service21.NewPermitService(permitUsecase)
+	controlUsecase := biz20.NewControlUsecase(kernel)
+	controlService := service21.NewControlService(controlUsecase)
+	pendingStateUsecase := biz20.NewPendingStateUsecase(kernel)
+	pendingStateService := service21.NewPendingStateService(pendingStateUsecase)
+	provisionServices := server.ProvisionServices{
+		Account:      serviceAccountService,
+		Runner:       runnerService2,
+		Template:     templateService2,
+		Stack:        stackService,
+		Run:          serviceRunService,
+		Plan:         planService,
+		Permit:       permitService,
+		Control:      controlService,
+		PendingState: pendingStateService,
+	}
 	planeService := service3.NewPlaneService(ai, aiplanePlaneUsecase, bizRunUsecase, logger)
 	serverServices := &server.Services{
 		System:         systemServices,
@@ -2075,6 +2157,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Cicd:           cicdServices,
 		Telemetry:      telemetryServices,
 		Cost:           costServices,
+		Provision:      provisionServices,
 		AIPlane:        planeService,
 		Tools:          catalog,
 		PasswordChange: passwordChangeGate,
@@ -2095,6 +2178,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	backlogs8 := data16.NewBacklogs()
 	backlogs9 := data11.NewBacklogs(platformJobRepo, runRepo)
 	backlogs10 := data20.NewBacklogs(syncRepo)
+	backlogs11 := data21.NewBacklogs()
 	backlogsDeps := backlogs.Deps{
 		Ticket:    dataBacklogs,
 		Incident:  backlogs2,
@@ -2106,6 +2190,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Agent:     backlogs8,
 		Cicd:      backlogs9,
 		Cost:      backlogs10,
+		Provision: backlogs11,
 	}
 	v5 := backlogs.Collect(backlogsDeps)
 	backlogStatsRepo, err := data.NewBacklogStatsRepo(dataData, v5)
@@ -2126,8 +2211,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	proxies := server.NewTrustedProxies(confServer, logger)
 	httpServer := server.NewHTTPServer(confServer, logger, serverServices, tokenSigner, authzUsecase, roles, healthProbe, serverMetrics, operationLogRecorder, proxies)
 	workerUsecase := biz8.NewWorkerUsecase(store, dataGroupRepo, scheduleRepo, shiftRepo, notifier, logger)
-	bizConfig := biz8.NewConfig(oncall)
-	oncallLoops := worker.NewOncallLoops(workerUsecase, bizConfig, logger, serverMetrics)
+	config2 := biz8.NewConfig(oncall)
+	oncallLoops := worker.NewOncallLoops(workerUsecase, config2, logger, serverMetrics)
 	fileLoops := worker.NewFileLoops(usecase, logger, serverMetrics)
 	webhookCaller := data6.NewWebhookCaller(policy)
 	jobUsecase := biz5.NewJobUsecase(runtimeUsecase, jobRepo, jobRepo, configRepo, webhookCaller, logger)
@@ -2273,7 +2358,25 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	knowledgeLoops := worker.NewKnowledgeLoops(ingestUsecase, indexUsecase, bizGovernanceUsecase, logger, serverMetrics)
+	helpClient, err := data12.NewHelpSource(knowledge)
+	if err != nil {
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	locker := data13.NewLocker(dataData)
+	helpSyncDeps := biz11.HelpSyncDeps{
+		Source: helpClient,
+		Spaces: spaceRepo,
+		Docs:   documentUsecase,
+		Locker: locker,
+		Cfg:    config,
+		Logger: logger,
+	}
+	helpSyncUsecase := biz11.NewHelpSyncUsecase(helpSyncDeps)
+	knowledgeLoops := worker.NewKnowledgeLoops(ingestUsecase, indexUsecase, bizGovernanceUsecase, helpSyncUsecase, logger, serverMetrics)
 	correlatorUsecase, err := biz12.NewCorrelatorUsecase(coreDeps, bizIntegrationDeps, incidentUsecase, settingsUsecase)
 	if err != nil {
 		cleanup4()
@@ -2298,7 +2401,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		cleanup()
 		return nil, nil, err
 	}
-	locker := data13.NewLocker(dataData)
 	incidentLoops := worker.NewIncidentLoops(correlatorUsecase, bizActionUsecase, inspectorUsecase, bizWebhookUsecase, locker, logger, serverMetrics)
 	siteURL3 := biz.NewAgentSiteURL(monitor)
 	runNotifyDeps := &biz16.RunNotifyDeps{
@@ -2475,6 +2577,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	containerPlatform := biz.NewCmdbContainerPlatform(clusterRepo, client)
 	containerSyncUsecase := biz6.NewContainerSyncUsecase(syncSourceRepo, pushSnapshotRepo, containerPlatform, logger)
 	cmdbLoops := worker.NewCmdbLoops(containerSyncUsecase, locker, logger, serverMetrics)
+	settleUsecase := biz20.NewSettleUsecase(kernel)
+	launchUsecase := biz20.NewLaunchUsecase(kernel)
+	expireUsecase := biz20.NewExpireUsecase(kernel)
+	provisionLoops := worker.NewProvisionLoops(settleUsecase, launchUsecase, expireUsecase, logger, serverMetrics)
 	pgoutboxStore := data.NewCoreOutbox(dataData)
 	busLoops, err := worker.NewBusLoops(natsbusBus, pgoutboxStore, dataData, logger, serverMetrics)
 	if err != nil {
@@ -2486,7 +2592,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	}
 	operationRepo := data2.NewOperationRepo(dataData)
 	operationRegistryUsecase := biz2.NewOperationRegistryUsecase(operationRepo, logger)
-	app := newApp(logger, roles, groups, httpServer, oncallLoops, fileLoops, workflowLoops, ticketLoops, monitorLoops, k8sLoops, jobLoops, knowledgeLoops, incidentLoops, agentLoops, cicdLoops, telemetryLoops, costLoops, cmdbLoops, busLoops, operationRegistryUsecase, operationLogRecorder)
+	app := newApp(logger, roles, groups, httpServer, oncallLoops, fileLoops, workflowLoops, ticketLoops, monitorLoops, k8sLoops, jobLoops, knowledgeLoops, incidentLoops, agentLoops, cicdLoops, telemetryLoops, costLoops, cmdbLoops, provisionLoops, busLoops, operationRegistryUsecase, operationLogRecorder)
 	return app, func() {
 		cleanup4()
 		cleanup3()

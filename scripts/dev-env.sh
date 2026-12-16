@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dev-env.sh — 本地开发环境的胶水：读 backend/.env（缺省值兜底）→ 跑迁移 / 起服务 / 跑集成测试。
 #   scripts/dev-env.sh migrate            开发库与集成测试库都迁到最新
-#   scripts/dev-env.sh run [svc ...]      前台起服务（缺省全部：core notify cmdb monitor job k8s ai telemetry），Ctrl-C 全部停
+#   scripts/dev-env.sh run [svc ...]      前台起服务（缺省全部：core notify cmdb monitor job k8s ai telemetry provision），Ctrl-C 全部停
 #   scripts/dev-env.sh integration        全仓集成测试（scripts/integration-test.sh）
 # 基础设施由 deploy/docker-compose.dev.yml 提供（make dev-up）。没有 backend/.env 时用 compose 的缺省口令与
 # 一组固定的开发密钥（只适合本机）。
@@ -48,12 +48,13 @@ case "$cmd" in
     (cd core && REBORN_DATA_DATABASE_SOURCE="$TEST_DATABASE_SOURCE" go run ./cmd/migrate -conf configs up)
     ;;
   run)
-    services=("$@"); (( ${#services[@]} )) || services=(core notify cmdb monitor job k8s ai telemetry)
+    services=("$@"); (( ${#services[@]} )) || services=(core notify cmdb monitor job k8s ai telemetry provision)
     # 服务名 → 模块目录 / 入口（macOS 自带 bash 3.2 没有关联数组，用 case）。
     entry() {
       case "$1" in
         core) echo core/cmd/server ;; notify) echo notify/cmd/notify ;; cmdb) echo cmdb/cmd/cmdb ;; monitor) echo monitor/cmd/monitor ;;
         job) echo job/cmd/job ;; k8s) echo k8s/cmd/k8s ;; ai) echo ai/cmd/ai ;; telemetry) echo telemetry/cmd/telemetry ;;
+        provision) echo provision/cmd/provision ;;
         *) return 1 ;;
       esac
     }

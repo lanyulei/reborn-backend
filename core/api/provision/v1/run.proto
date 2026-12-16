@@ -1,0 +1,423 @@
+syntax = "proto3";
+
+package provision.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
+
+// ProvisionRunService 运行：一次计划、执行、只读核对或状态同步的过程与结果。
+// 人只能提交计划、核对与「状态跟随实际」；执行类运行只由已批准的计划引出，没有任何提交入口。
+service ProvisionRunService {
+  // SubmitProvisionPlan 对栈发起一次变更计划（先只读核对，无差异才生成计划）。栈有在途运行或未结束的计划时
+  // 返回 409 PROVISION_STACK_BUSY；状态不允许时返回 409 PROVISION_STACK_STATE。
+  rpc SubmitProvisionPlan(SubmitProvisionPlanRequest) returns (SubmitProvisionPlanResponse) {
+    option (system.v1.perm) = "provision.run.submit_plan";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}:plan"
+      body: "*"
+    };
+    option (system.v1.title) = "发起变更计划";
+  }
+  // SubmitProvisionDestroyPlan 对栈发起整栈销毁的计划：独立的权限码；栈仍被其它栈引用时返回 409 PROVISION_IN_USE。
+  // 生成的计划仍要有整栈销毁许可、升级审批与（生产环境的）冷静期。
+  rpc SubmitProvisionDestroyPlan(SubmitProvisionDestroyPlanRequest) returns (SubmitProvisionDestroyPlanResponse) {
+    option (system.v1.perm) = "provision.run.submit_destroy_plan";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}:destroy-plan"
+      body: "*"
+    };
+    option (system.v1.title) = "发起整栈销毁计划";
+  }
+  // SubmitProvisionCheck 对栈发起一次只读核对（不改云、不写状态）。
+  rpc SubmitProvisionCheck(SubmitProvisionCheckRequest) returns (SubmitProvisionCheckResponse) {
+    option (system.v1.perm) = "provision.run.submit_check";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}:check"
+      body: "*"
+    };
+    option (system.v1.title) = "发起只读核对";
+  }
+  // SubmitProvisionSync 「状态跟随实际」：把云上的实际值写进状态，不改任何云上资源。只有漂移待处理的栈可用；
+  // 围栏等待期内返回 409 PROVISION_FENCED。
+  rpc SubmitProvisionSync(SubmitProvisionSyncRequest) returns (SubmitProvisionSyncResponse) {
+    option (system.v1.perm) = "provision.run.submit_sync";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}:sync"
+      body: "*"
+    };
+    option (system.v1.title) = "状态跟随实际";
+  }
+  // CancelProvisionRun 撤销排队中的运行；已被节点领取的返回 409 PROVISION_RUN_STATE。
+  rpc CancelProvisionRun(CancelProvisionRunRequest) returns (CancelProvisionRunResponse) {
+    option (system.v1.perm) = "provision.run.cancel";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/run/{id}:cancel"
+      body: "*"
+    };
+    option (system.v1.title) = "撤销排队中的运行";
+  }
+  // StopProvisionRun 紧急停止执行中的运行：节点在下一次上报时得知并向执行器发中断。执行类运行被停止后
+  // 可能已完成一部分。
+  rpc StopProvisionRun(StopProvisionRunRequest) returns (StopProvisionRunResponse) {
+    option (system.v1.perm) = "provision.run.stop";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/run/{id}:stop"
+      body: "*"
+    };
+    option (system.v1.title) = "紧急停止运行";
+  }
+  // ListProvisionRuns 分页查询运行（新的在前；不含变更集）。
+  rpc ListProvisionRuns(ListProvisionRunsRequest) returns (ListProvisionRunsResponse) {
+    option (system.v1.perm) = "provision.run.list";
+    option (google.api.http) = {get: "/api/v1/provision/run"};
+    option (system.v1.title) = "查询编排运行";
+  }
+  // GetProvisionRun 查看运行（含变更集与差异）。
+  rpc GetProvisionRun(GetProvisionRunRequest) returns (GetProvisionRunResponse) {
+    option (system.v1.perm) = "provision.run.get";
+    option (google.api.http) = {get: "/api/v1/provision/run/{id}"};
+    option (system.v1.title) = "查看编排运行";
+  }
+  // ListProvisionRunLogs 增量读取运行日志（已由节点打码）。
+  rpc ListProvisionRunLogs(ListProvisionRunLogsRequest) returns (ListProvisionRunLogsResponse) {
+    option (system.v1.perm) = "provision.run.list_logs";
+    option (google.api.http) = {get: "/api/v1/provision/run/{run_id}/log"};
+    option (system.v1.title) = "查看编排运行日志";
+  }
+  // ListProvisionRunEvents 增量读取运行的资源级进度事件。
+  rpc ListProvisionRunEvents(ListProvisionRunEventsRequest) returns (ListProvisionRunEventsResponse) {
+    option (system.v1.perm) = "provision.run.list_events";
+    option (google.api.http) = {get: "/api/v1/provision/run/{run_id}/event"};
+    option (system.v1.title) = "查看编排运行进度";
+  }
+}
+
+// ProvisionResourceChange 一个资源实例的变化。
+message ProvisionResourceChange {
+  // address 资源实例的完整地址。
+  string address = 1;
+  // type 资源类型。
+  string type = 2;
+  // provider provider 来源地址。
+  string provider = 3;
+  // action 动作：create / update / replace / delete。
+  string action = 4;
+  // create_before_destroy 替换时是否先建后销毁。
+  bool create_before_destroy = 5;
+  // replace_paths 引起替换的属性路径。
+  repeated string replace_paths = 6;
+  // external_id 云上的资源标识（变化前）；新建时为空。
+  string external_id = 7;
+  // before 变化前的属性（JSON 对象文本，敏感值已打码）。
+  string before = 8;
+  // after 变化后的属性（JSON 对象文本，敏感值已打码；执行后才知道的值为 null）。
+  string after = 9;
+  // unknown 执行后才知道的属性路径。
+  repeated string unknown = 10;
+}
+
+// ProvisionOutputChange 一个输出值的变化。
+message ProvisionOutputChange {
+  // name 输出名。
+  string name = 1;
+  // action 动作。
+  string action = 2;
+  // sensitive 是否敏感。
+  bool sensitive = 3;
+}
+
+// ProvisionChangeSet 中性变更集：只含有变化的资源，按地址升序。
+message ProvisionChangeSet {
+  // resources 资源变化。
+  repeated ProvisionResourceChange resources = 1;
+  // outputs 输出值变化。
+  repeated ProvisionOutputChange outputs = 2;
+}
+
+// ProvisionCounts 变更集的分类计数。
+message ProvisionCounts {
+  // create 新增的资源数。
+  int32 create = 1;
+  // update 修改的资源数。
+  int32 update = 2;
+  // replace 替换的资源数。
+  int32 replace = 3;
+  // delete 销毁的资源数。
+  int32 delete = 4;
+}
+
+// ProvisionResourceFailure 一个资源的失败原因。
+message ProvisionResourceFailure {
+  // address 资源地址。
+  string address = 1;
+  // message 失败原因（已打码）。
+  string message = 2;
+}
+
+// ProvisionRun 一次运行。
+message ProvisionRun {
+  // id 运行唯一标识。
+  string id = 1;
+  // stack_id 所属栈。
+  string stack_id = 2;
+  // stack_name 栈名称。
+  string stack_name = 3;
+  // revision_id 所用修订。
+  string revision_id = 4;
+  // plan_id 执行类运行要执行的计划；其余类型为空。
+  string plan_id = 5;
+  // kind 类型：plan=计划 apply=执行 check=只读核对 sync=状态跟随实际。
+  string kind = 6;
+  // destroy 是否整栈销毁。
+  bool destroy = 7;
+  // status 状态：queued=排队中 running=执行中 succeeded=成功 failed=失败 unknown=结果未知 canceled=已撤销。
+  string status = 8;
+  // outcome 节点上报的结束方式；未结束或节点失联为空。
+  string outcome = 9;
+  // applied 执行类：是否已调用过执行器的执行命令（为 true 即云上资源可能已被改动）。
+  bool applied = 10;
+  // error 失败原因（已打码）。
+  string error = 11;
+  // counts 结果摘要里的分类计数。
+  ProvisionCounts counts = 12;
+  // failures 执行中失败的资源及原因。
+  repeated ProvisionResourceFailure failures = 13;
+  // violations 静态检查不通过的原因。
+  repeated string violations = 14;
+  // changeset 计划类：生成的变更集；仅 GetProvisionRun 返回。
+  ProvisionChangeSet changeset = 15;
+  // drift 实际与状态的差异；仅 GetProvisionRun 返回。
+  ProvisionChangeSet drift = 16;
+  // base_serial 建单时栈的状态序号。
+  int64 base_serial = 17;
+  // timeout_s 运行的最长时限（秒）。
+  int32 timeout_s = 18;
+  // creator 发起人用户 ID；定时核对为空。
+  string creator = 19;
+  // stop_requested 是否已请求紧急停止。
+  bool stop_requested = 20;
+  // stop_user 请求紧急停止的用户 ID。
+  string stop_user = 21;
+  // runner_id 领取本次运行的节点。
+  string runner_id = 22;
+  // log_seq 已收到的最大日志序号。
+  int64 log_seq = 23;
+  // log_truncated 日志是否因超出上限被截断。
+  bool log_truncated = 24;
+  // event_seq 已收到的最大进度事件序号。
+  int64 event_seq = 25;
+  // create_time 提交时间。
+  google.protobuf.Timestamp create_time = 26;
+  // start_time 开始执行时间。
+  google.protobuf.Timestamp start_time = 27;
+  // finish_time 结束时间。
+  google.protobuf.Timestamp finish_time = 28;
+  // settled 控制面是否已把结果反映到栈状态与计划。
+  bool settled = 29;
+}
+
+// SubmitProvisionPlanRequest 发起变更计划请求。
+message SubmitProvisionPlanRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // revision_id 所用修订（须属于该栈）；不填取最新的修订。
+  optional string revision_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// SubmitProvisionPlanResponse 发起变更计划响应。
+message SubmitProvisionPlanResponse {
+  // run 新建的运行（排队中）。
+  ProvisionRun run = 1;
+}
+
+// SubmitProvisionDestroyPlanRequest 发起整栈销毁计划请求。
+message SubmitProvisionDestroyPlanRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // confirm_name 栈名称，须原样输入以确认。
+  string confirm_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+// SubmitProvisionDestroyPlanResponse 发起整栈销毁计划响应。
+message SubmitProvisionDestroyPlanResponse {
+  // run 新建的运行（排队中）。
+  ProvisionRun run = 1;
+}
+
+// SubmitProvisionCheckRequest 发起只读核对请求。
+message SubmitProvisionCheckRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// SubmitProvisionCheckResponse 发起只读核对响应。
+message SubmitProvisionCheckResponse {
+  // run 新建的运行（排队中）。
+  ProvisionRun run = 1;
+}
+
+// SubmitProvisionSyncRequest 状态跟随实际请求。
+message SubmitProvisionSyncRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// SubmitProvisionSyncResponse 状态跟随实际响应。
+message SubmitProvisionSyncResponse {
+  // run 新建的运行（排队中）。
+  ProvisionRun run = 1;
+}
+
+// CancelProvisionRunRequest 撤销运行请求。
+message CancelProvisionRunRequest {
+  // id 运行唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CancelProvisionRunResponse 撤销运行响应。
+message CancelProvisionRunResponse {}
+
+// StopProvisionRunRequest 紧急停止运行请求。
+message StopProvisionRunRequest {
+  // id 运行唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// StopProvisionRunResponse 紧急停止运行响应。
+message StopProvisionRunResponse {}
+
+// ListProvisionRunsRequest 分页查询运行请求。
+message ListProvisionRunsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // stack_id 按栈筛选，可选。
+  optional string stack_id = 3 [(buf.validate.field).string.uuid = true];
+  // kind 按类型筛选，可选。
+  optional string kind = 4 [(buf.validate.field).string = {
+    in: [
+      "plan",
+      "apply",
+      "check",
+      "sync"
+    ]
+  }];
+  // status 按状态筛选，可选。
+  optional string status = 5 [(buf.validate.field).string = {
+    in: [
+      "queued",
+      "running",
+      "succeeded",
+      "failed",
+      "unknown",
+      "canceled"
+    ]
+  }];
+}
+
+// ListProvisionRunsResponse 分页查询运行响应。
+message ListProvisionRunsResponse {
+  // items 当前页数据。
+  repeated ProvisionRun items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetProvisionRunRequest 查看运行请求。
+message GetProvisionRunRequest {
+  // id 运行唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionRunResponse 查看运行响应。
+message GetProvisionRunResponse {
+  // run 运行（含变更集与差异）。
+  ProvisionRun run = 1;
+}
+
+// ProvisionRunLog 一块运行日志。
+message ProvisionRunLog {
+  // seq 块序号。
+  int64 seq = 1;
+  // content 日志内容。
+  string content = 2;
+}
+
+// ListProvisionRunLogsRequest 读取运行日志请求。
+message ListProvisionRunLogsRequest {
+  // run_id 运行唯一标识。
+  string run_id = 1 [(buf.validate.field).string.uuid = true];
+  // after_seq 只返回序号大于它的块；从头读传 0。
+  int64 after_seq = 2 [(buf.validate.field).int64.gte = 0];
+  // limit 至多返回的块数，1-200；0 取 100。
+  int32 limit = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }];
+}
+
+// ListProvisionRunLogsResponse 读取运行日志响应。
+message ListProvisionRunLogsResponse {
+  // items 日志块，按序号升序。
+  repeated ProvisionRunLog items = 1;
+  // finished 运行是否已结束（已结束且读到的块数不足 limit 即读完）。
+  bool finished = 2;
+  // truncated 日志是否因超出上限被截断。
+  bool truncated = 3;
+}
+
+// ProvisionRunEvent 资源级的进度事件。
+message ProvisionRunEvent {
+  // seq 事件序号。
+  int64 seq = 1;
+  // address 资源实例地址。
+  string address = 2;
+  // action 动作：create / update / delete。
+  string action = 3;
+  // phase 阶段：start / complete / errored。
+  string phase = 4;
+  // message 失败原因（已打码）。
+  string message = 5;
+  // elapsed_millis 自运行开始的毫秒数。
+  int64 elapsed_millis = 6;
+  // create_time 写入时间。
+  google.protobuf.Timestamp create_time = 7;
+}
+
+// ListProvisionRunEventsRequest 读取运行进度事件请求。
+message ListProvisionRunEventsRequest {
+  // run_id 运行唯一标识。
+  string run_id = 1 [(buf.validate.field).string.uuid = true];
+  // after_seq 只返回序号大于它的事件；从头读传 0。
+  int64 after_seq = 2 [(buf.validate.field).int64.gte = 0];
+  // limit 至多返回的事件数，1-500；0 取 200。
+  int32 limit = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 500
+  }];
+}
+
+// ListProvisionRunEventsResponse 读取运行进度事件响应。
+message ListProvisionRunEventsResponse {
+  // items 进度事件，按序号升序。
+  repeated ProvisionRunEvent items = 1;
+  // finished 运行是否已结束。
+  bool finished = 2;
+}

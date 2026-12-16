@@ -50,10 +50,11 @@ func (d *countingDirectory) UserNames(ctx context.Context, ids []string) (map[st
 type hitChunkRepo struct {
 	fakeChunkRepo
 	spaceIDs []string
+	scope    SearchScope
 }
 
-func (r *hitChunkRepo) FullText(_ context.Context, _ string, _ bool, spaceIDs, _ []string, _ int) ([]*ChunkHit, error) {
-	r.spaceIDs = spaceIDs
+func (r *hitChunkRepo) FullText(_ context.Context, _ string, scope SearchScope, _ int) ([]*ChunkHit, error) {
+	r.spaceIDs, r.scope = scope.SpaceIDs, scope
 	return []*ChunkHit{{ChunkID: "c1", DocumentID: "d1", Title: "手册", SpaceID: tPub, SpaceName: "公开", Content: "重启步骤"}}, nil
 }
 

@@ -1,0 +1,241 @@
+package data
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	biz "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
+	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var _ biz.StackRepo = (*stackRepo)(nil)
+
+// stackColumns 栈查询列序（s = 栈，t = 模板，a = 云账号）。围栏等待期的剩余秒数与「恢复后尚未核对」都按数据库
+// 时钟 / 当前纪元在 SQL 里算出。栈锁与围栏令牌（lock_*）归引擎，不读出。
+const (
+	stackColumns = `s.id::text, s.name, s.description, s.template_id::text, s.account_id::text, t.name, a.name, s.region, s.env,
+	s.production, s.tier, s.owner_user::text, s.destroy_protect, COALESCE(s.protect_off_user::text, ''), s.status,
+	COALESCE(s.current_revision_id::text, ''), COALESCE(s.active_run_id::text, ''), COALESCE(s.active_plan_id::text, ''),
+	s.state_serial, s.resource_count, s.fence_until,
+	COALESCE(EXTRACT(EPOCH FROM s.fence_until - now()), 0)::float8,
+	COALESCE(s.unknown_run_id::text, ''), s.last_check_time, s.recovery_epoch, s.version, s.create_time, s.update_time,
+	s.recovery_epoch <> (SELECT recovery_epoch FROM provision_control WHERE id = 1)`
+	stackFrom = `provision_stack s JOIN provision_template t ON t.id = s.template_id JOIN provision_account a ON a.id = s.account_id`
+)
+
+func scanStack(scan func(dest ...any) error) (*biz.Stack, error) {
+	var (
+		s     biz.Stack
+		fence float64
+	)
+	if err := scan(&s.ID, &s.Name, &s.Description, &s.TemplateID, &s.AccountID, &s.TemplateName, &s.AccountName, &s.Region,
+		&s.Env, &s.Production, &s.Tier, &s.OwnerUser, &s.DestroyProtect, &s.ProtectOffUser, &s.Status, &s.CurrentRevisionID,
+		&s.ActiveRunID, &s.ActivePlanID, &s.StateSerial, &s.ResourceCount, &s.FenceUntil, &fence, &s.UnknownRunID,
+		&s.LastCheckTime, &s.RecoveryEpoch, &s.Version, &s.CreateTime, &s.UpdateTime, &s.RecoveryPending); err != nil {
+		return nil, err
+	}
+	s.FenceWait = time.Duration(fence * float64(time.Second))
+	return &s, nil
+}
+
+type stackRepo struct {
+	data *basedata.Data
+}
+
+// NewStackRepo new a stackRepo.
+func NewStackRepo(data *basedata.Data) *stackRepo { return &stackRepo{data: data} }
+
+// List implements biz.StackRepo.
+func (r *stackRepo) List(ctx context.Context, f biz.StackFilter) ([]*biz.Stack, int64, error) {
+	cond := dbx.Where().Alive("s").Keyword([]string{"s.name", "s.description", "s.env", "s.region"}, f.Keyword)
+	if f.AccountID != "" {
+		cond.And("s.account_id = ?", f.AccountID)
+	}
+	if f.TemplateID != "" {
+		cond.And("s.template_id = ?", f.TemplateID)
+	}
+	if f.Status != "" {
+		cond.And("s.status = ?", f.Status)
+	}
+	items := make([]*biz.Stack, 0, f.PageSize)
+	total, err := dbx.Page(ctx, queryer(ctx, r.data), dbx.PageQuery{
+		Name: "provision stacks", Select: stackColumns, From: stackFrom, CountFrom: "provision_stack s", Where: cond,
+		Sort: dbx.Sort{"": "s.create_time DESC, s.id DESC"}, Page: f.Page, Size: f.PageSize,
+		Scan: func(rows pgx.Rows) error {
+			item, err := scanStack(rows.Scan)
+			if err != nil {
+				return err
+			}
+			items = append(items, item)
+			return nil
+		},
+	})
+	return items, total, err
+}
+
+// Get implements biz.StackRepo.
+func (r *stackRepo) Get(ctx context.Context, id string) (*biz.Stack, error) {
+	item, err := scanStack(queryer(ctx, r.data).QueryRow(ctx,
+		"SELECT "+stackColumns+" FROM "+stackFrom+" WHERE s.id = $1 AND s.delete_time IS NULL", id).Scan)
+	if err != nil {
+		return nil, dbx.OrNotFoundf(err, biz.ErrNotFound, "get provision stack")
+	}
+	return item, nil
+}
+
+// Lock implements biz.StackRepo。只锁栈行（FOR UPDATE OF s）：模板与云账号行不参与串行化。
+func (r *stackRepo) Lock(ctx context.Context, tx txrun.Tx, id string) (*biz.Stack, error) {
+	item, err := scanStack(tx.QueryRow(ctx,
+		"SELECT "+stackColumns+" FROM "+stackFrom+" WHERE s.id = $1 AND s.delete_time IS NULL FOR UPDATE OF s", id).Scan)
+	if err != nil {
+		return nil, dbx.OrNotFoundf(err, biz.ErrNotFound, "lock provision stack")
+	}
+	return item, nil
+}
+
+// Create implements biz.StackRepo。恢复纪元取当前全局值：新建的栈没有什么需要核对。
+func (r *stackRepo) Create(ctx context.Context, tx txrun.Tx, s *biz.Stack, actor string) error {
+	if err := shareLock(ctx, tx, "provision_template", s.TemplateID, "the template does not exist"); err != nil {
+		return err
+	}
+	if err := shareLock(ctx, tx, "provision_account", s.AccountID, "the cloud account does not exist"); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx,
+		`INSERT INTO provision_stack (id, name, description, template_id, account_id, region, env, production, tier,
+		   owner_user, destroy_protect, status, recovery_epoch, create_user, update_user)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+		   (SELECT recovery_epoch FROM provision_control WHERE id = 1), $13, $13)`,
+		s.ID, s.Name, s.Description, s.TemplateID, s.AccountID, s.Region, s.Env, s.Production, s.Tier, s.OwnerUser,
+		s.DestroyProtect, s.Status, dbx.NilIfEmpty(actor))
+	if dbx.IsUniqueViolation(err, "uk_provision_stack_name") {
+		return biz.ErrNameExists
+	}
+	if err != nil {
+		return fmt.Errorf("insert provision stack: %w", err)
+	}
+	return nil
+}
+
+// UpdateMeta implements biz.StackRepo.
+func (r *stackRepo) UpdateMeta(ctx context.Context, tx txrun.Tx, s *biz.Stack, actor string) error {
+	_, err := tx.Exec(ctx,
+		`UPDATE provision_stack SET description = $2, owner_user = $3, env = $4, tier = $5, destroy_protect = $6,
+		   protect_off_user = $7, version = version + 1, update_time = now(), update_user = $8
+		 WHERE id = $1 AND delete_time IS NULL`,
+		s.ID, s.Description, s.OwnerUser, s.Env, s.Tier, s.DestroyProtect, dbx.NilIfEmpty(s.ProtectOffUser), dbx.NilIfEmpty(actor))
+	if err != nil {
+		return fmt.Errorf("update provision stack: %w", err)
+	}
+	return nil
+}
+
+// Delete implements biz.StackRepo.
+func (r *stackRepo) Delete(ctx context.Context, tx txrun.Tx, id, actor string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM provision_stack_reference WHERE stack_id = $1", id); err != nil {
+		return fmt.Errorf("delete provision stack references: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE provision_stack SET delete_time = now(), delete_user = $2, version = version + 1
+		 WHERE id = $1 AND delete_time IS NULL`, id, dbx.NilIfEmpty(actor)); err != nil {
+		return fmt.Errorf("delete provision stack: %w", err)
+	}
+	return nil
+}
+
+// Patch implements biz.StackRepo。列名是代码内常量，取值全部走参数。
+func (r *stackRepo) Patch(ctx context.Context, tx txrun.Tx, id string, p biz.StackPatch) error {
+	a := sqlArgs{args: []any{id}}
+	sets := make([]string, 0, 8)
+	if p.Status != nil {
+		sets = append(sets, "status = "+a.add(*p.Status))
+	}
+	for _, c := range []struct {
+		col string
+		v   *string
+	}{
+		{"active_run_id", p.ActiveRun},
+		{"active_plan_id", p.ActivePlan},
+		{"unknown_run_id", p.UnknownRun},
+		{"current_revision_id", p.CurrentRevision},
+	} {
+		if c.v != nil {
+			sets = append(sets, c.col+" = "+a.add(dbx.NilIfEmpty(*c.v))+"::uuid")
+		}
+	}
+	if p.CheckedNow {
+		sets = append(sets, "last_check_time = now()")
+	}
+	if p.RecoveryEpoch != nil {
+		sets = append(sets, "recovery_epoch = "+a.add(*p.RecoveryEpoch))
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+	n, err := tx.Exec(ctx, "UPDATE provision_stack SET "+strings.Join(sets, ", ")+
+		", version = version + 1, update_time = now() WHERE id = $1 AND delete_time IS NULL", a.args...)
+	if err != nil {
+		return fmt.Errorf("patch provision stack: %w", err)
+	}
+	if n == 0 {
+		return biz.ErrNotFound
+	}
+	return nil
+}
+
+// ClaimRun implements biz.StackRepo。条件更新是提交运行的单写者：N 个实例同时提交，只有一个改得到这一行。
+func (r *stackRepo) ClaimRun(ctx context.Context, tx txrun.Tx, id, runID string) (bool, error) {
+	n, err := tx.Exec(ctx,
+		`UPDATE provision_stack SET active_run_id = $2, version = version + 1, update_time = now()
+		 WHERE id = $1 AND delete_time IS NULL AND active_run_id IS NULL AND status <> $3`, id, runID, pc.StackDestroyed)
+	if err != nil {
+		return false, fmt.Errorf("claim provision stack run slot: %w", err)
+	}
+	return n == 1, nil
+}
+
+// ForceNeedsCheck implements biz.StackRepo。全部未删除、未销毁的栈让出「当前计划」位（待审批 / 已批准的计划同一事务里
+// 已作废）；其中有状态的（不是空栈）置为「需要核对」。空栈没有可核对的东西，状态不变——它的恢复纪元落后于全局，
+// 同样要先做一次只读核对才能再出计划。
+func (r *stackRepo) ForceNeedsCheck(ctx context.Context, tx txrun.Tx) ([]biz.StackChange, error) {
+	// PgxTx：一条语句返回多行（每个状态发生变化的栈一行）。
+	ptx, ok := basedata.PgxTx(tx)
+	if !ok {
+		return nil, fmt.Errorf("force provision stacks to needs_check: transaction handle is not pgx-backed")
+	}
+	rows, err := ptx.Query(ctx,
+		`WITH old AS (
+		   SELECT id, name, status FROM provision_stack
+		    WHERE delete_time IS NULL AND status <> $1 AND (status NOT IN ($2, $3) OR active_plan_id IS NOT NULL)
+		    ORDER BY id FOR UPDATE
+		 ), upd AS (
+		   UPDATE provision_stack s
+		      SET status = CASE WHEN old.status = $3 THEN old.status ELSE $2 END, active_plan_id = NULL,
+		          version = s.version + 1, update_time = now()
+		     FROM old WHERE s.id = old.id
+		   RETURNING s.id
+		 )
+		 SELECT old.id::text, old.name, old.status FROM old JOIN upd ON upd.id = old.id
+		  WHERE old.status NOT IN ($2, $3) ORDER BY old.id`,
+		pc.StackDestroyed, pc.StackNeedsCheck, pc.StackEmpty)
+	if err != nil {
+		return nil, fmt.Errorf("force provision stacks to needs_check: %w", err)
+	}
+	defer rows.Close()
+	changes := make([]biz.StackChange, 0, 16)
+	for rows.Next() {
+		var c biz.StackChange
+		if err := rows.Scan(&c.ID, &c.Name, &c.From); err != nil {
+			return nil, fmt.Errorf("scan provision stack change: %w", err)
+		}
+		changes = append(changes, c)
+	}
+	return changes, rows.Err()
+}

@@ -139,6 +139,16 @@ knowledge:
   index_concurrency: 2
   # 已结束（成功 / 失败）的文件导入任务保留期；缺省 30 天，0s = 不清理。
   ingest_job_retention: 2592000s
+  # 帮助文档同步：产品内置帮助文档随前端发布，后台循环 knowledge-help-sync 定时读前端产出的清单
+  # （{base_url}/help-kb/manifest.json）并按内容摘要对账，同步进每种语言一个的只读空间，检索时只取当前界面语言的。
+  # base_url 填前端静态站点在内网的地址，留空 = 不同步：
+  #   export REBORN_KNOWLEDGE_HELP_SYNC_BASE_URL=http://127.0.0.1:8000
+  help_sync:
+    base_url: ${KNOWLEDGE_HELP_SYNC_BASE_URL:}
+    # 同步周期；缺省 10 分钟，下限 1 分钟。
+    interval: 600s
+    # 单次请求超时。
+    timeout: 10s
 oncall:
   # 已删除值班表的班次保留期；缺省 30 天，0s = 不清理（在用值班表的班次不受影响）。
   deleted_schedule_shift_retention: 2592000s
@@ -210,6 +220,20 @@ telemetry:
 # 容器集群不受约束。打开前先在「环境」页签把在用的标识补齐（升级迁移已把存量标识回填进字典）。
 # cmdb:
 #   env_strict: false
+# 资源编排（控制面）：计划与销毁许可的有效期、冷静期、运行时限与计划守卫的阈值。整段可省略，下面是缺省值。
+# protected_types 是「任何环境里都受保护」的有状态资源类型清单，不配置取内置缺省（阿里云 / 腾讯云的数据库、云硬盘、
+# 对象存储、缓存、文件存储、密钥等）；内置清单里的类型名尚未逐个对照 provider 的实际资源类型核实，上线前请校对后在此覆盖。
+# provision:
+#   plan_ttl: 86400s          # 计划有效期（10 分钟 ~ 7 天）
+#   permit_ttl: 86400s        # 销毁许可的缺省有效期（至多 7 天）
+#   cooling: 1800s            # 生产环境整栈销毁批准后的冷静期，须小于 plan_ttl
+#   run_timeout: 7200s        # 运行的最长时限（1 分钟 ~ 24 小时）
+#   blast_count: 5            # 一次销毁 / 替换超过这么多个资源即升级审批
+#   blast_percent: 30         # 栈内不少于 10 个资源时，销毁 / 替换超过这个百分比即升级审批
+#   warn_resources: 200       # 执行后栈的资源数超过它给出提示
+#   max_resources: 500        # 会新增资源且执行后超过它即拦截
+#   protected_types: [alicloud_db_instance, alicloud_disk]
+#   deletion_guard_attrs: [deletion_protection, delete_protection]
 bus:
   # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，REBORN_BUS_URL）；这里只放本服务的 NATS 用户。
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。

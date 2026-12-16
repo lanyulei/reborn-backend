@@ -1,0 +1,209 @@
+package biz
+
+import (
+	"context"
+	"encoding/json"
+	"regexp"
+	"strings"
+
+	"github.com/lanyulei/reborn/backend/kit/auditevent"
+	"github.com/lanyulei/reborn/backend/kit/idgen"
+	"github.com/lanyulei/reborn/backend/kit/paging"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
+)
+
+var (
+	envNamePattern  = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+	providerCodePat = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+)
+
+const (
+	maxEnvEntries         = 20
+	defaultMaxConcurrency = 3
+	maxMaxConcurrency     = 20
+)
+
+// AccountUsecase 云账号用例。凭据只加密写入，没有读出入口。
+type AccountUsecase struct {
+	k *Kernel
+}
+
+// NewAccountUsecase new an AccountUsecase.
+func NewAccountUsecase(k *Kernel) *AccountUsecase { return &AccountUsecase{k: k} }
+
+// List 分页查询云账号。
+func (uc *AccountUsecase) List(ctx context.Context, keyword string, page, pageSize int64) ([]*Account, int64, error) {
+	page, pageSize = paging.Normalize(page, pageSize)
+	return uc.k.Accounts.List(ctx, strings.TrimSpace(keyword), page, pageSize)
+}
+
+// Get 查看云账号。
+func (uc *AccountUsecase) Get(ctx context.Context, id string) (*Account, error) {
+	return uc.k.Accounts.Get(ctx, id)
+}
+
+// normalizeAccount 校验并规整输入；create 为真时两份凭据必填。
+func normalizeAccount(in *AccountInput, create bool) error {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Description = strings.TrimSpace(in.Description)
+	in.PauseReason = strings.TrimSpace(in.PauseReason)
+	if in.MaxConcurrency == 0 {
+		in.MaxConcurrency = defaultMaxConcurrency
+	}
+	if !in.Paused {
+		in.PauseReason = ""
+	}
+	switch {
+	case in.Name == "":
+		return detail(ErrInvalid, "name must not be blank")
+	case !providerCodePat.MatchString(in.Provider):
+		return detail(ErrInvalid, "invalid provider code")
+	case in.MaxConcurrency < 1 || in.MaxConcurrency > maxMaxConcurrency:
+		return detail(ErrInvalid, "max_concurrency must be between 1 and %d", maxMaxConcurrency)
+	case create && (len(in.ReadEnv) == 0 || len(in.WriteEnv) == 0):
+		return detail(ErrInvalid, "both the read-only and the write credentials are required")
+	}
+	for _, env := range []map[string]string{in.ReadEnv, in.WriteEnv} {
+		if len(env) > maxEnvEntries {
+			return detail(ErrInvalid, "at most %d environment variables per credential", maxEnvEntries)
+		}
+		for name := range env {
+			if !envNamePattern.MatchString(name) {
+				return detail(ErrInvalid, "invalid environment variable name %q", name)
+			}
+			if reservedEnvName(name) {
+				return detail(ErrInvalid, "environment variable %q is reserved for the platform and the executor", name)
+			}
+		}
+	}
+	return nil
+}
+
+// reservedEnvName 凭据里不许出现的环境变量名：执行器自己的开关（TF_ / TOFU_ 开头，能改插件目录、注入变量与命令行参数）
+// 与节点进程的运行环境（PATH、HOME、LD_ / DOCKER_ 开头）。口径与执行节点一致，节点在运行时同样会拒绝。
+func reservedEnvName(name string) bool {
+	if name == "PATH" || name == "HOME" {
+		return true
+	}
+	for _, prefix := range []string{"TF_", "TOFU_", "LD_", "DOCKER_"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// sealEnv 把一份凭据（环境变量名到取值）编码成 JSON 后加密；空 = nil（保留原值）。
+func sealEnv(sealer Sealer, env map[string]string) ([]byte, error) {
+	if len(env) == 0 {
+		return nil, nil
+	}
+	plain, err := json.Marshal(env)
+	if err != nil {
+		return nil, err
+	}
+	return sealer.Seal(string(plain))
+}
+
+func (uc *AccountUsecase) seal(in AccountInput) (AccountSecrets, error) {
+	read, err := sealEnv(uc.k.Sealer, in.ReadEnv)
+	if err != nil {
+		return AccountSecrets{}, err
+	}
+	write, err := sealEnv(uc.k.Sealer, in.WriteEnv)
+	if err != nil {
+		return AccountSecrets{}, err
+	}
+	return AccountSecrets{ReadEnv: read, WriteEnv: write}, nil
+}
+
+// accountSnapshot 变更记录里的云账号快照（不含凭据；凭据只记「是否更换」）。
+func accountSnapshot(a *Account) map[string]any {
+	return map[string]any{
+		"name": a.Name, "provider": a.Provider, "description": a.Description, "write_fenceable": a.WriteFenceable,
+		"allow_production": a.AllowProduction, "max_concurrency": a.MaxConcurrency, "paused": a.Paused,
+		"pause_reason": a.PauseReason,
+	}
+}
+
+func accountOf(id string, in AccountInput) *Account {
+	return &Account{
+		ID: id, Name: in.Name, Provider: in.Provider, Description: in.Description, WriteFenceable: in.WriteFenceable,
+		AllowProduction: in.AllowProduction, MaxConcurrency: in.MaxConcurrency, Paused: in.Paused, PauseReason: in.PauseReason,
+	}
+}
+
+// Create 新建云账号。
+func (uc *AccountUsecase) Create(ctx context.Context, userID string, in AccountInput) (*Account, error) {
+	if err := normalizeAccount(&in, true); err != nil {
+		return nil, err
+	}
+	sec, err := uc.seal(in)
+	if err != nil {
+		return nil, err
+	}
+	id, err := idgen.NewID()
+	if err != nil {
+		return nil, err
+	}
+	a := accountOf(id, in)
+	err = uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
+		if err := uc.k.Accounts.Create(ctx, tx, a, sec, userID); err != nil {
+			return err
+		}
+		d, _ := auditevent.Diff(nil, accountSnapshot(a))
+		return uc.k.record(ctx, tx, auditevent.Entry{ObjectType: objAccount, ObjectID: id, ObjectName: a.Name, Action: actCreate, Detail: d})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return uc.k.Accounts.Get(ctx, id)
+}
+
+// Update 编辑云账号（整体替换；凭据不传保留原值）。
+func (uc *AccountUsecase) Update(ctx context.Context, userID, id string, in AccountInput, version int32) (*Account, error) {
+	if err := normalizeAccount(&in, false); err != nil {
+		return nil, err
+	}
+	sec, err := uc.seal(in)
+	if err != nil {
+		return nil, err
+	}
+	a := accountOf(id, in)
+	err = uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
+		before, err := uc.k.Accounts.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := uc.k.Accounts.Update(ctx, tx, a, sec, version, userID); err != nil {
+			return err
+		}
+		prev, next := accountSnapshot(before), accountSnapshot(a)
+		// 凭据只记「换没换」，取值不进明细。
+		prev["read_credential_replaced"], prev["write_credential_replaced"] = false, false
+		next["read_credential_replaced"], next["write_credential_replaced"] = sec.ReadEnv != nil, sec.WriteEnv != nil
+		d, changed := auditevent.Diff(prev, next)
+		if !changed {
+			return nil
+		}
+		return uc.k.record(ctx, tx, auditevent.Entry{ObjectType: objAccount, ObjectID: id, ObjectName: a.Name, Action: actUpdate, Detail: d})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return uc.k.Accounts.Get(ctx, id)
+}
+
+// Delete 删除云账号：仍有栈在用时拒绝。
+func (uc *AccountUsecase) Delete(ctx context.Context, userID, id string) error {
+	return uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
+		before, err := uc.k.Accounts.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := uc.k.Accounts.Delete(ctx, tx, id, userID); err != nil {
+			return err
+		}
+		return uc.k.record(ctx, tx, auditevent.Entry{ObjectType: objAccount, ObjectID: id, ObjectName: before.Name, Action: actDelete})
+	})
+}

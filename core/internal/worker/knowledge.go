@@ -33,14 +33,17 @@ func (l *KnowledgeLoops) Servers() []transport.Server {
 	return out
 }
 
-// NewKnowledgeLoops 构造知识库域后台循环：文件导入、分块向量化、复审巡检、日志与软删文档清理。
+// NewKnowledgeLoops 构造知识库域后台循环：文件导入、分块向量化、复审巡检、日志与软删文档清理、帮助文档同步。
+// 帮助文档同步在用例里选主（只有一个实例去拉前端的清单），写入本身幂等；失败后等满一个同步周期再试——缺省的
+// 退避上限是 30 秒，前端暂时不可达时没必要这么勤。
 func NewKnowledgeLoops(ingest *bizknowledge.IngestUsecase, index *bizknowledge.IndexUsecase, gov *bizknowledge.GovernanceUsecase,
-	logger *slog.Logger, rec loop.Recorder,
+	help *bizknowledge.HelpSyncUsecase, logger *slog.Logger, rec loop.Recorder,
 ) *KnowledgeLoops {
 	return &KnowledgeLoops{loops: []*loop.Loop{
 		loop.New("knowledge-ingest", knowledgeIngestInterval, logger, rec, ingest.Run),
 		loop.New("knowledge-index", knowledgeIndexInterval, logger, rec, index.Run),
 		loop.New("knowledge-review-patrol", knowledgeReviewInterval, logger, rec, gov.ReviewPatrol),
 		loop.New("knowledge-purge", knowledgePurgeInterval, logger, rec, gov.Purge),
+		loop.New("knowledge-help-sync", help.Interval(), logger, rec, help.Run).WithMaxBackoff(help.Interval()),
 	}}
 }

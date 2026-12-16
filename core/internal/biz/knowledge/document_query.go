@@ -221,7 +221,7 @@ func (uc *DocumentUsecase) ListRelated(ctx context.Context, userID, targetType, 
 	}
 	if q := strings.TrimSpace(query); q != "" && len(out) < limit {
 		// 权限视图上面已解析过：直接沿用，检索不再解析一遍（同一用户、同一请求，口径相同）。
-		res, err := uc.search.searchAs(ctx, acc, userID, SearchSourceRelated, SearchInput{Query: q, TopK: limit}, uc.search.now())
+		res, err := uc.search.searchAs(ctx, acc, userID, SearchSourceRelated, SearchInput{Query: q, TopK: limit, ExcludeHelp: true}, uc.search.now())
 		if err != nil {
 			return nil, err
 		}
@@ -256,9 +256,10 @@ func (uc *DocumentUsecase) GetOverview(ctx context.Context, userID string) (*Ove
 		return nil, err
 	}
 	out := &Overview{Recent: []*Document{}, Mine: []*Document{}, PendingReview: []*Document{}, ReviewDue: []*Document{}}
+	// 空间数、文档数与「最近发布」都不计帮助文档：概览讲的是团队自己沉淀的内容，同步进来的产品说明不该把它盖住。
 	readable := acc.IDs(LevelRead)
 	if !acc.Unrestricted() {
-		out.SpaceCount = clampInt32(len(readable))
+		out.SpaceCount = clampInt32(len(readable) - acc.helpCount(readable))
 		if len(readable) == 0 {
 			return out, nil
 		}
@@ -267,7 +268,7 @@ func (uc *DocumentUsecase) GetOverview(ctx context.Context, userID string) (*Ove
 		if err != nil {
 			return nil, err
 		}
-		out.SpaceCount = clampInt32(len(all))
+		out.SpaceCount = clampInt32(len(all) - len(acc.help))
 	}
 	count, err := uc.docs.CountVisible(ctx, acc.Unrestricted(), readable)
 	if err != nil {
@@ -283,7 +284,7 @@ func (uc *DocumentUsecase) GetOverview(ctx context.Context, userID string) (*Ove
 		items, _, err := uc.docs.List(ctx, f, 1, maxOverviewItems)
 		return items, err
 	}
-	if out.Recent, err = query(DocumentFilter{Status: &published, OrderByPublish: true}); err != nil {
+	if out.Recent, err = query(DocumentFilter{Status: &published, OrderByPublish: true, ExcludeHelp: true}); err != nil {
 		return nil, err
 	}
 	if out.Mine, err = query(DocumentFilter{OwnerID: userID}); err != nil {

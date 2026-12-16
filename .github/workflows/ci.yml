@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [kit, core, notify, cmdb, monitor, job, k8s, ai]
+        module: [kit, core, notify, cmdb, monitor, job, k8s, ai, provision]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

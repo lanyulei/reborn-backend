@@ -26,13 +26,13 @@ func NewSpaceRepo(data *basedata.Data) *spaceRepo {
 	return &spaceRepo{data: data}
 }
 
-const spaceColumns = `id, code, name, type, description, visibility, owner_id, embedding_enabled, review_required, review_days, create_user, create_time, update_time`
+const spaceColumns = `id, code, name, type, description, visibility, owner_id, embedding_enabled, review_required, review_days, create_user, create_time, update_time, help_locale`
 
 func scanSpace(scan func(dest ...any) error) (*biz.Space, error) {
 	var s biz.Space
 	var visibility int16
 	if err := scan(&s.ID, &s.Code, &s.Name, &s.Type, &s.Description, &visibility, &s.OwnerID, &s.EmbeddingEnabled, &s.ReviewRequired,
-		&s.ReviewDays, &s.CreateUser, &s.CreateTime, &s.UpdateTime); err != nil {
+		&s.ReviewDays, &s.CreateUser, &s.CreateTime, &s.UpdateTime, &s.HelpLocale); err != nil {
 		return nil, err
 	}
 	s.Visibility = int32(visibility)
@@ -42,9 +42,9 @@ func scanSpace(scan func(dest ...any) error) (*biz.Space, error) {
 // Create implements biz.SpaceRepo.
 func (r *spaceRepo) Create(ctx context.Context, s *biz.Space) error {
 	_, err := r.data.Pool.Exec(ctx,
-		`INSERT INTO knowledge_space (`+spaceColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		`INSERT INTO knowledge_space (`+spaceColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
 		s.ID, s.Code, s.Name, s.Type, s.Description, s.Visibility, s.OwnerID, s.EmbeddingEnabled, s.ReviewRequired, s.ReviewDays,
-		s.CreateUser, s.CreateTime, s.UpdateTime)
+		s.CreateUser, s.CreateTime, s.UpdateTime, s.HelpLocale)
 	if dbx.IsUniqueViolation(err, "uq_knowledge_space_code") {
 		return biz.ErrSpaceCodeExists
 	}
@@ -90,7 +90,7 @@ func (r *spaceRepo) List(ctx context.Context, keyword, typ string) ([]*biz.Space
 	if typ != "" {
 		where += " AND type = " + a.add(typ)
 	}
-	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, `SELECT `+spaceColumns+` FROM knowledge_space WHERE `+where+` ORDER BY name, id`, a.args...)
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx, `SELECT `+spaceColumns+` FROM knowledge_space WHERE `+where+` ORDER BY (help_locale <> ''), name, id`, a.args...)
 	if err != nil {
 		return nil, wrap("list knowledge spaces", err)
 	}
@@ -246,4 +246,45 @@ func (r *spaceRepo) Levels(ctx context.Context, userID string, roleIDs []string)
 		}
 	}
 	return out, rows.Err()
+}
+
+// HelpLocales implements biz.SpaceRepo：至多每种语言一行，走 help_locale 上的部分唯一索引。
+func (r *spaceRepo) HelpLocales(ctx context.Context) (map[string]string, error) {
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
+		`SELECT id::text, help_locale FROM knowledge_space WHERE help_locale <> '' AND delete_time IS NULL`)
+	if err != nil {
+		return nil, wrap("list knowledge help spaces", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, locale string
+		if err := rows.Scan(&id, &locale); err != nil {
+			return nil, wrap("scan knowledge help space", err)
+		}
+		out[id] = locale
+	}
+	if err := rows.Err(); err != nil {
+		return nil, wrap("list knowledge help spaces", err)
+	}
+	return out, nil
+}
+
+// EnsureHelp implements biz.SpaceRepo：有则取、无则建。两个实例同时建时由 help_locale 的部分唯一索引挡下后到的
+// 那个（ON CONFLICT DO NOTHING），随后两边读到的是同一行。
+func (r *spaceRepo) EnsureHelp(ctx context.Context, s *biz.Space) (*biz.Space, error) {
+	_, err := r.data.Pool.Exec(ctx,
+		`INSERT INTO knowledge_space (`+spaceColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		 ON CONFLICT (help_locale) WHERE help_locale <> '' AND delete_time IS NULL DO NOTHING`,
+		s.ID, s.Code, s.Name, s.Type, s.Description, s.Visibility, s.OwnerID, s.EmbeddingEnabled, s.ReviewRequired, s.ReviewDays,
+		s.CreateUser, s.CreateTime, s.UpdateTime, s.HelpLocale)
+	if err != nil {
+		return nil, wrap("ensure knowledge help space", err)
+	}
+	row := r.data.Pool.QueryRow(ctx, `SELECT `+spaceColumns+` FROM knowledge_space WHERE help_locale=$1 AND delete_time IS NULL`, s.HelpLocale)
+	out, err := scanSpace(row.Scan)
+	if err != nil {
+		return nil, dbx.OrNotFoundf(err, biz.ErrSpaceNotFound, "get knowledge help space")
+	}
+	return out, nil
 }

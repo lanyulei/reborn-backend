@@ -9,7 +9,7 @@
 # 环境变量取自 backend/.env（没有就用 .env.example 里的开发缺省值，见 scripts/dev-env.sh）。
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/docker-compose.dev.yml
-MODULES := kit core notify cmdb monitor job k8s ai telemetry
+MODULES := kit core notify cmdb monitor job k8s ai telemetry provision
 
 .PHONY: dev-up dev-down dev-clean dev-run migrate test-db check-all integration deps-update help
 

@@ -1,0 +1,185 @@
+syntax = "proto3";
+
+package provision.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
+
+// ProvisionAccountService 资源编排的云账号：只读凭据与写凭据分开保存，只写不读。
+// 写接口一律不作为助手工具（no_tool）：云凭据与资源变更必须由人在界面上操作。
+service ProvisionAccountService {
+  // ListProvisionAccounts 分页查询云账号。
+  rpc ListProvisionAccounts(ListProvisionAccountsRequest) returns (ListProvisionAccountsResponse) {
+    option (system.v1.perm) = "provision.account.list";
+    option (google.api.http) = {get: "/api/v1/provision/account"};
+    option (system.v1.title) = "查询编排云账号";
+  }
+  // GetProvisionAccount 查看云账号（不含凭据）。
+  rpc GetProvisionAccount(GetProvisionAccountRequest) returns (GetProvisionAccountResponse) {
+    option (system.v1.perm) = "provision.account.get";
+    option (google.api.http) = {get: "/api/v1/provision/account/{id}"};
+    option (system.v1.title) = "查看编排云账号";
+  }
+  // CreateProvisionAccount 新建云账号；名称重复返回 409 PROVISION_NAME_EXISTS。
+  rpc CreateProvisionAccount(CreateProvisionAccountRequest) returns (CreateProvisionAccountResponse) {
+    option (system.v1.perm) = "provision.account.create";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/account"
+      body: "*"
+    };
+    option (system.v1.title) = "新建编排云账号";
+  }
+  // UpdateProvisionAccount 编辑云账号（整体替换；两份凭据不传表示保留原值）。
+  rpc UpdateProvisionAccount(UpdateProvisionAccountRequest) returns (UpdateProvisionAccountResponse) {
+    option (system.v1.perm) = "provision.account.update";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      put: "/api/v1/provision/account/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑编排云账号";
+  }
+  // DeleteProvisionAccount 删除云账号：仍有栈在用时返回 409 PROVISION_IN_USE。
+  rpc DeleteProvisionAccount(DeleteProvisionAccountRequest) returns (DeleteProvisionAccountResponse) {
+    option (system.v1.perm) = "provision.account.delete";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {delete: "/api/v1/provision/account/{id}"};
+    option (system.v1.title) = "删除编排云账号";
+  }
+}
+
+// ProvisionAccountSpec 云账号的可编辑内容（新建与编辑共用）。
+message ProvisionAccountSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // provider 云厂商标识（如 alicloud、tencentcloud），仅用于展示与筛选。
+  string provider = 2 [(buf.validate.field).string.pattern = "^[a-z][a-z0-9_]{0,31}$"];
+  // description 说明，可选。
+  string description = 3 [(buf.validate.field).string.max_len = 255];
+  // read_env_secret 只读凭据：环境变量名到取值，只写不读，至多 20 项；计划、核对、状态同步用。
+  // 新建时必填；编辑时不传表示保留原值。变量名须匹配 ^[A-Z_][A-Z0-9_]{0,63}$。
+  map<string, string> read_env_secret = 4 [(buf.validate.field).map = {
+    max_pairs: 20
+    keys: {
+      string: {pattern: "^[A-Z_][A-Z0-9_]{0,63}$"}
+    }
+    values: {
+      string: {max_len: 8192}
+    }
+  }];
+  // write_env_secret 写凭据：同上，只下发给执行类运行；只写不读。新建时必填；编辑时不传表示保留原值。
+  map<string, string> write_env_secret = 5 [(buf.validate.field).map = {
+    max_pairs: 20
+    keys: {
+      string: {pattern: "^[A-Z_][A-Z0-9_]{0,63}$"}
+    }
+    values: {
+      string: {max_len: 8192}
+    }
+  }];
+  // write_fenceable 写凭据是否是可按租约续取的短时临时凭据；长期密钥为 false。
+  bool write_fenceable = 6;
+  // allow_production 是否允许生产环境的栈用本账号执行；写凭据不可围栏时须显式打开。
+  bool allow_production = 7;
+  // max_concurrency 本账号同时进行的运行数上限，1-20；0 取缺省 3。
+  int32 max_concurrency = 8 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 20
+  }];
+  // paused 暂停本账号：不再派发会改动云上资源的运行。
+  bool paused = 9;
+  // pause_reason 暂停原因。
+  string pause_reason = 10 [(buf.validate.field).string.max_len = 255];
+}
+
+// ProvisionAccount 云账号。
+message ProvisionAccount {
+  // id 云账号唯一标识。
+  string id = 1;
+  // spec 云账号内容；其中两份凭据恒不返回。
+  ProvisionAccountSpec spec = 2;
+  // version 乐观锁版本号，编辑时原样传回。
+  int32 version = 3;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 4;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 5;
+}
+
+// ListProvisionAccountsRequest 分页查询云账号请求。
+message ListProvisionAccountsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 名称 / 云厂商模糊匹配，可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+}
+
+// ListProvisionAccountsResponse 分页查询云账号响应。
+message ListProvisionAccountsResponse {
+  // items 当前页数据。
+  repeated ProvisionAccount items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetProvisionAccountRequest 查看云账号请求。
+message GetProvisionAccountRequest {
+  // id 云账号唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionAccountResponse 查看云账号响应。
+message GetProvisionAccountResponse {
+  // account 云账号。
+  ProvisionAccount account = 1;
+}
+
+// CreateProvisionAccountRequest 新建云账号请求。
+message CreateProvisionAccountRequest {
+  // spec 云账号内容。
+  ProvisionAccountSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateProvisionAccountResponse 新建云账号响应。
+message CreateProvisionAccountResponse {
+  // account 新建的云账号。
+  ProvisionAccount account = 1;
+}
+
+// UpdateProvisionAccountRequest 编辑云账号请求。
+message UpdateProvisionAccountRequest {
+  // id 云账号唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 云账号内容，整体替换；凭据不传表示保留原值。
+  ProvisionAccountSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号，须与当前一致。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateProvisionAccountResponse 编辑云账号响应。
+message UpdateProvisionAccountResponse {
+  // account 更新后的云账号。
+  ProvisionAccount account = 1;
+}
+
+// DeleteProvisionAccountRequest 删除云账号请求。
+message DeleteProvisionAccountRequest {
+  // id 云账号唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteProvisionAccountResponse 删除云账号响应。
+message DeleteProvisionAccountResponse {}

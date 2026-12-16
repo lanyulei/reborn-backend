@@ -1,0 +1,17 @@
+package biz
+
+import (
+	bizprovision "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
+	"github.com/lanyulei/reborn/backend/core/internal/conf"
+)
+
+// NewProvisionConfig 解析 provision 配置段（计划与许可的有效期、冷静期、运行时限、计划守卫的阈值与清单）：
+// 整段或某一项不配置取缺省值；取值校验见 bizprovision.NewConfig，不合法时装配失败。
+func NewProvisionConfig(c *conf.Provision) (bizprovision.Config, error) {
+	return bizprovision.NewConfig(bizprovision.Config{
+		PlanTTL: c.GetPlanTtl().AsDuration(), PermitTTL: c.GetPermitTtl().AsDuration(), Cooling: c.GetCooling().AsDuration(),
+		RunTimeout: c.GetRunTimeout().AsDuration(), BlastCount: c.GetBlastCount(), BlastPercent: c.GetBlastPercent(),
+		WarnResources: c.GetWarnResources(), MaxResources: c.GetMaxResources(), ProtectedTypes: c.GetProtectedTypes(),
+		DeletionGuardAttrs: c.GetDeletionGuardAttrs(),
+	})
+}

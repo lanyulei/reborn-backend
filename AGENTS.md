@@ -1,7 +1,7 @@
 # AGENTS.md
 
 本文件是后端仓库 AI 编码代理（Codex / Cursor / Copilot / Claude 等）的强制行为契约，对所有模块生效
-（ai、cicd、cmdb、core、job、k8s、kit、monitor、notify、telemetry）。
+（ai、cicd、cmdb、core、job、k8s、kit、monitor、notify、provision、telemetry）。
 所有规则按优先级排序：稳定性 > 安全性 > 正确性 > 性能 > 可维护性 > 交付速度。
 与项目实际情况冲突时，先停下询问维护者，不得自行猜测。
 
@@ -411,6 +411,7 @@ type ruleCache[T any] struct{ v T }
 | `monitor` | 告警评估引擎；要通知 / 建单 / AI 摘要时只写 outbox，由 core 执行 | `monitor_*` |
 | `job` | 作业执行引擎 + 执行节点 runner（不连库、不持主密钥） | `job_*` |
 | `cicd` | 持续交付执行引擎 + runner（不连库、不持主密钥） | `cicd_*` |
+| `provision` | 资源编排执行引擎（状态后端、派发、租约清扫）+ 执行节点 runner（不连库、不持主密钥） | `provision_*` |
 | `k8s` | 容器平台数据面：集群连接、资源缓存、日志 / 终端流 | `k8s_*` |
 | `cmdb` | CMDB 数据面：采集器（含插件）与对账 | `cmdb_*` |
 | `ai` | AI 数据面：助手会话运行时、智能体运行；不接用户流量 | `assistant_*`、`agent_*` 的运行表 |

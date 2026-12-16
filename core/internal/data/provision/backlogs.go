@@ -1,0 +1,30 @@
+package data
+
+import (
+	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
+	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
+)
+
+// Backlogs 资源编排域各出队循环的积压自报（队列名与 internal/worker 里的循环名一致）。
+type Backlogs struct {
+	Sources []basedata.BacklogSource
+}
+
+// NewBacklogs 三个队列：
+//   - provision-settle：已结束、未落账的运行（部分索引 idx_provision_run_unsettled）；
+//   - provision-launch：已批准、冷静期已过的计划（idx_provision_plan_ready）——全局或云账号暂停期间它会积着，属预期；
+//   - provision-expire：已过期而尚未处理的计划与销毁许可（idx_provision_plan_open / idx_provision_destroy_permit_open）。
+func NewBacklogs() Backlogs {
+	return Backlogs{Sources: []basedata.BacklogSource{
+		basedata.Backlog{Name: "provision-settle", SQL: `SELECT count(*), min(finish_time) FROM provision_run
+			WHERE settle_time IS NULL AND status IN ` + finishedStatuses},
+		basedata.Backlog{Name: "provision-launch", SQL: `SELECT count(*), min(COALESCE(execute_after, update_time)) FROM provision_plan
+			WHERE status = '` + pc.PlanApproved + `' AND (execute_after IS NULL OR execute_after <= now())`},
+		basedata.Backlog{Name: "provision-expire", SQL: `SELECT sum(n)::bigint, min(oldest) FROM (
+			SELECT count(*) AS n, min(expire_time) AS oldest FROM provision_plan
+			 WHERE status IN ('` + pc.PlanPending + `', '` + pc.PlanApproved + `') AND expire_time <= now()
+			UNION ALL
+			SELECT count(*), min(expire_time) FROM provision_destroy_permit
+			 WHERE status IN ('` + pc.PermitPending + `', '` + pc.PermitApproved + `') AND expire_time <= now()) q`},
+	}}
+}

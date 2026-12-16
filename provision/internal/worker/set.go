@@ -1,0 +1,59 @@
+// Package worker 把 biz 的后台用例包成 kratos 托管的循环（kit/loop）：租约清扫、未采纳状态的采纳、保留期清理。
+// 只随 engine 角色运行；角色门控在 server 装配层。
+package worker
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/lanyulei/reborn/backend/kit/kitconf"
+	"github.com/lanyulei/reborn/backend/kit/loop"
+	"github.com/lanyulei/reborn/backend/provision/internal/biz"
+	"github.com/lanyulei/reborn/backend/provision/internal/conf"
+
+	"github.com/google/wire"
+)
+
+// ProviderSet is worker providers.
+var ProviderSet = wire.NewSet(NewSet)
+
+// Set engine 角色的全部后台循环。
+type Set struct {
+	// Engine 租约清扫与未采纳状态的采纳（每个实例都跑，语句幂等）、保留期清理（advisory lock 选主）。
+	Engine []*loop.Loop
+}
+
+// conf.proto 注明的缺省值。
+const (
+	defaultSweepInterval = 5 * time.Second
+	defaultAdoptInterval = 5 * time.Second
+	defaultPurgeInterval = time.Hour
+	// lockPurge 保留期清理的选主锁键（仅引擎使用）。
+	lockPurge = "provision:purge"
+)
+
+// NewSet 构造循环并把 conf 参数（未设置或 ≤0 取缺省值）注入各用例。
+//
+// 租约清扫与采纳不选主：前者是单语句条件更新 + SKIP LOCKED，后者每份一个事务、SKIP LOCKED 取行并由栈行锁串行化，
+// 多实例并发执行结果一致，且任一实例存活即可及时处理。保留期清理是成批删除，选主只为省重复劳动（语句同样幂等）。
+func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, states *biz.StateUsecase, housekeep *biz.HousekeepUsecase,
+	locker loop.Locker, rec loop.Recorder, logger *slog.Logger,
+) *Set {
+	runners.WithOptions(biz.RunnerOptions{Lease: c.GetLease().AsDuration(), StopGrace: c.GetStopGrace().AsDuration()})
+	// log_retention：未设置取缺省，显式 0s = 永久保留（kitconf.Retention 的口径）。
+	// 启动后一个租约之内不清扫：给引擎停机期间仍在跑的节点留出续租的时间（失联的运行不会恢复，宁可晚判）。
+	housekeep.WithOptions(biz.HousekeepOptions{
+		LogRetention: kitconf.RetentionOr(c.GetLogRetention(), biz.DefaultLogRetention),
+		SweepGrace:   runners.Lease(),
+	})
+
+	purgeLeader := loop.NewLeader(lockPurge, locker, logger)
+	return &Set{Engine: []*loop.Loop{
+		loop.New("lease-sweep", kitconf.Dur(c.GetSweepInterval(), defaultSweepInterval), logger, rec, housekeep.SweepLeases),
+		loop.New("pending-adopt", kitconf.Dur(c.GetAdoptInterval(), defaultAdoptInterval), logger, rec, states.AdoptApproved),
+		loop.New("purge", kitconf.Dur(c.GetPurgeInterval(), defaultPurgeInterval), logger, rec, func(ctx context.Context) (int, error) {
+			return purgeLeader.Run(ctx, housekeep.Purge)
+		}),
+	}}
+}

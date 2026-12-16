@@ -1,0 +1,2 @@
+{"@level":"info","@message":"OpenTofu 1.13.11","@module":"tofu.ui","@timestamp":"2026-12-15T20:15:04.001048+08:00","tofu":"1.13.11","type":"version","ui":"1.2"}
+{"@level":"error","@message":"Error: Saved plan is stale","@module":"tofu.ui","@timestamp":"2026-12-15T20:15:04.005259+08:00","diagnostic":{"severity":"error","summary":"Saved plan is stale","detail":"The given plan file can no longer be applied because the state was changed by another operation after the plan was created."},"type":"diagnostic"}

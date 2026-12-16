@@ -166,7 +166,7 @@ func (s *KnowledgeService) Search(ctx context.Context, req *v1.SearchRequest) (*
 		return nil, err
 	}
 	res, err := s.search.Search(ctx, userID, searchSource(ctx), biz.SearchInput{
-		Query: req.GetQuery(), SpaceIDs: req.GetSpaceIds(), Tags: req.GetTags(), TopK: int(req.GetTopK()),
+		Query: req.GetQuery(), SpaceIDs: req.GetSpaceIds(), Tags: req.GetTags(), TopK: int(req.GetTopK()), Locale: req.GetLocale(),
 	})
 	if err != nil {
 		return nil, err
@@ -176,6 +176,7 @@ func (s *KnowledgeService) Search(ctx context.Context, req *v1.SearchRequest) (*
 		out.Items = append(out.Items, &v1.SearchHit{
 			DocumentId: h.DocumentID, Title: h.Title, SpaceId: h.SpaceID, SpaceName: h.SpaceName, ChunkSeq: h.Seq, HeadingPath: h.HeadingPath,
 			Snippet: h.Snippet, Section: h.Section, Score: h.Score, ReviewOverdue: h.ReviewOverdue, Citation: h.Citation(),
+			Source: h.Source, SourceRef: h.SourceRef,
 		})
 	}
 	return out, nil
@@ -600,7 +601,7 @@ func toProtoSpace(s *biz.Space) *v1.Space {
 	return &v1.Space{
 		Id: s.ID, Code: s.Code, Name: s.Name, Type: s.Type, Description: s.Description, Visibility: s.Visibility, OwnerId: s.OwnerID, OwnerName: s.OwnerName,
 		EmbeddingEnabled: s.EmbeddingEnabled, ReviewRequired: s.ReviewRequired, ReviewDays: s.ReviewDays, Level: s.Level, DocumentCount: s.DocumentCount,
-		CreateTime: timestamppb.New(s.CreateTime), UpdateTime: timestamppb.New(s.UpdateTime),
+		CreateTime: timestamppb.New(s.CreateTime), UpdateTime: timestamppb.New(s.UpdateTime), HelpLocale: s.HelpLocale,
 	}
 }
 

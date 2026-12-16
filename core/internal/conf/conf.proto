@@ -41,6 +41,34 @@ message Bootstrap {
   Cost cost = 15;
   // cmdb 资源管理域配置（环境字典的严格模式）；整段可省略。
   Cmdb cmdb = 16;
+  // provision 资源编排域配置（计划与许可的有效期、冷静期、计划守卫的阈值与受保护类型）；整段可省略，省略取缺省值。
+  Provision provision = 17;
+}
+
+// Provision 资源编排域（控制面）配置；每一项不配置或为零值都取缺省值。
+message Provision {
+  // plan_ttl 计划的有效期：生成后超过它未执行即过期。缺省 24h，范围 10 分钟到 7 天。
+  google.protobuf.Duration plan_ttl = 1;
+  // permit_ttl 销毁许可的缺省有效期（申请时可指定更短或更长，至多 7 天）。缺省 24h。
+  google.protobuf.Duration permit_ttl = 2;
+  // cooling 生产环境整栈销毁的冷静期：批准后过了它才执行，期间可撤回。缺省 30m；须小于 plan_ttl。
+  google.protobuf.Duration cooling = 3;
+  // run_timeout 运行的最长时限：到时节点先发中断、等收尾。缺省 2h，范围 1 分钟到 24 小时。
+  google.protobuf.Duration run_timeout = 4;
+  // blast_count 一次计划销毁或替换的资源数超过它即升级审批。缺省 5。
+  int32 blast_count = 5;
+  // blast_percent 栈内资源不少于 10 个时，一次计划销毁或替换的比例（百分数）超过它即升级审批。缺省 30。
+  int32 blast_percent = 6;
+  // warn_resources 计划执行后栈的资源数超过它给出提示。缺省 200。
+  int32 warn_resources = 7;
+  // max_resources 计划会新增资源、且执行后栈的资源数超过它即拦截。缺省 500。
+  int32 max_resources = 8;
+  // protected_types 有状态资源类型的平台内置清单（任何环境里都受保护）；不配置取内置缺省。
+  // 缺省清单里的类型名尚未逐个对照各 provider 的实际资源类型核实，上线前按所用 provider 的文档校对并在此覆盖。
+  repeated string protected_types = 9;
+  // deletion_guard_attrs 云上删除保护属性的名字：新建有状态资源时这些属性为 false 即提示（生产环境拦截）。
+  // 不配置取 deletion_protection、delete_protection。
+  repeated string deletion_guard_attrs = 10;
 }
 
 // Cmdb 资源管理域配置；整段可省略。
@@ -347,6 +375,20 @@ message Knowledge {
   }
   // rerank 重排服务（可选）。
   Rerank rerank = 5;
+  // HelpSync 是产品内置帮助文档同步进知识库的参数。帮助文档随前端发布，core 的后台循环 knowledge-help-sync
+  // 定时读前端产出的清单（{base_url}/help-kb/manifest.json），按内容摘要对账：新增的建档发布、改过的发布新版本、
+  // 已拿掉的下线。每种语言一个只读的托管空间；检索时只取当前界面语言的那一个。
+  message HelpSync {
+    // base_url 前端静态站点在内网的地址（如 http://frontend:8080），只取到协议、主机、端口与可选的路径前缀；
+    // 为空 = 不同步（已同步的内容保留）。这是部署方给的内部地址，不走 outbound 出站策略，也不跟随跳转。
+    string base_url = 1;
+    // interval 同步周期；缺省 10m，下限 1m。清单没有变化时一轮只有一次清单请求和几条查询。
+    google.protobuf.Duration interval = 2;
+    // timeout 单次请求超时；缺省 10s。
+    google.protobuf.Duration timeout = 3;
+  }
+  // help_sync 帮助文档同步（可选）。
+  HelpSync help_sync = 6;
 }
 
 // Oncall 是值班域配置；整段可省略（省略时各项取缺省值）。

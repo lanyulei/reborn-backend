@@ -13,6 +13,7 @@ var ProviderSet = wire.NewSet(
 	NewIngestUsecase,
 	wire.Struct(new(IndexDeps), "*"), NewIndexUsecase,
 	wire.Struct(new(GovernanceDeps), "*"), NewGovernanceUsecase,
+	wire.Struct(new(HelpSyncDeps), "*"), NewHelpSyncUsecase,
 	NewFileAccess,
 	wire.Bind(new(Retriever), new(*SearchUsecase)),
 )

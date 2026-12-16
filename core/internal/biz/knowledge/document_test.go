@@ -155,6 +155,26 @@ func (f *fakeDocumentRepo) ResetReviewNotified(_ context.Context, id string) err
 
 func (f *fakeDocumentRepo) PublishedIDs(context.Context, string) ([]string, error) { return nil, nil }
 
+// HelpRefs 复刻 data 层：某空间里来源为帮助文档的全部文档。
+func (f *fakeDocumentRepo) HelpRefs(_ context.Context, spaceID string) ([]*HelpDocRef, error) {
+	out := []*HelpDocRef{}
+	for _, d := range f.docs {
+		if d.SpaceID == spaceID && d.Source == SourceHelp {
+			out = append(out, &HelpDocRef{ID: d.ID, SourceRef: d.SourceRef, SourceHash: d.SourceHash, Status: d.Status})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeDocumentRepo) SetSourceHash(_ context.Context, id, hash string) error {
+	d, ok := f.docs[id]
+	if !ok {
+		return ErrDocumentNotFound
+	}
+	d.SourceHash = hash
+	return nil
+}
+
 func (f *fakeDocumentRepo) CountVisible(context.Context, bool, []string) (int64, error) {
 	return 0, nil
 }
@@ -197,15 +217,15 @@ func (f fakeChunkRepo) ListUnembedded(context.Context, string, string) ([]*Chunk
 	return f.unembedded, nil
 }
 func (fakeChunkRepo) SetEmbeddings(context.Context, []EmbeddingUpdate) error { return nil }
-func (fakeChunkRepo) FullText(context.Context, string, bool, []string, []string, int) ([]*ChunkHit, error) {
+func (fakeChunkRepo) FullText(context.Context, string, SearchScope, int) ([]*ChunkHit, error) {
 	return nil, nil
 }
 
-func (fakeChunkRepo) Vector(context.Context, []float32, string, bool, []string, []string, int) ([]*ChunkHit, error) {
+func (fakeChunkRepo) Vector(context.Context, []float32, string, SearchScope, int) ([]*ChunkHit, error) {
 	return nil, nil
 }
 
-func (fakeChunkRepo) Titles(context.Context, string, bool, []string, []string, int) ([]*DocHit, error) {
+func (fakeChunkRepo) Titles(context.Context, string, SearchScope, int) ([]*DocHit, error) {
 	return nil, nil
 }
 

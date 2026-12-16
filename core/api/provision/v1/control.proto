@@ -1,0 +1,265 @@
+syntax = "proto3";
+
+package provision.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
+
+// ProvisionControlService 资源编排的全局控制：暂停执行开关与恢复纪元。
+service ProvisionControlService {
+  // GetProvisionControl 查看全局控制状态。
+  rpc GetProvisionControl(GetProvisionControlRequest) returns (GetProvisionControlResponse) {
+    option (system.v1.perm) = "provision.control.get";
+    option (google.api.http) = {get: "/api/v1/provision/control"};
+    option (system.v1.title) = "查看编排全局控制";
+  }
+  // PauseProvision 全局暂停：不再派发会改动云上资源的运行，已在执行的不受影响，只读核对照常。
+  rpc PauseProvision(PauseProvisionRequest) returns (PauseProvisionResponse) {
+    option (system.v1.perm) = "provision.control.pause";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/control:pause"
+      body: "*"
+    };
+    option (system.v1.title) = "暂停编排执行";
+  }
+  // ResumeProvision 解除全局暂停。
+  rpc ResumeProvision(ResumeProvisionRequest) returns (ResumeProvisionResponse) {
+    option (system.v1.perm) = "provision.control.resume";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/control:resume"
+      body: "*"
+    };
+    option (system.v1.title) = "恢复编排执行";
+  }
+  // DeclareProvisionRecovery 声明「数据库刚从备份恢复」：恢复纪元加一，全部未执行的计划与销毁许可作废、排队中的
+  // 运行撤销，全部有状态的栈进入「需要核对」，逐个核对通过后才能再变更。须原样输入确认文字 RECOVER。
+  rpc DeclareProvisionRecovery(DeclareProvisionRecoveryRequest) returns (DeclareProvisionRecoveryResponse) {
+    option (system.v1.perm) = "provision.control.declare_recovery";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/control:declare-recovery"
+      body: "*"
+    };
+    option (system.v1.title) = "声明编排灾难恢复";
+  }
+}
+
+// ProvisionPendingStateService 未采纳状态：状态写入失败或不被接受时节点取回的最终状态，由人审核后决定是否采纳。
+// 任何接口都不返回状态内容。
+service ProvisionPendingStateService {
+  // ListProvisionPendingStates 分页查询未采纳状态。
+  rpc ListProvisionPendingStates(ListProvisionPendingStatesRequest) returns (ListProvisionPendingStatesResponse) {
+    option (system.v1.perm) = "provision.pending_state.list";
+    option (google.api.http) = {get: "/api/v1/provision/pending-state"};
+    option (system.v1.title) = "查询未采纳状态";
+  }
+  // GetProvisionPendingState 查看未采纳状态（只有元数据）。
+  rpc GetProvisionPendingState(GetProvisionPendingStateRequest) returns (GetProvisionPendingStateResponse) {
+    option (system.v1.perm) = "provision.pending_state.get";
+    option (google.api.http) = {get: "/api/v1/provision/pending-state/{id}"};
+    option (system.v1.title) = "查看未采纳状态";
+  }
+  // ApproveProvisionPendingState 批准采纳：之后由执行引擎写入为新的状态版本。
+  rpc ApproveProvisionPendingState(ApproveProvisionPendingStateRequest) returns (ApproveProvisionPendingStateResponse) {
+    option (system.v1.perm) = "provision.pending_state.approve";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/pending-state/{id}:approve"
+      body: "*"
+    };
+    option (system.v1.title) = "批准采纳未采纳状态";
+  }
+  // DiscardProvisionPendingState 放弃这份未采纳状态。
+  rpc DiscardProvisionPendingState(DiscardProvisionPendingStateRequest) returns (DiscardProvisionPendingStateResponse) {
+    option (system.v1.perm) = "provision.pending_state.discard";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/pending-state/{id}:discard"
+      body: "*"
+    };
+    option (system.v1.title) = "放弃未采纳状态";
+  }
+}
+
+// ProvisionControl 全局控制状态。
+message ProvisionControl {
+  // paused 是否全局暂停。
+  bool paused = 1;
+  // pause_reason 暂停原因。
+  string pause_reason = 2;
+  // pause_user 最近一次开关暂停的用户 ID。
+  string pause_user = 3;
+  // pause_time 最近一次开关暂停的时间。
+  google.protobuf.Timestamp pause_time = 4;
+  // recovery_epoch 恢复纪元。
+  int32 recovery_epoch = 5;
+  // recovery_user 最近一次声明恢复的用户 ID。
+  string recovery_user = 6;
+  // recovery_time 最近一次声明恢复的时间。
+  google.protobuf.Timestamp recovery_time = 7;
+}
+
+// GetProvisionControlRequest 查看全局控制请求。
+message GetProvisionControlRequest {}
+
+// GetProvisionControlResponse 查看全局控制响应。
+message GetProvisionControlResponse {
+  // control 全局控制状态。
+  ProvisionControl control = 1;
+}
+
+// PauseProvisionRequest 全局暂停请求。
+message PauseProvisionRequest {
+  // reason 暂停原因，必填。
+  string reason = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+}
+
+// PauseProvisionResponse 全局暂停响应。
+message PauseProvisionResponse {
+  // control 全局控制状态。
+  ProvisionControl control = 1;
+}
+
+// ResumeProvisionRequest 解除全局暂停请求。
+message ResumeProvisionRequest {}
+
+// ResumeProvisionResponse 解除全局暂停响应。
+message ResumeProvisionResponse {
+  // control 全局控制状态。
+  ProvisionControl control = 1;
+}
+
+// DeclareProvisionRecoveryRequest 声明恢复请求。
+message DeclareProvisionRecoveryRequest {
+  // confirm 确认文字，须为 RECOVER。
+  string confirm = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  // expect_epoch 声明前看到的恢复纪元：与当前值不一致返回 409（防止重复点击连加两次）。
+  int32 expect_epoch = 2 [(buf.validate.field).int32.gte = 0];
+}
+
+// DeclareProvisionRecoveryResponse 声明恢复响应。
+message DeclareProvisionRecoveryResponse {
+  // control 全局控制状态。
+  ProvisionControl control = 1;
+}
+
+// ProvisionPendingState 未采纳状态的元数据。
+message ProvisionPendingState {
+  // id 唯一标识。
+  string id = 1;
+  // stack_id 所属栈。
+  string stack_id = 2;
+  // run_id 来源运行。
+  string run_id = 3;
+  // status 状态：pending=待审核 approved=已批准采纳 adopted=已采纳 discarded=已放弃 failed=采纳失败。
+  string status = 4;
+  // reason 没有被直接采纳的原因（或采纳失败的原因）。
+  string reason = 5;
+  // lineage 状态文件的谱系标识。
+  string lineage = 6;
+  // executor_serial 状态文件内执行器自己的序号。
+  int64 executor_serial = 7;
+  // sha256 状态文件明文的 SHA-256。
+  string sha256 = 8;
+  // size 状态文件明文的字节数。
+  int32 size = 9;
+  // resource_count 资源实例数。
+  int32 resource_count = 10;
+  // review_user 审核人用户 ID。
+  string review_user = 11;
+  // review_note 审核说明。
+  string review_note = 12;
+  // review_time 审核时间。
+  google.protobuf.Timestamp review_time = 13;
+  // create_time 入库时间。
+  google.protobuf.Timestamp create_time = 14;
+}
+
+// ListProvisionPendingStatesRequest 分页查询未采纳状态请求。
+message ListProvisionPendingStatesRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // stack_id 按栈筛选，可选。
+  optional string stack_id = 3 [(buf.validate.field).string.uuid = true];
+  // status 按状态筛选，可选。
+  optional string status = 4 [(buf.validate.field).string = {
+    in: [
+      "pending",
+      "approved",
+      "adopted",
+      "discarded",
+      "failed"
+    ]
+  }];
+}
+
+// ListProvisionPendingStatesResponse 分页查询未采纳状态响应。
+message ListProvisionPendingStatesResponse {
+  // items 当前页数据。
+  repeated ProvisionPendingState items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetProvisionPendingStateRequest 查看未采纳状态请求。
+message GetProvisionPendingStateRequest {
+  // id 唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionPendingStateResponse 查看未采纳状态响应。
+message GetProvisionPendingStateResponse {
+  // pending_state 未采纳状态。
+  ProvisionPendingState pending_state = 1;
+}
+
+// ApproveProvisionPendingStateRequest 批准采纳请求。
+message ApproveProvisionPendingStateRequest {
+  // id 唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // note 审核说明，必填。
+  string note = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// ApproveProvisionPendingStateResponse 批准采纳响应。
+message ApproveProvisionPendingStateResponse {
+  // pending_state 审核后的未采纳状态。
+  ProvisionPendingState pending_state = 1;
+}
+
+// DiscardProvisionPendingStateRequest 放弃请求。
+message DiscardProvisionPendingStateRequest {
+  // id 唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // note 审核说明，必填。
+  string note = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// DiscardProvisionPendingStateResponse 放弃响应。
+message DiscardProvisionPendingStateResponse {
+  // pending_state 审核后的未采纳状态。
+  ProvisionPendingState pending_state = 1;
+}

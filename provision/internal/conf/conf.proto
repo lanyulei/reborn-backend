@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+package conf;
+
+import "google/protobuf/duration.proto";
+import "kitconf/common.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/provision/internal/conf;conf";
+
+// Bootstrap 是资源编排执行引擎 / 执行节点启动配置的根结构，对应 configs/*.yaml。
+message Bootstrap {
+  // server HTTP 监听与角色（engine / runner）。
+  Server server = 1;
+  // data 数据层资源配置（仅 engine 角色使用：与 core 同库，provision_engine_role 成员账号）。
+  Data data = 2;
+  // engine 执行引擎参数（仅 engine 角色）。
+  Engine engine = 3;
+  // runner 执行节点参数（仅 runner 角色）。
+  Runner runner = 4;
+  // notify 凭据加解密主密钥（仅 engine 角色；与 core notify.master.key 同一密钥）。
+  Notify notify = 5;
+}
+
+// Server 是监听与角色配置。
+message Server {
+  // RunnerAPI 是引擎面向执行节点的协议监听（kit/provisioncontract 的路径），仅 engine 角色启动。
+  message RunnerAPI {
+    // network 监听网络类型，如 tcp；留空使用默认值。
+    string network = 1;
+    // addr 监听地址，缺省 0.0.0.0:8101。
+    string addr = 2;
+    // timeout 单个请求的处理超时，缺省 60s（状态文件与计划文件至多 32MiB，要解析、压缩、加密并写库）。
+    google.protobuf.Duration timeout = 3;
+    // cert_file / key_file TLS 证书与私钥文件（PEM），须成对。
+    string cert_file = 4;
+    string key_file = 5;
+    // allow_plaintext 没有证书时允许明文监听（仅限开发，或已有外层 TLS 终结）。缺省 false：没有证书又没有显式
+    // 放行即启动失败——该端口上传输节点接入令牌、云凭据明文与状态文件。
+    bool allow_plaintext = 6;
+  }
+  // http 健康检查 / 指标监听。
+  kitconf.HTTP http = 1;
+  // runner 执行节点协议监听。
+  RunnerAPI runner = 2;
+  // roles 启用的角色：engine / runner；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
+  repeated string roles = 3;
+}
+
+// Data 是数据层资源配置；密钥类字段一律从环境变量注入。
+message Data {
+  // database 数据库配置。
+  kitconf.Database database = 1;
+}
+
+// Engine 是执行引擎参数。全部 Duration 采用 protojson 秒格式（如 5s）；
+// 未设置或 ≤0 的时长取各字段注明的缺省值（log_retention 的 0 另有含义）。
+message Engine {
+  // lease 运行租约（也是栈锁的租约）：节点须在此间隔内至少上报一次，到期未续即判定节点失联
+  // （运行置为结果未知，绝不重派）。缺省 60s，下限 10s。
+  google.protobuf.Duration lease = 1;
+  // sweep_interval 租约清扫周期。缺省 5s。
+  google.protobuf.Duration sweep_interval = 2;
+  // log_retention 运行日志与进度事件的保留期：已结束的运行超过保留期的日志块、事件分批删除。
+  // 未设置缺省 90d（7776000s）；显式设为 0s = 永久保留。状态版本不随它清理。
+  google.protobuf.Duration log_retention = 3;
+  // purge_interval 保留期清理周期（日志、事件、已结束计划的计划文件）。缺省 1h。
+  google.protobuf.Duration purge_interval = 4;
+  // stop_grace 节点收尾宽限：运行的最迟结束时间 = 开始时间 + 运行时限 + 它；节点失联后，栈在这个时刻之前
+  // 不允许任何会写状态的运行。须不小于执行节点配置的 stop_grace。缺省 5min（300s）。
+  google.protobuf.Duration stop_grace = 5;
+  // adopt_interval 「已批准的未采纳状态」写入为状态版本的轮询周期。缺省 5s。
+  google.protobuf.Duration adopt_interval = 6;
+}
+
+// Runner 是执行节点参数。执行节点不连接数据库、不持有主密钥；接入令牌经环境变量注入。
+// 本结构先行声明，供执行节点（internal/runner）实现时使用与扩展。
+message Runner {
+  // engine_url 引擎的执行节点协议地址，如 https://provision-engine.internal:8101。runner 角色必填。
+  string engine_url = 1;
+  // token 接入令牌（<节点 ID>.<密钥>，在管理面创建 / 重置节点时得到）；经 REBORN_PROVISION_RUNNER_TOKEN 注入。
+  string token = 2;
+  // capacity 可同时执行的运行数。
+  int32 capacity = 3;
+  // workdir 工作目录：每次运行在其下建一个私有子目录，结束即删。runner 角色必填。
+  string workdir = 4;
+  // executor_path 执行器（OpenTofu）可执行文件路径；留空 = 按名称在 PATH 中查找。
+  string executor_path = 5;
+  // drain_timeout 进程停止时等待在途运行自行结束的时长（排空，不中断执行中的运行）。
+  google.protobuf.Duration drain_timeout = 6;
+  // stop_grace 停止一次运行时，向执行器发中断之后等它收尾的宽限期，到了才强制结束。
+  google.protobuf.Duration stop_grace = 7;
+  // allow_no_container 没有容器运行时的时候允许直接以子进程运行执行器（仅限开发）。缺省 false。
+  bool allow_no_container = 8;
+  // container_runtime 容器运行时的可执行文件（如 docker / podman / nerdctl）；留空 = 自动查找。
+  string container_runtime = 9;
+  // container_image 执行镜像（内含执行器与白名单 provider），建议按摘要固定。
+  string container_image = 10;
+  // ca_file 校验引擎 TLS 证书的 CA 文件（PEM）；留空使用系统根证书。
+  string ca_file = 11;
+  // insecure_skip_verify 跳过引擎 TLS 证书校验（仅限开发）。
+  bool insecure_skip_verify = 12;
+  // poll_interval 没有任务时的领取轮询周期。
+  google.protobuf.Duration poll_interval = 13;
+  // heartbeat_interval 心跳周期。
+  google.protobuf.Duration heartbeat_interval = 14;
+  // provider_mirror 执行器眼里的 provider 文件系统镜像目录（容器方式下是镜像里的路径）；留空 = 不写安装配置。
+  string provider_mirror = 15;
+  // container_network 容器的网络；container_memory 容器的内存上限；container_pids_limit 容器的进程数上限。
+  string container_network = 16;
+  string container_memory = 17;
+  int32 container_pids_limit = 18;
+  // proxy_listen 容器方式下状态转发口监听的本机 IP；proxy_advertise 容器里访问转发口用的主机名或 IP。
+  string proxy_listen = 19;
+  string proxy_advertise = 20;
+}
+
+// Notify 是凭据加解密配置（复用通知域主密钥：云凭据与敏感变量由 core 用同一密钥加密）。
+message Notify {
+  // master 主密钥。
+  kitconf.Master master = 1;
+}

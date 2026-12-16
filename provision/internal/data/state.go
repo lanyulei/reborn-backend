@@ -1,0 +1,267 @@
+package data
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/provision/internal/biz"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var (
+	_ biz.StateRepo   = (*stateRepo)(nil)
+	_ biz.PlanRepo    = (*stateRepo)(nil)
+	_ biz.PendingRepo = (*stateRepo)(nil)
+)
+
+// ukStateVersionSerial 状态版本的序号唯一索引：两次并发写入撞上同一序号时的最后一道防线。
+const ukStateVersionSerial = "uk_provision_state_version_serial"
+
+// stateRepo 状态版本、资源清单、未采纳状态的读写，以及计划变更集的只读访问。
+type stateRepo struct {
+	data *Data
+}
+
+// NewStateRepo new a stateRepo.
+func NewStateRepo(data *Data) *stateRepo { return &stateRepo{data: data} }
+
+// Snapshot implements biz.StateRepo：一条语句读运行、它的栈与栈当前状态版本的元数据（同一快照，互相一致）。
+func (r *stateRepo) Snapshot(ctx context.Context, runID string) (*biz.StateContext, error) {
+	sc := &biz.StateContext{}
+	var (
+		execSerial *int64
+		sum        *string
+	)
+	err := r.data.Pool.QueryRow(ctx, `
+		SELECT r.status, r.kind, COALESCE(r.runner_id::text, ''), COALESCE(r.lease_token, ''), r.base_serial,
+		       COALESCE(r.plan_id::text, ''),
+		       s.id::text, COALESCE(s.lock_run_id::text, ''), s.lock_token,
+		       s.lock_until IS NOT NULL AND s.lock_until > now(), s.state_serial, s.state_lineage,
+		       v.executor_serial, v.sha256
+		FROM provision_run r
+		JOIN provision_stack s ON s.id = r.stack_id
+		LEFT JOIN provision_state_version v ON v.stack_id = s.id AND v.serial = s.state_serial
+		WHERE r.id = $1`, runID,
+	).Scan(&sc.RunStatus, &sc.Kind, &sc.RunnerID, &sc.LeaseToken, &sc.BaseSerial, &sc.PlanID,
+		&sc.StackID, &sc.LockRunID, &sc.LockToken, &sc.LockLive, &sc.StateSerial, &sc.Lineage,
+		&execSerial, &sum)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query state context: %w", err)
+	}
+	if execSerial != nil && sum != nil {
+		sc.Current = &biz.VersionMeta{ExecutorSerial: *execSerial, SHA256: *sum}
+	}
+	return sc, nil
+}
+
+// Version implements biz.StateRepo.
+func (r *stateRepo) Version(ctx context.Context, stackID string, serial int64) (*biz.Blob, error) {
+	b := &biz.Blob{}
+	err := r.data.Pool.QueryRow(ctx, `
+		SELECT sha256, size::bigint, content FROM provision_state_version
+		WHERE stack_id = $1 AND serial = $2`, stackID, serial,
+	).Scan(&b.SHA256, &b.Size, &b.Content)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query state version: %w", err)
+	}
+	return b, nil
+}
+
+// Commit implements biz.StateRepo。栈行锁把同一个栈的状态写入串行化；锁内复核「栈锁仍在这次运行手里、围栏令牌
+// 是当前值、租约未过期」与「状态序号还是核对时看到的那个」，两者都成立才追加版本。
+func (r *stateRepo) Commit(ctx context.Context, c biz.StateCommit) error {
+	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		var (
+			held   bool
+			serial int64
+		)
+		err := tx.QueryRow(ctx, `
+			SELECT lock_run_id IS NOT DISTINCT FROM $2::uuid AND lock_token = $3 AND lock_until IS NOT NULL AND lock_until > now(),
+			       state_serial
+			FROM provision_stack WHERE id = $1 FOR UPDATE`, c.StackID, c.RunID, c.Fence,
+		).Scan(&held, &serial)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return biz.ErrLeaseLost
+		}
+		if err != nil {
+			return fmt.Errorf("lock stack: %w", err)
+		}
+		if !held {
+			return biz.ErrLeaseLost
+		}
+		if serial != c.ExpectSerial {
+			return biz.ErrStateConflict
+		}
+		return writeVersion(ctx, tx, c.StackID, c.RunID, serial+1, &c.Version)
+	})
+}
+
+// writeVersion 追加一个状态版本并让栈指向它：插入版本行、更新栈的序号 / 谱系 / 资源数、整体重写资源清单。
+// 调用方须已持有栈行锁。runID 为空 = 不是某次运行写入的（采纳未采纳状态）。撞上序号唯一索引返回 biz.ErrStateConflict。
+func writeVersion(ctx context.Context, tx pgx.Tx, stackID, runID string, serial int64, v *biz.NewVersion) error {
+	count := len(v.Resources)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO provision_state_version
+			(id, stack_id, serial, executor_serial, lineage, sha256, size, resource_count, outputs, content, run_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)`,
+		v.ID, stackID, serial, v.ExecutorSerial, v.Lineage, v.SHA256, v.Size, count, string(v.Outputs), v.Content,
+		dbx.NilIfEmpty(runID)); err != nil {
+		if dbx.IsUniqueViolation(err, ukStateVersionSerial) {
+			return biz.ErrStateConflict
+		}
+		return fmt.Errorf("insert state version: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE provision_stack SET state_serial = $2, state_lineage = $3, resource_count = $4, update_time = now()
+		WHERE id = $1`, stackID, serial, v.Lineage, count); err != nil {
+		return fmt.Errorf("update stack state serial: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM provision_stack_resource WHERE stack_id = $1`, stackID); err != nil {
+		return fmt.Errorf("clear stack resources: %w", err)
+	}
+	if count == 0 {
+		return nil
+	}
+	addrs, types, providers, ids := make([]string, count), make([]string, count), make([]string, count), make([]string, count)
+	for i := range v.Resources {
+		res := &v.Resources[i]
+		addrs[i], types[i], providers[i], ids[i] = res.Address, res.Type, res.Provider, res.ExternalID
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO provision_stack_resource (stack_id, address, type, provider, external_id)
+		SELECT $1, u.address, u.type, u.provider, u.external_id
+		FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) AS u(address, type, provider, external_id)`,
+		stackID, addrs, types, providers, ids); err != nil {
+		return fmt.Errorf("insert stack resources: %w", err)
+	}
+	return nil
+}
+
+// ChangeSet implements biz.PlanRepo.
+func (r *stateRepo) ChangeSet(ctx context.Context, planID string) ([]byte, error) {
+	var raw []byte
+	err := r.data.Pool.QueryRow(ctx, `SELECT changeset FROM provision_plan WHERE id = $1`, planID).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query plan change set: %w", err)
+	}
+	return raw, nil
+}
+
+// PendingRun implements biz.PendingRepo。接收期按数据库时钟：开始后 24 小时内，或运行的最迟结束时间后 1 小时内，
+// 取较晚者（时限接近 24 小时的运行收尾时也来得及交回最终状态）。
+func (r *stateRepo) PendingRun(ctx context.Context, runID string) (*biz.PendingRun, error) {
+	p := &biz.PendingRun{}
+	err := r.data.Pool.QueryRow(ctx, `
+		SELECT stack_id::text, COALESCE(runner_id::text, ''), COALESCE(lease_token, ''),
+		       start_time IS NOT NULL
+		         AND now() < GREATEST(start_time + interval '24 hours', deadline_time + interval '1 hour')
+		FROM provision_run WHERE id = $1`, runID,
+	).Scan(&p.StackID, &p.RunnerID, &p.LeaseToken, &p.Open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query run: %w", err)
+	}
+	return p, nil
+}
+
+// SavePending implements biz.PendingRepo：(run_id, sha256) 唯一，重复入库是空操作。
+func (r *stateRepo) SavePending(ctx context.Context, p biz.PendingState) error {
+	if _, err := r.data.Pool.Exec(ctx, `
+		INSERT INTO provision_pending_state
+			(id, stack_id, run_id, reason, lineage, executor_serial, sha256, size, resource_count, content)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (run_id, sha256) DO NOTHING`,
+		p.ID, p.StackID, p.RunID, p.Reason, p.Lineage, p.ExecutorSerial, p.SHA256, p.Size, p.ResourceCount, p.Content); err != nil {
+		return fmt.Errorf("insert pending state: %w", err)
+	}
+	return nil
+}
+
+// AdoptNext implements biz.PendingRepo。一个事务：选一份已批准采纳的未采纳状态（FOR UPDATE OF p SKIP LOCKED，
+// 多实例不会取到同一份；栈此刻有锁或有在途运行的不选，不占着队首）→ 锁栈行并复核 → decide → 落库。
+// 锁的顺序是先未采纳状态行、再栈行；其它路径不会在持有栈行锁时去锁未采纳状态行。
+func (r *stateRepo) AdoptNext(ctx context.Context, skip []string, decide func(a biz.Adoption) (biz.AdoptDecision, error)) (id string, found bool, err error) {
+	err = dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		a := biz.Adoption{}
+		err := tx.QueryRow(ctx, `
+			SELECT p.id::text, p.stack_id::text, p.sha256, p.content
+			FROM provision_pending_state p
+			JOIN provision_stack s ON s.id = p.stack_id
+			WHERE p.status = `+sqlApproved+` AND NOT (p.id = ANY($1::uuid[]))
+			  AND s.lock_run_id IS NULL AND s.active_run_id IS NULL AND s.delete_time IS NULL
+			ORDER BY p.review_time NULLS FIRST, p.id
+			LIMIT 1
+			FOR UPDATE OF p SKIP LOCKED`, dbx.TextArray(skip),
+		).Scan(&a.ID, &a.StackID, &a.SHA256, &a.Content)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("select approved pending state: %w", err)
+		}
+		id, found = a.ID, true
+
+		var (
+			free       bool
+			execSerial *int64
+			sum        *string
+		)
+		if err := tx.QueryRow(ctx, `
+			SELECT lock_run_id IS NULL AND active_run_id IS NULL AND delete_time IS NULL, state_serial, state_lineage
+			FROM provision_stack WHERE id = $1 FOR UPDATE`, a.StackID,
+		).Scan(&free, &a.StateSerial, &a.Lineage); err != nil {
+			return fmt.Errorf("lock stack: %w", err)
+		}
+		if !free {
+			return nil // 选行之后栈又被占用：这一份留待下轮
+		}
+		err = tx.QueryRow(ctx, `
+			SELECT executor_serial, sha256 FROM provision_state_version WHERE stack_id = $1 AND serial = $2`,
+			a.StackID, a.StateSerial).Scan(&execSerial, &sum)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return fmt.Errorf("query current state version: %w", err)
+		default:
+			a.Current = &biz.VersionMeta{ExecutorSerial: *execSerial, SHA256: *sum}
+		}
+
+		d, err := decide(a)
+		if err != nil {
+			return err
+		}
+		status := sqlAdopted
+		if d.Version == nil && d.Fail != "" {
+			status = sqlAdoptFail
+		}
+		if d.Version != nil {
+			if err := writeVersion(ctx, tx, a.StackID, "", a.StateSerial+1, d.Version); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE provision_pending_state SET status = `+status+`, reason = CASE WHEN $2 <> '' THEN $2 ELSE reason END
+			WHERE id = $1`, a.ID, d.Fail); err != nil {
+			return fmt.Errorf("settle pending state: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return id, found, nil
+}

@@ -57,6 +57,7 @@ UNITS=(
   "core|./internal/data/file"
   "ai|./internal/data/..."
   "job|./internal/data/..."
+  "provision|./internal/data/..."
   "core|./internal/data"
 )
 

@@ -57,7 +57,10 @@ type Space struct {
 	// create_time 创建时间。
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	// update_time 更新时间。
-	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	// help_locale 非空表示这是产品内置帮助文档的托管空间，值为它的语言（如 zh-CN）：内容由系统从帮助文档同步，
+	// 任何人（含超级管理员）对它至多只读，level 恒不超过 1。空 = 普通空间。
+	HelpLocale    string `protobuf:"bytes,16,opt,name=help_locale,json=helpLocale,proto3" json:"help_locale,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -195,6 +198,13 @@ func (x *Space) GetUpdateTime() *timestamppb.Timestamp {
 		return x.UpdateTime
 	}
 	return nil
+}
+
+func (x *Space) GetHelpLocale() string {
+	if x != nil {
+		return x.HelpLocale
+	}
+	return ""
 }
 
 // AclEntry 空间访问控制条目。
@@ -1094,9 +1104,9 @@ type Document struct {
 	Summary string `protobuf:"bytes,11,opt,name=summary,proto3" json:"summary,omitempty"`
 	// tags 标签。
 	Tags []string `protobuf:"bytes,12,rep,name=tags,proto3" json:"tags,omitempty"`
-	// source 来源：manual 手写 / import 导入 / assistant 助手沉淀 / postmortem 复盘归档。
+	// source 来源：manual 手写 / import 导入 / assistant 助手沉淀 / postmortem 复盘归档 / help 产品内置帮助文档（系统同步，只读）。
 	Source string `protobuf:"bytes,13,opt,name=source,proto3" json:"source,omitempty"`
-	// source_ref 来源引用（文件 ID / 会话 ID / 故障 ID）。
+	// source_ref 来源引用（文件 ID / 会话 ID / 故障 ID；help 为帮助页的文档标识，如 guide/knowledge-overview）。
 	SourceRef string `protobuf:"bytes,14,opt,name=source_ref,json=sourceRef,proto3" json:"source_ref,omitempty"`
 	// owner_id 负责人。
 	OwnerId string `protobuf:"bytes,15,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
@@ -1457,7 +1467,10 @@ type SearchRequest struct {
 	// tags 限定标签（任一命中）。
 	Tags []string `protobuf:"bytes,3,rep,name=tags,proto3" json:"tags,omitempty"`
 	// top_k 返回条数，1-20；缺省 5。
-	TopK          int32 `protobuf:"varint,4,opt,name=top_k,json=topK,proto3" json:"top_k,omitempty"`
+	TopK int32 `protobuf:"varint,4,opt,name=top_k,json=topK,proto3" json:"top_k,omitempty"`
+	// locale 提问者使用的界面语言（zh-CN / zh-TW / en-US / ja-JP / ko-KR）。产品内置帮助文档每种语言各有一份，
+	// 检索只返回这一种语言的；不填按 zh-CN。只影响帮助文档，用户自己写的文档不分语言、照常全部参与检索。
+	Locale        string `protobuf:"bytes,5,opt,name=locale,proto3" json:"locale,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1520,6 +1533,13 @@ func (x *SearchRequest) GetTopK() int32 {
 	return 0
 }
 
+func (x *SearchRequest) GetLocale() string {
+	if x != nil {
+		return x.Locale
+	}
+	return ""
+}
+
 // SearchHit 一条检索命中。
 type SearchHit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1544,7 +1564,11 @@ type SearchHit struct {
 	// review_overdue 文档是否超期未复审。
 	ReviewOverdue bool `protobuf:"varint,10,opt,name=review_overdue,json=reviewOverdue,proto3" json:"review_overdue,omitempty"`
 	// citation 引用标记：[kb:<document_id>#<chunk_seq>]，回答时原样引用。
-	Citation      string `protobuf:"bytes,11,opt,name=citation,proto3" json:"citation,omitempty"`
+	Citation string `protobuf:"bytes,11,opt,name=citation,proto3" json:"citation,omitempty"`
+	// source 文档来源（同 Document.source）；help 表示命中的是产品内置帮助文档。
+	Source string `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
+	// source_ref 来源引用（同 Document.source_ref）；source 为 help 时是帮助页的文档标识，页面据此链接到 /help/<source_ref>。
+	SourceRef     string `protobuf:"bytes,13,opt,name=source_ref,json=sourceRef,proto3" json:"source_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1652,6 +1676,20 @@ func (x *SearchHit) GetReviewOverdue() bool {
 func (x *SearchHit) GetCitation() string {
 	if x != nil {
 		return x.Citation
+	}
+	return ""
+}
+
+func (x *SearchHit) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *SearchHit) GetSourceRef() string {
+	if x != nil {
+		return x.SourceRef
 	}
 	return ""
 }
@@ -5309,7 +5347,7 @@ var File_knowledge_v1_knowledge_proto protoreflect.FileDescriptor
 
 const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\n" +
-	"\x1cknowledge/v1/knowledge.proto\x12\fknowledge.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xfd\x03\n" +
+	"\x1cknowledge/v1/knowledge.proto\x12\fknowledge.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\x9e\x04\n" +
 	"\x05Space\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x12\x12\n" +
@@ -5332,7 +5370,9 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\vcreate_time\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"\xb6\x01\n" +
+	"updateTime\x12\x1f\n" +
+	"\vhelp_locale\x18\x10 \x01(\tR\n" +
+	"helpLocale\"\xb6\x01\n" +
 	"\bAclEntry\x12=\n" +
 	"\fsubject_type\x18\x01 \x01(\tB\x1a\xbaH\x17r\x15R\x04roleR\x04userR\amachineR\vsubjectType\x12'\n" +
 	"\n" +
@@ -5451,14 +5491,15 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\vtarget_name\x18\x04 \x01(\tR\n" +
 	"targetName\x12;\n" +
 	"\vcreate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xa3\x01\n" +
+	"createTime\"\xed\x01\n" +
 	"\rSearchRequest\x12 \n" +
 	"\x05query\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xf4\x03R\x05query\x12,\n" +
 	"\tspace_ids\x18\x02 \x03(\tB\x0f\xbaH\f\x92\x01\t\x10\x14\"\x05r\x03\xb0\x01\x01R\bspaceIds\x12\"\n" +
 	"\x04tags\x18\x03 \x03(\tB\x0e\xbaH\v\x92\x01\b\x10\n" +
 	"\"\x04r\x02\x18 R\x04tags\x12\x1e\n" +
-	"\x05top_k\x18\x04 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x14(\x00R\x04topK\"\xc9\x02\n" +
+	"\x05top_k\x18\x04 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x14(\x00R\x04topK\x12H\n" +
+	"\x06locale\x18\x05 \x01(\tB0\xbaH-r+\x18\x102'^([a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2})?$R\x06locale\"\x80\x03\n" +
 	"\tSearchHit\x12\x1f\n" +
 	"\vdocument_id\x18\x01 \x01(\tR\n" +
 	"documentId\x12\x14\n" +
@@ -5473,7 +5514,10 @@ const file_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\x05score\x18\t \x01(\x01R\x05score\x12%\n" +
 	"\x0ereview_overdue\x18\n" +
 	" \x01(\bR\rreviewOverdue\x12\x1a\n" +
-	"\bcitation\x18\v \x01(\tR\bcitation\"\xa0\x01\n" +
+	"\bcitation\x18\v \x01(\tR\bcitation\x12\x16\n" +
+	"\x06source\x18\f \x01(\tR\x06source\x12\x1d\n" +
+	"\n" +
+	"source_ref\x18\r \x01(\tR\tsourceRef\"\xa0\x01\n" +
 	"\x0eSearchResponse\x12-\n" +
 	"\x05items\x18\x01 \x03(\v2\x17.knowledge.v1.SearchHitR\x05items\x12\x1a\n" +
 	"\bdegraded\x18\x02 \x01(\bR\bdegraded\x12\"\n" +

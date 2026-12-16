@@ -1,0 +1,340 @@
+syntax = "proto3";
+
+package provision.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
+
+// ProvisionTemplateService 资源模板：一个模块的登记，内容在不可变的版本里（只增不改不删）。
+service ProvisionTemplateService {
+  // ListProvisionTemplates 分页查询模板。
+  rpc ListProvisionTemplates(ListProvisionTemplatesRequest) returns (ListProvisionTemplatesResponse) {
+    option (system.v1.perm) = "provision.template.list";
+    option (google.api.http) = {get: "/api/v1/provision/template"};
+    option (system.v1.title) = "查询资源模板";
+  }
+  // GetProvisionTemplate 查看模板。
+  rpc GetProvisionTemplate(GetProvisionTemplateRequest) returns (GetProvisionTemplateResponse) {
+    option (system.v1.perm) = "provision.template.get";
+    option (google.api.http) = {get: "/api/v1/provision/template/{id}"};
+    option (system.v1.title) = "查看资源模板";
+  }
+  // CreateProvisionTemplate 新建模板（不含内容，内容经 CreateProvisionTemplateVersion 登记）。
+  rpc CreateProvisionTemplate(CreateProvisionTemplateRequest) returns (CreateProvisionTemplateResponse) {
+    option (system.v1.perm) = "provision.template.create";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/template"
+      body: "*"
+    };
+    option (system.v1.title) = "新建资源模板";
+  }
+  // UpdateProvisionTemplate 编辑模板（整体替换）。
+  rpc UpdateProvisionTemplate(UpdateProvisionTemplateRequest) returns (UpdateProvisionTemplateResponse) {
+    option (system.v1.perm) = "provision.template.update";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      put: "/api/v1/provision/template/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑资源模板";
+  }
+  // DeleteProvisionTemplate 删除模板：仍有栈在用时返回 409 PROVISION_IN_USE。
+  rpc DeleteProvisionTemplate(DeleteProvisionTemplateRequest) returns (DeleteProvisionTemplateResponse) {
+    option (system.v1.perm) = "provision.template.delete";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {delete: "/api/v1/provision/template/{id}"};
+    option (system.v1.title) = "删除资源模板";
+  }
+  // CreateProvisionTemplateVersion 登记一个模板版本：先过静态检查（文件、变量、provider、禁用的写法），
+  // 不通过返回 400 PROVISION_TEMPLATE_REJECTED；版本一经登记不可修改、不可删除。
+  rpc CreateProvisionTemplateVersion(CreateProvisionTemplateVersionRequest) returns (CreateProvisionTemplateVersionResponse) {
+    option (system.v1.perm) = "provision.template.create_version";
+    option (system.v1.no_tool) = true;
+    option (system.v1.body_limit_bytes) = 4194304;
+    option (google.api.http) = {
+      post: "/api/v1/provision/template/{template_id}/version"
+      body: "*"
+    };
+    option (system.v1.title) = "登记资源模板版本";
+  }
+  // ListProvisionTemplateVersions 分页查询模板版本（不含文件内容）。
+  rpc ListProvisionTemplateVersions(ListProvisionTemplateVersionsRequest) returns (ListProvisionTemplateVersionsResponse) {
+    option (system.v1.perm) = "provision.template.list_versions";
+    option (google.api.http) = {get: "/api/v1/provision/template/{template_id}/version"};
+    option (system.v1.title) = "查询资源模板版本";
+  }
+  // GetProvisionTemplateVersion 查看模板版本（含文件内容）。
+  rpc GetProvisionTemplateVersion(GetProvisionTemplateVersionRequest) returns (GetProvisionTemplateVersionResponse) {
+    option (system.v1.perm) = "provision.template.get_version";
+    option (google.api.http) = {get: "/api/v1/provision/template-version/{id}"};
+    option (system.v1.title) = "查看资源模板版本";
+  }
+}
+
+// ProvisionTemplateSpec 模板的可编辑内容。
+message ProvisionTemplateSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // layer 分层：network=网络基础层 data=数据层 compute=计算层 other=其它；不填取 other。
+  string layer = 2 [(buf.validate.field).string = {
+    in: [
+      "",
+      "network",
+      "data",
+      "compute",
+      "other"
+    ]
+  }];
+  // description 说明，可选。
+  string description = 3 [(buf.validate.field).string.max_len = 255];
+  // enabled 是否启用；停用后不能用它新建栈或升级，已有的栈不受影响。
+  bool enabled = 4;
+}
+
+// ProvisionTemplate 模板。
+message ProvisionTemplate {
+  // id 模板唯一标识。
+  string id = 1;
+  // spec 模板内容。
+  ProvisionTemplateSpec spec = 2;
+  // version 乐观锁版本号，编辑时原样传回。
+  int32 version = 3;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 4;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 5;
+}
+
+// ProvisionVariableOption 变量的下拉候选项。
+message ProvisionVariableOption {
+  // label 展示名。
+  string label = 1 [(buf.validate.field).string.max_len = 128];
+  // value 取值（JSON 字面量），类型须与变量一致。
+  string value = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 1024
+  }];
+}
+
+// ProvisionVariable 模板版本里一个变量的表单定义。
+message ProvisionVariable {
+  // name 变量名，与模块里声明的一致；小写字母开头，只含小写字母、数字、下划线，至多 64 字符。
+  // 平台注入的 platform_tags 不得出现在这里。
+  string name = 1 [(buf.validate.field).string.pattern = "^[a-z][a-z0-9_]{0,63}$"];
+  // type 类型：string / number / bool / list（字符串列表）/ map（字符串到字符串）。
+  string type = 2 [(buf.validate.field).string = {
+    in: [
+      "string",
+      "number",
+      "bool",
+      "list",
+      "map"
+    ]
+  }];
+  // label 展示名。
+  string label = 3 [(buf.validate.field).string.max_len = 128];
+  // help 填写说明。
+  string help = 4 [(buf.validate.field).string.max_len = 1024];
+  // required 必填。
+  bool required = 5;
+  // sensitive 敏感：取值加密存放，任何接口都不返回；敏感变量不能有缺省值，也不能同时是不可变的。
+  bool sensitive = 6;
+  // immutable 栈有了资源之后不可修改（例如可用区这类一改就重建的变量）。
+  bool immutable = 7;
+  // default_value 缺省值（JSON 字面量），可选；类型须与变量一致。
+  string default_value = 8 [(buf.validate.field).string.max_len = 8192];
+  // options 下拉候选项，仅 string / number 可用，至多 100 项。
+  repeated ProvisionVariableOption options = 9 [(buf.validate.field).repeated.max_items = 100];
+}
+
+// ProvisionTemplateVersion 模板版本。
+message ProvisionTemplateVersion {
+  // id 版本唯一标识。
+  string id = 1;
+  // template_id 所属模板。
+  string template_id = 2;
+  // label 版本标签，同一模板内唯一。
+  string label = 3;
+  // note 版本说明。
+  string note = 4;
+  // files 模块的全部文件：相对路径到文本内容；列表接口不返回。
+  map<string, string> files = 5;
+  // files_sha256 文件集合的摘要。
+  string files_sha256 = 6;
+  // variables 变量的表单定义。
+  repeated ProvisionVariable variables = 7;
+  // providers 允许使用的 provider 来源地址。
+  repeated string providers = 8;
+  // protected_types 本模板额外登记的有状态资源类型，与平台内置清单合并。
+  repeated string protected_types = 9;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 10;
+  // create_user 创建人用户 ID。
+  string create_user = 11;
+}
+
+// ListProvisionTemplatesRequest 分页查询模板请求。
+message ListProvisionTemplatesRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 名称模糊匹配，可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+  // layer 按分层筛选，可选。
+  optional string layer = 4 [(buf.validate.field).string = {
+    in: [
+      "network",
+      "data",
+      "compute",
+      "other"
+    ]
+  }];
+}
+
+// ListProvisionTemplatesResponse 分页查询模板响应。
+message ListProvisionTemplatesResponse {
+  // items 当前页数据。
+  repeated ProvisionTemplate items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetProvisionTemplateRequest 查看模板请求。
+message GetProvisionTemplateRequest {
+  // id 模板唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionTemplateResponse 查看模板响应。
+message GetProvisionTemplateResponse {
+  // template 模板。
+  ProvisionTemplate template = 1;
+}
+
+// CreateProvisionTemplateRequest 新建模板请求。
+message CreateProvisionTemplateRequest {
+  // spec 模板内容。
+  ProvisionTemplateSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateProvisionTemplateResponse 新建模板响应。
+message CreateProvisionTemplateResponse {
+  // template 新建的模板。
+  ProvisionTemplate template = 1;
+}
+
+// UpdateProvisionTemplateRequest 编辑模板请求。
+message UpdateProvisionTemplateRequest {
+  // id 模板唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 模板内容，整体替换。
+  ProvisionTemplateSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号，须与当前一致。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateProvisionTemplateResponse 编辑模板响应。
+message UpdateProvisionTemplateResponse {
+  // template 更新后的模板。
+  ProvisionTemplate template = 1;
+}
+
+// DeleteProvisionTemplateRequest 删除模板请求。
+message DeleteProvisionTemplateRequest {
+  // id 模板唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteProvisionTemplateResponse 删除模板响应。
+message DeleteProvisionTemplateResponse {}
+
+// CreateProvisionTemplateVersionRequest 登记模板版本请求。
+message CreateProvisionTemplateVersionRequest {
+  // template_id 所属模板。
+  string template_id = 1 [(buf.validate.field).string.uuid = true];
+  // label 版本标签，同一模板内唯一：字母、数字、点、下划线、连字符，至多 32 字符。
+  string label = 2 [(buf.validate.field).string.pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"];
+  // note 版本说明，可选。
+  string note = 3 [(buf.validate.field).string.max_len = 255];
+  // files 模块的全部文件：相对路径到文本内容，1-200 个，合计至多 1 MiB。路径只含字母、数字、点、下划线、
+  // 斜杠、连字符，扩展名为 .tf / .tftpl / .tpl / .json / .hcl；根目录至少一个 .tf；
+  // 不得有 override.tf / *_override.tf、变量文件（*.tfvars）、状态文件、命令行配置文件。模块必须声明变量 platform_tags。
+  map<string, string> files = 4 [(buf.validate.field).map = {
+    min_pairs: 1
+    max_pairs: 200
+    keys: {
+      string: {
+        min_len: 1
+        max_len: 255
+      }
+    }
+  }];
+  // variables 变量的表单定义，至多 100 个，名称不重复。
+  repeated ProvisionVariable variables = 5 [(buf.validate.field).repeated.max_items = 100];
+  // providers 允许使用的 provider 来源地址（如 registry.opentofu.org/aliyun/alicloud），1-20 个。
+  repeated string providers = 6 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 20
+    items: {
+      string: {pattern: "^[a-z0-9.-]+/[a-z0-9-]+/[a-z0-9-]+$"}
+    }
+  }];
+  // protected_types 本模板额外登记的有状态资源类型，至多 100 个。
+  repeated string protected_types = 7 [(buf.validate.field).repeated = {
+    max_items: 100
+    items: {
+      string: {pattern: "^[a-z][a-z0-9_]{1,127}$"}
+    }
+  }];
+}
+
+// CreateProvisionTemplateVersionResponse 登记模板版本响应。
+message CreateProvisionTemplateVersionResponse {
+  // version 新登记的版本（不含文件内容）。
+  ProvisionTemplateVersion version = 1;
+}
+
+// ListProvisionTemplateVersionsRequest 分页查询模板版本请求。
+message ListProvisionTemplateVersionsRequest {
+  // template_id 所属模板。
+  string template_id = 1 [(buf.validate.field).string.uuid = true];
+  // page 页码，从 1 开始。
+  int64 page = 2 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+}
+
+// ListProvisionTemplateVersionsResponse 分页查询模板版本响应。
+message ListProvisionTemplateVersionsResponse {
+  // items 当前页数据（不含文件内容），新的在前。
+  repeated ProvisionTemplateVersion items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetProvisionTemplateVersionRequest 查看模板版本请求。
+message GetProvisionTemplateVersionRequest {
+  // id 版本唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionTemplateVersionResponse 查看模板版本响应。
+message GetProvisionTemplateVersionResponse {
+  // version 模板版本（含文件内容）。
+  ProvisionTemplateVersion version = 1;
+}

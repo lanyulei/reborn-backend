@@ -82,6 +82,21 @@ type SearchInput struct {
 	SpaceIDs []string
 	Tags     []string
 	TopK     int
+	// Locale 调用方的界面语言：帮助文档只取这一种语言的；空或不合法取 DefaultHelpLocale。
+	Locale string
+	// ExcludeHelp 帮助文档不参与（告警 / 故障的「相关知识」按对象名称检索，产品说明不该挤进去）。
+	ExcludeHelp bool
+}
+
+// helpLocale 本次检索保留哪种语言的帮助文档（空 = 都不要）。
+func (in SearchInput) helpLocale() string {
+	switch {
+	case in.ExcludeHelp:
+		return ""
+	case validHelpLocale(in.Locale):
+		return in.Locale
+	}
+	return DefaultHelpLocale
 }
 
 // SearchHit 一条检索结果。
@@ -97,6 +112,9 @@ type SearchHit struct {
 	Section       string
 	Score         float64
 	ReviewOverdue bool
+	// Source / SourceRef 文档来源与来源引用：帮助文档（SourceHelp）的 SourceRef 是帮助页的文档标识。
+	Source    string
+	SourceRef string
 }
 
 // Citation 引用标记：[kb:<document_id>#<chunk_seq>]。
@@ -149,8 +167,9 @@ func NewSearchUsecase(d SearchDeps) *SearchUsecase {
 // 编译期断言：SearchUsecase 即 Retriever。
 var _ Retriever = (*SearchUsecase)(nil)
 
-// Retrieve implements Retriever（来源记为 related）。
+// Retrieve implements Retriever（来源记为 related；帮助文档不参与）。
 func (uc *SearchUsecase) Retrieve(ctx context.Context, userID string, in SearchInput) (*SearchResult, error) {
+	in.ExcludeHelp = true
 	return uc.Search(ctx, userID, SearchSourceRelated, in)
 }
 
@@ -189,7 +208,8 @@ func (uc *SearchUsecase) searchAs(ctx context.Context, acc *Access, userID, sour
 	unrestricted, spaceIDs, ok := scopeSpaces(acc, in.SpaceIDs)
 	res := &SearchResult{Hits: []*SearchHit{}, Degraded: !uc.VectorEnabled()}
 	if ok {
-		if err := uc.retrieve(ctx, query, unrestricted, spaceIDs, in.Tags, topK, res); err != nil {
+		scope := SearchScope{Unrestricted: unrestricted, SpaceIDs: spaceIDs, Tags: in.Tags, HelpLocale: in.helpLocale()}
+		if err := uc.retrieve(ctx, query, scope, topK, res); err != nil {
 			return nil, err
 		}
 	}
@@ -223,7 +243,7 @@ func scopeSpaces(acc *Access, requested []string) (unrestricted bool, ids []stri
 }
 
 // retrieve 三路召回 + 融合 + 整节 + 片段。
-func (uc *SearchUsecase) retrieve(ctx context.Context, query string, unrestricted bool, spaceIDs, tags []string, topK int, res *SearchResult) error {
+func (uc *SearchUsecase) retrieve(ctx context.Context, query string, scope SearchScope, topK int, res *SearchResult) error {
 	type candidate struct {
 		hit   *ChunkHit
 		score float64
@@ -240,7 +260,7 @@ func (uc *SearchUsecase) retrieve(ctx context.Context, query string, unrestricte
 		}
 	}
 	if tsq := zhtext.Query(query); tsq != "" {
-		hits, err := uc.chunks.FullText(ctx, tsq, unrestricted, spaceIDs, tags, candidateLimit)
+		hits, err := uc.chunks.FullText(ctx, tsq, scope, candidateLimit)
 		if err != nil {
 			return err
 		}
@@ -252,7 +272,7 @@ func (uc *SearchUsecase) retrieve(ctx context.Context, query string, unrestricte
 			uc.logger.WarnContext(ctx, "knowledge: embed query failed, degrading to full-text", "error", err)
 			res.Degraded = true
 		} else {
-			hits, err := uc.chunks.Vector(ctx, vec, uc.embedder.Model(), unrestricted, spaceIDs, tags, candidateLimit)
+			hits, err := uc.chunks.Vector(ctx, vec, uc.embedder.Model(), scope, candidateLimit)
 			if err != nil {
 				return err
 			}
@@ -263,7 +283,7 @@ func (uc *SearchUsecase) retrieve(ctx context.Context, query string, unrestricte
 		return nil
 	}
 	// 标题召回：给该文档得分最高的分块加成。
-	titles, err := uc.chunks.Titles(ctx, query, unrestricted, spaceIDs, tags, candidateLimit)
+	titles, err := uc.chunks.Titles(ctx, query, scope, candidateLimit)
 	if err != nil {
 		return err
 	}
@@ -343,7 +363,7 @@ func (uc *SearchUsecase) retrieve(ctx context.Context, query string, unrestricte
 		res.Hits = append(res.Hits, &SearchHit{
 			ChunkID: h.ChunkID, DocumentID: h.DocumentID, Title: h.Title, SpaceID: h.SpaceID, SpaceName: h.SpaceName,
 			Seq: h.Seq, HeadingPath: h.HeadingPath, Snippet: makeSnippet(h.Content, terms), Section: section,
-			Score: c.score, ReviewOverdue: h.ReviewAt != nil && h.ReviewAt.Before(now),
+			Score: c.score, ReviewOverdue: h.ReviewAt != nil && h.ReviewAt.Before(now), Source: h.Source, SourceRef: h.SourceRef,
 		})
 	}
 	return nil

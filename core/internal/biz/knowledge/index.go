@@ -48,13 +48,15 @@ type Config struct {
 	// IngestJobRetention 已结束（成功 / 失败）的导入任务保留期；0 = 不清理。
 	IngestJobRetention time.Duration
 	EmbeddingModel     string
+	// HelpSyncInterval 帮助文档同步周期。
+	HelpSyncInterval time.Duration
 }
 
 // NewConfig 从配置规整；nil 取缺省。
 func NewConfig(c *conf.Knowledge) Config {
 	cfg := Config{
 		IndexConcurrency: defaultIndexConcurrency, BatchSize: defaultBatchSize, LogRetention: defaultLogRetention,
-		IngestJobRetention: defaultIngestJobRetention,
+		IngestJobRetention: defaultIngestJobRetention, HelpSyncInterval: defaultHelpSyncInterval,
 	}
 	if c == nil {
 		return cfg
@@ -75,6 +77,9 @@ func NewConfig(c *conf.Knowledge) Config {
 	// 多久以前的记录不再保留由部署方决定，缺省值只是给一个稳妥的起点。
 	if d := c.GetIngestJobRetention(); d != nil {
 		cfg.IngestJobRetention = max(d.AsDuration(), 0)
+	}
+	if d := c.GetHelpSync().GetInterval(); d != nil && d.AsDuration() > 0 {
+		cfg.HelpSyncInterval = max(d.AsDuration(), minHelpSyncInterval)
 	}
 	return cfg
 }
@@ -252,7 +257,11 @@ func (uc *IndexUsecase) embed(ctx context.Context, doc *Document) error {
 }
 
 // summarize 人工摘要为空且模型可用时生成 AI 摘要（与标签为空时的标签）；失败只记日志。
+// 帮助文档不生成：几百篇同步进来的产品说明各调一次模型没有必要，它们也不在列表里展示摘要。
 func (uc *IndexUsecase) summarize(ctx context.Context, doc *Document) {
+	if doc.Source == SourceHelp {
+		return
+	}
 	if uc.summarizer == nil || !uc.summarizer.Available() || strings.TrimSpace(doc.Summary) != "" || strings.TrimSpace(doc.AISummary) != "" {
 		return
 	}

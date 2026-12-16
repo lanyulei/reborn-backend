@@ -84,6 +84,10 @@ type CreateDocumentInput struct {
 
 // Create 新建文档（需空间写权限）；Publish 为 true 时随即发布（空间要求审核时转为待审核）。
 func (uc *DocumentUsecase) Create(ctx context.Context, userID string, in CreateDocumentInput) (*Document, error) {
+	// 帮助文档只由同步任务写入（它不做密钥扫描，见 checkContentOf）：接口不接受这个来源。
+	if in.Source == SourceHelp {
+		return nil, ErrInvalidArgument
+	}
 	space, acc, err := uc.spaces.Require(ctx, userID, in.SpaceID, LevelWrite)
 	if err != nil {
 		return nil, err
@@ -120,7 +124,7 @@ func (uc *DocumentUsecase) create(ctx context.Context, actor string, space *Spac
 
 // newDocument 组装草稿（校验正文、标签、标题，生成 ID 与 slug）；返回 slug 是否自动生成。
 func (uc *DocumentUsecase) newDocument(actor string, space *Space, in CreateDocumentInput) (*Document, bool, error) {
-	if err := checkContent(in.Content); err != nil {
+	if err := checkContentOf(in.Source, in.Content); err != nil {
 		return nil, false, err
 	}
 	tags, err := normalizeTags(in.Tags)
@@ -444,6 +448,19 @@ func checkContent(content string) error {
 	if findings := secretscan.Scan(content); len(findings) > 0 {
 		f := findings[0]
 		return ErrSecretDetected.WithMetadata(map[string]string{"line": fmt.Sprint(f.Line), "kind": f.Kind, "count": fmt.Sprint(len(findings))})
+	}
+	return nil
+}
+
+// checkContentOf 按文档来源校验正文。帮助文档只校验长度：它们是随前端公开发布的产品说明，任何人不登录就能读到，
+// 里面的口令字样都是示例（如流水线配置里的 `key_password: COSIGN_PASSWORD`）；拿密钥扫描拦它不增加任何保护，
+// 只会让带示例的那几篇永远进不了知识库。其余来源照常做密钥扫描。
+func checkContentOf(source, content string) error {
+	if source != SourceHelp {
+		return checkContent(content)
+	}
+	if len(content) > MaxContentBytes {
+		return ErrContentTooLarge
 	}
 	return nil
 }

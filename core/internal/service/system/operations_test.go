@@ -52,7 +52,7 @@ func TestListOperations(t *testing.T) {
 			!strings.HasPrefix(svc, "assistant.v1.") && !strings.HasPrefix(svc, "cmdb.v1.") &&
 			!strings.HasPrefix(svc, "oncall.v1.") && !strings.HasPrefix(svc, "workflow.v1.") &&
 			!strings.HasPrefix(svc, "ticket.v1.") && !strings.HasPrefix(svc, "monitor.v1.") &&
-			!strings.HasPrefix(svc, "job.v1.") && !strings.HasPrefix(svc, "k8s.v1.") && !strings.HasPrefix(svc, "knowledge.v1.") && !strings.HasPrefix(svc, "incident.v1.") && !strings.HasPrefix(svc, "agent.v1.") && !strings.HasPrefix(svc, "plugin.v1.") && !strings.HasPrefix(svc, "cicd.v1.") && !strings.HasPrefix(svc, "telemetry.v1.") && !strings.HasPrefix(svc, "audit.v1.") && !strings.HasPrefix(svc, "cost.v1.") {
+			!strings.HasPrefix(svc, "job.v1.") && !strings.HasPrefix(svc, "k8s.v1.") && !strings.HasPrefix(svc, "knowledge.v1.") && !strings.HasPrefix(svc, "incident.v1.") && !strings.HasPrefix(svc, "agent.v1.") && !strings.HasPrefix(svc, "plugin.v1.") && !strings.HasPrefix(svc, "cicd.v1.") && !strings.HasPrefix(svc, "telemetry.v1.") && !strings.HasPrefix(svc, "audit.v1.") && !strings.HasPrefix(svc, "cost.v1.") && !strings.HasPrefix(svc, "provision.v1.") {
 			t.Fatalf("operation %q not in an authorized proto package", op.Name)
 		}
 		if op.Title == "" {

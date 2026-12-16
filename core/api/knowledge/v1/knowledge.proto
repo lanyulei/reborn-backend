@@ -314,6 +314,9 @@ message Space {
   google.protobuf.Timestamp create_time = 14;
   // update_time 更新时间。
   google.protobuf.Timestamp update_time = 15;
+  // help_locale 非空表示这是产品内置帮助文档的托管空间，值为它的语言（如 zh-CN）：内容由系统从帮助文档同步，
+  // 任何人（含超级管理员）对它至多只读，level 恒不超过 1。空 = 普通空间。
+  string help_locale = 16;
 }
 
 // AclEntry 空间访问控制条目。
@@ -483,9 +486,9 @@ message Document {
   string summary = 11;
   // tags 标签。
   repeated string tags = 12;
-  // source 来源：manual 手写 / import 导入 / assistant 助手沉淀 / postmortem 复盘归档。
+  // source 来源：manual 手写 / import 导入 / assistant 助手沉淀 / postmortem 复盘归档 / help 产品内置帮助文档（系统同步，只读）。
   string source = 13;
-  // source_ref 来源引用（文件 ID / 会话 ID / 故障 ID）。
+  // source_ref 来源引用（文件 ID / 会话 ID / 故障 ID；help 为帮助页的文档标识，如 guide/knowledge-overview）。
   string source_ref = 14;
   // owner_id 负责人。
   string owner_id = 15;
@@ -552,6 +555,12 @@ message SearchRequest {
   }];
   // top_k 返回条数，1-20；缺省 5。
   int32 top_k = 4 [(buf.validate.field).int32 = {gte: 0, lte: 20}];
+  // locale 提问者使用的界面语言（zh-CN / zh-TW / en-US / ja-JP / ko-KR）。产品内置帮助文档每种语言各有一份，
+  // 检索只返回这一种语言的；不填按 zh-CN。只影响帮助文档，用户自己写的文档不分语言、照常全部参与检索。
+  string locale = 5 [(buf.validate.field).string = {
+    max_len: 16
+    pattern: "^([a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2})?$"
+  }];
 }
 
 // SearchHit 一条检索命中。
@@ -578,6 +587,10 @@ message SearchHit {
   bool review_overdue = 10;
   // citation 引用标记：[kb:<document_id>#<chunk_seq>]，回答时原样引用。
   string citation = 11;
+  // source 文档来源（同 Document.source）；help 表示命中的是产品内置帮助文档。
+  string source = 12;
+  // source_ref 来源引用（同 Document.source_ref）；source 为 help 时是帮助页的文档标识，页面据此链接到 /help/<source_ref>。
+  string source_ref = 13;
 }
 
 // SearchResponse 检索响应。

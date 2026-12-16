@@ -16,7 +16,7 @@ type rankedChunkRepo struct {
 	hits []*ChunkHit
 }
 
-func (r *rankedChunkRepo) FullText(context.Context, string, bool, []string, []string, int) ([]*ChunkHit, error) {
+func (r *rankedChunkRepo) FullText(context.Context, string, SearchScope, int) ([]*ChunkHit, error) {
 	return r.hits, nil
 }
 

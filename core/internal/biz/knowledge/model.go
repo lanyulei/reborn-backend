@@ -7,6 +7,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/knowledge/v1"
@@ -64,6 +65,15 @@ const (
 	SourceImport     = "import"
 	SourceAssistant  = "assistant"
 	SourcePostmortem = "postmortem"
+	// SourceHelp 产品内置帮助文档：由后台循环 knowledge-help-sync 从前端同步进托管空间，不经接口创建。
+	SourceHelp = "help"
+)
+
+const (
+	// DefaultHelpLocale 检索没有指明界面语言时取的帮助文档语言（帮助文档以它为源语言，其余语言缺译时也回退到它）。
+	DefaultHelpLocale = "zh-CN"
+	// SystemActor 后台任务写入文档时的操作人 / 负责人（全零 UUID，不对应任何用户）。
+	SystemActor = "00000000-0000-0000-0000-000000000000"
 )
 
 // 后台任务状态（导入任务 / 索引任务共用）。
@@ -128,26 +138,28 @@ const (
 
 // 哨兵错误：reason 来自 api/knowledge/v1 错误码枚举。
 var (
-	ErrSpaceNotFound      = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_SPACE_NOT_FOUND.String(), "knowledge space not found")
-	ErrSpaceCodeExists    = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_SPACE_CODE_EXISTS.String(), "knowledge space code already exists")
-	ErrSpaceNotEmpty      = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_SPACE_NOT_EMPTY.String(), "knowledge space still has documents")
-	ErrDocumentNotFound   = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_DOCUMENT_NOT_FOUND.String(), "knowledge document not found")
-	ErrDocumentConflict   = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_DOCUMENT_CONFLICT.String(), "knowledge document was modified concurrently; reload and retry")
-	ErrSectionNotFound    = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_DOCUMENT_NOT_FOUND.String(), "section not found in document")
-	ErrSlugExists         = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_SLUG_EXISTS.String(), "document slug already exists in this space")
-	ErrForbidden          = kerrors.Forbidden(v1.ErrorReason_KNOWLEDGE_FORBIDDEN.String(), "no permission on this knowledge space")
-	ErrInvalidState       = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_INVALID_STATE.String(), "operation not allowed in current document state")
-	ErrSecretDetected     = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_SECRET_DETECTED.String(), "content contains what looks like a secret; remove it before saving")
-	ErrVersionNotFound    = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_VERSION_NOT_FOUND.String(), "document version not found")
-	ErrLinkExists         = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_LINK_EXISTS.String(), "link already exists")
-	ErrLinkNotFound       = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_LINK_NOT_FOUND.String(), "link not found")
-	ErrIngestNotFound     = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_INGEST_NOT_FOUND.String(), "ingest job not found")
-	ErrIngestUnsupported  = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_INGEST_UNSUPPORTED.String(), "unsupported file type; supported: md, txt, html, pdf, docx")
-	ErrSearchLogNotFound  = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_SEARCH_LOG_NOT_FOUND.String(), "search log not found")
-	ErrContentTooLarge    = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_CONTENT_TOO_LARGE.String(), "content exceeds size limit")
-	ErrACLInvalid         = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_ACL_INVALID.String(), "invalid acl entry")
-	ErrInvalidArgument    = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_INVALID.String(), "invalid argument")
-	ErrEmbeddingDimension = kerrors.InternalServer(v1.ErrorReason_KNOWLEDGE_UNSPECIFIED.String(), "embedding dimension mismatch")
+	ErrSpaceNotFound     = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_SPACE_NOT_FOUND.String(), "knowledge space not found")
+	ErrSpaceCodeExists   = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_SPACE_CODE_EXISTS.String(), "knowledge space code already exists")
+	ErrSpaceNotEmpty     = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_SPACE_NOT_EMPTY.String(), "knowledge space still has documents")
+	ErrDocumentNotFound  = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_DOCUMENT_NOT_FOUND.String(), "knowledge document not found")
+	ErrDocumentConflict  = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_DOCUMENT_CONFLICT.String(), "knowledge document was modified concurrently; reload and retry")
+	ErrSectionNotFound   = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_DOCUMENT_NOT_FOUND.String(), "section not found in document")
+	ErrSlugExists        = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_SLUG_EXISTS.String(), "document slug already exists in this space")
+	ErrForbidden         = kerrors.Forbidden(v1.ErrorReason_KNOWLEDGE_FORBIDDEN.String(), "no permission on this knowledge space")
+	ErrInvalidState      = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_INVALID_STATE.String(), "operation not allowed in current document state")
+	ErrSecretDetected    = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_SECRET_DETECTED.String(), "content contains what looks like a secret; remove it before saving")
+	ErrVersionNotFound   = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_VERSION_NOT_FOUND.String(), "document version not found")
+	ErrLinkExists        = kerrors.Conflict(v1.ErrorReason_KNOWLEDGE_LINK_EXISTS.String(), "link already exists")
+	ErrLinkNotFound      = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_LINK_NOT_FOUND.String(), "link not found")
+	ErrIngestNotFound    = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_INGEST_NOT_FOUND.String(), "ingest job not found")
+	ErrIngestUnsupported = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_INGEST_UNSUPPORTED.String(), "unsupported file type; supported: md, txt, html, pdf, docx")
+	ErrSearchLogNotFound = kerrors.NotFound(v1.ErrorReason_KNOWLEDGE_SEARCH_LOG_NOT_FOUND.String(), "search log not found")
+	ErrContentTooLarge   = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_CONTENT_TOO_LARGE.String(), "content exceeds size limit")
+	ErrACLInvalid        = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_ACL_INVALID.String(), "invalid acl entry")
+	ErrInvalidArgument   = kerrors.BadRequest(v1.ErrorReason_KNOWLEDGE_INVALID.String(), "invalid argument")
+	// ErrHelpContentMismatch 帮助文档原文与清单里的摘要对不上（前端正在滚动发布、或地址指到了别处）：跳过这一篇，下一轮再比。
+	ErrHelpContentMismatch = errors.New("knowledge: help document content does not match its manifest digest")
+	ErrEmbeddingDimension  = kerrors.InternalServer(v1.ErrorReason_KNOWLEDGE_UNSPECIFIED.String(), "embedding dimension mismatch")
 )
 
 // Space 知识空间领域模型。
@@ -162,9 +174,11 @@ type Space struct {
 	EmbeddingEnabled bool
 	ReviewRequired   bool
 	ReviewDays       int32
-	CreateUser       string
-	CreateTime       time.Time
-	UpdateTime       time.Time
+	// HelpLocale 非空 = 该语言的帮助文档托管空间（只读，内容由同步任务维护）；空 = 普通空间。
+	HelpLocale string
+	CreateUser string
+	CreateTime time.Time
+	UpdateTime time.Time
 	// 派生字段（展示用，不落库）。
 	Level         int32
 	DocumentCount int32
@@ -198,8 +212,10 @@ type Document struct {
 	Tags      []string
 	Source    string
 	SourceRef string
-	OwnerID   string
-	ReviewAt  *time.Time
+	// SourceHash 同步来源内容的摘要（帮助文档为原文的 sha256）；其余来源为空。
+	SourceHash string
+	OwnerID    string
+	ReviewAt   *time.Time
 	// ReviewNotifyTime 最近一次复审提醒时间（巡检去重）。
 	ReviewNotifyTime *time.Time
 	Version          int32
@@ -283,6 +299,42 @@ type ChunkHit struct {
 	Title       string
 	SpaceName   string
 	ReviewAt    *time.Time
+	// Source / SourceRef 文档来源与来源引用（帮助文档据此链接回帮助页）。
+	Source    string
+	SourceRef string
+}
+
+// SearchScope 一次召回的范围。
+type SearchScope struct {
+	// Unrestricted 为 true 不限空间（超管）；否则只取 SpaceIDs 内的分块。
+	Unrestricted bool
+	SpaceIDs     []string
+	// Tags 限定标签（任一命中）；空 = 不限。
+	Tags []string
+	// HelpLocale 帮助文档托管空间的取舍：非空只保留该语言的那一个，空 = 帮助文档一概不参与。普通空间不受影响。
+	HelpLocale string
+}
+
+// HelpDocRef 托管空间里一篇帮助文档的同步状态。
+type HelpDocRef struct {
+	ID         string
+	SourceRef  string
+	SourceHash string
+	Status     int32
+}
+
+// HelpEntry 帮助文档清单里的一条：某语言下的一篇文档。
+type HelpEntry struct {
+	// Locale 这篇文档归属的界面语言。
+	Locale string
+	// Slug 帮助文档标识（<文档集>/<文件名>）。
+	Slug string
+	// Title 文档标题。
+	Title string
+	// SourceLocale 原文所在的语言目录：有译本时等于 Locale，缺译时是回退到的源语言。
+	SourceLocale string
+	// SHA256 原文的 sha256（十六进制小写）。
+	SHA256 string
 }
 
 // DocHit 标题召回里的一条候选。
@@ -391,6 +443,8 @@ type DocumentFilter struct {
 	DraftSpaceIDs []string
 	// OrderByPublish 按发布时间倒序（缺省按更新时间倒序）。
 	OrderByPublish bool
+	// ExcludeHelp 不取帮助文档（首页概览用：同步进来的帮助文档不挤占「最近发布」）。
+	ExcludeHelp bool
 }
 
 // IngestFilter 导入任务过滤条件。
@@ -455,6 +509,10 @@ type SpaceRepo interface {
 	// Levels 解析主体在全部未删除空间上的级别：公开空间至少 1；负责人 3；ACL 里用户条目与
 	// roleIDs 内角色条目取最大。级别为 0 的空间不出现在结果里。
 	Levels(ctx context.Context, userID string, roleIDs []string) (map[string]int32, error)
+	// HelpLocales 全部未删除的帮助文档托管空间（空间 ID → 语言）。
+	HelpLocales(ctx context.Context) (map[string]string, error)
+	// EnsureHelp 取某语言的托管空间，没有就以 s 新建（help_locale 上的唯一约束保证多实例并发只建出一个）。
+	EnsureHelp(ctx context.Context, s *Space) (*Space, error)
 }
 
 // DocumentRepo 文档仓储（data 层实现）。
@@ -489,9 +547,13 @@ type DocumentRepo interface {
 	SetIndexStatusIfVersion(ctx context.Context, id string, status, version int32) error
 	// ResetReviewNotified 清空复审提醒时间（复审日期变化时调用；通用 Update 不写该列）；ctx 携带事务时在事务内执行。
 	ResetReviewNotified(ctx context.Context, id string) error
+	// HelpRefs 某托管空间里全部未删除帮助文档的同步状态。
+	HelpRefs(ctx context.Context, spaceID string) ([]*HelpDocRef, error)
+	// SetSourceHash 记下同步来源内容的摘要；ctx 携带事务时在事务内执行（与发布同一事务）。
+	SetSourceHash(ctx context.Context, id, hash string) error
 	// PublishedIDs 某空间全部已发布文档 ID（重建索引用）。
 	PublishedIDs(ctx context.Context, spaceID string) ([]string, error)
-	// CountVisible 可见空间内已发布文档数（unrestricted 为 true 不限空间）。
+	// CountVisible 可见空间内已发布文档数（unrestricted 为 true 不限空间）；不含帮助文档。
 	CountVisible(ctx context.Context, unrestricted bool, spaceIDs []string) (int64, error)
 	// Stats 全局统计。
 	Stats(ctx context.Context, now time.Time) (DocumentStats, error)
@@ -522,11 +584,11 @@ type ChunkRepo interface {
 	// SetEmbeddings 批量写入向量。
 	SetEmbeddings(ctx context.Context, items []EmbeddingUpdate) error
 	// FullText 全文召回：tsquery 为 to_tsquery('simple', …) 的表达式。
-	FullText(ctx context.Context, tsquery string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*ChunkHit, error)
+	FullText(ctx context.Context, tsquery string, scope SearchScope, limit int) ([]*ChunkHit, error)
 	// Vector 向量召回（余弦相似度）：只比较由 model 生成的向量（换模型后尚未重建的旧向量与查询向量不在同一空间）。
-	Vector(ctx context.Context, vector []float32, model string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*ChunkHit, error)
+	Vector(ctx context.Context, vector []float32, model string, scope SearchScope, limit int) ([]*ChunkHit, error)
 	// Titles 标题召回（trgm 相似度 / 包含）。
-	Titles(ctx context.Context, query string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*DocHit, error)
+	Titles(ctx context.Context, query string, scope SearchScope, limit int) ([]*DocHit, error)
 	// Sections 取若干节的正文（同文档同标题路径的分块按序拼接，各节裁到 maxChars）。
 	Sections(ctx context.Context, keys []SectionKey, maxChars int) (map[SectionKey]string, error)
 	// Counts 分块总数与已向量化数。
@@ -625,6 +687,16 @@ type Embedder interface {
 	Model() string
 	// Embed 批量向量化；返回向量与输入一一对应，维度须为 EmbeddingDimensions。
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
+}
+
+// HelpSource 帮助文档的来源（data 层以 HTTP 客户端实现，读前端随构建产出的清单与原文）。
+type HelpSource interface {
+	// Enabled 是否配置了来源地址；false 时不同步。
+	Enabled() bool
+	// Manifest 取清单：各语言下的文档条目（实现方已校验格式与上限）。
+	Manifest(ctx context.Context) ([]HelpEntry, error)
+	// Content 取一篇原文并核对 sha256；不一致返回 ErrHelpContentMismatch。
+	Content(ctx context.Context, e HelpEntry) (string, error)
 }
 
 // Reranker 检索结果重排服务（data 层以 HTTP 客户端实现）。未配置时 Enabled 为 false，检索保持融合排序。

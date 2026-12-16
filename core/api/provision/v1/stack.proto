@@ -1,0 +1,556 @@
+syntax = "proto3";
+
+package provision.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
+
+// ProvisionStackService 资源栈：模板 + 一组变量 + 一份状态，对应一组一起创建、变更、销毁的云资源。
+// 这里只管声明（栈、修订、跨栈引用）与只读视图；任何对云的改动都要经 ProvisionRunService 提交计划并审批。
+service ProvisionStackService {
+  // ListProvisionStacks 分页查询栈。
+  rpc ListProvisionStacks(ListProvisionStacksRequest) returns (ListProvisionStacksResponse) {
+    option (system.v1.perm) = "provision.stack.list";
+    option (google.api.http) = {get: "/api/v1/provision/stack"};
+    option (system.v1.title) = "查询资源栈";
+  }
+  // GetProvisionStack 查看栈。
+  rpc GetProvisionStack(GetProvisionStackRequest) returns (GetProvisionStackResponse) {
+    option (system.v1.perm) = "provision.stack.get";
+    option (google.api.http) = {get: "/api/v1/provision/stack/{id}"};
+    option (system.v1.title) = "查看资源栈";
+  }
+  // CreateProvisionStack 新建栈并写入第 1 个修订；不执行任何运行。模板、云账号、地域、是否生产建栈后不可修改。
+  rpc CreateProvisionStack(CreateProvisionStackRequest) returns (CreateProvisionStackResponse) {
+    option (system.v1.perm) = "provision.stack.create";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack"
+      body: "*"
+    };
+    option (system.v1.title) = "新建资源栈";
+  }
+  // UpdateProvisionStack 编辑栈的说明、负责人、环境、档位与「禁止销毁」开关。
+  rpc UpdateProvisionStack(UpdateProvisionStackRequest) returns (UpdateProvisionStackResponse) {
+    option (system.v1.perm) = "provision.stack.update";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      put: "/api/v1/provision/stack/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑资源栈";
+  }
+  // DeleteProvisionStack 删除栈：只有空栈与已销毁的栈可删，且没有在途的运行与计划、不被其它栈引用。
+  rpc DeleteProvisionStack(DeleteProvisionStackRequest) returns (DeleteProvisionStackResponse) {
+    option (system.v1.perm) = "provision.stack.delete";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {delete: "/api/v1/provision/stack/{id}"};
+    option (system.v1.title) = "删除资源栈";
+  }
+  // SaveProvisionRevision 保存一个新的修订（新的变量取值和 / 或新的模板版本）；只保存，不执行任何运行。
+  rpc SaveProvisionRevision(SaveProvisionRevisionRequest) returns (SaveProvisionRevisionResponse) {
+    option (system.v1.perm) = "provision.stack.save_revision";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/revision"
+      body: "*"
+    };
+    option (system.v1.title) = "保存资源栈修订";
+  }
+  // ListProvisionRevisions 分页查询栈的修订（新的在前）。
+  rpc ListProvisionRevisions(ListProvisionRevisionsRequest) returns (ListProvisionRevisionsResponse) {
+    option (system.v1.perm) = "provision.stack.list_revisions";
+    option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/revision"};
+    option (system.v1.title) = "查询资源栈修订";
+  }
+  // SetProvisionReferences 整组替换栈的跨栈引用；下一次保存修订时取值并固化。
+  rpc SetProvisionReferences(SetProvisionReferencesRequest) returns (SetProvisionReferencesResponse) {
+    option (system.v1.perm) = "provision.stack.set_references";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      put: "/api/v1/provision/stack/{stack_id}/references"
+      body: "*"
+    };
+    option (system.v1.title) = "设置跨栈引用";
+  }
+  // ListProvisionStackResources 分页查询栈当前状态里的资源清单。
+  rpc ListProvisionStackResources(ListProvisionStackResourcesRequest) returns (ListProvisionStackResourcesResponse) {
+    option (system.v1.perm) = "provision.stack.list_resources";
+    option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/resource"};
+    option (system.v1.title) = "查询资源栈的资源";
+  }
+  // ListProvisionStateVersions 分页查询栈的状态版本（只有元数据，不含状态内容）。
+  rpc ListProvisionStateVersions(ListProvisionStateVersionsRequest) returns (ListProvisionStateVersionsResponse) {
+    option (system.v1.perm) = "provision.stack.list_state_versions";
+    option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/state-version"};
+    option (system.v1.title) = "查询资源栈状态版本";
+  }
+  // GetProvisionStackOutputs 栈当前状态的输出值；敏感输出不返回取值。
+  rpc GetProvisionStackOutputs(GetProvisionStackOutputsRequest) returns (GetProvisionStackOutputsResponse) {
+    option (system.v1.perm) = "provision.stack.get_outputs";
+    option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/outputs"};
+    option (system.v1.title) = "查看资源栈输出";
+  }
+}
+
+// ProvisionReference 一条跨栈引用：本栈的一个变量取自下层栈的一个输出。
+message ProvisionReference {
+  // variable 注入到本栈的变量名：须是模板版本里定义的非敏感变量，且不能同时在 variables 里取值。
+  string variable = 1 [(buf.validate.field).string.pattern = "^[a-z][a-z0-9_]{0,63}$"];
+  // source_stack_id 下层栈。
+  string source_stack_id = 2 [(buf.validate.field).string.uuid = true];
+  // output 下层栈的输出名：须存在于下层栈的当前状态里，且不是敏感输出。
+  string output = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+// ProvisionReferenceSnapshot 修订里固化的一条跨栈引用取值。
+message ProvisionReferenceSnapshot {
+  // variable 变量名。
+  string variable = 1;
+  // source_stack_id 下层栈。
+  string source_stack_id = 2;
+  // output 输出名。
+  string output = 3;
+  // state_serial 取值时下层栈的状态序号。
+  int64 state_serial = 4;
+  // digest 输出值（JSON）的 SHA-256；执行前与下层栈的当前值不一致则计划作废。
+  string digest = 5;
+}
+
+// ProvisionRevision 修订：一次输入的不可变快照。
+message ProvisionRevision {
+  // id 修订唯一标识。
+  string id = 1;
+  // stack_id 所属栈。
+  string stack_id = 2;
+  // seq 栈内序号，从 1 递增。
+  int32 seq = 3;
+  // template_version_id 模板版本。
+  string template_version_id = 4;
+  // variables 非敏感变量：变量名到 JSON 字面量。
+  map<string, string> variables = 5;
+  // sensitive_names 已取值的敏感变量名（取值不返回）。
+  repeated string sensitive_names = 6;
+  // refs 跨栈引用的取值快照。
+  repeated ProvisionReferenceSnapshot refs = 7;
+  // upgrade 是否只升级了模板版本而变量未变。
+  bool upgrade = 8;
+  // note 变更说明。
+  string note = 9;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 10;
+  // create_user 创建人用户 ID。
+  string create_user = 11;
+}
+
+// ProvisionStack 资源栈。
+message ProvisionStack {
+  // id 栈唯一标识；同时是资源上栈标签的取值。
+  string id = 1;
+  // name 名称。
+  string name = 2;
+  // description 说明。
+  string description = 3;
+  // template_id 所用模板。
+  string template_id = 4;
+  // account_id 云账号。
+  string account_id = 5;
+  // region 地域。
+  string region = 6;
+  // env 环境标识。
+  string env = 7;
+  // production 是否生产环境：为 true 时栈内全部资源受保护。
+  bool production = 8;
+  // tier 档位：standard / strict。
+  string tier = 9;
+  // owner_user 栈负责人用户 ID。
+  string owner_user = 10;
+  // destroy_protect 「禁止销毁」开关。
+  bool destroy_protect = 11;
+  // protect_off_user 最近一次关闭「禁止销毁」开关的用户 ID；此人不能批准本栈的销毁许可。
+  string protect_off_user = 12;
+  // status 稳定状态：empty=空 synced=已同步 partial=部分完成 needs_check=需要核对 drifted=漂移待处理 destroyed=已销毁。
+  string status = 13;
+  // current_revision_id 最近一次成功执行所用的修订；从未执行为空。
+  string current_revision_id = 14;
+  // active_run_id 在途的运行；非空期间不能再发起任何运行。
+  string active_run_id = 15;
+  // active_plan_id 占着「当前计划」位的计划（待审批 / 已批准 / 执行中）。
+  string active_plan_id = 16;
+  // state_serial 平台的状态序号；0 = 从未写过状态。
+  int64 state_serial = 17;
+  // resource_count 当前状态里的资源实例数。
+  int32 resource_count = 18;
+  // fence_until 在此时间之前不允许会写状态的运行；没有为空。
+  google.protobuf.Timestamp fence_until = 19;
+  // unknown_run_id 最近一次结果未知的执行类运行；没有为空。
+  string unknown_run_id = 20;
+  // last_check_time 最近一次只读核对完成的时间。
+  google.protobuf.Timestamp last_check_time = 21;
+  // recovery_pending 声明过恢复之后本栈尚未核对通过：只允许只读核对。
+  bool recovery_pending = 22;
+  // version 乐观锁版本号，编辑时原样传回。
+  int32 version = 23;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 24;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 25;
+  // template_name 模板名称。
+  string template_name = 26;
+  // account_name 云账号名称。
+  string account_name = 27;
+}
+
+// ListProvisionStacksRequest 分页查询栈请求。
+message ListProvisionStacksRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 名称 / 环境模糊匹配，可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+  // account_id 按云账号筛选，可选。
+  optional string account_id = 4 [(buf.validate.field).string.uuid = true];
+  // template_id 按模板筛选，可选。
+  optional string template_id = 5 [(buf.validate.field).string.uuid = true];
+  // status 按状态筛选，可选。
+  optional string status = 6 [(buf.validate.field).string = {
+    in: [
+      "empty",
+      "synced",
+      "partial",
+      "needs_check",
+      "drifted",
+      "destroyed"
+    ]
+  }];
+}
+
+// ListProvisionStacksResponse 分页查询栈响应。
+message ListProvisionStacksResponse {
+  // items 当前页数据。
+  repeated ProvisionStack items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetProvisionStackRequest 查看栈请求。
+message GetProvisionStackRequest {
+  // id 栈唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionStackResponse 查看栈响应。
+message GetProvisionStackResponse {
+  // stack 栈。
+  ProvisionStack stack = 1;
+  // latest_revision 最新的修订（下一次计划缺省用它）。
+  ProvisionRevision latest_revision = 2;
+  // references 当前登记的跨栈引用。
+  repeated ProvisionReference references = 3;
+}
+
+// CreateProvisionStackRequest 新建栈请求。
+message CreateProvisionStackRequest {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // description 说明，可选。
+  string description = 2 [(buf.validate.field).string.max_len = 255];
+  // template_id 模板（须已启用）。
+  string template_id = 3 [(buf.validate.field).string.uuid = true];
+  // template_version_id 模板版本（须属于该模板）。
+  string template_version_id = 4 [(buf.validate.field).string.uuid = true];
+  // account_id 云账号。
+  string account_id = 5 [(buf.validate.field).string.uuid = true];
+  // region 地域，建栈后不可修改。
+  string region = 6 [(buf.validate.field).string.pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"];
+  // env 环境标识，可选。
+  string env = 7 [(buf.validate.field).string.max_len = 64];
+  // production 是否生产环境，建栈后不可修改；为 true 时「禁止销毁」开关强制打开。
+  bool production = 8;
+  // tier 档位：standard / strict；不填取 standard。
+  string tier = 9 [(buf.validate.field).string = {
+    in: [
+      "",
+      "standard",
+      "strict"
+    ]
+  }];
+  // owner_user 栈负责人用户 ID。
+  string owner_user = 10 [(buf.validate.field).string.uuid = true];
+  // destroy_protect 「禁止销毁」开关（生产环境的栈恒为打开）。
+  bool destroy_protect = 11;
+  // variables 非敏感变量：变量名到 JSON 字面量，至多 100 项。
+  map<string, string> variables = 12 [(buf.validate.field).map = {
+    max_pairs: 100
+    keys: {
+      string: {pattern: "^[a-z][a-z0-9_]{0,63}$"}
+    }
+    values: {
+      string: {
+        min_len: 1
+        max_len: 65536
+      }
+    }
+  }];
+  // variables_secret 敏感变量：变量名到 JSON 字面量，只写不读，至多 100 项。模板版本里标为敏感的变量只能放在这里。
+  map<string, string> variables_secret = 13 [(buf.validate.field).map = {
+    max_pairs: 100
+    keys: {
+      string: {pattern: "^[a-z][a-z0-9_]{0,63}$"}
+    }
+    values: {
+      string: {
+        min_len: 1
+        max_len: 65536
+      }
+    }
+  }];
+  // references 跨栈引用，至多 50 条。
+  repeated ProvisionReference references = 14 [(buf.validate.field).repeated.max_items = 50];
+  // note 变更说明，可选。
+  string note = 15 [(buf.validate.field).string.max_len = 255];
+}
+
+// CreateProvisionStackResponse 新建栈响应。
+message CreateProvisionStackResponse {
+  // stack 新建的栈。
+  ProvisionStack stack = 1;
+  // revision 第 1 个修订。
+  ProvisionRevision revision = 2;
+}
+
+// UpdateProvisionStackRequest 编辑栈请求。名称、模板、云账号、地域、是否生产不可修改。
+message UpdateProvisionStackRequest {
+  // id 栈唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // description 说明。
+  string description = 2 [(buf.validate.field).string.max_len = 255];
+  // owner_user 栈负责人用户 ID。
+  string owner_user = 3 [(buf.validate.field).string.uuid = true];
+  // env 环境标识。
+  string env = 4 [(buf.validate.field).string.max_len = 64];
+  // tier 档位：standard / strict。
+  string tier = 5 [(buf.validate.field).string = {
+    in: [
+      "standard",
+      "strict"
+    ]
+  }];
+  // destroy_protect 「禁止销毁」开关；关闭时记下操作人，此人之后不能批准本栈的销毁许可。
+  bool destroy_protect = 6;
+  // version 乐观锁版本号，须与当前一致。
+  int32 version = 7 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateProvisionStackResponse 编辑栈响应。
+message UpdateProvisionStackResponse {
+  // stack 更新后的栈。
+  ProvisionStack stack = 1;
+}
+
+// DeleteProvisionStackRequest 删除栈请求。
+message DeleteProvisionStackRequest {
+  // id 栈唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteProvisionStackResponse 删除栈响应。
+message DeleteProvisionStackResponse {}
+
+// SaveProvisionRevisionRequest 保存修订请求。
+message SaveProvisionRevisionRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // template_version_id 模板版本（须属于栈的模板）；不填沿用上一个修订的版本。
+  optional string template_version_id = 2 [(buf.validate.field).string.uuid = true];
+  // variables 非敏感变量的完整取值（整体替换）。
+  map<string, string> variables = 3 [(buf.validate.field).map = {
+    max_pairs: 100
+    keys: {
+      string: {pattern: "^[a-z][a-z0-9_]{0,63}$"}
+    }
+    values: {
+      string: {
+        min_len: 1
+        max_len: 65536
+      }
+    }
+  }];
+  // variables_secret 敏感变量，只写不读。不传 = 全部沿用上一个修订；只要传了任何一个，上一个修订里已取值的
+  // 敏感变量就必须全部重新给出（控制面不能解密已保存的取值，无法只替换其中一个）。
+  map<string, string> variables_secret = 4 [(buf.validate.field).map = {
+    max_pairs: 100
+    keys: {
+      string: {pattern: "^[a-z][a-z0-9_]{0,63}$"}
+    }
+    values: {
+      string: {
+        min_len: 1
+        max_len: 65536
+      }
+    }
+  }];
+  // note 变更说明，可选。
+  string note = 5 [(buf.validate.field).string.max_len = 255];
+}
+
+// SaveProvisionRevisionResponse 保存修订响应。
+message SaveProvisionRevisionResponse {
+  // revision 新的修订。
+  ProvisionRevision revision = 1;
+}
+
+// ListProvisionRevisionsRequest 分页查询修订请求。
+message ListProvisionRevisionsRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // page 页码，从 1 开始。
+  int64 page = 2 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+}
+
+// ListProvisionRevisionsResponse 分页查询修订响应。
+message ListProvisionRevisionsResponse {
+  // items 当前页数据。
+  repeated ProvisionRevision items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// SetProvisionReferencesRequest 设置跨栈引用请求。
+message SetProvisionReferencesRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // references 跨栈引用，整组替换，至多 50 条。
+  repeated ProvisionReference references = 2 [(buf.validate.field).repeated.max_items = 50];
+}
+
+// SetProvisionReferencesResponse 设置跨栈引用响应。
+message SetProvisionReferencesResponse {
+  // references 替换后的跨栈引用。
+  repeated ProvisionReference references = 1;
+}
+
+// ProvisionStackResource 栈当前状态里的一个资源。
+message ProvisionStackResource {
+  // address 资源实例的完整地址。
+  string address = 1;
+  // type 资源类型。
+  string type = 2;
+  // provider provider 来源地址。
+  string provider = 3;
+  // external_id 云上的资源标识；没有则为空。
+  string external_id = 4;
+  // update_time 写入时间。
+  google.protobuf.Timestamp update_time = 5;
+}
+
+// ListProvisionStackResourcesRequest 查询栈资源请求。
+message ListProvisionStackResourcesRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // page 页码，从 1 开始。
+  int64 page = 2 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 地址 / 类型模糊匹配，可选。
+  optional string keyword = 4 [(buf.validate.field).string.max_len = 128];
+}
+
+// ListProvisionStackResourcesResponse 查询栈资源响应。
+message ListProvisionStackResourcesResponse {
+  // items 当前页数据，按地址升序。
+  repeated ProvisionStackResource items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// ProvisionStateVersion 状态版本的元数据。
+message ProvisionStateVersion {
+  // id 状态版本唯一标识。
+  string id = 1;
+  // serial 平台的状态序号。
+  int64 serial = 2;
+  // executor_serial 状态文件内执行器自己的序号。
+  int64 executor_serial = 3;
+  // lineage 状态文件的谱系标识。
+  string lineage = 4;
+  // sha256 状态文件明文的 SHA-256。
+  string sha256 = 5;
+  // size 状态文件明文的字节数。
+  int32 size = 6;
+  // resource_count 资源实例数。
+  int32 resource_count = 7;
+  // run_id 写入它的运行；采纳未采纳状态或导入的为空。
+  string run_id = 8;
+  // final 是否是该运行的最后一份状态。
+  bool final = 9;
+  // create_time 写入时间。
+  google.protobuf.Timestamp create_time = 10;
+}
+
+// ListProvisionStateVersionsRequest 查询状态版本请求。
+message ListProvisionStateVersionsRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // page 页码，从 1 开始。
+  int64 page = 2 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+}
+
+// ListProvisionStateVersionsResponse 查询状态版本响应。
+message ListProvisionStateVersionsResponse {
+  // items 当前页数据，新的在前。
+  repeated ProvisionStateVersion items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// ProvisionOutput 栈的一个输出值。
+message ProvisionOutput {
+  // name 输出名。
+  string name = 1;
+  // sensitive 是否敏感；敏感输出不返回取值。
+  bool sensitive = 2;
+  // value 取值（JSON 字面量）；敏感输出为空。
+  string value = 3;
+}
+
+// GetProvisionStackOutputsRequest 查看栈输出请求。
+message GetProvisionStackOutputsRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionStackOutputsResponse 查看栈输出响应。
+message GetProvisionStackOutputsResponse {
+  // state_serial 输出所属的状态序号；0 = 栈还没有状态。
+  int64 state_serial = 1;
+  // outputs 输出值，按名称升序。
+  repeated ProvisionOutput outputs = 2;
+}

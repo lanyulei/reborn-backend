@@ -52,11 +52,12 @@ func scanDocumentList(scan func(dest ...any) error) (*biz.Document, error) {
 func (r *documentRepo) Create(ctx context.Context, d *biz.Document) error {
 	_, err := execFrom(ctx, r.data).Exec(ctx,
 		`INSERT INTO knowledge_document (id, space_id, slug, title, status, review_state, review_note, content, draft_content, draft_title, summary,
-		 ai_summary, tags, source, source_ref, owner_id, review_at, version, index_status, create_user, update_user, create_time, update_time, publish_time)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+		 ai_summary, tags, source, source_ref, owner_id, review_at, version, index_status, create_user, update_user, create_time, update_time, publish_time,
+		 source_hash)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
 		d.ID, d.SpaceID, d.Slug, d.Title, d.Status, d.ReviewState, d.ReviewNote, d.Content, nullStr(d.DraftContent), nullStr(d.DraftTitle), d.Summary,
 		d.AISummary, dbx.TextArray(d.Tags), d.Source, d.SourceRef, d.OwnerID, nullTime(d.ReviewAt), d.Version, d.IndexStatus, d.CreateUser, d.UpdateUser,
-		d.CreateTime, d.UpdateTime, nullTime(d.PublishTime))
+		d.CreateTime, d.UpdateTime, nullTime(d.PublishTime), d.SourceHash)
 	if dbx.IsUniqueViolation(err, "uq_knowledge_document_slug") {
 		return biz.ErrSlugExists
 	}
@@ -179,6 +180,9 @@ func documentWhere(a *sqlArgs, f biz.DocumentFilter, now time.Time) string {
 	if f.ReviewNoticePending {
 		where += " AND (d.review_notify_time IS NULL OR (d.review_at <= " + a.add(now) + " AND d.review_notify_time < d.review_at))"
 	}
+	if f.ExcludeHelp {
+		where += " AND d.source <> " + a.add(biz.SourceHelp)
+	}
 	if f.HideDrafts {
 		where += " AND (d.status <> 1 OR d.owner_id = " + a.add(f.DraftOwnerID) + " OR d.space_id = ANY(" + a.add(dbx.TextArray(f.DraftSpaceIDs)) + "::uuid[]))"
 	}
@@ -272,6 +276,41 @@ func (r *documentRepo) SetIndexStatusIfVersion(ctx context.Context, id string, s
 	return nil
 }
 
+// HelpRefs implements biz.DocumentRepo：一个托管空间里至多几百行，走 (space_id, status, update_time) 索引。
+func (r *documentRepo) HelpRefs(ctx context.Context, spaceID string) ([]*biz.HelpDocRef, error) {
+	rows, err := r.data.Pool.Query(ctx,
+		`SELECT id::text, source_ref, source_hash, status FROM knowledge_document
+		 WHERE space_id=$1 AND source=$2 AND delete_time IS NULL ORDER BY source_ref, id`, spaceID, biz.SourceHelp)
+	if err != nil {
+		return nil, wrap("list knowledge help documents", err)
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*biz.HelpDocRef, error) {
+		var ref biz.HelpDocRef
+		var status int16
+		if err := row.Scan(&ref.ID, &ref.SourceRef, &ref.SourceHash, &status); err != nil {
+			return nil, err
+		}
+		ref.Status = int32(status)
+		return &ref, nil
+	})
+	if err != nil {
+		return nil, wrap("scan knowledge help document", err)
+	}
+	return items, nil
+}
+
+// SetSourceHash implements biz.DocumentRepo.
+func (r *documentRepo) SetSourceHash(ctx context.Context, id, hash string) error {
+	n, err := execFrom(ctx, r.data).Exec(ctx, `UPDATE knowledge_document SET source_hash=$2 WHERE id=$1 AND delete_time IS NULL`, id, hash)
+	if err != nil {
+		return wrap("set knowledge document source hash", err)
+	}
+	if n == 0 {
+		return biz.ErrDocumentNotFound
+	}
+	return nil
+}
+
 // PublishedIDs implements biz.DocumentRepo.
 func (r *documentRepo) PublishedIDs(ctx context.Context, spaceID string) ([]string, error) {
 	rows, err := r.data.Pool.Query(ctx, `SELECT id FROM knowledge_document WHERE space_id=$1 AND status=2 AND delete_time IS NULL ORDER BY id`, spaceID)
@@ -288,7 +327,7 @@ func (r *documentRepo) PublishedIDs(ctx context.Context, spaceID string) ([]stri
 // CountVisible implements biz.DocumentRepo.
 func (r *documentRepo) CountVisible(ctx context.Context, unrestricted bool, spaceIDs []string) (int64, error) {
 	var a sqlArgs
-	where := "delete_time IS NULL AND status = 2"
+	where := "delete_time IS NULL AND status = 2 AND source <> " + a.add(biz.SourceHelp)
 	if !unrestricted {
 		where += " AND space_id = ANY(" + a.add(dbx.TextArray(spaceIDs)) + "::uuid[])"
 	}

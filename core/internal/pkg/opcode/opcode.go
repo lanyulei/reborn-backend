@@ -30,6 +30,7 @@ import (
 	notifyv1 "github.com/lanyulei/reborn/backend/core/api/notify/v1"
 	oncallv1 "github.com/lanyulei/reborn/backend/core/api/oncall/v1"
 	pluginv1 "github.com/lanyulei/reborn/backend/core/api/plugin/v1"
+	provisionv1 "github.com/lanyulei/reborn/backend/core/api/provision/v1"
 	v1 "github.com/lanyulei/reborn/backend/core/api/system/v1"
 	telemetryv1 "github.com/lanyulei/reborn/backend/core/api/telemetry/v1"
 	ticketv1 "github.com/lanyulei/reborn/backend/core/api/ticket/v1"
@@ -177,6 +178,13 @@ var Files = []protoreflect.FileDescriptor{
 	costv1.File_cost_v1_advisor_proto,
 	costv1.File_cost_v1_anomaly_proto,
 	costv1.File_cost_v1_digest_proto,
+	provisionv1.File_provision_v1_account_proto,
+	provisionv1.File_provision_v1_runner_proto,
+	provisionv1.File_provision_v1_template_proto,
+	provisionv1.File_provision_v1_stack_proto,
+	provisionv1.File_provision_v1_run_proto,
+	provisionv1.File_provision_v1_plan_proto,
+	provisionv1.File_provision_v1_control_proto,
 }
 
 // Entry 一个接口操作。

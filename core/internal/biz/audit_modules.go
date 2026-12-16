@@ -7,6 +7,7 @@ import (
 	bizcost "github.com/lanyulei/reborn/backend/core/internal/biz/cost"
 	bizoncall "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
+	bizprovision "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	biztelemetry "github.com/lanyulei/reborn/backend/core/internal/biz/telemetry"
 )
@@ -31,5 +32,6 @@ func NewAuditModules() bizaudit.Modules {
 		bizcicd.AuditModule(),
 		bizcost.AuditModule(),
 		biztelemetry.AuditModule(),
+		bizprovision.AuditModule(),
 	}
 }

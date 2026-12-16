@@ -62,7 +62,7 @@ func (uc *DocumentUsecase) publishContent(ctx context.Context, doc *Document, sp
 
 // publishContentTx 在调用方事务内发布（导入路径与建档 / 绑定附件同一事务）。
 func (uc *DocumentUsecase) publishContentTx(ctx context.Context, tx txrun.Tx, doc *Document, space *Space, actor, title, content, note string) error {
-	if err := checkContent(content); err != nil {
+	if err := checkContentOf(doc.Source, content); err != nil {
 		return err
 	}
 	now := uc.now()
@@ -263,17 +263,22 @@ func (uc *DocumentUsecase) Delete(ctx context.Context, userID, id string) error 
 	if err != nil {
 		return err
 	}
+	return uc.remove(ctx, doc.ID)
+}
+
+// remove 软删一篇文档并同事务删索引、释放附件（不做权限判定：接口删除与帮助文档下线共用）。
+func (uc *DocumentUsecase) remove(ctx context.Context, id string) error {
 	return uc.txm.WithinTx(ctx, func(tx txrun.Tx) error {
-		if err := uc.docs.SoftDelete(txrun.NewContext(ctx, tx), doc.ID, uc.now()); err != nil {
+		if err := uc.docs.SoftDelete(txrun.NewContext(ctx, tx), id, uc.now()); err != nil {
 			return err
 		}
-		if err := uc.chunks.DeleteTx(ctx, tx, doc.ID); err != nil {
+		if err := uc.chunks.DeleteTx(ctx, tx, id); err != nil {
 			return err
 		}
-		if err := uc.index.DeleteTx(ctx, tx, doc.ID); err != nil {
+		if err := uc.index.DeleteTx(ctx, tx, id); err != nil {
 			return err
 		}
-		return uc.files.Release(ctx, tx, BusinessType, doc.ID)
+		return uc.files.Release(ctx, tx, BusinessType, id)
 	})
 }
 

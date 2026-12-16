@@ -14,6 +14,7 @@ import (
 	dataknowledge "github.com/lanyulei/reborn/backend/core/internal/data/knowledge"
 	datamonitor "github.com/lanyulei/reborn/backend/core/internal/data/monitor"
 	dataoncall "github.com/lanyulei/reborn/backend/core/internal/data/oncall"
+	dataprovision "github.com/lanyulei/reborn/backend/core/internal/data/provision"
 	dataticket "github.com/lanyulei/reborn/backend/core/internal/data/ticket"
 
 	"github.com/google/wire"
@@ -31,13 +32,14 @@ type Deps struct {
 	Agent     dataagent.Backlogs
 	Cicd      datacicd.Backlogs
 	Cost      datacost.Backlogs
+	Provision dataprovision.Backlogs
 }
 
 // Collect 汇总全部队列（含 data 根包自己的事件总线发件箱）。
 func Collect(d Deps) []data.BacklogSource {
 	var out []data.BacklogSource
 	for _, group := range [][]data.BacklogSource{
-		d.Ticket.Sources, d.Incident.Sources, d.Monitor.Sources, d.Knowledge.Sources, d.Job.Sources, d.K8s.Sources, d.Oncall.Sources, d.Agent.Sources, d.Cicd.Sources, d.Cost.Sources,
+		d.Ticket.Sources, d.Incident.Sources, d.Monitor.Sources, d.Knowledge.Sources, d.Job.Sources, d.K8s.Sources, d.Oncall.Sources, d.Agent.Sources, d.Cicd.Sources, d.Cost.Sources, d.Provision.Sources,
 	} {
 		out = append(out, group...)
 	}
@@ -47,6 +49,6 @@ func Collect(d Deps) []data.BacklogSource {
 // ProviderSet 积压指标的装配：各域的 NewBacklogs、汇总、数据源。
 var ProviderSet = wire.NewSet(
 	dataticket.NewBacklogs, dataincident.NewBacklogs, datamonitor.NewBacklogs, dataknowledge.NewBacklogs,
-	datajob.NewBacklogs, datak8s.NewBacklogs, dataoncall.NewBacklogs, dataagent.NewBacklogs, datacicd.NewBacklogs, datacost.NewBacklogs,
+	datajob.NewBacklogs, datak8s.NewBacklogs, dataoncall.NewBacklogs, dataagent.NewBacklogs, datacicd.NewBacklogs, datacost.NewBacklogs, dataprovision.NewBacklogs,
 	wire.Struct(new(Deps), "*"), Collect, data.NewBacklogStatsRepo,
 )

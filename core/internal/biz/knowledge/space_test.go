@@ -31,6 +31,31 @@ func (f *fakeSpaceRepo) DocumentCounts(context.Context) (map[string]int32, error
 	return map[string]int32{}, nil
 }
 
+// HelpLocales 复刻 SQL 口径：help_locale 非空的空间。
+func (f *fakeSpaceRepo) HelpLocales(context.Context) (map[string]string, error) {
+	out := map[string]string{}
+	for id, s := range f.spaces {
+		if s.HelpLocale != "" {
+			out[id] = s.HelpLocale
+		}
+	}
+	return out, nil
+}
+
+// EnsureHelp 复刻 data 层：该语言已有托管空间就返回它，否则落下 s。
+func (f *fakeSpaceRepo) EnsureHelp(_ context.Context, s *Space) (*Space, error) {
+	for _, e := range f.spaces {
+		if e.HelpLocale == s.HelpLocale {
+			cp := *e
+			return &cp, nil
+		}
+	}
+	cp := *s
+	f.spaces[s.ID] = &cp
+	out := cp
+	return &out, nil
+}
+
 func (f *fakeSpaceRepo) ListAcl(_ context.Context, id string) ([]*AclEntry, error) {
 	return f.acl[id], nil
 }

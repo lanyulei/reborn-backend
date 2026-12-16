@@ -28,6 +28,7 @@ import (
 	biznotify "github.com/lanyulei/reborn/backend/core/internal/biz/notify"
 	bizoncall "github.com/lanyulei/reborn/backend/core/internal/biz/oncall"
 	bizplugin "github.com/lanyulei/reborn/backend/core/internal/biz/plugin"
+	bizprovision "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
 	bizsystem "github.com/lanyulei/reborn/backend/core/internal/biz/system"
 	biztelemetry "github.com/lanyulei/reborn/backend/core/internal/biz/telemetry"
 	bizticket "github.com/lanyulei/reborn/backend/core/internal/biz/ticket"
@@ -187,6 +188,9 @@ var ProviderSet = wire.NewSet(
 	// （适配器见 cost_adapters_*.go；单向依赖 cost → system / cmdb）。
 	bizcost.ProviderSet,
 	CostProviderSet,
+	// 资源编排域：自成一体，不依赖其它业务域（用户、部门只存 ID）；执行引擎在 backend/provision，两边只共享表。
+	bizprovision.ProviderSet,
+	NewProvisionConfig,
 	NewCmdbEnvPolicy,
 	NewCmdbRetireNotifier,
 	NewCmdbContainerPlatform,

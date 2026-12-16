@@ -142,35 +142,36 @@ func (r *chunkRepo) SetEmbeddings(ctx context.Context, items []biz.EmbeddingUpda
 }
 
 // hitColumns 召回列：分块 + 文档标题 / 复审时间 + 空间名。
-const hitColumns = `c.id, c.document_id, c.space_id, c.seq, c.heading_path, c.content, d.title, s.name, d.review_at`
+const hitColumns = `c.id, c.document_id, c.space_id, c.seq, c.heading_path, c.content, d.title, s.name, d.review_at, d.source, d.source_ref`
 
 // hitFrom 召回连接：只取已发布、未删除文档，未删除空间。
 const hitFrom = ` FROM knowledge_chunk c
  JOIN knowledge_document d ON d.id = c.document_id AND d.delete_time IS NULL AND d.status = 2
  JOIN knowledge_space s ON s.id = c.space_id AND s.delete_time IS NULL`
 
-// scopeWhere 空间 / 标签过滤。
-func scopeWhere(a *sqlArgs, unrestricted bool, spaceIDs, tags []string) string {
-	where := ""
-	if !unrestricted {
-		where += " AND c.space_id = ANY(" + a.add(dbx.TextArray(spaceIDs)) + "::uuid[])"
+// scopeWhere 空间 / 标签 / 帮助文档语言过滤；spaceCol 是空间 ID 所在的列（分块召回用 c.space_id，标题召回用 d.space_id）。
+// 帮助文档托管空间只留 scope.HelpLocale 那一种语言的（空 = 都不要）；普通空间的 help_locale 恒为空串，不受影响。
+func scopeWhere(a *sqlArgs, spaceCol string, scope biz.SearchScope) string {
+	where := " AND s.help_locale IN ('', " + a.add(scope.HelpLocale) + ")"
+	if !scope.Unrestricted {
+		where += " AND " + spaceCol + " = ANY(" + a.add(dbx.TextArray(scope.SpaceIDs)) + "::uuid[])"
 	}
-	if len(tags) > 0 {
-		where += " AND d.tags && " + a.add(dbx.TextArray(tags)) + "::text[]"
+	if len(scope.Tags) > 0 {
+		where += " AND d.tags && " + a.add(dbx.TextArray(scope.Tags)) + "::text[]"
 	}
 	return where
 }
 
 func scanHit(row pgx.CollectableRow) (*biz.ChunkHit, error) {
 	var h biz.ChunkHit
-	return &h, row.Scan(&h.ChunkID, &h.DocumentID, &h.SpaceID, &h.Seq, &h.HeadingPath, &h.Content, &h.Title, &h.SpaceName, &h.ReviewAt, &h.Score)
+	return &h, row.Scan(&h.ChunkID, &h.DocumentID, &h.SpaceID, &h.Seq, &h.HeadingPath, &h.Content, &h.Title, &h.SpaceName, &h.ReviewAt, &h.Source, &h.SourceRef, &h.Score)
 }
 
 // FullText implements biz.ChunkRepo.
-func (r *chunkRepo) FullText(ctx context.Context, tsquery string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*biz.ChunkHit, error) {
+func (r *chunkRepo) FullText(ctx context.Context, tsquery string, scope biz.SearchScope, limit int) ([]*biz.ChunkHit, error) {
 	var a sqlArgs
 	q := a.add(tsquery)
-	where := "c.tsv @@ q" + scopeWhere(&a, unrestricted, spaceIDs, tags)
+	where := "c.tsv @@ q" + scopeWhere(&a, "c.space_id", scope)
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT `+hitColumns+`, ts_rank_cd(c.tsv, q) AS score`+hitFrom+`, to_tsquery('simple', `+q+`) q WHERE `+where+
 			` ORDER BY score DESC, c.id LIMIT `+a.add(limit), a.args...)
@@ -189,13 +190,13 @@ func (r *chunkRepo) FullText(ctx context.Context, tsquery string, unrestricted b
 // 空间 / 标签 / 模型条件是索引扫描之后的过滤：调用者只可见很小一部分空间时，全局最近的 ef_search 个候选可能
 // 大多被滤掉。pgvector ≥ 0.8.0 时开启迭代扫描（strict_order 保持按距离的精确顺序），候选不足会继续沿索引
 // 取下一批，直到凑满 LIMIT 或达到 hnsw.max_scan_tuples；更老的版本保持原行为。
-func (r *chunkRepo) Vector(ctx context.Context, vector []float32, model string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*biz.ChunkHit, error) {
+func (r *chunkRepo) Vector(ctx context.Context, vector []float32, model string, scope biz.SearchScope, limit int) ([]*biz.ChunkHit, error) {
 	if !r.vector {
 		return nil, nil
 	}
 	var a sqlArgs
 	v := a.add(vectorLiteral(vector))
-	where := "c.embedding IS NOT NULL AND c.embedding_model = " + a.add(model) + scopeWhere(&a, unrestricted, spaceIDs, tags)
+	where := "c.embedding IS NOT NULL AND c.embedding_model = " + a.add(model) + scopeWhere(&a, "c.space_id", scope)
 	var items []*biz.ChunkHit
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('hnsw.ef_search', '100', true)`); err != nil {
@@ -224,17 +225,12 @@ func (r *chunkRepo) Vector(ctx context.Context, vector []float32, model string, 
 }
 
 // Titles implements biz.ChunkRepo：标题包含或 trgm 相似。
-func (r *chunkRepo) Titles(ctx context.Context, query string, unrestricted bool, spaceIDs, tags []string, limit int) ([]*biz.DocHit, error) {
+func (r *chunkRepo) Titles(ctx context.Context, query string, scope biz.SearchScope, limit int) ([]*biz.DocHit, error) {
 	var a sqlArgs
 	q := a.add(query)
 	like := a.add(dbx.LikeContains(query))
-	where := "d.delete_time IS NULL AND d.status = 2 AND s.delete_time IS NULL AND (d.title ILIKE " + like + " OR d.title % " + q + ")"
-	if !unrestricted {
-		where += " AND d.space_id = ANY(" + a.add(dbx.TextArray(spaceIDs)) + "::uuid[])"
-	}
-	if len(tags) > 0 {
-		where += " AND d.tags && " + a.add(dbx.TextArray(tags)) + "::text[]"
-	}
+	where := "d.delete_time IS NULL AND d.status = 2 AND s.delete_time IS NULL AND (d.title ILIKE " + like + " OR d.title % " + q + ")" +
+		scopeWhere(&a, "d.space_id", scope)
 	rows, err := r.data.Pool.Query(ctx,
 		`SELECT d.id, GREATEST(similarity(d.title, `+q+`), CASE WHEN d.title ILIKE `+like+` THEN 1 ELSE 0 END) AS score
 		 FROM knowledge_document d JOIN knowledge_space s ON s.id = d.space_id WHERE `+where+` ORDER BY score DESC, d.id LIMIT `+a.add(limit), a.args...)

@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package provision.v1;
+
+import "errors/errors.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
+
+// ErrorReason 是资源编排域的业务错误码枚举，由 protoc-gen-go-errors 生成带 code 的错误构造器。
+// 枚举值沿用 Kratos 错误码惯例（域前缀），豁免 ENUM_VALUE_PREFIX。
+enum ErrorReason {
+  option (errors.default_code) = 500;
+  // PROVISION_UNSPECIFIED 未指定的错误。
+  PROVISION_UNSPECIFIED = 0;
+  // PROVISION_NOT_FOUND 对象不存在（云账号、模板、模板版本、栈、修订、运行、计划、销毁许可、未采纳状态、执行节点），映射 HTTP 404。
+  PROVISION_NOT_FOUND = 1 [(errors.code) = 404];
+  // PROVISION_INVALID_ARGUMENT 参数不合法（具体原因见 message），映射 HTTP 400。
+  PROVISION_INVALID_ARGUMENT = 2 [(errors.code) = 400];
+  // PROVISION_NAME_EXISTS 名称（或模板版本标签）已被占用，映射 HTTP 409。
+  PROVISION_NAME_EXISTS = 3 [(errors.code) = 409];
+  // PROVISION_VERSION_CONFLICT 数据已被他人修改（version 不一致），请刷新后重试，映射 HTTP 409。
+  PROVISION_VERSION_CONFLICT = 4 [(errors.code) = 409];
+  // PROVISION_SECRET_UNAVAILABLE 加密主密钥未配置，无法保存云凭据或敏感变量，映射 HTTP 503。
+  PROVISION_SECRET_UNAVAILABLE = 5 [(errors.code) = 503];
+  // PROVISION_IN_USE 对象仍被引用（云账号 / 模板仍有栈在用，栈仍被其它栈引用），不可删除或销毁，映射 HTTP 409。
+  PROVISION_IN_USE = 6 [(errors.code) = 409];
+  // PROVISION_TEMPLATE_REJECTED 模板版本的静态检查不通过（文件、变量、provider、禁用的写法），映射 HTTP 400。
+  PROVISION_TEMPLATE_REJECTED = 7 [(errors.code) = 400];
+  // PROVISION_TEMPLATE_DISABLED 模板已停用，不能用它新建栈或升级，映射 HTTP 409。
+  PROVISION_TEMPLATE_DISABLED = 8 [(errors.code) = 409];
+  // PROVISION_VARIABLES_INVALID 变量取值不合法（未定义、缺必填、类型不符、不在候选项内、修改了不可变的变量），映射 HTTP 400。
+  PROVISION_VARIABLES_INVALID = 9 [(errors.code) = 400];
+  // PROVISION_REFERENCE_INVALID 跨栈引用不合法（变量、下层栈、输出不存在或敏感、成环），映射 HTTP 400。
+  PROVISION_REFERENCE_INVALID = 10 [(errors.code) = 400];
+  // PROVISION_STACK_BUSY 栈有在途的运行或未结束的计划，映射 HTTP 409。
+  PROVISION_STACK_BUSY = 11 [(errors.code) = 409];
+  // PROVISION_STACK_STATE 栈当前的状态不允许这个操作（需要核对、漂移待处理、已销毁、恢复后尚未核对等），映射 HTTP 409。
+  PROVISION_STACK_STATE = 12 [(errors.code) = 409];
+  // PROVISION_FENCED 栈仍在围栏等待期内：上一次失联的执行可能还在写云，message 里有还需等待的秒数，映射 HTTP 409。
+  PROVISION_FENCED = 13 [(errors.code) = 409];
+  // PROVISION_RUN_STATE 运行当前的状态不允许这个操作（只有排队中的可以撤销、执行中的可以紧急停止），映射 HTTP 409。
+  PROVISION_RUN_STATE = 14 [(errors.code) = 409];
+  // PROVISION_PLAN_STATE 计划当前的状态不允许这个操作（不是待审批 / 已批准、已过期、恢复纪元已变更），映射 HTTP 409。
+  PROVISION_PLAN_STATE = 15 [(errors.code) = 409];
+  // PROVISION_APPROVAL_FORBIDDEN 不能审批：申请人本人、关闭「禁止销毁」开关的人，或只能撤回自己的计划，映射 HTTP 403。
+  PROVISION_APPROVAL_FORBIDDEN = 16 [(errors.code) = 403];
+  // PROVISION_ALREADY_VOTED 已经对这个对象表过态，映射 HTTP 409。
+  PROVISION_ALREADY_VOTED = 17 [(errors.code) = 409];
+  // PROVISION_PERMIT_STATE 销毁许可当前的状态不允许这个操作，映射 HTTP 409。
+  PROVISION_PERMIT_STATE = 18 [(errors.code) = 409];
+  // PROVISION_PENDING_STATE_STATE 未采纳状态已经处理过，映射 HTTP 409。
+  PROVISION_PENDING_STATE_STATE = 19 [(errors.code) = 409];
+  // PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字），映射 HTTP 400。
+  PROVISION_CONFIRM_MISMATCH = 20 [(errors.code) = 400];
+}

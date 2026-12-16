@@ -1,0 +1,191 @@
+syntax = "proto3";
+
+package provision.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
+
+// ProvisionRunnerService 资源编排的执行节点：实际运行执行器的进程，用接入令牌主动连接执行引擎领取运行。
+// 令牌明文只在创建 / 重置时返回一次。与作业、持续交付的节点互不通用。
+service ProvisionRunnerService {
+  // ListProvisionRunners 分页查询执行节点。
+  rpc ListProvisionRunners(ListProvisionRunnersRequest) returns (ListProvisionRunnersResponse) {
+    option (system.v1.perm) = "provision.runner.list";
+    option (google.api.http) = {get: "/api/v1/provision/runner"};
+    option (system.v1.title) = "查询编排执行节点";
+  }
+  // GetProvisionRunner 查看执行节点。
+  rpc GetProvisionRunner(GetProvisionRunnerRequest) returns (GetProvisionRunnerResponse) {
+    option (system.v1.perm) = "provision.runner.get";
+    option (google.api.http) = {get: "/api/v1/provision/runner/{id}"};
+    option (system.v1.title) = "查看编排执行节点";
+  }
+  // CreateProvisionRunner 登记执行节点并返回接入令牌。
+  rpc CreateProvisionRunner(CreateProvisionRunnerRequest) returns (CreateProvisionRunnerResponse) {
+    option (system.v1.perm) = "provision.runner.create";
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/runner"
+      body: "*"
+    };
+    option (system.v1.title) = "登记编排执行节点";
+  }
+  // UpdateProvisionRunner 编辑执行节点（整体替换）。
+  rpc UpdateProvisionRunner(UpdateProvisionRunnerRequest) returns (UpdateProvisionRunnerResponse) {
+    option (system.v1.perm) = "provision.runner.update";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      put: "/api/v1/provision/runner/{id}"
+      body: "*"
+    };
+    option (system.v1.title) = "编辑编排执行节点";
+  }
+  // ResetProvisionRunnerToken 重置接入令牌：旧令牌立即失效，返回新令牌。
+  rpc ResetProvisionRunnerToken(ResetProvisionRunnerTokenRequest) returns (ResetProvisionRunnerTokenResponse) {
+    option (system.v1.perm) = "provision.runner.reset_token";
+    option (system.v1.secret_response) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/runner/{id}:reset-token"
+      body: "*"
+    };
+    option (system.v1.title) = "重置编排执行节点令牌";
+  }
+  // DeleteProvisionRunner 删除执行节点：令牌立即失效；正在该节点上的运行在租约到期后记为「结果未知」。
+  rpc DeleteProvisionRunner(DeleteProvisionRunnerRequest) returns (DeleteProvisionRunnerResponse) {
+    option (system.v1.perm) = "provision.runner.delete";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {delete: "/api/v1/provision/runner/{id}"};
+    option (system.v1.title) = "删除编排执行节点";
+  }
+}
+
+// ProvisionRunnerSpec 执行节点的可编辑内容。
+message ProvisionRunnerSpec {
+  // name 名称，1-64 字符，全局唯一。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // enabled 是否启用；停用后不再领取，在途运行的上报仍被接受。
+  bool enabled = 2;
+  // description 说明，可选。
+  string description = 3 [(buf.validate.field).string.max_len = 255];
+}
+
+// ProvisionRunner 执行节点。
+message ProvisionRunner {
+  // id 节点唯一标识。
+  string id = 1;
+  // spec 节点内容。
+  ProvisionRunnerSpec spec = 2;
+  // online 是否在线：最近 45 秒内有心跳。
+  bool online = 3;
+  // last_seen 最近一次心跳时间；从未接入时为空。
+  google.protobuf.Timestamp last_seen = 4;
+  // agent_version 节点程序版本。
+  string agent_version = 5;
+  // hostname 节点主机名。
+  string hostname = 6;
+  // capacity 可同时执行的运行数。
+  int32 capacity = 7;
+  // running 正在执行的运行数。
+  int32 running = 8;
+  // draining 节点是否正在排空。
+  bool draining = 9;
+  // contract 节点支持的契约版本。
+  int32 contract = 10;
+  // version 乐观锁版本号，编辑时原样传回。
+  int32 version = 11;
+  // create_time 创建时间。
+  google.protobuf.Timestamp create_time = 12;
+  // update_time 更新时间。
+  google.protobuf.Timestamp update_time = 13;
+}
+
+// ListProvisionRunnersRequest 分页查询执行节点请求。
+message ListProvisionRunnersRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // keyword 名称 / 主机名模糊匹配，可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+}
+
+// ListProvisionRunnersResponse 分页查询执行节点响应。
+message ListProvisionRunnersResponse {
+  // items 当前页数据。
+  repeated ProvisionRunner items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// GetProvisionRunnerRequest 查看执行节点请求。
+message GetProvisionRunnerRequest {
+  // id 节点唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionRunnerResponse 查看执行节点响应。
+message GetProvisionRunnerResponse {
+  // runner 执行节点。
+  ProvisionRunner runner = 1;
+}
+
+// CreateProvisionRunnerRequest 登记执行节点请求。
+message CreateProvisionRunnerRequest {
+  // spec 节点内容。
+  ProvisionRunnerSpec spec = 1 [(buf.validate.field).required = true];
+}
+
+// CreateProvisionRunnerResponse 登记执行节点响应。
+message CreateProvisionRunnerResponse {
+  // runner 新登记的节点。
+  ProvisionRunner runner = 1;
+  // token 接入令牌明文，只返回这一次。
+  string token = 2;
+}
+
+// UpdateProvisionRunnerRequest 编辑执行节点请求。
+message UpdateProvisionRunnerRequest {
+  // id 节点唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // spec 节点内容，整体替换。
+  ProvisionRunnerSpec spec = 2 [(buf.validate.field).required = true];
+  // version 乐观锁版本号，须与当前一致。
+  int32 version = 3 [(buf.validate.field).int32.gte = 1];
+}
+
+// UpdateProvisionRunnerResponse 编辑执行节点响应。
+message UpdateProvisionRunnerResponse {
+  // runner 更新后的节点。
+  ProvisionRunner runner = 1;
+}
+
+// ResetProvisionRunnerTokenRequest 重置接入令牌请求。
+message ResetProvisionRunnerTokenRequest {
+  // id 节点唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// ResetProvisionRunnerTokenResponse 重置接入令牌响应。
+message ResetProvisionRunnerTokenResponse {
+  // token 新的接入令牌明文，只返回这一次。
+  string token = 1;
+}
+
+// DeleteProvisionRunnerRequest 删除执行节点请求。
+message DeleteProvisionRunnerRequest {
+  // id 节点唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteProvisionRunnerResponse 删除执行节点响应。
+message DeleteProvisionRunnerResponse {}

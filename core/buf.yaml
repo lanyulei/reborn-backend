@@ -35,6 +35,7 @@ lint:
       - api/cicd/v1/error_reason.proto
       - api/telemetry/v1/error_reason.proto
       - api/cost/v1/error_reason.proto
+      - api/provision/v1/error_reason.proto
     # 由 core 转发给容器平台数据面的接口：响应体是数据面返回的 JSON，原样透传（google.api.HttpBody）。
     RPC_RESPONSE_STANDARD_NAME:
       - api/incident/v1/incident.proto

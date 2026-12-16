@@ -57,7 +57,9 @@ type Bootstrap struct {
 	// cost 成本管理：账单明细的保留期；整段可省略（省略 = 永久保留）。
 	Cost *Cost `protobuf:"bytes,15,opt,name=cost,proto3" json:"cost,omitempty"`
 	// cmdb 资源管理域配置（环境字典的严格模式）；整段可省略。
-	Cmdb          *Cmdb `protobuf:"bytes,16,opt,name=cmdb,proto3" json:"cmdb,omitempty"`
+	Cmdb *Cmdb `protobuf:"bytes,16,opt,name=cmdb,proto3" json:"cmdb,omitempty"`
+	// provision 资源编排域配置（计划与许可的有效期、冷静期、计划守卫的阈值与受保护类型）；整段可省略，省略取缺省值。
+	Provision     *Provision `protobuf:"bytes,17,opt,name=provision,proto3" json:"provision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -197,6 +199,142 @@ func (x *Bootstrap) GetCmdb() *Cmdb {
 	return nil
 }
 
+func (x *Bootstrap) GetProvision() *Provision {
+	if x != nil {
+		return x.Provision
+	}
+	return nil
+}
+
+// Provision 资源编排域（控制面）配置；每一项不配置或为零值都取缺省值。
+type Provision struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// plan_ttl 计划的有效期：生成后超过它未执行即过期。缺省 24h，范围 10 分钟到 7 天。
+	PlanTtl *durationpb.Duration `protobuf:"bytes,1,opt,name=plan_ttl,json=planTtl,proto3" json:"plan_ttl,omitempty"`
+	// permit_ttl 销毁许可的缺省有效期（申请时可指定更短或更长，至多 7 天）。缺省 24h。
+	PermitTtl *durationpb.Duration `protobuf:"bytes,2,opt,name=permit_ttl,json=permitTtl,proto3" json:"permit_ttl,omitempty"`
+	// cooling 生产环境整栈销毁的冷静期：批准后过了它才执行，期间可撤回。缺省 30m；须小于 plan_ttl。
+	Cooling *durationpb.Duration `protobuf:"bytes,3,opt,name=cooling,proto3" json:"cooling,omitempty"`
+	// run_timeout 运行的最长时限：到时节点先发中断、等收尾。缺省 2h，范围 1 分钟到 24 小时。
+	RunTimeout *durationpb.Duration `protobuf:"bytes,4,opt,name=run_timeout,json=runTimeout,proto3" json:"run_timeout,omitempty"`
+	// blast_count 一次计划销毁或替换的资源数超过它即升级审批。缺省 5。
+	BlastCount int32 `protobuf:"varint,5,opt,name=blast_count,json=blastCount,proto3" json:"blast_count,omitempty"`
+	// blast_percent 栈内资源不少于 10 个时，一次计划销毁或替换的比例（百分数）超过它即升级审批。缺省 30。
+	BlastPercent int32 `protobuf:"varint,6,opt,name=blast_percent,json=blastPercent,proto3" json:"blast_percent,omitempty"`
+	// warn_resources 计划执行后栈的资源数超过它给出提示。缺省 200。
+	WarnResources int32 `protobuf:"varint,7,opt,name=warn_resources,json=warnResources,proto3" json:"warn_resources,omitempty"`
+	// max_resources 计划会新增资源、且执行后栈的资源数超过它即拦截。缺省 500。
+	MaxResources int32 `protobuf:"varint,8,opt,name=max_resources,json=maxResources,proto3" json:"max_resources,omitempty"`
+	// protected_types 有状态资源类型的平台内置清单（任何环境里都受保护）；不配置取内置缺省。
+	// 缺省清单里的类型名尚未逐个对照各 provider 的实际资源类型核实，上线前按所用 provider 的文档校对并在此覆盖。
+	ProtectedTypes []string `protobuf:"bytes,9,rep,name=protected_types,json=protectedTypes,proto3" json:"protected_types,omitempty"`
+	// deletion_guard_attrs 云上删除保护属性的名字：新建有状态资源时这些属性为 false 即提示（生产环境拦截）。
+	// 不配置取 deletion_protection、delete_protection。
+	DeletionGuardAttrs []string `protobuf:"bytes,10,rep,name=deletion_guard_attrs,json=deletionGuardAttrs,proto3" json:"deletion_guard_attrs,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *Provision) Reset() {
+	*x = Provision{}
+	mi := &file_conf_conf_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Provision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Provision) ProtoMessage() {}
+
+func (x *Provision) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Provision.ProtoReflect.Descriptor instead.
+func (*Provision) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Provision) GetPlanTtl() *durationpb.Duration {
+	if x != nil {
+		return x.PlanTtl
+	}
+	return nil
+}
+
+func (x *Provision) GetPermitTtl() *durationpb.Duration {
+	if x != nil {
+		return x.PermitTtl
+	}
+	return nil
+}
+
+func (x *Provision) GetCooling() *durationpb.Duration {
+	if x != nil {
+		return x.Cooling
+	}
+	return nil
+}
+
+func (x *Provision) GetRunTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.RunTimeout
+	}
+	return nil
+}
+
+func (x *Provision) GetBlastCount() int32 {
+	if x != nil {
+		return x.BlastCount
+	}
+	return 0
+}
+
+func (x *Provision) GetBlastPercent() int32 {
+	if x != nil {
+		return x.BlastPercent
+	}
+	return 0
+}
+
+func (x *Provision) GetWarnResources() int32 {
+	if x != nil {
+		return x.WarnResources
+	}
+	return 0
+}
+
+func (x *Provision) GetMaxResources() int32 {
+	if x != nil {
+		return x.MaxResources
+	}
+	return 0
+}
+
+func (x *Provision) GetProtectedTypes() []string {
+	if x != nil {
+		return x.ProtectedTypes
+	}
+	return nil
+}
+
+func (x *Provision) GetDeletionGuardAttrs() []string {
+	if x != nil {
+		return x.DeletionGuardAttrs
+	}
+	return nil
+}
+
 // Cmdb 资源管理域配置；整段可省略。
 type Cmdb struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -210,7 +348,7 @@ type Cmdb struct {
 
 func (x *Cmdb) Reset() {
 	*x = Cmdb{}
-	mi := &file_conf_conf_proto_msgTypes[1]
+	mi := &file_conf_conf_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -222,7 +360,7 @@ func (x *Cmdb) String() string {
 func (*Cmdb) ProtoMessage() {}
 
 func (x *Cmdb) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[1]
+	mi := &file_conf_conf_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -235,7 +373,7 @@ func (x *Cmdb) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cmdb.ProtoReflect.Descriptor instead.
 func (*Cmdb) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Cmdb) GetEnvStrict() bool {
@@ -258,7 +396,7 @@ type Cost struct {
 
 func (x *Cost) Reset() {
 	*x = Cost{}
-	mi := &file_conf_conf_proto_msgTypes[2]
+	mi := &file_conf_conf_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -270,7 +408,7 @@ func (x *Cost) String() string {
 func (*Cost) ProtoMessage() {}
 
 func (x *Cost) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[2]
+	mi := &file_conf_conf_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -283,7 +421,7 @@ func (x *Cost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cost.ProtoReflect.Descriptor instead.
 func (*Cost) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{2}
+	return file_conf_conf_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Cost) GetLineRetention() *durationpb.Duration {
@@ -317,7 +455,7 @@ type Server struct {
 
 func (x *Server) Reset() {
 	*x = Server{}
-	mi := &file_conf_conf_proto_msgTypes[3]
+	mi := &file_conf_conf_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -329,7 +467,7 @@ func (x *Server) String() string {
 func (*Server) ProtoMessage() {}
 
 func (x *Server) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[3]
+	mi := &file_conf_conf_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -342,7 +480,7 @@ func (x *Server) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server.ProtoReflect.Descriptor instead.
 func (*Server) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{3}
+	return file_conf_conf_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Server) GetHttp() *kitconf.HTTP {
@@ -395,7 +533,7 @@ type Data struct {
 
 func (x *Data) Reset() {
 	*x = Data{}
-	mi := &file_conf_conf_proto_msgTypes[4]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -407,7 +545,7 @@ func (x *Data) String() string {
 func (*Data) ProtoMessage() {}
 
 func (x *Data) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[4]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -420,7 +558,7 @@ func (x *Data) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Data.ProtoReflect.Descriptor instead.
 func (*Data) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{4}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Data) GetDatabase() *kitconf.Database {
@@ -474,7 +612,7 @@ type Security struct {
 
 func (x *Security) Reset() {
 	*x = Security{}
-	mi := &file_conf_conf_proto_msgTypes[5]
+	mi := &file_conf_conf_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -486,7 +624,7 @@ func (x *Security) String() string {
 func (*Security) ProtoMessage() {}
 
 func (x *Security) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[5]
+	mi := &file_conf_conf_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -499,7 +637,7 @@ func (x *Security) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Security.ProtoReflect.Descriptor instead.
 func (*Security) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{5}
+	return file_conf_conf_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Security) GetPassword() *Security_Password {
@@ -551,7 +689,7 @@ type Notify struct {
 
 func (x *Notify) Reset() {
 	*x = Notify{}
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -563,7 +701,7 @@ func (x *Notify) String() string {
 func (*Notify) ProtoMessage() {}
 
 func (x *Notify) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -576,7 +714,7 @@ func (x *Notify) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Notify.ProtoReflect.Descriptor instead.
 func (*Notify) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{6}
+	return file_conf_conf_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Notify) GetMaster() *kitconf.Master {
@@ -610,7 +748,7 @@ type AI struct {
 
 func (x *AI) Reset() {
 	*x = AI{}
-	mi := &file_conf_conf_proto_msgTypes[7]
+	mi := &file_conf_conf_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +760,7 @@ func (x *AI) String() string {
 func (*AI) ProtoMessage() {}
 
 func (x *AI) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[7]
+	mi := &file_conf_conf_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +773,7 @@ func (x *AI) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AI.ProtoReflect.Descriptor instead.
 func (*AI) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{7}
+	return file_conf_conf_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AI) GetAddr() string {
@@ -686,7 +824,7 @@ type Monitor struct {
 
 func (x *Monitor) Reset() {
 	*x = Monitor{}
-	mi := &file_conf_conf_proto_msgTypes[8]
+	mi := &file_conf_conf_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -698,7 +836,7 @@ func (x *Monitor) String() string {
 func (*Monitor) ProtoMessage() {}
 
 func (x *Monitor) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[8]
+	mi := &file_conf_conf_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -711,7 +849,7 @@ func (x *Monitor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Monitor.ProtoReflect.Descriptor instead.
 func (*Monitor) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{8}
+	return file_conf_conf_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Monitor) GetSiteUrl() string {
@@ -774,7 +912,7 @@ type Telemetry struct {
 
 func (x *Telemetry) Reset() {
 	*x = Telemetry{}
-	mi := &file_conf_conf_proto_msgTypes[9]
+	mi := &file_conf_conf_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -786,7 +924,7 @@ func (x *Telemetry) String() string {
 func (*Telemetry) ProtoMessage() {}
 
 func (x *Telemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[9]
+	mi := &file_conf_conf_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -799,7 +937,7 @@ func (x *Telemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Telemetry.ProtoReflect.Descriptor instead.
 func (*Telemetry) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{9}
+	return file_conf_conf_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Telemetry) GetAddr() string {
@@ -839,7 +977,7 @@ type Cicd struct {
 
 func (x *Cicd) Reset() {
 	*x = Cicd{}
-	mi := &file_conf_conf_proto_msgTypes[10]
+	mi := &file_conf_conf_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -851,7 +989,7 @@ func (x *Cicd) String() string {
 func (*Cicd) ProtoMessage() {}
 
 func (x *Cicd) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[10]
+	mi := &file_conf_conf_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -864,7 +1002,7 @@ func (x *Cicd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cicd.ProtoReflect.Descriptor instead.
 func (*Cicd) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{10}
+	return file_conf_conf_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Cicd) GetEngineAddr() string {
@@ -903,7 +1041,7 @@ type K8S struct {
 
 func (x *K8S) Reset() {
 	*x = K8S{}
-	mi := &file_conf_conf_proto_msgTypes[11]
+	mi := &file_conf_conf_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -915,7 +1053,7 @@ func (x *K8S) String() string {
 func (*K8S) ProtoMessage() {}
 
 func (x *K8S) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[11]
+	mi := &file_conf_conf_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -928,7 +1066,7 @@ func (x *K8S) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use K8S.ProtoReflect.Descriptor instead.
 func (*K8S) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{11}
+	return file_conf_conf_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *K8S) GetInternalKey() string {
@@ -986,14 +1124,16 @@ type Knowledge struct {
 	// 分批物理删除；缺省 720h（30 天）。未设置取缺省值，显式 0s = 不清理。
 	IngestJobRetention *durationpb.Duration `protobuf:"bytes,4,opt,name=ingest_job_retention,json=ingestJobRetention,proto3" json:"ingest_job_retention,omitempty"`
 	// rerank 重排服务（可选）。
-	Rerank        *Knowledge_Rerank `protobuf:"bytes,5,opt,name=rerank,proto3" json:"rerank,omitempty"`
+	Rerank *Knowledge_Rerank `protobuf:"bytes,5,opt,name=rerank,proto3" json:"rerank,omitempty"`
+	// help_sync 帮助文档同步（可选）。
+	HelpSync      *Knowledge_HelpSync `protobuf:"bytes,6,opt,name=help_sync,json=helpSync,proto3" json:"help_sync,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Knowledge) Reset() {
 	*x = Knowledge{}
-	mi := &file_conf_conf_proto_msgTypes[12]
+	mi := &file_conf_conf_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1005,7 +1145,7 @@ func (x *Knowledge) String() string {
 func (*Knowledge) ProtoMessage() {}
 
 func (x *Knowledge) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[12]
+	mi := &file_conf_conf_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1018,7 +1158,7 @@ func (x *Knowledge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Knowledge.ProtoReflect.Descriptor instead.
 func (*Knowledge) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{12}
+	return file_conf_conf_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Knowledge) GetEmbedding() *Knowledge_Embedding {
@@ -1056,6 +1196,13 @@ func (x *Knowledge) GetRerank() *Knowledge_Rerank {
 	return nil
 }
 
+func (x *Knowledge) GetHelpSync() *Knowledge_HelpSync {
+	if x != nil {
+		return x.HelpSync
+	}
+	return nil
+}
+
 // Oncall 是值班域配置；整段可省略（省略时各项取缺省值）。
 type Oncall struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1068,7 +1215,7 @@ type Oncall struct {
 
 func (x *Oncall) Reset() {
 	*x = Oncall{}
-	mi := &file_conf_conf_proto_msgTypes[13]
+	mi := &file_conf_conf_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1080,7 +1227,7 @@ func (x *Oncall) String() string {
 func (*Oncall) ProtoMessage() {}
 
 func (x *Oncall) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[13]
+	mi := &file_conf_conf_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1093,7 +1240,7 @@ func (x *Oncall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Oncall.ProtoReflect.Descriptor instead.
 func (*Oncall) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{13}
+	return file_conf_conf_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Oncall) GetDeletedScheduleShiftRetention() *durationpb.Duration {
@@ -1121,7 +1268,7 @@ type Data_Upload struct {
 
 func (x *Data_Upload) Reset() {
 	*x = Data_Upload{}
-	mi := &file_conf_conf_proto_msgTypes[14]
+	mi := &file_conf_conf_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1133,7 +1280,7 @@ func (x *Data_Upload) String() string {
 func (*Data_Upload) ProtoMessage() {}
 
 func (x *Data_Upload) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[14]
+	mi := &file_conf_conf_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1146,7 +1293,7 @@ func (x *Data_Upload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Data_Upload.ProtoReflect.Descriptor instead.
 func (*Data_Upload) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{4, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5, 0}
 }
 
 func (x *Data_Upload) GetDir() string {
@@ -1187,7 +1334,7 @@ type Data_AuditRetention struct {
 
 func (x *Data_AuditRetention) Reset() {
 	*x = Data_AuditRetention{}
-	mi := &file_conf_conf_proto_msgTypes[15]
+	mi := &file_conf_conf_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1199,7 +1346,7 @@ func (x *Data_AuditRetention) String() string {
 func (*Data_AuditRetention) ProtoMessage() {}
 
 func (x *Data_AuditRetention) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[15]
+	mi := &file_conf_conf_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1212,7 +1359,7 @@ func (x *Data_AuditRetention) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Data_AuditRetention.ProtoReflect.Descriptor instead.
 func (*Data_AuditRetention) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{4, 1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5, 1}
 }
 
 func (x *Data_AuditRetention) GetOperationLog() *durationpb.Duration {
@@ -1261,7 +1408,7 @@ type Data_Upload_S3 struct {
 
 func (x *Data_Upload_S3) Reset() {
 	*x = Data_Upload_S3{}
-	mi := &file_conf_conf_proto_msgTypes[16]
+	mi := &file_conf_conf_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1273,7 +1420,7 @@ func (x *Data_Upload_S3) String() string {
 func (*Data_Upload_S3) ProtoMessage() {}
 
 func (x *Data_Upload_S3) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[16]
+	mi := &file_conf_conf_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1286,7 +1433,7 @@ func (x *Data_Upload_S3) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Data_Upload_S3.ProtoReflect.Descriptor instead.
 func (*Data_Upload_S3) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{4, 0, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5, 0, 0}
 }
 
 func (x *Data_Upload_S3) GetEndpoint() string {
@@ -1350,7 +1497,7 @@ type Security_Authz struct {
 
 func (x *Security_Authz) Reset() {
 	*x = Security_Authz{}
-	mi := &file_conf_conf_proto_msgTypes[17]
+	mi := &file_conf_conf_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1362,7 +1509,7 @@ func (x *Security_Authz) String() string {
 func (*Security_Authz) ProtoMessage() {}
 
 func (x *Security_Authz) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[17]
+	mi := &file_conf_conf_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1375,7 +1522,7 @@ func (x *Security_Authz) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Security_Authz.ProtoReflect.Descriptor instead.
 func (*Security_Authz) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{5, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{6, 0}
 }
 
 func (x *Security_Authz) GetPolicyTtl() *durationpb.Duration {
@@ -1400,7 +1547,7 @@ type Security_Password struct {
 
 func (x *Security_Password) Reset() {
 	*x = Security_Password{}
-	mi := &file_conf_conf_proto_msgTypes[18]
+	mi := &file_conf_conf_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1412,7 +1559,7 @@ func (x *Security_Password) String() string {
 func (*Security_Password) ProtoMessage() {}
 
 func (x *Security_Password) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[18]
+	mi := &file_conf_conf_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1425,7 +1572,7 @@ func (x *Security_Password) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Security_Password.ProtoReflect.Descriptor instead.
 func (*Security_Password) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{5, 1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{6, 1}
 }
 
 func (x *Security_Password) GetMemoryKb() uint32 {
@@ -1467,7 +1614,7 @@ type Security_Jwt struct {
 
 func (x *Security_Jwt) Reset() {
 	*x = Security_Jwt{}
-	mi := &file_conf_conf_proto_msgTypes[19]
+	mi := &file_conf_conf_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1479,7 +1626,7 @@ func (x *Security_Jwt) String() string {
 func (*Security_Jwt) ProtoMessage() {}
 
 func (x *Security_Jwt) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[19]
+	mi := &file_conf_conf_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1492,7 +1639,7 @@ func (x *Security_Jwt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Security_Jwt.ProtoReflect.Descriptor instead.
 func (*Security_Jwt) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{5, 2}
+	return file_conf_conf_proto_rawDescGZIP(), []int{6, 2}
 }
 
 func (x *Security_Jwt) GetSecret() string {
@@ -1545,7 +1692,7 @@ type Security_Mfa struct {
 
 func (x *Security_Mfa) Reset() {
 	*x = Security_Mfa{}
-	mi := &file_conf_conf_proto_msgTypes[20]
+	mi := &file_conf_conf_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1557,7 +1704,7 @@ func (x *Security_Mfa) String() string {
 func (*Security_Mfa) ProtoMessage() {}
 
 func (x *Security_Mfa) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[20]
+	mi := &file_conf_conf_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1570,7 +1717,7 @@ func (x *Security_Mfa) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Security_Mfa.ProtoReflect.Descriptor instead.
 func (*Security_Mfa) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{5, 3}
+	return file_conf_conf_proto_rawDescGZIP(), []int{6, 3}
 }
 
 func (x *Security_Mfa) GetRequire() string {
@@ -1614,7 +1761,7 @@ type K8S_Agent struct {
 
 func (x *K8S_Agent) Reset() {
 	*x = K8S_Agent{}
-	mi := &file_conf_conf_proto_msgTypes[21]
+	mi := &file_conf_conf_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1626,7 +1773,7 @@ func (x *K8S_Agent) String() string {
 func (*K8S_Agent) ProtoMessage() {}
 
 func (x *K8S_Agent) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[21]
+	mi := &file_conf_conf_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1639,7 +1786,7 @@ func (x *K8S_Agent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use K8S_Agent.ProtoReflect.Descriptor instead.
 func (*K8S_Agent) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{11, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{12, 0}
 }
 
 func (x *K8S_Agent) GetServerUrl() string {
@@ -1673,7 +1820,7 @@ type K8S_Kubeconfig struct {
 
 func (x *K8S_Kubeconfig) Reset() {
 	*x = K8S_Kubeconfig{}
-	mi := &file_conf_conf_proto_msgTypes[22]
+	mi := &file_conf_conf_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1685,7 +1832,7 @@ func (x *K8S_Kubeconfig) String() string {
 func (*K8S_Kubeconfig) ProtoMessage() {}
 
 func (x *K8S_Kubeconfig) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[22]
+	mi := &file_conf_conf_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1698,7 +1845,7 @@ func (x *K8S_Kubeconfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use K8S_Kubeconfig.ProtoReflect.Descriptor instead.
 func (*K8S_Kubeconfig) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{11, 1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{12, 1}
 }
 
 func (x *K8S_Kubeconfig) GetServerUrl() string {
@@ -1734,7 +1881,7 @@ type K8S_Shell struct {
 
 func (x *K8S_Shell) Reset() {
 	*x = K8S_Shell{}
-	mi := &file_conf_conf_proto_msgTypes[23]
+	mi := &file_conf_conf_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1746,7 +1893,7 @@ func (x *K8S_Shell) String() string {
 func (*K8S_Shell) ProtoMessage() {}
 
 func (x *K8S_Shell) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[23]
+	mi := &file_conf_conf_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1759,7 +1906,7 @@ func (x *K8S_Shell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use K8S_Shell.ProtoReflect.Descriptor instead.
 func (*K8S_Shell) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{11, 2}
+	return file_conf_conf_proto_rawDescGZIP(), []int{12, 2}
 }
 
 func (x *K8S_Shell) GetImage() string {
@@ -1791,7 +1938,7 @@ type Knowledge_Embedding struct {
 
 func (x *Knowledge_Embedding) Reset() {
 	*x = Knowledge_Embedding{}
-	mi := &file_conf_conf_proto_msgTypes[24]
+	mi := &file_conf_conf_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1803,7 +1950,7 @@ func (x *Knowledge_Embedding) String() string {
 func (*Knowledge_Embedding) ProtoMessage() {}
 
 func (x *Knowledge_Embedding) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[24]
+	mi := &file_conf_conf_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1816,7 +1963,7 @@ func (x *Knowledge_Embedding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Knowledge_Embedding.ProtoReflect.Descriptor instead.
 func (*Knowledge_Embedding) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{12, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{13, 0}
 }
 
 func (x *Knowledge_Embedding) GetBaseUrl() string {
@@ -1872,7 +2019,7 @@ type Knowledge_Rerank struct {
 
 func (x *Knowledge_Rerank) Reset() {
 	*x = Knowledge_Rerank{}
-	mi := &file_conf_conf_proto_msgTypes[25]
+	mi := &file_conf_conf_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1884,7 +2031,7 @@ func (x *Knowledge_Rerank) String() string {
 func (*Knowledge_Rerank) ProtoMessage() {}
 
 func (x *Knowledge_Rerank) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[25]
+	mi := &file_conf_conf_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1897,7 +2044,7 @@ func (x *Knowledge_Rerank) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Knowledge_Rerank.ProtoReflect.Descriptor instead.
 func (*Knowledge_Rerank) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{12, 1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{13, 1}
 }
 
 func (x *Knowledge_Rerank) GetBaseUrl() string {
@@ -1928,11 +2075,78 @@ func (x *Knowledge_Rerank) GetTimeout() *durationpb.Duration {
 	return nil
 }
 
+// HelpSync 是产品内置帮助文档同步进知识库的参数。帮助文档随前端发布，core 的后台循环 knowledge-help-sync
+// 定时读前端产出的清单（{base_url}/help-kb/manifest.json），按内容摘要对账：新增的建档发布、改过的发布新版本、
+// 已拿掉的下线。每种语言一个只读的托管空间；检索时只取当前界面语言的那一个。
+type Knowledge_HelpSync struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// base_url 前端静态站点在内网的地址（如 http://frontend:8080），只取到协议、主机、端口与可选的路径前缀；
+	// 为空 = 不同步（已同步的内容保留）。这是部署方给的内部地址，不走 outbound 出站策略，也不跟随跳转。
+	BaseUrl string `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	// interval 同步周期；缺省 10m，下限 1m。清单没有变化时一轮只有一次清单请求和几条查询。
+	Interval *durationpb.Duration `protobuf:"bytes,2,opt,name=interval,proto3" json:"interval,omitempty"`
+	// timeout 单次请求超时；缺省 10s。
+	Timeout       *durationpb.Duration `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Knowledge_HelpSync) Reset() {
+	*x = Knowledge_HelpSync{}
+	mi := &file_conf_conf_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Knowledge_HelpSync) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Knowledge_HelpSync) ProtoMessage() {}
+
+func (x *Knowledge_HelpSync) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Knowledge_HelpSync.ProtoReflect.Descriptor instead.
+func (*Knowledge_HelpSync) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{13, 2}
+}
+
+func (x *Knowledge_HelpSync) GetBaseUrl() string {
+	if x != nil {
+		return x.BaseUrl
+	}
+	return ""
+}
+
+func (x *Knowledge_HelpSync) GetInterval() *durationpb.Duration {
+	if x != nil {
+		return x.Interval
+	}
+	return nil
+}
+
+func (x *Knowledge_HelpSync) GetTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.Timeout
+	}
+	return nil
+}
+
 var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xb6\x04\n" +
+	"\x0fconf/conf.proto\x12\x04conf\x1a\x1egoogle/protobuf/duration.proto\x1a\x14kitconf/common.proto\"\xe5\x04\n" +
 	"\tBootstrap\x12$\n" +
 	"\x06server\x18\x01 \x01(\v2\f.conf.ServerR\x06server\x12\x1e\n" +
 	"\x04data\x18\x02 \x01(\v2\n" +
@@ -1953,7 +2167,23 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04cost\x18\x0f \x01(\v2\n" +
 	".conf.CostR\x04cost\x12\x1e\n" +
 	"\x04cmdb\x18\x10 \x01(\v2\n" +
-	".conf.CmdbR\x04cmdb\"%\n" +
+	".conf.CmdbR\x04cmdb\x12-\n" +
+	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\xd9\x03\n" +
+	"\tProvision\x124\n" +
+	"\bplan_ttl\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\aplanTtl\x128\n" +
+	"\n" +
+	"permit_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\tpermitTtl\x123\n" +
+	"\acooling\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\acooling\x12:\n" +
+	"\vrun_timeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\n" +
+	"runTimeout\x12\x1f\n" +
+	"\vblast_count\x18\x05 \x01(\x05R\n" +
+	"blastCount\x12#\n" +
+	"\rblast_percent\x18\x06 \x01(\x05R\fblastPercent\x12%\n" +
+	"\x0ewarn_resources\x18\a \x01(\x05R\rwarnResources\x12#\n" +
+	"\rmax_resources\x18\b \x01(\x05R\fmaxResources\x12'\n" +
+	"\x0fprotected_types\x18\t \x03(\tR\x0eprotectedTypes\x120\n" +
+	"\x14deletion_guard_attrs\x18\n" +
+	" \x03(\tR\x12deletionGuardAttrs\"%\n" +
 	"\x04Cmdb\x12\x1d\n" +
 	"\n" +
 	"env_strict\x18\x01 \x01(\bR\tenvStrict\"H\n" +
@@ -2058,13 +2288,14 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\amax_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x06maxTtl\x12\x17\n" +
 	"\aca_cert\x18\x03 \x01(\tR\x06caCert\x1a\x1d\n" +
 	"\x05Shell\x12\x14\n" +
-	"\x05image\x18\x01 \x01(\tR\x05image\"\xf1\x04\n" +
+	"\x05image\x18\x01 \x01(\tR\x05image\"\xbc\x06\n" +
 	"\tKnowledge\x127\n" +
 	"\tembedding\x18\x01 \x01(\v2\x19.conf.Knowledge.EmbeddingR\tembedding\x12K\n" +
 	"\x14search_log_retention\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x12searchLogRetention\x12+\n" +
 	"\x11index_concurrency\x18\x03 \x01(\x05R\x10indexConcurrency\x12K\n" +
 	"\x14ingest_job_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x12ingestJobRetention\x12.\n" +
-	"\x06rerank\x18\x05 \x01(\v2\x16.conf.Knowledge.RerankR\x06rerank\x1a\xa9\x01\n" +
+	"\x06rerank\x18\x05 \x01(\v2\x16.conf.Knowledge.RerankR\x06rerank\x125\n" +
+	"\thelp_sync\x18\x06 \x01(\v2\x18.conf.Knowledge.HelpSyncR\bhelpSync\x1a\xa9\x01\n" +
 	"\tEmbedding\x12\x19\n" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x14\n" +
@@ -2076,7 +2307,11 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x123\n" +
-	"\atimeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"l\n" +
+	"\atimeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x1a\x91\x01\n" +
+	"\bHelpSync\x12\x19\n" +
+	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x125\n" +
+	"\binterval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\binterval\x123\n" +
+	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"l\n" +
 	"\x06Oncall\x12b\n" +
 	" deleted_schedule_shift_retention\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x1ddeletedScheduleShiftRetentionB<Z:github.com/lanyulei/reborn/backend/core/internal/conf;confb\x06proto3"
 
@@ -2092,95 +2327,105 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: conf.Bootstrap
-	(*Cmdb)(nil),                // 1: conf.Cmdb
-	(*Cost)(nil),                // 2: conf.Cost
-	(*Server)(nil),              // 3: conf.Server
-	(*Data)(nil),                // 4: conf.Data
-	(*Security)(nil),            // 5: conf.Security
-	(*Notify)(nil),              // 6: conf.Notify
-	(*AI)(nil),                  // 7: conf.AI
-	(*Monitor)(nil),             // 8: conf.Monitor
-	(*Telemetry)(nil),           // 9: conf.Telemetry
-	(*Cicd)(nil),                // 10: conf.Cicd
-	(*K8S)(nil),                 // 11: conf.K8s
-	(*Knowledge)(nil),           // 12: conf.Knowledge
-	(*Oncall)(nil),              // 13: conf.Oncall
-	(*Data_Upload)(nil),         // 14: conf.Data.Upload
-	(*Data_AuditRetention)(nil), // 15: conf.Data.AuditRetention
-	(*Data_Upload_S3)(nil),      // 16: conf.Data.Upload.S3
-	(*Security_Authz)(nil),      // 17: conf.Security.Authz
-	(*Security_Password)(nil),   // 18: conf.Security.Password
-	(*Security_Jwt)(nil),        // 19: conf.Security.Jwt
-	(*Security_Mfa)(nil),        // 20: conf.Security.Mfa
-	(*K8S_Agent)(nil),           // 21: conf.K8s.Agent
-	(*K8S_Kubeconfig)(nil),      // 22: conf.K8s.Kubeconfig
-	(*K8S_Shell)(nil),           // 23: conf.K8s.Shell
-	(*Knowledge_Embedding)(nil), // 24: conf.Knowledge.Embedding
-	(*Knowledge_Rerank)(nil),    // 25: conf.Knowledge.Rerank
-	(*kitconf.Bus)(nil),         // 26: kitconf.Bus
-	(*kitconf.Outbound)(nil),    // 27: kitconf.Outbound
-	(*durationpb.Duration)(nil), // 28: google.protobuf.Duration
-	(*kitconf.HTTP)(nil),        // 29: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 30: kitconf.Database
-	(*kitconf.Master)(nil),      // 31: kitconf.Master
+	(*Provision)(nil),           // 1: conf.Provision
+	(*Cmdb)(nil),                // 2: conf.Cmdb
+	(*Cost)(nil),                // 3: conf.Cost
+	(*Server)(nil),              // 4: conf.Server
+	(*Data)(nil),                // 5: conf.Data
+	(*Security)(nil),            // 6: conf.Security
+	(*Notify)(nil),              // 7: conf.Notify
+	(*AI)(nil),                  // 8: conf.AI
+	(*Monitor)(nil),             // 9: conf.Monitor
+	(*Telemetry)(nil),           // 10: conf.Telemetry
+	(*Cicd)(nil),                // 11: conf.Cicd
+	(*K8S)(nil),                 // 12: conf.K8s
+	(*Knowledge)(nil),           // 13: conf.Knowledge
+	(*Oncall)(nil),              // 14: conf.Oncall
+	(*Data_Upload)(nil),         // 15: conf.Data.Upload
+	(*Data_AuditRetention)(nil), // 16: conf.Data.AuditRetention
+	(*Data_Upload_S3)(nil),      // 17: conf.Data.Upload.S3
+	(*Security_Authz)(nil),      // 18: conf.Security.Authz
+	(*Security_Password)(nil),   // 19: conf.Security.Password
+	(*Security_Jwt)(nil),        // 20: conf.Security.Jwt
+	(*Security_Mfa)(nil),        // 21: conf.Security.Mfa
+	(*K8S_Agent)(nil),           // 22: conf.K8s.Agent
+	(*K8S_Kubeconfig)(nil),      // 23: conf.K8s.Kubeconfig
+	(*K8S_Shell)(nil),           // 24: conf.K8s.Shell
+	(*Knowledge_Embedding)(nil), // 25: conf.Knowledge.Embedding
+	(*Knowledge_Rerank)(nil),    // 26: conf.Knowledge.Rerank
+	(*Knowledge_HelpSync)(nil),  // 27: conf.Knowledge.HelpSync
+	(*kitconf.Bus)(nil),         // 28: kitconf.Bus
+	(*kitconf.Outbound)(nil),    // 29: kitconf.Outbound
+	(*durationpb.Duration)(nil), // 30: google.protobuf.Duration
+	(*kitconf.HTTP)(nil),        // 31: kitconf.HTTP
+	(*kitconf.Database)(nil),    // 32: kitconf.Database
+	(*kitconf.Master)(nil),      // 33: kitconf.Master
 }
 var file_conf_conf_proto_depIdxs = []int32{
-	3,  // 0: conf.Bootstrap.server:type_name -> conf.Server
-	4,  // 1: conf.Bootstrap.data:type_name -> conf.Data
-	5,  // 2: conf.Bootstrap.security:type_name -> conf.Security
-	6,  // 3: conf.Bootstrap.notify:type_name -> conf.Notify
-	7,  // 4: conf.Bootstrap.ai:type_name -> conf.AI
-	8,  // 5: conf.Bootstrap.monitor:type_name -> conf.Monitor
-	11, // 6: conf.Bootstrap.k8s:type_name -> conf.K8s
-	12, // 7: conf.Bootstrap.knowledge:type_name -> conf.Knowledge
-	13, // 8: conf.Bootstrap.oncall:type_name -> conf.Oncall
-	26, // 9: conf.Bootstrap.bus:type_name -> kitconf.Bus
-	27, // 10: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
-	10, // 11: conf.Bootstrap.cicd:type_name -> conf.Cicd
-	9,  // 12: conf.Bootstrap.telemetry:type_name -> conf.Telemetry
-	2,  // 13: conf.Bootstrap.cost:type_name -> conf.Cost
-	1,  // 14: conf.Bootstrap.cmdb:type_name -> conf.Cmdb
-	28, // 15: conf.Cost.line_retention:type_name -> google.protobuf.Duration
-	29, // 16: conf.Server.http:type_name -> kitconf.HTTP
-	30, // 17: conf.Data.database:type_name -> kitconf.Database
-	14, // 18: conf.Data.upload:type_name -> conf.Data.Upload
-	15, // 19: conf.Data.audit_retention:type_name -> conf.Data.AuditRetention
-	18, // 20: conf.Security.password:type_name -> conf.Security.Password
-	19, // 21: conf.Security.jwt:type_name -> conf.Security.Jwt
-	17, // 22: conf.Security.authz:type_name -> conf.Security.Authz
-	20, // 23: conf.Security.mfa:type_name -> conf.Security.Mfa
-	31, // 24: conf.Notify.master:type_name -> kitconf.Master
-	28, // 25: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
-	28, // 26: conf.AI.timeout:type_name -> google.protobuf.Duration
-	28, // 27: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
-	28, // 28: conf.Telemetry.timeout:type_name -> google.protobuf.Duration
-	21, // 29: conf.K8s.agent:type_name -> conf.K8s.Agent
-	28, // 30: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
-	22, // 31: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
-	23, // 32: conf.K8s.shell:type_name -> conf.K8s.Shell
-	24, // 33: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
-	28, // 34: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
-	28, // 35: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
-	25, // 36: conf.Knowledge.rerank:type_name -> conf.Knowledge.Rerank
-	28, // 37: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
-	16, // 38: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
-	28, // 39: conf.Data.AuditRetention.operation_log:type_name -> google.protobuf.Duration
-	28, // 40: conf.Data.AuditRetention.login_log:type_name -> google.protobuf.Duration
-	28, // 41: conf.Data.AuditRetention.config_change:type_name -> google.protobuf.Duration
-	28, // 42: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
-	28, // 43: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
-	28, // 44: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
-	28, // 45: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
-	28, // 46: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
-	28, // 47: conf.Knowledge.Rerank.timeout:type_name -> google.protobuf.Duration
-	48, // [48:48] is the sub-list for method output_type
-	48, // [48:48] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	4,  // 0: conf.Bootstrap.server:type_name -> conf.Server
+	5,  // 1: conf.Bootstrap.data:type_name -> conf.Data
+	6,  // 2: conf.Bootstrap.security:type_name -> conf.Security
+	7,  // 3: conf.Bootstrap.notify:type_name -> conf.Notify
+	8,  // 4: conf.Bootstrap.ai:type_name -> conf.AI
+	9,  // 5: conf.Bootstrap.monitor:type_name -> conf.Monitor
+	12, // 6: conf.Bootstrap.k8s:type_name -> conf.K8s
+	13, // 7: conf.Bootstrap.knowledge:type_name -> conf.Knowledge
+	14, // 8: conf.Bootstrap.oncall:type_name -> conf.Oncall
+	28, // 9: conf.Bootstrap.bus:type_name -> kitconf.Bus
+	29, // 10: conf.Bootstrap.outbound:type_name -> kitconf.Outbound
+	11, // 11: conf.Bootstrap.cicd:type_name -> conf.Cicd
+	10, // 12: conf.Bootstrap.telemetry:type_name -> conf.Telemetry
+	3,  // 13: conf.Bootstrap.cost:type_name -> conf.Cost
+	2,  // 14: conf.Bootstrap.cmdb:type_name -> conf.Cmdb
+	1,  // 15: conf.Bootstrap.provision:type_name -> conf.Provision
+	30, // 16: conf.Provision.plan_ttl:type_name -> google.protobuf.Duration
+	30, // 17: conf.Provision.permit_ttl:type_name -> google.protobuf.Duration
+	30, // 18: conf.Provision.cooling:type_name -> google.protobuf.Duration
+	30, // 19: conf.Provision.run_timeout:type_name -> google.protobuf.Duration
+	30, // 20: conf.Cost.line_retention:type_name -> google.protobuf.Duration
+	31, // 21: conf.Server.http:type_name -> kitconf.HTTP
+	32, // 22: conf.Data.database:type_name -> kitconf.Database
+	15, // 23: conf.Data.upload:type_name -> conf.Data.Upload
+	16, // 24: conf.Data.audit_retention:type_name -> conf.Data.AuditRetention
+	19, // 25: conf.Security.password:type_name -> conf.Security.Password
+	20, // 26: conf.Security.jwt:type_name -> conf.Security.Jwt
+	18, // 27: conf.Security.authz:type_name -> conf.Security.Authz
+	21, // 28: conf.Security.mfa:type_name -> conf.Security.Mfa
+	33, // 29: conf.Notify.master:type_name -> kitconf.Master
+	30, // 30: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
+	30, // 31: conf.AI.timeout:type_name -> google.protobuf.Duration
+	30, // 32: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
+	30, // 33: conf.Telemetry.timeout:type_name -> google.protobuf.Duration
+	22, // 34: conf.K8s.agent:type_name -> conf.K8s.Agent
+	30, // 35: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
+	23, // 36: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
+	24, // 37: conf.K8s.shell:type_name -> conf.K8s.Shell
+	25, // 38: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
+	30, // 39: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
+	30, // 40: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
+	26, // 41: conf.Knowledge.rerank:type_name -> conf.Knowledge.Rerank
+	27, // 42: conf.Knowledge.help_sync:type_name -> conf.Knowledge.HelpSync
+	30, // 43: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
+	17, // 44: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
+	30, // 45: conf.Data.AuditRetention.operation_log:type_name -> google.protobuf.Duration
+	30, // 46: conf.Data.AuditRetention.login_log:type_name -> google.protobuf.Duration
+	30, // 47: conf.Data.AuditRetention.config_change:type_name -> google.protobuf.Duration
+	30, // 48: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
+	30, // 49: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
+	30, // 50: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
+	30, // 51: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
+	30, // 52: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
+	30, // 53: conf.Knowledge.Rerank.timeout:type_name -> google.protobuf.Duration
+	30, // 54: conf.Knowledge.HelpSync.interval:type_name -> google.protobuf.Duration
+	30, // 55: conf.Knowledge.HelpSync.timeout:type_name -> google.protobuf.Duration
+	56, // [56:56] is the sub-list for method output_type
+	56, // [56:56] is the sub-list for method input_type
+	56, // [56:56] is the sub-list for extension type_name
+	56, // [56:56] is the sub-list for extension extendee
+	0,  // [0:56] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -2194,7 +2439,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
