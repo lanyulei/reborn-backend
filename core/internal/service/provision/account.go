@@ -6,6 +6,7 @@ import (
 	v1 "github.com/lanyulei/reborn/backend/core/api/provision/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
 	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
+	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -18,21 +19,45 @@ type AccountService struct {
 // NewAccountService new an AccountService.
 func NewAccountService(uc *biz.AccountUsecase) *AccountService { return &AccountService{uc: uc} }
 
+// toAccountInput 新建 / 编辑云账号的入参。write_fenceable 不读：迁移 0186 起「写凭据可围栏」由签发配置
+// （write_sts）是否为空推导，请求里的取值只是旧版本的遗留。
 func toAccountInput(spec *v1.ProvisionAccountSpec) biz.AccountInput {
 	return biz.AccountInput{
 		Name: spec.GetName(), Provider: spec.GetProvider(), Description: spec.GetDescription(),
 		ReadEnv: spec.GetReadEnvSecret(), WriteEnv: spec.GetWriteEnvSecret(),
-		WriteFenceable: spec.GetWriteFenceable(), AllowProduction: spec.GetAllowProduction(),
+		WriteSTS: toBizWriteSTS(spec.GetWriteSts()), AllowProduction: spec.GetAllowProduction(),
 		MaxConcurrency: spec.GetMaxConcurrency(), Paused: spec.GetPaused(), PauseReason: spec.GetPauseReason(),
 	}
 }
 
-// toProtoAccount 凭据不回显：read_env_secret / write_env_secret 恒为空。
+// toBizWriteSTS 请求里的临时凭据签发配置 → 业务层；nil 透传（不签发）。
+func toBizWriteSTS(s *v1.ProvisionWriteSTS) *pc.WriteSTS {
+	if s == nil {
+		return nil
+	}
+	return &pc.WriteSTS{
+		Kind: s.GetKind(), RoleARN: s.GetRoleArn(), MaxDurationSeconds: s.GetMaxDurationSeconds(), Region: s.GetRegion(),
+	}
+}
+
+// toProtoWriteSTS 业务层的签发配置 → 响应。签发配置不含密钥，可以回显；nil 透传。
+func toProtoWriteSTS(c *pc.WriteSTS) *v1.ProvisionWriteSTS {
+	if c == nil {
+		return nil
+	}
+	return &v1.ProvisionWriteSTS{
+		Kind: c.Kind, RoleArn: c.RoleARN, MaxDurationSeconds: c.MaxDurationSeconds, Region: c.Region,
+	}
+}
+
+// toProtoAccount 凭据不回显：read_env_secret / write_env_secret 恒为空。write_fenceable 是派生值（配置了签发 = 真），
+// 保留给旧版本的前端；新版本一律看 write_sts。
 func toProtoAccount(a *biz.Account) *v1.ProvisionAccount {
 	return &v1.ProvisionAccount{
 		Id: a.ID,
 		Spec: &v1.ProvisionAccountSpec{
-			Name: a.Name, Provider: a.Provider, Description: a.Description, WriteFenceable: a.WriteFenceable,
+			Name: a.Name, Provider: a.Provider, Description: a.Description,
+			WriteFenceable: a.WriteFenceable, WriteSts: toProtoWriteSTS(a.WriteSTS),
 			AllowProduction: a.AllowProduction, MaxConcurrency: a.MaxConcurrency, Paused: a.Paused, PauseReason: a.PauseReason,
 		},
 		Version: a.Version, CreateTime: timestamppb.New(a.CreateTime), UpdateTime: timestamppb.New(a.UpdateTime),

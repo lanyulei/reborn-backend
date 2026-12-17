@@ -33,10 +33,16 @@ type ProvisionGuardFinding struct {
 	// rule 规则：protected_destroy / destroy_protect / stack_size / blast_radius / missing_tag / deletion_guard /
 	// upgrade_changes / stale_reference。
 	Rule string `protobuf:"bytes,2,opt,name=rule,proto3" json:"rule,omitempty"`
-	// address 涉及的资源地址；针对整个计划的发现为空。
+	// address 涉及的资源地址；针对整个计划的发现为空；cascade_delete 时是资源类型（同类资源合并成一条）。
 	Address string `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
 	// detail 补充说明。
-	Detail        string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	// count 该发现涉及的资源数（cascade_delete：同类资源合并成一条时的资源个数）。
+	Count int32 `protobuf:"varint,5,opt,name=count,proto3" json:"count,omitempty"`
+	// cascade 连带删除的类别（cascade_delete 才有）：attached_disks 随实例释放的云盘、public_ip 实例的公网 IP、
+	// backups 数据库的自动备份、data 资源里的数据、objects 桶里的全部对象、encrypted_data 用这把密钥加密的数据、
+	// listeners 负载均衡的监听与规则。
+	Cascade       []string `protobuf:"bytes,6,rep,name=cascade,proto3" json:"cascade,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -97,6 +103,20 @@ func (x *ProvisionGuardFinding) GetDetail() string {
 		return x.Detail
 	}
 	return ""
+}
+
+func (x *ProvisionGuardFinding) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *ProvisionGuardFinding) GetCascade() []string {
+	if x != nil {
+		return x.Cascade
+	}
+	return nil
 }
 
 // ProvisionApproval 一条审批意见。
@@ -604,7 +624,9 @@ func (x *GetProvisionPlanRequest) GetId() string {
 type GetProvisionPlanResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// plan 计划。
-	Plan          *ProvisionPlan `protobuf:"bytes,1,opt,name=plan,proto3" json:"plan,omitempty"`
+	Plan *ProvisionPlan `protobuf:"bytes,1,opt,name=plan,proto3" json:"plan,omitempty"`
+	// dependents 本计划会改变或删除的输出被哪些上层栈引用（执行之后它们要重新保存配置、重新计划）；没有为空。
+	Dependents    []*ProvisionDependent `protobuf:"bytes,2,rep,name=dependents,proto3" json:"dependents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -646,20 +668,102 @@ func (x *GetProvisionPlanResponse) GetPlan() *ProvisionPlan {
 	return nil
 }
 
+func (x *GetProvisionPlanResponse) GetDependents() []*ProvisionDependent {
+	if x != nil {
+		return x.Dependents
+	}
+	return nil
+}
+
+// ProvisionDependent 本计划的输出变更影响到的上层栈（GetProvisionPlanResponse.dependents）。
+type ProvisionDependent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// stack_id 上层栈。
+	StackId string `protobuf:"bytes,1,opt,name=stack_id,json=stackId,proto3" json:"stack_id,omitempty"`
+	// stack_name 上层栈名称。
+	StackName string `protobuf:"bytes,2,opt,name=stack_name,json=stackName,proto3" json:"stack_name,omitempty"`
+	// variable 注入到上层栈的变量名。
+	Variable string `protobuf:"bytes,3,opt,name=variable,proto3" json:"variable,omitempty"`
+	// output 本栈被引用的输出名。
+	Output        string `protobuf:"bytes,4,opt,name=output,proto3" json:"output,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionDependent) Reset() {
+	*x = ProvisionDependent{}
+	mi := &file_provision_v1_plan_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionDependent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionDependent) ProtoMessage() {}
+
+func (x *ProvisionDependent) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_plan_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionDependent.ProtoReflect.Descriptor instead.
+func (*ProvisionDependent) Descriptor() ([]byte, []int) {
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ProvisionDependent) GetStackId() string {
+	if x != nil {
+		return x.StackId
+	}
+	return ""
+}
+
+func (x *ProvisionDependent) GetStackName() string {
+	if x != nil {
+		return x.StackName
+	}
+	return ""
+}
+
+func (x *ProvisionDependent) GetVariable() string {
+	if x != nil {
+		return x.Variable
+	}
+	return ""
+}
+
+func (x *ProvisionDependent) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
 // ApproveProvisionPlanRequest 批准计划请求。
 type ApproveProvisionPlanRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id 计划唯一标识。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// comment 审批意见，可选。
-	Comment       string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	Comment string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	// confirm_name 计划含销毁或替换时必填：原样输入栈名称。
+	ConfirmName   *string `protobuf:"bytes,3,opt,name=confirm_name,json=confirmName,proto3,oneof" json:"confirm_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ApproveProvisionPlanRequest) Reset() {
 	*x = ApproveProvisionPlanRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[7]
+	mi := &file_provision_v1_plan_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -671,7 +775,7 @@ func (x *ApproveProvisionPlanRequest) String() string {
 func (*ApproveProvisionPlanRequest) ProtoMessage() {}
 
 func (x *ApproveProvisionPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[7]
+	mi := &file_provision_v1_plan_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -684,7 +788,7 @@ func (x *ApproveProvisionPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveProvisionPlanRequest.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPlanRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{7}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ApproveProvisionPlanRequest) GetId() string {
@@ -701,6 +805,13 @@ func (x *ApproveProvisionPlanRequest) GetComment() string {
 	return ""
 }
 
+func (x *ApproveProvisionPlanRequest) GetConfirmName() string {
+	if x != nil && x.ConfirmName != nil {
+		return *x.ConfirmName
+	}
+	return ""
+}
+
 // ApproveProvisionPlanResponse 批准计划响应。
 type ApproveProvisionPlanResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -712,7 +823,7 @@ type ApproveProvisionPlanResponse struct {
 
 func (x *ApproveProvisionPlanResponse) Reset() {
 	*x = ApproveProvisionPlanResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[8]
+	mi := &file_provision_v1_plan_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -724,7 +835,7 @@ func (x *ApproveProvisionPlanResponse) String() string {
 func (*ApproveProvisionPlanResponse) ProtoMessage() {}
 
 func (x *ApproveProvisionPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[8]
+	mi := &file_provision_v1_plan_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -737,7 +848,7 @@ func (x *ApproveProvisionPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveProvisionPlanResponse.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPlanResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{8}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ApproveProvisionPlanResponse) GetPlan() *ProvisionPlan {
@@ -753,14 +864,16 @@ type ApproveProvisionPlanElevatedRequest struct {
 	// id 计划唯一标识。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// comment 审批意见，可选。
-	Comment       string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	Comment string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	// confirm_name 计划含销毁或替换时必填：原样输入栈名称。
+	ConfirmName   *string `protobuf:"bytes,3,opt,name=confirm_name,json=confirmName,proto3,oneof" json:"confirm_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ApproveProvisionPlanElevatedRequest) Reset() {
 	*x = ApproveProvisionPlanElevatedRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[9]
+	mi := &file_provision_v1_plan_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -772,7 +885,7 @@ func (x *ApproveProvisionPlanElevatedRequest) String() string {
 func (*ApproveProvisionPlanElevatedRequest) ProtoMessage() {}
 
 func (x *ApproveProvisionPlanElevatedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[9]
+	mi := &file_provision_v1_plan_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -785,7 +898,7 @@ func (x *ApproveProvisionPlanElevatedRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ApproveProvisionPlanElevatedRequest.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPlanElevatedRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{9}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ApproveProvisionPlanElevatedRequest) GetId() string {
@@ -802,6 +915,13 @@ func (x *ApproveProvisionPlanElevatedRequest) GetComment() string {
 	return ""
 }
 
+func (x *ApproveProvisionPlanElevatedRequest) GetConfirmName() string {
+	if x != nil && x.ConfirmName != nil {
+		return *x.ConfirmName
+	}
+	return ""
+}
+
 // ApproveProvisionPlanElevatedResponse 升级批准计划响应。
 type ApproveProvisionPlanElevatedResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -813,7 +933,7 @@ type ApproveProvisionPlanElevatedResponse struct {
 
 func (x *ApproveProvisionPlanElevatedResponse) Reset() {
 	*x = ApproveProvisionPlanElevatedResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[10]
+	mi := &file_provision_v1_plan_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -825,7 +945,7 @@ func (x *ApproveProvisionPlanElevatedResponse) String() string {
 func (*ApproveProvisionPlanElevatedResponse) ProtoMessage() {}
 
 func (x *ApproveProvisionPlanElevatedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[10]
+	mi := &file_provision_v1_plan_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -838,7 +958,7 @@ func (x *ApproveProvisionPlanElevatedResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ApproveProvisionPlanElevatedResponse.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPlanElevatedResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{10}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ApproveProvisionPlanElevatedResponse) GetPlan() *ProvisionPlan {
@@ -861,7 +981,7 @@ type RejectProvisionPlanRequest struct {
 
 func (x *RejectProvisionPlanRequest) Reset() {
 	*x = RejectProvisionPlanRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[11]
+	mi := &file_provision_v1_plan_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -873,7 +993,7 @@ func (x *RejectProvisionPlanRequest) String() string {
 func (*RejectProvisionPlanRequest) ProtoMessage() {}
 
 func (x *RejectProvisionPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[11]
+	mi := &file_provision_v1_plan_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -886,7 +1006,7 @@ func (x *RejectProvisionPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectProvisionPlanRequest.ProtoReflect.Descriptor instead.
 func (*RejectProvisionPlanRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{11}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RejectProvisionPlanRequest) GetId() string {
@@ -914,7 +1034,7 @@ type RejectProvisionPlanResponse struct {
 
 func (x *RejectProvisionPlanResponse) Reset() {
 	*x = RejectProvisionPlanResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[12]
+	mi := &file_provision_v1_plan_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -926,7 +1046,7 @@ func (x *RejectProvisionPlanResponse) String() string {
 func (*RejectProvisionPlanResponse) ProtoMessage() {}
 
 func (x *RejectProvisionPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[12]
+	mi := &file_provision_v1_plan_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -939,7 +1059,7 @@ func (x *RejectProvisionPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectProvisionPlanResponse.ProtoReflect.Descriptor instead.
 func (*RejectProvisionPlanResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{12}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RejectProvisionPlanResponse) GetPlan() *ProvisionPlan {
@@ -960,7 +1080,7 @@ type WithdrawProvisionPlanRequest struct {
 
 func (x *WithdrawProvisionPlanRequest) Reset() {
 	*x = WithdrawProvisionPlanRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[13]
+	mi := &file_provision_v1_plan_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -972,7 +1092,7 @@ func (x *WithdrawProvisionPlanRequest) String() string {
 func (*WithdrawProvisionPlanRequest) ProtoMessage() {}
 
 func (x *WithdrawProvisionPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[13]
+	mi := &file_provision_v1_plan_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -985,7 +1105,7 @@ func (x *WithdrawProvisionPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawProvisionPlanRequest.ProtoReflect.Descriptor instead.
 func (*WithdrawProvisionPlanRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{13}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *WithdrawProvisionPlanRequest) GetId() string {
@@ -1006,7 +1126,7 @@ type WithdrawProvisionPlanResponse struct {
 
 func (x *WithdrawProvisionPlanResponse) Reset() {
 	*x = WithdrawProvisionPlanResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[14]
+	mi := &file_provision_v1_plan_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1018,7 +1138,7 @@ func (x *WithdrawProvisionPlanResponse) String() string {
 func (*WithdrawProvisionPlanResponse) ProtoMessage() {}
 
 func (x *WithdrawProvisionPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[14]
+	mi := &file_provision_v1_plan_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1031,7 +1151,7 @@ func (x *WithdrawProvisionPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawProvisionPlanResponse.ProtoReflect.Descriptor instead.
 func (*WithdrawProvisionPlanResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{14}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *WithdrawProvisionPlanResponse) GetPlan() *ProvisionPlan {
@@ -1052,7 +1172,7 @@ type WithdrawAnyProvisionPlanRequest struct {
 
 func (x *WithdrawAnyProvisionPlanRequest) Reset() {
 	*x = WithdrawAnyProvisionPlanRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[15]
+	mi := &file_provision_v1_plan_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1064,7 +1184,7 @@ func (x *WithdrawAnyProvisionPlanRequest) String() string {
 func (*WithdrawAnyProvisionPlanRequest) ProtoMessage() {}
 
 func (x *WithdrawAnyProvisionPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[15]
+	mi := &file_provision_v1_plan_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1077,7 +1197,7 @@ func (x *WithdrawAnyProvisionPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawAnyProvisionPlanRequest.ProtoReflect.Descriptor instead.
 func (*WithdrawAnyProvisionPlanRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{15}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *WithdrawAnyProvisionPlanRequest) GetId() string {
@@ -1098,7 +1218,7 @@ type WithdrawAnyProvisionPlanResponse struct {
 
 func (x *WithdrawAnyProvisionPlanResponse) Reset() {
 	*x = WithdrawAnyProvisionPlanResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[16]
+	mi := &file_provision_v1_plan_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1110,7 +1230,7 @@ func (x *WithdrawAnyProvisionPlanResponse) String() string {
 func (*WithdrawAnyProvisionPlanResponse) ProtoMessage() {}
 
 func (x *WithdrawAnyProvisionPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[16]
+	mi := &file_provision_v1_plan_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1123,7 +1243,7 @@ func (x *WithdrawAnyProvisionPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawAnyProvisionPlanResponse.ProtoReflect.Descriptor instead.
 func (*WithdrawAnyProvisionPlanResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{16}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *WithdrawAnyProvisionPlanResponse) GetPlan() *ProvisionPlan {
@@ -1146,7 +1266,7 @@ type ProvisionPermitTarget struct {
 
 func (x *ProvisionPermitTarget) Reset() {
 	*x = ProvisionPermitTarget{}
-	mi := &file_provision_v1_plan_proto_msgTypes[17]
+	mi := &file_provision_v1_plan_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1158,7 +1278,7 @@ func (x *ProvisionPermitTarget) String() string {
 func (*ProvisionPermitTarget) ProtoMessage() {}
 
 func (x *ProvisionPermitTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[17]
+	mi := &file_provision_v1_plan_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1171,7 +1291,7 @@ func (x *ProvisionPermitTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionPermitTarget.ProtoReflect.Descriptor instead.
 func (*ProvisionPermitTarget) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{17}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ProvisionPermitTarget) GetAddress() string {
@@ -1227,7 +1347,7 @@ type ProvisionPermit struct {
 
 func (x *ProvisionPermit) Reset() {
 	*x = ProvisionPermit{}
-	mi := &file_provision_v1_plan_proto_msgTypes[18]
+	mi := &file_provision_v1_plan_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1239,7 +1359,7 @@ func (x *ProvisionPermit) String() string {
 func (*ProvisionPermit) ProtoMessage() {}
 
 func (x *ProvisionPermit) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[18]
+	mi := &file_provision_v1_plan_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1252,7 +1372,7 @@ func (x *ProvisionPermit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionPermit.ProtoReflect.Descriptor instead.
 func (*ProvisionPermit) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{18}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ProvisionPermit) GetId() string {
@@ -1377,7 +1497,7 @@ type ListProvisionPermitsRequest struct {
 
 func (x *ListProvisionPermitsRequest) Reset() {
 	*x = ListProvisionPermitsRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[19]
+	mi := &file_provision_v1_plan_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1389,7 +1509,7 @@ func (x *ListProvisionPermitsRequest) String() string {
 func (*ListProvisionPermitsRequest) ProtoMessage() {}
 
 func (x *ListProvisionPermitsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[19]
+	mi := &file_provision_v1_plan_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1402,7 +1522,7 @@ func (x *ListProvisionPermitsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvisionPermitsRequest.ProtoReflect.Descriptor instead.
 func (*ListProvisionPermitsRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{19}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListProvisionPermitsRequest) GetPage() int64 {
@@ -1446,7 +1566,7 @@ type ListProvisionPermitsResponse struct {
 
 func (x *ListProvisionPermitsResponse) Reset() {
 	*x = ListProvisionPermitsResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[20]
+	mi := &file_provision_v1_plan_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1458,7 +1578,7 @@ func (x *ListProvisionPermitsResponse) String() string {
 func (*ListProvisionPermitsResponse) ProtoMessage() {}
 
 func (x *ListProvisionPermitsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[20]
+	mi := &file_provision_v1_plan_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1471,7 +1591,7 @@ func (x *ListProvisionPermitsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvisionPermitsResponse.ProtoReflect.Descriptor instead.
 func (*ListProvisionPermitsResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{20}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListProvisionPermitsResponse) GetItems() []*ProvisionPermit {
@@ -1499,7 +1619,7 @@ type GetProvisionPermitRequest struct {
 
 func (x *GetProvisionPermitRequest) Reset() {
 	*x = GetProvisionPermitRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[21]
+	mi := &file_provision_v1_plan_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1511,7 +1631,7 @@ func (x *GetProvisionPermitRequest) String() string {
 func (*GetProvisionPermitRequest) ProtoMessage() {}
 
 func (x *GetProvisionPermitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[21]
+	mi := &file_provision_v1_plan_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1524,7 +1644,7 @@ func (x *GetProvisionPermitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionPermitRequest.ProtoReflect.Descriptor instead.
 func (*GetProvisionPermitRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{21}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetProvisionPermitRequest) GetId() string {
@@ -1545,7 +1665,7 @@ type GetProvisionPermitResponse struct {
 
 func (x *GetProvisionPermitResponse) Reset() {
 	*x = GetProvisionPermitResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[22]
+	mi := &file_provision_v1_plan_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1557,7 +1677,7 @@ func (x *GetProvisionPermitResponse) String() string {
 func (*GetProvisionPermitResponse) ProtoMessage() {}
 
 func (x *GetProvisionPermitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[22]
+	mi := &file_provision_v1_plan_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1570,7 +1690,7 @@ func (x *GetProvisionPermitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionPermitResponse.ProtoReflect.Descriptor instead.
 func (*GetProvisionPermitResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{22}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetProvisionPermitResponse) GetPermit() *ProvisionPermit {
@@ -1601,7 +1721,7 @@ type CreateProvisionPermitRequest struct {
 
 func (x *CreateProvisionPermitRequest) Reset() {
 	*x = CreateProvisionPermitRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[23]
+	mi := &file_provision_v1_plan_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1613,7 +1733,7 @@ func (x *CreateProvisionPermitRequest) String() string {
 func (*CreateProvisionPermitRequest) ProtoMessage() {}
 
 func (x *CreateProvisionPermitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[23]
+	mi := &file_provision_v1_plan_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1626,7 +1746,7 @@ func (x *CreateProvisionPermitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProvisionPermitRequest.ProtoReflect.Descriptor instead.
 func (*CreateProvisionPermitRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{23}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CreateProvisionPermitRequest) GetStackId() string {
@@ -1682,7 +1802,7 @@ type CreateProvisionPermitResponse struct {
 
 func (x *CreateProvisionPermitResponse) Reset() {
 	*x = CreateProvisionPermitResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[24]
+	mi := &file_provision_v1_plan_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1694,7 +1814,7 @@ func (x *CreateProvisionPermitResponse) String() string {
 func (*CreateProvisionPermitResponse) ProtoMessage() {}
 
 func (x *CreateProvisionPermitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[24]
+	mi := &file_provision_v1_plan_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1707,7 +1827,7 @@ func (x *CreateProvisionPermitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProvisionPermitResponse.ProtoReflect.Descriptor instead.
 func (*CreateProvisionPermitResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{24}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CreateProvisionPermitResponse) GetPermit() *ProvisionPermit {
@@ -1723,14 +1843,16 @@ type ApproveProvisionPermitRequest struct {
 	// id 许可唯一标识。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// comment 审批意见，可选。
-	Comment       string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	Comment string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	// confirm_name 必填：原样输入栈名称（销毁许可是放行销毁的闸门）。
+	ConfirmName   *string `protobuf:"bytes,3,opt,name=confirm_name,json=confirmName,proto3,oneof" json:"confirm_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ApproveProvisionPermitRequest) Reset() {
 	*x = ApproveProvisionPermitRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[25]
+	mi := &file_provision_v1_plan_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1742,7 +1864,7 @@ func (x *ApproveProvisionPermitRequest) String() string {
 func (*ApproveProvisionPermitRequest) ProtoMessage() {}
 
 func (x *ApproveProvisionPermitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[25]
+	mi := &file_provision_v1_plan_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1755,7 +1877,7 @@ func (x *ApproveProvisionPermitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveProvisionPermitRequest.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPermitRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{25}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ApproveProvisionPermitRequest) GetId() string {
@@ -1772,6 +1894,13 @@ func (x *ApproveProvisionPermitRequest) GetComment() string {
 	return ""
 }
 
+func (x *ApproveProvisionPermitRequest) GetConfirmName() string {
+	if x != nil && x.ConfirmName != nil {
+		return *x.ConfirmName
+	}
+	return ""
+}
+
 // ApproveProvisionPermitResponse 批准销毁许可响应。
 type ApproveProvisionPermitResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1783,7 +1912,7 @@ type ApproveProvisionPermitResponse struct {
 
 func (x *ApproveProvisionPermitResponse) Reset() {
 	*x = ApproveProvisionPermitResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[26]
+	mi := &file_provision_v1_plan_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1795,7 +1924,7 @@ func (x *ApproveProvisionPermitResponse) String() string {
 func (*ApproveProvisionPermitResponse) ProtoMessage() {}
 
 func (x *ApproveProvisionPermitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[26]
+	mi := &file_provision_v1_plan_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1808,7 +1937,7 @@ func (x *ApproveProvisionPermitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveProvisionPermitResponse.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPermitResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{26}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ApproveProvisionPermitResponse) GetPermit() *ProvisionPermit {
@@ -1824,14 +1953,16 @@ type ApproveProvisionPermitElevatedRequest struct {
 	// id 许可唯一标识。
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// comment 审批意见，可选。
-	Comment       string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	Comment string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	// confirm_name 必填：原样输入栈名称（销毁许可是放行销毁的闸门）。
+	ConfirmName   *string `protobuf:"bytes,3,opt,name=confirm_name,json=confirmName,proto3,oneof" json:"confirm_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ApproveProvisionPermitElevatedRequest) Reset() {
 	*x = ApproveProvisionPermitElevatedRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[27]
+	mi := &file_provision_v1_plan_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1843,7 +1974,7 @@ func (x *ApproveProvisionPermitElevatedRequest) String() string {
 func (*ApproveProvisionPermitElevatedRequest) ProtoMessage() {}
 
 func (x *ApproveProvisionPermitElevatedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[27]
+	mi := &file_provision_v1_plan_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1856,7 +1987,7 @@ func (x *ApproveProvisionPermitElevatedRequest) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use ApproveProvisionPermitElevatedRequest.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPermitElevatedRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{27}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ApproveProvisionPermitElevatedRequest) GetId() string {
@@ -1873,6 +2004,13 @@ func (x *ApproveProvisionPermitElevatedRequest) GetComment() string {
 	return ""
 }
 
+func (x *ApproveProvisionPermitElevatedRequest) GetConfirmName() string {
+	if x != nil && x.ConfirmName != nil {
+		return *x.ConfirmName
+	}
+	return ""
+}
+
 // ApproveProvisionPermitElevatedResponse 升级批准销毁许可响应。
 type ApproveProvisionPermitElevatedResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1884,7 +2022,7 @@ type ApproveProvisionPermitElevatedResponse struct {
 
 func (x *ApproveProvisionPermitElevatedResponse) Reset() {
 	*x = ApproveProvisionPermitElevatedResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[28]
+	mi := &file_provision_v1_plan_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1896,7 +2034,7 @@ func (x *ApproveProvisionPermitElevatedResponse) String() string {
 func (*ApproveProvisionPermitElevatedResponse) ProtoMessage() {}
 
 func (x *ApproveProvisionPermitElevatedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[28]
+	mi := &file_provision_v1_plan_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1909,7 +2047,7 @@ func (x *ApproveProvisionPermitElevatedResponse) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use ApproveProvisionPermitElevatedResponse.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPermitElevatedResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{28}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ApproveProvisionPermitElevatedResponse) GetPermit() *ProvisionPermit {
@@ -1932,7 +2070,7 @@ type RejectProvisionPermitRequest struct {
 
 func (x *RejectProvisionPermitRequest) Reset() {
 	*x = RejectProvisionPermitRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[29]
+	mi := &file_provision_v1_plan_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1944,7 +2082,7 @@ func (x *RejectProvisionPermitRequest) String() string {
 func (*RejectProvisionPermitRequest) ProtoMessage() {}
 
 func (x *RejectProvisionPermitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[29]
+	mi := &file_provision_v1_plan_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1957,7 +2095,7 @@ func (x *RejectProvisionPermitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectProvisionPermitRequest.ProtoReflect.Descriptor instead.
 func (*RejectProvisionPermitRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{29}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RejectProvisionPermitRequest) GetId() string {
@@ -1985,7 +2123,7 @@ type RejectProvisionPermitResponse struct {
 
 func (x *RejectProvisionPermitResponse) Reset() {
 	*x = RejectProvisionPermitResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[30]
+	mi := &file_provision_v1_plan_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1997,7 +2135,7 @@ func (x *RejectProvisionPermitResponse) String() string {
 func (*RejectProvisionPermitResponse) ProtoMessage() {}
 
 func (x *RejectProvisionPermitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[30]
+	mi := &file_provision_v1_plan_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2010,7 +2148,7 @@ func (x *RejectProvisionPermitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectProvisionPermitResponse.ProtoReflect.Descriptor instead.
 func (*RejectProvisionPermitResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{30}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RejectProvisionPermitResponse) GetPermit() *ProvisionPermit {
@@ -2031,7 +2169,7 @@ type RevokeProvisionPermitRequest struct {
 
 func (x *RevokeProvisionPermitRequest) Reset() {
 	*x = RevokeProvisionPermitRequest{}
-	mi := &file_provision_v1_plan_proto_msgTypes[31]
+	mi := &file_provision_v1_plan_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2043,7 +2181,7 @@ func (x *RevokeProvisionPermitRequest) String() string {
 func (*RevokeProvisionPermitRequest) ProtoMessage() {}
 
 func (x *RevokeProvisionPermitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[31]
+	mi := &file_provision_v1_plan_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2056,7 +2194,7 @@ func (x *RevokeProvisionPermitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeProvisionPermitRequest.ProtoReflect.Descriptor instead.
 func (*RevokeProvisionPermitRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{31}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RevokeProvisionPermitRequest) GetId() string {
@@ -2077,7 +2215,7 @@ type RevokeProvisionPermitResponse struct {
 
 func (x *RevokeProvisionPermitResponse) Reset() {
 	*x = RevokeProvisionPermitResponse{}
-	mi := &file_provision_v1_plan_proto_msgTypes[32]
+	mi := &file_provision_v1_plan_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2089,7 +2227,7 @@ func (x *RevokeProvisionPermitResponse) String() string {
 func (*RevokeProvisionPermitResponse) ProtoMessage() {}
 
 func (x *RevokeProvisionPermitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_plan_proto_msgTypes[32]
+	mi := &file_provision_v1_plan_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2102,7 +2240,7 @@ func (x *RevokeProvisionPermitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeProvisionPermitResponse.ProtoReflect.Descriptor instead.
 func (*RevokeProvisionPermitResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_plan_proto_rawDescGZIP(), []int{32}
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RevokeProvisionPermitResponse) GetPermit() *ProvisionPermit {
@@ -2116,12 +2254,14 @@ var File_provision_v1_plan_proto protoreflect.FileDescriptor
 
 const file_provision_v1_plan_proto_rawDesc = "" +
 	"\n" +
-	"\x17provision/v1/plan.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16provision/v1/run.proto\x1a\x1bsystem/v1/annotations.proto\"s\n" +
+	"\x17provision/v1/plan.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16provision/v1/run.proto\x1a\x1bsystem/v1/annotations.proto\"\xa3\x01\n" +
 	"\x15ProvisionGuardFinding\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x12\n" +
 	"\x04rule\x18\x02 \x01(\tR\x04rule\x12\x18\n" +
 	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detail\"\xbb\x01\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x14\n" +
+	"\x05count\x18\x05 \x01(\x05R\x05count\x12\x18\n" +
+	"\acascade\x18\x06 \x03(\tR\acascade\"\xbb\x01\n" +
 	"\x11ProvisionApproval\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1a\n" +
 	"\belevated\x18\x02 \x01(\bR\belevated\x12\x1a\n" +
@@ -2174,17 +2314,30 @@ const file_provision_v1_plan_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x1b.provision.v1.ProvisionPlanR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"3\n" +
 	"\x17GetProvisionPlanRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"K\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x8d\x01\n" +
 	"\x18GetProvisionPlanResponse\x12/\n" +
-	"\x04plan\x18\x01 \x01(\v2\x1b.provision.v1.ProvisionPlanR\x04plan\"[\n" +
+	"\x04plan\x18\x01 \x01(\v2\x1b.provision.v1.ProvisionPlanR\x04plan\x12@\n" +
+	"\n" +
+	"dependents\x18\x02 \x03(\v2 .provision.v1.ProvisionDependentR\n" +
+	"dependents\"\x82\x01\n" +
+	"\x12ProvisionDependent\x12\x19\n" +
+	"\bstack_id\x18\x01 \x01(\tR\astackId\x12\x1d\n" +
+	"\n" +
+	"stack_name\x18\x02 \x01(\tR\tstackName\x12\x1a\n" +
+	"\bvariable\x18\x03 \x01(\tR\bvariable\x12\x16\n" +
+	"\x06output\x18\x04 \x01(\tR\x06output\"\x9d\x01\n" +
 	"\x1bApproveProvisionPlanRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\"\n" +
-	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\acomment\"O\n" +
+	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\acomment\x12/\n" +
+	"\fconfirm_name\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\vconfirmName\x88\x01\x01B\x0f\n" +
+	"\r_confirm_name\"O\n" +
 	"\x1cApproveProvisionPlanResponse\x12/\n" +
-	"\x04plan\x18\x01 \x01(\v2\x1b.provision.v1.ProvisionPlanR\x04plan\"c\n" +
+	"\x04plan\x18\x01 \x01(\v2\x1b.provision.v1.ProvisionPlanR\x04plan\"\xa5\x01\n" +
 	"#ApproveProvisionPlanElevatedRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\"\n" +
-	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\acomment\"W\n" +
+	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\acomment\x12/\n" +
+	"\fconfirm_name\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\vconfirmName\x88\x01\x01B\x0f\n" +
+	"\r_confirm_name\"W\n" +
 	"$ApproveProvisionPlanElevatedResponse\x12/\n" +
 	"\x04plan\x18\x01 \x01(\v2\x1b.provision.v1.ProvisionPlanR\x04plan\"Z\n" +
 	"\x1aRejectProvisionPlanRequest\x12\x18\n" +
@@ -2255,15 +2408,19 @@ const file_provision_v1_plan_proto_rawDesc = "" +
 	"\vttl_seconds\x18\x06 \x01(\x03B\v\xbaH\b\"\x06\x18\x80\xf5$(\x00R\n" +
 	"ttlSeconds\"V\n" +
 	"\x1dCreateProvisionPermitResponse\x125\n" +
-	"\x06permit\x18\x01 \x01(\v2\x1d.provision.v1.ProvisionPermitR\x06permit\"]\n" +
+	"\x06permit\x18\x01 \x01(\v2\x1d.provision.v1.ProvisionPermitR\x06permit\"\x9f\x01\n" +
 	"\x1dApproveProvisionPermitRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\"\n" +
-	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\acomment\"W\n" +
+	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\acomment\x12/\n" +
+	"\fconfirm_name\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\vconfirmName\x88\x01\x01B\x0f\n" +
+	"\r_confirm_name\"W\n" +
 	"\x1eApproveProvisionPermitResponse\x125\n" +
-	"\x06permit\x18\x01 \x01(\v2\x1d.provision.v1.ProvisionPermitR\x06permit\"e\n" +
+	"\x06permit\x18\x01 \x01(\v2\x1d.provision.v1.ProvisionPermitR\x06permit\"\xa7\x01\n" +
 	"%ApproveProvisionPermitElevatedRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\"\n" +
-	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\acomment\"_\n" +
+	"\acomment\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\acomment\x12/\n" +
+	"\fconfirm_name\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\vconfirmName\x88\x01\x01B\x0f\n" +
+	"\r_confirm_name\"_\n" +
 	"&ApproveProvisionPermitElevatedResponse\x125\n" +
 	"\x06permit\x18\x01 \x01(\v2\x1d.provision.v1.ProvisionPermitR\x06permit\"\\\n" +
 	"\x1cRejectProvisionPermitRequest\x12\x18\n" +
@@ -2304,7 +2461,7 @@ func file_provision_v1_plan_proto_rawDescGZIP() []byte {
 	return file_provision_v1_plan_proto_rawDescData
 }
 
-var file_provision_v1_plan_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_provision_v1_plan_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_provision_v1_plan_proto_goTypes = []any{
 	(*ProvisionGuardFinding)(nil),                  // 0: provision.v1.ProvisionGuardFinding
 	(*ProvisionApproval)(nil),                      // 1: provision.v1.ProvisionApproval
@@ -2313,98 +2470,100 @@ var file_provision_v1_plan_proto_goTypes = []any{
 	(*ListProvisionPlansResponse)(nil),             // 4: provision.v1.ListProvisionPlansResponse
 	(*GetProvisionPlanRequest)(nil),                // 5: provision.v1.GetProvisionPlanRequest
 	(*GetProvisionPlanResponse)(nil),               // 6: provision.v1.GetProvisionPlanResponse
-	(*ApproveProvisionPlanRequest)(nil),            // 7: provision.v1.ApproveProvisionPlanRequest
-	(*ApproveProvisionPlanResponse)(nil),           // 8: provision.v1.ApproveProvisionPlanResponse
-	(*ApproveProvisionPlanElevatedRequest)(nil),    // 9: provision.v1.ApproveProvisionPlanElevatedRequest
-	(*ApproveProvisionPlanElevatedResponse)(nil),   // 10: provision.v1.ApproveProvisionPlanElevatedResponse
-	(*RejectProvisionPlanRequest)(nil),             // 11: provision.v1.RejectProvisionPlanRequest
-	(*RejectProvisionPlanResponse)(nil),            // 12: provision.v1.RejectProvisionPlanResponse
-	(*WithdrawProvisionPlanRequest)(nil),           // 13: provision.v1.WithdrawProvisionPlanRequest
-	(*WithdrawProvisionPlanResponse)(nil),          // 14: provision.v1.WithdrawProvisionPlanResponse
-	(*WithdrawAnyProvisionPlanRequest)(nil),        // 15: provision.v1.WithdrawAnyProvisionPlanRequest
-	(*WithdrawAnyProvisionPlanResponse)(nil),       // 16: provision.v1.WithdrawAnyProvisionPlanResponse
-	(*ProvisionPermitTarget)(nil),                  // 17: provision.v1.ProvisionPermitTarget
-	(*ProvisionPermit)(nil),                        // 18: provision.v1.ProvisionPermit
-	(*ListProvisionPermitsRequest)(nil),            // 19: provision.v1.ListProvisionPermitsRequest
-	(*ListProvisionPermitsResponse)(nil),           // 20: provision.v1.ListProvisionPermitsResponse
-	(*GetProvisionPermitRequest)(nil),              // 21: provision.v1.GetProvisionPermitRequest
-	(*GetProvisionPermitResponse)(nil),             // 22: provision.v1.GetProvisionPermitResponse
-	(*CreateProvisionPermitRequest)(nil),           // 23: provision.v1.CreateProvisionPermitRequest
-	(*CreateProvisionPermitResponse)(nil),          // 24: provision.v1.CreateProvisionPermitResponse
-	(*ApproveProvisionPermitRequest)(nil),          // 25: provision.v1.ApproveProvisionPermitRequest
-	(*ApproveProvisionPermitResponse)(nil),         // 26: provision.v1.ApproveProvisionPermitResponse
-	(*ApproveProvisionPermitElevatedRequest)(nil),  // 27: provision.v1.ApproveProvisionPermitElevatedRequest
-	(*ApproveProvisionPermitElevatedResponse)(nil), // 28: provision.v1.ApproveProvisionPermitElevatedResponse
-	(*RejectProvisionPermitRequest)(nil),           // 29: provision.v1.RejectProvisionPermitRequest
-	(*RejectProvisionPermitResponse)(nil),          // 30: provision.v1.RejectProvisionPermitResponse
-	(*RevokeProvisionPermitRequest)(nil),           // 31: provision.v1.RevokeProvisionPermitRequest
-	(*RevokeProvisionPermitResponse)(nil),          // 32: provision.v1.RevokeProvisionPermitResponse
-	(*timestamppb.Timestamp)(nil),                  // 33: google.protobuf.Timestamp
-	(*ProvisionChangeSet)(nil),                     // 34: provision.v1.ProvisionChangeSet
-	(*ProvisionCounts)(nil),                        // 35: provision.v1.ProvisionCounts
+	(*ProvisionDependent)(nil),                     // 7: provision.v1.ProvisionDependent
+	(*ApproveProvisionPlanRequest)(nil),            // 8: provision.v1.ApproveProvisionPlanRequest
+	(*ApproveProvisionPlanResponse)(nil),           // 9: provision.v1.ApproveProvisionPlanResponse
+	(*ApproveProvisionPlanElevatedRequest)(nil),    // 10: provision.v1.ApproveProvisionPlanElevatedRequest
+	(*ApproveProvisionPlanElevatedResponse)(nil),   // 11: provision.v1.ApproveProvisionPlanElevatedResponse
+	(*RejectProvisionPlanRequest)(nil),             // 12: provision.v1.RejectProvisionPlanRequest
+	(*RejectProvisionPlanResponse)(nil),            // 13: provision.v1.RejectProvisionPlanResponse
+	(*WithdrawProvisionPlanRequest)(nil),           // 14: provision.v1.WithdrawProvisionPlanRequest
+	(*WithdrawProvisionPlanResponse)(nil),          // 15: provision.v1.WithdrawProvisionPlanResponse
+	(*WithdrawAnyProvisionPlanRequest)(nil),        // 16: provision.v1.WithdrawAnyProvisionPlanRequest
+	(*WithdrawAnyProvisionPlanResponse)(nil),       // 17: provision.v1.WithdrawAnyProvisionPlanResponse
+	(*ProvisionPermitTarget)(nil),                  // 18: provision.v1.ProvisionPermitTarget
+	(*ProvisionPermit)(nil),                        // 19: provision.v1.ProvisionPermit
+	(*ListProvisionPermitsRequest)(nil),            // 20: provision.v1.ListProvisionPermitsRequest
+	(*ListProvisionPermitsResponse)(nil),           // 21: provision.v1.ListProvisionPermitsResponse
+	(*GetProvisionPermitRequest)(nil),              // 22: provision.v1.GetProvisionPermitRequest
+	(*GetProvisionPermitResponse)(nil),             // 23: provision.v1.GetProvisionPermitResponse
+	(*CreateProvisionPermitRequest)(nil),           // 24: provision.v1.CreateProvisionPermitRequest
+	(*CreateProvisionPermitResponse)(nil),          // 25: provision.v1.CreateProvisionPermitResponse
+	(*ApproveProvisionPermitRequest)(nil),          // 26: provision.v1.ApproveProvisionPermitRequest
+	(*ApproveProvisionPermitResponse)(nil),         // 27: provision.v1.ApproveProvisionPermitResponse
+	(*ApproveProvisionPermitElevatedRequest)(nil),  // 28: provision.v1.ApproveProvisionPermitElevatedRequest
+	(*ApproveProvisionPermitElevatedResponse)(nil), // 29: provision.v1.ApproveProvisionPermitElevatedResponse
+	(*RejectProvisionPermitRequest)(nil),           // 30: provision.v1.RejectProvisionPermitRequest
+	(*RejectProvisionPermitResponse)(nil),          // 31: provision.v1.RejectProvisionPermitResponse
+	(*RevokeProvisionPermitRequest)(nil),           // 32: provision.v1.RevokeProvisionPermitRequest
+	(*RevokeProvisionPermitResponse)(nil),          // 33: provision.v1.RevokeProvisionPermitResponse
+	(*timestamppb.Timestamp)(nil),                  // 34: google.protobuf.Timestamp
+	(*ProvisionChangeSet)(nil),                     // 35: provision.v1.ProvisionChangeSet
+	(*ProvisionCounts)(nil),                        // 36: provision.v1.ProvisionCounts
 }
 var file_provision_v1_plan_proto_depIdxs = []int32{
-	33, // 0: provision.v1.ProvisionApproval.create_time:type_name -> google.protobuf.Timestamp
-	34, // 1: provision.v1.ProvisionPlan.changeset:type_name -> provision.v1.ProvisionChangeSet
-	35, // 2: provision.v1.ProvisionPlan.counts:type_name -> provision.v1.ProvisionCounts
+	34, // 0: provision.v1.ProvisionApproval.create_time:type_name -> google.protobuf.Timestamp
+	35, // 1: provision.v1.ProvisionPlan.changeset:type_name -> provision.v1.ProvisionChangeSet
+	36, // 2: provision.v1.ProvisionPlan.counts:type_name -> provision.v1.ProvisionCounts
 	0,  // 3: provision.v1.ProvisionPlan.guard:type_name -> provision.v1.ProvisionGuardFinding
-	33, // 4: provision.v1.ProvisionPlan.expire_time:type_name -> google.protobuf.Timestamp
-	33, // 5: provision.v1.ProvisionPlan.execute_after:type_name -> google.protobuf.Timestamp
-	33, // 6: provision.v1.ProvisionPlan.create_time:type_name -> google.protobuf.Timestamp
-	33, // 7: provision.v1.ProvisionPlan.update_time:type_name -> google.protobuf.Timestamp
+	34, // 4: provision.v1.ProvisionPlan.expire_time:type_name -> google.protobuf.Timestamp
+	34, // 5: provision.v1.ProvisionPlan.execute_after:type_name -> google.protobuf.Timestamp
+	34, // 6: provision.v1.ProvisionPlan.create_time:type_name -> google.protobuf.Timestamp
+	34, // 7: provision.v1.ProvisionPlan.update_time:type_name -> google.protobuf.Timestamp
 	1,  // 8: provision.v1.ProvisionPlan.approvals:type_name -> provision.v1.ProvisionApproval
 	2,  // 9: provision.v1.ListProvisionPlansResponse.items:type_name -> provision.v1.ProvisionPlan
 	2,  // 10: provision.v1.GetProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 11: provision.v1.ApproveProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 12: provision.v1.ApproveProvisionPlanElevatedResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 13: provision.v1.RejectProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 14: provision.v1.WithdrawProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 15: provision.v1.WithdrawAnyProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	17, // 16: provision.v1.ProvisionPermit.targets:type_name -> provision.v1.ProvisionPermitTarget
-	33, // 17: provision.v1.ProvisionPermit.expire_time:type_name -> google.protobuf.Timestamp
-	33, // 18: provision.v1.ProvisionPermit.create_time:type_name -> google.protobuf.Timestamp
-	33, // 19: provision.v1.ProvisionPermit.update_time:type_name -> google.protobuf.Timestamp
-	1,  // 20: provision.v1.ProvisionPermit.approvals:type_name -> provision.v1.ProvisionApproval
-	18, // 21: provision.v1.ListProvisionPermitsResponse.items:type_name -> provision.v1.ProvisionPermit
-	18, // 22: provision.v1.GetProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	18, // 23: provision.v1.CreateProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	18, // 24: provision.v1.ApproveProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	18, // 25: provision.v1.ApproveProvisionPermitElevatedResponse.permit:type_name -> provision.v1.ProvisionPermit
-	18, // 26: provision.v1.RejectProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	18, // 27: provision.v1.RevokeProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	3,  // 28: provision.v1.ProvisionPlanService.ListProvisionPlans:input_type -> provision.v1.ListProvisionPlansRequest
-	5,  // 29: provision.v1.ProvisionPlanService.GetProvisionPlan:input_type -> provision.v1.GetProvisionPlanRequest
-	7,  // 30: provision.v1.ProvisionPlanService.ApproveProvisionPlan:input_type -> provision.v1.ApproveProvisionPlanRequest
-	9,  // 31: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:input_type -> provision.v1.ApproveProvisionPlanElevatedRequest
-	11, // 32: provision.v1.ProvisionPlanService.RejectProvisionPlan:input_type -> provision.v1.RejectProvisionPlanRequest
-	13, // 33: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:input_type -> provision.v1.WithdrawProvisionPlanRequest
-	15, // 34: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:input_type -> provision.v1.WithdrawAnyProvisionPlanRequest
-	19, // 35: provision.v1.ProvisionPermitService.ListProvisionPermits:input_type -> provision.v1.ListProvisionPermitsRequest
-	21, // 36: provision.v1.ProvisionPermitService.GetProvisionPermit:input_type -> provision.v1.GetProvisionPermitRequest
-	23, // 37: provision.v1.ProvisionPermitService.CreateProvisionPermit:input_type -> provision.v1.CreateProvisionPermitRequest
-	25, // 38: provision.v1.ProvisionPermitService.ApproveProvisionPermit:input_type -> provision.v1.ApproveProvisionPermitRequest
-	27, // 39: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:input_type -> provision.v1.ApproveProvisionPermitElevatedRequest
-	29, // 40: provision.v1.ProvisionPermitService.RejectProvisionPermit:input_type -> provision.v1.RejectProvisionPermitRequest
-	31, // 41: provision.v1.ProvisionPermitService.RevokeProvisionPermit:input_type -> provision.v1.RevokeProvisionPermitRequest
-	4,  // 42: provision.v1.ProvisionPlanService.ListProvisionPlans:output_type -> provision.v1.ListProvisionPlansResponse
-	6,  // 43: provision.v1.ProvisionPlanService.GetProvisionPlan:output_type -> provision.v1.GetProvisionPlanResponse
-	8,  // 44: provision.v1.ProvisionPlanService.ApproveProvisionPlan:output_type -> provision.v1.ApproveProvisionPlanResponse
-	10, // 45: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:output_type -> provision.v1.ApproveProvisionPlanElevatedResponse
-	12, // 46: provision.v1.ProvisionPlanService.RejectProvisionPlan:output_type -> provision.v1.RejectProvisionPlanResponse
-	14, // 47: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:output_type -> provision.v1.WithdrawProvisionPlanResponse
-	16, // 48: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:output_type -> provision.v1.WithdrawAnyProvisionPlanResponse
-	20, // 49: provision.v1.ProvisionPermitService.ListProvisionPermits:output_type -> provision.v1.ListProvisionPermitsResponse
-	22, // 50: provision.v1.ProvisionPermitService.GetProvisionPermit:output_type -> provision.v1.GetProvisionPermitResponse
-	24, // 51: provision.v1.ProvisionPermitService.CreateProvisionPermit:output_type -> provision.v1.CreateProvisionPermitResponse
-	26, // 52: provision.v1.ProvisionPermitService.ApproveProvisionPermit:output_type -> provision.v1.ApproveProvisionPermitResponse
-	28, // 53: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:output_type -> provision.v1.ApproveProvisionPermitElevatedResponse
-	30, // 54: provision.v1.ProvisionPermitService.RejectProvisionPermit:output_type -> provision.v1.RejectProvisionPermitResponse
-	32, // 55: provision.v1.ProvisionPermitService.RevokeProvisionPermit:output_type -> provision.v1.RevokeProvisionPermitResponse
-	42, // [42:56] is the sub-list for method output_type
-	28, // [28:42] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	7,  // 11: provision.v1.GetProvisionPlanResponse.dependents:type_name -> provision.v1.ProvisionDependent
+	2,  // 12: provision.v1.ApproveProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 13: provision.v1.ApproveProvisionPlanElevatedResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 14: provision.v1.RejectProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 15: provision.v1.WithdrawProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 16: provision.v1.WithdrawAnyProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	18, // 17: provision.v1.ProvisionPermit.targets:type_name -> provision.v1.ProvisionPermitTarget
+	34, // 18: provision.v1.ProvisionPermit.expire_time:type_name -> google.protobuf.Timestamp
+	34, // 19: provision.v1.ProvisionPermit.create_time:type_name -> google.protobuf.Timestamp
+	34, // 20: provision.v1.ProvisionPermit.update_time:type_name -> google.protobuf.Timestamp
+	1,  // 21: provision.v1.ProvisionPermit.approvals:type_name -> provision.v1.ProvisionApproval
+	19, // 22: provision.v1.ListProvisionPermitsResponse.items:type_name -> provision.v1.ProvisionPermit
+	19, // 23: provision.v1.GetProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 24: provision.v1.CreateProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 25: provision.v1.ApproveProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 26: provision.v1.ApproveProvisionPermitElevatedResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 27: provision.v1.RejectProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 28: provision.v1.RevokeProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	3,  // 29: provision.v1.ProvisionPlanService.ListProvisionPlans:input_type -> provision.v1.ListProvisionPlansRequest
+	5,  // 30: provision.v1.ProvisionPlanService.GetProvisionPlan:input_type -> provision.v1.GetProvisionPlanRequest
+	8,  // 31: provision.v1.ProvisionPlanService.ApproveProvisionPlan:input_type -> provision.v1.ApproveProvisionPlanRequest
+	10, // 32: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:input_type -> provision.v1.ApproveProvisionPlanElevatedRequest
+	12, // 33: provision.v1.ProvisionPlanService.RejectProvisionPlan:input_type -> provision.v1.RejectProvisionPlanRequest
+	14, // 34: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:input_type -> provision.v1.WithdrawProvisionPlanRequest
+	16, // 35: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:input_type -> provision.v1.WithdrawAnyProvisionPlanRequest
+	20, // 36: provision.v1.ProvisionPermitService.ListProvisionPermits:input_type -> provision.v1.ListProvisionPermitsRequest
+	22, // 37: provision.v1.ProvisionPermitService.GetProvisionPermit:input_type -> provision.v1.GetProvisionPermitRequest
+	24, // 38: provision.v1.ProvisionPermitService.CreateProvisionPermit:input_type -> provision.v1.CreateProvisionPermitRequest
+	26, // 39: provision.v1.ProvisionPermitService.ApproveProvisionPermit:input_type -> provision.v1.ApproveProvisionPermitRequest
+	28, // 40: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:input_type -> provision.v1.ApproveProvisionPermitElevatedRequest
+	30, // 41: provision.v1.ProvisionPermitService.RejectProvisionPermit:input_type -> provision.v1.RejectProvisionPermitRequest
+	32, // 42: provision.v1.ProvisionPermitService.RevokeProvisionPermit:input_type -> provision.v1.RevokeProvisionPermitRequest
+	4,  // 43: provision.v1.ProvisionPlanService.ListProvisionPlans:output_type -> provision.v1.ListProvisionPlansResponse
+	6,  // 44: provision.v1.ProvisionPlanService.GetProvisionPlan:output_type -> provision.v1.GetProvisionPlanResponse
+	9,  // 45: provision.v1.ProvisionPlanService.ApproveProvisionPlan:output_type -> provision.v1.ApproveProvisionPlanResponse
+	11, // 46: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:output_type -> provision.v1.ApproveProvisionPlanElevatedResponse
+	13, // 47: provision.v1.ProvisionPlanService.RejectProvisionPlan:output_type -> provision.v1.RejectProvisionPlanResponse
+	15, // 48: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:output_type -> provision.v1.WithdrawProvisionPlanResponse
+	17, // 49: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:output_type -> provision.v1.WithdrawAnyProvisionPlanResponse
+	21, // 50: provision.v1.ProvisionPermitService.ListProvisionPermits:output_type -> provision.v1.ListProvisionPermitsResponse
+	23, // 51: provision.v1.ProvisionPermitService.GetProvisionPermit:output_type -> provision.v1.GetProvisionPermitResponse
+	25, // 52: provision.v1.ProvisionPermitService.CreateProvisionPermit:output_type -> provision.v1.CreateProvisionPermitResponse
+	27, // 53: provision.v1.ProvisionPermitService.ApproveProvisionPermit:output_type -> provision.v1.ApproveProvisionPermitResponse
+	29, // 54: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:output_type -> provision.v1.ApproveProvisionPermitElevatedResponse
+	31, // 55: provision.v1.ProvisionPermitService.RejectProvisionPermit:output_type -> provision.v1.RejectProvisionPermitResponse
+	33, // 56: provision.v1.ProvisionPermitService.RevokeProvisionPermit:output_type -> provision.v1.RevokeProvisionPermitResponse
+	43, // [43:57] is the sub-list for method output_type
+	29, // [29:43] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_plan_proto_init() }
@@ -2414,14 +2573,18 @@ func file_provision_v1_plan_proto_init() {
 	}
 	file_provision_v1_run_proto_init()
 	file_provision_v1_plan_proto_msgTypes[3].OneofWrappers = []any{}
-	file_provision_v1_plan_proto_msgTypes[19].OneofWrappers = []any{}
+	file_provision_v1_plan_proto_msgTypes[8].OneofWrappers = []any{}
+	file_provision_v1_plan_proto_msgTypes[10].OneofWrappers = []any{}
+	file_provision_v1_plan_proto_msgTypes[20].OneofWrappers = []any{}
+	file_provision_v1_plan_proto_msgTypes[26].OneofWrappers = []any{}
+	file_provision_v1_plan_proto_msgTypes[28].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_plan_proto_rawDesc), len(file_provision_v1_plan_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   33,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

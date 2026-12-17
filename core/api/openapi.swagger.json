@@ -31707,6 +31707,39 @@
         ]
       }
     },
+    "/api/v1/provision/control:recovery-checks": {
+      "post": {
+        "summary": "SubmitProvisionRecoveryChecks 恢复后的一致性检查（声明灾难恢复之后用）：给全部「恢复后尚未核对」或\n「需要核对」的栈各提交一次只读核对，不必逐个栈去点。有在途的运行或未结束的计划、已销毁的栈跳过。\n核对是只读的，不改云上资源、不写状态；全部核对通过的栈才能再生成变更计划。",
+        "operationId": "ProvisionControlService_SubmitProvisionRecoveryChecks",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SubmitProvisionRecoveryChecksResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SubmitProvisionRecoveryChecksRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionControlService"
+        ]
+      }
+    },
     "/api/v1/provision/control:resume": {
       "post": {
         "summary": "ResumeProvision 解除全局暂停。",
@@ -32472,6 +32505,38 @@
         ]
       }
     },
+    "/api/v1/provision/project": {
+      "get": {
+        "summary": "ListProvisionProjects 当前用户可用的交付项目（至少具备查看档；超级管理员是全部未删除的）：新建、编辑资源栈时选归属用。\n不分页（至多返回 500 个，按名称排序）。",
+        "operationId": "ProvisionStackService_ListProvisionProjects",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionProjectsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "keyword",
+            "description": "keyword 名称模糊匹配，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
     "/api/v1/provision/run": {
       "get": {
         "summary": "ListProvisionRuns 分页查询运行（新的在前；不含变更集）。",
@@ -33023,6 +33088,20 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "projectId",
+            "description": "project_id 按归属的交付项目筛选，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "noProject",
+            "description": "no_project 只列没有归属项目的栈，可选；为真时不看 project_id（查询串里的空值到不了接口层，\n「没有归属项目」要单独给一个开关，不能靠 project_id 传空串）。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -33374,6 +33453,92 @@
         ]
       }
     },
+    "/api/v1/provision/stack/{stackId}/state-restore": {
+      "get": {
+        "summary": "ListProvisionStateRestores 分页查询栈的状态版本恢复申请。",
+        "operationId": "ProvisionStackService_ListProvisionStateRestores",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionStateRestoresResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "description": "stack_id 栈唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      },
+      "post": {
+        "summary": "RequestProvisionStateRestore 申请把栈的状态恢复到某个旧的状态版本。高危：须另一人批准；一个栈同一时刻至多一份\n未了结的申请。",
+        "operationId": "ProvisionStackService_RequestProvisionStateRestore",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RequestProvisionStateRestoreResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "description": "stack_id 栈唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RequestProvisionStateRestoreBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
     "/api/v1/provision/stack/{stackId}/state-version": {
       "get": {
         "summary": "ListProvisionStateVersions 分页查询栈的状态版本（只有元数据，不含状态内容）。",
@@ -33579,6 +33744,86 @@
         ],
         "tags": [
           "ProvisionRunService"
+        ]
+      }
+    },
+    "/api/v1/provision/state-restore/{id}:approve": {
+      "post": {
+        "summary": "ApproveProvisionStateRestore 批准恢复申请：申请人不能批准，须原样输入栈名称，栈不能有在途运行。批准后栈的当前\n计划作废、栈进入「需要核对」，由执行引擎把旧版本写成新的状态版本；恢复完成之前不接受新的运行。",
+        "operationId": "ProvisionStackService_ApproveProvisionStateRestore",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ApproveProvisionStateRestoreResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 恢复申请唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ApproveProvisionStateRestoreBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/state-restore/{id}:reject": {
+      "post": {
+        "summary": "RejectProvisionStateRestore 驳回待审批的恢复申请，或取消已批准、尚未恢复的申请。",
+        "operationId": "ProvisionStackService_RejectProvisionStateRestore",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RejectProvisionStateRestoreResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 恢复申请唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RejectProvisionStateRestoreBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
         ]
       }
     },
@@ -41256,6 +41501,10 @@
         "comment": {
           "type": "string",
           "title": "comment 审批意见，可选。"
+        },
+        "confirmName": {
+          "type": "string",
+          "title": "confirm_name 必填：原样输入栈名称（销毁许可是放行销毁的闸门）。"
         }
       },
       "title": "ApproveProvisionPermitRequest 批准销毁许可请求。"
@@ -41266,6 +41515,10 @@
         "comment": {
           "type": "string",
           "title": "comment 审批意见，可选。"
+        },
+        "confirmName": {
+          "type": "string",
+          "title": "confirm_name 必填：原样输入栈名称（销毁许可是放行销毁的闸门）。"
         }
       },
       "title": "ApproveProvisionPermitElevatedRequest 升级批准销毁许可请求。"
@@ -41296,6 +41549,10 @@
         "comment": {
           "type": "string",
           "title": "comment 审批意见，可选。"
+        },
+        "confirmName": {
+          "type": "string",
+          "title": "confirm_name 计划含销毁或替换时必填：原样输入栈名称。"
         }
       },
       "title": "ApproveProvisionPlanRequest 批准计划请求。"
@@ -41306,6 +41563,10 @@
         "comment": {
           "type": "string",
           "title": "comment 审批意见，可选。"
+        },
+        "confirmName": {
+          "type": "string",
+          "title": "confirm_name 计划含销毁或替换时必填：原样输入栈名称。"
         }
       },
       "title": "ApproveProvisionPlanElevatedRequest 升级批准计划请求。"
@@ -41329,6 +41590,30 @@
         }
       },
       "title": "ApproveProvisionPlanResponse 批准计划响应。"
+    },
+    "ApproveProvisionStateRestoreBody": {
+      "type": "object",
+      "properties": {
+        "note": {
+          "type": "string",
+          "title": "note 审批说明，必填。"
+        },
+        "confirmName": {
+          "type": "string",
+          "title": "confirm_name 须原样输入栈名称。"
+        }
+      },
+      "title": "ApproveProvisionStateRestoreRequest 批准恢复状态版本请求。"
+    },
+    "ApproveProvisionStateRestoreResponse": {
+      "type": "object",
+      "properties": {
+        "restore": {
+          "$ref": "#/definitions/ProvisionStateRestore",
+          "title": "restore 审批后的恢复申请。"
+        }
+      },
+      "title": "ApproveProvisionStateRestoreResponse 批准恢复状态版本响应。"
     },
     "ApproveTaskBody": {
       "type": "object",
@@ -50862,6 +51147,10 @@
         "note": {
           "type": "string",
           "title": "note 变更说明，可选。"
+        },
+        "projectId": {
+          "type": "string",
+          "title": "project_id 归属的交付项目，可选：不填 = 没有归属项目。须是本人可用的交付项目，见 ListProvisionProjects。"
         }
       },
       "title": "CreateProvisionStackRequest 新建栈请求。"
@@ -50939,6 +51228,11 @@
             "type": "string"
           },
           "title": "protected_types 本模板额外登记的有状态资源类型，至多 100 个。"
+        },
+        "runTimeoutS": {
+          "type": "integer",
+          "format": "int32",
+          "title": "run_timeout_s 这一版模板的运行最长时限（秒）：0 = 沿用平台配置 provision.run_timeout，否则 60 到 86400。\n到时节点先向执行器发中断、等收尾，不直接杀进程；临时凭据的有效期也按它申请。"
         }
       },
       "title": "CreateProvisionTemplateVersionRequest 登记模板版本请求。"
@@ -50949,6 +51243,14 @@
         "version": {
           "$ref": "#/definitions/ProvisionTemplateVersion",
           "title": "version 新登记的版本（不含文件内容）。"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionTemplateWarning"
+          },
+          "title": "warnings 登记时的提醒（不阻断登记）：有状态资源用了按序号展开的写法、删除保护写成了关闭。"
         }
       },
       "title": "CreateProvisionTemplateVersionResponse 登记模板版本响应。"
@@ -56630,6 +56932,10 @@
         "control": {
           "$ref": "#/definitions/ProvisionControl",
           "title": "control 全局控制状态。"
+        },
+        "runners": {
+          "$ref": "#/definitions/ProvisionRunnerSummary",
+          "title": "runners 执行节点概况：没有任何启用的节点 = 还没部署执行引擎与节点，或节点都被停用，运行会一直排队。"
         }
       },
       "title": "GetProvisionControlResponse 查看全局控制响应。"
@@ -56660,6 +56966,14 @@
         "plan": {
           "$ref": "#/definitions/ProvisionPlan",
           "title": "plan 计划。"
+        },
+        "dependents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionDependent"
+          },
+          "title": "dependents 本计划会改变或删除的输出被哪些上层栈引用（执行之后它们要重新保存配置、重新计划）；没有为空。"
         }
       },
       "title": "GetProvisionPlanResponse 查看计划响应。"
@@ -56721,6 +57035,21 @@
             "$ref": "#/definitions/ProvisionReference"
           },
           "title": "references 当前登记的跨栈引用。"
+        },
+        "staleReferences": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "stale_references 引用的下层栈输出在修订固化之后变了的变量名：要重新保存配置取到新值，再重新生成计划。"
+        },
+        "referencedBy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionReferenceTo"
+          },
+          "title": "referenced_by 引用了本栈输出的上层栈。"
         }
       },
       "title": "GetProvisionStackResponse 查看栈响应。"
@@ -56741,6 +57070,14 @@
         "version": {
           "$ref": "#/definitions/ProvisionTemplateVersion",
           "title": "version 模板版本（含文件内容）。"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionTemplateWarning"
+          },
+          "title": "warnings 登记时的提醒，与登记时给出的相同。"
         }
       },
       "title": "GetProvisionTemplateVersionResponse 查看模板版本响应。"
@@ -64034,6 +64371,20 @@
       },
       "title": "ListProvisionPlansResponse 分页查询计划响应。"
     },
+    "ListProvisionProjectsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionProject"
+          },
+          "title": "items 当前用户可用的交付项目，按名称排序。"
+        }
+      },
+      "title": "ListProvisionProjectsResponse 可归属的交付项目。"
+    },
     "ListProvisionRevisionsResponse": {
       "type": "object",
       "properties": {
@@ -64168,6 +64519,25 @@
         }
       },
       "title": "ListProvisionStacksResponse 分页查询栈响应。"
+    },
+    "ListProvisionStateRestoresResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionStateRestore"
+          },
+          "title": "items 当前页数据，新的在前。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListProvisionStateRestoresResponse 查询状态版本恢复申请响应。"
     },
     "ListProvisionStateVersionsResponse": {
       "type": "object",
@@ -69246,11 +69616,11 @@
         },
         "writeFenceable": {
           "type": "boolean",
-          "title": "write_fenceable 写凭据是否是可按租约续取的短时临时凭据；长期密钥为 false。"
+          "title": "write_fenceable 写凭据是否可围栏（只出不进）：配置了临时凭据签发（write_sts）即为 true；请求里传的值被忽略。"
         },
         "allowProduction": {
           "type": "boolean",
-          "title": "allow_production 是否允许生产环境的栈用本账号执行；写凭据不可围栏时须显式打开。"
+          "title": "allow_production 是否允许生产环境的栈用本账号执行；没有配置临时凭据签发（写凭据是长期密钥）时须显式打开。"
         },
         "maxConcurrency": {
           "type": "integer",
@@ -69264,6 +69634,10 @@
         "pauseReason": {
           "type": "string",
           "title": "pause_reason 暂停原因。"
+        },
+        "writeSts": {
+          "$ref": "#/definitions/ProvisionWriteSTS",
+          "title": "write_sts 写凭据的临时凭据签发；不传 = 不签发，执行类运行直接拿到写凭据里的长期密钥。\n配置之后，写凭据里的长期密钥只由引擎用来向云换取临时凭据，下发给执行节点的是只覆盖一次运行的临时凭据。\n首次配置或更换签发方式时须同时提交写凭据（校验其中含有对应的访问密钥变量）。"
         }
       },
       "title": "ProvisionAccountSpec 云账号的可编辑内容（新建与编辑共用）。"
@@ -69380,6 +69754,28 @@
       },
       "title": "ProvisionCounts 变更集的分类计数。"
     },
+    "ProvisionDependent": {
+      "type": "object",
+      "properties": {
+        "stackId": {
+          "type": "string",
+          "title": "stack_id 上层栈。"
+        },
+        "stackName": {
+          "type": "string",
+          "title": "stack_name 上层栈名称。"
+        },
+        "variable": {
+          "type": "string",
+          "title": "variable 注入到上层栈的变量名。"
+        },
+        "output": {
+          "type": "string",
+          "title": "output 本栈被引用的输出名。"
+        }
+      },
+      "title": "ProvisionDependent 本计划的输出变更影响到的上层栈（GetProvisionPlanResponse.dependents）。"
+    },
     "ProvisionGuardFinding": {
       "type": "object",
       "properties": {
@@ -69393,11 +69789,23 @@
         },
         "address": {
           "type": "string",
-          "title": "address 涉及的资源地址；针对整个计划的发现为空。"
+          "title": "address 涉及的资源地址；针对整个计划的发现为空；cascade_delete 时是资源类型（同类资源合并成一条）。"
         },
         "detail": {
           "type": "string",
           "title": "detail 补充说明。"
+        },
+        "count": {
+          "type": "integer",
+          "format": "int32",
+          "title": "count 该发现涉及的资源数（cascade_delete：同类资源合并成一条时的资源个数）。"
+        },
+        "cascade": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "cascade 连带删除的类别（cascade_delete 才有）：attached_disks 随实例释放的云盘、public_ip 实例的公网 IP、\nbackups 数据库的自动备份、data 资源里的数据、objects 桶里的全部对象、encrypted_data 用这把密钥加密的数据、\nlisteners 负载均衡的监听与规则。"
         }
       },
       "title": "ProvisionGuardFinding 计划守卫的一条发现。"
@@ -69709,6 +70117,20 @@
       },
       "title": "ProvisionPlan 计划。"
     },
+    "ProvisionProject": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 交付项目唯一标识。"
+        },
+        "name": {
+          "type": "string",
+          "title": "name 交付项目名称。"
+        }
+      },
+      "title": "ProvisionProject 一个交付项目。"
+    },
     "ProvisionReference": {
       "type": "object",
       "properties": {
@@ -69754,6 +70176,28 @@
       },
       "title": "ProvisionReferenceSnapshot 修订里固化的一条跨栈引用取值。"
     },
+    "ProvisionReferenceTo": {
+      "type": "object",
+      "properties": {
+        "stackId": {
+          "type": "string",
+          "title": "stack_id 上层栈。"
+        },
+        "stackName": {
+          "type": "string",
+          "title": "stack_name 上层栈名称。"
+        },
+        "variable": {
+          "type": "string",
+          "title": "variable 注入到上层栈的变量名。"
+        },
+        "output": {
+          "type": "string",
+          "title": "output 本栈被引用的输出名。"
+        }
+      },
+      "title": "引用了本栈输出的上层栈（GetProvisionStackResponse.referenced_by）。"
+    },
     "ProvisionResourceChange": {
       "type": "object",
       "properties": {
@@ -69771,7 +70215,7 @@
         },
         "action": {
           "type": "string",
-          "title": "action 动作：create / update / replace / delete。"
+          "title": "action 动作：create / update / replace / delete / move（只改资源地址，云上资源不动）。"
         },
         "createBeforeDestroy": {
           "type": "boolean",
@@ -69802,6 +70246,10 @@
             "type": "string"
           },
           "title": "unknown 执行后才知道的属性路径。"
+        },
+        "previousAddress": {
+          "type": "string",
+          "title": "previous_address 资源经模板里的 moved 声明改了地址时的原地址；没有改地址为空。"
         }
       },
       "title": "ProvisionResourceChange 一个资源实例的变化。"
@@ -69816,6 +70264,10 @@
         "message": {
           "type": "string",
           "title": "message 失败原因（已打码）。"
+        },
+        "category": {
+          "type": "string",
+          "title": "category 失败原因的归类（取值同 ProvisionRun.error_category）；归不进去为空。"
         }
       },
       "title": "ProvisionResourceFailure 一个资源的失败原因。"
@@ -70014,6 +70466,14 @@
         "settled": {
           "type": "boolean",
           "title": "settled 控制面是否已把结果反映到栈状态与计划。"
+        },
+        "executorImage": {
+          "type": "string",
+          "title": "executor_image 执行这次运行用的执行镜像（按摘要固定）；不用容器或还没结束时为空。"
+        },
+        "errorCategory": {
+          "type": "string",
+          "title": "error_category 整体失败原因的归类：quota 配额不足、out_of_stock 库存不足、throttling 被限流、\ninvalid_parameter 参数不合法或冲突、permission_denied 凭据无权限、not_found 依赖的资源不存在、\nconflict 资源状态冲突、timeout 网络超时；归不进去为空。"
         }
       },
       "title": "ProvisionRun 一次运行。"
@@ -70153,6 +70613,22 @@
       },
       "title": "ProvisionRunnerSpec 执行节点的可编辑内容。"
     },
+    "ProvisionRunnerSummary": {
+      "type": "object",
+      "properties": {
+        "registered": {
+          "type": "integer",
+          "format": "int32",
+          "title": "registered 启用且未删除的节点数。"
+        },
+        "online": {
+          "type": "integer",
+          "format": "int32",
+          "title": "online 其中在线的节点数。"
+        }
+      },
+      "title": "ProvisionRunnerSummary 执行节点概况（与在线窗口同一口径：最近 45 秒内有心跳算在线）。"
+    },
     "ProvisionStack": {
       "type": "object",
       "properties": {
@@ -70270,6 +70746,14 @@
         "accountName": {
           "type": "string",
           "title": "account_name 云账号名称。"
+        },
+        "projectId": {
+          "type": "string",
+          "title": "project_id 归属的交付项目；没有归属项目为空（有菜单权限的人都能看到）。"
+        },
+        "projectName": {
+          "type": "string",
+          "title": "project_name 交付项目名称；没有归属项目或取不到为空。"
         }
       },
       "title": "ProvisionStack 资源栈。"
@@ -70300,6 +70784,73 @@
         }
       },
       "title": "ProvisionStackResource 栈当前状态里的一个资源。"
+    },
+    "ProvisionStateRestore": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "stackId": {
+          "type": "string",
+          "title": "stack_id 所属栈。"
+        },
+        "serial": {
+          "type": "string",
+          "format": "int64",
+          "title": "serial 要恢复到的状态版本的平台序号。"
+        },
+        "sha256": {
+          "type": "string",
+          "title": "sha256 申请时那个状态版本的摘要。"
+        },
+        "status": {
+          "type": "string",
+          "title": "status 状态：pending=待审批 approved=已批准、等执行引擎恢复 restored=已恢复 rejected=已驳回或取消 failed=恢复失败。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 申请理由。"
+        },
+        "failReason": {
+          "type": "string",
+          "title": "fail_reason 恢复失败的原因。"
+        },
+        "requestUser": {
+          "type": "string",
+          "title": "request_user 申请人用户 ID。"
+        },
+        "reviewUser": {
+          "type": "string",
+          "title": "review_user 审批人（或取消人）用户 ID。"
+        },
+        "reviewNote": {
+          "type": "string",
+          "title": "review_note 审批说明。"
+        },
+        "reviewTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "review_time 审批时间。"
+        },
+        "resultSerial": {
+          "type": "string",
+          "format": "int64",
+          "title": "result_serial 恢复后新写入的状态版本的平台序号；未恢复为 0。"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 申请时间。"
+        },
+        "doneTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "done_time 恢复完成或失败的时间。"
+        }
+      },
+      "title": "ProvisionStateRestore 状态版本恢复申请。"
     },
     "ProvisionStateVersion": {
       "type": "object",
@@ -70463,9 +71014,36 @@
         "createUser": {
           "type": "string",
           "title": "create_user 创建人用户 ID。"
+        },
+        "runTimeoutS": {
+          "type": "integer",
+          "format": "int32",
+          "title": "run_timeout_s 这一版模板的运行最长时限（秒）；0 = 沿用平台配置 provision.run_timeout。"
         }
       },
       "title": "ProvisionTemplateVersion 模板版本。"
+    },
+    "ProvisionTemplateWarning": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "title": "code 提醒的种类：count_indexed_stateful 有状态资源用了按序号展开的写法、\ndeletion_guard_off 有状态资源的删除保护写成了关闭。"
+        },
+        "address": {
+          "type": "string",
+          "title": "address 涉及的资源地址。"
+        },
+        "detail": {
+          "type": "string",
+          "title": "detail 补充说明：删除保护的提醒写属性名。"
+        },
+        "file": {
+          "type": "string",
+          "title": "file 资源所在的模板文件（在子模块里时才有；根目录的为空）。"
+        }
+      },
+      "title": "ProvisionTemplateWarning 模板版本的提醒（不阻断登记；按模板文件与有状态资源类型清单算出，随查询返回）。"
     },
     "ProvisionVariable": {
       "type": "object",
@@ -70526,6 +71104,29 @@
         }
       },
       "title": "ProvisionVariableOption 变量的下拉候选项。"
+    },
+    "ProvisionWriteSTS": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "kind 签发方式：aliyun（阿里云 STS AssumeRole，写凭据须含 ALICLOUD_ACCESS_KEY / ALICLOUD_SECRET_KEY）、\ntencent（腾讯云 STS AssumeRole，写凭据须含 TENCENTCLOUD_SECRET_ID / TENCENTCLOUD_SECRET_KEY）。"
+        },
+        "roleArn": {
+          "type": "string",
+          "title": "role_arn 要扮演的角色：阿里云 acs:ram::\u003c账号 ID\u003e:role/\u003c角色名\u003e；腾讯云 qcs::cam::uin/\u003c主账号 UIN\u003e:roleName/\u003c角色名\u003e。"
+        },
+        "maxDurationSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "title": "max_duration_seconds 角色的最大会话时长（秒），900-43200，须与云上角色的设置一致；0 取缺省 3600。\n运行时限加收尾宽限超过它的执行不会派发。"
+        },
+        "region": {
+          "type": "string",
+          "title": "region 腾讯云 STS 的接入地域（如 ap-guangzhou），腾讯云必填；阿里云留空。"
+        }
+      },
+      "title": "ProvisionWriteSTS 临时凭据签发配置（扮演角色）。"
     },
     "PublicShift": {
       "type": "object",
@@ -71596,6 +72197,26 @@
       },
       "title": "RejectProvisionPlanResponse 拒绝计划响应。"
     },
+    "RejectProvisionStateRestoreBody": {
+      "type": "object",
+      "properties": {
+        "note": {
+          "type": "string",
+          "title": "note 驳回或取消的说明，必填。"
+        }
+      },
+      "title": "RejectProvisionStateRestoreRequest 驳回恢复状态版本请求。"
+    },
+    "RejectProvisionStateRestoreResponse": {
+      "type": "object",
+      "properties": {
+        "restore": {
+          "$ref": "#/definitions/ProvisionStateRestore",
+          "title": "restore 驳回后的恢复申请。"
+        }
+      },
+      "title": "RejectProvisionStateRestoreResponse 驳回恢复状态版本响应。"
+    },
     "RejectTaskBody": {
       "type": "object",
       "properties": {
@@ -72114,6 +72735,31 @@
         }
       },
       "title": "RequestPermissionResponse 申请集群权限响应。"
+    },
+    "RequestProvisionStateRestoreBody": {
+      "type": "object",
+      "properties": {
+        "serial": {
+          "type": "string",
+          "format": "int64",
+          "title": "serial 要恢复到的状态版本的平台序号，须早于栈当前的状态版本。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 申请理由，必填。"
+        }
+      },
+      "title": "RequestProvisionStateRestoreRequest 申请恢复状态版本请求。"
+    },
+    "RequestProvisionStateRestoreResponse": {
+      "type": "object",
+      "properties": {
+        "restore": {
+          "$ref": "#/definitions/ProvisionStateRestore",
+          "title": "restore 新建的恢复申请。"
+        }
+      },
+      "title": "RequestProvisionStateRestoreResponse 申请恢复状态版本响应。"
     },
     "RerunCicdRunBody": {
       "type": "object",
@@ -76797,6 +77443,26 @@
       },
       "title": "SubmitProvisionPlanResponse 发起变更计划响应。"
     },
+    "SubmitProvisionRecoveryChecksRequest": {
+      "type": "object",
+      "title": "SubmitProvisionRecoveryChecksRequest 发起恢复后的一致性检查（没有参数）。"
+    },
+    "SubmitProvisionRecoveryChecksResponse": {
+      "type": "object",
+      "properties": {
+        "submitted": {
+          "type": "string",
+          "format": "int64",
+          "title": "submitted 已提交只读核对的栈数。"
+        },
+        "skipped": {
+          "type": "string",
+          "format": "int64",
+          "title": "skipped 跳过的栈数（有在途的运行或未结束的计划）；等它们结束后再发起一次即可。"
+        }
+      },
+      "title": "SubmitProvisionRecoveryChecksResponse 发起结果。"
+    },
     "SubmitProvisionSyncBody": {
       "type": "object",
       "title": "SubmitProvisionSyncRequest 状态跟随实际请求。"
@@ -81380,6 +82046,10 @@
           "type": "integer",
           "format": "int32",
           "title": "version 乐观锁版本号，须与当前一致。"
+        },
+        "projectId": {
+          "type": "string",
+          "title": "project_id 变更归属的交付项目，可选：不传 = 不改；传空串 = 改为没有归属项目。须是本人可用的交付项目。"
         }
       },
       "title": "UpdateProvisionStackRequest 编辑栈请求。名称、模板、云账号、地域、是否生产不可修改。"

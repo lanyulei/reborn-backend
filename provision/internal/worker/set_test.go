@@ -89,8 +89,9 @@ func TestNewSet(t *testing.T) {
 		Lease: durationpb.New(20 * time.Second), StopGrace: durationpb.New(time.Minute),
 		SweepInterval: durationpb.New(10 * time.Millisecond), AdoptInterval: durationpb.New(10 * time.Millisecond),
 		PurgeInterval: durationpb.New(10 * time.Millisecond), LogRetention: durationpb.New(time.Hour),
-	}, uc, states, house, locker, rec, logger)
-	if len(set.Engine) != 3 || set.Engine[0].Name() != "lease-sweep" || set.Engine[1].Name() != "pending-adopt" || set.Engine[2].Name() != "purge" {
+	}, uc, states, biz.NewRestoreUsecase(store, cipher, obs, logger), house, locker, rec, logger)
+	if len(set.Engine) != 4 || set.Engine[0].Name() != "lease-sweep" || set.Engine[1].Name() != "pending-adopt" ||
+		set.Engine[2].Name() != "state-restore" || set.Engine[3].Name() != "purge" {
 		t.Fatalf("loops: %+v", set.Engine)
 	}
 	if uc.Lease() != 20*time.Second {
@@ -187,8 +188,8 @@ func TestNewSetDefaults(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store, obs, cipher := biztest.NewStore(), biztest.NewObserver(), biztest.NewCipher()
 	uc := biz.NewRunnerUsecase(biz.RunnerDeps{Runners: store, Queue: store, Progress: store, Cipher: cipher, Obs: obs, Logger: logger})
-	set := NewSet(nil, uc, biz.NewStateUsecase(store, store, store, cipher, obs, logger), biz.NewHousekeepUsecase(store, store, obs, logger), nil, nil, logger)
-	if len(set.Engine) != 3 || uc.Lease() != biz.DefaultLease {
+	set := NewSet(nil, uc, biz.NewStateUsecase(store, store, store, cipher, obs, logger), biz.NewRestoreUsecase(store, cipher, obs, logger), biz.NewHousekeepUsecase(store, store, obs, logger), nil, nil, logger)
+	if len(set.Engine) != 4 || uc.Lease() != biz.DefaultLease {
 		t.Fatalf("defaults: %d loops, lease %v", len(set.Engine), uc.Lease())
 	}
 }

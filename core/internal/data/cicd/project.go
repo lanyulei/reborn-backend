@@ -9,6 +9,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/txrun"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -127,9 +128,14 @@ func (r *projectRepo) Update(ctx context.Context, p *biz.Project, expectVersion 
 	})
 }
 
-// Delete implements biz.ProjectRepo.
-func (r *projectRepo) Delete(ctx context.Context, id, actor string) error {
+// Delete implements biz.ProjectRepo。先锁项目行再数占用：资源栈归属到项目下时对这一行加共享锁
+// （持续到建栈事务结束，见 LockAlive 的调用方），这里拿到排它锁之后数出来的才是最终的——
+// 之前建好的栈一定数得到，之后再来建栈的会看到项目已删除而失败。
+func (r *projectRepo) Delete(ctx context.Context, id, actor string, usage ...biz.ProjectUsage) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		if err := lockProjectRow(ctx, tx, id, "FOR UPDATE"); err != nil {
+			return err
+		}
 		var apps, pipelines int
 		err := tx.QueryRow(ctx,
 			`SELECT (SELECT count(*) FROM cicd_application WHERE project_id = $1 AND delete_time IS NULL),
@@ -137,8 +143,20 @@ func (r *projectRepo) Delete(ctx context.Context, id, actor string) error {
 		if err != nil {
 			return fmt.Errorf("count cicd project children: %w", err)
 		}
-		if apps > 0 || pipelines > 0 {
-			return fmt.Errorf("%w: %d application(s), %d pipeline(s)", biz.ErrProjectInUse, apps, pipelines)
+		var stacks int64
+		for _, u := range usage {
+			if u == nil {
+				continue
+			}
+			// 别的域的占用检查在本事务里计数：ctx 带上事务句柄，对方域的仓储复用这条连接。
+			n, err := u.CountInProject(txrun.NewContext(ctx, basedata.TxOf(tx)), id)
+			if err != nil {
+				return fmt.Errorf("count external usage of cicd project: %w", err)
+			}
+			stacks += n
+		}
+		if apps > 0 || pipelines > 0 || stacks > 0 {
+			return fmt.Errorf("%w: %d application(s), %d pipeline(s), %d stack(s)", biz.ErrProjectInUse, apps, pipelines, stacks)
 		}
 		tag, err := tx.Exec(ctx, "UPDATE cicd_project SET delete_time = now(), delete_user = $2, version = version + 1 WHERE id = $1 AND delete_time IS NULL", id, dbx.NilIfEmpty(actor))
 		if err != nil {
@@ -159,6 +177,30 @@ func (r *projectRepo) Delete(ctx context.Context, id, actor string) error {
 		}
 		return nil
 	})
+}
+
+// LockAlive implements biz.ProjectRepo。
+func (r *projectRepo) LockAlive(ctx context.Context, tx biz.Tx, id string) error {
+	// PgxTx：加锁的 SELECT 要走调用方给的事务句柄本身（锁持续到那个事务结束）。
+	ptx, ok := basedata.PgxTx(tx)
+	if !ok {
+		return fmt.Errorf("lock cicd project: transaction handle is not pgx-backed")
+	}
+	return lockProjectRow(ctx, ptx, id, "FOR SHARE")
+}
+
+// lockProjectRow 对未删除的项目行加锁；mode 是代码内常量（FOR SHARE / FOR UPDATE）。不存在或已删除返回
+// biz.ErrProjectNotFound。PgxTx：加锁的 SELECT 要走调用方给的事务句柄本身。
+func lockProjectRow(ctx context.Context, tx pgx.Tx, id, mode string) error {
+	var locked string
+	err := tx.QueryRow(ctx, "SELECT id::text FROM cicd_project WHERE id = $1 AND delete_time IS NULL "+mode, id).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return biz.ErrProjectNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock cicd project: %w", err)
+	}
+	return nil
 }
 
 // Names implements biz.ProjectRepo.

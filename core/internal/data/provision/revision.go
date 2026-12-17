@@ -229,3 +229,34 @@ func (r *referenceRepo) Dependents(ctx context.Context, stackID string, includeD
 	}
 	return n, nil
 }
+
+// ReferencedBy implements biz.ReferenceRepo。只看未删除、未销毁的上层栈：已销毁的栈不会再拿这些输出去做计划。
+func (r *referenceRepo) ReferencedBy(ctx context.Context, stackID string, outputs []string) ([]biz.ReferenceTo, error) {
+	rows, err := queryer(ctx, r.data).Query(ctx,
+		`SELECT u.id::text, u.name, r.variable, r.output, COALESCE(u.project_id::text, '')
+		   FROM provision_stack_reference r
+		   JOIN provision_stack u ON u.id = r.stack_id AND u.delete_time IS NULL AND u.status <> $2
+		  WHERE r.source_stack_id = $1 AND ($3::text[] IS NULL OR r.output = ANY($3::text[]))
+		  ORDER BY u.name, r.variable`, stackID, pc.StackDestroyed, nilIfEmptyTexts(outputs))
+	if err != nil {
+		return nil, fmt.Errorf("list provision stack dependents: %w", err)
+	}
+	defer rows.Close()
+	out := make([]biz.ReferenceTo, 0, 8)
+	for rows.Next() {
+		var to biz.ReferenceTo
+		if err := rows.Scan(&to.StackID, &to.StackName, &to.Variable, &to.Output, &to.ProjectID); err != nil {
+			return nil, fmt.Errorf("scan provision stack dependent: %w", err)
+		}
+		out = append(out, to)
+	}
+	return out, rows.Err()
+}
+
+// nilIfEmptyTexts 空切片换成 NULL（`IS NULL` 即不限），供 `= ANY($n::text[])` 的可选过滤用。
+func nilIfEmptyTexts(v []string) any {
+	if len(v) == 0 {
+		return nil
+	}
+	return v
+}

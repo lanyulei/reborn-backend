@@ -37,10 +37,15 @@ const (
 //
 // 租约清扫与采纳不选主：前者是单语句条件更新 + SKIP LOCKED，后者每份一个事务、SKIP LOCKED 取行并由栈行锁串行化，
 // 多实例并发执行结果一致，且任一实例存活即可及时处理。保留期清理是成批删除，选主只为省重复劳动（语句同样幂等）。
-func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, states *biz.StateUsecase, housekeep *biz.HousekeepUsecase,
+func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, states *biz.StateUsecase, restores *biz.RestoreUsecase, housekeep *biz.HousekeepUsecase,
 	locker loop.Locker, rec loop.Recorder, logger *slog.Logger,
 ) *Set {
-	runners.WithOptions(biz.RunnerOptions{Lease: c.GetLease().AsDuration(), StopGrace: c.GetStopGrace().AsDuration()})
+	if p := c.GetParallelism(); p != 0 && (p < 1 || p > 64) {
+		logger.Warn("provision engine: parallelism outside 1-64 is ignored", "value", p)
+	}
+	runners.WithOptions(biz.RunnerOptions{
+		Lease: c.GetLease().AsDuration(), StopGrace: c.GetStopGrace().AsDuration(), Parallelism: c.GetParallelism(),
+	})
 	// log_retention：未设置取缺省，显式 0s = 永久保留（kitconf.Retention 的口径）。
 	// 启动后一个租约之内不清扫：给引擎停机期间仍在跑的节点留出续租的时间（失联的运行不会恢复，宁可晚判）。
 	housekeep.WithOptions(biz.HousekeepOptions{
@@ -52,6 +57,8 @@ func NewSet(c *conf.Engine, runners *biz.RunnerUsecase, states *biz.StateUsecase
 	return &Set{Engine: []*loop.Loop{
 		loop.New("lease-sweep", kitconf.Dur(c.GetSweepInterval(), defaultSweepInterval), logger, rec, housekeep.SweepLeases),
 		loop.New("pending-adopt", kitconf.Dur(c.GetAdoptInterval(), defaultAdoptInterval), logger, rec, states.AdoptApproved),
+		// 状态版本恢复与采纳未采纳状态同一节奏：都是「人批准之后、栈空闲时写一个新的状态版本」。
+		loop.New("state-restore", kitconf.Dur(c.GetAdoptInterval(), defaultAdoptInterval), logger, rec, restores.RestoreApproved),
 		loop.New("purge", kitconf.Dur(c.GetPurgeInterval(), defaultPurgeInterval), logger, rec, func(ctx context.Context) (int, error) {
 			return purgeLeader.Run(ctx, housekeep.Purge)
 		}),

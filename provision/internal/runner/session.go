@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -144,7 +145,8 @@ func newSession(d deps, task *pc.Task, hard <-chan struct{}) (*session, error) {
 		begin:       now, renewed: now, hard: hard,
 		intr: make(chan struct{}),
 	}
-	s.ex = newTofu(s.runCmd, s.logLine, s.mask, d.cfg.ProviderMirror)
+	// 变更集的打码只用敏感变量取值（两次运行相同），不用 s.mask（含本次运行才有的凭据与令牌）。
+	s.ex = newTofu(s.runCmd, s.logLine, secretmask.New(variableSecrets(task)...), d.cfg.ProviderMirror, task.Parallelism)
 	return s, nil
 }
 
@@ -305,7 +307,7 @@ func (s *session) prepare(ctx context.Context) error {
 	}
 	s.proxy = proxy
 
-	moduleFiles, sessionFiles, err := s.ex.layout(t.Files, t.Variables, proxy.address())
+	moduleFiles, sessionFiles, err := s.ex.layout(t.Files, t.Variables, proxy.address(), t.Waivers)
 	if err != nil {
 		return err
 	}
@@ -477,6 +479,8 @@ func (b *tailBuffer) String() string { return strings.ToValidUTF8(string(b.buf),
 // execute 按运行类型走完流程，返回结束请求（尚未掩码失败原因，由 finish 统一处理）。
 func (s *session) execute(ctx context.Context) *pc.FinishRequest {
 	req := &pc.FinishRequest{RunID: s.task.RunID, LeaseToken: s.task.LeaseToken}
+	// 记下这次运行用的执行镜像（按摘要固定）：事后能查出某次运行用的是哪一份 OpenTofu 与 provider。
+	req.ExecutorImage = s.cfg.ContainerImage
 	if err := s.prepare(ctx); err != nil {
 		return s.end(req, pc.OutcomeError, err.Error())
 	}
@@ -492,9 +496,10 @@ func (s *session) execute(ctx context.Context) *pc.FinishRequest {
 	}
 }
 
-// end 填上结束方式与失败原因。
+// end 填上结束方式与失败原因，并把原因归类（页面据此给出常见原因的说明；原文照留）。
 func (s *session) end(req *pc.FinishRequest, outcome, errText string) *pc.FinishRequest {
 	req.Outcome, req.Error = outcome, errText
+	req.Result.ErrorCategory = failureCategory(errText)
 	return req
 }
 
@@ -524,14 +529,53 @@ func (s *session) rejected(req *pc.FinishRequest, violations []string) *pc.Finis
 	return s.end(req, pc.OutcomeRejected, fmt.Sprintf("static checks failed: %d violation(s)", len(violations)))
 }
 
-// checkDrift 初始化之后的只读核对。返回 nil 表示没有差异、可以继续；否则是该直接上报的结束请求。
-func (s *session) checkDrift(req *pc.FinishRequest) *pc.FinishRequest {
+// initExecutor 初始化执行器。带豁免时再校验一遍配置：覆盖文件引用的资源或属性已不在模板里（模板升级之后）会让
+// 配置加载失败，那样这个栈的每一次运行都会失败。此时丢弃全部豁免重新初始化，照常运行并在结果里写明——
+// 宁可多报差异、让人看见豁免失效，也不让一条过时的豁免把栈卡死。
+func (s *session) initExecutor(req *pc.FinishRequest) error {
+	err := s.ex.init()
+	if len(s.ex.waivers) == 0 {
+		return err
+	}
+	if err == nil {
+		err = s.ex.validate()
+	}
+	var se *startError
+	if err == nil || errors.Is(err, errInterrupted) || errors.As(err, &se) {
+		return err
+	}
+	if rmErr := os.Remove(filepath.Join(s.dir, moduleDirName, tofuWaiverFile)); rmErr != nil {
+		return err
+	}
+	s.ex.waivers = nil
+	s.logLine("==> waivers dropped: the configuration does not load with them; continuing without waivers")
+	if again := s.ex.init(); again != nil {
+		// 没有豁免也初始化不了：问题不在豁免，按原样报错。
+		return again
+	}
+	req.Result.WaiversDropped = truncate(maskedError(s.mask, err.Error()), pc.MaxErrorLen)
+	return nil
+}
+
+// readDrift 初始化之后的只读核对：读出实际与状态的差异（已去掉豁免的属性）。done 非 nil 表示出错或静态检查
+// 不通过，应直接上报。
+func (s *session) readDrift(req *pc.FinishRequest) (drift *pc.ChangeSet, done *pc.FinishRequest) {
 	drift, violations, err := s.ex.drift(s.task.AllowedProviders)
 	switch {
 	case err != nil:
-		return s.endErr(req, err)
+		return nil, s.endErr(req, err)
 	case len(violations) > 0:
-		return s.rejected(req, violations)
+		return nil, s.rejected(req, violations)
+	}
+	return drift, nil
+}
+
+// checkDrift 只读核对，有差异即结束。返回 nil 表示没有差异、可以继续；否则是该直接上报的结束请求。
+func (s *session) checkDrift(req *pc.FinishRequest) *pc.FinishRequest {
+	drift, done := s.readDrift(req)
+	switch {
+	case done != nil:
+		return done
 	case !drift.Empty():
 		req.Drift = drift
 		return s.end(req, pc.OutcomeDrifted, "")
@@ -539,13 +583,31 @@ func (s *session) checkDrift(req *pc.FinishRequest) *pc.FinishRequest {
 	return nil
 }
 
-// doPlan 计划类：先只读核对，无差异才生成计划。
+// sameDrift 两份差异是否相同（按摘要）。
+func sameDrift(a, b *pc.ChangeSet) bool {
+	if a.Empty() || b.Empty() {
+		return a.Empty() && b.Empty()
+	}
+	da, _, err1 := digestOf(a)
+	db, _, err2 := digestOf(b)
+	return err1 == nil && err2 == nil && da == db
+}
+
+// doPlan 计划类：先只读核对，无差异才生成计划。回滚计划（Task.Revert）有差异也照常生成：这份计划就是要让实际
+// 回到声明，读到的差异随结果上报，审批人看得到要被覆盖的带外改动。
 func (s *session) doPlan(req *pc.FinishRequest) *pc.FinishRequest {
-	if err := s.ex.init(); err != nil {
+	if err := s.initExecutor(req); err != nil {
 		return s.endErr(req, err)
 	}
-	if done := s.checkDrift(req); done != nil {
+	seen, done := s.readDrift(req)
+	if done != nil {
 		return done
+	}
+	if !seen.Empty() {
+		req.Drift = seen
+		if !s.task.Revert {
+			return s.end(req, pc.OutcomeDrifted, "")
+		}
 	}
 	changed, err := s.ex.plan(s.task.Destroy)
 	if err != nil {
@@ -560,10 +622,10 @@ func (s *session) doPlan(req *pc.FinishRequest) *pc.FinishRequest {
 		return s.endErr(req, err)
 	case len(view.violations) > 0:
 		return s.rejected(req, view.violations)
-	case !view.drift.Empty():
-		// 两次刷新之间实际又变了：按有差异处理，不生成计划。
+	case !sameDrift(view.drift, seen):
+		// 两次刷新之间实际又变了：按有差异处理，不生成计划（回滚计划同样——它要覆盖的改动必须是人看到的那些）。
 		req.Drift = view.drift
-		return s.end(req, pc.OutcomeDrifted, "")
+		return s.end(req, pc.OutcomeDrifted, "the actual resources changed again while the plan was being made")
 	}
 	file, err := readLimited(s.ex.planFilePath(s.dir), pc.MaxPlanFileBytes)
 	if err != nil {
@@ -585,7 +647,7 @@ func (s *session) doPlan(req *pc.FinishRequest) *pc.FinishRequest {
 
 // doCheck 核对类：只做只读核对。
 func (s *session) doCheck(req *pc.FinishRequest) *pc.FinishRequest {
-	if err := s.ex.init(); err != nil {
+	if err := s.initExecutor(req); err != nil {
 		return s.endErr(req, err)
 	}
 	if done := s.checkDrift(req); done != nil {
@@ -604,7 +666,7 @@ func (s *session) applySink() applySink {
 
 // doSync 状态跟随实际：把实际值写进状态（经转发口），不改任何云上资源。
 func (s *session) doSync(req *pc.FinishRequest) *pc.FinishRequest {
-	if err := s.ex.init(); err != nil {
+	if err := s.initExecutor(req); err != nil {
 		return s.endErr(req, err)
 	}
 	out, err := s.ex.sync(s.applySink())
@@ -627,7 +689,7 @@ func (s *session) doApply(req *pc.FinishRequest) *pc.FinishRequest {
 	if err := writePrivate(s.ex.planFilePath(s.dir), plan.File); err != nil {
 		return s.end(req, pc.OutcomeError, "write plan file: "+err.Error())
 	}
-	if err := s.ex.init(); err != nil {
+	if err := s.initExecutor(req); err != nil {
 		return s.endErr(req, err)
 	}
 	view, err := s.ex.inspectPlan(s.task.AllowedProviders)
@@ -644,7 +706,7 @@ func (s *session) doApply(req *pc.FinishRequest) *pc.FinishRequest {
 	if len(view.violations) > 0 {
 		return s.rejected(req, view.violations)
 	}
-	if done := s.checkDrift(req); done != nil {
+	if done := s.checkBeforeApply(req, plan); done != nil {
 		return done
 	}
 	if s.interrupted() {
@@ -663,11 +725,44 @@ func (s *session) doApply(req *pc.FinishRequest) *pc.FinishRequest {
 	return req
 }
 
+// checkBeforeApply 执行前的只读核对。普通计划：有任何差异都不执行。回滚计划（带 DriftDigest）：此刻读到的差异
+// 必须与生成计划时的那一份完全相同——多了，是审批之后又出现了没人看过的带外改动；少了或没了，是有人已经在
+// 平台之外改回去，计划文件里的动作已经不对。两种都不执行。
+func (s *session) checkBeforeApply(req *pc.FinishRequest, plan *pc.TaskPlan) *pc.FinishRequest {
+	drift, done := s.readDrift(req)
+	if done != nil {
+		return done
+	}
+	if plan.DriftDigest == "" {
+		if !drift.Empty() {
+			req.Drift = drift
+			return s.end(req, pc.OutcomeDrifted, "")
+		}
+		return nil
+	}
+	if drift.Empty() {
+		return s.end(req, pc.OutcomeStale, "the out-of-band changes this plan was made to revert are gone")
+	}
+	digest, _, err := digestOf(drift)
+	switch {
+	case err != nil:
+		return s.end(req, pc.OutcomeErrored, "drift digest: "+err.Error())
+	case digest != plan.DriftDigest:
+		req.Drift = drift
+		return s.end(req, pc.OutcomeDrifted, "the out-of-band changes differ from the ones this plan was approved to revert")
+	}
+	return nil
+}
+
 // applyResult 把执行 / 状态同步的结果翻译成结束请求。
 func (s *session) applyResult(req *pc.FinishRequest, out applyOutcome, err error) *pc.FinishRequest {
 	req.Result.Counts = out.counts
 	for _, f := range out.failures {
-		req.Result.Failures = append(req.Result.Failures, pc.ResourceFailure{Address: f.Address, Message: maskedError(s.mask, f.Message)})
+		// 归类看的是打码后的原因：打码只是把凭据换成占位，不影响报错里的错误码与关键词。
+		message := maskedError(s.mask, f.Message)
+		req.Result.Failures = append(req.Result.Failures, pc.ResourceFailure{
+			Address: f.Address, Message: message, Category: failureCategory(message),
+		})
 	}
 	errText := out.errText
 	if errText == "" && len(out.failures) > 0 {
@@ -691,7 +786,12 @@ func (s *session) applyResult(req *pc.FinishRequest, out applyOutcome, err error
 	if errText == "" {
 		errText = fmt.Sprintf("executor failed (exit code %d)", out.exit)
 	}
-	return s.end(req, pc.OutcomeErrored, errText)
+	s.end(req, pc.OutcomeErrored, errText)
+	if req.Result.ErrorCategory == "" && len(req.Result.Failures) > 0 {
+		// 整体没有可归类的原因文本时，沿用第一个失败资源的归类。
+		req.Result.ErrorCategory = req.Result.Failures[0].Category
+	}
+	return req
 }
 
 // digestOf 变更集（已规范化）的摘要与序列化后的字节数。
@@ -743,7 +843,17 @@ func (s *session) sleep(d time.Duration) bool {
 }
 
 // finish 报结束（引擎侧幂等）：一直重试到成功、租约失效、连续被判不可重试，或超过时限。
+//
+// 重试期间继续续租：周期上报在运行结束时已经停了，而一次结束请求可以带着几十兆的计划文件、重试可以持续
+// 数分钟。这期间不续租，租约到期后引擎的清扫会把一次已经做完的运行记成「结果未知」并围栏整个栈。
 func (s *session) finish(ctx context.Context, req *pc.FinishRequest) {
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() { s.keepLease(ctx, done) })
+	defer func() {
+		close(done)
+		wg.Wait()
+	}()
 	req.Error = maskedError(s.mask, req.Error)
 	start := s.clk.Now()
 	rejected := 0
@@ -761,12 +871,59 @@ func (s *session) finish(ctx context.Context, req *pc.FinishRequest) {
 				s.log.Error("finish report abandoned: the engine keeps rejecting it", "error", err, "outcome", req.Outcome, "applied", req.Applied)
 				return
 			}
+			if rejected == 1 && contentRejected(err) {
+				// 引擎认定这份结束请求的内容不合法（变更集或差异超限、含不被接受的字符）：原样重发不会好转，最后
+				// 只会被租约清扫记成「结果未知」并围栏整个栈，真实原因也丢了。改报一份不带大字段的失败结束。
+				s.log.Error("finish report rejected by the engine, reporting a plain failure instead", "error", err, "outcome", req.Outcome, "applied", req.Applied)
+				req = plainFailure(req, err)
+			}
 		}
 		if failures == 1 {
 			s.log.Error("finish report failed, retrying", "error", err)
 		}
 		if s.clk.Now().Sub(start) >= s.tn.finishTimeout || !s.sleep(s.backoff(failures)) {
 			s.log.Error("finish report abandoned", "error", err, "outcome", req.Outcome, "applied", req.Applied)
+			return
+		}
+	}
+}
+
+// contentRejected 引擎是否因请求内容而拒绝（400 / 413 / 422）；令牌被拒、节点停用不算——换内容也没有用。
+func contentRejected(err error) bool {
+	if errors.Is(err, errRejected) {
+		return true
+	}
+	var se *statusError
+	return errors.As(err, &se) && (se.code == http.StatusBadRequest || se.code == http.StatusRequestEntityTooLarge)
+}
+
+// plainFailure 结束请求被引擎拒绝后改报的那一份：只留运行身份、是否已经动手、执行镜像与原因，结束方式记为
+// 执行器报错。Applied 原样保留——已经动过手的执行，栈要按「部分完成」处理，不能因为上报失败而被当成没动过。
+func plainFailure(req *pc.FinishRequest, cause error) *pc.FinishRequest {
+	reason := fmt.Sprintf("the engine rejected the finish report (%v); the run had ended as %q", cause, req.Outcome)
+	if req.Error != "" {
+		reason += ": " + req.Error
+	}
+	return &pc.FinishRequest{
+		RunID: req.RunID, LeaseToken: req.LeaseToken, Outcome: pc.OutcomeErrored, Applied: req.Applied,
+		Error: truncate(reason, pc.MaxErrorLen), ExecutorImage: req.ExecutorImage,
+	}
+}
+
+// keepLease 报结束期间的续租：每 lease/4 发一次不带内容的上报，直到 done 关闭、节点硬停止或租约失效。
+// 只为续租：应答里的停止要求与确认序号都不再有意义（执行已经结束），失败了下一轮再发。
+func (s *session) keepLease(ctx context.Context, done <-chan struct{}) {
+	for {
+		select {
+		case <-done:
+			return
+		case <-ctx.Done():
+			return
+		case <-s.clk.After(s.lease / 4):
+		}
+		_, err := s.eng.report(ctx, &pc.ReportRequest{RunID: s.task.RunID, LeaseToken: s.task.LeaseToken})
+		if errors.Is(err, errLeaseLost) {
+			// 租约已失效，或结束请求刚刚被接受（已结束的运行不再续租）：两种情况都不必再发。
 			return
 		}
 	}

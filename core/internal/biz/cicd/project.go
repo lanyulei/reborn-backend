@@ -36,6 +36,8 @@ type ProjectUsecase struct {
 	deployer  Deployer
 	approvals Approvals
 	hostJobs  HostJobs
+	// stacks 资源编排域的占用检查；nil = 不检查（见 ProjectUsage）。
+	stacks ProjectUsage
 }
 
 // ProjectDeps ProjectUsecase 的依赖（wire.Struct 填充）；Approvals 校验环境的审批模板（组合根以工单域适配）。
@@ -49,11 +51,13 @@ type ProjectDeps struct {
 	Approvals Approvals
 	// HostJobs 主机目标的作业模板校验（job 域适配；可为 nil = 不允许主机目标）。
 	HostJobs HostJobs
+	// Stacks 资源编排域的占用检查（组合根适配）：项目下还有资源栈时不能删除；nil = 不检查。
+	Stacks ProjectUsage
 }
 
 // NewProjectUsecase new a ProjectUsecase.
 func NewProjectUsecase(d ProjectDeps) *ProjectUsecase {
-	return &ProjectUsecase{repo: d.Repo, envs: d.Envs, appEnvs: d.AppEnvs, scopes: d.Scopes, dir: d.Dir, deployer: d.Deployer, approvals: d.Approvals, hostJobs: d.HostJobs}
+	return &ProjectUsecase{repo: d.Repo, envs: d.Envs, appEnvs: d.AppEnvs, scopes: d.Scopes, dir: d.Dir, deployer: d.Deployer, approvals: d.Approvals, hostJobs: d.HostJobs, stacks: d.Stacks}
 }
 
 // List 当前用户有数据范围的项目。
@@ -225,7 +229,8 @@ func (uc *ProjectUsecase) Delete(ctx context.Context, userID, id string) error {
 	if _, err := uc.scopes.Require(ctx, userID, id, cc.LevelAdmin); err != nil {
 		return err
 	}
-	return uc.repo.Delete(ctx, id, userID)
+	// 占用检查（应用、流水线、资源编排的资源栈）都在删除事务里、锁住项目行之后做。
+	return uc.repo.Delete(ctx, id, userID, uc.stacks)
 }
 
 // ---------------------------------------------------------------------------

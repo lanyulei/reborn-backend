@@ -13,7 +13,7 @@ import (
 )
 
 func TestAdmit(t *testing.T) {
-	d := biz.NewDispatcher(biztest.NewCipher(), time.Minute, 5*time.Minute)
+	d := biz.NewDispatcher(biztest.NewCipher(), time.Minute, 5*time.Minute, 0)
 	base := func() *biz.Candidate {
 		return &biz.Candidate{
 			Run:     biz.QueuedRun{ID: runID(1), StackID: stackID, Kind: provisioncontract.RunApply, BaseSerial: 4, RecoveryEpoch: 2},
@@ -393,6 +393,53 @@ func TestClaimFailsStaleReferences(t *testing.T) {
 			t.Errorf("%s: run = %s / %s / %q", name, run.Status, run.Outcome, run.Error)
 		}
 	}
+}
+
+// movedEnv 让 stackID 引用 stack2ID 在状态序号 1 时的输出（vpc-1），然后让下层栈的输出变掉（序号 2，vpc-2）。
+func movedEnv(t *testing.T) *env {
+	t.Helper()
+	e, digest := refEnv(t)
+	e.setRefs(provisioncontract.ReferenceSnapshot{Variable: "vpc", SourceStackID: stack2ID, Output: "vpc_id", StateSerial: 1, Digest: digest})
+	v := biz.NewVersionForTest(e.cipher, stateJSON(lineage, 2, "net"))
+	until := e.store.Now().Add(time.Hour)
+	e.store.UpdateStack(stack2ID, func(st *biztest.StackRow) {
+		st.LockRunID, st.LockToken, st.LockUntil = runID(801), 1, until
+	})
+	if err := e.store.Commit(ctx, biz.StateCommit{StackID: stack2ID, RunID: runID(801), Fence: 1, ExpectSerial: 1, Version: *v}); err != nil {
+		t.Fatal(err)
+	}
+	e.store.UpdateStack(stack2ID, func(st *biztest.StackRow) { st.LockRunID = "" })
+	return e
+}
+
+// 只读核对 / 状态同步：下层栈的输出在固化之后变过，也用固化时那一版状态里的取值照样派发——它们对照的是「已创建的
+// 资源」，本来就该用当初的取值；恢复之后只允许只读核对，不这样的话带着过期引用的栈永远核对通不过。
+// 计划类运行照旧作废（重新保存配置取新值）；固化时那一版读不到或摘要不符时同样作废。
+func TestClaimReadOnlyRunUsesFrozenReference(t *testing.T) {
+	for _, kind := range []string{provisioncontract.RunCheck, provisioncontract.RunSync} {
+		e := movedEnv(t)
+		task := e.claim(e.queue(1, kind))
+		if got := string(task.Variables["vpc"]); got != `"vpc-1"` {
+			t.Errorf("%s: reference value = %s, want the frozen \"vpc-1\"", kind, got)
+		}
+	}
+	stale := func(t *testing.T, e *env, kind string, name string) {
+		t.Helper()
+		id := e.queue(1, kind)
+		e.claimNone()
+		run := e.store.Run(id)
+		if run.Status != provisioncontract.RunFailed || run.Outcome != provisioncontract.OutcomeStale || run.Error != "引用的下层栈输出已变化" {
+			t.Errorf("%s: run = %s / %s / %q", name, run.Status, run.Outcome, run.Error)
+		}
+	}
+	e := movedEnv(t)
+	stale(t, e, provisioncontract.RunPlan, "plan run with a moved reference")
+	e = movedEnv(t)
+	e.store.DropVersion(stack2ID, 1)
+	stale(t, e, provisioncontract.RunCheck, "frozen state version unreadable")
+	e = movedEnv(t)
+	e.setRefs(provisioncontract.ReferenceSnapshot{Variable: "vpc", SourceStackID: stack2ID, Output: "vpc_id", StateSerial: 1, Digest: sha([]byte("x"))})
+	stale(t, e, provisioncontract.RunCheck, "frozen output digest differs")
 }
 
 func TestClaimBrokenRunDoesNotBlockQueue(t *testing.T) {

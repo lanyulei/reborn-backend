@@ -134,6 +134,13 @@ func Catalog() []Payload {
 		AgentRunFailed{},
 		AgentRunSucceeded{},
 		&IncidentEngine{},
+		ProvisionPlanPendingApproval{},
+		ProvisionPermitPendingApproval{},
+		ProvisionStateRestorePendingApproval{},
+		ProvisionPlanVoided{},
+		ProvisionRunFailed{},
+		ProvisionStackStatus{Status: provisionStackNeedsCheck},
+		ProvisionStackStatus{Status: provisionStackDrifted},
 	}
 	for _, name := range MonitorAlertEvents() {
 		out = append(out, MonitorAlert{Event: name})

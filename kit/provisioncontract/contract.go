@@ -119,6 +119,20 @@ const (
 	PendingStateFailed    = "failed"    // 采纳失败（谱系或序号对不上）
 )
 
+// 状态版本恢复申请的状态（provision_state_restore.status）。
+const (
+	StateRestorePending  = "pending"  // 待审批
+	StateRestoreApproved = "approved" // 已批准，等引擎把旧版本写成新的状态版本
+	StateRestoreRestored = "restored" // 已恢复
+	StateRestoreRejected = "rejected" // 已驳回 / 已取消
+	StateRestoreFailed   = "failed"   // 恢复失败（原因见 fail_reason）
+)
+
+// StateRestoreOpen 报告恢复申请是否尚未了结（待审批或已批准）。
+func StateRestoreOpen(status string) bool {
+	return status == StateRestorePending || status == StateRestoreApproved
+}
+
 // 档位（provision_stack.tier）。
 const (
 	TierStandard = "standard"
@@ -268,11 +282,14 @@ const (
 	ActionUpdate  = "update"
 	ActionReplace = "replace" // 销毁后重建或先建后销毁，见 CreateBeforeDestroy
 	ActionDelete  = "delete"
+	// ActionMove 只改资源地址（模板里的 moved 声明），云上资源不动。原地址在 PreviousAddress。
+	// 改地址的同时还有别的变化时，动作仍是修改 / 替换 / 销毁，PreviousAddress 一并带上。
+	ActionMove = "move"
 )
 
 // ValidAction 报告资源动作是否受支持。
 func ValidAction(a string) bool {
-	return a == ActionCreate || a == ActionUpdate || a == ActionReplace || a == ActionDelete
+	return a == ActionCreate || a == ActionUpdate || a == ActionReplace || a == ActionDelete || a == ActionMove
 }
 
 // ActionDestroys 报告该动作是否会销毁现有资源（销毁与替换）。
@@ -293,6 +310,8 @@ type ResourceChange struct {
 	Type     string `json:"type"`
 	Provider string `json:"provider"`
 	Action   string `json:"action"`
+	// PreviousAddress 资源经 moved 声明改了地址时的原地址；没有改地址为空。
+	PreviousAddress string `json:"previous_address,omitempty"`
 	// CreateBeforeDestroy 替换时是否先建后销毁；缺省是先销毁后重建。
 	CreateBeforeDestroy bool `json:"create_before_destroy,omitempty"`
 	// ReplacePaths 引起替换的属性路径（点分）。
@@ -323,10 +342,10 @@ type Counts struct {
 // Destroys 会销毁现有资源的条数（销毁 + 替换）。
 func (c Counts) Destroys() int32 { return c.Delete + c.Replace }
 
-// Total 有变化的资源总数。
+// Total 云上有变化的资源总数（只改地址的不计）。
 func (c Counts) Total() int32 { return c.Create + c.Update + c.Replace + c.Delete }
 
-// Counts 统计各类动作的条数。
+// Counts 统计各类动作的条数。只改地址（ActionMove）不改云上资源，不计入。
 func (cs *ChangeSet) Counts() Counts {
 	var c Counts
 	if cs == nil {
@@ -372,6 +391,11 @@ func (cs *ChangeSet) Normalize() error {
 		}
 		if i > 0 && cs.Resources[i-1].Address == r.Address {
 			return fmt.Errorf("provisioncontract: duplicate resource address %q", r.Address)
+		}
+		// 只改地址必须给出原地址；原地址不能等于现地址；新建的资源没有原地址。
+		if r.PreviousAddress == r.Address || (r.Action == ActionMove && r.PreviousAddress == "") ||
+			(r.Action == ActionCreate && r.PreviousAddress != "") {
+			return fmt.Errorf("provisioncontract: resource %q has invalid previous address %q", r.Address, r.PreviousAddress)
 		}
 		var err error
 		if r.Before, err = canonicalJSON(r.Before); err != nil {
@@ -433,6 +457,7 @@ var ErrStateDelta = errors.New("provisioncontract: state resource set changed in
 // CheckStateDelta 核对一次状态写入：base 是运行开始时状态里的资源地址，next 是要写入的状态里的资源地址，
 // cs 是本次运行执行的变更集（RunSync 传 nil）。规则：
 //   - 执行类：凭空出现的资源必须是计划里新建或替换的；消失的资源必须是计划里销毁或替换的。
+//     计划里改了地址的资源（PreviousAddress 非空）：新地址可以出现，原地址可以消失。
 //     允许停在任何中间结果上（执行到一半时的快照同样满足）。
 //   - 状态跟随实际：不得出现新资源；资源可以消失（云上已被带外删除）。
 //   - 其余类型不允许写状态。
@@ -459,6 +484,10 @@ func CheckStateDelta(kind string, base, next []string, cs *ChangeSet) error {
 			case ActionReplace:
 				mayAppear[r.Address] = struct{}{}
 				mayVanish[r.Address] = struct{}{}
+			}
+			if r.PreviousAddress != "" {
+				mayAppear[r.Address] = struct{}{}
+				mayVanish[r.PreviousAddress] = struct{}{}
 			}
 		}
 	}
@@ -507,16 +536,33 @@ const (
 	RuleDeletionGuard    = "deletion_guard"    // 有状态资源没有开启云上的删除保护
 	RuleUpgradeChanges   = "upgrade_changes"   // 模板或 provider 升级引出了资源变更
 	RuleStaleReference   = "stale_reference"   // 引用的下层栈输出在计划之后变过
+	RuleCascadeDelete    = "cascade_delete"    // 被销毁或替换的资源在云上有连带删除（提示，见 Cascade*）
+)
+
+// 连带删除的类别（GuardFinding.Cascade 的取值）：这类资源被销毁时，云上会跟着一起没了的东西。
+// 按资源类型维护的连带关系表只是提示，覆盖面不保证完整；前端按类别码给出本地化文案。
+const (
+	CascadeAttachedDisks = "attached_disks" // 随实例一起释放的云盘（配置为随实例释放的数据盘）
+	CascadePublicIP      = "public_ip"      // 实例的公网 IP
+	CascadeBackups       = "backups"        // 数据库的自动备份
+	CascadeData          = "data"           // 资源里存放的数据
+	CascadeObjects       = "objects"        // 对象存储桶里的全部对象
+	CascadeEncryptedData = "encrypted_data" // 用这把密钥加密的数据，密钥删除后无法再解密
+	CascadeListeners     = "listeners"      // 负载均衡的监听与转发规则
 )
 
 // GuardFinding 计划守卫的一条发现。
 type GuardFinding struct {
 	Level string `json:"level"`
 	Rule  string `json:"rule"`
-	// Address 涉及的资源地址；针对整个计划的发现为空。
+	// Address 涉及的资源地址；针对整个计划的发现为空。RuleCascadeDelete 时是资源类型（同类资源合并成一条）。
 	Address string `json:"address,omitempty"`
 	// Detail 给人看的补充（数值、属性名），不含敏感值。
 	Detail string `json:"detail,omitempty"`
+	// Count 该发现涉及的资源数（RuleCascadeDelete：同类资源合并成一条时是资源个数）。
+	Count int32 `json:"count,omitempty"`
+	// Cascade 连带删除的类别（Cascade*），只有 RuleCascadeDelete 有。
+	Cascade []string `json:"cascade,omitempty"`
 }
 
 // PermitTarget 销毁许可点名的一个资源（provision_destroy_permit.targets 的元素）。
@@ -529,6 +575,19 @@ type PermitTarget struct {
 // 运行结果摘要（provision_run.result）
 // ---------------------------------------------------------------------------
 
+// 失败原因的归类（ResourceFailure.Category / RunResult.ErrorCategory）：节点把执行器与云接口的报错归成
+// 这几类，页面据此给出本地化的常见原因，原文留在 message 里。
+const (
+	ErrCatQuota        = "quota"             // 配额不足
+	ErrCatOutOfStock   = "out_of_stock"      // 库存不足
+	ErrCatThrottled    = "throttling"        // 被限流，稍后重试即可
+	ErrCatInvalidParam = "invalid_parameter" // 参数冲突或不合法
+	ErrCatPermission   = "permission_denied" // 凭据无权限、被拒绝（含子账号未授权）
+	ErrCatNotFound     = "not_found"         // 依赖的资源、镜像或可用区不存在
+	ErrCatConflict     = "conflict"          // 资源状态冲突（已被占用、正在变更中）
+	ErrCatTimeout      = "timeout"           // 网络超时或连接失败
+)
+
 // RunResult 运行结束后的摘要。
 type RunResult struct {
 	Counts Counts `json:"counts"`
@@ -536,10 +595,17 @@ type RunResult struct {
 	Failures []ResourceFailure `json:"failures,omitempty"`
 	// Violations 静态检查不通过的原因（OutcomeRejected）。
 	Violations []string `json:"violations,omitempty"`
+	// ErrorCategory 整体失败原因（provision_run.error）的归类（ErrCat*）；归不进去或运行成功时为空。
+	ErrorCategory string `json:"error_category,omitempty"`
+	// WaiversDropped 豁免没有生效的原因（已打码）：覆盖文件通不过执行器的校验（资源或属性已不在模板里）时，节点
+	// 丢弃全部豁免照常运行——宁可多报差异，也不让一条过时的豁免卡住这个栈的全部运行。空 = 豁免已生效或没有豁免。
+	WaiversDropped string `json:"waivers_dropped,omitempty"`
 }
 
 // ResourceFailure 一个资源的失败原因。
 type ResourceFailure struct {
 	Address string `json:"address"`
 	Message string `json:"message"`
+	// Category 失败原因的归类（ErrCat*）；归不进去为空。
+	Category string `json:"category,omitempty"`
 }

@@ -23,7 +23,7 @@ var (
 const (
 	permitColumns = `p.id::text, p.stack_id::text, s.name, p.status, p.whole_stack, p.targets, p.reason, p.backup_note,
 	p.expire_time, p.expire_time <= now(), COALESCE(p.used_plan_id::text, ''), p.recovery_epoch, p.creator::text, p.version,
-	p.create_time, p.update_time`
+	p.create_time, p.update_time, COALESCE(s.project_id::text, '')`
 	permitFrom = `provision_destroy_permit p JOIN provision_stack s ON s.id = p.stack_id`
 )
 
@@ -33,7 +33,7 @@ func scanPermit(scan func(dest ...any) error) (*biz.Permit, error) {
 		targets dbx.JSON[[]pc.PermitTarget]
 	)
 	if err := scan(&p.ID, &p.StackID, &p.StackName, &p.Status, &p.WholeStack, &targets, &p.Reason, &p.BackupNote,
-		&p.ExpireTime, &p.Expired, &p.UsedPlanID, &p.RecoveryEpoch, &p.Creator, &p.Version, &p.CreateTime, &p.UpdateTime); err != nil {
+		&p.ExpireTime, &p.Expired, &p.UsedPlanID, &p.RecoveryEpoch, &p.Creator, &p.Version, &p.CreateTime, &p.UpdateTime, &p.ProjectID); err != nil {
 		return nil, err
 	}
 	p.Targets = targets.V
@@ -56,6 +56,7 @@ func (r *permitRepo) List(ctx context.Context, f biz.PermitFilter) ([]*biz.Permi
 	if f.Status != "" {
 		cond.And("p.status = ?", f.Status)
 	}
+	scopeByStack(cond, "p.stack_id", f.Projects)
 	items := make([]*biz.Permit, 0, f.PageSize)
 	total, err := dbx.Page(ctx, queryer(ctx, r.data), dbx.PageQuery{
 		Name: "provision destroy permits", Select: permitColumns, From: permitFrom, CountFrom: "provision_destroy_permit p",

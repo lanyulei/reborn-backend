@@ -97,9 +97,9 @@ type STSEnv struct{ KeyID, Secret, Token string }
 func STSEnvNames(kind string) (STSEnv, bool) {
 	switch kind {
 	case STSAliyun:
-		return STSEnv{KeyID: "ALICLOUD_ACCESS_KEY", Secret: "ALICLOUD_SECRET_KEY", Token: "ALICLOUD_SECURITY_TOKEN"}, true
+		return STSEnv{KeyID: "ALICLOUD_ACCESS_KEY", Secret: "ALICLOUD_SECRET_KEY", Token: "ALICLOUD_SECURITY_TOKEN"}, true //nolint:gosec // 环境变量的名字，不是凭据
 	case STSTencent:
-		return STSEnv{KeyID: "TENCENTCLOUD_SECRET_ID", Secret: "TENCENTCLOUD_SECRET_KEY", Token: "TENCENTCLOUD_SECURITY_TOKEN"}, true
+		return STSEnv{KeyID: "TENCENTCLOUD_SECRET_ID", Secret: "TENCENTCLOUD_SECRET_KEY", Token: "TENCENTCLOUD_SECURITY_TOKEN"}, true //nolint:gosec // 环境变量的名字，不是凭据
 	}
 	return STSEnv{}, false
 }

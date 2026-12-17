@@ -2,7 +2,7 @@ module github.com/lanyulei/reborn/backend/kit
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	buf.build/go/protovalidate v1.4.1

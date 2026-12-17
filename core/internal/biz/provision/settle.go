@@ -133,6 +133,14 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 		}
 		if plan.Status == pc.PlanPending {
 			patch.ActivePlan = &plan.ID
+			// 通知有审批权的人（不含申请人）：与建计划同一事务。
+			to, err := uc.k.reviewers(ctx, s, planApprovePerms, plan.Creator)
+			if err != nil {
+				return err
+			}
+			if err := uc.k.notify(ctx, tx, planPendingNotice(uc.k.Site, s, plan, to)); err != nil {
+				return err
+			}
 		}
 	case planNoChanges:
 		if _, err := uc.insertPlan(ctx, tx, s, run, &pc.ChangeSet{Resources: []pc.ResourceChange{}}, pc.PlanNoChanges, GuardResult{}, "", ""); err != nil {
@@ -159,6 +167,10 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 		if err := uc.k.States.FinalizeRun(ctx, tx, s.ID, run.ID, s.StateSerial); err != nil {
 			return err
 		}
+	}
+	// 通知与落账同一事务：计划作废、运行失败、栈需要核对 / 出现漂移（设计 7.3、7.4）。
+	if err := uc.k.notifyAll(ctx, tx, settleNotices(uc.k.Site, s, run, res, applied)); err != nil {
+		return err
 	}
 	return uc.k.patchStack(ctx, tx, s, patch, map[string]any{
 		"run_id": run.ID, "kind": run.Kind, "run_status": run.Status, "outcome": run.Outcome, "source": "system",
@@ -203,7 +215,8 @@ func (uc *SettleUsecase) createPlan(ctx context.Context, tx txrun.Tx, ctl *Contr
 	in := GuardInput{
 		Stack:   GuardStack{ID: s.ID, Production: s.Production, DestroyProtect: s.DestroyProtect, ResourceCount: s.ResourceCount},
 		Changes: cs, Destroy: run.Destroy, Upgrade: rev.Upgrade,
-		Protected: uc.k.Config.protectedSet(version.ProtectedTypes), Limits: uc.k.Config.limits(),
+		Protected: uc.k.Config.protectedSet(version.ProtectedTypes), Taggable: uc.k.Config.taggableSet(),
+		Limits: uc.k.Config.limits(),
 	}
 	if permit != nil {
 		in.Permit = &GuardPermit{WholeStack: permit.WholeStack, Targets: permit.Targets}

@@ -49,7 +49,9 @@ func (s *session) reportOnce(ctx context.Context) (more bool, err error) {
 // （不超过 lease/4）。stop 关闭、ctx 取消或租约失效即结束。
 func (s *session) reportLoop(ctx context.Context, stop <-chan struct{}) {
 	interval := s.lease / 4
-	wait := interval
+	// 第一次立即上报：租约从引擎把运行置为执行中起算，任务到达节点之前已经过去了签发凭据与传输的时间，
+	// 再等一个周期才续租会把余量用掉。
+	wait := time.Duration(0)
 	failures := 0
 	for {
 		if wait > 0 {

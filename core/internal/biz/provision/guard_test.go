@@ -321,3 +321,32 @@ func TestGuard_NilChangeSet(t *testing.T) {
 		t.Fatalf("Guard(nil changes) = %+v, want no findings", res)
 	}
 }
+
+// 只改地址（moved）：不查标签、不算销毁、不算「升级引出了变更」；销毁许可按原地址比对。
+func TestGuard_Moves(t *testing.T) {
+	move := pc.ResourceChange{Address: "x_db.new", Type: "x_db", Action: pc.ActionMove, PreviousAddress: "x_db.old"}
+	res := Guard(GuardInput{
+		Stack:   GuardStack{ID: guardStackID, Production: true, DestroyProtect: true, ResourceCount: 3},
+		Changes: &pc.ChangeSet{Resources: []pc.ResourceChange{move}}, Upgrade: true,
+		Protected: map[string]struct{}{"x_db": {}}, Taggable: map[string]struct{}{"x_db": {}}, Limits: guardLimits(),
+	})
+	if res.Blocked || res.Elevated || len(res.Findings) != 0 {
+		t.Fatalf("a pure move must pass the guard untouched, got %+v", res)
+	}
+
+	// 改地址的同时销毁：许可里写的是状态里的原地址。
+	gone := pc.ResourceChange{Address: "x_db.new", Type: "x_db", Action: pc.ActionDelete, PreviousAddress: "x_db.old", ExternalID: "db-1"}
+	in := GuardInput{
+		Stack:     GuardStack{ID: guardStackID, Production: true, ResourceCount: 3},
+		Changes:   &pc.ChangeSet{Resources: []pc.ResourceChange{gone}},
+		Protected: map[string]struct{}{"x_db": {}}, Limits: guardLimits(),
+		Permit: &GuardPermit{Targets: []pc.PermitTarget{{Address: "x_db.old", ExternalID: "db-1"}}},
+	}
+	if res := Guard(in); res.Blocked || !res.PermitUsed {
+		t.Fatalf("a permit for the previous address must cover the destroy, got %+v", res)
+	}
+	in.Permit = &GuardPermit{Targets: []pc.PermitTarget{{Address: "x_db.new", ExternalID: "db-1"}}}
+	if res := Guard(in); !res.Blocked {
+		t.Fatalf("a permit for an address that is not in the state must not cover the destroy, got %+v", res)
+	}
+}

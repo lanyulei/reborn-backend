@@ -23,15 +23,23 @@ var catalogProvision = []MenuSpec{
 	{
 		Code: "provision.stack",
 		Name: "资源栈",
-		// 列表与详情（资源、版本、输出、状态历史、最近的执行与计划）；申请表单要读模板与云账号。
+		// 列表与详情（资源、版本、输出、状态历史、最近的执行与计划）；申请表单要读模板、云账号与可归属的交付项目。
+		// 提交运行 / 生成计划之后页面直接进运行与计划的详情（含日志与进度），所以这几个读接口也随本页授予，
+		// 不要求同时有「变更记录」页。
 		DefaultOps: []string{
 			provisionStackSvc + "ListProvisionStacks",
+			provisionStackSvc + "ListProvisionProjects",
 			provisionStackSvc + "GetProvisionStack",
 			provisionStackSvc + "ListProvisionRevisions",
 			provisionStackSvc + "ListProvisionStackResources",
 			provisionStackSvc + "ListProvisionStateVersions",
+			provisionStackSvc + "ListProvisionStateRestores",
 			provisionRunSvc + "ListProvisionRuns",
+			provisionRunSvc + "GetProvisionRun",
+			provisionRunSvc + "ListProvisionRunLogs",
+			provisionRunSvc + "ListProvisionRunEvents",
 			provisionPlanSvc + "ListProvisionPlans",
+			provisionPlanSvc + "GetProvisionPlan",
 			provisionTemplateSvc + "ListProvisionTemplates",
 			provisionTemplateSvc + "ListProvisionTemplateVersions",
 			provisionTemplateSvc + "GetProvisionTemplateVersion",
@@ -81,6 +89,20 @@ var catalogProvision = []MenuSpec{
 				Code: "provision.stack.outputs",
 				Name: "查看输出值",
 				Ops:  []string{provisionStackSvc + "GetProvisionStackOutputs"},
+			},
+			// 恢复到旧的状态版本：申请与审批互相独立（审批人不得是申请人，由后端判定）。
+			{
+				Code: "provision.stack.restore_state",
+				Name: "申请恢复状态版本",
+				Ops:  []string{provisionStackSvc + "RequestProvisionStateRestore"},
+			},
+			{
+				Code: "provision.stack.review_state_restore",
+				Name: "审批状态版本恢复",
+				Ops: []string{
+					provisionStackSvc + "ApproveProvisionStateRestore",
+					provisionStackSvc + "RejectProvisionStateRestore",
+				},
 			},
 		},
 	},
@@ -246,7 +268,11 @@ var catalogProvision = []MenuSpec{
 			{
 				Code: "provision.account.recover",
 				Name: "宣布数据恢复",
-				Ops:  []string{provisionControlSvc + "DeclareProvisionRecovery"},
+				// 声明恢复，以及恢复后给全部待核对的栈发起只读核对。
+				Ops: []string{
+					provisionControlSvc + "DeclareProvisionRecovery",
+					provisionControlSvc + "SubmitProvisionRecoveryChecks",
+				},
 			},
 		},
 	},

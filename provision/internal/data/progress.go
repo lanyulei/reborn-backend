@@ -99,10 +99,10 @@ func (r *runRepo) Finish(ctx context.Context, runID string, decide func(cur biz.
 		if _, err := tx.Exec(ctx, `
 			UPDATE provision_run
 			SET status = $2, outcome = $3, applied = $4, error = $5, result = $6::jsonb, drift = $7::jsonb,
-			    changeset = $8::jsonb, changeset_digest = $9, finish_time = now()
+			    changeset = $8::jsonb, changeset_digest = $9, finish_time = now(), executor_image = $10
 			WHERE id = $1`,
 			runID, m.Status, m.Outcome, m.Applied, m.Error, jsonArg(m.Result), jsonArg(m.Drift),
-			jsonArg(m.ChangeSet), dbx.NilIfEmpty(m.ChangeSetDigest)); err != nil {
+			jsonArg(m.ChangeSet), dbx.NilIfEmpty(m.ChangeSetDigest), m.ExecutorImage); err != nil {
 			return fmt.Errorf("finish run: %w", err)
 		}
 		if f := m.PlanFile; f != nil {

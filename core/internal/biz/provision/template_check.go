@@ -25,8 +25,11 @@ var templateFileExts = []string{".tf", ".tftpl", ".tpl", ".json", ".hcl"}
 const (
 	maxProviders      = 20
 	maxProtectedTypes = 100
-	maxVarOptions     = 100
-	maxFilePathLen    = 255
+	// minRunTimeoutS / maxRunTimeoutS 模板版本自定运行时限的范围（秒），与 Config.RunTimeout 同口径。
+	minRunTimeoutS = 60
+	maxRunTimeoutS = 86400
+	maxVarOptions  = 100
+	maxFilePathLen = 255
 )
 
 // rejected 静态检查不通过。
@@ -65,6 +68,14 @@ func CheckTemplateVersion(in TemplateVersionInput) error {
 	if len(in.ProtectedTypes) > maxProtectedTypes {
 		return rejected("protected_types: at most %d resource types", maxProtectedTypes)
 	}
+	if in.RunTimeoutS != 0 && (in.RunTimeoutS < minRunTimeoutS || in.RunTimeoutS > maxRunTimeoutS) {
+		return rejected("run_timeout_s: 0 (platform default) or between %d and %d seconds, got %d", minRunTimeoutS, maxRunTimeoutS, in.RunTimeoutS)
+	}
+	if lock, ok := in.Files[tofuLockFile]; ok {
+		if err := checkLockFileProviders(lock, in.Providers); err != nil {
+			return err
+		}
+	}
 	clear(seen)
 	for _, t := range in.ProtectedTypes {
 		if !resourceTypePattern.MatchString(t) {
@@ -86,7 +97,7 @@ func checkTemplateFiles(files map[string]string) error {
 	total, rootTF := 0, false
 	for p, content := range files {
 		total += len(content)
-		if err := checkFilePath(p); err != nil {
+		if err := checkFilePath(p, files); err != nil {
 			return err
 		}
 		if strings.IndexByte(content, 0) >= 0 {
@@ -105,7 +116,93 @@ func checkTemplateFiles(files map[string]string) error {
 	return nil
 }
 
-func checkFilePath(p string) error {
+// tofuLockFile 执行器的依赖锁文件（只允许出现在模块根目录）。
+const tofuLockFile = ".terraform.lock.hcl"
+
+// maxLockFileBytes 依赖锁文件的大小上限。
+const maxLockFileBytes = 256 << 10
+
+// lockFileProvider 锁文件里 provider 块的来源地址（块头的字符串字面量）。
+var lockFileProvider = regexp.MustCompile(`(?m)^\s*provider\s+"([a-z0-9.-]+/[a-z0-9-]+/[a-z0-9-]+)"\s*\{`)
+
+// checkLockFile 依赖锁文件的内容检查：文本、大小在限内、至少钉住一个 provider。
+func checkLockFile(content string) error {
+	if strings.IndexByte(content, 0) >= 0 {
+		return rejected("files: %s is not a text file", tofuLockFile)
+	}
+	if len(content) > maxLockFileBytes {
+		return rejected("files: %s exceeds the limit of %d bytes", tofuLockFile, maxLockFileBytes)
+	}
+	if len(lockFileProvider.FindAllStringSubmatch(content, -1)) == 0 {
+		return rejected("files: %s does not pin any provider", tofuLockFile)
+	}
+	return nil
+}
+
+// checkLockFileProviders 锁文件里钉住的 provider 都要在模板版本的允许清单里：清单之外的是静态检查拒绝的那一类，
+// 锁文件不能借机带进来。
+func checkLockFileProviders(content string, allowed []string) error {
+	for _, m := range lockFileProvider.FindAllStringSubmatch(content, -1) {
+		if !slices.Contains(allowed, m[1]) {
+			return rejected("files: %s pins provider %q, which is not among the allowed providers", tofuLockFile, m[1])
+		}
+	}
+	return nil
+}
+
+// TemplateWarnings 模板版本登记时的提醒（纯函数，不阻断登记；按模板文件与平台的有状态资源类型清单算出，随查询返回）：
+//   - 有状态资源用了按序号展开（count）的写法：删掉中间一项，后面的全部错位重建，建议改为按名称展开（for_each）；
+//   - 有状态资源的删除保护属性写成了 false：多数云的主机、数据库、负载均衡都有释放保护，内置模板应全部开启。
+//
+// stateful 是有状态资源类型清单，guardAttrs 是删除保护属性的名字。
+func TemplateWarnings(in TemplateVersionInput, stateful map[string]struct{}, guardAttrs []string) []TemplateWarning {
+	var out []TemplateWarning
+	paths := make([]string, 0, len(in.Files))
+	for p := range in.Files {
+		if strings.HasSuffix(p, ".tf") {
+			paths = append(paths, p)
+		}
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		blocks, err := hclBlocks(in.Files[p])
+		if err != nil {
+			continue // 看不懂的文件已在静态检查里拒绝，这里不再报
+		}
+		for i := range blocks {
+			b := &blocks[i]
+			if b.Type != "resource" || len(b.Labels) < 2 {
+				continue
+			}
+			if _, ok := stateful[b.Labels[0]]; !ok {
+				continue
+			}
+			// 各文件是独立扫描的，子模块里资源的完整地址要解析 module 调用才知道：这里给资源地址，Detail 注明所在文件。
+			address := b.Labels[0] + "." + b.Labels[1]
+			file := ""
+			if p != path.Base(p) {
+				file = p
+			}
+			if b.ExprAttrs["count"] {
+				out = append(out, TemplateWarning{Code: WarnCountIndexedStateful, Address: address, File: file})
+			}
+			for _, attr := range guardAttrs {
+				if on, ok := b.Bools[attr]; ok && !on {
+					out = append(out, TemplateWarning{Code: WarnDeletionGuardOff, Address: address, Detail: attr, File: file})
+				}
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b TemplateWarning) int {
+		if a.Address != b.Address {
+			return strings.Compare(a.Address, b.Address)
+		}
+		return strings.Compare(a.Code, b.Code)
+	})
+	return out
+}
+
+func checkFilePath(p string, files map[string]string) error {
 	switch {
 	case p == "" || len(p) > maxFilePathLen:
 		return rejected("files: invalid path length for %q", p)
@@ -114,8 +211,13 @@ func checkFilePath(p string) error {
 	case strings.HasPrefix(p, "/") || path.Clean(p) != p:
 		return rejected("files: path %q must be a clean relative path", p)
 	}
+	// 依赖锁文件（.terraform.lock.hcl）例外：模板可以把它放在根目录，钉住 provider 的版本与校验和——
+	// 节点以只读方式初始化，锁文件与模块声明的版本约束对不上时运行失败，而不是悄悄换一个版本。
+	if p == tofuLockFile {
+		return checkLockFile(files[p])
+	}
 	for seg := range strings.SplitSeq(p, "/") {
-		// 以点开头的路径段（含 ..、.terraform/、.terraform.lock.hcl、.terraformrc、.tofurc）归平台与执行器。
+		// 以点开头的路径段（含 ..、.terraform/、.terraformrc、.tofurc）归平台与执行器。
 		if strings.HasPrefix(seg, ".") {
 			return rejected("files: path %q must not contain segments starting with a dot", p)
 		}
@@ -143,7 +245,7 @@ func checkFilePath(p string) error {
 }
 
 // checkTemplateHCL 对全部 .tf 文件做文本扫描：必须在根目录声明 variable "platform_tags"；不得出现 provisioner 块、
-// terraform 块里的 backend / cloud 块、data "external"、来源不是本文件集合内相对路径的 module。
+// terraform 块里的 backend / cloud 块、import / removed 块、data "external"、来源不是本文件集合内相对路径的 module。
 func checkTemplateHCL(files map[string]string) error {
 	paths := make([]string, 0, len(files))
 	for p := range files {
@@ -168,6 +270,11 @@ func checkTemplateHCL(files map[string]string) error {
 				return rejected("%s: backend blocks are not allowed (state is kept by the platform)", p)
 			case b.Type == "cloud" && slices.Contains(b.Parents, "terraform"):
 				return rejected("%s: cloud blocks are not allowed (state is kept by the platform)", p)
+			case top && (b.Type == "import" || b.Type == "removed"):
+				// 这两种块让状态里的资源凭空出现（导入）或消失而不销毁（移出），不对应任何新建 / 销毁：平台核对执行后的
+				// 状态时解释不了这种变化，会拒收最终状态。发布时就拦下，不留到执行之后。改地址的 moved 块可以用：
+				// 变更集里带着原地址（pc.ActionMove / PreviousAddress），审批人看得到，状态核对据此放行。
+				return rejected("%s: %s blocks are not allowed (the platform cannot account for resources that are imported into or dropped from the state)", p, b.Type)
 			case top && b.Type == "data" && len(b.Labels) > 0 && b.Labels[0] == "external":
 				return rejected("%s: data \"external\" is not allowed", p)
 			case top && b.Type == "module":

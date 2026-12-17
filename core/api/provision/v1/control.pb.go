@@ -166,7 +166,9 @@ func (*GetProvisionControlRequest) Descriptor() ([]byte, []int) {
 type GetProvisionControlResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// control 全局控制状态。
-	Control       *ProvisionControl `protobuf:"bytes,1,opt,name=control,proto3" json:"control,omitempty"`
+	Control *ProvisionControl `protobuf:"bytes,1,opt,name=control,proto3" json:"control,omitempty"`
+	// runners 执行节点概况：没有任何启用的节点 = 还没部署执行引擎与节点，或节点都被停用，运行会一直排队。
+	Runners       *ProvisionRunnerSummary `protobuf:"bytes,2,opt,name=runners,proto3" json:"runners,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -208,6 +210,160 @@ func (x *GetProvisionControlResponse) GetControl() *ProvisionControl {
 	return nil
 }
 
+func (x *GetProvisionControlResponse) GetRunners() *ProvisionRunnerSummary {
+	if x != nil {
+		return x.Runners
+	}
+	return nil
+}
+
+// SubmitProvisionRecoveryChecksRequest 发起恢复后的一致性检查（没有参数）。
+type SubmitProvisionRecoveryChecksRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitProvisionRecoveryChecksRequest) Reset() {
+	*x = SubmitProvisionRecoveryChecksRequest{}
+	mi := &file_provision_v1_control_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitProvisionRecoveryChecksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitProvisionRecoveryChecksRequest) ProtoMessage() {}
+
+func (x *SubmitProvisionRecoveryChecksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_control_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitProvisionRecoveryChecksRequest.ProtoReflect.Descriptor instead.
+func (*SubmitProvisionRecoveryChecksRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{3}
+}
+
+// SubmitProvisionRecoveryChecksResponse 发起结果。
+type SubmitProvisionRecoveryChecksResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// submitted 已提交只读核对的栈数。
+	Submitted int64 `protobuf:"varint,1,opt,name=submitted,proto3" json:"submitted,omitempty"`
+	// skipped 跳过的栈数（有在途的运行或未结束的计划）；等它们结束后再发起一次即可。
+	Skipped       int64 `protobuf:"varint,2,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitProvisionRecoveryChecksResponse) Reset() {
+	*x = SubmitProvisionRecoveryChecksResponse{}
+	mi := &file_provision_v1_control_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitProvisionRecoveryChecksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitProvisionRecoveryChecksResponse) ProtoMessage() {}
+
+func (x *SubmitProvisionRecoveryChecksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_control_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitProvisionRecoveryChecksResponse.ProtoReflect.Descriptor instead.
+func (*SubmitProvisionRecoveryChecksResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *SubmitProvisionRecoveryChecksResponse) GetSubmitted() int64 {
+	if x != nil {
+		return x.Submitted
+	}
+	return 0
+}
+
+func (x *SubmitProvisionRecoveryChecksResponse) GetSkipped() int64 {
+	if x != nil {
+		return x.Skipped
+	}
+	return 0
+}
+
+// ProvisionRunnerSummary 执行节点概况（与在线窗口同一口径：最近 45 秒内有心跳算在线）。
+type ProvisionRunnerSummary struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// registered 启用且未删除的节点数。
+	Registered int32 `protobuf:"varint,1,opt,name=registered,proto3" json:"registered,omitempty"`
+	// online 其中在线的节点数。
+	Online        int32 `protobuf:"varint,2,opt,name=online,proto3" json:"online,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionRunnerSummary) Reset() {
+	*x = ProvisionRunnerSummary{}
+	mi := &file_provision_v1_control_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionRunnerSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionRunnerSummary) ProtoMessage() {}
+
+func (x *ProvisionRunnerSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_control_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionRunnerSummary.ProtoReflect.Descriptor instead.
+func (*ProvisionRunnerSummary) Descriptor() ([]byte, []int) {
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ProvisionRunnerSummary) GetRegistered() int32 {
+	if x != nil {
+		return x.Registered
+	}
+	return 0
+}
+
+func (x *ProvisionRunnerSummary) GetOnline() int32 {
+	if x != nil {
+		return x.Online
+	}
+	return 0
+}
+
 // PauseProvisionRequest 全局暂停请求。
 type PauseProvisionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -219,7 +375,7 @@ type PauseProvisionRequest struct {
 
 func (x *PauseProvisionRequest) Reset() {
 	*x = PauseProvisionRequest{}
-	mi := &file_provision_v1_control_proto_msgTypes[3]
+	mi := &file_provision_v1_control_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -231,7 +387,7 @@ func (x *PauseProvisionRequest) String() string {
 func (*PauseProvisionRequest) ProtoMessage() {}
 
 func (x *PauseProvisionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[3]
+	mi := &file_provision_v1_control_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -244,7 +400,7 @@ func (x *PauseProvisionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PauseProvisionRequest.ProtoReflect.Descriptor instead.
 func (*PauseProvisionRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{3}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PauseProvisionRequest) GetReason() string {
@@ -265,7 +421,7 @@ type PauseProvisionResponse struct {
 
 func (x *PauseProvisionResponse) Reset() {
 	*x = PauseProvisionResponse{}
-	mi := &file_provision_v1_control_proto_msgTypes[4]
+	mi := &file_provision_v1_control_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -277,7 +433,7 @@ func (x *PauseProvisionResponse) String() string {
 func (*PauseProvisionResponse) ProtoMessage() {}
 
 func (x *PauseProvisionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[4]
+	mi := &file_provision_v1_control_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -290,7 +446,7 @@ func (x *PauseProvisionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PauseProvisionResponse.ProtoReflect.Descriptor instead.
 func (*PauseProvisionResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{4}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *PauseProvisionResponse) GetControl() *ProvisionControl {
@@ -309,7 +465,7 @@ type ResumeProvisionRequest struct {
 
 func (x *ResumeProvisionRequest) Reset() {
 	*x = ResumeProvisionRequest{}
-	mi := &file_provision_v1_control_proto_msgTypes[5]
+	mi := &file_provision_v1_control_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -321,7 +477,7 @@ func (x *ResumeProvisionRequest) String() string {
 func (*ResumeProvisionRequest) ProtoMessage() {}
 
 func (x *ResumeProvisionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[5]
+	mi := &file_provision_v1_control_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -334,7 +490,7 @@ func (x *ResumeProvisionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeProvisionRequest.ProtoReflect.Descriptor instead.
 func (*ResumeProvisionRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{5}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{8}
 }
 
 // ResumeProvisionResponse 解除全局暂停响应。
@@ -348,7 +504,7 @@ type ResumeProvisionResponse struct {
 
 func (x *ResumeProvisionResponse) Reset() {
 	*x = ResumeProvisionResponse{}
-	mi := &file_provision_v1_control_proto_msgTypes[6]
+	mi := &file_provision_v1_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -360,7 +516,7 @@ func (x *ResumeProvisionResponse) String() string {
 func (*ResumeProvisionResponse) ProtoMessage() {}
 
 func (x *ResumeProvisionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[6]
+	mi := &file_provision_v1_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -373,7 +529,7 @@ func (x *ResumeProvisionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeProvisionResponse.ProtoReflect.Descriptor instead.
 func (*ResumeProvisionResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{6}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ResumeProvisionResponse) GetControl() *ProvisionControl {
@@ -396,7 +552,7 @@ type DeclareProvisionRecoveryRequest struct {
 
 func (x *DeclareProvisionRecoveryRequest) Reset() {
 	*x = DeclareProvisionRecoveryRequest{}
-	mi := &file_provision_v1_control_proto_msgTypes[7]
+	mi := &file_provision_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -408,7 +564,7 @@ func (x *DeclareProvisionRecoveryRequest) String() string {
 func (*DeclareProvisionRecoveryRequest) ProtoMessage() {}
 
 func (x *DeclareProvisionRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[7]
+	mi := &file_provision_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -421,7 +577,7 @@ func (x *DeclareProvisionRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclareProvisionRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*DeclareProvisionRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{7}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeclareProvisionRecoveryRequest) GetConfirm() string {
@@ -449,7 +605,7 @@ type DeclareProvisionRecoveryResponse struct {
 
 func (x *DeclareProvisionRecoveryResponse) Reset() {
 	*x = DeclareProvisionRecoveryResponse{}
-	mi := &file_provision_v1_control_proto_msgTypes[8]
+	mi := &file_provision_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -461,7 +617,7 @@ func (x *DeclareProvisionRecoveryResponse) String() string {
 func (*DeclareProvisionRecoveryResponse) ProtoMessage() {}
 
 func (x *DeclareProvisionRecoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[8]
+	mi := &file_provision_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -474,7 +630,7 @@ func (x *DeclareProvisionRecoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclareProvisionRecoveryResponse.ProtoReflect.Descriptor instead.
 func (*DeclareProvisionRecoveryResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{8}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeclareProvisionRecoveryResponse) GetControl() *ProvisionControl {
@@ -521,7 +677,7 @@ type ProvisionPendingState struct {
 
 func (x *ProvisionPendingState) Reset() {
 	*x = ProvisionPendingState{}
-	mi := &file_provision_v1_control_proto_msgTypes[9]
+	mi := &file_provision_v1_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -533,7 +689,7 @@ func (x *ProvisionPendingState) String() string {
 func (*ProvisionPendingState) ProtoMessage() {}
 
 func (x *ProvisionPendingState) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[9]
+	mi := &file_provision_v1_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -546,7 +702,7 @@ func (x *ProvisionPendingState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionPendingState.ProtoReflect.Descriptor instead.
 func (*ProvisionPendingState) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ProvisionPendingState) GetId() string {
@@ -664,7 +820,7 @@ type ListProvisionPendingStatesRequest struct {
 
 func (x *ListProvisionPendingStatesRequest) Reset() {
 	*x = ListProvisionPendingStatesRequest{}
-	mi := &file_provision_v1_control_proto_msgTypes[10]
+	mi := &file_provision_v1_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -676,7 +832,7 @@ func (x *ListProvisionPendingStatesRequest) String() string {
 func (*ListProvisionPendingStatesRequest) ProtoMessage() {}
 
 func (x *ListProvisionPendingStatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[10]
+	mi := &file_provision_v1_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -689,7 +845,7 @@ func (x *ListProvisionPendingStatesRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListProvisionPendingStatesRequest.ProtoReflect.Descriptor instead.
 func (*ListProvisionPendingStatesRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListProvisionPendingStatesRequest) GetPage() int64 {
@@ -733,7 +889,7 @@ type ListProvisionPendingStatesResponse struct {
 
 func (x *ListProvisionPendingStatesResponse) Reset() {
 	*x = ListProvisionPendingStatesResponse{}
-	mi := &file_provision_v1_control_proto_msgTypes[11]
+	mi := &file_provision_v1_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -745,7 +901,7 @@ func (x *ListProvisionPendingStatesResponse) String() string {
 func (*ListProvisionPendingStatesResponse) ProtoMessage() {}
 
 func (x *ListProvisionPendingStatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[11]
+	mi := &file_provision_v1_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -758,7 +914,7 @@ func (x *ListProvisionPendingStatesResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ListProvisionPendingStatesResponse.ProtoReflect.Descriptor instead.
 func (*ListProvisionPendingStatesResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListProvisionPendingStatesResponse) GetItems() []*ProvisionPendingState {
@@ -786,7 +942,7 @@ type GetProvisionPendingStateRequest struct {
 
 func (x *GetProvisionPendingStateRequest) Reset() {
 	*x = GetProvisionPendingStateRequest{}
-	mi := &file_provision_v1_control_proto_msgTypes[12]
+	mi := &file_provision_v1_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -798,7 +954,7 @@ func (x *GetProvisionPendingStateRequest) String() string {
 func (*GetProvisionPendingStateRequest) ProtoMessage() {}
 
 func (x *GetProvisionPendingStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[12]
+	mi := &file_provision_v1_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -811,7 +967,7 @@ func (x *GetProvisionPendingStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionPendingStateRequest.ProtoReflect.Descriptor instead.
 func (*GetProvisionPendingStateRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{12}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetProvisionPendingStateRequest) GetId() string {
@@ -832,7 +988,7 @@ type GetProvisionPendingStateResponse struct {
 
 func (x *GetProvisionPendingStateResponse) Reset() {
 	*x = GetProvisionPendingStateResponse{}
-	mi := &file_provision_v1_control_proto_msgTypes[13]
+	mi := &file_provision_v1_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -844,7 +1000,7 @@ func (x *GetProvisionPendingStateResponse) String() string {
 func (*GetProvisionPendingStateResponse) ProtoMessage() {}
 
 func (x *GetProvisionPendingStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[13]
+	mi := &file_provision_v1_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -857,7 +1013,7 @@ func (x *GetProvisionPendingStateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionPendingStateResponse.ProtoReflect.Descriptor instead.
 func (*GetProvisionPendingStateResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{13}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetProvisionPendingStateResponse) GetPendingState() *ProvisionPendingState {
@@ -880,7 +1036,7 @@ type ApproveProvisionPendingStateRequest struct {
 
 func (x *ApproveProvisionPendingStateRequest) Reset() {
 	*x = ApproveProvisionPendingStateRequest{}
-	mi := &file_provision_v1_control_proto_msgTypes[14]
+	mi := &file_provision_v1_control_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -892,7 +1048,7 @@ func (x *ApproveProvisionPendingStateRequest) String() string {
 func (*ApproveProvisionPendingStateRequest) ProtoMessage() {}
 
 func (x *ApproveProvisionPendingStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[14]
+	mi := &file_provision_v1_control_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -905,7 +1061,7 @@ func (x *ApproveProvisionPendingStateRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ApproveProvisionPendingStateRequest.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPendingStateRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{14}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ApproveProvisionPendingStateRequest) GetId() string {
@@ -933,7 +1089,7 @@ type ApproveProvisionPendingStateResponse struct {
 
 func (x *ApproveProvisionPendingStateResponse) Reset() {
 	*x = ApproveProvisionPendingStateResponse{}
-	mi := &file_provision_v1_control_proto_msgTypes[15]
+	mi := &file_provision_v1_control_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -945,7 +1101,7 @@ func (x *ApproveProvisionPendingStateResponse) String() string {
 func (*ApproveProvisionPendingStateResponse) ProtoMessage() {}
 
 func (x *ApproveProvisionPendingStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[15]
+	mi := &file_provision_v1_control_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -958,7 +1114,7 @@ func (x *ApproveProvisionPendingStateResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ApproveProvisionPendingStateResponse.ProtoReflect.Descriptor instead.
 func (*ApproveProvisionPendingStateResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{15}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ApproveProvisionPendingStateResponse) GetPendingState() *ProvisionPendingState {
@@ -981,7 +1137,7 @@ type DiscardProvisionPendingStateRequest struct {
 
 func (x *DiscardProvisionPendingStateRequest) Reset() {
 	*x = DiscardProvisionPendingStateRequest{}
-	mi := &file_provision_v1_control_proto_msgTypes[16]
+	mi := &file_provision_v1_control_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -993,7 +1149,7 @@ func (x *DiscardProvisionPendingStateRequest) String() string {
 func (*DiscardProvisionPendingStateRequest) ProtoMessage() {}
 
 func (x *DiscardProvisionPendingStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[16]
+	mi := &file_provision_v1_control_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1006,7 +1162,7 @@ func (x *DiscardProvisionPendingStateRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use DiscardProvisionPendingStateRequest.ProtoReflect.Descriptor instead.
 func (*DiscardProvisionPendingStateRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{16}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DiscardProvisionPendingStateRequest) GetId() string {
@@ -1034,7 +1190,7 @@ type DiscardProvisionPendingStateResponse struct {
 
 func (x *DiscardProvisionPendingStateResponse) Reset() {
 	*x = DiscardProvisionPendingStateResponse{}
-	mi := &file_provision_v1_control_proto_msgTypes[17]
+	mi := &file_provision_v1_control_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1046,7 +1202,7 @@ func (x *DiscardProvisionPendingStateResponse) String() string {
 func (*DiscardProvisionPendingStateResponse) ProtoMessage() {}
 
 func (x *DiscardProvisionPendingStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_control_proto_msgTypes[17]
+	mi := &file_provision_v1_control_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1059,7 +1215,7 @@ func (x *DiscardProvisionPendingStateResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use DiscardProvisionPendingStateResponse.ProtoReflect.Descriptor instead.
 func (*DiscardProvisionPendingStateResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_control_proto_rawDescGZIP(), []int{17}
+	return file_provision_v1_control_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DiscardProvisionPendingStateResponse) GetPendingState() *ProvisionPendingState {
@@ -1084,9 +1240,19 @@ const file_provision_v1_control_proto_rawDesc = "" +
 	"\x0erecovery_epoch\x18\x05 \x01(\x05R\rrecoveryEpoch\x12#\n" +
 	"\rrecovery_user\x18\x06 \x01(\tR\frecoveryUser\x12?\n" +
 	"\rrecovery_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\frecoveryTime\"\x1c\n" +
-	"\x1aGetProvisionControlRequest\"W\n" +
+	"\x1aGetProvisionControlRequest\"\x97\x01\n" +
 	"\x1bGetProvisionControlResponse\x128\n" +
-	"\acontrol\x18\x01 \x01(\v2\x1e.provision.v1.ProvisionControlR\acontrol\";\n" +
+	"\acontrol\x18\x01 \x01(\v2\x1e.provision.v1.ProvisionControlR\acontrol\x12>\n" +
+	"\arunners\x18\x02 \x01(\v2$.provision.v1.ProvisionRunnerSummaryR\arunners\"&\n" +
+	"$SubmitProvisionRecoveryChecksRequest\"_\n" +
+	"%SubmitProvisionRecoveryChecksResponse\x12\x1c\n" +
+	"\tsubmitted\x18\x01 \x01(\x03R\tsubmitted\x12\x18\n" +
+	"\askipped\x18\x02 \x01(\x03R\askipped\"P\n" +
+	"\x16ProvisionRunnerSummary\x12\x1e\n" +
+	"\n" +
+	"registered\x18\x01 \x01(\x05R\n" +
+	"registered\x12\x16\n" +
+	"\x06online\x18\x02 \x01(\x05R\x06online\";\n" +
 	"\x15PauseProvisionRequest\x12\"\n" +
 	"\x06reason\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x06reason\"R\n" +
@@ -1145,12 +1311,13 @@ const file_provision_v1_control_proto_rawDesc = "" +
 	"\x04note\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\x04note\"p\n" +
 	"$DiscardProvisionPendingStateResponse\x12H\n" +
-	"\rpending_state\x18\x01 \x01(\v2#.provision.v1.ProvisionPendingStateR\fpendingState2\xda\x06\n" +
+	"\rpending_state\x18\x01 \x01(\v2#.provision.v1.ProvisionPendingStateR\fpendingState2\xea\b\n" +
 	"\x17ProvisionControlService\x12\xc2\x01\n" +
 	"\x13GetProvisionControl\x12(.provision.v1.GetProvisionControlRequest\x1a).provision.v1.GetProvisionControlResponse\"V\xc2\xf3\x18\x18查看编排全局控制\xca\xf3\x18\x15provision.control.get\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/provision/control\x12\xbc\x01\n" +
 	"\x0ePauseProvision\x12#.provision.v1.PauseProvisionRequest\x1a$.provision.v1.PauseProvisionResponse\"_\xc2\xf3\x18\x12暂停编排执行\xca\xf3\x18\x17provision.control.pause\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/provision/control:pause\x12\xc1\x01\n" +
 	"\x0fResumeProvision\x12$.provision.v1.ResumeProvisionRequest\x1a%.provision.v1.ResumeProvisionResponse\"a\xc2\xf3\x18\x12恢复编排执行\xca\xf3\x18\x18provision.control.resume\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02%:\x01*\" /api/v1/provision/control:resume\x12\xf6\x01\n" +
-	"\x18DeclareProvisionRecovery\x12-.provision.v1.DeclareProvisionRecoveryRequest\x1a..provision.v1.DeclareProvisionRecoveryResponse\"{\xc2\xf3\x18\x18声明编排灾难恢复\xca\xf3\x18\"provision.control.declare_recovery\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/provision/control:declare-recovery2\xec\a\n" +
+	"\x18DeclareProvisionRecovery\x12-.provision.v1.DeclareProvisionRecoveryRequest\x1a..provision.v1.DeclareProvisionRecoveryResponse\"{\xc2\xf3\x18\x18声明编排灾难恢复\xca\xf3\x18\"provision.control.declare_recovery\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02/:\x01*\"*/api/v1/provision/control:declare-recovery\x12\x8d\x02\n" +
+	"\x1dSubmitProvisionRecoveryChecks\x122.provision.v1.SubmitProvisionRecoveryChecksRequest\x1a3.provision.v1.SubmitProvisionRecoveryChecksResponse\"\x82\x01\xc2\xf3\x18!发起恢复后的一致性检查\xca\xf3\x18!provision.control.recovery_checks\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/provision/control:recovery-checks2\xec\a\n" +
 	"\x1cProvisionPendingStateService\x12\xe1\x01\n" +
 	"\x1aListProvisionPendingStates\x12/.provision.v1.ListProvisionPendingStatesRequest\x1a0.provision.v1.ListProvisionPendingStatesResponse\"`\xc2\xf3\x18\x15查询未采纳状态\xca\xf3\x18\x1cprovision.pending_state.list\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/provision/pending-state\x12\xdf\x01\n" +
 	"\x18GetProvisionPendingState\x12-.provision.v1.GetProvisionPendingStateRequest\x1a..provision.v1.GetProvisionPendingStateResponse\"d\xc2\xf3\x18\x15查看未采纳状态\xca\xf3\x18\x1bprovision.pending_state.get\x82\xd3\xe4\x93\x02&\x12$/api/v1/provision/pending-state/{id}\x12\x84\x02\n" +
@@ -1169,62 +1336,68 @@ func file_provision_v1_control_proto_rawDescGZIP() []byte {
 	return file_provision_v1_control_proto_rawDescData
 }
 
-var file_provision_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_provision_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_provision_v1_control_proto_goTypes = []any{
-	(*ProvisionControl)(nil),                     // 0: provision.v1.ProvisionControl
-	(*GetProvisionControlRequest)(nil),           // 1: provision.v1.GetProvisionControlRequest
-	(*GetProvisionControlResponse)(nil),          // 2: provision.v1.GetProvisionControlResponse
-	(*PauseProvisionRequest)(nil),                // 3: provision.v1.PauseProvisionRequest
-	(*PauseProvisionResponse)(nil),               // 4: provision.v1.PauseProvisionResponse
-	(*ResumeProvisionRequest)(nil),               // 5: provision.v1.ResumeProvisionRequest
-	(*ResumeProvisionResponse)(nil),              // 6: provision.v1.ResumeProvisionResponse
-	(*DeclareProvisionRecoveryRequest)(nil),      // 7: provision.v1.DeclareProvisionRecoveryRequest
-	(*DeclareProvisionRecoveryResponse)(nil),     // 8: provision.v1.DeclareProvisionRecoveryResponse
-	(*ProvisionPendingState)(nil),                // 9: provision.v1.ProvisionPendingState
-	(*ListProvisionPendingStatesRequest)(nil),    // 10: provision.v1.ListProvisionPendingStatesRequest
-	(*ListProvisionPendingStatesResponse)(nil),   // 11: provision.v1.ListProvisionPendingStatesResponse
-	(*GetProvisionPendingStateRequest)(nil),      // 12: provision.v1.GetProvisionPendingStateRequest
-	(*GetProvisionPendingStateResponse)(nil),     // 13: provision.v1.GetProvisionPendingStateResponse
-	(*ApproveProvisionPendingStateRequest)(nil),  // 14: provision.v1.ApproveProvisionPendingStateRequest
-	(*ApproveProvisionPendingStateResponse)(nil), // 15: provision.v1.ApproveProvisionPendingStateResponse
-	(*DiscardProvisionPendingStateRequest)(nil),  // 16: provision.v1.DiscardProvisionPendingStateRequest
-	(*DiscardProvisionPendingStateResponse)(nil), // 17: provision.v1.DiscardProvisionPendingStateResponse
-	(*timestamppb.Timestamp)(nil),                // 18: google.protobuf.Timestamp
+	(*ProvisionControl)(nil),                      // 0: provision.v1.ProvisionControl
+	(*GetProvisionControlRequest)(nil),            // 1: provision.v1.GetProvisionControlRequest
+	(*GetProvisionControlResponse)(nil),           // 2: provision.v1.GetProvisionControlResponse
+	(*SubmitProvisionRecoveryChecksRequest)(nil),  // 3: provision.v1.SubmitProvisionRecoveryChecksRequest
+	(*SubmitProvisionRecoveryChecksResponse)(nil), // 4: provision.v1.SubmitProvisionRecoveryChecksResponse
+	(*ProvisionRunnerSummary)(nil),                // 5: provision.v1.ProvisionRunnerSummary
+	(*PauseProvisionRequest)(nil),                 // 6: provision.v1.PauseProvisionRequest
+	(*PauseProvisionResponse)(nil),                // 7: provision.v1.PauseProvisionResponse
+	(*ResumeProvisionRequest)(nil),                // 8: provision.v1.ResumeProvisionRequest
+	(*ResumeProvisionResponse)(nil),               // 9: provision.v1.ResumeProvisionResponse
+	(*DeclareProvisionRecoveryRequest)(nil),       // 10: provision.v1.DeclareProvisionRecoveryRequest
+	(*DeclareProvisionRecoveryResponse)(nil),      // 11: provision.v1.DeclareProvisionRecoveryResponse
+	(*ProvisionPendingState)(nil),                 // 12: provision.v1.ProvisionPendingState
+	(*ListProvisionPendingStatesRequest)(nil),     // 13: provision.v1.ListProvisionPendingStatesRequest
+	(*ListProvisionPendingStatesResponse)(nil),    // 14: provision.v1.ListProvisionPendingStatesResponse
+	(*GetProvisionPendingStateRequest)(nil),       // 15: provision.v1.GetProvisionPendingStateRequest
+	(*GetProvisionPendingStateResponse)(nil),      // 16: provision.v1.GetProvisionPendingStateResponse
+	(*ApproveProvisionPendingStateRequest)(nil),   // 17: provision.v1.ApproveProvisionPendingStateRequest
+	(*ApproveProvisionPendingStateResponse)(nil),  // 18: provision.v1.ApproveProvisionPendingStateResponse
+	(*DiscardProvisionPendingStateRequest)(nil),   // 19: provision.v1.DiscardProvisionPendingStateRequest
+	(*DiscardProvisionPendingStateResponse)(nil),  // 20: provision.v1.DiscardProvisionPendingStateResponse
+	(*timestamppb.Timestamp)(nil),                 // 21: google.protobuf.Timestamp
 }
 var file_provision_v1_control_proto_depIdxs = []int32{
-	18, // 0: provision.v1.ProvisionControl.pause_time:type_name -> google.protobuf.Timestamp
-	18, // 1: provision.v1.ProvisionControl.recovery_time:type_name -> google.protobuf.Timestamp
+	21, // 0: provision.v1.ProvisionControl.pause_time:type_name -> google.protobuf.Timestamp
+	21, // 1: provision.v1.ProvisionControl.recovery_time:type_name -> google.protobuf.Timestamp
 	0,  // 2: provision.v1.GetProvisionControlResponse.control:type_name -> provision.v1.ProvisionControl
-	0,  // 3: provision.v1.PauseProvisionResponse.control:type_name -> provision.v1.ProvisionControl
-	0,  // 4: provision.v1.ResumeProvisionResponse.control:type_name -> provision.v1.ProvisionControl
-	0,  // 5: provision.v1.DeclareProvisionRecoveryResponse.control:type_name -> provision.v1.ProvisionControl
-	18, // 6: provision.v1.ProvisionPendingState.review_time:type_name -> google.protobuf.Timestamp
-	18, // 7: provision.v1.ProvisionPendingState.create_time:type_name -> google.protobuf.Timestamp
-	9,  // 8: provision.v1.ListProvisionPendingStatesResponse.items:type_name -> provision.v1.ProvisionPendingState
-	9,  // 9: provision.v1.GetProvisionPendingStateResponse.pending_state:type_name -> provision.v1.ProvisionPendingState
-	9,  // 10: provision.v1.ApproveProvisionPendingStateResponse.pending_state:type_name -> provision.v1.ProvisionPendingState
-	9,  // 11: provision.v1.DiscardProvisionPendingStateResponse.pending_state:type_name -> provision.v1.ProvisionPendingState
-	1,  // 12: provision.v1.ProvisionControlService.GetProvisionControl:input_type -> provision.v1.GetProvisionControlRequest
-	3,  // 13: provision.v1.ProvisionControlService.PauseProvision:input_type -> provision.v1.PauseProvisionRequest
-	5,  // 14: provision.v1.ProvisionControlService.ResumeProvision:input_type -> provision.v1.ResumeProvisionRequest
-	7,  // 15: provision.v1.ProvisionControlService.DeclareProvisionRecovery:input_type -> provision.v1.DeclareProvisionRecoveryRequest
-	10, // 16: provision.v1.ProvisionPendingStateService.ListProvisionPendingStates:input_type -> provision.v1.ListProvisionPendingStatesRequest
-	12, // 17: provision.v1.ProvisionPendingStateService.GetProvisionPendingState:input_type -> provision.v1.GetProvisionPendingStateRequest
-	14, // 18: provision.v1.ProvisionPendingStateService.ApproveProvisionPendingState:input_type -> provision.v1.ApproveProvisionPendingStateRequest
-	16, // 19: provision.v1.ProvisionPendingStateService.DiscardProvisionPendingState:input_type -> provision.v1.DiscardProvisionPendingStateRequest
-	2,  // 20: provision.v1.ProvisionControlService.GetProvisionControl:output_type -> provision.v1.GetProvisionControlResponse
-	4,  // 21: provision.v1.ProvisionControlService.PauseProvision:output_type -> provision.v1.PauseProvisionResponse
-	6,  // 22: provision.v1.ProvisionControlService.ResumeProvision:output_type -> provision.v1.ResumeProvisionResponse
-	8,  // 23: provision.v1.ProvisionControlService.DeclareProvisionRecovery:output_type -> provision.v1.DeclareProvisionRecoveryResponse
-	11, // 24: provision.v1.ProvisionPendingStateService.ListProvisionPendingStates:output_type -> provision.v1.ListProvisionPendingStatesResponse
-	13, // 25: provision.v1.ProvisionPendingStateService.GetProvisionPendingState:output_type -> provision.v1.GetProvisionPendingStateResponse
-	15, // 26: provision.v1.ProvisionPendingStateService.ApproveProvisionPendingState:output_type -> provision.v1.ApproveProvisionPendingStateResponse
-	17, // 27: provision.v1.ProvisionPendingStateService.DiscardProvisionPendingState:output_type -> provision.v1.DiscardProvisionPendingStateResponse
-	20, // [20:28] is the sub-list for method output_type
-	12, // [12:20] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	5,  // 3: provision.v1.GetProvisionControlResponse.runners:type_name -> provision.v1.ProvisionRunnerSummary
+	0,  // 4: provision.v1.PauseProvisionResponse.control:type_name -> provision.v1.ProvisionControl
+	0,  // 5: provision.v1.ResumeProvisionResponse.control:type_name -> provision.v1.ProvisionControl
+	0,  // 6: provision.v1.DeclareProvisionRecoveryResponse.control:type_name -> provision.v1.ProvisionControl
+	21, // 7: provision.v1.ProvisionPendingState.review_time:type_name -> google.protobuf.Timestamp
+	21, // 8: provision.v1.ProvisionPendingState.create_time:type_name -> google.protobuf.Timestamp
+	12, // 9: provision.v1.ListProvisionPendingStatesResponse.items:type_name -> provision.v1.ProvisionPendingState
+	12, // 10: provision.v1.GetProvisionPendingStateResponse.pending_state:type_name -> provision.v1.ProvisionPendingState
+	12, // 11: provision.v1.ApproveProvisionPendingStateResponse.pending_state:type_name -> provision.v1.ProvisionPendingState
+	12, // 12: provision.v1.DiscardProvisionPendingStateResponse.pending_state:type_name -> provision.v1.ProvisionPendingState
+	1,  // 13: provision.v1.ProvisionControlService.GetProvisionControl:input_type -> provision.v1.GetProvisionControlRequest
+	6,  // 14: provision.v1.ProvisionControlService.PauseProvision:input_type -> provision.v1.PauseProvisionRequest
+	8,  // 15: provision.v1.ProvisionControlService.ResumeProvision:input_type -> provision.v1.ResumeProvisionRequest
+	10, // 16: provision.v1.ProvisionControlService.DeclareProvisionRecovery:input_type -> provision.v1.DeclareProvisionRecoveryRequest
+	3,  // 17: provision.v1.ProvisionControlService.SubmitProvisionRecoveryChecks:input_type -> provision.v1.SubmitProvisionRecoveryChecksRequest
+	13, // 18: provision.v1.ProvisionPendingStateService.ListProvisionPendingStates:input_type -> provision.v1.ListProvisionPendingStatesRequest
+	15, // 19: provision.v1.ProvisionPendingStateService.GetProvisionPendingState:input_type -> provision.v1.GetProvisionPendingStateRequest
+	17, // 20: provision.v1.ProvisionPendingStateService.ApproveProvisionPendingState:input_type -> provision.v1.ApproveProvisionPendingStateRequest
+	19, // 21: provision.v1.ProvisionPendingStateService.DiscardProvisionPendingState:input_type -> provision.v1.DiscardProvisionPendingStateRequest
+	2,  // 22: provision.v1.ProvisionControlService.GetProvisionControl:output_type -> provision.v1.GetProvisionControlResponse
+	7,  // 23: provision.v1.ProvisionControlService.PauseProvision:output_type -> provision.v1.PauseProvisionResponse
+	9,  // 24: provision.v1.ProvisionControlService.ResumeProvision:output_type -> provision.v1.ResumeProvisionResponse
+	11, // 25: provision.v1.ProvisionControlService.DeclareProvisionRecovery:output_type -> provision.v1.DeclareProvisionRecoveryResponse
+	4,  // 26: provision.v1.ProvisionControlService.SubmitProvisionRecoveryChecks:output_type -> provision.v1.SubmitProvisionRecoveryChecksResponse
+	14, // 27: provision.v1.ProvisionPendingStateService.ListProvisionPendingStates:output_type -> provision.v1.ListProvisionPendingStatesResponse
+	16, // 28: provision.v1.ProvisionPendingStateService.GetProvisionPendingState:output_type -> provision.v1.GetProvisionPendingStateResponse
+	18, // 29: provision.v1.ProvisionPendingStateService.ApproveProvisionPendingState:output_type -> provision.v1.ApproveProvisionPendingStateResponse
+	20, // 30: provision.v1.ProvisionPendingStateService.DiscardProvisionPendingState:output_type -> provision.v1.DiscardProvisionPendingStateResponse
+	22, // [22:31] is the sub-list for method output_type
+	13, // [13:22] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_control_proto_init() }
@@ -1232,14 +1405,14 @@ func file_provision_v1_control_proto_init() {
 	if File_provision_v1_control_proto != nil {
 		return
 	}
-	file_provision_v1_control_proto_msgTypes[10].OneofWrappers = []any{}
+	file_provision_v1_control_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_control_proto_rawDesc), len(file_provision_v1_control_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

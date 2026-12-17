@@ -20,6 +20,12 @@ const (
 // maxLeaseTokenLen 领取令牌的长度上限（provision_run.lease_token 的列宽）。
 const maxLeaseTokenLen = 64
 
+// maxCategoryLen 失败原因归类的类别码长度上限。
+const maxCategoryLen = 32
+
+// maxExecutorImageLen 执行镜像引用的长度上限（provision_run.executor_image 的列宽）。
+const maxExecutorImageLen = 512
+
 // Report 处理执行中的周期上报：围栏校验 → 追加日志与进度事件 → 续运行租约与栈锁租约，应答是否已请求紧急停止
 // 与已确认的日志 / 事件序号。运行不在执行中（已结束、已被判为结果未知）或领取令牌不符返回 ErrLeaseLost：
 // 失联的运行不会恢复为执行中。
@@ -141,12 +147,13 @@ func (uc *RunnerUsecase) Finish(ctx context.Context, r *Runner, req *provisionco
 			return nil, ErrLeaseLost
 		}
 		m := &FinishMutation{
-			Status:  finalStatus(cur.Kind, req.Outcome),
-			Outcome: req.Outcome,
-			Applied: req.Applied && cur.Kind == provisioncontract.RunApply,
-			Error:   column(req.Error, provisioncontract.MaxErrorLen),
-			Result:  result,
-			Drift:   drift,
+			Status:        finalStatus(cur.Kind, req.Outcome),
+			Outcome:       req.Outcome,
+			Applied:       req.Applied && cur.Kind == provisioncontract.RunApply,
+			Error:         column(req.Error, provisioncontract.MaxErrorLen),
+			Result:        result,
+			Drift:         drift,
+			ExecutorImage: column(cleanText(req.ExecutorImage), maxExecutorImageLen),
 		}
 		if cur.Kind == provisioncontract.RunPlan && req.Outcome == provisioncontract.OutcomeOK {
 			if err := uc.planProduct(req, m); err != nil {
@@ -225,11 +232,13 @@ func cleanResult(in provisioncontract.RunResult) provisioncontract.RunResult {
 	for _, f := range in.Failures {
 		out.Failures = append(out.Failures, provisioncontract.ResourceFailure{
 			Address: column(f.Address, maxEventAddressLen), Message: column(f.Message, provisioncontract.MaxErrorLen),
+			Category: column(f.Category, maxCategoryLen),
 		})
 	}
 	for _, v := range in.Violations {
 		out.Violations = append(out.Violations, column(v, provisioncontract.MaxErrorLen))
 	}
+	out.ErrorCategory = column(in.ErrorCategory, maxCategoryLen)
 	return out
 }
 

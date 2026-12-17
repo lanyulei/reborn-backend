@@ -5,13 +5,14 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/conf"
 )
 
-// NewProvisionConfig 解析 provision 配置段（计划与许可的有效期、冷静期、运行时限、计划守卫的阈值与清单）：
+// NewProvisionConfig 解析 provision 配置段（计划与许可的有效期、冷静期、运行时限、计划守卫的阈值与清单——
+// 有状态资源类型、删除保护属性名、可打标签的资源类型）：
 // 整段或某一项不配置取缺省值；取值校验见 bizprovision.NewConfig，不合法时装配失败。
 func NewProvisionConfig(c *conf.Provision) (bizprovision.Config, error) {
 	return bizprovision.NewConfig(bizprovision.Config{
 		PlanTTL: c.GetPlanTtl().AsDuration(), PermitTTL: c.GetPermitTtl().AsDuration(), Cooling: c.GetCooling().AsDuration(),
 		RunTimeout: c.GetRunTimeout().AsDuration(), BlastCount: c.GetBlastCount(), BlastPercent: c.GetBlastPercent(),
 		WarnResources: c.GetWarnResources(), MaxResources: c.GetMaxResources(), ProtectedTypes: c.GetProtectedTypes(),
-		DeletionGuardAttrs: c.GetDeletionGuardAttrs(),
+		DeletionGuardAttrs: c.GetDeletionGuardAttrs(), TaggableTypes: c.GetTaggableTypes(),
 	})
 }

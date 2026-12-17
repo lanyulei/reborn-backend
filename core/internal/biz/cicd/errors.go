@@ -19,7 +19,7 @@ var (
 	ErrProjectNotFound = errors.NotFound(v1.ErrorReason_CICD_PROJECT_NOT_FOUND.String(), "project not found")
 	ErrProjectExists   = errors.Conflict(v1.ErrorReason_CICD_PROJECT_EXISTS.String(), "project name or code already exists")
 	ErrProjectInvalid  = errors.BadRequest(v1.ErrorReason_CICD_PROJECT_INVALID.String(), "invalid project")
-	ErrProjectInUse    = errors.Conflict(v1.ErrorReason_CICD_PROJECT_IN_USE.String(), "project still has applications or pipelines")
+	ErrProjectInUse    = errors.Conflict(v1.ErrorReason_CICD_PROJECT_IN_USE.String(), "project still has applications, pipelines or stacks")
 	ErrScopeInvalid    = errors.BadRequest(v1.ErrorReason_CICD_SCOPE_INVALID.String(), "invalid role scope")
 
 	ErrEnvNotFound = errors.NotFound(v1.ErrorReason_CICD_ENV_NOT_FOUND.String(), "environment not found")

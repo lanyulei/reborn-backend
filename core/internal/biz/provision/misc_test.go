@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	notifyevents "github.com/lanyulei/reborn/backend/core/internal/biz/notify/events"
 	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
 )
 
@@ -172,5 +173,124 @@ func TestStackPatchEmpty(t *testing.T) {
 	}
 	if (StackPatch{CheckedNow: true}).empty() || (StackPatch{ActivePlan: ptr("")}).empty() {
 		t.Error("non-zero patch reported empty")
+	}
+}
+
+func TestRunTimeoutS(t *testing.T) {
+	k := &Kernel{Deps: Deps{Config: Config{RunTimeout: 2 * time.Hour}}}
+	if got := k.runTimeoutS(nil); got != 7200 {
+		t.Fatalf("runTimeoutS(nil) = %d, want the platform default 7200", got)
+	}
+	if got := k.runTimeoutS(&TemplateVersion{}); got != 7200 {
+		t.Fatalf("runTimeoutS(unset) = %d, want the platform default 7200", got)
+	}
+	if got := k.runTimeoutS(&TemplateVersion{RunTimeoutS: 600}); got != 600 {
+		t.Fatalf("runTimeoutS(600) = %d, want the version's own 600", got)
+	}
+}
+
+func TestScopeWritable(t *testing.T) {
+	if v := (Scope{All: true}).writable(); v.Projects != nil {
+		t.Fatalf("super admin writable() = %v, want unrestricted (nil)", v.Projects)
+	}
+	sc := Scope{Levels: map[string]int32{"view": 1, "dev": LevelWrite, "rel": LevelWriteProduction}}
+	got := sc.writable().Projects
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"dev", "rel"}) {
+		t.Fatalf("writable() = %v, want only projects at develop level or above", got)
+	}
+	// 没有任何项目档位：空而非 nil（nil 表示不限）。
+	if v := (Scope{}).writable(); v.Projects == nil || len(v.Projects) != 0 {
+		t.Fatalf("writable() with no levels = %#v, want an empty non-nil list", v.Projects)
+	}
+}
+
+func TestCheckProductionAccount(t *testing.T) {
+	cases := []struct {
+		name       string
+		production bool
+		acct       Account
+		ok         bool
+	}{
+		{"non-production stack on a plain account", false, Account{}, true},
+		{"production stack on a plain account", true, Account{Name: "a"}, false},
+		{"production stack, account allowed for production", true, Account{AllowProduction: true}, true},
+		{"production stack, fenceable write credentials", true, Account{WriteFenceable: true}, true},
+	}
+	for _, tc := range cases {
+		err := checkProductionAccount(tc.production, &tc.acct)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: checkProductionAccount() = %v, want ok=%v", tc.name, err, tc.ok)
+		}
+		if err != nil && !kerrIs(err, ErrInvalid) {
+			t.Errorf("%s: want ErrInvalid, got %v", tc.name, err)
+		}
+	}
+}
+
+func TestCheckRestoreTarget(t *testing.T) {
+	s := &Stack{Status: pc.StackSynced, StateSerial: 5}
+	for _, serial := range []int64{1, 4} {
+		if err := checkRestoreTarget(s, serial); err != nil {
+			t.Errorf("serial %d: unexpected error %v", serial, err)
+		}
+	}
+	for _, serial := range []int64{-1, 0, 5, 6} {
+		if err := checkRestoreTarget(s, serial); !kerrIs(err, ErrInvalid) {
+			t.Errorf("serial %d: error = %v, want invalid", serial, err)
+		}
+	}
+	if err := checkRestoreTarget(&Stack{Status: pc.StackDestroyed, StateSerial: 5}, 1); !kerrIs(err, ErrStackState) {
+		t.Errorf("destroyed stack: error = %v", err)
+	}
+	if err := checkRestoreTarget(&Stack{Status: pc.StackEmpty}, 1); !kerrIs(err, ErrInvalid) {
+		t.Errorf("stack without state: error = %v", err)
+	}
+}
+
+func TestCheckRestoreApproval(t *testing.T) {
+	stack := func(mut ...func(*Stack)) *Stack {
+		s := &Stack{Name: "web", Status: pc.StackSynced, StateSerial: 5}
+		for _, m := range mut {
+			m(s)
+		}
+		return s
+	}
+	pending := &StateRestore{Status: pc.StateRestorePending, Serial: 2, RequestUser: "alice"}
+	if err := checkRestoreApproval(stack(), pending, "bob", "web"); err != nil {
+		t.Fatalf("unexpected error %v", err)
+	}
+	cases := []struct {
+		name    string
+		s       *Stack
+		r       *StateRestore
+		user    string
+		confirm string
+		want    error
+	}{
+		{"already approved", stack(), &StateRestore{Status: pc.StateRestoreApproved, Serial: 2, RequestUser: "alice"}, "bob", "web", ErrStateRestoreState},
+		{"already restored", stack(), &StateRestore{Status: pc.StateRestoreRestored, Serial: 2, RequestUser: "alice"}, "bob", "web", ErrStateRestoreState},
+		{"own request", stack(), pending, "alice", "web", ErrApprovalForbidden},
+		{"wrong stack name", stack(), pending, "bob", "Web", ErrConfirmMismatch},
+		{"run in progress", stack(func(s *Stack) { s.ActiveRunID = "run-1" }), pending, "bob", "web", ErrStackBusy},
+		{"stack destroyed since", stack(func(s *Stack) { s.Status = pc.StackDestroyed }), pending, "bob", "web", ErrStackState},
+	}
+	for _, c := range cases {
+		if err := checkRestoreApproval(c.s, c.r, c.user, c.confirm); !kerrIs(err, c.want) {
+			t.Errorf("%s: error = %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestRestorePendingNotice(t *testing.T) {
+	s := &Stack{ID: "stack-1", Name: "web", Env: "prod", Production: true, StateSerial: 7}
+	n := restorePendingNotice("https://ops.example.test", s, &StateRestore{ID: "r-1", Serial: 3, Reason: "bad apply"}, []string{"u1"})
+	p, ok := n.Payload.(notifyevents.ProvisionStateRestorePendingApproval)
+	if !ok {
+		t.Fatalf("payload = %T", n.Payload)
+	}
+	if p.Serial != 3 || p.CurrentSerial != 7 || p.Reason != "bad apply" || p.URL != "https://ops.example.test/provision/stack/stack-1" ||
+		!p.Production || n.DedupKey != "provision:state_restore:r-1:pending" || len(n.Recipients) != 1 {
+		t.Fatalf("notice = %+v payload = %+v", n, p)
 	}
 }

@@ -37,19 +37,20 @@ const (
 // env 一次集成测试的环境：admin 是 TEST_DATABASE_SOURCE 的原始账号（建单、改时间、断言——相当于 core）；
 // 用例跑在引擎视角的连接池上。
 type env struct {
-	t       *testing.T
-	admin   *pgxpool.Pool
-	d       *Data
-	cipher  *biztest.Cipher
-	obs     *biztest.Observer
-	uc      *biz.RunnerUsecase
-	states  *biz.StateUsecase
-	house   *biz.HousekeepUsecase
-	runs    *runRepo
-	runner  *biz.Runner
-	account string
-	tplVer  string
-	tpl     string
+	t        *testing.T
+	admin    *pgxpool.Pool
+	d        *Data
+	cipher   *biztest.Cipher
+	obs      *biztest.Observer
+	uc       *biz.RunnerUsecase
+	states   *biz.StateUsecase
+	restores *biz.RestoreUsecase
+	house    *biz.HousekeepUsecase
+	runs     *runRepo
+	runner   *biz.Runner
+	account  string
+	tplVer   string
+	tpl      string
 }
 
 func ctxb() context.Context { return context.Background() }
@@ -113,6 +114,7 @@ func newEnv(t *testing.T) *env {
 	states := NewStateRepo(e.d)
 	e.uc = biz.NewRunnerUsecase(biz.RunnerDeps{Runners: NewRunnerRepo(e.d), Queue: e.runs, Progress: e.runs, Cipher: e.cipher, Obs: e.obs, Logger: logger})
 	e.states = biz.NewStateUsecase(states, states, states, e.cipher, e.obs, logger)
+	e.restores = biz.NewRestoreUsecase(states, e.cipher, e.obs, logger)
 	e.house = biz.NewHousekeepUsecase(e.runs, e.runs, e.obs, logger)
 
 	e.account = e.newAccount(3)
@@ -874,6 +876,101 @@ func TestIntegration_PendingStateAdoption(t *testing.T) {
 	}
 }
 
+// 恢复到旧的状态版本：已批准的申请在栈空闲时被写成一个新的状态版本（文件内序号顺延、资源清单回到旧版本），
+// 中间的版本保留；待审批的不处理；目标版本对不上的标为失败并写明原因。多个实例同时跑：每份只处理一次。
+func TestIntegration_StateRestore(t *testing.T) {
+	e := newEnv(t)
+	stack := e.newStack(e.account)
+	first := itState(itLineage, 1, "a")
+	for i, raw := range [][]byte{first, itState(itLineage, 2, "a", "b")} {
+		names := []string{itAddr("a"), provisioncontract.ActionCreate}
+		if i == 1 {
+			names = []string{itAddr("b"), provisioncontract.ActionCreate}
+		}
+		task := e.applyTask(stack, names...)
+		e.mustWrite(task, raw)
+		e.finish(task, provisioncontract.OutcomeOK)
+		e.settle(stack)
+	}
+	request := func(serial int64, sha, status string) string {
+		t.Helper()
+		id := e.text(`INSERT INTO provision_state_restore (id, stack_id, serial, sha256, status, reason, request_user, review_time)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, 'roll back', gen_random_uuid(), now()) RETURNING id::text`, stack, serial, sha, status)
+		return id
+	}
+	restore := func(want int) {
+		t.Helper()
+		if n, err := e.restores.RestoreApproved(ctxb()); err != nil || n != want {
+			t.Fatalf("restore = %d, %v; want %d", n, err, want)
+		}
+	}
+
+	// 待审批的不处理；一个栈至多一份未了结的申请。
+	pending := request(1, itSHA(first), "pending")
+	restore(0)
+	if _, err := e.admin.Exec(ctxb(), `INSERT INTO provision_state_restore (id, stack_id, serial, sha256, reason, request_user)
+		VALUES (gen_random_uuid(), $1, 1, $2, 'again', gen_random_uuid())`, stack, itSHA(first)); err == nil {
+		t.Fatal("a second open restore request on the same stack must hit the unique index")
+	}
+	// 批准后、栈有在途运行：推迟。
+	e.exec(`UPDATE provision_state_restore SET status = 'approved' WHERE id = $1`, pending)
+	busy := e.claim(e.queue(stack, provisioncontract.RunCheck))
+	restore(0)
+	e.finish(busy, provisioncontract.OutcomeOK)
+	e.settle(stack)
+
+	// 多个实例同时跑：只恢复一次。
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		total int
+	)
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			n, err := e.restores.RestoreApproved(ctxb())
+			if err != nil {
+				t.Errorf("restore: %v", err)
+			}
+			mu.Lock()
+			total += n
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if total != 1 {
+		t.Fatalf("restored %d times, want 1", total)
+	}
+	if got := e.text(`SELECT status || '/' || result_serial || '/' || (done_time IS NOT NULL) FROM provision_state_restore WHERE id = $1`, pending); got != "restored/3/true" {
+		t.Fatalf("restore row = %s", got)
+	}
+	if n := e.count(`SELECT count(*) FROM provision_state_version WHERE stack_id = $1`, stack); n != 3 {
+		t.Fatalf("versions = %d, want the two old ones plus the restored one", n)
+	}
+	if n := e.count(`SELECT count(*) FROM provision_state_version WHERE stack_id = $1 AND serial = 3 AND executor_serial = 3
+		AND run_id IS NULL AND resource_count = 1 AND lineage = $2`, stack, itLineage); n != 1 {
+		t.Fatal("restored version row does not match")
+	}
+	if got := e.text(`SELECT state_serial || '/' || resource_count FROM provision_stack WHERE id = $1`, stack); got != "3/1" {
+		t.Fatalf("stack = %s", got)
+	}
+	if got := e.text(`SELECT string_agg(address, ',') FROM provision_stack_resource WHERE stack_id = $1`, stack); got != itAddr("a") {
+		t.Fatalf("stack resources = %s", got)
+	}
+
+	// 目标版本与申请时不是同一份：标为失败，不写状态。
+	bad := request(1, strings.Repeat("0", 64), "approved")
+	restore(1)
+	if got := e.text(`SELECT status || '/' || fail_reason FROM provision_state_restore WHERE id = $1`, bad); !strings.HasPrefix(got, "failed/") || !strings.Contains(got, "不是同一份") {
+		t.Fatalf("mismatching restore = %s", got)
+	}
+	if n := e.count(`SELECT state_serial FROM provision_stack WHERE id = $1`, stack); n != 3 {
+		t.Fatal("a failed restore must not write state")
+	}
+	restore(0)
+}
+
 // 多个实例同时跑采纳循环：每份只处理一次。
 func TestIntegration_ConcurrentAdoption(t *testing.T) {
 	e := newEnv(t)
@@ -1035,6 +1132,9 @@ func TestIntegration_EngineGrants(t *testing.T) {
 		"delete version":   `DELETE FROM provision_state_version`,
 		"update version":   `UPDATE provision_state_version SET final = true`,
 		"delete pending":   `DELETE FROM provision_pending_state`,
+		"insert restore":   `INSERT INTO provision_state_restore (id, stack_id, serial, sha256, reason, request_user) SELECT gen_random_uuid(), id, 1, repeat('0', 64), 'x', gen_random_uuid() FROM provision_stack`,
+		"review restore":   `UPDATE provision_state_restore SET review_note = 'x'`,
+		"delete restore":   `DELETE FROM provision_state_restore`,
 		"runner token":     `UPDATE provision_runner SET token_hash = ''`,
 		"update plan":      `UPDATE provision_plan SET status = 'void'`,
 		"read permit":      `SELECT 1 FROM provision_destroy_permit`,

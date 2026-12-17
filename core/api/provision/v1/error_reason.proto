@@ -50,6 +50,12 @@ enum ErrorReason {
   PROVISION_PERMIT_STATE = 18 [(errors.code) = 409];
   // PROVISION_PENDING_STATE_STATE 未采纳状态已经处理过，映射 HTTP 409。
   PROVISION_PENDING_STATE_STATE = 19 [(errors.code) = 409];
-  // PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字），映射 HTTP 400。
+  // PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字；审批含销毁或替换的计划、批准销毁许可
+  // 须原样输入栈名称），映射 HTTP 400。
   PROVISION_CONFIRM_MISMATCH = 20 [(errors.code) = 400];
+  // PROVISION_FORBIDDEN 没有权限做这个操作：资源栈归属的交付项目里，当前用户的档位不够（改生产环境的栈要「发布」档，
+  // 其余要「开发」档），映射 HTTP 403。
+  PROVISION_FORBIDDEN = 21 [(errors.code) = 403];
+  // PROVISION_STATE_RESTORE_STATE 状态版本恢复申请当前的状态不允许这个操作（已处理过，或栈上已有未了结的申请），映射 HTTP 409。
+  PROVISION_STATE_RESTORE_STATE = 22 [(errors.code) = 409];
 }

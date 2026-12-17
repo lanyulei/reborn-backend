@@ -67,8 +67,14 @@ const (
 	ErrorReason_PROVISION_PERMIT_STATE ErrorReason = 18
 	// PROVISION_PENDING_STATE_STATE 未采纳状态已经处理过，映射 HTTP 409。
 	ErrorReason_PROVISION_PENDING_STATE_STATE ErrorReason = 19
-	// PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字），映射 HTTP 400。
+	// PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字；审批含销毁或替换的计划、批准销毁许可
+	// 须原样输入栈名称），映射 HTTP 400。
 	ErrorReason_PROVISION_CONFIRM_MISMATCH ErrorReason = 20
+	// PROVISION_FORBIDDEN 没有权限做这个操作：资源栈归属的交付项目里，当前用户的档位不够（改生产环境的栈要「发布」档，
+	// 其余要「开发」档），映射 HTTP 403。
+	ErrorReason_PROVISION_FORBIDDEN ErrorReason = 21
+	// PROVISION_STATE_RESTORE_STATE 状态版本恢复申请当前的状态不允许这个操作（已处理过，或栈上已有未了结的申请），映射 HTTP 409。
+	ErrorReason_PROVISION_STATE_RESTORE_STATE ErrorReason = 22
 )
 
 // Enum value maps for ErrorReason.
@@ -95,6 +101,8 @@ var (
 		18: "PROVISION_PERMIT_STATE",
 		19: "PROVISION_PENDING_STATE_STATE",
 		20: "PROVISION_CONFIRM_MISMATCH",
+		21: "PROVISION_FORBIDDEN",
+		22: "PROVISION_STATE_RESTORE_STATE",
 	}
 	ErrorReason_value = map[string]int32{
 		"PROVISION_UNSPECIFIED":         0,
@@ -118,6 +126,8 @@ var (
 		"PROVISION_PERMIT_STATE":        18,
 		"PROVISION_PENDING_STATE_STATE": 19,
 		"PROVISION_CONFIRM_MISMATCH":    20,
+		"PROVISION_FORBIDDEN":           21,
+		"PROVISION_STATE_RESTORE_STATE": 22,
 	}
 )
 
@@ -152,7 +162,7 @@ var File_provision_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_provision_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1fprovision/v1/error_reason.proto\x12\fprovision.v1\x1a\x13errors/errors.proto*\xf2\x05\n" +
+	"\x1fprovision/v1/error_reason.proto\x12\fprovision.v1\x1a\x13errors/errors.proto*\xba\x06\n" +
 	"\vErrorReason\x12\x19\n" +
 	"\x15PROVISION_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x13PROVISION_NOT_FOUND\x10\x01\x1a\x04\xa8E\x94\x03\x12$\n" +
@@ -175,7 +185,9 @@ const file_provision_v1_error_reason_proto_rawDesc = "" +
 	"\x17PROVISION_ALREADY_VOTED\x10\x11\x1a\x04\xa8E\x99\x03\x12 \n" +
 	"\x16PROVISION_PERMIT_STATE\x10\x12\x1a\x04\xa8E\x99\x03\x12'\n" +
 	"\x1dPROVISION_PENDING_STATE_STATE\x10\x13\x1a\x04\xa8E\x99\x03\x12$\n" +
-	"\x1aPROVISION_CONFIRM_MISMATCH\x10\x14\x1a\x04\xa8E\x90\x03\x1a\x04\xa0E\xf4\x03B=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
+	"\x1aPROVISION_CONFIRM_MISMATCH\x10\x14\x1a\x04\xa8E\x90\x03\x12\x1d\n" +
+	"\x13PROVISION_FORBIDDEN\x10\x15\x1a\x04\xa8E\x93\x03\x12'\n" +
+	"\x1dPROVISION_STATE_RESTORE_STATE\x10\x16\x1a\x04\xa8E\x99\x03\x1a\x04\xa0E\xf4\x03B=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
 
 var (
 	file_provision_v1_error_reason_proto_rawDescOnce sync.Once

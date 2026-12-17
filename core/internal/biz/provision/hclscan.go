@@ -18,9 +18,11 @@ type hclBlock struct {
 	Type    string
 	Labels  []string
 	Parents []string
-	// Attrs 块内直接出现的 `名字 = "字符串字面量"`；ExprAttrs 是取值不是单个字符串字面量的属性名。
+	// Attrs 块内直接出现的 `名字 = "字符串字面量"`；ExprAttrs 是取值不是字符串 / 布尔字面量的属性名；
+	// Bools 是取值为布尔字面量（true / false）的属性。
 	Attrs     map[string]string
 	ExprAttrs map[string]bool
+	Bools     map[string]bool
 }
 
 type hclTokKind int
@@ -231,7 +233,8 @@ func hclBlocks(src string) ([]hclBlock, error) {
 		line  []hclTok // 当前行自上一个 { } 或换行以来的记号
 	)
 	flushAttr := func() {
-		// 一行 `ident = "string"`（仅此三个记号）记为所在块的字符串属性；其余 `ident = ...` 记为表达式属性。
+		// 一行 `ident = "字符串字面量"`（仅此三个记号）记为所在块的字符串属性；`ident = true / false` 记为布尔属性；
+		// 其余 `ident = ...` 记为表达式属性。
 		if len(stack) == 0 || len(line) < 2 || line[0].kind != tokIdent || line[1].kind != tokAssign {
 			return
 		}
@@ -240,9 +243,12 @@ func hclBlocks(src string) ([]hclBlock, error) {
 			return
 		}
 		b := &out[top.block]
-		if len(line) == 3 && line[2].kind == tokString {
+		switch {
+		case len(line) == 3 && line[2].kind == tokString:
 			b.Attrs[line[0].text] = line[2].text
-		} else {
+		case len(line) == 3 && (line[2].text == "true" || line[2].text == "false"):
+			b.Bools[line[0].text] = line[2].text == "true"
+		default:
 			b.ExprAttrs[line[0].text] = true
 		}
 	}
@@ -254,7 +260,7 @@ func hclBlocks(src string) ([]hclBlock, error) {
 		case tokLBrace:
 			f := frame{block: -1}
 			if isBlockHeader(line) {
-				b := hclBlock{Type: line[0].text, Attrs: map[string]string{}, ExprAttrs: map[string]bool{}}
+				b := hclBlock{Type: line[0].text, Attrs: map[string]string{}, ExprAttrs: map[string]bool{}, Bools: map[string]bool{}}
 				for _, lt := range line[1:] {
 					b.Labels = append(b.Labels, lt.text)
 				}

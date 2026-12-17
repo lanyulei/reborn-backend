@@ -35,8 +35,12 @@ type ProjectRepo interface {
 	// Create 名称 / 标识重复返回 ErrProjectExists。
 	Create(ctx context.Context, p *Project, actor string) error
 	Update(ctx context.Context, p *Project, expectVersion int32, actor string) error
-	// Delete 仍有应用 / 流水线返回 ErrProjectInUse。
-	Delete(ctx context.Context, id, actor string) error
+	// Delete 仍有应用 / 流水线返回 ErrProjectInUse。usage 是别的域在本项目下的占用检查（如资源编排的资源栈）：
+	// 在删除事务里、锁住项目行之后调用，仍有占用的同样返回 ErrProjectInUse；为空 = 不检查。
+	Delete(ctx context.Context, id, actor string, usage ...ProjectUsage) error
+	// LockAlive 对未删除的项目行加共享锁（持续到调用方的事务结束）：资源栈归属到项目下时用，
+	// 与删除项目互斥——之后才删的项目一定看得到这期间建好的栈。不存在或已删除返回 ErrProjectNotFound。
+	LockAlive(ctx context.Context, tx Tx, id string) error
 	// Names 批量取项目名（含已删除）。
 	Names(ctx context.Context, ids []string) (map[string]string, error)
 }

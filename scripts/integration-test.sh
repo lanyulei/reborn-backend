@@ -65,6 +65,7 @@ UNITS=(
 READONLY_UNITS=(
   "core|./cmd/migrate"
   "core|./internal/data/backlogs"
+  "core|./internal/data/statusfacts"
 )
 
 LOGDIR=$(mktemp -d -t reborn-integration)

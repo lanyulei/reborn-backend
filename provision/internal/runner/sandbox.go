@@ -27,6 +27,8 @@ const (
 	containerLabel = "reborn.provision.workdir"
 	// runtimeCmdTimeout 容器运行时短命令（kill / ps）的时限。
 	runtimeCmdTimeout = 15 * time.Second
+	// killAttempts 强制结束容器的尝试次数上限。
+	killAttempts = 3
 	// interruptAttempts 容器尚未建好时重发中断的次数上限。
 	interruptAttempts = 10
 )
@@ -232,10 +234,37 @@ func (s *containerSandbox) start(c command) (*proc, error) {
 		func(p *proc) {
 			// 先让运行时结束容器，再清掉客户端进程组（运行时不可用时至少客户端不残留）。
 			// 不挂在会话的 ctx 上：节点硬停止之后这一下仍然要发出去（short 自带时限）。
-			_ = s.short(context.Background(), "kill", name)
+			killed := s.tryKill(name)
 			p.signalGroup(syscall.SIGKILL)
+			if !killed {
+				// 第一次没杀掉：客户端已经清掉，再回头重试容器（不让重试拖住客户端的清理）。
+				s.retryKill(name)
+			}
 		},
 	)
+}
+
+// tryKill 让运行时强制结束容器一次；容器已被结束或已经不在返回 true。
+// 不挂在会话的 ctx 上：节点硬停止之后这一下仍然要发出去（short 自带时限）。
+func (s *containerSandbox) tryKill(name string) bool {
+	if s.short(context.Background(), "kill", name) == nil {
+		return true
+	}
+	// 报错多半是容器已经不在了（执行器自己退出之后的收尾）：确认一下，不在即完成。
+	out, err := s.output(context.Background(), "ps", "--quiet", "--filter", "name=^"+name+"$")
+	return err == nil && strings.TrimSpace(out) == ""
+}
+
+// retryKill 第一次强制结束没成功时的重试。只杀客户端进程停不住容器（--sig-proxy=false），而留下的容器会继续改
+// 云上资源：隔一会儿再试，最后仍杀不掉记 ERROR（节点下次启动时的 reap 会再处理）。
+func (s *containerSandbox) retryKill(name string) {
+	for range killAttempts - 1 {
+		time.Sleep(s.retry)
+		if s.tryKill(name) {
+			return
+		}
+	}
+	s.log.Error("container runtime could not kill the container; it may still be running", "container", name)
 }
 
 // interrupt 向容器里的执行器发 SIGINT。容器可能还没建好（客户端刚启动）：运行时明确报失败就隔一会儿再发，

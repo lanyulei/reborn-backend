@@ -18,14 +18,14 @@ type Account struct {
 	Paused                 bool
 	PauseReason            string
 	Version                int32
-	CreateTime, UpdateTime          time.Time
+	CreateTime, UpdateTime time.Time
 }
 
 // AccountInput 新建 / 编辑云账号的输入。ReadEnv / WriteEnv 为环境变量名到取值；空 = 编辑时保留原值。
 type AccountInput struct {
-	Name, Provider, Description     string
-	ReadEnv, WriteEnv               map[string]string
-	AllowProduction                 bool
+	Name, Provider, Description string
+	ReadEnv, WriteEnv           map[string]string
+	AllowProduction             bool
 	// WriteSTS 临时凭据签发配置；nil = 不签发。
 	WriteSTS       *pc.WriteSTS
 	MaxConcurrency int32
@@ -59,8 +59,10 @@ type TemplateVersion struct {
 	FilesSHA256                 string
 	Variables                   []pc.Variable
 	Providers, ProtectedTypes   []string
-	CreateTime                  time.Time
-	CreateUser                  string
+	// RunTimeoutS 这一版模板的运行最长时限（秒）；0 = 沿用 Config.RunTimeout。
+	RunTimeoutS int32
+	CreateTime  time.Time
+	CreateUser  string
 }
 
 // TemplateVersionInput 登记模板版本的输入。
@@ -69,6 +71,8 @@ type TemplateVersionInput struct {
 	Files                     map[string]string
 	Variables                 []pc.Variable
 	Providers, ProtectedTypes []string
+	// RunTimeoutS 运行最长时限（秒）；0 = 沿用平台配置，否则 60 到 86400。
+	RunTimeoutS int32
 }
 
 // Stack 资源栈。
@@ -96,6 +100,8 @@ type Stack struct {
 	CreateTime      time.Time
 	UpdateTime      time.Time
 	RecoveryPending bool
+	// ProjectID 归属的交付项目；空 = 没有归属项目（有菜单权限即可见、可改）。ProjectName 是它的名称（回显用）。
+	ProjectID, ProjectName string
 }
 
 // StackChange 一次批量写入里状态发生变化的栈。
@@ -106,7 +112,12 @@ type StackChange struct {
 // StackFilter 栈列表的筛选条件。
 type StackFilter struct {
 	Keyword, AccountID, TemplateID, Status string
-	Page, PageSize                         int64
+	// ProjectID 只列归属在这个交付项目下的栈；NoProject 只列没有归属项目的栈（二者互斥）。
+	ProjectID string
+	NoProject bool
+	// Visibility 数据范围（Scope.visibility；零值 = 不限）。
+	Visibility
+	Page, PageSize int64
 }
 
 // StackCreate 新建栈的输入。
@@ -117,15 +128,18 @@ type StackCreate struct {
 	Production                               bool
 	Tier, OwnerUser                          string
 	DestroyProtect                           bool
-	Variables, Secrets                       map[string]json.RawMessage
-	References                               []Reference
-	Note                                     string
+	// ProjectID 归属的交付项目；空 = 没有归属项目。
+	ProjectID          string
+	Variables, Secrets map[string]json.RawMessage
+	References         []Reference
+	Note               string
 }
 
-// StackUpdate 编辑栈的输入（其余属性建栈后不可修改）。
+// StackUpdate 编辑栈的输入（其余属性建栈后不可修改）。ProjectID 为 nil = 不改归属；指向空串 = 改为没有归属项目。
 type StackUpdate struct {
 	Description, OwnerUser, Env, Tier string
 	DestroyProtect                    bool
+	ProjectID                         *string
 }
 
 // StackPatch 状态机对栈的一次写入；nil / false 的项不动。
@@ -169,6 +183,13 @@ type Reference struct {
 	Variable, SourceStackID, Output string
 }
 
+// ReferenceTo 引用了某个栈输出的上层栈：栈详情的引用关系（谁用了我）与计划页的「受影响的上层栈」共用。
+type ReferenceTo struct {
+	StackID, StackName, Variable, Output string
+	// ProjectID 上层栈归属的交付项目（空 = 没有归属项目）：数据范围判定用，不出接口。
+	ProjectID string
+}
+
 // StackResource 栈当前状态里的一个资源。
 type StackResource struct {
 	Address, Type, Provider, ExternalID string
@@ -203,16 +224,24 @@ type Run struct {
 	Creator                                               string
 	StopRequested                                         bool
 	StopUser, RunnerID                                    string
-	LogSeq, EventSeq                                      int64
-	LogTruncated                                          bool
-	CreateTime                                            time.Time
-	StartTime, FinishTime, SettleTime                     *time.Time
+	// ExecutorImage 执行这次运行用的执行镜像（按摘要固定；不用容器为空）。
+	ExecutorImage string
+	// ErrorCategory 整体失败原因的归类（pc.ErrCat*）；归不进去为空。
+	ErrorCategory                     string
+	LogSeq, EventSeq                  int64
+	LogTruncated                      bool
+	CreateTime                        time.Time
+	StartTime, FinishTime, SettleTime *time.Time
+	// ProjectID 所属栈归属的交付项目（空 = 没有归属项目）：数据范围判定用。
+	ProjectID string
 }
 
 // RunFilter 运行列表的筛选条件。
 type RunFilter struct {
 	StackID, Kind, Status string
-	Page, PageSize        int64
+	// Visibility 数据范围（Scope.visibility；零值 = 不限）。
+	Visibility
+	Page, PageSize int64
 }
 
 // RunLog 一块运行日志；RunEvent 一条资源级进度事件。
@@ -254,12 +283,18 @@ type Plan struct {
 	UpdateTime    time.Time
 	Approvals     []Approval
 	TTL           time.Duration // 仅建单时用：expire_time = now() + TTL
+	// ProjectID 所属栈归属的交付项目（空 = 没有归属项目）：数据范围判定用。
+	ProjectID string
+	// Dependents 计划的输出变更影响到的上层栈（只列用户可见的）；仅 Get 填。
+	Dependents []ReferenceTo
 }
 
 // PlanFilter 计划列表的筛选条件。
 type PlanFilter struct {
 	StackID, Status string
-	Page, PageSize  int64
+	// Visibility 数据范围（Scope.visibility；零值 = 不限）。
+	Visibility
+	Page, PageSize int64
 }
 
 // PlanPatch 计划的一次状态迁移。
@@ -305,12 +340,16 @@ type Permit struct {
 	UpdateTime    time.Time
 	Approvals     []Approval
 	TTL           time.Duration // 仅建单时用
+	// ProjectID 所属栈归属的交付项目（空 = 没有归属项目）：数据范围判定用。
+	ProjectID string
 }
 
 // PermitFilter 销毁许可列表的筛选条件。
 type PermitFilter struct {
 	StackID, Status string
-	Page, PageSize  int64
+	// Visibility 数据范围（Scope.visibility；零值 = 不限）。
+	Visibility
+	Page, PageSize int64
 }
 
 // PermitInput 申请销毁许可的输入。
@@ -343,12 +382,16 @@ type PendingState struct {
 	ReviewUser, ReviewNote             string
 	ReviewTime                         *time.Time
 	CreateTime                         time.Time
+	// ProjectID 所属栈归属的交付项目（空 = 没有归属项目）：数据范围判定用。
+	ProjectID string
 }
 
 // PendingStateFilter 未采纳状态列表的筛选条件。
 type PendingStateFilter struct {
 	StackID, Status string
-	Page, PageSize  int64
+	// Visibility 数据范围（Scope.visibility；零值 = 不限）。
+	Visibility
+	Page, PageSize int64
 }
 
 // Runner 执行节点。
@@ -363,6 +406,26 @@ type Runner struct {
 	Version                int32
 	CreateTime, UpdateTime time.Time
 }
+
+// RunnerSummary 执行节点概况：registered 是启用且未删除的节点数，online 是其中在在线窗口内有心跳的。
+// 一个启用的节点都没有，说明还没部署执行引擎与节点（或都被停用），运行会一直排队。
+type RunnerSummary struct {
+	Registered, Online int32
+}
+
+// TemplateWarning 模板版本的提醒（不阻断登记）。Code 是提醒种类码，Address 是资源地址，File 是资源所在的
+// 模板文件（根目录的为空），Detail 是删除保护的提醒写的属性名。
+type TemplateWarning struct {
+	Code, Address, Detail, File string
+}
+
+// 提醒的种类码（TemplateWarning.Code）。
+const (
+	// WarnCountIndexedStateful 有状态资源用了按序号展开（count）的写法：删掉中间一项，后面的全部错位重建。
+	WarnCountIndexedStateful = "count_indexed_stateful"
+	// WarnDeletionGuardOff 有状态资源的删除保护属性写成了关闭。
+	WarnDeletionGuardOff = "deletion_guard_off"
+)
 
 // RunnerInput 新建 / 编辑执行节点的输入。
 type RunnerInput struct {

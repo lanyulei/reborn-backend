@@ -6,5 +6,5 @@ import "github.com/google/wire"
 var ProviderSet = wire.NewSet(
 	wire.Struct(new(Deps), "*"), NewKernel,
 	NewAccountUsecase, NewTemplateUsecase, NewStackUsecase, NewRunUsecase, NewPlanUsecase, NewPermitUsecase,
-	NewControlUsecase, NewPendingStateUsecase, NewRunnerUsecase, NewSettleUsecase, NewLaunchUsecase, NewExpireUsecase,
+	NewControlUsecase, NewPendingStateUsecase, NewStateRestoreUsecase, NewRunnerUsecase, NewSettleUsecase, NewLaunchUsecase, NewExpireUsecase,
 )

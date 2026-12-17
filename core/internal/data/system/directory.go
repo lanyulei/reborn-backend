@@ -14,8 +14,9 @@ import (
 
 // 编译期断言锁住 biz 契约。
 var (
-	_ biz.DirectoryRepo = (*directoryRepo)(nil)
-	_ biz.AdminReader   = (*directoryRepo)(nil)
+	_ biz.DirectoryRepo         = (*directoryRepo)(nil)
+	_ biz.AdminReader           = (*directoryRepo)(nil)
+	_ biz.OperationHolderReader = (*directoryRepo)(nil)
 )
 
 // directoryRepo 组织目录只读仓储的 PostgreSQL 实现。流程引擎在自己的事务里解析处理人，
@@ -58,6 +59,25 @@ func (r *directoryRepo) ListActiveUserIDsByRoles(ctx context.Context, roleCodes 
 		 ORDER BY u.id`, roleCodes, biz.StatusEnabled, biz.RoleStatusEnabled)
 	if err != nil {
 		return nil, fmt.Errorf("list users by roles: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("scan user id: %w", err)
+	}
+	return ids, nil
+}
+
+// ListActiveUserIDsByOperations implements biz.OperationHolderReader：按用户 ID 排序，结果确定。
+func (r *directoryRepo) ListActiveUserIDsByOperations(ctx context.Context, operations []string, limit int) ([]string, error) {
+	rows, err := basedata.QueryerFrom(ctx, r.data.Pool).Query(ctx,
+		`SELECT DISTINCT u.id FROM system_permission p
+		 JOIN system_role ro ON ro.id = p.role_id AND ro.status = $3 AND ro.delete_time IS NULL
+		 JOIN system_user_role ur ON ur.role_id = ro.id
+		 JOIN "system_user" u ON u.id = ur.user_id AND u.status = $2 AND u.delete_time IS NULL AND NOT u.is_admin
+		 WHERE p.operation = ANY($1)
+		 ORDER BY u.id LIMIT $4`, operations, biz.StatusEnabled, biz.RoleStatusEnabled, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list users by operations: %w", err)
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {

@@ -21,9 +21,18 @@ type ControlUsecase struct {
 // NewControlUsecase new a ControlUsecase.
 func NewControlUsecase(k *Kernel) *ControlUsecase { return &ControlUsecase{k: k} }
 
-// Get 查看全局控制状态。
-func (uc *ControlUsecase) Get(ctx context.Context) (*Control, error) {
-	return uc.k.Controls.Get(ctx)
+// Get 查看全局控制状态，连同执行节点概况（没有任何启用的节点 = 还没部署执行引擎与节点，运行会一直排队）。
+func (uc *ControlUsecase) Get(ctx context.Context) (*Control, RunnerSummary, error) {
+	control, err := uc.k.Controls.Get(ctx)
+	if err != nil {
+		return nil, RunnerSummary{}, err
+	}
+	// 节点概况只是页面上的提示：读不出来按未知处理（零值），不让整张卡打不开。
+	summary, err := uc.k.Runners.Summary(ctx)
+	if err != nil {
+		uc.k.Log.WarnContext(ctx, "provision: reading runner summary failed", "error", err)
+	}
+	return control, summary, nil
 }
 
 // Pause 全局暂停：不再派发会改动云上资源的运行（已批准的计划保持原样，解除后继续），已在执行的不受影响。
@@ -129,6 +138,7 @@ func (uc *ControlUsecase) DeclareRecovery(ctx context.Context, userID, confirm s
 }
 
 // PendingStateUsecase 未采纳状态的审核。core 只改审核列；批准后由引擎写入为新的状态版本。任何入口都不读状态内容。
+// 带身份的入口都过数据范围。
 type PendingStateUsecase struct {
 	k *Kernel
 }
@@ -136,15 +146,28 @@ type PendingStateUsecase struct {
 // NewPendingStateUsecase new a PendingStateUsecase.
 func NewPendingStateUsecase(k *Kernel) *PendingStateUsecase { return &PendingStateUsecase{k: k} }
 
-// List 分页查询未采纳状态。
-func (uc *PendingStateUsecase) List(ctx context.Context, f PendingStateFilter) ([]*PendingState, int64, error) {
+// List 分页查询未采纳状态（只列用户可见的栈的）。
+func (uc *PendingStateUsecase) List(ctx context.Context, userID string, f PendingStateFilter) ([]*PendingState, int64, error) {
 	f.Page, f.PageSize = paging.Normalize(f.Page, f.PageSize)
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	f.Visibility = sc.visibility()
 	return uc.k.PendingStates.List(ctx, f)
 }
 
 // Get 查看未采纳状态（只有元数据）。
-func (uc *PendingStateUsecase) Get(ctx context.Context, id string) (*PendingState, error) {
-	return uc.k.PendingStates.Get(ctx, id)
+func (uc *PendingStateUsecase) Get(ctx context.Context, userID, id string) (*PendingState, error) {
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := uc.k.PendingStates.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return ps, requireRead(sc, &Stack{ProjectID: ps.ProjectID})
 }
 
 // Approve 批准采纳：条件更新为 approved（仅当仍是待审核），之后由引擎采纳。
@@ -157,14 +180,26 @@ func (uc *PendingStateUsecase) Discard(ctx context.Context, userID, id, note str
 	return uc.review(ctx, userID, id, pc.PendingStateDiscarded, actDiscard, note)
 }
 
+// review 审核一份未采纳状态：栈须对用户可见、档位够改（在栈行锁内判定），再条件更新审核列。
 func (uc *PendingStateUsecase) review(ctx context.Context, userID, id, status, action, note string) (*PendingState, error) {
 	note = strings.TrimSpace(note)
 	if note == "" {
 		return nil, detail(ErrInvalid, "note is required")
 	}
-	err := uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	err = uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
 		ps, err := uc.k.PendingStates.Get(ctx, id)
 		if err != nil {
+			return err
+		}
+		s, err := uc.k.Stacks.Lock(ctx, tx, ps.StackID)
+		if err != nil {
+			return err
+		}
+		if err := requireWrite(sc, s); err != nil {
 			return err
 		}
 		ok, err := uc.k.PendingStates.Review(ctx, tx, id, status, userID, note)
@@ -183,4 +218,35 @@ func (uc *PendingStateUsecase) review(ctx context.Context, userID, id, status, a
 		return nil, err
 	}
 	return uc.k.PendingStates.Get(ctx, id)
+}
+
+// recoveryCheckBatch 一次一致性检查至多提交的运行数（栈再多也分批，避免一次请求占用过久）。
+const recoveryCheckBatch = 200
+
+// RecoveryChecks 恢复后的一致性检查（设计 7.11）：给全部「恢复后尚未核对」或「需要核对」的栈各提交一次只读核对，
+// 不必逐个栈去点。只取用户够档位改的项目里（及没有归属项目）的栈，已有在途运行、已销毁的不取——它们此刻提交不了，
+// 不让它们占着一批的名额把后面的栈挡住。逐个栈提交（各自一个事务）：某个栈此刻提交不了（被别人抢先提交、
+// 生产环境的栈档位不够）只计入跳过，不影响其它栈。多实例同时调用是安全的——每个栈同一时刻只有一次运行
+// （提交时的单写者），后到的调用在那个栈上得到「忙」，计入跳过。一次至多提交 recoveryCheckBatch 个。
+func (uc *ControlUsecase) RecoveryChecks(ctx context.Context, userID string) (submitted, skipped int64, err error) {
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return 0, 0, err
+	}
+	ids, err := uc.k.Stacks.NeedsCheck(ctx, sc.writable(), recoveryCheckBatch)
+	if err != nil {
+		return 0, 0, err
+	}
+	runs := NewRunUsecase(uc.k)
+	for _, id := range ids {
+		if _, err := runs.SubmitCheck(ctx, userID, id); err != nil {
+			if kerrIs(err, ErrStackBusy) || kerrIs(err, ErrStackState) || kerrIs(err, ErrNotFound) || kerrIs(err, ErrForbidden) {
+				skipped++
+				continue
+			}
+			return submitted, skipped, err
+		}
+		submitted++
+	}
+	return submitted, skipped, nil
 }

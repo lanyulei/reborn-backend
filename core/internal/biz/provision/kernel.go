@@ -27,11 +27,20 @@ type Deps struct {
 	Permits       PermitRepo
 	Controls      ControlRepo
 	PendingStates PendingStateRepo
+	Restores      StateRestoreRepo
 	Runners       RunnerRepo
-	Sealer        Sealer
-	Txs           txrun.Manager
-	Config        Config
-	Log           *slog.Logger
+	// Projects / Directory 交付项目的数据范围与目录（资源栈归属交付项目；组合根以 cicd 域适配）。
+	Projects  ProjectScope
+	Directory ProjectDirectory
+	// Notifier 通知事件的写入（组合根以 notify 域适配）；nil = 不发通知。Site 通知里链接的站点地址。
+	Notifier Notifier
+	Site     SiteURL
+	// Approvers 找有审批权的人（待审批通知的收件人）；nil = 待审批不通知。
+	Approvers Approvers
+	Sealer    Sealer
+	Txs       txrun.Manager
+	Config    Config
+	Log       *slog.Logger
 }
 
 // Kernel 校验过的依赖集合与各用例共用的事务样板。构造后只读。
@@ -45,11 +54,47 @@ func NewKernel(d Deps) (*Kernel, error) {
 		"Accounts": d.Accounts, "Templates": d.Templates, "Versions": d.Versions, "Stacks": d.Stacks,
 		"Revisions": d.Revisions, "References": d.References, "States": d.States, "Runs": d.Runs, "RunLogs": d.RunLogs,
 		"Plans": d.Plans, "Approvals": d.Approvals, "Permits": d.Permits, "Controls": d.Controls,
-		"PendingStates": d.PendingStates, "Runners": d.Runners, "Sealer": d.Sealer, "Txs": d.Txs, "Log": d.Log,
+		"PendingStates": d.PendingStates, "Restores": d.Restores, "Runners": d.Runners, "Sealer": d.Sealer, "Txs": d.Txs, "Log": d.Log,
+		"Projects": d.Projects, "Directory": d.Directory,
 	}); err != nil {
 		return nil, err
 	}
 	return &Kernel{Deps: d}, nil
+}
+
+// inStackTxAs 带身份的栈状态机事务：先解析用户的数据范围（事务外，不占着锁去查别的表），再按 inStackTx 的
+// 固定开头锁栈，栈不在可见范围内按「不存在」返回；write 为真时还要求档位够改。之后的判定与写入都在栈行锁内。
+func (k *Kernel) inStackTxAs(ctx context.Context, userID, stackID string, write bool,
+	fn func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error,
+) error {
+	sc, err := k.scopeOf(ctx, userID)
+	if err != nil {
+		return err
+	}
+	return k.inStackTx(ctx, stackID, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
+		if write {
+			err = requireWrite(sc, s)
+		} else {
+			err = requireRead(sc, s)
+		}
+		if err != nil {
+			return err
+		}
+		return fn(ctx, tx, ctl, s)
+	})
+}
+
+// stackRead 带身份读栈：不在可见范围内按「不存在」返回。
+func (k *Kernel) stackRead(ctx context.Context, userID, stackID string) (*Stack, error) {
+	sc, err := k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	s, err := k.Stacks.Get(ctx, stackID)
+	if err != nil {
+		return nil, err
+	}
+	return s, requireRead(sc, s)
 }
 
 // inTx 开事务执行 fn；传给 fn 的 ctx 携带事务句柄，只读仓储据此在同一事务里读。

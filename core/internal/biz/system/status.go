@@ -70,7 +70,10 @@ const (
 	ComponentK8s        = "k8s"
 	ComponentCicd       = "cicd"
 	ComponentCicdRunner = "cicd_runner"
-	ComponentAI         = "ai"
+	ComponentProvision  = "provision"
+	// ComponentProvisionRunner 资源编排的执行节点。
+	ComponentProvisionRunner = "provision_runner"
+	ComponentAI              = "ai"
 )
 
 // workerRole core 承担后台循环的角色名（与 internal/server 的 RoleWorker 同一字面量；本域不能 import server）。
@@ -86,13 +89,15 @@ const (
 // 布尔事实的键：数据面实例心跳、执行节点、数据库扩展。各域 data 层的 StatusFacts 用同样的字面量自报，
 // internal/data/statusfacts 的集成测试核对这里的每个键都有人报。
 const (
-	FactMonitorEngineLive    = "monitor_engine_live"
-	FactK8sPlaneLive         = "k8s_plane_live"
-	FactPgvectorInstalled    = "pgvector_installed"
-	FactJobRunnerRegistered  = "job_runner_registered"
-	FactJobRunnerLive        = "job_runner_live"
-	FactCicdRunnerRegistered = "cicd_runner_registered"
-	FactCicdRunnerLive       = "cicd_runner_live"
+	FactMonitorEngineLive         = "monitor_engine_live"
+	FactK8sPlaneLive              = "k8s_plane_live"
+	FactPgvectorInstalled         = "pgvector_installed"
+	FactJobRunnerRegistered       = "job_runner_registered"
+	FactJobRunnerLive             = "job_runner_live"
+	FactCicdRunnerRegistered      = "cicd_runner_registered"
+	FactCicdRunnerLive            = "cicd_runner_live"
+	FactProvisionRunnerRegistered = "provision_runner_registered"
+	FactProvisionRunnerLive       = "provision_runner_live"
 )
 
 // StatusFactKeys 状态用例要用到的全部布尔事实的键（实例心跳 + 执行节点 + 扩展）；data 侧的守护测试用它核对
@@ -101,6 +106,7 @@ func StatusFactKeys() []string {
 	return []string{
 		FactMonitorEngineLive, FactK8sPlaneLive, FactPgvectorInstalled,
 		FactJobRunnerRegistered, FactJobRunnerLive, FactCicdRunnerRegistered, FactCicdRunnerLive,
+		FactProvisionRunnerRegistered, FactProvisionRunnerLive,
 	}
 }
 
@@ -303,6 +309,9 @@ func (uc *StatusUsecase) components(s statusSnapshot) []SystemComponent {
 		uc.registered(ComponentJob, s, "job"), runnerComponent(ComponentJobRunner, s.facts, FactJobRunnerRegistered, FactJobRunnerLive),
 		k8s,
 		uc.registered(ComponentCicd, s, "cicd"), runnerComponent(ComponentCicdRunner, s.facts, FactCicdRunnerRegistered, FactCicdRunnerLive),
+		// 资源编排：引擎与持续交付同一口径（只凭实例登记）；执行节点是有就绪 / 在线两个事实。
+		uc.registered(ComponentProvision, s, "provision"),
+		runnerComponent(ComponentProvisionRunner, s.facts, FactProvisionRunnerRegistered, FactProvisionRunnerLive),
 		ai,
 	}
 }

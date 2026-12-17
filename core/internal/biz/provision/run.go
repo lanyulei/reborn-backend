@@ -19,6 +19,7 @@ const (
 
 // RunUsecase 运行用例：人只能提交计划、只读核对与「状态跟随实际」，撤销排队中的运行，紧急停止执行中的运行。
 // 这里没有提交执行类运行的入口：它只由 LaunchUsecase 从已批准的计划引出。
+// 带身份的入口都过数据范围：看不到的栈按不存在返回，提交、撤销、停止要够档位。
 type RunUsecase struct {
 	k *Kernel
 }
@@ -26,20 +27,33 @@ type RunUsecase struct {
 // NewRunUsecase new a RunUsecase.
 func NewRunUsecase(k *Kernel) *RunUsecase { return &RunUsecase{k: k} }
 
-// List 分页查询运行。
-func (uc *RunUsecase) List(ctx context.Context, f RunFilter) ([]*Run, int64, error) {
+// List 分页查询运行（只列用户可见的栈的）。
+func (uc *RunUsecase) List(ctx context.Context, userID string, f RunFilter) ([]*Run, int64, error) {
 	f.Page, f.PageSize = paging.Normalize(f.Page, f.PageSize)
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	f.Visibility = sc.visibility()
 	return uc.k.Runs.List(ctx, f)
 }
 
 // Get 查看运行（含变更集与差异）。
-func (uc *RunUsecase) Get(ctx context.Context, id string) (*Run, error) {
-	return uc.k.Runs.Get(ctx, id)
+func (uc *RunUsecase) Get(ctx context.Context, userID, id string) (*Run, error) {
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	run, err := uc.k.Runs.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return run, requireRead(sc, &Stack{ProjectID: run.ProjectID})
 }
 
 // Logs 增量读取运行日志；返回日志块与运行（判断是否结束、是否截断）。
-func (uc *RunUsecase) Logs(ctx context.Context, runID string, afterSeq int64, limit int) ([]RunLog, *Run, error) {
-	run, err := uc.k.Runs.Get(ctx, runID)
+func (uc *RunUsecase) Logs(ctx context.Context, userID, runID string, afterSeq int64, limit int) ([]RunLog, *Run, error) {
+	run, err := uc.Get(ctx, userID, runID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -51,8 +65,8 @@ func (uc *RunUsecase) Logs(ctx context.Context, runID string, afterSeq int64, li
 }
 
 // Events 增量读取运行的进度事件。
-func (uc *RunUsecase) Events(ctx context.Context, runID string, afterSeq int64, limit int) ([]RunEvent, *Run, error) {
-	run, err := uc.k.Runs.Get(ctx, runID)
+func (uc *RunUsecase) Events(ctx context.Context, userID, runID string, afterSeq int64, limit int) ([]RunEvent, *Run, error) {
+	run, err := uc.Get(ctx, userID, runID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -93,7 +107,7 @@ func (uc *RunUsecase) submit(ctx context.Context, userID, stackID, kind string, 
 	if err != nil {
 		return nil, err
 	}
-	err = uc.k.inStackTx(ctx, stackID, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
+	err = uc.k.inStackTxAs(ctx, userID, stackID, true, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
 		if destroy && confirmName != s.Name {
 			return ErrConfirmMismatch
 		}
@@ -102,11 +116,11 @@ func (uc *RunUsecase) submit(ctx context.Context, userID, stackID, kind string, 
 			return err
 		}
 		facts := submitFacts{Kind: kind, Destroy: destroy, Stack: s, Epoch: ctl.RecoveryEpoch, RevisionStackID: rev.StackID}
+		version, err := uc.k.Versions.Get(ctx, rev.TemplateVersionID)
+		if err != nil {
+			return err
+		}
 		if kind == pc.RunPlan {
-			version, err := uc.k.Versions.Get(ctx, rev.TemplateVersionID)
-			if err != nil {
-				return err
-			}
 			facts.VersionTemplateID = version.TemplateID
 		}
 		if destroy {
@@ -117,6 +131,23 @@ func (uc *RunUsecase) submit(ctx context.Context, userID, stackID, kind string, 
 		if err := checkSubmit(facts); err != nil {
 			return err
 		}
+		// 已批准的状态版本恢复还没由引擎恢复完：这期间不接受运行——否则一次抢在恢复之前的核对会把「需要核对」
+		// 清掉，恢复之后就没有人再核对了。
+		if restoring, err := uc.k.Restores.Approved(ctx, s.ID); err != nil {
+			return err
+		} else if restoring {
+			return detail(ErrStackBusy, "an approved state version restore is being applied; wait for it to finish")
+		}
+		// 云账号此刻执行不了生产栈的，现在就说，不等到批准之后派发时才作废（派发前仍会复核）。
+		if kind == pc.RunPlan {
+			acct, err := uc.k.Accounts.Get(ctx, s.AccountID)
+			if err != nil {
+				return err
+			}
+			if err := checkProductionAccount(s.Production, acct); err != nil {
+				return err
+			}
+		}
 		claimed, err := uc.k.Stacks.ClaimRun(ctx, tx, s.ID, runID)
 		if err != nil {
 			return err
@@ -126,7 +157,7 @@ func (uc *RunUsecase) submit(ctx context.Context, userID, stackID, kind string, 
 		}
 		run := &Run{
 			ID: runID, StackID: s.ID, AccountID: s.AccountID, RevisionID: rev.ID, Kind: kind, Destroy: destroy,
-			BaseSerial: s.StateSerial, RecoveryEpoch: ctl.RecoveryEpoch, TimeoutS: int32(uc.k.Config.RunTimeout.Seconds()),
+			BaseSerial: s.StateSerial, RecoveryEpoch: ctl.RecoveryEpoch, TimeoutS: uc.k.runTimeoutS(version),
 			Creator: userID,
 		}
 		if err := uc.k.Runs.Insert(ctx, tx, run); err != nil {
@@ -144,6 +175,26 @@ func (uc *RunUsecase) submit(ctx context.Context, userID, stackID, kind string, 
 	return uc.k.Runs.Get(ctx, runID)
 }
 
+// requireRunWrite 运行所属的栈对用户可见、且档位够改；先看到运行才谈得上对它操作（栈已删除的运行不能再动）。
+func (uc *RunUsecase) requireRunWrite(ctx context.Context, userID, runID string) (*Run, error) {
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	run, err := uc.k.Runs.Get(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireRead(sc, &Stack{ProjectID: run.ProjectID}); err != nil {
+		return nil, err
+	}
+	st, err := uc.k.Stacks.Get(ctx, run.StackID)
+	if err != nil {
+		return nil, err
+	}
+	return run, requireWrite(sc, st)
+}
+
 // revisionFor 这次运行用哪个修订：变更计划用指定的或最新的；整栈销毁、只读核对、状态同步用栈当前的修订
 // （与状态对应的那份声明），栈从未执行过则取最新的。
 func (uc *RunUsecase) revisionFor(ctx context.Context, s *Stack, kind string, destroy bool, revisionID string) (*Revision, error) {
@@ -158,12 +209,12 @@ func (uc *RunUsecase) revisionFor(ctx context.Context, s *Stack, kind string, de
 }
 
 // Cancel 撤销排队中的运行（条件更新）；已被节点领取的返回 PROVISION_RUN_STATE。栈的「在途运行」位由落账循环让出。
-func (uc *RunUsecase) Cancel(ctx context.Context, _ string, runID string) error {
+func (uc *RunUsecase) Cancel(ctx context.Context, userID, runID string) error {
+	run, err := uc.requireRunWrite(ctx, userID, runID)
+	if err != nil {
+		return err
+	}
 	return uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
-		run, err := uc.k.Runs.Get(ctx, runID)
-		if err != nil {
-			return err
-		}
 		ok, err := uc.k.Runs.Cancel(ctx, tx, runID)
 		if err != nil {
 			return err
@@ -180,11 +231,11 @@ func (uc *RunUsecase) Cancel(ctx context.Context, _ string, runID string) error 
 
 // Stop 紧急停止执行中的运行：写下停止请求，节点在下一次上报时得知。执行类运行被停止后可能已完成一部分。
 func (uc *RunUsecase) Stop(ctx context.Context, userID, runID string) error {
+	run, err := uc.requireRunWrite(ctx, userID, runID)
+	if err != nil {
+		return err
+	}
 	return uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
-		run, err := uc.k.Runs.Get(ctx, runID)
-		if err != nil {
-			return err
-		}
 		ok, err := uc.k.Runs.RequestStop(ctx, tx, runID, userID)
 		if err != nil {
 			return err

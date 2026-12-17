@@ -139,3 +139,16 @@ func (r *runnerRepo) SetToken(ctx context.Context, tx txrun.Tx, id string, token
 	}
 	return nil
 }
+
+// Summary implements biz.RunnerRepo。在线窗口与列表页同一口径（最近 45 秒内有心跳）。
+func (r *runnerRepo) Summary(ctx context.Context) (biz.RunnerSummary, error) {
+	var out biz.RunnerSummary
+	err := queryer(ctx, r.data).QueryRow(ctx,
+		`SELECT count(*), count(*) FILTER (WHERE last_seen > now() - make_interval(secs => $1::float8))
+		   FROM provision_runner WHERE delete_time IS NULL AND enabled`, biz.RunnerOnlineWindow.Seconds(),
+	).Scan(&out.Registered, &out.Online)
+	if err != nil {
+		return biz.RunnerSummary{}, fmt.Errorf("summarize provision runners: %w", err)
+	}
+	return out, nil
+}

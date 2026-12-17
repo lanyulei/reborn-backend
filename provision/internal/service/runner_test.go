@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -81,6 +82,18 @@ type env struct {
 	srv    *httptest.Server
 	token  string
 	files  map[string]string
+
+	// connsMu / conns 正在处理请求的连接（ConnState：读到了请求字节、还没应答完）。并发闸的测试据此知道
+	// 补进去的请求已经到了服务端。
+	connsMu sync.Mutex
+	conns   map[net.Conn]bool
+}
+
+// busy 当前正在处理请求的连接数。
+func (e *env) busy() int {
+	e.connsMu.Lock()
+	defer e.connsMu.Unlock()
+	return len(e.conns)
 }
 
 func newEnv(t *testing.T) *env {
@@ -96,7 +109,19 @@ func newEnv(t *testing.T) *env {
 	for path, h := range svc.Routes() {
 		mux.HandleFunc(path, h)
 	}
-	e.srv = httptest.NewServer(mux)
+	e.srv = httptest.NewUnstartedServer(mux)
+	e.conns = map[net.Conn]bool{}
+	e.srv.Config.ConnState = func(c net.Conn, state http.ConnState) {
+		e.connsMu.Lock()
+		defer e.connsMu.Unlock()
+		switch state {
+		case http.StateActive:
+			e.conns[c] = true
+		case http.StateIdle, http.StateClosed, http.StateHijacked:
+			delete(e.conns, c)
+		}
+	}
+	e.srv.Start()
 	t.Cleanup(e.srv.Close)
 
 	token, hash, err := provisioncontract.NewRunnerToken(runnerID)
@@ -495,17 +520,48 @@ func TestHeavyGate(t *testing.T) {
 	hdr := stateHeaders(task)
 	e.states.entered = make(chan struct{}, 64)
 	e.states.release = make(chan struct{})
+	// 断言失败时也要让停在闸里的请求退出，否则 httptest.Server.Close 会一直等这些连接（整个包卡到超时）。
+	var once sync.Once
+	release := func() { once.Do(func() { close(e.states.release) }) }
+	t.Cleanup(release)
 
 	const inflight, queued = 4, 8
-	var wg sync.WaitGroup
-	codes := make(chan int, inflight+queued)
-	for range inflight + queued {
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		passed   int
+		rejected int
+	)
+	send := func() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			code, _ := e.call(http.MethodGet, provisioncontract.RunnerPathState, nil, hdr)
-			codes <- code
+			mu.Lock()
+			defer mu.Unlock()
+			switch code {
+			case http.StatusNoContent:
+				passed++
+			case http.StatusTooManyRequests:
+				rejected++
+			default:
+				t.Errorf("gated request = %d", code)
+			}
 		}()
+	}
+	// full 等在途与排队的请求都到了服务端（每个请求一条连接，正在处理中）。
+	busy := func() {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for e.busy() < inflight+queued {
+			if time.Now().After(deadline) {
+				t.Fatal("requests did not reach the server")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	for range inflight + queued {
+		send()
 	}
 	for range inflight {
 		select {
@@ -514,24 +570,27 @@ func TestHeavyGate(t *testing.T) {
 			t.Fatal("requests did not reach the handler")
 		}
 	}
-	// 等排队的 8 个都进了闸：此后再来的一律 429。探测请求带短超时——闸未满时它会排进去，超时即退出。
+	// 等排队的 8 个都进了闸：此后再来的一律 429。探测请求带短超时——闸未满时它会排进去，超时即退出、让出位置；
+	// 它也可能抢在某个排队请求前面（那个请求就拿到 429 退出），所以每探测掉一个就补一个排队请求。
 	deadline := time.Now().Add(10 * time.Second)
-	for e.probe(hdr) != http.StatusTooManyRequests {
+	for {
+		busy()
+		if e.probe(hdr) == http.StatusTooManyRequests {
+			break
+		}
 		if time.Now().After(deadline) {
 			t.Fatal("gate never filled")
 		}
+		send()
 	}
 	// 小请求不过闸。
 	if code, _ := e.post(provisioncontract.RunnerPathReport, provisioncontract.ReportRequest{RunID: task.RunID, LeaseToken: task.LeaseToken}); code != http.StatusOK {
 		t.Fatalf("report while the gate is full: %d", code)
 	}
-	close(e.states.release)
+	release()
 	wg.Wait()
-	close(codes)
-	for code := range codes {
-		if code != http.StatusNoContent && code != http.StatusTooManyRequests {
-			t.Fatalf("gated request = %d", code)
-		}
+	if passed < inflight {
+		t.Fatalf("only %d gated requests were served, want at least the %d in flight (rejected %d)", passed, inflight, rejected)
 	}
 }
 

@@ -88,7 +88,11 @@ func (uc *LaunchUsecase) launchOne(ctx context.Context, tx txrun.Tx, j *launchJo
 		if d.Finding != nil {
 			patch.Guard = append(slices.Clone(p.Guard), *d.Finding)
 		}
-		return uc.k.closePlan(ctx, tx, s, p, []string{pc.PlanApproved}, patch, actVoid, map[string]any{"source": "system"})
+		if err := uc.k.closePlan(ctx, tx, s, p, []string{pc.PlanApproved}, patch, actVoid, map[string]any{"source": "system"}); err != nil {
+			return err
+		}
+		// 已批准的计划被系统作废：通知申请人与栈负责人重新计划（设计 7.3 第 4 步）。
+		return uc.k.notify(ctx, tx, planVoidedNotice(uc.k.Site, s, p, pc.PlanVoid, d.Reason))
 	}
 	runID, err := idgen.NewID()
 	if err != nil {
@@ -98,10 +102,18 @@ func (uc *LaunchUsecase) launchOne(ctx context.Context, tx txrun.Tx, j *launchJo
 	if err != nil || !claimed {
 		return err
 	}
+	rev, err := uc.k.Revisions.Get(ctx, p.RevisionID)
+	if err != nil {
+		return err
+	}
+	version, err := uc.k.Versions.Get(ctx, rev.TemplateVersionID)
+	if err != nil {
+		return err
+	}
 	run := &Run{
 		ID: runID, StackID: s.ID, AccountID: s.AccountID, RevisionID: p.RevisionID, PlanID: p.ID, Kind: pc.RunApply,
 		Destroy: p.Destroy, BaseSerial: p.BaseSerial, RecoveryEpoch: p.RecoveryEpoch,
-		TimeoutS: int32(uc.k.Config.RunTimeout.Seconds()), Creator: p.Creator,
+		TimeoutS: uc.k.runTimeoutS(version), Creator: p.Creator,
 	}
 	if err := uc.k.Runs.Insert(ctx, tx, run); err != nil {
 		return err
@@ -166,8 +178,12 @@ func (uc *ExpireUsecase) Run(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			return uc.k.closePlan(ctx, tx, s, p, []string{pc.PlanPending, pc.PlanApproved},
-				PlanPatch{Status: pc.PlanExpired, VoidReason: "超过有效期"}, actExpire, map[string]any{"source": "system"})
+			const reason = "超过有效期"
+			if err := uc.k.closePlan(ctx, tx, s, p, []string{pc.PlanPending, pc.PlanApproved},
+				PlanPatch{Status: pc.PlanExpired, VoidReason: reason}, actExpire, map[string]any{"source": "system"}); err != nil {
+				return err
+			}
+			return uc.k.notify(ctx, tx, planVoidedNotice(uc.k.Site, s, p, pc.PlanExpired, reason))
 		})
 	if err != nil {
 		return plans, err

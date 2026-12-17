@@ -6,7 +6,7 @@
 #   runner  领取运行并在隔离环境里调用执行器（OpenTofu）。不连接数据库、不持有主密钥。
 #
 # 本地运行引擎（在 backend/provision 目录）：
-#   1. 数据库先迁移到 0184 及以后（backend/core: make migrate）。
+#   1. 数据库先迁移到最新（backend/core: make migrate；执行引擎要求至少 0187）。
 #   2. backend/.env 里配好 REBORN_DATA_DATABASE_SOURCE（见 backend/.env.example）
 #   3. 以及 REBORN_NOTIFY_MASTER_KEY（与 core 相同；启动时按指纹核对。engine 角色没有它不启动）
 #   4. SERVER_ROLES=engine go run ./cmd/provision -conf configs
@@ -21,16 +21,19 @@ server:
   roles: [engine]
   http:
     # 8010 core / 8020 通知管道 / 8030 CMDB / 8040 评估引擎 / 8050 作业；资源编排走 8100，只暴露 /healthz 与 /metrics。
-    addr: 0.0.0.0:8100
+    # 执行节点与引擎装在同一台机器时两种角色都会监听它：节点的环境变量 REBORN_SERVER_HTTP_ADDR 换一个回环地址上的端口。
+    addr: ${SERVER_HTTP_ADDR:0.0.0.0:8100}
     timeout: 5s
     # pprof: true     # 在同一监听上挂出 /debug/pprof/*（只应答本机回环地址）；缺省关闭
   runner:
     # 引擎面向执行节点的协议监听（仅 engine 角色）。该端口上传输节点接入令牌、云凭据明文与状态文件：
     # 生产环境配置证书，或在前面终结 TLS 并显式写 allow_plaintext: true；两者都没有则启动失败。
-    addr: 0.0.0.0:8101
+    addr: ${SERVER_RUNNER_ADDR:0.0.0.0:8101}
     timeout: 60s
-    cert_file: ""
-    key_file: ""
+    # 部署时经环境变量注入（REBORN_SERVER_RUNNER_ADDR / _CERT_FILE / _KEY_FILE）：远端节点经不可信网络接入时配证书，
+    # 并把 addr 改成 0.0.0.0:8101；节点与引擎同机时保持明文但只监听回环（127.0.0.1:8101）。
+    cert_file: ${SERVER_RUNNER_CERT_FILE:}
+    key_file: ${SERVER_RUNNER_KEY_FILE:}
     allow_plaintext: true   # 开发配置：本机明文；生产去掉这一行并配证书
 engine:
   lease: 60s                    # 运行租约（也是栈锁的租约）：节点失联超过它即判为结果未知，绝不重派
@@ -39,6 +42,7 @@ engine:
   adopt_interval: 5s            # 已批准采纳的未采纳状态写入为状态版本的轮询周期
   log_retention: 7776000s       # 运行日志与进度事件 90d；0s = 永久保留。状态版本不随它清理
   purge_interval: 3600s
+  parallelism: 10               # 单次运行内执行器对云接口的并发度；10 = 执行器缺省（不下发）。限流频繁时调低云账号的并发上限，不要调高它
 runner:
   engine_url: ${PROVISION_RUNNER_ENGINE_URL:}
   # export REBORN_PROVISION_RUNNER_TOKEN=...
@@ -48,9 +52,18 @@ runner:
   workdir: ${PROVISION_RUNNER_WORKDIR:}
   executor_path: ""             # 空 = 在 PATH 中查找 tofu
   allow_no_container: false     # 危险开关：true = 不用容器直接以子进程运行执行器（仅限开发）
-  container_runtime: ""
-  container_image: ""           # 按摘要固定（含 @sha256:）
-  ca_file: ""
+  # 容器隔离的取值由部署脚本经环境变量注入（REBORN_PROVISION_RUNNER_<大写字段名>，见 deploy/docs/configuration.md）。
+  container_runtime: ${PROVISION_RUNNER_CONTAINER_RUNTIME:}
+  container_image: ${PROVISION_RUNNER_CONTAINER_IMAGE:}           # 按摘要固定（含 @sha256:）；容器方式必填
+  container_network: ${PROVISION_RUNNER_CONTAINER_NETWORK:bridge}
+  container_memory: ${PROVISION_RUNNER_CONTAINER_MEMORY:2g}
+  container_pids_limit: 512
+  # 执行镜像里的 provider 文件系统镜像目录：设置后只从它安装 provider，不访问外网。
+  provider_mirror: ${PROVISION_RUNNER_PROVIDER_MIRROR:}
+  # 容器方式必填：容器能访问到的本机 IP（通常是容器网桥的网关地址，docker0 是 172.17.0.1）。
+  proxy_listen: ${PROVISION_RUNNER_PROXY_LISTEN:}
+  proxy_advertise: ${PROVISION_RUNNER_PROXY_ADVERTISE:}
+  ca_file: ${PROVISION_RUNNER_CA_FILE:}
   insecure_skip_verify: false
   poll_interval: 2s
   heartbeat_interval: 10s

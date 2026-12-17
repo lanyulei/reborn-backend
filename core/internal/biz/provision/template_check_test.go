@@ -40,6 +40,24 @@ func TestCheckTemplateVersion(t *testing.T) {
 		{"ok: heredoc containing a backend block as text", func(in *TemplateVersionInput) {
 			in.Files["main.tf"] += "locals {\n  doc = <<-EOT\n    terraform {\n      backend \"s3\" {}\n    }\n  EOT\n}\n"
 		}, true},
+		{"ok: run timeout at the lower bound", func(in *TemplateVersionInput) { in.RunTimeoutS = 60 }, true},
+		{"ok: run timeout at the upper bound", func(in *TemplateVersionInput) { in.RunTimeoutS = 86400 }, true},
+		{"run timeout too short", func(in *TemplateVersionInput) { in.RunTimeoutS = 59 }, false},
+		{"run timeout too long", func(in *TemplateVersionInput) { in.RunTimeoutS = 86401 }, false},
+		{"run timeout negative", func(in *TemplateVersionInput) { in.RunTimeoutS = -1 }, false},
+		{"ok: moved block", func(in *TemplateVersionInput) {
+			in.Files["main.tf"] += "moved {\n  from = x_net.a\n  to   = x_net.b\n}\n"
+		}, true},
+		{"import block", func(in *TemplateVersionInput) {
+			in.Files["main.tf"] += "import {\n  to = x_net.a\n  id = \"i-1\"\n}\n"
+		}, false},
+		{"removed block in a module", func(in *TemplateVersionInput) {
+			in.Files["main.tf"] += "module \"net\" {\n  source = \"./modules/net\"\n}\n"
+			in.Files["modules/net/main.tf"] = "removed {\n  from = x_net.a\n}\n"
+		}, false},
+		{"ok: an attribute named import inside a resource", func(in *TemplateVersionInput) {
+			in.Files["main.tf"] += "resource \"x_net\" \"imp\" {\n  import = true\n  moved  = \"no\"\n}\n"
+		}, true},
 		{"bad label", func(in *TemplateVersionInput) { in.Label = "v 1" }, false},
 		{"no files", func(in *TemplateVersionInput) { in.Files = nil }, false},
 		{"no root .tf", func(in *TemplateVersionInput) {

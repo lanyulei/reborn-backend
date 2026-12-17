@@ -371,3 +371,11 @@ type AlertProbe interface {
 	// FiringSince 返回条数与最严重一条的规则名；没有返回 (0, "", nil)。
 	FiringSince(ctx context.Context, ref AlertAppRef, since time.Time) (count int, top string, err error)
 }
+
+// ProjectUsage 资源编排域对交付项目的占用（组合根以 provision 域适配；cicd 不 import 它）：资源栈归属交付项目，
+// 删除项目前要在删除事务里核对项目下还有没有资源栈——删了项目，这些栈就没有归属，除管理员外谁都看不到。
+// 调用发生在删除项目的事务里：传入的 ctx 携带事务句柄，实现在同一事务里计数。
+type ProjectUsage interface {
+	// CountInProject 归属在这个交付项目下、未删除的资源栈个数。
+	CountInProject(ctx context.Context, projectID string) (int64, error)
+}

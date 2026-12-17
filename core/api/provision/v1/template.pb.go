@@ -378,7 +378,9 @@ type ProvisionTemplateVersion struct {
 	// create_time 创建时间。
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	// create_user 创建人用户 ID。
-	CreateUser    string `protobuf:"bytes,11,opt,name=create_user,json=createUser,proto3" json:"create_user,omitempty"`
+	CreateUser string `protobuf:"bytes,11,opt,name=create_user,json=createUser,proto3" json:"create_user,omitempty"`
+	// run_timeout_s 这一版模板的运行最长时限（秒）；0 = 沿用平台配置 provision.run_timeout。
+	RunTimeoutS   int32 `protobuf:"varint,12,opt,name=run_timeout_s,json=runTimeoutS,proto3" json:"run_timeout_s,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -488,6 +490,13 @@ func (x *ProvisionTemplateVersion) GetCreateUser() string {
 		return x.CreateUser
 	}
 	return ""
+}
+
+func (x *ProvisionTemplateVersion) GetRunTimeoutS() int32 {
+	if x != nil {
+		return x.RunTimeoutS
+	}
+	return 0
 }
 
 // ListProvisionTemplatesRequest 分页查询模板请求。
@@ -1014,8 +1023,11 @@ type CreateProvisionTemplateVersionRequest struct {
 	Providers []string `protobuf:"bytes,6,rep,name=providers,proto3" json:"providers,omitempty"`
 	// protected_types 本模板额外登记的有状态资源类型，至多 100 个。
 	ProtectedTypes []string `protobuf:"bytes,7,rep,name=protected_types,json=protectedTypes,proto3" json:"protected_types,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// run_timeout_s 这一版模板的运行最长时限（秒）：0 = 沿用平台配置 provision.run_timeout，否则 60 到 86400。
+	// 到时节点先向执行器发中断、等收尾，不直接杀进程；临时凭据的有效期也按它申请。
+	RunTimeoutS   int32 `protobuf:"varint,8,opt,name=run_timeout_s,json=runTimeoutS,proto3" json:"run_timeout_s,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateProvisionTemplateVersionRequest) Reset() {
@@ -1097,11 +1109,20 @@ func (x *CreateProvisionTemplateVersionRequest) GetProtectedTypes() []string {
 	return nil
 }
 
+func (x *CreateProvisionTemplateVersionRequest) GetRunTimeoutS() int32 {
+	if x != nil {
+		return x.RunTimeoutS
+	}
+	return 0
+}
+
 // CreateProvisionTemplateVersionResponse 登记模板版本响应。
 type CreateProvisionTemplateVersionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// version 新登记的版本（不含文件内容）。
-	Version       *ProvisionTemplateVersion `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	Version *ProvisionTemplateVersion `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	// warnings 登记时的提醒（不阻断登记）：有状态资源用了按序号展开的写法、删除保护写成了关闭。
+	Warnings      []*ProvisionTemplateWarning `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1139,6 +1160,13 @@ func (*CreateProvisionTemplateVersionResponse) Descriptor() ([]byte, []int) {
 func (x *CreateProvisionTemplateVersionResponse) GetVersion() *ProvisionTemplateVersion {
 	if x != nil {
 		return x.Version
+	}
+	return nil
+}
+
+func (x *CreateProvisionTemplateVersionResponse) GetWarnings() []*ProvisionTemplateWarning {
+	if x != nil {
+		return x.Warnings
 	}
 	return nil
 }
@@ -1312,7 +1340,9 @@ func (x *GetProvisionTemplateVersionRequest) GetId() string {
 type GetProvisionTemplateVersionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// version 模板版本（含文件内容）。
-	Version       *ProvisionTemplateVersion `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	Version *ProvisionTemplateVersion `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	// warnings 登记时的提醒，与登记时给出的相同。
+	Warnings      []*ProvisionTemplateWarning `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1354,6 +1384,87 @@ func (x *GetProvisionTemplateVersionResponse) GetVersion() *ProvisionTemplateVer
 	return nil
 }
 
+func (x *GetProvisionTemplateVersionResponse) GetWarnings() []*ProvisionTemplateWarning {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+// ProvisionTemplateWarning 模板版本的提醒（不阻断登记；按模板文件与有状态资源类型清单算出，随查询返回）。
+type ProvisionTemplateWarning struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// code 提醒的种类：count_indexed_stateful 有状态资源用了按序号展开的写法、
+	// deletion_guard_off 有状态资源的删除保护写成了关闭。
+	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	// address 涉及的资源地址。
+	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	// detail 补充说明：删除保护的提醒写属性名。
+	Detail string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	// file 资源所在的模板文件（在子模块里时才有；根目录的为空）。
+	File          string `protobuf:"bytes,4,opt,name=file,proto3" json:"file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionTemplateWarning) Reset() {
+	*x = ProvisionTemplateWarning{}
+	mi := &file_provision_v1_template_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionTemplateWarning) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionTemplateWarning) ProtoMessage() {}
+
+func (x *ProvisionTemplateWarning) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionTemplateWarning.ProtoReflect.Descriptor instead.
+func (*ProvisionTemplateWarning) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ProvisionTemplateWarning) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *ProvisionTemplateWarning) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *ProvisionTemplateWarning) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *ProvisionTemplateWarning) GetFile() string {
+	if x != nil {
+		return x.File
+	}
+	return ""
+}
+
 var File_provision_v1_template_proto protoreflect.FileDescriptor
 
 const file_provision_v1_template_proto_rawDesc = "" +
@@ -1385,7 +1496,7 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\tsensitive\x18\x06 \x01(\bR\tsensitive\x12\x1c\n" +
 	"\timmutable\x18\a \x01(\bR\timmutable\x12-\n" +
 	"\rdefault_value\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\x80@R\fdefaultValue\x12I\n" +
-	"\aoptions\x18\t \x03(\v2%.provision.v1.ProvisionVariableOptionB\b\xbaH\x05\x92\x01\x02\x10dR\aoptions\"\xff\x03\n" +
+	"\aoptions\x18\t \x03(\v2%.provision.v1.ProvisionVariableOptionB\b\xbaH\x05\x92\x01\x02\x10dR\aoptions\"\xa3\x04\n" +
 	"\x18ProvisionTemplateVersion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vtemplate_id\x18\x02 \x01(\tR\n" +
@@ -1401,7 +1512,8 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12\x1f\n" +
 	"\vcreate_user\x18\v \x01(\tR\n" +
-	"createUser\x1a8\n" +
+	"createUser\x12\"\n" +
+	"\rrun_timeout_s\x18\f \x01(\x05R\vrunTimeoutS\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -1433,7 +1545,7 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\btemplate\x18\x01 \x01(\v2\x1f.provision.v1.ProvisionTemplateR\btemplate\":\n" +
 	"\x1eDeleteProvisionTemplateRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"!\n" +
-	"\x1fDeleteProvisionTemplateResponse\"\xc2\x04\n" +
+	"\x1fDeleteProvisionTemplateResponse\"\xf3\x04\n" +
 	"%CreateProvisionTemplateVersionRequest\x12)\n" +
 	"\vtemplate_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\n" +
 	"templateId\x12>\n" +
@@ -1442,13 +1554,15 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\x05files\x18\x04 \x03(\v2>.provision.v1.CreateProvisionTemplateVersionRequest.FilesEntryB\x14\xbaH\x11\x9a\x01\x0e\b\x01\x10\xc8\x01\"\ar\x05\x10\x01\x18\xff\x01R\x05files\x12G\n" +
 	"\tvariables\x18\x05 \x03(\v2\x1f.provision.v1.ProvisionVariableB\b\xbaH\x05\x92\x01\x02\x10dR\tvariables\x12Q\n" +
 	"\tproviders\x18\x06 \x03(\tB3\xbaH0\x92\x01-\b\x01\x10\x14\"'r%2#^[a-z0-9.-]+/[a-z0-9-]+/[a-z0-9-]+$R\tproviders\x12N\n" +
-	"\x0fprotected_types\x18\a \x03(\tB%\xbaH\"\x92\x01\x1f\x10d\"\x1br\x192\x17^[a-z][a-z0-9_]{1,127}$R\x0eprotectedTypes\x1a8\n" +
+	"\x0fprotected_types\x18\a \x03(\tB%\xbaH\"\x92\x01\x1f\x10d\"\x1br\x192\x17^[a-z][a-z0-9_]{1,127}$R\x0eprotectedTypes\x12/\n" +
+	"\rrun_timeout_s\x18\b \x01(\x05B\v\xbaH\b\x1a\x06\x18\x80\xa3\x05(\x00R\vrunTimeoutS\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"j\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xae\x01\n" +
 	"&CreateProvisionTemplateVersionResponse\x12@\n" +
-	"\aversion\x18\x01 \x01(\v2&.provision.v1.ProvisionTemplateVersionR\aversion\"\x96\x01\n" +
+	"\aversion\x18\x01 \x01(\v2&.provision.v1.ProvisionTemplateVersionR\aversion\x12B\n" +
+	"\bwarnings\x18\x02 \x03(\v2&.provision.v1.ProvisionTemplateWarningR\bwarnings\"\x96\x01\n" +
 	"$ListProvisionTemplateVersionsRequest\x12)\n" +
 	"\vtemplate_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\n" +
 	"templateId\x12\x1b\n" +
@@ -1458,9 +1572,15 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2&.provision.v1.ProvisionTemplateVersionR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\">\n" +
 	"\"GetProvisionTemplateVersionRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"g\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\xab\x01\n" +
 	"#GetProvisionTemplateVersionResponse\x12@\n" +
-	"\aversion\x18\x01 \x01(\v2&.provision.v1.ProvisionTemplateVersionR\aversion2\xcb\x0e\n" +
+	"\aversion\x18\x01 \x01(\v2&.provision.v1.ProvisionTemplateVersionR\aversion\x12B\n" +
+	"\bwarnings\x18\x02 \x03(\v2&.provision.v1.ProvisionTemplateWarningR\bwarnings\"t\n" +
+	"\x18ProvisionTemplateWarning\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x12\n" +
+	"\x04file\x18\x04 \x01(\tR\x04file2\xcb\x0e\n" +
 	"\x18ProvisionTemplateService\x12\xc8\x01\n" +
 	"\x16ListProvisionTemplates\x12+.provision.v1.ListProvisionTemplatesRequest\x1a,.provision.v1.ListProvisionTemplatesResponse\"S\xc2\xf3\x18\x12查询资源模板\xca\xf3\x18\x17provision.template.list\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/provision/template\x12\xc6\x01\n" +
 	"\x14GetProvisionTemplate\x12).provision.v1.GetProvisionTemplateRequest\x1a*.provision.v1.GetProvisionTemplateResponse\"W\xc2\xf3\x18\x12查看资源模板\xca\xf3\x18\x16provision.template.get\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/provision/template/{id}\x12\xd4\x01\n" +
@@ -1483,7 +1603,7 @@ func file_provision_v1_template_proto_rawDescGZIP() []byte {
 	return file_provision_v1_template_proto_rawDescData
 }
 
-var file_provision_v1_template_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_provision_v1_template_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_provision_v1_template_proto_goTypes = []any{
 	(*ProvisionTemplateSpec)(nil),                  // 0: provision.v1.ProvisionTemplateSpec
 	(*ProvisionTemplate)(nil),                      // 1: provision.v1.ProvisionTemplate
@@ -1506,50 +1626,53 @@ var file_provision_v1_template_proto_goTypes = []any{
 	(*ListProvisionTemplateVersionsResponse)(nil),  // 18: provision.v1.ListProvisionTemplateVersionsResponse
 	(*GetProvisionTemplateVersionRequest)(nil),     // 19: provision.v1.GetProvisionTemplateVersionRequest
 	(*GetProvisionTemplateVersionResponse)(nil),    // 20: provision.v1.GetProvisionTemplateVersionResponse
-	nil,                           // 21: provision.v1.ProvisionTemplateVersion.FilesEntry
-	nil,                           // 22: provision.v1.CreateProvisionTemplateVersionRequest.FilesEntry
-	(*timestamppb.Timestamp)(nil), // 23: google.protobuf.Timestamp
+	(*ProvisionTemplateWarning)(nil),               // 21: provision.v1.ProvisionTemplateWarning
+	nil,                                            // 22: provision.v1.ProvisionTemplateVersion.FilesEntry
+	nil,                                            // 23: provision.v1.CreateProvisionTemplateVersionRequest.FilesEntry
+	(*timestamppb.Timestamp)(nil),                  // 24: google.protobuf.Timestamp
 }
 var file_provision_v1_template_proto_depIdxs = []int32{
 	0,  // 0: provision.v1.ProvisionTemplate.spec:type_name -> provision.v1.ProvisionTemplateSpec
-	23, // 1: provision.v1.ProvisionTemplate.create_time:type_name -> google.protobuf.Timestamp
-	23, // 2: provision.v1.ProvisionTemplate.update_time:type_name -> google.protobuf.Timestamp
+	24, // 1: provision.v1.ProvisionTemplate.create_time:type_name -> google.protobuf.Timestamp
+	24, // 2: provision.v1.ProvisionTemplate.update_time:type_name -> google.protobuf.Timestamp
 	2,  // 3: provision.v1.ProvisionVariable.options:type_name -> provision.v1.ProvisionVariableOption
-	21, // 4: provision.v1.ProvisionTemplateVersion.files:type_name -> provision.v1.ProvisionTemplateVersion.FilesEntry
+	22, // 4: provision.v1.ProvisionTemplateVersion.files:type_name -> provision.v1.ProvisionTemplateVersion.FilesEntry
 	3,  // 5: provision.v1.ProvisionTemplateVersion.variables:type_name -> provision.v1.ProvisionVariable
-	23, // 6: provision.v1.ProvisionTemplateVersion.create_time:type_name -> google.protobuf.Timestamp
+	24, // 6: provision.v1.ProvisionTemplateVersion.create_time:type_name -> google.protobuf.Timestamp
 	1,  // 7: provision.v1.ListProvisionTemplatesResponse.items:type_name -> provision.v1.ProvisionTemplate
 	1,  // 8: provision.v1.GetProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
 	0,  // 9: provision.v1.CreateProvisionTemplateRequest.spec:type_name -> provision.v1.ProvisionTemplateSpec
 	1,  // 10: provision.v1.CreateProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
 	0,  // 11: provision.v1.UpdateProvisionTemplateRequest.spec:type_name -> provision.v1.ProvisionTemplateSpec
 	1,  // 12: provision.v1.UpdateProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
-	22, // 13: provision.v1.CreateProvisionTemplateVersionRequest.files:type_name -> provision.v1.CreateProvisionTemplateVersionRequest.FilesEntry
+	23, // 13: provision.v1.CreateProvisionTemplateVersionRequest.files:type_name -> provision.v1.CreateProvisionTemplateVersionRequest.FilesEntry
 	3,  // 14: provision.v1.CreateProvisionTemplateVersionRequest.variables:type_name -> provision.v1.ProvisionVariable
 	4,  // 15: provision.v1.CreateProvisionTemplateVersionResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
-	4,  // 16: provision.v1.ListProvisionTemplateVersionsResponse.items:type_name -> provision.v1.ProvisionTemplateVersion
-	4,  // 17: provision.v1.GetProvisionTemplateVersionResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
-	5,  // 18: provision.v1.ProvisionTemplateService.ListProvisionTemplates:input_type -> provision.v1.ListProvisionTemplatesRequest
-	7,  // 19: provision.v1.ProvisionTemplateService.GetProvisionTemplate:input_type -> provision.v1.GetProvisionTemplateRequest
-	9,  // 20: provision.v1.ProvisionTemplateService.CreateProvisionTemplate:input_type -> provision.v1.CreateProvisionTemplateRequest
-	11, // 21: provision.v1.ProvisionTemplateService.UpdateProvisionTemplate:input_type -> provision.v1.UpdateProvisionTemplateRequest
-	13, // 22: provision.v1.ProvisionTemplateService.DeleteProvisionTemplate:input_type -> provision.v1.DeleteProvisionTemplateRequest
-	15, // 23: provision.v1.ProvisionTemplateService.CreateProvisionTemplateVersion:input_type -> provision.v1.CreateProvisionTemplateVersionRequest
-	17, // 24: provision.v1.ProvisionTemplateService.ListProvisionTemplateVersions:input_type -> provision.v1.ListProvisionTemplateVersionsRequest
-	19, // 25: provision.v1.ProvisionTemplateService.GetProvisionTemplateVersion:input_type -> provision.v1.GetProvisionTemplateVersionRequest
-	6,  // 26: provision.v1.ProvisionTemplateService.ListProvisionTemplates:output_type -> provision.v1.ListProvisionTemplatesResponse
-	8,  // 27: provision.v1.ProvisionTemplateService.GetProvisionTemplate:output_type -> provision.v1.GetProvisionTemplateResponse
-	10, // 28: provision.v1.ProvisionTemplateService.CreateProvisionTemplate:output_type -> provision.v1.CreateProvisionTemplateResponse
-	12, // 29: provision.v1.ProvisionTemplateService.UpdateProvisionTemplate:output_type -> provision.v1.UpdateProvisionTemplateResponse
-	14, // 30: provision.v1.ProvisionTemplateService.DeleteProvisionTemplate:output_type -> provision.v1.DeleteProvisionTemplateResponse
-	16, // 31: provision.v1.ProvisionTemplateService.CreateProvisionTemplateVersion:output_type -> provision.v1.CreateProvisionTemplateVersionResponse
-	18, // 32: provision.v1.ProvisionTemplateService.ListProvisionTemplateVersions:output_type -> provision.v1.ListProvisionTemplateVersionsResponse
-	20, // 33: provision.v1.ProvisionTemplateService.GetProvisionTemplateVersion:output_type -> provision.v1.GetProvisionTemplateVersionResponse
-	26, // [26:34] is the sub-list for method output_type
-	18, // [18:26] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	21, // 16: provision.v1.CreateProvisionTemplateVersionResponse.warnings:type_name -> provision.v1.ProvisionTemplateWarning
+	4,  // 17: provision.v1.ListProvisionTemplateVersionsResponse.items:type_name -> provision.v1.ProvisionTemplateVersion
+	4,  // 18: provision.v1.GetProvisionTemplateVersionResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
+	21, // 19: provision.v1.GetProvisionTemplateVersionResponse.warnings:type_name -> provision.v1.ProvisionTemplateWarning
+	5,  // 20: provision.v1.ProvisionTemplateService.ListProvisionTemplates:input_type -> provision.v1.ListProvisionTemplatesRequest
+	7,  // 21: provision.v1.ProvisionTemplateService.GetProvisionTemplate:input_type -> provision.v1.GetProvisionTemplateRequest
+	9,  // 22: provision.v1.ProvisionTemplateService.CreateProvisionTemplate:input_type -> provision.v1.CreateProvisionTemplateRequest
+	11, // 23: provision.v1.ProvisionTemplateService.UpdateProvisionTemplate:input_type -> provision.v1.UpdateProvisionTemplateRequest
+	13, // 24: provision.v1.ProvisionTemplateService.DeleteProvisionTemplate:input_type -> provision.v1.DeleteProvisionTemplateRequest
+	15, // 25: provision.v1.ProvisionTemplateService.CreateProvisionTemplateVersion:input_type -> provision.v1.CreateProvisionTemplateVersionRequest
+	17, // 26: provision.v1.ProvisionTemplateService.ListProvisionTemplateVersions:input_type -> provision.v1.ListProvisionTemplateVersionsRequest
+	19, // 27: provision.v1.ProvisionTemplateService.GetProvisionTemplateVersion:input_type -> provision.v1.GetProvisionTemplateVersionRequest
+	6,  // 28: provision.v1.ProvisionTemplateService.ListProvisionTemplates:output_type -> provision.v1.ListProvisionTemplatesResponse
+	8,  // 29: provision.v1.ProvisionTemplateService.GetProvisionTemplate:output_type -> provision.v1.GetProvisionTemplateResponse
+	10, // 30: provision.v1.ProvisionTemplateService.CreateProvisionTemplate:output_type -> provision.v1.CreateProvisionTemplateResponse
+	12, // 31: provision.v1.ProvisionTemplateService.UpdateProvisionTemplate:output_type -> provision.v1.UpdateProvisionTemplateResponse
+	14, // 32: provision.v1.ProvisionTemplateService.DeleteProvisionTemplate:output_type -> provision.v1.DeleteProvisionTemplateResponse
+	16, // 33: provision.v1.ProvisionTemplateService.CreateProvisionTemplateVersion:output_type -> provision.v1.CreateProvisionTemplateVersionResponse
+	18, // 34: provision.v1.ProvisionTemplateService.ListProvisionTemplateVersions:output_type -> provision.v1.ListProvisionTemplateVersionsResponse
+	20, // 35: provision.v1.ProvisionTemplateService.GetProvisionTemplateVersion:output_type -> provision.v1.GetProvisionTemplateVersionResponse
+	28, // [28:36] is the sub-list for method output_type
+	20, // [20:28] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_template_proto_init() }
@@ -1564,7 +1687,7 @@ func file_provision_v1_template_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_template_proto_rawDesc), len(file_provision_v1_template_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

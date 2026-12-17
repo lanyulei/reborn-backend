@@ -69,7 +69,7 @@ func toProtoVariables(in []pc.Variable) []*v1.ProvisionVariable {
 func toProtoTemplateVersion(v *biz.TemplateVersion) *v1.ProvisionTemplateVersion {
 	return &v1.ProvisionTemplateVersion{
 		Id: v.ID, TemplateId: v.TemplateID, Label: v.Label, Note: v.Note, Files: v.Files, FilesSha256: v.FilesSHA256,
-		Variables: toProtoVariables(v.Variables), Providers: v.Providers, ProtectedTypes: v.ProtectedTypes,
+		Variables: toProtoVariables(v.Variables), Providers: v.Providers, ProtectedTypes: v.ProtectedTypes, RunTimeoutS: v.RunTimeoutS,
 		CreateTime: timestamppb.New(v.CreateTime), CreateUser: v.CreateUser,
 	}
 }
@@ -140,14 +140,14 @@ func (s *TemplateService) CreateProvisionTemplateVersion(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.uc.CreateVersion(ctx, userID, req.GetTemplateId(), biz.TemplateVersionInput{
+	v, warnings, err := s.uc.CreateVersion(ctx, userID, req.GetTemplateId(), biz.TemplateVersionInput{
 		Label: req.GetLabel(), Note: req.GetNote(), Files: req.GetFiles(), Variables: toVariables(req.GetVariables()),
-		Providers: req.GetProviders(), ProtectedTypes: req.GetProtectedTypes(),
+		Providers: req.GetProviders(), ProtectedTypes: req.GetProtectedTypes(), RunTimeoutS: req.GetRunTimeoutS(),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &v1.CreateProvisionTemplateVersionResponse{Version: toProtoTemplateVersion(v)}, nil
+	return &v1.CreateProvisionTemplateVersionResponse{Version: toProtoTemplateVersion(v), Warnings: toProtoWarnings(warnings)}, nil
 }
 
 // ListProvisionTemplateVersions implements proto ProvisionTemplateService/ListProvisionTemplateVersions（不含文件内容）。
@@ -165,9 +165,18 @@ func (s *TemplateService) ListProvisionTemplateVersions(ctx context.Context, req
 
 // GetProvisionTemplateVersion implements proto ProvisionTemplateService/GetProvisionTemplateVersion.
 func (s *TemplateService) GetProvisionTemplateVersion(ctx context.Context, req *v1.GetProvisionTemplateVersionRequest) (*v1.GetProvisionTemplateVersionResponse, error) {
-	v, err := s.uc.GetVersion(ctx, req.GetId())
+	v, warnings, err := s.uc.GetVersion(ctx, req.GetId())
 	if err != nil {
 		return nil, err
 	}
-	return &v1.GetProvisionTemplateVersionResponse{Version: toProtoTemplateVersion(v)}, nil
+	return &v1.GetProvisionTemplateVersionResponse{Version: toProtoTemplateVersion(v), Warnings: toProtoWarnings(warnings)}, nil
+}
+
+// toProtoWarnings 模板版本登记时的提醒。
+func toProtoWarnings(in []biz.TemplateWarning) []*v1.ProvisionTemplateWarning {
+	out := make([]*v1.ProvisionTemplateWarning, 0, len(in))
+	for _, w := range in {
+		out = append(out, &v1.ProvisionTemplateWarning{Code: w.Code, Address: w.Address, Detail: w.Detail, File: w.File})
+	}
+	return out
 }

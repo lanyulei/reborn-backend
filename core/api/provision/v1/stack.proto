@@ -89,11 +89,56 @@ service ProvisionStackService {
     option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/state-version"};
     option (system.v1.title) = "查询资源栈状态版本";
   }
+  // ListProvisionStateRestores 分页查询栈的状态版本恢复申请。
+  rpc ListProvisionStateRestores(ListProvisionStateRestoresRequest) returns (ListProvisionStateRestoresResponse) {
+    option (system.v1.perm) = "provision.stack.list_state_restores";
+    option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/state-restore"};
+    option (system.v1.title) = "查询状态版本恢复申请";
+  }
+  // RequestProvisionStateRestore 申请把栈的状态恢复到某个旧的状态版本。高危：须另一人批准；一个栈同一时刻至多一份
+  // 未了结的申请。
+  rpc RequestProvisionStateRestore(RequestProvisionStateRestoreRequest) returns (RequestProvisionStateRestoreResponse) {
+    option (system.v1.perm) = "provision.stack.request_state_restore";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/state-restore"
+      body: "*"
+    };
+    option (system.v1.title) = "申请恢复状态版本";
+  }
+  // ApproveProvisionStateRestore 批准恢复申请：申请人不能批准，须原样输入栈名称，栈不能有在途运行。批准后栈的当前
+  // 计划作废、栈进入「需要核对」，由执行引擎把旧版本写成新的状态版本；恢复完成之前不接受新的运行。
+  rpc ApproveProvisionStateRestore(ApproveProvisionStateRestoreRequest) returns (ApproveProvisionStateRestoreResponse) {
+    option (system.v1.perm) = "provision.stack.approve_state_restore";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/state-restore/{id}:approve"
+      body: "*"
+    };
+    option (system.v1.title) = "批准恢复状态版本";
+  }
+  // RejectProvisionStateRestore 驳回待审批的恢复申请，或取消已批准、尚未恢复的申请。
+  rpc RejectProvisionStateRestore(RejectProvisionStateRestoreRequest) returns (RejectProvisionStateRestoreResponse) {
+    option (system.v1.perm) = "provision.stack.reject_state_restore";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/state-restore/{id}:reject"
+      body: "*"
+    };
+    option (system.v1.title) = "驳回恢复状态版本";
+  }
   // GetProvisionStackOutputs 栈当前状态的输出值；敏感输出不返回取值。
   rpc GetProvisionStackOutputs(GetProvisionStackOutputsRequest) returns (GetProvisionStackOutputsResponse) {
     option (system.v1.perm) = "provision.stack.get_outputs";
     option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/outputs"};
     option (system.v1.title) = "查看资源栈输出";
+  }
+  // ListProvisionProjects 当前用户可用的交付项目（至少具备查看档；超级管理员是全部未删除的）：新建、编辑资源栈时选归属用。
+  // 不分页（至多返回 500 个，按名称排序）。
+  rpc ListProvisionProjects(ListProvisionProjectsRequest) returns (ListProvisionProjectsResponse) {
+    option (system.v1.perm) = "provision.stack.list_projects";
+    option (google.api.http) = {get: "/api/v1/provision/project"};
+    option (system.v1.title) = "查询可归属的交付项目";
   }
 }
 
@@ -206,6 +251,10 @@ message ProvisionStack {
   string template_name = 26;
   // account_name 云账号名称。
   string account_name = 27;
+  // project_id 归属的交付项目；没有归属项目为空（有菜单权限的人都能看到）。
+  string project_id = 28;
+  // project_name 交付项目名称；没有归属项目或取不到为空。
+  string project_name = 29;
 }
 
 // ListProvisionStacksRequest 分页查询栈请求。
@@ -234,6 +283,11 @@ message ListProvisionStacksRequest {
       "destroyed"
     ]
   }];
+  // project_id 按归属的交付项目筛选，可选。
+  optional string project_id = 7 [(buf.validate.field).string.max_len = 36];
+  // no_project 只列没有归属项目的栈，可选；为真时不看 project_id（查询串里的空值到不了接口层，
+  // 「没有归属项目」要单独给一个开关，不能靠 project_id 传空串）。
+  bool no_project = 8;
 }
 
 // ListProvisionStacksResponse 分页查询栈响应。
@@ -258,6 +312,10 @@ message GetProvisionStackResponse {
   ProvisionRevision latest_revision = 2;
   // references 当前登记的跨栈引用。
   repeated ProvisionReference references = 3;
+  // stale_references 引用的下层栈输出在修订固化之后变了的变量名：要重新保存配置取到新值，再重新生成计划。
+  repeated string stale_references = 4;
+  // referenced_by 引用了本栈输出的上层栈。
+  repeated ProvisionReferenceTo referenced_by = 5;
 }
 
 // CreateProvisionStackRequest 新建栈请求。
@@ -323,6 +381,8 @@ message CreateProvisionStackRequest {
   repeated ProvisionReference references = 14 [(buf.validate.field).repeated.max_items = 50];
   // note 变更说明，可选。
   string note = 15 [(buf.validate.field).string.max_len = 255];
+  // project_id 归属的交付项目，可选：不填 = 没有归属项目。须是本人可用的交付项目，见 ListProvisionProjects。
+  optional string project_id = 16 [(buf.validate.field).string.uuid = true];
 }
 
 // CreateProvisionStackResponse 新建栈响应。
@@ -354,6 +414,8 @@ message UpdateProvisionStackRequest {
   bool destroy_protect = 6;
   // version 乐观锁版本号，须与当前一致。
   int32 version = 7 [(buf.validate.field).int32.gte = 1];
+  // project_id 变更归属的交付项目，可选：不传 = 不改；传空串 = 改为没有归属项目。须是本人可用的交付项目。
+  optional string project_id = 8;
 }
 
 // UpdateProvisionStackResponse 编辑栈响应。
@@ -531,6 +593,117 @@ message ListProvisionStateVersionsResponse {
   int64 total = 2;
 }
 
+// ProvisionStateRestore 状态版本恢复申请。
+message ProvisionStateRestore {
+  // id 唯一标识。
+  string id = 1;
+  // stack_id 所属栈。
+  string stack_id = 2;
+  // serial 要恢复到的状态版本的平台序号。
+  int64 serial = 3;
+  // sha256 申请时那个状态版本的摘要。
+  string sha256 = 4;
+  // status 状态：pending=待审批 approved=已批准、等执行引擎恢复 restored=已恢复 rejected=已驳回或取消 failed=恢复失败。
+  string status = 5;
+  // reason 申请理由。
+  string reason = 6;
+  // fail_reason 恢复失败的原因。
+  string fail_reason = 7;
+  // request_user 申请人用户 ID。
+  string request_user = 8;
+  // review_user 审批人（或取消人）用户 ID。
+  string review_user = 9;
+  // review_note 审批说明。
+  string review_note = 10;
+  // review_time 审批时间。
+  google.protobuf.Timestamp review_time = 11;
+  // result_serial 恢复后新写入的状态版本的平台序号；未恢复为 0。
+  int64 result_serial = 12;
+  // create_time 申请时间。
+  google.protobuf.Timestamp create_time = 13;
+  // done_time 恢复完成或失败的时间。
+  google.protobuf.Timestamp done_time = 14;
+}
+
+// ListProvisionStateRestoresRequest 查询状态版本恢复申请请求。
+message ListProvisionStateRestoresRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // page 页码，从 1 开始。
+  int64 page = 2 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+}
+
+// ListProvisionStateRestoresResponse 查询状态版本恢复申请响应。
+message ListProvisionStateRestoresResponse {
+  // items 当前页数据，新的在前。
+  repeated ProvisionStateRestore items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// RequestProvisionStateRestoreRequest 申请恢复状态版本请求。
+message RequestProvisionStateRestoreRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // serial 要恢复到的状态版本的平台序号，须早于栈当前的状态版本。
+  int64 serial = 2 [(buf.validate.field).int64.gte = 1];
+  // reason 申请理由，必填。
+  string reason = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// RequestProvisionStateRestoreResponse 申请恢复状态版本响应。
+message RequestProvisionStateRestoreResponse {
+  // restore 新建的恢复申请。
+  ProvisionStateRestore restore = 1;
+}
+
+// ApproveProvisionStateRestoreRequest 批准恢复状态版本请求。
+message ApproveProvisionStateRestoreRequest {
+  // id 恢复申请唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // note 审批说明，必填。
+  string note = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+  // confirm_name 须原样输入栈名称。
+  string confirm_name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+// ApproveProvisionStateRestoreResponse 批准恢复状态版本响应。
+message ApproveProvisionStateRestoreResponse {
+  // restore 审批后的恢复申请。
+  ProvisionStateRestore restore = 1;
+}
+
+// RejectProvisionStateRestoreRequest 驳回恢复状态版本请求。
+message RejectProvisionStateRestoreRequest {
+  // id 恢复申请唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // note 驳回或取消的说明，必填。
+  string note = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// RejectProvisionStateRestoreResponse 驳回恢复状态版本响应。
+message RejectProvisionStateRestoreResponse {
+  // restore 驳回后的恢复申请。
+  ProvisionStateRestore restore = 1;
+}
+
 // ProvisionOutput 栈的一个输出值。
 message ProvisionOutput {
   // name 输出名。
@@ -553,4 +726,36 @@ message GetProvisionStackOutputsResponse {
   int64 state_serial = 1;
   // outputs 输出值，按名称升序。
   repeated ProvisionOutput outputs = 2;
+}
+
+// 引用了本栈输出的上层栈（GetProvisionStackResponse.referenced_by）。
+message ProvisionReferenceTo {
+  // stack_id 上层栈。
+  string stack_id = 1;
+  // stack_name 上层栈名称。
+  string stack_name = 2;
+  // variable 注入到上层栈的变量名。
+  string variable = 3;
+  // output 本栈被引用的输出名。
+  string output = 4;
+}
+
+// ListProvisionProjectsRequest 查询可归属的交付项目。
+message ListProvisionProjectsRequest {
+  // keyword 名称模糊匹配，可选。
+  optional string keyword = 1 [(buf.validate.field).string.max_len = 64];
+}
+
+// ListProvisionProjectsResponse 可归属的交付项目。
+message ListProvisionProjectsResponse {
+  // items 当前用户可用的交付项目，按名称排序。
+  repeated ProvisionProject items = 1;
+}
+
+// ProvisionProject 一个交付项目。
+message ProvisionProject {
+  // id 交付项目唯一标识。
+  string id = 1;
+  // name 交付项目名称。
+  string name = 2;
 }

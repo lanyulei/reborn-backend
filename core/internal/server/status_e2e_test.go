@@ -70,8 +70,8 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatalf("decode %q: %v", body, err)
 	}
-	if len(got.Components) != 12 || len(got.Features) != 3 {
-		t.Fatalf("shape = %d components / %d features, want 12 / 3; body %q", len(got.Components), len(got.Features), body)
+	if len(got.Components) != 14 || len(got.Features) != 3 {
+		t.Fatalf("shape = %d components / %d features, want 14 / 3; body %q", len(got.Components), len(got.Features), body)
 	}
 	states := map[string]string{}
 	for _, c := range got.Components {
@@ -80,6 +80,8 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 	for name, want := range map[string]string{
 		"database": "ok/", "event_bus": "down/disconnected", "notify": "down/no_live_instance", "monitor": "ok/",
 		"k8s": "down/no_live_instance", "ai": "ok/",
+		// 资源编排：引擎按实例登记判定（测试里没有登记 → down）；执行节点的事实没查到 → unknown。
+		"provision": "down/no_live_instance", "provision_runner": "unknown/probe_failed",
 	} {
 		if states[name] != want {
 			t.Errorf("component %s = %q, want %q", name, states[name], want)

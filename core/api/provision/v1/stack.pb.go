@@ -363,7 +363,11 @@ type ProvisionStack struct {
 	// template_name 模板名称。
 	TemplateName string `protobuf:"bytes,26,opt,name=template_name,json=templateName,proto3" json:"template_name,omitempty"`
 	// account_name 云账号名称。
-	AccountName   string `protobuf:"bytes,27,opt,name=account_name,json=accountName,proto3" json:"account_name,omitempty"`
+	AccountName string `protobuf:"bytes,27,opt,name=account_name,json=accountName,proto3" json:"account_name,omitempty"`
+	// project_id 归属的交付项目；没有归属项目为空（有菜单权限的人都能看到）。
+	ProjectId string `protobuf:"bytes,28,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// project_name 交付项目名称；没有归属项目或取不到为空。
+	ProjectName   string `protobuf:"bytes,29,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -587,6 +591,20 @@ func (x *ProvisionStack) GetAccountName() string {
 	return ""
 }
 
+func (x *ProvisionStack) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ProvisionStack) GetProjectName() string {
+	if x != nil {
+		return x.ProjectName
+	}
+	return ""
+}
+
 // ListProvisionStacksRequest 分页查询栈请求。
 type ListProvisionStacksRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -601,7 +619,12 @@ type ListProvisionStacksRequest struct {
 	// template_id 按模板筛选，可选。
 	TemplateId *string `protobuf:"bytes,5,opt,name=template_id,json=templateId,proto3,oneof" json:"template_id,omitempty"`
 	// status 按状态筛选，可选。
-	Status        *string `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *string `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// project_id 按归属的交付项目筛选，可选。
+	ProjectId *string `protobuf:"bytes,7,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"`
+	// no_project 只列没有归属项目的栈，可选；为真时不看 project_id（查询串里的空值到不了接口层，
+	// 「没有归属项目」要单独给一个开关，不能靠 project_id 传空串）。
+	NoProject     bool `protobuf:"varint,8,opt,name=no_project,json=noProject,proto3" json:"no_project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -676,6 +699,20 @@ func (x *ListProvisionStacksRequest) GetStatus() string {
 		return *x.Status
 	}
 	return ""
+}
+
+func (x *ListProvisionStacksRequest) GetProjectId() string {
+	if x != nil && x.ProjectId != nil {
+		return *x.ProjectId
+	}
+	return ""
+}
+
+func (x *ListProvisionStacksRequest) GetNoProject() bool {
+	if x != nil {
+		return x.NoProject
+	}
+	return false
 }
 
 // ListProvisionStacksResponse 分页查询栈响应。
@@ -787,7 +824,11 @@ type GetProvisionStackResponse struct {
 	// latest_revision 最新的修订（下一次计划缺省用它）。
 	LatestRevision *ProvisionRevision `protobuf:"bytes,2,opt,name=latest_revision,json=latestRevision,proto3" json:"latest_revision,omitempty"`
 	// references 当前登记的跨栈引用。
-	References    []*ProvisionReference `protobuf:"bytes,3,rep,name=references,proto3" json:"references,omitempty"`
+	References []*ProvisionReference `protobuf:"bytes,3,rep,name=references,proto3" json:"references,omitempty"`
+	// stale_references 引用的下层栈输出在修订固化之后变了的变量名：要重新保存配置取到新值，再重新生成计划。
+	StaleReferences []string `protobuf:"bytes,4,rep,name=stale_references,json=staleReferences,proto3" json:"stale_references,omitempty"`
+	// referenced_by 引用了本栈输出的上层栈。
+	ReferencedBy  []*ProvisionReferenceTo `protobuf:"bytes,5,rep,name=referenced_by,json=referencedBy,proto3" json:"referenced_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -843,6 +884,20 @@ func (x *GetProvisionStackResponse) GetReferences() []*ProvisionReference {
 	return nil
 }
 
+func (x *GetProvisionStackResponse) GetStaleReferences() []string {
+	if x != nil {
+		return x.StaleReferences
+	}
+	return nil
+}
+
+func (x *GetProvisionStackResponse) GetReferencedBy() []*ProvisionReferenceTo {
+	if x != nil {
+		return x.ReferencedBy
+	}
+	return nil
+}
+
 // CreateProvisionStackRequest 新建栈请求。
 type CreateProvisionStackRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -875,7 +930,9 @@ type CreateProvisionStackRequest struct {
 	// references 跨栈引用，至多 50 条。
 	References []*ProvisionReference `protobuf:"bytes,14,rep,name=references,proto3" json:"references,omitempty"`
 	// note 变更说明，可选。
-	Note          string `protobuf:"bytes,15,opt,name=note,proto3" json:"note,omitempty"`
+	Note string `protobuf:"bytes,15,opt,name=note,proto3" json:"note,omitempty"`
+	// project_id 归属的交付项目，可选：不填 = 没有归属项目。须是本人可用的交付项目，见 ListProvisionProjects。
+	ProjectId     *string `protobuf:"bytes,16,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1015,6 +1072,13 @@ func (x *CreateProvisionStackRequest) GetNote() string {
 	return ""
 }
 
+func (x *CreateProvisionStackRequest) GetProjectId() string {
+	if x != nil && x.ProjectId != nil {
+		return *x.ProjectId
+	}
+	return ""
+}
+
 // CreateProvisionStackResponse 新建栈响应。
 type CreateProvisionStackResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1086,7 +1150,9 @@ type UpdateProvisionStackRequest struct {
 	// destroy_protect 「禁止销毁」开关；关闭时记下操作人，此人之后不能批准本栈的销毁许可。
 	DestroyProtect bool `protobuf:"varint,6,opt,name=destroy_protect,json=destroyProtect,proto3" json:"destroy_protect,omitempty"`
 	// version 乐观锁版本号，须与当前一致。
-	Version       int32 `protobuf:"varint,7,opt,name=version,proto3" json:"version,omitempty"`
+	Version int32 `protobuf:"varint,7,opt,name=version,proto3" json:"version,omitempty"`
+	// project_id 变更归属的交付项目，可选：不传 = 不改；传空串 = 改为没有归属项目。须是本人可用的交付项目。
+	ProjectId     *string `protobuf:"bytes,8,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1168,6 +1234,13 @@ func (x *UpdateProvisionStackRequest) GetVersion() int32 {
 		return x.Version
 	}
 	return 0
+}
+
+func (x *UpdateProvisionStackRequest) GetProjectId() string {
+	if x != nil && x.ProjectId != nil {
+		return *x.ProjectId
+	}
+	return ""
 }
 
 // UpdateProvisionStackResponse 编辑栈响应。
@@ -2104,6 +2177,609 @@ func (x *ListProvisionStateVersionsResponse) GetTotal() int64 {
 	return 0
 }
 
+// ProvisionStateRestore 状态版本恢复申请。
+type ProvisionStateRestore struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 唯一标识。
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// stack_id 所属栈。
+	StackId string `protobuf:"bytes,2,opt,name=stack_id,json=stackId,proto3" json:"stack_id,omitempty"`
+	// serial 要恢复到的状态版本的平台序号。
+	Serial int64 `protobuf:"varint,3,opt,name=serial,proto3" json:"serial,omitempty"`
+	// sha256 申请时那个状态版本的摘要。
+	Sha256 string `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// status 状态：pending=待审批 approved=已批准、等执行引擎恢复 restored=已恢复 rejected=已驳回或取消 failed=恢复失败。
+	Status string `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	// reason 申请理由。
+	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	// fail_reason 恢复失败的原因。
+	FailReason string `protobuf:"bytes,7,opt,name=fail_reason,json=failReason,proto3" json:"fail_reason,omitempty"`
+	// request_user 申请人用户 ID。
+	RequestUser string `protobuf:"bytes,8,opt,name=request_user,json=requestUser,proto3" json:"request_user,omitempty"`
+	// review_user 审批人（或取消人）用户 ID。
+	ReviewUser string `protobuf:"bytes,9,opt,name=review_user,json=reviewUser,proto3" json:"review_user,omitempty"`
+	// review_note 审批说明。
+	ReviewNote string `protobuf:"bytes,10,opt,name=review_note,json=reviewNote,proto3" json:"review_note,omitempty"`
+	// review_time 审批时间。
+	ReviewTime *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=review_time,json=reviewTime,proto3" json:"review_time,omitempty"`
+	// result_serial 恢复后新写入的状态版本的平台序号；未恢复为 0。
+	ResultSerial int64 `protobuf:"varint,12,opt,name=result_serial,json=resultSerial,proto3" json:"result_serial,omitempty"`
+	// create_time 申请时间。
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// done_time 恢复完成或失败的时间。
+	DoneTime      *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=done_time,json=doneTime,proto3" json:"done_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionStateRestore) Reset() {
+	*x = ProvisionStateRestore{}
+	mi := &file_provision_v1_stack_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionStateRestore) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionStateRestore) ProtoMessage() {}
+
+func (x *ProvisionStateRestore) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionStateRestore.ProtoReflect.Descriptor instead.
+func (*ProvisionStateRestore) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ProvisionStateRestore) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetStackId() string {
+	if x != nil {
+		return x.StackId
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetSerial() int64 {
+	if x != nil {
+		return x.Serial
+	}
+	return 0
+}
+
+func (x *ProvisionStateRestore) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetFailReason() string {
+	if x != nil {
+		return x.FailReason
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetRequestUser() string {
+	if x != nil {
+		return x.RequestUser
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetReviewUser() string {
+	if x != nil {
+		return x.ReviewUser
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetReviewNote() string {
+	if x != nil {
+		return x.ReviewNote
+	}
+	return ""
+}
+
+func (x *ProvisionStateRestore) GetReviewTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReviewTime
+	}
+	return nil
+}
+
+func (x *ProvisionStateRestore) GetResultSerial() int64 {
+	if x != nil {
+		return x.ResultSerial
+	}
+	return 0
+}
+
+func (x *ProvisionStateRestore) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *ProvisionStateRestore) GetDoneTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DoneTime
+	}
+	return nil
+}
+
+// ListProvisionStateRestoresRequest 查询状态版本恢复申请请求。
+type ListProvisionStateRestoresRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// stack_id 栈唯一标识。
+	StackId string `protobuf:"bytes,1,opt,name=stack_id,json=stackId,proto3" json:"stack_id,omitempty"`
+	// page 页码，从 1 开始。
+	Page int64 `protobuf:"varint,2,opt,name=page,proto3" json:"page,omitempty"`
+	// page_size 每页数量，1-100。
+	PageSize      int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProvisionStateRestoresRequest) Reset() {
+	*x = ListProvisionStateRestoresRequest{}
+	mi := &file_provision_v1_stack_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProvisionStateRestoresRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProvisionStateRestoresRequest) ProtoMessage() {}
+
+func (x *ListProvisionStateRestoresRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProvisionStateRestoresRequest.ProtoReflect.Descriptor instead.
+func (*ListProvisionStateRestoresRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListProvisionStateRestoresRequest) GetStackId() string {
+	if x != nil {
+		return x.StackId
+	}
+	return ""
+}
+
+func (x *ListProvisionStateRestoresRequest) GetPage() int64 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+func (x *ListProvisionStateRestoresRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+// ListProvisionStateRestoresResponse 查询状态版本恢复申请响应。
+type ListProvisionStateRestoresResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 当前页数据，新的在前。
+	Items []*ProvisionStateRestore `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// total 总数。
+	Total         int64 `protobuf:"varint,2,opt,name=total,proto3" json:"total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProvisionStateRestoresResponse) Reset() {
+	*x = ListProvisionStateRestoresResponse{}
+	mi := &file_provision_v1_stack_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProvisionStateRestoresResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProvisionStateRestoresResponse) ProtoMessage() {}
+
+func (x *ListProvisionStateRestoresResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProvisionStateRestoresResponse.ProtoReflect.Descriptor instead.
+func (*ListProvisionStateRestoresResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ListProvisionStateRestoresResponse) GetItems() []*ProvisionStateRestore {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListProvisionStateRestoresResponse) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+// RequestProvisionStateRestoreRequest 申请恢复状态版本请求。
+type RequestProvisionStateRestoreRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// stack_id 栈唯一标识。
+	StackId string `protobuf:"bytes,1,opt,name=stack_id,json=stackId,proto3" json:"stack_id,omitempty"`
+	// serial 要恢复到的状态版本的平台序号，须早于栈当前的状态版本。
+	Serial int64 `protobuf:"varint,2,opt,name=serial,proto3" json:"serial,omitempty"`
+	// reason 申请理由，必填。
+	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RequestProvisionStateRestoreRequest) Reset() {
+	*x = RequestProvisionStateRestoreRequest{}
+	mi := &file_provision_v1_stack_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RequestProvisionStateRestoreRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RequestProvisionStateRestoreRequest) ProtoMessage() {}
+
+func (x *RequestProvisionStateRestoreRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RequestProvisionStateRestoreRequest.ProtoReflect.Descriptor instead.
+func (*RequestProvisionStateRestoreRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *RequestProvisionStateRestoreRequest) GetStackId() string {
+	if x != nil {
+		return x.StackId
+	}
+	return ""
+}
+
+func (x *RequestProvisionStateRestoreRequest) GetSerial() int64 {
+	if x != nil {
+		return x.Serial
+	}
+	return 0
+}
+
+func (x *RequestProvisionStateRestoreRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+// RequestProvisionStateRestoreResponse 申请恢复状态版本响应。
+type RequestProvisionStateRestoreResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// restore 新建的恢复申请。
+	Restore       *ProvisionStateRestore `protobuf:"bytes,1,opt,name=restore,proto3" json:"restore,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RequestProvisionStateRestoreResponse) Reset() {
+	*x = RequestProvisionStateRestoreResponse{}
+	mi := &file_provision_v1_stack_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RequestProvisionStateRestoreResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RequestProvisionStateRestoreResponse) ProtoMessage() {}
+
+func (x *RequestProvisionStateRestoreResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RequestProvisionStateRestoreResponse.ProtoReflect.Descriptor instead.
+func (*RequestProvisionStateRestoreResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *RequestProvisionStateRestoreResponse) GetRestore() *ProvisionStateRestore {
+	if x != nil {
+		return x.Restore
+	}
+	return nil
+}
+
+// ApproveProvisionStateRestoreRequest 批准恢复状态版本请求。
+type ApproveProvisionStateRestoreRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 恢复申请唯一标识。
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// note 审批说明，必填。
+	Note string `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"`
+	// confirm_name 须原样输入栈名称。
+	ConfirmName   string `protobuf:"bytes,3,opt,name=confirm_name,json=confirmName,proto3" json:"confirm_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveProvisionStateRestoreRequest) Reset() {
+	*x = ApproveProvisionStateRestoreRequest{}
+	mi := &file_provision_v1_stack_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveProvisionStateRestoreRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveProvisionStateRestoreRequest) ProtoMessage() {}
+
+func (x *ApproveProvisionStateRestoreRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveProvisionStateRestoreRequest.ProtoReflect.Descriptor instead.
+func (*ApproveProvisionStateRestoreRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ApproveProvisionStateRestoreRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ApproveProvisionStateRestoreRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *ApproveProvisionStateRestoreRequest) GetConfirmName() string {
+	if x != nil {
+		return x.ConfirmName
+	}
+	return ""
+}
+
+// ApproveProvisionStateRestoreResponse 批准恢复状态版本响应。
+type ApproveProvisionStateRestoreResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// restore 审批后的恢复申请。
+	Restore       *ProvisionStateRestore `protobuf:"bytes,1,opt,name=restore,proto3" json:"restore,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveProvisionStateRestoreResponse) Reset() {
+	*x = ApproveProvisionStateRestoreResponse{}
+	mi := &file_provision_v1_stack_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveProvisionStateRestoreResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveProvisionStateRestoreResponse) ProtoMessage() {}
+
+func (x *ApproveProvisionStateRestoreResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveProvisionStateRestoreResponse.ProtoReflect.Descriptor instead.
+func (*ApproveProvisionStateRestoreResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ApproveProvisionStateRestoreResponse) GetRestore() *ProvisionStateRestore {
+	if x != nil {
+		return x.Restore
+	}
+	return nil
+}
+
+// RejectProvisionStateRestoreRequest 驳回恢复状态版本请求。
+type RejectProvisionStateRestoreRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 恢复申请唯一标识。
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// note 驳回或取消的说明，必填。
+	Note          string `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RejectProvisionStateRestoreRequest) Reset() {
+	*x = RejectProvisionStateRestoreRequest{}
+	mi := &file_provision_v1_stack_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RejectProvisionStateRestoreRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RejectProvisionStateRestoreRequest) ProtoMessage() {}
+
+func (x *RejectProvisionStateRestoreRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RejectProvisionStateRestoreRequest.ProtoReflect.Descriptor instead.
+func (*RejectProvisionStateRestoreRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *RejectProvisionStateRestoreRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RejectProvisionStateRestoreRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+// RejectProvisionStateRestoreResponse 驳回恢复状态版本响应。
+type RejectProvisionStateRestoreResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// restore 驳回后的恢复申请。
+	Restore       *ProvisionStateRestore `protobuf:"bytes,1,opt,name=restore,proto3" json:"restore,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RejectProvisionStateRestoreResponse) Reset() {
+	*x = RejectProvisionStateRestoreResponse{}
+	mi := &file_provision_v1_stack_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RejectProvisionStateRestoreResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RejectProvisionStateRestoreResponse) ProtoMessage() {}
+
+func (x *RejectProvisionStateRestoreResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RejectProvisionStateRestoreResponse.ProtoReflect.Descriptor instead.
+func (*RejectProvisionStateRestoreResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *RejectProvisionStateRestoreResponse) GetRestore() *ProvisionStateRestore {
+	if x != nil {
+		return x.Restore
+	}
+	return nil
+}
+
 // ProvisionOutput 栈的一个输出值。
 type ProvisionOutput struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2119,7 +2795,7 @@ type ProvisionOutput struct {
 
 func (x *ProvisionOutput) Reset() {
 	*x = ProvisionOutput{}
-	mi := &file_provision_v1_stack_proto_msgTypes[26]
+	mi := &file_provision_v1_stack_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2131,7 +2807,7 @@ func (x *ProvisionOutput) String() string {
 func (*ProvisionOutput) ProtoMessage() {}
 
 func (x *ProvisionOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_stack_proto_msgTypes[26]
+	mi := &file_provision_v1_stack_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2144,7 +2820,7 @@ func (x *ProvisionOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionOutput.ProtoReflect.Descriptor instead.
 func (*ProvisionOutput) Descriptor() ([]byte, []int) {
-	return file_provision_v1_stack_proto_rawDescGZIP(), []int{26}
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ProvisionOutput) GetName() string {
@@ -2179,7 +2855,7 @@ type GetProvisionStackOutputsRequest struct {
 
 func (x *GetProvisionStackOutputsRequest) Reset() {
 	*x = GetProvisionStackOutputsRequest{}
-	mi := &file_provision_v1_stack_proto_msgTypes[27]
+	mi := &file_provision_v1_stack_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2191,7 +2867,7 @@ func (x *GetProvisionStackOutputsRequest) String() string {
 func (*GetProvisionStackOutputsRequest) ProtoMessage() {}
 
 func (x *GetProvisionStackOutputsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_stack_proto_msgTypes[27]
+	mi := &file_provision_v1_stack_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2204,7 +2880,7 @@ func (x *GetProvisionStackOutputsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionStackOutputsRequest.ProtoReflect.Descriptor instead.
 func (*GetProvisionStackOutputsRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_stack_proto_rawDescGZIP(), []int{27}
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetProvisionStackOutputsRequest) GetStackId() string {
@@ -2227,7 +2903,7 @@ type GetProvisionStackOutputsResponse struct {
 
 func (x *GetProvisionStackOutputsResponse) Reset() {
 	*x = GetProvisionStackOutputsResponse{}
-	mi := &file_provision_v1_stack_proto_msgTypes[28]
+	mi := &file_provision_v1_stack_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2239,7 +2915,7 @@ func (x *GetProvisionStackOutputsResponse) String() string {
 func (*GetProvisionStackOutputsResponse) ProtoMessage() {}
 
 func (x *GetProvisionStackOutputsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_stack_proto_msgTypes[28]
+	mi := &file_provision_v1_stack_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2252,7 +2928,7 @@ func (x *GetProvisionStackOutputsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionStackOutputsResponse.ProtoReflect.Descriptor instead.
 func (*GetProvisionStackOutputsResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_stack_proto_rawDescGZIP(), []int{28}
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GetProvisionStackOutputsResponse) GetStateSerial() int64 {
@@ -2267,6 +2943,226 @@ func (x *GetProvisionStackOutputsResponse) GetOutputs() []*ProvisionOutput {
 		return x.Outputs
 	}
 	return nil
+}
+
+// 引用了本栈输出的上层栈（GetProvisionStackResponse.referenced_by）。
+type ProvisionReferenceTo struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// stack_id 上层栈。
+	StackId string `protobuf:"bytes,1,opt,name=stack_id,json=stackId,proto3" json:"stack_id,omitempty"`
+	// stack_name 上层栈名称。
+	StackName string `protobuf:"bytes,2,opt,name=stack_name,json=stackName,proto3" json:"stack_name,omitempty"`
+	// variable 注入到上层栈的变量名。
+	Variable string `protobuf:"bytes,3,opt,name=variable,proto3" json:"variable,omitempty"`
+	// output 本栈被引用的输出名。
+	Output        string `protobuf:"bytes,4,opt,name=output,proto3" json:"output,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionReferenceTo) Reset() {
+	*x = ProvisionReferenceTo{}
+	mi := &file_provision_v1_stack_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionReferenceTo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionReferenceTo) ProtoMessage() {}
+
+func (x *ProvisionReferenceTo) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionReferenceTo.ProtoReflect.Descriptor instead.
+func (*ProvisionReferenceTo) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *ProvisionReferenceTo) GetStackId() string {
+	if x != nil {
+		return x.StackId
+	}
+	return ""
+}
+
+func (x *ProvisionReferenceTo) GetStackName() string {
+	if x != nil {
+		return x.StackName
+	}
+	return ""
+}
+
+func (x *ProvisionReferenceTo) GetVariable() string {
+	if x != nil {
+		return x.Variable
+	}
+	return ""
+}
+
+func (x *ProvisionReferenceTo) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+// ListProvisionProjectsRequest 查询可归属的交付项目。
+type ListProvisionProjectsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// keyword 名称模糊匹配，可选。
+	Keyword       *string `protobuf:"bytes,1,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProvisionProjectsRequest) Reset() {
+	*x = ListProvisionProjectsRequest{}
+	mi := &file_provision_v1_stack_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProvisionProjectsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProvisionProjectsRequest) ProtoMessage() {}
+
+func (x *ListProvisionProjectsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProvisionProjectsRequest.ProtoReflect.Descriptor instead.
+func (*ListProvisionProjectsRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *ListProvisionProjectsRequest) GetKeyword() string {
+	if x != nil && x.Keyword != nil {
+		return *x.Keyword
+	}
+	return ""
+}
+
+// ListProvisionProjectsResponse 可归属的交付项目。
+type ListProvisionProjectsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 当前用户可用的交付项目，按名称排序。
+	Items         []*ProvisionProject `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProvisionProjectsResponse) Reset() {
+	*x = ListProvisionProjectsResponse{}
+	mi := &file_provision_v1_stack_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProvisionProjectsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProvisionProjectsResponse) ProtoMessage() {}
+
+func (x *ListProvisionProjectsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProvisionProjectsResponse.ProtoReflect.Descriptor instead.
+func (*ListProvisionProjectsResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *ListProvisionProjectsResponse) GetItems() []*ProvisionProject {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// ProvisionProject 一个交付项目。
+type ProvisionProject struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 交付项目唯一标识。
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// name 交付项目名称。
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionProject) Reset() {
+	*x = ProvisionProject{}
+	mi := &file_provision_v1_stack_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionProject) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionProject) ProtoMessage() {}
+
+func (x *ProvisionProject) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_stack_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionProject.ProtoReflect.Descriptor instead.
+func (*ProvisionProject) Descriptor() ([]byte, []int) {
+	return file_provision_v1_stack_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *ProvisionProject) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ProvisionProject) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
 }
 
 var File_provision_v1_stack_proto protoreflect.FileDescriptor
@@ -2302,7 +3198,7 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"createUser\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf0\a\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb2\b\n" +
 	"\x0eProvisionStack\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -2339,7 +3235,10 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\vupdate_time\x18\x19 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12#\n" +
 	"\rtemplate_name\x18\x1a \x01(\tR\ftemplateName\x12!\n" +
-	"\faccount_name\x18\x1b \x01(\tR\vaccountName\"\xfa\x02\n" +
+	"\faccount_name\x18\x1b \x01(\tR\vaccountName\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x1c \x01(\tR\tprojectId\x12!\n" +
+	"\fproject_name\x18\x1d \x01(\tR\vprojectName\"\xd5\x03\n" +
 	"\x1aListProvisionStacksRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +
@@ -2348,23 +3247,30 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"account_id\x18\x04 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x01R\taccountId\x88\x01\x01\x12.\n" +
 	"\vtemplate_id\x18\x05 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x02R\n" +
 	"templateId\x88\x01\x01\x12[\n" +
-	"\x06status\x18\x06 \x01(\tB>\xbaH;r9R\x05emptyR\x06syncedR\apartialR\vneeds_checkR\adriftedR\tdestroyedH\x03R\x06status\x88\x01\x01B\n" +
+	"\x06status\x18\x06 \x01(\tB>\xbaH;r9R\x05emptyR\x06syncedR\apartialR\vneeds_checkR\adriftedR\tdestroyedH\x03R\x06status\x88\x01\x01\x12+\n" +
+	"\n" +
+	"project_id\x18\a \x01(\tB\a\xbaH\x04r\x02\x18$H\x04R\tprojectId\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"no_project\x18\b \x01(\bR\tnoProjectB\n" +
 	"\n" +
 	"\b_keywordB\r\n" +
 	"\v_account_idB\x0e\n" +
 	"\f_template_idB\t\n" +
-	"\a_status\"g\n" +
+	"\a_statusB\r\n" +
+	"\v_project_id\"g\n" +
 	"\x1bListProvisionStacksResponse\x122\n" +
 	"\x05items\x18\x01 \x03(\v2\x1c.provision.v1.ProvisionStackR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"4\n" +
 	"\x18GetProvisionStackRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\xdb\x01\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\xcf\x02\n" +
 	"\x19GetProvisionStackResponse\x122\n" +
 	"\x05stack\x18\x01 \x01(\v2\x1c.provision.v1.ProvisionStackR\x05stack\x12H\n" +
 	"\x0flatest_revision\x18\x02 \x01(\v2\x1f.provision.v1.ProvisionRevisionR\x0elatestRevision\x12@\n" +
 	"\n" +
 	"references\x18\x03 \x03(\v2 .provision.v1.ProvisionReferenceR\n" +
-	"references\"\x85\b\n" +
+	"references\x12)\n" +
+	"\x10stale_references\x18\x04 \x03(\tR\x0fstaleReferences\x12G\n" +
+	"\rreferenced_by\x18\x05 \x03(\v2\".provision.v1.ProvisionReferenceToR\freferencedBy\"\xc2\b\n" +
 	"\x1bCreateProvisionStackRequest\x12\x1d\n" +
 	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12*\n" +
 	"\vdescription\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x12)\n" +
@@ -2388,16 +3294,19 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\n" +
 	"references\x18\x0e \x03(\v2 .provision.v1.ProvisionReferenceB\b\xbaH\x05\x92\x01\x02\x102R\n" +
 	"references\x12\x1c\n" +
-	"\x04note\x18\x0f \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x04note\x1a<\n" +
+	"\x04note\x18\x0f \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x04note\x12,\n" +
+	"\n" +
+	"project_id\x18\x10 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\tprojectId\x88\x01\x01\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n" +
 	"\x14VariablesSecretEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8f\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\r\n" +
+	"\v_project_id\"\x8f\x01\n" +
 	"\x1cCreateProvisionStackResponse\x122\n" +
 	"\x05stack\x18\x01 \x01(\v2\x1c.provision.v1.ProvisionStackR\x05stack\x12;\n" +
-	"\brevision\x18\x02 \x01(\v2\x1f.provision.v1.ProvisionRevisionR\brevision\"\xa0\x02\n" +
+	"\brevision\x18\x02 \x01(\v2\x1f.provision.v1.ProvisionRevisionR\brevision\"\xd3\x02\n" +
 	"\x1bUpdateProvisionStackRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12*\n" +
 	"\vdescription\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x12'\n" +
@@ -2406,7 +3315,10 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\x03env\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@R\x03env\x12+\n" +
 	"\x04tier\x18\x05 \x01(\tB\x17\xbaH\x14r\x12R\bstandardR\x06strictR\x04tier\x12'\n" +
 	"\x0fdestroy_protect\x18\x06 \x01(\bR\x0edestroyProtect\x12!\n" +
-	"\aversion\x18\a \x01(\x05B\a\xbaH\x04\x1a\x02(\x01R\aversion\"R\n" +
+	"\aversion\x18\a \x01(\x05B\a\xbaH\x04\x1a\x02(\x01R\aversion\x12\"\n" +
+	"\n" +
+	"project_id\x18\b \x01(\tH\x00R\tprojectId\x88\x01\x01B\r\n" +
+	"\v_project_id\"R\n" +
 	"\x1cUpdateProvisionStackResponse\x122\n" +
 	"\x05stack\x18\x01 \x01(\v2\x1c.provision.v1.ProvisionStackR\x05stack\"7\n" +
 	"\x1bDeleteProvisionStackRequest\x12\x18\n" +
@@ -2480,7 +3392,56 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\tpage_size\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\"u\n" +
 	"\"ListProvisionStateVersionsResponse\x129\n" +
 	"\x05items\x18\x01 \x03(\v2#.provision.v1.ProvisionStateVersionR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total\"Y\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total\"\x80\x04\n" +
+	"\x15ProvisionStateRestore\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
+	"\bstack_id\x18\x02 \x01(\tR\astackId\x12\x16\n" +
+	"\x06serial\x18\x03 \x01(\x03R\x06serial\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha256\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x1f\n" +
+	"\vfail_reason\x18\a \x01(\tR\n" +
+	"failReason\x12!\n" +
+	"\frequest_user\x18\b \x01(\tR\vrequestUser\x12\x1f\n" +
+	"\vreview_user\x18\t \x01(\tR\n" +
+	"reviewUser\x12\x1f\n" +
+	"\vreview_note\x18\n" +
+	" \x01(\tR\n" +
+	"reviewNote\x12;\n" +
+	"\vreview_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"reviewTime\x12#\n" +
+	"\rresult_serial\x18\f \x01(\x03R\fresultSerial\x12;\n" +
+	"\vcreate_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x127\n" +
+	"\tdone_time\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\bdoneTime\"\x8d\x01\n" +
+	"!ListProvisionStateRestoresRequest\x12#\n" +
+	"\bstack_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\astackId\x12\x1b\n" +
+	"\x04page\x18\x02 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
+	"\tpage_size\x18\x03 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\"u\n" +
+	"\"ListProvisionStateRestoresResponse\x129\n" +
+	"\x05items\x18\x01 \x03(\v2#.provision.v1.ProvisionStateRestoreR\x05items\x12\x14\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total\"\x8f\x01\n" +
+	"#RequestProvisionStateRestoreRequest\x12#\n" +
+	"\bstack_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\astackId\x12\x1f\n" +
+	"\x06serial\x18\x02 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x06serial\x12\"\n" +
+	"\x06reason\x18\x03 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\x06reason\"e\n" +
+	"$RequestProvisionStateRestoreResponse\x12=\n" +
+	"\arestore\x18\x01 \x01(\v2#.provision.v1.ProvisionStateRestoreR\arestore\"\x8e\x01\n" +
+	"#ApproveProvisionStateRestoreRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\x1e\n" +
+	"\x04note\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\x04note\x12-\n" +
+	"\fconfirm_name\x18\x03 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\vconfirmName\"e\n" +
+	"$ApproveProvisionStateRestoreResponse\x12=\n" +
+	"\arestore\x18\x01 \x01(\v2#.provision.v1.ProvisionStateRestoreR\arestore\"^\n" +
+	"\"RejectProvisionStateRestoreRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12\x1e\n" +
+	"\x04note\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\x04note\"d\n" +
+	"#RejectProvisionStateRestoreResponse\x12=\n" +
+	"\arestore\x18\x01 \x01(\v2#.provision.v1.ProvisionStateRestoreR\arestore\"Y\n" +
 	"\x0fProvisionOutput\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tsensitive\x18\x02 \x01(\bR\tsensitive\x12\x14\n" +
@@ -2489,7 +3450,22 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\bstack_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\astackId\"~\n" +
 	" GetProvisionStackOutputsResponse\x12!\n" +
 	"\fstate_serial\x18\x01 \x01(\x03R\vstateSerial\x127\n" +
-	"\aoutputs\x18\x02 \x03(\v2\x1d.provision.v1.ProvisionOutputR\aoutputs2\xfa\x12\n" +
+	"\aoutputs\x18\x02 \x03(\v2\x1d.provision.v1.ProvisionOutputR\aoutputs\"\x84\x01\n" +
+	"\x14ProvisionReferenceTo\x12\x19\n" +
+	"\bstack_id\x18\x01 \x01(\tR\astackId\x12\x1d\n" +
+	"\n" +
+	"stack_name\x18\x02 \x01(\tR\tstackName\x12\x1a\n" +
+	"\bvariable\x18\x03 \x01(\tR\bvariable\x12\x16\n" +
+	"\x06output\x18\x04 \x01(\tR\x06output\"R\n" +
+	"\x1cListProvisionProjectsRequest\x12&\n" +
+	"\akeyword\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01B\n" +
+	"\n" +
+	"\b_keyword\"U\n" +
+	"\x1dListProvisionProjectsResponse\x124\n" +
+	"\x05items\x18\x01 \x03(\v2\x1e.provision.v1.ProvisionProjectR\x05items\"6\n" +
+	"\x10ProvisionProject\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name2\xf8\x1c\n" +
 	"\x15ProvisionStackService\x12\xb6\x01\n" +
 	"\x13ListProvisionStacks\x12(.provision.v1.ListProvisionStacksRequest\x1a).provision.v1.ListProvisionStacksResponse\"J\xc2\xf3\x18\x0f查询资源栈\xca\xf3\x18\x14provision.stack.list\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/provision/stack\x12\xb4\x01\n" +
 	"\x11GetProvisionStack\x12&.provision.v1.GetProvisionStackRequest\x1a'.provision.v1.GetProvisionStackResponse\"N\xc2\xf3\x18\x0f查看资源栈\xca\xf3\x18\x13provision.stack.get\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/v1/provision/stack/{id}\x12\xc2\x01\n" +
@@ -2500,8 +3476,13 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\x16ListProvisionRevisions\x12+.provision.v1.ListProvisionRevisionsRequest\x1a,.provision.v1.ListProvisionRevisionsResponse\"n\xc2\xf3\x18\x15查询资源栈修订\xca\xf3\x18\x1eprovision.stack.list_revisions\x82\xd3\xe4\x93\x02-\x12+/api/v1/provision/stack/{stack_id}/revision\x12\xe9\x01\n" +
 	"\x16SetProvisionReferences\x12+.provision.v1.SetProvisionReferencesRequest\x1a,.provision.v1.SetProvisionReferencesResponse\"t\xc2\xf3\x18\x12设置跨栈引用\xca\xf3\x18\x1eprovision.stack.set_references\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x022:\x01*\x1a-/api/v1/provision/stack/{stack_id}/references\x12\xf5\x01\n" +
 	"\x1bListProvisionStackResources\x120.provision.v1.ListProvisionStackResourcesRequest\x1a1.provision.v1.ListProvisionStackResourcesResponse\"q\xc2\xf3\x18\x18查询资源栈的资源\xca\xf3\x18\x1eprovision.stack.list_resources\x82\xd3\xe4\x93\x02-\x12+/api/v1/provision/stack/{stack_id}/resource\x12\xff\x01\n" +
-	"\x1aListProvisionStateVersions\x12/.provision.v1.ListProvisionStateVersionsRequest\x1a0.provision.v1.ListProvisionStateVersionsResponse\"~\xc2\xf3\x18\x1b查询资源栈状态版本\xca\xf3\x18#provision.stack.list_state_versions\x82\xd3\xe4\x93\x022\x120/api/v1/provision/stack/{stack_id}/state-version\x12\xe5\x01\n" +
-	"\x18GetProvisionStackOutputs\x12-.provision.v1.GetProvisionStackOutputsRequest\x1a..provision.v1.GetProvisionStackOutputsResponse\"j\xc2\xf3\x18\x15查看资源栈输出\xca\xf3\x18\x1bprovision.stack.get_outputs\x82\xd3\xe4\x93\x02,\x12*/api/v1/provision/stack/{stack_id}/outputsB=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
+	"\x1aListProvisionStateVersions\x12/.provision.v1.ListProvisionStateVersionsRequest\x1a0.provision.v1.ListProvisionStateVersionsResponse\"~\xc2\xf3\x18\x1b查询资源栈状态版本\xca\xf3\x18#provision.stack.list_state_versions\x82\xd3\xe4\x93\x022\x120/api/v1/provision/stack/{stack_id}/state-version\x12\x83\x02\n" +
+	"\x1aListProvisionStateRestores\x12/.provision.v1.ListProvisionStateRestoresRequest\x1a0.provision.v1.ListProvisionStateRestoresResponse\"\x81\x01\xc2\xf3\x18\x1e查询状态版本恢复申请\xca\xf3\x18#provision.stack.list_state_restores\x82\xd3\xe4\x93\x022\x120/api/v1/provision/stack/{stack_id}/state-restore\x12\x8c\x02\n" +
+	"\x1cRequestProvisionStateRestore\x121.provision.v1.RequestProvisionStateRestoreRequest\x1a2.provision.v1.RequestProvisionStateRestoreResponse\"\x84\x01\xc2\xf3\x18\x18申请恢复状态版本\xca\xf3\x18%provision.stack.request_state_restore\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/provision/stack/{stack_id}/state-restore\x12\x88\x02\n" +
+	"\x1cApproveProvisionStateRestore\x121.provision.v1.ApproveProvisionStateRestoreRequest\x1a2.provision.v1.ApproveProvisionStateRestoreResponse\"\x80\x01\xc2\xf3\x18\x18批准恢复状态版本\xca\xf3\x18%provision.stack.approve_state_restore\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x021:\x01*\",/api/v1/provision/state-restore/{id}:approve\x12\x82\x02\n" +
+	"\x1bRejectProvisionStateRestore\x120.provision.v1.RejectProvisionStateRestoreRequest\x1a1.provision.v1.RejectProvisionStateRestoreResponse\"~\xc2\xf3\x18\x18驳回恢复状态版本\xca\xf3\x18$provision.stack.reject_state_restore\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x020:\x01*\"+/api/v1/provision/state-restore/{id}:reject\x12\xe5\x01\n" +
+	"\x18GetProvisionStackOutputs\x12-.provision.v1.GetProvisionStackOutputsRequest\x1a..provision.v1.GetProvisionStackOutputsResponse\"j\xc2\xf3\x18\x15查看资源栈输出\xca\xf3\x18\x1bprovision.stack.get_outputs\x82\xd3\xe4\x93\x02,\x12*/api/v1/provision/stack/{stack_id}/outputs\x12\xd6\x01\n" +
+	"\x15ListProvisionProjects\x12*.provision.v1.ListProvisionProjectsRequest\x1a+.provision.v1.ListProvisionProjectsResponse\"d\xc2\xf3\x18\x1e查询可归属的交付项目\xca\xf3\x18\x1dprovision.stack.list_projects\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/provision/projectB=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
 
 var (
 	file_provision_v1_stack_proto_rawDescOnce sync.Once
@@ -2515,100 +3496,132 @@ func file_provision_v1_stack_proto_rawDescGZIP() []byte {
 	return file_provision_v1_stack_proto_rawDescData
 }
 
-var file_provision_v1_stack_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_provision_v1_stack_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
 var file_provision_v1_stack_proto_goTypes = []any{
-	(*ProvisionReference)(nil),                  // 0: provision.v1.ProvisionReference
-	(*ProvisionReferenceSnapshot)(nil),          // 1: provision.v1.ProvisionReferenceSnapshot
-	(*ProvisionRevision)(nil),                   // 2: provision.v1.ProvisionRevision
-	(*ProvisionStack)(nil),                      // 3: provision.v1.ProvisionStack
-	(*ListProvisionStacksRequest)(nil),          // 4: provision.v1.ListProvisionStacksRequest
-	(*ListProvisionStacksResponse)(nil),         // 5: provision.v1.ListProvisionStacksResponse
-	(*GetProvisionStackRequest)(nil),            // 6: provision.v1.GetProvisionStackRequest
-	(*GetProvisionStackResponse)(nil),           // 7: provision.v1.GetProvisionStackResponse
-	(*CreateProvisionStackRequest)(nil),         // 8: provision.v1.CreateProvisionStackRequest
-	(*CreateProvisionStackResponse)(nil),        // 9: provision.v1.CreateProvisionStackResponse
-	(*UpdateProvisionStackRequest)(nil),         // 10: provision.v1.UpdateProvisionStackRequest
-	(*UpdateProvisionStackResponse)(nil),        // 11: provision.v1.UpdateProvisionStackResponse
-	(*DeleteProvisionStackRequest)(nil),         // 12: provision.v1.DeleteProvisionStackRequest
-	(*DeleteProvisionStackResponse)(nil),        // 13: provision.v1.DeleteProvisionStackResponse
-	(*SaveProvisionRevisionRequest)(nil),        // 14: provision.v1.SaveProvisionRevisionRequest
-	(*SaveProvisionRevisionResponse)(nil),       // 15: provision.v1.SaveProvisionRevisionResponse
-	(*ListProvisionRevisionsRequest)(nil),       // 16: provision.v1.ListProvisionRevisionsRequest
-	(*ListProvisionRevisionsResponse)(nil),      // 17: provision.v1.ListProvisionRevisionsResponse
-	(*SetProvisionReferencesRequest)(nil),       // 18: provision.v1.SetProvisionReferencesRequest
-	(*SetProvisionReferencesResponse)(nil),      // 19: provision.v1.SetProvisionReferencesResponse
-	(*ProvisionStackResource)(nil),              // 20: provision.v1.ProvisionStackResource
-	(*ListProvisionStackResourcesRequest)(nil),  // 21: provision.v1.ListProvisionStackResourcesRequest
-	(*ListProvisionStackResourcesResponse)(nil), // 22: provision.v1.ListProvisionStackResourcesResponse
-	(*ProvisionStateVersion)(nil),               // 23: provision.v1.ProvisionStateVersion
-	(*ListProvisionStateVersionsRequest)(nil),   // 24: provision.v1.ListProvisionStateVersionsRequest
-	(*ListProvisionStateVersionsResponse)(nil),  // 25: provision.v1.ListProvisionStateVersionsResponse
-	(*ProvisionOutput)(nil),                     // 26: provision.v1.ProvisionOutput
-	(*GetProvisionStackOutputsRequest)(nil),     // 27: provision.v1.GetProvisionStackOutputsRequest
-	(*GetProvisionStackOutputsResponse)(nil),    // 28: provision.v1.GetProvisionStackOutputsResponse
-	nil,                                         // 29: provision.v1.ProvisionRevision.VariablesEntry
-	nil,                                         // 30: provision.v1.CreateProvisionStackRequest.VariablesEntry
-	nil,                                         // 31: provision.v1.CreateProvisionStackRequest.VariablesSecretEntry
-	nil,                                         // 32: provision.v1.SaveProvisionRevisionRequest.VariablesEntry
-	nil,                                         // 33: provision.v1.SaveProvisionRevisionRequest.VariablesSecretEntry
-	(*timestamppb.Timestamp)(nil),               // 34: google.protobuf.Timestamp
+	(*ProvisionReference)(nil),                   // 0: provision.v1.ProvisionReference
+	(*ProvisionReferenceSnapshot)(nil),           // 1: provision.v1.ProvisionReferenceSnapshot
+	(*ProvisionRevision)(nil),                    // 2: provision.v1.ProvisionRevision
+	(*ProvisionStack)(nil),                       // 3: provision.v1.ProvisionStack
+	(*ListProvisionStacksRequest)(nil),           // 4: provision.v1.ListProvisionStacksRequest
+	(*ListProvisionStacksResponse)(nil),          // 5: provision.v1.ListProvisionStacksResponse
+	(*GetProvisionStackRequest)(nil),             // 6: provision.v1.GetProvisionStackRequest
+	(*GetProvisionStackResponse)(nil),            // 7: provision.v1.GetProvisionStackResponse
+	(*CreateProvisionStackRequest)(nil),          // 8: provision.v1.CreateProvisionStackRequest
+	(*CreateProvisionStackResponse)(nil),         // 9: provision.v1.CreateProvisionStackResponse
+	(*UpdateProvisionStackRequest)(nil),          // 10: provision.v1.UpdateProvisionStackRequest
+	(*UpdateProvisionStackResponse)(nil),         // 11: provision.v1.UpdateProvisionStackResponse
+	(*DeleteProvisionStackRequest)(nil),          // 12: provision.v1.DeleteProvisionStackRequest
+	(*DeleteProvisionStackResponse)(nil),         // 13: provision.v1.DeleteProvisionStackResponse
+	(*SaveProvisionRevisionRequest)(nil),         // 14: provision.v1.SaveProvisionRevisionRequest
+	(*SaveProvisionRevisionResponse)(nil),        // 15: provision.v1.SaveProvisionRevisionResponse
+	(*ListProvisionRevisionsRequest)(nil),        // 16: provision.v1.ListProvisionRevisionsRequest
+	(*ListProvisionRevisionsResponse)(nil),       // 17: provision.v1.ListProvisionRevisionsResponse
+	(*SetProvisionReferencesRequest)(nil),        // 18: provision.v1.SetProvisionReferencesRequest
+	(*SetProvisionReferencesResponse)(nil),       // 19: provision.v1.SetProvisionReferencesResponse
+	(*ProvisionStackResource)(nil),               // 20: provision.v1.ProvisionStackResource
+	(*ListProvisionStackResourcesRequest)(nil),   // 21: provision.v1.ListProvisionStackResourcesRequest
+	(*ListProvisionStackResourcesResponse)(nil),  // 22: provision.v1.ListProvisionStackResourcesResponse
+	(*ProvisionStateVersion)(nil),                // 23: provision.v1.ProvisionStateVersion
+	(*ListProvisionStateVersionsRequest)(nil),    // 24: provision.v1.ListProvisionStateVersionsRequest
+	(*ListProvisionStateVersionsResponse)(nil),   // 25: provision.v1.ListProvisionStateVersionsResponse
+	(*ProvisionStateRestore)(nil),                // 26: provision.v1.ProvisionStateRestore
+	(*ListProvisionStateRestoresRequest)(nil),    // 27: provision.v1.ListProvisionStateRestoresRequest
+	(*ListProvisionStateRestoresResponse)(nil),   // 28: provision.v1.ListProvisionStateRestoresResponse
+	(*RequestProvisionStateRestoreRequest)(nil),  // 29: provision.v1.RequestProvisionStateRestoreRequest
+	(*RequestProvisionStateRestoreResponse)(nil), // 30: provision.v1.RequestProvisionStateRestoreResponse
+	(*ApproveProvisionStateRestoreRequest)(nil),  // 31: provision.v1.ApproveProvisionStateRestoreRequest
+	(*ApproveProvisionStateRestoreResponse)(nil), // 32: provision.v1.ApproveProvisionStateRestoreResponse
+	(*RejectProvisionStateRestoreRequest)(nil),   // 33: provision.v1.RejectProvisionStateRestoreRequest
+	(*RejectProvisionStateRestoreResponse)(nil),  // 34: provision.v1.RejectProvisionStateRestoreResponse
+	(*ProvisionOutput)(nil),                      // 35: provision.v1.ProvisionOutput
+	(*GetProvisionStackOutputsRequest)(nil),      // 36: provision.v1.GetProvisionStackOutputsRequest
+	(*GetProvisionStackOutputsResponse)(nil),     // 37: provision.v1.GetProvisionStackOutputsResponse
+	(*ProvisionReferenceTo)(nil),                 // 38: provision.v1.ProvisionReferenceTo
+	(*ListProvisionProjectsRequest)(nil),         // 39: provision.v1.ListProvisionProjectsRequest
+	(*ListProvisionProjectsResponse)(nil),        // 40: provision.v1.ListProvisionProjectsResponse
+	(*ProvisionProject)(nil),                     // 41: provision.v1.ProvisionProject
+	nil,                                          // 42: provision.v1.ProvisionRevision.VariablesEntry
+	nil,                                          // 43: provision.v1.CreateProvisionStackRequest.VariablesEntry
+	nil,                                          // 44: provision.v1.CreateProvisionStackRequest.VariablesSecretEntry
+	nil,                                          // 45: provision.v1.SaveProvisionRevisionRequest.VariablesEntry
+	nil,                                          // 46: provision.v1.SaveProvisionRevisionRequest.VariablesSecretEntry
+	(*timestamppb.Timestamp)(nil),                // 47: google.protobuf.Timestamp
 }
 var file_provision_v1_stack_proto_depIdxs = []int32{
-	29, // 0: provision.v1.ProvisionRevision.variables:type_name -> provision.v1.ProvisionRevision.VariablesEntry
+	42, // 0: provision.v1.ProvisionRevision.variables:type_name -> provision.v1.ProvisionRevision.VariablesEntry
 	1,  // 1: provision.v1.ProvisionRevision.refs:type_name -> provision.v1.ProvisionReferenceSnapshot
-	34, // 2: provision.v1.ProvisionRevision.create_time:type_name -> google.protobuf.Timestamp
-	34, // 3: provision.v1.ProvisionStack.fence_until:type_name -> google.protobuf.Timestamp
-	34, // 4: provision.v1.ProvisionStack.last_check_time:type_name -> google.protobuf.Timestamp
-	34, // 5: provision.v1.ProvisionStack.create_time:type_name -> google.protobuf.Timestamp
-	34, // 6: provision.v1.ProvisionStack.update_time:type_name -> google.protobuf.Timestamp
+	47, // 2: provision.v1.ProvisionRevision.create_time:type_name -> google.protobuf.Timestamp
+	47, // 3: provision.v1.ProvisionStack.fence_until:type_name -> google.protobuf.Timestamp
+	47, // 4: provision.v1.ProvisionStack.last_check_time:type_name -> google.protobuf.Timestamp
+	47, // 5: provision.v1.ProvisionStack.create_time:type_name -> google.protobuf.Timestamp
+	47, // 6: provision.v1.ProvisionStack.update_time:type_name -> google.protobuf.Timestamp
 	3,  // 7: provision.v1.ListProvisionStacksResponse.items:type_name -> provision.v1.ProvisionStack
 	3,  // 8: provision.v1.GetProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
 	2,  // 9: provision.v1.GetProvisionStackResponse.latest_revision:type_name -> provision.v1.ProvisionRevision
 	0,  // 10: provision.v1.GetProvisionStackResponse.references:type_name -> provision.v1.ProvisionReference
-	30, // 11: provision.v1.CreateProvisionStackRequest.variables:type_name -> provision.v1.CreateProvisionStackRequest.VariablesEntry
-	31, // 12: provision.v1.CreateProvisionStackRequest.variables_secret:type_name -> provision.v1.CreateProvisionStackRequest.VariablesSecretEntry
-	0,  // 13: provision.v1.CreateProvisionStackRequest.references:type_name -> provision.v1.ProvisionReference
-	3,  // 14: provision.v1.CreateProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
-	2,  // 15: provision.v1.CreateProvisionStackResponse.revision:type_name -> provision.v1.ProvisionRevision
-	3,  // 16: provision.v1.UpdateProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
-	32, // 17: provision.v1.SaveProvisionRevisionRequest.variables:type_name -> provision.v1.SaveProvisionRevisionRequest.VariablesEntry
-	33, // 18: provision.v1.SaveProvisionRevisionRequest.variables_secret:type_name -> provision.v1.SaveProvisionRevisionRequest.VariablesSecretEntry
-	2,  // 19: provision.v1.SaveProvisionRevisionResponse.revision:type_name -> provision.v1.ProvisionRevision
-	2,  // 20: provision.v1.ListProvisionRevisionsResponse.items:type_name -> provision.v1.ProvisionRevision
-	0,  // 21: provision.v1.SetProvisionReferencesRequest.references:type_name -> provision.v1.ProvisionReference
-	0,  // 22: provision.v1.SetProvisionReferencesResponse.references:type_name -> provision.v1.ProvisionReference
-	34, // 23: provision.v1.ProvisionStackResource.update_time:type_name -> google.protobuf.Timestamp
-	20, // 24: provision.v1.ListProvisionStackResourcesResponse.items:type_name -> provision.v1.ProvisionStackResource
-	34, // 25: provision.v1.ProvisionStateVersion.create_time:type_name -> google.protobuf.Timestamp
-	23, // 26: provision.v1.ListProvisionStateVersionsResponse.items:type_name -> provision.v1.ProvisionStateVersion
-	26, // 27: provision.v1.GetProvisionStackOutputsResponse.outputs:type_name -> provision.v1.ProvisionOutput
-	4,  // 28: provision.v1.ProvisionStackService.ListProvisionStacks:input_type -> provision.v1.ListProvisionStacksRequest
-	6,  // 29: provision.v1.ProvisionStackService.GetProvisionStack:input_type -> provision.v1.GetProvisionStackRequest
-	8,  // 30: provision.v1.ProvisionStackService.CreateProvisionStack:input_type -> provision.v1.CreateProvisionStackRequest
-	10, // 31: provision.v1.ProvisionStackService.UpdateProvisionStack:input_type -> provision.v1.UpdateProvisionStackRequest
-	12, // 32: provision.v1.ProvisionStackService.DeleteProvisionStack:input_type -> provision.v1.DeleteProvisionStackRequest
-	14, // 33: provision.v1.ProvisionStackService.SaveProvisionRevision:input_type -> provision.v1.SaveProvisionRevisionRequest
-	16, // 34: provision.v1.ProvisionStackService.ListProvisionRevisions:input_type -> provision.v1.ListProvisionRevisionsRequest
-	18, // 35: provision.v1.ProvisionStackService.SetProvisionReferences:input_type -> provision.v1.SetProvisionReferencesRequest
-	21, // 36: provision.v1.ProvisionStackService.ListProvisionStackResources:input_type -> provision.v1.ListProvisionStackResourcesRequest
-	24, // 37: provision.v1.ProvisionStackService.ListProvisionStateVersions:input_type -> provision.v1.ListProvisionStateVersionsRequest
-	27, // 38: provision.v1.ProvisionStackService.GetProvisionStackOutputs:input_type -> provision.v1.GetProvisionStackOutputsRequest
-	5,  // 39: provision.v1.ProvisionStackService.ListProvisionStacks:output_type -> provision.v1.ListProvisionStacksResponse
-	7,  // 40: provision.v1.ProvisionStackService.GetProvisionStack:output_type -> provision.v1.GetProvisionStackResponse
-	9,  // 41: provision.v1.ProvisionStackService.CreateProvisionStack:output_type -> provision.v1.CreateProvisionStackResponse
-	11, // 42: provision.v1.ProvisionStackService.UpdateProvisionStack:output_type -> provision.v1.UpdateProvisionStackResponse
-	13, // 43: provision.v1.ProvisionStackService.DeleteProvisionStack:output_type -> provision.v1.DeleteProvisionStackResponse
-	15, // 44: provision.v1.ProvisionStackService.SaveProvisionRevision:output_type -> provision.v1.SaveProvisionRevisionResponse
-	17, // 45: provision.v1.ProvisionStackService.ListProvisionRevisions:output_type -> provision.v1.ListProvisionRevisionsResponse
-	19, // 46: provision.v1.ProvisionStackService.SetProvisionReferences:output_type -> provision.v1.SetProvisionReferencesResponse
-	22, // 47: provision.v1.ProvisionStackService.ListProvisionStackResources:output_type -> provision.v1.ListProvisionStackResourcesResponse
-	25, // 48: provision.v1.ProvisionStackService.ListProvisionStateVersions:output_type -> provision.v1.ListProvisionStateVersionsResponse
-	28, // 49: provision.v1.ProvisionStackService.GetProvisionStackOutputs:output_type -> provision.v1.GetProvisionStackOutputsResponse
-	39, // [39:50] is the sub-list for method output_type
-	28, // [28:39] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	38, // 11: provision.v1.GetProvisionStackResponse.referenced_by:type_name -> provision.v1.ProvisionReferenceTo
+	43, // 12: provision.v1.CreateProvisionStackRequest.variables:type_name -> provision.v1.CreateProvisionStackRequest.VariablesEntry
+	44, // 13: provision.v1.CreateProvisionStackRequest.variables_secret:type_name -> provision.v1.CreateProvisionStackRequest.VariablesSecretEntry
+	0,  // 14: provision.v1.CreateProvisionStackRequest.references:type_name -> provision.v1.ProvisionReference
+	3,  // 15: provision.v1.CreateProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
+	2,  // 16: provision.v1.CreateProvisionStackResponse.revision:type_name -> provision.v1.ProvisionRevision
+	3,  // 17: provision.v1.UpdateProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
+	45, // 18: provision.v1.SaveProvisionRevisionRequest.variables:type_name -> provision.v1.SaveProvisionRevisionRequest.VariablesEntry
+	46, // 19: provision.v1.SaveProvisionRevisionRequest.variables_secret:type_name -> provision.v1.SaveProvisionRevisionRequest.VariablesSecretEntry
+	2,  // 20: provision.v1.SaveProvisionRevisionResponse.revision:type_name -> provision.v1.ProvisionRevision
+	2,  // 21: provision.v1.ListProvisionRevisionsResponse.items:type_name -> provision.v1.ProvisionRevision
+	0,  // 22: provision.v1.SetProvisionReferencesRequest.references:type_name -> provision.v1.ProvisionReference
+	0,  // 23: provision.v1.SetProvisionReferencesResponse.references:type_name -> provision.v1.ProvisionReference
+	47, // 24: provision.v1.ProvisionStackResource.update_time:type_name -> google.protobuf.Timestamp
+	20, // 25: provision.v1.ListProvisionStackResourcesResponse.items:type_name -> provision.v1.ProvisionStackResource
+	47, // 26: provision.v1.ProvisionStateVersion.create_time:type_name -> google.protobuf.Timestamp
+	23, // 27: provision.v1.ListProvisionStateVersionsResponse.items:type_name -> provision.v1.ProvisionStateVersion
+	47, // 28: provision.v1.ProvisionStateRestore.review_time:type_name -> google.protobuf.Timestamp
+	47, // 29: provision.v1.ProvisionStateRestore.create_time:type_name -> google.protobuf.Timestamp
+	47, // 30: provision.v1.ProvisionStateRestore.done_time:type_name -> google.protobuf.Timestamp
+	26, // 31: provision.v1.ListProvisionStateRestoresResponse.items:type_name -> provision.v1.ProvisionStateRestore
+	26, // 32: provision.v1.RequestProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
+	26, // 33: provision.v1.ApproveProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
+	26, // 34: provision.v1.RejectProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
+	35, // 35: provision.v1.GetProvisionStackOutputsResponse.outputs:type_name -> provision.v1.ProvisionOutput
+	41, // 36: provision.v1.ListProvisionProjectsResponse.items:type_name -> provision.v1.ProvisionProject
+	4,  // 37: provision.v1.ProvisionStackService.ListProvisionStacks:input_type -> provision.v1.ListProvisionStacksRequest
+	6,  // 38: provision.v1.ProvisionStackService.GetProvisionStack:input_type -> provision.v1.GetProvisionStackRequest
+	8,  // 39: provision.v1.ProvisionStackService.CreateProvisionStack:input_type -> provision.v1.CreateProvisionStackRequest
+	10, // 40: provision.v1.ProvisionStackService.UpdateProvisionStack:input_type -> provision.v1.UpdateProvisionStackRequest
+	12, // 41: provision.v1.ProvisionStackService.DeleteProvisionStack:input_type -> provision.v1.DeleteProvisionStackRequest
+	14, // 42: provision.v1.ProvisionStackService.SaveProvisionRevision:input_type -> provision.v1.SaveProvisionRevisionRequest
+	16, // 43: provision.v1.ProvisionStackService.ListProvisionRevisions:input_type -> provision.v1.ListProvisionRevisionsRequest
+	18, // 44: provision.v1.ProvisionStackService.SetProvisionReferences:input_type -> provision.v1.SetProvisionReferencesRequest
+	21, // 45: provision.v1.ProvisionStackService.ListProvisionStackResources:input_type -> provision.v1.ListProvisionStackResourcesRequest
+	24, // 46: provision.v1.ProvisionStackService.ListProvisionStateVersions:input_type -> provision.v1.ListProvisionStateVersionsRequest
+	27, // 47: provision.v1.ProvisionStackService.ListProvisionStateRestores:input_type -> provision.v1.ListProvisionStateRestoresRequest
+	29, // 48: provision.v1.ProvisionStackService.RequestProvisionStateRestore:input_type -> provision.v1.RequestProvisionStateRestoreRequest
+	31, // 49: provision.v1.ProvisionStackService.ApproveProvisionStateRestore:input_type -> provision.v1.ApproveProvisionStateRestoreRequest
+	33, // 50: provision.v1.ProvisionStackService.RejectProvisionStateRestore:input_type -> provision.v1.RejectProvisionStateRestoreRequest
+	36, // 51: provision.v1.ProvisionStackService.GetProvisionStackOutputs:input_type -> provision.v1.GetProvisionStackOutputsRequest
+	39, // 52: provision.v1.ProvisionStackService.ListProvisionProjects:input_type -> provision.v1.ListProvisionProjectsRequest
+	5,  // 53: provision.v1.ProvisionStackService.ListProvisionStacks:output_type -> provision.v1.ListProvisionStacksResponse
+	7,  // 54: provision.v1.ProvisionStackService.GetProvisionStack:output_type -> provision.v1.GetProvisionStackResponse
+	9,  // 55: provision.v1.ProvisionStackService.CreateProvisionStack:output_type -> provision.v1.CreateProvisionStackResponse
+	11, // 56: provision.v1.ProvisionStackService.UpdateProvisionStack:output_type -> provision.v1.UpdateProvisionStackResponse
+	13, // 57: provision.v1.ProvisionStackService.DeleteProvisionStack:output_type -> provision.v1.DeleteProvisionStackResponse
+	15, // 58: provision.v1.ProvisionStackService.SaveProvisionRevision:output_type -> provision.v1.SaveProvisionRevisionResponse
+	17, // 59: provision.v1.ProvisionStackService.ListProvisionRevisions:output_type -> provision.v1.ListProvisionRevisionsResponse
+	19, // 60: provision.v1.ProvisionStackService.SetProvisionReferences:output_type -> provision.v1.SetProvisionReferencesResponse
+	22, // 61: provision.v1.ProvisionStackService.ListProvisionStackResources:output_type -> provision.v1.ListProvisionStackResourcesResponse
+	25, // 62: provision.v1.ProvisionStackService.ListProvisionStateVersions:output_type -> provision.v1.ListProvisionStateVersionsResponse
+	28, // 63: provision.v1.ProvisionStackService.ListProvisionStateRestores:output_type -> provision.v1.ListProvisionStateRestoresResponse
+	30, // 64: provision.v1.ProvisionStackService.RequestProvisionStateRestore:output_type -> provision.v1.RequestProvisionStateRestoreResponse
+	32, // 65: provision.v1.ProvisionStackService.ApproveProvisionStateRestore:output_type -> provision.v1.ApproveProvisionStateRestoreResponse
+	34, // 66: provision.v1.ProvisionStackService.RejectProvisionStateRestore:output_type -> provision.v1.RejectProvisionStateRestoreResponse
+	37, // 67: provision.v1.ProvisionStackService.GetProvisionStackOutputs:output_type -> provision.v1.GetProvisionStackOutputsResponse
+	40, // 68: provision.v1.ProvisionStackService.ListProvisionProjects:output_type -> provision.v1.ListProvisionProjectsResponse
+	53, // [53:69] is the sub-list for method output_type
+	37, // [37:53] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_stack_proto_init() }
@@ -2617,15 +3630,18 @@ func file_provision_v1_stack_proto_init() {
 		return
 	}
 	file_provision_v1_stack_proto_msgTypes[4].OneofWrappers = []any{}
+	file_provision_v1_stack_proto_msgTypes[8].OneofWrappers = []any{}
+	file_provision_v1_stack_proto_msgTypes[10].OneofWrappers = []any{}
 	file_provision_v1_stack_proto_msgTypes[14].OneofWrappers = []any{}
 	file_provision_v1_stack_proto_msgTypes[21].OneofWrappers = []any{}
+	file_provision_v1_stack_proto_msgTypes[39].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_stack_proto_rawDesc), len(file_provision_v1_stack_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   34,
+			NumMessages:   47,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -19,6 +19,8 @@ const presetRolesMigration = "../../../migrations/0143_system_preset_roles.up.sq
 var presetFollowUpMigrations = []string{
 	"../../../migrations/0182_system_preset_cmdb_read_ops.up.sql",
 	"../../../migrations/0185_system_preset_provision.up.sql",
+	"../../../migrations/0188_system_preset_provision_projects.up.sql",
+	"../../../migrations/0193_system_preset_provision_state_restore.up.sql",
 }
 
 var (

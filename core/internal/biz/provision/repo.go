@@ -60,6 +60,7 @@ type StackRepo interface {
 	// Create 对模板行、云账号行加共享锁（与它们的删除互斥）后插入；名称重复返回 ErrNameExists。
 	Create(ctx context.Context, tx txrun.Tx, s *Stack, actor string) error
 	// UpdateMeta 写说明、负责人、环境、档位、禁止销毁开关与 protect_off_user；调用方已 Lock 并校验版本。
+	// 归属项目（ProjectID）一并写入：空 = 没有归属项目。
 	UpdateMeta(ctx context.Context, tx txrun.Tx, s *Stack, actor string) error
 	// Delete 软删并删除它自己的跨栈引用；调用方已 Lock 并判定可删。
 	Delete(ctx context.Context, tx txrun.Tx, id, actor string) error
@@ -70,6 +71,16 @@ type StackRepo interface {
 	// ForceNeedsCheck 声明恢复：全部未删除、有状态、未销毁的栈置为「需要核对」并让出「当前计划」位。
 	// 返回状态因此发生变化的栈（用于逐个留痕）。
 	ForceNeedsCheck(ctx context.Context, tx txrun.Tx) ([]StackChange, error)
+	// Names 这些未删除的栈的名称；不存在或已删除的不在结果里。
+	Names(ctx context.Context, ids []string) (map[string]string, error)
+	// Layers 这些未删除的栈所用模板的分层（Layer*）：跨栈引用按分层限制方向时用。
+	Layers(ctx context.Context, stackIDs []string) (map[string]string, error)
+	// CountInProject 归属在某个交付项目下、未删除的栈的个数（删除交付项目前的占用检查）。
+	CountInProject(ctx context.Context, projectID string) (int64, error)
+	// NeedsCheck 恢复后要做只读核对的栈：未删除、未销毁，且「恢复后尚未核对」或状态为「需要核对」；
+	// 只列 v 圈定的项目里（及没有归属项目）的、此刻没有在途运行的，至多 limit 个（按名称）。
+	// 供恢复后的一致性检查逐个提交核对。
+	NeedsCheck(ctx context.Context, v Visibility, limit int) ([]string, error)
 }
 
 // RevisionRepo 修订仓储（只增不改）。
@@ -94,6 +105,8 @@ type ReferenceRepo interface {
 	Edges(ctx context.Context, stackIDs []string) (map[string][]string, error)
 	// Dependents 引用了这个栈的未删除的栈的个数；includeDestroyed 为假时不算已销毁的栈。
 	Dependents(ctx context.Context, stackID string, includeDestroyed bool) (int, error)
+	// ReferencedBy 引用了 stackID 的输出、未删除且未销毁的上层栈（带栈名）；outputs 非空时只看这几个输出。
+	ReferencedBy(ctx context.Context, stackID string, outputs []string) ([]ReferenceTo, error)
 }
 
 // StateRepo 状态版本、输出与资源清单（引擎写入；core 只读元数据，落账时清理中间快照）。
@@ -101,6 +114,8 @@ type StateRepo interface {
 	// Outputs 栈当前状态（serial = 栈的 state_serial）的输出；栈没有状态时 serial 为 0。
 	Outputs(ctx context.Context, stackID string) (serial int64, outputs map[string]pc.StateOutput, err error)
 	ListVersions(ctx context.Context, stackID string, page, pageSize int64) ([]*StateVersion, int64, error)
+	// Version 栈的某个状态版本的元数据；不存在返回 ErrNotFound。
+	Version(ctx context.Context, stackID string, serial int64) (*StateVersion, error)
 	ListResources(ctx context.Context, stackID, keyword string, page, pageSize int64) ([]*StackResource, int64, error)
 	// ExternalIDs 这些地址在栈当前资源清单里的云上标识；不存在的地址不在结果中。
 	ExternalIDs(ctx context.Context, stackID string, addresses []string) (map[string]string, error)
@@ -204,4 +219,6 @@ type RunnerRepo interface {
 	// Delete 软删并以空字节覆盖令牌摘要。
 	Delete(ctx context.Context, tx txrun.Tx, id, actor string) error
 	SetToken(ctx context.Context, tx txrun.Tx, id string, tokenHash []byte, actor string) error
+	// Summary 启用且未删除的节点数，其中在在线窗口内有心跳的个数。
+	Summary(ctx context.Context) (RunnerSummary, error)
 }

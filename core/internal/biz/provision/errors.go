@@ -44,7 +44,9 @@ var (
 	ErrAlreadyVoted      = errors.Conflict(v1.ErrorReason_PROVISION_ALREADY_VOTED.String(), "you have already reviewed this")
 	ErrPermitState       = errors.Conflict(v1.ErrorReason_PROVISION_PERMIT_STATE.String(), "the destroy permit status does not allow this operation")
 	ErrPendingStateState = errors.Conflict(v1.ErrorReason_PROVISION_PENDING_STATE_STATE.String(), "the pending state has already been reviewed")
+	ErrStateRestoreState = errors.Conflict(v1.ErrorReason_PROVISION_STATE_RESTORE_STATE.String(), "the state restore request status does not allow this operation")
 	ErrConfirmMismatch   = errors.BadRequest(v1.ErrorReason_PROVISION_CONFIRM_MISMATCH.String(), "confirmation text does not match")
+	ErrForbidden         = errors.Forbidden(v1.ErrorReason_PROVISION_FORBIDDEN.String(), "you are not allowed to do this")
 )
 
 // detail 以哨兵错误的 code / reason 构造带具体说明的错误（errors.Is 按 code + reason 匹配）。说明里不得出现凭据与敏感变量的取值。

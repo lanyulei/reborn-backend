@@ -198,6 +198,20 @@ func durOr(d, def time.Duration) time.Duration {
 	return d
 }
 
+// plaintextEngine 引擎地址是否是发往非本机的明文 http（配置已通过 validate）。
+func (c *Config) plaintextEngine() bool {
+	u, err := url.Parse(c.EngineURL)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback()
+}
+
 // validate 校验已补缺省值的配置；错误信息不含接入令牌。
 func (c *Config) validate() error {
 	u, err := url.Parse(c.EngineURL)

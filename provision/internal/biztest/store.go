@@ -6,6 +6,7 @@ package biztest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sort"
 	"sync"
@@ -85,6 +86,16 @@ type VersionRow struct {
 	biz.NewVersion
 }
 
+// RestoreRow 内存里的一份状态版本恢复申请。
+type RestoreRow struct {
+	ID, StackID  string
+	Serial       int64
+	SHA256       string
+	Status       string
+	FailReason   string
+	ResultSerial int64
+}
+
 // PendingRow 内存里的一份未采纳状态。
 type PendingRow struct {
 	biz.PendingState
@@ -95,7 +106,11 @@ type PendingRow struct {
 // Store 内存仓储；实现 biz 的全部仓储接口。并发安全：状态在锁内读写，测试取状态也走加锁的方法。
 // 时间用可拨动的假时钟（Advance），对应 SQL 实现里的数据库 now()。Err 是测试在两次请求之间设置的故障开关。
 type Store struct {
-	mu        sync.Mutex
+	mu sync.Mutex
+	// adoptErrID / adoptErr 采纳这一份未采纳状态时返回的错误（FailAdopt）。
+	adoptErrID string
+	adoptErr   error
+
 	now       time.Time
 	seq       int
 	control   biz.Control
@@ -110,6 +125,7 @@ type Store struct {
 	versions  map[string]map[int64]*VersionRow
 	resources map[string][]biz.StateResource
 	pending   []*PendingRow
+	restores  []*RestoreRow
 	err       error
 	// brokenRun 读它的材料时报错（模拟某一条运行的数据读不出来）。
 	brokenRun string
@@ -163,6 +179,13 @@ func (s *Store) Now() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.now
+}
+
+// FailAdopt 让某一份未采纳状态的采纳（或某一份恢复申请的恢复）落库出错（err 为 nil 即清除）：模拟一份必然写不进去的内容。
+func (s *Store) FailAdopt(id string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.adoptErrID, s.adoptErr = id, err
 }
 
 // SetErr 设置（或清除）故障开关：非 nil 时所有仓储方法直接返回它。
@@ -491,9 +514,13 @@ func (s *Store) materials(r *RunRow) *biz.Materials {
 				if !ok || st.Deleted {
 					continue
 				}
-				src := &biz.SourceState{StateSerial: st.StateSerial}
+				src := &biz.SourceState{StateSerial: st.StateSerial, FrozenSerial: ref.StateSerial}
 				if v := s.versions[st.ID][st.StateSerial]; v != nil {
 					src.Outputs = v.Outputs
+				}
+				// 与 data/dispatch.go 的 loadSources 一致：按修订记下的序号取固化时的那一版。
+				if fv := s.versions[st.ID][ref.StateSerial]; fv != nil {
+					src.FrozenOutputs = fv.Outputs
 				}
 				m.Sources[st.ID] = src
 			}
@@ -693,16 +720,23 @@ func (s *Store) PendingRun(_ context.Context, runID string) (*biz.PendingRun, er
 }
 
 // SavePending implements biz.PendingRepo.
-func (s *Store) SavePending(_ context.Context, p biz.PendingState) error {
+func (s *Store) SavePending(_ context.Context, p biz.PendingState, limit int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
 		return s.err
 	}
+	count := 0
 	for _, row := range s.pending {
 		if row.RunID == p.RunID && row.SHA256 == p.SHA256 {
 			return nil
 		}
+		if row.RunID == p.RunID {
+			count++
+		}
+	}
+	if count >= limit {
+		return fmt.Errorf("%w: this run already has %d pending states", biz.ErrStateRejected, limit)
 	}
 	s.seq++
 	s.pending = append(s.pending, &PendingRow{PendingState: p, Status: provisioncontract.PendingStateOpen, Seq: s.seq})
@@ -722,12 +756,16 @@ func (s *Store) AdoptNext(_ context.Context, skip []string, decide func(a biz.Ad
 			st == nil || st.Deleted || st.LockRunID != "" || st.ActiveRunID != "" {
 			continue
 		}
+		if s.adoptErr != nil && s.adoptErrID == p.ID {
+			// 与真实仓储同口径：选中之后落库出错，id 原样带回。
+			return p.ID, false, s.adoptErr
+		}
 		d, err := decide(biz.Adoption{
 			ID: p.ID, StackID: p.StackID, SHA256: p.SHA256, Content: p.Content,
 			StateSerial: st.StateSerial, Lineage: st.Lineage, Current: s.current(st),
 		})
 		if err != nil {
-			return "", false, err
+			return p.ID, false, err
 		}
 		switch {
 		case d.Version != nil:
@@ -739,6 +777,64 @@ func (s *Store) AdoptNext(_ context.Context, skip []string, decide func(a biz.Ad
 			p.Status = provisioncontract.PendingStateAdopted
 		}
 		return p.ID, true, nil
+	}
+	return "", false, nil
+}
+
+// AddRestore 加一份状态版本恢复申请（模拟 core 建单 / 批准）。
+func (s *Store) AddRestore(r RestoreRow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.restores = append(s.restores, &r)
+}
+
+// RestoreRows 全部恢复申请的副本。
+func (s *Store) RestoreRows() []RestoreRow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]RestoreRow, len(s.restores))
+	for i, r := range s.restores {
+		out[i] = *r
+	}
+	return out
+}
+
+// RestoreNext implements biz.RestoreRepo.
+func (s *Store) RestoreNext(_ context.Context, skip []string, decide func(r biz.Restoration) (biz.RestoreDecision, error)) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return "", false, s.err
+	}
+	for _, q := range s.restores {
+		st := s.stacks[q.StackID]
+		if q.Status != provisioncontract.StateRestoreApproved || slices.Contains(skip, q.ID) ||
+			st == nil || st.Deleted || st.LockRunID != "" || st.ActiveRunID != "" {
+			continue
+		}
+		if s.adoptErr != nil && s.adoptErrID == q.ID {
+			return q.ID, false, s.adoptErr
+		}
+		j := biz.Restoration{
+			ID: q.ID, StackID: q.StackID, Serial: q.Serial, SHA256: q.SHA256,
+			StateSerial: st.StateSerial, Lineage: st.Lineage, Current: s.current(st),
+		}
+		if v := s.versions[st.ID][q.Serial]; v != nil {
+			j.Source = &biz.Blob{SHA256: v.SHA256, Size: v.Size, Content: v.Content}
+		}
+		d, err := decide(j)
+		if err != nil {
+			return q.ID, false, err
+		}
+		q.Status, q.ResultSerial = provisioncontract.StateRestoreRestored, st.StateSerial
+		switch {
+		case d.Version != nil:
+			s.writeVersion(st, "", d.Version)
+			q.ResultSerial = st.StateSerial
+		case d.Fail != "":
+			q.Status, q.FailReason, q.ResultSerial = provisioncontract.StateRestoreFailed, d.Fail, 0
+		}
+		return q.ID, true, nil
 	}
 	return "", false, nil
 }

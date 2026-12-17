@@ -178,15 +178,28 @@ func (r *stateRepo) PendingRun(ctx context.Context, runID string) (*biz.PendingR
 	return p, nil
 }
 
-// SavePending implements biz.PendingRepo：(run_id, sha256) 唯一，重复入库是空操作。
-func (r *stateRepo) SavePending(ctx context.Context, p biz.PendingState) error {
-	if _, err := r.data.Pool.Exec(ctx, `
-		INSERT INTO provision_pending_state
-			(id, stack_id, run_id, reason, lineage, executor_serial, sha256, size, resource_count, content)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		ON CONFLICT (run_id, sha256) DO NOTHING`,
-		p.ID, p.StackID, p.RunID, p.Reason, p.Lineage, p.ExecutorSerial, p.SHA256, p.Size, p.ResourceCount, p.Content); err != nil {
+// SavePending implements biz.PendingRepo：(run_id, sha256) 唯一，重复入库是空操作；同一运行已有 limit 份时不再收。
+// 一条语句里数份数并插入：并发上传时可能多收一两份（各自的快照里都还没到上限），上限只为封住无限增长，
+// 不要求分毫不差。
+func (r *stateRepo) SavePending(ctx context.Context, p biz.PendingState, limit int) error {
+	var inserted, duplicate bool
+	if err := r.data.Pool.QueryRow(ctx, `
+		WITH ins AS (
+			INSERT INTO provision_pending_state
+				(id, stack_id, run_id, reason, lineage, executor_serial, sha256, size, resource_count, content)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+			WHERE (SELECT count(*) FROM provision_pending_state WHERE run_id = $3) < $11
+			ON CONFLICT (run_id, sha256) DO NOTHING
+			RETURNING 1
+		)
+		SELECT EXISTS (SELECT 1 FROM ins),
+		       EXISTS (SELECT 1 FROM provision_pending_state WHERE run_id = $3 AND sha256 = $7)`,
+		p.ID, p.StackID, p.RunID, p.Reason, p.Lineage, p.ExecutorSerial, p.SHA256, p.Size, p.ResourceCount, p.Content, limit,
+	).Scan(&inserted, &duplicate); err != nil {
 		return fmt.Errorf("insert pending state: %w", err)
+	}
+	if !inserted && !duplicate {
+		return fmt.Errorf("%w: this run already has %d pending states", biz.ErrStateRejected, limit)
 	}
 	return nil
 }
@@ -261,7 +274,107 @@ func (r *stateRepo) AdoptNext(ctx context.Context, skip []string, decide func(a 
 		return nil
 	})
 	if err != nil {
-		return "", false, err
+		// id 原样带回：调用方据此在本轮跳过这一份。
+		return id, false, err
+	}
+	return id, found, nil
+}
+
+// 编译期断言：恢复申请的领取也由状态仓储实现（与采纳共用 writeVersion）。
+var _ biz.RestoreRepo = (*stateRepo)(nil)
+
+// RestoreNext implements biz.RestoreRepo。一个事务：不加锁地选一份已批准的恢复申请（栈此刻有锁或有在途运行的
+// 不选）→ 锁栈行并复核空闲 → 锁申请行并复核仍是已批准 → 读当前版本的元数据与源版本的内容 → decide → 落库。
+// 加锁顺序是先栈行、再申请行，与 core 的审批 / 取消一致（它们也是先锁栈行再改申请行），不会互相死锁。
+func (r *stateRepo) RestoreNext(ctx context.Context, skip []string, decide func(j biz.Restoration) (biz.RestoreDecision, error)) (id string, found bool, err error) {
+	err = dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		j := biz.Restoration{}
+		err := tx.QueryRow(ctx, `
+			SELECT q.id::text, q.stack_id::text, q.serial, q.sha256
+			FROM provision_state_restore q
+			JOIN provision_stack s ON s.id = q.stack_id
+			WHERE q.status = `+sqlRestoreApproved+` AND NOT (q.id = ANY($1::uuid[]))
+			  AND s.lock_run_id IS NULL AND s.active_run_id IS NULL AND s.delete_time IS NULL
+			ORDER BY q.review_time NULLS FIRST, q.id
+			LIMIT 1`, dbx.TextArray(skip),
+		).Scan(&j.ID, &j.StackID, &j.Serial, &j.SHA256)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("select approved state restore: %w", err)
+		}
+		id, found = j.ID, true
+
+		var free bool
+		if err := tx.QueryRow(ctx, `
+			SELECT lock_run_id IS NULL AND active_run_id IS NULL AND delete_time IS NULL, state_serial, state_lineage
+			FROM provision_stack WHERE id = $1 FOR UPDATE`, j.StackID,
+		).Scan(&free, &j.StateSerial, &j.Lineage); err != nil {
+			return fmt.Errorf("lock stack: %w", err)
+		}
+		if !free {
+			return nil // 选行之后栈又被占用：这一份留待下轮
+		}
+		var approved bool
+		if err := tx.QueryRow(ctx, `
+			SELECT status = `+sqlRestoreApproved+` FROM provision_state_restore WHERE id = $1 FOR UPDATE`, j.ID,
+		).Scan(&approved); err != nil {
+			return fmt.Errorf("lock state restore: %w", err)
+		}
+		if !approved {
+			return nil // 等栈行锁的时候已被别的实例恢复，或被取消
+		}
+
+		var (
+			execSerial int64
+			sum        string
+		)
+		err = tx.QueryRow(ctx, `
+			SELECT executor_serial, sha256 FROM provision_state_version WHERE stack_id = $1 AND serial = $2`,
+			j.StackID, j.StateSerial).Scan(&execSerial, &sum)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return fmt.Errorf("query current state version: %w", err)
+		default:
+			j.Current = &biz.VersionMeta{ExecutorSerial: execSerial, SHA256: sum}
+		}
+		src := &biz.Blob{}
+		err = tx.QueryRow(ctx, `
+			SELECT sha256, size::bigint, content FROM provision_state_version WHERE stack_id = $1 AND serial = $2`,
+			j.StackID, j.Serial).Scan(&src.SHA256, &src.Size, &src.Content)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return fmt.Errorf("query state version to restore: %w", err)
+		default:
+			j.Source = src
+		}
+
+		d, err := decide(j)
+		if err != nil {
+			return err
+		}
+		status, result := sqlRestoreRestored, j.StateSerial
+		switch {
+		case d.Version != nil:
+			result = j.StateSerial + 1
+			if err := writeVersion(ctx, tx, j.StackID, "", result, d.Version); err != nil {
+				return err
+			}
+		case d.Fail != "":
+			status, result = sqlRestoreFailed, 0
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE provision_state_restore SET status = `+status+`, fail_reason = $2, result_serial = $3, done_time = now()
+			WHERE id = $1`, j.ID, d.Fail, result); err != nil {
+			return fmt.Errorf("settle state restore: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return id, false, err
 	}
 	return id, found, nil
 }

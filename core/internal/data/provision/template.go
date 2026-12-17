@@ -111,7 +111,7 @@ func (r *templateRepo) Delete(ctx context.Context, tx txrun.Tx, id, actor string
 // versionHead 模板版本的列表列序（不含文件内容）；versionColumns 追加文件内容。
 const (
 	versionHead = `id::text, template_id::text, label, note, files_sha256::text, variables, providers, protected_types,
-	create_time, COALESCE(create_user::text, '')`
+	run_timeout_s, create_time, COALESCE(create_user::text, '')`
 	versionColumns = versionHead + `, files`
 )
 
@@ -123,7 +123,7 @@ func scanVersion(scan func(dest ...any) error, withFiles bool) (*biz.TemplateVer
 		protected dbx.JSON[[]string]
 		files     dbx.JSON[map[string]string]
 	)
-	dest := []any{&v.ID, &v.TemplateID, &v.Label, &v.Note, &v.FilesSHA256, &variables, &providers, &protected, &v.CreateTime, &v.CreateUser}
+	dest := []any{&v.ID, &v.TemplateID, &v.Label, &v.Note, &v.FilesSHA256, &variables, &providers, &protected, &v.RunTimeoutS, &v.CreateTime, &v.CreateUser}
 	if withFiles {
 		dest = append(dest, &files)
 	}
@@ -154,11 +154,11 @@ func (r *templateVersionRepo) Create(ctx context.Context, tx txrun.Tx, v *biz.Te
 	}
 	_, err := tx.Exec(ctx,
 		`INSERT INTO provision_template_version (id, template_id, label, note, files, files_sha256, variables, providers,
-		   protected_types, create_user)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		   protected_types, run_timeout_s, create_user)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		v.ID, v.TemplateID, v.Label, v.Note, dbx.JSON[map[string]string]{V: v.Files}, v.FilesSHA256,
 		dbx.JSON[[]pc.Variable]{V: variables}, dbx.JSON[[]string]{V: orEmpty(v.Providers)},
-		dbx.JSON[[]string]{V: orEmpty(v.ProtectedTypes)}, dbx.NilIfEmpty(actor))
+		dbx.JSON[[]string]{V: orEmpty(v.ProtectedTypes)}, v.RunTimeoutS, dbx.NilIfEmpty(actor))
 	if dbx.IsUniqueViolation(err, "uk_provision_template_version_label") {
 		return biz.ErrNameExists
 	}

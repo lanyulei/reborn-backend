@@ -18,7 +18,7 @@
 
 ## 0. 项目概览
 
-- 语言/运行时：各模块 go.mod 声明 go 1.26.0（k8s、telemetry 为 1.27.0），toolchain 统一 go1.27.4，CI 用同一版本；
+- 语言/运行时：各模块 go.mod 声明 go 1.26.0（k8s、telemetry 为 1.27.0），toolchain 统一 go1.27.5，CI 用同一版本；
   禁止把 go 指令放宽到更低版本，升 toolchain 时全部模块一起升
 - 框架：Kratos github.com/go-kratos/kratos/v3 v3.x（HTTP 协议、Wire DI、OTel 可观测；gRPC 已停用——无调用方，proto 保留 service 定义，需要时加回 protoc-gen-go-grpc 插件与 server/grpc.go 即可恢复）
 - IDL：Protobuf，通过 Buf v2（buf.yaml / buf.gen.yaml）生成代码

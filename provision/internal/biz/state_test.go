@@ -604,3 +604,38 @@ func TestAdoptStoreError(t *testing.T) {
 		t.Fatal("adopt must surface a store failure")
 	}
 }
+
+// 回归：一份落库必然出错的未采纳状态只在本轮被跳过，不让整轮报错、也不堵住它后面的；故障消除后照常采纳。
+func TestAdoptSkipsARowThatKeepsFailing(t *testing.T) {
+	e, id := pendingEnv(t, stateJSON(lineage, 7, "a"))
+	e.store.FailAdopt(id, errors.New("numeric value out of range"))
+	n, err := e.states.AdoptApproved(ctx)
+	if err != nil || n != 0 {
+		t.Fatalf("AdoptApproved() = %d, %v; a single failing row must be skipped, not surfaced", n, err)
+	}
+	if got := e.store.PendingRows()[0]; got.Status != provisioncontract.PendingStateApproved {
+		t.Fatalf("the failing row must stay approved for the next round, got %s", got.Status)
+	}
+	e.store.FailAdopt("", nil)
+	e.adopt(1)
+}
+
+// 回归：同一运行的未采纳状态有份数上限，超出的被拒（节点据此把文件留在本机隔离目录），重复内容仍是空操作。
+func TestSavePendingCapPerRun(t *testing.T) {
+	e := newEnv(t)
+	task := e.applyTask(1, addr("a"), provisioncontract.ActionCreate)
+	for i := range biz.MaxPendingPerRun {
+		if err := e.savePending(task, stateJSON(lineage, int64(10+i), "a")); err != nil {
+			t.Fatalf("save #%d: %v", i, err)
+		}
+	}
+	if err := e.savePending(task, stateJSON(lineage, 99, "a")); !errors.Is(err, biz.ErrStateRejected) {
+		t.Fatalf("save beyond the cap = %v, want ErrStateRejected", err)
+	}
+	if err := e.savePending(task, stateJSON(lineage, 10, "a")); err != nil {
+		t.Fatalf("re-uploading an already stored content must stay a no-op: %v", err)
+	}
+	if n := len(e.store.PendingRows()); n != biz.MaxPendingPerRun {
+		t.Fatalf("pending rows = %d, want %d", n, biz.MaxPendingPerRun)
+	}
+}

@@ -48,6 +48,18 @@ service ProvisionControlService {
     };
     option (system.v1.title) = "声明编排灾难恢复";
   }
+  // SubmitProvisionRecoveryChecks 恢复后的一致性检查（声明灾难恢复之后用）：给全部「恢复后尚未核对」或
+  // 「需要核对」的栈各提交一次只读核对，不必逐个栈去点。有在途的运行或未结束的计划、已销毁的栈跳过。
+  // 核对是只读的，不改云上资源、不写状态；全部核对通过的栈才能再生成变更计划。
+  rpc SubmitProvisionRecoveryChecks(SubmitProvisionRecoveryChecksRequest) returns (SubmitProvisionRecoveryChecksResponse) {
+    option (system.v1.perm) = "provision.control.recovery_checks";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/control:recovery-checks"
+      body: "*"
+    };
+    option (system.v1.title) = "发起恢复后的一致性检查";
+  }
 }
 
 // ProvisionPendingStateService 未采纳状态：状态写入失败或不被接受时节点取回的最终状态，由人审核后决定是否采纳。
@@ -112,6 +124,27 @@ message GetProvisionControlRequest {}
 message GetProvisionControlResponse {
   // control 全局控制状态。
   ProvisionControl control = 1;
+  // runners 执行节点概况：没有任何启用的节点 = 还没部署执行引擎与节点，或节点都被停用，运行会一直排队。
+  ProvisionRunnerSummary runners = 2;
+}
+
+// SubmitProvisionRecoveryChecksRequest 发起恢复后的一致性检查（没有参数）。
+message SubmitProvisionRecoveryChecksRequest {}
+
+// SubmitProvisionRecoveryChecksResponse 发起结果。
+message SubmitProvisionRecoveryChecksResponse {
+  // submitted 已提交只读核对的栈数。
+  int64 submitted = 1;
+  // skipped 跳过的栈数（有在途的运行或未结束的计划）；等它们结束后再发起一次即可。
+  int64 skipped = 2;
+}
+
+// ProvisionRunnerSummary 执行节点概况（与在线窗口同一口径：最近 45 秒内有心跳算在线）。
+message ProvisionRunnerSummary {
+  // registered 启用且未删除的节点数。
+  int32 registered = 1;
+  // online 其中在线的节点数。
+  int32 online = 2;
 }
 
 // PauseProvisionRequest 全局暂停请求。

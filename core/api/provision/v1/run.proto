@@ -110,7 +110,7 @@ message ProvisionResourceChange {
   string type = 2;
   // provider provider 来源地址。
   string provider = 3;
-  // action 动作：create / update / replace / delete。
+  // action 动作：create / update / replace / delete / move（只改资源地址，云上资源不动）。
   string action = 4;
   // create_before_destroy 替换时是否先建后销毁。
   bool create_before_destroy = 5;
@@ -124,6 +124,8 @@ message ProvisionResourceChange {
   string after = 9;
   // unknown 执行后才知道的属性路径。
   repeated string unknown = 10;
+  // previous_address 资源经模板里的 moved 声明改了地址时的原地址；没有改地址为空。
+  string previous_address = 11;
 }
 
 // ProvisionOutputChange 一个输出值的变化。
@@ -162,6 +164,8 @@ message ProvisionResourceFailure {
   string address = 1;
   // message 失败原因（已打码）。
   string message = 2;
+  // category 失败原因的归类（取值同 ProvisionRun.error_category）；归不进去为空。
+  string category = 3;
 }
 
 // ProvisionRun 一次运行。
@@ -224,6 +228,12 @@ message ProvisionRun {
   google.protobuf.Timestamp finish_time = 28;
   // settled 控制面是否已把结果反映到栈状态与计划。
   bool settled = 29;
+  // executor_image 执行这次运行用的执行镜像（按摘要固定）；不用容器或还没结束时为空。
+  string executor_image = 30;
+  // error_category 整体失败原因的归类：quota 配额不足、out_of_stock 库存不足、throttling 被限流、
+  // invalid_parameter 参数不合法或冲突、permission_denied 凭据无权限、not_found 依赖的资源不存在、
+  // conflict 资源状态冲突、timeout 网络超时；归不进去为空。
+  string error_category = 31;
 }
 
 // SubmitProvisionPlanRequest 发起变更计划请求。

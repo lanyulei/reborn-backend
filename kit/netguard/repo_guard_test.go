@@ -30,6 +30,7 @@ var bareClientAllowlist = map[string]string{
 	"ai/internal/data/assistant/loopback.go":     "ai → core 工具回环（平台内部地址）",
 	"job/internal/runner/client.go":              "执行节点 → 引擎（平台内部地址）",
 	"cicd/internal/runner/client.go":             "持续交付执行节点 → 引擎（平台内部地址）",
+	"provision/internal/runner/client.go":        "资源编排执行节点 → 引擎（平台内部地址）",
 	"k8s/internal/agent/agent.go":                "Agent → k8s 数据面（平台内部地址）",
 	"k8s/internal/data/kube/conn.go":             "纳管集群的 API Server：地址天然在私网，字面量由 core 的 biz/k8s 保存时判定",
 	"k8s/internal/data/kube/shell.go":            "复用 conn.go 的集群传输层",

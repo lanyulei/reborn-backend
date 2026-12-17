@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/cloudsign"
+	"github.com/lanyulei/reborn/backend/kit/netguard"
 	"github.com/lanyulei/reborn/backend/kit/provisioncontract"
 	"github.com/lanyulei/reborn/backend/provision/internal/biz"
 )
@@ -50,11 +51,14 @@ type CredentialIssuer struct {
 var _ biz.CredentialIssuer = (*CredentialIssuer)(nil)
 
 // NewCredentialIssuer new a CredentialIssuer。不跟随重定向：签名请求只发往固定的 STS 域名。
+// 出站经 kit/netguard 的拨号器：目标是代码里固定的云厂商公网域名、不来自配置，所以用零值策略
+// （只拒绝任何策略下都不允许的地址：未指定、组播、保留段、云元数据）。
 func NewCredentialIssuer() *CredentialIssuer {
 	return &CredentialIssuer{
 		client: &http.Client{
 			Timeout:       stsTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			Transport:     netguard.NewDialer(netguard.Policy{}, stsTimeout).Transport(nil),
 		},
 		aliyunURL:  aliyunSTSEndpoint,
 		tencentURL: "https://" + tencentSTSHost + "/",

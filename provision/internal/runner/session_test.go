@@ -191,7 +191,7 @@ func applyTask(t *testing.T, g *testRig, files map[string]string) *pc.Task {
 	// 执行用的是写凭据，与计划时的只读凭据不同；领取令牌也不同——摘要不受影响。
 	task.Env = map[string]string{"CLOUD_SECRET": "write-credential-value"}
 	s, _ := g.session(t, task)
-	view, err := tofuParsePlan([]byte(files["show.json"]), task.AllowedProviders, s.mask)
+	view, err := tofuParsePlan([]byte(files["show.json"]), task.AllowedProviders, s.ex.mask)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -583,9 +583,11 @@ func TestLeaseRenewalResetsSelfStop(t *testing.T) {
 // 上报得到 409：立即中断，停止上报，不报结束。
 func TestLeaseLostOnConflict(t *testing.T) {
 	g := newRig(t, writeFakeExecutor(t), nil)
-	g.eng.set(func(e *fakeEngine) { e.reportStatus = 409 })
 	clk := newFakeClock()
 	s, done := hangingSession(t, g, clk, nil)
+	// 会话一开始就上报一次（续租）；等它过去之后再让引擎答 409。
+	waitFor(t, 2*time.Second, "first report", func() bool { return g.eng.snapshot().reports == 1 })
+	g.eng.set(func(e *fakeEngine) { e.reportStatus = 409 })
 	stillRunning(t, s)
 	clk.Advance(15 * time.Second)
 	waitFor(t, 2*time.Second, "interrupt", s.interrupted)
@@ -597,7 +599,7 @@ func TestLeaseLostOnConflict(t *testing.T) {
 	if len(snap.finishes) != 0 {
 		t.Fatalf("a lost run must not send a finish report: %+v", snap.finishes)
 	}
-	if snap.reports != 1 {
+	if snap.reports != 2 {
 		t.Fatalf("reporting must stop after 409, got %d reports", snap.reports)
 	}
 	if exists(s.dir) {
@@ -764,6 +766,75 @@ func TestFinishAfterFlushWithRetries(t *testing.T) {
 	<-done
 	if fin.Outcome != pc.OutcomeOK || len(g.eng.eventList()) != 22 || !strings.Contains(g.eng.logText(), "==> apply") {
 		t.Fatalf("finish = %+v events = %d", fin, len(g.eng.eventList()))
+	}
+}
+
+// 回归：结束请求重试期间继续续租。周期上报在运行结束时已停；不续租的话，租约到期后引擎的清扫会把一次已经
+// 做完的运行记成「结果未知」。
+func TestFinishKeepsLeaseWhileRetrying(t *testing.T) {
+	g := newRig(t, writeFakeExecutor(t), nil)
+	clk := newFakeClock()
+	g.r.clk = clk
+	g.r.tn.finishTimeout = 1000 * time.Hour // 夹具缺省 2s：这里要让重试跨过许多个续租周期
+	g.eng.set(func(e *fakeEngine) { e.finishStatus = 503 })
+	s, _ := g.session(t, newTask(pc.RunCheck, planFiles(t)))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.finish(context.Background(), &pc.FinishRequest{RunID: s.task.RunID, LeaseToken: s.task.LeaseToken, Outcome: pc.OutcomeOK})
+	}()
+	// 租约 60s：每 15s 续租一次。结束请求一直 503，一边拨快时钟一边等，直到至少续租两次
+	// （不假设续租请求在固定的休眠时间内走完）。
+	waitFor(t, 5*time.Second, "lease renewals during finish retries", func() bool {
+		clk.Advance(15 * time.Second)
+		return g.eng.snapshot().reports >= 2
+	})
+	if n := len(g.eng.snapshot().finishes); n != 0 {
+		t.Fatalf("finish must not have been accepted yet, got %d", n)
+	}
+	g.eng.set(func(e *fakeEngine) { e.finishStatus = 0 })
+	finishWithPump(t, clk, done)
+	if n := len(g.eng.snapshot().finishes); n != 1 {
+		t.Fatalf("finishes = %d, want 1", n)
+	}
+	// 结束之后不再续租。
+	after := g.eng.snapshot().reports
+	clk.Advance(time.Minute)
+	time.Sleep(60 * time.Millisecond)
+	if n := g.eng.snapshot().reports; n != after {
+		t.Fatalf("lease renewals continued after finish: %d -> %d", after, n)
+	}
+}
+
+// 回归：引擎以 400 拒绝结束请求（内容不合法）时，改报一份不带大字段的失败结束，而不是原样重发到放弃、
+// 让运行被清扫成「结果未知」。Applied 原样保留。
+func TestFinishFallsBackToPlainFailureWhenRejected(t *testing.T) {
+	g := newRig(t, writeFakeExecutor(t), nil)
+	g.eng.set(func(e *fakeEngine) { e.finishStatus = 400 })
+	s, _ := g.session(t, newTask(pc.RunCheck, planFiles(t)))
+	orig := &pc.FinishRequest{
+		RunID: s.task.RunID, LeaseToken: s.task.LeaseToken, Outcome: pc.OutcomeDrifted, Applied: true,
+		Drift: &pc.ChangeSet{Resources: []pc.ResourceChange{{Address: "x.a"}}},
+	}
+	got := plainFailure(orig, &statusError{code: 400})
+	if got.Outcome != pc.OutcomeErrored || !got.Applied || got.Drift != nil || got.ChangeSet != nil || got.PlanFile != nil ||
+		!strings.Contains(got.Error, "400") || !strings.Contains(got.Error, pc.OutcomeDrifted) {
+		t.Fatalf("plainFailure() = %+v", got)
+	}
+	if !contentRejected(&statusError{code: 400}) || !contentRejected(errRejected) || contentRejected(errUnauthorized) ||
+		contentRejected(&statusError{code: 404}) || contentRejected(errLeaseLost) {
+		t.Fatal("contentRejected() classifies an error wrongly")
+	}
+	// 走一遍 finish：第一次被 400 拒绝之后，引擎恢复接受时收到的是改报的那一份。
+	done := make(chan struct{})
+	go func() { defer close(done); s.finish(context.Background(), orig) }()
+	// 等引擎确实拒绝过一次，再让它恢复接受（不靠固定的休眠时间）。
+	waitFor(t, 5*time.Second, "the first rejected finish", func() bool { return g.eng.snapshot().finishAttempts >= 1 })
+	g.eng.set(func(e *fakeEngine) { e.finishStatus = 0 })
+	fin := g.eng.waitFinish(t, 5*time.Second)
+	<-done
+	if fin.Outcome != pc.OutcomeErrored || !fin.Applied || fin.Drift != nil {
+		t.Fatalf("finish = %+v", fin)
 	}
 }
 

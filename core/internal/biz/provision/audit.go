@@ -13,6 +13,7 @@ const (
 	objControl      = "control"
 	objRunner       = "runner"
 	objPendingState = "pending_state"
+	objStateRestore = "state_restore"
 )
 
 // 变更记录的动作码（发布后不改）。
@@ -58,6 +59,7 @@ var auditModule = auditevent.MustModule("provision", "资源编排",
 		{Type: objControl, Name: "全局控制"},
 		{Type: objRunner, Name: "执行节点"},
 		{Type: objPendingState, Name: "未采纳状态"},
+		{Type: objStateRestore, Name: "状态版本恢复"},
 	},
 	[]auditevent.Action{
 		{Code: actCreate, Name: "新建"},

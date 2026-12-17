@@ -15,6 +15,7 @@ import (
 	datak8s "github.com/lanyulei/reborn/backend/core/internal/data/k8s"
 	dataknowledge "github.com/lanyulei/reborn/backend/core/internal/data/knowledge"
 	datamonitor "github.com/lanyulei/reborn/backend/core/internal/data/monitor"
+	dataprovision "github.com/lanyulei/reborn/backend/core/internal/data/provision"
 	"github.com/lanyulei/reborn/backend/kit/dbx/dbtest"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 )
@@ -34,6 +35,7 @@ func TestIntegration_StatusFacts(t *testing.T) {
 		Knowledge: dataknowledge.NewStatusFacts(),
 		Job:       datajob.NewStatusFacts(),
 		Cicd:      datacicd.NewStatusFacts(),
+		Provision: dataprovision.NewStatusFacts(),
 	}))
 	if err != nil {
 		t.Fatalf("NewStatusFactsRepo() error = %v", err)

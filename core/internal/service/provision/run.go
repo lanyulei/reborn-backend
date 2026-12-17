@@ -36,6 +36,7 @@ func toProtoChangeSet(cs *pc.ChangeSet) *v1.ProvisionChangeSet {
 		out.Resources = append(out.Resources, &v1.ProvisionResourceChange{
 			Address: r.Address, Type: r.Type, Provider: r.Provider, Action: r.Action, CreateBeforeDestroy: r.CreateBeforeDestroy,
 			ReplacePaths: r.ReplacePaths, ExternalId: r.ExternalID, Before: string(r.Before), After: string(r.After), Unknown: r.Unknown,
+			PreviousAddress: r.PreviousAddress,
 		})
 	}
 	for _, o := range cs.Outputs {
@@ -52,12 +53,15 @@ func toProtoRun(r *biz.Run) *v1.ProvisionRun {
 		TimeoutS: r.TimeoutS, Creator: r.Creator, StopRequested: r.StopRequested, StopUser: r.StopUser, RunnerId: r.RunnerID,
 		LogSeq: r.LogSeq, LogTruncated: r.LogTruncated, EventSeq: r.EventSeq, CreateTime: timestamppb.New(r.CreateTime),
 		StartTime: protoTime(r.StartTime), FinishTime: protoTime(r.FinishTime), Settled: r.SettleTime != nil,
+		ExecutorImage: r.ExecutorImage, ErrorCategory: r.ErrorCategory,
 	}
 	if res := r.Result; res != nil {
 		out.Counts = toProtoCounts(res.Counts)
 		out.Violations = res.Violations
 		for _, f := range res.Failures {
-			out.Failures = append(out.Failures, &v1.ProvisionResourceFailure{Address: f.Address, Message: f.Message})
+			out.Failures = append(out.Failures, &v1.ProvisionResourceFailure{
+				Address: f.Address, Message: f.Message, Category: f.Category,
+			})
 		}
 	}
 	return out
@@ -141,7 +145,11 @@ func (s *RunService) StopProvisionRun(ctx context.Context, req *v1.StopProvision
 
 // ListProvisionRuns implements proto ProvisionRunService/ListProvisionRuns.
 func (s *RunService) ListProvisionRuns(ctx context.Context, req *v1.ListProvisionRunsRequest) (*v1.ListProvisionRunsResponse, error) {
-	items, total, err := s.uc.List(ctx, biz.RunFilter{
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := s.uc.List(ctx, userID, biz.RunFilter{
 		StackID: req.GetStackId(), Kind: req.GetKind(), Status: req.GetStatus(), Page: req.GetPage(), PageSize: int64(req.GetPageSize()),
 	})
 	if err != nil {
@@ -156,7 +164,11 @@ func (s *RunService) ListProvisionRuns(ctx context.Context, req *v1.ListProvisio
 
 // GetProvisionRun implements proto ProvisionRunService/GetProvisionRun.
 func (s *RunService) GetProvisionRun(ctx context.Context, req *v1.GetProvisionRunRequest) (*v1.GetProvisionRunResponse, error) {
-	run, err := s.uc.Get(ctx, req.GetId())
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	run, err := s.uc.Get(ctx, userID, req.GetId())
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +177,11 @@ func (s *RunService) GetProvisionRun(ctx context.Context, req *v1.GetProvisionRu
 
 // ListProvisionRunLogs implements proto ProvisionRunService/ListProvisionRunLogs。finished 为真且没有更多日志时停止轮询。
 func (s *RunService) ListProvisionRunLogs(ctx context.Context, req *v1.ListProvisionRunLogsRequest) (*v1.ListProvisionRunLogsResponse, error) {
-	logs, run, err := s.uc.Logs(ctx, req.GetRunId(), req.GetAfterSeq(), int(req.GetLimit()))
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	logs, run, err := s.uc.Logs(ctx, userID, req.GetRunId(), req.GetAfterSeq(), int(req.GetLimit()))
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +196,11 @@ func (s *RunService) ListProvisionRunLogs(ctx context.Context, req *v1.ListProvi
 
 // ListProvisionRunEvents implements proto ProvisionRunService/ListProvisionRunEvents.
 func (s *RunService) ListProvisionRunEvents(ctx context.Context, req *v1.ListProvisionRunEventsRequest) (*v1.ListProvisionRunEventsResponse, error) {
-	events, run, err := s.uc.Events(ctx, req.GetRunId(), req.GetAfterSeq(), int(req.GetLimit()))
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	events, run, err := s.uc.Events(ctx, userID, req.GetRunId(), req.GetAfterSeq(), int(req.GetLimit()))
 	if err != nil {
 		return nil, err
 	}

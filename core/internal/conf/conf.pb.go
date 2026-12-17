@@ -215,7 +215,7 @@ type Provision struct {
 	PermitTtl *durationpb.Duration `protobuf:"bytes,2,opt,name=permit_ttl,json=permitTtl,proto3" json:"permit_ttl,omitempty"`
 	// cooling 生产环境整栈销毁的冷静期：批准后过了它才执行，期间可撤回。缺省 30m；须小于 plan_ttl。
 	Cooling *durationpb.Duration `protobuf:"bytes,3,opt,name=cooling,proto3" json:"cooling,omitempty"`
-	// run_timeout 运行的最长时限：到时节点先发中断、等收尾。缺省 2h，范围 1 分钟到 24 小时。
+	// run_timeout 运行的最长时限：到时节点先发中断、等收尾。缺省 2h，范围 1 分钟到 24 小时。模板版本可以自定时限覆盖它。
 	RunTimeout *durationpb.Duration `protobuf:"bytes,4,opt,name=run_timeout,json=runTimeout,proto3" json:"run_timeout,omitempty"`
 	// blast_count 一次计划销毁或替换的资源数超过它即升级审批。缺省 5。
 	BlastCount int32 `protobuf:"varint,5,opt,name=blast_count,json=blastCount,proto3" json:"blast_count,omitempty"`
@@ -231,8 +231,12 @@ type Provision struct {
 	// deletion_guard_attrs 云上删除保护属性的名字：新建有状态资源时这些属性为 false 即提示（生产环境拦截）。
 	// 不配置取 deletion_protection、delete_protection。
 	DeletionGuardAttrs []string `protobuf:"bytes,10,rep,name=deletion_guard_attrs,json=deletionGuardAttrs,proto3" json:"deletion_guard_attrs,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// taggable_types 支持标签的资源类型的平台内置清单：这些类型的资源在计划里没有设置标签即拦截
+	// （设了标签但没带栈标签的同样拦截）。不配置取内置缺省；缺省清单里的类型名尚未逐个对照各 provider 的
+	// 实际资源类型核实，上线前按所用 provider 的文档校对并在此覆盖。
+	TaggableTypes []string `protobuf:"bytes,11,rep,name=taggable_types,json=taggableTypes,proto3" json:"taggable_types,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Provision) Reset() {
@@ -331,6 +335,13 @@ func (x *Provision) GetProtectedTypes() []string {
 func (x *Provision) GetDeletionGuardAttrs() []string {
 	if x != nil {
 		return x.DeletionGuardAttrs
+	}
+	return nil
+}
+
+func (x *Provision) GetTaggableTypes() []string {
+	if x != nil {
+		return x.TaggableTypes
 	}
 	return nil
 }
@@ -2168,7 +2179,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	".conf.CostR\x04cost\x12\x1e\n" +
 	"\x04cmdb\x18\x10 \x01(\v2\n" +
 	".conf.CmdbR\x04cmdb\x12-\n" +
-	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\xd9\x03\n" +
+	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\x80\x04\n" +
 	"\tProvision\x124\n" +
 	"\bplan_ttl\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\aplanTtl\x128\n" +
 	"\n" +
@@ -2183,7 +2194,8 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\rmax_resources\x18\b \x01(\x05R\fmaxResources\x12'\n" +
 	"\x0fprotected_types\x18\t \x03(\tR\x0eprotectedTypes\x120\n" +
 	"\x14deletion_guard_attrs\x18\n" +
-	" \x03(\tR\x12deletionGuardAttrs\"%\n" +
+	" \x03(\tR\x12deletionGuardAttrs\x12%\n" +
+	"\x0etaggable_types\x18\v \x03(\tR\rtaggableTypes\"%\n" +
 	"\x04Cmdb\x12\x1d\n" +
 	"\n" +
 	"env_strict\x18\x01 \x01(\bR\tenvStrict\"H\n" +

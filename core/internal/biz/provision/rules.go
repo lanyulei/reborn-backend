@@ -67,6 +67,15 @@ func checkSubmit(f submitFacts) error {
 	return nil
 }
 
+// checkProductionAccount 生产环境的栈要用得了的云账号：写凭据是可围栏的临时凭据，或账号显式允许用于生产环境。
+// 派发执行前还会再核一遍（decideLaunch）；这里在建栈与提交计划时就拦下，不让人走完计划与审批才发现执行不了。
+func checkProductionAccount(production bool, a *Account) error {
+	if production && !a.AllowProduction && !a.WriteFenceable {
+		return detail(ErrInvalid, "cloud account %q cannot be used for a production stack: enable temporary write credentials on it, or allow it for production", a.Name)
+	}
+	return nil
+}
+
 // fenceSeconds 围栏等待期剩余的秒数（向上取整，至少 1）。
 func fenceSeconds(d time.Duration) int64 {
 	return int64((d + time.Second - 1) / time.Second)

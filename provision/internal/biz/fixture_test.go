@@ -34,14 +34,15 @@ func runID(n int) string { return fmt.Sprintf("018f0000-0000-7000-8000-%012d", n
 
 // env 一套内存里的引擎：仓储、加解密器、三个用例，以及一个启用的节点、一个云账号、一个空栈、一个模板版本与修订。
 type env struct {
-	t      *testing.T
-	store  *biztest.Store
-	cipher *biztest.Cipher
-	obs    *biztest.Observer
-	uc     *biz.RunnerUsecase
-	states *biz.StateUsecase
-	house  *biz.HousekeepUsecase
-	runner *biz.Runner
+	t        *testing.T
+	store    *biztest.Store
+	cipher   *biztest.Cipher
+	obs      *biztest.Observer
+	uc       *biz.RunnerUsecase
+	states   *biz.StateUsecase
+	restores *biz.RestoreUsecase
+	house    *biz.HousekeepUsecase
+	runner   *biz.Runner
 }
 
 var ctx = context.Background()
@@ -54,6 +55,7 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, store: biztest.NewStore(), cipher: biztest.NewCipher(), obs: biztest.NewObserver()}
 	e.uc = biz.NewRunnerUsecase(biz.RunnerDeps{Runners: e.store, Queue: e.store, Progress: e.store, Cipher: e.cipher, Obs: e.obs, Logger: logger})
 	e.states = biz.NewStateUsecase(e.store, e.store, e.store, e.cipher, e.obs, logger)
+	e.restores = biz.NewRestoreUsecase(e.store, e.cipher, e.obs, logger)
 	e.house = biz.NewHousekeepUsecase(e.store, e.store, e.obs, logger)
 	e.runner = &biz.Runner{ID: runnerID, Enabled: true, Contract: provisioncontract.ContractVersion}
 	e.store.AddRunner(biztest.RunnerRow{Runner: *e.runner})

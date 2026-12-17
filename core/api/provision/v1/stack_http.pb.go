@@ -17,19 +17,27 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationProvisionStackServiceApproveProvisionStateRestore = "/provision.v1.ProvisionStackService/ApproveProvisionStateRestore"
 const OperationProvisionStackServiceCreateProvisionStack = "/provision.v1.ProvisionStackService/CreateProvisionStack"
 const OperationProvisionStackServiceDeleteProvisionStack = "/provision.v1.ProvisionStackService/DeleteProvisionStack"
 const OperationProvisionStackServiceGetProvisionStack = "/provision.v1.ProvisionStackService/GetProvisionStack"
 const OperationProvisionStackServiceGetProvisionStackOutputs = "/provision.v1.ProvisionStackService/GetProvisionStackOutputs"
+const OperationProvisionStackServiceListProvisionProjects = "/provision.v1.ProvisionStackService/ListProvisionProjects"
 const OperationProvisionStackServiceListProvisionRevisions = "/provision.v1.ProvisionStackService/ListProvisionRevisions"
 const OperationProvisionStackServiceListProvisionStackResources = "/provision.v1.ProvisionStackService/ListProvisionStackResources"
 const OperationProvisionStackServiceListProvisionStacks = "/provision.v1.ProvisionStackService/ListProvisionStacks"
+const OperationProvisionStackServiceListProvisionStateRestores = "/provision.v1.ProvisionStackService/ListProvisionStateRestores"
 const OperationProvisionStackServiceListProvisionStateVersions = "/provision.v1.ProvisionStackService/ListProvisionStateVersions"
+const OperationProvisionStackServiceRejectProvisionStateRestore = "/provision.v1.ProvisionStackService/RejectProvisionStateRestore"
+const OperationProvisionStackServiceRequestProvisionStateRestore = "/provision.v1.ProvisionStackService/RequestProvisionStateRestore"
 const OperationProvisionStackServiceSaveProvisionRevision = "/provision.v1.ProvisionStackService/SaveProvisionRevision"
 const OperationProvisionStackServiceSetProvisionReferences = "/provision.v1.ProvisionStackService/SetProvisionReferences"
 const OperationProvisionStackServiceUpdateProvisionStack = "/provision.v1.ProvisionStackService/UpdateProvisionStack"
 
 type ProvisionStackServiceHTTPServer interface {
+	// ApproveProvisionStateRestore ApproveProvisionStateRestore 批准恢复申请：申请人不能批准，须原样输入栈名称，栈不能有在途运行。批准后栈的当前
+	// 计划作废、栈进入「需要核对」，由执行引擎把旧版本写成新的状态版本；恢复完成之前不接受新的运行。
+	ApproveProvisionStateRestore(context.Context, *ApproveProvisionStateRestoreRequest) (*ApproveProvisionStateRestoreResponse, error)
 	// CreateProvisionStack CreateProvisionStack 新建栈并写入第 1 个修订；不执行任何运行。模板、云账号、地域、是否生产建栈后不可修改。
 	CreateProvisionStack(context.Context, *CreateProvisionStackRequest) (*CreateProvisionStackResponse, error)
 	// DeleteProvisionStack DeleteProvisionStack 删除栈：只有空栈与已销毁的栈可删，且没有在途的运行与计划、不被其它栈引用。
@@ -38,14 +46,24 @@ type ProvisionStackServiceHTTPServer interface {
 	GetProvisionStack(context.Context, *GetProvisionStackRequest) (*GetProvisionStackResponse, error)
 	// GetProvisionStackOutputs GetProvisionStackOutputs 栈当前状态的输出值；敏感输出不返回取值。
 	GetProvisionStackOutputs(context.Context, *GetProvisionStackOutputsRequest) (*GetProvisionStackOutputsResponse, error)
+	// ListProvisionProjects ListProvisionProjects 当前用户可用的交付项目（至少具备查看档；超级管理员是全部未删除的）：新建、编辑资源栈时选归属用。
+	// 不分页（至多返回 500 个，按名称排序）。
+	ListProvisionProjects(context.Context, *ListProvisionProjectsRequest) (*ListProvisionProjectsResponse, error)
 	// ListProvisionRevisions ListProvisionRevisions 分页查询栈的修订（新的在前）。
 	ListProvisionRevisions(context.Context, *ListProvisionRevisionsRequest) (*ListProvisionRevisionsResponse, error)
 	// ListProvisionStackResources ListProvisionStackResources 分页查询栈当前状态里的资源清单。
 	ListProvisionStackResources(context.Context, *ListProvisionStackResourcesRequest) (*ListProvisionStackResourcesResponse, error)
 	// ListProvisionStacks ListProvisionStacks 分页查询栈。
 	ListProvisionStacks(context.Context, *ListProvisionStacksRequest) (*ListProvisionStacksResponse, error)
+	// ListProvisionStateRestores ListProvisionStateRestores 分页查询栈的状态版本恢复申请。
+	ListProvisionStateRestores(context.Context, *ListProvisionStateRestoresRequest) (*ListProvisionStateRestoresResponse, error)
 	// ListProvisionStateVersions ListProvisionStateVersions 分页查询栈的状态版本（只有元数据，不含状态内容）。
 	ListProvisionStateVersions(context.Context, *ListProvisionStateVersionsRequest) (*ListProvisionStateVersionsResponse, error)
+	// RejectProvisionStateRestore RejectProvisionStateRestore 驳回待审批的恢复申请，或取消已批准、尚未恢复的申请。
+	RejectProvisionStateRestore(context.Context, *RejectProvisionStateRestoreRequest) (*RejectProvisionStateRestoreResponse, error)
+	// RequestProvisionStateRestore RequestProvisionStateRestore 申请把栈的状态恢复到某个旧的状态版本。高危：须另一人批准；一个栈同一时刻至多一份
+	// 未了结的申请。
+	RequestProvisionStateRestore(context.Context, *RequestProvisionStateRestoreRequest) (*RequestProvisionStateRestoreResponse, error)
 	// SaveProvisionRevision SaveProvisionRevision 保存一个新的修订（新的变量取值和 / 或新的模板版本）；只保存，不执行任何运行。
 	SaveProvisionRevision(context.Context, *SaveProvisionRevisionRequest) (*SaveProvisionRevisionResponse, error)
 	// SetProvisionReferences SetProvisionReferences 整组替换栈的跨栈引用；下一次保存修订时取值并固化。
@@ -66,7 +84,12 @@ func RegisterProvisionStackServiceHTTPServer(s *http.Server, srv ProvisionStackS
 	r.Handle("PUT", "/api/v1/provision/stack/{stack_id}/references", _ProvisionStackService_SetProvisionReferences0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/provision/stack/{stack_id}/resource", _ProvisionStackService_ListProvisionStackResources0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/provision/stack/{stack_id}/state-version", _ProvisionStackService_ListProvisionStateVersions0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/provision/stack/{stack_id}/state-restore", _ProvisionStackService_ListProvisionStateRestores0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/stack/{stack_id}/state-restore", _ProvisionStackService_RequestProvisionStateRestore0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/state-restore/{id}:approve", _ProvisionStackService_ApproveProvisionStateRestore0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/state-restore/{id}:reject", _ProvisionStackService_RejectProvisionStateRestore0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/provision/stack/{stack_id}/outputs", _ProvisionStackService_GetProvisionStackOutputs0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/provision/project", _ProvisionStackService_ListProvisionProjects0_HTTP_Handler(srv))
 }
 
 func _ProvisionStackService_ListProvisionStacks0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
@@ -283,6 +306,94 @@ func _ProvisionStackService_ListProvisionStateVersions0_HTTP_Handler(srv Provisi
 	}
 }
 
+func _ProvisionStackService_ListProvisionStateRestores0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListProvisionStateRestoresRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceListProvisionStateRestores)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListProvisionStateRestores(ctx, req.(*ListProvisionStateRestoresRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListProvisionStateRestoresResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_RequestProvisionStateRestore0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in RequestProvisionStateRestoreRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceRequestProvisionStateRestore)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.RequestProvisionStateRestore(ctx, req.(*RequestProvisionStateRestoreRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*RequestProvisionStateRestoreResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_ApproveProvisionStateRestore0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ApproveProvisionStateRestoreRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceApproveProvisionStateRestore)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ApproveProvisionStateRestore(ctx, req.(*ApproveProvisionStateRestoreRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ApproveProvisionStateRestoreResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_RejectProvisionStateRestore0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in RejectProvisionStateRestoreRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceRejectProvisionStateRestore)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.RejectProvisionStateRestore(ctx, req.(*RejectProvisionStateRestoreRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*RejectProvisionStateRestoreResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _ProvisionStackService_GetProvisionStackOutputs0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in GetProvisionStackOutputsRequest
@@ -305,7 +416,29 @@ func _ProvisionStackService_GetProvisionStackOutputs0_HTTP_Handler(srv Provision
 	}
 }
 
+func _ProvisionStackService_ListProvisionProjects0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListProvisionProjectsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceListProvisionProjects)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListProvisionProjects(ctx, req.(*ListProvisionProjectsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListProvisionProjectsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProvisionStackServiceHTTPClient interface {
+	// ApproveProvisionStateRestore ApproveProvisionStateRestore 批准恢复申请：申请人不能批准，须原样输入栈名称，栈不能有在途运行。批准后栈的当前
+	// 计划作废、栈进入「需要核对」，由执行引擎把旧版本写成新的状态版本；恢复完成之前不接受新的运行。
+	ApproveProvisionStateRestore(ctx context.Context, req *ApproveProvisionStateRestoreRequest, opts ...http.CallOption) (rsp *ApproveProvisionStateRestoreResponse, err error)
 	// CreateProvisionStack CreateProvisionStack 新建栈并写入第 1 个修订；不执行任何运行。模板、云账号、地域、是否生产建栈后不可修改。
 	CreateProvisionStack(ctx context.Context, req *CreateProvisionStackRequest, opts ...http.CallOption) (rsp *CreateProvisionStackResponse, err error)
 	// DeleteProvisionStack DeleteProvisionStack 删除栈：只有空栈与已销毁的栈可删，且没有在途的运行与计划、不被其它栈引用。
@@ -314,14 +447,24 @@ type ProvisionStackServiceHTTPClient interface {
 	GetProvisionStack(ctx context.Context, req *GetProvisionStackRequest, opts ...http.CallOption) (rsp *GetProvisionStackResponse, err error)
 	// GetProvisionStackOutputs GetProvisionStackOutputs 栈当前状态的输出值；敏感输出不返回取值。
 	GetProvisionStackOutputs(ctx context.Context, req *GetProvisionStackOutputsRequest, opts ...http.CallOption) (rsp *GetProvisionStackOutputsResponse, err error)
+	// ListProvisionProjects ListProvisionProjects 当前用户可用的交付项目（至少具备查看档；超级管理员是全部未删除的）：新建、编辑资源栈时选归属用。
+	// 不分页（至多返回 500 个，按名称排序）。
+	ListProvisionProjects(ctx context.Context, req *ListProvisionProjectsRequest, opts ...http.CallOption) (rsp *ListProvisionProjectsResponse, err error)
 	// ListProvisionRevisions ListProvisionRevisions 分页查询栈的修订（新的在前）。
 	ListProvisionRevisions(ctx context.Context, req *ListProvisionRevisionsRequest, opts ...http.CallOption) (rsp *ListProvisionRevisionsResponse, err error)
 	// ListProvisionStackResources ListProvisionStackResources 分页查询栈当前状态里的资源清单。
 	ListProvisionStackResources(ctx context.Context, req *ListProvisionStackResourcesRequest, opts ...http.CallOption) (rsp *ListProvisionStackResourcesResponse, err error)
 	// ListProvisionStacks ListProvisionStacks 分页查询栈。
 	ListProvisionStacks(ctx context.Context, req *ListProvisionStacksRequest, opts ...http.CallOption) (rsp *ListProvisionStacksResponse, err error)
+	// ListProvisionStateRestores ListProvisionStateRestores 分页查询栈的状态版本恢复申请。
+	ListProvisionStateRestores(ctx context.Context, req *ListProvisionStateRestoresRequest, opts ...http.CallOption) (rsp *ListProvisionStateRestoresResponse, err error)
 	// ListProvisionStateVersions ListProvisionStateVersions 分页查询栈的状态版本（只有元数据，不含状态内容）。
 	ListProvisionStateVersions(ctx context.Context, req *ListProvisionStateVersionsRequest, opts ...http.CallOption) (rsp *ListProvisionStateVersionsResponse, err error)
+	// RejectProvisionStateRestore RejectProvisionStateRestore 驳回待审批的恢复申请，或取消已批准、尚未恢复的申请。
+	RejectProvisionStateRestore(ctx context.Context, req *RejectProvisionStateRestoreRequest, opts ...http.CallOption) (rsp *RejectProvisionStateRestoreResponse, err error)
+	// RequestProvisionStateRestore RequestProvisionStateRestore 申请把栈的状态恢复到某个旧的状态版本。高危：须另一人批准；一个栈同一时刻至多一份
+	// 未了结的申请。
+	RequestProvisionStateRestore(ctx context.Context, req *RequestProvisionStateRestoreRequest, opts ...http.CallOption) (rsp *RequestProvisionStateRestoreResponse, err error)
 	// SaveProvisionRevision SaveProvisionRevision 保存一个新的修订（新的变量取值和 / 或新的模板版本）；只保存，不执行任何运行。
 	SaveProvisionRevision(ctx context.Context, req *SaveProvisionRevisionRequest, opts ...http.CallOption) (rsp *SaveProvisionRevisionResponse, err error)
 	// SetProvisionReferences SetProvisionReferences 整组替换栈的跨栈引用；下一次保存修订时取值并固化。
@@ -336,6 +479,25 @@ type ProvisionStackServiceHTTPClientImpl struct {
 
 func NewProvisionStackServiceHTTPClient(client *http.Client) ProvisionStackServiceHTTPClient {
 	return &ProvisionStackServiceHTTPClientImpl{client}
+}
+
+// ApproveProvisionStateRestore ApproveProvisionStateRestore 批准恢复申请：申请人不能批准，须原样输入栈名称，栈不能有在途运行。批准后栈的当前
+// 计划作废、栈进入「需要核对」，由执行引擎把旧版本写成新的状态版本；恢复完成之前不接受新的运行。
+func (c *ProvisionStackServiceHTTPClientImpl) ApproveProvisionStateRestore(ctx context.Context, in *ApproveProvisionStateRestoreRequest, opts ...http.CallOption) (*ApproveProvisionStateRestoreResponse, error) {
+	var out ApproveProvisionStateRestoreResponse
+	pattern := "/api/v1/provision/state-restore/{id}:approve"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceApproveProvisionStateRestore),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // CreateProvisionStack CreateProvisionStack 新建栈并写入第 1 个修订；不执行任何运行。模板、云账号、地域、是否生产建栈后不可修改。
@@ -407,6 +569,24 @@ func (c *ProvisionStackServiceHTTPClientImpl) GetProvisionStackOutputs(ctx conte
 	return &out, nil
 }
 
+// ListProvisionProjects ListProvisionProjects 当前用户可用的交付项目（至少具备查看档；超级管理员是全部未删除的）：新建、编辑资源栈时选归属用。
+// 不分页（至多返回 500 个，按名称排序）。
+func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionProjects(ctx context.Context, in *ListProvisionProjectsRequest, opts ...http.CallOption) (*ListProvisionProjectsResponse, error) {
+	var out ListProvisionProjectsResponse
+	pattern := "/api/v1/provision/project"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionStackServiceListProvisionProjects),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListProvisionRevisions ListProvisionRevisions 分页查询栈的修订（新的在前）。
 func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionRevisions(ctx context.Context, in *ListProvisionRevisionsRequest, opts ...http.CallOption) (*ListProvisionRevisionsResponse, error) {
 	var out ListProvisionRevisionsResponse
@@ -458,6 +638,23 @@ func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionStacks(ctx context.Co
 	return &out, nil
 }
 
+// ListProvisionStateRestores ListProvisionStateRestores 分页查询栈的状态版本恢复申请。
+func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionStateRestores(ctx context.Context, in *ListProvisionStateRestoresRequest, opts ...http.CallOption) (*ListProvisionStateRestoresResponse, error) {
+	var out ListProvisionStateRestoresResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state-restore"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionStackServiceListProvisionStateRestores),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListProvisionStateVersions ListProvisionStateVersions 分页查询栈的状态版本（只有元数据，不含状态内容）。
 func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionStateVersions(ctx context.Context, in *ListProvisionStateVersionsRequest, opts ...http.CallOption) (*ListProvisionStateVersionsResponse, error) {
 	var out ListProvisionStateVersionsResponse
@@ -469,6 +666,43 @@ func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionStateVersions(ctx con
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RejectProvisionStateRestore RejectProvisionStateRestore 驳回待审批的恢复申请，或取消已批准、尚未恢复的申请。
+func (c *ProvisionStackServiceHTTPClientImpl) RejectProvisionStateRestore(ctx context.Context, in *RejectProvisionStateRestoreRequest, opts ...http.CallOption) (*RejectProvisionStateRestoreResponse, error) {
+	var out RejectProvisionStateRestoreResponse
+	pattern := "/api/v1/provision/state-restore/{id}:reject"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceRejectProvisionStateRestore),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RequestProvisionStateRestore RequestProvisionStateRestore 申请把栈的状态恢复到某个旧的状态版本。高危：须另一人批准；一个栈同一时刻至多一份
+// 未了结的申请。
+func (c *ProvisionStackServiceHTTPClientImpl) RequestProvisionStateRestore(ctx context.Context, in *RequestProvisionStateRestoreRequest, opts ...http.CallOption) (*RequestProvisionStateRestoreResponse, error) {
+	var out RequestProvisionStateRestoreResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state-restore"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceRequestProvisionStateRestore),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

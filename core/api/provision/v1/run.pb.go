@@ -34,7 +34,7 @@ type ProvisionResourceChange struct {
 	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
 	// provider provider 来源地址。
 	Provider string `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
-	// action 动作：create / update / replace / delete。
+	// action 动作：create / update / replace / delete / move（只改资源地址，云上资源不动）。
 	Action string `protobuf:"bytes,4,opt,name=action,proto3" json:"action,omitempty"`
 	// create_before_destroy 替换时是否先建后销毁。
 	CreateBeforeDestroy bool `protobuf:"varint,5,opt,name=create_before_destroy,json=createBeforeDestroy,proto3" json:"create_before_destroy,omitempty"`
@@ -47,9 +47,11 @@ type ProvisionResourceChange struct {
 	// after 变化后的属性（JSON 对象文本，敏感值已打码；执行后才知道的值为 null）。
 	After string `protobuf:"bytes,9,opt,name=after,proto3" json:"after,omitempty"`
 	// unknown 执行后才知道的属性路径。
-	Unknown       []string `protobuf:"bytes,10,rep,name=unknown,proto3" json:"unknown,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Unknown []string `protobuf:"bytes,10,rep,name=unknown,proto3" json:"unknown,omitempty"`
+	// previous_address 资源经模板里的 moved 声明改了地址时的原地址；没有改地址为空。
+	PreviousAddress string `protobuf:"bytes,11,opt,name=previous_address,json=previousAddress,proto3" json:"previous_address,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ProvisionResourceChange) Reset() {
@@ -150,6 +152,13 @@ func (x *ProvisionResourceChange) GetUnknown() []string {
 		return x.Unknown
 	}
 	return nil
+}
+
+func (x *ProvisionResourceChange) GetPreviousAddress() string {
+	if x != nil {
+		return x.PreviousAddress
+	}
+	return ""
 }
 
 // ProvisionOutputChange 一个输出值的变化。
@@ -350,7 +359,9 @@ type ProvisionResourceFailure struct {
 	// address 资源地址。
 	Address string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
 	// message 失败原因（已打码）。
-	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// category 失败原因的归类（取值同 ProvisionRun.error_category）；归不进去为空。
+	Category      string `protobuf:"bytes,3,opt,name=category,proto3" json:"category,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -395,6 +406,13 @@ func (x *ProvisionResourceFailure) GetAddress() string {
 func (x *ProvisionResourceFailure) GetMessage() string {
 	if x != nil {
 		return x.Message
+	}
+	return ""
+}
+
+func (x *ProvisionResourceFailure) GetCategory() string {
+	if x != nil {
+		return x.Category
 	}
 	return ""
 }
@@ -459,7 +477,13 @@ type ProvisionRun struct {
 	// finish_time 结束时间。
 	FinishTime *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
 	// settled 控制面是否已把结果反映到栈状态与计划。
-	Settled       bool `protobuf:"varint,29,opt,name=settled,proto3" json:"settled,omitempty"`
+	Settled bool `protobuf:"varint,29,opt,name=settled,proto3" json:"settled,omitempty"`
+	// executor_image 执行这次运行用的执行镜像（按摘要固定）；不用容器或还没结束时为空。
+	ExecutorImage string `protobuf:"bytes,30,opt,name=executor_image,json=executorImage,proto3" json:"executor_image,omitempty"`
+	// error_category 整体失败原因的归类：quota 配额不足、out_of_stock 库存不足、throttling 被限流、
+	// invalid_parameter 参数不合法或冲突、permission_denied 凭据无权限、not_found 依赖的资源不存在、
+	// conflict 资源状态冲突、timeout 网络超时；归不进去为空。
+	ErrorCategory string `protobuf:"bytes,31,opt,name=error_category,json=errorCategory,proto3" json:"error_category,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -695,6 +719,20 @@ func (x *ProvisionRun) GetSettled() bool {
 		return x.Settled
 	}
 	return false
+}
+
+func (x *ProvisionRun) GetExecutorImage() string {
+	if x != nil {
+		return x.ExecutorImage
+	}
+	return ""
+}
+
+func (x *ProvisionRun) GetErrorCategory() string {
+	if x != nil {
+		return x.ErrorCategory
+	}
+	return ""
 }
 
 // SubmitProvisionPlanRequest 发起变更计划请求。
@@ -1884,7 +1922,7 @@ var File_provision_v1_run_proto protoreflect.FileDescriptor
 
 const file_provision_v1_run_proto_rawDesc = "" +
 	"\n" +
-	"\x16provision/v1/run.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xbd\x02\n" +
+	"\x16provision/v1/run.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xe8\x02\n" +
 	"\x17ProvisionResourceChange\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
@@ -1897,7 +1935,8 @@ const file_provision_v1_run_proto_rawDesc = "" +
 	"\x06before\x18\b \x01(\tR\x06before\x12\x14\n" +
 	"\x05after\x18\t \x01(\tR\x05after\x12\x18\n" +
 	"\aunknown\x18\n" +
-	" \x03(\tR\aunknown\"a\n" +
+	" \x03(\tR\aunknown\x12)\n" +
+	"\x10previous_address\x18\v \x01(\tR\x0fpreviousAddress\"a\n" +
 	"\x15ProvisionOutputChange\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x1c\n" +
@@ -1909,10 +1948,11 @@ const file_provision_v1_run_proto_rawDesc = "" +
 	"\x06create\x18\x01 \x01(\x05R\x06create\x12\x16\n" +
 	"\x06update\x18\x02 \x01(\x05R\x06update\x12\x18\n" +
 	"\areplace\x18\x03 \x01(\x05R\areplace\x12\x16\n" +
-	"\x06delete\x18\x04 \x01(\x05R\x06delete\"N\n" +
+	"\x06delete\x18\x04 \x01(\x05R\x06delete\"j\n" +
 	"\x18ProvisionResourceFailure\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\x98\b\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1a\n" +
+	"\bcategory\x18\x03 \x01(\tR\bcategory\"\xe6\b\n" +
 	"\fProvisionRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bstack_id\x18\x02 \x01(\tR\astackId\x12\x1d\n" +
@@ -1951,7 +1991,9 @@ const file_provision_v1_run_proto_rawDesc = "" +
 	"start_time\x18\x1b \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12;\n" +
 	"\vfinish_time\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"finishTime\x12\x18\n" +
-	"\asettled\x18\x1d \x01(\bR\asettled\"\x81\x01\n" +
+	"\asettled\x18\x1d \x01(\bR\asettled\x12%\n" +
+	"\x0eexecutor_image\x18\x1e \x01(\tR\rexecutorImage\x12%\n" +
+	"\x0eerror_category\x18\x1f \x01(\tR\rerrorCategory\"\x81\x01\n" +
 	"\x1aSubmitProvisionPlanRequest\x12#\n" +
 	"\bstack_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\astackId\x12.\n" +
 	"\vrevision_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\n" +

@@ -509,7 +509,7 @@ func TestApplyStreamErroredAndGarbage(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestCheckTaskReservedFiles(t *testing.T) {
-	ex := newTofu(nil, nil, secretmask.New(), "")
+	ex := newTofu(nil, nil, secretmask.New(), "", 0)
 	bad := []string{
 		"override.tf", "x_override.tf", "backend_override.tofu", "override.tf.json", "a_override.tofu.json",
 		tofuOverrideFile, tofuVarsFile, "terraform.tfvars", "terraform.tfvars.json", "z.auto.tfvars", "z.auto.tfvars.json",
@@ -535,9 +535,9 @@ func TestCheckTaskReservedFiles(t *testing.T) {
 }
 
 func TestLayout(t *testing.T) {
-	ex := newTofu(nil, nil, secretmask.New(), "/opt/providers")
+	ex := newTofu(nil, nil, secretmask.New(), "/opt/providers", 0)
 	mod, sess, err := ex.layout(map[string]string{"main.tf": "", tofuLockFile: ""},
-		map[string]json.RawMessage{"n": json.RawMessage(`3`)}, "http://127.0.0.1:4000/abcd/state")
+		map[string]json.RawMessage{"n": json.RawMessage(`3`)}, "http://127.0.0.1:4000/abcd/state", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -564,12 +564,113 @@ func TestLayout(t *testing.T) {
 		t.Fatalf("env = %v", ex.env())
 	}
 	// 没有配置镜像：不写安装配置。
-	ex = newTofu(nil, nil, secretmask.New(), "")
-	_, sess, err = ex.layout(map[string]string{"main.tf": ""}, nil, "http://127.0.0.1:1/x/state")
+	ex = newTofu(nil, nil, secretmask.New(), "", 0)
+	_, sess, err = ex.layout(map[string]string{"main.tf": ""}, nil, "http://127.0.0.1:1/x/state", nil)
 	if err != nil || len(sess) != 0 || ex.lockfile {
 		t.Fatalf("sess = %v, err = %v", sess, err)
 	}
 	if _, ok := ex.env()["TF_CLI_CONFIG_FILE"]; ok {
 		t.Fatal("TF_CLI_CONFIG_FILE must not be set without a mirror")
+	}
+}
+
+// 回归：计划类运行（只读凭据）与执行类运行（写凭据 / 临时凭据）的环境变量、领取令牌都不同。变更集的打码若用到
+// 这些每次运行才有的值，同一份计划文件两次导出的变更集就不同，执行前的摘要核对永远过不了。
+// 这里让只读凭据里带一个出现在资源属性中的值（"bye"，如地域名），断言两次的摘要仍然相同，且敏感变量照常打码。
+func TestChangeSetDigestIgnoresPerRunSecrets(t *testing.T) {
+	raw := readTestdata(t, "plan.json")
+	if !bytes.Contains(raw, []byte(`"input":"bye"`)) {
+		t.Fatal("fixture no longer contains the attribute value this test is about")
+	}
+	sensitive := map[string]json.RawMessage{"pw": json.RawMessage(`"hunter3-secret-value"`)}
+	planTask := &pc.Task{
+		LeaseToken: "lease-of-the-plan-run", Variables: sensitive, SensitiveVariables: []string{"pw"},
+		Env: map[string]string{"CLOUD_REGION": "bye", "CLOUD_KEY": "read-only-credential"},
+	}
+	applyTask := &pc.Task{
+		LeaseToken: "lease-of-the-apply-run", Variables: sensitive, SensitiveVariables: []string{"pw"},
+		Env: map[string]string{"CLOUD_KEY": "temporary-write-credential"},
+	}
+	digests := make([]string, 0, 2)
+	for _, task := range []*pc.Task{planTask, applyTask} {
+		view, err := tofuParsePlan(raw, []string{builtinProv}, secretmask.New(variableSecrets(task)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := json.Marshal(view.changes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(out, []byte("hunter3-secret-value")) {
+			t.Fatal("a sensitive variable value leaked into the change set")
+		}
+		if !bytes.Contains(out, []byte(`"bye"`)) {
+			t.Fatal("an environment variable value was masked in the change set; the digest would differ between plan and apply")
+		}
+		digest, err := view.changes.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		digests = append(digests, digest)
+	}
+	if digests[0] != digests[1] {
+		t.Fatalf("digest at plan %s != digest before apply %s", digests[0], digests[1])
+	}
+	// 日志与失败原因的掩码仍然包含环境变量取值与领取令牌。
+	all := taskSecrets(planTask, "")
+	for _, want := range []string{"read-only-credential", "lease-of-the-plan-run", "hunter3-secret-value"} {
+		if !slices.Contains(all, want) {
+			t.Fatalf("taskSecrets() lost %q", want)
+		}
+	}
+}
+
+// 改地址（moved）：计划变更里翻成「只改地址」或带原地址的修改；差异里不理会。导入（import）仍然拦下。
+func TestTranslateMovedAndImported(t *testing.T) {
+	rcs := []tofuResourceChange{
+		{Address: "x.b", Mode: "managed", Type: "x", PreviousAddress: "x.a", Change: tofuChange{
+			Actions: []string{"no-op"}, Before: json.RawMessage(`{"id":"i-1","v":1}`), After: json.RawMessage(`{"id":"i-1","v":1}`),
+		}},
+		{Address: "x.c", Mode: "managed", Type: "x", Change: tofuChange{Actions: []string{"no-op"}, Importing: json.RawMessage(`{"id":"i-1"}`)}},
+		{Address: "x.d", Mode: "managed", Type: "x", PreviousAddress: "x.d", Change: tofuChange{Actions: []string{"no-op"}, Importing: json.RawMessage(`null`)}},
+		{Address: "x.f", Mode: "managed", Type: "x", PreviousAddress: "x.e", Change: tofuChange{
+			Actions: []string{"update"}, Before: json.RawMessage(`{"id":"i-2","v":1}`), After: json.RawMessage(`{"id":"i-2","v":2}`),
+		}},
+		{Address: "x.h", Mode: "managed", Type: "x", PreviousAddress: "x.g", Change: tofuChange{Actions: []string{"create"}, After: json.RawMessage(`{}`)}},
+	}
+	cs, violations, err := tofuTranslate(rcs, false, secretmask.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if len(cs.Resources) != 2 {
+		t.Fatalf("change set = %+v", cs.Resources)
+	}
+	move, update := cs.Resources[0], cs.Resources[1]
+	if move.Address != "x.b" || move.Action != pc.ActionMove || move.PreviousAddress != "x.a" || move.ExternalID != "i-1" || move.Before != nil || move.After != nil {
+		t.Fatalf("move = %+v", move)
+	}
+	if update.Address != "x.f" || update.Action != pc.ActionUpdate || update.PreviousAddress != "x.e" || update.After == nil {
+		t.Fatalf("update = %+v", update)
+	}
+	if len(violations) != 2 || !strings.Contains(violations[0], "importing") || !strings.Contains(violations[1], "unsupported move from x.g") {
+		t.Fatalf("violations = %q", violations)
+	}
+	// 只改地址不允许任何执行动作；带原地址的修改只许 update。
+	allowed := tofuAllowedActions(cs)
+	if len(allowed["x.b"]) != 0 || len(allowed["x.a"]) != 0 || !slices.Equal(allowed["x.f"], []string{pc.ActionUpdate}) {
+		t.Fatalf("allowed = %v", allowed)
+	}
+
+	// 差异：只改地址的不算差异；改了地址又确有差异的按现地址报告，不带原地址。
+	drift, violations, err := tofuTranslate(rcs[:1], true, secretmask.New())
+	if err != nil || len(violations) != 0 || len(drift.Resources) != 0 {
+		t.Fatalf("drift = %+v violations = %q err = %v", drift.Resources, violations, err)
+	}
+	drift, _, err = tofuTranslate(rcs[3:4], true, secretmask.New())
+	if err != nil || len(drift.Resources) != 1 || drift.Resources[0].PreviousAddress != "" || drift.Resources[0].Action != pc.ActionUpdate {
+		t.Fatalf("drift = %+v err = %v", drift.Resources, err)
 	}
 }

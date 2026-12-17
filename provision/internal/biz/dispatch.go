@@ -28,6 +28,8 @@ const (
 	// maxClaimAttempts 一次领取请求里最多看多少条候选：候选在选出时已按可派发条件过滤，这里只为并发竞争
 	// 与「永远无法派发、置为失败」的情形留余量；用完仍没有可派发的就应答无任务，节点下一轮再来。
 	maxClaimAttempts = 10
+	// maxParallelism 单次运行内并发度的上限（下发给执行器的 -parallelism）。
+	maxParallelism = 64
 	// issueTimeout 一次领取里签发临时凭据的总时限（含重试）；settleTimeout 签发失败后把运行置为失败的时限。
 	issueTimeout  = 12 * time.Second
 	settleTimeout = 10 * time.Second
@@ -87,12 +89,14 @@ type Dispatcher struct {
 	cipher    Cipher
 	lease     time.Duration
 	stopGrace time.Duration
+	// parallelism 下发给节点的单次运行并发度；0 = 沿用执行器缺省。
+	parallelism int32
 }
 
 // NewDispatcher new a Dispatcher；lease 是下发给节点的租约，stopGrace 是节点收尾宽限（临时凭据的有效期要覆盖到
-// 运行的最迟结束时间 = 时限 + 它）。
-func NewDispatcher(cipher Cipher, lease, stopGrace time.Duration) *Dispatcher {
-	return &Dispatcher{cipher: cipher, lease: lease, stopGrace: stopGrace}
+// 运行的最迟结束时间 = 时限 + 它）；parallelism 是单次运行内执行器对云接口的并发度。
+func NewDispatcher(cipher Cipher, lease, stopGrace time.Duration, parallelism int32) *Dispatcher {
+	return &Dispatcher{cipher: cipher, lease: lease, stopGrace: stopGrace, parallelism: parallelism}
 }
 
 // Admit 判定候选运行此刻能否派发。顺序即优先级：恢复纪元 → 暂停 → 账号名额 → 栈锁 → 状态序号 → 生产环境许可。
@@ -173,7 +177,11 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*Assi
 		slices.Sort(sensitive)
 	}
 	for i := range refs {
-		v, ok := referenceValue(&refs[i], m.Sources[refs[i].SourceStackID])
+		src := m.Sources[refs[i].SourceStackID]
+		v, ok := referenceValue(&refs[i], src)
+		if !ok && runReadsCloud(run.Kind) {
+			v, ok = frozenReferenceValue(&refs[i], src)
+		}
 		if !ok {
 			return fail(provisioncontract.OutcomeStale, reasonReferenceMoved)
 		}
@@ -226,6 +234,8 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*Assi
 		SensitiveVariables: sensitive,
 		Env:                env,
 		AllowedProviders:   providers,
+		// 与执行器缺省值相同的并发度不必下发：节点只认 1 到 64 之间、且不等于缺省值的取值。
+		Parallelism: d.parallelism,
 	}
 	out := &Assignment{Task: task, Credential: cred}
 	if run.Kind != provisioncontract.RunApply {
@@ -293,14 +303,37 @@ func (d *Dispatcher) taskPlan(run *QueuedRun, p *PlanMaterial) (*provisioncontra
 	}, nil
 }
 
+// runReadsCloud 只读核对与状态同步：只读云上资源、不改它，拿到的取值是当初创建这些资源时固化的那一份。
+func runReadsCloud(kind string) bool {
+	return kind == provisioncontract.RunCheck || kind == provisioncontract.RunSync
+}
+
 // referenceValue 取一条跨栈引用此刻的值：下层栈的状态序号须与修订记下的一致，输出须存在、非敏感，
 // 值的摘要须与修订记下的一致。任何一项不符返回 ok = false（计划作废，重新计划时取新值）。
 func referenceValue(snap *provisioncontract.ReferenceSnapshot, src *SourceState) (json.RawMessage, bool) {
-	if src == nil || src.StateSerial != snap.StateSerial || src.Outputs == nil {
+	if src == nil || src.StateSerial != snap.StateSerial {
+		return nil, false
+	}
+	return outputValue(snap, src.Outputs)
+}
+
+// frozenReferenceValue 取修订固化这条引用时那一版状态里的值：下层栈的输出在那之后变过，只读核对 / 状态同步照样
+// 能做——它们本来就是对照「已创建的资源」，用的应当是当初的取值。不这样的话，带着过期引用的栈永远核对通不过，
+// 恢复之后卡在「需要核对」里出不来（那时只允许只读核对）。摘要仍须与修订记下的一致；那一版状态读不到返回 false。
+func frozenReferenceValue(snap *provisioncontract.ReferenceSnapshot, src *SourceState) (json.RawMessage, bool) {
+	if src == nil || src.FrozenSerial != snap.StateSerial {
+		return nil, false
+	}
+	return outputValue(snap, src.FrozenOutputs)
+}
+
+// outputValue 从一份状态版本的输出里取修订记下的那个输出，核对摘要。
+func outputValue(snap *provisioncontract.ReferenceSnapshot, raw []byte) (json.RawMessage, bool) {
+	if raw == nil {
 		return nil, false
 	}
 	var outputs map[string]provisioncontract.StateOutput
-	if decodeJSON(src.Outputs, &outputs) != nil {
+	if decodeJSON(raw, &outputs) != nil {
 		return nil, false
 	}
 	out, ok := outputs[snap.Output]
@@ -333,6 +366,8 @@ type RunnerOptions struct {
 	Lease time.Duration
 	// StopGrace 节点收尾宽限；≤0 取 DefaultStopGrace。
 	StopGrace time.Duration
+	// Parallelism 单次运行内执行器对云接口的并发度；超出 1 到 64 的取值视为未配置（沿用执行器缺省）。
+	Parallelism int32
 	// IssueBackoff 签发遇到暂时性错误时两次尝试之间的等待；nil 取缺省（300ms、1s）。测试用。
 	IssueBackoff []time.Duration
 }
@@ -391,7 +426,11 @@ func (uc *RunnerUsecase) WithOptions(o RunnerOptions) {
 	if o.StopGrace > 0 {
 		uc.stopGrace = o.StopGrace
 	}
-	uc.dispatcher = NewDispatcher(uc.cipher, uc.lease, uc.stopGrace)
+	parallelism := o.Parallelism
+	if parallelism < 1 || parallelism > maxParallelism {
+		parallelism = 0 // 未配置或越界：沿用执行器缺省
+	}
+	uc.dispatcher = NewDispatcher(uc.cipher, uc.lease, uc.stopGrace, parallelism)
 	uc.issueBackoff = o.IssueBackoff
 	if uc.issueBackoff == nil {
 		uc.issueBackoff = defaultIssueBackoff

@@ -43,6 +43,7 @@ var ProviderSet = wire.NewSet(
 	NewPermitRepo, wire.Bind(new(biz.PermitRepo), new(*permitRepo)),
 	NewControlRepo, wire.Bind(new(biz.ControlRepo), new(*controlRepo)),
 	NewPendingStateRepo, wire.Bind(new(biz.PendingStateRepo), new(*pendingStateRepo)),
+	NewStateRestoreRepo, wire.Bind(new(biz.StateRestoreRepo), new(*stateRestoreRepo)),
 	NewRunnerRepo, wire.Bind(new(biz.RunnerRepo), new(*runnerRepo)),
 	NewSealer, wire.Bind(new(biz.Sealer), new(*Sealer)),
 )

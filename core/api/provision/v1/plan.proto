@@ -152,10 +152,16 @@ message ProvisionGuardFinding {
   // rule 规则：protected_destroy / destroy_protect / stack_size / blast_radius / missing_tag / deletion_guard /
   // upgrade_changes / stale_reference。
   string rule = 2;
-  // address 涉及的资源地址；针对整个计划的发现为空。
+  // address 涉及的资源地址；针对整个计划的发现为空；cascade_delete 时是资源类型（同类资源合并成一条）。
   string address = 3;
   // detail 补充说明。
   string detail = 4;
+  // count 该发现涉及的资源数（cascade_delete：同类资源合并成一条时的资源个数）。
+  int32 count = 5;
+  // cascade 连带删除的类别（cascade_delete 才有）：attached_disks 随实例释放的云盘、public_ip 实例的公网 IP、
+  // backups 数据库的自动备份、data 资源里的数据、objects 桶里的全部对象、encrypted_data 用这把密钥加密的数据、
+  // listeners 负载均衡的监听与规则。
+  repeated string cascade = 6;
 }
 
 // ProvisionApproval 一条审批意见。
@@ -269,6 +275,20 @@ message GetProvisionPlanRequest {
 message GetProvisionPlanResponse {
   // plan 计划。
   ProvisionPlan plan = 1;
+  // dependents 本计划会改变或删除的输出被哪些上层栈引用（执行之后它们要重新保存配置、重新计划）；没有为空。
+  repeated ProvisionDependent dependents = 2;
+}
+
+// ProvisionDependent 本计划的输出变更影响到的上层栈（GetProvisionPlanResponse.dependents）。
+message ProvisionDependent {
+  // stack_id 上层栈。
+  string stack_id = 1;
+  // stack_name 上层栈名称。
+  string stack_name = 2;
+  // variable 注入到上层栈的变量名。
+  string variable = 3;
+  // output 本栈被引用的输出名。
+  string output = 4;
 }
 
 // ApproveProvisionPlanRequest 批准计划请求。
@@ -277,7 +297,10 @@ message ApproveProvisionPlanRequest {
   string id = 1 [(buf.validate.field).string.uuid = true];
   // comment 审批意见，可选。
   string comment = 2 [(buf.validate.field).string.max_len = 512];
+  // confirm_name 计划含销毁或替换时必填：原样输入栈名称。
+  optional string confirm_name = 3 [(buf.validate.field).string.max_len = 64];
 }
+
 
 // ApproveProvisionPlanResponse 批准计划响应。
 message ApproveProvisionPlanResponse {
@@ -291,7 +314,10 @@ message ApproveProvisionPlanElevatedRequest {
   string id = 1 [(buf.validate.field).string.uuid = true];
   // comment 审批意见，可选。
   string comment = 2 [(buf.validate.field).string.max_len = 512];
+  // confirm_name 计划含销毁或替换时必填：原样输入栈名称。
+  optional string confirm_name = 3 [(buf.validate.field).string.max_len = 64];
 }
+
 
 // ApproveProvisionPlanElevatedResponse 升级批准计划响应。
 message ApproveProvisionPlanElevatedResponse {
@@ -468,7 +494,10 @@ message ApproveProvisionPermitRequest {
   string id = 1 [(buf.validate.field).string.uuid = true];
   // comment 审批意见，可选。
   string comment = 2 [(buf.validate.field).string.max_len = 512];
+  // confirm_name 必填：原样输入栈名称（销毁许可是放行销毁的闸门）。
+  optional string confirm_name = 3 [(buf.validate.field).string.max_len = 64];
 }
+
 
 // ApproveProvisionPermitResponse 批准销毁许可响应。
 message ApproveProvisionPermitResponse {
@@ -482,7 +511,10 @@ message ApproveProvisionPermitElevatedRequest {
   string id = 1 [(buf.validate.field).string.uuid = true];
   // comment 审批意见，可选。
   string comment = 2 [(buf.validate.field).string.max_len = 512];
+  // confirm_name 必填：原样输入栈名称（销毁许可是放行销毁的闸门）。
+  optional string confirm_name = 3 [(buf.validate.field).string.max_len = 64];
 }
+
 
 // ApproveProvisionPermitElevatedResponse 升级批准销毁许可响应。
 message ApproveProvisionPermitElevatedResponse {

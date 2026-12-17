@@ -114,20 +114,22 @@ func (uc *TemplateUsecase) Delete(ctx context.Context, userID, id string) error 
 }
 
 // CreateVersion 登记一个模板版本：先过静态检查，再入库（文件摘要由 provisioncontract.FilesDigest 给出）。
-func (uc *TemplateUsecase) CreateVersion(ctx context.Context, userID, templateID string, in TemplateVersionInput) (*TemplateVersion, error) {
+// 返回版本与登记时的提醒（不阻断登记）。
+func (uc *TemplateUsecase) CreateVersion(ctx context.Context, userID, templateID string, in TemplateVersionInput) (*TemplateVersion, []TemplateWarning, error) {
 	in.Label = strings.TrimSpace(in.Label)
 	in.Note = strings.TrimSpace(in.Note)
 	if err := CheckTemplateVersion(in); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	id, err := idgen.NewID()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	warnings := uc.warnings(in)
 	v := &TemplateVersion{
 		ID: id, TemplateID: templateID, Label: in.Label, Note: in.Note, Files: in.Files,
 		FilesSHA256: pc.FilesDigest(in.Files), Variables: in.Variables,
-		Providers: slices.Clone(in.Providers), ProtectedTypes: slices.Clone(in.ProtectedTypes),
+		Providers: slices.Clone(in.Providers), ProtectedTypes: slices.Clone(in.ProtectedTypes), RunTimeoutS: in.RunTimeoutS,
 	}
 	err = uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
 		t, err := uc.k.Templates.Get(ctx, templateID)
@@ -142,19 +144,26 @@ func (uc *TemplateUsecase) CreateVersion(ctx context.Context, userID, templateID
 			Summary: "登记版本 " + v.Label,
 			Detail: map[string]any{
 				"version_id": id, "label": v.Label, "files": len(v.Files), "files_sha256": v.FilesSHA256,
-				"providers": v.Providers, "protected_types": v.ProtectedTypes,
+				"providers": v.Providers, "protected_types": v.ProtectedTypes, "run_timeout_s": v.RunTimeoutS,
+				// 有没有带依赖锁文件、登记时有几条提醒：事后能查出这一版钉的是什么 provider。
+				"lock_file": in.Files[tofuLockFile] != "", "warnings": len(warnings),
 			},
 		})
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out, err := uc.k.Versions.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out.Files = nil
-	return out, nil
+	return out, warnings, nil
+}
+
+// warnings 模板版本登记时的提醒：按平台的有状态资源类型清单（含本版本登记的）与删除保护属性名算出。
+func (uc *TemplateUsecase) warnings(in TemplateVersionInput) []TemplateWarning {
+	return TemplateWarnings(in, uc.k.Config.protectedSet(in.ProtectedTypes), uc.k.Config.DeletionGuardAttrs)
 }
 
 // ListVersions 分页查询模板版本（不含文件内容）。
@@ -163,7 +172,13 @@ func (uc *TemplateUsecase) ListVersions(ctx context.Context, templateID string, 
 	return uc.k.Versions.List(ctx, templateID, page, pageSize)
 }
 
-// GetVersion 查看模板版本（含文件内容）。
-func (uc *TemplateUsecase) GetVersion(ctx context.Context, id string) (*TemplateVersion, error) {
-	return uc.k.Versions.Get(ctx, id)
+// GetVersion 查看模板版本（含文件内容与登记时的提醒）。
+func (uc *TemplateUsecase) GetVersion(ctx context.Context, id string) (*TemplateVersion, []TemplateWarning, error) {
+	out, err := uc.k.Versions.Get(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, uc.warnings(TemplateVersionInput{
+		Files: out.Files, Variables: out.Variables, Providers: out.Providers, ProtectedTypes: out.ProtectedTypes,
+	}), nil
 }

@@ -232,8 +232,8 @@ func loadPlan(ctx context.Context, tx pgx.Tx, run *biz.QueuedRun) (*biz.PlanMate
 	return p, nil
 }
 
-// loadSources 读修订引用的下层栈的当前状态序号与当前状态版本的输出。引用清单解析不了时返回空表
-// （Build 会因修订不合法而判为无法派发）。
+// loadSources 读修订引用的下层栈的当前状态序号与当前状态版本的输出，以及修订固化引用时那一版状态版本的输出
+// （只读核对 / 状态同步在输出已经变化时用它）。引用清单解析不了时返回空表（Build 会因修订不合法而判为无法派发）。
 func loadSources(ctx context.Context, tx pgx.Tx, refsJSON []byte) (map[string]*biz.SourceState, error) {
 	var refs []provisioncontract.ReferenceSnapshot
 	if json.Unmarshal(refsJSON, &refs) != nil {
@@ -267,6 +267,38 @@ func loadSources(ctx context.Context, tx pgx.Tx, refsJSON []byte) (map[string]*b
 	})
 	if err != nil {
 		return nil, fmt.Errorf("scan referenced stacks: %w", err)
+	}
+	// 固化时的那一版：按（下层栈, 修订记下的状态序号）逐对取；已删除的下层栈不在 out 里，不取。
+	frozenIDs := make([]string, 0, len(refs))
+	frozenSerials := make([]int64, 0, len(refs))
+	for i := range refs {
+		if src, ok := out[refs[i].SourceStackID]; ok && refs[i].StateSerial > 0 {
+			frozenIDs = append(frozenIDs, refs[i].SourceStackID)
+			frozenSerials = append(frozenSerials, refs[i].StateSerial)
+			src.FrozenSerial = refs[i].StateSerial
+		}
+	}
+	if len(frozenIDs) == 0 {
+		return out, nil
+	}
+	rows, err = tx.Query(ctx, `
+		SELECT v.stack_id::text, v.serial, v.outputs
+		FROM provision_state_version v
+		WHERE (v.stack_id, v.serial) IN (SELECT * FROM unnest($1::uuid[], $2::bigint[]))`, frozenIDs, frozenSerials)
+	if err != nil {
+		return nil, fmt.Errorf("read frozen state versions: %w", err)
+	}
+	var serial int64
+	var outputs []byte
+	_, err = pgx.ForEachRow(rows, []any{&id, &serial, &outputs}, func() error {
+		if src := out[id]; src != nil && src.FrozenSerial == serial {
+			src.FrozenOutputs = outputs
+		}
+		outputs = nil
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan frozen state versions: %w", err)
 	}
 	return out, nil
 }

@@ -188,9 +188,17 @@ var ProviderSet = wire.NewSet(
 	// （适配器见 cost_adapters_*.go；单向依赖 cost → system / cmdb）。
 	bizcost.ProviderSet,
 	CostProviderSet,
-	// 资源编排域：自成一体，不依赖其它业务域（用户、部门只存 ID）；执行引擎在 backend/provision，两边只共享表。
+	// 资源编排域：不依赖其它业务域的用例（用户、部门只存 ID），只有资源栈的归属走交付项目的数据范围
+	// （适配器见 provision_adapters_cicd.go；删除交付项目前的占用检查见 cicd_adapters_provision.go），
+	// 通知经 notify 的 NotificationWriter（provision_adapters_notify.go）。执行引擎在 backend/provision，两边只共享表。
 	bizprovision.ProviderSet,
 	NewProvisionConfig,
+	NewProvisionProjectScope,
+	NewProvisionProjectDirectory,
+	NewProvisionNotifier,
+	NewProvisionApprovers,
+	NewProvisionSiteURL,
+	NewCicdProjectUsage,
 	NewCmdbEnvPolicy,
 	NewCmdbRetireNotifier,
 	NewCmdbContainerPlatform,

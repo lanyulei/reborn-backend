@@ -28,6 +28,7 @@ func allInstances() []heartbeat.Instance {
 		{Service: "job", Version: "1.2.0", Roles: []string{"engine"}},
 		{Service: "k8s", Version: "1.2.0"},
 		{Service: "cicd", Version: "1.2.0", Roles: []string{"engine"}},
+		{Service: "provision", Version: "1.2.0", Roles: []string{"engine"}},
 		{Service: "ai", Version: "1.2.0"},
 	}
 }
@@ -78,7 +79,10 @@ func TestStatusUsecase_AllReady(t *testing.T) {
 	uc := newStatusUsecase(t, probe, biz.StatusSettings{K8sConfigured: true, EmbeddingConfigured: true, RerankConfigured: true, AppVersion: "1.2.0"}, true)
 	o := uc.Overview(context.Background())
 
-	wantOrder := []string{"core", "database", "event_bus", "notify", "cmdb", "monitor", "job", "job_runner", "k8s", "cicd", "cicd_runner", "ai"}
+	wantOrder := []string{
+		"core", "database", "event_bus", "notify", "cmdb", "monitor", "job", "job_runner", "k8s",
+		"cicd", "cicd_runner", "provision", "provision_runner", "ai",
+	}
 	if len(o.Components) != len(wantOrder) {
 		t.Fatalf("components = %+v, want %d entries", o.Components, len(wantOrder))
 	}

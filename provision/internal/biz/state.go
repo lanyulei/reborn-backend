@@ -16,6 +16,11 @@ import (
 const (
 	// adoptBatch 一轮至多处理多少份已批准采纳的未采纳状态（处理满即连续执行）。
 	adoptBatch = 20
+	// adoptMaxFailures 一轮里采纳出错（不是「判定为采纳失败」，而是落库本身出错）这么多份即收手：多半是系统性故障。
+	adoptMaxFailures = 3
+	// MaxPendingPerRun 一次运行至多留多少份内容不同的未采纳状态。正常情况只有一两份（执行器留下的最终状态、
+	// 转发口记下的最后一次失败写入）；不设上限的话，出错或被攻陷的节点可以在接收期内无限上传。
+	MaxPendingPerRun = 5
 	// maxPendingReasonLen provision_pending_state.reason 的列宽。
 	maxPendingReasonLen = 255
 )
@@ -337,7 +342,7 @@ func (uc *StateUsecase) SavePending(ctx context.Context, r *Runner, ref StateRef
 	} else {
 		p.Lineage, p.ExecutorSerial, p.ResourceCount = st.Lineage, st.Serial, int32(min(len(st.Instances), 1<<30))
 	}
-	if err := uc.pending.SavePending(ctx, p); err != nil {
+	if err := uc.pending.SavePending(ctx, p, MaxPendingPerRun); err != nil {
 		return fmt.Errorf("save pending state: %w", err)
 	}
 	uc.obs.AddRuns(ctx, EventPendingSaved, 1)
@@ -350,7 +355,7 @@ func (uc *StateUsecase) SavePending(ctx context.Context, r *Runner, ref StateRef
 // 不做资源集合核对——它本来就是「计划解释不了」才走到人工审核的。多实例并发安全：SKIP LOCKED 取行，栈行锁串行化写入。
 func (uc *StateUsecase) AdoptApproved(ctx context.Context) (int, error) {
 	var skip []string
-	n := 0
+	n, failures := 0, 0
 	for range adoptBatch {
 		var decided *AdoptDecision
 		id, found, err := uc.pending.AdoptNext(ctx, skip, func(a Adoption) (AdoptDecision, error) {
@@ -361,7 +366,14 @@ func (uc *StateUsecase) AdoptApproved(ctx context.Context) (int, error) {
 			return d, err
 		})
 		if err != nil {
-			return n, fmt.Errorf("adopt pending state: %w", err)
+			// 没选到行就出错（查询本身失败），或一轮里接连出错：收手，下一轮再来。否则只跳过这一份——
+			// 一份必然写不进去的未采纳状态不能把后面所有栈的采纳都堵住。
+			if failures++; id == "" || failures >= adoptMaxFailures {
+				return n, fmt.Errorf("adopt pending state: %w", err)
+			}
+			uc.log.ErrorContext(ctx, "adopting a pending state failed, skipping it this round", "pending_state_id", id, "error", err)
+			skip = append(skip, id)
+			continue
 		}
 		if !found {
 			break

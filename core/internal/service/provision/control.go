@@ -27,11 +27,13 @@ func toProtoControl(c *biz.Control) *v1.ProvisionControl {
 
 // GetProvisionControl implements proto ProvisionControlService/GetProvisionControl.
 func (s *ControlService) GetProvisionControl(ctx context.Context, _ *v1.GetProvisionControlRequest) (*v1.GetProvisionControlResponse, error) {
-	c, err := s.uc.Get(ctx)
+	c, runners, err := s.uc.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &v1.GetProvisionControlResponse{Control: toProtoControl(c)}, nil
+	return &v1.GetProvisionControlResponse{
+		Control: toProtoControl(c), Runners: &v1.ProvisionRunnerSummary{Registered: runners.Registered, Online: runners.Online},
+	}, nil
 }
 
 // PauseProvision implements proto ProvisionControlService/PauseProvision.
@@ -73,6 +75,19 @@ func (s *ControlService) DeclareProvisionRecovery(ctx context.Context, req *v1.D
 	return &v1.DeclareProvisionRecoveryResponse{Control: toProtoControl(out)}, nil
 }
 
+// SubmitProvisionRecoveryChecks implements proto ProvisionControlService/SubmitProvisionRecoveryChecks（恢复后的一致性检查）.
+func (s *ControlService) SubmitProvisionRecoveryChecks(ctx context.Context, _ *v1.SubmitProvisionRecoveryChecksRequest) (*v1.SubmitProvisionRecoveryChecksResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	submitted, skipped, err := s.uc.RecoveryChecks(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.SubmitProvisionRecoveryChecksResponse{Submitted: submitted, Skipped: skipped}, nil
+}
+
 // PendingStateService 实现 ProvisionPendingStateServiceHTTPServer。
 type PendingStateService struct {
 	uc *biz.PendingStateUsecase
@@ -94,7 +109,11 @@ func toProtoPendingState(p *biz.PendingState) *v1.ProvisionPendingState {
 
 // ListProvisionPendingStates implements proto ProvisionPendingStateService/ListProvisionPendingStates.
 func (s *PendingStateService) ListProvisionPendingStates(ctx context.Context, req *v1.ListProvisionPendingStatesRequest) (*v1.ListProvisionPendingStatesResponse, error) {
-	items, total, err := s.uc.List(ctx, biz.PendingStateFilter{
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := s.uc.List(ctx, userID, biz.PendingStateFilter{
 		StackID: req.GetStackId(), Status: req.GetStatus(), Page: req.GetPage(), PageSize: int64(req.GetPageSize()),
 	})
 	if err != nil {
@@ -109,7 +128,11 @@ func (s *PendingStateService) ListProvisionPendingStates(ctx context.Context, re
 
 // GetProvisionPendingState implements proto ProvisionPendingStateService/GetProvisionPendingState.
 func (s *PendingStateService) GetProvisionPendingState(ctx context.Context, req *v1.GetProvisionPendingStateRequest) (*v1.GetProvisionPendingStateResponse, error) {
-	p, err := s.uc.Get(ctx, req.GetId())
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.uc.Get(ctx, userID, req.GetId())
 	if err != nil {
 		return nil, err
 	}

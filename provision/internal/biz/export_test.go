@@ -33,3 +33,8 @@ func NewVersionForTest(c Cipher, raw []byte) *NewVersion {
 
 // HasNULEscapeForTest 见 hasNULEscape。
 func HasNULEscapeForTest(raw []byte) bool { return hasNULEscape(raw) }
+
+// WithStateSerialForTest 改写状态文件顶层的序号。
+func WithStateSerialForTest(raw []byte, serial int64) ([]byte, error) {
+	return withStateSerial(raw, serial)
+}

@@ -63,6 +63,10 @@ func New(cfg Config, agentVersion string, logger *slog.Logger) (*Runner, error) 
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
+	if cfg.plaintextEngine() {
+		// 不拒绝启动（内网、同机容器网络里确有这样部署的），但要让人看得见：接入令牌、云凭据、状态文件都走这条连接。
+		logger.Warn("the engine url is plain http to a non-loopback host: the runner token, cloud credentials and state files travel unencrypted; use https")
+	}
 	eng, err := newClient(&cfg)
 	if err != nil {
 		return nil, err

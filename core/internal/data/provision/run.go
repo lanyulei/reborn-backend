@@ -25,7 +25,7 @@ const (
 	r.kind, r.destroy, r.status, r.outcome, r.applied, r.error, r.result, COALESCE(r.changeset_digest::text, ''),
 	r.base_serial, r.recovery_epoch, r.timeout_s, COALESCE(r.creator::text, ''), r.stop_requested,
 	COALESCE(r.stop_user::text, ''), COALESCE(r.runner_id::text, ''), r.log_seq, r.event_seq, r.log_truncated,
-	r.create_time, r.start_time, r.finish_time, r.settle_time`
+	COALESCE(r.executor_image, ''), r.create_time, r.start_time, r.finish_time, r.settle_time, COALESCE(s.project_id::text, '')`
 	runColumns = runHead + `, r.changeset, r.drift`
 	runFrom    = `provision_run r JOIN provision_stack s ON s.id = r.stack_id`
 )
@@ -43,8 +43,8 @@ func scanRun(scan func(dest ...any) error, full bool) (*biz.Run, error) {
 	dest := []any{
 		&r.ID, &r.StackID, &r.StackName, &r.AccountID, &r.RevisionID, &r.PlanID, &r.Kind, &r.Destroy, &r.Status, &r.Outcome,
 		&r.Applied, &r.Error, &result, &r.ChangeSetDigest, &r.BaseSerial, &r.RecoveryEpoch, &r.TimeoutS, &r.Creator,
-		&r.StopRequested, &r.StopUser, &r.RunnerID, &r.LogSeq, &r.EventSeq, &r.LogTruncated, &r.CreateTime, &r.StartTime,
-		&r.FinishTime, &r.SettleTime,
+		&r.StopRequested, &r.StopUser, &r.RunnerID, &r.LogSeq, &r.EventSeq, &r.LogTruncated, &r.ExecutorImage, &r.CreateTime,
+		&r.StartTime, &r.FinishTime, &r.SettleTime, &r.ProjectID,
 	}
 	if full {
 		dest = append(dest, &changeset, &drift)
@@ -53,6 +53,10 @@ func scanRun(scan func(dest ...any) error, full bool) (*biz.Run, error) {
 		return nil, err
 	}
 	r.Result, r.ChangeSet, r.Drift = result.V, changeset.V, drift.V
+	if result.V != nil {
+		// 整体失败原因的归类随结果摘要一起落库（节点给出）；列表页直接显示，不必解开变更集。
+		r.ErrorCategory = result.V.ErrorCategory
+	}
 	return &r, nil
 }
 
@@ -75,6 +79,7 @@ func (r *runRepo) List(ctx context.Context, f biz.RunFilter) ([]*biz.Run, int64,
 	if f.Status != "" {
 		cond.And("r.status = ?", f.Status)
 	}
+	scopeByStack(cond, "r.stack_id", f.Projects)
 	items := make([]*biz.Run, 0, f.PageSize)
 	total, err := dbx.Page(ctx, queryer(ctx, r.data), dbx.PageQuery{
 		Name: "provision runs", Select: runHead, From: runFrom, CountFrom: "provision_run r", Where: cond,

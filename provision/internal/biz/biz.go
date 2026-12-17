@@ -31,7 +31,7 @@ import (
 )
 
 // ProviderSet is biz providers.
-var ProviderSet = wire.NewSet(wire.Struct(new(RunnerDeps), "*"), NewRunnerUsecase, NewStateUsecase, NewHousekeepUsecase)
+var ProviderSet = wire.NewSet(wire.Struct(new(RunnerDeps), "*"), NewRunnerUsecase, NewStateUsecase, NewRestoreUsecase, NewHousekeepUsecase)
 
 // Pinger 数据库连通性探测（健康检查）。
 type Pinger interface {
@@ -184,11 +184,15 @@ type PlanMaterial struct {
 	File *Blob
 }
 
-// SourceState 被引用的下层栈的当前状态。
+// SourceState 被引用的下层栈的当前状态，以及修订固化引用时那一版状态。
 type SourceState struct {
 	StateSerial int64
 	// Outputs 当前状态版本的输出（输出名到 provisioncontract.StateOutput 的 JSON 对象）；nil = 当前版本读不到。
 	Outputs []byte
+	// FrozenSerial / FrozenOutputs 修订记下的状态序号与那一版状态版本的输出（按修订里第一条引用的序号取）；
+	// 那一版读不到时 FrozenOutputs 为 nil。只读核对 / 状态同步在下层栈的输出已经变化时用它，见 frozenReferenceValue。
+	FrozenSerial  int64
+	FrozenOutputs []byte
 }
 
 // Materials 组装任务所需的只读数据；缺失的行为 nil，由 Dispatcher.Build 判为无法派发。
@@ -329,6 +333,8 @@ type FinishMutation struct {
 	ChangeSetDigest string
 	// PlanFile 计划类运行生成的计划文件（已压缩加密）；nil = 没有。
 	PlanFile *Blob
+	// ExecutorImage 节点执行这次运行用的执行镜像（已校验长度与字符；不用容器为空）。
+	ExecutorImage string
 }
 
 // ProgressRepo 执行中的上报与结束落账。两个方法都在单事务内「锁定运行行 → 调 decide → 落库」；
@@ -466,8 +472,10 @@ type AdoptDecision struct {
 type PendingRepo interface {
 	// PendingRun 读运行的领取信息；不存在返回 ErrNotFound。
 	PendingRun(ctx context.Context, runID string) (*PendingRun, error)
-	// SavePending 入库一份未采纳状态；同一运行同一内容（run_id, sha256）重复入库是空操作。
-	SavePending(ctx context.Context, p PendingState) error
+	// SavePending 入库一份未采纳状态；同一运行同一内容（run_id, sha256）重复入库是空操作。同一运行已有 limit 份
+	// 不同内容时不再收，返回 ErrStateRejected（节点据此把文件留在本机隔离目录）。
+	SavePending(ctx context.Context, p PendingState, limit int) error
+	// 出错时仍返回已选中的那一份的 id（没选到为空），调用方据此在本轮跳过它，不让一份必然失败的堵住队列。
 	// AdoptNext 在一个事务里取一份已批准采纳、且所属栈此刻没有锁也没有在途运行的未采纳状态（SKIP LOCKED），
 	// 锁栈行复核后调 decide 并落库（复核发现栈又被占用时不调 decide，这一份留待下轮）。没有可处理的返回
 	// found = false；decide 不得做 I/O，返回错误则事务回滚并原样透传。
@@ -546,6 +554,8 @@ const (
 	EventPendingSaved   = "pending_saved"  // 入库了一份未采纳状态
 	EventPendingAdopted = "pending_adopted"
 	EventPendingFailed  = "pending_failed"
+	EventRestoreDone    = "restore_done"   // 一份状态版本恢复申请已恢复
+	EventRestoreFailed  = "restore_failed" // 一份状态版本恢复申请恢复失败
 )
 
 // resultOf 把用例错误归类为指标标签。

@@ -7,13 +7,14 @@
 package conf
 
 import (
+	reflect "reflect"
+	sync "sync"
+	unsafe "unsafe"
+
 	kitconf "github.com/lanyulei/reborn/backend/kit/kitconf"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
-	reflect "reflect"
-	sync "sync"
-	unsafe "unsafe"
 )
 
 const (
@@ -234,6 +235,9 @@ type Engine struct {
 	StopGrace *durationpb.Duration `protobuf:"bytes,5,opt,name=stop_grace,json=stopGrace,proto3" json:"stop_grace,omitempty"`
 	// adopt_interval 「已批准的未采纳状态」写入为状态版本的轮询周期。缺省 5s。
 	AdoptInterval *durationpb.Duration `protobuf:"bytes,6,opt,name=adopt_interval,json=adoptInterval,proto3" json:"adopt_interval,omitempty"`
+	// parallelism 单次运行内执行器对云接口的并发度（计划与执行的 -parallelism），由平台下发给执行节点。
+	// 缺省 10（即执行器的缺省值，不下发）；范围 1 到 64。同一云账号限流频繁时调低云账号的并发上限，不要调高它。
+	Parallelism   int32 `protobuf:"varint,7,opt,name=parallelism,proto3" json:"parallelism,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -308,6 +312,13 @@ func (x *Engine) GetAdoptInterval() *durationpb.Duration {
 		return x.AdoptInterval
 	}
 	return nil
+}
+
+func (x *Engine) GetParallelism() int32 {
+	if x != nil {
+		return x.Parallelism
+	}
+	return 0
 }
 
 // Runner 是执行节点参数。执行节点不连接数据库、不持有主密钥；接入令牌经环境变量注入。
@@ -686,7 +697,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\bkey_file\x18\x05 \x01(\tR\akeyFile\x12'\n" +
 	"\x0fallow_plaintext\x18\x06 \x01(\bR\x0eallowPlaintext\"5\n" +
 	"\x04Data\x12-\n" +
-	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\xf9\x02\n" +
+	"\bdatabase\x18\x01 \x01(\v2\x11.kitconf.DatabaseR\bdatabase\"\x9b\x03\n" +
 	"\x06Engine\x12/\n" +
 	"\x05lease\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x05lease\x12@\n" +
 	"\x0esweep_interval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\rsweepInterval\x12>\n" +
@@ -694,7 +705,8 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x0epurge_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\rpurgeInterval\x128\n" +
 	"\n" +
 	"stop_grace\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\tstopGrace\x12@\n" +
-	"\x0eadopt_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\radoptInterval\"\xea\x06\n" +
+	"\x0eadopt_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\radoptInterval\x12 \n" +
+	"\vparallelism\x18\a \x01(\x05R\vparallelism\"\xea\x06\n" +
 	"\x06Runner\x12\x1d\n" +
 	"\n" +
 	"engine_url\x18\x01 \x01(\tR\tengineUrl\x12\x14\n" +
@@ -734,20 +746,23 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
-var file_conf_conf_proto_goTypes = []any{
-	(*Bootstrap)(nil),           // 0: conf.Bootstrap
-	(*Server)(nil),              // 1: conf.Server
-	(*Data)(nil),                // 2: conf.Data
-	(*Engine)(nil),              // 3: conf.Engine
-	(*Runner)(nil),              // 4: conf.Runner
-	(*Notify)(nil),              // 5: conf.Notify
-	(*Server_RunnerAPI)(nil),    // 6: conf.Server.RunnerAPI
-	(*kitconf.HTTP)(nil),        // 7: kitconf.HTTP
-	(*kitconf.Database)(nil),    // 8: kitconf.Database
-	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
-	(*kitconf.Master)(nil),      // 10: kitconf.Master
-}
+var (
+	file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+	file_conf_conf_proto_goTypes  = []any{
+		(*Bootstrap)(nil),           // 0: conf.Bootstrap
+		(*Server)(nil),              // 1: conf.Server
+		(*Data)(nil),                // 2: conf.Data
+		(*Engine)(nil),              // 3: conf.Engine
+		(*Runner)(nil),              // 4: conf.Runner
+		(*Notify)(nil),              // 5: conf.Notify
+		(*Server_RunnerAPI)(nil),    // 6: conf.Server.RunnerAPI
+		(*kitconf.HTTP)(nil),        // 7: kitconf.HTTP
+		(*kitconf.Database)(nil),    // 8: kitconf.Database
+		(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
+		(*kitconf.Master)(nil),      // 10: kitconf.Master
+	}
+)
+
 var file_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: conf.Bootstrap.server:type_name -> conf.Server
 	2,  // 1: conf.Bootstrap.data:type_name -> conf.Data

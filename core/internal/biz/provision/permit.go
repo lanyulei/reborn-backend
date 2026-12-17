@@ -20,6 +20,7 @@ const (
 
 // PermitUsecase 销毁许可：点名到具体资源、单次有效、有截止时间。许可只是放行的前提——用它的仍然是一份由人提交、
 // 由人批准的计划；计划守卫在落账时消耗它（条件更新，未用才能标为已用）。
+// 带身份的入口都过数据范围：看不到的栈按不存在返回，改要够档位。
 type PermitUsecase struct {
 	k *Kernel
 }
@@ -27,16 +28,28 @@ type PermitUsecase struct {
 // NewPermitUsecase new a PermitUsecase.
 func NewPermitUsecase(k *Kernel) *PermitUsecase { return &PermitUsecase{k: k} }
 
-// List 分页查询销毁许可。
-func (uc *PermitUsecase) List(ctx context.Context, f PermitFilter) ([]*Permit, int64, error) {
+// List 分页查询销毁许可（只列用户可见的栈的）。
+func (uc *PermitUsecase) List(ctx context.Context, userID string, f PermitFilter) ([]*Permit, int64, error) {
 	f.Page, f.PageSize = paging.Normalize(f.Page, f.PageSize)
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	f.Visibility = sc.visibility()
 	return uc.k.Permits.List(ctx, f)
 }
 
 // Get 查看销毁许可（含审批意见）。
-func (uc *PermitUsecase) Get(ctx context.Context, id string) (*Permit, error) {
+func (uc *PermitUsecase) Get(ctx context.Context, userID, id string) (*Permit, error) {
+	sc, err := uc.k.scopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	p, err := uc.k.Permits.Get(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireRead(sc, &Stack{ProjectID: p.ProjectID}); err != nil {
 		return nil, err
 	}
 	p.Approvals, err = uc.k.Approvals.List(ctx, TargetPermit, id)
@@ -79,7 +92,7 @@ func (uc *PermitUsecase) Create(ctx context.Context, userID string, in PermitInp
 	if err != nil {
 		return nil, err
 	}
-	err = uc.k.inStackTx(ctx, in.StackID, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
+	err = uc.k.inStackTxAs(ctx, userID, in.StackID, true, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
 		if s.Status == pc.StackDestroyed || s.StateSerial == 0 {
 			return detail(ErrStackState, "the stack has no resources to destroy")
 		}
@@ -104,6 +117,14 @@ func (uc *PermitUsecase) Create(ctx context.Context, userID string, in PermitInp
 		if err := uc.k.Permits.Insert(ctx, tx, p); err != nil {
 			return err
 		}
+		// 通知有审批权的人：申请人、最近一次关闭本栈「禁止销毁」的人不能批准，不通知他们。
+		to, err := uc.k.reviewers(ctx, s, permitApprovePerms, userID, s.ProtectOffUser)
+		if err != nil {
+			return err
+		}
+		if err := uc.k.notify(ctx, tx, permitPendingNotice(uc.k.Site, s, p, to)); err != nil {
+			return err
+		}
 		return uc.k.record(ctx, tx, auditevent.Entry{
 			ObjectType: objPermit, ObjectID: id, ObjectName: s.Name, Scope: s.ID, Action: actCreate,
 			Detail: map[string]any{
@@ -115,18 +136,18 @@ func (uc *PermitUsecase) Create(ctx context.Context, userID string, in PermitInp
 	if err != nil {
 		return nil, err
 	}
-	return uc.Get(ctx, id)
+	return uc.Get(ctx, userID, id)
 }
 
-// inPermitTx 以许可所属的栈开状态机事务，并在事务里重新读出许可。
-func (uc *PermitUsecase) inPermitTx(ctx context.Context, id string,
+// inPermitTx 带身份的许可状态机事务：解析数据范围后以许可所属的栈开事务，并在事务里重新读出许可。
+func (uc *PermitUsecase) inPermitTx(ctx context.Context, userID, id string,
 	fn func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack, p *Permit) error,
 ) error {
 	head, err := uc.k.Permits.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	return uc.k.inStackTx(ctx, head.StackID, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
+	return uc.k.inStackTxAs(ctx, userID, head.StackID, true, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
 		p, err := uc.k.Permits.Get(ctx, id)
 		if err != nil {
 			return err
@@ -136,12 +157,15 @@ func (uc *PermitUsecase) inPermitTx(ctx context.Context, id string,
 }
 
 // Approve 批准销毁许可。申请人、最近一次关闭本栈「禁止销毁」开关的人不能批准；生产环境的栈要两个不同的人批准且
-// 至少一人是升级批准，其余一人批准即可。
-func (uc *PermitUsecase) Approve(ctx context.Context, userID, id string, elevated bool, comment string) (*Permit, error) {
+// 至少一人是升级批准，其余一人批准即可。批准须原样输入栈名称（confirmName）：销毁许可是放行销毁的闸门。
+func (uc *PermitUsecase) Approve(ctx context.Context, userID, id string, elevated bool, comment, confirmName string) (*Permit, error) {
 	comment = strings.TrimSpace(comment)
-	err := uc.inPermitTx(ctx, id, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack, p *Permit) error {
+	err := uc.inPermitTx(ctx, userID, id, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack, p *Permit) error {
 		if err := checkPermitReview(p, ctl.RecoveryEpoch, userID, s.ProtectOffUser, true); err != nil {
 			return err
+		}
+		if confirmName == "" || confirmName != s.Name {
+			return ErrConfirmMismatch
 		}
 		if err := uc.k.Approvals.Insert(ctx, tx, TargetPermit, id, Approval{UserID: userID, Elevated: elevated, Approved: true, Comment: comment}); err != nil {
 			return err
@@ -164,13 +188,13 @@ func (uc *PermitUsecase) Approve(ctx context.Context, userID, id string, elevate
 	if err != nil {
 		return nil, err
 	}
-	return uc.Get(ctx, id)
+	return uc.Get(ctx, userID, id)
 }
 
 // Reject 拒绝销毁许可。
 func (uc *PermitUsecase) Reject(ctx context.Context, userID, id, comment string) (*Permit, error) {
 	comment = strings.TrimSpace(comment)
-	err := uc.inPermitTx(ctx, id, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack, p *Permit) error {
+	err := uc.inPermitTx(ctx, userID, id, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack, p *Permit) error {
 		if err := checkPermitReview(p, ctl.RecoveryEpoch, userID, s.ProtectOffUser, false); err != nil {
 			return err
 		}
@@ -187,12 +211,12 @@ func (uc *PermitUsecase) Reject(ctx context.Context, userID, id, comment string)
 	if err != nil {
 		return nil, err
 	}
-	return uc.Get(ctx, id)
+	return uc.Get(ctx, userID, id)
 }
 
 // Revoke 撤销尚未使用的销毁许可（待审批或已批准）。
-func (uc *PermitUsecase) Revoke(ctx context.Context, _ string, id string) (*Permit, error) {
-	err := uc.inPermitTx(ctx, id, func(ctx context.Context, tx txrun.Tx, _ *Control, s *Stack, p *Permit) error {
+func (uc *PermitUsecase) Revoke(ctx context.Context, userID, id string) (*Permit, error) {
+	err := uc.inPermitTx(ctx, userID, id, func(ctx context.Context, tx txrun.Tx, _ *Control, s *Stack, p *Permit) error {
 		if err := uc.transition(ctx, tx, id, []string{pc.PermitPending, pc.PermitApproved}, pc.PermitRevoked); err != nil {
 			return err
 		}
@@ -203,7 +227,7 @@ func (uc *PermitUsecase) Revoke(ctx context.Context, _ string, id string) (*Perm
 	if err != nil {
 		return nil, err
 	}
-	return uc.Get(ctx, id)
+	return uc.Get(ctx, userID, id)
 }
 
 func (uc *PermitUsecase) transition(ctx context.Context, tx txrun.Tx, id string, from []string, to string) error {

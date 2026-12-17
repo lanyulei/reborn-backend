@@ -259,3 +259,42 @@ func staleReference(snap pc.ReferenceSnapshot, serial int64, outputs map[string]
 	digest, err := pc.OutputDigest(out.Value)
 	return err != nil || digest != snap.Digest
 }
+
+// freshReferences refs 里还没有登记过的引用：与已登记的任一条相比，变量、下层栈、输出名有任何一个不同就是新的。
+// 引用方向只对它们判定——已登记的引用原样保留时不拒绝（之后调整了模板分层，或规则是后来才强制的），
+// 否则这样的栈连配置都保存不了。
+func freshReferences(registered, refs []Reference) []Reference {
+	fresh := make([]Reference, 0, len(refs))
+	for _, r := range refs {
+		known := slices.ContainsFunc(registered, func(b Reference) bool {
+			return b.Variable == r.Variable && b.SourceStackID == r.SourceStackID && b.Output == r.Output
+		})
+		if !known {
+			fresh = append(fresh, r)
+		}
+	}
+	return fresh
+}
+
+// referenceAllowed 跨栈引用的方向（设计 4.1：上层栈只能引用下层的输出）。from 是引用方模板的分层，to 是被引用方
+// 模板的分层：网络基础层 < 数据层 < 计算层，只能从高往低引用。「其它」层或没有分层的栈不限制（只拦自引用与成环）。
+// 只在新建、修改引用时判定：已登记的引用不受之后调整分层影响。
+func referenceAllowed(from, to string) bool {
+	rank := func(layer string) (int, bool) {
+		switch layer {
+		case pc.LayerNetwork:
+			return 1, true
+		case pc.LayerData:
+			return 2, true
+		case pc.LayerCompute:
+			return 3, true
+		}
+		return 0, false
+	}
+	source, ok := rank(from)
+	if !ok {
+		return true
+	}
+	target, ok := rank(to)
+	return !ok || target < source
+}

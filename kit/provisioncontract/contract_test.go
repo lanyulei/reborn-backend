@@ -3,6 +3,7 @@ package provisioncontract
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -241,5 +242,158 @@ func TestSTSDuration(t *testing.T) {
 	}
 	if got := STSSessionName("0198c0de-0000-7000-8000-000000000001"); len(got) > 64 || got != "reborn-0198c0de-0000-7000-8000-000000000001" {
 		t.Fatalf("session name %q", got)
+	}
+}
+
+func TestMoveAction(t *testing.T) {
+	if !ValidAction(ActionMove) || ActionDestroys(ActionMove) {
+		t.Fatal("move is a supported action that destroys nothing")
+	}
+	cs := &ChangeSet{Resources: []ResourceChange{
+		{Address: "b", Action: ActionMove, PreviousAddress: "a"},
+		{Address: "d", Action: ActionUpdate, PreviousAddress: "c"},
+	}}
+	if err := cs.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if c := cs.Counts(); c.Total() != 1 || c.Update != 1 {
+		t.Fatalf("a pure move changes nothing in the cloud, got %+v", c)
+	}
+	if cs.Empty() {
+		t.Fatal("a plan that only moves addresses still has something to apply")
+	}
+	for name, r := range map[string]ResourceChange{
+		"move without previous address": {Address: "b", Action: ActionMove},
+		"moved onto itself":             {Address: "b", Action: ActionMove, PreviousAddress: "b"},
+		"created with previous address": {Address: "b", Action: ActionCreate, PreviousAddress: "a"},
+	} {
+		if err := (&ChangeSet{Resources: []ResourceChange{r}}).Normalize(); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+}
+
+func TestCheckStateDeltaWithMoves(t *testing.T) {
+	plan := &ChangeSet{Resources: []ResourceChange{
+		{Address: "b", Action: ActionMove, PreviousAddress: "a"},
+		{Address: "d", Action: ActionUpdate, PreviousAddress: "c"},
+		{Address: "f", Action: ActionDelete, PreviousAddress: "e"},
+	}}
+	base := []string{"a", "c", "e", "keep"}
+	for name, next := range map[string][]string{
+		"final":          {"b", "d", "keep"},
+		"nothing yet":    base,
+		"moved, not yet": {"b", "d", "f", "keep"},
+	} {
+		if err := CheckStateDelta(RunApply, base, next, plan); err != nil {
+			t.Errorf("%s: unexpected error %v", name, err)
+		}
+	}
+	for name, next := range map[string][]string{
+		"unrelated resource vanished": {"b", "d"},
+		"stranger appeared":           {"b", "d", "keep", "stranger"},
+	} {
+		if err := CheckStateDelta(RunApply, base, next, plan); !errors.Is(err, ErrStateDelta) {
+			t.Errorf("%s: expected ErrStateDelta, got %v", name, err)
+		}
+	}
+	// 状态跟随实际不带变更集：改地址不被放行。
+	if err := CheckStateDelta(RunSync, base, []string{"b", "c", "e", "keep"}, plan); !errors.Is(err, ErrStateDelta) {
+		t.Errorf("sync must not move addresses, got %v", err)
+	}
+}
+
+func TestWaiverNormalize(t *testing.T) {
+	ok := Waiver{Address: "alicloud_instance.web", Attributes: []string{"tags", "description", "tags"}}
+	if err := ok.Normalize(); err != nil || !slices.Equal(ok.Attributes, []string{"description", "tags"}) {
+		t.Fatalf("Normalize() = %v, %v", ok.Attributes, err)
+	}
+	for name, w := range map[string]Waiver{
+		"module resource":   {Address: "module.a.x.y", Attributes: []string{"a"}},
+		"instance index":    {Address: "x.y[0]", Attributes: []string{"a"}},
+		"injection in name": {Address: "x.y\" {}", Attributes: []string{"a"}},
+		"no attributes":     {Address: "x.y"},
+		"nested attribute":  {Address: "x.y", Attributes: []string{"a.b"}},
+		"attr injection":    {Address: "x.y", Attributes: []string{"a]\n}"}},
+		"uppercase type":    {Address: "X.y", Attributes: []string{"a"}},
+	} {
+		if err := w.Normalize(); err == nil {
+			t.Errorf("%s: Normalize() accepted %+v", name, w)
+		}
+	}
+	if _, err := NormalizeWaivers([]Waiver{{Address: "x.y", Attributes: []string{"a"}}, {Address: "x.y", Attributes: []string{"b"}}}); err == nil {
+		t.Error("duplicate address accepted")
+	}
+	ws, err := NormalizeWaivers([]Waiver{{Address: "x.z", Attributes: []string{"b"}}, {Address: "x.a", Attributes: []string{"a"}}})
+	if err != nil || ws[0].Address != "x.a" {
+		t.Fatalf("NormalizeWaivers() = %+v, %v", ws, err)
+	}
+}
+
+func TestWaiverAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"x.y": "x.y", "x.y[0]": "x.y", `x.y["k"]`: "x.y", "module.m.x.y": "", "data.x.y": "", "x": "",
+	} {
+		got, ok := WaiverAddress(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("WaiverAddress(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+}
+
+func TestChangedAttributesAndApplyWaivers(t *testing.T) {
+	before := json.RawMessage(`{"a":1,"b":{"x":1,"y":2},"c":"same","gone":true}`)
+	after := json.RawMessage(`{"a":2,"b":{"y":2,"x":1},"c":"same","new":1}`)
+	if got := ChangedAttributes(before, after); !slices.Equal(got, []string{"a", "gone", "new"}) {
+		t.Fatalf("ChangedAttributes() = %v", got)
+	}
+	big := ChangedAttributes(json.RawMessage(`{"n":10000000000000000000001}`), json.RawMessage(`{"n": 10000000000000000000002}`))
+	if !slices.Equal(big, []string{"n"}) {
+		t.Fatalf("ChangedAttributes(big numbers) = %v", big)
+	}
+	if got := ChangedAttributes(before, nil); got != nil {
+		t.Fatalf("ChangedAttributes(deleted) = %v, want nil", got)
+	}
+	drift := &ChangeSet{Resources: []ResourceChange{
+		{Address: "x.a", Action: ActionUpdate, Before: json.RawMessage(`{"tags":1,"size":1}`), After: json.RawMessage(`{"tags":2,"size":1}`)},
+		{Address: "x.b[0]", Action: ActionUpdate, Before: json.RawMessage(`{"tags":1,"size":1}`), After: json.RawMessage(`{"tags":2,"size":2}`)},
+		{Address: "x.c", Action: ActionDelete, Before: json.RawMessage(`{"tags":1}`)},
+		{Address: "module.m.x.a", Action: ActionUpdate, Before: json.RawMessage(`{"tags":1}`), After: json.RawMessage(`{"tags":2}`)},
+	}}
+	waivers := []Waiver{
+		{Address: "x.a", Attributes: []string{"tags"}},
+		{Address: "x.b", Attributes: []string{"tags"}},
+		{Address: "x.c", Attributes: []string{"tags"}},
+	}
+	got := ApplyWaivers(drift, waivers)
+	var addrs []string
+	for _, rc := range got.Resources {
+		addrs = append(addrs, rc.Address)
+	}
+	// x.a 只动了已豁免的属性：去掉；x.b 还动了别的属性、x.c 被删除、模块里的资源不支持豁免：都保留。
+	if !slices.Equal(addrs, []string{"x.b[0]", "x.c", "module.m.x.a"}) {
+		t.Fatalf("ApplyWaivers() kept %v", addrs)
+	}
+	if len(drift.Resources) != 4 {
+		t.Fatal("ApplyWaivers() modified its input")
+	}
+	if ApplyWaivers(drift, nil) != drift {
+		t.Fatal("ApplyWaivers() without waivers must return the input")
+	}
+}
+
+func TestNormalizeAuditIdentities(t *testing.T) {
+	ids, err := NormalizeAuditIdentities([]AuditIdentity{{Match: IdentityName, Value: " backup-bot ", Note: "备份"}})
+	if err != nil || ids[0].Value != "backup-bot" {
+		t.Fatalf("NormalizeAuditIdentities() = %+v, %v", ids, err)
+	}
+	for name, in := range map[string][]AuditIdentity{
+		"bad match": {{Match: "x", Value: "v"}},
+		"empty":     {{Match: IdentityName, Value: " "}},
+		"duplicate": {{Match: IdentityName, Value: "a"}, {Match: IdentityName, Value: "a"}},
+	} {
+		if _, err := NormalizeAuditIdentities(in); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

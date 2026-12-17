@@ -179,6 +179,8 @@ message ProvisionTemplateVersion {
   google.protobuf.Timestamp create_time = 10;
   // create_user 创建人用户 ID。
   string create_user = 11;
+  // run_timeout_s 这一版模板的运行最长时限（秒）；0 = 沿用平台配置 provision.run_timeout。
+  int32 run_timeout_s = 12;
 }
 
 // ListProvisionTemplatesRequest 分页查询模板请求。
@@ -298,12 +300,20 @@ message CreateProvisionTemplateVersionRequest {
       string: {pattern: "^[a-z][a-z0-9_]{1,127}$"}
     }
   }];
+  // run_timeout_s 这一版模板的运行最长时限（秒）：0 = 沿用平台配置 provision.run_timeout，否则 60 到 86400。
+  // 到时节点先向执行器发中断、等收尾，不直接杀进程；临时凭据的有效期也按它申请。
+  int32 run_timeout_s = 8 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 86400
+  }];
 }
 
 // CreateProvisionTemplateVersionResponse 登记模板版本响应。
 message CreateProvisionTemplateVersionResponse {
   // version 新登记的版本（不含文件内容）。
   ProvisionTemplateVersion version = 1;
+  // warnings 登记时的提醒（不阻断登记）：有状态资源用了按序号展开的写法、删除保护写成了关闭。
+  repeated ProvisionTemplateWarning warnings = 2;
 }
 
 // ListProvisionTemplateVersionsRequest 分页查询模板版本请求。
@@ -337,4 +347,19 @@ message GetProvisionTemplateVersionRequest {
 message GetProvisionTemplateVersionResponse {
   // version 模板版本（含文件内容）。
   ProvisionTemplateVersion version = 1;
+  // warnings 登记时的提醒，与登记时给出的相同。
+  repeated ProvisionTemplateWarning warnings = 2;
+}
+
+// ProvisionTemplateWarning 模板版本的提醒（不阻断登记；按模板文件与有状态资源类型清单算出，随查询返回）。
+message ProvisionTemplateWarning {
+  // code 提醒的种类：count_indexed_stateful 有状态资源用了按序号展开的写法、
+  // deletion_guard_off 有状态资源的删除保护写成了关闭。
+  string code = 1;
+  // address 涉及的资源地址。
+  string address = 2;
+  // detail 补充说明：删除保护的提醒写属性名。
+  string detail = 3;
+  // file 资源所在的模板文件（在子模块里时才有；根目录的为空）。
+  string file = 4;
 }

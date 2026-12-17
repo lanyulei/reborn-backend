@@ -54,12 +54,13 @@ func do(t *testing.T, method, url, token string) (int, string) {
 }
 
 type parts struct {
-	store  *biztest.Store
-	svc    *service.RunnerService
-	uc     *biz.RunnerUsecase
-	states *biz.StateUsecase
-	house  *biz.HousekeepUsecase
-	token  string
+	store    *biztest.Store
+	svc      *service.RunnerService
+	uc       *biz.RunnerUsecase
+	states   *biz.StateUsecase
+	restores *biz.RestoreUsecase
+	house    *biz.HousekeepUsecase
+	token    string
 }
 
 func newParts(t *testing.T) *parts {
@@ -73,6 +74,7 @@ func newParts(t *testing.T) *parts {
 	p := &parts{store: store, token: token}
 	p.uc = biz.NewRunnerUsecase(biz.RunnerDeps{Runners: store, Queue: store, Progress: store, Cipher: cipher, Obs: obs, Logger: testLogger()})
 	p.states = biz.NewStateUsecase(store, store, store, cipher, obs, testLogger())
+	p.restores = biz.NewRestoreUsecase(store, cipher, obs, testLogger())
 	p.house = biz.NewHousekeepUsecase(store, store, obs, testLogger())
 	p.svc = service.NewRunnerService(p.uc, p.states, testLogger())
 	return p
@@ -210,7 +212,7 @@ func TestNewServersAndRunnerByRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set := worker.NewSet(&conf.Engine{}, p.uc, p.states, p.house, nil, nil, testLogger())
+	set := worker.NewSet(&conf.Engine{}, p.uc, p.states, p.restores, p.house, nil, nil, testLogger())
 
 	// 纯引擎：不需要任何 runner 配置。
 	rn, err := NewRunner(engineRoles(), nil, "v", testLogger())

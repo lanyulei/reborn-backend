@@ -291,7 +291,8 @@ func ErrorProvisionPendingStateState(format string, args ...interface{}) *errors
 	return errors.New(409, ErrorReason_PROVISION_PENDING_STATE_STATE.String(), fmt.Sprintf(format, args...))
 }
 
-// PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字），映射 HTTP 400。
+// PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字；审批含销毁或替换的计划、批准销毁许可
+// 须原样输入栈名称），映射 HTTP 400。
 func IsProvisionConfirmMismatch(err error) bool {
 	if err == nil {
 		return false
@@ -300,7 +301,38 @@ func IsProvisionConfirmMismatch(err error) bool {
 	return e.Reason == ErrorReason_PROVISION_CONFIRM_MISMATCH.String() && e.Code == 400
 }
 
-// PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字），映射 HTTP 400。
+// PROVISION_CONFIRM_MISMATCH 确认文字不符（声明恢复须原样输入约定的确认文字；审批含销毁或替换的计划、批准销毁许可
+// 须原样输入栈名称），映射 HTTP 400。
 func ErrorProvisionConfirmMismatch(format string, args ...interface{}) *errors.Error {
 	return errors.New(400, ErrorReason_PROVISION_CONFIRM_MISMATCH.String(), fmt.Sprintf(format, args...))
+}
+
+// PROVISION_FORBIDDEN 没有权限做这个操作：资源栈归属的交付项目里，当前用户的档位不够（改生产环境的栈要「发布」档，
+// 其余要「开发」档），映射 HTTP 403。
+func IsProvisionForbidden(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PROVISION_FORBIDDEN.String() && e.Code == 403
+}
+
+// PROVISION_FORBIDDEN 没有权限做这个操作：资源栈归属的交付项目里，当前用户的档位不够（改生产环境的栈要「发布」档，
+// 其余要「开发」档），映射 HTTP 403。
+func ErrorProvisionForbidden(format string, args ...interface{}) *errors.Error {
+	return errors.New(403, ErrorReason_PROVISION_FORBIDDEN.String(), fmt.Sprintf(format, args...))
+}
+
+// PROVISION_STATE_RESTORE_STATE 状态版本恢复申请当前的状态不允许这个操作（已处理过，或栈上已有未了结的申请），映射 HTTP 409。
+func IsProvisionStateRestoreState(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PROVISION_STATE_RESTORE_STATE.String() && e.Code == 409
+}
+
+// PROVISION_STATE_RESTORE_STATE 状态版本恢复申请当前的状态不允许这个操作（已处理过，或栈上已有未了结的申请），映射 HTTP 409。
+func ErrorProvisionStateRestoreState(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_PROVISION_STATE_RESTORE_STATE.String(), fmt.Sprintf(format, args...))
 }

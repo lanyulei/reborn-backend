@@ -492,3 +492,19 @@ while :; do sleep 0.1; done
 		t.Fatalf("containers left behind: %v (%v)", left, err)
 	}
 }
+
+func TestPlaintextEngine(t *testing.T) {
+	for url, want := range map[string]bool{
+		"https://engine.internal:8101": false,
+		"http://localhost:8101":        false,
+		"http://127.0.0.1:8101":        false,
+		"http://[::1]:8101":            false,
+		"http://engine.internal:8101":  true,
+		"http://10.0.0.8:8101":         true,
+	} {
+		c := Config{EngineURL: url}
+		if got := c.plaintextEngine(); got != want {
+			t.Errorf("plaintextEngine(%s) = %v, want %v", url, got, want)
+		}
+	}
+}

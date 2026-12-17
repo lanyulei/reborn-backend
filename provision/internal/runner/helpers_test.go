@@ -42,11 +42,13 @@ type fakeEngine struct {
 	logs       map[int64]string
 	events     map[int64]pc.ProgressEvent
 	finishes   []pc.FinishRequest
-	state      []byte
-	stateGets  int
-	statePosts int
-	pending    [][]byte
-	badAuth    int
+	// finishAttempts 收到的结束请求数（含被拒绝的）。
+	finishAttempts int
+	state          []byte
+	stateGets      int
+	statePosts     int
+	pending        [][]byte
+	badAuth        int
 
 	// 行为开关（0 = 正常）。
 	reportStatus    int
@@ -113,7 +115,8 @@ func (e *fakeEngine) snapshot() fakeEngine {
 	defer e.mu.Unlock()
 	return fakeEngine{
 		claims: e.claims, heartbeats: append([]pc.HeartbeatRequest(nil), e.heartbeats...), reports: e.reports,
-		finishes: append([]pc.FinishRequest(nil), e.finishes...), state: e.state, stateGets: e.stateGets,
+		finishAttempts: e.finishAttempts,
+		finishes:       append([]pc.FinishRequest(nil), e.finishes...), state: e.state, stateGets: e.stateGets,
 		statePosts: e.statePosts, statePostsBegun: e.statePostsBegun, pending: append([][]byte(nil), e.pending...), badAuth: e.badAuth,
 	}
 }
@@ -200,6 +203,7 @@ func (e *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(resp)
 	case pc.RunnerPathFinish:
+		e.finishAttempts++
 		if e.finishStatus != 0 {
 			w.WriteHeader(e.finishStatus)
 			return
@@ -319,6 +323,8 @@ func (c *fakeClock) pump(stop <-chan struct{}, step time.Duration) {
 //   - 每次调用把参数记进 ../calls。
 //   - init：打印一行；有 init_sleep 则先睡这么多秒；有 init_hang 则挂起到收到 INT（打印一行，以 1 退出）。
 //     挂起前写 ../hanging。
+//     有 init_fail_with_waivers 且豁免的覆盖文件在，以 1 退出。
+//   - validate：豁免的覆盖文件在时以 validate_exit 的内容为退出码（缺省 0）。
 //   - plan -refresh-only：以 refresh_exit 的内容为退出码（缺省 0）。
 //   - plan：写 ../tfplan，以 plan_exit 的内容为退出码（缺省 2）。
 //   - show：refresh 计划输出 drift.json，其余输出 show.json。
@@ -338,6 +344,10 @@ init)
   echo "init: HOME=$HOME secret=$CLOUD_SECRET"
   if [ -f init_sleep ]; then sleep "$(cat init_sleep)"; fi
   if [ -f init_hang ]; then hang; fi
+  if [ -f init_fail_with_waivers ] && [ -f zz_reborn_waivers_override.tf ]; then echo "Missing resource to override" >&2; exit 1; fi
+  exit 0 ;;
+validate)
+  if [ -f zz_reborn_waivers_override.tf ]; then exit "$(code validate_exit 0)"; fi
   exit 0 ;;
 plan)
   for a in "$@"; do
@@ -475,9 +485,14 @@ func readTestdata(t *testing.T, name string) []byte {
 	return data
 }
 
-// waitFor 轮询直到 cond 为真。
+// waitFloor 是按条件等待的最短上限：条件一满足就返回，放宽上限不拖慢通过的用例，
+// 只避免机器负载高（-race 全量并行）时把慢当成失败。
+const waitFloor = 30 * time.Second
+
+// waitFor 轮询直到 cond 为真；上限不低于 waitFloor。
 func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
 	t.Helper()
+	d = max(d, waitFloor)
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
 		if cond() {

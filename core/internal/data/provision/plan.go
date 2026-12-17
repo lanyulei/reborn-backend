@@ -27,7 +27,7 @@ const (
 	p.changeset_digest::text, p.count_create, p.count_update, p.count_replace, p.count_delete, p.guard, p.elevated,
 	COALESCE(p.permit_id::text, ''), p.expire_time, p.expire_time <= now(), p.execute_after,
 	COALESCE(p.apply_run_id::text, ''), p.void_reason, p.recovery_epoch, COALESCE(p.creator::text, ''), p.version,
-	p.create_time, p.update_time`
+	p.create_time, p.update_time, COALESCE(s.project_id::text, '')`
 	planColumns = planHead + `, p.changeset`
 	planFrom    = `provision_plan p JOIN provision_stack s ON s.id = p.stack_id`
 )
@@ -42,7 +42,7 @@ func scanPlan(scan func(dest ...any) error, full bool) (*biz.Plan, error) {
 		&p.ID, &p.StackID, &p.StackName, &p.RevisionID, &p.RunID, &p.Status, &p.Destroy, &p.BaseSerial, &p.ChangeSetDigest,
 		&p.Counts.Create, &p.Counts.Update, &p.Counts.Replace, &p.Counts.Delete, &guard, &p.Elevated, &p.PermitID,
 		&p.ExpireTime, &p.Expired, &p.ExecuteAfter, &p.ApplyRunID, &p.VoidReason, &p.RecoveryEpoch, &p.Creator, &p.Version,
-		&p.CreateTime, &p.UpdateTime,
+		&p.CreateTime, &p.UpdateTime, &p.ProjectID,
 	}
 	if full {
 		dest = append(dest, &changeset)
@@ -70,6 +70,7 @@ func (r *planRepo) List(ctx context.Context, f biz.PlanFilter) ([]*biz.Plan, int
 	if f.Status != "" {
 		cond.And("p.status = ?", f.Status)
 	}
+	scopeByStack(cond, "p.stack_id", f.Projects)
 	items := make([]*biz.Plan, 0, f.PageSize)
 	total, err := dbx.Page(ctx, queryer(ctx, r.data), dbx.PageQuery{
 		Name: "provision plans", Select: planHead, From: planFrom, CountFrom: "provision_plan p", Where: cond,

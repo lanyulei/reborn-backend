@@ -21,6 +21,7 @@ const OperationProvisionControlServiceDeclareProvisionRecovery = "/provision.v1.
 const OperationProvisionControlServiceGetProvisionControl = "/provision.v1.ProvisionControlService/GetProvisionControl"
 const OperationProvisionControlServicePauseProvision = "/provision.v1.ProvisionControlService/PauseProvision"
 const OperationProvisionControlServiceResumeProvision = "/provision.v1.ProvisionControlService/ResumeProvision"
+const OperationProvisionControlServiceSubmitProvisionRecoveryChecks = "/provision.v1.ProvisionControlService/SubmitProvisionRecoveryChecks"
 
 type ProvisionControlServiceHTTPServer interface {
 	// DeclareProvisionRecovery DeclareProvisionRecovery 声明「数据库刚从备份恢复」：恢复纪元加一，全部未执行的计划与销毁许可作废、排队中的
@@ -32,6 +33,10 @@ type ProvisionControlServiceHTTPServer interface {
 	PauseProvision(context.Context, *PauseProvisionRequest) (*PauseProvisionResponse, error)
 	// ResumeProvision ResumeProvision 解除全局暂停。
 	ResumeProvision(context.Context, *ResumeProvisionRequest) (*ResumeProvisionResponse, error)
+	// SubmitProvisionRecoveryChecks SubmitProvisionRecoveryChecks 恢复后的一致性检查（声明灾难恢复之后用）：给全部「恢复后尚未核对」或
+	// 「需要核对」的栈各提交一次只读核对，不必逐个栈去点。有在途的运行或未结束的计划、已销毁的栈跳过。
+	// 核对是只读的，不改云上资源、不写状态；全部核对通过的栈才能再生成变更计划。
+	SubmitProvisionRecoveryChecks(context.Context, *SubmitProvisionRecoveryChecksRequest) (*SubmitProvisionRecoveryChecksResponse, error)
 }
 
 func RegisterProvisionControlServiceHTTPServer(s *http.Server, srv ProvisionControlServiceHTTPServer) {
@@ -40,6 +45,7 @@ func RegisterProvisionControlServiceHTTPServer(s *http.Server, srv ProvisionCont
 	r.Handle("POST", "/api/v1/provision/control:pause", _ProvisionControlService_PauseProvision0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/provision/control:resume", _ProvisionControlService_ResumeProvision0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/provision/control:declare-recovery", _ProvisionControlService_DeclareProvisionRecovery0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/control:recovery-checks", _ProvisionControlService_SubmitProvisionRecoveryChecks0_HTTP_Handler(srv))
 }
 
 func _ProvisionControlService_GetProvisionControl0_HTTP_Handler(srv ProvisionControlServiceHTTPServer) func(ctx http.Context) error {
@@ -118,6 +124,25 @@ func _ProvisionControlService_DeclareProvisionRecovery0_HTTP_Handler(srv Provisi
 	}
 }
 
+func _ProvisionControlService_SubmitProvisionRecoveryChecks0_HTTP_Handler(srv ProvisionControlServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SubmitProvisionRecoveryChecksRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionControlServiceSubmitProvisionRecoveryChecks)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SubmitProvisionRecoveryChecks(ctx, req.(*SubmitProvisionRecoveryChecksRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SubmitProvisionRecoveryChecksResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProvisionControlServiceHTTPClient interface {
 	// DeclareProvisionRecovery DeclareProvisionRecovery 声明「数据库刚从备份恢复」：恢复纪元加一，全部未执行的计划与销毁许可作废、排队中的
 	// 运行撤销，全部有状态的栈进入「需要核对」，逐个核对通过后才能再变更。须原样输入确认文字 RECOVER。
@@ -128,6 +153,10 @@ type ProvisionControlServiceHTTPClient interface {
 	PauseProvision(ctx context.Context, req *PauseProvisionRequest, opts ...http.CallOption) (rsp *PauseProvisionResponse, err error)
 	// ResumeProvision ResumeProvision 解除全局暂停。
 	ResumeProvision(ctx context.Context, req *ResumeProvisionRequest, opts ...http.CallOption) (rsp *ResumeProvisionResponse, err error)
+	// SubmitProvisionRecoveryChecks SubmitProvisionRecoveryChecks 恢复后的一致性检查（声明灾难恢复之后用）：给全部「恢复后尚未核对」或
+	// 「需要核对」的栈各提交一次只读核对，不必逐个栈去点。有在途的运行或未结束的计划、已销毁的栈跳过。
+	// 核对是只读的，不改云上资源、不写状态；全部核对通过的栈才能再生成变更计划。
+	SubmitProvisionRecoveryChecks(ctx context.Context, req *SubmitProvisionRecoveryChecksRequest, opts ...http.CallOption) (rsp *SubmitProvisionRecoveryChecksResponse, err error)
 }
 
 type ProvisionControlServiceHTTPClientImpl struct {
@@ -201,6 +230,26 @@ func (c *ProvisionControlServiceHTTPClientImpl) ResumeProvision(ctx context.Cont
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationProvisionControlServiceResumeProvision),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SubmitProvisionRecoveryChecks SubmitProvisionRecoveryChecks 恢复后的一致性检查（声明灾难恢复之后用）：给全部「恢复后尚未核对」或
+// 「需要核对」的栈各提交一次只读核对，不必逐个栈去点。有在途的运行或未结束的计划、已销毁的栈跳过。
+// 核对是只读的，不改云上资源、不写状态；全部核对通过的栈才能再生成变更计划。
+func (c *ProvisionControlServiceHTTPClientImpl) SubmitProvisionRecoveryChecks(ctx context.Context, in *SubmitProvisionRecoveryChecksRequest, opts ...http.CallOption) (*SubmitProvisionRecoveryChecksResponse, error) {
+	var out SubmitProvisionRecoveryChecksResponse
+	pattern := "/api/v1/provision/control:recovery-checks"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionControlServiceSubmitProvisionRecoveryChecks),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

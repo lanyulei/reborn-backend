@@ -58,8 +58,8 @@ const (
 // 状态后端与未采纳状态请求的头：运行、领取令牌、围栏令牌。
 const (
 	HeaderRunID      = "X-Provision-Run"
-	HeaderLeaseToken = "X-Provision-Lease"
-	HeaderFenceToken = "X-Provision-Fence"
+	HeaderLeaseToken = "X-Provision-Lease" //nolint:gosec // HTTP 头的名字，不是令牌取值
+	HeaderFenceToken = "X-Provision-Fence" //nolint:gosec // HTTP 头的名字，不是令牌取值
 )
 
 // 状态后端的应答码（RunnerPathState）。
@@ -89,7 +89,9 @@ type HeartbeatRequest struct {
 }
 
 // ContractVersion 本包的契约版本。只增字段不算变更；改变既有字段语义或新增运行类型时加一。
-const ContractVersion int32 = 1
+// 2：任务可以带豁免（Waivers）与回滚标记（Revert）——不认识它们的旧节点会把带漂移的回滚计划当成普通计划、
+// 也不会忽略已豁免的属性，所以引擎不向旧节点派发。
+const ContractVersion int32 = 2
 
 // HeartbeatResponse 心跳应答。
 type HeartbeatResponse struct {
@@ -132,10 +134,21 @@ type Task struct {
 	Env map[string]string `json:"env,omitempty"`
 	// AllowedProviders 允许使用的 provider 来源地址；出现清单之外的即拒绝（OutcomeRejected）。
 	AllowedProviders []string `json:"allowed_providers"`
+	// Parallelism 单次运行内执行器对云接口的并发度（plan / apply 的 -parallelism）；0 = 沿用执行器缺省（DefaultParallelism）。
+	// 同一云账号限流频繁时调低云账号的并发上限，不要调高它。
+	Parallelism int32 `json:"parallelism,omitempty"`
 
 	// Plan 执行类运行要执行的那份计划（RunApply 必有）。
 	Plan *TaskPlan `json:"plan,omitempty"`
+	// Revert 计划类：回滚带外变更。实际与状态有差异时不放弃，照常生成计划（让实际回到声明），并把读到的差异
+	// 随结束请求一并上报（FinishRequest.Drift，Outcome 仍为 ok）。
+	Revert bool `json:"revert,omitempty"`
+	// Waivers 栈上登记的豁免（已规范化）：节点生成 ignore_changes 覆盖文件，并在只读核对的结果里忽略它们。
+	Waivers []Waiver `json:"waivers,omitempty"`
 }
+
+// DefaultParallelism 执行器对云接口并发的缺省值：任务带这个值或 0 都不下发 -parallelism。
+const DefaultParallelism int32 = 10
 
 // TaskPlan 已批准的计划。
 type TaskPlan struct {
@@ -145,6 +158,9 @@ type TaskPlan struct {
 	FileSHA256 string `json:"file_sha256"`
 	// ChangeSetDigest 审批时的变更集摘要：节点从计划文件重新导出变更集后须与它一致，否则不执行。
 	ChangeSetDigest string `json:"change_set_digest"`
+	// DriftDigest 回滚计划生成时读到的差异的摘要；空 = 普通计划（执行前核对必须没有差异）。非空时执行前核对读到的
+	// 差异须与它一致：审批人看到的「要被覆盖的带外改动」就是此刻实际存在的那些，多一条少一条都不执行。
+	DriftDigest string `json:"drift_digest,omitempty"`
 }
 
 // FilesDigest 模板文件集合的 SHA-256（十六进制）：按路径升序，逐个写入「路径长度、路径、内容长度、内容」。
@@ -214,8 +230,13 @@ type FinishRequest struct {
 	ChangeSetDigest string     `json:"change_set_digest,omitempty"`
 	PlanFile        []byte     `json:"plan_file,omitempty"`
 	PlanFileSHA256  string     `json:"plan_file_sha256,omitempty"`
-	// Drift 实际与状态的差异（OutcomeDrifted 时必有；核对类无差异时为空）。
+	// Drift 实际与状态的差异（OutcomeDrifted 时必有；核对类无差异时为空）。回滚计划（Task.Revert）成功时也带着
+	// 它：那是这份计划要覆盖掉的带外改动。
 	Drift *ChangeSet `json:"drift,omitempty"`
+
+	// ExecutorImage 执行这次运行用的执行镜像（节点配置里按摘要固定的那个；不用容器时为空）。
+	// 记在运行上，事后能查出某次运行用的是哪一份 OpenTofu 与 provider。
+	ExecutorImage string `json:"executor_image,omitempty"`
 
 	Result RunResult `json:"result"`
 }

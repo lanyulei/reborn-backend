@@ -40,14 +40,29 @@ func toProtoPlan(p *biz.Plan) *v1.ProvisionPlan {
 		CreateTime: timestamppb.New(p.CreateTime), UpdateTime: timestamppb.New(p.UpdateTime), Approvals: toProtoApprovals(p.Approvals),
 	}
 	for _, g := range p.Guard {
-		out.Guard = append(out.Guard, &v1.ProvisionGuardFinding{Level: g.Level, Rule: g.Rule, Address: g.Address, Detail: g.Detail})
+		out.Guard = append(out.Guard, &v1.ProvisionGuardFinding{
+			Level: g.Level, Rule: g.Rule, Address: g.Address, Detail: g.Detail, Count: g.Count, Cascade: g.Cascade,
+		})
+	}
+	return out
+}
+
+// toProtoDependents 本计划的输出变更影响到的上层栈（与栈详情的「引用了本栈的上层栈」同一种结构）。
+func toProtoDependents(in []biz.ReferenceTo) []*v1.ProvisionDependent {
+	out := make([]*v1.ProvisionDependent, 0, len(in))
+	for _, r := range in {
+		out = append(out, &v1.ProvisionDependent{StackId: r.StackID, StackName: r.StackName, Variable: r.Variable, Output: r.Output})
 	}
 	return out
 }
 
 // ListProvisionPlans implements proto ProvisionPlanService/ListProvisionPlans（不含变更集与审批意见）。
 func (s *PlanService) ListProvisionPlans(ctx context.Context, req *v1.ListProvisionPlansRequest) (*v1.ListProvisionPlansResponse, error) {
-	items, total, err := s.uc.List(ctx, biz.PlanFilter{
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := s.uc.List(ctx, userID, biz.PlanFilter{
 		StackID: req.GetStackId(), Status: req.GetStatus(), Page: req.GetPage(), PageSize: int64(req.GetPageSize()),
 	})
 	if err != nil {
@@ -62,11 +77,15 @@ func (s *PlanService) ListProvisionPlans(ctx context.Context, req *v1.ListProvis
 
 // GetProvisionPlan implements proto ProvisionPlanService/GetProvisionPlan.
 func (s *PlanService) GetProvisionPlan(ctx context.Context, req *v1.GetProvisionPlanRequest) (*v1.GetProvisionPlanResponse, error) {
-	p, err := s.uc.Get(ctx, req.GetId())
+	userID, err := systemservice.UserIDFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &v1.GetProvisionPlanResponse{Plan: toProtoPlan(p)}, nil
+	p, err := s.uc.Get(ctx, userID, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetProvisionPlanResponse{Plan: toProtoPlan(p), Dependents: toProtoDependents(p.Dependents)}, nil
 }
 
 // ApproveProvisionPlan implements proto ProvisionPlanService/ApproveProvisionPlan.
@@ -75,7 +94,7 @@ func (s *PlanService) ApproveProvisionPlan(ctx context.Context, req *v1.ApproveP
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.uc.Approve(ctx, userID, req.GetId(), false, req.GetComment())
+	out, err := s.uc.Approve(ctx, userID, req.GetId(), false, req.GetComment(), req.GetConfirmName())
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +107,7 @@ func (s *PlanService) ApproveProvisionPlanElevated(ctx context.Context, req *v1.
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.uc.Approve(ctx, userID, req.GetId(), true, req.GetComment())
+	out, err := s.uc.Approve(ctx, userID, req.GetId(), true, req.GetComment(), req.GetConfirmName())
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +176,11 @@ func toProtoPermit(p *biz.Permit) *v1.ProvisionPermit {
 
 // ListProvisionPermits implements proto ProvisionPermitService/ListProvisionPermits.
 func (s *PermitService) ListProvisionPermits(ctx context.Context, req *v1.ListProvisionPermitsRequest) (*v1.ListProvisionPermitsResponse, error) {
-	items, total, err := s.uc.List(ctx, biz.PermitFilter{
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := s.uc.List(ctx, userID, biz.PermitFilter{
 		StackID: req.GetStackId(), Status: req.GetStatus(), Page: req.GetPage(), PageSize: int64(req.GetPageSize()),
 	})
 	if err != nil {
@@ -172,7 +195,11 @@ func (s *PermitService) ListProvisionPermits(ctx context.Context, req *v1.ListPr
 
 // GetProvisionPermit implements proto ProvisionPermitService/GetProvisionPermit.
 func (s *PermitService) GetProvisionPermit(ctx context.Context, req *v1.GetProvisionPermitRequest) (*v1.GetProvisionPermitResponse, error) {
-	p, err := s.uc.Get(ctx, req.GetId())
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.uc.Get(ctx, userID, req.GetId())
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +228,7 @@ func (s *PermitService) ApproveProvisionPermit(ctx context.Context, req *v1.Appr
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.uc.Approve(ctx, userID, req.GetId(), false, req.GetComment())
+	out, err := s.uc.Approve(ctx, userID, req.GetId(), false, req.GetComment(), req.GetConfirmName())
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +241,7 @@ func (s *PermitService) ApproveProvisionPermitElevated(ctx context.Context, req 
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.uc.Approve(ctx, userID, req.GetId(), true, req.GetComment())
+	out, err := s.uc.Approve(ctx, userID, req.GetId(), true, req.GetComment(), req.GetConfirmName())
 	if err != nil {
 		return nil, err
 	}

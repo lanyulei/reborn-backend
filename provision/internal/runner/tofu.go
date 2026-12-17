@@ -35,7 +35,9 @@ import (
 const (
 	// 写进模块目录的平台文件。
 	tofuOverrideFile = "zz_reborn_backend_override.tf"
-	tofuVarsFile     = "platform.auto.tfvars.json"
+	// tofuWaiverFile 豁免的覆盖文件：给根模块里的资源块补 lifecycle.ignore_changes。
+	tofuWaiverFile = "zz_reborn_waivers_override.tf"
+	tofuVarsFile   = "platform.auto.tfvars.json"
 	// tofuLockFile 模块自带的依赖锁文件：有它就以只读方式初始化（provider 版本与校验和不得偏离）。
 	tofuLockFile = ".terraform.lock.hcl"
 	// tofuErroredState 状态写入失败后执行器留在工作目录里的最终状态。
@@ -94,17 +96,31 @@ func (e *execError) Error() string {
 
 // tofu OpenTofu 适配器。非并发安全：一次运行一个实例，命令顺序执行。
 type tofu struct {
-	run    runFunc
-	logf   func(line string)
+	run  runFunc
+	logf func(line string)
+	// mask 变更集属性的掩码：只含敏感变量取值（见 variableSecrets），计划与执行两次相同。
 	mask   *secretmask.Masker
 	mirror string
 	// stateURL 状态后端地址（本机转发口）；lockfile 模块自带依赖锁文件。均由 layout 记下。
 	stateURL string
 	lockfile bool
+	// parallelism 平台下发的单次运行并发度（引擎配置；0 或等于执行器缺省值时不下发 -parallelism）。
+	parallelism int32
+	// waivers 正在生效的豁免（layout 记下；覆盖文件通不过校验时由会话清空）。
+	waivers []pc.Waiver
 }
 
-func newTofu(run runFunc, logf func(string), mask *secretmask.Masker, mirror string) *tofu {
-	return &tofu{run: run, logf: logf, mask: mask, mirror: mirror}
+func newTofu(run runFunc, logf func(string), mask *secretmask.Masker, mirror string, parallelism int32) *tofu {
+	return &tofu{run: run, logf: logf, mask: mask, mirror: mirror, parallelism: parallelism}
+}
+
+// parallelismArgs 计划与执行命令的并发度参数：平台下发了 1 到 64 之间、且不等于执行器缺省值的并发度才带
+// -parallelism（缺省值就是执行器自己的，带了也一样）。同一云账号限流频繁时调低云账号的并发上限，不要调高它。
+func (t *tofu) parallelismArgs() []string {
+	if t.parallelism < 1 || t.parallelism > 64 || t.parallelism == pc.DefaultParallelism {
+		return nil
+	}
+	return []string{"-parallelism=" + strconv.Itoa(int(t.parallelism))}
 }
 
 // planFilePath 计划文件在会话目录下的位置。
@@ -165,7 +181,7 @@ const tofuOverride = "terraform {\n  backend \"http\" {}\n}\n"
 
 // layout 平台要写的文件：moduleFiles 写进模块目录（变量取值、把状态后端换成 HTTP 后端的覆盖文件），
 // sessionFiles 写进会话目录（provider 安装配置）。同时记下状态后端地址与模块是否自带依赖锁文件。
-func (t *tofu) layout(files map[string]string, vars map[string]json.RawMessage, stateURL string) (moduleFiles, sessionFiles map[string][]byte, err error) {
+func (t *tofu) layout(files map[string]string, vars map[string]json.RawMessage, stateURL string, waivers []pc.Waiver) (moduleFiles, sessionFiles map[string][]byte, err error) {
 	_, t.lockfile = files[tofuLockFile]
 	if vars == nil {
 		vars = map[string]json.RawMessage{}
@@ -176,6 +192,14 @@ func (t *tofu) layout(files map[string]string, vars map[string]json.RawMessage, 
 	}
 	t.stateURL = stateURL
 	moduleFiles = map[string][]byte{tofuVarsFile: varsJSON, tofuOverrideFile: []byte(tofuOverride)}
+	if len(waivers) > 0 {
+		// 引擎下发的豁免已经规范化；这里再校验一遍——地址与属性名会原样写进配置文件，只接受标识符字符。
+		if waivers, err = pc.NormalizeWaivers(waivers); err != nil {
+			return nil, nil, fmt.Errorf("waivers: %w", err)
+		}
+		moduleFiles[tofuWaiverFile] = waiverOverride(waivers)
+		t.waivers = waivers
+	}
 	sessionFiles = map[string][]byte{}
 	if t.mirror != "" {
 		// 只从文件系统镜像安装 provider，不访问外网。镜像路径已由配置校验（不含引号、反斜杠、模板标记）。
@@ -183,6 +207,20 @@ func (t *tofu) layout(files map[string]string, vars map[string]json.RawMessage, 
 			"provider_installation {\n  filesystem_mirror {\n    path    = %q\n    include = [\"*/*/*\"]\n  }\n  direct {\n    exclude = [\"*/*/*\"]\n  }\n}\n", t.mirror))
 	}
 	return moduleFiles, sessionFiles, nil
+}
+
+// waiverOverride 豁免的覆盖文件内容：每条豁免一个资源块，只有 lifecycle.ignore_changes。执行器把覆盖文件里的
+// lifecycle 逐个参数并进原资源块（实测）；资源不在根模块里、属性不在 provider 的 schema 里都会让配置加载失败，
+// 所以会话在初始化之后要校验一遍，通不过就丢弃豁免（见 session.initExecutor）。
+// 入参须已经 NormalizeWaivers：类型、名称、属性名都只含标识符字符。
+func waiverOverride(waivers []pc.Waiver) []byte {
+	var b strings.Builder
+	b.WriteString("# 由平台生成：栈上登记的豁免（允许带外修改的属性）。\n")
+	for _, w := range waivers {
+		typ, name, _ := strings.Cut(w.Address, ".")
+		fmt.Fprintf(&b, "resource %q %q {\n  lifecycle {\n    ignore_changes = [%s]\n  }\n}\n", typ, name, strings.Join(w.Attributes, ", "))
+	}
+	return []byte(b.String())
 }
 
 // env 执行器自己的开关与状态后端地址（读、写、加锁、解锁都指向本机转发口）。
@@ -224,6 +262,18 @@ func (t *tofu) init() error {
 	return nil
 }
 
+// validate 校验配置（需要 provider 的 schema，所以在 init 之后）。只在带豁免时调用。
+func (t *tofu) validate() error {
+	res, err := t.exec(nil, "validate", "-no-color")
+	if err != nil {
+		return err
+	}
+	if res.exit != 0 {
+		return failed("validate", res)
+	}
+	return nil
+}
+
 // planView 从一份计划文件导出的内容。
 type planView struct {
 	// changes 计划要做的变更（已打码、已规范化）；drift 生成计划时发现的实际与状态的差异。
@@ -236,7 +286,10 @@ type planView struct {
 // drift 只读核对：刷新实际值，与状态比较。返回差异（没有差异时为空的变更集）与静态检查问题。
 // 仅输出值不同不算差异。
 func (t *tofu) drift(allowed []string) (*pc.ChangeSet, []string, error) {
-	res, err := t.exec(nil, "plan", "-refresh-only", "-detailed-exitcode", "-input=false", "-no-color", "-out=../"+tofuRefreshFile)
+	res, err := t.exec(nil, append([]string{
+		"plan", "-refresh-only", "-detailed-exitcode", "-input=false", "-no-color",
+		"-out=../" + tofuRefreshFile,
+	}, t.parallelismArgs()...)...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -260,6 +313,7 @@ func (t *tofu) plan(destroy bool) (changed bool, err error) {
 	if destroy {
 		args = append(args, "-destroy")
 	}
+	args = append(args, t.parallelismArgs()...)
 	res, err := t.exec(nil, args...)
 	if err != nil {
 		return false, err
@@ -291,7 +345,13 @@ func (t *tofu) inspect(planRel string, allowed []string) (*planView, error) {
 	if buf.overflow {
 		return nil, fmt.Errorf("show: %w", errTooLarge)
 	}
-	return tofuParsePlan(buf.Bytes(), allowed, t.mask)
+	view, err := tofuParsePlan(buf.Bytes(), allowed, t.mask)
+	if err != nil {
+		return nil, err
+	}
+	// 已豁免的属性不算差异（只在这一处过滤：只读核对与计划文件里的差异都从这里出去）。
+	view.drift = pc.ApplyWaivers(view.drift, t.waivers)
+	return view, nil
 }
 
 // applyOutcome 一次执行的结果。
@@ -318,7 +378,7 @@ type applySink struct {
 // apply 执行计划文件。approved 是已批准的变更集：执行中出现它不允许的动作即回调 violate。
 func (t *tofu) apply(approved *pc.ChangeSet, sink applySink) (applyOutcome, error) {
 	st := newTofuStream(tofuAllowedActions(approved), t.logf, sink)
-	res, err := t.exec(st.line, "apply", "-json", "-input=false", "../"+tofuPlanFile)
+	res, err := t.exec(st.line, append([]string{"apply", "-json", "-input=false", "../" + tofuPlanFile}, t.parallelismArgs()...)...)
 	out := st.outcome(approved)
 	out.exit = res.exit
 	return out, err
@@ -351,16 +411,20 @@ type tofuPlan struct {
 }
 
 type tofuResourceChange struct {
-	Address      string     `json:"address"`
-	Mode         string     `json:"mode"`
-	Type         string     `json:"type"`
-	ProviderName string     `json:"provider_name"`
-	Deposed      string     `json:"deposed"`
-	Change       tofuChange `json:"change"`
+	Address      string `json:"address"`
+	Mode         string `json:"mode"`
+	Type         string `json:"type"`
+	ProviderName string `json:"provider_name"`
+	Deposed      string `json:"deposed"`
+	// PreviousAddress 资源经 moved 块改了地址时的旧地址。
+	PreviousAddress string     `json:"previous_address"`
+	Change          tofuChange `json:"change"`
 }
 
 type tofuChange struct {
-	Actions         []string            `json:"actions"`
+	Actions []string `json:"actions"`
+	// Importing 资源经 import 块导入进状态时非空。
+	Importing       json.RawMessage     `json:"importing"`
 	Before          json.RawMessage     `json:"before"`
 	After           json.RawMessage     `json:"after"`
 	AfterUnknown    json.RawMessage     `json:"after_unknown"`
@@ -400,11 +464,11 @@ func tofuParsePlan(data []byte, allowed []string, mask *secretmask.Masker) (*pla
 	view := &planView{violations: tofuStaticChecks(&p, allowed)}
 	var bad []string
 	var err error
-	if view.changes, bad, err = tofuTranslate(p.ResourceChanges, mask); err != nil {
+	if view.changes, bad, err = tofuTranslate(p.ResourceChanges, false, mask); err != nil {
 		return nil, err
 	}
 	view.violations = append(view.violations, bad...)
-	if view.drift, bad, err = tofuTranslate(p.ResourceDrift, mask); err != nil {
+	if view.drift, bad, err = tofuTranslate(p.ResourceDrift, true, mask); err != nil {
 		return nil, err
 	}
 	view.violations = append(view.violations, bad...)
@@ -463,22 +527,47 @@ func tofuNoChange(actions []string) bool {
 // tofuTranslate 把 resource_changes / resource_drift 翻译成变更集：只留受管资源里有变化的；敏感标记的值、
 // 键名像凭据的值、任务凭据打码；执行后才知道的值置 null 并列在 Unknown。不认识的动作（如 forget——从状态里
 // 移除而不销毁）不翻译，作为静态检查问题返回：平台解释不了的状态变化不放行。
-func tofuTranslate(rcs []tofuResourceChange, mask *secretmask.Masker) (*pc.ChangeSet, []string, error) {
+//
+// 改地址（moved 声明）：计划变更里，只改地址的翻成 pc.ActionMove，改地址同时有别的变化的照常翻译并带上原地址——
+// 引擎核对执行后的状态时据此放行「原地址消失、新地址出现」。差异（drift 为真）里不理会改地址：只刷新的计划也会
+// 列出待改的地址，那不是云上的变化。
+func tofuTranslate(rcs []tofuResourceChange, drift bool, mask *secretmask.Masker) (*pc.ChangeSet, []string, error) {
 	cs := &pc.ChangeSet{Resources: []pc.ResourceChange{}}
 	var violations []string
 	for i := range rcs {
 		rc := &rcs[i]
-		if rc.Mode != "managed" || tofuNoChange(rc.Change.Actions) {
+		if rc.Mode != "managed" {
 			continue
 		}
+		// 导入（import）让状态里凭空多出一个资源，而变更集里没有对应的新建：引擎核对执行后的状态时会拒收，此时云上
+		// 可能已经改动。在计划阶段就拦下。
+		if tofuPresent(rc.Change.Importing) {
+			violations = append(violations, fmt.Sprintf("resource %s: importing existing resources is not supported", rc.Address))
+			continue
+		}
+		moved := !drift && rc.PreviousAddress != "" && rc.PreviousAddress != rc.Address
 		action, cbd, ok := tofuAction(rc.Change.Actions)
-		if !ok {
+		switch {
+		case ok:
+		case !tofuNoChange(rc.Change.Actions):
 			violations = append(violations, fmt.Sprintf("resource %s: unsupported action %v", rc.Address, rc.Change.Actions))
+			continue
+		case !moved:
+			continue
+		default:
+			action = pc.ActionMove
+		}
+		if moved && (action == pc.ActionCreate || rc.Deposed != "") {
+			// 执行器不会给出这种组合；出现了就是平台解释不了的状态变化。
+			violations = append(violations, fmt.Sprintf("resource %s: unsupported move from %s", rc.Address, rc.PreviousAddress))
 			continue
 		}
 		out := pc.ResourceChange{
 			Address: rc.Address, Type: rc.Type, Provider: rc.ProviderName,
 			Action: action, CreateBeforeDestroy: cbd,
+		}
+		if moved {
+			out.PreviousAddress = rc.PreviousAddress
 		}
 		if rc.Deposed != "" {
 			out.Address += deposedMark + rc.Deposed + ")"
@@ -506,6 +595,11 @@ func tofuTranslate(rcs []tofuResourceChange, mask *secretmask.Masker) (*pc.Chang
 				out.ExternalID = mask.Mask(id)
 			}
 		}
+		if action == pc.ActionMove {
+			// 只改地址：属性没有变化，不带前后值（审批人要看的只是「从哪改到哪」）。
+			cs.Resources = append(cs.Resources, out)
+			continue
+		}
 		if out.Before, err = encodeMasked(before, mask); err != nil {
 			return nil, nil, fmt.Errorf("resource %s: before: %w", rc.Address, err)
 		}
@@ -529,6 +623,12 @@ func decodeJSON(raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	return v, nil
+}
+
+// tofuPresent 一个可选的 JSON 字段是否有值（不是缺省、不是 null）。
+func tofuPresent(raw json.RawMessage) bool {
+	v := bytes.TrimSpace(raw)
+	return len(v) > 0 && !bytes.Equal(v, []byte("null"))
 }
 
 // encodeMasked 打码后编码；nil 值不输出（契约里 before / after 为空即省略）。
@@ -726,7 +826,7 @@ type tofuEvent struct {
 }
 
 // tofuAllowedActions 由已批准的变更集得到「每个地址允许出现的执行动作」：新建只许 create，修改只许 update，
-// 销毁只许 delete，替换许 delete 与 create。遗留旧对象的销毁记在它所属的地址上。
+// 销毁只许 delete，替换许 delete 与 create，只改地址的不许任何动作。遗留旧对象的销毁记在它所属的地址上。
 func tofuAllowedActions(cs *pc.ChangeSet) map[string][]string {
 	allowed := map[string][]string{}
 	if cs == nil {
@@ -738,6 +838,8 @@ func tofuAllowedActions(cs *pc.ChangeSet) map[string][]string {
 		switch r.Action {
 		case pc.ActionReplace:
 			allowed[addr] = append(allowed[addr], pc.ActionDelete, pc.ActionCreate, pc.ActionReplace)
+		case pc.ActionMove:
+			// 只改地址不产生任何执行动作：这个地址上出现动作就是计划外。
 		default:
 			allowed[addr] = append(allowed[addr], r.Action)
 		}

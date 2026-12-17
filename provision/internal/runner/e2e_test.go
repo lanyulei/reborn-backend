@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -416,5 +418,132 @@ func TestE2EInterruptDuringApply(t *testing.T) {
 	}
 	if exists(s.dir) {
 		t.Fatal("session dir was not removed")
+	}
+}
+
+// e2eStateAddrs 状态文件里受管资源的地址（测试用的模块没有子模块与下标）。
+func e2eStateAddrs(t *testing.T, state []byte) []string {
+	t.Helper()
+	var doc struct {
+		Resources []struct {
+			Mode, Type, Name string
+		} `json:"resources"`
+	}
+	if err := json.Unmarshal(state, &doc); err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	var out []string
+	for _, r := range doc.Resources {
+		if r.Mode == "managed" {
+			out = append(out, r.Type+"."+r.Name)
+		}
+	}
+	return out
+}
+
+// 改地址（moved）：只改地址的资源在变更集里是「改名」，执行时不产生任何资源动作；改地址同时改了配置的是带
+// 原地址的修改。执行后的状态能由变更集解释（引擎的第三条不变式），不带原地址的同一份变更集解释不了。
+func TestE2EMovedAddresses(t *testing.T) {
+	g := newRig(t, tofuBin(t), nil)
+	planTask := e2eTask(pc.RunPlan, "one", nil)
+	fin := g.e2e(t, planTask)
+	mustOutcome(t, g, fin, pc.OutcomeOK)
+	mustOutcome(t, g, g.e2e(t, e2eApply(planTask, fin)), pc.OutcomeOK)
+	base := e2eStateAddrs(t, g.eng.snapshot().state)
+	eventsBefore := len(g.eng.eventList())
+
+	moved := strings.NewReplacer(
+		`resource "terraform_data" "a"`, `resource "terraform_data" "renamed"`,
+		`terraform_data.a.output`, `terraform_data.renamed.output`,
+		`resource "terraform_data" "s"`, `resource "terraform_data" "s2"`,
+		`note = "token`, `note = "changed token`,
+	).Replace(e2eModule) + `
+moved {
+  from = terraform_data.a
+  to   = terraform_data.renamed
+}
+moved {
+  from = terraform_data.s
+  to   = terraform_data.s2
+}
+`
+	files := map[string]string{"main.tf": moved}
+	planTask = e2eTask(pc.RunPlan, "one", files)
+	fin = g.e2e(t, planTask)
+	mustOutcome(t, g, fin, pc.OutcomeOK)
+	if fin.Result.Counts != (pc.Counts{Update: 1}) || len(fin.ChangeSet.Resources) != 2 {
+		t.Fatalf("change set = %+v", fin.ChangeSet.Resources)
+	}
+	r := resourceByAddr(t, fin.ChangeSet, "terraform_data.renamed")
+	if r.Action != pc.ActionMove || r.PreviousAddress != "terraform_data.a" || r.ExternalID == "" || r.Before != nil || r.After != nil {
+		t.Fatalf("renamed = %+v", r)
+	}
+	s2 := resourceByAddr(t, fin.ChangeSet, "terraform_data.s2")
+	if s2.Action != pc.ActionUpdate || s2.PreviousAddress != "terraform_data.s" {
+		t.Fatalf("s2 = %+v", s2)
+	}
+	approved := fin.ChangeSet
+
+	fin = g.e2e(t, e2eApply(planTask, fin))
+	mustOutcome(t, g, fin, pc.OutcomeOK)
+	if !fin.Applied || fin.Result.Counts != (pc.Counts{Update: 1}) {
+		t.Fatalf("finish = %+v", fin.Result)
+	}
+	for _, ev := range g.eng.eventList()[eventsBefore:] {
+		if ev.Address != "terraform_data.s2" || ev.Action != pc.ActionUpdate {
+			t.Fatalf("unexpected event %+v", ev)
+		}
+	}
+	next := e2eStateAddrs(t, g.eng.snapshot().state)
+	if !slices.Contains(next, "terraform_data.renamed") || !slices.Contains(next, "terraform_data.s2") || len(next) != 2 {
+		t.Fatalf("state addresses = %v", next)
+	}
+	if err := pc.CheckStateDelta(pc.RunApply, base, next, approved); err != nil {
+		t.Fatalf("the approved change set must explain the new state: %v", err)
+	}
+	stripped := &pc.ChangeSet{Resources: slices.Clone(approved.Resources)}
+	for i := range stripped.Resources {
+		stripped.Resources[i].PreviousAddress = ""
+	}
+	if err := pc.CheckStateDelta(pc.RunApply, base, next, stripped); !errors.Is(err, pc.ErrStateDelta) {
+		t.Fatalf("without the previous addresses the move is unexplained, got %v", err)
+	}
+
+	// 改完之后：再计划没有变更，核对没有差异（待改的地址已经落进状态）。
+	mustOutcome(t, g, g.e2e(t, e2eTask(pc.RunPlan, "one", files)), pc.OutcomeNoChanges)
+	mustOutcome(t, g, g.e2e(t, e2eTask(pc.RunCheck, "one", files)), pc.OutcomeOK)
+}
+
+// 只改地址、别的都不变：仍然生成计划（要执行才会落进状态），执行不产生资源动作。
+func TestE2EPureMoveStillPlans(t *testing.T) {
+	g := newRig(t, tofuBin(t), nil)
+	planTask := e2eTask(pc.RunPlan, "one", nil)
+	fin := g.e2e(t, planTask)
+	mustOutcome(t, g, fin, pc.OutcomeOK)
+	mustOutcome(t, g, g.e2e(t, e2eApply(planTask, fin)), pc.OutcomeOK)
+	eventsBefore := len(g.eng.eventList())
+
+	files := map[string]string{"main.tf": strings.NewReplacer(
+		`resource "terraform_data" "a"`, `resource "terraform_data" "renamed"`,
+		`terraform_data.a.output`, `terraform_data.renamed.output`,
+	).Replace(e2eModule) + `
+moved {
+  from = terraform_data.a
+  to   = terraform_data.renamed
+}
+`}
+	planTask = e2eTask(pc.RunPlan, "one", files)
+	fin = g.e2e(t, planTask)
+	mustOutcome(t, g, fin, pc.OutcomeOK)
+	if fin.Result.Counts != (pc.Counts{}) || len(fin.ChangeSet.Resources) != 1 || fin.ChangeSet.Resources[0].Action != pc.ActionMove {
+		t.Fatalf("change set = %+v", fin.ChangeSet.Resources)
+	}
+	fin = g.e2e(t, e2eApply(planTask, fin))
+	mustOutcome(t, g, fin, pc.OutcomeOK)
+	if len(g.eng.eventList()) != eventsBefore {
+		t.Fatalf("a pure move must not act on any resource: %+v", g.eng.eventList()[eventsBefore:])
+	}
+	if next := e2eStateAddrs(t, g.eng.snapshot().state); !slices.Contains(next, "terraform_data.renamed") || slices.Contains(next, "terraform_data.a") {
+		t.Fatalf("state addresses = %v", next)
 	}
 }

@@ -53,7 +53,7 @@ message Provision {
   google.protobuf.Duration permit_ttl = 2;
   // cooling 生产环境整栈销毁的冷静期：批准后过了它才执行，期间可撤回。缺省 30m；须小于 plan_ttl。
   google.protobuf.Duration cooling = 3;
-  // run_timeout 运行的最长时限：到时节点先发中断、等收尾。缺省 2h，范围 1 分钟到 24 小时。
+  // run_timeout 运行的最长时限：到时节点先发中断、等收尾。缺省 2h，范围 1 分钟到 24 小时。模板版本可以自定时限覆盖它。
   google.protobuf.Duration run_timeout = 4;
   // blast_count 一次计划销毁或替换的资源数超过它即升级审批。缺省 5。
   int32 blast_count = 5;
@@ -69,6 +69,10 @@ message Provision {
   // deletion_guard_attrs 云上删除保护属性的名字：新建有状态资源时这些属性为 false 即提示（生产环境拦截）。
   // 不配置取 deletion_protection、delete_protection。
   repeated string deletion_guard_attrs = 10;
+  // taggable_types 支持标签的资源类型的平台内置清单：这些类型的资源在计划里没有设置标签即拦截
+  // （设了标签但没带栈标签的同样拦截）。不配置取内置缺省；缺省清单里的类型名尚未逐个对照各 provider 的
+  // 实际资源类型核实，上线前按所用 provider 的文档校对并在此覆盖。
+  repeated string taggable_types = 11;
 }
 
 // Cmdb 资源管理域配置；整段可省略。

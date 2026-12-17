@@ -38,6 +38,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.StateRepo), new(*stateRepo)),
 	wire.Bind(new(biz.PlanRepo), new(*stateRepo)),
 	wire.Bind(new(biz.PendingRepo), new(*stateRepo)),
+	wire.Bind(new(biz.RestoreRepo), new(*stateRepo)),
 )
 
 // dataPingTimeout 启动连通性检查超时。
@@ -139,6 +140,10 @@ var (
 	sqlApproved  = quote(provisioncontract.PendingStateApproved)
 	sqlAdopted   = quote(provisioncontract.PendingStateAdopted)
 	sqlAdoptFail = quote(provisioncontract.PendingStateFailed)
+
+	sqlRestoreApproved = quote(provisioncontract.StateRestoreApproved)
+	sqlRestoreRestored = quote(provisioncontract.StateRestoreRestored)
+	sqlRestoreFailed   = quote(provisioncontract.StateRestoreFailed)
 )
 
 // blobPlanFile provision_run_blob.kind 的取值：执行器的计划文件。

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +27,7 @@ const (
 	s.state_serial, s.resource_count, s.fence_until,
 	COALESCE(EXTRACT(EPOCH FROM s.fence_until - now()), 0)::float8,
 	COALESCE(s.unknown_run_id::text, ''), s.last_check_time, s.recovery_epoch, s.version, s.create_time, s.update_time,
-	s.recovery_epoch <> (SELECT recovery_epoch FROM provision_control WHERE id = 1)`
+	s.recovery_epoch <> (SELECT recovery_epoch FROM provision_control WHERE id = 1), COALESCE(s.project_id::text, '')`
 	stackFrom = `provision_stack s JOIN provision_template t ON t.id = s.template_id JOIN provision_account a ON a.id = s.account_id`
 )
 
@@ -38,7 +39,7 @@ func scanStack(scan func(dest ...any) error) (*biz.Stack, error) {
 	if err := scan(&s.ID, &s.Name, &s.Description, &s.TemplateID, &s.AccountID, &s.TemplateName, &s.AccountName, &s.Region,
 		&s.Env, &s.Production, &s.Tier, &s.OwnerUser, &s.DestroyProtect, &s.ProtectOffUser, &s.Status, &s.CurrentRevisionID,
 		&s.ActiveRunID, &s.ActivePlanID, &s.StateSerial, &s.ResourceCount, &s.FenceUntil, &fence, &s.UnknownRunID,
-		&s.LastCheckTime, &s.RecoveryEpoch, &s.Version, &s.CreateTime, &s.UpdateTime, &s.RecoveryPending); err != nil {
+		&s.LastCheckTime, &s.RecoveryEpoch, &s.Version, &s.CreateTime, &s.UpdateTime, &s.RecoveryPending, &s.ProjectID); err != nil {
 		return nil, err
 	}
 	s.FenceWait = time.Duration(fence * float64(time.Second))
@@ -64,6 +65,14 @@ func (r *stackRepo) List(ctx context.Context, f biz.StackFilter) ([]*biz.Stack, 
 	if f.Status != "" {
 		cond.And("s.status = ?", f.Status)
 	}
+	// 归属项目：指定了项目只列该项目下的；NoProject 只列没有归属项目的。数据范围再收一道。
+	switch {
+	case f.ProjectID != "":
+		cond.And("s.project_id = ?", f.ProjectID)
+	case f.NoProject:
+		cond.And("s.project_id IS NULL")
+	}
+	scopeStacks(cond, "s", f.Projects)
 	items := make([]*biz.Stack, 0, f.PageSize)
 	total, err := dbx.Page(ctx, queryer(ctx, r.data), dbx.PageQuery{
 		Name: "provision stacks", Select: stackColumns, From: stackFrom, CountFrom: "provision_stack s", Where: cond,
@@ -108,13 +117,14 @@ func (r *stackRepo) Create(ctx context.Context, tx txrun.Tx, s *biz.Stack, actor
 	if err := shareLock(ctx, tx, "provision_account", s.AccountID, "the cloud account does not exist"); err != nil {
 		return err
 	}
+	// 归属的项目行由用例层经端口加过共享锁并确认存在（本域不直接读写别的域的表）。
 	_, err := tx.Exec(ctx,
 		`INSERT INTO provision_stack (id, name, description, template_id, account_id, region, env, production, tier,
-		   owner_user, destroy_protect, status, recovery_epoch, create_user, update_user)
+		   owner_user, destroy_protect, status, recovery_epoch, create_user, update_user, project_id)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-		   (SELECT recovery_epoch FROM provision_control WHERE id = 1), $13, $13)`,
+		   (SELECT recovery_epoch FROM provision_control WHERE id = 1), $13, $13, $14::uuid)`,
 		s.ID, s.Name, s.Description, s.TemplateID, s.AccountID, s.Region, s.Env, s.Production, s.Tier, s.OwnerUser,
-		s.DestroyProtect, s.Status, dbx.NilIfEmpty(actor))
+		s.DestroyProtect, s.Status, dbx.NilIfEmpty(actor), dbx.NilIfEmpty(s.ProjectID))
 	if dbx.IsUniqueViolation(err, "uk_provision_stack_name") {
 		return biz.ErrNameExists
 	}
@@ -128,9 +138,10 @@ func (r *stackRepo) Create(ctx context.Context, tx txrun.Tx, s *biz.Stack, actor
 func (r *stackRepo) UpdateMeta(ctx context.Context, tx txrun.Tx, s *biz.Stack, actor string) error {
 	_, err := tx.Exec(ctx,
 		`UPDATE provision_stack SET description = $2, owner_user = $3, env = $4, tier = $5, destroy_protect = $6,
-		   protect_off_user = $7, version = version + 1, update_time = now(), update_user = $8
+		   protect_off_user = $7, version = version + 1, update_time = now(), update_user = $8, project_id = $9::uuid
 		 WHERE id = $1 AND delete_time IS NULL`,
-		s.ID, s.Description, s.OwnerUser, s.Env, s.Tier, s.DestroyProtect, dbx.NilIfEmpty(s.ProtectOffUser), dbx.NilIfEmpty(actor))
+		s.ID, s.Description, s.OwnerUser, s.Env, s.Tier, s.DestroyProtect, dbx.NilIfEmpty(s.ProtectOffUser), dbx.NilIfEmpty(actor),
+		dbx.NilIfEmpty(s.ProjectID))
 	if err != nil {
 		return fmt.Errorf("update provision stack: %w", err)
 	}
@@ -238,4 +249,86 @@ func (r *stackRepo) ForceNeedsCheck(ctx context.Context, tx txrun.Tx) ([]biz.Sta
 		changes = append(changes, c)
 	}
 	return changes, rows.Err()
+}
+
+// Names implements biz.StackRepo。
+func (r *stackRepo) Names(ctx context.Context, ids []string) (map[string]string, error) {
+	out := make(map[string]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := queryer(ctx, r.data).Query(ctx,
+		"SELECT id::text, name FROM provision_stack WHERE id = ANY($1::uuid[]) AND delete_time IS NULL", uuids(ids))
+	if err != nil {
+		return nil, fmt.Errorf("list provision stack names: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("scan provision stack name: %w", err)
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}
+
+// Layers implements biz.StackRepo。
+func (r *stackRepo) Layers(ctx context.Context, stackIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(stackIDs))
+	if len(stackIDs) == 0 {
+		return out, nil
+	}
+	rows, err := queryer(ctx, r.data).Query(ctx,
+		`SELECT s.id::text, t.layer FROM provision_stack s
+		   JOIN provision_template t ON t.id = s.template_id
+		  WHERE s.id = ANY($1::uuid[]) AND s.delete_time IS NULL`, uuids(stackIDs))
+	if err != nil {
+		return nil, fmt.Errorf("list provision stack layers: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, layer string
+		if err := rows.Scan(&id, &layer); err != nil {
+			return nil, fmt.Errorf("scan provision stack layer: %w", err)
+		}
+		out[id] = layer
+	}
+	return out, rows.Err()
+}
+
+// NeedsCheck implements biz.StackRepo。已有在途运行的栈不取：它此刻提交不了核对，不占一批的名额。
+func (r *stackRepo) NeedsCheck(ctx context.Context, v biz.Visibility, limit int) ([]string, error) {
+	cond := dbx.Where().Alive("s").Raw("s.status <> '" + pc.StackDestroyed + "'").Raw("s.active_run_id IS NULL")
+	if v.Projects != nil {
+		scopeStacks(cond, "s", v.Projects)
+	}
+	cond.And("(s.recovery_epoch <> (SELECT recovery_epoch FROM provision_control WHERE id = 1) OR s.status = ?)", pc.StackNeedsCheck)
+	where, args := cond.Build()
+	rows, err := queryer(ctx, r.data).Query(ctx,
+		"SELECT s.id::text FROM provision_stack s WHERE "+where+" ORDER BY s.name, s.id LIMIT "+strconv.Itoa(limit), args...)
+	if err != nil {
+		return nil, fmt.Errorf("list provision stacks needing check: %w", err)
+	}
+	defer rows.Close()
+	out := make([]string, 0, 16)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan provision stack needing check: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// CountInProject implements biz.StackRepo。
+func (r *stackRepo) CountInProject(ctx context.Context, projectID string) (int64, error) {
+	var n int64
+	err := queryer(ctx, r.data).QueryRow(ctx,
+		"SELECT count(*) FROM provision_stack WHERE project_id = $1 AND delete_time IS NULL", projectID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count provision stacks in project: %w", err)
+	}
+	return n, nil
 }
