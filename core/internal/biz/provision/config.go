@@ -16,6 +16,13 @@ type Config struct {
 	// ProtectedTypes 平台内置的有状态资源类型；DeletionGuardAttrs 云上删除保护属性的名字；
 	// TaggableTypes 支持标签的资源类型的平台内置清单（计划里这些类型的资源没有设置标签即拦截）。
 	ProtectedTypes, DeletionGuardAttrs, TaggableTypes []string
+	// CheckInterval 定时只读核对的周期（缺省 1 小时）；CheckOff 为真时不做定时核对（事件触发的照常）。
+	CheckInterval time.Duration
+	CheckOff      bool
+	// CheckMaxQueued 系统发起、仍在排队的运行达到这么多个时暂不再提交新的核对（缺省 20）。
+	CheckMaxQueued int32
+	// OrphanGrace 平台身份的创建事件在它所属的运行落账后，过了这么久资源仍不在状态里才算孤儿资源（缺省 30 分钟）。
+	OrphanGrace time.Duration
 }
 
 // MaxPermitTTL 销毁许可有效期的上限。
@@ -52,6 +59,7 @@ func DefaultConfig() Config {
 		ProtectedTypes:     slices.Clone(defaultProtectedTypes),
 		DeletionGuardAttrs: []string{"deletion_protection", "delete_protection"},
 		TaggableTypes:      slices.Clone(defaultTaggableTypes),
+		CheckInterval:      time.Hour, CheckMaxQueued: 20, OrphanGrace: 30 * time.Minute,
 	}
 }
 
@@ -76,6 +84,10 @@ func NewConfig(in Config) (Config, error) {
 	setInt(&c.BlastPercent, in.BlastPercent)
 	setInt(&c.WarnResources, in.WarnResources)
 	setInt(&c.MaxResources, in.MaxResources)
+	setDur(&c.CheckInterval, in.CheckInterval)
+	setDur(&c.OrphanGrace, in.OrphanGrace)
+	setInt(&c.CheckMaxQueued, in.CheckMaxQueued)
+	c.CheckOff = in.CheckOff
 	if len(in.ProtectedTypes) > 0 {
 		c.ProtectedTypes = slices.Clone(in.ProtectedTypes)
 	}
@@ -96,6 +108,12 @@ func NewConfig(in Config) (Config, error) {
 		return Config{}, fmt.Errorf("provision.run_timeout must be between 1m and 24h, got %s", c.RunTimeout)
 	case c.BlastCount < 0 || c.BlastPercent < 0 || c.BlastPercent > 100:
 		return Config{}, fmt.Errorf("provision.blast_count / blast_percent out of range")
+	case c.CheckInterval < 5*time.Minute || c.CheckInterval > 30*24*time.Hour:
+		return Config{}, fmt.Errorf("provision.check_interval must be 0 (off) or between 5m and 720h, got %s", c.CheckInterval)
+	case c.CheckMaxQueued < 1 || c.CheckMaxQueued > 1000:
+		return Config{}, fmt.Errorf("provision.check_max_queued must be between 1 and 1000, got %d", c.CheckMaxQueued)
+	case c.OrphanGrace < time.Minute || c.OrphanGrace > 24*time.Hour:
+		return Config{}, fmt.Errorf("provision.orphan_grace must be between 1m and 24h, got %s", c.OrphanGrace)
 	case c.WarnResources < 1 || c.MaxResources < c.WarnResources:
 		return Config{}, fmt.Errorf("provision.max_resources (%d) must not be less than warn_resources (%d)", c.MaxResources, c.WarnResources)
 	}

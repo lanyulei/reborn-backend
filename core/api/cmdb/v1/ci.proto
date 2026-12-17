@@ -523,6 +523,18 @@ message GetCIResponse {
   CmdbCI ci = 1;
   // relations 各关系类型两个方向上的关联统计（仅适用于该类型的关系）。
   repeated RelationSummary relations = 2;
+  // managed 资源编排的受管标记：这个云资源由某个资源栈管理时返回，否则不返回。受管的资源不能在这里删除。
+  CIManaged managed = 3;
+}
+
+// CIManaged 资源编排的受管标记。
+message CIManaged {
+  // stack_id 所属资源栈的标识；调用者看不到这个栈时为空（只告知受管）。
+  string stack_id = 1;
+  // stack_name 所属资源栈的名称；调用者看不到这个栈时为空。
+  string stack_name = 2;
+  // address 资源在栈里的地址；调用者看不到这个栈时为空。
+  string address = 3;
 }
 
 // CreateCIRequest 创建资源请求。

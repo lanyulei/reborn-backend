@@ -128,11 +128,12 @@ knowledge:
     timeout: 30s
   # 检索重排（可选，Jina / Cohere / SiliconFlow 兼容的 POST {base_url}/rerank）：融合排序靠前的 20 个候选按与查询的相关性
   # 重新排序。api_key 未设置即不重排；超时或出错保持融合排序。export REBORN_KNOWLEDGE_RERANK_API_KEY=...
+  # 本地重排服务（Infinity / xinference 等）经 REBORN_KNOWLEDGE_RERANK_BASE_URL / _TIMEOUT 指过去即可，见 .env.example。
   rerank:
-    base_url: https://api.siliconflow.cn/v1
+    base_url: ${KNOWLEDGE_RERANK_BASE_URL:https://api.siliconflow.cn/v1}
     api_key: ${KNOWLEDGE_RERANK_API_KEY:}
     model: BAAI/bge-reranker-v2-m3
-    timeout: 3s
+    timeout: ${KNOWLEDGE_RERANK_TIMEOUT:3s}
   # 检索日志保留期（protojson 秒格式）；缺省 90 天。
   search_log_retention: 7776000s
   # 单实例同时处理的索引任务数；缺省 2。
@@ -234,6 +235,9 @@ telemetry:
 #   max_resources: 500        # 会新增资源且执行后超过它即拦截
 #   protected_types: [alicloud_db_instance, alicloud_disk]
 #   deletion_guard_attrs: [deletion_protection, delete_protection]
+#   check_interval: 3600s     # 定时只读核对的间隔（5 分钟 ~ 30 天）；写 0s 关闭定时核对（事件触发的核对不受影响）
+#   check_max_queued: 20      # 系统发起、还在排队的核对运行数达到它时本轮不再提交（1 ~ 1000）
+#   orphan_grace: 1800s       # 平台创建了资源而状态里没有时，等这么久仍没有才记为孤儿资源（1 分钟 ~ 24 小时）
 bus:
   # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，REBORN_BUS_URL）；这里只放本服务的 NATS 用户。
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。

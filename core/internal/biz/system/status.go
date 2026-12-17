@@ -74,6 +74,8 @@ const (
 	// ComponentProvisionRunner 资源编排的执行节点。
 	ComponentProvisionRunner = "provision_runner"
 	ComponentAI              = "ai"
+	// ComponentTelemetry 日志链路数据面（backend/telemetry，独立进程，与 AI 数据面同一接入方式）。
+	ComponentTelemetry = "telemetry"
 )
 
 // workerRole core 承担后台循环的角色名（与 internal/server 的 RoleWorker 同一字面量；本域不能 import server）。
@@ -170,6 +172,19 @@ type AIPlaneProbe interface {
 	AIPlaneState(ctx context.Context) AIPlaneState
 }
 
+// TelemetryPlaneState 日志链路数据面的状态（与 AI 数据面同一口径）。
+type TelemetryPlaneState struct {
+	// Configured telemetry.addr 与内部密钥是否都已配置。
+	Configured bool
+	// Reachable 能力状态接口是否应答（Configured 为 false 时无意义）。
+	Reachable bool
+}
+
+// TelemetryPlaneProbe 日志链路数据面探测（组合根以 biz/telemetry.Plane 适配）。实现必须受 ctx 截止时间约束。
+type TelemetryPlaneProbe interface {
+	TelemetryPlaneState(ctx context.Context) TelemetryPlaneState
+}
+
 // StatusSettings 只能从配置得知的事实（组合根从 conf 读出，本域不解释配置结构）。
 type StatusSettings struct {
 	// K8sConfigured core 与容器平台数据面之间的内部密钥是否配置（未配置时资源类接口 503）。
@@ -184,12 +199,13 @@ type StatusSettings struct {
 
 // StatusDeps 状态用例的依赖。
 type StatusDeps struct {
-	Infra    InfraProbe
-	Facts    StatusFactReader
-	AI       AIPlaneProbe
-	Gate     *PasswordChangeGate
-	Settings StatusSettings
-	Logger   *slog.Logger
+	Infra     InfraProbe
+	Facts     StatusFactReader
+	AI        AIPlaneProbe
+	Telemetry TelemetryPlaneProbe
+	Gate      *PasswordChangeGate
+	Settings  StatusSettings
+	Logger    *slog.Logger
 }
 
 // StatusUsecase 系统状态总览用例。
@@ -200,7 +216,7 @@ type StatusUsecase struct {
 // NewStatusUsecase new a StatusUsecase.
 func NewStatusUsecase(d StatusDeps) *StatusUsecase { return &StatusUsecase{d: d} }
 
-// statusSnapshot 三路探测汇合后的原始结果。
+// statusSnapshot 四路探测汇合后的原始结果。
 type statusSnapshot struct {
 	dbErr         error
 	busConfigured bool
@@ -212,6 +228,7 @@ type statusSnapshot struct {
 	instancesOK bool
 	facts       map[string]bool
 	ai          AIPlaneState
+	telemetry   TelemetryPlaneState
 }
 
 // Overview 取一次状态总览；恒返回结果（探不出来的项为 unknown）。
@@ -219,7 +236,7 @@ func (uc *StatusUsecase) Overview(ctx context.Context) *StatusOverview {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 
-	// 三路各写各的字段（互不重叠），Wait 之后才读；每一路都受 ctx 截止时间约束、自己吞掉错误，Wait 恒为 nil。
+	// 四路各写各的字段（互不重叠），Wait 之后才读；每一路都受 ctx 截止时间约束、自己吞掉错误，Wait 恒为 nil。
 	snap := statusSnapshot{schema: migrations.Status{State: migrations.StateUnknown, BinaryVersion: migrations.Latest()}}
 	var g errgroup.Group
 	g.Go(func() error {
@@ -252,6 +269,10 @@ func (uc *StatusUsecase) Overview(ctx context.Context) *StatusOverview {
 	})
 	g.Go(func() error {
 		snap.ai = uc.d.AI.AIPlaneState(ctx)
+		return nil
+	})
+	g.Go(func() error {
+		snap.telemetry = uc.d.Telemetry.TelemetryPlaneState(ctx)
 		return nil
 	})
 	_ = g.Wait()
@@ -303,6 +324,14 @@ func (uc *StatusUsecase) components(s statusSnapshot) []SystemComponent {
 	case !s.ai.Reachable:
 		ai.State, ai.Reason = ComponentDown, ReasonUnreachable
 	}
+	// 日志链路数据面：与 AI 数据面同一口径（配置探测：addr 空 = 未配置；能力状态接口无应答 = 不可用）。
+	telemetry := SystemComponent{Name: ComponentTelemetry, State: ComponentOK}
+	switch {
+	case !s.telemetry.Configured:
+		telemetry.State, telemetry.Reason = ComponentNotConfigured, ReasonAddrOrKeyMissing
+	case !s.telemetry.Reachable:
+		telemetry.State, telemetry.Reason = ComponentDown, ReasonUnreachable
+	}
 	return []SystemComponent{
 		core, database, bus,
 		uc.registered(ComponentNotify, s, "notify"), uc.registered(ComponentCmdb, s, "cmdb"), monitor,
@@ -312,7 +341,7 @@ func (uc *StatusUsecase) components(s statusSnapshot) []SystemComponent {
 		// 资源编排：引擎与持续交付同一口径（只凭实例登记）；执行节点是有就绪 / 在线两个事实。
 		uc.registered(ComponentProvision, s, "provision"),
 		runnerComponent(ComponentProvisionRunner, s.facts, FactProvisionRunnerRegistered, FactProvisionRunnerLive),
-		ai,
+		ai, telemetry,
 	}
 }
 

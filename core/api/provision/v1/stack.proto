@@ -255,6 +255,10 @@ message ProvisionStack {
   string project_id = 28;
   // project_name 交付项目名称；没有归属项目或取不到为空。
   string project_name = 29;
+  // check_request_time 有事件请求了只读核对而尚未提交时的请求时间；没有为空。
+  google.protobuf.Timestamp check_request_time = 30;
+  // open_drifts 栈上待处理的漂移项数（核对读到的差异 + 外部写操作 + 孤儿资源，含疑似项）；仅 GetProvisionStack 返回。
+  int32 open_drifts = 31;
 }
 
 // ListProvisionStacksRequest 分页查询栈请求。

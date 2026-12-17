@@ -13,6 +13,7 @@
 #   - 间接依赖之间版本错配：如 kube-openapi 推过了 apimachinery 要求的版本，编译时类型不一致。
 # 每个模块：备份 go.mod / go.sum → 升级 → go mod tidy → go build ./...；任一步失败就还原备份并报告，别的模块继续。
 # 报错是「新版本不含旧包」时自动把那些模块排除后重试一次。最后 go work sync。升完务必 make check-all。
+# cap_for() 里登记的依赖不升 @latest 而升到封顶版本前缀：上游版本互相不兼容时的过渡钉子（原因写在函数里）。
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -44,23 +45,46 @@ direct_requires() {
   go list -m -mod=mod -f '{{if and (not .Indirect) (not .Main) (not .Replace)}}{{.Path}}{{end}}' all 2>/dev/null | grep -v '^$'
 }
 
-# try_direct 把直接依赖升到最新；碰到「新版本不含旧包」的模块就排除后再试一次。
-try_direct() { # $1 = 日志文件
-  local log=$1 skip targets=() mod
+# cap_for <模块> <依赖>：该依赖在这个模块里的升级封顶（版本前缀，go get 按前缀取最高补丁版）；空 = 不封顶。
+# 现在的封顶原因：helm 最新 v3.22.2 按 k8s.io v0.37.x 编译，而 client-go v0.38.0 给生成的 Secret/ConfigMap
+# 接口新增了 DeleteWithResult，helm pkg/action 的 lazyclient 包装类型不再满足接口、编不过（2026-12 实测）。
+# helm 发布跟进 k8s 0.38 libs 的版本（v3.23+）后删掉这个 case。
+cap_for() { # $1 = 模块名，$2 = 依赖路径
+  case "$1" in
+    k8s)
+      case "$2" in
+        k8s.io/api | k8s.io/apimachinery | k8s.io/client-go) echo v0.37 ;;
+      esac
+      ;;
+  esac
+}
+
+# try_direct 把直接依赖升到最新（封顶的升到封顶前缀）；碰到「新版本不含旧包」的模块就排除后再试一次。
+try_direct() { # $1 = 模块名，$2 = 日志文件
+  local m=$1 log=$2 skip mod cap targets=() args=() caps=() rest=() rest_args=()
   while IFS= read -r mod; do [[ -n "$mod" ]] && targets+=("$mod"); done < <(direct_requires) # macOS bash 3.2 没有 mapfile
   (( ${#targets[@]} )) || { echo "    no direct dependencies to upgrade"; return 0; }
-  if retry "$log" go get "${targets[@]/%/@latest}"; then
-    echo "    go get <direct deps>@latest ok (${#targets[@]} modules)"
+  for mod in "${targets[@]}"; do
+    cap=$(cap_for "$m" "$mod")
+    args+=("$mod@${cap:-latest}")
+    [[ -n "$cap" ]] && caps+=("$mod@$cap")
+  done
+  (( ${#caps[@]} )) && echo "    capped (see cap_for): ${caps[*]}"
+  if retry "$log" go get "${args[@]}"; then
+    echo "    go get <direct deps> ok (${#targets[@]} modules)"
     return 0
   fi
   skip=$(offending_modules "$log")
   [[ -n "$skip" ]] || return 1
   echo "    skipping modules whose newer version dropped packages still imported elsewhere:"
   sed 's/^/      /' <<<"$skip"
-  local rest=()
   for mod in "${targets[@]}"; do grep -qx "$mod" <<<"$skip" || rest+=("$mod"); done
   (( ${#rest[@]} )) || { echo "    nothing left to upgrade"; return 0; }
-  retry "$log" go get "${rest[@]/%/@latest}" && echo "    go get <direct deps minus skipped>@latest ok (${#rest[@]} modules)"
+  for mod in "${rest[@]}"; do
+    cap=$(cap_for "$m" "$mod")
+    rest_args+=("$mod@${cap:-latest}")
+  done
+  retry "$log" go get "${rest_args[@]}" && echo "    go get <direct deps minus skipped> ok (${#rest[@]} modules)"
 }
 
 # finish tidy + build；失败返回非零（调用方还原备份）。
@@ -90,7 +114,7 @@ upgrade_module() { # $1 = 模块目录
       echo "    go get -u -t ./... did not produce a buildable module; falling back to direct dependencies only"
       restore
     fi
-    if try_direct "$log" && finish "$log"; then
+    if try_direct "$m" "$log" && finish "$log"; then
       exit 0
     fi
     [[ -s "$log" ]] && { echo "    last go output:" >&2; cat "$log" >&2; }

@@ -419,6 +419,10 @@
       "description": "ProvisionPendingStateService 未采纳状态：状态写入失败或不被接受时节点取回的最终状态，由人审核后决定是否采纳。\n任何接口都不返回状态内容。"
     },
     {
+      "name": "ProvisionDriftService",
+      "description": "ProvisionDriftService 带外变更（漂移）：漂移项、三种处理（采纳 / 回滚 / 豁免）与关闭、豁免、云操作审计日志的接入进度。\n\n漂移项有三个来源：只读核对读到的差异、云操作审计日志里受管资源上的外部写操作、孤儿资源。只要栈上还有待处理的\n确认项，栈就保持「漂移待处理」，不能生成普通的变更计划。"
+    },
+    {
       "name": "ProvisionRunService",
       "description": "ProvisionRunService 运行：一次计划、执行、只读核对或状态同步的过程与结果。\n人只能提交计划、核对与「状态跟随实际」；执行类运行只由已批准的计划引出，没有任何提交入口。"
     },
@@ -20813,6 +20817,46 @@
         ]
       }
     },
+    "/api/v1/k8s/cluster/{id}:check": {
+      "post": {
+        "summary": "CheckCluster 立即校验一个已保存集群的连通性：走该集群实际接入路径（直连或 Agent 隧道）探测版本并执行接入自检。",
+        "operationId": "K8sClusterService_CheckCluster",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/TestClusterResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 集群唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CheckClusterBody"
+            }
+          }
+        ],
+        "tags": [
+          "K8sClusterService"
+        ]
+      }
+    },
     "/api/v1/k8s/cluster/{id}:terminal": {
       "post": {
         "summary": "OpenClusterTerminal 签发一次性的集群终端票据。集群终端在目标集群里临时起一个带 kubectl 的工具容器组并进入，\n其中的 kubectl 经平台的集群代理以调用者身份访问集群。随后以票据建立 WebSocket：GET /api/v1/k8s/exec?ticket=…",
@@ -31518,6 +31562,38 @@
         ]
       }
     },
+    "/api/v1/provision/account/{accountId}/audit-cursor": {
+      "get": {
+        "summary": "ListProvisionAuditCursors 云账号各地域的操作审计日志拉取进度（最近一次拉取、失败原因）。",
+        "operationId": "ProvisionDriftService_ListProvisionAuditCursors",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionAuditCursorsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "description": "account_id 云账号唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
+        ]
+      }
+    },
     "/api/v1/provision/account/{id}": {
       "get": {
         "summary": "GetProvisionAccount 查看云账号（不含凭据）。",
@@ -31770,6 +31846,243 @@
         ],
         "tags": [
           "ProvisionControlService"
+        ]
+      }
+    },
+    "/api/v1/provision/drift": {
+      "get": {
+        "summary": "ListProvisionDrifts 分页查询漂移项（只列有权限看到的栈的）；待处理的在前。",
+        "operationId": "ProvisionDriftService_ListProvisionDrifts",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionDriftsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "stackId",
+            "description": "stack_id 只列这个栈的。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "description": "status 按状态筛选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "kind",
+            "description": "kind 按种类筛选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
+        ]
+      }
+    },
+    "/api/v1/provision/drift-resolution": {
+      "get": {
+        "summary": "ListProvisionDriftResolutions 分页查询漂移处理申请，新的在前。",
+        "operationId": "ProvisionDriftService_ListProvisionDriftResolutions",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionDriftResolutionsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "description": "page 页码，从 1 开始。",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "description": "page_size 每页数量，1-100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "stackId",
+            "description": "stack_id 只列这个栈的。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "description": "status 按状态筛选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
+        ]
+      }
+    },
+    "/api/v1/provision/drift-resolution/{id}:approve": {
+      "post": {
+        "summary": "ApproveProvisionDriftResolution 批准漂移处理申请：申请人不能批准自己的。栈此刻有在途运行或在围栏等待期内时\n返回 409，稍后再批。",
+        "operationId": "ProvisionDriftService_ApproveProvisionDriftResolution",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ApproveProvisionDriftResolutionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 处理申请唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ApproveProvisionDriftResolutionBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
+        ]
+      }
+    },
+    "/api/v1/provision/drift-resolution/{id}:cancel": {
+      "post": {
+        "summary": "CancelProvisionDriftResolution 取消自己提交的、仍待审批的漂移处理申请。",
+        "operationId": "ProvisionDriftService_CancelProvisionDriftResolution",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CancelProvisionDriftResolutionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 处理申请唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CancelProvisionDriftResolutionBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
+        ]
+      }
+    },
+    "/api/v1/provision/drift-resolution/{id}:reject": {
+      "post": {
+        "summary": "RejectProvisionDriftResolution 驳回待审批的漂移处理申请。",
+        "operationId": "ProvisionDriftService_RejectProvisionDriftResolution",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RejectProvisionDriftResolutionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 处理申请唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RejectProvisionDriftResolutionBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
         ]
       }
     },
@@ -33240,6 +33553,46 @@
         ]
       }
     },
+    "/api/v1/provision/stack/{stackId}/drift-resolution": {
+      "post": {
+        "summary": "RequestProvisionDriftResolution 申请处理栈上的带外变更。一个栈同一时刻至多一份未了结的申请。\n  adopt  采纳：另一人批准后，平台把状态改成云上的样子（声明不动，之后要保存跟上实际的修订并重新计划）；\n  revert 回滚：立刻生成一份让实际回到声明的计划，计划照常经守卫与审批后执行；\n  waive  豁免：逐条指定「属性被改」的漂移项，另一人批准后这些属性登记为允许带外修改，之后不再比较；\n  close  关闭：外部写操作、孤儿资源由人在平台之外处理后确认；确认项须另一人批准，疑似项直接关闭。",
+        "operationId": "ProvisionDriftService_RequestProvisionDriftResolution",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RequestProvisionDriftResolutionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "description": "stack_id 栈唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RequestProvisionDriftResolutionBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
+        ]
+      }
+    },
     "/api/v1/provision/stack/{stackId}/outputs": {
       "get": {
         "summary": "GetProvisionStackOutputs 栈当前状态的输出值；敏感输出不返回取值。",
@@ -33584,6 +33937,78 @@
         ],
         "tags": [
           "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/waiver": {
+      "get": {
+        "summary": "ListProvisionWaivers 栈上登记的豁免（允许带外修改的属性）。",
+        "operationId": "ProvisionDriftService_ListProvisionWaivers",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionWaiversResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "description": "stack_id 栈唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/waiver:remove": {
+      "post": {
+        "summary": "RemoveProvisionWaiver 删除一条豁免（收紧，不需要审批）：之后这个属性的带外修改又会被发现。",
+        "operationId": "ProvisionDriftService_RemoveProvisionWaiver",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/RemoveProvisionWaiverResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "description": "stack_id 栈唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RemoveProvisionWaiverBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionDriftService"
         ]
       }
     },
@@ -41475,6 +41900,26 @@
       },
       "title": "ApplyObjectRequest 提交资源变更请求。"
     },
+    "ApproveProvisionDriftResolutionBody": {
+      "type": "object",
+      "properties": {
+        "note": {
+          "type": "string",
+          "title": "note 审批说明，可选。"
+        }
+      },
+      "title": "ApproveProvisionDriftResolutionRequest 批准漂移处理申请请求。"
+    },
+    "ApproveProvisionDriftResolutionResponse": {
+      "type": "object",
+      "properties": {
+        "resolution": {
+          "$ref": "#/definitions/ProvisionDriftResolution",
+          "title": "resolution 审批后的处理申请。"
+        }
+      },
+      "title": "ApproveProvisionDriftResolutionResponse 批准漂移处理申请响应。"
+    },
     "ApproveProvisionPendingStateBody": {
       "type": "object",
       "properties": {
@@ -42448,6 +42893,24 @@
       },
       "title": "BusinessSpec 业务的可编辑内容。"
     },
+    "CIManaged": {
+      "type": "object",
+      "properties": {
+        "stackId": {
+          "type": "string",
+          "title": "stack_id 所属资源栈的标识；调用者看不到这个栈时为空（只告知受管）。"
+        },
+        "stackName": {
+          "type": "string",
+          "title": "stack_name 所属资源栈的名称；调用者看不到这个栈时为空。"
+        },
+        "address": {
+          "type": "string",
+          "title": "address 资源在栈里的地址；调用者看不到这个栈时为空。"
+        }
+      },
+      "title": "CIManaged 资源编排的受管标记。"
+    },
     "CIView": {
       "type": "object",
       "properties": {
@@ -42590,6 +43053,20 @@
     },
     "CancelProposalBody": {
       "type": "object"
+    },
+    "CancelProvisionDriftResolutionBody": {
+      "type": "object",
+      "title": "CancelProvisionDriftResolutionRequest 取消漂移处理申请请求。"
+    },
+    "CancelProvisionDriftResolutionResponse": {
+      "type": "object",
+      "properties": {
+        "resolution": {
+          "$ref": "#/definitions/ProvisionDriftResolution",
+          "title": "resolution 取消后的处理申请。"
+        }
+      },
+      "title": "CancelProvisionDriftResolutionResponse 取消漂移处理申请响应。"
     },
     "CancelProvisionRunBody": {
       "type": "object",
@@ -43161,6 +43638,10 @@
           "title": "sha 分支当前的头提交。"
         }
       }
+    },
+    "CheckClusterBody": {
+      "type": "object",
+      "title": "CheckClusterRequest 校验已保存集群连通性请求。"
     },
     "CheckCostViewAllResponse": {
       "type": "object",
@@ -50326,6 +50807,10 @@
         "secret": {
           "type": "string",
           "title": "secret 密钥明文（客户端密钥 / 应用 Secret / LDAP 绑定口令）；服务端加密存储，永不返回。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled 是否启用；不传默认停用。"
         }
       },
       "title": "CreateIdentityProviderRequest 新建身份源请求。"
@@ -55031,6 +55516,10 @@
             "$ref": "#/definitions/RelationSummary"
           },
           "title": "relations 各关系类型两个方向上的关联统计（仅适用于该类型的关系）。"
+        },
+        "managed": {
+          "$ref": "#/definitions/CIManaged",
+          "title": "managed 资源编排的受管标记：这个云资源由某个资源栈管理时返回，否则不返回。受管的资源不能在这里删除。"
         }
       },
       "title": "GetCIResponse 查询资源详情响应。"
@@ -64314,6 +64803,58 @@
       },
       "title": "ListProvisionAccountsResponse 分页查询云账号响应。"
     },
+    "ListProvisionAuditCursorsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionAuditCursor"
+          },
+          "title": "items 各地域的进度（按地域升序）；云账号的栈用到哪些地域就有哪些。"
+        }
+      },
+      "title": "ListProvisionAuditCursorsResponse 查询审计日志接入进度响应。"
+    },
+    "ListProvisionDriftResolutionsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionDriftResolution"
+          },
+          "title": "items 当前页数据，新的在前。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListProvisionDriftResolutionsResponse 查询漂移处理申请响应。"
+    },
+    "ListProvisionDriftsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionDrift"
+          },
+          "title": "items 当前页数据。"
+        },
+        "total": {
+          "type": "string",
+          "format": "int64",
+          "title": "total 总数。"
+        }
+      },
+      "title": "ListProvisionDriftsResponse 查询漂移项响应。"
+    },
     "ListProvisionPendingStatesResponse": {
       "type": "object",
       "properties": {
@@ -64595,6 +65136,20 @@
         }
       },
       "title": "ListProvisionTemplatesResponse 分页查询模板响应。"
+    },
+    "ListProvisionWaiversResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionWaiver"
+          },
+          "title": "items 栈上的全部豁免（按地址、属性升序）。"
+        }
+      },
+      "title": "ListProvisionWaiversResponse 查询豁免响应。"
     },
     "ListQueryAuditsResponse": {
       "type": "object",
@@ -69638,6 +70193,22 @@
         "writeSts": {
           "$ref": "#/definitions/ProvisionWriteSTS",
           "title": "write_sts 写凭据的临时凭据签发；不传 = 不签发，执行类运行直接拿到写凭据里的长期密钥。\n配置之后，写凭据里的长期密钥只由引擎用来向云换取临时凭据，下发给执行节点的是只覆盖一次运行的临时凭据。\n首次配置或更换签发方式时须同时提交写凭据（校验其中含有对应的访问密钥变量）。"
+        },
+        "auditEnabled": {
+          "type": "boolean",
+          "title": "audit_enabled 是否接入这个云账号的操作审计日志（阿里云操作审计、腾讯云操作审计）：执行引擎用只读凭据定期拉取，\n据此发现受管资源上的带外写操作与孤儿资源。缺省 false。只读凭据须有查询审计事件的权限。\n仍有严格档的栈在用时不能关闭。"
+        },
+        "auditIdentities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionAuditIdentity"
+          },
+          "title": "audit_identities 登记的自动化身份（备份、弹性伸缩、运维平台），至多 50 个：它们对受管资源的写操作只触发一次\n只读核对，不直接算带外变更。"
+        },
+        "cmdbSourceId": {
+          "type": "string",
+          "title": "cmdb_source_id 对应的资源管理云采集源；执行成功后触发它同步一次，让新资源尽快出现在资源管理里。空 = 不触发。"
         }
       },
       "title": "ProvisionAccountSpec 云账号的可编辑内容（新建与编辑共用）。"
@@ -69668,6 +70239,58 @@
         }
       },
       "title": "ProvisionApproval 一条审批意见。"
+    },
+    "ProvisionAuditCursor": {
+      "type": "object",
+      "properties": {
+        "region": {
+          "type": "string",
+          "title": "region 地域。"
+        },
+        "cursorTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "cursor_time 水位线：事件时间不晚于它的都已拉取。"
+        },
+        "lastPullTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "last_pull_time 最近一次拉取（无论成败）的时间。"
+        },
+        "lastError": {
+          "type": "string",
+          "title": "last_error 最近一次拉取失败的原因；成功后为空。"
+        },
+        "failCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "fail_count 连续失败次数。"
+        },
+        "events": {
+          "type": "string",
+          "format": "int64",
+          "title": "events 累计入库的事件数。"
+        }
+      },
+      "title": "ProvisionAuditCursor 一个云账号在一个地域的操作审计日志拉取进度。"
+    },
+    "ProvisionAuditIdentity": {
+      "type": "object",
+      "properties": {
+        "match": {
+          "type": "string",
+          "title": "match 匹配方式：principal=身份标识（子账号 ID、角色 ID） access_key=访问密钥 ID name=用户名或角色名。"
+        },
+        "value": {
+          "type": "string",
+          "title": "value 取值，1-128 字符。"
+        },
+        "note": {
+          "type": "string",
+          "title": "note 这个身份是做什么的，可选。"
+        }
+      },
+      "title": "ProvisionAuditIdentity 云账号上登记的一个自动化身份。"
     },
     "ProvisionChangeSet": {
       "type": "object",
@@ -69775,6 +70398,180 @@
         }
       },
       "title": "ProvisionDependent 本计划的输出变更影响到的上层栈（GetProvisionPlanResponse.dependents）。"
+    },
+    "ProvisionDrift": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "stackId": {
+          "type": "string",
+          "title": "stack_id 所属栈；stack_name 其名称。"
+        },
+        "stackName": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 种类：attribute=只读核对读到的差异 external_write=受管资源上非平台身份的写操作 orphan=孤儿资源。"
+        },
+        "source": {
+          "type": "string",
+          "title": "source 发现来源：check=只读核对 audit=云操作审计日志 cmdb=资源管理的云采集。"
+        },
+        "certainty": {
+          "type": "string",
+          "title": "certainty 确定程度：confirmed=确认（未处理时栈保持漂移待处理） suspected=疑似（只提示）。"
+        },
+        "status": {
+          "type": "string",
+          "title": "status 状态：open=待处理 resolved=已处理（采纳或回滚） waived=已豁免 closed=已关闭 cleared=已消失（之后的核对不再读到）。"
+        },
+        "address": {
+          "type": "string",
+          "title": "address 资源实例的地址；孤儿资源与外部写操作为空。"
+        },
+        "resourceType": {
+          "type": "string",
+          "title": "resource_type 资源类型。"
+        },
+        "externalId": {
+          "type": "string",
+          "title": "external_id 云上的资源标识。"
+        },
+        "action": {
+          "type": "string",
+          "title": "action 属性差异的动作：update=属性被改 delete=资源被带外删除；其它种类为空。"
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "attributes 被改动的顶层属性名（属性差异且 action=update 时）。"
+        },
+        "detail": {
+          "type": "string",
+          "title": "detail 补充信息（JSON 对象文本）：外部写操作与孤儿资源是审计事件的摘要（事件名、身份、时间、来源地址、\n打码后的请求参数），不含凭据。"
+        },
+        "runId": {
+          "type": "string",
+          "title": "run_id 最近一次读到这条差异的运行；没有为空。"
+        },
+        "seenCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "seen_count 被发现的次数。"
+        },
+        "firstTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "first_time 首次发现时间；last_time 最近一次发现时间。"
+        },
+        "lastTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolution": {
+          "type": "string",
+          "title": "resolution 处理方式：adopt / revert / waive / close；未处理或自行消失为空。"
+        },
+        "resolutionId": {
+          "type": "string",
+          "title": "resolution_id 处理它的申请。"
+        },
+        "resolveUser": {
+          "type": "string",
+          "title": "resolve_user 处理人；resolve_note 处理说明；resolve_time 处理完成或消失的时间。"
+        },
+        "resolveNote": {
+          "type": "string"
+        },
+        "resolveTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "ProvisionDrift 一条漂移项。"
+    },
+    "ProvisionDriftResolution": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "id 唯一标识。"
+        },
+        "stackId": {
+          "type": "string",
+          "title": "stack_id 所属栈；stack_name 其名称。"
+        },
+        "stackName": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind 处理方式：adopt=采纳 revert=回滚 waive=豁免 close=关闭。"
+        },
+        "status": {
+          "type": "string",
+          "title": "status 状态：pending=待审批 running=执行中（等运行或计划结束） done=已完成 failed=执行失败 rejected=已驳回或取消。"
+        },
+        "driftIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "drift_ids 申请处理的漂移项。"
+        },
+        "waivers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionWaiverGroup"
+          },
+          "title": "waivers 豁免申请要登记的豁免。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 申请理由；fail_reason 执行失败的原因。"
+        },
+        "failReason": {
+          "type": "string"
+        },
+        "requestUser": {
+          "type": "string",
+          "title": "request_user 申请人；review_user 审批人（或取消人）；review_note 审批说明；review_time 审批时间。"
+        },
+        "reviewUser": {
+          "type": "string"
+        },
+        "reviewNote": {
+          "type": "string"
+        },
+        "reviewTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "runId": {
+          "type": "string",
+          "title": "run_id 执行这次处理的运行；plan_id 回滚引出的计划。"
+        },
+        "planId": {
+          "type": "string"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "create_time 申请时间；done_time 完成、失败或驳回的时间。"
+        },
+        "doneTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "ProvisionDriftResolution 一份漂移处理申请。"
     },
     "ProvisionGuardFinding": {
       "type": "object",
@@ -70113,6 +70910,14 @@
             "$ref": "#/definitions/ProvisionApproval"
           },
           "title": "approvals 审批意见；仅 GetProvisionPlan 返回。"
+        },
+        "revert": {
+          "type": "boolean",
+          "title": "revert 是否回滚计划：由「回滚带外变更」引出，栈处于漂移待处理时也可以执行。"
+        },
+        "drift": {
+          "$ref": "#/definitions/ProvisionChangeSet",
+          "title": "drift 回滚计划要覆盖的带外改动（敏感值已打码）；仅 GetProvisionPlan 返回，普通计划为空。\n执行前核对读到的差异必须与它一致，否则不执行。"
         }
       },
       "title": "ProvisionPlan 计划。"
@@ -70474,6 +71279,18 @@
         "errorCategory": {
           "type": "string",
           "title": "error_category 整体失败原因的归类：quota 配额不足、out_of_stock 库存不足、throttling 被限流、\ninvalid_parameter 参数不合法或冲突、permission_denied 凭据无权限、not_found 依赖的资源不存在、\nconflict 资源状态冲突、timeout 网络超时；归不进去为空。"
+        },
+        "revert": {
+          "type": "boolean",
+          "title": "revert 计划类：是否回滚带外变更（实际与状态有差异时照常生成计划，读到的差异在 drift 里）。"
+        },
+        "trigger": {
+          "type": "string",
+          "title": "trigger 触发来源：manual=人提交 schedule=定时核对 event=事件触发的核对 resolution=漂移处理引出\nlaunch=已批准的计划派发出的执行。"
+        },
+        "waiversDropped": {
+          "type": "string",
+          "title": "waivers_dropped 豁免没有生效的原因：豁免加入后配置无法加载（资源或属性已不在模板里），执行节点丢弃全部豁免后\n照常运行。空 = 豁免已生效或没有豁免。"
         }
       },
       "title": "ProvisionRun 一次运行。"
@@ -70754,6 +71571,16 @@
         "projectName": {
           "type": "string",
           "title": "project_name 交付项目名称；没有归属项目或取不到为空。"
+        },
+        "checkRequestTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "check_request_time 有事件请求了只读核对而尚未提交时的请求时间；没有为空。"
+        },
+        "openDrifts": {
+          "type": "integer",
+          "format": "int32",
+          "title": "open_drifts 栈上待处理的漂移项数（核对读到的差异 + 外部写操作 + 孤儿资源，含疑似项）；仅 GetProvisionStack 返回。"
         }
       },
       "title": "ProvisionStack 资源栈。"
@@ -71104,6 +71931,47 @@
         }
       },
       "title": "ProvisionVariableOption 变量的下拉候选项。"
+    },
+    "ProvisionWaiver": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "title": "address 资源地址「类型.名称」（根模块里的资源，对它的全部实例生效）。"
+        },
+        "attribute": {
+          "type": "string",
+          "title": "attribute 顶层属性名。"
+        },
+        "resolutionId": {
+          "type": "string",
+          "title": "resolution_id 登记它的处理申请；create_user 批准人；create_time 登记时间。"
+        },
+        "createUser": {
+          "type": "string"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "ProvisionWaiver 一条豁免：栈里某个资源的某个顶层属性允许带外修改。"
+    },
+    "ProvisionWaiverGroup": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "title": "address 资源地址；attributes 顶层属性名。"
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "title": "ProvisionWaiverGroup 一个资源上要豁免的属性。"
     },
     "ProvisionWriteSTS": {
       "type": "object",
@@ -72157,6 +73025,26 @@
       },
       "title": "RegisterDiscoveryResponse 登记已发现文件响应。"
     },
+    "RejectProvisionDriftResolutionBody": {
+      "type": "object",
+      "properties": {
+        "note": {
+          "type": "string",
+          "title": "note 驳回说明，必填。"
+        }
+      },
+      "title": "RejectProvisionDriftResolutionRequest 驳回漂移处理申请请求。"
+    },
+    "RejectProvisionDriftResolutionResponse": {
+      "type": "object",
+      "properties": {
+        "resolution": {
+          "$ref": "#/definitions/ProvisionDriftResolution",
+          "title": "resolution 驳回后的处理申请。"
+        }
+      },
+      "title": "RejectProvisionDriftResolutionResponse 驳回漂移处理申请响应。"
+    },
     "RejectProvisionPermitBody": {
       "type": "object",
       "properties": {
@@ -72343,6 +73231,24 @@
     "RemovePasskeyResponse": {
       "type": "object",
       "title": "RemovePasskeyResponse 移除通行密钥的响应。"
+    },
+    "RemoveProvisionWaiverBody": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "title": "address 资源地址。"
+        },
+        "attribute": {
+          "type": "string",
+          "title": "attribute 顶层属性名。"
+        }
+      },
+      "title": "RemoveProvisionWaiverRequest 删除豁免请求。"
+    },
+    "RemoveProvisionWaiverResponse": {
+      "type": "object",
+      "title": "RemoveProvisionWaiverResponse 删除豁免响应。"
     },
     "RemoveTotpRequest": {
       "type": "object",
@@ -72735,6 +73641,37 @@
         }
       },
       "title": "RequestPermissionResponse 申请集群权限响应。"
+    },
+    "RequestProvisionDriftResolutionBody": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "kind 处理方式。"
+        },
+        "driftIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "drift_ids 豁免、关闭逐条指定漂移项（至多 100 条）；采纳、回滚针对栈当前全部的差异，不需要指定。"
+        },
+        "reason": {
+          "type": "string",
+          "title": "reason 申请理由，必填。"
+        }
+      },
+      "title": "RequestProvisionDriftResolutionRequest 申请处理带外变更请求。"
+    },
+    "RequestProvisionDriftResolutionResponse": {
+      "type": "object",
+      "properties": {
+        "resolution": {
+          "$ref": "#/definitions/ProvisionDriftResolution",
+          "title": "resolution 新建的处理申请（回滚的申请直接进入执行中，run_id 是生成回滚计划的运行）。"
+        }
+      },
+      "title": "RequestProvisionDriftResolutionResponse 申请处理带外变更响应。"
     },
     "RequestProvisionStateRestoreBody": {
       "type": "object",

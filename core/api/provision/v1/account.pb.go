@@ -52,7 +52,16 @@ type ProvisionAccountSpec struct {
 	// write_sts 写凭据的临时凭据签发；不传 = 不签发，执行类运行直接拿到写凭据里的长期密钥。
 	// 配置之后，写凭据里的长期密钥只由引擎用来向云换取临时凭据，下发给执行节点的是只覆盖一次运行的临时凭据。
 	// 首次配置或更换签发方式时须同时提交写凭据（校验其中含有对应的访问密钥变量）。
-	WriteSts      *ProvisionWriteSTS `protobuf:"bytes,11,opt,name=write_sts,json=writeSts,proto3" json:"write_sts,omitempty"`
+	WriteSts *ProvisionWriteSTS `protobuf:"bytes,11,opt,name=write_sts,json=writeSts,proto3" json:"write_sts,omitempty"`
+	// audit_enabled 是否接入这个云账号的操作审计日志（阿里云操作审计、腾讯云操作审计）：执行引擎用只读凭据定期拉取，
+	// 据此发现受管资源上的带外写操作与孤儿资源。缺省 false。只读凭据须有查询审计事件的权限。
+	// 仍有严格档的栈在用时不能关闭。
+	AuditEnabled bool `protobuf:"varint,12,opt,name=audit_enabled,json=auditEnabled,proto3" json:"audit_enabled,omitempty"`
+	// audit_identities 登记的自动化身份（备份、弹性伸缩、运维平台），至多 50 个：它们对受管资源的写操作只触发一次
+	// 只读核对，不直接算带外变更。
+	AuditIdentities []*ProvisionAuditIdentity `protobuf:"bytes,13,rep,name=audit_identities,json=auditIdentities,proto3" json:"audit_identities,omitempty"`
+	// cmdb_source_id 对应的资源管理云采集源；执行成功后触发它同步一次，让新资源尽快出现在资源管理里。空 = 不触发。
+	CmdbSourceId  string `protobuf:"bytes,14,opt,name=cmdb_source_id,json=cmdbSourceId,proto3" json:"cmdb_source_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -164,6 +173,91 @@ func (x *ProvisionAccountSpec) GetWriteSts() *ProvisionWriteSTS {
 	return nil
 }
 
+func (x *ProvisionAccountSpec) GetAuditEnabled() bool {
+	if x != nil {
+		return x.AuditEnabled
+	}
+	return false
+}
+
+func (x *ProvisionAccountSpec) GetAuditIdentities() []*ProvisionAuditIdentity {
+	if x != nil {
+		return x.AuditIdentities
+	}
+	return nil
+}
+
+func (x *ProvisionAccountSpec) GetCmdbSourceId() string {
+	if x != nil {
+		return x.CmdbSourceId
+	}
+	return ""
+}
+
+// ProvisionAuditIdentity 云账号上登记的一个自动化身份。
+type ProvisionAuditIdentity struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// match 匹配方式：principal=身份标识（子账号 ID、角色 ID） access_key=访问密钥 ID name=用户名或角色名。
+	Match string `protobuf:"bytes,1,opt,name=match,proto3" json:"match,omitempty"`
+	// value 取值，1-128 字符。
+	Value string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	// note 这个身份是做什么的，可选。
+	Note          string `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionAuditIdentity) Reset() {
+	*x = ProvisionAuditIdentity{}
+	mi := &file_provision_v1_account_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionAuditIdentity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionAuditIdentity) ProtoMessage() {}
+
+func (x *ProvisionAuditIdentity) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_account_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionAuditIdentity.ProtoReflect.Descriptor instead.
+func (*ProvisionAuditIdentity) Descriptor() ([]byte, []int) {
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ProvisionAuditIdentity) GetMatch() string {
+	if x != nil {
+		return x.Match
+	}
+	return ""
+}
+
+func (x *ProvisionAuditIdentity) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *ProvisionAuditIdentity) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
 // ProvisionWriteSTS 临时凭据签发配置（扮演角色）。
 type ProvisionWriteSTS struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -183,7 +277,7 @@ type ProvisionWriteSTS struct {
 
 func (x *ProvisionWriteSTS) Reset() {
 	*x = ProvisionWriteSTS{}
-	mi := &file_provision_v1_account_proto_msgTypes[1]
+	mi := &file_provision_v1_account_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -195,7 +289,7 @@ func (x *ProvisionWriteSTS) String() string {
 func (*ProvisionWriteSTS) ProtoMessage() {}
 
 func (x *ProvisionWriteSTS) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[1]
+	mi := &file_provision_v1_account_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -208,7 +302,7 @@ func (x *ProvisionWriteSTS) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionWriteSTS.ProtoReflect.Descriptor instead.
 func (*ProvisionWriteSTS) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{1}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ProvisionWriteSTS) GetKind() string {
@@ -258,7 +352,7 @@ type ProvisionAccount struct {
 
 func (x *ProvisionAccount) Reset() {
 	*x = ProvisionAccount{}
-	mi := &file_provision_v1_account_proto_msgTypes[2]
+	mi := &file_provision_v1_account_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -270,7 +364,7 @@ func (x *ProvisionAccount) String() string {
 func (*ProvisionAccount) ProtoMessage() {}
 
 func (x *ProvisionAccount) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[2]
+	mi := &file_provision_v1_account_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -283,7 +377,7 @@ func (x *ProvisionAccount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionAccount.ProtoReflect.Descriptor instead.
 func (*ProvisionAccount) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{2}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ProvisionAccount) GetId() string {
@@ -336,7 +430,7 @@ type ListProvisionAccountsRequest struct {
 
 func (x *ListProvisionAccountsRequest) Reset() {
 	*x = ListProvisionAccountsRequest{}
-	mi := &file_provision_v1_account_proto_msgTypes[3]
+	mi := &file_provision_v1_account_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -348,7 +442,7 @@ func (x *ListProvisionAccountsRequest) String() string {
 func (*ListProvisionAccountsRequest) ProtoMessage() {}
 
 func (x *ListProvisionAccountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[3]
+	mi := &file_provision_v1_account_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -361,7 +455,7 @@ func (x *ListProvisionAccountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvisionAccountsRequest.ProtoReflect.Descriptor instead.
 func (*ListProvisionAccountsRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{3}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListProvisionAccountsRequest) GetPage() int64 {
@@ -398,7 +492,7 @@ type ListProvisionAccountsResponse struct {
 
 func (x *ListProvisionAccountsResponse) Reset() {
 	*x = ListProvisionAccountsResponse{}
-	mi := &file_provision_v1_account_proto_msgTypes[4]
+	mi := &file_provision_v1_account_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -410,7 +504,7 @@ func (x *ListProvisionAccountsResponse) String() string {
 func (*ListProvisionAccountsResponse) ProtoMessage() {}
 
 func (x *ListProvisionAccountsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[4]
+	mi := &file_provision_v1_account_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -423,7 +517,7 @@ func (x *ListProvisionAccountsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvisionAccountsResponse.ProtoReflect.Descriptor instead.
 func (*ListProvisionAccountsResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{4}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListProvisionAccountsResponse) GetItems() []*ProvisionAccount {
@@ -451,7 +545,7 @@ type GetProvisionAccountRequest struct {
 
 func (x *GetProvisionAccountRequest) Reset() {
 	*x = GetProvisionAccountRequest{}
-	mi := &file_provision_v1_account_proto_msgTypes[5]
+	mi := &file_provision_v1_account_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -463,7 +557,7 @@ func (x *GetProvisionAccountRequest) String() string {
 func (*GetProvisionAccountRequest) ProtoMessage() {}
 
 func (x *GetProvisionAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[5]
+	mi := &file_provision_v1_account_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -476,7 +570,7 @@ func (x *GetProvisionAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionAccountRequest.ProtoReflect.Descriptor instead.
 func (*GetProvisionAccountRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{5}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetProvisionAccountRequest) GetId() string {
@@ -497,7 +591,7 @@ type GetProvisionAccountResponse struct {
 
 func (x *GetProvisionAccountResponse) Reset() {
 	*x = GetProvisionAccountResponse{}
-	mi := &file_provision_v1_account_proto_msgTypes[6]
+	mi := &file_provision_v1_account_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -509,7 +603,7 @@ func (x *GetProvisionAccountResponse) String() string {
 func (*GetProvisionAccountResponse) ProtoMessage() {}
 
 func (x *GetProvisionAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[6]
+	mi := &file_provision_v1_account_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -522,7 +616,7 @@ func (x *GetProvisionAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionAccountResponse.ProtoReflect.Descriptor instead.
 func (*GetProvisionAccountResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{6}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetProvisionAccountResponse) GetAccount() *ProvisionAccount {
@@ -543,7 +637,7 @@ type CreateProvisionAccountRequest struct {
 
 func (x *CreateProvisionAccountRequest) Reset() {
 	*x = CreateProvisionAccountRequest{}
-	mi := &file_provision_v1_account_proto_msgTypes[7]
+	mi := &file_provision_v1_account_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -555,7 +649,7 @@ func (x *CreateProvisionAccountRequest) String() string {
 func (*CreateProvisionAccountRequest) ProtoMessage() {}
 
 func (x *CreateProvisionAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[7]
+	mi := &file_provision_v1_account_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -568,7 +662,7 @@ func (x *CreateProvisionAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProvisionAccountRequest.ProtoReflect.Descriptor instead.
 func (*CreateProvisionAccountRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{7}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CreateProvisionAccountRequest) GetSpec() *ProvisionAccountSpec {
@@ -589,7 +683,7 @@ type CreateProvisionAccountResponse struct {
 
 func (x *CreateProvisionAccountResponse) Reset() {
 	*x = CreateProvisionAccountResponse{}
-	mi := &file_provision_v1_account_proto_msgTypes[8]
+	mi := &file_provision_v1_account_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -601,7 +695,7 @@ func (x *CreateProvisionAccountResponse) String() string {
 func (*CreateProvisionAccountResponse) ProtoMessage() {}
 
 func (x *CreateProvisionAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[8]
+	mi := &file_provision_v1_account_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -614,7 +708,7 @@ func (x *CreateProvisionAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProvisionAccountResponse.ProtoReflect.Descriptor instead.
 func (*CreateProvisionAccountResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{8}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CreateProvisionAccountResponse) GetAccount() *ProvisionAccount {
@@ -639,7 +733,7 @@ type UpdateProvisionAccountRequest struct {
 
 func (x *UpdateProvisionAccountRequest) Reset() {
 	*x = UpdateProvisionAccountRequest{}
-	mi := &file_provision_v1_account_proto_msgTypes[9]
+	mi := &file_provision_v1_account_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -651,7 +745,7 @@ func (x *UpdateProvisionAccountRequest) String() string {
 func (*UpdateProvisionAccountRequest) ProtoMessage() {}
 
 func (x *UpdateProvisionAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[9]
+	mi := &file_provision_v1_account_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -664,7 +758,7 @@ func (x *UpdateProvisionAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProvisionAccountRequest.ProtoReflect.Descriptor instead.
 func (*UpdateProvisionAccountRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{9}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *UpdateProvisionAccountRequest) GetId() string {
@@ -699,7 +793,7 @@ type UpdateProvisionAccountResponse struct {
 
 func (x *UpdateProvisionAccountResponse) Reset() {
 	*x = UpdateProvisionAccountResponse{}
-	mi := &file_provision_v1_account_proto_msgTypes[10]
+	mi := &file_provision_v1_account_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -711,7 +805,7 @@ func (x *UpdateProvisionAccountResponse) String() string {
 func (*UpdateProvisionAccountResponse) ProtoMessage() {}
 
 func (x *UpdateProvisionAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[10]
+	mi := &file_provision_v1_account_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -724,7 +818,7 @@ func (x *UpdateProvisionAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProvisionAccountResponse.ProtoReflect.Descriptor instead.
 func (*UpdateProvisionAccountResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{10}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UpdateProvisionAccountResponse) GetAccount() *ProvisionAccount {
@@ -745,7 +839,7 @@ type DeleteProvisionAccountRequest struct {
 
 func (x *DeleteProvisionAccountRequest) Reset() {
 	*x = DeleteProvisionAccountRequest{}
-	mi := &file_provision_v1_account_proto_msgTypes[11]
+	mi := &file_provision_v1_account_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +851,7 @@ func (x *DeleteProvisionAccountRequest) String() string {
 func (*DeleteProvisionAccountRequest) ProtoMessage() {}
 
 func (x *DeleteProvisionAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[11]
+	mi := &file_provision_v1_account_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +864,7 @@ func (x *DeleteProvisionAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProvisionAccountRequest.ProtoReflect.Descriptor instead.
 func (*DeleteProvisionAccountRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{11}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DeleteProvisionAccountRequest) GetId() string {
@@ -789,7 +883,7 @@ type DeleteProvisionAccountResponse struct {
 
 func (x *DeleteProvisionAccountResponse) Reset() {
 	*x = DeleteProvisionAccountResponse{}
-	mi := &file_provision_v1_account_proto_msgTypes[12]
+	mi := &file_provision_v1_account_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -801,7 +895,7 @@ func (x *DeleteProvisionAccountResponse) String() string {
 func (*DeleteProvisionAccountResponse) ProtoMessage() {}
 
 func (x *DeleteProvisionAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_account_proto_msgTypes[12]
+	mi := &file_provision_v1_account_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -814,14 +908,14 @@ func (x *DeleteProvisionAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProvisionAccountResponse.ProtoReflect.Descriptor instead.
 func (*DeleteProvisionAccountResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_account_proto_rawDescGZIP(), []int{12}
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{13}
 }
 
 var File_provision_v1_account_proto protoreflect.FileDescriptor
 
 const file_provision_v1_account_proto_rawDesc = "" +
 	"\n" +
-	"\x1aprovision/v1/account.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xcb\x06\n" +
+	"\x1aprovision/v1/account.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xfe\a\n" +
 	"\x14ProvisionAccountSpec\x12\x1d\n" +
 	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x129\n" +
 	"\bprovider\x18\x02 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,31}$R\bprovider\x12*\n" +
@@ -834,13 +928,22 @@ const file_provision_v1_account_proto_rawDesc = "" +
 	"\x06paused\x18\t \x01(\bR\x06paused\x12+\n" +
 	"\fpause_reason\x18\n" +
 	" \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vpauseReason\x12<\n" +
-	"\twrite_sts\x18\v \x01(\v2\x1f.provision.v1.ProvisionWriteSTSR\bwriteSts\x1a@\n" +
+	"\twrite_sts\x18\v \x01(\v2\x1f.provision.v1.ProvisionWriteSTSR\bwriteSts\x12#\n" +
+	"\raudit_enabled\x18\f \x01(\bR\fauditEnabled\x12Y\n" +
+	"\x10audit_identities\x18\r \x03(\v2$.provision.v1.ProvisionAuditIdentityB\b\xbaH\x05\x92\x01\x02\x102R\x0fauditIdentities\x121\n" +
+	"\x0ecmdb_source_id\x18\x0e \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\fcmdbSourceId\x1a@\n" +
 	"\x12ReadEnvSecretEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aA\n" +
 	"\x13WriteEnvSecretEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc6\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x92\x01\n" +
+	"\x16ProvisionAuditIdentity\x128\n" +
+	"\x05match\x18\x01 \x01(\tB\"\xbaH\x1fr\x1dR\tprincipalR\n" +
+	"access_keyR\x04nameR\x05match\x12 \n" +
+	"\x05value\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x05value\x12\x1c\n" +
+	"\x04note\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x04note\"\xc6\x01\n" +
 	"\x11ProvisionWriteSTS\x12*\n" +
 	"\x04kind\x18\x01 \x01(\tB\x16\xbaH\x13r\x11R\x06aliyunR\atencentR\x04kind\x12%\n" +
 	"\brole_arn\x18\x02 \x01(\tB\n" +
@@ -900,53 +1003,55 @@ func file_provision_v1_account_proto_rawDescGZIP() []byte {
 	return file_provision_v1_account_proto_rawDescData
 }
 
-var file_provision_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_provision_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_provision_v1_account_proto_goTypes = []any{
 	(*ProvisionAccountSpec)(nil),           // 0: provision.v1.ProvisionAccountSpec
-	(*ProvisionWriteSTS)(nil),              // 1: provision.v1.ProvisionWriteSTS
-	(*ProvisionAccount)(nil),               // 2: provision.v1.ProvisionAccount
-	(*ListProvisionAccountsRequest)(nil),   // 3: provision.v1.ListProvisionAccountsRequest
-	(*ListProvisionAccountsResponse)(nil),  // 4: provision.v1.ListProvisionAccountsResponse
-	(*GetProvisionAccountRequest)(nil),     // 5: provision.v1.GetProvisionAccountRequest
-	(*GetProvisionAccountResponse)(nil),    // 6: provision.v1.GetProvisionAccountResponse
-	(*CreateProvisionAccountRequest)(nil),  // 7: provision.v1.CreateProvisionAccountRequest
-	(*CreateProvisionAccountResponse)(nil), // 8: provision.v1.CreateProvisionAccountResponse
-	(*UpdateProvisionAccountRequest)(nil),  // 9: provision.v1.UpdateProvisionAccountRequest
-	(*UpdateProvisionAccountResponse)(nil), // 10: provision.v1.UpdateProvisionAccountResponse
-	(*DeleteProvisionAccountRequest)(nil),  // 11: provision.v1.DeleteProvisionAccountRequest
-	(*DeleteProvisionAccountResponse)(nil), // 12: provision.v1.DeleteProvisionAccountResponse
-	nil,                                    // 13: provision.v1.ProvisionAccountSpec.ReadEnvSecretEntry
-	nil,                                    // 14: provision.v1.ProvisionAccountSpec.WriteEnvSecretEntry
-	(*timestamppb.Timestamp)(nil),          // 15: google.protobuf.Timestamp
+	(*ProvisionAuditIdentity)(nil),         // 1: provision.v1.ProvisionAuditIdentity
+	(*ProvisionWriteSTS)(nil),              // 2: provision.v1.ProvisionWriteSTS
+	(*ProvisionAccount)(nil),               // 3: provision.v1.ProvisionAccount
+	(*ListProvisionAccountsRequest)(nil),   // 4: provision.v1.ListProvisionAccountsRequest
+	(*ListProvisionAccountsResponse)(nil),  // 5: provision.v1.ListProvisionAccountsResponse
+	(*GetProvisionAccountRequest)(nil),     // 6: provision.v1.GetProvisionAccountRequest
+	(*GetProvisionAccountResponse)(nil),    // 7: provision.v1.GetProvisionAccountResponse
+	(*CreateProvisionAccountRequest)(nil),  // 8: provision.v1.CreateProvisionAccountRequest
+	(*CreateProvisionAccountResponse)(nil), // 9: provision.v1.CreateProvisionAccountResponse
+	(*UpdateProvisionAccountRequest)(nil),  // 10: provision.v1.UpdateProvisionAccountRequest
+	(*UpdateProvisionAccountResponse)(nil), // 11: provision.v1.UpdateProvisionAccountResponse
+	(*DeleteProvisionAccountRequest)(nil),  // 12: provision.v1.DeleteProvisionAccountRequest
+	(*DeleteProvisionAccountResponse)(nil), // 13: provision.v1.DeleteProvisionAccountResponse
+	nil,                                    // 14: provision.v1.ProvisionAccountSpec.ReadEnvSecretEntry
+	nil,                                    // 15: provision.v1.ProvisionAccountSpec.WriteEnvSecretEntry
+	(*timestamppb.Timestamp)(nil),          // 16: google.protobuf.Timestamp
 }
 var file_provision_v1_account_proto_depIdxs = []int32{
-	13, // 0: provision.v1.ProvisionAccountSpec.read_env_secret:type_name -> provision.v1.ProvisionAccountSpec.ReadEnvSecretEntry
-	14, // 1: provision.v1.ProvisionAccountSpec.write_env_secret:type_name -> provision.v1.ProvisionAccountSpec.WriteEnvSecretEntry
-	1,  // 2: provision.v1.ProvisionAccountSpec.write_sts:type_name -> provision.v1.ProvisionWriteSTS
-	0,  // 3: provision.v1.ProvisionAccount.spec:type_name -> provision.v1.ProvisionAccountSpec
-	15, // 4: provision.v1.ProvisionAccount.create_time:type_name -> google.protobuf.Timestamp
-	15, // 5: provision.v1.ProvisionAccount.update_time:type_name -> google.protobuf.Timestamp
-	2,  // 6: provision.v1.ListProvisionAccountsResponse.items:type_name -> provision.v1.ProvisionAccount
-	2,  // 7: provision.v1.GetProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
-	0,  // 8: provision.v1.CreateProvisionAccountRequest.spec:type_name -> provision.v1.ProvisionAccountSpec
-	2,  // 9: provision.v1.CreateProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
-	0,  // 10: provision.v1.UpdateProvisionAccountRequest.spec:type_name -> provision.v1.ProvisionAccountSpec
-	2,  // 11: provision.v1.UpdateProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
-	3,  // 12: provision.v1.ProvisionAccountService.ListProvisionAccounts:input_type -> provision.v1.ListProvisionAccountsRequest
-	5,  // 13: provision.v1.ProvisionAccountService.GetProvisionAccount:input_type -> provision.v1.GetProvisionAccountRequest
-	7,  // 14: provision.v1.ProvisionAccountService.CreateProvisionAccount:input_type -> provision.v1.CreateProvisionAccountRequest
-	9,  // 15: provision.v1.ProvisionAccountService.UpdateProvisionAccount:input_type -> provision.v1.UpdateProvisionAccountRequest
-	11, // 16: provision.v1.ProvisionAccountService.DeleteProvisionAccount:input_type -> provision.v1.DeleteProvisionAccountRequest
-	4,  // 17: provision.v1.ProvisionAccountService.ListProvisionAccounts:output_type -> provision.v1.ListProvisionAccountsResponse
-	6,  // 18: provision.v1.ProvisionAccountService.GetProvisionAccount:output_type -> provision.v1.GetProvisionAccountResponse
-	8,  // 19: provision.v1.ProvisionAccountService.CreateProvisionAccount:output_type -> provision.v1.CreateProvisionAccountResponse
-	10, // 20: provision.v1.ProvisionAccountService.UpdateProvisionAccount:output_type -> provision.v1.UpdateProvisionAccountResponse
-	12, // 21: provision.v1.ProvisionAccountService.DeleteProvisionAccount:output_type -> provision.v1.DeleteProvisionAccountResponse
-	17, // [17:22] is the sub-list for method output_type
-	12, // [12:17] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	14, // 0: provision.v1.ProvisionAccountSpec.read_env_secret:type_name -> provision.v1.ProvisionAccountSpec.ReadEnvSecretEntry
+	15, // 1: provision.v1.ProvisionAccountSpec.write_env_secret:type_name -> provision.v1.ProvisionAccountSpec.WriteEnvSecretEntry
+	2,  // 2: provision.v1.ProvisionAccountSpec.write_sts:type_name -> provision.v1.ProvisionWriteSTS
+	1,  // 3: provision.v1.ProvisionAccountSpec.audit_identities:type_name -> provision.v1.ProvisionAuditIdentity
+	0,  // 4: provision.v1.ProvisionAccount.spec:type_name -> provision.v1.ProvisionAccountSpec
+	16, // 5: provision.v1.ProvisionAccount.create_time:type_name -> google.protobuf.Timestamp
+	16, // 6: provision.v1.ProvisionAccount.update_time:type_name -> google.protobuf.Timestamp
+	3,  // 7: provision.v1.ListProvisionAccountsResponse.items:type_name -> provision.v1.ProvisionAccount
+	3,  // 8: provision.v1.GetProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
+	0,  // 9: provision.v1.CreateProvisionAccountRequest.spec:type_name -> provision.v1.ProvisionAccountSpec
+	3,  // 10: provision.v1.CreateProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
+	0,  // 11: provision.v1.UpdateProvisionAccountRequest.spec:type_name -> provision.v1.ProvisionAccountSpec
+	3,  // 12: provision.v1.UpdateProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
+	4,  // 13: provision.v1.ProvisionAccountService.ListProvisionAccounts:input_type -> provision.v1.ListProvisionAccountsRequest
+	6,  // 14: provision.v1.ProvisionAccountService.GetProvisionAccount:input_type -> provision.v1.GetProvisionAccountRequest
+	8,  // 15: provision.v1.ProvisionAccountService.CreateProvisionAccount:input_type -> provision.v1.CreateProvisionAccountRequest
+	10, // 16: provision.v1.ProvisionAccountService.UpdateProvisionAccount:input_type -> provision.v1.UpdateProvisionAccountRequest
+	12, // 17: provision.v1.ProvisionAccountService.DeleteProvisionAccount:input_type -> provision.v1.DeleteProvisionAccountRequest
+	5,  // 18: provision.v1.ProvisionAccountService.ListProvisionAccounts:output_type -> provision.v1.ListProvisionAccountsResponse
+	7,  // 19: provision.v1.ProvisionAccountService.GetProvisionAccount:output_type -> provision.v1.GetProvisionAccountResponse
+	9,  // 20: provision.v1.ProvisionAccountService.CreateProvisionAccount:output_type -> provision.v1.CreateProvisionAccountResponse
+	11, // 21: provision.v1.ProvisionAccountService.UpdateProvisionAccount:output_type -> provision.v1.UpdateProvisionAccountResponse
+	13, // 22: provision.v1.ProvisionAccountService.DeleteProvisionAccount:output_type -> provision.v1.DeleteProvisionAccountResponse
+	18, // [18:23] is the sub-list for method output_type
+	13, // [13:18] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_account_proto_init() }
@@ -954,14 +1059,14 @@ func file_provision_v1_account_proto_init() {
 	if File_provision_v1_account_proto != nil {
 		return
 	}
-	file_provision_v1_account_proto_msgTypes[3].OneofWrappers = []any{}
+	file_provision_v1_account_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_account_proto_rawDesc), len(file_provision_v1_account_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

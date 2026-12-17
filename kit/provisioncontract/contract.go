@@ -537,6 +537,7 @@ const (
 	RuleUpgradeChanges   = "upgrade_changes"   // 模板或 provider 升级引出了资源变更
 	RuleStaleReference   = "stale_reference"   // 引用的下层栈输出在计划之后变过
 	RuleCascadeDelete    = "cascade_delete"    // 被销毁或替换的资源在云上有连带删除（提示，见 Cascade*）
+	RuleRevertDrift      = "revert_drift"      // 回滚计划：执行后带外改动会被声明覆盖（提示）
 )
 
 // 连带删除的类别（GuardFinding.Cascade 的取值）：这类资源被销毁时，云上会跟着一起没了的东西。

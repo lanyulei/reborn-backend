@@ -200,6 +200,35 @@ func (c *conn) selfCheck(ctx context.Context, version string) []k8scontract.Self
 // testTimeout 测试连接的总时长上限。
 const testTimeout = 15 * time.Second
 
+// Check implements biz.ClusterTester：校验一个已保存集群——走它注册的实际接入路径（直连或 Agent 隧道）
+// 探测版本并执行接入自检。不新建连接、不写任何状态：探测与自检都只读（/version 与 SelfSubjectAccessReview）。
+func (m *Manager) Check(ctx context.Context, clusterID string) k8scontract.ClusterTestResponse {
+	start := time.Now()
+	out := k8scontract.ClusterTestResponse{}
+	fail := func(msg string) k8scontract.ClusterTestResponse {
+		out.Error, out.DurationMS = msg, time.Since(start).Milliseconds()
+		return out
+	}
+	c, err := m.conn(clusterID)
+	if err != nil {
+		return fail(biz.AuditErrorText(err))
+	}
+	tctx, cancel := context.WithTimeout(ctx, testTimeout)
+	defer cancel()
+	info, err := c.probe(tctx)
+	if err != nil {
+		return fail(err.Error())
+	}
+	out.Version = info.Version
+	out.Checks = c.selfCheck(tctx, info.Version)
+	out.OK = biz.FailedChecks(out.Checks) == ""
+	if !out.OK {
+		out.Error = "access self-check failed"
+	}
+	out.DurationMS = time.Since(start).Milliseconds()
+	return out
+}
+
 // Test implements biz.ClusterTester：按未保存的直连配置实际连接一次并执行接入自检。
 // 用完即弃：不登记连接、不建缓存。
 func (m *Manager) Test(ctx context.Context, req k8scontract.ClusterTestRequest) k8scontract.ClusterTestResponse {

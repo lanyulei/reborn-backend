@@ -294,3 +294,71 @@ func TestRestorePendingNotice(t *testing.T) {
 		t.Fatalf("notice = %+v payload = %+v", n, p)
 	}
 }
+
+func TestConfigCheckSettings(t *testing.T) {
+	def, err := NewConfig(Config{})
+	if err != nil || def.CheckInterval != time.Hour || def.CheckOff || def.CheckMaxQueued != 20 || def.OrphanGrace != 30*time.Minute {
+		t.Fatalf("defaults = %+v, %v", def, err)
+	}
+	off, err := NewConfig(Config{CheckOff: true})
+	if err != nil || !off.CheckOff {
+		t.Fatalf("check off = %+v, %v", off, err)
+	}
+	for name, c := range map[string]Config{
+		"interval too short": {CheckInterval: time.Minute},
+		"interval too long":  {CheckInterval: 31 * 24 * time.Hour},
+		"queue cap too big":  {CheckMaxQueued: 1001},
+		"grace too short":    {OrphanGrace: time.Second},
+		"grace too long":     {OrphanGrace: 25 * time.Hour},
+	} {
+		if _, err := NewConfig(c); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// 平台创建、却不在状态里的资源算不算孤儿。
+func TestOrphanCertainty(t *testing.T) {
+	run := func(kind, status string) *Run { return &Run{Kind: kind, Status: status} }
+	for _, c := range []struct {
+		name         string
+		run          *Run
+		appliedLater bool
+		stack        string
+		want         string
+	}{
+		{"run succeeded: state is complete, the resource was replaced or removed", run(pc.RunApply, pc.RunSucceeded), false, pc.StackSynced, ""},
+		{"run canceled before it started", run(pc.RunApply, pc.RunCanceled), false, pc.StackSynced, ""},
+		{"not an apply run", run(pc.RunCheck, pc.RunFailed), false, pc.StackSynced, ""},
+		{"failed run, nothing applied since", run(pc.RunApply, pc.RunFailed), false, pc.StackPartial, pc.CertaintyConfirmed},
+		{"unknown run, nothing applied since", run(pc.RunApply, pc.RunUnknown), false, pc.StackNeedsCheck, pc.CertaintyConfirmed},
+		{"failed run, applied again later", run(pc.RunApply, pc.RunFailed), true, pc.StackSynced, pc.CertaintySuspected},
+		{"failed run, stack destroyed", run(pc.RunApply, pc.RunFailed), false, pc.StackDestroyed, pc.CertaintySuspected},
+	} {
+		if got := orphanCertainty(c.run, c.appliedLater, c.stack); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// 回滚计划：只有计划类运行可以带回滚标记、只在漂移待处理的栈上提交；派发时漂移待处理的栈只放行回滚计划。
+func TestRevertRules(t *testing.T) {
+	stack := func(status string) *Stack {
+		return &Stack{ID: "s", TemplateID: "tpl", Status: status, StateSerial: 3, RecoveryEpoch: 1}
+	}
+	facts := func(kind, status string, revert bool) submitFacts {
+		return submitFacts{Kind: kind, Revert: revert, Stack: stack(status), Epoch: 1, RevisionStackID: "s", VersionTemplateID: "tpl"}
+	}
+	if err := checkSubmit(facts(pc.RunPlan, pc.StackDrifted, true)); err != nil {
+		t.Errorf("revert plan on a drifted stack: %v", err)
+	}
+	if err := checkSubmit(facts(pc.RunPlan, pc.StackDrifted, false)); !kerrIs(err, ErrStackState) {
+		t.Errorf("ordinary plan on a drifted stack: %v, want ErrStackState", err)
+	}
+	if err := checkSubmit(facts(pc.RunPlan, pc.StackSynced, true)); !kerrIs(err, ErrStackState) {
+		t.Errorf("revert plan on a synced stack: %v, want ErrStackState", err)
+	}
+	if err := checkSubmit(facts(pc.RunCheck, pc.StackDrifted, true)); !kerrIs(err, ErrInvalid) {
+		t.Errorf("revert flag on a check run: %v, want ErrInvalid", err)
+	}
+}

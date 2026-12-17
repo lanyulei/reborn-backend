@@ -19,6 +19,12 @@ type Account struct {
 	PauseReason            string
 	Version                int32
 	CreateTime, UpdateTime time.Time
+	// AuditEnabled 是否拉取这个云账号的操作审计日志；AuditIdentities 登记的自动化身份（它们对受管资源的写操作
+	// 只触发一次只读核对，不直接算带外变更）。
+	AuditEnabled    bool
+	AuditIdentities []pc.AuditIdentity
+	// CmdbSourceID 对应的资源管理云采集源：执行完成后触发它同步一次。空 = 不触发。
+	CmdbSourceID string
 }
 
 // AccountInput 新建 / 编辑云账号的输入。ReadEnv / WriteEnv 为环境变量名到取值；空 = 编辑时保留原值。
@@ -31,6 +37,10 @@ type AccountInput struct {
 	MaxConcurrency int32
 	Paused         bool
 	PauseReason    string
+	// 操作审计与资源管理的关联（见 Account）。
+	AuditEnabled    bool
+	AuditIdentities []pc.AuditIdentity
+	CmdbSourceID    string
 }
 
 // AccountSecrets 两份凭据的密文；nil = 保留原值（仅编辑）。
@@ -102,6 +112,9 @@ type Stack struct {
 	RecoveryPending bool
 	// ProjectID 归属的交付项目；空 = 没有归属项目（有菜单权限即可见、可改）。ProjectName 是它的名称（回显用）。
 	ProjectID, ProjectName string
+	// CheckRequestTime 事件请求核对的时间（nil = 没有请求）；CheckRequestCause 起因（cmdb / audit / drift_closed）。
+	CheckRequestTime  *time.Time
+	CheckRequestCause string
 }
 
 // StackChange 一次批量写入里状态发生变化的栈。
@@ -150,11 +163,15 @@ type StackPatch struct {
 	// CheckedNow 把 last_check_time 置为数据库当前时间。
 	CheckedNow    bool
 	RecoveryEpoch *int32
+	// Tier 改档位（严格档的栈上出现人工写操作时自动降为标准档）。
+	Tier *string
+	// ClearCheckRequest 清掉「请求核对」的标记（核对已提交）。
+	ClearCheckRequest bool
 }
 
 func (p StackPatch) empty() bool {
 	return p.Status == nil && p.ActiveRun == nil && p.ActivePlan == nil && p.UnknownRun == nil && p.CurrentRevision == nil &&
-		!p.CheckedNow && p.RecoveryEpoch == nil
+		!p.CheckedNow && p.RecoveryEpoch == nil && p.Tier == nil && !p.ClearCheckRequest
 }
 
 // Revision 修订：一次输入的不可变快照。敏感变量只有名字。
@@ -234,6 +251,9 @@ type Run struct {
 	StartTime, FinishTime, SettleTime *time.Time
 	// ProjectID 所属栈归属的交付项目（空 = 没有归属项目）：数据范围判定用。
 	ProjectID string
+	// Revert 计划类：回滚带外变更。Trigger 触发来源（pc.Trigger*）；建单时为空 = 人提交。
+	Revert  bool
+	Trigger string
 }
 
 // RunFilter 运行列表的筛选条件。
@@ -287,6 +307,10 @@ type Plan struct {
 	ProjectID string
 	// Dependents 计划的输出变更影响到的上层栈（只列用户可见的）；仅 Get 填。
 	Dependents []ReferenceTo
+	// Revert 回滚计划：栈处于漂移待处理时也可以执行。Drift 是它要覆盖的带外改动（列表里为 nil），DriftDigest 是其摘要。
+	Revert      bool
+	Drift       *pc.ChangeSet
+	DriftDigest string
 }
 
 // PlanFilter 计划列表的筛选条件。

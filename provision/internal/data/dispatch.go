@@ -104,7 +104,7 @@ func lockCandidate(ctx context.Context, tx pgx.Tx, skip []string) (*biz.Candidat
 	run := &c.Run
 	err := tx.QueryRow(ctx, `
 		SELECT r.id::text, r.stack_id::text, r.account_id::text, r.revision_id::text, COALESCE(r.plan_id::text, ''),
-		       r.kind, r.destroy, r.base_serial, r.recovery_epoch, r.timeout_s
+		       r.kind, r.destroy, r.base_serial, r.recovery_epoch, r.timeout_s, r.revert
 		FROM provision_run r
 		JOIN provision_account a ON a.id = r.account_id
 		JOIN provision_stack s ON s.id = r.stack_id
@@ -122,7 +122,7 @@ func lockCandidate(ctx context.Context, tx pgx.Tx, skip []string) (*biz.Candidat
 		FOR UPDATE OF r SKIP LOCKED`,
 		dbx.TextArray(skip), runKinds(provisioncontract.RunWritesCloud), runKinds(provisioncontract.RunWritesState),
 	).Scan(&run.ID, &run.StackID, &run.AccountID, &run.RevisionID, &run.PlanID,
-		&run.Kind, &run.Destroy, &run.BaseSerial, &run.RecoveryEpoch, &run.TimeoutS)
+		&run.Kind, &run.Destroy, &run.BaseSerial, &run.RecoveryEpoch, &run.TimeoutS, &run.Revert)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -202,7 +202,34 @@ func loadMaterials(ctx context.Context, tx pgx.Tx, c *biz.Candidate) (*biz.Mater
 	if m.Sources, err = loadSources(ctx, tx, rev.Refs); err != nil {
 		return nil, err
 	}
+	if m.Waivers, err = loadWaivers(ctx, tx, c.Run.StackID); err != nil {
+		return nil, err
+	}
 	return m, nil
+}
+
+// loadWaivers 栈上登记的豁免：一行一个属性，按地址归并（地址与属性都升序）。至多 MaxWaivers × MaxWaiverAttributes 行。
+func loadWaivers(ctx context.Context, tx pgx.Tx, stackID string) ([]provisioncontract.Waiver, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT address, attribute FROM provision_waiver WHERE stack_id = $1
+		ORDER BY address, attribute LIMIT $2`, stackID, provisioncontract.MaxWaivers*provisioncontract.MaxWaiverAttributes)
+	if err != nil {
+		return nil, fmt.Errorf("read waivers: %w", err)
+	}
+	defer rows.Close()
+	var out []provisioncontract.Waiver
+	for rows.Next() {
+		var addr, attr string
+		if err := rows.Scan(&addr, &attr); err != nil {
+			return nil, fmt.Errorf("scan waiver: %w", err)
+		}
+		if n := len(out); n > 0 && out[n-1].Address == addr {
+			out[n-1].Attributes = append(out[n-1].Attributes, attr)
+			continue
+		}
+		out = append(out, provisioncontract.Waiver{Address: addr, Attributes: []string{attr}})
+	}
+	return out, rows.Err()
 }
 
 // loadPlan 读执行类运行要执行的计划与它的计划文件（挂在生成它的计划类运行上）；计划不存在返回 nil。
@@ -215,11 +242,11 @@ func loadPlan(ctx context.Context, tx pgx.Tx, run *biz.QueuedRun) (*biz.PlanMate
 	)
 	err := tx.QueryRow(ctx, `
 		SELECT p.id::text, p.status, COALESCE(p.apply_run_id::text, ''), p.recovery_epoch, p.changeset_digest,
-		       b.sha256, b.size::bigint, b.content
+		       COALESCE(p.drift_digest, ''), b.sha256, b.size::bigint, b.content
 		FROM provision_plan p
 		LEFT JOIN provision_run_blob b ON b.run_id = p.run_id AND b.kind = `+quote(blobPlanFile)+`
 		WHERE p.id = $1 AND p.stack_id = $2`, run.PlanID, run.StackID,
-	).Scan(&p.ID, &p.Status, &p.ApplyRunID, &p.RecoveryEpoch, &p.ChangeSetDigest, &sum, &size, &content)
+	).Scan(&p.ID, &p.Status, &p.ApplyRunID, &p.RecoveryEpoch, &p.ChangeSetDigest, &p.DriftDigest, &sum, &size, &content)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

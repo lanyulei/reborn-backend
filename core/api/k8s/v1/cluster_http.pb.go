@@ -17,6 +17,7 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationK8SClusterServiceCheckCluster = "/k8s.v1.K8sClusterService/CheckCluster"
 const OperationK8SClusterServiceCreateCluster = "/k8s.v1.K8sClusterService/CreateCluster"
 const OperationK8SClusterServiceDeleteCluster = "/k8s.v1.K8sClusterService/DeleteCluster"
 const OperationK8SClusterServiceGetCluster = "/k8s.v1.K8sClusterService/GetCluster"
@@ -30,6 +31,8 @@ const OperationK8SClusterServiceTestCluster = "/k8s.v1.K8sClusterService/TestClu
 const OperationK8SClusterServiceUpdateCluster = "/k8s.v1.K8sClusterService/UpdateCluster"
 
 type K8SClusterServiceHTTPServer interface {
+	// CheckCluster CheckCluster 立即校验一个已保存集群的连通性：走该集群实际接入路径（直连或 Agent 隧道）探测版本并执行接入自检。
+	CheckCluster(context.Context, *CheckClusterRequest) (*TestClusterResponse, error)
 	// CreateCluster CreateCluster 登记集群。名称重复返回 409 K8S_CLUSTER_NAME_EXISTS。
 	CreateCluster(context.Context, *CreateClusterRequest) (*CreateClusterResponse, error)
 	// DeleteCluster DeleteCluster 移除集群：只删除平台侧的登记、授权与令牌，不动集群内的任何资源；审计记录保留。
@@ -64,6 +67,7 @@ func RegisterK8SClusterServiceHTTPServer(s *http.Server, srv K8SClusterServiceHT
 	r.Handle("DELETE", "/api/v1/k8s/cluster/{id}", _K8SClusterService_DeleteCluster0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/k8s/cluster:parse-kubeconfig", _K8SClusterService_ParseKubeconfig0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/k8s/cluster:test", _K8SClusterService_TestCluster0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/k8s/cluster/{id}:check", _K8SClusterService_CheckCluster0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/k8s/cluster/{id}:agent-install", _K8SClusterService_InstallAgent0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/k8s/cluster/{id}:agent-revoke", _K8SClusterService_RevokeAgent0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/k8s/cluster/{id}:terminal", _K8SClusterService_OpenClusterTerminal0_HTTP_Handler(srv))
@@ -212,6 +216,28 @@ func _K8SClusterService_TestCluster0_HTTP_Handler(srv K8SClusterServiceHTTPServe
 	}
 }
 
+func _K8SClusterService_CheckCluster0_HTTP_Handler(srv K8SClusterServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CheckClusterRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationK8SClusterServiceCheckCluster)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CheckCluster(ctx, req.(*CheckClusterRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*TestClusterResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _K8SClusterService_InstallAgent0_HTTP_Handler(srv K8SClusterServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in InstallAgentRequest
@@ -298,6 +324,8 @@ func _K8SClusterService_ListClusterOptions0_HTTP_Handler(srv K8SClusterServiceHT
 }
 
 type K8SClusterServiceHTTPClient interface {
+	// CheckCluster CheckCluster 立即校验一个已保存集群的连通性：走该集群实际接入路径（直连或 Agent 隧道）探测版本并执行接入自检。
+	CheckCluster(ctx context.Context, req *CheckClusterRequest, opts ...http.CallOption) (rsp *TestClusterResponse, err error)
 	// CreateCluster CreateCluster 登记集群。名称重复返回 409 K8S_CLUSTER_NAME_EXISTS。
 	CreateCluster(ctx context.Context, req *CreateClusterRequest, opts ...http.CallOption) (rsp *CreateClusterResponse, err error)
 	// DeleteCluster DeleteCluster 移除集群：只删除平台侧的登记、授权与令牌，不动集群内的任何资源；审计记录保留。
@@ -329,6 +357,24 @@ type K8SClusterServiceHTTPClientImpl struct {
 
 func NewK8SClusterServiceHTTPClient(client *http.Client) K8SClusterServiceHTTPClient {
 	return &K8SClusterServiceHTTPClientImpl{client}
+}
+
+// CheckCluster CheckCluster 立即校验一个已保存集群的连通性：走该集群实际接入路径（直连或 Agent 隧道）探测版本并执行接入自检。
+func (c *K8SClusterServiceHTTPClientImpl) CheckCluster(ctx context.Context, in *CheckClusterRequest, opts ...http.CallOption) (*TestClusterResponse, error) {
+	var out TestClusterResponse
+	pattern := "/api/v1/k8s/cluster/{id}:check"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationK8SClusterServiceCheckCluster),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // CreateCluster CreateCluster 登记集群。名称重复返回 409 K8S_CLUSTER_NAME_EXISTS。

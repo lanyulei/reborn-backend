@@ -185,6 +185,7 @@ var Files = []protoreflect.FileDescriptor{
 	provisionv1.File_provision_v1_run_proto,
 	provisionv1.File_provision_v1_plan_proto,
 	provisionv1.File_provision_v1_control_proto,
+	provisionv1.File_provision_v1_drift_proto,
 }
 
 // Entry 一个接口操作。

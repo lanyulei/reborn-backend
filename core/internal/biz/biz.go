@@ -53,8 +53,9 @@ var ProviderSet = wire.NewSet(
 	// 审计中心的统一变更记录：模块清单在 audit_modules.go 汇总（单向依赖 audit ← 各域的模块声明）。
 	bizaudit.ProviderSet,
 	NewAuditModules,
-	// 系统状态页：AI 数据面探测与配置开关（system_adapters_aiplane.go）。
+	// 系统状态页：AI / 日志链路数据面探测与配置开关（system_adapters_aiplane.go / system_adapters_telemetry.go）。
 	NewAIPlaneProbe,
+	NewTelemetryPlaneProbe,
 	NewStatusSettings,
 	NewCmdbPluginCatalog,
 	NewNotifyPluginCatalog,
@@ -197,6 +198,8 @@ var ProviderSet = wire.NewSet(
 	NewProvisionProjectDirectory,
 	NewProvisionNotifier,
 	NewProvisionApprovers,
+	NewProvisionInventory,
+	NewCmdbManagedLookup,
 	NewProvisionSiteURL,
 	NewCicdProjectUsage,
 	NewCmdbEnvPolicy,

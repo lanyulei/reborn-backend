@@ -118,6 +118,15 @@ func (s *InternalService) serveOp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.ops.TestCluster(r.Context(), req))
 		return
 	}
+	if op == k8scontract.OpClusterCheck {
+		var req k8scontract.ClusterCheckRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			s.writeError(w, biz.ErrInvalid("malformed request body"))
+			return
+		}
+		writeJSON(w, http.StatusOK, s.ops.CheckCluster(r.Context(), req))
+		return
+	}
 	if k8scontract.HelmClusterless(op) {
 		resp, err := s.ops.CallGlobal(r.Context(), id, op, body)
 		if err != nil {

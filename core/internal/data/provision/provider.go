@@ -45,6 +45,10 @@ var ProviderSet = wire.NewSet(
 	NewPendingStateRepo, wire.Bind(new(biz.PendingStateRepo), new(*pendingStateRepo)),
 	NewStateRestoreRepo, wire.Bind(new(biz.StateRestoreRepo), new(*stateRestoreRepo)),
 	NewRunnerRepo, wire.Bind(new(biz.RunnerRepo), new(*runnerRepo)),
+	NewDriftRepo, wire.Bind(new(biz.DriftRepo), new(*driftRepo)),
+	NewResolutionRepo, wire.Bind(new(biz.ResolutionRepo), new(*resolutionRepo)),
+	NewWaiverRepo, wire.Bind(new(biz.WaiverRepo), new(*waiverRepo)),
+	NewAuditEventRepo, wire.Bind(new(biz.AuditEventRepo), new(*auditEventRepo)),
 	NewSealer, wire.Bind(new(biz.Sealer), new(*Sealer)),
 )
 

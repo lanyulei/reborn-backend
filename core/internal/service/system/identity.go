@@ -70,6 +70,7 @@ func (s *IdentityProviderService) CreateIdentityProvider(ctx context.Context, re
 	p, err := s.uc.Create(ctx, biz.IdentityProviderInput{
 		Code: req.GetCode(), Name: req.GetName(), Type: req.GetType(), Sort: req.GetSort(),
 		AutoCreate: req.GetAutoCreate(), MatchEmail: req.GetMatchEmail(), Config: fromProtoIdentityConfig(req.GetConfig()), Secret: req.GetSecret(),
+		Enabled: req.GetEnabled(),
 	})
 	if err != nil {
 		return nil, err

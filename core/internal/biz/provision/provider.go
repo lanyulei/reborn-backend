@@ -7,4 +7,5 @@ var ProviderSet = wire.NewSet(
 	wire.Struct(new(Deps), "*"), NewKernel,
 	NewAccountUsecase, NewTemplateUsecase, NewStackUsecase, NewRunUsecase, NewPlanUsecase, NewPermitUsecase,
 	NewControlUsecase, NewPendingStateUsecase, NewStateRestoreUsecase, NewRunnerUsecase, NewSettleUsecase, NewLaunchUsecase, NewExpireUsecase,
+	NewDriftUsecase, NewCheckUsecase, NewAuditUsecase, NewManagedUsecase,
 )

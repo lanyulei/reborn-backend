@@ -27,6 +27,7 @@ var expectedQueues = []string{
 	"ticket-action", "ticket-sla", "incident-action", "incident-webhook", "monitor-action", "monitor-action-ai", "monitor-notify",
 	"monitor-engine-notify", "knowledge-ingest", "knowledge-index", "job-signal", "job-notify", "job-schedule", "k8s-change",
 	"oncall-remind", "event-relay", "cost-sync", "provision-settle", "provision-launch", "provision-expire",
+	"provision-check", "provision-audit",
 }
 
 // newSources 按 wire 的装配方式收集全部队列的自报。

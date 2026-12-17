@@ -69,6 +69,15 @@ service K8sClusterService {
     };
     option (system.v1.title) = "测试集群连接";
   }
+  // CheckCluster 立即校验一个已保存集群的连通性：走该集群实际接入路径（直连或 Agent 隧道）探测版本并执行接入自检。
+  rpc CheckCluster(CheckClusterRequest) returns (TestClusterResponse) {
+    option (system.v1.perm) = "k8s.cluster.check_cluster";
+    option (google.api.http) = {
+      post: "/api/v1/k8s/cluster/{id}:check"
+      body: "*"
+    };
+    option (system.v1.title) = "校验集群连通性";
+  }
   // InstallAgent 签发一次性的注册令牌并返回安装清单或命令；重复调用会作废之前未使用的注册令牌。
   rpc InstallAgent(InstallAgentRequest) returns (InstallAgentResponse) {
     option (system.v1.perm) = "k8s.cluster.install_agent";
@@ -379,6 +388,12 @@ message TestClusterResponse {
   string error = 4;
   // checks 接入自检明细。
   repeated SelfCheckItem checks = 5;
+}
+
+// CheckClusterRequest 校验已保存集群连通性请求。
+message CheckClusterRequest {
+  // id 集群唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
 }
 
 // InstallAgentRequest 生成 Agent 安装命令请求。

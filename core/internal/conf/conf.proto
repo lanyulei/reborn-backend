@@ -73,6 +73,15 @@ message Provision {
   // （设了标签但没带栈标签的同样拦截）。不配置取内置缺省；缺省清单里的类型名尚未逐个对照各 provider 的
   // 实际资源类型核实，上线前按所用 provider 的文档校对并在此覆盖。
   repeated string taggable_types = 11;
+  // check_interval 定时只读核对的周期：栈距上次核对超过它即由平台提交一次只读核对（只读凭据，不改任何资源），
+  // 用来发现带外变更。缺省 1h，范围 5 分钟到 30 天；显式配置为 0s 关闭定时核对（事件触发的核对不受影响）。
+  google.protobuf.Duration check_interval = 12;
+  // check_max_queued 平台自己发起、仍在排队的运行达到这么多个时暂不再提交新的核对，免得把执行节点的队列灌满、
+  // 挤占人提交的运行。缺省 20，范围 1 到 1000。
+  int32 check_max_queued = 13;
+  // orphan_grace 孤儿资源的宽限期：审计日志里平台身份创建的资源，在所属运行结束后过了这么久仍不在栈的状态里，
+  // 才登记为孤儿资源。缺省 30m，范围 1 分钟到 24 小时。
+  google.protobuf.Duration orphan_grace = 14;
 }
 
 // Cmdb 资源管理域配置；整段可省略。

@@ -239,6 +239,7 @@ func cleanResult(in provisioncontract.RunResult) provisioncontract.RunResult {
 		out.Violations = append(out.Violations, column(v, provisioncontract.MaxErrorLen))
 	}
 	out.ErrorCategory = column(in.ErrorCategory, maxCategoryLen)
+	out.WaiversDropped = column(in.WaiversDropped, provisioncontract.MaxErrorLen)
 	return out
 }
 

@@ -18,7 +18,9 @@ import (
 type submitFacts struct {
 	Kind    string
 	Destroy bool
-	Stack   *Stack
+	// Revert 回滚带外变更的计划：栈处于漂移待处理时提交。
+	Revert bool
+	Stack  *Stack
 	// Epoch 当前的恢复纪元。
 	Epoch int32
 	// RevisionStackID 所用修订所属的栈；VersionTemplateID 修订的模板版本所属的模板（仅计划类需要）。
@@ -35,6 +37,8 @@ func checkSubmit(f submitFacts) error {
 		return detail(ErrInvalid, "run kind %q cannot be submitted", f.Kind)
 	case f.Destroy && f.Kind != pc.RunPlan:
 		return detail(ErrInvalid, "only plan runs can be whole-stack destroy")
+	case f.Revert && (f.Kind != pc.RunPlan || f.Destroy):
+		return detail(ErrInvalid, "only an ordinary plan run can revert drift")
 	case s.Status == pc.StackDestroyed:
 		return detail(ErrStackState, "the stack has been destroyed")
 	case s.ActiveRunID != "":
@@ -45,7 +49,9 @@ func checkSubmit(f submitFacts) error {
 	switch f.Kind {
 	case pc.RunPlan:
 		switch {
-		case !pc.StackAllowsPlan(s.Status):
+		case f.Revert && s.Status != pc.StackDrifted:
+			return detail(ErrStackState, "the stack is %s; reverting is only available while it is drifted", s.Status)
+		case !f.Revert && !pc.StackAllowsPlan(s.Status):
 			return detail(ErrStackState, "the stack is %s; only a read-only check is allowed until it is resolved", s.Status)
 		case s.ActivePlanID != "":
 			return detail(ErrStackBusy, "the stack already has an open plan; withdraw it or wait for it to finish")
@@ -342,7 +348,8 @@ func decideLaunch(f launchFacts) launchDecision {
 		return launchDecision{Action: launchWait}
 	case s.ActiveRunID != "" || s.FenceWait > 0:
 		return launchDecision{Action: launchWait}
-	case !pc.StackAllowsPlan(s.Status):
+	case !pc.StackAllowsPlan(s.Status) && (!p.Revert || s.Status != pc.StackDrifted):
+		// 回滚计划就是在「漂移待处理」下执行的；其余状态（需要核对、已销毁）一样不行。
 		return void("栈的状态（" + s.Status + "）已不允许执行变更")
 	case s.StateSerial != p.BaseSerial:
 		return void("状态在计划之后变过")

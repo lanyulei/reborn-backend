@@ -29,6 +29,11 @@ type SelfCheck struct {
 	Message string `json:"message,omitempty"`
 }
 
+// ClusterCheckRequest 校验已保存集群的连通性：走该集群的实际接入路径（直连或 Agent 隧道）。
+type ClusterCheckRequest struct {
+	ClusterID string `json:"clusterId"`
+}
+
 // ---- 资源目录 ----
 
 // APIResourcesRequest 读取资源目录；Refresh 为 true 时跳过 5 分钟缓存。

@@ -137,6 +137,7 @@ func Catalog() []Payload {
 		ProvisionPlanPendingApproval{},
 		ProvisionPermitPendingApproval{},
 		ProvisionStateRestorePendingApproval{},
+		ProvisionDriftPendingApproval{},
 		ProvisionPlanVoided{},
 		ProvisionRunFailed{},
 		ProvisionStackStatus{Status: provisionStackNeedsCheck},

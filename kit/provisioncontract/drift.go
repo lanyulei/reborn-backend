@@ -299,3 +299,26 @@ func NormalizeAuditIdentities(ids []AuditIdentity) ([]AuditIdentity, error) {
 	}
 	return out, nil
 }
+
+// AuditKind 云账号的 provider 标识对应哪家云的操作审计接口（取值同 STS*）；不支持的返回空串。
+// provider 是展示用的自由标识，这里只认 OpenTofu provider 的名字与厂商的常用写法。
+func AuditKind(provider string) string {
+	switch provider {
+	case "alicloud", "aliyun":
+		return STSAliyun
+	case "tencentcloud", "tencent":
+		return STSTencent
+	}
+	return ""
+}
+
+// MaskAccessKey 访问密钥 ID 的打码形式：只留首尾各 4 位；不足 12 位的全部打码。
+func MaskAccessKey(id string) string {
+	if id == "" {
+		return ""
+	}
+	if len(id) < 12 {
+		return "****"
+	}
+	return id[:4] + "****" + id[len(id)-4:]
+}

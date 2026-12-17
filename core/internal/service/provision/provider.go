@@ -3,7 +3,7 @@
 // 明文只在登记与重置时返回一次。
 //
 // 每个 proto 服务一个类型：account.go（云账号、执行节点）、template.go、stack.go、run.go、
-// plan.go（计划、销毁许可）、control.go（全局控制、未采纳状态）。
+// plan.go（计划、销毁许可）、control.go（全局控制、未采纳状态）、drift.go（带外变更）。
 package service
 
 import (
@@ -17,7 +17,7 @@ import (
 // ProviderSet is 资源编排域 service providers。
 var ProviderSet = wire.NewSet(
 	NewAccountService, NewRunnerService, NewTemplateService, NewStackService, NewRunService, NewPlanService,
-	NewPermitService, NewControlService, NewPendingStateService,
+	NewPermitService, NewControlService, NewPendingStateService, NewDriftService,
 )
 
 // protoTime 可空时间 → proto 时间戳（nil 保持 nil）。

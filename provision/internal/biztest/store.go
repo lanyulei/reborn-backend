@@ -113,6 +113,7 @@ type Store struct {
 
 	now       time.Time
 	seq       int
+	waivers   map[string][]provisioncontract.Waiver
 	control   biz.Control
 	runners   map[string]*RunnerRow
 	accounts  map[string]*AccountRow
@@ -242,6 +243,16 @@ func (s *Store) AddTemplate(id string, t biz.TemplateVersion) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.templates[id] = &t
+}
+
+// SetWaivers 登记栈上的豁免（原样交给派发；不规范化，便于测试不合法的豁免）。
+func (s *Store) SetWaivers(stackID string, ws []provisioncontract.Waiver) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.waivers == nil {
+		s.waivers = map[string][]provisioncontract.Waiver{}
+	}
+	s.waivers[stackID] = ws
 }
 
 // AddPlan 登记一个计划；file 非 nil 时挂为生成它的运行的计划文件。
@@ -504,7 +515,7 @@ var errBroken = context.DeadlineExceeded
 
 // materials 读一条运行的组装材料。
 func (s *Store) materials(r *RunRow) *biz.Materials {
-	m := &biz.Materials{Revision: s.revisions[r.RevisionID], Sources: map[string]*biz.SourceState{}}
+	m := &biz.Materials{Revision: s.revisions[r.RevisionID], Sources: map[string]*biz.SourceState{}, Waivers: s.waivers[r.StackID]}
 	if m.Revision != nil {
 		m.Template = s.templates[m.Revision.TemplateVersionID]
 		var refs []provisioncontract.ReferenceSnapshot

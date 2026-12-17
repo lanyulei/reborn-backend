@@ -135,6 +135,7 @@ type ProvisionServices struct {
 	Permit       *provisionservice.PermitService
 	Control      *provisionservice.ControlService
 	PendingState *provisionservice.PendingStateService
+	Drift        *provisionservice.DriftService
 }
 
 // CostServices 成本管理域。
@@ -504,6 +505,7 @@ func NewHTTPServer(c *conf.Server, logger *slog.Logger, svc *Services, signer *b
 	provisionv1.RegisterProvisionPermitServiceHTTPServer(srv, svc.Provision.Permit)
 	provisionv1.RegisterProvisionControlServiceHTTPServer(srv, svc.Provision.Control)
 	provisionv1.RegisterProvisionPendingStateServiceHTTPServer(srv, svc.Provision.PendingState)
+	provisionv1.RegisterProvisionDriftServiceHTTPServer(srv, svc.Provision.Drift)
 	// 开放入口（webhook 验签 / API 触发）、作业日志跟随（SSE）与调试终端（WebSocket）不经生成代码绑定，见 cicd.go。
 	registerCicdOpen(srv, svc.Cicd.Open)
 	registerCicdStream(srv, svc.Cicd.Stream, logger)

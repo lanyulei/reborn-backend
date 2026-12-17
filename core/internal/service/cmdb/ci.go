@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/cmdb/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
+	systemservice "github.com/lanyulei/reborn/backend/core/internal/service/system"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/transport"
@@ -471,6 +472,15 @@ func (s *CmdbCIService) GetCI(ctx context.Context, req *v1.GetCIRequest) (*v1.Ge
 		return nil, err
 	}
 	resp := &v1.GetCIResponse{Ci: p}
+	if userID, uerr := systemservice.UserIDFromContext(ctx); uerr == nil {
+		managed, err := s.uc.ManagedBy(ctx, userID, ci)
+		if err != nil {
+			return nil, err
+		}
+		if managed != nil {
+			resp.Managed = &v1.CIManaged{StackId: managed.StackID, StackName: managed.StackName, Address: managed.Address}
+		}
+	}
 	for _, sm := range summaries {
 		resp.Relations = append(resp.Relations, &v1.RelationSummary{
 			RelationType: sm.RelationType, Direction: sm.Direction, Name: sm.Name, TargetModel: sm.TargetModel, Count: sm.Count,

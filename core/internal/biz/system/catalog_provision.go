@@ -13,6 +13,7 @@ const (
 	provisionControlSvc  = "/provision.v1.ProvisionControlService/"
 	provisionPendingSvc  = "/provision.v1.ProvisionPendingStateService/"
 	provisionRunnerSvc   = "/provision.v1.ProvisionRunnerService/"
+	provisionDriftSvc    = "/provision.v1.ProvisionDriftService/"
 )
 
 // catalogProvision 资源编排的菜单与元素。菜单码与前端路由对齐（provision.*）。
@@ -34,6 +35,10 @@ var catalogProvision = []MenuSpec{
 			provisionStackSvc + "ListProvisionStackResources",
 			provisionStackSvc + "ListProvisionStateVersions",
 			provisionStackSvc + "ListProvisionStateRestores",
+			// 带外变更页签：漂移项、处理申请、已豁免的属性。
+			provisionDriftSvc + "ListProvisionDrifts",
+			provisionDriftSvc + "ListProvisionDriftResolutions",
+			provisionDriftSvc + "ListProvisionWaivers",
 			provisionRunSvc + "ListProvisionRuns",
 			provisionRunSvc + "GetProvisionRun",
 			provisionRunSvc + "ListProvisionRunLogs",
@@ -103,6 +108,29 @@ var catalogProvision = []MenuSpec{
 					provisionStackSvc + "ApproveProvisionStateRestore",
 					provisionStackSvc + "RejectProvisionStateRestore",
 				},
+			},
+			// 带外变更的处理：申请与审批互相独立（审批人不得是申请人，由后端判定）。
+			{
+				Code: "provision.stack.resolve_drift",
+				Name: "申请处理带外变更",
+				// 采纳 / 回滚 / 豁免 / 关闭，以及撤回本人的申请。
+				Ops: []string{
+					provisionDriftSvc + "RequestProvisionDriftResolution",
+					provisionDriftSvc + "CancelProvisionDriftResolution",
+				},
+			},
+			{
+				Code: "provision.stack.review_drift",
+				Name: "审批带外变更的处理",
+				Ops: []string{
+					provisionDriftSvc + "ApproveProvisionDriftResolution",
+					provisionDriftSvc + "RejectProvisionDriftResolution",
+				},
+			},
+			{
+				Code: "provision.stack.remove_waiver",
+				Name: "取消属性豁免",
+				Ops:  []string{provisionDriftSvc + "RemoveProvisionWaiver"},
 			},
 		},
 	},
@@ -239,6 +267,7 @@ var catalogProvision = []MenuSpec{
 		DefaultOps: []string{
 			provisionAccountSvc + "ListProvisionAccounts",
 			provisionAccountSvc + "GetProvisionAccount",
+			provisionDriftSvc + "ListProvisionAuditCursors",
 			provisionControlSvc + "GetProvisionControl",
 		},
 		Elements: []ElementSpec{

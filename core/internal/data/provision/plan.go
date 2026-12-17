@@ -27,8 +27,8 @@ const (
 	p.changeset_digest::text, p.count_create, p.count_update, p.count_replace, p.count_delete, p.guard, p.elevated,
 	COALESCE(p.permit_id::text, ''), p.expire_time, p.expire_time <= now(), p.execute_after,
 	COALESCE(p.apply_run_id::text, ''), p.void_reason, p.recovery_epoch, COALESCE(p.creator::text, ''), p.version,
-	p.create_time, p.update_time, COALESCE(s.project_id::text, '')`
-	planColumns = planHead + `, p.changeset`
+	p.create_time, p.update_time, COALESCE(s.project_id::text, ''), p.revert, COALESCE(p.drift_digest::text, '')`
+	planColumns = planHead + `, p.changeset, p.drift`
 	planFrom    = `provision_plan p JOIN provision_stack s ON s.id = p.stack_id`
 )
 
@@ -37,20 +37,21 @@ func scanPlan(scan func(dest ...any) error, full bool) (*biz.Plan, error) {
 		p         biz.Plan
 		guard     dbx.JSON[[]pc.GuardFinding]
 		changeset dbx.JSON[*pc.ChangeSet]
+		drift     dbx.JSON[*pc.ChangeSet]
 	)
 	dest := []any{
 		&p.ID, &p.StackID, &p.StackName, &p.RevisionID, &p.RunID, &p.Status, &p.Destroy, &p.BaseSerial, &p.ChangeSetDigest,
 		&p.Counts.Create, &p.Counts.Update, &p.Counts.Replace, &p.Counts.Delete, &guard, &p.Elevated, &p.PermitID,
 		&p.ExpireTime, &p.Expired, &p.ExecuteAfter, &p.ApplyRunID, &p.VoidReason, &p.RecoveryEpoch, &p.Creator, &p.Version,
-		&p.CreateTime, &p.UpdateTime, &p.ProjectID,
+		&p.CreateTime, &p.UpdateTime, &p.ProjectID, &p.Revert, &p.DriftDigest,
 	}
 	if full {
-		dest = append(dest, &changeset)
+		dest = append(dest, &changeset, &drift)
 	}
 	if err := scan(dest...); err != nil {
 		return nil, err
 	}
-	p.Guard, p.ChangeSet = guard.V, changeset.V
+	p.Guard, p.ChangeSet, p.Drift = guard.V, changeset.V, drift.V
 	return &p, nil
 }
 
@@ -109,13 +110,13 @@ func (r *planRepo) Insert(ctx context.Context, tx txrun.Tx, p *biz.Plan) error {
 	_, err := tx.Exec(ctx,
 		`INSERT INTO provision_plan (id, stack_id, revision_id, run_id, status, destroy, base_serial, changeset,
 		   changeset_digest, count_create, count_update, count_replace, count_delete, guard, elevated, permit_id,
-		   expire_time, void_reason, recovery_epoch, creator)
+		   expire_time, void_reason, recovery_epoch, creator, revert, drift_digest, drift)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-		   now() + make_interval(secs => $17), $18, $19, $20)`,
+		   now() + make_interval(secs => $17), $18, $19, $20, $21, $22, $23)`,
 		p.ID, p.StackID, p.RevisionID, p.RunID, p.Status, p.Destroy, p.BaseSerial, dbx.JSON[*pc.ChangeSet]{V: changeset},
 		p.ChangeSetDigest, p.Counts.Create, p.Counts.Update, p.Counts.Replace, p.Counts.Delete,
 		dbx.JSON[[]pc.GuardFinding]{V: guard}, p.Elevated, dbx.NilIfEmpty(p.PermitID), p.TTL.Seconds(),
-		p.VoidReason, p.RecoveryEpoch, dbx.NilIfEmpty(p.Creator))
+		p.VoidReason, p.RecoveryEpoch, dbx.NilIfEmpty(p.Creator), p.Revert, dbx.NilIfEmpty(p.DriftDigest), jsonOrNull(p.Drift))
 	if dbx.IsUniqueViolation(err, "uk_provision_plan_run") {
 		return biz.ErrPlanState
 	}

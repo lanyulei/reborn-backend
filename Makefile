@@ -1,5 +1,5 @@
 # 全仓一键开发环境与自检（在 backend/ 执行）。各模块自己的 Makefile 仍负责各自的 gen / lint / test。
-#   make dev-up        起 PostgreSQL + NATS（docker compose），等就绪，跑迁移（开发库 + 集成测试库）
+#   make dev-up        起 NATS + 跑迁移；PG 端口已有 postgres 在听时沿用现有的，否则连同 compose 的 PostgreSQL 一起起
 #   make dev-run       前台起全部服务（SERVICES="core ai" 只起一部分；Ctrl-C 全部停）
 #   make dev-down      停掉基础设施（保留数据）；make dev-clean 连数据卷一起删
 #   make check-all     全部模块的 build + vet + lint + 单测
@@ -9,13 +9,12 @@
 # 环境变量取自 backend/.env（没有就用 .env.example 里的开发缺省值，见 scripts/dev-env.sh）。
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/docker-compose.dev.yml
-MODULES := kit core notify cmdb monitor job k8s ai telemetry provision
+MODULES := kit core notify cmdb monitor job k8s cicd ai telemetry provision
 
 .PHONY: dev-up dev-down dev-clean dev-run migrate test-db check-all integration deps-update help
 
 dev-up:
-	$(COMPOSE) up -d --wait
-	scripts/dev-env.sh migrate
+	scripts/dev-env.sh up
 
 dev-down:
 	$(COMPOSE) down

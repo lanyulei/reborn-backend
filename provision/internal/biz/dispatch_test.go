@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,6 +140,37 @@ func TestClaimApplyUsesWriteEnvAndPlan(t *testing.T) {
 	}
 	if task.Plan == nil || task.Plan.PlanID != planID || string(task.Plan.File) != "PLANFILE-BINARY-\x00\x01\x02" ||
 		task.Plan.FileSHA256 != sha(task.Plan.File) || len(task.Plan.ChangeSetDigest) != 64 {
+		t.Fatalf("plan = %+v", task.Plan)
+	}
+}
+
+// 回滚标记、豁免、回滚计划的差异摘要都要带到任务里；不合法的豁免整组不下发（多报差异，不让任务失败）。
+func TestClaimCarriesRevertWaiversAndDriftDigest(t *testing.T) {
+	e := newEnv(t)
+	e.store.SetWaivers(stackID, []provisioncontract.Waiver{
+		{Address: "x.b", Attributes: []string{"tags", "description"}}, {Address: "x.a", Attributes: []string{"tags"}},
+	})
+	id := e.queue(1, provisioncontract.RunPlan, func(r *biztest.RunRow) { r.Revert = true })
+	task := e.claim(id)
+	if !task.Revert || len(task.Waivers) != 2 || task.Waivers[0].Address != "x.a" ||
+		!reflect.DeepEqual(task.Waivers[1].Attributes, []string{"description", "tags"}) {
+		t.Fatalf("task revert = %v waivers = %+v", task.Revert, task.Waivers)
+	}
+	e.finish(task, provisioncontract.OutcomeDrifted)
+
+	// 只有计划类运行认回滚标记。
+	e = newEnv(t)
+	e.store.SetWaivers(stackID, []provisioncontract.Waiver{{Address: "module.m.x.a", Attributes: []string{"tags"}}})
+	id = e.queue(1, provisioncontract.RunCheck, func(r *biztest.RunRow) { r.Revert = true })
+	if task = e.claim(id); task.Revert || task.Waivers != nil {
+		t.Fatalf("check task revert = %v waivers = %+v", task.Revert, task.Waivers)
+	}
+
+	e = newEnv(t)
+	id = e.queue(1, provisioncontract.RunApply)
+	digest := strings.Repeat("ab", 32)
+	e.addPlan(id, changeSet(addr("a"), provisioncontract.ActionCreate), func(p *biztest.PlanRow, _ *biz.Blob) { p.DriftDigest = digest + "  " })
+	if task = e.claim(id); task.Plan == nil || task.Plan.DriftDigest != digest {
 		t.Fatalf("plan = %+v", task.Plan)
 	}
 }

@@ -265,6 +265,8 @@ message CreateIdentityProviderRequest {
   IdentityProviderConfig config = 7;
   // secret 密钥明文（客户端密钥 / 应用 Secret / LDAP 绑定口令）；服务端加密存储，永不返回。
   string secret = 8 [(buf.validate.field).string.max_len = 1024];
+  // enabled 是否启用；不传默认停用。
+  bool enabled = 9;
 }
 
 // CreateIdentityProviderResponse 新建身份源响应。

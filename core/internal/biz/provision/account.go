@@ -76,6 +76,18 @@ func normalizeAccount(in *AccountInput, create bool) error {
 			return err
 		}
 	}
+	ids, err := pc.NormalizeAuditIdentities(in.AuditIdentities)
+	if err != nil {
+		return detail(ErrInvalid, "%s", err.Error())
+	}
+	in.AuditIdentities = ids
+	in.CmdbSourceID = strings.TrimSpace(in.CmdbSourceID)
+	switch {
+	case in.AuditEnabled && pc.AuditKind(in.Provider) == "":
+		return detail(ErrInvalid, "the operation audit log is only supported for alicloud and tencentcloud accounts")
+	case in.CmdbSourceID != "" && !idgen.IsUUID(in.CmdbSourceID):
+		return detail(ErrInvalid, "cmdb_source_id must be a uuid")
+	}
 	for _, env := range []map[string]string{in.ReadEnv, in.WriteEnv} {
 		if len(env) > maxEnvEntries {
 			return detail(ErrInvalid, "at most %d environment variables per credential", maxEnvEntries)
@@ -160,7 +172,8 @@ func accountSnapshot(a *Account) map[string]any {
 	snap := map[string]any{
 		"name": a.Name, "provider": a.Provider, "description": a.Description,
 		"allow_production": a.AllowProduction, "max_concurrency": a.MaxConcurrency, "paused": a.Paused,
-		"pause_reason": a.PauseReason,
+		"pause_reason": a.PauseReason, "audit_enabled": a.AuditEnabled, "audit_identities": len(a.AuditIdentities),
+		"cmdb_source_id": a.CmdbSourceID,
 		// 签发配置不含密钥，逐项留痕；未配置时各项为空。
 		"write_sts_kind": "", "write_sts_role_arn": "", "write_sts_max_duration_seconds": int32(0), "write_sts_region": "",
 	}
@@ -175,6 +188,7 @@ func accountOf(id string, in AccountInput) *Account {
 	return &Account{
 		ID: id, Name: in.Name, Provider: in.Provider, Description: in.Description, WriteFenceable: in.WriteSTS != nil,
 		WriteSTS: in.WriteSTS, AllowProduction: in.AllowProduction, MaxConcurrency: in.MaxConcurrency, Paused: in.Paused, PauseReason: in.PauseReason,
+		AuditEnabled: in.AuditEnabled, AuditIdentities: in.AuditIdentities, CmdbSourceID: in.CmdbSourceID,
 	}
 }
 
@@ -189,6 +203,9 @@ func (uc *AccountUsecase) Create(ctx context.Context, userID string, in AccountI
 	}
 	id, err := idgen.NewID()
 	if err != nil {
+		return nil, err
+	}
+	if err := uc.checkCmdbSource(ctx, in.CmdbSourceID); err != nil {
 		return nil, err
 	}
 	a := accountOf(id, in)
@@ -223,6 +240,11 @@ func (uc *AccountUsecase) Update(ctx context.Context, userID, id string, in Acco
 		if err := stsNeedsKey(before, &in); err != nil {
 			return err
 		}
+		if in.CmdbSourceID != before.CmdbSourceID {
+			if err := uc.checkCmdbSource(ctx, in.CmdbSourceID); err != nil {
+				return err
+			}
+		}
 		if err := uc.k.Accounts.Update(ctx, tx, a, sec, version, userID); err != nil {
 			return err
 		}
@@ -240,6 +262,24 @@ func (uc *AccountUsecase) Update(ctx context.Context, userID, id string, in Acco
 		return nil, err
 	}
 	return uc.k.Accounts.Get(ctx, id)
+}
+
+// checkCmdbSource 关联的资源管理采集源要存在（没有装配资源管理的对接时不允许关联）。
+func (uc *AccountUsecase) checkCmdbSource(ctx context.Context, sourceID string) error {
+	if sourceID == "" {
+		return nil
+	}
+	if uc.k.Inventory == nil {
+		return detail(ErrInvalid, "linking a resource collection source is not available")
+	}
+	ok, err := uc.k.Inventory.SourceExists(ctx, sourceID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return detail(ErrInvalid, "the resource collection source does not exist")
+	}
+	return nil
 }
 
 // Delete 删除云账号：仍有栈在用时拒绝。

@@ -367,7 +367,11 @@ type ProvisionStack struct {
 	// project_id 归属的交付项目；没有归属项目为空（有菜单权限的人都能看到）。
 	ProjectId string `protobuf:"bytes,28,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// project_name 交付项目名称；没有归属项目或取不到为空。
-	ProjectName   string `protobuf:"bytes,29,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
+	ProjectName string `protobuf:"bytes,29,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
+	// check_request_time 有事件请求了只读核对而尚未提交时的请求时间；没有为空。
+	CheckRequestTime *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=check_request_time,json=checkRequestTime,proto3" json:"check_request_time,omitempty"`
+	// open_drifts 栈上待处理的漂移项数（核对读到的差异 + 外部写操作 + 孤儿资源，含疑似项）；仅 GetProvisionStack 返回。
+	OpenDrifts    int32 `protobuf:"varint,31,opt,name=open_drifts,json=openDrifts,proto3" json:"open_drifts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -603,6 +607,20 @@ func (x *ProvisionStack) GetProjectName() string {
 		return x.ProjectName
 	}
 	return ""
+}
+
+func (x *ProvisionStack) GetCheckRequestTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CheckRequestTime
+	}
+	return nil
+}
+
+func (x *ProvisionStack) GetOpenDrifts() int32 {
+	if x != nil {
+		return x.OpenDrifts
+	}
+	return 0
 }
 
 // ListProvisionStacksRequest 分页查询栈请求。
@@ -3198,7 +3216,7 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"createUser\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb2\b\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9d\t\n" +
 	"\x0eProvisionStack\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -3238,7 +3256,10 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\faccount_name\x18\x1b \x01(\tR\vaccountName\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x1c \x01(\tR\tprojectId\x12!\n" +
-	"\fproject_name\x18\x1d \x01(\tR\vprojectName\"\xd5\x03\n" +
+	"\fproject_name\x18\x1d \x01(\tR\vprojectName\x12H\n" +
+	"\x12check_request_time\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\x10checkRequestTime\x12\x1f\n" +
+	"\vopen_drifts\x18\x1f \x01(\x05R\n" +
+	"openDrifts\"\xd5\x03\n" +
 	"\x1aListProvisionStacksRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +
@@ -3555,73 +3576,74 @@ var file_provision_v1_stack_proto_depIdxs = []int32{
 	47, // 4: provision.v1.ProvisionStack.last_check_time:type_name -> google.protobuf.Timestamp
 	47, // 5: provision.v1.ProvisionStack.create_time:type_name -> google.protobuf.Timestamp
 	47, // 6: provision.v1.ProvisionStack.update_time:type_name -> google.protobuf.Timestamp
-	3,  // 7: provision.v1.ListProvisionStacksResponse.items:type_name -> provision.v1.ProvisionStack
-	3,  // 8: provision.v1.GetProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
-	2,  // 9: provision.v1.GetProvisionStackResponse.latest_revision:type_name -> provision.v1.ProvisionRevision
-	0,  // 10: provision.v1.GetProvisionStackResponse.references:type_name -> provision.v1.ProvisionReference
-	38, // 11: provision.v1.GetProvisionStackResponse.referenced_by:type_name -> provision.v1.ProvisionReferenceTo
-	43, // 12: provision.v1.CreateProvisionStackRequest.variables:type_name -> provision.v1.CreateProvisionStackRequest.VariablesEntry
-	44, // 13: provision.v1.CreateProvisionStackRequest.variables_secret:type_name -> provision.v1.CreateProvisionStackRequest.VariablesSecretEntry
-	0,  // 14: provision.v1.CreateProvisionStackRequest.references:type_name -> provision.v1.ProvisionReference
-	3,  // 15: provision.v1.CreateProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
-	2,  // 16: provision.v1.CreateProvisionStackResponse.revision:type_name -> provision.v1.ProvisionRevision
-	3,  // 17: provision.v1.UpdateProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
-	45, // 18: provision.v1.SaveProvisionRevisionRequest.variables:type_name -> provision.v1.SaveProvisionRevisionRequest.VariablesEntry
-	46, // 19: provision.v1.SaveProvisionRevisionRequest.variables_secret:type_name -> provision.v1.SaveProvisionRevisionRequest.VariablesSecretEntry
-	2,  // 20: provision.v1.SaveProvisionRevisionResponse.revision:type_name -> provision.v1.ProvisionRevision
-	2,  // 21: provision.v1.ListProvisionRevisionsResponse.items:type_name -> provision.v1.ProvisionRevision
-	0,  // 22: provision.v1.SetProvisionReferencesRequest.references:type_name -> provision.v1.ProvisionReference
-	0,  // 23: provision.v1.SetProvisionReferencesResponse.references:type_name -> provision.v1.ProvisionReference
-	47, // 24: provision.v1.ProvisionStackResource.update_time:type_name -> google.protobuf.Timestamp
-	20, // 25: provision.v1.ListProvisionStackResourcesResponse.items:type_name -> provision.v1.ProvisionStackResource
-	47, // 26: provision.v1.ProvisionStateVersion.create_time:type_name -> google.protobuf.Timestamp
-	23, // 27: provision.v1.ListProvisionStateVersionsResponse.items:type_name -> provision.v1.ProvisionStateVersion
-	47, // 28: provision.v1.ProvisionStateRestore.review_time:type_name -> google.protobuf.Timestamp
-	47, // 29: provision.v1.ProvisionStateRestore.create_time:type_name -> google.protobuf.Timestamp
-	47, // 30: provision.v1.ProvisionStateRestore.done_time:type_name -> google.protobuf.Timestamp
-	26, // 31: provision.v1.ListProvisionStateRestoresResponse.items:type_name -> provision.v1.ProvisionStateRestore
-	26, // 32: provision.v1.RequestProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
-	26, // 33: provision.v1.ApproveProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
-	26, // 34: provision.v1.RejectProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
-	35, // 35: provision.v1.GetProvisionStackOutputsResponse.outputs:type_name -> provision.v1.ProvisionOutput
-	41, // 36: provision.v1.ListProvisionProjectsResponse.items:type_name -> provision.v1.ProvisionProject
-	4,  // 37: provision.v1.ProvisionStackService.ListProvisionStacks:input_type -> provision.v1.ListProvisionStacksRequest
-	6,  // 38: provision.v1.ProvisionStackService.GetProvisionStack:input_type -> provision.v1.GetProvisionStackRequest
-	8,  // 39: provision.v1.ProvisionStackService.CreateProvisionStack:input_type -> provision.v1.CreateProvisionStackRequest
-	10, // 40: provision.v1.ProvisionStackService.UpdateProvisionStack:input_type -> provision.v1.UpdateProvisionStackRequest
-	12, // 41: provision.v1.ProvisionStackService.DeleteProvisionStack:input_type -> provision.v1.DeleteProvisionStackRequest
-	14, // 42: provision.v1.ProvisionStackService.SaveProvisionRevision:input_type -> provision.v1.SaveProvisionRevisionRequest
-	16, // 43: provision.v1.ProvisionStackService.ListProvisionRevisions:input_type -> provision.v1.ListProvisionRevisionsRequest
-	18, // 44: provision.v1.ProvisionStackService.SetProvisionReferences:input_type -> provision.v1.SetProvisionReferencesRequest
-	21, // 45: provision.v1.ProvisionStackService.ListProvisionStackResources:input_type -> provision.v1.ListProvisionStackResourcesRequest
-	24, // 46: provision.v1.ProvisionStackService.ListProvisionStateVersions:input_type -> provision.v1.ListProvisionStateVersionsRequest
-	27, // 47: provision.v1.ProvisionStackService.ListProvisionStateRestores:input_type -> provision.v1.ListProvisionStateRestoresRequest
-	29, // 48: provision.v1.ProvisionStackService.RequestProvisionStateRestore:input_type -> provision.v1.RequestProvisionStateRestoreRequest
-	31, // 49: provision.v1.ProvisionStackService.ApproveProvisionStateRestore:input_type -> provision.v1.ApproveProvisionStateRestoreRequest
-	33, // 50: provision.v1.ProvisionStackService.RejectProvisionStateRestore:input_type -> provision.v1.RejectProvisionStateRestoreRequest
-	36, // 51: provision.v1.ProvisionStackService.GetProvisionStackOutputs:input_type -> provision.v1.GetProvisionStackOutputsRequest
-	39, // 52: provision.v1.ProvisionStackService.ListProvisionProjects:input_type -> provision.v1.ListProvisionProjectsRequest
-	5,  // 53: provision.v1.ProvisionStackService.ListProvisionStacks:output_type -> provision.v1.ListProvisionStacksResponse
-	7,  // 54: provision.v1.ProvisionStackService.GetProvisionStack:output_type -> provision.v1.GetProvisionStackResponse
-	9,  // 55: provision.v1.ProvisionStackService.CreateProvisionStack:output_type -> provision.v1.CreateProvisionStackResponse
-	11, // 56: provision.v1.ProvisionStackService.UpdateProvisionStack:output_type -> provision.v1.UpdateProvisionStackResponse
-	13, // 57: provision.v1.ProvisionStackService.DeleteProvisionStack:output_type -> provision.v1.DeleteProvisionStackResponse
-	15, // 58: provision.v1.ProvisionStackService.SaveProvisionRevision:output_type -> provision.v1.SaveProvisionRevisionResponse
-	17, // 59: provision.v1.ProvisionStackService.ListProvisionRevisions:output_type -> provision.v1.ListProvisionRevisionsResponse
-	19, // 60: provision.v1.ProvisionStackService.SetProvisionReferences:output_type -> provision.v1.SetProvisionReferencesResponse
-	22, // 61: provision.v1.ProvisionStackService.ListProvisionStackResources:output_type -> provision.v1.ListProvisionStackResourcesResponse
-	25, // 62: provision.v1.ProvisionStackService.ListProvisionStateVersions:output_type -> provision.v1.ListProvisionStateVersionsResponse
-	28, // 63: provision.v1.ProvisionStackService.ListProvisionStateRestores:output_type -> provision.v1.ListProvisionStateRestoresResponse
-	30, // 64: provision.v1.ProvisionStackService.RequestProvisionStateRestore:output_type -> provision.v1.RequestProvisionStateRestoreResponse
-	32, // 65: provision.v1.ProvisionStackService.ApproveProvisionStateRestore:output_type -> provision.v1.ApproveProvisionStateRestoreResponse
-	34, // 66: provision.v1.ProvisionStackService.RejectProvisionStateRestore:output_type -> provision.v1.RejectProvisionStateRestoreResponse
-	37, // 67: provision.v1.ProvisionStackService.GetProvisionStackOutputs:output_type -> provision.v1.GetProvisionStackOutputsResponse
-	40, // 68: provision.v1.ProvisionStackService.ListProvisionProjects:output_type -> provision.v1.ListProvisionProjectsResponse
-	53, // [53:69] is the sub-list for method output_type
-	37, // [37:53] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	47, // 7: provision.v1.ProvisionStack.check_request_time:type_name -> google.protobuf.Timestamp
+	3,  // 8: provision.v1.ListProvisionStacksResponse.items:type_name -> provision.v1.ProvisionStack
+	3,  // 9: provision.v1.GetProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
+	2,  // 10: provision.v1.GetProvisionStackResponse.latest_revision:type_name -> provision.v1.ProvisionRevision
+	0,  // 11: provision.v1.GetProvisionStackResponse.references:type_name -> provision.v1.ProvisionReference
+	38, // 12: provision.v1.GetProvisionStackResponse.referenced_by:type_name -> provision.v1.ProvisionReferenceTo
+	43, // 13: provision.v1.CreateProvisionStackRequest.variables:type_name -> provision.v1.CreateProvisionStackRequest.VariablesEntry
+	44, // 14: provision.v1.CreateProvisionStackRequest.variables_secret:type_name -> provision.v1.CreateProvisionStackRequest.VariablesSecretEntry
+	0,  // 15: provision.v1.CreateProvisionStackRequest.references:type_name -> provision.v1.ProvisionReference
+	3,  // 16: provision.v1.CreateProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
+	2,  // 17: provision.v1.CreateProvisionStackResponse.revision:type_name -> provision.v1.ProvisionRevision
+	3,  // 18: provision.v1.UpdateProvisionStackResponse.stack:type_name -> provision.v1.ProvisionStack
+	45, // 19: provision.v1.SaveProvisionRevisionRequest.variables:type_name -> provision.v1.SaveProvisionRevisionRequest.VariablesEntry
+	46, // 20: provision.v1.SaveProvisionRevisionRequest.variables_secret:type_name -> provision.v1.SaveProvisionRevisionRequest.VariablesSecretEntry
+	2,  // 21: provision.v1.SaveProvisionRevisionResponse.revision:type_name -> provision.v1.ProvisionRevision
+	2,  // 22: provision.v1.ListProvisionRevisionsResponse.items:type_name -> provision.v1.ProvisionRevision
+	0,  // 23: provision.v1.SetProvisionReferencesRequest.references:type_name -> provision.v1.ProvisionReference
+	0,  // 24: provision.v1.SetProvisionReferencesResponse.references:type_name -> provision.v1.ProvisionReference
+	47, // 25: provision.v1.ProvisionStackResource.update_time:type_name -> google.protobuf.Timestamp
+	20, // 26: provision.v1.ListProvisionStackResourcesResponse.items:type_name -> provision.v1.ProvisionStackResource
+	47, // 27: provision.v1.ProvisionStateVersion.create_time:type_name -> google.protobuf.Timestamp
+	23, // 28: provision.v1.ListProvisionStateVersionsResponse.items:type_name -> provision.v1.ProvisionStateVersion
+	47, // 29: provision.v1.ProvisionStateRestore.review_time:type_name -> google.protobuf.Timestamp
+	47, // 30: provision.v1.ProvisionStateRestore.create_time:type_name -> google.protobuf.Timestamp
+	47, // 31: provision.v1.ProvisionStateRestore.done_time:type_name -> google.protobuf.Timestamp
+	26, // 32: provision.v1.ListProvisionStateRestoresResponse.items:type_name -> provision.v1.ProvisionStateRestore
+	26, // 33: provision.v1.RequestProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
+	26, // 34: provision.v1.ApproveProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
+	26, // 35: provision.v1.RejectProvisionStateRestoreResponse.restore:type_name -> provision.v1.ProvisionStateRestore
+	35, // 36: provision.v1.GetProvisionStackOutputsResponse.outputs:type_name -> provision.v1.ProvisionOutput
+	41, // 37: provision.v1.ListProvisionProjectsResponse.items:type_name -> provision.v1.ProvisionProject
+	4,  // 38: provision.v1.ProvisionStackService.ListProvisionStacks:input_type -> provision.v1.ListProvisionStacksRequest
+	6,  // 39: provision.v1.ProvisionStackService.GetProvisionStack:input_type -> provision.v1.GetProvisionStackRequest
+	8,  // 40: provision.v1.ProvisionStackService.CreateProvisionStack:input_type -> provision.v1.CreateProvisionStackRequest
+	10, // 41: provision.v1.ProvisionStackService.UpdateProvisionStack:input_type -> provision.v1.UpdateProvisionStackRequest
+	12, // 42: provision.v1.ProvisionStackService.DeleteProvisionStack:input_type -> provision.v1.DeleteProvisionStackRequest
+	14, // 43: provision.v1.ProvisionStackService.SaveProvisionRevision:input_type -> provision.v1.SaveProvisionRevisionRequest
+	16, // 44: provision.v1.ProvisionStackService.ListProvisionRevisions:input_type -> provision.v1.ListProvisionRevisionsRequest
+	18, // 45: provision.v1.ProvisionStackService.SetProvisionReferences:input_type -> provision.v1.SetProvisionReferencesRequest
+	21, // 46: provision.v1.ProvisionStackService.ListProvisionStackResources:input_type -> provision.v1.ListProvisionStackResourcesRequest
+	24, // 47: provision.v1.ProvisionStackService.ListProvisionStateVersions:input_type -> provision.v1.ListProvisionStateVersionsRequest
+	27, // 48: provision.v1.ProvisionStackService.ListProvisionStateRestores:input_type -> provision.v1.ListProvisionStateRestoresRequest
+	29, // 49: provision.v1.ProvisionStackService.RequestProvisionStateRestore:input_type -> provision.v1.RequestProvisionStateRestoreRequest
+	31, // 50: provision.v1.ProvisionStackService.ApproveProvisionStateRestore:input_type -> provision.v1.ApproveProvisionStateRestoreRequest
+	33, // 51: provision.v1.ProvisionStackService.RejectProvisionStateRestore:input_type -> provision.v1.RejectProvisionStateRestoreRequest
+	36, // 52: provision.v1.ProvisionStackService.GetProvisionStackOutputs:input_type -> provision.v1.GetProvisionStackOutputsRequest
+	39, // 53: provision.v1.ProvisionStackService.ListProvisionProjects:input_type -> provision.v1.ListProvisionProjectsRequest
+	5,  // 54: provision.v1.ProvisionStackService.ListProvisionStacks:output_type -> provision.v1.ListProvisionStacksResponse
+	7,  // 55: provision.v1.ProvisionStackService.GetProvisionStack:output_type -> provision.v1.GetProvisionStackResponse
+	9,  // 56: provision.v1.ProvisionStackService.CreateProvisionStack:output_type -> provision.v1.CreateProvisionStackResponse
+	11, // 57: provision.v1.ProvisionStackService.UpdateProvisionStack:output_type -> provision.v1.UpdateProvisionStackResponse
+	13, // 58: provision.v1.ProvisionStackService.DeleteProvisionStack:output_type -> provision.v1.DeleteProvisionStackResponse
+	15, // 59: provision.v1.ProvisionStackService.SaveProvisionRevision:output_type -> provision.v1.SaveProvisionRevisionResponse
+	17, // 60: provision.v1.ProvisionStackService.ListProvisionRevisions:output_type -> provision.v1.ListProvisionRevisionsResponse
+	19, // 61: provision.v1.ProvisionStackService.SetProvisionReferences:output_type -> provision.v1.SetProvisionReferencesResponse
+	22, // 62: provision.v1.ProvisionStackService.ListProvisionStackResources:output_type -> provision.v1.ListProvisionStackResourcesResponse
+	25, // 63: provision.v1.ProvisionStackService.ListProvisionStateVersions:output_type -> provision.v1.ListProvisionStateVersionsResponse
+	28, // 64: provision.v1.ProvisionStackService.ListProvisionStateRestores:output_type -> provision.v1.ListProvisionStateRestoresResponse
+	30, // 65: provision.v1.ProvisionStackService.RequestProvisionStateRestore:output_type -> provision.v1.RequestProvisionStateRestoreResponse
+	32, // 66: provision.v1.ProvisionStackService.ApproveProvisionStateRestore:output_type -> provision.v1.ApproveProvisionStateRestoreResponse
+	34, // 67: provision.v1.ProvisionStackService.RejectProvisionStateRestore:output_type -> provision.v1.RejectProvisionStateRestoreResponse
+	37, // 68: provision.v1.ProvisionStackService.GetProvisionStackOutputs:output_type -> provision.v1.GetProvisionStackOutputsResponse
+	40, // 69: provision.v1.ProvisionStackService.ListProvisionProjects:output_type -> provision.v1.ListProvisionProjectsResponse
+	54, // [54:70] is the sub-list for method output_type
+	38, // [38:54] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_stack_proto_init() }

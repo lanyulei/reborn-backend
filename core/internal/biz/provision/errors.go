@@ -45,6 +45,7 @@ var (
 	ErrPermitState       = errors.Conflict(v1.ErrorReason_PROVISION_PERMIT_STATE.String(), "the destroy permit status does not allow this operation")
 	ErrPendingStateState = errors.Conflict(v1.ErrorReason_PROVISION_PENDING_STATE_STATE.String(), "the pending state has already been reviewed")
 	ErrStateRestoreState = errors.Conflict(v1.ErrorReason_PROVISION_STATE_RESTORE_STATE.String(), "the state restore request status does not allow this operation")
+	ErrDriftState        = errors.Conflict(v1.ErrorReason_PROVISION_DRIFT_STATE.String(), "the drift item or its resolution does not allow this operation")
 	ErrConfirmMismatch   = errors.BadRequest(v1.ErrorReason_PROVISION_CONFIRM_MISMATCH.String(), "confirmation text does not match")
 	ErrForbidden         = errors.Forbidden(v1.ErrorReason_PROVISION_FORBIDDEN.String(), "you are not allowed to do this")
 )
@@ -59,3 +60,6 @@ func InUse(format string, args ...any) error { return detail(ErrInUse, format, a
 
 // Invalid 参数不合法（data 层在写事务内才能判定的情形，如引用的对象已不存在）。
 func Invalid(format string, args ...any) error { return detail(ErrInvalid, format, args...) }
+
+// DriftState 漂移项或处理申请的状态不允许这个操作（data 层在写事务内才能判定的情形）。
+func DriftState(format string, args ...any) error { return detail(ErrDriftState, format, args...) }

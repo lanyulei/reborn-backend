@@ -66,8 +66,18 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	}
 	restoreUsecase := biz.NewRestoreUsecase(stateRepo, cipher, metrics, logger)
 	housekeepUsecase := biz.NewHousekeepUsecase(runRepo, runRepo, metrics, logger)
+	auditRepo := data.NewAuditRepo(dataData)
+	auditClient := data.NewAuditClient()
+	auditUsecase := biz.NewAuditUsecase(auditRepo, auditRepo, auditClient, cipher, logger)
+	usecases := worker.Usecases{
+		Runners:   runnerUsecase,
+		States:    stateUsecase,
+		Restores:  restoreUsecase,
+		Housekeep: housekeepUsecase,
+		Audit:     auditUsecase,
+	}
 	locker := data.NewLocker(dataData)
-	set := worker.NewSet(engine, runnerUsecase, stateUsecase, restoreUsecase, housekeepUsecase, locker, metrics, logger)
+	set := worker.NewSet(engine, usecases, locker, metrics, logger)
 	runnerNode, err := server.NewRunner(v, runner, agentVersion, logger)
 	if err != nil {
 		cleanup2()

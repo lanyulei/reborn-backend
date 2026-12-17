@@ -336,3 +336,19 @@ func IsProvisionStateRestoreState(err error) bool {
 func ErrorProvisionStateRestoreState(format string, args ...interface{}) *errors.Error {
 	return errors.New(409, ErrorReason_PROVISION_STATE_RESTORE_STATE.String(), fmt.Sprintf(format, args...))
 }
+
+// PROVISION_DRIFT_STATE 漂移项或其处理申请当前的状态不允许这个操作（漂移项已处理或已消失、不适用这种处理方式、
+// 申请已处理过，或栈上已有未了结的处理申请），映射 HTTP 409。
+func IsProvisionDriftState(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PROVISION_DRIFT_STATE.String() && e.Code == 409
+}
+
+// PROVISION_DRIFT_STATE 漂移项或其处理申请当前的状态不允许这个操作（漂移项已处理或已消失、不适用这种处理方式、
+// 申请已处理过，或栈上已有未了结的处理申请），映射 HTTP 409。
+func ErrorProvisionDriftState(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_PROVISION_DRIFT_STATE.String(), fmt.Sprintf(format, args...))
+}

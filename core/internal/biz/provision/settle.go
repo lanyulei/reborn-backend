@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -33,6 +34,8 @@ func NewSettleUsecase(k *Kernel) *SettleUsecase { return &SettleUsecase{k: k} }
 type settleJob struct {
 	run *Run
 	ctl *Control
+	// syncs 本轮落账后要请求同步的资源管理采集源（执行成功的栈所用云账号关联的）；事务提交之后才发出。
+	syncs *[]string
 }
 
 // drain 用 kit/workq.Drain 逐行事务处理一个队列的通用装配：claim 在事务里领取一行（已对其栈行加锁），process
@@ -59,6 +62,27 @@ func drain[T any](ctx context.Context, k *Kernel, name string,
 
 // Run 落账一批已结束的运行，返回落账的条数。
 func (uc *SettleUsecase) Run(ctx context.Context) (int, error) {
+	var syncs []string
+	n, err := uc.drainRuns(ctx, &syncs)
+	uc.requestSyncs(ctx, syncs)
+	return n, err
+}
+
+// requestSyncs 执行成功之后请求对应的资源管理采集源同步一次，让新建的资源尽快出现在资源管理里。在落账事务提交
+// 之后做（不在持有栈行锁时去写别的域的表）；失败只记日志——采集源本来也会按周期同步。
+func (uc *SettleUsecase) requestSyncs(ctx context.Context, sources []string) {
+	if uc.k.Inventory == nil {
+		return
+	}
+	slices.Sort(sources)
+	for _, id := range slices.Compact(sources) {
+		if err := uc.k.Inventory.RequestSync(ctx, id); err != nil {
+			uc.k.Log.WarnContext(ctx, "provision-settle: request resource collection sync failed", "source", id, "error", err)
+		}
+	}
+}
+
+func (uc *SettleUsecase) drainRuns(ctx context.Context, syncs *[]string) (int, error) {
 	return drain(ctx, uc.k, "provision-settle",
 		func(ctx context.Context, tx txrun.Tx, exclude []string) (*settleJob, error) {
 			// 加锁顺序：控制行（共享）→ 栈行（ClaimUnsettled 里）。
@@ -70,7 +94,7 @@ func (uc *SettleUsecase) Run(ctx context.Context) (int, error) {
 			if err != nil || run == nil {
 				return nil, err
 			}
-			return &settleJob{run: run, ctl: ctl}, nil
+			return &settleJob{run: run, ctl: ctl, syncs: syncs}, nil
 		},
 		func(j *settleJob) string { return j.run.ID },
 		uc.settleOne)
@@ -107,7 +131,10 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 	}
 	res := settle(facts)
 
-	var patch StackPatch
+	var (
+		patch   StackPatch
+		created *Plan
+	)
 	if s.ActiveRunID == run.ID {
 		patch.ActiveRun = ptr("")
 	}
@@ -131,6 +158,7 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 		if err != nil {
 			return err
 		}
+		created = plan
 		if plan.Status == pc.PlanPending {
 			patch.ActivePlan = &plan.ID
 			// 通知有审批权的人（不含申请人）：与建计划同一事务。
@@ -143,7 +171,7 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 			}
 		}
 	case planNoChanges:
-		if _, err := uc.insertPlan(ctx, tx, s, run, &pc.ChangeSet{Resources: []pc.ResourceChange{}}, pc.PlanNoChanges, GuardResult{}, "", ""); err != nil {
+		if created, err = uc.insertPlan(ctx, tx, s, run, &pc.ChangeSet{Resources: []pc.ResourceChange{}}, pc.PlanNoChanges, GuardResult{}, "", ""); err != nil {
 			return err
 		}
 	}
@@ -163,6 +191,16 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 			patch.CurrentRevision = &applied.RevisionID
 		}
 	}
+	if run.Kind == pc.RunApply && run.Applied && uc.k.Inventory != nil {
+		// 这次执行改动过云上的资源（无论最后是否成功）：记下要同步的采集源。
+		acct, err := uc.k.Accounts.Get(ctx, s.AccountID)
+		if err != nil && !kerrIs(err, ErrNotFound) {
+			return err
+		}
+		if acct != nil && acct.CmdbSourceID != "" && j.syncs != nil {
+			*j.syncs = append(*j.syncs, acct.CmdbSourceID)
+		}
+	}
 	if res.FinalizeStates {
 		if err := uc.k.States.FinalizeRun(ctx, tx, s.ID, run.ID, s.StateSerial); err != nil {
 			return err
@@ -171,6 +209,20 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 	// 通知与落账同一事务：计划作废、运行失败、栈需要核对 / 出现漂移（设计 7.3、7.4）。
 	if err := uc.k.notifyAll(ctx, tx, settleNotices(uc.k.Site, s, run, res, applied)); err != nil {
 		return err
+	}
+	// 漂移项与处理申请随这次运行的结果更新；之后再看栈上是否还有必须由人处理的确认项——有就不放回「已同步」。
+	if err := uc.k.settleDrift(ctx, tx, s, settleDriftInput{
+		Run: run, Created: created, Applied: applied, ApplyPlanStatus: res.ApplyPlanStatus, VoidReason: res.VoidReason,
+	}); err != nil {
+		return err
+	}
+	held, err := uc.k.holdDrifted(ctx, s, res.StackStatus)
+	if err != nil {
+		return err
+	}
+	patch.Status = nil
+	if held != "" {
+		patch.Status = &held
 	}
 	return uc.k.patchStack(ctx, tx, s, patch, map[string]any{
 		"run_id": run.ID, "kind": run.Kind, "run_status": run.Status, "outcome": run.Outcome, "source": "system",
@@ -275,6 +327,25 @@ func (uc *SettleUsecase) insertPlanWithID(ctx context.Context, tx txrun.Tx, plan
 		Elevated: g.Elevated, PermitID: permitID, VoidReason: voidReason, RecoveryEpoch: run.RecoveryEpoch,
 		Creator: run.Creator, TTL: uc.k.Config.PlanTTL,
 	}
+	if run.Revert && !run.Drift.Empty() {
+		// 回滚计划：记下它要覆盖的带外改动与摘要。执行前核对读到的差异必须与摘要一致（执行节点比对）——
+		// 审批人批准的是「覆盖这些改动」，不是之后又冒出来的别的改动。
+		if err := run.Drift.Normalize(); err != nil {
+			return nil, fmt.Errorf("drift of run %s: %w", run.ID, err)
+		}
+		p.Revert, p.Drift = true, run.Drift
+		digest, err := run.Drift.Digest()
+		if err != nil {
+			return nil, err
+		}
+		p.DriftDigest = digest
+		if status == pc.PlanPending {
+			p.Guard = append(p.Guard, pc.GuardFinding{
+				Level: pc.GuardWarn, Rule: pc.RuleRevertDrift,
+				Detail: fmt.Sprintf("这是一份回滚计划：执行后 %d 个资源上的带外改动会被声明覆盖，请在「带外改动」里逐条确认", len(run.Drift.Resources)),
+			})
+		}
+	}
 	if err := uc.k.Plans.Insert(ctx, tx, p); err != nil {
 		return nil, err
 	}
@@ -282,6 +353,7 @@ func (uc *SettleUsecase) insertPlanWithID(ctx context.Context, tx txrun.Tx, plan
 		ObjectType: objPlan, ObjectID: planID, ObjectName: s.Name, Scope: s.ID, Action: actGuard,
 		Summary: "生成计划：" + status,
 		Detail: map[string]any{
+			"revert": p.Revert,
 			"run_id": run.ID, "status": status, "destroy": run.Destroy, "counts": p.Counts, "elevated": g.Elevated,
 			"findings": len(g.Findings), "permit_id": permitID, "void_reason": voidReason, "source": "system",
 		},

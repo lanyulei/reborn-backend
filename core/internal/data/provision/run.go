@@ -1,6 +1,7 @@
 package data
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,7 +26,8 @@ const (
 	r.kind, r.destroy, r.status, r.outcome, r.applied, r.error, r.result, COALESCE(r.changeset_digest::text, ''),
 	r.base_serial, r.recovery_epoch, r.timeout_s, COALESCE(r.creator::text, ''), r.stop_requested,
 	COALESCE(r.stop_user::text, ''), COALESCE(r.runner_id::text, ''), r.log_seq, r.event_seq, r.log_truncated,
-	COALESCE(r.executor_image, ''), r.create_time, r.start_time, r.finish_time, r.settle_time, COALESCE(s.project_id::text, '')`
+	COALESCE(r.executor_image, ''), r.create_time, r.start_time, r.finish_time, r.settle_time, COALESCE(s.project_id::text, ''),
+	r.revert, r.trigger`
 	runColumns = runHead + `, r.changeset, r.drift`
 	runFrom    = `provision_run r JOIN provision_stack s ON s.id = r.stack_id`
 )
@@ -44,7 +46,7 @@ func scanRun(scan func(dest ...any) error, full bool) (*biz.Run, error) {
 		&r.ID, &r.StackID, &r.StackName, &r.AccountID, &r.RevisionID, &r.PlanID, &r.Kind, &r.Destroy, &r.Status, &r.Outcome,
 		&r.Applied, &r.Error, &result, &r.ChangeSetDigest, &r.BaseSerial, &r.RecoveryEpoch, &r.TimeoutS, &r.Creator,
 		&r.StopRequested, &r.StopUser, &r.RunnerID, &r.LogSeq, &r.EventSeq, &r.LogTruncated, &r.ExecutorImage, &r.CreateTime,
-		&r.StartTime, &r.FinishTime, &r.SettleTime, &r.ProjectID,
+		&r.StartTime, &r.FinishTime, &r.SettleTime, &r.ProjectID, &r.Revert, &r.Trigger,
 	}
 	if full {
 		dest = append(dest, &changeset, &drift)
@@ -109,10 +111,10 @@ func (r *runRepo) Get(ctx context.Context, id string) (*biz.Run, error) {
 func (r *runRepo) Insert(ctx context.Context, tx txrun.Tx, run *biz.Run) error {
 	_, err := tx.Exec(ctx,
 		`INSERT INTO provision_run (id, stack_id, account_id, revision_id, plan_id, kind, destroy, status, base_serial,
-		   recovery_epoch, timeout_s, creator)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		   recovery_epoch, timeout_s, creator, revert, trigger)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 		run.ID, run.StackID, run.AccountID, run.RevisionID, dbx.NilIfEmpty(run.PlanID), run.Kind, run.Destroy, pc.RunQueued,
-		run.BaseSerial, run.RecoveryEpoch, run.TimeoutS, dbx.NilIfEmpty(run.Creator))
+		run.BaseSerial, run.RecoveryEpoch, run.TimeoutS, dbx.NilIfEmpty(run.Creator), run.Revert, cmp.Or(run.Trigger, pc.TriggerManual))
 	if err != nil {
 		return fmt.Errorf("insert provision run: %w", err)
 	}

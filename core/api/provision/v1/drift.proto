@@ -1,0 +1,396 @@
+syntax = "proto3";
+
+package provision.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "system/v1/annotations.proto";
+
+option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
+
+// ProvisionDriftService 带外变更（漂移）：漂移项、三种处理（采纳 / 回滚 / 豁免）与关闭、豁免、云操作审计日志的接入进度。
+//
+// 漂移项有三个来源：只读核对读到的差异、云操作审计日志里受管资源上的外部写操作、孤儿资源。只要栈上还有待处理的
+// 确认项，栈就保持「漂移待处理」，不能生成普通的变更计划。
+service ProvisionDriftService {
+  // ListProvisionDrifts 分页查询漂移项（只列有权限看到的栈的）；待处理的在前。
+  rpc ListProvisionDrifts(ListProvisionDriftsRequest) returns (ListProvisionDriftsResponse) {
+    option (system.v1.perm) = "provision.drift.list";
+    option (google.api.http) = {get: "/api/v1/provision/drift"};
+    option (system.v1.title) = "查询漂移项";
+  }
+  // ListProvisionDriftResolutions 分页查询漂移处理申请，新的在前。
+  rpc ListProvisionDriftResolutions(ListProvisionDriftResolutionsRequest) returns (ListProvisionDriftResolutionsResponse) {
+    option (system.v1.perm) = "provision.drift.list_resolutions";
+    option (google.api.http) = {get: "/api/v1/provision/drift-resolution"};
+    option (system.v1.title) = "查询漂移处理申请";
+  }
+  // RequestProvisionDriftResolution 申请处理栈上的带外变更。一个栈同一时刻至多一份未了结的申请。
+  //   adopt  采纳：另一人批准后，平台把状态改成云上的样子（声明不动，之后要保存跟上实际的修订并重新计划）；
+  //   revert 回滚：立刻生成一份让实际回到声明的计划，计划照常经守卫与审批后执行；
+  //   waive  豁免：逐条指定「属性被改」的漂移项，另一人批准后这些属性登记为允许带外修改，之后不再比较；
+  //   close  关闭：外部写操作、孤儿资源由人在平台之外处理后确认；确认项须另一人批准，疑似项直接关闭。
+  rpc RequestProvisionDriftResolution(RequestProvisionDriftResolutionRequest) returns (RequestProvisionDriftResolutionResponse) {
+    option (system.v1.perm) = "provision.drift.resolve";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/drift-resolution"
+      body: "*"
+    };
+    option (system.v1.title) = "申请处理带外变更";
+  }
+  // ApproveProvisionDriftResolution 批准漂移处理申请：申请人不能批准自己的。栈此刻有在途运行或在围栏等待期内时
+  // 返回 409，稍后再批。
+  rpc ApproveProvisionDriftResolution(ApproveProvisionDriftResolutionRequest) returns (ApproveProvisionDriftResolutionResponse) {
+    option (system.v1.perm) = "provision.drift.approve";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/drift-resolution/{id}:approve"
+      body: "*"
+    };
+    option (system.v1.title) = "批准漂移处理申请";
+  }
+  // RejectProvisionDriftResolution 驳回待审批的漂移处理申请。
+  rpc RejectProvisionDriftResolution(RejectProvisionDriftResolutionRequest) returns (RejectProvisionDriftResolutionResponse) {
+    option (system.v1.perm) = "provision.drift.reject";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/drift-resolution/{id}:reject"
+      body: "*"
+    };
+    option (system.v1.title) = "驳回漂移处理申请";
+  }
+  // CancelProvisionDriftResolution 取消自己提交的、仍待审批的漂移处理申请。
+  rpc CancelProvisionDriftResolution(CancelProvisionDriftResolutionRequest) returns (CancelProvisionDriftResolutionResponse) {
+    option (system.v1.perm) = "provision.drift.cancel";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/drift-resolution/{id}:cancel"
+      body: "*"
+    };
+    option (system.v1.title) = "取消漂移处理申请";
+  }
+  // ListProvisionWaivers 栈上登记的豁免（允许带外修改的属性）。
+  rpc ListProvisionWaivers(ListProvisionWaiversRequest) returns (ListProvisionWaiversResponse) {
+    option (system.v1.perm) = "provision.drift.list_waivers";
+    option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/waiver"};
+    option (system.v1.title) = "查询豁免";
+  }
+  // RemoveProvisionWaiver 删除一条豁免（收紧，不需要审批）：之后这个属性的带外修改又会被发现。
+  rpc RemoveProvisionWaiver(RemoveProvisionWaiverRequest) returns (RemoveProvisionWaiverResponse) {
+    option (system.v1.perm) = "provision.drift.remove_waiver";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/waiver:remove"
+      body: "*"
+    };
+    option (system.v1.title) = "删除豁免";
+  }
+  // ListProvisionAuditCursors 云账号各地域的操作审计日志拉取进度（最近一次拉取、失败原因）。
+  rpc ListProvisionAuditCursors(ListProvisionAuditCursorsRequest) returns (ListProvisionAuditCursorsResponse) {
+    option (system.v1.perm) = "provision.drift.audit_cursors";
+    option (google.api.http) = {get: "/api/v1/provision/account/{account_id}/audit-cursor"};
+    option (system.v1.title) = "查询审计日志接入进度";
+  }
+}
+
+// ProvisionDrift 一条漂移项。
+message ProvisionDrift {
+  // id 唯一标识。
+  string id = 1;
+  // stack_id 所属栈；stack_name 其名称。
+  string stack_id = 2;
+  string stack_name = 3;
+  // kind 种类：attribute=只读核对读到的差异 external_write=受管资源上非平台身份的写操作 orphan=孤儿资源。
+  string kind = 4;
+  // source 发现来源：check=只读核对 audit=云操作审计日志 cmdb=资源管理的云采集。
+  string source = 5;
+  // certainty 确定程度：confirmed=确认（未处理时栈保持漂移待处理） suspected=疑似（只提示）。
+  string certainty = 6;
+  // status 状态：open=待处理 resolved=已处理（采纳或回滚） waived=已豁免 closed=已关闭 cleared=已消失（之后的核对不再读到）。
+  string status = 7;
+  // address 资源实例的地址；孤儿资源与外部写操作为空。
+  string address = 8;
+  // resource_type 资源类型。
+  string resource_type = 9;
+  // external_id 云上的资源标识。
+  string external_id = 10;
+  // action 属性差异的动作：update=属性被改 delete=资源被带外删除；其它种类为空。
+  string action = 11;
+  // attributes 被改动的顶层属性名（属性差异且 action=update 时）。
+  repeated string attributes = 12;
+  // detail 补充信息（JSON 对象文本）：外部写操作与孤儿资源是审计事件的摘要（事件名、身份、时间、来源地址、
+  // 打码后的请求参数），不含凭据。
+  string detail = 13;
+  // run_id 最近一次读到这条差异的运行；没有为空。
+  string run_id = 14;
+  // seen_count 被发现的次数。
+  int32 seen_count = 15;
+  // first_time 首次发现时间；last_time 最近一次发现时间。
+  google.protobuf.Timestamp first_time = 16;
+  google.protobuf.Timestamp last_time = 17;
+  // resolution 处理方式：adopt / revert / waive / close；未处理或自行消失为空。
+  string resolution = 18;
+  // resolution_id 处理它的申请。
+  string resolution_id = 19;
+  // resolve_user 处理人；resolve_note 处理说明；resolve_time 处理完成或消失的时间。
+  string resolve_user = 20;
+  string resolve_note = 21;
+  google.protobuf.Timestamp resolve_time = 22;
+}
+
+// ListProvisionDriftsRequest 查询漂移项请求。
+message ListProvisionDriftsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // stack_id 只列这个栈的。
+  optional string stack_id = 3 [(buf.validate.field).string.uuid = true];
+  // status 按状态筛选。
+  optional string status = 4 [(buf.validate.field).string = {
+    in: [
+      "open",
+      "resolved",
+      "waived",
+      "closed",
+      "cleared"
+    ]
+  }];
+  // kind 按种类筛选。
+  optional string kind = 5 [(buf.validate.field).string = {
+    in: [
+      "attribute",
+      "external_write",
+      "orphan"
+    ]
+  }];
+}
+
+// ListProvisionDriftsResponse 查询漂移项响应。
+message ListProvisionDriftsResponse {
+  // items 当前页数据。
+  repeated ProvisionDrift items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// ProvisionWaiver 一条豁免：栈里某个资源的某个顶层属性允许带外修改。
+message ProvisionWaiver {
+  // address 资源地址「类型.名称」（根模块里的资源，对它的全部实例生效）。
+  string address = 1;
+  // attribute 顶层属性名。
+  string attribute = 2;
+  // resolution_id 登记它的处理申请；create_user 批准人；create_time 登记时间。
+  string resolution_id = 3;
+  string create_user = 4;
+  google.protobuf.Timestamp create_time = 5;
+}
+
+// ProvisionWaiverGroup 一个资源上要豁免的属性。
+message ProvisionWaiverGroup {
+  // address 资源地址；attributes 顶层属性名。
+  string address = 1;
+  repeated string attributes = 2;
+}
+
+// ProvisionDriftResolution 一份漂移处理申请。
+message ProvisionDriftResolution {
+  // id 唯一标识。
+  string id = 1;
+  // stack_id 所属栈；stack_name 其名称。
+  string stack_id = 2;
+  string stack_name = 3;
+  // kind 处理方式：adopt=采纳 revert=回滚 waive=豁免 close=关闭。
+  string kind = 4;
+  // status 状态：pending=待审批 running=执行中（等运行或计划结束） done=已完成 failed=执行失败 rejected=已驳回或取消。
+  string status = 5;
+  // drift_ids 申请处理的漂移项。
+  repeated string drift_ids = 6;
+  // waivers 豁免申请要登记的豁免。
+  repeated ProvisionWaiverGroup waivers = 7;
+  // reason 申请理由；fail_reason 执行失败的原因。
+  string reason = 8;
+  string fail_reason = 9;
+  // request_user 申请人；review_user 审批人（或取消人）；review_note 审批说明；review_time 审批时间。
+  string request_user = 10;
+  string review_user = 11;
+  string review_note = 12;
+  google.protobuf.Timestamp review_time = 13;
+  // run_id 执行这次处理的运行；plan_id 回滚引出的计划。
+  string run_id = 14;
+  string plan_id = 15;
+  // create_time 申请时间；done_time 完成、失败或驳回的时间。
+  google.protobuf.Timestamp create_time = 16;
+  google.protobuf.Timestamp done_time = 17;
+}
+
+// ListProvisionDriftResolutionsRequest 查询漂移处理申请请求。
+message ListProvisionDriftResolutionsRequest {
+  // page 页码，从 1 开始。
+  int64 page = 1 [(buf.validate.field).int64.gte = 1];
+  // page_size 每页数量，1-100。
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // stack_id 只列这个栈的。
+  optional string stack_id = 3 [(buf.validate.field).string.uuid = true];
+  // status 按状态筛选。
+  optional string status = 4 [(buf.validate.field).string = {
+    in: [
+      "pending",
+      "running",
+      "done",
+      "failed",
+      "rejected"
+    ]
+  }];
+}
+
+// ListProvisionDriftResolutionsResponse 查询漂移处理申请响应。
+message ListProvisionDriftResolutionsResponse {
+  // items 当前页数据，新的在前。
+  repeated ProvisionDriftResolution items = 1;
+  // total 总数。
+  int64 total = 2;
+}
+
+// RequestProvisionDriftResolutionRequest 申请处理带外变更请求。
+message RequestProvisionDriftResolutionRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // kind 处理方式。
+  string kind = 2 [(buf.validate.field).string = {
+    in: [
+      "adopt",
+      "revert",
+      "waive",
+      "close"
+    ]
+  }];
+  // drift_ids 豁免、关闭逐条指定漂移项（至多 100 条）；采纳、回滚针对栈当前全部的差异，不需要指定。
+  repeated string drift_ids = 3 [(buf.validate.field).repeated = {
+    max_items: 100
+    items: {
+      string: {uuid: true}
+    }
+  }];
+  // reason 申请理由，必填。
+  string reason = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// RequestProvisionDriftResolutionResponse 申请处理带外变更响应。
+message RequestProvisionDriftResolutionResponse {
+  // resolution 新建的处理申请（回滚的申请直接进入执行中，run_id 是生成回滚计划的运行）。
+  ProvisionDriftResolution resolution = 1;
+}
+
+// ApproveProvisionDriftResolutionRequest 批准漂移处理申请请求。
+message ApproveProvisionDriftResolutionRequest {
+  // id 处理申请唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // note 审批说明，可选。
+  string note = 2 [(buf.validate.field).string.max_len = 512];
+}
+
+// ApproveProvisionDriftResolutionResponse 批准漂移处理申请响应。
+message ApproveProvisionDriftResolutionResponse {
+  // resolution 审批后的处理申请。
+  ProvisionDriftResolution resolution = 1;
+}
+
+// RejectProvisionDriftResolutionRequest 驳回漂移处理申请请求。
+message RejectProvisionDriftResolutionRequest {
+  // id 处理申请唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // note 驳回说明，必填。
+  string note = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 512
+  }];
+}
+
+// RejectProvisionDriftResolutionResponse 驳回漂移处理申请响应。
+message RejectProvisionDriftResolutionResponse {
+  // resolution 驳回后的处理申请。
+  ProvisionDriftResolution resolution = 1;
+}
+
+// CancelProvisionDriftResolutionRequest 取消漂移处理申请请求。
+message CancelProvisionDriftResolutionRequest {
+  // id 处理申请唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// CancelProvisionDriftResolutionResponse 取消漂移处理申请响应。
+message CancelProvisionDriftResolutionResponse {
+  // resolution 取消后的处理申请。
+  ProvisionDriftResolution resolution = 1;
+}
+
+// ListProvisionWaiversRequest 查询豁免请求。
+message ListProvisionWaiversRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// ListProvisionWaiversResponse 查询豁免响应。
+message ListProvisionWaiversResponse {
+  // items 栈上的全部豁免（按地址、属性升序）。
+  repeated ProvisionWaiver items = 1;
+}
+
+// RemoveProvisionWaiverRequest 删除豁免请求。
+message RemoveProvisionWaiverRequest {
+  // stack_id 栈唯一标识。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // address 资源地址。
+  string address = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 256
+  }];
+  // attribute 顶层属性名。
+  string attribute = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+// RemoveProvisionWaiverResponse 删除豁免响应。
+message RemoveProvisionWaiverResponse {}
+
+// ProvisionAuditCursor 一个云账号在一个地域的操作审计日志拉取进度。
+message ProvisionAuditCursor {
+  // region 地域。
+  string region = 1;
+  // cursor_time 水位线：事件时间不晚于它的都已拉取。
+  google.protobuf.Timestamp cursor_time = 2;
+  // last_pull_time 最近一次拉取（无论成败）的时间。
+  google.protobuf.Timestamp last_pull_time = 3;
+  // last_error 最近一次拉取失败的原因；成功后为空。
+  string last_error = 4;
+  // fail_count 连续失败次数。
+  int32 fail_count = 5;
+  // events 累计入库的事件数。
+  int64 events = 6;
+}
+
+// ListProvisionAuditCursorsRequest 查询审计日志接入进度请求。
+message ListProvisionAuditCursorsRequest {
+  // account_id 云账号唯一标识。
+  string account_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// ListProvisionAuditCursorsResponse 查询审计日志接入进度响应。
+message ListProvisionAuditCursorsResponse {
+  // items 各地域的进度（按地域升序）；云账号的栈用到哪些地域就有哪些。
+  repeated ProvisionAuditCursor items = 1;
+}

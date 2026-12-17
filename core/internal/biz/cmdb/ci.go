@@ -22,6 +22,8 @@ type CIDeps struct {
 	Envs EnvChecker
 	// Retired 退役通知（cmdb.ci.retired）；nil = 不通知（测试替身）。
 	Retired RetireNotifier
+	// Managed 资源编排的受管标记；nil = 没有对接（测试替身）：资源一律不受管。
+	Managed ManagedLookup
 }
 
 // RetiredNotice 一条退役通知：人工退役的资源本身（Cascaded = false）或随它级联退役的下游资源。
@@ -39,7 +41,7 @@ type RetireNotifier interface {
 
 // 资源生命周期状态（字面量由 kit/cmdbcontract 统一，数据面对账写入同一取值）。
 func NewCIUsecase(d CIDeps) *CIUsecase {
-	return &CIUsecase{models: d.Models, fields: d.Fields, relTypes: d.RelTypes, cis: d.Cis, relations: d.Relations, history: d.History, relationUC: d.RelationUC, owners: d.Owners, envs: d.Envs, retired: d.Retired}
+	return &CIUsecase{models: d.Models, fields: d.Fields, relTypes: d.RelTypes, cis: d.Cis, relations: d.Relations, history: d.History, relationUC: d.RelationUC, owners: d.Owners, envs: d.Envs, retired: d.Retired, managed: d.Managed}
 }
 
 // Create 创建资源：类型须启用；属性按字段定义全量校验；ref 字段指向存在且在调用者数据范围

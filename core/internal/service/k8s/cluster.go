@@ -161,6 +161,27 @@ func (s *ClusterService) TestCluster(ctx context.Context, req *v1.TestClusterReq
 	return resp, nil
 }
 
+// CheckCluster implements proto K8sClusterService/CheckCluster.
+func (s *ClusterService) CheckCluster(ctx context.Context, req *v1.CheckClusterRequest) (*v1.TestClusterResponse, error) {
+	caller, err := callerFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := s.uc.Check(ctx, caller, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	var out kc.ClusterTestResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, v1.ErrorK8sUpstreamError("data plane returned an unreadable check result")
+	}
+	resp := &v1.TestClusterResponse{Ok: out.OK, Version: out.Version, DurationMs: out.DurationMS, Error: classifyTestError(out.Error)}
+	for _, c := range out.Checks {
+		resp.Checks = append(resp.Checks, &v1.SelfCheckItem{Name: c.Name, Ok: c.OK, Message: c.Message})
+	}
+	return resp, nil
+}
+
 // InstallAgent implements proto K8sClusterService/InstallAgent。安装物里含一次性的注册令牌，只在这里返回。
 func (s *ClusterService) InstallAgent(ctx context.Context, req *v1.InstallAgentRequest) (*v1.InstallAgentResponse, error) {
 	caller, err := callerFrom(ctx)

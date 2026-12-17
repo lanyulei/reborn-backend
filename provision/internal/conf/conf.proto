@@ -73,6 +73,11 @@ message Engine {
   // parallelism 单次运行内执行器对云接口的并发度（计划与执行的 -parallelism），由平台下发给执行节点。
   // 缺省 10（即执行器的缺省值，不下发）；范围 1 到 64。同一云账号限流频繁时调低云账号的并发上限，不要调高它。
   int32 parallelism = 7;
+  // audit_interval 云操作审计日志的拉取周期（只拉开启了审计的云账号；没有这样的账号时每轮只是一次空查询）。缺省 60s。
+  google.protobuf.Duration audit_interval = 8;
+  // audit_retention 入库的审计事件的保留期：已有结论的事件超过保留期分批删除。
+  // 未设置缺省 90d（7776000s）；显式设为 0s = 永久保留。
+  google.protobuf.Duration audit_retention = 9;
 }
 
 // Runner 是执行节点参数。执行节点不连接数据库、不持有主密钥；接入令牌经环境变量注入。

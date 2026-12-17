@@ -100,6 +100,10 @@ func (uc *ControlUsecase) DeclareRecovery(ctx context.Context, userID, confirm s
 		if err != nil {
 			return err
 		}
+		// 未了结的漂移处理申请一并结束：它们等着的运行被撤销、计划已作废，恢复之后栈要重新核对。
+		if _, err := uc.k.Resolutions.FailOpen(ctx, tx, "声明了灾难恢复"); err != nil {
+			return err
+		}
 		permits, err := uc.k.Permits.RevokeOpen(ctx, tx)
 		if err != nil {
 			return err

@@ -212,7 +212,11 @@ func TestNewServersAndRunnerByRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set := worker.NewSet(&conf.Engine{}, p.uc, p.states, p.restores, p.house, nil, nil, testLogger())
+	audits := biztest.NewAuditStore()
+	set := worker.NewSet(&conf.Engine{}, worker.Usecases{
+		Runners: p.uc, States: p.states, Restores: p.restores, Housekeep: p.house,
+		Audit: biz.NewAuditUsecase(audits, audits, audits, biztest.NewCipher(), testLogger()),
+	}, nil, nil, testLogger())
 
 	// 纯引擎：不需要任何 runner 配置。
 	rn, err := NewRunner(engineRoles(), nil, "v", testLogger())

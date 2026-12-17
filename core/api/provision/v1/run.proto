@@ -234,6 +234,14 @@ message ProvisionRun {
   // invalid_parameter 参数不合法或冲突、permission_denied 凭据无权限、not_found 依赖的资源不存在、
   // conflict 资源状态冲突、timeout 网络超时；归不进去为空。
   string error_category = 31;
+  // revert 计划类：是否回滚带外变更（实际与状态有差异时照常生成计划，读到的差异在 drift 里）。
+  bool revert = 32;
+  // trigger 触发来源：manual=人提交 schedule=定时核对 event=事件触发的核对 resolution=漂移处理引出
+  // launch=已批准的计划派发出的执行。
+  string trigger = 33;
+  // waivers_dropped 豁免没有生效的原因：豁免加入后配置无法加载（资源或属性已不在模板里），执行节点丢弃全部豁免后
+  // 照常运行。空 = 豁免已生效或没有豁免。
+  string waivers_dropped = 34;
 }
 
 // SubmitProvisionPlanRequest 发起变更计划请求。

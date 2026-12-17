@@ -314,6 +314,8 @@ type CIUsecase struct {
 	envs EnvChecker
 	// retired 退役通知；nil = 不通知。
 	retired RetireNotifier
+	// managed 资源编排的受管标记；nil = 没有对接。
+	managed ManagedLookup
 }
 
 // checkEnv 资源环境的字典校验（严格模式）；未接字典时恒通过。

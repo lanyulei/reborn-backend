@@ -28,7 +28,24 @@ const (
 	ProvisionPermitPendingApprovalEvent = "provision.permit.pending_approval"
 	// ProvisionStateRestorePendingApprovalEvent 申请了把栈恢复到旧的状态版本，等待审批。
 	ProvisionStateRestorePendingApprovalEvent = "provision.state_restore.pending_approval"
+	// ProvisionDriftPendingApprovalEvent 申请了处理栈上的带外变更（采纳 / 豁免 / 关闭），等待审批。
+	ProvisionDriftPendingApprovalEvent = "provision.drift.pending_approval"
 )
+
+// ProvisionDriftPendingApproval provision.drift.pending_approval 的载荷。
+type ProvisionDriftPendingApproval struct {
+	ProvisionStack
+	// ResolutionID 处理申请 ID；Kind 处理方式（adopt / waive / close）；KindText 其中文名。
+	ResolutionID string `json:"resolution_id"`
+	Kind         string `json:"kind"`
+	KindText     string `json:"kind_text"`
+	// Items 申请处理的漂移项数；Reason 申请理由；URL 栈详情页（带外变更页签）地址。
+	Items  int32  `json:"items"`
+	Reason string `json:"reason"`
+	URL    string `json:"url"`
+}
+
+func (ProvisionDriftPendingApproval) EventName() string { return ProvisionDriftPendingApprovalEvent }
 
 // ProvisionStateRestorePendingApproval provision.state_restore.pending_approval 的载荷。
 type ProvisionStateRestorePendingApproval struct {

@@ -236,6 +236,11 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*Assi
 		AllowedProviders:   providers,
 		// 与执行器缺省值相同的并发度不必下发：节点只认 1 到 64 之间、且不等于缺省值的取值。
 		Parallelism: d.parallelism,
+		Revert:      run.Kind == provisioncontract.RunPlan && run.Revert,
+	}
+	// 豁免入库前已经校验过；这里再规范化一遍——有一条不合法就整组不下发（多报差异，不让任务失败）。
+	if ws, err := provisioncontract.NormalizeWaivers(m.Waivers); err == nil {
+		task.Waivers = ws
 	}
 	out := &Assignment{Task: task, Credential: cred}
 	if run.Kind != provisioncontract.RunApply {
@@ -300,6 +305,7 @@ func (d *Dispatcher) taskPlan(run *QueuedRun, p *PlanMaterial) (*provisioncontra
 	}
 	return &provisioncontract.TaskPlan{
 		PlanID: p.ID, File: file, FileSHA256: strings.TrimSpace(p.File.SHA256), ChangeSetDigest: strings.TrimSpace(p.ChangeSetDigest),
+		DriftDigest: strings.TrimSpace(p.DriftDigest),
 	}, nil
 }
 

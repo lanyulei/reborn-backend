@@ -7,13 +7,13 @@ package k8scontract
 //   POST InternalStreamPath + <op>  请求体为 JSON，响应为 SSE（事件见各流的说明）
 //   GET  InternalExecPath           WebSocket；查询参数 params = base64url(JSON ExecParams)
 //
-// 除 OpClusterTest 外都要带 ClusterHeader。失败时响应体为 ErrorBody，HTTP 状态码 = ErrorBody.Code。
+// 除 OpClusterTest / OpClusterCheck 外都要带 ClusterHeader。失败时响应体为 ErrorBody，HTTP 状态码 = ErrorBody.Code。
 // JSON 字段一律小驼峰：core 把响应体原样透传给浏览器。
 // ---------------------------------------------------------------------------
 //
 // 本包的接口定义按组拆分在以下文件（同一 package，仅为阅读方便）：
 //   api.go          路径、操作名、流名、SSE 事件名、错误体与错误原因、Empty / Ref / ObjectRequest
-//   api_cluster.go  集群接入与资源目录（OpClusterTest / OpAPIResources / OpNamespaces）
+//   api_cluster.go  集群接入与资源目录（OpClusterTest / OpClusterCheck / OpAPIResources / OpNamespaces）
 //   api_list.go     资源列表（OpList）及筛选键、列类型、统一状态
 //   api_object.go   单个对象读取、事件与变更（OpGet / OpEvents / OpPreview / OpApply / OpDelete / OpManifest*）
 //   api_action.go   快捷操作（OpScale / OpRestart / OpSetImage / OpRevisions / OpRollback / OpPause / OpCron* / OpPod* / OpNode* / OpSecretReveal）
@@ -32,6 +32,7 @@ const (
 // 操作名（InternalOpPath 之后的路径段）。
 const (
 	OpClusterTest     = "cluster-test"       // ClusterTestRequest → ClusterTestResponse
+	OpClusterCheck    = "cluster-check"      // ClusterCheckRequest → ClusterTestResponse（已保存集群，走实际接入路径）
 	OpAPIResources    = "api-resources"      // APIResourcesRequest → APIResourcesResponse
 	OpNamespaces      = "namespaces"         // Empty → NamespacesResponse
 	OpList            = "list"               // ListRequest → ListResponse

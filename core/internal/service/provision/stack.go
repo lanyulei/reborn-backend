@@ -32,7 +32,7 @@ func toProtoStack(s *biz.Stack) *v1.ProvisionStack {
 		UnknownRunId: s.UnknownRunID, LastCheckTime: protoTime(s.LastCheckTime), RecoveryPending: s.RecoveryPending,
 		Version: s.Version, CreateTime: timestamppb.New(s.CreateTime), UpdateTime: timestamppb.New(s.UpdateTime),
 		TemplateName: s.TemplateName, AccountName: s.AccountName,
-		ProjectId: s.ProjectID, ProjectName: s.ProjectName,
+		ProjectId: s.ProjectID, ProjectName: s.ProjectName, CheckRequestTime: protoTime(s.CheckRequestTime),
 	}
 }
 
@@ -120,8 +120,10 @@ func (s *StackService) GetProvisionStack(ctx context.Context, req *v1.GetProvisi
 	if err != nil {
 		return nil, err
 	}
+	stack := toProtoStack(d.Stack)
+	stack.OpenDrifts = d.OpenDrifts.Attribute + d.OpenDrifts.Blocking + d.OpenDrifts.Suspected
 	return &v1.GetProvisionStackResponse{
-		Stack: toProtoStack(d.Stack), LatestRevision: toProtoRevision(d.Latest), References: toProtoReferences(d.References),
+		Stack: stack, LatestRevision: toProtoRevision(d.Latest), References: toProtoReferences(d.References),
 		ReferencedBy: toProtoReferencesTo(d.ReferencedBy), StaleReferences: d.StaleReferences,
 	}, nil
 }

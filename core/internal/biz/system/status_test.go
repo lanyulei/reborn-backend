@@ -40,7 +40,7 @@ func newStatusUsecase(t *testing.T, probe *testfake.StatusProbe, settings biz.St
 		t.Fatalf("NewPasswordChangeGate() error = %v", err)
 	}
 	return biz.NewStatusUsecase(biz.StatusDeps{
-		Infra: probe, Facts: probe, AI: probe, Gate: gate, Settings: settings,
+		Infra: probe, Facts: probe, AI: probe, Telemetry: probe, Gate: gate, Settings: settings,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 }
@@ -74,14 +74,15 @@ func TestStatusUsecase_AllReady(t *testing.T) {
 	t.Parallel()
 	probe := &testfake.StatusProbe{
 		BusConfigured: true, Facts: allFacts(true), DBVersion: "PostgreSQL 18.0", Instances: allInstances(),
-		AI: biz.AIPlaneState{Configured: true, Reachable: true, ModelEnabled: true},
+		AI:        biz.AIPlaneState{Configured: true, Reachable: true, ModelEnabled: true},
+		Telemetry: biz.TelemetryPlaneState{Configured: true, Reachable: true},
 	}
 	uc := newStatusUsecase(t, probe, biz.StatusSettings{K8sConfigured: true, EmbeddingConfigured: true, RerankConfigured: true, AppVersion: "1.2.0"}, true)
 	o := uc.Overview(context.Background())
 
 	wantOrder := []string{
 		"core", "database", "event_bus", "notify", "cmdb", "monitor", "job", "job_runner", "k8s",
-		"cicd", "cicd_runner", "provision", "provision_runner", "ai",
+		"cicd", "cicd_runner", "provision", "provision_runner", "ai", "telemetry",
 	}
 	if len(o.Components) != len(wantOrder) {
 		t.Fatalf("components = %+v, want %d entries", o.Components, len(wantOrder))
@@ -139,6 +140,7 @@ func TestStatusUsecase_FreshInstall(t *testing.T) {
 		"monitor":   {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
 		"k8s":       {State: biz.ComponentNotConfigured, Reason: biz.ReasonInternalKeyMiss},
 		"ai":        {State: biz.ComponentNotConfigured, Reason: biz.ReasonAddrOrKeyMissing},
+		"telemetry": {State: biz.ComponentNotConfigured, Reason: biz.ReasonAddrOrKeyMissing},
 		// 只凭实例登记判定的数据面：没有在线实例就是 down；一个执行节点都没登记是「未配置」。
 		"notify":      {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
 		"cicd":        {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
@@ -182,7 +184,8 @@ func TestStatusUsecase_Degraded(t *testing.T) {
 		InstancesErr:  errors.New(`relation "system_service_instance" does not exist`),
 		BusConfigured: true, BusErr: errors.New("nats: connection closed to nats://10.0.0.5:4222"),
 		Facts: facts, FactsErr: errors.New("status fact monitor_engine_live: relation does not exist"),
-		AI: biz.AIPlaneState{Configured: true},
+		AI:        biz.AIPlaneState{Configured: true},
+		Telemetry: biz.TelemetryPlaneState{Configured: true},
 	}
 	o := newStatusUsecase(t, probe, biz.StatusSettings{K8sConfigured: true, EmbeddingConfigured: true}, false).Overview(context.Background())
 	comps := componentsByName(o)
@@ -191,6 +194,7 @@ func TestStatusUsecase_Degraded(t *testing.T) {
 		"monitor":    {State: biz.ComponentUnknown, Reason: biz.ReasonProbeFailed},
 		"k8s":        {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},
 		"ai":         {State: biz.ComponentDown, Reason: biz.ReasonUnreachable},
+		"telemetry":  {State: biz.ComponentDown, Reason: biz.ReasonUnreachable},
 		"core":       {State: biz.ComponentOK},
 		"job":        {State: biz.ComponentUnknown, Reason: biz.ReasonProbeFailed},
 		"job_runner": {State: biz.ComponentDown, Reason: biz.ReasonNoLiveInstance},

@@ -290,6 +290,9 @@ func (uc *CIUsecase) Delete(ctx context.Context, actor Actor, id string) error {
 	if err := uc.checkReferencedBy(ctx, ci); err != nil {
 		return err
 	}
+	if err := uc.checkManaged(ctx, ci); err != nil {
+		return err
+	}
 	h, err := newHistory(actor, id, ActionDelete, map[string]any{"before": snapshot(ci)})
 	if err != nil {
 		return err

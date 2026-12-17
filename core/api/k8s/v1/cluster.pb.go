@@ -1433,6 +1433,52 @@ func (x *TestClusterResponse) GetChecks() []*SelfCheckItem {
 	return nil
 }
 
+// CheckClusterRequest 校验已保存集群连通性请求。
+type CheckClusterRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 集群唯一标识。
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckClusterRequest) Reset() {
+	*x = CheckClusterRequest{}
+	mi := &file_k8s_v1_cluster_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckClusterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckClusterRequest) ProtoMessage() {}
+
+func (x *CheckClusterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_k8s_v1_cluster_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckClusterRequest.ProtoReflect.Descriptor instead.
+func (*CheckClusterRequest) Descriptor() ([]byte, []int) {
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *CheckClusterRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 // InstallAgentRequest 生成 Agent 安装命令请求。
 type InstallAgentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1444,7 +1490,7 @@ type InstallAgentRequest struct {
 
 func (x *InstallAgentRequest) Reset() {
 	*x = InstallAgentRequest{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[19]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1456,7 +1502,7 @@ func (x *InstallAgentRequest) String() string {
 func (*InstallAgentRequest) ProtoMessage() {}
 
 func (x *InstallAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[19]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1469,7 +1515,7 @@ func (x *InstallAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallAgentRequest.ProtoReflect.Descriptor instead.
 func (*InstallAgentRequest) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{19}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *InstallAgentRequest) GetId() string {
@@ -1496,7 +1542,7 @@ type InstallAgentResponse struct {
 
 func (x *InstallAgentResponse) Reset() {
 	*x = InstallAgentResponse{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[20]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1508,7 +1554,7 @@ func (x *InstallAgentResponse) String() string {
 func (*InstallAgentResponse) ProtoMessage() {}
 
 func (x *InstallAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[20]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1521,7 +1567,7 @@ func (x *InstallAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallAgentResponse.ProtoReflect.Descriptor instead.
 func (*InstallAgentResponse) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{20}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *InstallAgentResponse) GetLocation() int32 {
@@ -1563,7 +1609,7 @@ type RevokeAgentRequest struct {
 
 func (x *RevokeAgentRequest) Reset() {
 	*x = RevokeAgentRequest{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[21]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1575,7 +1621,7 @@ func (x *RevokeAgentRequest) String() string {
 func (*RevokeAgentRequest) ProtoMessage() {}
 
 func (x *RevokeAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[21]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1588,7 +1634,7 @@ func (x *RevokeAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAgentRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAgentRequest) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{21}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RevokeAgentRequest) GetId() string {
@@ -1607,7 +1653,7 @@ type RevokeAgentResponse struct {
 
 func (x *RevokeAgentResponse) Reset() {
 	*x = RevokeAgentResponse{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[22]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1619,7 +1665,7 @@ func (x *RevokeAgentResponse) String() string {
 func (*RevokeAgentResponse) ProtoMessage() {}
 
 func (x *RevokeAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[22]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1632,7 +1678,7 @@ func (x *RevokeAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAgentResponse.ProtoReflect.Descriptor instead.
 func (*RevokeAgentResponse) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{22}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{23}
 }
 
 // OpenClusterTerminalRequest 打开集群终端请求。
@@ -1652,7 +1698,7 @@ type OpenClusterTerminalRequest struct {
 
 func (x *OpenClusterTerminalRequest) Reset() {
 	*x = OpenClusterTerminalRequest{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[23]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1664,7 +1710,7 @@ func (x *OpenClusterTerminalRequest) String() string {
 func (*OpenClusterTerminalRequest) ProtoMessage() {}
 
 func (x *OpenClusterTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[23]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1677,7 +1723,7 @@ func (x *OpenClusterTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenClusterTerminalRequest.ProtoReflect.Descriptor instead.
 func (*OpenClusterTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{23}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *OpenClusterTerminalRequest) GetId() string {
@@ -1719,7 +1765,7 @@ type OpenClusterTerminalResponse struct {
 
 func (x *OpenClusterTerminalResponse) Reset() {
 	*x = OpenClusterTerminalResponse{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[24]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1731,7 +1777,7 @@ func (x *OpenClusterTerminalResponse) String() string {
 func (*OpenClusterTerminalResponse) ProtoMessage() {}
 
 func (x *OpenClusterTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[24]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1744,7 +1790,7 @@ func (x *OpenClusterTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenClusterTerminalResponse.ProtoReflect.Descriptor instead.
 func (*OpenClusterTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{24}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *OpenClusterTerminalResponse) GetTicket() string {
@@ -1763,7 +1809,7 @@ type ListClusterOptionsRequest struct {
 
 func (x *ListClusterOptionsRequest) Reset() {
 	*x = ListClusterOptionsRequest{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[25]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1775,7 +1821,7 @@ func (x *ListClusterOptionsRequest) String() string {
 func (*ListClusterOptionsRequest) ProtoMessage() {}
 
 func (x *ListClusterOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[25]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1788,7 +1834,7 @@ func (x *ListClusterOptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClusterOptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListClusterOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{25}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{26}
 }
 
 // ClusterOption 集群切换器的一项。
@@ -1820,7 +1866,7 @@ type ClusterOption struct {
 
 func (x *ClusterOption) Reset() {
 	*x = ClusterOption{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[26]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1832,7 +1878,7 @@ func (x *ClusterOption) String() string {
 func (*ClusterOption) ProtoMessage() {}
 
 func (x *ClusterOption) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[26]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1845,7 +1891,7 @@ func (x *ClusterOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterOption.ProtoReflect.Descriptor instead.
 func (*ClusterOption) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{26}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ClusterOption) GetId() string {
@@ -1929,7 +1975,7 @@ type ListClusterOptionsResponse struct {
 
 func (x *ListClusterOptionsResponse) Reset() {
 	*x = ListClusterOptionsResponse{}
-	mi := &file_k8s_v1_cluster_proto_msgTypes[27]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1941,7 +1987,7 @@ func (x *ListClusterOptionsResponse) String() string {
 func (*ListClusterOptionsResponse) ProtoMessage() {}
 
 func (x *ListClusterOptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_k8s_v1_cluster_proto_msgTypes[27]
+	mi := &file_k8s_v1_cluster_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1954,7 +2000,7 @@ func (x *ListClusterOptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClusterOptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListClusterOptionsResponse) Descriptor() ([]byte, []int) {
-	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{27}
+	return file_k8s_v1_cluster_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListClusterOptionsResponse) GetItems() []*ClusterOption {
@@ -2099,6 +2145,8 @@ const file_k8s_v1_cluster_proto_rawDesc = "" +
 	"durationMs\x12\x14\n" +
 	"\x05error\x18\x04 \x01(\tR\x05error\x12-\n" +
 	"\x06checks\x18\x05 \x03(\v2\x15.k8s.v1.SelfCheckItemR\x06checks\"/\n" +
+	"\x13CheckClusterRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"/\n" +
 	"\x13InstallAgentRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\xa5\x01\n" +
 	"\x14InstallAgentResponse\x12\x1a\n" +
@@ -2134,7 +2182,7 @@ const file_k8s_v1_cluster_proto_rawDesc = "" +
 	"\x11approval_required\x18\n" +
 	" \x01(\bR\x10approvalRequired\"I\n" +
 	"\x1aListClusterOptionsResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.k8s.v1.ClusterOptionR\x05items2\xf2\x0e\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.k8s.v1.ClusterOptionR\x05items2\x9e\x10\n" +
 	"\x11K8sClusterService\x12\x97\x01\n" +
 	"\fListClusters\x12\x1b.k8s.v1.ListClustersRequest\x1a\x1c.k8s.v1.ListClustersResponse\"L\xc2\xf3\x18\f查询集群\xca\xf3\x18\x19k8s.cluster.list_clusters\xe0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x15\x12\x13/api/v1/k8s/cluster\x12\x94\x01\n" +
 	"\n" +
@@ -2143,7 +2191,8 @@ const file_k8s_v1_cluster_proto_rawDesc = "" +
 	"\rUpdateCluster\x12\x1c.k8s.v1.UpdateClusterRequest\x1a\x1d.k8s.v1.UpdateClusterResponse\"Q\xc2\xf3\x18\f编辑集群\xca\xf3\x18\x1ak8s.cluster.update_cluster\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/api/v1/k8s/cluster/{id}\x12\x9c\x01\n" +
 	"\rDeleteCluster\x12\x1c.k8s.v1.DeleteClusterRequest\x1a\x1d.k8s.v1.DeleteClusterResponse\"N\xc2\xf3\x18\f移除集群\xca\xf3\x18\x1ak8s.cluster.delete_cluster\x82\xd3\xe4\x93\x02\x1a*\x18/api/v1/k8s/cluster/{id}\x12\xbc\x01\n" +
 	"\x0fParseKubeconfig\x12\x1e.k8s.v1.ParseKubeconfigRequest\x1a\x1f.k8s.v1.ParseKubeconfigResponse\"h\xc2\xf3\x18\x11解析 kubeconfig\xca\xf3\x18\x1ck8s.cluster.parse_kubeconfig\xd8\xf3\x18\x01\x82\xd3\xe4\x93\x02):\x01*\"$/api/v1/k8s/cluster:parse-kubeconfig\x12\x9d\x01\n" +
-	"\vTestCluster\x12\x1a.k8s.v1.TestClusterRequest\x1a\x1b.k8s.v1.TestClusterResponse\"U\xc2\xf3\x18\x12测试集群连接\xca\xf3\x18\x18k8s.cluster.test_cluster\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/k8s/cluster:test\x12\xb6\x01\n" +
+	"\vTestCluster\x12\x1a.k8s.v1.TestClusterRequest\x1a\x1b.k8s.v1.TestClusterResponse\"U\xc2\xf3\x18\x12测试集群连接\xca\xf3\x18\x18k8s.cluster.test_cluster\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/v1/k8s/cluster:test\x12\xa9\x01\n" +
+	"\fCheckCluster\x12\x1b.k8s.v1.CheckClusterRequest\x1a\x1b.k8s.v1.TestClusterResponse\"_\xc2\xf3\x18\x15校验集群连通性\xca\xf3\x18\x19k8s.cluster.check_cluster\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/v1/k8s/cluster/{id}:check\x12\xb6\x01\n" +
 	"\fInstallAgent\x12\x1b.k8s.v1.InstallAgentRequest\x1a\x1c.k8s.v1.InstallAgentResponse\"k\xc2\xf3\x18\x19生成 Agent 安装命令\xca\xf3\x18\x19k8s.cluster.install_agent\x82\xd3\xe4\x93\x02+:\x01*\"&/api/v1/k8s/cluster/{id}:agent-install\x12\xab\x01\n" +
 	"\vRevokeAgent\x12\x1a.k8s.v1.RevokeAgentRequest\x1a\x1b.k8s.v1.RevokeAgentResponse\"c\xc2\xf3\x18\x13吊销 Agent 令牌\xca\xf3\x18\x18k8s.cluster.revoke_agent\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/k8s/cluster/{id}:agent-revoke\x12\xc7\x01\n" +
 	"\x13OpenClusterTerminal\x12\".k8s.v1.OpenClusterTerminalRequest\x1a#.k8s.v1.OpenClusterTerminalResponse\"g\xc2\xf3\x18\x12打开集群终端\xca\xf3\x18!k8s.cluster.open_cluster_terminal\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/k8s/cluster/{id}:terminal\x12\xbd\x01\n" +
@@ -2161,7 +2210,7 @@ func file_k8s_v1_cluster_proto_rawDescGZIP() []byte {
 	return file_k8s_v1_cluster_proto_rawDescData
 }
 
-var file_k8s_v1_cluster_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_k8s_v1_cluster_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_k8s_v1_cluster_proto_goTypes = []any{
 	(*ClusterSpec)(nil),                 // 0: k8s.v1.ClusterSpec
 	(*ClusterCredential)(nil),           // 1: k8s.v1.ClusterCredential
@@ -2182,25 +2231,26 @@ var file_k8s_v1_cluster_proto_goTypes = []any{
 	(*TestClusterRequest)(nil),          // 16: k8s.v1.TestClusterRequest
 	(*SelfCheckItem)(nil),               // 17: k8s.v1.SelfCheckItem
 	(*TestClusterResponse)(nil),         // 18: k8s.v1.TestClusterResponse
-	(*InstallAgentRequest)(nil),         // 19: k8s.v1.InstallAgentRequest
-	(*InstallAgentResponse)(nil),        // 20: k8s.v1.InstallAgentResponse
-	(*RevokeAgentRequest)(nil),          // 21: k8s.v1.RevokeAgentRequest
-	(*RevokeAgentResponse)(nil),         // 22: k8s.v1.RevokeAgentResponse
-	(*OpenClusterTerminalRequest)(nil),  // 23: k8s.v1.OpenClusterTerminalRequest
-	(*OpenClusterTerminalResponse)(nil), // 24: k8s.v1.OpenClusterTerminalResponse
-	(*ListClusterOptionsRequest)(nil),   // 25: k8s.v1.ListClusterOptionsRequest
-	(*ClusterOption)(nil),               // 26: k8s.v1.ClusterOption
-	(*ListClusterOptionsResponse)(nil),  // 27: k8s.v1.ListClusterOptionsResponse
-	(*timestamppb.Timestamp)(nil),       // 28: google.protobuf.Timestamp
+	(*CheckClusterRequest)(nil),         // 19: k8s.v1.CheckClusterRequest
+	(*InstallAgentRequest)(nil),         // 20: k8s.v1.InstallAgentRequest
+	(*InstallAgentResponse)(nil),        // 21: k8s.v1.InstallAgentResponse
+	(*RevokeAgentRequest)(nil),          // 22: k8s.v1.RevokeAgentRequest
+	(*RevokeAgentResponse)(nil),         // 23: k8s.v1.RevokeAgentResponse
+	(*OpenClusterTerminalRequest)(nil),  // 24: k8s.v1.OpenClusterTerminalRequest
+	(*OpenClusterTerminalResponse)(nil), // 25: k8s.v1.OpenClusterTerminalResponse
+	(*ListClusterOptionsRequest)(nil),   // 26: k8s.v1.ListClusterOptionsRequest
+	(*ClusterOption)(nil),               // 27: k8s.v1.ClusterOption
+	(*ListClusterOptionsResponse)(nil),  // 28: k8s.v1.ListClusterOptionsResponse
+	(*timestamppb.Timestamp)(nil),       // 29: google.protobuf.Timestamp
 }
 var file_k8s_v1_cluster_proto_depIdxs = []int32{
-	28, // 0: k8s.v1.ClusterRuntime.status_since:type_name -> google.protobuf.Timestamp
-	28, // 1: k8s.v1.ClusterRuntime.agent_last_seen:type_name -> google.protobuf.Timestamp
-	28, // 2: k8s.v1.ClusterRuntime.probe_time:type_name -> google.protobuf.Timestamp
+	29, // 0: k8s.v1.ClusterRuntime.status_since:type_name -> google.protobuf.Timestamp
+	29, // 1: k8s.v1.ClusterRuntime.agent_last_seen:type_name -> google.protobuf.Timestamp
+	29, // 2: k8s.v1.ClusterRuntime.probe_time:type_name -> google.protobuf.Timestamp
 	0,  // 3: k8s.v1.Cluster.spec:type_name -> k8s.v1.ClusterSpec
 	2,  // 4: k8s.v1.Cluster.runtime:type_name -> k8s.v1.ClusterRuntime
-	28, // 5: k8s.v1.Cluster.create_time:type_name -> google.protobuf.Timestamp
-	28, // 6: k8s.v1.Cluster.update_time:type_name -> google.protobuf.Timestamp
+	29, // 5: k8s.v1.Cluster.create_time:type_name -> google.protobuf.Timestamp
+	29, // 6: k8s.v1.Cluster.update_time:type_name -> google.protobuf.Timestamp
 	3,  // 7: k8s.v1.ListClustersResponse.items:type_name -> k8s.v1.Cluster
 	3,  // 8: k8s.v1.GetClusterResponse.cluster:type_name -> k8s.v1.Cluster
 	0,  // 9: k8s.v1.CreateClusterRequest.spec:type_name -> k8s.v1.ClusterSpec
@@ -2212,8 +2262,8 @@ var file_k8s_v1_cluster_proto_depIdxs = []int32{
 	1,  // 15: k8s.v1.ParseKubeconfigResponse.credential:type_name -> k8s.v1.ClusterCredential
 	1,  // 16: k8s.v1.TestClusterRequest.credential:type_name -> k8s.v1.ClusterCredential
 	17, // 17: k8s.v1.TestClusterResponse.checks:type_name -> k8s.v1.SelfCheckItem
-	28, // 18: k8s.v1.InstallAgentResponse.expire_time:type_name -> google.protobuf.Timestamp
-	26, // 19: k8s.v1.ListClusterOptionsResponse.items:type_name -> k8s.v1.ClusterOption
+	29, // 18: k8s.v1.InstallAgentResponse.expire_time:type_name -> google.protobuf.Timestamp
+	27, // 19: k8s.v1.ListClusterOptionsResponse.items:type_name -> k8s.v1.ClusterOption
 	4,  // 20: k8s.v1.K8sClusterService.ListClusters:input_type -> k8s.v1.ListClustersRequest
 	6,  // 21: k8s.v1.K8sClusterService.GetCluster:input_type -> k8s.v1.GetClusterRequest
 	8,  // 22: k8s.v1.K8sClusterService.CreateCluster:input_type -> k8s.v1.CreateClusterRequest
@@ -2221,23 +2271,25 @@ var file_k8s_v1_cluster_proto_depIdxs = []int32{
 	12, // 24: k8s.v1.K8sClusterService.DeleteCluster:input_type -> k8s.v1.DeleteClusterRequest
 	14, // 25: k8s.v1.K8sClusterService.ParseKubeconfig:input_type -> k8s.v1.ParseKubeconfigRequest
 	16, // 26: k8s.v1.K8sClusterService.TestCluster:input_type -> k8s.v1.TestClusterRequest
-	19, // 27: k8s.v1.K8sClusterService.InstallAgent:input_type -> k8s.v1.InstallAgentRequest
-	21, // 28: k8s.v1.K8sClusterService.RevokeAgent:input_type -> k8s.v1.RevokeAgentRequest
-	23, // 29: k8s.v1.K8sClusterService.OpenClusterTerminal:input_type -> k8s.v1.OpenClusterTerminalRequest
-	25, // 30: k8s.v1.K8sClusterService.ListClusterOptions:input_type -> k8s.v1.ListClusterOptionsRequest
-	5,  // 31: k8s.v1.K8sClusterService.ListClusters:output_type -> k8s.v1.ListClustersResponse
-	7,  // 32: k8s.v1.K8sClusterService.GetCluster:output_type -> k8s.v1.GetClusterResponse
-	9,  // 33: k8s.v1.K8sClusterService.CreateCluster:output_type -> k8s.v1.CreateClusterResponse
-	11, // 34: k8s.v1.K8sClusterService.UpdateCluster:output_type -> k8s.v1.UpdateClusterResponse
-	13, // 35: k8s.v1.K8sClusterService.DeleteCluster:output_type -> k8s.v1.DeleteClusterResponse
-	15, // 36: k8s.v1.K8sClusterService.ParseKubeconfig:output_type -> k8s.v1.ParseKubeconfigResponse
-	18, // 37: k8s.v1.K8sClusterService.TestCluster:output_type -> k8s.v1.TestClusterResponse
-	20, // 38: k8s.v1.K8sClusterService.InstallAgent:output_type -> k8s.v1.InstallAgentResponse
-	22, // 39: k8s.v1.K8sClusterService.RevokeAgent:output_type -> k8s.v1.RevokeAgentResponse
-	24, // 40: k8s.v1.K8sClusterService.OpenClusterTerminal:output_type -> k8s.v1.OpenClusterTerminalResponse
-	27, // 41: k8s.v1.K8sClusterService.ListClusterOptions:output_type -> k8s.v1.ListClusterOptionsResponse
-	31, // [31:42] is the sub-list for method output_type
-	20, // [20:31] is the sub-list for method input_type
+	19, // 27: k8s.v1.K8sClusterService.CheckCluster:input_type -> k8s.v1.CheckClusterRequest
+	20, // 28: k8s.v1.K8sClusterService.InstallAgent:input_type -> k8s.v1.InstallAgentRequest
+	22, // 29: k8s.v1.K8sClusterService.RevokeAgent:input_type -> k8s.v1.RevokeAgentRequest
+	24, // 30: k8s.v1.K8sClusterService.OpenClusterTerminal:input_type -> k8s.v1.OpenClusterTerminalRequest
+	26, // 31: k8s.v1.K8sClusterService.ListClusterOptions:input_type -> k8s.v1.ListClusterOptionsRequest
+	5,  // 32: k8s.v1.K8sClusterService.ListClusters:output_type -> k8s.v1.ListClustersResponse
+	7,  // 33: k8s.v1.K8sClusterService.GetCluster:output_type -> k8s.v1.GetClusterResponse
+	9,  // 34: k8s.v1.K8sClusterService.CreateCluster:output_type -> k8s.v1.CreateClusterResponse
+	11, // 35: k8s.v1.K8sClusterService.UpdateCluster:output_type -> k8s.v1.UpdateClusterResponse
+	13, // 36: k8s.v1.K8sClusterService.DeleteCluster:output_type -> k8s.v1.DeleteClusterResponse
+	15, // 37: k8s.v1.K8sClusterService.ParseKubeconfig:output_type -> k8s.v1.ParseKubeconfigResponse
+	18, // 38: k8s.v1.K8sClusterService.TestCluster:output_type -> k8s.v1.TestClusterResponse
+	18, // 39: k8s.v1.K8sClusterService.CheckCluster:output_type -> k8s.v1.TestClusterResponse
+	21, // 40: k8s.v1.K8sClusterService.InstallAgent:output_type -> k8s.v1.InstallAgentResponse
+	23, // 41: k8s.v1.K8sClusterService.RevokeAgent:output_type -> k8s.v1.RevokeAgentResponse
+	25, // 42: k8s.v1.K8sClusterService.OpenClusterTerminal:output_type -> k8s.v1.OpenClusterTerminalResponse
+	28, // 43: k8s.v1.K8sClusterService.ListClusterOptions:output_type -> k8s.v1.ListClusterOptionsResponse
+	32, // [32:44] is the sub-list for method output_type
+	20, // [20:32] is the sub-list for method input_type
 	20, // [20:20] is the sub-list for extension type_name
 	20, // [20:20] is the sub-list for extension extendee
 	0,  // [0:20] is the sub-list for field type_name
@@ -2255,7 +2307,7 @@ func file_k8s_v1_cluster_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_k8s_v1_cluster_proto_rawDesc), len(file_k8s_v1_cluster_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -29,12 +29,18 @@ type Deps struct {
 	PendingStates PendingStateRepo
 	Restores      StateRestoreRepo
 	Runners       RunnerRepo
+	Drifts        DriftRepo
+	Resolutions   ResolutionRepo
+	Waivers       WaiverRepo
+	AuditEvents   AuditEventRepo
 	// Projects / Directory 交付项目的数据范围与目录（资源栈归属交付项目；组合根以 cicd 域适配）。
 	Projects  ProjectScope
 	Directory ProjectDirectory
 	// Notifier 通知事件的写入（组合根以 notify 域适配）；nil = 不发通知。Site 通知里链接的站点地址。
 	Notifier Notifier
 	Site     SiteURL
+	// Inventory 资源管理的对接（组合根以 cmdb 域适配）；nil = 没有对接：云账号不能关联采集源、执行后不触发同步。
+	Inventory Inventory
 	// Approvers 找有审批权的人（待审批通知的收件人）；nil = 待审批不通知。
 	Approvers Approvers
 	Sealer    Sealer
@@ -56,6 +62,7 @@ func NewKernel(d Deps) (*Kernel, error) {
 		"Plans": d.Plans, "Approvals": d.Approvals, "Permits": d.Permits, "Controls": d.Controls,
 		"PendingStates": d.PendingStates, "Restores": d.Restores, "Runners": d.Runners, "Sealer": d.Sealer, "Txs": d.Txs, "Log": d.Log,
 		"Projects": d.Projects, "Directory": d.Directory,
+		"Drifts": d.Drifts, "Resolutions": d.Resolutions, "Waivers": d.Waivers, "AuditEvents": d.AuditEvents,
 	}); err != nil {
 		return nil, err
 	}

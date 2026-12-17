@@ -484,8 +484,16 @@ type ProvisionRun struct {
 	// invalid_parameter 参数不合法或冲突、permission_denied 凭据无权限、not_found 依赖的资源不存在、
 	// conflict 资源状态冲突、timeout 网络超时；归不进去为空。
 	ErrorCategory string `protobuf:"bytes,31,opt,name=error_category,json=errorCategory,proto3" json:"error_category,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// revert 计划类：是否回滚带外变更（实际与状态有差异时照常生成计划，读到的差异在 drift 里）。
+	Revert bool `protobuf:"varint,32,opt,name=revert,proto3" json:"revert,omitempty"`
+	// trigger 触发来源：manual=人提交 schedule=定时核对 event=事件触发的核对 resolution=漂移处理引出
+	// launch=已批准的计划派发出的执行。
+	Trigger string `protobuf:"bytes,33,opt,name=trigger,proto3" json:"trigger,omitempty"`
+	// waivers_dropped 豁免没有生效的原因：豁免加入后配置无法加载（资源或属性已不在模板里），执行节点丢弃全部豁免后
+	// 照常运行。空 = 豁免已生效或没有豁免。
+	WaiversDropped string `protobuf:"bytes,34,opt,name=waivers_dropped,json=waiversDropped,proto3" json:"waivers_dropped,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ProvisionRun) Reset() {
@@ -731,6 +739,27 @@ func (x *ProvisionRun) GetExecutorImage() string {
 func (x *ProvisionRun) GetErrorCategory() string {
 	if x != nil {
 		return x.ErrorCategory
+	}
+	return ""
+}
+
+func (x *ProvisionRun) GetRevert() bool {
+	if x != nil {
+		return x.Revert
+	}
+	return false
+}
+
+func (x *ProvisionRun) GetTrigger() string {
+	if x != nil {
+		return x.Trigger
+	}
+	return ""
+}
+
+func (x *ProvisionRun) GetWaiversDropped() string {
+	if x != nil {
+		return x.WaiversDropped
 	}
 	return ""
 }
@@ -1952,7 +1981,7 @@ const file_provision_v1_run_proto_rawDesc = "" +
 	"\x18ProvisionResourceFailure\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1a\n" +
-	"\bcategory\x18\x03 \x01(\tR\bcategory\"\xe6\b\n" +
+	"\bcategory\x18\x03 \x01(\tR\bcategory\"\xc1\t\n" +
 	"\fProvisionRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bstack_id\x18\x02 \x01(\tR\astackId\x12\x1d\n" +
@@ -1993,7 +2022,10 @@ const file_provision_v1_run_proto_rawDesc = "" +
 	"finishTime\x12\x18\n" +
 	"\asettled\x18\x1d \x01(\bR\asettled\x12%\n" +
 	"\x0eexecutor_image\x18\x1e \x01(\tR\rexecutorImage\x12%\n" +
-	"\x0eerror_category\x18\x1f \x01(\tR\rerrorCategory\"\x81\x01\n" +
+	"\x0eerror_category\x18\x1f \x01(\tR\rerrorCategory\x12\x16\n" +
+	"\x06revert\x18  \x01(\bR\x06revert\x12\x18\n" +
+	"\atrigger\x18! \x01(\tR\atrigger\x12'\n" +
+	"\x0fwaivers_dropped\x18\" \x01(\tR\x0ewaiversDropped\"\x81\x01\n" +
 	"\x1aSubmitProvisionPlanRequest\x12#\n" +
 	"\bstack_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\astackId\x12.\n" +
 	"\vrevision_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\n" +

@@ -10,7 +10,7 @@ type Backlogs struct {
 	Sources []basedata.BacklogSource
 }
 
-// NewBacklogs 三个队列：
+// NewBacklogs 五个队列：
 //   - provision-settle：已结束、未落账的运行（部分索引 idx_provision_run_unsettled）；
 //   - provision-launch：已批准、冷静期已过的计划（idx_provision_plan_ready）——全局或云账号暂停期间它会积着，属预期；
 //   - provision-expire：已过期而尚未处理的计划与销毁许可（idx_provision_plan_open / idx_provision_destroy_permit_open）。
@@ -26,5 +26,14 @@ func NewBacklogs() Backlogs {
 			UNION ALL
 			SELECT count(*), min(expire_time) FROM provision_destroy_permit
 			 WHERE status IN ('` + pc.PermitPending + `', '` + pc.PermitApproved + `') AND expire_time <= now()) q`},
+		// provision-check：事件请求了核对、此刻提交得了（没有在途运行）而尚未提交的栈。定时到期的不算积压——
+		// 那是按周期自然产生的，受「系统发起的排队运行数」上限节流。
+		basedata.Backlog{Name: "provision-check", SQL: `SELECT count(*), min(check_request_time) FROM provision_stack s
+			WHERE s.check_request_time IS NOT NULL AND s.delete_time IS NULL AND s.active_run_id IS NULL
+			  AND s.status IN ` + checkDueStatuses},
+		// provision-audit：已入库、尚未下结论的云操作审计事件（部分索引 idx_provision_audit_event_pending）。
+		// 平台身份的创建事件要等宽限期（缺省 30 分钟）过了才处理，所以「最早一条的时间」会有这么长的底噪。
+		basedata.Backlog{Name: "provision-audit", SQL: `SELECT count(*), min(create_time) FROM provision_audit_event
+			WHERE verdict = '` + pc.AuditPending + `'`},
 	}}
 }

@@ -58,4 +58,7 @@ enum ErrorReason {
   PROVISION_FORBIDDEN = 21 [(errors.code) = 403];
   // PROVISION_STATE_RESTORE_STATE 状态版本恢复申请当前的状态不允许这个操作（已处理过，或栈上已有未了结的申请），映射 HTTP 409。
   PROVISION_STATE_RESTORE_STATE = 22 [(errors.code) = 409];
+  // PROVISION_DRIFT_STATE 漂移项或其处理申请当前的状态不允许这个操作（漂移项已处理或已消失、不适用这种处理方式、
+  // 申请已处理过，或栈上已有未了结的处理申请），映射 HTTP 409。
+  PROVISION_DRIFT_STATE = 23 [(errors.code) = 409];
 }

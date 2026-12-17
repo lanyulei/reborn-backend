@@ -1,12 +1,16 @@
-# 本地开发的基础设施：PostgreSQL（带 pgvector）+ NATS JetStream。各 Go 服务在宿主机上用 go run 起（见 ../Makefile）。
-#   make dev-up        # 起 PG + NATS，等就绪，跑迁移
+# 本地开发的基础设施：PostgreSQL（可选，profile pg）+ NATS JetStream。各 Go 服务在宿主机上用 go run 起（见 ../Makefile）。
+#   make dev-up        # 起 NATS；PG 端口上已有 postgres 在听时沿用现有的，否则连同 compose 的 PostgreSQL 一起起；然后跑迁移
 #   make dev-run       # 前台起全部服务（或 SERVICES="core ai" make dev-run）
 #   make dev-down      # 停掉并保留数据；make dev-clean 连数据一起删
-# 口令与端口可用环境变量覆盖（DEV_PG_PASSWORD / DEV_PG_PORT / DEV_NATS_PORT）；默认值与 ../.env.example 一致。
+# 口令与端口可用环境变量覆盖（DEV_PG_PASSWORD / DEV_PG_PORT / DEV_NATS_PORT / DEV_PG_IMAGE）；默认值与 ../.env.example 一致。
+# 镜像缺省 postgres:latest（与开发机现有容器一致）。知识库的向量检索要 pgvector：迁移会优雅降级，
+# 需要向量检索时在库上装 pgvector 扩展，或设 DEV_PG_IMAGE=pgvector/pgvector:pg18 再起。
 name: reborn-dev
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    # 只在 make dev-up 判定端口空闲时随 --profile pg 起（判定在 scripts/dev-env.sh up）。
+    profiles: ["pg"]
+    image: ${DEV_PG_IMAGE:-postgres:latest}
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DEV_PG_PASSWORD:-postgres}

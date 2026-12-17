@@ -21,6 +21,8 @@ var presetFollowUpMigrations = []string{
 	"../../../migrations/0185_system_preset_provision.up.sql",
 	"../../../migrations/0188_system_preset_provision_projects.up.sql",
 	"../../../migrations/0193_system_preset_provision_state_restore.up.sql",
+	"../../../migrations/0195_system_preset_provision_drift.up.sql",
+	"../../../migrations/0196_system_preset_k8s_cluster_check.up.sql",
 }
 
 var (

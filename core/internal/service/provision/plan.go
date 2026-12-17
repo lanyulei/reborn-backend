@@ -38,6 +38,7 @@ func toProtoPlan(p *biz.Plan) *v1.ProvisionPlan {
 		PermitId: p.PermitID, ExpireTime: timestamppb.New(p.ExpireTime), ExecuteAfter: protoTime(p.ExecuteAfter),
 		ApplyRunId: p.ApplyRunID, VoidReason: p.VoidReason, Creator: p.Creator, Version: p.Version,
 		CreateTime: timestamppb.New(p.CreateTime), UpdateTime: timestamppb.New(p.UpdateTime), Approvals: toProtoApprovals(p.Approvals),
+		Revert: p.Revert, Drift: toProtoChangeSet(p.Drift),
 	}
 	for _, g := range p.Guard {
 		out.Guard = append(out.Guard, &v1.ProvisionGuardFinding{

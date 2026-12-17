@@ -208,6 +208,9 @@ func (k *Kernel) closePlan(ctx context.Context, tx txrun.Tx, s *Stack, p *Plan, 
 			return err
 		}
 	}
+	if err := k.closePlanResolution(ctx, tx, s, p, patch.Status, patch.VoidReason); err != nil {
+		return err
+	}
 	d := map[string]any{"status": patch.Status}
 	if patch.VoidReason != "" {
 		d["reason"] = patch.VoidReason

@@ -35,6 +35,8 @@ type StackDetail struct {
 	// StaleReferences 最新修订里已与下层栈当前值不一致的引用变量名（「输入已过期」）：要重新保存配置取到新值，
 	// 再重新生成计划。空 = 没有过期的。
 	StaleReferences []string
+	// OpenDrifts 栈上待处理的漂移项计数。
+	OpenDrifts DriftCounts
 }
 
 // List 分页查询栈（只列用户可见的），返回当前页与总数。
@@ -117,12 +119,16 @@ func (uc *StackUsecase) Get(ctx context.Context, userID, id string) (*StackDetai
 	if err != nil {
 		return nil, err
 	}
+	drifts, err := uc.k.Drifts.Counts(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	uc.nameProjects(ctx, []*Stack{s})
 	// 引用了本栈输出的上层栈里，用户看不到的不列（别的项目里的栈，名称也不外露）。
 	by = slices.DeleteFunc(by, func(to ReferenceTo) bool { return !sc.reads(to.ProjectID) })
 	return &StackDetail{
 		Stack: s, Latest: latest, References: refs, ReferencedBy: by,
-		StaleReferences: uc.staleReferences(ctx, latest),
+		StaleReferences: uc.staleReferences(ctx, latest), OpenDrifts: drifts,
 	}, nil
 }
 
@@ -230,6 +236,19 @@ func refVars(refs []Reference) []string {
 
 func validTier(t string) bool { return t == pc.TierStandard || t == pc.TierStrict }
 
+// requireAudit 严格档的资格靠云操作审计日志持续验证（受管资源上出现人工写操作即自动降档）：云账号没有接入审计
+// 日志时不能把栈设为严格档。对账号行加共享锁，与「关掉审计」互斥。升级前已是严格档的栈不受影响。
+func (k *Kernel) requireAudit(ctx context.Context, tx txrun.Tx, accountID string) error {
+	enabled, err := k.Accounts.AuditEnabledShared(ctx, tx, accountID)
+	if err != nil {
+		return invalidIfMissing(err, "the cloud account does not exist")
+	}
+	if !enabled {
+		return detail(ErrInvalid, "the strict tier needs the cloud account's operation audit log; turn it on for the account first")
+	}
+	return nil
+}
+
 // Create 新建栈并写入第 1 个修订；不执行任何运行。生产环境的栈「禁止销毁」强制打开。
 func (uc *StackUsecase) Create(ctx context.Context, userID string, in StackCreate) (*Stack, *Revision, error) {
 	in.Name = strings.TrimSpace(in.Name)
@@ -294,6 +313,11 @@ func (uc *StackUsecase) Create(ctx context.Context, userID string, in StackCreat
 		}
 		if err := checkProductionAccount(in.Production, acct); err != nil {
 			return err
+		}
+		if in.Tier == pc.TierStrict {
+			if err := uc.k.requireAudit(ctx, tx, in.AccountID); err != nil {
+				return err
+			}
 		}
 		if len(in.References) > 0 {
 			if err := uc.k.References.LockGraph(ctx, tx); err != nil {
@@ -412,6 +436,11 @@ func (uc *StackUsecase) Update(ctx context.Context, userID, id string, in StackU
 			return ErrVersionConflict
 		}
 		before := stackMetaSnapshot(s)
+		if in.Tier == pc.TierStrict && s.Tier != pc.TierStrict {
+			if err := uc.k.requireAudit(ctx, tx, s.AccountID); err != nil {
+				return err
+			}
+		}
 		protectOff := s.DestroyProtect && !in.DestroyProtect
 		s.Description, s.OwnerUser, s.Env, s.Tier, s.DestroyProtect = in.Description, in.OwnerUser, in.Env, in.Tier, in.DestroyProtect
 		if protectOff {

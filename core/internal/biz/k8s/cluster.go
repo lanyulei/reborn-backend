@@ -434,6 +434,15 @@ func (uc *ClusterUsecase) Test(ctx context.Context, caller Caller, in TestInput)
 	return uc.planes.Call(ctx, caller, "", kc.OpClusterTest, req)
 }
 
+// Check 校验已保存集群的连通性：转给数据面走该集群的实际接入路径（直连或 Agent 隧道）。
+// 返回数据面的 JSON 响应体（kc.ClusterTestResponse）。
+func (uc *ClusterUsecase) Check(ctx context.Context, caller Caller, id string) ([]byte, error) {
+	if _, err := uc.reader.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	return uc.planes.Call(ctx, caller, "", kc.OpClusterCheck, kc.ClusterCheckRequest{ClusterID: id})
+}
+
 // InstallAgent 签发一次性的注册令牌并渲染安装物。之前未使用的注册令牌随即作废。
 func (uc *ClusterUsecase) InstallAgent(ctx context.Context, caller Caller, id string) (*AgentInstall, error) {
 	if err := uc.agent.check(); err != nil {

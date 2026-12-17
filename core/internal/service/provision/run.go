@@ -53,9 +53,10 @@ func toProtoRun(r *biz.Run) *v1.ProvisionRun {
 		TimeoutS: r.TimeoutS, Creator: r.Creator, StopRequested: r.StopRequested, StopUser: r.StopUser, RunnerId: r.RunnerID,
 		LogSeq: r.LogSeq, LogTruncated: r.LogTruncated, EventSeq: r.EventSeq, CreateTime: timestamppb.New(r.CreateTime),
 		StartTime: protoTime(r.StartTime), FinishTime: protoTime(r.FinishTime), Settled: r.SettleTime != nil,
-		ExecutorImage: r.ExecutorImage, ErrorCategory: r.ErrorCategory,
+		ExecutorImage: r.ExecutorImage, ErrorCategory: r.ErrorCategory, Revert: r.Revert, Trigger: r.Trigger,
 	}
 	if res := r.Result; res != nil {
+		out.WaiversDropped = res.WaiversDropped
 		out.Counts = toProtoCounts(res.Counts)
 		out.Violations = res.Violations
 		for _, f := range res.Failures {

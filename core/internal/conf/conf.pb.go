@@ -235,6 +235,15 @@ type Provision struct {
 	// （设了标签但没带栈标签的同样拦截）。不配置取内置缺省；缺省清单里的类型名尚未逐个对照各 provider 的
 	// 实际资源类型核实，上线前按所用 provider 的文档校对并在此覆盖。
 	TaggableTypes []string `protobuf:"bytes,11,rep,name=taggable_types,json=taggableTypes,proto3" json:"taggable_types,omitempty"`
+	// check_interval 定时只读核对的周期：栈距上次核对超过它即由平台提交一次只读核对（只读凭据，不改任何资源），
+	// 用来发现带外变更。缺省 1h，范围 5 分钟到 30 天；显式配置为 0s 关闭定时核对（事件触发的核对不受影响）。
+	CheckInterval *durationpb.Duration `protobuf:"bytes,12,opt,name=check_interval,json=checkInterval,proto3" json:"check_interval,omitempty"`
+	// check_max_queued 平台自己发起、仍在排队的运行达到这么多个时暂不再提交新的核对，免得把执行节点的队列灌满、
+	// 挤占人提交的运行。缺省 20，范围 1 到 1000。
+	CheckMaxQueued int32 `protobuf:"varint,13,opt,name=check_max_queued,json=checkMaxQueued,proto3" json:"check_max_queued,omitempty"`
+	// orphan_grace 孤儿资源的宽限期：审计日志里平台身份创建的资源，在所属运行结束后过了这么久仍不在栈的状态里，
+	// 才登记为孤儿资源。缺省 30m，范围 1 分钟到 24 小时。
+	OrphanGrace   *durationpb.Duration `protobuf:"bytes,14,opt,name=orphan_grace,json=orphanGrace,proto3" json:"orphan_grace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -342,6 +351,27 @@ func (x *Provision) GetDeletionGuardAttrs() []string {
 func (x *Provision) GetTaggableTypes() []string {
 	if x != nil {
 		return x.TaggableTypes
+	}
+	return nil
+}
+
+func (x *Provision) GetCheckInterval() *durationpb.Duration {
+	if x != nil {
+		return x.CheckInterval
+	}
+	return nil
+}
+
+func (x *Provision) GetCheckMaxQueued() int32 {
+	if x != nil {
+		return x.CheckMaxQueued
+	}
+	return 0
+}
+
+func (x *Provision) GetOrphanGrace() *durationpb.Duration {
+	if x != nil {
+		return x.OrphanGrace
 	}
 	return nil
 }
@@ -2179,7 +2209,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	".conf.CostR\x04cost\x12\x1e\n" +
 	"\x04cmdb\x18\x10 \x01(\v2\n" +
 	".conf.CmdbR\x04cmdb\x12-\n" +
-	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\x80\x04\n" +
+	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\xaa\x05\n" +
 	"\tProvision\x124\n" +
 	"\bplan_ttl\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\aplanTtl\x128\n" +
 	"\n" +
@@ -2195,7 +2225,10 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x0fprotected_types\x18\t \x03(\tR\x0eprotectedTypes\x120\n" +
 	"\x14deletion_guard_attrs\x18\n" +
 	" \x03(\tR\x12deletionGuardAttrs\x12%\n" +
-	"\x0etaggable_types\x18\v \x03(\tR\rtaggableTypes\"%\n" +
+	"\x0etaggable_types\x18\v \x03(\tR\rtaggableTypes\x12@\n" +
+	"\x0echeck_interval\x18\f \x01(\v2\x19.google.protobuf.DurationR\rcheckInterval\x12(\n" +
+	"\x10check_max_queued\x18\r \x01(\x05R\x0echeckMaxQueued\x12<\n" +
+	"\forphan_grace\x18\x0e \x01(\v2\x19.google.protobuf.DurationR\vorphanGrace\"%\n" +
 	"\x04Cmdb\x12\x1d\n" +
 	"\n" +
 	"env_strict\x18\x01 \x01(\bR\tenvStrict\"H\n" +
@@ -2397,47 +2430,49 @@ var file_conf_conf_proto_depIdxs = []int32{
 	30, // 17: conf.Provision.permit_ttl:type_name -> google.protobuf.Duration
 	30, // 18: conf.Provision.cooling:type_name -> google.protobuf.Duration
 	30, // 19: conf.Provision.run_timeout:type_name -> google.protobuf.Duration
-	30, // 20: conf.Cost.line_retention:type_name -> google.protobuf.Duration
-	31, // 21: conf.Server.http:type_name -> kitconf.HTTP
-	32, // 22: conf.Data.database:type_name -> kitconf.Database
-	15, // 23: conf.Data.upload:type_name -> conf.Data.Upload
-	16, // 24: conf.Data.audit_retention:type_name -> conf.Data.AuditRetention
-	19, // 25: conf.Security.password:type_name -> conf.Security.Password
-	20, // 26: conf.Security.jwt:type_name -> conf.Security.Jwt
-	18, // 27: conf.Security.authz:type_name -> conf.Security.Authz
-	21, // 28: conf.Security.mfa:type_name -> conf.Security.Mfa
-	33, // 29: conf.Notify.master:type_name -> kitconf.Master
-	30, // 30: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
-	30, // 31: conf.AI.timeout:type_name -> google.protobuf.Duration
-	30, // 32: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
-	30, // 33: conf.Telemetry.timeout:type_name -> google.protobuf.Duration
-	22, // 34: conf.K8s.agent:type_name -> conf.K8s.Agent
-	30, // 35: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
-	23, // 36: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
-	24, // 37: conf.K8s.shell:type_name -> conf.K8s.Shell
-	25, // 38: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
-	30, // 39: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
-	30, // 40: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
-	26, // 41: conf.Knowledge.rerank:type_name -> conf.Knowledge.Rerank
-	27, // 42: conf.Knowledge.help_sync:type_name -> conf.Knowledge.HelpSync
-	30, // 43: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
-	17, // 44: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
-	30, // 45: conf.Data.AuditRetention.operation_log:type_name -> google.protobuf.Duration
-	30, // 46: conf.Data.AuditRetention.login_log:type_name -> google.protobuf.Duration
-	30, // 47: conf.Data.AuditRetention.config_change:type_name -> google.protobuf.Duration
-	30, // 48: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
-	30, // 49: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
-	30, // 50: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
-	30, // 51: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
-	30, // 52: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
-	30, // 53: conf.Knowledge.Rerank.timeout:type_name -> google.protobuf.Duration
-	30, // 54: conf.Knowledge.HelpSync.interval:type_name -> google.protobuf.Duration
-	30, // 55: conf.Knowledge.HelpSync.timeout:type_name -> google.protobuf.Duration
-	56, // [56:56] is the sub-list for method output_type
-	56, // [56:56] is the sub-list for method input_type
-	56, // [56:56] is the sub-list for extension type_name
-	56, // [56:56] is the sub-list for extension extendee
-	0,  // [0:56] is the sub-list for field type_name
+	30, // 20: conf.Provision.check_interval:type_name -> google.protobuf.Duration
+	30, // 21: conf.Provision.orphan_grace:type_name -> google.protobuf.Duration
+	30, // 22: conf.Cost.line_retention:type_name -> google.protobuf.Duration
+	31, // 23: conf.Server.http:type_name -> kitconf.HTTP
+	32, // 24: conf.Data.database:type_name -> kitconf.Database
+	15, // 25: conf.Data.upload:type_name -> conf.Data.Upload
+	16, // 26: conf.Data.audit_retention:type_name -> conf.Data.AuditRetention
+	19, // 27: conf.Security.password:type_name -> conf.Security.Password
+	20, // 28: conf.Security.jwt:type_name -> conf.Security.Jwt
+	18, // 29: conf.Security.authz:type_name -> conf.Security.Authz
+	21, // 30: conf.Security.mfa:type_name -> conf.Security.Mfa
+	33, // 31: conf.Notify.master:type_name -> kitconf.Master
+	30, // 32: conf.Notify.dedup_ttl:type_name -> google.protobuf.Duration
+	30, // 33: conf.AI.timeout:type_name -> google.protobuf.Duration
+	30, // 34: conf.Monitor.ai_summary_timeout:type_name -> google.protobuf.Duration
+	30, // 35: conf.Telemetry.timeout:type_name -> google.protobuf.Duration
+	22, // 36: conf.K8s.agent:type_name -> conf.K8s.Agent
+	30, // 37: conf.K8s.plane_timeout:type_name -> google.protobuf.Duration
+	23, // 38: conf.K8s.kubeconfig:type_name -> conf.K8s.Kubeconfig
+	24, // 39: conf.K8s.shell:type_name -> conf.K8s.Shell
+	25, // 40: conf.Knowledge.embedding:type_name -> conf.Knowledge.Embedding
+	30, // 41: conf.Knowledge.search_log_retention:type_name -> google.protobuf.Duration
+	30, // 42: conf.Knowledge.ingest_job_retention:type_name -> google.protobuf.Duration
+	26, // 43: conf.Knowledge.rerank:type_name -> conf.Knowledge.Rerank
+	27, // 44: conf.Knowledge.help_sync:type_name -> conf.Knowledge.HelpSync
+	30, // 45: conf.Oncall.deleted_schedule_shift_retention:type_name -> google.protobuf.Duration
+	17, // 46: conf.Data.Upload.s3:type_name -> conf.Data.Upload.S3
+	30, // 47: conf.Data.AuditRetention.operation_log:type_name -> google.protobuf.Duration
+	30, // 48: conf.Data.AuditRetention.login_log:type_name -> google.protobuf.Duration
+	30, // 49: conf.Data.AuditRetention.config_change:type_name -> google.protobuf.Duration
+	30, // 50: conf.Security.Authz.policy_ttl:type_name -> google.protobuf.Duration
+	30, // 51: conf.Security.Jwt.access_ttl:type_name -> google.protobuf.Duration
+	30, // 52: conf.Security.Jwt.refresh_ttl:type_name -> google.protobuf.Duration
+	30, // 53: conf.K8s.Kubeconfig.max_ttl:type_name -> google.protobuf.Duration
+	30, // 54: conf.Knowledge.Embedding.timeout:type_name -> google.protobuf.Duration
+	30, // 55: conf.Knowledge.Rerank.timeout:type_name -> google.protobuf.Duration
+	30, // 56: conf.Knowledge.HelpSync.interval:type_name -> google.protobuf.Duration
+	30, // 57: conf.Knowledge.HelpSync.timeout:type_name -> google.protobuf.Duration
+	58, // [58:58] is the sub-list for method output_type
+	58, // [58:58] is the sub-list for method input_type
+	58, // [58:58] is the sub-list for extension type_name
+	58, // [58:58] is the sub-list for extension extendee
+	0,  // [0:58] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

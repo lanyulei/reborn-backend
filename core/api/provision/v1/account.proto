@@ -102,6 +102,37 @@ message ProvisionAccountSpec {
   // 配置之后，写凭据里的长期密钥只由引擎用来向云换取临时凭据，下发给执行节点的是只覆盖一次运行的临时凭据。
   // 首次配置或更换签发方式时须同时提交写凭据（校验其中含有对应的访问密钥变量）。
   ProvisionWriteSTS write_sts = 11;
+  // audit_enabled 是否接入这个云账号的操作审计日志（阿里云操作审计、腾讯云操作审计）：执行引擎用只读凭据定期拉取，
+  // 据此发现受管资源上的带外写操作与孤儿资源。缺省 false。只读凭据须有查询审计事件的权限。
+  // 仍有严格档的栈在用时不能关闭。
+  bool audit_enabled = 12;
+  // audit_identities 登记的自动化身份（备份、弹性伸缩、运维平台），至多 50 个：它们对受管资源的写操作只触发一次
+  // 只读核对，不直接算带外变更。
+  repeated ProvisionAuditIdentity audit_identities = 13 [(buf.validate.field).repeated.max_items = 50];
+  // cmdb_source_id 对应的资源管理云采集源；执行成功后触发它同步一次，让新资源尽快出现在资源管理里。空 = 不触发。
+  string cmdb_source_id = 14 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+}
+
+// ProvisionAuditIdentity 云账号上登记的一个自动化身份。
+message ProvisionAuditIdentity {
+  // match 匹配方式：principal=身份标识（子账号 ID、角色 ID） access_key=访问密钥 ID name=用户名或角色名。
+  string match = 1 [(buf.validate.field).string = {
+    in: [
+      "principal",
+      "access_key",
+      "name"
+    ]
+  }];
+  // value 取值，1-128 字符。
+  string value = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // note 这个身份是做什么的，可选。
+  string note = 3 [(buf.validate.field).string.max_len = 255];
 }
 
 // ProvisionWriteSTS 临时凭据签发配置（扮演角色）。

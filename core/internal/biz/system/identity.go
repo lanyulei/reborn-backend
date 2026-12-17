@@ -162,6 +162,7 @@ type IdentityProviderInput struct {
 	MatchEmail bool
 	Config     IdentityProviderConfig
 	Secret     string
+	Enabled    bool
 }
 
 // IdentityProviderRepo 身份源仓储，由 data 层实现。
@@ -207,11 +208,12 @@ func (uc *IdentityProviderUsecase) List(ctx context.Context) ([]*IdentityProvide
 	return uc.d.Repo.ListProviders(ctx, false)
 }
 
-// Create 新建身份源（停用态）。配置按类型校验；密钥非空即加密保存。
+// Create 新建身份源。配置按类型校验；密钥非空即加密保存；enabled 按入参落库，不传默认停用。
 func (uc *IdentityProviderUsecase) Create(ctx context.Context, in IdentityProviderInput) (*IdentityProvider, error) {
 	p := &IdentityProvider{
 		Code: in.Code, Name: strings.TrimSpace(in.Name), Type: in.Type, Sort: in.Sort,
 		AutoCreate: in.AutoCreate, MatchEmail: in.MatchEmail, Config: normalizeIdentityConfig(in.Type, in.Config),
+		Enabled: in.Enabled,
 	}
 	if err := uc.validate(p); err != nil {
 		return nil, err

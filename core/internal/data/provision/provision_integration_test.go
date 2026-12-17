@@ -51,6 +51,10 @@ type provEnv struct {
 	launch    *biz.LaunchUsecase
 	expire    *biz.ExpireUsecase
 	restores  *biz.StateRestoreUsecase
+	k         *biz.Kernel
+	drifts    *biz.DriftUsecase
+	checks    *biz.CheckUsecase
+	audits    *biz.AuditUsecase
 
 	creator, accountID, templateID, versionID string
 }
@@ -94,6 +98,7 @@ func newProvEnvWith(t *testing.T, projects itProjects) *provEnv {
 		Plans: NewPlanRepo(d), Approvals: NewApprovalRepo(d), Permits: NewPermitRepo(d), Controls: NewControlRepo(d),
 		PendingStates: NewPendingStateRepo(d), Restores: NewStateRestoreRepo(d), Runners: NewRunnerRepo(d), Sealer: NewSealer(box), Txs: basedata.NewTxManager(d),
 		Projects: projects, Directory: projects,
+		Drifts: NewDriftRepo(d), Resolutions: NewResolutionRepo(d), Waivers: NewWaiverRepo(d), AuditEvents: NewAuditEventRepo(d),
 		Config: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
@@ -103,6 +108,7 @@ func newProvEnvWith(t *testing.T, projects itProjects) *provEnv {
 		t: t, d: d, accounts: biz.NewAccountUsecase(k), templates: biz.NewTemplateUsecase(k), stacks: biz.NewStackUsecase(k),
 		runs: biz.NewRunUsecase(k), plans: biz.NewPlanUsecase(k), permits: biz.NewPermitUsecase(k), control: biz.NewControlUsecase(k),
 		settle: biz.NewSettleUsecase(k), launch: biz.NewLaunchUsecase(k), expire: biz.NewExpireUsecase(k), restores: biz.NewStateRestoreUsecase(k), creator: itID(t),
+		k: k, drifts: biz.NewDriftUsecase(k), checks: biz.NewCheckUsecase(k), audits: biz.NewAuditUsecase(k),
 	}
 	env := map[string]string{"X_ACCESS_KEY": "it-plaintext-credential"}
 	// 允许用于生产：夹具里的生产栈都挂这个账号（不合格的账号建栈时就会被拒绝）。
@@ -506,9 +512,20 @@ func TestIntegration_SettleTransitions(t *testing.T) {
 	if _, err := e.runs.SubmitPlan(ctx, e.creator, s.ID, ""); !errors.Is(err, biz.ErrStackState) {
 		t.Fatalf("plan on drifted: %v, want ErrStackState", err)
 	}
-	sync1, err := e.runs.SubmitSync(ctx, e.creator, s.ID)
+	// 「状态跟随实际」不再能直接提交：要走采纳申请，由另一个人批准。
+	if _, err := e.runs.SubmitSync(ctx, e.creator, s.ID); !errors.Is(err, biz.ErrStackState) {
+		t.Fatalf("direct sync: %v, want ErrStackState", err)
+	}
+	adopt, err := e.drifts.Request(ctx, e.creator, biz.ResolveInput{StackID: s.ID, Kind: pc.ResolveAdopt, Reason: "it"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if adopt, err = e.drifts.Approve(ctx, approver, adopt.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	sync1, err := e.runs.Get(ctx, e.creator, adopt.RunID)
+	if err != nil || sync1.Kind != pc.RunSync {
+		t.Fatalf("adopt run: %+v %v", sync1, err)
 	}
 	e.engineState(s.ID, sync1.ID, 2)
 	e.engineFinish(sync1.ID, pc.RunSucceeded, pc.OutcomeOK, false, nil)

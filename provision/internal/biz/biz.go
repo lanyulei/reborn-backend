@@ -31,7 +31,7 @@ import (
 )
 
 // ProviderSet is biz providers.
-var ProviderSet = wire.NewSet(wire.Struct(new(RunnerDeps), "*"), NewRunnerUsecase, NewStateUsecase, NewRestoreUsecase, NewHousekeepUsecase)
+var ProviderSet = wire.NewSet(wire.Struct(new(RunnerDeps), "*"), NewRunnerUsecase, NewStateUsecase, NewRestoreUsecase, NewHousekeepUsecase, NewAuditUsecase)
 
 // Pinger 数据库连通性探测（健康检查）。
 type Pinger interface {
@@ -104,6 +104,8 @@ type QueuedRun struct {
 	BaseSerial    int64
 	RecoveryEpoch int32
 	TimeoutS      int32
+	// Revert 计划类：回滚带外变更（有差异也照常生成计划）。
+	Revert bool
 }
 
 // Control 全局控制（provision_control）。
@@ -180,6 +182,8 @@ type PlanMaterial struct {
 	ApplyRunID      string
 	RecoveryEpoch   int32
 	ChangeSetDigest string
+	// DriftDigest 回滚计划生成时读到的差异的摘要；普通计划为空。
+	DriftDigest string
 	// File 计划文件（挂在生成它的计划类运行上）；nil = 不存在。
 	File *Blob
 }
@@ -203,6 +207,8 @@ type Materials struct {
 	Plan *PlanMaterial
 	// Sources 修订引用的下层栈（按栈 ID）；不存在的栈没有键。
 	Sources map[string]*SourceState
+	// Waivers 栈上登记的豁免（按地址升序、属性升序）。
+	Waivers []provisioncontract.Waiver
 }
 
 // 领取一条候选运行的结论（ClaimResult.Verdict）。

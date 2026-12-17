@@ -27,7 +27,8 @@ server:
   roles: []
   http:
     # 8010 core / 8020 通知管道 / 8030 CMDB 数据面 / 8040 评估引擎；作业走 8050，只暴露 /healthz 与 /metrics。
-    addr: 0.0.0.0:8050
+    # 同一台机器上分别起 engine 与 runner 两个进程时，给 runner 另配一个端口（REBORN_SERVER_HTTP_ADDR）。
+    addr: ${SERVER_HTTP_ADDR:0.0.0.0:8050}
     timeout: 5s
     # pprof: true     # 在同一监听上挂出 /debug/pprof/*（只应答本机回环地址）；缺省关闭
   runner:

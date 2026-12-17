@@ -17,8 +17,9 @@ func (s *Store) HasPresetPassword(_ context.Context, userID string) (bool, error
 	return ok && u.Password == biz.PresetAdminPasswordHash, nil
 }
 
-// StatusProbe 系统状态用例三路依赖的可编程桩：实现 biz.InfraProbe / biz.StatusFactReader / biz.AIPlaneProbe。
-// 零值 = 数据库连通、未接入总线、结构版本一致、没有在线实例、没有任何事实、AI 数据面未配置。
+// StatusProbe 系统状态用例四路依赖的可编程桩：实现 biz.InfraProbe / biz.StatusFactReader /
+// biz.AIPlaneProbe / biz.TelemetryPlaneProbe。
+// 零值 = 数据库连通、未接入总线、结构版本一致、没有在线实例、没有任何事实、AI 与日志链路数据面未配置。
 type StatusProbe struct {
 	mu sync.Mutex
 	// PingErr 数据库探活的结果；BusConfigured / BusErr 事件总线；Schema 结构版本（零值按 ok 返回）。
@@ -35,7 +36,9 @@ type StatusProbe struct {
 	FactsErr error
 	// AI AI 数据面的状态。
 	AI biz.AIPlaneState
-	// Block 非 nil 时三路探测都先等它关闭或 ctx 结束（模拟卡住的依赖）。
+	// Telemetry 日志链路数据面的状态。
+	Telemetry biz.TelemetryPlaneState
+	// Block 非 nil 时各路探测都先等它关闭或 ctx 结束（模拟卡住的依赖）。
 	Block chan struct{}
 }
 
@@ -115,4 +118,15 @@ func (p *StatusProbe) AIPlaneState(ctx context.Context) biz.AIPlaneState {
 		return biz.AIPlaneState{Configured: p.AI.Configured}
 	}
 	return p.AI
+}
+
+// TelemetryPlaneState implements biz.TelemetryPlaneProbe.
+func (p *StatusProbe) TelemetryPlaneState(ctx context.Context) biz.TelemetryPlaneState {
+	p.wait(ctx)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if ctx.Err() != nil {
+		return biz.TelemetryPlaneState{Configured: p.Telemetry.Configured}
+	}
+	return p.Telemetry
 }

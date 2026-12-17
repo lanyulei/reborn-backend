@@ -27,7 +27,25 @@ func toAccountInput(spec *v1.ProvisionAccountSpec) biz.AccountInput {
 		ReadEnv: spec.GetReadEnvSecret(), WriteEnv: spec.GetWriteEnvSecret(),
 		WriteSTS: toBizWriteSTS(spec.GetWriteSts()), AllowProduction: spec.GetAllowProduction(),
 		MaxConcurrency: spec.GetMaxConcurrency(), Paused: spec.GetPaused(), PauseReason: spec.GetPauseReason(),
+		AuditEnabled: spec.GetAuditEnabled(), AuditIdentities: toBizAuditIdentities(spec.GetAuditIdentities()),
+		CmdbSourceID: spec.GetCmdbSourceId(),
 	}
+}
+
+func toBizAuditIdentities(in []*v1.ProvisionAuditIdentity) []pc.AuditIdentity {
+	out := make([]pc.AuditIdentity, 0, len(in))
+	for _, id := range in {
+		out = append(out, pc.AuditIdentity{Match: id.GetMatch(), Value: id.GetValue(), Note: id.GetNote()})
+	}
+	return out
+}
+
+func toProtoAuditIdentities(in []pc.AuditIdentity) []*v1.ProvisionAuditIdentity {
+	out := make([]*v1.ProvisionAuditIdentity, 0, len(in))
+	for _, id := range in {
+		out = append(out, &v1.ProvisionAuditIdentity{Match: id.Match, Value: id.Value, Note: id.Note})
+	}
+	return out
 }
 
 // toBizWriteSTS 请求里的临时凭据签发配置 → 业务层；nil 透传（不签发）。
@@ -59,6 +77,7 @@ func toProtoAccount(a *biz.Account) *v1.ProvisionAccount {
 			Name: a.Name, Provider: a.Provider, Description: a.Description,
 			WriteFenceable: a.WriteFenceable, WriteSts: toProtoWriteSTS(a.WriteSTS),
 			AllowProduction: a.AllowProduction, MaxConcurrency: a.MaxConcurrency, Paused: a.Paused, PauseReason: a.PauseReason,
+			AuditEnabled: a.AuditEnabled, AuditIdentities: toProtoAuditIdentities(a.AuditIdentities), CmdbSourceId: a.CmdbSourceID,
 		},
 		Version: a.Version, CreateTime: timestamppb.New(a.CreateTime), UpdateTime: timestamppb.New(a.UpdateTime),
 	}

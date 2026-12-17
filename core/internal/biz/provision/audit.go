@@ -14,6 +14,8 @@ const (
 	objRunner       = "runner"
 	objPendingState = "pending_state"
 	objStateRestore = "state_restore"
+	// objDriftResolution 漂移处理申请；漂移项本身的出现与消失记在栈上（actDrift*）。
+	objDriftResolution = "drift_resolution"
 )
 
 // 变更记录的动作码（发布后不改）。
@@ -43,6 +45,13 @@ const (
 	actDeclareRecovery = "declare_recovery"
 	actResetToken      = "reset_token"
 	actDiscard         = "discard"
+	actDone            = "done"
+	actFail            = "fail"
+	actRemoveWaiver    = "remove_waiver"
+	actWaiversDropped  = "waivers_dropped"
+	actExternalWrite   = "external_write"
+	actOrphan          = "orphan"
+	actTierDowngrade   = "tier_downgrade"
 )
 
 // controlObjectID 全局控制（单行表）在变更记录里的对象标识。
@@ -60,6 +69,7 @@ var auditModule = auditevent.MustModule("provision", "资源编排",
 		{Type: objRunner, Name: "执行节点"},
 		{Type: objPendingState, Name: "未采纳状态"},
 		{Type: objStateRestore, Name: "状态版本恢复"},
+		{Type: objDriftResolution, Name: "漂移处理申请"},
 	},
 	[]auditevent.Action{
 		{Code: actCreate, Name: "新建"},
@@ -87,6 +97,13 @@ var auditModule = auditevent.MustModule("provision", "资源编排",
 		{Code: actDeclareRecovery, Name: "声明灾难恢复"},
 		{Code: actResetToken, Name: "重置令牌"},
 		{Code: actDiscard, Name: "放弃"},
+		{Code: actDone, Name: "完成"},
+		{Code: actFail, Name: "失败"},
+		{Code: actRemoveWaiver, Name: "删除豁免"},
+		{Code: actWaiversDropped, Name: "豁免未生效"},
+		{Code: actExternalWrite, Name: "发现外部写操作"},
+		{Code: actOrphan, Name: "发现孤儿资源"},
+		{Code: actTierDowngrade, Name: "自动降档"},
 	})
 
 // AuditModule 资源编排域的变更记录模块（登记于 internal/biz/audit_modules.go）。

@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -27,7 +28,8 @@ const (
 	s.state_serial, s.resource_count, s.fence_until,
 	COALESCE(EXTRACT(EPOCH FROM s.fence_until - now()), 0)::float8,
 	COALESCE(s.unknown_run_id::text, ''), s.last_check_time, s.recovery_epoch, s.version, s.create_time, s.update_time,
-	s.recovery_epoch <> (SELECT recovery_epoch FROM provision_control WHERE id = 1), COALESCE(s.project_id::text, '')`
+	s.recovery_epoch <> (SELECT recovery_epoch FROM provision_control WHERE id = 1), COALESCE(s.project_id::text, ''),
+	s.check_request_time, s.check_request_cause`
 	stackFrom = `provision_stack s JOIN provision_template t ON t.id = s.template_id JOIN provision_account a ON a.id = s.account_id`
 )
 
@@ -39,7 +41,8 @@ func scanStack(scan func(dest ...any) error) (*biz.Stack, error) {
 	if err := scan(&s.ID, &s.Name, &s.Description, &s.TemplateID, &s.AccountID, &s.TemplateName, &s.AccountName, &s.Region,
 		&s.Env, &s.Production, &s.Tier, &s.OwnerUser, &s.DestroyProtect, &s.ProtectOffUser, &s.Status, &s.CurrentRevisionID,
 		&s.ActiveRunID, &s.ActivePlanID, &s.StateSerial, &s.ResourceCount, &s.FenceUntil, &fence, &s.UnknownRunID,
-		&s.LastCheckTime, &s.RecoveryEpoch, &s.Version, &s.CreateTime, &s.UpdateTime, &s.RecoveryPending, &s.ProjectID); err != nil {
+		&s.LastCheckTime, &s.RecoveryEpoch, &s.Version, &s.CreateTime, &s.UpdateTime, &s.RecoveryPending, &s.ProjectID,
+		&s.CheckRequestTime, &s.CheckRequestCause); err != nil {
 		return nil, err
 	}
 	s.FenceWait = time.Duration(fence * float64(time.Second))
@@ -187,6 +190,12 @@ func (r *stackRepo) Patch(ctx context.Context, tx txrun.Tx, id string, p biz.Sta
 	if p.RecoveryEpoch != nil {
 		sets = append(sets, "recovery_epoch = "+a.add(*p.RecoveryEpoch))
 	}
+	if p.Tier != nil {
+		sets = append(sets, "tier = "+a.add(*p.Tier))
+	}
+	if p.ClearCheckRequest {
+		sets = append(sets, "check_request_time = NULL", "check_request_cause = ''")
+	}
 	if len(sets) == 0 {
 		return nil
 	}
@@ -322,6 +331,61 @@ func (r *stackRepo) NeedsCheck(ctx context.Context, v biz.Visibility, limit int)
 	return out, rows.Err()
 }
 
+// checkDueStatuses 定时 / 事件触发的核对只对这几种状态的栈做（与部分索引 idx_provision_stack_check_due 的谓词一致）：
+// 空栈与已销毁的没有可核对的；「需要核对」要人先看过（恢复之后、执行结果未知），不由后台替人核对掉。
+const checkDueStatuses = `('synced', 'partial', 'drifted')`
+
+// checkDueAt 栈上一次核对或上一次尝试的时间里较晚的那个（与 idx_provision_stack_check_due 的表达式一致）。
+const checkDueAt = `GREATEST(COALESCE(s.last_check_time, s.create_time), COALESCE(s.check_attempt_time, s.create_time))`
+
+// checkRetryGap 事件请求的核对提交不了（围栏等待期等）时，隔多久再试：请求留着，但不让同一个栈每一轮都被领到。
+const checkRetryGap = "60 seconds"
+
+// ClaimCheckDue implements biz.StackRepo。事件请求的排在前面，其次按到期时间；锁的是栈行（SKIP LOCKED）。
+// 系统发起、仍在排队的运行数是软上限：两个实例同时数到「还差一个」时会各提交一个，多出的个数不超过实例数。
+func (r *stackRepo) ClaimCheckDue(ctx context.Context, tx txrun.Tx, interval time.Duration, maxQueued int, exclude []string) (*biz.Stack, error) {
+	item, err := scanStack(tx.QueryRow(ctx,
+		"SELECT "+stackColumns+" FROM "+stackFrom+
+			` WHERE s.delete_time IS NULL AND s.active_run_id IS NULL AND s.status IN `+checkDueStatuses+`
+			    AND ((s.check_request_time IS NOT NULL
+			          AND (s.check_attempt_time IS NULL OR s.check_attempt_time < now() - interval '`+checkRetryGap+`'))
+			         OR ($1::float8 > 0 AND `+checkDueAt+` < now() - make_interval(secs => $1::float8)))
+			    AND (SELECT count(*) FROM provision_run q WHERE q.status = '`+pc.RunQueued+`' AND q.creator IS NULL) < $2
+			    AND s.id <> ALL($3::uuid[])
+			  ORDER BY (s.check_request_time IS NULL), `+checkDueAt+`, s.id
+			  LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
+		interval.Seconds(), maxQueued, uuids(exclude)).Scan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("claim provision stack due for check: %w", err)
+	}
+	return item, nil
+}
+
+// TouchCheck implements biz.StackRepo.
+func (r *stackRepo) TouchCheck(ctx context.Context, tx txrun.Tx, id string, submitted bool) error {
+	if _, err := tx.Exec(ctx,
+		`UPDATE provision_stack SET check_attempt_time = now(),
+		        check_request_time = CASE WHEN $2 THEN NULL ELSE check_request_time END,
+		        check_request_cause = CASE WHEN $2 THEN '' ELSE check_request_cause END
+		  WHERE id = $1`, id, submitted); err != nil {
+		return fmt.Errorf("touch provision stack check: %w", err)
+	}
+	return nil
+}
+
+// RequestCheck implements biz.StackRepo.
+func (r *stackRepo) RequestCheck(ctx context.Context, tx txrun.Tx, id, cause string) error {
+	if _, err := tx.Exec(ctx,
+		`UPDATE provision_stack SET check_request_time = COALESCE(check_request_time, now()), check_request_cause = $2
+		  WHERE id = $1 AND delete_time IS NULL`, id, cause); err != nil {
+		return fmt.Errorf("request provision stack check: %w", err)
+	}
+	return nil
+}
+
 // CountInProject implements biz.StackRepo。
 func (r *stackRepo) CountInProject(ctx context.Context, projectID string) (int64, error) {
 	var n int64
@@ -331,4 +395,26 @@ func (r *stackRepo) CountInProject(ctx context.Context, projectID string) (int64
 		return 0, fmt.Errorf("count provision stacks in project: %w", err)
 	}
 	return n, nil
+}
+
+// OwnerOf implements biz.StackRepo。走 idx_provision_stack_resource_external；云账号关联了采集源的栈优先。
+func (r *stackRepo) OwnerOf(ctx context.Context, externalID, sourceID string) (stackID, address string, err error) {
+	if externalID == "" {
+		return "", "", nil
+	}
+	err = queryer(ctx, r.data).QueryRow(ctx,
+		`SELECT s.id::text, sr.address
+		   FROM provision_stack_resource sr
+		   JOIN provision_stack s ON s.id = sr.stack_id
+		   JOIN provision_account a ON a.id = s.account_id
+		  WHERE sr.external_id = $1 AND s.delete_time IS NULL
+		    AND ($2::uuid IS NULL OR a.cmdb_source_id IS NULL OR a.cmdb_source_id = $2::uuid)
+		  ORDER BY (a.cmdb_source_id IS NULL), s.id LIMIT 1`, externalID, dbx.NilIfEmpty(sourceID)).Scan(&stackID, &address)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("find provision stack of resource: %w", err)
+	}
+	return stackID, address, nil
 }

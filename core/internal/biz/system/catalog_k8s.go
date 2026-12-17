@@ -36,6 +36,8 @@ var catalogK8s = []MenuSpec{
 					// 审批用的工单模板选项。
 					"/ticket.v1.TicketCatalogService/ListCatalog",
 					"/k8s.v1.K8sClusterService/TestCluster",
+					// 列表操作列的「测试连接」：按已保存配置走实际接入路径校验。
+					"/k8s.v1.K8sClusterService/CheckCluster",
 				},
 			},
 			{
@@ -50,6 +52,7 @@ var catalogK8s = []MenuSpec{
 					"/k8s.v1.K8sChangeService/GetChangeSettings",
 					"/k8s.v1.K8sChangeService/UpdateChangeSettings",
 					"/k8s.v1.K8sClusterService/TestCluster",
+					"/k8s.v1.K8sClusterService/CheckCluster",
 				},
 			},
 			{

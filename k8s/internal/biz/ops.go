@@ -14,9 +14,10 @@ type Executor interface {
 	Execute(ctx context.Context, c *Cluster, id Identity, op string, body []byte) (resp any, audits []*AuditEvent, err error)
 }
 
-// ClusterTester 测试未保存的直连配置（data/kube 实现）。
+// ClusterTester 测试未保存的直连配置、校验已保存集群的实际连通性（data/kube 实现）。
 type ClusterTester interface {
 	Test(ctx context.Context, req k8scontract.ClusterTestRequest) k8scontract.ClusterTestResponse
+	Check(ctx context.Context, clusterID string) k8scontract.ClusterTestResponse
 }
 
 // Emit 向流写出一个 SSE 事件；返回错误表示对端已断开，流应结束。
@@ -71,6 +72,11 @@ func (o *Ops) cluster(clusterID string) (*Cluster, error) {
 // TestCluster 测试直连配置；ClusterID 非空且未带凭据时沿用已保存的凭据（仅限本实例可见的集群行）。
 func (o *Ops) TestCluster(ctx context.Context, req k8scontract.ClusterTestRequest) k8scontract.ClusterTestResponse {
 	return o.tester.Test(ctx, req)
+}
+
+// CheckCluster 校验已保存集群的连通性：走该集群的实际接入路径（直连或 Agent 隧道）。
+func (o *Ops) CheckCluster(ctx context.Context, req k8scontract.ClusterCheckRequest) k8scontract.ClusterTestResponse {
+	return o.tester.Check(ctx, req.ClusterID)
 }
 
 // Call 执行一个普通操作。

@@ -1,0 +1,61 @@
+# GPU（DCGM exporter）。指标来自 NVIDIA DCGM exporter（DCGM_FI_* 指标；NVIDIA GPU Operator 会自动部署，
+# 也可手动安装 dcgm-exporter）；每张卡一组序列，常用标签 Hostname、gpu、UUID、modelName。
+# 阈值按数据中心卡（A100 / H100 等）给出，消费级卡请自行调整。
+groups:
+  - name: GPU
+    interval: 1m
+    rules:
+      - alert: GPU 指标采集失败
+        expr: up{job=~".*dcgm.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} 的 DCGM exporter 抓取失败，GPU 指标采集中断"
+      - alert: GPU 温度过高
+        expr: DCGM_FI_DEV_GPU_TEMP > 85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.Hostname }} GPU {{ $labels.gpu }}（{{ $labels.modelName }}）温度 {{ printf \"%.0f\" $value }}℃，已持续 15 分钟"
+      - alert: GPU 温度严重过高
+        expr: DCGM_FI_DEV_GPU_TEMP > 90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.Hostname }} GPU {{ $labels.gpu }}（{{ $labels.modelName }}）温度 {{ printf \"%.0f\" $value }}℃，接近硬件上限，可能触发降频或停机保护"
+      - alert: GPU 显存使用率过高
+        expr: 100 * DCGM_FI_DEV_FB_USED / DCGM_FI_DEV_FB_TOTAL > 95
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.Hostname }} GPU {{ $labels.gpu }} 显存使用率 {{ printf \"%.1f\" $value }}%，已持续 10 分钟"
+      - alert: GPU 显存即将耗尽
+        expr: 100 * DCGM_FI_DEV_FB_USED / DCGM_FI_DEV_FB_TOTAL > 98
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.Hostname }} GPU {{ $labels.gpu }} 显存使用率 {{ printf \"%.1f\" $value }}%，任务可能因显存不足失败"
+      - alert: GPU 出现 XID 错误
+        expr: changes(DCGM_FI_DEV_XID_ERRORS[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.Hostname }} GPU {{ $labels.gpu }}（{{ $labels.modelName }}）近 10 分钟出现 XID 错误，请用 nvidia-smi 或 dmesg 查看错误码与驱动日志"
+      - alert: GPU ECC 双比特错误
+        expr: increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[1h]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.Hostname }} GPU {{ $labels.gpu }} 近 1 小时新增不可纠正（双比特）ECC 错误 {{ printf \"%.0f\" $value }} 次，硬件可能故障，通常需要复位 GPU"
+      - alert: GPU ECC 单比特错误增多
+        expr: increase(DCGM_FI_DEV_ECC_SBE_VOL_TOTAL[24h]) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.Hostname }} GPU {{ $labels.gpu }} 近 24 小时可纠正（单比特）ECC 错误 {{ printf \"%.0f\" $value }} 次，显存可能在退化"

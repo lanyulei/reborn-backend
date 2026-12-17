@@ -66,6 +66,7 @@ func TestNewSet(t *testing.T) {
 	states := biz.NewStateUsecase(store, store, store, cipher, obs, logger)
 	house := biz.NewHousekeepUsecase(store, store, obs, logger)
 	locker, rec := &stubLocker{}, &recorder{items: map[string]int{}, runs: map[string]int{}}
+	audits := biztest.NewAuditStore()
 
 	// 一条执行中的运行，带一块日志。
 	seal := func(s string) []byte {
@@ -89,9 +90,13 @@ func TestNewSet(t *testing.T) {
 		Lease: durationpb.New(20 * time.Second), StopGrace: durationpb.New(time.Minute),
 		SweepInterval: durationpb.New(10 * time.Millisecond), AdoptInterval: durationpb.New(10 * time.Millisecond),
 		PurgeInterval: durationpb.New(10 * time.Millisecond), LogRetention: durationpb.New(time.Hour),
-	}, uc, states, biz.NewRestoreUsecase(store, cipher, obs, logger), house, locker, rec, logger)
-	if len(set.Engine) != 4 || set.Engine[0].Name() != "lease-sweep" || set.Engine[1].Name() != "pending-adopt" ||
-		set.Engine[2].Name() != "state-restore" || set.Engine[3].Name() != "purge" {
+	}, Usecases{
+		Runners: uc, States: states, Restores: biz.NewRestoreUsecase(store, cipher, obs, logger), Housekeep: house,
+		Audit: biz.NewAuditUsecase(audits, audits, audits, cipher, logger),
+	}, locker, rec, logger)
+	if len(set.Engine) != 6 || set.Engine[0].Name() != "lease-sweep" || set.Engine[1].Name() != "pending-adopt" ||
+		set.Engine[2].Name() != "state-restore" || set.Engine[3].Name() != "purge" ||
+		set.Engine[4].Name() != "audit-pull" || set.Engine[5].Name() != "audit-purge" {
 		t.Fatalf("loops: %+v", set.Engine)
 	}
 	if uc.Lease() != 20*time.Second {
@@ -188,8 +193,13 @@ func TestNewSetDefaults(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store, obs, cipher := biztest.NewStore(), biztest.NewObserver(), biztest.NewCipher()
 	uc := biz.NewRunnerUsecase(biz.RunnerDeps{Runners: store, Queue: store, Progress: store, Cipher: cipher, Obs: obs, Logger: logger})
-	set := NewSet(nil, uc, biz.NewStateUsecase(store, store, store, cipher, obs, logger), biz.NewRestoreUsecase(store, cipher, obs, logger), biz.NewHousekeepUsecase(store, store, obs, logger), nil, nil, logger)
-	if len(set.Engine) != 4 || uc.Lease() != biz.DefaultLease {
+	audits := biztest.NewAuditStore()
+	set := NewSet(nil, Usecases{
+		Runners: uc, States: biz.NewStateUsecase(store, store, store, cipher, obs, logger),
+		Restores: biz.NewRestoreUsecase(store, cipher, obs, logger), Housekeep: biz.NewHousekeepUsecase(store, store, obs, logger),
+		Audit: biz.NewAuditUsecase(audits, audits, audits, cipher, logger),
+	}, nil, nil, logger)
+	if len(set.Engine) != 6 || uc.Lease() != biz.DefaultLease {
 		t.Fatalf("defaults: %d loops, lease %v", len(set.Engine), uc.Lease())
 	}
 }

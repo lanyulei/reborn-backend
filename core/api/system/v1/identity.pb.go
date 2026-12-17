@@ -452,7 +452,9 @@ type CreateIdentityProviderRequest struct {
 	// config 非密钥配置。
 	Config *IdentityProviderConfig `protobuf:"bytes,7,opt,name=config,proto3" json:"config,omitempty"`
 	// secret 密钥明文（客户端密钥 / 应用 Secret / LDAP 绑定口令）；服务端加密存储，永不返回。
-	Secret        string `protobuf:"bytes,8,opt,name=secret,proto3" json:"secret,omitempty"`
+	Secret string `protobuf:"bytes,8,opt,name=secret,proto3" json:"secret,omitempty"`
+	// enabled 是否启用；不传默认停用。
+	Enabled       bool `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -541,6 +543,13 @@ func (x *CreateIdentityProviderRequest) GetSecret() string {
 		return x.Secret
 	}
 	return ""
+}
+
+func (x *CreateIdentityProviderRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
 }
 
 // CreateIdentityProviderResponse 新建身份源响应。
@@ -2124,7 +2133,7 @@ const file_system_v1_identity_proto_rawDesc = "" +
 	"updateTime\"\x1e\n" +
 	"\x1cListIdentityProvidersRequest\"R\n" +
 	"\x1dListIdentityProvidersResponse\x121\n" +
-	"\x05items\x18\x01 \x03(\v2\x1b.system.v1.IdentityProviderR\x05items\"\xf5\x02\n" +
+	"\x05items\x18\x01 \x03(\v2\x1b.system.v1.IdentityProviderR\x05items\"\x8f\x03\n" +
 	"\x1dCreateIdentityProviderRequest\x126\n" +
 	"\x04code\x18\x01 \x01(\tB\"\xbaH\x1fr\x1d\x10\x02\x18 2\x17^[a-z][a-z0-9_-]{1,31}$R\x04code\x12\x1d\n" +
 	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12>\n" +
@@ -2136,7 +2145,8 @@ const file_system_v1_identity_proto_rawDesc = "" +
 	"\vmatch_email\x18\x06 \x01(\bR\n" +
 	"matchEmail\x129\n" +
 	"\x06config\x18\a \x01(\v2!.system.v1.IdentityProviderConfigR\x06config\x12 \n" +
-	"\x06secret\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\x80\bR\x06secret\"Y\n" +
+	"\x06secret\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\x80\bR\x06secret\x12\x18\n" +
+	"\aenabled\x18\t \x01(\bR\aenabled\"Y\n" +
 	"\x1eCreateIdentityProviderResponse\x127\n" +
 	"\bprovider\x18\x01 \x01(\v2\x1b.system.v1.IdentityProviderR\bprovider\"\x97\x02\n" +
 	"\x1dUpdateIdentityProviderRequest\x12\x18\n" +

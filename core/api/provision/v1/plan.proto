@@ -227,6 +227,11 @@ message ProvisionPlan {
   google.protobuf.Timestamp update_time = 22;
   // approvals 审批意见；仅 GetProvisionPlan 返回。
   repeated ProvisionApproval approvals = 23;
+  // revert 是否回滚计划：由「回滚带外变更」引出，栈处于漂移待处理时也可以执行。
+  bool revert = 24;
+  // drift 回滚计划要覆盖的带外改动（敏感值已打码）；仅 GetProvisionPlan 返回，普通计划为空。
+  // 执行前核对读到的差异必须与它一致，否则不执行。
+  ProvisionChangeSet drift = 25;
 }
 
 // ListProvisionPlansRequest 分页查询计划请求。

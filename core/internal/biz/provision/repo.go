@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"time"
 
 	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
@@ -26,10 +27,14 @@ type AccountRepo interface {
 	Get(ctx context.Context, id string) (*Account, error)
 	// Create 名称重复返回 ErrNameExists。
 	Create(ctx context.Context, tx txrun.Tx, a *Account, sec AccountSecrets, actor string) error
-	// Update 行锁并校验版本（ErrVersionConflict）；sec 里为 nil 的密文保留原值。
+	// Update 行锁并校验版本（ErrVersionConflict）；sec 里为 nil 的密文保留原值。要关掉操作审计而仍有严格档的栈
+	// 在用时返回 InUse。
 	Update(ctx context.Context, tx txrun.Tx, a *Account, sec AccountSecrets, expectVersion int32, actor string) error
 	// Delete 行锁后确认没有未删除的栈在用（否则 InUse），再软删。
 	Delete(ctx context.Context, tx txrun.Tx, id, actor string) error
+	// AuditEnabledShared 对云账号行加共享锁并读出它是否接入了操作审计日志：把栈设为严格档之前用，
+	// 与「关掉审计」（Update 的排它锁）互斥。
+	AuditEnabledShared(ctx context.Context, tx txrun.Tx, id string) (bool, error)
 }
 
 // TemplateRepo 模板仓储。
@@ -81,6 +86,19 @@ type StackRepo interface {
 	// 只列 v 圈定的项目里（及没有归属项目）的、此刻没有在途运行的，至多 limit 个（按名称）。
 	// 供恢复后的一致性检查逐个提交核对。
 	NeedsCheck(ctx context.Context, v Visibility, limit int) ([]string, error)
+	// ClaimCheckDue 领取一个该做只读核对的栈并对栈行加排它锁（跳过被锁的）：有事件请求了核对，或距上次核对 /
+	// 上次尝试已超过 interval（interval ≤ 0 = 不做定时核对，只认事件请求）。只取已同步 / 部分完成 / 漂移待处理、
+	// 此刻没有在途运行的栈；系统发起、仍在排队的运行达到 maxQueued 个时一个也不领（不把执行节点的队列灌满）。
+	// 没有返回 nil。
+	ClaimCheckDue(ctx context.Context, tx txrun.Tx, interval time.Duration, maxQueued int, exclude []string) (*Stack, error)
+	// TouchCheck 记下一次核对尝试；submitted 为真（核对已提交）时清掉事件请求，否则请求留着稍后再试。
+	// 不动 version：这是后台簿记，不该让正在编辑栈的人撞上版本冲突。
+	TouchCheck(ctx context.Context, tx txrun.Tx, id string, submitted bool) error
+	// OwnerOf 云上标识为 externalID 的资源在哪个未删除的栈的状态里、地址是什么；没有返回空串。sourceID 非空时，
+	// 云账号关联了别的采集源的栈不算（不同云账号下恰好相同的标识）。
+	OwnerOf(ctx context.Context, externalID, sourceID string) (stackID, address string, err error)
+	// RequestCheck 请求对栈做一次只读核对（已有请求时保留较早的时间）。不动 version。
+	RequestCheck(ctx context.Context, tx txrun.Tx, id, cause string) error
 }
 
 // RevisionRepo 修订仓储（只增不改）。

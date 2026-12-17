@@ -56,6 +56,10 @@ var templateCatalog = []TemplatePack{
 		Description: "Linux 主机的 CPU、内存、磁盘、网络、文件描述符、时钟与 systemd 服务。依赖 node_exporter（node_* 指标）；「主机失联」按 job 名含 node 的 up 指标判断。",
 	},
 	{
+		Code: "gpu-dcgm", Name: "GPU（DCGM exporter）", Category: TemplateCategoryHost,
+		Description: "NVIDIA GPU 的采集状态、温度、显存、XID 错误与 ECC。依赖 DCGM exporter（DCGM_FI_* 指标；NVIDIA GPU Operator 会自动部署，也可手动安装 dcgm-exporter）；阈值按数据中心卡（A100 / H100 等）给出，消费级卡请自行调整。",
+	},
+	{
 		Code: "kubernetes", Name: "Kubernetes（kube-state-metrics）", Category: TemplateCategoryContainer,
 		Description: "Kubernetes 的节点、工作负载、Pod 与容器、存储、控制面。依赖 kube-state-metrics（kube_* 指标）、kubelet / cAdvisor（container_*、kubelet_* 指标）、node_exporter 与 API Server 自身的指标；多集群共用时序库时各集群须带 cluster 标签（取值为平台里的集群名称），告警事件据此跳转到资源页。",
 	},

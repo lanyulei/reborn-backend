@@ -250,7 +250,12 @@ type ProvisionPlan struct {
 	// update_time 更新时间。
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// approvals 审批意见；仅 GetProvisionPlan 返回。
-	Approvals     []*ProvisionApproval `protobuf:"bytes,23,rep,name=approvals,proto3" json:"approvals,omitempty"`
+	Approvals []*ProvisionApproval `protobuf:"bytes,23,rep,name=approvals,proto3" json:"approvals,omitempty"`
+	// revert 是否回滚计划：由「回滚带外变更」引出，栈处于漂移待处理时也可以执行。
+	Revert bool `protobuf:"varint,24,opt,name=revert,proto3" json:"revert,omitempty"`
+	// drift 回滚计划要覆盖的带外改动（敏感值已打码）；仅 GetProvisionPlan 返回，普通计划为空。
+	// 执行前核对读到的差异必须与它一致，否则不执行。
+	Drift         *ProvisionChangeSet `protobuf:"bytes,25,opt,name=drift,proto3" json:"drift,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -442,6 +447,20 @@ func (x *ProvisionPlan) GetUpdateTime() *timestamppb.Timestamp {
 func (x *ProvisionPlan) GetApprovals() []*ProvisionApproval {
 	if x != nil {
 		return x.Approvals
+	}
+	return nil
+}
+
+func (x *ProvisionPlan) GetRevert() bool {
+	if x != nil {
+		return x.Revert
+	}
+	return false
+}
+
+func (x *ProvisionPlan) GetDrift() *ProvisionChangeSet {
+	if x != nil {
+		return x.Drift
 	}
 	return nil
 }
@@ -2268,7 +2287,7 @@ const file_provision_v1_plan_proto_rawDesc = "" +
 	"\bapproved\x18\x03 \x01(\bR\bapproved\x12\x18\n" +
 	"\acomment\x18\x04 \x01(\tR\acomment\x12;\n" +
 	"\vcreate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xa8\a\n" +
+	"createTime\"\xf8\a\n" +
 	"\rProvisionPlan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bstack_id\x18\x02 \x01(\tR\astackId\x12\x1d\n" +
@@ -2301,7 +2320,9 @@ const file_provision_v1_plan_proto_rawDesc = "" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12=\n" +
-	"\tapprovals\x18\x17 \x03(\v2\x1f.provision.v1.ProvisionApprovalR\tapprovals\"\xa2\x02\n" +
+	"\tapprovals\x18\x17 \x03(\v2\x1f.provision.v1.ProvisionApprovalR\tapprovals\x12\x16\n" +
+	"\x06revert\x18\x18 \x01(\bR\x06revert\x126\n" +
+	"\x05drift\x18\x19 \x01(\v2 .provision.v1.ProvisionChangeSetR\x05drift\"\xa2\x02\n" +
 	"\x19ListProvisionPlansRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12(\n" +
@@ -2511,59 +2532,60 @@ var file_provision_v1_plan_proto_depIdxs = []int32{
 	34, // 6: provision.v1.ProvisionPlan.create_time:type_name -> google.protobuf.Timestamp
 	34, // 7: provision.v1.ProvisionPlan.update_time:type_name -> google.protobuf.Timestamp
 	1,  // 8: provision.v1.ProvisionPlan.approvals:type_name -> provision.v1.ProvisionApproval
-	2,  // 9: provision.v1.ListProvisionPlansResponse.items:type_name -> provision.v1.ProvisionPlan
-	2,  // 10: provision.v1.GetProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	7,  // 11: provision.v1.GetProvisionPlanResponse.dependents:type_name -> provision.v1.ProvisionDependent
-	2,  // 12: provision.v1.ApproveProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 13: provision.v1.ApproveProvisionPlanElevatedResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 14: provision.v1.RejectProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 15: provision.v1.WithdrawProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 16: provision.v1.WithdrawAnyProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	18, // 17: provision.v1.ProvisionPermit.targets:type_name -> provision.v1.ProvisionPermitTarget
-	34, // 18: provision.v1.ProvisionPermit.expire_time:type_name -> google.protobuf.Timestamp
-	34, // 19: provision.v1.ProvisionPermit.create_time:type_name -> google.protobuf.Timestamp
-	34, // 20: provision.v1.ProvisionPermit.update_time:type_name -> google.protobuf.Timestamp
-	1,  // 21: provision.v1.ProvisionPermit.approvals:type_name -> provision.v1.ProvisionApproval
-	19, // 22: provision.v1.ListProvisionPermitsResponse.items:type_name -> provision.v1.ProvisionPermit
-	19, // 23: provision.v1.GetProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 24: provision.v1.CreateProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 25: provision.v1.ApproveProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 26: provision.v1.ApproveProvisionPermitElevatedResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 27: provision.v1.RejectProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 28: provision.v1.RevokeProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	3,  // 29: provision.v1.ProvisionPlanService.ListProvisionPlans:input_type -> provision.v1.ListProvisionPlansRequest
-	5,  // 30: provision.v1.ProvisionPlanService.GetProvisionPlan:input_type -> provision.v1.GetProvisionPlanRequest
-	8,  // 31: provision.v1.ProvisionPlanService.ApproveProvisionPlan:input_type -> provision.v1.ApproveProvisionPlanRequest
-	10, // 32: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:input_type -> provision.v1.ApproveProvisionPlanElevatedRequest
-	12, // 33: provision.v1.ProvisionPlanService.RejectProvisionPlan:input_type -> provision.v1.RejectProvisionPlanRequest
-	14, // 34: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:input_type -> provision.v1.WithdrawProvisionPlanRequest
-	16, // 35: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:input_type -> provision.v1.WithdrawAnyProvisionPlanRequest
-	20, // 36: provision.v1.ProvisionPermitService.ListProvisionPermits:input_type -> provision.v1.ListProvisionPermitsRequest
-	22, // 37: provision.v1.ProvisionPermitService.GetProvisionPermit:input_type -> provision.v1.GetProvisionPermitRequest
-	24, // 38: provision.v1.ProvisionPermitService.CreateProvisionPermit:input_type -> provision.v1.CreateProvisionPermitRequest
-	26, // 39: provision.v1.ProvisionPermitService.ApproveProvisionPermit:input_type -> provision.v1.ApproveProvisionPermitRequest
-	28, // 40: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:input_type -> provision.v1.ApproveProvisionPermitElevatedRequest
-	30, // 41: provision.v1.ProvisionPermitService.RejectProvisionPermit:input_type -> provision.v1.RejectProvisionPermitRequest
-	32, // 42: provision.v1.ProvisionPermitService.RevokeProvisionPermit:input_type -> provision.v1.RevokeProvisionPermitRequest
-	4,  // 43: provision.v1.ProvisionPlanService.ListProvisionPlans:output_type -> provision.v1.ListProvisionPlansResponse
-	6,  // 44: provision.v1.ProvisionPlanService.GetProvisionPlan:output_type -> provision.v1.GetProvisionPlanResponse
-	9,  // 45: provision.v1.ProvisionPlanService.ApproveProvisionPlan:output_type -> provision.v1.ApproveProvisionPlanResponse
-	11, // 46: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:output_type -> provision.v1.ApproveProvisionPlanElevatedResponse
-	13, // 47: provision.v1.ProvisionPlanService.RejectProvisionPlan:output_type -> provision.v1.RejectProvisionPlanResponse
-	15, // 48: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:output_type -> provision.v1.WithdrawProvisionPlanResponse
-	17, // 49: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:output_type -> provision.v1.WithdrawAnyProvisionPlanResponse
-	21, // 50: provision.v1.ProvisionPermitService.ListProvisionPermits:output_type -> provision.v1.ListProvisionPermitsResponse
-	23, // 51: provision.v1.ProvisionPermitService.GetProvisionPermit:output_type -> provision.v1.GetProvisionPermitResponse
-	25, // 52: provision.v1.ProvisionPermitService.CreateProvisionPermit:output_type -> provision.v1.CreateProvisionPermitResponse
-	27, // 53: provision.v1.ProvisionPermitService.ApproveProvisionPermit:output_type -> provision.v1.ApproveProvisionPermitResponse
-	29, // 54: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:output_type -> provision.v1.ApproveProvisionPermitElevatedResponse
-	31, // 55: provision.v1.ProvisionPermitService.RejectProvisionPermit:output_type -> provision.v1.RejectProvisionPermitResponse
-	33, // 56: provision.v1.ProvisionPermitService.RevokeProvisionPermit:output_type -> provision.v1.RevokeProvisionPermitResponse
-	43, // [43:57] is the sub-list for method output_type
-	29, // [29:43] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	35, // 9: provision.v1.ProvisionPlan.drift:type_name -> provision.v1.ProvisionChangeSet
+	2,  // 10: provision.v1.ListProvisionPlansResponse.items:type_name -> provision.v1.ProvisionPlan
+	2,  // 11: provision.v1.GetProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	7,  // 12: provision.v1.GetProvisionPlanResponse.dependents:type_name -> provision.v1.ProvisionDependent
+	2,  // 13: provision.v1.ApproveProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 14: provision.v1.ApproveProvisionPlanElevatedResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 15: provision.v1.RejectProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 16: provision.v1.WithdrawProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 17: provision.v1.WithdrawAnyProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	18, // 18: provision.v1.ProvisionPermit.targets:type_name -> provision.v1.ProvisionPermitTarget
+	34, // 19: provision.v1.ProvisionPermit.expire_time:type_name -> google.protobuf.Timestamp
+	34, // 20: provision.v1.ProvisionPermit.create_time:type_name -> google.protobuf.Timestamp
+	34, // 21: provision.v1.ProvisionPermit.update_time:type_name -> google.protobuf.Timestamp
+	1,  // 22: provision.v1.ProvisionPermit.approvals:type_name -> provision.v1.ProvisionApproval
+	19, // 23: provision.v1.ListProvisionPermitsResponse.items:type_name -> provision.v1.ProvisionPermit
+	19, // 24: provision.v1.GetProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 25: provision.v1.CreateProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 26: provision.v1.ApproveProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 27: provision.v1.ApproveProvisionPermitElevatedResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 28: provision.v1.RejectProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 29: provision.v1.RevokeProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	3,  // 30: provision.v1.ProvisionPlanService.ListProvisionPlans:input_type -> provision.v1.ListProvisionPlansRequest
+	5,  // 31: provision.v1.ProvisionPlanService.GetProvisionPlan:input_type -> provision.v1.GetProvisionPlanRequest
+	8,  // 32: provision.v1.ProvisionPlanService.ApproveProvisionPlan:input_type -> provision.v1.ApproveProvisionPlanRequest
+	10, // 33: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:input_type -> provision.v1.ApproveProvisionPlanElevatedRequest
+	12, // 34: provision.v1.ProvisionPlanService.RejectProvisionPlan:input_type -> provision.v1.RejectProvisionPlanRequest
+	14, // 35: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:input_type -> provision.v1.WithdrawProvisionPlanRequest
+	16, // 36: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:input_type -> provision.v1.WithdrawAnyProvisionPlanRequest
+	20, // 37: provision.v1.ProvisionPermitService.ListProvisionPermits:input_type -> provision.v1.ListProvisionPermitsRequest
+	22, // 38: provision.v1.ProvisionPermitService.GetProvisionPermit:input_type -> provision.v1.GetProvisionPermitRequest
+	24, // 39: provision.v1.ProvisionPermitService.CreateProvisionPermit:input_type -> provision.v1.CreateProvisionPermitRequest
+	26, // 40: provision.v1.ProvisionPermitService.ApproveProvisionPermit:input_type -> provision.v1.ApproveProvisionPermitRequest
+	28, // 41: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:input_type -> provision.v1.ApproveProvisionPermitElevatedRequest
+	30, // 42: provision.v1.ProvisionPermitService.RejectProvisionPermit:input_type -> provision.v1.RejectProvisionPermitRequest
+	32, // 43: provision.v1.ProvisionPermitService.RevokeProvisionPermit:input_type -> provision.v1.RevokeProvisionPermitRequest
+	4,  // 44: provision.v1.ProvisionPlanService.ListProvisionPlans:output_type -> provision.v1.ListProvisionPlansResponse
+	6,  // 45: provision.v1.ProvisionPlanService.GetProvisionPlan:output_type -> provision.v1.GetProvisionPlanResponse
+	9,  // 46: provision.v1.ProvisionPlanService.ApproveProvisionPlan:output_type -> provision.v1.ApproveProvisionPlanResponse
+	11, // 47: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:output_type -> provision.v1.ApproveProvisionPlanElevatedResponse
+	13, // 48: provision.v1.ProvisionPlanService.RejectProvisionPlan:output_type -> provision.v1.RejectProvisionPlanResponse
+	15, // 49: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:output_type -> provision.v1.WithdrawProvisionPlanResponse
+	17, // 50: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:output_type -> provision.v1.WithdrawAnyProvisionPlanResponse
+	21, // 51: provision.v1.ProvisionPermitService.ListProvisionPermits:output_type -> provision.v1.ListProvisionPermitsResponse
+	23, // 52: provision.v1.ProvisionPermitService.GetProvisionPermit:output_type -> provision.v1.GetProvisionPermitResponse
+	25, // 53: provision.v1.ProvisionPermitService.CreateProvisionPermit:output_type -> provision.v1.CreateProvisionPermitResponse
+	27, // 54: provision.v1.ProvisionPermitService.ApproveProvisionPermit:output_type -> provision.v1.ApproveProvisionPermitResponse
+	29, // 55: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:output_type -> provision.v1.ApproveProvisionPermitElevatedResponse
+	31, // 56: provision.v1.ProvisionPermitService.RejectProvisionPermit:output_type -> provision.v1.RejectProvisionPermitResponse
+	33, // 57: provision.v1.ProvisionPermitService.RevokeProvisionPermit:output_type -> provision.v1.RevokeProvisionPermitResponse
+	44, // [44:58] is the sub-list for method output_type
+	30, // [30:44] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_plan_proto_init() }

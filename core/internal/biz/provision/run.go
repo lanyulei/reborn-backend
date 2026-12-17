@@ -95,12 +95,13 @@ func (uc *RunUsecase) SubmitCheck(ctx context.Context, userID, stackID string) (
 	return uc.submit(ctx, userID, stackID, pc.RunCheck, false, "", "")
 }
 
-// SubmitSync 对漂移待处理的栈发起「状态跟随实际」。
-func (uc *RunUsecase) SubmitSync(ctx context.Context, userID, stackID string) (*Run, error) {
-	return uc.submit(ctx, userID, stackID, pc.RunSync, false, "", "")
+// SubmitSync 「状态跟随实际」不再由一个人直接发起：它是对带外变更的「采纳」，要申请并由另一人批准
+// （DriftUsecase.Request，kind = adopt）。保留这个入口只为给旧客户端一个明确的答复。
+func (uc *RunUsecase) SubmitSync(context.Context, string, string) (*Run, error) {
+	return nil, detail(ErrStackState, "state sync is now requested as an 'adopt' drift resolution and needs another person's approval")
 }
 
-// submit 提交一次运行：一个事务里先对控制行加共享锁、对栈行加排它锁，判定（checkSubmit），再条件更新占用栈的
+// submit 人提交一次运行：一个事务里先对控制行加共享锁、对栈行加排它锁，判定（checkSubmit），再条件更新占用栈的
 // 「在途运行」位并以 queued 建单。两个实例同时提交同一个栈，恰有一个成功，另一个得到 PROVISION_STACK_BUSY。
 func (uc *RunUsecase) submit(ctx context.Context, userID, stackID, kind string, destroy bool, revisionID, confirmName string) (*Run, error) {
 	runID, err := idgen.NewID()
@@ -111,68 +112,100 @@ func (uc *RunUsecase) submit(ctx context.Context, userID, stackID, kind string, 
 		if destroy && confirmName != s.Name {
 			return ErrConfirmMismatch
 		}
-		rev, err := uc.revisionFor(ctx, s, kind, destroy, revisionID)
-		if err != nil {
-			return err
-		}
-		facts := submitFacts{Kind: kind, Destroy: destroy, Stack: s, Epoch: ctl.RecoveryEpoch, RevisionStackID: rev.StackID}
-		version, err := uc.k.Versions.Get(ctx, rev.TemplateVersionID)
-		if err != nil {
-			return err
-		}
-		if kind == pc.RunPlan {
-			facts.VersionTemplateID = version.TemplateID
-		}
-		if destroy {
-			if facts.Dependents, err = uc.k.References.Dependents(ctx, s.ID, false); err != nil {
-				return err
-			}
-		}
-		if err := checkSubmit(facts); err != nil {
-			return err
-		}
-		// 已批准的状态版本恢复还没由引擎恢复完：这期间不接受运行——否则一次抢在恢复之前的核对会把「需要核对」
-		// 清掉，恢复之后就没有人再核对了。
-		if restoring, err := uc.k.Restores.Approved(ctx, s.ID); err != nil {
-			return err
-		} else if restoring {
-			return detail(ErrStackBusy, "an approved state version restore is being applied; wait for it to finish")
-		}
-		// 云账号此刻执行不了生产栈的，现在就说，不等到批准之后派发时才作废（派发前仍会复核）。
-		if kind == pc.RunPlan {
-			acct, err := uc.k.Accounts.Get(ctx, s.AccountID)
-			if err != nil {
-				return err
-			}
-			if err := checkProductionAccount(s.Production, acct); err != nil {
-				return err
-			}
-		}
-		claimed, err := uc.k.Stacks.ClaimRun(ctx, tx, s.ID, runID)
-		if err != nil {
-			return err
-		}
-		if !claimed {
-			return detail(ErrStackBusy, "the stack already has a run in progress")
-		}
-		run := &Run{
-			ID: runID, StackID: s.ID, AccountID: s.AccountID, RevisionID: rev.ID, Kind: kind, Destroy: destroy,
-			BaseSerial: s.StateSerial, RecoveryEpoch: ctl.RecoveryEpoch, TimeoutS: uc.k.runTimeoutS(version),
-			Creator: userID,
-		}
-		if err := uc.k.Runs.Insert(ctx, tx, run); err != nil {
-			return err
-		}
-		return uc.k.record(ctx, tx, auditevent.Entry{
-			ObjectType: objRun, ObjectID: runID, ObjectName: s.Name, Scope: s.ID, Action: actSubmit,
-			Summary: "提交运行 " + kind,
-			Detail:  map[string]any{"kind": kind, "destroy": destroy, "revision_id": rev.ID, "base_serial": s.StateSerial},
+		_, err := uc.k.submitRun(ctx, tx, ctl, s, runSpec{
+			ID: runID, Kind: kind, Destroy: destroy, RevisionID: revisionID, Creator: userID, Trigger: pc.TriggerManual,
 		})
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return uc.k.Runs.Get(ctx, runID)
+}
+
+// runSpec 要建的一次运行。
+type runSpec struct {
+	// ID 运行的标识（调用方在事务外生成）。
+	ID, Kind string
+	// Destroy 整栈销毁的计划；Revert 回滚带外变更的计划。
+	Destroy, Revert bool
+	// RevisionID 指定修订；空 = 按运行类型取（revisionFor）。
+	RevisionID string
+	// Creator 发起人；空 = 系统发起（定时与事件触发的核对）。Trigger 触发来源（pc.Trigger*）。
+	Creator, Trigger string
+}
+
+// submitRun 在栈行锁内判定并建一次运行（计划 / 核对 / 状态同步）：人提交、漂移处理、定时与事件触发的核对都走这里，
+// 判定只有一份。调用方已持有控制行共享锁与栈行排它锁。
+func (k *Kernel) submitRun(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack, spec runSpec) (*Run, error) {
+	rev, err := k.revisionFor(ctx, s, spec)
+	if err != nil {
+		return nil, err
+	}
+	facts := submitFacts{
+		Kind: spec.Kind, Destroy: spec.Destroy, Revert: spec.Revert, Stack: s, Epoch: ctl.RecoveryEpoch, RevisionStackID: rev.StackID,
+	}
+	version, err := k.Versions.Get(ctx, rev.TemplateVersionID)
+	if err != nil {
+		return nil, err
+	}
+	if spec.Kind == pc.RunPlan {
+		facts.VersionTemplateID = version.TemplateID
+	}
+	if spec.Destroy {
+		if facts.Dependents, err = k.References.Dependents(ctx, s.ID, false); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkSubmit(facts); err != nil {
+		return nil, err
+	}
+	// 已批准的状态版本恢复还没由引擎恢复完：这期间不接受运行——否则一次抢在恢复之前的核对会把「需要核对」
+	// 清掉，恢复之后就没有人再核对了。
+	if restoring, err := k.Restores.Approved(ctx, s.ID); err != nil {
+		return nil, err
+	} else if restoring {
+		return nil, detail(ErrStackBusy, "an approved state version restore is being applied; wait for it to finish")
+	}
+	// 云账号此刻执行不了生产栈的，现在就说，不等到批准之后派发时才作废（派发前仍会复核）。
+	if spec.Kind == pc.RunPlan {
+		acct, err := k.Accounts.Get(ctx, s.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkProductionAccount(s.Production, acct); err != nil {
+			return nil, err
+		}
+	}
+	claimed, err := k.Stacks.ClaimRun(ctx, tx, s.ID, spec.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !claimed {
+		return nil, detail(ErrStackBusy, "the stack already has a run in progress")
+	}
+	s.ActiveRunID = spec.ID
+	run := &Run{
+		ID: spec.ID, StackID: s.ID, AccountID: s.AccountID, RevisionID: rev.ID, Kind: spec.Kind, Destroy: spec.Destroy,
+		Revert: spec.Revert, Trigger: spec.Trigger, BaseSerial: s.StateSerial, RecoveryEpoch: ctl.RecoveryEpoch,
+		TimeoutS: k.runTimeoutS(version), Creator: spec.Creator,
+	}
+	if err := k.Runs.Insert(ctx, tx, run); err != nil {
+		return nil, err
+	}
+	d := map[string]any{
+		"kind": spec.Kind, "destroy": spec.Destroy, "revision_id": rev.ID, "base_serial": s.StateSerial, "trigger": spec.Trigger,
+	}
+	if spec.Revert {
+		d["revert"] = true
+	}
+	if spec.Creator == "" {
+		d["source"] = "system"
+	}
+	return run, k.record(ctx, tx, auditevent.Entry{
+		ObjectType: objRun, ObjectID: spec.ID, ObjectName: s.Name, Scope: s.ID, Action: actSubmit,
+		Summary: "提交运行 " + spec.Kind, Detail: d,
+	})
 }
 
 // requireRunWrite 运行所属的栈对用户可见、且档位够改；先看到运行才谈得上对它操作（栈已删除的运行不能再动）。
@@ -195,17 +228,17 @@ func (uc *RunUsecase) requireRunWrite(ctx context.Context, userID, runID string)
 	return run, requireWrite(sc, st)
 }
 
-// revisionFor 这次运行用哪个修订：变更计划用指定的或最新的；整栈销毁、只读核对、状态同步用栈当前的修订
+// revisionFor 这次运行用哪个修订：变更计划用指定的或最新的；整栈销毁、回滚、只读核对、状态同步用栈当前的修订
 // （与状态对应的那份声明），栈从未执行过则取最新的。
-func (uc *RunUsecase) revisionFor(ctx context.Context, s *Stack, kind string, destroy bool, revisionID string) (*Revision, error) {
+func (k *Kernel) revisionFor(ctx context.Context, s *Stack, spec runSpec) (*Revision, error) {
 	switch {
-	case revisionID != "":
-		rev, err := uc.k.Revisions.Get(ctx, revisionID)
+	case spec.RevisionID != "":
+		rev, err := k.Revisions.Get(ctx, spec.RevisionID)
 		return rev, invalidIfMissing(err, "the revision does not exist")
-	case (kind != pc.RunPlan || destroy) && s.CurrentRevisionID != "":
-		return uc.k.Revisions.Get(ctx, s.CurrentRevisionID)
+	case (spec.Kind != pc.RunPlan || spec.Destroy || spec.Revert) && s.CurrentRevisionID != "":
+		return k.Revisions.Get(ctx, s.CurrentRevisionID)
 	}
-	return uc.k.Revisions.Latest(ctx, s.ID)
+	return k.Revisions.Latest(ctx, s.ID)
 }
 
 // Cancel 撤销排队中的运行（条件更新）；已被节点领取的返回 PROVISION_RUN_STATE。栈的「在途运行」位由落账循环让出。

@@ -42,6 +42,7 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 		},
 		Schema: migrations.Evaluate(2, false, true),
 		AI:     biz.AIPlaneState{Configured: true, Reachable: true},
+		Telemetry: biz.TelemetryPlaneState{Configured: true, Reachable: true},
 	}
 	gate, err := biz.NewPasswordChangeGate(&conf.Security{}, svc.store)
 	if err != nil {
@@ -49,7 +50,7 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 	}
 	services := svc.services()
 	services.System.Status = service.NewSystemStatusService(biz.NewStatusUsecase(biz.StatusDeps{
-		Infra: probe, Facts: probe, AI: probe, Gate: gate,
+		Infra: probe, Facts: probe, AI: probe, Telemetry: probe, Gate: gate,
 		Settings: biz.StatusSettings{K8sConfigured: true, EmbeddingConfigured: true},
 		Logger:   testLogger(),
 	}))
@@ -70,8 +71,8 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatalf("decode %q: %v", body, err)
 	}
-	if len(got.Components) != 14 || len(got.Features) != 3 {
-		t.Fatalf("shape = %d components / %d features, want 14 / 3; body %q", len(got.Components), len(got.Features), body)
+	if len(got.Components) != 15 || len(got.Features) != 3 {
+		t.Fatalf("shape = %d components / %d features, want 15 / 3; body %q", len(got.Components), len(got.Features), body)
 	}
 	states := map[string]string{}
 	for _, c := range got.Components {
@@ -79,7 +80,7 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"database": "ok/", "event_bus": "down/disconnected", "notify": "down/no_live_instance", "monitor": "ok/",
-		"k8s": "down/no_live_instance", "ai": "ok/",
+		"k8s": "down/no_live_instance", "ai": "ok/", "telemetry": "ok/",
 		// 资源编排：引擎按实例登记判定（测试里没有登记 → down）；执行节点的事实没查到 → unknown。
 		"provision": "down/no_live_instance", "provision_runner": "unknown/probe_failed",
 	} {

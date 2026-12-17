@@ -1556,7 +1556,9 @@ type GetCIResponse struct {
 	// ci 资源。
 	Ci *CmdbCI `protobuf:"bytes,1,opt,name=ci,proto3" json:"ci,omitempty"`
 	// relations 各关系类型两个方向上的关联统计（仅适用于该类型的关系）。
-	Relations     []*RelationSummary `protobuf:"bytes,2,rep,name=relations,proto3" json:"relations,omitempty"`
+	Relations []*RelationSummary `protobuf:"bytes,2,rep,name=relations,proto3" json:"relations,omitempty"`
+	// managed 资源编排的受管标记：这个云资源由某个资源栈管理时返回，否则不返回。受管的资源不能在这里删除。
+	Managed       *CIManaged `protobuf:"bytes,3,opt,name=managed,proto3" json:"managed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1605,6 +1607,77 @@ func (x *GetCIResponse) GetRelations() []*RelationSummary {
 	return nil
 }
 
+func (x *GetCIResponse) GetManaged() *CIManaged {
+	if x != nil {
+		return x.Managed
+	}
+	return nil
+}
+
+// CIManaged 资源编排的受管标记。
+type CIManaged struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// stack_id 所属资源栈的标识；调用者看不到这个栈时为空（只告知受管）。
+	StackId string `protobuf:"bytes,1,opt,name=stack_id,json=stackId,proto3" json:"stack_id,omitempty"`
+	// stack_name 所属资源栈的名称；调用者看不到这个栈时为空。
+	StackName string `protobuf:"bytes,2,opt,name=stack_name,json=stackName,proto3" json:"stack_name,omitempty"`
+	// address 资源在栈里的地址；调用者看不到这个栈时为空。
+	Address       string `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CIManaged) Reset() {
+	*x = CIManaged{}
+	mi := &file_cmdb_v1_ci_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CIManaged) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CIManaged) ProtoMessage() {}
+
+func (x *CIManaged) ProtoReflect() protoreflect.Message {
+	mi := &file_cmdb_v1_ci_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CIManaged.ProtoReflect.Descriptor instead.
+func (*CIManaged) Descriptor() ([]byte, []int) {
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CIManaged) GetStackId() string {
+	if x != nil {
+		return x.StackId
+	}
+	return ""
+}
+
+func (x *CIManaged) GetStackName() string {
+	if x != nil {
+		return x.StackName
+	}
+	return ""
+}
+
+func (x *CIManaged) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
 // CreateCIRequest 创建资源请求。
 type CreateCIRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1630,7 +1703,7 @@ type CreateCIRequest struct {
 
 func (x *CreateCIRequest) Reset() {
 	*x = CreateCIRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[15]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1642,7 +1715,7 @@ func (x *CreateCIRequest) String() string {
 func (*CreateCIRequest) ProtoMessage() {}
 
 func (x *CreateCIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[15]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1655,7 +1728,7 @@ func (x *CreateCIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCIRequest.ProtoReflect.Descriptor instead.
 func (*CreateCIRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{15}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CreateCIRequest) GetModelCode() string {
@@ -1725,7 +1798,7 @@ type CreateCIResponse struct {
 
 func (x *CreateCIResponse) Reset() {
 	*x = CreateCIResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[16]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1737,7 +1810,7 @@ func (x *CreateCIResponse) String() string {
 func (*CreateCIResponse) ProtoMessage() {}
 
 func (x *CreateCIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[16]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1750,7 +1823,7 @@ func (x *CreateCIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCIResponse.ProtoReflect.Descriptor instead.
 func (*CreateCIResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{16}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CreateCIResponse) GetCi() *CmdbCI {
@@ -1785,7 +1858,7 @@ type UpdateCIRequest struct {
 
 func (x *UpdateCIRequest) Reset() {
 	*x = UpdateCIRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[17]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1797,7 +1870,7 @@ func (x *UpdateCIRequest) String() string {
 func (*UpdateCIRequest) ProtoMessage() {}
 
 func (x *UpdateCIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[17]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1810,7 +1883,7 @@ func (x *UpdateCIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCIRequest.ProtoReflect.Descriptor instead.
 func (*UpdateCIRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{17}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpdateCIRequest) GetId() string {
@@ -1880,7 +1953,7 @@ type TagList struct {
 
 func (x *TagList) Reset() {
 	*x = TagList{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[18]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1892,7 +1965,7 @@ func (x *TagList) String() string {
 func (*TagList) ProtoMessage() {}
 
 func (x *TagList) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[18]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1905,7 +1978,7 @@ func (x *TagList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TagList.ProtoReflect.Descriptor instead.
 func (*TagList) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{18}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TagList) GetItems() []string {
@@ -1926,7 +1999,7 @@ type UpdateCIResponse struct {
 
 func (x *UpdateCIResponse) Reset() {
 	*x = UpdateCIResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[19]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1938,7 +2011,7 @@ func (x *UpdateCIResponse) String() string {
 func (*UpdateCIResponse) ProtoMessage() {}
 
 func (x *UpdateCIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[19]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1951,7 +2024,7 @@ func (x *UpdateCIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCIResponse.ProtoReflect.Descriptor instead.
 func (*UpdateCIResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{19}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UpdateCIResponse) GetCi() *CmdbCI {
@@ -1976,7 +2049,7 @@ type TransitionCIRequest struct {
 
 func (x *TransitionCIRequest) Reset() {
 	*x = TransitionCIRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[20]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1988,7 +2061,7 @@ func (x *TransitionCIRequest) String() string {
 func (*TransitionCIRequest) ProtoMessage() {}
 
 func (x *TransitionCIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[20]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2001,7 +2074,7 @@ func (x *TransitionCIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransitionCIRequest.ProtoReflect.Descriptor instead.
 func (*TransitionCIRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{20}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *TransitionCIRequest) GetId() string {
@@ -2036,7 +2109,7 @@ type TransitionCIResponse struct {
 
 func (x *TransitionCIResponse) Reset() {
 	*x = TransitionCIResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[21]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2048,7 +2121,7 @@ func (x *TransitionCIResponse) String() string {
 func (*TransitionCIResponse) ProtoMessage() {}
 
 func (x *TransitionCIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[21]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2061,7 +2134,7 @@ func (x *TransitionCIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransitionCIResponse.ProtoReflect.Descriptor instead.
 func (*TransitionCIResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{21}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *TransitionCIResponse) GetCi() *CmdbCI {
@@ -2082,7 +2155,7 @@ type DeleteCIRequest struct {
 
 func (x *DeleteCIRequest) Reset() {
 	*x = DeleteCIRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[22]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2094,7 +2167,7 @@ func (x *DeleteCIRequest) String() string {
 func (*DeleteCIRequest) ProtoMessage() {}
 
 func (x *DeleteCIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[22]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2107,7 +2180,7 @@ func (x *DeleteCIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCIRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCIRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{22}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DeleteCIRequest) GetId() string {
@@ -2126,7 +2199,7 @@ type DeleteCIResponse struct {
 
 func (x *DeleteCIResponse) Reset() {
 	*x = DeleteCIResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[23]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2138,7 +2211,7 @@ func (x *DeleteCIResponse) String() string {
 func (*DeleteCIResponse) ProtoMessage() {}
 
 func (x *DeleteCIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[23]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2151,7 +2224,7 @@ func (x *DeleteCIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCIResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCIResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{23}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{24}
 }
 
 // UnclaimCIRequest 解除同步托管请求。
@@ -2165,7 +2238,7 @@ type UnclaimCIRequest struct {
 
 func (x *UnclaimCIRequest) Reset() {
 	*x = UnclaimCIRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[24]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2177,7 +2250,7 @@ func (x *UnclaimCIRequest) String() string {
 func (*UnclaimCIRequest) ProtoMessage() {}
 
 func (x *UnclaimCIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[24]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2190,7 +2263,7 @@ func (x *UnclaimCIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnclaimCIRequest.ProtoReflect.Descriptor instead.
 func (*UnclaimCIRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{24}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UnclaimCIRequest) GetId() string {
@@ -2211,7 +2284,7 @@ type UnclaimCIResponse struct {
 
 func (x *UnclaimCIResponse) Reset() {
 	*x = UnclaimCIResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[25]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2223,7 +2296,7 @@ func (x *UnclaimCIResponse) String() string {
 func (*UnclaimCIResponse) ProtoMessage() {}
 
 func (x *UnclaimCIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[25]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2236,7 +2309,7 @@ func (x *UnclaimCIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnclaimCIResponse.ProtoReflect.Descriptor instead.
 func (*UnclaimCIResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{25}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *UnclaimCIResponse) GetCi() *CmdbCI {
@@ -2259,7 +2332,7 @@ type GetCIAtRequest struct {
 
 func (x *GetCIAtRequest) Reset() {
 	*x = GetCIAtRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[26]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2271,7 +2344,7 @@ func (x *GetCIAtRequest) String() string {
 func (*GetCIAtRequest) ProtoMessage() {}
 
 func (x *GetCIAtRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[26]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2284,7 +2357,7 @@ func (x *GetCIAtRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCIAtRequest.ProtoReflect.Descriptor instead.
 func (*GetCIAtRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{26}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GetCIAtRequest) GetId() string {
@@ -2314,7 +2387,7 @@ type GetCIAtResponse struct {
 
 func (x *GetCIAtResponse) Reset() {
 	*x = GetCIAtResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[27]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2326,7 +2399,7 @@ func (x *GetCIAtResponse) String() string {
 func (*GetCIAtResponse) ProtoMessage() {}
 
 func (x *GetCIAtResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[27]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2339,7 +2412,7 @@ func (x *GetCIAtResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCIAtResponse.ProtoReflect.Descriptor instead.
 func (*GetCIAtResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{27}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetCIAtResponse) GetCi() *CmdbCI {
@@ -2367,7 +2440,7 @@ type RestoreCIRequest struct {
 
 func (x *RestoreCIRequest) Reset() {
 	*x = RestoreCIRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[28]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2379,7 +2452,7 @@ func (x *RestoreCIRequest) String() string {
 func (*RestoreCIRequest) ProtoMessage() {}
 
 func (x *RestoreCIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[28]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2392,7 +2465,7 @@ func (x *RestoreCIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreCIRequest.ProtoReflect.Descriptor instead.
 func (*RestoreCIRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{28}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RestoreCIRequest) GetId() string {
@@ -2413,7 +2486,7 @@ type RestoreCIResponse struct {
 
 func (x *RestoreCIResponse) Reset() {
 	*x = RestoreCIResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[29]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2425,7 +2498,7 @@ func (x *RestoreCIResponse) String() string {
 func (*RestoreCIResponse) ProtoMessage() {}
 
 func (x *RestoreCIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[29]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2438,7 +2511,7 @@ func (x *RestoreCIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreCIResponse.ProtoReflect.Descriptor instead.
 func (*RestoreCIResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{29}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RestoreCIResponse) GetCi() *CmdbCI {
@@ -2469,7 +2542,7 @@ type BatchUpdateCIsRequest struct {
 
 func (x *BatchUpdateCIsRequest) Reset() {
 	*x = BatchUpdateCIsRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[30]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2481,7 +2554,7 @@ func (x *BatchUpdateCIsRequest) String() string {
 func (*BatchUpdateCIsRequest) ProtoMessage() {}
 
 func (x *BatchUpdateCIsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[30]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2494,7 +2567,7 @@ func (x *BatchUpdateCIsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchUpdateCIsRequest.ProtoReflect.Descriptor instead.
 func (*BatchUpdateCIsRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{30}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *BatchUpdateCIsRequest) GetIds() []string {
@@ -2552,7 +2625,7 @@ type BatchTransitionCIsRequest struct {
 
 func (x *BatchTransitionCIsRequest) Reset() {
 	*x = BatchTransitionCIsRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[31]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2564,7 +2637,7 @@ func (x *BatchTransitionCIsRequest) String() string {
 func (*BatchTransitionCIsRequest) ProtoMessage() {}
 
 func (x *BatchTransitionCIsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[31]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2577,7 +2650,7 @@ func (x *BatchTransitionCIsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchTransitionCIsRequest.ProtoReflect.Descriptor instead.
 func (*BatchTransitionCIsRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{31}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *BatchTransitionCIsRequest) GetIds() []string {
@@ -2605,7 +2678,7 @@ type BatchDeleteCIsRequest struct {
 
 func (x *BatchDeleteCIsRequest) Reset() {
 	*x = BatchDeleteCIsRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[32]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2617,7 +2690,7 @@ func (x *BatchDeleteCIsRequest) String() string {
 func (*BatchDeleteCIsRequest) ProtoMessage() {}
 
 func (x *BatchDeleteCIsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[32]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2630,7 +2703,7 @@ func (x *BatchDeleteCIsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchDeleteCIsRequest.ProtoReflect.Descriptor instead.
 func (*BatchDeleteCIsRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{32}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *BatchDeleteCIsRequest) GetIds() []string {
@@ -2651,7 +2724,7 @@ type PurgeCIsRequest struct {
 
 func (x *PurgeCIsRequest) Reset() {
 	*x = PurgeCIsRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[33]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2663,7 +2736,7 @@ func (x *PurgeCIsRequest) String() string {
 func (*PurgeCIsRequest) ProtoMessage() {}
 
 func (x *PurgeCIsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[33]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2676,7 +2749,7 @@ func (x *PurgeCIsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeCIsRequest.ProtoReflect.Descriptor instead.
 func (*PurgeCIsRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{33}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PurgeCIsRequest) GetIds() []string {
@@ -2703,7 +2776,7 @@ type BatchCIResult struct {
 
 func (x *BatchCIResult) Reset() {
 	*x = BatchCIResult{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[34]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2715,7 +2788,7 @@ func (x *BatchCIResult) String() string {
 func (*BatchCIResult) ProtoMessage() {}
 
 func (x *BatchCIResult) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[34]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2728,7 +2801,7 @@ func (x *BatchCIResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchCIResult.ProtoReflect.Descriptor instead.
 func (*BatchCIResult) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{34}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *BatchCIResult) GetId() string {
@@ -2773,7 +2846,7 @@ type BatchCIsResponse struct {
 
 func (x *BatchCIsResponse) Reset() {
 	*x = BatchCIsResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[35]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2785,7 +2858,7 @@ func (x *BatchCIsResponse) String() string {
 func (*BatchCIsResponse) ProtoMessage() {}
 
 func (x *BatchCIsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[35]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2798,7 +2871,7 @@ func (x *BatchCIsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchCIsResponse.ProtoReflect.Descriptor instead.
 func (*BatchCIsResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{35}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *BatchCIsResponse) GetSucceeded() int32 {
@@ -2833,7 +2906,7 @@ type ListOwnerCandidatesRequest struct {
 
 func (x *ListOwnerCandidatesRequest) Reset() {
 	*x = ListOwnerCandidatesRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[36]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2845,7 +2918,7 @@ func (x *ListOwnerCandidatesRequest) String() string {
 func (*ListOwnerCandidatesRequest) ProtoMessage() {}
 
 func (x *ListOwnerCandidatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[36]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2858,7 +2931,7 @@ func (x *ListOwnerCandidatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOwnerCandidatesRequest.ProtoReflect.Descriptor instead.
 func (*ListOwnerCandidatesRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{36}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ListOwnerCandidatesRequest) GetKeyword() string {
@@ -2881,7 +2954,7 @@ type OwnerCandidate struct {
 
 func (x *OwnerCandidate) Reset() {
 	*x = OwnerCandidate{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[37]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2893,7 +2966,7 @@ func (x *OwnerCandidate) String() string {
 func (*OwnerCandidate) ProtoMessage() {}
 
 func (x *OwnerCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[37]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2906,7 +2979,7 @@ func (x *OwnerCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OwnerCandidate.ProtoReflect.Descriptor instead.
 func (*OwnerCandidate) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{37}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *OwnerCandidate) GetId() string {
@@ -2934,7 +3007,7 @@ type ListOwnerCandidatesResponse struct {
 
 func (x *ListOwnerCandidatesResponse) Reset() {
 	*x = ListOwnerCandidatesResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[38]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2946,7 +3019,7 @@ func (x *ListOwnerCandidatesResponse) String() string {
 func (*ListOwnerCandidatesResponse) ProtoMessage() {}
 
 func (x *ListOwnerCandidatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[38]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2959,7 +3032,7 @@ func (x *ListOwnerCandidatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOwnerCandidatesResponse.ProtoReflect.Descriptor instead.
 func (*ListOwnerCandidatesResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{38}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListOwnerCandidatesResponse) GetItems() []*OwnerCandidate {
@@ -2984,7 +3057,7 @@ type ListCIHistoryRequest struct {
 
 func (x *ListCIHistoryRequest) Reset() {
 	*x = ListCIHistoryRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[39]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2996,7 +3069,7 @@ func (x *ListCIHistoryRequest) String() string {
 func (*ListCIHistoryRequest) ProtoMessage() {}
 
 func (x *ListCIHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[39]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3009,7 +3082,7 @@ func (x *ListCIHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCIHistoryRequest.ProtoReflect.Descriptor instead.
 func (*ListCIHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{39}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListCIHistoryRequest) GetId() string {
@@ -3046,7 +3119,7 @@ type ListCIHistoryResponse struct {
 
 func (x *ListCIHistoryResponse) Reset() {
 	*x = ListCIHistoryResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[40]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3058,7 +3131,7 @@ func (x *ListCIHistoryResponse) String() string {
 func (*ListCIHistoryResponse) ProtoMessage() {}
 
 func (x *ListCIHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[40]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3071,7 +3144,7 @@ func (x *ListCIHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCIHistoryResponse.ProtoReflect.Descriptor instead.
 func (*ListCIHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{40}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListCIHistoryResponse) GetItems() []*CmdbHistory {
@@ -3101,7 +3174,7 @@ type SearchCIsRequest struct {
 
 func (x *SearchCIsRequest) Reset() {
 	*x = SearchCIsRequest{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[41]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3113,7 +3186,7 @@ func (x *SearchCIsRequest) String() string {
 func (*SearchCIsRequest) ProtoMessage() {}
 
 func (x *SearchCIsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[41]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3126,7 +3199,7 @@ func (x *SearchCIsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchCIsRequest.ProtoReflect.Descriptor instead.
 func (*SearchCIsRequest) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{41}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SearchCIsRequest) GetQ() string {
@@ -3158,7 +3231,7 @@ type SearchHit struct {
 
 func (x *SearchHit) Reset() {
 	*x = SearchHit{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[42]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3170,7 +3243,7 @@ func (x *SearchHit) String() string {
 func (*SearchHit) ProtoMessage() {}
 
 func (x *SearchHit) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[42]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3183,7 +3256,7 @@ func (x *SearchHit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchHit.ProtoReflect.Descriptor instead.
 func (*SearchHit) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{42}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SearchHit) GetCi() *CmdbCI {
@@ -3218,7 +3291,7 @@ type SearchCIsResponse struct {
 
 func (x *SearchCIsResponse) Reset() {
 	*x = SearchCIsResponse{}
-	mi := &file_cmdb_v1_ci_proto_msgTypes[43]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3230,7 +3303,7 @@ func (x *SearchCIsResponse) String() string {
 func (*SearchCIsResponse) ProtoMessage() {}
 
 func (x *SearchCIsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cmdb_v1_ci_proto_msgTypes[43]
+	mi := &file_cmdb_v1_ci_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3243,7 +3316,7 @@ func (x *SearchCIsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchCIsResponse.ProtoReflect.Descriptor instead.
 func (*SearchCIsResponse) Descriptor() ([]byte, []int) {
-	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{43}
+	return file_cmdb_v1_ci_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *SearchCIsResponse) GetItems() []*SearchHit {
@@ -3457,10 +3530,16 @@ const file_cmdb_v1_ci_proto_rawDesc = "" +
 	"\vnext_cursor\x18\x03 \x01(\tR\n" +
 	"nextCursor\"(\n" +
 	"\fGetCIRequest\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"h\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x96\x01\n" +
 	"\rGetCIResponse\x12\x1f\n" +
 	"\x02ci\x18\x01 \x01(\v2\x0f.cmdb.v1.CmdbCIR\x02ci\x126\n" +
-	"\trelations\x18\x02 \x03(\v2\x18.cmdb.v1.RelationSummaryR\trelations\"\x94\x03\n" +
+	"\trelations\x18\x02 \x03(\v2\x18.cmdb.v1.RelationSummaryR\trelations\x12,\n" +
+	"\amanaged\x18\x03 \x01(\v2\x12.cmdb.v1.CIManagedR\amanaged\"_\n" +
+	"\tCIManaged\x12\x19\n" +
+	"\bstack_id\x18\x01 \x01(\tR\astackId\x12\x1d\n" +
+	"\n" +
+	"stack_name\x18\x02 \x01(\tR\tstackName\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\"\x94\x03\n" +
 	"\x0fCreateCIRequest\x12(\n" +
 	"\n" +
 	"model_code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\tmodelCode\x12\x1e\n" +
@@ -3611,7 +3690,7 @@ func file_cmdb_v1_ci_proto_rawDescGZIP() []byte {
 	return file_cmdb_v1_ci_proto_rawDescData
 }
 
-var file_cmdb_v1_ci_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
+var file_cmdb_v1_ci_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
 var file_cmdb_v1_ci_proto_goTypes = []any{
 	(*ImportRow)(nil),                   // 0: cmdb.v1.ImportRow
 	(*ImportRelation)(nil),              // 1: cmdb.v1.ImportRelation
@@ -3628,118 +3707,120 @@ var file_cmdb_v1_ci_proto_goTypes = []any{
 	(*ListCIsResponse)(nil),             // 12: cmdb.v1.ListCIsResponse
 	(*GetCIRequest)(nil),                // 13: cmdb.v1.GetCIRequest
 	(*GetCIResponse)(nil),               // 14: cmdb.v1.GetCIResponse
-	(*CreateCIRequest)(nil),             // 15: cmdb.v1.CreateCIRequest
-	(*CreateCIResponse)(nil),            // 16: cmdb.v1.CreateCIResponse
-	(*UpdateCIRequest)(nil),             // 17: cmdb.v1.UpdateCIRequest
-	(*TagList)(nil),                     // 18: cmdb.v1.TagList
-	(*UpdateCIResponse)(nil),            // 19: cmdb.v1.UpdateCIResponse
-	(*TransitionCIRequest)(nil),         // 20: cmdb.v1.TransitionCIRequest
-	(*TransitionCIResponse)(nil),        // 21: cmdb.v1.TransitionCIResponse
-	(*DeleteCIRequest)(nil),             // 22: cmdb.v1.DeleteCIRequest
-	(*DeleteCIResponse)(nil),            // 23: cmdb.v1.DeleteCIResponse
-	(*UnclaimCIRequest)(nil),            // 24: cmdb.v1.UnclaimCIRequest
-	(*UnclaimCIResponse)(nil),           // 25: cmdb.v1.UnclaimCIResponse
-	(*GetCIAtRequest)(nil),              // 26: cmdb.v1.GetCIAtRequest
-	(*GetCIAtResponse)(nil),             // 27: cmdb.v1.GetCIAtResponse
-	(*RestoreCIRequest)(nil),            // 28: cmdb.v1.RestoreCIRequest
-	(*RestoreCIResponse)(nil),           // 29: cmdb.v1.RestoreCIResponse
-	(*BatchUpdateCIsRequest)(nil),       // 30: cmdb.v1.BatchUpdateCIsRequest
-	(*BatchTransitionCIsRequest)(nil),   // 31: cmdb.v1.BatchTransitionCIsRequest
-	(*BatchDeleteCIsRequest)(nil),       // 32: cmdb.v1.BatchDeleteCIsRequest
-	(*PurgeCIsRequest)(nil),             // 33: cmdb.v1.PurgeCIsRequest
-	(*BatchCIResult)(nil),               // 34: cmdb.v1.BatchCIResult
-	(*BatchCIsResponse)(nil),            // 35: cmdb.v1.BatchCIsResponse
-	(*ListOwnerCandidatesRequest)(nil),  // 36: cmdb.v1.ListOwnerCandidatesRequest
-	(*OwnerCandidate)(nil),              // 37: cmdb.v1.OwnerCandidate
-	(*ListOwnerCandidatesResponse)(nil), // 38: cmdb.v1.ListOwnerCandidatesResponse
-	(*ListCIHistoryRequest)(nil),        // 39: cmdb.v1.ListCIHistoryRequest
-	(*ListCIHistoryResponse)(nil),       // 40: cmdb.v1.ListCIHistoryResponse
-	(*SearchCIsRequest)(nil),            // 41: cmdb.v1.SearchCIsRequest
-	(*SearchHit)(nil),                   // 42: cmdb.v1.SearchHit
-	(*SearchCIsResponse)(nil),           // 43: cmdb.v1.SearchCIsResponse
-	(*structpb.Struct)(nil),             // 44: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),       // 45: google.protobuf.Timestamp
-	(*httpbody.HttpBody)(nil),           // 46: google.api.HttpBody
+	(*CIManaged)(nil),                   // 15: cmdb.v1.CIManaged
+	(*CreateCIRequest)(nil),             // 16: cmdb.v1.CreateCIRequest
+	(*CreateCIResponse)(nil),            // 17: cmdb.v1.CreateCIResponse
+	(*UpdateCIRequest)(nil),             // 18: cmdb.v1.UpdateCIRequest
+	(*TagList)(nil),                     // 19: cmdb.v1.TagList
+	(*UpdateCIResponse)(nil),            // 20: cmdb.v1.UpdateCIResponse
+	(*TransitionCIRequest)(nil),         // 21: cmdb.v1.TransitionCIRequest
+	(*TransitionCIResponse)(nil),        // 22: cmdb.v1.TransitionCIResponse
+	(*DeleteCIRequest)(nil),             // 23: cmdb.v1.DeleteCIRequest
+	(*DeleteCIResponse)(nil),            // 24: cmdb.v1.DeleteCIResponse
+	(*UnclaimCIRequest)(nil),            // 25: cmdb.v1.UnclaimCIRequest
+	(*UnclaimCIResponse)(nil),           // 26: cmdb.v1.UnclaimCIResponse
+	(*GetCIAtRequest)(nil),              // 27: cmdb.v1.GetCIAtRequest
+	(*GetCIAtResponse)(nil),             // 28: cmdb.v1.GetCIAtResponse
+	(*RestoreCIRequest)(nil),            // 29: cmdb.v1.RestoreCIRequest
+	(*RestoreCIResponse)(nil),           // 30: cmdb.v1.RestoreCIResponse
+	(*BatchUpdateCIsRequest)(nil),       // 31: cmdb.v1.BatchUpdateCIsRequest
+	(*BatchTransitionCIsRequest)(nil),   // 32: cmdb.v1.BatchTransitionCIsRequest
+	(*BatchDeleteCIsRequest)(nil),       // 33: cmdb.v1.BatchDeleteCIsRequest
+	(*PurgeCIsRequest)(nil),             // 34: cmdb.v1.PurgeCIsRequest
+	(*BatchCIResult)(nil),               // 35: cmdb.v1.BatchCIResult
+	(*BatchCIsResponse)(nil),            // 36: cmdb.v1.BatchCIsResponse
+	(*ListOwnerCandidatesRequest)(nil),  // 37: cmdb.v1.ListOwnerCandidatesRequest
+	(*OwnerCandidate)(nil),              // 38: cmdb.v1.OwnerCandidate
+	(*ListOwnerCandidatesResponse)(nil), // 39: cmdb.v1.ListOwnerCandidatesResponse
+	(*ListCIHistoryRequest)(nil),        // 40: cmdb.v1.ListCIHistoryRequest
+	(*ListCIHistoryResponse)(nil),       // 41: cmdb.v1.ListCIHistoryResponse
+	(*SearchCIsRequest)(nil),            // 42: cmdb.v1.SearchCIsRequest
+	(*SearchHit)(nil),                   // 43: cmdb.v1.SearchHit
+	(*SearchCIsResponse)(nil),           // 44: cmdb.v1.SearchCIsResponse
+	(*structpb.Struct)(nil),             // 45: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),       // 46: google.protobuf.Timestamp
+	(*httpbody.HttpBody)(nil),           // 47: google.api.HttpBody
 }
 var file_cmdb_v1_ci_proto_depIdxs = []int32{
-	44, // 0: cmdb.v1.ImportRow.attrs:type_name -> google.protobuf.Struct
+	45, // 0: cmdb.v1.ImportRow.attrs:type_name -> google.protobuf.Struct
 	1,  // 1: cmdb.v1.ImportRow.relations:type_name -> cmdb.v1.ImportRelation
 	0,  // 2: cmdb.v1.ImportCIsRequest.rows:type_name -> cmdb.v1.ImportRow
 	3,  // 3: cmdb.v1.ImportCIsResponse.results:type_name -> cmdb.v1.ImportRowResult
-	44, // 4: cmdb.v1.ExportCIsRequest.attrs:type_name -> google.protobuf.Struct
-	44, // 5: cmdb.v1.CmdbCI.attrs:type_name -> google.protobuf.Struct
-	45, // 6: cmdb.v1.CmdbCI.last_synced_at:type_name -> google.protobuf.Timestamp
-	45, // 7: cmdb.v1.CmdbCI.create_time:type_name -> google.protobuf.Timestamp
-	45, // 8: cmdb.v1.CmdbCI.update_time:type_name -> google.protobuf.Timestamp
-	45, // 9: cmdb.v1.CmdbCI.delete_time:type_name -> google.protobuf.Timestamp
-	44, // 10: cmdb.v1.CmdbHistory.diff:type_name -> google.protobuf.Struct
-	45, // 11: cmdb.v1.CmdbHistory.create_time:type_name -> google.protobuf.Timestamp
-	45, // 12: cmdb.v1.ListHistoryRequest.from:type_name -> google.protobuf.Timestamp
-	45, // 13: cmdb.v1.ListHistoryRequest.to:type_name -> google.protobuf.Timestamp
+	45, // 4: cmdb.v1.ExportCIsRequest.attrs:type_name -> google.protobuf.Struct
+	45, // 5: cmdb.v1.CmdbCI.attrs:type_name -> google.protobuf.Struct
+	46, // 6: cmdb.v1.CmdbCI.last_synced_at:type_name -> google.protobuf.Timestamp
+	46, // 7: cmdb.v1.CmdbCI.create_time:type_name -> google.protobuf.Timestamp
+	46, // 8: cmdb.v1.CmdbCI.update_time:type_name -> google.protobuf.Timestamp
+	46, // 9: cmdb.v1.CmdbCI.delete_time:type_name -> google.protobuf.Timestamp
+	45, // 10: cmdb.v1.CmdbHistory.diff:type_name -> google.protobuf.Struct
+	46, // 11: cmdb.v1.CmdbHistory.create_time:type_name -> google.protobuf.Timestamp
+	46, // 12: cmdb.v1.ListHistoryRequest.from:type_name -> google.protobuf.Timestamp
+	46, // 13: cmdb.v1.ListHistoryRequest.to:type_name -> google.protobuf.Timestamp
 	8,  // 14: cmdb.v1.ListHistoryResponse.items:type_name -> cmdb.v1.CmdbHistory
-	44, // 15: cmdb.v1.ListCIsRequest.attrs:type_name -> google.protobuf.Struct
+	45, // 15: cmdb.v1.ListCIsRequest.attrs:type_name -> google.protobuf.Struct
 	6,  // 16: cmdb.v1.ListCIsResponse.items:type_name -> cmdb.v1.CmdbCI
 	6,  // 17: cmdb.v1.GetCIResponse.ci:type_name -> cmdb.v1.CmdbCI
 	7,  // 18: cmdb.v1.GetCIResponse.relations:type_name -> cmdb.v1.RelationSummary
-	44, // 19: cmdb.v1.CreateCIRequest.attrs:type_name -> google.protobuf.Struct
-	6,  // 20: cmdb.v1.CreateCIResponse.ci:type_name -> cmdb.v1.CmdbCI
-	18, // 21: cmdb.v1.UpdateCIRequest.tags:type_name -> cmdb.v1.TagList
-	44, // 22: cmdb.v1.UpdateCIRequest.attrs:type_name -> google.protobuf.Struct
-	6,  // 23: cmdb.v1.UpdateCIResponse.ci:type_name -> cmdb.v1.CmdbCI
-	6,  // 24: cmdb.v1.TransitionCIResponse.ci:type_name -> cmdb.v1.CmdbCI
-	6,  // 25: cmdb.v1.UnclaimCIResponse.ci:type_name -> cmdb.v1.CmdbCI
-	45, // 26: cmdb.v1.GetCIAtRequest.time:type_name -> google.protobuf.Timestamp
-	6,  // 27: cmdb.v1.GetCIAtResponse.ci:type_name -> cmdb.v1.CmdbCI
-	6,  // 28: cmdb.v1.RestoreCIResponse.ci:type_name -> cmdb.v1.CmdbCI
-	44, // 29: cmdb.v1.BatchUpdateCIsRequest.attrs:type_name -> google.protobuf.Struct
-	34, // 30: cmdb.v1.BatchCIsResponse.results:type_name -> cmdb.v1.BatchCIResult
-	37, // 31: cmdb.v1.ListOwnerCandidatesResponse.items:type_name -> cmdb.v1.OwnerCandidate
-	8,  // 32: cmdb.v1.ListCIHistoryResponse.items:type_name -> cmdb.v1.CmdbHistory
-	6,  // 33: cmdb.v1.SearchHit.ci:type_name -> cmdb.v1.CmdbCI
-	42, // 34: cmdb.v1.SearchCIsResponse.items:type_name -> cmdb.v1.SearchHit
-	11, // 35: cmdb.v1.CmdbCIService.ListCIs:input_type -> cmdb.v1.ListCIsRequest
-	13, // 36: cmdb.v1.CmdbCIService.GetCI:input_type -> cmdb.v1.GetCIRequest
-	15, // 37: cmdb.v1.CmdbCIService.CreateCI:input_type -> cmdb.v1.CreateCIRequest
-	17, // 38: cmdb.v1.CmdbCIService.UpdateCI:input_type -> cmdb.v1.UpdateCIRequest
-	20, // 39: cmdb.v1.CmdbCIService.TransitionCI:input_type -> cmdb.v1.TransitionCIRequest
-	22, // 40: cmdb.v1.CmdbCIService.DeleteCI:input_type -> cmdb.v1.DeleteCIRequest
-	28, // 41: cmdb.v1.CmdbCIService.RestoreCI:input_type -> cmdb.v1.RestoreCIRequest
-	30, // 42: cmdb.v1.CmdbCIService.BatchUpdateCIs:input_type -> cmdb.v1.BatchUpdateCIsRequest
-	31, // 43: cmdb.v1.CmdbCIService.BatchTransitionCIs:input_type -> cmdb.v1.BatchTransitionCIsRequest
-	32, // 44: cmdb.v1.CmdbCIService.BatchDeleteCIs:input_type -> cmdb.v1.BatchDeleteCIsRequest
-	33, // 45: cmdb.v1.CmdbCIService.PurgeCIs:input_type -> cmdb.v1.PurgeCIsRequest
-	36, // 46: cmdb.v1.CmdbCIService.ListOwnerCandidates:input_type -> cmdb.v1.ListOwnerCandidatesRequest
-	39, // 47: cmdb.v1.CmdbCIService.ListCIHistory:input_type -> cmdb.v1.ListCIHistoryRequest
-	24, // 48: cmdb.v1.CmdbCIService.UnclaimCI:input_type -> cmdb.v1.UnclaimCIRequest
-	26, // 49: cmdb.v1.CmdbCIService.GetCIAt:input_type -> cmdb.v1.GetCIAtRequest
-	2,  // 50: cmdb.v1.CmdbCIService.ImportCIs:input_type -> cmdb.v1.ImportCIsRequest
-	5,  // 51: cmdb.v1.CmdbCIService.ExportCIs:input_type -> cmdb.v1.ExportCIsRequest
-	41, // 52: cmdb.v1.CmdbCIService.SearchCIs:input_type -> cmdb.v1.SearchCIsRequest
-	9,  // 53: cmdb.v1.CmdbCIService.ListHistory:input_type -> cmdb.v1.ListHistoryRequest
-	12, // 54: cmdb.v1.CmdbCIService.ListCIs:output_type -> cmdb.v1.ListCIsResponse
-	14, // 55: cmdb.v1.CmdbCIService.GetCI:output_type -> cmdb.v1.GetCIResponse
-	16, // 56: cmdb.v1.CmdbCIService.CreateCI:output_type -> cmdb.v1.CreateCIResponse
-	19, // 57: cmdb.v1.CmdbCIService.UpdateCI:output_type -> cmdb.v1.UpdateCIResponse
-	21, // 58: cmdb.v1.CmdbCIService.TransitionCI:output_type -> cmdb.v1.TransitionCIResponse
-	23, // 59: cmdb.v1.CmdbCIService.DeleteCI:output_type -> cmdb.v1.DeleteCIResponse
-	29, // 60: cmdb.v1.CmdbCIService.RestoreCI:output_type -> cmdb.v1.RestoreCIResponse
-	35, // 61: cmdb.v1.CmdbCIService.BatchUpdateCIs:output_type -> cmdb.v1.BatchCIsResponse
-	35, // 62: cmdb.v1.CmdbCIService.BatchTransitionCIs:output_type -> cmdb.v1.BatchCIsResponse
-	35, // 63: cmdb.v1.CmdbCIService.BatchDeleteCIs:output_type -> cmdb.v1.BatchCIsResponse
-	35, // 64: cmdb.v1.CmdbCIService.PurgeCIs:output_type -> cmdb.v1.BatchCIsResponse
-	38, // 65: cmdb.v1.CmdbCIService.ListOwnerCandidates:output_type -> cmdb.v1.ListOwnerCandidatesResponse
-	40, // 66: cmdb.v1.CmdbCIService.ListCIHistory:output_type -> cmdb.v1.ListCIHistoryResponse
-	25, // 67: cmdb.v1.CmdbCIService.UnclaimCI:output_type -> cmdb.v1.UnclaimCIResponse
-	27, // 68: cmdb.v1.CmdbCIService.GetCIAt:output_type -> cmdb.v1.GetCIAtResponse
-	4,  // 69: cmdb.v1.CmdbCIService.ImportCIs:output_type -> cmdb.v1.ImportCIsResponse
-	46, // 70: cmdb.v1.CmdbCIService.ExportCIs:output_type -> google.api.HttpBody
-	43, // 71: cmdb.v1.CmdbCIService.SearchCIs:output_type -> cmdb.v1.SearchCIsResponse
-	10, // 72: cmdb.v1.CmdbCIService.ListHistory:output_type -> cmdb.v1.ListHistoryResponse
-	54, // [54:73] is the sub-list for method output_type
-	35, // [35:54] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	15, // 19: cmdb.v1.GetCIResponse.managed:type_name -> cmdb.v1.CIManaged
+	45, // 20: cmdb.v1.CreateCIRequest.attrs:type_name -> google.protobuf.Struct
+	6,  // 21: cmdb.v1.CreateCIResponse.ci:type_name -> cmdb.v1.CmdbCI
+	19, // 22: cmdb.v1.UpdateCIRequest.tags:type_name -> cmdb.v1.TagList
+	45, // 23: cmdb.v1.UpdateCIRequest.attrs:type_name -> google.protobuf.Struct
+	6,  // 24: cmdb.v1.UpdateCIResponse.ci:type_name -> cmdb.v1.CmdbCI
+	6,  // 25: cmdb.v1.TransitionCIResponse.ci:type_name -> cmdb.v1.CmdbCI
+	6,  // 26: cmdb.v1.UnclaimCIResponse.ci:type_name -> cmdb.v1.CmdbCI
+	46, // 27: cmdb.v1.GetCIAtRequest.time:type_name -> google.protobuf.Timestamp
+	6,  // 28: cmdb.v1.GetCIAtResponse.ci:type_name -> cmdb.v1.CmdbCI
+	6,  // 29: cmdb.v1.RestoreCIResponse.ci:type_name -> cmdb.v1.CmdbCI
+	45, // 30: cmdb.v1.BatchUpdateCIsRequest.attrs:type_name -> google.protobuf.Struct
+	35, // 31: cmdb.v1.BatchCIsResponse.results:type_name -> cmdb.v1.BatchCIResult
+	38, // 32: cmdb.v1.ListOwnerCandidatesResponse.items:type_name -> cmdb.v1.OwnerCandidate
+	8,  // 33: cmdb.v1.ListCIHistoryResponse.items:type_name -> cmdb.v1.CmdbHistory
+	6,  // 34: cmdb.v1.SearchHit.ci:type_name -> cmdb.v1.CmdbCI
+	43, // 35: cmdb.v1.SearchCIsResponse.items:type_name -> cmdb.v1.SearchHit
+	11, // 36: cmdb.v1.CmdbCIService.ListCIs:input_type -> cmdb.v1.ListCIsRequest
+	13, // 37: cmdb.v1.CmdbCIService.GetCI:input_type -> cmdb.v1.GetCIRequest
+	16, // 38: cmdb.v1.CmdbCIService.CreateCI:input_type -> cmdb.v1.CreateCIRequest
+	18, // 39: cmdb.v1.CmdbCIService.UpdateCI:input_type -> cmdb.v1.UpdateCIRequest
+	21, // 40: cmdb.v1.CmdbCIService.TransitionCI:input_type -> cmdb.v1.TransitionCIRequest
+	23, // 41: cmdb.v1.CmdbCIService.DeleteCI:input_type -> cmdb.v1.DeleteCIRequest
+	29, // 42: cmdb.v1.CmdbCIService.RestoreCI:input_type -> cmdb.v1.RestoreCIRequest
+	31, // 43: cmdb.v1.CmdbCIService.BatchUpdateCIs:input_type -> cmdb.v1.BatchUpdateCIsRequest
+	32, // 44: cmdb.v1.CmdbCIService.BatchTransitionCIs:input_type -> cmdb.v1.BatchTransitionCIsRequest
+	33, // 45: cmdb.v1.CmdbCIService.BatchDeleteCIs:input_type -> cmdb.v1.BatchDeleteCIsRequest
+	34, // 46: cmdb.v1.CmdbCIService.PurgeCIs:input_type -> cmdb.v1.PurgeCIsRequest
+	37, // 47: cmdb.v1.CmdbCIService.ListOwnerCandidates:input_type -> cmdb.v1.ListOwnerCandidatesRequest
+	40, // 48: cmdb.v1.CmdbCIService.ListCIHistory:input_type -> cmdb.v1.ListCIHistoryRequest
+	25, // 49: cmdb.v1.CmdbCIService.UnclaimCI:input_type -> cmdb.v1.UnclaimCIRequest
+	27, // 50: cmdb.v1.CmdbCIService.GetCIAt:input_type -> cmdb.v1.GetCIAtRequest
+	2,  // 51: cmdb.v1.CmdbCIService.ImportCIs:input_type -> cmdb.v1.ImportCIsRequest
+	5,  // 52: cmdb.v1.CmdbCIService.ExportCIs:input_type -> cmdb.v1.ExportCIsRequest
+	42, // 53: cmdb.v1.CmdbCIService.SearchCIs:input_type -> cmdb.v1.SearchCIsRequest
+	9,  // 54: cmdb.v1.CmdbCIService.ListHistory:input_type -> cmdb.v1.ListHistoryRequest
+	12, // 55: cmdb.v1.CmdbCIService.ListCIs:output_type -> cmdb.v1.ListCIsResponse
+	14, // 56: cmdb.v1.CmdbCIService.GetCI:output_type -> cmdb.v1.GetCIResponse
+	17, // 57: cmdb.v1.CmdbCIService.CreateCI:output_type -> cmdb.v1.CreateCIResponse
+	20, // 58: cmdb.v1.CmdbCIService.UpdateCI:output_type -> cmdb.v1.UpdateCIResponse
+	22, // 59: cmdb.v1.CmdbCIService.TransitionCI:output_type -> cmdb.v1.TransitionCIResponse
+	24, // 60: cmdb.v1.CmdbCIService.DeleteCI:output_type -> cmdb.v1.DeleteCIResponse
+	30, // 61: cmdb.v1.CmdbCIService.RestoreCI:output_type -> cmdb.v1.RestoreCIResponse
+	36, // 62: cmdb.v1.CmdbCIService.BatchUpdateCIs:output_type -> cmdb.v1.BatchCIsResponse
+	36, // 63: cmdb.v1.CmdbCIService.BatchTransitionCIs:output_type -> cmdb.v1.BatchCIsResponse
+	36, // 64: cmdb.v1.CmdbCIService.BatchDeleteCIs:output_type -> cmdb.v1.BatchCIsResponse
+	36, // 65: cmdb.v1.CmdbCIService.PurgeCIs:output_type -> cmdb.v1.BatchCIsResponse
+	39, // 66: cmdb.v1.CmdbCIService.ListOwnerCandidates:output_type -> cmdb.v1.ListOwnerCandidatesResponse
+	41, // 67: cmdb.v1.CmdbCIService.ListCIHistory:output_type -> cmdb.v1.ListCIHistoryResponse
+	26, // 68: cmdb.v1.CmdbCIService.UnclaimCI:output_type -> cmdb.v1.UnclaimCIResponse
+	28, // 69: cmdb.v1.CmdbCIService.GetCIAt:output_type -> cmdb.v1.GetCIAtResponse
+	4,  // 70: cmdb.v1.CmdbCIService.ImportCIs:output_type -> cmdb.v1.ImportCIsResponse
+	47, // 71: cmdb.v1.CmdbCIService.ExportCIs:output_type -> google.api.HttpBody
+	44, // 72: cmdb.v1.CmdbCIService.SearchCIs:output_type -> cmdb.v1.SearchCIsResponse
+	10, // 73: cmdb.v1.CmdbCIService.ListHistory:output_type -> cmdb.v1.ListHistoryResponse
+	55, // [55:74] is the sub-list for method output_type
+	36, // [36:55] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_cmdb_v1_ci_proto_init() }
@@ -3752,18 +3833,18 @@ func file_cmdb_v1_ci_proto_init() {
 	file_cmdb_v1_ci_proto_msgTypes[5].OneofWrappers = []any{}
 	file_cmdb_v1_ci_proto_msgTypes[9].OneofWrappers = []any{}
 	file_cmdb_v1_ci_proto_msgTypes[11].OneofWrappers = []any{}
-	file_cmdb_v1_ci_proto_msgTypes[15].OneofWrappers = []any{}
-	file_cmdb_v1_ci_proto_msgTypes[17].OneofWrappers = []any{}
-	file_cmdb_v1_ci_proto_msgTypes[30].OneofWrappers = []any{}
-	file_cmdb_v1_ci_proto_msgTypes[36].OneofWrappers = []any{}
-	file_cmdb_v1_ci_proto_msgTypes[41].OneofWrappers = []any{}
+	file_cmdb_v1_ci_proto_msgTypes[16].OneofWrappers = []any{}
+	file_cmdb_v1_ci_proto_msgTypes[18].OneofWrappers = []any{}
+	file_cmdb_v1_ci_proto_msgTypes[31].OneofWrappers = []any{}
+	file_cmdb_v1_ci_proto_msgTypes[37].OneofWrappers = []any{}
+	file_cmdb_v1_ci_proto_msgTypes[42].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cmdb_v1_ci_proto_rawDesc), len(file_cmdb_v1_ci_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   44,
+			NumMessages:   45,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
