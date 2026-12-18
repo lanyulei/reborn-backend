@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,110 @@ func TestManagedMarker(t *testing.T) {
 	}
 	if ref, err := uc.ManagedBy(ctx, "u1", host); err != nil || ref != nil {
 		t.Fatalf("ManagedBy without the port = %+v, %v", ref, err)
+	}
+}
+
+// 受管资源由栈声明的内容不在资源管理里手改：改名、人工退役被拒；环境、负责人与人工字段照常能改。
+func TestManagedEditGuard(t *testing.T) {
+	ctx := context.Background()
+	f := newCIFixture()
+	managed := &fakeManaged{refs: map[string]*ManagedRef{"i-h1": {StackID: "s1"}}}
+	uc := f.usecase()
+	uc.managed = managed
+	host := f.seedHost()
+	actor, all := Actor{UserID: "u1"}, Scope{Unrestricted: true}
+
+	name := "renamed"
+	if _, err := uc.Update(ctx, actor, all, host.ID, host.Version, CIUpdate{Name: &name}); !errors.Is(err, ErrCIInvalid) {
+		t.Fatalf("rename a managed resource: %v, want ErrCIInvalid", err)
+	}
+	if _, err := uc.Transition(ctx, actor, all, host.ID, host.Version, CIStatusRetired); !errors.Is(err, ErrCIInUse) {
+		t.Fatalf("retire a managed resource: %v, want ErrCIInUse", err)
+	}
+	if _, err := uc.Unclaim(ctx, actor, host.ID); !errors.Is(err, ErrCIInUse) {
+		t.Fatalf("detach a managed resource from collection: %v, want ErrCIInUse", err)
+	}
+	if got, err := f.cis.Get(ctx, host.ID); err != nil || !strings.HasPrefix(got.Source, "sync:") || got.ExternalID == "" {
+		t.Fatalf("a managed resource must stay collection-managed: %+v %v", got, err)
+	}
+	// 同名保存不算改名；人工维护的字段照常。
+	same := host.Name
+	got, err := uc.Update(ctx, actor, all, host.ID, host.Version, CIUpdate{Name: &same, Attrs: map[string]any{"owner_note": "kept by hand"}})
+	if err != nil || got.Attrs["owner_note"] != "kept by hand" {
+		t.Fatalf("manual fields of a managed resource stay editable: %+v, %v", got, err)
+	}
+	// 查询失败时不放行改名。
+	managed.err = errors.New("boom")
+	if _, err := uc.Update(ctx, actor, all, host.ID, got.Version, CIUpdate{Name: &name}); err == nil {
+		t.Fatal("rename must fail when the managed marker cannot be read")
+	}
+	// 不再受管之后可以改名（解除同步同理；这条成功路径由数据层的集成测试覆盖）。
+	managed.err, managed.refs = nil, map[string]*ManagedRef{}
+	if got, err := uc.Update(ctx, actor, all, host.ID, got.Version, CIUpdate{Name: &name}); err != nil || got.Name != name {
+		t.Fatalf("rename an unmanaged resource: %+v, %v", got, err)
+	}
+}
+
+// 退役会级联到下游：下游里有栈管着的资源时，人工发起的退役整次被拒、谁都不动；同步来源的退役与下游不受管时照常。
+func TestManagedCascadeRetireGuard(t *testing.T) {
+	ctx := context.Background()
+	build := func(t *testing.T, managedDownstream bool) (*CIUsecase, *memCIRepo) {
+		t.Helper()
+		g := newRetireTestGraph()
+		g.addType("runs", "switch", "host", OnDeleteCascadeRetire, 0)
+		g.ci("sw", "switch", "sw", CIStatusActive, "prod")
+		g.ci("h1", "host", "h1", CIStatusActive, "prod")
+		g.edge("runs", "sw", "h1")
+		cis := newMemCIRepo()
+		for _, id := range []string{"sw", "h1"} {
+			// 只有云采集来的资源才可能是受管的。
+			ci := g.cis[id]
+			ci.Source, ci.ExternalID = "sync:"+testIDRoot, "i-"+id
+			cis.seed(ci)
+		}
+		uc := NewCIUsecase(CIDeps{
+			Fields:    &memFieldRepo{},
+			RelTypes:  &retireRelTypeRepo{g: g},
+			Cis:       cis,
+			Relations: &retireRelationRepo{g: g},
+			History:   &memHistoryRepo{store: cis},
+		})
+		refs := map[string]*ManagedRef{}
+		if managedDownstream {
+			refs["i-h1"] = &ManagedRef{StackID: "s1"}
+		}
+		uc.managed = &fakeManaged{refs: refs}
+		return uc, cis
+	}
+	status := func(t *testing.T, cis *memCIRepo, id string) string {
+		t.Helper()
+		ci, err := cis.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ci.Status
+	}
+
+	uc, cis := build(t, true)
+	sw, _ := cis.Get(ctx, "sw")
+	if _, err := uc.Transition(ctx, Actor{UserID: "u1"}, Scope{Unrestricted: true}, sw.ID, sw.Version, CIStatusRetired); !errors.Is(err, ErrCIInUse) {
+		t.Fatalf("retire a resource whose cascaded downstream is managed: %v, want ErrCIInUse", err)
+	}
+	if status(t, cis, "sw") != CIStatusActive || status(t, cis, "h1") != CIStatusActive {
+		t.Fatal("a refused retire must leave the root and the downstream resource untouched")
+	}
+	// 同步来源的退役（采集发现资源消失）不受限。
+	if _, err := uc.Transition(ctx, Actor{UserID: "system", Source: "sync"}, Scope{Unrestricted: true}, sw.ID, sw.Version, CIStatusRetired); err != nil {
+		t.Fatalf("a retire raised by collection must pass: %v", err)
+	}
+	if status(t, cis, "sw") != CIStatusRetired || status(t, cis, "h1") != CIStatusRetired {
+		t.Fatal("the cascaded retire must have retired both")
+	}
+
+	uc, cis = build(t, false)
+	sw, _ = cis.Get(ctx, "sw")
+	if _, err := uc.Transition(ctx, Actor{UserID: "u1"}, Scope{Unrestricted: true}, sw.ID, sw.Version, CIStatusRetired); err != nil ||
+		status(t, cis, "h1") != CIStatusRetired {
+		t.Fatalf("retire with an unmanaged downstream: %v (downstream %s)", err, status(t, cis, "h1"))
 	}
 }

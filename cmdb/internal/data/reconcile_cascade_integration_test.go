@@ -24,7 +24,7 @@ func stageRound(t *testing.T, d *Data, rows ...*biz.Resource) string {
 // reconcileOne 对账一轮里的一个类型。
 func reconcileOne(t *testing.T, d *Data, runID, model, source string) biz.Counts {
 	t.Helper()
-	c, _, err := NewReconcileRepo(d).ReconcileModel(context.Background(), ownerParams(t, d, runID, model, source))
+	c, _, err := NewReconcileRepo(d, false).ReconcileModel(context.Background(), ownerParams(t, d, runID, model, source))
 	if err != nil {
 		t.Fatalf("reconcile %s: %v", model, err)
 	}
@@ -35,7 +35,7 @@ func reconcileOne(t *testing.T, d *Data, runID, model, source string) biz.Counts
 func finishRound(t *testing.T, d *Data, runID, source string) {
 	t.Helper()
 	ctx := context.Background()
-	if err := NewReconcileRepo(d).ReconcileRelations(ctx, runID, source); err != nil {
+	if err := NewReconcileRepo(d, false).ReconcileRelations(ctx, runID, source); err != nil {
 		t.Fatalf("reconcile relations: %v", err)
 	}
 	if err := NewStagingRepo(d).Clear(ctx, runID); err != nil {

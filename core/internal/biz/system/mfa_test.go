@@ -461,7 +461,7 @@ func newMfaFixture(t *testing.T, require string) *mfaFixture {
 		t.Fatalf("NewMfaSettings() error = %v", err)
 	}
 	authz := NewAuthzUsecase(f.users, f.users, nil, nil)
-	gate := NewMfaGate(settings, f.store, f.store, f.passkeys, authz)
+	gate := NewMfaGate(settings, f.store, f.store, f.passkeys, authz, f.users)
 	f.auth, err = NewAuthUsecase(AuthDeps{
 		UserReader: f.users, Roles: f.users, RefreshReader: f.refresh, RefreshWriter: f.refresh, Hasher: testHasher(t),
 		Signer: newDefaultSigner(t), LoginLogWriter: f.logs, Mfa: gate, Logger: logger,
@@ -1135,6 +1135,28 @@ func TestMfaGate_Required(t *testing.T) {
 	}
 	if got, err := none.Required(ctx, "u"); got || err != nil {
 		t.Errorf("nil gate Required() = %v, %v", got, err)
+	}
+}
+
+// TestMfaGate_MachineAccountExempt 机器账号（User.Machine，种子迁移写入）不适用强制开启：
+// 即使 require=all，门槛与登录 / Profile 的提示位都放行——它没有可失窃的第二因子（builtin_agent 这类账号
+// 的口令列不是合法哈希，不能交互登录）。
+func TestMfaGate_MachineAccountExempt(t *testing.T) {
+	ctx := context.Background()
+	f := newMfaFixture(t, "all")
+	bot := seedLoginUser(t, f.users, "builtin_agent", StatusEnabled)
+	bot.Machine = true
+	gate := f.auth.mfa
+	if got, err := gate.Required(ctx, bot.ID); err != nil || got {
+		t.Errorf("Required(machine) = %v, %v; want false", got, err)
+	}
+	logged, _, err := f.auth.Login(ctx, "builtin_agent", "plain-secret", "", "")
+	if err != nil || logged.MfaEnrollmentRequired {
+		t.Errorf("Login(machine).MfaEnrollmentRequired = %v, err %v; want false", logged.MfaEnrollmentRequired, err)
+	}
+	profile, _, err := f.auth.Profile(ctx, bot.ID)
+	if err != nil || profile.MfaEnrollmentRequired {
+		t.Errorf("Profile(machine).MfaEnrollmentRequired = %v, err %v; want false", profile.MfaEnrollmentRequired, err)
 	}
 }
 

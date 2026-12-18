@@ -40,6 +40,9 @@ func (b Backlog) BacklogSQL() string { return b.SQL }
 // CoreOutboxBacklog 事件总线 relay（event-relay 循环）的积压：core 发件箱里待发送的事件。
 var CoreOutboxBacklog = Backlog{Name: "event-relay", SQL: "SELECT count(*), min(event_time) FROM " + coreOutboxTable + " WHERE status = 1"}
 
+// CmdbOutboxBacklog 代发资源管理发件箱的 relay（event-relay-cmdb 循环）的积压。
+var CmdbOutboxBacklog = Backlog{Name: "event-relay-cmdb", SQL: "SELECT count(*), min(event_time) FROM " + cmdbOutboxTable + " WHERE status = 1"}
+
 // BacklogStatsRepo 后台循环积压的数据源。它是 server.BacklogStats 的实现，在组合根 wire.Bind；本包不得
 // import server（depguard），接口是否满足由 wire 生成时校验。
 type BacklogStatsRepo struct {

@@ -68,13 +68,15 @@ func New(timeout time.Duration, policy netguard.Policy) *Collector {
 func (c *Collector) Provider() string { return cmdbcontract.ProviderTencent }
 
 type instance struct {
-	InstanceID    string `json:"InstanceId"`
-	InstanceName  string `json:"InstanceName"`
-	InstanceType  string `json:"InstanceType"`
-	CPU           int    `json:"CPU"`
-	Memory        int    `json:"Memory"`
-	OsName        string `json:"OsName"`
-	InstanceState string `json:"InstanceState"`
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags          collectorattrs.Tags `json:"Tags"`
+	InstanceID    string              `json:"InstanceId"`
+	InstanceName  string              `json:"InstanceName"`
+	InstanceType  string              `json:"InstanceType"`
+	CPU           int                 `json:"CPU"`
+	Memory        int                 `json:"Memory"`
+	OsName        string              `json:"OsName"`
+	InstanceState string              `json:"InstanceState"`
 	// InstanceChargeType PREPAID / POSTPAID_BY_HOUR / SPOTPAID / CDHPAID；ExpiredTime 包年包月实例的到期时间（ISO 8601）。
 	InstanceChargeType string   `json:"InstanceChargeType"`
 	ExpiredTime        string   `json:"ExpiredTime"`
@@ -196,6 +198,7 @@ func toResource(in *instance, region string) *biz.Resource {
 		"provider": cmdbcontract.ProviderTencent, "instance_id": in.InstanceID, "region": region, "zone": in.Placement.Zone,
 		"instance_type": in.InstanceType, "cpu_cores": in.CPU, "memory_gb": in.Memory, "os": in.OsName, "power_state": in.InstanceState,
 	}
+	collectorattrs.Map(attrs).Tags(cmdbcontract.AttrCloudTags, in.Tags)
 	if len(in.PrivateIPAddresses) > 0 && in.PrivateIPAddresses[0] != "" {
 		attrs["private_ip"] = in.PrivateIPAddresses[0]
 	}

@@ -35,5 +35,9 @@ func NewBacklogs() Backlogs {
 		// 平台身份的创建事件要等宽限期（缺省 30 分钟）过了才处理，所以「最早一条的时间」会有这么长的底噪。
 		basedata.Backlog{Name: "provision-audit", SQL: `SELECT count(*), min(create_time) FROM provision_audit_event
 			WHERE verdict = '` + pc.AuditPending + `'`},
+		// provision-inventory：资源清单待写进推送型采集源的云账号（部分索引 idx_provision_account_inventory_dirty）。
+		// 关掉登记兜底（provision.inventory_fallback_off）后标记不再产生。孤儿扫描按周期轮转，不是队列，不计积压。
+		basedata.Backlog{Name: "provision-inventory", SQL: `SELECT count(*), min(inventory_dirty_time) FROM provision_account
+			WHERE inventory_dirty_time IS NOT NULL AND delete_time IS NULL AND cmdb_source_id IS NULL`},
 	}}
 }

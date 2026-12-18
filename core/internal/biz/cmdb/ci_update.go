@@ -82,11 +82,26 @@ func (uc *CIUsecase) Transition(ctx context.Context, actor Actor, scope Scope, i
 	}
 	targets := []*CI{cur}
 	if to == CIStatusRetired {
+		manual := actor.source() == SourceManual
+		// 受管资源在云上还在、由栈管着：人工不在这里退役（云上删掉之后云采集会把它退役）。先查根、再算级联、
+		// 把下游也查一遍：退役一个不受管的资源不能顺带把栈管着的下游退役掉。
+		if manual {
+			if err := uc.checkManaged(ctx, cur); err != nil {
+				return nil, err
+			}
+		}
 		deps, err := uc.retireClosure(ctx, scope, cur)
 		if err != nil {
 			return nil, err
 		}
 		targets = append(targets, deps...)
+		if manual {
+			for _, t := range deps {
+				if err := uc.checkManaged(ctx, t); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	now := time.Now()
 	items := make([]*CI, 0, len(targets))
@@ -311,6 +326,14 @@ func (uc *CIUsecase) Unclaim(ctx context.Context, actor Actor, id string) (*CI, 
 	}
 	if !cmdbcontract.IsSyncSource(ci.Source) {
 		return nil, ErrNotSyncManaged
+	}
+	// 由栈管着的资源不能解除同步：解除后外部标识被清掉，它就不再被认作受管，云采集还会为同一个云资源再建一条
+	// 登记（重名，进同步冲突清单）。它的登记跟着栈走，不改为人工维护。
+	if ref, err := uc.ManagedBy(ctx, "", ci); err != nil || ref != nil {
+		if err != nil {
+			return nil, err
+		}
+		return nil, detail(ErrCIInUse, "the resource %q is managed by a provisioning stack and cannot be detached from collection", ci.Name)
 	}
 	hid, err := idgen.NewID()
 	if err != nil {

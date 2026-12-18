@@ -503,14 +503,14 @@ func TestJobSurvivesEngineOutage(t *testing.T) {
 	go func() { defer close(done); j.run(context.Background()) }()
 
 	// 断连期间作业不结束、不放弃；缓冲写满后子进程被背压挡住。
-	waitFor(t, "buffer to fill", func() bool { return j.buf.sizeForTest() >= 64<<10 })
+	waitFor(t, "buffer to fill", func() bool { return j.buf.Size() >= 64<<10 })
 	time.Sleep(200 * time.Millisecond)
 	select {
 	case <-done:
 		t.Fatal("job gave up while the engine was unreachable")
 	default:
 	}
-	if size := j.buf.sizeForTest(); size > 64<<10+40<<10 {
+	if size := j.buf.Size(); size > 64<<10+40<<10 {
 		t.Fatalf("buffer grew to %d bytes: backpressure is not bounding it", size)
 	}
 	eng.set(func(e *fakeEngine) { e.reportDown = false })

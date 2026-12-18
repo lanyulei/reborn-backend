@@ -167,7 +167,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		return nil, nil, err
 	}
 	authzUsecase := biz2.NewAuthzUsecase(userRepo, userRoleRepo, permissionRepo, authorizer)
-	mfaGate := biz2.NewMfaGate(mfaSettings, mfaRepo, mfaRepo, passkeyEngine, authzUsecase)
+	mfaGate := biz2.NewMfaGate(mfaSettings, mfaRepo, mfaRepo, passkeyEngine, authzUsecase, userRepo)
 	authDeps := biz2.AuthDeps{
 		UserReader:     userRepo,
 		Roles:          userRoleRepo,
@@ -2090,6 +2090,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	notifier2 := biz.NewProvisionNotifier(notificationUsecase)
 	siteURL2 := biz.NewProvisionSiteURL(monitor)
 	inventory := biz.NewProvisionInventory(syncUsecase)
+	pushSnapshotRepo := data7.NewPushSnapshotRepo(dataData)
+	platformSourceUsecase := biz6.NewPlatformSourceUsecase(syncUsecase, syncSourceRepo, pushSnapshotRepo, pushSnapshotRepo)
+	managedInventory := biz.NewProvisionManagedInventory(platformSourceUsecase)
+	inventoryIndex := biz.NewProvisionInventoryIndex(ciRepo, ciRepo)
 	operationHolders := biz2.NewOperationHolders(directoryRepo, directoryRepo)
 	approvers := biz.NewProvisionApprovers(operationHolders)
 	sealer := data8.NewSealer(box)
@@ -2126,6 +2130,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Notifier:      notifier2,
 		Site:          siteURL2,
 		Inventory:     inventory,
+		Managed:       managedInventory,
+		Index:         inventoryIndex,
+		Inventories:   dataAccountRepo,
 		Approvers:     approvers,
 		Sealer:        sealer,
 		Txs:           txManager,
@@ -2610,7 +2617,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		return nil, nil, err
 	}
 	costLoops := worker.NewCostLoops(bizSyncUsecase, allocUsecase, budgetUsecase, advisorUsecase, anomalyUsecase, digestUsecase, maintainUsecase, locker, logger, serverMetrics)
-	pushSnapshotRepo := data7.NewPushSnapshotRepo(dataData)
 	containerPlatform := biz.NewCmdbContainerPlatform(clusterRepo, client)
 	containerSyncUsecase := biz6.NewContainerSyncUsecase(syncSourceRepo, pushSnapshotRepo, containerPlatform, logger)
 	cmdbLoops := worker.NewCmdbLoops(containerSyncUsecase, locker, logger, serverMetrics)
@@ -2618,16 +2624,31 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	launchUsecase := biz8.NewLaunchUsecase(kernel)
 	expireUsecase := biz8.NewExpireUsecase(kernel)
 	checkUsecase := biz8.NewCheckUsecase(kernel)
+	inventoryUsecase := biz8.NewInventoryUsecase(kernel)
+	orphanScanUsecase := biz8.NewOrphanScanUsecase(kernel)
+	ciChangeConsumer := biz8.NewCIChangeConsumer(kernel, dataData)
 	provisionUsecases := worker.ProvisionUsecases{
-		Settle: settleUsecase,
-		Launch: launchUsecase,
-		Expire: expireUsecase,
-		Check:  checkUsecase,
-		Audit:  auditUsecase2,
+		Settle:     settleUsecase,
+		Launch:     launchUsecase,
+		Expire:     expireUsecase,
+		Check:      checkUsecase,
+		Audit:      auditUsecase2,
+		Inventory:  inventoryUsecase,
+		OrphanScan: orphanScanUsecase,
+		Bus:        natsbusBus,
+		CIChange:   ciChangeConsumer,
 	}
-	provisionLoops := worker.NewProvisionLoops(provisionUsecases, logger, serverMetrics)
+	provisionLoops, err := worker.NewProvisionLoops(provisionUsecases, logger, serverMetrics)
+	if err != nil {
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
 	pgoutboxStore := data.NewCoreOutbox(dataData)
-	busLoops, err := worker.NewBusLoops(natsbusBus, pgoutboxStore, dataData, logger, serverMetrics)
+	cmdbOutbox := data.NewCmdbOutbox(dataData)
+	busLoops, err := worker.NewBusLoops(natsbusBus, pgoutboxStore, cmdbOutbox, dataData, logger, serverMetrics)
 	if err != nil {
 		cleanup4()
 		cleanup3()

@@ -40,7 +40,7 @@ const (
 	driftColumns = `d.id::text, d.stack_id::text, s.name, d.kind, d.source, d.certainty, d.status, d.fingerprint, d.address,
 	d.resource_type, d.external_id, d.action, d.attributes, d.detail, COALESCE(d.run_id::text, ''), d.seen_count,
 	d.first_time, d.last_time, d.resolution, COALESCE(d.resolution_id::text, ''), COALESCE(d.resolve_user::text, ''),
-	d.resolve_note, d.resolve_time, COALESCE(s.project_id::text, '')`
+	d.resolve_note, d.resolve_time, d.adopt_values, d.adopt_blocker, COALESCE(s.project_id::text, '')`
 	driftFrom = `provision_drift d JOIN provision_stack s ON s.id = d.stack_id`
 )
 
@@ -48,13 +48,17 @@ func scanDrift(scan func(dest ...any) error) (*biz.Drift, error) {
 	var (
 		d      biz.Drift
 		detail []byte
+		adopt  dbx.JSON[map[string]json.RawMessage]
 	)
 	if err := scan(&d.ID, &d.StackID, &d.StackName, &d.Kind, &d.Source, &d.Certainty, &d.Status, &d.Fingerprint, &d.Address,
 		&d.ResourceType, &d.ExternalID, &d.Action, &d.Attributes, &detail, &d.RunID, &d.SeenCount, &d.FirstTime, &d.LastTime,
-		&d.Resolution, &d.ResolutionID, &d.ResolveUser, &d.ResolveNote, &d.ResolveTime, &d.ProjectID); err != nil {
+		&d.Resolution, &d.ResolutionID, &d.ResolveUser, &d.ResolveNote, &d.ResolveTime, &adopt, &d.AdoptBlocker, &d.ProjectID); err != nil {
 		return nil, err
 	}
 	d.Detail = json.RawMessage(detail)
+	if len(adopt.V) > 0 {
+		d.AdoptValues = adopt.V
+	}
 	return &d, nil
 }
 
@@ -146,6 +150,8 @@ type driftRow struct {
 	Action       string          `json:"action"`
 	Attributes   []string        `json:"attributes"`
 	Detail       json.RawMessage `json:"detail"`
+	AdoptValues  json.RawMessage `json:"adopt_values"`
+	AdoptBlocker string          `json:"adopt_blocker"`
 }
 
 // 漂移项各文本列的宽度（与迁移 0194 一致）：超出的截断，不让一条超长的地址挡住整批写入。
@@ -154,6 +160,7 @@ const (
 	driftAddressMax     = 512
 	driftTypeMax        = 128
 	driftExternalMax    = 255
+	driftBlockerMax     = 255
 )
 
 // Upsert implements biz.DriftRepo。一条语句整批写入：撞上「栈内同一个去重键至多一条待处理」的部分唯一索引时并进
@@ -180,6 +187,7 @@ func (r *driftRepo) Upsert(ctx context.Context, tx txrun.Tx, stackID, runID stri
 			ID: id, Kind: it.Kind, Source: it.Source, Certainty: it.Certainty, Fingerprint: fp,
 			Address: workq.Truncate(it.Address, driftAddressMax), ResourceType: workq.Truncate(it.ResourceType, driftTypeMax),
 			ExternalID: workq.Truncate(it.ExternalID, driftExternalMax), Action: it.Action, Attributes: it.Attributes, Detail: it.Detail,
+			AdoptBlocker: workq.Truncate(it.AdoptBlocker, driftBlockerMax), AdoptValues: json.RawMessage(`{}`),
 		}
 		if row.Attributes == nil {
 			row.Attributes = []string{}
@@ -187,20 +195,29 @@ func (r *driftRepo) Upsert(ctx context.Context, tx txrun.Tx, stackID, runID stri
 		if len(row.Detail) == 0 {
 			row.Detail = json.RawMessage(`{}`)
 		}
+		if len(it.AdoptValues) > 0 {
+			raw, err := json.Marshal(it.AdoptValues)
+			if err != nil {
+				return 0, fmt.Errorf("encode adopt values: %w", err)
+			}
+			row.AdoptValues = raw
+		}
 		rows = append(rows, row)
 	}
 	var inserted int64
 	err := tx.QueryRow(ctx,
 		`WITH up AS (
 		   INSERT INTO provision_drift (id, stack_id, kind, source, certainty, fingerprint, address, resource_type,
-		     external_id, action, attributes, detail, run_id)
+		     external_id, action, attributes, detail, run_id, adopt_values, adopt_blocker)
 		   SELECT x.id, $1, x.kind, x.source, x.certainty, x.fingerprint, x.address, x.resource_type, x.external_id,
-		          x.action, x.attributes, x.detail, $3::uuid
+		          x.action, x.attributes, x.detail, $3::uuid, x.adopt_values, x.adopt_blocker
 		     FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, kind text, source text, certainty text, fingerprint text,
-		          address text, resource_type text, external_id text, action text, attributes text[], detail jsonb)
+		          address text, resource_type text, external_id text, action text, attributes text[], detail jsonb,
+		          adopt_values jsonb, adopt_blocker text)
 		   ON CONFLICT (stack_id, fingerprint) WHERE status = 'open' DO UPDATE
 		      SET seen_count = provision_drift.seen_count + 1, last_time = now(), action = EXCLUDED.action,
 		          attributes = EXCLUDED.attributes, detail = EXCLUDED.detail, external_id = EXCLUDED.external_id,
+		          adopt_values = EXCLUDED.adopt_values, adopt_blocker = EXCLUDED.adopt_blocker,
 		          resource_type = EXCLUDED.resource_type, run_id = COALESCE(EXCLUDED.run_id, provision_drift.run_id),
 		          certainty = CASE WHEN EXCLUDED.certainty = 'confirmed' THEN 'confirmed' ELSE provision_drift.certainty END
 		   RETURNING (xmax = 0) AS created)
@@ -218,6 +235,9 @@ func (r *driftRepo) Close(ctx context.Context, tx txrun.Tx, stackID string, sel 
 	where := ""
 	if len(sel.Kinds) > 0 {
 		where += " AND d.kind = ANY(" + a.add(sel.Kinds) + "::text[])"
+	}
+	if len(sel.Sources) > 0 {
+		where += " AND d.source = ANY(" + a.add(sel.Sources) + "::text[])"
 	}
 	if sel.IDs != nil {
 		where += " AND d.id = ANY(" + a.add(sel.IDs) + "::uuid[])"
@@ -266,7 +286,8 @@ func (r *driftRepo) Counts(ctx context.Context, stackID string) (biz.DriftCounts
 const (
 	resolutionColumns = `r.id::text, r.stack_id::text, s.name, r.kind, r.status, r.drift_ids::text[], r.waivers, r.reason,
 	r.fail_reason, r.request_user::text, COALESCE(r.review_user::text, ''), r.review_note, r.review_time,
-	COALESCE(r.run_id::text, ''), COALESCE(r.plan_id::text, ''), r.create_time, r.done_time, COALESCE(s.project_id::text, '')`
+	COALESCE(r.run_id::text, ''), COALESCE(r.plan_id::text, ''), r.variables, COALESCE(r.revision_id::text, ''),
+	r.create_time, r.done_time, COALESCE(s.project_id::text, '')`
 	resolutionFrom = `provision_drift_resolution r JOIN provision_stack s ON s.id = r.stack_id`
 )
 
@@ -274,13 +295,17 @@ func scanResolution(scan func(dest ...any) error) (*biz.Resolution, error) {
 	var (
 		r       biz.Resolution
 		waivers dbx.JSON[[]pc.Waiver]
+		vars    dbx.JSON[map[string]json.RawMessage]
 	)
 	if err := scan(&r.ID, &r.StackID, &r.StackName, &r.Kind, &r.Status, &r.DriftIDs, &waivers, &r.Reason, &r.FailReason,
-		&r.RequestUser, &r.ReviewUser, &r.ReviewNote, &r.ReviewTime, &r.RunID, &r.PlanID, &r.CreateTime, &r.DoneTime,
-		&r.ProjectID); err != nil {
+		&r.RequestUser, &r.ReviewUser, &r.ReviewNote, &r.ReviewTime, &r.RunID, &r.PlanID, &vars, &r.RevisionID,
+		&r.CreateTime, &r.DoneTime, &r.ProjectID); err != nil {
 		return nil, err
 	}
 	r.Waivers = waivers.V
+	if len(vars.V) > 0 {
+		r.Variables = vars.V
+	}
 	return &r, nil
 }
 
@@ -333,14 +358,18 @@ func (r *resolutionRepo) Insert(ctx context.Context, tx txrun.Tx, s *biz.Resolut
 	if waivers == nil {
 		waivers = []pc.Waiver{}
 	}
+	vars := s.Variables
+	if vars == nil {
+		vars = map[string]json.RawMessage{}
+	}
 	_, err := tx.Exec(ctx,
 		`INSERT INTO provision_drift_resolution (id, stack_id, kind, status, drift_ids, waivers, reason, request_user,
-		   review_user, review_note, review_time, run_id, done_time)
+		   review_user, review_note, review_time, run_id, done_time, variables)
 		 VALUES ($1, $2, $3, $4::text, $5::uuid[], $6, $7, $8, $9::uuid, $10,
 		   CASE WHEN $9::uuid IS NULL THEN NULL ELSE now() END, $11::uuid,
-		   CASE WHEN $4::text IN ('pending', 'approved', 'running') THEN NULL ELSE now() END)`,
+		   CASE WHEN $4::text IN ('pending', 'approved', 'running') THEN NULL ELSE now() END, $12)`,
 		s.ID, s.StackID, s.Kind, s.Status, uuids(s.DriftIDs), dbx.JSON[[]pc.Waiver]{V: waivers}, s.Reason, s.RequestUser,
-		dbx.NilIfEmpty(s.ReviewUser), s.ReviewNote, dbx.NilIfEmpty(s.RunID))
+		dbx.NilIfEmpty(s.ReviewUser), s.ReviewNote, dbx.NilIfEmpty(s.RunID), dbx.JSON[map[string]json.RawMessage]{V: vars})
 	if dbx.IsUniqueViolation(err, "uk_provision_drift_resolution_open") {
 		return biz.DriftState("the stack already has an open drift resolution; wait for it to finish or cancel it")
 	}
@@ -368,6 +397,12 @@ func (r *resolutionRepo) Transition(ctx context.Context, tx txrun.Tx, id string,
 	}
 	if p.PlanID != "" {
 		sets += ", plan_id = " + a.add(p.PlanID) + "::uuid"
+	}
+	if p.RevisionID != "" {
+		sets += ", revision_id = " + a.add(p.RevisionID) + "::uuid"
+	}
+	if p.Variables != nil {
+		sets += ", variables = " + a.add(dbx.JSON[map[string]json.RawMessage]{V: p.Variables})
 	}
 	n, err := tx.Exec(ctx, "UPDATE provision_drift_resolution SET "+sets+" WHERE id = $1 AND status = ANY($2::text[])", a.args...)
 	if err != nil {

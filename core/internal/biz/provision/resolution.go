@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -72,6 +73,7 @@ func (uc *DriftUsecase) Request(ctx context.Context, userID string, in ResolveIn
 	if err != nil {
 		return nil, err
 	}
+	var conflicts []string
 	err = uc.k.inStackTxAs(ctx, userID, in.StackID, true, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
 		if s.Status == pc.StackDestroyed {
 			return detail(ErrStackState, "the stack has been destroyed")
@@ -87,6 +89,12 @@ func (uc *DriftUsecase) Request(ctx context.Context, userID string, in ResolveIn
 			}
 			if r.DriftIDs, err = uc.k.Drifts.OpenIDs(ctx, s.ID, pc.DriftAttribute, adoptSnapshot); err != nil {
 				return err
+			}
+			if in.Kind == pc.ResolveAdopt {
+				// 采纳：记下批准后要写回的变量取值（批准时再按那时的漂移项重算）。
+				if r.Variables, conflicts, err = uc.k.adoptVariables(ctx, s); err != nil {
+					return err
+				}
 			}
 			if in.Kind == pc.ResolveRevert {
 				// 回滚：现在就提交计划类运行；提交不了（有在途运行、有未结束的计划等）申请也不建。
@@ -129,6 +137,7 @@ func (uc *DriftUsecase) Request(ctx context.Context, userID string, in ResolveIn
 		}
 		return uc.k.record(ctx, tx, resolutionEntry(s, r, actCreate, map[string]any{
 			"kind": r.Kind, "status": r.Status, "drift_ids": len(r.DriftIDs), "waivers": r.Waivers, "reason": r.Reason, "run_id": r.RunID,
+			"variables": slices.Sorted(maps.Keys(r.Variables)), "variable_conflicts": conflicts,
 		}))
 	})
 	if err != nil {
@@ -296,6 +305,12 @@ func (uc *DriftUsecase) Approve(ctx context.Context, userID, id, note string) (*
 		switch r.Kind {
 		case pc.ResolveAdopt:
 			spec.Kind = pc.RunSync
+			// 申请之后可能又核对过、漂移项有变：按此刻的漂移项重算要写回的变量。
+			values, _, err := uc.k.adoptVariables(ctx, s)
+			if err != nil {
+				return err
+			}
+			patch.Variables, r.Variables = values, values
 		case pc.ResolveWaive:
 			// 申请之后别人可能又登记了豁免：批准时再核一次上限。
 			if _, err := uc.mergedWaivers(ctx, s.ID, r.Waivers); err != nil {
@@ -328,7 +343,7 @@ func (uc *DriftUsecase) Approve(ctx context.Context, userID, id, note string) (*
 			return ErrDriftState
 		}
 		return uc.k.record(ctx, tx, resolutionEntry(s, r, actApprove, map[string]any{
-			"kind": r.Kind, "note": note, "run_id": patch.RunID, "status": patch.Status,
+			"kind": r.Kind, "note": note, "run_id": patch.RunID, "status": patch.Status, "variables": slices.Sorted(maps.Keys(r.Variables)),
 		}))
 	})
 	if err != nil {

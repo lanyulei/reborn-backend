@@ -82,6 +82,11 @@ message Provision {
   // orphan_grace 孤儿资源的宽限期：审计日志里平台身份创建的资源，在所属运行结束后过了这么久仍不在栈的状态里，
   // 才登记为孤儿资源。缺省 30m，范围 1 分钟到 24 小时。
   google.protobuf.Duration orphan_grace = 14;
+  // require_audit 为 true 时，新建栈与提交计划类运行都要求栈所用的云账号已接入操作审计日志；缺省 false（只提示）。
+  bool require_audit = 15;
+  // inventory_fallback_off 为 true 时关掉登记兜底：没有关联云采集源的云账号，其栈管着的资源不再由资源编排写进
+  // 资源管理的推送型采集源；缺省 false（开着）。
+  bool inventory_fallback_off = 16;
 }
 
 // Cmdb 资源管理域配置；整段可省略。

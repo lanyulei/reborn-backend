@@ -137,6 +137,14 @@ func cloneUser(u *biz.User) *biz.User {
 	return &cp
 }
 
+// UserMachine implements biz.MfaUserSource（MfaGate 的机器账号豁免判定）。
+func (s *Store) UserMachine(_ context.Context, id string) (bool, error) {
+	s.mu.RLock()
+	u, ok := s.users[id]
+	s.mu.RUnlock()
+	return ok && u.Machine, nil
+}
+
 // GetUser implements biz.UserReader.
 func (s *Store) GetUser(_ context.Context, id string) (*biz.User, error) {
 	s.mu.RLock()

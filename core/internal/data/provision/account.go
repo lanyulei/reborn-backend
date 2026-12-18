@@ -20,7 +20,8 @@ var _ biz.AccountRepo = (*accountRepo)(nil)
 // accountColumns 云账号查询列序。凭据密文（read_env / write_env）不读出。
 // 「写凭据可围栏」不读 write_fenceable 列（旧版本实例还在写它），一律由 write_sts 是否为空推导。
 const accountColumns = `id::text, name, provider, description, write_sts, allow_production, max_concurrency,
-	paused, pause_reason, version, create_time, update_time, audit_enabled, audit_identities, COALESCE(cmdb_source_id::text, '')`
+	paused, pause_reason, version, create_time, update_time, audit_enabled, audit_identities, COALESCE(cmdb_source_id::text, ''),
+	COALESCE(managed_source_id::text, '')`
 
 func scanAccount(scan func(dest ...any) error) (*biz.Account, error) {
 	var a biz.Account
@@ -30,7 +31,7 @@ func scanAccount(scan func(dest ...any) error) (*biz.Account, error) {
 	)
 	if err := scan(&a.ID, &a.Name, &a.Provider, &a.Description, &sts, &a.AllowProduction, &a.MaxConcurrency,
 		&a.Paused, &a.PauseReason, &a.Version, &a.CreateTime, &a.UpdateTime, &a.AuditEnabled, &identities,
-		&a.CmdbSourceID); err != nil {
+		&a.CmdbSourceID, &a.ManagedSourceID); err != nil {
 		return nil, err
 	}
 	a.AuditIdentities = identities.V

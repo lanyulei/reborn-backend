@@ -54,9 +54,41 @@ func (r *pushSnapshotRepo) StoreSnapshot(ctx context.Context, sourceID string, r
 		}
 		if _, err := tx.Exec(ctx,
 			"INSERT INTO cmdb_sync_push (id, source_id, resource_count, payload, received_time) VALUES ($1, $2, $3, $4, now())",
-			id, sourceID, int32(len(resources)), payload); err != nil {
+			id, sourceID, len(resources), payload); err != nil {
 			return fmt.Errorf("store cmdb snapshot: %w", err)
 		}
 		return nil
 	})
+}
+
+var _ biz.MergeSnapshotStore = (*pushSnapshotRepo)(nil)
+
+// StoreMergeSnapshot implements biz.MergeSnapshotStore。增量快照不作废别的快照；同一采集源未消费的增量达到
+// cmdbcontract.PushMaxPendingMerges 时拒绝（与数据面推送入口同一上限，条件写在插入语句里）。
+func (r *pushSnapshotRepo) StoreMergeSnapshot(ctx context.Context, sourceID string, resources []cmdbcontract.PluginResource) error {
+	if len(resources) == 0 {
+		return nil
+	}
+	payload, err := biz.EncodeSnapshot(resources)
+	if err != nil {
+		return err
+	}
+	id, err := idgen.NewID()
+	if err != nil {
+		return err
+	}
+	tag, err := r.data.Pool.Exec(ctx,
+		// 模式参数显式转型：INSERT ... SELECT 的列表里按目标列推成 varchar，比较处会推成 text，不转的话数据库报
+		// 「参数类型不一致」。上限是软限制：并发推送可能各多出一份，消费端照常按批取走。
+		`INSERT INTO cmdb_sync_push (id, source_id, resource_count, payload, received_time, mode)
+		 SELECT $1, $2, $3::int4, $4, now(), $5::varchar
+		  WHERE (SELECT count(*) FROM cmdb_sync_push WHERE source_id = $2 AND consumed_time IS NULL AND mode = $5::varchar) < $6`,
+		id, sourceID, len(resources), payload, cmdbcontract.PushModeMerge, cmdbcontract.PushMaxPendingMerges)
+	if err != nil {
+		return fmt.Errorf("store cmdb merge snapshot: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("store cmdb merge snapshot: too many pending merge snapshots for source %s", sourceID)
+	}
+	return nil
 }

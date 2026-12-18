@@ -8,9 +8,6 @@ import (
 // 凭据掩码的规则只在 kit/secretmask 写一份（三个域的执行节点共用）；本文件只保留「这个域的任务里哪些值算凭据」。
 // 包内沿用原来的名字，调用处与测试不变。
 
-// maskText 凭据在日志与错误信息里的替身。
-const maskText = secretmask.Text
-
 // masker 见 secretmask.Masker：Mask 一次性处理完整文本，Write / Flush 流式处理一条输出流（非并发安全）。
 type masker = secretmask.Masker
 

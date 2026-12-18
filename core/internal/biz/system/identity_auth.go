@@ -689,7 +689,7 @@ func (uc *AuthUsecase) loginResolved(ctx context.Context, userID, ip, userAgent 
 		return nil, nil, err
 	}
 	uc.recordLogin(ctx, &LoginLog{UserID: cred.ID, Username: cred.Username, Result: LoginResultSuccess, IP: ip, UserAgent: userAgent})
-	cred.MfaEnrollmentRequired = uc.mfa.Enforced() && uc.mfa.settings.appliesTo(cred.IsAdmin)
+	cred.MfaEnrollmentRequired = uc.mfa.Enforced() && !cred.Machine && uc.mfa.settings.appliesTo(cred.IsAdmin)
 	cred.Password = ""
 	return cred, pair, nil
 }

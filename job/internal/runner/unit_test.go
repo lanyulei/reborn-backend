@@ -196,26 +196,6 @@ func TestMaskerInvalidUTF8(t *testing.T) {
 // 日志缓冲：分块、重传、背压
 // ---------------------------------------------------------------------------
 
-func TestCutPoint(t *testing.T) {
-	cases := []struct {
-		buf    string
-		target int
-		want   int
-	}{
-		{"short", 10, 5},
-		{"line1\nline2\nline3", 14, 12}, // 最后一个换行之后
-		{"abcdefghij", 4, 4},            // 没有换行：按目标大小切
-		{"ab中文字", 4, 2},                 // 不把字符切成两半（"中" 占第 2-4 字节）
-		{"ab中文字", 5, 5},
-		{"\n" + strings.Repeat("x", 20), 8, 1},
-	}
-	for _, c := range cases {
-		if got := cutPoint([]byte(c.buf), c.target); got != c.want {
-			t.Errorf("cutPoint(%q, %d) = %d, want %d", c.buf, c.target, got, c.want)
-		}
-	}
-}
-
 func TestLogBufferChunking(t *testing.T) {
 	ctx := context.Background()
 	b := newLogBuffer(64, 1<<20)
@@ -263,8 +243,8 @@ func TestLogBufferNeverExceedsProtocolChunkLimit(t *testing.T) {
 			t.Fatalf("chunk %d: %d bytes, valid=%v", c.Seq, len(c.Content), utf8.ValidString(c.Content))
 		}
 	}
-	if huge := newLogBuffer(10<<20, bufferLimit); huge.target != jobcontract.MaxLogChunkBytes {
-		t.Fatalf("target must be capped at the protocol limit, got %d", huge.target)
+	if huge := newLogBuffer(10<<20, bufferLimit); huge.Target() != jobcontract.MaxLogChunkBytes {
+		t.Fatalf("target must be capped at the protocol limit, got %d", huge.Target())
 	}
 }
 
@@ -313,7 +293,7 @@ func TestLogBufferPendingAndAck(t *testing.T) {
 func TestLogBufferBackpressure(t *testing.T) {
 	ctx := context.Background()
 	b := newLogBuffer(16, 64)
-	for i := 0; b.sizeForTest() < 64; i++ {
+	for i := 0; b.Size() < 64; i++ {
 		if err := b.Append(ctx, strings.Repeat("x", 15)+"\n"); err != nil {
 			t.Fatal(err)
 		}
@@ -400,12 +380,6 @@ func TestLogBufferWakesAllWaiters(t *testing.T) {
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-}
-
-func (b *logBuffer) sizeForTest() int {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.size
 }
 
 // ---------------------------------------------------------------------------

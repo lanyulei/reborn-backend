@@ -14,6 +14,7 @@ import (
 	bizcicd "github.com/lanyulei/reborn/backend/core/internal/biz/cicd"
 	bizjob "github.com/lanyulei/reborn/backend/core/internal/biz/job"
 	bizmonitor "github.com/lanyulei/reborn/backend/core/internal/biz/monitor"
+	bizprovision "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
 	pkgaiplane "github.com/lanyulei/reborn/backend/core/internal/pkg/aiplane"
 	pkgcicdplane "github.com/lanyulei/reborn/backend/core/internal/pkg/cicdplane"
 	pkgtelemetryplane "github.com/lanyulei/reborn/backend/core/internal/pkg/telemetryplane"
@@ -79,8 +80,8 @@ func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *
 		wire.Bind(new(bizsystem.InfraProbe), new(*data.HealthProbe)),
 		statusfacts.ProviderSet, wire.Bind(new(bizsystem.StatusFactReader), new(*data.StatusFactsRepo)),
 		// 事件总线：连接（未配置为 nil）、core 发件箱的 relay 存储、消费门闩与清理、各域消费者。
-		data.NewBus, data.NewBusEnabled, data.NewCoreOutbox,
-		wire.Bind(new(bizmonitor.EventGate), new(*data.Data)), wire.Bind(new(bizjob.EventGate), new(*data.Data)), wire.Bind(new(bizcicd.EventGate), new(*data.Data)),
+		data.NewBus, data.NewBusEnabled, data.NewCoreOutbox, data.NewCmdbOutbox, wire.Bind(new(worker.CmdbRelayStore), new(*data.CmdbOutbox)),
+		wire.Bind(new(bizmonitor.EventGate), new(*data.Data)), wire.Bind(new(bizjob.EventGate), new(*data.Data)), wire.Bind(new(bizcicd.EventGate), new(*data.Data)), wire.Bind(new(bizprovision.EventGate), new(*data.Data)),
 		wire.Bind(new(server.DelegationScope), new(*bizaiplane.Catalog)),
 		wire.Bind(new(worker.ConsumedPruner), new(*data.Data)),
 		bizmonitor.NewEngineEventConsumer, bizjob.NewFinishedConsumer,

@@ -107,3 +107,90 @@ func (v *String) UnmarshalJSON(b []byte) error {
 	}
 	return nil
 }
+
+// 云上标签的上限：超出的键 / 值截断、条目丢弃，免得异常大的标签把资源属性撑大。
+const (
+	maxTags     = 64
+	maxTagKey   = 128
+	maxTagValue = 256
+)
+
+// Tags 云资源的标签（键 → 值）。各云、各产品返回标签的形状不一：条目数组（键名 Key / Value 或 TagKey / TagValue）、
+// 外面再包一层的对象（{"Tag": [...]}），或者直接是键值对象；都解成同一个 map。认不出的形状当作没有标签，
+// 不让整次采集因为标签解析失败——标签只是附加信息。
+type Tags map[string]string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (t *Tags) UnmarshalJSON(b []byte) error {
+	*t = nil
+	var items []struct {
+		Key      string `json:"Key"`
+		Value    String `json:"Value"`
+		TagKey   string `json:"TagKey"`
+		TagValue String `json:"TagValue"`
+	}
+	if json.Unmarshal(b, &items) == nil {
+		out := make(Tags, min(len(items), maxTags))
+		for _, it := range items {
+			out.put(firstNonEmpty(it.Key, it.TagKey), firstNonEmpty(string(it.Value), string(it.TagValue)))
+		}
+		*t = out.orNil()
+		return nil
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(b, &object) != nil {
+		return nil
+	}
+	// 外面包了一层：{"Tag": [...]}。
+	if raw, ok := object["Tag"]; ok && len(object) == 1 && bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		return t.UnmarshalJSON(raw)
+	}
+	out := make(Tags, min(len(object), maxTags))
+	for k, raw := range object {
+		var v String
+		if json.Unmarshal(raw, &v) != nil {
+			continue
+		}
+		out.put(k, string(v))
+	}
+	*t = out.orNil()
+	return nil
+}
+
+func (t Tags) put(key, value string) {
+	// 去掉 NUL：资源管理把它存成 jsonb，jsonb 不接受 \u0000，一个脏字符会让整次对账失败。
+	key, value = strings.ReplaceAll(key, "\x00", ""), strings.ReplaceAll(value, "\x00", "")
+	if key == "" || len(key) > maxTagKey || len(t) >= maxTags {
+		return
+	}
+	if len(value) > maxTagValue {
+		value = strings.ToValidUTF8(value[:maxTagValue], "")
+	}
+	t[key] = value
+}
+
+func (t Tags) orNil() Tags {
+	if len(t) == 0 {
+		return nil
+	}
+	return t
+}
+
+// Tags 有标签时写入 key（值是键 → 值对象）；没有标签不写（字段归同步所有，缺失即清空）。
+func (m Map) Tags(key string, tags Tags) {
+	if len(tags) == 0 {
+		return
+	}
+	out := make(map[string]any, len(tags))
+	for k, v := range tags {
+		out[k] = v
+	}
+	m[key] = out
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}

@@ -89,15 +89,17 @@ type ipList struct {
 }
 
 type instance struct {
-	InstanceID   string `json:"InstanceId"`
-	InstanceName string `json:"InstanceName"`
-	RegionID     string `json:"RegionId"`
-	ZoneID       string `json:"ZoneId"`
-	InstanceType string `json:"InstanceType"`
-	CPU          int    `json:"Cpu"`
-	Memory       int    `json:"Memory"`
-	OSName       string `json:"OSName"`
-	Status       string `json:"Status"`
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags         collectorattrs.Tags `json:"Tags"`
+	InstanceID   string              `json:"InstanceId"`
+	InstanceName string              `json:"InstanceName"`
+	RegionID     string              `json:"RegionId"`
+	ZoneID       string              `json:"ZoneId"`
+	InstanceType string              `json:"InstanceType"`
+	CPU          int                 `json:"Cpu"`
+	Memory       int                 `json:"Memory"`
+	OSName       string              `json:"OSName"`
+	Status       string              `json:"Status"`
 	// InstanceChargeType PrePaid（包年包月）/ PostPaid（按量）；ExpiredTime 到期时间（按量实例是一个很远的日期）。
 	InstanceChargeType string `json:"InstanceChargeType"`
 	ExpiredTime        string `json:"ExpiredTime"`
@@ -215,6 +217,7 @@ func toResource(in *instance, region string) *biz.Resource {
 		"os":            in.OSName,
 		"power_state":   in.Status,
 	}
+	collectorattrs.Map(attrs).Tags(cmdbcontract.AttrCloudTags, in.Tags)
 	if ip := firstIP(in.VpcAttributes.PrivateIPAddress.IPAddress, in.InnerIPAddress.IPAddress); ip != "" {
 		attrs["private_ip"] = ip
 	}

@@ -10,8 +10,8 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/secretmask"
 )
 
-// sensitiveText 变更集里敏感值的替身。
-const sensitiveText = "(sensitive)"
+// sensitiveText 变更集里敏感值的替身（契约常量的包内别名）。
+const sensitiveText = pc.SensitiveText
 
 // sensitiveKey 键名像凭据的属性（设计文档第 8 节：打码不只信 provider 的敏感标记，再按键名规则打一遍）。
 // 只认「以这些词结尾」的键：db_password、client_secret、auth_token 命中；secret_name、token_ttl 不命中。

@@ -400,6 +400,7 @@ func toProtoUser(u *biz.User) *v1.User {
 		Status:     u.Status,
 		Avatar:     u.Avatar,
 		MfaEnabled: u.MfaEnabled,
+		Machine:    u.Machine,
 		CreateTime: timestamppb.New(u.CreateTime),
 		UpdateTime: timestamppb.New(u.UpdateTime),
 	}

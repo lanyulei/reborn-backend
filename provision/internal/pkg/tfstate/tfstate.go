@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -57,7 +58,13 @@ type Instance struct {
 	Provider string
 	// ExternalID 云上的资源标识（id 属性是字符串时取它），没有则为空。
 	ExternalID string
+	// DependsOn 这个实例依赖的资源（状态里记下的 dependencies：不带下标的资源地址，升序去重；至多 MaxDependencies 条）。
+	// 只供栈详情画依赖拓扑，不参与任何判定。
+	DependsOn []string
 }
+
+// MaxDependencies 一个实例最多记下的依赖条数（超出的丢弃：拓扑图不需要更多）。
+const MaxDependencies = 64
 
 // Addresses 全部受管资源实例的地址（升序）。
 func (s *State) Addresses() []string {
@@ -99,6 +106,8 @@ type rawInstance struct {
 	Attributes struct {
 		ID json.RawMessage `json:"id"`
 	} `json:"attributes"`
+	// Dependencies 执行器记下的依赖（不带下标的资源地址）。
+	Dependencies []string `json:"dependencies"`
 }
 
 // modeManaged 受管资源；其余（data 数据源等）不计入资源清单。
@@ -161,7 +170,10 @@ func Parse(raw []byte) (*State, error) {
 			if len(addr) > maxAddressLen || strings.IndexByte(addr, 0) >= 0 {
 				return nil, fmt.Errorf("%w: resource address longer than %d bytes or contains NUL", ErrMalformed, maxAddressLen)
 			}
-			inst := Instance{Address: addr, Type: truncate(r.Type, maxTypeLen), Provider: provider, ExternalID: truncate(stringValue(in.Attributes.ID), maxExternalIDLen)}
+			inst := Instance{
+				Address: addr, Type: truncate(r.Type, maxTypeLen), Provider: provider,
+				ExternalID: truncate(stringValue(in.Attributes.ID), maxExternalIDLen), DependsOn: dependencies(in.Dependencies),
+			}
 			if at, dup := index[addr]; dup {
 				if in.Deposed == "" {
 					st.Instances[at] = inst
@@ -174,6 +186,29 @@ func Parse(raw []byte) (*State, error) {
 	}
 	sort.Slice(st.Instances, func(a, b int) bool { return st.Instances[a].Address < st.Instances[b].Address })
 	return st, nil
+}
+
+// dependencies 整理一个实例的依赖清单：去掉空的、超长的、含 NUL 的与数据源（data.），升序去重，至多 MaxDependencies 条。
+func dependencies(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]string, 0, min(len(raw), MaxDependencies))
+	for _, d := range raw {
+		if d == "" || len(d) > maxAddressLen || strings.IndexByte(d, 0) >= 0 || strings.HasPrefix(d, "data.") || strings.Contains(d, ".data.") {
+			continue
+		}
+		out = append(out, d)
+	}
+	sort.Strings(out)
+	out = slices.Compact(out)
+	if len(out) > MaxDependencies {
+		out = out[:MaxDependencies]
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // indexSuffix 实例下标的地址后缀：没有为空，数字为 [N]，字符串为 ["key"]（转义口径同执行器）。

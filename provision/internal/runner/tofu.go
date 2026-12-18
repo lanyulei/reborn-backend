@@ -442,9 +442,12 @@ type tofuOutputChange struct {
 type tofuModule struct {
 	Resources []struct {
 		Address      string `json:"address"`
+		Mode         string `json:"mode"`
 		Provisioners []struct {
 			Type string `json:"type"`
 		} `json:"provisioners"`
+		// Expressions 各顶层属性的表达式：对象（references / constant_value）或嵌套块的数组。
+		Expressions map[string]json.RawMessage `json:"expressions"`
 	} `json:"resources"`
 	ModuleCalls map[string]struct {
 		Source string      `json:"source"`
@@ -472,6 +475,7 @@ func tofuParsePlan(data []byte, allowed []string, mask *secretmask.Masker) (*pla
 		return nil, err
 	}
 	view.violations = append(view.violations, bad...)
+	tofuAnnotateConfig(view.drift, &p.Configuration.RootModule)
 	for name, oc := range p.OutputChanges {
 		action, _, ok := tofuAction(oc.Actions)
 		if !ok {
@@ -781,6 +785,69 @@ func tofuStaticChecks(p *tofuPlan, allowed []string) []string {
 		check(c.FullName)
 	}
 	return out
+}
+
+// tofuAnnotateConfig 给差异里的每个资源标上「模板声明了哪些顶层属性、各由哪个变量整个赋值」（供 core 判断采纳能否
+// 写回变量）。只认根模块：子模块里的资源读不出根变量，ConfigKnown 留假。
+func tofuAnnotateConfig(cs *pc.ChangeSet, root *tofuModule) {
+	if cs == nil || root == nil || len(cs.Resources) == 0 {
+		return
+	}
+	index := make(map[string]map[string]json.RawMessage, len(root.Resources))
+	for i := range root.Resources {
+		r := &root.Resources[i]
+		if r.Mode == "managed" || r.Mode == "" {
+			index[r.Address] = r.Expressions
+		}
+	}
+	for i := range cs.Resources {
+		rc := &cs.Resources[i]
+		if strings.HasPrefix(rc.Address, "module.") {
+			continue
+		}
+		exprs, ok := index[tofuConfigAddress(rc.Address)]
+		if !ok {
+			continue
+		}
+		rc.ConfigKnown = true
+		if len(exprs) > 0 {
+			rc.Config = make(map[string]string, len(exprs))
+			for attr, raw := range exprs {
+				rc.Config[attr] = tofuExpressionVariable(raw)
+			}
+		}
+	}
+}
+
+// tofuConfigAddress 实例地址对应的配置地址：去掉下标（count / for_each）与遗留对象标记。
+func tofuConfigAddress(addr string) string {
+	if i := strings.Index(addr, deposedMark); i >= 0 {
+		addr = addr[:i]
+	}
+	if i := strings.IndexByte(addr, '['); i >= 0 {
+		addr = addr[:i]
+	}
+	return addr
+}
+
+// tofuExpressionVariable 一个属性的表达式是不是「整个取自一个变量」：是则返回变量名，否则为空（字面量、
+// 计算表达式、引用别的资源、嵌套块）。引用了 var.x 的同时还引用别的东西（如 "${var.a}-${var.b}"）不算。
+func tofuExpressionVariable(raw json.RawMessage) string {
+	var expr struct {
+		References    []string        `json:"references"`
+		ConstantValue json.RawMessage `json:"constant_value"`
+	}
+	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &expr) != nil || len(expr.ConstantValue) > 0 {
+		return ""
+	}
+	if len(expr.References) != 1 {
+		return ""
+	}
+	name, ok := strings.CutPrefix(expr.References[0], "var.")
+	if !ok || name == "" || strings.ContainsAny(name, ".[") {
+		return ""
+	}
+	return name
 }
 
 // maxModuleDepth 模块嵌套深度上限（防止畸形输入让递归失控）。

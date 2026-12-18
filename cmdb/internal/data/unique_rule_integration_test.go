@@ -36,7 +36,7 @@ func assertUniqueKeysConsistent(t *testing.T, d *Data) {
 func TestIntegration_ReconcileUniqueRules(t *testing.T) {
 	d := newIntegrationData(t) // physical_server：规则 IP（ip）；rack 为人工归属字段
 	ctx := context.Background()
-	staging, reconcile := NewStagingRepo(d), NewReconcileRepo(d)
+	staging, reconcile := NewStagingRepo(d), NewReconcileRepo(d, false)
 	source := cmdbcontract.SourceOf(insertSource(t, d, 3600, true, time.Now()))
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -248,7 +248,7 @@ func TestIntegration_ReconcileUniqueRules(t *testing.T) {
 func TestIntegration_ReconcileNoStarvation(t *testing.T) {
 	d := newIntegrationData(t) // physical_server：规则 IP（ip）
 	ctx := context.Background()
-	staging, reconcile := NewStagingRepo(d), NewReconcileRepo(d)
+	staging, reconcile := NewStagingRepo(d), NewReconcileRepo(d, false)
 	source := cmdbcontract.SourceOf(insertSource(t, d, 3600, true, time.Now()))
 	for _, q := range []string{
 		`INSERT INTO cmdb_model_field (id, model_code, code, name, type, owner) VALUES (gen_random_uuid(), 'physical_server', 'serial', '序列号', 'string', 'both')`,
@@ -327,7 +327,7 @@ func TestIntegration_ReconcileNoStarvation(t *testing.T) {
 func TestIntegration_ReconcileLargeBatch(t *testing.T) {
 	d := newIntegrationData(t)
 	ctx := context.Background()
-	staging, reconcile := NewStagingRepo(d), NewReconcileRepo(d)
+	staging, reconcile := NewStagingRepo(d), NewReconcileRepo(d, false)
 	source := cmdbcontract.SourceOf(insertSource(t, d, 3600, true, time.Now()))
 	runID := mustID(t)
 	// 关掉暂存表的自动分析：否则它是否恰好在测试期间跑过会左右执行计划，结果不可复现。

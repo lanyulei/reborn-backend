@@ -66,9 +66,14 @@ type ProvisionDrift struct {
 	// resolution_id 处理它的申请。
 	ResolutionId string `protobuf:"bytes,19,opt,name=resolution_id,json=resolutionId,proto3" json:"resolution_id,omitempty"`
 	// resolve_user 处理人；resolve_note 处理说明；resolve_time 处理完成或消失的时间。
-	ResolveUser   string                 `protobuf:"bytes,20,opt,name=resolve_user,json=resolveUser,proto3" json:"resolve_user,omitempty"`
-	ResolveNote   string                 `protobuf:"bytes,21,opt,name=resolve_note,json=resolveNote,proto3" json:"resolve_note,omitempty"`
-	ResolveTime   *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=resolve_time,json=resolveTime,proto3" json:"resolve_time,omitempty"`
+	ResolveUser string                 `protobuf:"bytes,20,opt,name=resolve_user,json=resolveUser,proto3" json:"resolve_user,omitempty"`
+	ResolveNote string                 `protobuf:"bytes,21,opt,name=resolve_note,json=resolveNote,proto3" json:"resolve_note,omitempty"`
+	ResolveTime *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=resolve_time,json=resolveTime,proto3" json:"resolve_time,omitempty"`
+	// adopt_values 属性差异项：采纳时要写回的变量取值（JSON 对象文本，变量名 → 值）；空对象 = 只需更新状态。
+	AdoptValues string `protobuf:"bytes,23,opt,name=adopt_values,json=adoptValues,proto3" json:"adopt_values,omitempty"`
+	// adopt_blocker 属性差异项：实际值写不回变量的原因（被带外删除、属性在模板里写死、变量敏感 / 不可修改、资源在
+	// 子模块里、取值不合类型）；空 = 能写回或只需更新状态。采纳照样可以申请，只是声明不动，下一次计划会再把它改回去。
+	AdoptBlocker  string `protobuf:"bytes,24,opt,name=adopt_blocker,json=adoptBlocker,proto3" json:"adopt_blocker,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -255,6 +260,20 @@ func (x *ProvisionDrift) GetResolveTime() *timestamppb.Timestamp {
 		return x.ResolveTime
 	}
 	return nil
+}
+
+func (x *ProvisionDrift) GetAdoptValues() string {
+	if x != nil {
+		return x.AdoptValues
+	}
+	return ""
+}
+
+func (x *ProvisionDrift) GetAdoptBlocker() string {
+	if x != nil {
+		return x.AdoptBlocker
+	}
+	return ""
 }
 
 // ListProvisionDriftsRequest 查询漂移项请求。
@@ -556,8 +575,12 @@ type ProvisionDriftResolution struct {
 	RunId  string `protobuf:"bytes,14,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	PlanId string `protobuf:"bytes,15,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
 	// create_time 申请时间；done_time 完成、失败或驳回的时间。
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
-	DoneTime      *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=done_time,json=doneTime,proto3" json:"done_time,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	DoneTime   *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=done_time,json=doneTime,proto3" json:"done_time,omitempty"`
+	// variables 采纳申请：批准后随状态同步成功一起写回的变量取值（JSON 对象文本）；空对象 = 只更新状态。
+	Variables string `protobuf:"bytes,18,opt,name=variables,proto3" json:"variables,omitempty"`
+	// revision_id 采纳写回变量生成的新修订；没有写回或尚未完成为空。
+	RevisionId    string `protobuf:"bytes,19,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -709,6 +732,20 @@ func (x *ProvisionDriftResolution) GetDoneTime() *timestamppb.Timestamp {
 		return x.DoneTime
 	}
 	return nil
+}
+
+func (x *ProvisionDriftResolution) GetVariables() string {
+	if x != nil {
+		return x.Variables
+	}
+	return ""
+}
+
+func (x *ProvisionDriftResolution) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
 }
 
 // ListProvisionDriftResolutionsRequest 查询漂移处理申请请求。
@@ -1632,7 +1669,7 @@ var File_provision_v1_drift_proto protoreflect.FileDescriptor
 
 const file_provision_v1_drift_proto_rawDesc = "" +
 	"\n" +
-	"\x18provision/v1/drift.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xe0\x05\n" +
+	"\x18provision/v1/drift.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xa8\x06\n" +
 	"\x0eProvisionDrift\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bstack_id\x18\x02 \x01(\tR\astackId\x12\x1d\n" +
@@ -1664,7 +1701,9 @@ const file_provision_v1_drift_proto_rawDesc = "" +
 	"\rresolution_id\x18\x13 \x01(\tR\fresolutionId\x12!\n" +
 	"\fresolve_user\x18\x14 \x01(\tR\vresolveUser\x12!\n" +
 	"\fresolve_note\x18\x15 \x01(\tR\vresolveNote\x12=\n" +
-	"\fresolve_time\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\vresolveTime\"\xbc\x02\n" +
+	"\fresolve_time\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\vresolveTime\x12!\n" +
+	"\fadopt_values\x18\x17 \x01(\tR\vadoptValues\x12#\n" +
+	"\radopt_blocker\x18\x18 \x01(\tR\fadoptBlocker\"\xbc\x02\n" +
 	"\x1aListProvisionDriftsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12(\n" +
@@ -1689,7 +1728,7 @@ const file_provision_v1_drift_proto_rawDesc = "" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x1e\n" +
 	"\n" +
 	"attributes\x18\x02 \x03(\tR\n" +
-	"attributes\"\xec\x04\n" +
+	"attributes\"\xab\x05\n" +
 	"\x18ProvisionDriftResolution\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bstack_id\x18\x02 \x01(\tR\astackId\x12\x1d\n" +
@@ -1714,7 +1753,10 @@ const file_provision_v1_drift_proto_rawDesc = "" +
 	"\aplan_id\x18\x0f \x01(\tR\x06planId\x12;\n" +
 	"\vcreate_time\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x127\n" +
-	"\tdone_time\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\bdoneTime\"\xfb\x01\n" +
+	"\tdone_time\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\bdoneTime\x12\x1c\n" +
+	"\tvariables\x18\x12 \x01(\tR\tvariables\x12\x1f\n" +
+	"\vrevision_id\x18\x13 \x01(\tR\n" +
+	"revisionId\"\xfb\x01\n" +
 	"$ListProvisionDriftResolutionsRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12(\n" +

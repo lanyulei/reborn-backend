@@ -123,7 +123,7 @@ func newTestServices(t *testing.T) testServices {
 	}
 	mfaStore, mfaThrottle, mfaPasskeys := testfake.NewMfaStore(), testfake.NewMfaThrottle(), &testfake.MfaPasskeys{Site: true}
 	authUC, err := biz.NewAuthUsecase(biz.AuthDeps{
-		Mfa:            biz.NewMfaGate(mfaSettings, mfaStore, mfaStore, mfaPasskeys, authzUC),
+		Mfa:            biz.NewMfaGate(mfaSettings, mfaStore, mfaStore, mfaPasskeys, authzUC, store),
 		UserReader:     store,
 		Roles:          store,
 		RefreshReader:  store,

@@ -15,8 +15,10 @@ import (
 // 事件总线（kit/eventbus）在 core 的接入：连接、core 自己的发件箱与消费门闩。
 // 两张表：system_event_outbox（业务事务里写一行，relay 发到 NATS）、system_event_consumed（消费门闩）。
 const (
-	busProducer       = "core"
-	coreOutboxTable   = "system_event_outbox"
+	busProducer     = "core"
+	coreOutboxTable = "system_event_outbox"
+	// cmdbOutboxTable 资源管理数据面的发件箱：对账语句里写入，由 core 代发（数据面不连总线）。
+	cmdbOutboxTable   = "cmdb_event_outbox"
 	coreConsumedTable = "system_event_consumed"
 )
 
@@ -42,6 +44,17 @@ func NewBusEnabled(b *natsbus.Bus) BusEnabled { return b != nil }
 
 // NewCoreOutbox core 发件箱的 relay 存储。
 func NewCoreOutbox(d *Data) *pgoutbox.Store { return pgoutbox.Standard(d.Pool, coreOutboxTable) }
+
+// CmdbOutbox 资源管理数据面发件箱的 relay 存储（core 代发）。
+type CmdbOutbox struct{ store *pgoutbox.Store }
+
+// NewCmdbOutbox new a CmdbOutbox.
+func NewCmdbOutbox(d *Data) *CmdbOutbox {
+	return &CmdbOutbox{store: pgoutbox.Standard(d.Pool, cmdbOutboxTable)}
+}
+
+// RelayStore 返回 relay 用的存储。
+func (o *CmdbOutbox) RelayStore() *pgoutbox.Store { return o.store }
 
 // PublishTx 在业务事务里往 core 的发件箱写一条事件（relay 之后发到总线）。Producer 固定为 core。
 func (d *Data) PublishTx(ctx context.Context, tx txrun.Tx, ev *eventbus.Event) error {
@@ -71,11 +84,20 @@ func (d *Data) PruneConsumed(ctx context.Context, retentionSeconds float64, limi
 }
 
 // HousekeepOutbox 发件箱的保留期维护（kit/eventbus.HousekeepOutbox）：陈旧的待发布行放弃、落定已久的行删除。
+// core 自己的发件箱与代发的资源管理发件箱各做一遍，条数相加。
 func (d *Data) HousekeepOutbox(ctx context.Context, pendingTTL, retention time.Duration, limit int) (expired, pruned int, err error) {
-	return eventbus.HousekeepOutbox(ctx, func(ctx context.Context, sql string, args ...any) (int64, error) {
+	exec := func(ctx context.Context, sql string, args ...any) (int64, error) {
 		tag, err := d.Pool.Exec(ctx, sql, args...)
 		return tag.RowsAffected(), err
-	}, coreOutboxTable, pendingTTL, retention, limit)
+	}
+	for _, table := range []string{coreOutboxTable, cmdbOutboxTable} {
+		e, p, err := eventbus.HousekeepOutbox(ctx, exec, table, pendingTTL, retention, limit)
+		expired, pruned = expired+e, pruned+p
+		if err != nil {
+			return expired, pruned, err
+		}
+	}
+	return expired, pruned, nil
 }
 
 // HealthProbe 探活：数据库连通（Ping）与事件总线连接（BusHealth）。server 的 /healthz 用它。

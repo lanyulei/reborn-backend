@@ -43,7 +43,7 @@ func Collect(d Deps) []data.BacklogSource {
 	} {
 		out = append(out, group...)
 	}
-	return append(out, data.CoreOutboxBacklog)
+	return append(out, data.CoreOutboxBacklog, data.CmdbOutboxBacklog)
 }
 
 // ProviderSet 积压指标的装配：各域的 NewBacklogs、汇总、数据源。

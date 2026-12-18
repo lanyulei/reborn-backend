@@ -412,7 +412,7 @@ type RunnerDeps struct {
 func NewRunnerUsecase(d RunnerDeps) *RunnerUsecase {
 	uc := &RunnerUsecase{
 		runners: d.Runners, queue: d.Queue, progress: d.Progress, cipher: d.Cipher, issuer: d.Issuer, obs: d.Obs, log: d.Logger,
-		knownRunners: throttle.NewKnown(throttle.KnownOptions{}),
+		knownRunners: throttle.NewKnown(throttle.KnownOptions{NegativeTTL: knownRunnerNegativeTTL}),
 	}
 	uc.WithOptions(RunnerOptions{})
 	return uc
@@ -578,6 +578,10 @@ func newLeaseToken() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
+// knownRunnerNegativeTTL 「节点不存在」结论的缓存时长：伪造节点 ID 刷认证失败时，每个 ID 在这段时间内只查一次库；
+// 新登记的节点最多晚这么久才按自己的桶计认证失败（不影响认证本身）。
+const knownRunnerNegativeTTL = 10 * time.Second
+
 // defaultIssueBackoff 签发遇到暂时性错误时的等待：共三次尝试。
 var defaultIssueBackoff = []time.Duration{300 * time.Millisecond, time.Second}
 
@@ -593,6 +597,14 @@ func (uc *RunnerUsecase) attachCredential(ctx context.Context, r *Runner, res *C
 	masker := secretmask.New(req.KeyID, req.Secret)
 	cred, err := uc.issue(ctx, *req)
 	if err == nil {
+		// 签发可能花了好几秒（含重试）：下发前复核这条运行还归本节点（没有被撤销、清扫或别处落账）。丢了就不下发，
+		// 签出的凭据到期自灭；运行本身已由别处处置，这里不再改它。
+		if cur, perr := uc.progress.Peek(ctx, res.RunID); perr != nil ||
+			cur.Status != provisioncontract.RunRunning || !holdsLease(cur, r.ID, res.Task.LeaseToken) {
+			uc.log.WarnContext(ctx, "run lease lost while issuing the temporary credential, task not handed out",
+				"run_id", res.RunID, "runner_id", r.ID, "status", cur.Status, "error", perr)
+			return false
+		}
 		names, _ := provisioncontract.STSEnvNames(req.Config.Kind)
 		if res.Task.Env == nil {
 			res.Task.Env = map[string]string{}

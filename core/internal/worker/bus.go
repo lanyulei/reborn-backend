@@ -30,6 +30,11 @@ type ConsumedPruner interface {
 	HousekeepOutbox(ctx context.Context, pendingTTL, retention time.Duration, limit int) (expired, pruned int, err error)
 }
 
+// CmdbRelayStore 资源管理数据面的发件箱（data 层实现）：数据面不连总线，对账写下的事件由 core 代发。
+type CmdbRelayStore interface {
+	RelayStore() *pgoutbox.Store
+}
+
 // BusLoops 事件总线分组的循环。
 type BusLoops struct {
 	loops []*loop.Loop
@@ -46,7 +51,7 @@ func (l *BusLoops) Servers() []transport.Server {
 
 // NewBusLoops 构造事件总线分组。保留期维护（发件箱 + 门闩）接没接总线都跑：没接总线时业务仍往发件箱写
 // （故障事件等总线接入后补发），全靠它封顶——超过 7 天没发出的放弃并告警；relay 只在接入时有。
-func NewBusLoops(bus *natsbus.Bus, outbox *pgoutbox.Store, pruner ConsumedPruner, logger *slog.Logger, rec loop.Recorder) (*BusLoops, error) {
+func NewBusLoops(bus *natsbus.Bus, outbox *pgoutbox.Store, cmdb CmdbRelayStore, pruner ConsumedPruner, logger *slog.Logger, rec loop.Recorder) (*BusLoops, error) {
 	l := &BusLoops{loops: []*loop.Loop{
 		loop.New("event-outbox-housekeep", time.Hour, logger, rec, func(ctx context.Context) (int, error) {
 			expired, pruned, err := pruner.HousekeepOutbox(ctx, eventbus.OutboxPendingTTL, eventbus.OutboxRetention, consumedPruneBatch)
@@ -68,7 +73,15 @@ func NewBusLoops(bus *natsbus.Bus, outbox *pgoutbox.Store, pruner ConsumedPruner
 	if err != nil {
 		return nil, err
 	}
-	l.loops = append([]*loop.Loop{loop.New("event-relay", busRelayInterval, logger, rec, relay)}, l.loops...)
+	// 资源管理发件箱同样不保序：事件只是唤醒（请求一次只读核对），消费方幂等。
+	cmdbRelay, err := pgoutbox.NewRelay("event-relay-cmdb", cmdb.RelayStore(), bus, logger, pgoutbox.RelayOptions{Ordered: false})
+	if err != nil {
+		return nil, err
+	}
+	l.loops = append([]*loop.Loop{
+		loop.New("event-relay", busRelayInterval, logger, rec, relay),
+		loop.New("event-relay-cmdb", busRelayInterval, logger, rec, cmdbRelay),
+	}, l.loops...)
 	return l, nil
 }
 

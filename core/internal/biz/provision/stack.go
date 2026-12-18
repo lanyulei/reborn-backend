@@ -37,6 +37,9 @@ type StackDetail struct {
 	StaleReferences []string
 	// OpenDrifts 栈上待处理的漂移项计数。
 	OpenDrifts DriftCounts
+	// AccountAuditEnabled 栈所用的云账号是否接入了操作审计日志（没接时外部写操作与孤儿资源发现不了，页面据此提示）；
+	// InventoryLinked 云账号是否关联了资源管理的云采集源（没关联时资源由登记兜底写入，属性不全）。
+	AccountAuditEnabled, InventoryLinked bool
 }
 
 // List 分页查询栈（只列用户可见的），返回当前页与总数。
@@ -126,10 +129,17 @@ func (uc *StackUsecase) Get(ctx context.Context, userID, id string) (*StackDetai
 	uc.nameProjects(ctx, []*Stack{s})
 	// 引用了本栈输出的上层栈里，用户看不到的不列（别的项目里的栈，名称也不外露）。
 	by = slices.DeleteFunc(by, func(to ReferenceTo) bool { return !sc.reads(to.ProjectID) })
-	return &StackDetail{
+	d := &StackDetail{
 		Stack: s, Latest: latest, References: refs, ReferencedBy: by,
 		StaleReferences: uc.staleReferences(ctx, latest), OpenDrifts: drifts,
-	}, nil
+	}
+	// 云账号读不到（并发删除）不影响栈详情：两项提示按「未接入」显示。
+	if acct, err := uc.k.Accounts.Get(ctx, s.AccountID); err == nil {
+		d.AccountAuditEnabled, d.InventoryLinked = acct.AuditEnabled, acct.CmdbSourceID != ""
+	} else if !kerrIs(err, ErrNotFound) {
+		return nil, err
+	}
+	return d, nil
 }
 
 // staleReferences 修订里固化的引用中，下层栈当前的状态序号或输出值已与快照不一致的变量名。
@@ -249,6 +259,15 @@ func (k *Kernel) requireAudit(ctx context.Context, tx txrun.Tx, accountID string
 	return nil
 }
 
+// checkAuditRequired 配置了 provision.require_audit 时，云账号没有接入操作审计日志就不能新建栈、不能提交变更计划
+// （设计 2.2：没有审计日志，受管资源上的外部写操作与孤儿资源都发现不了）。整栈销毁、回滚、核对不受限。
+func (k *Kernel) checkAuditRequired(acct *Account) error {
+	if !k.Config.RequireAudit || acct.AuditEnabled {
+		return nil
+	}
+	return detail(ErrInvalid, "cloud account %q has no operation audit log connected; this platform requires it (provision.require_audit)", acct.Name)
+}
+
 // Create 新建栈并写入第 1 个修订；不执行任何运行。生产环境的栈「禁止销毁」强制打开。
 func (uc *StackUsecase) Create(ctx context.Context, userID string, in StackCreate) (*Stack, *Revision, error) {
 	in.Name = strings.TrimSpace(in.Name)
@@ -312,6 +331,9 @@ func (uc *StackUsecase) Create(ctx context.Context, userID string, in StackCreat
 			return invalidIfMissing(err, "the cloud account does not exist")
 		}
 		if err := checkProductionAccount(in.Production, acct); err != nil {
+			return err
+		}
+		if err := uc.k.checkAuditRequired(acct); err != nil {
 			return err
 		}
 		if in.Tier == pc.TierStrict {
@@ -741,7 +763,26 @@ func (uc *StackUsecase) ListResources(ctx context.Context, userID, stackID, keyw
 		return nil, 0, err
 	}
 	page, pageSize = paging.Normalize(page, pageSize)
-	return uc.k.States.ListResources(ctx, stackID, strings.TrimSpace(keyword), page, pageSize)
+	items, total, err := uc.k.States.ListResources(ctx, stackID, strings.TrimSpace(keyword), page, pageSize)
+	if err != nil || uc.k.Index == nil || len(items) == 0 {
+		return items, total, err
+	}
+	// 资源管理里有没有登记（一页一次批量查询）。查不到登记情况不影响资源列表本身。
+	ids := make([]string, 0, len(items))
+	for _, r := range items {
+		if r.ExternalID != "" {
+			ids = append(ids, r.ExternalID)
+		}
+	}
+	registered, err := uc.k.Index.Registered(ctx, ids)
+	if err != nil {
+		uc.k.Log.WarnContext(ctx, "provision: inventory lookup failed, registration is not shown", "stack", stackID, "error", err)
+		return items, total, nil
+	}
+	for _, r := range items {
+		r.CIID = registered[r.ExternalID]
+	}
+	return items, total, nil
 }
 
 // ListStateVersions 分页查询栈的状态版本（只有元数据）。

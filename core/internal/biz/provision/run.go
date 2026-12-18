@@ -176,6 +176,11 @@ func (k *Kernel) submitRun(ctx context.Context, tx txrun.Tx, ctl *Control, s *St
 		if err := checkProductionAccount(s.Production, acct); err != nil {
 			return nil, err
 		}
+		if !spec.Destroy && !spec.Revert {
+			if err := k.checkAuditRequired(acct); err != nil {
+				return nil, err
+			}
+		}
 	}
 	claimed, err := k.Stacks.ClaimRun(ctx, tx, s.ID, spec.ID)
 	if err != nil {

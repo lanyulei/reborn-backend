@@ -8,4 +8,5 @@ var ProviderSet = wire.NewSet(
 	NewAccountUsecase, NewTemplateUsecase, NewStackUsecase, NewRunUsecase, NewPlanUsecase, NewPermitUsecase,
 	NewControlUsecase, NewPendingStateUsecase, NewStateRestoreUsecase, NewRunnerUsecase, NewSettleUsecase, NewLaunchUsecase, NewExpireUsecase,
 	NewDriftUsecase, NewCheckUsecase, NewAuditUsecase, NewManagedUsecase,
+	NewInventoryUsecase, NewOrphanScanUsecase, NewCIChangeConsumer,
 )

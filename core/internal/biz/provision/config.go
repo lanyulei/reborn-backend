@@ -23,6 +23,11 @@ type Config struct {
 	CheckMaxQueued int32
 	// OrphanGrace 平台身份的创建事件在它所属的运行落账后，过了这么久资源仍不在状态里才算孤儿资源（缺省 30 分钟）。
 	OrphanGrace time.Duration
+	// RequireAudit 为真时，新建栈与提交计划 / 执行前都要求栈所用的云账号已接入操作审计日志（设计 2.2：标准档也
+	// 须接入审计日志）。缺省为假：保持升级前的行为，只在页面上提示。
+	RequireAudit bool
+	// InventoryOff 为真时不做登记兜底（没有关联云采集源的云账号，其栈管着的资源不写进资源管理）。
+	InventoryOff bool
 }
 
 // MaxPermitTTL 销毁许可有效期的上限。
@@ -87,7 +92,7 @@ func NewConfig(in Config) (Config, error) {
 	setDur(&c.CheckInterval, in.CheckInterval)
 	setDur(&c.OrphanGrace, in.OrphanGrace)
 	setInt(&c.CheckMaxQueued, in.CheckMaxQueued)
-	c.CheckOff = in.CheckOff
+	c.CheckOff, c.RequireAudit, c.InventoryOff = in.CheckOff, in.RequireAudit, in.InventoryOff
 	if len(in.ProtectedTypes) > 0 {
 		c.ProtectedTypes = slices.Clone(in.ProtectedTypes)
 	}

@@ -138,6 +138,11 @@ message ProvisionDrift {
   string resolve_user = 20;
   string resolve_note = 21;
   google.protobuf.Timestamp resolve_time = 22;
+  // adopt_values 属性差异项：采纳时要写回的变量取值（JSON 对象文本，变量名 → 值）；空对象 = 只需更新状态。
+  string adopt_values = 23;
+  // adopt_blocker 属性差异项：实际值写不回变量的原因（被带外删除、属性在模板里写死、变量敏感 / 不可修改、资源在
+  // 子模块里、取值不合类型）；空 = 能写回或只需更新状态。采纳照样可以申请，只是声明不动，下一次计划会再把它改回去。
+  string adopt_blocker = 24;
 }
 
 // ListProvisionDriftsRequest 查询漂移项请求。
@@ -227,6 +232,10 @@ message ProvisionDriftResolution {
   // create_time 申请时间；done_time 完成、失败或驳回的时间。
   google.protobuf.Timestamp create_time = 16;
   google.protobuf.Timestamp done_time = 17;
+  // variables 采纳申请：批准后随状态同步成功一起写回的变量取值（JSON 对象文本）；空对象 = 只更新状态。
+  string variables = 18;
+  // revision_id 采纳写回变量生成的新修订；没有写回或尚未完成为空。
+  string revision_id = 19;
 }
 
 // ListProvisionDriftResolutionsRequest 查询漂移处理申请请求。

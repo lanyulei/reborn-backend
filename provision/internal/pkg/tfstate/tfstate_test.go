@@ -25,8 +25,9 @@ const fullState = `{
     {"mode": "managed", "type": "alicloud_vswitch", "name": "sw",
      "provider": "provider[\"registry.opentofu.org/aliyun/alicloud\"].west",
      "instances": [
-       {"index_key": 0, "attributes": {"id": "vsw-0"}},
-       {"index_key": 1, "attributes": {"id": "vsw-1"}}]},
+       {"index_key": 0, "attributes": {"id": "vsw-0"},
+        "dependencies": ["alicloud_vpc.main", "data.alicloud_zones.all", "alicloud_vpc.main", ""]},
+       {"index_key": 1, "attributes": {"id": "vsw-1"}, "dependencies": ["module.net.alicloud_vpc.x", "alicloud_vpc.main"]}]},
     {"mode": "managed", "type": "alicloud_instance", "name": "web",
      "provider": "provider[\"registry.opentofu.org/aliyun/alicloud\"]",
      "instances": [
@@ -61,8 +62,8 @@ func TestParseFullState(t *testing.T) {
 		{Address: "alicloud_instance.web[\"a \\\"quoted\\\" $${key}\"]", Type: "alicloud_instance", Provider: ali},
 		{Address: `alicloud_instance.web["blue"]`, Type: "alicloud_instance", Provider: ali, ExternalID: "i-blue"},
 		{Address: "alicloud_vpc.main", Type: "alicloud_vpc", Provider: ali, ExternalID: "vpc-123"},
-		{Address: "alicloud_vswitch.sw[0]", Type: "alicloud_vswitch", Provider: ali, ExternalID: "vsw-0"},
-		{Address: "alicloud_vswitch.sw[1]", Type: "alicloud_vswitch", Provider: ali, ExternalID: "vsw-1"},
+		{Address: "alicloud_vswitch.sw[0]", Type: "alicloud_vswitch", Provider: ali, ExternalID: "vsw-0", DependsOn: []string{"alicloud_vpc.main"}},
+		{Address: "alicloud_vswitch.sw[1]", Type: "alicloud_vswitch", Provider: ali, ExternalID: "vsw-1", DependsOn: []string{"alicloud_vpc.main", "module.net.alicloud_vpc.x"}},
 		{Address: "module.net.module.dns.alicloud_dns_record.www", Type: "alicloud_dns_record", Provider: ali, ExternalID: "rec-1"},
 		{Address: "terraform_data.swap", Type: "terraform_data", Provider: "terraform.io/builtin/terraform", ExternalID: "new"},
 	}

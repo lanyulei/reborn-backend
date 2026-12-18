@@ -886,7 +886,7 @@ func TestOutboxBackpressure(t *testing.T) {
 	select {
 	case err := <-blocked:
 		t.Fatalf("append must block while the buffer is full (err = %v)", err)
-	case <-b.full:
+	case <-b.full():
 	}
 	chunks, _, _ := b.pending()
 	b.ack(chunks[len(chunks)-1].Seq, 0)

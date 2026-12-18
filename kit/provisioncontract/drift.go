@@ -312,6 +312,10 @@ func AuditKind(provider string) string {
 	return ""
 }
 
+// SensitiveText 变更集 / 差异里敏感值的替身：节点按 provider 的敏感标记与键名规则把值换成它；core 据此判断
+// 一个实际值能不能写回变量（已打码的不能）。
+const SensitiveText = "(sensitive)"
+
 // MaskAccessKey 访问密钥 ID 的打码形式：只留首尾各 4 位；不足 12 位的全部打码。
 func MaskAccessKey(id string) string {
 	if id == "" {

@@ -132,6 +132,8 @@ message User {
   repeated UserDept depts = 12;
   // mfa_enabled 是否已开启登录二次验证；仅用户详情与用户列表填充。
   bool mfa_enabled = 13;
+  // machine 是否机器账号（种子迁移写入，不经接口授予）：不能交互登录、不适用强制二次验证；只读。
+  bool machine = 14;
 }
 
 // UserDeptAssignment 用户所属部门整组替换载荷（空列表 = 不属于任何部门）。

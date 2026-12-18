@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -33,6 +34,7 @@ type userPO struct {
 	isAdmin    bool
 	status     int16
 	avatar     string
+	machine    bool
 	createTime time.Time
 	updateTime time.Time
 }
@@ -47,6 +49,7 @@ func (p userPO) toEntity() biz.User {
 		IsAdmin:    p.isAdmin,
 		Status:     int32(p.status),
 		Avatar:     p.avatar,
+		Machine:    p.machine,
 		CreateTime: p.createTime,
 		UpdateTime: p.updateTime,
 	}
@@ -64,7 +67,7 @@ func (p userPO) toEntity() biz.User {
 func scanUser(scan func(dest ...any) error) (*biz.User, error) {
 	var p userPO
 	if err := scan(&p.id, &p.username, &p.nickname, &p.email, &p.phone,
-		&p.gender, &p.isAdmin, &p.status, &p.avatar, &p.createTime, &p.updateTime); err != nil {
+		&p.gender, &p.isAdmin, &p.status, &p.avatar, &p.machine, &p.createTime, &p.updateTime); err != nil {
 		return nil, err
 	}
 	u := p.toEntity()
@@ -72,7 +75,7 @@ func scanUser(scan func(dest ...any) error) (*biz.User, error) {
 }
 
 // userSelectColumns 是用户查询列序，与 scanUser 一一对应。
-const userSelectColumns = "id, username, nickname, email, phone, gender, is_admin, status, avatar, create_time, update_time"
+const userSelectColumns = "id, username, nickname, email, phone, gender, is_admin, status, avatar, machine, create_time, update_time"
 
 // userRepo 是用户仓储的 PostgreSQL 实现：手写参数化 SQL，无 ORM/反射。
 type userRepo struct {
@@ -108,6 +111,21 @@ func (r *userRepo) GetUser(ctx context.Context, id string) (*biz.User, error) {
 	return u, nil
 }
 
+// UserMachine implements biz.MfaUserSource：机器账号标记（强制二次验证的豁免判定）。
+// 用户不存在同样返回 false（按「不是机器账号」处置，门槛会继续查 HasMfa 并按未开启拦截）。
+func (r *userRepo) UserMachine(ctx context.Context, userID string) (bool, error) {
+	var machine bool
+	err := r.data.Pool.QueryRow(ctx,
+		`SELECT machine FROM "system_user" WHERE id = $1 AND delete_time IS NULL`, userID).Scan(&machine)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("get user machine flag: %w", err)
+	}
+	return machine, nil
+}
+
 // GetUserByUsername implements biz.UserReader：认证链路专用，是唯一带出 password
 // 哈希的读路径。列序比 userSelectColumns 多 password 列，与 scanUser 的
 // 「读路径不含密码」列序契约不同，故不复用，单独扫描。
@@ -117,10 +135,10 @@ func (r *userRepo) GetUserByUsername(ctx context.Context, username string) (*biz
 		password string
 	)
 	err := r.data.Pool.QueryRow(ctx,
-		`SELECT id, username, password, nickname, email, phone, gender, is_admin, status, create_time, update_time
+		`SELECT id, username, password, nickname, email, phone, gender, is_admin, status, avatar, machine, create_time, update_time
 		 FROM "system_user" WHERE username = $1 AND delete_time IS NULL`, username).
 		Scan(&p.id, &p.username, &password, &p.nickname, &p.email, &p.phone,
-			&p.gender, &p.isAdmin, &p.status, &p.createTime, &p.updateTime)
+			&p.gender, &p.isAdmin, &p.status, &p.avatar, &p.machine, &p.createTime, &p.updateTime)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrUserNotFound, "get user by username")
 	}

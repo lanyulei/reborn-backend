@@ -55,6 +55,9 @@ type provEnv struct {
 	drifts    *biz.DriftUsecase
 	checks    *biz.CheckUsecase
 	audits    *biz.AuditUsecase
+	inv       *itInventory
+	inventory *biz.InventoryUsecase
+	orphans   *biz.OrphanScanUsecase
 
 	creator, accountID, templateID, versionID string
 }
@@ -92,6 +95,7 @@ func newProvEnvWith(t *testing.T, projects itProjects) *provEnv {
 		t.Fatal(err)
 	}
 	runRepo := NewRunRepo(d)
+	inv := &itInventory{registered: map[string]string{}}
 	k, err := biz.NewKernel(biz.Deps{
 		Accounts: NewAccountRepo(d), Templates: NewTemplateRepo(d), Versions: NewTemplateVersionRepo(d), Stacks: NewStackRepo(d),
 		Revisions: NewRevisionRepo(d), References: NewReferenceRepo(d), States: NewStateRepo(d), Runs: runRepo, RunLogs: runRepo,
@@ -99,6 +103,7 @@ func newProvEnvWith(t *testing.T, projects itProjects) *provEnv {
 		PendingStates: NewPendingStateRepo(d), Restores: NewStateRestoreRepo(d), Runners: NewRunnerRepo(d), Sealer: NewSealer(box), Txs: basedata.NewTxManager(d),
 		Projects: projects, Directory: projects,
 		Drifts: NewDriftRepo(d), Resolutions: NewResolutionRepo(d), Waivers: NewWaiverRepo(d), AuditEvents: NewAuditEventRepo(d),
+		Inventories: NewAccountRepo(d), Inventory: inv, Managed: inv, Index: inv,
 		Config: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
@@ -109,6 +114,7 @@ func newProvEnvWith(t *testing.T, projects itProjects) *provEnv {
 		runs: biz.NewRunUsecase(k), plans: biz.NewPlanUsecase(k), permits: biz.NewPermitUsecase(k), control: biz.NewControlUsecase(k),
 		settle: biz.NewSettleUsecase(k), launch: biz.NewLaunchUsecase(k), expire: biz.NewExpireUsecase(k), restores: biz.NewStateRestoreUsecase(k), creator: itID(t),
 		k: k, drifts: biz.NewDriftUsecase(k), checks: biz.NewCheckUsecase(k), audits: biz.NewAuditUsecase(k),
+		inv: inv, inventory: biz.NewInventoryUsecase(k), orphans: biz.NewOrphanScanUsecase(k),
 	}
 	env := map[string]string{"X_ACCESS_KEY": "it-plaintext-credential"}
 	// 允许用于生产：夹具里的生产栈都挂这个账号（不合格的账号建栈时就会被拒绝）。

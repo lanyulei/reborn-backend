@@ -70492,6 +70492,14 @@
         "resolveTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "adoptValues": {
+          "type": "string",
+          "title": "adopt_values 属性差异项：采纳时要写回的变量取值（JSON 对象文本，变量名 → 值）；空对象 = 只需更新状态。"
+        },
+        "adoptBlocker": {
+          "type": "string",
+          "title": "adopt_blocker 属性差异项：实际值写不回变量的原因（被带外删除、属性在模板里写死、变量敏感 / 不可修改、资源在\n子模块里、取值不合类型）；空 = 能写回或只需更新状态。采纳照样可以申请，只是声明不动，下一次计划会再把它改回去。"
         }
       },
       "title": "ProvisionDrift 一条漂移项。"
@@ -70569,6 +70577,14 @@
         "doneTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "variables": {
+          "type": "string",
+          "title": "variables 采纳申请：批准后随状态同步成功一起写回的变量取值（JSON 对象文本）；空对象 = 只更新状态。"
+        },
+        "revisionId": {
+          "type": "string",
+          "title": "revision_id 采纳写回变量生成的新修订；没有写回或尚未完成为空。"
         }
       },
       "title": "ProvisionDriftResolution 一份漂移处理申请。"
@@ -71581,6 +71597,14 @@
           "type": "integer",
           "format": "int32",
           "title": "open_drifts 栈上待处理的漂移项数（核对读到的差异 + 外部写操作 + 孤儿资源，含疑似项）；仅 GetProvisionStack 返回。"
+        },
+        "accountAuditEnabled": {
+          "type": "boolean",
+          "title": "account_audit_enabled 栈所用的云账号是否接入了操作审计日志；没接时受管资源上的外部写操作与孤儿资源发现不了。\n仅 GetProvisionStack 返回。"
+        },
+        "inventoryLinked": {
+          "type": "boolean",
+          "title": "inventory_linked 云账号是否关联了资源管理的云采集源；没关联时栈的资源由资源编排以推送型采集源登记（只有标识、\n类型、地域）。仅 GetProvisionStack 返回。"
         }
       },
       "title": "ProvisionStack 资源栈。"
@@ -71608,6 +71632,17 @@
           "type": "string",
           "format": "date-time",
           "title": "update_time 写入时间。"
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "depends_on 状态里记下的依赖：不带下标的资源地址（一个地址可对应多个实例），至多 64 条；用于画依赖拓扑。"
+        },
+        "cmdbCiId": {
+          "type": "string",
+          "title": "cmdb_ci_id 资源管理里对应的登记（按云上标识对上的资源 ID）；没有登记、资源没有云上标识或没有接资源管理为空——\n为空且有云上标识时提示补采集。"
         }
       },
       "title": "ProvisionStackResource 栈当前状态里的一个资源。"
@@ -83877,6 +83912,10 @@
         "mfaEnabled": {
           "type": "boolean",
           "title": "mfa_enabled 是否已开启登录二次验证；仅用户详情与用户列表填充。"
+        },
+        "machine": {
+          "type": "boolean",
+          "title": "machine 是否机器账号（种子迁移写入，不经接口授予）：不能交互登录、不适用强制二次验证；只读。"
         }
       },
       "title": "User 用户实体（出参，不含密码）。"

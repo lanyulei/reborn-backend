@@ -22,6 +22,6 @@ import (
 )
 
 // wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
-func wireApp(*conf.Server, *conf.Data, *conf.Sync, *conf.Notify, *kitconf.Plugin, *kitconf.Outbound, *slog.Logger) ([]transport.Server, func(), error) {
+func wireApp(*conf.Server, *conf.Data, *conf.Sync, *conf.Notify, *kitconf.Plugin, *kitconf.Outbound, *kitconf.Bus, *slog.Logger) ([]transport.Server, func(), error) {
 	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet, netguard.Provide))
 }

@@ -226,6 +226,35 @@ func (s *settlingIssuer) Issue(context.Context, biz.CredentialRequest) (biz.Temp
 	return biz.TempCredential{}, biz.ErrCredentialRejected
 }
 
+// 签发成功了、但签发期间运行已不归本节点（被撤销 / 清扫 / 别处落账）：不下发任务，也不改运行的现状。
+func TestCredentialIssuedButLeaseLostIsNotDispatched(t *testing.T) {
+	e := newSTSEnv(t, nil, 7200)
+	id := e.queueApply(1)
+	issuer := &reclaimingIssuer{cred: goodCred(), reclaim: func() {
+		e.store.UpdateRun(id, func(r *biztest.RunRow) { r.Status = provisioncontract.RunUnknown; r.Error = "swept" })
+	}}
+	e.uc = biz.NewRunnerUsecase(biz.RunnerDeps{
+		Runners: e.store, Queue: e.store, Progress: e.store, Cipher: e.cipher, Issuer: issuer, Obs: e.obs, Logger: discardLogger(),
+	})
+	e.claimNone()
+	if run := e.store.Run(id); run.Status != provisioncontract.RunUnknown || run.Error != "swept" {
+		t.Fatalf("run = %s %q, must be left as settled elsewhere", run.Status, run.Error)
+	}
+	if e.obs.Runs(biz.EventDispatched) != 0 {
+		t.Fatal("a run whose lease was lost must not count as dispatched")
+	}
+}
+
+type reclaimingIssuer struct {
+	cred    biz.TempCredential
+	reclaim func()
+}
+
+func (s *reclaimingIssuer) Issue(context.Context, biz.CredentialRequest) (biz.TempCredential, error) {
+	s.reclaim()
+	return s.cred, nil
+}
+
 // 组不出签发入参的在事务里就判为无法派发：不调云，不下发。
 func TestClaimCredentialRequestFailures(t *testing.T) {
 	cases := []struct {

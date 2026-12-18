@@ -613,7 +613,9 @@ func TestIntegration_StateRoundTrip(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM provision_state_version WHERE stack_id = $1 AND position('terraform_data'::bytea in content) > 0`, stack); n != 0 {
 		t.Fatal("state stored in plaintext")
 	}
-	if got := e.text(`SELECT string_agg(address || '=' || type || '=' || provider || '=' || external_id, ',' ORDER BY address) FROM provision_stack_resource WHERE stack_id = $1`, stack); got != "terraform_data.a=terraform_data=terraform.io/builtin/terraform=id-a,terraform_data.b=terraform_data=terraform.io/builtin/terraform=id-b" {
+	// 资源清单连同依赖一起落库：状态里没记依赖的是空数组（不是 NULL）。
+	if got := e.text(`SELECT string_agg(address || '=' || type || '=' || provider || '=' || external_id || '=' || array_to_string(depends_on, '|'), ',' ORDER BY address)
+		FROM provision_stack_resource WHERE stack_id = $1`, stack); got != "terraform_data.a=terraform_data=terraform.io/builtin/terraform=id-a=,terraform_data.b=terraform_data=terraform.io/builtin/terraform=id-b=" {
 		t.Fatalf("stack resources = %s", got)
 	}
 	raw, empty, err := e.states.Read(ctxb(), e.runner, itRef(task))
@@ -624,9 +626,11 @@ func TestIntegration_StateRoundTrip(t *testing.T) {
 
 	// 第二次执行：销毁 b、新建 c。资源清单整体改写为 {a, c}，旧版本仍在。
 	task2 := e.applyTask(stack, itAddr("b"), provisioncontract.ActionDelete, itAddr("c"), provisioncontract.ActionCreate)
-	second := itState(itLineage, 2, "a", "c")
+	// c 依赖 a 与一个数据源：数据源不记，依赖去重后按地址记在 c 上；a 没有依赖。
+	second := bytes.Replace(itState(itLineage, 2, "a", "c"), []byte(`"instances":[{"attributes":{"id":"id-c"}}]`),
+		[]byte(`"instances":[{"attributes":{"id":"id-c"},"dependencies":["terraform_data.a","data.terraform_data.x","terraform_data.a"]}]`), 1)
 	e.mustWrite(task2, second)
-	if got := e.text(`SELECT string_agg(address, ',' ORDER BY address) FROM provision_stack_resource WHERE stack_id = $1`, stack); got != "terraform_data.a,terraform_data.c" {
+	if got := e.text(`SELECT string_agg(address || '=' || array_to_string(depends_on, '|'), ',' ORDER BY address) FROM provision_stack_resource WHERE stack_id = $1`, stack); got != "terraform_data.a=,terraform_data.c=terraform_data.a" {
 		t.Fatalf("stack resources after the second write = %s", got)
 	}
 	if got := e.text(`SELECT string_agg(serial::text, ',' ORDER BY serial) FROM provision_state_version WHERE stack_id = $1`, stack); got != "1,2" {

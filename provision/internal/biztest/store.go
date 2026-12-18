@@ -556,6 +556,20 @@ func runState(r *RunRow) biz.RunState {
 	}
 }
 
+// Peek implements biz.ProgressRepo.
+func (s *Store) Peek(_ context.Context, runID string) (biz.RunState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return biz.RunState{}, s.err
+	}
+	r, ok := s.runs[runID]
+	if !ok {
+		return biz.RunState{}, biz.ErrNotFound
+	}
+	return runState(r), nil
+}
+
 // Report implements biz.ProgressRepo.
 func (s *Store) Report(_ context.Context, runID string, decide func(cur biz.RunState) (*biz.ReportMutation, error)) error {
 	s.mu.Lock()

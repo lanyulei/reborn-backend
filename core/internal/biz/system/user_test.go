@@ -43,6 +43,12 @@ func TestStatusConstantsLocked(t *testing.T) {
 }
 
 // userStoreStub 是 biz 单测用的极简内存仓储（仅覆盖被测分支）。
+// UserMachine implements biz.MfaUserSource（MfaGate 的机器账号豁免判定）。
+func (s *userStoreStub) UserMachine(_ context.Context, userID string) (bool, error) {
+	u := s.users[userID]
+	return u != nil && u.Machine, nil
+}
+
 type userStoreStub struct {
 	users    map[string]*User
 	bindings map[string][]string

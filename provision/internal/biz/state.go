@@ -299,7 +299,7 @@ func newVersion(c Cipher, st *tfstate.State, raw []byte, sum string) (*NewVersio
 	}
 	for i := range st.Instances {
 		in := &st.Instances[i]
-		v.Resources[i] = StateResource{Address: in.Address, Type: in.Type, Provider: in.Provider, ExternalID: in.ExternalID}
+		v.Resources[i] = StateResource{Address: in.Address, Type: in.Type, Provider: in.Provider, ExternalID: in.ExternalID, DependsOn: in.DependsOn}
 	}
 	return v, nil
 }

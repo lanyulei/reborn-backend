@@ -27,6 +27,9 @@ const (
 	// TopicCmdbCIChanged 资源实例在 core 里发生了变更（新建 / 更新 / 状态流转 / 删除 / 恢复 / 彻底删除 / 关联变化），
 	// 与 cmdb_ci_history 同事务发出；只做唤醒（消费方按需回查），同步服务写入的变更不经此主题（消费方保留轮询兜底）。
 	TopicCmdbCIChanged = "cmdb.ci.changed"
+	// TopicCmdbCISynced 采集对账改了同步资源的属性。资源管理数据面在对账语句里写 cmdb_event_outbox，由 core 的
+	// relay 代发（生产者记 core）；只做唤醒，带云上标识与采集源，消费方不必回查。
+	TopicCmdbCISynced = "cmdb.ci.synced"
 )
 
 // MonitorEngineEvent reborn.monitor.engine.event 的载荷：即 monitor_engine_event 的一行。
@@ -45,10 +48,17 @@ type JobExecutionFinished struct {
 	Status      int32  `json:"status"`
 }
 
-// CmdbCIChanged reborn.core.cmdb.ci.changed 的载荷：只带资源 ID 与动作（cmdb_ci_history.action 的取值）。
+// CmdbCIChanged reborn.core.cmdb.ci.changed 的载荷：资源 ID 与动作（cmdb_ci_history.action 的取值）。
 type CmdbCIChanged struct {
 	CIID   string `json:"ciId"`
 	Action string `json:"action"`
+}
+
+// CmdbCISynced reborn.core.cmdb.ci.synced 的载荷：被对账改了属性的资源、它在云上的标识与采集它的采集源。
+type CmdbCISynced struct {
+	CIID       string `json:"ciId"`
+	ExternalID string `json:"externalId"`
+	SourceID   string `json:"sourceId"`
 }
 
 // CicdRunFinished reborn.cicd.run.finished / reborn.core.run.finished 的载荷。只带标识与发布时的状态：消费方按 ID 回查并以

@@ -406,6 +406,12 @@ func (uc *CIUsecase) applyUpdate(ctx context.Context, actor Actor, scope Scope, 
 		return nil, false, err
 	}
 	if upd.Name != nil {
+		if *upd.Name != cur.Name && actor.source() == SourceManual {
+			// 受管资源的名称跟着栈里的声明走，不在这里手改。
+			if err := uc.rejectManagedEdit(ctx, cur); err != nil {
+				return nil, false, err
+			}
+		}
 		next.Name = *upd.Name
 	}
 	if upd.Env != nil {
@@ -431,6 +437,12 @@ func (uc *CIUsecase) applyUpdate(ctx context.Context, actor Actor, scope Scope, 
 		// 已解除同步托管的资源，以及采集源已被删除的资源，都没有同步来写这些字段，须允许人工维护。
 		if actor.source() == SourceManual && syncMaintained(cur) {
 			if err := rejectSyncOwned(fields, cur.Attrs, upd.Attrs); err != nil {
+				return nil, false, err
+			}
+		}
+		// 由资源编排的栈管着的资源：采集源被删之后同步只读字段也不放开（它们的事实源是栈的状态）。
+		if actor.source() == SourceManual && !syncMaintained(cur) && rejectSyncOwned(fields, cur.Attrs, upd.Attrs) != nil {
+			if err := uc.rejectManagedEdit(ctx, cur); err != nil {
 				return nil, false, err
 			}
 		}

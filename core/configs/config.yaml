@@ -238,6 +238,8 @@ telemetry:
 #   check_interval: 3600s     # 定时只读核对的间隔（5 分钟 ~ 30 天）；写 0s 关闭定时核对（事件触发的核对不受影响）
 #   check_max_queued: 20      # 系统发起、还在排队的核对运行数达到它时本轮不再提交（1 ~ 1000）
 #   orphan_grace: 1800s       # 平台创建了资源而状态里没有时，等这么久仍没有才记为孤儿资源（1 分钟 ~ 24 小时）
+#   require_audit: false      # true = 新建栈、提交计划都要求云账号已接入操作审计日志；缺省只在页面提示
+#   inventory_fallback_off: false  # true = 云账号没有关联云采集源时，不再由资源编排把栈资源写进资源管理
 bus:
   # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，REBORN_BUS_URL）；这里只放本服务的 NATS 用户。
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。

@@ -33,15 +33,28 @@ func (uc *CIUsecase) ManagedBy(ctx context.Context, userID string, ci *CI) (*Man
 	return uc.managed.ManagedBy(ctx, userID, ci.ExternalID, strings.TrimPrefix(ci.Source, syncSourcePrefix))
 }
 
-// checkManaged 受管资源不在这里删除：它在云上还在，由栈管着；要下线走资源编排的变更（改配置或销毁），
-// 云上删掉之后云采集会把这条登记退役。否则登记没了而资源还在，下一次同步又会把它建回来。
+// checkManaged 受管资源不在这里删除，也不在这里手工退役：它在云上还在，由栈管着；要下线走资源编排的变更（改配置或销毁），
+// 云上删掉之后云采集会把这条登记退役。退役时连同被级联的下游逐个检查。否则登记没了而资源还在，下一次同步又会把它建回来。
 func (uc *CIUsecase) checkManaged(ctx context.Context, ci *CI) error {
 	ref, err := uc.ManagedBy(ctx, "", ci)
 	if err != nil {
 		return err
 	}
 	if ref != nil {
-		return detail(ErrCIInUse, "the resource is managed by a provisioning stack; remove it through the stack instead")
+		return detail(ErrCIInUse, "the resource %q is managed by a provisioning stack; remove or retire it through the stack instead", ci.Name)
+	}
+	return nil
+}
+
+// rejectManagedEdit 受管资源由栈声明的内容（名称、同步只读字段）不接受人工修改：要改就改栈的配置并执行，
+// 之后云采集把新值带回来。环境、负责人、标签与人工维护的字段不在此列。不受管返回 nil。
+func (uc *CIUsecase) rejectManagedEdit(ctx context.Context, ci *CI) error {
+	ref, err := uc.ManagedBy(ctx, "", ci)
+	if err != nil {
+		return err
+	}
+	if ref != nil {
+		return detail(ErrCIInvalid, "the resource is managed by a provisioning stack; its name and synced fields are changed through the stack")
 	}
 	return nil
 }

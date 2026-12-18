@@ -3,6 +3,8 @@ package biz
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/paging"
@@ -39,6 +41,10 @@ type Drift struct {
 	// Resolution 处理方式（pc.Resolve*）；未处理或自行消失为空。
 	Resolution, ResolutionID, ResolveUser, ResolveNote string
 	ResolveTime                                        *time.Time
+	// AdoptValues 属性差异项：采纳时要写回的变量取值（变量名 → JSON 值）；AdoptBlocker 为什么写不回去
+	// （空 = 能写回，或只需更新状态）。见 adopt.go。
+	AdoptValues  map[string]json.RawMessage
+	AdoptBlocker string
 	// ProjectID 所属栈归属的交付项目：数据范围判定用。
 	ProjectID string
 }
@@ -61,12 +67,15 @@ type DriftSeen struct {
 	Fingerprint, Address, ResourceType, ExternalID, Action string
 	Attributes                                             []string
 	Detail                                                 json.RawMessage
+	// AdoptValues / AdoptBlocker 属性差异项采纳时的写回取值与写不回去的原因（adopt.go）。
+	AdoptValues  map[string]json.RawMessage
+	AdoptBlocker string
 }
 
 // DriftSelect 选中栈上的哪些待处理漂移项。各条件取交集；全部为空 = 栈上全部待处理的漂移项。
 type DriftSelect struct {
-	// Kinds 只选这些种类。
-	Kinds []string
+	// Kinds 只选这些种类；Sources 只选这些发现来源。
+	Kinds, Sources []string
 	// IDs 只选这些漂移项。
 	IDs []string
 	// ExceptFingerprints 去重键在这里面的不选（核对读到了的那些）。
@@ -118,9 +127,12 @@ type Resolution struct {
 	ReviewTime             *time.Time
 	// RunID 执行这次处理的运行；PlanID 回滚引出的计划。
 	RunID, PlanID string
-	CreateTime    time.Time
-	DoneTime      *time.Time
-	ProjectID     string
+	// Variables 采纳申请批准后随状态同步成功一起写回的变量取值；RevisionID 写回生成的新修订（没有写回为空）。
+	Variables  map[string]json.RawMessage
+	RevisionID string
+	CreateTime time.Time
+	DoneTime   *time.Time
+	ProjectID  string
 }
 
 // ResolutionFilter 处理申请列表的筛选条件。
@@ -136,8 +148,9 @@ type ResolutionPatch struct {
 	// Review 为真时写入审批列（ReviewUser / ReviewNote / 审批时间）。
 	Review                 bool
 	ReviewUser, ReviewNote string
-	// RunID / PlanID 非空时写入。
-	RunID, PlanID string
+	// RunID / PlanID / RevisionID 非空时写入；Variables 非 nil 时写入。
+	RunID, PlanID, RevisionID string
+	Variables                 map[string]json.RawMessage
 }
 
 // ResolutionRepo 漂移处理申请仓储。
@@ -230,8 +243,9 @@ func (uc *DriftUsecase) ListWaivers(ctx context.Context, userID, stackID string)
 // maxDriftItems 一次核对至多登记多少条属性差异项：差异多到这个程度时逐条处理已无意义，其余的仍在运行详情里看得到。
 const maxDriftItems = 500
 
-// driftItems 把核对读到的差异（中性变更集）转成属性差异项。至多 maxDriftItems 条。
-func driftItems(cs *pc.ChangeSet) []DriftSeen {
+// driftItems 把核对读到的差异（中性变更集）转成属性差异项，并算出各项采纳时能不能把实际值写回变量（adopt.go）。
+// 至多 maxDriftItems 条。
+func driftItems(cs *pc.ChangeSet, d *adoptDefs) []DriftSeen {
 	if cs.Empty() {
 		return nil
 	}
@@ -247,6 +261,7 @@ func driftItems(cs *pc.ChangeSet) []DriftSeen {
 		if rc.Action == pc.ActionUpdate {
 			item.Attributes = pc.ChangedAttributes(rc.Before, rc.After)
 		}
+		item.AdoptValues, item.AdoptBlocker = adoptPlan(rc, item.Attributes, d)
 		out = append(out, item)
 	}
 	return out
@@ -262,12 +277,16 @@ const (
 func attrFingerprint(address string) string { return fpAttribute + address }
 
 // observeDrift 用一次核对的结果覆盖栈上待处理的属性差异项：读到的写入（或并进已有的），没读到的置为已消失。
-// drift 为空 = 这次核对没有差异。调用方已持有栈行锁。
-func (k *Kernel) observeDrift(ctx context.Context, tx txrun.Tx, s *Stack, runID string, drift *pc.ChangeSet) error {
-	items := driftItems(drift)
+// drift 为空 = 这次核对没有差异。run 是读到差异的那次运行（其修订的变量定义决定采纳时能不能写回）。调用方已持有栈行锁。
+func (k *Kernel) observeDrift(ctx context.Context, tx txrun.Tx, s *Stack, run *Run, drift *pc.ChangeSet) error {
+	defs, err := k.adoptDefsFor(ctx, s, run, drift)
+	if err != nil {
+		return err
+	}
+	items := driftItems(drift, defs)
 	sel := DriftSelect{Kinds: []string{pc.DriftAttribute}}
 	if len(items) > 0 {
-		if _, err := k.Drifts.Upsert(ctx, tx, s.ID, runID, items); err != nil {
+		if _, err := k.Drifts.Upsert(ctx, tx, s.ID, run.ID, items); err != nil {
 			return err
 		}
 		if len(drift.Resources) > len(items) {
@@ -279,7 +298,7 @@ func (k *Kernel) observeDrift(ctx context.Context, tx txrun.Tx, s *Stack, runID 
 			sel.ExceptFingerprints[i] = items[i].Fingerprint
 		}
 	}
-	_, err := k.Drifts.Close(ctx, tx, s.ID, sel, DriftClose{Status: pc.DriftCleared})
+	_, err = k.Drifts.Close(ctx, tx, s.ID, sel, DriftClose{Status: pc.DriftCleared})
 	return err
 }
 
@@ -323,12 +342,14 @@ type settleDriftInput struct {
 // settleDrift 一次运行落账时对漂移项与处理申请的处理（与落账同一事务，栈行已加锁）：
 //   - 核对 / 计划 / 执行前核对读到的差异覆盖栈上的属性差异项；
 //   - 状态同步成功 = 采纳完成，回滚计划执行成功 = 回滚完成：属性差异项置为已处理；
-//   - 这次运行所属的处理申请随运行的结果结束（回滚的申请在计划建出后继续等计划结束）。
-func (k *Kernel) settleDrift(ctx context.Context, tx txrun.Tx, s *Stack, in settleDriftInput) error {
+//   - 这次运行所属的处理申请随运行的结果结束（回滚的申请在计划建出后继续等计划结束）；
+//   - 采纳申请带了要写回的变量时，状态同步成功即以同步所用的修订为底生成新修订，返回它的标识（调用方把栈的
+//     当前修订指过去）；写不成记成申请失败，状态已跟随实际。
+func (k *Kernel) settleDrift(ctx context.Context, tx txrun.Tx, s *Stack, in settleDriftInput) (adopted string, err error) {
 	run := in.Run
 	reso, err := k.Resolutions.Open(ctx, s.ID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// 只认「正由这次运行（或这次运行所执行的计划）执行」的那份申请。
 	if reso != nil && (reso.Status != pc.ResolutionRunning ||
@@ -350,57 +371,86 @@ func (k *Kernel) settleDrift(ctx context.Context, tx txrun.Tx, s *Stack, in sett
 		}
 		if reso != nil && reso.Kind == pc.ResolveWaive {
 			if err := k.settleWaive(ctx, tx, s, reso, ok, dropped, run); err != nil {
-				return err
+				return "", err
 			}
 		} else if dropped != "" {
 			if err := k.record(ctx, tx, waiversDroppedEntry(s, run, dropped)); err != nil {
-				return err
+				return "", err
 			}
 		}
 		if ok {
-			return k.observeDrift(ctx, tx, s, run.ID, run.Drift)
+			return "", k.observeDrift(ctx, tx, s, run, run.Drift)
 		}
-		return end(pc.ResolutionFailed, runFailReason(run))
+		return "", end(pc.ResolutionFailed, runFailReason(run))
 	case pc.RunPlan:
-		return k.settlePlanDrift(ctx, tx, s, in, reso)
+		return "", k.settlePlanDrift(ctx, tx, s, in, reso)
 	case pc.RunSync:
 		if !ok {
-			return end(pc.ResolutionFailed, runFailReason(run))
+			return "", end(pc.ResolutionFailed, runFailReason(run))
 		}
 		if err := k.resolveDrift(ctx, tx, s, pc.ResolveAdopt, reso); err != nil {
-			return err
+			return "", err
 		}
-		return end(pc.ResolutionDone, "")
+		return k.settleAdopt(ctx, tx, s, run, reso)
 	case pc.RunApply:
 		if run.Outcome == pc.OutcomeDrifted && !run.Drift.Empty() {
 			// 执行前核对读到了（与计划不同的）差异：登记下来。
-			if err := k.observeDrift(ctx, tx, s, run.ID, run.Drift); err != nil {
-				return err
+			if err := k.observeDrift(ctx, tx, s, run, run.Drift); err != nil {
+				return "", err
 			}
 		}
 		if in.Applied == nil || !in.Applied.Revert {
-			return nil
+			return "", nil
 		}
 		if !ok {
 			reason := in.VoidReason
 			if reason == "" {
 				reason = runFailReason(run)
 			}
-			return end(pc.ResolutionFailed, "回滚计划没有执行成功："+reason)
+			return "", end(pc.ResolutionFailed, "回滚计划没有执行成功："+reason)
 		}
 		if err := k.resolveDrift(ctx, tx, s, pc.ResolveRevert, reso); err != nil {
-			return err
+			return "", err
 		}
-		return end(pc.ResolutionDone, "")
+		return "", end(pc.ResolutionDone, "")
 	}
-	return nil
+	return "", nil
+}
+
+// settleAdopt 状态同步成功：申请带了要写回的变量就生成新修订并记在申请上；取值已不合模板版本的定义时申请记为失败
+// （状态已跟随实际）。返回新修订的标识（没有写回为空）。
+func (k *Kernel) settleAdopt(ctx context.Context, tx txrun.Tx, s *Stack, run *Run, reso *Resolution) (string, error) {
+	if reso == nil || reso.Kind != pc.ResolveAdopt {
+		return "", nil
+	}
+	rev, written, skipped, err := k.adoptRevision(ctx, tx, s, run, reso)
+	switch {
+	case kerrIs(err, ErrVariablesInvalid) || kerrIs(err, ErrReferenceInvalid) || kerrIs(err, ErrInvalid):
+		return "", k.endResolution(ctx, tx, s, reso, pc.ResolutionFailed, "状态已跟随实际，但实际值写不回变量："+kerrReason(err)+"；请手动保存一份修订")
+	case err != nil:
+		return "", err
+	}
+	revID := ""
+	if rev != nil {
+		revID = rev.ID
+	}
+	// 申请上记的写回取值改成实际写回的（批准之后配置变过的，有的变量不写回，见 adoptOverlay）。
+	ok, err := k.Resolutions.Transition(ctx, tx, reso.ID, []string{pc.ResolutionRunning},
+		ResolutionPatch{Status: pc.ResolutionDone, RevisionID: revID, Variables: written})
+	if err != nil || !ok {
+		return "", err
+	}
+	return revID, k.record(ctx, tx, resolutionEntry(s, reso, actDone, map[string]any{
+		"status": pc.ResolutionDone, "revision_id": revID, "variables": slices.Sorted(maps.Keys(written)),
+		"skipped_variables": skipped, "source": "system",
+	}))
 }
 
 // settlePlanDrift 计划类运行落账：登记读到的差异；回滚申请在计划建出并进入待审批后继续等计划结束，否则结束。
 func (k *Kernel) settlePlanDrift(ctx context.Context, tx txrun.Tx, s *Stack, in settleDriftInput, reso *Resolution) error {
 	run := in.Run
 	if run.Status == pc.RunSucceeded && (run.Outcome == pc.OutcomeDrifted || (run.Revert && !run.Drift.Empty())) {
-		if err := k.observeDrift(ctx, tx, s, run.ID, run.Drift); err != nil {
+		if err := k.observeDrift(ctx, tx, s, run, run.Drift); err != nil {
 			return err
 		}
 	}

@@ -226,8 +226,8 @@ func (uc *AuthUsecase) Login(ctx context.Context, username, password, ip, userAg
 	}
 	uc.recordLogin(ctx, &LoginLog{UserID: u.ID, Username: username, Result: LoginResultSuccess, IP: ip, UserAgent: userAgent})
 	u.PasswordChangeRequired = isPresetPassword(u.Password)
-	// 走到这里的账号没有开启二次验证（开启了的已在上面转入第二步）：只看强制范围是否涵盖它。
-	u.MfaEnrollmentRequired = uc.mfa.Enforced() && uc.mfa.settings.appliesTo(u.IsAdmin)
+	// 走到这里的账号没有开启二次验证（开启了的已在上面转入第二步）：只看强制范围是否涵盖它（机器账号不适用）。
+	u.MfaEnrollmentRequired = uc.mfa.Enforced() && !u.Machine && uc.mfa.settings.appliesTo(u.IsAdmin)
 	u.Password = ""
 	return u, pair, nil
 }

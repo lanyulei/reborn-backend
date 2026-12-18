@@ -36,7 +36,7 @@ func newMfaServer(t *testing.T, require string) (*httptest.Server, testServices,
 		if err != nil {
 			t.Fatalf("NewMfaSettings() error = %v", err)
 		}
-		services.MfaEnrollment = biz.NewMfaGate(settings, svc.mfaStore, svc.mfaStore, svc.mfaPasskeys, svc.authz)
+		services.MfaEnrollment = biz.NewMfaGate(settings, svc.mfaStore, svc.mfaStore, svc.mfaPasskeys, svc.authz, svc.store)
 	}
 	recorder := biz.NewOperationLogRecorder(svc.opLogs, testLogger())
 	srv := NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{}}, testLogger(), services, svc.signer, svc.authz, AllRoles(), nil, nil, recorder, nil)

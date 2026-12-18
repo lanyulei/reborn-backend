@@ -61,7 +61,7 @@ func (s *session) reportLoop(ctx context.Context, stop <-chan struct{}) {
 			case <-ctx.Done():
 				return
 			case <-s.clk.After(wait):
-			case <-s.out.full:
+			case <-s.out.full():
 			}
 		}
 		select {

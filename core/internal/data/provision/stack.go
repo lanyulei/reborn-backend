@@ -408,7 +408,7 @@ func (r *stackRepo) OwnerOf(ctx context.Context, externalID, sourceID string) (s
 		   JOIN provision_stack s ON s.id = sr.stack_id
 		   JOIN provision_account a ON a.id = s.account_id
 		  WHERE sr.external_id = $1 AND s.delete_time IS NULL
-		    AND ($2::uuid IS NULL OR a.cmdb_source_id IS NULL OR a.cmdb_source_id = $2::uuid)
+		    AND ($2::uuid IS NULL OR a.cmdb_source_id IS NULL OR a.cmdb_source_id = $2::uuid OR a.managed_source_id = $2::uuid)
 		  ORDER BY (a.cmdb_source_id IS NULL), s.id LIMIT 1`, externalID, dbx.NilIfEmpty(sourceID)).Scan(&stackID, &address)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", nil

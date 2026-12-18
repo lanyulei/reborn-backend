@@ -24,7 +24,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp 装配 kratos 托管的全部 Server（server.NewServers 已按角色门控）。
-func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, notify *conf.Notify, plugin *kitconf.Plugin, outbound *kitconf.Outbound, logger *slog.Logger) ([]transport.Server, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, notify *conf.Notify, plugin *kitconf.Plugin, outbound *kitconf.Outbound, bus *kitconf.Bus, logger *slog.Logger) ([]transport.Server, func(), error) {
 	v, err := server.NewRoles(confServer, sync, logger)
 	if err != nil {
 		return nil, nil, err
@@ -45,7 +45,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, sync *conf.Sync, noti
 	sourceRepo := data.NewSourceRepo(dataData)
 	taskRepo := data.NewTaskRepo(dataData)
 	stagingRepo := data.NewStagingRepo(dataData)
-	reconcileRepo := data.NewReconcileRepo(dataData)
+	publishing := data.NewPublishing(bus, logger)
+	reconcileRepo := data.NewReconcileRepo(dataData, publishing)
 	metaRepo := data.NewMetaRepo(dataData)
 	secretBox, err := data.NewSecretBox(notify, logger)
 	if err != nil {

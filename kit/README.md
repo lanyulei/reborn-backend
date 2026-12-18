@@ -19,6 +19,9 @@
 | `instance` | 进程实例标识 `ID(maxLen)`：主机名 + 启动随机串（截长时保留随机串），做心跳主键 / 属主令牌前缀 / 实例登记 | server / worker |
 | `secretbox` | AES-256-GCM 凭据加密（key = sha256(主密钥)；密文 v2 = `SB`‖ver‖kid(4)‖nonce‖ct，旧格式 nonce‖ct 仍可 Open）；主密钥支持逗号分隔多把（"新,旧"）轮换，第一把用于 Seal、其余只 Open；`Sealer` / `Opener` 接口区分只写 / 只读面（core 只 Seal、数据面只 Open）；`HashToken` / `TokenMatches` / `ParseToken` 是接入令牌（`<id>.<secret>`，sha256 落库、常数时间比对）的公共工具 | data |
 | `secretmask` | 凭据掩码：`New(凭据…)` 得到 `Masker`，把文本里出现的凭据（含按行拆开的私钥、JSON 转义与 URL 编码变体）替换为 `********`；`Mask` 一次性处理完整文本（只读、可并发），`Write` / `Flush` 流式处理一条输出流（不把凭据或 UTF-8 字符切成两半）；短于 4 字节的值不掩码；`BasicAuth` 给出请求头里的编码供调用方列为掩码目标。哪些值算凭据由各域的执行节点自己给出（job / cicd / provision 的执行节点共用） | 任何层 |
+| `logbuf` | 执行节点上报日志的有界缓冲 `Buffer`：输出攒够或定时封成带序号的块（`Chunk`），封好的块保留到引擎确认（失败后从确认序号之后重传）；缓冲满时 `Append` / `AppendUntil` 阻塞（背压）、不丢日志，租约失效时 `Discard`。job / cicd / provision 三个域的节点共用这一份骨架，各自把 `Chunk` 转成本域的协议块（根 AGENTS.md §4.5：复用骨架，不复用节点） | runner |
+| `workq` | 后台出队处理的公共构件（规矩见 [AGENTS.md](AGENTS.md) 13.6）：`Runner`（租约批处理：一条语句 SKIP LOCKED 领取、批内并发、续租、围栏落账、失败退避 / 放弃）、`Drain`（逐行事务：事务内领取一行、处理、同事务提交，失败回滚后单独记失败、连续失败收手）、`Rotation`（轮转游标）、`Walk`（水位线读取：只在处理成功后越过）、`Truncate` | 不限（dbx / httpx 的层限制除外） |
+| `throttle` | 入口限量，进程内计数，只算实例自我保护（N 个实例就是 N 倍阈值；全局口径要落共享存储）：`Window`（按键的固定窗口计数：请求数 + 失败数）、`Gate`（并发闸）、`Known`（「调用方声明的标识是否存在」的短时缓存；可选负向缓存 `NegativeTTL`，让同一个伪造标识在有效期内不再查库） | 不限（dbx / httpx 的层限制除外） |
 | `idgen` / `paging` | UUIDv7；分页规整（缺省 20、上限 100、页码夹紧防 OFFSET 溢出） | biz |
 | `operator` | 请求上下文里的「当前操作者用户 ID」：传输层鉴权后 `WithID` 注入，data 层写审计列时 `FromContext` 读取；不依赖传输层与 JWT（core 的 `internal/pkg/operator` 已改为转发） | biz / data |
 | `deps` | 依赖结构体的必填校验 `Require(what, fields)`：构造函数参数超过六个改收 `Deps` 后，漏填不再被编译器发现，由它在启动时报出（core 的 `internal/pkg/deps` 已改为转发） | 任意层 |
@@ -32,7 +35,7 @@
 | `provisioncontract` | core 控制面与资源编排引擎 / 执行节点（`backend/provision`）共享的**数据契约**：栈 / 运行 / 计划 / 未采纳状态的状态字面量、jsonb 结构（变量、引用快照、状态输出、中性变更集 `ChangeSet` 及其规范化与摘要、守卫结论、结果摘要）、各项上限、引擎 ↔ 节点协议（路径、请求头、任务与上报结构、接入令牌、契约版本）、模板文件摘要 `FilesDigest`、输出值摘要 `OutputDigest`（引用快照里的 `Digest`，两端都用它算）、状态写入的资源集合规则 `CheckStateDelta` | biz / service / data |
 | `planeid` | core 与各数据面之间的签名身份头：`Identity`（用户身份或服务身份）、`Signer` / `Verifier`（HMAC-SHA256，签名覆盖身份 + 请求方法 + 请求 URI + 请求体摘要 + 一次性 nonce，60 秒有效；校验方记住窗口内的 nonce，重放即拒）；密钥环 `ParseKeyring`（配置值逗号分隔多把：第一把签名、全部校验，轮换时两边同时配 `新,旧`）；`k8scontract` 的身份校验经它实现 | server / service / data |
 | `aicontract` | core ↔ AI 数据面（`backend/ai`）的协议：内部路由、信封（protojson 请求 + 委托令牌 + 可用工具 + 操作者 + 页内上下文）、错误体、工具目录、core 对数据面开放的内部接口的请求 / 响应 | biz / service / data |
-| `eventbus` / `eventbus/natsbus` / `eventbus/pgoutbox` / `eventbus/events` | 事件总线（见 [AGENTS.md](AGENTS.md) 13.6）。`pgoutbox.NewRelay(…, RelayOptions{Ordered})`：`Ordered: true` 时 relay 内部选主单实例（`Locker` + `LockKey` 必填）、一批内按入箱顺序发布、某条失败就停在它那里（它退避重试、后面的放回不越过）——同一对象的先后事件要按写入顺序到达时用（monitor）；`Ordered: false`（core / job）多实例并发、失败条目单独退避，调用方须注释为什么消费者不依赖顺序 | biz（信封）/ data、worker（骨干） |
+| `eventbus` / `eventbus/natsbus` / `eventbus/pgoutbox` / `eventbus/events` | 事件总线（见 [AGENTS.md](AGENTS.md) 13.6）。`pgoutbox.NewRelay(…, RelayOptions{Ordered})`：`Ordered: true` 时 relay 内部选主单实例（`Locker` + `LockKey` 必填）、一批内按入箱顺序发布、某条失败就停在它那里（它退避重试、后面的放回不越过）——同一对象的先后事件要按写入顺序到达时用（monitor）；`Ordered: false`（core / job）多实例并发、失败条目单独退避，调用方须注释为什么消费者不依赖顺序。不连总线的数据面把事件写进自己的发件箱、由 core 的 relay 代发（资源管理数据面的 `cmdb_event_outbox`：对账改了同步资源的属性时写 `cmdb.ci.synced`，循环 `event-relay-cmdb`，保留期维护与积压指标也在 core） | biz（信封）/ data、worker（骨干） |
 | `cmd/busctl` | 总线运维工具：死信查看 / 重放、消费者积压 | 命令行 |
 | `cmd/pluginctl` | 插件发布工具：`keygen`（生成 ed25519 密钥对）、`sign`（写出 `<文件>.sig`）、`verify`（按宿主的规则自检摘要、清单、签名） | 命令行 |
 

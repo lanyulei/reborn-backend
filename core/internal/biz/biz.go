@@ -198,7 +198,7 @@ var ProviderSet = wire.NewSet(
 	NewProvisionProjectDirectory,
 	NewProvisionNotifier,
 	NewProvisionApprovers,
-	NewProvisionInventory,
+	NewProvisionInventory, NewProvisionManagedInventory, NewProvisionInventoryIndex,
 	NewCmdbManagedLookup,
 	NewProvisionSiteURL,
 	NewCicdProjectUsage,

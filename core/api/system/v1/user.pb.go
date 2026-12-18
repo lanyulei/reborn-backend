@@ -52,7 +52,9 @@ type User struct {
 	// depts 所属部门（主部门在前）；仅用户详情与用户列表填充。
 	Depts []*UserDept `protobuf:"bytes,12,rep,name=depts,proto3" json:"depts,omitempty"`
 	// mfa_enabled 是否已开启登录二次验证；仅用户详情与用户列表填充。
-	MfaEnabled    bool `protobuf:"varint,13,opt,name=mfa_enabled,json=mfaEnabled,proto3" json:"mfa_enabled,omitempty"`
+	MfaEnabled bool `protobuf:"varint,13,opt,name=mfa_enabled,json=mfaEnabled,proto3" json:"mfa_enabled,omitempty"`
+	// machine 是否机器账号（种子迁移写入，不经接口授予）：不能交互登录、不适用强制二次验证；只读。
+	Machine       bool `protobuf:"varint,14,opt,name=machine,proto3" json:"machine,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -174,6 +176,13 @@ func (x *User) GetDepts() []*UserDept {
 func (x *User) GetMfaEnabled() bool {
 	if x != nil {
 		return x.MfaEnabled
+	}
+	return false
+}
+
+func (x *User) GetMachine() bool {
+	if x != nil {
+		return x.Machine
 	}
 	return false
 }
@@ -1312,7 +1321,7 @@ var File_system_v1_user_proto protoreflect.FileDescriptor
 
 const file_system_v1_user_proto_rawDesc = "" +
 	"\n" +
-	"\x14system/v1/user.proto\x12\tsystem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\x1a\x14system/v1/dept.proto\x1a\x14system/v1/role.proto\"\xa3\x03\n" +
+	"\x14system/v1/user.proto\x12\tsystem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1bsystem/v1/annotations.proto\x1a\x14system/v1/dept.proto\x1a\x14system/v1/role.proto\"\xbd\x03\n" +
 	"\x04User\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
@@ -1330,7 +1339,8 @@ const file_system_v1_user_proto_rawDesc = "" +
 	"\x06avatar\x18\v \x01(\tR\x06avatar\x12)\n" +
 	"\x05depts\x18\f \x03(\v2\x13.system.v1.UserDeptR\x05depts\x12\x1f\n" +
 	"\vmfa_enabled\x18\r \x01(\bR\n" +
-	"mfaEnabled\"\xa1\x02\n" +
+	"mfaEnabled\x12\x18\n" +
+	"\amachine\x18\x0e \x01(\bR\amachine\"\xa1\x02\n" +
 	"\x12UserDeptAssignment\x12,\n" +
 	"\bdept_ids\x18\x01 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x14\x18\x01\"\x05r\x03\xb0\x01\x01R\adeptIds\x125\n" +
 	"\x0fprimary_dept_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\rprimaryDeptId\x88\x01\x01:\x91\x01\xbaH\x8d\x01\x1a\x8a\x01\n" +

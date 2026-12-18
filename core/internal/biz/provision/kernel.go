@@ -41,6 +41,11 @@ type Deps struct {
 	Site     SiteURL
 	// Inventory 资源管理的对接（组合根以 cmdb 域适配）；nil = 没有对接：云账号不能关联采集源、执行后不触发同步。
 	Inventory Inventory
+	// Managed 登记兜底、Index 登记查询（inventory.go；组合根以 cmdb 域适配）；nil = 该项功能关闭。
+	Managed ManagedInventory
+	Index   InventoryIndex
+	// Inventories 云账号一侧为登记兜底与孤儿扫描服务的读写。
+	Inventories AccountInventoryRepo
 	// Approvers 找有审批权的人（待审批通知的收件人）；nil = 待审批不通知。
 	Approvers Approvers
 	Sealer    Sealer
@@ -63,6 +68,7 @@ func NewKernel(d Deps) (*Kernel, error) {
 		"PendingStates": d.PendingStates, "Restores": d.Restores, "Runners": d.Runners, "Sealer": d.Sealer, "Txs": d.Txs, "Log": d.Log,
 		"Projects": d.Projects, "Directory": d.Directory,
 		"Drifts": d.Drifts, "Resolutions": d.Resolutions, "Waivers": d.Waivers, "AuditEvents": d.AuditEvents,
+		"Inventories": d.Inventories,
 	}); err != nil {
 		return nil, err
 	}
@@ -166,6 +172,14 @@ func ptr[T comparable](v T) *T { return &v }
 
 // kerrIs 按 code + reason 比较 Kratos 结构化错误。
 func kerrIs(err, target error) bool { return err != nil && kerrors.Is(err, target) }
+
+// kerrReason 一个业务错误的说明文字（detail 构造的错误取其 message；其它错误取 Error()）。
+func kerrReason(err error) string {
+	if e := kerrors.FromError(err); e != nil && e.Message != "" {
+		return e.Message
+	}
+	return err.Error()
+}
 
 // invalidIfMissing 被引用的对象不存在时，把 404 换成 400（请求里的引用不合法）。
 func invalidIfMissing(err error, msg string) error {

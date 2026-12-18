@@ -30,7 +30,7 @@ import (
 
 // ProviderSet is 资源编排域 data providers。
 var ProviderSet = wire.NewSet(
-	NewAccountRepo, wire.Bind(new(biz.AccountRepo), new(*accountRepo)),
+	NewAccountRepo, wire.Bind(new(biz.AccountRepo), new(*accountRepo)), wire.Bind(new(biz.AccountInventoryRepo), new(*accountRepo)),
 	NewTemplateRepo, wire.Bind(new(biz.TemplateRepo), new(*templateRepo)),
 	NewTemplateVersionRepo, wire.Bind(new(biz.TemplateVersionRepo), new(*templateVersionRepo)),
 	NewStackRepo, wire.Bind(new(biz.StackRepo), new(*stackRepo)),

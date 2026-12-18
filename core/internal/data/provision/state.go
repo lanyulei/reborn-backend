@@ -93,13 +93,13 @@ func (r *stateRepo) Version(ctx context.Context, stackID string, serial int64) (
 func (r *stateRepo) ListResources(ctx context.Context, stackID, keyword string, page, pageSize int64) ([]*biz.StackResource, int64, error) {
 	items := make([]*biz.StackResource, 0, pageSize)
 	total, err := dbx.Page(ctx, queryer(ctx, r.data), dbx.PageQuery{
-		Name: "provision stack resources", Select: "address, type, provider, external_id, update_time",
+		Name: "provision stack resources", Select: "address, type, provider, external_id, update_time, depends_on",
 		From:  "provision_stack_resource",
 		Where: dbx.Where().And("stack_id = ?", stackID).Keyword([]string{"address", "type", "external_id"}, keyword),
 		Sort:  dbx.Sort{"": "address"}, Page: page, Size: pageSize,
 		Scan: func(rows pgx.Rows) error {
 			var res biz.StackResource
-			if err := rows.Scan(&res.Address, &res.Type, &res.Provider, &res.ExternalID, &res.UpdateTime); err != nil {
+			if err := rows.Scan(&res.Address, &res.Type, &res.Provider, &res.ExternalID, &res.UpdateTime, &res.DependsOn); err != nil {
 				return err
 			}
 			items = append(items, &res)

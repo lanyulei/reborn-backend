@@ -28,6 +28,24 @@ func lockRun(ctx context.Context, tx pgx.Tx, runID string) (cur biz.RunState, st
 	return cur, stackID, nil
 }
 
+// Peek implements biz.ProgressRepo（不加锁的快照）。
+func (r *runRepo) Peek(ctx context.Context, runID string) (biz.RunState, error) {
+	var cur biz.RunState
+	err := r.data.Pool.QueryRow(ctx, `
+		SELECT status, kind, outcome, COALESCE(runner_id::text, ''), COALESCE(lease_token, ''),
+		       log_seq, log_bytes, log_truncated, event_seq, stop_requested
+		FROM provision_run WHERE id = $1`, runID,
+	).Scan(&cur.Status, &cur.Kind, &cur.Outcome, &cur.RunnerID, &cur.LeaseToken,
+		&cur.LogSeq, &cur.LogBytes, &cur.LogTruncated, &cur.EventSeq, &cur.StopRequested)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return cur, biz.ErrNotFound
+	}
+	if err != nil {
+		return cur, fmt.Errorf("peek run: %w", err)
+	}
+	return cur, nil
+}
+
 // Report implements biz.ProgressRepo。锁的顺序与其它路径一致：先运行行，再栈行。
 func (r *runRepo) Report(ctx context.Context, runID string, decide func(cur biz.RunState) (*biz.ReportMutation, error)) error {
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {

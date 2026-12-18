@@ -2,7 +2,10 @@ package attrs
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,5 +70,63 @@ func TestLooseScalars(t *testing.T) {
 	}
 	if v.J != "x" || v.K != "4" || v.L != "" || v.M != "" {
 		t.Errorf("strings = %q %q %q %q", v.J, v.K, v.L, v.M)
+	}
+}
+
+func TestTagsUnmarshal(t *testing.T) {
+	long := strings.Repeat("v", maxTagValue+10)
+	cases := []struct {
+		name, in string
+		want     Tags
+	}{
+		{"key value items", `[{"Key":"reborn_stack","Value":"s1"},{"Key":"env","Value":"prod"}]`, Tags{"reborn_stack": "s1", "env": "prod"}},
+		{"tag key items", `[{"TagKey":"reborn_stack","TagValue":"s1"}]`, Tags{"reborn_stack": "s1"}},
+		{"wrapped", `{"Tag":[{"TagKey":"a","TagValue":"1"},{"Key":"b","Value":2}]}`, Tags{"a": "1", "b": "2"}},
+		{"wrapped empty", `{"Tag":[]}`, nil},
+		{"plain object", `{"a":"1","b":true}`, Tags{"a": "1", "b": "true"}},
+		{"empty key dropped", `[{"Key":"","Value":"x"},{"Key":"k","Value":""}]`, Tags{"k": ""}},
+		{"long value truncated", `[{"Key":"k","Value":"` + long + `"}]`, Tags{"k": long[:maxTagValue]}},
+		{"nul removed", `[{"Key":"a\u0000b","Value":"x\u0000y"}]`, Tags{"ab": "xy"}},
+		{"nul only key dropped", `[{"Key":"\u0000","Value":"x"}]`, nil},
+		{"null", `null`, nil},
+		{"unknown shape", `"oops"`, nil},
+		{"array of scalars", `["a","b"]`, nil},
+	}
+	for _, tc := range cases {
+		var got struct {
+			Tags Tags `json:"Tags"`
+		}
+		if err := json.Unmarshal([]byte(`{"Tags":`+tc.in+`}`), &got); err != nil {
+			t.Fatalf("%s: tags must never fail the decode: %v", tc.name, err)
+		}
+		if !maps.Equal(got.Tags, tc.want) || (tc.want == nil) != (got.Tags == nil) {
+			t.Errorf("%s: got %v, want %v", tc.name, got.Tags, tc.want)
+		}
+	}
+	// 条目数封顶。
+	var many strings.Builder
+	many.WriteString("[")
+	for i := range maxTags + 20 {
+		if i > 0 {
+			many.WriteString(",")
+		}
+		fmt.Fprintf(&many, `{"Key":"k%d","Value":"v"}`, i)
+	}
+	many.WriteString("]")
+	var capped Tags
+	if err := json.Unmarshal([]byte(many.String()), &capped); err != nil || len(capped) != maxTags {
+		t.Fatalf("len = %d, err = %v, want %d", len(capped), err, maxTags)
+	}
+}
+
+func TestMapTags(t *testing.T) {
+	m := Map{}
+	m.Tags("cloud_tags", nil)
+	if _, ok := m["cloud_tags"]; ok {
+		t.Fatal("no tags must not write the key")
+	}
+	m.Tags("cloud_tags", Tags{"a": "1"})
+	if got, ok := m["cloud_tags"].(map[string]any); !ok || got["a"] != "1" {
+		t.Fatalf("cloud_tags = %#v", m["cloud_tags"])
 	}
 }

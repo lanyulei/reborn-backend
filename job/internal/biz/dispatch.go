@@ -20,6 +20,10 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/throttle"
 )
 
+// knownRunnerNegativeTTL 「节点不存在」结论的缓存时长：伪造节点 ID 刷认证失败时，每个 ID 在这段时间内只查一次库；
+// 新登记的节点最多晚这么久才按自己的桶计认证失败（不影响认证本身）。
+const knownRunnerNegativeTTL = 10 * time.Second
+
 const (
 	// DefaultLease 缺省租约；MinLease 租约下限（过短会让正常的网络抖动被判为节点失联）。
 	DefaultLease = 60 * time.Second
@@ -97,7 +101,7 @@ func NewRunnerUsecase(runners RunnerRepo, queue QueueRepo, materials MaterialRep
 		runners: runners, queue: queue, materials: materials, payloads: payloads, progress: progress,
 		secrets: secrets, obs: obs, log: logger, lease: DefaultLease,
 		clock: time.Now, stalls: map[string]stall{},
-		knownRunners: throttle.NewKnown(throttle.KnownOptions{}),
+		knownRunners: throttle.NewKnown(throttle.KnownOptions{NegativeTTL: knownRunnerNegativeTTL}),
 	}
 }
 

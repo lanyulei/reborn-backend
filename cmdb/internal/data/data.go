@@ -24,7 +24,7 @@ import (
 
 // ProviderSet is data providers.
 var ProviderSet = wire.NewSet(
-	NewData,
+	NewData, NewPublishing,
 	NewSecretBox, wire.Bind(new(biz.CredentialOpener), new(*SecretBox)),
 	NewMetaRepo, wire.Bind(new(biz.MetaRepo), new(*metaRepo)),
 	NewSourceRepo, wire.Bind(new(biz.SourceRepo), new(*sourceRepo)),

@@ -76,6 +76,9 @@ type User struct {
 	// PasswordStamp 当前口令的指纹（见 PasswordStamp 函数）：只由按 ID 的读路径（UserReader.GetUser）回填，
 	// 供授权判定与刷新令牌换发比对 / 绑定访问令牌；不是口令也不是哈希，不对外输出。
 	PasswordStamp string
+	// Machine 机器账号（迁移 0197 起的种子标记，不经接口授予）：不能交互登录、只以委托令牌活动，
+	// 没有可失窃的第二因子——强制二次验证（security.mfa.require）对它不适用，见 MfaGate。
+	Machine bool
 	// Depts 所属部门：仅创建链路携带（与建号同事务写入）；读路径不回填，
 	// 所属部门经 DeptUsecase.UserDepts 批量查询。
 	Depts      *UserDeptAssignment

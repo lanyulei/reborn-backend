@@ -259,6 +259,12 @@ message ProvisionStack {
   google.protobuf.Timestamp check_request_time = 30;
   // open_drifts 栈上待处理的漂移项数（核对读到的差异 + 外部写操作 + 孤儿资源，含疑似项）；仅 GetProvisionStack 返回。
   int32 open_drifts = 31;
+  // account_audit_enabled 栈所用的云账号是否接入了操作审计日志；没接时受管资源上的外部写操作与孤儿资源发现不了。
+  // 仅 GetProvisionStack 返回。
+  bool account_audit_enabled = 32;
+  // inventory_linked 云账号是否关联了资源管理的云采集源；没关联时栈的资源由资源编排以推送型采集源登记（只有标识、
+  // 类型、地域）。仅 GetProvisionStack 返回。
+  bool inventory_linked = 33;
 }
 
 // ListProvisionStacksRequest 分页查询栈请求。
@@ -527,6 +533,11 @@ message ProvisionStackResource {
   string external_id = 4;
   // update_time 写入时间。
   google.protobuf.Timestamp update_time = 5;
+  // depends_on 状态里记下的依赖：不带下标的资源地址（一个地址可对应多个实例），至多 64 条；用于画依赖拓扑。
+  repeated string depends_on = 6;
+  // cmdb_ci_id 资源管理里对应的登记（按云上标识对上的资源 ID）；没有登记、资源没有云上标识或没有接资源管理为空——
+  // 为空且有云上标识时提示补采集。
+  string cmdb_ci_id = 7;
 }
 
 // ListProvisionStackResourcesRequest 查询栈资源请求。

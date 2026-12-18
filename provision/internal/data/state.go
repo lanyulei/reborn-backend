@@ -131,19 +131,31 @@ func writeVersion(ctx context.Context, tx pgx.Tx, stackID, runID string, serial 
 	if count == 0 {
 		return nil
 	}
-	addrs, types, providers, ids := make([]string, count), make([]string, count), make([]string, count), make([]string, count)
+	rows := make([]stackResourceRow, count)
 	for i := range v.Resources {
 		res := &v.Resources[i]
-		addrs[i], types[i], providers[i], ids[i] = res.Address, res.Type, res.Provider, res.ExternalID
+		rows[i] = stackResourceRow{Address: res.Address, Type: res.Type, Provider: res.Provider, ExternalID: res.ExternalID, DependsOn: res.DependsOn}
+		if rows[i].DependsOn == nil {
+			rows[i].DependsOn = []string{}
+		}
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO provision_stack_resource (stack_id, address, type, provider, external_id)
-		SELECT $1, u.address, u.type, u.provider, u.external_id
-		FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) AS u(address, type, provider, external_id)`,
-		stackID, addrs, types, providers, ids); err != nil {
+		INSERT INTO provision_stack_resource (stack_id, address, type, provider, external_id, depends_on)
+		SELECT $1, x.address, x.type, x.provider, x.external_id, x.depends_on
+		FROM jsonb_to_recordset($2::jsonb) AS x(address text, type text, provider text, external_id text, depends_on text[])`,
+		stackID, dbx.JSON[[]stackResourceRow]{V: rows}); err != nil {
 		return fmt.Errorf("insert stack resources: %w", err)
 	}
 	return nil
+}
+
+// stackResourceRow provision_stack_resource 一行的 JSON 形状（整批写入用）。
+type stackResourceRow struct {
+	Address    string   `json:"address"`
+	Type       string   `json:"type"`
+	Provider   string   `json:"provider"`
+	ExternalID string   `json:"external_id"`
+	DependsOn  []string `json:"depends_on"`
 }
 
 // ChangeSet implements biz.PlanRepo.

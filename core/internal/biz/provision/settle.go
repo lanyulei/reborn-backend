@@ -201,6 +201,12 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 			*j.syncs = append(*j.syncs, acct.CmdbSourceID)
 		}
 	}
+	if uc.k.inventoryFallback() && ((run.Kind == pc.RunApply && run.Applied) || (run.Kind == pc.RunSync && run.Status == pc.RunSucceeded)) {
+		// 状态里的资源清单可能变了：没有关联云采集源的云账号，稍后由登记兜底循环把清单写进资源管理。
+		if err := uc.k.Inventories.MarkDirty(ctx, tx, s.AccountID); err != nil {
+			return err
+		}
+	}
 	if res.FinalizeStates {
 		if err := uc.k.States.FinalizeRun(ctx, tx, s.ID, run.ID, s.StateSerial); err != nil {
 			return err
@@ -211,10 +217,15 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 		return err
 	}
 	// 漂移项与处理申请随这次运行的结果更新；之后再看栈上是否还有必须由人处理的确认项——有就不放回「已同步」。
-	if err := uc.k.settleDrift(ctx, tx, s, settleDriftInput{
+	adopted, err := uc.k.settleDrift(ctx, tx, s, settleDriftInput{
 		Run: run, Created: created, Applied: applied, ApplyPlanStatus: res.ApplyPlanStatus, VoidReason: res.VoidReason,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
+	}
+	if adopted != "" {
+		// 采纳写回了变量：新修订就是状态此刻对应的声明。
+		patch.CurrentRevision = &adopted
 	}
 	held, err := uc.k.holdDrifted(ctx, s, res.StackStatus)
 	if err != nil {

@@ -21,6 +21,9 @@ message Bootstrap {
   kitconf.Plugin plugin = 5;
   // outbound 出站地址策略（云厂商 endpoint、vCenter 地址）：缺省拒绝私网、回环与链路本地地址。
   kitconf.Outbound outbound = 6;
+  // bus 事件总线（只读共享基线里的 url：非空 = 平台接入了总线，对账把资源变更写进 cmdb_event_outbox，由 core 代发；
+  // 本服务不连总线，user / password 不使用）。
+  kitconf.Bus bus = 7;
 }
 
 // Server 是 HTTP 服务器配置。

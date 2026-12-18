@@ -67,6 +67,8 @@ var hostListing = listing[instance]{
 
 // 云数据库：RDS DescribeDBInstances（MySQL / SQL Server / PostgreSQL / MariaDB 实例）。
 type dbInstance struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags        attrs.Tags   `json:"Tags"`
 	ID          string       `json:"DBInstanceId"`
 	Description string       `json:"DBInstanceDescription"`
 	Engine      string       `json:"Engine"`
@@ -104,6 +106,7 @@ var databaseListing = listing[dbInstance]{
 	},
 	convert: func(in *dbInstance, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderAliyun, "instance_id": in.ID, "db_type": dbType(in.Engine)}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("region", firstNonEmpty(in.RegionID, region))
 		a.Str("zone", in.ZoneID)
 		a.Str("engine_version", string(in.Version))
@@ -169,6 +172,8 @@ func chargeType(v string) string {
 
 // 云硬盘：ECS DescribeDisks（云盘与本地盘）。
 type disk struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags               attrs.Tags `json:"Tags"`
 	ID                 string     `json:"DiskId"`
 	Name               string     `json:"DiskName"`
 	Type               string     `json:"Type"` // system / data
@@ -204,6 +209,7 @@ var diskListing = listing[disk]{
 			"provider": cmdbcontract.ProviderAliyun, "instance_id": in.ID,
 			"encrypted": bool(in.Encrypted), "delete_with_instance": bool(in.DeleteWithInstance),
 		}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("region", firstNonEmpty(in.RegionID, region))
 		a.Str("zone", in.ZoneID)
 		if t := strings.ToLower(in.Type); t == "system" || t == "data" {
@@ -230,6 +236,8 @@ const vpcPageSize = 50
 
 // 专有网络：VPC DescribeVpcs。
 type vpcItem struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags         attrs.Tags `json:"Tags"`
 	ID           string     `json:"VpcId"`
 	Name         string     `json:"VpcName"`
 	CIDR         string     `json:"CidrBlock"`
@@ -254,6 +262,7 @@ var vpcListing = listing[vpcItem]{
 	},
 	convert: func(in *vpcItem, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderAliyun, "instance_id": in.ID, "is_default": bool(in.IsDefault)}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("region", firstNonEmpty(in.RegionID, region))
 		a.Str("cidr", in.CIDR)
 		a.Str("ipv6_cidr", in.IPv6CIDR)
@@ -265,6 +274,8 @@ var vpcListing = listing[vpcItem]{
 
 // 子网：VPC DescribeVSwitches（阿里云叫交换机）。
 type vSwitch struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags         attrs.Tags `json:"Tags"`
 	ID           string     `json:"VSwitchId"`
 	Name         string     `json:"VSwitchName"`
 	VpcID        string     `json:"VpcId"`
@@ -290,6 +301,7 @@ var subnetListing = listing[vSwitch]{
 	},
 	convert: func(in *vSwitch, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderAliyun, "instance_id": in.ID, "region": region, "is_default": bool(in.IsDefault)}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("zone", in.ZoneID)
 		a.Str("vpc_id", in.VpcID)
 		a.Str("cidr", in.CIDR)
@@ -341,19 +353,21 @@ func boundTo(relation, peerModel, peerID string) []cmdbcontract.StagingRelation 
 
 // 弹性公网 IP：VPC DescribeEipAddresses。
 type eipAddress struct {
-	ID                 string    `json:"AllocationId"`
-	Name               string    `json:"Name"`
-	IP                 string    `json:"IpAddress"`
-	Status             string    `json:"Status"`
-	Bandwidth          attrs.Int `json:"Bandwidth"`
-	ISP                string    `json:"ISP"`
-	InternetChargeType string    `json:"InternetChargeType"` // PayByBandwidth / PayByTraffic
-	ChargeType         string    `json:"ChargeType"`
-	InstanceType       string    `json:"InstanceType"` // EcsInstance / SlbInstance / Nat / HaVip / NetworkInterface …
-	InstanceID         string    `json:"InstanceId"`
-	RegionID           string    `json:"RegionId"`
-	AllocationTime     string    `json:"AllocationTime"`
-	ExpiredTime        string    `json:"ExpiredTime"`
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags               attrs.Tags `json:"Tags"`
+	ID                 string     `json:"AllocationId"`
+	Name               string     `json:"Name"`
+	IP                 string     `json:"IpAddress"`
+	Status             string     `json:"Status"`
+	Bandwidth          attrs.Int  `json:"Bandwidth"`
+	ISP                string     `json:"ISP"`
+	InternetChargeType string     `json:"InternetChargeType"` // PayByBandwidth / PayByTraffic
+	ChargeType         string     `json:"ChargeType"`
+	InstanceType       string     `json:"InstanceType"` // EcsInstance / SlbInstance / Nat / HaVip / NetworkInterface …
+	InstanceID         string     `json:"InstanceId"`
+	RegionID           string     `json:"RegionId"`
+	AllocationTime     string     `json:"AllocationTime"`
+	ExpiredTime        string     `json:"ExpiredTime"`
 }
 
 var eipListing = listing[eipAddress]{
@@ -370,6 +384,7 @@ var eipListing = listing[eipAddress]{
 	},
 	convert: func(in *eipAddress, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderAliyun, "instance_id": in.ID}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("region", firstNonEmpty(in.RegionID, region))
 		a.Str("ip_address", in.IP)
 		a.Int("bandwidth_mbps", int(in.Bandwidth))
@@ -396,6 +411,8 @@ var eipListing = listing[eipAddress]{
 
 // 安全组：ECS DescribeSecurityGroups（只有概要；规则明细要逐个安全组再查一次，未采集）。
 type securityGroup struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags         attrs.Tags `json:"Tags"`
 	ID           string     `json:"SecurityGroupId"`
 	Name         string     `json:"SecurityGroupName"`
 	VpcID        string     `json:"VpcId"`
@@ -418,6 +435,7 @@ var securityGroupListing = listing[securityGroup]{
 	},
 	convert: func(in *securityGroup, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderAliyun, "instance_id": in.ID, "region": region}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("vpc_id", in.VpcID)
 		if in.RuleCount != nil {
 			a["rule_count"] = max(int(*in.RuleCount), 0)

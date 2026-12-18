@@ -235,7 +235,7 @@ func TestJobDirRemovedBeforeDrain(t *testing.T) {
 	go func() { defer close(done); j.run(context.Background()) }()
 	waitFor(t, "job dir to be removed while the engine is down", func() bool {
 		entries, err := os.ReadDir(cfg.WorkDir)
-		return err == nil && len(entries) == 0 && j.buf.sizeForTest() > 0
+		return err == nil && len(entries) == 0 && j.buf.Size() > 0
 	})
 	select {
 	case <-done:

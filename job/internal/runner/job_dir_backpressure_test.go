@@ -25,7 +25,7 @@ func TestJobDirRemovedWhenInterruptedUnderBackpressure(t *testing.T) {
 	go func() { defer close(done); j.run(context.Background()) }()
 
 	secrets := filepath.Join(j.dir, secretsName)
-	waitFor(t, "buffer to fill", func() bool { return j.buf.sizeForTest() >= 64<<10 })
+	waitFor(t, "buffer to fill", func() bool { return j.buf.Size() >= 64<<10 })
 	time.Sleep(200 * time.Millisecond) // 让子进程把管道写满、挡在写上
 	if _, err := os.Stat(secrets); err != nil {
 		t.Fatalf("the job dir must hold the password file while the child runs: %v", err)

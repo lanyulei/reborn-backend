@@ -25,6 +25,8 @@ type Account struct {
 	AuditIdentities []pc.AuditIdentity
 	// CmdbSourceID 对应的资源管理云采集源：执行完成后触发它同步一次。空 = 不触发。
 	CmdbSourceID string
+	// ManagedSourceID 没有关联云采集源时，资源编排为它建的推送型采集源（登记兜底）；还没建为空。
+	ManagedSourceID string
 }
 
 // AccountInput 新建 / 编辑云账号的输入。ReadEnv / WriteEnv 为环境变量名到取值；空 = 编辑时保留原值。
@@ -211,6 +213,10 @@ type ReferenceTo struct {
 type StackResource struct {
 	Address, Type, Provider, ExternalID string
 	UpdateTime                          time.Time
+	// DependsOn 状态里记下的依赖（不带下标的资源地址）；只供画依赖拓扑。
+	DependsOn []string
+	// CIID 资源管理里对应的登记（按云上标识对上的）；没有登记或没接资源管理为空。
+	CIID string
 }
 
 // StateVersion 状态版本的元数据（内容列 core 无权读取）。

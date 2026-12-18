@@ -122,6 +122,7 @@ func (s *StackService) GetProvisionStack(ctx context.Context, req *v1.GetProvisi
 	}
 	stack := toProtoStack(d.Stack)
 	stack.OpenDrifts = d.OpenDrifts.Attribute + d.OpenDrifts.Blocking + d.OpenDrifts.Suspected
+	stack.AccountAuditEnabled, stack.InventoryLinked = d.AccountAuditEnabled, d.InventoryLinked
 	return &v1.GetProvisionStackResponse{
 		Stack: stack, LatestRevision: toProtoRevision(d.Latest), References: toProtoReferences(d.References),
 		ReferencedBy: toProtoReferencesTo(d.ReferencedBy), StaleReferences: d.StaleReferences,
@@ -244,6 +245,7 @@ func (s *StackService) ListProvisionStackResources(ctx context.Context, req *v1.
 	for _, r := range items {
 		resp.Items = append(resp.Items, &v1.ProvisionStackResource{
 			Address: r.Address, Type: r.Type, Provider: r.Provider, ExternalId: r.ExternalID, UpdateTime: timestamppb.New(r.UpdateTime),
+			DependsOn: r.DependsOn, CmdbCiId: r.CIID,
 		})
 	}
 	return resp, nil

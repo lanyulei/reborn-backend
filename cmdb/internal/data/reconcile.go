@@ -9,6 +9,7 @@ import (
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
 	"github.com/lanyulei/reborn/backend/kit/dbx"
+	"github.com/lanyulei/reborn/backend/kit/eventbus/events"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -48,10 +49,20 @@ func (r *reconcileRepo) RetiredInRun(ctx context.Context, runID, source string, 
 // 动态字段名（人工字段、唯一字段）一律以 text[] 实参经 jsonb 运算符处理，无 SQL 拼接。
 type reconcileRepo struct {
 	data *Data
+	// stmtUpdate / updateArgs 本实例的对账更新语句及其尾参：平台接入了事件总线时用带 evt CTE 的那条（多两个参数），
+	// 属性有变化的同步资源各写一条变更事件。
+	stmtUpdate string
+	updateArgs []any
 }
 
 // NewReconcileRepo new a reconcileRepo.
-func NewReconcileRepo(data *Data) *reconcileRepo { return &reconcileRepo{data: data} }
+func NewReconcileRepo(data *Data, publishing Publishing) *reconcileRepo {
+	r := &reconcileRepo{data: data, stmtUpdate: stmtUpdate}
+	if publishing {
+		r.stmtUpdate, r.updateArgs = stmtUpdateEvent, []any{events.ProducerCore, events.TopicCmdbCISynced}
+	}
+	return r
+}
 
 // 历史的 create_time 用 clock_timestamp()（语句执行时刻）而非 now()（事务开始时刻）：同一次对账里
 // 先后写入同一资源的多条历史（如先重新激活、再被级联退役）时间严格递增，按时间倒序回放才正确。
@@ -125,7 +136,7 @@ WHERE s.run_id = $1 AND s.model_code = $2 AND c.model_code = $2 AND c.source = $
 //
 // ranked 把每行按规则展开（无规则时保留一行、键为空），key_rn 为该键在本批内的名次、
 // name_rk 为该名称的名次；changed 取每行最差的名次，全为 1 才写入。
-const stmtUpdate = `
+const stmtUpdateHead = `
 WITH ` + cteRules + `, s AS (
     SELECT external_id, name, attrs FROM cmdb_sync_staging WHERE run_id = $1 AND model_code = $2
 ), cand AS (
@@ -181,8 +192,31 @@ WITH ` + cteRules + `, s AS (
                 || CASE WHEN df.after_attrs IS NOT NULL THEN jsonb_build_object('attrs', df.after_attrs) ELSE '{}'::jsonb END),
         '', $3, $5, clock_timestamp()
     FROM diffs df
-)
+`
+
+// selectUpdated 关闭最后一个 CTE 并数一下更新了多少条。
+const selectUpdated = `)
 SELECT count(*) FROM upd`
+
+// stmtUpdateOutbox 平台接入了事件总线时接在语句主体后面、接在 selectUpdated 之前的 evt CTE：属性有变化的同步资源各写一条变更事件
+// （发件箱，与写入同一条语句；列序同 kit/eventbus.OutboxInsertSQL）。$11 / $12 = 生产者与主题（由 core 的 relay 代发，
+// 生产者记 core）。没接入总线时用不带它的 stmtUpdate：发件箱表随迁移 0197 建立，库还没迁移到时对账不受影响。
+const stmtUpdateOutbox = `), evt AS (
+    INSERT INTO ` + outboxTable + ` (id, producer, topic, key, trace_id, payload, event_time)
+    SELECT gen_random_uuid(), $11, $12, df.id::text, '',
+        jsonb_build_object('ciId', df.id::text, 'externalId', c.external_id,
+            'sourceId', substr($3::text, length('sync:') + 1)),
+        now()
+    FROM diffs df JOIN cmdb_ci c ON c.id = df.id
+    WHERE df.before_attrs IS NOT NULL
+`
+
+// stmtUpdate 变化的资源（名称 / 属性 / 状态）；stmtUpdateEvent 是同一条语句，末尾多一个写发件箱的 CTE。
+// 没接入总线时用 stmtUpdate：发件箱表随迁移 0197 建立，库还没迁移到时对账不受影响。
+const (
+	stmtUpdate      = stmtUpdateHead + selectUpdated
+	stmtUpdateEvent = stmtUpdateHead + stmtUpdateOutbox + selectUpdated
+)
 
 // stmtInsert 新资源：外部标识未命中、且名称 / 任一唯一规则不与现有资源或本批其它行冲突的行。
 // 键按实际写入的属性（去掉人工归属字段）计算。与 stmtUpdate 同样分两步：cand 先剔除被库中
@@ -396,8 +430,10 @@ func (r *reconcileRepo) ReconcileModel(ctx context.Context, p biz.ReconcileParam
 			return fmt.Errorf("touch matched: %w", err)
 		}
 		var updated int64
-		if err := tx.QueryRow(ctx, stmtUpdate, p.RunID, p.ModelCode, p.Source, manual, p.RunID,
-			cmdbcontract.CIStatusRetired, cmdbcontract.CIStatusActive, cmdbcontract.ActionTransition, cmdbcontract.ActionUpdate, syncOwned).Scan(&updated); err != nil {
+		updateArgs := make([]any, 0, 12)
+		updateArgs = append(updateArgs, p.RunID, p.ModelCode, p.Source, manual, p.RunID,
+			cmdbcontract.CIStatusRetired, cmdbcontract.CIStatusActive, cmdbcontract.ActionTransition, cmdbcontract.ActionUpdate, syncOwned)
+		if err := tx.QueryRow(ctx, r.stmtUpdate, append(updateArgs, r.updateArgs...)...).Scan(&updated); err != nil {
 			return fmt.Errorf("update changed: %w", err)
 		}
 		var created int64

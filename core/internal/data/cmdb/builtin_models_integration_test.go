@@ -13,6 +13,7 @@ import (
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
 	basedata "github.com/lanyulei/reborn/backend/core/internal/data"
 	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/provisioncontract"
 )
 
 // builtinModelCodes 迁移 0098 预置的内置模型。
@@ -34,6 +35,21 @@ func builtinSeed(t *testing.T, direction string) string {
 		t.Fatalf("read the built-in model migration: %v", err)
 	}
 	return string(raw)
+}
+
+// builtinLaterSeeds 内置模型的迁移（0098）之后又追加过内置内容的迁移原文：容器平台的两个模型（0179）、云资源模型
+// 的「云上标签」字段（0197）。验证内置内容时接在 0098 后面重放一遍——它们本来就都可以重复执行。
+func builtinLaterSeeds(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, file := range []string{"0179_cmdb_container_models.up.sql", "0197_provision_completion.up.sql"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", file))
+		if err != nil {
+			t.Fatalf("read the built-in model migration %s: %v", file, err)
+		}
+		out = append(out, string(raw))
+	}
+	return out
 }
 
 type builtinEnv struct {
@@ -239,12 +255,16 @@ func TestIntegration_BuiltinModelsKeepTheContracts(t *testing.T) {
 	e := newBuiltinEnv(t)
 	ctx := context.Background()
 	e.exec(builtinSeed(t, "up"))
+	for _, seed := range builtinLaterSeeds(t) {
+		e.exec(seed)
+	}
 
 	collected := map[string]map[string]any{
 		cmdbcontract.ModelCloudHost: {
 			"provider": cmdbcontract.ProviderAliyun, "instance_id": "i-bp1abc", "region": "cn-hangzhou", "zone": "cn-hangzhou-h",
 			"instance_type": "ecs.g7.large", "cpu_cores": 2, "memory_gb": 8, "os": "Alibaba Cloud Linux 3", "power_state": "Running",
 			"private_ip": "10.0.0.8", "public_ip": "47.96.1.2",
+			"cloud_tags": map[string]any{"team": "platform", provisioncontract.TagStack: "01a28657-e158-7933-aded-0aed1f9ec964"},
 		},
 		cmdbcontract.ModelPhysicalServer: {
 			"vendor": "Dell Inc.", "model": "PowerEdge R750", "serial_number": "SN0001", "cpu_cores": 64, "memory_gb": 512,
@@ -271,6 +291,17 @@ func TestIntegration_BuiltinModelsKeepTheContracts(t *testing.T) {
 		},
 		cmdbcontract.ModelCloudSecurityGroup: {
 			"provider": cmdbcontract.ProviderAliyun, "instance_id": "sg-1", "region": "cn-hangzhou",
+		},
+		// 容器平台采集源（控制面按周期生成快照）。
+		cmdbcontract.ModelContainerCluster: {
+			"cluster_id": "c-1", "cluster_name": "prod", "node_total": 3, "node_ready": 3, "access_mode": "direct",
+			"api_server": "https://10.2.0.1:6443", "k8s_version": "v1.31.4", "status": "online", "description": "生产集群",
+		},
+		cmdbcontract.ModelContainerNode: {
+			"cluster_id": "c-1", "cluster_name": "prod", "node_name": "node-1", "internal_ip": "10.2.0.11", "roles": "control-plane",
+			"status": "ready", "schedulable": false, "kubelet_version": "v1.31.4", "container_runtime": "containerd://1.7.22",
+			"os": "Ubuntu 24.04", "kernel": "6.8.0-45", "arch": "arm64", "cpu_cores": 8, "memory_gb": 32, "pod_capacity": 110,
+			"taints": "node-role.kubernetes.io/control-plane:NoSchedule", "created_at": "2026-12-01T08:00:00Z",
 		},
 	}
 	created := map[string]*biz.CI{}

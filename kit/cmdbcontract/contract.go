@@ -126,6 +126,10 @@ const (
 	PushMaxPendingMerges = 1000
 )
 
+// AttrCloudTags 云资源模型上「云上标签」字段的编码（迁移 0197；JSON 对象，键 → 值）：云采集把云厂商侧的资源标签
+// 写在这里。
+const AttrCloudTags = "cloud_tags"
+
 // PushPath 采集源的推送路径。
 func PushPath(sourceID string) string { return WebhookPath(sourceID) + PushPathSuffix }
 

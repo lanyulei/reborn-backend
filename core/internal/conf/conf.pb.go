@@ -243,9 +243,14 @@ type Provision struct {
 	CheckMaxQueued int32 `protobuf:"varint,13,opt,name=check_max_queued,json=checkMaxQueued,proto3" json:"check_max_queued,omitempty"`
 	// orphan_grace 孤儿资源的宽限期：审计日志里平台身份创建的资源，在所属运行结束后过了这么久仍不在栈的状态里，
 	// 才登记为孤儿资源。缺省 30m，范围 1 分钟到 24 小时。
-	OrphanGrace   *durationpb.Duration `protobuf:"bytes,14,opt,name=orphan_grace,json=orphanGrace,proto3" json:"orphan_grace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OrphanGrace *durationpb.Duration `protobuf:"bytes,14,opt,name=orphan_grace,json=orphanGrace,proto3" json:"orphan_grace,omitempty"`
+	// require_audit 为 true 时，新建栈与提交计划类运行都要求栈所用的云账号已接入操作审计日志；缺省 false（只提示）。
+	RequireAudit bool `protobuf:"varint,15,opt,name=require_audit,json=requireAudit,proto3" json:"require_audit,omitempty"`
+	// inventory_fallback_off 为 true 时关掉登记兜底：没有关联云采集源的云账号，其栈管着的资源不再由资源编排写进
+	// 资源管理的推送型采集源；缺省 false（开着）。
+	InventoryFallbackOff bool `protobuf:"varint,16,opt,name=inventory_fallback_off,json=inventoryFallbackOff,proto3" json:"inventory_fallback_off,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Provision) Reset() {
@@ -374,6 +379,20 @@ func (x *Provision) GetOrphanGrace() *durationpb.Duration {
 		return x.OrphanGrace
 	}
 	return nil
+}
+
+func (x *Provision) GetRequireAudit() bool {
+	if x != nil {
+		return x.RequireAudit
+	}
+	return false
+}
+
+func (x *Provision) GetInventoryFallbackOff() bool {
+	if x != nil {
+		return x.InventoryFallbackOff
+	}
+	return false
 }
 
 // Cmdb 资源管理域配置；整段可省略。
@@ -2209,7 +2228,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	".conf.CostR\x04cost\x12\x1e\n" +
 	"\x04cmdb\x18\x10 \x01(\v2\n" +
 	".conf.CmdbR\x04cmdb\x12-\n" +
-	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\xaa\x05\n" +
+	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\x85\x06\n" +
 	"\tProvision\x124\n" +
 	"\bplan_ttl\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\aplanTtl\x128\n" +
 	"\n" +
@@ -2228,7 +2247,9 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x0etaggable_types\x18\v \x03(\tR\rtaggableTypes\x12@\n" +
 	"\x0echeck_interval\x18\f \x01(\v2\x19.google.protobuf.DurationR\rcheckInterval\x12(\n" +
 	"\x10check_max_queued\x18\r \x01(\x05R\x0echeckMaxQueued\x12<\n" +
-	"\forphan_grace\x18\x0e \x01(\v2\x19.google.protobuf.DurationR\vorphanGrace\"%\n" +
+	"\forphan_grace\x18\x0e \x01(\v2\x19.google.protobuf.DurationR\vorphanGrace\x12#\n" +
+	"\rrequire_audit\x18\x0f \x01(\bR\frequireAudit\x124\n" +
+	"\x16inventory_fallback_off\x18\x10 \x01(\bR\x14inventoryFallbackOff\"%\n" +
 	"\x04Cmdb\x12\x1d\n" +
 	"\n" +
 	"env_strict\x18\x01 \x01(\bR\tenvStrict\"H\n" +

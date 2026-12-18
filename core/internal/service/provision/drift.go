@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 
 	v1 "github.com/lanyulei/reborn/backend/core/api/provision/v1"
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
@@ -28,7 +29,20 @@ func toProtoDrift(d *biz.Drift) *v1.ProvisionDrift {
 		Attributes: d.Attributes, Detail: string(d.Detail), RunId: d.RunID, SeenCount: d.SeenCount,
 		FirstTime: timestamppb.New(d.FirstTime), LastTime: timestamppb.New(d.LastTime), Resolution: d.Resolution,
 		ResolutionId: d.ResolutionID, ResolveUser: d.ResolveUser, ResolveNote: d.ResolveNote, ResolveTime: protoTime(d.ResolveTime),
+		AdoptValues: jsonObjectText(d.AdoptValues), AdoptBlocker: d.AdoptBlocker,
 	}
+}
+
+// jsonObjectText 变量名到 JSON 值的映射编成对象文本；空映射为 "{}"。
+func jsonObjectText(m map[string]json.RawMessage) string {
+	if len(m) == 0 {
+		return "{}"
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
 }
 
 func toProtoResolution(r *biz.Resolution) *v1.ProvisionDriftResolution {
@@ -37,6 +51,7 @@ func toProtoResolution(r *biz.Resolution) *v1.ProvisionDriftResolution {
 		Waivers: make([]*v1.ProvisionWaiverGroup, 0, len(r.Waivers)), Reason: r.Reason, FailReason: r.FailReason,
 		RequestUser: r.RequestUser, ReviewUser: r.ReviewUser, ReviewNote: r.ReviewNote, ReviewTime: protoTime(r.ReviewTime),
 		RunId: r.RunID, PlanId: r.PlanID, CreateTime: timestamppb.New(r.CreateTime), DoneTime: protoTime(r.DoneTime),
+		Variables: jsonObjectText(r.Variables), RevisionId: r.RevisionID,
 	}
 	for _, w := range r.Waivers {
 		out.Waivers = append(out.Waivers, &v1.ProvisionWaiverGroup{Address: w.Address, Attributes: w.Attributes})

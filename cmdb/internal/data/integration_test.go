@@ -114,7 +114,7 @@ func countHistory(t *testing.T, d *Data, ciID, action string) int {
 func TestIntegration_ReconcileLifecycle(t *testing.T) {
 	d := newIntegrationData(t)
 	ctx := context.Background()
-	staging, reconcile, meta := NewStagingRepo(d), NewReconcileRepo(d), NewMetaRepo(d)
+	staging, reconcile, meta := NewStagingRepo(d), NewReconcileRepo(d, false), NewMetaRepo(d)
 	srcID := insertSource(t, d, 0, true, time.Now())
 	source := cmdbcontract.SourceOf(srcID)
 	params := func(runID, model string, skip bool) biz.ReconcileParams {

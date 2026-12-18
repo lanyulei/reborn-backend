@@ -35,6 +35,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(biz.OperationDictionary), new(*operationRepo)),
 	// 接口在消费侧（biz）定义，实现在本包绑定。
 	wire.Bind(new(biz.UserReader), new(*userRepo)),
+	wire.Bind(new(biz.MfaUserSource), new(*userRepo)),
 	wire.Bind(new(biz.UserWriter), new(*userRepo)),
 	wire.Bind(new(biz.PresetPasswordReader), new(*userRepo)),
 	wire.Bind(new(biz.RoleReader), new(*roleRepo)),

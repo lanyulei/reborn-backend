@@ -39,7 +39,7 @@ func reconcileRound(t *testing.T, d *Data, model, source string, rows []*biz.Res
 	if err := staging.Append(ctx, runID, rows); err != nil {
 		t.Fatal(err)
 	}
-	c, _, err := NewReconcileRepo(d).ReconcileModel(ctx, ownerParams(t, d, runID, model, source))
+	c, _, err := NewReconcileRepo(d, false).ReconcileModel(ctx, ownerParams(t, d, runID, model, source))
 	if err != nil {
 		t.Fatalf("reconcile %s: %v", model, err)
 	}
@@ -253,7 +253,7 @@ func TestIntegration_ReconcileKeepScope(t *testing.T) {
 		}
 		p := ownerParams(t, d, runID, model, source)
 		p.KeepScopeAttr, p.KeepScopeValues = "region", keep
-		c, _, err := NewReconcileRepo(d).ReconcileModel(ctx, p)
+		c, _, err := NewReconcileRepo(d, false).ReconcileModel(ctx, p)
 		if err != nil {
 			t.Fatalf("reconcile: %v", err)
 		}
@@ -297,7 +297,7 @@ func TestIntegration_HasActiveScoped(t *testing.T) {
 	reconcileRound(t, d, "cloud_host", source, []*biz.Resource{
 		{ModelCode: "cloud_host", ExternalID: "i-1", Name: "i-1", Attrs: map[string]any{"instance_id": "i-1", "region": "cn-hangzhou"}},
 	})
-	repo := NewReconcileRepo(d)
+	repo := NewReconcileRepo(d, false)
 	for region, want := range map[string]bool{"cn-hangzhou": true, "cn-beijing": false} {
 		got, err := repo.HasActiveScoped(ctx, "cloud_host", source, "region", region)
 		if err != nil || got != want {

@@ -201,6 +201,40 @@ func TestParseDrift(t *testing.T) {
 	if len(view.drift.Outputs) != 0 {
 		t.Fatalf("drift must not carry outputs: %+v", view.drift.Outputs)
 	}
+	// 根模块里的资源带上「属性由哪个变量赋值」：input 整个取自 var.secret；计划变更里不带。
+	if !changed.ConfigKnown || changed.Config["input"] != "secret" {
+		t.Fatalf("config of sens = known %v %v", changed.ConfigKnown, changed.Config)
+	}
+	// 模板里已没有的资源（del）读不出声明：ConfigKnown 为假。
+	if gone.ConfigKnown || gone.Config != nil {
+		t.Fatalf("config of del = %+v", gone)
+	}
+	for _, rc := range view.changes.Resources {
+		if rc.ConfigKnown || rc.Config != nil {
+			t.Fatalf("plan changes must not carry config: %+v", rc)
+		}
+	}
+}
+
+func TestExpressionVariable(t *testing.T) {
+	cases := map[string]string{
+		`{"references":["var.size"]}`:                                   "size",
+		`{"references":["var.tags","var.tags"]}`:                        "",
+		`{"references":["var.m.k","var.m"]}`:                            "",
+		`{"references":["terraform_data.x.output","terraform_data.x"]}`: "",
+		`{"constant_value":"r"}`:                                        "",
+		`[{"a":{"references":["var.x"]}}]`:                              "",
+		`{"references":["count.index"]}`:                                "",
+		``:                                                              "",
+	}
+	for raw, want := range cases {
+		if got := tofuExpressionVariable([]byte(raw)); got != want {
+			t.Errorf("%s: got %q want %q", raw, got, want)
+		}
+	}
+	if tofuConfigAddress(`alicloud_instance.web["a[1]"]`) != "alicloud_instance.web" || tofuConfigAddress("x.y[0]"+deposedMark+"abcd)") != "x.y" {
+		t.Fatal("config address must drop the index and the deposed mark")
+	}
 }
 
 // 仅输出值不同不算差异。

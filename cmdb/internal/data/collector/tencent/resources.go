@@ -71,6 +71,8 @@ var hostListing = listing[instance]{
 
 // 云数据库：云数据库 MySQL DescribeDBInstances。
 type dbInstance struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags    attrs.Tags `json:"TagList"`
 	ID      string     `json:"InstanceId"`
 	Name    string     `json:"InstanceName"`
 	Status  *attrs.Int `json:"Status"` // 0 创建中 / 1 运行中 / 4 隔离中 / 5 已隔离
@@ -109,6 +111,7 @@ var databaseListing = listing[dbInstance]{
 	},
 	convert: func(in *dbInstance, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderTencent, "instance_id": in.ID, "region": region, "db_type": "mysql"}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("zone", in.Zone)
 		a.Str("engine_version", in.Version)
 		if in.Status != nil {
@@ -180,6 +183,8 @@ func archType(role int, deviceType string) string {
 
 // 云硬盘：CBS DescribeDisks。
 type disk struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags               attrs.Tags `json:"Tags"`
 	ID                 string     `json:"DiskId"`
 	Name               string     `json:"DiskName"`
 	Usage              string     `json:"DiskUsage"` // SYSTEM_DISK / DATA_DISK
@@ -214,6 +219,7 @@ var diskListing = listing[disk]{
 			"provider": cmdbcontract.ProviderTencent, "instance_id": in.ID, "region": region,
 			"encrypted": bool(in.Encrypt), "delete_with_instance": bool(in.DeleteWithInstance),
 		}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("zone", in.Placement.Zone)
 		switch in.Usage {
 		case "SYSTEM_DISK":
@@ -237,6 +243,8 @@ var diskListing = listing[disk]{
 
 // 专有网络：VPC DescribeVpcs（腾讯云叫私有网络）。
 type vpcItem struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags        attrs.Tags `json:"TagSet"`
 	ID          string     `json:"VpcId"`
 	Name        string     `json:"VpcName"`
 	CIDR        string     `json:"CidrBlock"`
@@ -259,6 +267,7 @@ var vpcListing = listing[vpcItem]{
 	},
 	convert: func(in *vpcItem, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderTencent, "instance_id": in.ID, "region": region, "is_default": bool(in.IsDefault)}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("cidr", in.CIDR)
 		a.Str("ipv6_cidr", in.IPv6CIDR)
 		a.Time("created_at", in.CreatedTime, beijing, timeLayouts...)
@@ -268,6 +277,8 @@ var vpcListing = listing[vpcItem]{
 
 // 子网：VPC DescribeSubnets。
 type subnet struct {
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags         attrs.Tags `json:"TagSet"`
 	ID           string     `json:"SubnetId"`
 	Name         string     `json:"SubnetName"`
 	VpcID        string     `json:"VpcId"`
@@ -296,6 +307,7 @@ var subnetListing = listing[subnet]{
 			"provider": cmdbcontract.ProviderTencent, "instance_id": in.ID, "region": region,
 			"is_default": bool(in.IsDefault), "available_ips": max(int(in.AvailableIPs), 0),
 		}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("zone", in.Zone)
 		a.Str("vpc_id", in.VpcID)
 		a.Str("cidr", in.CIDR)
@@ -361,17 +373,19 @@ func chargeType(v string) string {
 
 // 弹性公网 IP：VPC DescribeAddresses。
 type address struct {
-	ID                 string    `json:"AddressId"`
-	Name               string    `json:"AddressName"`
-	IP                 string    `json:"AddressIp"`
-	Status             string    `json:"AddressStatus"`
-	Bandwidth          attrs.Int `json:"Bandwidth"`
-	ISP                string    `json:"InternetServiceProvider"`
-	InternetChargeType string    `json:"InternetChargeType"` // BANDWIDTH_PREPAID_BY_MONTH / TRAFFIC_POSTPAID_BY_HOUR / BANDWIDTH_PACKAGE …
-	InstanceType       string    `json:"InstanceType"`
-	InstanceID         string    `json:"InstanceId"`
-	CreatedTime        string    `json:"CreatedTime"`
-	Deadline           string    `json:"DeadlineDate"`
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags               attrs.Tags `json:"TagSet"`
+	ID                 string     `json:"AddressId"`
+	Name               string     `json:"AddressName"`
+	IP                 string     `json:"AddressIp"`
+	Status             string     `json:"AddressStatus"`
+	Bandwidth          attrs.Int  `json:"Bandwidth"`
+	ISP                string     `json:"InternetServiceProvider"`
+	InternetChargeType string     `json:"InternetChargeType"` // BANDWIDTH_PREPAID_BY_MONTH / TRAFFIC_POSTPAID_BY_HOUR / BANDWIDTH_PACKAGE …
+	InstanceType       string     `json:"InstanceType"`
+	InstanceID         string     `json:"InstanceId"`
+	CreatedTime        string     `json:"CreatedTime"`
+	Deadline           string     `json:"DeadlineDate"`
 }
 
 var eipListing = listing[address]{
@@ -388,6 +402,7 @@ var eipListing = listing[address]{
 	},
 	convert: func(in *address, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderTencent, "instance_id": in.ID, "region": region}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Str("ip_address", in.IP)
 		a.Int("bandwidth_mbps", int(in.Bandwidth))
 		a.Str("isp", in.ISP)
@@ -416,9 +431,11 @@ var eipListing = listing[address]{
 
 // 安全组：VPC DescribeSecurityGroups（只有概要；规则明细要逐个安全组再查一次，未采集）。腾讯云的安全组不属于某个私有网络。
 type securityGroup struct {
-	ID          string `json:"SecurityGroupId"`
-	Name        string `json:"SecurityGroupName"`
-	CreatedTime string `json:"CreatedTime"`
+	// Tags 云上标签（各产品返回的形状不一，宽松解码）。
+	Tags        attrs.Tags `json:"TagSet"`
+	ID          string     `json:"SecurityGroupId"`
+	Name        string     `json:"SecurityGroupName"`
+	CreatedTime string     `json:"CreatedTime"`
 }
 
 var securityGroupListing = listing[securityGroup]{
@@ -435,6 +452,7 @@ var securityGroupListing = listing[securityGroup]{
 	},
 	convert: func(in *securityGroup, region string) *biz.Resource {
 		a := attrs.Map{"provider": cmdbcontract.ProviderTencent, "instance_id": in.ID, "region": region}
+		a.Tags(cmdbcontract.AttrCloudTags, in.Tags)
 		a.Time("created_at", in.CreatedTime, beijing, timeLayouts...)
 		return &biz.Resource{ModelCode: cmdbcontract.ModelCloudSecurityGroup, ExternalID: in.ID, Name: firstNonEmpty(in.Name, in.ID), Attrs: a}
 	},

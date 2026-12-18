@@ -1,6 +1,10 @@
 package biz
 
-import "context"
+import (
+	"context"
+
+	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+)
 
 // ExternalCI 按外部标识查到的资源（只带关联方用得上的几项）。
 type ExternalCI struct {
@@ -46,4 +50,23 @@ type CloudAsset struct {
 // 后台处理用。afterID 为空从头开始；返回按 ID 升序的至多 limit 条。
 type CloudAssetIndex interface {
 	ListCloudAssets(ctx context.Context, models []string, afterID string, limit int) ([]CloudAsset, error)
+}
+
+// TaggedCI 一个带资源编排栈标签的同步资源。
+type TaggedCI struct {
+	ID, ModelCode, Name, ExternalID string
+	// StackID 栈标签的取值（资源编排给它管理的资源打的标签，值为栈 ID；取自云上，不可信，使用方自行核对）。
+	StackID string
+}
+
+// StackTagIndex 按采集源遍历「云上标签（cloud_tags）里带资源编排栈标签」的在用同步资源（未删除、未退役），
+// 主键游标，不做数据范围过滤——只给平台自己的后台处理用（资源编排据此找带着栈标签却不在状态里的资源）。
+type StackTagIndex interface {
+	// ListStackTagged source 为 cmdb_ci.source 的取值（sync:<采集源 ID>）；afterID 为空从头开始；按 ID 升序至多 limit 条。
+	ListStackTagged(ctx context.Context, source, afterID string, limit int) ([]TaggedCI, error)
+}
+
+// MergeSnapshotStore 增量快照的写入（cmdb_sync_push，mode = merge）：只更新 / 新建列出的资源，不作废别的快照。
+type MergeSnapshotStore interface {
+	StoreMergeSnapshot(ctx context.Context, sourceID string, resources []cmdbcontract.PluginResource) error
 }

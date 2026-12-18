@@ -24,7 +24,7 @@ func main() {
 		return bootstrap.Plan{
 			DSN: bc.GetData().GetDatabase().GetSource(),
 			Servers: func(logger *slog.Logger) ([]transport.Server, func(), error) {
-				return wireApp(bc.Server, bc.Data, bc.Sync, bc.Notify, bc.Plugin, bc.Outbound, logger)
+				return wireApp(bc.Server, bc.Data, bc.Sync, bc.Notify, bc.Plugin, bc.Outbound, bc.Bus, logger)
 			},
 		}, nil
 	})

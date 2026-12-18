@@ -322,6 +322,22 @@ type ResourceChange struct {
 	Before  json.RawMessage `json:"before,omitempty"`
 	After   json.RawMessage `json:"after,omitempty"`
 	Unknown []string        `json:"unknown,omitempty"`
+	// ConfigKnown / Config 只在差异（只读核对读到的实际与状态的差异）里出现：节点从模板的配置里读出这个资源
+	// 声明了哪些顶层属性、各由哪个变量赋值（Config 的键是属性名，值是变量名；声明了但不是整个取自一个变量——
+	// 字面量、表达式、嵌套块——为空串）。只有根模块里的资源能读出来（ConfigKnown 为真）；子模块里的资源读不出
+	// （变量经模块入参转手），ConfigKnown 为假、Config 为空。core 据此判断「采纳」能不能把实际值写回变量。
+	ConfigKnown bool              `json:"config_known,omitempty"`
+	Config      map[string]string `json:"config,omitempty"`
+}
+
+// ConfigVariable 属性 attr 在模板里是否整个取自一个变量：是则返回变量名。declared 报告模板是否声明了这个属性
+// （没声明的属性只存在于状态与实际里，采纳时只更新状态即可）。ConfigKnown 为假时一律 ("", false)。
+func (rc *ResourceChange) ConfigVariable(attr string) (variable string, declared bool) {
+	if !rc.ConfigKnown {
+		return "", false
+	}
+	v, ok := rc.Config[attr]
+	return v, ok
 }
 
 // OutputChange 一个输出值的变化。

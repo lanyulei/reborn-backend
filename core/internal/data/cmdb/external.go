@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/cmdb"
+	"github.com/lanyulei/reborn/backend/kit/cmdbcontract"
+	"github.com/lanyulei/reborn/backend/kit/provisioncontract"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -65,6 +67,36 @@ func (r *ciRepo) ListCloudAssets(ctx context.Context, models []string, afterID s
 	})
 	if err != nil {
 		return nil, fmt.Errorf("scan cloud asset: %w", err)
+	}
+	return out, nil
+}
+
+var _ biz.StackTagIndex = (*ciRepo)(nil)
+
+// stackTagExpr 资源上栈标签的取值表达式：键是契约常量（不是外部输入），写成字面量才能用上表达式索引
+// idx_cmdb_ci_stack_tag（迁移 0197，表达式须与这里逐字一致）。
+const stackTagExpr = `(c.attrs -> '` + cmdbcontract.AttrCloudTags + `' ->> '` + provisioncontract.TagStack + `')`
+
+// ListStackTagged implements biz.StackTagIndex.
+func (r *ciRepo) ListStackTagged(ctx context.Context, source, afterID string, limit int) ([]biz.TaggedCI, error) {
+	if source == "" || limit <= 0 {
+		return nil, nil
+	}
+	rows, err := r.data.Pool.Query(ctx,
+		`SELECT c.id::text, c.model_code, c.name, c.external_id, `+stackTagExpr+`
+		   FROM cmdb_ci c
+		  WHERE `+stackTagExpr+` IS NOT NULL AND c.source = $1 AND c.delete_time IS NULL AND c.status <> $4
+		    AND c.external_id <> '' AND ($2::text = '' OR c.id > NULLIF($2::text, '')::uuid)
+		  ORDER BY c.id LIMIT $3`, source, afterID, limit, biz.CIStatusRetired)
+	if err != nil {
+		return nil, fmt.Errorf("list stack-tagged cis: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (biz.TaggedCI, error) {
+		var c biz.TaggedCI
+		return c, row.Scan(&c.ID, &c.ModelCode, &c.Name, &c.ExternalID, &c.StackID)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan stack-tagged ci: %w", err)
 	}
 	return out, nil
 }

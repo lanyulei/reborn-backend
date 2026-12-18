@@ -350,6 +350,8 @@ type ProgressRepo interface {
 	Report(ctx context.Context, runID string, decide func(cur RunState) (*ReportMutation, error)) error
 	// Finish 落库结束并释放栈锁；decide 返回 nil 变更表示空操作（重复的结束请求）。
 	Finish(ctx context.Context, runID string, decide func(cur RunState) (*FinishMutation, error)) error
+	// Peek 不加锁地读一次运行的现状（派发前复核租约用）。运行不存在返回 ErrNotFound。
+	Peek(ctx context.Context, runID string) (RunState, error)
 }
 
 // ---------------------------------------------------------------------------
@@ -388,6 +390,8 @@ type StateResource struct {
 	Type       string
 	Provider   string
 	ExternalID string
+	// DependsOn 依赖的资源（不带下标的地址）；只供栈详情画依赖拓扑。
+	DependsOn []string
 }
 
 // NewVersion 要写入的一个状态版本。

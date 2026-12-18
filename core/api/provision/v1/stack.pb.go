@@ -371,9 +371,15 @@ type ProvisionStack struct {
 	// check_request_time 有事件请求了只读核对而尚未提交时的请求时间；没有为空。
 	CheckRequestTime *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=check_request_time,json=checkRequestTime,proto3" json:"check_request_time,omitempty"`
 	// open_drifts 栈上待处理的漂移项数（核对读到的差异 + 外部写操作 + 孤儿资源，含疑似项）；仅 GetProvisionStack 返回。
-	OpenDrifts    int32 `protobuf:"varint,31,opt,name=open_drifts,json=openDrifts,proto3" json:"open_drifts,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OpenDrifts int32 `protobuf:"varint,31,opt,name=open_drifts,json=openDrifts,proto3" json:"open_drifts,omitempty"`
+	// account_audit_enabled 栈所用的云账号是否接入了操作审计日志；没接时受管资源上的外部写操作与孤儿资源发现不了。
+	// 仅 GetProvisionStack 返回。
+	AccountAuditEnabled bool `protobuf:"varint,32,opt,name=account_audit_enabled,json=accountAuditEnabled,proto3" json:"account_audit_enabled,omitempty"`
+	// inventory_linked 云账号是否关联了资源管理的云采集源；没关联时栈的资源由资源编排以推送型采集源登记（只有标识、
+	// 类型、地域）。仅 GetProvisionStack 返回。
+	InventoryLinked bool `protobuf:"varint,33,opt,name=inventory_linked,json=inventoryLinked,proto3" json:"inventory_linked,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ProvisionStack) Reset() {
@@ -621,6 +627,20 @@ func (x *ProvisionStack) GetOpenDrifts() int32 {
 		return x.OpenDrifts
 	}
 	return 0
+}
+
+func (x *ProvisionStack) GetAccountAuditEnabled() bool {
+	if x != nil {
+		return x.AccountAuditEnabled
+	}
+	return false
+}
+
+func (x *ProvisionStack) GetInventoryLinked() bool {
+	if x != nil {
+		return x.InventoryLinked
+	}
+	return false
 }
 
 // ListProvisionStacksRequest 分页查询栈请求。
@@ -1751,7 +1771,12 @@ type ProvisionStackResource struct {
 	// external_id 云上的资源标识；没有则为空。
 	ExternalId string `protobuf:"bytes,4,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
 	// update_time 写入时间。
-	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	// depends_on 状态里记下的依赖：不带下标的资源地址（一个地址可对应多个实例），至多 64 条；用于画依赖拓扑。
+	DependsOn []string `protobuf:"bytes,6,rep,name=depends_on,json=dependsOn,proto3" json:"depends_on,omitempty"`
+	// cmdb_ci_id 资源管理里对应的登记（按云上标识对上的资源 ID）；没有登记、资源没有云上标识或没有接资源管理为空——
+	// 为空且有云上标识时提示补采集。
+	CmdbCiId      string `protobuf:"bytes,7,opt,name=cmdb_ci_id,json=cmdbCiId,proto3" json:"cmdb_ci_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1819,6 +1844,20 @@ func (x *ProvisionStackResource) GetUpdateTime() *timestamppb.Timestamp {
 		return x.UpdateTime
 	}
 	return nil
+}
+
+func (x *ProvisionStackResource) GetDependsOn() []string {
+	if x != nil {
+		return x.DependsOn
+	}
+	return nil
+}
+
+func (x *ProvisionStackResource) GetCmdbCiId() string {
+	if x != nil {
+		return x.CmdbCiId
+	}
+	return ""
 }
 
 // ListProvisionStackResourcesRequest 查询栈资源请求。
@@ -3216,7 +3255,7 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"createUser\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9d\t\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xfc\t\n" +
 	"\x0eProvisionStack\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -3259,7 +3298,9 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\fproject_name\x18\x1d \x01(\tR\vprojectName\x12H\n" +
 	"\x12check_request_time\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\x10checkRequestTime\x12\x1f\n" +
 	"\vopen_drifts\x18\x1f \x01(\x05R\n" +
-	"openDrifts\"\xd5\x03\n" +
+	"openDrifts\x122\n" +
+	"\x15account_audit_enabled\x18  \x01(\bR\x13accountAuditEnabled\x12)\n" +
+	"\x10inventory_linked\x18! \x01(\bR\x0finventoryLinked\"\xd5\x03\n" +
 	"\x1aListProvisionStacksRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +
@@ -3375,7 +3416,7 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\x1eSetProvisionReferencesResponse\x12@\n" +
 	"\n" +
 	"references\x18\x01 \x03(\v2 .provision.v1.ProvisionReferenceR\n" +
-	"references\"\xc0\x01\n" +
+	"references\"\xfd\x01\n" +
 	"\x16ProvisionStackResource\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
@@ -3383,7 +3424,11 @@ const file_provision_v1_stack_proto_rawDesc = "" +
 	"\vexternal_id\x18\x04 \x01(\tR\n" +
 	"externalId\x12;\n" +
 	"\vupdate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"\xc3\x01\n" +
+	"updateTime\x12\x1d\n" +
+	"\n" +
+	"depends_on\x18\x06 \x03(\tR\tdependsOn\x12\x1c\n" +
+	"\n" +
+	"cmdb_ci_id\x18\a \x01(\tR\bcmdbCiId\"\xc3\x01\n" +
 	"\"ListProvisionStackResourcesRequest\x12#\n" +
 	"\bstack_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\astackId\x12\x1b\n" +
 	"\x04page\x18\x02 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
