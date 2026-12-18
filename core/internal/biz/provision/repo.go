@@ -37,9 +37,17 @@ type AccountRepo interface {
 	AuditEnabledShared(ctx context.Context, tx txrun.Tx, id string) (bool, error)
 }
 
+// TemplateFilter 模板列表的筛选。
+type TemplateFilter struct {
+	Keyword, Layer, Category string
+	// BuiltinOnly 只列内置的；EnabledOnly 只列启用的（服务目录与申请表单只给人看能用的）。
+	BuiltinOnly, EnabledOnly bool
+	Page, PageSize           int64
+}
+
 // TemplateRepo 模板仓储。
 type TemplateRepo interface {
-	List(ctx context.Context, keyword, layer string, page, pageSize int64) ([]*Template, int64, error)
+	List(ctx context.Context, f TemplateFilter) ([]*Template, int64, error)
 	Get(ctx context.Context, id string) (*Template, error)
 	Create(ctx context.Context, tx txrun.Tx, t *Template, actor string) error
 	Update(ctx context.Context, tx txrun.Tx, t *Template, expectVersion int32, actor string) error
@@ -47,13 +55,19 @@ type TemplateRepo interface {
 	Delete(ctx context.Context, tx txrun.Tx, id, actor string) error
 }
 
-// TemplateVersionRepo 模板版本仓储（只增不改不删）。
+// TemplateVersionRepo 模板版本仓储（文件与定义只增不改不删；校验结果与估价规则除外）。
 type TemplateVersionRepo interface {
 	// Create 对模板行加共享锁（与删除互斥）；标签重复返回 ErrNameExists，模板不存在返回 ErrNotFound。
 	Create(ctx context.Context, tx txrun.Tx, v *TemplateVersion, actor string) error
 	// List 不含文件内容，新的在前。
 	List(ctx context.Context, templateID string, page, pageSize int64) ([]*TemplateVersion, int64, error)
 	Get(ctx context.Context, id string) (*TemplateVersion, error)
+	// StartValidation 把版本标为校验中并记下运行；已有校验在进行返回 false（不重复校验）。
+	StartValidation(ctx context.Context, tx txrun.Tx, versionID, runID string) (bool, error)
+	// FinishValidation 记下校验结果：仅当版本记的校验运行正是这一条（后发起的校验不被先结束的覆盖）。
+	FinishValidation(ctx context.Context, tx txrun.Tx, versionID, runID, status string, report []pc.Diagnostic) error
+	// SavePricing 覆盖估价规则（模板维护者随时可以改价，不必登记新版本）；调用方已持有模板行锁。
+	SavePricing(ctx context.Context, tx txrun.Tx, versionID string, p *pc.Pricing) error
 }
 
 // StackRepo 栈仓储。
@@ -62,6 +76,10 @@ type StackRepo interface {
 	Get(ctx context.Context, id string) (*Stack, error)
 	// Lock 对未删除的栈行加排它锁并读出（FenceWait 按数据库时钟算出）。栈的全部状态机写入都先经它串行化。
 	Lock(ctx context.Context, tx txrun.Tx, id string) (*Stack, error)
+	// LockNoWait 同 Lock，但栈行此刻被别的事务锁着时不等待：返回 StackLocked 构造的错误（IsStackLocked 可辨认）。
+	// 已持有一个栈行锁、还要锁第二个栈时用它（拆分 / 合并的推进）：不按标识顺序加锁也不会互相等待成环。
+	// 拿不到锁时这个事务已不可用，调用方必须整体回滚、稍后重试。
+	LockNoWait(ctx context.Context, tx txrun.Tx, id string) (*Stack, error)
 	// Create 对模板行、云账号行加共享锁（与它们的删除互斥）后插入；名称重复返回 ErrNameExists。
 	Create(ctx context.Context, tx txrun.Tx, s *Stack, actor string) error
 	// UpdateMeta 写说明、负责人、环境、档位、禁止销毁开关与 protect_off_user；调用方已 Lock 并校验版本。
@@ -95,10 +113,16 @@ type StackRepo interface {
 	// 不动 version：这是后台簿记，不该让正在编辑栈的人撞上版本冲突。
 	TouchCheck(ctx context.Context, tx txrun.Tx, id string, submitted bool) error
 	// OwnerOf 云上标识为 externalID 的资源在哪个未删除的栈的状态里、地址是什么；没有返回空串。sourceID 非空时，
-	// 云账号关联了别的采集源的栈不算（不同云账号下恰好相同的标识）。
+	// 只认栈所用云账号当前登记资源的那个采集源（关联了云采集源就是它，否则是兜底采集源），别的采集源不算。
 	OwnerOf(ctx context.Context, externalID, sourceID string) (stackID, address string, err error)
 	// RequestCheck 请求对栈做一次只读核对（已有请求时保留较早的时间）。不动 version。
 	RequestCheck(ctx context.Context, tx txrun.Tx, id, cause string) error
+	// AddressInstances 栈状态里某个地址上的实例地址（升序）：给出实例地址时是它自己（在状态里才返回），
+	// 给出配置地址时是它的全部实例。登记状态操作前核对「在不在状态里」用。
+	AddressInstances(ctx context.Context, stackID, address string) ([]string, error)
+	// AccountRegions 某个云账号下未删除的栈所在的不同地域（升序），至多 limit 个。实时候选项在没给地域时用它
+	// 推断：恰好一个才用。
+	AccountRegions(ctx context.Context, accountID string, limit int) ([]string, error)
 }
 
 // RevisionRepo 修订仓储（只增不改）。
@@ -226,6 +250,8 @@ type PendingStateRepo interface {
 	Get(ctx context.Context, id string) (*PendingState, error)
 	// Review 条件更新：仅当仍是待审核。返回是否生效。
 	Review(ctx context.Context, tx txrun.Tx, id, status, user, note string) (bool, error)
+	// HasOpen 栈上是否有待审核的未采纳状态（调用方已持有栈行锁）。
+	HasOpen(ctx context.Context, tx txrun.Tx, stackID string) (bool, error)
 }
 
 // RunnerRepo 执行节点仓储（心跳列归引擎，不在此写）。

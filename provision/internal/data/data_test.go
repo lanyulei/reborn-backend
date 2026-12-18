@@ -1,6 +1,11 @@
 package data
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
@@ -51,7 +56,7 @@ func TestSQLHelpers(t *testing.T) {
 	if got := quote("it's"); got != "'it''s'" {
 		t.Fatalf("quote = %s", got)
 	}
-	if got := runKinds(provisioncontract.RunWritesState); len(got) != 2 || got[0] != provisioncontract.RunApply || got[1] != provisioncontract.RunSync {
+	if got := runKinds(provisioncontract.RunWritesState); !slices.Equal(got, []string{provisioncontract.RunApply, provisioncontract.RunSync, provisioncontract.RunDetach}) {
 		t.Fatalf("state-writing kinds = %v", got)
 	}
 	if got := runKinds(provisioncontract.RunWritesCloud); len(got) != 1 || got[0] != provisioncontract.RunApply {
@@ -59,5 +64,43 @@ func TestSQLHelpers(t *testing.T) {
 	}
 	if got := runKinds(func(string) bool { return false }); got == nil || len(got) != 0 {
 		t.Fatalf("no kinds must be an empty (non-nil) array argument: %#v", got)
+	}
+}
+
+// TestAllRunKindsMatchContract 本包列的运行类型与契约一致：读契约源码里的字符串常量，凡是 ValidRunKind 认的
+// 都必须在 allRunKinds 里，反之亦然。契约新增运行类型而这里没跟上时在此失败（漏掉的类型会让「哪些类型会写状态」
+// 这类数组实参悄悄少一项）。
+func TestAllRunKindsMatchContract(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "../../../kit/provisioncontract/contract.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse the contract source: %v", err)
+	}
+	var want []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		for _, v := range spec.Values {
+			lit, ok := v.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				continue
+			}
+			if s, err := strconv.Unquote(lit.Value); err == nil && provisioncontract.ValidRunKind(s) && !slices.Contains(want, s) {
+				want = append(want, s)
+			}
+		}
+		return true
+	})
+	got := slices.Clone(allRunKinds)
+	slices.Sort(got)
+	slices.Sort(want)
+	if len(want) == 0 || !slices.Equal(got, want) {
+		t.Fatalf("allRunKinds = %v, the contract declares %v", got, want)
+	}
+	for _, k := range allRunKinds {
+		if !provisioncontract.ValidRunKind(k) {
+			t.Fatalf("%q is not a run kind of the contract", k)
+		}
 	}
 }

@@ -24,11 +24,13 @@ func NewManagedUsecase(stacks StackRepo, projects ProjectScope) *ManagedUsecase 
 	return &ManagedUsecase{stacks: stacks, projects: projects}
 }
 
-// Find 云上标识为 externalID 的资源是否受管；不受管返回 nil。sourceID 是资源管理里采集它的采集源（可空）。
+// Find 云上标识为 externalID 的资源是否受管；不受管返回 nil。sourceID 是资源管理里采集它的采集源：受管只在
+// 「这个采集源是栈所用云账号当前登记资源的采集源（关联了云采集源就是它，否则是兜底采集源）、且资源类型的 id 就是云厂商实例 ID」时成立（见
+// StackRepo.OwnerOf）；说不出采集源的登记不算受管——只凭一个标识相同不足以认定是同一个资源。
 // userID 非空时按该用户的数据范围决定是否给出栈的标识与名称（看不到的栈只告知「受管」）；空 = 只问是否受管。
 func (uc *ManagedUsecase) Find(ctx context.Context, userID, externalID, sourceID string) (*ManagedResource, error) {
-	if sourceID != "" && !idgen.IsUUID(sourceID) {
-		sourceID = ""
+	if !idgen.IsUUID(sourceID) {
+		return nil, nil
 	}
 	stackID, address, err := uc.stacks.OwnerOf(ctx, externalID, sourceID)
 	if err != nil || stackID == "" {

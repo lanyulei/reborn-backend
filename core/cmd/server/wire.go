@@ -17,6 +17,7 @@ import (
 	bizprovision "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
 	pkgaiplane "github.com/lanyulei/reborn/backend/core/internal/pkg/aiplane"
 	pkgcicdplane "github.com/lanyulei/reborn/backend/core/internal/pkg/cicdplane"
+	pkgprovisionplane "github.com/lanyulei/reborn/backend/core/internal/pkg/provisionplane"
 	pkgtelemetryplane "github.com/lanyulei/reborn/backend/core/internal/pkg/telemetryplane"
 	"github.com/lanyulei/reborn/backend/kit/kitconf"
 	"github.com/lanyulei/reborn/backend/kit/netguard"
@@ -65,7 +66,7 @@ import (
 // service 层消费的 biz 窄接口（AdminResolver ← UserUsecase）在组合根绑定，避免 biz 反向依赖 service。
 // server 消费的 data 层能力（存活探测 Pinger、表增长观测 TableStats、循环积压 BacklogStats）同在此绑定：两层互不 import。
 func wireApp(*conf.Server, *conf.Data, *conf.Security, *conf.Notify, *conf.AI, *conf.Monitor, *conf.K8S, *conf.Knowledge, *conf.Oncall, *kitconf.Bus, *kitconf.Outbound, *conf.Cicd, *conf.Telemetry, *conf.Cost, *conf.Cmdb, *conf.Provision, biz.AppVersion, *slog.Logger) (*kratos.App, func(), error) {
-	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, pkgaiplane.ProviderSet, pkgcicdplane.ProviderSet, pkgtelemetryplane.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataplugin.ProviderSet, dataagent.ProviderSet, dataassistant.ProviderSet, datacicd.ProviderSet, datatelemetry.ProviderSet, dataaudit.ProviderSet, datacost.ProviderSet, dataprovision.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
+	panic(wire.Build(server.ProviderSet, data.ProviderSet, datasystem.ProviderSet, datanotify.ProviderSet, pkgaiplane.ProviderSet, pkgcicdplane.ProviderSet, pkgtelemetryplane.ProviderSet, pkgprovisionplane.ProviderSet, datacmdb.ProviderSet, dataoncall.ProviderSet, datafile.ProviderSet, dataworkflow.ProviderSet, dataticket.ProviderSet, datamonitor.ProviderSet, datajob.ProviderSet, datak8s.ProviderSet, dataknowledge.ProviderSet, dataincident.ProviderSet, dataplugin.ProviderSet, dataagent.ProviderSet, dataassistant.ProviderSet, datacicd.ProviderSet, datatelemetry.ProviderSet, dataaudit.ProviderSet, datacost.ProviderSet, dataprovision.ProviderSet, biz.ProviderSet, service.ProviderSet, worker.ProviderSet,
 		wire.Bind(new(servicesystem.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceoncall.AdminResolver), new(*bizsystem.UserUsecase)),
 		wire.Bind(new(serviceworkflow.PermissionChecker), new(*bizsystem.AuthzUsecase)),

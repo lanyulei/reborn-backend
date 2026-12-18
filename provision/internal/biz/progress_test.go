@@ -376,3 +376,40 @@ func TestHasNULEscape(t *testing.T) {
 		}
 	}
 }
+
+// TestCleanResultKeepsPhase3Fields 结果摘要重建时不丢三期字段：诊断（限条数、清洗、级别归一）、迁出的资源数、
+// 状态存疑标记原样透传。
+func TestCleanResultKeepsPhase3Fields(t *testing.T) {
+	in := provisioncontract.RunResult{Detached: 3, StateAtRisk: true}
+	for i := 0; i < provisioncontract.MaxDiagnostics+5; i++ {
+		in.Diagnostics = append(in.Diagnostics, provisioncontract.Diagnostic{
+			Severity: "warning", Summary: "s\x00ummary", Detail: strings.Repeat("d", provisioncontract.MaxErrorLen+10),
+			File: "main.tf", Line: 3, Column: -1,
+		})
+	}
+	in.Diagnostics[1].Severity = "fatal"
+	out := biz.CleanResultForTest(in)
+	if out.Detached != 3 || !out.StateAtRisk {
+		t.Fatalf("detached / state_at_risk lost: %+v", out)
+	}
+	if len(out.Diagnostics) != provisioncontract.MaxDiagnostics {
+		t.Fatalf("diagnostics = %d, want the cap %d", len(out.Diagnostics), provisioncontract.MaxDiagnostics)
+	}
+	d := out.Diagnostics[0]
+	if d.Severity != "warning" || strings.ContainsRune(d.Summary, 0) || d.File != "main.tf" || d.Line != 3 || d.Column != 0 {
+		t.Fatalf("diagnostic not cleaned: %+v", d)
+	}
+	if n := len([]rune(d.Detail)); n > provisioncontract.MaxErrorLen {
+		t.Fatalf("detail not clipped: %d runes", n)
+	}
+	if out.Diagnostics[1].Severity != "error" {
+		t.Fatalf("an unknown severity must be treated as error, got %q", out.Diagnostics[1].Severity)
+	}
+	if got := biz.CleanResultForTest(provisioncontract.RunResult{}); got.StateAtRisk || got.Detached != 0 || got.Diagnostics != nil {
+		t.Fatalf("zero result must stay zero: %+v", got)
+	}
+	raw, err := json.Marshal(out)
+	if err != nil || !strings.Contains(string(raw), `"state_at_risk":true`) {
+		t.Fatalf("state_at_risk must reach the stored result: %s %v", raw, err)
+	}
+}

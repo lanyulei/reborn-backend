@@ -19,6 +19,7 @@ type fakeContainerPlatform struct {
 func (f *fakeContainerPlatform) Clusters(context.Context) ([]ContainerCluster, error) {
 	return f.clusters, nil
 }
+
 func (f *fakeContainerPlatform) Nodes(_ context.Context, id string) ([]ContainerNode, error) {
 	if err := f.nodeErr[id]; err != nil {
 		return nil, err
@@ -36,7 +37,7 @@ func (f *fakeSnapshotStore) LatestSnapshotTime(_ context.Context, id string) (ti
 	return t, ok, nil
 }
 
-func (f *fakeSnapshotStore) StoreSnapshot(_ context.Context, id string, res []cmdbcontract.PluginResource) error {
+func (f *fakeSnapshotStore) StoreSnapshot(_ context.Context, id string, res []cmdbcontract.PluginResource, _ []string) error {
 	if f.stored == nil {
 		f.stored = map[string][]cmdbcontract.PluginResource{}
 	}

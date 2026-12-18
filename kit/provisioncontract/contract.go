@@ -41,18 +41,33 @@ const (
 	RunApply = "apply" // 执行前再核对一次，然后执行已批准的那份计划文件；写凭据
 	RunCheck = "check" // 只读核对；只读凭据；不写状态
 	RunSync  = "sync"  // 状态跟随实际：把实际值写进状态，不改任何云上资源；只读凭据
+	// RunValidate 模板校验（三期）：不属于任何栈，不读云、不写状态；节点对模板版本的文件做 init + validate。
+	RunValidate = "validate"
+	// RunDetach 迁出平台（三期）：把栈内全部资源移出状态（tofu state rm），不改任何云上资源；不需要凭据。
+	RunDetach = "detach"
 )
 
 // ValidRunKind 报告运行类型是否受支持。
 func ValidRunKind(k string) bool {
-	return k == RunPlan || k == RunApply || k == RunCheck || k == RunSync
+	return k == RunPlan || k == RunApply || k == RunCheck || k == RunSync || k == RunValidate || k == RunDetach
 }
 
-// RunWritesCloud 报告该类运行是否会改动云上资源：只有它拿写凭据，暂停开关也只拦它。
+// RunNeedsStack 报告该类运行是否属于某个栈（有云账号、修订、栈锁与状态序号）。只有模板校验不属于栈：
+// 它挂在模板版本上（provision_run.template_version_id），不占栈、不占云账号名额。
+func RunNeedsStack(kind string) bool { return kind != RunValidate }
+
+// RunWritesCloud 报告该类运行是否会改动云上资源：只有执行类会，暂停开关也只拦它。
 func RunWritesCloud(kind string) bool { return kind == RunApply }
 
+// RunReadsCloud 报告该类运行是否会读云上的资源：计划、执行、核对、状态同步要；模板校验与迁出不读。
+func RunReadsCloud(kind string) bool {
+	return kind == RunPlan || kind == RunApply || kind == RunCheck || kind == RunSync
+}
+
 // RunWritesState 报告该类运行是否允许写状态；其余类型的状态写入一律拒绝。
-func RunWritesState(kind string) bool { return kind == RunApply || kind == RunSync }
+func RunWritesState(kind string) bool {
+	return kind == RunApply || kind == RunSync || kind == RunDetach
+}
 
 // 运行状态（provision_run.status）。
 const (
@@ -227,6 +242,14 @@ type Variable struct {
 	// Default 缺省值（JSON 字面量）；Options 下拉候选（仅 string / number）。
 	Default json.RawMessage `json:"default,omitempty"`
 	Options []VarOption     `json:"options,omitempty"`
+	// Group 表单里的分组名：同名的变量排在一起；空 = 不分组。
+	Group string `json:"group,omitempty"`
+	// ShowIf 显隐联动：被引用的变量取给定取值之一时才显示（也才要求必填）。
+	ShowIf *VarCondition `json:"show_if,omitempty"`
+	// Rule 取值校验（长度、格式、范围、条数）。
+	Rule *VarRule `json:"rule,omitempty"`
+	// OptionsSource 实时候选项：取值从栈所在云账号的云上实时查，替代静态的 Options。
+	OptionsSource *VarOptionsSource `json:"options_source,omitempty"`
 }
 
 // VarOption 下拉候选项。
@@ -285,11 +308,24 @@ const (
 	// ActionMove 只改资源地址（模板里的 moved 声明），云上资源不动。原地址在 PreviousAddress。
 	// 改地址的同时还有别的变化时，动作仍是修改 / 替换 / 销毁，PreviousAddress 一并带上。
 	ActionMove = "move"
+	// ActionImport 把云上已有的资源纳管进状态（存量资源导入）：只写状态，不改云上资源。
+	ActionImport = "import"
+	// ActionForget 把资源移出状态而不销毁：只写状态，不改云上资源。
+	ActionForget = "forget"
 )
 
 // ValidAction 报告资源动作是否受支持。
 func ValidAction(a string) bool {
-	return a == ActionCreate || a == ActionUpdate || a == ActionReplace || a == ActionDelete || a == ActionMove
+	switch a {
+	case ActionCreate, ActionUpdate, ActionReplace, ActionDelete, ActionMove, ActionImport, ActionForget:
+		return true
+	}
+	return false
+}
+
+// ActionWritesCloud 报告该动作是否会改动云上资源（创建、修改、替换、销毁）。改地址、导入、移出只动状态。
+func ActionWritesCloud(a string) bool {
+	return a == ActionCreate || a == ActionUpdate || a == ActionReplace || a == ActionDelete
 }
 
 // ActionDestroys 报告该动作是否会销毁现有资源（销毁与替换）。
@@ -328,6 +364,9 @@ type ResourceChange struct {
 	// （变量经模块入参转手），ConfigKnown 为假、Config 为空。core 据此判断「采纳」能不能把实际值写回变量。
 	ConfigKnown bool              `json:"config_known,omitempty"`
 	Config      map[string]string `json:"config,omitempty"`
+	// ImportDrift 只在 ActionImport 上有：导入时资源在云上的实际值与声明不一致（Before 是实际值，After 是声明值）。
+	// 这样的计划由 core 的守卫拦截——先把声明改成与实际一致，再导入。
+	ImportDrift bool `json:"import_drift,omitempty"`
 }
 
 // ConfigVariable 属性 attr 在模板里是否整个取自一个变量：是则返回变量名。declared 报告模板是否声明了这个属性
@@ -347,12 +386,14 @@ type OutputChange struct {
 	Sensitive bool   `json:"sensitive,omitempty"`
 }
 
-// Counts 变更集的分类计数。
+// Counts 变更集的分类计数。Import / Forget 是只动状态的动作（存量资源导入、移出而不销毁）。
 type Counts struct {
 	Create  int32 `json:"create"`
 	Update  int32 `json:"update"`
 	Replace int32 `json:"replace"`
 	Delete  int32 `json:"delete"`
+	Import  int32 `json:"import,omitempty"`
+	Forget  int32 `json:"forget,omitempty"`
 }
 
 // Destroys 会销毁现有资源的条数（销毁 + 替换）。
@@ -377,9 +418,21 @@ func (cs *ChangeSet) Counts() Counts {
 			c.Replace++
 		case ActionDelete:
 			c.Delete++
+		case ActionImport:
+			c.Import++
+		case ActionForget:
+			c.Forget++
 		}
 	}
 	return c
+}
+
+// StateOnly 报告变更集是否只动状态（导入、移出、改地址），不改动任何云上资源。这样的计划执行时只读凭据就够。
+func (cs *ChangeSet) StateOnly() bool {
+	if cs == nil {
+		return true
+	}
+	return !slices.ContainsFunc(cs.Resources, func(r ResourceChange) bool { return ActionWritesCloud(r.Action) })
 }
 
 // Empty 报告变更集是否没有任何资源变化。
@@ -408,10 +461,18 @@ func (cs *ChangeSet) Normalize() error {
 		if i > 0 && cs.Resources[i-1].Address == r.Address {
 			return fmt.Errorf("provisioncontract: duplicate resource address %q", r.Address)
 		}
-		// 只改地址必须给出原地址；原地址不能等于现地址；新建的资源没有原地址。
+		// 只改地址必须给出原地址；原地址不能等于现地址；新建、导入、移出的资源没有原地址。
 		if r.PreviousAddress == r.Address || (r.Action == ActionMove && r.PreviousAddress == "") ||
-			(r.Action == ActionCreate && r.PreviousAddress != "") {
+			((r.Action == ActionCreate || r.Action == ActionImport || r.Action == ActionForget) && r.PreviousAddress != "") {
 			return fmt.Errorf("provisioncontract: resource %q has invalid previous address %q", r.Address, r.PreviousAddress)
+		}
+		// 导入没有「替换」：它只是把实际值原样记进状态（声明与实际不一致时会带未知属性，由守卫拦下）。
+		if r.Action == ActionImport && len(r.ReplacePaths) > 0 {
+			return fmt.Errorf("provisioncontract: imported resource %q must not carry replace paths", r.Address)
+		}
+		// 只有导入才标「声明与实际不一致」。
+		if r.ImportDrift && r.Action != ActionImport {
+			return fmt.Errorf("provisioncontract: resource %q: import drift is only meaningful for imports", r.Address)
 		}
 		var err error
 		if r.Before, err = canonicalJSON(r.Before); err != nil {
@@ -471,11 +532,12 @@ func (cs *ChangeSet) Digest() (string, error) {
 var ErrStateDelta = errors.New("provisioncontract: state resource set changed in a way the run cannot explain")
 
 // CheckStateDelta 核对一次状态写入：base 是运行开始时状态里的资源地址，next 是要写入的状态里的资源地址，
-// cs 是本次运行执行的变更集（RunSync 传 nil）。规则：
-//   - 执行类：凭空出现的资源必须是计划里新建或替换的；消失的资源必须是计划里销毁或替换的。
+// cs 是本次运行执行的变更集（RunSync / RunDetach 传 nil）。规则：
+//   - 执行类：凭空出现的资源必须是计划里新建、替换或导入的；消失的资源必须是计划里销毁、替换或移出的。
 //     计划里改了地址的资源（PreviousAddress 非空）：新地址可以出现，原地址可以消失。
 //     允许停在任何中间结果上（执行到一半时的快照同样满足）。
 //   - 状态跟随实际：不得出现新资源；资源可以消失（云上已被带外删除）。
+//   - 迁出平台：不得出现新资源；资源可以消失（这正是迁出要做的事），执行结束时状态为空。
 //   - 其余类型不允许写状态。
 //
 // 违反时返回包装了 ErrStateDelta 的错误，并指出第一个对不上的地址。
@@ -500,6 +562,10 @@ func CheckStateDelta(kind string, base, next []string, cs *ChangeSet) error {
 			case ActionReplace:
 				mayAppear[r.Address] = struct{}{}
 				mayVanish[r.Address] = struct{}{}
+			case ActionImport:
+				mayAppear[r.Address] = struct{}{}
+			case ActionForget:
+				mayVanish[r.Address] = struct{}{}
 			}
 			if r.PreviousAddress != "" {
 				mayAppear[r.Address] = struct{}{}
@@ -521,7 +587,7 @@ func CheckStateDelta(kind string, base, next []string, cs *ChangeSet) error {
 		if _, ok := nextSet[a]; ok {
 			continue
 		}
-		if kind == RunSync {
+		if kind == RunSync || kind == RunDetach {
 			continue
 		}
 		if _, ok := mayVanish[a]; !ok {
@@ -554,6 +620,10 @@ const (
 	RuleStaleReference   = "stale_reference"   // 引用的下层栈输出在计划之后变过
 	RuleCascadeDelete    = "cascade_delete"    // 被销毁或替换的资源在云上有连带删除（提示，见 Cascade*）
 	RuleRevertDrift      = "revert_drift"      // 回滚计划：执行后带外改动会被声明覆盖（提示）
+	RuleImportMismatch   = "import_mismatch"   // 导入的资源在云上的实际值与声明不一致（拦截：先让声明与实际一致）
+	RuleForgetDeclared   = "forget_declared"   // 要移出的资源模板里仍在声明，移出后下一份计划会把它重建（拦截）
+	RuleImportBusy       = "import_busy"       // 要导入的资源已经属于别的栈（拦截）
+	RuleNotForTicket     = "not_for_ticket"    // 计划含销毁 / 替换或需要升级审批，不能随工单审批（拦截工单这条路）
 )
 
 // 连带删除的类别（GuardFinding.Cascade 的取值）：这类资源被销毁时，云上会跟着一起没了的东西。
@@ -617,6 +687,30 @@ type RunResult struct {
 	// WaiversDropped 豁免没有生效的原因（已打码）：覆盖文件通不过执行器的校验（资源或属性已不在模板里）时，节点
 	// 丢弃全部豁免照常运行——宁可多报差异，也不让一条过时的豁免卡住这个栈的全部运行。空 = 豁免已生效或没有豁免。
 	WaiversDropped string `json:"waivers_dropped,omitempty"`
+	// Detached 迁出平台：从状态里移出了多少个资源。
+	Detached int32 `json:"detached,omitempty"`
+	// Diagnostics 模板校验（RunValidate）读到的诊断（错误在前），至多 MaxDiagnostics 条。
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	// StateAtRisk 会改状态的运行结束时，节点不能确认引擎里的状态版本就是执行器最后的状态：最终状态没被接受为
+	// 状态版本（只作为未采纳状态上传、留在节点隔离目录），或执行器被强杀 / 被信号结束 / 容器客户端先退出而没有
+	// 留下最终状态。为真时云上可能有不在状态里的资源：core 落账把栈置为「需要核对」而不是「部分完成」。
+	// 旧节点不带它（按假处理，行为与升级前一致）。
+	StateAtRisk bool `json:"state_at_risk,omitempty"`
+}
+
+// MaxDiagnostics 一次模板校验上报的诊断条数上限。
+const MaxDiagnostics = 100
+
+// Diagnostic 模板校验的一条诊断。
+type Diagnostic struct {
+	// Severity error 或 warning。
+	Severity string `json:"severity"`
+	Summary  string `json:"summary"`
+	Detail   string `json:"detail,omitempty"`
+	// File / Line / Column 诊断所在的位置（模块文件的相对路径；执行器整体报错时为空）。
+	File   string `json:"file,omitempty"`
+	Line   int32  `json:"line,omitempty"`
+	Column int32  `json:"column,omitempty"`
 }
 
 // ResourceFailure 一个资源的失败原因。

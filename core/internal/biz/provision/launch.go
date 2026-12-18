@@ -8,6 +8,7 @@ import (
 	"github.com/lanyulei/reborn/backend/kit/idgen"
 	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
+	"github.com/lanyulei/reborn/backend/kit/workq"
 )
 
 // LaunchUsecase 派发执行：把「已由人批准、冷静期已过」的计划在执行前复核一遍，通过则建执行类运行。
@@ -80,6 +81,20 @@ func (uc *LaunchUsecase) launchOne(ctx context.Context, tx txrun.Tx, j *launchJo
 			d = launchDecision{Action: launchVoid, Reason: "栈在计划之后被其它栈引用，不能销毁"}
 		}
 	}
+	var version *TemplateVersion
+	if d.Action == launchGo {
+		rev, err := uc.k.Revisions.Get(ctx, p.RevisionID)
+		if err != nil {
+			return err
+		}
+		if version, err = uc.k.Versions.Get(ctx, rev.TemplateVersionID); err != nil {
+			return err
+		}
+		// 计划批准之后平台的 provider 来源清单可能收紧了：清单之外的不再执行。
+		if err := uc.k.checkProviderSources(version.Providers); err != nil {
+			d = launchDecision{Action: launchVoid, Reason: workq.Truncate("模板用到的 provider 已不在平台允许的来源清单内："+kerrReason(err), maxVoidReason)}
+		}
+	}
 	switch d.Action {
 	case launchWait:
 		return nil
@@ -102,18 +117,12 @@ func (uc *LaunchUsecase) launchOne(ctx context.Context, tx txrun.Tx, j *launchJo
 	if err != nil || !claimed {
 		return err
 	}
-	rev, err := uc.k.Revisions.Get(ctx, p.RevisionID)
-	if err != nil {
-		return err
-	}
-	version, err := uc.k.Versions.Get(ctx, rev.TemplateVersionID)
-	if err != nil {
-		return err
-	}
 	run := &Run{
 		ID: runID, StackID: s.ID, AccountID: s.AccountID, RevisionID: p.RevisionID, PlanID: p.ID, Kind: pc.RunApply,
 		Destroy: p.Destroy, BaseSerial: p.BaseSerial, RecoveryEpoch: p.RecoveryEpoch,
 		TimeoutS: uc.k.runTimeoutS(version), Creator: p.Creator,
+		// 带导入 / 移出清单的执行要契约 3 的节点；其余沿用契约 2（列上有 CHECK (contract BETWEEN 2 AND 3)）。
+		Contract: pc.RunContract(pc.RunApply, len(p.StateOps) > 0),
 	}
 	if err := uc.k.Runs.Insert(ctx, tx, run); err != nil {
 		return err

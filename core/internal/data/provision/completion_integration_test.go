@@ -45,7 +45,7 @@ func (f *itInventory) EnsureSource(_ context.Context, name string, _ []string) (
 	return "018f3e1a-0f00-7000-8000-00000000aa01", nil
 }
 
-func (f *itInventory) Push(_ context.Context, sourceID string, resources []biz.InventoryResource, full bool) error {
+func (f *itInventory) Push(_ context.Context, sourceID string, resources []biz.InventoryResource, full bool, _ []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pushes = append(f.pushes, itPush{source: sourceID, resources: append([]biz.InventoryResource(nil), resources...), full: full})
@@ -244,7 +244,8 @@ func TestIntegration_InventoryFallback(t *testing.T) {
 			}
 		}
 	}
-	// 受管标记按资源管理里的采集源找所属栈：没关联采集源的账号，哪个采集源里的登记都放行（兜底采集源也在内）。
+	// 受管标记按资源管理里的采集源找所属栈：没关联采集源的账号只认它的兜底采集源，别的采集源里标识相同的登记
+	// 不算（不同云账号下恰好相同、或栈里由人取名的标识）；不带采集源的内部查询不限。
 	repo := NewStackRepo(e.d)
 	owner := func(source string) string {
 		t.Helper()
@@ -255,13 +256,14 @@ func TestIntegration_InventoryFallback(t *testing.T) {
 		return id
 	}
 	cloud := itID(t)
-	if owner(cloud) != s.ID || owner(e.inv.pushes[0].source) != s.ID || owner("") != s.ID {
-		t.Fatal("a stack of an account without a cloud source must be found for any source")
+	if owner(cloud) != "" || owner(e.inv.pushes[0].source) != s.ID || owner("") != s.ID {
+		t.Fatal("a stack of an account without a cloud source must only be found for its fallback source")
 	}
-	// 关联了云采集源之后：只认这个采集源与原来的兜底采集源，别的采集源对不上。
+	// 关联了云采集源之后：只认这个采集源；原来的兜底采集源里那份登记成了重复的，不再算受管（才清理得掉），
+	// 别的采集源照旧对不上。
 	e.exec(`UPDATE provision_account SET cmdb_source_id = $2 WHERE id = $1`, e.accountID, cloud)
-	if owner(cloud) != s.ID || owner(e.inv.pushes[0].source) != s.ID || owner(itID(t)) != "" {
-		t.Fatal("after linking a cloud source only that source and the fallback source find the stack")
+	if owner(cloud) != s.ID || owner(e.inv.pushes[0].source) != "" || owner(itID(t)) != "" {
+		t.Fatal("after linking a cloud source only that source finds the stack")
 	}
 	// 关联了云采集源的账号不再标记。
 	e.exec(`UPDATE provision_account SET cmdb_source_id = $2 WHERE id = $1`, e.accountID, itID(t))

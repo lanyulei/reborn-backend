@@ -20,7 +20,7 @@ var ProviderSet = wire.NewSet(NewSet, wire.Struct(new(Usecases), "*"))
 
 // Set engine 角色的全部后台循环。
 type Set struct {
-	// Engine 租约清扫与未采纳状态的采纳（每个实例都跑，语句幂等）、保留期清理（advisory lock 选主）。
+	// Engine 租约清扫与未采纳状态的采纳（每个实例都跑，语句幂等）、保留期清理与审计拉取 / 清理（advisory lock 选主）。
 	Engine []*loop.Loop
 }
 
@@ -29,9 +29,11 @@ const (
 	defaultSweepInterval = 5 * time.Second
 	defaultAdoptInterval = 5 * time.Second
 	defaultPurgeInterval = time.Hour
-	// lockPurge 保留期清理的选主锁键；lockAudit 云操作审计日志拉取的选主锁键（仅引擎使用）。
-	lockPurge = "provision:purge"
-	lockAudit = "provision:audit"
+	// lockPurge 保留期清理的选主锁键；lockAudit 云操作审计日志拉取的选主锁键；lockAuditPurge 审计事件过期清理的
+	// 选主锁键（仅引擎使用）。一个循环一把：loop.Leader 非并发安全，只能由单个循环驱动。
+	lockPurge      = "provision:purge"
+	lockAudit      = "provision:audit"
+	lockAuditPurge = "provision:audit-purge"
 )
 
 // Usecases 循环要包的用例（参数超过六个，改收结构体）。
@@ -49,7 +51,11 @@ type Usecases struct {
 // 多实例并发执行结果一致，且任一实例存活即可及时处理。保留期清理是成批删除，选主只为省重复劳动（语句同样幂等）。
 //
 // 审计日志拉取选主：同一时刻只让一个实例去查云（两家云的审计查询都限速），游标也只由它推进；即使主从切换时
-// 两个实例各拉了一次，事件按唯一键去重、游标只进不退，结果不变。过期清理与保留期清理共用一把锁。
+// 两个实例各拉了一次，事件按唯一键去重、游标只进不退，结果不变。审计事件的过期清理有自己的选主锁：
+// loop.Leader 非并发安全（持锁标记与专用连接没有互斥保护），两个循环共用一个会在各自的 goroutine 里同时读写它。
+//
+// 连接数（§8）：每个 Leader 持锁时占一条专用数据库连接（会话级 advisory lock）。三把锁可能落在同一个实例上，
+// 一个引擎实例在连接池之外至多多占 3 条（保留期清理、审计拉取、审计清理各一条）；全集群合计恒为 3 条。
 func NewSet(c *conf.Engine, uc Usecases, locker loop.Locker, rec loop.Recorder, logger *slog.Logger) *Set {
 	runners, states, restores, housekeep := uc.Runners, uc.States, uc.Restores, uc.Housekeep
 	if p := c.GetParallelism(); p != 0 && (p < 1 || p > 64) {
@@ -69,6 +75,7 @@ func NewSet(c *conf.Engine, uc Usecases, locker loop.Locker, rec loop.Recorder, 
 
 	purgeLeader := loop.NewLeader(lockPurge, locker, logger)
 	auditLeader := loop.NewLeader(lockAudit, locker, logger)
+	auditPurgeLeader := loop.NewLeader(lockAuditPurge, locker, logger)
 	return &Set{Engine: []*loop.Loop{
 		loop.New("lease-sweep", kitconf.Dur(c.GetSweepInterval(), defaultSweepInterval), logger, rec, housekeep.SweepLeases),
 		loop.New("pending-adopt", kitconf.Dur(c.GetAdoptInterval(), defaultAdoptInterval), logger, rec, states.AdoptApproved),
@@ -81,7 +88,7 @@ func NewSet(c *conf.Engine, uc Usecases, locker loop.Locker, rec loop.Recorder, 
 			return auditLeader.Run(ctx, uc.Audit.Pull)
 		}),
 		loop.New("audit-purge", kitconf.Dur(c.GetPurgeInterval(), defaultPurgeInterval), logger, rec, func(ctx context.Context) (int, error) {
-			return purgeLeader.Run(ctx, uc.Audit.Purge)
+			return auditPurgeLeader.Run(ctx, uc.Audit.Purge)
 		}),
 	}}
 }

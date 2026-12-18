@@ -50,6 +50,10 @@ func TestRestoreApproved(t *testing.T) {
 	if v == nil || v.RunID != "" || v.ExecutorSerial != 4 || v.Lineage != lineage {
 		t.Fatalf("restored version = %+v", v)
 	}
+	// 来源记为「恢复」（provision_state_version.origin 的 CHECK 取值之一），之前的版本仍是运行写入。
+	if v.Origin != biz.VersionOriginRestore || e.store.VersionRow(stackID, 3).Origin == biz.VersionOriginRestore {
+		t.Fatalf("origin = %q / %q", v.Origin, e.store.VersionRow(stackID, 3).Origin)
+	}
 	for serial := int64(1); serial <= 3; serial++ {
 		if e.store.VersionRow(stackID, serial) == nil {
 			t.Fatalf("version %d was removed", serial)

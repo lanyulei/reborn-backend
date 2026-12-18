@@ -135,6 +135,8 @@ func (c pushCollector) Provider() string {
 // Discover implements Collector：快照存入时已经逐条校验过（类型在登记范围内、形状合法），这里按登记范围再核一遍
 // （配置可能在推送之后改过），不合格整次失败。一批里的快照按接收顺序写入 sink，同一条资源后到的覆盖先到的（暂存表
 // 按 (run, 类型, external_id) 更新）；批里没有全量时向 sink 声明本次是增量，执行器不做消失判定。
+//
+// 批里的全量带权威范围时向 sink 声明（见 authoritativeModels）：这些类型即使一条都没有也做消失判定。
 func (c pushCollector) Discover(ctx context.Context, src *Source, _ string, sink Sink) error {
 	batch, err := c.pushes.Take(ctx, src.ID)
 	if err != nil {
@@ -144,6 +146,7 @@ func (c pushCollector) Discover(ctx context.Context, src *Source, _ string, sink
 		MarkPartial(sink)
 	}
 	models := cmdbcontract.SourceModels(src.Provider, src.Config)
+	MarkAuthoritative(sink, authoritativeModels(src, batch, models))
 	for _, snap := range batch.Snapshots {
 		var resources []cmdbcontract.PluginResource
 		if err := json.Unmarshal(snap.Payload, &resources); err != nil {
@@ -163,6 +166,26 @@ func (c pushCollector) Discover(ctx context.Context, src *Source, _ string, sink
 		}
 	}
 	return nil
+}
+
+// authoritativeModels 这批快照生效的权威范围：只认推送型采集源（容器平台的快照带了也无效——集群连不上时它的
+// 空快照必须受空集保护）、只认批里那份全量（批的第一份；只有增量的批没有全量，增量不做消失判定）、只认采集源
+// 登记范围内的类型（范围外的忽略：声明不能让采集源去判定它不写入的类型）。返回新切片；不生效时为 nil。
+func authoritativeModels(src *Source, batch *PushBatch, registered []string) []string {
+	if src.Provider != cmdbcontract.ProviderPush || batch.Partial || len(batch.Snapshots) == 0 {
+		return nil
+	}
+	full := batch.Snapshots[0]
+	if full.Mode != "" && full.Mode != cmdbcontract.PushModeFull {
+		return nil
+	}
+	var out []string
+	for _, m := range full.AuthoritativeModels {
+		if contains(registered, m) && !contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // WithPlugins 接入插件采集器（nil = 不接入：内置提供方之外的 provider 一律按未知处理）。
@@ -501,12 +524,21 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 	}
 	// 空集保护：采集成功但一条资源都没有时，不做消失判定（避免凭据/权限变更导致整批退役）。
 	// 增量快照（推送型的 merge 模式）只更新列出的资源，同样不做消失判定。
-	skipDisappear := discovered == 0 || sink.partial
+	// 例外：推送方声明了权威范围的全量快照（sink.authoritative，见 AuthoritativeSink）——声明覆盖的类型即使一条
+	// 都没有也做消失判定，其余类型照旧受保护（见下面按类型的空集保护）。增量不认声明。
+	authoritative := sink.authoritative
+	if sink.partial {
+		authoritative = nil
+	}
+	skipDisappear := (discovered == 0 && len(authoritative) == 0) || sink.partial
 	switch {
-	case discovered == 0:
-		log.WarnContext(ctx, "empty discovery: disappearance check skipped")
 	case sink.partial:
 		log.InfoContext(ctx, "partial (merge) snapshot: disappearance check skipped")
+	case discovered == 0 && len(authoritative) == 0:
+		log.WarnContext(ctx, "empty discovery: disappearance check skipped")
+	case discovered == 0:
+		log.InfoContext(ctx, "empty snapshot declared authoritative by its writer: disappearance check applies to the declared models",
+			"models", authoritative)
 	}
 	source := cmdbcontract.SourceOf(src.ID)
 	grace := time.Duration(src.GracePeriodSeconds) * time.Second
@@ -549,9 +581,11 @@ func (uc *WorkerUsecase) collectAndReconcile(ctx context.Context, task *Task, sr
 		// 停用/不存在（采集行在入暂存前已被丢弃）时，不做该类型的消失/退役判定——否则
 		// 只要别的类型有数据，这一类型的全部资源就会被标记消失并在宽限期后整批退役。
 		// 代价：某类型资源真的全部下线时不会自动退役（由陈旧标记体现，需人工处理）。
+		// 权威范围内的类型越过「本次一条都没采到」这一层（整栈销毁就是全部消失，是预期结果）；类型停用 / 不存在
+		// 时仍然保护——那是资源在入暂存前被丢弃，不是推送方说它们没了。
 		guard := guards[model]
 		skip := skipDisappear || guard.all
-		if !skip && (i >= staged || len(fields) == 0) {
+		if !skip && (len(fields) == 0 || (i >= staged && !contains(authoritative, model))) {
 			skip = true
 			active, err := uc.reconcile.HasActive(ctx, model, source)
 			if err != nil {
@@ -698,10 +732,15 @@ type stagingSink struct {
 	emptyScopes []emptyScope
 	// partial 采集器声明本次只是增量（PartialSink）：不做消失判定。
 	partial bool
+	// authoritative 采集器声明本次结果对这些类型是权威的（AuthoritativeSink）：即使一条都没有也做消失判定。
+	authoritative []string
 }
 
 // MarkPartial implements PartialSink。
 func (s *stagingSink) MarkPartial() { s.partial = true }
+
+// MarkAuthoritative implements AuthoritativeSink（克隆后保存）。
+func (s *stagingSink) MarkAuthoritative(models []string) { s.authoritative = slices.Clone(models) }
 
 // emptyScope 一个本次为空的采集范围：类型，加采集器输出的属性键与取值（如 cloud_host 的 region = cn-hangzhou）。
 type emptyScope struct{ model, attr, value string }

@@ -22,14 +22,17 @@ var (
 
 // runHead 运行的列表列序（r = 运行，s = 栈）；runColumns 追加变更集与差异。租约、围栏令牌等引擎内部列不读出。
 const (
-	runHead = `r.id::text, r.stack_id::text, s.name, r.account_id::text, r.revision_id::text, COALESCE(r.plan_id::text, ''),
+	// 模板校验运行不属于栈：stack_id / account_id / revision_id 为 NULL，读出为空串。
+	runHead = `r.id::text, COALESCE(r.stack_id::text, ''), COALESCE(s.name, ''), COALESCE(r.account_id::text, ''),
+	COALESCE(r.revision_id::text, ''), COALESCE(r.plan_id::text, ''),
 	r.kind, r.destroy, r.status, r.outcome, r.applied, r.error, r.result, COALESCE(r.changeset_digest::text, ''),
 	r.base_serial, r.recovery_epoch, r.timeout_s, COALESCE(r.creator::text, ''), r.stop_requested,
 	COALESCE(r.stop_user::text, ''), COALESCE(r.runner_id::text, ''), r.log_seq, r.event_seq, r.log_truncated,
 	COALESCE(r.executor_image, ''), r.create_time, r.start_time, r.finish_time, r.settle_time, COALESCE(s.project_id::text, ''),
-	r.revert, r.trigger`
+	r.revert, r.trigger, COALESCE(r.template_version_id::text, ''), COALESCE(r.ticket_id::text, ''), r.contract`
 	runColumns = runHead + `, r.changeset, r.drift`
-	runFrom    = `provision_run r JOIN provision_stack s ON s.id = r.stack_id`
+	// runFrom 左连接：模板校验运行不属于任何栈（stack_id 为空）。
+	runFrom = `provision_run r LEFT JOIN provision_stack s ON s.id = r.stack_id`
 )
 
 // finishedStatuses 已结束的运行状态（落账循环的领取条件，与部分索引 idx_provision_run_unsettled 的谓词一致）。
@@ -47,6 +50,7 @@ func scanRun(scan func(dest ...any) error, full bool) (*biz.Run, error) {
 		&r.Applied, &r.Error, &result, &r.ChangeSetDigest, &r.BaseSerial, &r.RecoveryEpoch, &r.TimeoutS, &r.Creator,
 		&r.StopRequested, &r.StopUser, &r.RunnerID, &r.LogSeq, &r.EventSeq, &r.LogTruncated, &r.ExecutorImage, &r.CreateTime,
 		&r.StartTime, &r.FinishTime, &r.SettleTime, &r.ProjectID, &r.Revert, &r.Trigger,
+		&r.TemplateVersionID, &r.TicketID, &r.Contract,
 	}
 	if full {
 		dest = append(dest, &changeset, &drift)
@@ -71,7 +75,8 @@ func NewRunRepo(data *basedata.Data) *runRepo { return &runRepo{data: data} }
 
 // List implements biz.RunRepo.
 func (r *runRepo) List(ctx context.Context, f biz.RunFilter) ([]*biz.Run, int64, error) {
-	cond := dbx.Where()
+	// 运行列表只有属于栈的运行；模板校验运行（不属于栈）从模板版本上查看。
+	cond := dbx.Where().And("r.stack_id IS NOT NULL")
 	if f.StackID != "" {
 		cond.And("r.stack_id = ?", f.StackID)
 	}
@@ -108,13 +113,17 @@ func (r *runRepo) Get(ctx context.Context, id string) (*biz.Run, error) {
 }
 
 // Insert implements biz.RunRepo。状态恒为 queued：core 不写别的初始状态，领取与推进归引擎。
+// 模板校验运行没有栈、云账号与修订：三列写 NULL。Contract 没填（0）按契约 2 兜底——列上有
+// CHECK (contract BETWEEN 2 AND 3)，漏填不该让建单失败；需要契约 3 的调用方都显式填写（pc.RunContract）。
 func (r *runRepo) Insert(ctx context.Context, tx txrun.Tx, run *biz.Run) error {
 	_, err := tx.Exec(ctx,
 		`INSERT INTO provision_run (id, stack_id, account_id, revision_id, plan_id, kind, destroy, status, base_serial,
-		   recovery_epoch, timeout_s, creator, revert, trigger)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-		run.ID, run.StackID, run.AccountID, run.RevisionID, dbx.NilIfEmpty(run.PlanID), run.Kind, run.Destroy, pc.RunQueued,
-		run.BaseSerial, run.RecoveryEpoch, run.TimeoutS, dbx.NilIfEmpty(run.Creator), run.Revert, cmp.Or(run.Trigger, pc.TriggerManual))
+		   recovery_epoch, timeout_s, creator, revert, trigger, template_version_id, ticket_id, contract)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15, '')::uuid, NULLIF($16, '')::uuid, $17)`,
+		run.ID, dbx.NilIfEmpty(run.StackID), dbx.NilIfEmpty(run.AccountID), dbx.NilIfEmpty(run.RevisionID),
+		dbx.NilIfEmpty(run.PlanID), run.Kind, run.Destroy, pc.RunQueued,
+		run.BaseSerial, run.RecoveryEpoch, run.TimeoutS, dbx.NilIfEmpty(run.Creator), run.Revert, cmp.Or(run.Trigger, pc.TriggerManual),
+		run.TemplateVersionID, run.TicketID, cmp.Or(run.Contract, pc.ContractVersion2))
 	if err != nil {
 		return fmt.Errorf("insert provision run: %w", err)
 	}
@@ -155,7 +164,8 @@ func (r *runRepo) RequestStop(ctx context.Context, tx txrun.Tx, id, user string)
 }
 
 // ClaimUnsettled implements biz.RunRepo。按结束时间取最早的一条；锁的是栈行（SKIP LOCKED）：栈正被别的事务操作
-// （人工提交、另一个实例在落账）时这一条本轮跳过，下一轮再来。
+// （人工提交、另一个实例在落账）时这一条本轮跳过，下一轮再来。模板校验运行没有栈行可锁（FOR UPDATE OF s 对它
+// 不锁任何行）：并发的落账由 MarkSettled 的条件更新收口，只有一个实例继续处理。
 func (r *runRepo) ClaimUnsettled(ctx context.Context, tx txrun.Tx, exclude []string) (*biz.Run, error) {
 	item, err := scanRun(tx.QueryRow(ctx,
 		"SELECT "+runColumns+" FROM "+runFrom+

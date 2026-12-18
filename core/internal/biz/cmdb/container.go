@@ -66,8 +66,10 @@ type ContainerPlatform interface {
 type SnapshotStore interface {
 	// LatestSnapshotTime 该采集源最近一份快照（不论是否已消费）的写入时间；没有返回 ok=false。
 	LatestSnapshotTime(ctx context.Context, sourceID string) (t time.Time, ok bool, err error)
-	// StoreSnapshot 写入一份新快照并作废该采集源尚未消费的旧快照。
-	StoreSnapshot(ctx context.Context, sourceID string, resources []cmdbcontract.PluginResource) error
+	// StoreSnapshot 写入一份新的全量快照并作废该采集源尚未消费的旧快照。authoritative 是权威范围
+	// （cmdbcontract.PushAuthoritativeColumn）：非空 = 写入方声明这份快照对这些资源类型是权威的、包括结果为空，
+	// 数据面据此越过空集保护做消失判定；nil = 不声明（容器平台同步恒为 nil，集群连不上时的空快照要受保护）。
+	StoreSnapshot(ctx context.Context, sourceID string, resources []cmdbcontract.PluginResource, authoritative []string) error
 }
 
 // ContainerSyncUsecase 按周期为容器平台采集源生成快照。
@@ -123,7 +125,7 @@ func (uc *ContainerSyncUsecase) Run(ctx context.Context) (int, error) {
 			uc.log.Warn("container snapshot skipped", "source", src.ID, "error", err)
 			continue
 		}
-		if err := uc.snaps.StoreSnapshot(ctx, src.ID, resources); err != nil {
+		if err := uc.snaps.StoreSnapshot(ctx, src.ID, resources, nil); err != nil {
 			return written, fmt.Errorf("store container snapshot for %s: %w", src.ID, err)
 		}
 		written++

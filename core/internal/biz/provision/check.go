@@ -76,8 +76,9 @@ func (uc *CheckUsecase) checkOne(ctx context.Context, tx txrun.Tx, j *checkJob) 
 	return uc.k.Stacks.TouchCheck(ctx, tx, s.ID, err == nil)
 }
 
-// isRefusal 这个错误是不是状态机的拒绝（栈此刻不接受这次运行），而不是故障。
+// isRefusal 这个错误是不是状态机的拒绝（栈此刻不接受这次运行），而不是故障。模板版本用了平台清单之外的 provider
+// （ErrTemplateRejected，见 checkProviderSources）同样是拒绝：不能让这样的栈每一轮都按失败处理、挡住后面的。
 func isRefusal(err error) bool {
-	return kerrIs(err, ErrStackBusy) || kerrIs(err, ErrStackState) || kerrIs(err, ErrFenced) || kerrIs(err, ErrInvalid) ||
-		kerrIs(err, ErrNotFound)
+	return kerrIs(err, ErrStackBusy) || kerrIs(err, ErrStackState) || kerrIs(err, ErrPendingStateOpen) || kerrIs(err, ErrFenced) ||
+		kerrIs(err, ErrInvalid) || kerrIs(err, ErrNotFound) || kerrIs(err, ErrTemplateRejected)
 }

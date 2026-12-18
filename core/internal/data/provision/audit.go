@@ -119,3 +119,27 @@ func (r *auditEventRepo) Cursors(ctx context.Context, accountID string) ([]biz.A
 	}
 	return out, rows.Err()
 }
+
+// SkippedStacks implements biz.AuditEventRepo。「有事件被越过」的说明是引擎写在游标上的：fail_count = 0 而 last_error
+// 非空（fail_count > 0 时 last_error 是拉取失败的原因），update_time 是说明写下的时间（见 backend/provision 的
+// auditRepo.Advance）。栈上一次核对 / 上一次尝试（checkDueAt）早于它、且没有待处理的核对请求才列出：请求过、
+// 核对过的不再出现，所以每条说明对每个栈只触发一次。游标的地域为空（不分地域的审计日志）时算作该账号的全部地域。
+// 游标表每个云账号每个地域一行，从它出发连栈走 idx_provision_stack_check_due 的谓词列。
+func (r *auditEventRepo) SkippedStacks(ctx context.Context, limit int) ([]string, error) {
+	rows, err := queryer(ctx, r.data).Query(ctx,
+		`SELECT DISTINCT s.id::text
+		   FROM provision_audit_cursor c
+		   JOIN provision_stack s ON s.account_id = c.account_id AND (c.region = '' OR s.region = c.region)
+		  WHERE c.fail_count = 0 AND c.last_error <> ''
+		    AND s.delete_time IS NULL AND s.status IN `+checkDueStatuses+`
+		    AND s.check_request_time IS NULL AND `+checkDueAt+` < c.update_time
+		  ORDER BY 1 LIMIT $1`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list provision stacks behind a skipped audit window: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("scan provision stack behind a skipped audit window: %w", err)
+	}
+	return out, nil
+}

@@ -249,8 +249,31 @@ type Provision struct {
 	// inventory_fallback_off 为 true 时关掉登记兜底：没有关联云采集源的云账号，其栈管着的资源不再由资源编排写进
 	// 资源管理的推送型采集源；缺省 false（开着）。
 	InventoryFallbackOff bool `protobuf:"varint,16,opt,name=inventory_fallback_off,json=inventoryFallbackOff,proto3" json:"inventory_fallback_off,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// validate_required 为 true 时，新建栈与保存修订只接受「执行器校验通过」的模板版本（未校验、校验中、不通过的都拒绝）；
+	// 缺省 false：校验结果只是提示，不阻断。
+	ValidateRequired bool `protobuf:"varint,17,opt,name=validate_required,json=validateRequired,proto3" json:"validate_required,omitempty"`
+	// engine_addr 执行引擎内部接口的地址（http(s)://host:port，即引擎的健康检查监听）。为空 = 实时候选项查询、
+	// 状态导出 / 导入这几项功能不可用（接口返回 503），其余功能照常。
+	EngineAddr string `protobuf:"bytes,18,opt,name=engine_addr,json=engineAddr,proto3" json:"engine_addr,omitempty"`
+	// internal_key core 与执行引擎之间身份头（kit/planeid）的签名密钥，至少 32 字节，与引擎的 server.internal_key
+	// 同一个；环境变量注入，不写明文。为空 = 上面几项功能停用。
+	InternalKey string `protobuf:"bytes,19,opt,name=internal_key,json=internalKey,proto3" json:"internal_key,omitempty"`
+	// export_rate_per_hour 每个用户每小时至多导出几次状态文件（状态里有敏感值）；缺省 10，范围 1 到 1000。
+	ExportRatePerHour int32 `protobuf:"varint,20,opt,name=export_rate_per_hour,json=exportRatePerHour,proto3" json:"export_rate_per_hour,omitempty"`
+	// provider_sources 平台级的 provider 来源允许清单：模板版本声明的每个 provider 来源地址必须落在清单内，否则登记
+	// 模板版本、重新校验、提交运行都返回 400 PROVISION_TEMPLATE_REJECTED。每一项是来源地址的前缀，形如
+	// registry.opentofu.org/hashicorp/（整个命名空间）或 registry.opentofu.org/aliyun/alicloud（单个 provider）；
+	// 省略主机名的（hashicorp/aws、hashicorp/）按 registry.opentofu.org 补齐，主机名不分大小写。匹配规则：规范化后的
+	// 完整来源地址与某一项相等，或以「某一项 + /」开头（前缀只在 / 边界上结束）。不配置 = 不限制，与升级前一致。
+	// 生产环境建议配置，并同时在执行节点配置 provider_mirror（只从镜像安装 provider）。至多 200 项；格式不合法时启动失败。
+	ProviderSources []string `protobuf:"bytes,21,rep,name=provider_sources,json=providerSources,proto3" json:"provider_sources,omitempty"`
+	// phase3_enabled 三期功能（迁出平台、状态导入 / 移出、栈拆分合并、状态迁入）的总开关；缺省 false。滚动升级期间
+	// 保持关闭（旧版本的引擎与节点不认识这些运行类型），全部 core / 引擎 / 节点升级完成后再打开。
+	// 取值 "true" / "false"，留空 = false；环境变量 REBORN_PROVISION_PHASE3_ENABLED。类型是字符串而不是 bool：环境变量经
+	// 占位符注入的值恒为字符串，配置加载不做类型转换（见 security.force_password_change 的说明）；写错即启动失败。
+	Phase3Enabled string `protobuf:"bytes,22,opt,name=phase3_enabled,json=phase3Enabled,proto3" json:"phase3_enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Provision) Reset() {
@@ -393,6 +416,48 @@ func (x *Provision) GetInventoryFallbackOff() bool {
 		return x.InventoryFallbackOff
 	}
 	return false
+}
+
+func (x *Provision) GetValidateRequired() bool {
+	if x != nil {
+		return x.ValidateRequired
+	}
+	return false
+}
+
+func (x *Provision) GetEngineAddr() string {
+	if x != nil {
+		return x.EngineAddr
+	}
+	return ""
+}
+
+func (x *Provision) GetInternalKey() string {
+	if x != nil {
+		return x.InternalKey
+	}
+	return ""
+}
+
+func (x *Provision) GetExportRatePerHour() int32 {
+	if x != nil {
+		return x.ExportRatePerHour
+	}
+	return 0
+}
+
+func (x *Provision) GetProviderSources() []string {
+	if x != nil {
+		return x.ProviderSources
+	}
+	return nil
+}
+
+func (x *Provision) GetPhase3Enabled() string {
+	if x != nil {
+		return x.Phase3Enabled
+	}
+	return ""
 }
 
 // Cmdb 资源管理域配置；整段可省略。
@@ -878,8 +943,12 @@ type Monitor struct {
 	EngineNotifyRoles []string `protobuf:"bytes,5,rep,name=engine_notify_roles,json=engineNotifyRoles,proto3" json:"engine_notify_roles,omitempty"`
 	// ai_summary_timeout 生成一条 AI 摘要的时间上限；缺省 30s，至多 120s。
 	AiSummaryTimeout *durationpb.Duration `protobuf:"bytes,6,opt,name=ai_summary_timeout,json=aiSummaryTimeout,proto3" json:"ai_summary_timeout,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// self_datasource_url 部署内置自监控数据源（observability 自带的 Prometheus）的查询地址（如
+	// http://prometheus:9090）。非空时 core 的监控域循环按固定主键幂等登记一条内置数据源，让告警链路
+	// 零外部依赖即可体验；留空 = 不登记。地址由部署提供（运维可控），不走用户保存数据源的出站校验。
+	SelfDatasourceUrl string `protobuf:"bytes,7,opt,name=self_datasource_url,json=selfDatasourceUrl,proto3" json:"self_datasource_url,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Monitor) Reset() {
@@ -952,6 +1021,13 @@ func (x *Monitor) GetAiSummaryTimeout() *durationpb.Duration {
 		return x.AiSummaryTimeout
 	}
 	return nil
+}
+
+func (x *Monitor) GetSelfDatasourceUrl() string {
+	if x != nil {
+		return x.SelfDatasourceUrl
+	}
+	return ""
 }
 
 // Telemetry 是日志链路数据面（backend/telemetry）的接入参数。日志 / 链路的检索由数据面执行（范围注入与复核、脱敏、
@@ -2228,7 +2304,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	".conf.CostR\x04cost\x12\x1e\n" +
 	"\x04cmdb\x18\x10 \x01(\v2\n" +
 	".conf.CmdbR\x04cmdb\x12-\n" +
-	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\x85\x06\n" +
+	"\tprovision\x18\x11 \x01(\v2\x0f.conf.ProvisionR\tprovision\"\xf9\a\n" +
 	"\tProvision\x124\n" +
 	"\bplan_ttl\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\aplanTtl\x128\n" +
 	"\n" +
@@ -2249,7 +2325,14 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x10check_max_queued\x18\r \x01(\x05R\x0echeckMaxQueued\x12<\n" +
 	"\forphan_grace\x18\x0e \x01(\v2\x19.google.protobuf.DurationR\vorphanGrace\x12#\n" +
 	"\rrequire_audit\x18\x0f \x01(\bR\frequireAudit\x124\n" +
-	"\x16inventory_fallback_off\x18\x10 \x01(\bR\x14inventoryFallbackOff\"%\n" +
+	"\x16inventory_fallback_off\x18\x10 \x01(\bR\x14inventoryFallbackOff\x12+\n" +
+	"\x11validate_required\x18\x11 \x01(\bR\x10validateRequired\x12\x1f\n" +
+	"\vengine_addr\x18\x12 \x01(\tR\n" +
+	"engineAddr\x12!\n" +
+	"\finternal_key\x18\x13 \x01(\tR\vinternalKey\x12/\n" +
+	"\x14export_rate_per_hour\x18\x14 \x01(\x05R\x11exportRatePerHour\x12)\n" +
+	"\x10provider_sources\x18\x15 \x03(\tR\x0fproviderSources\x12%\n" +
+	"\x0ephase3_enabled\x18\x16 \x01(\tR\rphase3Enabled\"%\n" +
 	"\x04Cmdb\x12\x1d\n" +
 	"\n" +
 	"env_strict\x18\x01 \x01(\bR\tenvStrict\"H\n" +
@@ -2318,14 +2401,15 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x02AI\x12\x12\n" +
 	"\x04addr\x18\x01 \x01(\tR\x04addr\x12!\n" +
 	"\finternal_key\x18\x02 \x01(\tR\vinternalKey\x123\n" +
-	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\x99\x02\n" +
+	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\xc9\x02\n" +
 	"\aMonitor\x12\x19\n" +
 	"\bsite_url\x18\x01 \x01(\tR\asiteUrl\x12%\n" +
 	"\x0eblock_loopback\x18\x02 \x01(\bR\rblockLoopback\x12$\n" +
 	"\x0eci_match_attrs\x18\x03 \x03(\tR\fciMatchAttrs\x12-\n" +
 	"\x12topology_relations\x18\x04 \x03(\tR\x11topologyRelations\x12.\n" +
 	"\x13engine_notify_roles\x18\x05 \x03(\tR\x11engineNotifyRoles\x12G\n" +
-	"\x12ai_summary_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x10aiSummaryTimeout\"w\n" +
+	"\x12ai_summary_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x10aiSummaryTimeout\x12.\n" +
+	"\x13self_datasource_url\x18\a \x01(\tR\x11selfDatasourceUrl\"w\n" +
 	"\tTelemetry\x12\x12\n" +
 	"\x04addr\x18\x01 \x01(\tR\x04addr\x12!\n" +
 	"\finternal_key\x18\x02 \x01(\tR\vinternalKey\x123\n" +

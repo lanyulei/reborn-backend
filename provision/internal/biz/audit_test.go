@@ -187,10 +187,12 @@ func TestAuditPlatformKeyAmbiguousRun(t *testing.T) {
 	}
 }
 
-// 一个时间窗读不完就减半重读；减到下限仍读不完时读到多少算多少并越过，水位线照常推进。
+// 新段读不完就减半重读；减到下限仍读不完时读到多少算多少并越过，水位线照常推进（严格大于原水位线）。
+// 回看段读不完只记说明，不挡水位线。
 func TestAuditWindowHalvesThenSkips(t *testing.T) {
 	f := newAuditFixture(t)
-	f.store.Targets_[0].Cursor = auditNow.Add(-3 * time.Hour)
+	cursor := auditNow.Add(-3 * time.Hour)
+	f.store.Targets_[0].Cursor = cursor
 	f.store.Managed_["i-managed"] = stackID
 	// 每一页都说「还有下一页」。
 	for i := 0; i < 400; i++ {
@@ -203,18 +205,111 @@ func TestAuditWindowHalvesThenSkips(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("pull = %d, %v; want the loop to come straight back (still behind)", n, err)
 	}
-	from := auditNow.Add(-3*time.Hour - 10*time.Minute)
 	save := f.store.Saved[0]
-	if !save.Cursor.Equal(from.Add(time.Minute)) || save.Note == "" || len(save.Rows) == 0 {
-		t.Fatalf("cursor %v note %q rows %d; want the minimum window, a note, and the events that were read", save.Cursor, save.Note, len(save.Rows))
+	if !save.Cursor.Equal(cursor.Add(time.Minute)) || len(save.Rows) == 0 {
+		t.Fatalf("cursor %v rows %d; want the minimum new segment past the old cursor and the events that were read", save.Cursor, len(save.Rows))
 	}
-	// 60 → 30 → 15 → 7.5 → 3.75 → 1.875 → 1 分钟：七个窗口，每个读满 20 页。
-	if len(f.store.Queries) != 7*20 {
+	if !strings.Contains(save.Note, "回看") || !strings.Contains(save.Note, "只处理了前面的部分") {
+		t.Fatalf("note %q; want both the look-back and the skipped segment explained", save.Note)
+	}
+	// 整窗一次 + 回看段一次 + 新段 60 → 30 → 15 → 7.5 → 3.75 → 1.875 → 1 分钟七次：九个窗口，每个读满 20 页。
+	if len(f.store.Queries) != 9*20 {
 		t.Fatalf("queries = %d", len(f.store.Queries))
 	}
 	// 第二页起带上一页给的翻页标记；每个新窗口从第一页开始。
 	if f.store.Queries[1].NextToken == "" || f.store.Queries[20].NextToken != "" {
 		t.Fatalf("page tokens: %q %q", f.store.Queries[1].NextToken, f.store.Queries[20].NextToken)
+	}
+	// 回看段的查询止于水位线，新段的查询起于水位线。
+	if q := f.store.Queries[20]; !q.From.Equal(cursor.Add(-10*time.Minute)) || !q.To.Equal(cursor) {
+		t.Fatalf("look-back window %v ~ %v", q.From, q.To)
+	}
+	if q := f.store.Queries[179]; !q.From.Equal(cursor) || !q.To.Equal(cursor.Add(time.Minute)) {
+		t.Fatalf("last new segment %v ~ %v", q.From, q.To)
+	}
+}
+
+// 一段 12 分钟的时段里写操作多到任何包含它的查询都读不完：水位线每一轮都严格前进，有限轮内越过这个时段，
+// 之后回到正常（修复前：减半后的窗口末端落在水位线之前，水位线永远不动）。
+func TestAuditCursorPassesDensePeriod(t *testing.T) {
+	f := newAuditFixture(t)
+	f.store.Managed_["i-managed"] = stackID
+	denseFrom := auditNow.Add(-90 * time.Minute)
+	denseTo := denseFrom.Add(12 * time.Minute)
+	cursor := denseFrom.Add(-2 * time.Minute)
+	f.store.Targets_[0].Cursor = cursor
+	seq := 0
+	f.store.LookupFn = func(q biz.AuditQuery) ([]biz.CloudEvent, string) {
+		if !q.From.Before(denseTo) || !q.To.After(denseFrom) {
+			return nil, "" // 与密集时段没有交集：读完，没有事件
+		}
+		seq++
+		ev := auditEvent(fmt.Sprintf("d%d", seq), "ModifyInstanceAttribute", "i-managed", func(e *biz.CloudEvent) { e.Time = denseFrom })
+		return []biz.CloudEvent{ev}, fmt.Sprintf("t%d", seq)
+	}
+	rounds, noted := 0, false
+	for ; rounds < 60; rounds++ {
+		behind, err := f.uc.Pull(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(f.store.Failed) != 0 || len(f.store.Saved) != rounds+1 {
+			t.Fatalf("round %d: failed %v saved %d", rounds, f.store.Failed, len(f.store.Saved))
+		}
+		save := f.store.Saved[rounds]
+		if !save.Cursor.After(cursor) {
+			t.Fatalf("round %d: cursor %v did not move past %v", rounds, save.Cursor, cursor)
+		}
+		noted = noted || save.Note != ""
+		cursor = save.Cursor // 仓储按 GREATEST 保存
+		f.store.Targets_[0].Cursor = cursor
+		if behind == 0 {
+			break
+		}
+	}
+	// 回看段在水位线越过密集时段 10 分钟之后才不再碰到它。
+	if !cursor.After(denseTo.Add(10*time.Minute)) || rounds >= 60 {
+		t.Fatalf("cursor %v after %d rounds; want it past the dense period %v", cursor, rounds, denseTo)
+	}
+	if !noted {
+		t.Fatal("skipping part of the dense period must leave a note")
+	}
+	if last := f.store.Saved[len(f.store.Saved)-1]; last.Note != "" || !last.Cursor.Equal(auditNow.Add(-time.Minute)) {
+		t.Fatalf("after the dense period pulls are back to normal: cursor %v note %q", last.Cursor, last.Note)
+	}
+}
+
+// 平台的长期密钥在没有任何执行在跑的时刻改了受管资源：不是平台在操作，按人工记下；用它新建的不受管资源
+// 仍作为孤儿线索入库（身份记为平台，运行未知）。
+func TestAuditPlatformKeyOutsideAnyRun(t *testing.T) {
+	f := newAuditFixture(t)
+	f.store.Managed_["i-managed"] = stackID
+	// 有一次执行，但事件发生时它早已结束。
+	f.store.Spans = []biz.RunSpan{{ID: auditRunID, Start: auditNow.Add(-2 * time.Hour), End: auditNow.Add(-time.Hour)}}
+	key := func(e *biz.CloudEvent) { e.AccessKeyID = auditWriteKey }
+	f.store.Pages = []biztest.AuditPage{{Events: []biz.CloudEvent{
+		auditEvent("w1", "ModifyInstanceAttribute", "i-managed", key),
+		auditEvent("w2", "ModifyInstanceAttribute", "i-managed", func(e *biz.CloudEvent) { e.AccessKeyID = auditReadKey }),
+		auditEvent("c1", "RunInstances", "i-new", key),
+		auditEvent("o1", "DeleteInstance", "i-other", key),
+	}}}
+	if _, err := f.uc.Pull(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]biz.AuditRow{}
+	for _, r := range f.store.Saved[0].Rows {
+		got[r.EventID] = r
+	}
+	for _, id := range []string{"w1", "w2"} {
+		if r, ok := got[id]; !ok || r.ActorKind != provisioncontract.ActorHuman || r.StackID != stackID {
+			t.Errorf("%s: a write with the platform key outside any run must be stored as a human write: %+v", id, r)
+		}
+	}
+	if r, ok := got["c1"]; !ok || r.ActorKind != provisioncontract.ActorPlatform || r.RunID != "" || r.StackID != "" {
+		t.Errorf("c1: a create with the platform key stays an orphan lead: %+v", r)
+	}
+	if _, ok := got["o1"]; ok || len(got) != 3 {
+		t.Errorf("stored: %v", got)
 	}
 }
 
@@ -226,7 +321,7 @@ func TestAuditCatchesUpWindowByWindow(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("pull = %d, %v", n, err)
 	}
-	want := auditNow.Add(-5*time.Hour - 10*time.Minute).Add(time.Hour)
+	want := auditNow.Add(-5 * time.Hour).Add(time.Hour)
 	if got := f.store.Saved[0].Cursor; !got.Equal(want) {
 		t.Fatalf("cursor = %v, want %v", got, want)
 	}

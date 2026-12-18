@@ -44,8 +44,11 @@ func varsInvalid(format string, args ...any) error {
 
 // checkVariables 按模板版本的变量定义校验一组取值（纯函数）。规则：
 //   - 未定义的变量名拒绝；平台注入的 platform_tags 不能由用户给；
-//   - 敏感变量只能放在 Secrets，非敏感变量只能放在 Values；取值类型与定义一致，有候选项的须在候选项内；
-//   - 必填变量须由 Values、敏感变量（本次给出或沿用）或跨栈引用之一供值；
+//   - 敏感变量只能放在 Secrets，非敏感变量只能放在 Values；取值类型与定义一致，有候选项的须在候选项内，
+//     有取值规则（长度 / 格式 / 范围 / 项数）的须合规则——规则在契约里（pc.CheckVarRule），与前端表单同一份；
+//   - 必填变量须由 Values、敏感变量（本次给出或沿用）或跨栈引用之一供值；被显隐联动藏起来的变量
+//     （pc.VisibleVariables：按本次提交的非敏感取值判定）不要求必填。藏起来的变量若提交了取值，照常校验并保留：
+//     联动只决定表单上显不显示、要不要填，不是取值的开关——取值照样传给执行器；
 //   - 敏感变量的沿用：本次一个都没给 = 原样沿用上一个修订的密文；只要给了任何一个，上一个修订里已取值、在新版本里
 //     仍是敏感变量的名字必须全部重新给出（控制面只加密、不能解密，无法只替换其中一个）。上一个修订里的敏感变量在
 //     新版本里已不是敏感变量时不能沿用：新版本还有敏感变量就要求全部重给，没有则丢弃；
@@ -71,6 +74,9 @@ func checkVariables(in varsInput) (varsResult, error) {
 		}
 		if len(def.Options) > 0 && !inOptions(def.Options, raw) {
 			return varsResult{}, varsInvalid("variable %q: value is not one of the options", name)
+		}
+		if err := checkVarRule(def, raw); err != nil {
+			return varsResult{}, varsInvalid("%s", err.Error())
 		}
 		out.Values[name] = canonical(raw)
 	}
@@ -98,11 +104,18 @@ func checkVariables(in varsInput) (varsResult, error) {
 			prevAllValid = false
 		}
 	}
+	// 显隐联动按本次的非敏感取值算（联动条件只能引用非敏感变量的取值）。
+	visible := pc.VisibleVariables(in.Defs, out.Values)
 	switch {
 	case len(in.Secrets) > 0:
 		for _, name := range prevSecrets {
 			def, ok := defs[name]
 			if !ok || !def.Sensitive {
+				continue
+			}
+			if !visible[name] {
+				// 之前保存过、此刻被联动隐藏的敏感变量：表单上看不到，不要求重填，随这次整组替换丢弃；
+				// 之后又显示出来时按必填规则重新要求填写。
 				continue
 			}
 			if _, given := in.Secrets[name]; !given {
@@ -132,7 +145,7 @@ func checkVariables(in varsInput) (varsResult, error) {
 	}
 	for i := range in.Defs {
 		def := &in.Defs[i]
-		if _, ok := supplied[def.Name]; def.Required && !ok {
+		if _, ok := supplied[def.Name]; def.Required && !ok && visible[def.Name] {
 			return varsResult{}, varsInvalid("variable %q is required", def.Name)
 		}
 		if def.Immutable && in.Prev != nil && in.StackStatus != pc.StackEmpty {
@@ -142,6 +155,21 @@ func checkVariables(in varsInput) (varsResult, error) {
 		}
 	}
 	return out, nil
+}
+
+// checkVarRule 按变量的取值规则校验一个取值（类型已核对过）。规则本身在契约里；这里只多守一处：数字超出
+// float64 能表示的范围（如 1e999）时契约按「无法比较」放行，有上下限的变量不能因此绕过范围。
+func checkVarRule(def *pc.Variable, raw json.RawMessage) error {
+	r := def.Rule
+	if r == nil {
+		return nil
+	}
+	if def.Type == pc.VarNumber && (r.Min != nil || r.Max != nil) {
+		if _, err := json.Number(bytes.TrimSpace(raw)).Float64(); err != nil {
+			return varValueError("variable \"" + def.Name + "\": is outside the allowed range")
+		}
+	}
+	return pc.CheckVarRule(def, raw)
 }
 
 // sameValues 两组非敏感变量是否相同（按规范化后的 JSON 比较）。

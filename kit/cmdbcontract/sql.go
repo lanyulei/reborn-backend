@@ -9,4 +9,6 @@ const (
 	SQLTaskFinished = "'succeeded', 'failed'"
 	// SQLRunFinished 已结束的运行记录。
 	SQLRunFinished = "'succeeded', 'failed'"
+	// SQLCIRetired 资源的退役状态。迁移 0201 的部分索引 idx_cmdb_ci_missing 谓词是 `status <> 'retired'`。
+	SQLCIRetired = "'retired'"
 )

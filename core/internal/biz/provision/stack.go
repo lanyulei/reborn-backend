@@ -303,7 +303,7 @@ func (uc *StackUsecase) Create(ctx context.Context, userID string, in StackCreat
 		return nil, nil, err
 	}
 	if !sc.canCreate(in.ProjectID, in.Production) {
-		return nil, nil, uc.createForbidden(sc, in.ProjectID, in.Production)
+		return nil, nil, createForbidden(sc, in.ProjectID, in.Production)
 	}
 	s := &Stack{
 		ID: stackID, Name: in.Name, Description: in.Description, TemplateID: in.TemplateID, AccountID: in.AccountID,
@@ -316,15 +316,15 @@ func (uc *StackUsecase) Create(ctx context.Context, userID string, in StackCreat
 		if err != nil {
 			return invalidIfMissing(err, "the template does not exist")
 		}
-		if !tpl.Enabled {
-			return ErrTemplateDisabled
-		}
 		version, err := uc.k.Versions.Get(ctx, in.TemplateVersionID)
 		if err != nil {
 			return invalidIfMissing(err, "the template version does not exist")
 		}
 		if version.TemplateID != in.TemplateID {
 			return detail(ErrInvalid, "the template version does not belong to the template")
+		}
+		if err := uc.k.templateUsable(ctx, userID, tpl, version); err != nil {
+			return invalidIfMissing(err, "the template does not exist")
 		}
 		acct, err := uc.k.Accounts.Get(ctx, in.AccountID)
 		if err != nil {
@@ -415,7 +415,7 @@ func lockProject(ctx context.Context, tx txrun.Tx, k *Kernel, projectID string) 
 }
 
 // createForbidden 在项目下新建这样配置的栈时档位不够的错误说明。
-func (uc *StackUsecase) createForbidden(sc Scope, projectID string, production bool) error {
+func createForbidden(sc Scope, projectID string, production bool) error {
 	need := int32(LevelWrite)
 	if production {
 		need = LevelWriteProduction
@@ -454,6 +454,9 @@ func (uc *StackUsecase) Update(ctx context.Context, userID, id string, in StackU
 		return nil, err
 	}
 	err = uc.k.inStackTxAs(ctx, userID, id, true, func(ctx context.Context, tx txrun.Tx, _ *Control, s *Stack) error {
+		if err := notTransferring(s); err != nil {
+			return err
+		}
 		if s.Version != version {
 			return ErrVersionConflict
 		}
@@ -471,7 +474,7 @@ func (uc *StackUsecase) Update(ctx context.Context, userID, id string, in StackU
 		if in.ProjectID != nil && *in.ProjectID != s.ProjectID {
 			// 换归属：旧项目、新项目都要够档位（改这个栈需要的档位）；新项目行加共享锁并确认存在。
 			if !sc.canWrite(&Stack{ProjectID: *in.ProjectID, Production: s.Production}) {
-				return uc.createForbidden(sc, *in.ProjectID, s.Production)
+				return createForbidden(sc, *in.ProjectID, s.Production)
 			}
 			if err := lockProject(ctx, tx, uc.k, *in.ProjectID); err != nil {
 				return err
@@ -527,6 +530,9 @@ func (uc *StackUsecase) Delete(ctx context.Context, userID, id string) error {
 		if err := requireWrite(sc, s); err != nil {
 			return err
 		}
+		if err := notTransferring(s); err != nil {
+			return err
+		}
 		dependents, err := uc.k.References.Dependents(ctx, id, true)
 		if err != nil {
 			return err
@@ -569,6 +575,9 @@ func (uc *StackUsecase) SaveRevision(ctx context.Context, userID, stackID string
 		return nil, err
 	}
 	err = uc.k.inStackTxAs(ctx, userID, stackID, true, func(ctx context.Context, tx txrun.Tx, _ *Control, s *Stack) error {
+		if err := notTransferring(s); err != nil {
+			return err
+		}
 		if s.Status == pc.StackDestroyed {
 			return detail(ErrStackState, "the stack has been destroyed")
 		}
@@ -593,8 +602,9 @@ func (uc *StackUsecase) SaveRevision(ctx context.Context, userID, stackID string
 			if err != nil {
 				return err
 			}
-			if !tpl.Enabled {
-				return ErrTemplateDisabled
+			// 换到别的版本才查（启用、可申请、校验通过）；沿用原版本只改变量的不受后来收紧的影响。
+			if err := uc.k.templateUsable(ctx, userID, tpl, version); err != nil {
+				return invalidIfMissing(err, "the template does not exist")
 			}
 		}
 		refs, err := uc.k.References.List(ctx, stackID)
@@ -676,6 +686,9 @@ func (uc *StackUsecase) SetReferences(ctx context.Context, userID, stackID strin
 			return err
 		}
 		if err := requireWrite(sc, s); err != nil {
+			return err
+		}
+		if err := notTransferring(s); err != nil {
 			return err
 		}
 		if s.Status == pc.StackDestroyed {

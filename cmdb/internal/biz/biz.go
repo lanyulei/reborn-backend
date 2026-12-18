@@ -101,6 +101,21 @@ func MarkPartial(sink Sink) {
 	}
 }
 
+// AuthoritativeSink Sink 的可选能力：采集器声明本次全量结果对这些资源类型是权威的，包括结果为空，执行器据此对
+// 这些类型即使一条都没有也做消失判定（越过空集保护）。只有推送型采集源里由控制面写入、带权威范围的全量快照用
+// （见 cmdbcontract.PushAuthoritativeColumn）；主动采集的提供方不得调用——它们的空结果分不清是「真的没有」还是
+// 「凭据失去了可见性」。
+type AuthoritativeSink interface {
+	MarkAuthoritative(models []string)
+}
+
+// MarkAuthoritative 向 sink 声明本次对 models 这些类型是权威的；sink 不支持该能力或 models 为空时什么都不做。
+func MarkAuthoritative(sink Sink, models []string) {
+	if a, ok := sink.(AuthoritativeSink); ok && len(models) > 0 {
+		a.MarkAuthoritative(models)
+	}
+}
+
 // ReportEmptyScope 向 sink 报告一个空范围；sink 不支持该能力时什么都不做。
 func ReportEmptyScope(sink Sink, modelCode, attr, value string) {
 	if s, ok := sink.(ScopeSink); ok {

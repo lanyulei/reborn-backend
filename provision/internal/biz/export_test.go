@@ -1,6 +1,9 @@
 package biz
 
-import "github.com/lanyulei/reborn/backend/provision/internal/pkg/tfstate"
+import (
+	"github.com/lanyulei/reborn/backend/kit/provisioncontract"
+	"github.com/lanyulei/reborn/backend/provision/internal/pkg/tfstate"
+)
 
 // 以下仅供本包的外部测试（package biz_test）搭夹具用。
 
@@ -37,4 +40,9 @@ func HasNULEscapeForTest(raw []byte) bool { return hasNULEscape(raw) }
 // WithStateSerialForTest 改写状态文件顶层的序号。
 func WithStateSerialForTest(raw []byte, serial int64) ([]byte, error) {
 	return withStateSerial(raw, serial)
+}
+
+// CleanResultForTest 见 cleanResult。
+func CleanResultForTest(in provisioncontract.RunResult) provisioncontract.RunResult {
+	return cleanResult(in)
 }

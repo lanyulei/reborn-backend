@@ -31,7 +31,8 @@ import (
 )
 
 // ProviderSet is biz providers.
-var ProviderSet = wire.NewSet(wire.Struct(new(RunnerDeps), "*"), NewRunnerUsecase, NewStateUsecase, NewRestoreUsecase, NewHousekeepUsecase, NewAuditUsecase)
+var ProviderSet = wire.NewSet(wire.Struct(new(RunnerDeps), "*"), NewRunnerUsecase, NewStateUsecase, NewRestoreUsecase, NewHousekeepUsecase,
+	NewAuditUsecase, NewOptionsUsecase, NewStateIOUsecase, NewVerifyUsecase)
 
 // Pinger 数据库连通性探测（健康检查）。
 type Pinger interface {
@@ -93,10 +94,13 @@ type RunnerRepo interface {
 
 // QueuedRun 一条被行锁锁住的排队中的运行。
 type QueuedRun struct {
-	ID         string
+	ID string
+	// StackID / AccountID / RevisionID 所属的栈、云账号与修订；只有模板校验运行为空（它不属于任何栈）。
 	StackID    string
 	AccountID  string
 	RevisionID string
+	// TemplateVersionID 模板校验运行所校验的模板版本；其余运行为空。
+	TemplateVersionID string
 	// PlanID 执行类运行要执行的计划；其余类型为空。
 	PlanID        string
 	Kind          string
@@ -106,6 +110,8 @@ type QueuedRun struct {
 	TimeoutS      int32
 	// Revert 计划类：回滚带外变更（有差异也照常生成计划）。
 	Revert bool
+	// Contract 这条运行需要的最低节点契约版本（provision_run.contract）。
+	Contract int32
 }
 
 // Control 全局控制（provision_control）。
@@ -184,8 +190,15 @@ type PlanMaterial struct {
 	ChangeSetDigest string
 	// DriftDigest 回滚计划生成时读到的差异的摘要；普通计划为空。
 	DriftDigest string
+	// StateOnly 这份计划只动状态（导入、移出、改地址），不改任何云上资源：执行时只读凭据就够。
+	StateOnly bool
+	// StateOps 计划涉及的状态操作（kit/provisioncontract.StateOp 的 JSON 数组）；没有为空。
+	StateOps []byte
 	// File 计划文件（挂在生成它的计划类运行上）；nil = 不存在。
 	File *Blob
+	// Corrupt 计划行里的变更集或状态操作清单解不开（数据层读到了行但解码失败）：这是确定性的数据错误，
+	// Build 把运行判为无法派发，而不是让它每次领取都报错、占着队首。
+	Corrupt bool
 }
 
 // SourceState 被引用的下层栈的当前状态，以及修订固化引用时那一版状态。
@@ -201,14 +214,17 @@ type SourceState struct {
 
 // Materials 组装任务所需的只读数据；缺失的行为 nil，由 Dispatcher.Build 判为无法派发。
 type Materials struct {
-	Revision *Revision
 	Template *TemplateVersion
+	// Revision 所属栈的修订；模板校验运行为 nil。
+	Revision *Revision
 	// Plan 仅执行类运行读取。
 	Plan *PlanMaterial
 	// Sources 修订引用的下层栈（按栈 ID）；不存在的栈没有键。
 	Sources map[string]*SourceState
 	// Waivers 栈上登记的豁免（按地址升序、属性升序）。
 	Waivers []provisioncontract.Waiver
+	// StateOps 计划类运行：栈上待处理的状态操作清单；执行类运行：计划生成时的那一份快照。其余为空。
+	StateOps []provisioncontract.StateOp
 }
 
 // 领取一条候选运行的结论（ClaimResult.Verdict）。
@@ -233,6 +249,8 @@ type ClaimInput struct {
 	StopGrace time.Duration
 	// Skip 本次请求里已经看过、不再考虑的运行。
 	Skip []string
+	// Contract 节点心跳上报的契约版本：只领取它做得了的运行（provision_run.contract 不高于它）。
+	Contract int32
 }
 
 // ClaimResult 领取一条候选运行的结果。
@@ -396,7 +414,9 @@ type StateResource struct {
 
 // NewVersion 要写入的一个状态版本。
 type NewVersion struct {
-	ID             string
+	ID string
+	// Origin 来源（VersionOrigin*）；空 = 运行写入。
+	Origin         string
 	ExecutorSerial int64
 	Lineage        string
 	SHA256         string

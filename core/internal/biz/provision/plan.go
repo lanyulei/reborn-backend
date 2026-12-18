@@ -193,6 +193,8 @@ func (uc *PlanUsecase) Withdraw(ctx context.Context, userID, id string, anyone b
 }
 
 // closePlan 把一个仍占着「当前计划」位的计划条件迁移到结束状态，让出栈的「当前计划」位并留痕。调用方已持有栈行锁。
+// 这是计划「没有执行就结束」的收口（拒绝、撤回、过期、派发前作废、批准状态恢复时作废）：等着它的漂移处理申请、
+// 以它为当前步骤的迁移都在这里一并了结；它带上的状态操作由计划仓储放回待处理。
 func (k *Kernel) closePlan(ctx context.Context, tx txrun.Tx, s *Stack, p *Plan, from []string, patch PlanPatch,
 	action string, extra map[string]any,
 ) error {
@@ -209,6 +211,10 @@ func (k *Kernel) closePlan(ctx context.Context, tx txrun.Tx, s *Stack, p *Plan, 
 		}
 	}
 	if err := k.closePlanResolution(ctx, tx, s, p, patch.Status, patch.VoidReason); err != nil {
+		return err
+	}
+	// 它是进行中迁移当前步骤的计划：迁移随之失败（否则两个栈的迁移标记永远清不掉）。
+	if err := k.transferPlanClosed(ctx, tx, s, p, patch.Status, patch.VoidReason); err != nil {
 		return err
 	}
 	d := map[string]any{"status": patch.Status}

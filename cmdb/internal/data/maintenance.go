@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/cmdb/internal/biz"
@@ -157,6 +158,10 @@ func (r *webhookRepo) EnqueueTask(ctx context.Context, sourceID, trigger string)
 // pushRepo 推送快照仓储。
 type pushRepo struct {
 	data *Data
+	// authoritative 库里已经有权威范围列（迁移 0201）。只是「不必再查」的进程内记忆，不承载跨实例状态：为假时
+	// 每次 Take 现查一次，查到即置真。这样新版数据面先于迁移发布时照常同步（只是不认权威范围），不会因为语句
+	// 引用了还不存在的列而让全部按快照同步的采集源失败。
+	authoritative atomic.Bool
 }
 
 // NewPushRepo new a pushRepo.
@@ -199,8 +204,12 @@ func (r *pushRepo) Store(ctx context.Context, sourceID string, payload []byte, c
 func (r *pushRepo) Take(ctx context.Context, sourceID string) (*biz.PushBatch, error) {
 	batch := &biz.PushBatch{}
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		cols, err := r.snapshotColumns(ctx, tx)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx,
-			`SELECT id, source_id, resource_count, mode, payload, received_time FROM cmdb_sync_push
+			`SELECT `+cols+` FROM cmdb_sync_push
 			  WHERE source_id = $1 AND consumed_time IS NULL ORDER BY received_time, id FOR UPDATE`, sourceID)
 		if err != nil {
 			return fmt.Errorf("take snapshots: %w", err)
@@ -208,7 +217,7 @@ func (r *pushRepo) Take(ctx context.Context, sourceID string) (*biz.PushBatch, e
 		var pending []*biz.PushSnapshot
 		for rows.Next() {
 			var p biz.PushSnapshot
-			if err := rows.Scan(&p.ID, &p.SourceID, &p.ResourceCount, &p.Mode, &p.Payload, &p.ReceivedTime); err != nil {
+			if err := rows.Scan(&p.ID, &p.SourceID, &p.ResourceCount, &p.Mode, &p.Payload, &p.ReceivedTime, &p.AuthoritativeModels); err != nil {
 				rows.Close()
 				return fmt.Errorf("scan snapshot: %w", err)
 			}
@@ -221,9 +230,9 @@ func (r *pushRepo) Take(ctx context.Context, sourceID string) (*biz.PushBatch, e
 		if len(pending) == 0 {
 			var p biz.PushSnapshot
 			err := tx.QueryRow(ctx,
-				`SELECT id, source_id, resource_count, mode, payload, received_time FROM cmdb_sync_push
+				`SELECT `+cols+` FROM cmdb_sync_push
 				  WHERE source_id = $1 AND mode = $2 ORDER BY received_time DESC LIMIT 1`, sourceID, cmdbcontract.PushModeFull).
-				Scan(&p.ID, &p.SourceID, &p.ResourceCount, &p.Mode, &p.Payload, &p.ReceivedTime)
+				Scan(&p.ID, &p.SourceID, &p.ResourceCount, &p.Mode, &p.Payload, &p.ReceivedTime, &p.AuthoritativeModels)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return biz.ErrPushNothing
 			}
@@ -254,6 +263,32 @@ func (r *pushRepo) Take(ctx context.Context, sourceID string) (*biz.PushBatch, e
 		return nil, err
 	}
 	return batch, nil
+}
+
+// pushSnapshotColumns 取快照的列清单；末位是权威范围（列还不存在时以 NULL 占位，等同于不声明）。两个都是常量，
+// 不含任何外部输入。
+const (
+	pushSnapshotColumns       = "id, source_id, resource_count, mode, payload, received_time, " + cmdbcontract.PushAuthoritativeColumn
+	pushSnapshotColumnsLegacy = "id, source_id, resource_count, mode, payload, received_time, NULL::text[]"
+)
+
+// snapshotColumns 取快照用的列清单：权威范围列（迁移 0201）在库里时带上它，否则以 NULL 占位。
+func (r *pushRepo) snapshotColumns(ctx context.Context, tx pgx.Tx) (string, error) {
+	if r.authoritative.Load() {
+		return pushSnapshotColumns, nil
+	}
+	var ok bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		                 WHERE table_schema = current_schema() AND table_name = 'cmdb_sync_push' AND column_name = $1)`,
+		cmdbcontract.PushAuthoritativeColumn).Scan(&ok); err != nil {
+		return "", fmt.Errorf("probe snapshot columns: %w", err)
+	}
+	if !ok {
+		return pushSnapshotColumnsLegacy, nil
+	}
+	r.authoritative.Store(true)
+	return pushSnapshotColumns, nil
 }
 
 // Purge implements biz.PushRepo（每个源保留最近一份全量，其余已消费且早于阈值的删除）。

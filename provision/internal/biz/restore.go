@@ -149,6 +149,7 @@ func (uc *RestoreUsecase) decideRestore(r Restoration) (RestoreDecision, error) 
 	if err != nil {
 		return RestoreDecision{}, err
 	}
+	v.Origin = VersionOriginRestore
 	return RestoreDecision{Version: v}, nil
 }
 

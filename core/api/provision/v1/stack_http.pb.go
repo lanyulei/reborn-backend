@@ -9,6 +9,7 @@ package v1
 import (
 	context "context"
 	http "github.com/go-kratos/kratos/v3/transport/http"
+	httpbody "google.golang.org/genproto/googleapis/api/httpbody"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -17,17 +18,29 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationProvisionStackServiceAbortProvisionTransfer = "/provision.v1.ProvisionStackService/AbortProvisionTransfer"
 const OperationProvisionStackServiceApproveProvisionStateRestore = "/provision.v1.ProvisionStackService/ApproveProvisionStateRestore"
 const OperationProvisionStackServiceCreateProvisionStack = "/provision.v1.ProvisionStackService/CreateProvisionStack"
+const OperationProvisionStackServiceCreateProvisionTransfer = "/provision.v1.ProvisionStackService/CreateProvisionTransfer"
 const OperationProvisionStackServiceDeleteProvisionStack = "/provision.v1.ProvisionStackService/DeleteProvisionStack"
+const OperationProvisionStackServiceDeleteProvisionStateOp = "/provision.v1.ProvisionStackService/DeleteProvisionStateOp"
+const OperationProvisionStackServiceExportProvisionStackState = "/provision.v1.ProvisionStackService/ExportProvisionStackState"
+const OperationProvisionStackServiceForgetProvisionResource = "/provision.v1.ProvisionStackService/ForgetProvisionResource"
 const OperationProvisionStackServiceGetProvisionStack = "/provision.v1.ProvisionStackService/GetProvisionStack"
 const OperationProvisionStackServiceGetProvisionStackOutputs = "/provision.v1.ProvisionStackService/GetProvisionStackOutputs"
+const OperationProvisionStackServiceGetProvisionTransfer = "/provision.v1.ProvisionStackService/GetProvisionTransfer"
+const OperationProvisionStackServiceImportProvisionOrphan = "/provision.v1.ProvisionStackService/ImportProvisionOrphan"
+const OperationProvisionStackServiceImportProvisionResource = "/provision.v1.ProvisionStackService/ImportProvisionResource"
+const OperationProvisionStackServiceImportProvisionStackState = "/provision.v1.ProvisionStackService/ImportProvisionStackState"
+const OperationProvisionStackServiceInspectProvisionStackState = "/provision.v1.ProvisionStackService/InspectProvisionStackState"
 const OperationProvisionStackServiceListProvisionProjects = "/provision.v1.ProvisionStackService/ListProvisionProjects"
 const OperationProvisionStackServiceListProvisionRevisions = "/provision.v1.ProvisionStackService/ListProvisionRevisions"
 const OperationProvisionStackServiceListProvisionStackResources = "/provision.v1.ProvisionStackService/ListProvisionStackResources"
 const OperationProvisionStackServiceListProvisionStacks = "/provision.v1.ProvisionStackService/ListProvisionStacks"
+const OperationProvisionStackServiceListProvisionStateOps = "/provision.v1.ProvisionStackService/ListProvisionStateOps"
 const OperationProvisionStackServiceListProvisionStateRestores = "/provision.v1.ProvisionStackService/ListProvisionStateRestores"
 const OperationProvisionStackServiceListProvisionStateVersions = "/provision.v1.ProvisionStackService/ListProvisionStateVersions"
+const OperationProvisionStackServiceListProvisionTransfers = "/provision.v1.ProvisionStackService/ListProvisionTransfers"
 const OperationProvisionStackServiceRejectProvisionStateRestore = "/provision.v1.ProvisionStackService/RejectProvisionStateRestore"
 const OperationProvisionStackServiceRequestProvisionStateRestore = "/provision.v1.ProvisionStackService/RequestProvisionStateRestore"
 const OperationProvisionStackServiceSaveProvisionRevision = "/provision.v1.ProvisionStackService/SaveProvisionRevision"
@@ -35,17 +48,44 @@ const OperationProvisionStackServiceSetProvisionReferences = "/provision.v1.Prov
 const OperationProvisionStackServiceUpdateProvisionStack = "/provision.v1.ProvisionStackService/UpdateProvisionStack"
 
 type ProvisionStackServiceHTTPServer interface {
+	// AbortProvisionTransfer AbortProvisionTransfer 人工终止一次进行中的迁移：作废迁移引出的、还没执行的计划，两个栈进入「需要核对」。
+	// 任一栈还有在途的运行时返回 409 PROVISION_STACK_BUSY（等它结束或先停止该运行）；迁移已结束返回 409
+	// PROVISION_STACK_STATE。权限口径与发起迁移相同。属于收尾操作：三期开关关闭时仍然可用。
+	AbortProvisionTransfer(context.Context, *AbortProvisionTransferRequest) (*AbortProvisionTransferResponse, error)
 	// ApproveProvisionStateRestore ApproveProvisionStateRestore 批准恢复申请：申请人不能批准，须原样输入栈名称，栈不能有在途运行。批准后栈的当前
 	// 计划作废、栈进入「需要核对」，由执行引擎把旧版本写成新的状态版本；恢复完成之前不接受新的运行。
 	ApproveProvisionStateRestore(context.Context, *ApproveProvisionStateRestoreRequest) (*ApproveProvisionStateRestoreResponse, error)
 	// CreateProvisionStack CreateProvisionStack 新建栈并写入第 1 个修订；不执行任何运行。模板、云账号、地域、是否生产建栈后不可修改。
 	CreateProvisionStack(context.Context, *CreateProvisionStackRequest) (*CreateProvisionStackResponse, error)
+	// CreateProvisionTransfer CreateProvisionTransfer 把一组资源从源栈迁到目标栈：先在目标栈导入并确认无差异，再从源栈移出并确认无差异；
+	// 中途失败两个栈都进入「需要核对」。进行中两个栈不接受迁移之外的操作。生产环境的栈要更高一级的审批权限。
+	CreateProvisionTransfer(context.Context, *CreateProvisionTransferRequest) (*CreateProvisionTransferResponse, error)
 	// DeleteProvisionStack DeleteProvisionStack 删除栈：只有空栈与已销毁的栈可删，且没有在途的运行与计划、不被其它栈引用。
 	DeleteProvisionStack(context.Context, *DeleteProvisionStackRequest) (*DeleteProvisionStackResponse, error)
+	// DeleteProvisionStateOp DeleteProvisionStateOp 删除一条还没进计划的状态操作；已进计划、已完成的留作记录。
+	DeleteProvisionStateOp(context.Context, *DeleteProvisionStateOpRequest) (*DeleteProvisionStateOpResponse, error)
+	// ExportProvisionStackState ExportProvisionStackState 导出栈（迁出平台用）：状态文件、模块文件、非敏感变量取值与说明打成 tar.gz；
+	// 敏感变量的取值不导出。状态里有敏感值：单独授权、记变更记录，并按用户限次。
+	ExportProvisionStackState(context.Context, *ExportProvisionStackStateRequest) (*httpbody.HttpBody, error)
+	// ForgetProvisionResource ForgetProvisionResource 登记把一个资源移出状态而不销毁（随下一次变更计划带上）。模板里必须已不再声明它；
+	// 须原样输入栈名称确认。移出后平台不再管这个资源。
+	ForgetProvisionResource(context.Context, *ForgetProvisionResourceRequest) (*ForgetProvisionResourceResponse, error)
 	// GetProvisionStack GetProvisionStack 查看栈。
 	GetProvisionStack(context.Context, *GetProvisionStackRequest) (*GetProvisionStackResponse, error)
 	// GetProvisionStackOutputs GetProvisionStackOutputs 栈当前状态的输出值；敏感输出不返回取值。
 	GetProvisionStackOutputs(context.Context, *GetProvisionStackOutputsRequest) (*GetProvisionStackOutputsResponse, error)
+	// GetProvisionTransfer GetProvisionTransfer 查看一次迁移。
+	GetProvisionTransfer(context.Context, *GetProvisionTransferRequest) (*GetProvisionTransferResponse, error)
+	// ImportProvisionOrphan ImportProvisionOrphan 从疑似孤儿资源的漂移项「导入到状态」。按用户的导出频控（provision.export_rate_per_hour）。
+	ImportProvisionOrphan(context.Context, *ImportProvisionOrphanRequest) (*ImportProvisionOrphanResponse, error)
+	// ImportProvisionResource ImportProvisionResource 登记导入一个云上已有的资源（随下一次变更计划带上；执行后进状态，不改云上资源）。
+	// 资源须在模板的根模块里已声明、不在状态里、不属于别的栈。
+	ImportProvisionResource(context.Context, *ImportProvisionResourceRequest) (*ImportProvisionResourceResponse, error)
+	// ImportProvisionStackState ImportProvisionStackState 迁入：把状态文件写成栈的第 1 个状态版本（栈须是没有状态的空栈），随后平台自动
+	// 做一次只读核对与确认计划。状态里已属于别的栈的资源整份拒绝。
+	ImportProvisionStackState(context.Context, *ImportProvisionStackStateRequest) (*ImportProvisionStackStateResponse, error)
+	// InspectProvisionStackState InspectProvisionStackState 预检一份要迁入的状态文件：解析并列出资源、核对归属（不写入）。
+	InspectProvisionStackState(context.Context, *InspectProvisionStackStateRequest) (*InspectProvisionStackStateResponse, error)
 	// ListProvisionProjects ListProvisionProjects 当前用户可用的交付项目（至少具备查看档；超级管理员是全部未删除的）：新建、编辑资源栈时选归属用。
 	// 不分页（至多返回 500 个，按名称排序）。
 	ListProvisionProjects(context.Context, *ListProvisionProjectsRequest) (*ListProvisionProjectsResponse, error)
@@ -55,10 +95,14 @@ type ProvisionStackServiceHTTPServer interface {
 	ListProvisionStackResources(context.Context, *ListProvisionStackResourcesRequest) (*ListProvisionStackResourcesResponse, error)
 	// ListProvisionStacks ListProvisionStacks 分页查询栈。
 	ListProvisionStacks(context.Context, *ListProvisionStacksRequest) (*ListProvisionStacksResponse, error)
+	// ListProvisionStateOps ListProvisionStateOps 栈的状态操作清单（存量资源导入、移出而不销毁）：待处理的会随下一次变更计划带上。
+	ListProvisionStateOps(context.Context, *ListProvisionStateOpsRequest) (*ListProvisionStateOpsResponse, error)
 	// ListProvisionStateRestores ListProvisionStateRestores 分页查询栈的状态版本恢复申请。
 	ListProvisionStateRestores(context.Context, *ListProvisionStateRestoresRequest) (*ListProvisionStateRestoresResponse, error)
 	// ListProvisionStateVersions ListProvisionStateVersions 分页查询栈的状态版本（只有元数据，不含状态内容）。
 	ListProvisionStateVersions(context.Context, *ListProvisionStateVersionsRequest) (*ListProvisionStateVersionsResponse, error)
+	// ListProvisionTransfers ListProvisionTransfers 栈的拆分 / 合并记录（源栈或目标栈可见的），新的在前。
+	ListProvisionTransfers(context.Context, *ListProvisionTransfersRequest) (*ListProvisionTransfersResponse, error)
 	// RejectProvisionStateRestore RejectProvisionStateRestore 驳回待审批的恢复申请，或取消已批准、尚未恢复的申请。
 	RejectProvisionStateRestore(context.Context, *RejectProvisionStateRestoreRequest) (*RejectProvisionStateRestoreResponse, error)
 	// RequestProvisionStateRestore RequestProvisionStateRestore 申请把栈的状态恢复到某个旧的状态版本。高危：须另一人批准；一个栈同一时刻至多一份
@@ -90,6 +134,18 @@ func RegisterProvisionStackServiceHTTPServer(s *http.Server, srv ProvisionStackS
 	r.Handle("POST", "/api/v1/provision/state-restore/{id}:reject", _ProvisionStackService_RejectProvisionStateRestore0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/provision/stack/{stack_id}/outputs", _ProvisionStackService_GetProvisionStackOutputs0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/provision/project", _ProvisionStackService_ListProvisionProjects0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/provision/stack/{stack_id}/state-op", _ProvisionStackService_ListProvisionStateOps0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/stack/{stack_id}/state-op/import", _ProvisionStackService_ImportProvisionResource0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/stack/{stack_id}/state-op/forget", _ProvisionStackService_ForgetProvisionResource0_HTTP_Handler(srv))
+	r.Handle("DELETE", "/api/v1/provision/stack/{stack_id}/state-op/{id}", _ProvisionStackService_DeleteProvisionStateOp0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/stack/{stack_id}/state-op/import/{drift_id}", _ProvisionStackService_ImportProvisionOrphan0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/provision/stack/{stack_id}/export", _ProvisionStackService_ExportProvisionStackState0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/stack/{stack_id}/state:inspect", _ProvisionStackService_InspectProvisionStackState0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/stack/{stack_id}/state", _ProvisionStackService_ImportProvisionStackState0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/provision/transfer", _ProvisionStackService_ListProvisionTransfers0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/provision/transfer/{id}", _ProvisionStackService_GetProvisionTransfer0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/transfer", _ProvisionStackService_CreateProvisionTransfer0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/transfer/{id}/abort", _ProvisionStackService_AbortProvisionTransfer0_HTTP_Handler(srv))
 }
 
 func _ProvisionStackService_ListProvisionStacks0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
@@ -435,18 +491,303 @@ func _ProvisionStackService_ListProvisionProjects0_HTTP_Handler(srv ProvisionSta
 	}
 }
 
+func _ProvisionStackService_ListProvisionStateOps0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListProvisionStateOpsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceListProvisionStateOps)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListProvisionStateOps(ctx, req.(*ListProvisionStateOpsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListProvisionStateOpsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_ImportProvisionResource0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ImportProvisionResourceRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceImportProvisionResource)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ImportProvisionResource(ctx, req.(*ImportProvisionResourceRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ImportProvisionResourceResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_ForgetProvisionResource0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ForgetProvisionResourceRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceForgetProvisionResource)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ForgetProvisionResource(ctx, req.(*ForgetProvisionResourceRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ForgetProvisionResourceResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_DeleteProvisionStateOp0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteProvisionStateOpRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceDeleteProvisionStateOp)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteProvisionStateOp(ctx, req.(*DeleteProvisionStateOpRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DeleteProvisionStateOpResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_ImportProvisionOrphan0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ImportProvisionOrphanRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceImportProvisionOrphan)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ImportProvisionOrphan(ctx, req.(*ImportProvisionOrphanRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ImportProvisionOrphanResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_ExportProvisionStackState0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ExportProvisionStackStateRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceExportProvisionStackState)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ExportProvisionStackState(ctx, req.(*ExportProvisionStackStateRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*httpbody.HttpBody)
+		return ctx.Blob(200, http.BodyContentType(reply), reply.GetData())
+	}
+}
+
+func _ProvisionStackService_InspectProvisionStackState0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in InspectProvisionStackStateRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceInspectProvisionStackState)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.InspectProvisionStackState(ctx, req.(*InspectProvisionStackStateRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*InspectProvisionStackStateResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_ImportProvisionStackState0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ImportProvisionStackStateRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceImportProvisionStackState)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ImportProvisionStackState(ctx, req.(*ImportProvisionStackStateRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ImportProvisionStackStateResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_ListProvisionTransfers0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListProvisionTransfersRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceListProvisionTransfers)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListProvisionTransfers(ctx, req.(*ListProvisionTransfersRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListProvisionTransfersResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_GetProvisionTransfer0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetProvisionTransferRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceGetProvisionTransfer)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetProvisionTransfer(ctx, req.(*GetProvisionTransferRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*GetProvisionTransferResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_CreateProvisionTransfer0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CreateProvisionTransferRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceCreateProvisionTransfer)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CreateProvisionTransfer(ctx, req.(*CreateProvisionTransferRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CreateProvisionTransferResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionStackService_AbortProvisionTransfer0_HTTP_Handler(srv ProvisionStackServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in AbortProvisionTransferRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionStackServiceAbortProvisionTransfer)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.AbortProvisionTransfer(ctx, req.(*AbortProvisionTransferRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*AbortProvisionTransferResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProvisionStackServiceHTTPClient interface {
+	// AbortProvisionTransfer AbortProvisionTransfer 人工终止一次进行中的迁移：作废迁移引出的、还没执行的计划，两个栈进入「需要核对」。
+	// 任一栈还有在途的运行时返回 409 PROVISION_STACK_BUSY（等它结束或先停止该运行）；迁移已结束返回 409
+	// PROVISION_STACK_STATE。权限口径与发起迁移相同。属于收尾操作：三期开关关闭时仍然可用。
+	AbortProvisionTransfer(ctx context.Context, req *AbortProvisionTransferRequest, opts ...http.CallOption) (rsp *AbortProvisionTransferResponse, err error)
 	// ApproveProvisionStateRestore ApproveProvisionStateRestore 批准恢复申请：申请人不能批准，须原样输入栈名称，栈不能有在途运行。批准后栈的当前
 	// 计划作废、栈进入「需要核对」，由执行引擎把旧版本写成新的状态版本；恢复完成之前不接受新的运行。
 	ApproveProvisionStateRestore(ctx context.Context, req *ApproveProvisionStateRestoreRequest, opts ...http.CallOption) (rsp *ApproveProvisionStateRestoreResponse, err error)
 	// CreateProvisionStack CreateProvisionStack 新建栈并写入第 1 个修订；不执行任何运行。模板、云账号、地域、是否生产建栈后不可修改。
 	CreateProvisionStack(ctx context.Context, req *CreateProvisionStackRequest, opts ...http.CallOption) (rsp *CreateProvisionStackResponse, err error)
+	// CreateProvisionTransfer CreateProvisionTransfer 把一组资源从源栈迁到目标栈：先在目标栈导入并确认无差异，再从源栈移出并确认无差异；
+	// 中途失败两个栈都进入「需要核对」。进行中两个栈不接受迁移之外的操作。生产环境的栈要更高一级的审批权限。
+	CreateProvisionTransfer(ctx context.Context, req *CreateProvisionTransferRequest, opts ...http.CallOption) (rsp *CreateProvisionTransferResponse, err error)
 	// DeleteProvisionStack DeleteProvisionStack 删除栈：只有空栈与已销毁的栈可删，且没有在途的运行与计划、不被其它栈引用。
 	DeleteProvisionStack(ctx context.Context, req *DeleteProvisionStackRequest, opts ...http.CallOption) (rsp *DeleteProvisionStackResponse, err error)
+	// DeleteProvisionStateOp DeleteProvisionStateOp 删除一条还没进计划的状态操作；已进计划、已完成的留作记录。
+	DeleteProvisionStateOp(ctx context.Context, req *DeleteProvisionStateOpRequest, opts ...http.CallOption) (rsp *DeleteProvisionStateOpResponse, err error)
+	// ExportProvisionStackState ExportProvisionStackState 导出栈（迁出平台用）：状态文件、模块文件、非敏感变量取值与说明打成 tar.gz；
+	// 敏感变量的取值不导出。状态里有敏感值：单独授权、记变更记录，并按用户限次。
+	ExportProvisionStackState(ctx context.Context, req *ExportProvisionStackStateRequest, opts ...http.CallOption) (rsp *httpbody.HttpBody, err error)
+	// ForgetProvisionResource ForgetProvisionResource 登记把一个资源移出状态而不销毁（随下一次变更计划带上）。模板里必须已不再声明它；
+	// 须原样输入栈名称确认。移出后平台不再管这个资源。
+	ForgetProvisionResource(ctx context.Context, req *ForgetProvisionResourceRequest, opts ...http.CallOption) (rsp *ForgetProvisionResourceResponse, err error)
 	// GetProvisionStack GetProvisionStack 查看栈。
 	GetProvisionStack(ctx context.Context, req *GetProvisionStackRequest, opts ...http.CallOption) (rsp *GetProvisionStackResponse, err error)
 	// GetProvisionStackOutputs GetProvisionStackOutputs 栈当前状态的输出值；敏感输出不返回取值。
 	GetProvisionStackOutputs(ctx context.Context, req *GetProvisionStackOutputsRequest, opts ...http.CallOption) (rsp *GetProvisionStackOutputsResponse, err error)
+	// GetProvisionTransfer GetProvisionTransfer 查看一次迁移。
+	GetProvisionTransfer(ctx context.Context, req *GetProvisionTransferRequest, opts ...http.CallOption) (rsp *GetProvisionTransferResponse, err error)
+	// ImportProvisionOrphan ImportProvisionOrphan 从疑似孤儿资源的漂移项「导入到状态」。按用户的导出频控（provision.export_rate_per_hour）。
+	ImportProvisionOrphan(ctx context.Context, req *ImportProvisionOrphanRequest, opts ...http.CallOption) (rsp *ImportProvisionOrphanResponse, err error)
+	// ImportProvisionResource ImportProvisionResource 登记导入一个云上已有的资源（随下一次变更计划带上；执行后进状态，不改云上资源）。
+	// 资源须在模板的根模块里已声明、不在状态里、不属于别的栈。
+	ImportProvisionResource(ctx context.Context, req *ImportProvisionResourceRequest, opts ...http.CallOption) (rsp *ImportProvisionResourceResponse, err error)
+	// ImportProvisionStackState ImportProvisionStackState 迁入：把状态文件写成栈的第 1 个状态版本（栈须是没有状态的空栈），随后平台自动
+	// 做一次只读核对与确认计划。状态里已属于别的栈的资源整份拒绝。
+	ImportProvisionStackState(ctx context.Context, req *ImportProvisionStackStateRequest, opts ...http.CallOption) (rsp *ImportProvisionStackStateResponse, err error)
+	// InspectProvisionStackState InspectProvisionStackState 预检一份要迁入的状态文件：解析并列出资源、核对归属（不写入）。
+	InspectProvisionStackState(ctx context.Context, req *InspectProvisionStackStateRequest, opts ...http.CallOption) (rsp *InspectProvisionStackStateResponse, err error)
 	// ListProvisionProjects ListProvisionProjects 当前用户可用的交付项目（至少具备查看档；超级管理员是全部未删除的）：新建、编辑资源栈时选归属用。
 	// 不分页（至多返回 500 个，按名称排序）。
 	ListProvisionProjects(ctx context.Context, req *ListProvisionProjectsRequest, opts ...http.CallOption) (rsp *ListProvisionProjectsResponse, err error)
@@ -456,10 +797,14 @@ type ProvisionStackServiceHTTPClient interface {
 	ListProvisionStackResources(ctx context.Context, req *ListProvisionStackResourcesRequest, opts ...http.CallOption) (rsp *ListProvisionStackResourcesResponse, err error)
 	// ListProvisionStacks ListProvisionStacks 分页查询栈。
 	ListProvisionStacks(ctx context.Context, req *ListProvisionStacksRequest, opts ...http.CallOption) (rsp *ListProvisionStacksResponse, err error)
+	// ListProvisionStateOps ListProvisionStateOps 栈的状态操作清单（存量资源导入、移出而不销毁）：待处理的会随下一次变更计划带上。
+	ListProvisionStateOps(ctx context.Context, req *ListProvisionStateOpsRequest, opts ...http.CallOption) (rsp *ListProvisionStateOpsResponse, err error)
 	// ListProvisionStateRestores ListProvisionStateRestores 分页查询栈的状态版本恢复申请。
 	ListProvisionStateRestores(ctx context.Context, req *ListProvisionStateRestoresRequest, opts ...http.CallOption) (rsp *ListProvisionStateRestoresResponse, err error)
 	// ListProvisionStateVersions ListProvisionStateVersions 分页查询栈的状态版本（只有元数据，不含状态内容）。
 	ListProvisionStateVersions(ctx context.Context, req *ListProvisionStateVersionsRequest, opts ...http.CallOption) (rsp *ListProvisionStateVersionsResponse, err error)
+	// ListProvisionTransfers ListProvisionTransfers 栈的拆分 / 合并记录（源栈或目标栈可见的），新的在前。
+	ListProvisionTransfers(ctx context.Context, req *ListProvisionTransfersRequest, opts ...http.CallOption) (rsp *ListProvisionTransfersResponse, err error)
 	// RejectProvisionStateRestore RejectProvisionStateRestore 驳回待审批的恢复申请，或取消已批准、尚未恢复的申请。
 	RejectProvisionStateRestore(ctx context.Context, req *RejectProvisionStateRestoreRequest, opts ...http.CallOption) (rsp *RejectProvisionStateRestoreResponse, err error)
 	// RequestProvisionStateRestore RequestProvisionStateRestore 申请把栈的状态恢复到某个旧的状态版本。高危：须另一人批准；一个栈同一时刻至多一份
@@ -479,6 +824,26 @@ type ProvisionStackServiceHTTPClientImpl struct {
 
 func NewProvisionStackServiceHTTPClient(client *http.Client) ProvisionStackServiceHTTPClient {
 	return &ProvisionStackServiceHTTPClientImpl{client}
+}
+
+// AbortProvisionTransfer AbortProvisionTransfer 人工终止一次进行中的迁移：作废迁移引出的、还没执行的计划，两个栈进入「需要核对」。
+// 任一栈还有在途的运行时返回 409 PROVISION_STACK_BUSY（等它结束或先停止该运行）；迁移已结束返回 409
+// PROVISION_STACK_STATE。权限口径与发起迁移相同。属于收尾操作：三期开关关闭时仍然可用。
+func (c *ProvisionStackServiceHTTPClientImpl) AbortProvisionTransfer(ctx context.Context, in *AbortProvisionTransferRequest, opts ...http.CallOption) (*AbortProvisionTransferResponse, error) {
+	var out AbortProvisionTransferResponse
+	pattern := "/api/v1/provision/transfer/{id}/abort"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceAbortProvisionTransfer),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ApproveProvisionStateRestore ApproveProvisionStateRestore 批准恢复申请：申请人不能批准，须原样输入栈名称，栈不能有在途运行。批准后栈的当前
@@ -518,6 +883,25 @@ func (c *ProvisionStackServiceHTTPClientImpl) CreateProvisionStack(ctx context.C
 	return &out, nil
 }
 
+// CreateProvisionTransfer CreateProvisionTransfer 把一组资源从源栈迁到目标栈：先在目标栈导入并确认无差异，再从源栈移出并确认无差异；
+// 中途失败两个栈都进入「需要核对」。进行中两个栈不接受迁移之外的操作。生产环境的栈要更高一级的审批权限。
+func (c *ProvisionStackServiceHTTPClientImpl) CreateProvisionTransfer(ctx context.Context, in *CreateProvisionTransferRequest, opts ...http.CallOption) (*CreateProvisionTransferResponse, error) {
+	var out CreateProvisionTransferResponse
+	pattern := "/api/v1/provision/transfer"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceCreateProvisionTransfer),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DeleteProvisionStack DeleteProvisionStack 删除栈：只有空栈与已销毁的栈可删，且没有在途的运行与计划、不被其它栈引用。
 func (c *ProvisionStackServiceHTTPClientImpl) DeleteProvisionStack(ctx context.Context, in *DeleteProvisionStackRequest, opts ...http.CallOption) (*DeleteProvisionStackResponse, error) {
 	var out DeleteProvisionStackResponse
@@ -529,6 +913,60 @@ func (c *ProvisionStackServiceHTTPClientImpl) DeleteProvisionStack(ctx context.C
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteProvisionStateOp DeleteProvisionStateOp 删除一条还没进计划的状态操作；已进计划、已完成的留作记录。
+func (c *ProvisionStackServiceHTTPClientImpl) DeleteProvisionStateOp(ctx context.Context, in *DeleteProvisionStateOpRequest, opts ...http.CallOption) (*DeleteProvisionStateOpResponse, error) {
+	var out DeleteProvisionStateOpResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state-op/{id}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionStackServiceDeleteProvisionStateOp),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ExportProvisionStackState ExportProvisionStackState 导出栈（迁出平台用）：状态文件、模块文件、非敏感变量取值与说明打成 tar.gz；
+// 敏感变量的取值不导出。状态里有敏感值：单独授权、记变更记录，并按用户限次。
+func (c *ProvisionStackServiceHTTPClientImpl) ExportProvisionStackState(ctx context.Context, in *ExportProvisionStackStateRequest, opts ...http.CallOption) (*httpbody.HttpBody, error) {
+	var out httpbody.HttpBody
+	pattern := "/api/v1/provision/stack/{stack_id}/export"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionStackServiceExportProvisionStackState),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ForgetProvisionResource ForgetProvisionResource 登记把一个资源移出状态而不销毁（随下一次变更计划带上）。模板里必须已不再声明它；
+// 须原样输入栈名称确认。移出后平台不再管这个资源。
+func (c *ProvisionStackServiceHTTPClientImpl) ForgetProvisionResource(ctx context.Context, in *ForgetProvisionResourceRequest, opts ...http.CallOption) (*ForgetProvisionResourceResponse, error) {
+	var out ForgetProvisionResourceResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state-op/forget"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceForgetProvisionResource),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -563,6 +1001,96 @@ func (c *ProvisionStackServiceHTTPClientImpl) GetProvisionStackOutputs(ctx conte
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetProvisionTransfer GetProvisionTransfer 查看一次迁移。
+func (c *ProvisionStackServiceHTTPClientImpl) GetProvisionTransfer(ctx context.Context, in *GetProvisionTransferRequest, opts ...http.CallOption) (*GetProvisionTransferResponse, error) {
+	var out GetProvisionTransferResponse
+	pattern := "/api/v1/provision/transfer/{id}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionStackServiceGetProvisionTransfer),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ImportProvisionOrphan ImportProvisionOrphan 从疑似孤儿资源的漂移项「导入到状态」。按用户的导出频控（provision.export_rate_per_hour）。
+func (c *ProvisionStackServiceHTTPClientImpl) ImportProvisionOrphan(ctx context.Context, in *ImportProvisionOrphanRequest, opts ...http.CallOption) (*ImportProvisionOrphanResponse, error) {
+	var out ImportProvisionOrphanResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state-op/import/{drift_id}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionStackServiceImportProvisionOrphan),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ImportProvisionResource ImportProvisionResource 登记导入一个云上已有的资源（随下一次变更计划带上；执行后进状态，不改云上资源）。
+// 资源须在模板的根模块里已声明、不在状态里、不属于别的栈。
+func (c *ProvisionStackServiceHTTPClientImpl) ImportProvisionResource(ctx context.Context, in *ImportProvisionResourceRequest, opts ...http.CallOption) (*ImportProvisionResourceResponse, error) {
+	var out ImportProvisionResourceResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state-op/import"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceImportProvisionResource),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ImportProvisionStackState ImportProvisionStackState 迁入：把状态文件写成栈的第 1 个状态版本（栈须是没有状态的空栈），随后平台自动
+// 做一次只读核对与确认计划。状态里已属于别的栈的资源整份拒绝。
+func (c *ProvisionStackServiceHTTPClientImpl) ImportProvisionStackState(ctx context.Context, in *ImportProvisionStackStateRequest, opts ...http.CallOption) (*ImportProvisionStackStateResponse, error) {
+	var out ImportProvisionStackStateResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceImportProvisionStackState),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// InspectProvisionStackState InspectProvisionStackState 预检一份要迁入的状态文件：解析并列出资源、核对归属（不写入）。
+func (c *ProvisionStackServiceHTTPClientImpl) InspectProvisionStackState(ctx context.Context, in *InspectProvisionStackStateRequest, opts ...http.CallOption) (*InspectProvisionStackStateResponse, error) {
+	var out InspectProvisionStackStateResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state:inspect"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionStackServiceInspectProvisionStackState),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -638,6 +1166,23 @@ func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionStacks(ctx context.Co
 	return &out, nil
 }
 
+// ListProvisionStateOps ListProvisionStateOps 栈的状态操作清单（存量资源导入、移出而不销毁）：待处理的会随下一次变更计划带上。
+func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionStateOps(ctx context.Context, in *ListProvisionStateOpsRequest, opts ...http.CallOption) (*ListProvisionStateOpsResponse, error) {
+	var out ListProvisionStateOpsResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/state-op"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionStackServiceListProvisionStateOps),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListProvisionStateRestores ListProvisionStateRestores 分页查询栈的状态版本恢复申请。
 func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionStateRestores(ctx context.Context, in *ListProvisionStateRestoresRequest, opts ...http.CallOption) (*ListProvisionStateRestoresResponse, error) {
 	var out ListProvisionStateRestoresResponse
@@ -663,6 +1208,23 @@ func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionStateVersions(ctx con
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationProvisionStackServiceListProvisionStateVersions),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListProvisionTransfers ListProvisionTransfers 栈的拆分 / 合并记录（源栈或目标栈可见的），新的在前。
+func (c *ProvisionStackServiceHTTPClientImpl) ListProvisionTransfers(ctx context.Context, in *ListProvisionTransfersRequest, opts ...http.CallOption) (*ListProvisionTransfersResponse, error) {
+	var out ListProvisionTransfersResponse
+	pattern := "/api/v1/provision/transfer"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionStackServiceListProvisionTransfers),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

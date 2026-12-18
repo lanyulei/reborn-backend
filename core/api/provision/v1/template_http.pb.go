@@ -22,9 +22,13 @@ const OperationProvisionTemplateServiceCreateProvisionTemplateVersion = "/provis
 const OperationProvisionTemplateServiceDeleteProvisionTemplate = "/provision.v1.ProvisionTemplateService/DeleteProvisionTemplate"
 const OperationProvisionTemplateServiceGetProvisionTemplate = "/provision.v1.ProvisionTemplateService/GetProvisionTemplate"
 const OperationProvisionTemplateServiceGetProvisionTemplateVersion = "/provision.v1.ProvisionTemplateService/GetProvisionTemplateVersion"
+const OperationProvisionTemplateServiceListProvisionTemplateCatalog = "/provision.v1.ProvisionTemplateService/ListProvisionTemplateCatalog"
 const OperationProvisionTemplateServiceListProvisionTemplateVersions = "/provision.v1.ProvisionTemplateService/ListProvisionTemplateVersions"
 const OperationProvisionTemplateServiceListProvisionTemplates = "/provision.v1.ProvisionTemplateService/ListProvisionTemplates"
+const OperationProvisionTemplateServiceListProvisionVariableOptions = "/provision.v1.ProvisionTemplateService/ListProvisionVariableOptions"
+const OperationProvisionTemplateServiceSaveProvisionTemplatePricing = "/provision.v1.ProvisionTemplateService/SaveProvisionTemplatePricing"
 const OperationProvisionTemplateServiceUpdateProvisionTemplate = "/provision.v1.ProvisionTemplateService/UpdateProvisionTemplate"
+const OperationProvisionTemplateServiceValidateProvisionTemplateVersion = "/provision.v1.ProvisionTemplateService/ValidateProvisionTemplateVersion"
 
 type ProvisionTemplateServiceHTTPServer interface {
 	// CreateProvisionTemplate CreateProvisionTemplate 新建模板（不含内容，内容经 CreateProvisionTemplateVersion 登记）。
@@ -38,12 +42,24 @@ type ProvisionTemplateServiceHTTPServer interface {
 	GetProvisionTemplate(context.Context, *GetProvisionTemplateRequest) (*GetProvisionTemplateResponse, error)
 	// GetProvisionTemplateVersion GetProvisionTemplateVersion 查看模板版本（含文件内容）。
 	GetProvisionTemplateVersion(context.Context, *GetProvisionTemplateVersionRequest) (*GetProvisionTemplateVersionResponse, error)
+	// ListProvisionTemplateCatalog ListProvisionTemplateCatalog 服务目录：启用中的、当前用户可申请的模板（带最新版本），按分类、名称排序，不分页。
+	// 申请表单与服务目录页用。
+	ListProvisionTemplateCatalog(context.Context, *ListProvisionTemplateCatalogRequest) (*ListProvisionTemplateCatalogResponse, error)
 	// ListProvisionTemplateVersions ListProvisionTemplateVersions 分页查询模板版本（不含文件内容）。
 	ListProvisionTemplateVersions(context.Context, *ListProvisionTemplateVersionsRequest) (*ListProvisionTemplateVersionsResponse, error)
 	// ListProvisionTemplates ListProvisionTemplates 分页查询模板。
 	ListProvisionTemplates(context.Context, *ListProvisionTemplatesRequest) (*ListProvisionTemplatesResponse, error)
+	// ListProvisionVariableOptions ListProvisionVariableOptions 变量的实时候选项：可用区、规格、镜像、专有网络、子网、安全组，由执行引擎用云账号的
+	// 只读凭据查云（引擎按账号、地域缓存一阵）。没配置执行引擎的内部接口时返回 503 PROVISION_PLANE_UNAVAILABLE。
+	ListProvisionVariableOptions(context.Context, *ListProvisionVariableOptionsRequest) (*ListProvisionVariableOptionsResponse, error)
+	// SaveProvisionTemplatePricing SaveProvisionTemplatePricing 改模板版本的估价规则（价格会变，不必登记新版本）；规则不合法返回 400
+	// PROVISION_TEMPLATE_REJECTED。只有给出新规则的那一项会被整体替换。
+	SaveProvisionTemplatePricing(context.Context, *SaveProvisionTemplatePricingRequest) (*SaveProvisionTemplatePricingResponse, error)
 	// UpdateProvisionTemplate UpdateProvisionTemplate 编辑模板（整体替换）。
 	UpdateProvisionTemplate(context.Context, *UpdateProvisionTemplateRequest) (*UpdateProvisionTemplateResponse, error)
+	// ValidateProvisionTemplateVersion ValidateProvisionTemplateVersion 重新校验模板版本：执行节点对版本的文件做 init + validate，结果写回版本。
+	// 已有校验在进行时返回 409 PROVISION_STACK_BUSY。
+	ValidateProvisionTemplateVersion(context.Context, *ValidateProvisionTemplateVersionRequest) (*ValidateProvisionTemplateVersionResponse, error)
 }
 
 func RegisterProvisionTemplateServiceHTTPServer(s *http.Server, srv ProvisionTemplateServiceHTTPServer) {
@@ -56,6 +72,10 @@ func RegisterProvisionTemplateServiceHTTPServer(s *http.Server, srv ProvisionTem
 	r.Handle("POST", "/api/v1/provision/template/{template_id}/version", _ProvisionTemplateService_CreateProvisionTemplateVersion0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/provision/template/{template_id}/version", _ProvisionTemplateService_ListProvisionTemplateVersions0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/provision/template-version/{id}", _ProvisionTemplateService_GetProvisionTemplateVersion0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/provision/template-catalog", _ProvisionTemplateService_ListProvisionTemplateCatalog0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/template-version/{id}/validate", _ProvisionTemplateService_ValidateProvisionTemplateVersion0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/v1/provision/template-version/{id}/pricing", _ProvisionTemplateService_SaveProvisionTemplatePricing0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/provision/template-version/{version_id}/options", _ProvisionTemplateService_ListProvisionVariableOptions0_HTTP_Handler(srv))
 }
 
 func _ProvisionTemplateService_ListProvisionTemplates0_HTTP_Handler(srv ProvisionTemplateServiceHTTPServer) func(ctx http.Context) error {
@@ -228,6 +248,91 @@ func _ProvisionTemplateService_GetProvisionTemplateVersion0_HTTP_Handler(srv Pro
 	}
 }
 
+func _ProvisionTemplateService_ListProvisionTemplateCatalog0_HTTP_Handler(srv ProvisionTemplateServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListProvisionTemplateCatalogRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionTemplateServiceListProvisionTemplateCatalog)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListProvisionTemplateCatalog(ctx, req.(*ListProvisionTemplateCatalogRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListProvisionTemplateCatalogResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionTemplateService_ValidateProvisionTemplateVersion0_HTTP_Handler(srv ProvisionTemplateServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ValidateProvisionTemplateVersionRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionTemplateServiceValidateProvisionTemplateVersion)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ValidateProvisionTemplateVersion(ctx, req.(*ValidateProvisionTemplateVersionRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ValidateProvisionTemplateVersionResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionTemplateService_SaveProvisionTemplatePricing0_HTTP_Handler(srv ProvisionTemplateServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SaveProvisionTemplatePricingRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionTemplateServiceSaveProvisionTemplatePricing)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SaveProvisionTemplatePricing(ctx, req.(*SaveProvisionTemplatePricingRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SaveProvisionTemplatePricingResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionTemplateService_ListProvisionVariableOptions0_HTTP_Handler(srv ProvisionTemplateServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListProvisionVariableOptionsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionTemplateServiceListProvisionVariableOptions)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListProvisionVariableOptions(ctx, req.(*ListProvisionVariableOptionsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListProvisionVariableOptionsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProvisionTemplateServiceHTTPClient interface {
 	// CreateProvisionTemplate CreateProvisionTemplate 新建模板（不含内容，内容经 CreateProvisionTemplateVersion 登记）。
 	CreateProvisionTemplate(ctx context.Context, req *CreateProvisionTemplateRequest, opts ...http.CallOption) (rsp *CreateProvisionTemplateResponse, err error)
@@ -240,12 +345,24 @@ type ProvisionTemplateServiceHTTPClient interface {
 	GetProvisionTemplate(ctx context.Context, req *GetProvisionTemplateRequest, opts ...http.CallOption) (rsp *GetProvisionTemplateResponse, err error)
 	// GetProvisionTemplateVersion GetProvisionTemplateVersion 查看模板版本（含文件内容）。
 	GetProvisionTemplateVersion(ctx context.Context, req *GetProvisionTemplateVersionRequest, opts ...http.CallOption) (rsp *GetProvisionTemplateVersionResponse, err error)
+	// ListProvisionTemplateCatalog ListProvisionTemplateCatalog 服务目录：启用中的、当前用户可申请的模板（带最新版本），按分类、名称排序，不分页。
+	// 申请表单与服务目录页用。
+	ListProvisionTemplateCatalog(ctx context.Context, req *ListProvisionTemplateCatalogRequest, opts ...http.CallOption) (rsp *ListProvisionTemplateCatalogResponse, err error)
 	// ListProvisionTemplateVersions ListProvisionTemplateVersions 分页查询模板版本（不含文件内容）。
 	ListProvisionTemplateVersions(ctx context.Context, req *ListProvisionTemplateVersionsRequest, opts ...http.CallOption) (rsp *ListProvisionTemplateVersionsResponse, err error)
 	// ListProvisionTemplates ListProvisionTemplates 分页查询模板。
 	ListProvisionTemplates(ctx context.Context, req *ListProvisionTemplatesRequest, opts ...http.CallOption) (rsp *ListProvisionTemplatesResponse, err error)
+	// ListProvisionVariableOptions ListProvisionVariableOptions 变量的实时候选项：可用区、规格、镜像、专有网络、子网、安全组，由执行引擎用云账号的
+	// 只读凭据查云（引擎按账号、地域缓存一阵）。没配置执行引擎的内部接口时返回 503 PROVISION_PLANE_UNAVAILABLE。
+	ListProvisionVariableOptions(ctx context.Context, req *ListProvisionVariableOptionsRequest, opts ...http.CallOption) (rsp *ListProvisionVariableOptionsResponse, err error)
+	// SaveProvisionTemplatePricing SaveProvisionTemplatePricing 改模板版本的估价规则（价格会变，不必登记新版本）；规则不合法返回 400
+	// PROVISION_TEMPLATE_REJECTED。只有给出新规则的那一项会被整体替换。
+	SaveProvisionTemplatePricing(ctx context.Context, req *SaveProvisionTemplatePricingRequest, opts ...http.CallOption) (rsp *SaveProvisionTemplatePricingResponse, err error)
 	// UpdateProvisionTemplate UpdateProvisionTemplate 编辑模板（整体替换）。
 	UpdateProvisionTemplate(ctx context.Context, req *UpdateProvisionTemplateRequest, opts ...http.CallOption) (rsp *UpdateProvisionTemplateResponse, err error)
+	// ValidateProvisionTemplateVersion ValidateProvisionTemplateVersion 重新校验模板版本：执行节点对版本的文件做 init + validate，结果写回版本。
+	// 已有校验在进行时返回 409 PROVISION_STACK_BUSY。
+	ValidateProvisionTemplateVersion(ctx context.Context, req *ValidateProvisionTemplateVersionRequest, opts ...http.CallOption) (rsp *ValidateProvisionTemplateVersionResponse, err error)
 }
 
 type ProvisionTemplateServiceHTTPClientImpl struct {
@@ -344,6 +461,24 @@ func (c *ProvisionTemplateServiceHTTPClientImpl) GetProvisionTemplateVersion(ctx
 	return &out, nil
 }
 
+// ListProvisionTemplateCatalog ListProvisionTemplateCatalog 服务目录：启用中的、当前用户可申请的模板（带最新版本），按分类、名称排序，不分页。
+// 申请表单与服务目录页用。
+func (c *ProvisionTemplateServiceHTTPClientImpl) ListProvisionTemplateCatalog(ctx context.Context, in *ListProvisionTemplateCatalogRequest, opts ...http.CallOption) (*ListProvisionTemplateCatalogResponse, error) {
+	var out ListProvisionTemplateCatalogResponse
+	pattern := "/api/v1/provision/template-catalog"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionTemplateServiceListProvisionTemplateCatalog),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListProvisionTemplateVersions ListProvisionTemplateVersions 分页查询模板版本（不含文件内容）。
 func (c *ProvisionTemplateServiceHTTPClientImpl) ListProvisionTemplateVersions(ctx context.Context, in *ListProvisionTemplateVersionsRequest, opts ...http.CallOption) (*ListProvisionTemplateVersionsResponse, error) {
 	var out ListProvisionTemplateVersionsResponse
@@ -378,6 +513,43 @@ func (c *ProvisionTemplateServiceHTTPClientImpl) ListProvisionTemplates(ctx cont
 	return &out, nil
 }
 
+// ListProvisionVariableOptions ListProvisionVariableOptions 变量的实时候选项：可用区、规格、镜像、专有网络、子网、安全组，由执行引擎用云账号的
+// 只读凭据查云（引擎按账号、地域缓存一阵）。没配置执行引擎的内部接口时返回 503 PROVISION_PLANE_UNAVAILABLE。
+func (c *ProvisionTemplateServiceHTTPClientImpl) ListProvisionVariableOptions(ctx context.Context, in *ListProvisionVariableOptionsRequest, opts ...http.CallOption) (*ListProvisionVariableOptionsResponse, error) {
+	var out ListProvisionVariableOptionsResponse
+	pattern := "/api/v1/provision/template-version/{version_id}/options"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionTemplateServiceListProvisionVariableOptions),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SaveProvisionTemplatePricing SaveProvisionTemplatePricing 改模板版本的估价规则（价格会变，不必登记新版本）；规则不合法返回 400
+// PROVISION_TEMPLATE_REJECTED。只有给出新规则的那一项会被整体替换。
+func (c *ProvisionTemplateServiceHTTPClientImpl) SaveProvisionTemplatePricing(ctx context.Context, in *SaveProvisionTemplatePricingRequest, opts ...http.CallOption) (*SaveProvisionTemplatePricingResponse, error) {
+	var out SaveProvisionTemplatePricingResponse
+	pattern := "/api/v1/provision/template-version/{id}/pricing"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionTemplateServiceSaveProvisionTemplatePricing),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // UpdateProvisionTemplate UpdateProvisionTemplate 编辑模板（整体替换）。
 func (c *ProvisionTemplateServiceHTTPClientImpl) UpdateProvisionTemplate(ctx context.Context, in *UpdateProvisionTemplateRequest, opts ...http.CallOption) (*UpdateProvisionTemplateResponse, error) {
 	var out UpdateProvisionTemplateResponse
@@ -390,6 +562,24 @@ func (c *ProvisionTemplateServiceHTTPClientImpl) UpdateProvisionTemplate(ctx con
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ValidateProvisionTemplateVersion ValidateProvisionTemplateVersion 重新校验模板版本：执行节点对版本的文件做 init + validate，结果写回版本。
+// 已有校验在进行时返回 409 PROVISION_STACK_BUSY。
+func (c *ProvisionTemplateServiceHTTPClientImpl) ValidateProvisionTemplateVersion(ctx context.Context, in *ValidateProvisionTemplateVersionRequest, opts ...http.CallOption) (*ValidateProvisionTemplateVersionResponse, error) {
+	var out ValidateProvisionTemplateVersionResponse
+	pattern := "/api/v1/provision/template-version/{id}/validate"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProvisionTemplateServiceValidateProvisionTemplateVersion),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

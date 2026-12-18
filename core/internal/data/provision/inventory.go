@@ -7,6 +7,7 @@ import (
 	"time"
 
 	biz "github.com/lanyulei/reborn/backend/core/internal/biz/provision"
+	"github.com/lanyulei/reborn/backend/kit/dbx"
 	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
 
@@ -15,11 +16,14 @@ import (
 
 var _ biz.AccountInventoryRepo = (*accountRepo)(nil)
 
-// MarkDirty implements biz.AccountInventoryRepo.
+// MarkDirty implements biz.AccountInventoryRepo。无条件刷新标记（不带 inventory_dirty_time IS NULL）：带着那个条件时，
+// 登记兜底循环已经读完清单、尚未清掉标记的那段时间里，本语句在自己的快照上看到「已有标记」而零行更新，循环随后把
+// 标记清掉，这次执行的变化就再没人写进资源管理。时间取事务开始时刻 now()：不同事务的取值不同，足以让
+// InventoryDone 认出「领取之后又被标脏」。账号行被登记兜底循环锁着时在这里等它提交（见 biz 的接口注释）。
 func (r *accountRepo) MarkDirty(ctx context.Context, tx txrun.Tx, accountID string) error {
 	if _, err := tx.Exec(ctx,
 		`UPDATE provision_account SET inventory_dirty_time = now()
-		  WHERE id = $1 AND delete_time IS NULL AND cmdb_source_id IS NULL AND inventory_dirty_time IS NULL`, accountID); err != nil {
+		  WHERE id = $1 AND delete_time IS NULL AND cmdb_source_id IS NULL`, accountID); err != nil {
 		return fmt.Errorf("mark provision account inventory dirty: %w", err)
 	}
 	return nil
@@ -27,29 +31,38 @@ func (r *accountRepo) MarkDirty(ctx context.Context, tx txrun.Tx, accountID stri
 
 // ClaimDirty implements biz.AccountInventoryRepo。走部分索引 idx_provision_account_inventory_dirty。
 // 之后关联了云采集源的账号不再领取（它的标记留着无害：解除关联后会被重新领取）。
-func (r *accountRepo) ClaimDirty(ctx context.Context, tx txrun.Tx, exclude []string) (*biz.Account, error) {
-	item, err := scanAccount(tx.QueryRow(ctx,
-		"SELECT "+accountColumns+` FROM provision_account
+func (r *accountRepo) ClaimDirty(ctx context.Context, tx txrun.Tx, exclude []string) (*biz.DirtyAccount, error) {
+	var dirty time.Time
+	row := tx.QueryRow(ctx,
+		"SELECT "+accountColumns+`, inventory_dirty_time FROM provision_account
 		  WHERE inventory_dirty_time IS NOT NULL AND delete_time IS NULL AND cmdb_source_id IS NULL
 		    AND id <> ALL($1::uuid[])
-		  ORDER BY inventory_dirty_time, id LIMIT 1 FOR UPDATE SKIP LOCKED`, uuids(exclude)).Scan)
+		  ORDER BY inventory_dirty_time, id LIMIT 1 FOR UPDATE SKIP LOCKED`, uuids(exclude))
+	item, err := scanAccount(func(dest ...any) error { return row.Scan(append(dest, &dirty)...) })
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("claim provision account for inventory: %w", err)
 	}
-	return item, nil
+	return &biz.DirtyAccount{Account: item, DirtyTime: dirty}, nil
 }
 
-// InventoryDone implements biz.AccountInventoryRepo。不动 version：这不是人对账号的编辑。
-func (r *accountRepo) InventoryDone(ctx context.Context, tx txrun.Tx, accountID, sourceID string) error {
-	if _, err := tx.Exec(ctx,
-		`UPDATE provision_account SET inventory_dirty_time = NULL, managed_source_id = $2::uuid WHERE id = $1`,
-		accountID, sourceID); err != nil {
-		return fmt.Errorf("finish provision account inventory: %w", err)
+// InventoryDone implements biz.AccountInventoryRepo。不动 version：这不是人对账号的编辑。标记只在仍等于领取时
+// 读到的值时清掉（timestamptz 的微秒精度经 pgx 往返不丢，可以直接比较）。
+func (r *accountRepo) InventoryDone(ctx context.Context, tx txrun.Tx, accountID, sourceID string, claimed time.Time) (bool, error) {
+	var cleared bool
+	err := tx.QueryRow(ctx,
+		`UPDATE provision_account
+		    SET managed_source_id = COALESCE($2::uuid, managed_source_id),
+		        inventory_dirty_time = CASE WHEN inventory_dirty_time = $3 THEN NULL ELSE inventory_dirty_time END
+		  WHERE id = $1
+		 RETURNING inventory_dirty_time IS NULL`,
+		accountID, dbx.NilIfEmpty(sourceID), claimed).Scan(&cleared)
+	if err != nil {
+		return false, fmt.Errorf("finish provision account inventory: %w", err)
 	}
-	return nil
+	return cleared, nil
 }
 
 // ClaimOrphanScan implements biz.AccountInventoryRepo。走部分索引 idx_provision_account_orphan_scan；领取与推进

@@ -26,8 +26,10 @@ func TestIntegration_PushSnapshots(t *testing.T) {
 	res := func(n int) []cmdbcontract.PluginResource {
 		out := make([]cmdbcontract.PluginResource, n)
 		for i := range out {
-			out[i] = cmdbcontract.PluginResource{ModelCode: "cloud_host", ExternalID: "i-" + source[:4] + "-" + string(rune('a'+i%26)) + string(rune('a'+i/26)),
-				Name: "h" + string(rune('a'+i%26)), Attrs: map[string]any{"n": i}}
+			out[i] = cmdbcontract.PluginResource{
+				ModelCode: "cloud_host", ExternalID: "i-" + source[:4] + "-" + string(rune('a'+i%26)) + string(rune('a'+i/26)),
+				Name: "h" + string(rune('a'+i%26)), Attrs: map[string]any{"n": i},
+			}
 		}
 		return out
 	}
@@ -42,7 +44,7 @@ func TestIntegration_PushSnapshots(t *testing.T) {
 
 	// 全量两份：前一份还没消费，被后一份作废。
 	for _, n := range []int{3, 2} {
-		if err := repo.StoreSnapshot(ctx, source, res(n)); err != nil {
+		if err := repo.StoreSnapshot(ctx, source, res(n), nil); err != nil {
 			t.Fatalf("StoreSnapshot(%d) error = %v", n, err)
 		}
 	}
@@ -70,7 +72,7 @@ func TestIntegration_PushSnapshots(t *testing.T) {
 		source, cmdbcontract.PushModeMerge); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.StoreSnapshot(ctx, source, res(1)); err != nil {
+	if err := repo.StoreSnapshot(ctx, source, res(1), nil); err != nil {
 		t.Fatal(err)
 	}
 	if n, count := pending(cmdbcontract.PushModeFull); n != 1 || count != 1 {
@@ -85,6 +87,27 @@ func TestIntegration_PushSnapshots(t *testing.T) {
 	}
 	if _, ok, err := repo.LatestSnapshotTime(ctx, source); err != nil || !ok {
 		t.Fatalf("LatestSnapshotTime() = %v, %v", ok, err)
+	}
+
+	// 权威范围：声明了才写进列里（空的全量快照也照常写入），不声明的快照这一列是 NULL。
+	if err := repo.StoreSnapshot(ctx, source, res(0), []string{"cloud_host", "cloud_disk"}); err != nil {
+		t.Fatalf("StoreSnapshot(authoritative) error = %v", err)
+	}
+	var scope []string
+	var payload string
+	if err := d.Pool.QueryRow(ctx, `SELECT authoritative_models, payload::text FROM cmdb_sync_push
+		WHERE source_id = $1 AND consumed_time IS NULL AND mode = $2`, source, cmdbcontract.PushModeFull).Scan(&scope, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(scope) != 2 || scope[0] != "cloud_host" || scope[1] != "cloud_disk" || payload != "[]" {
+		t.Fatalf("authoritative snapshot: scope = %v, payload = %s", scope, payload)
+	}
+	if err := repo.StoreSnapshot(ctx, source, res(1), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Pool.QueryRow(ctx, `SELECT authoritative_models FROM cmdb_sync_push
+		WHERE source_id = $1 AND consumed_time IS NULL AND mode = $2`, source, cmdbcontract.PushModeFull).Scan(&scope); err != nil || scope != nil {
+		t.Fatalf("an undeclared snapshot must leave the scope NULL, got %v, %v", scope, err)
 	}
 
 	// 未消费的增量达到上限后拒绝：先灌到只差一份，再写两份——前一份成功（正好到上限），后一份被拒。

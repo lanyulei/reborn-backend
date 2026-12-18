@@ -452,7 +452,7 @@ func TestNormalizeShell(t *testing.T) {
 		{ShellImage: "a b"},
 		{ShellPullSecret: "Not_A_Name"},
 		{ShellServerURL: "ftp://ops"},
-		{ShellServerURL: "https://user:pw@ops"},
+		{ShellServerURL: "https://user:pw@ops"}, //nolint:gosec // G101：校验「带凭据的地址要被拒绝」的用例输入，不是真实凭据
 		{ShellServerURL: "https://ops/?x=1"},
 	} {
 		if err := bad.normalizeShell(); err == nil {

@@ -84,21 +84,54 @@ func (m *Metrics) AddRuns(ctx context.Context, event string, n int) {
 	m.runs.Add(ctx, int64(n), metric.WithAttributes(attribute.String("event", event)))
 }
 
-// NewHTTPServer 健康检查 / 指标监听（kit/httpx.NewPlaneServer）：只有 /healthz（就绪：数据库可达；失败时应答只有
+// NewHTTPServer 健康检查 / 指标监听（kit/httpx.NewPlaneServer）：/healthz（就绪：数据库可达；失败时应答只有
 // 笼统说明，驱动的错误原文只进日志）、/livez（存活：不查数据库——用 /healthz 做存活探针，数据库一抖动所有实例都会
-// 被重启）与 /metrics，没有业务路由；两种角色都启动。
-func NewHTTPServer(c *conf.Server, logger *slog.Logger, pinger biz.Pinger) *khttp.Server {
-	return httpx.NewPlaneServer(c.GetHttp(), httpx.PlaneOptions{
+// 被重启）与 /metrics，两种角色都启动；engine 角色另挂 core 用的内部接口（kit/provisioncontract 的
+// Internal* 路径，kit/planeid 签名身份头，见 service.InternalService）：实时候选项、状态导出 / 迁入。
+// 请求体上限按路径区分：状态迁入要收下整份状态文件（至多 32 MiB），其余沿用通用的 8 MiB。
+func NewHTTPServer(roles conf.Roles, c *conf.Server, logger *slog.Logger, pinger biz.Pinger, internal *service.InternalService) *khttp.Server {
+	srv := httpx.NewPlaneServer(c.GetHttp(), httpx.PlaneOptions{
 		Logger: logger,
 		Probes: []httpx.Probe{{Name: "database", Check: func(context.Context) error { return pinger.Ping() }}},
+		BodyLimit: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, provisioncontract.InternalPrefix+"/stacks/") {
+					httpx.LimitRequestBodyN(next, service.InternalStateBodyLimit).ServeHTTP(w, r)
+					return
+				}
+				httpx.LimitRequestBody(next).ServeHTTP(w, r)
+			})
+		},
 	})
+	if roles.Has(conf.RoleEngine) {
+		for path, h := range internal.Routes() {
+			srv.HandleFunc(path, h)
+		}
+		if internal.Enabled() {
+			// 这个监听没有 TLS 配置（kitconf.HTTP 只有地址与超时）：请求有签名（防伪造、防重放），但内容是明文。
+			// 状态导出的应答与迁入的请求体里有资源属性与敏感值，只能走可信网络或在前面终结 TLS。
+			logger.Warn("internal state endpoints (export / import / inspect) are served over plain HTTP on the health listener: requests are signed but not encrypted; state files contain sensitive values, keep this listener on a trusted network or terminate TLS in front of it",
+				"addr", c.GetHttp().GetAddr())
+		}
+	}
+	return srv
 }
 
 // runnerSourceKey 执行节点协议监听的认证失败来源键。Bearer 令牌能解析出节点 ID 且该节点真实存在（known）时按节点计：
 // node:<id>@<来源地址>（同一节点 ID 只能被它自己的地址封住，别处伪造 ID 狂刷不会把真节点锁在门外）；解析不出来
 // 或节点不存在，退回按连接对端地址计——轮换伪造的节点 ID 换不来额度，也撑不大窗口的有界表。
+//
+// 「节点是否存在」要查库，而这一步发生在认证失败窗口判定之前（来源键要先算出来）：不设限的话，未认证的请求
+// 每带一个伪造的节点 ID 就换来一次查库，封禁也拦不住。所以查库之前先按来源地址过一道限量（进程内，只是本实例
+// 的自我保护）：
+//
+//   - 已确认存在的节点 ID 记在本地缓存里（一分钟），命中即返回，不查库也不占额度——真节点不受同一出口上别人的影响；
+//   - 其余的 ID 要查库：同一来源地址一分钟内查出「不存在」达到 httpx.AuthFailureLimit 次之后，这一分钟内不再为它查库，
+//     一律按来源地址计（那个桶此时多半已被它自己的认证失败封住）。
 func runnerSourceKey(known func(ctx context.Context, id string) bool) func(*http.Request) string {
 	source := httpx.SourceKey(nil)
+	lookups := throttle.NewWindow(throttle.WindowOptions{Per: httpx.AuthFailureWindow, MaxFailures: httpx.AuthFailureLimit})
+	confirmed := throttle.NewKnown(throttle.KnownOptions{TTL: httpx.AuthFailureWindow})
 	return func(r *http.Request) string {
 		ip := source(r)
 		const prefix = "bearer "
@@ -110,9 +143,19 @@ func runnerSourceKey(known func(ctx context.Context, id string) bool) func(*http
 		if !ok || known == nil {
 			return ip
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if !known(ctx, id) {
+		exists := confirmed.Check(id, func() bool {
+			if !lookups.Allow(ip) {
+				return false // 这个来源查出的不存在已经太多：不再查库
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if known(ctx, id) {
+				return true
+			}
+			lookups.Fail(ip)
+			return false
+		})
+		if !exists {
 			return ip
 		}
 		if ip == "" {
@@ -129,8 +172,9 @@ type RunnerAPIServer struct {
 
 // NewRunnerAPIServer 构造执行节点协议监听：只注册 kit/provisioncontract 的路径；连接级超时加固；配置了证书则
 // 启用 TLS（1.2+），否则必须显式 allow_plaintext 才明文监听（仅限开发或已有外层 TLS 终结）。
-// 这是机器入口，三道限量：监听层按来源计认证失败（kit/httpx.AuthFailureFilter：20 次 / 分钟 / 来源，之后一分钟内 429）；
-// 每个处理器先鉴权（Bearer 接入令牌）再按接口限请求体；带大请求体的接口另有按节点的并发闸（service 层，kit/throttle.Gate）。
+// 这是机器入口，三道限量：监听层按来源计认证失败（kit/httpx.AuthFailureFilter：20 次 / 分钟 / 来源，之后一分钟内 429；
+// 算来源键时为伪造的节点 ID 查库同样按来源限量，见 runnerSourceKey）；每个处理器先鉴权（Bearer 接入令牌）再按接口
+// 限请求体；带大请求体的接口另有按节点的并发闸与进程级的并发闸（service 层，kit/throttle.Gate）。
 // 不挂请求日志中间件——请求与应答里有凭据与状态。未启用 engine 角色时返回 nil（不监听、不读证书）。
 func NewRunnerAPIServer(roles conf.Roles, c *conf.Server, svc *service.RunnerService, logger *slog.Logger, authFailures *throttle.Window) (*RunnerAPIServer, error) {
 	if !roles.Has(conf.RoleEngine) {

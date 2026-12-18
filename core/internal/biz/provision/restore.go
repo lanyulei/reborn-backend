@@ -78,6 +78,13 @@ func (uc *StateRestoreUsecase) Request(ctx context.Context, userID, stackID stri
 		return nil, err
 	}
 	err = uc.k.inStackTxAs(ctx, userID, stackID, true, func(ctx context.Context, tx txrun.Tx, _ *Control, s *Stack) error {
+		if err := notTransferring(s); err != nil {
+			return err
+		}
+		// 有待审核的未采纳状态：先采纳或丢弃它，再谈把状态恢复到旧版本。
+		if err := uc.k.requireNoPendingState(ctx, tx, s.ID); err != nil {
+			return err
+		}
 		if err := checkRestoreTarget(s, serial); err != nil {
 			return err
 		}
@@ -144,6 +151,9 @@ func (uc *StateRestoreUsecase) Approve(ctx context.Context, userID, id, note, co
 	}
 	err := uc.inRestoreTx(ctx, userID, id, func(ctx context.Context, tx txrun.Tx, s *Stack, r *StateRestore) error {
 		if err := checkRestoreApproval(s, r, userID, confirmName); err != nil {
+			return err
+		}
+		if err := uc.k.requireNoPendingState(ctx, tx, s.ID); err != nil {
 			return err
 		}
 		if s.ActivePlanID != "" {

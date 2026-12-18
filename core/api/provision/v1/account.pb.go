@@ -911,6 +911,181 @@ func (*DeleteProvisionAccountResponse) Descriptor() ([]byte, []int) {
 	return file_provision_v1_account_proto_rawDescGZIP(), []int{13}
 }
 
+// VerifyProvisionAccountRequest 云账号连通性检查请求。
+type VerifyProvisionAccountRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 云账号唯一标识。
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VerifyProvisionAccountRequest) Reset() {
+	*x = VerifyProvisionAccountRequest{}
+	mi := &file_provision_v1_account_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerifyProvisionAccountRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerifyProvisionAccountRequest) ProtoMessage() {}
+
+func (x *VerifyProvisionAccountRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_account_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerifyProvisionAccountRequest.ProtoReflect.Descriptor instead.
+func (*VerifyProvisionAccountRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *VerifyProvisionAccountRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// ProvisionCredentialCheck 一组凭据的检查结果。
+type ProvisionCredentialCheck struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// status 结果：ok 云厂商认这组凭据 / failed 云厂商明确拒绝 / unknown 没有得到结论（云接口暂时不可用、超时、
+	// 被限流，或凭据解不出来）/ unsupported 不支持检查（云厂商不在支持之列，或凭据里没有那一对访问密钥变量）。
+	Status string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	// account_id 凭据所属的云账号（主账号）标识；只有 ok 时有。
+	AccountId string `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// principal 凭据对应的身份（子账号 / 角色的 ARN）；只有 ok 时有。
+	Principal string `protobuf:"bytes,3,opt,name=principal,proto3" json:"principal,omitempty"`
+	// message 失败或没有结论时的说明（云返回的错误码与说明，不含凭据）。
+	Message       string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionCredentialCheck) Reset() {
+	*x = ProvisionCredentialCheck{}
+	mi := &file_provision_v1_account_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionCredentialCheck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionCredentialCheck) ProtoMessage() {}
+
+func (x *ProvisionCredentialCheck) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_account_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionCredentialCheck.ProtoReflect.Descriptor instead.
+func (*ProvisionCredentialCheck) Descriptor() ([]byte, []int) {
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ProvisionCredentialCheck) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ProvisionCredentialCheck) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ProvisionCredentialCheck) GetPrincipal() string {
+	if x != nil {
+		return x.Principal
+	}
+	return ""
+}
+
+func (x *ProvisionCredentialCheck) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+// VerifyProvisionAccountResponse 云账号连通性检查响应。
+type VerifyProvisionAccountResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// read 只读凭据的检查结果。
+	Read *ProvisionCredentialCheck `protobuf:"bytes,1,opt,name=read,proto3" json:"read,omitempty"`
+	// write 写凭据的检查结果；配置了临时凭据签发时，查的是换取临时凭据用的那对长期密钥，不实际扮演角色。
+	Write         *ProvisionCredentialCheck `protobuf:"bytes,2,opt,name=write,proto3" json:"write,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VerifyProvisionAccountResponse) Reset() {
+	*x = VerifyProvisionAccountResponse{}
+	mi := &file_provision_v1_account_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerifyProvisionAccountResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerifyProvisionAccountResponse) ProtoMessage() {}
+
+func (x *VerifyProvisionAccountResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_account_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerifyProvisionAccountResponse.ProtoReflect.Descriptor instead.
+func (*VerifyProvisionAccountResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_account_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *VerifyProvisionAccountResponse) GetRead() *ProvisionCredentialCheck {
+	if x != nil {
+		return x.Read
+	}
+	return nil
+}
+
+func (x *VerifyProvisionAccountResponse) GetWrite() *ProvisionCredentialCheck {
+	if x != nil {
+		return x.Write
+	}
+	return nil
+}
+
 var File_provision_v1_account_proto protoreflect.FileDescriptor
 
 const file_provision_v1_account_proto_rawDesc = "" +
@@ -983,13 +1158,26 @@ const file_provision_v1_account_proto_rawDesc = "" +
 	"\aaccount\x18\x01 \x01(\v2\x1e.provision.v1.ProvisionAccountR\aaccount\"9\n" +
 	"\x1dDeleteProvisionAccountRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\" \n" +
-	"\x1eDeleteProvisionAccountResponse2\xaf\b\n" +
+	"\x1eDeleteProvisionAccountResponse\"9\n" +
+	"\x1dVerifyProvisionAccountRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x89\x01\n" +
+	"\x18ProvisionCredentialCheck\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1c\n" +
+	"\tprincipal\x18\x03 \x01(\tR\tprincipal\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"\x9a\x01\n" +
+	"\x1eVerifyProvisionAccountResponse\x12:\n" +
+	"\x04read\x18\x01 \x01(\v2&.provision.v1.ProvisionCredentialCheckR\x04read\x12<\n" +
+	"\x05write\x18\x02 \x01(\v2&.provision.v1.ProvisionCredentialCheckR\x05write2\x99\n" +
+	"\n" +
 	"\x17ProvisionAccountService\x12\xc6\x01\n" +
 	"\x15ListProvisionAccounts\x12*.provision.v1.ListProvisionAccountsRequest\x1a+.provision.v1.ListProvisionAccountsResponse\"T\xc2\xf3\x18\x15查询编排云账号\xca\xf3\x18\x16provision.account.list\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/v1/provision/account\x12\xc4\x01\n" +
 	"\x13GetProvisionAccount\x12(.provision.v1.GetProvisionAccountRequest\x1a).provision.v1.GetProvisionAccountResponse\"X\xc2\xf3\x18\x15查看编排云账号\xca\xf3\x18\x15provision.account.get\x82\xd3\xe4\x93\x02 \x12\x1e/api/v1/provision/account/{id}\x12\xd2\x01\n" +
 	"\x16CreateProvisionAccount\x12+.provision.v1.CreateProvisionAccountRequest\x1a,.provision.v1.CreateProvisionAccountResponse\"]\xc2\xf3\x18\x15新建编排云账号\xca\xf3\x18\x18provision.account.create\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/provision/account\x12\xd7\x01\n" +
 	"\x16UpdateProvisionAccount\x12+.provision.v1.UpdateProvisionAccountRequest\x1a,.provision.v1.UpdateProvisionAccountResponse\"b\xc2\xf3\x18\x15编辑编排云账号\xca\xf3\x18\x18provision.account.update\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02#:\x01*\x1a\x1e/api/v1/provision/account/{id}\x12\xd4\x01\n" +
-	"\x16DeleteProvisionAccount\x12+.provision.v1.DeleteProvisionAccountRequest\x1a,.provision.v1.DeleteProvisionAccountResponse\"_\xc2\xf3\x18\x15删除编排云账号\xca\xf3\x18\x18provision.account.delete\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02 *\x1e/api/v1/provision/account/{id}B=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
+	"\x16DeleteProvisionAccount\x12+.provision.v1.DeleteProvisionAccountRequest\x1a,.provision.v1.DeleteProvisionAccountResponse\"_\xc2\xf3\x18\x15删除编排云账号\xca\xf3\x18\x18provision.account.delete\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02 *\x1e/api/v1/provision/account/{id}\x12\xe7\x01\n" +
+	"\x16VerifyProvisionAccount\x12+.provision.v1.VerifyProvisionAccountRequest\x1a,.provision.v1.VerifyProvisionAccountResponse\"r\xc2\xf3\x18\x1e测试编排云账号连通性\xca\xf3\x18\x18provision.account.verify\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02*:\x01*\"%/api/v1/provision/account/{id}:verifyB=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
 
 var (
 	file_provision_v1_account_proto_rawDescOnce sync.Once
@@ -1003,7 +1191,7 @@ func file_provision_v1_account_proto_rawDescGZIP() []byte {
 	return file_provision_v1_account_proto_rawDescData
 }
 
-var file_provision_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_provision_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_provision_v1_account_proto_goTypes = []any{
 	(*ProvisionAccountSpec)(nil),           // 0: provision.v1.ProvisionAccountSpec
 	(*ProvisionAuditIdentity)(nil),         // 1: provision.v1.ProvisionAuditIdentity
@@ -1019,39 +1207,46 @@ var file_provision_v1_account_proto_goTypes = []any{
 	(*UpdateProvisionAccountResponse)(nil), // 11: provision.v1.UpdateProvisionAccountResponse
 	(*DeleteProvisionAccountRequest)(nil),  // 12: provision.v1.DeleteProvisionAccountRequest
 	(*DeleteProvisionAccountResponse)(nil), // 13: provision.v1.DeleteProvisionAccountResponse
-	nil,                                    // 14: provision.v1.ProvisionAccountSpec.ReadEnvSecretEntry
-	nil,                                    // 15: provision.v1.ProvisionAccountSpec.WriteEnvSecretEntry
-	(*timestamppb.Timestamp)(nil),          // 16: google.protobuf.Timestamp
+	(*VerifyProvisionAccountRequest)(nil),  // 14: provision.v1.VerifyProvisionAccountRequest
+	(*ProvisionCredentialCheck)(nil),       // 15: provision.v1.ProvisionCredentialCheck
+	(*VerifyProvisionAccountResponse)(nil), // 16: provision.v1.VerifyProvisionAccountResponse
+	nil,                                    // 17: provision.v1.ProvisionAccountSpec.ReadEnvSecretEntry
+	nil,                                    // 18: provision.v1.ProvisionAccountSpec.WriteEnvSecretEntry
+	(*timestamppb.Timestamp)(nil),          // 19: google.protobuf.Timestamp
 }
 var file_provision_v1_account_proto_depIdxs = []int32{
-	14, // 0: provision.v1.ProvisionAccountSpec.read_env_secret:type_name -> provision.v1.ProvisionAccountSpec.ReadEnvSecretEntry
-	15, // 1: provision.v1.ProvisionAccountSpec.write_env_secret:type_name -> provision.v1.ProvisionAccountSpec.WriteEnvSecretEntry
+	17, // 0: provision.v1.ProvisionAccountSpec.read_env_secret:type_name -> provision.v1.ProvisionAccountSpec.ReadEnvSecretEntry
+	18, // 1: provision.v1.ProvisionAccountSpec.write_env_secret:type_name -> provision.v1.ProvisionAccountSpec.WriteEnvSecretEntry
 	2,  // 2: provision.v1.ProvisionAccountSpec.write_sts:type_name -> provision.v1.ProvisionWriteSTS
 	1,  // 3: provision.v1.ProvisionAccountSpec.audit_identities:type_name -> provision.v1.ProvisionAuditIdentity
 	0,  // 4: provision.v1.ProvisionAccount.spec:type_name -> provision.v1.ProvisionAccountSpec
-	16, // 5: provision.v1.ProvisionAccount.create_time:type_name -> google.protobuf.Timestamp
-	16, // 6: provision.v1.ProvisionAccount.update_time:type_name -> google.protobuf.Timestamp
+	19, // 5: provision.v1.ProvisionAccount.create_time:type_name -> google.protobuf.Timestamp
+	19, // 6: provision.v1.ProvisionAccount.update_time:type_name -> google.protobuf.Timestamp
 	3,  // 7: provision.v1.ListProvisionAccountsResponse.items:type_name -> provision.v1.ProvisionAccount
 	3,  // 8: provision.v1.GetProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
 	0,  // 9: provision.v1.CreateProvisionAccountRequest.spec:type_name -> provision.v1.ProvisionAccountSpec
 	3,  // 10: provision.v1.CreateProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
 	0,  // 11: provision.v1.UpdateProvisionAccountRequest.spec:type_name -> provision.v1.ProvisionAccountSpec
 	3,  // 12: provision.v1.UpdateProvisionAccountResponse.account:type_name -> provision.v1.ProvisionAccount
-	4,  // 13: provision.v1.ProvisionAccountService.ListProvisionAccounts:input_type -> provision.v1.ListProvisionAccountsRequest
-	6,  // 14: provision.v1.ProvisionAccountService.GetProvisionAccount:input_type -> provision.v1.GetProvisionAccountRequest
-	8,  // 15: provision.v1.ProvisionAccountService.CreateProvisionAccount:input_type -> provision.v1.CreateProvisionAccountRequest
-	10, // 16: provision.v1.ProvisionAccountService.UpdateProvisionAccount:input_type -> provision.v1.UpdateProvisionAccountRequest
-	12, // 17: provision.v1.ProvisionAccountService.DeleteProvisionAccount:input_type -> provision.v1.DeleteProvisionAccountRequest
-	5,  // 18: provision.v1.ProvisionAccountService.ListProvisionAccounts:output_type -> provision.v1.ListProvisionAccountsResponse
-	7,  // 19: provision.v1.ProvisionAccountService.GetProvisionAccount:output_type -> provision.v1.GetProvisionAccountResponse
-	9,  // 20: provision.v1.ProvisionAccountService.CreateProvisionAccount:output_type -> provision.v1.CreateProvisionAccountResponse
-	11, // 21: provision.v1.ProvisionAccountService.UpdateProvisionAccount:output_type -> provision.v1.UpdateProvisionAccountResponse
-	13, // 22: provision.v1.ProvisionAccountService.DeleteProvisionAccount:output_type -> provision.v1.DeleteProvisionAccountResponse
-	18, // [18:23] is the sub-list for method output_type
-	13, // [13:18] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	15, // 13: provision.v1.VerifyProvisionAccountResponse.read:type_name -> provision.v1.ProvisionCredentialCheck
+	15, // 14: provision.v1.VerifyProvisionAccountResponse.write:type_name -> provision.v1.ProvisionCredentialCheck
+	4,  // 15: provision.v1.ProvisionAccountService.ListProvisionAccounts:input_type -> provision.v1.ListProvisionAccountsRequest
+	6,  // 16: provision.v1.ProvisionAccountService.GetProvisionAccount:input_type -> provision.v1.GetProvisionAccountRequest
+	8,  // 17: provision.v1.ProvisionAccountService.CreateProvisionAccount:input_type -> provision.v1.CreateProvisionAccountRequest
+	10, // 18: provision.v1.ProvisionAccountService.UpdateProvisionAccount:input_type -> provision.v1.UpdateProvisionAccountRequest
+	12, // 19: provision.v1.ProvisionAccountService.DeleteProvisionAccount:input_type -> provision.v1.DeleteProvisionAccountRequest
+	14, // 20: provision.v1.ProvisionAccountService.VerifyProvisionAccount:input_type -> provision.v1.VerifyProvisionAccountRequest
+	5,  // 21: provision.v1.ProvisionAccountService.ListProvisionAccounts:output_type -> provision.v1.ListProvisionAccountsResponse
+	7,  // 22: provision.v1.ProvisionAccountService.GetProvisionAccount:output_type -> provision.v1.GetProvisionAccountResponse
+	9,  // 23: provision.v1.ProvisionAccountService.CreateProvisionAccount:output_type -> provision.v1.CreateProvisionAccountResponse
+	11, // 24: provision.v1.ProvisionAccountService.UpdateProvisionAccount:output_type -> provision.v1.UpdateProvisionAccountResponse
+	13, // 25: provision.v1.ProvisionAccountService.DeleteProvisionAccount:output_type -> provision.v1.DeleteProvisionAccountResponse
+	16, // 26: provision.v1.ProvisionAccountService.VerifyProvisionAccount:output_type -> provision.v1.VerifyProvisionAccountResponse
+	21, // [21:27] is the sub-list for method output_type
+	15, // [15:21] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_account_proto_init() }
@@ -1066,7 +1261,7 @@ func file_provision_v1_account_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_account_proto_rawDesc), len(file_provision_v1_account_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

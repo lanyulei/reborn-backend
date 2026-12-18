@@ -297,6 +297,21 @@ func (v monitorDatasourceView) Create(_ context.Context, d *biz.Datasource, seal
 	return nil
 }
 
+// EnsureSelfMonitor 与 data 层同语义：固定主键已存在（含软删）返回 false，名称被占用也按已存在处理。
+func (v monitorDatasourceView) EnsureSelfMonitor(_ context.Context, d *biz.Datasource) (bool, error) {
+	v.s.mu.Lock()
+	defer v.s.mu.Unlock()
+	if _, ok := v.s.sources[d.ID]; ok {
+		return false, nil
+	}
+	if v.nameTaken(d.Name, "") {
+		return false, nil
+	}
+	d.Version, d.CreateTime = 1, v.s.now()
+	v.put(d, "")
+	return true, nil
+}
+
 func (v monitorDatasourceView) Update(_ context.Context, d *biz.Datasource, secret biz.SecretChange, expectVersion int32, actor string) error {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -120,7 +121,11 @@ func TestHTTPServerHealthAndMetrics(t *testing.T) {
 	metrics.AddRuns(ctx, biz.EventLeaseExpired, 2)
 
 	p := &pinger{}
-	ts := httptest.NewServer(NewHTTPServer(&conf.Server{Http: &kitconf.HTTP{Timeout: durationpb.New(time.Second)}}, testLogger(), p))
+	internal, err := service.NewInternalService(&conf.Server{}, nil, nil, nil, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(NewHTTPServer(conf.Roles{}, &conf.Server{Http: &kitconf.HTTP{Timeout: durationpb.New(time.Second)}}, testLogger(), p, internal))
 	defer ts.Close()
 	if code, body := do(t, http.MethodGet, ts.URL+"/healthz", ""); code != http.StatusOK || body != "ok" {
 		t.Fatalf("healthz = %d %q", code, body)
@@ -146,6 +151,42 @@ func TestHTTPServerHealthAndMetrics(t *testing.T) {
 	// 协议接口不在健康检查 / 指标监听上。
 	if code, _ := do(t, http.MethodPost, ts.URL+provisioncontract.RunnerPathClaim, ""); code != http.StatusNotFound {
 		t.Fatalf("runner api on the health listener = %d, want 404", code)
+	}
+}
+
+// core 用的内部接口挂在健康检查 / 指标监听上：engine 角色才注册；没有配置密钥时 503（功能停用），配置了密钥而没有
+// 身份头时 401。非 engine 角色不注册（404）。
+func TestHTTPServerInternalRoutes(t *testing.T) {
+	cfg := &conf.Server{Http: &kitconf.HTTP{Timeout: durationpb.New(time.Second)}}
+	internal, err := service.NewInternalService(cfg, nil, nil, nil, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(NewHTTPServer(engineRoles(), cfg, testLogger(), &pinger{}, internal))
+	defer ts.Close()
+	if code, _ := do(t, http.MethodPost, ts.URL+provisioncontract.InternalOptionsPath, "{}"); code != http.StatusServiceUnavailable {
+		t.Fatalf("internal endpoint without a key = %d, want 503", code)
+	}
+	cfg = &conf.Server{Http: &kitconf.HTTP{Timeout: durationpb.New(time.Second)}, InternalKey: strings.Repeat("k", 32)}
+	internal, err = service.NewInternalService(cfg, nil, nil, nil, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.Close()
+	ts = httptest.NewServer(NewHTTPServer(engineRoles(), cfg, testLogger(), &pinger{}, internal))
+	defer ts.Close()
+	if code, _ := do(t, http.MethodPost, ts.URL+provisioncontract.InternalOptionsPath, "{}"); code != http.StatusUnauthorized {
+		t.Fatalf("internal endpoint without identity = %d, want 401", code)
+	}
+	if code, _ := do(t, http.MethodGet, ts.URL+provisioncontract.RunnerPathClaim, ""); code != http.StatusNotFound {
+		t.Fatalf("runner api on the health listener = %d, want 404", code)
+	}
+	// 非 engine 角色：内部接口不注册。
+	ts.Close()
+	ts = httptest.NewServer(NewHTTPServer(conf.Roles{conf.RoleRunner: {}}, cfg, testLogger(), &pinger{}, internal))
+	defer ts.Close()
+	if code, _ := do(t, http.MethodPost, ts.URL+provisioncontract.InternalOptionsPath, "{}"); code != http.StatusNotFound {
+		t.Fatalf("internal endpoint on a runner-only process = %d, want 404", code)
 	}
 }
 
@@ -207,7 +248,11 @@ func TestRunnerAPIServerRefusesUnsafeListeners(t *testing.T) {
 
 func TestNewServersAndRunnerByRole(t *testing.T) {
 	p := newParts(t)
-	hs := NewHTTPServer(&conf.Server{}, testLogger(), &pinger{})
+	internal, err := service.NewInternalService(&conf.Server{}, nil, nil, nil, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := NewHTTPServer(engineRoles(), &conf.Server{}, testLogger(), &pinger{}, internal)
 	api, err := NewRunnerAPIServer(engineRoles(), plaintext(), p.svc, testLogger(), httpx.NewAuthFailureWindow())
 	if err != nil {
 		t.Fatal(err)
@@ -310,5 +355,48 @@ func TestRunnerSourceKey(t *testing.T) {
 		if got := key(req(auth)); got != "10.0.0.9" {
 			t.Fatalf("key for %q = %q, want the peer address", auth, got)
 		}
+	}
+}
+
+// 未认证的请求换不来无限的查库：同一来源查出「不存在」达到上限之后，这一分钟内不再为它查库；已确认存在的
+// 节点 ID 走本地缓存，既不查库也不受这个上限影响。
+func TestRunnerSourceKeyBoundsLookups(t *testing.T) {
+	var lookups int
+	known := func(_ context.Context, id string) bool {
+		lookups++
+		return id == testRunnerID
+	}
+	key := runnerSourceKey(known)
+	req := func(remote, id string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.RemoteAddr = remote
+		token, _, _ := provisioncontract.NewRunnerToken(id)
+		r.Header.Set("Authorization", "Bearer "+token)
+		return r
+	}
+	const peer, want = "10.0.0.9:5555", "node:" + testRunnerID + "@10.0.0.9"
+	if got := key(req(peer, testRunnerID)); got != want || lookups != 1 {
+		t.Fatalf("first request of a real runner: key %q after %d lookups", got, lookups)
+	}
+	if got := key(req(peer, testRunnerID)); got != want || lookups != 1 {
+		t.Fatalf("a confirmed runner must not be looked up again: key %q after %d lookups", got, lookups)
+	}
+	forged := func(i int) string { return fmt.Sprintf("018f0000-0000-7000-8000-%012d", i) }
+	for i := range 3 * httpx.AuthFailureLimit {
+		if got := key(req(peer, forged(i))); got != "10.0.0.9" {
+			t.Fatalf("forged id %d: key %q, want the peer address", i, got)
+		}
+	}
+	if lookups != 1+httpx.AuthFailureLimit {
+		t.Fatalf("lookups = %d, want the real one plus at most %d for forged ids", lookups, httpx.AuthFailureLimit)
+	}
+	// 同一出口上的真节点不受影响（走缓存）。
+	if got := key(req(peer, testRunnerID)); got != want {
+		t.Fatalf("real runner behind the same address: key %q", got)
+	}
+	// 别的来源有自己的额度。
+	before := lookups
+	if got := key(req("10.0.0.10:5555", forged(999))); got != "10.0.0.10" || lookups != before+1 {
+		t.Fatalf("another source: key %q, lookups %d → %d", got, before, lookups)
 	}
 }

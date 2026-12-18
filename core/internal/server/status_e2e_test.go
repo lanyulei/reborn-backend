@@ -40,8 +40,8 @@ func TestHTTPServer_SystemStatusOverview(t *testing.T) {
 		Facts: map[string]bool{
 			biz.FactMonitorEngineLive: true, biz.FactK8sPlaneLive: false, biz.FactPgvectorInstalled: true,
 		},
-		Schema: migrations.Evaluate(2, false, true),
-		AI:     biz.AIPlaneState{Configured: true, Reachable: true},
+		Schema:    migrations.Evaluate(2, false, true),
+		AI:        biz.AIPlaneState{Configured: true, Reachable: true},
 		Telemetry: biz.TelemetryPlaneState{Configured: true, Reachable: true},
 	}
 	gate, err := biz.NewPasswordChangeGate(&conf.Security{}, svc.store)

@@ -55,6 +55,7 @@ const (
 	reasonSTSTooShort     = "运行的时限加收尾宽限超过了云账号上登记的角色最大会话时长：调大角色的最大会话时长并同步到云账号，或调小运行时限"
 	reasonSTSFailed       = "临时凭据签发失败"
 	reasonPlanMissing     = "要执行的计划不存在"
+	reasonPlanCorrupt     = "计划记录的变更集或状态操作清单读不出来"
 	reasonPlanNotApplying = "计划不处于执行中，或不是由这次运行执行"
 	reasonPlanEpoch       = "计划建立之后声明过灾难恢复，已作废"
 	reasonPlanFileMissing = "计划文件不存在"
@@ -100,10 +101,14 @@ func NewDispatcher(cipher Cipher, lease, stopGrace time.Duration, parallelism in
 }
 
 // Admit 判定候选运行此刻能否派发。顺序即优先级：恢复纪元 → 暂停 → 账号名额 → 栈锁 → 状态序号 → 生产环境许可。
+// 不属于栈的运行（模板校验）只看恢复纪元：它不碰云账号、栈与状态。
 func (d *Dispatcher) Admit(c *Candidate) Admission {
 	run := &c.Run
 	if run.RecoveryEpoch != c.Control.RecoveryEpoch {
 		return Admission{Skip: skipEpoch} // 由 core 撤销
+	}
+	if !provisioncontract.RunNeedsStack(run.Kind) {
+		return Admission{}
 	}
 	if provisioncontract.RunWritesCloud(run.Kind) && (c.Control.Paused || c.Account.Paused) {
 		return Admission{Skip: skipPaused}
@@ -140,11 +145,14 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*Assi
 	fail := func(outcome, reason string) (*Assignment, *Failure) {
 		return nil, &Failure{Outcome: outcome, Reason: reason}
 	}
-	if m.Revision == nil {
-		return fail(provisioncontract.OutcomeError, reasonRevisionMissing)
-	}
 	if m.Template == nil {
 		return fail(provisioncontract.OutcomeError, reasonTemplateMissing)
+	}
+	if !provisioncontract.RunNeedsStack(run.Kind) {
+		return d.buildStackless(c, m.Template, leaseToken, fail)
+	}
+	if m.Revision == nil {
+		return fail(provisioncontract.OutcomeError, reasonRevisionMissing)
 	}
 	var files map[string]string
 	var providers []string
@@ -198,8 +206,9 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*Assi
 	}
 	vars[provisioncontract.VarPlatformRegion] = region
 
-	// 只有会改动云上资源的运行拿写凭据。
-	writes := provisioncontract.RunWritesCloud(run.Kind)
+	// 只有会改动云上资源的运行拿写凭据。一份只动状态的计划（导入、移出、改地址）即使由执行类运行来执行，
+	// 也只给只读凭据：计划文件里没有写云的动作，真要去写也会被云拒绝。
+	writes := provisioncontract.RunWritesCloud(run.Kind) && (m.Plan == nil || !m.Plan.StateOnly)
 	sealedEnv := c.Account.ReadEnv
 	if writes {
 		sealedEnv = c.Account.WriteEnv
@@ -242,6 +251,10 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*Assi
 	if ws, err := provisioncontract.NormalizeWaivers(m.Waivers); err == nil {
 		task.Waivers = ws
 	}
+	// 状态操作清单同理：不合法就整组不下发（计划里也就不会有导入 / 移出，core 落账时把清单项记为失败）。
+	if ops, err := provisioncontract.NormalizeStateOps(m.StateOps); err == nil {
+		task.Imports, task.Forgets = provisioncontract.SplitStateOps(ops)
+	}
 	out := &Assignment{Task: task, Credential: cred}
 	if run.Kind != provisioncontract.RunApply {
 		return out, nil
@@ -252,6 +265,25 @@ func (d *Dispatcher) Build(c *Candidate, m *Materials, leaseToken string) (*Assi
 	}
 	task.Plan = plan
 	return out, nil
+}
+
+// buildStackless 组装不属于栈的运行（模板校验）的任务：只有模板版本的文件与 provider 清单，没有变量、凭据、
+// 跨栈引用与状态后端。节点对它做 init + validate，不读云、不写状态。
+func (d *Dispatcher) buildStackless(c *Candidate, tv *TemplateVersion, leaseToken string, fail func(string, string) (*Assignment, *Failure)) (*Assignment, *Failure) {
+	var files map[string]string
+	var providers []string
+	if decodeJSON(tv.Files, &files) != nil || decodeJSON(tv.Providers, &providers) != nil || len(files) == 0 {
+		return fail(provisioncontract.OutcomeError, reasonTemplateBad)
+	}
+	if provisioncontract.FilesDigest(files) != tv.FilesSHA256 {
+		return fail(provisioncontract.OutcomeError, reasonFilesDigest)
+	}
+	return &Assignment{Task: &provisioncontract.Task{
+		RunID: c.Run.ID, LeaseToken: leaseToken, LeaseSeconds: int32(d.lease / time.Second), //nolint:gosec // 租约为分钟量级，不会溢出
+		DeadlineSeconds: c.Run.TimeoutS, Kind: c.Run.Kind,
+		Files: files, FilesSHA256: tv.FilesSHA256, Variables: map[string]json.RawMessage{}, Env: map[string]string{},
+		AllowedProviders: providers,
+	}}, nil
 }
 
 // credentialRequest 由签发配置与解密后的写凭据组出签发入参，并把长期密钥从 env 里拿掉（任务里不带它）。
@@ -292,6 +324,8 @@ func (d *Dispatcher) taskPlan(run *QueuedRun, p *PlanMaterial) (*provisioncontra
 	switch {
 	case p == nil:
 		return nil, &Failure{Outcome: provisioncontract.OutcomeStale, Reason: reasonPlanMissing}
+	case p.Corrupt:
+		return nil, &Failure{Outcome: provisioncontract.OutcomeError, Reason: reasonPlanCorrupt}
 	case p.Status != provisioncontract.PlanApplying || p.ApplyRunID != run.ID:
 		return nil, &Failure{Outcome: provisioncontract.OutcomeStale, Reason: reasonPlanNotApplying}
 	case p.RecoveryEpoch != run.RecoveryEpoch:
@@ -523,7 +557,9 @@ func (uc *RunnerUsecase) Claim(ctx context.Context, r *Runner) (task *provisionc
 	if !r.Enabled {
 		return nil, ErrRunnerDisabled
 	}
-	if r.Draining || r.Contract < provisioncontract.ContractVersion {
+	if r.Draining || r.Contract < provisioncontract.ContractVersion2 {
+		// 契约版本低于 2 的节点不认识豁免与回滚，什么也不派给它；契约 2 的节点照常领取不依赖新能力的运行，
+		// 需要契约 3 的运行（模板校验、迁出、带导入 / 移出清单的计划）只派给升级过的节点。
 		return nil, nil
 	}
 	var skip []string
@@ -533,7 +569,7 @@ func (uc *RunnerUsecase) Claim(ctx context.Context, r *Runner) (task *provisionc
 			return nil, err
 		}
 		res, err := uc.queue.ClaimNext(ctx, ClaimInput{
-			RunnerID: r.ID, LeaseToken: token, Lease: uc.lease, StopGrace: uc.stopGrace, Skip: skip,
+			RunnerID: r.ID, LeaseToken: token, Lease: uc.lease, StopGrace: uc.stopGrace, Skip: skip, Contract: r.Contract,
 		}, uc.dispatcher)
 		if err != nil {
 			if res.RunID == "" || ctx.Err() != nil {

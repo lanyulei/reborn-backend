@@ -46,6 +46,22 @@ type Deps struct {
 	Index   InventoryIndex
 	// Inventories 云账号一侧为登记兜底与孤儿扫描服务的读写。
 	Inventories AccountInventoryRepo
+	// StateOps 状态操作清单（存量资源导入、移出而不销毁）；Transfers 栈的拆分 / 合并。
+	StateOps  StateOpRepo
+	Transfers TransferRepo
+	// Plane 执行引擎的内部接口（实时候选项、状态导出 / 导入；组合根以 internal/pkg/provisionplane 适配）；
+	// nil = 没有配置引擎地址：这几项功能不可用，其余照常。
+	Plane PlaneGateway
+	// Verifier 云账号连通性检查（同一个引擎内部接口客户端）；nil = 这项功能不可用。
+	Verifier AccountVerifier
+	// TemplateGate 用户能否查看模板版本（不属于栈的运行——模板校验——的日志与详情只对这些人可见）；
+	// ElevatedGate 用户是否有高级审批的接口权限（拆分 / 合并涉及生产环境的栈时要）。都由组合根以
+	// AuthzUsecase.Gate 构造，经 Gates 注入（两个字段同一类型，wire 按类型分不开，所以不由 wire.Struct 填）。
+	TemplateGate PermissionGate `wire:"-"`
+	ElevatedGate PermissionGate `wire:"-"`
+	// UserRoles 用户的启用角色 ID（超管返回 (true, nil)）：模板的「可申请角色」判定用；nil = 限定了可申请角色的
+	// 模板一律不可申请、只有模板管理者看得到（仅测试用，组合根总是接上）。
+	UserRoles UserRoleSource
 	// Approvers 找有审批权的人（待审批通知的收件人）；nil = 待审批不通知。
 	Approvers Approvers
 	Sealer    Sealer
@@ -68,7 +84,7 @@ func NewKernel(d Deps) (*Kernel, error) {
 		"PendingStates": d.PendingStates, "Restores": d.Restores, "Runners": d.Runners, "Sealer": d.Sealer, "Txs": d.Txs, "Log": d.Log,
 		"Projects": d.Projects, "Directory": d.Directory,
 		"Drifts": d.Drifts, "Resolutions": d.Resolutions, "Waivers": d.Waivers, "AuditEvents": d.AuditEvents,
-		"Inventories": d.Inventories,
+		"Inventories": d.Inventories, "StateOps": d.StateOps, "Transfers": d.Transfers, "TemplateGate": d.TemplateGate,
 	}); err != nil {
 		return nil, err
 	}
@@ -135,13 +151,23 @@ func (k *Kernel) inStackTx(ctx context.Context, stackID string,
 	})
 }
 
+// notTransferring 栈正在参与拆分 / 合并时不接受别的写操作（编辑、保存修订、引用、删除、销毁许可、恢复与漂移处理）；
+// 迁移引出的运行在 checkSubmit 里放行。
+func notTransferring(s *Stack) error {
+	if s.TransferID != "" {
+		return detail(ErrStackBusy, "the stack takes part in a stack transfer; wait for it to finish or fail")
+	}
+	return nil
+}
+
 // record 在业务事务里写一条变更记录。
 func (k *Kernel) record(ctx context.Context, tx txrun.Tx, e auditevent.Entry) error {
 	return auditModule.Record(ctx, tx, e)
 }
 
 // patchStack 状态机对栈的一次写入；状态有变化时在同一事务里留一条「栈状态变化」记录。cause 说明起因
-// （哪次运行、哪个操作）。写完把 s 的状态更新为新值，便于同一事务里后续判断。
+// （哪次运行、哪个操作）。写完把补丁里的每一项同步回内存里的 s（applyTo）：同一事务里后续的判断——
+// 落账之后接着提交下一次运行、推进迁移——看到的必须是写回之后的栈，而不是事务开头读到的那份。
 func (k *Kernel) patchStack(ctx context.Context, tx txrun.Tx, s *Stack, p StackPatch, cause map[string]any) error {
 	if p.Status != nil && *p.Status == s.Status {
 		p.Status = nil
@@ -152,19 +178,41 @@ func (k *Kernel) patchStack(ctx context.Context, tx txrun.Tx, s *Stack, p StackP
 	if err := k.Stacks.Patch(ctx, tx, s.ID, p); err != nil {
 		return err
 	}
+	from := s.Status
+	p.applyTo(s)
 	if p.Status == nil {
 		return nil
 	}
-	detail := map[string]any{"from": s.Status, "to": *p.Status}
+	detail := map[string]any{"from": from, "to": *p.Status}
 	for key, v := range cause {
 		detail[key] = v
 	}
-	from := s.Status
-	s.Status = *p.Status
 	return k.record(ctx, tx, auditevent.Entry{
 		ObjectType: objStack, ObjectID: s.ID, ObjectName: s.Name, Action: actStatus,
 		Summary: "栈状态 " + from + " → " + *p.Status, Detail: detail,
 	})
+}
+
+// requirePhase3 三期入口（迁出平台、状态操作、拆分 / 合并、状态迁入）的开关检查：没打开时返回 ErrFeatureDisabled。
+// 这些入口会产生旧版本实例不认识的运行类型与落账分支（旧版本落账迁出运行时栈留在「已同步」而状态已清空，
+// 之后一次普通计划会把资源重建），所以滚动升级期间保持关闭，全部实例升级完成后再打开。模板校验不受它影响。
+func (k *Kernel) requirePhase3() error {
+	if !k.phase3Enabled() {
+		return ErrFeatureDisabled
+	}
+	return nil
+}
+
+// requireNoPendingState 栈上有待审核的未采纳状态时拒绝（调用方已持有栈行锁）：见 ErrPendingStateOpen。
+func (k *Kernel) requireNoPendingState(ctx context.Context, tx txrun.Tx, stackID string) error {
+	open, err := k.PendingStates.HasOpen(ctx, tx, stackID)
+	if err != nil {
+		return err
+	}
+	if open {
+		return ErrPendingStateOpen
+	}
+	return nil
 }
 
 // ptr 取值的指针（StackPatch 的可选项）。

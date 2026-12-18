@@ -38,8 +38,10 @@ func (r *pushSnapshotRepo) LatestSnapshotTime(ctx context.Context, sourceID stri
 	return t, true, nil
 }
 
-// StoreSnapshot implements biz.SnapshotStore.
-func (r *pushSnapshotRepo) StoreSnapshot(ctx context.Context, sourceID string, resources []cmdbcontract.PluginResource) error {
+// StoreSnapshot implements biz.SnapshotStore。权威范围列（迁移 0201）只在调用方声明了范围时才写：不声明的快照
+// （容器平台同步）用的语句与加列之前一样，库还没升级时不受影响；声明了而列不存在时这次写入失败，由调用方重试。
+// 同一份快照重复写入是幂等的：每次都先作废尚未消费的旧快照，消费端对同样的内容对账结果相同。
+func (r *pushSnapshotRepo) StoreSnapshot(ctx context.Context, sourceID string, resources []cmdbcontract.PluginResource, authoritative []string) error {
 	payload, err := biz.EncodeSnapshot(resources)
 	if err != nil {
 		return err
@@ -51,6 +53,15 @@ func (r *pushSnapshotRepo) StoreSnapshot(ctx context.Context, sourceID string, r
 	return dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM cmdb_sync_push WHERE source_id = $1 AND consumed_time IS NULL", sourceID); err != nil {
 			return fmt.Errorf("drop superseded cmdb snapshots: %w", err)
+		}
+		if len(authoritative) > 0 {
+			if _, err := tx.Exec(ctx,
+				"INSERT INTO cmdb_sync_push (id, source_id, resource_count, payload, received_time, "+cmdbcontract.PushAuthoritativeColumn+
+					") VALUES ($1, $2, $3, $4, now(), $5::text[])",
+				id, sourceID, len(resources), payload, authoritative); err != nil {
+				return fmt.Errorf("store authoritative cmdb snapshot: %w", err)
+			}
+			return nil
 		}
 		if _, err := tx.Exec(ctx,
 			"INSERT INTO cmdb_sync_push (id, source_id, resource_count, payload, received_time) VALUES ($1, $2, $3, $4, now())",

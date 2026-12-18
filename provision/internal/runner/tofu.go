@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
 	"github.com/lanyulei/reborn/backend/kit/secretmask"
@@ -35,6 +37,12 @@ import (
 const (
 	// 写进模块目录的平台文件。
 	tofuOverrideFile = "zz_reborn_backend_override.tf"
+	// tofuImportFile / tofuRemovedFile 状态操作清单翻成的配置片段：import 块（纳管存量资源）与 removed 块
+	// （移出状态而不销毁）。模块自己不许写这两种块——清单由平台核对后下发。
+	tofuImportFile  = "zz_reborn_import.tf"
+	tofuRemovedFile = "zz_reborn_removed.tf"
+	// forgetBatch 一次 state rm 至多带多少个地址。
+	forgetBatch = 50
 	// tofuWaiverFile 豁免的覆盖文件：给根模块里的资源块补 lifecycle.ignore_changes。
 	tofuWaiverFile = "zz_reborn_waivers_override.tf"
 	tofuVarsFile   = "platform.auto.tfvars.json"
@@ -68,6 +76,9 @@ type invocation struct {
 	// capture 非 nil 时标准输出整段写入它（show -json）；否则逐行交给 onLine，onLine 为 nil 时进日志。
 	capture io.Writer
 	onLine  func(line []byte)
+	// mutates 这条命令会写状态（apply、refresh-only apply、state rm）：它被强杀 / 被信号结束时，执行器来不及写
+	// 状态也不留最终状态文件，会话据此在结束上报里标记「状态可能不是最新」。
+	mutates bool
 }
 
 // runResult 一次命令的结果。
@@ -75,9 +86,15 @@ type runResult struct {
 	exit int
 	// errTail 标准错误的尾部（未掩码），只用于拼失败原因。
 	errTail string
+	// started 命令确已启动（未启动即被中断、沙箱起不来时为假）。
+	started bool
+	// killed 命令不是自己退出的：被强制结束、被信号结束、退出码表示信号（> 128，含容器 OOM 的 137），或容器在
+	// 客户端退出后还留着、由节点停掉。此时执行器可能没来得及写状态。
+	killed bool
 }
 
-// runFunc 在沙箱里运行一条命令并等它结束。运行被中断返回 errInterrupted，沙箱起不来返回 *startError。
+// runFunc 在沙箱里运行一条命令并等它结束。运行被中断返回 errInterrupted（命令尚未启动时是包着它的
+// errNotStarted），沙箱起不来返回 *startError。
 type runFunc func(inv invocation) (runResult, error)
 
 // execError 执行器以出错的退出码结束。
@@ -108,6 +125,11 @@ type tofu struct {
 	parallelism int32
 	// waivers 正在生效的豁免（layout 记下；覆盖文件通不过校验时由会话清空）。
 	waivers []pc.Waiver
+	// stackless 不属于栈的运行（模板校验）：没有状态后端，初始化时不配置后端。
+	stackless bool
+	// gate 进入「缓冲并解码执行器的大段 JSON 输出」阶段之前取节点级的名额（由会话给出；nil = 不限）。
+	// 返回的 release 必须调用；等待期间运行被中断返回 errInterrupted。
+	gate func() (release func(), err error)
 }
 
 func newTofu(run runFunc, logf func(string), mask *secretmask.Masker, mirror string, parallelism int32) *tofu {
@@ -128,9 +150,14 @@ func (t *tofu) planFilePath(sessionDir string) string {
 	return filepath.Join(sessionDir, tofuPlanFile)
 }
 
+// finalStateRel 状态写入失败后最终状态相对会话目录的路径。
+func (t *tofu) finalStateRel() string {
+	return filepath.Join(moduleDirName, tofuErroredState)
+}
+
 // finalStatePath 状态写入失败后最终状态在会话目录下的位置。
 func (t *tofu) finalStatePath(sessionDir string) string {
-	return filepath.Join(sessionDir, moduleDirName, tofuErroredState)
+	return filepath.Join(sessionDir, t.finalStateRel())
 }
 
 // checkTask 拒绝会让平台失去对状态、变量或执行器行为控制的任务内容：
@@ -160,7 +187,7 @@ func (t *tofu) checkTask(files map[string]string, env map[string]string) error {
 // tofuReservedRootFile 报告模块根目录的文件名是否由平台保留。
 func tofuReservedRootFile(name string) bool {
 	switch name {
-	case tofuOverrideFile, tofuVarsFile, tofuErroredState,
+	case tofuOverrideFile, tofuVarsFile, tofuErroredState, tofuImportFile, tofuRemovedFile,
 		"terraform.tfvars", "terraform.tfvars.json", "terraform.tfstate", "terraform.tfstate.backup",
 		".terraformrc", "terraform.rc", ".tofurc", "tofu.rc":
 		return true
@@ -179,26 +206,43 @@ func tofuReservedRootFile(name string) bool {
 // 执行器每次配置后端时再从环境变量取值（实测）。
 const tofuOverride = "terraform {\n  backend \"http\" {}\n}\n"
 
-// layout 平台要写的文件：moduleFiles 写进模块目录（变量取值、把状态后端换成 HTTP 后端的覆盖文件），
-// sessionFiles 写进会话目录（provider 安装配置）。同时记下状态后端地址与模块是否自带依赖锁文件。
-func (t *tofu) layout(files map[string]string, vars map[string]json.RawMessage, stateURL string, waivers []pc.Waiver) (moduleFiles, sessionFiles map[string][]byte, err error) {
-	_, t.lockfile = files[tofuLockFile]
-	if vars == nil {
-		vars = map[string]json.RawMessage{}
-	}
-	varsJSON, err := json.Marshal(vars)
-	if err != nil {
-		return nil, nil, fmt.Errorf("encode variables: %w", err)
-	}
+// layout 平台要写的文件：moduleFiles 写进模块目录（变量取值、把状态后端换成 HTTP 后端的覆盖文件、状态操作
+// 清单翻成的 import / removed 块），sessionFiles 写进会话目录（provider 安装配置）。同时记下状态后端地址与
+// 模块是否自带依赖锁文件。模板校验运行不属于栈：没有变量取值与状态后端。
+func (t *tofu) layout(task *pc.Task, stateURL string) (moduleFiles, sessionFiles map[string][]byte, err error) {
+	_, t.lockfile = task.Files[tofuLockFile]
 	t.stateURL = stateURL
-	moduleFiles = map[string][]byte{tofuVarsFile: varsJSON, tofuOverrideFile: []byte(tofuOverride)}
-	if len(waivers) > 0 {
+	t.stackless = !pc.RunNeedsStack(task.Kind)
+	moduleFiles = map[string][]byte{}
+	if !t.stackless {
+		vars := task.Variables
+		if vars == nil {
+			vars = map[string]json.RawMessage{}
+		}
+		varsJSON, err := json.Marshal(vars)
+		if err != nil {
+			return nil, nil, fmt.Errorf("encode variables: %w", err)
+		}
+		moduleFiles[tofuVarsFile] = varsJSON
+		moduleFiles[tofuOverrideFile] = []byte(tofuOverride)
+	}
+	if waivers := task.Waivers; len(waivers) > 0 {
 		// 引擎下发的豁免已经规范化；这里再校验一遍——地址与属性名会原样写进配置文件，只接受标识符字符。
 		if waivers, err = pc.NormalizeWaivers(waivers); err != nil {
 			return nil, nil, fmt.Errorf("waivers: %w", err)
 		}
 		moduleFiles[tofuWaiverFile] = waiverOverride(waivers)
 		t.waivers = waivers
+	}
+	if imports, forgets, err := stateOpsFiles(task.Imports, task.Forgets); err != nil {
+		return nil, nil, err
+	} else {
+		if imports != nil {
+			moduleFiles[tofuImportFile] = imports
+		}
+		if forgets != nil {
+			moduleFiles[tofuRemovedFile] = forgets
+		}
 	}
 	sessionFiles = map[string][]byte{}
 	if t.mirror != "" {
@@ -207,6 +251,43 @@ func (t *tofu) layout(files map[string]string, vars map[string]json.RawMessage, 
 			"provider_installation {\n  filesystem_mirror {\n    path    = %q\n    include = [\"*/*/*\"]\n  }\n  direct {\n    exclude = [\"*/*/*\"]\n  }\n}\n", t.mirror))
 	}
 	return moduleFiles, sessionFiles, nil
+}
+
+// stateOpsFiles 把状态操作清单翻成配置片段。清单在引擎侧已规范化；地址与云上标识会原样写进配置，这里再按
+// 契约的字符规则核对一遍，一条不合格整份不写（任务失败，不带着半份清单去计划）。
+func stateOpsFiles(imports []pc.ImportSpec, forgets []string) (importFile, removedFile []byte, err error) {
+	ops := make([]pc.StateOp, 0, len(imports)+len(forgets))
+	for _, imp := range imports {
+		ops = append(ops, pc.StateOp{Kind: pc.OpImport, Address: imp.Address, ExternalID: imp.ID})
+	}
+	for _, addr := range forgets {
+		ops = append(ops, pc.StateOp{Kind: pc.OpForget, Address: addr})
+	}
+	ops, err = pc.NormalizeStateOps(ops)
+	if err != nil {
+		return nil, nil, fmt.Errorf("state operations: %w", err)
+	}
+	if len(ops) > 0 {
+		var importsBuf, removedBuf strings.Builder
+		importsBuf.WriteString("# 由平台生成：要纳管的存量资源（状态操作清单）。\n")
+		removedBuf.WriteString("# 由平台生成：要移出状态而不销毁的资源（状态操作清单）。\n")
+		for _, op := range ops {
+			switch op.Kind {
+			case pc.OpImport:
+				// 清单已规范化（地址是根模块里的实例地址、标识不含配置语法字符）；标识再按字符串字面量转义。
+				fmt.Fprintf(&importsBuf, "import {\n  to = %s\n  id = %s\n}\n", op.Address, strconv.Quote(op.ExternalID))
+			case pc.OpForget:
+				fmt.Fprintf(&removedBuf, "removed {\n  from = %s\n  lifecycle {\n    destroy = false\n  }\n}\n", op.Address)
+			}
+		}
+		if importsBuf.Len() > len("# 由平台生成：要纳管的存量资源（状态操作清单）。\n") {
+			importFile = []byte(importsBuf.String())
+		}
+		if removedBuf.Len() > len("# 由平台生成：要移出状态而不销毁的资源（状态操作清单）。\n") {
+			removedFile = []byte(removedBuf.String())
+		}
+	}
+	return importFile, removedFile, nil
 }
 
 // waiverOverride 豁免的覆盖文件内容：每条豁免一个资源块，只有 lifecycle.ignore_changes。执行器把覆盖文件里的
@@ -241,6 +322,20 @@ func (t *tofu) exec(onLine func([]byte), args ...string) (runResult, error) {
 	return t.run(invocation{args: args, env: t.env(), onLine: onLine})
 }
 
+// execMutating 同 exec，用于会写状态的命令。
+func (t *tofu) execMutating(onLine func([]byte), args ...string) (runResult, error) {
+	t.logf("==> " + strings.Join(args, " "))
+	return t.run(invocation{args: args, env: t.env(), onLine: onLine, mutates: true})
+}
+
+// enter 取大对象阶段的名额；没有配置名额时直接放行。
+func (t *tofu) enter() (release func(), err error) {
+	if t.gate == nil {
+		return func() {}, nil
+	}
+	return t.gate()
+}
+
 // failed 由出错的命令结果构造错误。
 func failed(op string, res runResult) error {
 	return &execError{op: op, exit: res.exit, detail: strings.TrimSpace(res.errTail)}
@@ -249,6 +344,10 @@ func failed(op string, res runResult) error {
 // init 初始化工作目录（装 provider、配置状态后端）。
 func (t *tofu) init() error {
 	args := []string{"init", "-input=false", "-no-color"}
+	if t.stackless {
+		// 模板校验没有状态后端：不配置后端，也不要求后端的地址（HTTP 后端的地址留空时 init 会报必填）。
+		args = append(args, "-backend=false")
+	}
 	if t.lockfile {
 		args = append(args, "-lockfile=readonly")
 	}
@@ -258,6 +357,170 @@ func (t *tofu) init() error {
 	}
 	if res.exit != 0 {
 		return failed("init", res)
+	}
+	return nil
+}
+
+// check 模板校验：validate -json，返回读到的诊断（错误在前，至多 MaxDiagnostics 条）。执行器自己没能跑起来
+// （配置读不出、输出不是合法 JSON）返回错误；配置有错不算错误，体现在诊断里。需要先 init（要 provider 的 schema）。
+func (t *tofu) check() ([]pc.Diagnostic, error) {
+	release, err := t.enter()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	buf := &limitedBuffer{limit: maxShowBytes}
+	t.logf("==> validate -json")
+	res, err := t.run(invocation{args: []string{"validate", "-json", "-no-color"}, env: t.env(), capture: buf})
+	if err != nil {
+		return nil, err
+	}
+	if buf.overflow {
+		return nil, fmt.Errorf("validate: %w", errTooLarge)
+	}
+	var out struct {
+		Valid       bool `json:"valid"`
+		Diagnostics []struct {
+			Severity string `json:"severity"`
+			Summary  string `json:"summary"`
+			Detail   string `json:"detail"`
+			// Range 诊断所在的位置（执行器的整体报错没有位置，取零值）；文件是相对工作目录的路径。
+			Range struct {
+				Filename string `json:"filename"`
+				Start    struct {
+					Line   int32 `json:"line"`
+					Column int32 `json:"column"`
+				} `json:"start"`
+			} `json:"range"`
+		} `json:"diagnostics"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+		if res.exit != 0 {
+			return nil, failed("validate", res)
+		}
+		return nil, fmt.Errorf("validate: malformed json: %w", err)
+	}
+	diags := make([]pc.Diagnostic, 0, len(out.Diagnostics))
+	for _, d := range out.Diagnostics {
+		diags = append(diags, pc.Diagnostic{
+			Severity: d.Severity, Summary: truncate(d.Summary, pc.MaxErrorLen), Detail: truncate(d.Detail, pc.MaxErrorLen),
+			File: moduleRelativePath(d.Range.Filename), Line: d.Range.Start.Line, Column: d.Range.Start.Column,
+		})
+	}
+	// 错误在前；同级保持执行器给出的顺序（稳定排序）。
+	slices.SortStableFunc(diags, func(a, b pc.Diagnostic) int {
+		if (a.Severity == "error") != (b.Severity == "error") {
+			if a.Severity == "error" {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
+	if len(diags) > pc.MaxDiagnostics {
+		diags = diags[:pc.MaxDiagnostics]
+	}
+	return diags, nil
+}
+
+// moduleRelativePath 诊断所在文件的相对路径：执行器给的是相对工作目录的路径；万一带了会话目录前缀，去掉它
+// （页面只显示模块内的路径，不泄露节点上的目录）。
+func moduleRelativePath(name string) string {
+	name = strings.TrimSpace(name)
+	if i := strings.LastIndex(name, "/"+moduleDirName+"/"); i >= 0 {
+		return name[i+len("/"+moduleDirName+"/"):]
+	}
+	return name
+}
+
+// stateAddresses 列出状态里的资源地址（tofu state list）。只有属于栈的运行有状态后端。
+func (t *tofu) stateAddresses() ([]string, error) {
+	buf := &limitedBuffer{limit: maxShowBytes}
+	t.logf("==> state list")
+	res, err := t.run(invocation{args: []string{"state", "list", "-no-color"}, env: t.env(), capture: buf})
+	if err != nil {
+		return nil, err
+	}
+	if res.exit != 0 {
+		return nil, failed("state list", res)
+	}
+	var out []string
+	for line := range strings.SplitSeq(buf.String(), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if !tofuStateAddress(line) {
+			return nil, fmt.Errorf("state list: %q is not a resource address the platform can handle", truncate(line, 128))
+		}
+		out = append(out, line)
+	}
+	return out, nil
+}
+
+// maxStateAddressLen 状态里一个资源地址的长度上限。
+const maxStateAddressLen = 1024
+
+// tofuStateAddress 报告 state list 的一行是否可以作为参数交给 state rm。地址只经参数数组传给执行器、不过 shell、
+// 不写进配置文件，所以这里比契约的 ValidResourceAddress 宽（那个只收小写与一层下标，状态里合法的
+// aws_instance.Web、module.a.module.b.x.y["k"] 过不了）：不以 - 开头（否则被当成选项）、合法 UTF-8、不含控制
+// 字符与换行；引号外只许字母、数字与 _ - . [ ]（不许空白），引号里（for_each 的字符串键）任何非控制字符都行，
+// 引号必须成对。
+func tofuStateAddress(a string) bool {
+	if a == "" || len(a) > maxStateAddressLen || a[0] == '-' || !utf8.ValidString(a) {
+		return false
+	}
+	inKey, escaped := false, false
+	for _, r := range a {
+		switch {
+		case unicode.IsControl(r):
+			return false
+		case inKey:
+			switch {
+			case escaped:
+				escaped = false
+			case r == '\\':
+				escaped = true
+			case r == '"':
+				inKey = false
+			}
+		case r == '"':
+			inKey = true
+		case r == '_', r == '-', r == '.', r == '[', r == ']',
+			r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		default:
+			return false
+		}
+	}
+	return !inKey
+}
+
+// forget 把这些地址移出状态而不销毁（tofu state rm）：只写状态，不调用任何云接口。分批执行，每批至多
+// forgetBatch 个地址。地址来自状态文件，经 tofuStateAddress 核对后才作为参数交给执行器。
+func (t *tofu) forget(addresses []string) error {
+	for start := 0; start < len(addresses); start += forgetBatch {
+		end := min(start+forgetBatch, len(addresses))
+		args := make([]string, 0, end-start+5)
+		args = append(args, "state", "rm", "-no-color")
+		for _, addr := range addresses[start:end] {
+			// 参数数组直接交给执行器、不过 shell；以 - 开头的串会被当成选项，状态里不该有这样的地址。
+			if strings.HasPrefix(addr, "-") {
+				return fmt.Errorf("forget: %q is not a resource address", truncate(addr, 128))
+			}
+			args = append(args, addr)
+		}
+		t.logf("==> state rm " + strconv.Itoa(end-start) + " resource(s)")
+		res, err := t.run(invocation{args: args, env: t.env(), mutates: true})
+		if err != nil {
+			if start > 0 && errors.Is(err, errNotStarted) {
+				// 前面的批次已经改过状态：这一批没启动不等于整个迁出没动手。
+				return errInterrupted
+			}
+			return err
+		}
+		if res.exit != 0 {
+			return failed("state rm", res)
+		}
 	}
 	return nil
 }
@@ -332,7 +595,14 @@ func (t *tofu) inspectPlan(allowed []string) (*planView, error) {
 	return t.inspect("../"+tofuPlanFile, allowed)
 }
 
+// inspect 读出并解码 show -json：输出缓冲至多 maxShowBytes，解码后的树还要再占一份，所以整个阶段受节点级
+// 名额约束（见 gate），同一节点上同时处在这一阶段的会话数有上限。
 func (t *tofu) inspect(planRel string, allowed []string) (*planView, error) {
+	release, err := t.enter()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	buf := &limitedBuffer{limit: maxShowBytes}
 	t.logf("==> show -json " + filepath.Base(planRel))
 	res, err := t.run(invocation{args: []string{"show", "-json", "-no-color", planRel}, env: t.env(), capture: buf})
@@ -378,16 +648,27 @@ type applySink struct {
 // apply 执行计划文件。approved 是已批准的变更集：执行中出现它不允许的动作即回调 violate。
 func (t *tofu) apply(approved *pc.ChangeSet, sink applySink) (applyOutcome, error) {
 	st := newTofuStream(tofuAllowedActions(approved), t.logf, sink)
-	res, err := t.exec(st.line, append([]string{"apply", "-json", "-input=false", "../" + tofuPlanFile}, t.parallelismArgs()...)...)
+	res, err := t.execMutating(st.line, append([]string{"apply", "-json", "-input=false", "../" + tofuPlanFile}, t.parallelismArgs()...)...)
 	out := st.outcome(approved)
 	out.exit = res.exit
+	if err == nil && res.exit == 0 {
+		// 导入与移出不调用云接口，执行器不为它们发资源事件（实测）：执行成功即全部完成，按计划计数。
+		for i := range approved.Resources {
+			switch approved.Resources[i].Action {
+			case pc.ActionImport:
+				out.counts.Import++
+			case pc.ActionForget:
+				out.counts.Forget++
+			}
+		}
+	}
 	return out, err
 }
 
 // sync 状态跟随实际：把实际值写进状态，不改任何云上资源。出现任何资源动作都算计划外。
 func (t *tofu) sync(sink applySink) (applyOutcome, error) {
 	st := newTofuStream(map[string][]string{}, t.logf, sink)
-	res, err := t.exec(st.line, "apply", "-refresh-only", "-auto-approve", "-json", "-input=false")
+	res, err := t.execMutating(st.line, "apply", "-refresh-only", "-auto-approve", "-json", "-input=false")
 	out := st.outcome(nil)
 	out.exit = res.exit
 	return out, err
@@ -443,6 +724,7 @@ type tofuModule struct {
 	Resources []struct {
 		Address      string `json:"address"`
 		Mode         string `json:"mode"`
+		Type         string `json:"type"`
 		Provisioners []struct {
 			Type string `json:"type"`
 		} `json:"provisioners"`
@@ -543,10 +825,63 @@ func tofuTranslate(rcs []tofuResourceChange, drift bool, mask *secretmask.Masker
 		if rc.Mode != "managed" {
 			continue
 		}
-		// 导入（import）让状态里凭空多出一个资源，而变更集里没有对应的新建：引擎核对执行后的状态时会拒收，此时云上
-		// 可能已经改动。在计划阶段就拦下。
+		attributes := func(out *pc.ResourceChange) error {
+			before, err := tofuValue(rc.Change.Before, rc.Change.BeforeSensitive)
+			if err != nil {
+				return fmt.Errorf("resource %s: before: %w", rc.Address, err)
+			}
+			after, err := tofuValue(rc.Change.After, rc.Change.AfterSensitive)
+			if err != nil {
+				return fmt.Errorf("resource %s: after: %w", rc.Address, err)
+			}
+			if unknown, err := decodeJSON(rc.Change.AfterUnknown); err != nil {
+				return fmt.Errorf("resource %s: after_unknown: %w", rc.Address, err)
+			} else if unknown != nil {
+				after = tofuMarkUnknown(after, unknown, "", &out.Unknown)
+			}
+			if m, ok := before.(map[string]any); ok {
+				if id, ok := m["id"].(string); ok && id != sensitiveText {
+					out.ExternalID = mask.Mask(id)
+				}
+			}
+			if out.Before, err = encodeMasked(before, mask); err != nil {
+				return fmt.Errorf("resource %s: before: %w", rc.Address, err)
+			}
+			if out.After, err = encodeMasked(after, mask); err != nil {
+				return fmt.Errorf("resource %s: after: %w", rc.Address, err)
+			}
+			return nil
+		}
+		// 导入（平台下发的状态操作清单翻成的 import 块）：把云上已有的资源记进状态，不改云上资源。实测（OpenTofu
+		// 1.13）声明与实际一致时动作是 no-op、不一致时是 update，两者都带 importing；别的组合执行器给不出来。
+		// 不一致的照样翻出来（ImportDrift，前后值都带）：由 core 的守卫拦下并让人看到差在哪里。
 		if tofuPresent(rc.Change.Importing) {
-			violations = append(violations, fmt.Sprintf("resource %s: importing existing resources is not supported", rc.Address))
+			actions := strings.Join(rc.Change.Actions, ",")
+			if drift || (actions != "no-op" && actions != "update") {
+				violations = append(violations, fmt.Sprintf("resource %s: unsupported import action %v", rc.Address, rc.Change.Actions))
+				continue
+			}
+			out := pc.ResourceChange{
+				Address: rc.Address, Type: rc.Type, Provider: rc.ProviderName, Action: pc.ActionImport, ImportDrift: actions == "update",
+			}
+			if err := attributes(&out); err != nil {
+				return nil, nil, err
+			}
+			cs.Resources = append(cs.Resources, out)
+			continue
+		}
+		// 移出（平台下发的状态操作清单翻成的 removed 块，不销毁）：资源离开状态，云上不动。
+		if strings.Join(rc.Change.Actions, ",") == "forget" {
+			if drift {
+				violations = append(violations, fmt.Sprintf("resource %s: unexpected forget in the drift", rc.Address))
+				continue
+			}
+			out := pc.ResourceChange{Address: rc.Address, Type: rc.Type, Provider: rc.ProviderName, Action: pc.ActionForget}
+			if err := attributes(&out); err != nil {
+				return nil, nil, err
+			}
+			out.Unknown, out.After = nil, nil
+			cs.Resources = append(cs.Resources, out)
 			continue
 		}
 		moved := !drift && rc.PreviousAddress != "" && rc.PreviousAddress != rc.Address
@@ -757,8 +1092,8 @@ func tofuPath(steps []json.RawMessage) string {
 	return strings.Join(parts, ".")
 }
 
-// tofuStaticChecks 计划的静态检查：任何模块里的任何资源不得带本地执行类扩展点（provisioner）；模块来源只能是
-// 本地路径；用到的 provider 必须都在允许清单里。
+// tofuStaticChecks 计划的静态检查：任何模块里的任何资源不得带本地执行类扩展点（provisioner）、不得有 external
+// 数据源；模块来源只能是本地路径；用到的 provider 必须都在允许清单里。
 func tofuStaticChecks(p *tofuPlan, allowed []string) []string {
 	var out []string
 	tofuCheckModule(&p.Configuration.RootModule, "", 0, &out)
@@ -772,7 +1107,7 @@ func tofuStaticChecks(p *tofuPlan, allowed []string) []string {
 		}
 		seen[provider] = struct{}{}
 		if !slices.Contains(allowed, provider) {
-			out = append(out, fmt.Sprintf("provider %q is not in the allowed list", provider))
+			out = append(out, providerViolation(provider))
 		}
 	}
 	for i := range p.ResourceChanges {
@@ -853,6 +1188,9 @@ func tofuExpressionVariable(raw json.RawMessage) string {
 // maxModuleDepth 模块嵌套深度上限（防止畸形输入让递归失控）。
 const maxModuleDepth = 64
 
+// tofuExternalData 不许使用的数据源类型：external 在节点上执行任意程序。
+const tofuExternalData = "external"
+
 func tofuCheckModule(m *tofuModule, prefix string, depth int, out *[]string) {
 	if m == nil || depth > maxModuleDepth {
 		return
@@ -860,6 +1198,11 @@ func tofuCheckModule(m *tofuModule, prefix string, depth int, out *[]string) {
 	for _, r := range m.Resources {
 		for _, pv := range r.Provisioners {
 			*out = append(*out, fmt.Sprintf("resource %s%s uses provisioner %q: local execution hooks are not allowed", prefix, r.Address, pv.Type))
+		}
+		if r.Mode == "data" && r.Type == tofuExternalData {
+			// 与 core 的口径一致：只禁 external（它在节点上执行任意程序）。core 的文本扫描可以被绕过，这里按执行器
+			// 解析后的配置再查一遍。
+			*out = append(*out, fmt.Sprintf("data source %s%s is of type %q: running local programs is not allowed", prefix, r.Address, r.Type))
 		}
 	}
 	for name, call := range m.ModuleCalls {
@@ -905,6 +1248,11 @@ func tofuAllowedActions(cs *pc.ChangeSet) map[string][]string {
 		switch r.Action {
 		case pc.ActionReplace:
 			allowed[addr] = append(allowed[addr], pc.ActionDelete, pc.ActionCreate, pc.ActionReplace)
+		case pc.ActionImport:
+			// 导入不调用云接口：执行器把它记进状态时报成 update（实测）。
+			allowed[addr] = append(allowed[addr], pc.ActionUpdate, pc.ActionImport)
+		case pc.ActionForget:
+			// 移出只写状态：这个地址上出现任何动作都是计划外。
 		case pc.ActionMove:
 			// 只改地址不产生任何执行动作：这个地址上出现动作就是计划外。
 		default:

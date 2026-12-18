@@ -27,14 +27,19 @@ type submitFacts struct {
 	RevisionStackID, VersionTemplateID string
 	// Dependents 引用了本栈的、未删除且未销毁的栈数（仅整栈销毁需要）。
 	Dependents int
+	// Transfer 拆分 / 合并引出的运行。
+	Transfer bool
 }
 
 // checkSubmit 判定一次运行能否提交。执行类运行不在这里：它只由 Launcher 从已批准的计划引出。
 func checkSubmit(f submitFacts) error {
 	s := f.Stack
 	switch {
-	case f.Kind != pc.RunPlan && f.Kind != pc.RunCheck && f.Kind != pc.RunSync:
+	case f.Kind != pc.RunPlan && f.Kind != pc.RunCheck && f.Kind != pc.RunSync && f.Kind != pc.RunDetach:
 		return detail(ErrInvalid, "run kind %q cannot be submitted", f.Kind)
+	case !f.Transfer && s.TransferID != "":
+		// 拆分 / 合并进行中：两个栈只接受迁移自己引出的运行（迁出平台除外——它本来就是要把栈结束掉）。
+		return detail(ErrStackBusy, "the stack takes part in a stack transfer; wait for it to finish or fail")
 	case f.Destroy && f.Kind != pc.RunPlan:
 		return detail(ErrInvalid, "only plan runs can be whole-stack destroy")
 	case f.Revert && (f.Kind != pc.RunPlan || f.Destroy):
@@ -47,6 +52,13 @@ func checkSubmit(f submitFacts) error {
 		return detail(ErrInvalid, "the revision does not belong to this stack")
 	}
 	switch f.Kind {
+	case pc.RunDetach:
+		switch {
+		case s.ActivePlanID != "":
+			return detail(ErrStackBusy, "the stack has an open plan; withdraw it or wait for it to finish before detaching")
+		case s.TransferID != "" && !f.Transfer:
+			return detail(ErrStackBusy, "the stack takes part in a stack transfer")
+		}
 	case pc.RunPlan:
 		switch {
 		case f.Revert && s.Status != pc.StackDrifted:
@@ -106,6 +118,8 @@ type settleFacts struct {
 	Kind, Status, Outcome string
 	Applied               bool
 	RunEpoch              int32
+	// StateAtRisk 节点不能确认引擎里的状态版本就是执行器最后写出的状态（pc.RunResult.StateAtRisk）。
+	StateAtRisk bool
 	// 栈。
 	StackStatus string
 	StateSerial int64
@@ -129,6 +143,8 @@ type settleResult struct {
 	SetUnknownRun, ClearUnknownRun bool
 	// Checked 记下核对完成时间；AdoptEpoch 把栈的恢复纪元对齐到当前纪元。
 	Checked, AdoptEpoch bool
+	// Detached 迁出平台成功：记下迁出时间。
+	Detached bool
 	// FinalizeStates 整理本次运行写入的状态版本（执行类与状态同步，无论结果）。
 	FinalizeStates bool
 }
@@ -182,6 +198,18 @@ func settle(f settleFacts) settleResult {
 		case pc.RunUnknown:
 			r.StackStatus = pc.StackNeedsCheck
 		}
+	case pc.RunDetach:
+		// 迁出平台：状态已清空，栈就此结束（按已销毁的终态规则处理，另记迁出时间）。没有成功时状态可能只清了
+		// 一部分（tofu state rm 是逐批写的）：先核对；核对之后可以重新发起迁出，把剩下的移完。
+		r.FinalizeStates = true
+		switch f.Status {
+		case pc.RunSucceeded:
+			r.StackStatus, r.Detached, r.ClearUnknownRun = pc.StackDestroyed, true, true
+		case pc.RunFailed:
+			r.StackStatus = pc.StackNeedsCheck
+		case pc.RunUnknown:
+			r.StackStatus, r.SetUnknownRun = pc.StackNeedsCheck, true
+		}
 	case pc.RunApply:
 		r.FinalizeStates = true
 		r.ClearActivePlan = true
@@ -212,6 +240,15 @@ func settle(f settleFacts) settleResult {
 		case pc.RunCanceled:
 			r.ApplyPlanStatus = pc.PlanVoid
 			r.VoidReason = "执行在排队期间被撤销"
+		}
+	}
+	// 会写状态的运行（执行、状态同步、迁出——回滚与采纳也是这几类运行）失败，且节点不能确认引擎里的状态版本
+	// 就是执行器最后的状态：平台记得的状态不可信，栈先核对，不当普通失败放行（部分完成的栈可以直接再计划）。
+	// 执行的计划记为失败（已消耗），不作废——作废的意思是「没有动手」，这里恰恰说不准。
+	if f.StateAtRisk && f.Status == pc.RunFailed && pc.RunWritesState(f.Kind) {
+		r.StackStatus = pc.StackNeedsCheck
+		if f.Kind == pc.RunApply {
+			r.ApplyPlanStatus, r.VoidReason = pc.PlanFailed, ""
 		}
 	}
 	// 运行建单之后声明过恢复：无论结果如何，有状态的栈都要先核对。

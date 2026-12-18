@@ -15,7 +15,7 @@ import (
 func lockRun(ctx context.Context, tx pgx.Tx, runID string) (cur biz.RunState, stackID string, err error) {
 	err = tx.QueryRow(ctx, `
 		SELECT status, kind, outcome, COALESCE(runner_id::text, ''), COALESCE(lease_token, ''),
-		       log_seq, log_bytes, log_truncated, event_seq, stop_requested, stack_id::text
+		       log_seq, log_bytes, log_truncated, event_seq, stop_requested, COALESCE(stack_id::text, '')
 		FROM provision_run WHERE id = $1 FOR UPDATE`, runID,
 	).Scan(&cur.Status, &cur.Kind, &cur.Outcome, &cur.RunnerID, &cur.LeaseToken,
 		&cur.LogSeq, &cur.LogBytes, &cur.LogTruncated, &cur.EventSeq, &cur.StopRequested, &stackID)
@@ -94,9 +94,10 @@ func (r *runRepo) Report(ctx context.Context, runID string, decide func(cur biz.
 			return fmt.Errorf("update run progress: %w", err)
 		}
 		// 栈锁的租约跟着运行的租约一起续：两者同时到期，清扫释放锁时运行必然也已失联。
+		// 不属于栈的运行（模板校验）stackID 为空：NULLIF 让这条更新不碰任何行。
 		if _, err := tx.Exec(ctx, `
 			UPDATE provision_stack SET lock_until = now() + $3 * interval '1 second'
-			WHERE id = $1 AND lock_run_id = $2`, stackID, runID, seconds(m.Lease)); err != nil {
+			WHERE id = NULLIF($1, '')::uuid AND lock_run_id = $2`, stackID, runID, seconds(m.Lease)); err != nil {
 			return fmt.Errorf("renew stack lock: %w", err)
 		}
 		return nil
@@ -135,7 +136,11 @@ func (r *runRepo) Finish(ctx context.Context, runID string, decide func(cur biz.
 }
 
 // releaseStackLock 释放这次运行持有的栈锁（锁已不在它手里时是空操作）。围栏令牌不动：下一次加锁时递增。
+// 不属于栈的运行（模板校验）stackID 为空：没有栈锁可放，直接返回——空串转不成 uuid，执行下去会让整个结束事务回滚。
 func releaseStackLock(ctx context.Context, tx pgx.Tx, stackID, runID string) error {
+	if stackID == "" {
+		return nil
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE provision_stack SET lock_run_id = NULL, lock_until = NULL
 		WHERE id = $1 AND lock_run_id = $2`, stackID, runID); err != nil {

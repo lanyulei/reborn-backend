@@ -28,8 +28,13 @@ var ProviderSet = wire.NewSet(
 	NewLocker, wire.Bind(new(loop.Locker), new(*locker)),
 	NewCipher, wire.Bind(new(biz.Cipher), new(*Cipher)),
 	NewCredentialIssuer, wire.Bind(new(biz.CredentialIssuer), new(*CredentialIssuer)),
+	wire.Bind(new(biz.CloudIdentity), new(*CredentialIssuer)),
 	NewAuditClient, wire.Bind(new(biz.AuditSource), new(*AuditClient)),
 	NewAuditRepo,
+	NewCloudOptions, wire.Bind(new(biz.CloudCatalog), new(*cloudOptions)),
+	NewOptionsRepo, wire.Bind(new(biz.OptionsRepo), new(*optionsRepo)),
+	wire.Bind(new(biz.VerifyRepo), new(*optionsRepo)),
+	NewStateIORepo, wire.Bind(new(biz.StateIORepo), new(*stateIORepo)),
 	wire.Bind(new(biz.AuditCursorRepo), new(*auditRepo)),
 	wire.Bind(new(biz.AuditFactRepo), new(*auditRepo)),
 	NewRunnerRepo, wire.Bind(new(biz.RunnerRepo), new(*runnerRepo)),
@@ -137,9 +142,11 @@ func (l *locker) TryLock(ctx context.Context, key string) (func(), bool, error) 
 
 // 状态字面量拼进语句而不作参数（部分索引谓词与执行计划不变），取值只来自 kit/provisioncontract。
 var (
-	sqlQueued    = quote(provisioncontract.RunQueued)
-	sqlRunning   = quote(provisioncontract.RunRunning)
-	sqlFailed    = quote(provisioncontract.RunFailed)
+	sqlQueued  = quote(provisioncontract.RunQueued)
+	sqlRunning = quote(provisioncontract.RunRunning)
+	sqlFailed  = quote(provisioncontract.RunFailed)
+	// opPending 栈上待处理的状态操作（provision_state_op.status）。
+	opPending    = quote(provisioncontract.OpPending)
 	sqlUnknown   = quote(provisioncontract.RunUnknown)
 	sqlApproved  = quote(provisioncontract.PendingStateApproved)
 	sqlAdopted   = quote(provisioncontract.PendingStateAdopted)
@@ -156,10 +163,17 @@ const blobPlanFile = "plan_file"
 // quote 把契约里的状态字面量包成 SQL 字符串常量（取值是固定的小写标识符，不含引号）。
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
+// allRunKinds 契约里的全部运行类型（data_test.go 核对它与 provisioncontract.ValidRunKind 一致：契约新增类型而
+// 这里没跟上时测试失败）。只读，不得修改。
+var allRunKinds = []string{
+	provisioncontract.RunPlan, provisioncontract.RunApply, provisioncontract.RunCheck, provisioncontract.RunSync,
+	provisioncontract.RunValidate, provisioncontract.RunDetach,
+}
+
 // runKinds 契约里满足 pred 的运行类型（作数组实参传给语句，不在 SQL 里另写一份「哪些类型会写」）。
 func runKinds(pred func(string) bool) []string {
 	var out []string
-	for _, k := range []string{provisioncontract.RunPlan, provisioncontract.RunApply, provisioncontract.RunCheck, provisioncontract.RunSync} {
+	for _, k := range allRunKinds {
 		if pred(k) {
 			out = append(out, k)
 		}

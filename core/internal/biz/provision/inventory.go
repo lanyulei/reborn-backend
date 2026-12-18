@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,7 +64,9 @@ type ManagedInventory interface {
 	// EnsureSource 找到名为 name 的推送型采集源，没有就建一个（登记 models 这些资源类型）。返回采集源标识。
 	EnsureSource(ctx context.Context, name string, models []string) (string, error)
 	// Push 写入一份快照：full 为真 = 采集源此刻的全部资源（没列出的按消失处理）；否则只更新 / 新建列出的。
-	Push(ctx context.Context, sourceID string, resources []InventoryResource, full bool) error
+	// authoritative 是全量快照的权威范围（资源管理的模型编码）：声明这份快照对这些模型是权威的，包括结果为空——
+	// 资源管理对它们即使一条都没有也做消失判定（不声明时空快照、某一类清零都受空集保护，不起作用）。增量时被忽略。
+	Push(ctx context.Context, sourceID string, resources []InventoryResource, full bool, authoritative []string) error
 }
 
 // TaggedResource 资源管理里一个带栈标签的云资源。
@@ -84,15 +88,24 @@ type AccountResource struct {
 	StackID, StackName, Region, Address, Type, ExternalID string
 }
 
+// DirtyAccount 领到的待写清单的云账号，带着领取时读到的脏标记。
+type DirtyAccount struct {
+	*Account
+	// DirtyTime 领取时账号上的脏标记时间：写完清单后只有标记仍是这个值才清掉（见 InventoryDone）。
+	DirtyTime time.Time
+}
+
 // AccountInventoryRepo 云账号一侧为登记兜底与孤儿扫描服务的读写。
 type AccountInventoryRepo interface {
-	// MarkDirty 记下「这个云账号的资源清单要重新写进推送型采集源」（已有标记时保留较早的时间）。只对没有关联
-	// 云采集源的账号生效。
+	// MarkDirty 记下「这个云账号的资源清单要重新写进推送型采集源」：无条件把标记写成数据库此刻的时间——已有标记
+	// 时也要刷新，否则「清单读完之后、标记清掉之前」落账的变化会随那次清掉一起丢。只对没有关联云采集源的账号生效。
+	// 账号行正被登记兜底循环锁着时，本语句等它提交（它持锁期间只读本域的表、往资源管理写一份快照，都是库内操作）。
 	MarkDirty(ctx context.Context, tx txrun.Tx, accountID string) error
 	// ClaimDirty 领取一个待写清单的云账号并对账号行加排它锁（跳过被锁的与 exclude 里的）；没有返回 nil。
-	ClaimDirty(ctx context.Context, tx txrun.Tx, exclude []string) (*Account, error)
-	// InventoryDone 清单已写入：记下采集源并清掉标记。
-	InventoryDone(ctx context.Context, tx txrun.Tx, accountID, sourceID string) error
+	ClaimDirty(ctx context.Context, tx txrun.Tx, exclude []string) (*DirtyAccount, error)
+	// InventoryDone 清单已写入：记下采集源（sourceID 为空 = 不动），并且只在脏标记仍等于领取时读到的 claimed 时
+	// 清掉它——期间又被标脏的留着，下一轮再写。返回标记是否清掉了。
+	InventoryDone(ctx context.Context, tx txrun.Tx, accountID, sourceID string, claimed time.Time) (bool, error)
 	// ClaimOrphanScan 领取一个关联了云采集源、距上次扫描超过 interval 的云账号，并把扫描时间置为现在
 	// （一条语句，跳过被锁的）；没有返回 nil。
 	ClaimOrphanScan(ctx context.Context, tx txrun.Tx, interval time.Duration) (*Account, error)
@@ -150,14 +163,15 @@ func inventoryModelList() []string {
 	}
 }
 
-// inventoryTypes 登记兜底认识的全部资源类型。
+// inventoryTypes 登记兜底认识的全部资源类型（升序）。
 func inventoryTypes() []string {
-	out := make([]string, 0, len(inventoryModels))
-	for t := range inventoryModels {
-		out = append(out, t)
-	}
-	return out
+	return slices.Sorted(maps.Keys(inventoryModels))
 }
+
+// InventoryTypes 登记兜底认识的全部资源类型：云上标识（状态里的 id 属性）就是云厂商实例 ID 的那些。受管判定
+// （StackRepo.OwnerOf 带采集源时）只认这些类型——别的类型的 id 可以由人取名（桶名、自定义名称），不能拿来与
+// 资源管理里的云上标识对号。返回新切片。
+func InventoryTypes() []string { return inventoryTypes() }
 
 // inventoryProvider 资源类型所属的云厂商（资源管理 provider 字段的取值）。
 func inventoryProvider(resourceType string) string {
@@ -197,6 +211,18 @@ const (
 // 多实例：领取时对云账号行加排它锁并跳过被锁的，同一个账号同一时刻只有一个实例在写；采集源在账号行锁内建出并
 // 记在账号上，不会建出两个。快照写入与清掉标记不在同一事务（快照表归资源管理）：写入后提交失败只会再写一遍
 // 同样的快照，全量快照是幂等的。
+//
+// 脏标记不丢更新：落账一次执行时无条件把标记刷成当时的时间（MarkDirty），本循环写完清单后只在标记仍是领取时
+// 读到的那个值时才清掉（InventoryDone）。持有账号行锁期间，落账事务里的 MarkDirty 会等本事务提交——期间只读
+// 本域的栈资源、往资源管理的快照表插一行（进程内的库操作，不出站），时长以毫秒到秒计，可以接受。
+//
+// 全量快照总是带权威范围（inventoryModelList 的全部模型）：清单是从栈状态算出来的，为空就是真的没有了。资源
+// 管理对不带声明的空快照、某一类清零都不做消失判定（空集保护，防凭据失效时整批退役）；带了声明才会让已销毁的
+// 资源走消失 → 宽限期 → 退役的流程。账号下的资源清空之后（整栈销毁）因此也写一份空的权威全量快照——前提是
+// 账号已有兜底采集源；从未建过采集源的账号不为此建一个。
+//
+// 残余缺口：资源多到装不进一份全量的账号走增量写入，增量不做消失判定，其中已销毁的资源不会自动退役（由资源
+// 管理的陈旧标记体现，需人工退役）。
 type InventoryUsecase struct {
 	k *Kernel
 }
@@ -213,17 +239,17 @@ func (uc *InventoryUsecase) Run(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	return drain(ctx, uc.k, "provision-inventory",
-		func(ctx context.Context, tx txrun.Tx, exclude []string) (*Account, error) {
+		func(ctx context.Context, tx txrun.Tx, exclude []string) (*DirtyAccount, error) {
 			return uc.k.Inventories.ClaimDirty(ctx, tx, exclude)
 		},
-		func(a *Account) string { return a.ID },
+		func(a *DirtyAccount) string { return a.ID },
 		uc.pushOne)
 }
 
 // pushOne 在云账号行锁内把它的资源清单写进推送型采集源。
-func (uc *InventoryUsecase) pushOne(ctx context.Context, tx txrun.Tx, a *Account) error {
+func (uc *InventoryUsecase) pushOne(ctx context.Context, tx txrun.Tx, a *DirtyAccount) error {
 	sourceID := a.ManagedSourceID
-	if sourceID != "" {
+	if sourceID != "" && uc.k.Inventory != nil {
 		// 采集源可能被人删了：没了就重建。
 		ok, err := uc.k.Inventory.SourceExists(ctx, sourceID)
 		if err != nil {
@@ -233,29 +259,32 @@ func (uc *InventoryUsecase) pushOne(ctx context.Context, tx txrun.Tx, a *Account
 			sourceID = ""
 		}
 	}
-	if sourceID == "" {
-		var err error
-		if sourceID, err = uc.k.Managed.EnsureSource(ctx, inventorySourceName(a), inventoryModelList()); err != nil {
-			return fmt.Errorf("ensure inventory source of account %s: %w", a.ID, err)
-		}
-	}
+	had := sourceID != ""
 	var (
 		all        []InventoryResource
 		full       = true
 		stack, adr string
 		types      = inventoryTypes()
 	)
-	// write 把攒下的资源写出去：全量是一份；增量按 inventoryMergeBatch 分份，单份不超过全量上限。
+	// write 把攒下的资源写出去：全量是一份（带权威范围）；增量按 inventoryMergeBatch 分份，单份不超过全量上限。
+	// 采集源到第一次真有东西要写时才建：账号下没有可登记的资源就不建；已有采集源而清单为空时写一份空的权威
+	// 全量快照（此前登记的资源由此走消失流程），增量的空尾批不写。
 	write := func() error {
-		if len(all) == 0 {
+		if len(all) == 0 && (!full || sourceID == "") {
 			return nil
 		}
+		if sourceID == "" {
+			var err error
+			if sourceID, err = uc.k.Managed.EnsureSource(ctx, inventorySourceName(a.Account), inventoryModelList()); err != nil {
+				return fmt.Errorf("ensure inventory source of account %s: %w", a.ID, err)
+			}
+		}
 		if full {
-			return uc.k.Managed.Push(ctx, sourceID, all, true)
+			return uc.k.Managed.Push(ctx, sourceID, all, true, inventoryModelList())
 		}
 		for len(all) > 0 {
 			n := min(len(all), inventoryMergeBatch)
-			if err := uc.k.Managed.Push(ctx, sourceID, all[:n], false); err != nil {
+			if err := uc.k.Managed.Push(ctx, sourceID, all[:n], false, nil); err != nil {
 				return err
 			}
 			all = all[n:]
@@ -298,7 +327,16 @@ func (uc *InventoryUsecase) pushOne(ctx context.Context, tx txrun.Tx, a *Account
 	if err := write(); err != nil {
 		return err
 	}
-	return uc.k.Inventories.InventoryDone(ctx, tx, a.ID, sourceID)
+	if had && full && len(all) == 0 {
+		uc.k.Log.InfoContext(ctx, "provision-inventory: the account has no registrable resources left; "+
+			"an empty authoritative snapshot was written so that resources registered earlier go through the disappearance flow",
+			"account", a.ID, "source", sourceID)
+	}
+	cleared, err := uc.k.Inventories.InventoryDone(ctx, tx, a.ID, sourceID, a.DirtyTime)
+	if err == nil && !cleared {
+		uc.k.Log.DebugContext(ctx, "provision-inventory: account marked dirty again while pushing, will push again", "account", a.ID)
+	}
+	return err
 }
 
 // ---------------------------------------------------------------------------
@@ -497,11 +535,11 @@ func (c *CIChangeConsumer) Handle(ctx context.Context, ev *eventbus.Event) error
 	if p.ExternalID == "" {
 		return nil
 	}
-	sourceID := p.SourceID
-	if !idgen.IsUUID(sourceID) {
-		sourceID = ""
+	// 说不出采集源的事件对不上云账号（OwnerOf 不带采集源时不限账号），不据此唤醒核对。
+	if !idgen.IsUUID(p.SourceID) {
+		return nil
 	}
-	stackID, _, err := c.k.Stacks.OwnerOf(ctx, p.ExternalID, sourceID)
+	stackID, _, err := c.k.Stacks.OwnerOf(ctx, p.ExternalID, p.SourceID)
 	if err != nil || stackID == "" {
 		return err
 	}

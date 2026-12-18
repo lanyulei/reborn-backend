@@ -39,6 +39,10 @@ const monitorEngineNotifyInterval = 5 * time.Second
 // monitorPhoneAckInterval 电话按键认领的轮询周期：按键之后几秒内告警显示为已认领（部分索引上的一次小查询）。
 const monitorPhoneAckInterval = 3 * time.Second
 
+// monitorSelfMonitorInterval 部署内置自监控数据源确保循环的周期：一条幂等 INSERT（ON CONFLICT DO
+// NOTHING），多实例并发安全，无需选主；未配置地址时为空转。
+const monitorSelfMonitorInterval = 10 * time.Minute
+
 // MonitorP2Usecases 第二、三期的后台用例：自监控事件派发、CMDB 资源索引同步、工作日历快照、事件动作。
 type MonitorP2Usecases struct {
 	Engine   *bizmonitor.EngineEventUsecase
@@ -47,6 +51,8 @@ type MonitorP2Usecases struct {
 	Actions  *bizmonitor.ActionUsecase
 	// PhoneAck 电话按键认领（语音通知里按键 → 认领告警）。
 	PhoneAck *bizmonitor.PhoneAckUsecase
+	// SelfMonitor 部署内置自监控数据源的确保（monitor.self_datasource_url 为空时 Run 空转）。
+	SelfMonitor *bizmonitor.SelfMonitorUsecase
 }
 
 // MonitorBus 监控域接在事件总线上的消费者（bus 为 nil 时不登记，相应链路退回轮询）。
@@ -63,6 +69,7 @@ func NewMonitorLoops(uc *bizmonitor.DispatchUsecase, p2 MonitorP2Usecases, mb Mo
 	loops := []*loop.Loop{
 		loop.New("monitor-notify", monitorNotifyInterval, logger, rec, uc.Run),
 		loop.New("monitor-engine-notify", monitorEngineNotifyInterval, logger, rec, p2.Engine.Run),
+		loop.New("monitor-self-datasource", monitorSelfMonitorInterval, logger, rec, p2.SelfMonitor.Run),
 	}
 	if p2.PhoneAck != nil {
 		// 电话按键认领：每个副本都跑，无需选主（认领是条件更新，回写处理结果是「未处理才写」）。

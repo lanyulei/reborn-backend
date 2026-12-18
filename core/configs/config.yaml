@@ -157,6 +157,10 @@ monitor:
   # 前端站点地址（如 https://ops.example.com）。非空时告警通知里的详情链接为
   # <site_url>/monitor/alert/<id>；留空则是站内相对路径（通知渠道里点不开，只适合站内消息）。
   site_url: ${MONITOR_SITE_URL:}
+  # 部署内置自监控数据源（observability 自带的 Prometheus）的查询地址，如 http://prometheus:9090。
+  # 非空时后台循环按固定主键幂等登记一条内置数据源（已存在或被删过则不动）；留空 = 不登记。
+  # 环境变量 REBORN_MONITOR_SELF_DATASOURCE_URL 注入；compose 打开 observability profile 时安装脚本自动补值。
+  self_datasource_url: ${MONITOR_SELF_DATASOURCE_URL:}
   # 测试连接 / 即时查询是否拒绝指向回环地址（127.0.0.0/8、::1、localhost）的数据源。缺省 false：
   # 时序库与本服务同机部署时需要访问回环地址。链路本地与云元数据地址（169.254.0.0/16 等）恒拒绝。
   block_loopback: false
@@ -240,6 +244,24 @@ telemetry:
 #   orphan_grace: 1800s       # 平台创建了资源而状态里没有时，等这么久仍没有才记为孤儿资源（1 分钟 ~ 24 小时）
 #   require_audit: false      # true = 新建栈、提交计划都要求云账号已接入操作审计日志；缺省只在页面提示
 #   inventory_fallback_off: false  # true = 云账号没有关联云采集源时，不再由资源编排把栈资源写进资源管理
+#   validate_required: false  # true = 新建栈、保存修订只接受「执行器校验通过」的模板版本；缺省校验结果只是提示
+#   export_rate_per_hour: 10  # 每个用户每小时至多导出几次状态文件（1 ~ 1000）
+# 下面四项经环境变量注入（部署包按它们接线），所以不注释；其余项要改时把上面对应的行挪到这一段里。
+provision:
+  # provider_sources：平台级的 provider 来源允许清单（来源地址前缀，在 / 边界上匹配；省略主机名按 registry.opentofu.org 补齐）。
+  # 不配置 = 不限制；配置后清单之外的 provider 在登记模板版本、重新校验、提交运行、派发执行时一律拒绝。生产环境建议配置，
+  # 并同时在执行节点配置 provider_mirror。环境变量里用逗号分隔，例如：
+  #   export REBORN_PROVISION_PROVIDER_SOURCES='registry.opentofu.org/hashicorp/,registry.opentofu.org/aliyun/alicloud'
+  provider_sources: ["${PROVISION_PROVIDER_SOURCES:}"]
+  # phase3_enabled：三期功能（迁出平台、状态导入 / 移出、栈拆分合并、状态迁入）的总开关；滚动升级期间保持关闭，
+  # 全部 core / 引擎 / 节点 / cmdb 升级完成并执行完迁移后再改为 true。
+  phase3_enabled: "${PROVISION_PHASE3_ENABLED:false}"
+  # engine_addr：执行引擎内部接口的地址（http(s)://host:port，引擎的健康检查监听）；为空 = 表单里的实时候选项、
+  # 状态导出 / 迁入不可用，其余功能照常。
+  engine_addr: ${PROVISION_ENGINE_ADDR:}
+  # internal_key：与执行引擎 server.internal_key 同一个密钥（≥ 32 字节，环境变量注入；启动时按指纹核对）：
+  #   export REBORN_PROVISION_INTERNAL_KEY='<openssl rand -hex 32>'，两边读同一个变量
+  internal_key: ${PROVISION_INTERNAL_KEY:}
 bus:
   # 事件总线：url 与副本数在共享基线（kit/bootstrap/shared.yaml，REBORN_BUS_URL）；这里只放本服务的 NATS 用户。
   # 每个服务一个用户，发布权限限定自己的主题前缀（reborn.core.>），见 docs/ai-plane-and-event-bus-design.md 5.5。

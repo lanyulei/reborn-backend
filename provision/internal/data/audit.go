@@ -31,6 +31,9 @@ func NewAuditRepo(data *Data) *auditRepo { return &auditRepo{data: data} }
 // auditBackoffCap 连续失败的退避上限（分钟）：失败 n 次后隔 min(n, 上限) 分钟再试。
 const auditBackoffCap = 30
 
+// auditNoteKeep 「有事件因超量被越过」的说明在游标上至少保留多久（之后的第一次无说明落账把它清掉）。
+const auditNoteKeep = 24 * time.Hour
+
 // Targets implements biz.AuditCursorRepo。地域取自账号名下未删除的栈（已销毁的栈的地域仍然在列：销毁之后留在云上的
 // 资源同样要看得到）。一个账号的地域数等于它的栈用到的地域数，不会多。
 func (r *auditRepo) Targets(ctx context.Context, limit int) ([]biz.AuditTarget, error) {
@@ -132,14 +135,27 @@ func (r *auditRepo) Save(ctx context.Context, t biz.AuditTarget, rows []biz.Audi
 			}
 			stored = int(tag.RowsAffected())
 		}
+		// last_error 身兼两用：失败原因（fail_count > 0 时）与「有事件因超量被越过」的说明（fail_count = 0 时）。
+		// 这次有说明就写入；没有说明时，失败原因立即清空，而上一条说明留 auditNoteKeep 再清——否则紧接着的
+		// 一次正常拉取（通常就在一分钟后）会把它抹掉，没人看得到。说明何时写下的记在 update_time 上：保留说明
+		// 的那些次落账不动 update_time（这张表没有别的列可用，也没有别处读 update_time；最近一次拉取的时间
+		// 另有 last_pull_time）。时间一律取数据库时钟。SET 右侧引用的都是更新前的行值，两处判定互相一致。
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO provision_audit_cursor (account_id, region, cursor_time, last_pull_time, last_error, fail_count, lag_events)
+			INSERT INTO provision_audit_cursor AS c (account_id, region, cursor_time, last_pull_time, last_error, fail_count, lag_events)
 			VALUES ($1, $2, $3, now(), $4, 0, $5)
 			ON CONFLICT (account_id, region) DO UPDATE
-			SET cursor_time = GREATEST(provision_audit_cursor.cursor_time, EXCLUDED.cursor_time),
-			    last_pull_time = now(), last_error = EXCLUDED.last_error, fail_count = 0,
-			    lag_events = provision_audit_cursor.lag_events + EXCLUDED.lag_events, update_time = now()`,
-			t.AccountID, t.Region, cursor, note, stored); err != nil {
+			SET cursor_time = GREATEST(c.cursor_time, EXCLUDED.cursor_time),
+			    last_pull_time = now(), fail_count = 0,
+			    last_error = CASE
+			        WHEN EXCLUDED.last_error <> '' THEN EXCLUDED.last_error
+			        WHEN c.fail_count = 0 AND c.last_error <> '' AND c.update_time > now() - $6 * interval '1 second' THEN c.last_error
+			        ELSE '' END,
+			    update_time = CASE
+			        WHEN EXCLUDED.last_error = '' AND c.fail_count = 0 AND c.last_error <> ''
+			             AND c.update_time > now() - $6 * interval '1 second' THEN c.update_time
+			        ELSE now() END,
+			    lag_events = c.lag_events + EXCLUDED.lag_events`,
+			t.AccountID, t.Region, cursor, note, stored, seconds(auditNoteKeep)); err != nil {
 			return fmt.Errorf("advance audit cursor: %w", err)
 		}
 		return nil

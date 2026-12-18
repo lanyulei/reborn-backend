@@ -198,6 +198,9 @@ var ProviderSet = wire.NewSet(
 	NewProvisionProjectDirectory,
 	NewProvisionNotifier,
 	NewProvisionApprovers,
+	// 接口权限判定与用户的启用角色来自 system（provision_adapters_system.go；AuthzUsecase 直接满足 UserRoleSource）。
+	NewProvisionGates,
+	wire.Bind(new(bizprovision.UserRoleSource), new(*bizsystem.AuthzUsecase)),
 	NewProvisionInventory, NewProvisionManagedInventory, NewProvisionInventoryIndex,
 	NewCmdbManagedLookup,
 	NewProvisionSiteURL,

@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -37,6 +37,8 @@ const (
 	pendingStateName = "pending.tfstate"
 	// quarantineDirName 工作目录下的隔离目录：上传不了的最终状态挪到这里，等人处理。
 	quarantineDirName = "quarantine"
+	// tailTruncated 标准错误尾部里，开头被截掉的那一行的替身。
+	tailTruncated = "[earlier output truncated]\n"
 )
 
 // cause 向执行器发中断的原因。
@@ -73,6 +75,16 @@ func (c cause) String() string {
 // errInterrupted 命令因运行被中断而终止。
 var errInterrupted = errors.New("interrupted")
 
+// errNotStarted 运行在命令启动之前已被中断：这条命令没有启动。errors.Is(err, errInterrupted) 同样为真。
+var errNotStarted = fmt.Errorf("%w before the command started", errInterrupted)
+
+// rejectError 运行因静态检查不通过而不再往下走（初始化之后发现允许清单之外的 provider）。
+type rejectError struct{ violations []string }
+
+func (e *rejectError) Error() string {
+	return fmt.Sprintf("static checks failed: %d violation(s)", len(e.violations))
+}
+
 // startError 沙箱没能把执行器启动起来。
 type startError struct{ err error }
 
@@ -89,8 +101,10 @@ type session struct {
 	id   lease
 	dir  string
 	mask *secretmask.Masker
-	out  *outbox
-	ex   *tofu
+	// secrets 掩码目标的明文（与 mask 同一份）：超长行要用流式掩码，每条输出流另建一个实例。只读。
+	secrets []string
+	out     *outbox
+	ex      *tofu
 	// lease / deadline 租约与运行时限（deadline 为 0 = 不限）。
 	lease    time.Duration
 	deadline time.Duration
@@ -107,6 +121,12 @@ type session struct {
 	renewed time.Time
 	intr    chan struct{}
 
+	// mute 关闭后日志不再背压：缓冲满就丢。运行被中断或节点硬停止时关闭（只关一次）——中断之后执行器要尽快
+	// 收尾写状态，不能让它卡在写不出去的输出上。dropped 是因此丢掉、还没在日志里注明的行数。
+	mute     chan struct{}
+	muteOnce sync.Once
+	dropped  atomic.Int64
+
 	// proxySecret 状态转发口地址路径里的随机数。
 	proxySecret string
 
@@ -115,6 +135,9 @@ type session struct {
 	seq     int
 	madeDir bool
 	keepDir bool
+	// stateAtRisk 有一条会写状态的命令不是自己退出的（被强杀、被信号结束、容器被停掉）：执行器可能没来得及
+	// 写状态，也没留下最终状态文件。
+	stateAtRisk bool
 }
 
 // newSession 构造会话。运行 ID 会拼进会话目录的路径（结束时整个删除），所以在拼路径之前就校验。
@@ -132,23 +155,46 @@ func newSession(d deps, task *pc.Task, hard <-chan struct{}) (*session, error) {
 	}
 	now := d.clk.Now()
 	d.log = d.log.With("run_id", task.RunID, "kind", task.Kind)
+	// 转发口地址里的随机数也是掩码目标：执行器连不上状态后端时会把整个地址打进输出。
+	secrets := append(taskSecrets(task, d.cfg.Token), proxySecret)
 	s := &session{
 		deps: d, task: task,
-		id:  lease{runID: task.RunID, token: task.LeaseToken, fence: task.FenceToken},
-		dir: filepath.Join(d.cfg.WorkDir, task.RunID),
-		// 转发口地址里的随机数也是掩码目标：执行器连不上状态后端时会把整个地址打进输出。
-		mask:        secretmask.New(append(taskSecrets(task, d.cfg.Token), proxySecret)...),
+		id:          lease{runID: task.RunID, token: task.LeaseToken, fence: task.FenceToken},
+		dir:         filepath.Join(d.cfg.WorkDir, task.RunID),
+		mask:        secretmask.New(secrets...),
+		secrets:     secrets,
 		proxySecret: proxySecret,
 		out:         newOutbox(chunkTarget, bufferLimit),
 		lease:       time.Duration(leaseSeconds) * time.Second,
 		deadline:    time.Duration(max(task.DeadlineSeconds, 0)) * time.Second,
 		begin:       now, renewed: now, hard: hard,
-		intr: make(chan struct{}),
+		intr: make(chan struct{}), mute: make(chan struct{}),
 	}
 	// 变更集的打码只用敏感变量取值（两次运行相同），不用 s.mask（含本次运行才有的凭据与令牌）。
 	s.ex = newTofu(s.runCmd, s.logLine, secretmask.New(variableSecrets(task)...), d.cfg.ProviderMirror, task.Parallelism)
+	s.ex.gate = s.enterHeavy
 	return s, nil
 }
+
+// enterHeavy 取一个节点级的大对象名额（见 deps.heavy）；等待期间运行被中断或节点硬停止返回 errInterrupted。
+func (s *session) enterHeavy() (release func(), err error) {
+	if s.heavy == nil {
+		return func() {}, nil
+	}
+	if s.interrupted() {
+		return nil, errInterrupted
+	}
+	select {
+	case s.heavy <- struct{}{}:
+		return func() { <-s.heavy }, nil
+	case <-s.intr:
+	case <-s.hard:
+	}
+	return nil, errInterrupted
+}
+
+// muteLogs 此后日志不再背压（缓冲满就丢）。可重复调用。
+func (s *session) muteLogs() { s.muteOnce.Do(func() { close(s.mute) }) }
 
 // interrupt 记下中断原因并通知正在运行的命令。第一个原因生效；租约失效另外把运行标为作废并丢弃待上报内容。
 func (s *session) interrupt(c cause, detail string) {
@@ -162,6 +208,7 @@ func (s *session) interrupt(c cause, detail string) {
 		s.lost = true
 	}
 	s.mu.Unlock()
+	s.muteLogs()
 	if c == causeLost {
 		s.out.discard()
 	}
@@ -191,8 +238,12 @@ func (s *session) interrupted() bool {
 	}
 }
 
-// run 执行一次运行并收尾：交完日志与事件、报结束、安顿没写进引擎的最终状态、删除会话目录。
+// run 执行一次运行并收尾：交完日志与事件、安顿没写进引擎的最终状态、报结束、删除会话目录。
 // ctx 只在节点硬停止时取消。
+//
+// 先安顿最终状态再报结束：结束上报要带上「引擎里的状态版本是不是执行器最后的状态」（StateAtRisk），core 据此
+// 在释放栈之前把它置为需要核对；反过来先报结束，栈已经放开、下一次运行已经可以开始，未采纳状态才传上去。
+// 安顿状态（上传可以重试几分钟）与报结束期间一直续租。租约已失效的运行不报结束，但最终状态照样安顿。
 func (s *session) run(ctx context.Context) {
 	defer s.cleanup()
 	stop := make(chan struct{})
@@ -200,18 +251,37 @@ func (s *session) run(ctx context.Context) {
 	// 上报与看门 goroutine：stop 关闭（运行结束）或 ctx 取消即结束。
 	wg.Go(func() { s.reportLoop(ctx, stop) })
 	wg.Go(func() { s.watchdog(stop) })
+	// 硬停止时放开日志背压（否则卡在写日志上的输出管道会拖住执行器的强制结束）：stop 关闭或硬停止即结束。
+	wg.Go(func() {
+		select {
+		case <-s.hard:
+			s.muteLogs()
+		case <-stop:
+		}
+	})
 	req := s.execute(ctx)
 	close(stop)
 	wg.Wait()
-	if !s.isLost() {
-		s.flush(ctx)
-	}
+	s.noteDropped()
 	if s.isLost() {
+		s.settleState(ctx)
 		s.log.Warn("run lease lost, the run is dropped without a finish report", "outcome", req.Outcome, "applied", req.Applied)
-	} else {
-		s.finish(ctx, req)
+		return
 	}
-	s.settleState(ctx)
+	s.flush(ctx)
+	s.underLease(ctx, func() {
+		unsettled := s.settleState(ctx)
+		if s.isLost() {
+			s.log.Warn("run lease lost, the run is dropped without a finish report", "outcome", req.Outcome, "applied", req.Applied)
+			return
+		}
+		// 只读类运行（计划、核对、校验）不写状态，没有「最终状态」可言。
+		if pc.RunWritesState(s.task.Kind) && (unsettled || s.stateAtRisk) {
+			req.Result.StateAtRisk = true
+			s.log.Error("the state in the engine may not be the executor's last state, reporting it", "unsettled_final_state", unsettled, "executor_killed", s.stateAtRisk)
+		}
+		s.reportFinish(ctx, req)
+	})
 }
 
 // cleanup 关闭转发口并删除会话目录（其中有变量取值与计划文件）。最终状态没能安顿好时保留目录。
@@ -294,20 +364,25 @@ func (s *session) prepare(ctx context.Context) error {
 		}
 	}
 
-	listen, advertise := "127.0.0.1", "127.0.0.1"
-	if !s.cfg.AllowNoContainer {
-		listen, advertise = s.cfg.ProxyListen, s.cfg.ProxyAdvertise
+	// 状态转发口只有属于栈的运行才起：模板校验不读写状态，没有状态后端。
+	stateURL := ""
+	if pc.RunNeedsStack(t.Kind) {
+		listen, advertise := "127.0.0.1", "127.0.0.1"
+		if !s.cfg.AllowNoContainer {
+			listen, advertise = s.cfg.ProxyListen, s.cfg.ProxyAdvertise
+		}
+		proxy, err := newStateProxy(ctx, proxyOptions{
+			eng: s.eng, id: s.id, secret: s.proxySecret, writable: pc.RunWritesState(t.Kind), listen: listen, advertise: advertise,
+			attempts: s.tn.stateAttempts, wait: s.tn.retryBase, onLost: func() { s.interrupt(causeLost, "") }, log: s.log,
+		})
+		if err != nil {
+			return err
+		}
+		s.proxy = proxy
+		stateURL = proxy.address()
 	}
-	proxy, err := newStateProxy(ctx, proxyOptions{
-		eng: s.eng, id: s.id, secret: s.proxySecret, writable: pc.RunWritesState(t.Kind), listen: listen, advertise: advertise,
-		attempts: s.tn.stateAttempts, wait: s.tn.retryBase, onLost: func() { s.interrupt(causeLost, "") }, log: s.log,
-	})
-	if err != nil {
-		return err
-	}
-	s.proxy = proxy
 
-	moduleFiles, sessionFiles, err := s.ex.layout(t.Files, t.Variables, proxy.address(), t.Waivers)
+	moduleFiles, sessionFiles, err := s.ex.layout(t, stateURL)
 	if err != nil {
 		return err
 	}
@@ -344,11 +419,6 @@ func writePrivate(name string, content []byte) error {
 // 运行命令
 // ---------------------------------------------------------------------------
 
-// logLine 一行日志：掩码后进待上报缓冲。缓冲满时阻塞（背压），运行作废或节点硬停止后丢弃。
-func (s *session) logLine(line string) {
-	_ = s.out.appendLog(s.hard, strings.ToValidUTF8(s.mask.Mask(line), "�")+"\n") // 只在运行作废 / 硬停止时失败：这些日志已无处可交
-}
-
 // emit 一条资源级进度事件（message 在这里掩码）。
 func (s *session) emit(address, action, phase, message string) {
 	s.out.addEvent(pc.ProgressEvent{
@@ -358,11 +428,12 @@ func (s *session) emit(address, action, phase, message string) {
 	})
 }
 
-// runCmd 在沙箱里运行一条执行器命令并等它结束（实现 runFunc）。运行已被中断时不再启动新命令。
+// runCmd 在沙箱里运行一条执行器命令并等它结束（实现 runFunc）。运行已被中断时不再启动新命令（errNotStarted）。
 // 命令运行期间被中断：向执行器发一次中断，等它收尾至多 StopGrace，到期强制结束。
+// 会写状态的命令不是自己退出的（见 runResult.killed）时记下 stateAtRisk。
 func (s *session) runCmd(inv invocation) (runResult, error) {
 	if s.interrupted() {
-		return runResult{exit: -1}, errInterrupted
+		return runResult{exit: -1}, errNotStarted
 	}
 	s.seq++
 	env := maps.Clone(s.task.Env)
@@ -373,6 +444,7 @@ func (s *session) runCmd(inv invocation) (runResult, error) {
 
 	tail := &tailBuffer{}
 	errLines := newLineWriter(func(line []byte) { s.logLine(string(line)) })
+	errLines.long = s.longLine()
 	var stdout io.Writer
 	var outLines *lineWriter
 	if inv.capture != nil {
@@ -383,6 +455,7 @@ func (s *session) runCmd(inv invocation) (runResult, error) {
 			fn = func(line []byte) { s.logLine(string(line)) }
 		}
 		outLines = newLineWriter(fn)
+		outLines.long = s.longLine()
 		stdout = outLines
 	}
 	p, err := s.sb.start(command{
@@ -392,7 +465,8 @@ func (s *session) runCmd(inv invocation) (runResult, error) {
 	if err != nil {
 		return runResult{exit: -1}, &startError{err: err}
 	}
-	interrupted := false
+	// forced 命令是被节点强制结束的（宽限期到、硬停止，或容器在客户端退出后还留着）。
+	interrupted, forced := false, false
 	select {
 	case <-p.done:
 	case <-s.intr:
@@ -400,77 +474,74 @@ func (s *session) runCmd(inv invocation) (runResult, error) {
 		p.interrupt()
 		select {
 		case <-p.done:
+			// 客户端退出不等于容器结束：还留着的容器由下面的 forceKill 结束，按强制结束算。
+			forced = s.leftRunning(p)
 		case <-s.clk.After(s.cfg.StopGrace):
 			s.log.Error("executor did not stop within the grace period, killing it", "grace", s.cfg.StopGrace)
+			forced = true
 		case <-s.hard:
+			forced = true
 		}
 		p.forceKill()
 	case <-s.hard:
-		interrupted = true
+		interrupted, forced = true, true
+		s.muteLogs() // 卡在写日志上的输出管道会拖住下面的强制结束
 		p.forceKill()
+	}
+	if !interrupted && p.exitCode() != 0 && s.leftRunning(p) {
+		// 运行时客户端自己退出了（被杀、与运行时断开），容器却还在跑、还在改云上资源：停掉它再收尾。
+		forced = true
+		s.stopLeftover(p)
 	}
 	if outLines != nil {
 		outLines.flush()
 	}
 	errLines.flush()
-	res := runResult{exit: p.exitCode(), errTail: tail.String()}
+	res := runResult{exit: p.exitCode(), errTail: tail.String(), started: true}
+	res.killed = forced || p.signaled() || res.exit > 128
+	if inv.mutates && res.killed {
+		s.stateAtRisk = true
+		s.log.Error("a command that writes state did not exit on its own: the executor may not have saved its last state", "exit", res.exit, "forced", forced)
+	}
 	if interrupted && res.exit != 0 {
 		return res, errInterrupted
 	}
 	return res, nil
 }
 
-// lineWriter 把写入切成行交给 fn（不含换行符）。只由一个 goroutine 写。
-type lineWriter struct {
-	fn  func(line []byte)
-	buf []byte
+// leftRunning 命令的进程已经退出之后，它的容器是否还在运行。子进程方式下恒为假（进程即执行器）。
+// 运行时答不上来时按「还在」处理：宁可多停一次、多标一次，也不把一个还在改云上资源的容器当成已经结束。
+func (s *session) leftRunning(p *proc) bool {
+	if p.lingers == nil {
+		return false
+	}
+	alive, err := p.lingers()
+	if err != nil {
+		s.log.Error("could not confirm that the executor container is gone, treating it as still running", "error", err)
+		return true
+	}
+	return alive
 }
 
-func newLineWriter(fn func(line []byte)) *lineWriter { return &lineWriter{fn: fn} }
-
-func (w *lineWriter) Write(p []byte) (int, error) {
-	w.buf = append(w.buf, p...)
-	for {
-		i := bytes.IndexByte(w.buf, '\n')
-		if i < 0 {
-			if len(w.buf) < maxLineBytes {
-				break
-			}
-			i = maxLineBytes - 1 // 过长的行：按上限切开
-			w.fn(w.buf[:i+1])
-		} else {
-			w.fn(bytes.TrimSuffix(w.buf[:i], []byte("\r")))
+// stopLeftover 停掉客户端已退出、自己还在运行的容器：与运行被中断时同一条路——发一次中断，等它收尾至多
+// StopGrace（节点硬停止则不再等），然后强制结束。
+func (s *session) stopLeftover(p *proc) {
+	s.log.Error("the container runtime client exited but the executor container is still running, stopping it", "grace", s.cfg.StopGrace)
+	p.interrupt()
+	start := s.clk.Now()
+wait:
+	for s.clk.Now().Sub(start) < s.cfg.StopGrace {
+		if alive, err := p.lingers(); err == nil && !alive {
+			break
 		}
-		w.buf = w.buf[i+1:]
+		select {
+		case <-s.clk.After(s.tn.interruptRetry):
+		case <-s.hard:
+			break wait
+		}
 	}
-	if len(w.buf) == 0 {
-		w.buf = nil
-	}
-	return len(p), nil
+	p.forceKill()
 }
-
-// flush 把没有换行结尾的尾巴交出去。
-func (w *lineWriter) flush() {
-	if len(w.buf) > 0 {
-		w.fn(w.buf)
-		w.buf = nil
-	}
-}
-
-// tailBuffer 只保留最后 tailLimit 字节的写入缓冲。只由一个 goroutine 写，命令结束后才读。
-type tailBuffer struct {
-	buf []byte
-}
-
-func (b *tailBuffer) Write(p []byte) (int, error) {
-	b.buf = append(b.buf, p...)
-	if len(b.buf) > tailLimit {
-		b.buf = append(b.buf[:0], b.buf[len(b.buf)-tailLimit:]...)
-	}
-	return len(p), nil
-}
-
-func (b *tailBuffer) String() string { return strings.ToValidUTF8(string(b.buf), "�") }
 
 // ---------------------------------------------------------------------------
 // 各类运行的流程
@@ -491,6 +562,10 @@ func (s *session) execute(ctx context.Context) *pc.FinishRequest {
 		return s.doCheck(req)
 	case pc.RunSync:
 		return s.doSync(req)
+	case pc.RunValidate:
+		return s.doValidate(req)
+	case pc.RunDetach:
+		return s.doDetach(req)
 	default:
 		return s.doApply(req)
 	}
@@ -503,10 +578,14 @@ func (s *session) end(req *pc.FinishRequest, outcome, errText string) *pc.Finish
 	return req
 }
 
-// endErr 由命令的错误决定结束方式：被中断 → 已中断（附原因）；沙箱起不来 → 未能启动；其余 → 执行器报错。
+// endErr 由命令的错误决定结束方式：静态检查不通过 → 已拒绝；被中断 → 已中断（附原因）；沙箱起不来 → 未能启动；
+// 其余 → 执行器报错。
 func (s *session) endErr(req *pc.FinishRequest, err error) *pc.FinishRequest {
 	var se *startError
+	var re *rejectError
 	switch {
+	case errors.As(err, &re):
+		return s.rejected(req, re.violations)
 	case errors.Is(err, errInterrupted):
 		return s.end(req, pc.OutcomeInterrupted, s.interruptText())
 	case errors.As(err, &se):
@@ -532,8 +611,11 @@ func (s *session) rejected(req *pc.FinishRequest, violations []string) *pc.Finis
 // initExecutor 初始化执行器。带豁免时再校验一遍配置：覆盖文件引用的资源或属性已不在模板里（模板升级之后）会让
 // 配置加载失败，那样这个栈的每一次运行都会失败。此时丢弃全部豁免重新初始化，照常运行并在结果里写明——
 // 宁可多报差异、让人看见豁免失效，也不让一条过时的豁免把栈卡死。
+//
+// 每次初始化之后、任何会启动 provider 的命令（含这里的 validate）之前，先核对实际装上的 provider 都在允许清单里
+// （见 initChecked）；不在即返回 *rejectError，各类运行都经 endErr 以 OutcomeRejected 结束。
 func (s *session) initExecutor(req *pc.FinishRequest) error {
-	err := s.ex.init()
+	err := s.initChecked()
 	if len(s.ex.waivers) == 0 {
 		return err
 	}
@@ -541,7 +623,8 @@ func (s *session) initExecutor(req *pc.FinishRequest) error {
 		err = s.ex.validate()
 	}
 	var se *startError
-	if err == nil || errors.Is(err, errInterrupted) || errors.As(err, &se) {
+	var re *rejectError
+	if err == nil || errors.Is(err, errInterrupted) || errors.As(err, &se) || errors.As(err, &re) {
 		return err
 	}
 	if rmErr := os.Remove(filepath.Join(s.dir, moduleDirName, tofuWaiverFile)); rmErr != nil {
@@ -549,11 +632,28 @@ func (s *session) initExecutor(req *pc.FinishRequest) error {
 	}
 	s.ex.waivers = nil
 	s.logLine("==> waivers dropped: the configuration does not load with them; continuing without waivers")
-	if again := s.ex.init(); again != nil {
+	if again := s.initChecked(); again != nil {
 		// 没有豁免也初始化不了：问题不在豁免，按原样报错。
 		return again
 	}
 	req.Result.WaiversDropped = truncate(maskedError(s.mask, err.Error()), pc.MaxErrorLen)
+	return nil
+}
+
+// initChecked 初始化执行器，随后核对实际解析到的 provider 来源都在任务下发的允许清单里。初始化只下载 provider、
+// 不运行它；之后的 validate / plan / refresh / apply 都会把它启动起来，而计划 JSON 里的事后检查那时已经晚了
+// （核对、同步、迁出、校验在退出码为 0 时根本不看计划 JSON）。清单之外的、或锁文件读不懂的，返回 *rejectError。
+func (s *session) initChecked() error {
+	if err := s.ex.init(); err != nil {
+		return err
+	}
+	violations, err := s.ex.unlistedProviders(s.dir, s.task.AllowedProviders)
+	if err != nil {
+		violations = []string{truncate(maskedError(s.mask, "installed providers could not be verified: "+err.Error()), 300)}
+	}
+	if len(violations) > 0 {
+		return &rejectError{violations: violations}
+	}
 	return nil
 }
 
@@ -627,7 +727,7 @@ func (s *session) doPlan(req *pc.FinishRequest) *pc.FinishRequest {
 		req.Drift = view.drift
 		return s.end(req, pc.OutcomeDrifted, "the actual resources changed again while the plan was being made")
 	}
-	file, err := readLimited(s.ex.planFilePath(s.dir), pc.MaxPlanFileBytes)
+	file, err := readRegular(s.dir, tofuPlanFile, pc.MaxPlanFileBytes)
 	if err != nil {
 		return s.end(req, pc.OutcomeErrored, "read plan file: "+err.Error())
 	}
@@ -642,6 +742,60 @@ func (s *session) doPlan(req *pc.FinishRequest) *pc.FinishRequest {
 	req.ChangeSet, req.ChangeSetDigest = view.changes, digest
 	req.PlanFile, req.PlanFileSHA256 = file, hex.EncodeToString(sum[:])
 	req.Result.Counts = view.changes.Counts()
+	return s.end(req, pc.OutcomeOK, "")
+}
+
+// doValidate 模板校验：初始化（不配置状态后端）后 validate。有错误级诊断即不通过（OutcomeRejected，诊断随结果上报）；
+// 只有警告算通过。不读云、不写状态。
+func (s *session) doValidate(req *pc.FinishRequest) *pc.FinishRequest {
+	if err := s.initExecutor(req); err != nil {
+		return s.endErr(req, err)
+	}
+	diags, err := s.ex.check()
+	if err != nil {
+		return s.endErr(req, err)
+	}
+	req.Result.Diagnostics = diags
+	errs, warns := 0, 0
+	for _, d := range diags {
+		if d.Severity == "error" {
+			errs++
+		} else {
+			warns++
+		}
+	}
+	if errs > 0 {
+		return s.end(req, pc.OutcomeRejected, fmt.Sprintf("validation failed: %d error(s), %d warning(s)", errs, warns))
+	}
+	if warns > 0 {
+		s.logLine(fmt.Sprintf("==> validation passed with %d warning(s)", warns))
+	}
+	return s.end(req, pc.OutcomeOK, "")
+}
+
+// doDetach 迁出平台：把状态里的全部资源移出状态而不销毁（tofu state rm）。只写状态，不调用任何云接口。
+// 开始改状态之后失败，状态里可能还剩一部分资源：由 core 把栈置为「需要核对」。
+func (s *session) doDetach(req *pc.FinishRequest) *pc.FinishRequest {
+	if err := s.initExecutor(req); err != nil {
+		return s.endErr(req, err)
+	}
+	addresses, err := s.ex.stateAddresses()
+	if err != nil {
+		return s.endErr(req, err)
+	}
+	if len(addresses) > 0 {
+		if s.interrupted() {
+			return s.end(req, pc.OutcomeInterrupted, s.interruptText())
+		}
+		req.Applied = true
+		if err := s.ex.forget(addresses); err != nil {
+			if errors.Is(err, errNotStarted) {
+				req.Applied = false // 第一条 state rm 没有启动：状态没动过
+			}
+			return s.endErr(req, err)
+		}
+	}
+	req.Result.Detached = int32(min(len(addresses), 1<<30))
 	return s.end(req, pc.OutcomeOK, "")
 }
 
@@ -715,8 +869,9 @@ func (s *session) doApply(req *pc.FinishRequest) *pc.FinishRequest {
 	req.Applied = true
 	out, err := s.ex.apply(view.changes, s.applySink())
 	var se *startError
-	if errors.As(err, &se) {
-		req.Applied = false // 执行命令根本没有启动
+	if errors.As(err, &se) || errors.Is(err, errNotStarted) {
+		// 执行命令根本没有启动：沙箱起不来，或中断恰好落在上面的检查与命令启动之间。
+		req.Applied = false
 	}
 	req = s.applyResult(req, out, err)
 	if req.Outcome == pc.OutcomeStale {
@@ -806,23 +961,6 @@ func digestOf(cs *pc.ChangeSet) (digest string, size int, err error) {
 	return digest, len(b), nil
 }
 
-// readLimited 读整个文件，超过 limit 字节报错。
-func readLimited(name string, limit int64) ([]byte, error) {
-	f, err := os.Open(name) //nolint:gosec // 路径在会话目录内
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("file exceeds %d bytes", limit)
-	}
-	return data, nil
-}
-
 // ---------------------------------------------------------------------------
 // 收尾：报结束、安顿最终状态
 // ---------------------------------------------------------------------------
@@ -842,18 +980,29 @@ func (s *session) sleep(d time.Duration) bool {
 	}
 }
 
-// finish 报结束（引擎侧幂等）：一直重试到成功、租约失效、连续被判不可重试，或超过时限。
+// underLease 在持续续租的情况下执行 fn（收尾阶段：安顿最终状态、报结束）。
 //
-// 重试期间继续续租：周期上报在运行结束时已经停了，而一次结束请求可以带着几十兆的计划文件、重试可以持续
-// 数分钟。这期间不续租，租约到期后引擎的清扫会把一次已经做完的运行记成「结果未知」并围栏整个栈。
-func (s *session) finish(ctx context.Context, req *pc.FinishRequest) {
+// 周期上报在运行结束时已经停了，而未采纳状态的上传可以重试几分钟，一次结束请求可以带着几十兆的计划文件、
+// 重试也可以持续数分钟。这期间不续租，租约到期后引擎的清扫会把一次已经做完的运行记成「结果未知」并围栏整个栈。
+func (s *session) underLease(ctx context.Context, fn func()) {
 	done := make(chan struct{})
 	var wg sync.WaitGroup
+	// 续租 goroutine：done 关闭（fn 返回）、ctx 取消或租约失效即结束。
 	wg.Go(func() { s.keepLease(ctx, done) })
 	defer func() {
 		close(done)
 		wg.Wait()
 	}()
+	fn()
+}
+
+// finish 在续租的情况下报结束（见 underLease、reportFinish）。
+func (s *session) finish(ctx context.Context, req *pc.FinishRequest) {
+	s.underLease(ctx, func() { s.reportFinish(ctx, req) })
+}
+
+// reportFinish 报结束（引擎侧幂等）：一直重试到成功、租约失效、连续被判不可重试，或超过时限。调用方负责续租。
+func (s *session) reportFinish(ctx context.Context, req *pc.FinishRequest) {
 	req.Error = maskedError(s.mask, req.Error)
 	start := s.clk.Now()
 	rejected := 0
@@ -904,13 +1053,16 @@ func plainFailure(req *pc.FinishRequest, cause error) *pc.FinishRequest {
 	if req.Error != "" {
 		reason += ": " + req.Error
 	}
-	return &pc.FinishRequest{
+	out := &pc.FinishRequest{
 		RunID: req.RunID, LeaseToken: req.LeaseToken, Outcome: pc.OutcomeErrored, Applied: req.Applied,
 		Error: truncate(reason, pc.MaxErrorLen), ExecutorImage: req.ExecutorImage,
 	}
+	// 「状态可能不是最新」同样原样保留：它决定栈要不要被置为需要核对。
+	out.Result.StateAtRisk = req.Result.StateAtRisk
+	return out
 }
 
-// keepLease 报结束期间的续租：每 lease/4 发一次不带内容的上报，直到 done 关闭、节点硬停止或租约失效。
+// keepLease 收尾期间（安顿最终状态、报结束）的续租：每 lease/4 发一次不带内容的上报，直到 done 关闭、节点硬停止或租约失效。
 // 只为续租：应答里的停止要求与确认序号都不再有意义（执行已经结束），失败了下一轮再发。
 func (s *session) keepLease(ctx context.Context, done <-chan struct{}) {
 	for {
@@ -932,39 +1084,47 @@ func (s *session) keepLease(ctx context.Context, done <-chan struct{}) {
 // settleState 安顿没写进引擎的最终状态：优先取执行器留在工作目录里的那份（它是完整的最终状态），否则取转发口
 // 记下的最后一次失败写入。上传为未采纳状态，有限期重试；仍然失败就挪进隔离目录并记 ERROR。
 // 最终状态绝不悄悄删除：连隔离目录都写不进去时保留会话目录。
-func (s *session) settleState(ctx context.Context) {
+//
+// unsettled 报告是否存在「没被引擎接受为状态版本的最终状态」——无论它随后上传成功、进了隔离目录还是留在会话
+// 目录里：引擎里当前的状态版本都不是执行器最后的状态。调用方须在续租的情况下调用（上传可以重试几分钟）。
+//
+// 执行器留下的文件经 readRegular 读：容器里的代码可以把它换成指向宿主文件的符号链接，照着读会把宿主上的文件
+// 当成状态传给引擎。不是普通文件的不读、不挪，保留会话目录等人处理。
+func (s *session) settleState(ctx context.Context) (unsettled bool) {
 	if !s.madeDir {
-		return
+		return false
 	}
-	file := s.ex.finalStatePath(s.dir)
-	var body []byte
-	switch fi, err := os.Stat(file); {
-	case err == nil && fi.Size() > pc.MaxStateBytes:
-		s.log.Error("final state left by the executor exceeds the size limit, quarantining it", "bytes", fi.Size())
-		s.quarantineFile(file)
-		return
+	body, err := readRegular(s.dir, s.ex.finalStateRel(), pc.MaxStateBytes)
+	switch {
 	case err == nil:
-		if body, err = os.ReadFile(file); err != nil { //nolint:gosec // 路径在会话目录内
-			s.log.Error("read final state left by the executor failed, quarantining it", "error", err)
-			s.quarantineFile(file)
-			return
-		}
-	case !errors.Is(err, os.ErrNotExist):
-		s.log.Error("stat final state failed", "error", err)
+		unsettled = true
+	case errors.Is(err, os.ErrNotExist):
+	case errors.Is(err, errNotRegular):
+		s.log.Error("final state left by the executor is not a regular file, refusing to read or move it", "error", err)
 		s.keepDir = true
+		unsettled = true
+	case errors.Is(err, errFileTooLarge):
+		s.log.Error("final state left by the executor exceeds the size limit, quarantining it", "error", err)
+		s.quarantineFile(s.ex.finalStatePath(s.dir))
+		return true
+	default:
+		s.log.Error("read final state left by the executor failed, quarantining it", "error", err)
+		s.quarantineFile(s.ex.finalStatePath(s.dir))
+		return true
 	}
 	if len(body) == 0 && s.proxy != nil {
 		body = s.proxy.unsavedState()
 	}
 	if len(body) == 0 {
-		return
+		return unsettled
 	}
 	if err := s.uploadPending(ctx, body); err != nil {
 		s.log.Error("pending state upload failed, quarantining the final state", "error", err, "bytes", len(body))
 		s.quarantine(body)
-		return
+		return true
 	}
 	s.log.Warn("final state uploaded as pending state: it was not accepted as a state version", "bytes", len(body))
+	return true
 }
 
 // uploadPending 上传未采纳状态：可重试的错误按退避重试至多 pendingTimeout。
@@ -995,7 +1155,7 @@ func (s *session) quarantine(body []byte) {
 	}
 }
 
-// quarantineFile 把会话目录里的一份最终状态文件挪进隔离目录；挪不动就保留会话目录。
+// quarantineFile 把会话目录里的一份最终状态文件挪进隔离目录；挪不动（含它不是普通文件）就保留会话目录。
 func (s *session) quarantineFile(file string) {
 	name, err := quarantineMove(s.cfg.WorkDir, s.task.RunID, file)
 	if err != nil {
@@ -1004,60 +1164,4 @@ func (s *session) quarantineFile(file string) {
 		return
 	}
 	s.log.Error("final state quarantined: review it and adopt it manually", "file", name)
-}
-
-// quarantineCreate 在隔离目录里为运行 runID 新建一个 0600 的空文件并返回它。同一运行已有隔离文件时加序号，
-// 不覆盖已有的。调用方负责关闭。
-func quarantineCreate(workDir, runID string) (*os.File, error) {
-	dir := filepath.Join(workDir, quarantineDirName)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	for n := range 100 {
-		name := filepath.Join(dir, runID+".tfstate")
-		if n > 0 {
-			name = filepath.Join(dir, runID+"."+strconv.Itoa(n)+".tfstate")
-		}
-		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // 路径由平台构造（运行 ID 已校验为 UUID）
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		return f, err
-	}
-	return nil, errors.New("too many quarantined states for this run")
-}
-
-// quarantineWrite 把 body 写进隔离目录，返回文件名。
-func quarantineWrite(workDir, runID string, body []byte) (string, error) {
-	f, err := quarantineCreate(workDir, runID)
-	if err != nil {
-		return "", err
-	}
-	if _, err := f.Write(body); err != nil {
-		_ = f.Close()
-		return "", err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return "", err
-	}
-	return f.Name(), f.Close()
-}
-
-// quarantineMove 把文件 src 挪进隔离目录（同一文件系统内改名），返回新文件名。
-func quarantineMove(workDir, runID, src string) (string, error) {
-	f, err := quarantineCreate(workDir, runID)
-	if err != nil {
-		return "", err
-	}
-	name := f.Name()
-	_ = f.Close()
-	if err := os.Rename(src, name); err != nil {
-		_ = os.Remove(name) // 占位的空文件
-		return "", err
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		return "", err
-	}
-	return name, nil
 }

@@ -35,7 +35,12 @@ type ProvisionTemplateSpec struct {
 	// description 说明，可选。
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	// enabled 是否启用；停用后不能用它新建栈或升级，已有的栈不受影响。
-	Enabled       bool `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Enabled bool `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// category 服务目录里的分类：compute 计算 database 数据库 network 网络 storage 存储 cache 缓存 other 其它；
+	// 不填 = 未分类。
+	Category string `protobuf:"bytes,5,opt,name=category,proto3" json:"category,omitempty"`
+	// apply_roles 可申请这个模板的角色 ID；不填 = 不限。
+	ApplyRoles    []string `protobuf:"bytes,6,rep,name=apply_roles,json=applyRoles,proto3" json:"apply_roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -98,6 +103,20 @@ func (x *ProvisionTemplateSpec) GetEnabled() bool {
 	return false
 }
 
+func (x *ProvisionTemplateSpec) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *ProvisionTemplateSpec) GetApplyRoles() []string {
+	if x != nil {
+		return x.ApplyRoles
+	}
+	return nil
+}
+
 // ProvisionTemplate 模板。
 type ProvisionTemplate struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -110,7 +129,15 @@ type ProvisionTemplate struct {
 	// create_time 创建时间。
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	// update_time 更新时间。
-	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	// builtin 平台内置的模板（迁移预置）：不能改名、不能删除，可以停用、编辑说明与可申请的角色、登记新版本。
+	Builtin bool `protobuf:"varint,6,opt,name=builtin,proto3" json:"builtin,omitempty"`
+	// latest_version_id 最新的模板版本；没有版本为空。
+	LatestVersionId string `protobuf:"bytes,7,opt,name=latest_version_id,json=latestVersionId,proto3" json:"latest_version_id,omitempty"`
+	// latest_label 最新的模板版本的标签。
+	LatestLabel string `protobuf:"bytes,8,opt,name=latest_label,json=latestLabel,proto3" json:"latest_label,omitempty"`
+	// version_count 版本数。
+	VersionCount  int32 `protobuf:"varint,9,opt,name=version_count,json=versionCount,proto3" json:"version_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -178,6 +205,34 @@ func (x *ProvisionTemplate) GetUpdateTime() *timestamppb.Timestamp {
 		return x.UpdateTime
 	}
 	return nil
+}
+
+func (x *ProvisionTemplate) GetBuiltin() bool {
+	if x != nil {
+		return x.Builtin
+	}
+	return false
+}
+
+func (x *ProvisionTemplate) GetLatestVersionId() string {
+	if x != nil {
+		return x.LatestVersionId
+	}
+	return ""
+}
+
+func (x *ProvisionTemplate) GetLatestLabel() string {
+	if x != nil {
+		return x.LatestLabel
+	}
+	return ""
+}
+
+func (x *ProvisionTemplate) GetVersionCount() int32 {
+	if x != nil {
+		return x.VersionCount
+	}
+	return 0
 }
 
 // ProvisionVariableOption 变量的下拉候选项。
@@ -256,7 +311,15 @@ type ProvisionVariable struct {
 	// default_value 缺省值（JSON 字面量），可选；类型须与变量一致。
 	DefaultValue string `protobuf:"bytes,8,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
 	// options 下拉候选项，仅 string / number 可用，至多 100 项。
-	Options       []*ProvisionVariableOption `protobuf:"bytes,9,rep,name=options,proto3" json:"options,omitempty"`
+	Options []*ProvisionVariableOption `protobuf:"bytes,9,rep,name=options,proto3" json:"options,omitempty"`
+	// group 表单里的分组名：同名的变量排在一起；不填 = 不分组。
+	Group string `protobuf:"bytes,10,opt,name=group,proto3" json:"group,omitempty"`
+	// show_if 显隐联动：被引用的变量取给定取值之一时，这个变量才显示（也才要求必填）。
+	ShowIf *ProvisionVariableCondition `protobuf:"bytes,11,opt,name=show_if,json=showIf,proto3" json:"show_if,omitempty"`
+	// rule 取值校验（长度、格式、范围、条数）。
+	Rule *ProvisionVariableRule `protobuf:"bytes,12,opt,name=rule,proto3" json:"rule,omitempty"`
+	// options_source 实时候选项：取值从栈所在云账号的云上实时查，替代 options；仅 string / list 可用。
+	OptionsSource *ProvisionVariableSource `protobuf:"bytes,13,opt,name=options_source,json=optionsSource,proto3" json:"options_source,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -354,6 +417,240 @@ func (x *ProvisionVariable) GetOptions() []*ProvisionVariableOption {
 	return nil
 }
 
+func (x *ProvisionVariable) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *ProvisionVariable) GetShowIf() *ProvisionVariableCondition {
+	if x != nil {
+		return x.ShowIf
+	}
+	return nil
+}
+
+func (x *ProvisionVariable) GetRule() *ProvisionVariableRule {
+	if x != nil {
+		return x.Rule
+	}
+	return nil
+}
+
+func (x *ProvisionVariable) GetOptionsSource() *ProvisionVariableSource {
+	if x != nil {
+		return x.OptionsSource
+	}
+	return nil
+}
+
+// ProvisionVariableCondition 变量的显隐联动。
+type ProvisionVariableCondition struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// variable 被引用的变量（须是 string / number / bool 类型的另一个变量）。
+	Variable string `protobuf:"bytes,1,opt,name=variable,proto3" json:"variable,omitempty"`
+	// values 被引用的变量取这些值之一（JSON 字面量）时显示；1-50 项。
+	Values        []string `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionVariableCondition) Reset() {
+	*x = ProvisionVariableCondition{}
+	mi := &file_provision_v1_template_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionVariableCondition) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionVariableCondition) ProtoMessage() {}
+
+func (x *ProvisionVariableCondition) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionVariableCondition.ProtoReflect.Descriptor instead.
+func (*ProvisionVariableCondition) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ProvisionVariableCondition) GetVariable() string {
+	if x != nil {
+		return x.Variable
+	}
+	return ""
+}
+
+func (x *ProvisionVariableCondition) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// ProvisionVariableRule 变量取值的校验规则。按变量类型只用其中一部分：字符串用 min_len / max_len / pattern，
+// 数字用 min / max，列表与映射用 min_items / max_items。
+type ProvisionVariableRule struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	MinLen int32                  `protobuf:"varint,1,opt,name=min_len,json=minLen,proto3" json:"min_len,omitempty"`
+	MaxLen int32                  `protobuf:"varint,2,opt,name=max_len,json=maxLen,proto3" json:"max_len,omitempty"`
+	// pattern 正则表达式（Go 语法），整串匹配；至多 512 字符。
+	Pattern       string   `protobuf:"bytes,3,opt,name=pattern,proto3" json:"pattern,omitempty"`
+	Min           *float64 `protobuf:"fixed64,4,opt,name=min,proto3,oneof" json:"min,omitempty"`
+	Max           *float64 `protobuf:"fixed64,5,opt,name=max,proto3,oneof" json:"max,omitempty"`
+	MinItems      int32    `protobuf:"varint,6,opt,name=min_items,json=minItems,proto3" json:"min_items,omitempty"`
+	MaxItems      int32    `protobuf:"varint,7,opt,name=max_items,json=maxItems,proto3" json:"max_items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionVariableRule) Reset() {
+	*x = ProvisionVariableRule{}
+	mi := &file_provision_v1_template_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionVariableRule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionVariableRule) ProtoMessage() {}
+
+func (x *ProvisionVariableRule) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionVariableRule.ProtoReflect.Descriptor instead.
+func (*ProvisionVariableRule) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ProvisionVariableRule) GetMinLen() int32 {
+	if x != nil {
+		return x.MinLen
+	}
+	return 0
+}
+
+func (x *ProvisionVariableRule) GetMaxLen() int32 {
+	if x != nil {
+		return x.MaxLen
+	}
+	return 0
+}
+
+func (x *ProvisionVariableRule) GetPattern() string {
+	if x != nil {
+		return x.Pattern
+	}
+	return ""
+}
+
+func (x *ProvisionVariableRule) GetMin() float64 {
+	if x != nil && x.Min != nil {
+		return *x.Min
+	}
+	return 0
+}
+
+func (x *ProvisionVariableRule) GetMax() float64 {
+	if x != nil && x.Max != nil {
+		return *x.Max
+	}
+	return 0
+}
+
+func (x *ProvisionVariableRule) GetMinItems() int32 {
+	if x != nil {
+		return x.MinItems
+	}
+	return 0
+}
+
+func (x *ProvisionVariableRule) GetMaxItems() int32 {
+	if x != nil {
+		return x.MaxItems
+	}
+	return 0
+}
+
+// ProvisionVariableSource 变量的实时候选项来源。
+type ProvisionVariableSource struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// query 查询名：zones 可用区 instance_types 实例规格 images 镜像 vpcs 专有网络 vswitches 子网 security_groups 安全组。
+	Query string `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
+	// param 查询依赖的变量名：子网与安全组依赖取值为专有网络标识的变量，规格与镜像可依赖取值为可用区的变量；
+	// 不填 = 不依赖。
+	Param         string `protobuf:"bytes,2,opt,name=param,proto3" json:"param,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionVariableSource) Reset() {
+	*x = ProvisionVariableSource{}
+	mi := &file_provision_v1_template_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionVariableSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionVariableSource) ProtoMessage() {}
+
+func (x *ProvisionVariableSource) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionVariableSource.ProtoReflect.Descriptor instead.
+func (*ProvisionVariableSource) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ProvisionVariableSource) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *ProvisionVariableSource) GetParam() string {
+	if x != nil {
+		return x.Param
+	}
+	return ""
+}
+
 // ProvisionTemplateVersion 模板版本。
 type ProvisionTemplateVersion struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -380,14 +677,25 @@ type ProvisionTemplateVersion struct {
 	// create_user 创建人用户 ID。
 	CreateUser string `protobuf:"bytes,11,opt,name=create_user,json=createUser,proto3" json:"create_user,omitempty"`
 	// run_timeout_s 这一版模板的运行最长时限（秒）；0 = 沿用平台配置 provision.run_timeout。
-	RunTimeoutS   int32 `protobuf:"varint,12,opt,name=run_timeout_s,json=runTimeoutS,proto3" json:"run_timeout_s,omitempty"`
+	RunTimeoutS int32 `protobuf:"varint,12,opt,name=run_timeout_s,json=runTimeoutS,proto3" json:"run_timeout_s,omitempty"`
+	// pricing 估价规则；不估价为空。
+	Pricing *ProvisionPricing `protobuf:"bytes,13,opt,name=pricing,proto3" json:"pricing,omitempty"`
+	// validate_status 执行器校验的结果：none 未校验 pending 校验中 passed 通过 failed 不通过。
+	ValidateStatus string `protobuf:"bytes,14,opt,name=validate_status,json=validateStatus,proto3" json:"validate_status,omitempty"`
+	// validate_time 最近一次校验结束的时间。
+	ValidateTime *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=validate_time,json=validateTime,proto3" json:"validate_time,omitempty"`
+	// validation_errors / validation_warnings 最近一次校验读到的错误与警告条数。
+	ValidationErrors   int32 `protobuf:"varint,16,opt,name=validation_errors,json=validationErrors,proto3" json:"validation_errors,omitempty"`
+	ValidationWarnings int32 `protobuf:"varint,17,opt,name=validation_warnings,json=validationWarnings,proto3" json:"validation_warnings,omitempty"`
+	// diagnostics 最近一次校验读到的诊断（错误在前）；最多 100 条。
+	Diagnostics   []*ProvisionDiagnostic `protobuf:"bytes,18,rep,name=diagnostics,proto3" json:"diagnostics,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProvisionTemplateVersion) Reset() {
 	*x = ProvisionTemplateVersion{}
-	mi := &file_provision_v1_template_proto_msgTypes[4]
+	mi := &file_provision_v1_template_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -399,7 +707,7 @@ func (x *ProvisionTemplateVersion) String() string {
 func (*ProvisionTemplateVersion) ProtoMessage() {}
 
 func (x *ProvisionTemplateVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[4]
+	mi := &file_provision_v1_template_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -412,7 +720,7 @@ func (x *ProvisionTemplateVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionTemplateVersion.ProtoReflect.Descriptor instead.
 func (*ProvisionTemplateVersion) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{4}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ProvisionTemplateVersion) GetId() string {
@@ -499,6 +807,48 @@ func (x *ProvisionTemplateVersion) GetRunTimeoutS() int32 {
 	return 0
 }
 
+func (x *ProvisionTemplateVersion) GetPricing() *ProvisionPricing {
+	if x != nil {
+		return x.Pricing
+	}
+	return nil
+}
+
+func (x *ProvisionTemplateVersion) GetValidateStatus() string {
+	if x != nil {
+		return x.ValidateStatus
+	}
+	return ""
+}
+
+func (x *ProvisionTemplateVersion) GetValidateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ValidateTime
+	}
+	return nil
+}
+
+func (x *ProvisionTemplateVersion) GetValidationErrors() int32 {
+	if x != nil {
+		return x.ValidationErrors
+	}
+	return 0
+}
+
+func (x *ProvisionTemplateVersion) GetValidationWarnings() int32 {
+	if x != nil {
+		return x.ValidationWarnings
+	}
+	return 0
+}
+
+func (x *ProvisionTemplateVersion) GetDiagnostics() []*ProvisionDiagnostic {
+	if x != nil {
+		return x.Diagnostics
+	}
+	return nil
+}
+
 // ListProvisionTemplatesRequest 分页查询模板请求。
 type ListProvisionTemplatesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -509,14 +859,20 @@ type ListProvisionTemplatesRequest struct {
 	// keyword 名称模糊匹配，可选。
 	Keyword *string `protobuf:"bytes,3,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
 	// layer 按分层筛选，可选。
-	Layer         *string `protobuf:"bytes,4,opt,name=layer,proto3,oneof" json:"layer,omitempty"`
+	Layer *string `protobuf:"bytes,4,opt,name=layer,proto3,oneof" json:"layer,omitempty"`
+	// category 按分类筛选，可选。
+	Category *string `protobuf:"bytes,5,opt,name=category,proto3,oneof" json:"category,omitempty"`
+	// builtin_only 只列平台内置的模板，可选。
+	BuiltinOnly *bool `protobuf:"varint,6,opt,name=builtin_only,json=builtinOnly,proto3,oneof" json:"builtin_only,omitempty"`
+	// enabled_only 只列启用中的模板，可选。
+	EnabledOnly   *bool `protobuf:"varint,7,opt,name=enabled_only,json=enabledOnly,proto3,oneof" json:"enabled_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListProvisionTemplatesRequest) Reset() {
 	*x = ListProvisionTemplatesRequest{}
-	mi := &file_provision_v1_template_proto_msgTypes[5]
+	mi := &file_provision_v1_template_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -528,7 +884,7 @@ func (x *ListProvisionTemplatesRequest) String() string {
 func (*ListProvisionTemplatesRequest) ProtoMessage() {}
 
 func (x *ListProvisionTemplatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[5]
+	mi := &file_provision_v1_template_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -541,7 +897,7 @@ func (x *ListProvisionTemplatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvisionTemplatesRequest.ProtoReflect.Descriptor instead.
 func (*ListProvisionTemplatesRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{5}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListProvisionTemplatesRequest) GetPage() int64 {
@@ -572,6 +928,27 @@ func (x *ListProvisionTemplatesRequest) GetLayer() string {
 	return ""
 }
 
+func (x *ListProvisionTemplatesRequest) GetCategory() string {
+	if x != nil && x.Category != nil {
+		return *x.Category
+	}
+	return ""
+}
+
+func (x *ListProvisionTemplatesRequest) GetBuiltinOnly() bool {
+	if x != nil && x.BuiltinOnly != nil {
+		return *x.BuiltinOnly
+	}
+	return false
+}
+
+func (x *ListProvisionTemplatesRequest) GetEnabledOnly() bool {
+	if x != nil && x.EnabledOnly != nil {
+		return *x.EnabledOnly
+	}
+	return false
+}
+
 // ListProvisionTemplatesResponse 分页查询模板响应。
 type ListProvisionTemplatesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -585,7 +962,7 @@ type ListProvisionTemplatesResponse struct {
 
 func (x *ListProvisionTemplatesResponse) Reset() {
 	*x = ListProvisionTemplatesResponse{}
-	mi := &file_provision_v1_template_proto_msgTypes[6]
+	mi := &file_provision_v1_template_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -597,7 +974,7 @@ func (x *ListProvisionTemplatesResponse) String() string {
 func (*ListProvisionTemplatesResponse) ProtoMessage() {}
 
 func (x *ListProvisionTemplatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[6]
+	mi := &file_provision_v1_template_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -610,7 +987,7 @@ func (x *ListProvisionTemplatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvisionTemplatesResponse.ProtoReflect.Descriptor instead.
 func (*ListProvisionTemplatesResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{6}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListProvisionTemplatesResponse) GetItems() []*ProvisionTemplate {
@@ -638,7 +1015,7 @@ type GetProvisionTemplateRequest struct {
 
 func (x *GetProvisionTemplateRequest) Reset() {
 	*x = GetProvisionTemplateRequest{}
-	mi := &file_provision_v1_template_proto_msgTypes[7]
+	mi := &file_provision_v1_template_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -650,7 +1027,7 @@ func (x *GetProvisionTemplateRequest) String() string {
 func (*GetProvisionTemplateRequest) ProtoMessage() {}
 
 func (x *GetProvisionTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[7]
+	mi := &file_provision_v1_template_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -663,7 +1040,7 @@ func (x *GetProvisionTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionTemplateRequest.ProtoReflect.Descriptor instead.
 func (*GetProvisionTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{7}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetProvisionTemplateRequest) GetId() string {
@@ -684,7 +1061,7 @@ type GetProvisionTemplateResponse struct {
 
 func (x *GetProvisionTemplateResponse) Reset() {
 	*x = GetProvisionTemplateResponse{}
-	mi := &file_provision_v1_template_proto_msgTypes[8]
+	mi := &file_provision_v1_template_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -696,7 +1073,7 @@ func (x *GetProvisionTemplateResponse) String() string {
 func (*GetProvisionTemplateResponse) ProtoMessage() {}
 
 func (x *GetProvisionTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[8]
+	mi := &file_provision_v1_template_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -709,7 +1086,7 @@ func (x *GetProvisionTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProvisionTemplateResponse.ProtoReflect.Descriptor instead.
 func (*GetProvisionTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{8}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetProvisionTemplateResponse) GetTemplate() *ProvisionTemplate {
@@ -730,7 +1107,7 @@ type CreateProvisionTemplateRequest struct {
 
 func (x *CreateProvisionTemplateRequest) Reset() {
 	*x = CreateProvisionTemplateRequest{}
-	mi := &file_provision_v1_template_proto_msgTypes[9]
+	mi := &file_provision_v1_template_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -742,7 +1119,7 @@ func (x *CreateProvisionTemplateRequest) String() string {
 func (*CreateProvisionTemplateRequest) ProtoMessage() {}
 
 func (x *CreateProvisionTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[9]
+	mi := &file_provision_v1_template_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -755,7 +1132,7 @@ func (x *CreateProvisionTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProvisionTemplateRequest.ProtoReflect.Descriptor instead.
 func (*CreateProvisionTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{9}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CreateProvisionTemplateRequest) GetSpec() *ProvisionTemplateSpec {
@@ -776,7 +1153,7 @@ type CreateProvisionTemplateResponse struct {
 
 func (x *CreateProvisionTemplateResponse) Reset() {
 	*x = CreateProvisionTemplateResponse{}
-	mi := &file_provision_v1_template_proto_msgTypes[10]
+	mi := &file_provision_v1_template_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -788,7 +1165,7 @@ func (x *CreateProvisionTemplateResponse) String() string {
 func (*CreateProvisionTemplateResponse) ProtoMessage() {}
 
 func (x *CreateProvisionTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[10]
+	mi := &file_provision_v1_template_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -801,7 +1178,7 @@ func (x *CreateProvisionTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProvisionTemplateResponse.ProtoReflect.Descriptor instead.
 func (*CreateProvisionTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{10}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreateProvisionTemplateResponse) GetTemplate() *ProvisionTemplate {
@@ -826,7 +1203,7 @@ type UpdateProvisionTemplateRequest struct {
 
 func (x *UpdateProvisionTemplateRequest) Reset() {
 	*x = UpdateProvisionTemplateRequest{}
-	mi := &file_provision_v1_template_proto_msgTypes[11]
+	mi := &file_provision_v1_template_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -838,7 +1215,7 @@ func (x *UpdateProvisionTemplateRequest) String() string {
 func (*UpdateProvisionTemplateRequest) ProtoMessage() {}
 
 func (x *UpdateProvisionTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[11]
+	mi := &file_provision_v1_template_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -851,7 +1228,7 @@ func (x *UpdateProvisionTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProvisionTemplateRequest.ProtoReflect.Descriptor instead.
 func (*UpdateProvisionTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{11}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *UpdateProvisionTemplateRequest) GetId() string {
@@ -886,7 +1263,7 @@ type UpdateProvisionTemplateResponse struct {
 
 func (x *UpdateProvisionTemplateResponse) Reset() {
 	*x = UpdateProvisionTemplateResponse{}
-	mi := &file_provision_v1_template_proto_msgTypes[12]
+	mi := &file_provision_v1_template_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -898,7 +1275,7 @@ func (x *UpdateProvisionTemplateResponse) String() string {
 func (*UpdateProvisionTemplateResponse) ProtoMessage() {}
 
 func (x *UpdateProvisionTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[12]
+	mi := &file_provision_v1_template_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -911,7 +1288,7 @@ func (x *UpdateProvisionTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProvisionTemplateResponse.ProtoReflect.Descriptor instead.
 func (*UpdateProvisionTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{12}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *UpdateProvisionTemplateResponse) GetTemplate() *ProvisionTemplate {
@@ -932,7 +1309,7 @@ type DeleteProvisionTemplateRequest struct {
 
 func (x *DeleteProvisionTemplateRequest) Reset() {
 	*x = DeleteProvisionTemplateRequest{}
-	mi := &file_provision_v1_template_proto_msgTypes[13]
+	mi := &file_provision_v1_template_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -944,7 +1321,7 @@ func (x *DeleteProvisionTemplateRequest) String() string {
 func (*DeleteProvisionTemplateRequest) ProtoMessage() {}
 
 func (x *DeleteProvisionTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[13]
+	mi := &file_provision_v1_template_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -957,7 +1334,7 @@ func (x *DeleteProvisionTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProvisionTemplateRequest.ProtoReflect.Descriptor instead.
 func (*DeleteProvisionTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{13}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DeleteProvisionTemplateRequest) GetId() string {
@@ -976,7 +1353,7 @@ type DeleteProvisionTemplateResponse struct {
 
 func (x *DeleteProvisionTemplateResponse) Reset() {
 	*x = DeleteProvisionTemplateResponse{}
-	mi := &file_provision_v1_template_proto_msgTypes[14]
+	mi := &file_provision_v1_template_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -988,7 +1365,7 @@ func (x *DeleteProvisionTemplateResponse) String() string {
 func (*DeleteProvisionTemplateResponse) ProtoMessage() {}
 
 func (x *DeleteProvisionTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[14]
+	mi := &file_provision_v1_template_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1001,7 +1378,7 @@ func (x *DeleteProvisionTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProvisionTemplateResponse.ProtoReflect.Descriptor instead.
 func (*DeleteProvisionTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{14}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{17}
 }
 
 // CreateProvisionTemplateVersionRequest 登记模板版本请求。
@@ -1025,14 +1402,16 @@ type CreateProvisionTemplateVersionRequest struct {
 	ProtectedTypes []string `protobuf:"bytes,7,rep,name=protected_types,json=protectedTypes,proto3" json:"protected_types,omitempty"`
 	// run_timeout_s 这一版模板的运行最长时限（秒）：0 = 沿用平台配置 provision.run_timeout，否则 60 到 86400。
 	// 到时节点先向执行器发中断、等收尾，不直接杀进程；临时凭据的有效期也按它申请。
-	RunTimeoutS   int32 `protobuf:"varint,8,opt,name=run_timeout_s,json=runTimeoutS,proto3" json:"run_timeout_s,omitempty"`
+	RunTimeoutS int32 `protobuf:"varint,8,opt,name=run_timeout_s,json=runTimeoutS,proto3" json:"run_timeout_s,omitempty"`
+	// pricing 估价规则，可选：登记时带上，之后可以用 SaveProvisionTemplatePricing 改。
+	Pricing       *ProvisionPricing `protobuf:"bytes,9,opt,name=pricing,proto3" json:"pricing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateProvisionTemplateVersionRequest) Reset() {
 	*x = CreateProvisionTemplateVersionRequest{}
-	mi := &file_provision_v1_template_proto_msgTypes[15]
+	mi := &file_provision_v1_template_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1044,7 +1423,7 @@ func (x *CreateProvisionTemplateVersionRequest) String() string {
 func (*CreateProvisionTemplateVersionRequest) ProtoMessage() {}
 
 func (x *CreateProvisionTemplateVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[15]
+	mi := &file_provision_v1_template_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1057,7 +1436,7 @@ func (x *CreateProvisionTemplateVersionRequest) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use CreateProvisionTemplateVersionRequest.ProtoReflect.Descriptor instead.
 func (*CreateProvisionTemplateVersionRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{15}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CreateProvisionTemplateVersionRequest) GetTemplateId() string {
@@ -1116,6 +1495,13 @@ func (x *CreateProvisionTemplateVersionRequest) GetRunTimeoutS() int32 {
 	return 0
 }
 
+func (x *CreateProvisionTemplateVersionRequest) GetPricing() *ProvisionPricing {
+	if x != nil {
+		return x.Pricing
+	}
+	return nil
+}
+
 // CreateProvisionTemplateVersionResponse 登记模板版本响应。
 type CreateProvisionTemplateVersionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1129,7 +1515,7 @@ type CreateProvisionTemplateVersionResponse struct {
 
 func (x *CreateProvisionTemplateVersionResponse) Reset() {
 	*x = CreateProvisionTemplateVersionResponse{}
-	mi := &file_provision_v1_template_proto_msgTypes[16]
+	mi := &file_provision_v1_template_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1141,7 +1527,7 @@ func (x *CreateProvisionTemplateVersionResponse) String() string {
 func (*CreateProvisionTemplateVersionResponse) ProtoMessage() {}
 
 func (x *CreateProvisionTemplateVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[16]
+	mi := &file_provision_v1_template_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1154,7 +1540,7 @@ func (x *CreateProvisionTemplateVersionResponse) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use CreateProvisionTemplateVersionResponse.ProtoReflect.Descriptor instead.
 func (*CreateProvisionTemplateVersionResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{16}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateProvisionTemplateVersionResponse) GetVersion() *ProvisionTemplateVersion {
@@ -1186,7 +1572,7 @@ type ListProvisionTemplateVersionsRequest struct {
 
 func (x *ListProvisionTemplateVersionsRequest) Reset() {
 	*x = ListProvisionTemplateVersionsRequest{}
-	mi := &file_provision_v1_template_proto_msgTypes[17]
+	mi := &file_provision_v1_template_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1198,7 +1584,7 @@ func (x *ListProvisionTemplateVersionsRequest) String() string {
 func (*ListProvisionTemplateVersionsRequest) ProtoMessage() {}
 
 func (x *ListProvisionTemplateVersionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[17]
+	mi := &file_provision_v1_template_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1211,7 +1597,7 @@ func (x *ListProvisionTemplateVersionsRequest) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ListProvisionTemplateVersionsRequest.ProtoReflect.Descriptor instead.
 func (*ListProvisionTemplateVersionsRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{17}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListProvisionTemplateVersionsRequest) GetTemplateId() string {
@@ -1248,7 +1634,7 @@ type ListProvisionTemplateVersionsResponse struct {
 
 func (x *ListProvisionTemplateVersionsResponse) Reset() {
 	*x = ListProvisionTemplateVersionsResponse{}
-	mi := &file_provision_v1_template_proto_msgTypes[18]
+	mi := &file_provision_v1_template_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1260,7 +1646,7 @@ func (x *ListProvisionTemplateVersionsResponse) String() string {
 func (*ListProvisionTemplateVersionsResponse) ProtoMessage() {}
 
 func (x *ListProvisionTemplateVersionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[18]
+	mi := &file_provision_v1_template_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1273,7 +1659,7 @@ func (x *ListProvisionTemplateVersionsResponse) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use ListProvisionTemplateVersionsResponse.ProtoReflect.Descriptor instead.
 func (*ListProvisionTemplateVersionsResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{18}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListProvisionTemplateVersionsResponse) GetItems() []*ProvisionTemplateVersion {
@@ -1301,7 +1687,7 @@ type GetProvisionTemplateVersionRequest struct {
 
 func (x *GetProvisionTemplateVersionRequest) Reset() {
 	*x = GetProvisionTemplateVersionRequest{}
-	mi := &file_provision_v1_template_proto_msgTypes[19]
+	mi := &file_provision_v1_template_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1313,7 +1699,7 @@ func (x *GetProvisionTemplateVersionRequest) String() string {
 func (*GetProvisionTemplateVersionRequest) ProtoMessage() {}
 
 func (x *GetProvisionTemplateVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[19]
+	mi := &file_provision_v1_template_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1326,7 +1712,7 @@ func (x *GetProvisionTemplateVersionRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetProvisionTemplateVersionRequest.ProtoReflect.Descriptor instead.
 func (*GetProvisionTemplateVersionRequest) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{19}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetProvisionTemplateVersionRequest) GetId() string {
@@ -1349,7 +1735,7 @@ type GetProvisionTemplateVersionResponse struct {
 
 func (x *GetProvisionTemplateVersionResponse) Reset() {
 	*x = GetProvisionTemplateVersionResponse{}
-	mi := &file_provision_v1_template_proto_msgTypes[20]
+	mi := &file_provision_v1_template_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1361,7 +1747,7 @@ func (x *GetProvisionTemplateVersionResponse) String() string {
 func (*GetProvisionTemplateVersionResponse) ProtoMessage() {}
 
 func (x *GetProvisionTemplateVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[20]
+	mi := &file_provision_v1_template_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1374,7 +1760,7 @@ func (x *GetProvisionTemplateVersionResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetProvisionTemplateVersionResponse.ProtoReflect.Descriptor instead.
 func (*GetProvisionTemplateVersionResponse) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{20}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetProvisionTemplateVersionResponse) GetVersion() *ProvisionTemplateVersion {
@@ -1409,7 +1795,7 @@ type ProvisionTemplateWarning struct {
 
 func (x *ProvisionTemplateWarning) Reset() {
 	*x = ProvisionTemplateWarning{}
-	mi := &file_provision_v1_template_proto_msgTypes[21]
+	mi := &file_provision_v1_template_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1421,7 +1807,7 @@ func (x *ProvisionTemplateWarning) String() string {
 func (*ProvisionTemplateWarning) ProtoMessage() {}
 
 func (x *ProvisionTemplateWarning) ProtoReflect() protoreflect.Message {
-	mi := &file_provision_v1_template_proto_msgTypes[21]
+	mi := &file_provision_v1_template_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1434,7 +1820,7 @@ func (x *ProvisionTemplateWarning) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionTemplateWarning.ProtoReflect.Descriptor instead.
 func (*ProvisionTemplateWarning) Descriptor() ([]byte, []int) {
-	return file_provision_v1_template_proto_rawDescGZIP(), []int{21}
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ProvisionTemplateWarning) GetCode() string {
@@ -1465,16 +1851,777 @@ func (x *ProvisionTemplateWarning) GetFile() string {
 	return ""
 }
 
+// ProvisionPricing 模板版本的估价规则：对计划里的资源按「资源地址前缀 + 属性取值」查月费用。价格由模板的维护者
+// 维护，随版本留痕；平台不去调各云的定价接口。
+type ProvisionPricing struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// currency 币种（ISO 4217，三个大写字母，如 CNY）。
+	Currency string `protobuf:"bytes,1,opt,name=currency,proto3" json:"currency,omitempty"`
+	// items 估价规则，至多 200 条。
+	Items         []*ProvisionPriceItem `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionPricing) Reset() {
+	*x = ProvisionPricing{}
+	mi := &file_provision_v1_template_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionPricing) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionPricing) ProtoMessage() {}
+
+func (x *ProvisionPricing) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionPricing.ProtoReflect.Descriptor instead.
+func (*ProvisionPricing) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ProvisionPricing) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *ProvisionPricing) GetItems() []*ProvisionPriceItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// ProvisionPriceItem 一条估价规则。
+type ProvisionPriceItem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// resource 资源地址前缀（不带下标）：alicloud_instance. 匹配这个类型的全部资源，alicloud_instance.web 只匹配它。
+	Resource string `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
+	// attribute 按这个顶层属性的取值查价（如 instance_type）；不填 = 不分取值，一律按 monthly。
+	Attribute string `protobuf:"bytes,2,opt,name=attribute,proto3" json:"attribute,omitempty"`
+	// prices 属性取值 → 月费用（十进制字符串，至多两位小数），至多 500 项。
+	Prices map[string]string `protobuf:"bytes,3,rep,name=prices,proto3" json:"prices,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// monthly 不分取值时的月费用。
+	Monthly string `protobuf:"bytes,4,opt,name=monthly,proto3" json:"monthly,omitempty"`
+	// label 说明（页面上显示），可选。
+	Label         string `protobuf:"bytes,5,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionPriceItem) Reset() {
+	*x = ProvisionPriceItem{}
+	mi := &file_provision_v1_template_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionPriceItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionPriceItem) ProtoMessage() {}
+
+func (x *ProvisionPriceItem) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionPriceItem.ProtoReflect.Descriptor instead.
+func (*ProvisionPriceItem) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ProvisionPriceItem) GetResource() string {
+	if x != nil {
+		return x.Resource
+	}
+	return ""
+}
+
+func (x *ProvisionPriceItem) GetAttribute() string {
+	if x != nil {
+		return x.Attribute
+	}
+	return ""
+}
+
+func (x *ProvisionPriceItem) GetPrices() map[string]string {
+	if x != nil {
+		return x.Prices
+	}
+	return nil
+}
+
+func (x *ProvisionPriceItem) GetMonthly() string {
+	if x != nil {
+		return x.Monthly
+	}
+	return ""
+}
+
+func (x *ProvisionPriceItem) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+// ProvisionDiagnostic 执行器校验的一条诊断。
+type ProvisionDiagnostic struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// severity error 或 warning。
+	Severity string `protobuf:"bytes,1,opt,name=severity,proto3" json:"severity,omitempty"`
+	// summary 摘要。
+	Summary string `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	// detail 详情。
+	Detail string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	// file / line / column 所在的模板文件与位置。
+	File          string `protobuf:"bytes,4,opt,name=file,proto3" json:"file,omitempty"`
+	Line          int32  `protobuf:"varint,5,opt,name=line,proto3" json:"line,omitempty"`
+	Column        int32  `protobuf:"varint,6,opt,name=column,proto3" json:"column,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionDiagnostic) Reset() {
+	*x = ProvisionDiagnostic{}
+	mi := &file_provision_v1_template_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionDiagnostic) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionDiagnostic) ProtoMessage() {}
+
+func (x *ProvisionDiagnostic) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionDiagnostic.ProtoReflect.Descriptor instead.
+func (*ProvisionDiagnostic) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ProvisionDiagnostic) GetSeverity() string {
+	if x != nil {
+		return x.Severity
+	}
+	return ""
+}
+
+func (x *ProvisionDiagnostic) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *ProvisionDiagnostic) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *ProvisionDiagnostic) GetFile() string {
+	if x != nil {
+		return x.File
+	}
+	return ""
+}
+
+func (x *ProvisionDiagnostic) GetLine() int32 {
+	if x != nil {
+		return x.Line
+	}
+	return 0
+}
+
+func (x *ProvisionDiagnostic) GetColumn() int32 {
+	if x != nil {
+		return x.Column
+	}
+	return 0
+}
+
+// ListProvisionTemplateCatalogRequest 服务目录请求。
+type ListProvisionTemplateCatalogRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// category 按类别筛选，可选。
+	Category *string `protobuf:"bytes,1,opt,name=category,proto3,oneof" json:"category,omitempty"`
+	// layer 按分层筛选，可选。
+	Layer *string `protobuf:"bytes,2,opt,name=layer,proto3,oneof" json:"layer,omitempty"`
+	// keyword 按名称 / 说明的关键字筛选，可选。
+	Keyword *string `protobuf:"bytes,3,opt,name=keyword,proto3,oneof" json:"keyword,omitempty"`
+	// builtin_only 只列平台内置的模板，可选。
+	BuiltinOnly   *bool `protobuf:"varint,4,opt,name=builtin_only,json=builtinOnly,proto3,oneof" json:"builtin_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProvisionTemplateCatalogRequest) Reset() {
+	*x = ListProvisionTemplateCatalogRequest{}
+	mi := &file_provision_v1_template_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProvisionTemplateCatalogRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProvisionTemplateCatalogRequest) ProtoMessage() {}
+
+func (x *ListProvisionTemplateCatalogRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProvisionTemplateCatalogRequest.ProtoReflect.Descriptor instead.
+func (*ListProvisionTemplateCatalogRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ListProvisionTemplateCatalogRequest) GetCategory() string {
+	if x != nil && x.Category != nil {
+		return *x.Category
+	}
+	return ""
+}
+
+func (x *ListProvisionTemplateCatalogRequest) GetLayer() string {
+	if x != nil && x.Layer != nil {
+		return *x.Layer
+	}
+	return ""
+}
+
+func (x *ListProvisionTemplateCatalogRequest) GetKeyword() string {
+	if x != nil && x.Keyword != nil {
+		return *x.Keyword
+	}
+	return ""
+}
+
+func (x *ListProvisionTemplateCatalogRequest) GetBuiltinOnly() bool {
+	if x != nil && x.BuiltinOnly != nil {
+		return *x.BuiltinOnly
+	}
+	return false
+}
+
+// ListProvisionTemplateCatalogResponse 服务目录响应：至多 200 个。
+type ListProvisionTemplateCatalogResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*ProvisionTemplate   `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProvisionTemplateCatalogResponse) Reset() {
+	*x = ListProvisionTemplateCatalogResponse{}
+	mi := &file_provision_v1_template_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProvisionTemplateCatalogResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProvisionTemplateCatalogResponse) ProtoMessage() {}
+
+func (x *ListProvisionTemplateCatalogResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProvisionTemplateCatalogResponse.ProtoReflect.Descriptor instead.
+func (*ListProvisionTemplateCatalogResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ListProvisionTemplateCatalogResponse) GetItems() []*ProvisionTemplate {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// ValidateProvisionTemplateVersionRequest 重新校验模板版本请求。
+type ValidateProvisionTemplateVersionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 版本唯一标识。
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ValidateProvisionTemplateVersionRequest) Reset() {
+	*x = ValidateProvisionTemplateVersionRequest{}
+	mi := &file_provision_v1_template_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ValidateProvisionTemplateVersionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ValidateProvisionTemplateVersionRequest) ProtoMessage() {}
+
+func (x *ValidateProvisionTemplateVersionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ValidateProvisionTemplateVersionRequest.ProtoReflect.Descriptor instead.
+func (*ValidateProvisionTemplateVersionRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ValidateProvisionTemplateVersionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// ValidateProvisionTemplateVersionResponse 重新校验模板版本响应：校验已发起，结果稍后写回版本。
+type ValidateProvisionTemplateVersionResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// version 模板版本（校验中）。
+	Version       *ProvisionTemplateVersion `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ValidateProvisionTemplateVersionResponse) Reset() {
+	*x = ValidateProvisionTemplateVersionResponse{}
+	mi := &file_provision_v1_template_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ValidateProvisionTemplateVersionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ValidateProvisionTemplateVersionResponse) ProtoMessage() {}
+
+func (x *ValidateProvisionTemplateVersionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ValidateProvisionTemplateVersionResponse.ProtoReflect.Descriptor instead.
+func (*ValidateProvisionTemplateVersionResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ValidateProvisionTemplateVersionResponse) GetVersion() *ProvisionTemplateVersion {
+	if x != nil {
+		return x.Version
+	}
+	return nil
+}
+
+// SaveProvisionTemplatePricingRequest 改估价规则请求。
+type SaveProvisionTemplatePricingRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 版本唯一标识。
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// pricing 新的估价规则；不传或没有规则 = 取消估价。
+	Pricing       *ProvisionPricing `protobuf:"bytes,2,opt,name=pricing,proto3" json:"pricing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveProvisionTemplatePricingRequest) Reset() {
+	*x = SaveProvisionTemplatePricingRequest{}
+	mi := &file_provision_v1_template_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveProvisionTemplatePricingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveProvisionTemplatePricingRequest) ProtoMessage() {}
+
+func (x *SaveProvisionTemplatePricingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveProvisionTemplatePricingRequest.ProtoReflect.Descriptor instead.
+func (*SaveProvisionTemplatePricingRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *SaveProvisionTemplatePricingRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SaveProvisionTemplatePricingRequest) GetPricing() *ProvisionPricing {
+	if x != nil {
+		return x.Pricing
+	}
+	return nil
+}
+
+// SaveProvisionTemplatePricingResponse 改估价规则响应。
+type SaveProvisionTemplatePricingResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// version 模板版本。
+	Version       *ProvisionTemplateVersion `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveProvisionTemplatePricingResponse) Reset() {
+	*x = SaveProvisionTemplatePricingResponse{}
+	mi := &file_provision_v1_template_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveProvisionTemplatePricingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveProvisionTemplatePricingResponse) ProtoMessage() {}
+
+func (x *SaveProvisionTemplatePricingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveProvisionTemplatePricingResponse.ProtoReflect.Descriptor instead.
+func (*SaveProvisionTemplatePricingResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *SaveProvisionTemplatePricingResponse) GetVersion() *ProvisionTemplateVersion {
+	if x != nil {
+		return x.Version
+	}
+	return nil
+}
+
+// ListProvisionVariableOptionsRequest 变量的实时候选项请求。
+type ListProvisionVariableOptionsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// version_id 模板版本。
+	VersionId string `protobuf:"bytes,1,opt,name=version_id,json=versionId,proto3" json:"version_id,omitempty"`
+	// variable 变量名（它的 options_source 决定查什么）。
+	Variable string `protobuf:"bytes,2,opt,name=variable,proto3" json:"variable,omitempty"`
+	// account_id 云账号（用它的只读凭据查）；新建栈之前从表单当前选的账号取。传了 stack_id 时可以不传（以栈的为准），
+	// 否则必填（空则 400 PROVISION_INVALID_ARGUMENT）。
+	AccountId string `protobuf:"bytes,3,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// region 地域；不填用云账号下已有栈的地域（只有一个时），否则必须给。传了 stack_id 时不看它。
+	Region *string `protobuf:"bytes,4,opt,name=region,proto3,oneof" json:"region,omitempty"`
+	// values 查询依赖的变量取值：变量名 → JSON 字面量（vpc / zone）。
+	Values map[string]string `protobuf:"bytes,5,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// stack_id 改已有的栈时传：以栈的云账号与地域为准（请求里的 account_id / region 不看），栈须够档位改。
+	StackId *string `protobuf:"bytes,6,opt,name=stack_id,json=stackId,proto3,oneof" json:"stack_id,omitempty"`
+	// project_id 新建栈时表单当前选的归属项目（不归属项目时不传）；传了 stack_id 时不看它。
+	ProjectId *string `protobuf:"bytes,7,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"`
+	// production 新建栈时表单当前选的是否生产环境；传了 stack_id 时不看它。
+	Production    bool `protobuf:"varint,8,opt,name=production,proto3" json:"production,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProvisionVariableOptionsRequest) Reset() {
+	*x = ListProvisionVariableOptionsRequest{}
+	mi := &file_provision_v1_template_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProvisionVariableOptionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProvisionVariableOptionsRequest) ProtoMessage() {}
+
+func (x *ListProvisionVariableOptionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProvisionVariableOptionsRequest.ProtoReflect.Descriptor instead.
+func (*ListProvisionVariableOptionsRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ListProvisionVariableOptionsRequest) GetVersionId() string {
+	if x != nil {
+		return x.VersionId
+	}
+	return ""
+}
+
+func (x *ListProvisionVariableOptionsRequest) GetVariable() string {
+	if x != nil {
+		return x.Variable
+	}
+	return ""
+}
+
+func (x *ListProvisionVariableOptionsRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ListProvisionVariableOptionsRequest) GetRegion() string {
+	if x != nil && x.Region != nil {
+		return *x.Region
+	}
+	return ""
+}
+
+func (x *ListProvisionVariableOptionsRequest) GetValues() map[string]string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *ListProvisionVariableOptionsRequest) GetStackId() string {
+	if x != nil && x.StackId != nil {
+		return *x.StackId
+	}
+	return ""
+}
+
+func (x *ListProvisionVariableOptionsRequest) GetProjectId() string {
+	if x != nil && x.ProjectId != nil {
+		return *x.ProjectId
+	}
+	return ""
+}
+
+func (x *ListProvisionVariableOptionsRequest) GetProduction() bool {
+	if x != nil {
+		return x.Production
+	}
+	return false
+}
+
+// ListProvisionVariableOptionsResponse 变量的实时候选项响应。
+type ListProvisionVariableOptionsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items 候选项，至多 2000 个。
+	Items         []*ProvisionOptionItem `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProvisionVariableOptionsResponse) Reset() {
+	*x = ListProvisionVariableOptionsResponse{}
+	mi := &file_provision_v1_template_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProvisionVariableOptionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProvisionVariableOptionsResponse) ProtoMessage() {}
+
+func (x *ListProvisionVariableOptionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProvisionVariableOptionsResponse.ProtoReflect.Descriptor instead.
+func (*ListProvisionVariableOptionsResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ListProvisionVariableOptionsResponse) GetItems() []*ProvisionOptionItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// ProvisionOptionItem 一个候选项。
+type ProvisionOptionItem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// value 写进变量的取值。
+	Value string `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
+	// label 显示名。
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// detail 补充说明（规格的核数与内存、镜像的系统……）。
+	Detail        string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionOptionItem) Reset() {
+	*x = ProvisionOptionItem{}
+	mi := &file_provision_v1_template_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionOptionItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionOptionItem) ProtoMessage() {}
+
+func (x *ProvisionOptionItem) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_template_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionOptionItem.ProtoReflect.Descriptor instead.
+func (*ProvisionOptionItem) Descriptor() ([]byte, []int) {
+	return file_provision_v1_template_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ProvisionOptionItem) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *ProvisionOptionItem) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *ProvisionOptionItem) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
 var File_provision_v1_template_proto protoreflect.FileDescriptor
 
 const file_provision_v1_template_proto_rawDesc = "" +
 	"\n" +
-	"\x1bprovision/v1/template.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xba\x01\n" +
+	"\x1bprovision/v1/template.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xc4\x02\n" +
 	"\x15ProvisionTemplateSpec\x12\x1d\n" +
 	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04name\x12<\n" +
 	"\x05layer\x18\x02 \x01(\tB&\xbaH#r!R\x00R\anetworkR\x04dataR\acomputeR\x05otherR\x05layer\x12*\n" +
 	"\vdescription\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\vdescription\x12\x18\n" +
-	"\aenabled\x18\x04 \x01(\bR\aenabled\"\xf0\x01\n" +
+	"\aenabled\x18\x04 \x01(\bR\aenabled\x12V\n" +
+	"\bcategory\x18\x05 \x01(\tB:\xbaH7r5R\x00R\acomputeR\bdatabaseR\anetworkR\astorageR\x05cacheR\x05otherR\bcategory\x120\n" +
+	"\vapply_roles\x18\x06 \x03(\tB\x0f\xbaH\f\x92\x01\t\x102\"\x05r\x03\xb0\x01\x01R\n" +
+	"applyRoles\"\xfe\x02\n" +
 	"\x11ProvisionTemplate\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x127\n" +
 	"\x04spec\x18\x02 \x01(\v2#.provision.v1.ProvisionTemplateSpecR\x04spec\x12\x18\n" +
@@ -1482,11 +2629,15 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"[\n" +
+	"updateTime\x12\x18\n" +
+	"\abuiltin\x18\x06 \x01(\bR\abuiltin\x12*\n" +
+	"\x11latest_version_id\x18\a \x01(\tR\x0flatestVersionId\x12!\n" +
+	"\flatest_label\x18\b \x01(\tR\vlatestLabel\x12#\n" +
+	"\rversion_count\x18\t \x01(\x05R\fversionCount\"[\n" +
 	"\x17ProvisionVariableOption\x12\x1e\n" +
 	"\x05label\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x05label\x12 \n" +
 	"\x05value\x18\x02 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\bR\x05value\"\x92\x03\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\bR\x05value\"\xfb\x04\n" +
 	"\x11ProvisionVariable\x121\n" +
 	"\x04name\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,63}$R\x04name\x12:\n" +
 	"\x04type\x18\x02 \x01(\tB&\xbaH#r!R\x06stringR\x06numberR\x04boolR\x04listR\x03mapR\x04type\x12\x1e\n" +
@@ -1496,7 +2647,32 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\tsensitive\x18\x06 \x01(\bR\tsensitive\x12\x1c\n" +
 	"\timmutable\x18\a \x01(\bR\timmutable\x12-\n" +
 	"\rdefault_value\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\x80@R\fdefaultValue\x12I\n" +
-	"\aoptions\x18\t \x03(\v2%.provision.v1.ProvisionVariableOptionB\b\xbaH\x05\x92\x01\x02\x10dR\aoptions\"\xa3\x04\n" +
+	"\aoptions\x18\t \x03(\v2%.provision.v1.ProvisionVariableOptionB\b\xbaH\x05\x92\x01\x02\x10dR\aoptions\x12\x1d\n" +
+	"\x05group\x18\n" +
+	" \x01(\tB\a\xbaH\x04r\x02\x18@R\x05group\x12A\n" +
+	"\ashow_if\x18\v \x01(\v2(.provision.v1.ProvisionVariableConditionR\x06showIf\x127\n" +
+	"\x04rule\x18\f \x01(\v2#.provision.v1.ProvisionVariableRuleR\x04rule\x12L\n" +
+	"\x0eoptions_source\x18\r \x01(\v2%.provision.v1.ProvisionVariableSourceR\roptionsSource\"\x84\x01\n" +
+	"\x1aProvisionVariableCondition\x129\n" +
+	"\bvariable\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,63}$R\bvariable\x12+\n" +
+	"\x06values\x18\x02 \x03(\tB\x13\xbaH\x10\x92\x01\r\b\x01\x102\"\ar\x05\x10\x01\x18\x80\bR\x06values\"\x95\x02\n" +
+	"\x15ProvisionVariableRule\x12#\n" +
+	"\amin_len\x18\x01 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\x80 (\x00R\x06minLen\x12#\n" +
+	"\amax_len\x18\x02 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\x80 (\x00R\x06maxLen\x12\"\n" +
+	"\apattern\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\apattern\x12\x15\n" +
+	"\x03min\x18\x04 \x01(\x01H\x00R\x03min\x88\x01\x01\x12\x15\n" +
+	"\x03max\x18\x05 \x01(\x01H\x01R\x03max\x88\x01\x01\x12'\n" +
+	"\tmin_items\x18\x06 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\xe8\a(\x00R\bminItems\x12'\n" +
+	"\tmax_items\x18\a \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\xe8\a(\x00R\bmaxItemsB\x06\n" +
+	"\x04_minB\x06\n" +
+	"\x04_max\"\xaf\x01\n" +
+	"\x17ProvisionVariableSource\x12\\\n" +
+	"\x05query\x18\x01 \x01(\tBF\xbaHCrAR\x05zonesR\x0einstance_typesR\x06imagesR\x04vpcsR\tvswitchesR\x0fsecurity_groupsR\x05query\x126\n" +
+	"\x05param\x18\x02 \x01(\tB \xbaH\x1dr\x1b2\x19^$|^[a-z][a-z0-9_]{0,63}$R\x05param\"\xea\x06\n" +
 	"\x18ProvisionTemplateVersion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vtemplate_id\x18\x02 \x01(\tR\n" +
@@ -1513,19 +2689,31 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"createTime\x12\x1f\n" +
 	"\vcreate_user\x18\v \x01(\tR\n" +
 	"createUser\x12\"\n" +
-	"\rrun_timeout_s\x18\f \x01(\x05R\vrunTimeoutS\x1a8\n" +
+	"\rrun_timeout_s\x18\f \x01(\x05R\vrunTimeoutS\x128\n" +
+	"\apricing\x18\r \x01(\v2\x1e.provision.v1.ProvisionPricingR\apricing\x12'\n" +
+	"\x0fvalidate_status\x18\x0e \x01(\tR\x0evalidateStatus\x12?\n" +
+	"\rvalidate_time\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\fvalidateTime\x12+\n" +
+	"\x11validation_errors\x18\x10 \x01(\x05R\x10validationErrors\x12/\n" +
+	"\x13validation_warnings\x18\x11 \x01(\x05R\x12validationWarnings\x12C\n" +
+	"\vdiagnostics\x18\x12 \x03(\v2!.provision.v1.ProvisionDiagnosticR\vdiagnostics\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe3\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbd\x03\n" +
 	"\x1dListProvisionTemplatesRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\bpageSize\x12&\n" +
 	"\akeyword\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\akeyword\x88\x01\x01\x12?\n" +
-	"\x05layer\x18\x04 \x01(\tB$\xbaH!r\x1fR\anetworkR\x04dataR\acomputeR\x05otherH\x01R\x05layer\x88\x01\x01B\n" +
+	"\x05layer\x18\x04 \x01(\tB$\xbaH!r\x1fR\anetworkR\x04dataR\acomputeR\x05otherH\x01R\x05layer\x88\x01\x01\x12Y\n" +
+	"\bcategory\x18\x05 \x01(\tB8\xbaH5r3R\acomputeR\bdatabaseR\anetworkR\astorageR\x05cacheR\x05otherH\x02R\bcategory\x88\x01\x01\x12&\n" +
+	"\fbuiltin_only\x18\x06 \x01(\bH\x03R\vbuiltinOnly\x88\x01\x01\x12&\n" +
+	"\fenabled_only\x18\a \x01(\bH\x04R\venabledOnly\x88\x01\x01B\n" +
 	"\n" +
 	"\b_keywordB\b\n" +
-	"\x06_layer\"m\n" +
+	"\x06_layerB\v\n" +
+	"\t_categoryB\x0f\n" +
+	"\r_builtin_onlyB\x0f\n" +
+	"\r_enabled_only\"m\n" +
 	"\x1eListProvisionTemplatesResponse\x125\n" +
 	"\x05items\x18\x01 \x03(\v2\x1f.provision.v1.ProvisionTemplateR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"7\n" +
@@ -1545,7 +2733,7 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\btemplate\x18\x01 \x01(\v2\x1f.provision.v1.ProvisionTemplateR\btemplate\":\n" +
 	"\x1eDeleteProvisionTemplateRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"!\n" +
-	"\x1fDeleteProvisionTemplateResponse\"\xf3\x04\n" +
+	"\x1fDeleteProvisionTemplateResponse\"\xad\x05\n" +
 	"%CreateProvisionTemplateVersionRequest\x12)\n" +
 	"\vtemplate_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\n" +
 	"templateId\x12>\n" +
@@ -1555,7 +2743,8 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\tvariables\x18\x05 \x03(\v2\x1f.provision.v1.ProvisionVariableB\b\xbaH\x05\x92\x01\x02\x10dR\tvariables\x12Q\n" +
 	"\tproviders\x18\x06 \x03(\tB3\xbaH0\x92\x01-\b\x01\x10\x14\"'r%2#^[a-z0-9.-]+/[a-z0-9-]+/[a-z0-9-]+$R\tproviders\x12N\n" +
 	"\x0fprotected_types\x18\a \x03(\tB%\xbaH\"\x92\x01\x1f\x10d\"\x1br\x192\x17^[a-z][a-z0-9_]{1,127}$R\x0eprotectedTypes\x12/\n" +
-	"\rrun_timeout_s\x18\b \x01(\x05B\v\xbaH\b\x1a\x06\x18\x80\xa3\x05(\x00R\vrunTimeoutS\x1a8\n" +
+	"\rrun_timeout_s\x18\b \x01(\x05B\v\xbaH\b\x1a\x06\x18\x80\xa3\x05(\x00R\vrunTimeoutS\x128\n" +
+	"\apricing\x18\t \x01(\v2\x1e.provision.v1.ProvisionPricingR\apricing\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -1580,7 +2769,75 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x12\n" +
-	"\x04file\x18\x04 \x01(\tR\x04file2\xcb\x0e\n" +
+	"\x04file\x18\x04 \x01(\tR\x04file\"\x84\x01\n" +
+	"\x10ProvisionPricing\x12-\n" +
+	"\bcurrency\x18\x01 \x01(\tB\x11\xbaH\x0er\f2\n" +
+	"^[A-Z]{3}$R\bcurrency\x12A\n" +
+	"\x05items\x18\x02 \x03(\v2 .provision.v1.ProvisionPriceItemB\t\xbaH\x06\x92\x01\x03\x10\xc8\x01R\x05items\"\xb2\x02\n" +
+	"\x12ProvisionPriceItem\x12&\n" +
+	"\bresource\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\bresource\x12&\n" +
+	"\tattribute\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\tattribute\x12O\n" +
+	"\x06prices\x18\x03 \x03(\v2,.provision.v1.ProvisionPriceItem.PricesEntryB\t\xbaH\x06\x9a\x01\x03\x10\xf4\x03R\x06prices\x12!\n" +
+	"\amonthly\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18 R\amonthly\x12\x1d\n" +
+	"\x05label\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18@R\x05label\x1a9\n" +
+	"\vPricesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa3\x01\n" +
+	"\x13ProvisionDiagnostic\x12\x1a\n" +
+	"\bseverity\x18\x01 \x01(\tR\bseverity\x12\x18\n" +
+	"\asummary\x18\x02 \x01(\tR\asummary\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x12\n" +
+	"\x04file\x18\x04 \x01(\tR\x04file\x12\x12\n" +
+	"\x04line\x18\x05 \x01(\x05R\x04line\x12\x16\n" +
+	"\x06column\x18\x06 \x01(\x05R\x06column\"\xc5\x02\n" +
+	"#ListProvisionTemplateCatalogRequest\x12Y\n" +
+	"\bcategory\x18\x01 \x01(\tB8\xbaH5r3R\acomputeR\bdatabaseR\anetworkR\astorageR\x05cacheR\x05otherH\x00R\bcategory\x88\x01\x01\x12?\n" +
+	"\x05layer\x18\x02 \x01(\tB$\xbaH!r\x1fR\anetworkR\x04dataR\acomputeR\x05otherH\x01R\x05layer\x88\x01\x01\x12&\n" +
+	"\akeyword\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@H\x02R\akeyword\x88\x01\x01\x12&\n" +
+	"\fbuiltin_only\x18\x04 \x01(\bH\x03R\vbuiltinOnly\x88\x01\x01B\v\n" +
+	"\t_categoryB\b\n" +
+	"\x06_layerB\n" +
+	"\n" +
+	"\b_keywordB\x0f\n" +
+	"\r_builtin_only\"]\n" +
+	"$ListProvisionTemplateCatalogResponse\x125\n" +
+	"\x05items\x18\x01 \x03(\v2\x1f.provision.v1.ProvisionTemplateR\x05items\"C\n" +
+	"'ValidateProvisionTemplateVersionRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"l\n" +
+	"(ValidateProvisionTemplateVersionResponse\x12@\n" +
+	"\aversion\x18\x01 \x01(\v2&.provision.v1.ProvisionTemplateVersionR\aversion\"y\n" +
+	"#SaveProvisionTemplatePricingRequest\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x128\n" +
+	"\apricing\x18\x02 \x01(\v2\x1e.provision.v1.ProvisionPricingR\apricing\"h\n" +
+	"$SaveProvisionTemplatePricingResponse\x12@\n" +
+	"\aversion\x18\x01 \x01(\v2&.provision.v1.ProvisionTemplateVersionR\aversion\"\x96\x04\n" +
+	"#ListProvisionVariableOptionsRequest\x12'\n" +
+	"\n" +
+	"version_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\tversionId\x129\n" +
+	"\bvariable\x18\x02 \x01(\tB\x1d\xbaH\x1ar\x182\x16^[a-z][a-z0-9_]{0,63}$R\bvariable\x12*\n" +
+	"\n" +
+	"account_id\x18\x03 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\taccountId\x12$\n" +
+	"\x06region\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@H\x00R\x06region\x88\x01\x01\x12_\n" +
+	"\x06values\x18\x05 \x03(\v2=.provision.v1.ListProvisionVariableOptionsRequest.ValuesEntryB\b\xbaH\x05\x9a\x01\x02\x10\x14R\x06values\x12(\n" +
+	"\bstack_id\x18\x06 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x01R\astackId\x88\x01\x01\x12,\n" +
+	"\n" +
+	"project_id\x18\a \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x02R\tprojectId\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"production\x18\b \x01(\bR\n" +
+	"production\x1a9\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\t\n" +
+	"\a_regionB\v\n" +
+	"\t_stack_idB\r\n" +
+	"\v_project_id\"_\n" +
+	"$ListProvisionVariableOptionsResponse\x127\n" +
+	"\x05items\x18\x01 \x03(\v2!.provision.v1.ProvisionOptionItemR\x05items\"Y\n" +
+	"\x13ProvisionOptionItem\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail2\xdb\x16\n" +
 	"\x18ProvisionTemplateService\x12\xc8\x01\n" +
 	"\x16ListProvisionTemplates\x12+.provision.v1.ListProvisionTemplatesRequest\x1a,.provision.v1.ListProvisionTemplatesResponse\"S\xc2\xf3\x18\x12查询资源模板\xca\xf3\x18\x17provision.template.list\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/provision/template\x12\xc6\x01\n" +
 	"\x14GetProvisionTemplate\x12).provision.v1.GetProvisionTemplateRequest\x1a*.provision.v1.GetProvisionTemplateResponse\"W\xc2\xf3\x18\x12查看资源模板\xca\xf3\x18\x16provision.template.get\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/provision/template/{id}\x12\xd4\x01\n" +
@@ -1589,7 +2846,11 @@ const file_provision_v1_template_proto_rawDesc = "" +
 	"\x17DeleteProvisionTemplate\x12,.provision.v1.DeleteProvisionTemplateRequest\x1a-.provision.v1.DeleteProvisionTemplateResponse\"^\xc2\xf3\x18\x12删除资源模板\xca\xf3\x18\x19provision.template.delete\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02!*\x1f/api/v1/provision/template/{id}\x12\x95\x02\n" +
 	"\x1eCreateProvisionTemplateVersion\x123.provision.v1.CreateProvisionTemplateVersionRequest\x1a4.provision.v1.CreateProvisionTemplateVersionResponse\"\x87\x01\xc2\xf3\x18\x18登记资源模板版本\xca\xf3\x18!provision.template.create_version\xd0\xf3\x18\x01\x88\xf4\x18\x80\x80\x80\x02\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/provision/template/{template_id}/version\x12\x82\x02\n" +
 	"\x1dListProvisionTemplateVersions\x122.provision.v1.ListProvisionTemplateVersionsRequest\x1a3.provision.v1.ListProvisionTemplateVersionsResponse\"x\xc2\xf3\x18\x18查询资源模板版本\xca\xf3\x18 provision.template.list_versions\x82\xd3\xe4\x93\x022\x120/api/v1/provision/template/{template_id}/version\x12\xf1\x01\n" +
-	"\x1bGetProvisionTemplateVersion\x120.provision.v1.GetProvisionTemplateVersionRequest\x1a1.provision.v1.GetProvisionTemplateVersionResponse\"m\xc2\xf3\x18\x18查看资源模板版本\xca\xf3\x18\x1eprovision.template.get_version\x82\xd3\xe4\x93\x02)\x12'/api/v1/provision/template-version/{id}B=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
+	"\x1bGetProvisionTemplateVersion\x120.provision.v1.GetProvisionTemplateVersionRequest\x1a1.provision.v1.GetProvisionTemplateVersionResponse\"m\xc2\xf3\x18\x18查看资源模板版本\xca\xf3\x18\x1eprovision.template.get_version\x82\xd3\xe4\x93\x02)\x12'/api/v1/provision/template-version/{id}\x12\xe5\x01\n" +
+	"\x1cListProvisionTemplateCatalog\x121.provision.v1.ListProvisionTemplateCatalogRequest\x1a2.provision.v1.ListProvisionTemplateCatalogResponse\"^\xc2\xf3\x18\x12查询服务目录\xca\xf3\x18\x1aprovision.template.catalog\x82\xd3\xe4\x93\x02$\x12\"/api/v1/provision/template-catalog\x12\x8a\x02\n" +
+	" ValidateProvisionTemplateVersion\x125.provision.v1.ValidateProvisionTemplateVersionRequest\x1a6.provision.v1.ValidateProvisionTemplateVersionResponse\"w\xc2\xf3\x18\x18校验资源模板版本\xca\xf3\x18\x1bprovision.template.validate\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x022\"0/api/v1/provision/template-version/{id}/validate\x12\x8f\x02\n" +
+	"\x1cSaveProvisionTemplatePricing\x121.provision.v1.SaveProvisionTemplatePricingRequest\x1a2.provision.v1.SaveProvisionTemplatePricingResponse\"\x87\x01\xc2\xf3\x18'修改资源模板版本的估价规则\xca\xf3\x18\x1aprovision.template.pricing\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x024:\x01*\x1a//api/v1/provision/template-version/{id}/pricing\x12\x86\x02\n" +
+	"\x1cListProvisionVariableOptions\x121.provision.v1.ListProvisionVariableOptionsRequest\x1a2.provision.v1.ListProvisionVariableOptionsResponse\"\x7f\xc2\xf3\x18\x1e查询变量的实时候选项\xca\xf3\x18\x1aprovision.template.options\x82\xd3\xe4\x93\x029\x127/api/v1/provision/template-version/{version_id}/optionsB=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
 
 var (
 	file_provision_v1_template_proto_rawDescOnce sync.Once
@@ -1603,76 +2864,116 @@ func file_provision_v1_template_proto_rawDescGZIP() []byte {
 	return file_provision_v1_template_proto_rawDescData
 }
 
-var file_provision_v1_template_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_provision_v1_template_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_provision_v1_template_proto_goTypes = []any{
-	(*ProvisionTemplateSpec)(nil),                  // 0: provision.v1.ProvisionTemplateSpec
-	(*ProvisionTemplate)(nil),                      // 1: provision.v1.ProvisionTemplate
-	(*ProvisionVariableOption)(nil),                // 2: provision.v1.ProvisionVariableOption
-	(*ProvisionVariable)(nil),                      // 3: provision.v1.ProvisionVariable
-	(*ProvisionTemplateVersion)(nil),               // 4: provision.v1.ProvisionTemplateVersion
-	(*ListProvisionTemplatesRequest)(nil),          // 5: provision.v1.ListProvisionTemplatesRequest
-	(*ListProvisionTemplatesResponse)(nil),         // 6: provision.v1.ListProvisionTemplatesResponse
-	(*GetProvisionTemplateRequest)(nil),            // 7: provision.v1.GetProvisionTemplateRequest
-	(*GetProvisionTemplateResponse)(nil),           // 8: provision.v1.GetProvisionTemplateResponse
-	(*CreateProvisionTemplateRequest)(nil),         // 9: provision.v1.CreateProvisionTemplateRequest
-	(*CreateProvisionTemplateResponse)(nil),        // 10: provision.v1.CreateProvisionTemplateResponse
-	(*UpdateProvisionTemplateRequest)(nil),         // 11: provision.v1.UpdateProvisionTemplateRequest
-	(*UpdateProvisionTemplateResponse)(nil),        // 12: provision.v1.UpdateProvisionTemplateResponse
-	(*DeleteProvisionTemplateRequest)(nil),         // 13: provision.v1.DeleteProvisionTemplateRequest
-	(*DeleteProvisionTemplateResponse)(nil),        // 14: provision.v1.DeleteProvisionTemplateResponse
-	(*CreateProvisionTemplateVersionRequest)(nil),  // 15: provision.v1.CreateProvisionTemplateVersionRequest
-	(*CreateProvisionTemplateVersionResponse)(nil), // 16: provision.v1.CreateProvisionTemplateVersionResponse
-	(*ListProvisionTemplateVersionsRequest)(nil),   // 17: provision.v1.ListProvisionTemplateVersionsRequest
-	(*ListProvisionTemplateVersionsResponse)(nil),  // 18: provision.v1.ListProvisionTemplateVersionsResponse
-	(*GetProvisionTemplateVersionRequest)(nil),     // 19: provision.v1.GetProvisionTemplateVersionRequest
-	(*GetProvisionTemplateVersionResponse)(nil),    // 20: provision.v1.GetProvisionTemplateVersionResponse
-	(*ProvisionTemplateWarning)(nil),               // 21: provision.v1.ProvisionTemplateWarning
-	nil,                                            // 22: provision.v1.ProvisionTemplateVersion.FilesEntry
-	nil,                                            // 23: provision.v1.CreateProvisionTemplateVersionRequest.FilesEntry
-	(*timestamppb.Timestamp)(nil),                  // 24: google.protobuf.Timestamp
+	(*ProvisionTemplateSpec)(nil),                    // 0: provision.v1.ProvisionTemplateSpec
+	(*ProvisionTemplate)(nil),                        // 1: provision.v1.ProvisionTemplate
+	(*ProvisionVariableOption)(nil),                  // 2: provision.v1.ProvisionVariableOption
+	(*ProvisionVariable)(nil),                        // 3: provision.v1.ProvisionVariable
+	(*ProvisionVariableCondition)(nil),               // 4: provision.v1.ProvisionVariableCondition
+	(*ProvisionVariableRule)(nil),                    // 5: provision.v1.ProvisionVariableRule
+	(*ProvisionVariableSource)(nil),                  // 6: provision.v1.ProvisionVariableSource
+	(*ProvisionTemplateVersion)(nil),                 // 7: provision.v1.ProvisionTemplateVersion
+	(*ListProvisionTemplatesRequest)(nil),            // 8: provision.v1.ListProvisionTemplatesRequest
+	(*ListProvisionTemplatesResponse)(nil),           // 9: provision.v1.ListProvisionTemplatesResponse
+	(*GetProvisionTemplateRequest)(nil),              // 10: provision.v1.GetProvisionTemplateRequest
+	(*GetProvisionTemplateResponse)(nil),             // 11: provision.v1.GetProvisionTemplateResponse
+	(*CreateProvisionTemplateRequest)(nil),           // 12: provision.v1.CreateProvisionTemplateRequest
+	(*CreateProvisionTemplateResponse)(nil),          // 13: provision.v1.CreateProvisionTemplateResponse
+	(*UpdateProvisionTemplateRequest)(nil),           // 14: provision.v1.UpdateProvisionTemplateRequest
+	(*UpdateProvisionTemplateResponse)(nil),          // 15: provision.v1.UpdateProvisionTemplateResponse
+	(*DeleteProvisionTemplateRequest)(nil),           // 16: provision.v1.DeleteProvisionTemplateRequest
+	(*DeleteProvisionTemplateResponse)(nil),          // 17: provision.v1.DeleteProvisionTemplateResponse
+	(*CreateProvisionTemplateVersionRequest)(nil),    // 18: provision.v1.CreateProvisionTemplateVersionRequest
+	(*CreateProvisionTemplateVersionResponse)(nil),   // 19: provision.v1.CreateProvisionTemplateVersionResponse
+	(*ListProvisionTemplateVersionsRequest)(nil),     // 20: provision.v1.ListProvisionTemplateVersionsRequest
+	(*ListProvisionTemplateVersionsResponse)(nil),    // 21: provision.v1.ListProvisionTemplateVersionsResponse
+	(*GetProvisionTemplateVersionRequest)(nil),       // 22: provision.v1.GetProvisionTemplateVersionRequest
+	(*GetProvisionTemplateVersionResponse)(nil),      // 23: provision.v1.GetProvisionTemplateVersionResponse
+	(*ProvisionTemplateWarning)(nil),                 // 24: provision.v1.ProvisionTemplateWarning
+	(*ProvisionPricing)(nil),                         // 25: provision.v1.ProvisionPricing
+	(*ProvisionPriceItem)(nil),                       // 26: provision.v1.ProvisionPriceItem
+	(*ProvisionDiagnostic)(nil),                      // 27: provision.v1.ProvisionDiagnostic
+	(*ListProvisionTemplateCatalogRequest)(nil),      // 28: provision.v1.ListProvisionTemplateCatalogRequest
+	(*ListProvisionTemplateCatalogResponse)(nil),     // 29: provision.v1.ListProvisionTemplateCatalogResponse
+	(*ValidateProvisionTemplateVersionRequest)(nil),  // 30: provision.v1.ValidateProvisionTemplateVersionRequest
+	(*ValidateProvisionTemplateVersionResponse)(nil), // 31: provision.v1.ValidateProvisionTemplateVersionResponse
+	(*SaveProvisionTemplatePricingRequest)(nil),      // 32: provision.v1.SaveProvisionTemplatePricingRequest
+	(*SaveProvisionTemplatePricingResponse)(nil),     // 33: provision.v1.SaveProvisionTemplatePricingResponse
+	(*ListProvisionVariableOptionsRequest)(nil),      // 34: provision.v1.ListProvisionVariableOptionsRequest
+	(*ListProvisionVariableOptionsResponse)(nil),     // 35: provision.v1.ListProvisionVariableOptionsResponse
+	(*ProvisionOptionItem)(nil),                      // 36: provision.v1.ProvisionOptionItem
+	nil,                                              // 37: provision.v1.ProvisionTemplateVersion.FilesEntry
+	nil,                                              // 38: provision.v1.CreateProvisionTemplateVersionRequest.FilesEntry
+	nil,                                              // 39: provision.v1.ProvisionPriceItem.PricesEntry
+	nil,                                              // 40: provision.v1.ListProvisionVariableOptionsRequest.ValuesEntry
+	(*timestamppb.Timestamp)(nil),                    // 41: google.protobuf.Timestamp
 }
 var file_provision_v1_template_proto_depIdxs = []int32{
 	0,  // 0: provision.v1.ProvisionTemplate.spec:type_name -> provision.v1.ProvisionTemplateSpec
-	24, // 1: provision.v1.ProvisionTemplate.create_time:type_name -> google.protobuf.Timestamp
-	24, // 2: provision.v1.ProvisionTemplate.update_time:type_name -> google.protobuf.Timestamp
+	41, // 1: provision.v1.ProvisionTemplate.create_time:type_name -> google.protobuf.Timestamp
+	41, // 2: provision.v1.ProvisionTemplate.update_time:type_name -> google.protobuf.Timestamp
 	2,  // 3: provision.v1.ProvisionVariable.options:type_name -> provision.v1.ProvisionVariableOption
-	22, // 4: provision.v1.ProvisionTemplateVersion.files:type_name -> provision.v1.ProvisionTemplateVersion.FilesEntry
-	3,  // 5: provision.v1.ProvisionTemplateVersion.variables:type_name -> provision.v1.ProvisionVariable
-	24, // 6: provision.v1.ProvisionTemplateVersion.create_time:type_name -> google.protobuf.Timestamp
-	1,  // 7: provision.v1.ListProvisionTemplatesResponse.items:type_name -> provision.v1.ProvisionTemplate
-	1,  // 8: provision.v1.GetProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
-	0,  // 9: provision.v1.CreateProvisionTemplateRequest.spec:type_name -> provision.v1.ProvisionTemplateSpec
-	1,  // 10: provision.v1.CreateProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
-	0,  // 11: provision.v1.UpdateProvisionTemplateRequest.spec:type_name -> provision.v1.ProvisionTemplateSpec
-	1,  // 12: provision.v1.UpdateProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
-	23, // 13: provision.v1.CreateProvisionTemplateVersionRequest.files:type_name -> provision.v1.CreateProvisionTemplateVersionRequest.FilesEntry
-	3,  // 14: provision.v1.CreateProvisionTemplateVersionRequest.variables:type_name -> provision.v1.ProvisionVariable
-	4,  // 15: provision.v1.CreateProvisionTemplateVersionResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
-	21, // 16: provision.v1.CreateProvisionTemplateVersionResponse.warnings:type_name -> provision.v1.ProvisionTemplateWarning
-	4,  // 17: provision.v1.ListProvisionTemplateVersionsResponse.items:type_name -> provision.v1.ProvisionTemplateVersion
-	4,  // 18: provision.v1.GetProvisionTemplateVersionResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
-	21, // 19: provision.v1.GetProvisionTemplateVersionResponse.warnings:type_name -> provision.v1.ProvisionTemplateWarning
-	5,  // 20: provision.v1.ProvisionTemplateService.ListProvisionTemplates:input_type -> provision.v1.ListProvisionTemplatesRequest
-	7,  // 21: provision.v1.ProvisionTemplateService.GetProvisionTemplate:input_type -> provision.v1.GetProvisionTemplateRequest
-	9,  // 22: provision.v1.ProvisionTemplateService.CreateProvisionTemplate:input_type -> provision.v1.CreateProvisionTemplateRequest
-	11, // 23: provision.v1.ProvisionTemplateService.UpdateProvisionTemplate:input_type -> provision.v1.UpdateProvisionTemplateRequest
-	13, // 24: provision.v1.ProvisionTemplateService.DeleteProvisionTemplate:input_type -> provision.v1.DeleteProvisionTemplateRequest
-	15, // 25: provision.v1.ProvisionTemplateService.CreateProvisionTemplateVersion:input_type -> provision.v1.CreateProvisionTemplateVersionRequest
-	17, // 26: provision.v1.ProvisionTemplateService.ListProvisionTemplateVersions:input_type -> provision.v1.ListProvisionTemplateVersionsRequest
-	19, // 27: provision.v1.ProvisionTemplateService.GetProvisionTemplateVersion:input_type -> provision.v1.GetProvisionTemplateVersionRequest
-	6,  // 28: provision.v1.ProvisionTemplateService.ListProvisionTemplates:output_type -> provision.v1.ListProvisionTemplatesResponse
-	8,  // 29: provision.v1.ProvisionTemplateService.GetProvisionTemplate:output_type -> provision.v1.GetProvisionTemplateResponse
-	10, // 30: provision.v1.ProvisionTemplateService.CreateProvisionTemplate:output_type -> provision.v1.CreateProvisionTemplateResponse
-	12, // 31: provision.v1.ProvisionTemplateService.UpdateProvisionTemplate:output_type -> provision.v1.UpdateProvisionTemplateResponse
-	14, // 32: provision.v1.ProvisionTemplateService.DeleteProvisionTemplate:output_type -> provision.v1.DeleteProvisionTemplateResponse
-	16, // 33: provision.v1.ProvisionTemplateService.CreateProvisionTemplateVersion:output_type -> provision.v1.CreateProvisionTemplateVersionResponse
-	18, // 34: provision.v1.ProvisionTemplateService.ListProvisionTemplateVersions:output_type -> provision.v1.ListProvisionTemplateVersionsResponse
-	20, // 35: provision.v1.ProvisionTemplateService.GetProvisionTemplateVersion:output_type -> provision.v1.GetProvisionTemplateVersionResponse
-	28, // [28:36] is the sub-list for method output_type
-	20, // [20:28] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	4,  // 4: provision.v1.ProvisionVariable.show_if:type_name -> provision.v1.ProvisionVariableCondition
+	5,  // 5: provision.v1.ProvisionVariable.rule:type_name -> provision.v1.ProvisionVariableRule
+	6,  // 6: provision.v1.ProvisionVariable.options_source:type_name -> provision.v1.ProvisionVariableSource
+	37, // 7: provision.v1.ProvisionTemplateVersion.files:type_name -> provision.v1.ProvisionTemplateVersion.FilesEntry
+	3,  // 8: provision.v1.ProvisionTemplateVersion.variables:type_name -> provision.v1.ProvisionVariable
+	41, // 9: provision.v1.ProvisionTemplateVersion.create_time:type_name -> google.protobuf.Timestamp
+	25, // 10: provision.v1.ProvisionTemplateVersion.pricing:type_name -> provision.v1.ProvisionPricing
+	41, // 11: provision.v1.ProvisionTemplateVersion.validate_time:type_name -> google.protobuf.Timestamp
+	27, // 12: provision.v1.ProvisionTemplateVersion.diagnostics:type_name -> provision.v1.ProvisionDiagnostic
+	1,  // 13: provision.v1.ListProvisionTemplatesResponse.items:type_name -> provision.v1.ProvisionTemplate
+	1,  // 14: provision.v1.GetProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
+	0,  // 15: provision.v1.CreateProvisionTemplateRequest.spec:type_name -> provision.v1.ProvisionTemplateSpec
+	1,  // 16: provision.v1.CreateProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
+	0,  // 17: provision.v1.UpdateProvisionTemplateRequest.spec:type_name -> provision.v1.ProvisionTemplateSpec
+	1,  // 18: provision.v1.UpdateProvisionTemplateResponse.template:type_name -> provision.v1.ProvisionTemplate
+	38, // 19: provision.v1.CreateProvisionTemplateVersionRequest.files:type_name -> provision.v1.CreateProvisionTemplateVersionRequest.FilesEntry
+	3,  // 20: provision.v1.CreateProvisionTemplateVersionRequest.variables:type_name -> provision.v1.ProvisionVariable
+	25, // 21: provision.v1.CreateProvisionTemplateVersionRequest.pricing:type_name -> provision.v1.ProvisionPricing
+	7,  // 22: provision.v1.CreateProvisionTemplateVersionResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
+	24, // 23: provision.v1.CreateProvisionTemplateVersionResponse.warnings:type_name -> provision.v1.ProvisionTemplateWarning
+	7,  // 24: provision.v1.ListProvisionTemplateVersionsResponse.items:type_name -> provision.v1.ProvisionTemplateVersion
+	7,  // 25: provision.v1.GetProvisionTemplateVersionResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
+	24, // 26: provision.v1.GetProvisionTemplateVersionResponse.warnings:type_name -> provision.v1.ProvisionTemplateWarning
+	26, // 27: provision.v1.ProvisionPricing.items:type_name -> provision.v1.ProvisionPriceItem
+	39, // 28: provision.v1.ProvisionPriceItem.prices:type_name -> provision.v1.ProvisionPriceItem.PricesEntry
+	1,  // 29: provision.v1.ListProvisionTemplateCatalogResponse.items:type_name -> provision.v1.ProvisionTemplate
+	7,  // 30: provision.v1.ValidateProvisionTemplateVersionResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
+	25, // 31: provision.v1.SaveProvisionTemplatePricingRequest.pricing:type_name -> provision.v1.ProvisionPricing
+	7,  // 32: provision.v1.SaveProvisionTemplatePricingResponse.version:type_name -> provision.v1.ProvisionTemplateVersion
+	40, // 33: provision.v1.ListProvisionVariableOptionsRequest.values:type_name -> provision.v1.ListProvisionVariableOptionsRequest.ValuesEntry
+	36, // 34: provision.v1.ListProvisionVariableOptionsResponse.items:type_name -> provision.v1.ProvisionOptionItem
+	8,  // 35: provision.v1.ProvisionTemplateService.ListProvisionTemplates:input_type -> provision.v1.ListProvisionTemplatesRequest
+	10, // 36: provision.v1.ProvisionTemplateService.GetProvisionTemplate:input_type -> provision.v1.GetProvisionTemplateRequest
+	12, // 37: provision.v1.ProvisionTemplateService.CreateProvisionTemplate:input_type -> provision.v1.CreateProvisionTemplateRequest
+	14, // 38: provision.v1.ProvisionTemplateService.UpdateProvisionTemplate:input_type -> provision.v1.UpdateProvisionTemplateRequest
+	16, // 39: provision.v1.ProvisionTemplateService.DeleteProvisionTemplate:input_type -> provision.v1.DeleteProvisionTemplateRequest
+	18, // 40: provision.v1.ProvisionTemplateService.CreateProvisionTemplateVersion:input_type -> provision.v1.CreateProvisionTemplateVersionRequest
+	20, // 41: provision.v1.ProvisionTemplateService.ListProvisionTemplateVersions:input_type -> provision.v1.ListProvisionTemplateVersionsRequest
+	22, // 42: provision.v1.ProvisionTemplateService.GetProvisionTemplateVersion:input_type -> provision.v1.GetProvisionTemplateVersionRequest
+	28, // 43: provision.v1.ProvisionTemplateService.ListProvisionTemplateCatalog:input_type -> provision.v1.ListProvisionTemplateCatalogRequest
+	30, // 44: provision.v1.ProvisionTemplateService.ValidateProvisionTemplateVersion:input_type -> provision.v1.ValidateProvisionTemplateVersionRequest
+	32, // 45: provision.v1.ProvisionTemplateService.SaveProvisionTemplatePricing:input_type -> provision.v1.SaveProvisionTemplatePricingRequest
+	34, // 46: provision.v1.ProvisionTemplateService.ListProvisionVariableOptions:input_type -> provision.v1.ListProvisionVariableOptionsRequest
+	9,  // 47: provision.v1.ProvisionTemplateService.ListProvisionTemplates:output_type -> provision.v1.ListProvisionTemplatesResponse
+	11, // 48: provision.v1.ProvisionTemplateService.GetProvisionTemplate:output_type -> provision.v1.GetProvisionTemplateResponse
+	13, // 49: provision.v1.ProvisionTemplateService.CreateProvisionTemplate:output_type -> provision.v1.CreateProvisionTemplateResponse
+	15, // 50: provision.v1.ProvisionTemplateService.UpdateProvisionTemplate:output_type -> provision.v1.UpdateProvisionTemplateResponse
+	17, // 51: provision.v1.ProvisionTemplateService.DeleteProvisionTemplate:output_type -> provision.v1.DeleteProvisionTemplateResponse
+	19, // 52: provision.v1.ProvisionTemplateService.CreateProvisionTemplateVersion:output_type -> provision.v1.CreateProvisionTemplateVersionResponse
+	21, // 53: provision.v1.ProvisionTemplateService.ListProvisionTemplateVersions:output_type -> provision.v1.ListProvisionTemplateVersionsResponse
+	23, // 54: provision.v1.ProvisionTemplateService.GetProvisionTemplateVersion:output_type -> provision.v1.GetProvisionTemplateVersionResponse
+	29, // 55: provision.v1.ProvisionTemplateService.ListProvisionTemplateCatalog:output_type -> provision.v1.ListProvisionTemplateCatalogResponse
+	31, // 56: provision.v1.ProvisionTemplateService.ValidateProvisionTemplateVersion:output_type -> provision.v1.ValidateProvisionTemplateVersionResponse
+	33, // 57: provision.v1.ProvisionTemplateService.SaveProvisionTemplatePricing:output_type -> provision.v1.SaveProvisionTemplatePricingResponse
+	35, // 58: provision.v1.ProvisionTemplateService.ListProvisionVariableOptions:output_type -> provision.v1.ListProvisionVariableOptionsResponse
+	47, // [47:59] is the sub-list for method output_type
+	35, // [35:47] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_template_proto_init() }
@@ -1681,13 +2982,16 @@ func file_provision_v1_template_proto_init() {
 		return
 	}
 	file_provision_v1_template_proto_msgTypes[5].OneofWrappers = []any{}
+	file_provision_v1_template_proto_msgTypes[8].OneofWrappers = []any{}
+	file_provision_v1_template_proto_msgTypes[28].OneofWrappers = []any{}
+	file_provision_v1_template_proto_msgTypes[34].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_template_proto_rawDesc), len(file_provision_v1_template_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

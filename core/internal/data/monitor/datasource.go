@@ -198,6 +198,50 @@ func datasourceWriteErr(err error, what string) error {
 }
 
 // Create implements biz.DatasourceRepo.
+// EnsureSelfMonitor implements biz.DatasourceRepo：固定主键的幂等 INSERT，只在真正插入的那次 bump 配置
+// 版本（已存在 / 软删过 / 名称被同名占用时不写）。is_default 只在没有别的缺省数据源时为真，不抢占用户
+// 自己设的缺省（uk_monitor_datasource_default 是部分唯一索引）。
+func (r *datasourceRepo) EnsureSelfMonitor(ctx context.Context, d *biz.Datasource) (bool, error) {
+	var created bool
+	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
+		// 先加配置锁再插：is_default 的「没有别的缺省才设缺省」与用户并发新建 / 改缺省串行化（同 Create）。
+		if err := lockCfg(ctx, tx, mc.CfgDatasource); err != nil {
+			return err
+		}
+		var err error
+		if created, err = insertSelfMonitor(ctx, tx, d); err != nil {
+			return err
+		}
+		if !created {
+			return nil
+		}
+		return bumpCfg(ctx, tx, mc.CfgDatasource)
+	})
+	if dbx.IsUniqueViolation(err, "uk_monitor_datasource_name") {
+		// 名称被用户自建的同名数据源占用：按已存在跳过，不算错误。
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("ensure self monitor datasource: %w", err)
+	}
+	return created, nil
+}
+
+// insertSelfMonitor 插入内置数据源行；主键冲突（含软删行）返回 created=false。
+func insertSelfMonitor(ctx context.Context, tx pgx.Tx, d *biz.Datasource) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`INSERT INTO monitor_datasource (id, name, type, url, auth_type, username, headers, timeout_ms,
+		   tls_skip_verify, remote_write_url, description, is_default, enabled)
+		 VALUES ($1, $2, $3, $4, $5, '', '{}', $6, false, '', $7,
+		   NOT EXISTS (SELECT 1 FROM monitor_datasource WHERE is_default AND delete_time IS NULL), $8)
+		 ON CONFLICT (id) DO NOTHING`,
+		d.ID, d.Name, d.Type, d.URL, d.AuthType, d.TimeoutMS, d.Description, d.Enabled)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 func (r *datasourceRepo) Create(ctx context.Context, d *biz.Datasource, sealed []byte, actor string) error {
 	headers, err := encodeHeaders(d.Headers)
 	if err != nil {

@@ -13,11 +13,14 @@ import (
 
 // AccountService 实现 ProvisionAccountServiceHTTPServer。
 type AccountService struct {
-	uc *biz.AccountUsecase
+	uc    *biz.AccountUsecase
+	plane *biz.PlaneUsecase
 }
 
 // NewAccountService new an AccountService.
-func NewAccountService(uc *biz.AccountUsecase) *AccountService { return &AccountService{uc: uc} }
+func NewAccountService(uc *biz.AccountUsecase, plane *biz.PlaneUsecase) *AccountService {
+	return &AccountService{uc: uc, plane: plane}
+}
 
 // toAccountInput 新建 / 编辑云账号的入参。write_fenceable 不读：迁移 0186 起「写凭据可围栏」由签发配置
 // （write_sts）是否为空推导，请求里的取值只是旧版本的遗留。
@@ -236,4 +239,22 @@ func (s *RunnerService) DeleteProvisionRunner(ctx context.Context, req *v1.Delet
 		return nil, err
 	}
 	return &v1.DeleteProvisionRunnerResponse{}, nil
+}
+
+// toProtoCredentialCheck 一组凭据的检查结果 → 响应。
+func toProtoCredentialCheck(c pc.CredentialCheck) *v1.ProvisionCredentialCheck {
+	return &v1.ProvisionCredentialCheck{Status: c.Status, AccountId: c.AccountID, Principal: c.Principal, Message: c.Message}
+}
+
+// VerifyProvisionAccount implements proto ProvisionAccountService/VerifyProvisionAccount.
+func (s *AccountService) VerifyProvisionAccount(ctx context.Context, req *v1.VerifyProvisionAccountRequest) (*v1.VerifyProvisionAccountResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.plane.VerifyAccount(ctx, userID, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.VerifyProvisionAccountResponse{Read: toProtoCredentialCheck(res.Read), Write: toProtoCredentialCheck(res.Write)}, nil
 }

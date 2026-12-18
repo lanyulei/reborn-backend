@@ -4,6 +4,7 @@ package provision.v1;
 
 import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
+import "google/api/httpbody.proto";
 import "google/protobuf/timestamp.proto";
 import "system/v1/annotations.proto";
 
@@ -140,6 +141,114 @@ service ProvisionStackService {
     option (google.api.http) = {get: "/api/v1/provision/project"};
     option (system.v1.title) = "查询可归属的交付项目";
   }
+  // ListProvisionStateOps 栈的状态操作清单（存量资源导入、移出而不销毁）：待处理的会随下一次变更计划带上。
+  rpc ListProvisionStateOps(ListProvisionStateOpsRequest) returns (ListProvisionStateOpsResponse) {
+    option (system.v1.perm) = "provision.stack.list_state_ops";
+    option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/state-op"};
+    option (system.v1.title) = "查询资源栈的状态操作";
+  }
+  // ImportProvisionResource 登记导入一个云上已有的资源（随下一次变更计划带上；执行后进状态，不改云上资源）。
+  // 资源须在模板的根模块里已声明、不在状态里、不属于别的栈。
+  rpc ImportProvisionResource(ImportProvisionResourceRequest) returns (ImportProvisionResourceResponse) {
+    option (system.v1.perm) = "provision.stack.import";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/state-op/import"
+      body: "*"
+    };
+    option (system.v1.title) = "导入存量资源";
+  }
+  // ForgetProvisionResource 登记把一个资源移出状态而不销毁（随下一次变更计划带上）。模板里必须已不再声明它；
+  // 须原样输入栈名称确认。移出后平台不再管这个资源。
+  rpc ForgetProvisionResource(ForgetProvisionResourceRequest) returns (ForgetProvisionResourceResponse) {
+    option (system.v1.perm) = "provision.stack.forget";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/state-op/forget"
+      body: "*"
+    };
+    option (system.v1.title) = "移出资源（不销毁）";
+  }
+  // DeleteProvisionStateOp 删除一条还没进计划的状态操作；已进计划、已完成的留作记录。
+  rpc DeleteProvisionStateOp(DeleteProvisionStateOpRequest) returns (DeleteProvisionStateOpResponse) {
+    option (system.v1.perm) = "provision.stack.delete_state_op";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {delete: "/api/v1/provision/stack/{stack_id}/state-op/{id}"};
+    option (system.v1.title) = "删除资源栈的状态操作";
+  }
+  // ImportProvisionOrphan 从疑似孤儿资源的漂移项「导入到状态」。按用户的导出频控（provision.export_rate_per_hour）。
+  rpc ImportProvisionOrphan(ImportProvisionOrphanRequest) returns (ImportProvisionOrphanResponse) {
+    option (system.v1.perm) = "provision.stack.import_orphan";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {post: "/api/v1/provision/stack/{stack_id}/state-op/import/{drift_id}"};
+    option (system.v1.title) = "把孤儿资源导入状态";
+  }
+  // ExportProvisionStackState 导出栈（迁出平台用）：状态文件、模块文件、非敏感变量取值与说明打成 tar.gz；
+  // 敏感变量的取值不导出。状态里有敏感值：单独授权、记变更记录，并按用户限次。
+  rpc ExportProvisionStackState(ExportProvisionStackStateRequest) returns (google.api.HttpBody) {
+    option (system.v1.perm) = "provision.stack.export_state";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {get: "/api/v1/provision/stack/{stack_id}/export"};
+    option (system.v1.title) = "导出资源栈";
+  }
+  // InspectProvisionStackState 预检一份要迁入的状态文件：解析并列出资源、核对归属（不写入）。
+  rpc InspectProvisionStackState(InspectProvisionStackStateRequest) returns (InspectProvisionStackStateResponse) {
+    option (system.v1.perm) = "provision.stack.inspect_state";
+    option (system.v1.no_tool) = true;
+    option (system.v1.body_limit_bytes) = 46137344;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/state:inspect"
+      body: "*"
+    };
+    option (system.v1.title) = "预检状态文件";
+  }
+  // ImportProvisionStackState 迁入：把状态文件写成栈的第 1 个状态版本（栈须是没有状态的空栈），随后平台自动
+  // 做一次只读核对与确认计划。状态里已属于别的栈的资源整份拒绝。
+  rpc ImportProvisionStackState(ImportProvisionStackStateRequest) returns (ImportProvisionStackStateResponse) {
+    option (system.v1.perm) = "provision.stack.import_state";
+    option (system.v1.no_tool) = true;
+    option (system.v1.body_limit_bytes) = 46137344;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/state"
+      body: "*"
+    };
+    option (system.v1.title) = "迁入状态文件";
+  }
+  // ListProvisionTransfers 栈的拆分 / 合并记录（源栈或目标栈可见的），新的在前。
+  rpc ListProvisionTransfers(ListProvisionTransfersRequest) returns (ListProvisionTransfersResponse) {
+    option (system.v1.perm) = "provision.stack.list_transfers";
+    option (google.api.http) = {get: "/api/v1/provision/transfer"};
+    option (system.v1.title) = "查询栈迁移";
+  }
+  // GetProvisionTransfer 查看一次迁移。
+  rpc GetProvisionTransfer(GetProvisionTransferRequest) returns (GetProvisionTransferResponse) {
+    option (system.v1.perm) = "provision.stack.get_transfer";
+    option (google.api.http) = {get: "/api/v1/provision/transfer/{id}"};
+    option (system.v1.title) = "查看栈迁移";
+  }
+  // CreateProvisionTransfer 把一组资源从源栈迁到目标栈：先在目标栈导入并确认无差异，再从源栈移出并确认无差异；
+  // 中途失败两个栈都进入「需要核对」。进行中两个栈不接受迁移之外的操作。生产环境的栈要更高一级的审批权限。
+  rpc CreateProvisionTransfer(CreateProvisionTransferRequest) returns (CreateProvisionTransferResponse) {
+    option (system.v1.perm) = "provision.stack.transfer";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/transfer"
+      body: "*"
+    };
+    option (system.v1.title) = "拆分 / 合并资源栈";
+  }
+  // AbortProvisionTransfer 人工终止一次进行中的迁移：作废迁移引出的、还没执行的计划，两个栈进入「需要核对」。
+  // 任一栈还有在途的运行时返回 409 PROVISION_STACK_BUSY（等它结束或先停止该运行）；迁移已结束返回 409
+  // PROVISION_STACK_STATE。权限口径与发起迁移相同。属于收尾操作：三期开关关闭时仍然可用。
+  rpc AbortProvisionTransfer(AbortProvisionTransferRequest) returns (AbortProvisionTransferResponse) {
+    option (system.v1.perm) = "provision.stack.abort_transfer";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/transfer/{id}/abort"
+      body: "*"
+    };
+    option (system.v1.title) = "终止栈迁移";
+  }
 }
 
 // ProvisionReference 一条跨栈引用：本栈的一个变量取自下层栈的一个输出。
@@ -265,6 +374,14 @@ message ProvisionStack {
   // inventory_linked 云账号是否关联了资源管理的云采集源；没关联时栈的资源由资源编排以推送型采集源登记（只有标识、
   // 类型、地域）。仅 GetProvisionStack 返回。
   bool inventory_linked = 33;
+  // detached_time 迁出平台的时间：非空 = 栈内资源已全部移出状态、仍留在云上由平台之外接管（状态为 destroyed）。
+  google.protobuf.Timestamp detached_time = 34;
+  // transfer 进行中的拆分 / 合并；没有为空。仅 GetProvisionStack 返回。
+  ProvisionTransfer transfer = 35;
+  // has_state_ops 栈上有未了结的状态操作（待处理 / 已进计划 / 失败）。
+  bool has_state_ops = 36;
+  // ticket_id 由工单创建的栈：工单 ID；其余为空。
+  string ticket_id = 37;
 }
 
 // ListProvisionStacksRequest 分页查询栈请求。
@@ -773,4 +890,257 @@ message ProvisionProject {
   string id = 1;
   // name 交付项目名称。
   string name = 2;
+}
+
+// ProvisionStateOp 一条状态操作：导入一个云上已有的资源，或把一个资源移出状态而不销毁。
+message ProvisionStateOp {
+  string id = 1;
+  // kind import / forget。
+  string kind = 2;
+  // address 资源在栈里的地址。
+  string address = 3;
+  // resource_type 资源类型（导入时登记的）。
+  string resource_type = 4;
+  // external_id 云上标识（导入时）。
+  string external_id = 5;
+  // source 来源：manual 人在栈上登记 orphan 从疑似孤儿资源导入 transfer 栈迁移。
+  string source = 6;
+  // status pending 待处理 planned 已进计划 done 已完成 failed 失败 cancelled 已取消。
+  string status = 7;
+  string plan_id = 8;
+  string drift_id = 9;
+  // fail_reason 失败原因（status = failed）。
+  string fail_reason = 10;
+  string note = 11;
+  string create_user = 12;
+  google.protobuf.Timestamp create_time = 13;
+}
+
+// ListProvisionStateOpsRequest 查询栈的状态操作清单。
+message ListProvisionStateOpsRequest {
+  // stack_id 资源栈。
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // open 只列未了结的（待处理、已进计划、失败）。
+  optional bool open = 2;
+}
+
+// ListProvisionStateOpsResponse 查询栈的状态操作清单响应：新的在前，至多 1000 条。
+message ListProvisionStateOpsResponse {
+  repeated ProvisionStateOp items = 1;
+}
+
+// ImportProvisionResourceRequest 导入存量资源请求。
+message ImportProvisionResourceRequest {
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // address 资源地址（模板根模块里已声明的资源，可带下标，如 alicloud_instance.web[0]），至多 255 字符。
+  string address = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // external_id 资源在云上的标识，至多 255 字符。
+  string external_id = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // resource_type 资源类型，可选；给了就与模板里的声明核对。
+  string resource_type = 4 [(buf.validate.field).string.max_len = 128];
+  // note 说明，可选。
+  string note = 5 [(buf.validate.field).string.max_len = 255];
+}
+
+// ImportProvisionResourceResponse 导入存量资源响应。
+message ImportProvisionResourceResponse {
+  ProvisionStateOp op = 1;
+}
+
+// ForgetProvisionResourceRequest 移出资源请求。
+message ForgetProvisionResourceRequest {
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  string address = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // confirm_name 须原样等于栈名称。
+  string confirm_name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  string note = 4 [(buf.validate.field).string.max_len = 255];
+}
+
+// ForgetProvisionResourceResponse 移出资源响应。
+message ForgetProvisionResourceResponse {
+  ProvisionStateOp op = 1;
+}
+
+// DeleteProvisionStateOpRequest 删除状态操作请求。
+message DeleteProvisionStateOpRequest {
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  string id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteProvisionStateOpResponse 删除状态操作响应。
+
+message DeleteProvisionStateOpResponse {}
+
+// ImportProvisionOrphanRequest 把孤儿资源导入状态请求。
+message ImportProvisionOrphanRequest {
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  string drift_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// ImportProvisionOrphanResponse 把孤儿资源导入状态响应。
+message ImportProvisionOrphanResponse {
+  ProvisionStateOp op = 1;
+}
+
+// ExportProvisionStackStateRequest 导出资源栈请求。
+message ExportProvisionStackStateRequest {
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// ProvisionStateResourceRef 状态文件里的一个资源。
+message ProvisionStateResourceRef {
+  string address = 1;
+  string type = 2;
+  string external_id = 3;
+}
+
+// InspectProvisionStackStateRequest 预检状态文件请求：state_file 是状态文件原文（JSON，至多 36 MiB）。
+message InspectProvisionStackStateRequest {
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  bytes state_file = 2 [(buf.validate.field).bytes = {
+    min_len: 2
+    max_len: 37748736
+  }];
+}
+
+// InspectProvisionStackStateResponse 预检状态文件响应。
+message InspectProvisionStackStateResponse {
+  int64 serial = 1;
+  // resources 状态里的资源（按地址升序）。
+  repeated ProvisionStateResourceRef resources = 2;
+  // foreign_resources 已属于别的栈的云上标识（有则不能迁入）。
+  repeated string foreign_resources = 3;
+}
+
+// ImportProvisionStackStateRequest 迁入状态文件请求。
+message ImportProvisionStackStateRequest {
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  bytes state_file = 2 [(buf.validate.field).bytes = {
+    min_len: 2
+    max_len: 37748736
+  }];
+}
+
+// ImportProvisionStackStateResponse 迁入状态文件响应。
+message ImportProvisionStackStateResponse {
+  // state_version 写入的状态版本。
+  ProvisionStateVersion state_version = 1;
+  int64 resource_count = 2;
+  // confirm_run_id 迁入后平台自动提交的确认计划那条运行的 ID；没有提交成则为空（原因在变更记录里）。
+  string confirm_run_id = 3;
+}
+
+// ProvisionTransfer 一次栈的拆分 / 合并。
+message ProvisionTransfer {
+  string id = 1;
+  string source_stack_id = 2;
+  string source_stack_name = 3;
+  string target_stack_id = 4;
+  string target_stack_name = 5;
+  // status importing 目标栈导入中 forgetting 源栈移出中 done 完成 failed 失败。
+  string status = 6;
+  // step plan_import apply_import verify_import plan_forget apply_forget verify_forget。
+  string step = 7;
+  repeated ProvisionTransferItem items = 8;
+  string current_plan_id = 9;
+  string current_run_id = 10;
+  string fail_reason = 11;
+  string create_user = 12;
+  google.protobuf.Timestamp create_time = 13;
+  google.protobuf.Timestamp done_time = 14;
+}
+
+// ProvisionTransferItem 迁移的一个资源。
+message ProvisionTransferItem {
+  // source 源栈里的地址；target 目标栈里的地址。
+  string source = 1;
+  string target = 2;
+  string external_id = 3;
+  string resource_type = 4;
+}
+
+// ListProvisionTransfersRequest 查询栈迁移请求。
+message ListProvisionTransfersRequest {
+  // stack_id 只看这个栈参与（源或目标）的迁移，可选。
+  optional string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // limit 条数上限，1-500，缺省 100。
+  optional int32 limit = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 500
+  }];
+}
+
+// ListProvisionTransfersResponse 查询栈迁移响应。
+message ListProvisionTransfersResponse {
+  repeated ProvisionTransfer items = 1;
+}
+
+// GetProvisionTransferRequest 查看栈迁移请求。
+message GetProvisionTransferRequest {
+  // id 迁移的标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// GetProvisionTransferResponse 查看栈迁移响应。
+message GetProvisionTransferResponse {
+  ProvisionTransfer transfer = 1;
+}
+
+// ProvisionTransferTarget 迁移目标里的一项。
+message ProvisionTransferTarget {
+  // source 源栈里的实例地址。
+  string source = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // target 目标栈里的实例地址。
+  string target = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+}
+
+// CreateProvisionTransferRequest 拆分 / 合并资源栈请求。两个栈都不能有在途的运行、未结束的计划，也不能已在别的
+// 迁移里；生产环境的栈要更高一级的审批权限。
+message CreateProvisionTransferRequest {
+  string source_stack_id = 1 [(buf.validate.field).string.uuid = true];
+  string target_stack_id = 2 [(buf.validate.field).string.uuid = true];
+  // items 至少一项。
+  repeated ProvisionTransferTarget items = 3 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 200
+  }];
+}
+
+// CreateProvisionTransferResponse 拆分 / 合并资源栈响应。
+message CreateProvisionTransferResponse {
+  ProvisionTransfer transfer = 1;
+}
+
+// AbortProvisionTransferRequest 终止栈迁移请求。
+message AbortProvisionTransferRequest {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // reason 终止原因，1-500 字符，必填（记进迁移的失败原因与变更记录）。
+  string reason = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 500
+  }];
+}
+
+// AbortProvisionTransferResponse 终止栈迁移响应。
+message AbortProvisionTransferResponse {
+  // transfer 终止之后的迁移（status = failed）。
+  ProvisionTransfer transfer = 1;
 }

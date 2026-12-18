@@ -240,7 +240,35 @@ func cleanResult(in provisioncontract.RunResult) provisioncontract.RunResult {
 	}
 	out.ErrorCategory = column(in.ErrorCategory, maxCategoryLen)
 	out.WaiversDropped = column(in.WaiversDropped, provisioncontract.MaxErrorLen)
+	out.Detached = max(in.Detached, 0)
+	// StateAtRisk 原样透传：它是节点对「引擎里的状态是不是执行器最后的状态」的判断，core 据此提示人工核对。
+	out.StateAtRisk = in.StateAtRisk
+	for i := range in.Diagnostics[:min(len(in.Diagnostics), provisioncontract.MaxDiagnostics)] {
+		d := &in.Diagnostics[i]
+		out.Diagnostics = append(out.Diagnostics, provisioncontract.Diagnostic{
+			Severity: diagnosticSeverity(d.Severity),
+			Summary:  column(d.Summary, provisioncontract.MaxErrorLen),
+			Detail:   column(d.Detail, provisioncontract.MaxErrorLen),
+			File:     column(d.File, maxEventAddressLen),
+			Line:     max(d.Line, 0),
+			Column:   max(d.Column, 0),
+		})
+	}
 	return out
+}
+
+// 模板校验诊断的级别（provisioncontract.Diagnostic.Severity 的两个取值）。
+const (
+	diagnosticError   = "error"
+	diagnosticWarning = "warning"
+)
+
+// diagnosticSeverity 只收契约认识的级别；不认识的一律按 error（宁可多拦，不把看不懂的诊断当成提示放过）。
+func diagnosticSeverity(s string) string {
+	if s == diagnosticWarning {
+		return diagnosticWarning
+	}
+	return diagnosticError
 }
 
 // hasNULEscape 报告一段合法 JSON 里是否有字符串含 NUL（转义形式 \u0000）：jsonb 不接受它。

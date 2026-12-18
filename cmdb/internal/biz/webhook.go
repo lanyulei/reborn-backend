@@ -44,6 +44,9 @@ type PushSnapshot struct {
 	Mode         string
 	Payload      []byte
 	ReceivedTime time.Time
+	// AuthoritativeModels 全量快照的权威范围（cmdbcontract.PushAuthoritativeColumn）；空 = 不声明。只有控制面写入的
+	// 快照会带，外部推送入口存下的快照恒为空。
+	AuthoritativeModels []string
 }
 
 // PushBatch 一次同步要消费的快照：最多一份全量（排最前）加其后到达的增量，按接收顺序。Partial 为真表示没有全量

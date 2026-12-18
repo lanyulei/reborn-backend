@@ -82,8 +82,10 @@ func TestCredentialUsageAPI(t *testing.T) {
 	id, version := created.Credential.Id, created.Credential.Version
 
 	// 配上范围（大写与重复被规整）。
-	edit := &v1.JobCredentialSpec{Name: "plain", Type: jc.CredentialSSHPassword, Username: "ops",
-		Usage: &v1.JobCredentialUsage{RoleIds: []string{"018F3E1A-1111-7000-8000-000000000001", roleOps}}}
+	edit := &v1.JobCredentialSpec{
+		Name: "plain", Type: jc.CredentialSSHPassword, Username: "ops",
+		Usage: &v1.JobCredentialUsage{RoleIds: []string{"018F3E1A-1111-7000-8000-000000000001", roleOps}},
+	}
 	updated, err := env.creds.UpdateJobCredential(ctx, &v1.UpdateJobCredentialRequest{Id: id, Version: version, Spec: edit})
 	if err != nil || !slices.Equal(updated.Credential.Spec.Usage.RoleIds, []string{roleOps}) {
 		t.Fatalf("set usage: %v, %+v", err, updated)
@@ -103,8 +105,10 @@ func TestCredentialUsageAPI(t *testing.T) {
 	}
 
 	// 角色 ID 格式不对：400，范围不变。
-	bad := &v1.JobCredentialSpec{Name: "renamed", Type: jc.CredentialSSHPassword, Username: "ops",
-		Usage: &v1.JobCredentialUsage{RoleIds: []string{"not-a-uuid"}}}
+	bad := &v1.JobCredentialSpec{
+		Name: "renamed", Type: jc.CredentialSSHPassword, Username: "ops",
+		Usage: &v1.JobCredentialUsage{RoleIds: []string{"not-a-uuid"}},
+	}
 	if _, err := env.creds.UpdateJobCredential(ctx, &v1.UpdateJobCredentialRequest{Id: id, Version: version, Spec: bad}); !kerrors.Is(err, bizjob.ErrCredentialInvalid) {
 		t.Fatalf("bad role id: err = %v, want invalid", err)
 	}

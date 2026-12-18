@@ -131,8 +131,10 @@ func TestLinkResolveNone(t *testing.T) {
 	match := []tc.LinkMatch{{Key: "cluster", Values: []string{"prod"}}}
 	in := []*ScopeRule{rule("", cond(tc.StdNamespace, "pay"))}
 	ds := ruleTestDatasource()
-	link := &Datasource{ID: ruleTestDS, Name: "kibana", Kind: tc.KindLink, Signal: tc.SignalLink, Enabled: true,
-		Spec: tc.DatasourceSpec{Link: &tc.LinkSpec{TraceURLTemplate: "https://j.example.com/{traceId}"}}}
+	link := &Datasource{
+		ID: ruleTestDS, Name: "kibana", Kind: tc.KindLink, Signal: tc.SignalLink, Enabled: true,
+		Spec: tc.DatasourceSpec{Link: &tc.LinkSpec{TraceURLTemplate: "https://j.example.com/{traceId}"}},
+	}
 
 	none := map[string]*LinkUsecase{
 		"no rule matches": newLinkUsecase([]*LinkRule{{ID: "r", Enabled: true, DatasourceID: ruleTestDS, Match: []tc.LinkMatch{{Key: "cluster", Values: []string{"test"}}}}}, ds, in),

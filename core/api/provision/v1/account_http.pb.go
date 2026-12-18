@@ -22,6 +22,7 @@ const OperationProvisionAccountServiceDeleteProvisionAccount = "/provision.v1.Pr
 const OperationProvisionAccountServiceGetProvisionAccount = "/provision.v1.ProvisionAccountService/GetProvisionAccount"
 const OperationProvisionAccountServiceListProvisionAccounts = "/provision.v1.ProvisionAccountService/ListProvisionAccounts"
 const OperationProvisionAccountServiceUpdateProvisionAccount = "/provision.v1.ProvisionAccountService/UpdateProvisionAccount"
+const OperationProvisionAccountServiceVerifyProvisionAccount = "/provision.v1.ProvisionAccountService/VerifyProvisionAccount"
 
 type ProvisionAccountServiceHTTPServer interface {
 	// CreateProvisionAccount CreateProvisionAccount 新建云账号；名称重复返回 409 PROVISION_NAME_EXISTS。
@@ -34,6 +35,10 @@ type ProvisionAccountServiceHTTPServer interface {
 	ListProvisionAccounts(context.Context, *ListProvisionAccountsRequest) (*ListProvisionAccountsResponse, error)
 	// UpdateProvisionAccount UpdateProvisionAccount 编辑云账号（整体替换；两份凭据不传表示保留原值）。
 	UpdateProvisionAccount(context.Context, *UpdateProvisionAccountRequest) (*UpdateProvisionAccountResponse, error)
+	// VerifyProvisionAccount VerifyProvisionAccount 连通性检查：执行引擎用云账号的只读凭据与写凭据各向云厂商查一次「当前身份」，
+	// 不访问也不改动任何资源。只支持阿里云与腾讯云；云不认凭据、云暂时问不到、不支持检查都在响应里按每组凭据给出，
+	// 不是接口错误。执行引擎的内部接口没有配置或不可达时返回 503 PROVISION_PLANE_UNAVAILABLE。
+	VerifyProvisionAccount(context.Context, *VerifyProvisionAccountRequest) (*VerifyProvisionAccountResponse, error)
 }
 
 func RegisterProvisionAccountServiceHTTPServer(s *http.Server, srv ProvisionAccountServiceHTTPServer) {
@@ -43,6 +48,7 @@ func RegisterProvisionAccountServiceHTTPServer(s *http.Server, srv ProvisionAcco
 	r.Handle("POST", "/api/v1/provision/account", _ProvisionAccountService_CreateProvisionAccount0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/v1/provision/account/{id}", _ProvisionAccountService_UpdateProvisionAccount0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/v1/provision/account/{id}", _ProvisionAccountService_DeleteProvisionAccount0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/account/{id}:verify", _ProvisionAccountService_VerifyProvisionAccount0_HTTP_Handler(srv))
 }
 
 func _ProvisionAccountService_ListProvisionAccounts0_HTTP_Handler(srv ProvisionAccountServiceHTTPServer) func(ctx http.Context) error {
@@ -149,6 +155,28 @@ func _ProvisionAccountService_DeleteProvisionAccount0_HTTP_Handler(srv Provision
 	}
 }
 
+func _ProvisionAccountService_VerifyProvisionAccount0_HTTP_Handler(srv ProvisionAccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in VerifyProvisionAccountRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionAccountServiceVerifyProvisionAccount)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.VerifyProvisionAccount(ctx, req.(*VerifyProvisionAccountRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*VerifyProvisionAccountResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProvisionAccountServiceHTTPClient interface {
 	// CreateProvisionAccount CreateProvisionAccount 新建云账号；名称重复返回 409 PROVISION_NAME_EXISTS。
 	CreateProvisionAccount(ctx context.Context, req *CreateProvisionAccountRequest, opts ...http.CallOption) (rsp *CreateProvisionAccountResponse, err error)
@@ -160,6 +188,10 @@ type ProvisionAccountServiceHTTPClient interface {
 	ListProvisionAccounts(ctx context.Context, req *ListProvisionAccountsRequest, opts ...http.CallOption) (rsp *ListProvisionAccountsResponse, err error)
 	// UpdateProvisionAccount UpdateProvisionAccount 编辑云账号（整体替换；两份凭据不传表示保留原值）。
 	UpdateProvisionAccount(ctx context.Context, req *UpdateProvisionAccountRequest, opts ...http.CallOption) (rsp *UpdateProvisionAccountResponse, err error)
+	// VerifyProvisionAccount VerifyProvisionAccount 连通性检查：执行引擎用云账号的只读凭据与写凭据各向云厂商查一次「当前身份」，
+	// 不访问也不改动任何资源。只支持阿里云与腾讯云；云不认凭据、云暂时问不到、不支持检查都在响应里按每组凭据给出，
+	// 不是接口错误。执行引擎的内部接口没有配置或不可达时返回 503 PROVISION_PLANE_UNAVAILABLE。
+	VerifyProvisionAccount(ctx context.Context, req *VerifyProvisionAccountRequest, opts ...http.CallOption) (rsp *VerifyProvisionAccountResponse, err error)
 }
 
 type ProvisionAccountServiceHTTPClientImpl struct {
@@ -251,6 +283,26 @@ func (c *ProvisionAccountServiceHTTPClientImpl) UpdateProvisionAccount(ctx conte
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// VerifyProvisionAccount VerifyProvisionAccount 连通性检查：执行引擎用云账号的只读凭据与写凭据各向云厂商查一次「当前身份」，
+// 不访问也不改动任何资源。只支持阿里云与腾讯云；云不认凭据、云暂时问不到、不支持检查都在响应里按每组凭据给出，
+// 不是接口错误。执行引擎的内部接口没有配置或不可达时返回 503 PROVISION_PLANE_UNAVAILABLE。
+func (c *ProvisionAccountServiceHTTPClientImpl) VerifyProvisionAccount(ctx context.Context, in *VerifyProvisionAccountRequest, opts ...http.CallOption) (*VerifyProvisionAccountResponse, error) {
+	var out VerifyProvisionAccountResponse
+	pattern := "/api/v1/provision/account/{id}:verify"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionAccountServiceVerifyProvisionAccount),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

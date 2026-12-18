@@ -51,6 +51,18 @@ service ProvisionAccountService {
     option (google.api.http) = {delete: "/api/v1/provision/account/{id}"};
     option (system.v1.title) = "删除编排云账号";
   }
+  // VerifyProvisionAccount 连通性检查：执行引擎用云账号的只读凭据与写凭据各向云厂商查一次「当前身份」，
+  // 不访问也不改动任何资源。只支持阿里云与腾讯云；云不认凭据、云暂时问不到、不支持检查都在响应里按每组凭据给出，
+  // 不是接口错误。执行引擎的内部接口没有配置或不可达时返回 503 PROVISION_PLANE_UNAVAILABLE。
+  rpc VerifyProvisionAccount(VerifyProvisionAccountRequest) returns (VerifyProvisionAccountResponse) {
+    option (system.v1.perm) = "provision.account.verify";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/account/{id}:verify"
+      body: "*"
+    };
+    option (system.v1.title) = "测试编排云账号连通性";
+  }
 }
 
 // ProvisionAccountSpec 云账号的可编辑内容（新建与编辑共用）。
@@ -243,3 +255,30 @@ message DeleteProvisionAccountRequest {
 
 // DeleteProvisionAccountResponse 删除云账号响应。
 message DeleteProvisionAccountResponse {}
+
+// VerifyProvisionAccountRequest 云账号连通性检查请求。
+message VerifyProvisionAccountRequest {
+  // id 云账号唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// ProvisionCredentialCheck 一组凭据的检查结果。
+message ProvisionCredentialCheck {
+  // status 结果：ok 云厂商认这组凭据 / failed 云厂商明确拒绝 / unknown 没有得到结论（云接口暂时不可用、超时、
+  // 被限流，或凭据解不出来）/ unsupported 不支持检查（云厂商不在支持之列，或凭据里没有那一对访问密钥变量）。
+  string status = 1;
+  // account_id 凭据所属的云账号（主账号）标识；只有 ok 时有。
+  string account_id = 2;
+  // principal 凭据对应的身份（子账号 / 角色的 ARN）；只有 ok 时有。
+  string principal = 3;
+  // message 失败或没有结论时的说明（云返回的错误码与说明，不含凭据）。
+  string message = 4;
+}
+
+// VerifyProvisionAccountResponse 云账号连通性检查响应。
+message VerifyProvisionAccountResponse {
+  // read 只读凭据的检查结果。
+  ProvisionCredentialCheck read = 1;
+  // write 写凭据的检查结果；配置了临时凭据签发时，查的是换取临时凭据用的那对长期密钥，不实际扮演角色。
+  ProvisionCredentialCheck write = 2;
+}

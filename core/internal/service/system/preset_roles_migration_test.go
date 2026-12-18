@@ -23,6 +23,8 @@ var presetFollowUpMigrations = []string{
 	"../../../migrations/0193_system_preset_provision_state_restore.up.sql",
 	"../../../migrations/0195_system_preset_provision_drift.up.sql",
 	"../../../migrations/0196_system_preset_k8s_cluster_check.up.sql",
+	"../../../migrations/0202_system_preset_provision_phase3.up.sql",
+	"../../../migrations/0203_system_preset_provision_account_verify.up.sql",
 }
 
 var (
@@ -72,7 +74,7 @@ func loadPresetRoleGrants(t *testing.T) (roles map[string]bool, grants []presetG
 		grants = append(grants, presetGrant{role: m[1], kind: m[2], code: code})
 	}
 	for _, file := range presetFollowUpMigrations {
-		extra, err := os.ReadFile(file)
+		extra, err := os.ReadFile(file) //nolint:gosec // G304：路径来自本文件里写死的仓库内迁移清单，不是外部输入
 		if err != nil {
 			t.Fatalf("read migration: %v", err)
 		}

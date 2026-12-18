@@ -27,7 +27,7 @@ const (
 	p.changeset_digest::text, p.count_create, p.count_update, p.count_replace, p.count_delete, p.guard, p.elevated,
 	COALESCE(p.permit_id::text, ''), p.expire_time, p.expire_time <= now(), p.execute_after,
 	COALESCE(p.apply_run_id::text, ''), p.void_reason, p.recovery_epoch, COALESCE(p.creator::text, ''), p.version,
-	p.create_time, p.update_time, COALESCE(s.project_id::text, ''), p.revert, COALESCE(p.drift_digest::text, '')`
+	p.create_time, p.update_time, COALESCE(s.project_id::text, ''), p.revert, COALESCE(p.drift_digest::text, ''), p.state_ops`
 	planColumns = planHead + `, p.changeset, p.drift`
 	planFrom    = `provision_plan p JOIN provision_stack s ON s.id = p.stack_id`
 )
@@ -36,6 +36,7 @@ func scanPlan(scan func(dest ...any) error, full bool) (*biz.Plan, error) {
 	var (
 		p         biz.Plan
 		guard     dbx.JSON[[]pc.GuardFinding]
+		stateOps  dbx.JSON[[]pc.StateOp]
 		changeset dbx.JSON[*pc.ChangeSet]
 		drift     dbx.JSON[*pc.ChangeSet]
 	)
@@ -43,7 +44,7 @@ func scanPlan(scan func(dest ...any) error, full bool) (*biz.Plan, error) {
 		&p.ID, &p.StackID, &p.StackName, &p.RevisionID, &p.RunID, &p.Status, &p.Destroy, &p.BaseSerial, &p.ChangeSetDigest,
 		&p.Counts.Create, &p.Counts.Update, &p.Counts.Replace, &p.Counts.Delete, &guard, &p.Elevated, &p.PermitID,
 		&p.ExpireTime, &p.Expired, &p.ExecuteAfter, &p.ApplyRunID, &p.VoidReason, &p.RecoveryEpoch, &p.Creator, &p.Version,
-		&p.CreateTime, &p.UpdateTime, &p.ProjectID, &p.Revert, &p.DriftDigest,
+		&p.CreateTime, &p.UpdateTime, &p.ProjectID, &p.Revert, &p.DriftDigest, &stateOps,
 	}
 	if full {
 		dest = append(dest, &changeset, &drift)
@@ -51,7 +52,7 @@ func scanPlan(scan func(dest ...any) error, full bool) (*biz.Plan, error) {
 	if err := scan(dest...); err != nil {
 		return nil, err
 	}
-	p.Guard, p.ChangeSet, p.Drift = guard.V, changeset.V, drift.V
+	p.Guard, p.ChangeSet, p.Drift, p.StateOps = guard.V, changeset.V, drift.V, stateOps.V
 	return &p, nil
 }
 
@@ -110,13 +111,14 @@ func (r *planRepo) Insert(ctx context.Context, tx txrun.Tx, p *biz.Plan) error {
 	_, err := tx.Exec(ctx,
 		`INSERT INTO provision_plan (id, stack_id, revision_id, run_id, status, destroy, base_serial, changeset,
 		   changeset_digest, count_create, count_update, count_replace, count_delete, guard, elevated, permit_id,
-		   expire_time, void_reason, recovery_epoch, creator, revert, drift_digest, drift)
+		   expire_time, void_reason, recovery_epoch, creator, revert, drift_digest, drift, state_ops)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-		   now() + make_interval(secs => $17), $18, $19, $20, $21, $22, $23)`,
+		   now() + make_interval(secs => $17), $18, $19, $20, $21, $22, $23, $24)`,
 		p.ID, p.StackID, p.RevisionID, p.RunID, p.Status, p.Destroy, p.BaseSerial, dbx.JSON[*pc.ChangeSet]{V: changeset},
 		p.ChangeSetDigest, p.Counts.Create, p.Counts.Update, p.Counts.Replace, p.Counts.Delete,
 		dbx.JSON[[]pc.GuardFinding]{V: guard}, p.Elevated, dbx.NilIfEmpty(p.PermitID), p.TTL.Seconds(),
-		p.VoidReason, p.RecoveryEpoch, dbx.NilIfEmpty(p.Creator), p.Revert, dbx.NilIfEmpty(p.DriftDigest), jsonOrNull(p.Drift))
+		p.VoidReason, p.RecoveryEpoch, dbx.NilIfEmpty(p.Creator), p.Revert, dbx.NilIfEmpty(p.DriftDigest), jsonOrNull(p.Drift),
+		dbx.JSON[[]pc.StateOp]{V: orEmptyOps(p.StateOps)})
 	if dbx.IsUniqueViolation(err, "uk_provision_plan_run") {
 		return biz.ErrPlanState
 	}
@@ -151,7 +153,40 @@ func (r *planRepo) Transition(ctx context.Context, tx txrun.Tx, id string, from 
 	if err != nil {
 		return false, fmt.Errorf("transition provision plan: %w", err)
 	}
-	return n == 1, nil
+	if n == 1 {
+		return true, syncStateOps(ctx, tx, []string{id}, p.Status, p.VoidReason)
+	}
+	return false, nil
+}
+
+// syncStateOps 计划结束时同步它带上的状态操作（同一事务）：执行成功 → 已完成；计划被拒绝、作废、过期、拦截 →
+// 回到待处理，可以随下一份计划再带上（原因写在操作上）。计划进入待审批 / 已批准 / 执行中时不动。
+// 状态操作的状态机只在这里收口：计划的每一条结束路径都经过 Transition 或 VoidOpen。
+func syncStateOps(ctx context.Context, tx txrun.Tx, planIDs []string, status, reason string) error {
+	if len(planIDs) == 0 || pc.PlanOpen(status) {
+		// 计划还开着（待审批 → 已批准 → 执行中）：它带上的操作保持「已进计划」。
+		return nil
+	}
+	next := pc.OpPending
+	if status == pc.PlanApplied {
+		next = pc.OpDone
+	}
+	_, err := tx.Exec(ctx,
+		`UPDATE provision_state_op SET status = $3, plan_id = CASE WHEN $4 THEN plan_id ELSE NULL END,
+		   fail_reason = CASE WHEN $4 THEN '' ELSE $2 END, update_time = now()
+		 WHERE plan_id = ANY($1::uuid[]) AND status = $5`, uuids(planIDs), reason, next, next == pc.OpDone, pc.OpPlanned)
+	if err != nil {
+		return fmt.Errorf("sync provision state operations of the plan: %w", err)
+	}
+	return nil
+}
+
+// orEmptyOps nil 清单换成空数组。
+func orEmptyOps(ops []pc.StateOp) []pc.StateOp {
+	if ops == nil {
+		return []pc.StateOp{}
+	}
+	return ops
 }
 
 // ClaimReady implements biz.PlanRepo。领取条件把「现在派发不了」的都排除在外（冷静期内、已过期、栈有在途运行、
@@ -191,13 +226,25 @@ func (r *planRepo) claim(ctx context.Context, tx txrun.Tx, what, tail string, ex
 
 // VoidOpen implements biz.PlanRepo.
 func (r *planRepo) VoidOpen(ctx context.Context, tx txrun.Tx, reason string) (int64, error) {
-	n, err := tx.Exec(ctx,
+	// PgxTx：要拿回被作废的计划 id 列表，窄视图只有 Exec / QueryRow。
+	pgtx, ok := basedata.PgxTx(tx)
+	if !ok {
+		return 0, errors.New("void open provision plans: the transaction does not expose a pgx handle")
+	}
+	rows, err := pgtx.Query(ctx,
 		`UPDATE provision_plan SET status = $1, void_reason = $2, version = version + 1, update_time = now()
-		  WHERE status IN ($3, $4)`, pc.PlanVoid, reason, pc.PlanPending, pc.PlanApproved)
+		  WHERE status IN ($3, $4) RETURNING id::text`, pc.PlanVoid, reason, pc.PlanPending, pc.PlanApproved)
 	if err != nil {
 		return 0, fmt.Errorf("void open provision plans: %w", err)
 	}
-	return n, nil
+	ids, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (string, error) {
+		var id string
+		return id, row.Scan(&id)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("collect voided provision plans: %w", err)
+	}
+	return int64(len(ids)), syncStateOps(ctx, tx, ids, pc.PlanVoid, reason)
 }
 
 type approvalRepo struct {

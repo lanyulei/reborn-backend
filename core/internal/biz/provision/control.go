@@ -100,6 +100,11 @@ func (uc *ControlUsecase) DeclareRecovery(ctx context.Context, userID, confirm s
 		if err != nil {
 			return err
 		}
+		// 进行中的拆分 / 合并一并记为失败（计划已作废，再没有运行会来推进它们）：清掉两个栈的迁移标记。
+		transfers, err := uc.k.failActiveTransfers(ctx, tx, "声明了灾难恢复")
+		if err != nil {
+			return err
+		}
 		// 未了结的漂移处理申请一并结束：它们等着的运行被撤销、计划已作废，恢复之后栈要重新核对。
 		if _, err := uc.k.Resolutions.FailOpen(ctx, tx, "声明了灾难恢复"); err != nil {
 			return err
@@ -131,7 +136,7 @@ func (uc *ControlUsecase) DeclareRecovery(ctx context.Context, userID, confirm s
 			Summary: "声明灾难恢复",
 			Detail: map[string]any{
 				"epoch": epoch, "plans_voided": plans, "permits_revoked": permits, "runs_canceled": runs,
-				"stacks_need_check": len(stacks),
+				"stacks_need_check": len(stacks), "transfers_failed": transfers,
 			},
 		})
 	})
@@ -244,7 +249,8 @@ func (uc *ControlUsecase) RecoveryChecks(ctx context.Context, userID string) (su
 	runs := NewRunUsecase(uc.k)
 	for _, id := range ids {
 		if _, err := runs.SubmitCheck(ctx, userID, id); err != nil {
-			if kerrIs(err, ErrStackBusy) || kerrIs(err, ErrStackState) || kerrIs(err, ErrNotFound) || kerrIs(err, ErrForbidden) {
+			if kerrIs(err, ErrStackBusy) || kerrIs(err, ErrStackState) || kerrIs(err, ErrPendingStateOpen) || kerrIs(err, ErrNotFound) ||
+				kerrIs(err, ErrForbidden) {
 				skipped++
 				continue
 			}

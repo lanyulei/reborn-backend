@@ -58,9 +58,13 @@ func (uc *PlatformSourceUsecase) Ensure(ctx context.Context, name string, models
 
 // Push 写入一份快照。full 为真 = 这就是采集源此刻的全部资源（没列出的按消失处理，作废尚未消费的旧快照）；
 // 否则按增量合并（只更新 / 新建列出的资源）。
-func (uc *PlatformSourceUsecase) Push(ctx context.Context, sourceID string, resources []cmdbcontract.PluginResource, full bool) error {
+//
+// authoritative 是全量快照的权威范围：调用方声明这份快照对这些资源类型是权威的，包括结果为空——数据面对它们
+// 即使一条都没有也做消失判定（不声明时空快照、某一类清零都受空集保护，不起作用）。只有「清单是自己算出来的、
+// 为空就是真的没有了」的调用方才可以声明；增量不做消失判定，authoritative 被忽略。
+func (uc *PlatformSourceUsecase) Push(ctx context.Context, sourceID string, resources []cmdbcontract.PluginResource, full bool, authoritative []string) error {
 	if full {
-		return uc.snaps.StoreSnapshot(ctx, sourceID, resources)
+		return uc.snaps.StoreSnapshot(ctx, sourceID, resources, authoritative)
 	}
 	return uc.merges.StoreMergeSnapshot(ctx, sourceID, resources)
 }

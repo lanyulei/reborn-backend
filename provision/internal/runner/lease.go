@@ -25,6 +25,9 @@ func (s *session) renewedAt() time.Time {
 func (s *session) reportOnce(ctx context.Context) (more bool, err error) {
 	before := s.out.confirmed()
 	chunks, events, more := s.out.pending()
+	// 续租时刻取请求发出之前：引擎的租约从它收到请求时起算，不会早于这一刻。取应答到达的时刻的话，一次耗时
+	// 接近超时才成功的上报会让节点以为租约比引擎那边新，自停点（租约的 3/4）就落在引擎的租约到期之后。
+	sent := s.clk.Now()
 	resp, err := s.eng.report(ctx, &pc.ReportRequest{
 		RunID: s.task.RunID, LeaseToken: s.task.LeaseToken, Chunks: chunks, Events: events,
 	})
@@ -34,9 +37,8 @@ func (s *session) reportOnce(ctx context.Context) (more bool, err error) {
 		}
 		return false, err
 	}
-	now := s.clk.Now()
 	s.mu.Lock()
-	s.renewed = now
+	s.renewed = sent
 	s.mu.Unlock()
 	s.out.ack(resp.AckSeq, resp.AckEventSeq)
 	if resp.Stop {

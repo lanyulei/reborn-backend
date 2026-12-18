@@ -30,15 +30,19 @@ func (f *execFakes) Active(context.Context, string) (bool, error) { return f.act
 func (f *execFakes) UserNames(context.Context, []string) (map[string]string, error) {
 	return map[string]string{}, nil
 }
+
 func (f *execFakes) List(context.Context, ClusterFilter, int64, int64) ([]*Cluster, int64, error) {
 	return nil, 0, nil
 }
+
 func (f *execFakes) Get(_ context.Context, id string) (*Cluster, error) {
 	return &Cluster{ID: id, Enabled: true}, nil
 }
+
 func (f *execFakes) Options(context.Context, bool, []string) ([]*ClusterOption, error) {
 	return nil, nil
 }
+
 func (f *execFakes) Grants(_ context.Context, roleIDs []string) ([]*RoleScope, error) {
 	if f.grantErr != nil {
 		return nil, f.grantErr
@@ -58,12 +62,15 @@ func (f *execFakes) Redeem(context.Context, []byte) (*ExecTicket, error) {
 	f.ticket = nil
 	return &t, nil
 }
+
 func (f *execFakes) Call(context.Context, kc.Identity, string, string, any) ([]byte, error) {
 	return nil, nil
 }
+
 func (f *execFakes) Stream(context.Context, kc.Identity, string, string, any) (io.ReadCloser, error) {
 	return nil, nil
 }
+
 func (f *execFakes) DialExec(_ context.Context, _ kc.Identity, _ string, p kc.ExecParams) (ExecConn, error) {
 	f.dialed = append(f.dialed, p)
 	return nil, nil
@@ -141,22 +148,28 @@ func TestConnectExecGrantNamespace(t *testing.T) {
 	onlyB := map[string][]*RoleScope{"r1": {{ClusterID: execCluster, Namespace: "team-b", Level: kc.LevelEdit}}}
 
 	// 新建会话：集群上有授权即可转给数据面（能否进入由集群判定，与原先一致）；授权带出命名空间。
-	f := &execFakes{active: true, roles: []string{"r1"}, grants: onlyB,
-		ticket: &ExecTicket{UserID: "u1", ClusterID: execCluster, Params: kc.ExecParams{Namespace: "team-a", Pod: "p"}}}
+	f := &execFakes{
+		active: true, roles: []string{"r1"}, grants: onlyB,
+		ticket: &ExecTicket{UserID: "u1", ClusterID: execCluster, Params: kc.ExecParams{Namespace: "team-a", Pod: "p"}},
+	}
 	_, grant, err := newExecPlanes(f).ConnectExec(context.Background(), ticket, "10.0.0.9")
 	if err != nil || len(f.dialed) != 1 || grant != (ExecGrant{UserID: "u1", ClusterID: execCluster, Namespace: "team-a"}) {
 		t.Fatalf("new session: grant = %+v, dialed = %d, err = %v", grant, len(f.dialed), err)
 	}
 
 	// 接回会话：该命名空间的授权已被收回 → 拒绝，不到数据面。
-	f = &execFakes{active: true, roles: []string{"r1"}, grants: onlyB,
-		ticket: &ExecTicket{UserID: "u1", ClusterID: execCluster, Params: kc.ExecParams{Namespace: "team-a", Pod: "p", SessionID: "s1"}}}
+	f = &execFakes{
+		active: true, roles: []string{"r1"}, grants: onlyB,
+		ticket: &ExecTicket{UserID: "u1", ClusterID: execCluster, Params: kc.ExecParams{Namespace: "team-a", Pod: "p", SessionID: "s1"}},
+	}
 	if _, _, err := newExecPlanes(f).ConnectExec(context.Background(), ticket, ""); !kerrors.Is(err, ErrExecRevoked) || len(f.dialed) != 0 {
 		t.Fatalf("resume after revocation: err = %v, dialed = %d; want revoked and no dial", err, len(f.dialed))
 	}
 	// 接回会话：授权仍在 → 照常。
-	f = &execFakes{active: true, roles: []string{"r1"}, grants: onlyB,
-		ticket: &ExecTicket{UserID: "u1", ClusterID: execCluster, Params: kc.ExecParams{Namespace: "team-b", Pod: "p", SessionID: "s1"}}}
+	f = &execFakes{
+		active: true, roles: []string{"r1"}, grants: onlyB,
+		ticket: &ExecTicket{UserID: "u1", ClusterID: execCluster, Params: kc.ExecParams{Namespace: "team-b", Pod: "p", SessionID: "s1"}},
+	}
 	if _, _, err := newExecPlanes(f).ConnectExec(context.Background(), ticket, ""); err != nil || len(f.dialed) != 1 {
 		t.Fatalf("resume with the grant in place: err = %v, dialed = %d", err, len(f.dialed))
 	}

@@ -30,20 +30,33 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 	if err != nil {
 		return nil, nil, err
 	}
-	httpServer := server.NewHTTPServer(confServer, logger, dataData)
-	runnerRepo := data.NewRunnerRepo(dataData)
-	runRepo := data.NewRunRepo(dataData)
+	optionsRepo := data.NewOptionsRepo(dataData)
 	cipher, err := data.NewCipher(v, notify)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
-	credentialIssuer := data.NewCredentialIssuer()
+	cloudOptions := data.NewCloudOptions()
+	optionsUsecase := biz.NewOptionsUsecase(optionsRepo, cipher, cloudOptions, logger)
+	stateRepo := data.NewStateRepo(dataData)
+	stateIORepo := data.NewStateIORepo(dataData)
 	metrics, cleanup2, err := server.NewMetrics()
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
+	stateIOUsecase := biz.NewStateIOUsecase(stateRepo, stateIORepo, cipher, metrics, logger)
+	credentialIssuer := data.NewCredentialIssuer()
+	verifyUsecase := biz.NewVerifyUsecase(optionsRepo, cipher, credentialIssuer, logger)
+	internalService, err := service.NewInternalService(confServer, optionsUsecase, stateIOUsecase, verifyUsecase, logger)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	httpServer := server.NewHTTPServer(v, confServer, logger, dataData, internalService)
+	runnerRepo := data.NewRunnerRepo(dataData)
+	runRepo := data.NewRunRepo(dataData)
 	runnerDeps := biz.RunnerDeps{
 		Runners:  runnerRepo,
 		Queue:    runRepo,
@@ -54,7 +67,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, engine *conf.Engine, 
 		Logger:   logger,
 	}
 	runnerUsecase := biz.NewRunnerUsecase(runnerDeps)
-	stateRepo := data.NewStateRepo(dataData)
 	stateUsecase := biz.NewStateUsecase(stateRepo, stateRepo, stateRepo, cipher, metrics, logger)
 	runnerService := service.NewRunnerService(runnerUsecase, stateUsecase, logger)
 	window := httpx.NewAuthFailureWindow()

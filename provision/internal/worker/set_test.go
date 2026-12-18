@@ -20,12 +20,18 @@ import (
 type stubLocker struct {
 	mu    sync.Mutex
 	locks int
+	// keys 各锁键被获取的次数。
+	keys map[string]int
 }
 
-func (l *stubLocker) TryLock(context.Context, string) (func(), bool, error) {
+func (l *stubLocker) TryLock(_ context.Context, key string) (func(), bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.locks++
+	if l.keys == nil {
+		l.keys = map[string]int{}
+	}
+	l.keys[key]++
 	return func() {}, true, nil
 }
 
@@ -183,6 +189,14 @@ func TestNewSet(t *testing.T) {
 	locker.mu.Unlock()
 	if locks == 0 {
 		t.Fatal("purge must run under the leader lock")
+	}
+	// 审计事件的过期清理有自己的选主锁：loop.Leader 非并发安全，不与保留期清理共用。
+	run("audit-purge", func() bool { _, runs := rec.get("audit-purge"); return runs > 0 })
+	locker.mu.Lock()
+	purgeLocks, auditPurgeLocks := locker.keys[lockPurge], locker.keys[lockAuditPurge]
+	locker.mu.Unlock()
+	if purgeLocks == 0 || auditPurgeLocks == 0 {
+		t.Fatalf("purge and audit-purge must each take their own leader lock: %d / %d", purgeLocks, auditPurgeLocks)
 	}
 	if _, sweeps := rec.get("lease-sweep"); sweeps == 0 {
 		t.Fatal("sweep loop not recorded")

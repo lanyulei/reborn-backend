@@ -44,6 +44,10 @@ message Server {
   RunnerAPI runner = 2;
   // roles 启用的角色：engine / runner；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
   repeated string roles = 3;
+  // internal_key core 与引擎之间身份头（kit/planeid）的签名密钥，至少 32 字节，与 core 的
+  // provision.internal_key 同一个；环境变量 REBORN_PROVISION_INTERNAL_KEY。为空 = 内部接口停用
+  // （启动时告警）：表单里的实时候选项、状态导出 / 迁入不可用，其余功能不受影响。
+  string internal_key = 4;
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入。

@@ -16,6 +16,9 @@ const (
 	objStateRestore = "state_restore"
 	// objDriftResolution 漂移处理申请；漂移项本身的出现与消失记在栈上（actDrift*）。
 	objDriftResolution = "drift_resolution"
+	// objStateOp 状态操作（存量资源导入、移出而不销毁）；objTransfer 栈的拆分 / 合并。
+	objStateOp  = "state_op"
+	objTransfer = "transfer"
 )
 
 // 变更记录的动作码（发布后不改）。
@@ -52,6 +55,14 @@ const (
 	actExternalWrite   = "external_write"
 	actOrphan          = "orphan"
 	actTierDowngrade   = "tier_downgrade"
+	actValidate        = "validate"
+	actSavePricing     = "save_pricing"
+	actExportState     = "export_state"
+	actImportState     = "import_state"
+	actImportOrphan    = "import_orphan"
+	actDetach          = "detach"
+	actTransfer        = "transfer"
+	actAdvance         = "advance"
 )
 
 // controlObjectID 全局控制（单行表）在变更记录里的对象标识。
@@ -70,6 +81,8 @@ var auditModule = auditevent.MustModule("provision", "资源编排",
 		{Type: objPendingState, Name: "未采纳状态"},
 		{Type: objStateRestore, Name: "状态版本恢复"},
 		{Type: objDriftResolution, Name: "漂移处理申请"},
+		{Type: objStateOp, Name: "状态操作"},
+		{Type: objTransfer, Name: "栈迁移"},
 	},
 	[]auditevent.Action{
 		{Code: actCreate, Name: "新建"},
@@ -104,6 +117,14 @@ var auditModule = auditevent.MustModule("provision", "资源编排",
 		{Code: actExternalWrite, Name: "发现外部写操作"},
 		{Code: actOrphan, Name: "发现孤儿资源"},
 		{Code: actTierDowngrade, Name: "自动降档"},
+		{Code: actValidate, Name: "模板校验"},
+		{Code: actSavePricing, Name: "修改估价规则"},
+		{Code: actExportState, Name: "导出状态"},
+		{Code: actImportState, Name: "迁入状态"},
+		{Code: actImportOrphan, Name: "导入孤儿资源"},
+		{Code: actDetach, Name: "迁出平台"},
+		{Code: actTransfer, Name: "拆分 / 合并栈"},
+		{Code: actAdvance, Name: "迁移推进"},
 	})
 
 // AuditModule 资源编排域的变更记录模块（登记于 internal/biz/audit_modules.go）。

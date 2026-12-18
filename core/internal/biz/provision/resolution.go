@@ -75,6 +75,12 @@ func (uc *DriftUsecase) Request(ctx context.Context, userID string, in ResolveIn
 	}
 	var conflicts []string
 	err = uc.k.inStackTxAs(ctx, userID, in.StackID, true, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
+		if err := notTransferring(s); err != nil {
+			return err
+		}
+		if err := notTransferring(s); err != nil {
+			return err
+		}
 		if s.Status == pc.StackDestroyed {
 			return detail(ErrStackState, "the stack has been destroyed")
 		}
@@ -118,8 +124,13 @@ func (uc *DriftUsecase) Request(ctx context.Context, userID string, in ResolveIn
 			if !confirmed {
 				// 全是疑似项：不需要审批，直接关闭。
 				r.Status, r.ReviewUser, r.ReviewNote = pc.ResolutionDone, userID, in.Reason
-				if err := uc.closeItems(ctx, tx, s, r); err != nil {
+				// 刚在同一把栈行锁里确认过它们都待处理：这里少关一条就是并发出了问题，不放过。
+				n, err := uc.closeItems(ctx, tx, s, r)
+				if err != nil {
 					return err
+				}
+				if n != len(r.DriftIDs) {
+					return detail(ErrDriftState, "some drift items were handled by someone else; refresh and retry")
 				}
 			}
 		}
@@ -250,18 +261,17 @@ func (uc *DriftUsecase) closable(ctx context.Context, s *Stack, ids []string) (c
 	return confirmed, nil
 }
 
-// closeItems 把申请指定的漂移项置为已关闭，并请求一次核对：栈能不能回到「已同步」由核对结果与剩下的确认项决定。
-func (uc *DriftUsecase) closeItems(ctx context.Context, tx txrun.Tx, s *Stack, r *Resolution) error {
+// closeItems 把申请指定的漂移项里仍待处理的置为已关闭，返回关掉的条数；关掉了至少一条就请求一次核对：栈能不能
+// 回到「已同步」由核对结果与剩下的确认项决定。已经不在待处理的（申请之后自行消失、或被别的处理关掉）不动——
+// 少关了算不算问题由调用方判断。
+func (uc *DriftUsecase) closeItems(ctx context.Context, tx txrun.Tx, s *Stack, r *Resolution) (int, error) {
 	n, err := uc.k.Drifts.Close(ctx, tx, s.ID, DriftSelect{IDs: r.DriftIDs}, DriftClose{
 		Status: pc.DriftClosed, Resolution: pc.ResolveClose, ResolutionID: r.ID, User: r.ReviewUser, Note: r.Reason,
 	})
-	if err != nil {
-		return err
+	if err != nil || n == 0 {
+		return 0, err
 	}
-	if int(n) != len(r.DriftIDs) {
-		return detail(ErrDriftState, "some drift items were handled by someone else; refresh and retry")
-	}
-	return uc.k.Stacks.RequestCheck(ctx, tx, s.ID, checkCauseDrift)
+	return int(n), uc.k.Stacks.RequestCheck(ctx, tx, s.ID, checkCauseDrift)
 }
 
 // inResolutionTx 带身份的处理申请事务：以申请所属的栈开事务（档位够改），并在栈行锁内重新读出申请。
@@ -302,9 +312,15 @@ func (uc *DriftUsecase) Approve(ctx context.Context, userID, id, note string) (*
 		r.ReviewUser, r.ReviewNote = userID, note
 		patch := ResolutionPatch{Status: pc.ResolutionRunning, Review: true, ReviewUser: userID, ReviewNote: note}
 		spec := runSpec{ID: runID, Creator: r.RequestUser, Trigger: pc.TriggerResolution}
+		entry := map[string]any{"kind": r.Kind, "note": note}
 		switch r.Kind {
 		case pc.ResolveAdopt:
 			spec.Kind = pc.RunSync
+			// 要写回的变量取值来自最近一次核对读到的实际值，状态同步读的却是同步那一刻的云上：核对得太久之前，
+			// 两者可能已经对不上。先重新核对再批准。
+			if err := uc.k.adoptFresh(s); err != nil {
+				return err
+			}
 			// 申请之后可能又核对过、漂移项有变：按此刻的漂移项重算要写回的变量。
 			values, _, err := uc.k.adoptVariables(ctx, s)
 			if err != nil {
@@ -321,10 +337,14 @@ func (uc *DriftUsecase) Approve(ctx context.Context, userID, id, note string) (*
 			}
 			spec.Kind = pc.RunCheck
 		case pc.ResolveClose:
+			// 申请之后有的漂移项可能已经自行消失或被别的处理关掉：只关仍待处理的，其余跳过并记进变更记录；
+			// 一条都不剩时申请同样了结——否则它永远批不了，还占着栈上唯一的申请名额。
 			patch.Status = pc.ResolutionDone
-			if err := uc.closeItems(ctx, tx, s, r); err != nil {
+			n, err := uc.closeItems(ctx, tx, s, r)
+			if err != nil {
 				return err
 			}
+			entry["closed"], entry["already_handled"] = n, len(r.DriftIDs)-n
 		default:
 			return detail(ErrDriftState, "a %s resolution is not reviewed here", r.Kind)
 		}
@@ -342,9 +362,8 @@ func (uc *DriftUsecase) Approve(ctx context.Context, userID, id, note string) (*
 		if !ok {
 			return ErrDriftState
 		}
-		return uc.k.record(ctx, tx, resolutionEntry(s, r, actApprove, map[string]any{
-			"kind": r.Kind, "note": note, "run_id": patch.RunID, "status": patch.Status, "variables": slices.Sorted(maps.Keys(r.Variables)),
-		}))
+		entry["run_id"], entry["status"], entry["variables"] = patch.RunID, patch.Status, slices.Sorted(maps.Keys(r.Variables))
+		return uc.k.record(ctx, tx, resolutionEntry(s, r, actApprove, entry))
 	})
 	if err != nil {
 		return nil, err

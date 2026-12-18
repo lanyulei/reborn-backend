@@ -25,6 +25,7 @@ const OperationProvisionRunServiceListProvisionRuns = "/provision.v1.ProvisionRu
 const OperationProvisionRunServiceStopProvisionRun = "/provision.v1.ProvisionRunService/StopProvisionRun"
 const OperationProvisionRunServiceSubmitProvisionCheck = "/provision.v1.ProvisionRunService/SubmitProvisionCheck"
 const OperationProvisionRunServiceSubmitProvisionDestroyPlan = "/provision.v1.ProvisionRunService/SubmitProvisionDestroyPlan"
+const OperationProvisionRunServiceSubmitProvisionDetach = "/provision.v1.ProvisionRunService/SubmitProvisionDetach"
 const OperationProvisionRunServiceSubmitProvisionPlan = "/provision.v1.ProvisionRunService/SubmitProvisionPlan"
 const OperationProvisionRunServiceSubmitProvisionSync = "/provision.v1.ProvisionRunService/SubmitProvisionSync"
 
@@ -47,6 +48,9 @@ type ProvisionRunServiceHTTPServer interface {
 	// SubmitProvisionDestroyPlan SubmitProvisionDestroyPlan 对栈发起整栈销毁的计划：独立的权限码；栈仍被其它栈引用时返回 409 PROVISION_IN_USE。
 	// 生成的计划仍要有整栈销毁许可、升级审批与（生产环境的）冷静期。
 	SubmitProvisionDestroyPlan(context.Context, *SubmitProvisionDestroyPlanRequest) (*SubmitProvisionDestroyPlanResponse, error)
+	// SubmitProvisionDetach SubmitProvisionDetach 迁出平台：把栈内全部资源移出状态而不销毁，栈就此结束（状态为 destroyed，另记迁出时间）。
+	// 不可逆：之后这些资源由平台之外接管。须原样输入栈名称；栈内有未结束的计划时不接受。迁出之前先导出。
+	SubmitProvisionDetach(context.Context, *SubmitProvisionDetachRequest) (*SubmitProvisionDetachResponse, error)
 	// SubmitProvisionPlan SubmitProvisionPlan 对栈发起一次变更计划（先只读核对，无差异才生成计划）。栈有在途运行或未结束的计划时
 	// 返回 409 PROVISION_STACK_BUSY；状态不允许时返回 409 PROVISION_STACK_STATE。
 	SubmitProvisionPlan(context.Context, *SubmitProvisionPlanRequest) (*SubmitProvisionPlanResponse, error)
@@ -61,6 +65,7 @@ func RegisterProvisionRunServiceHTTPServer(s *http.Server, srv ProvisionRunServi
 	r.Handle("POST", "/api/v1/provision/stack/{stack_id}:destroy-plan", _ProvisionRunService_SubmitProvisionDestroyPlan0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/provision/stack/{stack_id}:check", _ProvisionRunService_SubmitProvisionCheck0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/provision/stack/{stack_id}:sync", _ProvisionRunService_SubmitProvisionSync0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/provision/stack/{stack_id}/detach", _ProvisionRunService_SubmitProvisionDetach0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/provision/run/{id}:cancel", _ProvisionRunService_CancelProvisionRun0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/v1/provision/run/{id}:stop", _ProvisionRunService_StopProvisionRun0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/provision/run", _ProvisionRunService_ListProvisionRuns0_HTTP_Handler(srv))
@@ -153,6 +158,28 @@ func _ProvisionRunService_SubmitProvisionSync0_HTTP_Handler(srv ProvisionRunServ
 			return err
 		}
 		reply := out.(*SubmitProvisionSyncResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProvisionRunService_SubmitProvisionDetach0_HTTP_Handler(srv ProvisionRunServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SubmitProvisionDetachRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProvisionRunServiceSubmitProvisionDetach)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SubmitProvisionDetach(ctx, req.(*SubmitProvisionDetachRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SubmitProvisionDetachResponse)
 		return ctx.Result(200, reply)
 	}
 }
@@ -305,6 +332,9 @@ type ProvisionRunServiceHTTPClient interface {
 	// SubmitProvisionDestroyPlan SubmitProvisionDestroyPlan 对栈发起整栈销毁的计划：独立的权限码；栈仍被其它栈引用时返回 409 PROVISION_IN_USE。
 	// 生成的计划仍要有整栈销毁许可、升级审批与（生产环境的）冷静期。
 	SubmitProvisionDestroyPlan(ctx context.Context, req *SubmitProvisionDestroyPlanRequest, opts ...http.CallOption) (rsp *SubmitProvisionDestroyPlanResponse, err error)
+	// SubmitProvisionDetach SubmitProvisionDetach 迁出平台：把栈内全部资源移出状态而不销毁，栈就此结束（状态为 destroyed，另记迁出时间）。
+	// 不可逆：之后这些资源由平台之外接管。须原样输入栈名称；栈内有未结束的计划时不接受。迁出之前先导出。
+	SubmitProvisionDetach(ctx context.Context, req *SubmitProvisionDetachRequest, opts ...http.CallOption) (rsp *SubmitProvisionDetachResponse, err error)
 	// SubmitProvisionPlan SubmitProvisionPlan 对栈发起一次变更计划（先只读核对，无差异才生成计划）。栈有在途运行或未结束的计划时
 	// 返回 409 PROVISION_STACK_BUSY；状态不允许时返回 409 PROVISION_STACK_STATE。
 	SubmitProvisionPlan(ctx context.Context, req *SubmitProvisionPlanRequest, opts ...http.CallOption) (rsp *SubmitProvisionPlanResponse, err error)
@@ -454,6 +484,25 @@ func (c *ProvisionRunServiceHTTPClientImpl) SubmitProvisionDestroyPlan(ctx conte
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationProvisionRunServiceSubmitProvisionDestroyPlan),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SubmitProvisionDetach SubmitProvisionDetach 迁出平台：把栈内全部资源移出状态而不销毁，栈就此结束（状态为 destroyed，另记迁出时间）。
+// 不可逆：之后这些资源由平台之外接管。须原样输入栈名称；栈内有未结束的计划时不接受。迁出之前先导出。
+func (c *ProvisionRunServiceHTTPClientImpl) SubmitProvisionDetach(ctx context.Context, in *SubmitProvisionDetachRequest, opts ...http.CallOption) (*SubmitProvisionDetachResponse, error) {
+	var out SubmitProvisionDetachResponse
+	pattern := "/api/v1/provision/stack/{stack_id}/detach"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProvisionRunServiceSubmitProvisionDetach),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

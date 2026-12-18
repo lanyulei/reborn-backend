@@ -78,6 +78,18 @@ const (
 	// PROVISION_DRIFT_STATE 漂移项或其处理申请当前的状态不允许这个操作（漂移项已处理或已消失、不适用这种处理方式、
 	// 申请已处理过，或栈上已有未了结的处理申请），映射 HTTP 409。
 	ErrorReason_PROVISION_DRIFT_STATE ErrorReason = 23
+	// PROVISION_TEMPLATE_NOT_VALIDATED 模板版本没有通过执行器的校验（平台打开了「只接受校验通过的模板」），映射 HTTP 409。
+	ErrorReason_PROVISION_TEMPLATE_NOT_VALIDATED ErrorReason = 24
+	// PROVISION_PLANE_UNAVAILABLE 执行引擎的内部接口没有配置或者暂时不可达（实时候选项、状态导出 / 导入用不了），映射 HTTP 503。
+	ErrorReason_PROVISION_PLANE_UNAVAILABLE ErrorReason = 25
+	// PROVISION_RATE_LIMITED 操作过于频繁（状态导出按用户限次），映射 HTTP 429。
+	ErrorReason_PROVISION_RATE_LIMITED ErrorReason = 26
+	// PROVISION_PENDING_STATE_OPEN 栈上有待审核的未采纳状态：先到「未采纳状态」里采纳或丢弃，再做以状态为基线的
+	// 操作（计划、状态同步、迁出、状态恢复、拆分 / 合并、迁入），映射 HTTP 409。
+	ErrorReason_PROVISION_PENDING_STATE_OPEN ErrorReason = 27
+	// PROVISION_FEATURE_DISABLED 功能未开启（三期：迁出平台、状态操作、拆分 / 合并、状态迁入；由 provision.phase3_enabled
+	// 控制），映射 HTTP 403。
+	ErrorReason_PROVISION_FEATURE_DISABLED ErrorReason = 28
 )
 
 // Enum value maps for ErrorReason.
@@ -107,32 +119,42 @@ var (
 		21: "PROVISION_FORBIDDEN",
 		22: "PROVISION_STATE_RESTORE_STATE",
 		23: "PROVISION_DRIFT_STATE",
+		24: "PROVISION_TEMPLATE_NOT_VALIDATED",
+		25: "PROVISION_PLANE_UNAVAILABLE",
+		26: "PROVISION_RATE_LIMITED",
+		27: "PROVISION_PENDING_STATE_OPEN",
+		28: "PROVISION_FEATURE_DISABLED",
 	}
 	ErrorReason_value = map[string]int32{
-		"PROVISION_UNSPECIFIED":         0,
-		"PROVISION_NOT_FOUND":           1,
-		"PROVISION_INVALID_ARGUMENT":    2,
-		"PROVISION_NAME_EXISTS":         3,
-		"PROVISION_VERSION_CONFLICT":    4,
-		"PROVISION_SECRET_UNAVAILABLE":  5,
-		"PROVISION_IN_USE":              6,
-		"PROVISION_TEMPLATE_REJECTED":   7,
-		"PROVISION_TEMPLATE_DISABLED":   8,
-		"PROVISION_VARIABLES_INVALID":   9,
-		"PROVISION_REFERENCE_INVALID":   10,
-		"PROVISION_STACK_BUSY":          11,
-		"PROVISION_STACK_STATE":         12,
-		"PROVISION_FENCED":              13,
-		"PROVISION_RUN_STATE":           14,
-		"PROVISION_PLAN_STATE":          15,
-		"PROVISION_APPROVAL_FORBIDDEN":  16,
-		"PROVISION_ALREADY_VOTED":       17,
-		"PROVISION_PERMIT_STATE":        18,
-		"PROVISION_PENDING_STATE_STATE": 19,
-		"PROVISION_CONFIRM_MISMATCH":    20,
-		"PROVISION_FORBIDDEN":           21,
-		"PROVISION_STATE_RESTORE_STATE": 22,
-		"PROVISION_DRIFT_STATE":         23,
+		"PROVISION_UNSPECIFIED":            0,
+		"PROVISION_NOT_FOUND":              1,
+		"PROVISION_INVALID_ARGUMENT":       2,
+		"PROVISION_NAME_EXISTS":            3,
+		"PROVISION_VERSION_CONFLICT":       4,
+		"PROVISION_SECRET_UNAVAILABLE":     5,
+		"PROVISION_IN_USE":                 6,
+		"PROVISION_TEMPLATE_REJECTED":      7,
+		"PROVISION_TEMPLATE_DISABLED":      8,
+		"PROVISION_VARIABLES_INVALID":      9,
+		"PROVISION_REFERENCE_INVALID":      10,
+		"PROVISION_STACK_BUSY":             11,
+		"PROVISION_STACK_STATE":            12,
+		"PROVISION_FENCED":                 13,
+		"PROVISION_RUN_STATE":              14,
+		"PROVISION_PLAN_STATE":             15,
+		"PROVISION_APPROVAL_FORBIDDEN":     16,
+		"PROVISION_ALREADY_VOTED":          17,
+		"PROVISION_PERMIT_STATE":           18,
+		"PROVISION_PENDING_STATE_STATE":    19,
+		"PROVISION_CONFIRM_MISMATCH":       20,
+		"PROVISION_FORBIDDEN":              21,
+		"PROVISION_STATE_RESTORE_STATE":    22,
+		"PROVISION_DRIFT_STATE":            23,
+		"PROVISION_TEMPLATE_NOT_VALIDATED": 24,
+		"PROVISION_PLANE_UNAVAILABLE":      25,
+		"PROVISION_RATE_LIMITED":           26,
+		"PROVISION_PENDING_STATE_OPEN":     27,
+		"PROVISION_FEATURE_DISABLED":       28,
 	}
 )
 
@@ -167,7 +189,7 @@ var File_provision_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_provision_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1fprovision/v1/error_reason.proto\x12\fprovision.v1\x1a\x13errors/errors.proto*\xdb\x06\n" +
+	"\x1fprovision/v1/error_reason.proto\x12\fprovision.v1\x1a\x13errors/errors.proto*\x9e\b\n" +
 	"\vErrorReason\x12\x19\n" +
 	"\x15PROVISION_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x13PROVISION_NOT_FOUND\x10\x01\x1a\x04\xa8E\x94\x03\x12$\n" +
@@ -193,7 +215,12 @@ const file_provision_v1_error_reason_proto_rawDesc = "" +
 	"\x1aPROVISION_CONFIRM_MISMATCH\x10\x14\x1a\x04\xa8E\x90\x03\x12\x1d\n" +
 	"\x13PROVISION_FORBIDDEN\x10\x15\x1a\x04\xa8E\x93\x03\x12'\n" +
 	"\x1dPROVISION_STATE_RESTORE_STATE\x10\x16\x1a\x04\xa8E\x99\x03\x12\x1f\n" +
-	"\x15PROVISION_DRIFT_STATE\x10\x17\x1a\x04\xa8E\x99\x03\x1a\x04\xa0E\xf4\x03B=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
+	"\x15PROVISION_DRIFT_STATE\x10\x17\x1a\x04\xa8E\x99\x03\x12*\n" +
+	" PROVISION_TEMPLATE_NOT_VALIDATED\x10\x18\x1a\x04\xa8E\x99\x03\x12%\n" +
+	"\x1bPROVISION_PLANE_UNAVAILABLE\x10\x19\x1a\x04\xa8E\xf7\x03\x12 \n" +
+	"\x16PROVISION_RATE_LIMITED\x10\x1a\x1a\x04\xa8E\xad\x03\x12&\n" +
+	"\x1cPROVISION_PENDING_STATE_OPEN\x10\x1b\x1a\x04\xa8E\x99\x03\x12$\n" +
+	"\x1aPROVISION_FEATURE_DISABLED\x10\x1c\x1a\x04\xa8E\x93\x03\x1a\x04\xa0E\xf4\x03B=Z;github.com/lanyulei/reborn/backend/core/api/provision/v1;v1b\x06proto3"
 
 var (
 	file_provision_v1_error_reason_proto_rawDescOnce sync.Once

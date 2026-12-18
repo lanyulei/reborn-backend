@@ -14,7 +14,9 @@ import (
 	pc "github.com/lanyulei/reborn/backend/kit/provisioncontract"
 	"github.com/lanyulei/reborn/backend/kit/txrun"
 
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var _ biz.StackRepo = (*stackRepo)(nil)
@@ -29,7 +31,8 @@ const (
 	COALESCE(EXTRACT(EPOCH FROM s.fence_until - now()), 0)::float8,
 	COALESCE(s.unknown_run_id::text, ''), s.last_check_time, s.recovery_epoch, s.version, s.create_time, s.update_time,
 	s.recovery_epoch <> (SELECT recovery_epoch FROM provision_control WHERE id = 1), COALESCE(s.project_id::text, ''),
-	s.check_request_time, s.check_request_cause`
+	s.check_request_time, s.check_request_cause, s.detached_time, COALESCE(s.transfer_id::text, ''), COALESCE(s.ticket_id::text, ''),
+	(EXISTS (SELECT 1 FROM provision_state_op o WHERE o.stack_id = s.id AND o.status IN ('pending', 'planned', 'failed')))`
 	stackFrom = `provision_stack s JOIN provision_template t ON t.id = s.template_id JOIN provision_account a ON a.id = s.account_id`
 )
 
@@ -42,7 +45,7 @@ func scanStack(scan func(dest ...any) error) (*biz.Stack, error) {
 		&s.Env, &s.Production, &s.Tier, &s.OwnerUser, &s.DestroyProtect, &s.ProtectOffUser, &s.Status, &s.CurrentRevisionID,
 		&s.ActiveRunID, &s.ActivePlanID, &s.StateSerial, &s.ResourceCount, &s.FenceUntil, &fence, &s.UnknownRunID,
 		&s.LastCheckTime, &s.RecoveryEpoch, &s.Version, &s.CreateTime, &s.UpdateTime, &s.RecoveryPending, &s.ProjectID,
-		&s.CheckRequestTime, &s.CheckRequestCause); err != nil {
+		&s.CheckRequestTime, &s.CheckRequestCause, &s.DetachedTime, &s.TransferID, &s.TicketID, &s.HasStateOps); err != nil {
 		return nil, err
 	}
 	s.FenceWait = time.Duration(fence * float64(time.Second))
@@ -108,6 +111,21 @@ func (r *stackRepo) Lock(ctx context.Context, tx txrun.Tx, id string) (*biz.Stac
 		"SELECT "+stackColumns+" FROM "+stackFrom+" WHERE s.id = $1 AND s.delete_time IS NULL FOR UPDATE OF s", id).Scan)
 	if err != nil {
 		return nil, dbx.OrNotFoundf(err, biz.ErrNotFound, "lock provision stack")
+	}
+	return item, nil
+}
+
+// LockNoWait implements biz.StackRepo。与 Lock 相同，但栈行此刻被别的事务锁着时不等待（FOR UPDATE NOWAIT）：
+// 返回 biz.StackLocked。注意：拿不到锁时这个事务已被数据库置为失败，调用方只能整体回滚、稍后重试。
+func (r *stackRepo) LockNoWait(ctx context.Context, tx txrun.Tx, id string) (*biz.Stack, error) {
+	item, err := scanStack(tx.QueryRow(ctx,
+		"SELECT "+stackColumns+" FROM "+stackFrom+" WHERE s.id = $1 AND s.delete_time IS NULL FOR UPDATE OF s NOWAIT", id).Scan)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.LockNotAvailable {
+		return nil, biz.StackLocked(id)
+	}
+	if err != nil {
+		return nil, dbx.OrNotFoundf(err, biz.ErrNotFound, "lock provision stack without waiting")
 	}
 	return item, nil
 }
@@ -179,6 +197,7 @@ func (r *stackRepo) Patch(ctx context.Context, tx txrun.Tx, id string, p biz.Sta
 		{"active_plan_id", p.ActivePlan},
 		{"unknown_run_id", p.UnknownRun},
 		{"current_revision_id", p.CurrentRevision},
+		{"transfer_id", p.TransferID},
 	} {
 		if c.v != nil {
 			sets = append(sets, c.col+" = "+a.add(dbx.NilIfEmpty(*c.v))+"::uuid")
@@ -195,6 +214,9 @@ func (r *stackRepo) Patch(ctx context.Context, tx txrun.Tx, id string, p biz.Sta
 	}
 	if p.ClearCheckRequest {
 		sets = append(sets, "check_request_time = NULL", "check_request_cause = ''")
+	}
+	if p.DetachedNow {
+		sets = append(sets, "detached_time = now()")
 	}
 	if len(sets) == 0 {
 		return nil
@@ -398,6 +420,11 @@ func (r *stackRepo) CountInProject(ctx context.Context, projectID string) (int64
 }
 
 // OwnerOf implements biz.StackRepo。走 idx_provision_stack_resource_external；云账号关联了采集源的栈优先。
+// 带采集源（资源管理来问「这条登记归哪个栈管」）时收紧两处，免得凭一个可以由人取名的 id 把别的账号下的资源判成受管：
+// 只认登记兜底认识的资源类型（状态里的 id 就是云厂商实例 ID 的那些，biz.InventoryTypes），并且这个采集源必须是
+// 栈所用云账号当前登记资源的那个采集源——账号关联了云采集源就只认它，没有关联时只认兜底采集源，不再对任何采集源
+// 放行。账号后来才关联云采集源时，兜底采集源里此前写入的那份登记是重复的：不再算受管，才能被清理掉。
+// 不带采集源（平台内部问「这个云上标识是否已在某个栈里」）时不限类型与采集源。
 func (r *stackRepo) OwnerOf(ctx context.Context, externalID, sourceID string) (stackID, address string, err error) {
 	if externalID == "" {
 		return "", "", nil
@@ -408,8 +435,9 @@ func (r *stackRepo) OwnerOf(ctx context.Context, externalID, sourceID string) (s
 		   JOIN provision_stack s ON s.id = sr.stack_id
 		   JOIN provision_account a ON a.id = s.account_id
 		  WHERE sr.external_id = $1 AND s.delete_time IS NULL
-		    AND ($2::uuid IS NULL OR a.cmdb_source_id IS NULL OR a.cmdb_source_id = $2::uuid OR a.managed_source_id = $2::uuid)
-		  ORDER BY (a.cmdb_source_id IS NULL), s.id LIMIT 1`, externalID, dbx.NilIfEmpty(sourceID)).Scan(&stackID, &address)
+		    AND ($2::uuid IS NULL
+		         OR (sr.type = ANY($3::text[]) AND COALESCE(a.cmdb_source_id, a.managed_source_id) = $2::uuid))
+		  ORDER BY (a.cmdb_source_id IS NULL), s.id LIMIT 1`, externalID, dbx.NilIfEmpty(sourceID), biz.InventoryTypes()).Scan(&stackID, &address)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", nil
 	}
@@ -417,4 +445,44 @@ func (r *stackRepo) OwnerOf(ctx context.Context, externalID, sourceID string) (s
 		return "", "", fmt.Errorf("find provision stack of resource: %w", err)
 	}
 	return stackID, address, nil
+}
+
+// AddressInstances implements biz.StackRepo。实例地址 = 配置地址 + 下标：按「配置地址[」做前缀匹配，
+// 不用 LIKE（地址里的下划线会被当成通配符）。
+func (r *stackRepo) AddressInstances(ctx context.Context, stackID, address string) ([]string, error) {
+	base := address
+	if i := strings.IndexByte(address, '['); i >= 0 {
+		base = address[:i]
+	}
+	rows, err := queryer(ctx, r.data).Query(ctx,
+		`SELECT address FROM provision_stack_resource
+		  WHERE stack_id = $1 AND (address = $2 OR starts_with(address, $2 || '['))
+		  ORDER BY address LIMIT 500`, stackID, base)
+	if err != nil {
+		return nil, fmt.Errorf("list provision stack resource addresses: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (string, error) {
+		var a string
+		return a, row.Scan(&a)
+	})
+	return out, err
+}
+
+// AccountRegions implements biz.StackRepo。只为判断「是不是恰好一个地域」：调用方给 limit = 2 就够，不随栈数增长。
+func (r *stackRepo) AccountRegions(ctx context.Context, accountID string, limit int) ([]string, error) {
+	rows, err := queryer(ctx, r.data).Query(ctx,
+		`SELECT DISTINCT region FROM provision_stack
+		  WHERE account_id = $1 AND delete_time IS NULL
+		  ORDER BY region LIMIT $2`, accountID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list regions of provision stacks under account: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (string, error) {
+		var region string
+		return region, row.Scan(&region)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan regions of provision stacks under account: %w", err)
+	}
+	return out, nil
 }

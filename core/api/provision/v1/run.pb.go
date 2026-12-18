@@ -290,7 +290,11 @@ type ProvisionCounts struct {
 	// replace 替换的资源数。
 	Replace int32 `protobuf:"varint,3,opt,name=replace,proto3" json:"replace,omitempty"`
 	// delete 销毁的资源数。
-	Delete        int32 `protobuf:"varint,4,opt,name=delete,proto3" json:"delete,omitempty"`
+	Delete int32 `protobuf:"varint,4,opt,name=delete,proto3" json:"delete,omitempty"`
+	// imports 导入的资源数（把云上已有的资源纳管进状态，不改云上资源）。
+	Imports int32 `protobuf:"varint,5,opt,name=imports,proto3" json:"imports,omitempty"`
+	// forgets 移出的资源数（离开状态而不销毁）。
+	Forgets       int32 `protobuf:"varint,6,opt,name=forgets,proto3" json:"forgets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -349,6 +353,20 @@ func (x *ProvisionCounts) GetReplace() int32 {
 func (x *ProvisionCounts) GetDelete() int32 {
 	if x != nil {
 		return x.Delete
+	}
+	return 0
+}
+
+func (x *ProvisionCounts) GetImports() int32 {
+	if x != nil {
+		return x.Imports
+	}
+	return 0
+}
+
+func (x *ProvisionCounts) GetForgets() int32 {
+	if x != nil {
+		return x.Forgets
 	}
 	return 0
 }
@@ -492,8 +510,19 @@ type ProvisionRun struct {
 	// waivers_dropped 豁免没有生效的原因：豁免加入后配置无法加载（资源或属性已不在模板里），执行节点丢弃全部豁免后
 	// 照常运行。空 = 豁免已生效或没有豁免。
 	WaiversDropped string `protobuf:"bytes,34,opt,name=waivers_dropped,json=waiversDropped,proto3" json:"waivers_dropped,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// template_version_id 模板校验运行所校验的模板版本（此时 stack_id 为空）；其余运行为空。
+	TemplateVersionId string `protobuf:"bytes,35,opt,name=template_version_id,json=templateVersionId,proto3" json:"template_version_id,omitempty"`
+	// ticket_id 由工单引出的运行：工单 ID；其余为空。
+	TicketId string `protobuf:"bytes,36,opt,name=ticket_id,json=ticketId,proto3" json:"ticket_id,omitempty"`
+	// diagnostics 模板校验运行读到的诊断（错误在前）。
+	Diagnostics []*ProvisionDiagnostic `protobuf:"bytes,37,rep,name=diagnostics,proto3" json:"diagnostics,omitempty"`
+	// detached 迁出平台：从状态里移出的资源数。
+	Detached int32 `protobuf:"varint,38,opt,name=detached,proto3" json:"detached,omitempty"`
+	// state_at_risk 会改状态的运行结束时，执行节点不能确认平台里的状态就是执行器最后的状态（最终状态只作为未采纳
+	// 状态上传或留在节点上，或执行器被强制结束）：云上可能有不在状态里的资源，栈随之进入「需要核对」。
+	StateAtRisk   bool `protobuf:"varint,39,opt,name=state_at_risk,json=stateAtRisk,proto3" json:"state_at_risk,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProvisionRun) Reset() {
@@ -762,6 +791,41 @@ func (x *ProvisionRun) GetWaiversDropped() string {
 		return x.WaiversDropped
 	}
 	return ""
+}
+
+func (x *ProvisionRun) GetTemplateVersionId() string {
+	if x != nil {
+		return x.TemplateVersionId
+	}
+	return ""
+}
+
+func (x *ProvisionRun) GetTicketId() string {
+	if x != nil {
+		return x.TicketId
+	}
+	return ""
+}
+
+func (x *ProvisionRun) GetDiagnostics() []*ProvisionDiagnostic {
+	if x != nil {
+		return x.Diagnostics
+	}
+	return nil
+}
+
+func (x *ProvisionRun) GetDetached() int32 {
+	if x != nil {
+		return x.Detached
+	}
+	return 0
+}
+
+func (x *ProvisionRun) GetStateAtRisk() bool {
+	if x != nil {
+		return x.StateAtRisk
+	}
+	return false
 }
 
 // SubmitProvisionPlanRequest 发起变更计划请求。
@@ -1947,11 +2011,110 @@ func (x *ListProvisionRunEventsResponse) GetFinished() bool {
 	return false
 }
 
+// SubmitProvisionDetachRequest 迁出平台请求。
+type SubmitProvisionDetachRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	StackId string                 `protobuf:"bytes,1,opt,name=stack_id,json=stackId,proto3" json:"stack_id,omitempty"`
+	// confirm_name 须原样等于栈名称。
+	ConfirmName   string `protobuf:"bytes,2,opt,name=confirm_name,json=confirmName,proto3" json:"confirm_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitProvisionDetachRequest) Reset() {
+	*x = SubmitProvisionDetachRequest{}
+	mi := &file_provision_v1_run_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitProvisionDetachRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitProvisionDetachRequest) ProtoMessage() {}
+
+func (x *SubmitProvisionDetachRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_run_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitProvisionDetachRequest.ProtoReflect.Descriptor instead.
+func (*SubmitProvisionDetachRequest) Descriptor() ([]byte, []int) {
+	return file_provision_v1_run_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *SubmitProvisionDetachRequest) GetStackId() string {
+	if x != nil {
+		return x.StackId
+	}
+	return ""
+}
+
+func (x *SubmitProvisionDetachRequest) GetConfirmName() string {
+	if x != nil {
+		return x.ConfirmName
+	}
+	return ""
+}
+
+// SubmitProvisionDetachResponse 迁出平台响应。
+type SubmitProvisionDetachResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *ProvisionRun          `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitProvisionDetachResponse) Reset() {
+	*x = SubmitProvisionDetachResponse{}
+	mi := &file_provision_v1_run_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitProvisionDetachResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitProvisionDetachResponse) ProtoMessage() {}
+
+func (x *SubmitProvisionDetachResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_run_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitProvisionDetachResponse.ProtoReflect.Descriptor instead.
+func (*SubmitProvisionDetachResponse) Descriptor() ([]byte, []int) {
+	return file_provision_v1_run_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *SubmitProvisionDetachResponse) GetRun() *ProvisionRun {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
 var File_provision_v1_run_proto protoreflect.FileDescriptor
 
 const file_provision_v1_run_proto_rawDesc = "" +
 	"\n" +
-	"\x16provision/v1/run.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\"\xe8\x02\n" +
+	"\x16provision/v1/run.proto\x12\fprovision.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bsystem/v1/annotations.proto\x1a\x1bprovision/v1/template.proto\"\xe8\x02\n" +
 	"\x17ProvisionResourceChange\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
@@ -1972,16 +2135,18 @@ const file_provision_v1_run_proto_rawDesc = "" +
 	"\tsensitive\x18\x03 \x01(\bR\tsensitive\"\x98\x01\n" +
 	"\x12ProvisionChangeSet\x12C\n" +
 	"\tresources\x18\x01 \x03(\v2%.provision.v1.ProvisionResourceChangeR\tresources\x12=\n" +
-	"\aoutputs\x18\x02 \x03(\v2#.provision.v1.ProvisionOutputChangeR\aoutputs\"s\n" +
+	"\aoutputs\x18\x02 \x03(\v2#.provision.v1.ProvisionOutputChangeR\aoutputs\"\xa7\x01\n" +
 	"\x0fProvisionCounts\x12\x16\n" +
 	"\x06create\x18\x01 \x01(\x05R\x06create\x12\x16\n" +
 	"\x06update\x18\x02 \x01(\x05R\x06update\x12\x18\n" +
 	"\areplace\x18\x03 \x01(\x05R\areplace\x12\x16\n" +
-	"\x06delete\x18\x04 \x01(\x05R\x06delete\"j\n" +
+	"\x06delete\x18\x04 \x01(\x05R\x06delete\x12\x18\n" +
+	"\aimports\x18\x05 \x01(\x05R\aimports\x12\x18\n" +
+	"\aforgets\x18\x06 \x01(\x05R\aforgets\"j\n" +
 	"\x18ProvisionResourceFailure\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1a\n" +
-	"\bcategory\x18\x03 \x01(\tR\bcategory\"\xc1\t\n" +
+	"\bcategory\x18\x03 \x01(\tR\bcategory\"\x93\v\n" +
 	"\fProvisionRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bstack_id\x18\x02 \x01(\tR\astackId\x12\x1d\n" +
@@ -2025,7 +2190,12 @@ const file_provision_v1_run_proto_rawDesc = "" +
 	"\x0eerror_category\x18\x1f \x01(\tR\rerrorCategory\x12\x16\n" +
 	"\x06revert\x18  \x01(\bR\x06revert\x12\x18\n" +
 	"\atrigger\x18! \x01(\tR\atrigger\x12'\n" +
-	"\x0fwaivers_dropped\x18\" \x01(\tR\x0ewaiversDropped\"\x81\x01\n" +
+	"\x0fwaivers_dropped\x18\" \x01(\tR\x0ewaiversDropped\x12.\n" +
+	"\x13template_version_id\x18# \x01(\tR\x11templateVersionId\x12\x1b\n" +
+	"\tticket_id\x18$ \x01(\tR\bticketId\x12C\n" +
+	"\vdiagnostics\x18% \x03(\v2!.provision.v1.ProvisionDiagnosticR\vdiagnostics\x12\x1a\n" +
+	"\bdetached\x18& \x01(\x05R\bdetached\x12\"\n" +
+	"\rstate_at_risk\x18' \x01(\bR\vstateAtRisk\"\x81\x01\n" +
 	"\x1aSubmitProvisionPlanRequest\x12#\n" +
 	"\bstack_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\astackId\x12.\n" +
 	"\vrevision_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\n" +
@@ -2096,12 +2266,18 @@ const file_provision_v1_run_proto_rawDesc = "" +
 	"\xbaH\a\x1a\x05\x18\xf4\x03(\x00R\x05limit\"s\n" +
 	"\x1eListProvisionRunEventsResponse\x125\n" +
 	"\x05items\x18\x01 \x03(\v2\x1f.provision.v1.ProvisionRunEventR\x05items\x12\x1a\n" +
-	"\bfinished\x18\x02 \x01(\bR\bfinished2\xc7\x10\n" +
+	"\bfinished\x18\x02 \x01(\bR\bfinished\"q\n" +
+	"\x1cSubmitProvisionDetachRequest\x12#\n" +
+	"\bstack_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\astackId\x12,\n" +
+	"\fconfirm_name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\vconfirmName\"M\n" +
+	"\x1dSubmitProvisionDetachResponse\x12,\n" +
+	"\x03run\x18\x01 \x01(\v2\x1a.provision.v1.ProvisionRunR\x03run2\x9e\x12\n" +
 	"\x13ProvisionRunService\x12\xd5\x01\n" +
 	"\x13SubmitProvisionPlan\x12(.provision.v1.SubmitProvisionPlanRequest\x1a).provision.v1.SubmitProvisionPlanResponse\"i\xc2\xf3\x18\x12发起变更计划\xca\xf3\x18\x19provision.run.submit_plan\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/provision/stack/{stack_id}:plan\x12\x80\x02\n" +
 	"\x1aSubmitProvisionDestroyPlan\x12/.provision.v1.SubmitProvisionDestroyPlanRequest\x1a0.provision.v1.SubmitProvisionDestroyPlanResponse\"\x7f\xc2\xf3\x18\x18发起整栈销毁计划\xca\xf3\x18!provision.run.submit_destroy_plan\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x024:\x01*\"//api/v1/provision/stack/{stack_id}:destroy-plan\x12\xda\x01\n" +
 	"\x14SubmitProvisionCheck\x12).provision.v1.SubmitProvisionCheckRequest\x1a*.provision.v1.SubmitProvisionCheckResponse\"k\xc2\xf3\x18\x12发起只读核对\xca\xf3\x18\x1aprovision.run.submit_check\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02-:\x01*\"(/api/v1/provision/stack/{stack_id}:check\x12\xd5\x01\n" +
-	"\x13SubmitProvisionSync\x12(.provision.v1.SubmitProvisionSyncRequest\x1a).provision.v1.SubmitProvisionSyncResponse\"i\xc2\xf3\x18\x12状态跟随实际\xca\xf3\x18\x19provision.run.submit_sync\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/provision/stack/{stack_id}:sync\x12\xcd\x01\n" +
+	"\x13SubmitProvisionSync\x12(.provision.v1.SubmitProvisionSyncRequest\x1a).provision.v1.SubmitProvisionSyncResponse\"i\xc2\xf3\x18\x12状态跟随实际\xca\xf3\x18\x19provision.run.submit_sync\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/provision/stack/{stack_id}:sync\x12\xd4\x01\n" +
+	"\x15SubmitProvisionDetach\x12*.provision.v1.SubmitProvisionDetachRequest\x1a+.provision.v1.SubmitProvisionDetachResponse\"b\xc2\xf3\x18\f迁出平台\xca\xf3\x18\x16provision.stack.detach\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/provision/stack/{stack_id}/detach\x12\xcd\x01\n" +
 	"\x12CancelProvisionRun\x12'.provision.v1.CancelProvisionRunRequest\x1a(.provision.v1.CancelProvisionRunResponse\"d\xc2\xf3\x18\x18撤销排队中的运行\xca\xf3\x18\x14provision.run.cancel\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02&:\x01*\"!/api/v1/provision/run/{id}:cancel\x12\xbd\x01\n" +
 	"\x10StopProvisionRun\x12%.provision.v1.StopProvisionRunRequest\x1a&.provision.v1.StopProvisionRunResponse\"Z\xc2\xf3\x18\x12紧急停止运行\xca\xf3\x18\x12provision.run.stop\xd0\xf3\x18\x01\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/provision/run/{id}:stop\x12\xaf\x01\n" +
 	"\x11ListProvisionRuns\x12&.provision.v1.ListProvisionRunsRequest\x1a'.provision.v1.ListProvisionRunsResponse\"I\xc2\xf3\x18\x12查询编排运行\xca\xf3\x18\x12provision.run.list\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/provision/run\x12\xad\x01\n" +
@@ -2121,7 +2297,7 @@ func file_provision_v1_run_proto_rawDescGZIP() []byte {
 	return file_provision_v1_run_proto_rawDescData
 }
 
-var file_provision_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_provision_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_provision_v1_run_proto_goTypes = []any{
 	(*ProvisionResourceChange)(nil),            // 0: provision.v1.ProvisionResourceChange
 	(*ProvisionOutputChange)(nil),              // 1: provision.v1.ProvisionOutputChange
@@ -2151,7 +2327,10 @@ var file_provision_v1_run_proto_goTypes = []any{
 	(*ProvisionRunEvent)(nil),                  // 25: provision.v1.ProvisionRunEvent
 	(*ListProvisionRunEventsRequest)(nil),      // 26: provision.v1.ListProvisionRunEventsRequest
 	(*ListProvisionRunEventsResponse)(nil),     // 27: provision.v1.ListProvisionRunEventsResponse
-	(*timestamppb.Timestamp)(nil),              // 28: google.protobuf.Timestamp
+	(*SubmitProvisionDetachRequest)(nil),       // 28: provision.v1.SubmitProvisionDetachRequest
+	(*SubmitProvisionDetachResponse)(nil),      // 29: provision.v1.SubmitProvisionDetachResponse
+	(*timestamppb.Timestamp)(nil),              // 30: google.protobuf.Timestamp
+	(*ProvisionDiagnostic)(nil),                // 31: provision.v1.ProvisionDiagnostic
 }
 var file_provision_v1_run_proto_depIdxs = []int32{
 	0,  // 0: provision.v1.ProvisionChangeSet.resources:type_name -> provision.v1.ProvisionResourceChange
@@ -2160,43 +2339,47 @@ var file_provision_v1_run_proto_depIdxs = []int32{
 	4,  // 3: provision.v1.ProvisionRun.failures:type_name -> provision.v1.ProvisionResourceFailure
 	2,  // 4: provision.v1.ProvisionRun.changeset:type_name -> provision.v1.ProvisionChangeSet
 	2,  // 5: provision.v1.ProvisionRun.drift:type_name -> provision.v1.ProvisionChangeSet
-	28, // 6: provision.v1.ProvisionRun.create_time:type_name -> google.protobuf.Timestamp
-	28, // 7: provision.v1.ProvisionRun.start_time:type_name -> google.protobuf.Timestamp
-	28, // 8: provision.v1.ProvisionRun.finish_time:type_name -> google.protobuf.Timestamp
-	5,  // 9: provision.v1.SubmitProvisionPlanResponse.run:type_name -> provision.v1.ProvisionRun
-	5,  // 10: provision.v1.SubmitProvisionDestroyPlanResponse.run:type_name -> provision.v1.ProvisionRun
-	5,  // 11: provision.v1.SubmitProvisionCheckResponse.run:type_name -> provision.v1.ProvisionRun
-	5,  // 12: provision.v1.SubmitProvisionSyncResponse.run:type_name -> provision.v1.ProvisionRun
-	5,  // 13: provision.v1.ListProvisionRunsResponse.items:type_name -> provision.v1.ProvisionRun
-	5,  // 14: provision.v1.GetProvisionRunResponse.run:type_name -> provision.v1.ProvisionRun
-	22, // 15: provision.v1.ListProvisionRunLogsResponse.items:type_name -> provision.v1.ProvisionRunLog
-	28, // 16: provision.v1.ProvisionRunEvent.create_time:type_name -> google.protobuf.Timestamp
-	25, // 17: provision.v1.ListProvisionRunEventsResponse.items:type_name -> provision.v1.ProvisionRunEvent
-	6,  // 18: provision.v1.ProvisionRunService.SubmitProvisionPlan:input_type -> provision.v1.SubmitProvisionPlanRequest
-	8,  // 19: provision.v1.ProvisionRunService.SubmitProvisionDestroyPlan:input_type -> provision.v1.SubmitProvisionDestroyPlanRequest
-	10, // 20: provision.v1.ProvisionRunService.SubmitProvisionCheck:input_type -> provision.v1.SubmitProvisionCheckRequest
-	12, // 21: provision.v1.ProvisionRunService.SubmitProvisionSync:input_type -> provision.v1.SubmitProvisionSyncRequest
-	14, // 22: provision.v1.ProvisionRunService.CancelProvisionRun:input_type -> provision.v1.CancelProvisionRunRequest
-	16, // 23: provision.v1.ProvisionRunService.StopProvisionRun:input_type -> provision.v1.StopProvisionRunRequest
-	18, // 24: provision.v1.ProvisionRunService.ListProvisionRuns:input_type -> provision.v1.ListProvisionRunsRequest
-	20, // 25: provision.v1.ProvisionRunService.GetProvisionRun:input_type -> provision.v1.GetProvisionRunRequest
-	23, // 26: provision.v1.ProvisionRunService.ListProvisionRunLogs:input_type -> provision.v1.ListProvisionRunLogsRequest
-	26, // 27: provision.v1.ProvisionRunService.ListProvisionRunEvents:input_type -> provision.v1.ListProvisionRunEventsRequest
-	7,  // 28: provision.v1.ProvisionRunService.SubmitProvisionPlan:output_type -> provision.v1.SubmitProvisionPlanResponse
-	9,  // 29: provision.v1.ProvisionRunService.SubmitProvisionDestroyPlan:output_type -> provision.v1.SubmitProvisionDestroyPlanResponse
-	11, // 30: provision.v1.ProvisionRunService.SubmitProvisionCheck:output_type -> provision.v1.SubmitProvisionCheckResponse
-	13, // 31: provision.v1.ProvisionRunService.SubmitProvisionSync:output_type -> provision.v1.SubmitProvisionSyncResponse
-	15, // 32: provision.v1.ProvisionRunService.CancelProvisionRun:output_type -> provision.v1.CancelProvisionRunResponse
-	17, // 33: provision.v1.ProvisionRunService.StopProvisionRun:output_type -> provision.v1.StopProvisionRunResponse
-	19, // 34: provision.v1.ProvisionRunService.ListProvisionRuns:output_type -> provision.v1.ListProvisionRunsResponse
-	21, // 35: provision.v1.ProvisionRunService.GetProvisionRun:output_type -> provision.v1.GetProvisionRunResponse
-	24, // 36: provision.v1.ProvisionRunService.ListProvisionRunLogs:output_type -> provision.v1.ListProvisionRunLogsResponse
-	27, // 37: provision.v1.ProvisionRunService.ListProvisionRunEvents:output_type -> provision.v1.ListProvisionRunEventsResponse
-	28, // [28:38] is the sub-list for method output_type
-	18, // [18:28] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	30, // 6: provision.v1.ProvisionRun.create_time:type_name -> google.protobuf.Timestamp
+	30, // 7: provision.v1.ProvisionRun.start_time:type_name -> google.protobuf.Timestamp
+	30, // 8: provision.v1.ProvisionRun.finish_time:type_name -> google.protobuf.Timestamp
+	31, // 9: provision.v1.ProvisionRun.diagnostics:type_name -> provision.v1.ProvisionDiagnostic
+	5,  // 10: provision.v1.SubmitProvisionPlanResponse.run:type_name -> provision.v1.ProvisionRun
+	5,  // 11: provision.v1.SubmitProvisionDestroyPlanResponse.run:type_name -> provision.v1.ProvisionRun
+	5,  // 12: provision.v1.SubmitProvisionCheckResponse.run:type_name -> provision.v1.ProvisionRun
+	5,  // 13: provision.v1.SubmitProvisionSyncResponse.run:type_name -> provision.v1.ProvisionRun
+	5,  // 14: provision.v1.ListProvisionRunsResponse.items:type_name -> provision.v1.ProvisionRun
+	5,  // 15: provision.v1.GetProvisionRunResponse.run:type_name -> provision.v1.ProvisionRun
+	22, // 16: provision.v1.ListProvisionRunLogsResponse.items:type_name -> provision.v1.ProvisionRunLog
+	30, // 17: provision.v1.ProvisionRunEvent.create_time:type_name -> google.protobuf.Timestamp
+	25, // 18: provision.v1.ListProvisionRunEventsResponse.items:type_name -> provision.v1.ProvisionRunEvent
+	5,  // 19: provision.v1.SubmitProvisionDetachResponse.run:type_name -> provision.v1.ProvisionRun
+	6,  // 20: provision.v1.ProvisionRunService.SubmitProvisionPlan:input_type -> provision.v1.SubmitProvisionPlanRequest
+	8,  // 21: provision.v1.ProvisionRunService.SubmitProvisionDestroyPlan:input_type -> provision.v1.SubmitProvisionDestroyPlanRequest
+	10, // 22: provision.v1.ProvisionRunService.SubmitProvisionCheck:input_type -> provision.v1.SubmitProvisionCheckRequest
+	12, // 23: provision.v1.ProvisionRunService.SubmitProvisionSync:input_type -> provision.v1.SubmitProvisionSyncRequest
+	28, // 24: provision.v1.ProvisionRunService.SubmitProvisionDetach:input_type -> provision.v1.SubmitProvisionDetachRequest
+	14, // 25: provision.v1.ProvisionRunService.CancelProvisionRun:input_type -> provision.v1.CancelProvisionRunRequest
+	16, // 26: provision.v1.ProvisionRunService.StopProvisionRun:input_type -> provision.v1.StopProvisionRunRequest
+	18, // 27: provision.v1.ProvisionRunService.ListProvisionRuns:input_type -> provision.v1.ListProvisionRunsRequest
+	20, // 28: provision.v1.ProvisionRunService.GetProvisionRun:input_type -> provision.v1.GetProvisionRunRequest
+	23, // 29: provision.v1.ProvisionRunService.ListProvisionRunLogs:input_type -> provision.v1.ListProvisionRunLogsRequest
+	26, // 30: provision.v1.ProvisionRunService.ListProvisionRunEvents:input_type -> provision.v1.ListProvisionRunEventsRequest
+	7,  // 31: provision.v1.ProvisionRunService.SubmitProvisionPlan:output_type -> provision.v1.SubmitProvisionPlanResponse
+	9,  // 32: provision.v1.ProvisionRunService.SubmitProvisionDestroyPlan:output_type -> provision.v1.SubmitProvisionDestroyPlanResponse
+	11, // 33: provision.v1.ProvisionRunService.SubmitProvisionCheck:output_type -> provision.v1.SubmitProvisionCheckResponse
+	13, // 34: provision.v1.ProvisionRunService.SubmitProvisionSync:output_type -> provision.v1.SubmitProvisionSyncResponse
+	29, // 35: provision.v1.ProvisionRunService.SubmitProvisionDetach:output_type -> provision.v1.SubmitProvisionDetachResponse
+	15, // 36: provision.v1.ProvisionRunService.CancelProvisionRun:output_type -> provision.v1.CancelProvisionRunResponse
+	17, // 37: provision.v1.ProvisionRunService.StopProvisionRun:output_type -> provision.v1.StopProvisionRunResponse
+	19, // 38: provision.v1.ProvisionRunService.ListProvisionRuns:output_type -> provision.v1.ListProvisionRunsResponse
+	21, // 39: provision.v1.ProvisionRunService.GetProvisionRun:output_type -> provision.v1.GetProvisionRunResponse
+	24, // 40: provision.v1.ProvisionRunService.ListProvisionRunLogs:output_type -> provision.v1.ListProvisionRunLogsResponse
+	27, // 41: provision.v1.ProvisionRunService.ListProvisionRunEvents:output_type -> provision.v1.ListProvisionRunEventsResponse
+	31, // [31:42] is the sub-list for method output_type
+	20, // [20:31] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_run_proto_init() }
@@ -2204,6 +2387,7 @@ func file_provision_v1_run_proto_init() {
 	if File_provision_v1_run_proto != nil {
 		return
 	}
+	file_provision_v1_template_proto_init()
 	file_provision_v1_run_proto_msgTypes[6].OneofWrappers = []any{}
 	file_provision_v1_run_proto_msgTypes[18].OneofWrappers = []any{}
 	type x struct{}
@@ -2212,7 +2396,7 @@ func file_provision_v1_run_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_run_proto_rawDesc), len(file_provision_v1_run_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -111,9 +111,11 @@ type Store struct {
 	adoptErrID string
 	adoptErr   error
 
-	now       time.Time
-	seq       int
-	waivers   map[string][]provisioncontract.Waiver
+	now     time.Time
+	seq     int
+	waivers map[string][]provisioncontract.Waiver
+	// stateOps 栈上待处理的状态操作（与 data/dispatch.go 的 loadPendingOps 一致）。
+	stateOps  map[string][]provisioncontract.StateOp
 	control   biz.Control
 	runners   map[string]*RunnerRow
 	accounts  map[string]*AccountRow
@@ -204,6 +206,13 @@ func (s *Store) BreakRun(id string) {
 }
 
 // SetControl 设置全局控制。
+// Control 当前的全局控制（副本）。
+func (s *Store) Control() biz.Control {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.control
+}
+
 func (s *Store) SetControl(c biz.Control) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -246,6 +255,16 @@ func (s *Store) AddTemplate(id string, t biz.TemplateVersion) {
 }
 
 // SetWaivers 登记栈上的豁免（原样交给派发；不规范化，便于测试不合法的豁免）。
+// SetStateOps 登记栈上待处理的状态操作（计划类运行领取时带上）。
+func (s *Store) SetStateOps(stackID string, ops []provisioncontract.StateOp) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stateOps == nil {
+		s.stateOps = map[string][]provisioncontract.StateOp{}
+	}
+	s.stateOps[stackID] = ops
+}
+
 func (s *Store) SetWaivers(stackID string, ws []provisioncontract.Waiver) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -464,7 +483,12 @@ func (s *Store) ClaimNext(_ context.Context, in biz.ClaimInput, d *biz.Dispatche
 	}
 	queued := make([]*RunRow, 0, len(s.runs))
 	for _, r := range s.runs {
-		if r.Status == provisioncontract.RunQueued && !slices.Contains(in.Skip, r.ID) {
+		// 与 SQL 实现一致：只选这个节点做得了的运行（契约版本不低于运行要求的；没写的按 2）。
+		contract := r.Contract
+		if contract == 0 {
+			contract = provisioncontract.ContractVersion2
+		}
+		if r.Status == provisioncontract.RunQueued && !slices.Contains(in.Skip, r.ID) && contract <= in.Contract {
 			queued = append(queued, r)
 		}
 	}
@@ -494,16 +518,21 @@ func (s *Store) ClaimNext(_ context.Context, in biz.ClaimInput, d *biz.Dispatche
 			res.Verdict, res.Reason = biz.ClaimFailed, fail.Reason
 			return res, nil
 		}
-		st := s.stacks[r.StackID]
-		st.LockRunID, st.LockUntil = r.ID, s.now.Add(in.Lease)
-		st.LockToken++
-		r.Status, r.RunnerID, r.LeaseToken, r.FenceToken = provisioncontract.RunRunning, in.RunnerID, in.LeaseToken, st.LockToken
+		// 模板校验运行不属于栈：不锁栈，围栏令牌为 0。
+		var fence int64
+		if provisioncontract.RunNeedsStack(r.Kind) {
+			st := s.stacks[r.StackID]
+			st.LockRunID, st.LockUntil = r.ID, s.now.Add(in.Lease)
+			st.LockToken++
+			fence = st.LockToken
+		}
+		r.Status, r.RunnerID, r.LeaseToken, r.FenceToken = provisioncontract.RunRunning, in.RunnerID, in.LeaseToken, fence
 		r.LeaseUntil, r.Started = s.now.Add(in.Lease), s.now
 		r.Deadline = s.now.Add(time.Duration(r.TimeoutS)*time.Second + in.StopGrace)
 		if built.Credential != nil {
 			r.CredExpire = s.now.Add(time.Duration(built.Credential.DurationSeconds+provisioncontract.STSExpiryMarginSeconds) * time.Second)
 		}
-		built.Task.FenceToken = st.LockToken
+		built.Task.FenceToken = fence
 		res.Verdict, res.Task, res.Credential = biz.ClaimDispatched, built.Task, built.Credential
 		return res, nil
 	}
@@ -515,7 +544,14 @@ var errBroken = context.DeadlineExceeded
 
 // materials 读一条运行的组装材料。
 func (s *Store) materials(r *RunRow) *biz.Materials {
-	m := &biz.Materials{Revision: s.revisions[r.RevisionID], Sources: map[string]*biz.SourceState{}, Waivers: s.waivers[r.StackID]}
+	if !provisioncontract.RunNeedsStack(r.Kind) {
+		// 模板校验：只有模板版本。
+		return &biz.Materials{Template: s.templates[r.TemplateVersionID]}
+	}
+	m := &biz.Materials{
+		Revision: s.revisions[r.RevisionID], Sources: map[string]*biz.SourceState{}, Waivers: s.waivers[r.StackID],
+		StateOps: s.stateOps[r.StackID],
+	}
 	if m.Revision != nil {
 		m.Template = s.templates[m.Revision.TemplateVersionID]
 		var refs []provisioncontract.ReferenceSnapshot
@@ -541,6 +577,13 @@ func (s *Store) materials(r *RunRow) *biz.Materials {
 		pm := p.PlanMaterial
 		pm.File = s.planFiles[p.RunID]
 		m.Plan = &pm
+		m.StateOps = nil // 执行类运行用的是计划生成时的快照，不是栈上此刻的清单
+		// 与 data/dispatch.go 的 loadMaterials 一致：解不开的标在计划材料上，由 Build 置为失败。
+		if ops, ok := provisioncontract.DecodeStateOps(pm.StateOps); ok {
+			m.StateOps = ops
+		} else {
+			pm.Corrupt = true
+		}
 	}
 	return m
 }

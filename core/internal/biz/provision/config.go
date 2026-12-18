@@ -2,7 +2,9 @@ package biz
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -28,10 +30,78 @@ type Config struct {
 	RequireAudit bool
 	// InventoryOff 为真时不做登记兜底（没有关联云采集源的云账号，其栈管着的资源不写进资源管理）。
 	InventoryOff bool
+	// ValidateRequired 为真时，新建栈与保存修订只接受执行器校验通过的模板版本；缺省为假：校验结果只是提示。
+	ValidateRequired bool
+	// ExportRatePerHour 每个用户每小时至多导出几次状态文件（缺省 10）。
+	ExportRatePerHour int32
+	// ProviderSources 平台级的 provider 来源允许清单（规范化后的来源地址前缀：主机名小写、省略主机名的补
+	// registry.opentofu.org、不带结尾的斜杠）。模板版本声明的每个 provider 必须与某一项相等，或以「某一项 + /」开头。
+	// 空 = 不限制（与升级前一致）。
+	ProviderSources []string
+	// Phase3Enabled 三期功能（迁出平台、状态导入 / 移出、栈拆分合并、状态迁入）的总开关；缺省为假。
+	Phase3Enabled bool
 }
+
+// defaultProviderHost provider 来源地址省略主机名时的缺省主机。
+const defaultProviderHost = "registry.opentofu.org"
+
+// maxProviderSources 平台级 provider 来源清单的条数上限。
+const maxProviderSources = 200
+
+var (
+	providerHostPattern    = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+	providerSegmentPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+)
+
+// normalizeProviderSource 规范化平台级清单里的一项：去空白、转小写、去掉结尾的斜杠；第一段不是主机名（不含点）时
+// 补上缺省主机。合法的形状：主机、主机/命名空间、主机/命名空间/类型，以及省略主机的 命名空间、命名空间/类型。
+func normalizeProviderSource(raw string) (string, error) {
+	s := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), "/")
+	if s == "" {
+		return "", fmt.Errorf("empty entry")
+	}
+	segs := strings.Split(s, "/")
+	if !strings.Contains(segs[0], ".") {
+		segs = append([]string{defaultProviderHost}, segs...)
+	}
+	if len(segs) > 3 {
+		return "", fmt.Errorf("%q has more than host/namespace/type", raw)
+	}
+	if !providerHostPattern.MatchString(segs[0]) {
+		return "", fmt.Errorf("%q: invalid registry host", raw)
+	}
+	for _, seg := range segs[1:] {
+		if !providerSegmentPattern.MatchString(seg) {
+			return "", fmt.Errorf("%q: invalid namespace or provider type", raw)
+		}
+	}
+	return strings.Join(segs, "/"), nil
+}
+
+// providerSourceAllowed 报告一个 provider 来源地址是否落在清单内：与某一项相等，或以「某一项 + /」开头
+// （前缀只在 / 边界上结束：registry.opentofu.org/hashi 不放行 registry.opentofu.org/hashicorp/aws）。
+func providerSourceAllowed(allowed []string, source string) bool {
+	source = strings.ToLower(source)
+	for _, a := range allowed {
+		if source == a || strings.HasPrefix(source, a+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// phase3Enabled 三期功能的总开关（配置 provision.phase3_enabled）。滚动升级期间保持关闭：旧版本的引擎与节点
+// 不认识三期的运行类型与契约，全部 core / 引擎 / 节点升级完成后再打开。
+func (k *Kernel) phase3Enabled() bool { return k.Config.Phase3Enabled }
 
 // MaxPermitTTL 销毁许可有效期的上限。
 const MaxPermitTTL = 7 * 24 * time.Hour
+
+// defaultExportRate 每个用户每小时导出状态文件的缺省次数上限。
+const defaultExportRate = 10
+
+// MaxExportRate 导出次数上限的最大取值。
+const MaxExportRate = 1000
 
 // defaultProtectedTypes 有状态资源类型的内置缺省。类型名按各 provider 的命名习惯给出，尚未逐个对照 provider 的
 // 实际资源类型核实（设计文档第 15 节）：上线前按所用 provider 校对，并用配置 provision.protected_types 覆盖。
@@ -64,7 +134,7 @@ func DefaultConfig() Config {
 		ProtectedTypes:     slices.Clone(defaultProtectedTypes),
 		DeletionGuardAttrs: []string{"deletion_protection", "delete_protection"},
 		TaggableTypes:      slices.Clone(defaultTaggableTypes),
-		CheckInterval:      time.Hour, CheckMaxQueued: 20, OrphanGrace: 30 * time.Minute,
+		CheckInterval:      time.Hour, CheckMaxQueued: 20, OrphanGrace: 30 * time.Minute, ExportRatePerHour: defaultExportRate,
 	}
 }
 
@@ -92,7 +162,31 @@ func NewConfig(in Config) (Config, error) {
 	setDur(&c.CheckInterval, in.CheckInterval)
 	setDur(&c.OrphanGrace, in.OrphanGrace)
 	setInt(&c.CheckMaxQueued, in.CheckMaxQueued)
-	c.CheckOff, c.RequireAudit, c.InventoryOff = in.CheckOff, in.RequireAudit, in.InventoryOff
+	setInt(&c.ExportRatePerHour, in.ExportRatePerHour)
+	c.CheckOff, c.RequireAudit, c.InventoryOff, c.ValidateRequired = in.CheckOff, in.RequireAudit, in.InventoryOff, in.ValidateRequired
+	c.Phase3Enabled = in.Phase3Enabled
+	// 每一项可以再用逗号分隔（环境变量 REBORN_PROVISION_PROVIDER_SOURCES 只能给一个字符串），空段跳过：
+	// 没设置变量时配置里是一个空串，等于不配置。
+	var sources []string
+	for _, item := range in.ProviderSources {
+		for _, part := range strings.Split(item, ",") {
+			if strings.TrimSpace(part) != "" {
+				sources = append(sources, part)
+			}
+		}
+	}
+	if len(sources) > maxProviderSources {
+		return Config{}, fmt.Errorf("provision.provider_sources: at most %d entries", maxProviderSources)
+	}
+	for _, raw := range sources {
+		src, err := normalizeProviderSource(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("provision.provider_sources: %w", err)
+		}
+		if !slices.Contains(c.ProviderSources, src) {
+			c.ProviderSources = append(c.ProviderSources, src)
+		}
+	}
 	if len(in.ProtectedTypes) > 0 {
 		c.ProtectedTypes = slices.Clone(in.ProtectedTypes)
 	}
@@ -119,6 +213,8 @@ func NewConfig(in Config) (Config, error) {
 		return Config{}, fmt.Errorf("provision.check_max_queued must be between 1 and 1000, got %d", c.CheckMaxQueued)
 	case c.OrphanGrace < time.Minute || c.OrphanGrace > 24*time.Hour:
 		return Config{}, fmt.Errorf("provision.orphan_grace must be between 1m and 24h, got %s", c.OrphanGrace)
+	case c.ExportRatePerHour < 1 || c.ExportRatePerHour > MaxExportRate:
+		return Config{}, fmt.Errorf("provision.export_rate_per_hour must be between 1 and %d, got %d", MaxExportRate, c.ExportRatePerHour)
 	case c.WarnResources < 1 || c.MaxResources < c.WarnResources:
 		return Config{}, fmt.Errorf("provision.max_resources (%d) must not be less than warn_resources (%d)", c.MaxResources, c.WarnResources)
 	}

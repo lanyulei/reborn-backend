@@ -124,6 +124,16 @@ const (
 	PushModeMerge = "merge"
 	// PushMaxPendingMerges 同一采集源尚未消费的增量快照上限，超过拒绝（429）。
 	PushMaxPendingMerges = 1000
+	// PushRetireRetryInterval 按快照同步的采集源「消失过宽限期后的补跑」失败时，两次补跑的最小间隔（见
+	// PushAuthoritativeColumn 的说明与数据面调度器的入队条件）。
+	PushRetireRetryInterval = time.Hour
+	// PushAuthoritativeColumn cmdb_sync_push 上承载全量快照「权威范围」的列（迁移 0201，text[]，NULL = 不声明）。
+	//
+	// 权威范围：写入方声明这份全量快照对列出的资源类型是权威的，包括结果为空——对账时这些类型即使一条都没有也做
+	// 消失判定（越过「整次为空」「该类型为空」两层空集保护）。只有控制面写得进去（资源编排的登记兜底），数据面的外部
+	// 推送入口不接受；只对推送型采集源（ProviderPush）的全量快照生效，声明里不在采集源登记范围内的类型被忽略。
+	// 消失之后仍走既有流程：先记 missing_since，过了采集源的宽限期才退役，期间重新出现即恢复。
+	PushAuthoritativeColumn = "authoritative_models"
 )
 
 // AttrCloudTags 云资源模型上「云上标签」字段的编码（迁移 0197；JSON 对象，键 → 值）：云采集把云厂商侧的资源标签

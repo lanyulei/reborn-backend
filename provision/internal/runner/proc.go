@@ -36,6 +36,9 @@ type proc struct {
 	once sync.Once
 	// kill 强制结束的办法（由沙箱给出）；可重复调用。
 	kill func(p *proc)
+	// lingers 进程退出之后，它启动的执行器是否还在运行（容器方式：客户端退出不等于容器结束）。nil = 进程即
+	// 执行器，不存在这种情况。由沙箱在启动后给出，done 关闭后才调用。
+	lingers func() (bool, error)
 }
 
 // startProc 启动子进程。启动与等待都在同一个锁定了 OS 线程的 goroutine 里：Linux 的 Pdeathsig 在
@@ -82,6 +85,15 @@ func (p *proc) interrupt() {
 func (p *proc) forceKill() {
 	p.kill(p)
 	<-p.done
+}
+
+// signaled 进程是否被信号结束。done 关闭后调用。
+func (p *proc) signaled() bool {
+	if p.cmd.ProcessState == nil {
+		return false
+	}
+	ws, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled()
 }
 
 // exitCode 进程的退出码；被信号杀死或无法取得时为 -1。done 关闭后调用。

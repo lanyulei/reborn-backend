@@ -111,10 +111,10 @@ func writeVersion(ctx context.Context, tx pgx.Tx, stackID, runID string, serial 
 	count := len(v.Resources)
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO provision_state_version
-			(id, stack_id, serial, executor_serial, lineage, sha256, size, resource_count, outputs, content, run_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)`,
+			(id, stack_id, serial, executor_serial, lineage, sha256, size, resource_count, outputs, content, run_id, origin)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, COALESCE(NULLIF($12, ''), 'run'))`,
 		v.ID, stackID, serial, v.ExecutorSerial, v.Lineage, v.SHA256, v.Size, count, string(v.Outputs), v.Content,
-		dbx.NilIfEmpty(runID)); err != nil {
+		dbx.NilIfEmpty(runID), v.Origin); err != nil {
 		if dbx.IsUniqueViolation(err, ukStateVersionSerial) {
 			return biz.ErrStateConflict
 		}
@@ -173,13 +173,14 @@ func (r *stateRepo) ChangeSet(ctx context.Context, planID string) ([]byte, error
 
 // PendingRun implements biz.PendingRepo。接收期按数据库时钟：开始后 24 小时内，或运行的最迟结束时间后 1 小时内，
 // 取较晚者（时限接近 24 小时的运行收尾时也来得及交回最终状态）。
+// 不属于栈的运行（模板校验，stack_id 为 NULL）没有状态可交回：按不存在处理，而不是让 NULL 扫描报错。
 func (r *stateRepo) PendingRun(ctx context.Context, runID string) (*biz.PendingRun, error) {
 	p := &biz.PendingRun{}
 	err := r.data.Pool.QueryRow(ctx, `
 		SELECT stack_id::text, COALESCE(runner_id::text, ''), COALESCE(lease_token, ''),
 		       start_time IS NOT NULL
 		         AND now() < GREATEST(start_time + interval '24 hours', deadline_time + interval '1 hour')
-		FROM provision_run WHERE id = $1`, runID,
+		FROM provision_run WHERE id = $1 AND stack_id IS NOT NULL`, runID,
 	).Scan(&p.StackID, &p.RunnerID, &p.LeaseToken, &p.Open)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrNotFound

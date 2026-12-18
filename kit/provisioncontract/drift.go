@@ -83,6 +83,10 @@ const (
 	TriggerEvent      = "event"      // 事件触发的核对（云采集发现受管资源变化、审计日志里的自动化身份写操作）
 	TriggerResolution = "resolution" // 漂移处理引出的运行
 	TriggerLaunch     = "launch"     // 已批准的计划派发出的执行
+	TriggerTicket     = "ticket"     // 工单「提交资源编排」引出的运行
+	TriggerTransfer   = "transfer"   // 栈的拆分 / 合并引出的运行（平台自动批准并推进）
+	TriggerConfirm    = "confirm"    // 导入 / 移出执行后的确认计划（必须没有变更）
+	TriggerDetach     = "detach"     // 迁出平台
 )
 
 // ---------------------------------------------------------------------------

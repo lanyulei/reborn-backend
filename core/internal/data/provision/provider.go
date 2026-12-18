@@ -49,6 +49,9 @@ var ProviderSet = wire.NewSet(
 	NewResolutionRepo, wire.Bind(new(biz.ResolutionRepo), new(*resolutionRepo)),
 	NewWaiverRepo, wire.Bind(new(biz.WaiverRepo), new(*waiverRepo)),
 	NewAuditEventRepo, wire.Bind(new(biz.AuditEventRepo), new(*auditEventRepo)),
+	NewStateOpRepo, wire.Bind(new(biz.StateOpRepo), new(*stateOpRepo)),
+	NewTransferRepo, wire.Bind(new(biz.TransferRepo), new(*transferRepo)),
+	NewExportCounter, wire.Bind(new(biz.ExportCounter), new(*exportCounter)),
 	NewSealer, wire.Bind(new(biz.Sealer), new(*Sealer)),
 )
 

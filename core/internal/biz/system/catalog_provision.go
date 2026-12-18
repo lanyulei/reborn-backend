@@ -48,6 +48,12 @@ var catalogProvision = []MenuSpec{
 			provisionTemplateSvc + "ListProvisionTemplates",
 			provisionTemplateSvc + "ListProvisionTemplateVersions",
 			provisionTemplateSvc + "GetProvisionTemplateVersion",
+			// 服务目录与表单里的实时候选项（申请页）；状态操作清单、栈迁移（栈详情的页签）。
+			provisionTemplateSvc + "ListProvisionTemplateCatalog",
+			provisionTemplateSvc + "ListProvisionVariableOptions",
+			provisionStackSvc + "ListProvisionStateOps",
+			provisionStackSvc + "ListProvisionTransfers",
+			provisionStackSvc + "GetProvisionTransfer",
 			provisionAccountSvc + "ListProvisionAccounts",
 			provisionControlSvc + "GetProvisionControl",
 		},
@@ -131,6 +137,51 @@ var catalogProvision = []MenuSpec{
 				Code: "provision.stack.remove_waiver",
 				Name: "取消属性豁免",
 				Ops:  []string{provisionDriftSvc + "RemoveProvisionWaiver"},
+			},
+			// 存量资源导入与移出（只动状态，不改云上资源）：经变更计划审批后执行。
+			{
+				Code: "provision.stack.import",
+				Name: "导入存量资源",
+				// 登记导入、从疑似孤儿资源导入、删除还没进计划的状态操作。
+				Ops: []string{
+					provisionStackSvc + "ImportProvisionResource",
+					provisionStackSvc + "ImportProvisionOrphan",
+					provisionStackSvc + "DeleteProvisionStateOp",
+				},
+			},
+			{
+				Code: "provision.stack.forget",
+				Name: "移出资源（不销毁）",
+				// 删除还没进计划的状态操作：登记移出的人要能撤掉自己登记的那条（与「导入存量资源」共用同一个接口）。
+				Ops: []string{
+					provisionStackSvc + "ForgetProvisionResource",
+					provisionStackSvc + "DeleteProvisionStateOp",
+				},
+			},
+			// 状态文件含敏感值：导出、迁入各自单独授权。
+			{
+				Code: "provision.stack.export_state",
+				Name: "导出资源栈",
+				Ops:  []string{provisionStackSvc + "ExportProvisionStackState"},
+			},
+			{
+				Code: "provision.stack.import_state",
+				Name: "迁入状态文件",
+				Ops: []string{
+					provisionStackSvc + "InspectProvisionStackState",
+					provisionStackSvc + "ImportProvisionStackState",
+				},
+			},
+			// 不可逆的收尾操作：迁出平台（资源留在云上、平台不再管理）、拆分 / 合并栈。
+			{
+				Code: "provision.stack.detach",
+				Name: "迁出平台",
+				Ops:  []string{provisionRunSvc + "SubmitProvisionDetach"},
+			},
+			{
+				Code: "provision.stack.transfer",
+				Name: "拆分 / 合并资源栈",
+				Ops:  []string{provisionStackSvc + "CreateProvisionTransfer", provisionStackSvc + "AbortProvisionTransfer"},
 			},
 		},
 	},
@@ -236,6 +287,8 @@ var catalogProvision = []MenuSpec{
 			provisionTemplateSvc + "GetProvisionTemplate",
 			provisionTemplateSvc + "ListProvisionTemplateVersions",
 			provisionTemplateSvc + "GetProvisionTemplateVersion",
+			provisionTemplateSvc + "ListProvisionTemplateCatalog",
+			provisionTemplateSvc + "ListProvisionVariableOptions",
 		},
 		Elements: []ElementSpec{
 			{
@@ -257,6 +310,16 @@ var catalogProvision = []MenuSpec{
 				Code: "provision.template.version",
 				Name: "发布模板版本",
 				Ops:  []string{provisionTemplateSvc + "CreateProvisionTemplateVersion"},
+			},
+			{
+				Code: "provision.template.validate",
+				Name: "重新校验模板版本",
+				Ops:  []string{provisionTemplateSvc + "ValidateProvisionTemplateVersion"},
+			},
+			{
+				Code: "provision.template.pricing",
+				Name: "修改估价规则",
+				Ops:  []string{provisionTemplateSvc + "SaveProvisionTemplatePricing"},
 			},
 		},
 	},
@@ -280,6 +343,11 @@ var catalogProvision = []MenuSpec{
 				Code: "provision.account.update",
 				Name: "编辑 / 启停云账号",
 				Ops:  []string{provisionAccountSvc + "UpdateProvisionAccount"},
+			},
+			{
+				Code: "provision.account.verify",
+				Name: "测试连接",
+				Ops:  []string{provisionAccountSvc + "VerifyProvisionAccount"},
 			},
 			{
 				Code: "provision.account.delete",

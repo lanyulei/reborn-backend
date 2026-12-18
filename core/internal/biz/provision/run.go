@@ -1,6 +1,7 @@
 package biz
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/lanyulei/reborn/backend/kit/auditevent"
@@ -38,7 +39,8 @@ func (uc *RunUsecase) List(ctx context.Context, userID string, f RunFilter) ([]*
 	return uc.k.Runs.List(ctx, f)
 }
 
-// Get 查看运行（含变更集与差异）。
+// Get 查看运行（含变更集与差异）。模板校验运行不属于任何栈（没有归属项目可判）：要求调用者能查看模板版本
+// （Deps.TemplateGate），否则按不存在返回。
 func (uc *RunUsecase) Get(ctx context.Context, userID, id string) (*Run, error) {
 	sc, err := uc.k.scopeOf(ctx, userID)
 	if err != nil {
@@ -48,7 +50,23 @@ func (uc *RunUsecase) Get(ctx context.Context, userID, id string) (*Run, error) 
 	if err != nil {
 		return nil, err
 	}
+	if !pc.RunNeedsStack(run.Kind) {
+		return run, uc.k.requireTemplateView(ctx, userID)
+	}
 	return run, requireRead(sc, &Stack{ProjectID: run.ProjectID})
+}
+
+// requireTemplateView 不属于栈的运行（模板校验）只对能查看模板版本的人可见：没有这个权限按「不存在」返回，
+// 不泄露运行是否存在。判定没能完成（错误）同样按无权处理，原因记日志。
+func (k *Kernel) requireTemplateView(ctx context.Context, userID string) error {
+	ok, err := k.TemplateGate(ctx, userID)
+	if err != nil {
+		k.Log.WarnContext(ctx, "provision: template permission check failed, treated as not permitted", "error", err)
+	}
+	if err != nil || !ok {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Logs 增量读取运行日志；返回日志块与运行（判断是否结束、是否截断）。
@@ -95,6 +113,21 @@ func (uc *RunUsecase) SubmitCheck(ctx context.Context, userID, stackID string) (
 	return uc.submit(ctx, userID, stackID, pc.RunCheck, false, "", "")
 }
 
+// SubmitDetach 迁出平台：把栈内全部资源移出状态而不销毁，栈就此结束。confirmName 须等于栈名称。
+// 这是不可逆的操作：之后这些资源由平台之外接管，要再纳管只能重新导入。栈内有未了结的计划时不接受。
+func (uc *RunUsecase) SubmitDetach(ctx context.Context, userID, stackID, confirmName string) (*Run, error) {
+	if err := uc.k.requirePhase3(); err != nil {
+		return nil, err
+	}
+	if confirmName == "" {
+		return nil, ErrConfirmMismatch
+	}
+	return uc.submit(ctx, userID, stackID, pc.RunDetach, false, "", confirmName)
+}
+
+// detachTimeoutS 迁出平台运行的最长时限（秒）：只对状态做逐批移除，不调用云接口。
+const detachTimeoutS = 600
+
 // SubmitSync 「状态跟随实际」不再由一个人直接发起：它是对带外变更的「采纳」，要申请并由另一人批准
 // （DriftUsecase.Request，kind = adopt）。保留这个入口只为给旧客户端一个明确的答复。
 func (uc *RunUsecase) SubmitSync(context.Context, string, string) (*Run, error) {
@@ -109,7 +142,8 @@ func (uc *RunUsecase) submit(ctx context.Context, userID, stackID, kind string, 
 		return nil, err
 	}
 	err = uc.k.inStackTxAs(ctx, userID, stackID, true, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
-		if destroy && confirmName != s.Name {
+		// 整栈销毁与迁出平台都要原样输入栈名称。
+		if (destroy || kind == pc.RunDetach) && confirmName != s.Name {
 			return ErrConfirmMismatch
 		}
 		_, err := uc.k.submitRun(ctx, tx, ctl, s, runSpec{
@@ -133,6 +167,11 @@ type runSpec struct {
 	RevisionID string
 	// Creator 发起人；空 = 系统发起（定时与事件触发的核对）。Trigger 触发来源（pc.Trigger*）。
 	Creator, Trigger string
+	// Transfer 拆分 / 合并引出的运行（栈处在迁移中时只接受它）。TicketID 由工单引出的运行与计划。
+	Transfer bool
+	TicketID string
+	// StateOps 这次计划要带上的状态操作（调用方指定时；空 = 计划类运行由节点按栈上待处理的清单带）。
+	StateOps []pc.StateOp
 }
 
 // submitRun 在栈行锁内判定并建一次运行（计划 / 核对 / 状态同步）：人提交、漂移处理、定时与事件触发的核对都走这里，
@@ -144,9 +183,13 @@ func (k *Kernel) submitRun(ctx context.Context, tx txrun.Tx, ctl *Control, s *St
 	}
 	facts := submitFacts{
 		Kind: spec.Kind, Destroy: spec.Destroy, Revert: spec.Revert, Stack: s, Epoch: ctl.RecoveryEpoch, RevisionStackID: rev.StackID,
+		Transfer: spec.Transfer,
 	}
 	version, err := k.Versions.Get(ctx, rev.TemplateVersionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := k.checkProviderSources(version.Providers); err != nil {
 		return nil, err
 	}
 	if spec.Kind == pc.RunPlan {
@@ -166,6 +209,23 @@ func (k *Kernel) submitRun(ctx context.Context, tx txrun.Tx, ctl *Control, s *St
 		return nil, err
 	} else if restoring {
 		return nil, detail(ErrStackBusy, "an approved state version restore is being applied; wait for it to finish")
+	}
+	// 栈上有待审核的未采纳状态：平台记得的状态可能不是执行器最后写出的那份，以它为基线的运行（计划、状态同步、
+	// 迁出）先不接受。只读核对放行——它正是用来看差异的。收口在这里：人提交、漂移处理、迁移、落账后的确认计划
+	// 都经过；系统发起的调用点把这个拒绝当业务错误处理，不让自己的事务失败。
+	if spec.Kind != pc.RunCheck {
+		if err := k.requireNoPendingState(ctx, tx, s.ID); err != nil {
+			return nil, err
+		}
+	}
+	// 这次计划会带上的状态操作（导入 / 移出清单）：节点契约要够新才认得。
+	stateOps := len(spec.StateOps) > 0
+	if spec.Kind == pc.RunPlan && !stateOps && k.StateOps != nil {
+		pending, err := k.StateOps.List(ctx, s.ID, StateOpFilter{PendingOnly: true, Limit: 1})
+		if err != nil {
+			return nil, err
+		}
+		stateOps = len(pending) > 0
 	}
 	// 云账号此刻执行不了生产栈的，现在就说，不等到批准之后派发时才作废（派发前仍会复核）。
 	if spec.Kind == pc.RunPlan {
@@ -190,10 +250,15 @@ func (k *Kernel) submitRun(ctx context.Context, tx txrun.Tx, ctl *Control, s *St
 		return nil, detail(ErrStackBusy, "the stack already has a run in progress")
 	}
 	s.ActiveRunID = spec.ID
+	timeoutS := k.runTimeoutS(version)
+	if spec.Kind == pc.RunDetach {
+		timeoutS = detachTimeoutS // 只清状态，不调用云接口
+	}
 	run := &Run{
 		ID: spec.ID, StackID: s.ID, AccountID: s.AccountID, RevisionID: rev.ID, Kind: spec.Kind, Destroy: spec.Destroy,
-		Revert: spec.Revert, Trigger: spec.Trigger, BaseSerial: s.StateSerial, RecoveryEpoch: ctl.RecoveryEpoch,
-		TimeoutS: k.runTimeoutS(version), Creator: spec.Creator,
+		Revert: spec.Revert, Trigger: cmp.Or(spec.Trigger, pc.TriggerManual), BaseSerial: s.StateSerial, RecoveryEpoch: ctl.RecoveryEpoch,
+		TimeoutS: timeoutS, Creator: spec.Creator, TicketID: spec.TicketID,
+		Contract: pc.RunContract(spec.Kind, stateOps),
 	}
 	if err := k.Runs.Insert(ctx, tx, run); err != nil {
 		return nil, err
@@ -207,6 +272,12 @@ func (k *Kernel) submitRun(ctx context.Context, tx txrun.Tx, ctl *Control, s *St
 	if spec.Creator == "" {
 		d["source"] = "system"
 	}
+	if stateOps {
+		d["state_ops"] = true
+	}
+	if spec.TicketID != "" {
+		d["ticket_id"] = spec.TicketID
+	}
 	return run, k.record(ctx, tx, auditevent.Entry{
 		ObjectType: objRun, ObjectID: spec.ID, ObjectName: s.Name, Scope: s.ID, Action: actSubmit,
 		Summary: "提交运行 " + spec.Kind, Detail: d,
@@ -214,6 +285,7 @@ func (k *Kernel) submitRun(ctx context.Context, tx txrun.Tx, ctl *Control, s *St
 }
 
 // requireRunWrite 运行所属的栈对用户可见、且档位够改；先看到运行才谈得上对它操作（栈已删除的运行不能再动）。
+// 模板校验运行没有栈：不查栈，要求调用者能查看模板版本（撤销 / 停止的接口权限由接口层把关）。
 func (uc *RunUsecase) requireRunWrite(ctx context.Context, userID, runID string) (*Run, error) {
 	sc, err := uc.k.scopeOf(ctx, userID)
 	if err != nil {
@@ -222,6 +294,9 @@ func (uc *RunUsecase) requireRunWrite(ctx context.Context, userID, runID string)
 	run, err := uc.k.Runs.Get(ctx, runID)
 	if err != nil {
 		return nil, err
+	}
+	if !pc.RunNeedsStack(run.Kind) {
+		return run, uc.k.requireTemplateView(ctx, userID)
 	}
 	if err := requireRead(sc, &Stack{ProjectID: run.ProjectID}); err != nil {
 		return nil, err
@@ -261,8 +336,8 @@ func (uc *RunUsecase) Cancel(ctx context.Context, userID, runID string) error {
 			return detail(ErrRunState, "only a queued run can be canceled")
 		}
 		return uc.k.record(ctx, tx, auditevent.Entry{
-			ObjectType: objRun, ObjectID: runID, ObjectName: run.StackName, Scope: run.StackID, Action: actCancel,
-			Detail: map[string]any{"kind": run.Kind},
+			ObjectType: objRun, ObjectID: runID, ObjectName: runSubjectName(run), Scope: run.StackID, Action: actCancel,
+			Detail: runSubjectDetail(run),
 		})
 	})
 }
@@ -282,8 +357,25 @@ func (uc *RunUsecase) Stop(ctx context.Context, userID, runID string) error {
 			return detail(ErrRunState, "only a running run can be stopped")
 		}
 		return uc.k.record(ctx, tx, auditevent.Entry{
-			ObjectType: objRun, ObjectID: runID, ObjectName: run.StackName, Scope: run.StackID, Action: actStop,
-			Summary: "紧急停止", Detail: map[string]any{"kind": run.Kind},
+			ObjectType: objRun, ObjectID: runID, ObjectName: runSubjectName(run), Scope: run.StackID, Action: actStop,
+			Summary: "紧急停止", Detail: runSubjectDetail(run),
 		})
 	})
+}
+
+// runSubjectName 变更记录里这次运行的对象名称：所属栈的名称；模板校验运行没有栈。
+func runSubjectName(run *Run) string {
+	if !pc.RunNeedsStack(run.Kind) {
+		return "模板校验"
+	}
+	return run.StackName
+}
+
+// runSubjectDetail 撤销 / 停止的变更记录明细：模板校验运行带上它校验的模板版本。
+func runSubjectDetail(run *Run) map[string]any {
+	d := map[string]any{"kind": run.Kind}
+	if run.TemplateVersionID != "" {
+		d["version_id"] = run.TemplateVersionID
+	}
+	return d
 }

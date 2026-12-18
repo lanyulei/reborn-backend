@@ -352,3 +352,77 @@ func IsProvisionDriftState(err error) bool {
 func ErrorProvisionDriftState(format string, args ...interface{}) *errors.Error {
 	return errors.New(409, ErrorReason_PROVISION_DRIFT_STATE.String(), fmt.Sprintf(format, args...))
 }
+
+// PROVISION_TEMPLATE_NOT_VALIDATED 模板版本没有通过执行器的校验（平台打开了「只接受校验通过的模板」），映射 HTTP 409。
+func IsProvisionTemplateNotValidated(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PROVISION_TEMPLATE_NOT_VALIDATED.String() && e.Code == 409
+}
+
+// PROVISION_TEMPLATE_NOT_VALIDATED 模板版本没有通过执行器的校验（平台打开了「只接受校验通过的模板」），映射 HTTP 409。
+func ErrorProvisionTemplateNotValidated(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_PROVISION_TEMPLATE_NOT_VALIDATED.String(), fmt.Sprintf(format, args...))
+}
+
+// PROVISION_PLANE_UNAVAILABLE 执行引擎的内部接口没有配置或者暂时不可达（实时候选项、状态导出 / 导入用不了），映射 HTTP 503。
+func IsProvisionPlaneUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PROVISION_PLANE_UNAVAILABLE.String() && e.Code == 503
+}
+
+// PROVISION_PLANE_UNAVAILABLE 执行引擎的内部接口没有配置或者暂时不可达（实时候选项、状态导出 / 导入用不了），映射 HTTP 503。
+func ErrorProvisionPlaneUnavailable(format string, args ...interface{}) *errors.Error {
+	return errors.New(503, ErrorReason_PROVISION_PLANE_UNAVAILABLE.String(), fmt.Sprintf(format, args...))
+}
+
+// PROVISION_RATE_LIMITED 操作过于频繁（状态导出按用户限次），映射 HTTP 429。
+func IsProvisionRateLimited(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PROVISION_RATE_LIMITED.String() && e.Code == 429
+}
+
+// PROVISION_RATE_LIMITED 操作过于频繁（状态导出按用户限次），映射 HTTP 429。
+func ErrorProvisionRateLimited(format string, args ...interface{}) *errors.Error {
+	return errors.New(429, ErrorReason_PROVISION_RATE_LIMITED.String(), fmt.Sprintf(format, args...))
+}
+
+// PROVISION_PENDING_STATE_OPEN 栈上有待审核的未采纳状态：先到「未采纳状态」里采纳或丢弃，再做以状态为基线的
+// 操作（计划、状态同步、迁出、状态恢复、拆分 / 合并、迁入），映射 HTTP 409。
+func IsProvisionPendingStateOpen(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PROVISION_PENDING_STATE_OPEN.String() && e.Code == 409
+}
+
+// PROVISION_PENDING_STATE_OPEN 栈上有待审核的未采纳状态：先到「未采纳状态」里采纳或丢弃，再做以状态为基线的
+// 操作（计划、状态同步、迁出、状态恢复、拆分 / 合并、迁入），映射 HTTP 409。
+func ErrorProvisionPendingStateOpen(format string, args ...interface{}) *errors.Error {
+	return errors.New(409, ErrorReason_PROVISION_PENDING_STATE_OPEN.String(), fmt.Sprintf(format, args...))
+}
+
+// PROVISION_FEATURE_DISABLED 功能未开启（三期：迁出平台、状态操作、拆分 / 合并、状态迁入；由 provision.phase3_enabled
+// 控制），映射 HTTP 403。
+func IsProvisionFeatureDisabled(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := errors.FromError(err)
+	return e.Reason == ErrorReason_PROVISION_FEATURE_DISABLED.String() && e.Code == 403
+}
+
+// PROVISION_FEATURE_DISABLED 功能未开启（三期：迁出平台、状态操作、拆分 / 合并、状态迁入；由 provision.phase3_enabled
+// 控制），映射 HTTP 403。
+func ErrorProvisionFeatureDisabled(format string, args ...interface{}) *errors.Error {
+	return errors.New(403, ErrorReason_PROVISION_FEATURE_DISABLED.String(), fmt.Sprintf(format, args...))
+}

@@ -18,6 +18,8 @@ type AuditStore struct {
 	// Pages 云的应答脚本：按调用顺序消费；用完之后返回空页。LookupErr 非 nil 时查询失败。
 	Pages     []AuditPage
 	LookupErr error
+	// LookupFn 非 nil 时由它按查询作答（不消费 Pages）：用来模拟「某个时段里事件多到读不完」这类与时间窗有关的云。
+	LookupFn func(q biz.AuditQuery) ([]biz.CloudEvent, string)
 
 	Queries []biz.AuditQuery
 	Saved   []AuditSave
@@ -115,6 +117,10 @@ func (s *AuditStore) Lookup(_ context.Context, q biz.AuditQuery) ([]biz.CloudEve
 	s.Queries = append(s.Queries, q)
 	if s.LookupErr != nil {
 		return nil, "", s.LookupErr
+	}
+	if s.LookupFn != nil {
+		events, next := s.LookupFn(q)
+		return events, next, nil
 	}
 	if len(s.Pages) == 0 {
 		return nil, "", nil

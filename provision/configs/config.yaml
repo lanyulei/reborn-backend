@@ -25,6 +25,10 @@ server:
     addr: ${SERVER_HTTP_ADDR:0.0.0.0:8100}
     timeout: 5s
     # pprof: true     # 在同一监听上挂出 /debug/pprof/*（只应答本机回环地址）；缺省关闭
+  # core 访问本实例 http 监听上的内部接口（实时候选项、状态导出 / 迁入）时身份头的签名密钥，与 core 的
+  # provision.internal_key 是同一个密钥（≥ 32 字节）；为空 = 这几项功能停用。
+  #   export REBORN_PROVISION_INTERNAL_KEY='<openssl rand -hex 32>'   # 两边读同一个变量
+  internal_key: ${PROVISION_INTERNAL_KEY:}
   runner:
     # 引擎面向执行节点的协议监听（仅 engine 角色）。该端口上传输节点接入令牌、云凭据明文与状态文件：
     # 生产环境配置证书，或在前面终结 TLS 并显式写 allow_plaintext: true；两者都没有则启动失败。

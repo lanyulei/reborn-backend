@@ -54,6 +54,11 @@ func drain[T any](ctx context.Context, k *Kernel, name string,
 				return process(txrun.NewContext(ctx, tx), tx, row)
 			},
 			Fail: func(ctx context.Context, row *T, cause error) error {
+				if IsStackLocked(cause) {
+					// 要锁的另一个栈此刻被别的事务占着（拆分 / 合并的推进）：不是故障，整行回滚、下一轮重试。
+					k.Log.InfoContext(ctx, name+": another stack is locked, will retry next round", "id", id(row))
+					return nil
+				}
 				k.Log.ErrorContext(ctx, name+": row failed, will retry next round", "id", id(row), "error", cause)
 				return nil
 			},
@@ -109,6 +114,9 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 		// 已经落过账：空操作。
 		return err
 	}
+	if !pc.RunNeedsStack(run.Kind) {
+		return uc.settleValidation(ctx, tx, run)
+	}
 	s, err := uc.k.Stacks.Lock(ctx, tx, run.StackID)
 	if kerrIs(err, ErrNotFound) {
 		// 栈已删除（有在途运行的栈删不掉，正常不会发生）：只记落账。
@@ -121,6 +129,7 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 	facts := settleFacts{
 		Kind: run.Kind, Status: run.Status, Outcome: run.Outcome, Applied: run.Applied, RunEpoch: run.RecoveryEpoch,
 		StackStatus: s.Status, StateSerial: s.StateSerial, Epoch: ctl.RecoveryEpoch,
+		StateAtRisk: run.Result != nil && run.Result.StateAtRisk,
 	}
 	var applied *Plan
 	if run.Kind == pc.RunApply {
@@ -161,13 +170,16 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 		created = plan
 		if plan.Status == pc.PlanPending {
 			patch.ActivePlan = &plan.ID
-			// 通知有审批权的人（不含申请人）：与建计划同一事务。
-			to, err := uc.k.reviewers(ctx, s, planApprovePerms, plan.Creator)
-			if err != nil {
-				return err
-			}
-			if err := uc.k.notify(ctx, tx, planPendingNotice(uc.k.Site, s, plan, to)); err != nil {
-				return err
+			if run.Trigger != pc.TriggerTransfer {
+				// 通知有审批权的人（不含申请人）：与建计划同一事务。迁移引出的计划由迁移流程自己裁决
+				// （只动状态的自动批准，否则迁移失败、计划作废），不找人审批。
+				to, err := uc.k.reviewers(ctx, s, planApprovePerms, plan.Creator)
+				if err != nil {
+					return err
+				}
+				if err := uc.k.notify(ctx, tx, planPendingNotice(uc.k.Site, s, plan, to)); err != nil {
+					return err
+				}
 			}
 		}
 	case planNoChanges:
@@ -235,8 +247,94 @@ func (uc *SettleUsecase) settleOne(ctx context.Context, tx txrun.Tx, j *settleJo
 	if held != "" {
 		patch.Status = &held
 	}
-	return uc.k.patchStack(ctx, tx, s, patch, map[string]any{
+	patch.DetachedNow = res.Detached
+	if err := uc.k.patchStack(ctx, tx, s, patch, map[string]any{
 		"run_id": run.ID, "kind": run.Kind, "run_status": run.Status, "outcome": run.Outcome, "source": "system",
+	}); err != nil {
+		return err
+	}
+	// 栈的状态已写回、内存里的 s 已同步（在途运行位与当前计划位已让出）：之后的收尾都在这之后做。
+	if res.Detached {
+		return uc.k.record(ctx, tx, auditevent.Entry{
+			ObjectType: objStack, ObjectID: s.ID, ObjectName: s.Name, Action: actDetach,
+			Summary: "迁出平台：状态已清空，资源留在云上由平台之外接管",
+			Detail:  map[string]any{"run_id": run.ID, "resources": run.ResourceCount()},
+		})
+	}
+	if s.TransferID != "" {
+		// 拆分 / 合并进行中：随这次运行的落账推进（导入 / 移出的计划自动批准、确认、收尾或失败）。
+		return uc.k.advanceTransfer(ctx, tx, ctl, s, run, res, created, applied)
+	}
+	if applied != nil && res.ApplyPlanStatus == pc.PlanApplied && len(applied.StateOps) > 0 {
+		// 导入 / 移出执行成功：紧接着自动做一次确认计划（迁移引出的由迁移流程自己推进，上面已返回）。声明必须与
+		// 状态一致——确认计划照常生成计划走审批，有变更时审批人看到的就是「导入之后声明与实际不一致」的那些资源。
+		// 发起人继承被执行的那份计划的申请人：「申请人不能批准自己的计划」对确认计划同样成立。
+		return uc.submitFollowUp(ctx, tx, ctl, s, applied.RevisionID, pc.TriggerConfirm, applied.Creator)
+	}
+	return nil
+}
+
+// submitFollowUp 落账之后在同一事务里接着提交一次计划类运行（栈的在途运行位刚让出）。creator 是这次运行算在谁
+// 名下（空 = 系统发起）。提交不了（业务上的拒绝：栈有未采纳状态、云账号此刻执行不了生产栈、栈被置为漂移……）
+// 不算落账失败：落账必须能提交，否则这条运行永远落不了账、栈一直占着在途运行位。原因记日志与变更记录，
+// 由人之后手动发起计划。只有故障才返回错误（整个落账回滚、下一轮重试）。
+func (uc *SettleUsecase) submitFollowUp(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack, revisionID, trigger, creator string) error {
+	runID, err := idgen.NewID()
+	if err != nil {
+		return err
+	}
+	_, err = uc.k.submitRun(ctx, tx, ctl, s, runSpec{ID: runID, Kind: pc.RunPlan, RevisionID: revisionID, Trigger: trigger, Creator: creator})
+	if !isBusinessError(err) {
+		return err
+	}
+	reason := kerrReason(err)
+	uc.k.Log.WarnContext(ctx, "provision-settle: follow-up plan run was not submitted", "stack", s.ID, "trigger", trigger, "reason", reason)
+	return uc.k.record(ctx, tx, auditevent.Entry{
+		ObjectType: objStack, ObjectID: s.ID, ObjectName: s.Name, Action: actSubmit,
+		Summary: "后续的确认计划没有提交，请手动发起一次计划",
+		Detail:  map[string]any{"kind": pc.RunPlan, "trigger": trigger, "revision_id": revisionID, "error": reason, "source": "system"},
+	})
+}
+
+// settleValidation 模板校验运行落账：把结果写回模板版本（通过 / 不通过与诊断）并留痕。不属于栈：不碰栈、计划与状态。
+// 版本已被删除，或这条运行已被后发起的校验取代（版本上记的是别的运行）时结果丢弃，只记落账。
+func (uc *SettleUsecase) settleValidation(ctx context.Context, tx txrun.Tx, run *Run) error {
+	status, report := ValidatePassed, run.Diagnostics()
+	if run.Status != pc.RunSucceeded {
+		// 失败（配置有错、执行器起不来）、被撤销、节点失联：都算不通过，没有诊断时补一条说明。
+		status = ValidateFailed
+		if len(report) == 0 {
+			text := run.Error
+			if text == "" {
+				text = "the validation run ended as " + run.Status
+			}
+			report = []pc.Diagnostic{{Severity: "error", Summary: "校验没有完成", Detail: workq.Truncate(text, pc.MaxErrorLen)}}
+		}
+	}
+	if err := uc.k.Versions.FinishValidation(ctx, tx, run.TemplateVersionID, run.ID, status, report); err != nil {
+		if kerrIs(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	v, err := uc.k.Versions.Get(ctx, run.TemplateVersionID)
+	if err != nil {
+		return err
+	}
+	errs, warns := 0, 0
+	for _, d := range report {
+		if d.Severity == "error" {
+			errs++
+		} else {
+			warns++
+		}
+	}
+	return uc.k.record(ctx, tx, auditevent.Entry{
+		ObjectType: objTemplate, ObjectID: v.TemplateID, ObjectName: v.Label, Action: actValidate,
+		Summary: "模板版本 " + v.Label + " 校验" + map[string]string{ValidatePassed: "通过", ValidateFailed: "不通过"}[status],
+		Detail: map[string]any{
+			"version_id": v.ID, "label": v.Label, "run_id": run.ID, "status": status, "errors": errs, "warnings": warns, "source": "system",
+		},
 	})
 }
 
@@ -329,6 +427,55 @@ func (uc *SettleUsecase) insertPlan(ctx context.Context, tx txrun.Tx, s *Stack, 
 	return uc.insertPlanWithID(ctx, tx, planID, s, run, cs, digest, status, g, permitID, voidReason)
 }
 
+// attachStateOps 计划生成时把栈上待处理的状态操作接进计划：变更集里有它对应的 import / forget 动作的，标为已进计划并
+// 作为快照随计划保存（执行时按下发）；没对应的（执行器认为没有东西可导入 / 移出，或计划里它是别的动作）标为失败。
+// 只对「待审批」与「没有变更」的计划调用（insertPlanWithID）：被拦截、作废的计划不会被执行，操作留在待处理，
+// 下一次计划再带上。计划之后被拒绝、撤回、作废、过期、执行失败时，计划仓储把已进计划的放回待处理
+// （data/provision/plan.go 的 syncStateOps）；执行成功置为已完成。返回随计划保存的快照。
+func (uc *SettleUsecase) attachStateOps(ctx context.Context, tx txrun.Tx, planID string, s *Stack, run *Run, cs *pc.ChangeSet) ([]pc.StateOp, error) {
+	if run.Kind != pc.RunPlan {
+		return nil, nil
+	}
+	pending, err := uc.k.StateOps.List(ctx, s.ID, StateOpFilter{PendingOnly: true, Limit: pc.MaxStateOps})
+	if err != nil || len(pending) == 0 {
+		return nil, err
+	}
+	actions := make(map[string]string, len(cs.Resources))
+	for i := range cs.Resources {
+		if r := &cs.Resources[i]; r.Action == pc.ActionImport || r.Action == pc.ActionForget {
+			actions[r.Address] = r.Action
+		}
+	}
+	var (
+		snapshot []pc.StateOp
+		planned  []string
+		missing  []string
+	)
+	for _, op := range pending {
+		if actions[op.Address] == op.Kind {
+			snapshot = append(snapshot, pc.StateOp{Kind: op.Kind, Address: op.Address, ExternalID: op.ExternalID})
+			planned = append(planned, op.ID)
+		} else {
+			missing = append(missing, op.ID)
+		}
+	}
+	if _, err := uc.k.StateOps.MarkPlanned(ctx, tx, planned, planID); err != nil {
+		return nil, err
+	}
+	if _, err := uc.k.StateOps.MarkFailed(ctx, tx, missing,
+		"这次计划里没有它对应的导入 / 移出动作：资源可能已在状态里（或已不在）、模板里的声明对不上"); err != nil {
+		return nil, err
+	}
+	return snapshot, nil
+}
+
+// planTakesStateOps 以这个状态建成的计划要不要接走栈上待处理的状态操作：待审批的计划会被执行，接走并标为
+// 「已进计划」；没有变更的计划说明执行器认为没有东西可导入 / 移出，把它们标为失败并写明原因。被拦截、作废的
+// 计划不会被执行，也说明不了操作本身有没有问题：不动，留在待处理——否则它们会永远卡在「已进计划」。
+func planTakesStateOps(planStatus string) bool {
+	return planStatus == pc.PlanPending || planStatus == pc.PlanNoChanges
+}
+
 func (uc *SettleUsecase) insertPlanWithID(ctx context.Context, tx txrun.Tx, planID string, s *Stack, run *Run,
 	cs *pc.ChangeSet, digest, status string, g GuardResult, permitID, voidReason string,
 ) (*Plan, error) {
@@ -356,6 +503,14 @@ func (uc *SettleUsecase) insertPlanWithID(ctx context.Context, tx txrun.Tx, plan
 				Detail: fmt.Sprintf("这是一份回滚计划：执行后 %d 个资源上的带外改动会被声明覆盖，请在「带外改动」里逐条确认", len(run.Drift.Resources)),
 			})
 		}
+	}
+	if planTakesStateOps(status) {
+		// 状态操作清单：栈上待处理的导入 / 移出随这份计划带上（出现在变更集里的），没出现的标为失败并写明原因。
+		ops, err := uc.attachStateOps(ctx, tx, planID, s, run, cs)
+		if err != nil {
+			return nil, err
+		}
+		p.StateOps = ops
 	}
 	if err := uc.k.Plans.Insert(ctx, tx, p); err != nil {
 		return nil, err

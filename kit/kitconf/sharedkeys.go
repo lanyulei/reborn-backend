@@ -19,6 +19,9 @@ const (
 	SharedKeyCicdInternal = "cicd_internal"
 	// SharedKeyTelemetryInternal core 与日志链路数据面之间的身份头签名密钥（core 的 telemetry.internal_key ↔ 数据面的 server.internal_key）。
 	SharedKeyTelemetryInternal = "telemetry_internal"
+	// SharedKeyProvisionInternal core 与资源编排执行引擎之间的身份头签名密钥（实时候选项、状态导出 / 迁入；
+	// core 的 provision.internal_key ↔ 引擎的 server.internal_key）。
+	SharedKeyProvisionInternal = "provision_internal"
 )
 
 // SharedKeySource 由各服务的 conf.Bootstrap 实现（手写文件 internal/conf/keys.go）：列出本服务参与核对的共享密钥。

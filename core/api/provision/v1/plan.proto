@@ -229,6 +229,8 @@ message ProvisionPlan {
   repeated ProvisionApproval approvals = 23;
   // revert 是否回滚计划：由「回滚带外变更」引出，栈处于漂移待处理时也可以执行。
   bool revert = 24;
+  // cost_estimate 费用预估（所用模板版本带估价规则时返回）：这份计划执行后每月增加或减少多少。
+  ProvisionCostEstimate cost_estimate = 26;
   // drift 回滚计划要覆盖的带外改动（敏感值已打码）；仅 GetProvisionPlan 返回，普通计划为空。
   // 执行前核对读到的差异必须与它一致，否则不执行。
   ProvisionChangeSet drift = 25;
@@ -551,4 +553,30 @@ message RevokeProvisionPermitRequest {
 message RevokeProvisionPermitResponse {
   // permit 撤销后的销毁许可。
   ProvisionPermit permit = 1;
+}
+
+// ProvisionCostEstimate 费用预估：按模板版本的估价规则算出，金额是「分」。只覆盖会改动云上资源的动作；
+// 估不出来的资源列在 unpriced 里，不凑数。
+message ProvisionCostEstimate {
+  // currency 币种（ISO 4217）。
+  string currency = 1;
+  // before 变更前、计划涉及的那部分资源的月费用；after 变更后的月费用；delta = after - before（可为负）。
+  int64 before = 2;
+  int64 after = 3;
+  int64 delta = 4;
+  // unpriced 没有匹配规则、估不出来的资源地址（去下标，升序）。
+  repeated string unpriced = 5;
+  // lines 逐类资源变更后的月费用。
+  repeated ProvisionCostLine lines = 6;
+}
+
+// ProvisionCostLine 一类资源的月费用（变更后）。
+message ProvisionCostLine {
+  // resource 资源地址前缀。
+  string resource = 1;
+  // label 规则的说明；空 = 用资源地址。
+  string label = 2;
+  // count 实例数；monthly 月费用（分）。
+  int32 count = 3;
+  int64 monthly = 4;
 }

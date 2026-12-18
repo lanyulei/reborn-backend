@@ -227,7 +227,7 @@ func (s *containerSandbox) start(c command) (*proc, error) {
 	}
 	name := containerName(c.name)
 	env := append(slices.Clone(s.clientEnv), envList(c.env)...)
-	return startProc(procSpec{
+	p, err := startProc(procSpec{
 		path: s.runtime, args: s.runArgs(c), dir: c.dir, env: env, stdout: c.stdout, stderr: c.stderr,
 	},
 		func(p *proc) { s.interrupt(p, name) },
@@ -242,6 +242,22 @@ func (s *containerSandbox) start(c command) (*proc, error) {
 			}
 		},
 	)
+	if err != nil {
+		return nil, err
+	}
+	// 带 --sig-proxy=false 的容器在客户端退出（被杀、与运行时断开）之后可以接着跑：会话据此确认它已经不在。
+	p.lingers = func() (bool, error) { return s.alive(name) }
+	return p, nil
+}
+
+// alive 这个名字的容器是否还在运行（已退出、等着被 --rm 清掉的不算）。
+// 不挂在会话的 ctx 上：节点硬停止之后也要能问（output 自带时限）。
+func (s *containerSandbox) alive(name string) (bool, error) {
+	out, err := s.output(context.Background(), "ps", "--quiet", "--filter", "name=^"+name+"$")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) != "", nil
 }
 
 // tryKill 让运行时强制结束容器一次；容器已被结束或已经不在返回 true。
@@ -251,8 +267,8 @@ func (s *containerSandbox) tryKill(name string) bool {
 		return true
 	}
 	// 报错多半是容器已经不在了（执行器自己退出之后的收尾）：确认一下，不在即完成。
-	out, err := s.output(context.Background(), "ps", "--quiet", "--filter", "name=^"+name+"$")
-	return err == nil && strings.TrimSpace(out) == ""
+	alive, err := s.alive(name)
+	return err == nil && !alive
 }
 
 // retryKill 第一次强制结束没成功时的重试。只杀客户端进程停不住容器（--sig-proxy=false），而留下的容器会继续改

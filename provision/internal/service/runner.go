@@ -3,7 +3,8 @@
 // 不含业务规则，不 import data。
 //
 // 状态码（契约）：200 成功；204 读状态而栈从未写过状态；400 请求不合法；401 令牌无效；403 节点已停用；
-// 409 租约或围栏令牌已失效；413 请求体超限；422 状态内容不被接受；429 同一节点的大请求过多；其余 5xx 由节点
+// 409 租约或围栏令牌已失效；413 请求体超限；422 状态内容不被接受；429 同一节点的大请求过多，或本实例同时在处理的
+// 大请求体请求过多（两种都可重试）；其余 5xx 由节点
 // 按可重试处理（读状态除外：读不到就是失败，绝不当作空）。接入令牌、任务内容（含凭据明文）、状态与计划文件不写日志。
 package service
 
@@ -26,7 +27,7 @@ import (
 )
 
 // ProviderSet is service providers.
-var ProviderSet = wire.NewSet(NewRunnerService)
+var ProviderSet = wire.NewSet(NewRunnerService, NewInternalService)
 
 // 各接口的请求体上限。
 const (
@@ -46,6 +47,16 @@ const (
 	heavyQueued   = 8
 )
 
+// 整个进程同时在处理的带大请求体的请求（结束上报可带计划文件、状态写入、未采纳状态上传）的上限与排队上限。
+// 按节点的闸只限得住单个节点：节点一多，每个节点各占 heavyInflight 份几十 MiB 的请求体，进程照样被撑爆。
+// 这一道不分节点，满了应答 429（节点按可重试处理）。读状态不过这一道：它没有请求体，且读不到即失败。
+const (
+	heavyProcessInflight = 8
+	heavyProcessQueued   = 16
+	// heavyProcessKey 进程级并发闸唯一的键。
+	heavyProcessKey = "process"
+)
+
 // RunnerService 执行节点协议的 HTTP 处理器。
 type RunnerService struct {
 	uc     *biz.RunnerUsecase
@@ -53,6 +64,8 @@ type RunnerService struct {
 	log    *slog.Logger
 	// heavy 按节点的并发闸（kit/throttle）：进程内计数，只是本实例的自我保护，不承担全局口径。
 	heavy *throttle.Gate
+	// large 进程级的并发闸：所有节点的大请求体请求共用一个键。同样是进程内计数，只保护本实例的内存。
+	large *throttle.Gate
 }
 
 // NewRunnerService new a RunnerService.
@@ -60,7 +73,30 @@ func NewRunnerService(uc *biz.RunnerUsecase, states *biz.StateUsecase, logger *s
 	return &RunnerService{
 		uc: uc, states: states, log: logger,
 		heavy: throttle.NewGate(throttle.GateOptions{MaxInflight: heavyInflight, MaxQueued: heavyQueued}),
+		large: throttle.NewGate(throttle.GateOptions{MaxInflight: heavyProcessInflight, MaxQueued: heavyProcessQueued}),
 	}
+}
+
+// enterHeavy 过并发闸：先过按节点的闸；upload 为真（请求带大请求体）再过进程级的闸。先节点后进程：一个节点
+// 至多占进程级闸的 heavyInflight 个位置，排队也排在自己节点的闸前，挤不掉别的节点。任一道满了返回
+// throttle.ErrGateFull（429）。err 为 nil 时调用方须在处理结束后调用 leave。请求体在过闸之后才读。
+func (s *RunnerService) enterHeavy(ctx context.Context, runnerID string, upload bool) (leave func(), err error) {
+	leaveNode, err := s.heavy.Enter(ctx, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	if !upload {
+		return leaveNode, nil
+	}
+	leaveProcess, err := s.large.Enter(ctx, heavyProcessKey)
+	if err != nil {
+		leaveNode()
+		return nil, err
+	}
+	return func() {
+		leaveProcess()
+		leaveNode()
+	}, nil
 }
 
 // KnownRunner 节点 ID 是否真实存在（监听层认证失败窗口的分桶依据，见 biz.RunnerUsecase.KnownRunner）。
@@ -83,7 +119,7 @@ func (s *RunnerService) Routes() map[string]http.HandlerFunc {
 // endpoint 一个 JSON 接口：解码请求体、调用用例，返回应答体。
 type endpoint func(ctx context.Context, r *biz.Runner, body io.Reader) (any, error)
 
-// handle 包装 JSON 接口的公共流程：只接受 POST → Bearer 令牌鉴权 →（大请求过并发闸）→ 限体 → 调用接口 → 编码应答或错误。
+// handle 包装 JSON 接口的公共流程：只接受 POST → Bearer 令牌鉴权 →（大请求过并发闸，见 enterHeavy）→ 限体 → 调用接口 → 编码应答或错误。
 func (s *RunnerService) handle(limit int64, heavy bool, ep endpoint) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		runner, ok := s.admit(w, req, http.MethodPost)
@@ -92,7 +128,7 @@ func (s *RunnerService) handle(limit int64, heavy bool, ep endpoint) http.Handle
 		}
 		ctx := req.Context()
 		if heavy {
-			leave, err := s.heavy.Enter(ctx, runner.ID)
+			leave, err := s.enterHeavy(ctx, runner.ID, true)
 			if err != nil {
 				s.fail(w, req, runner.ID, err)
 				return
@@ -179,7 +215,7 @@ func (s *RunnerService) state(w http.ResponseWriter, req *http.Request) {
 		s.fail(w, req, runner.ID, err)
 		return
 	}
-	leave, err := s.heavy.Enter(ctx, runner.ID)
+	leave, err := s.enterHeavy(ctx, runner.ID, req.Method != http.MethodGet)
 	if err != nil {
 		s.fail(w, req, runner.ID, err)
 		return
@@ -233,7 +269,7 @@ func (s *RunnerService) pendingState(w http.ResponseWriter, req *http.Request) {
 		s.fail(w, req, runner.ID, err)
 		return
 	}
-	leave, err := s.heavy.Enter(ctx, runner.ID)
+	leave, err := s.enterHeavy(ctx, runner.ID, true)
 	if err != nil {
 		s.fail(w, req, runner.ID, err)
 		return
@@ -332,7 +368,7 @@ func (s *RunnerService) fail(w http.ResponseWriter, req *http.Request, runnerID 
 		writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
 	case errors.Is(err, throttle.ErrGateFull):
 		w.Header().Set("Retry-After", "1")
-		writeError(w, http.StatusTooManyRequests, "too many concurrent requests from this runner")
+		writeError(w, http.StatusTooManyRequests, "too many concurrent large requests (from this runner or on this engine instance), retry")
 	case errors.Is(err, biz.ErrStateConflict):
 		// 与另一次状态写入撞上：可重试（重试时会重新核对序号）。
 		w.Header().Set("Retry-After", "1")

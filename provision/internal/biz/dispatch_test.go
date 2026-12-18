@@ -183,8 +183,9 @@ func TestClaimRunnerGates(t *testing.T) {
 		t.Fatalf("disabled runner: %v", err)
 	}
 	for name, r := range map[string]*biz.Runner{
-		"draining":     {ID: runnerID, Enabled: true, Draining: true, Contract: provisioncontract.ContractVersion},
-		"old contract": {ID: runnerID, Enabled: true, Contract: provisioncontract.ContractVersion - 1},
+		"draining":          {ID: runnerID, Enabled: true, Draining: true, Contract: provisioncontract.ContractVersion},
+		"draining old":      {ID: runnerID, Enabled: true, Draining: true, Contract: provisioncontract.ContractVersion2},
+		"obsolete contract": {ID: runnerID, Enabled: true, Contract: provisioncontract.ContractVersion2 - 1},
 	} {
 		if task, err := e.uc.Claim(ctx, r); err != nil || task != nil {
 			t.Fatalf("%s: claim = %v, %v; want nothing", name, task, err)
@@ -193,7 +194,110 @@ func TestClaimRunnerGates(t *testing.T) {
 	if got := e.store.Run(id).Status; got != provisioncontract.RunQueued {
 		t.Fatalf("run must stay queued (not failed) when the runner cannot take it: %s", got)
 	}
-	e.claim(id)
+	// 还没升级到最新契约的节点照常领取不依赖新能力的运行：滚动升级期间它不会被饿死。
+	old := &biz.Runner{ID: runnerID, Enabled: true, Contract: provisioncontract.ContractVersion2}
+	if task, err := e.uc.Claim(ctx, old); err != nil || task == nil || task.RunID != id {
+		t.Fatalf("claim by a contract-2 runner = %v, %v", task, err)
+	}
+}
+
+// 模板校验运行不属于栈：任务里只有模板文件与 provider 清单（没有变量、凭据与状态后端），不锁栈、不占云账号名额。
+// 它需要契约 3：没升级的节点领不到，运行留在队列里。模板版本不存在则永远无法派发，置为失败。
+func TestClaimValidationRun(t *testing.T) {
+	e := newEnv(t)
+	e.store.AddRun(biztest.RunRow{QueuedRun: biz.QueuedRun{
+		ID: runID(7), Kind: provisioncontract.RunValidate, TemplateVersionID: tplVerID, TimeoutS: 600,
+		RecoveryEpoch: e.store.Control().RecoveryEpoch, Contract: provisioncontract.ContractVersion,
+	}})
+	e.runner.Contract = provisioncontract.ContractVersion2
+	e.claimNone()
+	if got := e.store.Run(runID(7)).Status; got != provisioncontract.RunQueued {
+		t.Fatalf("an unclaimed validation run must stay queued: %s", got)
+	}
+	e.runner.Contract = provisioncontract.ContractVersion
+	task := e.claim(runID(7))
+	if task.Kind != provisioncontract.RunValidate || task.StackID != "" || task.FenceToken != 0 ||
+		len(task.Variables) != 0 || len(task.Env) != 0 || task.FilesSHA256 != provisioncontract.FilesDigest(task.Files) ||
+		len(task.AllowedProviders) != 1 || task.Plan != nil {
+		t.Fatalf("task = %+v", task)
+	}
+	if st := e.store.Stack(stackID); st.LockRunID != "" || st.LockToken != 0 {
+		t.Fatalf("a validation run must not lock the stack: %+v", st)
+	}
+	if run := e.store.Run(runID(7)); run.Status != provisioncontract.RunRunning || run.FenceToken != 0 {
+		t.Fatalf("run = %+v", run)
+	}
+	// 模板版本不存在：置为失败，这一次领取没有任务。
+	e.store.AddRun(biztest.RunRow{QueuedRun: biz.QueuedRun{
+		ID: runID(8), Kind: provisioncontract.RunValidate, TemplateVersionID: "missing", TimeoutS: 600, Contract: provisioncontract.ContractVersion,
+	}})
+	if task, err := e.uc.Claim(ctx, e.runner); err != nil || task != nil {
+		t.Fatalf("claim = %v, %v; want no task", task, err)
+	}
+	if run := e.store.Run(runID(8)); run.Status != provisioncontract.RunFailed || run.Outcome != provisioncontract.OutcomeError || run.Error == "" {
+		t.Fatalf("run = %+v", run)
+	}
+	// 暂停派发不影响模板校验；恢复纪元变了的留在队列里（由 core 撤销）。
+	ctl := e.store.Control()
+	ctl.Paused = true
+	e.store.SetControl(ctl)
+	e.store.AddRun(biztest.RunRow{QueuedRun: biz.QueuedRun{
+		ID: runID(9), Kind: provisioncontract.RunValidate, TemplateVersionID: tplVerID, TimeoutS: 600, Contract: provisioncontract.ContractVersion,
+	}})
+	e.claim(runID(9))
+	e.store.AddRun(biztest.RunRow{QueuedRun: biz.QueuedRun{
+		ID: runID(10), Kind: provisioncontract.RunValidate, TemplateVersionID: tplVerID, TimeoutS: 600,
+		RecoveryEpoch: e.store.Control().RecoveryEpoch + 1, Contract: provisioncontract.ContractVersion,
+	}})
+	e.claimNone()
+	if got := e.store.Run(runID(10)).Status; got != provisioncontract.RunQueued {
+		t.Fatalf("a run from another recovery epoch must stay queued: %s", got)
+	}
+}
+
+// 状态操作清单随任务下发：计划类运行带栈上待处理的清单，执行类运行带计划生成时的快照；一份只动状态的计划
+// （导入、移出）由执行类运行来执行时也只给只读凭据。清单不合法时整组不下发。
+func TestClaimCarriesStateOps(t *testing.T) {
+	ops := []provisioncontract.StateOp{
+		{Kind: provisioncontract.OpImport, Address: addr("a"), ExternalID: "i-1"},
+		{Kind: provisioncontract.OpForget, Address: addr("b")},
+	}
+	e := newEnv(t)
+	e.store.SetStateOps(stackID, ops)
+	task := e.claim(e.queue(1, provisioncontract.RunPlan))
+	if len(task.Imports) != 1 || task.Imports[0] != (provisioncontract.ImportSpec{Address: addr("a"), ID: "i-1"}) ||
+		len(task.Forgets) != 1 || task.Forgets[0] != addr("b") {
+		t.Fatalf("state operations = %+v %v", task.Imports, task.Forgets)
+	}
+	if task.Env["CLOUD_KEY"] != "read-key" {
+		t.Fatalf("a plan run must carry the read credential: %v", task.Env)
+	}
+	// 清单不合法：整组不下发（换一个栈空闲的环境）。
+	e = newEnv(t)
+	e.store.SetStateOps(stackID, []provisioncontract.StateOp{{Kind: provisioncontract.OpImport, Address: "data.x.y", ExternalID: "i"}})
+	if task = e.claim(e.queue(2, provisioncontract.RunPlan)); task.Imports != nil || task.Forgets != nil {
+		t.Fatalf("an invalid list must not be sent: %+v %v", task.Imports, task.Forgets)
+	}
+
+	// 执行类运行：用计划生成时的快照（栈上此刻的清单已清空），只动状态 → 只读凭据。
+	e.store.SetStateOps(stackID, nil)
+	snapshot := func(p *biztest.PlanRow, _ *biz.Blob) {
+		p.StateOps, p.StateOnly = provisioncontract.EncodeStateOps(ops), true
+	}
+	e = newEnv(t)
+	id := e.queue(3, provisioncontract.RunApply)
+	e.addPlan(id, changeSet(addr("a"), provisioncontract.ActionImport, addr("b"), provisioncontract.ActionForget), snapshot)
+	task = e.claim(id)
+	if len(task.Imports) != 1 || len(task.Forgets) != 1 || task.Env["CLOUD_KEY"] != "read-key" {
+		t.Fatalf("apply of a state-only plan: imports = %+v forgets = %v env = %v", task.Imports, task.Forgets, task.Env)
+	}
+	e = newEnv(t)
+	id = e.queue(4, provisioncontract.RunApply)
+	e.addPlan(id, changeSet(addr("a"), provisioncontract.ActionCreate), func(p *biztest.PlanRow, _ *biz.Blob) { p.StateOps = provisioncontract.EncodeStateOps(ops) })
+	task = e.claim(id)
+	if task.Env["CLOUD_KEY"] != "write-key" || len(task.Imports) != 1 {
+		t.Fatalf("apply of a plan that changes the cloud needs the write credential: env = %v imports = %+v", task.Env, task.Imports)
+	}
 }
 
 func TestClaimSkipsLeaveRunQueued(t *testing.T) {
@@ -332,6 +436,12 @@ func TestClaimFailures(t *testing.T) {
 		}, provisioncontract.OutcomeError},
 		{"plan file corrupt", provisioncontract.RunApply, func(e *env, id string) {
 			e.addPlan(id, changeSet(), func(_ *biztest.PlanRow, f *biz.Blob) { f.Content[len(f.Content)-1] ^= 0xff })
+		}, provisioncontract.OutcomeError},
+		{"plan state operations undecodable", provisioncontract.RunApply, func(e *env, id string) {
+			e.addPlan(id, changeSet(), func(p *biztest.PlanRow, _ *biz.Blob) { p.StateOps = []byte(`{"not":"a list"}`) })
+		}, provisioncontract.OutcomeError},
+		{"plan record corrupt", provisioncontract.RunApply, func(e *env, id string) {
+			e.addPlan(id, changeSet(), func(p *biztest.PlanRow, _ *biz.Blob) { p.Corrupt = true })
 		}, provisioncontract.OutcomeError},
 		{"production account not permitted", provisioncontract.RunApply, func(e *env, id string) {
 			e.addPlan(id, changeSet())

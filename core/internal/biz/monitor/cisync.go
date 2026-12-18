@@ -20,7 +20,7 @@ import (
 
 // SyncProviderSet 后台同步与事件动作的用例（monitor-ci-sync / monitor-calendar / monitor-action 三个循环）。
 // 它们依赖的跨域窄接口由组合根（internal/biz 的 monitor_p2.go）提供。
-var SyncProviderSet = wire.NewSet(NewCISyncUsecase, NewCalendarSyncUsecase, wire.Struct(new(ActionDeps), "*"), NewActionUsecase)
+var SyncProviderSet = wire.NewSet(NewCISyncUsecase, NewCalendarSyncUsecase, wire.Struct(new(ActionDeps), "*"), NewActionUsecase, NewSelfMonitorUsecase)
 
 // CMDB 资源索引同步（后台循环 monitor-ci-sync）：把 CMDB 资源经窄接口物化到 monitor_ci_index，评估引擎
 // 只读这张表（不读 cmdb_* 表）。两种轮次：

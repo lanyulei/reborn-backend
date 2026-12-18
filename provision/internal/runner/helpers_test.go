@@ -60,6 +60,11 @@ type fakeEngine struct {
 	pendingStatus   int
 	statePostDelay  time.Duration
 	statePostsBegun int
+	// reportGate 非 nil 时，上报请求在应答之前等它关闭（模拟一次很慢的上报）；reportsBegun 是已到达的上报数。
+	reportGate   chan struct{}
+	reportsBegun int
+	// pendingAtFinish 第一次结束上报被接受时，已收到的未采纳状态份数。
+	pendingAtFinish int
 
 	finished chan pc.FinishRequest
 }
@@ -118,6 +123,7 @@ func (e *fakeEngine) snapshot() fakeEngine {
 		finishAttempts: e.finishAttempts,
 		finishes:       append([]pc.FinishRequest(nil), e.finishes...), state: e.state, stateGets: e.stateGets,
 		statePosts: e.statePosts, statePostsBegun: e.statePostsBegun, pending: append([][]byte(nil), e.pending...), badAuth: e.badAuth,
+		reportsBegun: e.reportsBegun, pendingAtFinish: e.pendingAtFinish,
 	}
 }
 
@@ -141,6 +147,15 @@ func (e *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delay := e.statePostDelay
 		e.mu.Unlock()
 		time.Sleep(delay)
+	}
+	if r.URL.Path == pc.RunnerPathReport {
+		e.mu.Lock()
+		e.reportsBegun++
+		gate := e.reportGate
+		e.mu.Unlock()
+		if gate != nil {
+			<-gate
+		}
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -210,6 +225,9 @@ func (e *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var req pc.FinishRequest
 		_ = json.Unmarshal(body, &req)
+		if len(e.finishes) == 0 {
+			e.pendingAtFinish = len(e.pending)
+		}
 		e.finishes = append(e.finishes, req)
 		e.finished <- req
 		w.WriteHeader(http.StatusOK)
@@ -328,7 +346,8 @@ func (c *fakeClock) pump(stop <-chan struct{}, step time.Duration) {
 //   - plan -refresh-only：以 refresh_exit 的内容为退出码（缺省 0）。
 //   - plan：写 ../tfplan，以 plan_exit 的内容为退出码（缺省 2）。
 //   - show：refresh 计划输出 drift.json，其余输出 show.json。
-//   - apply：逐行输出 apply.jsonl；有 apply_hang 则挂起到收到 INT（打印一行，以 1 退出）；
+//   - apply：逐行输出 apply.jsonl；有 apply_stubborn 则不理会 INT、一直挂起（只能强杀）；
+//     有 apply_hang 则挂起到收到 INT（打印一行，以 1 退出）；
 //     有 apply_errored_state 则把它复制为 errored.tfstate；以 apply_exit 的内容为退出码（缺省 0）。
 const fakeExecutor = `#!/bin/sh
 echo "$*" >> ../calls
@@ -365,6 +384,7 @@ show)
 apply)
   if [ -f apply.jsonl ]; then cat apply.jsonl; fi
   if [ -f apply_errored_state ]; then cp apply_errored_state errored.tfstate; fi
+  if [ -f apply_stubborn ]; then trap '' INT; hang; fi
   if [ -f apply_hang ]; then hang; fi
   exit "$(code apply_exit 0)" ;;
 esac

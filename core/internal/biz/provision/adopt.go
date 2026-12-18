@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -114,6 +115,10 @@ func adoptPlan(rc *pc.ResourceChange, attrs []string, d *adoptDefs) (map[string]
 		if len(def.Options) > 0 && !inOptions(def.Options, raw) {
 			return nil, fmt.Sprintf("属性 %s 的实际值不在变量 %s 的候选项内", attr, variable)
 		}
+		// 写回的值不经过表单，取值规则在这里守住：不合规则的不写回（否则保存出来的修订连它自己的规则都过不了）。
+		if err := checkVarRule(def, raw); err != nil {
+			return nil, fmt.Sprintf("属性 %s 的实际值不合变量 %s 的取值规则", attr, variable)
+		}
 		val := json.RawMessage(canonical(raw))
 		if prev, ok := values[variable]; ok && !bytes.Equal(prev, val) {
 			return nil, fmt.Sprintf("变量 %s 被两个属性要求写回不同的值", variable)
@@ -192,6 +197,23 @@ func (k *Kernel) adoptVariables(ctx context.Context, s *Stack) (map[string]json.
 	}
 	values, conflicts := adoptMerge(items)
 	return values, conflicts, nil
+}
+
+// adoptFreshness 批准采纳时，栈的最近一次核对不得早于这么久之前：取定时核对的周期，至少一小时。
+func (k *Kernel) adoptFreshness() time.Duration {
+	return max(k.Config.CheckInterval, time.Hour)
+}
+
+// adoptFresh 批准采纳之前确认核对结果够新（调用方已持有栈行锁）。要写回的变量取值是最近一次核对读到的实际值，
+// 而状态同步读的是同步那一刻的云上——核对之后云上又变了，新修订里的变量就与状态对不上。彻底解决要节点在同步时
+// 上报实际值；这里先把窗口收窄：核对早于 adoptFreshness 的要求先重新核对。时间差取本机时钟与数据库写下的核对
+// 时间相减，各实例时钟有几秒偏差不影响以小时计的判定。
+func (k *Kernel) adoptFresh(s *Stack) error {
+	limit := k.adoptFreshness()
+	if s.LastCheckTime != nil && time.Since(*s.LastCheckTime) <= limit {
+		return nil
+	}
+	return detail(ErrDriftState, "the last check of this stack is older than %s; run a check first so the adoption writes back current values, then approve again", limit)
 }
 
 // adoptOverlay 采纳落账时实际写回哪些变量：以栈此刻最新的修订为底（批准之后有人保存过配置时，不丢他的改动），叠上

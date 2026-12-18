@@ -197,6 +197,18 @@ func NewSchedulerRepo(data *Data) *schedulerRepo { return &schedulerRepo{data: d
 // EnqueueDue implements biz.SchedulerRepo：到期源插入 schedule 任务（活动任务唯一约束下
 // ON CONFLICT DO NOTHING），并把 next_run_time 推进到 now + interval（已有活动任务的源也推进，
 // 避免任务结束后立刻再次入队）。
+//
+// 按快照同步的采集源另有一个「消失过宽限期后的补跑」条件：它们不按周期跑，资源被标记消失之后要是再没有新快照，
+// 就没有下一次对账去退役它（退役只发生在对账里）。所以名下有「消失已过宽限期、仍未退役」的资源时补跑一次——
+// 执行器没有未消费的快照可取，重放最近一份全量（PushRepo.Take），那一轮对账把它们退役。不空转的三个约束：
+//   - 一个资源只触发一次：要求采集源最近一次运行早于该资源的到期时刻（missing_since + 宽限期）。补跑过一次而它
+//     仍未退役（重放的那份全量对它所在的类型受空集保护、类型已不在登记范围等）就不再为它入队；
+//   - 补跑失败不热循环：最近一次运行失败时隔 cmdbcontract.PushRetireRetryInterval 才再补；
+//   - 只在该采集源最新的一份快照是全量时补：从没收到过全量的没有可重放的（补了只会失败）；全量之后又收到过
+//     增量的不补——重放那份全量会把增量后来更新的属性盖回去，这类采集源等下一份快照到来时照常对账。
+//
+// 资源那一侧的判断走部分索引 idx_cmdb_ci_missing（迁移 0201）：谓词写成与索引逐字一致的字面量。时刻一律取
+// 数据库 now()。多实例：与另一个条件一样受 FOR UPDATE SKIP LOCKED 与活动任务唯一约束保护，重复入队是空操作。
 func (r *schedulerRepo) EnqueueDue(ctx context.Context, now time.Time) (int, error) {
 	var n int
 	err := dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
@@ -205,9 +217,21 @@ func (r *schedulerRepo) EnqueueDue(ctx context.Context, now time.Time) (int, err
 			// 这里兜住「推送时已有任务在跑」的情况；容器平台的快照由控制面写入，全靠这里入队）。
 			`SELECT s.id FROM cmdb_sync_source s WHERE s.enabled AND s.delete_time IS NULL
 			    AND ((s.provider <> ALL($2::text[]) AND s.credential IS NOT NULL AND s.next_run_time <= $1)
-			      OR (s.provider = ANY($2::text[]) AND EXISTS (SELECT 1 FROM cmdb_sync_push p WHERE p.source_id = s.id AND p.consumed_time IS NULL)
-			          AND NOT EXISTS (SELECT 1 FROM cmdb_sync_task t WHERE t.source_id = s.id AND t.status IN (`+cmdbcontract.SQLTaskActive+`))))
-			 ORDER BY s.next_run_time FOR UPDATE SKIP LOCKED LIMIT 100`, now, cmdbcontract.SnapshotProviders())
+			      OR (s.provider = ANY($2::text[])
+			          AND NOT EXISTS (SELECT 1 FROM cmdb_sync_task t WHERE t.source_id = s.id AND t.status IN (`+cmdbcontract.SQLTaskActive+`))
+			          AND (EXISTS (SELECT 1 FROM cmdb_sync_push p WHERE p.source_id = s.id AND p.consumed_time IS NULL)
+			            OR (EXISTS (SELECT 1 FROM cmdb_ci c
+			                         WHERE c.source = 'sync:' || s.id::text AND c.source <> 'manual' AND c.delete_time IS NULL
+			                           AND c.missing_since IS NOT NULL AND c.status <> `+cmdbcontract.SQLCIRetired+`
+			                           AND c.missing_since <= now() - make_interval(secs => s.grace_period_seconds)
+			                           AND (s.last_run_time IS NULL
+			                                OR s.last_run_time < c.missing_since + make_interval(secs => s.grace_period_seconds)
+			                                OR (s.last_status = $3 AND s.last_run_time <= now() - $4::interval)))
+			                AND EXISTS (SELECT 1 FROM cmdb_sync_push p WHERE p.source_id = s.id AND p.mode = $5
+			                             AND NOT EXISTS (SELECT 1 FROM cmdb_sync_push q
+			                                              WHERE q.source_id = s.id AND q.received_time > p.received_time))))))
+			 ORDER BY s.next_run_time FOR UPDATE SKIP LOCKED LIMIT 100`,
+			now, cmdbcontract.SnapshotProviders(), cmdbcontract.RunFailed, cmdbcontract.PushRetireRetryInterval, cmdbcontract.PushModeFull)
 		if err != nil {
 			return fmt.Errorf("select due sources: %w", err)
 		}

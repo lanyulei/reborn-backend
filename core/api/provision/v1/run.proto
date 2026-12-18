@@ -6,6 +6,7 @@ import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 import "system/v1/annotations.proto";
+import "provision/v1/template.proto";
 
 option go_package = "github.com/lanyulei/reborn/backend/core/api/provision/v1;v1";
 
@@ -54,6 +55,17 @@ service ProvisionRunService {
       body: "*"
     };
     option (system.v1.title) = "状态跟随实际";
+  }
+  // SubmitProvisionDetach 迁出平台：把栈内全部资源移出状态而不销毁，栈就此结束（状态为 destroyed，另记迁出时间）。
+  // 不可逆：之后这些资源由平台之外接管。须原样输入栈名称；栈内有未结束的计划时不接受。迁出之前先导出。
+  rpc SubmitProvisionDetach(SubmitProvisionDetachRequest) returns (SubmitProvisionDetachResponse) {
+    option (system.v1.perm) = "provision.stack.detach";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      post: "/api/v1/provision/stack/{stack_id}/detach"
+      body: "*"
+    };
+    option (system.v1.title) = "迁出平台";
   }
   // CancelProvisionRun 撤销排队中的运行；已被节点领取的返回 409 PROVISION_RUN_STATE。
   rpc CancelProvisionRun(CancelProvisionRunRequest) returns (CancelProvisionRunResponse) {
@@ -156,6 +168,10 @@ message ProvisionCounts {
   int32 replace = 3;
   // delete 销毁的资源数。
   int32 delete = 4;
+  // imports 导入的资源数（把云上已有的资源纳管进状态，不改云上资源）。
+  int32 imports = 5;
+  // forgets 移出的资源数（离开状态而不销毁）。
+  int32 forgets = 6;
 }
 
 // ProvisionResourceFailure 一个资源的失败原因。
@@ -242,6 +258,17 @@ message ProvisionRun {
   // waivers_dropped 豁免没有生效的原因：豁免加入后配置无法加载（资源或属性已不在模板里），执行节点丢弃全部豁免后
   // 照常运行。空 = 豁免已生效或没有豁免。
   string waivers_dropped = 34;
+  // template_version_id 模板校验运行所校验的模板版本（此时 stack_id 为空）；其余运行为空。
+  string template_version_id = 35;
+  // ticket_id 由工单引出的运行：工单 ID；其余为空。
+  string ticket_id = 36;
+  // diagnostics 模板校验运行读到的诊断（错误在前）。
+  repeated ProvisionDiagnostic diagnostics = 37;
+  // detached 迁出平台：从状态里移出的资源数。
+  int32 detached = 38;
+  // state_at_risk 会改状态的运行结束时，执行节点不能确认平台里的状态就是执行器最后的状态（最终状态只作为未采纳
+  // 状态上传或留在节点上，或执行器被强制结束）：云上可能有不在状态里的资源，栈随之进入「需要核对」。
+  bool state_at_risk = 39;
 }
 
 // SubmitProvisionPlanRequest 发起变更计划请求。
@@ -438,4 +465,19 @@ message ListProvisionRunEventsResponse {
   repeated ProvisionRunEvent items = 1;
   // finished 运行是否已结束。
   bool finished = 2;
+}
+
+// SubmitProvisionDetachRequest 迁出平台请求。
+message SubmitProvisionDetachRequest {
+  string stack_id = 1 [(buf.validate.field).string.uuid = true];
+  // confirm_name 须原样等于栈名称。
+  string confirm_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+// SubmitProvisionDetachResponse 迁出平台响应。
+message SubmitProvisionDetachResponse {
+  ProvisionRun run = 1;
 }

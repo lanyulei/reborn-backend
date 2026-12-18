@@ -56,6 +56,7 @@ import (
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/aiplane"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/cicdplane"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/k8splane"
+	"github.com/lanyulei/reborn/backend/core/internal/pkg/provisionplane"
 	"github.com/lanyulei/reborn/backend/core/internal/pkg/telemetryplane"
 	"github.com/lanyulei/reborn/backend/core/internal/server"
 	service17 "github.com/lanyulei/reborn/backend/core/internal/service/agent"
@@ -2094,6 +2095,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 	platformSourceUsecase := biz6.NewPlatformSourceUsecase(syncUsecase, syncSourceRepo, pushSnapshotRepo, pushSnapshotRepo)
 	managedInventory := biz.NewProvisionManagedInventory(platformSourceUsecase)
 	inventoryIndex := biz.NewProvisionInventoryIndex(ciRepo, ciRepo)
+	stateOpRepo := data8.NewStateOpRepo(dataData)
+	transferRepo := data8.NewTransferRepo(dataData)
+	provisionplaneClient, err := provisionplane.New(provision, logger)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
 	operationHolders := biz2.NewOperationHolders(directoryRepo, directoryRepo)
 	approvers := biz.NewProvisionApprovers(operationHolders)
 	sealer := data8.NewSealer(box)
@@ -2133,13 +2143,19 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Managed:       managedInventory,
 		Index:         inventoryIndex,
 		Inventories:   dataAccountRepo,
+		StateOps:      stateOpRepo,
+		Transfers:     transferRepo,
+		Plane:         provisionplaneClient,
+		Verifier:      provisionplaneClient,
+		UserRoles:     authzUsecase,
 		Approvers:     approvers,
 		Sealer:        sealer,
 		Txs:           txManager,
 		Config:        bizConfig,
 		Log:           logger,
 	}
-	kernel, err := biz8.NewKernel(deps2)
+	gates := biz.NewProvisionGates(authzUsecase)
+	kernel, err := biz8.NewWiredKernel(deps2, gates)
 	if err != nil {
 		cleanup3()
 		cleanup2()
@@ -2147,14 +2163,18 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		return nil, nil, err
 	}
 	bizAccountUsecase := biz8.NewAccountUsecase(kernel)
-	serviceAccountService := service21.NewAccountService(bizAccountUsecase)
+	exportCounter := data8.NewExportCounter(dataData)
+	bizPlaneUsecase := biz8.NewPlaneUsecase(kernel, exportCounter)
+	serviceAccountService := service21.NewAccountService(bizAccountUsecase, bizPlaneUsecase)
 	runnerUsecase2 := biz8.NewRunnerUsecase(kernel)
 	runnerService2 := service21.NewRunnerService(runnerUsecase2)
-	templateUsecase2 := biz8.NewTemplateUsecase(kernel)
-	templateService2 := service21.NewTemplateService(templateUsecase2)
+	templateUsecase2 := biz8.NewWiredTemplateUsecase(kernel, gates)
+	templateService2 := service21.NewTemplateService(templateUsecase2, bizPlaneUsecase)
 	stackUsecase := biz8.NewStackUsecase(kernel)
 	stateRestoreUsecase := biz8.NewStateRestoreUsecase(kernel)
-	stackService := service21.NewStackService(stackUsecase, stateRestoreUsecase)
+	stateOpUsecase := biz8.NewStateOpUsecase(kernel, exportCounter)
+	transferUsecase := biz8.NewTransferUsecase(kernel)
+	stackService := service21.NewStackService(stackUsecase, stateRestoreUsecase, stateOpUsecase, transferUsecase, bizPlaneUsecase)
 	runUsecase2 := biz8.NewRunUsecase(kernel)
 	serviceRunService := service21.NewRunService(runUsecase2)
 	planUsecase := biz8.NewPlanUsecase(kernel)
@@ -2347,12 +2367,21 @@ func wireApp(confServer *conf.Server, confData *conf.Data, security *conf.Securi
 		Logger:   logger,
 	}
 	phoneAckUsecase := biz16.NewPhoneAckUsecase(phoneAckDeps)
+	selfMonitorUsecase, err := biz16.NewSelfMonitorUsecase(datasourceRepo, monitor)
+	if err != nil {
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
 	monitorP2Usecases := worker.MonitorP2Usecases{
-		Engine:   engineEventUsecase,
-		CISync:   ciSyncUsecase,
-		Calendar: calendarSyncUsecase,
-		Actions:  actionUsecase,
-		PhoneAck: phoneAckUsecase,
+		Engine:      engineEventUsecase,
+		CISync:      ciSyncUsecase,
+		Calendar:    calendarSyncUsecase,
+		Actions:     actionUsecase,
+		PhoneAck:    phoneAckUsecase,
+		SelfMonitor: selfMonitorUsecase,
 	}
 	engineEventConsumer := biz16.NewEngineEventConsumer(engineEventUsecase, dataData)
 	monitorBus := worker.MonitorBus{

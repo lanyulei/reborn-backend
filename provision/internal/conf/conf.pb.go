@@ -113,7 +113,11 @@ type Server struct {
 	// runner 执行节点协议监听。
 	Runner *Server_RunnerAPI `protobuf:"bytes,2,opt,name=runner,proto3" json:"runner,omitempty"`
 	// roles 启用的角色：engine / runner；环境变量 SERVER_ROLES（逗号分隔）优先；两者皆空 = 全部角色。
-	Roles         []string `protobuf:"bytes,3,rep,name=roles,proto3" json:"roles,omitempty"`
+	Roles []string `protobuf:"bytes,3,rep,name=roles,proto3" json:"roles,omitempty"`
+	// internal_key core 与引擎之间身份头（kit/planeid）的签名密钥，至少 32 字节，与 core 的
+	// provision.internal_key 同一个；环境变量 REBORN_PROVISION_INTERNAL_KEY。为空 = 内部接口停用
+	// （启动时告警）：表单里的实时候选项、状态导出 / 迁入不可用，其余功能不受影响。
+	InternalKey   string `protobuf:"bytes,4,opt,name=internal_key,json=internalKey,proto3" json:"internal_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -167,6 +171,13 @@ func (x *Server) GetRoles() []string {
 		return x.Roles
 	}
 	return nil
+}
+
+func (x *Server) GetInternalKey() string {
+	if x != nil {
+		return x.InternalKey
+	}
+	return ""
 }
 
 // Data 是数据层资源配置；密钥类字段一律从环境变量注入。
@@ -702,11 +713,12 @@ const file_conf_conf_proto_rawDesc = "" +
 	".conf.DataR\x04data\x12$\n" +
 	"\x06engine\x18\x03 \x01(\v2\f.conf.EngineR\x06engine\x12$\n" +
 	"\x06runner\x18\x04 \x01(\v2\f.conf.RunnerR\x06runner\x12$\n" +
-	"\x06notify\x18\x05 \x01(\v2\f.conf.NotifyR\x06notify\"\xc3\x02\n" +
+	"\x06notify\x18\x05 \x01(\v2\f.conf.NotifyR\x06notify\"\xe6\x02\n" +
 	"\x06Server\x12!\n" +
 	"\x04http\x18\x01 \x01(\v2\r.kitconf.HTTPR\x04http\x12.\n" +
 	"\x06runner\x18\x02 \x01(\v2\x16.conf.Server.RunnerAPIR\x06runner\x12\x14\n" +
-	"\x05roles\x18\x03 \x03(\tR\x05roles\x1a\xcf\x01\n" +
+	"\x05roles\x18\x03 \x03(\tR\x05roles\x12!\n" +
+	"\finternal_key\x18\x04 \x01(\tR\vinternalKey\x1a\xcf\x01\n" +
 	"\tRunnerAPI\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +

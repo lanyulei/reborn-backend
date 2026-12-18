@@ -56,7 +56,7 @@ func (a provisionManagedInventory) EnsureSource(ctx context.Context, name string
 }
 
 // Push implements bizprovision.ManagedInventory。属性只有资源编排知道的三项：云厂商、云上标识、地域。
-func (a provisionManagedInventory) Push(ctx context.Context, sourceID string, resources []bizprovision.InventoryResource, full bool) error {
+func (a provisionManagedInventory) Push(ctx context.Context, sourceID string, resources []bizprovision.InventoryResource, full bool, authoritative []string) error {
 	out := make([]cmdbcontract.PluginResource, 0, len(resources))
 	for i := range resources {
 		r := &resources[i]
@@ -66,7 +66,7 @@ func (a provisionManagedInventory) Push(ctx context.Context, sourceID string, re
 		}
 		out = append(out, cmdbcontract.PluginResource{ModelCode: r.ModelCode, ExternalID: r.ExternalID, Name: r.Name, Attrs: attrs})
 	}
-	return a.sources.Push(ctx, sourceID, out, full)
+	return a.sources.Push(ctx, sourceID, out, full, authoritative)
 }
 
 // provisionInventoryIndex 以资源管理域的外部标识索引与栈标签索引满足资源编排域的 InventoryIndex 端口。

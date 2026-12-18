@@ -93,6 +93,9 @@ func (uc *PermitUsecase) Create(ctx context.Context, userID string, in PermitInp
 		return nil, err
 	}
 	err = uc.k.inStackTxAs(ctx, userID, in.StackID, true, func(ctx context.Context, tx txrun.Tx, ctl *Control, s *Stack) error {
+		if err := notTransferring(s); err != nil {
+			return err
+		}
 		if s.Status == pc.StackDestroyed || s.StateSerial == 0 {
 			return detail(ErrStackState, "the stack has no resources to destroy")
 		}

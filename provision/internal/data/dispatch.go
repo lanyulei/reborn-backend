@@ -46,7 +46,11 @@ func accountLockKey(accountID string) int64 { return dbx.LockID("provision:accou
 //  4. 条件更新拿栈锁（围栏令牌加一），把运行置为执行中。从不抢别人的锁：失联运行的锁由租约清扫释放。
 func (r *runRepo) ClaimNext(ctx context.Context, in biz.ClaimInput, d *biz.Dispatcher) (res biz.ClaimResult, err error) {
 	err = dbx.WithTx(ctx, r.data.Pool, func(tx pgx.Tx) error {
-		c, err := lockCandidate(ctx, tx, in.Skip)
+		// 先看有没有模板校验运行：它不属于栈，走自己的领取路径（不占云账号名额、不锁栈）。
+		if claimed, err := r.claimValidate(ctx, tx, in, d, &res); err != nil || claimed {
+			return err
+		}
+		c, err := lockCandidate(ctx, tx, in.Skip, in.Contract)
 		if err != nil || c == nil {
 			return err
 		}
@@ -98,20 +102,73 @@ func (r *runRepo) ClaimNext(ctx context.Context, in biz.ClaimInput, d *biz.Dispa
 	return res, nil
 }
 
-// lockCandidate 选出并锁住一条候选运行；没有返回 (nil, nil)。
-func lockCandidate(ctx context.Context, tx pgx.Tx, skip []string) (*biz.Candidate, error) {
+// claimValidate 领取一条模板校验运行（不属于任何栈）。它只需要模板版本的文件：不读云账号、不锁栈、围栏令牌为 0
+// （它不写状态）。契约版本低于运行要求的节点领不到它。看到候选返回 true（已置为执行中，或此刻不能派发、留在队列里）。
+func (r *runRepo) claimValidate(ctx context.Context, tx pgx.Tx, in biz.ClaimInput, d *biz.Dispatcher, res *biz.ClaimResult) (bool, error) {
+	c := &biz.Candidate{}
+	run := &c.Run
+	err := tx.QueryRow(ctx, `
+		SELECT r.id::text, r.template_version_id::text, r.recovery_epoch, r.timeout_s
+		FROM provision_run r
+		JOIN provision_control c ON c.id = 1
+		WHERE r.status = `+sqlQueued+` AND r.kind = $3 AND r.stack_id IS NULL
+		  AND NOT (r.id = ANY($1::uuid[]))
+		  AND r.recovery_epoch = c.recovery_epoch AND r.contract <= $2
+		ORDER BY r.create_time, r.id
+		LIMIT 1
+		FOR UPDATE OF r SKIP LOCKED`, dbx.TextArray(in.Skip), in.Contract, provisioncontract.RunValidate,
+	).Scan(&run.ID, &run.TemplateVersionID, &run.RecoveryEpoch, &run.TimeoutS)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("select queued validation run: %w", err)
+	}
+	run.Kind = provisioncontract.RunValidate
+	res.RunID = run.ID
+	if err := tx.QueryRow(ctx, `SELECT paused, recovery_epoch FROM provision_control WHERE id = 1`).
+		Scan(&c.Control.Paused, &c.Control.RecoveryEpoch); err != nil {
+		return false, fmt.Errorf("read provision control: %w", err)
+	}
+	if adm := d.Admit(c); adm.Skip != "" {
+		res.Verdict, res.Reason = biz.ClaimSkipped, adm.Skip
+		return true, nil
+	}
+	tv := &biz.TemplateVersion{}
+	err = tx.QueryRow(ctx, `SELECT files, files_sha256, providers FROM provision_template_version WHERE id = $1`,
+		run.TemplateVersionID).Scan(&tv.Files, &tv.FilesSHA256, &tv.Providers)
+	if errors.Is(err, pgx.ErrNoRows) {
+		tv = nil
+	} else if err != nil {
+		return false, fmt.Errorf("read template version: %w", err)
+	}
+	built, fail := d.Build(c, &biz.Materials{Template: tv}, in.LeaseToken)
+	if fail != nil {
+		res.Verdict, res.Reason = biz.ClaimFailed, fail.Reason
+		return true, failRun(ctx, tx, run.ID, fail)
+	}
+	if err := markRunning(ctx, tx, run, in, 0, 0); err != nil {
+		return false, err
+	}
+	res.Verdict, res.Task = biz.ClaimDispatched, built.Task
+	return true, nil
+}
+
+// lockCandidate 选出并锁住一条候选运行（都属于某个栈：与栈、云账号的内连接天然排除模板校验运行）；没有返回 (nil, nil)。
+// 只选这个节点做得了的运行：运行要求的契约版本（provision_run.contract）不高于节点心跳上报的版本。
+func lockCandidate(ctx context.Context, tx pgx.Tx, skip []string, contract int32) (*biz.Candidate, error) {
 	c := &biz.Candidate{}
 	run := &c.Run
 	err := tx.QueryRow(ctx, `
 		SELECT r.id::text, r.stack_id::text, r.account_id::text, r.revision_id::text, COALESCE(r.plan_id::text, ''),
-		       r.kind, r.destroy, r.base_serial, r.recovery_epoch, r.timeout_s, r.revert
+		       r.kind, r.destroy, r.base_serial, r.recovery_epoch, r.timeout_s, r.revert, r.contract
 		FROM provision_run r
 		JOIN provision_account a ON a.id = r.account_id
 		JOIN provision_stack s ON s.id = r.stack_id
 		JOIN provision_control c ON c.id = 1
 		WHERE r.status = `+sqlQueued+`
 		  AND NOT (r.id = ANY($1::uuid[]))
-		  AND r.recovery_epoch = c.recovery_epoch
+		  AND r.recovery_epoch = c.recovery_epoch AND r.contract <= $4
 		  AND (NOT (r.kind = ANY($2::text[])) OR NOT (c.paused OR a.paused))
 		  AND s.lock_run_id IS NULL AND s.active_run_id = r.id AND s.delete_time IS NULL
 		  AND (NOT (r.kind = ANY($3::text[])) OR s.fence_until IS NULL OR s.fence_until <= now())
@@ -120,9 +177,9 @@ func lockCandidate(ctx context.Context, tx pgx.Tx, skip []string) (*biz.Candidat
 		ORDER BY (r.creator IS NULL), r.create_time, r.id
 		LIMIT 1
 		FOR UPDATE OF r SKIP LOCKED`,
-		dbx.TextArray(skip), runKinds(provisioncontract.RunWritesCloud), runKinds(provisioncontract.RunWritesState),
+		dbx.TextArray(skip), runKinds(provisioncontract.RunWritesCloud), runKinds(provisioncontract.RunWritesState), contract,
 	).Scan(&run.ID, &run.StackID, &run.AccountID, &run.RevisionID, &run.PlanID,
-		&run.Kind, &run.Destroy, &run.BaseSerial, &run.RecoveryEpoch, &run.TimeoutS, &run.Revert)
+		&run.Kind, &run.Destroy, &run.BaseSerial, &run.RecoveryEpoch, &run.TimeoutS, &run.Revert, &run.Contract)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -198,6 +255,17 @@ func loadMaterials(ctx context.Context, tx pgx.Tx, c *biz.Candidate) (*biz.Mater
 		if m.Plan, err = loadPlan(ctx, tx, &c.Run); err != nil {
 			return nil, err
 		}
+		if m.Plan != nil && !m.Plan.Corrupt {
+			// 解不开是确定性的数据错误：标在计划材料上，由 Build 把这条运行置为失败（不返回 error——那样它每次
+			// 领取都报错并占着队首）。执行计划所依赖的配置片段不能靠猜。
+			ops, ok := provisioncontract.DecodeStateOps(m.Plan.StateOps)
+			m.StateOps, m.Plan.Corrupt = ops, !ok
+		}
+	}
+	if c.Run.Kind == provisioncontract.RunPlan {
+		if m.StateOps, err = loadPendingOps(ctx, tx, c.Run.StackID); err != nil {
+			return nil, err
+		}
 	}
 	if m.Sources, err = loadSources(ctx, tx, rev.Refs); err != nil {
 		return nil, err
@@ -232,26 +300,57 @@ func loadWaivers(ctx context.Context, tx pgx.Tx, stackID string) ([]provisioncon
 	return out, rows.Err()
 }
 
-// loadPlan 读执行类运行要执行的计划与它的计划文件（挂在生成它的计划类运行上）；计划不存在返回 nil。
+// loadPendingOps 栈上待处理的状态操作清单（按种类、地址升序）：计划类运行把它带下去。
+func loadPendingOps(ctx context.Context, tx pgx.Tx, stackID string) ([]provisioncontract.StateOp, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT kind, address, external_id FROM provision_state_op
+		WHERE stack_id = $1 AND status = `+quote(opPending)+`
+		ORDER BY kind, address LIMIT $2`, stackID, provisioncontract.MaxStateOps)
+	if err != nil {
+		return nil, fmt.Errorf("read state operations: %w", err)
+	}
+	defer rows.Close()
+	var ops []provisioncontract.StateOp
+	var kind, address, external string
+	_, err = pgx.ForEachRow(rows, []any{&kind, &address, &external}, func() error {
+		ops = append(ops, provisioncontract.StateOp{Kind: kind, Address: address, ExternalID: external})
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan state operations: %w", err)
+	}
+	return ops, nil
+}
+
+// loadPlan 读执行类运行要执行的计划与它的计划文件（挂在生成它的计划类运行上）；计划不存在返回 nil
+// （Build 判为「要执行的计划不存在」）。变更集解不开的标为 Corrupt，同样交给 Build 置为失败。
 func loadPlan(ctx context.Context, tx pgx.Tx, run *biz.QueuedRun) (*biz.PlanMaterial, error) {
 	p := &biz.PlanMaterial{}
 	var (
-		sum     *string
-		size    *int64
-		content []byte
+		sum       *string
+		size      *int64
+		content   []byte
+		changeset []byte
+		cs        provisioncontract.ChangeSet
 	)
 	err := tx.QueryRow(ctx, `
 		SELECT p.id::text, p.status, COALESCE(p.apply_run_id::text, ''), p.recovery_epoch, p.changeset_digest,
-		       COALESCE(p.drift_digest, ''), b.sha256, b.size::bigint, b.content
+		       COALESCE(p.drift_digest, ''), b.sha256, b.size::bigint, b.content, p.state_ops, p.changeset
 		FROM provision_plan p
 		LEFT JOIN provision_run_blob b ON b.run_id = p.run_id AND b.kind = `+quote(blobPlanFile)+`
 		WHERE p.id = $1 AND p.stack_id = $2`, run.PlanID, run.StackID,
-	).Scan(&p.ID, &p.Status, &p.ApplyRunID, &p.RecoveryEpoch, &p.ChangeSetDigest, &p.DriftDigest, &sum, &size, &content)
+	).Scan(&p.ID, &p.Status, &p.ApplyRunID, &p.RecoveryEpoch, &p.ChangeSetDigest, &p.DriftDigest, &sum, &size, &content,
+		&p.StateOps, &changeset)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read plan: %w", err)
+	}
+	if json.Unmarshal(changeset, &cs) != nil {
+		p.Corrupt = true // 确定性的数据错误：由 Build 判为无法派发
+	} else {
+		p.StateOnly = cs.StateOnly()
 	}
 	if sum != nil && size != nil {
 		p.File = &biz.Blob{SHA256: *sum, Size: *size, Content: content}

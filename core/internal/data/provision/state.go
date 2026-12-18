@@ -211,6 +211,17 @@ func (r *pendingStateRepo) Get(ctx context.Context, id string) (*biz.PendingStat
 	return item, nil
 }
 
+// HasOpen implements biz.PendingStateRepo。只用元数据列（stack_id / status），走 idx_provision_pending_state_stack。
+func (r *pendingStateRepo) HasOpen(ctx context.Context, tx txrun.Tx, stackID string) (bool, error) {
+	var open bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM provision_pending_state WHERE stack_id = $1 AND status = $2)`,
+		stackID, pc.PendingStateOpen).Scan(&open); err != nil {
+		return false, fmt.Errorf("check open provision pending state: %w", err)
+	}
+	return open, nil
+}
+
 // Review implements biz.PendingStateRepo.
 func (r *pendingStateRepo) Review(ctx context.Context, tx txrun.Tx, id, status, user, note string) (bool, error) {
 	n, err := tx.Exec(ctx,

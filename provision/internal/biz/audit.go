@@ -41,8 +41,8 @@ const (
 	auditOverlap = 10 * time.Minute
 	// auditSettle 不读最近这段时间：太新的事件可能还没投递全。
 	auditSettle = time.Minute
-	// auditMaxWindow / auditMinWindow 单次时间窗的上下限：窗口里的事件超过 auditMaxPages 页就把窗口减半重读，
-	// 减到下限仍然读不完时，读到多少算多少并越过这一段（记下原因，见 pullOne）。
+	// auditMaxWindow / auditMinWindow 单次新段（水位线之后的那一段）长度的上下限：新段里的事件超过 auditMaxPages 页
+	// 就把它减半重读，减到下限仍然读不完时，读到多少算多少并越过这一段（记下原因，见 pullOne）。
 	auditMaxWindow = time.Hour
 	auditMinWindow = time.Minute
 	// auditMaxPages 一个时间窗至多读的页数（每页至多 50 条）。
@@ -130,7 +130,8 @@ type AuditCursorRepo interface {
 	// 连续失败的按失败次数退避。
 	Targets(ctx context.Context, limit int) ([]AuditTarget, error)
 	// Save 一个事务：事件入库（重复的跳过）并把水位线推进到 cursor（只进不退）、清空失败记录。note 非空时记进
-	// last_error（这个时间窗有事件因超量被越过）。返回新入库的行数。
+	// last_error（这个时间窗有事件因超量被越过）；note 为空时上一条说明保留一段时间再清（不被紧接着的一次
+	// 正常拉取立刻抹掉），失败原因则立即清空。返回新入库的行数。
 	Save(ctx context.Context, t AuditTarget, rows []AuditRow, cursor time.Time, note string) (int, error)
 	// Fail 记一次失败（不推进水位线）。
 	Fail(ctx context.Context, t AuditTarget, reason string) error
@@ -247,6 +248,12 @@ type auditCreds struct {
 	identities   []provisioncontract.AuditIdentity
 }
 
+// platformKey 报告访问密钥是不是云账号上登记的只读 / 写凭据。
+func (c *auditCreds) platformKey(id string) bool {
+	_, ok := c.platformKeys[id]
+	return ok && id != ""
+}
+
 // credsOf 解出目标的凭据。任何一步不成立都是配置问题（ErrAuditDenied），不重试。
 func (uc *AuditUsecase) credsOf(t AuditTarget) (*auditCreds, error) {
 	kind := provisioncontract.AuditKind(t.Provider)
@@ -294,53 +301,75 @@ func (uc *AuditUsecase) openEnv(sealed []byte) (map[string]string, error) {
 	return env, nil
 }
 
-// auditWindow 这一次要读的时间窗 [from, to)；ok 为假 = 还没有可读的新时段。
-func auditWindow(cursor, now time.Time) (from, to time.Time, ok bool) {
+// auditWindow 这一次要读的时间窗：回看段 [from, cursor) 与新段 [cursor, to)。ok 为假 = 还没有可读的新时段。
+// 新段至多 auditMaxWindow；to 恒大于 cursor——落账后水位线一定前进（仓储按 GREATEST 保存，to ≤ cursor 等于没动）。
+func auditWindow(cursor, now time.Time) (from, start, to time.Time, ok bool) {
 	if cursor.IsZero() {
 		cursor = now.Add(-auditFirstLookback)
 	}
 	from = cursor.Add(-auditOverlap)
 	to = now.Add(-auditSettle)
 	if !to.After(cursor) {
-		return from, to, false
+		return from, cursor, to, false
 	}
-	if to.Sub(from) > auditMaxWindow {
-		to = from.Add(auditMaxWindow)
+	if to.Sub(cursor) > auditMaxWindow {
+		to = cursor.Add(auditMaxWindow)
 	}
-	return from, to, true
+	return from, cursor, to, true
 }
 
 // pullOne 拉取一个目标的一个时间窗并落账。more = 落账后水位线离现在还远，值得立刻再来一轮。
+//
+// 时间窗分两段：回看段 [水位线 - auditOverlap, 水位线) 只为补迟到的事件，新段 [水位线, to) 才推进水位线。
+// 平时两段一次查完（一趟查询）。读不完时分开处理，两段的规则不同：
+//
+//   - 回看段读不完：放弃这次回看（读到的部分照常处理），记一条说明，不影响新段——它不得挡住水位线；
+//   - 新段读不完：把新段的长度减半重读（下限 auditMinWindow，不依赖云按时间顺序返回——只有整段读完才算读完）；
+//     减到下限仍读不完，处理读到的部分并越过这一段，记一条说明，否则水位线永远过不去。
+//
+// 无论哪种情形，落账的水位线都是新段的末尾，严格大于原水位线：积压再大也在有限轮内追上。
 func (uc *AuditUsecase) pullOne(ctx context.Context, t AuditTarget) (more bool, err error) {
 	creds, err := uc.credsOf(t)
 	if err != nil {
 		return false, err
 	}
-	from, to, ok := auditWindow(t.Cursor, t.Now)
+	from, start, to, ok := auditWindow(t.Cursor, t.Now)
 	if !ok {
 		return false, nil
 	}
-	q := AuditQuery{Kind: creds.kind, Region: t.Region, KeyID: creds.keyID, Secret: creds.secret, Token: creds.token, From: from}
-	var (
-		events   []CloudEvent
-		complete bool
-	)
-	for {
-		q.To = to
-		if events, complete, err = uc.readWindow(ctx, q); err != nil {
+	q := AuditQuery{Kind: creds.kind, Region: t.Region, KeyID: creds.keyID, Secret: creds.secret, Token: creds.token, From: from, To: to}
+	events, complete, err := uc.readWindow(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	var notes []string
+	if !complete {
+		q.From, q.To = from, start
+		late, lateDone, err := uc.readWindow(ctx, q)
+		if err != nil {
 			return false, err
 		}
-		if complete || to.Sub(from) <= auditMinWindow {
-			break
+		if !lateDone {
+			notes = append(notes, fmt.Sprintf("回看 %s 至 %s 的写操作事件超过 %d 条，迟到的事件可能没有补全",
+				auditStamp(from), auditStamp(start), auditMaxPages*auditPageSize))
 		}
-		// 这个窗口读不完：减半重读。不依赖云按时间顺序返回——只有整窗读完才推进水位线。
-		to = from.Add(max(to.Sub(from)/2, auditMinWindow))
-	}
-	note := ""
-	if !complete {
-		// 一分钟里的写操作超过了上限：读到多少算多少，越过这一段，否则水位线永远过不去。
-		note = fmt.Sprintf("%s 至 %s 的写操作事件超过 %d 条，只处理了前面的部分", from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339), auditMaxPages*50)
-		uc.log.WarnContext(ctx, "cloud audit window truncated", "account_id", t.AccountID, "region", t.Region, "from", from, "to", to)
+		q.From = start
+		for {
+			q.To = to
+			if events, complete, err = uc.readWindow(ctx, q); err != nil {
+				return false, err
+			}
+			if complete || to.Sub(start) <= auditMinWindow {
+				break
+			}
+			to = start.Add(max(to.Sub(start)/2, auditMinWindow))
+		}
+		if !complete {
+			notes = append(notes, fmt.Sprintf("%s 至 %s 的写操作事件超过 %d 条，只处理了前面的部分",
+				auditStamp(start), auditStamp(to), auditMaxPages*auditPageSize))
+			uc.log.WarnContext(ctx, "cloud audit window truncated", "account_id", t.AccountID, "region", t.Region, "from", start, "to", to)
+		}
+		events = append(late, events...)
 	}
 	rows, err := uc.classify(ctx, t, creds, events)
 	if err != nil {
@@ -348,9 +377,9 @@ func (uc *AuditUsecase) pullOne(ctx context.Context, t AuditTarget) (more bool, 
 	}
 	if len(rows) > auditMaxEvents {
 		rows = rows[:auditMaxEvents]
-		note = fmt.Sprintf("%s 至 %s 与受管资源有关的事件超过 %d 条，只入库了前面的部分", from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339), auditMaxEvents)
+		notes = append(notes, fmt.Sprintf("%s 至 %s 与受管资源有关的事件超过 %d 条，只入库了前面的部分", auditStamp(from), auditStamp(to), auditMaxEvents))
 	}
-	n, err := uc.cursors.Save(ctx, t, rows, to, note)
+	n, err := uc.cursors.Save(ctx, t, rows, to, clip(strings.Join(notes, "；"), auditErrorMax))
 	if err != nil {
 		return false, err
 	}
@@ -359,6 +388,12 @@ func (uc *AuditUsecase) pullOne(ctx context.Context, t AuditTarget) (more bool, 
 	}
 	return t.Now.Sub(to) > auditSettle+auditOverlap, nil
 }
+
+// auditPageSize 云审计查询一页的条数上限（只用于说明文字）。
+const auditPageSize = 50
+
+// auditStamp 说明文字里的时刻（UTC，RFC 3339）。
+func auditStamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // readWindow 把一个时间窗逐页读完。complete 为假 = 读满 auditMaxPages 页仍有下一页。
 func (uc *AuditUsecase) readWindow(ctx context.Context, q AuditQuery) (events []CloudEvent, complete bool, err error) {
@@ -436,6 +471,7 @@ func (uc *AuditUsecase) classify(ctx context.Context, t AuditTarget, creds *audi
 			continue
 		}
 		kind, runID := actorOf(ev, creds, spans)
+		keyed := creds.platformKey(ev.AccessKeyID)
 		for _, r := range ev.Resources {
 			if r.ID == "" || len(r.ID) > 255 {
 				continue
@@ -444,8 +480,10 @@ func (uc *AuditUsecase) classify(ctx context.Context, t AuditTarget, creds *audi
 			switch {
 			case isManaged && kind != provisioncontract.ActorPlatform:
 				rows = append(rows, auditRow(t, ev, r, kind, stackID, ""))
-			case !isManaged && kind == provisioncontract.ActorPlatform && createsResource(ev.Name):
-				rows = append(rows, auditRow(t, ev, r, kind, "", runID))
+			case !isManaged && (kind == provisioncontract.ActorPlatform || keyed) && createsResource(ev.Name):
+				// 孤儿资源的线索只看「是不是用平台的密钥建的」：运行失联之后执行器仍可能继续创建，那时已没有
+				// 运行覆盖这个时刻，照样要记下来（身份仍记为平台，所属运行未知）。
+				rows = append(rows, auditRow(t, ev, r, provisioncontract.ActorPlatform, "", runID))
 			}
 		}
 	}
@@ -459,7 +497,8 @@ var sessionRun = regexp.MustCompile(regexp.QuoteMeta(provisioncontract.STSSessio
 // actorOf 给事件的身份归类；是平台身份时一并给出它所属的运行（对不上为空）。
 //
 //   - 会话名是平台签发的（reborn-<运行 ID>，且该运行确实是这个账号在那个时刻的执行）→ 平台，运行已知；
-//   - 访问密钥是云账号上登记的只读 / 写凭据 → 平台；那个时刻该账号恰好只有一个执行在跑时运行可知；
+//   - 访问密钥是云账号上登记的只读 / 写凭据，且那个时刻该账号有执行在跑 → 平台；恰好只有一个执行时运行可知。
+//     密钥相符但那个时刻没有任何执行在跑的不算平台：持有平台长期密钥的人在运行之外直接改受管资源，必须留下记录；
 //   - 云厂商自身的服务身份 → 服务；与登记的自动化身份相符 → 自动化；其余一律按人工。
 //
 // 只凭会话名不算数：会话名谁都可以起，必须对得上一次真实的执行，否则任何人起个同名会话就能把自己的改动藏起来。
@@ -473,7 +512,7 @@ func actorOf(ev *CloudEvent, creds *auditCreds, spans []RunSpan) (kind, runID st
 			}
 		}
 	}
-	if _, ok := creds.platformKeys[ev.AccessKeyID]; ok && ev.AccessKeyID != "" {
+	if creds.platformKey(ev.AccessKeyID) {
 		var only string
 		n := 0
 		for _, sp := range spans {
@@ -482,10 +521,14 @@ func actorOf(ev *CloudEvent, creds *auditCreds, spans []RunSpan) (kind, runID st
 				n++
 			}
 		}
-		if n != 1 {
-			only = ""
+		if n == 1 {
+			return provisioncontract.ActorPlatform, only
 		}
-		return provisioncontract.ActorPlatform, only
+		if n > 1 {
+			return provisioncontract.ActorPlatform, ""
+		}
+		// n == 0：密钥是平台的，但那个时刻这个账号没有任何执行在跑——不是平台在操作，是有人拿着平台的密钥
+		// 在运行之外动手。不按平台身份放过，继续往下按服务 / 自动化 / 人工归类。
 	}
 	if ev.ServiceActor {
 		return provisioncontract.ActorService, ""

@@ -61,4 +61,16 @@ enum ErrorReason {
   // PROVISION_DRIFT_STATE 漂移项或其处理申请当前的状态不允许这个操作（漂移项已处理或已消失、不适用这种处理方式、
   // 申请已处理过，或栈上已有未了结的处理申请），映射 HTTP 409。
   PROVISION_DRIFT_STATE = 23 [(errors.code) = 409];
+  // PROVISION_TEMPLATE_NOT_VALIDATED 模板版本没有通过执行器的校验（平台打开了「只接受校验通过的模板」），映射 HTTP 409。
+  PROVISION_TEMPLATE_NOT_VALIDATED = 24 [(errors.code) = 409];
+  // PROVISION_PLANE_UNAVAILABLE 执行引擎的内部接口没有配置或者暂时不可达（实时候选项、状态导出 / 导入用不了），映射 HTTP 503。
+  PROVISION_PLANE_UNAVAILABLE = 25 [(errors.code) = 503];
+  // PROVISION_RATE_LIMITED 操作过于频繁（状态导出按用户限次），映射 HTTP 429。
+  PROVISION_RATE_LIMITED = 26 [(errors.code) = 429];
+  // PROVISION_PENDING_STATE_OPEN 栈上有待审核的未采纳状态：先到「未采纳状态」里采纳或丢弃，再做以状态为基线的
+  // 操作（计划、状态同步、迁出、状态恢复、拆分 / 合并、迁入），映射 HTTP 409。
+  PROVISION_PENDING_STATE_OPEN = 27 [(errors.code) = 409];
+  // PROVISION_FEATURE_DISABLED 功能未开启（三期：迁出平台、状态操作、拆分 / 合并、状态迁入；由 provision.phase3_enabled
+  // 控制），映射 HTTP 403。
+  PROVISION_FEATURE_DISABLED = 28 [(errors.code) = 403];
 }

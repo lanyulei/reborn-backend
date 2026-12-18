@@ -12,14 +12,22 @@ import (
 )
 
 // StackService 实现 ProvisionStackServiceHTTPServer。
+//
+// 方法按功能分文件：本文件（栈、修订、引用、状态版本与恢复）、stateop.go（状态操作清单）、transfer.go（拆分 /
+// 合并）、stateio.go（状态导出 / 预检 / 迁入）。
 type StackService struct {
-	uc       *biz.StackUsecase
-	restores *biz.StateRestoreUsecase
+	uc        *biz.StackUsecase
+	restores  *biz.StateRestoreUsecase
+	ops       *biz.StateOpUsecase
+	transfers *biz.TransferUsecase
+	plane     *biz.PlaneUsecase
 }
 
 // NewStackService new a StackService.
-func NewStackService(uc *biz.StackUsecase, restores *biz.StateRestoreUsecase) *StackService {
-	return &StackService{uc: uc, restores: restores}
+func NewStackService(uc *biz.StackUsecase, restores *biz.StateRestoreUsecase, ops *biz.StateOpUsecase,
+	transfers *biz.TransferUsecase, plane *biz.PlaneUsecase,
+) *StackService {
+	return &StackService{uc: uc, restores: restores, ops: ops, transfers: transfers, plane: plane}
 }
 
 func toProtoStack(s *biz.Stack) *v1.ProvisionStack {

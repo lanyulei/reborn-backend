@@ -125,8 +125,11 @@ func TestCheckScopeConds(t *testing.T) {
 		{"unmapped field", []tc.Cond{cond(tc.StdPod, "p")}, ds, ErrInvalidArgument},
 		{"unmapped field but no datasource", []tc.Cond{cond(tc.StdPod, "p")}, nil, nil},
 		{"cluster unmapped", []tc.Cond{cond(tc.StdCluster, "c")}, ds, ErrInvalidArgument},
-		{"cluster folded by k8s_cluster", []tc.Cond{cond(tc.StdCluster, "c")},
-			scopeTestDS(func(d *Datasource) { *d = *ds; d.Spec.K8sCluster = "c" }), nil},
+		{
+			"cluster folded by k8s_cluster",
+			[]tc.Cond{cond(tc.StdCluster, "c")},
+			scopeTestDS(func(d *Datasource) { *d = *ds; d.Spec.K8sCluster = "c" }), nil,
+		},
 		{"unknown field", []tc.Cond{cond("level", "x")}, nil, ErrInvalidArgument},
 		{"duplicate field", []tc.Cond{cond(tc.StdNamespace, "a"), cond(tc.StdNamespace, "b")}, nil, ErrInvalidArgument},
 		{"empty values", []tc.Cond{cond(tc.StdNamespace)}, nil, ErrInvalidArgument},

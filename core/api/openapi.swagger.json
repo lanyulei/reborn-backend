@@ -423,6 +423,10 @@
       "description": "ProvisionDriftService 带外变更（漂移）：漂移项、三种处理（采纳 / 回滚 / 豁免）与关闭、豁免、云操作审计日志的接入进度。\n\n漂移项有三个来源：只读核对读到的差异、云操作审计日志里受管资源上的外部写操作、孤儿资源。只要栈上还有待处理的\n确认项，栈就保持「漂移待处理」，不能生成普通的变更计划。"
     },
     {
+      "name": "ProvisionTemplateService",
+      "description": "ProvisionTemplateService 资源模板：一个模块的登记，内容在不可变的版本里（只增不改不删）。"
+    },
+    {
       "name": "ProvisionRunService",
       "description": "ProvisionRunService 运行：一次计划、执行、只读核对或状态同步的过程与结果。\n人只能提交计划、核对与「状态跟随实际」；执行类运行只由已批准的计划引出，没有任何提交入口。"
     },
@@ -441,10 +445,6 @@
     {
       "name": "ProvisionStackService",
       "description": "ProvisionStackService 资源栈：模板 + 一组变量 + 一份状态，对应一组一起创建、变更、销毁的云资源。\n这里只管声明（栈、修订、跨栈引用）与只读视图；任何对云的改动都要经 ProvisionRunService 提交计划并审批。"
-    },
-    {
-      "name": "ProvisionTemplateService",
-      "description": "ProvisionTemplateService 资源模板：一个模块的登记，内容在不可变的版本里（只增不改不删）。"
     },
     {
       "name": "RoleService",
@@ -31694,6 +31694,46 @@
         ]
       }
     },
+    "/api/v1/provision/account/{id}:verify": {
+      "post": {
+        "summary": "VerifyProvisionAccount 连通性检查：执行引擎用云账号的只读凭据与写凭据各向云厂商查一次「当前身份」，\n不访问也不改动任何资源。只支持阿里云与腾讯云；云不认凭据、云暂时问不到、不支持检查都在响应里按每组凭据给出，\n不是接口错误。执行引擎的内部接口没有配置或不可达时返回 503 PROVISION_PLANE_UNAVAILABLE。",
+        "operationId": "ProvisionAccountService_VerifyProvisionAccount",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/VerifyProvisionAccountResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 云账号唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/VerifyProvisionAccountBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionAccountService"
+        ]
+      }
+    },
     "/api/v1/provision/control": {
       "get": {
         "summary": "GetProvisionControl 查看全局控制状态。",
@@ -33553,6 +33593,45 @@
         ]
       }
     },
+    "/api/v1/provision/stack/{stackId}/detach": {
+      "post": {
+        "summary": "SubmitProvisionDetach 迁出平台：把栈内全部资源移出状态而不销毁，栈就此结束（状态为 destroyed，另记迁出时间）。\n不可逆：之后这些资源由平台之外接管。须原样输入栈名称；栈内有未结束的计划时不接受。迁出之前先导出。",
+        "operationId": "ProvisionRunService_SubmitProvisionDetach",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SubmitProvisionDetachResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SubmitProvisionDetachBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionRunService"
+        ]
+      }
+    },
     "/api/v1/provision/stack/{stackId}/drift-resolution": {
       "post": {
         "summary": "RequestProvisionDriftResolution 申请处理栈上的带外变更。一个栈同一时刻至多一份未了结的申请。\n  adopt  采纳：另一人批准后，平台把状态改成云上的样子（声明不动，之后要保存跟上实际的修订并重新计划）；\n  revert 回滚：立刻生成一份让实际回到声明的计划，计划照常经守卫与审批后执行；\n  waive  豁免：逐条指定「属性被改」的漂移项，另一人批准后这些属性登记为允许带外修改，之后不再比较；\n  close  关闭：外部写操作、孤儿资源由人在平台之外处理后确认；确认项须另一人批准，疑似项直接关闭。",
@@ -33590,6 +33669,37 @@
         ],
         "tags": [
           "ProvisionDriftService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/export": {
+      "get": {
+        "summary": "ExportProvisionStackState 导出栈（迁出平台用）：状态文件、模块文件、非敏感变量取值与说明打成 tar.gz；\n敏感变量的取值不导出。状态里有敏感值：单独授权、记变更记录，并按用户限次。",
+        "operationId": "ProvisionStackService_ExportProvisionStackState",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/HttpBody"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
         ]
       }
     },
@@ -33806,6 +33916,236 @@
         ]
       }
     },
+    "/api/v1/provision/stack/{stackId}/state": {
+      "post": {
+        "summary": "ImportProvisionStackState 迁入：把状态文件写成栈的第 1 个状态版本（栈须是没有状态的空栈），随后平台自动\n做一次只读核对与确认计划。状态里已属于别的栈的资源整份拒绝。",
+        "operationId": "ProvisionStackService_ImportProvisionStackState",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ImportProvisionStackStateResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ImportProvisionStackStateBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/state-op": {
+      "get": {
+        "summary": "ListProvisionStateOps 栈的状态操作清单（存量资源导入、移出而不销毁）：待处理的会随下一次变更计划带上。",
+        "operationId": "ProvisionStackService_ListProvisionStateOps",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionStateOpsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "description": "stack_id 资源栈。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "open",
+            "description": "open 只列未了结的（待处理、已进计划、失败）。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/state-op/forget": {
+      "post": {
+        "summary": "ForgetProvisionResource 登记把一个资源移出状态而不销毁（随下一次变更计划带上）。模板里必须已不再声明它；\n须原样输入栈名称确认。移出后平台不再管这个资源。",
+        "operationId": "ProvisionStackService_ForgetProvisionResource",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ForgetProvisionResourceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ForgetProvisionResourceBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/state-op/import": {
+      "post": {
+        "summary": "ImportProvisionResource 登记导入一个云上已有的资源（随下一次变更计划带上；执行后进状态，不改云上资源）。\n资源须在模板的根模块里已声明、不在状态里、不属于别的栈。",
+        "operationId": "ProvisionStackService_ImportProvisionResource",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ImportProvisionResourceResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ImportProvisionResourceBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/state-op/import/{driftId}": {
+      "post": {
+        "summary": "ImportProvisionOrphan 从疑似孤儿资源的漂移项「导入到状态」。按用户的导出频控（provision.export_rate_per_hour）。",
+        "operationId": "ProvisionStackService_ImportProvisionOrphan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ImportProvisionOrphanResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "driftId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/state-op/{id}": {
+      "delete": {
+        "summary": "DeleteProvisionStateOp 删除一条还没进计划的状态操作；已进计划、已完成的留作记录。",
+        "operationId": "ProvisionStackService_DeleteProvisionStateOp",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/DeleteProvisionStateOpResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
     "/api/v1/provision/stack/{stackId}/state-restore": {
       "get": {
         "summary": "ListProvisionStateRestores 分页查询栈的状态版本恢复申请。",
@@ -33933,6 +34273,45 @@
             "required": false,
             "type": "integer",
             "format": "int32"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/stack/{stackId}/state:inspect": {
+      "post": {
+        "summary": "InspectProvisionStackState 预检一份要迁入的状态文件：解析并列出资源、核对归属（不写入）。",
+        "operationId": "ProvisionStackService_InspectProvisionStackState",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/InspectProvisionStackStateResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/InspectProvisionStackStateBody"
+            }
           }
         ],
         "tags": [
@@ -34300,6 +34679,27 @@
             "in": "query",
             "required": false,
             "type": "string"
+          },
+          {
+            "name": "category",
+            "description": "category 按分类筛选，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "builtinOnly",
+            "description": "builtin_only 只列平台内置的模板，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "enabledOnly",
+            "description": "enabled_only 只列启用中的模板，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -34338,6 +34738,59 @@
         ]
       }
     },
+    "/api/v1/provision/template-catalog": {
+      "get": {
+        "summary": "ListProvisionTemplateCatalog 服务目录：启用中的、当前用户可申请的模板（带最新版本），按分类、名称排序，不分页。\n申请表单与服务目录页用。",
+        "operationId": "ProvisionTemplateService_ListProvisionTemplateCatalog",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionTemplateCatalogResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "category",
+            "description": "category 按类别筛选，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "layer",
+            "description": "layer 按分层筛选，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "keyword",
+            "description": "keyword 按名称 / 说明的关键字筛选，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "builtinOnly",
+            "description": "builtin_only 只列平台内置的模板，可选。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "tags": [
+          "ProvisionTemplateService"
+        ]
+      }
+    },
     "/api/v1/provision/template-version/{id}": {
       "get": {
         "summary": "GetProvisionTemplateVersion 查看模板版本（含文件内容）。",
@@ -34363,6 +34816,159 @@
             "in": "path",
             "required": true,
             "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionTemplateService"
+        ]
+      }
+    },
+    "/api/v1/provision/template-version/{id}/pricing": {
+      "put": {
+        "summary": "SaveProvisionTemplatePricing 改模板版本的估价规则（价格会变，不必登记新版本）；规则不合法返回 400\nPROVISION_TEMPLATE_REJECTED。只有给出新规则的那一项会被整体替换。",
+        "operationId": "ProvisionTemplateService_SaveProvisionTemplatePricing",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/SaveProvisionTemplatePricingResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 版本唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SaveProvisionTemplatePricingBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionTemplateService"
+        ]
+      }
+    },
+    "/api/v1/provision/template-version/{id}/validate": {
+      "post": {
+        "summary": "ValidateProvisionTemplateVersion 重新校验模板版本：执行节点对版本的文件做 init + validate，结果写回版本。\n已有校验在进行时返回 409 PROVISION_STACK_BUSY。",
+        "operationId": "ProvisionTemplateService_ValidateProvisionTemplateVersion",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ValidateProvisionTemplateVersionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 版本唯一标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionTemplateService"
+        ]
+      }
+    },
+    "/api/v1/provision/template-version/{versionId}/options": {
+      "get": {
+        "summary": "ListProvisionVariableOptions 变量的实时候选项：可用区、规格、镜像、专有网络、子网、安全组，由执行引擎用云账号的\n只读凭据查云（引擎按账号、地域缓存一阵）。没配置执行引擎的内部接口时返回 503 PROVISION_PLANE_UNAVAILABLE。",
+        "operationId": "ProvisionTemplateService_ListProvisionVariableOptions",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionVariableOptionsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "versionId",
+            "description": "version_id 模板版本。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "variable",
+            "description": "variable 变量名（它的 options_source 决定查什么）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "accountId",
+            "description": "account_id 云账号（用它的只读凭据查）；新建栈之前从表单当前选的账号取。传了 stack_id 时可以不传（以栈的为准），\n否则必填（空则 400 PROVISION_INVALID_ARGUMENT）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "region",
+            "description": "region 地域；不填用云账号下已有栈的地域（只有一个时），否则必须给。传了 stack_id 时不看它。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "values[string]",
+            "description": "values 查询依赖的变量取值：变量名 → JSON 字面量（vpc / zone）。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "stackId",
+            "description": "stack_id 改已有的栈时传：以栈的云账号与地域为准（请求里的 account_id / region 不看），栈须够档位改。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "projectId",
+            "description": "project_id 新建栈时表单当前选的归属项目（不归属项目时不传）；传了 stack_id 时不看它。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "production",
+            "description": "production 新建栈时表单当前选的是否生产环境；传了 stack_id 时不看它。",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -34553,6 +35159,148 @@
         ],
         "tags": [
           "ProvisionTemplateService"
+        ]
+      }
+    },
+    "/api/v1/provision/transfer": {
+      "get": {
+        "summary": "ListProvisionTransfers 栈的拆分 / 合并记录（源栈或目标栈可见的），新的在前。",
+        "operationId": "ProvisionStackService_ListProvisionTransfers",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/ListProvisionTransfersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "stackId",
+            "description": "stack_id 只看这个栈参与（源或目标）的迁移，可选。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "description": "limit 条数上限，1-500，缺省 100。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      },
+      "post": {
+        "summary": "CreateProvisionTransfer 把一组资源从源栈迁到目标栈：先在目标栈导入并确认无差异，再从源栈移出并确认无差异；\n中途失败两个栈都进入「需要核对」。进行中两个栈不接受迁移之外的操作。生产环境的栈要更高一级的审批权限。",
+        "operationId": "ProvisionStackService_CreateProvisionTransfer",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/CreateProvisionTransferResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateProvisionTransferRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/transfer/{id}": {
+      "get": {
+        "summary": "GetProvisionTransfer 查看一次迁移。",
+        "operationId": "ProvisionStackService_GetProvisionTransfer",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/GetProvisionTransferResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "description": "id 迁移的标识。",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
+        ]
+      }
+    },
+    "/api/v1/provision/transfer/{id}/abort": {
+      "post": {
+        "summary": "AbortProvisionTransfer 人工终止一次进行中的迁移：作废迁移引出的、还没执行的计划，两个栈进入「需要核对」。\n任一栈还有在途的运行时返回 409 PROVISION_STACK_BUSY（等它结束或先停止该运行）；迁移已结束返回 409\nPROVISION_STACK_STATE。权限口径与发起迁移相同。属于收尾操作：三期开关关闭时仍然可用。",
+        "operationId": "ProvisionStackService_AbortProvisionTransfer",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/AbortProvisionTransferResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/AbortProvisionTransferBody"
+            }
+          }
+        ],
+        "tags": [
+          "ProvisionStackService"
         ]
       }
     },
@@ -40393,6 +41141,26 @@
           "$ref": "#/definitions/CicdRelease"
         }
       }
+    },
+    "AbortProvisionTransferBody": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "title": "reason 终止原因，1-500 字符，必填（记进迁移的失败原因与变更记录）。"
+        }
+      },
+      "title": "AbortProvisionTransferRequest 终止栈迁移请求。"
+    },
+    "AbortProvisionTransferResponse": {
+      "type": "object",
+      "properties": {
+        "transfer": {
+          "$ref": "#/definitions/ProvisionTransfer",
+          "title": "transfer 终止之后的迁移（status = failed）。"
+        }
+      },
+      "title": "AbortProvisionTransferResponse 终止栈迁移响应。"
     },
     "AckAlertBody": {
       "type": "object",
@@ -51718,6 +52486,10 @@
           "type": "integer",
           "format": "int32",
           "title": "run_timeout_s 这一版模板的运行最长时限（秒）：0 = 沿用平台配置 provision.run_timeout，否则 60 到 86400。\n到时节点先向执行器发中断、等收尾，不直接杀进程；临时凭据的有效期也按它申请。"
+        },
+        "pricing": {
+          "$ref": "#/definitions/ProvisionPricing",
+          "title": "pricing 估价规则，可选：登记时带上，之后可以用 SaveProvisionTemplatePricing 改。"
         }
       },
       "title": "CreateProvisionTemplateVersionRequest 登记模板版本请求。"
@@ -51739,6 +52511,35 @@
         }
       },
       "title": "CreateProvisionTemplateVersionResponse 登记模板版本响应。"
+    },
+    "CreateProvisionTransferRequest": {
+      "type": "object",
+      "properties": {
+        "sourceStackId": {
+          "type": "string"
+        },
+        "targetStackId": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionTransferTarget"
+          },
+          "title": "items 至少一项。"
+        }
+      },
+      "title": "CreateProvisionTransferRequest 拆分 / 合并资源栈请求。两个栈都不能有在途的运行、未结束的计划，也不能已在别的\n迁移里；生产环境的栈要更高一级的审批权限。"
+    },
+    "CreateProvisionTransferResponse": {
+      "type": "object",
+      "properties": {
+        "transfer": {
+          "$ref": "#/definitions/ProvisionTransfer"
+        }
+      },
+      "title": "CreateProvisionTransferResponse 拆分 / 合并资源栈响应。"
     },
     "CreateRecordRuleRequest": {
       "type": "object",
@@ -53046,6 +53847,9 @@
     "DeleteProvisionStackResponse": {
       "type": "object",
       "title": "DeleteProvisionStackResponse 删除栈响应。"
+    },
+    "DeleteProvisionStateOpResponse": {
+      "type": "object"
     },
     "DeleteProvisionTemplateResponse": {
       "type": "object",
@@ -54970,6 +55774,31 @@
         }
       },
       "title": "Followup 跟进事项。"
+    },
+    "ForgetProvisionResourceBody": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "confirmName": {
+          "type": "string",
+          "title": "confirm_name 须原样等于栈名称。"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "title": "ForgetProvisionResourceRequest 移出资源请求。"
+    },
+    "ForgetProvisionResourceResponse": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "$ref": "#/definitions/ProvisionStateOp"
+        }
+      },
+      "title": "ForgetProvisionResourceResponse 移出资源响应。"
     },
     "FormDeploy": {
       "type": "object",
@@ -57571,6 +58400,15 @@
       },
       "title": "GetProvisionTemplateVersionResponse 查看模板版本响应。"
     },
+    "GetProvisionTransferResponse": {
+      "type": "object",
+      "properties": {
+        "transfer": {
+          "$ref": "#/definitions/ProvisionTransfer"
+        }
+      },
+      "title": "GetProvisionTransferResponse 查看栈迁移响应。"
+    },
     "GetPublicCalendarResponse": {
       "type": "object",
       "properties": {
@@ -59066,6 +59904,74 @@
       },
       "title": "ImportCostBillResponse 是导入账单文件的响应。"
     },
+    "ImportProvisionOrphanResponse": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "$ref": "#/definitions/ProvisionStateOp"
+        }
+      },
+      "title": "ImportProvisionOrphanResponse 把孤儿资源导入状态响应。"
+    },
+    "ImportProvisionResourceBody": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "title": "address 资源地址（模板根模块里已声明的资源，可带下标，如 alicloud_instance.web[0]），至多 255 字符。"
+        },
+        "externalId": {
+          "type": "string",
+          "title": "external_id 资源在云上的标识，至多 255 字符。"
+        },
+        "resourceType": {
+          "type": "string",
+          "title": "resource_type 资源类型，可选；给了就与模板里的声明核对。"
+        },
+        "note": {
+          "type": "string",
+          "title": "note 说明，可选。"
+        }
+      },
+      "title": "ImportProvisionResourceRequest 导入存量资源请求。"
+    },
+    "ImportProvisionResourceResponse": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "$ref": "#/definitions/ProvisionStateOp"
+        }
+      },
+      "title": "ImportProvisionResourceResponse 导入存量资源响应。"
+    },
+    "ImportProvisionStackStateBody": {
+      "type": "object",
+      "properties": {
+        "stateFile": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "title": "ImportProvisionStackStateRequest 迁入状态文件请求。"
+    },
+    "ImportProvisionStackStateResponse": {
+      "type": "object",
+      "properties": {
+        "stateVersion": {
+          "$ref": "#/definitions/ProvisionStateVersion",
+          "title": "state_version 写入的状态版本。"
+        },
+        "resourceCount": {
+          "type": "string",
+          "format": "int64"
+        },
+        "confirmRunId": {
+          "type": "string",
+          "title": "confirm_run_id 迁入后平台自动提交的确认计划那条运行的 ID；没有提交成则为空（原因在变更记录里）。"
+        }
+      },
+      "title": "ImportProvisionStackStateResponse 迁入状态文件响应。"
+    },
     "ImportRelation": {
       "type": "object",
       "properties": {
@@ -60031,6 +60937,41 @@
         }
       },
       "title": "InhibitSpec 抑制规则的可编辑内容。"
+    },
+    "InspectProvisionStackStateBody": {
+      "type": "object",
+      "properties": {
+        "stateFile": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "title": "InspectProvisionStackStateRequest 预检状态文件请求：state_file 是状态文件原文（JSON，至多 36 MiB）。"
+    },
+    "InspectProvisionStackStateResponse": {
+      "type": "object",
+      "properties": {
+        "serial": {
+          "type": "string",
+          "format": "int64"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionStateResourceRef"
+          },
+          "title": "resources 状态里的资源（按地址升序）。"
+        },
+        "foreignResources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "foreign_resources 已属于别的栈的云上标识（有则不能迁入）。"
+        }
+      },
+      "title": "InspectProvisionStackStateResponse 预检状态文件响应。"
     },
     "InspectionCheckStat": {
       "type": "object",
@@ -65061,6 +66002,19 @@
       },
       "title": "ListProvisionStacksResponse 分页查询栈响应。"
     },
+    "ListProvisionStateOpsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionStateOp"
+          }
+        }
+      },
+      "title": "ListProvisionStateOpsResponse 查询栈的状态操作清单响应：新的在前，至多 1000 条。"
+    },
     "ListProvisionStateRestoresResponse": {
       "type": "object",
       "properties": {
@@ -65099,6 +66053,19 @@
       },
       "title": "ListProvisionStateVersionsResponse 查询状态版本响应。"
     },
+    "ListProvisionTemplateCatalogResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionTemplate"
+          }
+        }
+      },
+      "title": "ListProvisionTemplateCatalogResponse 服务目录响应：至多 200 个。"
+    },
     "ListProvisionTemplateVersionsResponse": {
       "type": "object",
       "properties": {
@@ -65136,6 +66103,33 @@
         }
       },
       "title": "ListProvisionTemplatesResponse 分页查询模板响应。"
+    },
+    "ListProvisionTransfersResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionTransfer"
+          }
+        }
+      },
+      "title": "ListProvisionTransfersResponse 查询栈迁移响应。"
+    },
+    "ListProvisionVariableOptionsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionOptionItem"
+          },
+          "title": "items 候选项，至多 2000 个。"
+        }
+      },
+      "title": "ListProvisionVariableOptionsResponse 变量的实时候选项响应。"
     },
     "ListProvisionWaiversResponse": {
       "type": "object",
@@ -70351,6 +71345,67 @@
       },
       "title": "ProvisionControl 全局控制状态。"
     },
+    "ProvisionCostEstimate": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 币种（ISO 4217）。"
+        },
+        "before": {
+          "type": "string",
+          "format": "int64",
+          "title": "before 变更前、计划涉及的那部分资源的月费用；after 变更后的月费用；delta = after - before（可为负）。"
+        },
+        "after": {
+          "type": "string",
+          "format": "int64"
+        },
+        "delta": {
+          "type": "string",
+          "format": "int64"
+        },
+        "unpriced": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "unpriced 没有匹配规则、估不出来的资源地址（去下标，升序）。"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionCostLine"
+          },
+          "title": "lines 逐类资源变更后的月费用。"
+        }
+      },
+      "title": "ProvisionCostEstimate 费用预估：按模板版本的估价规则算出，金额是「分」。只覆盖会改动云上资源的动作；\n估不出来的资源列在 unpriced 里，不凑数。"
+    },
+    "ProvisionCostLine": {
+      "type": "object",
+      "properties": {
+        "resource": {
+          "type": "string",
+          "title": "resource 资源地址前缀。"
+        },
+        "label": {
+          "type": "string",
+          "title": "label 规则的说明；空 = 用资源地址。"
+        },
+        "count": {
+          "type": "integer",
+          "format": "int32",
+          "title": "count 实例数；monthly 月费用（分）。"
+        },
+        "monthly": {
+          "type": "string",
+          "format": "int64"
+        }
+      },
+      "title": "ProvisionCostLine 一类资源的月费用（变更后）。"
+    },
     "ProvisionCounts": {
       "type": "object",
       "properties": {
@@ -70373,9 +71428,41 @@
           "type": "integer",
           "format": "int32",
           "title": "delete 销毁的资源数。"
+        },
+        "imports": {
+          "type": "integer",
+          "format": "int32",
+          "title": "imports 导入的资源数（把云上已有的资源纳管进状态，不改云上资源）。"
+        },
+        "forgets": {
+          "type": "integer",
+          "format": "int32",
+          "title": "forgets 移出的资源数（离开状态而不销毁）。"
         }
       },
       "title": "ProvisionCounts 变更集的分类计数。"
+    },
+    "ProvisionCredentialCheck": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "title": "status 结果：ok 云厂商认这组凭据 / failed 云厂商明确拒绝 / unknown 没有得到结论（云接口暂时不可用、超时、\n被限流，或凭据解不出来）/ unsupported 不支持检查（云厂商不在支持之列，或凭据里没有那一对访问密钥变量）。"
+        },
+        "accountId": {
+          "type": "string",
+          "title": "account_id 凭据所属的云账号（主账号）标识；只有 ok 时有。"
+        },
+        "principal": {
+          "type": "string",
+          "title": "principal 凭据对应的身份（子账号 / 角色的 ARN）；只有 ok 时有。"
+        },
+        "message": {
+          "type": "string",
+          "title": "message 失败或没有结论时的说明（云返回的错误码与说明，不含凭据）。"
+        }
+      },
+      "title": "ProvisionCredentialCheck 一组凭据的检查结果。"
     },
     "ProvisionDependent": {
       "type": "object",
@@ -70398,6 +71485,36 @@
         }
       },
       "title": "ProvisionDependent 本计划的输出变更影响到的上层栈（GetProvisionPlanResponse.dependents）。"
+    },
+    "ProvisionDiagnostic": {
+      "type": "object",
+      "properties": {
+        "severity": {
+          "type": "string",
+          "title": "severity error 或 warning。"
+        },
+        "summary": {
+          "type": "string",
+          "title": "summary 摘要。"
+        },
+        "detail": {
+          "type": "string",
+          "title": "detail 详情。"
+        },
+        "file": {
+          "type": "string",
+          "title": "file / line / column 所在的模板文件与位置。"
+        },
+        "line": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "column": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "title": "ProvisionDiagnostic 执行器校验的一条诊断。"
     },
     "ProvisionDrift": {
       "type": "object",
@@ -70622,6 +71739,24 @@
         }
       },
       "title": "ProvisionGuardFinding 计划守卫的一条发现。"
+    },
+    "ProvisionOptionItem": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "title": "value 写进变量的取值。"
+        },
+        "label": {
+          "type": "string",
+          "title": "label 显示名。"
+        },
+        "detail": {
+          "type": "string",
+          "title": "detail 补充说明（规格的核数与内存、镜像的系统……）。"
+        }
+      },
+      "title": "ProvisionOptionItem 一个候选项。"
     },
     "ProvisionOutput": {
       "type": "object",
@@ -70931,12 +72066,63 @@
           "type": "boolean",
           "title": "revert 是否回滚计划：由「回滚带外变更」引出，栈处于漂移待处理时也可以执行。"
         },
+        "costEstimate": {
+          "$ref": "#/definitions/ProvisionCostEstimate",
+          "title": "cost_estimate 费用预估（所用模板版本带估价规则时返回）：这份计划执行后每月增加或减少多少。"
+        },
         "drift": {
           "$ref": "#/definitions/ProvisionChangeSet",
           "title": "drift 回滚计划要覆盖的带外改动（敏感值已打码）；仅 GetProvisionPlan 返回，普通计划为空。\n执行前核对读到的差异必须与它一致，否则不执行。"
         }
       },
       "title": "ProvisionPlan 计划。"
+    },
+    "ProvisionPriceItem": {
+      "type": "object",
+      "properties": {
+        "resource": {
+          "type": "string",
+          "title": "resource 资源地址前缀（不带下标）：alicloud_instance. 匹配这个类型的全部资源，alicloud_instance.web 只匹配它。"
+        },
+        "attribute": {
+          "type": "string",
+          "title": "attribute 按这个顶层属性的取值查价（如 instance_type）；不填 = 不分取值，一律按 monthly。"
+        },
+        "prices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "prices 属性取值 → 月费用（十进制字符串，至多两位小数），至多 500 项。"
+        },
+        "monthly": {
+          "type": "string",
+          "title": "monthly 不分取值时的月费用。"
+        },
+        "label": {
+          "type": "string",
+          "title": "label 说明（页面上显示），可选。"
+        }
+      },
+      "title": "ProvisionPriceItem 一条估价规则。"
+    },
+    "ProvisionPricing": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "title": "currency 币种（ISO 4217，三个大写字母，如 CNY）。"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionPriceItem"
+          },
+          "title": "items 估价规则，至多 200 条。"
+        }
+      },
+      "title": "ProvisionPricing 模板版本的估价规则：对计划里的资源按「资源地址前缀 + 属性取值」查月费用。价格由模板的维护者\n维护，随版本留痕；平台不去调各云的定价接口。"
     },
     "ProvisionProject": {
       "type": "object",
@@ -71307,6 +72493,31 @@
         "waiversDropped": {
           "type": "string",
           "title": "waivers_dropped 豁免没有生效的原因：豁免加入后配置无法加载（资源或属性已不在模板里），执行节点丢弃全部豁免后\n照常运行。空 = 豁免已生效或没有豁免。"
+        },
+        "templateVersionId": {
+          "type": "string",
+          "title": "template_version_id 模板校验运行所校验的模板版本（此时 stack_id 为空）；其余运行为空。"
+        },
+        "ticketId": {
+          "type": "string",
+          "title": "ticket_id 由工单引出的运行：工单 ID；其余为空。"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionDiagnostic"
+          },
+          "title": "diagnostics 模板校验运行读到的诊断（错误在前）。"
+        },
+        "detached": {
+          "type": "integer",
+          "format": "int32",
+          "title": "detached 迁出平台：从状态里移出的资源数。"
+        },
+        "stateAtRisk": {
+          "type": "boolean",
+          "title": "state_at_risk 会改状态的运行结束时，执行节点不能确认平台里的状态就是执行器最后的状态（最终状态只作为未采纳\n状态上传或留在节点上，或执行器被强制结束）：云上可能有不在状态里的资源，栈随之进入「需要核对」。"
         }
       },
       "title": "ProvisionRun 一次运行。"
@@ -71605,6 +72816,23 @@
         "inventoryLinked": {
           "type": "boolean",
           "title": "inventory_linked 云账号是否关联了资源管理的云采集源；没关联时栈的资源由资源编排以推送型采集源登记（只有标识、\n类型、地域）。仅 GetProvisionStack 返回。"
+        },
+        "detachedTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "detached_time 迁出平台的时间：非空 = 栈内资源已全部移出状态、仍留在云上由平台之外接管（状态为 destroyed）。"
+        },
+        "transfer": {
+          "$ref": "#/definitions/ProvisionTransfer",
+          "title": "transfer 进行中的拆分 / 合并；没有为空。仅 GetProvisionStack 返回。"
+        },
+        "hasStateOps": {
+          "type": "boolean",
+          "title": "has_state_ops 栈上有未了结的状态操作（待处理 / 已进计划 / 失败）。"
+        },
+        "ticketId": {
+          "type": "string",
+          "title": "ticket_id 由工单创建的栈：工单 ID；其余为空。"
         }
       },
       "title": "ProvisionStack 资源栈。"
@@ -71646,6 +72874,74 @@
         }
       },
       "title": "ProvisionStackResource 栈当前状态里的一个资源。"
+    },
+    "ProvisionStateOp": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "title": "kind import / forget。"
+        },
+        "address": {
+          "type": "string",
+          "title": "address 资源在栈里的地址。"
+        },
+        "resourceType": {
+          "type": "string",
+          "title": "resource_type 资源类型（导入时登记的）。"
+        },
+        "externalId": {
+          "type": "string",
+          "title": "external_id 云上标识（导入时）。"
+        },
+        "source": {
+          "type": "string",
+          "title": "source 来源：manual 人在栈上登记 orphan 从疑似孤儿资源导入 transfer 栈迁移。"
+        },
+        "status": {
+          "type": "string",
+          "title": "status pending 待处理 planned 已进计划 done 已完成 failed 失败 cancelled 已取消。"
+        },
+        "planId": {
+          "type": "string"
+        },
+        "driftId": {
+          "type": "string"
+        },
+        "failReason": {
+          "type": "string",
+          "title": "fail_reason 失败原因（status = failed）。"
+        },
+        "note": {
+          "type": "string"
+        },
+        "createUser": {
+          "type": "string"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "ProvisionStateOp 一条状态操作：导入一个云上已有的资源，或把一个资源移出状态而不销毁。"
+    },
+    "ProvisionStateResourceRef": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "externalId": {
+          "type": "string"
+        }
+      },
+      "title": "ProvisionStateResourceRef 状态文件里的一个资源。"
     },
     "ProvisionStateRestore": {
       "type": "object",
@@ -71790,6 +73086,23 @@
           "type": "string",
           "format": "date-time",
           "title": "update_time 更新时间。"
+        },
+        "builtin": {
+          "type": "boolean",
+          "title": "builtin 平台内置的模板（迁移预置）：不能改名、不能删除，可以停用、编辑说明与可申请的角色、登记新版本。"
+        },
+        "latestVersionId": {
+          "type": "string",
+          "title": "latest_version_id 最新的模板版本；没有版本为空。"
+        },
+        "latestLabel": {
+          "type": "string",
+          "title": "latest_label 最新的模板版本的标签。"
+        },
+        "versionCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "version_count 版本数。"
         }
       },
       "title": "ProvisionTemplate 模板。"
@@ -71812,6 +73125,17 @@
         "enabled": {
           "type": "boolean",
           "title": "enabled 是否启用；停用后不能用它新建栈或升级，已有的栈不受影响。"
+        },
+        "category": {
+          "type": "string",
+          "title": "category 服务目录里的分类：compute 计算 database 数据库 network 网络 storage 存储 cache 缓存 other 其它；\n不填 = 未分类。"
+        },
+        "applyRoles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "apply_roles 可申请这个模板的角色 ID；不填 = 不限。"
         }
       },
       "title": "ProvisionTemplateSpec 模板的可编辑内容。"
@@ -71881,6 +73205,36 @@
           "type": "integer",
           "format": "int32",
           "title": "run_timeout_s 这一版模板的运行最长时限（秒）；0 = 沿用平台配置 provision.run_timeout。"
+        },
+        "pricing": {
+          "$ref": "#/definitions/ProvisionPricing",
+          "title": "pricing 估价规则；不估价为空。"
+        },
+        "validateStatus": {
+          "type": "string",
+          "title": "validate_status 执行器校验的结果：none 未校验 pending 校验中 passed 通过 failed 不通过。"
+        },
+        "validateTime": {
+          "type": "string",
+          "format": "date-time",
+          "title": "validate_time 最近一次校验结束的时间。"
+        },
+        "validationErrors": {
+          "type": "integer",
+          "format": "int32",
+          "title": "validation_errors / validation_warnings 最近一次校验读到的错误与警告条数。"
+        },
+        "validationWarnings": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionDiagnostic"
+          },
+          "title": "diagnostics 最近一次校验读到的诊断（错误在前）；最多 100 条。"
         }
       },
       "title": "ProvisionTemplateVersion 模板版本。"
@@ -71906,6 +73260,95 @@
         }
       },
       "title": "ProvisionTemplateWarning 模板版本的提醒（不阻断登记；按模板文件与有状态资源类型清单算出，随查询返回）。"
+    },
+    "ProvisionTransfer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sourceStackId": {
+          "type": "string"
+        },
+        "sourceStackName": {
+          "type": "string"
+        },
+        "targetStackId": {
+          "type": "string"
+        },
+        "targetStackName": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "title": "status importing 目标栈导入中 forgetting 源栈移出中 done 完成 failed 失败。"
+        },
+        "step": {
+          "type": "string",
+          "title": "step plan_import apply_import verify_import plan_forget apply_forget verify_forget。"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ProvisionTransferItem"
+          }
+        },
+        "currentPlanId": {
+          "type": "string"
+        },
+        "currentRunId": {
+          "type": "string"
+        },
+        "failReason": {
+          "type": "string"
+        },
+        "createUser": {
+          "type": "string"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "doneTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "ProvisionTransfer 一次栈的拆分 / 合并。"
+    },
+    "ProvisionTransferItem": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "title": "source 源栈里的地址；target 目标栈里的地址。"
+        },
+        "target": {
+          "type": "string"
+        },
+        "externalId": {
+          "type": "string"
+        },
+        "resourceType": {
+          "type": "string"
+        }
+      },
+      "title": "ProvisionTransferItem 迁移的一个资源。"
+    },
+    "ProvisionTransferTarget": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "title": "source 源栈里的实例地址。"
+        },
+        "target": {
+          "type": "string",
+          "title": "target 目标栈里的实例地址。"
+        }
+      },
+      "title": "ProvisionTransferTarget 迁移目标里的一项。"
     },
     "ProvisionVariable": {
       "type": "object",
@@ -71949,9 +73392,42 @@
             "$ref": "#/definitions/ProvisionVariableOption"
           },
           "title": "options 下拉候选项，仅 string / number 可用，至多 100 项。"
+        },
+        "group": {
+          "type": "string",
+          "title": "group 表单里的分组名：同名的变量排在一起；不填 = 不分组。"
+        },
+        "showIf": {
+          "$ref": "#/definitions/ProvisionVariableCondition",
+          "title": "show_if 显隐联动：被引用的变量取给定取值之一时，这个变量才显示（也才要求必填）。"
+        },
+        "rule": {
+          "$ref": "#/definitions/ProvisionVariableRule",
+          "title": "rule 取值校验（长度、格式、范围、条数）。"
+        },
+        "optionsSource": {
+          "$ref": "#/definitions/ProvisionVariableSource",
+          "title": "options_source 实时候选项：取值从栈所在云账号的云上实时查，替代 options；仅 string / list 可用。"
         }
       },
       "title": "ProvisionVariable 模板版本里一个变量的表单定义。"
+    },
+    "ProvisionVariableCondition": {
+      "type": "object",
+      "properties": {
+        "variable": {
+          "type": "string",
+          "title": "variable 被引用的变量（须是 string / number / bool 类型的另一个变量）。"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "values 被引用的变量取这些值之一（JSON 字面量）时显示；1-50 项。"
+        }
+      },
+      "title": "ProvisionVariableCondition 变量的显隐联动。"
     },
     "ProvisionVariableOption": {
       "type": "object",
@@ -71966,6 +73442,54 @@
         }
       },
       "title": "ProvisionVariableOption 变量的下拉候选项。"
+    },
+    "ProvisionVariableRule": {
+      "type": "object",
+      "properties": {
+        "minLen": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "maxLen": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "pattern": {
+          "type": "string",
+          "title": "pattern 正则表达式（Go 语法），整串匹配；至多 512 字符。"
+        },
+        "min": {
+          "type": "number",
+          "format": "double"
+        },
+        "max": {
+          "type": "number",
+          "format": "double"
+        },
+        "minItems": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "maxItems": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "title": "ProvisionVariableRule 变量取值的校验规则。按变量类型只用其中一部分：字符串用 min_len / max_len / pattern，\n数字用 min / max，列表与映射用 min_items / max_items。"
+    },
+    "ProvisionVariableSource": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "title": "query 查询名：zones 可用区 instance_types 实例规格 images 镜像 vpcs 专有网络 vswitches 子网 security_groups 安全组。"
+        },
+        "param": {
+          "type": "string",
+          "title": "param 查询依赖的变量名：子网与安全组依赖取值为专有网络标识的变量，规格与镜像可依赖取值为可用区的变量；\n不填 = 不依赖。"
+        }
+      },
+      "title": "ProvisionVariableSource 变量的实时候选项来源。"
     },
     "ProvisionWaiver": {
       "type": "object",
@@ -75678,6 +77202,26 @@
       },
       "title": "SaveProvisionRevisionResponse 保存修订响应。"
     },
+    "SaveProvisionTemplatePricingBody": {
+      "type": "object",
+      "properties": {
+        "pricing": {
+          "$ref": "#/definitions/ProvisionPricing",
+          "title": "pricing 新的估价规则；不传或没有规则 = 取消估价。"
+        }
+      },
+      "title": "SaveProvisionTemplatePricingRequest 改估价规则请求。"
+    },
+    "SaveProvisionTemplatePricingResponse": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/ProvisionTemplateVersion",
+          "title": "version 模板版本。"
+        }
+      },
+      "title": "SaveProvisionTemplatePricingResponse 改估价规则响应。"
+    },
     "SavedQuery": {
       "type": "object",
       "properties": {
@@ -78394,6 +79938,25 @@
         }
       },
       "title": "SubmitProvisionDestroyPlanResponse 发起整栈销毁计划响应。"
+    },
+    "SubmitProvisionDetachBody": {
+      "type": "object",
+      "properties": {
+        "confirmName": {
+          "type": "string",
+          "title": "confirm_name 须原样等于栈名称。"
+        }
+      },
+      "title": "SubmitProvisionDetachRequest 迁出平台请求。"
+    },
+    "SubmitProvisionDetachResponse": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/definitions/ProvisionRun"
+        }
+      },
+      "title": "SubmitProvisionDetachResponse 迁出平台响应。"
     },
     "SubmitProvisionPlanBody": {
       "type": "object",
@@ -83973,6 +85536,16 @@
       },
       "title": "UserDeptAssignment 用户所属部门整组替换载荷（空列表 = 不属于任何部门）。"
     },
+    "ValidateProvisionTemplateVersionResponse": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/ProvisionTemplateVersion",
+          "title": "version 模板版本（校验中）。"
+        }
+      },
+      "title": "ValidateProvisionTemplateVersionResponse 重新校验模板版本响应：校验已发起，结果稍后写回版本。"
+    },
     "ValidateRecordRuleRequest": {
       "type": "object",
       "properties": {
@@ -84068,6 +85641,24 @@
         }
       },
       "title": "VerifyMyMfaResponse 管理前验证的响应。"
+    },
+    "VerifyProvisionAccountBody": {
+      "type": "object",
+      "title": "VerifyProvisionAccountRequest 云账号连通性检查请求。"
+    },
+    "VerifyProvisionAccountResponse": {
+      "type": "object",
+      "properties": {
+        "read": {
+          "$ref": "#/definitions/ProvisionCredentialCheck",
+          "title": "read 只读凭据的检查结果。"
+        },
+        "write": {
+          "$ref": "#/definitions/ProvisionCredentialCheck",
+          "title": "write 写凭据的检查结果；配置了临时凭据签发时，查的是换取临时凭据用的那对长期密钥，不实际扮演角色。"
+        }
+      },
+      "title": "VerifyProvisionAccountResponse 云账号连通性检查响应。"
     },
     "VerifyResult": {
       "type": "object",

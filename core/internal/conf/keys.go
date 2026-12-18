@@ -12,5 +12,6 @@ func (x *Bootstrap) SharedKeys() []kitconf.SharedKey {
 		{Name: kitconf.SharedKeyAIInternal, Secret: x.GetAi().GetInternalKey()},
 		{Name: kitconf.SharedKeyCicdInternal, Secret: x.GetCicd().GetInternalKey()},
 		{Name: kitconf.SharedKeyTelemetryInternal, Secret: x.GetTelemetry().GetInternalKey()},
+		{Name: kitconf.SharedKeyProvisionInternal, Secret: x.GetProvision().GetInternalKey()},
 	}
 }

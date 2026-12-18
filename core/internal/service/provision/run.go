@@ -57,6 +57,7 @@ func toProtoRun(r *biz.Run) *v1.ProvisionRun {
 	}
 	if res := r.Result; res != nil {
 		out.WaiversDropped = res.WaiversDropped
+		out.StateAtRisk = res.StateAtRisk
 		out.Counts = toProtoCounts(res.Counts)
 		out.Violations = res.Violations
 		for _, f := range res.Failures {
@@ -118,6 +119,19 @@ func (s *RunService) SubmitProvisionSync(ctx context.Context, req *v1.SubmitProv
 		return nil, err
 	}
 	return &v1.SubmitProvisionSyncResponse{Run: toProtoRun(run)}, nil
+}
+
+// SubmitProvisionDetach implements proto ProvisionRunService/SubmitProvisionDetach（迁出平台，须输入栈名确认）。
+func (s *RunService) SubmitProvisionDetach(ctx context.Context, req *v1.SubmitProvisionDetachRequest) (*v1.SubmitProvisionDetachResponse, error) {
+	userID, err := systemservice.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	run, err := s.uc.SubmitDetach(ctx, userID, req.GetStackId(), req.GetConfirmName())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.SubmitProvisionDetachResponse{Run: toProtoRun(run)}, nil
 }
 
 // CancelProvisionRun implements proto ProvisionRunService/CancelProvisionRun.

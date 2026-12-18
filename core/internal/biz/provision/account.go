@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/lanyulei/reborn/backend/kit/auditevent"
 	"github.com/lanyulei/reborn/backend/kit/idgen"
@@ -232,10 +233,16 @@ func (uc *AccountUsecase) Update(ctx context.Context, userID, id string, in Acco
 		return nil, err
 	}
 	a := accountOf(id, in)
+	// fallback 本次编辑把账号关联上云采集源时，它原来的兜底采集源（提交后清理其中的重复登记）。
+	var fallback string
 	err = uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
 		before, err := uc.k.Accounts.Get(ctx, id)
 		if err != nil {
 			return err
+		}
+		fallback = ""
+		if before.CmdbSourceID == "" && in.CmdbSourceID != "" {
+			fallback = before.ManagedSourceID
 		}
 		if err := stsNeedsKey(before, &in); err != nil {
 			return err
@@ -261,7 +268,46 @@ func (uc *AccountUsecase) Update(ctx context.Context, userID, id string, in Acco
 	if err != nil {
 		return nil, err
 	}
+	uc.retireFallbackInventory(ctx, id, fallback)
 	return uc.k.Accounts.Get(ctx, id)
+}
+
+// retireFallbackTimeout 清理兜底采集源里重复登记的那一次快照写入的时限（一条插入，正常是毫秒级）。
+const retireFallbackTimeout = 5 * time.Second
+
+// retireFallbackInventory 账号关联上云采集源之后，往它原来的兜底采集源 sourceID 写一份空的权威全量快照：此后
+// 这个账号的资源由云采集源登记，兜底采集源里此前写入的那份成了重复的，由此走资源管理的消失 → 宽限期 → 退役流程
+// （受管判定同时只认云采集源，见 StackRepo.OwnerOf，那份重复登记不再被受管拦截挡住）。
+//
+// 旁路：在保存提交之后做，失败只记日志，不影响保存——重复登记留在资源管理里，可以人工退役。不随请求取消
+// （context.WithoutCancel，带时限）：保存已经生效，客户端断开不该让清理落空。重复执行是幂等的（空的全量快照
+// 写几遍结果一样）；登记兜底循环不会与它交错——关联了云采集源的账号不再被那个循环领取，而正在写清单的账号
+// 行被它锁着，保存要等它提交。
+func (uc *AccountUsecase) retireFallbackInventory(ctx context.Context, accountID, sourceID string) {
+	if sourceID == "" || uc.k.Managed == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), retireFallbackTimeout)
+	defer cancel()
+	if uc.k.Inventory != nil {
+		// 兜底采集源可能已被人删掉：没了就没有要清理的。
+		ok, err := uc.k.Inventory.SourceExists(ctx, sourceID)
+		if err != nil {
+			uc.k.Log.WarnContext(ctx, "provision-account: check the fallback inventory source failed; resources registered there stay until retired by hand",
+				"account", accountID, "source", sourceID, "error", err)
+			return
+		}
+		if !ok {
+			return
+		}
+	}
+	if err := uc.k.Managed.Push(ctx, sourceID, nil, true, inventoryModelList()); err != nil {
+		uc.k.Log.WarnContext(ctx, "provision-account: retire the fallback inventory failed; resources registered there stay until retired by hand",
+			"account", accountID, "source", sourceID, "error", err)
+		return
+	}
+	uc.k.Log.InfoContext(ctx, "provision-account: the account is now linked to a cloud collection source; "+
+		"an empty authoritative snapshot was written to its fallback inventory source", "account", accountID, "source", sourceID)
 }
 
 // checkCmdbSource 关联的资源管理采集源要存在（没有装配资源管理的对接时不允许关联）。

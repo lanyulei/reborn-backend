@@ -27,7 +27,14 @@ type deps struct {
 	sb  sandbox
 	clk clock
 	log *slog.Logger
+	// heavy 节点级的大对象名额（容量 = min(Capacity, maxHeavySessions)）：会话在缓冲并解码执行器的大段 JSON
+	// 输出（show -json 至多 128MiB，解码后还要再占一份）期间占一个，同时处在这一阶段的会话数因此有上限，
+	// 不随 Capacity 线性放大内存峰值。各会话共用同一个通道；nil = 不限。
+	heavy chan struct{}
 }
+
+// maxHeavySessions 同一节点上同时处在大对象阶段的会话数上限。
+const maxHeavySessions = 2
 
 // Runner 执行节点：心跳循环 + 领取循环 + 每个运行一组 goroutine。Start / Stop 的形状与 kratos 的
 // transport.Server 一致，可直接挂进进程骨架。
@@ -76,7 +83,10 @@ func New(cfg Config, agentVersion string, logger *slog.Logger) (*Runner, error) 
 	}
 	tn := defaultTuning()
 	r := &Runner{
-		deps:    deps{cfg: cfg, tn: tn, eng: eng, clk: realClock{}, log: logger},
+		deps: deps{
+			cfg: cfg, tn: tn, eng: eng, clk: realClock{}, log: logger,
+			heavy: make(chan struct{}, max(1, min(cfg.Capacity, maxHeavySessions))),
+		},
 		version: agentVersion, beat: make(chan struct{}, 1), sessions: map[string]*session{},
 	}
 	if cfg.AllowNoContainer {
@@ -237,7 +247,9 @@ func (r *Runner) prepareWorkDir(ctx context.Context) error {
 func (r *Runner) rescueStates(dir, runID string) bool {
 	ok := true
 	for _, name := range []string{filepath.Join(dir, moduleDirName, tofuErroredState), filepath.Join(dir, pendingStateName)} {
-		if _, err := os.Stat(name); err != nil {
+		// Lstat：残留目录里的东西是上次的容器留下的，可以是指向宿主文件的符号链接——不跟过去；不是普通文件的由
+		// quarantineMove 拒绝，目录留着等人处理。
+		if _, err := os.Lstat(name); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				r.log.Error("stat state left by a previous run failed", "run_id", runID, "error", err)
 				ok = false

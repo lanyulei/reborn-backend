@@ -8,5 +8,6 @@ import "github.com/lanyulei/reborn/backend/kit/kitconf"
 func (x *Bootstrap) SharedKeys() []kitconf.SharedKey {
 	return []kitconf.SharedKey{
 		{Name: kitconf.SharedKeyMaster, Secret: x.GetNotify().GetMaster().GetKey()},
+		{Name: kitconf.SharedKeyProvisionInternal, Secret: x.GetServer().GetInternalKey()},
 	}
 }

@@ -274,10 +274,14 @@ func settleNotices(site SiteURL, s *Stack, run *Run, res settleResult, applied *
 	}
 	switch res.StackStatus {
 	case pc.StackNeedsCheck:
-		// 落账表只在两种情况下把栈置为需要核对：运行结果未知，或运行建单之后声明过数据恢复。
-		reason := "执行结果未知：执行节点失联，平台不会重新派发这次运行"
-		if run.Status != pc.RunUnknown {
-			reason = "运行建单之后平台声明过数据恢复，记录的状态可能比云上旧"
+		// 落账表在三种情况下把栈置为需要核对：运行结果未知；会改状态的运行失败且节点不能确认状态完整写入
+		// （StateAtRisk）；运行建单之后声明过数据恢复。
+		reason := "运行建单之后平台声明过数据恢复，记录的状态可能比云上旧"
+		switch {
+		case run.Status == pc.RunUnknown:
+			reason = "执行结果未知：执行节点失联，平台不会重新派发这次运行"
+		case run.Status == pc.RunFailed && pc.RunWritesState(run.Kind) && run.Result != nil && run.Result.StateAtRisk:
+			reason = "执行器最后的状态可能没有完整写入平台，云上可能有不在状态里的资源；请先处理未采纳状态（如有）并核对"
 		}
 		out = append(out, stackStatusNotice(site, s, pc.StackNeedsCheck, run, reason, s.FenceWait))
 	case pc.StackDrifted:

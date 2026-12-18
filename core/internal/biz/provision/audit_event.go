@@ -66,7 +66,13 @@ type AuditEventRepo interface {
 	AppliedSince(ctx context.Context, stackID string, since time.Time) (bool, error)
 	// Cursors 云账号各地域的拉取进度（按地域升序）。
 	Cursors(ctx context.Context, accountID string) ([]AuditCursor, error)
+	// SkippedStacks 审计日志有一段时间窗没读完就被越过（引擎在拉取游标上留了说明）的云账号 × 地域下，说明写下
+	// 之后还没有核对过、也没有待处理核对请求的栈，至多 limit 个。只列核对循环会去领的那几种状态的栈。
+	SkippedStacks(ctx context.Context, limit int) ([]string, error)
 }
+
+// auditSkipBatch 一轮里至多为多少个栈补一次核对请求（请求过的不再列出，积压时下一轮接着来）。
+const auditSkipBatch = 200
 
 // AuditUsecase 审计事件的处理循环与拉取进度的查询。
 type AuditUsecase struct {
@@ -90,8 +96,37 @@ type auditJob struct {
 	ctl   *Control
 }
 
-// Run 处理一批待处理的审计事件，返回处理的条数。
+// requestSkippedChecks 审计日志的某个时间窗没读完就被越过时（事件太多，引擎记在拉取游标的说明里），那段时间里
+// 受管资源上的写操作可能没有入库：对这个云账号 × 地域下的栈各请求一次只读核对，由核对把实际差异读出来。
+//
+// 每条说明对每个栈只触发一次：请求过的栈带着待处理的请求，核对提交之后它的尝试时间晚于说明写下的时间，两种情况
+// 都不再列出；引擎写下新的说明（时间更新）才会再触发。请求本身幂等（已有请求时保留较早的），多个实例同时跑结果
+// 一样；逐个栈各开一个小事务，只锁那一行。失败只记日志：下一轮还会列出来。
+func (uc *AuditUsecase) requestSkippedChecks(ctx context.Context) {
+	ids, err := uc.k.AuditEvents.SkippedStacks(ctx, auditSkipBatch)
+	if err != nil {
+		uc.k.Log.WarnContext(ctx, "provision-audit: list stacks behind a skipped audit window failed", "error", err)
+		return
+	}
+	requested := 0
+	for _, id := range ids {
+		err := uc.k.inTx(ctx, func(ctx context.Context, tx txrun.Tx) error {
+			return uc.k.Stacks.RequestCheck(ctx, tx, id, checkCauseAudit)
+		})
+		if err != nil {
+			uc.k.Log.WarnContext(ctx, "provision-audit: request check after a skipped audit window failed", "stack", id, "error", err)
+			continue
+		}
+		requested++
+	}
+	if requested > 0 {
+		uc.k.Log.InfoContext(ctx, "provision-audit: part of the cloud audit log was skipped; checks requested for the affected stacks", "stacks", requested)
+	}
+}
+
+// Run 处理一批待处理的审计事件，返回处理的条数。开头先为「审计窗口被越过」的栈补核对请求（requestSkippedChecks）。
 func (uc *AuditUsecase) Run(ctx context.Context) (int, error) {
+	uc.requestSkippedChecks(ctx)
 	return drain(ctx, uc.k, "provision-audit",
 		func(ctx context.Context, tx txrun.Tx, exclude []string) (*auditJob, error) {
 			// 加锁顺序：控制行（共享）→ 事件行 → 栈行。别处不会在持有栈行锁时再去锁事件行，不成环。

@@ -253,6 +253,8 @@ type ProvisionPlan struct {
 	Approvals []*ProvisionApproval `protobuf:"bytes,23,rep,name=approvals,proto3" json:"approvals,omitempty"`
 	// revert 是否回滚计划：由「回滚带外变更」引出，栈处于漂移待处理时也可以执行。
 	Revert bool `protobuf:"varint,24,opt,name=revert,proto3" json:"revert,omitempty"`
+	// cost_estimate 费用预估（所用模板版本带估价规则时返回）：这份计划执行后每月增加或减少多少。
+	CostEstimate *ProvisionCostEstimate `protobuf:"bytes,26,opt,name=cost_estimate,json=costEstimate,proto3" json:"cost_estimate,omitempty"`
 	// drift 回滚计划要覆盖的带外改动（敏感值已打码）；仅 GetProvisionPlan 返回，普通计划为空。
 	// 执行前核对读到的差异必须与它一致，否则不执行。
 	Drift         *ProvisionChangeSet `protobuf:"bytes,25,opt,name=drift,proto3" json:"drift,omitempty"`
@@ -456,6 +458,13 @@ func (x *ProvisionPlan) GetRevert() bool {
 		return x.Revert
 	}
 	return false
+}
+
+func (x *ProvisionPlan) GetCostEstimate() *ProvisionCostEstimate {
+	if x != nil {
+		return x.CostEstimate
+	}
+	return nil
 }
 
 func (x *ProvisionPlan) GetDrift() *ProvisionChangeSet {
@@ -2269,6 +2278,168 @@ func (x *RevokeProvisionPermitResponse) GetPermit() *ProvisionPermit {
 	return nil
 }
 
+// ProvisionCostEstimate 费用预估：按模板版本的估价规则算出，金额是「分」。只覆盖会改动云上资源的动作；
+// 估不出来的资源列在 unpriced 里，不凑数。
+type ProvisionCostEstimate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// currency 币种（ISO 4217）。
+	Currency string `protobuf:"bytes,1,opt,name=currency,proto3" json:"currency,omitempty"`
+	// before 变更前、计划涉及的那部分资源的月费用；after 变更后的月费用；delta = after - before（可为负）。
+	Before int64 `protobuf:"varint,2,opt,name=before,proto3" json:"before,omitempty"`
+	After  int64 `protobuf:"varint,3,opt,name=after,proto3" json:"after,omitempty"`
+	Delta  int64 `protobuf:"varint,4,opt,name=delta,proto3" json:"delta,omitempty"`
+	// unpriced 没有匹配规则、估不出来的资源地址（去下标，升序）。
+	Unpriced []string `protobuf:"bytes,5,rep,name=unpriced,proto3" json:"unpriced,omitempty"`
+	// lines 逐类资源变更后的月费用。
+	Lines         []*ProvisionCostLine `protobuf:"bytes,6,rep,name=lines,proto3" json:"lines,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionCostEstimate) Reset() {
+	*x = ProvisionCostEstimate{}
+	mi := &file_provision_v1_plan_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionCostEstimate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionCostEstimate) ProtoMessage() {}
+
+func (x *ProvisionCostEstimate) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_plan_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionCostEstimate.ProtoReflect.Descriptor instead.
+func (*ProvisionCostEstimate) Descriptor() ([]byte, []int) {
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ProvisionCostEstimate) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *ProvisionCostEstimate) GetBefore() int64 {
+	if x != nil {
+		return x.Before
+	}
+	return 0
+}
+
+func (x *ProvisionCostEstimate) GetAfter() int64 {
+	if x != nil {
+		return x.After
+	}
+	return 0
+}
+
+func (x *ProvisionCostEstimate) GetDelta() int64 {
+	if x != nil {
+		return x.Delta
+	}
+	return 0
+}
+
+func (x *ProvisionCostEstimate) GetUnpriced() []string {
+	if x != nil {
+		return x.Unpriced
+	}
+	return nil
+}
+
+func (x *ProvisionCostEstimate) GetLines() []*ProvisionCostLine {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+// ProvisionCostLine 一类资源的月费用（变更后）。
+type ProvisionCostLine struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// resource 资源地址前缀。
+	Resource string `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
+	// label 规则的说明；空 = 用资源地址。
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// count 实例数；monthly 月费用（分）。
+	Count         int32 `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
+	Monthly       int64 `protobuf:"varint,4,opt,name=monthly,proto3" json:"monthly,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionCostLine) Reset() {
+	*x = ProvisionCostLine{}
+	mi := &file_provision_v1_plan_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionCostLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionCostLine) ProtoMessage() {}
+
+func (x *ProvisionCostLine) ProtoReflect() protoreflect.Message {
+	mi := &file_provision_v1_plan_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionCostLine.ProtoReflect.Descriptor instead.
+func (*ProvisionCostLine) Descriptor() ([]byte, []int) {
+	return file_provision_v1_plan_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ProvisionCostLine) GetResource() string {
+	if x != nil {
+		return x.Resource
+	}
+	return ""
+}
+
+func (x *ProvisionCostLine) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *ProvisionCostLine) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *ProvisionCostLine) GetMonthly() int64 {
+	if x != nil {
+		return x.Monthly
+	}
+	return 0
+}
+
 var File_provision_v1_plan_proto protoreflect.FileDescriptor
 
 const file_provision_v1_plan_proto_rawDesc = "" +
@@ -2287,7 +2458,7 @@ const file_provision_v1_plan_proto_rawDesc = "" +
 	"\bapproved\x18\x03 \x01(\bR\bapproved\x12\x18\n" +
 	"\acomment\x18\x04 \x01(\tR\acomment\x12;\n" +
 	"\vcreate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xf8\a\n" +
+	"createTime\"\xc2\b\n" +
 	"\rProvisionPlan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bstack_id\x18\x02 \x01(\tR\astackId\x12\x1d\n" +
@@ -2321,7 +2492,8 @@ const file_provision_v1_plan_proto_rawDesc = "" +
 	"\vupdate_time\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12=\n" +
 	"\tapprovals\x18\x17 \x03(\v2\x1f.provision.v1.ProvisionApprovalR\tapprovals\x12\x16\n" +
-	"\x06revert\x18\x18 \x01(\bR\x06revert\x126\n" +
+	"\x06revert\x18\x18 \x01(\bR\x06revert\x12H\n" +
+	"\rcost_estimate\x18\x1a \x01(\v2#.provision.v1.ProvisionCostEstimateR\fcostEstimate\x126\n" +
 	"\x05drift\x18\x19 \x01(\v2 .provision.v1.ProvisionChangeSetR\x05drift\"\xa2\x02\n" +
 	"\x19ListProvisionPlansRequest\x12\x1b\n" +
 	"\x04page\x18\x01 \x01(\x03B\a\xbaH\x04\"\x02(\x01R\x04page\x12&\n" +
@@ -2452,7 +2624,19 @@ const file_provision_v1_plan_proto_rawDesc = "" +
 	"\x1cRevokeProvisionPermitRequest\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"V\n" +
 	"\x1dRevokeProvisionPermitResponse\x125\n" +
-	"\x06permit\x18\x01 \x01(\v2\x1d.provision.v1.ProvisionPermitR\x06permit2\xfe\v\n" +
+	"\x06permit\x18\x01 \x01(\v2\x1d.provision.v1.ProvisionPermitR\x06permit\"\xca\x01\n" +
+	"\x15ProvisionCostEstimate\x12\x1a\n" +
+	"\bcurrency\x18\x01 \x01(\tR\bcurrency\x12\x16\n" +
+	"\x06before\x18\x02 \x01(\x03R\x06before\x12\x14\n" +
+	"\x05after\x18\x03 \x01(\x03R\x05after\x12\x14\n" +
+	"\x05delta\x18\x04 \x01(\x03R\x05delta\x12\x1a\n" +
+	"\bunpriced\x18\x05 \x03(\tR\bunpriced\x125\n" +
+	"\x05lines\x18\x06 \x03(\v2\x1f.provision.v1.ProvisionCostLineR\x05lines\"u\n" +
+	"\x11ProvisionCostLine\x12\x1a\n" +
+	"\bresource\x18\x01 \x01(\tR\bresource\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
+	"\x05count\x18\x03 \x01(\x05R\x05count\x12\x18\n" +
+	"\amonthly\x18\x04 \x01(\x03R\amonthly2\xfe\v\n" +
 	"\x14ProvisionPlanService\x12\xb4\x01\n" +
 	"\x12ListProvisionPlans\x12'.provision.v1.ListProvisionPlansRequest\x1a(.provision.v1.ListProvisionPlansResponse\"K\xc2\xf3\x18\x12查询变更计划\xca\xf3\x18\x13provision.plan.list\x82\xd3\xe4\x93\x02\x18\x12\x16/api/v1/provision/plan\x12\xb2\x01\n" +
 	"\x10GetProvisionPlan\x12%.provision.v1.GetProvisionPlanRequest\x1a&.provision.v1.GetProvisionPlanResponse\"O\xc2\xf3\x18\x12查看变更计划\xca\xf3\x18\x12provision.plan.get\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/provision/plan/{id}\x12\xd1\x01\n" +
@@ -2482,7 +2666,7 @@ func file_provision_v1_plan_proto_rawDescGZIP() []byte {
 	return file_provision_v1_plan_proto_rawDescData
 }
 
-var file_provision_v1_plan_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_provision_v1_plan_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_provision_v1_plan_proto_goTypes = []any{
 	(*ProvisionGuardFinding)(nil),                  // 0: provision.v1.ProvisionGuardFinding
 	(*ProvisionApproval)(nil),                      // 1: provision.v1.ProvisionApproval
@@ -2518,74 +2702,78 @@ var file_provision_v1_plan_proto_goTypes = []any{
 	(*RejectProvisionPermitResponse)(nil),          // 31: provision.v1.RejectProvisionPermitResponse
 	(*RevokeProvisionPermitRequest)(nil),           // 32: provision.v1.RevokeProvisionPermitRequest
 	(*RevokeProvisionPermitResponse)(nil),          // 33: provision.v1.RevokeProvisionPermitResponse
-	(*timestamppb.Timestamp)(nil),                  // 34: google.protobuf.Timestamp
-	(*ProvisionChangeSet)(nil),                     // 35: provision.v1.ProvisionChangeSet
-	(*ProvisionCounts)(nil),                        // 36: provision.v1.ProvisionCounts
+	(*ProvisionCostEstimate)(nil),                  // 34: provision.v1.ProvisionCostEstimate
+	(*ProvisionCostLine)(nil),                      // 35: provision.v1.ProvisionCostLine
+	(*timestamppb.Timestamp)(nil),                  // 36: google.protobuf.Timestamp
+	(*ProvisionChangeSet)(nil),                     // 37: provision.v1.ProvisionChangeSet
+	(*ProvisionCounts)(nil),                        // 38: provision.v1.ProvisionCounts
 }
 var file_provision_v1_plan_proto_depIdxs = []int32{
-	34, // 0: provision.v1.ProvisionApproval.create_time:type_name -> google.protobuf.Timestamp
-	35, // 1: provision.v1.ProvisionPlan.changeset:type_name -> provision.v1.ProvisionChangeSet
-	36, // 2: provision.v1.ProvisionPlan.counts:type_name -> provision.v1.ProvisionCounts
+	36, // 0: provision.v1.ProvisionApproval.create_time:type_name -> google.protobuf.Timestamp
+	37, // 1: provision.v1.ProvisionPlan.changeset:type_name -> provision.v1.ProvisionChangeSet
+	38, // 2: provision.v1.ProvisionPlan.counts:type_name -> provision.v1.ProvisionCounts
 	0,  // 3: provision.v1.ProvisionPlan.guard:type_name -> provision.v1.ProvisionGuardFinding
-	34, // 4: provision.v1.ProvisionPlan.expire_time:type_name -> google.protobuf.Timestamp
-	34, // 5: provision.v1.ProvisionPlan.execute_after:type_name -> google.protobuf.Timestamp
-	34, // 6: provision.v1.ProvisionPlan.create_time:type_name -> google.protobuf.Timestamp
-	34, // 7: provision.v1.ProvisionPlan.update_time:type_name -> google.protobuf.Timestamp
+	36, // 4: provision.v1.ProvisionPlan.expire_time:type_name -> google.protobuf.Timestamp
+	36, // 5: provision.v1.ProvisionPlan.execute_after:type_name -> google.protobuf.Timestamp
+	36, // 6: provision.v1.ProvisionPlan.create_time:type_name -> google.protobuf.Timestamp
+	36, // 7: provision.v1.ProvisionPlan.update_time:type_name -> google.protobuf.Timestamp
 	1,  // 8: provision.v1.ProvisionPlan.approvals:type_name -> provision.v1.ProvisionApproval
-	35, // 9: provision.v1.ProvisionPlan.drift:type_name -> provision.v1.ProvisionChangeSet
-	2,  // 10: provision.v1.ListProvisionPlansResponse.items:type_name -> provision.v1.ProvisionPlan
-	2,  // 11: provision.v1.GetProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	7,  // 12: provision.v1.GetProvisionPlanResponse.dependents:type_name -> provision.v1.ProvisionDependent
-	2,  // 13: provision.v1.ApproveProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 14: provision.v1.ApproveProvisionPlanElevatedResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 15: provision.v1.RejectProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 16: provision.v1.WithdrawProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	2,  // 17: provision.v1.WithdrawAnyProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
-	18, // 18: provision.v1.ProvisionPermit.targets:type_name -> provision.v1.ProvisionPermitTarget
-	34, // 19: provision.v1.ProvisionPermit.expire_time:type_name -> google.protobuf.Timestamp
-	34, // 20: provision.v1.ProvisionPermit.create_time:type_name -> google.protobuf.Timestamp
-	34, // 21: provision.v1.ProvisionPermit.update_time:type_name -> google.protobuf.Timestamp
-	1,  // 22: provision.v1.ProvisionPermit.approvals:type_name -> provision.v1.ProvisionApproval
-	19, // 23: provision.v1.ListProvisionPermitsResponse.items:type_name -> provision.v1.ProvisionPermit
-	19, // 24: provision.v1.GetProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 25: provision.v1.CreateProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 26: provision.v1.ApproveProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 27: provision.v1.ApproveProvisionPermitElevatedResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 28: provision.v1.RejectProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	19, // 29: provision.v1.RevokeProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
-	3,  // 30: provision.v1.ProvisionPlanService.ListProvisionPlans:input_type -> provision.v1.ListProvisionPlansRequest
-	5,  // 31: provision.v1.ProvisionPlanService.GetProvisionPlan:input_type -> provision.v1.GetProvisionPlanRequest
-	8,  // 32: provision.v1.ProvisionPlanService.ApproveProvisionPlan:input_type -> provision.v1.ApproveProvisionPlanRequest
-	10, // 33: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:input_type -> provision.v1.ApproveProvisionPlanElevatedRequest
-	12, // 34: provision.v1.ProvisionPlanService.RejectProvisionPlan:input_type -> provision.v1.RejectProvisionPlanRequest
-	14, // 35: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:input_type -> provision.v1.WithdrawProvisionPlanRequest
-	16, // 36: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:input_type -> provision.v1.WithdrawAnyProvisionPlanRequest
-	20, // 37: provision.v1.ProvisionPermitService.ListProvisionPermits:input_type -> provision.v1.ListProvisionPermitsRequest
-	22, // 38: provision.v1.ProvisionPermitService.GetProvisionPermit:input_type -> provision.v1.GetProvisionPermitRequest
-	24, // 39: provision.v1.ProvisionPermitService.CreateProvisionPermit:input_type -> provision.v1.CreateProvisionPermitRequest
-	26, // 40: provision.v1.ProvisionPermitService.ApproveProvisionPermit:input_type -> provision.v1.ApproveProvisionPermitRequest
-	28, // 41: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:input_type -> provision.v1.ApproveProvisionPermitElevatedRequest
-	30, // 42: provision.v1.ProvisionPermitService.RejectProvisionPermit:input_type -> provision.v1.RejectProvisionPermitRequest
-	32, // 43: provision.v1.ProvisionPermitService.RevokeProvisionPermit:input_type -> provision.v1.RevokeProvisionPermitRequest
-	4,  // 44: provision.v1.ProvisionPlanService.ListProvisionPlans:output_type -> provision.v1.ListProvisionPlansResponse
-	6,  // 45: provision.v1.ProvisionPlanService.GetProvisionPlan:output_type -> provision.v1.GetProvisionPlanResponse
-	9,  // 46: provision.v1.ProvisionPlanService.ApproveProvisionPlan:output_type -> provision.v1.ApproveProvisionPlanResponse
-	11, // 47: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:output_type -> provision.v1.ApproveProvisionPlanElevatedResponse
-	13, // 48: provision.v1.ProvisionPlanService.RejectProvisionPlan:output_type -> provision.v1.RejectProvisionPlanResponse
-	15, // 49: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:output_type -> provision.v1.WithdrawProvisionPlanResponse
-	17, // 50: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:output_type -> provision.v1.WithdrawAnyProvisionPlanResponse
-	21, // 51: provision.v1.ProvisionPermitService.ListProvisionPermits:output_type -> provision.v1.ListProvisionPermitsResponse
-	23, // 52: provision.v1.ProvisionPermitService.GetProvisionPermit:output_type -> provision.v1.GetProvisionPermitResponse
-	25, // 53: provision.v1.ProvisionPermitService.CreateProvisionPermit:output_type -> provision.v1.CreateProvisionPermitResponse
-	27, // 54: provision.v1.ProvisionPermitService.ApproveProvisionPermit:output_type -> provision.v1.ApproveProvisionPermitResponse
-	29, // 55: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:output_type -> provision.v1.ApproveProvisionPermitElevatedResponse
-	31, // 56: provision.v1.ProvisionPermitService.RejectProvisionPermit:output_type -> provision.v1.RejectProvisionPermitResponse
-	33, // 57: provision.v1.ProvisionPermitService.RevokeProvisionPermit:output_type -> provision.v1.RevokeProvisionPermitResponse
-	44, // [44:58] is the sub-list for method output_type
-	30, // [30:44] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	34, // 9: provision.v1.ProvisionPlan.cost_estimate:type_name -> provision.v1.ProvisionCostEstimate
+	37, // 10: provision.v1.ProvisionPlan.drift:type_name -> provision.v1.ProvisionChangeSet
+	2,  // 11: provision.v1.ListProvisionPlansResponse.items:type_name -> provision.v1.ProvisionPlan
+	2,  // 12: provision.v1.GetProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	7,  // 13: provision.v1.GetProvisionPlanResponse.dependents:type_name -> provision.v1.ProvisionDependent
+	2,  // 14: provision.v1.ApproveProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 15: provision.v1.ApproveProvisionPlanElevatedResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 16: provision.v1.RejectProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 17: provision.v1.WithdrawProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	2,  // 18: provision.v1.WithdrawAnyProvisionPlanResponse.plan:type_name -> provision.v1.ProvisionPlan
+	18, // 19: provision.v1.ProvisionPermit.targets:type_name -> provision.v1.ProvisionPermitTarget
+	36, // 20: provision.v1.ProvisionPermit.expire_time:type_name -> google.protobuf.Timestamp
+	36, // 21: provision.v1.ProvisionPermit.create_time:type_name -> google.protobuf.Timestamp
+	36, // 22: provision.v1.ProvisionPermit.update_time:type_name -> google.protobuf.Timestamp
+	1,  // 23: provision.v1.ProvisionPermit.approvals:type_name -> provision.v1.ProvisionApproval
+	19, // 24: provision.v1.ListProvisionPermitsResponse.items:type_name -> provision.v1.ProvisionPermit
+	19, // 25: provision.v1.GetProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 26: provision.v1.CreateProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 27: provision.v1.ApproveProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 28: provision.v1.ApproveProvisionPermitElevatedResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 29: provision.v1.RejectProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	19, // 30: provision.v1.RevokeProvisionPermitResponse.permit:type_name -> provision.v1.ProvisionPermit
+	35, // 31: provision.v1.ProvisionCostEstimate.lines:type_name -> provision.v1.ProvisionCostLine
+	3,  // 32: provision.v1.ProvisionPlanService.ListProvisionPlans:input_type -> provision.v1.ListProvisionPlansRequest
+	5,  // 33: provision.v1.ProvisionPlanService.GetProvisionPlan:input_type -> provision.v1.GetProvisionPlanRequest
+	8,  // 34: provision.v1.ProvisionPlanService.ApproveProvisionPlan:input_type -> provision.v1.ApproveProvisionPlanRequest
+	10, // 35: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:input_type -> provision.v1.ApproveProvisionPlanElevatedRequest
+	12, // 36: provision.v1.ProvisionPlanService.RejectProvisionPlan:input_type -> provision.v1.RejectProvisionPlanRequest
+	14, // 37: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:input_type -> provision.v1.WithdrawProvisionPlanRequest
+	16, // 38: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:input_type -> provision.v1.WithdrawAnyProvisionPlanRequest
+	20, // 39: provision.v1.ProvisionPermitService.ListProvisionPermits:input_type -> provision.v1.ListProvisionPermitsRequest
+	22, // 40: provision.v1.ProvisionPermitService.GetProvisionPermit:input_type -> provision.v1.GetProvisionPermitRequest
+	24, // 41: provision.v1.ProvisionPermitService.CreateProvisionPermit:input_type -> provision.v1.CreateProvisionPermitRequest
+	26, // 42: provision.v1.ProvisionPermitService.ApproveProvisionPermit:input_type -> provision.v1.ApproveProvisionPermitRequest
+	28, // 43: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:input_type -> provision.v1.ApproveProvisionPermitElevatedRequest
+	30, // 44: provision.v1.ProvisionPermitService.RejectProvisionPermit:input_type -> provision.v1.RejectProvisionPermitRequest
+	32, // 45: provision.v1.ProvisionPermitService.RevokeProvisionPermit:input_type -> provision.v1.RevokeProvisionPermitRequest
+	4,  // 46: provision.v1.ProvisionPlanService.ListProvisionPlans:output_type -> provision.v1.ListProvisionPlansResponse
+	6,  // 47: provision.v1.ProvisionPlanService.GetProvisionPlan:output_type -> provision.v1.GetProvisionPlanResponse
+	9,  // 48: provision.v1.ProvisionPlanService.ApproveProvisionPlan:output_type -> provision.v1.ApproveProvisionPlanResponse
+	11, // 49: provision.v1.ProvisionPlanService.ApproveProvisionPlanElevated:output_type -> provision.v1.ApproveProvisionPlanElevatedResponse
+	13, // 50: provision.v1.ProvisionPlanService.RejectProvisionPlan:output_type -> provision.v1.RejectProvisionPlanResponse
+	15, // 51: provision.v1.ProvisionPlanService.WithdrawProvisionPlan:output_type -> provision.v1.WithdrawProvisionPlanResponse
+	17, // 52: provision.v1.ProvisionPlanService.WithdrawAnyProvisionPlan:output_type -> provision.v1.WithdrawAnyProvisionPlanResponse
+	21, // 53: provision.v1.ProvisionPermitService.ListProvisionPermits:output_type -> provision.v1.ListProvisionPermitsResponse
+	23, // 54: provision.v1.ProvisionPermitService.GetProvisionPermit:output_type -> provision.v1.GetProvisionPermitResponse
+	25, // 55: provision.v1.ProvisionPermitService.CreateProvisionPermit:output_type -> provision.v1.CreateProvisionPermitResponse
+	27, // 56: provision.v1.ProvisionPermitService.ApproveProvisionPermit:output_type -> provision.v1.ApproveProvisionPermitResponse
+	29, // 57: provision.v1.ProvisionPermitService.ApproveProvisionPermitElevated:output_type -> provision.v1.ApproveProvisionPermitElevatedResponse
+	31, // 58: provision.v1.ProvisionPermitService.RejectProvisionPermit:output_type -> provision.v1.RejectProvisionPermitResponse
+	33, // 59: provision.v1.ProvisionPermitService.RevokeProvisionPermit:output_type -> provision.v1.RevokeProvisionPermitResponse
+	46, // [46:60] is the sub-list for method output_type
+	32, // [32:46] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_provision_v1_plan_proto_init() }
@@ -2606,7 +2794,7 @@ func file_provision_v1_plan_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_provision_v1_plan_proto_rawDesc), len(file_provision_v1_plan_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   34,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

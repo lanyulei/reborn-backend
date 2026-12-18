@@ -234,3 +234,30 @@ func TestPendingApprovalNotices(t *testing.T) {
 		t.Fatalf("permit dedup key = %q", n.DedupKey)
 	}
 }
+
+func TestSettleNoticesStateAtRiskNeedsCheck(t *testing.T) {
+	// 会改状态的运行失败且节点不能确认状态完整写入：原因写明状态可能不完整，不说成声明过数据恢复。
+	s := notifyStack()
+	run := &Run{
+		ID: "run-8", Kind: pc.RunApply, Status: pc.RunFailed, Outcome: pc.OutcomeError, Creator: "alice",
+		Result: &pc.RunResult{StateAtRisk: true},
+	}
+	got := settleNotices("", s, run, settleResult{StackStatus: pc.StackNeedsCheck, ApplyPlanStatus: pc.PlanFailed}, &Plan{ID: "plan-8"})
+	var reason string
+	for _, n := range got {
+		if p, ok := n.Payload.(notifyevents.ProvisionStackStatus); ok {
+			reason = p.Reason
+		}
+	}
+	if !strings.Contains(reason, "没有完整写入") || strings.Contains(reason, "数据恢复") {
+		t.Fatalf("reason = %q (notices = %d)", reason, len(got))
+	}
+	// 只读核对失败不写状态：即使带着这个标记也不是这个原因。
+	run.Kind = pc.RunCheck
+	got = settleNotices("", s, run, settleResult{StackStatus: pc.StackNeedsCheck}, nil)
+	for _, n := range got {
+		if p, ok := n.Payload.(notifyevents.ProvisionStackStatus); ok && strings.Contains(p.Reason, "没有完整写入") {
+			t.Fatalf("a read-only run must not report an incomplete state: %q", p.Reason)
+		}
+	}
+}

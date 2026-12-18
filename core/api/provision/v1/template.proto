@@ -74,6 +74,39 @@ service ProvisionTemplateService {
     option (google.api.http) = {get: "/api/v1/provision/template-version/{id}"};
     option (system.v1.title) = "查看资源模板版本";
   }
+  // ListProvisionTemplateCatalog 服务目录：启用中的、当前用户可申请的模板（带最新版本），按分类、名称排序，不分页。
+  // 申请表单与服务目录页用。
+  rpc ListProvisionTemplateCatalog(ListProvisionTemplateCatalogRequest) returns (ListProvisionTemplateCatalogResponse) {
+    option (system.v1.perm) = "provision.template.catalog";
+    option (google.api.http) = {get: "/api/v1/provision/template-catalog"};
+    option (system.v1.title) = "查询服务目录";
+  }
+  // ValidateProvisionTemplateVersion 重新校验模板版本：执行节点对版本的文件做 init + validate，结果写回版本。
+  // 已有校验在进行时返回 409 PROVISION_STACK_BUSY。
+  rpc ValidateProvisionTemplateVersion(ValidateProvisionTemplateVersionRequest) returns (ValidateProvisionTemplateVersionResponse) {
+    option (system.v1.perm) = "provision.template.validate";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {post: "/api/v1/provision/template-version/{id}/validate"};
+    option (system.v1.title) = "校验资源模板版本";
+  }
+  // SaveProvisionTemplatePricing 改模板版本的估价规则（价格会变，不必登记新版本）；规则不合法返回 400
+  // PROVISION_TEMPLATE_REJECTED。只有给出新规则的那一项会被整体替换。
+  rpc SaveProvisionTemplatePricing(SaveProvisionTemplatePricingRequest) returns (SaveProvisionTemplatePricingResponse) {
+    option (system.v1.perm) = "provision.template.pricing";
+    option (system.v1.no_tool) = true;
+    option (google.api.http) = {
+      put: "/api/v1/provision/template-version/{id}/pricing"
+      body: "*"
+    };
+    option (system.v1.title) = "修改资源模板版本的估价规则";
+  }
+  // ListProvisionVariableOptions 变量的实时候选项：可用区、规格、镜像、专有网络、子网、安全组，由执行引擎用云账号的
+  // 只读凭据查云（引擎按账号、地域缓存一阵）。没配置执行引擎的内部接口时返回 503 PROVISION_PLANE_UNAVAILABLE。
+  rpc ListProvisionVariableOptions(ListProvisionVariableOptionsRequest) returns (ListProvisionVariableOptionsResponse) {
+    option (system.v1.perm) = "provision.template.options";
+    option (google.api.http) = {get: "/api/v1/provision/template-version/{version_id}/options"};
+    option (system.v1.title) = "查询变量的实时候选项";
+  }
 }
 
 // ProvisionTemplateSpec 模板的可编辑内容。
@@ -97,6 +130,26 @@ message ProvisionTemplateSpec {
   string description = 3 [(buf.validate.field).string.max_len = 255];
   // enabled 是否启用；停用后不能用它新建栈或升级，已有的栈不受影响。
   bool enabled = 4;
+  // category 服务目录里的分类：compute 计算 database 数据库 network 网络 storage 存储 cache 缓存 other 其它；
+  // 不填 = 未分类。
+  string category = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "compute",
+      "database",
+      "network",
+      "storage",
+      "cache",
+      "other"
+    ]
+  }];
+  // apply_roles 可申请这个模板的角色 ID；不填 = 不限。
+  repeated string apply_roles = 6 [(buf.validate.field).repeated = {
+    max_items: 50
+    items: {
+      string: {uuid: true}
+    }
+  }];
 }
 
 // ProvisionTemplate 模板。
@@ -111,6 +164,14 @@ message ProvisionTemplate {
   google.protobuf.Timestamp create_time = 4;
   // update_time 更新时间。
   google.protobuf.Timestamp update_time = 5;
+  // builtin 平台内置的模板（迁移预置）：不能改名、不能删除，可以停用、编辑说明与可申请的角色、登记新版本。
+  bool builtin = 6;
+  // latest_version_id 最新的模板版本；没有版本为空。
+  string latest_version_id = 7;
+  // latest_label 最新的模板版本的标签。
+  string latest_label = 8;
+  // version_count 版本数。
+  int32 version_count = 9;
 }
 
 // ProvisionVariableOption 变量的下拉候选项。
@@ -153,6 +214,62 @@ message ProvisionVariable {
   string default_value = 8 [(buf.validate.field).string.max_len = 8192];
   // options 下拉候选项，仅 string / number 可用，至多 100 项。
   repeated ProvisionVariableOption options = 9 [(buf.validate.field).repeated.max_items = 100];
+  // group 表单里的分组名：同名的变量排在一起；不填 = 不分组。
+  string group = 10 [(buf.validate.field).string.max_len = 64];
+  // show_if 显隐联动：被引用的变量取给定取值之一时，这个变量才显示（也才要求必填）。
+  ProvisionVariableCondition show_if = 11;
+  // rule 取值校验（长度、格式、范围、条数）。
+  ProvisionVariableRule rule = 12;
+  // options_source 实时候选项：取值从栈所在云账号的云上实时查，替代 options；仅 string / list 可用。
+  ProvisionVariableSource options_source = 13;
+}
+
+// ProvisionVariableCondition 变量的显隐联动。
+message ProvisionVariableCondition {
+  // variable 被引用的变量（须是 string / number / bool 类型的另一个变量）。
+  string variable = 1 [(buf.validate.field).string.pattern = "^[a-z][a-z0-9_]{0,63}$"];
+  // values 被引用的变量取这些值之一（JSON 字面量）时显示；1-50 项。
+  repeated string values = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 50
+    items: {
+      string: {
+        min_len: 1
+        max_len: 1024
+      }
+    }
+  }];
+}
+
+// ProvisionVariableRule 变量取值的校验规则。按变量类型只用其中一部分：字符串用 min_len / max_len / pattern，
+// 数字用 min / max，列表与映射用 min_items / max_items。
+message ProvisionVariableRule {
+  int32 min_len = 1 [(buf.validate.field).int32 = {gte: 0, lte: 4096}];
+  int32 max_len = 2 [(buf.validate.field).int32 = {gte: 0, lte: 4096}];
+  // pattern 正则表达式（Go 语法），整串匹配；至多 512 字符。
+  string pattern = 3 [(buf.validate.field).string.max_len = 512];
+  optional double min = 4;
+  optional double max = 5;
+  int32 min_items = 6 [(buf.validate.field).int32 = {gte: 0, lte: 1000}];
+  int32 max_items = 7 [(buf.validate.field).int32 = {gte: 0, lte: 1000}];
+}
+
+// ProvisionVariableSource 变量的实时候选项来源。
+message ProvisionVariableSource {
+  // query 查询名：zones 可用区 instance_types 实例规格 images 镜像 vpcs 专有网络 vswitches 子网 security_groups 安全组。
+  string query = 1 [(buf.validate.field).string = {
+    in: [
+      "zones",
+      "instance_types",
+      "images",
+      "vpcs",
+      "vswitches",
+      "security_groups"
+    ]
+  }];
+  // param 查询依赖的变量名：子网与安全组依赖取值为专有网络标识的变量，规格与镜像可依赖取值为可用区的变量；
+  // 不填 = 不依赖。
+  string param = 2 [(buf.validate.field).string.pattern = "^$|^[a-z][a-z0-9_]{0,63}$"];
 }
 
 // ProvisionTemplateVersion 模板版本。
@@ -181,6 +298,17 @@ message ProvisionTemplateVersion {
   string create_user = 11;
   // run_timeout_s 这一版模板的运行最长时限（秒）；0 = 沿用平台配置 provision.run_timeout。
   int32 run_timeout_s = 12;
+  // pricing 估价规则；不估价为空。
+  ProvisionPricing pricing = 13;
+  // validate_status 执行器校验的结果：none 未校验 pending 校验中 passed 通过 failed 不通过。
+  string validate_status = 14;
+  // validate_time 最近一次校验结束的时间。
+  google.protobuf.Timestamp validate_time = 15;
+  // validation_errors / validation_warnings 最近一次校验读到的错误与警告条数。
+  int32 validation_errors = 16;
+  int32 validation_warnings = 17;
+  // diagnostics 最近一次校验读到的诊断（错误在前）；最多 100 条。
+  repeated ProvisionDiagnostic diagnostics = 18;
 }
 
 // ListProvisionTemplatesRequest 分页查询模板请求。
@@ -203,6 +331,21 @@ message ListProvisionTemplatesRequest {
       "other"
     ]
   }];
+  // category 按分类筛选，可选。
+  optional string category = 5 [(buf.validate.field).string = {
+    in: [
+      "compute",
+      "database",
+      "network",
+      "storage",
+      "cache",
+      "other"
+    ]
+  }];
+  // builtin_only 只列平台内置的模板，可选。
+  optional bool builtin_only = 6;
+  // enabled_only 只列启用中的模板，可选。
+  optional bool enabled_only = 7;
 }
 
 // ListProvisionTemplatesResponse 分页查询模板响应。
@@ -306,6 +449,8 @@ message CreateProvisionTemplateVersionRequest {
     gte: 0
     lte: 86400
   }];
+  // pricing 估价规则，可选：登记时带上，之后可以用 SaveProvisionTemplatePricing 改。
+  ProvisionPricing pricing = 9;
 }
 
 // CreateProvisionTemplateVersionResponse 登记模板版本响应。
@@ -362,4 +507,143 @@ message ProvisionTemplateWarning {
   string detail = 3;
   // file 资源所在的模板文件（在子模块里时才有；根目录的为空）。
   string file = 4;
+}
+
+// ProvisionPricing 模板版本的估价规则：对计划里的资源按「资源地址前缀 + 属性取值」查月费用。价格由模板的维护者
+// 维护，随版本留痕；平台不去调各云的定价接口。
+message ProvisionPricing {
+  // currency 币种（ISO 4217，三个大写字母，如 CNY）。
+  string currency = 1 [(buf.validate.field).string.pattern = "^[A-Z]{3}$"];
+  // items 估价规则，至多 200 条。
+  repeated ProvisionPriceItem items = 2 [(buf.validate.field).repeated.max_items = 200];
+}
+
+// ProvisionPriceItem 一条估价规则。
+message ProvisionPriceItem {
+  // resource 资源地址前缀（不带下标）：alicloud_instance. 匹配这个类型的全部资源，alicloud_instance.web 只匹配它。
+  string resource = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // attribute 按这个顶层属性的取值查价（如 instance_type）；不填 = 不分取值，一律按 monthly。
+  string attribute = 2 [(buf.validate.field).string.max_len = 128];
+  // prices 属性取值 → 月费用（十进制字符串，至多两位小数），至多 500 项。
+  map<string, string> prices = 3 [(buf.validate.field).map.max_pairs = 500];
+  // monthly 不分取值时的月费用。
+  string monthly = 4 [(buf.validate.field).string.max_len = 32];
+  // label 说明（页面上显示），可选。
+  string label = 5 [(buf.validate.field).string.max_len = 64];
+}
+
+// ProvisionDiagnostic 执行器校验的一条诊断。
+message ProvisionDiagnostic {
+  // severity error 或 warning。
+  string severity = 1;
+  // summary 摘要。
+  string summary = 2;
+  // detail 详情。
+  string detail = 3;
+  // file / line / column 所在的模板文件与位置。
+  string file = 4;
+  int32 line = 5;
+  int32 column = 6;
+}
+
+// ListProvisionTemplateCatalogRequest 服务目录请求。
+message ListProvisionTemplateCatalogRequest {
+  // category 按类别筛选，可选。
+  optional string category = 1 [(buf.validate.field).string = {
+    in: [
+      "compute",
+      "database",
+      "network",
+      "storage",
+      "cache",
+      "other"
+    ]
+  }];
+  // layer 按分层筛选，可选。
+  optional string layer = 2 [(buf.validate.field).string = {
+    in: [
+      "network",
+      "data",
+      "compute",
+      "other"
+    ]
+  }];
+  // keyword 按名称 / 说明的关键字筛选，可选。
+  optional string keyword = 3 [(buf.validate.field).string.max_len = 64];
+  // builtin_only 只列平台内置的模板，可选。
+  optional bool builtin_only = 4;
+}
+
+// ListProvisionTemplateCatalogResponse 服务目录响应：至多 200 个。
+message ListProvisionTemplateCatalogResponse {
+  repeated ProvisionTemplate items = 1;
+}
+
+// ValidateProvisionTemplateVersionRequest 重新校验模板版本请求。
+message ValidateProvisionTemplateVersionRequest {
+  // id 版本唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// ValidateProvisionTemplateVersionResponse 重新校验模板版本响应：校验已发起，结果稍后写回版本。
+message ValidateProvisionTemplateVersionResponse {
+  // version 模板版本（校验中）。
+  ProvisionTemplateVersion version = 1;
+}
+
+// SaveProvisionTemplatePricingRequest 改估价规则请求。
+message SaveProvisionTemplatePricingRequest {
+  // id 版本唯一标识。
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // pricing 新的估价规则；不传或没有规则 = 取消估价。
+  ProvisionPricing pricing = 2;
+}
+
+// SaveProvisionTemplatePricingResponse 改估价规则响应。
+message SaveProvisionTemplatePricingResponse {
+  // version 模板版本。
+  ProvisionTemplateVersion version = 1;
+}
+
+// ListProvisionVariableOptionsRequest 变量的实时候选项请求。
+message ListProvisionVariableOptionsRequest {
+  // version_id 模板版本。
+  string version_id = 1 [(buf.validate.field).string.uuid = true];
+  // variable 变量名（它的 options_source 决定查什么）。
+  string variable = 2 [(buf.validate.field).string.pattern = "^[a-z][a-z0-9_]{0,63}$"];
+  // account_id 云账号（用它的只读凭据查）；新建栈之前从表单当前选的账号取。传了 stack_id 时可以不传（以栈的为准），
+  // 否则必填（空则 400 PROVISION_INVALID_ARGUMENT）。
+  string account_id = 3 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // region 地域；不填用云账号下已有栈的地域（只有一个时），否则必须给。传了 stack_id 时不看它。
+  optional string region = 4 [(buf.validate.field).string.max_len = 64];
+  // values 查询依赖的变量取值：变量名 → JSON 字面量（vpc / zone）。
+  map<string, string> values = 5 [(buf.validate.field).map.max_pairs = 20];
+  // stack_id 改已有的栈时传：以栈的云账号与地域为准（请求里的 account_id / region 不看），栈须够档位改。
+  optional string stack_id = 6 [(buf.validate.field).string.uuid = true];
+  // project_id 新建栈时表单当前选的归属项目（不归属项目时不传）；传了 stack_id 时不看它。
+  optional string project_id = 7 [(buf.validate.field).string.uuid = true];
+  // production 新建栈时表单当前选的是否生产环境；传了 stack_id 时不看它。
+  bool production = 8;
+}
+
+// ListProvisionVariableOptionsResponse 变量的实时候选项响应。
+message ListProvisionVariableOptionsResponse {
+  // items 候选项，至多 2000 个。
+  repeated ProvisionOptionItem items = 1;
+}
+
+// ProvisionOptionItem 一个候选项。
+message ProvisionOptionItem {
+  // value 写进变量的取值。
+  string value = 1;
+  // label 显示名。
+  string label = 2;
+  // detail 补充说明（规格的核数与内存、镜像的系统……）。
+  string detail = 3;
 }

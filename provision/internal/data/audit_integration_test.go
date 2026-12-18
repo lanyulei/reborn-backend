@@ -96,6 +96,20 @@ func TestIntegration_AuditRepo(t *testing.T) {
 	if ts, _ = repo.Targets(ctx, 10); len(ts) != 1 || !ts[0].Cursor.Equal(cursor) {
 		t.Fatalf("targets after save: %+v", ts)
 	}
+	// 备注不被紧接着的一次无备注落账抹掉；保留期（24 小时，按写下备注的时刻算）过了之后的下一次落账才清空。
+	if _, err := repo.Save(ctx, target, nil, cursor, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.count(`SELECT count(*) FROM provision_audit_cursor WHERE account_id = $1 AND last_error = 'note' AND fail_count = 0`, e.account); got != 1 {
+		t.Fatal("the note must survive the next clean pull")
+	}
+	e.exec(`UPDATE provision_audit_cursor SET update_time = now() - interval '25 hours'`)
+	if _, err := repo.Save(ctx, target, nil, cursor, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.count(`SELECT count(*) FROM provision_audit_cursor WHERE account_id = $1 AND last_error = '' AND update_time > now() - interval '1 minute'`, e.account); got != 1 {
+		t.Fatal("an old note must be cleared by the next clean pull")
+	}
 
 	// 失败：计数加一、不动水位线；退避期内不再是目标，过了才是。
 	if err := repo.Fail(ctx, target, "HTTP 403 NoPermission"); err != nil {

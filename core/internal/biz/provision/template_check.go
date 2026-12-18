@@ -52,6 +52,9 @@ func CheckTemplateVersion(in TemplateVersionInput) error {
 	if err := checkVariableDefs(in.Variables); err != nil {
 		return err
 	}
+	if err := in.Pricing.Validate(); err != nil {
+		return rejected("pricing: %s", strings.TrimPrefix(err.Error(), "provisioncontract: "))
+	}
 	if n := len(in.Providers); n < 1 || n > maxProviders {
 		return rejected("providers: need 1 to %d provider source addresses, got %d", maxProviders, n)
 	}
@@ -87,6 +90,28 @@ func CheckTemplateVersion(in TemplateVersionInput) error {
 		seen[t] = struct{}{}
 	}
 	return nil
+}
+
+// checkProviderSources 平台级的 provider 来源允许清单（配置 provision.provider_sources）：providers 里的每一项都要落在
+// 清单内。清单为空 = 不限制（与升级前一致）。模板版本自己声明的清单只约束「模板里能用哪些」，写什么是模板作者
+// 说了算；这一份是平台管理员定的边界，登记模板版本、重新校验、提交运行时都过一遍——清单收紧之后，早先登记的
+// 版本也用不了清单之外的 provider。
+func (k *Kernel) checkProviderSources(providers []string) error {
+	allowed := k.Config.ProviderSources
+	if len(allowed) == 0 {
+		return nil
+	}
+	var denied []string
+	for _, p := range providers {
+		if !providerSourceAllowed(allowed, p) {
+			denied = append(denied, p)
+		}
+	}
+	if len(denied) == 0 {
+		return nil
+	}
+	return rejected("providers: %s not allowed by the platform (provision.provider_sources); ask an administrator to allow the source or use an allowed provider",
+		strings.Join(denied, ", "))
 }
 
 // checkTemplateFiles 文件集合的检查：个数、总大小、路径形状、扩展名、平台保留的文件名、根目录至少一个 .tf。
@@ -370,6 +395,13 @@ func checkVariableDefs(defs []pc.Variable) error {
 				return rejected("variables: default of %s is not one of its options", v.Name)
 			}
 		}
+		if v.Sensitive && (v.ShowIf != nil || v.Rule != nil || v.OptionsSource != nil) {
+			return rejected("variables: sensitive variable %s cannot have a rule, a condition or live options", v.Name)
+		}
+	}
+	// 表单扩展（分组、显隐联动、取值校验、实时候选项）：规则在契约里，前端与控制面共用同一份定义。
+	if err := pc.ValidateVariables(defs); err != nil {
+		return rejected("variables: %s", strings.TrimPrefix(err.Error(), "provisioncontract: "))
 	}
 	return nil
 }

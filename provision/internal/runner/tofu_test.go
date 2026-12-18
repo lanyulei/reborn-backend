@@ -311,10 +311,10 @@ func TestStaticChecks(t *testing.T) {
 		t.Fatalf("violations = %v", view.violations)
 	}
 
-	// 平台解释不了的动作（forget：从状态里移除而不销毁）不放行。
+	// 平台解释不了的动作不放行。
 	raw = patchPlan(t, readTestdata(t, "plan.json"), func(plan map[string]any) {
 		rc := plan["resource_changes"].([]any)[2].(map[string]any)
-		rc["change"].(map[string]any)["actions"] = []any{"forget"}
+		rc["change"].(map[string]any)["actions"] = []any{"bogus"}
 	})
 	view, err = tofuParsePlan(raw, []string{builtinProv}, secretmask.New())
 	if err != nil {
@@ -570,8 +570,10 @@ func TestCheckTaskReservedFiles(t *testing.T) {
 
 func TestLayout(t *testing.T) {
 	ex := newTofu(nil, nil, secretmask.New(), "/opt/providers", 0)
-	mod, sess, err := ex.layout(map[string]string{"main.tf": "", tofuLockFile: ""},
-		map[string]json.RawMessage{"n": json.RawMessage(`3`)}, "http://127.0.0.1:4000/abcd/state", nil)
+	mod, sess, err := ex.layout(&pc.Task{
+		Kind: pc.RunPlan, Files: map[string]string{"main.tf": "", tofuLockFile: ""},
+		Variables: map[string]json.RawMessage{"n": json.RawMessage(`3`)},
+	}, "http://127.0.0.1:4000/abcd/state")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,7 +601,7 @@ func TestLayout(t *testing.T) {
 	}
 	// 没有配置镜像：不写安装配置。
 	ex = newTofu(nil, nil, secretmask.New(), "", 0)
-	_, sess, err = ex.layout(map[string]string{"main.tf": ""}, nil, "http://127.0.0.1:1/x/state", nil)
+	_, sess, err = ex.layout(&pc.Task{Kind: pc.RunPlan, Files: map[string]string{"main.tf": ""}}, "http://127.0.0.1:1/x/state")
 	if err != nil || len(sess) != 0 || ex.lockfile {
 		t.Fatalf("sess = %v, err = %v", sess, err)
 	}
@@ -659,14 +661,13 @@ func TestChangeSetDigestIgnoresPerRunSecrets(t *testing.T) {
 	}
 }
 
-// 改地址（moved）：计划变更里翻成「只改地址」或带原地址的修改；差异里不理会。导入（import）仍然拦下。
-func TestTranslateMovedAndImported(t *testing.T) {
+// 改地址（moved）：计划变更里翻成「只改地址」或带原地址的修改；差异里不理会。
+func TestTranslateMoved(t *testing.T) {
 	rcs := []tofuResourceChange{
 		{Address: "x.b", Mode: "managed", Type: "x", PreviousAddress: "x.a", Change: tofuChange{
 			Actions: []string{"no-op"}, Before: json.RawMessage(`{"id":"i-1","v":1}`), After: json.RawMessage(`{"id":"i-1","v":1}`),
 		}},
-		{Address: "x.c", Mode: "managed", Type: "x", Change: tofuChange{Actions: []string{"no-op"}, Importing: json.RawMessage(`{"id":"i-1"}`)}},
-		{Address: "x.d", Mode: "managed", Type: "x", PreviousAddress: "x.d", Change: tofuChange{Actions: []string{"no-op"}, Importing: json.RawMessage(`null`)}},
+		{Address: "x.d", Mode: "managed", Type: "x", PreviousAddress: "x.d", Change: tofuChange{Actions: []string{"no-op"}}},
 		{Address: "x.f", Mode: "managed", Type: "x", PreviousAddress: "x.e", Change: tofuChange{
 			Actions: []string{"update"}, Before: json.RawMessage(`{"id":"i-2","v":1}`), After: json.RawMessage(`{"id":"i-2","v":2}`),
 		}},
@@ -689,7 +690,7 @@ func TestTranslateMovedAndImported(t *testing.T) {
 	if update.Address != "x.f" || update.Action != pc.ActionUpdate || update.PreviousAddress != "x.e" || update.After == nil {
 		t.Fatalf("update = %+v", update)
 	}
-	if len(violations) != 2 || !strings.Contains(violations[0], "importing") || !strings.Contains(violations[1], "unsupported move from x.g") {
+	if len(violations) != 1 || !strings.Contains(violations[0], "unsupported move from x.g") {
 		t.Fatalf("violations = %q", violations)
 	}
 	// 只改地址不允许任何执行动作；带原地址的修改只许 update。
@@ -703,8 +704,139 @@ func TestTranslateMovedAndImported(t *testing.T) {
 	if err != nil || len(violations) != 0 || len(drift.Resources) != 0 {
 		t.Fatalf("drift = %+v violations = %q err = %v", drift.Resources, violations, err)
 	}
-	drift, _, err = tofuTranslate(rcs[3:4], true, secretmask.New())
+	drift, _, err = tofuTranslate(rcs[2:3], true, secretmask.New())
 	if err != nil || len(drift.Resources) != 1 || drift.Resources[0].PreviousAddress != "" || drift.Resources[0].Action != pc.ActionUpdate {
 		t.Fatalf("drift = %+v err = %v", drift.Resources, err)
+	}
+}
+
+// 导入与移出（平台下发的状态操作清单）：导入且声明与实际一致是不带差异的 import；不一致的 import 带上前后值
+// 并标出差异（由 core 的守卫拦下）；移出是 forget，只有变化前的值。执行器给不出的组合、差异里的导入一律不放行。
+func TestTranslateStateOps(t *testing.T) {
+	rcs := []tofuResourceChange{
+		{Address: "x.a", Mode: "managed", Type: "x", Change: tofuChange{
+			Actions: []string{"no-op"}, Importing: json.RawMessage(`{"id":"i-1"}`),
+			Before: json.RawMessage(`{"id":"i-1","v":"actual"}`), After: json.RawMessage(`{"id":"i-1","v":"actual"}`),
+		}},
+		{Address: "x.b", Mode: "managed", Type: "x", Change: tofuChange{
+			Actions: []string{"update"}, Importing: json.RawMessage(`{"id":"i-2"}`),
+			Before: json.RawMessage(`{"id":"i-2","v":"actual"}`), After: json.RawMessage(`{"id":"i-2","v":"declared"}`),
+		}},
+		{Address: "x.c", Mode: "managed", Type: "x", Change: tofuChange{
+			Actions: []string{"forget"}, Before: json.RawMessage(`{"id":"i-3"}`), After: nil,
+		}},
+		{Address: "x.d", Mode: "managed", Type: "x", Change: tofuChange{
+			Actions: []string{"delete"}, Importing: json.RawMessage(`{"id":"i-4"}`),
+		}},
+	}
+	cs, violations, err := tofuTranslate(rcs, false, secretmask.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if len(cs.Resources) != 3 || len(violations) != 1 || !strings.Contains(violations[0], "x.d") {
+		t.Fatalf("change set = %+v violations = %q", cs.Resources, violations)
+	}
+	a, b, c := cs.Resources[0], cs.Resources[1], cs.Resources[2]
+	if a.Action != pc.ActionImport || a.ImportDrift || a.ExternalID != "i-1" || string(a.After) != `{"id":"i-1","v":"actual"}` {
+		t.Fatalf("import = %+v after = %s", a, a.After)
+	}
+	if b.Action != pc.ActionImport || !b.ImportDrift || string(b.Before) != `{"id":"i-2","v":"actual"}` || string(b.After) != `{"id":"i-2","v":"declared"}` {
+		t.Fatalf("mismatched import = %+v before = %s after = %s", b, b.Before, b.After)
+	}
+	if c.Action != pc.ActionForget || c.Before == nil || c.After != nil || c.ExternalID != "i-3" {
+		t.Fatalf("forget = %+v", c)
+	}
+	if c := cs.Counts(); c.Import != 2 || c.Forget != 1 || c.Total() != 0 || !cs.StateOnly() {
+		t.Fatalf("counts = %+v", c)
+	}
+	// 导入的资源在执行时可能被报成 update；移出的资源不许出现任何动作。
+	allowed := tofuAllowedActions(cs)
+	if !slices.Equal(allowed["x.a"], []string{pc.ActionUpdate, pc.ActionImport}) || len(allowed["x.c"]) != 0 {
+		t.Fatalf("allowed = %v", allowed)
+	}
+	// 差异里出现导入或移出：解释不了，不放行。
+	for _, rc := range rcs[:3] {
+		if _, violations, err := tofuTranslate([]tofuResourceChange{rc}, true, secretmask.New()); err != nil || len(violations) != 1 {
+			t.Fatalf("drift with %s: violations = %q err = %v", rc.Address, violations, err)
+		}
+	}
+}
+
+// 状态操作清单翻成的配置片段：地址与云上标识原样写进配置，所以按契约的字符规则再核对一遍——标识里只要有
+// 配置语法的字符（引号、反斜杠、换行）或会被当成选项的前导连字符，整份不写。
+func TestStateOpsFiles(t *testing.T) {
+	imp, rm, err := stateOpsFiles(
+		[]pc.ImportSpec{{Address: `x.web["a"]`, ID: "i-1/abc:def="}, {Address: "x.db[0]", ID: "rm-1"}},
+		[]string{"x.old[0]", `x.map["k"]`},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 清单按地址升序规范化后再写。
+	wantImport := "# 由平台生成：要纳管的存量资源（状态操作清单）。\n" +
+		"import {\n  to = x.db[0]\n  id = \"rm-1\"\n}\n" +
+		"import {\n  to = x.web[\"a\"]\n  id = \"i-1/abc:def=\"\n}\n"
+	if string(imp) != wantImport {
+		t.Fatalf("import file = %q", imp)
+	}
+	wantRemoved := "# 由平台生成：要移出状态而不销毁的资源（状态操作清单）。\n" +
+		"removed {\n  from = x.map[\"k\"]\n  lifecycle {\n    destroy = false\n  }\n}\n" +
+		"removed {\n  from = x.old[0]\n  lifecycle {\n    destroy = false\n  }\n}\n"
+	if string(rm) != wantRemoved {
+		t.Fatalf("removed file = %q", rm)
+	}
+	for name, bad := range map[string]struct {
+		imports []pc.ImportSpec
+		forgets []string
+	}{
+		"quote in id":      {imports: []pc.ImportSpec{{Address: "x.a", ID: `i-1"}b`}}},
+		"newline in id":    {imports: []pc.ImportSpec{{Address: "x.a", ID: "a\nb"}}},
+		"empty id":         {imports: []pc.ImportSpec{{Address: "x.a"}}},
+		"bad address":      {imports: []pc.ImportSpec{{Address: "x.a b", ID: "i"}}},
+		"forbidden import": {imports: []pc.ImportSpec{{Address: "data.x.a", ID: "i"}}},
+		"bad forget":       {forgets: []string{"module.m.x.a"}},
+		"duplicate":        {imports: []pc.ImportSpec{{Address: "x.a", ID: "i"}}, forgets: []string{"x.a"}},
+	} {
+		if _, _, err := stateOpsFiles(bad.imports, bad.forgets); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+	if imp, rm, err := stateOpsFiles(nil, nil); err != nil || imp != nil || rm != nil {
+		t.Fatalf("empty list must write nothing: %v %v %v", imp, rm, err)
+	}
+	for _, name := range []string{tofuImportFile, tofuRemovedFile} {
+		if !tofuReservedRootFile(name) {
+			t.Errorf("%s must be reserved for the platform", name)
+		}
+	}
+}
+
+// 模板校验运行不属于栈：不写变量取值、不写状态后端覆盖文件，初始化时不配置后端；也不需要状态后端地址。
+func TestLayoutStackless(t *testing.T) {
+	ex := newTofu(nil, nil, secretmask.New(), "/opt/providers", 0)
+	mod, sess, err := ex.layout(&pc.Task{Kind: pc.RunValidate, Files: map[string]string{"main.tf": ""}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := mod[tofuVarsFile]; ok {
+		t.Error("a validation run must not write variable values")
+	}
+	if _, ok := mod[tofuOverrideFile]; ok {
+		t.Error("a validation run must not configure the state backend")
+	}
+	if len(sess) != 1 || !strings.Contains(string(sess[tofuCLIConfig]), "/opt/providers") {
+		t.Fatalf("session files = %v", sess)
+	}
+	if !ex.stackless {
+		t.Fatal("the executor must skip backend configuration")
+	}
+	// 属于栈的运行照常写变量与状态后端。
+	ex = newTofu(nil, nil, secretmask.New(), "", 0)
+	mod, sess, err = ex.layout(&pc.Task{Kind: pc.RunDetach, Files: map[string]string{"main.tf": ""}}, "http://127.0.0.1:1/x/state")
+	if err != nil || ex.stackless || mod[tofuOverrideFile] == nil || len(sess) != 0 {
+		t.Fatalf("stack run: mod = %v sess = %v err = %v", mod, sess, err)
 	}
 }

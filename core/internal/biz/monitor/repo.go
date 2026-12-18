@@ -57,6 +57,10 @@ type DatasourceRepo interface {
 	Update(ctx context.Context, d *Datasource, secret SecretChange, expectVersion int32, actor string) error
 	// Delete 仍被未删除的规则明确指定时返回 ErrDatasourceInUse（DatasourceInUse 带规则名）。
 	Delete(ctx context.Context, id, actor string) error
+	// EnsureSelfMonitor 幂等登记部署内置的自监控数据源：固定主键 INSERT ON CONFLICT DO NOTHING，
+	// 已存在（含软删）返回 false；名称被同名数据源占用也按已存在处理（返回 false，不报错）。
+	// 只有真正插入的那次才 bump 配置版本（评估引擎据此刷新缓存）。
+	EnsureSelfMonitor(ctx context.Context, d *Datasource) (bool, error)
 }
 
 // SecretCipher 数据源凭据的加解密（data 层以 kit/secretbox 实现，主密钥与通知渠道相同）；

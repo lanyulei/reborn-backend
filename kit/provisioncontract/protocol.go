@@ -91,7 +91,21 @@ type HeartbeatRequest struct {
 // ContractVersion 本包的契约版本。只增字段不算变更；改变既有字段语义或新增运行类型时加一。
 // 2：任务可以带豁免（Waivers）与回滚标记（Revert）——不认识它们的旧节点会把带漂移的回滚计划当成普通计划、
 // 也不会忽略已豁免的属性，所以引擎不向旧节点派发。
-const ContractVersion int32 = 2
+// 3：任务可以带导入 / 移出清单（Imports / Forgets），并有模板校验（validate）与迁出平台（detach）两种运行类型——
+// 旧节点不认识这两种类型，也会把导入当成「不支持的导入」拒掉。
+const ContractVersion int32 = 3
+
+// 契约 2：不带状态操作的运行需要的最低节点契约版本（滚动升级期间旧节点照常执行它们）。
+const ContractVersion2 int32 = 2
+
+// RunContract 报告一次运行需要的最低节点契约版本：模板校验、迁出平台，以及带导入 / 移出清单的计划与执行要 3，
+// 其余沿用 2。引擎只把运行派给契约版本不低于它的节点（provision_run.contract）。
+func RunContract(kind string, stateOps bool) int32 {
+	if kind == RunValidate || kind == RunDetach || (stateOps && (kind == RunPlan || kind == RunApply)) {
+		return ContractVersion
+	}
+	return ContractVersion2
+}
 
 // HeartbeatResponse 心跳应答。
 type HeartbeatResponse struct {
@@ -145,6 +159,11 @@ type Task struct {
 	Revert bool `json:"revert,omitempty"`
 	// Waivers 栈上登记的豁免（已规范化）：节点生成 ignore_changes 覆盖文件，并在只读核对的结果里忽略它们。
 	Waivers []Waiver `json:"waivers,omitempty"`
+	// Imports 要纳管的存量资源（计划类取栈上待处理的清单，执行类取计划生成时的那一份）：节点生成 import 块。
+	// 资源必须在模板里已声明、且不在状态里；只写状态，不改云上资源。
+	Imports []ImportSpec `json:"imports,omitempty"`
+	// Forgets 要移出状态而不销毁的资源地址：节点生成 removed 块（destroy = false）。模板里必须已不再声明它们。
+	Forgets []string `json:"forgets,omitempty"`
 }
 
 // DefaultParallelism 执行器对云接口并发的缺省值：任务带这个值或 0 都不下发 -parallelism。
